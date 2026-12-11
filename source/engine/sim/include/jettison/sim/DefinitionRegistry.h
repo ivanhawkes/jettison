@@ -30,6 +30,19 @@ using YamlMigrations = Migrations<YAML::Node>;
 
 namespace Jettison::Sim
 {
+// One file a definition was read from: the whole file or a patch over it, in the mount the VFS took
+// it from.
+struct DefinitionSource
+{
+	// The virtual path read, the whole file's or the patch's.
+	std::string path;
+
+	// An index into Files().Mounts().
+	std::size_t mount{0};
+	bool patch{false};
+};
+
+
 // Typed, reflected definitions loaded from data and overridable by mods: a vehicle class, a good, a
 // platform module. The game declares each type with Reflect, its Saved fields what a file sets.
 //
@@ -103,6 +116,18 @@ class DefinitionRegistry
 		return definition ? definition->try_cast<T>() : nullptr;
 	}
 
+	// The files the definition was read from, as the VFS selected them when the type was loaded, so a
+	// caller names a definition's sources without reading the file system again, which may have
+	// changed: the topmost whole file first, then the patches over it, each mount's in mount order.
+	// A whole file below that one was replaced and a patch below it is gone, so neither is listed.
+	// Empty for a name not loaded; valid until the type is loaded again.
+	std::span<const DefinitionSource> Sources(const entt::meta_type &type, std::string_view name) const;
+
+	template <typename T> std::span<const DefinitionSource> Sources(std::string_view name) const
+	{
+		return Sources(entt::resolve<T>(), name);
+	}
+
 	// The type's definition names, sorted.
 	std::vector<std::string> Names(const entt::meta_type &type) const;
 
@@ -119,7 +144,15 @@ class DefinitionRegistry
 	}
 
   private:
-	using Definitions = std::map<std::string, entt::meta_any, std::less<>>;
+	struct Record
+	{
+		entt::meta_any definition;
+		std::vector<DefinitionSource> sources;
+	};
+
+	using Definitions = std::map<std::string, Record, std::less<>>;
+
+	const Record *FindRecord(const entt::meta_type &type, std::string_view name) const;
 
 	void LoadWith(
 	    const entt::meta_type &type, std::string_view virtualDirectory,

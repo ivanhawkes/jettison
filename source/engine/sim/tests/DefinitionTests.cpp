@@ -284,6 +284,54 @@ TEST_CASE("Definitions: a whole file replaces the patches below it")
 }
 
 
+TEST_CASE("Definitions: a definition keeps the files selected: a replacement and the patches over it")
+{
+	RegisterTypes();
+	const Scratch scratch;
+	PutBase(scratch);
+
+	// Below the replacement: a patch in the base's own mount and another in the mod's. Neither is read.
+	scratch.Put("base/defs/ships/hauler.patch.yaml", "version: 1\ncargo: 1\n");
+	scratch.Put("mod/defs/ships/hauler.yaml", "version: 1\ndisplayName: Replaced\n");
+	scratch.Put("mod/defs/ships/hauler.patch.yaml", "version: 1\ncargo: 2\n");
+	scratch.Put("later/defs/ships/hauler.patch.yaml", "version: 1\ncargo: 3\n");
+	Sim::DefinitionRegistry registry{scratch.Files()};
+	registry.Load<ShipClass>("defs/ships", {1});
+
+	const std::span<const Sim::DefinitionSource> sources = registry.Sources<ShipClass>("hauler");
+	REQUIRE(sources.size() == 3);
+	CHECK(sources[0].path == "defs/ships/hauler.yaml");
+	CHECK(sources[0].mount == 1);
+	CHECK_FALSE(sources[0].patch);
+	CHECK(sources[1].path == "defs/ships/hauler.patch.yaml");
+	CHECK(sources[1].mount == 1);
+	CHECK(sources[1].patch);
+	CHECK(sources[2].path == "defs/ships/hauler.patch.yaml");
+	CHECK(sources[2].mount == 2);
+	CHECK(sources[2].patch);
+	CHECK(scratch.Files().Mounts()[sources[2].mount].name == "later");
+	CHECK(registry.Find<ShipClass>("hauler")->cargo == 3);
+
+	// A file nobody changed comes from one mount, and a name not loaded has none.
+	const std::span<const Sim::DefinitionSource> plain = registry.Sources<ShipClass>("fighter");
+	REQUIRE(plain.size() == 1);
+	CHECK(plain[0].mount == 0);
+	CHECK(
+	    registry.Sources<ShipClass>("military/corvette")[0].path ==
+	    "defs/ships/military/corvette.yaml");
+	CHECK(registry.Sources<ShipClass>("ghost").empty());
+
+	// The sources are the ones the set was loaded from, though the files change after.
+	scratch.Put("later/defs/ships/hauler.yaml", "version: 1\ndisplayName: Later\n");
+	CHECK(registry.Sources<ShipClass>("hauler").size() == 3);
+	registry.Load<ShipClass>("defs/ships", {1});
+	REQUIRE(registry.Sources<ShipClass>("hauler").size() == 2);
+	CHECK(registry.Sources<ShipClass>("hauler")[0].mount == 2);
+	CHECK(registry.Sources<ShipClass>("hauler")[0].path == "defs/ships/hauler.yaml");
+	CHECK(registry.Sources<ShipClass>("hauler")[1].patch);
+}
+
+
 TEST_CASE("Definitions: a patch is refused, naming it and its mount, when it does not fit")
 {
 	RegisterTypes();

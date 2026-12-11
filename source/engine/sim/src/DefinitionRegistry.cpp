@@ -89,12 +89,14 @@ void DefinitionRegistry::LoadWith(
 		// The shared rules of a layered file (Vfs::FileSystem::ReadPatched), and a definition of a
 		// version the type's migrations do not reach, are refused like any file that does not fit. The
 		// archive's errors name the layers, each a file and its mount.
+		const std::string path = prefix + name + std::string{kExtension};
 		std::optional<Vfs::PatchedFile> file;
+		entt::meta_any definition;
 		try
 		{
-			file = m_fileSystem.ReadPatched(prefix + name + std::string{kExtension});
+			file = m_fileSystem.ReadPatched(path);
 			if (file)
-				definitions.emplace(name, read(Serialise::LayersOf(*file)));
+				definition = read(Serialise::LayersOf(*file));
 		}
 		catch (const std::runtime_error &error)
 		{
@@ -107,6 +109,11 @@ void DefinitionRegistry::LoadWith(
 		if (!file)
 			continue;
 		const std::span<const Vfs::PatchedLayer> layered{file->layers};
+		Record record{std::move(definition), {}};
+		for (const Vfs::PatchedLayer &layer : layered)
+			record.sources.push_back(
+			    {layer.patch ? Vfs::FileSystem::PatchPath(path) : path, layer.mount, layer.patch});
+		definitions.emplace(name, std::move(record));
 
 		// What a mod changes is said, so a player whose game differs can see which mod did it.
 		if (file->replaced || layered.size() > 1)
@@ -125,13 +132,30 @@ void DefinitionRegistry::LoadWith(
 }
 
 
-const entt::meta_any *DefinitionRegistry::Find(const entt::meta_type &type, std::string_view name) const
+const DefinitionRegistry::Record *DefinitionRegistry::FindRecord(
+    const entt::meta_type &type, std::string_view name) const
 {
 	const auto definitions = m_types.find(type.info().hash());
 	if (definitions == m_types.end())
 		return nullptr;
 	const auto found = definitions->second.find(name);
 	return found == definitions->second.end() ? nullptr : &found->second;
+}
+
+
+const entt::meta_any *DefinitionRegistry::Find(const entt::meta_type &type, std::string_view name) const
+{
+	const Record *record = FindRecord(type, name);
+	return record ? &record->definition : nullptr;
+}
+
+
+std::span<const DefinitionSource> DefinitionRegistry::Sources(
+    const entt::meta_type &type, std::string_view name) const
+{
+	const Record *record = FindRecord(type, name);
+	return record ? std::span<const DefinitionSource>{record->sources}
+	              : std::span<const DefinitionSource>{};
 }
 
 

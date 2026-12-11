@@ -191,7 +191,8 @@ has a question of one.
 - **`ReadPatched`:** the order of whole files and patches, a patch in a mount under the topmost whole file,
   a patch with no whole file, and `replaced`; three readers share it (definitions, scenes and
   stylesheets). Manifest's `game/content/src/Content.cpp:124-129` rebuilds the list of
-  layers by hand, for an error's text, and could ask `ReadPatched` for it.
+  layers by hand, for an error's text; since 2026-12-11 the registry keeps the layers it read
+  (`DefinitionRegistry::Sources`), which Manifest can use in its place.
 - **A pack replaced or written over:** a refused pack is tried once and again only when the file changes, the
   signer must stay the one mounted, a pack unlinked is still read, and one written over in place fails each
   read by the descriptor's own stamp. I found no way for a read to return one pack's bytes at another's

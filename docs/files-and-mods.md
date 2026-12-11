@@ -375,6 +375,11 @@ The rules are one function, `FileSystem::ReadPatched`, which the registry and th
 share, so a patch is named, ordered and refused the same everywhere it applies (a patch with no
 whole file under it throws, naming the patch).
 
+The registry keeps with each definition the layers that function selected, as
+`DefinitionRegistry::Sources(type, name)`: the topmost whole file then the patches over it, each a
+virtual path and a mount index (`DefinitionSource`). A game that finds a loaded definition broken
+names its files from that, not by reading the file system again, which may have changed since.
+
 Other data layers in its own way:
 
 - A scene is read as a definition is, through `Scene::Load(files, path)`: a
