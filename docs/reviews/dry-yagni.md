@@ -636,8 +636,10 @@ cook. The byte sizes spelled as 1024s use kKibibyte and kMebibyte (core/Bytes.h)
   (SceneSystems' Find is gone; render's SceneDraws copy is lane D's); Sim::ToWorld and ToLocal, in the
   expressions' own order, at the dock's and OnBody's sites (no Compose: one site); Sim::FrameOf,
   Physics::LocalFrameOf and Sim::Describe; Ai::Join; Transit::StepBefore. LastStepOf, Random::Range and
-  Shuffle,
-  and FindSorted have Manifest sites only, so they are Manifest's.
+  Shuffle
+  have Manifest sites only, so they are Manifest's. `Core::FindSorted` followed on 2026-12-11 (Codex's
+  review of Manifest's types, finding 4): it is in `core/Sorted.h` and the engine's seven exact-match
+  sorted lookups use it, so Manifest's pins it from the SDK.
 
 ---
 

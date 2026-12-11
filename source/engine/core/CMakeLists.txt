@@ -9,6 +9,7 @@ jettison_add_module(core
 		include/jettison/core/Handle.h
 		include/jettison/core/Hash.h
 		include/jettison/core/Log.h
+		include/jettison/core/Sorted.h
 		include/jettison/core/StringId.h
 		include/jettison/core/Text.h
 		include/jettison/core/Version.h
@@ -33,6 +34,7 @@ jettison_add_module(core
 		tests/HandleTests.cpp
 		tests/HashTests.cpp
 		tests/LogTests.cpp
+		tests/SortedTests.cpp
 		tests/TextTests.cpp
 	PRIVATE_LIBRARIES
 		spdlog::spdlog

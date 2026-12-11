@@ -1,5 +1,6 @@
 #include <jettison/sim/Snapshot.h>
 
+#include <jettison/core/Sorted.h>
 #include <jettison/core/StringId.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Binary.h>
@@ -125,8 +126,7 @@ const TransformSample *Snapshot::FindSample(entt::entity entity) const
 		const TransformSample &sample = transforms[slots[index]];
 		return sample.entity == entity ? &sample : nullptr;
 	}
-	const auto found = std::ranges::lower_bound(transforms, entt::to_integral(entity), {}, Identifier);
-	return found != transforms.end() && found->entity == entity ? &*found : nullptr;
+	return Core::FindSorted(transforms, entt::to_integral(entity), Identifier);
 }
 
 

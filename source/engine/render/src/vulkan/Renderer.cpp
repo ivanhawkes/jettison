@@ -21,6 +21,7 @@
 #include <jettison/animation/Components.h>
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
+#include <jettison/core/Sorted.h>
 #include <jettison/math/Integer.h>
 #include <jettison/profile/Profile.h>
 #include <jettison/render/Atmosphere.h>
@@ -1963,9 +1964,8 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			if (moved[drawIndex] == 0)
 				continue;
 			const std::uint64_t key = m_entityLods[drawIndex].key;
-			const auto found = std::ranges::lower_bound(m_sortedLastLods, key, {}, byKey);
-			if (found != m_sortedLastLods.end() && found->key == key &&
-			    found->model == m_entityLods[drawIndex].model)
+			const EntityLod *found = Core::FindSorted(m_sortedLastLods, key, byKey);
+			if (found && found->model == m_entityLods[drawIndex].model)
 				previous[drawIndex] = *found;
 		}
 	}
@@ -2908,10 +2908,10 @@ bool Renderer::Streaming() const
 
 std::optional<std::uint32_t> Renderer::DrawnLevel(entt::entity entity) const
 {
-	const auto found = std::ranges::lower_bound(
-	    m_drawnLevels, entt::to_integral(entity), {},
+	const EntityLevel *found = Core::FindSorted(
+	    m_drawnLevels, entt::to_integral(entity),
 	    [](const EntityLevel &entry) { return entt::to_integral(entry.entity); });
-	if (found == m_drawnLevels.end() || found->entity != entity)
+	if (!found)
 		return std::nullopt;
 	return found->level;
 }

@@ -3,6 +3,7 @@
 #include <jettison/core/Bytes.h>
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
+#include <jettison/core/Sorted.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include <sodium.h>
@@ -298,8 +299,7 @@ class PackSource final : public Detail::Source
 
 	const Entry *Lookup(std::string_view virtualPath) const
 	{
-		const auto entry = std::ranges::lower_bound(m_entries, virtualPath, {}, &Entry::path);
-		return entry != m_entries.end() && entry->path == virtualPath ? &*entry : nullptr;
+		return Core::FindSorted(m_entries, virtualPath, &Entry::path);
 	}
 
 

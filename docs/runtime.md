@@ -149,6 +149,13 @@ bytes as text and of text as bytes, and `LoadLittleEndian`, `StoreLittleEndian`,
 `kMebibyte` for sizes. They do not check
 bounds: each format's checking function has done so, and names its file when it refuses.
 
+### Sorted lookups
+
+`core/Sorted.h` holds `FindSorted(range, key, projection)`: the element of a sorted contiguous range
+whose projection equals the key, or null, for the vectors the engine keeps sorted in place of a map
+(snapshots, pack indexes, placements, the renderer's level histories). A site that needs an insertion
+position or the start of a scan calls `std::ranges::lower_bound` itself.
+
 ### Text
 
 `core/Text.h` holds the text functions every module shares. `ParseNumber<T>` reads a number from the

@@ -14,6 +14,8 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/core/Sorted.h>
+
 namespace Jettison::Serialise
 {
 class BinaryRecord;
@@ -136,10 +138,10 @@ struct Snapshot
 	template <typename T> const T *Get(entt::entity entity) const
 	{
 		const std::span<const ComponentSample<T>> samples = Components<T>();
-		const auto found = std::ranges::lower_bound(
-		    samples, entt::to_integral(entity), {},
+		const ComponentSample<T> *found = Core::FindSorted(
+		    samples, entt::to_integral(entity),
 		    [](const ComponentSample<T> &sample) { return entt::to_integral(sample.entity); });
-		return found != samples.end() && found->entity == entity ? &found->value : nullptr;
+		return found ? &found->value : nullptr;
 	}
 };
 

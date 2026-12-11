@@ -12,6 +12,7 @@
 #include <span>
 #include <utility>
 
+#include <jettison/core/Sorted.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/math/Integer.h>
 #include <jettison/render/Camera.h>
@@ -349,9 +350,9 @@ void SelectAuthoredLevels(
 			const std::uint64_t key =
 			    (std::uint64_t{entt::to_integral(draws[index].entity)} << kEntityShift) |
 			    (kLevelGroupPart | group);
-			const auto found = std::ranges::lower_bound(last, key, {}, &GroupLevel::key);
+			const GroupLevel *found = Core::FindSorted(last, key, &GroupLevel::key);
 			const std::optional<std::uint32_t> previous =
-			    found != last.end() && found->key == key ? std::optional{found->level} : std::nullopt;
+			    found ? std::optional{found->level} : std::nullopt;
 			const std::uint32_t wanted =
 			    SelectLod(finest.model->m_groupLods, finest.scale, finest.bounds, selection, previous);
 			chosen.push_back({key, wanted});

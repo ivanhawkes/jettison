@@ -44,6 +44,7 @@
 
 #include <jettison/core/Assert.h>
 #include <jettison/core/Log.h>
+#include <jettison/core/Sorted.h>
 #include <jettison/math/Vector.h>
 #include <jettison/physics/Character.h>
 #include <jettison/physics/Flight.h>
@@ -1726,9 +1727,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	const auto transformOf = [&](entt::entity entity) -> const Sim::Transform &
 	{
 		if (onRails.contains(entity))
-			if (const auto found =
-			        std::ranges::lower_bound(placements, entity, std::less{}, &Placement::entity);
-			    found != placements.end() && found->entity == entity)
+			if (const Placement *found = Core::FindSorted(placements, entity, &Placement::entity))
 				return found->to;
 		return transforms.get(entity);
 	};
