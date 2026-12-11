@@ -845,8 +845,8 @@ module was built is in [history](history.md).
 
 ## Source
 
-The module is `source/engine/physics` (`jettison_physics`), depending on `core`, `math`, `profile`,
-`reflect`, `serialise`, `sim` and `vfs`. It links Jolt privately, so Jolt's headers and its AVX2
+The module is `source/engine/physics` (`jettison_physics`), depending on `core`, `math`, `platform`,
+`profile`, `reflect`, `serialise`, `sim` and `vfs`. It links Jolt privately, so Jolt's headers and its AVX2
 flags stay inside it.
 
 | Header | Holds |
