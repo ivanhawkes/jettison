@@ -131,6 +131,31 @@ TEST_CASE("Docks: two ships asking in one step are given pads in command order, 
 
 
 TEST_CASE(
+    "Docks: the pad chosen for a definition before its ship exists is the one its arrival is given")
+{
+	Yard yard;
+	const entt::registry &registry = yard.world.Registry();
+	const Dock::VehicleDefinition &skiff = *yard.docks.FindVehicle("skiff");
+	const auto chosen = [&]
+	{ return yard.docks.FreeBerth(registry, registry.get<Dock::Platform>(yard.platform), skiff); };
+
+	// Berth 2, the corvette, is the lowest-ranked; with it taken, the display corvette is passed over
+	// for the frigates, the lower numbered first.
+	CHECK(chosen() == yard.BerthNumbered(yard.platform, 2));
+	const entt::entity first = yard.Waiting("skiff");
+	yard.Ask(first);
+	yard.Step();
+	CHECK(yard.Given() == std::vector<std::pair<entt::entity, std::uint32_t>>{{first, 2}});
+	CHECK(chosen() == yard.BerthNumbered(yard.platform, 1));
+	const entt::entity second = yard.Waiting("skiff");
+	yard.Ask(second);
+	yard.Step();
+	CHECK(yard.Given().back() == std::pair{second, std::uint32_t{1}});
+	CHECK(chosen() == yard.BerthNumbered(yard.platform, 5));
+}
+
+
+TEST_CASE(
     "Docks: a hull that fits only a destroyer pad is never given a frigate one, and waits for the "
     "destroyer")
 {

@@ -736,19 +736,15 @@ std::uint64_t Docks::QuietFrom(const Sim::SimWorld &world) const
 }
 
 
-entt::entity Docks::FreeBerthFor(
-    const entt::registry &registry, const Platform &platform, entt::entity vehicle) const
+entt::entity Docks::FreeBerth(
+    const entt::registry &registry, const Platform &platform, const VehicleDefinition &vehicle,
+    std::string_view feature) const
 {
-	const VehicleDefinition *definition = VehicleOf(registry, vehicle);
-	if (!definition)
-		return entt::null;
-	const auto *docking = registry.try_get<Docking>(vehicle);
-	const std::string_view feature = docking ? std::string_view{docking->feature} : std::string_view{};
 	entt::entity best = entt::null;
 	for (const entt::entity berthEntity : platform.berths)
 	{
 		const Berth &berth = registry.get<Berth>(berthEntity);
-		if (berth.state != BerthState::Free || berth.display || !Fits(*definition, berth.berthClass) ||
+		if (berth.state != BerthState::Free || berth.display || !Fits(vehicle, berth.berthClass) ||
 		    (!feature.empty() && !Offers(registry, berthEntity, feature)))
 			continue;
 
@@ -758,6 +754,19 @@ entt::entity Docks::FreeBerthFor(
 			best = berthEntity;
 	}
 	return best;
+}
+
+
+entt::entity Docks::FreeBerthFor(
+    const entt::registry &registry, const Platform &platform, entt::entity vehicle) const
+{
+	const VehicleDefinition *definition = VehicleOf(registry, vehicle);
+	if (!definition)
+		return entt::null;
+	const auto *docking = registry.try_get<Docking>(vehicle);
+	return FreeBerth(
+	    registry, platform, *definition,
+	    docking ? std::string_view{docking->feature} : std::string_view{});
 }
 
 

@@ -460,6 +460,14 @@ class Docks
 	entt::entity MakePlatform(
 	    Sim::SimWorld &world, std::uint64_t frame, std::string_view body, std::string_view layout);
 
+	// The berth the docks would give a vehicle of the definition on the platform now: the lowest-ranked
+	// free berth it fits, the lowest numbered of those, never a display berth, and with a feature named
+	// one that offers it; or none. A game asks it before it makes a vehicle, to park it where an
+	// arrival would be given a berth.
+	entt::entity FreeBerth(
+	    const entt::registry &registry, const Platform &platform, const VehicleDefinition &vehicle,
+	    std::string_view feature = {}) const;
+
 	// A vehicle put on a berth and clamped there, docked, as a game parks one at its start: a dynamic
 	// body with a Vehicle that fits the berth, in the platform's frame. Throws std::invalid_argument
 	// for a berth that is not free, a display berth among them, or a vehicle that cannot be put on it.
@@ -490,8 +498,8 @@ class Docks
 	// and no reservation is held, until the first lapses.
 	std::uint64_t QuietFrom(const Sim::SimWorld &world) const;
 
-	// The lowest-ranked free berth the vehicle fits, the lowest numbered of those, that offers the
-	// feature the vehicle asked for if it asked for one (Docking::feature), or none.
+	// FreeBerth for the vehicle's definition and the feature it asked for, if it asked for one
+	// (Docking::feature).
 	entt::entity FreeBerthFor(
 	    const entt::registry &registry, const Platform &platform, entt::entity vehicle) const;
 

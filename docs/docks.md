@@ -82,7 +82,8 @@ without an engine edit.
 
 When a berth is given, the docks pick the **lowest-ranked free berth the vehicle fits**, and among
 those the lowest numbered. With a feature asked for, only berths that offer it count. A display
-berth never counts.
+berth never counts. `Docks::FreeBerth(registry, platform, definition, feature)` is that choice, public,
+so a game places a vehicle it is about to make (`Docks::Park`) where an arrival would be given.
 
 ### Building a platform
 
