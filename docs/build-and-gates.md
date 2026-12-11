@@ -452,8 +452,10 @@ So 26 copies of clang want 27 GiB at the worst. Read `MemAvailable`
 defaults; otherwise lower the machine's load or this run's job counts (`CMAKE_BUILD_PARALLEL_LEVEL`,
 `CTEST_PARALLEL_LEVEL`, `JETTISON_TIDY_JOBS`). Do not commit a bound.
 
-On the development machine the question is one process, the user's local AI (`strata-host`, about 57
-GiB, not always running): with it up, 3.4 GiB was free on 2026-11-17, and a full run thrashes.
+On the development machine the user's local AI was the question until 2026-12-12 (`strata-host`, about 57 GiB:
+with it up, 3.4 GiB was free on 2026-11-17, and a full run thrashed). Its successor, Qwen 4 35B-A3B on llama.cpp, needs
+little memory, so builds and gates run beside it; it holds most of the 5070 Ti's memory instead ([the smoke
+test](#seeing-the-app) keeps off that card while it does).
 
 A one-off compiler crash on a file that then builds alone is the machine's fault, not the load's:
 retry it rather than build around it. Run nothing else beside a build or clang-tidy.
