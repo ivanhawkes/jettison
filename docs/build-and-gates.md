@@ -1009,7 +1009,7 @@ on the gate or a cross-review while the next tasks start in the others.
   the other lane's branch first, or merge by hand). The kanban, the history and the decisions are
   edited by most tasks, so a clash there is expected and resolved at the merge.
 - **Merging.** In the primary checkout, `git merge --ff-only <task>`, then the branch is deleted and
-  its lane parked with `git switch --detach feature-base`. A task cut before another merged is
+  its lane parked with `git switch --detach feature-base`. `lanes.sh` ends with any branch already merged that is left in either repository, and `scripts/lanes.sh --prune`, run after every batch's merges, deletes them (`git branch -d`: only what `feature-base` holds, never a branch a lane has checked out). A task cut before another merged is
   rebased onto `feature-base` in its lane, its suites run again, and then it merges. Only work merged
   and gated on `feature-base` is pushed, and only that is a candidate for `main`, which the user
   decides.
