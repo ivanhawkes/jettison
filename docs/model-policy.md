@@ -22,13 +22,16 @@ relying on them after an upgrade.
 |---|---|---|
 | Documentation and summaries | `gpt-6-luna` | low |
 | Mechanical changes, routine refactoring, unit tests, plain bug fixes | `gpt-6.1-terra` | low to medium |
-| Features; a general correctness review, the cross-review's default | `gpt-6.2-sol` | medium |
+| Every Codex review: the weekly module review, the cross-review's default (the user's, 2026-12-12) | `gpt-6.3-astra` | medium |
+| Features | `gpt-6.2-sol` | medium |
 | Lifetimes, concurrency, atomics, undefined behaviour, invariants across modules | `gpt-6.2-sol` | high |
 | Architectural decisions; a defect still open after a competent look | `gpt-6.2-astra` | medium to high |
 
 Prefer `gpt-6.2-sol` to `gpt-6.1-sol` unless the older model is wanted for a reason: a
 regression, or an independent opinion. Planning reviews (plans, the kanban's tracks, design documents)
-run `gpt-6.2-sol` at high, at the user's call: their mistakes cost the most to undo.
+run `gpt-6.2-sol` at high, at the user's call: their mistakes cost the most to undo. Since 2026-12-12 code
+reviews run Astra 6.3 at medium, which costs less (the user's); its identifier, `gpt-6.3-astra`, is to be
+checked against the client once it offers the model.
 
 - **Escalate on evidence.** Medium is the default, high a targeted round on a question medium could
   not settle (a finding marked "Deeper review: yes"), Astra what stays unresolved after that. Each

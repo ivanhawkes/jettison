@@ -23,7 +23,7 @@
 #                   last round and the findings still open
 #  --gate-log FILE  A gate log for the reviewer to read
 #  --reviewer NAME  The harness that reviews: codex (default) or pi; rounds may switch between them
-#  --model NAME     The reviewer's model (default: gpt-6.2-sol for Codex, docs/model-policy.md;
+#  --model NAME     The reviewer's model (default: gpt-6.3-astra for Codex, docs/model-policy.md;
 #                   pi's own configuration for pi)
 #  --effort LEVEL   The reviewer's reasoning effort, pi's thinking level (default: medium for Codex;
 #                   pi's own configuration for pi). Escalate to high for a targeted deep round
@@ -87,7 +87,7 @@ esac
 # Codex's defaults are set here rather than left to ~/.codex/config.toml, so a change there cannot
 # silently swap the reviewer (docs/model-policy.md).
 if [ "$reviewer" = codex ]; then
-	[ "${#model[@]}" -gt 0 ] || model=(--model gpt-6.2-sol)
+	[ "${#model[@]}" -gt 0 ] || model=(--model gpt-6.3-astra)
 	effort="${effort:-medium}"
 fi
 

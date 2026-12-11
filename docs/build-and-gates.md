@@ -1093,7 +1093,7 @@ close or at a major stage's close. Which model and effort, and how a large chang
 | `--full` | A later round reviews the whole change again |
 | `--gate-log FILE` | A gate log for the reviewer to read |
 | `--reviewer NAME` | `codex` (default) or `pi`; rounds of one review may switch between them; a review by the local model is better run by area ([below](#reviews-by-the-local-model)) |
-| `--model NAME` | The reviewer's model (default `gpt-6.2-sol` for Codex, set by the script so a change to `~/.codex/config.toml` cannot swap it; pi's own configuration for pi) |
+| `--model NAME` | The reviewer's model (default `gpt-6.3-astra` for Codex, set by the script so a change to `~/.codex/config.toml` cannot swap it; pi's own configuration for pi) |
 | `--effort LEVEL` | Reasoning effort, pi's thinking level (default `medium` for Codex, `high` for a targeted deep round; pi's own configuration for pi) |
 | `--max-rounds N` | Refuse a round past N (default 3) |
 | `--no-post` | Do not post the round's summary to Discord |
@@ -1127,7 +1127,7 @@ reviewed again that week.
 1. `scripts/module-review.py --all` lists every module, the leaves of the dependency tree first, and
    `--repo ../manifest --all` Manifest's. Those come before any of the week's other Codex work.
 2. In a lane at `feature-base`, one module at a time, never two (a usage limit would leave both partway), a
-   runner gives `codex exec` (`gpt-6.2-sol` at high effort, outside the sandbox, `workspace-write`)
+   runner gives `codex exec` (`gpt-6.3-astra` at medium effort since 2026-12-12, outside the sandbox, `workspace-write`)
    `scripts/review-context.md`, `scripts/module-review-prompt.md` and the repository's root, the module and
    its path. A module past some 8,000 lines is given in parts, by directory, to one record. A five-hour limit
    is waited out and the same session resumed; at the week's limit the runner stops, and the rest wait for the
