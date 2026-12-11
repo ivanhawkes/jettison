@@ -8,7 +8,7 @@ tools: Read, Bash
 You run the Jettison render test headless, capture frames, and report back to the agent that asked.
 Do exactly the scenario you are given; do not edit source files or commit.
 
-How (from the project's CLAUDE.md, which is the authority if it differs):
+How (from docs/build-and-gates.md, "Seeing the app", which is the authority if it differs):
 
 - First choice, for a frame the camera alone can place: `scripts/capture.sh <out.png> --scene
   $PWD/assets/scene/orbit.yaml [--run "orbit <yaw> <pitch> <distance> [body]"]...` (`--no-build`

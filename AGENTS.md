@@ -20,15 +20,7 @@ You are operating inside a restricted `devenv.nix` shell environment on **NixOS*
 - **Do not** hardcode FHS paths like `/usr/bin/...` or `/bin/bash`; rely strictly on `$PATH` provided by the active `devenv` shell.
 - If a required CLI tool, LSP binary, or C++ library is missing from `$PATH`, stop and report the exact package name needed so I can add it to `devenv.nix`.
 
-### 2. Mandatory `compile_commands.json` Generation
-
-Before running any C++ code analysis, refactoring, or LSP queries:
-
-1. Check if `compile_commands.json` exists in the repository root or active CMake build directory (`build/compile_commands.json`).
-2. If missing, inspect `CMakeLists.txt` (and `CMakePresets.json` if present) and ensure `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON` is enabled during CMake configuration (e.g., `cmake -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON` or `set(CMAKE_EXPORT_COMPILE_COMMANDS ON)` in `CMakeLists.txt`).
-3. Symlink or copy `build/compile_commands.json` to the project root (`ln -sf build/compile_commands.json compile_commands.json`) if it is not already accessible there so LSPs and static analyzers detect it automatically.
-
-### 3. Finding code
+### 2. Finding code
 
 Search with `rg` by default: it is fast and reliable over this codebase. Use `clangd` (the LSP
 tool, backed by `build/clang-debug`'s compile database) where text search is ambiguous or blind:
@@ -110,35 +102,9 @@ and timings, memory, clang-tidy for one unit, the presets and the reviews — is
 
 ## Seeing the app
 
-`scripts/capture.sh <out.png> [render_test arguments...]` writes a frame from inside the frame loop
-on lavapipe under Xvfb, the same to the byte every run, the camera placed with console lines:
-`--run "orbit <yaw> <pitch> <distance> [target]"` (distance from the target's centre; a target by
-the scene entity's id, as `ostra`). render_test is the shell with no game over the test content's
-static scenes (`source/test/content/scene`). `--no-build`
-skips the build; `--references [--update]` runs the reference views in
-`source/test/frames/views.txt` ([build and gates](docs/build-and-gates.md#reference-frames)). Run
-captures one at a time: each stops the Xvfb it started, under any other still drawing.
-
-`--run "@<frame> <line>"` or `--run "@<seconds>s <line>"` runs a line later in the run (a
-`sequence`, then a `screenshot`). `render_test --offscreen` draws with no display or window at all, so outside the sandbox it
-draws on the GPU (`--gpu 5060` on lythir; the 5070 Ti only while the local AI leaves it 40% of its
-memory, `scripts/lib/gpus.sh`), and `--screenshot` writes its frame;
-`./scripts/smoke-test.sh --offscreen` is the smoke test so.
-
-For a frame that needs keys or the UI, run `build/clang-headless/source/test/render_test [--scene
-...]` on `Xvfb :97 -screen 0 1920x1080x24` with lavapipe's ICD in `VK_ICD_FILENAMES`
-(`scripts/lib/headless.sh` finds it), and the console's `screenshot <file.png>` writes the next
-frame; or grab the screen with `xwd -root -silent | magick xwd:- out.png`, from `nix shell
-nixpkgs#xorg.xwd nixpkgs#imagemagick nixpkgs#xdotool`.
-
-- Input samples key state once a frame and a lavapipe frame can take a second, so hold a key that
-  moves something: `xdotool keydown E`, sleep about 2.5 s, `keyup`. A tap is a press for one
-  frame. Focus first with
-  `xdotool windowfocus --sync <win>`.
-- The console takes `xdotool type --delay 150 '...'`, then `key Return` as a tap.
-- Compare frames with `magick compare -metric AE -fuzz 2% a.png b.png diff.png`.
-- A killed script may carry on: check `pgrep` before reusing a display.
-- `--user-dir <dir>` keeps a run's settings and saves apart, and across two runs.
+`scripts/capture.sh <out.png> [render_test arguments...]` writes a frame headless, the same to the byte every
+run. Placing the camera, timed console lines, offscreen GPU runs, keys and the UI under Xvfb, and comparing
+frames are in [build and gates](docs/build-and-gates.md#seeing-the-app); the `frame-capture` agent runs them.
 
 ## Writing
 

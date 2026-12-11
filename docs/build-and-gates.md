@@ -737,6 +737,38 @@ broken this engine before. The stages, what each is there to catch and what fail
 app shell](app-shell.md#the-render-test). A rover that never moves in the ground sample's piloting
 stages is stopped by the 120-second watchdog.
 
+## Seeing the app
+
+`scripts/capture.sh <out.png> [render_test arguments...]` writes a frame from inside the frame loop
+on lavapipe under Xvfb, the same to the byte every run, the camera placed with console lines:
+`--run "orbit <yaw> <pitch> <distance> [target]"` (distance from the target's centre; a target by
+the scene entity's id, as `ostra`). render_test is the shell with no game over the test content's
+static scenes (`source/test/content/scene`). `--no-build`
+skips the build; `--references [--update]` runs the reference views in
+`source/test/frames/views.txt` ([reference frames](#reference-frames)). Run
+captures one at a time: each stops the Xvfb it started, under any other still drawing.
+
+`--run "@<frame> <line>"` or `--run "@<seconds>s <line>"` runs a line later in the run (a
+`sequence`, then a `screenshot`). `render_test --offscreen` draws with no display or window at all, so outside the sandbox it
+draws on the GPU (`--gpu 5060` on lythir; the 5070 Ti only while the local AI leaves it 40% of its
+memory, `scripts/lib/gpus.sh`), and `--screenshot` writes its frame;
+`./scripts/smoke-test.sh --offscreen` is the smoke test so.
+
+For a frame that needs keys or the UI, run `build/clang-headless/source/test/render_test [--scene
+...]` on `Xvfb :97 -screen 0 1920x1080x24` with lavapipe's ICD in `VK_ICD_FILENAMES`
+(`scripts/lib/headless.sh` finds it), and the console's `screenshot <file.png>` writes the next
+frame; or grab the screen with `xwd -root -silent | magick xwd:- out.png`, from `nix shell
+nixpkgs#xorg.xwd nixpkgs#imagemagick nixpkgs#xdotool`.
+
+- Input samples key state once a frame and a lavapipe frame can take a second, so hold a key that
+  moves something: `xdotool keydown E`, sleep about 2.5 s, `keyup`. A tap is a press for one
+  frame. Focus first with
+  `xdotool windowfocus --sync <win>`.
+- The console takes `xdotool type --delay 150 '...'`, then `key Return` as a tap.
+- Compare frames with `magick compare -metric AE -fuzz 2% a.png b.png diff.png`.
+- A killed script may carry on: check `pgrep` before reusing a display.
+- `--user-dir <dir>` keeps a run's settings and saves apart, and across two runs.
+
 ## Reference frames
 
 A [reference frame](glossary.md#reference-frame-image) is a committed PNG of a view that the gate
