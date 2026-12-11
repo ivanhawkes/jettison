@@ -252,7 +252,9 @@ forward again. The server's world stays the truth and waits for no client (Manif
 - Like a load, a correction drops the events not yet taken, and the steps run again raise theirs
   again, with their steps, so presentation that has heard a step's events drops them the second time.
 - `SimWorld::StartAt(step)` puts a world's clock at a step with no save loaded, so a client that makes
-  its server's world from the same content joins it part-way, ahead of it by its lead.
+  its server's world from the same content joins it part-way, ahead of it by its lead. Physics' next
+  step puts the rails and the frames where the new time has them, as a skip does, rather than sweeping
+  them there, so a body moving in a frame keeps its place in it.
 
 A correction moves the client's vehicle outside a step: its proxy is drawn pulled back to it rather
 than jumping ([scenes](scene.md#proxies-of-the-simulation)), and the client resyncs its stepper

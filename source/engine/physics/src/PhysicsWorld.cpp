@@ -1603,6 +1603,13 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	ZoneScopedN("Physics::Step");
 	Impl &impl = *m_pImpl;
 
+	// A clock put elsewhere since the last step or skip (Sim::SimWorld::StartAt, a client joining its
+	// server part-way): the rails and the frames are put where the new time has them, as a skip puts
+	// them, rather than swept there in this step, which would throw every body moving in a frame by as
+	// far as the frame went.
+	if (impl.placedAt && *impl.placedAt != simSeconds)
+		Skip(registry, simSeconds - fixedStep, simSeconds, fixedStep);
+
 	// 1. Where the rails put their entities as the step ends, every one found, and every body checked,
 	// before any is moved.
 	struct Placement

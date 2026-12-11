@@ -389,6 +389,33 @@ TEST_CASE("Physics: a plate on the room's rails carries a crate in its local fra
 }
 
 
+TEST_CASE("Physics: a clock put elsewhere has the lift and its frame there, the crate riding it still")
+{
+	Fixture fixture;
+	entt::registry &registry = fixture.world.Registry();
+	(void)fixture.Add(BodyKind::Static, "floor", {0.0, -10.0, 0.0});
+	const entt::entity plate = fixture.Add(BodyKind::Kinematic, "plate", {0.0, 0.0, 0.0});
+	registry.emplace<Physics::OnRails>(plate, "lift");
+	registry.emplace<Physics::LocalFrame>(plate, "lift");
+	const entt::entity crate = fixture.Add(BodyKind::Dynamic, "crate", {0.0, 1.3, 0.0});
+	registry.emplace<Physics::LocalFrame>(crate, "lift");
+	fixture.Run(12.0);
+	const glm::dvec3 riding = fixture.Position(crate) - fixture.Position(plate);
+
+	// Back ten seconds, as a client that ran too far ahead joins its server again, then on ten.
+	for (const std::int64_t by : {-600, 600})
+	{
+		fixture.world.StartAt(
+		    static_cast<std::uint64_t>(static_cast<std::int64_t>(fixture.world.Clock().Step()) + by));
+		fixture.world.Step();
+		CHECK(fixture.Position(plate).x == doctest::Approx(kLiftSpeed * fixture.world.Clock().Now()));
+		CHECK(glm::distance(fixture.Position(crate) - fixture.Position(plate), riding) < 0.01);
+		fixture.Run(0.5);
+		CHECK(glm::distance(fixture.Position(crate) - fixture.Position(plate), riding) < 0.01);
+	}
+}
+
+
 TEST_CASE("Physics: a body is placed once a step, however many entities ride on it")
 {
 	Fixture fixture;
