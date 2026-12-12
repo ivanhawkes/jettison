@@ -14,7 +14,7 @@ rules are checked is in [build and gates](build-and-gates.md).
 - The project's warnings stay clean, so the gate's `--werror` can make them errors. A new warning
   is fixed, not suppressed. A warning that cannot be fixed leaves the set with the measurement that
   justified it ([build and gates](build-and-gates.md#warnings)).
-- clang-tidy runs the curated `.clang-tidy`. A check is added when it is clean over the sources or
+- clang-tidy runs the curated `.clang-tidy`, as the first step of the weekly module review, not in the gate. A check is added when it is clean over the sources or
   finds something that gets fixed, and an exclusion says why, with its measurement where there is
   one ([build and gates](build-and-gates.md#clang-tidy)).
 - clang-format runs the project's `.clang-format`: Microsoft base, Allman braces, tabs for
@@ -370,8 +370,9 @@ measured and why the change takes the shape it does, in plain prose.
 Each commit builds and passes the suites of the modules it touches, or a local run that shows it
 working. Work is done in batches of a few pieces, each in its own lane
 ([batches](build-and-gates.md#batches)): once the batch's pieces are merged into `feature-base`,
-clang-tidy on the files they changed and the format and whitespace checks run there, their findings
-are fixed together, and that is all a push needs. The full [gate](build-and-gates.md#the-gate) runs
+the format and whitespace checks run there, their findings
+are fixed together, and that is all a push needs (clang-tidy is the weekly
+[module review](build-and-gates.md#the-module-review)'s first step). The full [gate](build-and-gates.md#the-gate) runs
 only when a large section of work is finished, such as a card or a stage, not for each batch or push
 (the user's, 2026-12-09). A gate failure is fixed in a further commit, not by rewriting history.
 

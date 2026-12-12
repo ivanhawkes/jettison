@@ -287,8 +287,8 @@ flowchart TD
     scope -- "documents alone" --> done1["gate passed: key recorded"]
     scope -- "some or everything" --> format["Format check"]
     format --> debug["clang-debug: configure and build"]
-    debug --> tidy["clang-tidy over the Debug database (--skip-tidy)"]
-    tidy --> dtests["clang-debug: CTest (suites, probe, separation checks)"]
+    debug --> tidy["clang-tidy over the Debug database (--tidy, off by default)"]
+    tidy -.-> dtests["clang-debug: CTest (suites, probe, separation checks)"]
     dtests --> release["clang-release: build and CTest (--skip-release)"]
     release --> cpu["clang-cpu: configure, build and CTest"]
     cpu --> smoke["Smoke test, clang-headless, packed (--skip-smoke)"]
@@ -309,9 +309,11 @@ flowchart TD
 - **Scope**: what the change since the last gate that passed reaches, or everything
   ([below](#a-gate-runs-what-the-change-reaches)). Every stage after it builds and runs only that,
   and one that covers none of it is skipped, saying so.
-- **clang-tidy** checks the Debug tree alone ([clang-tidy](#clang-tidy)): Release differs by
-  inlining, and the same source's diagnostics are not wanted twice. It runs straight after the build
-  that makes its database, before the suites: its findings are the gate's commonest failure.
+- **clang-tidy** is not a gate stage (the user's, 2026-12-13): over about 99 findings it found one minor
+  bug and some five weak risks, and it cost about 15 minutes of a full gate. It is the first step of the
+  [module review](#the-module-review), and `--tidy` adds it to a gate, straight after the Debug build that
+  makes its database. It checks the Debug tree alone ([clang-tidy](#clang-tidy)): Release differs by
+  inlining, and the same source's diagnostics are not wanted twice.
 - **Release**: the simulation's state hashes are [pinned](glossary.md#pin) in the suites, so running
   them in Release holds Release to the Debug build's results.
 - **Smoke test**: from the packed assets, offscreen on the GPU or on lavapipe ([headless render
@@ -394,8 +396,8 @@ codemodel, asked for before each configure), so no list kept by hand falls behin
 - The smoke tests and the reference frames run when `render_test` or `ground` is reached in the Debug
   tree: the engine's assets and the test content are their dependencies. The sanitised suites are
   those of `scripts/lib/asan.sh`'s list that the Debug tree's change reaches.
-- clang-tidy and the format check run as before: tidy's cache already checks only the units that
-  changed.
+- The format check runs as before; clang-tidy, when `--tidy` asks for it, checks only the units that
+  changed, through its cache.
 
 Everything runs, as before this, with `--full`, with no recorded pass for these options and
 toolchain (or one `git gc` has pruned, after two weeks), and when a file changes that reaches every
@@ -424,7 +426,7 @@ file API before each configure, reads `gate_base` and passes `--base` and `--hea
 |---|---|
 | `--skip-smoke` | Skip the smoke test and the reference frames (no display or driver) |
 | `--skip-release` | Skip the Release build and its tests |
-| `--skip-tidy` | Skip clang-tidy |
+| `--tidy` | Add clang-tidy after the Debug build (off by default; the [module review](#the-module-review) runs it) |
 | `--werror` | Configure every tree with `JETTISON_WERROR=ON` |
 | `--asan` | Add the sanitised smoke test and suites; with `--full`, at the end of a card or a stage ([the gate](#the-gate)) |
 | `--llvmpipe` | Run the smoke test on lavapipe under Xvfb, through the swapchain; implied with no `/dev/dri` |
@@ -532,7 +534,11 @@ second; with one source changed, it checks that unit.
 **Output.** A plain run prints the actionable lines (`file:line:col: severity: message [check]`), at
 most 20 distinct ones, since every unit that includes a header reports its finding. The whole text
 (notes, source excerpts, every unit's copy) goes to `<build-dir>/tidy-diagnostics.log`, which the
-run names. The gate uses `--summary`: one line when clean.
+run names. `--summary` prints one line when clean; `ci.sh --tidy` uses it.
+
+The weekly [module review](#the-module-review) runs it over the whole repository first; its findings
+are review findings, fixed when they matter, not a failure.
+
 | `tidy.sh` flag | Effect |
 |---|---|
 | `--build-dir DIR` | The built tree with `compile_commands.json` (default `build/clang-debug`) |
@@ -1021,7 +1027,7 @@ on the gate or a cross-review while the next tasks start in the others.
   are done together; a lane gone idle may take a smaller piece, finished and committed to merge with
   the rest. In a lane, a piece is ready to merge when it builds and a local check shows it complete
   and working: its suites, or the program run. No clang-tidy, format check or gate runs in a lane.
-  Once every piece is merged, clang-tidy on the changed files and the format check run on
+  Once every piece is merged, the format check runs on
   `feature-base`, and what they find is fixed there as one batch, then pushed. The full gate waits
   for the end of a large section of work (the user's, 2026-12-09). Fewer gates make the cycle
   faster; small, low-clash batches keep the merges orderly.
@@ -1124,10 +1130,18 @@ code stronger, simpler and better built, but not for niggles or ways to break it
 payloads (the user's, 2026-12-08). It suggests; the fixes are chosen with the user afterwards, and no module is
 reviewed again that week.
 
-**The local model goes first** (the user's, 2026-12-12). Each week's round starts with the local model's review
-of every module ([below](#reviews-by-the-local-model): one area a module, one pi at a time, Manifest's from its
-own worktree with `PI_REPO`), its findings checked against the code and fixed, and only then Codex's round on
-the fixed code. While Codex is on hold, the local model's round stands alone.
+**The order of a week's round** (the user's, 2026-12-12 and 2026-12-13): clang-tidy, the local model, the fixes, then
+Codex.
+
+1. clang-tidy over each repository, from its Debug tree: `scripts/tidy.sh --summary` here, Manifest's tidy
+   from its own worktree (its `docs/build-and-gates.md`). Its findings are review findings:
+   fixed when they matter, not a gate failure.
+2. The local model's review of every module ([below](#reviews-by-the-local-model): one area a module, one pi
+   at a time, Manifest's from its own worktree with `PI_REPO`), with the tidy findings in hand.
+3. Its findings and tidy's checked against the code and fixed.
+4. Only then Codex's round on the fixed code. While Codex is on hold, steps 1 to 3 stand alone.
+
+Codex's round, step 4, runs as follows.
 
 1. `scripts/module-review.py --all` lists every module, the leaves of the dependency tree first, and
    `--repo ../manifest --all` Manifest's. Those come before any of the week's other Codex work.

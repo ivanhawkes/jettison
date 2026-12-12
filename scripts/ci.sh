@@ -3,13 +3,14 @@
 # The gate: everything CI runs, in one command, so the worktrunk pre-merge hook and the
 # GitHub workflow check exactly the same thing a developer can reproduce locally.
 #
-# Usage: scripts/ci.sh [--skip-smoke] [--skip-release] [--skip-tidy] [--werror] [--asan]
+# Usage: scripts/ci.sh [--skip-smoke] [--skip-release] [--tidy] [--werror] [--asan]
 #                      [--llvmpipe] [--preset NAME] [--log FILE] [--force] [--full]
 #
 #  --skip-smoke     Format + compile only (use when no display/driver is available)
 #  --skip-release   Skip the Release build and its tests (CI runs them; hooks usually do not need
 #                   them)
-#  --skip-tidy      Skip clang-tidy (it needs a configured Debug tree for its database)
+#  --tidy           Also run clang-tidy (off by default: it is a weekly review step, not a gate
+#                   stage; it needs a configured Debug tree for its database)
 #  --werror         Configure with JETTISON_WERROR=ON, so warnings fail the build
 #  --asan           Build clang-asan and run the smoke test (on lavapipe, whatever else is
 #                   asked), and the simulation's suites, under the sanitizers; with --full at the
@@ -46,7 +47,7 @@ preset="clang-debug"
 headless_preset="${JETTISON_CI_HEADLESS_PRESET:-clang-headless}"
 smoke=1
 release=1
-tidy=1
+tidy=0
 asan=0
 software=()
 werror=()
@@ -58,7 +59,7 @@ while [ "$#" -gt 0 ]; do
 	case "$1" in
 	--skip-smoke) smoke=0; shift ;;
 	--skip-release) release=0; shift ;;
-	--skip-tidy) tidy=0; shift ;;
+	--tidy) tidy=1; shift ;;
 	--werror) werror=(-DJETTISON_WERROR=ON); shift ;;
 	--asan) asan=1; shift ;;
 	--llvmpipe) software=(--llvmpipe); shift ;;
@@ -245,14 +246,13 @@ build_and_test() {
 	fi
 }
 
-# clang-tidy straight after the build that makes its database and generated headers: its findings are
-# the gate's commonest failure, and the suites' time is not spent before it.
+# clang-tidy (only with --tidy) straight after the build that makes its database and generated headers.
 run_tidy() {
 	if [ "$tidy" -eq 1 ]; then
 		stage "clang-tidy (.clang-tidy, $preset database)"
 		./scripts/tidy.sh --summary --build-dir "build/$preset"
 	else
-		skip "clang-tidy" "--skip-tidy"
+		skip "clang-tidy" "off unless --tidy"
 	fi
 }
 
