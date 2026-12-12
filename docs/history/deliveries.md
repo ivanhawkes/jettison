@@ -8,7 +8,7 @@ row in the [history](../history.md). Paths, commits and links are as they were t
 Manifest's Stage 5 closed on the engine's commit `dfb44d0` (2026-11-25). Manifest now builds against
 `8a45bd2`, the docs review's head; the four gaps its Stage 5 cross-review found were provisioned
 by `cefda11` and the commit before it ([history](../history.md)). The user plays its first loop in its
-graphical client ([its L15](../../../manifest/docs/kanban/01-to-do/graphical-client/p3-ft-l15b-the-owners-screens.md)), not in the terminal UI,
+graphical client ([its L15](../../../manifest/docs/kanban/03-done/graphical-client/p3-ft-l15b-the-owners-screens.md)), not in the terminal UI,
 which is mainly for administration (decided 2026-11-27); the engine work L15 stands on, the shell
 started through a session, J30, is done. Encryption, J01, a script's sender,
 J02, and dock control a game decides, J35, are done ([history](../history.md)), and of the backlog
