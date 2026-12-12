@@ -46,6 +46,7 @@ struct ShotRecord
 	Math::Easing easing{Math::Easing::InOutCubic};
 	std::string look;
 	glm::dvec3 lookAt{0.0};
+	std::string around;
 	std::vector<float> fov;
 	std::vector<float> roll;
 	float aperture{};
@@ -110,6 +111,7 @@ void RegisterTypes()
 		    .Field<&ShotRecord::easing>("easing", Attribute::Saved)
 		    .Field<&ShotRecord::look>("look", Attribute::Saved)
 		    .Field<&ShotRecord::lookAt>("lookAt", Attribute::Saved)
+		    .Field<&ShotRecord::around>("around", Attribute::Saved)
 		    .Field<&ShotRecord::fov>("fov", Attribute::Saved)
 		    .Field<&ShotRecord::roll>("roll", Attribute::Saved)
 		    .Field<&ShotRecord::aperture>("aperture", Attribute::Saved)
@@ -209,6 +211,7 @@ SequenceShot ToShot(
 	shot.blend = record.blend;
 	shot.frame = RoleIndex(sequence, record.frame);
 	shot.look = RoleIndex(sequence, record.look);
+	shot.around = RoleIndex(sequence, record.around);
 	shot.rail = record.rail;
 	shot.easing = record.easing;
 	shot.lookAt = record.lookAt;
@@ -321,13 +324,45 @@ ShotPose GamePose(const CameraPose &game, float fov, const ShotPose &shot)
 }
 
 
-// The camera along the line between the two, looking at the point along the line between their
-// targets, with its up turned from one's to the other's.
-ShotPose Blend(const ShotPose &from, const ShotPose &to, double share)
+// A cross product this short is of two directions along one line, which name no plane to turn in.
+constexpr double kAlongOneLine = 1.0e-9;
+
+// The point between two on an arc round a centre: the direction from the centre turned from one's to
+// the other's, and the distance between theirs, so the camera is never nearer it than the nearer end.
+// Two opposite directions turn round the up, as a camera swings round what it circles.
+glm::dvec3 SwungRound(
+    const glm::dvec3 &from, const glm::dvec3 &to, const glm::dvec3 &centre, const glm::dvec3 &up,
+    double share)
 {
-	const glm::dvec3 position = from.pose.position + (to.pose.position - from.pose.position) * share;
+	const double fromDistance = glm::length(from - centre);
+	const double toDistance = glm::length(to - centre);
+	if (!(fromDistance > 0.0) || !(toDistance > 0.0))
+		return from + (to - from) * share;
+	const glm::dvec3 fromDirection = (from - centre) / fromDistance;
+	const glm::dvec3 toDirection = (to - centre) / toDistance;
+	glm::dvec3 axis = glm::cross(fromDirection, toDirection);
+	if (glm::length(axis) < kAlongOneLine)
+		axis = up - fromDirection * glm::dot(up, fromDirection);
+	if (glm::length(axis) < kAlongOneLine)
+		axis = glm::cross(fromDirection, glm::dvec3{1.0, 0.0, 0.0});
+	if (glm::length(axis) < kAlongOneLine)
+		axis = glm::cross(fromDirection, glm::dvec3{0.0, 0.0, 1.0});
+	const double angle = std::acos(std::clamp(glm::dot(fromDirection, toDirection), -1.0, 1.0));
+	return centre + glm::angleAxis(angle * share, glm::normalize(axis)) * fromDirection *
+	                    std::lerp(fromDistance, toDistance, share);
+}
+
+
+// The camera along the line between the two, or on the arc round a centre, looking at the point along
+// the line between their targets, with its up turned from one's to the other's.
+ShotPose Blend(
+    const ShotPose &from, const ShotPose &to, double share, const glm::dvec3 *pAround = nullptr)
+{
 	const glm::dvec3 target = from.target + (to.target - from.target) * share;
 	const glm::dvec3 up = from.up + (to.up - from.up) * share;
+	const glm::dvec3 position =
+	    pAround != nullptr ? SwungRound(from.pose.position, to.pose.position, *pAround, up, share)
+	                       : from.pose.position + (to.pose.position - from.pose.position) * share;
 	const double roll = from.roll + (to.roll - from.roll) * share;
 	ShotPose blended{
 	    {position, Aimed(target - position, up, roll)},
@@ -494,7 +529,8 @@ SequenceView SampleSequence(
 		                          : PoseAt(
 		                                sequence.shots[index - 1], sequence.shots[index - 1].duration,
 		                                roles, gameFovDegrees);
-		pose = Blend(from, pose, share);
+		const glm::dvec3 around = FrameOf(shot.around, roles).position;
+		pose = Blend(from, pose, share, shot.around != kNoRole ? &around : nullptr);
 		if (index == 0)
 			weight = share;
 	}

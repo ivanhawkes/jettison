@@ -1007,7 +1007,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   a blend; moving the point looked at along a line, as the camera's position is, keeps the subject
   in view, and only the up and the roll are blended (the up slerped between two views could lie along the
   blended one, which leaves a camera no orientation, 2026-11-30). The camera still moves on a line, so a rail is drawn to start
-  on the game camera's side of what it circles. [Animation and cinematics](animation.md)
+  on the game camera's side of what it circles, unless the shot names a role its blend swings round
+  (`around`, 2026-12-12, J22): opt-in, since an arc about one point sweeps wide between two shots
+  whose subjects are far apart, where a line does not. [Animation and cinematics](animation.md)
 - **Locomotion plays in place** (2026-11-25, the user's). The simulation moves a character through
   the character controller; a blend space follows its velocity at a rate matched to its speed, and no
   clip moves the simulation, so animation stays presentation. [Characters](characters.md)

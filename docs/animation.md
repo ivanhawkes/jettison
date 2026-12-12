@@ -297,13 +297,17 @@ flowchart LR
 
 The game's camera is blended in over the first shot's `blend`, and back in over the sequence's
 `blendOut`. A later shot blends from the one before, held where it ended. A blend of 0 is a cut.
-Blends are eased in and out (cubic). A blend moves the camera along a straight line and the point it
-looks at along another, with only the up and the roll blended (the roll as an angle about the view, so
+Blends are eased in and out (cubic). A blend moves the camera along a straight line, or round a role
+the shot names with `around`, and the point it looks at along a line, with only the up and the roll blended (the roll as an angle about the view, so
 two shots looking opposite ways, one upside down, still blend to a valid camera), so a shot's
 subject stays in view
 ([decided](decisions.md#animation-and-cinematics)). For the game's camera, that point is along its
-view, as far out as the shot's subject is from the shot's camera. Because a blend is a straight
-line, a rail should start on the game camera's side of what it circles.
+view, as far out as the shot's subject is from the shot's camera. A straight blend goes through
+what lies between its ends, so its rail should start on the game camera's side of what it circles.
+A blend round a role (`around: ship`) swings the camera on an arc about the role's origin instead:
+its direction from the origin turns from one end's to the other's, round the up where they are
+opposite, and its distance goes from one end's to the other's, so it is never nearer the role than
+the nearer end. Only a shot's own blend in swings; the blend out is a line.
 
 **Weight, bars and fade.** The weight is how much of the camera is the sequence's, from 0 (the
 game's) to 1, rising over the blend in and falling over the blend out; the letterbox bars and the
@@ -535,7 +539,7 @@ shots:
 ```
 
 The format's other fields (`grade`, `fadeColor`, `fade` keys, `events`, `tags`, and a shot's `roll`,
-`aperture` and `focus`) are shown in the example in `scene/Sequence.h`. `ReadSequence` refuses a sequence with no shots, a shot of no duration or with a
+`around`, `aperture` and `focus`) are shown in the example in `scene/Sequence.h`. `ReadSequence` refuses a sequence with no shots, a shot of no duration or with a
 blend longer than itself, a rail with the same point twice in a row, a field of view outside 0 to
 180 degrees, a roll outside -180 to 180 degrees, an aperture below 0, a focus of other than one or two
 distances above 0 or one with no aperture, bars of half the frame or more, fade keys out of order or outside 0 to 1, and a tag track on no role, of a tag that is not one, or not a span within it.
@@ -570,7 +574,8 @@ A game whose own system places the camera orders it after `camera.rig` and befor
 
 ## Limits and open work
 
-- A blend cannot steer round an obstacle: [J22](kanban/02-in-progress/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md).
+- A blend swings round one role's origin, not round an obstacle's shape, and the blend out is a line:
+  [J22](kanban/02-in-progress/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md).
 - No IK, and no lip sync; tags are not set by scripts or voices yet; no strafe clips to test a
   diagonal blend's slide with: planned in [characters](characters.md), J52 to J60.
 

@@ -481,6 +481,46 @@ TEST_CASE("Sequence: a blend between views that are opposite, one rolled, keeps 
 }
 
 
+TEST_CASE("Sequence: a blend that swings round a role keeps off it, where a line goes through it")
+{
+	// The game's camera 10 m along the pad's +Z, looking at it, and the shot's rail 10 m along its -Z,
+	// looking back: the line between them goes through the pad.
+	const std::vector<glm::dmat4> roles{glm::dmat4{1.0}};
+	const CameraPose game{{0.0, 0.0, 10.0}, LookRotation(glm::dvec3{0.0, 0.0, -1.0})};
+	const std::string shot =
+	    "duration: 2\n    blend: 1\n    frame: pad\n    rail: [[0, 0, -10]]\n    lookAt: [0, 0, 0]";
+	const Sequence line = ReadSequence(OneShot(shot), "line");
+	const Sequence round = ReadSequence(OneShot(shot + "\n    around: pad"), "round");
+	CHECK(round.shots[0].around == 0);
+	CHECK(line.shots[0].around == kNoRole);
+	CHECK(glm::length(SampleSequence(line, 0.5, roles, game, 45.0f).pose.position) < 1e-9);
+
+	// Round the pad the camera stays 10 m off it, half way swung round its up to its side, looking at
+	// it, and ends on the rail.
+	for (double time = 0.0; time <= 1.0; time += 0.125)
+	{
+		CAPTURE(time);
+		CHECK(
+		    glm::length(SampleSequence(round, time, roles, game, 45.0f).pose.position) ==
+		    doctest::Approx(10.0));
+	}
+	const CameraPose middle = SampleSequence(round, 0.5, roles, game, 45.0f).pose;
+	CheckNear(middle.position, {10.0, 0.0, 0.0}, 1e-6);
+	CheckNear(Forward(middle), {-1.0, 0.0, 0.0}, 1e-6);
+	CheckNear(SampleSequence(round, 1.0, roles, game, 45.0f).pose.position, {0.0, 0.0, -10.0}, 1e-6);
+
+	// From 10 m to 20 m off it, a quarter turn apart, the distance goes between theirs.
+	const Sequence wider = ReadSequence(
+	    OneShot(
+	        "duration: 2\n    blend: 1\n    frame: pad\n    around: pad\n"
+	        "    rail: [[20, 0, 0]]\n    lookAt: [0, 0, 0]"),
+	    "wider");
+	const glm::dvec3 between = SampleSequence(wider, 0.5, roles, game, 45.0f).pose.position;
+	CHECK(glm::length(between) == doctest::Approx(15.0));
+	CheckNear(glm::normalize(between), glm::normalize(glm::dvec3{1.0, 0.0, 1.0}), 1e-6);
+}
+
+
 TEST_CASE("Sequence: the game's camera blends in and out, shots cut and blend, and the bars follow")
 {
 	const Sequence sequence = ReadSequence(kDock, "cinematics/dock.sequence.yaml");

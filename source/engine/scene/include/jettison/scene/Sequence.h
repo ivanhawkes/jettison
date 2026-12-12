@@ -47,6 +47,8 @@ namespace Jettison::Scene
 //       easing: inOutCubic    # how the shot's time is spent along the rail (Math::Easing)
 //       look: vehicle         # the role looked at, at lookAt in its frame; none for lookAt in the
 //       lookAt: [0, 1, 0]     # shot's frame
+//       around: vehicle       # the role the blend in swings round, the camera's distance from its
+//                             # origin going from one end's to the other's; none for a line
 //       fov: [40, 30]         # degrees, from the shot's start to its end; none for the camera's own
 //       roll: [0, -15]        # degrees the camera is turned anticlockwise about its view, as it
 //                             # sees it, from the shot's start to its end; none for 0
@@ -96,6 +98,7 @@ struct SequenceShot
 	// Indices into Sequence::roles, or kNoRole.
 	std::size_t frame{kNoRole};
 	std::size_t look{kNoRole};
+	std::size_t around{kNoRole};
 
 	// The rail's points, and the length along it at each of its samples, kRailSamples a span and the
 	// last point's: a rail of one point holds the camera there.
@@ -176,9 +179,10 @@ Sequence ReadSequence(std::string_view text, std::string_view name);
 // Where the sequence has the camera, and what it shows over it, at a time: the game's camera blended
 // in over the first shot's blend and out over the blend out, by weight; each shot from the one before
 // over its own blend; the bars and the sequence's colour grade by the same weight, and a shot's depth
-// of field by the share of it that is that shot's. A blend moves the camera along a line and the point
-// it looks at along another, so a shot's subject stays in view: the game camera's point is along its
-// view, as far as the shot's subject is from the shot's camera.
+// of field by the share of it that is that shot's. A blend moves the camera along a line, or on an arc
+// round the role a shot's blend swings round, and the point it looks at along a line, so a shot's
+// subject stays in view: the game camera's point is along its view, as far as the shot's subject is
+// from the shot's camera.
 struct SequenceView
 {
 	CameraPose pose;
