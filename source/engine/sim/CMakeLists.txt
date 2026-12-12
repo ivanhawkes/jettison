@@ -5,6 +5,7 @@ jettison_add_module(sim
 		math
 		time
 		ecs
+		jobs
 		reflect
 		serialise
 		vfs

@@ -42,6 +42,17 @@ the game's ([Process](#process)).
   costs a client of tens of bodies little and one of hundreds too much, measured; the cheaper forms
   wait for a client that needs them. [Simulation](simulation.md#prediction)
 
+- **A world shares its per-item work over a pool of its own, computed then applied in order**
+  (2026-12-13, the profile's determinism review). `SimWorld::ComputeThenApply` computes each item
+  into a result of its own on the world's `Jobs::WorkerPool`, then applies the results on the
+  stepping thread in item order, the lowest item's exception rethrown, so a step leaves the same
+  state on any number of threads. The pool is the world's, not the shell's: the shell may step the
+  world on its stepping thread while the frame's loops use its pool, which takes one caller at a
+  time. It is made at first use, so a world that shares nothing, as most tests' do, starts no thread;
+  its workers are pinned as the shell's are, so a world stepping beside a frame shares their cores.
+  `DefaultThreads()` workers, which `SetWorkerThreads` sets, none for a test that compares.
+  [Simulation](simulation.md#work-over-threads)
+
 ## Scenes
 
 - **The spatial index is an octree** (2026-11-11), leaves of 64, not a sorted grid and not loose. A

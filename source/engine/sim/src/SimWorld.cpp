@@ -107,6 +107,32 @@ EventQueue &SimWorld::Events()
 }
 
 
+Jobs::WorkerPool &SimWorld::Workers()
+{
+	if (!m_pWorkers)
+		m_pWorkers = std::make_unique<Jobs::WorkerPool>(
+		    m_workerThreads.value_or(Jobs::WorkerPool::DefaultThreads()));
+	return *m_pWorkers;
+}
+
+
+void SimWorld::SetWorkerThreads(std::size_t workers)
+{
+	m_workerThreads = workers;
+	m_pWorkers.reset();
+}
+
+
+std::vector<std::size_t> Detail::StorageSizes(const entt::registry &registry)
+{
+	const auto *pEntities = registry.storage<entt::entity>();
+	std::vector<std::size_t> sizes{pEntities->size(), pEntities->free_list()};
+	for (const auto [id, storage] : registry.storage())
+		sizes.push_back(storage.size());
+	return sizes;
+}
+
+
 void SimWorld::AddComponent(const entt::meta_type &type, Component component)
 {
 	component.name = std::string{Detail::ReflectedName(type, "component")};

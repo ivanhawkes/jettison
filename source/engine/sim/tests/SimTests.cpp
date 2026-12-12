@@ -27,6 +27,13 @@
 #include <type_traits>
 #include <vector>
 
+#if defined(__linux__)
+#include <csignal>
+
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
 using namespace Jettison;
 using Reflect::Attribute;
 
@@ -1001,4 +1008,72 @@ TEST_CASE(
 	std::vector<entt::entity> reversed{entities.rbegin(), entities.rend()};
 	Sim::SortByEntity(reversed);
 	CHECK(reversed == entities);
+}
+
+
+TEST_CASE("Sim: a world shares per-item work over its workers, the same on 1, 2 and many threads")
+{
+	constexpr std::size_t kShips = 5000;
+	std::vector<std::vector<glm::dvec3>> positions;
+	std::vector<double> sums;
+	for (const std::size_t workers : {std::size_t{0}, std::size_t{1}, std::size_t{7}})
+	{
+		Sim::SimWorld world{1.0 / 60.0, 7};
+		world.SetWorkerThreads(workers);
+		entt::registry &registry = world.Registry();
+		for (std::size_t ship = 0; ship < kShips; ++ship)
+		{
+			const entt::entity entity = registry.create();
+			const auto at = static_cast<double>(ship);
+			registry.emplace<Position>(entity, glm::dvec3{at, at * 0.5, -at});
+			registry.emplace<Velocity>(entity, glm::dvec3{1.0 / (1.0 + at), 0.25, at * 1e-3});
+		}
+		const std::vector<entt::entity> ships = Sim::InEntityOrder<Position, Velocity>(registry);
+		const entt::registry &reading = registry;
+		double sum = 0.0;
+		world.ComputeThenApply(
+		    ships.size(), 32,
+		    [&](std::size_t item)
+		    {
+			    return reading.get<Position>(ships[item]).value +
+			           reading.get<Velocity>(ships[item]).value * world.FixedStep();
+		    },
+		    [&](std::size_t item, glm::dvec3 moved)
+		    {
+			    registry.get<Position>(ships[item]).value = moved;
+			    sum += moved.x + moved.y + moved.z;
+		    });
+		CHECK(world.Workers().Threads() == workers);
+		std::vector<glm::dvec3> moved;
+		for (const entt::entity ship : ships)
+			moved.push_back(registry.get<Position>(ship).value);
+		positions.push_back(std::move(moved));
+		sums.push_back(sum);
+	}
+	CHECK(positions[0] == positions[1]);
+	CHECK(positions[0] == positions[2]);
+	CHECK(std::bit_cast<std::uint64_t>(sums[0]) == std::bit_cast<std::uint64_t>(sums[1]));
+	CHECK(std::bit_cast<std::uint64_t>(sums[0]) == std::bit_cast<std::uint64_t>(sums[2]));
+}
+
+
+TEST_CASE("Sim: an item that creates an entity in shared work stops the run, where assertions are on")
+{
+#if defined(__linux__) && !defined(NDEBUG)
+	const pid_t child = fork();
+	REQUIRE(child >= 0);
+	if (child == 0)
+	{
+		Sim::SimWorld world{1.0 / 60.0, 7};
+		world.SetWorkerThreads(0);
+		world.ComputeThenApply(
+		    1, 1, [&](std::size_t) { return world.Registry().create(); },
+		    [](std::size_t, entt::entity) {});
+		_exit(0);
+	}
+	int status = 0;
+	REQUIRE(waitpid(child, &status, 0) == child);
+	CHECK(WIFSIGNALED(status));
+	CHECK(WTERMSIG(status) == SIGABRT);
+#endif
 }

@@ -15,7 +15,9 @@
 #include <unordered_map>
 #include <vector>
 
+#include <jettison/core/Assert.h>
 #include <jettison/ecs/Scheduler.h>
+#include <jettison/jobs/WorkerPool.h>
 #include <jettison/math/Random.h>
 #include <jettison/serialise/Binary.h>
 #include <jettison/serialise/Migration.h>
@@ -126,6 +128,10 @@ bool Refresh(std::vector<Sample> &samples, const Storage *pStorage, Write write)
 	}
 	return true;
 }
+
+// Every storage's size, the entities' own and how many of them are alive first: what a
+// ComputeThenApply's items must leave as it was, since the packed order a save keeps rests on it.
+std::vector<std::size_t> StorageSizes(const entt::registry &registry);
 
 // The name Reflect registered a type under; throws std::logic_error if it has none.
 std::string_view ReflectedName(const entt::meta_type &type, std::string_view what);
@@ -428,6 +434,34 @@ class SimWorld
 	// Throws as Step does.
 	std::uint64_t FastForward(std::uint64_t until);
 
+	// Shares out a system's per-item work over the world's threads (Workers()), the same on any number
+	// of them: compute(item) for each item of [0, count) into a result of its own, then apply(item,
+	// result) on the stepping thread, in item order (Jobs::WorkerPool::ComputeThenApply, which says
+	// what compute may touch and what is thrown). An item creates or destroys no entity, and adds or
+	// removes no component, since the packed order a save keeps would then depend on the threads; a
+	// debug build asserts it of the registry's storages. apply may do anything a system does.
+	template <typename Compute, typename Apply>
+	void ComputeThenApply(std::size_t count, std::size_t grain, const Compute &compute, Apply &&apply)
+	{
+#ifndef NDEBUG
+		const std::vector<std::size_t> sizes = Detail::StorageSizes(m_registry);
+#endif
+		auto results = Workers().ComputeInOrder(count, grain, compute);
+		JETTISON_ASSERT(Detail::StorageSizes(m_registry) == sizes);
+		for (std::size_t item = 0; item < count; ++item)
+			apply(item, std::move(results[item]));
+	}
+
+	// The pool ComputeThenApply shares work over, made at its first use, so a world that shares none
+	// starts no thread. A system may run Jobs::WorkerPool::ParallelFor on it too, each item writing
+	// only its own. Called from the stepping thread alone: the pool takes one caller at a time.
+	Jobs::WorkerPool &Workers();
+
+	// The workers beside the stepping thread, Jobs::WorkerPool::DefaultThreads() until set; none runs
+	// every item on the stepping thread, as a test may ask. Results are the same either way. Takes
+	// effect at the next Workers(), the pool made again.
+	void SetWorkerThreads(std::size_t workers);
+
 	// A command the simulation's own agents send as a system runs, a trader's behaviour among them
 	// (Ai::Behaviours): applied at once by its handler, as the queue's are at the step's start, so it
 	// meets the same checks a player's does. Not recorded, since it is the state's own consequence,
@@ -524,5 +558,7 @@ class SimWorld
 	// destructor may still look at the entities its state names.
 	std::vector<Service> m_services;
 	std::vector<LoadCheck> m_loadChecks;
+	std::optional<std::size_t> m_workerThreads;
+	std::unique_ptr<Jobs::WorkerPool> m_pWorkers;
 };
 } // namespace Jettison::Sim

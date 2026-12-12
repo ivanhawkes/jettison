@@ -116,6 +116,33 @@ is listed against each system nothing orders it with. The app suite holds the sh
 to none, and the dock suite a world of spatial, steering, physics and the docks. The shell's frame
 systems are in [the app shell](app-shell.md#the-frame).
 
+### Work over threads
+
+A system whose work is done item by item shares it over the world's own threads with
+`SimWorld::ComputeThenApply(count, grain, compute, apply)`, and the state it leaves is the same to the
+bit on any number of them:
+
+1. `compute(item)` runs for every item, on several threads at once, in chunks of `grain`, from
+   read-only inputs into a result of its own (`Jobs::WorkerPool::ComputeInOrder`). It reads only
+   what no thread writes, through a `const` registry, whose views create no storage, and writes
+   nothing but its result: no entity created or destroyed and no component added or removed, since a
+   save keeps the storages' packed order, which would then depend on which thread came first. A
+   debug build asserts every storage's size is as it was once the items are computed.
+2. `apply(item, result)` then runs on the stepping thread, in item order. Everything that reaches
+   shared state goes here: a sum among the results, a draw from the world's generator, a command
+   (`SimWorld::Apply`), an entity made. It happens in one order on any number of threads.
+3. Where items throw, the lowest item's exception is rethrown, whichever threw first in time, and no
+   result is applied, so a failure is the same on any number of threads too.
+
+The items are numbered in an order the step fixes, such as `Sim::InEntityOrder`'s, never a
+storage's. A system whose items each write only their own component may run
+`Workers().ParallelFor` instead. The world's pool is made at its first use, with
+`Jobs::WorkerPool::DefaultThreads()` workers beside the stepping thread (one a core) unless
+`SetWorkerThreads` gives another count; none runs every item on the stepping thread, as a test may
+ask to compare. Items of uneven cost took 546 ms on the stepping thread alone and 46 ms with the
+default 11 workers beside it (release, 200,003 items, the 3900X, 2026-12-13). Why the world has a
+pool of its own is in [decisions](decisions.md#simulation).
+
 ### Time
 
 The `time` module has two clocks and an accumulator between them.
@@ -526,8 +553,9 @@ CHECK(replay.StateHash() == session.StateHash());
 
 ## Limits and open work
 
-- Systems run on the main thread; a parallel scheduler is deferred until a profile shows the need:
-  [J31](kanban/01-to-do/simulation/p3-ft-j31-a-parallel-scheduler.md).
+- Systems run one at a time on the stepping thread, sharing their per-item work over the world's
+  workers ([work over threads](#work-over-threads)); running whole systems side by side is deferred
+  until a profile shows the need: [J31](kanban/01-to-do/simulation/p3-ft-j31-a-parallel-scheduler.md).
 - The shell's stepper steps its world itself, not through a `Predictor`: a client of the shell's
   predicts with one once Manifest's client flies a ship
   ([L81](../../manifest/docs/kanban/03-done/graphical-client/p0-ft-l81-piloting-a-ship-by-hand.md)).
