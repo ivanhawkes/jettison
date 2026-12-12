@@ -2080,7 +2080,7 @@ committed images.
 - The cluster range, shadow distance and level-of-detail threshold are constants of the backend;
   `IRenderer` has no setter for them.
 - An acquire that finds the swapchain out of date twice has no test ([J16](kanban/01-to-do/rendering/p3-ts-j16-a-test-of-an-acquire-out-of-date-twice.md)).
-- Transparency and the post chain have their own open work ([J24](kanban/01-to-do/rendering/p4-ft-j24-sorted-and-soft-particles.md),
+- Transparency and the post chain have their own open work ([J24](kanban/02-in-progress/rendering/p4-ft-j24-sorted-and-soft-particles.md),
   [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md)).
 
 ## Decisions

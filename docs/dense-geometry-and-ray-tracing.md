@@ -541,7 +541,7 @@ flowchart TD
   rays ask only whether anything is hit, so they stop at the first
   (`gl_RayFlagsTerminateOnFirstHitEXT`). A reflection ray needs the nearest surface, which
   traversal order does not give, so it runs to the end and shades the committed hit. A transparent
-  surface's tinted shadow ([J24](kanban/01-to-do/rendering/p4-ft-j24-sorted-and-soft-particles.md)) would bring the first any-hit work.
+  surface's tinted shadow ([J24](kanban/02-in-progress/rendering/p4-ft-j24-sorted-and-soft-particles.md)) would bring the first any-hit work.
 - **Where rays are traced.** Inline ray queries in `lighting.glsl` and `shadows.glsl`, behind a
   `RAY_QUERY` variant, so the lit programs keep one lighting implementation. The ray-query code is
   kept out of the GLSL subset that builds as C++ for the render suite.
@@ -857,7 +857,7 @@ order, logging each step with the model's name:
 | [J18](kanban/01-to-do/runtime-and-platform/p3-ft-j18-a-prebuilt-sdk.md) | A new dependency and a new tool to install with the SDK. |
 | [J19](kanban/03-done/content-and-mods/p2-ft-j19-a-pack-signed-as-a-whole.md) | Cooked files are signed with the pack; nothing new. |
 | [J20](kanban/01-to-do/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md) | Skinned draws stay on the indexed path. Its clip-events and cross-fade rows moved to the characters track |
-| [J24](kanban/01-to-do/rendering/p4-ft-j24-sorted-and-soft-particles.md) | Transparent draws stay out of the TLAS; its tinted shadow would be the first any-hit shader. |
+| [J24](kanban/02-in-progress/rendering/p4-ft-j24-sorted-and-soft-particles.md) | Transparent draws stay out of the TLAS; its tinted shadow would be the first any-hit shader. |
 | [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md) | J46 changes how ambient occlusion samples, not whether it runs at half size. |
 | [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md) | Its level-of-detail row moves to J37. Point and spot shadows come with J45 on devices with ray queries; the fallback still has none. The cook's tangents unblock its normal-mapping row. The bodies' analytic shadow test is shared with its planets' shadows row. |
 | [J28](kanban/03-done/samples/p2-ft-j28-the-ground-samples-frames-held.md) | Its reference frames are recorded again as each path switches on. |

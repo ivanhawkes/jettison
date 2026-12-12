@@ -606,7 +606,7 @@ styles, an unprocessed panel, a blinking beacon), which the `effects`, `post` an
 ## Limits and open work
 
 - No soft particles, sorting within an emitter, or tinted transparent shadows:
-  [J24](kanban/01-to-do/rendering/p4-ft-j24-sorted-and-soft-particles.md). Blended draws are sorted by their centres, not their surfaces, so two that
+  [J24](kanban/02-in-progress/rendering/p4-ft-j24-sorted-and-soft-particles.md). Blended draws are sorted by their centres, not their surfaces, so two that
   interleave can be drawn in the wrong order where they cross: [blended surfaces](#transparency).
 - Refraction reads the opaque surfaces alone, not the transparent draws behind; the way through a
   volume is not bent again on its way out, and its thickness is the material's in metres, which a

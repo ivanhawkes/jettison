@@ -226,7 +226,7 @@ How: [rendering](rendering.md), and
 
 | Item | Verdict | Why |
 | --- | --- | --- |
-| Transparency | In | Glass as thin tinted panes, sorted back to front; refraction waits for the frame behind ([J24](kanban/01-to-do/rendering/p4-ft-j24-sorted-and-soft-particles.md)) |
+| Transparency | In | Glass as thin tinted panes, sorted back to front; refraction waits for the frame behind ([J24](kanban/02-in-progress/rendering/p4-ft-j24-sorted-and-soft-particles.md)) |
 | Particles | In | Simulated and drawn on the GPU, with the transparent draws in the opaque pass |
 | Post-processing | In | HDR, tonemapping and a chain of passes, bloom first; more is [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md) |
 | Ambient occlusion | In | From the depth prepass, darkening the image-based light only |
