@@ -135,6 +135,53 @@ class ChaseCamera
 	bool m_snapped{false};
 };
 
+struct MountedCameraSettings
+{
+	// In the target's frame (+Z behind, +Y above): where the camera is, and the point it looks at and
+	// pans about.
+	glm::dvec3 eye{18.0, 4.0, 0.0};
+	glm::dvec3 focus{0.0};
+	double smoothing{4.0};
+
+	// How fast it pans about the target's up through the focus, in radians a second, and how far to
+	// each side of the eye before it turns back, the rate its fastest, at the eye; an arc of 0 pans all
+	// the way round.
+	double panRate{0.0};
+	double panArc{0.0};
+};
+
+// A fixed view of a vehicle from outside, or of a part of it: the eye and what it looks at are in the
+// target's frame, which follows the target's rotation with the chase rig's lag, so a turn shows
+// against the view, and it may pan about its focus.
+class MountedCamera
+{
+  public:
+	using Settings = MountedCameraSettings;
+
+	explicit MountedCamera(Settings settings = {});
+
+	void SetTarget(const CameraPose &target)
+	{
+		m_target = target;
+	}
+
+	// The pan's speed from now on, going on from where it is; 0 holds it there.
+	void SetPanRate(double rate)
+	{
+		m_settings.panRate = rate;
+	}
+
+	// The first starts the lag where the target is.
+	CameraPose Update(double dt);
+
+  private:
+	Settings m_settings;
+	CameraPose m_target;
+	glm::dquat m_follow{1.0, 0.0, 0.0, 0.0};
+	double m_panPhase{0.0};
+	bool m_snapped{false};
+};
+
 struct CockpitCameraSettings
 {
 	glm::dvec3 eye{0.0, 0.8, -1.5};

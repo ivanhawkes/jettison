@@ -188,14 +188,15 @@ The smoothing (`SmoothingFactor`) is exponential, so it lands in the same place 
 | `OrbitCamera` | Looking at a target from any side: yaw, pitch, and a distance that zooms by ratios | A scene file's `camera.orbit` (`OrbitCameraComponent`), `UpdateOrbitCameras` |
 | `ChaseCamera` | Behind a vehicle; its rotation follows the target's with a lag | `PilotCameraComponent`, or a game's own system |
 | `CockpitCamera` | In the seat, rigid with the target, with a free look held in a cone | `PilotCameraComponent` |
+| `MountedCamera` | A fixed view of a vehicle from outside: an eye and a focus in its frame, its rotation followed with the chase's lag, and an optional pan about the focus, over an arc or all the way round, at a rate that can change | `PilotCameraComponent` |
 | `MapCamera` | Looking down on a plane from a logarithmic zoom, panned and focused | A game's own system |
 | `CameraTransition` | Easing from one rig's pose to another's, whose destination may move | Both camera components |
 
 A rig writes the camera's `CameraPoseComponent`; a camera with none is where its `CameraComponent`
 puts it. `UpdatePilotCameras` runs after `UpdateOrbitCameras`, so a pilot camera's pose wins. A
 pilot camera is runtime only: a game adds it, since what it follows is a proxy the game made.
-Switching between chase and cockpit is a transition, never a swing, since both rigs follow the
-target all the time. A cinematic places the camera last, over what the rigs left, in its
+Switching between its views is a transition, never a swing, since every rig follows the
+target all the time; with no transition set it is a cut. A cinematic places the camera last, over what the rigs left, in its
 player, which the camera is seen from while it plays ([animation](animation.md)). A camera has a near plane and no far one
 ([depth](coordinates.md#depth-reversed-z-with-an-infinite-far-plane)).
 

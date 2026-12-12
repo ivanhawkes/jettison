@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace Jettison::Scene
 {
@@ -146,6 +147,33 @@ CameraPose ChaseCamera::Update(double dt)
 	const glm::dvec3 aim =
 	    m_target.position + m_target.orientation * glm::dvec3{0.0, 0.0, -m_settings.lookAhead};
 	return {position, LookRotation(aim - position, m_follow * glm::dvec3{0.0, 1.0, 0.0})};
+}
+
+
+MountedCamera::MountedCamera(Settings settings) : m_settings{settings}
+{
+}
+
+
+CameraPose MountedCamera::Update(double dt)
+{
+	if (!m_snapped)
+		m_follow = m_target.orientation;
+	m_snapped = true;
+	m_follow = glm::normalize(
+	    glm::slerp(m_follow, m_target.orientation, SmoothingFactor(m_settings.smoothing, dt)));
+
+	// Over an arc the phase runs round a sine, so the pan slows to its ends and turns back.
+	const bool swings = m_settings.panArc > 0.0;
+	const double phaseRate = swings ? m_settings.panRate / m_settings.panArc : m_settings.panRate;
+	m_panPhase = std::remainder(m_panPhase + phaseRate * dt, 2.0 * std::numbers::pi);
+	const double pan = swings ? m_settings.panArc * std::sin(m_panPhase) : m_panPhase;
+	constexpr glm::dvec3 kUp{0.0, 1.0, 0.0};
+	const glm::dvec3 fromFocus =
+	    m_follow * (glm::angleAxis(pan, kUp) * (m_settings.eye - m_settings.focus));
+	return {
+	    m_target.position + m_follow * m_settings.focus + fromFocus,
+	    LookRotation(-fromFocus, m_follow * kUp)};
 }
 
 

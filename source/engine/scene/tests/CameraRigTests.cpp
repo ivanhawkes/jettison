@@ -4,7 +4,9 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <vector>
 
 using namespace Jettison::Scene;
@@ -131,6 +133,63 @@ TEST_CASE("Camera rigs: the chase camera lags a turn, not a speed")
 }
 
 
+TEST_CASE("Camera rigs: a mounted camera looks at its focus from its eye, panning about it")
+{
+	const glm::dvec3 eye{10.0, 2.0, -3.0};
+	const glm::dvec3 focus{0.0, 0.0, -3.0};
+	CameraPose ship{{1.0e9, 5.0, 0.0}, glm::angleAxis(glm::radians(90.0), glm::dvec3{0.0, 1.0, 0.0})};
+	const auto inShip = [&ship](const CameraPose &pose)
+	{ return glm::inverse(ship.orientation) * (pose.position - ship.position); };
+	const auto seen = [&](const CameraPose &pose)
+	{
+		const glm::dvec3 to = ship.position + ship.orientation * focus - pose.position;
+		return glm::dot(pose.orientation * glm::dvec3{0.0, 0.0, -1.0}, glm::normalize(to));
+	};
+
+	MountedCamera still{{.eye = eye, .focus = focus}};
+	still.SetTarget(ship);
+	for (int frame = 0; frame < 60; ++frame)
+		(void)still.Update(1.0 / 60.0);
+	CHECK(glm::length(inShip(still.Update(1.0 / 60.0)) - eye) < 1e-6);
+	CHECK(seen(still.Update(1.0 / 60.0)) == doctest::Approx(1.0));
+
+	// All the way round: half a turn in half a turn's time has it on the other side, still looking in.
+	MountedCamera round{{.eye = eye, .focus = focus, .panRate = std::numbers::pi}};
+	round.SetTarget(ship);
+	for (int frame = 0; frame < 60; ++frame)
+		(void)round.Update(1.0 / 60.0);
+	CHECK(glm::length(inShip(round.Update(0.0)) - glm::dvec3{-10.0, 2.0, -3.0}) < 1e-6);
+	CHECK(seen(round.Update(0.0)) == doctest::Approx(1.0));
+
+	// Over an arc it reaches the arc's end each way and no further, and a rate of 0 holds it.
+	constexpr double kArc = 0.5;
+	MountedCamera swing{{.eye = eye, .focus = focus, .panRate = 1.0, .panArc = kArc}};
+	swing.SetTarget(ship);
+	double least = 0.0;
+	double most = 0.0;
+	for (int frame = 0; frame < 600; ++frame)
+	{
+		const glm::dvec3 at = inShip(swing.Update(1.0 / 60.0)) - focus;
+		const double pan = std::atan2(-at.z, at.x);
+		least = std::min(least, pan);
+		most = std::max(most, pan);
+	}
+	CHECK(least == doctest::Approx(-kArc).epsilon(0.01));
+	CHECK(most == doctest::Approx(kArc).epsilon(0.01));
+	swing.SetPanRate(0.0);
+	const glm::dvec3 held = inShip(swing.Update(1.0 / 60.0));
+	CHECK(glm::length(inShip(swing.Update(1.0)) - held) < 1e-6);
+
+	// A turn swings it round after the ship, as the chase does.
+	ship.orientation = glm::dquat{1.0, 0.0, 0.0, 0.0};
+	still.SetTarget(ship);
+	CHECK(glm::length(inShip(still.Update(1.0 / 60.0)) - eye) > 1.0);
+	for (int frame = 0; frame < 600; ++frame)
+		(void)still.Update(1.0 / 60.0);
+	CHECK(glm::length(inShip(still.Update(1.0 / 60.0)) - eye) < 1e-3);
+}
+
+
 TEST_CASE("Camera rigs: the cockpit is rigid with the ship, and its free look is held in a cone")
 {
 	CockpitCamera cockpit{{.maxYaw = 1.0, .maxPitch = 0.5}};
@@ -240,9 +299,17 @@ TEST_CASE("Camera rigs: a pilot camera follows its ship's world transform throug
 	    glm::dot(cockpit.orientation * glm::dvec3{0.0, 0.0, -1.0}, glm::dvec3{-1.0, 0.0, 0.0}) ==
 	    doctest::Approx(1.0));
 
+	// From outside, to its right and looking at it.
+	pilot.view = Jettison::Scene::PilotView::Mounted;
+	Jettison::Scene::UpdatePilotCameras(registry, 1.0 / 60.0);
+	const auto &mounted = registry.get<Jettison::Scene::CameraPoseComponent>(camera);
+	const glm::dvec3 beside =
+	    glm::dvec3{1.0e4, 0.0, 0.0} + heading * Jettison::Scene::MountedCameraSettings{}.eye;
+	CHECK(glm::length(mounted.position - beside) < 1e-9);
+
 	// Its ship gone, the camera stays where it was.
 	registry.destroy(ship);
-	const glm::dvec3 left = cockpit.position;
+	const glm::dvec3 left = mounted.position;
 	Jettison::Scene::UpdatePilotCameras(registry, 1.0 / 60.0);
 	CHECK(registry.get<Jettison::Scene::CameraPoseComponent>(camera).position == left);
 }

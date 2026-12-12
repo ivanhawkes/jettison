@@ -667,10 +667,14 @@ void UpdatePilotCameras(entt::registry &registry, double deltaTime)
 		const CameraPose target = PoseOf(world->matrix);
 		pilot.chase.SetTarget(target);
 		pilot.cockpit.SetTarget(target);
+		pilot.mounted.SetTarget(target);
 		const CameraPose chase = pilot.chase.Update(deltaTime);
 		const CameraPose cockpit = pilot.cockpit.Update(deltaTime);
-		const CameraPose pose =
-		    pilot.transition.Update(pilot.view == PilotView::Chase ? chase : cockpit, deltaTime);
+		const CameraPose mounted = pilot.mounted.Update(deltaTime);
+		const CameraPose &seen = pilot.view == PilotView::Chase     ? chase
+		                         : pilot.view == PilotView::Cockpit ? cockpit
+		                                                            : mounted;
+		const CameraPose pose = pilot.transition.Update(seen, deltaTime);
 		registry.emplace_or_replace<CameraPoseComponent>(entity, pose.position, pose.orientation);
 	}
 }

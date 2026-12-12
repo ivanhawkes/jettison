@@ -538,12 +538,13 @@ struct OrbitCameraComponent
 enum class PilotView : std::uint8_t
 {
 	Chase,
-	Cockpit
+	Cockpit,
+	Mounted
 };
 
 // Runtime: a camera on a piloted vehicle, which the game adds and the scene file never holds, since
 // what it follows is a simulation entity's proxy (SimProxyComponent) that a game makes.
-// Both rigs follow the target's world transform every frame, so switching between them is a
+// Every rig follows the target's world transform every frame, so switching between them is a
 // transition from where one has the camera to where the other has it, never a swing as the chase
 // rig catches up. The target's world transform is interpolated between the simulation's steps, so
 // the camera moves as smoothly as the display does. While it has one, a camera's pose is this
@@ -558,6 +559,7 @@ struct PilotCameraComponent
 	PilotView view{PilotView::Chase};
 	ChaseCamera chase{};
 	CockpitCamera cockpit{};
+	MountedCamera mounted{};
 	CameraTransition transition;
 };
 
