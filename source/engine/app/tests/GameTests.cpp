@@ -191,6 +191,13 @@ struct ApplicationProbe
 	}
 
 
+	// The shell as a game composed into it reads it.
+	static Shell &AsShell(Application &shell)
+	{
+		return shell;
+	}
+
+
 	static std::string Language(Application &shell)
 	{
 		return std::string{shell.m_pUi->Strings().Language()};
@@ -1053,6 +1060,57 @@ TEST_CASE("Game: the first start takes the locale's language and keeps it; a tes
 		CHECK(LanguageOf(WindowlessArguments(root / "taken")) == "de");
 	}
 	CHECK(settings(root / "taken") == "ui: old-setting\n");
+	std::filesystem::remove_all(root, error);
+}
+
+
+TEST_CASE("Game: the player's palette, set by a game's screen, is the shell's and kept for later starts")
+{
+	const auto root =
+	    std::filesystem::temp_directory_path() / ("jettison-palette-tests-" + std::to_string(getpid()));
+	std::error_code error;
+	std::filesystem::remove_all(root, error);
+	const std::filesystem::path file = root / "player" / "config" / "settings.yaml";
+	{
+		App::Application shell{WindowlessArguments(root / "player"), "Palette"};
+		App::ApplicationProbe::Start(shell);
+		App::Shell &game = App::ApplicationProbe::AsShell(shell);
+		CHECK(game.Palette() == "mocha");
+		game.SetPalette("latte");
+		CHECK(game.Palette() == "latte");
+		CHECK(Core::ReadTextFile(file).find("palette: latte") != std::string::npos);
+
+		// A name of no palette changes nothing.
+		CHECK_THROWS_AS(game.SetPalette("sepia"), std::invalid_argument);
+		CHECK(game.Palette() == "latte");
+	}
+
+	// Kept: the next start is in it.
+	{
+		App::Application shell{WindowlessArguments(root / "player"), "Palette"};
+		App::ApplicationProbe::Start(shell);
+		CHECK(App::ApplicationProbe::AsShell(shell).Palette() == "latte");
+	}
+
+	// A setting of no palette, edited by hand, leaves the default.
+	{
+		std::filesystem::create_directories(root / "edited" / "config");
+		std::ofstream{root / "edited" / "config" / "settings.yaml"} << "ui:\n  palette: sepia\n";
+		App::Application shell{WindowlessArguments(root / "edited"), "Palette"};
+		App::ApplicationProbe::Start(shell);
+		CHECK(App::ApplicationProbe::AsShell(shell).Palette() == "mocha");
+	}
+
+	// Settings that cannot hold it (ui a value of its own) cost it being kept, not the run's palette.
+	{
+		std::filesystem::create_directories(root / "taken" / "config");
+		std::ofstream{root / "taken" / "config" / "settings.yaml"} << "ui: old-setting\n";
+		App::Application shell{WindowlessArguments(root / "taken"), "Palette"};
+		App::ApplicationProbe::Start(shell);
+		App::ApplicationProbe::AsShell(shell).SetPalette("frappe");
+		CHECK(App::ApplicationProbe::AsShell(shell).Palette() == "frappe");
+	}
+	CHECK(Core::ReadTextFile(root / "taken" / "config" / "settings.yaml") == "ui: old-setting\n");
 	std::filesystem::remove_all(root, error);
 }
 

@@ -1,0 +1,27 @@
+<rml>
+<head>
+	<link type="text/rcss" href="base.rcss"/>
+	<style>
+		#window {
+			position: absolute;
+			left: 24dp;
+			top: 24dp;
+			padding: 16dp 20dp;
+			border-width: 1dp;
+			border-radius: 6dp;
+		}
+		button { margin-right: 8dp; }
+	</style>
+</head>
+<!-- The player's palette, as a game's settings screen offers it (App::Shell::SetPalette): the ground
+     game's "settings" data model, the palette it is in disabled. The names are Catppuccin's own, so
+     the screen has no text to translate. -->
+<body data-model="settings">
+	<div id="window" class="panel">
+		<button id="mocha" data-class-disabled="palette == 'mocha'" data-event-click="choose('mocha')">Mocha</button>
+		<button id="macchiato" data-class-disabled="palette == 'macchiato'" data-event-click="choose('macchiato')">Macchiato</button>
+		<button id="frappe" data-class-disabled="palette == 'frappe'" data-event-click="choose('frappe')">Frappé</button>
+		<button id="latte" data-class-disabled="palette == 'latte'" data-event-click="choose('latte')">Latte</button>
+	</div>
+</body>
+</rml>

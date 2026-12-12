@@ -377,6 +377,10 @@ class Application final : private Shell
 
 	Sim::Controller Player() const override;
 
+	void SetPalette(std::string_view name) override;
+
+	std::string_view Palette() const override;
+
 	AppArguments m_arguments;
 	std::string m_windowTitle;
 

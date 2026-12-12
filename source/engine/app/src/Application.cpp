@@ -213,6 +213,17 @@ constexpr float kMusicFadeSeconds = 1.0f;
 // The language the screens are in (StringTable), in the settings.
 constexpr std::string_view kLanguageKey = "ui.language";
 
+// The player's palette (Shell::SetPalette), in the settings.
+constexpr std::string_view kPaletteKey = "ui.palette";
+
+std::optional<DevTools::Palette> PaletteNamed(std::string_view name)
+{
+	for (const DevTools::Palette palette : DevTools::PaletteVariants())
+		if (DevTools::PaletteName(palette) == name)
+			return palette;
+	return std::nullopt;
+}
+
 // The optional render paths the player turns off with false (Render::PathSettings), in the
 // settings.
 constexpr std::string_view kMeshletsKey = "render.meshlets";
@@ -1239,6 +1250,16 @@ void Application::InitUser()
 	m_settings.emplace(m_userPaths.config / "settings.yaml");
 	m_settings->Load(m_input);
 	m_glfwInput.SetJoysticks(&m_settings->Joysticks());
+
+	if (const std::optional<std::string> palette = m_settings->Values().GetString(kPaletteKey))
+	{
+		if (const std::optional<DevTools::Palette> named = PaletteNamed(*palette))
+			m_theme.palette = *named;
+		else
+			Core::Log(
+			    Core::Severity::Warning, kShell, "The settings' palette '{}' is not one; the run is in {}",
+			    *palette, DevTools::PaletteName(m_theme.palette));
+	}
 }
 
 
@@ -2992,6 +3013,34 @@ Script::ScriptHost &Application::Scripts()
 Sim::Controller Application::Player() const
 {
 	return kLocalPlayer;
+}
+
+
+void Application::SetPalette(std::string_view name)
+{
+	const std::optional<DevTools::Palette> palette = PaletteNamed(name);
+	if (!palette)
+		throw std::invalid_argument{
+		    std::format("'{}' is no palette: latte, frappe, macchiato or mocha", name)};
+	m_theme.palette = *palette;
+	if (!m_settings)
+		return;
+	try
+	{
+		m_settings->Values().Set(kPaletteKey, std::string{name});
+		SaveSettings();
+	}
+	catch (const std::exception &e)
+	{
+		// The run is in it all the same; the next start is in the one kept before.
+		Core::Log(Core::Severity::Warning, kShell, "The palette is not kept: {}", e.what());
+	}
+}
+
+
+std::string_view Application::Palette() const
+{
+	return DevTools::PaletteName(m_theme.palette);
 }
 
 } // namespace Jettison::App

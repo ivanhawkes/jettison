@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -31,6 +32,7 @@
 #include <jettison/net/DelayLine.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/PhysicsWorld.h>
+#include <jettison/render/Overlay.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/sample/GroundGame.h>
 #include <jettison/sample/RoverInput.h>
@@ -43,6 +45,7 @@
 #include <jettison/sim/SaveGame.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
+#include <jettison/ui/UiSystem.h>
 #include <jettison/vfs/FileSystem.h>
 
 using namespace Jettison;
@@ -275,6 +278,18 @@ class TestShell final : public App::Shell
 	{
 	}
 
+
+	void SetPalette(std::string_view name) override
+	{
+		palette = name;
+	}
+
+
+	std::string_view Palette() const override
+	{
+		return palette;
+	}
+
 	std::unique_ptr<Host::Session> session{StartGround()};
 	Sim::SimWorld &world{session->World()};
 	Vfs::FileSystem assets;
@@ -283,6 +298,7 @@ class TestShell final : public App::Shell
 	Scene::Scene scene{&resources};
 	Input::InputSystem input;
 	Sim::Snapshot snapshot;
+	std::string palette{"mocha"};
 };
 
 
@@ -369,6 +385,53 @@ TEST_CASE("Ground: the game loads its own saves, and refuses another game's")
 	another.info.details.push_back({"galaxy", "galaxy"});
 	CHECK_THROWS_WITH_AS(
 	    game.ReadSave(another, shell), "the save is not the ground sample's", std::runtime_error);
+}
+
+
+TEST_CASE("Ground: the settings screen switches the game UI's palette live, and shows the one it is in")
+{
+	Vfs::FileSystem files;
+	files.AddMount({"assets", JETTISON_ASSET_SOURCE_DIR, false});
+	files.AddMount({"base", JETTISON_GROUND_CONTENT, false});
+	Ui::UiSystem ui{files, 640, 480};
+	ui.LoadFont("fonts/Roboto-Medium.ttf");
+	TestShell shell;
+	Sample::GroundGame game;
+	game.OpenUi(ui, shell);
+	const Ui::DocumentHandle document = ui.LoadDocument("ui/settings.rml");
+	ui.Show(document);
+
+	// A frame of the shell's: the theme it is in set from its palette, as its DrawUI sets it, then laid
+	// out. A button's ground, Subtle, then says which palette the screen is drawn in, and Surface, which
+	// a disabled button takes, which one it shows chosen.
+	double time = 0.0;
+	const auto drawnIn = [&](const std::array<std::uint8_t, 4> &colour)
+	{
+		ui.SetTheme(shell.Palette());
+		ui.Update(time += 0.1);
+		return std::ranges::any_of(
+		    ui.Overlay().Vertices(),
+		    [&colour](const Render::OverlayVertex &vertex) { return vertex.color == colour; });
+	};
+	const std::array<std::uint8_t, 4> mochaSubtle{0x45, 0x47, 0x5a, 0xff};
+	const std::array<std::uint8_t, 4> mochaSurface{0x18, 0x18, 0x25, 0xff};
+	const std::array<std::uint8_t, 4> latteSubtle{0xbc, 0xc0, 0xcc, 0xff};
+	const std::array<std::uint8_t, 4> latteSurface{0xe6, 0xe9, 0xef, 0xff};
+	CHECK(drawnIn(mochaSubtle));
+	CHECK(drawnIn(mochaSurface));
+
+	CHECK(ui.Click(document, "latte"));
+	CHECK(shell.palette == "latte");
+	CHECK(drawnIn(latteSubtle));
+	CHECK(drawnIn(latteSurface));
+	CHECK_FALSE(drawnIn(mochaSubtle));
+
+	// And back, the next frame.
+	CHECK(ui.Click(document, "mocha"));
+	CHECK(shell.palette == "mocha");
+	CHECK(drawnIn(mochaSubtle));
+	CHECK_FALSE(drawnIn(latteSubtle));
+	CHECK(ui.Problems() == 0);
 }
 
 

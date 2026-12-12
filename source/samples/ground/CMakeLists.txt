@@ -15,7 +15,7 @@ target_link_libraries(jettison_sample_ground PUBLIC Jettison::App PRIVATE jettis
 set_property(TARGET jettison_sample_ground PROPERTY FOLDER "Samples")
 
 # Its content, mounted as "base" over the engine's assets: its scene, its package description, and the
-# walker's model, made in Blender, and its control file and blend space. Staged, then cooked, as the
+# walker's model, made in Blender, its control file and blend space, and its settings screen. Staged, then cooked, as the
 # test content is (source/test/CMakeLists.txt), since the walker's blend keeps its clips in step on the
 # foot contacts and plays them at the speeds the cook finds.
 set(ground_source "${CMAKE_CURRENT_BINARY_DIR}/assets-source")
@@ -23,7 +23,7 @@ set(ground_cooked "${CMAKE_CURRENT_BINARY_DIR}/assets")
 jettison_add_assets(jettison_sample_ground_assets_source
 	SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/assets"
 	OUTPUT "${ground_source}"
-	DIRECTORIES animations scene
+	DIRECTORIES animations scene ui
 	CONFIGURED models
 	FILES mod.yaml
 )
@@ -53,7 +53,8 @@ if(JETTISON_BUILD_TESTS)
 	target_compile_definitions(jettison_sample_ground_tests PRIVATE
 		JETTISON_GROUND_CONTENT="${CMAKE_CURRENT_SOURCE_DIR}/assets"
 		JETTISON_GROUND_COOKED="${ground_cooked}"
-		JETTISON_GROUND_SCENE="${CMAKE_CURRENT_SOURCE_DIR}/assets/scene/main.yaml")
+		JETTISON_GROUND_SCENE="${CMAKE_CURRENT_SOURCE_DIR}/assets/scene/main.yaml"
+		JETTISON_ASSET_SOURCE_DIR="${PROJECT_SOURCE_DIR}/assets")
 	add_dependencies(jettison_sample_ground_tests jettison_sample_ground_assets)
 	set_property(TARGET jettison_sample_ground_tests PROPERTY FOLDER "Test")
 	add_test(NAME sample-ground COMMAND jettison_sample_ground_tests)

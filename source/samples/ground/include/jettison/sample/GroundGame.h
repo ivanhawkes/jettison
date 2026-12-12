@@ -3,6 +3,7 @@
 #include <entt/entt.hpp>
 
 #include <optional>
+#include <string>
 
 #include <jettison/app/Game.h>
 #include <jettison/host/Session.h>
@@ -58,6 +59,11 @@ class GroundGame final : public App::Game
 
 	void ReadSave(const Sim::SaveGame &save, App::Shell &shell) override;
 
+	// The settings screen's data model, "settings" (ui/settings.rml, shown by the console's document):
+	// the player's palette, which a button sets as a game's own settings screen does
+	// (App::Shell::SetPalette).
+	void OpenUi(Ui::UiSystem &ui, App::Shell &shell) override;
+
 	// The keys, as the rover's controls when they change, and the walker's stroll (StrollAt) at the
 	// snapshot's time, as its controls when they change: the game's own rule, sent by no one in
 	// particular.
@@ -97,6 +103,9 @@ class GroundGame final : public App::Game
 	Physics::CharacterControls m_walkerSent;
 	bool m_seated{false};
 	Scene::ChaseCamera m_camera{{.offset = {0.0, 3.0, 9.0}, .lookAhead = 6.0, .smoothing = 4.0}};
+
+	// The palette's name, as the settings screen shows it.
+	std::string m_palette;
 
 	// What the render test drives with, over the keys: none until its piloting stage.
 	std::optional<Physics::FlightControls> m_smokeControls;

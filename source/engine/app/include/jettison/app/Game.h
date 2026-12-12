@@ -165,6 +165,16 @@ class Shell
 	// seconds; the console's sequence does the same.
 	virtual void PlaySequence(std::string_view name, double from) = 0;
 
+	// The player's palette, one of the dev tools' four by name (latte, frappe, macchiato or mocha):
+	// the game UI's stylesheets' @media (theme: ...) blocks and the dev tools are drawn in it from the
+	// next frame, and the settings keep it (ui.palette) for the starts after. What a game's settings
+	// screen offers (docs/ui.md, "The game UI's palette"). Settings that cannot keep it are logged,
+	// and the run is in it all the same. Throws std::invalid_argument for a name of no palette, and
+	// changes nothing.
+	virtual void SetPalette(std::string_view name) = 0;
+
+	virtual std::string_view Palette() const = 0;
+
   protected:
 	~Shell() = default;
 };

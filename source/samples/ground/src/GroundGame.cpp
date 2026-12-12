@@ -20,6 +20,8 @@
 #include <jettison/sim/SaveGame.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
+#include <jettison/ui/DataModel.h>
+#include <jettison/ui/UiSystem.h>
 
 #include "Ground.h"
 
@@ -132,6 +134,22 @@ void GroundGame::ReadSave(const Sim::SaveGame &save, App::Shell & /*shell*/)
 {
 	if (save.info.Detail(kSaveDetail).empty())
 		throw std::runtime_error("the save is not the ground sample's");
+}
+
+
+void GroundGame::OpenUi(Ui::UiSystem &ui, App::Shell &shell)
+{
+	m_palette = shell.Palette();
+	Ui::DataModel &settings = ui.CreateDataModel("settings");
+	settings.Bind("palette", &m_palette);
+	settings.BindEvent(
+	    "choose",
+	    [this, &settings, &shell](const Rml::VariantList &arguments)
+	    {
+		    shell.SetPalette(arguments.at(0).Get<std::string>());
+		    m_palette = shell.Palette();
+		    settings.Changed("palette");
+	    });
 }
 
 
