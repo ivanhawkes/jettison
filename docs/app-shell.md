@@ -310,13 +310,14 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `crash fault, assert or exception` | Ends the run as a defect would, to see the crash report |
 
 The dev tools' theme is bound as console variables under `dev.`, such as `dev.palette`, which the
-game UI's screens follow too ([the game UI's palette](ui.md#the-game-uis-palette)).
+game UI's screens follow too ([the game UI's palette](ui.md#the-game-uis-palette)). A run's own:
+the palette kept is the player's, which a game's settings screen sets (`Shell::SetPalette`).
 
 ### The user's directories
 
 The shell's files go to the [user directories](runtime.md#user-directories) under `jettison`, or
-under `--user-dir`. `settings.yaml` holds the bindings, the joysticks' names, the bus volumes and
-the language ([settings apart from saves](persistence.md#settings-apart-from-saves)); saves are
+under `--user-dir`. `settings.yaml` holds the bindings, the joysticks' names, the bus volumes,
+the language and the palette ([settings apart from saves](persistence.md#settings-apart-from-saves)); saves are
 written and read as [saving in the shell](persistence.md#saving-in-the-shell) describes.
 
 ### The render test

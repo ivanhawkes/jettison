@@ -80,6 +80,7 @@ exercise. Every hook does nothing by default. These are the ones the ground samp
 | `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the rover's and the walker's proxies, takes the drive context |
 | `Loaded` | A save loaded into the world | Finds the rover and the walker again and takes their saved controls as the last sent |
 | `WriteSave`, `ReadSave` | A save written; a save about to load | Marks its saves with a `ground` detail, and refuses a save without it |
+| `OpenUi` | Once the game UI is made | Its settings screen's data model, the player's palette (`ui/settings.rml`, shown by the console's `document ui/settings.rml`) |
 | `PollInput` | The input phase | Sends the rover's controls when the keys change, and the walker's when its stroll does |
 | `Hears` | Each event: whether the player hears it | The physics events that name the rover; the sample maps no sounds to them yet (it has no `defs/sounds`) |
 | `Describe` | An entity named in the log | Names the rover and the ground |
@@ -100,6 +101,8 @@ a session over the sample's content, as the shell does, and checks that:
 - the game drives the rover from the keys, and a save loaded with W held stops it once the keys are
   read again;
 - the game loads its own saves, and refuses another game's;
+- its settings screen switches the game UI's palette live: Latte clicked, then Mocha, its buttons'
+  grounds are drawn in each, the one in use disabled;
 - a client's rover, predicted against a server's world over a line of 150 to 183 ms each way that
   loses one packet in twenty, converges to the server's, is pulled back to a shove the client could
   not predict, and never holds the server back; with every input in time, its predictions keep within
