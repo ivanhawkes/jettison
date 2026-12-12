@@ -240,7 +240,7 @@ How: [UI, input and localisation](ui.md).
 
 | Item | Verdict | Why |
 | --- | --- | --- |
-| Game UI | In | RmlUi with data binding to presentation's snapshots, read through the VFS so a mod restyles it; its drawing is [J23](kanban/01-to-do/ui-and-localisation/p4-ft-j23-rmluis-layers-filters-and-shaders.md) |
+| Game UI | In | RmlUi with data binding to presentation's snapshots, read through the VFS so a mod restyles it; its drawing is [J23](kanban/02-in-progress/ui-and-localisation/p4-ft-j23-rmluis-layers-filters-and-shaders.md) |
 | Dev tools and console | In | ImGui, with commands and console variables bound through reflection |
 | Input | In | Actions, stacked contexts, rebinding saved in settings, gamepads and joysticks named by device |
 | Localisation | In | String tables per language through the VFS, with formatting and plurals; more is [J15](kanban/01-to-do/ui-and-localisation/p3-ft-j15-right-to-left-scripts-steams-language.md) |

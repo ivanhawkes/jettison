@@ -679,7 +679,7 @@ canopy in each outline style's shape), which the `canopy` frame holds.
   spread, and its fringe below a quarter's cover is faint; a transparent draw is blurred as the
   opaque surface behind it is, whose depth it has; bloom is taken from the frame before its blur:
   [depth of field](#depth-of-field).
-- The UI's filters, which want post targets in the output pass: [J23](kanban/01-to-do/ui-and-localisation/p4-ft-j23-rmluis-layers-filters-and-shaders.md).
+- The UI's filters, which want post targets in the output pass: [J23](kanban/02-in-progress/ui-and-localisation/p4-ft-j23-rmluis-layers-filters-and-shaders.md).
 - Rendering items not yet placed: [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md). A draw's own glow is [rendering's](rendering.md#a-draws-own-glow).
 - Screen-space reflections are out by decision, not open work.
 

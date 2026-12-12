@@ -196,7 +196,7 @@ multiplied and filtered as encoded, as a browser does. On an sRGB swapchain the 
 decodes the colour before it is written, so blending happens in linear light; a browser blends the
 encoded values, which leaves the half-covered edge of light text on dark a little brighter here.
 Layers, filters and shaders are left to RmlUi's defaults, which draw nothing for them
-([J23](kanban/01-to-do/ui-and-localisation/p4-ft-j23-rmluis-layers-filters-and-shaders.md)).
+([J23](kanban/02-in-progress/ui-and-localisation/p4-ft-j23-rmluis-layers-filters-and-shaders.md)).
 
 **Clipping.** RmlUi clips an element's overflow by the scissor where a rectangle holds it, and by a
 clip mask where one cannot: an element with a rounded border, or a transformed one, whose scissor
@@ -677,7 +677,7 @@ The theme's `dev.` variables ([the dev tools' theme](#the-dev-tools-theme)) are 
 
 - Right-to-left and shaped scripts, and a first-start language from the platform:
   [J15](kanban/01-to-do/ui-and-localisation/p3-ft-j15-right-to-left-scripts-steams-language.md).
-- RmlUi's layers, filters and shaders draw nothing: [J23](kanban/01-to-do/ui-and-localisation/p4-ft-j23-rmluis-layers-filters-and-shaders.md).
+- RmlUi's layers, filters and shaders draw nothing: [J23](kanban/02-in-progress/ui-and-localisation/p4-ft-j23-rmluis-layers-filters-and-shaders.md).
 - One `UiSystem` at a time in a process, because RmlUi is one library-wide instance.
 - Two joysticks of one model cannot be told apart, since GLFW gives no device path.
 
