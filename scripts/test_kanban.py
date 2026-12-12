@@ -94,6 +94,19 @@ def test_a_move_carries_its_links(tmp_path):
     assert "    completionDate: null" in read(root, "docs/kanban/01-to-do/render/p2-ft-j01-first.md")
 
 
+def test_a_move_keeps_links_into_the_other_repository_run_from_there(tmp_path, monkeypatch):
+    here = jettison(tmp_path)
+    kanban_of_three(here)
+    root = str(tmp_path / "manifest")
+    os.mkdir(root)
+    link = "](../../../../../jettison/docs/guide.md#start)"
+    first = "docs/kanban/01-to-do/render/p3-ft-l01-first.md"
+    make(root, {first: card("First", body=f"\nSee [the guide{link}.\n")})
+    monkeypatch.chdir(here)
+    kanban.move(root, "ft-l01-first", "to-do", 4)
+    assert link in read(root, first.replace("p3-", "p4-"))
+
+
 def test_a_new_card_takes_the_next_number_and_joins_its_epic(tmp_path):
     root = jettison(tmp_path)
     kanban_of_three(root)

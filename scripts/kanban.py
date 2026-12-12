@@ -227,7 +227,7 @@ def move(root, given, stage, priority):
             text = f.read()
         here = new if path in (old, new) else path
         if path == new:  # its own links were written from where it was
-            text_from_new = relink_from(text, old, new)
+            text_from_new = relink_from(root, text, old, new)
             changed = relink(text_from_new, here, old, new)
         else:
             changed = relink(text, here, old, new)
@@ -248,15 +248,16 @@ def move(root, given, stage, priority):
     print(new)
 
 
-def relink_from(text, old, new):
-    """A moved card's own relative links, written from old's folder, rewritten from new's."""
+def relink_from(root, text, old, new):
+    """A moved card's own relative links, written from old's folder, rewritten from new's: from root, as
+    one into the other repository would be taken for this one's when run from there."""
     def follow(match):
         target = match.group(1)
         path, _, fragment = target.partition("#")
         if not path or re.match(r"^[a-z]+:", path):
             return match.group(0)
-        absolute = os.path.normpath(os.path.join(os.path.dirname(old), path))
-        moved = os.path.relpath(absolute, os.path.dirname(new))
+        absolute = os.path.join(root, os.path.dirname(old), path)
+        moved = os.path.relpath(absolute, os.path.join(root, os.path.dirname(new)))
         return f"]({moved}{'#' + fragment if fragment else ''})"
     return LINK.sub(follow, text)
 
