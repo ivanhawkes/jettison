@@ -1,6 +1,7 @@
 # The CPU host a game starts through: one session's file system, definitions, world and scripts,
 # built in phases from the game's explicit composition, with no window, renderer or sample content.
 jettison_add_module(host
+	LABELS smoke
 	DEPENDS
 		core
 		reflect

@@ -2,6 +2,7 @@
 # module, above ai, whose steering flies a vehicle in, and physics, which clamps it.
 jettison_add_module(dock
 	DETERMINISTIC
+	LABELS fingerprint
 	DEPENDS
 		ai
 		core

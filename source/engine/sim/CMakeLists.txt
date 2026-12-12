@@ -1,5 +1,6 @@
 jettison_add_module(sim
 	DETERMINISTIC
+	LABELS fingerprint
 	DEPENDS
 		core
 		math

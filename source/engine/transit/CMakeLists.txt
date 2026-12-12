@@ -6,6 +6,7 @@
 # two places while the world runs, and the routes over them.
 jettison_add_module(transit
 	DETERMINISTIC
+	LABELS fingerprint
 	DEPENDS
 		ai
 		core

@@ -5,6 +5,7 @@
 #     [SOURCES <file>...]
 #     [TESTS <file>...]
 #     [TEST_LIBRARIES <target>...]
+#     [LABELS <label>...]
 #     [DEPENDS <module>...]
 #     [PUBLIC_LIBRARIES <target>...]
 #     [PRIVATE_LIBRARIES <target>...])
@@ -17,6 +18,10 @@
 #
 # TEST_LIBRARIES are what the suite links beyond the module, doctest and the warnings: the
 # engine's test support (source/test/support) where the suite uses it, and no other suite links it.
+#
+# LABELS are the suite's CTest labels: `fingerprint` for a suite that pins state hashes and `smoke`
+# for one that starts and serves a session, the two kinds the gate's Release and CPU passes run
+# (docs/build-and-gates.md, "The gate").
 #
 # DEPENDS names engine modules, which become public dependencies, and each one must already exist.
 # CMake links a cycle between static libraries without complaint, so the order modules are added
@@ -31,7 +36,7 @@ function(jettison_add_module name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg
 		"DETERMINISTIC"
 		"NAMESPACE"
-		"HEADERS;SOURCES;TESTS;TEST_LIBRARIES;DEPENDS;PUBLIC_LIBRARIES;PRIVATE_LIBRARIES")
+		"HEADERS;SOURCES;TESTS;TEST_LIBRARIES;LABELS;DEPENDS;PUBLIC_LIBRARIES;PRIVATE_LIBRARIES")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "jettison_add_module(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
@@ -96,6 +101,9 @@ function(jettison_add_module name)
 		endif()
 		set_target_properties(${tests} PROPERTIES FOLDER "Test")
 		add_test(NAME ${name} COMMAND ${tests})
+		if(arg_LABELS)
+			set_tests_properties(${name} PROPERTIES LABELS "${arg_LABELS}")
+		endif()
 	endif()
 endfunction()
 

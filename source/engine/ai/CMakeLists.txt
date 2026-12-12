@@ -3,6 +3,7 @@
 # Space transit (cruise, gates, lanes, galaxy routes) is the space module's.
 jettison_add_module(ai
 	DETERMINISTIC
+	LABELS fingerprint
 	DEPENDS
 		core
 		math

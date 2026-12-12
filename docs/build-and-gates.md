@@ -136,12 +136,12 @@ Wayland development libraries. `devenv.nix` supplies all of them.
 | `clang-release` | Release | Holding Release to Debug's results; benchmarks | as `clang-debug`, with `-gline-tables-only`: file and line for a crash report, the machine code unchanged |
 | `clang-headless` | Debug | The smoke test and reference frames under Xvfb | `JETTISON_GLFW_X11=ON`, planned set OFF |
 | `clang-asan` | Debug | `clang-headless` with AddressSanitizer and UndefinedBehaviorSanitizer | `JETTISON_SANITIZE=address;undefined`: the project's own code instrumented ([sanitisers](#sanitisers)) |
-| `clang-tsan` | Debug, at `-O1` | `clang-headless` with ThreadSanitizer, run by hand | `JETTISON_SANITIZE=thread` ([sanitisers](#sanitisers)) |
+| `clang-tsan` | Debug, at `-O1` | `clang-headless` with ThreadSanitizer, run weekly (`--tsan`) and by hand | `JETTISON_SANITIZE=thread` ([sanitisers](#sanitisers)) |
 | `clang-fuzz` | Debug, at `-O1` | The fuzz targets ([fuzzing](#fuzzing)) | `clang-headless` with `JETTISON_FUZZ=ON`, tests off, and `JETTISON_SANITIZE=fuzzer-no-link;address;undefined` |
 | `clang-cpu` | Debug | The CPU engine a game's server builds | `JETTISON_PRESENTATION=OFF`, `CMAKE_DISABLE_FIND_PACKAGE_Vulkan=ON`, planned set OFF |
 
 Each tree is `build/<preset>`, and every preset has a build preset of its name. Only `clang-debug`
-has a test preset; for another tree, use `ctest --test-dir build/<preset>`.
+and `clang-tsan` have a test preset; for another tree, use `ctest --test-dir build/<preset>`.
 
 ### CMake options
 
@@ -255,9 +255,12 @@ runtime dependency of a release.
 
 The [gate](glossary.md#gate-ci) is `scripts/ci.sh`: every check a commit must pass, in one local
 command. It runs with `--werror` on `feature-base` when a large section of work is finished, not for
-each batch or push, and with `--werror --full --asan` at the end of a card or a stage: the sanitised
-run is the slowest part of a gate, so a routine gate leaves it out (the user's, 2026-12-11) ([batches](#batches), [coding
-standards](coding-standards.md#commits)). It holds the [lanes](#lanes)' lock while it
+each batch or push, and with `--werror --full` at the end of a card or a stage ([batches](#batches), [coding
+standards](coding-standards.md#commits)). Every gate builds every tree with `-Werror`, runs the format and
+link checks and the Debug suites the change reaches, and holds Release, the build a server runs, to Debug's
+state hashes by its [fingerprint and smoke suites](#release-and-cpu-trees) alone. The sanitisers, the full
+Release and CPU suites and clang-tidy are the weekly review's (`--weekly`, `--tidy`; the user's, 2026-12-13): they
+were the slowest parts of a gate, and a week finds what they find. It holds the [lanes](#lanes)' lock while it
 runs, so a gate or build started in another worktree waits for it. Hooks run parts of it:
 
 | Where | What runs |
@@ -268,9 +271,10 @@ runs, so a gate or build started in another worktree waits for it. Hooks run par
 
 ```bash
 ./scripts/ci.sh --werror --log build/gate.log          # the gate, quiet
-./scripts/ci.sh --werror --full --asan --log build/gate.log   # at a card's or stage's end
-./scripts/ci.sh --skip-smoke                           # no display or driver: no smoke test,
-                                                       # reference frames or sanitised run
+./scripts/ci.sh --werror --full --log build/gate.log   # at a card's or stage's end
+./scripts/ci.sh --werror --weekly --tidy --log build/gate.log   # the weekly review's run
+./scripts/ci.sh --skip-smoke                           # no display or driver: no smoke test or
+                                                       # reference frames
 ./scripts/ci.sh --llvmpipe                             # the smoke test on lavapipe under Xvfb
 ```
 
@@ -289,12 +293,13 @@ flowchart TD
     format --> debug["clang-debug: configure and build"]
     debug --> tidy["clang-tidy over the Debug database (--tidy, off by default)"]
     tidy -.-> dtests["clang-debug: CTest (suites, probe, separation checks)"]
-    dtests --> release["clang-release: build and CTest (--skip-release)"]
-    release --> cpu["clang-cpu: configure, build and CTest"]
+    dtests --> release["clang-release: build; fingerprint and smoke suites (--skip-release)"]
+    release --> cpu["clang-cpu: configure, build; smoke suites"]
     cpu --> smoke["Smoke test, clang-headless, packed (--skip-smoke)"]
     smoke --> frames["Reference frames, lavapipe (--skip-smoke)"]
-    frames --> asan["clang-asan: smoke test and sanitised suites (--asan)"]
-    asan --> passed["gate passed: key recorded"]
+    frames --> asan["clang-asan: smoke test and sanitised suites (--asan, --weekly)"]
+    asan --> tsan["clang-tsan: every suite (--tsan, --weekly)"]
+    tsan --> passed["gate passed: key recorded"]
 ```
 
 - **Markdown links**: `lychee --offline --include-fragments` over every tracked `*.md`, checking
@@ -314,11 +319,12 @@ flowchart TD
   [module review](#the-module-review), and `--tidy` adds it to a gate, straight after the Debug build that
   makes its database. It checks the Debug tree alone ([clang-tidy](#clang-tidy)): Release differs by
   inlining, and the same source's diagnostics are not wanted twice.
-- **Release**: the simulation's state hashes are [pinned](glossary.md#pin) in the suites, so running
-  them in Release holds Release to the Debug build's results.
+- **Release** and **CPU**: the builds, and the suites [labelled](#release-and-cpu-trees) `fingerprint` or
+  `smoke`. The simulation's state hashes are [pinned](glossary.md#pin) in the fingerprint suites, so running them
+  in Release, the build a server runs, holds it to the Debug build's results.
 - **Smoke test**: from the packed assets, offscreen on the GPU or on lavapipe ([headless render
   test](#headless-render-test)). The reference frames always use lavapipe.
-- **Sanitised run** (`--asan`): the smoke test under ASan and UBSan on lavapipe, then these suites
+- **Sanitised runs** (`--asan`, `--tsan`, both in `--weekly`; [sanitisers](#sanitisers)): with `--asan`, the smoke test under ASan and UBSan on lavapipe, then these suites
   (those the change reaches), built in `clang-asan`. `scripts/lib/asan.sh` lists them once, and the stage's title, its build
   targets and the CTest pattern are made from that list:
 
@@ -337,6 +343,22 @@ flowchart TD
 | `cook` | It reads a source tree's models and images, on threads of its own |
 | `platform` | The crash handler installs nothing under the sanitiser, which its suite expects |
 
+`--tsan` builds `clang-tsan` and runs every suite in it, on lavapipe.
+
+### Release and CPU trees
+
+A gate builds both trees, but runs only the suites that carry a CTest label (`LABELS` of
+`jettison_add_module`, `cmake/JettisonModule.cmake`), and that the change reaches:
+
+| Label | Suites | Run in |
+|---|---|---|
+| `fingerprint` | `sim`, `spatial`, `physics`, `ai`, `dock`, `transit`: the suites whose state hashes are pinned | `clang-release` |
+| `smoke` | `host` (a session's start-up, a server's session) and `sample-ground` (the ground sample's game, played against a server) | `clang-release` (both); `clang-cpu` (`host`: the sample is not built there) |
+
+`--weekly` runs every suite of both trees. A suite that pins hashes, or starts a session, takes its label
+in its `CMakeLists.txt`, so the gate runs it in Release. The graphical smoke test and the reference frames are
+`clang-headless`'s, a Debug tree, and are not run in Release.
+
 ### Reading the result
 
 The run ends with a summary, a line per stage (`ok` with its seconds, `skip` or `FAIL`), then
@@ -349,8 +371,8 @@ for when only the verdict matters, as for an agent: a passing gate is about 20
 lines.
 
 Run the gate as a background task and wait for it to end, rather than polling with `sleep`. Warm,
-with `--werror --asan`, a run of everything takes about eight minutes (497 s on 2026-12-10), over half
-of it the smoke tests and reference frames; with cold caches, several minutes more. A change in one
+with `--werror --asan`, a run of everything took about eight minutes (497 s on 2026-12-10, before the
+sanitised run left the gate), over half of it the smoke tests and reference frames; with cold caches, several minutes more. A change in one
 module takes about a minute ([what a run reaches](#a-gate-runs-what-the-change-reaches)).
 
 ### A gate that passed is not run again
@@ -428,12 +450,14 @@ file API before each configure, reads `gate_base` and passes `--base` and `--hea
 | `--skip-release` | Skip the Release build and its tests |
 | `--tidy` | Add clang-tidy after the Debug build (off by default; the [module review](#the-module-review) runs it) |
 | `--werror` | Configure every tree with `JETTISON_WERROR=ON` |
-| `--asan` | Add the sanitised smoke test and suites; with `--full`, at the end of a card or a stage ([the gate](#the-gate)) |
+| `--asan` | Add the sanitised smoke test and suites (weekly: [the gate](#the-gate)) |
+| `--tsan` | Add `clang-tsan` and every suite under the thread sanitiser (weekly, or after a change to what threads share) |
+| `--weekly` | The weekly review's run: `--full --asan --tsan`, and every suite of the Release and CPU trees ([above](#release-and-cpu-trees)); `--tidy` is added beside it |
 | `--llvmpipe` | Run the smoke test on lavapipe under Xvfb, through the swapchain; implied with no `/dev/dri` |
 | `--preset NAME` | The Debug preset (default `clang-debug`) |
 | `--log FILE` | Full output to the file; stages, summary and a failure's errors to the terminal |
 | `--force` | Run even when the inputs are those of a passed gate |
-| `--full` | Build and run everything, not what the change since the last pass reaches ([above](#a-gate-runs-what-the-change-reaches)); with `--force` on inputs that passed |
+| `--full` | Build and run everything the gate runs, not what the change since the last pass reaches ([above](#a-gate-runs-what-the-change-reaches)), and not the sanitisers or the full Release and CPU suites, which are `--weekly`'s; with `--force` on inputs that passed |
 
 Environment: `CTEST_PARALLEL_LEVEL` overrides the suites' parallelism (default `nproc`);
 `JETTISON_CI_HEADLESS_PRESET` overrides the smoke test's preset (default `clang-headless`).
@@ -564,8 +588,7 @@ warnings; the `grep` keeps the project's own.
 
 Every compile goes through ccache when it is on the `PATH`, as the devenv shell puts it, so the
 fetched dependencies, most of the build, are cached too. A new worktree starts with no build trees
-(worktrunk copies none), and a full `--asan` gate builds five: debug, release, cpu, headless and
-asan. Through the cache, a clean Release tree built before rebuilds in 17 s against 75 s compiling
+(worktrunk copies none), and a gate builds four (debug, release, cpu and headless), and `--weekly` six, with asan and tsan. Through the cache, a clean Release tree built before rebuilds in 17 s against 75 s compiling
 (2026-11-12).
 
 `devenv.nix` sets the cache up:
@@ -621,8 +644,8 @@ find the cause.
   `X11: Failed to load Xlib`, and `smoke-test.sh` says which library and variable.
 
 `clang-tsan` builds ThreadSanitizer into a headless tree of its own, at `-O1` (ThreadSanitizer cannot
-share a build with ASan). It is not in the gate: run it after a change to the worker pool or anything
-else that shares memory between threads. The runtime comes with devenv's LLVM; the first configure,
+share a build with ASan). It is not in a routine gate: `--tsan` runs it, as part of `--weekly`, and by hand
+after a change to the worker pool or anything else that shares memory between threads. The runtime comes with devenv's LLVM; the first configure,
 like any new tree's, fetches the dependencies, so it needs the network once.
 
 ```bash
@@ -1130,18 +1153,22 @@ code stronger, simpler and better built, but not for niggles or ways to break it
 payloads (the user's, 2026-12-08). It suggests; the fixes are chosen with the user afterwards, and no module is
 reviewed again that week.
 
-**The order of a week's round** (the user's, 2026-12-12 and 2026-12-13): clang-tidy, the local model, the fixes, then
-Codex.
+**The order of a week's round** (the user's, 2026-12-12 and 2026-12-13): clang-tidy, the sanitisers, the local
+model, the fixes, then Codex.
 
 1. clang-tidy over each repository, from its Debug tree: `scripts/tidy.sh --summary` here, Manifest's tidy
    from its own worktree (its `docs/build-and-gates.md`). Its findings are review findings:
    fixed when they matter, not a gate failure.
-2. The local model's review of every module ([below](#reviews-by-the-local-model): one area a module, one pi
-   at a time, Manifest's from its own worktree with `PI_REPO`), with the tidy findings in hand.
-3. Its findings and tidy's checked against the code and fixed.
-4. Only then Codex's round on the fixed code. While Codex is on hold, steps 1 to 3 stand alone.
+2. The sanitisers and the full suites, in each repository: `./scripts/ci.sh --werror --weekly --log
+   build/gate.log` (ASan, UBSan and LSan, then TSan, and every Release and CPU suite; add `--tidy` to fold
+   step 1 into it), Manifest's likewise from its own worktree. A finding is a bug to fix, as a gate's.
+3. The local model's review of every module ([below](#reviews-by-the-local-model): one area a module, one pi
+   at a time, always at xhigh, Manifest's from its own worktree with `PI_REPO`), with the tidy and sanitiser
+   findings in hand.
+4. The findings of 1 to 3 checked against the code and fixed.
+5. Only then Codex's round on the fixed code. While Codex is on hold, steps 1 to 4 stand alone.
 
-Codex's round, step 4, runs as follows.
+Codex's round, step 5, runs as follows.
 
 1. `scripts/module-review.py --all` lists every module, the leaves of the dependency tree first, and
    `--repo ../manifest --all` Manifest's. Those come before any of the week's other Codex work.

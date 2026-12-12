@@ -3,8 +3,8 @@
 # The gate: everything CI runs, in one command, so the worktrunk pre-merge hook and the
 # GitHub workflow check exactly the same thing a developer can reproduce locally.
 #
-# Usage: scripts/ci.sh [--skip-smoke] [--skip-release] [--tidy] [--werror] [--asan]
-#                      [--llvmpipe] [--preset NAME] [--log FILE] [--force] [--full]
+# Usage: scripts/ci.sh [--skip-smoke] [--skip-release] [--tidy] [--werror] [--asan] [--tsan]
+#                      [--weekly] [--llvmpipe] [--preset NAME] [--log FILE] [--force] [--full]
 #
 #  --skip-smoke     Format + compile only (use when no display/driver is available)
 #  --skip-release   Skip the Release build and its tests (CI runs them; hooks usually do not need
@@ -13,15 +13,20 @@
 #                   stage; it needs a configured Debug tree for its database)
 #  --werror         Configure with JETTISON_WERROR=ON, so warnings fail the build
 #  --asan           Build clang-asan and run the smoke test (on lavapipe, whatever else is
-#                   asked), and the simulation's suites, under the sanitizers; with --full at the
-#                   end of a card or a stage, not in a routine gate
+#                   asked), and the simulation's suites, under the sanitizers; weekly, not in a
+#                   gate
+#  --tsan           Build clang-tsan and run every suite under the thread sanitizer, on lavapipe;
+#                   weekly, and after a change to the worker pool or anything threads share
+#  --weekly         The weekly review's run: --full --asan --tsan, and every suite of the Release
+#                   and CPU trees, not only their fingerprint and smoke suites
 #  --llvmpipe       Force software Vulkan (lavapipe) for the smoke test, on a virtual display;
 #                   without it the plain smoke test draws offscreen on the GPU the renderer chooses
 #  --preset NAME    Debug preset (default: clang-debug)
 #  --log FILE       Write the full output to FILE and print only the stages, the summary and, if a
 #                   stage fails, its errors and last lines
 #  --force          Run even when the inputs are those of a gate that passed
-#  --full           Build and run everything, not only what changed since the last gate that passed
+#  --full           Build and run everything the gate builds and runs, not only what changed since
+#                   the last gate that passed
 #
 # A gate that passed is not run again on the same inputs (scripts/lib/gate.sh), and a gate builds and
 # runs only what the change since the last one that passed reaches (scripts/affected.py).
@@ -49,6 +54,8 @@ smoke=1
 release=1
 tidy=0
 asan=0
+tsan=0
+weekly=0
 software=()
 werror=()
 log=""
@@ -62,21 +69,29 @@ while [ "$#" -gt 0 ]; do
 	--tidy) tidy=1; shift ;;
 	--werror) werror=(-DJETTISON_WERROR=ON); shift ;;
 	--asan) asan=1; shift ;;
+	--tsan) tsan=1; shift ;;
+	--weekly) weekly=1 asan=1 tsan=1 full=1; shift ;;
 	--llvmpipe) software=(--llvmpipe); shift ;;
 	--preset) preset="$2"; shift 2 ;;
 	--log) log="$2"; shift 2 ;;
 	--force) force=1; shift ;;
 	--full) full=1; shift ;;
-	-h | --help) sed -n '2,25p' "$0"; exit 0 ;;
+	-h | --help) sed -n '2,32p' "$0"; exit 0 ;;
 	*) echo "ci: unknown argument: $1" >&2; exit 2 ;;
 	esac
 done
 # No GPU device nodes (Claude Code's sandbox): the hardware drivers fail to enumerate, noisily.
 [ -e /dev/dri ] || software=(--llvmpipe)
 
+# The suites a Release or CPU tree runs in a gate, by CTest label (the modules' LABELS in CMake): the
+# fingerprint suites pin state hashes and the smoke suites start and serve a session. --weekly: all.
+release_only='^(fingerprint|smoke)$'
+cpu_only='^smoke$'
+[ "$weekly" -eq 0 ] || { release_only=''; cpu_only=''; }
+
 # The options every stage depends on, in the gate's key.
 options() {
-	echo "$preset $headless_preset $smoke $release $tidy $asan ${software[*]-} ${werror[*]-}"
+	echo "$preset $headless_preset $smoke $release $tidy $asan $tsan $weekly ${software[*]-} ${werror[*]-}"
 }
 # Each stage is timed, and the run ends with one line per stage whether it passed or not, so a
 # reader (or an agent) can see what ran without reading the build's output. With --log that output
@@ -220,10 +235,12 @@ configure() {
 }
 
 # The stages of a configured tree: its build, then, once the command given after it has run (clang-tidy,
-# or :), its suites; each skipped when the change reaches none of it.
+# or :), its suites; each skipped when the change reaches none of it. ONLY, a CTest label regex or
+# empty, narrows the suites to those it labels (the fingerprint and smoke suites of Release and CPU).
 build_and_test() {
-	local preset="$1"
-	shift
+	local preset="$1" only="$2" select=() reached=1
+	shift 2
+	[ -z "$only" ] || select=(-L "$only")
 	if [ "$everything" -eq 1 ]; then
 		stage "build: $preset"
 		cmake --build --preset "$preset"
@@ -234,15 +251,21 @@ build_and_test() {
 		skip "build: $preset" "nothing it covers changed"
 	fi
 	"$@"
-	if [ "$everything" -eq 1 ]; then
-		stage "unit tests: $preset (CTest)"
-		ctest --test-dir "build/$preset" --output-on-failure --no-tests=error -j "$jobs"
-	elif [ ${#suites[@]} -gt 0 ]; then
-		stage "unit tests: $preset (CTest: ${suites[*]})"
-		ctest --test-dir "build/$preset" --output-on-failure --no-tests=error -j "$jobs" \
-			-R "^($(IFS='|'; echo "${suites[*]}"))\$"
+	if [ "$everything" -eq 0 ]; then
+		if [ ${#suites[@]} -eq 0 ]; then
+			reached=0
+		else
+			select+=(-R "^($(IFS='|'; echo "${suites[*]}"))\$")
+			# The suites reached that the labels leave out are not run either.
+			[[ "$(ctest --test-dir "build/$preset" -N "${select[@]}")" != *$'\nTotal Tests: 0'* ]] || reached=0
+		fi
+	fi
+	if [ "$reached" -eq 0 ]; then
+		skip "unit tests: $preset (CTest${only:+ -L $only})" "nothing they cover changed"
 	else
-		skip "unit tests: $preset (CTest)" "nothing they cover changed"
+		stage "unit tests: $preset (CTest${only:+ -L $only}${suites[*]:+: ${suites[*]}})"
+		ctest --test-dir "build/$preset" --output-on-failure --no-tests=error -j "$jobs" \
+			${select[@]+"${select[@]}"}
 	fi
 }
 
@@ -265,23 +288,25 @@ configure "$preset"
 # sanitised suites.
 debug_targets=" ${targets[*]-} "
 debug_suites=" ${suites[*]-} "
-build_and_test "$preset" run_tidy
+build_and_test "$preset" '' run_tidy
 
 if [ "$release" -eq 1 ]; then
 	# The simulation's state hashes are pinned in the suites, and have to be the same in every
-	# build: this is where Release is held to the Debug build's values.
+	# build: this is where Release, the build a server runs, is held to the Debug build's values. Its
+	# build, the fingerprint suites that pin them and the smoke suites only; --weekly runs the rest.
 	stage "configure: clang-release"
 	configure clang-release
-	build_and_test clang-release :
+	build_and_test clang-release "$release_only" :
 else
 	skip "clang-release build and tests" "--skip-release"
 fi
 
 # The CPU engine a game's server builds (Manifest's H03): no presentation, and Vulkan refused to
-# find_package, so a configure that looks for it fails here. Its suites are the CPU modules'.
+# find_package, so a configure that looks for it fails here. Its build and smoke suites only, as for
+# Release; --weekly runs the CPU modules' suites.
 stage "configure: clang-cpu (no presentation, no Vulkan)"
 configure clang-cpu
-build_and_test clang-cpu :
+build_and_test clang-cpu "$cpu_only" :
 
 # What the smoke tests and the reference frames run is render_test and the ground sample, whose
 # targets depend on the engine's assets and the test content, the frames' views among them.
@@ -358,6 +383,21 @@ elif [ "$asan" -eq 1 ]; then
 		export JETTISON_REQUIRE_DEVICE=1
 		ctest --test-dir build/clang-asan -R "$(asan_pattern)" \
 			--output-on-failure --no-tests=error -j "$jobs"
+	)
+fi
+
+if [ "$tsan" -eq 1 ]; then
+	# Every suite, in a tree of its own (it cannot share a build with ASan), on lavapipe as the
+	# sanitised suites are: scripts/lib/headless.sh.
+	stage "unit tests: clang-tsan (thread sanitizer, every suite, lavapipe)"
+	cmake --preset clang-tsan ${werror[@]+"${werror[@]}"}
+	cmake --build --preset clang-tsan
+	(
+		# shellcheck source=lib/headless.sh
+		source scripts/lib/headless.sh
+		headless_use_lavapipe || exit 1
+		export JETTISON_REQUIRE_DEVICE=1
+		ctest --preset clang-tsan --no-tests=error -j "$jobs"
 	)
 fi
 

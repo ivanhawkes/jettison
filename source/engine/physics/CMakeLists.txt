@@ -2,6 +2,7 @@
 # its AVX2 flags stay in this module's translation units, and the engine sees bodies as entities.
 jettison_add_module(physics
 	DETERMINISTIC
+	LABELS fingerprint
 	DEPENDS
 		core
 		math

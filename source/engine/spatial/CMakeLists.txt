@@ -1,5 +1,6 @@
 jettison_add_module(spatial
 	DETERMINISTIC
+	LABELS fingerprint
 	DEPENDS
 		core
 		math

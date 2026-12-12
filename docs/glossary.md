@@ -286,8 +286,8 @@ session](simulation.md#the-host-session).
 
 `scripts/ci.sh`, the full check a large section of work passes once it is finished: the Markdown links,
 formatting, the Debug build and its suites, the Release and CPU-only builds, the [smoke
-test](#smoke-test), the [reference frames](#reference-frame-image) and, with `--asan`, the sanitised
-smoke test and suites. A pass is remembered by a digest of its inputs, so the same tree is not
+test](#smoke-test) and the [reference frames](#reference-frame-image). The sanitised runs, the
+full Release and CPU suites and clang-tidy are the weekly review's (`--weekly`). A pass is remembered by a digest of its inputs, so the same tree is not
 checked twice. See [build and gates](build-and-gates.md#the-gate).
 
 ### Gate (transit)

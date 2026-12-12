@@ -79,7 +79,8 @@ background task.
 cmake --build --preset clang-debug                                   # configured already
 ctest --test-dir build/clang-debug -R '^physics$' --output-on-failure  # one suite, named per module
 ./scripts/ci.sh --werror --log build/gate.log                        # the gate, a large section finished
-./scripts/ci.sh --werror --full --asan --log build/gate.log          # the gate at a card's or stage's end
+./scripts/ci.sh --werror --full --log build/gate.log                # the gate at a card's or stage's end
+./scripts/ci.sh --werror --weekly --tidy --log build/gate.log        # the weekly review's run: sanitisers, full suites
 ./scripts/tidy.sh --summary                                        # clang-tidy, the weekly review's first step
 ```
 
@@ -87,8 +88,8 @@ Work happens in kept worktrees, the lanes (`jettison.lane-b`, `-c`, `-d`, and Ma
 likewise), cut from `feature-base` and merged back by fast-forward; the primary checkout stays on
 `feature-base` for merges. The gate runs as a background task, only when a large section of work is
 finished, and builds and runs only what the change since the last gate that passed reaches (`--full`:
-everything); before a full-parallel one, read `MemAvailable`. clang-tidy is not in the gate: the weekly
-module review runs it first, then the local model, then Codex, which reviews
+everything); before a full-parallel one, read `MemAvailable`. clang-tidy and the sanitisers are not in the gate:
+the weekly module review runs them first (`--weekly`), then the local model, then Codex, which reviews
 no change but every module once a week, when its allowance resets. All of it — lanes, batches, the gate's stages
 and timings, memory, clang-tidy for one unit, the presets and the reviews — is in
 [build and gates](docs/build-and-gates.md).
