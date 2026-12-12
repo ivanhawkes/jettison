@@ -449,7 +449,7 @@ portals whose clearance is a slot, with components derived from `Transit::Slot` 
 `Transit::Claim` ([cruising](../../manifest/docs/space.md#cruising),
 [jumps](../../manifest/docs/space.md#jumps),
 [gates](../../manifest/docs/space.md#gates)). Its stargate expeditions
-([L09](../../manifest/docs/kanban/01-to-do/space/p2-ft-l09-stargate-expedition-rules.md)) are to
+([L09](../../manifest/docs/kanban/03-done/space/p2-ft-l09-stargate-expedition-rules.md)) are to
 join a gate pair's lane as a link once both gates are ready, and to bring an expedition's carrier
 out where no lane ends with `ComeOut`.
 

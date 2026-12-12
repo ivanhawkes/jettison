@@ -11,7 +11,7 @@ params:
 ---
 
 Links joined while the world runs, and an arrival through no exit, for Manifest's
-[L09](../../../../../manifest/docs/kanban/01-to-do/space/p2-ft-l09-stargate-expedition-rules.md).
+[L09](../../../../../manifest/docs/kanban/03-done/space/p2-ft-l09-stargate-expedition-rules.md).
 
 <!--more-->
 
