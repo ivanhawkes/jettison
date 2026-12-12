@@ -16,15 +16,15 @@
 #
 # PI_REPO names the repository reviewed (default this one, Jettison; ../manifest for Manifest): the
 # rules and the review context stay this script's. PI_SERVER names the model's server (default
-# http://127.0.0.1:9931, llama.cpp's). PI_THINKING is the thinking level, medium, high (the default)
-# or xhigh; the model is pi's own setting. Exit status: 0 every area reviewed, 3 an area changed the tree, 4 the server stopped
+# http://127.0.0.1:9931, llama.cpp's). PI_THINKING is the thinking level, medium, high or xhigh (the
+# default: a review costs only the machine's power, so it thinks hardest); the model is pi's own setting. Exit status: 0 every area reviewed, 3 an area changed the tree, 4 the server stopped
 # answering, else pi's own.
 set -uo pipefail
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 cd "${PI_REPO:-$scripts/..}" || exit 2
 
 [ "$#" -ge 3 ] || { sed -n '2,22p' "$0"; exit 2; }
-thinking="${PI_THINKING:-high}"
+thinking="${PI_THINKING:-xhigh}"
 case "$thinking" in medium | high | xhigh) ;; *) echo "PI_THINKING must be medium, high or xhigh, not $thinking" >&2; exit 2 ;; esac
 dir="$1"
 base="$(git rev-parse --verify "$2^{commit}")" || exit 2

@@ -1174,8 +1174,9 @@ was not there.
 ```
 
 The model is llama.cpp's, on port 9931 (`PI_SERVER` names another); the model is pi's own setting, and the
-thinking level `PI_THINKING`: `medium`, `high` (the default) or `xhigh`, chosen per review (the user's,
-2026-12-13). One pi runs at a time, never two, in any lane or repository. The model needs little memory but holds most of both GPUs', so pi's own builds and suites
+thinking level `PI_THINKING`, `xhigh` for every review (the user's, 2026-12-13: it costs only the machine's
+power, so reviews run when no one is waiting on the machine, overnight or between sessions, at the level most
+likely to find bugs). One pi runs at a time, never two, in any lane or repository. The model needs little memory but holds most of both GPUs', so pi's own builds and suites
 run at `-j 4`, beside the lanes' work, and its smoke test on lavapipe, never `--offscreen`. A whole
 module is reviewed as one area whose file says there is no diff and points at
 `scripts/module-review-prompt.md` (`build/reviews/pi-physics/01-physics.md`, 2026-12-12, was the
