@@ -1,13 +1,15 @@
 // The particles' CPU half and the shaders' own source (render/Particles.h): each emitter's share of
-// the pool and its births, and particles.glsl's births and steps compiled as C++.
+// the pool and its births, and particles.glsl's births, steps, sort and soft edge compiled as C++.
 
 #include <doctest/doctest.h>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include <jettison/render/Particles.h>
@@ -33,7 +35,7 @@ GpuParticle SpawnParticle(
 	const Glsl::Particle particle = Glsl::SpawnParticle(
 	    {emitter.frameToRender, emitter.origin, emitter.previous, emitter.axis, emitter.motion,
 	     emitter.inherited, emitter.shape, emitter.colorStart, emitter.colorEnd, emitter.albedo,
-	     emitter.slots, emitter.spawn},
+	     emitter.layering, emitter.slots, emitter.spawn},
 	    serial, birth, births);
 	return {particle.positionAge, particle.velocityLifetime};
 }
@@ -73,6 +75,46 @@ void Dispatch(std::vector<GpuParticle> &slots, const GpuEmitter &emitter)
 			particle = SpawnParticle(emitter, emitter.spawn.x + birth, birth, emitter.slots.w);
 		else if (particle.velocityLifetime.w > 0.0f)
 			particle = StepParticle(particle, glm::uintBitsToFloat(emitter.spawn.w), emitter.motion.z);
+	}
+}
+
+
+// particles_sort.comp's passes over an emitter's (key, slot) elements held here: a pair whose second
+// is past them left alone, each run's steps taken in turn as its workgroup takes them between its
+// barriers, and a step across runs pair by pair.
+void Sort(std::vector<glm::uvec2> &elements)
+{
+	const auto count = static_cast<std::uint32_t>(elements.size());
+	const auto exchange = [&](std::uint32_t low, std::uint32_t high)
+	{
+		if (high < count && Glsl::ParticleSortsBefore(elements[high], elements[low]))
+			std::swap(elements[low], elements[high]);
+	};
+	for (const ParticleSortPass &pass : ParticleSortPasses(count))
+	{
+		if (pass.kind == ParticleSortKind::Across)
+		{
+			for (std::uint32_t pair = 0; pair < pass.groups * kParticleSortGroupSize; ++pair)
+			{
+				const std::uint32_t low = Glsl::ParticleSortFirst(pair, pass.stride);
+				exchange(low, Glsl::ParticleSortPartner(low, pass.width, pass.stride));
+			}
+			continue;
+		}
+		const bool whole = pass.kind == ParticleSortKind::Blocks;
+		const std::uint32_t lastWidth = whole ? kParticleSortBlock : pass.width;
+		for (std::uint32_t run = 0; run < pass.groups; ++run)
+		{
+			const std::uint32_t start = run * kParticleSortBlock;
+			for (std::uint32_t width = whole ? 2 : pass.width; width <= lastWidth; width *= 2)
+				for (std::uint32_t stride = whole ? width / 2 : kParticleSortBlock / 2; stride > 0;
+				     stride /= 2)
+					for (std::uint32_t local = 0; local < kParticleSortGroupSize; ++local)
+					{
+						const std::uint32_t low = Glsl::ParticleSortFirst(local, stride);
+						exchange(start + low, start + Glsl::ParticleSortPartner(low, width, stride));
+					}
+		}
 	}
 }
 
@@ -515,4 +557,122 @@ TEST_CASE("Particles: an emitter's bounds hold the trail it left in another fram
 	CHECK(frame({10.0, 0.0, -5.0}, 0.1));
 	for (int step = 0; step < 5; ++step)
 		CHECK(frame({10.0, 0.0, -5.0}, 0.1));
+}
+
+TEST_CASE("Particles: a sort puts an emitter's slots furthest first, equal depths by slot, empty last")
+{
+	// Few distinct depths, so many are equal, and every seventh slot empty; counts short of a run, a
+	// run, past one, and many runs, short of a power of two and at one.
+	for (const std::uint32_t count : {1u, 2u, 3u, 100u, 511u, 512u, 513u, 1000u, 1024u, 3000u, 65536u})
+	{
+		CAPTURE(count);
+		std::vector<glm::uvec2> elements(count);
+		std::uint32_t state = count;
+		for (std::uint32_t slot = 0; slot < count; ++slot)
+		{
+			state = state * 1664525u + 1013904223u;
+			const float key = slot % 7 == 0 ? Glsl::kParticleNoneKey
+			                                : -static_cast<float>((state >> 16) % 50) * 0.25f;
+			elements[slot] = {glm::floatBitsToUint(key), 1000u + slot};
+		}
+		std::vector<glm::uvec2> expected = elements;
+		std::ranges::sort(
+		    expected, [](const glm::uvec2 &element, const glm::uvec2 &other)
+		    { return Glsl::ParticleSortsBefore(element, other); });
+		Sort(elements);
+		CHECK(elements == expected);
+	}
+
+	// The furthest first: a key is the depth in view space, most negative furthest.
+	CHECK(
+	    Glsl::ParticleSortsBefore(
+	        {glm::floatBitsToUint(-10.0f), 5u}, {glm::floatBitsToUint(-5.0f), 1u}));
+	CHECK(
+	    Glsl::ParticleSortsBefore(
+	        {glm::floatBitsToUint(-5.0f), 1u}, {glm::floatBitsToUint(-5.0f), 2u}));
+	CHECK_FALSE(
+	    Glsl::ParticleSortsBefore(
+	        {glm::floatBitsToUint(-5.0f), 2u}, {glm::floatBitsToUint(-5.0f), 2u}));
+}
+
+
+TEST_CASE(
+    "Particles: a sort's passes are its runs, then each wider merge's steps across them and within")
+{
+	CHECK(ParticleSortPasses(0).empty());
+	const auto one = ParticleSortPasses(kParticleSortBlock);
+	REQUIRE(one.size() == 1);
+	CHECK(one[0].kind == ParticleSortKind::Blocks);
+	CHECK(one[0].groups == 1u);
+
+	// 3000 slots: six runs, merged at 1024, 2048 and 4096 wide, the widest's pairs 2048.
+	const auto many = ParticleSortPasses(3000);
+	REQUIRE(many.size() == 10);
+	CHECK(many[0].groups == 6u);
+	CHECK(many[1].kind == ParticleSortKind::Across);
+	CHECK(many[1].width == 1024u);
+	CHECK(many[1].stride == 512u);
+	CHECK(many[1].groups == 2048u / kParticleSortGroupSize);
+	CHECK(many[2].kind == ParticleSortKind::Within);
+	CHECK(many[2].groups == 6u);
+	CHECK(many[9].kind == ParticleSortKind::Within);
+	CHECK(many[9].width == 4096u);
+
+	// A shorter list's steps begin a longer one's, so the frame's emitters are sorted side by side.
+	const auto fewer = ParticleSortPasses(600);
+	REQUIRE(fewer.size() == 3);
+	for (std::size_t index = 0; index < fewer.size(); ++index)
+	{
+		CHECK(fewer[index].kind == many[index].kind);
+		CHECK(fewer[index].width == many[index].width);
+		CHECK(fewer[index].stride == many[index].stride);
+	}
+}
+
+
+TEST_CASE("Particles: a particle's key is its depth in view space, and an empty slot's is past all")
+{
+	GpuEmitter emitter;
+	emitter.frameToRender = glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.0f, -10.0f});
+	const Glsl::Emitter shader{
+	    emitter.frameToRender, emitter.origin, emitter.previous,   emitter.axis,     emitter.motion,
+	    emitter.inherited,     emitter.shape,  emitter.colorStart, emitter.colorEnd, emitter.albedo,
+	    emitter.layering,      emitter.slots,  emitter.spawn};
+
+	// A particle 2 m along its frame's +z is 8 m ahead of the camera, which looks along -z; with the
+	// view turned half about y, it is 8 m behind.
+	const Glsl::Particle particle{glm::vec4{0.0f, 0.0f, 2.0f, 0.0f}, glm::vec4{0.0f, 0.0f, 0.0f, 1.0f}};
+	CHECK(Glsl::ParticleSortKey(particle, shader, glm::mat4{1.0f}) == Approx(-8.0f));
+	const glm::mat4 turned =
+	    glm::rotate(glm::mat4{1.0f}, glm::pi<float>(), glm::vec3{0.0f, 1.0f, 0.0f});
+	CHECK(Glsl::ParticleSortKey(particle, shader, turned) == Approx(8.0f));
+
+	const Glsl::Particle empty{glm::vec4{0.0f}, glm::vec4{0.0f}};
+	CHECK(Glsl::ParticleSortKey(empty, shader, glm::mat4{1.0f}) == Glsl::kParticleNoneKey);
+}
+
+
+TEST_CASE(
+    "Particles: a smoky emitter is sorted and light alone is not, and a soft one fades at a surface")
+{
+	ParticlePool pool{256};
+	ParticleEmitterComponent smoke;
+	smoke.capacity = 8;
+	smoke.burst = 1;
+	smoke.opacity = 0.5f;
+	smoke.soft = 0.75f;
+	ParticleEmitterComponent flame;
+	flame.capacity = 8;
+	flame.burst = 1;
+	const auto draws = Step(pool, {At(1, smoke, {}), At(2, flame, {})}, 0.0);
+	REQUIRE(draws.size() == 2);
+	CHECK(draws[0].gpu.layering == glm::vec4{1.0f, 0.75f, 0.0f, 0.0f});
+	CHECK(draws[1].gpu.layering == glm::vec4{0.0f});
+
+	// None of it at the surface, all of it its softness in front, none behind; a hard one all of it.
+	CHECK(Glsl::ParticleSoftFade(0.0f, 0.5f) == 0.0f);
+	CHECK(Glsl::ParticleSoftFade(0.25f, 0.5f) == Approx(0.5f));
+	CHECK(Glsl::ParticleSoftFade(2.0f, 0.5f) == 1.0f);
+	CHECK(Glsl::ParticleSoftFade(-1.0f, 0.5f) == 0.0f);
+	CHECK(Glsl::ParticleSoftFade(0.0f, 0.0f) == 1.0f);
 }

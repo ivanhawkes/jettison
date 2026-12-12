@@ -4,7 +4,8 @@
 // The particles drawn (docs/rendering-effects.md, "Particles"): one instance a slot of an emitter's share
 // of the pool, six vertices each, two triangles of a quad facing the camera. A slot holding none is
 // every vertex at one point, which draws nothing. A stretched particle is drawn out behind it along
-// its path, by the stretch's seconds of its motion, as a streak or a spark.
+// its path, by the stretch's seconds of its motion, as a streak or a spark. A sorted emitter's
+// instances are its slots in the order particles_sort.comp put them in, furthest first.
 
 #include "draw.glsl"
 #include "frame.glsl"
@@ -18,6 +19,12 @@ layout(std430, set = 0, binding = 13) readonly buffer ParticlePool
 layout(std430, set = 0, binding = 14) readonly buffer EmitterList
 {
 	Emitter emitters[];
+};
+
+// y: a slot, in its emitter's order.
+layout(std430, set = 0, binding = 21) readonly buffer ParticleOrder
+{
+	uvec2 order[];
 };
 
 // Where in the particle the fragment is, in metres: along its streak, its head at 0 and its tail at
@@ -38,7 +45,8 @@ void main()
 	// The draw's material offset is the emitter's index, and the instance its slot, from the first
 	// instance the draw gives, its first slot.
 	Emitter emitter = emitters[draw.materialOffset];
-	Particle particle = particles[gl_InstanceIndex];
+	Particle particle =
+	    particles[emitter.layering.x != 0.0 ? order[gl_InstanceIndex].y : uint(gl_InstanceIndex)];
 	if (particle.velocityLifetime.w <= 0.0)
 	{
 		gl_Position = vec4(0.0, 0.0, -1.0, 1.0);

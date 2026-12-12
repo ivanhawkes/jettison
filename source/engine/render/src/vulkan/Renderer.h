@@ -693,16 +693,19 @@ class Renderer : private GradeTables
 	    const Model *&boundModel, bool opaque);
 
 	// The transparent draws and the emitters, back to front, in the opaque pass's rendering or the
-	// transparent pass's.
-	void RecordTransparent(VkCommandBuffer commandBuffer);
+	// transparent pass's, the emitters by the particle pipeline given: particle_soft reads the resolved
+	// depth, which only a pass after the opaque one can.
+	void RecordTransparent(VkCommandBuffer commandBuffer, VkPipeline particlePipeline);
 
 	// What is drawn over the opaque surfaces and the sky: the transparent draws, then the lines.
-	void RecordOverOpaque(const FrameData &frame, VkCommandBuffer commandBuffer);
+	void RecordOverOpaque(
+	    const FrameData &frame, VkCommandBuffer commandBuffer, VkPipeline particlePipeline);
 
 	// The resolved colour copied into the opaque copy, and its mips made, in a frame that refracts.
 	void RecordOpaqueCopy(VkCommandBuffer commandBuffer) const;
 
-	// The transparent draws and the lines as a rendering of their own, in a frame that refracts.
+	// The transparent draws and the lines as a rendering of their own, in a frame that refracts or
+	// has a soft emitter in view.
 	void RecordTransparentPass(const FrameData &frame, VkCommandBuffer commandBuffer);
 
 	void RecordScreenshot(FrameData &frame, VkCommandBuffer commandBuffer, uint32_t imageIndex) const;
@@ -873,7 +876,9 @@ class Renderer : private GradeTables
 	PipelineRef m_meshletShadowPipeline;
 	PipelineRef m_meshletPrepassPipeline;
 	PipelineRef m_particleStepPipeline;
+	PipelineRef m_particleSortPipeline;
 	PipelineRef m_particlePipeline;
+	PipelineRef m_softParticlePipeline;
 	PipelineRef m_deformPipeline;
 
 	// The sun's shadow map: one layer per cascade, a view of the whole array for the lighting
@@ -1007,6 +1012,11 @@ class Renderer : private GradeTables
 	// the last frame, which the particles are stepped from.
 	Buffer m_particles{};
 	ParticlePool m_particlePool{kParticleSlots};
+
+	// The sorted emitters' slots in their order (particles_sort.comp), shared by the frames in flight
+	// as the pool is, and this frame's sorted emitters in view, by index into m_emitterDraws.
+	Buffer m_particleOrder{};
+	std::vector<std::uint32_t> m_sortedEmitters;
 	std::vector<EmitterInput> m_emitterInputs;
 	std::vector<EmitterDraw> m_emitterDraws;
 	std::vector<GpuEmitter> m_emitterScratch;
@@ -1083,11 +1093,14 @@ class Renderer : private GradeTables
 
 	PassList m_passes;
 
-	// The frame without the opaque copy and the transparent pass, and the frame with them, which a
-	// frame with a refractive draw runs (m_frameRefraction).
+	// The frame without the opaque copy and a transparent pass; the frame with the soft one alone,
+	// which a frame with a soft emitter in view runs (m_frameSoft); and the frame with the copy and
+	// the transparent pass, which a frame with a refractive draw runs (m_frameRefraction).
 	PassPlan m_plan;
+	PassPlan m_softPlan;
 	PassPlan m_refractionPlan;
 	bool m_frameRefraction{false};
+	bool m_frameSoft{false};
 
 	// The opaque copy was made this frame, undefined, and its first frame's commands put it in the
 	// layout its readers sample (EnsureOpaqueCopy).
@@ -1113,6 +1126,7 @@ class Renderer : private GradeTables
 	PassResource m_clusterGridResource;
 	PassResource m_lightIndicesResource;
 	PassResource m_particlesResource;
+	PassResource m_particleOrderResource;
 	PassResource m_deformedResource;
 	uint32_t m_deformPass{0};
 	uint32_t m_shadowPass{0};
@@ -1124,6 +1138,7 @@ class Renderer : private GradeTables
 	uint32_t m_opaquePass{0};
 	uint32_t m_opaqueCopyPass{0};
 	uint32_t m_transparentPass{0};
+	uint32_t m_softTransparentPass{0};
 	uint32_t m_ssaoPass{0};
 	uint32_t m_ssaoBlurPass{0};
 	std::array<uint32_t, kBloomLevelCount> m_bloomDownPasses{};

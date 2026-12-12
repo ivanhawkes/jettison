@@ -253,6 +253,10 @@ struct GpuEmitter
 	// rgb: the albedo, a: 1 when it is lit.
 	glm::vec4 albedo{0.0f};
 
+	// x: 1 when its slots are drawn sorted, furthest first, y: the metres a particle fades over where
+	// it nears a surface behind it, 0 for none.
+	glm::vec4 layering{0.0f};
+
 	// x: the first slot in the pool, y: the slots, z: the slot of the first birth this frame, as an
 	// index into its own, w: the births this frame.
 	glm::uvec4 slots{0u};
@@ -261,7 +265,8 @@ struct GpuEmitter
 	// the bits of the float seconds the slots no birth reaches are stepped by.
 	glm::uvec4 spawn{0u};
 };
-static_assert(sizeof(GpuEmitter) == 240);
+static_assert(sizeof(GpuEmitter) == 256);
 static_assert(offsetof(GpuEmitter, origin) == 64);
-static_assert(offsetof(GpuEmitter, slots) == 208);
+static_assert(offsetof(GpuEmitter, layering) == 208);
+static_assert(offsetof(GpuEmitter, slots) == 224);
 } // namespace Jettison::Render

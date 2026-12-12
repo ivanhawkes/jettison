@@ -1,6 +1,7 @@
 // GPU particles (docs/rendering-effects.md, "Particles"): what a particle is in the pool, what its
 // emitter tells the GPU each frame, and how one is born and moves. particles.comp steps every slot of
-// an emitter once a frame, and particle.vert draws them in the transparent pass.
+// an emitter once a frame, particles_sort.comp puts a smoky emitter's slots in order, and
+// particle.vert draws them in the transparent pass.
 //
 // A particle lives in its emitter's frame (Scene::ParticleEmitterComponent), the entity it is at rest
 // in, in metres along that entity's axes and without its scale: a station's exhaust stays where it
@@ -48,6 +49,9 @@ struct Emitter
 	vec4 colorEnd;
 	// rgb: the albedo, a: 1 when it is lit.
 	vec4 albedo;
+	// x: 1 when its slots are drawn in the order particles_sort.comp puts them in, y: the metres over
+	// which a particle fades where it nears a surface behind it, 0 for none; z, w: unused.
+	vec4 layering;
 	// x: its first slot in the pool, y: its slots, z: the slot of its first birth this frame, as an
 	// index into its own, w: the births this frame.
 	uvec4 slots;
@@ -59,6 +63,21 @@ struct Emitter
 
 // The workgroup particles.comp steps an emitter's slots in.
 const uint kParticleGroupSize = 64u;
+
+// The workgroup particles_sort.comp sorts in, and the run of an emitter's slots one sorts in shared
+// memory, two an invocation.
+const uint kParticleSortGroupSize = 256u;
+const uint kParticleSortBlock = 2u * kParticleSortGroupSize;
+
+// What a dispatch of particles_sort.comp does (Render::ParticleSortKind): every run of
+// kParticleSortBlock slots sorted whole, its keys read from the pool; one step of a merge whose
+// pairs are in different runs; or the steps of a merge whose pairs are within a run.
+const uint kParticleSortBlocks = 0u;
+const uint kParticleSortAcross = 1u;
+const uint kParticleSortWithin = 2u;
+
+// The key of a slot holding none: past any live particle's, so the empty slots come last.
+const float kParticleNoneKey = 3.0e38f;
 
 // PCG's output permutation of an LCG step (Jarzynski and Olano, "Hash Functions for GPU Rendering",
 // 2020): a well mixed 32 bits from 32.
@@ -149,6 +168,52 @@ Particle SpawnParticle(Emitter emitter, uint serial, uint birth, uint births)
 	born.velocityLifetime =
 	    vec4(direction * speed + vec3(emitter.inherited), max(lifetime, 1.0e-4f));
 	return StepParticle(born, age, emitter.motion.z);
+}
+
+// A particle's key in its emitter's order: its depth in view space, which is negative ahead and most
+// negative furthest, so the ascending order draws the furthest first. The quads face the view plane
+// (particle.vert), so two drawn in this order cover each other as they stand.
+float ParticleSortKey(Particle particle, Emitter emitter, mat4 view)
+{
+	if (particle.velocityLifetime.w <= 0.0f)
+		return kParticleNoneKey;
+	vec4 at = view * (emitter.frameToRender * vec4(vec3(particle.positionAge), 1.0f));
+	return at.z;
+}
+
+// Whether a sorted element, x its key's bits and y its slot, goes before another: by key, then by
+// slot, so equal depths are put in one order every run.
+bool ParticleSortsBefore(uvec2 element, uvec2 other)
+{
+	float key = uintBitsToFloat(element.x);
+	float otherKey = uintBitsToFloat(other.x);
+	return key < otherKey || (key == otherKey && element.y < other.y);
+}
+
+// The sort is a bitonic merge sort (Batcher, 1968) in the form whose every pair is put in ascending
+// order: the first step of a merge of width w pairs each element with its mirror in its run of w, and
+// the steps after it each element with the one a stride on. An emitter's slots short of a power of
+// two are taken as past the last, where no pair moves them, so a pair whose second is past the
+// emitter's slots is left alone and nothing is padded.
+//
+// The first of a step's pairs, numbered from 0: the pair's number with a 0 put in at its stride's bit.
+uint ParticleSortFirst(uint pair, uint stride)
+{
+	return (pair / stride) * 2u * stride + pair % stride;
+}
+
+// The second of the pair whose first is given, in a merge of a width and a step of a stride.
+uint ParticleSortPartner(uint first, uint width, uint stride)
+{
+	return 2u * stride == width ? first ^ (width - 1u) : first + stride;
+}
+
+// The share of a particle drawn where it nears the surface behind it, by the metres between them:
+// none at the surface, all of it its softness away, so smoke meets a floor as a haze rather than a
+// seam (Lorach, "Soft Particles", 2007). All of it for a softness of 0.
+float ParticleSoftFade(float behind, float softness)
+{
+	return softness > 0.0f ? clamp(behind / softness, 0.0f, 1.0f) : 1.0f;
 }
 
 // How far through its life a particle is, from 0 to 1.

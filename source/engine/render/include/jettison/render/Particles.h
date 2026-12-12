@@ -29,6 +29,37 @@ namespace Jettison::Render
 // the pool starts at a multiple of it.
 inline constexpr std::uint32_t kParticleGroupSize = 64;
 
+// The workgroup particles_sort.comp sorts in, and the run of an emitter's slots it sorts whole in
+// shared memory, two an invocation (particles.glsl).
+inline constexpr std::uint32_t kParticleSortGroupSize = 256;
+inline constexpr std::uint32_t kParticleSortBlock = 2 * kParticleSortGroupSize;
+
+// What a dispatch of particles_sort.comp does, as particles.glsl numbers them.
+enum class ParticleSortKind : std::uint32_t
+{
+	// Every run of kParticleSortBlock slots sorted whole, its keys read from the pool.
+	Blocks,
+	// One step of a merge, its stride a run or longer.
+	Across,
+	// The steps of a merge whose strides are within a run.
+	Within,
+};
+
+// One dispatch of an emitter's sort, and the workgroups it takes.
+struct ParticleSortPass
+{
+	ParticleSortKind kind{ParticleSortKind::Blocks};
+	std::uint32_t width{0};
+	std::uint32_t stride{0};
+	std::uint32_t groups{0};
+};
+
+// The dispatches that sort an emitter's slots furthest first, each to wait on the one before: its
+// runs sorted, then each merge wider than a run, its steps across runs one at a time and those within
+// a run together; none for no slots. An emitter of more slots takes the same steps as one of fewer
+// and then more, so the frame's sorted emitters are dispatched together, a step of each at a time.
+std::vector<ParticleSortPass> ParticleSortPasses(std::uint32_t slots);
+
 // One emitter as the frame found it.
 struct EmitterInput
 {

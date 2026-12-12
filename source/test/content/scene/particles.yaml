@@ -1,0 +1,121 @@
+# The particles' bench (J24): a smoke column and a mist where they meet surfaces, under the sun and
+# the sky, on a deck before a wall. The camera orbits the bench (W, A, S, D, Q, E, or drag with the
+# right mouse button).
+#
+#   - A column of smoke rising from a fire in the deck, seen through itself: its young puffs glowing
+#     orange low down and its old ones grey above, each drawn over those behind it, furthest first,
+#     by its emitter's sort; born from a sphere half in the deck, faded where they near it (soft).
+#   - A mist blown along the deck into the wall, faded where it meets each (soft), so neither shows a
+#     seam.
+#   - The same mist hard on the right, its puffs cut by the deck and the wall where they cross them.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-6.0e10, 9.0e10, 8.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  - id: sky
+    sky:
+      seed: 11
+      stars: 0
+  - id: bench
+  - id: deck
+    parent: bench
+    transform:
+      translation: [0, -2.25, 0]
+      scale: [24, 0.5, 12]
+    mesh:
+      shape: box
+      color: [0.42, 0.44, 0.48]
+  - id: wall
+    parent: bench
+    transform:
+      translation: [0, 1, -3.5]
+      scale: [24, 6, 0.5]
+    mesh:
+      shape: box
+      color: [0.3, 0.38, 0.55]
+  # The fire, an emitter turned a quarter about X, so its -Z is up; 1,500 slots, three runs of the
+  # sort's 512, so its runs are merged across.
+  - id: smoke
+    parent: bench
+    transform:
+      translation: [-1.5, -2, 0]
+      rotation: [1.5707963, 0, 0]
+    particles:
+      rate: 300
+      lifetime: 5
+      lifetimeJitter: 0.3
+      speed: 1.6
+      speedJitter: 0.4
+      spread: 0.2
+      radius: 0.4
+      drag: 0.1
+      size: [0.5, 1.8]
+      color: [1, 0.35, 0.08, 1.2]
+      colorEnd: [0, 0, 0, 0]
+      opacity: 0.55
+      albedo: [0.5, 0.5, 0.52]
+      soft: 0.6
+      capacity: 1500
+      seed: 7
+      warm: true
+  # The mists, turned so their -Z is along the deck towards the wall, low and slow.
+  - id: mist-soft
+    parent: bench
+    transform:
+      translation: [0.4, -1.3, -0.5]
+      rotation: [0, 0.15, 0]
+    particles:
+      rate: 30
+      lifetime: 6
+      lifetimeJitter: 0.3
+      speed: 1.2
+      speedJitter: 0.3
+      spread: 0.3
+      radius: 0.3
+      drag: 0.3
+      size: [1.2, 2.6]
+      color: [0, 0, 0, 0]
+      colorEnd: [0, 0, 0, 0]
+      opacity: 0.6
+      albedo: [0.75, 0.78, 0.82]
+      soft: 0.5
+      capacity: 256
+      seed: 11
+      warm: true
+  - id: mist-hard
+    parent: bench
+    transform:
+      translation: [3.8, -1.3, -0.5]
+      rotation: [0, 0.15, 0]
+    particles:
+      rate: 30
+      lifetime: 6
+      lifetimeJitter: 0.3
+      speed: 1.2
+      speedJitter: 0.3
+      spread: 0.3
+      radius: 0.3
+      drag: 0.3
+      size: [1.2, 2.6]
+      color: [0, 0, 0, 0]
+      colorEnd: [0, 0, 0, 0]
+      opacity: 0.6
+      albedo: [0.75, 0.78, 0.82]
+      capacity: 256
+      seed: 11
+      warm: true
+  - id: camera
+    camera:
+      fov: 50
+      near: 0.1
+      active: true
+      orbit:
+        target: bench
+        distance: 10
+        yaw: 0.35
+        pitch: 0.1
+        minDistance: 2

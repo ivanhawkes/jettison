@@ -1,0 +1,103 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// A smoky emitter's slots put in order, furthest from the view first, so it is drawn seen through
+// itself (docs/rendering-effects.md, "Particles"): a bitonic sort of (key, slot) pairs, its order
+// and its steps in particles.glsl, into the emitter's share of the order buffer, which particle.vert
+// draws its instances through. The first dispatch reads each slot's key and sorts each run of
+// kParticleSortBlock slots in shared memory; an emitter of more slots then merges its runs, a step
+// across runs a dispatch and the steps within a run together (Render::ParticleSortPasses).
+
+#include "frame.glsl"
+#include "particles.glsl"
+
+layout(local_size_x = kParticleSortGroupSize) in;
+
+layout(push_constant) uniform ParticleDispatch
+{
+	// Into the frame's emitters.
+	uint emitter;
+	// kParticleSortBlocks, kParticleSortAcross or kParticleSortWithin.
+	uint kind;
+	// The merge's width and, across runs, its step's stride.
+	uint width;
+	uint stride;
+} dispatch;
+
+layout(std430, set = 0, binding = 13) readonly buffer ParticlePool
+{
+	Particle particles[];
+};
+
+layout(std430, set = 0, binding = 14) readonly buffer EmitterList
+{
+	Emitter emitters[];
+};
+
+// x: the key's bits, y: the slot in the pool; each emitter's share is where its slots are in the pool.
+layout(std430, set = 0, binding = 21) buffer ParticleOrder
+{
+	uvec2 order[];
+};
+
+shared uvec2 run[kParticleSortBlock];
+
+void main()
+{
+	Emitter emitter = emitters[dispatch.emitter];
+	uint first = emitter.slots.x;
+	uint count = emitter.slots.y;
+	if (dispatch.kind == kParticleSortAcross)
+	{
+		uint low = ParticleSortFirst(gl_GlobalInvocationID.x, dispatch.stride);
+		uint high = ParticleSortPartner(low, dispatch.width, dispatch.stride);
+		if (high >= count)
+			return;
+		uvec2 lowElement = order[first + low];
+		uvec2 highElement = order[first + high];
+		if (ParticleSortsBefore(highElement, lowElement))
+		{
+			order[first + low] = highElement;
+			order[first + high] = lowElement;
+		}
+		return;
+	}
+
+	uint start = gl_WorkGroupID.x * kParticleSortBlock;
+	for (uint at = gl_LocalInvocationID.x; at < kParticleSortBlock; at += kParticleSortGroupSize)
+	{
+		uint element = start + at;
+		if (element >= count)
+			continue;
+		if (dispatch.kind == kParticleSortBlocks)
+			run[at] = uvec2(
+			    floatBitsToUint(ParticleSortKey(particles[first + element], emitter, frame.view)),
+			    first + element);
+		else
+			run[at] = order[first + element];
+	}
+	barrier();
+
+	// A whole sort's merges, or the steps of one merge whose stride is within the run.
+	bool whole = dispatch.kind == kParticleSortBlocks;
+	uint lastWidth = whole ? kParticleSortBlock : dispatch.width;
+	for (uint width = whole ? 2u : dispatch.width; width <= lastWidth; width *= 2u)
+	{
+		for (uint stride = whole ? width / 2u : kParticleSortBlock / 2u; stride > 0u; stride /= 2u)
+		{
+			uint low = ParticleSortFirst(gl_LocalInvocationID.x, stride);
+			uint high = ParticleSortPartner(low, width, stride);
+			if (start + high < count && ParticleSortsBefore(run[high], run[low]))
+			{
+				uvec2 element = run[low];
+				run[low] = run[high];
+				run[high] = element;
+			}
+			barrier();
+		}
+	}
+
+	for (uint at = gl_LocalInvocationID.x; at < kParticleSortBlock; at += kParticleSortGroupSize)
+		if (start + at < count)
+			order[first + start + at] = run[at];
+}

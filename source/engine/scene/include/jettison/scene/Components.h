@@ -452,6 +452,11 @@ struct ParticleEmitterComponent
 	// The share of the light on it that it scatters, by colour: 0 for one that is not lit.
 	glm::vec3 albedo{0.0f};
 
+	// The metres over which a particle fades where it nears a surface behind it, so it meets a floor
+	// or a wall as a haze rather than a seam: 0 for none. A frame with such an emitter in view draws
+	// its transparent draws in a pass of their own, after the opaque pass has resolved its depth.
+	float soft{0.0f};
+
 	// The most alive at once: a new particle past it takes the oldest's place.
 	std::uint32_t capacity{256};
 	std::uint32_t seed{1};

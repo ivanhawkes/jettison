@@ -147,10 +147,14 @@ constexpr std::size_t kPlacedModels = 64;
 
 // Bytes in a MiB, for the geometry budget's messages.
 
-// particles.comp's push constant: which of the frame's emitters a dispatch steps.
+// particles.comp's and particles_sort.comp's push constants: which of the frame's emitters a
+// dispatch steps or sorts, and for a sort, which of its passes (Render::ParticleSortPass).
 struct ParticlePushConstants
 {
 	uint32_t emitter{0};
+	ParticleSortKind kind{ParticleSortKind::Blocks};
+	uint32_t width{0};
+	uint32_t stride{0};
 };
 
 
@@ -301,6 +305,12 @@ void Renderer::Init()
 	m_particles = m_pDeviceContext->CreateBuffer(
 	    VkDeviceSize{kParticleSlots} * sizeof(GpuParticle), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
 	    MemoryUse::Device, "particles");
+
+	// Each sorted emitter's slots in their order, a (key, slot) pair each, where its slots are in the
+	// pool; written whole by its sort each frame it is drawn, before anything reads it.
+	m_particleOrder = m_pDeviceContext->CreateBuffer(
+	    VkDeviceSize{kParticleSlots} * sizeof(glm::uvec2), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+	    MemoryUse::Device, "particle-order");
 	CreateShadowMap();
 
 	// Before the frames: their sets name its cubes and lookup table.
@@ -358,8 +368,9 @@ void Renderer::CreateLayouts()
 	// grid's, which the cluster programs write and lighting.glsl reads, the sun's shadow map, the
 	// instances mesh_vertex.glsl reads, and the particle pool and the frame's emitters, which
 	// particles.comp steps and the particle program draws; the frame's outlines, which the outline
-	// passes read, and the ambient access, which lighting.glsl reads; and the copy of the opaque
-	// surfaces the refractive draws read (mesh.frag).
+	// passes read, and the ambient access, which lighting.glsl reads; the copy of the opaque
+	// surfaces the refractive draws read (mesh.frag); and the sorted emitters' order, which
+	// particles_sort.comp writes, and the resolved depth, which particle_soft fades by.
 	constexpr VkShaderStageFlags kFragmentCompute =
 	    VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 	constexpr VkShaderStageFlags kVertexCompute =
@@ -370,7 +381,7 @@ void Renderer::CreateLayouts()
 	m_meshlets = m_pDeviceContext->Paths().meshlets.enabled;
 	const VkShaderStageFlags meshletStages = m_meshlets ? kMeshletStages : 0;
 	m_drawStages = kDrawStages | meshletStages;
-	const std::array<VkDescriptorSetLayoutBinding, 21> frameBindings{{
+	const std::array<VkDescriptorSetLayoutBinding, 23> frameBindings{{
 	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
 	    {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
@@ -393,6 +404,8 @@ void Renderer::CreateLayouts()
 	    {18, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {19, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {20, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+	    {21, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kVertexCompute, nullptr},
+	    {22, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	}};
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
 
@@ -506,9 +519,9 @@ void Renderer::CreateLayouts()
 	// One frame set per frame in flight, and a set for each post pass.
 	const std::array<VkDescriptorPoolSize, 3> poolSizes{{
 	    {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kFramesInFlight},
-	    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 12 * kFramesInFlight},
+	    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 13 * kFramesInFlight},
 	    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-	     8 * kFramesInFlight + kPostBindings * kPostSetCount},
+	     9 * kFramesInFlight + kPostBindings * kPostSetCount},
 	}};
 	VkDescriptorPoolCreateInfo poolInfo{};
 	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -602,6 +615,7 @@ void Renderer::CreatePassList()
 	m_clusterGridResource = m_passes.AddBuffer("cluster-grid");
 	m_lightIndicesResource = m_passes.AddBuffer("light-indices");
 	m_particlesResource = m_passes.AddBuffer("particles");
+	m_particleOrderResource = m_passes.AddBuffer("particle-order");
 	m_deformedResource = m_passes.AddBuffer("deformed-vertices");
 
 	// Each deformed draw's vertices posed into its share of the frame's deformed vertices, before any
@@ -641,9 +655,12 @@ void Renderer::CreatePassList()
 	     {m_lightIndicesResource, Usage::StorageWriteCompute}});
 
 	// Every emitter's slots stepped and its births made, in place: the buffer keeps its contents from
-	// frame to frame, and this frame's reads wait on the last frame's draws.
+	// frame to frame, and this frame's reads wait on the last frame's draws. Then the sorted emitters
+	// in view put in order, with barriers of the pass's own between its dispatches.
 	m_particlePass = m_passes.AddPass(
-	    "particles", PassKind::Compute, {{m_particlesResource, Usage::StorageWriteCompute}});
+	    "particles", PassKind::Compute,
+	    {{m_particlesResource, Usage::StorageWriteCompute},
+	     {m_particleOrderResource, Usage::StorageWriteCompute}});
 
 	// Ambient occlusion, before the opaque pass shades: the prepass's depth and normals read at sample
 	// zero, and the result blurred. Recorded in a frame that has it on.
@@ -674,29 +691,36 @@ void Renderer::CreatePassList()
 	     {m_clusterGridResource, Usage::StorageReadFragment},
 	     {m_lightIndicesResource, Usage::StorageReadFragment},
 	     {m_particlesResource, Usage::StorageReadVertex},
+	     {m_particleOrderResource, Usage::StorageReadVertex},
 	     {m_deformedResource, Usage::StorageReadVertex}});
 
 	// A frame with a refractive draw (ProgramBlend::Refractive) takes the transparent draws out of the
 	// opaque pass, which then stores its multisampled targets: the resolved colour is copied with a
 	// chain of mips for the refractive draws to read, and the transparent draws are a rendering of
 	// their own over the targets the opaque pass left, resolved again as it ends. A frame without one
-	// runs the plan these two are left out of (m_plan), so it pays nothing for them.
+	// runs the plan these two are left out of (m_plan), so it pays nothing for them. A frame with a
+	// soft emitter in view and no refractive draw runs the transparent draws' pass without the copy
+	// (soft-transparent), its particles faded by the depth the opaque pass resolved; the two are one
+	// pass but for the copy, which no plan of the list may read before it is written.
 	m_opaqueCopyPass = m_passes.AddPass(
 	    "opaque-copy", PassKind::Transfer,
 	    {{m_hdrResource, Usage::TransferRead}, {m_opaqueCopyResource, Usage::TransferWrite}});
-	m_transparentPass = m_passes.AddPass(
-	    "transparent", PassKind::Graphics,
-	    {{m_hdrMsaaResource, Usage::ColorAttachment},
-	     {m_depthResource, Usage::DepthAttachment},
-	     {m_stencilResource, Usage::StencilAttachment},
-	     {m_hdrResource, Usage::ColorAttachment},
-	     {m_opaqueCopyResource, Usage::SampledFragment},
-	     {m_accessBlurredResource, Usage::SampledFragment},
-	     {m_shadowMapResource, Usage::SampledFragment},
-	     {m_clusterGridResource, Usage::StorageReadFragment},
-	     {m_lightIndicesResource, Usage::StorageReadFragment},
-	     {m_particlesResource, Usage::StorageReadVertex},
-	     {m_deformedResource, Usage::StorageReadVertex}});
+	std::vector<PassUse> transparentUses{
+	    {m_hdrMsaaResource, Usage::ColorAttachment},
+	    {m_depthResource, Usage::DepthAttachment},
+	    {m_stencilResource, Usage::StencilAttachment},
+	    {m_hdrResource, Usage::ColorAttachment},
+	    {m_resolvedDepthResource, Usage::SampledFragment},
+	    {m_accessBlurredResource, Usage::SampledFragment},
+	    {m_shadowMapResource, Usage::SampledFragment},
+	    {m_clusterGridResource, Usage::StorageReadFragment},
+	    {m_lightIndicesResource, Usage::StorageReadFragment},
+	    {m_particlesResource, Usage::StorageReadVertex},
+	    {m_particleOrderResource, Usage::StorageReadVertex},
+	    {m_deformedResource, Usage::StorageReadVertex}};
+	m_softTransparentPass = m_passes.AddPass("soft-transparent", PassKind::Graphics, transparentUses);
+	transparentUses.push_back({m_opaqueCopyResource, Usage::SampledFragment});
+	m_transparentPass = m_passes.AddPass("transparent", PassKind::Graphics, std::move(transparentUses));
 
 	// Bloom: down the chain from the frame, then back up it, each level adding the one below. Each
 	// step is a pass of its own, so the plan orders a level's reads after its writes; recorded in a
@@ -765,9 +789,9 @@ void Renderer::CreatePassList()
 	// Offscreen the image is read back, if at all, and never presented.
 	m_passes.Export(
 	    m_swapchainResource, m_pSwapchain->IsOffscreen() ? Usage::TransferRead : Usage::Present);
-	const std::array refraction{m_opaqueCopyPass, m_transparentPass};
-	m_plan = m_passes.Compile(refraction);
-	m_refractionPlan = m_passes.Compile();
+	m_plan = m_passes.Compile(std::array{m_opaqueCopyPass, m_softTransparentPass, m_transparentPass});
+	m_softPlan = m_passes.Compile(std::array{m_opaqueCopyPass, m_transparentPass});
+	m_refractionPlan = m_passes.Compile(std::array{m_softTransparentPass});
 }
 
 
@@ -1067,6 +1091,7 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	const VkDescriptorBufferInfo bodies{frame.bodies.handle, 0, frame.bodies.size};
 	const VkDescriptorBufferInfo particles{m_particles.handle, 0, m_particles.size};
 	const VkDescriptorBufferInfo emitters{frame.emitters.handle, 0, frame.emitters.size};
+	const VkDescriptorBufferInfo particleOrder{m_particleOrder.handle, 0, m_particleOrder.size};
 	const std::array<VkDescriptorBufferInfo, 3> clusters{{
 	    {m_clusterBounds.handle, 0, m_clusterBounds.size},
 	    {m_clusterGrid.handle, 0, m_clusterGrid.size},
@@ -1092,7 +1117,9 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	                           : m_pEnvironment->GetBrdfLutView();
 	const VkDescriptorImageInfo opaqueCopy{
 	    m_opaqueCopySampler, frame.opaqueCopyView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-	std::array<VkWriteDescriptorSet, 21> writes{};
+	const VkDescriptorImageInfo resolvedDepth{
+	    m_outputSampler, m_targets.resolvedDepthView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	std::array<VkWriteDescriptorSet, 23> writes{};
 	for (auto &write : writes)
 	{
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1156,6 +1183,12 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	writes[20].dstBinding = 20;
 	writes[20].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 	writes[20].pImageInfo = &shadowDepths;
+	writes[21].dstBinding = 21;
+	writes[21].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+	writes[21].pBufferInfo = &particleOrder;
+	writes[22].dstBinding = 22;
+	writes[22].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+	writes[22].pImageInfo = &resolvedDepth;
 	vkUpdateDescriptorSets(
 	    m_pDeviceContext->GetLogicalDevice(), static_cast<uint32_t>(writes.size()), writes.data(), 0,
 	    nullptr);
@@ -1345,7 +1378,9 @@ void Renderer::CreatePipelines()
 	particle.vertices = VertexLayout::None;
 	particle.cullMode = VK_CULL_MODE_NONE;
 	m_particlePipeline = m_pPipelines->Get({"particle", particle, m_meshLayout});
+	m_softParticlePipeline = m_pPipelines->Get({"particle_soft", particle, m_meshLayout});
 	m_particleStepPipeline = m_pPipelines->GetCompute("particles", m_particleLayout);
+	m_particleSortPipeline = m_pPipelines->GetCompute("particles_sort", m_particleLayout);
 	m_deformPipeline = m_pPipelines->GetCompute("deform", m_deformLayout);
 
 	m_clusterBoundsPipeline = m_pPipelines->GetCompute("cluster_bounds", m_clusterLayout);
@@ -1425,8 +1460,8 @@ bool Renderer::RecreateSwapchain()
 	CreateTargets();
 	WritePostSets();
 
-	// The frame sets name the ambient access and the opaque copy, which are targets: the copy is made
-	// again by the next frame with a refractive draw.
+	// The frame sets name the ambient access, the opaque copy and the resolved depth, which are
+	// targets: the copy is made again by the next frame with a refractive draw.
 	for (FrameData &frame : m_frames)
 		WriteFrameSet(frame);
 	CreateRenderFinishedSemaphores();
@@ -2518,6 +2553,20 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	if (m_frameRefraction)
 		EnsureOpaqueCopy(frame);
 
+	// The emitters in view drawn in order, which the particles pass sorts; a soft one among them puts
+	// the transparent draws in a pass of their own, which can read the depth the opaque pass resolved.
+	m_sortedEmitters.clear();
+	m_frameSoft = false;
+	for (const SortedBatch &sorted : m_transparentBatches)
+	{
+		if (!sorted.particles)
+			continue;
+		const GpuEmitter &emitter = m_emitterDraws[sorted.emitter].gpu;
+		if (emitter.layering.x != 0.0f)
+			m_sortedEmitters.push_back(sorted.emitter);
+		m_frameSoft = m_frameSoft || emitter.layering.y > 0.0f;
+	}
+
 	m_instanceScratch.resize(std::max<std::size_t>(m_instanceDraws.size(), 1));
 	m_workers.ParallelFor(
 	    m_instanceDraws.size(), kDrawsAChunk,
@@ -3261,6 +3310,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 	bound[m_clusterGridResource.index] = {VK_NULL_HANDLE, 0, m_clusterGrid.handle};
 	bound[m_lightIndicesResource.index] = {VK_NULL_HANDLE, 0, m_lightIndices.handle};
 	bound[m_particlesResource.index] = {VK_NULL_HANDLE, 0, m_particles.handle};
+	bound[m_particleOrderResource.index] = {VK_NULL_HANDLE, 0, m_particleOrder.handle};
 	bound[m_deformedResource.index] = {VK_NULL_HANDLE, 0, frame.deformed.handle};
 
 	if (std::exchange(m_opaqueCopyFresh, false) && m_targets.opaqueCopy.handle != VK_NULL_HANDLE)
@@ -3270,7 +3320,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 		    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
 		    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
-	const PassPlan &plan = m_frameRefraction ? m_refractionPlan : m_plan;
+	const PassPlan &plan = m_frameRefraction ? m_refractionPlan : m_frameSoft ? m_softPlan : m_plan;
 	for (const PlannedPass &planned : plan.passes)
 	{
 		RecordBarriers(commandBuffer, planned.barriers, bound);
@@ -3305,7 +3355,9 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 			RecordOpaque(frame, commandBuffer);
 		else if (planned.pass == m_opaqueCopyPass && m_frameRefraction)
 			RecordOpaqueCopy(commandBuffer);
-		else if (planned.pass == m_transparentPass && m_frameRefraction)
+		else if (
+		    (planned.pass == m_transparentPass && m_frameRefraction) ||
+		    (planned.pass == m_softTransparentPass && m_frameSoft && !m_frameRefraction))
 			RecordTransparentPass(frame, commandBuffer);
 		else if (const auto down = std::ranges::find(m_bloomDownPasses, planned.pass);
 		         down != m_bloomDownPasses.end())
@@ -3596,6 +3648,47 @@ void Renderer::RecordParticles(const FrameData &frame, VkCommandBuffer commandBu
 		const std::uint32_t slots = m_emitterDraws[emitter].gpu.slots.y;
 		vkCmdDispatch(commandBuffer, Math::DivideUp(slots, kParticleGroupSize), 1, 1);
 	}
+	if (m_sortedEmitters.empty())
+		return;
+
+	// Each dispatch of a sort reads what the one before wrote, the first what the step wrote.
+	VkMemoryBarrier2 written{};
+	written.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+	written.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+	written.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+	written.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+	written.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+	VkDependencyInfo dependency{};
+	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	dependency.memoryBarrierCount = 1;
+	dependency.pMemoryBarriers = &written;
+
+	// The emitters' sorts side by side, a pass of each at a time: a longer list starts with a
+	// shorter one's steps (ParticleSortPasses).
+	std::vector<std::vector<ParticleSortPass>> sorts;
+	std::size_t longest = 0;
+	for (const std::uint32_t emitter : m_sortedEmitters)
+	{
+		sorts.push_back(ParticleSortPasses(m_emitterDraws[emitter].gpu.slots.y));
+		longest = std::max(longest, sorts.back().size());
+	}
+	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_particleSortPipeline);
+	for (std::size_t step = 0; step < longest; ++step)
+	{
+		vkCmdPipelineBarrier2(commandBuffer, &dependency);
+		for (std::size_t index = 0; index < sorts.size(); ++index)
+		{
+			if (step >= sorts[index].size())
+				continue;
+			const ParticleSortPass &pass = sorts[index][step];
+			const ParticlePushConstants pushConstants{
+			    m_sortedEmitters[index], pass.kind, pass.width, pass.stride};
+			vkCmdPushConstants(
+			    commandBuffer, m_particleLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pushConstants),
+			    &pushConstants);
+			vkCmdDispatch(commandBuffer, pass.groups, 1, 1);
+		}
+	}
 }
 
 
@@ -3737,9 +3830,9 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 	depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
 	depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
 
-	// A frame with a refractive draw draws its transparent draws in a pass of their own, which loads
-	// what this one stores (CreatePassList).
-	if (m_frameRefraction)
+	// A frame with a refractive draw or a soft emitter draws its transparent draws in a pass of their
+	// own, which loads what this one stores (CreatePassList).
+	if (m_frameRefraction || m_frameSoft)
 	{
 		color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 		depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -3793,19 +3886,20 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 
 	// In this rendering, as the sky is, so the multisampled target stays where it is rather than
 	// being stored and loaded again for a node of their own, but in a frame that reads the opaque
-	// surfaces' copy.
-	if (!m_frameRefraction)
-		RecordOverOpaque(frame, commandBuffer);
+	// surfaces' copy or their resolved depth.
+	if (!m_frameRefraction && !m_frameSoft)
+		RecordOverOpaque(frame, commandBuffer, m_particlePipeline);
 	vkCmdEndRendering(commandBuffer);
 }
 
 
-void Renderer::RecordOverOpaque(const FrameData &frame, VkCommandBuffer commandBuffer)
+void Renderer::RecordOverOpaque(
+    const FrameData &frame, VkCommandBuffer commandBuffer, VkPipeline particlePipeline)
 {
 	if (!m_transparentBatches.empty())
 	{
 		m_pDeviceContext->BeginDebugLabel(commandBuffer, "transparent");
-		RecordTransparent(commandBuffer);
+		RecordTransparent(commandBuffer, particlePipeline);
 		m_pDeviceContext->EndDebugLabel(commandBuffer);
 	}
 
@@ -3913,7 +4007,7 @@ void Renderer::RecordTransparentPass(const FrameData &frame, VkCommandBuffer com
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
 	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
-	RecordOverOpaque(frame, commandBuffer);
+	RecordOverOpaque(frame, commandBuffer, m_softParticlePipeline);
 	vkCmdEndRendering(commandBuffer);
 }
 
@@ -3971,7 +4065,7 @@ void Renderer::RecordMeshBatch(
 }
 
 
-void Renderer::RecordTransparent(VkCommandBuffer commandBuffer)
+void Renderer::RecordTransparent(VkCommandBuffer commandBuffer, VkPipeline particlePipeline)
 {
 	VkPipeline boundPipeline = VK_NULL_HANDLE;
 	const Model *boundModel = nullptr;
@@ -3982,10 +4076,10 @@ void Renderer::RecordTransparent(VkCommandBuffer commandBuffer)
 			RecordMeshBatch(commandBuffer, sorted.batch, boundPipeline, boundModel, false);
 			continue;
 		}
-		if (boundPipeline != m_particlePipeline)
+		if (boundPipeline != particlePipeline)
 		{
-			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_particlePipeline);
-			boundPipeline = m_particlePipeline;
+			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, particlePipeline);
+			boundPipeline = particlePipeline;
 		}
 
 		// The emitter's index where a mesh draw has its material's offset; its slots are instances,

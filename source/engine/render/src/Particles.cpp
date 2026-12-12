@@ -1,6 +1,7 @@
 #include <jettison/render/Particles.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 #include <jettison/math/Integer.h>
@@ -16,6 +17,11 @@ using namespace glm;
 } // namespace Glsl
 
 static_assert(Glsl::kParticleGroupSize == kParticleGroupSize);
+static_assert(Glsl::kParticleSortGroupSize == kParticleSortGroupSize);
+static_assert(Glsl::kParticleSortBlock == kParticleSortBlock);
+static_assert(Glsl::kParticleSortBlocks == static_cast<std::uint32_t>(ParticleSortKind::Blocks));
+static_assert(Glsl::kParticleSortAcross == static_cast<std::uint32_t>(ParticleSortKind::Across));
+static_assert(Glsl::kParticleSortWithin == static_cast<std::uint32_t>(ParticleSortKind::Within));
 
 namespace
 {
@@ -41,6 +47,25 @@ glm::dmat4 WithoutScale(const glm::dmat4 &matrix)
 	return rigid;
 }
 } // namespace
+
+
+std::vector<ParticleSortPass> ParticleSortPasses(std::uint32_t slots)
+{
+	std::vector<ParticleSortPass> passes;
+	if (slots == 0)
+		return passes;
+	const std::uint32_t runs = Math::DivideUp(slots, kParticleSortBlock);
+	passes.push_back({ParticleSortKind::Blocks, 0, 0, runs});
+	const std::uint32_t width = std::bit_ceil(slots);
+	const std::uint32_t pairGroups = width / 2 / kParticleSortGroupSize;
+	for (std::uint32_t merge = 2 * kParticleSortBlock; merge <= width; merge *= 2)
+	{
+		for (std::uint32_t stride = merge / 2; stride >= kParticleSortBlock; stride /= 2)
+			passes.push_back({ParticleSortKind::Across, merge, stride, pairGroups});
+		passes.push_back({ParticleSortKind::Within, merge, 0, runs});
+	}
+	return passes;
+}
 
 
 ParticlePool::ParticlePool(std::uint32_t slots) : m_slots{slots}
@@ -238,6 +263,10 @@ void ParticlePool::Update(
 		gpu.colorEnd = emitter.colorEnd;
 		const bool lit = emitter.albedo.x > 0.0f || emitter.albedo.y > 0.0f || emitter.albedo.z > 0.0f;
 		gpu.albedo = glm::vec4{emitter.albedo, lit ? 1.0f : 0.0f};
+
+		// One that hides what is behind it is drawn furthest first; light alone adds up the same in
+		// any order, so it is not sorted.
+		gpu.layering = glm::vec4{emitter.opacity > 0.0f ? 1.0f : 0.0f, emitter.soft, 0.0f, 0.0f};
 		gpu.slots = glm::uvec4{state.range.first, state.capacity, state.cursor, born};
 		gpu.spawn = glm::uvec4{
 		    state.serial, emitter.seed, state.fresh ? 1u : 0u,

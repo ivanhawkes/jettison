@@ -164,6 +164,7 @@ struct ParticlesRecord
 	glm::vec4 colorEnd{ParticleEmitterComponent{}.colorEnd};
 	float opacity{ParticleEmitterComponent{}.opacity};
 	glm::vec3 albedo{ParticleEmitterComponent{}.albedo};
+	float soft{ParticleEmitterComponent{}.soft};
 	std::uint32_t capacity{ParticleEmitterComponent{}.capacity};
 	std::uint32_t seed{ParticleEmitterComponent{}.seed};
 	bool active{ParticleEmitterComponent{}.active};
@@ -329,6 +330,7 @@ void RegisterTypes()
 		    .Field<&ParticlesRecord::colorEnd>("colorEnd", kSaved)
 		    .Field<&ParticlesRecord::opacity>("opacity", kSaved)
 		    .Field<&ParticlesRecord::albedo>("albedo", kSaved)
+		    .Field<&ParticlesRecord::soft>("soft", kSaved)
 		    .Field<&ParticlesRecord::capacity>("capacity", kSaved)
 		    .Field<&ParticlesRecord::seed>("seed", kSaved)
 		    .Field<&ParticlesRecord::active>("active", kSaved)
@@ -526,10 +528,11 @@ void CheckParticles(const ParticlesRecord &particles, const std::string &id)
 	if (!(particles.rate >= 0.0f) || !std::isfinite(particles.rate) || !(particles.lifetime > 0.0f) ||
 	    !std::isfinite(particles.lifetime) || !(particles.speed >= 0.0f) ||
 	    !std::isfinite(particles.speed) || !(particles.radius >= 0.0f) || !(particles.drag >= 0.0f) ||
-	    !(particles.stretch >= 0.0f) || !(particles.size.x >= 0.0f) || !(particles.size.y >= 0.0f))
+	    !(particles.stretch >= 0.0f) || !(particles.size.x >= 0.0f) || !(particles.size.y >= 0.0f) ||
+	    !(particles.soft >= 0.0f) || !std::isfinite(particles.soft))
 		Refuse(
-		    "Particles' lifetime must be positive and finite, and their rate, speed, radius, drag, "
-		    "stretch and sizes not negative: " +
+		    "Particles' lifetime must be positive and finite, their softness finite, and their rate, "
+		    "speed, radius, drag, stretch, sizes and softness not negative: " +
 		    id);
 	if (!share(particles.lifetimeJitter) || !share(particles.speedJitter) || !share(particles.opacity))
 		Refuse("Particles' lifetimeJitter, speedJitter and opacity are from 0 to 1: " + id);
@@ -825,6 +828,7 @@ ParticleEmitterComponent ToComponent(const ParticlesRecord &record)
 	emitter.colorEnd = record.colorEnd;
 	emitter.opacity = record.opacity;
 	emitter.albedo = record.albedo;
+	emitter.soft = record.soft;
 	emitter.capacity = record.capacity;
 	emitter.seed = record.seed;
 	emitter.active = record.active;
@@ -852,6 +856,7 @@ ParticlesRecord ToRecord(const ParticleEmitterComponent &emitter)
 	record.colorEnd = emitter.colorEnd;
 	record.opacity = emitter.opacity;
 	record.albedo = emitter.albedo;
+	record.soft = emitter.soft;
 	record.capacity = emitter.capacity;
 	record.seed = emitter.seed;
 	record.active = emitter.active;

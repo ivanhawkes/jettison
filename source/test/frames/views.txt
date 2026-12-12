@@ -21,6 +21,11 @@ refinery --scene $CONTENT/scene/vesper.yaml
 # The transparent pass's test bench three seconds in: a sphere of clear glass and a pane of amber
 # glass over the stripes, an engine's plume, smoke lit by the sun and the lamp, and sparks.
 effects --scene $CONTENT/scene/effects.yaml --after-frames 180
+# The particles' bench (scene/particles.yaml, J24) a second in: a column of smoke from a fire in the
+# deck, 1,500 slots sorted furthest first on the GPU, so its grey older puffs cover the orange core
+# where they are in front of it; and two mists blown along the deck into the wall, the left soft, fading
+# where it meets each, the right hard, cut by them.
+particles --scene $CONTENT/scene/particles.yaml --after-frames 60
 # The post chain's test bench two seconds in: occlusion where the crates meet the deck, the selected
 # crate's amber line and the targeted pod's red glow, two lamp panels, the right one left alone by
 # bloom, and the beacon at the bright half of its blink, lighting the wall below it.

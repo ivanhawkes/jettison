@@ -766,6 +766,7 @@ entities:
       size: [0.4, 3]
       color: [0.5, 0.7, 1, 6]
       opacity: 0.2
+      soft: 0.5
       capacity: 512
       warm: true
       frame: station
@@ -777,6 +778,7 @@ entities:
 	CHECK(emitter.size == glm::vec2{0.4f, 3.0f});
 	CHECK(emitter.colorEnd == ParticleEmitterComponent{}.colorEnd);
 	CHECK(emitter.capacity == 512u);
+	CHECK(emitter.soft == 0.5f);
 	CHECK(emitter.warm);
 	REQUIRE(registry.valid(emitter.frame));
 	CHECK(registry.get<SceneEntityId>(emitter.frame).value == "station");
@@ -798,6 +800,7 @@ entities:
 	CheckRefused(scene, "  - id: a\n    particles:\n      lifetime: 0\n", "lifetime must be positive");
 	CheckRefused(scene, "  - id: a\n    particles:\n      opacity: 2\n", "from 0 to 1");
 	CheckRefused(scene, "  - id: a\n    particles:\n      spread: 4\n", "from 0 to pi");
+	CheckRefused(scene, "  - id: a\n    particles:\n      soft: -1\n", "softness not negative");
 	CheckRefused(scene, "  - id: a\n    particles:\n      capacity: 0\n", "capacity is from 1");
 	CheckRefused(
 	    scene, "  - id: a\n    particles:\n      color: [1, 1, -1, 1]\n", "cannot be negative");

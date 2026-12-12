@@ -25,6 +25,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/particle.vert
 	shaders/particle.frag
 	shaders/particles.comp
+	shaders/particles_sort.comp
 	shaders/bloom_down.frag
 	shaders/bloom_up.frag
 	shaders/cluster_bounds.comp
@@ -85,6 +86,12 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/meshlet.mesh OUTPUT shaders/shadow_depth.mesh DEFINES SHADOW_DEPTH)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/meshlet.mesh OUTPUT shaders/depth_prepass.mesh DEFINES DEPTH_PREPASS)
+# The particles drawn in a transparent pass of their own, after the opaque pass has resolved its
+# depth: faded where they near the surface behind them.
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particle.vert OUTPUT shaders/particle_soft.vert)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particle.frag OUTPUT shaders/particle_soft.frag DEFINES SOFT)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/sky.frag OUTPUT shaders/sky_capture.frag DEFINES CAPTURE)
 jettison_compile_shader_variant(jettison_assets
