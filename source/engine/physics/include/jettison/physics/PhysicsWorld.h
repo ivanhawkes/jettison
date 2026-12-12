@@ -204,6 +204,8 @@ class FrameModel
 //
 // One fixed step, as the simulation system "physics" (kSystemName), after the flight model
 // ("flight", Flight.h), which a game's systems order themselves against with `after`:
+//   0. The models of the frames defined while the world runs are made as the registry has them
+//      (MakeFrames), before anything is placed in them.
 //   1. Entities on rails are put where their bodies are at the time the step ends.
 //   2. Bodies are made for entities that gained what makes one, and removed for those that lost it
 //      or whose Body changed, which are made again. Every entity on rails and every body to be made
@@ -303,6 +305,32 @@ class PhysicsWorld final : public Sim::WorldService
 	// model, or a frame already defined.
 	void DefineFrame(std::uint64_t frame, std::unique_ptr<const FrameModel> model);
 
+	// What makes the model of a frame defined while the world runs (RunTimeFrame), given the registry
+	// and the entity holding it: from the game's components there, which the world saves. A definition,
+	// as a model is: the same state makes a model with the same answers in every run, and one made
+	// again at a later revision places the bodies the earlier one had where it did, or what rides them
+	// is carried at once to where they are now. Throws std::invalid_argument for state it makes no
+	// model of.
+	using FrameMaker = std::function<std::unique_ptr<const FrameModel>(
+	    const entt::registry &registry, entt::entity holder)>;
+
+	// Lets the world define frames while it runs: registers RunTimeFrame as a component, on the world
+	// this physics is attached to, and the game's maker. A world that does not saves and hashes as it
+	// did before. As each step begins physics (MakeFrames), and as a save is loaded, each
+	// RunTimeFrame's model is made in entity order, unless the one in use was made from that entity at
+	// that revision, and a frame no entity holds any longer loses its model. Throws
+	// std::invalid_argument for no maker, and std::logic_error the second time and as SimWorld's
+	// registrations do.
+	void AttachRunTimeFrames(Sim::SimWorld &world, FrameMaker maker);
+
+	// Makes the models of the frames defined while the world runs as the registry has them now, as each
+	// step does as physics begins it: what a command publishing a frame or its places calls, so the
+	// systems before physics in its step, and the queries after it, find them. Throws
+	// std::invalid_argument, having changed nothing, for a RunTimeFrame of no frame (Sim::kNoFrame), a
+	// frame two entities hold, and a model the maker refuses or makes as nothing; a step throws so too.
+	void MakeFrames(const entt::registry &registry);
+
+	// Whether the frame has a model, defined or made (RunTimeFrame).
 	bool HasFrame(std::uint64_t frame) const;
 
 	// The acceleration the defined frame's gravity gives a body at a position at a time, in metres a

@@ -44,6 +44,7 @@ jettison_add_module(physics
 		tests/PhysicsTests.cpp
 		tests/ReplayTests.cpp
 		tests/RoomTests.cpp
+		tests/RunTimeFrameTests.cpp
 	PUBLIC_LIBRARIES
 		glm
 		EnTT::EnTT

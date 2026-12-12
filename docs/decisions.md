@@ -102,6 +102,16 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   each dynamic body as the step begins; a frame with no model has no rails, no local frames and no
   gravity. Without gravity a vehicle beside a body on rails would fall away from it, and an assist
   could hold it only by thrusting all the while. [Physics](physics.md)
+- **A frame defined while the world runs is state on an entity, its model the game's made from it**
+  (2026-12-12, for Manifest's L11 and L12). A model is code of the game's and cannot be saved, but
+  what it is made from can: a `Physics::RunTimeFrame` and the game's components on its entity are
+  saved, hashed and replayed as any, and physics makes the model from them with the game's maker as
+  its step begins and as a save loads, before the bodies in it are checked. A place added is the
+  same state changed, its revision raised, so one mechanism serves a frame added and a place added to
+  any frame, the start-up's included; made from the whole state at one point in the step, a frame
+  and its places appear together or not at all. Rejected: a registry of places beside the model,
+  which could not place one as the game's model does (an orbit), and redefining a frame by call,
+  which a load could not repeat. [Physics](physics.md#frames-and-places-defined-while-the-world-runs)
 - **Contacts are the simulation's, from Jolt's contact cache** (2026-11-11). The physics world
   keeps, and saves, what the last step began and ended and what touches now, because what a contact
   means is decided in the step and presentation's event queue is never read back. Whether two bodies

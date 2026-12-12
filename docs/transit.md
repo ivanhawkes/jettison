@@ -145,6 +145,12 @@ while the world runs, from its own command or system, and the save, the state ha
 carry it with everything else. Destroying the entity removes it. A trip already under way names its
 exit, not its link, so joining or removing a link leaves it as it was.
 
+A link may end at a place of a frame defined while the world runs, or at a place added since to a
+frame of the game's start-up ([physics](physics.md#frames-and-places-defined-while-the-world-runs)).
+The game publishes the frame or the place, the link and what is put there in one command, so a save
+holds all of it or none, and a world recovered from a save and the commands after it routes over the
+same links (the suite's `Link` case publishing a frame with a place in one step).
+
 | Call | Does |
 | --- | --- |
 | `Join(registry, link)` | Makes the link's entity and returns it. It refuses (`std::invalid_argument`, changing nothing) an end in no frame or of no name, ends the same, seconds negative or not finite, and an end that already ends a link, so a place leads to one other |

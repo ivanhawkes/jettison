@@ -141,6 +141,24 @@ struct LocalFrame
 	bool operator==(const LocalFrame &) const = default;
 };
 
+// A frame the world defines while it runs (PhysicsWorld::AttachRunTimeFrames), with its places: its
+// model is made by the game's FrameMaker from the entity holding this and the game's own components
+// there, so the frame is the world's state, saved, hashed and replayed with it, and goes with its
+// entity. A frame defined at start-up (PhysicsWorld::DefineFrame) answers with the model made while an
+// entity holds it. Physics makes the model from the whole state as its step begins or a save loads,
+// so what one step's commands publish, a frame and its places, appears together or not at all.
+// Registered with Reflect, every field Saved, by RegisterTypes.
+struct RunTimeFrame
+{
+	std::uint64_t frame{0};
+
+	// Raised by the game when what the model is made from changes, a place added to it, so physics
+	// makes it again.
+	std::uint32_t revision{0};
+
+	bool operator==(const RunTimeFrame &) const = default;
+};
+
 // The body whose local frame the entity is in, empty for the frame's own.
 std::string_view LocalFrameOf(const entt::registry &registry, entt::entity entity);
 

@@ -219,6 +219,55 @@ planets pull as point masses ([Manifest's space document](../../manifest/docs/sp
 physics suite's room (`source/engine/physics/tests/RoomTests.cpp`) is a model with a lift and
 its own gravity, and no star system.
 
+### Frames and places defined while the world runs
+
+A model given to `DefineFrame` is a definition of the game's start-up, the same every run: a save
+names its frames, and a world it is loaded into defines them. A frame a game makes while the world
+runs (a level generated in play, an island raised), or a place it adds to a frame (a jetty built),
+is the world's state instead: saved with it, restored before the bodies in it, and replayed.
+
+`PhysicsWorld::AttachRunTimeFrames(world, maker)` lets a world have them. Such a frame is an entity
+with a `Physics::RunTimeFrame` (the frame and a revision) and the game's own components describing
+it, which the world saves; the game's `FrameMaker` makes its model from them. Physics makes each
+model in entity order:
+
+- as its step begins, before anything is placed in the frame (`MakeFrames`, which a command
+  publishing a frame or a place calls too, so the systems before physics in its step and the queries
+  after the command find it);
+- as a save is loaded, afresh from the registry loaded, before the bodies are checked against their
+  frames.
+
+A model is kept while its entity and revision are those it was made at. To add a place, the game
+changes its own components and raises the revision; the model is made again, and places the bodies
+the old one had where it did. A frame defined at start-up may be held too: while an entity holds it,
+its model is the one made, which is how a place is added to a frame of the game's content, and the
+start-up model answers again once the entity is gone. A frame no entity holds loses its model.
+
+**Published within one step.** A model is made from the whole state at one point in the step, and a
+save is taken between steps, so a frame and its places, published by one command, are in a save
+together or not at all. A step that cannot make a model (two entities holding one frame, a frame of
+none, state the maker refuses) throws `std::invalid_argument` before physics changes anything, and
+the world recovers by a load, as from any step that throws; a save holding one is refused. A world
+recovered from a save and the commands after it, as a game's journal replays them, so publishes the
+same frames in the same steps, to the same state hash.
+
+```cpp
+physics.AttachRunTimeFrames(
+    world, [](const entt::registry &registry, entt::entity holder)
+    { return std::make_unique<IslandModel>(registry.get<Island>(holder).jetties); });
+world.RegisterComponent<Island>();
+
+// In the command that raises it: the frame, its places and what is moored at them, in one step.
+const entt::entity island = registry.create();
+registry.emplace<Physics::RunTimeFrame>(island, Sim::FrameId("North"));
+registry.emplace<Island>(island, 2u);
+```
+
+A world that does not attach them saves and hashes as it did. `RunTimeFrameTests.cpp` raises an
+island and builds a jetty on it, and the transit suite publishes a frame with a place and a link to
+it, then a place on a frame of its start-up, and recovers both
+([links](transit.md#links)).
+
 ### The flight model
 
 The flight model is the system `flight` (`physics/Flight.h`), which runs before `physics`. A
@@ -417,7 +466,9 @@ sequenceDiagram
 
 `PhysicsWorld::Attach` registers two simulation [systems](glossary.md#system), `flight` then
 `physics`, which game systems order themselves against. The `physics` system runs one fixed step
-from `Now` to `Now + step` in six stages, detailed below the diagram:
+from `Now` to `Now + step` in six stages, detailed below the diagram, once the models of the frames
+defined while the world runs are made ([frames and places defined while the world
+runs](#frames-and-places-defined-while-the-world-runs)):
 
 ```mermaid
 flowchart TD
@@ -835,12 +886,15 @@ scripts/capture.sh --ground bodies.png --run "bodies on"
   may give in another order; the first time, physics logs it.
 - A character in the air is not steered by its controls, and characters meet each other only as
   bodies, through what each stands on or walks into.
+- A portal's exits are the game's `Transit::Portals::Locate`, a definition: one at a place added
+  while the world runs is located from the game's own state, since the check a load makes of the
+  exits runs before physics takes the save's models.
 
 ## Decisions
 
 The settled choices (Jolt in the simulation, a Jolt world per local frame, gravity from the game's
-frame model, contacts from Jolt's cache, picking as a command, saves without Jolt's state,
-layers as definitions, a model's collision file) are in [decisions](decisions.md#physics). How the
+frame model, frames defined while the world runs as state, contacts from Jolt's cache, picking as a
+command, saves without Jolt's state, layers as definitions, a model's collision file) are in [decisions](decisions.md#physics). How the
 module was built is in [history](history.md).
 
 ## Source
@@ -853,7 +907,7 @@ flags stay inside it.
 | --- | --- |
 | `source/engine/physics/include/jettison/physics/PhysicsWorld.h` | `PhysicsWorld`, `PhysicsSettings`, `FrameModel`, contacts, casts and overlaps, `Pick` and `Picked` |
 | `source/engine/physics/include/jettison/physics/SnapshotPicker.h` | `SnapshotPicker`, `PickOptions`: picks against the snapshots, and draws their bodies as Jolt has their shapes (`DrawBodies`, `BodyLine`) |
-| `source/engine/physics/include/jettison/physics/Components.h` | `Body`, `BodyKind`, `Velocity`, `OnRails`, `LocalFrame`, `RegisterTypes` |
+| `source/engine/physics/include/jettison/physics/Components.h` | `Body`, `BodyKind`, `Velocity`, `OnRails`, `LocalFrame`, `RunTimeFrame`, `RegisterTypes` |
 | `source/engine/physics/include/jettison/physics/Character.h` | `Character`, `CharacterControls`, `SetCharacterControls`, `CharacterControlsRefused`, `GroundState`, `CharacterState` |
 | `source/engine/physics/include/jettison/physics/Shape.h` | `ShapeDefinition`, `ShapeKind` |
 | `source/engine/physics/include/jettison/physics/CollisionFile.h` | A model's collision file: `WriteCollisionFile`, `ReadCollisionFile`, `CheckCollisionShape`; `ConvexHullPoints`, Jolt's convex hull builder |
@@ -865,7 +919,9 @@ layers and groups, capacities, the bodies drawn), `CharacterTests.cpp` (characte
 and a slope and stopped by a steeper one, carried on a turning deck the same every run, saved and
 loaded mid-walk, and refused), `CollisionFileTests.cpp` (collision files written
 and read, refused, simplified convex hulls, and bodies colliding as a file's shape where its box
-would not), `RoomTests.cpp` (a frame model's rails, local frames, gravity and quiet steps) and
+would not), `RoomTests.cpp` (a frame model's rails, local frames, gravity and quiet steps),
+`RunTimeFrameTests.cpp` (a frame defined while the world runs, a place added, saved, loaded and
+refused) and
 `ReplayTests.cpp` (a recorded run pinned to a state hash, saves, and the rebuild across Jolt
 versions). Run them with `ctest --test-dir build/clang-debug -R '^physics$'`. The baker's suite is
 `bake_collision` (`source/tools/collision/tests/BakeTests.cpp`: a model with `collision-` nodes and

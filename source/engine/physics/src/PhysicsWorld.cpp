@@ -52,6 +52,7 @@
 #include <jettison/profile/Profile.h>
 #include <jettison/serialise/Binary.h>
 #include <jettison/sim/DefinitionRegistry.h>
+#include <jettison/sim/Order.h>
 #include <jettison/sim/Snapshot.h>
 
 #include "Characters.h"
@@ -766,8 +767,19 @@ std::unique_ptr<JPH::JobSystem> MakeJobs(std::uint32_t threads)
 
 
 // A save's state as Prepare reads it. Shared, since std::any holds only what it can copy.
+// A frame's model made from the world's state (RunTimeFrame): from that entity at that revision.
+struct MadeFrame
+{
+	entt::entity holder{entt::null};
+	std::uint32_t revision{0};
+	std::unique_ptr<const FrameModel> model;
+};
+
+using MadeFrames = std::map<std::uint64_t, MadeFrame>;
+
 struct Pending
 {
+	MadeFrames made;
 	std::map<WorldKey, std::unique_ptr<Detail::FrameWorld>> worlds;
 	std::map<entt::entity, Record> records;
 	std::map<Pair, bool> touching;
@@ -792,8 +804,79 @@ struct PhysicsWorld::Impl
 
 	const FrameModel *FindFrame(std::uint64_t frame) const
 	{
+		return FindFrame(frame, madeFrames);
+	}
+
+
+	// The model made from the state, of those given, ahead of the one defined.
+	const FrameModel *FindFrame(std::uint64_t frame, const MadeFrames &from) const
+	{
+		if (const auto found = from.find(frame); found != from.end())
+			return found->second.model.get();
 		const auto found = frames.find(frame);
 		return found == frames.end() ? nullptr : found->second.get();
+	}
+
+
+	// The models the registry's RunTimeFrames have, by frame: each made by the maker in entity order,
+	// but for one the current models hold from that entity at that revision, left null to be kept
+	// (Adopt). Throws std::invalid_argument as MakeFrames does.
+	MadeFrames Remake(const entt::registry &registry, const MadeFrames &current) const
+	{
+		MadeFrames next;
+		if (!maker || !registry.storage<RunTimeFrame>())
+			return next;
+		for (const entt::entity holder : Sim::InEntityOrder<RunTimeFrame>(registry))
+		{
+			const RunTimeFrame &frame = registry.get<RunTimeFrame>(holder);
+			if (frame.frame == Sim::kNoFrame)
+				throw std::invalid_argument{
+				    std::format("Physics: {} defines a frame of none", Sim::Describe(holder))};
+			MadeFrame &entry = next[frame.frame];
+			if (entry.holder != entt::null)
+				throw std::invalid_argument{std::format(
+				    "Physics: {} defines frame {:#x}, which {} does", Sim::Describe(holder),
+				    frame.frame, Sim::Describe(entry.holder))};
+			entry.holder = holder;
+			entry.revision = frame.revision;
+			const auto was = current.find(frame.frame);
+			if (was != current.end() && was->second.holder == holder &&
+			    was->second.revision == frame.revision)
+				continue;
+			entry.model = maker(registry, holder);
+			if (!entry.model)
+				throw std::invalid_argument{std::format(
+				    "Physics: frame {:#x} of {} is made as nothing", frame.frame,
+				    Sim::Describe(holder))};
+		}
+		return next;
+	}
+
+
+	// Puts the models Remake gave in use, keeping those it left null.
+	void Adopt(MadeFrames &next) noexcept
+	{
+		for (auto &[frame, entry] : next)
+			if (!entry.model)
+				entry.model = std::move(madeFrames.at(frame).model);
+		madeFrames = std::move(next);
+	}
+
+
+	// Whether the models made from the state are those the registry's RunTimeFrames have now.
+	bool FramesMade(const entt::registry &registry) const
+	{
+		std::size_t held = 0;
+		if (const auto *storage = maker ? registry.storage<RunTimeFrame>() : nullptr)
+			for (const auto [holder, frame] : storage->each())
+			{
+				const auto found = madeFrames.find(frame.frame);
+				if (found == madeFrames.end() || found->second.holder != holder ||
+				    found->second.revision != frame.revision)
+					return false;
+				++held;
+			}
+		return held == madeFrames.size();
 	}
 
 
@@ -801,9 +884,15 @@ struct PhysicsWorld::Impl
 	// takes one, and a local frame has to be a body of a defined frame.
 	std::optional<std::string> UnknownFrame(const WorldKey &key) const
 	{
+		return UnknownFrame(key, madeFrames);
+	}
+
+
+	std::optional<std::string> UnknownFrame(const WorldKey &key, const MadeFrames &from) const
+	{
 		if (key.localFrame.empty())
 			return std::nullopt;
-		const FrameModel *model = FindFrame(key.frame);
+		const FrameModel *model = FindFrame(key.frame, from);
 		if (!model)
 			return std::format(
 			    "is in the local frame of '{}' in frame {:#x}, which is not defined", key.localFrame,
@@ -820,9 +909,15 @@ struct PhysicsWorld::Impl
 	// checked (UnknownFrame).
 	glm::dvec3 Origin(const WorldKey &key, double simSeconds) const
 	{
+		return Origin(key, simSeconds, madeFrames);
+	}
+
+
+	glm::dvec3 Origin(const WorldKey &key, double simSeconds, const MadeFrames &from) const
+	{
 		if (key.localFrame.empty())
 			return glm::dvec3{0.0};
-		return FindFrame(key.frame)->BodyAt(key.localFrame, simSeconds).position;
+		return FindFrame(key.frame, from)->BodyAt(key.localFrame, simSeconds).position;
 	}
 
 
@@ -1065,6 +1160,11 @@ struct PhysicsWorld::Impl
 
 	// By frame: definitions, not state, so neither saved nor hashed.
 	std::map<std::uint64_t, std::unique_ptr<const FrameModel>> frames;
+
+	// What makes the frames defined while the world runs, none until AttachRunTimeFrames, and the
+	// models it made, by frame: definitions made from the state, so neither saved nor hashed.
+	FrameMaker maker;
+	MadeFrames madeFrames;
 	bool reportedUpdateError{false};
 
 	// Whether a character's walk meeting more bodies than it keeps contacts for has been logged.
@@ -1372,9 +1472,27 @@ void PhysicsWorld::DefineFrame(std::uint64_t frame, std::unique_ptr<const FrameM
 }
 
 
+void PhysicsWorld::AttachRunTimeFrames(Sim::SimWorld &world, FrameMaker maker)
+{
+	if (!maker)
+		throw std::invalid_argument{"Physics: frames defined while the world runs need a maker"};
+	if (m_pImpl->maker)
+		throw std::logic_error{"Physics: frames defined while the world runs are already attached"};
+	world.RegisterComponent<RunTimeFrame>();
+	m_pImpl->maker = std::move(maker);
+}
+
+
+void PhysicsWorld::MakeFrames(const entt::registry &registry)
+{
+	MadeFrames next = m_pImpl->Remake(registry, m_pImpl->madeFrames);
+	m_pImpl->Adopt(next);
+}
+
+
 bool PhysicsWorld::HasFrame(std::uint64_t frame) const
 {
-	return m_pImpl->frames.contains(frame);
+	return m_pImpl->FindFrame(frame) != nullptr;
 }
 
 
@@ -1603,6 +1721,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 {
 	ZoneScopedN("Physics::Step");
 	Impl &impl = *m_pImpl;
+	MakeFrames(registry);
 
 	// A clock put elsewhere since the last step or skip (Sim::SimWorld::StartAt, a client joining its
 	// server part-way): the rails and the frames are put where the new time has them, as a skip puts
@@ -2181,7 +2300,7 @@ std::uint64_t PhysicsWorld::QuietFrom(
 	const Impl &impl = *m_pImpl;
 
 	// Two: the first step with nothing awake still empties the contacts Jolt cached in the one before.
-	if (impl.restingSteps < 2)
+	if (impl.restingSteps < 2 || !impl.FramesMade(registry))
 		return step;
 	std::size_t bodies = 0;
 	for (const auto [entity, body, transform] :
@@ -2341,6 +2460,17 @@ std::any PhysicsWorld::Prepare(
 
 	auto pending = std::make_shared<Pending>();
 
+	// Every model made afresh, from the registry it will have: the one in use may have been made from
+	// an entity of the same identifier and revision in another state.
+	try
+	{
+		pending->made = impl.Remake(loaded, {});
+	}
+	catch (const std::invalid_argument &refused)
+	{
+		reader.Fail(refused.what());
+	}
+
 	const auto worldCount = static_cast<std::uint32_t>(reader.ReadUnsigned(4));
 	for (std::uint32_t worldIndex = 0; worldIndex < worldCount; ++worldIndex)
 	{
@@ -2353,7 +2483,7 @@ std::any PhysicsWorld::Prepare(
 			    std::format(
 			        "the physics state's worlds are not in order at {:#x} '{}'", key.frame,
 			        key.localFrame));
-		if (const std::optional<std::string> problem = impl.UnknownFrame(key))
+		if (const std::optional<std::string> problem = impl.UnknownFrame(key, pending->made))
 			reader.Fail(std::format("a world {}", *problem));
 		std::unique_ptr<Detail::FrameWorld> world = impl.NewWorld();
 		reader.Read(world->frameOrigin);
@@ -2379,7 +2509,7 @@ std::any PhysicsWorld::Prepare(
 		// the whole way at once, at a change of speed Jolt may not hold.
 		if (!key.localFrame.empty())
 		{
-			const glm::dvec3 railed = impl.Origin(key, simSeconds);
+			const glm::dvec3 railed = impl.Origin(key, simSeconds, pending->made);
 			if (!(glm::distance(world->frameOrigin, railed) <= kSavedOriginTolerance))
 				reader.Fail(
 				    std::format(
@@ -2504,6 +2634,7 @@ std::any PhysicsWorld::Prepare(
 void PhysicsWorld::Commit(std::any &prepared) noexcept
 {
 	Pending &pending = **std::any_cast<std::shared_ptr<Pending>>(&prepared);
+	m_pImpl->madeFrames = std::move(pending.made);
 	m_pImpl->records = std::move(pending.records);
 	m_pImpl->worlds = std::move(pending.worlds);
 	m_pImpl->touching = std::move(pending.touching);

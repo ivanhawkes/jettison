@@ -55,6 +55,9 @@ void RegisterTypes()
 		    .Field<&OnRails::turn>("turn", Attribute::Saved);
 		RegisterType<LocalFrame>("Physics.LocalFrame")
 		    .Field<&LocalFrame::body>("body", Attribute::Saved);
+		RegisterType<RunTimeFrame>("Physics.RunTimeFrame")
+		    .Field<&RunTimeFrame::frame>("frame", Attribute::Saved)
+		    .Field<&RunTimeFrame::revision>("revision", Attribute::Saved);
 
 		RegisterType<Handling>("Physics.Handling")
 		    .Field<&Handling::forward>("forward", Attribute::Saved)
