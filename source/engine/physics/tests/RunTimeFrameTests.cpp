@@ -190,6 +190,45 @@ TEST_CASE("Physics: a frame defined while the world runs, a place added to it, s
 }
 
 
+// Rails are checked as they change, not every step: what they are on, and the frame's model, each
+// change between steps without the registry being told.
+TEST_CASE("Physics: rails are checked again as they or their frame's model change")
+{
+	Sim::SimWorld world{kStep, 1};
+	Setup(world);
+	entt::registry &registry = world.Registry();
+	const entt::entity north = registry.create();
+	registry.emplace<Physics::RunTimeFrame>(north, kNorth);
+	registry.emplace<Island>(north, 2u);
+	const entt::entity boat = Moor(registry, kNorth, 1);
+	world.Step();
+
+	registry.get<Physics::OnRails>(boat).body = Jetty(2);
+	world.Step();
+	CHECK(
+	    registry.get<Sim::Transform>(boat).position.x ==
+	    doctest::Approx(100.0 + 0.5 * world.Clock().Now()));
+
+	registry.get<Physics::OnRails>(boat).body = Jetty(3);
+	const std::uint64_t before = world.StateHash();
+	CHECK_THROWS_WITH_AS(
+	    world.Step(), doctest::Contains("has no body 'jetty 3'"), std::invalid_argument);
+	CHECK(world.StateHash() == before);
+
+	registry.get<Island>(north).jetties = 3;
+	++registry.get<Physics::RunTimeFrame>(north).revision;
+	world.Step();
+	CHECK(
+	    registry.get<Sim::Transform>(boat).position.x ==
+	    doctest::Approx(150.0 + 0.5 * world.Clock().Now()));
+
+	registry.get<Island>(north).jetties = 2;
+	++registry.get<Physics::RunTimeFrame>(north).revision;
+	CHECK_THROWS_WITH_AS(
+	    world.Step(), doctest::Contains("has no body 'jetty 3'"), std::invalid_argument);
+}
+
+
 TEST_CASE("Physics: a frame defined while the world runs is refused, changing nothing, unless whole")
 {
 	Sim::SimWorld world{kStep, 1};

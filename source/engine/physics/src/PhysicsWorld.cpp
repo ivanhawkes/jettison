@@ -44,7 +44,6 @@
 
 #include <jettison/core/Assert.h>
 #include <jettison/core/Log.h>
-#include <jettison/core/Sorted.h>
 #include <jettison/math/Vector.h>
 #include <jettison/physics/Character.h>
 #include <jettison/physics/Flight.h>
@@ -190,23 +189,7 @@ bool StaysAsleep(const glm::dvec3 &change, const glm::dvec3 &pull, double fixedS
 }
 
 
-// Where a frame is over one step: its origin as the step begins and ends, the velocity that
-// carries it from one to the other, and, for a world made this step, the velocity it had over the
-// step before, which its bodies' velocities are relative to as they are made.
-struct FrameMotion
-{
-	glm::dvec3 start{0.0};
-	glm::dvec3 end{0.0};
-	glm::dvec3 velocity{0.0};
-	glm::dvec3 before{0.0};
-
-
-	// What the frame's change of speed over the step adds to the velocity of what moves in it.
-	glm::dvec3 Change() const
-	{
-		return before - velocity;
-	}
-};
+using Detail::FrameMotion;
 
 
 // The game's layers by name, numbered from 1 in name order (Detail::Layers): definitions, not state.
@@ -777,6 +760,44 @@ struct MadeFrame
 
 using MadeFrames = std::map<std::uint64_t, MadeFrame>;
 
+// A body of a frame's model that rails are on, placed once a step for everything on it: a platform's
+// berths, decks and buggies are dozens, and its body's orbit is the most of a step's cost. Not state.
+struct RailsSite
+{
+	const FrameModel *model{nullptr};
+	std::string body;
+
+	// Where the body is as the step that last placed it ends, and that step's number
+	// (PhysicsWorld::Impl::steps).
+	Sim::Transform at;
+	std::uint64_t placedIn{0};
+};
+
+// What an entity's rails were checked to be on, kept by its index, so they are checked and their
+// body found by name only as they change, not every step. Not state.
+struct RailsEntry
+{
+	entt::entity entity{entt::null};
+	std::uint64_t frame{Sim::kNoFrame};
+
+	// The frames' models as the rails were checked (PhysicsWorld::Impl::framesRevision).
+	std::uint64_t revision{0};
+	std::uint32_t site{0};
+
+	// Its place in the step that last placed it, and that step's number.
+	std::uint32_t placement{0};
+	std::uint64_t placedIn{0};
+};
+
+// Where the rails put an entity as the step ends.
+struct Placement
+{
+	entt::entity entity;
+	const OnRails *rails;
+	std::uint32_t site;
+	Sim::Transform to;
+};
+
 struct Pending
 {
 	MadeFrames made;
@@ -856,10 +877,17 @@ struct PhysicsWorld::Impl
 	// Puts the models Remake gave in use, keeping those it left null.
 	void Adopt(MadeFrames &next) noexcept
 	{
+		bool remade = next.size() != madeFrames.size();
 		for (auto &[frame, entry] : next)
+		{
 			if (!entry.model)
 				entry.model = std::move(madeFrames.at(frame).model);
+			else
+				remade = true;
+		}
 		madeFrames = std::move(next);
+		if (remade)
+			++framesRevision;
 	}
 
 
@@ -944,8 +972,57 @@ struct PhysicsWorld::Impl
 			world = NewWorld();
 			world->frameOrigin = motion.start;
 			world->frameVelocity = motion.before;
+			world->motion = motion;
 		}
 		return *world;
+	}
+
+
+	// The entry the entity's rails are kept in.
+	RailsEntry &RailsOf(entt::entity entity)
+	{
+		const auto index = static_cast<std::size_t>(entt::to_entity(entity));
+		if (index >= railsEntries.size())
+			railsEntries.resize(index + 1);
+		return railsEntries[index];
+	}
+
+
+	// The entity's rails, if this step has placed it.
+	const RailsEntry *PlacedRails(entt::entity entity) const
+	{
+		const auto index = static_cast<std::size_t>(entt::to_entity(entity));
+		if (index >= railsEntries.size() || railsEntries[index].entity != entity ||
+		    railsEntries[index].placedIn != steps)
+			return nullptr;
+		return &railsEntries[index];
+	}
+
+
+	// Whether the entry holds those rails in that frame, checked against the frames' models as they
+	// are.
+	bool RailsChecked(
+	    const RailsEntry &entry, entt::entity entity, std::uint64_t frame, const OnRails &onRails) const
+	{
+		return entry.entity == entity && entry.frame == frame && entry.revision == framesRevision &&
+		       sites[entry.site].body == onRails.body;
+	}
+
+
+	// Keeps the rails, which UnknownRails has passed, in the entry.
+	void KeepRails(RailsEntry &entry, entt::entity entity, std::uint64_t frame, const OnRails &onRails)
+	{
+		if (sitesRevision != framesRevision)
+		{
+			sites.clear();
+			siteNumbers.clear();
+			sitesRevision = framesRevision;
+		}
+		const auto [found, made] =
+		    siteNumbers.try_emplace({frame, onRails.body}, static_cast<std::uint32_t>(sites.size()));
+		if (made)
+			sites.push_back({FindFrame(frame), onRails.body, {}, 0});
+		entry = {entity, frame, framesRevision, found->second, 0, 0};
 	}
 
 
@@ -1165,6 +1242,22 @@ struct PhysicsWorld::Impl
 	// models it made, by frame: definitions made from the state, so neither saved nor hashed.
 	FrameMaker maker;
 	MadeFrames madeFrames;
+
+	// Moved on whenever a frame's model may have become another (DefineFrame, MakeFrames, a load), so
+	// what was checked against the models is checked again.
+	std::uint64_t framesRevision{0};
+
+	// The steps taken, by which a step tells what it has found itself (RailsSite, RailsEntry): not
+	// state.
+	std::uint64_t steps{0};
+
+	// The bodies rails are on, by frame and body, made again as the models change; each entity's
+	// rails, by its index; and the step's placements, kept for their capacity. Not state.
+	std::vector<RailsSite> sites;
+	std::map<std::pair<std::uint64_t, std::string>, std::uint32_t> siteNumbers;
+	std::uint64_t sitesRevision{0};
+	std::vector<RailsEntry> railsEntries;
+	std::vector<Placement> placements;
 	bool reportedUpdateError{false};
 
 	// Whether a character's walk meeting more bodies than it keeps contacts for has been logged.
@@ -1469,6 +1562,7 @@ void PhysicsWorld::DefineFrame(std::uint64_t frame, std::unique_ptr<const FrameM
 	if (m_pImpl->frames.contains(frame))
 		throw std::invalid_argument{std::format("Physics: frame {:#x} is already defined", frame)};
 	m_pImpl->frames.emplace(frame, std::move(model));
+	++m_pImpl->framesRevision;
 }
 
 
@@ -1730,29 +1824,6 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	if (impl.placedAt && *impl.placedAt != simSeconds)
 		Skip(registry, simSeconds - fixedStep, simSeconds, fixedStep);
 
-	// 1. Where the rails put their entities as the step ends, every one found, and every body checked,
-	// before any is moved.
-	struct Placement
-	{
-		entt::entity entity;
-		const FrameModel *model;
-		const OnRails *rails;
-		Sim::Transform to;
-	};
-	std::vector<Placement> placements;
-	for (const auto [entity, rails, transform] :
-	     registry.view<const OnRails, const Sim::Transform>().each())
-	{
-		const std::uint64_t frame = Sim::FrameOf(registry, entity);
-		if (frame == Sim::kNoFrame)
-			continue;
-		if (const std::optional<std::string> problem = impl.UnknownRails(frame, rails))
-			throw std::invalid_argument{
-			    std::format("Physics: {} cannot be on rails: {}", Sim::Describe(entity), *problem)};
-		placements.push_back({entity, impl.FindFrame(frame), &rails, {}});
-	}
-	std::ranges::sort(placements, std::less{}, &Placement::entity);
-
 	// The storages a step reads and writes for every body, found once rather than through the
 	// registry a body at a time: with thousands of bodies, finding them was much of the step.
 	auto &transforms = registry.storage<Sim::Transform>();
@@ -1762,6 +1833,30 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	const auto *localFrames = std::as_const(registry).storage<LocalFrame>();
 	const auto frameOf = [&](entt::entity entity)
 	{ return inFrames && inFrames->contains(entity) ? inFrames->get(entity).frame : Sim::kNoFrame; };
+
+	// 1. Where the rails put their entities as the step ends, every one found, and every body checked,
+	// before any is moved. Rails are checked as they change, which is seldom, and not every step.
+	++impl.steps;
+	std::vector<Placement> &placements = impl.placements;
+	placements.clear();
+	for (const auto [entity, rails, transform] :
+	     registry.view<const OnRails, const Sim::Transform>().each())
+	{
+		const std::uint64_t frame = frameOf(entity);
+		if (frame == Sim::kNoFrame)
+			continue;
+		RailsEntry &entry = impl.RailsOf(entity);
+		if (!impl.RailsChecked(entry, entity, frame, rails))
+		{
+			if (const std::optional<std::string> problem = impl.UnknownRails(frame, rails))
+				throw std::invalid_argument{
+				    std::format("Physics: {} cannot be on rails: {}", Sim::Describe(entity), *problem)};
+			impl.KeepRails(entry, entity, frame, rails);
+		}
+		entry.placement = static_cast<std::uint32_t>(placements.size());
+		entry.placedIn = impl.steps;
+		placements.push_back({entity, &rails, entry.site, {}});
+	}
 	const auto localFrameOf = [&](entt::entity entity) -> const LocalFrame *
 	{ return localFrames && localFrames->contains(entity) ? &localFrames->get(entity) : nullptr; };
 	const auto velocityOf = [&](entt::entity entity) -> Velocity &
@@ -1815,6 +1910,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		creations.push_back({entity, std::move(key), shape, {}});
 	}
 	std::ranges::sort(creations, std::less{}, &Creation::entity);
+	if (!creations.empty())
 	{
 		std::map<std::uint64_t, std::size_t> counts;
 		for (const auto &[key, world] : impl.worlds)
@@ -1830,44 +1926,54 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		}
 	}
 
-	// A body is placed once for everything riding on it: a platform's berths, decks and buggies are
-	// dozens, and its body's orbit is the most of a step's cost.
-	std::map<std::pair<const FrameModel *, std::string_view>, Sim::Transform> bodiesAt;
+	// A body is placed once for everything riding on it.
 	for (Placement &placement : placements)
 	{
-		const auto [found, made] = bodiesAt.try_emplace({placement.model, placement.rails->body});
-		if (made)
-			found->second = placement.model->BodyAt(placement.rails->body, stepEnd);
-		placement.to = OnBody(found->second, *placement.rails);
+		RailsSite &site = impl.sites[placement.site];
+		if (site.placedIn != impl.steps)
+		{
+			site.at = site.model->BodyAt(site.body, stepEnd);
+			site.placedIn = impl.steps;
+		}
+		placement.to = OnBody(site.at, *placement.rails);
 	}
 
 	// Where the step puts an entity before physics moves it: where its rails do, or where the game has.
-	const auto &onRails = registry.storage<OnRails>();
 	const auto transformOf = [&](entt::entity entity) -> const Sim::Transform &
 	{
-		if (onRails.contains(entity))
-			if (const Placement *found = Core::FindSorted(placements, entity, &Placement::entity))
-				return found->to;
+		if (const RailsEntry *entry = impl.PlacedRails(entity))
+			return placements[entry->placement].to;
 		return transforms.get(entity);
 	};
 
 	// Every frame's motion over the step: a world's frame starts where the last step left it, and a
-	// new one's where its body is now.
-	std::map<WorldKey, FrameMotion> motions;
+	// new one's where its body is now. A world keeps its own (FrameWorld::motion), and a key with no
+	// world yet is kept here until the step makes it one.
+	for (const auto &[key, world] : impl.worlds)
+		world->motion.reset();
+	const auto motionIn = [&](const WorldKey &key, Detail::FrameWorld &world) -> const FrameMotion &
+	{
+		if (!world.motion)
+		{
+			const glm::dvec3 end = impl.Origin(key, stepEnd);
+			world.motion = FrameMotion{
+			    world.frameOrigin, end, (end - world.frameOrigin) / fixedStep, world.frameVelocity};
+		}
+		return *world.motion;
+	};
+	std::map<WorldKey, FrameMotion> unmade;
 	const auto motionOf = [&](const WorldKey &key) -> const FrameMotion &
 	{
-		auto [found, made] = motions.try_emplace(key);
+		if (const auto world = impl.worlds.find(key); world != impl.worlds.end())
+			return motionIn(key, *world->second);
+		auto [found, made] = unmade.try_emplace(key);
 		if (made)
 		{
-			const auto world = impl.worlds.find(key);
 			FrameMotion &motion = found->second;
-			motion.start =
-			    world != impl.worlds.end() ? world->second->frameOrigin : impl.Origin(key, simSeconds);
+			motion.start = impl.Origin(key, simSeconds);
 			motion.end = impl.Origin(key, stepEnd);
 			motion.velocity = (motion.end - motion.start) / fixedStep;
-			motion.before = world != impl.worlds.end()
-			                    ? world->second->frameVelocity
-			                    : (motion.start - impl.Origin(key, simSeconds - fixedStep)) / fixedStep;
+			motion.before = (motion.start - impl.Origin(key, simSeconds - fixedStep)) / fixedStep;
 		}
 		return found->second;
 	};
@@ -1903,7 +2009,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	{
 		if (std::ranges::binary_search(removals, entity))
 			continue;
-		const FrameMotion &motion = motionOf(record.key);
+		const FrameMotion &motion = motionIn(record.key, *record.world);
 		const bool kinematic = record.body.kind == BodyKind::Kinematic;
 		const Velocity *velocity = velocities.contains(entity) ? &velocities.get(entity) : nullptr;
 		if (lastShape == nullptr || record.body.shape != lastShapeName)
@@ -1998,7 +2104,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	}
 	std::erase_if(impl.worlds, [](const auto &entry) { return entry.second->BodyCount() == 0; });
 	for (const auto &[key, world] : impl.worlds)
-		motionOf(key);
+		motionIn(key, *world);
 
 	// 3. What the game wrote since the last step, then what changes a dynamic body's velocity
 	// besides: its frame's gravity, from where the bodies are as the step begins (semi-implicit
@@ -2046,7 +2152,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	for (auto &[entity, record] : impl.records)
 	{
 		JPH::BodyInterface &bodies = record.world->System().GetBodyInterfaceNoLock();
-		const FrameMotion &motion = motions.at(record.key);
+		const FrameMotion &motion = *record.world->motion;
 		const Sim::Transform &transform = transforms.get(entity);
 		switch (record.body.kind)
 		{
@@ -2139,7 +2245,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	}
 	for (const auto &[key, world] : impl.worlds)
 	{
-		const FrameMotion &motion = motions.at(key);
+		const FrameMotion &motion = *world->motion;
 		world->frameOrigin = motion.end;
 		world->frameVelocity = motion.velocity;
 	}
@@ -2155,7 +2261,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	{
 		if (record.body.kind != BodyKind::Character)
 			continue;
-		const FrameMotion &motion = motions.at(record.key);
+		const FrameMotion &motion = *record.world->motion;
 		Sim::Transform &transform = registry.get<Sim::Transform>(entity);
 		if (!Detail::SameTransform(transform, record.placed))
 			record.placed = transform;
@@ -2635,6 +2741,7 @@ void PhysicsWorld::Commit(std::any &prepared) noexcept
 {
 	Pending &pending = **std::any_cast<std::shared_ptr<Pending>>(&prepared);
 	m_pImpl->madeFrames = std::move(pending.made);
+	++m_pImpl->framesRevision;
 	m_pImpl->records = std::move(pending.records);
 	m_pImpl->worlds = std::move(pending.worlds);
 	m_pImpl->touching = std::move(pending.touching);

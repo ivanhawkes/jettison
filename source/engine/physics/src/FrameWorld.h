@@ -78,6 +78,24 @@ LayerDefinitions LayersIn(const Sim::DefinitionRegistry &definitions);
 // shapes and a picker's are checked by.
 void CheckNewShape(std::string_view name, bool defined);
 
+// Where a frame is over one step: its origin as the step begins and ends, the velocity that
+// carries it from one to the other, and, for a world made this step, the velocity it had over the
+// step before, which its bodies' velocities are relative to as they are made.
+struct FrameMotion
+{
+	glm::dvec3 start{0.0};
+	glm::dvec3 end{0.0};
+	glm::dvec3 velocity{0.0};
+	glm::dvec3 before{0.0};
+
+
+	// What the frame's change of speed over the step adds to the velocity of what moves in it.
+	glm::dvec3 Change() const
+	{
+		return before - velocity;
+	}
+};
+
 // One frame's bodies in one local frame: a Jolt world, the identifiers its bodies are given, and
 // where its frame is. Jolt's positions are metres from the frame's origin and its velocities are
 // relative to the frame's motion (PhysicsWorld.h, "frames").
@@ -139,6 +157,11 @@ class FrameWorld
 	// The steps in a row it has ended with nothing that moves by itself in it and nothing awake, 0 as a
 	// body joins or leaves it; not saved, as Jolt's updates of it then change nothing.
 	std::uint64_t restingSteps{0};
+
+	// Its frame's motion over the step being taken, once the step has found it; not state. Kept with
+	// the world so each body finds it through its record, not by the world's key, which compares
+	// the local frame's name.
+	std::optional<FrameMotion> motion;
 
   private:
 	JPH::PhysicsSystem m_system;
