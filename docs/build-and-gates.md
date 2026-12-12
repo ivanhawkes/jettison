@@ -1094,7 +1094,7 @@ close or at a major stage's close. Which model and effort, and how a large chang
 | `--gate-log FILE` | A gate log for the reviewer to read |
 | `--reviewer NAME` | `codex` (default) or `pi`; rounds of one review may switch between them; a review by the local model is better run by area ([below](#reviews-by-the-local-model)) |
 | `--model NAME` | The reviewer's model (default `gpt-6.3-astra` for Codex, set by the script so a change to `~/.codex/config.toml` cannot swap it; pi's own configuration for pi) |
-| `--effort LEVEL` | Reasoning effort, pi's thinking level (default `medium` for Codex, `high` for a targeted deep round; pi's own configuration for pi) |
+| `--effort LEVEL` | Reasoning effort, pi's thinking level (default `medium` for Codex, `high` for a targeted deep round; for pi `medium`, `high` or `xhigh`, pi's configured `high` when not given) |
 | `--max-rounds N` | Refuse a round past N (default 3) |
 | `--no-post` | Do not post the round's summary to Discord |
 | `--new` | Discard this branch's earlier rounds and start again |
@@ -1159,9 +1159,9 @@ was not there.
 ./scripts/pi-review.sh build/reviews/pi 8cb44cc 01-physics 02-deform   # areas in turn
 ```
 
-The model is llama.cpp's, on port 9931 (`PI_SERVER` names another); the model and its thinking level are
-pi's own settings, which the script leaves alone. One pi runs at a time, never two, in any lane or
-repository. The model needs little memory but holds most of both GPUs', so pi's own builds and suites
+The model is llama.cpp's, on port 9931 (`PI_SERVER` names another); the model is pi's own setting, and the
+thinking level `PI_THINKING`: `medium`, `high` (the default) or `xhigh`, chosen per review (the user's,
+2026-12-13). One pi runs at a time, never two, in any lane or repository. The model needs little memory but holds most of both GPUs', so pi's own builds and suites
 run at `-j 4`, beside the lanes' work, and its smoke test on lavapipe, never `--offscreen`. A whole
 module is reviewed as one area whose file says there is no diff and points at
 `scripts/module-review-prompt.md` (`build/reviews/pi-physics/01-physics.md`, 2026-12-12, was the
@@ -1180,6 +1180,11 @@ while pi works, and fails if a remote-tracking ref moved, pi having no sandbox. 
 every item, the code's meaning before a tool's suggestion, no claim without proof, its lane and its git verbs). A
 task's file names exact paths, the commands that build and check it, and the commit message. Its result is reviewed
 before it is merged: every change to what a test checks is read, and every listed item accounted for.
+
+The thinking level is chosen per task with `PI_THINKING` (the user's, 2026-12-13): `medium` for Haiku-tier chores (a
+link, a rename, a fully specified edit), `high`, the default and the level its record so far was made at, for
+medium-effort Sonnet work, and `xhigh` for a task that needs judgement over several modules or is retried after a
+mistake at `high`. Each task's level and result go into the record of the model's work.
 
 ## CI
 

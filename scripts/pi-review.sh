@@ -16,14 +16,16 @@
 #
 # PI_REPO names the repository reviewed (default this one, Jettison; ../manifest for Manifest): the
 # rules and the review context stay this script's. PI_SERVER names the model's server (default
-# http://127.0.0.1:9931, llama.cpp's). The model and its thinking level are pi's own settings, not
-# set here. Exit status: 0 every area reviewed, 3 an area changed the tree, 4 the server stopped
+# http://127.0.0.1:9931, llama.cpp's). PI_THINKING is the thinking level, medium, high (the default)
+# or xhigh; the model is pi's own setting. Exit status: 0 every area reviewed, 3 an area changed the tree, 4 the server stopped
 # answering, else pi's own.
 set -uo pipefail
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 cd "${PI_REPO:-$scripts/..}" || exit 2
 
 [ "$#" -ge 3 ] || { sed -n '2,22p' "$0"; exit 2; }
+thinking="${PI_THINKING:-high}"
+case "$thinking" in medium | high | xhigh) ;; *) echo "PI_THINKING must be medium, high or xhigh, not $thinking" >&2; exit 2 ;; esac
 dir="$1"
 base="$(git rev-parse --verify "$2^{commit}")" || exit 2
 shift 2
@@ -48,7 +50,7 @@ for area in "$@"; do
 	health || { echo "$(date +%T) area $n: the model's server does not answer; stopping" >&2; exit 4; }
 	before="$(git status --porcelain | sha256sum)"
 	echo "$(date +%T) area $n: started"
-	pi -p --session-dir "$dir/sessions" --exclude-tools edit \
+	pi -p --thinking "$thinking" --session-dir "$dir/sessions" --exclude-tools edit \
 		"@$dir/rules.md" "@$dir/$area.md" "Review area $n as these two files instruct." \
 		</dev/null >"$dir/review-$n.out" 2>"$dir/review-$n.log" &
 	pid=$!
