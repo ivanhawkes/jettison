@@ -664,7 +664,7 @@ smoke, soft and hard mist), which the `particles` frame holds.
   transform that scales the model does not scale; a local light lets through from where the surface
   is, not from where the light leaves the volume: [refraction](#refraction).
 - A transparent part of an outlined shape is not outlined; no pick from the object IDs; the UI is
-  not under a mask; ambient occlusion has no cheaper half-size mode: [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md).
+  not under a mask; ambient occlusion has no cheaper half-size mode: [J25](kanban/02-in-progress/rendering/p4-ft-j25-the-post-chains-leftovers.md).
 - Depth of field's near field is found by probes, so a thin near surface between them does not
   spread, and its fringe below a quarter's cover is faint; a transparent draw is blurred as the
   opaque surface behind it is, whose depth it has; bloom is taken from the frame before its blur:

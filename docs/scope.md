@@ -229,7 +229,7 @@ How: [rendering](rendering.md), and
 | --- | --- | --- |
 | Transparency | In | Glass as thin tinted panes and refracting surfaces, sorted back to front; a tinted shadow waits ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)) |
 | Particles | In | Simulated and drawn on the GPU among the transparent draws, a smoky emitter sorted within itself and a soft one faded at the surfaces it meets |
-| Post-processing | In | HDR, tonemapping and a chain of passes, bloom first; more is [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md) |
+| Post-processing | In | HDR, tonemapping and a chain of passes, bloom first; more is [J25](kanban/02-in-progress/rendering/p4-ft-j25-the-post-chains-leftovers.md) |
 | Ambient occlusion | In | From the depth prepass, darkening the image-based light only |
 | Stencil masks, object IDs, outlines | In | Crisp outlines, and post-processing kept off masked areas |
 | Colour grading | In | A 3D lookup table from a `.cube`, after the tonemap, so a graded screenshot is the graded frame ([J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)) |
