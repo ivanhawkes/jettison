@@ -1217,8 +1217,6 @@ void Renderer::WritePostSets()
 	    {kPostFloodFromSecond, 0, m_targets.flood[1].view, false},
 	    {kPostOutlines, 0, m_targets.flood[kFloodStepCount % 2].view, false},
 	    {kPostOutlines, 1, m_targets.objectIds.view, false},
-	    {kPostOutlines, 2, m_targets.resolvedStencilView, false,
-	     VK_IMAGE_LAYOUT_STENCIL_READ_ONLY_OPTIMAL},
 	    {kPostOutput, 0, m_targets.hdrView, false},
 	    {kPostOutput, 1, m_targets.bloom[0].view, true},
 	    {kPostOutput, 2, m_targets.resolvedStencilView, false,
@@ -1367,6 +1365,19 @@ void Renderer::CreatePipelines()
 		meshletPrepass.vertices = VertexLayout::Meshlets;
 		m_meshletPrepassPipeline = m_pPipelines->Get({"depth_prepass", meshletPrepass, m_meshLayout});
 	}
+
+	// A transparent part of an outlined shape (a canopy), after the opaque surfaces: its object ID
+	// alone over what it is in front of, so the outlines take it into the shape, with no depth and no
+	// normal, which ambient occlusion reads of the opaque surfaces alone (RecordDepthPrepass). Its
+	// back faces are culled as its own pass culls them, unless its material is double-sided.
+	RenderState outlinedTransparent = prepass;
+	outlinedTransparent.colorFormat = kObjectIdFormat;
+	outlinedTransparent.secondColorFormat = VK_FORMAT_UNDEFINED;
+	outlinedTransparent.depthWrite = false;
+	outlinedTransparent.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
+	m_outlinedTransparentPipeline = m_pPipelines->Get({"object_id", outlinedTransparent, m_meshLayout});
+	outlinedTransparent.cullMode = VK_CULL_MODE_NONE;
+	m_outlinedBothFacesPipeline = m_pPipelines->Get({"object_id", outlinedTransparent, m_meshLayout});
 
 	// Every scene program is built against the mesh layout and one of these states, by the material
 	// cache: the default program here, the ones materials name when a material first draws; and an
@@ -2399,22 +2410,24 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			}
 
 			// What is transparent goes back to front with the other transparent draws, by the draw's
-			// centre. It writes no stencil, and is not in the prepass, so it is no part of an outlined
-			// shape.
+			// centre. It writes no stencil; an outlined one's key carries the outlined bit, by which
+			// the prepass lays down its object ID (RecordDepthPrepass), so it is part of the shape.
 			const MaterialBinding *material = m_drawMaterials[drawIndex];
 			const std::uint32_t lod = m_drawLods[drawIndex];
 			const Passes passes = drawPasses[drawIndex];
+			keepOutline(drawIndex);
+			const std::uint8_t transparentStencil =
+			    m_drawOutlines[drawIndex] < kMaxOutlines ? kStencilOutlined : std::uint8_t{0};
 			if (passes.transparent != 0)
 				m_sortedScratch.push_back(
-				    {{draw.model, lod, material, 0, split(passes, BatchPrimitives::Transparent), false,
-				      draw.mirrored},
+				    {{draw.model, lod, material, transparentStencil,
+				      split(passes, BatchPrimitives::Transparent), false, draw.mirrored},
 				     static_cast<std::uint32_t>(drawIndex),
 				     glm::length(draw.bounds.centre),
 				     false,
 				     !deformed && passes.transparent == 1});
 			if (passes.opaque == 0)
 				continue;
-			keepOutline(drawIndex);
 
 			// The outlined bit goes with the outline: a draw with none (one fading in, or past
 			// kMaxOutlines) writes the stencil of an unoutlined one, so its pixels neither hide
@@ -3434,7 +3447,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 
 
 void Renderer::RecordDepthBatches(
-    VkCommandBuffer commandBuffer, const std::vector<DrawBatch> &batches, std::uint32_t cascade,
+    VkCommandBuffer commandBuffer, std::span<const DrawBatch> batches, std::uint32_t cascade,
     VkPipeline indexed, VkPipeline meshlets, std::uint32_t view) const
 {
 	VkPipeline boundPipeline = VK_NULL_HANDLE;
@@ -3463,10 +3476,14 @@ void Renderer::RecordDepthBatches(
 			    material.transparent != (batch.key.primitives == BatchPrimitives::Transparent))
 				continue;
 
-			// The renderer's own, but for an alpha-tested or double-sided material's (MaterialBinding).
+			// The renderer's own, but for an alpha-tested or double-sided material's (MaterialBinding);
+			// a transparent one's own prepass would lay down its depth and normal, which its object ID
+			// alone is drawn without (RecordDepthPrepass).
 			VkPipeline pipeline = view != 0            ? material.shadowPipeline
 			                      : batch.key.meshlets ? material.meshletPrepassPipeline
 			                                           : material.prepassPipeline;
+			if (material.transparent)
+				pipeline = material.doubleSided ? m_outlinedBothFacesPipeline : VK_NULL_HANDLE;
 			if (pipeline == VK_NULL_HANDLE)
 				pipeline = batch.key.meshlets ? meshlets : indexed;
 			if (pipeline != boundPipeline)
@@ -3632,6 +3649,25 @@ void Renderer::RecordDepthPrepass(const FrameData &frame, VkCommandBuffer comman
 	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
 	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
 	RecordDepthBatches(commandBuffer, m_viewBatches, 0, m_prepassPipeline, m_meshletPrepassPipeline, 0);
+	vkCmdEndRendering(commandBuffer);
+
+	// The outlined transparent parts' IDs over the opaque surfaces', furthest first, so where two
+	// cross the nearer's stands. A rendering of the IDs alone: on lavapipe (Mesa 26.2) a pipeline that
+	// left the normals as they were, by a write mask of none or by its blend, lost its writes to the
+	// IDs as well.
+	const auto outlined = [](const SortedBatch &sorted)
+	{ return !sorted.particles && (sorted.batch.key.stencil & kStencilOutlined) != 0; };
+	if (std::ranges::none_of(m_transparentBatches, outlined))
+		return;
+	colors[1].loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+	depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+	rendering.colorAttachmentCount = 1;
+	rendering.pColorAttachments = &colors[1];
+	vkCmdBeginRendering(commandBuffer, &rendering);
+	for (const SortedBatch &sorted : m_transparentBatches)
+		if (outlined(sorted))
+			RecordDepthBatches(
+			    commandBuffer, {&sorted.batch, 1}, 0, m_outlinedTransparentPipeline, VK_NULL_HANDLE, 0);
 	vkCmdEndRendering(commandBuffer);
 }
 

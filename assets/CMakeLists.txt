@@ -74,6 +74,12 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/depth_prepass_masked.vert DEFINES DEPTH_PREPASS ALPHA_TEST)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/depth_prepass.frag OUTPUT shaders/depth_prepass_masked.frag DEFINES ALPHA_TEST)
+# An outlined transparent draw's object ID alone, laid over the opaque surfaces' after the prepass
+# (Renderer::RecordDepthPrepass): the prepass's vertex stage, and its fragment stage with OBJECT_ID.
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/mesh.vert OUTPUT shaders/object_id.vert DEFINES DEPTH_PREPASS)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/depth_prepass.frag OUTPUT shaders/object_id.frag DEFINES OBJECT_ID)
 # The meshlets' mesh stage, under each meshlet program's name with its vertex stage's variant
 # (meshlet.mesh); the task stage, meshlet.task, is every meshlet program's.
 jettison_compile_shader_variant(jettison_assets

@@ -15,9 +15,8 @@
 #include "constants.glsl"
 #include "view.glsl"
 
-// The depth target's stencil bits the post passes test: Render::kStencilOutlined and
-// kStencilUnprocessed (render/PostProcess.h).
-const uint kStencilOutlined = 2u;
+// The depth target's stencil bit a post pass reads: Render::kStencilUnprocessed
+// (render/PostProcess.h).
 const uint kStencilUnprocessed = 4u;
 
 // McGuire's Alchemy estimator as Scalable Ambient Obscurance has it (2011, 2012): each sample Q of the

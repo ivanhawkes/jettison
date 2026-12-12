@@ -68,7 +68,8 @@ The transparent draws are recorded last in the opaque pass's own rendering, afte
 air, for the reason the sky is ([the frame](rendering.md#the-frame)), so they are multisampled as
 the opaque surfaces are; in a frame with a refractive draw or a soft emitter in view they are a pass
 of their own after it ([refraction](#refraction), [particles](#particles)). They test the opaque depth and write none. They draw both
-faces, so a canopy is seen from inside. They cast no shadow and are not in the depth prepass.
+faces, so a canopy is seen from inside. They cast no shadow and are not in the depth prepass, but
+for an outlined one's object ID ([outlines](#outlines)).
 
 **Transmissive blending.** Each transparent fragment writes two colours: the light it adds, *A*, and
 what it lets through, *T*, by colour. Dual-source blending (the device's `dualSrcBlend`, which the
@@ -352,16 +353,17 @@ A game outlines what the player selects or targets. An `OutlineComponent` outlin
 mesh under it as one shape. Both styles are measured in pixels, so they read at any distance:
 
 - **Selected:** a line one pixel wide just outside the shape. A pixel gets it if it is not outlined
-  but has an outlined neighbour, by the stencil. Its colour is the outline named by that neighbour's
-  object ID.
+  but has an outlined neighbour, by their object IDs. Its colour is the outline named by that
+  neighbour's ID.
 - **Targeted:** a soft glow that fades as a square over its `width`, up to 24 pixels
   (`kMaxOutlineWidth`). It is found by Rong and Tan's jump flood (2006). The targeted shapes' pixels
   are *seeds*. Five steps, with strides from 16 down to 1 pixel, give every pixel within 31 pixels
   its nearest seed. So the glow's 24 pixels fall well inside the flood's reach.
 
 One pass draws both over the frame: the line covers what is there, the glow adds to it. It tests the
-stencil, so the hardware skips the outlined shapes themselves, the cockpit and the unprocessed
-pixels.
+stencil, so the hardware skips the outlined shapes' opaque pixels, the cockpit and the unprocessed
+pixels; a transparent part's pixels, whose stencil is the surface's behind them, it leaves by their
+ID.
 
 **Object IDs.** The depth prepass writes each pixel's object ID; no material program has to know of
 it. The ID packs the draw's index plus one in its low 16 bits and the outline's index plus one in
@@ -369,6 +371,13 @@ the 8 bits above (`Render::ObjectId`). So a frame tells apart up to 65,535 draws
 and 255 outlines (`kMaxOutlines`); past those, the ID is 0, as the sky's is. The ID is stored as a
 whole number in a float target, because a device need not support multisampled integer targets and
 lavapipe has none.
+
+A transparent part of an outlined shape, such as a canopy, is not in the depth, so after the opaque
+surfaces the prepass lays its ID over theirs where it is in front of them, in a rendering of the IDs
+alone (the `object_id` program), furthest first, so the outline runs round it too. It writes no
+depth and no normal, which ambient occlusion reads of the opaque surfaces. A rendering of its own,
+since on lavapipe a pipeline that kept the normals, by its write mask or its blend, lost its ID
+writes as well. The `canopy` [reference frame](build-and-gates.md#reference-frames) holds it.
 
 The shell outlines what the player picks (`Application::MarkScene`). It is selected by default, and
 targeted when the game's `PickIn` says it is targeting (`app/Game.h`). The cockpit and unprocessed
@@ -650,8 +659,9 @@ The effects' [arguments](app-shell.md#the-command-line) and [console
 lines](app-shell.md#the-console) are the app shell's. The test content has a bench for each half,
 `scene/effects.yaml` (glass, plume, smoke, sparks) and `scene/post.yaml` (occlusion, both outline
 styles, an unprocessed panel, a blinking beacon), which the `effects`, `post` and `graded`
-[reference frames](build-and-gates.md#reference-frames) hold, and `scene/particles.yaml` (sorted
-smoke, soft and hard mist), which the `particles` frame holds.
+[reference frames](build-and-gates.md#reference-frames) hold, `scene/particles.yaml` (sorted
+smoke, soft and hard mist), which the `particles` frame holds, and `scene/canopy.yaml` (a glass
+canopy in each outline style's shape), which the `canopy` frame holds.
 
 ## Limits and open work
 
@@ -663,8 +673,8 @@ smoke, soft and hard mist), which the `particles` frame holds.
   volume is not bent again on its way out, and its thickness is the material's in metres, which a
   transform that scales the model does not scale; a local light lets through from where the surface
   is, not from where the light leaves the volume: [refraction](#refraction).
-- A transparent part of an outlined shape is not outlined; no pick from the object IDs; the UI is
-  not under a mask; ambient occlusion has no cheaper half-size mode: [J25](kanban/02-in-progress/rendering/p4-ft-j25-the-post-chains-leftovers.md).
+- No pick from the object IDs; the UI is not under a mask; ambient occlusion has no cheaper
+  half-size mode: [J25](kanban/02-in-progress/rendering/p4-ft-j25-the-post-chains-leftovers.md).
 - Depth of field's near field is found by probes, so a thin near surface between them does not
   spread, and its fringe below a quarter's cover is faint; a transparent draw is blurred as the
   opaque surface behind it is, whose depth it has; bloom is taken from the frame before its blur:

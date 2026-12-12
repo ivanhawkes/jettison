@@ -30,6 +30,10 @@ particles --scene $CONTENT/scene/particles.yaml --after-frames 60
 # crate's amber line and the targeted pod's red glow, two lamp panels, the right one left alone by
 # bloom, and the beacon at the bright half of its blink, lighting the wall below it.
 post --scene $CONTENT/scene/post.yaml --after-frames 120 --ambient-occlusion
+# The canopies' bench (scene/canopy.yaml, J25): two pods, each with a clear glass canopy, which is
+# not in the depth; the left pod's amber line runs round its canopy, and the right pod's red glow
+# surrounds its canopy without covering it.
+canopy --scene $CONTENT/scene/canopy.yaml
 # The orbit scene as it opens, graded by the cold-light table: the shadows towards teal and the lit
 # planet towards amber, a little more contrast and a little less colour than orbit.png.
 graded --scene $CONTENT/scene/orbit.yaml --run grade|cold-light

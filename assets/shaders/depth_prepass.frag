@@ -18,6 +18,7 @@
 // shape. Its multisampled targets are read at sample zero, as the depth is, rather than resolved.
 // Built with ALPHA_TEST as depth_prepass_masked, for an alpha-tested material: its alpha is its
 // coverage of the samples, as the opaque pass's is, so both cover the same ones (alpha_test.glsl).
+// Built with OBJECT_ID as object_id, for an outlined transparent draw: its ID alone, the one target.
 layout(location = 2) in vec3 fragViewNormal;
 layout(location = 1) flat in uint fragObject;
 #ifdef ALPHA_TEST
@@ -27,14 +28,22 @@ layout(location = 0) in vec4 fragColor;
 // (fade_in.glsl).
 layout(location = 14) flat in vec2 fragFade;
 
-// A2B10G10R10: the unit normal from [-1, 1] to [0, 1].
-layout(location = 0) out vec4 outNormal;
 // A float that holds the ID as a whole number, exact to 2^24: a device need not have multisampled
 // integer targets, and lavapipe does not.
+#ifdef OBJECT_ID
+layout(location = 0) out float outObject;
+#else
+// A2B10G10R10: the unit normal from [-1, 1] to [0, 1].
+layout(location = 0) out vec4 outNormal;
 layout(location = 1) out float outObject;
+#endif
 
 void main()
 {
+	outObject = float(fragObject);
+	if (FadedOut(fragFade))
+		discard;
+#ifndef OBJECT_ID
 	vec3 normal = normalize(fragViewNormal);
 	// Facing the camera, as the shading bends it: a back face seen through a gap is still a surface.
 	if (!gl_FrontFacing)
@@ -46,7 +55,5 @@ void main()
 	    fragColor);
 #endif
 	outNormal = vec4(normal * 0.5 + 0.5, coverage);
-	outObject = float(fragObject);
-	if (FadedOut(fragFade))
-		discard;
+#endif
 }

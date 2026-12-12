@@ -35,7 +35,8 @@ struct BatchKey
 	const void *material{};
 
 	// The stencil bits its draws write (render/PostProcess.h), which are the draw's reference, so
-	// draws that differ in them are not one draw; the passes that write none pass 0.
+	// draws that differ in them are not one draw; the passes that write none pass 0, but for a
+	// transparent draw's outlined bit, which marks its object ID for the depth prepass.
 	std::uint8_t stencil{0};
 	BatchPrimitives primitives{BatchPrimitives::All};
 

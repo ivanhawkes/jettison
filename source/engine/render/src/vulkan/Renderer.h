@@ -10,6 +10,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -669,7 +670,7 @@ class Renderer : private GradeTables
 	// (MaterialBinding's prepassPipeline, meshletPrepassPipeline and shadowPipeline); culled against
 	// the view given (frame.glsl's meshletViews), view 0 the camera's.
 	void RecordDepthBatches(
-	    VkCommandBuffer commandBuffer, const std::vector<DrawBatch> &batches, std::uint32_t cascade,
+	    VkCommandBuffer commandBuffer, std::span<const DrawBatch> batches, std::uint32_t cascade,
 	    VkPipeline indexed, VkPipeline meshlets, std::uint32_t view) const;
 
 	// A meshlet batch's primitive: the task stage over its meshlets, a row of the dispatch for each of
@@ -908,6 +909,11 @@ class Renderer : private GradeTables
 	// Their meshlet variants, where the path is on.
 	PipelineRef m_meshletShadowPipeline;
 	PipelineRef m_meshletPrepassPipeline;
+
+	// An outlined transparent draw's object ID in the prepass: culled as its own pass culls it, and
+	// both faces for a double-sided material.
+	PipelineRef m_outlinedTransparentPipeline;
+	PipelineRef m_outlinedBothFacesPipeline;
 	PipelineRef m_particleStepPipeline;
 	PipelineRef m_particleSortPipeline;
 	PipelineRef m_particlePipeline;
