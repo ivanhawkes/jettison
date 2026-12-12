@@ -374,6 +374,13 @@ one below, a [patch](#patch) changes only the fields it names, and a new path ad
 a scene layers the same way, a stylesheet's patch is appended to it, and string tables merge key by
 key. See [Files, packs and mods](files-and-mods.md).
 
+### Link
+
+Two named places joined both ways while the world runs (`Transit::Link`): a ferry route opened
+mid-game, a bridge, a pair of teleporters a player sets down. A link is an entity, so it is saved,
+hashed and replayed with the world, and the routes over the links are found again from them. See
+[Transit](transit.md#links).
+
 ### Local frame
 
 The frame of reference of one named body inside a [frame](#frame-coordinates), such as a platform or

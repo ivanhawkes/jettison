@@ -4,13 +4,14 @@ Transit is travel that physics does not carry: a lift's car up its shaft, a trai
 a door between two levels, a teleporter, a car park's bay that one car holds at a time. The
 `transit` module gives any game these as neutral parts and knows nothing of the game's setting.
 Manifest's cruises, jump lanes and stargates are built on it ([in Manifest](#in-manifest)). It
-offers three parts, each usable on its own:
+offers four parts, each usable on its own:
 
 | Part | What it is for | Header |
 | --- | --- | --- |
 | [Passage](glossary.md#passage) | An entity taken out of physics and moved along a way the game gives, then put back at rest | `transit/Passage.h`, `transit/Path.h` |
 | [Portal](glossary.md#portal) | An entity out of its frame for a set time, then out at a named exit in any frame | `transit/Portal.h` |
 | [Slot](glossary.md#slot) | Something one entity holds at a time, with others queued first come first | `transit/Slot.h` |
+| [Link](glossary.md#link) | Two places joined while the world runs, saved with it, and the routes over them | `transit/Link.h` |
 
 A [motion profile](glossary.md#motion-profile) (`transit/Profile.h`) says how fast a passage
 covers its way; alone, it prices a journey or shows its time.
@@ -134,6 +135,29 @@ A **gated portal** is a slot with a sensor body. Its holder touching the sensor 
 other body that begins to touch it passes, unsent. `Crossed` looks only at the slots it is given
 whose body is a sensor, so a bay with a solid kerb sends and passes nothing. What "going through" does is the game's,
 usually `Portals::Enter`.
+
+### Links
+
+A [link](glossary.md#link) (`Transit::Link`) joins two named places (`Transit::Place`, a frame
+and a name, as a portal's exit is named) both ways, and takes a number of seconds to cross. It is a
+component on an entity of its own, so it is the world's state, not a definition: a game joins one
+while the world runs, from its own command or system, and the save, the state hash and a replay
+carry it with everything else. Destroying the entity removes it. A trip already under way names its
+exit, not its link, so joining or removing a link leaves it as it was.
+
+| Call | Does |
+| --- | --- |
+| `Join(registry, link)` | Makes the link's entity and returns it. It refuses (`std::invalid_argument`, changing nothing) an end in no frame or of no name, ends the same, seconds negative or not finite, and an end that already ends a link, so a place leads to one other |
+| `Through(registry, place)` | The link the place is an end of, as a `Hop` from it to the other end; none if it ends none |
+| `FindRoute(registry, from, to, crossing)` | The quickest `Route` (its `hops` and `seconds`), or none if no links join the two frames |
+
+`FindRoute`'s graph is the places: each link joins its ends at its seconds, and within a frame
+every place leads to every other at the game's `CrossingCost` (none without one; a place with no
+name is the frame as a whole, free to cross from or to). A link within one frame is taken where it
+is no slower than crossing. It is built from the links as the registry has them, in entity order,
+and searched by `Ai::FindPath`, so the route is computed again from the state at each call and is
+the same in every run and after a load: of two routes as quick, the one through the link joined
+first.
 
 ## How it works
 
@@ -261,6 +285,13 @@ and an exception there leaves the step part-way, so, as `Passages` and `Portals`
 game for a trip's exit or carrier as the trip begins and as a save holding it loads
 (`Sim::SimWorld::AddLoadCheck`), and refuses one the game does not have then.
 
+**An arrival through no exit.** An entity can leave its frame with no trip of transit's (`Depart`),
+held in no frame for as long as the game's own journey takes, across saves, with no step bringing
+it out; the game then brings it out where it chooses with `ComeOut`, given an `Exit` it makes
+itself: any place in any frame, with a local frame and how far ahead. The arrival comes out clear
+of what is there and at rest, as through a portal. Nothing names the place, and no `Locate` or load
+check is asked of it.
+
 ## Using it
 
 The module's suite is the reference consumer: a building with a lift, a harbour with a moving
@@ -387,14 +418,40 @@ for (const entt::entity slot : slots)
 (The test also logs each result.) Its quiet returns the current step while a booth is held, since
 a holder may touch the barrier in any step, and `NextLapse` otherwise.
 
-### In Manifest
+#### A ferry route opened mid-game
+
+From `source/engine/transit/tests/LinkTests.cpp`. The game registers `Transit::Link` and joins a
+link as the world runs; a car then takes it through a portal to the link's far end:
+
+```cpp
+world.RegisterComponent<Transit::Link>();
+const entt::entity ferry = Transit::Join(registry, {kStreet, kSlipway, 2.0});
+
+const std::optional<Transit::Hop> hop = Transit::Through(registry, kStreet);
+fixture.portals.Enter(
+    fixture.world, car, hop->from.name, hop->to.frame, hop->to.name,
+    registry.get<Transit::Link>(hop->link).seconds);
+```
+
+With a causeway joined later from the harbour's pier to an island, `FindRoute` from the building to
+the island takes both links, crossing the harbour between them at the game's cost:
+
+```cpp
+const std::optional<Transit::Route> route =
+    Transit::FindRoute(registry, {kBuilding, ""}, {kIsland, ""}, AcrossTheHarbour);
+```
+
+## In Manifest
 
 Manifest's cruise is a passage on a ship's motion profile, built from the parts with its own
 component; its jump lanes are portals, also built from the parts; and its stargates are gated
 portals whose clearance is a slot, with components derived from `Transit::Slot` and
 `Transit::Claim` ([cruising](../../manifest/docs/space.md#cruising),
 [jumps](../../manifest/docs/space.md#jumps),
-[gates](../../manifest/docs/space.md#gates)).
+[gates](../../manifest/docs/space.md#gates)). Its stargate expeditions
+([L09](../../manifest/docs/kanban/01-to-do/space/p2-ft-l09-stargate-expedition-rules.md)) are to
+join a gate pair's lane as a link once both gates are ready, and to bring an expedition's carrier
+out where no lane ends with `ComeOut`.
 
 ## Limits and open work
 
@@ -410,6 +467,10 @@ portals whose clearance is a slot, with components derived from `Transit::Slot` 
 - `Passages::Begin` and `Portals::Enter` are called on the object `Attach` returns, which holds
   the game's `Locate`; a load refuses a save whose trip names an exit or carrier the game does
   not have, or a carrier with no `Locate`.
+- A link is removed only by destroying its entity; nothing refuses removing one a trip is bound
+  through, which names its exit and arrives as it would have.
+- `FindRoute` builds its graph at each call, with a crossing between every two places of a frame:
+  for the tens of places a game links, not thousands.
 - No card is open for transit.
 
 ## Decisions
@@ -430,10 +491,13 @@ The settled choices are in [decisions](decisions.md#transit).
   `GiveUpDestination`, `Occupant`, `Occupants`, `ClearPlace`.
 - `transit/Portal.h`: `Exit`, `InPortal`, `PortalLeft`, `Portals`, `Depart`, `Arriving`,
   `NextArrival`, `ComeOut`.
+- `transit/Link.h`: `Place`, `Link`, `Join`, `Hop`, `Through`, `CrossingCost`, `Route`,
+  `FindRoute`.
 - `transit/Slot.h`: `Slot`, `Claim`, `Free`, `Hold`, `Wait`, `GiveUp`, `DropGone`,
   `Lapse`, `Serve`, `NextLapse`, `Crossings`, `Crossed`.
 - `transit/Types.h`: `RegisterTypes`, which registers every type above with Reflect, all fields
   saved. `Passages::Attach` and `Portals::Attach` call it.
 - Tests: `source/engine/transit/tests` (the `transit` suite).
 - History: the module came out of the space extraction, 2026-11-22; end speeds and the drift,
-  2026-11-28, for Manifest's L37 ([J89](kanban/03-done/simulation/p2-ft-j89-a-motion-profile-with-end-speeds.md))
+  2026-11-28, for Manifest's L37 ([J89](kanban/03-done/simulation/p2-ft-j89-a-motion-profile-with-end-speeds.md));
+  links and an arrival through no exit, 2026-12-12, for Manifest's L09 ([J114](kanban/03-done/simulation/p2-ft-j114-links-joined-while-the-world-runs.md))

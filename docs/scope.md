@@ -103,6 +103,7 @@ How: [transit](transit.md).
 | [Portals](glossary.md#portal) | In | An entity leaves its frame for a time and comes out at a named exit: a door, a teleporter |
 | [Slots](glossary.md#slot) | In | One holder at a time and a first-come queue: a bay, a lane, a gated portal |
 | [Motion profiles](glossary.md#motion-profile) | In | Acceleration-limited travel times, so a game can price a journey |
+| [Links](glossary.md#link) | In | Two places joined while the world runs, saved with it, and the quickest route over them: a ferry route, a bridge |
 | Jump lanes, cruise, stargates | Manifest | Manifest's space travel, built on passages, portals and slots |
 
 ## Docks

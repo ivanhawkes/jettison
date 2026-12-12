@@ -2,6 +2,7 @@
 
 #include <jettison/physics/Components.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/transit/Link.h>
 #include <jettison/transit/Passage.h>
 #include <jettison/transit/Portal.h>
 #include <jettison/transit/Profile.h>
@@ -48,6 +49,13 @@ void RegisterTypes()
 		RegisterType<Claim>("Transit.Claim")
 		    .Field<&Claim::slot>("slot", Attribute::Saved)
 		    .Field<&Claim::held>("held", Attribute::Saved);
+		RegisterType<Place>("Transit.Place")
+		    .Field<&Place::frame>("frame", Attribute::Saved)
+		    .Field<&Place::name>("name", Attribute::Saved);
+		RegisterType<Link>("Transit.Link")
+		    .Field<&Link::a>("a", Attribute::Saved)
+		    .Field<&Link::b>("b", Attribute::Saved)
+		    .Field<&Link::seconds>("seconds", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;

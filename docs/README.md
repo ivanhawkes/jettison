@@ -25,7 +25,7 @@ its limits and the backlog items that would lift them.
 | [Scenes](scene.md) | Scene files, layers, proxies of the simulation, camera rigs and the spatial index (`scene`, `spatial`) |
 | [Coordinate frames and units](coordinates.md) | Units, frames and local frames, render space, reversed-Z depth and precision |
 | [Physics](physics.md) | Jolt bodies and shapes, frames and rails, gravity, the flight model, contacts, casts and picking (`physics`) |
-| [Transit](transit.md) | Travel outside physics: passages, motion profiles, portals and slots (`transit`) |
+| [Transit](transit.md) | Travel outside physics: passages, motion profiles, portals, slots and links (`transit`) |
 | [Docks](docks.md) | Platforms, berths and vehicles: asking for a berth, the way in, the clamp and leaving (`dock`) |
 | [AI](ai.md) | Pathfinding, courses, steering, utility AI, behaviour trees and the helm (`ai`) |
 | [Persistence](persistence.md) | Reflection, archives, save games, format versions and migrations, durable writes, settings (`reflect`, `serialise`) |

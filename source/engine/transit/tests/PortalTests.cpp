@@ -15,6 +15,7 @@
 
 #include <glm/geometric.hpp>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
@@ -248,4 +249,47 @@ TEST_CASE("Portal: the step before an arrival's is the one whose end it is, and 
 	CHECK(Transit::StepBefore(10) == 9);
 	CHECK(Transit::StepBefore(1) == 0);
 	CHECK(Transit::StepBefore(0) == 0);
+}
+
+
+TEST_CASE(
+    "Portal: one held out of every frame for as long as the game likes comes out where no exit is")
+{
+	Fixture fixture;
+	entt::registry &registry = fixture.world.Registry();
+	const entt::entity car = fixture.Car({0.0, 0.0, 0.0}, Physics::BodyKind::Dynamic);
+	fixture.world.Step();
+
+	// Out of its frame with no trip, as a game's own journey takes it: no step brings it out.
+	Transit::Depart(registry, car);
+	for (int step = 0; step < 600; ++step)
+		fixture.world.Step();
+	CHECK(fixture.physics.BodyCount() == 0);
+
+	Fixture loaded;
+	loaded.world.Load(fixture.world.Save());
+	entt::registry &world = loaded.world.Registry();
+	CHECK(world.get<Sim::InFrame>(car).frame == Sim::kNoFrame);
+
+	// Where the game puts it, in a frame no exit of which it came through, beside a car parked there.
+	const Sim::Transform landing{{50.0, 0.0, 0.0}, Transit::Facing({1.0, 0.0, 0.0})};
+	const double out = loaded.physics.ShapeRadius("car") + Transit::kArrivalClearance;
+	const entt::entity parked = TransitTests::Car(
+	    world, kHarbour, landing.position + glm::dvec3{out, 0.0, 0.0}, Physics::BodyKind::Static);
+	loaded.world.Step();
+	const std::array<entt::entity, 1> arriving{car};
+	const std::array<std::uint64_t, 1> frames{kHarbour};
+	std::array<Transit::Exit, 1> exits{Transit::Exit{landing, "", 0.0}};
+	Transit::ComeOut(world, loaded.physics, arriving, frames, exits, Transit::kArrivalClearance);
+
+	CHECK(world.get<Sim::InFrame>(car).frame == kHarbour);
+	CHECK(world.get<Physics::LocalFrame>(car).body.empty());
+	CHECK(glm::length(world.get<Physics::Velocity>(car).linear) == 0.0);
+	const double apart = 2.0 * loaded.physics.ShapeRadius("car") + Transit::kArrivalClearance - 1.0e-9;
+	CHECK(
+	    glm::distance(
+	        world.get<Sim::Transform>(car).position, world.get<Sim::Transform>(parked).position) >=
+	    apart);
+	loaded.world.Step();
+	CHECK(loaded.physics.BodyCount(kHarbour) == 2);
 }
