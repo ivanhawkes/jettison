@@ -1,7 +1,6 @@
 #include "vulkan/TextureUpload.h"
 
 #include <cstdint>
-#include <exception>
 #include <stdexcept>
 #include <utility>
 #include <vector>

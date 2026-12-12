@@ -1,13 +1,11 @@
 #include "vulkan/DeviceChoice.h"
 
-#include <algorithm>
 #include <array>
 #include <format>
 #include <fstream>
 #include <string>
 #include <system_error>
 #include <tuple>
-#include <utility>
 
 #include <jettison/core/Text.h>
 
