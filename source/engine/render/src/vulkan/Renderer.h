@@ -472,8 +472,10 @@ class Renderer : private GradeTables
 		kPostFloodFromSecond,
 		kPostOutlines,
 		kPostDepthOfField,
+		// The output pass's, one for each frame in flight: a grade table replaced is named in a frame's
+		// own set while the frame before still reads the old one from its set.
 		kPostOutput,
-		kPostSetCount
+		kPostSetCount = kPostOutput + kFramesInFlight
 	};
 
 	struct Targets
@@ -563,13 +565,20 @@ class Renderer : private GradeTables
 	// what of them the output pass shows (GradeBlend). seconds is the frame's time.
 	void UpdateGrade(const entt::registry &sceneRegistry, double seconds);
 
-	// The output pass's grade tables: a table uploaded, which waits for the queue, so no submission in
-	// flight reads a table destroyed or a set rewritten.
+	// The output pass's grade tables: a table staged, which the next frame recorded copies in, and the
+	// one it replaces retired until no frame in flight reads it. Nothing waits for the queue.
 	void Replace(const ColourLut &lut, std::string_view name, bool keepAsFrom) override;
 
 	void ReplaceSequence(const ColourLut &lut, std::string_view name) override;
 
-	void WriteGradeSet();
+	struct GradeTable;
+
+	GradeTable StageGradeTable(const ColourLut &lut, std::string_view name);
+
+	void RetireGradeTable(GradeTable table);
+
+	// The grade tables named in the output set of a frame slot, after the slot's fence.
+	void WriteGradeSet(std::uint32_t slot);
 
 	// False when the window was asked to close while minimized, the swapchain and targets left as
 	// they were for the frame loop to leave (Swapchain::Recreate).
@@ -800,6 +809,30 @@ class Renderer : private GradeTables
 	GradeTable m_gradeTo;
 	GradeTable m_gradeSequence;
 	GradeBlend m_grade;
+
+	// The tables staged since the last frame was recorded, which the next one copies in.
+	struct StagedGrade
+	{
+		VkImage image{VK_NULL_HANDLE};
+		std::uint32_t size{0};
+		Buffer staging;
+	};
+
+	std::vector<StagedGrade> m_stagedGrades;
+
+	// A table replaced, or a staging buffer copied from, on the frame it was let go: a frame in flight
+	// may still read it, so it is freed once that frame is done.
+	struct RetiredGrade
+	{
+		std::uint64_t frame{0};
+		GradeTable table;
+		Buffer staging;
+	};
+
+	std::vector<RetiredGrade> m_retiredGrades;
+
+	// A slot's output set names tables replaced since its frame last ran.
+	std::array<bool, kFramesInFlight> m_gradeSetStale{};
 
 	// The table the scene names.
 	std::string m_gradePath;

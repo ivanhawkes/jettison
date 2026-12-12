@@ -1,11 +1,46 @@
 #include "GradeBlend.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <utility>
 
-#include <jettison/render/ColourGrade.h>
+#include <glm/glm.hpp>
 
 namespace Jettison::Render
 {
+namespace
+{
+// What the output pass shows over a blend, as one table at the finer of the two tables' sizes, each
+// entry the blend of its colour (BlendGrades). Where the two have that size it is exact: the shader's
+// mix of two tables sampled on one grid, and of the colour itself, which is linear, is the trilinear
+// sample of the mixed entries. A coarser table is resampled, to within its interpolation's error.
+ColourLut BakeBlend(
+    const ColourLut &from, float fromStrength, const ColourLut &to, float toStrength, float mix)
+{
+	ColourLut baked;
+	baked.size = std::max({from.size, to.size, kMinLutSize});
+	baked.title = "blend";
+	const auto last = static_cast<float>(baked.size - 1);
+	baked.values.reserve(std::size_t{baked.size} * baked.size * baked.size);
+	for (std::uint32_t blue = 0; blue < baked.size; ++blue)
+		for (std::uint32_t green = 0; green < baked.size; ++green)
+			for (std::uint32_t red = 0; red < baked.size; ++red)
+				baked.values.push_back(BlendGrades(
+				    from, fromStrength, to, toStrength, mix, glm::vec3{red, green, blue} / last));
+	return baked;
+}
+} // namespace
+
+
+void GradeBlend::Show(GradeTables &tables, ColourLut lut, std::string_view name, bool keepAsFrom)
+{
+	tables.Replace(lut, name, keepAsFrom);
+	if (keepAsFrom)
+		m_fromLut = std::move(m_toLut);
+	m_toLut = std::move(lut);
+}
+
+
 void GradeBlend::SceneTableChanged()
 {
 	m_sceneRevision = 0;
@@ -68,12 +103,19 @@ bool GradeBlend::Update(
 		}
 		else
 		{
-			tables.Replace(
-			    scene.pLut != nullptr ? *scene.pLut : IdentityLut(kMinLutSize), scene.name, true);
-
-			// shortcut: a grade changed again mid-blend blends from the one it was heading to, so the
-			// blend before it is cut short; upgrade with a third table if a game changes it that fast.
-			m_fromStrength = Strength();
+			// Mid-blend between two tables, what was shown is baked into one, which is blended from.
+			if (m_mix < 1.0f && !m_strengthFade)
+			{
+				Show(
+				    tables, BakeBlend(m_fromLut, m_fromStrength, m_toLut, m_strength, m_mix), "blend",
+				    false);
+				m_fromStrength = 1.0f;
+			}
+			else
+				m_fromStrength = Strength();
+			Show(
+			    tables, scene.pLut != nullptr ? *scene.pLut : IdentityLut(kMinLutSize), scene.name,
+			    true);
 			m_strengthFade = false;
 		}
 		m_mix = 0.0f;
@@ -83,7 +125,7 @@ bool GradeBlend::Update(
 	else
 	{
 		if (upload)
-			tables.Replace(*scene.pLut, scene.name, false);
+			Show(tables, *scene.pLut, scene.name, false);
 		if (changed)
 		{
 			m_fromStrength = 0.0f;

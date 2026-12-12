@@ -15,26 +15,35 @@ namespace Jettison::Render
 namespace
 {
 // The staging buffer's regions copied into the image, its levels from undefined to transfer and then
-// to sampled by the fragment stage, in one submission waited on.
+// to sampled by the fragment stage.
+void RecordCopyToImage(
+    VkCommandBuffer commandBuffer, const Buffer &staging, VkImage image, uint32_t levels,
+    const std::vector<VkBufferImageCopy> &regions)
+{
+	RecordImageBarrier(
+	    commandBuffer, image, {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1}, VK_IMAGE_LAYOUT_UNDEFINED,
+	    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+	    VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+
+	vkCmdCopyBufferToImage(
+	    commandBuffer, staging.handle, image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+	    static_cast<uint32_t>(regions.size()), regions.data());
+
+	RecordImageBarrier(
+	    commandBuffer, image, {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1},
+	    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+	    VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+	    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+}
+
+
+// As RecordCopyToImage, in one submission waited on.
 void CopyToImage(
     DeviceContext &deviceContext, const Buffer &staging, const Image &image, uint32_t levels,
     const std::vector<VkBufferImageCopy> &regions)
 {
 	Owned<VkCommandBuffer> commandBuffer = deviceContext.BeginSingleTimeCommands();
-	RecordImageBarrier(
-	    commandBuffer, image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1},
-	    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_NONE,
-	    VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-
-	vkCmdCopyBufferToImage(
-	    commandBuffer, staging.handle, image.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-	    static_cast<uint32_t>(regions.size()), regions.data());
-
-	RecordImageBarrier(
-	    commandBuffer, image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1},
-	    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-	    VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-	    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+	RecordCopyToImage(commandBuffer, staging, image.handle, levels, regions);
 
 	// Waits for the queue, so the staging buffer is free to go after it.
 	deviceContext.EndSingleTimeCommands(std::move(commandBuffer));
@@ -99,7 +108,7 @@ void UploadTexture(
 }
 
 
-void UploadGrade(
+Buffer StageGrade(
     DeviceContext &deviceContext, const ColourLut &lut, const std::string &name, Image &image,
     Owned<VkImageView> &view)
 {
@@ -118,10 +127,6 @@ void UploadGrade(
 		deviceContext.WriteBuffer(staging, texels.data(), bytes);
 		image = deviceContext.CreateVolumeImage(
 		    lut.size, kFormat, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, name);
-		VkBufferImageCopy region{};
-		region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-		region.imageExtent = {lut.size, lut.size, lut.size};
-		CopyToImage(deviceContext, staging, image, 1, {region});
 		view = deviceContext.CreateImageView(
 		    image.handle, kFormat, VK_IMAGE_VIEW_TYPE_3D, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1});
 		deviceContext.SetDebugName(view, name + "-view");
@@ -132,5 +137,16 @@ void UploadGrade(
 		image = {};
 		throw;
 	}
+	return staging;
+}
+
+
+void RecordGradeCopy(
+    VkCommandBuffer commandBuffer, const Buffer &staging, VkImage image, std::uint32_t size)
+{
+	VkBufferImageCopy region{};
+	region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+	region.imageExtent = {size, size, size};
+	RecordCopyToImage(commandBuffer, staging, image, 1, {region});
 }
 } // namespace Jettison::Render

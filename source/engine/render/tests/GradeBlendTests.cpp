@@ -1,5 +1,7 @@
 #include <doctest/doctest.h>
 
+#include <glm/glm.hpp>
+
 #include <optional>
 #include <string>
 #include <string_view>
@@ -12,20 +14,33 @@ using namespace Jettison::Render;
 
 namespace
 {
-// The output pass's tables by the names they were given, and how many were uploaded.
+// The output pass's tables by the names they were given, with their entries, and how many were
+// uploaded.
 struct NamedTables : GradeTables
 {
 	std::string from{"identity"};
 	std::string to{"identity"};
 	std::string sequence{"identity"};
+	ColourLut fromLut = IdentityLut(kMinLutSize);
+	ColourLut toLut = IdentityLut(kMinLutSize);
 	int uploads{0};
 
-	void Replace(const ColourLut & /*lut*/, std::string_view name, bool keepAsFrom) override
+	void Replace(const ColourLut &lut, std::string_view name, bool keepAsFrom) override
 	{
 		if (keepAsFrom)
+		{
 			from = to;
+			fromLut = toLut;
+		}
 		to = name;
+		toLut = lut;
 		++uploads;
+	}
+
+	// A colour as the output pass shows the scene's grade.
+	glm::vec3 Shown(const GradeBlend &grade, glm::vec3 colour) const
+	{
+		return BlendGrades(fromLut, grade.FromStrength(), toLut, grade.Strength(), grade.Mix(), colour);
 	}
 
 	void ReplaceSequence(const ColourLut & /*lut*/, std::string_view name) override
@@ -41,6 +56,16 @@ const ColourLut kTable = IdentityLut(kMinLutSize);
 GradeOffer Ready(std::string_view name, float strength)
 {
 	return {&kTable, name, 1, false, strength};
+}
+
+
+// A table that grades every colour to one.
+ColourLut Flat(std::uint32_t size, glm::vec3 colour)
+{
+	ColourLut lut = IdentityLut(size);
+	for (glm::vec3 &value : lut.values)
+		value = colour;
+	return lut;
 }
 
 
@@ -213,4 +238,51 @@ TEST_CASE("Colour grade: a change of strength alone fades the table shown, and u
 	CHECK(grade.Mix() == 1.0f);
 	CHECK(tables.uploads == uploads);
 	CHECK(tables.to == "scene");
+}
+
+TEST_CASE("Colour grade: a grade changed again mid-blend blends on from what was shown")
+{
+	const ColourLut red = Flat(2, {1.0f, 0.0f, 0.0f});
+	const ColourLut green = Flat(2, {0.0f, 1.0f, 0.0f});
+	const ColourLut blue = Flat(3, {0.0f, 0.0f, 1.0f});
+	const auto offer = [](const ColourLut &lut, std::string_view name, float strength)
+	{ return GradeOffer{&lut, name, 1, false, strength}; };
+
+	GradeBlend grade;
+	NamedTables tables;
+	grade.SceneTableChanged();
+	grade.Update(tables, offer(red, "red", 1.0f), 2.0f, {}, 0.0f, 0.0f);
+	grade.Update(tables, offer(red, "red", 1.0f), 2.0f, {}, 0.0f, 2.0f);
+	grade.SceneTableChanged();
+	grade.Update(tables, offer(green, "green", 0.5f), 2.0f, {}, 0.0f, 0.0f);
+	grade.Update(tables, offer(green, "green", 0.5f), 2.0f, {}, 0.0f, 0.5f);
+	REQUIRE(grade.Mix() == 0.25f);
+	const glm::vec3 colour{0.2f, 0.4f, 0.6f};
+	const glm::vec3 shown = tables.Shown(grade, colour);
+
+	// Three quarters red, and a quarter of green at half strength over the colour itself.
+	CHECK(shown.x == doctest::Approx(0.775f));
+	CHECK(shown.y == doctest::Approx(0.175f));
+	CHECK(shown.z == doctest::Approx(0.075f));
+
+	// Changed again, the frame shows what it did, and blends from there to the new grade.
+	grade.SceneTableChanged();
+	grade.Update(tables, offer(blue, "blue", 1.0f), 2.0f, {}, 0.0f, 0.0f);
+	CHECK(tables.from == "blend");
+	CHECK(tables.to == "blue");
+	CHECK(grade.Mix() == 0.0f);
+	for (const glm::vec3 probe : {colour, glm::vec3{0.0f}, glm::vec3{1.0f, 0.5f, 0.25f}})
+	{
+		const glm::vec3 before = BlendGrades(red, 1.0f, green, 0.5f, 0.25f, probe);
+		const glm::vec3 after = tables.Shown(grade, probe);
+		for (int channel = 0; channel < 3; ++channel)
+			CHECK(after[channel] == doctest::Approx(before[channel]));
+	}
+	grade.Update(tables, offer(blue, "blue", 1.0f), 2.0f, {}, 0.0f, 1.0f);
+	const glm::vec3 halfway = tables.Shown(grade, colour);
+	CHECK(halfway.x == doctest::Approx(0.3875f));
+	CHECK(halfway.y == doctest::Approx(0.0875f));
+	CHECK(halfway.z == doctest::Approx(0.5375f));
+	grade.Update(tables, offer(blue, "blue", 1.0f), 2.0f, {}, 0.0f, 1.0f);
+	CHECK(tables.Shown(grade, colour).z == doctest::Approx(1.0f));
 }

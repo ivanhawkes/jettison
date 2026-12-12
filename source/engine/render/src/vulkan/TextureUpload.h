@@ -2,6 +2,7 @@
 
 #include <vulkan/vulkan.h>
 
+#include <cstdint>
 #include <string>
 
 #include <jettison/render/ColourGrade.h>
@@ -24,9 +25,15 @@ void UploadTexture(
     Owned<VkImageView> &view);
 
 // A colour grade's table made a device-local 3D image of half floats, an entry a texel, and its view,
-// as UploadTexture makes a texture: waited on, so it is ready to sample when this returns, and the
-// queue is idle.
-void UploadGrade(
+// and the staging buffer returned holding its entries. Nothing is submitted: the image holds the table
+// once a command buffer with RecordGradeCopy has run, and the buffer is kept until then. Leaves image
+// and view empty when it throws.
+Buffer StageGrade(
     DeviceContext &deviceContext, const ColourLut &lut, const std::string &name, Image &image,
     Owned<VkImageView> &view);
+
+// The staged entries of a table of size entries a side copied into its image, which moves from
+// undefined to sampled by the fragment stage, ordered before every later read on the queue.
+void RecordGradeCopy(
+    VkCommandBuffer commandBuffer, const Buffer &staging, VkImage image, std::uint32_t size);
 } // namespace Jettison::Render

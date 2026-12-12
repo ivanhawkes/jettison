@@ -5,9 +5,10 @@
 #include <optional>
 #include <string_view>
 
+#include <jettison/render/ColourGrade.h>
+
 namespace Jettison::Render
 {
-struct ColourLut;
 
 // A grade as a frame has it: the scene's (Scene::ColourGradeComponent) or a sequence's.
 struct GradeOffer
@@ -44,7 +45,8 @@ class GradeTables
 // the output pass holds as the scene's "from" and "to" and as the sequence's, their strengths, and
 // the mixes between them. The scene's grade cross-fades to a change of its table or strength over its
 // blend, and a sequence's own is mixed over the scene's by the sequence's weight, the scene's going
-// on under it.
+// on under it. A change of the scene's grade mid-blend blends on from what was shown, baked into one
+// table from the two being mixed.
 class GradeBlend
 {
   public:
@@ -89,6 +91,13 @@ class GradeBlend
 	}
 
   private:
+	// The table made "to", as Replace makes it, and kept with "from", whose entries a blend cut short
+	// is baked from.
+	void Show(GradeTables &tables, ColourLut lut, std::string_view name, bool keepAsFrom);
+
+	ColourLut m_fromLut;
+	ColourLut m_toLut;
+
 	float m_fromStrength{0.0f};
 	float m_strength{0.0f};
 	float m_mix{1.0f};

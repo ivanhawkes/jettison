@@ -1241,18 +1241,22 @@ void Renderer::WritePostSets()
 			    {static_cast<PostSet>(kPostBloomUp + level), 0, m_targets.bloom[level + 1].view, true});
 	}
 	std::vector<VkDescriptorImageInfo> images(reads.size());
-	std::vector<VkWriteDescriptorSet> writes(reads.size());
+	std::vector<VkWriteDescriptorSet> writes;
 	for (std::size_t index = 0; index < reads.size(); ++index)
 	{
 		const Read &read = reads[index];
 		images[index] = {read.filtered ? m_linearSampler : m_outputSampler, read.view, read.layout};
-		VkWriteDescriptorSet &write = writes[index];
-		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		write.dstSet = m_postSets[read.set];
-		write.dstBinding = read.binding;
-		write.descriptorCount = 1;
-		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-		write.pImageInfo = &images[index];
+		const std::uint32_t sets = read.set == kPostOutput ? kFramesInFlight : 1;
+		for (std::uint32_t slot = 0; slot < sets; ++slot)
+		{
+			VkWriteDescriptorSet &write = writes.emplace_back();
+			write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+			write.dstSet = m_postSets[read.set + slot];
+			write.dstBinding = read.binding;
+			write.descriptorCount = 1;
+			write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+			write.pImageInfo = &images[index];
+		}
 	}
 	vkUpdateDescriptorSets(
 	    m_pDeviceContext->GetLogicalDevice(), static_cast<uint32_t>(writes.size()), writes.data(), 0,
@@ -1540,35 +1544,55 @@ void Renderer::UpdateGrade(const entt::registry &sceneRegistry, double seconds)
 		Core::Log(
 		    Core::Severity::Info, kRender, "Colour grade '{}': {}, {} entries a side", m_gradePath,
 		    scene.pLut->title.empty() ? "untitled" : scene.pLut->title, scene.pLut->size);
+	if (m_gradeSetStale[m_currentFrame])
+	{
+		WriteGradeSet(m_currentFrame);
+		m_gradeSetStale[m_currentFrame] = false;
+	}
 }
 
 
 void Renderer::Replace(const ColourLut &lut, std::string_view name, bool keepAsFrom)
 {
-	GradeTable table;
-	Render::UploadGrade(*m_pDeviceContext, lut, "grade:" + std::string{name}, table.image, table.view);
-
-	// The upload waited for the queue, so no submission in flight reads the grades it replaces, and
-	// the output set may name the new ones.
+	GradeTable table = StageGradeTable(lut, name);
 	if (keepAsFrom)
+	{
+		RetireGradeTable(std::move(m_gradeFrom));
 		m_gradeFrom = std::move(m_gradeTo);
+	}
+	else
+		RetireGradeTable(std::move(m_gradeTo));
 	m_gradeTo = std::move(table);
-	WriteGradeSet();
 }
 
 
 void Renderer::ReplaceSequence(const ColourLut &lut, std::string_view name)
 {
-	GradeTable table;
-	Render::UploadGrade(*m_pDeviceContext, lut, "grade:" + std::string{name}, table.image, table.view);
-
-	// After the upload's wait for the queue, as in Replace.
+	GradeTable table = StageGradeTable(lut, name);
+	RetireGradeTable(std::move(m_gradeSequence));
 	m_gradeSequence = std::move(table);
-	WriteGradeSet();
 }
 
 
-void Renderer::WriteGradeSet()
+Renderer::GradeTable Renderer::StageGradeTable(const ColourLut &lut, std::string_view name)
+{
+	GradeTable table;
+	Buffer staging = Render::StageGrade(
+	    *m_pDeviceContext, lut, "grade:" + std::string{name}, table.image, table.view);
+	m_stagedGrades.push_back({table.image.handle, lut.size, std::move(staging)});
+	m_gradeSetStale.fill(true);
+	return table;
+}
+
+
+void Renderer::RetireGradeTable(GradeTable table)
+{
+	if (table.image.handle != VK_NULL_HANDLE)
+		m_retiredGrades.push_back({m_frameNumber, std::move(table), {}});
+}
+
+
+void Renderer::WriteGradeSet(std::uint32_t slot)
 {
 	VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	const std::array<std::uint32_t, 3> bindings{
@@ -1585,7 +1609,7 @@ void Renderer::WriteGradeSet()
 			continue;
 		VkWriteDescriptorSet &write = writes.emplace_back();
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		write.dstSet = m_postSets[kPostOutput];
+		write.dstSet = m_postSets[kPostOutput + slot];
 		write.dstBinding = bindings[index];
 		write.descriptorCount = 1;
 		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -3035,7 +3059,11 @@ bool Renderer::Render(
 		vkWaitForFences(device, 1, frame.inFlight.Address(), VK_TRUE, UINT64_MAX);
 	}
 
-	// The slot's last frame is done, and with it everything retired long enough ago to free.
+	// The slot's last frame is done, and with it everything retired long enough ago to free: frames up
+	// to this one less kFramesInFlight.
+	std::erase_if(
+	    m_retiredGrades,
+	    [&](const RetiredGrade &retired) { return retired.frame + kFramesInFlight <= m_frameNumber; });
 	m_pMaterials->BeginFrame(m_frameNumber, m_materialParameters);
 	m_pModels->BeginFrame(m_frameNumber, m_currentFrame);
 	m_pProfiler->Collect(m_currentFrame);
@@ -3280,6 +3308,12 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 	m_pDeviceContext->BeginDebugLabel(commandBuffer, "frame-image-" + std::to_string(imageIndex));
 	m_pProfiler->BeginFrame(commandBuffer, m_currentFrame);
 	m_pModels->RecordUploads(commandBuffer);
+	for (StagedGrade &staged : m_stagedGrades)
+	{
+		RecordGradeCopy(commandBuffer, staged.staging, staged.image, staged.size);
+		m_retiredGrades.push_back({m_frameNumber, {}, std::move(staged.staging)});
+	}
+	m_stagedGrades.clear();
 
 	// This frame's images, in the pass list's resource order.
 	std::vector<BoundResource> bound(m_passes.ResourceCount());
@@ -4124,7 +4158,7 @@ void Renderer::RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffe
 	vkCmdBeginRendering(commandBuffer, &rendering);
 	SetViewport(commandBuffer);
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_outputPipeline);
-	const std::array<VkDescriptorSet, 2> sets{frame.frameSet, m_postSets[kPostOutput]};
+	const std::array<VkDescriptorSet, 2> sets{frame.frameSet, m_postSets[kPostOutput + m_currentFrame]};
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_postLayout, 0,
 	    static_cast<uint32_t>(sets.size()), sets.data(), 0, nullptr);

@@ -441,9 +441,11 @@ table on the CPU (`Render::SampleLut`). The device's trilinear filter samples th
 texels' centres (`LutCoordinate` in `post.glsl`), which the render suite holds to the CPU lookup.
 
 The table is a [resource](files-and-mods.md#resources), parsed on the I/O worker and uploaded as a
-3D image of half floats; a reload is uploaded over the old one. Each upload waits for the queue, so
-no frame in flight still reads the table it replaces and the output pass's descriptor set can name
-the new one at once. Until the table is in, and without one, the grade's strength is 0 and the frame
+3D image of half floats; a reload is uploaded over the old one. Nothing waits for the queue: the
+table is staged, and the next frame's command buffer copies it in before its passes. The output pass
+has a descriptor set for each frame in flight, so a frame names its new tables in its own set while
+the frame before still reads the old ones from the other, and a table replaced waits out the frames
+in flight before it is freed. Until the table is in, and without one, the grade's strength is 0 and the frame
 is shown as tonemapped. A table that fails to load is logged once as a warning.
 
 **Blending grades.** The output pass holds three tables: the scene's "from" (descriptor binding 3)
@@ -461,9 +463,11 @@ cases. A "from" strength or a weight of 0 reads no table.
   nothing: mixing two strengths of one table is that table at the mixed strength, so "to"'s strength
   moves over the blend with `t` held at 1, and the pass reads one table. The old grade keeps showing while the new table loads. A grade with no `blend`
   changes at once, and a reload of the same table is uploaded over it, never blended. A scene's
-  first grade blends from no grade, one taken away fades to none over the blend it had, and a grade
-  changed again part-way through a blend blends from the one it was heading to, which cuts the
-  first short.
+  first grade blends from no grade, and one taken away fades to none over the blend it had. A grade
+  changed again part-way through a blend between two tables blends on from what was shown: the two
+  tables' mix at that moment is baked on the CPU into one table, at the finer of their sizes, and
+  uploaded as "from" at strength 1. On one grid the bake is exact, since mixing two trilinear lookups
+  is the lookup of the mixed entries; across two sizes the coarser is resampled.
 - **A sequence's own look.** A [sequence](animation.md#sequences) may name a grade; the shell gives
   it to the renderer each frame with the sequence's weight (`IRenderer::SetSequenceGrade`). The
   table is uploaded to the sequence's binding once it is in, and from a weight above 0 it is mixed
