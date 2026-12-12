@@ -14,21 +14,23 @@
 #  BASE  What the change is measured against.
 #  AREA  An area's file name without .md, its first two characters its number (03-materials-cook).
 #
-# PI_SERVER names the model's server (default http://127.0.0.1:9931, llama.cpp's). The model and its
+# PI_REPO names the repository reviewed (default this one, Jettison; ../manifest for Manifest): the
+# rules and the review context stay this script's. PI_SERVER names the model's server (default http://127.0.0.1:9931, llama.cpp's). The model and its
 # thinking level are pi's own settings, not set here. Exit status: 0 every area
 # reviewed, 3 an area changed the tree, 4 the server stopped answering, else pi's own.
 set -uo pipefail
-cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
+scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 2
+cd "${PI_REPO:-$scripts/..}" || exit 2
 
-[ "$#" -ge 3 ] || { sed -n '2,20p' "$0"; exit 2; }
+[ "$#" -ge 3 ] || { sed -n '2,22p' "$0"; exit 2; }
 dir="$1"
 base="$(git rev-parse --verify "$2^{commit}")" || exit 2
 shift 2
 mkdir -p "$dir/scratch" "$dir/sessions"
 {
-	cat scripts/review-context.md
+	cat "$scripts/review-context.md"
 	echo
-	cat scripts/pi-review-rules.md
+	cat "$scripts/pi-review-rules.md"
 	echo
 	echo "## This review"
 	echo
