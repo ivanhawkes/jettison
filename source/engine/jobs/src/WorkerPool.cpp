@@ -367,6 +367,24 @@ void WorkerPool::ParallelFor(std::size_t count, std::size_t grain, const Body &b
 }
 
 
+void WorkerPool::Failures::Record(std::size_t item, std::exception_ptr error)
+{
+	const std::scoped_lock lock{m_mutex};
+	if (item < m_lowest.load(std::memory_order_relaxed))
+	{
+		m_lowest.store(item, std::memory_order_relaxed);
+		m_error = std::move(error);
+	}
+}
+
+
+void WorkerPool::Failures::RethrowLowest()
+{
+	if (m_error)
+		std::rethrow_exception(std::exchange(m_error, nullptr));
+}
+
+
 std::size_t WorkerPool::Threads() const
 {
 	return m_pState->threads.size();

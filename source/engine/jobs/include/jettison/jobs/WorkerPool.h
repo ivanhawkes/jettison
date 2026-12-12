@@ -1,8 +1,15 @@
 #pragma once
 
+#include <atomic>
 #include <cstddef>
+#include <exception>
 #include <functional>
+#include <limits>
 #include <memory>
+#include <mutex>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace Jettison::Jobs
 {
@@ -47,6 +54,24 @@ class WorkerPool
 	// chunks not yet started are skipped.
 	void ParallelFor(std::size_t count, std::size_t grain, const Body &body);
 
+	// Computes compute(item) for every item of [0, count), in chunks of grain, each into a slot of its
+	// own, and returns the results in item order: the same on any number of threads, so a
+	// deterministic system can share out its per-item work (docs/simulation.md, "Work over
+	// threads"). compute runs on several threads at once, so it reads only what no thread writes and
+	// writes nothing but its result. Where items throw, the lowest item's exception is rethrown,
+	// whichever threw first in time, and no result is returned; an item after one known to have thrown
+	// is skipped, since it cannot change which is rethrown. The result type is default-constructible,
+	// and not bool, which std::vector packs several to a word.
+	template <typename Compute>
+	auto ComputeInOrder(std::size_t count, std::size_t grain, const Compute &compute)
+	    -> std::vector<std::invoke_result_t<const Compute &, std::size_t>>;
+
+	// ComputeInOrder, then apply(item, result) for each item on the calling thread, in item order:
+	// where results reach shared state, a sum among them, they arrive in one order on any number of
+	// threads. No result is applied if an item throws.
+	template <typename Compute, typename Apply>
+	void ComputeThenApply(std::size_t count, std::size_t grain, const Compute &compute, Apply &&apply);
+
 	std::size_t Threads() const;
 
 	static std::size_t DefaultThreads();
@@ -56,9 +81,72 @@ class WorkerPool
 	struct State;
 	struct Starter;
 
+	// The items of a ComputeInOrder that threw, of which the lowest is rethrown.
+	class Failures
+	{
+	  public:
+		bool After(std::size_t item) const
+		{
+			return item > m_lowest.load(std::memory_order_relaxed);
+		}
+
+		void Record(std::size_t item, std::exception_ptr error);
+
+		void RethrowLowest();
+
+	  private:
+		std::atomic<std::size_t> m_lowest{std::numeric_limits<std::size_t>::max()};
+
+		// Guards m_error, and m_lowest's writes.
+		std::mutex m_mutex;
+		std::exception_ptr m_error;
+	};
+
 	// threads workers, each one's thread started by start (WorkerPoolSeams, the tests' alone).
 	WorkerPool(std::size_t threads, const Starter &start);
 
 	std::unique_ptr<State> m_pState;
 };
+
+
+template <typename Compute>
+auto WorkerPool::ComputeInOrder(std::size_t count, std::size_t grain, const Compute &compute)
+    -> std::vector<std::invoke_result_t<const Compute &, std::size_t>>
+{
+	using Result = std::invoke_result_t<const Compute &, std::size_t>;
+	static_assert(!std::is_same_v<Result, bool>, "std::vector<bool> shares a word among its items");
+	std::vector<Result> results(count);
+	Failures failures;
+
+	// Each item's exception is caught here, so ParallelFor skips no chunk: one below a failure may
+	// still throw, and is then the one rethrown.
+	ParallelFor(
+	    count, grain,
+	    [&](std::size_t begin, std::size_t end)
+	    {
+		    for (std::size_t item = begin; item < end && !failures.After(item); ++item)
+		    {
+			    try
+			    {
+				    results[item] = compute(item);
+			    }
+			    catch (...)
+			    {
+				    failures.Record(item, std::current_exception());
+			    }
+		    }
+	    });
+	failures.RethrowLowest();
+	return results;
+}
+
+
+template <typename Compute, typename Apply>
+void WorkerPool::ComputeThenApply(
+    std::size_t count, std::size_t grain, const Compute &compute, Apply &&apply)
+{
+	auto results = ComputeInOrder(count, grain, compute);
+	for (std::size_t item = 0; item < count; ++item)
+		apply(item, std::move(results[item]));
+}
 } // namespace Jettison::Jobs

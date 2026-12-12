@@ -9,10 +9,13 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <functional>
 #include <future>
 #include <limits>
@@ -122,6 +125,24 @@ bool Aborts(const std::function<void(WorkerPool &)> &work)
 	return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
 }
 #endif
+
+
+// An item's result after work of uneven cost, from none to 400 rounds by item, so chunks end out of
+// order and threads steal from one another.
+double UnevenWork(std::size_t item)
+{
+	double value = static_cast<double>(item) * 0.5;
+	for (std::size_t round = 0; round < (item * 7919) % 400; ++round)
+		value = std::sin(value) + 1.0 / (1.0 + value * value);
+	return value;
+}
+
+
+// 1, 2 and many threads: no worker, one, and at least three.
+std::vector<std::size_t> WorkerCounts()
+{
+	return {0, 1, std::max<std::size_t>(WorkerPool::DefaultThreads(), 3)};
+}
 } // namespace
 
 
@@ -618,4 +639,84 @@ TEST_CASE("Jobs: a loop of more chunks than a range holds stops the run, where a
 	CHECK(Aborts([](WorkerPool &pool)
 	             { pool.ParallelFor(std::size_t{1} << 32U, 1, [](std::size_t, std::size_t) {}); }));
 #endif
+}
+
+
+TEST_CASE("Jobs: compute-then-apply gives each item's result, in order, on 1, 2 and many threads")
+{
+	constexpr std::size_t kItems = 20011;
+	std::vector<double> expected(kItems);
+	double expectedSum = 0.0;
+	for (std::size_t item = 0; item < kItems; ++item)
+	{
+		expected[item] = UnevenWork(item);
+		expectedSum += expected[item];
+	}
+	for (const std::size_t workers : WorkerCounts())
+	{
+		CAPTURE(workers);
+		WorkerPool pool{workers};
+
+		// Loop after loop, so a stealing pattern that broke the order once has many chances to.
+		for (int loop = 0; loop < 5; ++loop)
+		{
+			std::vector<double> applied;
+			double sum = 0.0;
+			std::size_t outOfOrder = 0;
+			const std::thread::id caller = std::this_thread::get_id();
+			std::size_t offCaller = 0;
+			pool.ComputeThenApply(
+			    kItems, 64, UnevenWork,
+			    [&](std::size_t item, double result)
+			    {
+				    outOfOrder += item != applied.size() ? 1 : 0;
+				    offCaller += std::this_thread::get_id() != caller ? 1 : 0;
+				    applied.push_back(result);
+				    sum += result;
+			    });
+			CHECK(outOfOrder == 0);
+			CHECK(offCaller == 0);
+			CHECK(applied == expected);
+			CHECK(std::bit_cast<std::uint64_t>(sum) == std::bit_cast<std::uint64_t>(expectedSum));
+		}
+	}
+}
+
+
+TEST_CASE("Jobs: compute-then-apply rethrows the lowest item's exception on any number, applying none")
+{
+	for (const std::size_t workers : WorkerCounts())
+	{
+		CAPTURE(workers);
+		WorkerPool pool{workers};
+		for (int loop = 0; loop < 10; ++loop)
+		{
+			std::size_t applied = 0;
+
+			// The lowest to throw is the last to, so on several threads a later item throws first.
+			CHECK_THROWS_WITH_AS(
+			    pool.ComputeThenApply(
+			        1000, 8,
+			        [](std::size_t item) -> std::size_t
+			        {
+				        if (item == 37)
+				        {
+					        std::this_thread::sleep_for(std::chrono::milliseconds{2});
+					        throw std::runtime_error("item 37");
+				        }
+				        if (item == 38 || item % 100 == 99)
+					        throw std::runtime_error(std::format("item {}", item));
+				        return item;
+			        },
+			        [&](std::size_t, std::size_t) { ++applied; }),
+			    "item 37", std::runtime_error);
+			CHECK(applied == 0);
+		}
+
+		// The pool runs a whole loop after one that threw.
+		const std::vector<std::size_t> results =
+		    pool.ComputeInOrder(1000, 8, [](std::size_t item) { return item * 2; });
+		CHECK(results.size() == 1000);
+		CHECK(results[999] == 1998);
+	}
 }
