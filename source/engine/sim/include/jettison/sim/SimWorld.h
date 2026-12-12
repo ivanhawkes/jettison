@@ -447,7 +447,9 @@ class SimWorld
 		const std::vector<std::size_t> sizes = Detail::StorageSizes(m_registry);
 #endif
 		auto results = Workers().ComputeInOrder(count, grain, compute);
+#ifndef NDEBUG
 		JETTISON_ASSERT(Detail::StorageSizes(m_registry) == sizes);
+#endif
 		for (std::size_t item = 0; item < count; ++item)
 			apply(item, std::move(results[item]));
 	}
