@@ -40,24 +40,25 @@ void FrameIndices::Update(const entt::registry &registry)
 	++m_pass;
 	const auto remove = [this](Entry &entry)
 	{
-		const auto index = m_indices.find(entry.frame);
-		index->second.Remove(entry.entity);
-		if (index->second.Count() == 0)
-			m_indices.erase(index);
+		entry.index->Remove(entry.entity);
+		if (entry.index->Count() == 0)
+			m_indices.erase(entry.frame);
 		entry = {};
 	};
 
+	std::size_t found = 0;
 	for (const auto [entity, transform, inFrame] :
 	     registry.view<const Sim::Transform, const Sim::InFrame>().each())
 	{
 		if (inFrame.frame == Sim::kNoFrame)
 			continue;
+		++found;
 		const auto slot = static_cast<std::size_t>(entt::to_entity(entity));
 		if (slot >= m_entries.size())
 			m_entries.resize(slot + 1);
 		Entry &entry = m_entries[slot];
 		if (entry.entity == entity && entry.frame == inFrame.frame)
-			m_indices.at(entry.frame).Update(entity, transform.position);
+			entry.index->Update(entity, transform.position);
 		else
 		{
 			// Indexed in another frame, or an earlier entity at the same index.
@@ -69,10 +70,18 @@ void FrameIndices::Update(const entt::registry &registry)
 			index->second.Insert(entity, transform.position);
 			entry.entity = entity;
 			entry.frame = inFrame.frame;
+			entry.index = &index->second;
 		}
 		entry.pass = m_pass;
 	}
 
+	// Each entity indexed is in one index, so when every one was found there is nothing to remove,
+	// and the entries, one for every entity index the registry has used, need not be gone through.
+	std::size_t indexed = 0;
+	for (const auto &[frame, index] : m_indices)
+		indexed += index.Count();
+	if (indexed == found)
+		return;
 	for (Entry &entry : m_entries)
 		if (entry.entity != entt::null && entry.pass != m_pass)
 			remove(entry);

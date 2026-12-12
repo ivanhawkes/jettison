@@ -57,6 +57,10 @@ class FrameIndices
 		entt::entity entity{entt::null};
 		std::uint64_t frame{0};
 
+		// The frame's index, found once as the entity enters it: an index stays where it is in the map
+		// until its last entity leaves it.
+		Octree *index{nullptr};
+
 		// The update that last found it.
 		std::uint64_t pass{0};
 	};
