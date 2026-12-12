@@ -14,7 +14,7 @@ params:
 A frame defined while the world runs, and places added to a frame already defined, saved, restored
 and published within one step, for Manifest's
 [L11](../../../../../manifest/docs/kanban/03-done/space/p2-ft-l11-rival-connections.md) and
-[L12](../../../../../manifest/docs/kanban/01-to-do/space/p2-ft-l12-a-generated-frontier.md).
+[L12](../../../../../manifest/docs/kanban/03-done/space/p2-ft-l12-a-generated-frontier.md).
 
 <!--more-->
 
