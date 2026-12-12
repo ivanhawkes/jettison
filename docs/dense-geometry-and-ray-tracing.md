@@ -858,7 +858,7 @@ order, logging each step with the model's name:
 | [J19](kanban/03-done/content-and-mods/p2-ft-j19-a-pack-signed-as-a-whole.md) | Cooked files are signed with the pack; nothing new. |
 | [J20](kanban/01-to-do/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md) | Skinned draws stay on the indexed path. Its clip-events and cross-fade rows moved to the characters track |
 | [J24](kanban/03-done/rendering/p4-ft-j24-sorted-and-soft-particles.md) | Transparent draws stay out of the TLAS; the tinted shadow, moved to [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md), would be the first any-hit shader. |
-| [J25](kanban/02-in-progress/rendering/p4-ft-j25-the-post-chains-leftovers.md) | J46 changes how ambient occlusion samples, not whether it runs at half size. |
+| [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md) | J46 changes how ambient occlusion samples, not whether it runs at half size. |
 | [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md) | Its level-of-detail row moves to J37. Point and spot shadows come with J45 on devices with ray queries; the fallback still has none. The cook's tangents unblock its normal-mapping row. The bodies' analytic shadow test is shared with its planets' shadows row. |
 | [J28](kanban/03-done/samples/p2-ft-j28-the-ground-samples-frames-held.md) | Its reference frames are recorded again as each path switches on. |
 | [Characters](characters.md) | J42 needs J51's deform pass; J59's hair is the first non-opaque ray-query geometry |
