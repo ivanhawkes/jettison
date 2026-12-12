@@ -148,7 +148,10 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 14. **`output`** (graphics). Exposure, then the tonemap into the sRGB swapchain image, with the depth
     of field's blur mixed in and bloom added where the stencil allows; then the colour grade, the
     fade and a cinematic's letterbox; then the game UI's overlay, clipped where RmlUi masks it by a
-    stencil of the pass's own ([clipping](ui.md#the-game-ui)), and the dev tools over it.
+    stencil of the pass's own ([clipping](ui.md#the-game-ui)), and the dev tools over it. A frame
+    whose UI has layers draws the scene into a target of the overlay's instead, composites the
+    layers there, and copies it into the swapchain image before the dev tools
+    ([layers](ui.md#the-game-ui)).
 15. **`cluster-readback`** (transfer). Copies the grid out for the cluster check, when it is on.
     **`screenshot`** (transfer) copies the swapchain image as the output pass left it, UI included,
     when one is asked for. It is written as a PNG through stb once that frame's fence is waited on,

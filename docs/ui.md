@@ -195,8 +195,28 @@ Colours arrive as a stylesheet gives them: encoded sRGB, with alpha premultiplie
 multiplied and filtered as encoded, as a browser does. On an sRGB swapchain the fragment shader
 decodes the colour before it is written, so blending happens in linear light; a browser blends the
 encoded values, which leaves the half-covered edge of light text on dark a little brighter here.
-Layers, filters and shaders are left to RmlUi's defaults, which draw nothing for them
-([J23](kanban/02-in-progress/ui-and-localisation/p4-ft-j23-rmluis-layers-filters-and-shaders.md)).
+
+**Layers, filters and gradients.** RmlUi draws an element's `filter` and `mask-image`, a
+`backdrop-filter` and a blurred `box-shadow` through layers: its render interface pushes a layer,
+draws into it, and composites it onto the one below through filters. These are operations of the
+overlay's draw list (`Render::OverlayOperation`): a layer is numbered as it is pushed, layer 0 being
+the frame; a composite names its two layers and a run of `Render::OverlayFilter`s and is clipped
+to the scissor and the clip mask; a layer saved as a texture (a box shadow's, which RmlUi makes once
+and keeps) is a texture with no texels, which the renderer makes; and a layer saved as a mask is what
+a mask image's filter multiplies by. CSS's filter functions are drawn: `opacity`, `blur`,
+`drop-shadow`, and `brightness`, `contrast`, `invert`, `grayscale`, `sepia`, `hue-rotate` and
+`saturate` as the Filter Effects spec's colour matrices, applied to the encoded colour as a browser
+applies them; a blur is a Gaussian in the frame's light, as the blending is. A gradient decorator
+(`linear-gradient`, `radial-gradient`, `conic-gradient` and their `repeating-` forms) is a draw
+coloured by a `Render::OverlayGradient`, its stops mixed as encoded; a decorator's own
+`shader(...)` is logged and draws nothing. In a frame whose overlay has layers the output pass
+draws the scene into a base target of the overlay's own, each layer is a target the frame's size,
+and a composite runs its filters between three more, each step a full-screen triangle within the
+scissor; the base is copied into the swapchain image at the end, and the dev tools are drawn over it
+there. The overlay orders its targets with a barrier between each rendering and the next, since the
+pass list orders the output pass as a whole. A frame with no layers draws as before. At most
+`Render::kMaxOverlayLayers` (8) are pushed at once; one past them is logged and drawn in the layer
+under it. The test content's `ui/effects.rml` is the `ui-effects` reference view.
 
 **Clipping.** RmlUi clips an element's overflow by the scissor where a rectangle holds it, and by a
 clip mask where one cannot: an element with a rounded border, or a transformed one, whose scissor
@@ -677,7 +697,8 @@ The theme's `dev.` variables ([the dev tools' theme](#the-dev-tools-theme)) are 
 
 - Right-to-left and shaped scripts, and a first-start language from the platform:
   [J15](kanban/01-to-do/ui-and-localisation/p3-ft-j15-right-to-left-scripts-steams-language.md).
-- RmlUi's layers, filters and shaders draw nothing: [J23](kanban/02-in-progress/ui-and-localisation/p4-ft-j23-rmluis-layers-filters-and-shaders.md).
+- A blur reaches 96 pixels either side at most, three standard deviations of 32: a wider one is cut
+  short, where a browser's halves the frame first.
 - One `UiSystem` at a time in a process, because RmlUi is one library-wide instance.
 - Two joysticks of one model cannot be told apart, since GLFW gives no device path.
 
