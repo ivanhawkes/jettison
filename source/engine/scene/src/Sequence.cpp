@@ -7,9 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
-#include <memory>
 #include <optional>
-#include <utility>
 
 #include <jettison/animation/ControlFile.h>
 #include <jettison/math/Spline.h>
