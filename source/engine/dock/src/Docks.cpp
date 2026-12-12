@@ -13,6 +13,7 @@
 #include <optional>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include <jettison/ai/Courses.h>
 #include <jettison/ai/Steering.h>
@@ -557,8 +558,29 @@ void Docks::Step(Sim::SimWorld &world)
 
 	// 1. What can no longer be held: a berth whose platform has gone, which goes with it, one whose
 	// vehicle has gone or holds it no more, and a vehicle's business with a platform that has gone, or
-	// that it is no longer beside.
-	for (const entt::entity berthEntity : Sim::InEntityOrder<Berth>(registry))
+	// that it is no longer beside. A step seldom finds such a berth among a platform's dozens, so they
+	// are looked over in their storage's order, which decides nothing, and gone through in entity order
+	// only once one is found.
+	const auto *platforms = std::as_const(registry).storage<Platform>();
+	const auto *dockings = std::as_const(registry).storage<Docking>();
+	const auto unheld = [&](entt::entity berthEntity, const Berth &berth)
+	{
+		if (!platforms || !platforms->contains(berth.platform))
+			return true;
+		if (berth.state == BerthState::Free)
+			return false;
+		return !dockings || !dockings->contains(berth.vehicle) ||
+		       dockings->get(berth.vehicle).berth != berthEntity;
+	};
+	bool anyUnheld = false;
+	for (const auto [berthEntity, berth] : std::as_const(registry).view<const Berth>().each())
+		if (unheld(berthEntity, berth))
+		{
+			anyUnheld = true;
+			break;
+		}
+	for (const entt::entity berthEntity :
+	     anyUnheld ? Sim::InEntityOrder<Berth>(registry) : std::vector<entt::entity>{})
 	{
 		Berth &berth = registry.get<Berth>(berthEntity);
 		if (!IsPlatform(registry, berth.platform))
@@ -588,8 +610,14 @@ void Docks::Step(Sim::SimWorld &world)
 		    registry.get<Platform>(platformEntity).queue,
 		    [&](entt::entity vehicle) { return !Waiting(registry, vehicle, platformEntity); });
 
-	// 2. Reservations that have lapsed.
-	for (const entt::entity berthEntity : Sim::InEntityOrder<Berth>(registry))
+	// 2. Reservations that have lapsed. Nothing here reserves a berth, so those reserved as it
+	// begins are all it can find.
+	std::vector<entt::entity> reserved;
+	for (const auto [berthEntity, berth] : std::as_const(registry).view<const Berth>().each())
+		if (berth.state == BerthState::Reserved)
+			reserved.push_back(berthEntity);
+	Sim::SortByEntity(reserved);
+	for (const entt::entity berthEntity : reserved)
 	{
 		Berth &berth = registry.get<Berth>(berthEntity);
 		if (berth.state != BerthState::Reserved)
@@ -689,8 +717,13 @@ void Docks::Step(Sim::SimWorld &world)
 		}
 	}
 
-	// 4. The queues, from the front.
-	for (const entt::entity platform : Sim::InEntityOrder<Platform>(registry))
+	// 4. The queues, from the front. Serving one only shortens the queues, so an empty one stays so.
+	std::vector<entt::entity> queued;
+	for (const auto [platformEntity, platform] : std::as_const(registry).view<const Platform>().each())
+		if (!platform.queue.empty())
+			queued.push_back(platformEntity);
+	Sim::SortByEntity(queued);
+	for (const entt::entity platform : queued)
 		Serve(world, platform);
 }
 
