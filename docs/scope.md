@@ -232,7 +232,7 @@ How: [rendering](rendering.md), and
 | Post-processing | In | HDR, tonemapping and a chain of passes, bloom first; more is [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md) |
 | Ambient occlusion | In | From the depth prepass, darkening the image-based light only |
 | Stencil masks, object IDs, outlines | In | Crisp outlines, and post-processing kept off masked areas |
-| Colour grading | In | A 3D lookup table from a `.cube`, after the tonemap, so a graded screenshot is the graded frame ([J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)) |
+| Colour grading | In | A 3D lookup table from a `.cube`, after the tonemap, so a graded screenshot is the graded frame ([J22](kanban/02-in-progress/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)) |
 
 ## UI, input and localisation
 
@@ -266,7 +266,7 @@ How: [animation and cinematics](animation.md).
 | Skeletons | In | glTF skins for mechanical rigs |
 | Transform animation | In | Keyframed position, rotation and scale tracks on any scene entity |
 | Poses, forward kinematics | In | The hierarchy evaluation the sampler already does; not a public system |
-| Cinematics | In | Shots on camera rails, cut or blended, with a fade, letterbox and events, as data a mod replaces ([J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)) |
+| Cinematics | In | Shots on camera rails, cut or blended, with a fade, letterbox and events, as data a mod replaces ([J22](kanban/02-in-progress/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)) |
 | ozz-animation | Out | The engine's own sampler, extended to blends and layers, serves its characters; ozz's IK solvers are a reference for [J60](kanban/01-to-do/characters/p6-ft-j60-two-bone-ik-and-look-at.md) |
 | Tag-based animation control | In | Tags on an entity choose clips, layers, shape and wrinkle weights through a control file ([J52d](kanban/03-done/characters/p2-ft-j52d-tag-based-control.md)) |
 | Animation authoring tools | Out | Shapes, rigs, clips, lip sync and wrinkle weights are made in Blender; the engine replays them (decided 2026-12-01) |
