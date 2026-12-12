@@ -921,7 +921,7 @@ loaded mid-walk, and refused), `CollisionFileTests.cpp` (collision files written
 and read, refused, simplified convex hulls, and bodies colliding as a file's shape where its box
 would not), `RoomTests.cpp` (a frame model's rails, local frames, gravity and quiet steps),
 `RunTimeFrameTests.cpp` (a frame defined while the world runs, a place added, saved, loaded and
-refused) and
+refused, [J115](kanban/03-done/simulation/p2-ft-j115-frames-and-places-added-while-running.md)) and
 `ReplayTests.cpp` (a recorded run pinned to a state hash, saves, and the rebuild across Jolt
 versions). Run them with `ctest --test-dir build/clang-debug -R '^physics$'`. The baker's suite is
 `bake_collision` (`source/tools/collision/tests/BakeTests.cpp`: a model with `collision-` nodes and

@@ -506,4 +506,6 @@ The settled choices are in [decisions](decisions.md#transit).
 - Tests: `source/engine/transit/tests` (the `transit` suite).
 - History: the module came out of the space extraction, 2026-11-22; end speeds and the drift,
   2026-11-28, for Manifest's L37 ([J89](kanban/03-done/simulation/p2-ft-j89-a-motion-profile-with-end-speeds.md));
-  links and an arrival through no exit, 2026-12-12, for Manifest's L09 ([J114](kanban/03-done/simulation/p2-ft-j114-links-joined-while-the-world-runs.md))
+  links and an arrival through no exit, 2026-12-12, for Manifest's L09 ([J114](kanban/03-done/simulation/p2-ft-j114-links-joined-while-the-world-runs.md));
+  links to frames and places defined while the world runs, 2026-12-12, for Manifest's L11 and L12
+  ([J115](kanban/03-done/simulation/p2-ft-j115-frames-and-places-added-while-running.md))
