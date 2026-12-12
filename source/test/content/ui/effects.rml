@@ -1,0 +1,107 @@
+<rml>
+<head>
+	<title>Effects</title>
+	<!-- The layers' bench (the ui-effects reference view): CSS gradients drawn by the overlay's
+	     gradient program, in the top row; an element's filters through a layer of its own, in the
+	     middle rows; and a backdrop filter over the scene, a mask image, and blurred box shadows,
+	     whose texture RmlUi draws in a layer and keeps, in the bottom row. Each tile but the backdrops
+	     is a blue square with an orange bar across it, so a filter's work shows at the bar's edges; the
+	     filtered rows are on a light panel, where a dark shadow shows, and the backdrops over the
+	     planet, where a blur shows. -->
+	<style>
+		div { display: block; }
+		#panel {
+			position: absolute;
+			left: 15dp;
+			top: 145dp;
+			width: 910dp;
+			height: 260dp;
+			background-color: #c8c8d0;
+		}
+		.tile {
+			position: absolute;
+			width: 100dp;
+			height: 100dp;
+			background-color: #3060c0;
+		}
+		.bar {
+			margin-top: 35dp;
+			margin-left: 20dp;
+			width: 60dp;
+			height: 30dp;
+			background-color: #e08020;
+		}
+		.top { top: 30dp; }
+		.middle { top: 160dp; }
+		.lower { top: 290dp; }
+		.bottom { top: 420dp; }
+		.c1 { left: 30dp; }
+		.c2 { left: 160dp; }
+		.c3 { left: 290dp; }
+		.c4 { left: 420dp; }
+		.c5 { left: 550dp; }
+		.c6 { left: 680dp; }
+		.c7 { left: 810dp; }
+
+		#linear { decorator: linear-gradient(110deg, #e04030, #e0c030 40%, #3060e0); }
+		#radial { decorator: radial-gradient(circle, #ffd040, #c02060 70%, #202028); }
+		#conic { decorator: conic-gradient(#e04030, #e0c030, #30b050, #3060e0, #e04030); }
+		#stripes { decorator: repeating-linear-gradient(45deg, #ffffff 0dp, #ffffff 8dp, #3060c0 8dp, #3060c0 16dp); }
+		#rings { decorator: repeating-radial-gradient(circle, #30b050 0dp, #30b050 6dp, #202028 6dp, #202028 12dp); }
+		#rays { decorator: repeating-conic-gradient(#e0c030 0deg, #e0c030 15deg, #202028 15deg, #202028 30deg); }
+		#faded { decorator: linear-gradient(180deg, #ffffffff, #ffffff00); }
+
+		#blur { filter: blur(4px); }
+		#shadow { filter: drop-shadow(#000000c0 10px 10px 4px); }
+		#grayscale { filter: grayscale(100%); }
+		#sepia { filter: sepia(100%); }
+		#hue { filter: hue-rotate(120deg); }
+		#invert { filter: invert(100%); }
+		#opacity { filter: opacity(0.4); }
+
+		#brightness { filter: brightness(1.6); }
+		#contrast { filter: contrast(0.4); }
+		#saturate { filter: saturate(300%); }
+		#chain { filter: sepia(100%) blur(2px) drop-shadow(#30b050 -8px 8px 0px); }
+
+		#backdrop-blur {
+			backdrop-filter: blur(6px);
+			background-color: #ffffff30;
+			border-radius: 20dp;
+		}
+		#backdrop-gray { backdrop-filter: grayscale(100%) brightness(1.5); background-color: transparent; }
+		#mask { mask-image: linear-gradient(90deg, #000000ff, #00000000); }
+		#box-shadow { box-shadow: #000000e0 8dp 8dp 12dp 2dp; }
+		#inset { box-shadow: #e08020 0dp 0dp 16dp 4dp inset; }
+	</style>
+</head>
+<body>
+	<div id="panel"></div>
+	<div id="linear" class="tile top c1"></div>
+	<div id="radial" class="tile top c2"></div>
+	<div id="conic" class="tile top c3"></div>
+	<div id="stripes" class="tile top c4"></div>
+	<div id="rings" class="tile top c5"></div>
+	<div id="rays" class="tile top c6"></div>
+	<div id="faded" class="tile top c7"></div>
+
+	<div id="blur" class="tile middle c1"><div class="bar"></div></div>
+	<div id="shadow" class="tile middle c2"><div class="bar"></div></div>
+	<div id="grayscale" class="tile middle c3"><div class="bar"></div></div>
+	<div id="sepia" class="tile middle c4"><div class="bar"></div></div>
+	<div id="hue" class="tile middle c5"><div class="bar"></div></div>
+	<div id="invert" class="tile middle c6"><div class="bar"></div></div>
+	<div id="opacity" class="tile middle c7"><div class="bar"></div></div>
+
+	<div id="brightness" class="tile lower c1"><div class="bar"></div></div>
+	<div id="contrast" class="tile lower c2"><div class="bar"></div></div>
+	<div id="saturate" class="tile lower c3"><div class="bar"></div></div>
+	<div id="chain" class="tile lower c4"><div class="bar"></div></div>
+
+	<div id="mask" class="tile bottom c1"><div class="bar"></div></div>
+	<div id="box-shadow" class="tile bottom c2"><div class="bar"></div></div>
+	<div id="inset" class="tile bottom c3"><div class="bar"></div></div>
+	<div id="backdrop-blur" class="tile bottom c6"></div>
+	<div id="backdrop-gray" class="tile bottom c7"></div>
+</body>
+</rml>

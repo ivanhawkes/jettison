@@ -91,7 +91,7 @@ TEST_CASE(
 		Overlay overlay;
 		overlay.DrawClipMask(mask, {}, {}, {0.0f, 0.0f});
 		REQUIRE(overlay.Draws().size() == 1);
-		REQUIRE_NOTHROW(renderer.Prepare(slot, overlay));
+		REQUIRE_NOTHROW(renderer.Prepare(slot, overlay, kExtent));
 
 		Owned<VkCommandBuffer> commands = context.BeginSingleTimeCommands();
 		Transition(
@@ -130,7 +130,7 @@ TEST_CASE(
 		    0.0f, 0.0f, static_cast<float>(kExtent.width), static_cast<float>(kExtent.height),
 		    0.0f, 1.0f};
 		vkCmdSetViewport(commands, 0, 1, &viewport);
-		renderer.Record(commands, slot, kExtent);
+		renderer.Record(commands, slot, kExtent, colorView, stencilView);
 		vkCmdEndRendering(commands);
 
 		Transition(

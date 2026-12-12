@@ -1,13 +1,18 @@
 #include "RmlInterfaces.h"
 
+#include <RmlUi/Core/DecorationTypes.h>
+#include <RmlUi/Core/Dictionary.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/Log.h>
 #include <RmlUi/Core/StringUtilities.h>
 
 #include <glm/gtc/type_ptr.hpp>
+#include <glm/mat3x3.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -19,6 +24,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <jettison/core/Bytes.h>
@@ -168,6 +174,78 @@ bool CheckDocument(std::span<const std::byte> bytes, const std::string &path)
 	Core::Log(Core::Severity::Error, kUi, "'{}' is refused: {}", path, problem);
 	return false;
 }
+
+// The Filter Effects spec's luminance weights (its saturate and hue-rotate), Rec. 709's rounded,
+// which its grayscale also uses unrounded: one set serves all three here.
+constexpr glm::vec3 kLuminance{0.213f, 0.715f, 0.072f};
+
+// The Filter Effects spec's sepia tone, a row an output channel.
+constexpr std::array<glm::vec3, 3> kSepia{
+    glm::vec3{0.393f, 0.769f, 0.189f}, glm::vec3{0.349f, 0.686f, 0.168f},
+    glm::vec3{0.272f, 0.534f, 0.131f}};
+
+// The Filter Effects spec's hue-rotate: the matrix the sine of the angle scales, a row an output
+// channel; the cosine scales the identity less the luminance.
+constexpr std::array<glm::vec3, 3> kHueRotateSine{
+    glm::vec3{-0.213f, -0.715f, 0.928f}, glm::vec3{0.143f, 0.140f, -0.283f},
+    glm::vec3{-0.787f, 0.715f, 0.072f}};
+
+
+// GLM's matrices are by column.
+glm::mat3 FromRows(const std::array<glm::vec3, 3> &rows)
+{
+	return glm::transpose(glm::mat3{rows[0], rows[1], rows[2]});
+}
+
+
+// Every row the luminance weights: the colour's luminance in each channel.
+glm::mat3 LuminanceMatrix()
+{
+	return FromRows({kLuminance, kLuminance, kLuminance});
+}
+
+
+// A colour matrix that adds offset, scaled by the alpha, to each colour channel.
+glm::mat4 ColourMatrix(const glm::mat3 &colour, float offset = 0.0f)
+{
+	glm::mat4 matrix{colour};
+	matrix[3] = {offset, offset, offset, 1.0f};
+	return matrix;
+}
+
+
+// The colour matrix of a filter function by its name and amount, none for another name.
+std::optional<glm::mat4> FilterMatrix(const Rml::String &name, float amount)
+{
+	const glm::mat3 identity{1.0f};
+	if (name == "brightness")
+		return ColourMatrix(identity * amount);
+	if (name == "contrast")
+		return ColourMatrix(identity * amount, 0.5f - 0.5f * amount);
+	if (name == "invert")
+	{
+		const float inverted = std::clamp(amount, 0.0f, 1.0f);
+		return ColourMatrix(identity * (1.0f - 2.0f * inverted), inverted);
+	}
+	if (name == "saturate")
+		return ColourMatrix(LuminanceMatrix() + amount * (identity - LuminanceMatrix()));
+	if (name == "grayscale")
+		return ColourMatrix(LuminanceMatrix() + (1.0f - amount) * (identity - LuminanceMatrix()));
+	if (name == "sepia")
+		return ColourMatrix((1.0f - amount) * identity + amount * FromRows(kSepia));
+	if (name == "hue-rotate")
+		return ColourMatrix(
+		    LuminanceMatrix() + std::cos(amount) * (identity - LuminanceMatrix()) +
+		    std::sin(amount) * FromRows(kHueRotateSine));
+	return std::nullopt;
+}
+
+
+std::array<std::uint8_t, 4> ToBytes(Rml::ColourbPremultiplied colour)
+{
+	return {colour.red, colour.green, colour.blue, colour.alpha};
+}
+
 
 static_assert(sizeof(Rml::Vertex) == sizeof(Render::OverlayVertex));
 static_assert(offsetof(Rml::Vertex, colour) == offsetof(Render::OverlayVertex, color));
@@ -560,5 +638,173 @@ void RenderInterface::RenderToClipMask(
 	}
 	m_overlay.DrawClipMask(
 	    mask, found->second.vertices, found->second.indices, {translation.x, translation.y});
+}
+
+Rml::LayerHandle RenderInterface::PushLayer()
+{
+	if (m_refusedLayers == 0)
+		if (const std::optional<std::uint32_t> layer = m_overlay.PushLayer())
+			return *layer;
+	++m_refusedLayers;
+	if (!std::exchange(m_refusalLogged, true))
+		Rml::Log::Message(
+		    Rml::Log::LT_ERROR, "A layer past the %u the UI holds at once is drawn in the one under it",
+		    Render::kMaxOverlayLayers);
+	return m_overlay.TopLayer();
+}
+
+
+void RenderInterface::PopLayer()
+{
+	if (m_refusedLayers > 0)
+		--m_refusedLayers;
+	else
+		m_overlay.PopLayer();
+}
+
+
+void RenderInterface::CompositeLayers(
+    Rml::LayerHandle source, Rml::LayerHandle destination, Rml::BlendMode blendMode,
+    Rml::Span<const Rml::CompiledFilterHandle> filters)
+{
+	std::vector<Render::OverlayFilter> compiled;
+	compiled.reserve(filters.size());
+	for (const Rml::CompiledFilterHandle filter : filters)
+		if (const auto found = m_filters.find(filter); found != m_filters.end())
+			compiled.push_back(found->second);
+	m_overlay.CompositeLayers(
+	    static_cast<std::uint32_t>(source), static_cast<std::uint32_t>(destination),
+	    blendMode == Rml::BlendMode::Replace, compiled);
+}
+
+
+Rml::TextureHandle RenderInterface::SaveLayerAsTexture()
+{
+	if (!m_scissorEnabled || m_scissor.width <= 0 || m_scissor.height <= 0)
+	{
+		Rml::Log::Message(
+		    Rml::Log::LT_WARNING, "A layer saved as a texture with no scissor is not kept");
+		return 0;
+	}
+	const Rml::TextureHandle handle = m_nextTexture++;
+	m_textures.emplace(handle, m_overlay.SaveLayerAsTexture());
+	return handle;
+}
+
+
+Rml::CompiledFilterHandle RenderInterface::SaveLayerAsMaskImage()
+{
+	m_overlay.SaveLayerAsMask();
+	const Rml::CompiledFilterHandle handle = m_nextFilter++;
+	m_filters.emplace(handle, Render::OverlayFilter{.kind = Render::OverlayFilterKind::MaskImage});
+	return handle;
+}
+
+
+Rml::CompiledFilterHandle RenderInterface::CompileFilter(
+    const Rml::String &name, const Rml::Dictionary &parameters)
+{
+	Render::OverlayFilter filter;
+	if (name == "opacity")
+		filter = {
+		    .kind = Render::OverlayFilterKind::Opacity, .amount = Rml::Get(parameters, "value", 1.0f)};
+	else if (name == "blur")
+		filter = {
+		    .kind = Render::OverlayFilterKind::Blur, .amount = Rml::Get(parameters, "sigma", 1.0f)};
+	else if (name == "drop-shadow")
+	{
+		const auto offset = Rml::Get(parameters, "offset", Rml::Vector2f{0.0f});
+		filter = {
+		    .kind = Render::OverlayFilterKind::DropShadow,
+		    .amount = Rml::Get(parameters, "sigma", 0.0f),
+		    .offset = {offset.x, offset.y},
+		    .color = ToBytes(Rml::Get(parameters, "color", Rml::Colourb{}).ToPremultiplied())};
+	}
+	else if (
+	    const std::optional<glm::mat4> matrix = FilterMatrix(name, Rml::Get(parameters, "value", 1.0f)))
+		filter = {.kind = Render::OverlayFilterKind::ColourMatrix, .matrix = *matrix};
+	else
+	{
+		Rml::Log::Message(
+		    Rml::Log::LT_WARNING, "The filter '%s' is not one the UI draws", name.c_str());
+		return 0;
+	}
+	const Rml::CompiledFilterHandle handle = m_nextFilter++;
+	m_filters.emplace(handle, filter);
+	return handle;
+}
+
+
+void RenderInterface::ReleaseFilter(Rml::CompiledFilterHandle filter)
+{
+	m_filters.erase(filter);
+}
+
+
+Rml::CompiledShaderHandle RenderInterface::CompileShader(
+    const Rml::String &name, const Rml::Dictionary &parameters)
+{
+	Render::OverlayGradient gradient;
+	gradient.repeating = Rml::Get(parameters, "repeating", false);
+	if (name == "linear-gradient")
+	{
+		const auto start = Rml::Get(parameters, "p0", Rml::Vector2f{0.0f});
+		const auto end = Rml::Get(parameters, "p1", Rml::Vector2f{0.0f});
+		gradient.shape = Render::OverlayGradientShape::Linear;
+		gradient.point = {start.x, start.y};
+		gradient.vector = {end.x - start.x, end.y - start.y};
+	}
+	else if (name == "radial-gradient")
+	{
+		const auto centre = Rml::Get(parameters, "center", Rml::Vector2f{0.0f});
+		const auto radius = Rml::Get(parameters, "radius", Rml::Vector2f{1.0f});
+		gradient.shape = Render::OverlayGradientShape::Radial;
+		gradient.point = {centre.x, centre.y};
+		gradient.vector = 1.0f / glm::vec2{radius.x, radius.y};
+	}
+	else if (name == "conic-gradient")
+	{
+		const auto centre = Rml::Get(parameters, "center", Rml::Vector2f{0.0f});
+		gradient.shape = Render::OverlayGradientShape::Conic;
+		gradient.point = {centre.x, centre.y};
+		gradient.vector = {Rml::Get(parameters, "angle", 0.0f), 0.0f};
+	}
+	else
+	{
+		// A decorator's shader("value") arrives as "shader", named by its value.
+		const Rml::String shown = name == "shader" ? Rml::Get(parameters, "value", name) : name;
+		Rml::Log::Message(
+		    Rml::Log::LT_WARNING, "The shader '%s' is not one the UI draws", shown.c_str());
+		return 0;
+	}
+	if (const auto stops = parameters.find("color_stop_list");
+	    stops != parameters.end() && stops->second.GetType() == Rml::Variant::COLORSTOPLIST)
+		for (const Rml::ColorStop &stop : stops->second.GetReference<Rml::ColorStopList>())
+			gradient.stops.push_back({stop.position.number, ToBytes(stop.color)});
+	if (gradient.stops.empty())
+		return 0;
+	const Rml::CompiledShaderHandle handle = m_nextShader++;
+	m_gradients.emplace(handle, std::move(gradient));
+	return handle;
+}
+
+
+void RenderInterface::RenderShader(
+    Rml::CompiledShaderHandle shader, Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation,
+    Rml::TextureHandle /*texture*/)
+{
+	const auto gradient = m_gradients.find(shader);
+	const auto found = m_geometry.find(geometry);
+	if (gradient == m_gradients.end() || found == m_geometry.end())
+		return;
+	m_overlay.DrawGradient(
+	    found->second.vertices, found->second.indices, {translation.x, translation.y},
+	    gradient->second);
+}
+
+
+void RenderInterface::ReleaseShader(Rml::CompiledShaderHandle shader)
+{
+	m_gradients.erase(shader);
 }
 } // namespace Jettison::Ui::Detail

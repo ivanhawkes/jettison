@@ -1472,6 +1472,7 @@ bool Renderer::RecreateSwapchain()
 	if (m_pSwapchain->GetImageFormat() != format)
 		throw std::runtime_error("the swapchain's format changed when it was recreated");
 	m_targets = {};
+	m_pOverlay->ReleaseTargets();
 	CreateTargets();
 	WritePostSets();
 
@@ -3224,7 +3225,7 @@ bool Renderer::Render(
 		    m_lightIndices.size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Readback,
 		    "light-indices-readback-" + slot);
 	}
-	m_pOverlay->Prepare(m_currentFrame, overlay);
+	m_pOverlay->Prepare(m_currentFrame, overlay, m_targets.extent);
 	if (!m_screenshotRequest.empty())
 	{
 		const VkExtent2D extent = m_pSwapchain->GetExtents();
@@ -4191,7 +4192,12 @@ void Renderer::RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffe
 	rendering.pColorAttachments = &color;
 	rendering.pStencilAttachment = &stencil;
 
-	vkCmdBeginRendering(commandBuffer, &rendering);
+	// A frame whose UI has layers draws the scene into the overlay's base layer, which the overlay
+	// copies into the swapchain image once its layers are composited (OverlayRenderer::Record).
+	if (m_pOverlay->Layered(m_currentFrame))
+		m_pOverlay->BeginBase(commandBuffer, m_targets.uiStencilView, m_targets.extent);
+	else
+		vkCmdBeginRendering(commandBuffer, &rendering);
 	SetViewport(commandBuffer);
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_outputPipeline);
 	const std::array<VkDescriptorSet, 2> sets{frame.frameSet, m_postSets[kPostOutput + m_currentFrame]};
@@ -4212,7 +4218,8 @@ void Renderer::RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffe
 	// overlay, then the dev tools over it. One rendering holds both: a second one loading what the
 	// first stored would need a barrier between them, which the pass list does not place inside a
 	// pass. ImGui's pipelines declare the stencil and leave it untested.
-	m_pOverlay->Record(commandBuffer, m_currentFrame, m_targets.extent);
+	m_pOverlay->Record(
+	    commandBuffer, m_currentFrame, m_targets.extent, color.imageView, m_targets.uiStencilView);
 	ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), commandBuffer);
 	vkCmdEndRendering(commandBuffer);
 }

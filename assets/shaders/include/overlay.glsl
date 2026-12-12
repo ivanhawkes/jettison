@@ -8,4 +8,12 @@ layout(push_constant) uniform OverlayDraw
 	vec2 translation;
 	// Non-zero when the attachment encodes sRGB itself, so the colours, which are sRGB, are decoded.
 	uint decodeSrgb;
+	// A gradient's draw (Render::OverlayGradient): its shape, 0 linear, 1 radial, 2 conic; its point
+	// and vector; its stops, a run of the gradient stops' buffer; and non-zero when it repeats.
+	uint gradientShape;
+	vec2 gradientPoint;
+	vec2 gradientVector;
+	uint firstStop;
+	uint stopCount;
+	uint repeating;
 } overlayDraw;

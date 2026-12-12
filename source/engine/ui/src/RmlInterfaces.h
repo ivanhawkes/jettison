@@ -171,8 +171,8 @@ void RegisterImageLoader(Resource::ResourceManager &resources);
 
 // RmlUi's drawing, recorded into the overlay: geometry compiled once and kept here, appended to the
 // overlay each time it is drawn; textures held by the overlay, which the renderer uploads; clip masks
-// drawn into the overlay's stencil (Render::OverlayMask). Layers, filters and shaders are left at
-// RmlUi's defaults, which draw nothing for them (J23).
+// drawn into the overlay's stencil (Render::OverlayMask); layers, filters and gradients as the
+// overlay's (Render::OverlayOperation, OverlayFilter, OverlayGradient), compiled here once.
 class RenderInterface final : public Rml::RenderInterface
 {
   public:
@@ -219,6 +219,38 @@ class RenderInterface final : public Rml::RenderInterface
 	    Rml::ClipMaskOperation operation, Rml::CompiledGeometryHandle geometry,
 	    Rml::Vector2f translation) override;
 
+	// Past Render::kMaxOverlayLayers a layer is refused, logged once, and its drawing goes on in the
+	// top one, which its composite then filters in place.
+	Rml::LayerHandle PushLayer() override;
+
+	void CompositeLayers(
+	    Rml::LayerHandle source, Rml::LayerHandle destination, Rml::BlendMode blendMode,
+	    Rml::Span<const Rml::CompiledFilterHandle> filters) override;
+
+	void PopLayer() override;
+
+	Rml::TextureHandle SaveLayerAsTexture() override;
+
+	Rml::CompiledFilterHandle SaveLayerAsMaskImage() override;
+
+	// CSS's filter functions: opacity, blur, drop-shadow, brightness, contrast, invert, grayscale,
+	// sepia, hue-rotate and saturate. Another is logged and compiles to nothing.
+	Rml::CompiledFilterHandle CompileFilter(
+	    const Rml::String &name, const Rml::Dictionary &parameters) override;
+
+	void ReleaseFilter(Rml::CompiledFilterHandle filter) override;
+
+	// The gradients, linear, radial and conic, each repeating or not. Another shader, such as a
+	// decorator's own, is logged and compiles to nothing.
+	Rml::CompiledShaderHandle CompileShader(
+	    const Rml::String &name, const Rml::Dictionary &parameters) override;
+
+	void RenderShader(
+	    Rml::CompiledShaderHandle shader, Rml::CompiledGeometryHandle geometry,
+	    Rml::Vector2f translation, Rml::TextureHandle texture) override;
+
+	void ReleaseShader(Rml::CompiledShaderHandle shader) override;
+
 	std::size_t GeometryCount() const
 	{
 		return m_geometry.size();
@@ -257,6 +289,14 @@ class RenderInterface final : public Rml::RenderInterface
 	std::map<Rml::TextureHandle, ImageLoad> m_images;
 	std::unordered_map<Rml::CompiledGeometryHandle, Geometry> m_geometry;
 	Rml::CompiledGeometryHandle m_nextGeometry{1};
+	std::unordered_map<Rml::CompiledFilterHandle, Render::OverlayFilter> m_filters;
+	Rml::CompiledFilterHandle m_nextFilter{1};
+	std::unordered_map<Rml::CompiledShaderHandle, Render::OverlayGradient> m_gradients;
+	Rml::CompiledShaderHandle m_nextShader{1};
+
+	// The layers pushed past the overlay's limit and not yet popped.
+	std::uint32_t m_refusedLayers{0};
+	bool m_refusalLogged{false};
 	bool m_scissorEnabled{false};
 	Render::OverlayRect m_scissor;
 };

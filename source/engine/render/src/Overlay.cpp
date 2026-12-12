@@ -40,6 +40,9 @@ void Overlay::Clear()
 	m_indices.clear();
 	m_draws.clear();
 	m_transforms.clear();
+	m_filters.clear();
+	m_gradients.clear();
+	m_layers = 0;
 	m_scissor.reset();
 	m_transform.reset();
 	m_clipMask = false;
@@ -66,6 +69,91 @@ void Overlay::Draw(
 	Append(
 	    vertices, indices, translation, texture, m_clipMask ? OverlayMask::Clipped : OverlayMask::None,
 	    m_maskReference);
+}
+
+
+void Overlay::DrawGradient(
+    std::span<const OverlayVertex> vertices, std::span<const std::uint32_t> indices,
+    const glm::vec2 &translation, OverlayGradient gradient)
+{
+	const std::size_t draws = m_draws.size();
+	Draw(vertices, indices, translation, kNoOverlayTexture);
+	if (m_draws.size() == draws)
+		return;
+	m_draws.back().gradient = static_cast<std::uint32_t>(m_gradients.size());
+	m_gradients.push_back(std::move(gradient));
+}
+
+
+std::optional<std::uint32_t> Overlay::PushLayer()
+{
+	if (m_layers == kMaxOverlayLayers)
+		return std::nullopt;
+	AppendOperation(OverlayOperation::PushLayer);
+	return ++m_layers;
+}
+
+
+void Overlay::PopLayer()
+{
+	if (m_layers == 0)
+		return;
+	AppendOperation(OverlayOperation::PopLayer);
+	--m_layers;
+}
+
+
+void Overlay::CompositeLayers(
+    std::uint32_t source, std::uint32_t destination, bool replace,
+    std::span<const OverlayFilter> filters)
+{
+	if (source > m_layers || destination > m_layers)
+		throw std::invalid_argument(
+		    std::format(
+		        "Overlay: layers {} and {} are not both pushed; {} are", source, destination,
+		        m_layers));
+	OverlayDraw &draw = AppendOperation(OverlayOperation::Composite);
+	draw.source = source;
+	draw.destination = destination;
+	draw.replace = replace;
+	draw.firstFilter = static_cast<std::uint32_t>(m_filters.size());
+	draw.filterCount = static_cast<std::uint32_t>(filters.size());
+	m_filters.insert(m_filters.end(), filters.begin(), filters.end());
+}
+
+
+OverlayTextureId Overlay::SaveLayerAsTexture()
+{
+	if (!m_scissor || m_scissor->width <= 0 || m_scissor->height <= 0)
+		throw std::invalid_argument("Overlay: a layer is saved as a texture within a scissor");
+	const OverlayTextureId id = m_nextTexture++;
+	m_textures.emplace(
+	    id, OverlayTexture{
+	            static_cast<std::uint32_t>(m_scissor->width),
+	            static_cast<std::uint32_t>(m_scissor->height),
+	            {}});
+	AppendOperation(OverlayOperation::SaveTexture).texture = id;
+	return id;
+}
+
+
+void Overlay::SaveLayerAsMask()
+{
+	AppendOperation(OverlayOperation::SaveMask);
+}
+
+
+OverlayDraw &Overlay::AppendOperation(OverlayOperation operation)
+{
+	OverlayDraw &draw = m_draws.emplace_back();
+	draw.operation = operation;
+	draw.scissor = m_scissor;
+	if (m_clipMask)
+	{
+		draw.mask = OverlayMask::Clipped;
+		draw.maskReference = m_maskReference;
+	}
+	return draw;
 }
 
 
@@ -115,10 +203,16 @@ void Overlay::Append(
 	// written through a narrow scissor would clip a later draw under a wider one to the narrow one.
 	const bool writesMask =
 	    mask == OverlayMask::Set || mask == OverlayMask::SetInverse || mask == OverlayMask::Intersect;
-	m_draws.push_back(
-	    {static_cast<std::uint32_t>(m_indices.size()), static_cast<std::uint32_t>(indices.size()),
-	     static_cast<std::int32_t>(m_vertices.size()), translation, texture,
-	     writesMask ? std::nullopt : m_scissor, m_transform, mask, maskReference});
+	OverlayDraw &draw = m_draws.emplace_back();
+	draw.firstIndex = static_cast<std::uint32_t>(m_indices.size());
+	draw.indexCount = static_cast<std::uint32_t>(indices.size());
+	draw.vertexOffset = static_cast<std::int32_t>(m_vertices.size());
+	draw.translation = translation;
+	draw.texture = texture;
+	draw.scissor = writesMask ? std::nullopt : m_scissor;
+	draw.transform = m_transform;
+	draw.mask = mask;
+	draw.maskReference = maskReference;
 	m_vertices.insert(m_vertices.end(), vertices.begin(), vertices.end());
 	m_indices.insert(m_indices.end(), indices.begin(), indices.end());
 }

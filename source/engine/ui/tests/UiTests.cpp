@@ -581,6 +581,90 @@ TEST_CASE("Ui: an element clipped by a rounded border, or rotated, clips its chi
 }
 
 
+TEST_CASE("Ui: filters, a mask image and a blurred box shadow draw through layers, gradients by stops")
+{
+	Scratch scratch;
+	scratch.Put(
+	    "base/ui/effects.rml",
+	    "<rml><head><style>"
+	    "div { display: block; position: absolute; width: 100px; height: 100px; "
+	    "background-color: #3060c0; }"
+	    "#filtered { filter: blur(4px) grayscale(100%); }"
+	    "#masked { left: 200px; mask-image: linear-gradient(90deg, #000f, #0000); }"
+	    "#shadowed { left: 400px; box-shadow: #000c 8px 8px 12px 0px; }"
+	    "#striped { top: 200px; "
+	    "decorator: repeating-linear-gradient(90deg, #ff0000 0px, #0000ff 20px); }"
+	    "</style></head><body>"
+	    "<div id=\"filtered\"/><div id=\"masked\"/><div id=\"shadowed\"/><div id=\"striped\"/>"
+	    "</body></rml>");
+	Ui::UiSystem ui{scratch.Files(), 640, 480};
+	ui.Show(ui.LoadDocument("ui/effects.rml"));
+	ui.Update(0.0);
+	CHECK(ui.Problems() == 0);
+
+	using Render::OverlayFilterKind;
+	using Render::OverlayOperation;
+	const Render::Overlay &overlay = ui.Overlay();
+	CHECK(overlay.TopLayer() == 0);
+	std::vector<const Render::OverlayDraw *> composites;
+	std::size_t saves = 0;
+	std::size_t masks = 0;
+	for (const Render::OverlayDraw &draw : overlay.Draws())
+	{
+		if (draw.operation == OverlayOperation::Composite)
+			composites.push_back(&draw);
+		saves += draw.operation == OverlayOperation::SaveTexture ? 1 : 0;
+		masks += draw.operation == OverlayOperation::SaveMask ? 1 : 0;
+	}
+
+	// The filtered element's layer through its two filters, the masked one's through its mask, and the
+	// shadow's blur, in the layer RmlUi saves as the shadow's texture.
+	REQUIRE(composites.size() == 3);
+	REQUIRE(composites[0]->filterCount == 2);
+	const auto &filters = overlay.Filters();
+	CHECK(filters[composites[0]->firstFilter].kind == OverlayFilterKind::Blur);
+	CHECK(filters[composites[0]->firstFilter].amount == doctest::Approx(4.0f));
+	CHECK(filters[composites[0]->firstFilter + 1].kind == OverlayFilterKind::ColourMatrix);
+	REQUIRE(composites[1]->filterCount == 1);
+	CHECK(filters[composites[1]->firstFilter].kind == OverlayFilterKind::MaskImage);
+	CHECK(masks == 1);
+	CHECK(saves == 1);
+
+	// The shadow's texture is drawn, and the stripes repeat their two stops, a fifth of the way apart.
+	const auto saved =
+	    std::ranges::find(
+	        overlay.Draws(), OverlayOperation::SaveTexture, &Render::OverlayDraw::operation)
+	        ->texture;
+	CHECK(
+	    std::ranges::any_of(
+	        overlay.Draws(), [&](const auto &draw)
+	        { return draw.operation == OverlayOperation::Draw && draw.texture == saved; }));
+	const auto striped =
+	    std::ranges::find(overlay.Gradients(), true, &Render::OverlayGradient::repeating);
+	REQUIRE(striped != overlay.Gradients().end());
+	CHECK(striped->shape == Render::OverlayGradientShape::Linear);
+	REQUIRE(striped->stops.size() == 2);
+	CHECK(striped->stops[1].position == doctest::Approx(0.2f));
+}
+
+
+TEST_CASE("Ui: a shader the UI does not draw is logged, and its element drawn without it")
+{
+	Scratch scratch;
+	scratch.Put(
+	    "base/ui/unknown.rml",
+	    "<rml><head><style>"
+	    "div { display: block; width: 100px; height: 100px; decorator: shader(\"creation\"); }"
+	    "</style></head><body><div/></body></rml>");
+	Ui::UiSystem ui{scratch.Files(), 640, 480};
+	ui.Show(ui.LoadDocument("ui/unknown.rml"));
+	ui.Update(0.0);
+	// Ours, naming it, and RmlUi's, that the decorator has nothing to draw.
+	CHECK(ui.Problems() == 2);
+	CHECK(ui.Overlay().Gradients().empty());
+}
+
+
 TEST_CASE("Ui: a mod's mount over the base restyles a screen by shadowing its stylesheet")
 {
 	Scratch scratch;

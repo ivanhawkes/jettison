@@ -2,9 +2,11 @@
 
 #include <vulkan/vulkan.h>
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -20,6 +22,12 @@ namespace Jettison::Render
 // tools: the overlay program, its vertices and indices copied into the frame slot's buffers, and a
 // device copy of each texture it names, made the first time a draw names it. A texture the overlay
 // no longer holds is released once the frames in flight that may read it are done.
+//
+// A frame whose overlay has layers (OverlayOperation) is layered: the output pass draws the scene
+// into a base target of the overlay's own (BeginBase), its layers are targets the frame's size, each
+// composite runs its filters through three more, and the base is copied into the swapchain image at
+// the end. The pass list orders the output pass as a whole, so the overlay orders its own targets
+// inside it, with a barrier between each rendering and the next; they stay in the general layout.
 //
 // Destroyed once no frame in flight reads what it holds: its owner (Renderer) waits for the device
 // first.
@@ -37,17 +45,38 @@ class OverlayRenderer
 
 	OverlayRenderer &operator=(const OverlayRenderer &) = delete;
 
-	// The layouts, the sampler, the white texture an untextured draw reads, and the pipeline: a
+	// The layouts, the sampler, the white texture an untextured draw reads, and the pipelines: a
 	// missing program throws here, naming it.
 	void Init();
 
-	// Once a frame, after the slot's fence and before its commands are recorded: textures the
-	// overlay gained are uploaded, ones it lost are retired, and the draws' vertices and indices are
-	// written to the slot's buffers.
-	void Prepare(std::uint32_t slot, const Overlay &overlay);
+	// Once a frame, after the slot's fence and before its commands are recorded, for a frame of that
+	// extent: textures the overlay gained are uploaded, ones it lost are retired, a layered frame's
+	// targets are made, and the draws' vertices, indices and gradients are written to the slot's
+	// buffers.
+	void Prepare(std::uint32_t slot, const Overlay &overlay, VkExtent2D extent);
 
-	// Inside the output pass's rendering, over a frame of that extent.
-	void Record(VkCommandBuffer commandBuffer, std::uint32_t slot, VkExtent2D extent) const;
+	// Whether the slot's frame is layered, so the output pass begins with BeginBase.
+	bool Layered(std::uint32_t slot) const
+	{
+		return m_slots.at(slot).layered;
+	}
+
+	// A layered frame's output pass begins here, outside any rendering: a rendering of the base, with
+	// the stencil cleared, for the scene to be drawn into in the swapchain image's place.
+	void BeginBase(VkCommandBuffer commandBuffer, VkImageView stencil, VkExtent2D extent);
+
+	// Inside the output pass's rendering, over a frame of that extent. A layered frame ends in a
+	// rendering of output, the swapchain image, with the stencil, its base copied there, for the dev
+	// tools to draw over.
+	void Record(
+	    VkCommandBuffer commandBuffer, std::uint32_t slot, VkExtent2D extent, VkImageView output,
+	    VkImageView stencil) const;
+
+	// Lets the layered frames' targets go, with the device idle, as the swapchain is made again.
+	void ReleaseTargets()
+	{
+		m_targets = {};
+	}
 
 	// The device textures held, for the tests of a run.
 	std::size_t TextureCount() const
@@ -69,20 +98,60 @@ class OverlayRenderer
 		// Frames still to go before nothing in flight reads it.
 		std::uint32_t frames{0};
 	};
+
+	// A draw as Prepare found it: its texture's set resolved, the image a SaveTexture writes, and a
+	// gradient's stops placed in the slot's buffer.
+	struct PreparedDraw
+	{
+		OverlayDraw draw;
+		VkDescriptorSet set{VK_NULL_HANDLE};
+		VkImage saved{VK_NULL_HANDLE};
+		std::uint32_t firstStop{0};
+	};
 	struct Slot
 	{
 		Buffer vertices{};
 		Buffer indices{};
-
-		// The draws as Prepare found them, with each draw's texture's set resolved.
-		std::vector<OverlayDraw> draws;
-		std::vector<VkDescriptorSet> sets;
+		Buffer stops{};
+		Owned<VkDescriptorSet> stopsSet;
+		std::vector<PreparedDraw> draws;
 		std::vector<glm::mat4> transforms;
+		std::vector<OverlayFilter> filters;
+		std::vector<OverlayGradient> gradients;
+		bool layered{false};
 	};
+
+	// A layered frame's targets, the frame's size: the base the scene is drawn into, the layers over
+	// it, a composite's three, and the mask a MaskImage filter reads.
+	struct Targets
+	{
+		VkExtent2D extent{0, 0};
+		DeviceTexture base;
+		std::vector<DeviceTexture> layers;
+		std::array<DeviceTexture, 3> post;
+		DeviceTexture mask;
+	};
+
+	class LayeredRecording;
 
 	DeviceTexture Upload(const OverlayTexture &texture, const std::string &name);
 
+	// A target the frame's size or a saved layer's texture, in the general layout once BeginBase has
+	// moved it there.
+	DeviceTexture MakeTarget(
+	    VkExtent2D extent, VkFormat format, VkImageUsageFlags usage, const std::string &name);
+
+	// A set of the overlay's layout reading the view, in that layout.
+	Owned<VkDescriptorSet> AllocateSet(VkImageView view, VkImageLayout layout, const std::string &name);
+
+	void EnsureTargets(VkExtent2D extent, std::uint32_t layers);
+
 	void EnsureCapacity(Buffer &buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, const char *name);
+
+	// One draw of the list, inside a rendering.
+	void RecordDraw(
+	    VkCommandBuffer commandBuffer, const Slot &slot, const PreparedDraw &prepared,
+	    VkExtent2D extent, VkPipeline &bound) const;
 
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
 	PipelineCache &m_pipelines;
@@ -92,7 +161,9 @@ class OverlayRenderer
 	std::uint32_t m_framesInFlight{0};
 
 	Owned<VkDescriptorSetLayout> m_setLayout;
+	Owned<VkDescriptorSetLayout> m_stopsLayout;
 	Owned<VkPipelineLayout> m_layout;
+	Owned<VkPipelineLayout> m_filterLayout;
 	Owned<VkDescriptorPool> m_pool;
 	Owned<VkSampler> m_sampler;
 	PipelineRef m_pipeline;
@@ -102,9 +173,23 @@ class OverlayRenderer
 	PipelineRef m_clippedPipeline;
 	PipelineRef m_maskSetPipeline;
 	PipelineRef m_maskIntersectPipeline;
+
+	// A gradient's draw, and one under the clip mask.
+	PipelineRef m_gradientPipeline;
+	PipelineRef m_clippedGradientPipeline;
+
+	// A composite's filter steps between its targets, one written over and one blended onto; and its
+	// last step onto a layer, by [blended][clipped].
+	PipelineRef m_filterPipeline;
+	PipelineRef m_filterOverPipeline;
+	std::array<std::array<PipelineRef, 2>, 2> m_compositePipelines;
 	DeviceTexture m_white;
 	std::map<OverlayTextureId, DeviceTexture> m_textures;
 	std::vector<Retired> m_retired;
 	std::vector<Slot> m_slots;
+	Targets m_targets;
+
+	// Images made since the last layered frame began, still in the undefined layout.
+	std::vector<VkImage> m_fresh;
 };
 } // namespace Jettison::Render

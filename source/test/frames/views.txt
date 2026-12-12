@@ -143,6 +143,11 @@ clip-masks --scene $CONTENT/scene/orbit.yaml --run document|ui/clip-masks.rml
 # same frame to the pixel, so their references are copies of clip-masks.png.
 clip-masks-d24 --scene $CONTENT/scene/orbit.yaml --ui-stencil d24 --run document|ui/clip-masks.rml
 clip-masks-d32 --scene $CONTENT/scene/orbit.yaml --ui-stencil d32 --run document|ui/clip-masks.rml
+# The layers' bench (ui/effects.rml) over the orbit scene as it opens: CSS gradients drawn as shaders;
+# an element's filters through a layer of its own (blur, drop shadow, the colour matrices, opacity,
+# and three in a chain) on a light panel; a mask image; blurred box shadows, from a layer RmlUi keeps
+# as a texture; and backdrop filters over the planet (docs/ui.md, "The game UI").
+ui-effects --scene $CONTENT/scene/orbit.yaml --run document|ui/effects.rml
 # The normal map's bench (scene/relief.yaml): the station panel's plating drawn with a tangent-space
 # normal map through its trim set, under a low sun, so the sunk seams, bevelled plates and domed rivets
 # catch the light; then the same with meshlets forced off, the panel at the level its indexed cut takes,

@@ -38,6 +38,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/output.frag
 	shaders/overlay.vert
 	shaders/overlay.frag
+	shaders/overlay_filter.frag
 	shaders/planet.frag
 	shaders/shadow_depth_masked.frag
 	shaders/sky.frag
@@ -100,6 +101,11 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/particle.frag OUTPUT shaders/particle_soft.frag DEFINES SOFT)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/sky.frag OUTPUT shaders/sky_capture.frag DEFINES CAPTURE)
+# A UI draw coloured by a CSS gradient: the overlay's stages, its fragment stage with GRADIENT.
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/overlay.vert OUTPUT shaders/overlay_gradient.vert)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/overlay.frag OUTPUT shaders/overlay_gradient.frag DEFINES GRADIENT)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/prefilter.frag OUTPUT shaders/prefilter_specular.frag DEFINES SPECULAR)
 jettison_compile_shader_variant(jettison_assets
@@ -107,7 +113,7 @@ jettison_compile_shader_variant(jettison_assets
 # Every full-screen program's vertex stage is the one triangle.
 foreach(program IN ITEMS output sky sky_capture atmosphere brdf_lut skin_lut prefilter_specular
 		prefilter_irradiance ssao ssao_blur bloom_down bloom_up outline_seed outline_flood outlines
-		depth_of_field)
+		depth_of_field overlay_filter)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/fullscreen.vert OUTPUT shaders/${program}.vert)
 endforeach()

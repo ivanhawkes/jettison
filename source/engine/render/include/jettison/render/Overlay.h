@@ -29,7 +29,8 @@ static_assert(sizeof(OverlayVertex) == 20);
 using OverlayTextureId = std::uint64_t;
 inline constexpr OverlayTextureId kNoOverlayTexture = 0;
 
-// RGBA8, encoded sRGB, alpha premultiplied, the top row first: a font's glyphs or an image.
+// RGBA8, encoded sRGB, alpha premultiplied, the top row first: a font's glyphs or an image. One
+// with no texels is a layer saved (Overlay::SaveLayerAsTexture), which the renderer makes itself.
 struct OverlayTexture
 {
 	std::uint32_t width{0};
@@ -64,6 +65,83 @@ enum class OverlayMask : std::uint8_t
 // What the stencil holds inside a mask just set, and what a SetInverse draw clears it to.
 inline constexpr std::uint8_t kOverlayMaskInside = 1;
 
+// What an entry of the draw list does. All but Draw are RmlUi's layers (Rml::RenderInterface's
+// PushLayer and the calls after it): a layer is a target the frame's size, drawn into while it is the
+// top one and composited onto another through filters. Layer 0 is the frame itself.
+enum class OverlayOperation : std::uint8_t
+{
+	Draw,        // its triangles, or the clip mask's, as its mask says
+	PushLayer,   // a new top layer, cleared to transparent within the scissor
+	PopLayer,    // the layer under the top one is the top again
+	Composite,   // source through the filters onto destination, within the scissor, under the mask
+	SaveTexture, // the top layer within the scissor kept as the texture, its top left at the scissor's
+	SaveMask,    // the top layer kept as what a MaskImage filter multiplies by
+};
+
+// The most layers pushed at once over the frame: each is a target the frame's size. RmlUi pushes one
+// for an element's filters or mask, one for its backdrop's, and two to make a blurred box shadow; a
+// document nests these three or four deep at most.
+inline constexpr std::uint32_t kMaxOverlayLayers = 8;
+
+// What a composite does to its source before it is blended, as CSS's filter functions do.
+enum class OverlayFilterKind : std::uint8_t
+{
+	Opacity,      // every channel times amount
+	ColourMatrix, // the colour by matrix, as encoded sRGB, the alpha kept
+	Blur,         // a Gaussian of amount pixels' standard deviation
+	DropShadow,   // over its own alpha in colour, moved by offset and blurred as Blur by amount
+	MaskImage,    // times the alpha of the mask the last SaveMask kept
+};
+
+struct OverlayFilter
+{
+	OverlayFilterKind kind{OverlayFilterKind::Opacity};
+	float amount{1.0f};
+	glm::vec2 offset{0.0f};
+
+	// Encoded sRGB with alpha premultiplied, as a vertex's.
+	std::array<std::uint8_t, 4> color{0, 0, 0, 0};
+
+	// Of the premultiplied colour with its alpha as the fourth component, so the fourth column, an
+	// offset, is scaled by the alpha.
+	glm::mat4 matrix{1.0f};
+};
+
+enum class OverlayGradientShape : std::uint8_t
+{
+	Linear,
+	Radial,
+	Conic,
+};
+
+struct OverlayGradientStop
+{
+	// Along the gradient: 0 at its start, 1 at its end.
+	float position{0.0f};
+
+	// Encoded sRGB with alpha premultiplied, as a vertex's.
+	std::array<std::uint8_t, 4> color{0, 0, 0, 0};
+};
+
+// A CSS gradient, drawn over a draw's geometry by its texture coordinates, which are pixels from the
+// box it fills. The colour between two stops is mixed in proportion, before a stop the first's and
+// past one the last's; a repeating gradient repeats the span from its first stop to its last.
+struct OverlayGradient
+{
+	OverlayGradientShape shape{OverlayGradientShape::Linear};
+	bool repeating{false};
+
+	// Linear: where it starts; radial and conic: the centre.
+	glm::vec2 point{0.0f};
+
+	// Linear: from its start to its end; radial: one over each radius; conic: x is the angle it starts
+	// at, in radians clockwise from up.
+	glm::vec2 vector{0.0f};
+
+	// In order of position.
+	std::vector<OverlayGradientStop> stops;
+};
+
 // One draw: a run of the frame's indices, into its vertices from vertexOffset, moved by translation
 // (in pixels) and then by the transform, if it has one, clipped to the scissor, if it has one, and
 // to the clip mask, or writing it, as its mask says.
@@ -82,6 +160,21 @@ struct OverlayDraw
 
 	// The stencil value the mask draw writes or compares with, or a clipped draw is drawn on.
 	std::uint8_t maskReference{0};
+	OverlayOperation operation{OverlayOperation::Draw};
+
+	// A Composite's layers.
+	std::uint32_t source{0};
+	std::uint32_t destination{0};
+
+	// A Composite written over its destination, not blended onto it.
+	bool replace{false};
+
+	// A Composite's filters, a run of Filters().
+	std::uint32_t firstFilter{0};
+	std::uint32_t filterCount{0};
+
+	// A Draw coloured by a gradient, an index into Gradients(); its texture is not read.
+	std::optional<std::uint32_t> gradient;
 };
 
 // Two-dimensional drawing over the frame (docs/rendering.md, "The frame"): what the game UI
@@ -109,8 +202,8 @@ class Overlay
 		return m_textures;
 	}
 
-	// The draws, the vertices and indices, the transforms, the scissor, the transform and the clip
-	// mask in force; not the textures.
+	// The draws, the vertices and indices, the transforms, the filters, the gradients, the layers, the
+	// scissor, the transform and the clip mask in force; not the textures.
 	void Clear();
 
 	// What the draws after this are clipped to, and moved by; none for the whole frame, unmoved.
@@ -145,6 +238,34 @@ class Overlay
 	    std::span<const OverlayVertex> vertices, std::span<const std::uint32_t> indices,
 	    const glm::vec2 &translation, OverlayTextureId texture);
 
+	// Appends a draw coloured by the gradient, as Draw does.
+	void DrawGradient(
+	    std::span<const OverlayVertex> vertices, std::span<const std::uint32_t> indices,
+	    const glm::vec2 &translation, OverlayGradient gradient);
+
+	// Appends a new top layer, and returns its number, from 1; none past kMaxOverlayLayers.
+	std::optional<std::uint32_t> PushLayer();
+
+	// Does nothing with no layer pushed.
+	void PopLayer();
+
+	std::uint32_t TopLayer() const
+	{
+		return m_layers;
+	}
+
+	// Appends a composite of one layer onto another, which may be the same, within the scissor and
+	// under the clip mask. Throws std::invalid_argument for a layer not pushed.
+	void CompositeLayers(
+	    std::uint32_t source, std::uint32_t destination, bool replace,
+	    std::span<const OverlayFilter> filters);
+
+	// Appends a save of the top layer within the scissor into a new texture the scissor's size, held
+	// until it is removed. Throws std::invalid_argument with no scissor, or an empty one.
+	OverlayTextureId SaveLayerAsTexture();
+
+	void SaveLayerAsMask();
+
 	const std::vector<OverlayVertex> &Vertices() const
 	{
 		return m_vertices;
@@ -165,7 +286,20 @@ class Overlay
 		return m_transforms;
 	}
 
+	const std::vector<OverlayFilter> &Filters() const
+	{
+		return m_filters;
+	}
+
+	const std::vector<OverlayGradient> &Gradients() const
+	{
+		return m_gradients;
+	}
+
   private:
+	// A layer's operation, under the scissor and clip mask in force.
+	OverlayDraw &AppendOperation(OverlayOperation operation);
+
 	void Append(
 	    std::span<const OverlayVertex> vertices, std::span<const std::uint32_t> indices,
 	    const glm::vec2 &translation, OverlayTextureId texture, OverlayMask mask,
@@ -177,6 +311,11 @@ class Overlay
 	std::vector<std::uint32_t> m_indices;
 	std::vector<OverlayDraw> m_draws;
 	std::vector<glm::mat4> m_transforms;
+	std::vector<OverlayFilter> m_filters;
+	std::vector<OverlayGradient> m_gradients;
+
+	// The layers pushed and not popped.
+	std::uint32_t m_layers{0};
 	std::optional<OverlayRect> m_scissor;
 	std::optional<std::uint32_t> m_transform;
 	bool m_clipMask{false};

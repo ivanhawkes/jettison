@@ -8,9 +8,15 @@
 #include <utility>
 #include <vector>
 
+using Jettison::Render::kMaxOverlayLayers;
 using Jettison::Render::kNoOverlayTexture;
 using Jettison::Render::Overlay;
+using Jettison::Render::OverlayFilter;
+using Jettison::Render::OverlayFilterKind;
+using Jettison::Render::OverlayGradient;
+using Jettison::Render::OverlayGradientShape;
 using Jettison::Render::OverlayMask;
+using Jettison::Render::OverlayOperation;
 using Jettison::Render::OverlayRect;
 using Jettison::Render::OverlayTexture;
 using Jettison::Render::OverlayVertex;
@@ -198,4 +204,102 @@ TEST_CASE("Overlay: textures outlive the frame's draws, and an identifier is nev
 	// The texels have to be the size the texture says.
 	CHECK_THROWS_AS(overlay.AddTexture({2, 2, std::vector<std::byte>(15)}), std::invalid_argument);
 	CHECK_THROWS_AS(overlay.AddTexture({0, 0, {}}), std::invalid_argument);
+}
+
+
+TEST_CASE("Overlay: layers are numbered as pushed, composited between those pushed, and cleared")
+{
+	Overlay overlay;
+	const OverlayRect scissor{1, 2, 30, 40};
+	overlay.SetScissor(scissor);
+	REQUIRE(overlay.PushLayer() == 1u);
+	REQUIRE(overlay.PushLayer() == 2u);
+	overlay.EnableClipMask(true);
+	overlay.DrawClipMask(OverlayMask::Set, kQuad, kQuadIndices, {0.0f, 0.0f});
+	const std::array<OverlayFilter, 2> filters{{
+	    {.kind = OverlayFilterKind::Blur, .amount = 3.0f},
+	    {.kind = OverlayFilterKind::Opacity, .amount = 0.5f},
+	}};
+	overlay.CompositeLayers(2, 1, false, filters);
+	CHECK_THROWS_AS(overlay.CompositeLayers(3, 0, false, {}), std::invalid_argument);
+
+	// One pop too many does nothing.
+	overlay.PopLayer();
+	overlay.PopLayer();
+	overlay.PopLayer();
+	CHECK(overlay.TopLayer() == 0);
+
+	const std::array<OverlayOperation, 6> expected{
+	    OverlayOperation::PushLayer, OverlayOperation::PushLayer, OverlayOperation::Draw,
+	    OverlayOperation::Composite, OverlayOperation::PopLayer,  OverlayOperation::PopLayer};
+	REQUIRE(overlay.Draws().size() == expected.size());
+	for (std::size_t index = 0; index < expected.size(); ++index)
+		CHECK(overlay.Draws()[index].operation == expected[index]);
+
+	// The composite is clipped to the scissor and the mask in force, and its filters are its own run.
+	const auto &composite = overlay.Draws()[3];
+	CHECK(composite.source == 2);
+	CHECK(composite.destination == 1);
+	CHECK_FALSE(composite.replace);
+	CHECK(composite.scissor == scissor);
+	CHECK(composite.mask == OverlayMask::Clipped);
+	CHECK(composite.maskReference == 1);
+	CHECK(composite.firstFilter == 0);
+	REQUIRE(composite.filterCount == 2);
+	CHECK(overlay.Filters()[1].kind == OverlayFilterKind::Opacity);
+
+	// Past the limit a layer is refused, not numbered.
+	for (std::uint32_t layer = 1; layer <= kMaxOverlayLayers; ++layer)
+		CHECK(overlay.PushLayer() == layer);
+	CHECK_FALSE(overlay.PushLayer().has_value());
+
+	overlay.Clear();
+	CHECK(overlay.TopLayer() == 0);
+	CHECK(overlay.Filters().empty());
+	CHECK(overlay.Draws().empty());
+}
+
+
+TEST_CASE("Overlay: a layer saved as a texture is held at the scissor's size, drawn by the renderer")
+{
+	Overlay overlay;
+	CHECK_THROWS_AS(overlay.SaveLayerAsTexture(), std::invalid_argument);
+	overlay.SetScissor(OverlayRect{5, 5, 20, 10});
+	const auto saved = overlay.SaveLayerAsTexture();
+	const OverlayTexture *texture = overlay.FindTexture(saved);
+	REQUIRE(texture != nullptr);
+	CHECK(texture->width == 20);
+	CHECK(texture->height == 10);
+	CHECK(texture->texels.empty());
+	CHECK(overlay.Draws().back().operation == OverlayOperation::SaveTexture);
+	CHECK(overlay.Draws().back().texture == saved);
+
+	// It outlives the frame, as any texture does.
+	overlay.Clear();
+	CHECK(overlay.FindTexture(saved) != nullptr);
+	overlay.RemoveTexture(saved);
+	CHECK(overlay.FindTexture(saved) == nullptr);
+}
+
+
+TEST_CASE("Overlay: a gradient's draw names its gradient, and one of no triangles draws nothing")
+{
+	Overlay overlay;
+	OverlayGradient gradient;
+	gradient.shape = OverlayGradientShape::Radial;
+	gradient.stops = {{0.0f, {255, 0, 0, 255}}, {1.0f, {0, 0, 255, 255}}};
+	overlay.DrawGradient({}, {}, {0.0f, 0.0f}, gradient);
+	CHECK(overlay.Draws().empty());
+	CHECK(overlay.Gradients().empty());
+
+	overlay.Draw(kQuad, kQuadIndices, {0.0f, 0.0f}, kNoOverlayTexture);
+	overlay.DrawGradient(kQuad, kQuadIndices, {0.0f, 0.0f}, gradient);
+	REQUIRE(overlay.Draws().size() == 2);
+	CHECK_FALSE(overlay.Draws()[0].gradient.has_value());
+	REQUIRE(overlay.Draws()[1].gradient == 0u);
+	CHECK(overlay.Gradients()[0].shape == OverlayGradientShape::Radial);
+	CHECK(overlay.Gradients()[0].stops.size() == 2);
+
+	overlay.Clear();
+	CHECK(overlay.Gradients().empty());
 }
