@@ -25,10 +25,13 @@ server="${PI_SERVER:-http://127.0.0.1:9931}"
 
 # The server's own health route: {"status":"ok"} once the model is loaded.
 health() { curl -sf -m 10 "$server/health" 2>/dev/null | grep -q '"ok"'; }
-remotes() { git -C "$worktree" for-each-ref --format='%(refname) %(objectname)' refs/remotes; }
+# The worktree's remote refs are shared with its siblings, whose pushes move them too: only a commit pi
+# made showing up on a remote is a push of its own.
+pushed() { git -C "$worktree" rev-list "$before..HEAD" | while read -r commit; do
+	git -C "$worktree" for-each-ref --contains "$commit" --format='%(refname)' refs/remotes; done | grep -q .; }
 
 health || { echo "$(date +%T) the model's server does not answer at $server; not starting" >&2; exit 4; }
-before="$(remotes)"
+before="$(git -C "$worktree" rev-parse HEAD)"
 echo "$(date +%T) started: $task in $worktree"
 (cd "$worktree" && exec pi -p --session-dir "$out/sessions" "@$scripts/pi-task-rules.md" "@$task" \
 	"Do the task the second file describes, under the rules of the first, then give the report.") \
@@ -48,8 +51,8 @@ done
 wait "$pid"
 status=$?
 echo "$(date +%T) pi exited $status; its answer is $out/answer.md"
-if [ "$(remotes)" != "$before" ]; then
-	echo "a remote-tracking ref moved while pi worked: look for a push" >&2
+if pushed; then
+	echo "a commit pi made is on a remote: look for a push" >&2
 	exit 5
 fi
 exit "$status"
