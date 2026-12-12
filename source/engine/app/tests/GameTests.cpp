@@ -1064,7 +1064,8 @@ TEST_CASE("Game: the first start takes the locale's language and keeps it; a tes
 }
 
 
-TEST_CASE("Game: the player's palette, set by a game's screen, is the shell's and kept for later starts")
+TEST_CASE(
+    "Game: the player's palette, set by a game's screen, is the shell's and kept for later starts")
 {
 	const auto root =
 	    std::filesystem::temp_directory_path() / ("jettison-palette-tests-" + std::to_string(getpid()));

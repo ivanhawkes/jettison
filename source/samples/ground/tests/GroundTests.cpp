@@ -402,8 +402,8 @@ TEST_CASE("Ground: the settings screen switches the game UI's palette live, and 
 	ui.Show(document);
 
 	// A frame of the shell's: the theme it is in set from its palette, as its DrawUI sets it, then laid
-	// out. A button's ground, Subtle, then says which palette the screen is drawn in, and Surface, which
-	// a disabled button takes, which one it shows chosen.
+	// out. A button's ground, Subtle, then says which palette the screen is drawn in, and Surface,
+	// which a disabled button takes, which one it shows chosen.
 	double time = 0.0;
 	const auto drawnIn = [&](const std::array<std::uint8_t, 4> &colour)
 	{

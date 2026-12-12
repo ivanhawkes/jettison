@@ -1257,8 +1257,9 @@ void Application::InitUser()
 			m_theme.palette = *named;
 		else
 			Core::Log(
-			    Core::Severity::Warning, kShell, "The settings' palette '{}' is not one; the run is in {}",
-			    *palette, DevTools::PaletteName(m_theme.palette));
+			    Core::Severity::Warning, kShell,
+			    "The settings' palette '{}' is not one; the run is in {}", *palette,
+			    DevTools::PaletteName(m_theme.palette));
 	}
 }
 
