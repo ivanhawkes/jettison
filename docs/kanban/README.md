@@ -32,7 +32,7 @@ A card's file is `p<priority>-<kind>-<id>-<slug>.md`, for example
 `dependencies` and `references` name it. The name without its priority is unique.
 
 - **The ID** is the item's J number, `j07`, with a step's letter, `j81f`. A number is given once,
-  when an item is added, and never reused: the next is J117. Parts of one item done apart share its
+  when an item is added, and never reused: the next is J118. Parts of one item done apart share its
   number and differ in their slug (`p2-ft-j07-collision-filtering`, `p2-ft-j07-layers-in-the-picker-and-steering`).
   Work from before the J numbers keeps its labels: the phases, `ph05a` (a
   [phase label](../glossary.md#phase-label)), and the neutral SDK's rows, by the Manifest task each
@@ -78,7 +78,7 @@ A card's priority is its tier:
 
 Within a priority the cards are not ordered; what is wanted first is placed, p0. The cards done
 before the move to cards (2026-12-05) are p2, as the history did not record a tier. Manifest's
-queue starts at [L01](../../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p1-ft-l01-hardening-capacity-and-a-soak.md).
+queue is [its own](../../../manifest/docs/kanban/README.md#how-the-order-is-set).
 
 ## Groups
 

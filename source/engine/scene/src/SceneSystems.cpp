@@ -3,6 +3,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -619,11 +620,35 @@ void SceneUpdateSystem::Update(
 			walk[slot] = Walk::Composed;
 		}
 	};
+
+	// A model mesh with no rig is looked for here, where the workers pass every entity drawn, and
+	// reported after.
+	const auto &drawnMeshes = registry.storage<MeshComponent>();
+	const auto &drawnRigs = registry.storage<RigComponent>();
+	std::atomic<bool> unrigged{false};
+	const auto look = [&](std::size_t begin, std::size_t end)
+	{
+		compose(begin, end);
+		for (std::size_t index = begin; index < end; ++index)
+			if (const entt::entity entity = m_entities[index]; drawnMeshes.contains(entity) &&
+			                                                   !drawnRigs.contains(entity) &&
+			                                                   !drawnMeshes.get(entity).model.empty())
+				unrigged.store(true, std::memory_order_relaxed);
+	};
 	constexpr std::size_t kEntitiesAChunk = 512;
 	if (m_pWorkers != nullptr)
-		m_pWorkers->ParallelFor(m_entities.size(), kEntitiesAChunk, compose);
+		m_pWorkers->ParallelFor(m_entities.size(), kEntitiesAChunk, look);
 	else
-		compose(0, m_entities.size());
+		look(0, m_entities.size());
+	if (m_pResources != nullptr && unrigged.load(std::memory_order_relaxed))
+		for (const auto [entity, mesh] :
+		     registry.view<MeshComponent>(entt::exclude<RigComponent, SkeletonComponent>).each())
+			if (!mesh.model.empty() && m_unrigged.insert(mesh.model).second)
+				Core::Log(
+				    Core::Severity::Warning, kScene,
+				    "Entity '{}' draws {} but has no RigComponent, so it is not drawn: a game that "
+				    "builds a model's entity loads its rig too",
+				    NameOf(registry, entity), mesh.model);
 	for (const entt::entity entity : m_entities)
 		if (walk[static_cast<std::size_t>(entt::to_entity(entity))] != Walk::Composed)
 			ComputeWorldTransform(entity, registry, walk, m_locals);

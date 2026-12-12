@@ -168,7 +168,7 @@ refused. A client's messages go as they are, and the server closes a session tha
 (`BadMessage`, as for any engine kind): otherwise a few dozen bytes could have the server expand and
 queue the limit's worth, 256 times a session. So no credential is ever compressed either. On Manifest's views level 1 is 12 times
 smaller at 1.4 GB/s, within 2% of level 3; level 19 is 17% smaller at 2 MB/s
-([L01](../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p1-ft-l01-hardening-capacity-and-a-soak.md),
+([L01](../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p4-ft-l01-hardening-capacity-and-a-soak.md),
 measured 2026-12-06).
 
 The handshake, requests and their results go `Reliable`; snapshots and a real-time game's inputs
@@ -229,7 +229,7 @@ confused. A frame is bounded by the limit as a packed one is.
 
 On Manifest's views a delta against a view one or ten seconds old is 37 to 65 bytes where the whole
 view packs to 7,786 to 13,041 and is 89,771 to 162,269 raw: an idle player's view changes in a few
-bytes ([L01](../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p1-ft-l01-hardening-capacity-and-a-soak.md),
+bytes ([L01](../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p4-ft-l01-hardening-capacity-and-a-soak.md),
 measured 2026-12-06). The views kept cost memory: four a session at the server, at most, and four at
 a client.
 

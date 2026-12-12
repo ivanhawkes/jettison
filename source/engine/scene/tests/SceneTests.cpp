@@ -1416,6 +1416,52 @@ entities:
 }
 
 
+TEST_CASE("Scene: a model a game builds without its rig, which is not drawn, is warned of once")
+{
+	namespace Core = Jettison::Core;
+	const Jettison::Test::LogCapture warnings{{}, Core::Severity::Warning};
+	Jettison::Vfs::FileSystem assets;
+	assets.AddMount({"base", JETTISON_TEST_CONTENT_DIR});
+	Jettison::Jobs::IoWorker worker;
+	Jettison::Resource::ResourceManager resources{
+	    assets, worker, {.hotReload = false, .pollInterval = {}}};
+	Jettison::Animation::RegisterRigLoader(resources);
+	const SceneUpdateSystem update{&resources};
+	entt::registry registry;
+	const auto add = [&](std::string model)
+	{
+		const entt::entity entity = registry.create();
+		registry.emplace<TransformComponent>(entity);
+		registry.emplace<MeshComponent>(entity).model = std::move(model);
+		return entity;
+	};
+
+	// A model with its rig and a mesh of no model are nothing to warn of.
+	registry.emplace<RigComponent>(
+	    add("models/rigged.glb"), resources.Load<Jettison::Animation::Rig>("models/rigged.glb"));
+	add("");
+	update.Update(registry, 0.0f);
+	const auto unrigged = [&]
+	{
+		return std::ranges::count_if(
+		    warnings.Messages(), [](const std::string &message)
+		    { return message.find("has no RigComponent") != std::string::npos; });
+	};
+	CHECK(unrigged() == 0);
+
+	// Two entities of one model, over two frames, are one warning; another model is its own.
+	add("models/ship.glb");
+	add("models/ship.glb");
+	update.Update(registry, 0.0f);
+	update.Update(registry, 0.0f);
+	CHECK(unrigged() == 1);
+	add("models/station.glb");
+	update.Update(registry, 0.0f);
+	CHECK(unrigged() == 2);
+	worker.WaitIdle();
+}
+
+
 TEST_CASE("Scene: a rig plays the base player it has now, its blend space or its clip")
 {
 	namespace Animation = Jettison::Animation;

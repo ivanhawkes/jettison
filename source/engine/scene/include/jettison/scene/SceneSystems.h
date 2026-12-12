@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -81,6 +82,9 @@ class SceneUpdateSystem
 	// The rigged entities, and whether each is left to be posed after the workers, kept likewise.
 	mutable std::vector<entt::entity> m_rigged;
 	mutable std::vector<std::uint8_t> m_rigsLeft;
+
+	// The models drawn by an entity with no rig, each reported once.
+	mutable std::set<std::string> m_unrigged;
 
 	// Each clip file a player has named, loaded as it is first named and held while the system
 	// lives: a handful of small files a game, which a rig built again plays without waiting. A cache,

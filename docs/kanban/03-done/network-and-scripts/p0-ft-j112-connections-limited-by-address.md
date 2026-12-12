@@ -33,7 +33,7 @@ covers both, the window's end included ([networking](../../../networking.md#boun
 - **A barred address is told why,** so a player who mistyped a token knows to wait, and the server
   spends one close on it, not a handshake.
 - **The numbers are the game's:** Manifest's server file sets 10 connections and 4 attempts a minute
-  ([L01](../../../../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p1-ft-l01-hardening-capacity-and-a-soak.md)).
+  ([L01](../../../../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p4-ft-l01-hardening-capacity-and-a-soak.md)).
 
 **Exit criterion, met:** an address past either bound is refused and the others admitted, in the
 `net` suite.

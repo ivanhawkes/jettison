@@ -33,7 +33,7 @@ changes nothing.
 ## What was decided
 
 - **zstd's prefix, not a diff of the game's:** on Manifest's views a delta is 37 to 65 bytes where
-  the whole packs to 7,786 to 13,041 ([L01](../../../../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p1-ft-l01-hardening-capacity-and-a-soak.md), measured 2026-12-06), and the engine
+  the whole packs to 7,786 to 13,041 ([L01](../../../../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p4-ft-l01-hardening-capacity-and-a-soak.md), measured 2026-12-06), and the engine
   knows nothing of a view's shape.
 - **Sequences name the views, not steps,** so two views taken at one step are never confused.
 - **Four kept at each end:** the client receives in order, and at most three after the baseline the

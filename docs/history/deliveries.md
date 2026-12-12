@@ -94,4 +94,4 @@ replayed under tag-based control, J52a, J52b and J52d done ([J52a](../kanban/03-
 [J52b](../kanban/03-done/characters/p2-ft-j52b-wrinkle-maps.md), [J52d](../kanban/03-done/characters/p2-ft-j52d-tag-based-control.md)). J75 and
 J74a were taken
 up first, each in its own lane. Manifest's queue starts at
-[L01](../../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p1-ft-l01-hardening-capacity-and-a-soak.md).
+[L01](../../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p4-ft-l01-hardening-capacity-and-a-soak.md).

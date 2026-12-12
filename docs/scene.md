@@ -103,7 +103,7 @@ components or fields, which the writer never reads:
 | A clip's pose of an entity | `NodePoseComponent` |
 | A game's placement of a body | `PlacementComponent` |
 | A camera rig's pose | `CameraPoseComponent` |
-| A model's rig | `RigComponent` |
+| A model's rig | `RigComponent`: a scene file's models are given it as they load, and a game that builds a model's entity gives it one, or the model is not drawn and the scene's update warns of it, once a model |
 | The composed world transform | `WorldTransformComponent` |
 | A layer's hidden flag | `HiddenComponent` |
 | What a game built | any entity tagged `BuiltComponent` |
