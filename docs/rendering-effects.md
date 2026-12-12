@@ -36,17 +36,18 @@ does not need stays in the plan, and the depth prepass are in
 ```mermaid
 flowchart LR
     prepass["depth-prepass<br/>depth, normals, object IDs"]
-    particles["particles<br/>(compute: step the pool)"]
+    particles["particles<br/>(compute: step the pool,<br/>sort the smoky emitters)"]
     ao["ambient-occlusion<br/>and -blur"]
     opaque["opaque<br/>surfaces, sky, air,<br/>then transparent draws"]
     copy["opaque-copy<br/>(a refracting frame)"]
-    transparent["transparent<br/>(a refracting frame)"]
+    transparent["transparent or soft-transparent<br/>(a refracting or soft frame)"]
     bloom["bloom-down-1..5<br/>bloom-up-4..1"]
     outlines["outline-seeds,<br/>outline-flood-16..1,<br/>outlines"]
     dof["depth-of-field<br/>(half size, a shot's lens)"]
     output["output<br/>depth of field and bloom mix,<br/>tonemap, grade, fade, bars, UI"]
     prepass --> particles --> ao --> opaque --> bloom --> outlines --> dof --> output
     opaque -.-> copy -.-> transparent -.-> bloom
+    opaque -.-> transparent
 ```
 
 ### Transparency
@@ -65,8 +66,8 @@ draw per instance.
 
 The transparent draws are recorded last in the opaque pass's own rendering, after the sky and the
 air, for the reason the sky is ([the frame](rendering.md#the-frame)), so they are multisampled as
-the opaque surfaces are; in a frame with a refractive draw they are a pass of their own after it
-([refraction](#refraction)). They test the opaque depth and write none. They draw both
+the opaque surfaces are; in a frame with a refractive draw or a soft emitter in view they are a pass
+of their own after it ([refraction](#refraction), [particles](#particles)). They test the opaque depth and write none. They draw both
 faces, so a canopy is seen from inside. They cast no shadow and are not in the depth prepass.
 
 **Transmissive blending.** Each transparent fragment writes two colours: the light it adds, *A*, and
@@ -188,8 +189,9 @@ flowchart TD
     pool["CPU: ParticlePool::Update<br/>allocate share, count births"]
     emitters["GPU: per-emitter data<br/>(GpuEmitter)"]
     step["GPU: particles.comp<br/>births and steps, in place"]
+    sort["GPU: particles_sort.comp<br/>a smoky emitter in view, furthest first"]
     draw["GPU: particle.vert / .frag<br/>in the transparent draws"]
-    scene --> pool --> emitters --> step --> draw
+    scene --> pool --> emitters --> step --> sort --> draw
 ```
 
 The pool's rules, from `render/Particles.h`:
@@ -226,9 +228,35 @@ frame is.
 six vertices making a quad that faces the camera. With `stretch`, the quad is drawn out behind the
 particle along the last `stretch` seconds of its path, in perspective, for streaks and sparks. A
 sprite fades as (1 - r²)² from its middle to its edge. A streak's light is spread along its length,
-as a moving light's is in a photograph. Within an emitter, particles are drawn in slot order, not
-sorted. A sprite of light alone needs no order, since additions commute; a smoky one is soft enough
-that its order shows little. Particles are not softened where they meet a surface.
+as a moving light's is in a photograph.
+
+**Sorting.** An emitter that hides what is behind it (an `opacity` above 0) is drawn furthest
+first, so smoke is right seen through itself; one of light alone is drawn in slot order, since
+additions come to the same in any order. After the step, the `particles` pass sorts each such
+emitter in view on the GPU (`particles_sort.comp`), and its draw reads its slots through the
+order. The sort is a bitonic merge sort of (depth in view space, slot) pairs, equal depths by slot,
+so a capture is the same every run; an empty slot goes last. Its form puts every pair in ascending
+order, so an emitter's slots short of a power of two are taken as past the last and nothing is
+padded. Each run of 512 slots is sorted in one workgroup's shared memory; an emitter of more then
+merges its runs, a dispatch for each step across runs and one for the steps within each run
+(`ParticleSortPasses`, `render/Particles.h`). The frame's sorted emitters are sorted side by side,
+a step of each between barriers, since a longer list starts with a shorter one's steps. The order is
+a buffer as large as the pool, 8 bytes a slot (1 MiB, `particle-order`), each emitter's share where
+its slots are. The arithmetic is in `particles.glsl`, which the render suite runs as C++ through the
+same passes, checked against a library sort for emitters of 1 to 65,536 slots. The quads face the view plane, so
+the order is by their centres' depths, not their distances.
+
+**Soft particles.** With `soft`, a particle fades over that many metres where it nears the opaque
+surface behind it, by the difference of the two view depths (Lorach, 2007), so smoke meets a floor
+or a wall as a haze rather than a seam. That depth is the opaque pass's, which it is still writing
+while the transparent draws are recorded in it; so a frame with a soft emitter in view draws its
+transparent draws in a pass of their own after it, `soft-transparent`, which reads the depth the
+opaque pass resolved to sample zero, as a refracting frame's `transparent` does
+([refraction](#refraction)). The particles there are drawn by `particle_soft`, `particle`'s
+`SOFT` variant. A frame with neither runs the plan without the pass, at no cost. The `particles`
+reference view holds both (`scene/particles.yaml`): a smoke column of 1,500 slots from a fire in
+the deck, its grey older puffs over its orange core where they are in front of it, and two mists
+blown along the deck into the wall, the left soft and the right hard.
 
 A game drives an emitter from its simulation's state. The flight model writes each vehicle's
 `Physics::Thrust` every step (`physics/Flight.h`): the share of each axis's thrust that changed its
@@ -513,8 +541,10 @@ The entity is turned so its -Z points along +X:
       seed: 3
 ```
 
-The same file has lit smoke (`opacity: 0.6`, `albedo: [0.55, 0.55, 0.56]`, no light of its own) and
-sparks (a high intensity in `color`'s alpha, a short `stretch`). Every field, its unit and its
+The same file has lit smoke (`opacity: 0.6`, `albedo: [0.55, 0.55, 0.56]`, no light of its own),
+which its opacity sorts, and sparks (a high intensity in `color`'s alpha, a short `stretch`). A
+mist that fades into the deck and the wall it meets adds `soft: 0.5`
+(`source/test/content/scene/particles.yaml`). Every field, its unit and its
 default are in `Scene::ParticleEmitterComponent` (`scene/Components.h`).
 
 A game fires a burst by counting pulses up. From `source/engine/render/tests/ParticleTests.cpp`, an
@@ -601,12 +631,14 @@ The effects' [arguments](app-shell.md#the-command-line) and [console
 lines](app-shell.md#the-console) are the app shell's. The test content has a bench for each half,
 `scene/effects.yaml` (glass, plume, smoke, sparks) and `scene/post.yaml` (occlusion, both outline
 styles, an unprocessed panel, a blinking beacon), which the `effects`, `post` and `graded`
-[reference frames](build-and-gates.md#reference-frames) hold.
+[reference frames](build-and-gates.md#reference-frames) hold, and `scene/particles.yaml` (sorted
+smoke, soft and hard mist), which the `particles` frame holds.
 
 ## Limits and open work
 
-- No soft particles, sorting within an emitter, or tinted transparent shadows:
-  [J24](kanban/02-in-progress/rendering/p4-ft-j24-sorted-and-soft-particles.md). Blended draws are sorted by their centres, not their surfaces, so two that
+- No tinted transparent shadows: [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md).
+  Particles are sorted within an emitter, not across emitters, which are sorted by their bounds'
+  centres among the transparent draws: [particles](#particles). Blended draws are sorted by their centres, not their surfaces, so two that
   interleave can be drawn in the wrong order where they cross: [blended surfaces](#transparency).
 - Refraction reads the opaque surfaces alone, not the transparent draws behind; the way through a
   volume is not bent again on its way out, and its thickness is the material's in metres, which a

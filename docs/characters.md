@@ -1003,7 +1003,7 @@ Done on 2026-12-01 ([history](kanban/03-done/characters/p2-ft-j58a-pre-integrate
 
 Done on 2026-12-01 ([history](kanban/03-done/characters/p2-ft-j58b-the-eye-material-and-its-overlays.md)).
 
-- **Delivers.** The eye material, built to MetaHuman's eye meshes, as `mesh`'s `eye` variant with its parameters ([eyes](rendering.md#eyes)); their blended overlays, the eye occlusion and the tear line, drawn as glTF `BLEND` primitives by `mesh`'s `alphaBlend` variant ([J24](kanban/02-in-progress/rendering/p4-ft-j24-sorted-and-soft-particles.md)'s row, taken here; [transparency](rendering-effects.md#transparency)).
+- **Delivers.** The eye material, built to MetaHuman's eye meshes, as `mesh`'s `eye` variant with its parameters ([eyes](rendering.md#eyes)); their blended overlays, the eye occlusion and the tear line, drawn as glTF `BLEND` primitives by `mesh`'s `alphaBlend` variant ([J24](kanban/03-done/rendering/p4-ft-j24-sorted-and-soft-particles.md)'s row, taken here; [transparency](rendering-effects.md#transparency)).
 - **Exit criterion.** Reference views of the generated eye, with its occlusion and tear line, square on and at an angle, where the iris's refraction shows; `BrdfTests` checks the eye's GLSL against `scripts/brdf-reference.py`; every other reference view unchanged; the cost on the 5060 Ti recorded.
 
 ### J59. Hair cards and alpha-tested materials
@@ -1305,7 +1305,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 | [J21](kanban/01-to-do/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md) | Lip sync needs a voice's play position from audio |
 | [J74](kanban/00-epics/rendering/p6-ep-j74-the-principled-bsdf.md) | Its normal mapping is what wrinkle maps (J52b) and skin (J58) stand on; skin is the principled BSDF's subsurface on faces |
 | [J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md) | A sequence's tag tracks and keyed weights drive faces (J52d) |
-| [J24](kanban/02-in-progress/rendering/p4-ft-j24-sorted-and-soft-particles.md) | Its glTF `BLEND` row moved to J58, for MetaHuman's eye overlays, and is done ([J58b](kanban/03-done/characters/p2-ft-j58b-the-eye-material-and-its-overlays.md)) |
+| [J24](kanban/03-done/rendering/p4-ft-j24-sorted-and-soft-particles.md) | Its glTF `BLEND` row moved to J58, for MetaHuman's eye overlays, and is done ([J58b](kanban/03-done/characters/p2-ft-j58b-the-eye-material-and-its-overlays.md)) |
 | [J43](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j43-geometry-streaming.md) | J79 streams textures through its ranged reads, as J43 streams pages |
 | [J71](kanban/00-epics/rendering/p6-ep-j71-fades-for-what-loads-late.md) | J79's finer mips arrive under its texture fade |
 | [J28](kanban/03-done/samples/p2-ft-j28-the-ground-samples-frames-held.md) | Its skinned reference frame, `models`, held to the pixel through J51 |

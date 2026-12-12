@@ -80,8 +80,10 @@ therefore adds its uses, never its synchronisation, and compute passes sit besid
 the same terms. The backend records the plan with dynamic rendering and synchronization2.
 
 Every pass is in every frame's plan, except `screenshot`, which is there only when the swapchain can
-be read back, and `opaque-copy` and `transparent`, which only a frame with a refractive draw runs,
-a second plan the list compiles ([refraction](rendering-effects.md#refraction)). A pass a frame does not need records nothing, but its barriers are still recorded, so
+be read back; `opaque-copy` and `transparent`, which only a frame with a refractive draw runs, a
+second plan the list compiles ([refraction](rendering-effects.md#refraction)); and
+`soft-transparent`, which only a frame with a soft emitter in view and no refractive draw runs, a
+third ([particles](rendering-effects.md#particles)). A pass a frame does not need records nothing, but its barriers are still recorded, so
 the plan the gate's synchronisation validation checks is the plan every run has. The diagram shows
 the passes in order and the main resources between them.
 
@@ -97,7 +99,7 @@ flowchart TD
     particles["particles"]
     ao["ambient-occlusion, -blur"]
     opaque["opaque: surfaces, sky, air,<br/>transparent draws; resolve"]
-    copy["opaque-copy, transparent<br/>(a refracting frame)"]
+    copy["opaque-copy, transparent<br/>(a refracting frame);<br/>soft-transparent (a soft frame)"]
     bloom["bloom-down, bloom-up"]
     outlines["outline-seeds, -flood, outlines"]
     dof["depth-of-field<br/>(a sequence's lens)"]
@@ -123,7 +125,8 @@ The passes, by the names `Renderer::CreatePassList` gives them:
    in a frame whose projection, viewport or cluster range changed; the buffer keeps its contents.
 7. **`cluster-lights`** (compute, `cluster_lights`). Assigns the lights to the clusters
    ([clustered lights](#clustered-lights)).
-8. **`particles`** (compute). Steps every live emitter's particles in place.
+8. **`particles`** (compute). Steps every live emitter's particles in place, then sorts each smoky
+   emitter in view furthest first ([particles](rendering-effects.md#particles)).
 9. **`ambient-occlusion`**, **`ambient-occlusion-blur`** (graphics). How much ambient light reaches
    each pixel, from the prepass's depth and normals.
 10. **`opaque`** (graphics). Into a multisampled RGBA16F HDR target (up to 4x MSAA): the surfaces
@@ -132,7 +135,9 @@ The passes, by the names `Renderer::CreatePassList` gives them:
     stencil resolve to sample zero. In a frame with a refractive draw, **`opaque-copy`** (transfer)
     then copies the resolved colour with its mips and **`transparent`** (graphics) draws the
     transparent draws over the stored targets, resolving again
-    ([refraction](rendering-effects.md#refraction)).
+    ([refraction](rendering-effects.md#refraction)). In a frame with a soft emitter in view and no
+    refractive draw, **`soft-transparent`** (graphics) does so without the copy, its particles faded
+    by the resolved depth ([particles](rendering-effects.md#particles)).
 11. **`bloom-down-1`** to **`-5`**, **`bloom-up-4`** to **`-1`** (graphics). The bloom chain.
 12. **`outline-seeds`**, **`outline-flood-16`** to **`-1`**, **`outlines`** (graphics). After bloom
     has read the frame, so outlines do not bloom.
@@ -2080,7 +2085,7 @@ committed images.
 - The cluster range, shadow distance and level-of-detail threshold are constants of the backend;
   `IRenderer` has no setter for them.
 - An acquire that finds the swapchain out of date twice has no test ([J16](kanban/01-to-do/rendering/p3-ts-j16-a-test-of-an-acquire-out-of-date-twice.md)).
-- Transparency and the post chain have their own open work ([J24](kanban/02-in-progress/rendering/p4-ft-j24-sorted-and-soft-particles.md),
+- Transparency and the post chain have their own open work ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md),
   [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md)).
 
 ## Decisions

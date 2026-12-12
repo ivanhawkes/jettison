@@ -872,6 +872,16 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   covers what is behind it, unblended and with its back faces culled, since what it lets through is
   already in what it draws; the copy is of the opaque surfaces alone, as the Sample Viewer's is.
   [Refraction](rendering-effects.md#refraction)
+- **A smoky emitter is sorted on the GPU, and a soft one puts the transparent draws after the
+  opaque pass** (2026-12-12, J24). An emitter is sorted when its opacity is above 0, with no switch
+  of its own: one of light alone needs no order, and one that hides what is behind it is wrong
+  without one. The sort is bitonic, on the GPU, since the CPU never reads the pool back: each run
+  of 512 slots in shared memory, then the merges across runs, rather than every step from global
+  memory (36 dispatches for the largest emitter, not 136). Softness is an emitter's `soft`, 0 by
+  default, so the frames without it keep the transparent draws in the opaque pass; one with a soft
+  emitter in view runs them in `soft-transparent`, the refracting frame's pass without the copy,
+  reading the depth the opaque pass resolved. Making every particle soft was rejected: every frame
+  with particles would store and load the multisampled targets. [Particles](rendering-effects.md#particles)
 - **glTF's `BLEND` is `mesh`'s `alphaBlend` variant, its alpha coverage** (2026-12-01, J58b). A
   `BLEND` material is shaded as any `mesh` material and drawn among the transparent draws through
   their transmissive blend, its light times its alpha added and what is behind multiplied by one less
