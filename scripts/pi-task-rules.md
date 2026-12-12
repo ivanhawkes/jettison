@@ -36,7 +36,11 @@ where the task's file is stricter, it wins. Each rule answers a mistake made bef
 - Do not run `scripts/ci.sh`, `scripts/tidy.sh` or anything that opens a window or uses a GPU (lavapipe under Xvfb is
   allowed when the task asks for a frame). Build and test only as the task says, through `scripts/heavy.sh`
   (Manifest: `../jettison/scripts/heavy.sh`).
-- C++ lines stay within 104 columns, a tab counting 4. Follow `docs/coding-standards.md` (Jettison's).
+- C++ lines stay within 104 columns, a tab counting 4. Every other line you write (YAML, Markdown, comments in
+  data files) wraps at the width of the lines around it; check with `awk 'length > 118' FILE`. Follow
+  `docs/coding-standards.md` (Jettison's).
+- A check you add proves the whole claim it stands for, not part of it: if the claim is "never has to raise its cap",
+  every payment that could need a raise is in the check.
 
 ## Your report
 
