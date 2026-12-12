@@ -669,7 +669,7 @@ The theme's `dev.` variables ([the dev tools' theme](#the-dev-tools-theme)) are 
 - Right-to-left and shaped scripts, and a first-start language from the platform:
   [J15](kanban/01-to-do/ui-and-localisation/p3-ft-j15-right-to-left-scripts-steams-language.md).
 - RmlUi's layers, filters and shaders draw nothing: [J23](kanban/01-to-do/ui-and-localisation/p4-ft-j23-rmluis-layers-filters-and-shaders.md).
-- The palette as a player setting on a game's own settings screen: [J26](kanban/01-to-do/ui-and-localisation/p4-ft-j26-the-palette-as-a-player-setting.md).
+- The palette as a player setting on a game's own settings screen: [J26](kanban/02-in-progress/ui-and-localisation/p4-ft-j26-the-palette-as-a-player-setting.md).
 - One `UiSystem` at a time in a process, because RmlUi is one library-wide instance.
 - Two joysticks of one model cannot be told apart, since GLFW gives no device path.
 
