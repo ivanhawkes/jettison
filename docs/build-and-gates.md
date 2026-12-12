@@ -1124,6 +1124,11 @@ code stronger, simpler and better built, but not for niggles or ways to break it
 payloads (the user's, 2026-12-08). It suggests; the fixes are chosen with the user afterwards, and no module is
 reviewed again that week.
 
+**The local model goes first** (the user's, 2026-12-12). Each week's round starts with the local model's review
+of every module ([below](#reviews-by-the-local-model): one area a module, one pi at a time, Manifest's from its
+own worktree with `PI_REPO`), its findings checked against the code and fixed, and only then Codex's round on
+the fixed code. While Codex is on hold, the local model's round stands alone.
+
 1. `scripts/module-review.py --all` lists every module, the leaves of the dependency tree first, and
    `--repo ../manifest --all` Manifest's. Those come before any of the week's other Codex work.
 2. In a lane at `feature-base`, one module at a time, never two (a usage limit would leave both partway), a
