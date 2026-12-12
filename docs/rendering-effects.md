@@ -409,9 +409,22 @@ radius of 16 pixels (`kDofMaxRadius`). Two passes draw it:
 - **`depth-of-field`**, at half the frame's size, after the outlines: each pixel gathers the HDR
   frame over its own circle, 32 taps on Vogel's spiral, a golden angle apart at the square root of
   their share, each counted as far as its own circle reaches the pixel (`DofTapWeight`). A sharp
-  surface before a blurred one is not smeared over it.
+  surface before a blurred one is not smeared over it. Then the near field: a surface before the
+  pixel whose circle is wider than the pixel's by more than 2 pixels (`DofSpreads`) spreads its
+  blur over the pixel beyond the pixel's own circle, as a lens spreads a near surface's over what is
+  behind it. Sixteen probes over the widest circle find the widest such circle about the pixel, and
+  32 taps over it gather the near surface's colour and how much of the pixel it covers: each tap
+  stands for its share of that circle, and the surface spreads each of its pixels over its own
+  circle, so a tap covers (reach / its radius)² of a tap's share where it reaches (`DofNearCover`).
+  The blur is the pixel's own mixed with the near colour by that cover, and the cover is the target's
+  alpha. The render suite holds the cover of an edge to a disc's blur of it: half at the edge, none
+  past the circle. A probe only finds what lies on it, so a near surface narrower than the gaps
+  between probes is missed by a pixel it would spread over.
 - **`output`** mixes the blur over the frame by each full-size pixel's own circle, from none at a
-  radius of half a pixel to the blur alone at one and a half (`DofBlend`), before bloom is added.
+  radius of half a pixel to the blur alone at one and a half (`DofBlend`), or by the near field's
+  cover, the blur alone from a cover of a quarter (`DofShown`), before bloom is added. Below a
+  quarter the near blur's thin fringe is mixed by its cover over a quarter, a little fainter than its
+  cover, which saves the near field a target of its own.
   An edge in focus keeps the frame's own pixels. A pixel the stencil marks as unprocessed is left
   sharp.
 
@@ -423,7 +436,9 @@ f-number are blended. Outside a sequence the amount is 0, the pass records nothi
 pass reads none of it, so the frame is the same to the bit. The render suite holds the arithmetic to
 a 50 mm lens at f/2 worked by hand, and the `depth-of-field` reference frame draws both passes: the
 test content's focus sequence, a 15-degree lens at f/1.4 on the orbit scene's shuttle, sharp, with
-the station and Ostra behind it blurred.
+the station and Ostra behind it blurred. The `depth-of-field-near` frame draws the near field: the
+near sequence's 40-degree lens at f/0.7 on the post bench's wall, the top crate before it spreading
+its blur past its silhouette.
 
 ### Colour grading
 
@@ -650,10 +665,10 @@ smoke, soft and hard mist), which the `particles` frame holds.
   is, not from where the light leaves the volume: [refraction](#refraction).
 - A transparent part of an outlined shape is not outlined; no pick from the object IDs; the UI is
   not under a mask; ambient occlusion has no cheaper half-size mode: [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md).
-- Depth of field gathers over each pixel's own circle, so a blurred surface before the focus does
-  not spread over a sharp one behind it, and its silhouette stays hard; a transparent draw is blurred
-  as the opaque surface behind it is, whose depth it has; bloom is taken from the frame before its
-  blur: [depth of field](#depth-of-field).
+- Depth of field's near field is found by probes, so a thin near surface between them does not
+  spread, and its fringe below a quarter's cover is faint; a transparent draw is blurred as the
+  opaque surface behind it is, whose depth it has; bloom is taken from the frame before its blur:
+  [depth of field](#depth-of-field).
 - The UI's filters, which want post targets in the output pass: [J23](kanban/01-to-do/ui-and-localisation/p4-ft-j23-rmluis-layers-filters-and-shaders.md).
 - Rendering items not yet placed: [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md). A draw's own glow is [rendering's](rendering.md#a-draws-own-glow).
 - Screen-space reflections are out by decision, not open work.

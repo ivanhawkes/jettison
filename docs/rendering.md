@@ -142,7 +142,8 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 12. **`outline-seeds`**, **`outline-flood-16`** to **`-1`**, **`outlines`** (graphics). After bloom
     has read the frame, so outlines do not bloom.
 13. **`depth-of-field`** (graphics). At half the frame's size, a cinematic's blur gathered over each
-    pixel's circle of confusion, from the resolved depth; recorded only while a sequence shows a lens
+    pixel's circle of confusion, from the resolved depth, and a nearer surface's spread over it, its
+    cover in the alpha; recorded only while a sequence shows a lens
     ([depth of field](rendering-effects.md#depth-of-field)).
 14. **`output`** (graphics). Exposure, then the tonemap into the sRGB swapchain image, with the depth
     of field's blur mixed in and bloom added where the stencil allows; then the colour grade, the

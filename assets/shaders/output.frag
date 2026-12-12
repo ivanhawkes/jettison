@@ -56,7 +56,8 @@ void main()
 			vec3 lens = DofLens(
 			    outputSettings.lens.y, outputSettings.lens.x, verticalScale, frame.clusterTile.w);
 			float radius = DofRadius(texelFetch(sceneDepth, pixel, 0).r, frame.clusterDepth.x, lens);
-			scene = mix(scene, texture(depthOfField, fragUv).rgb, DofBlend(radius) * lensShown);
+			vec4 blur = texture(depthOfField, fragUv);
+			scene = mix(scene, blur.rgb, DofShown(radius, blur.a) * lensShown);
 		}
 		if (strength > 0.0)
 			scene = ApplyBloom(scene, texture(bloom, fragUv).rgb, strength);

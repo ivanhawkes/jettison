@@ -344,6 +344,46 @@ TEST_CASE("Post: depth of field's circle of confusion is a thin lens's, and its 
 }
 
 
+TEST_CASE("Post: a near surface's blur spreads over the sharp pixels behind it by how much it covers")
+{
+	// A tap spreads where it is nearer than the pixel and its circle wider by more than a texel.
+	CHECK(Glsl::DofSpreads(8.0f, 0.0f, true));
+	CHECK_FALSE(Glsl::DofSpreads(8.0f, 0.0f, false));
+	CHECK_FALSE(Glsl::DofSpreads(8.0f, 8.0f, true));
+	CHECK_FALSE(Glsl::DofSpreads(1.5f, 0.0f, true));
+	CHECK_FALSE(Glsl::DofSpreads(5.0f, 4.0f, true));
+
+	// A near surface over x < 0, each of its pixels blurred over a circle of 8 pixels, before a sharp
+	// one: the cover the gather finds at a sharp pixel x from its edge, gathering over reach.
+	const auto cover = [](float x, float reach)
+	{
+		constexpr float kNear = 8.0f;
+		float sum = 0.0f;
+		for (int index = 0; index < Glsl::kDofSamples; ++index)
+		{
+			const glm::vec2 offset = Glsl::DofDiscSample(index) * reach;
+			if (x + offset.x < 0.0f && Glsl::DofSpreads(kNear, 0.0f, true))
+				sum += Glsl::DofNearCover(kNear, glm::length(offset), reach);
+		}
+		return std::min(sum, 1.0f);
+	};
+
+	// Half at its edge, as a disc's blur of an edge has it, whether the gather reaches as far as the
+	// surface's circle or twice as far; less a little way out, none past its circle, all within.
+	CHECK(cover(0.0f, 8.0f) == doctest::Approx(0.5f));
+	CHECK(cover(0.0f, 16.0f) == doctest::Approx(0.5f).epsilon(0.1));
+	CHECK(cover(4.0f, 8.0f) == doctest::Approx(0.2f).epsilon(0.15));
+	CHECK(cover(9.5f, 8.0f) == 0.0f);
+	CHECK(cover(-12.0f, 16.0f) == 1.0f);
+
+	// A sharp pixel shows the gathered blur by the near field's cover, alone from kDofNearOpaque.
+	CHECK(Glsl::DofShown(0.0f, 0.0f) == 0.0f);
+	CHECK(Glsl::DofShown(0.0f, Glsl::kDofNearOpaque / 2.0f) == doctest::Approx(0.5f));
+	CHECK(Glsl::DofShown(0.0f, Glsl::kDofNearOpaque) == 1.0f);
+	CHECK(Glsl::DofShown(2.0f, 0.0f) == 1.0f);
+}
+
+
 TEST_CASE("Post: a lens's circle is the thin lens's for any lens a real camera has, and no other is")
 {
 	// At the range's corners, on 2160 lines with a near plane of 0.1 m, the circle is the thin lens's

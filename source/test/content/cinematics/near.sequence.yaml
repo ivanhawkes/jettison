@@ -1,0 +1,13 @@
+# Depth of field's near field (the depth-of-field-near reference frame) over the post bench: a wide
+# lens wide open on the wall behind the crates, focused on it by the distance to the point looked at,
+# with the top crate between, nearer than the focus, its blur spread over the sharp wall behind it.
+# Roles: the bench, the scene's entity of that id.
+version: 1
+shots:
+  - duration: 10
+    frame: bench
+    rail: [[-1.2, -0.1, -0.9]]
+    look: bench
+    lookAt: [-1.2, 1.2, -2.8]
+    fov: [40]
+    aperture: 0.7
