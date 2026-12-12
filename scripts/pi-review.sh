@@ -15,9 +15,10 @@
 #  AREA  An area's file name without .md, its first two characters its number (03-materials-cook).
 #
 # PI_REPO names the repository reviewed (default this one, Jettison; ../manifest for Manifest): the
-# rules and the review context stay this script's. PI_SERVER names the model's server (default http://127.0.0.1:9931, llama.cpp's). The model and its
-# thinking level are pi's own settings, not set here. Exit status: 0 every area
-# reviewed, 3 an area changed the tree, 4 the server stopped answering, else pi's own.
+# rules and the review context stay this script's. PI_SERVER names the model's server (default
+# http://127.0.0.1:9931, llama.cpp's). The model and its thinking level are pi's own settings, not
+# set here. Exit status: 0 every area reviewed, 3 an area changed the tree, 4 the server stopped
+# answering, else pi's own.
 set -uo pipefail
 scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 cd "${PI_REPO:-$scripts/..}" || exit 2
@@ -64,6 +65,13 @@ for area in "$@"; do
 	done
 	wait "$pid"
 	status=$?
+	if [ ! -e "$dir/review-$n.md" ]; then
+		mapfile -t suffixed < <(find "$dir" -maxdepth 1 -name "review-$n-*.md" | sort)
+		if [ "${#suffixed[@]}" -eq 1 ]; then
+			mv "${suffixed[0]}" "$dir/review-$n.md"
+			echo "$(date +%T) area $n: the review was written as ${suffixed[0]##*/}; renamed to review-$n.md"
+		fi
+	fi
 	written=missing
 	[ -s "$dir/review-$n.md" ] && written=written
 	echo "$(date +%T) area $n: pi exited $status, its review $written"

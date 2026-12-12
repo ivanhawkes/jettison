@@ -40,7 +40,7 @@ Do not report formatting.
 
 ## Your answer
 
-End with the review in exactly this shape, in Markdown, British spelling, and also write it to review-<area number>.md in the review's directory:
+End with the review in exactly this shape, in Markdown, British spelling, and also write it to the review's directory as `review-NN.md`, where `NN` is the area's number: exactly that name, with no suffix (not `review-NN-topic.md`):
 
 ```
 ## Findings
