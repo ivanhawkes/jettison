@@ -575,7 +575,7 @@ A game whose own system places the camera orders it after `camera.rig` and befor
 ## Limits and open work
 
 - A blend swings round one role's origin, not round an obstacle's shape, and the blend out is a line:
-  [J22](kanban/02-in-progress/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md).
+  [J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md).
 - No IK, and no lip sync; tags are not set by scripts or voices yet; no strafe clips to test a
   diagonal blend's slide with: planned in [characters](characters.md), J52 to J60.
 

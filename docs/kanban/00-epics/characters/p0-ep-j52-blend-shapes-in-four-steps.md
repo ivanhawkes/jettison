@@ -26,7 +26,7 @@ scripts (no script API reaches presentation's components) and by a voice (with J
 **Needs:** J51, [J53](../../03-done/characters/p2-ft-j53-poses-cross-fades-and-layers.md)
 
 **Touches:** J52d's tags are set by
-[J22](../../02-in-progress/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)'s sequences
+[J22](../../01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)'s sequences
 
 ## Cards
 
