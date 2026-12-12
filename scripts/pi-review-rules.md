@@ -18,6 +18,10 @@ Earlier local reviews reported issues that were not in the code. So:
    - Compile a probe with one compiler at a time.
    Put scratch files only under the review directory's scratch/.
 6. **Fewer, real findings.** Three findings that hold beat ten that might. Do not pad with style.
+7. **"Held" is a claim too.** A line under "What I tried that held" says the code does what the documents say only
+   after you read the code's lines that do it: name them (path:line). Never restate a document as the code's
+   behaviour. Money and goods especially: for each transfer, say which account or store is debited and which is
+   credited, from the code, and check it against the document and against any event the same function emits.
 
 ## What you may not do
 
@@ -53,7 +57,7 @@ End with the review in exactly this shape, in Markdown, British spelling, and al
 
 ## What I tried that held
 
-<the claims you checked and found true, one line each>
+<the claims you checked and found true, one line each, each naming the path:line that does it>
 
 ## Verdict
 
