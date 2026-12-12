@@ -1170,6 +1170,17 @@ each area and every minute, stops pi after three minutes of silence (exit 4), an
 unchanged after each area (exit 3), pi having no sandbox. Each finding is checked against the code
 before it is fixed, and answered in a reply beside the review.
 
+### Tasks for the local model
+
+Work a cheaper model would do (what goes to Haiku, and medium-effort Sonnet work) may go to the local model through
+pi instead, one or two tasks at once (the user's, 2026-12-12): `scripts/pi-task.sh WORKTREE TASK.md`, in a worktree on
+the task's own branch. The script checks the model's server answers first (the user starts it by hand), watches it
+while pi works, and fails if a remote-tracking ref moved, pi having no sandbox. Every task is given
+`scripts/pi-task-rules.md` with its own file; the rules answer the model's mistakes as they are found (accounting for
+every item, the code's meaning before a tool's suggestion, no claim without proof, its lane and its git verbs). A
+task's file names exact paths, the commands that build and check it, and the commit message. Its result is reviewed
+before it is merged: every change to what a test checks is read, and every listed item accounted for.
+
 ## CI
 
 The workflow (`.github/workflows/ci.yml`) is not the gate: every commit has passed that locally. It
