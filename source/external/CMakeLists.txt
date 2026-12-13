@@ -147,12 +147,16 @@ if(JETTISON_PRESENTATION)
 	# Game UI, behind ui (phase 8b). The samples, Lua, Tracy and the plugins are off; RmlUi's own
 	# warnings are not this project's gate. Its containers stay the third-party ones it bundles
 	# (robin_hood maps), which its public headers carry to the shell and a game through ui. In every
-	# presentation tree since 8b. One patch, rmlui-null-glyphs.patch, for two null pointers FreeType
+	# presentation tree since 8b. Two patches. rmlui-null-glyphs.patch is for two null pointers FreeType
 	# hands over that FreeTypeInterface.cpp follows, each found by the font fuzz target (2026-11-28):
 	# a face whose file names no family has a null family_name, which was copied into a string, a
 	# null read in strlen; and a glyph FreeType rendered no bitmap for, a null buffer under a width
 	# and rows, was copied from row by row. The patch files such a face under no family, which
-	# RmlUi then refuses to load, and takes such a glyph as one of no bitmap.
+	# RmlUi then refuses to load, and takes such a glyph as one of no bitmap. rmlui-render-managers.patch
+	# is for contexts of several render interfaces, which the screens in the world are (J122,
+	# 2026-12-13): the box shadows kept by their look, and the decorators kept in a style sheet, were
+	# handed to a context whose render interface had not made them, so the second of two screens with
+	# one shadow drew it into the first. Each is kept by the render manager too.
 	block()
 		set(RMLUI_SAMPLES OFF)
 		set(RMLUI_FONT_ENGINE freetype)
@@ -160,7 +164,8 @@ if(JETTISON_PRESENTATION)
 		set(RMLUI_TRACY_PROFILING OFF)
 		set(RMLUI_WARNINGS_AS_ERRORS OFF)
 		jettison_patches_hash(rmlui_patches_hash
-			"${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-null-glyphs.patch")
+			"${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-null-glyphs.patch"
+			"${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-render-managers.patch")
 		FetchContent_Declare(
 		  RmlUi
 		  GIT_REPOSITORY https://github.com/mikke89/RmlUi.git
@@ -169,6 +174,7 @@ if(JETTISON_PRESENTATION)
 		  PATCH_COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> checkout -- .
 		  COMMAND "${CMAKE_COMMAND}" -E echo "patches ${rmlui_patches_hash}"
 		  COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> apply "${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-null-glyphs.patch"
+		    "${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-render-managers.patch"
 		  SYSTEM
 		  EXCLUDE_FROM_ALL
 		)

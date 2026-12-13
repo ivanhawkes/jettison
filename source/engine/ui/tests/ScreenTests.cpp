@@ -252,6 +252,41 @@ TEST_CASE("Screens: an image that arrives after the first draw is drawn once it 
 }
 
 
+// RmlUi keeps box shadows by their look and decorators by their stylesheet, across contexts, so what
+// one context's drawing made was handed to another's (source/external/patches).
+TEST_CASE("Screens: one document on two screens and the frame draws the same on each")
+{
+	Fixture fixture{true};
+	Ui::UiSystem &ui = *fixture.pUi;
+	fixture.Put("base/ui/wide.ppm", "P6\n4 2\n255\n" + std::string(std::size_t{4 * 2 * 3}, '\x80'));
+	fixture.Put(
+	    "base/ui/panel.rcss",
+	    "body { width: 100px; height: 60px; } div { display: block; width: 40px; height: 20px; } "
+	    "#lit { background-color: #336699; box-shadow: #f09020 0px 0px 8px 2px; } "
+	    "#pictured { decorator: image(wide.ppm); }");
+	fixture.Put(
+	    "base/ui/panel.rml", "<rml><head><link type=\"text/rcss\" href=\"panel.rcss\"/></head><body>"
+	                         "<div id=\"lit\"/><div id=\"pictured\"/></body></rml>");
+	const Scene::ScreenHandle first = ui.CreateScreen(640, 480);
+	const Scene::ScreenHandle second = ui.CreateScreen(640, 480);
+	ui.Show(ui.LoadDocument("ui/panel.rml"));
+	ui.Show(ui.LoadDocument("ui/panel.rml", first));
+	ui.Show(ui.LoadDocument("ui/panel.rml", second));
+	for (int frame = 0; frame < 3; ++frame)
+	{
+		ui.Update(0.0);
+		const std::vector<Render::ScreenSource> screens = ui.Screens();
+		REQUIRE(screens.size() == 2);
+		CHECK_FALSE(ui.Overlay().Draws().empty());
+		CHECK(screens[0].overlay->DrawList() == ui.Overlay().DrawList());
+		CHECK(screens[1].overlay->DrawList() == ui.Overlay().DrawList());
+		fixture.worker.WaitIdle();
+		fixture.pResources->Update();
+	}
+	CHECK(ui.Problems() == 0);
+}
+
+
 TEST_CASE("Screens: one destroyed takes its documents and models, and its handle never names the next")
 {
 	Fixture fixture;

@@ -1,0 +1,50 @@
+--- a/Source/Core/BoxShadowHash.h
++++ b/Source/Core/BoxShadowHash.h
+@@ -136,6 +136,7 @@
+ 			HashCombine(seed, v);
+ 		}
+ 		HashCombine(seed, in.opacity);
++		HashCombine(seed, in.render_manager);
+ 		return seed;
+ 	}
+ };
+--- a/Source/Core/GeometryBoxShadow.cpp
++++ b/Source/Core/GeometryBoxShadow.cpp
+@@ -87,6 +87,7 @@
+ 	geometry_info.padding_render_boxes = std::move(padding_render_boxes);
+ 	geometry_info.border_render_boxes = std::move(border_render_boxes);
+ 	geometry_info.shadow_list = std::move(shadow_list);
++	geometry_info.render_manager = element->GetRenderManager();
+ 	geometry_info.opacity = opacity;
+ 	return geometry_info;
+ }
+--- a/Source/Core/GeometryBoxShadow.h
++++ b/Source/Core/GeometryBoxShadow.h
+@@ -16,13 +16,15 @@
+ 	RenderBoxList border_render_boxes;
+ 	BoxShadowList shadow_list;
+ 	float opacity;
++	// The textures and geometry made from this are its resources.
++	class RenderManager* render_manager;
+ };
+ inline bool operator==(const BoxShadowGeometryInfo& a, const BoxShadowGeometryInfo& b)
+ {
+ 	return a.background_color == b.background_color && a.border_colors == b.border_colors && a.border_radius == b.border_radius &&
+ 		a.texture_dimensions == b.texture_dimensions && a.element_offset_in_texture == b.element_offset_in_texture &&
+ 		a.padding_render_boxes == b.padding_render_boxes && a.border_render_boxes == b.border_render_boxes && a.shadow_list == b.shadow_list &&
+-		a.opacity == b.opacity;
++		a.opacity == b.opacity && a.render_manager == b.render_manager;
+ }
+ inline bool operator!=(const BoxShadowGeometryInfo& a, const BoxShadowGeometryInfo& b)
+ {
+--- a/Source/Core/StyleSheet.cpp
++++ b/Source/Core/StyleSheet.cpp
+@@ -105,6 +105,8 @@
+ 		key += ';';
+ 		if (source)
+ 			key += source->path;
++		// A decorator holds textures of the render manager it is made with, and documents of several share the style sheet.
++		key += ';' + std::to_string(reinterpret_cast<uintptr_t>(&render_manager));
+ 
+ 		auto it_cache = decorator_cache.find(key);
+ 		if (it_cache != decorator_cache.end())
