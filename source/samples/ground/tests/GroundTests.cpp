@@ -290,6 +290,18 @@ class TestShell final : public App::Shell
 		return palette;
 	}
 
+
+	Core::Config &UserSettings() override
+	{
+		throw std::logic_error{"not read"};
+	}
+
+
+	void SaveSettings() override
+	{
+		throw std::logic_error{"not read"};
+	}
+
 	std::unique_ptr<Host::Session> session{StartGround()};
 	Sim::SimWorld &world{session->World()};
 	Vfs::FileSystem assets;

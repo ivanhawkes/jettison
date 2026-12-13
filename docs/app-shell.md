@@ -52,6 +52,7 @@ nothing by default, so a game overrides only those it needs. It reads and drives
 | `Register` | As the shell is made, before the world is | Defines its input actions |
 | `AddCommands` | As the shell is made | Adds console commands |
 | `RegisterFrame` | As the shell is made, after the shell's frame systems | Adds frame systems, ordered against the shell's by name |
+| `UserDirectoryName` | As the run starts | Names the [player's directories](#the-users-directories) for this game; `jettison` by default |
 | `DefaultScene` | Each scene load with no `--scene` | Names the scene to load; `scene/main.yaml` by default |
 | `SceneLoaded`, `SceneUnloading` | After each scene loads, and before one is replaced | Builds onto the scene; releases what it built |
 | `StepsBesideFrame` | Once, as the world starts | Returns true for the world to step on a thread of its own beside the frame, the frame then costing the longer of the two rather than their sum and showing the world a frame later; refused while a script is loaded ([the stepper](simulation.md#snapshots-and-the-stepper)) |
@@ -315,9 +316,12 @@ the palette kept is the player's, which a game's settings screen sets (`Shell::S
 
 ### The user's directories
 
-The shell's files go to the [user directories](runtime.md#user-directories) under `jettison`, or
-under `--user-dir`. `settings.yaml` holds the bindings, the joysticks' names, the bus volumes,
-the language and the palette ([settings apart from saves](persistence.md#settings-apart-from-saves)); saves are
+The shell's files go to the [user directories](runtime.md#user-directories) under the game's own
+name (`Game::UserDirectoryName`), or under `--user-dir`. The engine's own programs name none and
+share `jettison`, so controls changed in the ground sample or `render_test` never reach a game.
+`settings.yaml` holds the bindings, the joysticks' names, the bus volumes, the language and the
+palette, and whatever the game keeps beside them: `Shell::UserSettings` reads and sets it, under a
+name of the game's own, and `Shell::SaveSettings` writes it ([settings apart from saves](persistence.md#settings-apart-from-saves)); saves are
 written and read as [saving in the shell](persistence.md#saving-in-the-shell) describes.
 
 ### The render test

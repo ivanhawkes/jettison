@@ -245,7 +245,7 @@ mounts (`app/src/Mounts.cpp`).
 ### Settings apart from saves
 
 Settings and bindings are one file in the configuration directory,
-`~/.config/jettison/settings.yaml`, not in a save: loading a save changes none of them. The file is
+`~/.config/<game>/settings.yaml`, not in a save: loading a save changes none of them. The file is
 the shell's `Core::Config`, with the input system's binding overrides in it and the devices the
 player's joysticks were bound as ([bindings as settings](ui.md#bindings-as-settings)). It is written
 whole and durably each time the player changes a setting. If the file did not read at start-up, the
@@ -265,7 +265,7 @@ mods](files-and-mods.md)).
 4. `Game::WriteSave`: the game adds its sections and details. A section name already taken throws,
    and nothing is saved.
 5. `SaveGame::Write`, then `Vfs::FileSystem::Write` to `saves/<name>.save` on the user mount, the
-   user's data directory (`~/.local/share/jettison/`).
+   user's data directory (`~/.local/share/<game>/`, [named by the game](app-shell.md#the-users-directories)).
 
 A save's name is letters, digits, `-` and `_` (`App::SavePath`), one path segment on any file
 system. F5 or `save [name]` saves (`quicksave` by default); F9 or `load [name]` loads. The saves

@@ -144,8 +144,8 @@ mods directory to try the pack: with both there, the directory is kept.
 
 ### Release it
 
-Give players `mymod.pack` alone, to put in their mods directory: for the engine's shell,
-`~/.local/share/jettison/mods` by default (a game may keep its user data elsewhere). It is added to
+Give players `mymod.pack` alone, to put in their mods directory: for the engine's own
+programs, `~/.local/share/jettison/mods`; a game's are under [its own name](app-shell.md#the-users-directories). It is added to
 the end of the player's `mods.yaml`, enabled, where the player orders and enables mods
 ([the player's mod list](files-and-mods.md#the-players-mod-list)).
 

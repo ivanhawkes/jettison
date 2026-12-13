@@ -15,6 +15,10 @@ namespace Jettison::Console
 {
 class Console;
 }
+namespace Jettison::Core
+{
+class Config;
+}
 namespace Jettison::Ecs
 {
 class Scheduler;
@@ -175,6 +179,15 @@ class Shell
 
 	virtual std::string_view Palette() const = 0;
 
+	// The player's settings file (Game::UserDirectoryName), read once Game::Register and AddCommands
+	// have returned: the bindings under input., the shell's own, and whatever a game keeps under a
+	// name of its own. Throws std::logic_error before it is read.
+	virtual Core::Config &UserSettings() = 0;
+
+	// What UserSettings holds written to the file, with the bindings. Throws std::runtime_error naming
+	// the file when it cannot be written.
+	virtual void SaveSettings() = 0;
+
   protected:
 	~Shell() = default;
 };
@@ -192,6 +205,11 @@ class Game
 	// As the shell is made, before its world is: the game's input actions (Shell::Input), bound
 	// before the settings' bindings are read.
 	virtual void Register(Shell &shell);
+
+	// The name of the player's directories for this game (Platform::ResolvePaths): its settings and
+	// bindings, saves, mods, log and crash reports. One path component; jettison unless the game
+	// names another, so the engine's own programs keep theirs apart from any game's.
+	virtual std::string_view UserDirectoryName() const;
 
 	// A save loaded into the world: what an older save of the game lacks, and what the game read of it
 	// (ReadSave) applied. The world, the scripts' keys and the snapshots are the save's already; what

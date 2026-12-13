@@ -17,10 +17,10 @@ class InputSystem;
 namespace Jettison::App
 {
 // The user's settings and bindings: one YAML file in the configuration directory
-// (Platform::Paths::config, ~/.config/jettison/settings.yaml), apart from the saves in the data
-// directory, so a save carries none of them and loading one changes none. The file is the config's
-// user layer; the bindings are the input system's overrides in it (input.<context>.<action>), and
-// beside them the devices the player's joysticks were bound as (Input::JoystickMap). The file is
+// (Platform::Paths::config, ~/.config/<Game::UserDirectoryName>/settings.yaml), apart from the saves in
+// the data directory, so a save carries none of them and loading one changes none. The file is the
+// config's user layer; the bindings are the input system's overrides in it (input.<context>.<action>),
+// and beside them the devices the player's joysticks were bound as (Input::JoystickMap). The file is
 // written whole and durably (Core::WriteFileDurably) each time a setting changes, so what the
 // player changed is there after a restart, a crash or a power cut.
 class Settings

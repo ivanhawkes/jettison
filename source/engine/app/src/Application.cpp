@@ -1189,7 +1189,7 @@ void Application::InitUser()
 		root = scratch;
 		m_scratchUser = root;
 	}
-	m_userPaths = root.empty() ? Platform::ResolvePaths("jettison")
+	m_userPaths = root.empty() ? Platform::ResolvePaths(m_pGame->UserDirectoryName())
 	                           : Platform::Paths{root / "data", root / "config", root / "state"};
 
 	// The state directory holds the crash reports and the log (Platform::Paths): made first, 0700 as
@@ -3042,6 +3042,14 @@ void Application::SetPalette(std::string_view name)
 std::string_view Application::Palette() const
 {
 	return DevTools::PaletteName(m_theme.palette);
+}
+
+
+Core::Config &Application::UserSettings()
+{
+	if (!m_settings)
+		throw std::logic_error{"the settings are not read yet"};
+	return m_settings->Values();
 }
 
 } // namespace Jettison::App

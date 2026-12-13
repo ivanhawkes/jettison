@@ -90,7 +90,7 @@ flowchart BT
 4. **`user`**: the user's data directory, writable and last.
 
 The shell logs every mount in order, with its kind of source. Mods live in
-`~/.local/share/jettison/mods` and the list is `~/.config/jettison/mods.yaml`, by default
+`~/.local/share/<game>/mods` and the list is `~/.config/<game>/mods.yaml`, by the game's name
 ([user directories](runtime.md#user-directories)). The user mount's root is the data directory, so
 the mods also appear under `mods/` in the virtual tree, where nothing reads them.
 

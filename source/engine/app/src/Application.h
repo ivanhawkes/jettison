@@ -334,10 +334,6 @@ class Application final : private Shell
 
 	bool LoadFrom(std::string_view name);
 
-	// The bindings and the joysticks' names, written to the settings file after the player changes
-	// one, so the change survives a restart.
-	void SaveSettings();
-
 	// Release every subsystem the shell made, in the reverse order of Init, from the last fence of
 	// the frame loop to GLFW. Idempotent, and noexcept: it runs from the destructor, which is how
 	// a run that throws out of a frame gets its teardown.
@@ -381,6 +377,11 @@ class Application final : private Shell
 
 	std::string_view Palette() const override;
 
+	Core::Config &UserSettings() override;
+
+	// The joysticks the bindings name are named first.
+	void SaveSettings() override;
+
 	AppArguments m_arguments;
 	std::string m_windowTitle;
 
@@ -391,8 +392,9 @@ class Application final : private Shell
 	std::unique_ptr<Host::Game> m_pWorldGame;
 	State m_state{State::Uninitialised};
 
-	// The user's directories: the XDG ones, or the ones under AppArguments::userDirectory. The headless
-	// run with none named makes a directory of its own (m_scratchUser) and removes it in Shutdown.
+	// The user's directories: the XDG ones of Game::UserDirectoryName, or the ones under
+	// AppArguments::userDirectory. The headless run with none named makes a directory of its own
+	// (m_scratchUser) and removes it in Shutdown.
 	Platform::Paths m_userPaths;
 	std::filesystem::path m_scratchUser;
 

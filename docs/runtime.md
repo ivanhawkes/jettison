@@ -83,7 +83,7 @@ view ([the console](ui.md#the-console)).
 
 The shell calls `InitLogging` when it resolves the user directories (`Application::InitUser`), with
 `Info` as the minimum and `jettison.log` in the `state` directory (`app/src/RunLog.h`):
-`~/.local/state/jettison/jettison.log`, or `<directory>/state/jettison.log` under `--user-dir`. A run
+`~/.local/state/<game>/jettison.log`, or `<directory>/state/jettison.log` under `--user-dir`. A run
 truncates it, so it holds the run a report is about, and the player sends it with the report; the
 crash reports are beside it in `crashes/`. A file that cannot be opened costs a warning on stderr, not
 the run. The failure report, the usage line and teardown stay on `std::cerr` ([coding
@@ -212,7 +212,8 @@ name)` resolves one directory alone. Resolving touches nothing on disk: a writer
 directory when it first writes. The environment can be passed as an `EnvironmentLookup`, so tests do
 not depend on the machine's. `ExecutablePath()` reads `/proc/self/exe`.
 
-The shell resolves the paths for `jettison`. With `--user-dir <directory>` it uses `data`,
+The shell resolves the paths for the name its game gives
+([the user's directories](app-shell.md#the-users-directories)), `jettison` with none. With `--user-dir <directory>` it uses `data`,
 `config` and `state` under that directory instead, which keeps a run's settings, saves
 and mods apart, as the smoke test's fresh temporary directory does.
 

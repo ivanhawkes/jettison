@@ -10,6 +10,12 @@ void Game::Register(Shell & /*shell*/)
 }
 
 
+std::string_view Game::UserDirectoryName() const
+{
+	return "jettison";
+}
+
+
 void Game::Loaded(Shell & /*shell*/)
 {
 }

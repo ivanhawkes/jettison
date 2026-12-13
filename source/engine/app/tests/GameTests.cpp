@@ -23,6 +23,7 @@
 #include <vector>
 
 #include <jettison/animation/Components.h>
+#include <jettison/core/Config.h>
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/ecs/Scheduler.h>
@@ -947,50 +948,53 @@ TEST_CASE("Game: the shell starts a game's world through a session, as its serve
 
 namespace
 {
-// The locale's variables set for a test, and put back as they were when it ends.
-class Locale
+// Variables of the environment set for a test, or unset for null, and put back as they were when it
+// ends.
+class Variables
 {
   public:
-	Locale(const char *all, const char *messages, const char *lang)
+	explicit Variables(const std::vector<std::pair<const char *, const char *>> &values)
 	{
-		for (std::size_t at = 0; at < kVariables.size(); ++at)
+		for (const auto &[name, value] : values)
 		{
-			const char *was = std::getenv(kVariables[at]);
-			m_was[at] = was != nullptr ? std::optional<std::string>{was} : std::nullopt;
+			const char *was = std::getenv(name);
+			m_was.emplace_back(name, was != nullptr ? std::optional<std::string>{was} : std::nullopt);
+			Set(name, value);
 		}
-		Set({all, messages, lang});
 	}
 
 
-	~Locale()
+	~Variables()
 	{
-		for (std::size_t at = 0; at < kVariables.size(); ++at)
-			if (m_was[at])
-				::setenv(kVariables[at], m_was[at]->c_str(), 1);
-			else
-				::unsetenv(kVariables[at]);
+		for (const auto &[name, was] : m_was)
+			Set(name, was ? was->c_str() : nullptr);
 	}
 
 
-	Locale(const Locale &) = delete;
+	Variables(const Variables &) = delete;
 
 
-	Locale &operator=(const Locale &) = delete;
+	Variables &operator=(const Variables &) = delete;
 
   private:
-	static constexpr std::array<const char *, 3> kVariables{"LC_ALL", "LC_MESSAGES", "LANG"};
-
-
-	static void Set(const std::array<const char *, 3> &values)
+	static void Set(const char *name, const char *value)
 	{
-		for (std::size_t at = 0; at < kVariables.size(); ++at)
-			if (values[at] != nullptr)
-				::setenv(kVariables[at], values[at], 1);
-			else
-				::unsetenv(kVariables[at]);
+		if (value != nullptr)
+			::setenv(name, value, 1);
+		else
+			::unsetenv(name);
 	}
 
-	std::array<std::optional<std::string>, 3> m_was;
+	std::vector<std::pair<const char *, std::optional<std::string>>> m_was;
+};
+
+
+struct Locale : Variables
+{
+	Locale(const char *all, const char *messages, const char *lang)
+	    : Variables{{{"LC_ALL", all}, {"LC_MESSAGES", messages}, {"LANG", lang}}}
+	{
+	}
 };
 
 
@@ -1112,6 +1116,81 @@ TEST_CASE(
 		CHECK(App::ApplicationProbe::AsShell(shell).Palette() == "frappe");
 	}
 	CHECK(Core::ReadTextFile(root / "taken" / "config" / "settings.yaml") == "ui: old-setting\n");
+	std::filesystem::remove_all(root, error);
+}
+
+
+namespace
+{
+// A game that keeps its player's files under a name of its own, and a setting among the shell's.
+class NamedGame final : public App::Game
+{
+  public:
+	std::string_view UserDirectoryName() const override
+	{
+		return "named";
+	}
+};
+} // namespace
+
+
+TEST_CASE(
+    "Game: a game that names its user directory keeps the player's bindings, its own settings and "
+    "its saves there, and the engine's programs keep theirs")
+{
+	const auto root =
+	    std::filesystem::temp_directory_path() / ("jettison-named-tests-" + std::to_string(getpid()));
+	std::error_code error;
+	std::filesystem::remove_all(root, error);
+	const std::string config = root / "config";
+	const std::string data = root / "data";
+	const std::string state = root / "state";
+	const Variables directories{
+	    {{"XDG_CONFIG_HOME", config.c_str()},
+	     {"XDG_DATA_HOME", data.c_str()},
+	     {"XDG_STATE_HOME", state.c_str()}}};
+	App::AppArguments arguments = WindowlessArguments({});
+	arguments.userDirectory.reset();
+	const std::filesystem::path games = root / "config" / "named" / "settings.yaml";
+	const std::filesystem::path engines = root / "config" / "jettison" / "settings.yaml";
+	{
+		NamedGame game;
+		App::Application shell{arguments, "Named", &game};
+		App::Shell &asShell = App::ApplicationProbe::AsShell(shell);
+		CHECK_THROWS_AS(asShell.UserSettings(), std::logic_error);
+		App::ApplicationProbe::Start(shell);
+		asShell.UserSettings().Set("named.kept", "yes");
+		asShell.SaveSettings();
+		App::ApplicationProbe::RunLine(shell, "bind shell quicksave Key.F6");
+		CHECK(App::ApplicationProbe::Save(shell, "first"));
+	}
+	const std::string written = Core::ReadTextFile(games);
+	CHECK(written.find("kept: yes") != std::string::npos);
+	CHECK(written.find("quicksave: Key.F6") != std::string::npos);
+	CHECK(std::filesystem::exists(root / "data" / "named" / "saves" / "first.save"));
+	CHECK(std::filesystem::exists(root / "state" / "named"));
+	for (const char *directory : {"config", "data", "state"})
+		CHECK_FALSE(std::filesystem::exists(root / directory / "jettison"));
+
+	// The engine's own programs, which name none, read and write the engine's.
+	{
+		App::Application shell{arguments, "Engine"};
+		App::ApplicationProbe::Start(shell);
+		CHECK_FALSE(App::ApplicationProbe::AsShell(shell).UserSettings().GetString("named.kept"));
+		App::ApplicationProbe::RunLine(shell, "bind shell quicksave Key.F7");
+	}
+	CHECK(Core::ReadTextFile(engines).find("quicksave: Key.F7") != std::string::npos);
+	CHECK(Core::ReadTextFile(games) == written);
+
+	// The game's next start reads its own again.
+	{
+		NamedGame game;
+		App::Application shell{arguments, "Named", &game};
+		App::ApplicationProbe::Start(shell);
+		App::Shell &asShell = App::ApplicationProbe::AsShell(shell);
+		CHECK(asShell.UserSettings().GetString("named.kept") == "yes");
+		CHECK(asShell.UserSettings().GetString("input.shell.quicksave") == "Key.F6");
+	}
 	std::filesystem::remove_all(root, error);
 }
 
