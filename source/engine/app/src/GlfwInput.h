@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -58,12 +59,27 @@ Rml::Input::KeyIdentifier RmlKey(int glfwKey);
 void FeedRml(
     Rml::Context &context, const WindowEvent &event, bool textFocused, const glm::dvec2 &scale);
 
+// Whether the game UI is given the event, as the input system listens or not (Input::InputSystem::
+// Listen): not a key that goes down while it does, nor that key again until it is released, which
+// withheld keeps between calls, so the key heard does not also press the button that has the focus.
+bool GivenToUi(const WindowEvent &event, bool listening, std::set<int> &withheld);
+
+// A gamepad axis's reading as the input system takes it: GLFW's, but a trigger 0 released to 1 pressed
+// home, where GLFW has -1 to 1.
+float GamepadAxisReading(int axis, float reading);
+
+// The devices joystick numbers are for, of those connected: all but the one read as the gamepad, and
+// whatever shares its GUID, as a DualSense's motion sensors and touchpad do, joysticks of their own.
+std::vector<Input::JoystickDevice> WithoutGamepad(
+    std::vector<Input::JoystickDevice> connected, std::optional<std::uint8_t> gamepad);
+
 // Feeds an InputSystem from GLFW by polling, once per frame, every input a context binds: keys,
 // mouse buttons, the first gamepad connected, every joystick's axes and buttons (each binding's
 // joystick the device a JoystickMap says it is), and the cursor's motion. Polling rather than callbacks
 // for the actions, which want a level; a key or button that went down since the last feed, as the
 // callbacks heard, is fed as pressed before its level, so the input system's latch keeps a tap shorter
-// than a frame for one poll. The wheel has no state to poll, and the UI wants each key, button and
+// than a frame for one poll. While the input system listens, every key, gamepad and joystick input is
+// fed, bound or not. The wheel has no state to poll, and the UI wants each key, button and
 // character in order, so those are callbacks, installed over the ImGui backend's, which they hand every
 // event on to.
 //
@@ -93,7 +109,8 @@ class GlfwInput
 		m_pJoysticks = joysticks;
 	}
 
-	// The joysticks plugged in now, by slot, with their GUIDs.
+	// The joysticks plugged in now, by slot, with their GUIDs, the gamepad not among them
+	// (WithoutGamepad).
 	std::vector<Input::JoystickDevice> ConnectedJoysticks() const;
 
 	// mouseCaptured is the UI's claim on the mouse (ImGui's WantCaptureMouse): the wheel scrolls a

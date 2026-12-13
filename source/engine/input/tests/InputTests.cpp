@@ -339,6 +339,117 @@ TEST_CASE("Input: rebinds override the defaults, and only they are saved and loa
 }
 
 
+TEST_CASE("Input: listening hears the next button to go down, not one held, and nothing acts on it")
+{
+	Fixture fixture;
+	InputSystem &input = fixture.input;
+
+	// Held as listening begins, and fed for the first time only then.
+	input.SetButton(Keys::Space, true);
+	input.Poll();
+	CHECK(input.IsPressed(fixture.fire));
+	input.Listen();
+	input.SetButton(Keys::Enter, true);
+	input.Poll();
+	CHECK_FALSE(input.IsPressed(fixture.fire));
+	CHECK_FALSE(input.WasReleasedThisFrame(fixture.fire));
+	input.Poll();
+	CHECK(input.Listening());
+	CHECK_FALSE(input.TakeHeard());
+
+	// The mouse is not heard; the key let go of and pressed again is, and fires nothing while it is
+	// held, though the action reads it held.
+	input.SetButton({Device::MouseButton, 0}, true);
+	input.SetButton(Keys::Space, false);
+	input.Poll();
+	CHECK(input.Listening());
+	input.SetButton({Device::MouseButton, 0}, false);
+	input.SetButton(Keys::Space, true);
+	input.Poll();
+	CHECK_FALSE(input.Listening());
+	CHECK_FALSE(input.IsPressed(fixture.fire));
+	CHECK(input.TakeHeard() == HeardInput{Keys::Space, 1});
+	CHECK_FALSE(input.TakeHeard());
+	for (int poll = 0; poll < 2; ++poll)
+	{
+		input.Poll();
+		CHECK(input.IsPressed(fixture.fire));
+		CHECK_FALSE(input.WasPressedThisFrame(fixture.fire));
+	}
+
+	// Released and pressed once more, it fires.
+	input.SetButton(Keys::Space, false);
+	input.Poll();
+	input.SetButton(Keys::Space, true);
+	input.Poll();
+	CHECK(input.WasPressedThisFrame(fixture.fire));
+}
+
+
+TEST_CASE("Input: a tap shorter than a frame is heard, and stopping gives a key held no press")
+{
+	Fixture fixture;
+	InputSystem &input = fixture.input;
+	input.SetButton(Keys::Enter, false);
+	input.Listen();
+	input.Poll();
+	input.SetButton(Keys::Enter, true);
+	input.SetButton(Keys::Enter, false);
+	input.Poll();
+	CHECK(input.TakeHeard() == HeardInput{Keys::Enter, 1});
+
+	input.SetButton(Keys::Space, true);
+	input.Listen();
+	input.Poll();
+	input.StopListening();
+	CHECK_FALSE(input.Listening());
+	input.Poll();
+	CHECK(input.IsPressed(fixture.fire));
+	CHECK_FALSE(input.WasPressedThisFrame(fixture.fire));
+}
+
+
+TEST_CASE("Input: listening hears an axis moved past half its travel, and which way")
+{
+	Fixture fixture;
+	InputSystem &input = fixture.input;
+	const InputCode trigger{Device::GamepadAxis, 5};
+	const InputCode lever = Joysticks::Axis(0, 2);
+	const auto poll = [&input](InputCode axis, float reading)
+	{
+		input.SetAxis(axis, reading);
+		input.Poll();
+		return input.TakeHeard();
+	};
+
+	// A throttle lever resting at one end and a trigger held are not heard where they rest, nor a
+	// stick leant on.
+	input.SetAxis(lever, -1.0f);
+	input.SetAxis(trigger, 1.0f);
+	input.SetAxis(LeftY, 0.1f);
+	input.Listen();
+	input.Poll();
+	input.Poll();
+	CHECK_FALSE(poll(LeftY, -0.5f));
+	CHECK(input.Axis(fixture.throttle) == 0.0f);
+	CHECK(poll(LeftY, -0.9f) == HeardInput{LeftY, -1});
+
+	// Let go of and pressed again, the trigger is.
+	input.SetAxis(LeftY, 0.0f);
+	input.Listen();
+	input.Poll();
+	CHECK_FALSE(poll(trigger, 0.0f));
+	CHECK(poll(trigger, 0.8f) == HeardInput{trigger, 1});
+
+	// The lever is heard once it is past its middle; the furthest moved of two is the one heard.
+	input.Listen();
+	input.Poll();
+	CHECK_FALSE(poll(lever, 0.0f));
+	input.SetAxis(LeftY, 0.7f);
+	CHECK(poll(lever, 1.0f) == HeardInput{lever, 1});
+}
+
+
 TEST_CASE("Input: setup mistakes are refused at the call")
 {
 	Fixture fixture;

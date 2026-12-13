@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <utility>
@@ -39,6 +41,16 @@ int RmlModifiers(const WindowEvent &event)
 {
 	return (event.shift ? Rml::Input::KM_SHIFT : 0) | (event.control ? Rml::Input::KM_CTRL : 0) |
 	       (event.alt ? Rml::Input::KM_ALT : 0);
+}
+
+// The slot of the joystick read as the gamepad: the first that is one, since a stick or a throttle may
+// be in the slots before it.
+std::optional<std::uint8_t> GamepadSlot()
+{
+	for (std::uint8_t slot = 0; slot < Input::kJoystickCount; ++slot)
+		if (glfwJoystickIsGamepad(GLFW_JOYSTICK_1 + slot) == GLFW_TRUE)
+			return slot;
+	return std::nullopt;
 }
 
 // One joystick's raw state, read once a feed: nothing for a slot with no joystick in it.
@@ -112,6 +124,41 @@ static_assert(GLFW_MOUSE_BUTTON_LEFT == 0 && GLFW_MOUSE_BUTTON_MIDDLE == 2);
 static_assert(GLFW_GAMEPAD_BUTTON_A == 0 && GLFW_GAMEPAD_BUTTON_DPAD_LEFT == 14);
 static_assert(GLFW_GAMEPAD_AXIS_LEFT_Y == 1 && GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER == 5);
 static_assert(GLFW_JOYSTICK_1 == 0 && GLFW_JOYSTICK_LAST + 1 == Input::kJoystickCount);
+
+
+bool GivenToUi(const WindowEvent &event, bool listening, std::set<int> &withheld)
+{
+	if (event.kind == WindowEvent::Kind::Text)
+		return !listening && withheld.empty();
+	if (event.kind != WindowEvent::Kind::Key)
+		return true;
+	if (!event.pressed)
+		return withheld.erase(event.code) == 0;
+	if (listening)
+		withheld.insert(event.code);
+	return !withheld.contains(event.code);
+}
+
+
+float GamepadAxisReading(int axis, float reading)
+{
+	const bool trigger =
+	    axis == GLFW_GAMEPAD_AXIS_LEFT_TRIGGER || axis == GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER;
+	return trigger ? (reading + 1.0f) / 2.0f : reading;
+}
+
+
+std::vector<Input::JoystickDevice> WithoutGamepad(
+    std::vector<Input::JoystickDevice> connected, std::optional<std::uint8_t> gamepad)
+{
+	const auto found = std::ranges::find_if(
+	    connected, [&](const Input::JoystickDevice &device) { return device.slot == gamepad; });
+	if (found != connected.end())
+		std::erase_if(
+		    connected,
+		    [guid = found->guid](const Input::JoystickDevice &device) { return device.guid == guid; });
+	return connected;
+}
 
 
 Rml::Input::KeyIdentifier RmlKey(int glfwKey)
@@ -309,15 +356,16 @@ std::vector<Input::JoystickDevice> GlfwInput::ConnectedJoysticks() const
 		const char *guid = glfwGetJoystickGUID(id);
 		connected.push_back({slot, guid ? guid : ""});
 	}
-	return connected;
+	return WithoutGamepad(std::move(connected), GamepadSlot());
 }
 
 
 void GlfwInput::Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCaptured)
 {
 	GLFWgamepadstate gamepad{};
-	bool gamepadRead = false;
-	bool hasGamepad = false;
+	const std::optional<std::uint8_t> gamepadSlot = GamepadSlot();
+	const bool hasGamepad =
+	    gamepadSlot && glfwGetGamepadState(GLFW_JOYSTICK_1 + *gamepadSlot, &gamepad) == GLFW_TRUE;
 	std::array<JoystickState, Input::kJoystickCount> joysticks{};
 
 	// Which slot each binding's joystick number reads: the map's answer for the devices plugged in
@@ -327,7 +375,8 @@ void GlfwInput::Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCa
 		slots = m_pJoysticks->Assign(ConnectedJoysticks());
 	else
 		for (std::uint8_t number = 0; number < Input::kJoystickCount; ++number)
-			slots[number] = number;
+			if (number != gamepadSlot)
+				slots[number] = number;
 	const auto joystick = [&joysticks, &slots](std::uint8_t number) -> const JoystickState &
 	{
 		JoystickState &state = joysticks[number];
@@ -353,12 +402,33 @@ void GlfwInput::Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCa
 
 	// What went down since the last feed first, so a press already released latches; the levels after
 	// it say whether it is still held.
-	const std::vector<Input::InputCode> bound = input.BoundInputs();
+	std::vector<Input::InputCode> fed = input.BoundInputs();
+	if (input.Listening())
+	{
+		const auto add =
+		    [&fed](Input::Device device, int first, std::size_t count, std::uint8_t number = 0)
+		{
+			for (std::size_t index = 0; index < count; ++index)
+				fed.push_back({device, first + static_cast<std::int32_t>(index), number});
+		};
+		add(Input::Device::Keyboard, GLFW_KEY_SPACE, GLFW_KEY_LAST - GLFW_KEY_SPACE + 1);
+		if (hasGamepad)
+		{
+			add(Input::Device::GamepadButton, 0, std::size(gamepad.buttons));
+			add(Input::Device::GamepadAxis, 0, std::size(gamepad.axes));
+		}
+		for (std::uint8_t number = 0; number < Input::kJoystickCount; ++number)
+		{
+			add(Input::Device::JoystickButton, 0, joystick(number).buttons.size(), number);
+			add(Input::Device::JoystickAxis, 0, joystick(number).axes.size(), number);
+		}
+		std::ranges::sort(fed);
+	}
 	for (const Input::InputCode code : std::exchange(m_wentDown, {}))
-		if (std::ranges::binary_search(bound, code))
+		if (std::ranges::binary_search(fed, code))
 			input.SetButton(code, true);
 
-	for (const Input::InputCode code : bound)
+	for (const Input::InputCode code : fed)
 	{
 		switch (code.device)
 		{
@@ -373,18 +443,6 @@ void GlfwInput::Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCa
 				break;
 			case Input::Device::GamepadButton:
 			case Input::Device::GamepadAxis:
-			{
-				if (!gamepadRead)
-				{
-					gamepadRead = true;
-
-					// The first slot that is a gamepad: a stick or a throttle may be in the slots
-					// before it.
-					for (int id = GLFW_JOYSTICK_1; id <= GLFW_JOYSTICK_LAST && !hasGamepad; ++id)
-						hasGamepad = glfwJoystickIsGamepad(id) == GLFW_TRUE &&
-						             glfwGetGamepadState(id, &gamepad) == GLFW_TRUE;
-				}
-
 				// A gamepad unplugged reads as released and centred, not as frozen where it was.
 				if (code.device == Input::Device::GamepadButton && code.code >= 0 &&
 				    code.code <= GLFW_GAMEPAD_BUTTON_LAST)
@@ -392,9 +450,10 @@ void GlfwInput::Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCa
 				else if (
 				    code.device == Input::Device::GamepadAxis && code.code >= 0 &&
 				    code.code <= GLFW_GAMEPAD_AXIS_LAST)
-					input.SetAxis(code, hasGamepad ? gamepad.axes[code.code] : 0.0f);
+					input.SetAxis(
+					    code,
+					    hasGamepad ? GamepadAxisReading(code.code, gamepad.axes[code.code]) : 0.0f);
 				break;
-			}
 			case Input::Device::JoystickAxis:
 			case Input::Device::JoystickButton:
 			{

@@ -4,6 +4,9 @@
 #include <RmlUi/Core/Context.h>
 #include <doctest/doctest.h>
 
+#include <cstdint>
+#include <optional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -85,6 +88,60 @@ TEST_CASE("GlfwInput: a click is the element's the cursor was over then, not whe
 }
 
 
+TEST_CASE("GlfwInput: the game UI is not given the keys pressed while the input system listens")
+{
+	const auto key = [](int code, bool pressed)
+	{
+		App::WindowEvent event;
+		event.code = code;
+		event.pressed = pressed;
+		return event;
+	};
+	App::WindowEvent text;
+	text.kind = App::WindowEvent::Kind::Text;
+	App::WindowEvent click;
+	click.kind = App::WindowEvent::Kind::MouseButton;
+	std::set<int> withheld;
+
+	// The Enter that began listening was the UI's, and so is its release; its repeats are not.
+	CHECK(App::GivenToUi(key(GLFW_KEY_ENTER, true), false, withheld));
+	CHECK(App::GivenToUi(click, true, withheld));
+	CHECK(App::GivenToUi(key(GLFW_KEY_ENTER, false), true, withheld));
+
+	// The Space heard, with its text, its repeats once listening has ended and its release.
+	CHECK_FALSE(App::GivenToUi(key(GLFW_KEY_SPACE, true), true, withheld));
+	CHECK_FALSE(App::GivenToUi(text, true, withheld));
+	CHECK_FALSE(App::GivenToUi(key(GLFW_KEY_SPACE, true), false, withheld));
+	CHECK_FALSE(App::GivenToUi(text, false, withheld));
+	CHECK(App::GivenToUi(key(GLFW_KEY_TAB, true), false, withheld));
+	CHECK_FALSE(App::GivenToUi(key(GLFW_KEY_SPACE, false), false, withheld));
+	CHECK(App::GivenToUi(key(GLFW_KEY_SPACE, true), false, withheld));
+	CHECK(App::GivenToUi(text, false, withheld));
+}
+
+
+TEST_CASE("GlfwInput: a trigger reads 0 released to 1 pressed home, and a stick as GLFW has it")
+{
+	for (const int trigger : {GLFW_GAMEPAD_AXIS_LEFT_TRIGGER, GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER})
+	{
+		CHECK(App::GamepadAxisReading(trigger, -1.0f) == 0.0f);
+		CHECK(App::GamepadAxisReading(trigger, 0.0f) == 0.5f);
+		CHECK(App::GamepadAxisReading(trigger, 1.0f) == 1.0f);
+	}
+	CHECK(App::GamepadAxisReading(GLFW_GAMEPAD_AXIS_LEFT_Y, -1.0f) == -1.0f);
+}
+
+
+TEST_CASE("GlfwInput: the gamepad, with the joysticks its other sensors are, is no joystick as well")
+{
+	const std::vector<Input::JoystickDevice> connected{{0, "pad"}, {1, "pad"}, {2, "stick"}};
+	const auto left = App::WithoutGamepad(connected, std::uint8_t{0});
+	REQUIRE(left.size() == 1);
+	CHECK(left[0].slot == 2);
+	CHECK(App::WithoutGamepad(connected, std::nullopt).size() == 3);
+}
+
+
 TEST_CASE("GlfwInput: a key or button pressed and released between two feeds is pressed for one poll")
 {
 	// GLFW's null platform: a window with no display, whose events the test sends itself through the
@@ -125,6 +182,21 @@ TEST_CASE("GlfwInput: a key or button pressed and released between two feeds is 
 		input.Poll();
 		CHECK(input.WasReleasedThisFrame(fire));
 		CHECK(input.WasReleasedThisFrame(pick));
+
+		// A key nothing binds is fed only while the input system listens.
+		const auto tap = [&]
+		{
+			feed.Feed(window, input);
+			input.Poll();
+			onKey(window, GLFW_KEY_J, 0, GLFW_PRESS, 0);
+			onKey(window, GLFW_KEY_J, 0, GLFW_RELEASE, 0);
+			feed.Feed(window, input);
+			input.Poll();
+			return input.TakeHeard();
+		};
+		CHECK_FALSE(tap());
+		input.Listen();
+		CHECK(tap() == Input::HeardInput{Input::Keys::Character('j'), 1});
 		feed.Detach();
 	}
 	glfwDestroyWindow(window);

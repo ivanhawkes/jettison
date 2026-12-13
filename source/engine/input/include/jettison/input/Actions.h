@@ -37,6 +37,16 @@ struct ActionId
 	friend bool operator==(const ActionId &, const ActionId &) = default;
 };
 
+// An input heard by listening (InputSystem::Listen), and the way an axis moved: 1 for a button, and
+// 1 or -1 for an axis, by the sign it then read.
+struct HeardInput
+{
+	InputCode input{};
+	int direction{1};
+
+	friend bool operator==(const HeardInput &, const HeardInput &) = default;
+};
+
 // Main thread only.
 //
 // The platform layer feeds raw input (SetButton, SetAxis, AddAxisDelta) as it arrives, and Poll()
@@ -87,6 +97,25 @@ class InputSystem
 
 	// Relative motion, the mouse's, summed until the next poll.
 	void AddAxisDelta(InputCode input, float delta);
+
+	// Listens for the next key, gamepad or joystick input, for a screen that binds what the player
+	// presses; the mouse is not listened to, since the pointer works the screen. The source feeds every
+	// input while Listening, not only the bound ones. The next poll takes the readings as they stand,
+	// and from then a button going down is heard, or an axis moved past 0.6 of its travel: one held, or
+	// a throttle left forward, must come back before it is heard. Until then, and for the poll that
+	// hears, every action reads nothing; what is held when listening ends, the input heard included,
+	// gives no press edge. Listen again to go on listening past an input not wanted.
+	void Listen();
+
+	void StopListening();
+
+	bool Listening() const
+	{
+		return m_listening;
+	}
+
+	// What the last poll heard, which ended the listening; nothing once taken.
+	std::optional<HeardInput> TakeHeard();
 
 	// Every input any context binds, sorted, for a source that polls rather than listens.
 	std::vector<InputCode> BoundInputs() const;
@@ -145,6 +174,12 @@ class InputSystem
 		float value{0.0f};
 		float delta{0.0f};
 		bool latched{false};
+
+		// Latched only by a button pressed since the last poll, which reads as held for this one.
+		float Level() const
+		{
+			return latched ? 1.0f : value;
+		}
 	};
 
 	Context &ContextNamed(std::string_view name);
@@ -159,14 +194,24 @@ class InputSystem
 
 	float Read(InputCode input, float deadZone) const;
 
+	void ReadActions();
+
+	void Hear();
+
 	std::vector<ActionState> m_actions;
 	std::vector<Context> m_contexts;
 
 	// Indices into m_contexts, bottom first.
 	std::vector<std::size_t> m_stack;
 
-	// Set by a push or a pop, so the next poll gives no press edge to what was held through it.
-	bool m_stackChanged{false};
+	// Set by a push, a pop or the end of listening, so the next poll gives no press edge to what was
+	// held through it.
+	bool m_heldThrough{false};
 	std::map<InputCode, Raw> m_raw;
+
+	// While listening, each input's reading nearest its centre since listening began.
+	bool m_listening{false};
+	std::map<InputCode, float> m_rest;
+	std::optional<HeardInput> m_heard;
 };
 } // namespace Jettison::Input

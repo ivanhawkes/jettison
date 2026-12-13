@@ -1577,7 +1577,8 @@ void Application::FeedGameUi()
 	{
 		const bool mouse =
 		    event.kind == WindowEvent::Kind::MouseButton || event.kind == WindowEvent::Kind::Wheel;
-		if (!(mouse ? imguiMouse : imguiKeyboard))
+		const bool given = GivenToUi(event, m_input.Listening(), m_withheldKeys);
+		if (given && !(mouse ? imguiMouse : imguiKeyboard))
 			FeedRml(context, event, m_pUi->WantsKeyboard(), scale);
 	}
 

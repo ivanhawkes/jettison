@@ -61,6 +61,8 @@ come from GLFW callbacks, installed over the ImGui backend's and passing every e
 shell hands them to RmlUi's context itself (`App::FeedRml`), a GLFW key as RmlUi names it, and a
 button or the wheel at the cursor's position when it moved, which a cursor callback keeps, so a click
 is the element's the cursor was over then, however far it moved before the frame read the queue.
+While the input system [listens](#listening-for-an-input), the feed is every key, gamepad and joystick
+input, bound or not, and the game UI is not given the keys pressed (`App::GivenToUi`).
 
 The dev tools come first: what ImGui wants, the game UI is not given. The game UI comes next: a
 click on one of a shown document's elements is the UI's (`UiSystem::WantsMouse`), so it is not a
@@ -102,9 +104,26 @@ How the bindings of one action combine depends on its type:
 Input codes are GLFW's own numbers (`input/InputCode.h`), so the module does not include GLFW. The
 shell checks a sample of the codes against GLFW's headers with `static_assert`. The mouse's axes
 are the module's own: 0 and 1 the cursor's motion in pixels since the last poll, 2 and 3 the
-wheel's. The gamepad is the first one connected, through GLFW's mapping. A joystick that is not a
+wheel's. The gamepad is the first one connected, through GLFW's mapping; its triggers read 0 released
+to 1 pressed home, not GLFW's -1 to 1, so one can be bound alone and a dead zone holds its rest. It is
+the gamepad alone: no joystick number is given to it, nor to the motion sensors and touchpad a
+DualSense shows as joysticks under its GUID. A joystick that is not a
 gamepad, such as a HOTAS's stick or throttle, is a device of its own, read by its raw axes and
 buttons.
+
+### Listening for an input
+
+A screen that binds what the player presses calls `InputSystem::Listen`, then `TakeHeard` after each
+poll until it gives an `Input::HeardInput`: the input, and for an axis which way it moved. The first
+poll takes the readings as they stand. After it a key or button is heard as it goes down, and an axis
+once it has moved past 0.6 of its travel, so what was held as listening began, or a throttle lever
+left forward, is not heard until it has come back. The mouse is not listened to, since the pointer
+works the screen.
+
+While it listens, and for the poll that hears, every action reads nothing, the shell's among them, so
+Escape can be the screen's way to cancel. What is still held as listening ends gives no press edge, so
+the input heard does not also act where it is now bound. A screen that wants one device's inputs calls
+`Listen` again when another's is heard, and `StopListening` gives up.
 
 ### Bindings as settings
 

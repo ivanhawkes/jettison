@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -599,6 +600,9 @@ class Application final : private Shell
 	// The left mouse button: pick what is under the cursor.
 	Input::ActionId m_pickAction;
 	GlfwInput m_glfwInput;
+
+	// The keys down the game UI is not given (GivenToUi).
+	std::set<int> m_withheldKeys;
 	bool m_consoleContext{false};
 
 	// The game's context, and the one pushed.

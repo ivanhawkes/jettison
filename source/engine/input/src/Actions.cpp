@@ -17,6 +17,10 @@ namespace
 {
 const std::vector<Binding> kNoBindings;
 
+// How far an axis must read, and have moved, to be heard, of its travel from the centre: clear of the
+// 0.5 a button action is pressed at, so an axis trembling there as it is heard gives no press edge.
+constexpr float kHeardTravel = 0.6f;
+
 
 // A context's or action's name is a segment of its bindings' settings key (Key).
 void CheckName(std::string_view name, std::string_view what)
@@ -141,7 +145,7 @@ void InputSystem::PushContext(std::string_view name)
 {
 	const Context &context = ContextNamed(name);
 	m_stack.push_back(static_cast<std::size_t>(&context - m_contexts.data()));
-	m_stackChanged = true;
+	m_heldThrough = true;
 }
 
 
@@ -150,7 +154,7 @@ void InputSystem::PopContext()
 	if (m_stack.empty())
 		throw std::logic_error{"Input: there is no context to pop"};
 	m_stack.pop_back();
-	m_stackChanged = true;
+	m_heldThrough = true;
 }
 
 
@@ -230,9 +234,7 @@ float InputSystem::Read(InputCode input, float deadZone) const
 	if (found == m_raw.end())
 		return 0.0f;
 	const Raw &raw = found->second;
-
-	// Latched only by a button pressed since the last poll, which reads as held for this one.
-	const float level = raw.latched ? 1.0f : raw.value;
+	const float level = raw.Level();
 
 	// The dead zone is the level's, which starts again from 0 at its edge and still reaches 1, so the
 	// fine movement just past it is kept; relative motion, the mouse's, is not a level and is whole.
@@ -243,7 +245,77 @@ float InputSystem::Read(InputCode input, float deadZone) const
 }
 
 
+void InputSystem::Listen()
+{
+	m_listening = true;
+	m_rest.clear();
+	m_heard.reset();
+}
+
+
+void InputSystem::StopListening()
+{
+	m_heldThrough = m_heldThrough || m_listening;
+	m_listening = false;
+	m_heard.reset();
+}
+
+
+std::optional<HeardInput> InputSystem::TakeHeard()
+{
+	return std::exchange(m_heard, std::nullopt);
+}
+
+
+void InputSystem::Hear()
+{
+	float furthest = kHeardTravel;
+	for (const auto &[input, raw] : m_raw)
+	{
+		if (input.device == Device::MouseButton || input.device == Device::MouseAxis)
+			continue;
+		const float level = raw.Level();
+		float &rest = m_rest.try_emplace(input, level).first->second;
+		if (std::abs(level) < std::abs(rest))
+			rest = level;
+		const float moved = std::abs(level - rest);
+		if (std::abs(level) > kHeardTravel && moved > furthest)
+		{
+			furthest = moved;
+			m_heard = HeardInput{input, level > 0.0f ? 1 : -1};
+		}
+	}
+	if (m_heard)
+	{
+		m_listening = false;
+		m_heldThrough = true;
+	}
+}
+
+
 void InputSystem::Poll()
+{
+	if (m_listening)
+	{
+		Hear();
+		for (ActionState &action : m_actions)
+		{
+			action.value = glm::vec2{0.0f};
+			action.pressed = false;
+			action.wasPressed = false;
+		}
+	}
+	else
+		ReadActions();
+	for (auto &[input, raw] : m_raw)
+	{
+		raw.delta = 0.0f;
+		raw.latched = false;
+	}
+}
+
+
+void InputSystem::ReadActions()
 {
 	for (ActionState &action : m_actions)
 	{
@@ -290,16 +362,11 @@ void InputSystem::Poll()
 		                                                   : glm::length(action.value) >= 0.5f;
 	}
 
-	// A key held through a change of context is not a press in the context it lands in; levels and
-	// releases stand.
-	if (std::exchange(m_stackChanged, false))
+	// A key held through a change of context, or through listening, is not a press where it lands;
+	// levels and releases stand.
+	if (std::exchange(m_heldThrough, false))
 		for (ActionState &action : m_actions)
 			action.wasPressed = action.wasPressed || action.pressed;
-	for (auto &[input, raw] : m_raw)
-	{
-		raw.delta = 0.0f;
-		raw.latched = false;
-	}
 }
 
 
