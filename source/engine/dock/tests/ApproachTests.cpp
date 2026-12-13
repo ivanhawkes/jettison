@@ -582,6 +582,81 @@ TEST_CASE("Docks: two ships flown in together onto pads side by side settle on t
 }
 
 
+TEST_CASE("Docks: light poles round a pad, thin boxes of its deck, are solid and never met on the way")
+{
+	// Two destroyer pads end to end on a pier, six poles 38.5 m tall round each, 3.2 m out from its
+	// edges, as a game stands them: the structure's own boxes, so the docks know of them.
+	Fixture fixture{false};
+	for (const auto &[name, berthClass] : DockTests::SampleClasses())
+		fixture.docks.DefineBerthClass(name, berthClass);
+	fixture.docks.DefineVehicle("skiff", {"Skiff", 9.8f, 6.4f, 1.8f, "skiff", {}});
+	fixture.docks.DefineVehicle("largest", {"Largest", 140.0f, 50.0f, 30.0f, "destroyer", {}});
+	Dock::PlatformLayout pier;
+	pier.displayName = "Pier";
+	pier.piers = {{{0.0, 0.0, 0.0}, {120.0, 20.0, 500.0}}};
+	for (const double middle : {-105.0, 105.0})
+	{
+		pier.berths.push_back({"destroyer", {0.0, 10.0, middle}});
+		for (const double across : {-43.2, 43.2})
+			for (const double along : {-93.2, 0.0, 93.2})
+				pier.decks.push_back({{across, 29.25, middle + along}, {1.28, 38.5, 1.28}});
+	}
+	fixture.docks.DefineLayout("pier", pier);
+	const entt::entity platform =
+	    fixture.docks.MakePlatform(fixture.world, DockTests::kHarbour, DockTests::kFerry, "pier");
+	entt::registry &registry = fixture.world.Registry();
+
+	SUBCASE("the largest hull of its class, flown in from each side and out again")
+	{
+		for (const glm::dvec3 &start :
+		     {glm::dvec3{1500.0, 400.0, 0.0}, glm::dvec3{-1500.0, 400.0, 300.0},
+		      glm::dvec3{200.0, -1500.0, 0.0}, glm::dvec3{0.0, 900.0, 1500.0}})
+		{
+			CAPTURE(start);
+			const entt::entity vehicle = fixture.Vehicle(platform, "largest", start);
+			fixture.world.Commands().Push(Dock::RequestBerth{{}, vehicle, platform, true});
+			const auto docked = [&]
+			{
+				const auto *docking = registry.try_get<Dock::Docking>(vehicle);
+				return docking && docking->stage == Dock::Stage::Docked;
+			};
+			fixture.collisions.clear();
+			for (int step = 0; step < 60 * 240 && !docked(); ++step)
+				fixture.Step();
+			REQUIRE(docked());
+
+			fixture.world.Commands().Push(Dock::ReleaseBerth{{}, vehicle});
+			fixture.Step();
+			for (int step = 0; step < 60 * 240 && registry.all_of<Dock::Docking>(vehicle); ++step)
+				fixture.Step();
+			CHECK_FALSE(registry.all_of<Dock::Docking>(vehicle));
+
+			// The deck it lay on as it was let go, if anything, and never as high as a pole's side.
+			const Sim::Transform &berth =
+			    registry.get<Sim::Transform>(fixture.BerthNumbered(platform, 1));
+			for (const Physics::ContactEvent &contact : fixture.collisions)
+				CHECK(std::abs((contact.point - berth.position).y) < 0.1);
+			registry.destroy(vehicle);
+			fixture.Step();
+		}
+	}
+	SUBCASE("a skiff flown into one at 6 m/s")
+	{
+		const entt::entity skiff = fixture.Vehicle(platform, "skiff", {30.0, 30.0, -105.0});
+		registry.remove<Physics::FlightControls>(skiff);
+		registry.get<Physics::Velocity>(skiff).linear = {6.0f, 0.0f, 0.0f};
+		fixture.Run(3.0);
+		REQUIRE_FALSE(fixture.collisions.empty());
+		const Physics::ContactEvent &contact = fixture.collisions.front();
+		CHECK((contact.first == platform || contact.second == platform));
+		CHECK(
+		    contact.point.x - registry.get<Sim::Transform>(platform).position.x ==
+		    doctest::Approx(42.56).epsilon(0.02));
+		CHECK(registry.get<Physics::Velocity>(skiff).linear.x < 1.0f);
+	}
+}
+
+
 // The way in measured from all round Highport, 2 and 4 km out, still or going across at 150 m/s: the
 // seconds to the clamp, and the contacts on the way. Skipped in the gate; run it from a Release tree
 // with

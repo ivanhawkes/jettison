@@ -69,7 +69,8 @@ is drawn as, or the collision file its definition names (`collision`, baked from
 [physics](physics.md#a-models-collision-shape)), read through the registry's files. A vehicle flies
 as a dynamic body, so a file holding a mesh is refused. Its size still says which berths it fits and
 where it rests on one. Defining a layout defines `platforms/<name>`, a mesh of its decks and piers
-(`Dock::DeckShape`). Their bodies name these shapes (`Docks::VehicleShape`, `Docks::PlatformShape`).
+(`Dock::DeckShape`). Anything else solid on a platform, such as a light pole, is a thin box among its
+decks: it is collided with, and the docks fly round it. Their bodies name these shapes (`Docks::VehicleShape`, `Docks::PlatformShape`).
 
 ### Which berth a vehicle fits
 
