@@ -21,6 +21,8 @@ struct OverlayVertex
 	glm::vec2 position{0.0f};
 	std::array<std::uint8_t, 4> color{255, 255, 255, 255};
 	glm::vec2 uv{0.0f};
+
+	friend bool operator==(const OverlayVertex &, const OverlayVertex &) = default;
 };
 static_assert(sizeof(OverlayVertex) == 20);
 
@@ -105,6 +107,8 @@ struct OverlayFilter
 	// Of the premultiplied colour with its alpha as the fourth component, so the fourth column, an
 	// offset, is scaled by the alpha.
 	glm::mat4 matrix{1.0f};
+
+	friend bool operator==(const OverlayFilter &, const OverlayFilter &) = default;
 };
 
 enum class OverlayGradientShape : std::uint8_t
@@ -121,6 +125,8 @@ struct OverlayGradientStop
 
 	// Encoded sRGB with alpha premultiplied, as a vertex's.
 	std::array<std::uint8_t, 4> color{0, 0, 0, 0};
+
+	friend bool operator==(const OverlayGradientStop &, const OverlayGradientStop &) = default;
 };
 
 // A CSS gradient, drawn over a draw's geometry by its texture coordinates, which are pixels from the
@@ -140,6 +146,8 @@ struct OverlayGradient
 
 	// In order of position.
 	std::vector<OverlayGradientStop> stops;
+
+	friend bool operator==(const OverlayGradient &, const OverlayGradient &) = default;
 };
 
 // One draw: a run of the frame's indices, into its vertices from vertexOffset, moved by translation
@@ -175,6 +183,22 @@ struct OverlayDraw
 
 	// A Draw coloured by a gradient, an index into Gradients(); its texture is not read.
 	std::optional<std::uint32_t> gradient;
+
+	friend bool operator==(const OverlayDraw &, const OverlayDraw &) = default;
+};
+
+// What a frame draws, in order, and the runs its draws index. Two that are equal draw the same, since
+// an overlay gives no texture's identifier out twice.
+struct OverlayDrawList
+{
+	std::vector<OverlayVertex> vertices;
+	std::vector<std::uint32_t> indices;
+	std::vector<OverlayDraw> draws;
+	std::vector<glm::mat4> transforms;
+	std::vector<OverlayFilter> filters;
+	std::vector<OverlayGradient> gradients;
+
+	friend bool operator==(const OverlayDrawList &, const OverlayDrawList &) = default;
 };
 
 // Two-dimensional drawing over the frame (docs/rendering.md, "The frame"): what the game UI
@@ -266,34 +290,39 @@ class Overlay
 
 	void SaveLayerAsMask();
 
+	const OverlayDrawList &DrawList() const
+	{
+		return m_list;
+	}
+
 	const std::vector<OverlayVertex> &Vertices() const
 	{
-		return m_vertices;
+		return m_list.vertices;
 	}
 
 	const std::vector<std::uint32_t> &Indices() const
 	{
-		return m_indices;
+		return m_list.indices;
 	}
 
 	const std::vector<OverlayDraw> &Draws() const
 	{
-		return m_draws;
+		return m_list.draws;
 	}
 
 	const std::vector<glm::mat4> &Transforms() const
 	{
-		return m_transforms;
+		return m_list.transforms;
 	}
 
 	const std::vector<OverlayFilter> &Filters() const
 	{
-		return m_filters;
+		return m_list.filters;
 	}
 
 	const std::vector<OverlayGradient> &Gradients() const
 	{
-		return m_gradients;
+		return m_list.gradients;
 	}
 
   private:
@@ -307,12 +336,7 @@ class Overlay
 
 	std::map<OverlayTextureId, OverlayTexture> m_textures;
 	OverlayTextureId m_nextTexture{1};
-	std::vector<OverlayVertex> m_vertices;
-	std::vector<std::uint32_t> m_indices;
-	std::vector<OverlayDraw> m_draws;
-	std::vector<glm::mat4> m_transforms;
-	std::vector<OverlayFilter> m_filters;
-	std::vector<OverlayGradient> m_gradients;
+	OverlayDrawList m_list;
 
 	// The layers pushed and not popped.
 	std::uint32_t m_layers{0};

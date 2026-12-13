@@ -9,6 +9,7 @@ jettison_add_module(ui
 		reflect
 		render
 		resource
+		scene
 		vfs
 	HEADERS
 		include/jettison/ui/DataModel.h
@@ -29,6 +30,7 @@ jettison_add_module(ui
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/InputNamesTests.cpp
+		tests/ScreenTests.cpp
 		tests/StringTableTests.cpp
 		tests/UiTests.cpp
 	PUBLIC_LIBRARIES

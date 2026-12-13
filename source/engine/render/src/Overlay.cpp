@@ -36,12 +36,12 @@ const OverlayTexture *Overlay::FindTexture(OverlayTextureId texture) const
 
 void Overlay::Clear()
 {
-	m_vertices.clear();
-	m_indices.clear();
-	m_draws.clear();
-	m_transforms.clear();
-	m_filters.clear();
-	m_gradients.clear();
+	m_list.vertices.clear();
+	m_list.indices.clear();
+	m_list.draws.clear();
+	m_list.transforms.clear();
+	m_list.filters.clear();
+	m_list.gradients.clear();
 	m_layers = 0;
 	m_scissor.reset();
 	m_transform.reset();
@@ -57,8 +57,8 @@ void Overlay::SetTransform(const std::optional<glm::mat4> &transform)
 		m_transform.reset();
 		return;
 	}
-	m_transform = static_cast<std::uint32_t>(m_transforms.size());
-	m_transforms.push_back(*transform);
+	m_transform = static_cast<std::uint32_t>(m_list.transforms.size());
+	m_list.transforms.push_back(*transform);
 }
 
 
@@ -76,12 +76,12 @@ void Overlay::DrawGradient(
     std::span<const OverlayVertex> vertices, std::span<const std::uint32_t> indices,
     const glm::vec2 &translation, OverlayGradient gradient)
 {
-	const std::size_t draws = m_draws.size();
+	const std::size_t draws = m_list.draws.size();
 	Draw(vertices, indices, translation, kNoOverlayTexture);
-	if (m_draws.size() == draws)
+	if (m_list.draws.size() == draws)
 		return;
-	m_draws.back().gradient = static_cast<std::uint32_t>(m_gradients.size());
-	m_gradients.push_back(std::move(gradient));
+	m_list.draws.back().gradient = static_cast<std::uint32_t>(m_list.gradients.size());
+	m_list.gradients.push_back(std::move(gradient));
 }
 
 
@@ -116,9 +116,9 @@ void Overlay::CompositeLayers(
 	draw.source = source;
 	draw.destination = destination;
 	draw.replace = replace;
-	draw.firstFilter = static_cast<std::uint32_t>(m_filters.size());
+	draw.firstFilter = static_cast<std::uint32_t>(m_list.filters.size());
 	draw.filterCount = static_cast<std::uint32_t>(filters.size());
-	m_filters.insert(m_filters.end(), filters.begin(), filters.end());
+	m_list.filters.insert(m_list.filters.end(), filters.begin(), filters.end());
 }
 
 
@@ -145,7 +145,7 @@ void Overlay::SaveLayerAsMask()
 
 OverlayDraw &Overlay::AppendOperation(OverlayOperation operation)
 {
-	OverlayDraw &draw = m_draws.emplace_back();
+	OverlayDraw &draw = m_list.draws.emplace_back();
 	draw.operation = operation;
 	draw.scissor = m_scissor;
 	if (m_clipMask)
@@ -203,17 +203,17 @@ void Overlay::Append(
 	// written through a narrow scissor would clip a later draw under a wider one to the narrow one.
 	const bool writesMask =
 	    mask == OverlayMask::Set || mask == OverlayMask::SetInverse || mask == OverlayMask::Intersect;
-	OverlayDraw &draw = m_draws.emplace_back();
-	draw.firstIndex = static_cast<std::uint32_t>(m_indices.size());
+	OverlayDraw &draw = m_list.draws.emplace_back();
+	draw.firstIndex = static_cast<std::uint32_t>(m_list.indices.size());
 	draw.indexCount = static_cast<std::uint32_t>(indices.size());
-	draw.vertexOffset = static_cast<std::int32_t>(m_vertices.size());
+	draw.vertexOffset = static_cast<std::int32_t>(m_list.vertices.size());
 	draw.translation = translation;
 	draw.texture = texture;
 	draw.scissor = writesMask ? std::nullopt : m_scissor;
 	draw.transform = m_transform;
 	draw.mask = mask;
 	draw.maskReference = maskReference;
-	m_vertices.insert(m_vertices.end(), vertices.begin(), vertices.end());
-	m_indices.insert(m_indices.end(), indices.begin(), indices.end());
+	m_list.vertices.insert(m_list.vertices.end(), vertices.begin(), vertices.end());
+	m_list.indices.insert(m_list.indices.end(), indices.begin(), indices.end());
 }
 } // namespace Jettison::Render

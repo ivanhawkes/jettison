@@ -81,13 +81,30 @@ void Replace(Detail::DocumentSlot &slot, Rml::ElementDocument &document)
 
 // The slot's document read again in place, shown if it was. False, and the document as it was, for
 // one that does not load.
-bool ReadAgain(Rml::Context &context, Detail::DocumentSlot &slot)
+bool ReadAgain(Detail::DocumentSlot &slot)
 {
-	Rml::ElementDocument *pDocument = LoadHidden(context, slot.path);
+	Rml::ElementDocument *pDocument = LoadHidden(*slot.pDocument->GetContext(), slot.path);
 	if (!pDocument)
 		return false;
 	Replace(slot, *pDocument);
 	return true;
+}
+
+
+// A slot whose document has gone, for another, and no handle to the one that was.
+void Free(Detail::DocumentSlot &slot)
+{
+	slot.pDocument = nullptr;
+	slot.path.clear();
+	slot.generation = Core::NextGeneration(slot.generation);
+}
+
+
+void LayOut(Detail::Surface &surface)
+{
+	surface.pContext->Update();
+	surface.overlay.Clear();
+	surface.pContext->Render();
 }
 } // namespace
 
@@ -101,6 +118,41 @@ Rml::ElementDocument *Detail::UiState::Find(DocumentHandle document) const
 }
 
 
+Detail::Surface *Detail::UiState::Find(Scene::ScreenHandle screen)
+{
+	if (screen.IsNull())
+		return &frame;
+	if (screen.index >= screens.size())
+		return nullptr;
+	Surface &surface = *screens[screen.index];
+	return surface.pContext != nullptr && surface.generation == screen.generation ? &surface : nullptr;
+}
+
+
+Detail::Surface &Detail::UiState::Get(Scene::ScreenHandle screen)
+{
+	Surface *pSurface = Find(screen);
+	if (pSurface == nullptr)
+		throw std::logic_error("UiSystem: the screen is gone");
+	return *pSurface;
+}
+
+
+void Detail::UiState::MarkDirty(Rml::ElementDocument &document)
+{
+	for (const std::unique_ptr<Surface> &pSurface : screens)
+		if (pSurface->pContext == document.GetContext())
+			pSurface->dirty = true;
+}
+
+
+void Detail::UiState::MarkAllDirty()
+{
+	for (const std::unique_ptr<Surface> &pSurface : screens)
+		pSurface->dirty = true;
+}
+
+
 UiSystem::UiSystem(
     const Vfs::FileSystem &files, int width, int height, Resource::ResourceManager *pResources)
 {
@@ -111,7 +163,7 @@ UiSystem::UiSystem(
 	m_pState = std::make_unique<Detail::UiState>(files, pResources);
 	Rml::SetSystemInterface(&m_pState->system);
 	Rml::SetFileInterface(&m_pState->fileInterface);
-	Rml::SetRenderInterface(&m_pState->render);
+	Rml::SetRenderInterface(&m_pState->frame.render);
 	if (!Rml::Initialise())
 		throw std::runtime_error("UiSystem: RmlUi did not initialise");
 	g_live = true;
@@ -119,8 +171,8 @@ UiSystem::UiSystem(
 	// Rml::Shutdown unregisters it, before the state that holds it goes.
 	Rml::RegisterPlugin(&m_pState->attributes);
 	Rml::Factory::RegisterElementInstancer("key", &m_pState->keyInstancer);
-	m_pState->pContext = Rml::CreateContext("main", {width, height});
-	if (!m_pState->pContext)
+	m_pState->frame.pContext = Rml::CreateContext("main", {width, height});
+	if (!m_pState->frame.pContext)
 	{
 		Rml::Shutdown();
 		g_live = false;
@@ -171,28 +223,105 @@ void UiSystem::SetTheme(std::string_view theme)
 {
 	if (theme == m_pState->theme)
 		return;
-	if (!m_pState->theme.empty())
-		m_pState->pContext->ActivateTheme(m_pState->theme, false);
+	const auto activate = [this](bool active)
+	{
+		if (m_pState->theme.empty())
+			return;
+		m_pState->frame.pContext->ActivateTheme(m_pState->theme, active);
+		for (const std::unique_ptr<Detail::Surface> &pSurface : m_pState->screens)
+			if (pSurface->pContext != nullptr)
+				pSurface->pContext->ActivateTheme(m_pState->theme, active);
+	};
+	activate(false);
 	m_pState->theme = theme;
-	if (!m_pState->theme.empty())
-		m_pState->pContext->ActivateTheme(m_pState->theme, true);
+	activate(true);
+	m_pState->MarkAllDirty();
 }
 
 
-DataModel &UiSystem::CreateDataModel(std::string_view name)
+Scene::ScreenHandle UiSystem::CreateScreen(int width, int height)
 {
+	constexpr int kMaxSide = static_cast<int>(Render::kMaxScreenSize);
+	if (width < 1 || height < 1 || width > kMaxSide || height > kMaxSide)
+		throw std::invalid_argument(
+		    std::format(
+		        "UiSystem: a screen of {} x {} pixels has a side that is not 1 to {}", width, height,
+		        kMaxSide));
+	std::vector<std::unique_ptr<Detail::Surface>> &screens = m_pState->screens;
+	const auto unused = std::ranges::find_if(
+	    screens,
+	    [](const std::unique_ptr<Detail::Surface> &pSurface) { return pSurface->pContext == nullptr; });
+	const auto index = static_cast<std::uint32_t>(unused - screens.begin());
+	if (index == Render::kMaxScreens)
+		throw std::runtime_error(
+		    std::format("UiSystem: there are {} screens already, the most there can be", index));
+	if (index == screens.size())
+		screens.push_back(std::make_unique<Detail::Surface>(m_pState->files, m_pState->pResources));
+	Detail::Surface &surface = *screens[index];
+	surface.pContext =
+	    Rml::CreateContext(std::format("screen {}", index), {width, height}, &surface.render);
+	if (surface.pContext == nullptr)
+		throw std::runtime_error("UiSystem: RmlUi did not make a screen's context");
+	if (!m_pState->theme.empty())
+		surface.pContext->ActivateTheme(m_pState->theme, true);
+	surface.dirty = true;
+	return {index, surface.generation};
+}
+
+
+void UiSystem::DestroyScreen(Scene::ScreenHandle screen)
+{
+	Detail::Surface *pSurface = screen.IsNull() ? nullptr : m_pState->Find(screen);
+	if (pSurface == nullptr)
+		return;
+	for (Detail::DocumentSlot &slot : m_pState->documents)
+		if (slot.pDocument != nullptr && slot.pDocument->GetContext() == pSurface->pContext)
+			Free(slot);
+
+	// The models go after the context, whose documents read through them.
+	Rml::RemoveContext(std::string{pSurface->pContext->GetName()});
+	pSurface->pContext = nullptr;
+	pSurface->models.clear();
+	pSurface->overlay.Clear();
+	pSurface->generation = Core::NextGeneration(pSurface->generation);
+}
+
+
+std::vector<Render::ScreenSource> UiSystem::Screens() const
+{
+	std::vector<Render::ScreenSource> sources;
+	for (std::uint32_t index = 0; index < m_pState->screens.size(); ++index)
+	{
+		const Detail::Surface &surface = *m_pState->screens[index];
+		if (surface.pContext == nullptr)
+			continue;
+		const Rml::Vector2i size = surface.pContext->GetDimensions();
+		sources.push_back(
+		    {{index, surface.generation},
+		     static_cast<std::uint32_t>(size.x),
+		     static_cast<std::uint32_t>(size.y),
+		     &surface.overlay,
+		     surface.revision});
+	}
+	return sources;
+}
+
+
+DataModel &UiSystem::CreateDataModel(std::string_view name, Scene::ScreenHandle screen)
+{
+	Detail::Surface &surface = m_pState->Get(screen);
 	const std::string key{name};
-	if (m_pState->models.contains(key))
+	if (surface.models.contains(key))
 		throw std::logic_error(std::format("UiSystem: the data model '{}' is made already", name));
-	Rml::DataModelConstructor constructor = m_pState->pContext->CreateDataModel(key);
+	Rml::DataModelConstructor constructor = surface.pContext->CreateDataModel(key);
 	if (!constructor)
 		throw std::logic_error(std::format("UiSystem: RmlUi refused the data model '{}'", name));
-	if (m_pState->models.empty())
+	if (surface.models.empty())
 		Detail::RegisterTransforms(constructor, m_pState->system.Strings());
-	auto pModel =
-	    std::make_unique<DataModel>(std::make_unique<Detail::DataModelState>(key, constructor));
+	auto pModel = std::make_unique<DataModel>(
+	    std::make_unique<Detail::DataModelState>(key, constructor, surface));
 	DataModel &model = *pModel;
-	m_pState->models.emplace(key, std::move(pModel));
+	surface.models.emplace(key, std::move(pModel));
 	return model;
 }
 
@@ -205,12 +334,13 @@ void UiSystem::SetLanguage(std::string_view language)
 	// Every document is read in the new language before any is replaced, so one that fails leaves
 	// them all, and the table, in the old. The table is swapped in place, since the transforms hold it.
 	std::swap(m_pState->system.Strings(), strings);
+	m_pState->MarkAllDirty();
 	std::vector<Rml::ElementDocument *> staged;
 	for (const Detail::DocumentSlot &slot : m_pState->documents)
 	{
 		if (slot.pDocument == nullptr)
 			continue;
-		Rml::ElementDocument *pDocument = LoadHidden(*m_pState->pContext, slot.path);
+		Rml::ElementDocument *pDocument = LoadHidden(*slot.pDocument->GetContext(), slot.path);
 		if (!pDocument)
 		{
 			for (Rml::ElementDocument *pStaged : staged)
@@ -234,10 +364,11 @@ const StringTable &UiSystem::Strings() const
 }
 
 
-DocumentHandle UiSystem::LoadDocument(std::string_view virtualPath)
+DocumentHandle UiSystem::LoadDocument(std::string_view virtualPath, Scene::ScreenHandle screen)
 {
 	const std::size_t problems = m_pState->system.Problems();
-	Rml::ElementDocument *pDocument = LoadHidden(*m_pState->pContext, std::string{virtualPath});
+	Rml::ElementDocument *pDocument =
+	    LoadHidden(*m_pState->Get(screen).pContext, std::string{virtualPath});
 	if (!pDocument)
 		throw std::runtime_error(std::format("UiSystem: the document '{}' did not load", virtualPath));
 	if (m_pState->system.Problems() != problems)
@@ -263,14 +394,20 @@ DocumentHandle UiSystem::LoadDocument(std::string_view virtualPath)
 void UiSystem::Show(DocumentHandle document)
 {
 	if (Rml::ElementDocument *pDocument = m_pState->Find(document))
+	{
 		pDocument->Show();
+		m_pState->MarkDirty(*pDocument);
+	}
 }
 
 
 void UiSystem::Hide(DocumentHandle document)
 {
 	if (Rml::ElementDocument *pDocument = m_pState->Find(document))
+	{
 		pDocument->Hide();
+		m_pState->MarkDirty(*pDocument);
+	}
 }
 
 
@@ -279,11 +416,9 @@ void UiSystem::Close(DocumentHandle document)
 	Rml::ElementDocument *pDocument = m_pState->Find(document);
 	if (!pDocument)
 		return;
+	m_pState->MarkDirty(*pDocument);
 	pDocument->Close();
-	Detail::DocumentSlot &slot = m_pState->documents[document.index];
-	slot.pDocument = nullptr;
-	slot.path.clear();
-	slot.generation = Core::NextGeneration(slot.generation);
+	Free(m_pState->documents[document.index]);
 }
 
 
@@ -299,12 +434,13 @@ std::size_t UiSystem::ReloadChanged()
 	// document read again the old one.
 	Rml::Factory::ClearStyleSheetCache();
 	Rml::Factory::ClearTemplateCache();
+	m_pState->MarkAllDirty();
 	std::size_t reloaded = 0;
 	for (Detail::DocumentSlot &slot : m_pState->documents)
 	{
 		if (slot.pDocument == nullptr)
 			continue;
-		if (ReadAgain(*m_pState->pContext, slot))
+		if (ReadAgain(slot))
 			++reloaded;
 		else
 			Core::Log(
@@ -328,7 +464,7 @@ void UiSystem::ShowDebugger(bool shown)
 		// Once: one that fails is logged by RmlUi, which counts as a problem, and the UI goes on
 		// without it, SetVisible doing nothing.
 		m_pState->debuggerMade = true;
-		Rml::Debugger::Initialise(m_pState->pContext);
+		Rml::Debugger::Initialise(m_pState->frame.pContext);
 	}
 	Rml::Debugger::SetVisible(shown);
 }
@@ -352,23 +488,23 @@ std::size_t UiSystem::OpenDocuments() const
 
 void UiSystem::SetSize(int width, int height, float pixelsPerDp)
 {
-	m_pState->pContext->SetDimensions({width, height});
-	m_pState->pContext->SetDensityIndependentPixelRatio(pixelsPerDp);
+	m_pState->frame.pContext->SetDimensions({width, height});
+	m_pState->frame.pContext->SetDensityIndependentPixelRatio(pixelsPerDp);
 }
 
 
 Rml::Context &UiSystem::Context()
 {
-	return *m_pState->pContext;
+	return *m_pState->frame.pContext;
 }
 
 
 bool UiSystem::WantsMouse() const
 {
-	const Rml::Element *pHover = m_pState->pContext->GetHoverElement();
+	const Rml::Element *pHover = m_pState->frame.pContext->GetHoverElement();
 
 	// The context's root is hovered when no document is under the mouse.
-	return pHover != nullptr && pHover != m_pState->pContext->GetRootElement();
+	return pHover != nullptr && pHover != m_pState->frame.pContext->GetRootElement();
 }
 
 
@@ -380,7 +516,7 @@ void UiSystem::SetClipboard(Clipboard clipboard)
 
 bool UiSystem::WantsKeyboard() const
 {
-	const Rml::Element *pFocus = m_pState->pContext->GetFocusElement();
+	const Rml::Element *pFocus = m_pState->frame.pContext->GetFocusElement();
 	if (pFocus == nullptr)
 		return false;
 	const Rml::String &tag = pFocus->GetTagName();
@@ -405,16 +541,34 @@ void UiSystem::Update(double presentationSeconds)
 {
 	m_pState->system.SetTime(presentationSeconds);
 
-	m_pState->render.TakeArrived();
-	m_pState->pContext->Update();
-	m_pState->overlay.Clear();
-	m_pState->pContext->Render();
+	m_pState->frame.render.TakeArrived();
+	LayOut(m_pState->frame);
+
+	const std::uint64_t keys = m_pState->keys.Revision();
+	for (const std::unique_ptr<Detail::Surface> &pSurface : m_pState->screens)
+	{
+		Detail::Surface &screen = *pSurface;
+		if (screen.pContext == nullptr)
+			continue;
+		const bool arrived = screen.render.TakeArrived();
+		if (!arrived && !screen.dirty && screen.keys == keys && presentationSeconds < screen.updateBy)
+			continue;
+
+		// Before the layout, whose events may change what it shows.
+		screen.dirty = false;
+		screen.keys = keys;
+		const Render::OverlayDrawList before = screen.overlay.DrawList();
+		LayOut(screen);
+		screen.updateBy = presentationSeconds + screen.pContext->GetNextUpdateDelay();
+		if (screen.overlay.DrawList() != before)
+			++screen.revision;
+	}
 }
 
 
 const Render::Overlay &UiSystem::Overlay() const
 {
-	return m_pState->overlay;
+	return m_pState->frame.overlay;
 }
 
 
@@ -441,6 +595,7 @@ bool UiSystem::Click(DocumentHandle document, std::string_view id)
 	Rml::Element *pElement = pDocument ? pDocument->GetElementById(std::string{id}) : nullptr;
 	if (!pElement)
 		return false;
+	m_pState->MarkDirty(*pDocument);
 	pElement->Click();
 	return true;
 }

@@ -257,8 +257,8 @@ class RenderInterface final : public Rml::RenderInterface
 	}
 
 	// The images the worker has decoded since the last call, each now drawn under the texture RmlUi
-	// has for it. One that failed is logged here, once, and stays blank.
-	void TakeArrived();
+	// has for it. One that failed is logged here, once, and stays blank. Whether there were any.
+	bool TakeArrived();
 
   private:
 	struct Geometry

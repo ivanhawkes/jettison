@@ -36,6 +36,7 @@ jettison_add_module(render
 		include/jettison/render/PostProcess.h
 		include/jettison/render/Procedural.h
 		include/jettison/render/SceneView.h
+		include/jettison/render/Screen.h
 		include/jettison/render/Screenshot.h
 		include/jettison/render/Shadows.h
 		include/jettison/render/Texture.h

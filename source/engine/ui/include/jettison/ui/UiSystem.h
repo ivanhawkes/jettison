@@ -6,8 +6,10 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <jettison/core/Handle.h>
+#include <jettison/render/Screen.h>
 #include <jettison/ui/DataModel.h>
 #include <jettison/ui/StringTable.h>
 
@@ -97,9 +99,24 @@ class UiSystem
 	// palette but Mocha, which its plain rules are).
 	void SetTheme(std::string_view theme);
 
-	// A data model, which every document that names it (data-model="market") reads. Before the
-	// documents that read it are loaded; throws std::logic_error for a name already made.
-	DataModel &CreateDataModel(std::string_view name);
+	// A screen in the world of that size in pixels (docs/ui.md, "A document on a screen"), blank until
+	// a document is shown on it. Throws std::invalid_argument for a side that is not 1 to
+	// Render::kMaxScreenSize, and std::runtime_error past Render::kMaxScreens.
+	Scene::ScreenHandle CreateScreen(int width, int height);
+
+	// Its documents are closed and its data models go with it, so not from an event of one of them.
+	// Does nothing for one already gone.
+	void DestroyScreen(Scene::ScreenHandle screen);
+
+	// The screens there are, for the renderer, as the last Update left them; the overlays they point to
+	// last as long as the UI.
+	std::vector<Render::ScreenSource> Screens() const;
+
+	// A data model, which every document of the frame's UI, or of the screen, that names it
+	// (data-model="market") reads: two screens that show the same values each have a model of their
+	// own, bound to them. Before the documents that read it are loaded; throws std::logic_error for a
+	// name already made there, or a screen that is gone.
+	DataModel &CreateDataModel(std::string_view name, Scene::ScreenHandle screen = {});
 
 	// The language the documents are read in and the game's code formats its text in (StringTable),
 	// its tables read through the file system. Documents already open are read again, each keeping
@@ -111,9 +128,9 @@ class UiSystem
 
 	const StringTable &Strings() const;
 
-	// Loads a document, hidden. Throws std::runtime_error naming it for one that is missing or that
-	// RmlUi cannot parse.
-	DocumentHandle LoadDocument(std::string_view virtualPath);
+	// Loads a document, hidden, for the frame or for a screen. Throws std::runtime_error naming it for
+	// one that is missing or that RmlUi cannot parse, and std::logic_error for a screen that is gone.
+	DocumentHandle LoadDocument(std::string_view virtualPath, Scene::ScreenHandle screen = {});
 
 	// Do nothing for a handle to a document that is closed.
 	void Show(DocumentHandle document);
@@ -142,10 +159,11 @@ class UiSystem
 	// The frame's size in pixels, and how many pixels a density-independent pixel (dp) is.
 	void SetSize(int width, int height, float pixelsPerDp = 1.0f);
 
-	// RmlUi's context the documents are in, used through RmlUi's own interface: the shell gives it the
-	// window's input (ProcessMouseMove and the rest, in the frame's pixels), and a game may read or
-	// drive what RmlUi offers. A document is loaded, shown and closed through UiSystem, whose handle
-	// would otherwise name a document RmlUi has freed.
+	// RmlUi's context the frame's documents are in, not a screen's, which no input reaches; used
+	// through RmlUi's own interface: the shell gives it the window's input (ProcessMouseMove and the
+	// rest, in the frame's pixels), and a game may read or drive what RmlUi offers. A document is
+	// loaded, shown and closed through UiSystem, whose handle would otherwise name a document RmlUi has
+	// freed.
 	Rml::Context &Context();
 
 	// Whether the mouse is over a shown document's element, so a click there is not a click on the
@@ -171,7 +189,8 @@ class UiSystem
 	    std::string_view action, std::string_view way = "+", std::string_view component = "x") const;
 
 	// Once a frame, in the presentation phase: the data models' changes, layout, and the documents
-	// drawn into the overlay, which is cleared first. The time drives transitions and animations.
+	// drawn into the overlay, which is cleared first. The time drives transitions and animations. A
+	// screen is laid out only when something its documents show may have changed.
 	void Update(double presentationSeconds);
 
 	const Render::Overlay &Overlay() const;

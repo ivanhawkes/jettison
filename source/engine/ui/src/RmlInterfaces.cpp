@@ -546,9 +546,9 @@ Rml::TextureHandle RenderInterface::Add(Render::OverlayTexture texture)
 }
 
 
-void RenderInterface::TakeArrived()
+bool RenderInterface::TakeArrived()
 {
-	std::erase_if(
+	const std::size_t arrived = std::erase_if(
 	    m_images,
 	    [this](const auto &entry)
 	    {
@@ -565,6 +565,7 @@ void RenderInterface::TakeArrived()
 			    return false;
 		    return true;
 	    });
+	return arrived != 0;
 }
 
 

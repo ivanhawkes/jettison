@@ -58,17 +58,21 @@ class Definitions
 	std::map<entt::id_type, std::unique_ptr<Rml::VariableDefinition>> m_definitions;
 };
 
+struct Surface;
+
 class DataModelState
 {
   public:
-	DataModelState(std::string name, Rml::DataModelConstructor constructor)
-	    : name{std::move(name)}, constructor{constructor}, handle{constructor.GetModelHandle()}
+	DataModelState(std::string name, Rml::DataModelConstructor constructor, Surface &surface)
+	    : name{std::move(name)}, constructor{constructor}, handle{constructor.GetModelHandle()},
+	      surface{surface}
 	{
 	}
 
 	std::string name;
 	Rml::DataModelConstructor constructor;
 	Rml::DataModelHandle handle;
+	Surface &surface;
 	Definitions definitions;
 	std::set<std::string, std::less<>> bound;
 };
@@ -78,6 +82,34 @@ class DataModelState
 // model of the context at once, so they are registered with the first model made; the table outlives
 // them.
 void RegisterTransforms(Rml::DataModelConstructor &constructor, const StringTable &strings);
+
+// What documents are laid out on, a context of RmlUi's and what it draws into: the frame's UI, or a
+// screen's slot. A slot keeps its interface once its screen is destroyed, for the next: RmlUi keeps
+// what it has made for an interface, the fonts' textures among them, until it releases every
+// context's at once.
+struct Surface
+{
+	Surface(const Vfs::FileSystem &files, Resource::ResourceManager *pResources)
+	    : render{overlay, files, pResources}
+	{
+	}
+
+	Render::Overlay overlay;
+	RenderInterface render;
+
+	// Null for a slot with no screen.
+	Rml::Context *pContext{nullptr};
+	std::map<std::string, std::unique_ptr<DataModel>, std::less<>> models;
+
+	// A screen's alone, since the frame's UI is laid out every frame: whether something it shows may
+	// have changed since it was last laid out, what the inputs' names were then (KeyNames::Revision),
+	// and the time RmlUi asked to be updated by.
+	std::uint32_t generation{1};
+	bool dirty{true};
+	std::uint64_t keys{0};
+	double updateBy{0.0};
+	std::uint64_t revision{0};
+};
 
 struct DocumentSlot
 {
@@ -94,25 +126,36 @@ class UiState
 {
   public:
 	UiState(const Vfs::FileSystem &files, Resource::ResourceManager *pResources)
-	    : files{files}, fileInterface{files}, render{overlay, files, pResources}
+	    : files{files}, pResources{pResources}, fileInterface{files}, frame{files, pResources}
 	{
 	}
 
 	const Vfs::FileSystem &files;
-	Render::Overlay overlay;
+	Resource::ResourceManager *pResources;
 	FileInterface fileInterface;
 	SystemInterface system;
 	AttributeTranslator attributes{system};
 	KeyNames keys{std::as_const(system).Strings()};
 	KeyInstancer keyInstancer{keys};
-	RenderInterface render;
-	Rml::Context *pContext{nullptr};
+	Surface frame;
+
+	// By the screens' handles, each at an address its models and RmlUi keep.
+	std::vector<std::unique_ptr<Surface>> screens;
 	std::vector<DocumentSlot> documents;
-	std::map<std::string, std::unique_ptr<DataModel>, std::less<>> models;
 	std::string theme;
 	bool debuggerShown{false};
 	bool debuggerMade{false};
 
 	Rml::ElementDocument *Find(DocumentHandle document) const;
+
+	// The frame's for a null handle, and null for a screen that is gone.
+	Surface *Find(Scene::ScreenHandle screen);
+
+	// Find, throwing std::logic_error for a screen that is gone.
+	Surface &Get(Scene::ScreenHandle screen);
+
+	void MarkDirty(Rml::ElementDocument &document);
+
+	void MarkAllDirty();
 };
 } // namespace Jettison::Ui::Detail

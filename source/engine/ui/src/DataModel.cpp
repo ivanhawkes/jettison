@@ -344,5 +344,6 @@ void DataModel::BindEvent(std::string_view name, std::function<void(const Rml::V
 void DataModel::Changed(std::string_view name)
 {
 	m_pState->handle.DirtyVariable(std::string{name});
+	m_pState->surface.dirty = true;
 }
 } // namespace Jettison::Ui

@@ -28,7 +28,7 @@ class DataModelState;
 // does with it, which for the simulation is a command.
 //
 // Made by UiSystem::CreateDataModel, before the documents that read it load; it lasts as long as the
-// UI.
+// UI, or the screen it was made for.
 class DataModel
 {
   public:
