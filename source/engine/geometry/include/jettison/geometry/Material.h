@@ -132,12 +132,21 @@ struct MaterialParameter
 	glm::vec4 value{0.0f};
 };
 
+// The one slot a screen can be named in, and the parameter of the same name (rgb: colour, a: intensity)
+// its brightness scales: a screen gives its own light.
+inline constexpr std::string_view kScreenSlot = "emissive";
+
 struct MaterialTexture
 {
 	std::string slot;
 
-	// A virtual path (assets/, through the VFS).
+	// A virtual path (assets/, through the VFS), or empty for a slot that names a screen.
 	std::string path;
+
+	// In place of a path, in the slot kScreenSlot alone: the place a screen is shown at, by which an
+	// entity says which screen it shows there (Scene::ScreensComponent; docs/rendering.md, "A screen
+	// in the world").
+	std::string screen;
 
 	// The role of the mesh's texture coordinate set it is read through (docs/rendering.md, "Texture
 	// coordinate sets"); kDefaultTexCoordRole when empty.
@@ -236,6 +245,15 @@ struct ResolvedMaterial
 		glm::vec4 to{1.0f};
 	};
 
+	// The place it shows a screen at (MaterialTexture::screen), the binding the screen's image takes
+	// and the parameter its brightness scales.
+	struct Screen
+	{
+		std::string place;
+		std::size_t binding{0};
+		std::size_t parameter{0};
+	};
+
 	// The program's parameters, in its order: the material's value, or the program's default.
 	std::vector<glm::vec4> parameters;
 	std::vector<Animation> animations;
@@ -249,6 +267,10 @@ struct ResolvedMaterial
 
 	// The program's variants it uses, one bit each in the program's order (ProgramVariant).
 	std::uint32_t variants{0};
+
+	// Its binding's path is empty and its fallback Black, whatever the slot's is, so whatever reads the
+	// material without a draw's own screen reads it off.
+	std::optional<Screen> screen;
 };
 
 // Which of a mesh's sets a material reads, as its block holds them (material_block.glsl): the texture

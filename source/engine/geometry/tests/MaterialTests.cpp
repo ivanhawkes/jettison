@@ -277,7 +277,7 @@ TEST_CASE("Material: resolving binds parameters and textures in the program's or
 	CHECK_THROWS_AS(ResolveMaterial(program, unknownParameter, "rough"), FormatError);
 	MaterialDefinition unknownSlot;
 	unknownSlot.program = "lit";
-	unknownSlot.textures.push_back({"occlusion", "textures/ao.png", {}});
+	unknownSlot.textures.push_back({"occlusion", "textures/ao.png", {}, {}});
 	CHECK_THROWS_AS(ResolveMaterial(program, unknownSlot, "occluded"), FormatError);
 }
 
@@ -340,6 +340,51 @@ TEST_CASE(
 	    ResolveSets(defaults, trimOnly, std::vector<std::string>{"base", "thickness"}, "a").thickness ==
 	    1u);
 	CHECK_FALSE(onHull.thickness.has_value());
+}
+
+
+TEST_CASE("Material: a slot names a screen in place of a file, black until a draw has one to show")
+{
+	const ProgramDefinition program = ReadProgram(
+	    "version: 1\nparameters:\n  - name: baseColor\n    default: [1, 1, 1, 1]\n  - name: emissive\n"
+	    "    default: [0, 0, 0, 0]\ntextures:\n  - name: baseColor\n    fallback: White\n"
+	    "  - name: emissive\n    fallback: White\n",
+	    "lit.program.yaml");
+	const auto withTexture = [](const std::string &texture)
+	{ return "version: 1\nprogram: lit\ntextures:\n  - " + texture + "\n"; };
+	const MaterialDefinition material =
+	    ReadMaterial(withTexture("{slot: emissive, screen: left, uv: panel}"), "left.material.yaml");
+	CHECK(ReadMaterial(WriteMaterial(material), "again").textures.at(0).screen == "left");
+
+	const ResolvedMaterial resolved = ResolveMaterial(program, material, "left.material.yaml");
+	REQUIRE(resolved.screen);
+	CHECK(resolved.screen->place == "left");
+	CHECK(resolved.screen->binding == 1);
+	CHECK(resolved.screen->parameter == 1);
+	CHECK(resolved.textures[1].empty());
+	CHECK(resolved.fallbacks[1] == TextureFallback::Black);
+	CHECK(resolved.fallbacks[0] == TextureFallback::White);
+
+	// It is read through a set of the mesh's, as a texture is.
+	const std::vector<std::string> roles{"unique", "panel"};
+	const MaterialSets sets = ResolveSets(resolved, roles, {}, "left.material.yaml");
+	CHECK(sets.slotSets[1] == 1);
+	CHECK(sets.slotSets[0] == MaterialSets::kNoSet);
+
+	CHECK_THROWS_WITH(
+	    ReadMaterial(withTexture("{slot: baseColor, screen: left}"), "base"),
+	    doctest::Contains("'baseColor' names a screen, which only 'emissive' can"));
+	CHECK_THROWS_WITH(
+	    ReadMaterial(withTexture("{slot: emissive, screen: left, path: textures/a.png}"), "both"),
+	    doctest::Contains("names a file and a screen"));
+	CHECK_THROWS_WITH(
+	    ReadMaterial(withTexture("{slot: emissive}"), "neither"),
+	    doctest::Contains("names no file and no screen"));
+	const ProgramDefinition dark = ReadProgram(
+	    "version: 1\ntextures:\n  - name: emissive\n    fallback: White\n", "dark.program.yaml");
+	CHECK_THROWS_WITH(
+	    ResolveMaterial(dark, material, "left.material.yaml"),
+	    doctest::Contains("has no parameter 'emissive'"));
 }
 
 

@@ -42,6 +42,7 @@
 #include <jettison/animation/RigLoader.h>
 #include <jettison/core/File.h>
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/geometry/Material.h>
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/physics/CollisionFile.h>
 #include <jettison/test/Checks.h>
@@ -741,6 +742,17 @@ TEST_CASE("A material naming an image the cook encodes names its KTX 2, and one 
 	CHECK(
 	    Core::ReadFile(fixture.output / "materials" / "panel.material.yaml") ==
 	    Core::ReadFile(fixture.source / "materials" / "panel.material.yaml"));
+
+	// A slot that names a screen names no file, so it stays as it was beside one that is renamed.
+	WriteText(
+	    fixture.source / "materials" / "display.material.yaml",
+	    "version: 1\nprogram: mesh\ntextures:\n  - slot: baseColor\n    path: "
+	    "textures/panel-color.png\n  - slot: emissive\n    screen: left\n");
+	CHECK(fixture.Run().refusals.empty());
+	const Geometry::MaterialDefinition display = Geometry::ReadMaterial(
+	    ReadText(fixture.output / "materials" / "display.material.yaml"), "display.material.yaml");
+	CHECK(display.textures.at(0).path == "textures/panel-color.ktx2");
+	CHECK(display.textures.at(1).screen == "left");
 
 	// An image the model references as well is cooked loose too, for the material to read.
 	WriteText(

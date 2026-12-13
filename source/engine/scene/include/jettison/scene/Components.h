@@ -15,6 +15,7 @@
 #include <vector>
 
 #include <jettison/animation/Rig.h>
+#include <jettison/core/Handle.h>
 #include <jettison/math/Wave.h>
 #include <jettison/resource/ResourceHandle.h>
 #include <jettison/scene/CameraRigs.h>
@@ -235,6 +236,28 @@ struct MeshComponent
 	// A ring's inner radius, against its outer radius of one.
 	float innerRadius{0.5f};
 	std::string material;
+};
+
+// A screen in the world (docs/rendering.md, "A screen in the world"): an image drawn as the game runs,
+// a UI document's, shown where a material names a screen. Ui::UiSystem makes them.
+using ScreenHandle = Core::Handle<struct ScreenTag>;
+
+// What one place on an entity shows: the place by the name the materials give it
+// (Geometry::MaterialTexture::screen), and how bright, a scale on the material's glow, 0 or more.
+struct ScreenPlace
+{
+	std::string place;
+	ScreenHandle screen;
+	float brightness{1.0f};
+};
+
+// What the screens of an entity's mesh show. Runtime state, not written to the scene file: the game
+// sets it, and may move a brightness each frame with nothing redrawn. A place it does not name, one
+// whose screen is gone or whose brightness is 0, and every screen of an entity without this, is off,
+// which is black. Two entities of one model show what each of them names.
+struct ScreensComponent
+{
+	std::vector<ScreenPlace> places;
 };
 
 // A model file's rig (animation/Rig.h), which its clip player samples and which places the mesh

@@ -69,6 +69,7 @@ void RegisterTypes()
 		RegisterType<MaterialTexture>("Geometry.MaterialTexture")
 		    .Field<&MaterialTexture::slot>("slot", Attribute::Saved)
 		    .Field<&MaterialTexture::path>("path", Attribute::Saved)
+		    .Field<&MaterialTexture::screen>("screen", Attribute::Saved)
 		    .Field<&MaterialTexture::uv>("uv", Attribute::Saved);
 		RegisterType<AnimatedParameter>("Geometry.AnimatedParameter")
 		    .Field<&AnimatedParameter::name>("name", Attribute::Saved)
@@ -269,8 +270,17 @@ MaterialDefinition ReadMaterial(std::string_view text, std::string_view name)
 			    "Material", name,
 			    "animated parameter '" + animated.name + "' needs a period above zero");
 	for (const MaterialTexture &texture : material.textures)
-		if (texture.path.empty())
-			Refuse("Material", name, "texture slot '" + texture.slot + "' names no file");
+	{
+		if (texture.path.empty() && texture.screen.empty())
+			Refuse("Material", name, "texture slot '" + texture.slot + "' names no file and no screen");
+		if (!texture.path.empty() && !texture.screen.empty())
+			Refuse("Material", name, "texture slot '" + texture.slot + "' names a file and a screen");
+		if (!texture.screen.empty() && texture.slot != kScreenSlot)
+			Refuse(
+			    "Material", name,
+			    "texture slot '" + texture.slot + "' names a screen, which only '" +
+			        std::string{kScreenSlot} + "' can");
+	}
 	return material;
 }
 
@@ -338,6 +348,11 @@ ResolvedMaterial ResolveMaterial(
 			    "program '" + material.program + "' has no texture slot '" + texture.slot + "'");
 		resolved.textures[binding] = texture.path;
 		resolved.uvRoles[binding] = texture.uv;
+		if (!texture.screen.empty())
+		{
+			resolved.screen = {texture.screen, binding, parameterIndex(std::string{kScreenSlot})};
+			resolved.fallbacks[binding] = TextureFallback::Black;
+		}
 	}
 	resolved.vertexColorRole = material.vertexColor;
 
@@ -351,7 +366,11 @@ ResolvedMaterial ResolveMaterial(
 		           [&](const ResolvedMaterial::Animation &a) { return a.parameter == index; });
 	};
 	const auto filled = [&](const std::string &texture)
-	{ return !resolved.textures[IndexOf(program.textures, texture)].empty(); };
+	{
+		const std::size_t binding = IndexOf(program.textures, texture);
+		return !resolved.textures[binding].empty() ||
+		       (resolved.screen && resolved.screen->binding == binding);
+	};
 	for (std::size_t bit = 0; bit < program.variants.size(); ++bit)
 		if (std::ranges::any_of(program.variants[bit].parameters, moved) ||
 		    std::ranges::any_of(program.variants[bit].textures, filled))
@@ -449,7 +468,7 @@ MaterialSets ResolveSets(
 	MaterialSets sets;
 	for (std::size_t slot = 0; slot < kMaterialTextureSlots; ++slot)
 	{
-		if (material.textures[slot].empty())
+		if (material.textures[slot].empty() && !(material.screen && material.screen->binding == slot))
 			continue;
 		const auto set =
 		    find(texCoordRoles, material.uvRoles[slot], kDefaultTexCoordRole, "texture coordinate");
