@@ -120,9 +120,9 @@ class VulkanRenderer final : public IRenderer
 
 	bool Render(
 	    const Scene::Scene &scene, const DebugDraw &debugDraw, const Overlay &overlay,
-	    double presentationTime) override
+	    std::span<const ScreenSource> screens, double presentationTime) override
 	{
-		return m_pRenderer->Render(scene, debugDraw, overlay, presentationTime);
+		return m_pRenderer->Render(scene, debugDraw, overlay, screens, presentationTime);
 	}
 
 

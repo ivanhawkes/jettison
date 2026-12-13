@@ -988,7 +988,7 @@ void Application::RegisterFrameSystems()
 	     TickPhase::Render,
 	     Access::Of<
 	         MeshComponent, WorldTransformComponent, SkeletonComponent, CameraComponent, LightComponent,
-	         Scene::OutlineComponent, Scene::MaskComponent>(),
+	         Scene::OutlineComponent, Scene::MaskComponent, Scene::ScreensComponent>(),
 	     {},
 	     [this](entt::registry &, double)
 	     {
@@ -1000,8 +1000,11 @@ void Application::RegisterFrameSystems()
 		         std::chrono::duration<double>(m_frameStart - m_loopStart).count();
 		     static const Render::Overlay kNoOverlay;
 		     HoldForModels();
+		     const std::vector<Render::ScreenSource> screens =
+		         m_pUi ? m_pUi->Screens() : std::vector<Render::ScreenSource>{};
 		     m_frameResized = m_pRenderer->Render(
-		         *m_pScene, m_debugDraw, m_pUi ? m_pUi->Overlay() : kNoOverlay, presentationTime);
+		         *m_pScene, m_debugDraw, m_pUi ? m_pUi->Overlay() : kNoOverlay, screens,
+		         presentationTime);
 	     }});
 
 	// The level each character's control rigs evaluate at, the finest the renderer drew of its

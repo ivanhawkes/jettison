@@ -1,0 +1,352 @@
+#include <jettison/render/IRenderer.h>
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <glm/ext/matrix_transform.hpp>
+#include <glm/glm.hpp>
+
+#include <jettison/core/File.h>
+#include <jettison/jobs/IoWorker.h>
+#include <jettison/jobs/WorkerPool.h>
+#include <jettison/render/DebugDraw.h>
+#include <jettison/render/FrameStats.h>
+#include <jettison/render/Overlay.h>
+#include <jettison/render/Screen.h>
+#include <jettison/render/Texture.h>
+#include <jettison/resource/ResourceManager.h>
+#include <jettison/scene/Components.h>
+#include <jettison/scene/Scene.h>
+#include <jettison/test/LogCapture.h>
+#include <jettison/test/Scratch.h>
+#include <jettison/vfs/FileSystem.h>
+
+#include "DeviceFixture.h"
+
+using namespace Jettison;
+using namespace Jettison::Render;
+
+namespace
+{
+constexpr std::uint32_t kScreenPixels = 64;
+constexpr float kScreenSide = static_cast<float>(kScreenPixels);
+constexpr double kCameraDistance = 8.0;
+
+// A surface that gives no light but its screen's, and one whose screen the whole frame covers.
+constexpr const char *kScreenMaterial = "version: 1\nprogram: mesh\nparameters:\n"
+                                        "  - {name: baseColor, value: [0, 0, 0, 1]}\n"
+                                        "  - {name: emissive, value: [1, 1, 1, 1]}\n"
+                                        "textures:\n  - {slot: emissive, screen: face}\n";
+constexpr const char *kMaterialPath = "materials/display.material.yaml";
+
+using Colour = std::array<std::uint8_t, 4>;
+constexpr Colour kRed{255, 0, 0, 255};
+constexpr Colour kGreen{0, 255, 0, 255};
+constexpr Colour kBlue{0, 0, 255, 255};
+
+
+std::array<OverlayVertex, 4> Quad(Colour colour)
+{
+	return {
+	    {{{0.0f, 0.0f}, colour, {0.0f, 0.0f}},
+	     {{kScreenSide, 0.0f}, colour, {1.0f, 0.0f}},
+	     {{kScreenSide, kScreenSide}, colour, {1.0f, 1.0f}},
+	     {{0.0f, kScreenSide}, colour, {0.0f, 1.0f}}}};
+}
+
+constexpr std::array<std::uint32_t, 6> kQuadIndices{0, 1, 2, 0, 2, 3};
+
+
+void Fill(Overlay &overlay, Colour colour, OverlayTextureId texture = kNoOverlayTexture)
+{
+	overlay.Clear();
+	overlay.Draw(Quad(colour), kQuadIndices, {0.0f, 0.0f}, texture);
+}
+
+// A frame's pixels, as the screenshot wrote them.
+struct Picture
+{
+	TextureData pixels;
+
+	glm::ivec3 At(std::uint32_t x, std::uint32_t y) const
+	{
+		const std::size_t at = (std::size_t{y} * pixels.width + x) * 4;
+		return {
+		    std::to_integer<int>(pixels.bytes[at]), std::to_integer<int>(pixels.bytes[at + 1]),
+		    std::to_integer<int>(pixels.bytes[at + 2])};
+	}
+
+	// Where a box's face toward the camera is centred, the box that far across from the middle.
+	glm::ivec3 AtBox(double across) const
+	{
+		const double pixelsPerMetre = pixels.height * 0.5 / (kCameraDistance - 1.0);
+		return At(
+		    static_cast<std::uint32_t>(pixels.width * 0.5 + across * pixelsPerMetre),
+		    pixels.height / 2);
+	}
+};
+
+// The whole renderer offscreen, on the device the suite's others take, over boxes whose one material
+// names a screen.
+class Stage : public Test::Scratch
+{
+  public:
+	Stage() : Test::Scratch{"screen-renderer-tests"}
+	{
+		files.AddMount({"assets", JETTISON_ENGINE_ASSET_DIR, false});
+		std::filesystem::create_directories(Path("base"));
+		files.AddMount({"base", Path("base"), false});
+		Put(std::string{"base/"} + kMaterialPath, kScreenMaterial);
+		{
+			const TestDevice device;
+			if (!device.context)
+			{
+				MESSAGE("no Vulkan device, not run: " << device.why);
+				return;
+			}
+		}
+		RendererOptions options;
+		options.offscreen = true;
+		options.gpu = "llvmpipe";
+		pRenderer = CreateRenderer(files, resources, workers, options);
+		try
+		{
+			pRenderer->Init();
+		}
+		catch (const std::exception &)
+		{
+			options.gpu.clear();
+			pRenderer = CreateRenderer(files, resources, workers, options);
+			pRenderer->Init();
+		}
+		pRenderer->SetBloom(0.0f);
+		entt::registry &registry = scene.Registry();
+
+		// The scene update's, not run here: the draws are collected past those hidden.
+		registry.storage<Scene::HiddenComponent>();
+		registry.emplace<Scene::CameraComponent>(
+		    registry.create(), Scene::CameraComponent{
+		                           .position = {0.0, 0.0, kCameraDistance},
+		                           .rotation = glm::vec3{0.0f},
+		                           .verticalFovDegrees = 90.0f});
+	}
+
+
+	entt::entity Box(double across, std::vector<Scene::ScreenPlace> places)
+	{
+		entt::registry &registry = scene.Registry();
+		const entt::entity box = registry.create();
+		auto &mesh = registry.emplace<Scene::MeshComponent>(box);
+		mesh.shape = Scene::Shape::Box;
+		mesh.material = kMaterialPath;
+		registry.emplace<Scene::WorldTransformComponent>(box);
+		Move(box, across);
+		registry.emplace<Scene::ScreensComponent>(box, Scene::ScreensComponent{std::move(places)});
+		return box;
+	}
+
+
+	void Move(entt::entity box, double across)
+	{
+		scene.Registry().get<Scene::WorldTransformComponent>(box).matrix =
+		    glm::translate(glm::dmat4{1.0}, {across, 0.0, 0.0});
+	}
+
+
+	// A frame, and how many screens it drew again.
+	std::uint32_t Frame()
+	{
+		worker.WaitIdle();
+		resources.Update();
+		pRenderer->BeginUi();
+		pRenderer->EndUi();
+		pRenderer->Render(scene, {}, frameUi, sources, 0.0);
+		return pRenderer->GetFrameStats().screensDrawn;
+	}
+
+
+	// Frames with no screens yet, until the scene's material is in.
+	void Settle()
+	{
+		const std::vector<ScreenSource> kept = std::exchange(sources, {});
+		for (int frame = 0; frame < 4; ++frame)
+			CHECK(Frame() == 0);
+		sources = kept;
+	}
+
+
+	Picture Shot()
+	{
+		const std::filesystem::path path = Path("shot.png");
+		pRenderer->RequestScreenshot(path);
+		Frame();
+		pRenderer->Finish();
+		return {DecodeImageTopLevel(Core::ReadFile(path), false, "shot.png")};
+	}
+
+	Vfs::FileSystem files;
+	Jobs::IoWorker worker;
+	Jobs::WorkerPool workers{2};
+	Resource::ResourceManager resources{files, worker, {.hotReload = false}};
+	Scene::Scene scene{&resources};
+	Overlay frameUi;
+	std::vector<ScreenSource> sources;
+
+	Test::LogCapture warnings{"render", Core::Severity::Warning};
+
+	// Null where there is no device.
+	std::unique_ptr<IRenderer> pRenderer;
+};
+
+
+bool Mostly(const glm::ivec3 &pixel, int channel)
+{
+	const int other = std::max(pixel[(channel + 1) % 3], pixel[(channel + 2) % 3]);
+	return pixel[channel] > 60 && pixel[channel] > 2 * other;
+}
+
+
+bool Black(const glm::ivec3 &pixel)
+{
+	return pixel.r < 8 && pixel.g < 8 && pixel.b < 8;
+}
+} // namespace
+
+
+TEST_CASE("Screens: two boxes of one material show a screen each, one dims, and one with none is off")
+{
+	Stage stage;
+	if (!stage.pRenderer)
+		return;
+	Overlay left;
+	Overlay right;
+	Fill(left, kRed);
+	Fill(right, kGreen);
+	stage.sources = {
+	    {{0, 1}, kScreenPixels, kScreenPixels, &left, 1},
+	    {{1, 1}, kScreenPixels, kScreenPixels, &right, 1}};
+	const entt::entity red = stage.Box(-3.0, {{"face", {0, 1}}});
+	stage.Box(0.0, {});
+	stage.Box(3.0, {{"another", {0, 1}}, {"face", {1, 1}}});
+	stage.Settle();
+	CHECK(stage.Frame() == 2);
+	const Picture bright = stage.Shot();
+	CHECK(Mostly(bright.AtBox(-3.0), 0));
+	CHECK(Black(bright.AtBox(0.0)));
+	CHECK(Mostly(bright.AtBox(3.0), 1));
+
+	// A brightness is the draw's, so nothing is drawn again; at 0 it is off, and so is another place.
+	auto &places = stage.scene.Registry().get<Scene::ScreensComponent>(red).places;
+	places[0].brightness = 0.2f;
+	CHECK(stage.Frame() == 0);
+	const Picture dim = stage.Shot();
+	CHECK(dim.AtBox(-3.0).r < bright.AtBox(-3.0).r - 40);
+	CHECK(dim.AtBox(-3.0).r > 20);
+	places[0].brightness = 0.0f;
+	CHECK(Black(stage.Shot().AtBox(-3.0)));
+	places[0] = {"elsewhere", {0, 1}};
+	CHECK(Black(stage.Shot().AtBox(-3.0)));
+	CHECK(stage.warnings.Messages().empty());
+}
+
+
+TEST_CASE("Screens: one is drawn again only when it changed, and only while the view has it")
+{
+	Stage stage;
+	if (!stage.pRenderer)
+		return;
+	Overlay overlay;
+	Fill(overlay, kRed);
+	stage.sources = {{{0, 1}, kScreenPixels, kScreenPixels, &overlay, 1}};
+	const entt::entity box = stage.Box(0.0, {{"face", {0, 1}}});
+	stage.Settle();
+	CHECK(stage.Frame() == 1);
+	for (int frame = 0; frame < 4; ++frame)
+		CHECK(stage.Frame() == 0);
+
+	Fill(overlay, kGreen);
+	stage.sources[0].revision = 2;
+	CHECK(stage.Frame() == 1);
+	CHECK(stage.Frame() == 0);
+	CHECK(Mostly(stage.Shot().AtBox(0.0), 1));
+
+	constexpr double kOutOfView = 500.0;
+	stage.Move(box, kOutOfView);
+	Fill(overlay, kBlue);
+	stage.sources[0].revision = 3;
+	CHECK(stage.Frame() == 0);
+	CHECK(stage.Frame() == 0);
+	stage.Move(box, 0.0);
+	CHECK(stage.Frame() == 1);
+	CHECK(Mostly(stage.Shot().AtBox(0.0), 2));
+
+	// A layer saved as a texture is saved out of the view too, since the lists after it draw the
+	// texture and do not save it again.
+	stage.Move(box, kOutOfView);
+	overlay.Clear();
+	overlay.SetScissor(
+	    OverlayRect{0, 0, static_cast<int>(kScreenPixels), static_cast<int>(kScreenPixels)});
+	overlay.PushLayer();
+	overlay.Draw(Quad(kGreen), kQuadIndices, {0.0f, 0.0f}, kNoOverlayTexture);
+	const OverlayTextureId saved = overlay.SaveLayerAsTexture();
+	overlay.PopLayer();
+	stage.sources[0].revision = 4;
+	CHECK(stage.Frame() == 1);
+	Fill(overlay, {255, 255, 255, 255}, saved);
+	stage.sources[0].revision = 5;
+	CHECK(stage.Frame() == 0);
+	stage.Move(box, 0.0);
+	CHECK(stage.Frame() == 1);
+	CHECK(Mostly(stage.Shot().AtBox(0.0), 1));
+	CHECK(stage.warnings.Messages().empty());
+}
+
+
+TEST_CASE(
+    "Screens: one gone with frames in flight is off, and the next in its slot is not shown for it")
+{
+	Stage stage;
+	if (!stage.pRenderer)
+		return;
+	Overlay overlay;
+	Fill(overlay, kRed);
+	stage.sources = {{{0, 1}, kScreenPixels, kScreenPixels, &overlay, 1}};
+	const entt::entity box = stage.Box(0.0, {{"face", {0, 1}}});
+	stage.Settle();
+	stage.Frame();
+	const std::uint64_t held = stage.pRenderer->GetFrameStats().textureBytes;
+	stage.Frame();
+	stage.sources.clear();
+	stage.Frame();
+	CHECK(Black(stage.Shot().AtBox(0.0)));
+
+	Fill(overlay, kGreen);
+	stage.sources = {{{0, 2}, kScreenPixels, kScreenPixels, &overlay, 2}};
+	CHECK(stage.Frame() == 0);
+	CHECK(Black(stage.Shot().AtBox(0.0)));
+	stage.scene.Registry().get<Scene::ScreensComponent>(box).places[0].screen = {0, 2};
+	CHECK(stage.Frame() == 1);
+	CHECK(Mostly(stage.Shot().AtBox(0.0), 1));
+
+	// Made and gone each frame, with the frames before still in flight, each frees what it held.
+	for (std::uint32_t generation = 3; generation < 12; ++generation)
+	{
+		stage.sources[0].screen = {0, generation};
+		stage.scene.Registry().get<Scene::ScreensComponent>(box).places[0].screen = {0, generation};
+		CHECK(stage.Frame() == 1);
+	}
+	for (int frame = 0; frame < 4; ++frame)
+		stage.Frame();
+	CHECK(stage.pRenderer->GetFrameStats().textureBytes == held);
+	CHECK(stage.warnings.Messages().empty());
+}

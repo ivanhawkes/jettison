@@ -65,6 +65,9 @@ struct MaterialBinding;
 class ModelCache;
 class Overlay;
 class OverlayRenderer;
+class ScreenRenderer;
+struct ScreenSource;
+struct ShownScreen;
 
 // The frame's meshlet counts (meshlets.glsl's MeshletCounts): two words a view, its triangles kept
 // and then its meshlets.
@@ -179,10 +182,11 @@ class Renderer : private GradeTables
 	// and computed its world transforms (SceneUpdateSystem), so this frame only reads it. The
 	// presentation time, in seconds, drives the materials' time-driven parameters. True when this
 	// frame recreated the swapchain.
-	// The overlay is drawn over the tonemapped scene and under the dev tools.
+	// The overlay is drawn over the tonemapped scene and under the dev tools, and the screens on the
+	// meshes that show them.
 	bool Render(
 	    const Scene::Scene &scene, const DebugDraw &debugDraw, const Overlay &overlay,
-	    double presentationTime);
+	    std::span<const ScreenSource> screens, double presentationTime);
 
 	// Asks for every model file the scene's meshes name, and the library materials they bind; true once
 	// each has loaded or failed (IRenderer::PrefetchScene).
@@ -696,6 +700,10 @@ class Renderer : private GradeTables
 
 	void RecordDeform(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
+	// The screens the frame's view has (docs/rendering.md, "A screen in the world"), once its batches
+	// are built: those whose overlay changed are drawn again by the screens pass.
+	void PrepareScreens();
+
 	// A batch of the view's, its material's pipeline and set bound when they differ from what is; an
 	// opaque one with its stencil bits as the reference, which only the opaque pipelines take.
 	void RecordMeshBatch(
@@ -784,6 +792,9 @@ class Renderer : private GradeTables
 	std::unique_ptr<Environment> m_pEnvironment;
 	std::unique_ptr<GpuProfiler> m_pProfiler;
 	std::unique_ptr<OverlayRenderer> m_pOverlay;
+
+	// After the material cache, whose texture table its images are in.
+	std::unique_ptr<ScreenRenderer> m_pScreens;
 
 	// The sky the environment was baked from, or empty for the black one.
 	std::optional<Scene::SkyComponent> m_bakedSky;
@@ -1126,6 +1137,10 @@ class Renderer : private GradeTables
 	std::vector<glm::vec4> m_materialParameters;
 	std::vector<const MaterialBinding *> m_drawMaterials;
 
+	// The screens one draw shows, and the elements of those the frame's view has.
+	std::vector<ShownScreen> m_shownScreens;
+	std::vector<std::uint32_t> m_seenScreens;
+
 	// The most pixels a unit of each model drawn with its own materials covers in the frame's draws, as
 	// the view draws it and as the cascades may.
 	std::unordered_map<const Model *, TexelPixels> m_modelPixels;
@@ -1167,6 +1182,7 @@ class Renderer : private GradeTables
 	PassResource m_particlesResource;
 	PassResource m_particleOrderResource;
 	PassResource m_deformedResource;
+	uint32_t m_screensPass{0};
 	uint32_t m_deformPass{0};
 	uint32_t m_shadowPass{0};
 	uint32_t m_prepassPass{0};

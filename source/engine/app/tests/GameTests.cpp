@@ -452,7 +452,8 @@ class FadeRenderer final : public Render::IRenderer
 
 	bool Render(
 	    const Scene::Scene & /*scene*/, const Render::DebugDraw & /*debug*/,
-	    const Render::Overlay & /*overlay*/, double /*seconds*/) override
+	    const Render::Overlay & /*overlay*/, std::span<const Render::ScreenSource> /*screens*/,
+	    double /*seconds*/) override
 	{
 		return false;
 	}

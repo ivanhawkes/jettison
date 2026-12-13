@@ -17,6 +17,40 @@
 
 namespace Jettison::Render
 {
+// What every overlay drawn into targets of one colour and one stencil format draws with: the layouts,
+// the sampler and the pipelines. Kept as long as the pipeline cache, which keys pipelines on its
+// layouts, so a screen in the world that goes takes none of it with it.
+struct OverlayPrograms
+{
+	// A missing program throws here, naming it.
+	OverlayPrograms(
+	    DeviceContext &deviceContext, PipelineCache &pipelines, VkFormat color, VkFormat stencilFormat);
+
+	VkFormat colorFormat{VK_FORMAT_UNDEFINED};
+	Owned<VkDescriptorSetLayout> setLayout;
+	Owned<VkDescriptorSetLayout> stopsLayout;
+	Owned<VkPipelineLayout> layout;
+	Owned<VkPipelineLayout> filterLayout;
+	Owned<VkSampler> sampler;
+	PipelineRef pipeline;
+
+	// A draw under the clip mask, and the mask's draws: a Set or SetInverse writing its reference,
+	// an Intersect raising what holds its reference.
+	PipelineRef clippedPipeline;
+	PipelineRef maskSetPipeline;
+	PipelineRef maskIntersectPipeline;
+
+	// A gradient's draw, and one under the clip mask.
+	PipelineRef gradientPipeline;
+	PipelineRef clippedGradientPipeline;
+
+	// A composite's filter steps between its targets, one written over and one blended onto; and its
+	// last step onto a layer, by [blended][clipped].
+	PipelineRef filterPipeline;
+	PipelineRef filterOverPipeline;
+	std::array<std::array<PipelineRef, 2>, 2> compositePipelines;
+};
+
 // Draws a Render::Overlay into the output pass, after the scene is tonemapped and before the dev
 // tools: the overlay program, its vertices and indices copied into the frame slot's buffers, and a
 // device copy of each texture it names, made the first time a draw names it. A texture the overlay
@@ -33,19 +67,18 @@ namespace Jettison::Render
 class OverlayRenderer
 {
   public:
-	// The pass draws into one single-sampled attachment of colorFormat, which encodes sRGB itself
-	// when encodesSrgb is set, with a stencil of stencilFormat for the clip mask, cleared to 0 as the
-	// pass begins.
+	// The pass draws into one single-sampled attachment of the programs' colour format, which encodes
+	// sRGB itself when encodesSrgb is set, with a stencil of their stencil format for the clip mask,
+	// cleared to 0 as the pass begins.
 	OverlayRenderer(
-	    std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines, VkFormat colorFormat,
-	    VkFormat stencilFormat, bool encodesSrgb, std::uint32_t framesInFlight);
+	    std::shared_ptr<DeviceContext> pDeviceContext, std::shared_ptr<const OverlayPrograms> pPrograms,
+	    bool encodesSrgb, std::uint32_t framesInFlight);
 
 	OverlayRenderer(const OverlayRenderer &) = delete;
 
 	OverlayRenderer &operator=(const OverlayRenderer &) = delete;
 
-	// The layouts, the sampler, the white texture an untextured draw reads, and the pipelines: a
-	// missing program throws here, naming it.
+	// The descriptor pool, the white texture an untextured draw reads, and the slots.
 	void Init();
 
 	// Once a frame, after the slot's fence and before its commands are recorded, for a frame of that
@@ -153,35 +186,11 @@ class OverlayRenderer
 	    VkExtent2D extent, VkPipeline &bound) const;
 
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
-	PipelineCache &m_pipelines;
-	VkFormat m_colorFormat{VK_FORMAT_UNDEFINED};
-	VkFormat m_stencilFormat{VK_FORMAT_UNDEFINED};
+	std::shared_ptr<const OverlayPrograms> m_pPrograms;
 	bool m_encodesSrgb{false};
 	std::uint32_t m_framesInFlight{0};
 
-	Owned<VkDescriptorSetLayout> m_setLayout;
-	Owned<VkDescriptorSetLayout> m_stopsLayout;
-	Owned<VkPipelineLayout> m_layout;
-	Owned<VkPipelineLayout> m_filterLayout;
 	Owned<VkDescriptorPool> m_pool;
-	Owned<VkSampler> m_sampler;
-	PipelineRef m_pipeline;
-
-	// A draw under the clip mask, and the mask's draws: a Set or SetInverse writing its reference,
-	// an Intersect raising what holds its reference.
-	PipelineRef m_clippedPipeline;
-	PipelineRef m_maskSetPipeline;
-	PipelineRef m_maskIntersectPipeline;
-
-	// A gradient's draw, and one under the clip mask.
-	PipelineRef m_gradientPipeline;
-	PipelineRef m_clippedGradientPipeline;
-
-	// A composite's filter steps between its targets, one written over and one blended onto; and its
-	// last step onto a layer, by [blended][clipped].
-	PipelineRef m_filterPipeline;
-	PipelineRef m_filterOverPipeline;
-	std::array<std::array<PipelineRef, 2>, 2> m_compositePipelines;
 	DeviceTexture m_white;
 	std::map<OverlayTextureId, DeviceTexture> m_textures;
 	std::vector<Retired> m_retired;

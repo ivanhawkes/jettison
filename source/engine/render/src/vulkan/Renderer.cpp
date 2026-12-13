@@ -39,6 +39,7 @@
 #include "vulkan/ModelCache.h"
 #include "vulkan/OverlayRenderer.h"
 #include "vulkan/PipelineCache.h"
+#include "vulkan/ScreenRenderer.h"
 #include "vulkan/TextureUpload.h"
 
 #include "vulkan/PassBarriers.h"
@@ -326,9 +327,13 @@ void Renderer::Init()
 	WritePostSets();
 	CreatePipelines();
 	m_pOverlay = std::make_unique<OverlayRenderer>(
-	    m_pDeviceContext, *m_pPipelines, m_pSwapchain->GetImageFormat(), m_uiStencilFormat,
+	    m_pDeviceContext,
+	    std::make_shared<OverlayPrograms>(
+	        *m_pDeviceContext, *m_pPipelines, m_pSwapchain->GetImageFormat(), m_uiStencilFormat),
 	    m_pSwapchain->EncodesSrgb(), kFramesInFlight);
 	m_pOverlay->Init();
+	m_pScreens = std::make_unique<ScreenRenderer>(
+	    m_pDeviceContext, *m_pPipelines, *m_pMaterials, kFramesInFlight);
 	CreateRenderFinishedSemaphores();
 }
 
@@ -617,6 +622,10 @@ void Renderer::CreatePassList()
 	m_particlesResource = m_passes.AddBuffer("particles");
 	m_particleOrderResource = m_passes.AddBuffer("particle-order");
 	m_deformedResource = m_passes.AddBuffer("deformed-vertices");
+
+	// The screens in the world that changed, before anything samples them. Their images come and go
+	// with the screens, so the pass orders each itself (ScreenRenderer) and declares none.
+	m_screensPass = m_passes.AddPass("screens", PassKind::Graphics, {});
 
 	// Each deformed draw's vertices posed into its share of the frame's deformed vertices, before any
 	// pass draws it, so every pass reads one pose.
@@ -2951,6 +2960,19 @@ void Renderer::WriteMaterials(
 		if (draw.material != nullptr && !draw.material->empty())
 			m_drawMaterials[drawIndex] = m_pMaterials->Resolve(
 			    *draw.material, *draw.model, time, m_materialParameters, pixels.view, pixels.cast);
+		if (draw.screens != nullptr)
+		{
+			m_shownScreens.clear();
+			for (const Scene::ScreenPlace &place : draw.screens->places)
+				if (const std::uint32_t texture = m_pScreens->Element(place.screen);
+				    texture != kNoTexture && place.brightness > 0.0f)
+					m_shownScreens.push_back({place.place, texture, place.brightness});
+			if (const MaterialBinding *pOwn = m_pMaterials->ResolveScreen(
+			        m_drawMaterials[drawIndex] != nullptr ? draw.material : nullptr, *draw.model,
+			        m_shownScreens, time, m_materialParameters, pixels.view, pixels.cast);
+			    pOwn != nullptr)
+				m_drawMaterials[drawIndex] = pOwn;
+		}
 		if (m_drawMaterials[drawIndex] == nullptr)
 		{
 			TexelPixels &most = m_modelPixels[draw.model];
@@ -3064,7 +3086,7 @@ bool Renderer::PrefetchScene(const Scene::Scene &scene)
 
 bool Renderer::Render(
     const Scene::Scene &scene, const DebugDraw &debugDraw, const Overlay &overlay,
-    double presentationTime)
+    std::span<const ScreenSource> screens, double presentationTime)
 {
 	FrameData &frame = m_frames[m_currentFrame];
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
@@ -3203,6 +3225,7 @@ bool Renderer::Render(
 		ZoneScopedN("render.materials");
 		m_pMaterials->SetFadeClock(
 		    presentationTime, m_frameShowsWhole ? kShownWhole : presentationTime, m_fadeInSeconds);
+		m_pScreens->Follow(screens, m_frameNumber);
 		WriteMaterials(frame, draws, camera, presentationTime);
 	}
 	if (sceneReplaced)
@@ -3214,6 +3237,8 @@ bool Renderer::Render(
 		ZoneScopedN("render.write");
 		WriteFrame(frame, scene.Registry(), camera, draws, seconds);
 	}
+	if (!screens.empty())
+		PrepareScreens();
 	m_testedLineVertices = WriteLines(frame, debugDraw, camera.position);
 	if (m_checkClusters && frame.gridReadback.handle == VK_NULL_HANDLE)
 	{
@@ -3268,6 +3293,23 @@ bool Renderer::Render(
 		throw std::runtime_error("failed to submit the frame's command buffer");
 
 	return Present() || recreated;
+}
+
+
+void Renderer::PrepareScreens()
+{
+	m_seenScreens.clear();
+	const auto see = [this](const DrawBatch &batch)
+	{
+		const auto *pMaterial = static_cast<const MaterialBinding *>(batch.key.material);
+		if (pMaterial != nullptr && pMaterial->screen != kNoTexture)
+			m_seenScreens.push_back(pMaterial->screen);
+	};
+	std::ranges::for_each(m_viewBatches, see);
+	for (const SortedBatch &sorted : m_transparentBatches)
+		if (!sorted.particles)
+			see(sorted.batch);
+	m_frameStats.screensDrawn = m_pScreens->Prepare(m_currentFrame, m_seenScreens);
 }
 
 
@@ -3381,7 +3423,9 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 		    m_pProfiler->TracyContext(), passZone, commandBuffer,
 		    m_passes.PassName(planned.pass).data(), true);
 		m_pProfiler->BeginPass(commandBuffer, m_currentFrame, planned.pass);
-		if (planned.pass == m_deformPass)
+		if (planned.pass == m_screensPass)
+			m_pScreens->Record(commandBuffer, m_currentFrame);
+		else if (planned.pass == m_deformPass)
 			RecordDeform(frame, commandBuffer);
 		else if (planned.pass == m_shadowPass)
 			RecordShadows(frame, commandBuffer);

@@ -23,6 +23,7 @@ struct AtmosphereComponent;
 struct MeshComponent;
 struct OutlineComponent;
 struct RingsComponent;
+struct ScreensComponent;
 } // namespace Jettison::Scene
 
 namespace Jettison::Render
@@ -77,6 +78,10 @@ struct SceneDrawCommand
 	// The mesh's scale on its material's glow (Scene::MeshComponent::emissiveScale), which goes with
 	// the instance rather than the batch.
 	glm::vec4 emissiveScale{1.0f};
+
+	// What the mesh's screens show (docs/rendering.md, "A screen in the world"), which points into the
+	// scene; null for an entity that shows none.
+	const Scene::ScreensComponent *screens{};
 
 	// The outline the mesh is drawn inside, its own or its nearest ancestor's, and the entity that
 	// has it, which the frame's outlines are told apart by; and the stencil bits it lays down

@@ -12,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -147,6 +148,19 @@ struct MaterialBinding
 	PipelineRef prepassPipeline;
 	PipelineRef meshletPrepassPipeline;
 	PipelineRef shadowPipeline;
+
+	// The element of the screen in the world it shows (MaterialCache::ResolveScreen); kNoTexture for
+	// none.
+	std::uint32_t screen{kNoTexture};
+};
+
+// A place a draw's entity shows a screen at (Scene::ScreenPlace), as the device has it: the element of
+// the screen's image, and how bright it is.
+struct ShownScreen
+{
+	std::string_view place;
+	std::uint32_t texture{kNoTexture};
+	float brightness{1.0f};
 };
 
 // The materials on the device (docs/rendering.md): what a draw binds for its material, which is a
@@ -231,6 +245,21 @@ class MaterialCache
 	const Binding *Resolve(
 	    const std::string &virtualPath, const Model &model, double time,
 	    std::vector<glm::vec4> &parameters, double pixelsPerUnit, double castPixelsPerUnit = 0.0);
+
+	// A draw's own binding, with a block of its own, where the material it draws names one of the
+	// places it shows a screen at: that of the named material, or with none of the one library material
+	// its model has. Null where it names none, and for a model of several materials, logged once if one
+	// of them names a screen: the draw's batch binds one material. The rest is as Resolve has it.
+	const Binding *ResolveScreen(
+	    const std::string *pNamed, const Model &model, std::span<const ShownScreen> shown, double time,
+	    std::vector<glm::vec4> &parameters, double pixelsPerUnit, double castPixelsPerUnit = 0.0);
+
+	// An image of the renderer's own in an element of the texture table, of that many bytes, which
+	// count towards the textures'. Throws std::runtime_error for a table that is full.
+	std::uint32_t PlaceImage(VkImageView view, std::uint64_t bytes, const std::string &name);
+
+	// Such an image and its element, let go once no frame in flight reads them.
+	void ReleaseImage(Image image, Owned<VkImageView> view, std::uint32_t texture);
 
 	// Asks for a named material and its textures now, as Resolve does, without drawing it, and says
 	// whether it is settled: loaded with its textures, or failed (logged, or the resource manager's to
@@ -522,6 +551,11 @@ class MaterialCache
 	const Program *m_pDefaultProgram{nullptr};
 	std::unordered_map<std::string, NamedMaterial> m_named;
 	std::unordered_map<const Model *, ModelMaterials> m_models;
+
+	// The frame's draws that show a screen, each where it stays until the next BeginFrame; and the
+	// models logged for having more materials than the one a screen's draw can bind.
+	std::deque<Binding> m_screenBindings;
+	std::set<std::string> m_screensRefused;
 	std::vector<Retired> m_retired;
 	std::uint64_t m_frame{0};
 	bool m_loadersRegistered{false};

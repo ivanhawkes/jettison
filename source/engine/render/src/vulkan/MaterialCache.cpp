@@ -337,6 +337,7 @@ void MaterialCache::BeginFrame(std::uint64_t frameNumber, std::vector<glm::vec4>
 		Free(*item);
 	m_retired.erase(done, m_retired.end());
 	StreamTextures();
+	m_screenBindings.clear();
 
 	parameters.clear();
 	if (m_pDefaultProgram != nullptr)
@@ -680,6 +681,62 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 }
 
 
+const MaterialCache::Binding *MaterialCache::ResolveScreen(
+    const std::string *pNamed, const Model &model, std::span<const ShownScreen> shown, double time,
+    std::vector<glm::vec4> &parameters, double pixelsPerUnit, double castPixelsPerUnit)
+{
+	if (pNamed == nullptr)
+	{
+		const std::span primitives = std::span{model.m_primitives}.first(
+		    std::min(model.MaterialPrimitiveCount(), model.m_primitives.size()));
+		if (primitives.size() != 1)
+		{
+			const auto namesScreen = [this](const ModelPrimitive &primitive)
+			{
+				const auto found = m_named.find(primitive.material);
+				return found != m_named.end() && found->second.resolved.screen;
+			};
+			if (std::ranges::any_of(primitives, namesScreen) &&
+			    m_screensRefused.insert(std::string{model.Name()}).second)
+				Core::Log(
+				    Core::Severity::Warning, kRender,
+				    "{} has {} materials, one of which names a screen, which is off: a mesh that shows "
+				    "a screen has one material",
+				    model.Name(), primitives.size());
+			return nullptr;
+		}
+		pNamed = &primitives.front().material;
+		if (pNamed->empty())
+			return nullptr;
+	}
+	const Binding *pShared =
+	    Resolve(*pNamed, model, time, parameters, pixelsPerUnit, castPixelsPerUnit);
+	if (pShared == nullptr)
+		return nullptr;
+	const NamedMaterial &material = m_named.at(*pNamed);
+	const std::optional<Geometry::ResolvedMaterial::Screen> &names = material.resolved.screen;
+	if (!names)
+		return nullptr;
+	const auto found = std::ranges::find(shown, names->place, &ShownScreen::place);
+	if (found == shown.end())
+		return nullptr;
+
+	Binding &own = m_screenBindings.emplace_back(*pShared);
+	own.parameterOffset = static_cast<std::uint32_t>(parameters.size());
+	own.screen = found->texture;
+	TextureSlots slots = material.slots;
+	slots[names->binding] = found->texture;
+	const Geometry::MaterialSets &sets =
+	    material.bound.at(SetRoles{model.m_texCoordRoles, model.m_colorRoles}).sets;
+	AppendBlock(slots, sets, material.resolved, time, parameters);
+
+	// The block ends in its parameters, in the program's order.
+	const std::size_t first = parameters.size() - material.resolved.parameters.size();
+	parameters[first + names->parameter].a *= found->brightness;
+	return &own;
+}
+
+
 void MaterialCache::EnsureModel(
     const Model &model, double time, std::vector<glm::vec4> &parameters, double pixelsPerUnit,
     double castPixelsPerUnit)
@@ -780,7 +837,21 @@ std::uint32_t MaterialCache::Upload(
     const TextureData &data, const std::string &name, Image &image, Owned<VkImageView> &view)
 {
 	UploadTexture(*m_pDeviceContext, data, name, image, view);
-	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+	try
+	{
+		return PlaceImage(view, data.bytes.size(), name);
+	}
+	catch (...)
+	{
+		view = {};
+		image = {};
+		throw;
+	}
+}
+
+
+std::uint32_t MaterialCache::PlaceImage(VkImageView view, std::uint64_t bytes, const std::string &name)
+{
 	std::uint32_t texture = m_nextTexture;
 	if (!m_freeTextures.empty())
 	{
@@ -790,14 +861,10 @@ std::uint32_t MaterialCache::Upload(
 	else if (m_nextTexture < DeviceContext::kTextureTableSize)
 		++m_nextTexture;
 	else
-	{
-		view = {};
-		image = {};
 		throw std::runtime_error(
 		    std::format(
 		        "the texture table's {} elements are all held, and '{}' needs one",
 		        DeviceContext::kTextureTableSize, name));
-	}
 
 	// No submission reads the element: a new one never was, and one given back waited out the frames
 	// in flight (Free).
@@ -810,11 +877,17 @@ std::uint32_t MaterialCache::Upload(
 	write.descriptorCount = 1;
 	write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
 	write.pImageInfo = &info;
-	vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
-	m_elementBytes[texture] = data.bytes.size();
-	m_textureBytes += data.bytes.size();
+	vkUpdateDescriptorSets(m_pDeviceContext->GetLogicalDevice(), 1, &write, 0, nullptr);
+	m_elementBytes[texture] = bytes;
+	m_textureBytes += bytes;
 	m_mostTextureBytes = std::max(m_mostTextureBytes, m_textureBytes);
 	return texture;
+}
+
+
+void MaterialCache::ReleaseImage(Image image, Owned<VkImageView> view, std::uint32_t texture)
+{
+	Retire({m_frame, std::move(image), std::move(view), texture});
 }
 
 

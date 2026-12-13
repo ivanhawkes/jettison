@@ -63,7 +63,9 @@ TEST_CASE(
 	PipelineCache pipelines{device.context, assets};
 	const VkFormat stencilFormat = context.Paths().uiStencil;
 	// One slot for each operation, so each is its slot's first frame.
-	OverlayRenderer renderer{device.context, pipelines, kColorFormat, stencilFormat, false, 2};
+	OverlayRenderer renderer{
+	    device.context,
+	    std::make_shared<OverlayPrograms>(context, pipelines, kColorFormat, stencilFormat), false, 2};
 	Image color = context.CreateImage(
 	    kExtent.width, kExtent.height, 1, VK_SAMPLE_COUNT_1_BIT, kColorFormat, VK_IMAGE_TILING_OPTIMAL,
 	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, "overlay-test-color");

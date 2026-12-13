@@ -1341,3 +1341,99 @@ TEST_CASE("MaterialCache: a model whose embedded base colour is refused loads, a
 	materials.BeginFrame(1, parameters);
 	CHECK_NOTHROW(materials.EnsureModel(*pSet->meshes.front(), 0.0, parameters, 0.0));
 }
+
+
+TEST_CASE(
+    "MaterialCache: a model shows a screen through the one material it has, and not through several")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	const Test::Scratch scratch{"screen-material"};
+	const std::filesystem::path root = scratch.Path("mount");
+	WriteProbe(root);
+	WriteText(
+	    root / "shaders" / "mesh.program.yaml",
+	    "version: 1\nparameters:\n  - {name: tint, default: [1, 1, 1, 1]}\n"
+	    "  - {name: emissive, default: [1, 1, 1, 8]}\n"
+	    "textures:\n  - {name: baseColor, fallback: White}\n  - {name: emissive, fallback: White}\n");
+	const std::string body = "version: 1\nprogram: mesh\n";
+	WriteText(root / "materials/plain.material.yaml", body);
+	WriteText(
+	    root / "materials/display.material.yaml",
+	    body + "textures:\n  - {slot: emissive, screen: face}\n");
+
+	Vfs::FileSystem files;
+	files.AddMount({"probe", root, false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	const ProbeLayouts layouts{device};
+	layouts.Init(materials);
+
+	Model one;
+	one.m_primitives.resize(1);
+	one.m_primitives[0].material = "materials/display.material.yaml";
+	one.m_lods.resize(1);
+	one.m_lods[0].primitiveCount = 1;
+	Model two;
+	two.m_primitives.resize(2);
+	two.m_primitives[0].material = "materials/plain.material.yaml";
+	two.m_primitives[1].material = one.m_primitives[0].material;
+	two.m_lods.resize(1);
+	two.m_lods[0].primitiveCount = 2;
+
+	constexpr std::uint32_t kElement = 40;
+	const std::array<ShownScreen, 1> shown{{{"face", kElement, 0.5f}}};
+	std::vector<glm::vec4> parameters;
+	std::uint64_t frame = 0;
+	const auto begin = [&]
+	{
+		worker.WaitIdle();
+		manager.Update();
+		materials.BeginFrame(++frame, parameters);
+	};
+	for (int pass = 0; pass < 3; ++pass)
+	{
+		begin();
+		materials.ResolveScreen(nullptr, one, shown, 0.0, parameters, 1.0);
+		materials.EnsureModel(two, 0.0, parameters, 1.0);
+	}
+
+	// Each draw has a block of its own, at its own brightness, and the shared one is left as it is.
+	begin();
+	const std::string &name = one.m_primitives[0].material;
+	const MaterialCache::Binding *pShared = materials.Resolve(name, one, 0.0, parameters, 1.0);
+	REQUIRE(pShared != nullptr);
+	const MaterialCache::Binding *pOwn =
+	    materials.ResolveScreen(nullptr, one, shown, 0.0, parameters, 1.0);
+	REQUIRE(pOwn != nullptr);
+	CHECK(pOwn->parameterOffset != pShared->parameterOffset);
+	CHECK(pOwn->screen == kElement);
+	CHECK(pShared->screen == kNoTexture);
+	CHECK(parameters.back().a == 4.0f);
+	const std::size_t blockVectors = pOwn->parameterOffset - pShared->parameterOffset;
+	CHECK(parameters[parameters.size() - 1 - blockVectors].a == 8.0f);
+	CHECK(materials.ResolveScreen(&name, two, shown, 0.0, parameters, 1.0) != pOwn);
+
+	// A place the draw does not show, and a material that names none, have no block of their own.
+	const std::array<ShownScreen, 1> other{{{"back", kElement, 1.0f}}};
+	CHECK(materials.ResolveScreen(nullptr, one, other, 0.0, parameters, 1.0) == nullptr);
+	CHECK(
+	    materials.ResolveScreen(&two.m_primitives[0].material, one, shown, 0.0, parameters, 1.0) ==
+	    nullptr);
+
+	// The batch of a model's several materials binds none for a draw of its own: said once.
+	const Test::LogCapture log{"render"};
+	for (int time = 0; time < 2; ++time)
+		CHECK(materials.ResolveScreen(nullptr, two, shown, 0.0, parameters, 1.0) == nullptr);
+	CHECK(
+	    std::ranges::count_if(
+	        log.Messages(), [](const std::string &message)
+	        { return message.find("has one material") != std::string::npos; }) == 1);
+}

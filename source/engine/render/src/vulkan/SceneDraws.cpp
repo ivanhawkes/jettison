@@ -75,6 +75,7 @@ struct DrawStorage
 	const StorageOf<Scene::ParentComponent> *pParents;
 	const StorageOf<Scene::OutlineComponent> *pOutlines;
 	const StorageOf<Scene::MaskComponent> *pMasks;
+	const StorageOf<Scene::ScreensComponent> *pScreens;
 };
 
 
@@ -152,6 +153,7 @@ std::optional<SceneDrawCommand> MakeDraw(
 	}
 	const auto [owner, outline] = Nearest(registry, storage.pOutlines, storage.pParents, entity);
 	draw.emissiveScale = mesh.emissiveScale;
+	draw.screens = Find(storage.pScreens, entity);
 	draw.outline = outline;
 	draw.outlineOwner = owner;
 	draw.stencil = StencilBits(
@@ -215,7 +217,7 @@ void CollectDraws(
 	// Each mesh's slots, counted on the workers and laid out here, in the meshes' order.
 	const DrawStorage storage{
 	    registry.storage<Scene::ParentComponent>(), registry.storage<Scene::OutlineComponent>(),
-	    registry.storage<Scene::MaskComponent>()};
+	    registry.storage<Scene::MaskComponent>(), registry.storage<Scene::ScreensComponent>()};
 	const auto *pSkeletons = registry.storage<Animation::SkeletonComponent>();
 	drawn.resize(entities.size());
 	workers.ParallelFor(

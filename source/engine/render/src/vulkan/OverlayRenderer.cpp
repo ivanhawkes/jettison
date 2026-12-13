@@ -231,18 +231,11 @@ void CopyRegion(
 } // namespace
 
 
-OverlayRenderer::OverlayRenderer(
-    std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines, VkFormat colorFormat,
-    VkFormat stencilFormat, bool encodesSrgb, std::uint32_t framesInFlight)
-    : m_pDeviceContext{std::move(pDeviceContext)}, m_pipelines{pipelines}, m_colorFormat{colorFormat},
-      m_stencilFormat{stencilFormat}, m_encodesSrgb{encodesSrgb}, m_framesInFlight{framesInFlight}
+OverlayPrograms::OverlayPrograms(
+    DeviceContext &deviceContext, PipelineCache &pipelines, VkFormat color, VkFormat stencilFormat)
+    : colorFormat{color}
 {
-}
-
-
-void OverlayRenderer::Init()
-{
-	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+	const VkDevice device = deviceContext.GetLogicalDevice();
 	const auto makeSetLayout = [&](VkDescriptorType type, const char *name)
 	{
 		const VkDescriptorSetLayoutBinding binding{0, type, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
@@ -250,15 +243,15 @@ void OverlayRenderer::Init()
 		setInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
 		setInfo.bindingCount = 1;
 		setInfo.pBindings = &binding;
-		VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
-		if (vkCreateDescriptorSetLayout(device, &setInfo, nullptr, &setLayout) != VK_SUCCESS)
+		VkDescriptorSetLayout made = VK_NULL_HANDLE;
+		if (vkCreateDescriptorSetLayout(device, &setInfo, nullptr, &made) != VK_SUCCESS)
 			throw std::runtime_error(std::format("failed to create the overlay's {}", name));
-		Owned<VkDescriptorSetLayout> owned{device, setLayout};
-		m_pDeviceContext->SetDebugName(owned, name);
+		Owned<VkDescriptorSetLayout> owned{device, made};
+		deviceContext.SetDebugName(owned, name);
 		return owned;
 	};
-	m_setLayout = makeSetLayout(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, "overlay-set-layout");
-	m_stopsLayout = makeSetLayout(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, "overlay-stops-layout");
+	setLayout = makeSetLayout(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, "overlay-set-layout");
+	stopsLayout = makeSetLayout(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, "overlay-stops-layout");
 
 	const auto makeLayout =
 	    [&](std::span<const VkDescriptorSetLayout> sets, VkPushConstantRange range, const char *name)
@@ -269,22 +262,102 @@ void OverlayRenderer::Init()
 		layoutInfo.pSetLayouts = sets.data();
 		layoutInfo.pushConstantRangeCount = 1;
 		layoutInfo.pPushConstantRanges = &range;
-		VkPipelineLayout layout = VK_NULL_HANDLE;
-		if (vkCreatePipelineLayout(device, &layoutInfo, nullptr, &layout) != VK_SUCCESS)
+		VkPipelineLayout made = VK_NULL_HANDLE;
+		if (vkCreatePipelineLayout(device, &layoutInfo, nullptr, &made) != VK_SUCCESS)
 			throw std::runtime_error(std::format("failed to create the overlay's {}", name));
-		Owned<VkPipelineLayout> owned{device, layout};
-		m_pDeviceContext->SetDebugName(owned, name);
+		Owned<VkPipelineLayout> owned{device, made};
+		deviceContext.SetDebugName(owned, name);
 		return owned;
 	};
-	m_layout = makeLayout(
-	    std::array<VkDescriptorSetLayout, 2>{m_setLayout, m_stopsLayout},
+	layout = makeLayout(
+	    std::array<VkDescriptorSetLayout, 2>{setLayout, stopsLayout},
 	    {VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(OverlayPushConstants)},
 	    "overlay-pipeline-layout");
 
 	// A filter step reads its source, and a mask step the mask too.
-	m_filterLayout = makeLayout(
-	    std::array<VkDescriptorSetLayout, 2>{m_setLayout, m_setLayout},
+	filterLayout = makeLayout(
+	    std::array<VkDescriptorSetLayout, 2>{setLayout, setLayout},
 	    {VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(FilterPushConstants)}, "overlay-filter-layout");
+
+	// Linear, so a texture drawn at a fractional offset or scaled by a transform is filtered as a
+	// browser filters it; clamped, so a glyph at the edge of the atlas reads none of its neighbour.
+	VkSamplerCreateInfo samplerInfo{};
+	samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+	samplerInfo.magFilter = VK_FILTER_LINEAR;
+	samplerInfo.minFilter = VK_FILTER_LINEAR;
+	samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+	samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	samplerInfo.maxLod = 0.0f;
+	VkSampler made = VK_NULL_HANDLE;
+	if (vkCreateSampler(device, &samplerInfo, nullptr, &made) != VK_SUCCESS)
+		throw std::runtime_error("failed to create the overlay's sampler");
+	sampler = {device, made};
+	deviceContext.SetDebugName(sampler, "overlay-sampler");
+
+	RenderState state;
+	state.vertices = VertexLayout::Overlay;
+	state.cullMode = VK_CULL_MODE_NONE;
+	state.depthTest = false;
+	state.depthWrite = false;
+	state.blend = BlendMode::Premultiplied;
+	state.colorFormat = colorFormat;
+	state.stencilFormat = stencilFormat;
+	pipeline = pipelines.Get({"overlay", state, layout});
+	gradientPipeline = pipelines.Get({"overlay_gradient", state, layout});
+
+	RenderState clipped = state;
+	clipped.stencilTest = true;
+	clipped.stencilCompare = VK_COMPARE_OP_EQUAL;
+	clippedPipeline = pipelines.Get({"overlay", clipped, layout});
+	clippedGradientPipeline = pipelines.Get({"overlay_gradient", clipped, layout});
+
+	RenderState mask = state;
+	mask.colorWrite = false;
+	mask.stencilTest = true;
+	mask.stencilCompare = VK_COMPARE_OP_ALWAYS;
+	mask.stencilPass = VK_STENCIL_OP_REPLACE;
+	mask.stencilWriteMask = kAllStencilBits;
+	maskSetPipeline = pipelines.Get({"overlay", mask, layout});
+
+	// Only what holds the reference is raised, so triangles of one mask that overlap raise a pixel
+	// once; clamped, so an Intersect past 255 deep leaves the deepest where it was.
+	mask.stencilCompare = VK_COMPARE_OP_EQUAL;
+	mask.stencilPass = VK_STENCIL_OP_INCREMENT_AND_CLAMP;
+	maskIntersectPipeline = pipelines.Get({"overlay", mask, layout});
+
+	RenderState filter = state;
+	filter.vertices = VertexLayout::None;
+	filter.blend = BlendMode::Opaque;
+	filter.stencilFormat = VK_FORMAT_UNDEFINED;
+	filterPipeline = pipelines.Get({"overlay_filter", filter, filterLayout});
+	filter.blend = BlendMode::Premultiplied;
+	filterOverPipeline = pipelines.Get({"overlay_filter", filter, filterLayout});
+	filter.stencilFormat = stencilFormat;
+	for (const bool blended : {false, true})
+		for (const bool clip : {false, true})
+		{
+			filter.blend = blended ? BlendMode::Premultiplied : BlendMode::Opaque;
+			filter.stencilTest = clip;
+			filter.stencilCompare = clip ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_ALWAYS;
+			compositePipelines[blended][clip] = pipelines.Get({"overlay_filter", filter, filterLayout});
+		}
+}
+
+
+OverlayRenderer::OverlayRenderer(
+    std::shared_ptr<DeviceContext> pDeviceContext, std::shared_ptr<const OverlayPrograms> pPrograms,
+    bool encodesSrgb, std::uint32_t framesInFlight)
+    : m_pDeviceContext{std::move(pDeviceContext)}, m_pPrograms{std::move(pPrograms)},
+      m_encodesSrgb{encodesSrgb}, m_framesInFlight{framesInFlight}
+{
+}
+
+
+void OverlayRenderer::Init()
+{
+	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 
 	// One set a texture, freed with it; one a layered frame's target; one a slot's gradient stops.
 	const std::uint32_t imageSets = kMaxTextures + kMaxOverlayLayers + kFixedTargets;
@@ -304,23 +377,6 @@ void OverlayRenderer::Init()
 	m_pool = {device, pool};
 	m_pDeviceContext->SetDebugName(m_pool, "overlay-descriptor-pool");
 
-	// Linear, so a texture drawn at a fractional offset or scaled by a transform is filtered as a
-	// browser filters it; clamped, so a glyph at the edge of the atlas reads none of its neighbour.
-	VkSamplerCreateInfo samplerInfo{};
-	samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-	samplerInfo.magFilter = VK_FILTER_LINEAR;
-	samplerInfo.minFilter = VK_FILTER_LINEAR;
-	samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-	samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-	samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-	samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-	samplerInfo.maxLod = 0.0f;
-	VkSampler sampler = VK_NULL_HANDLE;
-	if (vkCreateSampler(device, &samplerInfo, nullptr, &sampler) != VK_SUCCESS)
-		throw std::runtime_error("failed to create the overlay's sampler");
-	m_sampler = {device, sampler};
-	m_pDeviceContext->SetDebugName(m_sampler, "overlay-sampler");
-
 	m_white = Upload({1, 1, std::vector<std::byte>(4, std::byte{255})}, "overlay-white");
 	m_slots.resize(m_framesInFlight);
 	for (std::uint32_t index = 0; index < m_framesInFlight; ++index)
@@ -329,7 +385,7 @@ void OverlayRenderer::Init()
 		allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
 		allocInfo.descriptorPool = m_pool;
 		allocInfo.descriptorSetCount = 1;
-		allocInfo.pSetLayouts = m_stopsLayout.Address();
+		allocInfo.pSetLayouts = m_pPrograms->stopsLayout.Address();
 		VkDescriptorSet set = VK_NULL_HANDLE;
 		if (vkAllocateDescriptorSets(device, &allocInfo, &set) != VK_SUCCESS)
 			throw std::runtime_error("failed to allocate the overlay's gradient stops' set");
@@ -337,55 +393,6 @@ void OverlayRenderer::Init()
 		m_pDeviceContext->SetDebugName(
 		    m_slots[index].stopsSet, "overlay-gradient-stops-" + std::to_string(index));
 	}
-
-	RenderState state;
-	state.vertices = VertexLayout::Overlay;
-	state.cullMode = VK_CULL_MODE_NONE;
-	state.depthTest = false;
-	state.depthWrite = false;
-	state.blend = BlendMode::Premultiplied;
-	state.colorFormat = m_colorFormat;
-	state.stencilFormat = m_stencilFormat;
-	m_pipeline = m_pipelines.Get({"overlay", state, m_layout});
-	m_gradientPipeline = m_pipelines.Get({"overlay_gradient", state, m_layout});
-
-	RenderState clipped = state;
-	clipped.stencilTest = true;
-	clipped.stencilCompare = VK_COMPARE_OP_EQUAL;
-	m_clippedPipeline = m_pipelines.Get({"overlay", clipped, m_layout});
-	m_clippedGradientPipeline = m_pipelines.Get({"overlay_gradient", clipped, m_layout});
-
-	RenderState mask = state;
-	mask.colorWrite = false;
-	mask.stencilTest = true;
-	mask.stencilCompare = VK_COMPARE_OP_ALWAYS;
-	mask.stencilPass = VK_STENCIL_OP_REPLACE;
-	mask.stencilWriteMask = kAllStencilBits;
-	m_maskSetPipeline = m_pipelines.Get({"overlay", mask, m_layout});
-
-	// Only what holds the reference is raised, so triangles of one mask that overlap raise a pixel
-	// once; clamped, so an Intersect past 255 deep leaves the deepest where it was.
-	mask.stencilCompare = VK_COMPARE_OP_EQUAL;
-	mask.stencilPass = VK_STENCIL_OP_INCREMENT_AND_CLAMP;
-	m_maskIntersectPipeline = m_pipelines.Get({"overlay", mask, m_layout});
-
-	RenderState filter = state;
-	filter.vertices = VertexLayout::None;
-	filter.blend = BlendMode::Opaque;
-	filter.stencilFormat = VK_FORMAT_UNDEFINED;
-	m_filterPipeline = m_pipelines.Get({"overlay_filter", filter, m_filterLayout});
-	filter.blend = BlendMode::Premultiplied;
-	m_filterOverPipeline = m_pipelines.Get({"overlay_filter", filter, m_filterLayout});
-	filter.stencilFormat = m_stencilFormat;
-	for (const bool blended : {false, true})
-		for (const bool clip : {false, true})
-		{
-			filter.blend = blended ? BlendMode::Premultiplied : BlendMode::Opaque;
-			filter.stencilTest = clip;
-			filter.stencilCompare = clip ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_ALWAYS;
-			m_compositePipelines[blended][clip] =
-			    m_pipelines.Get({"overlay_filter", filter, m_filterLayout});
-		}
 }
 
 
@@ -453,14 +460,15 @@ void OverlayRenderer::Prepare(std::uint32_t slotIndex, const Overlay &overlay, V
 				const OverlayTexture *texture = overlay.FindTexture(draw.texture);
 				if (texture == nullptr)
 					continue;
-				found = m_textures
-				            .emplace(
-				                draw.texture,
-				                MakeTarget(
-				                    {texture->width, texture->height}, Undecoded(m_colorFormat),
-				                    VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-				                    "overlay-layer-texture-" + std::to_string(draw.texture)))
-				            .first;
+				found =
+				    m_textures
+				        .emplace(
+				            draw.texture,
+				            MakeTarget(
+				                {texture->width, texture->height}, Undecoded(m_pPrograms->colorFormat),
+				                VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+				                "overlay-layer-texture-" + std::to_string(draw.texture)))
+				        .first;
 			}
 			prepared.saved = found->second.image.handle;
 		}
@@ -602,7 +610,7 @@ class OverlayRenderer::LayeredRecording
 		    VK_ATTACHMENT_LOAD_OP_DONT_CARE, VK_ATTACHMENT_LOAD_OP_DONT_CARE,
 		    VK_ATTACHMENT_STORE_OP_DONT_CARE);
 		const VkRect2D whole{{0, 0}, m_extent};
-		Step(m_renderer.m_compositePipelines[0][0], m_renderer.m_targets.base, whole, {});
+		Step(m_renderer.m_pPrograms->compositePipelines[0][0], m_renderer.m_targets.base, whole, {});
 	}
 
   private:
@@ -670,8 +678,9 @@ class OverlayRenderer::LayeredRecording
 			    VK_ATTACHMENT_LOAD_OP_LOAD, VK_ATTACHMENT_LOAD_OP_DONT_CARE,
 			    VK_ATTACHMENT_STORE_OP_DONT_CARE);
 			Step(
-			    over ? m_renderer.m_filterOverPipeline : m_renderer.m_filterPipeline, post[from],
-			    region, step);
+			    over ? m_renderer.m_pPrograms->filterOverPipeline
+			         : m_renderer.m_pPrograms->filterPipeline,
+			    post[from], region, step);
 			vkCmdEndRendering(m_commandBuffer);
 			LayerBarrier(m_commandBuffer);
 		};
@@ -734,8 +743,8 @@ class OverlayRenderer::LayeredRecording
 			vkCmdSetStencilReference(
 			    m_commandBuffer, VK_STENCIL_FACE_FRONT_AND_BACK, draw.maskReference);
 		Step(
-		    m_renderer.m_compositePipelines[draw.replace ? 0 : 1][clipped ? 1 : 0], post[primary],
-		    region, {});
+		    m_renderer.m_pPrograms->compositePipelines[draw.replace ? 0 : 1][clipped ? 1 : 0],
+		    post[primary], region, {});
 		m_bound = VK_NULL_HANDLE;
 	}
 
@@ -749,7 +758,7 @@ class OverlayRenderer::LayeredRecording
 		vkCmdBindPipeline(m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 		const std::array<VkDescriptorSet, 2> sets{source.set, m_renderer.m_targets.mask.set};
 		vkCmdBindDescriptorSets(
-		    m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_renderer.m_filterLayout, 0,
+		    m_commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_renderer.m_pPrograms->filterLayout, 0,
 		    static_cast<std::uint32_t>(sets.size()), sets.data(), 0, nullptr);
 		step.region = {
 		    region.offset.x, region.offset.y,
@@ -757,8 +766,8 @@ class OverlayRenderer::LayeredRecording
 		    region.offset.y + static_cast<std::int32_t>(region.extent.height)};
 		step.decodeSrgb = m_renderer.m_encodesSrgb ? 1u : 0u;
 		vkCmdPushConstants(
-		    m_commandBuffer, m_renderer.m_filterLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(step),
-		    &step);
+		    m_commandBuffer, m_renderer.m_pPrograms->filterLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0,
+		    sizeof(step), &step);
 		vkCmdDraw(m_commandBuffer, 3, 1, 0, 0);
 	}
 
@@ -822,13 +831,13 @@ void OverlayRenderer::RecordDraw(
 	if (Empty(scissor))
 		return;
 	vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
-	VkPipeline pipeline = draw.gradient ? m_gradientPipeline : m_pipeline;
+	VkPipeline pipeline = draw.gradient ? m_pPrograms->gradientPipeline : m_pPrograms->pipeline;
 	if (draw.mask == OverlayMask::Clipped)
-		pipeline = draw.gradient ? m_clippedGradientPipeline : m_clippedPipeline;
+		pipeline = draw.gradient ? m_pPrograms->clippedGradientPipeline : m_pPrograms->clippedPipeline;
 	else if (draw.mask == OverlayMask::Set || draw.mask == OverlayMask::SetInverse)
-		pipeline = m_maskSetPipeline;
+		pipeline = m_pPrograms->maskSetPipeline;
 	else if (draw.mask == OverlayMask::Intersect)
-		pipeline = m_maskIntersectPipeline;
+		pipeline = m_pPrograms->maskIntersectPipeline;
 	if (pipeline != bound)
 	{
 		vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -837,7 +846,8 @@ void OverlayRenderer::RecordDraw(
 	if (draw.mask != OverlayMask::None)
 		vkCmdSetStencilReference(commandBuffer, VK_STENCIL_FACE_FRONT_AND_BACK, draw.maskReference);
 	vkCmdBindDescriptorSets(
-	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0, 1, &prepared.set, 0, nullptr);
+	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pPrograms->layout, 0, 1, &prepared.set, 0,
+	    nullptr);
 	OverlayPushConstants constants;
 	const glm::mat4 projection = PixelProjection(extent);
 	constants.transform =
@@ -848,8 +858,8 @@ void OverlayRenderer::RecordDraw(
 	{
 		const OverlayGradient &gradient = slot.gradients.at(*draw.gradient);
 		vkCmdBindDescriptorSets(
-		    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 1, 1, slot.stopsSet.Address(), 0,
-		    nullptr);
+		    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_pPrograms->layout, 1, 1,
+		    slot.stopsSet.Address(), 0, nullptr);
 		constants.gradientShape = static_cast<std::uint32_t>(gradient.shape);
 		constants.gradientPoint = gradient.point;
 		constants.gradientVector = gradient.vector;
@@ -858,8 +868,8 @@ void OverlayRenderer::RecordDraw(
 		constants.repeating = gradient.repeating ? 1u : 0u;
 	}
 	vkCmdPushConstants(
-	    commandBuffer, m_layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0,
-	    sizeof(constants), &constants);
+	    commandBuffer, m_pPrograms->layout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+	    0, sizeof(constants), &constants);
 	vkCmdDrawIndexed(commandBuffer, draw.indexCount, 1, draw.firstIndex, draw.vertexOffset, 0);
 }
 
@@ -871,7 +881,7 @@ Owned<VkDescriptorSet> OverlayRenderer::AllocateSet(
 	allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
 	allocInfo.descriptorPool = m_pool;
 	allocInfo.descriptorSetCount = 1;
-	allocInfo.pSetLayouts = m_setLayout.Address();
+	allocInfo.pSetLayouts = m_pPrograms->setLayout.Address();
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	VkDescriptorSet set = VK_NULL_HANDLE;
 	if (vkAllocateDescriptorSets(device, &allocInfo, &set) != VK_SUCCESS)
@@ -880,7 +890,7 @@ Owned<VkDescriptorSet> OverlayRenderer::AllocateSet(
 		        "the overlay holds more than {} textures; '{}' was not added", kMaxTextures, name));
 	Owned<VkDescriptorSet> owned{{device, m_pool}, set};
 	m_pDeviceContext->SetDebugName(owned, name + "-set");
-	const VkDescriptorImageInfo imageInfo{m_sampler, view, layout};
+	const VkDescriptorImageInfo imageInfo{m_pPrograms->sampler, view, layout};
 	VkWriteDescriptorSet write{};
 	write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
 	write.dstSet = owned;
@@ -935,15 +945,16 @@ void OverlayRenderer::EnsureTargets(VkExtent2D extent, std::uint32_t layers)
 	{
 		m_targets = {};
 		m_targets.extent = extent;
-		m_targets.base = MakeTarget(extent, m_colorFormat, kTargetUsage, "ui-base");
+		m_targets.base = MakeTarget(extent, m_pPrograms->colorFormat, kTargetUsage, "ui-base");
 		for (std::size_t index = 0; index < m_targets.post.size(); ++index)
 			m_targets.post[index] = MakeTarget(
-			    extent, m_colorFormat, kTargetUsage, "ui-composite-" + std::to_string(index));
-		m_targets.mask = MakeTarget(extent, m_colorFormat, kTargetUsage, "ui-mask");
+			    extent, m_pPrograms->colorFormat, kTargetUsage,
+			    "ui-composite-" + std::to_string(index));
+		m_targets.mask = MakeTarget(extent, m_pPrograms->colorFormat, kTargetUsage, "ui-mask");
 	}
 	while (m_targets.layers.size() < layers)
 		m_targets.layers.push_back(MakeTarget(
-		    extent, m_colorFormat, kTargetUsage,
+		    extent, m_pPrograms->colorFormat, kTargetUsage,
 		    "ui-layer-" + std::to_string(m_targets.layers.size() + 1)));
 }
 

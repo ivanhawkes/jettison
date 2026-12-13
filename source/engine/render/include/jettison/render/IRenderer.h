@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -43,6 +44,7 @@ namespace Jettison::Render
 {
 class DebugDraw;
 class Overlay;
+struct ScreenSource;
 
 // The light index list's size, as entries per cluster on average: a budget for the frame, not a cap
 // on any one cluster. 3.4 MiB at 32 x 18 x 48. Measured in 5e with 265 lights on a platform, the
@@ -187,12 +189,13 @@ class IRenderer
 	// Records and submits the scene as it stands: the presentation phase has already animated it
 	// and computed its world transforms (Scene::SceneUpdateSystem), so this frame only reads it.
 	// The overlay, the game UI's drawing (render/Overlay.h), goes over the tonemapped scene and under
-	// the dev tools; its textures are uploaded as its draws first name them. The presentation time, in
-	// seconds, drives the materials' time-driven parameters. True when this frame recreated the
-	// swapchain.
+	// the dev tools; its textures are uploaded as its draws first name them. The screens are those
+	// there are in the world (render/Screen.h), each shown where an entity's Scene::ScreensComponent
+	// names it; what they point to is read before this returns. The presentation time, in seconds,
+	// drives the materials' time-driven parameters. True when this frame recreated the swapchain.
 	virtual bool Render(
 	    const Scene::Scene &scene, const DebugDraw &debugDraw, const Overlay &overlay,
-	    double presentationTime) = 0;
+	    std::span<const ScreenSource> screens, double presentationTime) = 0;
 
 	// Asks for every model file the scene's meshes name, and the library materials those bind with
 	// their textures, so each loads before the scene draws it; true once each has loaded or failed. The
