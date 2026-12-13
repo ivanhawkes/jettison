@@ -44,5 +44,57 @@ alone (`Render::Overlay`), and a material's textures come from files.
 - Tests: a drawn-once count for a screen at rest, a screen changed, hidden, resized and destroyed while in flight, with the
   validation layer clean; a reference view of a screen seen at an angle.
 
+## What the code has, and what it lacks
+
+Read on 2026-12-13 at `7d055262`, so that it need not be looked up again. Nothing here is built or tried.
+
+**The UI.** `UiSystem` is one to a process and makes one context, "main".
+
+- **A context for each screen** is the plan: size, density, layout, theme, focus and data models are all a context's. The
+  theme, the language and a reload must then reach every context, and `UiSystem::CreateDataModel` must say which it is
+  for: two screens that show one reading each register it.
+- **A `RenderInterface` and an `Overlay` for each screen.** Ours writes to the one `Overlay` it is given, which holds the
+  draws and the textures. `Rml::CreateContext` takes a render interface, and RmlUi keeps a render manager for each, so
+  each screen has glyph atlases of its own: some memory, and no sharing to get wrong. The interface outlives its context
+  until `Rml::ReleaseRenderManagers`.
+- **What changed:** compare the new `Overlay`'s draws, vertices, indices and the rest with the last one drawn, and the
+  arrival of an image. `Context::GetNextUpdateDelay` says when an animation needs the next update.
+- **Input** for the further card is a ray to the panel, the UV it hits, and `ProcessMouseMove` in the document's pixels.
+
+**The drawing.** `OverlayRenderer` draws an `Overlay` of any size, but is made for the frame.
+
+- Its targets (`EnsureTargets`) are the frame's size and let go only with the device idle, its slots are one a frame in
+  flight, and it draws in the output pass, after the scene. A screen is drawn before the first pass that samples it, with
+  targets and slots of its own.
+- It draws into an sRGB attachment, decoding its colours first (`overlay.glsl`'s `decodeSrgb`). A screen's image in an
+  sRGB format keeps the pipelines as they are, and a material then samples it in linear light with nothing more to do.
+- Mip levels: `vkCmdBlitImage` level by level, as `Environment.cpp` and the opaque copy in `Renderer.cpp` do.
+
+**The material.**
+
+- `mesh.frag` adds the `emissive` slot's texel times the `emissive` parameter (colour, and intensity in `a`) times the
+  mesh's `emissiveScale`. A screen is that slot, over a black base colour. Exposure is applied after it, so the
+  brightness must be tried in sun and in shadow.
+- `emissiveScale` and `MeshComponent::material` are for a whole mesh entity. Screens that dim, or go off, apart need a
+  parameter of their own or an entity each.
+- A material's textures are paths, loaded by the resource manager (`MaterialCache::Refresh`). A screen needs a name there
+  that is not a file. **A material is shared by every model that names it,** so two ships of one kind would show the same
+  picture: decide how an entity says which screen it shows.
+- The texture table has 4,096 elements. An element is written only when no frame in flight reads it, so a screen that
+  changes takes a few images in turn, each with its own element; one let go waits as
+  `MaterialCache::Retire` has it.
+- The sampler is trilinear, 16x anisotropic on a GPU, and repeats: keep a document's edge pixels plain, or its far edge
+  bleeds in.
+
+**The model.** A panel needs `TEXCOORD_0` from 0 to 1 across the screen, the top left at (0, 0), and a material of its own.
+
+**Legibility.** Anti-aliasing is MSAA, which does nothing for a texture's inside: the mip levels and the anisotropic filter
+do that. [J49](../geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md)'s temporal anti-aliasing
+may smear digits that change, so a screen is one of the things to try it on.
+
+**The first trial** in a game is the left screen of Manifest's starter
+([L109](../../../../../manifest/docs/kanban/01-to-do/graphical-client/p9-ft-l109-the-left-screen.md)), which tries legibility,
+colour and the cost of redrawing together.
+
 **Not in it:** pressing a screen's buttons by pointing at it in the world, which is a further card once Manifest's cabin
 asks for it.
