@@ -1,0 +1,14 @@
+# A display's face: dark glass that gives the light of the screen its entity shows as "face"
+# (docs/rendering.md, "A screen in the world"), and is black with none.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.01, 0.01, 0.012, 1]
+  - name: metallicRoughness
+    value: [0, 0.35, 0, 0]
+  - name: emissive
+    value: [1, 1, 1, 2]
+textures:
+  - slot: emissive
+    screen: face

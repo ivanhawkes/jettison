@@ -90,6 +90,7 @@ the passes in order and the main resources between them.
 ```mermaid
 flowchart TD
     cpu["CPU: collect, cull, batch,<br/>fit cascades, list lights"]
+    screens["screens"]
     deform["deform"]
     shadows["sun-shadows"]
     prepass["depth-prepass"]
@@ -105,7 +106,7 @@ flowchart TD
     dof["depth-of-field<br/>(a sequence's lens)"]
     output["output: tonemap, grade,<br/>fade, bars, UI"]
     readback["cluster-readback, screenshot"]
-    cpu --> deform --> shadows --> prepass --> reset --> bounds --> lights --> particles --> ao --> opaque
+    cpu --> screens --> deform --> shadows --> prepass --> reset --> bounds --> lights --> particles --> ao --> opaque
     opaque --> bloom --> outlines --> dof --> output --> readback
     opaque -.-> copy -.-> bloom
 ```
@@ -844,6 +845,69 @@ the sun's side of a card facing either way. A MetaHuman's grooms take it with th
 views draw the generated tuft so. With Betty's face filling a 1920 × 1080 frame on the 5060 Ti, her
 hair's cards cost the opaque pass 0.24 ms more shaded so (1.305 to 1.545 ms; 1.001 ms bald).
 `BrdfTests` checks `HairScattering` against `scripts/brdf-reference.py`.
+
+### A screen in the world
+
+A [screen](glossary.md#screen-in-the-world) is an image drawn as the game runs, shown on a model: a
+[document](ui.md#a-document-on-a-screen). Three parts name it:
+
+- **The material** names a place where it would name a texture, `{slot: emissive, screen: face}`
+  (`Geometry::MaterialTexture::screen`), in the `emissive` slot alone. The screen's light is that
+  slot's, so it is the `emissive` parameter's colour and intensity times the picture, whatever light
+  falls on the surface; a dark `baseColor` is its glass. The default intensity is 0, so the material
+  sets one (`materials/props/display.material.yaml` in the test content has 2).
+- **The entity** says which screen each place shows and how bright (`Scene::ScreensComponent`), so two
+  entities of one model and material show two screens. The brightness scales the intensity, moves
+  with nothing redrawn, and at 0 is off.
+- **The frame's screens** are given to `IRenderer::Render` as `Render::ScreenSource`s
+  (`render/Screen.h`): a handle, a size, an overlay to draw and its revision. At most 16 of up to
+  2048 pixels a side.
+
+A place with no screen, a screen that is gone, or an entity with no component, is off: black, and lit as
+its glass is. A handle is generational, so one to a screen destroyed never shows the next in its
+slot. Bloom, the tonemap and glass in front treat a screen as any surface that glows. It lights nothing
+round it; a game that wants that gives it a light.
+
+**Drawing one.** Each screen has one image (`R8G8B8A8_SRGB`), every level, in one element of the texture
+table, and a stencil (`ScreenRenderer`). The `screens` pass, first in the frame, draws it when its
+revision is not the one the image shows *and* a draw of the frame's view shows it; then makes the levels
+by blits, which with the table's anisotropic filter keep it still in the distance. "In the view" is
+inside the frustum and not behind a horizon: a screen behind a wall is drawn again. One at rest, or out
+of view, records nothing. The exception is an overlay list that saves a layer as a texture (a box
+shadow), drawn whether seen or not, since the lists after it draw that texture. `FrameStats::screensDrawn`
+counts them. One image does however many frames are in flight: every frame goes to one queue, and the
+barrier before a redraw waits on the fragment stage, the earlier frames' reads included. The
+specification requires every device to render to, blend, blit and filter that format, so there is no
+fallback.
+
+**Binding one.** A draw that shows a screen has a material block of its own, with the screen's element and
+the brightness in it (`MaterialCache::ResolveScreen`); every other use of the material reads the shared
+block, where the place is the black fallback. So whatever does not go through the draw's block shows the
+screen off, never white or another texture: the depth, shadow and masked programs read no emissive slot,
+the environment's capture draws bodies by their colour, and there is no ray-traced or reflected view yet.
+One that comes must give the hit the draw's block, or it shows screens off.
+
+**Limits.**
+
+- A model file's mesh that shows a screen has one material, as its batch binds one; with more it stays
+  off, logged once. An exporter's mesh of one material is enough, and a model has a mesh a display. An
+  entity whose `MeshComponent::material` names the screen has no such limit.
+- A model's texture coordinates run 0 to 1 over the display, the first row of the picture at V 0, as
+  glTF has it. A `box` shape's run the other way up (`scene/screens.yaml` mirrors it).
+- The table's sampler repeats, so from far off, where a pixel takes in a coarse level, what touches one
+  edge of a document shows in a line at the opposite one: keep its margin plain.
+- A material that is loading, or does not resolve, falls back to the default surface as any does.
+- The images count in [the texture budget](#the-texture-budget)'s fixed share.
+
+**Measured** 2026-12-13, one run each, a 1020 x 360 document with a shadow and three gradients redrawn
+every frame, beside the same one at rest, at 1920 x 1080: the `screens` pass takes 0.038 ms on the RTX
+5070 Ti (a frame's wall time 0.883 ms against 0.843, so the layout on the CPU does not show), and 2.0 ms on
+lavapipe. At rest it is 0.000 ms on the card.
+
+Pixels from elsewhere, as [video](kanban/01-to-do/rendering/p3-ft-j123-video-on-a-screen.md) needs, would
+be another content of `ScreenSource` beside the overlay, copied into the image's first level in the same
+pass; the levels, the binding and the rest stand. The `screens` reference view shows the bench, made
+with the console's `display` ([the app shell](app-shell.md#the-console)).
 
 ### Models and textures
 
@@ -1908,7 +1972,7 @@ m_pRenderer->Init();
 ```
 
 Each frame, after presentation has updated the scene, it calls
-`m_pRenderer->Render(*m_pScene, m_debugDraw, overlay, presentationTime)`. A game on the shell
+`m_pRenderer->Render(*m_pScene, m_debugDraw, overlay, screens, presentationTime)`. A game on the shell
 never calls the renderer; it puts components in the scene ([the app shell and tools](app-shell.md)).
 
 ### Lights
@@ -2108,10 +2172,10 @@ built and measured is in [history](history.md).
   - `Culling.h`, `DrawBatches.h`: culling, levels of detail, batching, back-to-front order.
   - `Clusters.h`, `Shadows.h`, `Atmosphere.h`: the shaders' own GLSL compiled as C++.
   - `Material.h`, `Texture.h`, `Procedural.h`, `Mesh.h`: materials, texture decoding, shapes.
-  - `FrameData.h`, `FrameStats.h`, `DebugDraw.h`, `Screenshot.h`.
+  - `FrameData.h`, `FrameStats.h`, `DebugDraw.h`, `Screenshot.h`, `Screen.h`.
 - `source/engine/render/src/vulkan`: the private backend: `Renderer`, `DeviceContext`,
   `DeviceChoice`, `Swapchain`, `Window`, `PipelineCache`, `ProgramFiles`, `MaterialCache`,
-  `ModelCache`, `Environment`, `GpuProfiler`, `PassBarriers`.
+  `ModelCache`, `ScreenRenderer`, `Environment`, `GpuProfiler`, `PassBarriers`.
 - `assets/shaders`: the programs and their descriptors; `assets/shaders/include` the shared GLSL
   (`lighting.glsl`, `brdf.glsl`, `clusters.glsl`, `shadows.glsl`, `sky.glsl`, `tonemap.glsl`).
 - `source/engine/render/tests`: the `render` suite, device-free but for the tests that run on a device

@@ -517,6 +517,12 @@ Application::Application(
 			    m_pUi->Show(found->second);
 	    });
 	m_console.RegisterCommand(
+	    "display",
+	    "Shows a UI document on the scene's entity of that id, at the place its material names a "
+	    "screen by, on a screen of that size in pixels: "
+	    "display <entity> <place> <document> <width> <height> [brightness]",
+	    [this](Console::Console &, std::span<const std::string> arguments) { SetDisplay(arguments); });
+	m_console.RegisterCommand(
 	    "volume",
 	    "Sets a bus's volume and saves the settings, or says what the volumes are: volume [bus] [0 to "
 	    "4], a bus being master, music, effects, ui or voice",
@@ -2123,6 +2129,41 @@ void Application::SetShapeWeight(std::span<const std::string> arguments)
 	if (!weight)
 		throw std::invalid_argument{std::format("'{}' is not a number", text)};
 	registry.get_or_emplace<Animation::ShapeWeightsComponent>(entity).weights[arguments[1]] = *weight;
+}
+
+
+void Application::SetDisplay(std::span<const std::string> arguments)
+{
+	if (arguments.size() != 5 && arguments.size() != 6)
+		throw std::invalid_argument{
+		    "takes an entity, a place, a document, a width, a height, and a brightness"};
+	if (!m_pUi)
+		throw std::runtime_error{"this run has no UI"};
+	const entt::entity entity = SceneEntity(arguments[0]);
+	const std::optional<int> width = Core::ParseNumber<int>(arguments[3]);
+	const std::optional<int> height = Core::ParseNumber<int>(arguments[4]);
+	const std::optional<float> brightness =
+	    arguments.size() == 6 ? Core::ParseNumber<float>(arguments[5]) : std::optional{1.0f};
+	if (!width || !height || !brightness || !(*brightness >= 0.0f))
+		throw std::invalid_argument{"takes whole numbers of pixels, and a brightness of 0 or more"};
+
+	const Scene::ScreenHandle screen = m_pUi->CreateScreen(*width, *height);
+	try
+	{
+		m_pUi->Show(m_pUi->LoadDocument(arguments[2], screen));
+	}
+	catch (...)
+	{
+		m_pUi->DestroyScreen(screen);
+		throw;
+	}
+
+	// The one the command put there before goes with it.
+	Scene::ScreenHandle &shown = m_consoleScreens[{arguments[0], arguments[1]}];
+	m_pUi->DestroyScreen(std::exchange(shown, screen));
+	auto &places = m_pScene->Registry().get_or_emplace<Scene::ScreensComponent>(entity).places;
+	std::erase_if(places, [&](const Scene::ScreenPlace &place) { return place.place == arguments[1]; });
+	places.push_back({arguments[1], screen, *brightness});
 }
 
 

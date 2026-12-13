@@ -1,0 +1,35 @@
+<rml>
+<head>
+	<title>Screen gauges</title>
+	<!-- A ship's panel for a screen in the world, the document 1020 x 360: type, lines, gradients and a
+	     shadow, which is drawn in a layer. -->
+	<link type="text/rcss" href="/ui/base.rcss"/>
+	<style>
+		body { background-color: #06100c; color: #b8f0d0; font-size: 30px; }
+		div { position: absolute; }
+		.gauge { top: 90px; width: 300px; height: 210px; border: 3px #2c7050; }
+		.name { left: 16px; top: 10px; }
+		.value { left: 16px; top: 56px; font-size: 60px; color: #f4f8e0; }
+		.track { left: 16px; top: 150px; width: 268px; height: 30px; background-color: #123024; }
+		.bar { left: 0px; top: 0px; height: 30px; decorator: horizontal-gradient(#208060 #80f0a0); }
+		#title { left: 30px; top: 22px; font-size: 42px; }
+		#warn { right: 30px; top: 24px; padding: 4px 20px; color: #180800; background-color: #f09020; box-shadow: #f09020a0 0px 0px 12px 2px; }
+	</style>
+</head>
+<body>
+	<div id="title">ENGINEERING</div>
+	<div id="warn">COOLANT LOW</div>
+	<div class="gauge" style="left: 30px;">
+		<div class="name">Reactor</div><div class="value">86 %</div>
+		<div class="track"><div class="bar" style="width: 230px;"></div></div>
+	</div>
+	<div class="gauge" style="left: 357px;">
+		<div class="name">Coolant</div><div class="value">24 %</div>
+		<div class="track"><div class="bar" style="width: 64px;"></div></div>
+	</div>
+	<div class="gauge" style="left: 684px;">
+		<div class="name">Hull</div><div class="value">100 %</div>
+		<div class="track"><div class="bar" style="width: 268px;"></div></div>
+	</div>
+</body>
+</rml>

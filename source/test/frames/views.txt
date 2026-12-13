@@ -234,3 +234,8 @@ backlit --scene $CONTENT/scene/backlit.yaml
 # field-indexed draws it indexed; this bench drawn indexed is not one frame every run, its level held
 # by the frames before.
 mirror --scene $CONTENT/scene/mirror.yaml
+# The screens' bench (scene/screens.yaml, J122): UI documents on displays of one model and one
+# material (docs/rendering.md, "A screen in the world"): type in eight sizes in the sun; one panel in
+# a board's shadow, at a steep angle, through amber glass and a quarter as bright; and one display
+# given nothing, which is off.
+screens --scene $CONTENT/scene/screens.yaml --run orbit|0|0|4.6|bench --run display|text|face|ui/screen-text.rml|780|360 --run display|shaded|face|ui/screen-gauges.rml|1020|360 --run display|steep|face|ui/screen-gauges.rml|1020|360 --run display|glazed|face|ui/screen-gauges.rml|1020|360 --run display|dim|face|ui/screen-gauges.rml|1020|360|0.25

@@ -628,6 +628,13 @@ Presentation's world (`Scene::Scene`): an EnTT registry of presentation componen
 saved to a YAML scene file. Everything it draws is named by virtual path or procedural shape, so a
 mod can shadow any of it. It shows the simulation through [proxies](#proxy). See [Scenes](scene.md).
 
+### Screen in the world
+
+An image drawn as the game runs and shown on a model's surface where its material names a place for one,
+such as a cockpit's instrument: a UI document today. `Ui::UiSystem` makes it and hands out its
+`Scene::ScreenHandle`; an entity's `Scene::ScreensComponent` says which it shows. See
+[rendering](rendering.md#a-screen-in-the-world) and [the document on it](ui.md#a-document-on-a-screen).
+
 ### Script
 
 Mod behaviour as a WebAssembly module, run by the WAMR interpreter (`Script::ScriptHost`). A script

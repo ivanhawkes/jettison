@@ -1,0 +1,113 @@
+# The screens' bench (docs/rendering.md, "A screen in the world"): displays of one model and one
+# material, each showing what its entity names, which the console's display command sets (the screens
+# reference view, source/test/frames/views.txt). The camera orbits it.
+# A box's texture has its first row at the bottom, and a document's is its top, so each display is
+# mirrored by its height: a glTF model's is as a document's.
+#
+#   - text: in the sun, 1.56 m by 0.72 m, a document of 780 x 360.
+#   - shaded: behind a board that keeps the sun off it, as bright as the one beside it.
+#   - steep: turned 70 degrees from the camera, its lines of type still whole.
+#   - glazed: behind a pane of amber glass, which tints it as it does anything else.
+#   - dim: a quarter as bright.
+#   - off: given no screen, so black, and lit as its glass is.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-6.0e10, 9.0e10, 8.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  - id: sky
+    sky:
+      seed: 11
+      stars: 6000
+      starFlux: 3.0e-5
+      band:
+        normal: [0.3, 0.9, -0.3]
+        width: 0.25
+        color: [0.08, 0.07, 0.06]
+      nebula:
+        color: [0.03, 0.015, 0.04]
+        scale: 2
+  - id: bench
+  - id: wall
+    parent: bench
+    transform:
+      translation: [0, 0, -0.3]
+      scale: [3.2, 1.7, 0.1]
+    mesh:
+      shape: box
+      color: [0.55, 0.56, 0.6]
+  - id: text
+    parent: bench
+    transform:
+      translation: [-1.9, 0.9, 0]
+      scale: [0.78, -0.36, 0.02]
+    mesh:
+      shape: box
+      material: materials/props/display.material.yaml
+  - id: shaded
+    parent: bench
+    transform:
+      translation: [0.1, 0.9, 0]
+      scale: [0.78, -0.2753, 0.02]
+    mesh:
+      shape: box
+      material: materials/props/display.material.yaml
+  - id: steep
+    parent: bench
+    transform:
+      translation: [2.0, 0.9, 0.65]
+      rotation: [0, -1.222, 0]
+      scale: [0.78, -0.2753, 0.02]
+    mesh:
+      shape: box
+      material: materials/props/display.material.yaml
+  - id: glazed
+    parent: bench
+    transform:
+      translation: [-1.9, -0.6, 0]
+      scale: [0.78, -0.2753, 0.02]
+    mesh:
+      shape: box
+      material: materials/props/display.material.yaml
+  - id: dim
+    parent: bench
+    transform:
+      translation: [0.1, -0.6, 0]
+      scale: [0.78, -0.2753, 0.02]
+    mesh:
+      shape: box
+      material: materials/props/display.material.yaml
+  - id: off
+    parent: bench
+    transform:
+      translation: [2.0, -0.6, 0]
+      scale: [0.78, -0.2753, 0.02]
+    mesh:
+      shape: box
+      material: materials/props/display.material.yaml
+  - id: board
+    parent: bench
+    transform:
+      translation: [-0.4, 1.65, 0.6]
+      scale: [1.0, 0.03, 0.6]
+    mesh:
+      shape: box
+      color: [0.3, 0.32, 0.36]
+  - id: pane
+    parent: bench
+    transform:
+      translation: [-1.9, -0.6, 0.25]
+      scale: [0.9, 0.4, 0.01]
+    mesh:
+      shape: box
+      material: materials/effects/glass-amber.material.yaml
+  - id: camera
+    camera:
+      fov: 50
+      near: 0.1
+      active: true
+      orbit:
+        target: bench

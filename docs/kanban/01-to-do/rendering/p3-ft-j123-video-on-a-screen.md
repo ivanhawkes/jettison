@@ -46,7 +46,7 @@ running, so rough: 182 frames a second on one thread and 273 on four. One film a
 
 ## Plan
 
-- **Must complete first:** [J122](p3-ft-j122-a-screen-in-the-world.md), whose pixel source this fills.
+- **Must complete first:** [J122](../../03-done/rendering/p3-ft-j122-a-screen-in-the-world.md), whose pixel source this fills.
 - Decoding runs on worker threads a few frames ahead, and drops pictures, not sound, when it falls behind. A screen no one
   can see decodes no picture, and catches up from a key frame.
 - The picture is uploaded as its three planes and turned to RGB by a pass of ours into the screen's image. Vulkan's own

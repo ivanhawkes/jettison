@@ -1,0 +1,23 @@
+<rml>
+<head>
+	<title>Screen text</title>
+	<!-- What a screen in the world can be read at (docs/ui.md, "A document on a screen"): a line of
+	     each size of type, its size in the document's pixels at its head, the document 780 x 360. -->
+	<link type="text/rcss" href="/ui/base.rcss"/>
+	<style>
+		body { background-color: #05080c; color: #dfe8f0; padding: 12px 16px; }
+		p { margin: 0px 0px 5px 0px; }
+		.figures { color: #f0b040; }
+	</style>
+</head>
+<body>
+	<p style="font-size: 48px;">48 RANGE <span class="figures">1,280 m</span></p>
+	<p style="font-size: 39px;">39 CLOSING <span class="figures">5.6 m/s</span> HOLD</p>
+	<p style="font-size: 34px;">34 Closing <span class="figures">5.6 m/s</span> Alignment <span class="figures">0.83</span></p>
+	<p style="font-size: 29px;">29 Closing <span class="figures">5.6 m/s</span> Alignment <span class="figures">0.83</span> Berth 7</p>
+	<p style="font-size: 24px;">24 Closing <span class="figures">5.6 m/s</span> Alignment <span class="figures">0.83</span> Berth 7, pressure</p>
+	<p style="font-size: 20px;">20 Closing <span class="figures">5.6 m/s</span> Alignment <span class="figures">0.83</span> Berth 7, pressure <span class="figures">101.3 kPa</span></p>
+	<p style="font-size: 17px;">17 Closing <span class="figures">5.6 m/s</span> Alignment <span class="figures">0.83</span> Berth 7, pressure <span class="figures">101.3 kPa</span></p>
+	<p style="font-size: 14px;">14 Closing <span class="figures">5.6 m/s</span> Alignment <span class="figures">0.83</span> Berth 7, pressure <span class="figures">101.3 kPa</span></p>
+</body>
+</rml>

@@ -207,6 +207,11 @@ class Application final : private Shell
 	// entity the scene lacks or a weight that is not a number.
 	void SetShapeWeight(std::span<const std::string> arguments);
 
+	// The console's display command: a UI document on a screen of its own, shown at a place of the
+	// scene's entity of that id (Scene::ScreensComponent). Throws, saying why, for an entity the scene
+	// lacks, and as the UI does for a size or a document it refuses, leaving what the place showed.
+	void SetDisplay(std::span<const std::string> arguments);
+
 	// The scene's entity of that id; throws std::invalid_argument, saying so, for one it lacks.
 	entt::entity SceneEntity(std::string_view id) const;
 
@@ -655,6 +660,9 @@ class Application final : private Shell
 
 	// The documents the console's document command has loaded, by path, kept open for the run.
 	std::map<std::string, Ui::DocumentHandle, std::less<>> m_consoleDocuments;
+
+	// The screens its display command has made, by the entity's id and the place, until the next there.
+	std::map<std::pair<std::string, std::string>, Scene::ScreenHandle> m_consoleScreens;
 	SavesScreen m_savesScreen;
 
 	// The warnings and errors RmlUi logged over the run, which the headless run holds at none.

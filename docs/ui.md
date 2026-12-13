@@ -321,6 +321,49 @@ reference views) holds its clocks while anything loads and settles a load in the
 `resource.update`, so the frame an image appears on is set by the frame count, and the screenshot
 is taken after a run of frames with nothing loading.
 
+### A document on a screen
+
+A document can be shown on a model in the world instead of over the frame ([a screen in the
+world](rendering.md#a-screen-in-the-world)). `UiSystem::CreateScreen(width, height)` makes the screen,
+`CreateDataModel(name, screen)` and `LoadDocument(path, screen)` put a model and a document on it, and
+`DestroyScreen` takes them all with it:
+
+```cpp
+const Scene::ScreenHandle screen = ui.CreateScreen(780, 360);
+ui.CreateDataModel("flight", screen).Bind("speed", &m_speed);
+ui.Show(ui.LoadDocument("ui/flight.rml", screen));
+registry.emplace<Scene::ScreensComponent>(cockpit, Scene::ScreensComponent{{{"left", screen, 1.0f}}});
+```
+
+It is the same RmlUi: the fonts, the language, the theme, `<key>` and the reload reach every screen.
+What is a screen's own:
+
+- **A context, so its data models.** Two screens that show one reading each need a model made for
+  them, bound to the same value, and `Changed` on both.
+- **A size in pixels** that is the document's `100%`, with 1dp to a pixel, whatever the window is.
+- **Layout when something asks for it:** a model's change, a document shown, an animation, an image
+  arriving, the language, the theme, a key or a reload. One whose drawing comes out the same is not
+  drawn again, and one at rest costs neither layout nor drawing.
+- **No input.** The mouse, the keys and focus are the frame's documents'.
+
+**Type that can be read.** Type has the size on the player's screen that the display's size there gives it, so
+it is chosen from that. Measured on the test content's `ui/screen-text.rml`, a document of 780 x 360, on
+a display 320 pixels wide in a 1920 x 1080 frame and 427 in a 2560 x 1440 one, seen square on
+(captures at their own scale, 2026-12-13):
+
+| Document's font | On 1080p | On 1440p | Capitals on a 24-inch monitor | Read |
+| --- | --- | --- | --- | --- |
+| 39 px | 16 px | 21 px | 3.1 mm | At once: main figures, labels read in flight |
+| 29 px | 12 px | 16 px | 2.3 mm | Easily: the floor for secondary labels |
+| 24 px | 10 px | 13 px | 1.9 mm | Clear |
+| 20 px | 8 px | 11 px | 1.6 mm | The smallest still clear at 1080p |
+| 17 px | 7 px | 9 px | 1.4 mm | Clear at 1440p; letters close up at 1080p |
+| 14 px | 6 px | 8 px | 1.1 mm | Guessed at on 1080p, with care on 1440p |
+
+The pixels hold down to about 8 of font size; what the eye needs at 65 cm, capitals of about 3 mm, comes
+first on a 24-inch monitor, and 1440p makes type sharper there, not larger. A display at an angle needs
+more.
+
 ### Data models: the screen and the simulation
 
 A document never reads the world. It reads a data model (`ui/DataModel.h`), whose variables are
@@ -813,7 +856,7 @@ to be is in [history](history.md).
   `ui/DataModel.h`, `ui/StringTable.h`, `ui/InputNames.h`; `src/KeyElement.cpp` (the `<key>` element),
   `src/RmlInterfaces.cpp` (RmlUi's file, system and
   render interfaces over the VFS, the log and the overlay). Tests: `UiTests.cpp`,
-  `InputNamesTests.cpp`, `StringTableTests.cpp`, which run RmlUi with no device (a stylesheet and a document changed on
+  `ScreenTests.cpp`, `InputNamesTests.cpp`, `StringTableTests.cpp`, which run RmlUi with no device (a stylesheet and a document changed on
   the disk and read again, and the debugger, among them); `UiTests.cpp` writes a font of its own
   for a game's fallback face, generated, so it carries no one's licence.
 - Module `console` (`source/engine/console`), in the CPU engine: `console/Console.h`. Tests:

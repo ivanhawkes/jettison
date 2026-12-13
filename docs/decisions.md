@@ -508,6 +508,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 
 ## Rendering
 
+- **A screen in the world is one image, and a draw that shows it has a material block of its own**
+  (2026-12-13, J122). A component on the entity says which screen a place shows, so one material serves
+  every model that names it. One image is rewritten behind a barrier however many frames are in flight,
+  since they go to one queue. Rejected: several images in turn, more memory and more elements for
+  nothing one queue needs; the screen's element in the instance data, which every draw would carry; a
+  brightness through `emissiveScale`, which is the whole mesh's. A model file's mesh that shows one has
+  a single material, since a batch binds one. [Rendering](rendering.md#a-screen-in-the-world)
 - **A skinned draw's posed vertices are its share of one buffer a frame, a position and a normal
   of three floats each, at the model's vertex indices** (2026-11-29, J51). The deform pass writes,
   for every vertex of the draw's model, 24 bytes: the position first, so an acceleration
