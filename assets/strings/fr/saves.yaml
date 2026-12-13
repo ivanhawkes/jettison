@@ -2,11 +2,11 @@
 version: 1
 saves:
   title: "Parties sauvegardées"
-  empty: "Aucune sauvegarde pour l’instant : une sauvegarde rapide en crée une."
+  empty: 'Aucune sauvegarde pour l’instant : appuyez sur <key action="shell.quicksave"/> pour en créer une.'
   column:
     save: "Sauvegarde"
     place: "Lieu"
     written: "Écrite (UTC)"
     step: "Étape"
   load: "Charger"
-  footer: "La touche qui a ouvert cette liste la ferme."
+  footer: 'Appuyez sur <key action="shell.toggle_saves"/> pour fermer cette liste.'

@@ -506,6 +506,22 @@ ctest --test-dir build/clang-debug -R '^physics$' --output-on-failure      # one
 build/clang-debug/source/engine/physics/jettison_physics_tests -tc='*contact*'  # one case
 ```
 
+### Tests use the defaults
+
+A suite, a script and a reference frame run on the engine's and the game's own defaults, never on the
+settings, the saves or the controllers of whoever runs them:
+
+- Whatever starts the shell gives it a user directory of its own, new or emptied: `--user-dir`, or the
+  three XDG directories where the default places are what is tested. `--smoke-test` makes itself one when
+  given none. A server a test starts has its own XDG directories too.
+- A run with `--smoke-test` or `--frame-step` reads no gamepad and no joystick
+  (`GlfwInput::SetControllers`), and an `--offscreen` one has none, as GLFW's null platform has no
+  devices. A suite feeds the input system itself.
+- A run by hand that is compared with anything takes `--user-dir "$(mktemp -d)"`.
+
+To check it, run the suites and a view that shows a key's name (`saves-de`) with `XDG_CONFIG_HOME` at a
+directory whose `settings.yaml` remaps those keys: nothing changes.
+
 Formats change in place until player testing ([decided](decisions.md#persistence)), so the gate
 loads every file of a format the two repositories hold, and no old save is kept as a fixture.
 
@@ -837,7 +853,7 @@ unless a view's own `--run` sets a fade after it.
 | A fixed step settles every load where it is drained (`ResourceOptions::settleLoads`, hot reload off) | A slow I/O worker cannot move a load to the next tick |
 | An out-of-date acquire recreates the swapchain until the frame draws (`RendererOptions::drawEveryFrame`; eight tries, then the run fails) | The X server's first resize cannot skip a frame's draw |
 | `LP_NATIVE_VECTOR_WIDTH=256` | A runner with wider vectors compiles the same shaders |
-| An empty user directory of its own, and `--no-sound` | No one's settings or saves are in the frame |
+| An empty user directory of its own, `--no-sound`, and no controllers ([tests use the defaults](#tests-use-the-defaults)) | No one's settings, saves or gamepad are in the frame |
 | The frame is the swapchain's, written by `--screenshot` | Exact to the frame, unlike grabbing the screen after a wait |
 
 The run logs where it shot (`Screenshot at frame ..., fixed time ...`), so a frame that moves shows

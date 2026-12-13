@@ -79,6 +79,9 @@ constexpr std::array kGamepadButtons{
     Named{8, "Guide"},      Named{9, "LeftThumb"},   Named{10, "RightThumb"}, Named{11, "DpadUp"},
     Named{12, "DpadRight"}, Named{13, "DpadDown"},   Named{14, "DpadLeft"},
 };
+// GLFW's first gamepad axis that is a trigger, the sticks' before it.
+constexpr std::int32_t kFirstTrigger = 4;
+
 constexpr std::array kGamepadAxes{Named{0, "LeftX"},       Named{1, "LeftY"},
                                   Named{2, "RightX"},      Named{3, "RightY"},
                                   Named{4, "LeftTrigger"}, Named{5, "RightTrigger"}};
@@ -137,6 +140,29 @@ std::optional<Binding> ParseBinding(std::string_view text)
 	return binding;
 }
 } // namespace
+
+
+DeviceGroup GroupOf(Device device)
+{
+	switch (device)
+	{
+		case Device::Keyboard:
+		case Device::MouseButton:
+		case Device::MouseAxis: break;
+		case Device::GamepadButton:
+		case Device::GamepadAxis: return DeviceGroup::Gamepad;
+		case Device::JoystickButton:
+		case Device::JoystickAxis: return DeviceGroup::Joystick;
+	}
+	return DeviceGroup::KeyboardMouse;
+}
+
+
+bool IsTwoWay(InputCode input)
+{
+	return input.device == Device::JoystickAxis || input.device == Device::MouseAxis ||
+	       (input.device == Device::GamepadAxis && input.code < kFirstTrigger);
+}
 
 
 std::string FormatInput(InputCode input)

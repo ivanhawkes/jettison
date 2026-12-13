@@ -88,6 +88,33 @@ class InputSystem
 
 	const std::vector<Binding> &Bindings(std::string_view context, ActionId action) const;
 
+	// What the action is on in the context, in its bindings' order: each input with the way it is
+	// moved, for a button action the inputs alone, for an axis those that drive it the way asked, 1 or
+	// -1, of a vector's component. Throws std::logic_error as Bindings does, and for a context the
+	// action was never bound in or a component it does not have.
+	std::vector<HeardInput> InputsOf(
+	    std::string_view context, ActionId action, int way = 1, std::uint8_t component = 0) const;
+
+	// The device the player last used, the keyboard's until another is: one pressed, or an axis moved
+	// as far as listening hears one, so a stick that drifts or a throttle left forward is not used, and
+	// neither is the mouse by moving. Of the inputs bound, as those are all the source feeds.
+	DeviceGroup LastUsed() const
+	{
+		return m_lastUsed;
+	}
+
+	// Rises when a binding or the device last used changes, so what shows an input's name reads it
+	// again only then.
+	std::uint64_t Revision() const
+	{
+		return m_revision;
+	}
+
+	// For the source, as a device is plugged in or pulled out: the next poll takes the readings as they
+	// then stand for where each input rests, so a throttle that arrives forward is neither heard nor
+	// used.
+	void DevicesChanged();
+
 	void PushContext(std::string_view name);
 
 	// Throws std::logic_error on an empty stack.
@@ -177,6 +204,10 @@ class InputSystem
 	struct Raw
 	{
 		float value{0.0f};
+
+		// The reading nearest its centre since the rests were last taken (DevicesChanged, Listen, a
+		// device used): what a press or a movement is measured from.
+		std::optional<float> rest;
 		float delta{0.0f};
 		bool latched{false};
 
@@ -195,13 +226,23 @@ class InputSystem
 
 	static const std::vector<Binding> &Effective(const Bound &bound);
 
+	void CheckComponent(ActionId action, std::uint8_t component) const;
+
 	void Check(ActionId action, const Binding &binding) const;
 
 	float Read(InputCode input, float deadZone) const;
 
 	void ReadActions();
 
+	void ReadRests();
+
+	// The input the predicate takes that went down or moved past kHeardTravel from its rest, the
+	// furthest of them.
+	template <typename Predicate> std::optional<HeardInput> Moved(Predicate takes) const;
+
 	void Hear();
+
+	void NoteDevice();
 
 	std::vector<ActionState> m_actions;
 	std::vector<Context> m_contexts;
@@ -214,9 +255,10 @@ class InputSystem
 	bool m_heldThrough{false};
 	std::map<InputCode, Raw> m_raw;
 
-	// While listening, each input's reading nearest its centre since listening began.
+	DeviceGroup m_lastUsed{DeviceGroup::KeyboardMouse};
+	std::uint64_t m_revision{0};
+
 	bool m_listening{false};
-	std::map<InputCode, float> m_rest;
 	std::optional<HeardInput> m_heard;
 };
 } // namespace Jettison::Input

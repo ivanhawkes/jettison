@@ -2,11 +2,11 @@
 version: 1
 saves:
   title: Gespeicherte Spiele
-  empty: "Noch keine Spielstände: Schnellspeichern legt einen an."
+  empty: 'Noch keine Spielstände: Mit <key action="shell.quicksave"/> legen Sie einen an.'
   column:
     save: Spielstand
     place: Ort
     written: Geschrieben (UTC)
     step: Schritt
   load: Laden
-  footer: "Die Taste, die diese Liste geöffnet hat, schließt sie."
+  footer: 'Mit <key action="shell.toggle_saves"/> schließen Sie diese Liste.'

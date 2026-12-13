@@ -41,6 +41,13 @@
 #include <jettison/test/LogCapture.h>
 #include <jettison/test/Scratch.h>
 
+#include <jettison/ui/StringTable.h>
+#include <jettison/ui/UiSystem.h>
+#include <jettison/vfs/FileSystem.h>
+
+#include <RmlUi/Core/Context.h>
+#include <RmlUi/Core/ElementDocument.h>
+
 using namespace Jettison;
 
 namespace Jettison::App
@@ -1233,6 +1240,39 @@ TEST_CASE("Game: a game's own default for a shell's action gives way to the play
 	CHECK(quickSave(shell) == "Key.F7");
 	App::ApplicationProbe::RunLine(shell, "unbind shell quicksave");
 	CHECK(quickSave(shell) == "Key.F6");
+}
+
+
+TEST_CASE("Game: every key the engine's texts name is one of the shell's actions, in each language")
+{
+	const Test::Scratch scratch{"shell-key-names-tests"};
+	App::Application shell{WindowlessArguments(scratch.Directory()), "Key names"};
+	App::ApplicationProbe::Start(shell);
+	Vfs::FileSystem files;
+	files.AddMount({"assets", JETTISON_ASSET_SOURCE_DIR, false});
+	const std::vector<std::string> languages = Ui::StringTable::Languages(files);
+	REQUIRE(languages.size() == 4);
+	for (const std::string &language : languages)
+	{
+		CAPTURE(language);
+		std::string body;
+		for (const auto &[key, text] : Ui::StringTable::Entries(files, language))
+			if (text.find("<key ") != std::string::npos)
+				body += std::format("<p>[[{}]]</p>", key);
+		REQUIRE_FALSE(body.empty());
+
+		// With no font, whose lacking a character would be a problem of its own, and so not drawn.
+		Ui::UiSystem ui{files, 400, 300};
+		ui.SetInput(App::ApplicationProbe::AsShell(shell).Input());
+		ui.SetLanguage(language);
+		const Rml::ElementDocument *pDocument = ui.Context().LoadDocumentFromMemory(
+		    std::format(
+		        "<rml><head></head><body><div style=\"display: none\">{}</div></body></rml>", body));
+		REQUIRE(pDocument != nullptr);
+		ui.Update(0.0);
+		CHECK(pDocument->GetInnerRML().find(">F5</key>") != std::string::npos);
+		CHECK(ui.Problems() == 0);
+	}
 }
 
 

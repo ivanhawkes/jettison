@@ -15,6 +15,10 @@ namespace Rml
 {
 class Context;
 }
+namespace Jettison::Input
+{
+class InputSystem;
+}
 namespace Jettison::Render
 {
 class Overlay;
@@ -155,6 +159,17 @@ class UiSystem
 	// Whether an element that takes text has focus, so keys typed are not the game's bindings.
 	bool WantsKeyboard() const;
 
+	// The actions a <key> names the inputs of (docs/ui.md, "Naming an input"); the input system
+	// outlives the UI. Until it is set, a test's, each reads as the action's name.
+	void SetInput(const Input::InputSystem &input);
+
+	// What <key action="..." way="..." component="..."/> shows now, for code that builds a text, since
+	// what a data model binds is not read as markup: the input's name, or the action's, counted a
+	// problem once, for one that is not an action of the context. Changes when
+	// Input::InputSystem::Revision does, or the language.
+	std::string KeyName(
+	    std::string_view action, std::string_view way = "+", std::string_view component = "x") const;
+
 	// Once a frame, in the presentation phase: the data models' changes, layout, and the documents
 	// drawn into the overlay, which is cleared first. The time drives transitions and animations.
 	void Update(double presentationSeconds);
@@ -175,7 +190,8 @@ class UiSystem
 	bool Click(DocumentHandle document, std::string_view id);
 
 	// The warnings and errors RmlUi has logged, the strings asked for that no table has, the
-	// translations refused, and the characters a text has that no face loaded has.
+	// translations refused, the actions a <key> names that there are not, and the characters a text has
+	// that no face loaded has.
 	std::size_t Problems() const;
 
   private:

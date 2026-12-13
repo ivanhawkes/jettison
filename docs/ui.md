@@ -20,7 +20,7 @@ files through the virtual file system, and the rule that a screen never reads th
 | Overlay | The game UI's drawing as a plain draw list (`Render::Overlay`), which the renderer draws over the tonemapped scene. |
 | String table | The player's text by key, per language, from YAML under `strings/<language>/`. |
 | Base language | English, `en`. It must have every key; every other language falls back to it. |
-| Problem | A warning or error RmlUi logged, a key no table has, a translation refused, or a character in a document's text that no font loaded has. The [smoke test](glossary.md#smoke-test) holds the count at none. |
+| Problem | A warning or error RmlUi logged, a key no table has, a translation refused, a `<key>` of no action, or a character in a document's text that no font loaded has. The [smoke test](glossary.md#smoke-test) holds the count at none. |
 | Console | The developer's command line: the log, commands, and variables bound through reflection. |
 | Dev tools | The ImGui windows F1 opens: the Dev tools window (checkboxes for the console, ImGui's demo and metrics and the game UI's debugger, and the theme's palette, console mono face and scale), and the Renderer and Scene panels. |
 
@@ -163,6 +163,14 @@ While it listens, and for the poll that hears, every action reads nothing, the s
 Escape can be the screen's way to cancel. What is still held as listening ends gives no press edge, so
 the input heard does not also act where it is now bound. A screen that wants one device's inputs calls
 `Listen` again when another's is heard, and `StopListening` gives up.
+
+### The device in hand
+
+`InputSystem::LastUsed` is the device the player last used: the keyboard and mouse as one, the gamepad,
+or the joysticks. It starts as the keyboard and changes when a bound key or button of another goes down,
+or a bound axis moves as far as [listening](#listening-for-an-input) would hear. A stick that drifts, a
+lever resting at its end, a device plugged in or pulled out, a held input let go and the mouse's motion
+change nothing.
 
 ### Bindings as settings
 
@@ -383,6 +391,37 @@ overlay over the documents, while the dev tools are open and the box is ticked
 the smoke test and the reference views included, loads none of its fonts or documents. It answers
 the mouse as a document does, so a click on it is not the scene's.
 
+### Naming an input
+
+A text that tells the player what to press names the action, not the key. The `<key>` element shows the
+input the action is on now, in the player's language, as a key cap. It works in any document and in any
+string a document reads, in a `data-for` row too:
+
+```yaml
+footer: 'Press <key action="shell.toggle_saves"/> to close this list.'
+```
+
+| Attribute | What it names |
+| --- | --- |
+| `action` | The action as the settings name it, `<context>.<action>` |
+| `way` | An axis's way: `+`, the default, or `-` |
+| `component` | A vector's component: `x`, the default, or `y` |
+
+- **Which input.** The first the action has on [the device in hand](#the-device-in-hand), or its first on
+  any, or the words for "not set" (`input.unset`).
+- **Live.** A remap, a reset or another device changes the text with no reload of the document, and a
+  change of language reads it again with the rest. In a frame where none changed, each element compares
+  one number (`InputSystem::Revision`).
+- **A wrong name** shows the name and is a [problem](#concepts), counted and logged once: an action or
+  context there is not, or an action the context was never given. An action with no default is given to
+  its context with `SetDefaults` and no bindings.
+- **In code.** What a data model binds, and an attribute, are not read as markup. Code that builds a text
+  calls `UiSystem::KeyName` with the same names, again when `Revision` changes, or `Ui::InputName` for an
+  input it has in hand, as a controls screen does for its table.
+
+The names are the engine's, in `strings/<language>/input.yaml`. The cap's look is the `key` rule of
+`ui/base.rcss`, for a game to restate.
+
 ### String tables
 
 The text a player reads comes from string tables (`ui/StringTable.h`), read through the VFS:
@@ -394,12 +433,12 @@ into keys by dots. A key with plural forms holds them as children:
 version: 1
 saves:
   title: Saved games
-  empty: "There are no saves yet: a quick save makes one."
+  footer: 'Press <key action="shell.toggle_saves"/> to close this list.'
   column:
     save: Save
 ```
 
-This file gives `saves.title`, `saves.empty` and `saves.column.save`. A language is read over
+This file gives `saves.title`, `saves.footer` and `saves.column.save`. A language is read over
 its primary language, and that over the base, so a key a translation lacks reads the base's text.
 A key no table has reads as the key itself and counts as a problem. A base with no tables is
 refused. The diagram shows where a key is looked for, for a player reading Brazilian Portuguese.
@@ -771,9 +810,10 @@ to be is in [history](history.md).
   contexts), `input/InputCode.h` (codes, `Binding`, the text form), `input/Joysticks.h`
   (`JoystickMap`). Tests: `InputTests.cpp`, `JoystickTests.cpp`.
 - Module `ui` (`source/engine/ui`), with RmlUi public through it: `ui/UiSystem.h`,
-  `ui/DataModel.h`, `ui/StringTable.h`; `src/RmlInterfaces.cpp` (RmlUi's file, system and
+  `ui/DataModel.h`, `ui/StringTable.h`, `ui/InputNames.h`; `src/KeyElement.cpp` (the `<key>` element),
+  `src/RmlInterfaces.cpp` (RmlUi's file, system and
   render interfaces over the VFS, the log and the overlay). Tests: `UiTests.cpp`,
-  `StringTableTests.cpp`, which run RmlUi with no device (a stylesheet and a document changed on
+  `InputNamesTests.cpp`, `StringTableTests.cpp`, which run RmlUi with no device (a stylesheet and a document changed on
   the disk and read again, and the debugger, among them); `UiTests.cpp` writes a font of its own
   for a game's fallback face, generated, so it carries no one's licence.
 - Module `console` (`source/engine/console`), in the CPU engine: `console/Console.h`. Tests:

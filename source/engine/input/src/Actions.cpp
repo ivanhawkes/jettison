@@ -94,17 +94,23 @@ const InputSystem::ActionState &InputSystem::State(ActionId action) const
 }
 
 
-void InputSystem::Check(ActionId action, const Binding &binding) const
+void InputSystem::CheckComponent(ActionId action, std::uint8_t component) const
 {
 	const ActionState &state = State(action);
 	const std::uint8_t limit = state.type == ActionType::Vector ? 1 : 0;
-	if (binding.component > limit)
+	if (component > limit)
 		throw std::logic_error{
-		    std::format("Input: action '{}' has no component {}", state.name, binding.component)};
+		    std::format("Input: action '{}' has no component {}", state.name, component)};
+}
+
+
+void InputSystem::Check(ActionId action, const Binding &binding) const
+{
+	CheckComponent(action, binding.component);
 	if (!IsDeadZone(binding.deadZone))
 		throw std::logic_error{std::format(
 		    "Input: a dead zone of {} for action '{}' is not from 0 up to 1", binding.deadZone,
-		    state.name)};
+		    State(action).name)};
 }
 
 
@@ -112,6 +118,7 @@ void InputSystem::Bind(std::string_view context, ActionId action, Binding bindin
 {
 	Check(action, binding);
 	ContextNamed(context).bindings[action.index].defaults.push_back(binding);
+	++m_revision;
 }
 
 
@@ -120,6 +127,7 @@ void InputSystem::SetDefaults(std::string_view context, ActionId action, std::ve
 	for (const Binding &binding : bindings)
 		Check(action, binding);
 	ContextNamed(context).bindings[action.index].defaults = std::move(bindings);
+	++m_revision;
 }
 
 
@@ -128,6 +136,7 @@ void InputSystem::Rebind(std::string_view context, ActionId action, std::vector<
 	for (const Binding &binding : bindings)
 		Check(action, binding);
 	ContextNamed(context).bindings[action.index].chosen = std::move(bindings);
+	++m_revision;
 }
 
 
@@ -137,6 +146,7 @@ void InputSystem::ResetBindings(std::string_view context, ActionId action)
 	Context &found = ContextNamed(context);
 	if (const auto bound = found.bindings.find(action.index); bound != found.bindings.end())
 		bound->second.chosen.reset();
+	++m_revision;
 }
 
 
@@ -146,6 +156,40 @@ const std::vector<Binding> &InputSystem::Bindings(std::string_view context, Acti
 	const Context &found = ContextNamed(context);
 	const auto bound = found.bindings.find(action.index);
 	return bound == found.bindings.end() ? kNoBindings : Effective(bound->second);
+}
+
+
+std::vector<HeardInput> InputSystem::InputsOf(
+    std::string_view context, ActionId action, int way, std::uint8_t component) const
+{
+	CheckComponent(action, component);
+	const Context &found = ContextNamed(context);
+	const auto bound = found.bindings.find(action.index);
+	if (bound == found.bindings.end())
+		throw std::logic_error{
+		    std::format("Input: action '{}' is not one of context '{}'", State(action).name, context)};
+
+	std::vector<HeardInput> inputs;
+	const bool button = State(action).type == ActionType::Button;
+	const auto add = [&](InputCode input, int drives)
+	{
+		if (button)
+			inputs.push_back({input, 1});
+		else if (IsTwoWay(input))
+			inputs.push_back({input, drives * way});
+		else if (drives == way)
+			inputs.push_back({input, 1});
+	};
+	for (const Binding &binding : Effective(bound->second))
+	{
+		if (binding.component != component)
+			continue;
+		const int drives = binding.scale < 0.0f ? -1 : 1;
+		add(binding.input, drives);
+		if (binding.negative)
+			add(*binding.negative, -drives);
+	}
+	return inputs;
 }
 
 
@@ -256,7 +300,7 @@ float InputSystem::Read(InputCode input, float deadZone) const
 void InputSystem::Listen()
 {
 	m_listening = true;
-	m_rest.clear();
+	DevicesChanged();
 	m_heard.reset();
 }
 
@@ -275,24 +319,44 @@ std::optional<HeardInput> InputSystem::TakeHeard()
 }
 
 
-void InputSystem::Hear()
+void InputSystem::DevicesChanged()
 {
+	for (auto &[input, raw] : m_raw)
+		raw.rest.reset();
+}
+
+
+void InputSystem::ReadRests()
+{
+	for (auto &[input, raw] : m_raw)
+		if (!raw.rest || std::abs(raw.Level()) < std::abs(*raw.rest))
+			raw.rest = raw.Level();
+}
+
+
+template <typename Predicate> std::optional<HeardInput> InputSystem::Moved(Predicate takes) const
+{
+	std::optional<HeardInput> found;
 	float furthest = kHeardTravel;
 	for (const auto &[input, raw] : m_raw)
 	{
-		if (input.device == Device::MouseButton || input.device == Device::MouseAxis)
-			continue;
 		const float level = raw.Level();
-		float &rest = m_rest.try_emplace(input, level).first->second;
-		if (std::abs(level) < std::abs(rest))
-			rest = level;
-		const float moved = std::abs(level - rest);
-		if (std::abs(level) > kHeardTravel && moved > furthest)
+		const float moved = std::abs(level - raw.rest.value_or(level));
+		if (takes(input) && std::abs(level) > kHeardTravel && moved > furthest)
 		{
 			furthest = moved;
-			m_heard = HeardInput{input, level > 0.0f ? 1 : -1};
+			found = HeardInput{input, level > 0.0f ? 1 : -1};
 		}
 	}
+	return found;
+}
+
+
+void InputSystem::Hear()
+{
+	m_heard =
+	    Moved([](InputCode input)
+	          { return input.device != Device::MouseButton && input.device != Device::MouseAxis; });
 	if (m_heard)
 	{
 		m_listening = false;
@@ -301,8 +365,23 @@ void InputSystem::Hear()
 }
 
 
+void InputSystem::NoteDevice()
+{
+	const std::optional<HeardInput> used =
+	    Moved([this](InputCode input) { return GroupOf(input.device) != m_lastUsed; });
+	if (!used)
+		return;
+	m_lastUsed = GroupOf(used->input.device);
+	++m_revision;
+
+	// What is held on the device put down is not a use of it as it is let go.
+	DevicesChanged();
+}
+
+
 void InputSystem::Poll()
 {
+	ReadRests();
 	if (m_listening)
 	{
 		Hear();
@@ -315,6 +394,7 @@ void InputSystem::Poll()
 	}
 	else
 		ReadActions();
+	NoteDevice();
 	for (auto &[input, raw] : m_raw)
 	{
 		raw.delta = 0.0f;
@@ -459,5 +539,6 @@ void InputSystem::LoadBindings(const Core::Config &config)
 	}
 	for (auto &[context, entry] : loaded)
 		m_contexts[context].bindings[entry.first].chosen = std::move(entry.second);
+	++m_revision;
 }
 } // namespace Jettison::Input

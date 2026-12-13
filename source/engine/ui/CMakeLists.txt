@@ -5,16 +5,21 @@
 jettison_add_module(ui
 	DEPENDS
 		core
+		input
 		reflect
 		render
 		resource
 		vfs
 	HEADERS
 		include/jettison/ui/DataModel.h
+		include/jettison/ui/InputNames.h
 		include/jettison/ui/StringTable.h
 		include/jettison/ui/UiSystem.h
 	SOURCES
 		src/DataModel.cpp
+		src/InputNames.cpp
+		src/KeyElement.cpp
+		src/KeyElement.h
 		src/RmlInterfaces.cpp
 		src/RmlInterfaces.h
 		src/StringTable.cpp
@@ -23,6 +28,7 @@ jettison_add_module(ui
 		src/UiSystem.cpp
 	TEST_LIBRARIES jettison_test_support
 	TESTS
+		tests/InputNamesTests.cpp
 		tests/StringTableTests.cpp
 		tests/UiTests.cpp
 	PUBLIC_LIBRARIES

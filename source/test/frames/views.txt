@@ -132,7 +132,8 @@ field-budget --scene $CONTENT/scene/field.yaml --no-meshlets --geometry-budget 0
 # slab, from the chase camera behind it.
 ground --ground
 # The orbit scene with the engine's saves screen shown in German, every word of it from the engine's
-# tables (assets/strings/de): its title, the empty list's line and the footer.
+# tables (assets/strings/de): its title, the empty list's line and the footer, which name
+# two keys (docs/build-and-gates.md, "Tests use the defaults").
 saves-de --scene $CONTENT/scene/orbit.yaml --run language|de --run saves|on
 # The clip masks' bench (ui/clip-masks.rml) over the orbit scene as it opens: overflow clipped by a
 # rounded border of two radii, and clipped while rotated, with a rounded clip in the rotated one that

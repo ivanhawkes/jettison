@@ -575,7 +575,7 @@ Application::Application(
 	    });
 	m_console.RegisterCommand(
 	    "view",
-	    "Shows the shaded scene or a debug view of it, the one F3 steps to next: view " +
+	    "Shows the shaded scene or a debug view of it, those cycle_debug_view steps through: view " +
 	        DebugViewNames(),
 	    [this](Console::Console &, std::span<const std::string> arguments)
 	    {
@@ -1251,6 +1251,9 @@ void Application::InitUser()
 	m_settings->Load(m_input);
 	m_glfwInput.SetJoysticks(&m_settings->Joysticks());
 
+	// Nor does a test's run read the gamepad or the joysticks of the machine it is on.
+	m_glfwInput.SetControllers(!m_arguments.smokeTest && m_arguments.frameStep <= 0.0);
+
 	if (const std::optional<std::string> palette = m_settings->Values().GetString(kPaletteKey))
 	{
 		if (const std::optional<DevTools::Palette> named = PaletteNamed(*palette))
@@ -1397,6 +1400,7 @@ void Application::InitUi()
 	    m_assets, static_cast<int>(m_pRenderer->FrameWidth()),
 	    static_cast<int>(m_pRenderer->FrameHeight()), m_pResources.get());
 	LoadShellFonts(*m_pUi);
+	m_pUi->SetInput(m_input);
 
 	// The desktop's clipboard, as the dev tools' ImGui backend uses it; an offscreen run has no window
 	// and keeps the UI's own.

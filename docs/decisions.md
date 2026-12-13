@@ -970,6 +970,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   user's; J120). The shell's actions are ordinary ones in the input system, so a game sets its
   defaults and lists them among its own controls; the engine has no controls screen.
   [UI, input and localisation](ui.md#the-shells-actions)
+- **A text names the action, and shows the input it is on** (2026-12-13, the user's; J121), on the
+  device the player last used. The names of inputs are the engine's, in its languages.
+  [UI, input and localisation](ui.md#naming-an-input)
 - **The UI draws into an overlay the renderer reads** (2026-11-12), not a Vulkan render interface
   for RmlUi inside `render`, nor RmlUi's own backend. The overlay (`render/Overlay.h`) is a plain
   draw list, so Vulkan stays private to `render`, and the UI suite reads what a document drew

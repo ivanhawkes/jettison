@@ -9,12 +9,14 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <jettison/render/Overlay.h>
 #include <jettison/ui/DataModel.h>
 #include <jettison/ui/UiSystem.h>
 
+#include "KeyElement.h"
 #include "RmlInterfaces.h"
 
 namespace Rml
@@ -101,6 +103,8 @@ class UiState
 	FileInterface fileInterface;
 	SystemInterface system;
 	AttributeTranslator attributes{system};
+	KeyNames keys{std::as_const(system).Strings()};
+	KeyInstancer keyInstancer{keys};
 	RenderInterface render;
 	Rml::Context *pContext{nullptr};
 	std::vector<DocumentSlot> documents;

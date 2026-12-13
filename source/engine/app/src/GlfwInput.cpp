@@ -348,6 +348,8 @@ void GlfwInput::OnChar(GLFWwindow *window, unsigned int codepoint)
 std::vector<Input::JoystickDevice> GlfwInput::ConnectedJoysticks() const
 {
 	std::vector<Input::JoystickDevice> connected;
+	if (!m_controllers)
+		return connected;
 	for (std::uint8_t slot = 0; slot < Input::kJoystickCount; ++slot)
 	{
 		const int id = GLFW_JOYSTICK_1 + slot;
@@ -369,8 +371,14 @@ void GlfwInput::Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCa
 		       code != Input::Keys::Escape;
 	};
 
+	std::bitset<Input::kJoystickCount> present;
+	for (std::uint8_t slot = 0; m_controllers && slot < Input::kJoystickCount; ++slot)
+		present[slot] = glfwJoystickPresent(GLFW_JOYSTICK_1 + slot) == GLFW_TRUE;
+	if (std::exchange(m_present, present) != present)
+		input.DevicesChanged();
+
 	GLFWgamepadstate gamepad{};
-	const std::optional<std::uint8_t> gamepadSlot = GamepadSlot();
+	const std::optional<std::uint8_t> gamepadSlot = m_controllers ? GamepadSlot() : std::nullopt;
 	const bool hasGamepad =
 	    gamepadSlot && glfwGetGamepadState(GLFW_JOYSTICK_1 + *gamepadSlot, &gamepad) == GLFW_TRUE;
 	std::array<JoystickState, Input::kJoystickCount> joysticks{};
@@ -382,7 +390,7 @@ void GlfwInput::Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCa
 		slots = m_pJoysticks->Assign(ConnectedJoysticks());
 	else
 		for (std::uint8_t number = 0; number < Input::kJoystickCount; ++number)
-			if (number != gamepadSlot)
+			if (m_controllers && number != gamepadSlot)
 				slots[number] = number;
 	const auto joystick = [&joysticks, &slots](std::uint8_t number) -> const JoystickState &
 	{

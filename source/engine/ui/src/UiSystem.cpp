@@ -118,6 +118,7 @@ UiSystem::UiSystem(
 
 	// Rml::Shutdown unregisters it, before the state that holds it goes.
 	Rml::RegisterPlugin(&m_pState->attributes);
+	Rml::Factory::RegisterElementInstancer("key", &m_pState->keyInstancer);
 	m_pState->pContext = Rml::CreateContext("main", {width, height});
 	if (!m_pState->pContext)
 	{
@@ -387,6 +388,19 @@ bool UiSystem::WantsKeyboard() const
 }
 
 
+void UiSystem::SetInput(const Input::InputSystem &input)
+{
+	m_pState->keys.SetInput(input);
+}
+
+
+std::string UiSystem::KeyName(
+    std::string_view action, std::string_view way, std::string_view component) const
+{
+	return m_pState->keys.Name(action, way, component);
+}
+
+
 void UiSystem::Update(double presentationSeconds)
 {
 	m_pState->system.SetTime(presentationSeconds);
@@ -434,6 +448,6 @@ bool UiSystem::Click(DocumentHandle document, std::string_view id)
 
 std::size_t UiSystem::Problems() const
 {
-	return m_pState->system.Problems();
+	return m_pState->system.Problems() + m_pState->keys.Problems();
 }
 } // namespace Jettison::Ui

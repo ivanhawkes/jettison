@@ -475,6 +475,97 @@ TEST_CASE("Input: listening hears an axis moved past half its travel, and which 
 }
 
 
+TEST_CASE("Input: what an action is on is its inputs, each with the way it is moved for it")
+{
+	Fixture fixture;
+	InputSystem &input = fixture.input;
+	using Inputs = std::vector<HeardInput>;
+	CHECK(input.InputsOf("flight", fixture.throttle) == Inputs{{W, 1}, {LeftY, -1}});
+	CHECK(input.InputsOf("flight", fixture.throttle, -1) == Inputs{{S, 1}, {LeftY, 1}});
+	CHECK(
+	    input.InputsOf("flight", fixture.fire) ==
+	    Inputs{{Keys::Space, 1}, {{Device::MouseButton, 0}, 1}});
+	CHECK(input.InputsOf("map", fixture.pan, 1, 1) == Inputs{{W, 1}, {MouseY, -1}});
+	CHECK(input.InputsOf("map", fixture.pan, -1, 1) == Inputs{{MouseY, 1}});
+
+	input.Rebind("flight", fixture.fire, {});
+	CHECK(input.InputsOf("flight", fixture.fire).empty());
+	CHECK_THROWS_AS((void)input.InputsOf("map", fixture.fire), std::logic_error);
+	CHECK_THROWS_AS((void)input.InputsOf("cockpit", fixture.fire), std::logic_error);
+	CHECK_THROWS_AS((void)input.InputsOf("flight", fixture.throttle, 1, 1), std::logic_error);
+}
+
+
+TEST_CASE("Input: the device last used changes at a press or a deliberate movement, not at rest")
+{
+	Fixture fixture;
+	InputSystem &input = fixture.input;
+	const InputCode pad{Device::GamepadButton, 0};
+	const InputCode mouse{Device::MouseButton, 0};
+	const InputCode lever = Joysticks::Axis(0, 2);
+	const auto axis = [&input](InputCode code, float reading)
+	{
+		input.SetAxis(code, reading);
+		input.Poll();
+		return input.LastUsed();
+	};
+	const auto press = [&input](InputCode code)
+	{
+		for (const bool down : {false, true, false})
+		{
+			input.SetButton(code, down);
+			input.Poll();
+		}
+		return input.LastUsed();
+	};
+	CHECK(input.LastUsed() == DeviceGroup::KeyboardMouse);
+
+	// A stick that drifts and a throttle left forward are not used.
+	input.SetAxis(lever, 1.0f);
+	CHECK(axis(LeftY, 0.2f) == DeviceGroup::KeyboardMouse);
+	CHECK(axis(LeftY, 0.5f) == DeviceGroup::KeyboardMouse);
+	CHECK(axis(lever, 0.9f) == DeviceGroup::KeyboardMouse);
+	const std::uint64_t before = input.Revision();
+	CHECK(axis(LeftY, -0.9f) == DeviceGroup::Gamepad);
+	CHECK(input.Revision() == before + 1);
+
+	// The mouse moving is no use of it, its button is; the stick let go after it changes nothing.
+	input.AddAxisDelta(MouseX, 40.0f);
+	input.Poll();
+	CHECK(input.LastUsed() == DeviceGroup::Gamepad);
+	CHECK(press(mouse) == DeviceGroup::KeyboardMouse);
+	CHECK(axis(LeftY, 0.0f) == DeviceGroup::KeyboardMouse);
+	CHECK(press(pad) == DeviceGroup::Gamepad);
+	CHECK(press(W) == DeviceGroup::KeyboardMouse);
+
+	// The lever pulled through its centre and back is; unplugged and plugged in again, it is not.
+	(void)axis(lever, 0.0f);
+	CHECK(axis(lever, 1.0f) == DeviceGroup::Joystick);
+	CHECK(press(W) == DeviceGroup::KeyboardMouse);
+	input.DevicesChanged();
+	CHECK(axis(lever, 0.0f) == DeviceGroup::KeyboardMouse);
+	input.DevicesChanged();
+	CHECK(axis(lever, -1.0f) == DeviceGroup::KeyboardMouse);
+
+	const std::uint64_t still = input.Revision();
+	input.Poll();
+	CHECK(input.Revision() == still);
+	input.Rebind("flight", fixture.fire, {{W}});
+	CHECK(input.Revision() > still);
+	const std::uint64_t rebound = input.Revision();
+	input.ResetBindings("flight", fixture.fire);
+	CHECK(input.Revision() > rebound);
+	const std::uint64_t reset = input.Revision();
+	input.SetDefaults("flight", fixture.fire, {{W}});
+	CHECK(input.Revision() > reset);
+	const std::uint64_t set = input.Revision();
+	Jettison::Core::Config config;
+	config.Set("input.flight.fire", std::string{"Key.F"});
+	input.LoadBindings(config);
+	CHECK(input.Revision() > set);
+}
+
+
 TEST_CASE("Input: setup mistakes are refused at the call")
 {
 	Fixture fixture;

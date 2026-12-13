@@ -28,6 +28,17 @@ enum class Device : std::uint8_t
 	JoystickAxis,
 };
 
+// What the player has in their hands: the keyboard and mouse are one, a gamepad is one, and the
+// joysticks, a stick, a throttle and pedals, are one.
+enum class DeviceGroup : std::uint8_t
+{
+	KeyboardMouse,
+	Gamepad,
+	Joystick,
+};
+
+DeviceGroup GroupOf(Device device);
+
 // GLFW's joysticks, GLFW_JOYSTICK_1 to GLFW_JOYSTICK_16.
 inline constexpr std::uint8_t kJoystickCount = 16;
 
@@ -42,6 +53,10 @@ struct InputCode
 
 	friend auto operator<=>(const InputCode &, const InputCode &) = default;
 };
+
+// Whether the input moves both ways from a centre: a stick's, a joystick's or the mouse's axis, not a
+// trigger.
+bool IsTwoWay(InputCode input);
 
 namespace Joysticks
 {

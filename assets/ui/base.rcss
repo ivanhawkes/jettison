@@ -78,6 +78,16 @@ button.disabled, button.disabled:hover {
 	cursor: arrow;
 }
 
+/* The name of the input an action is on, as a key cap (docs/ui.md, "Naming an input"). */
+key {
+	display: inline-block;
+	padding: 0 5dp;
+	border: 1dp #313244;
+	border-radius: 3dp;
+	background-color: #45475a;
+	color: #cdd6f4;
+}
+
 /* The other three varieties, as the dev tools' palette switches (dev.palette): each restates every
    rule above that carries a colour, in its own palette's roles, and is active while the shell has
    its theme set (UiSystem::SetTheme). Mocha, the rules above, is what draws with no theme active. */
@@ -93,6 +103,7 @@ button.disabled, button.disabled:hover {
 	button { border-color: #ccd0da; background-color: #bcc0cc; color: #4c4f69; }
 	button:hover { background-color: #acb0be; }
 	button:active { background-color: #1e66f5; color: #eff1f5; }
+	key { border-color: #ccd0da; background-color: #bcc0cc; color: #4c4f69; }
 	button.disabled, button.disabled:hover {
 		border-color: #ccd0da;
 		background-color: #e6e9ef;
@@ -112,6 +123,7 @@ button.disabled, button.disabled:hover {
 	button { border-color: #414559; background-color: #51576d; color: #c6d0f5; }
 	button:hover { background-color: #626880; }
 	button:active { background-color: #8caaee; color: #232634; }
+	key { border-color: #414559; background-color: #51576d; color: #c6d0f5; }
 	button.disabled, button.disabled:hover {
 		border-color: #414559;
 		background-color: #292c3c;
@@ -131,6 +143,7 @@ button.disabled, button.disabled:hover {
 	button { border-color: #363a4f; background-color: #494d64; color: #cad3f5; }
 	button:hover { background-color: #5b6078; }
 	button:active { background-color: #8aadf4; color: #181926; }
+	key { border-color: #363a4f; background-color: #494d64; color: #cad3f5; }
 	button.disabled, button.disabled:hover {
 		border-color: #363a4f;
 		background-color: #1e2030;

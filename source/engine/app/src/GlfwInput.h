@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bitset>
 #include <cstdint>
 #include <optional>
 #include <set>
@@ -109,6 +110,13 @@ class GlfwInput
 		m_pJoysticks = joysticks;
 	}
 
+	// With false, every gamepad and joystick reads as not plugged in: a test's run, which is the same
+	// whatever the machine has.
+	void SetControllers(bool used)
+	{
+		m_controllers = used;
+	}
+
 	// The joysticks plugged in now, by slot, with their GUIDs, the gamepad not among them
 	// (WithoutGamepad).
 	std::vector<Input::JoystickDevice> ConnectedJoysticks() const;
@@ -145,6 +153,10 @@ class GlfwInput
 
 	GLFWwindow *m_pWindow{nullptr};
 	const Input::JoystickMap *m_pJoysticks{nullptr};
+	bool m_controllers{true};
+
+	// GLFW's joystick slots with a device in them at the last feed, the gamepad's included.
+	std::bitset<Input::kJoystickCount> m_present;
 
 	// Where the cursor was at the last feed; none before the first, so it starts with no motion.
 	std::optional<glm::dvec2> m_cursor;
