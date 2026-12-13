@@ -260,24 +260,8 @@ not be written, fails the run too, at its end, once the renderer has written its
 
 ### Keys
 
-The shell's keys are in an input context of its own, `shell`, at the bottom of the
-[context stack](ui.md#actions-contexts-and-bindings), under the game's
-(`Shell::SetGameContext`). Each can be rebound with the console's `bind`.
-
-| Key | Action |
-| --- | --- |
-| F1 | Shows or hides the dev tools: the Dev tools window (the console, ImGui's demo and metrics, the theme), the Renderer and Scene panels (the scene's layers, and Physics bodies), and the game's panels |
-| ` (grave accent) | Opens or closes the console |
-| Escape | Closes the first that is open: the console, the dev tools, the saves screen, the game's (`Game::Back`), a cinematic; otherwise ends the run |
-| F2 | Shows or hides the scene's debug lines |
-| F3 | The next debug view, and the shaded scene after the last ([the views](rendering.md#the-debug-views)) |
-| W, A, S, D | Turn the orbit camera |
-| Q, E, mouse wheel | Zoom the orbit camera |
-| Right mouse button | Drag the orbit camera |
-| C | Moves the orbit camera to the next target (`App::OrbitTarget`) |
-| Left mouse button | Picks what is under the cursor, where `Game::PickIn` gives a frame |
-| L | Shows or hides the saved games |
-| F5, F9 | Saves to `quicksave`; loads it |
+The shell's actions, their keys and how a game or its player changes them are in
+[the shell's actions](ui.md#the-shells-actions).
 
 ### The console
 

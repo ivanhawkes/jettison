@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <jettison/test/Scratch.h>
@@ -182,6 +183,25 @@ TEST_CASE("GlfwInput: a key or button pressed and released between two feeds is 
 		input.Poll();
 		CHECK(input.WasReleasedThisFrame(fire));
 		CHECK(input.WasReleasedThisFrame(pick));
+
+		// While a text field has the keyboard a letter is typed and no press, a function key still one.
+		const auto typedKey = [&](int key)
+		{
+			feed.Feed(window, input, false, true);
+			input.Poll();
+			onKey(window, key, 0, GLFW_PRESS, 0);
+			onKey(window, key, 0, GLFW_RELEASE, 0);
+			feed.Feed(window, input, false, true);
+			input.Poll();
+			return input.WasPressedThisFrame(fire);
+		};
+		CHECK_FALSE(typedKey(GLFW_KEY_SPACE));
+		for (const auto &[key, code] :
+		     {std::pair{GLFW_KEY_F5, Input::Keys::F5}, std::pair{GLFW_KEY_ESCAPE, Input::Keys::Escape}})
+		{
+			input.Rebind("flight", fire, {{code}});
+			CHECK(typedKey(key));
+		}
 
 		// A key nothing binds is fed only while the input system listens.
 		const auto tap = [&]

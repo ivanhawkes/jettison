@@ -2,11 +2,11 @@
 version: 1
 saves:
   title: "セーブデータ"
-  empty: "セーブデータはまだありません。F5でクイックセーブします。"
+  empty: "セーブデータはまだありません。 クイックセーブで作成できます。"
   column:
     save: "セーブ"
     place: "場所"
     written: "保存日時（UTC）"
     step: "ステップ"
   load: "ロード"
-  footer: "Lでこの一覧を閉じます。"
+  footer: "この一覧を開いたキーで閉じます。"

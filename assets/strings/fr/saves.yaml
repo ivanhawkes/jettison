@@ -2,11 +2,11 @@
 version: 1
 saves:
   title: "Parties sauvegardées"
-  empty: "Aucune sauvegarde pour l’instant : F5 fait une sauvegarde rapide."
+  empty: "Aucune sauvegarde pour l’instant : une sauvegarde rapide en crée une."
   column:
     save: "Sauvegarde"
     place: "Lieu"
     written: "Écrite (UTC)"
     step: "Étape"
   load: "Charger"
-  footer: "L ferme cette liste."
+  footer: "La touche qui a ouvert cette liste la ferme."

@@ -966,6 +966,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   ([bindings as settings](ui.md#bindings-as-settings)). Two devices of one model share a GUID;
   telling them apart needs the device's path, which GLFW does not give. [UI, input and
   localisation](ui.md)
+- **A game replaces the shell's defaults, and its own screen edits the bindings** (2026-12-13, the
+  user's; J120). The shell's actions are ordinary ones in the input system, so a game sets its
+  defaults and lists them among its own controls; the engine has no controls screen.
+  [UI, input and localisation](ui.md#the-shells-actions)
 - **The UI draws into an overlay the renderer reads** (2026-11-12), not a Vulkan render interface
   for RmlUi inside `render`, nor RmlUi's own backend. The overlay (`render/Overlay.h`) is a plain
   draw list, so Vulkan stays private to `render`, and the UI suite reads what a document drew

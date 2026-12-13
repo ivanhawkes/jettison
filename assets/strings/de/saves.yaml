@@ -2,11 +2,11 @@
 version: 1
 saves:
   title: Gespeicherte Spiele
-  empty: "Noch keine Spielstände: F5 speichert als Schnellspeicherung."
+  empty: "Noch keine Spielstände: Schnellspeichern legt einen an."
   column:
     save: Spielstand
     place: Ort
     written: Geschrieben (UTC)
     step: Schritt
   load: Laden
-  footer: L schließt diese Liste.
+  footer: "Die Taste, die diese Liste geöffnet hat, schließt sie."

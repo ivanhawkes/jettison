@@ -5,7 +5,7 @@
 	<link type="text/rcss" href="saves.rcss"/>
 </head>
 <!-- The saves on the user mount, each read from the front of its file: the shell's "saves" data model
-     (app/src/Saves.h). Load replaces the world with the save's, as F9 and the console's load do. Its
+     (app/src/Saves.h). Load replaces the world with the save's, as the quick load and the console's load do. Its
      text is the string table's (strings/<language>/saves.yaml). -->
 <body data-model="saves">
 	<div id="window" class="panel">

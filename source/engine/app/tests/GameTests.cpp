@@ -39,6 +39,7 @@
 #include <jettison/sim/SaveGame.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/test/LogCapture.h>
+#include <jettison/test/Scratch.h>
 
 using namespace Jettison;
 
@@ -1192,6 +1193,46 @@ TEST_CASE(
 		CHECK(asShell.UserSettings().GetString("input.shell.quicksave") == "Key.F6");
 	}
 	std::filesystem::remove_all(root, error);
+}
+
+
+namespace
+{
+// A game whose quick save is on a key of its own.
+class KeysGame final : public App::Game
+{
+  public:
+	void Register(App::Shell &shell) override
+	{
+		Input::InputSystem &input = shell.Input();
+		input.SetDefaults("shell", input.Action("quicksave"), {{Input::Keys::F6}});
+	}
+};
+} // namespace
+
+
+TEST_CASE("Game: a game's own default for a shell's action gives way to the player's, and comes back")
+{
+	const Test::Scratch scratch{"game-keys-tests"};
+	const auto quickSave = [](App::Application &shell)
+	{
+		Input::InputSystem &input = App::ApplicationProbe::AsShell(shell).Input();
+		return Input::FormatBindings(input.Bindings("shell", input.Action("quicksave")));
+	};
+	const std::filesystem::path player = scratch.Directory() / "player";
+	{
+		KeysGame game;
+		App::Application shell{WindowlessArguments(player), "Keys", &game};
+		App::ApplicationProbe::Start(shell);
+		CHECK(quickSave(shell) == "Key.F6");
+		App::ApplicationProbe::RunLine(shell, "bind shell quicksave Key.F7");
+	}
+	KeysGame game;
+	App::Application shell{WindowlessArguments(player), "Keys", &game};
+	App::ApplicationProbe::Start(shell);
+	CHECK(quickSave(shell) == "Key.F7");
+	App::ApplicationProbe::RunLine(shell, "unbind shell quicksave");
+	CHECK(quickSave(shell) == "Key.F6");
 }
 
 

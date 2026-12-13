@@ -360,8 +360,15 @@ std::vector<Input::JoystickDevice> GlfwInput::ConnectedJoysticks() const
 }
 
 
-void GlfwInput::Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCaptured)
+void GlfwInput::Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCaptured, bool typing)
 {
+	const auto typed = [typing](Input::InputCode code)
+	{
+		const bool function = code.code >= GLFW_KEY_F1 && code.code <= GLFW_KEY_F25;
+		return typing && code.device == Input::Device::Keyboard && !function &&
+		       code != Input::Keys::Escape;
+	};
+
 	GLFWgamepadstate gamepad{};
 	const std::optional<std::uint8_t> gamepadSlot = GamepadSlot();
 	const bool hasGamepad =
@@ -425,7 +432,7 @@ void GlfwInput::Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCa
 		std::ranges::sort(fed);
 	}
 	for (const Input::InputCode code : std::exchange(m_wentDown, {}))
-		if (std::ranges::binary_search(fed, code))
+		if (std::ranges::binary_search(fed, code) && !typed(code))
 			input.SetButton(code, true);
 
 	for (const Input::InputCode code : fed)
@@ -435,7 +442,7 @@ void GlfwInput::Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCa
 			case Input::Device::Keyboard:
 				// glfwGetKey reports an error for a code outside its range rather than answering.
 				if (code.code >= GLFW_KEY_SPACE && code.code <= GLFW_KEY_LAST)
-					input.SetButton(code, glfwGetKey(window, code.code) == GLFW_PRESS);
+					input.SetButton(code, !typed(code) && glfwGetKey(window, code.code) == GLFW_PRESS);
 				break;
 			case Input::Device::MouseButton:
 				if (code.code >= 0 && code.code <= GLFW_MOUSE_BUTTON_LAST)

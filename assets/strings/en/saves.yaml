@@ -2,11 +2,11 @@
 version: 1
 saves:
   title: Saved games
-  empty: "There are no saves yet: F5 saves to quicksave."
+  empty: "There are no saves yet: a quick save makes one."
   column:
     save: Save
     place: Place
     written: Written (UTC)
     step: Step
   load: Load
-  footer: L closes this list.
+  footer: "The key that opened this list closes it."

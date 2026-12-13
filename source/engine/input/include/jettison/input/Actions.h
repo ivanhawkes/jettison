@@ -56,7 +56,7 @@ struct HeardInput
 // or a pop gives no press edge: a key held through it is held, not pressed, in the context it lands
 // in, so the E that opened a menu does not also confirm in it.
 //
-// A context's bindings are its defaults (Bind) unless they are overridden (Rebind, or
+// A context's bindings are its defaults (Bind, SetDefaults) unless they are overridden (Rebind, or
 // LoadBindings from the user's settings); SaveBindings writes only the overrides, so a default
 // changed in a later version still reaches a player who did not touch it.
 //
@@ -75,6 +75,11 @@ class InputSystem
 	// Throws std::logic_error for a binding that does not suit the action's type: a component
 	// other than 0 on anything but a vector, or above 1 on one.
 	void Bind(std::string_view context, ActionId action, Binding binding);
+
+	// The action's defaults in the context from now on, in place of those Bind gave it: how a game puts
+	// an action of the shell's on keys of its own (docs/ui.md, "The shell's actions"). An override
+	// stands, and ResetBindings goes back to these. Refuses what Bind does, changing nothing.
+	void SetDefaults(std::string_view context, ActionId action, std::vector<Binding> bindings);
 
 	void Rebind(std::string_view context, ActionId action, std::vector<Binding> bindings);
 

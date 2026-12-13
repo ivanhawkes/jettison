@@ -47,7 +47,7 @@ flowchart TD
     U --> M{"WantsMouse()?"}
     M --> F
     F --> P[InputSystem::Poll: the context stack]
-    P --> S[the shell's actions: F1, Escape, F5, L...]
+    P --> S[the shell's actions: toggle_ui, back, quicksave...]
     P --> G["Game::PollInput: the game's actions"]
     G --> C[commands to the step]
 ```
@@ -68,8 +68,9 @@ The dev tools come first: what ImGui wants, the game UI is not given. The game U
 click on one of a shown document's elements is the UI's (`UiSystem::WantsMouse`), so it is not a
 pick or a camera drag. A document covers the frame but lets the mouse through everywhere except its
 panels, so a click beside a panel still reaches the scene. `UiSystem::WantsKeyboard` says a text
-field has focus; the shell checks it before L toggles the saves screen, and a game checks it for
-its own keys. A text field's Ctrl+V reads the desktop's clipboard and its Ctrl+C and Ctrl+X write it
+field has focus. While one does, every key but Escape and the function keys reads as released to the
+actions, the shell's and the game's, so an action a player puts on a letter does not act as the letter
+is typed. The console is apart from this: it has its own context, and its keys work in its own line. A text field's Ctrl+V reads the desktop's clipboard and its Ctrl+C and Ctrl+X write it
 (`UiSystem::SetClipboard`, which the shell binds to GLFW's, as the ImGui backend's is), so a player
 pastes a server's key or a token; a UI given none, a suite's or an offscreen run's, keeps RmlUi's own.
 
@@ -84,10 +85,8 @@ it, so the keys typed into the console drive nothing else. The poll after a push
 press edge: a key held through it is held, not pressed, in the context it lands in, so the E that
 opened a menu does not also confirm in it; a press in that very poll reads as held.
 
-The shell's stack, bottom first, is `shell` (the camera, F1 to F3, F5, F9, L, Escape), the game's own
-context if it set one (`Shell::SetGameContext`), then `console` while the console is open. F1, the
-backtick and Escape are bound in both `shell` and `console`, so they work while the console hides
-the rest.
+The shell's stack, bottom first, is `shell`, the game's own context if it set one
+(`Shell::SetGameContext`), then `console` while the console is open.
 
 A binding reads its input (1 for a button held, the value for an axis), subtracts its negative
 input if it has one, and multiplies by its scale. A level inside the dead zone (from 0 up to 1) reads
@@ -110,6 +109,46 @@ the gamepad alone: no joystick number is given to it, nor to the motion sensors 
 DualSense shows as joysticks under its GUID. A joystick that is not a
 gamepad, such as a HOTAS's stick or throttle, is a device of its own, read by its raw axes and
 buttons.
+
+### The shell's actions
+
+Every action the shell defines, for a game that lists them or changes them:
+
+| Action | Type | Default | Context | What it does |
+| --- | --- | --- | --- | --- |
+| `toggle_ui` | Button | F1 | `shell`, `console` | Shows or hides the dev tools: the Dev tools window (the console, ImGui's demo and metrics, the theme), the Renderer and Scene panels (the scene's layers, and Physics bodies), and the game's panels |
+| `toggle_console` | Button | ` (grave accent) | `shell`, `console` | Opens or closes the console |
+| `back` | Button | Escape | `shell`, `console` | Closes the first that is open: the console, the dev tools, the saves screen, the game's (`Game::Back`), a cinematic; otherwise ends the run |
+| `toggle_debug_draw` | Button | F2 | `shell` | Shows or hides the scene's debug lines |
+| `cycle_debug_view` | Button | F3 | `shell` | The next debug view, and the shaded scene after the last ([the views](rendering.md#the-debug-views)) |
+| `camera_orbit` | Vector | x: D, A; y: W, S | `shell` | Turns the orbit camera |
+| `camera_zoom` | Axis | E, Q | `shell` | Zooms the orbit camera in and out |
+| `camera_next` | Button | C | `shell` | Moves the orbit camera to the next target (`App::OrbitTarget`) |
+| `camera_drag` | Button | Right mouse button | `shell` | While held, `camera_look` turns the orbit camera, or looks about from the pilot's seat |
+| `camera_look` | Vector | The cursor's motion | `shell` | How far a drag goes |
+| `camera_wheel` | Vector | x: the wheel | `shell` | Zooms the orbit camera a step a notch |
+| `pick` | Button | Left mouse button | `shell` | Picks what is under the cursor, where `Game::PickIn` gives a frame |
+| `toggle_saves` | Button | L | `shell` | Shows or hides the saved games |
+| `quicksave`, `quickload` | Button | F5, F9 | `shell` | Saves to `quicksave`; loads it |
+
+The three in `console` too work while the console hides the rest. A change to one is made in both
+contexts, or the console opens by one key and closes by another.
+
+A game puts one on an input of its own in `Game::Register`, where the shell's are already defined and
+the player's settings are not yet read:
+
+```cpp
+Input::InputSystem &input = shell.Input();
+input.SetDefaults("shell", input.Action("quicksave"), {{Input::Keys::F6}});
+```
+
+`SetDefaults` replaces the bindings, where `Bind` adds one. It is a default as the shell's own was: the
+player's change stands over it, undoing that comes back to it, and it is not written to the settings.
+
+The player changes one in the game's own screen, which lists `Bindings`, [listens](#listening-for-an-input)
+and calls `Rebind`, `ResetBindings` and `Shell::SaveSettings`, or with the console's
+[`bind`](#rebinding-from-the-console). The engine has no such screen. A higher context that binds a
+key of the shell's takes it, so a screen should keep one input off two actions that are wanted together.
 
 ### Listening for an input
 
@@ -355,7 +394,7 @@ into keys by dots. A key with plural forms holds them as children:
 version: 1
 saves:
   title: Saved games
-  empty: "There are no saves yet: F5 saves to quicksave."
+  empty: "There are no saves yet: a quick save makes one."
   column:
     save: Save
 ```

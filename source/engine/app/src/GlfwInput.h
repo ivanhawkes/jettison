@@ -114,8 +114,11 @@ class GlfwInput
 	std::vector<Input::JoystickDevice> ConnectedJoysticks() const;
 
 	// mouseCaptured is the UI's claim on the mouse (ImGui's WantCaptureMouse): the wheel scrolls a
-	// window under the cursor, not the camera behind it.
-	void Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCaptured = false);
+	// window under the cursor, not the camera behind it. typing is a text field's on the keyboard:
+	// every key but Escape and the function keys is fed as released, so an action a player puts on a
+	// letter does not act as the letter is typed.
+	void Feed(
+	    GLFWwindow *window, Input::InputSystem &input, bool mouseCaptured = false, bool typing = false);
 
 	std::vector<WindowEvent> TakeEvents()
 	{

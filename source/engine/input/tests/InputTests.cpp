@@ -339,6 +339,31 @@ TEST_CASE("Input: rebinds override the defaults, and only they are saved and loa
 }
 
 
+TEST_CASE("Input: new defaults replace the old, under the player's override, and are not saved")
+{
+	Fixture fixture;
+	InputSystem &input = fixture.input;
+	input.SetDefaults("flight", fixture.fire, {{Keys::Enter}});
+	CHECK(input.Bindings("flight", fixture.fire) == std::vector<Binding>{{Keys::Enter}});
+	Jettison::Core::Config config;
+	input.SaveBindings(config);
+	CHECK_FALSE(config.GetString("input.flight.fire"));
+
+	// The player's choice stands through a change of the defaults, and is undone to the new ones.
+	input.Rebind("flight", fixture.fire, {{Keys::F1}});
+	input.SetDefaults("flight", fixture.fire, {{Keys::F5}});
+	CHECK(input.Bindings("flight", fixture.fire) == std::vector<Binding>{{Keys::F1}});
+	input.ResetBindings("flight", fixture.fire);
+	CHECK(input.Bindings("flight", fixture.fire) == std::vector<Binding>{{Keys::F5}});
+
+	// One bad binding refuses the lot.
+	CHECK_THROWS_AS(
+	    input.SetDefaults("flight", fixture.fire, {{Keys::F9}, {.input = W, .component = 1}}),
+	    std::logic_error);
+	CHECK(input.Bindings("flight", fixture.fire) == std::vector<Binding>{{Keys::F5}});
+}
+
+
 TEST_CASE("Input: listening hears the next button to go down, not one held, and nothing acts on it")
 {
 	Fixture fixture;

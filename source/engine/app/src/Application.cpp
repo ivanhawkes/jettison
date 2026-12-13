@@ -466,7 +466,7 @@ Application::Application(
 	    [this](Console::Console &, std::span<const std::string> arguments)
 	    { Load(arguments.empty() ? "quicksave" : arguments[0]); });
 	m_console.RegisterCommand(
-	    "saves", "Lists the saved games, or shows or hides their screen, as L does: saves [on|off]",
+	    "saves", "Lists the saved games, or shows or hides their screen: saves [on|off]",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
 		    if (!arguments.empty())
@@ -1946,7 +1946,10 @@ void Application::PollInput()
 	FeedGameUi();
 	const bool uiMouse = (ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantCaptureMouse) ||
 	                     (m_pUi && m_pUi->WantsMouse());
-	m_glfwInput.Feed(m_pRenderer->GetGLFWWindow(), m_input, uiMouse);
+
+	// The console's keys work though a text field behind it keeps its focus.
+	const bool typing = m_pUi && m_pUi->WantsKeyboard() && !m_devTools.showConsole;
+	m_glfwInput.Feed(m_pRenderer->GetGLFWWindow(), m_input, uiMouse, typing);
 
 	// The console may have been closed by its window's own button last frame.
 	SyncContexts();
@@ -1968,7 +1971,7 @@ void Application::PollInput()
 		SaveTo("quicksave");
 	if (m_input.WasPressedThisFrame(m_quickLoad))
 		LoadFrom("quicksave");
-	if (m_input.WasPressedThisFrame(m_toggleSaves) && !(m_pUi && m_pUi->WantsKeyboard()))
+	if (m_input.WasPressedThisFrame(m_toggleSaves))
 		ShowSaves(!m_showSaves);
 	m_pGame->PollInput(m_input, *this);
 

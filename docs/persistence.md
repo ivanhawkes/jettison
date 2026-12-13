@@ -268,9 +268,9 @@ mods](files-and-mods.md)).
    user's data directory (`~/.local/share/<game>/`, [named by the game](app-shell.md#the-users-directories)).
 
 A save's name is letters, digits, `-` and `_` (`App::SavePath`), one path segment on any file
-system. F5 or `save [name]` saves (`quicksave` by default); F9 or `load [name]` loads. The saves
-screen (L, or `saves`) lists every save from its info alone, one that does not read with the reason
-([keys](app-shell.md#keys)).
+system. The quick save or `save [name]` saves (`quicksave` by default); the quick load or `load [name]` loads. The saves
+screen (`toggle_saves`, or `saves`) lists every save from its info alone, one that does not read with the reason
+([keys](ui.md#the-shells-actions)).
 
 ### Loading in the shell
 

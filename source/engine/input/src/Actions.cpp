@@ -115,6 +115,14 @@ void InputSystem::Bind(std::string_view context, ActionId action, Binding bindin
 }
 
 
+void InputSystem::SetDefaults(std::string_view context, ActionId action, std::vector<Binding> bindings)
+{
+	for (const Binding &binding : bindings)
+		Check(action, binding);
+	ContextNamed(context).bindings[action.index].defaults = std::move(bindings);
+}
+
+
 void InputSystem::Rebind(std::string_view context, ActionId action, std::vector<Binding> bindings)
 {
 	for (const Binding &binding : bindings)
