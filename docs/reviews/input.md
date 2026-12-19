@@ -9,6 +9,8 @@ At present two light trigger pulls can fire an action that neither pull would fi
 
 ### 8. [bug] [medium] Button actions add their bindings before testing for a press
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/input/src/Actions.cpp:433-450,481-484` (`ReadActions`, `Axis`), against
   `source/engine/input/include/jettison/input/InputCode.h:153-158` and `Actions.h:167-168`.
 - **Now:** The absolute value of the sum decides the press. Two triggers at 0.3 fire together, a
@@ -22,6 +24,8 @@ At present two light trigger pulls can fire an action that neither pull would fi
 - **Effort:** small, in `ReadActions` and `InputTests.cpp`.
 
 ### 9. [bug] [medium] A replaced default can still switch every prompt to its device
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/input/src/Actions.cpp:254-267,368-378` (`BoundInputs`, `NoteDevice`) and
   `source/engine/app/src/GlfwInput.cpp:420-445` (`Feed`).
@@ -39,6 +43,8 @@ At present two light trigger pulls can fire an action that neither pull would fi
 
 ### 10. [bug] [medium] Switching devices hides a fresh press on the next frame
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/input/src/Actions.cpp:322-345,368-397` (`DevicesChanged`, `ReadRests`,
   `Moved`, `NoteDevice` and `Poll`).
 - **Now:** Each switch clears every resting level. The next poll takes its own readings as rest
@@ -54,6 +60,9 @@ At present two light trigger pulls can fire an action that neither pull would fi
 - **Effort:** small, in `NoteDevice` and the device tests.
 
 ### 11. [dry] [medium] Manifest repeats the engine's gamepad numbers to define its controls
+
+**Fixed 2026-12-20** here: `Input::Gamepad` names the codes, each checked against GLFW's in the shell.
+Manifest takes them with its next pin.
 
 - **Where:** `source/engine/input/src/InputCode.cpp:76-87,161-164` (gamepad tables and `IsTwoWay`)
   and `../manifest/source/apps/client/src/PilotInput.cpp:20-36,53-62` (codes, `Stick` and `Pad`).

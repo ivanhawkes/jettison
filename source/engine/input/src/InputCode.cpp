@@ -74,17 +74,30 @@ constexpr std::array kKeys{
 constexpr std::array kMouseButtons{Named{0, "Left"}, Named{1, "Right"}, Named{2, "Middle"}};
 constexpr std::array kMouseAxes{Named{0, "X"}, Named{1, "Y"}, Named{2, "WheelX"}, Named{3, "WheelY"}};
 constexpr std::array kGamepadButtons{
-    Named{0, "A"},          Named{1, "B"},           Named{2, "X"},           Named{3, "Y"},
-    Named{4, "LeftBumper"}, Named{5, "RightBumper"}, Named{6, "Back"},        Named{7, "Start"},
-    Named{8, "Guide"},      Named{9, "LeftThumb"},   Named{10, "RightThumb"}, Named{11, "DpadUp"},
-    Named{12, "DpadRight"}, Named{13, "DpadDown"},   Named{14, "DpadLeft"},
+    Named{Gamepad::A.code, "A"},
+    Named{Gamepad::B.code, "B"},
+    Named{Gamepad::X.code, "X"},
+    Named{Gamepad::Y.code, "Y"},
+    Named{Gamepad::LeftBumper.code, "LeftBumper"},
+    Named{Gamepad::RightBumper.code, "RightBumper"},
+    Named{Gamepad::Back.code, "Back"},
+    Named{Gamepad::Start.code, "Start"},
+    Named{Gamepad::Guide.code, "Guide"},
+    Named{Gamepad::LeftThumb.code, "LeftThumb"},
+    Named{Gamepad::RightThumb.code, "RightThumb"},
+    Named{Gamepad::DpadUp.code, "DpadUp"},
+    Named{Gamepad::DpadRight.code, "DpadRight"},
+    Named{Gamepad::DpadDown.code, "DpadDown"},
+    Named{Gamepad::DpadLeft.code, "DpadLeft"},
 };
-// GLFW's first gamepad axis that is a trigger, the sticks' before it.
-constexpr std::int32_t kFirstTrigger = 4;
-
-constexpr std::array kGamepadAxes{Named{0, "LeftX"},       Named{1, "LeftY"},
-                                  Named{2, "RightX"},      Named{3, "RightY"},
-                                  Named{4, "LeftTrigger"}, Named{5, "RightTrigger"}};
+constexpr std::array kGamepadAxes{
+    Named{Gamepad::LeftX.code, "LeftX"},
+    Named{Gamepad::LeftY.code, "LeftY"},
+    Named{Gamepad::RightX.code, "RightX"},
+    Named{Gamepad::RightY.code, "RightY"},
+    Named{Gamepad::LeftTrigger.code, "LeftTrigger"},
+    Named{Gamepad::RightTrigger.code, "RightTrigger"},
+};
 
 struct DeviceNames
 {
@@ -161,7 +174,8 @@ DeviceGroup GroupOf(Device device)
 bool IsTwoWay(InputCode input)
 {
 	return input.device == Device::JoystickAxis || input.device == Device::MouseAxis ||
-	       (input.device == Device::GamepadAxis && input.code < kFirstTrigger);
+	       (input.device == Device::GamepadAxis && input != Gamepad::LeftTrigger &&
+	        input != Gamepad::RightTrigger);
 }
 
 

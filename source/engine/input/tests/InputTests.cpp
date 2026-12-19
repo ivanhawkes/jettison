@@ -132,6 +132,41 @@ TEST_CASE("Input: a button's edges come from one poll to the next, and a tap ins
 }
 
 
+TEST_CASE("Input: a button's bindings are each pressed or not, and never added up")
+{
+	const InputCode left{Device::GamepadAxis, 4};
+	const InputCode right{Device::GamepadAxis, 5};
+	InputSystem input;
+	const ActionId fire = input.DefineAction("fire", ActionType::Button);
+	input.DefineContext("flight");
+	for (const InputCode code : {left, right, LeftY, Keys::Space})
+		input.Bind("flight", fire, {code});
+	input.PushContext("flight");
+	const auto axis = [&](InputCode code, float reading)
+	{
+		input.SetAxis(code, reading);
+		input.Poll();
+		return input.IsPressed(fire);
+	};
+
+	// Two light pulls are no press, and two whole ones are one.
+	CHECK_FALSE(axis(left, 0.3f));
+	CHECK_FALSE(axis(right, 0.3f));
+	CHECK(input.Axis(fire) == 0.0f);
+	CHECK(axis(left, 1.0f));
+	CHECK(axis(right, 1.0f));
+	CHECK(input.Axis(fire) == 1.0f);
+	(void)axis(left, 0.0f);
+	(void)axis(right, 0.0f);
+
+	// A stick pushed the way that is not bound neither presses nor cancels a key held.
+	CHECK_FALSE(axis(LeftY, -1.0f));
+	input.SetButton(Keys::Space, true);
+	input.Poll();
+	CHECK(input.IsPressed(fire));
+}
+
+
 TEST_CASE("Input: an axis sums its bindings, with a dead zone, and is clamped")
 {
 	Fixture fixture;
@@ -503,6 +538,8 @@ TEST_CASE("Input: the device last used changes at a press or a deliberate moveme
 	const InputCode pad{Device::GamepadButton, 0};
 	const InputCode mouse{Device::MouseButton, 0};
 	const InputCode lever = Joysticks::Axis(0, 2);
+	input.Bind("map", fixture.close, {pad});
+	input.Bind("map", fixture.pan, {lever});
 	const auto axis = [&input](InputCode code, float reading)
 	{
 		input.SetAxis(code, reading);
@@ -563,6 +600,66 @@ TEST_CASE("Input: the device last used changes at a press or a deliberate moveme
 	config.Set("input.flight.fire", std::string{"Key.F"});
 	input.LoadBindings(config);
 	CHECK(input.Revision() > set);
+}
+
+
+TEST_CASE("Input: a device taken up the poll after another is noticed, and one let go is not")
+{
+	Fixture fixture;
+	InputSystem &input = fixture.input;
+	input.SetAxis(LeftY, 0.0f);
+	input.SetButton(Keys::Space, false);
+	input.Poll();
+	input.SetAxis(LeftY, 1.0f);
+	input.Poll();
+	CHECK(input.LastUsed() == DeviceGroup::Gamepad);
+	input.SetButton(Keys::Space, true);
+	input.Poll();
+	CHECK(input.LastUsed() == DeviceGroup::KeyboardMouse);
+	input.SetAxis(LeftY, 0.0f);
+	input.Poll();
+	CHECK(input.LastUsed() == DeviceGroup::KeyboardMouse);
+}
+
+
+TEST_CASE("Input: an input no action is on any more is neither fed nor a use of its device")
+{
+	Fixture fixture;
+	InputSystem &input = fixture.input;
+	const auto isBound = [&input](InputCode code)
+	{ return std::ranges::binary_search(input.BoundInputs(), code); };
+	const auto use = [&input](InputCode code)
+	{
+		for (const bool down : {false, true, false})
+		{
+			input.SetButton(code, down);
+			input.Poll();
+		}
+		return input.LastUsed();
+	};
+	const auto usePad = [&input]
+	{
+		for (const float reading : {0.0f, 1.0f, 0.0f})
+		{
+			input.SetAxis(LeftY, reading);
+			input.Poll();
+		}
+		return input.LastUsed();
+	};
+
+	input.Rebind("flight", fixture.fire, {{Keys::Enter}});
+	CHECK_FALSE(isBound(Keys::Space));
+	CHECK(isBound(Keys::Enter));
+	REQUIRE(usePad() == DeviceGroup::Gamepad);
+	CHECK(use(Keys::Space) == DeviceGroup::Gamepad);
+	CHECK(use(Keys::Enter) == DeviceGroup::KeyboardMouse);
+
+	input.Rebind("flight", fixture.fire, {});
+	CHECK_FALSE(isBound(Keys::Enter));
+	input.ResetBindings("flight", fixture.fire);
+	CHECK(isBound(Keys::Space));
+	REQUIRE(usePad() == DeviceGroup::Gamepad);
+	CHECK(use(Keys::Space) == DeviceGroup::KeyboardMouse);
 }
 
 

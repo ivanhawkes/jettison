@@ -121,8 +121,27 @@ static_assert(
 static_assert(
     Input::Keys::Character('w').code == GLFW_KEY_W && Input::Keys::Character('7').code == GLFW_KEY_7);
 static_assert(GLFW_MOUSE_BUTTON_LEFT == 0 && GLFW_MOUSE_BUTTON_MIDDLE == 2);
-static_assert(GLFW_GAMEPAD_BUTTON_A == 0 && GLFW_GAMEPAD_BUTTON_DPAD_LEFT == 14);
-static_assert(GLFW_GAMEPAD_AXIS_LEFT_Y == 1 && GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER == 5);
+static_assert(Input::Gamepad::A.code == GLFW_GAMEPAD_BUTTON_A);
+static_assert(Input::Gamepad::B.code == GLFW_GAMEPAD_BUTTON_B);
+static_assert(Input::Gamepad::X.code == GLFW_GAMEPAD_BUTTON_X);
+static_assert(Input::Gamepad::Y.code == GLFW_GAMEPAD_BUTTON_Y);
+static_assert(Input::Gamepad::LeftBumper.code == GLFW_GAMEPAD_BUTTON_LEFT_BUMPER);
+static_assert(Input::Gamepad::RightBumper.code == GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER);
+static_assert(Input::Gamepad::Back.code == GLFW_GAMEPAD_BUTTON_BACK);
+static_assert(Input::Gamepad::Start.code == GLFW_GAMEPAD_BUTTON_START);
+static_assert(Input::Gamepad::Guide.code == GLFW_GAMEPAD_BUTTON_GUIDE);
+static_assert(Input::Gamepad::LeftThumb.code == GLFW_GAMEPAD_BUTTON_LEFT_THUMB);
+static_assert(Input::Gamepad::RightThumb.code == GLFW_GAMEPAD_BUTTON_RIGHT_THUMB);
+static_assert(Input::Gamepad::DpadUp.code == GLFW_GAMEPAD_BUTTON_DPAD_UP);
+static_assert(Input::Gamepad::DpadRight.code == GLFW_GAMEPAD_BUTTON_DPAD_RIGHT);
+static_assert(Input::Gamepad::DpadDown.code == GLFW_GAMEPAD_BUTTON_DPAD_DOWN);
+static_assert(Input::Gamepad::DpadLeft.code == GLFW_GAMEPAD_BUTTON_DPAD_LEFT);
+static_assert(Input::Gamepad::LeftX.code == GLFW_GAMEPAD_AXIS_LEFT_X);
+static_assert(Input::Gamepad::LeftY.code == GLFW_GAMEPAD_AXIS_LEFT_Y);
+static_assert(Input::Gamepad::RightX.code == GLFW_GAMEPAD_AXIS_RIGHT_X);
+static_assert(Input::Gamepad::RightY.code == GLFW_GAMEPAD_AXIS_RIGHT_Y);
+static_assert(Input::Gamepad::LeftTrigger.code == GLFW_GAMEPAD_AXIS_LEFT_TRIGGER);
+static_assert(Input::Gamepad::RightTrigger.code == GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER);
 static_assert(GLFW_JOYSTICK_1 == 0 && GLFW_JOYSTICK_LAST + 1 == Input::kJoystickCount);
 
 

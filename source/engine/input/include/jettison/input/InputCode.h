@@ -140,6 +140,32 @@ constexpr InputCode Character(char character)
 }
 } // namespace Keys
 
+// The gamepad's buttons and axes, named as GLFW's mapping names them, an Xbox pad's letters.
+namespace Gamepad
+{
+inline constexpr InputCode A{Device::GamepadButton, 0};
+inline constexpr InputCode B{Device::GamepadButton, 1};
+inline constexpr InputCode X{Device::GamepadButton, 2};
+inline constexpr InputCode Y{Device::GamepadButton, 3};
+inline constexpr InputCode LeftBumper{Device::GamepadButton, 4};
+inline constexpr InputCode RightBumper{Device::GamepadButton, 5};
+inline constexpr InputCode Back{Device::GamepadButton, 6};
+inline constexpr InputCode Start{Device::GamepadButton, 7};
+inline constexpr InputCode Guide{Device::GamepadButton, 8};
+inline constexpr InputCode LeftThumb{Device::GamepadButton, 9};
+inline constexpr InputCode RightThumb{Device::GamepadButton, 10};
+inline constexpr InputCode DpadUp{Device::GamepadButton, 11};
+inline constexpr InputCode DpadRight{Device::GamepadButton, 12};
+inline constexpr InputCode DpadDown{Device::GamepadButton, 13};
+inline constexpr InputCode DpadLeft{Device::GamepadButton, 14};
+inline constexpr InputCode LeftX{Device::GamepadAxis, 0};
+inline constexpr InputCode LeftY{Device::GamepadAxis, 1};
+inline constexpr InputCode RightX{Device::GamepadAxis, 2};
+inline constexpr InputCode RightY{Device::GamepadAxis, 3};
+inline constexpr InputCode LeftTrigger{Device::GamepadAxis, 4};
+inline constexpr InputCode RightTrigger{Device::GamepadAxis, 5};
+} // namespace Gamepad
+
 // An input as text, for settings files: "Key.W", "Key.Escape", "Mouse.Left", "MouseAxis.X",
 // "Gamepad.A", "GamepadAxis.LeftY", "Joystick1.Axis2", "Joystick2.Button14". A code with no name is
 // written by number, "Key.#161", and read back the same way. Joysticks are numbered from 1 in text,

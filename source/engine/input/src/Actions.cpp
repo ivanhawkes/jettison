@@ -17,9 +17,12 @@ namespace
 {
 const std::vector<Binding> kNoBindings;
 
-// How far an axis must read, and have moved, to be heard, of its travel from the centre: clear of the
-// 0.5 a button action is pressed at, so an axis trembling there as it is heard gives no press edge.
+// How far an axis must read, and have moved, to be heard, of its travel from the centre: clear of
+// kPressedAt, so an axis trembling there as it is heard gives no press edge.
 constexpr float kHeardTravel = 0.6f;
+
+// What an action must read to be pressed, and for a button action one binding of it.
+constexpr float kPressedAt = 0.5f;
 
 
 // A context's or action's name is a segment of its bindings' settings key (Key).
@@ -257,11 +260,7 @@ std::vector<InputCode> InputSystem::BoundInputs() const
 	for (const Context &context : m_contexts)
 	{
 		for (const auto &[action, bound] : context.bindings)
-		{
-			AddInputs(inputs, bound.defaults);
-			if (bound.chosen)
-				AddInputs(inputs, *bound.chosen);
-		}
+			AddInputs(inputs, Effective(bound));
 	}
 	SortUnique(inputs);
 	return inputs;
@@ -342,7 +341,7 @@ template <typename Predicate> std::optional<HeardInput> InputSystem::Moved(Predi
 	{
 		const float level = raw.Level();
 		const float moved = std::abs(level - raw.rest.value_or(level));
-		if (takes(input) && std::abs(level) > kHeardTravel && moved > furthest)
+		if (std::abs(level) > kHeardTravel && moved > furthest && takes(input))
 		{
 			furthest = moved;
 			found = HeardInput{input, level > 0.0f ? 1 : -1};
@@ -367,15 +366,22 @@ void InputSystem::Hear()
 
 void InputSystem::NoteDevice()
 {
-	const std::optional<HeardInput> used =
-	    Moved([this](InputCode input) { return GroupOf(input.device) != m_lastUsed; });
+	// Only of the inputs bound: a source feeds the rest too while listening.
+	const std::optional<HeardInput> used = Moved(
+	    [this](InputCode input)
+	    {
+		    return GroupOf(input.device) != m_lastUsed &&
+		           std::ranges::binary_search(BoundInputs(), input);
+	    });
 	if (!used)
 		return;
 	m_lastUsed = GroupOf(used->input.device);
 	++m_revision;
 
-	// What is held on the device put down is not a use of it as it is let go.
-	DevicesChanged();
+	// What is held on the device put down is not a use of it as it is let go. Taken now rather than at
+	// the next poll, whose own press would be taken for where its input rests.
+	for (auto &[input, raw] : m_raw)
+		raw.rest = raw.Level();
 }
 
 
@@ -433,7 +439,11 @@ void InputSystem::ReadActions()
 				float reading = Read(binding.input, binding.deadZone);
 				if (binding.negative)
 					reading -= Read(*binding.negative, binding.deadZone);
-				action.value[binding.component] += reading * binding.scale;
+				reading *= binding.scale;
+				if (action.type != ActionType::Button)
+					action.value[binding.component] += reading;
+				else if (reading >= kPressedAt)
+					action.value.x = 1.0f;
 			}
 		}
 		claimed.insert(claimed.end(), claims.begin(), claims.end());
@@ -446,8 +456,7 @@ void InputSystem::ReadActions()
 	{
 		if (action.type == ActionType::Axis)
 			action.value.x = std::clamp(action.value.x, -1.0f, 1.0f);
-		action.pressed = action.type == ActionType::Button ? std::abs(action.value.x) >= 0.5f
-		                                                   : glm::length(action.value) >= 0.5f;
+		action.pressed = glm::length(action.value) >= kPressedAt;
 	}
 
 	// A key held through a change of context, or through listening, is not a press where it lands;

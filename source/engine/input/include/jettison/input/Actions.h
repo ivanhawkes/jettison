@@ -97,7 +97,7 @@ class InputSystem
 
 	// The device the player last used, the keyboard's until another is: one pressed, or an axis moved
 	// as far as listening hears one, so a stick that drifts or a throttle left forward is not used, and
-	// neither is the mouse by moving. Of the inputs bound, as those are all the source feeds.
+	// neither is the mouse by moving. Of the inputs bound (BoundInputs), those fed for listening aside.
 	DeviceGroup LastUsed() const
 	{
 		return m_lastUsed;
@@ -149,7 +149,8 @@ class InputSystem
 	// What the last poll heard, which ended the listening; nothing once taken.
 	std::optional<HeardInput> TakeHeard();
 
-	// Every input any context binds, sorted, for a source that polls rather than listens.
+	// Every input an action is on in any context, sorted, for a source that polls rather than listens:
+	// not a default that an override has replaced.
 	std::vector<InputCode> BoundInputs() const;
 
 	// Every input the overrides bind, sorted: the ones the player chose.
