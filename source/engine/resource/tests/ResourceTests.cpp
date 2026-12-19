@@ -961,3 +961,71 @@ TEST_CASE("Resource: a text loader makes the value from the file's text and its 
 	REQUIRE(manager.TryGet(handle) != nullptr);
 	CHECK(manager.TryGet(handle)->contents == "hello from greeting.txt");
 }
+
+
+TEST_CASE("Resource: a type made from one with a finish or a retire is refused, however registered")
+{
+	// The worker may be reading the source's value as either runs.
+	const Scratch scratch;
+	scratch.Put("base/greeting.txt", "hello");
+	Jobs::IoWorker worker;
+	const auto lengthLoader = []
+	{
+		return Resource::DerivedLoader<Length, Text>{
+		    [](const Text &source, std::string_view)
+		    { return std::make_unique<Length>(Length{source.contents.size()}); },
+		    {},
+		    {}};
+	};
+	for (const bool finishes : {true, false})
+		for (const bool sourceFirst : {true, false})
+		{
+			CAPTURE(finishes);
+			CAPTURE(sourceFirst);
+			Resource::ResourceManager manager{scratch.Files(), worker, NoHotReload()};
+			Resource::Loader<Text> text = TextLoader();
+			if (finishes)
+				text.finish = [](Text &, std::string_view) {};
+			else
+				text.retire = [](Text &) {};
+			if (!sourceFirst)
+				manager.RegisterLoader(lengthLoader());
+			manager.RegisterLoader(text);
+			if (sourceFirst)
+				manager.RegisterLoader(lengthLoader());
+			CHECK_THROWS_WITH_AS(
+			    (void)manager.Load<Length>("greeting.txt"), doctest::Contains("finish or a retire"),
+			    std::logic_error);
+			CHECK(manager.Loading() == 0);
+
+			// On its own the source may have both, unless it is kept only to make others.
+			manager.Release(manager.Load<Text>("greeting.txt"));
+			Resource::ResourceManager unkept{scratch.Files(), worker, NoHotReload()};
+			text.keep = false;
+			CHECK_THROWS_AS(unkept.RegisterLoader(text), std::logic_error);
+		}
+}
+
+
+TEST_CASE("Resource: a late read that a reload overtakes is dropped before it is published")
+{
+	const Scratch scratch;
+	scratch.Put("base/greeting.txt", "hello");
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{scratch.Files(), worker, {.hotReload = true, .pollInterval = {}}};
+	RegisterMadeFromText(manager, std::make_shared<std::atomic<int>>(0), false);
+	const auto length = manager.Load<Length>("greeting.txt");
+	Settle(worker, manager);
+
+	// Its own read is done and waits for the main thread as the changed file starts the source's.
+	const auto shout = manager.Load<Shout>("greeting.txt");
+	worker.WaitIdle();
+	scratch.Put("base/greeting.txt", "hello there");
+	manager.CheckForChanges();
+	Settle(worker, manager);
+	CHECK(manager.TryGet(shout)->contents == "HELLO THERE");
+	CHECK(manager.RevisionOf(shout) == 1);
+	CHECK(manager.RevisionOf(length) == 2);
+	manager.Release(shout);
+	manager.Release(length);
+}

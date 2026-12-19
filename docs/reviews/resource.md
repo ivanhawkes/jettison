@@ -9,6 +9,8 @@ sources of derived resources to values that need no main-thread callbacks, as th
 
 ### 4. [bug] [medium] Releasing a derived handle can retire its source while the worker reads it
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/resource/src/ResourceManager.cpp:174-193,287-299` (`StartDerive`, `Supply`)
   and `:524-545` (`ReleaseRaw`), `source/engine/resource/include/jettison/resource/ResourceManager.h:45-56,77`
   (`Loader::retire`, `keep` and `DerivedLoader::derive`).
@@ -30,6 +32,8 @@ sources of derived resources to values that need no main-thread callbacks, as th
 - **Effort:** small, in loader validation, the public contract and resource tests.
 
 ### 5. [tests] [medium] The suite misses an extra revision when a reload overtakes a late read
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/resource/src/ResourceManager.cpp:275-278,313-315,331-335`
   (`TakeDependents`, `IsCurrent`, `Finish`) and `source/engine/resource/tests/ResourceTests.cpp:651-679`

@@ -427,6 +427,10 @@ void ResourceManager::ThrowNoDecode(std::type_index type)
 
 void ResourceManager::RegisterRaw(std::type_index type, RawLoader loader)
 {
+	if (!loader.keep && (loader.finish || loader.retire))
+		throw std::logic_error{std::format(
+		    "Resource: '{}' is not kept, so its loader may not have a finish or a retire",
+		    type.name())};
 	const auto [pool, added] = m_pState->pools.try_emplace(type);
 	if (!added)
 		throw std::logic_error{
@@ -457,10 +461,18 @@ ResourceManager::RawHandle ResourceManager::LoadRaw(std::type_index type, std::s
 		return {found->second, slot.generation};
 	}
 	const std::optional<std::type_index> source = pool.loader->source;
-	if (source && m_pState->PoolFor(*source).loader->source)
-		throw std::logic_error{std::format(
-		    "Resource: '{}' is made from '{}', which is made from another type rather than read",
-		    type.name(), source->name())};
+	if (source)
+	{
+		const RawLoader &sourceLoader = *m_pState->PoolFor(*source).loader;
+		if (sourceLoader.source)
+			throw std::logic_error{std::format(
+			    "Resource: '{}' is made from '{}', which is made from another type rather than read",
+			    type.name(), source->name())};
+		if (sourceLoader.finish || sourceLoader.retire)
+			throw std::logic_error{std::format(
+			    "Resource: '{}' is made from '{}', whose loader has a finish or a retire", type.name(),
+			    source->name())};
+	}
 
 	std::uint32_t index = 0;
 	if (pool.free.empty())
