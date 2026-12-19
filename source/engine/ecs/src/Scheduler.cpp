@@ -184,6 +184,8 @@ std::vector<std::size_t> Scheduler::Sort(TickPhase phase) const
 
 void Scheduler::Validate() const
 {
+	if (m_validated)
+		return;
 	for (const SystemDescription &system : m_systems)
 	{
 		for (const auto &[names, relation] :
@@ -204,8 +206,7 @@ void Scheduler::Validate() const
 
 void Scheduler::Run(TickPhase phase, entt::registry &registry, double deltaTime) const
 {
-	if (!m_validated)
-		Validate();
+	Validate();
 	if (m_order.empty())
 		return;
 	for (const std::size_t index : m_order[Index(phase)])

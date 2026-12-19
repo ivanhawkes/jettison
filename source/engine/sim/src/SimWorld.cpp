@@ -253,7 +253,9 @@ WorldService *SimWorld::FindService(std::string_view name)
 
 void SimWorld::Step()
 {
-	// Checked before any is applied, so a step either applies all its commands or none.
+	// The systems' order and the commands are checked before any command is applied, so a step either
+	// applies all its commands or none.
+	m_scheduler.Validate();
 	for (const entt::meta_any &command : m_commands.Pending())
 	{
 		if (!m_applies.contains(command.type().info().hash()))

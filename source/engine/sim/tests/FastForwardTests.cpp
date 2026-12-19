@@ -187,11 +187,22 @@ TEST_CASE("Sim: a system without a quiet has every step run")
 TEST_CASE("Sim: a fast-forward throws for a system ordered after one never registered, as a step does")
 {
 	Sim::SimWorld world{kStep, 3};
-	Populate(world, {});
+	Populate(world, {5000});
+	const entt::entity alarm = world.Registry().view<Alarm>().front();
 	world.RegisterSystem(
 	    {"orphan", Ecs::TickPhase::Simulation, {}, {"missing"}, [](entt::registry &, double) {}},
 	    {.next = [](const Sim::SimWorld &) { return std::numeric_limits<std::uint64_t>::max(); }});
 	CHECK_THROWS_AS(world.FastForward(100), std::logic_error);
 	CHECK(world.Clock().Step() == 0);
+
+	// Before any command is applied, so the step can be run again once the system is there.
+	world.Commands().Push(Silence{alarm});
 	CHECK_THROWS_AS(world.Step(), std::logic_error);
+	CHECK_FALSE(world.Registry().get<Alarm>(alarm).rung);
+	CHECK(world.Commands().Pending().size() == 1);
+	world.RegisterSystem(
+	    {"missing", Ecs::TickPhase::Simulation, {}, {}, [](entt::registry &, double) {}});
+	world.Step();
+	CHECK(world.Registry().get<Alarm>(alarm).rung);
+	CHECK(world.Clock().Step() == 1);
 }

@@ -31,7 +31,8 @@ inline constexpr std::array kTickPhases{TickPhase::Input,        TickPhase::Comm
 // What a system touches, declared up front, by component type: Access::Of<Reads...>() with
 // .Writing<Writes...>(). It does not change the order systems run in today; it is what the job
 // system (deferred, docs/architecture.md, "Threading") will read to run systems in parallel, and
-// what Scheduler::Ambiguities reports on now. A default Access, {}, is a system that declared
+// what Scheduler::Ambiguities reports on now. A const component is the component, as it is in a view.
+// A default Access, {}, is a system that declared
 // nothing: it may touch anything, so it conflicts with every system; Access::Of<>() is one that
 // touches no component.
 struct Access
@@ -42,12 +43,12 @@ struct Access
 
 	template <typename... Components> static Access Of()
 	{
-		return {{entt::type_hash<Components>::value()...}, {}, true};
+		return {{entt::type_id<Components>().hash()...}, {}, true};
 	}
 
 	template <typename... Components> Access Writing() &&
 	{
-		(writes.push_back(entt::type_hash<Components>::value()), ...);
+		(writes.push_back(entt::type_id<Components>().hash()), ...);
 		return std::move(*this);
 	}
 
@@ -83,8 +84,9 @@ struct SystemDescription
 // A system's after or before may name one registered later. Register throws std::logic_error for a
 // system with no name or no run, a name already registered, an after or a before naming a system in
 // another phase, and a cycle, as soon as the system that closes it is registered. Validate() throws
-// for an after or a before that names no system at all; Run calls it the first time it runs, but
-// the app calls it after registration so the error comes at start-up.
+// for an after or a before that names no system at all, and once it has passed returns at once until a
+// system is registered; Run calls it, but the app calls it after registration so the error comes at
+// start-up.
 class Scheduler
 {
   public:

@@ -227,6 +227,28 @@ TEST_CASE("Ecs: access conflicts that no constraint orders are reported, in run 
 }
 
 
+TEST_CASE("Ecs: a const component is the component it is in a view, read or written")
+{
+	struct Position
+	{
+	};
+	const auto nothing = [](entt::registry &, double) {};
+	for (const bool readerFirst : {false, true})
+	{
+		CAPTURE(readerFirst);
+		Scheduler scheduler;
+		SystemDescription reader{
+		    "reader", TickPhase::Simulation, Access::Of<const Position>(), {}, nothing};
+		SystemDescription writer{
+		    "writer", TickPhase::Simulation, Access::Of<>().Writing<Position>(), {}, nothing};
+		scheduler.Register(readerFirst ? reader : writer);
+		scheduler.Register(readerFirst ? writer : reader);
+		CHECK(scheduler.Ambiguities(TickPhase::Simulation).size() == 1);
+	}
+	CHECK_FALSE(Access::Of<const Position>().ConflictsWith(Access::Of<Position>()));
+}
+
+
 TEST_CASE("Ecs: a system that declares no access conflicts with every system, one that touches nothing")
 {
 	std::vector<std::string> log;

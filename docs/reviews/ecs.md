@@ -9,6 +9,8 @@ give a component the same identity in access declarations as it has in an EnTT v
 
 ### 6. [bug] [medium] A const reader can escape conflict detection with a writer
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/ecs/include/jettison/ecs/Scheduler.h:43-51`, `Access::Of` and `Writing`,
   and `source/engine/ecs/src/Scheduler.cpp:100-103,266`, `ConflictsWith` and `Ambiguities`.
 - **Now:** A reader declaring `Access::Of<const Position>()` to match its `view<const Position>()`
@@ -26,6 +28,8 @@ give a component the same identity in access declarations as it has in an EnTT v
 - **Effort:** small, in the header and ECS suite.
 
 ### 7. [resilience] [medium] A missing system can be detected only after queued commands take effect
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/ecs/src/Scheduler.cpp:147,185-209`, `Register`, `Validate` and `Run`,
   and `source/engine/sim/src/SimWorld.cpp:254-273`, `SimWorld::Step`.
