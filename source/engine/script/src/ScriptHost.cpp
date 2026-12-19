@@ -1233,15 +1233,19 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 	else
 		for (const TypeLayout *pLayout : used)
 		{
+			// Each file the module was made of has its own line for the type.
+			const std::string expected = LayoutLine(*pLayout);
 			bool named = false;
-			bool same = false;
+			bool differs = false;
 			for (const auto line : std::views::split(*sections.layouts, '\n'))
 			{
 				const std::string_view text{line.begin(), line.end()};
-				named = named || text.starts_with(pLayout->name + ' ');
-				same = same || text == LayoutLine(*pLayout);
+				if (!text.starts_with(pLayout->name + ' '))
+					continue;
+				named = true;
+				differs = differs || text != expected;
 			}
-			if (!same)
+			if (!named || differs)
 				throw fail(
 				    std::format(
 				        "its module '{}' was built against {} '{}': rebuild it against this build's "
@@ -1310,7 +1314,13 @@ std::size_t ScriptHost::ReloadChanged()
 	m_fileSystem.Refresh();
 
 	// Gathered first, since loading a script again replaces its entry.
-	std::vector<std::pair<std::string, ScriptDefinition>> changed;
+	struct Changed
+	{
+		std::string name;
+		ScriptDefinition definition;
+		std::optional<Vfs::FileInfo> info;
+	};
+	std::vector<Changed> changed;
 	for (const auto &[name, pScript] : m_pImpl->scripts)
 	{
 		const std::optional<Vfs::FileInfo> info = m_fileSystem.Stamp(pScript->definition.module);
@@ -1318,10 +1328,10 @@ std::size_t ScriptHost::ReloadChanged()
 		// A module gone, as much as one that would not load, is tried again only once it changes.
 		if (info == pScript->moduleInfo || (pScript->refused && info == pScript->refusedInfo))
 			continue;
-		changed.emplace_back(name, pScript->definition);
+		changed.push_back({name, pScript->definition, info});
 	}
 	std::size_t reloaded = 0;
-	for (const auto &[name, definition] : changed)
+	for (const auto &[name, definition, info] : changed)
 	{
 		try
 		{
@@ -1335,7 +1345,9 @@ std::size_t ScriptHost::ReloadChanged()
 		{
 			Script &kept = *m_pImpl->scripts.find(name)->second;
 			kept.refused = true;
-			kept.refusedInfo = m_fileSystem.Stamp(definition.module);
+
+			// As it was before it was read: a build that finished since is tried at the next reload.
+			kept.refusedInfo = info;
 			Core::Log(
 			    Core::Severity::Warning, kScript, "{}; the script loaded before it is kept",
 			    error.what());

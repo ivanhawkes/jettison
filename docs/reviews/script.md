@@ -10,6 +10,8 @@ reads the wrong field and sends a command with the wrong value.
 
 ### 7. [bug] [high] A C module built with two binding versions can silently misread an event
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/script/src/Bindings.cpp:930-941` (`Header`),
   `source/engine/script/src/ScriptHost.cpp:938-940,1233-1244` (`ReadSections`, `ScriptHost::Load`)
   and `source/CMakeLists.txt:181-201` (`jettison_add_script`).
@@ -28,6 +30,8 @@ reads the wrong field and sends a command with the wrong value.
 
 ### 8. [bug] [medium] Array sizing can refuse an event that fits in the handler heap
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/script/src/Bindings.cpp:145-150,215-225,448-467` (`Extra`, `Writer::Value`,
   `SizeOf` and `Write`) and `source/engine/script/src/ScriptHost.cpp:1380-1392` (`Dispatch`).
 - **Now:** The writer aligns the array once and packs its elements at their declared stride.
@@ -43,6 +47,8 @@ reads the wrong field and sends a command with the wrong value.
 - **Effort:** small, in the binding size calculation and tests.
 
 ### 9. [bug] [medium] A failed reload can mark the next good build as refused
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/script/src/ScriptHost.cpp:1159-1160,1315-1327,1333-1338`
   (`ScriptHost::Load` and `ReloadChanged`).

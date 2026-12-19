@@ -145,8 +145,10 @@ std::uint64_t Extra(const ValueLayout &value, const void *pValue)
 			// The elements' block at its alignment, then what each element points at.
 			std::uint64_t extra =
 			    value.element->align - 1 + std::uint64_t{elements.size()} * value.element->size;
-			for (const entt::meta_any element : elements)
-				extra += Extra(*value.element, ObjectOf(element)) + value.element->align;
+			const ValueKind kind = value.element->kind;
+			if (kind == ValueKind::String || kind == ValueKind::Struct || kind == ValueKind::Array)
+				for (const entt::meta_any element : elements)
+					extra += Extra(*value.element, ObjectOf(element));
 			return extra;
 		}
 		default: return 0;

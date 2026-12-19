@@ -463,6 +463,51 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Script: a module whose files were built against different layouts of a type is refused")
+{
+	const std::filesystem::path scratch =
+	    std::filesystem::path{JETTISON_SCRIPT_TEST_OUTPUT} / "mixed-layout-scripts";
+	std::filesystem::remove_all(scratch);
+	std::filesystem::create_directories(scratch);
+	const std::string bytes =
+	    Core::ReadTextFile(std::filesystem::path{JETTISON_SCRIPT_TEST_MODULES} / kEventModules[0]);
+	const std::string_view name = "jettison_layouts";
+	const std::size_t entry = bytes.find("Test.Ping ", bytes.find(name));
+	REQUIRE(entry != std::string::npos);
+	const std::string same = bytes.substr(entry, bytes.find('\n', entry) + 1 - entry);
+	std::string different = same;
+	char &digit = different[std::string_view{"Test.Ping "}.size()];
+	digit = digit == '0' ? '1' : '0';
+
+	// Another file's table, as a section of its own: its id, its size, its name and its line.
+	const auto section = [&](const std::string &line)
+	{
+		return std::string{
+		           '\0', static_cast<char>(1 + name.size() + line.size()),
+		           static_cast<char>(name.size())} +
+		       std::string{name} + line;
+	};
+	constexpr std::size_t kModuleHeader = 8;
+	const auto loads = [&](const std::string &module)
+	{
+		std::ofstream{scratch / "mixed.wasm", std::ios::binary} << module;
+		World world;
+		Vfs::FileSystem files;
+		files.AddMount({"scratch", scratch, false});
+		Script::ScriptHost host{files};
+		host.SendCommandsTo(world.world, kScripts);
+		host.Load("events", Events("mixed.wasm"));
+	};
+	CHECK_NOTHROW(loads(bytes + section(same)));
+	CHECK_THROWS_WITH_AS(
+	    loads(bytes + section(different)),
+	    doctest::Contains("was built against another layout of 'Test.Ping'"), Script::ScriptError);
+	CHECK_THROWS_WITH_AS(
+	    loads(std::string{bytes}.insert(kModuleHeader, section(different))),
+	    doctest::Contains("was built against another layout of 'Test.Ping'"), Script::ScriptError);
+}
+
+
 TEST_CASE("Script: a definition is refused for what does not fit it")
 {
 	World world;
@@ -726,6 +771,26 @@ TEST_CASE("Script: an event is copied in for its handler, which sends a command 
 }
 
 
+TEST_CASE("Script: an event with an array of most of the heap reaches its handler")
+{
+	for (const char *module : kEventModules)
+	{
+		CAPTURE(module);
+		World world;
+		const Vfs::FileSystem files = Modules();
+		Script::ScriptHost host{files};
+		host.SendCommandsTo(world.world, kScripts);
+		host.Load("events", Events(module));
+		Ping ping;
+		ping.numbers.assign(9000, 1);
+		host.Dispatch(Sim::SimEvent{1, entt::meta_any{ping}});
+		const std::vector<Pong> sent = Queued(world.world);
+		REQUIRE(sent.size() == 1);
+		CHECK(sent[0].total == 9000);
+	}
+}
+
+
 // The suite's module for reading the world, in C and in Rust.
 constexpr std::array<const char *, 2> kReadModules{"reads.wasm", "reads_rs.wasm"};
 
@@ -843,6 +908,43 @@ TEST_CASE("Script: a script whose module changes is loaded again, and one that n
 	const Said quiet;
 	CHECK(host.ReloadChanged() == 0);
 	CHECK_FALSE(quiet.Contains("kept"));
+}
+
+
+TEST_CASE("Script: a module finished as a reload of it fails is loaded at the next")
+{
+	const std::filesystem::path scratch =
+	    std::filesystem::path{JETTISON_SCRIPT_TEST_OUTPUT} / "raced-scripts";
+	std::filesystem::remove_all(scratch);
+	std::filesystem::create_directories(scratch);
+	const std::filesystem::path modules{JETTISON_SCRIPT_TEST_MODULES};
+	const std::filesystem::path live = scratch / "live.wasm";
+	std::filesystem::copy_file(modules / kEventModules[0], live);
+	World world;
+	Vfs::FileSystem files;
+	files.AddMount({"scratch", scratch, false});
+	Script::ScriptHost host{files};
+	host.SendCommandsTo(world.world, kScripts);
+	host.Load("events", Events("live.wasm"));
+
+	// A module without its handler, nor its layouts, which the host warns of between reading it and
+	// refusing it: the good one is written there.
+	std::string bad = Core::ReadTextFile(live);
+	for (const std::string_view name : {"jettison_layouts", "on_ping"})
+		for (std::size_t at = bad.find(name); at != std::string::npos; at = bad.find(name, at))
+			bad[at] = 'z';
+	std::ofstream{live, std::ios::binary | std::ios::trunc} << bad;
+	const Core::LogCallbackId id = Core::AddLogCallback(
+	    [&](const Core::LogRecord &record)
+	    {
+		    if (record.message.find("carries no layouts") != std::string_view::npos)
+			    std::filesystem::copy_file(
+			        modules / kEventModules[1], live,
+			        std::filesystem::copy_options::overwrite_existing);
+	    });
+	CHECK(host.ReloadChanged() == 0);
+	Core::RemoveLogCallback(id);
+	CHECK(host.ReloadChanged() == 1);
 }
 
 
