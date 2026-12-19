@@ -794,6 +794,7 @@ class TreeCook
 		// registered before they start.
 		m_defaults = DefaultSettingsLayer();
 		Physics::RegisterTypes();
+		Geometry::RegisterMaterialTypes();
 
 		// A model goes first, since the files it references are not sources of their own, so the rest
 		// clash with the models' outputs and each other's once those are known.
