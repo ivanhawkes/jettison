@@ -65,6 +65,9 @@ inline constexpr int kPackLevel = 1;
 // Throws std::runtime_error when ENet cannot start; once per process, from any end's constructor.
 void StartEnet();
 
+// Whether a message with this body is no longer than limit, its kind counted.
+bool Fits(std::span<const std::byte> body, std::size_t limit);
+
 // Sealed. Null when the message would be longer than limit, or the keys have sealed all they may;
 // otherwise owned by the caller until sent.
 ENetPacket *MakePacket(

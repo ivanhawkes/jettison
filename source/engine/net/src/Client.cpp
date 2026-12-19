@@ -55,12 +55,17 @@ std::shared_ptr<Lookup> LookUp(const std::string &host, std::uint16_t port)
 	return pLookup;
 }
 
-using HeldPacket = std::unique_ptr<ENetPacket, decltype(&enet_packet_destroy)>;
+
+struct HeldMessage
+{
+	MessageKind kind{};
+	std::vector<std::byte> body;
+};
 
 // The simulated conditions' lines (ClientConfig::simulated), each way, indexed by channel.
 struct Lines
 {
-	std::array<DelayLine<HeldPacket>, kChannelCount> out;
+	std::array<DelayLine<HeldMessage>, kChannelCount> out;
 	std::array<DelayLine<ClientEvent>, kChannelCount> in;
 };
 
@@ -77,8 +82,8 @@ DelayLine<T> MakeLine(const SimulatedConditions &conditions, Channel channel, st
 Lines MakeLines(const SimulatedConditions &conditions)
 {
 	return {
-	    {MakeLine<HeldPacket>(conditions, Channel::Reliable, 0),
-	     MakeLine<HeldPacket>(conditions, Channel::Unreliable, 1)},
+	    {MakeLine<HeldMessage>(conditions, Channel::Reliable, 0),
+	     MakeLine<HeldMessage>(conditions, Channel::Unreliable, 1)},
 	    {MakeLine<ClientEvent>(conditions, Channel::Reliable, 2),
 	     MakeLine<ClientEvent>(conditions, Channel::Unreliable, 3)}};
 }
@@ -125,13 +130,22 @@ struct Client::Impl
 	std::optional<Lines> lines;
 
 
-	// What is held to be sent by the time given, sent.
+	bool SendNow(Channel channel, MessageKind kind, std::span<const std::byte> body)
+	{
+		ENetPacket *pPacket =
+		    Wire::MakePacket(*keys, channel, kind, body, config.limits.maxMessageBytes);
+		return pPacket != nullptr && Wire::SendPacket(pPeer, channel, pPacket, {&traffic});
+	}
+
+
+	// What is held to be sent by the time given, sent. Sealed only now: the acknowledgements, which are
+	// not held, go by the same counter, and the server closes a session whose counter goes back.
 	void SendHeld(std::int64_t by)
 	{
 		for (std::size_t index = 0; index < kChannelCount; ++index)
-			for (HeldPacket &pPacket : lines->out.at(index).Receive(by))
+			for (const HeldMessage &message : lines->out.at(index).Receive(by))
 				// One the peer no longer takes is lost, as on the line.
-				Wire::SendPacket(pPeer, static_cast<Channel>(index), pPacket.release(), {&traffic});
+				SendNow(static_cast<Channel>(index), message.kind, message.body);
 	}
 
 
@@ -297,11 +311,9 @@ struct Client::Impl
 		views.emplace_back(*sequence, std::vector<std::byte>{view.begin(), view.end()});
 		if (views.size() > Wire::kKeptViews)
 			views.pop_front();
-		ENetPacket *pAcknowledge = Wire::MakePacket(
-		    *keys, Channel::Unreliable, static_cast<MessageKind>(Wire::EngineKind::Acknowledge),
-		    Wire::AcknowledgeBody(*sequence), config.limits.maxMessageBytes);
-		if (pAcknowledge != nullptr)
-			Wire::SendPacket(pPeer, Channel::Unreliable, pAcknowledge, {&traffic});
+		SendNow(
+		    Channel::Unreliable, static_cast<MessageKind>(Wire::EngineKind::Acknowledge),
+		    Wire::AcknowledgeBody(*sequence));
 		events.push_back(
 		    {.type = ClientEvent::Type::Snapshot,
 		     .message =
@@ -469,21 +481,15 @@ bool Client::Send(Channel channel, MessageKind kind, std::span<const std::byte> 
 {
 	if (m_pImpl->state != Impl::State::Admitted || kind >= kFirstEngineKind)
 		return false;
-	// Sent as it is: the server expands nothing a client sends (Server.cpp's Take).
-	ENetPacket *pPacket =
-	    Wire::MakePacket(*m_pImpl->keys, channel, kind, body, m_pImpl->config.limits.maxMessageBytes);
-	if (pPacket == nullptr)
-		return false;
 
-	// Sealed as it is held, so its counter keeps its place in the order sent, and the server drops an
-	// unreliable one held past a newer one, as a late packet is dropped.
-	if (m_pImpl->lines)
-	{
-		m_pImpl->lines->out.at(static_cast<std::size_t>(channel))
-		    .Send(NowMilliseconds(), HeldPacket{pPacket, &enet_packet_destroy});
-		return true;
-	}
-	return Wire::SendPacket(m_pImpl->pPeer, channel, pPacket, {&m_pImpl->traffic});
+	// Sent as it is: the server expands nothing a client sends (Server.cpp's Take).
+	if (!m_pImpl->lines)
+		return m_pImpl->SendNow(channel, kind, body);
+	if (!Wire::Fits(body, m_pImpl->config.limits.maxMessageBytes))
+		return false;
+	m_pImpl->lines->out.at(static_cast<std::size_t>(channel))
+	    .Send(NowMilliseconds(), {kind, {body.begin(), body.end()}});
+	return true;
 }
 
 

@@ -10,6 +10,8 @@ an acknowledgement can overtake an input and the server closes a healthy connect
 
 ### 8. [bug] [medium] A snapshot can disconnect a client sending inputs under simulated latency
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/net/src/Client.cpp:129-135,300-304,473-485` (`SendHeld`, `View`, `Send`),
   `source/engine/net/src/Seal.cpp:167` (`Open`) and `source/engine/net/src/Server.cpp:248-249` (`Take`).
 - **Now:** The client seals an unreliable input before holding it. A snapshot acknowledgement goes
@@ -28,6 +30,8 @@ an acknowledgement can overtake an input and the server closes a healthy connect
 
 ### 9. [bug] [medium] A blocking server poll can admit a hello after the handshake deadline
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/net/src/Server.cpp:383-401` (`Server::Poll`) and
   `docs/networking.md:187` (`handshakeTimeout`).
 - **Now:** The server expires pending sessions once before waiting. It passes the entire wait to
@@ -42,6 +46,8 @@ an acknowledgement can overtake an input and the server closes a healthy connect
 - **Effort:** small, in the server poll loop and timing tests.
 
 ### 10. [docs] [medium] The networking guide's server example no longer compiles
+
+**Fixed 2026-12-20.**
 
 - **Where:** `docs/networking.md:317-329` (race verifier) and
   `source/engine/net/include/jettison/net/Server.h:79` (`Verifier`).

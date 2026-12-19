@@ -102,7 +102,8 @@ class Server
 
 	// Sends what is queued and takes in what has arrived, waiting up to wait for the first of it:
 	// handshakes, admissions, messages into their sessions' queues, closings. Returns what happened
-	// to sessions, in order. Never blocks longer than wait; zero does not block.
+	// to sessions, in order. Never blocks longer than wait, and less when a connection's time to say
+	// hello is up sooner; zero does not block.
 	std::vector<ServerEvent> Poll(std::chrono::milliseconds wait = std::chrono::milliseconds{0});
 
 	// The oldest message waiting from an admitted session, or nullopt.

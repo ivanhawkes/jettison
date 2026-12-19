@@ -250,9 +250,8 @@ each snapshot, either way, the latency give or take up to the jitter before it s
 the game, and loses an unreliable one at the rate; nothing on the wire changes, and the handshake and
 the engine's own messages, acknowledgements among them, are not held. Each channel keeps its promise:
 a reliable message is never lost and is held behind the one before it, and an unreliable one older
-than one already given is dropped (one the client sends is sealed as it is held, so the server's
-counter drops it). `Net::DelayLine` plays it, one a way and a channel, counted in the client's
-milliseconds; a test with no sockets plays its own line on one in steps, as the ground sample's
+than one already given is dropped. `Net::DelayLine` plays it, one a way and a channel, counted in the
+client's milliseconds; a test with no sockets plays its own line on one in steps, as the ground sample's
 prediction cases do ([prediction](simulation.md#prediction)). The net suite holds it to the latency,
 the loss rate and each channel's order.
 
@@ -315,7 +314,9 @@ config.versions = {kVersion};
 config.maxInbound = 2;
 config.secretKey = key.secretKey;
 Net::Server server{
-    config, [&](Net::SessionId session, std::span<const std::byte> credential)
+    config,
+    [&](Net::SessionId session,
+        std::span<const std::byte> credential) -> std::optional<Net::Reason>
     {
 	    const std::string token{
 	        reinterpret_cast<const char *>(credential.data()), credential.size()};
@@ -323,9 +324,9 @@ Net::Server server{
 		    if (Net::TokenMatches(token, digest))
 		    {
 			    actors[session] = piece;
-			    return true;
+			    return std::nullopt;
 		    }
-	    return false;
+	    return Net::Reason::BadCredential;
     }};
 ```
 

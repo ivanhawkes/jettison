@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <format>
@@ -563,6 +564,34 @@ TEST_CASE("simulated conditions hold a client's messages each way, lose unreliab
 }
 
 
+TEST_CASE(
+    "a message held under simulated conditions arrives though a snapshot is acknowledged meanwhile")
+{
+	Fixture fixture;
+	ClientConfig config = fixture.Config();
+	config.simulated = SimulatedConditions{.latency = 50ms, .jitter = 0ms, .loss = 0.0, .seed = 1};
+	Client client{config};
+	fixture.Until([&] { return client.Admitted(); }, {&client});
+	const SessionId session = fixture.pServer->Sessions().front();
+
+	// Held when the acknowledgement, which is not, goes out on the same channel.
+	CHECK(client.Send(Channel::Unreliable, 1, Bytes("input")));
+	fixture.pServer->SendSnapshots(1, [](SessionId) { return Bytes("view"); });
+	std::optional<Message> message;
+	fixture.Until(
+	    [&]
+	    {
+		    message = fixture.pServer->Receive(session);
+		    return message || client.Closed();
+	    },
+	    {&client});
+	REQUIRE(message);
+	CHECK(Text(message->body) == "input");
+	CHECK(fixture.pServer->Sessions().size() == 1);
+	CHECK_FALSE(client.Send(Channel::Unreliable, 1, std::vector<std::byte>(Limits{}.maxMessageBytes)));
+}
+
+
 TEST_CASE("traffic is counted as sealed, by channel, for each session, in all and at the client")
 {
 	Fixture fixture;
@@ -964,6 +993,54 @@ TEST_CASE("an address refused too often is refused at once until its refusals ag
 	std::this_thread::sleep_for(config.failedAttemptWindow);
 	Client again{fixture.Config()};
 	fixture.Until([&] { return again.Admitted(); }, {&again});
+}
+
+
+TEST_CASE("what arrives as the server waits is judged by the time it arrives, not when the wait began")
+{
+	ServerConfig config;
+	config.maxFailedAttempts = 1;
+	config.failedAttemptWindow = 200ms;
+	Fixture fixture{config};
+
+	// A server in one long wait, and a client that goes quiet for longer than the limit first.
+	const auto closedAfter = [&](Client &client, std::chrono::milliseconds quiet)
+	{
+		std::optional<Reason> closed;
+		std::atomic<bool> done{false};
+		const std::jthread late{
+		    [&]
+		    {
+			    std::this_thread::sleep_for(quiet);
+			    const auto deadline = std::chrono::steady_clock::now() + 2s;
+			    while (!client.Admitted() && !closed && std::chrono::steady_clock::now() < deadline)
+				    for (const ClientEvent &event : client.Poll(1ms))
+					    if (event.type == ClientEvent::Type::Closed)
+						    closed = event.reason;
+			    done = true;
+		    }};
+		while (!done)
+			fixture.pServer->Poll(1s);
+		return closed;
+	};
+
+	// The server's offer is out, and the client's hello late.
+	Client slow{fixture.Config()};
+	const auto offers = [&] { return fixture.pServer->TotalTraffic().sent[0].messages; };
+	const auto deadline = std::chrono::steady_clock::now() + 2s;
+	while (offers() == 0)
+	{
+		REQUIRE(std::chrono::steady_clock::now() < deadline);
+		slow.Poll();
+		fixture.pServer->Poll(1ms);
+	}
+	CHECK(closedAfter(slow, 400ms) == Reason::HandshakeTimeout);
+	CHECK(fixture.actors.empty());
+
+	// That refusal bars the address until it ages out, as the server waits.
+	Client again{fixture.Config()};
+	CHECK_FALSE(closedAfter(again, 300ms).has_value());
+	CHECK(again.Admitted());
 }
 
 

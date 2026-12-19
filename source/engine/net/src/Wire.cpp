@@ -57,12 +57,18 @@ void StartEnet()
 }
 
 
+bool Fits(std::span<const std::byte> body, std::size_t limit)
+{
+	return body.size() <= limit && kKindBytes <= limit - body.size();
+}
+
+
 ENetPacket *MakePacket(
     Seal::Keys &keys, Channel channel, MessageKind kind, std::span<const std::byte> body,
     std::size_t limit)
 {
 	const std::size_t header = kKindBytes;
-	if (body.size() > limit || header > limit - body.size())
+	if (!Fits(body, limit))
 		return nullptr;
 
 	// Unreliable fragments, so a snapshot longer than the MTU is dropped whole rather than sent

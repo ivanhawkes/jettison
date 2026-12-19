@@ -85,9 +85,16 @@ struct Server::Impl
 	}
 
 
-	// Drops the refusals past the window, and the addresses left with none.
-	void Forget(Clock::time_point now)
+	// Closes the connections past their time to say hello, and drops the refusals past the window and
+	// the addresses left with none.
+	void Expire(Clock::time_point now)
 	{
+		for (auto next = sessions.begin(); next != sessions.end();)
+		{
+			Session &session = (next++)->second;
+			if (!session.admitted && now - session.connectedAt > config.handshakeTimeout)
+				Close(session, Reason::HandshakeTimeout, nullptr);
+		}
 		std::erase_if(
 		    failures,
 		    [&](auto &entry)
@@ -97,6 +104,18 @@ struct Server::Impl
 				    times.pop_front();
 			    return times.empty();
 		    });
+	}
+
+
+	// The wait, or less when a connection's time to say hello is up sooner.
+	std::chrono::milliseconds UntilExpiry(Clock::time_point now, std::chrono::milliseconds wait) const
+	{
+		for (const auto &[id, session] : sessions)
+			if (!session.admitted)
+				wait = std::min(
+				    wait, std::chrono::ceil<std::chrono::milliseconds>(
+				              session.connectedAt + config.handshakeTimeout - now));
+		return std::max(wait, std::chrono::milliseconds{0});
 	}
 
 
@@ -383,19 +402,15 @@ std::vector<ServerEvent> Server::Poll(std::chrono::milliseconds wait)
 {
 	std::vector<ServerEvent> events;
 	const Clock::time_point now = Clock::now();
-	for (auto next = m_pImpl->sessions.begin(); next != m_pImpl->sessions.end();)
-	{
-		Impl::Session &session = (next++)->second;
-		if (!session.admitted && now - session.connectedAt > m_pImpl->config.handshakeTimeout)
-			m_pImpl->Close(session, Reason::HandshakeTimeout, nullptr);
-	}
-	m_pImpl->Forget(now);
+	m_pImpl->Expire(now);
 
 	ENetEvent event{};
-	auto timeout = static_cast<enet_uint32>(std::max<std::int64_t>(wait.count(), 0));
+	auto timeout = static_cast<enet_uint32>(m_pImpl->UntilExpiry(now, wait).count());
 	int result = 0;
 	while ((result = enet_host_service(m_pImpl->pHost, &event, timeout)) > 0)
 	{
+		// The wait took time of its own.
+		m_pImpl->Expire(Clock::now());
 		m_pImpl->Handle(event, events);
 		timeout = 0;
 	}
