@@ -55,6 +55,10 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(entt)
 
+# A type takes its number from one counter the first time any thread names it, and the I/O worker
+# names types as it reads files.
+target_compile_definitions(EnTT INTERFACE ENTT_USE_ATOMIC)
+
 # The geometry ABI the shaders and buffers agree on - sizeof(Vertex) 108, sizeof(FrameUBO) 192,
 # and the zero-to-one depth range below - was measured when the tree moved from 0.9.9.8 to
 # 1.0.1, and is asserted on every version since by the dependency probe, so a GLM update that
