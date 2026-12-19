@@ -276,35 +276,21 @@ void Octree::Split(std::uint32_t node)
 
 void Octree::Collapse(std::uint32_t node)
 {
-	NodeStack stack;
-	stack.Push(m_nodes[node].firstChild);
-	std::vector<std::uint32_t> gathered;
-	gathered.reserve(m_nodes[node].subtreeCount);
-	for (std::uint32_t octant = 1; octant < 8; ++octant)
-		stack.Push(m_nodes[node].firstChild + octant);
-	while (!stack.Empty())
-	{
-		const std::uint32_t below = stack.Pop();
-		const Node &child = m_nodes[below];
-		gathered.insert(gathered.end(), child.items.begin(), child.items.end());
-		if (child.firstChild != kNone)
-			for (std::uint32_t octant = 0; octant < 8; ++octant)
-				stack.Push(child.firstChild + octant);
-	}
-	FreeChildren(node);
-	for (const std::uint32_t item : gathered)
-		AddToNode(node, item);
+	m_nodes[node].items.reserve(m_nodes[node].subtreeCount);
+	GatherChildren(node, node);
 }
 
 
-void Octree::FreeChildren(std::uint32_t node)
+void Octree::GatherChildren(std::uint32_t node, std::uint32_t into)
 {
 	const std::uint32_t first = m_nodes[node].firstChild;
 	for (std::uint32_t octant = 0; octant < 8; ++octant)
 	{
 		Node &child = m_nodes[first + octant];
 		if (child.firstChild != kNone)
-			FreeChildren(first + octant);
+			GatherChildren(first + octant, into);
+		for (const std::uint32_t item : child.items)
+			AddToNode(into, item);
 		child.items.clear();
 		child.subtreeCount = 0;
 	}

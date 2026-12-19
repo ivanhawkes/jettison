@@ -153,7 +153,8 @@ class Octree
 
 	void Collapse(std::uint32_t node);
 
-	void FreeChildren(std::uint32_t node);
+	// Adds every item below the node to another's, and frees the blocks below it.
+	void GatherChildren(std::uint32_t node, std::uint32_t into);
 
 	void MakeNode(std::uint32_t index, std::uint32_t parent, const glm::dvec3 &centre, double halfSize);
 

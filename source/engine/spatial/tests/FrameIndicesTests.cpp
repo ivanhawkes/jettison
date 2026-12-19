@@ -139,6 +139,18 @@ TEST_CASE("System indices: each system's entities are in its own index, as the s
 }
 
 
+TEST_CASE("System indices: an entity that moves within its system is found where it went")
+{
+	Fixture fixture;
+	const entt::entity ship = fixture.Add({}, kHalcyon);
+	fixture.world.Step();
+	fixture.world.Registry().get<Sim::Transform>(ship).position.x = 4.0;
+	fixture.world.Step();
+	CHECK(fixture.Found(kHalcyon, {}, 0.0).empty());
+	CHECK(fixture.Found(kHalcyon, {4.0, 0.0, 0.0}, 0.0) == std::vector<entt::entity>{ship});
+}
+
+
 TEST_CASE("System indices: many systems' entities, interleaved, are each in their own index alone")
 {
 	constexpr std::uint64_t kSystems = 8;

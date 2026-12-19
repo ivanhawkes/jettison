@@ -9,6 +9,8 @@ its indexed position behind while it stays in the same frame.
 
 ### 5. [tests] [medium] The suite passes when the index ignores all movement within a frame
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/spatial/src/FrameIndices.cpp:60-61` (`FrameIndices::Update`) and
   `source/engine/spatial/tests/FrameIndicesTests.cpp:104-130` (the second step).
 - **Now:** The ships move, but none of the moves that rely on this branch changes membership of
@@ -23,6 +25,8 @@ its indexed position behind while it stays in the same frame.
 - **Effort:** small, one case in the frame suite.
 
 ### 6. [simplify] [medium] Merging a branch walks its descendants twice and copies every item twice
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/spatial/src/Octree.cpp:277-313` (`Collapse` and `FreeChildren`).
 - **Now:** When traffic thins, a stack walk gathers item indices in a temporary vector. A recursive
