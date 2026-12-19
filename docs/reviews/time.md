@@ -9,6 +9,8 @@ change is to test the rounding rules that decide when a journey ends and which e
 
 ### 5. [tests] [medium] The whole-step example passes with both rounding tolerances removed
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/time/tests/FixedStepTests.cpp:74-84` (the rounding test),
   `source/engine/time/src/FixedStep.cpp:27-46` (`StepsFor`) and
   `source/engine/time/include/jettison/time/FixedStep.h:17-20` (the example).
@@ -25,6 +27,8 @@ change is to test the rounding rules that decide when a journey ends and which e
 
 ### 6. [docs] [medium] The guide puts pacing in the world and shows prediction one step ahead
 
+**Fixed 2026-12-20.**
+
 - **Where:** `docs/simulation.md:177-181,290-295` (stepper and prediction) and
   `source/engine/sim/include/jettison/sim/Stepper.h:12-16` (`Stepper`).
 - **Now:** Both guides say the world's clock scales elapsed time. The prediction guide then calls
@@ -39,6 +43,8 @@ change is to test the rounding rules that decide when a journey ends and which e
 - **Effort:** small, in the guide and stepper header.
 
 ### 7. [yagni] [medium] The stepper exposes its accumulator just to test the cap
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/time/include/jettison/time/FixedStep.h:68-76` (`FixedStep`, `MaxStepsPerFrame`),
   `source/engine/sim/include/jettison/sim/Stepper.h:65-68` (`Accumulator`) and

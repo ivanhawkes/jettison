@@ -41,14 +41,17 @@ TEST_CASE(
     "FixedStep: a slow frame is capped, the whole steps over the cap are dropped, and the "
     "fraction is kept")
 {
-	FixedStepAccumulator accumulator{kStep, 8};
-	CHECK(accumulator.MaxStepsPerFrame() == 8);
-	CHECK(accumulator.Accumulate(10.25 * kStep) == 8);
-	CHECK(accumulator.DroppedTime() == doctest::Approx(2.0 * kStep));
-	CHECK(accumulator.Alpha() == doctest::Approx(0.25));
+	for (const int cap : {kMaxStepsPerFrame, 3})
+	{
+		CAPTURE(cap);
+		FixedStepAccumulator accumulator{kStep, cap};
+		CHECK(accumulator.Accumulate((cap + 2.25) * kStep) == cap);
+		CHECK(accumulator.DroppedTime() == doctest::Approx(2.0 * kStep));
+		CHECK(accumulator.Alpha() == doctest::Approx(0.25));
 
-	// The next frame starts from the kept fraction, not from the dropped steps.
-	CHECK(accumulator.Accumulate(0.75 * kStep) == 1);
+		// The next frame starts from the kept fraction, not from the dropped steps.
+		CHECK(accumulator.Accumulate(0.75 * kStep) == 1);
+	}
 }
 
 
@@ -73,10 +76,19 @@ TEST_CASE("FixedStep: a fixed step is a finite number of seconds above zero")
 
 TEST_CASE("FixedStep: StepsFor rounds a span up, to the nearest step, or only when it is whole")
 {
-	// 40 s at 60 Hz is 2400.0000000000005 steps in floating point, which is 2400 every way.
-	CHECK(StepsFor(40.0, kStep, StepRounding::Up) == 2400);
-	CHECK(StepsFor(40.0, kStep, StepRounding::Nearest) == 2400);
-	CHECK(StepsFor(40.0, kStep, StepRounding::Exact) == 2400);
+	// 23/60 s at 60 Hz is 23.000000000000004 steps in floating point, which is 23 every way.
+	constexpr double kSpan = 23.0 / 60.0;
+	REQUIRE(kSpan / kStep > 23.0);
+	CHECK(StepsFor(kSpan, kStep, StepRounding::Up) == 23);
+	CHECK(StepsFor(kSpan, kStep, StepRounding::Nearest) == 23);
+	CHECK(StepsFor(kSpan, kStep, StepRounding::Exact) == 23);
+
+	// Either side of what Up lets go, a millionth of a step, and of what Exact does, a part in a
+	// billion.
+	CHECK(StepsFor(10.0 + 0.5e-6, 1.0, StepRounding::Up) == 10);
+	CHECK(StepsFor(10.0 + 1.5e-6, 1.0, StepRounding::Up) == 11);
+	CHECK(StepsFor(10.0 + 5.0e-9, 1.0, StepRounding::Exact) == 10);
+	CHECK(StepsFor(10.0 + 15.0e-9, 1.0, StepRounding::Exact) == std::nullopt);
 
 	// A part of a step.
 	CHECK(StepsFor(kStep * 2.5, kStep, StepRounding::Up) == 3);

@@ -10,10 +10,11 @@ namespace Jettison::Sim
 class SimWorld;
 
 // Runs a world at the display's pace, as the frame's simulation phase (docs/architecture.md,
-// "Frame and tick structure"): a frame's real seconds, scaled by the world's clock, become zero or
-// more fixed steps through the accumulator, and the snapshots either side of the last step are
-// kept for the sync phase to interpolate between, Alpha() of the way. Presentation therefore
-// shows the world one step behind, which is what lets it move smoothly at any display rate.
+// "Frame and tick structure"): the seconds of simulation a frame is to run, its real seconds at the
+// pace the caller keeps, become zero or more fixed steps through the accumulator, and the snapshots
+// either side of the last step are kept for the sync phase to interpolate between, Alpha() of the way.
+// Presentation therefore shows the world one step behind, which is what lets it move smoothly at any
+// display rate.
 //
 // Only the last two states are interpolated between, so a frame of many steps, under time
 // compression, captures twice rather than once a step.
@@ -25,18 +26,18 @@ class Stepper
 	// through its predictor; it steps the world given, once.
 	explicit Stepper(SimWorld &world, std::function<void()> step = {});
 
-	// Runs the steps the frame's real seconds make, and returns how many: Accumulate, RunSteps and
-	// Publish in turn. An exception from a step propagates with the world part-way through it
+	// Runs the steps the frame's seconds of simulation make, and returns how many: Accumulate, RunSteps
+	// and Publish in turn. An exception from a step propagates with the world part-way through it
 	// (SimWorld::Step), and the snapshots are then whatever they were left as until a Resync.
-	int Advance(double realSeconds);
+	int Advance(double seconds);
 
 	// Advance in three parts, so the steps can run on another thread while presentation reads the
-	// snapshots published before them: the steps the frame's real seconds make, counted on the
+	// snapshots published before them: the steps the frame's seconds make, counted on the
 	// thread that owns the world's clock; those steps run, writing only the world and the snapshots
 	// not yet published, on any one thread; then, back on the first, the new snapshots and the alpha
 	// they were counted at made Previous, Current and Alpha. Nothing but RunSteps may touch the world
 	// between the first and the last.
-	int Accumulate(double realSeconds);
+	int Accumulate(double seconds);
 
 	void RunSteps(int steps);
 
@@ -60,11 +61,6 @@ class Stepper
 	double Alpha() const
 	{
 		return m_alpha;
-	}
-
-	const Time::FixedStepAccumulator &Accumulator() const
-	{
-		return m_accumulator;
 	}
 
   private:

@@ -15,8 +15,8 @@ inline constexpr std::int64_t kSecondsPerDay = 24 * kSecondsPerHour;
 inline constexpr std::uint64_t kMostSteps = std::uint64_t{1} << 53;
 
 // How StepsFor makes whole steps of a span in seconds. Up lets a millionth of a step go first, since
-// a time authored in seconds is rarely a whole number of steps in floating point: 40 s at 60 Hz is
-// 2400.0000000000005 steps. Exact takes a span within a part in a billion of a whole number of
+// a time authored in seconds is rarely a whole number of steps in floating point: 23/60 s at 60 Hz is
+// 23.000000000000004 steps. Exact takes a span within a part in a billion of a whole number of
 // steps, and no other.
 enum class StepRounding : std::uint8_t
 {
@@ -63,16 +63,6 @@ class FixedStepAccumulator
 	double DroppedTime() const
 	{
 		return m_droppedTime;
-	}
-
-	double FixedStep() const
-	{
-		return m_fixedStep;
-	}
-
-	int MaxStepsPerFrame() const
-	{
-		return m_maxStepsPerFrame;
 	}
 
   private:

@@ -174,8 +174,9 @@ names the [frame](glossary.md#frame-coordinates) the position is in. A game of o
 its entities one: an entity without it is in no frame (`Sim::kNoFrame`), so physics makes it no body
 and the spatial index leaves it out ([coordinate frames and units](coordinates.md#frames)).
 
-`Sim::Stepper` is the frame's simulation phase. `Advance(realSeconds)` scales the seconds by the
-world's clock, runs the accumulator's steps, and keeps the snapshots either side of the last one; a
+`Sim::Stepper` is the frame's simulation phase. `Advance(seconds)` is given the seconds of simulation
+the frame is to run, its real seconds at the pace the caller keeps, runs the accumulator's steps, and
+keeps the snapshots either side of the last one; a
 frame of many steps captures twice, not once a step. Presentation draws `Alpha()` of the way from
 `Previous()` to `Current()`. What it shows is therefore exactly one step behind real time, and on
 average half a step behind the newest state: the price of moving smoothly at any display rate.
@@ -291,8 +292,9 @@ draw its predicted world in place of the session's with `App::Shell::Show`
 its predictor: `App::ShownSteps` gives the seconds of simulation a frame's real seconds make, from
 the server's measured rate (so its `--speed` and catching up are followed), and the step,
 `Predictor::Step`, which the shell's `Sim::Stepper` runs in place of `SimWorld::Step`, beside the
-frame where the game steps there. The world is shown `Alpha` of a step past its clock's step, so
-`(target - step - Alpha)` fixed steps of seconds run the steps to a target the game counts.
+frame where the game steps there. The stepper has been given `Alpha` of a step past its clock's step, so
+`(target - step - Alpha)` fixed steps of seconds run the steps to a target the game counts. What is
+shown is a step behind that: `Alpha` of the way from the step before the clock's to the clock's.
 
 The ground sample's suite flies a client's rover against a server's world over a line in the
 process (`Net::DelayLine`, [networking](networking.md#simulated-conditions)), 150 to 183 ms each way

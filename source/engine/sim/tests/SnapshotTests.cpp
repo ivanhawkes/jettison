@@ -412,8 +412,7 @@ TEST_CASE("Sim: the stepper runs the frame's steps and keeps the states either s
 	CHECK(stepper.Previous().Find(entity)->position.x == doctest::Approx(2 * kStep));
 
 	// The accumulator's cap holds for a long frame.
-	CHECK(stepper.Advance(100 * kStep) == stepper.Accumulator().MaxStepsPerFrame());
-	CHECK(stepper.Accumulator().DroppedTime() > 0.0);
+	CHECK(stepper.Advance(100 * kStep) == Time::kMaxStepsPerFrame);
 }
 
 

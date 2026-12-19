@@ -13,18 +13,18 @@ Stepper::Stepper(SimWorld &world, std::function<void()> step)
 }
 
 
-int Stepper::Advance(double realSeconds)
+int Stepper::Advance(double seconds)
 {
-	const int steps = Accumulate(realSeconds);
+	const int steps = Accumulate(seconds);
 	RunSteps(steps);
 	Publish();
 	return steps;
 }
 
 
-int Stepper::Accumulate(double realSeconds)
+int Stepper::Accumulate(double seconds)
 {
-	m_steps = m_accumulator.Accumulate(realSeconds);
+	m_steps = m_accumulator.Accumulate(seconds);
 	m_nextAlpha = m_accumulator.Alpha();
 	return m_steps;
 }
