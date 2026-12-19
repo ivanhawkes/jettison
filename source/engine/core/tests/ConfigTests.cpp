@@ -107,6 +107,20 @@ TEST_CASE("Config: a missing or empty file loads nothing")
 }
 
 
+TEST_CASE("Config: a file that opens and does not read is refused by name")
+{
+	const Scratch scratch;
+	Config config;
+	config.Set("render.vsync", "true");
+
+	// A directory opens as a file does, and its first read fails.
+	const auto path = scratch.Path("unreadable.yaml");
+	std::filesystem::create_directory(path);
+	CHECK_THROWS_WITH_AS(config.Load(path), doctest::Contains("unreadable.yaml"), std::runtime_error);
+	CHECK(config.GetBool("render.vsync") == true);
+}
+
+
 TEST_CASE("Config: a malformed file throws naming the path, and leaves the values as they were")
 {
 	const Scratch scratch;

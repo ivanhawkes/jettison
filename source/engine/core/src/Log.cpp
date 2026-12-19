@@ -324,15 +324,23 @@ void LogMessage(
 
 void InitLogging(Severity minimum, const std::filesystem::path &file)
 {
-	// Built before the lock is taken, so a file that cannot be opened throws with the old sinks
-	// still in place and still reporting.
-	std::vector<std::shared_ptr<spdlog::sinks::sink>> sinks{MakeStderrSink()};
-	if (!file.empty())
-		sinks.push_back(MakeFileSink(file));
-
 	State &state = GetState();
 	const std::scoped_lock lock{state.mutex};
+
+	// Flushed before the new file is opened, which empties it: it may be the one the old sink has.
 	const std::optional<std::string> failure = Flush(state);
+	std::vector<std::shared_ptr<spdlog::sinks::sink>> sinks{MakeStderrSink()};
+	try
+	{
+		if (!file.empty())
+			sinks.push_back(MakeFileSink(file));
+	}
+	catch (...)
+	{
+		// The old sinks are still in place and still reporting.
+		Report(state, failure);
+		throw;
+	}
 	state.sinks = std::move(sinks);
 	state.minimum.store(minimum, std::memory_order_relaxed);
 	Report(state, failure);

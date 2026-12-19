@@ -69,6 +69,22 @@ bool IsDirectory(int descriptor)
 }
 
 
+// Kills and reaps a child of the test's, if a check ends the test before the test does.
+struct Reaper
+{
+	pid_t child;
+
+
+	~Reaper()
+	{
+		if (child == 0)
+			return;
+		::kill(child, SIGKILL);
+		::waitpid(child, nullptr, 0);
+	}
+};
+
+
 int Fail(int error)
 {
 	errno = error;
@@ -598,6 +614,21 @@ TEST_CASE("FileLock: one holder at a time in a process, and the next once it let
 }
 
 
+TEST_CASE("File: a directory is refused by name where a file is read")
+{
+	const std::filesystem::path directory = Scratch();
+	std::filesystem::create_directories(directory);
+	const std::string name = directory.string();
+	CHECK_THROWS_WITH_AS(
+	    (void)ReadFile(directory), doctest::Contains(name.c_str()), std::runtime_error);
+	CHECK_THROWS_WITH_AS(
+	    (void)ReadTextFile(directory), doctest::Contains(name.c_str()), std::runtime_error);
+	CHECK_THROWS_WITH_AS(
+	    (void)TryReadFile(directory), doctest::Contains(name.c_str()), std::runtime_error);
+	std::filesystem::remove_all(directory);
+}
+
+
 TEST_CASE("FileLock: a lock file that does not read, or says too much, gives what it can")
 {
 	const std::filesystem::path directory = Scratch();
@@ -622,15 +653,24 @@ TEST_CASE("FileLock: another process is refused, and a killed holder's lock is f
 	REQUIRE(holder >= 0);
 	if (holder == 0)
 	{
-		const std::optional<FileLock> held = FileLock::TryAcquire(path);
-		const char answer = held ? 'y' : 'n';
-		(void)::write(ready[1], &answer, 1);
-		::pause();
-		::_exit(0);
+		// Ends at any failure, which closes the pipe, so the parent's read below cannot wait for ever.
+		::close(ready[0]);
+		try
+		{
+			const std::optional<FileLock> held = FileLock::TryAcquire(path);
+			if (held && ::write(ready[1], "y", 1) == 1)
+				::pause();
+		}
+		catch (const std::exception &)
+		{
+			::_exit(2);
+		}
+		::_exit(1);
 	}
+	::close(ready[1]);
+	Reaper reaper{holder};
 	char answer = 0;
 	REQUIRE(::read(ready[0], &answer, 1) == 1);
-	CHECK(answer == 'y');
 	CHECK_FALSE(FileLock::TryAcquire(path));
 
 	// The refused caller reads the holder's ID and program name, here the same program's.
@@ -641,6 +681,7 @@ TEST_CASE("FileLock: another process is refused, and a killed holder's lock is f
 	// who held it until the next holder writes its own over it.
 	REQUIRE(::kill(holder, SIGKILL) == 0);
 	REQUIRE(::waitpid(holder, nullptr, 0) == holder);
+	reaper.child = 0;
 	CHECK(FileLock::HolderOf(path) == described);
 	{
 		const std::optional<FileLock> next = FileLock::TryAcquire(path);
@@ -650,6 +691,5 @@ TEST_CASE("FileLock: another process is refused, and a killed holder's lock is f
 		    std::format("{} {}", ::getpid(), program_invocation_short_name));
 	}
 	::close(ready[0]);
-	::close(ready[1]);
 	std::filesystem::remove_all(directory);
 }

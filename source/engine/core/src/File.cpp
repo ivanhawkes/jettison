@@ -165,7 +165,9 @@ template <typename Container> std::optional<Container> ReadWhole(const std::file
 	if (!file)
 		return std::nullopt;
 	const std::streamoff size = file.tellg();
-	if (size < 0)
+
+	// A directory opens too, and says it is as long as a file can be.
+	if (std::error_code ignored; size < 0 || std::filesystem::is_directory(path, ignored))
 		throw std::runtime_error{std::format("{} could not be read", path.string())};
 	Container contents(static_cast<std::size_t>(size), {});
 	file.seekg(0);

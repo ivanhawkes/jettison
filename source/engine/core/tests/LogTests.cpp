@@ -192,6 +192,22 @@ TEST_CASE("Log: a file whose flush fails is dropped, said once, and a new file t
 }
 
 
+TEST_CASE("Log: logging begun again on the same file leaves none of the last run's lines in it")
+{
+	const auto path = TemporaryPath("log/again.log");
+	InitLogging(Severity::Debug, path);
+	Log(Severity::Info, kTestLog, "the first run");
+	InitLogging(Severity::Debug, path);
+	Log(Severity::Info, kTestLog, "the second run");
+	ShutdownLogging();
+
+	const std::string contents = ReadTextFile(path);
+	CHECK(contents.find("the first run") == std::string::npos);
+	CHECK(contents.find("the second run") != std::string::npos);
+	std::filesystem::remove_all(path.parent_path().parent_path());
+}
+
+
 TEST_CASE("Log: a callback that throws costs the others nothing")
 {
 	InitLogging(Severity::Trace);

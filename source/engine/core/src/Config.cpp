@@ -4,8 +4,6 @@
 
 #include <algorithm>
 #include <format>
-#include <fstream>
-#include <memory>
 #include <stdexcept>
 #include <system_error>
 #include <utility>
@@ -121,7 +119,8 @@ void Config::Load(const std::filesystem::path &path)
 	Values merged = m_values;
 	try
 	{
-		const YAML::Node root = YAML::LoadFile(path.string());
+		// Read whole first: yaml-cpp can take a file whose first read fails for an empty one.
+		const YAML::Node root = YAML::Load(ReadTextFile(path));
 		if (root.IsNull())
 			return; // An empty file is nothing to load.
 		if (!root.IsMap())

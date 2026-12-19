@@ -10,6 +10,9 @@ failure cannot cost the player their settings.
 
 ### 7. [resilience] [medium] A failed first read can pass for an empty settings file
 
+**Fixed 2026-12-20.** Only a read that fails once passed for empty: one that goes on failing already threw,
+though without naming the file. `ReadFile` and `ReadTextFile` also refuse a directory by name now.
+
 - **Where:** `source/engine/core/src/Config.cpp:124-126` (`Config::Load`) and
   `source/engine/app/src/Settings.cpp:52-65,74-95` (`Settings::Load` and `Save`).
 - **Now:** If the file opens but the first read fails, yaml-cpp can return a null node just as it
@@ -26,6 +29,8 @@ failure cannot cost the player their settings.
 
 ### 8. [bug] [medium] Reopening the same log can put old lines into the new file
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/core/src/Log.cpp:104-108,325-338` (`MakeFileSink` and `InitLogging`).
 - **Now:** The new sink truncates the file before the old sink flushes. An Info line still buffered
   on the old stream gets appended to the empty file. Earlier lines already flushed disappear, so
@@ -40,6 +45,8 @@ failure cannot cost the player their settings.
 - **Effort:** small, in logging and its tests.
 
 ### 9. [tests] [medium] The lock test can wait forever if the child fails to start
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/core/tests/FileTests.cpp:619-653` (the killed holder test).
 - **Now:** The parent keeps its own write end of the readiness pipe open while reading. If the
