@@ -671,7 +671,8 @@ ctest --preset clang-tsan -j 12                     # every suite; the preset se
 
 - **The libraries stay uninstrumented, but for miniaudio.** Its mixing thread synchronises through
   its own atomics, invisible to ThreadSanitizer in uninstrumented code, so the tree instruments it
-  alone; uninstrumented, every sound it started read as a race.
+  alone; uninstrumented, every sound it started read as a race. Reports of theirs that are no
+  fault of the project's are suppressed by name, each with its reason, in `cmake/tsan-suppressions.txt`.
 - **No crash handler is installed,** as under ASan ([crash reports](runtime.md#crash-reports)):
   ThreadSanitizer reports fatal signals itself, runs the handler's `vfork` as an allocating `fork`,
   and hung one run in three on a thread's stack overflow under the handler.

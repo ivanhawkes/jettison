@@ -1,0 +1,15 @@
+# What ThreadSanitizer reports of the libraries, which build without it, and is no fault of the
+# project's code (docs/build-and-gates.md, "Sanitisers"). Never an entry for the project's own.
+
+# Jolt's Mutex asserts, in a build with assertions, that its caller does not hold it already, and reads
+# the holder's thread for that before it takes the lock.
+race:JPH::Mutex::try_lock
+
+# lavapipe, the software Vulkan driver, compiles shaders on threads of its own, through LLVM, whose
+# atomics cannot be seen. What the project shares with a driver is the validation layers' to check.
+race:libvulkan_lvp.so
+race:libLLVM.so
+
+# The validation layer locks the objects it tracks parent first as one is made and child first as one
+# is destroyed. Both locks are its own.
+deadlock:libVkLayer_khronos_validation.so

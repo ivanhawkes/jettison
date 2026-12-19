@@ -1089,6 +1089,8 @@ TEST_CASE("Sim: an item that creates an entity in shared work stops the run, whe
 	REQUIRE(child >= 0);
 	if (child == 0)
 	{
+		// The abort's own action, not doctest's handler, which allocates inside the signal.
+		std::signal(SIGABRT, SIG_DFL);
 		Sim::SimWorld world{1.0 / 60.0, 7};
 		world.SetWorkerThreads(0);
 		world.ComputeThenApply(

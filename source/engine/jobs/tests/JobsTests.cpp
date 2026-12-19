@@ -115,6 +115,9 @@ bool Aborts(const std::function<void(WorkerPool &)> &work)
 	if (child == 0)
 	{
 		alarm(kSeconds);
+
+		// The abort's own action, not doctest's handler, which allocates inside the signal.
+		std::signal(SIGABRT, SIG_DFL);
 		WorkerPool pool{2};
 		work(pool);
 		_exit(0);
