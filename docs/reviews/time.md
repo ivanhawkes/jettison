@@ -1,78 +1,65 @@
 # Review: time
 
-Reviewed at `09e287c9`, 2026-12-10, by Sol at high effort.
+Reviewed at `f6642c96`, 2026-12-20, by Astra 6.3 at medium effort.
 
-The clock now derives time from the step count, and the accumulator keeps the interpolation remainder
-when it sheds work. The most worthwhile change is to put pause and speed with the code that budgets steps
-from elapsed time, so the world's clock can hold just the fixed step and its count.
+The simulation clock keeps one step count through ordinary play, skips and loads. The most useful
+change is to test the rounding rules that decide when a journey ends and which economy periods load.
 
 ## Findings
 
-### 2. [structure] [medium] Pause and compression belong to the step budget
+### 5. [tests] [medium] The whole-step example passes with both rounding tolerances removed
 
-**No longer holds 2026-12-10:** SimClock's pause, compression and `ScaledDelta` went with the DRY and
-YAGNI audit (Y3); the world's clock holds only the step and its count, and Manifest paces its own
-server loop.
+- **Where:** `source/engine/time/tests/FixedStepTests.cpp:74-84` (the rounding test),
+  `source/engine/time/src/FixedStep.cpp:27-46` (`StepsFor`) and
+  `source/engine/time/include/jettison/time/FixedStep.h:17-20` (the example).
+- **Now:** The test expects 40 seconds at 60 Hz to divide slightly above 2,400. It divides exactly
+  to 2,400. Plain ceiling for `Up` and strict equality for `Exact` would pass the suite. A change
+  like that could add a step to a passage or refuse a period authored as a whole number of steps.
+- **Better:** Use `23.0 / 60.0` seconds at 60 Hz and check both give 23. Test either side of each
+  tolerance too. With a one-second step, try 10 plus 0.5 and 1.5 millionths for `Up`, and 10 plus
+  5 and 15 billionths for `Exact`. Correct the example in the header.
+- **Checked:** Evaluated both divisions in binary64. The second gives `23.000000000000004`.
+  Traced `Up` in `source/engine/transit/src/Passage.cpp:170` and `Exact` in
+  `../manifest/source/game/world/src/Periods.cpp:21-27`.
+- **Effort:** small, in the time tests and header.
 
-- **Where:** `source/engine/time/include/jettison/time/Clock.h:84-115` (`SimClock` pacing API and state),
-  `source/engine/sim/include/jettison/sim/SimWorld.h:386-397` (forwarding methods),
-  `source/engine/sim/src/Stepper.cpp:25-29` (`Accumulate`), and
-  `../manifest/source/apps/manifest/main.cpp:362-381` (`RunServer`).
-- **Now:** The setters have only test callers. The shell always scales by one, and Manifest applies its
-  `--speed` before calling `ScaledDelta`. A pause affects the conversion of elapsed time into steps.
-  Explicit steps, fast-forward and save restoration operate independently of it. Each paced caller
-  has an accumulator already, yet the world owns the pace and presents it as part of its API.
-- **Better:** Let the accumulator own pause and rate, and take elapsed seconds at `Accumulate`. Let
-  `Stepper` expose the pace to a shell that needs it, and set Manifest's `--speed` on its accumulator.
-  Remove the forwarding methods and move the pause and compression tests to the step budget. Keep explicit
-  steps available while the budget is paused. Describe pause and rate as pacing in `docs/simulation.md`.
-- **Checked:** Traced the setters, getters and `ScaledDelta` in both checkouts. The live pacing paths
-  are the shell's `Stepper` and Manifest's server. The sim suite's `SnapshotTests.cpp:414-426` covers
-  the current pause, rate and cap behaviour.
-- **Effort:** small, across `time`, `SimWorld`, `Stepper`, the server loop and the pacing tests and docs.
+### 6. [docs] [medium] The guide puts pacing in the world and shows prediction one step ahead
 
-### 3. [structure] [medium] The engine ships a calendar with no consumer
+- **Where:** `docs/simulation.md:177-181,290-295` (stepper and prediction) and
+  `source/engine/sim/include/jettison/sim/Stepper.h:12-16` (`Stepper`).
+- **Now:** Both guides say the world's clock scales elapsed time. The prediction guide then calls
+  `step + Alpha` the time shown. That is the progress used to budget steps. With published snapshots
+  9 and 10 and alpha 0.25, the shell draws 9.25, even though the budget has reached 10.25.
+  Using the displayed time to calculate the next budget would request an extra step.
+- **Better:** Say the caller supplies simulation seconds, equal to elapsed seconds at normal speed.
+  Keep the target formula and distinguish the budget from interpolation between published snapshots.
+- **Checked:** `source/engine/app/src/Application.cpp:792-803,821-824` chooses the pace and interpolates.
+  `source/engine/sim/src/Stepper.cpp:16-29` passes seconds straight through.
+  `../manifest/source/apps/client/src/Prediction.cpp:117-124` subtracts the fractional progress once.
+- **Effort:** small, in the guide and stepper header.
 
-**Fixed 2026-12-10.**
+### 7. [yagni] [medium] The stepper exposes its accumulator just to test the cap
 
-- **Where:** `source/engine/time/include/jettison/time/Calendar.h:8-65` (`Date` and `Calendar`),
-  `source/engine/time/src/Calendar.cpp:48-91` (construction, conversion and formatting),
-  `../manifest/source/apps/client/src/ClientModel.cpp:432-436` (`MakeScreen`), and
-  `../manifest/source/tools/console/ManifestConsole.cpp:90-93` and `:175-178` (`Days` and `Minutes`).
-- **Now:** Only the calendar's own tests include its header. Manifest's client shows a day and minute
-  from the snapshot step, and its console reports durations. The SDK maintains about 250 lines of
-  calendar API, conversion and tests for a year and date model without an engine or game caller.
-- **Better:** Remove the calendar, its tests, and its entries in CMake and `docs/simulation.md`. Keep
-  Manifest's display conversions where they are. A real date consumer would give a shared calendar
-  concrete requirements for the epoch, granularity and representation.
-- **Checked:** Searched both source trees for the header, type and conversion methods, and read the
-  client and console conversions. The calendar tests cover rollover, negative dates and short days.
-- **Effort:** small, confined to the time target and its feature document.
-
-### 4. [docs] [medium] The fast-forward guide still describes a clock loop over every skipped step
-
-**Fixed 2026-12-10.**
-
-- **Where:** `docs/simulation.md:252-263` (fast-forward flowchart) and
-  `source/engine/sim/src/SimWorld.cpp:245-268` (`FastForward`).
-- **Now:** The diagram still tells a host author to expect clock work proportional to the number of
-  skipped steps. The clock advances by the whole count with one addition and derives the last step's
-  start from its index. This is part of what makes skipping multi-day cruises cheap.
-- **Better:** Show one advance to `to` before the callbacks, and say that the cost of the skip comes
-  from finding the next due step and running the systems' callbacks.
-- **Checked:** Read the current clock advance, the fast-forward caller and the diagram. The sim suite
-  compares stepped and skipped saves at each boundary across 40,000 steps.
-- **Effort:** small, in the fast-forward guide.
+- **Where:** `source/engine/time/include/jettison/time/FixedStep.h:68-76` (`FixedStep`, `MaxStepsPerFrame`),
+  `source/engine/sim/include/jettison/sim/Stepper.h:65-68` (`Accumulator`) and
+  `source/engine/sim/tests/SnapshotTests.cpp:414-416` (long frame).
+- **Now:** The test asks the stepper for its internal cap to decide how many steps it should have run.
+  It would pass if the stepper accidentally selected a different cap below 100. The time tests
+  always use eight, so they also miss a constructor that ignores a custom cap.
+- **Better:** Check the stepper's result against `Time::kMaxStepsPerFrame`. Test a cap of three in
+  `source/engine/time/tests/FixedStepTests.cpp:40-52`, including the dropped seconds and remainder.
+  Remove the three accessors. Keep `DroppedTime` for Manifest's server.
+- **Checked:** Searched both source trees with `rg 'FixedStepAccumulator|MaxStepsPerFrame|Accumulator\('`
+  and traced both owners. Neither reads the accumulator's step length. Only tests read the cap or
+  borrow the accumulator. No open card in either queue calls for these accessors.
+  `../manifest/source/apps/manifest/main.cpp:361-374` sets a custom cap and reports dropped time.
+- **Effort:** small, across the time and sim headers and suites.
 
 ## Looked at and sound
 
-- The locked `clang-debug` build passed. The locked `time` suite passed 21 cases and 1,266 assertions,
-  and the locked `sim` suite passed. All six time translation units use `-ffp-contract=off`.
-- The previous drift finding is fixed. `ClockTests.cpp:90-105` checks eight 0.1-second steps, a batch
-  and a restored year. The world saves the count and step length and checks the length before loading.
-  Physics, docks, passages, portals, and Manifest's cruise and lane placement all use the clock's exact
-  next boundary, as required for the settled bit-for-bit skip behaviour. The Manifest checks were by source
-  inspection.
-- The accumulator keeps the fraction on a capped frame and checks the whole-step count before narrowing
-  it. The shell primes its steady frame clock before the loop and clips long frame deltas before they reach
-  the accumulator.
+- The clang-debug build and time suite passed through `scripts/heavy.sh` with CTest at `-j 24`.
+  All 11 cases and 1,244 assertions passed. All four time translation units use `-ffp-contract=off`.
+- The clock derives boundaries from step indices. Fast-forward advances once before callbacks,
+  as the corrected diagram shows. The calendar and world pacing controls are gone.
+- The shell primes its steady clock and clamps long frames. The accumulator caps before narrowing
+  and keeps the fractional remainder. Manifest scales elapsed time before accumulation.
