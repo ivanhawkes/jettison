@@ -273,18 +273,27 @@ struct ShotPose
 };
 
 
-// Looking along the forward with that up, then turned by the roll about the view, the reverse of the
-// camera's +Z: a positive turn is anticlockwise as it sees.
-glm::dquat Aimed(const glm::dvec3 &forward, const glm::dvec3 &up, double roll)
+// Nearer its target than this, in metres, a camera has no direction to it.
+constexpr double kNoAim = 1.0e-9;
+
+
+// Looking along the aim with that up, then turned by the roll about the view, the reverse of the
+// camera's +Z: a positive turn is anticlockwise as it sees. A camera at its target, whose aim is
+// nothing, looks as the rotation given does.
+glm::dquat Aimed(const glm::dvec3 &aim, const glm::dquat &otherwise, const glm::dvec3 &up, double roll)
 {
+	const glm::dvec3 forward = glm::length(aim) > kNoAim ? aim : otherwise * glm::dvec3{0.0, 0.0, -1.0};
 	return LookRotation(forward, up) * glm::angleAxis(roll, glm::dvec3{0.0, 0.0, 1.0});
 }
 
 
 ShotPose PoseAt(const SequenceShot &shot, double time, std::span<const glm::dmat4> roles, float gameFov)
 {
-	const double share =
-	    Math::Ease(shot.easing, static_cast<float>(std::clamp(time / shot.duration, 0.0, 1.0)));
+	// An easing that goes past its end is held there, as the rail is: past it a zoom can reach no
+	// angle.
+	const double share = std::clamp(
+	    Math::Ease(shot.easing, static_cast<float>(std::clamp(time / shot.duration, 0.0, 1.0))), 0.0f,
+	    1.0f);
 	const CameraPose frame = FrameOf(shot.frame, roles);
 	const CameraPose lookFrame = shot.look == kNoRole ? frame : FrameOf(shot.look, roles);
 	const glm::dvec3 position = frame.position + frame.orientation * RailPoint(shot, share);
@@ -296,7 +305,8 @@ ShotPose PoseAt(const SequenceShot &shot, double time, std::span<const glm::dmat
 
 	const double roll = glm::radians(
 	    static_cast<double>(shot.rollFrom + (shot.rollTo - shot.rollFrom) * static_cast<float>(share)));
-	ShotPose pose{{position, Aimed(target - position, up, roll)}, target, fov, up, roll};
+	ShotPose pose{
+	    {position, Aimed(target - position, frame.orientation, up, roll)}, target, fov, up, roll};
 	if (shot.fNumber > 0.0f)
 	{
 		pose.fNumber = shot.fNumber;
@@ -363,7 +373,7 @@ ShotPose Blend(
 	                       : from.pose.position + (to.pose.position - from.pose.position) * share;
 	const double roll = from.roll + (to.roll - from.roll) * share;
 	ShotPose blended{
-	    {position, Aimed(target - position, up, roll)},
+	    {position, Aimed(target - position, from.pose.orientation, up, roll)},
 	    target,
 	    from.fov + (to.fov - from.fov) * static_cast<float>(share),
 	    up,

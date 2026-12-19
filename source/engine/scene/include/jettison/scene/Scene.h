@@ -29,6 +29,17 @@ void RegisterSceneTypes();
 // The first camera, in the registry's storage order, that is active; null for none.
 entt::entity ActiveCamera(const entt::registry &registry);
 
+// A camera's pose and its field of view.
+struct CameraSetting
+{
+	CameraPose pose;
+	float verticalFovDegrees{kDefaultVerticalFovDegrees};
+};
+
+// A camera as its rigs left it this frame (CameraPoseComponent), or where it was authored with none:
+// what a sequence blends from and back to. A default camera's for an entity that is none.
+CameraSetting CameraOf(const entt::registry &registry, entt::entity camera);
+
 // A presentation scene (docs/architecture.md, "Simulation and presentation"): an EnTT registry of
 // the components in scene/Components.h, loaded from and saved to a scene file. It names no device.
 // What it draws is by name, a model's virtual path or a procedural shape, and the renderer loads or

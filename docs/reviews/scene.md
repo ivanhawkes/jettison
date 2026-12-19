@@ -9,6 +9,8 @@ blend takes the eye through its point of aim. An existing test reaches exactly t
 
 ### 7. [bug] [high] A straight blend through the subject gives the renderer an invalid camera
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/scene/src/Sequence.cpp:278-280,299,359-366` (`Aimed`, `PoseAt`, `Blend`),
   `source/engine/scene/src/CameraRigs.cpp:37-42` (`LookRotation`) and
   `source/engine/render/src/SceneView.cpp:22-26` (`ActiveCameraView`).
@@ -27,6 +29,8 @@ blend takes the eye through its point of aim. An existing test reaches exactly t
 
 ### 8. [bug] [medium] Elastic easing can turn a valid zoom into a negative field of view
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/scene/src/Sequence.cpp:286-308,485` (`PoseAt`, `RailPoint`) and
   `source/engine/math/src/Easing.cpp:25-40` (`Ease`).
 - **Now:** The rail clamps the eased fraction to its ends. The lens and roll use the unbounded
@@ -42,6 +46,8 @@ blend takes the eye through its point of aim. An existing test reaches exactly t
 - **Effort:** small, in the shot sampler and sequence tests.
 
 ### 9. [bug] [medium] Starting a sequence drops the rig's field of view even at zero weight
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/scene/src/SceneSystems.cpp:778-785,801-804` (`SequenceSystem::Update`),
   `source/engine/render/src/SceneView.cpp:17-42` (`ActiveCameraView`) and
@@ -60,6 +66,8 @@ blend takes the eye through its point of aim. An existing test reaches exactly t
 
 ### 10. [resilience] [medium] A failed disk read leaves the old scene live after unloading
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/scene/src/Scene.cpp:899-925,932-953` (`Scene::Load`, `LoadText`),
   `source/engine/scene/include/jettison/scene/Scene.h:60-71` and
   `source/engine/app/src/Application.cpp:2024-2031,2052-2056` (`LoadScene`, `ReloadScene`).
@@ -76,6 +84,8 @@ blend takes the eye through its point of aim. An existing test reaches exactly t
 
 ### 11. [dry] [medium] Nineteen scene tests maintain their own scratch file handling
 
+**Fixed 2026-12-20.**
+
 - **Where:** Under `source/engine/scene/tests/`, `SceneTests.cpp:267,304,367,415,1090,1182,1254,1335,`
   `1469,1544,1600,1655,1740,1818,1903` and `SequenceTests.cpp:213,618,743,783` (temporary paths).
 - **Now:** Both suites construct process-specific paths by hand, use unchecked streams and rely on
@@ -89,6 +99,8 @@ blend takes the eye through its point of aim. An existing test reaches exactly t
 - **Effort:** medium, confined to the tests. Scene already links test support.
 
 ### 12. [docs] [medium] The sequence loader promises YAML parsing on the wrong thread
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/scene/include/jettison/scene/Sequence.h:212-215` (`RegisterSequenceLoader`)
   and `source/engine/scene/src/Sequence.cpp:552-557`.

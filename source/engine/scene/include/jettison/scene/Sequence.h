@@ -210,7 +210,7 @@ SequenceView SampleSequence(
     float gameFovDegrees);
 
 // Registers the loader of Scene::Sequence, from its virtual path, with the resource manager: the
-// bytes are read on the I/O worker and the YAML parsed on the main thread, as a clip file's are, since
-// the archive reads the reflection tables that thread registers into. Once per manager.
+// reflection tables are filled here, on the main thread, and the file is then read and parsed on the
+// I/O worker (Resource::ResourceManager::RegisterTextLoader). Once per manager.
 void RegisterSequenceLoader(Resource::ResourceManager &resources);
 } // namespace Jettison::Scene

@@ -5,10 +5,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-#include <unistd.h>
-
-#include <filesystem>
-#include <fstream>
+#include <format>
 #include <string>
 #include <vector>
 
@@ -19,6 +16,7 @@
 #include <jettison/scene/SceneSystems.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/test/Checks.h>
+#include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include "Rail.h"
@@ -28,6 +26,14 @@ using namespace Jettison::Scene;
 
 namespace
 {
+struct Scratch : Test::Scratch
+{
+	Scratch() : Test::Scratch{"sequence-tests"}
+	{
+	}
+};
+
+
 // Two shots round a pad, the first blended in from the game's camera, the second cut to and looking
 // at the ship, and the camera handed back over the last second.
 constexpr const char *kDock = R"(version: 1
@@ -210,14 +216,13 @@ TEST_CASE("Sequence: its own grade is read, checked, and blended in and out with
 
 	// The player carries the grade for the shell to show, by the weight: in over the first shot's
 	// blend, whole between, and out over the blend out.
-	const std::filesystem::path root = std::filesystem::temp_directory_path() /
-	                                   ("jettison-sequence-grade-tests-" + std::to_string(getpid()));
-	std::filesystem::create_directories(root / "cinematics");
-	std::ofstream{root / "cinematics/graded.sequence.yaml"}
-	    << OneShot(shot, "blendOut: 1\ngrade: {lut: grades/warm.cube, strength: 0.6}\n");
+	const Scratch scratch;
+	scratch.Put(
+	    "cinematics/graded.sequence.yaml",
+	    OneShot(shot, "blendOut: 1\ngrade: {lut: grades/warm.cube, strength: 0.6}\n"));
 	{
 		Vfs::FileSystem files;
-		files.AddMount({"base", root});
+		files.AddMount({"base", scratch.Directory()});
 		Jobs::IoWorker worker;
 		Resource::ResourceManager resources{files, worker, {.hotReload = false, .pollInterval = {}}};
 		RegisterSequenceLoader(resources);
@@ -252,7 +257,6 @@ TEST_CASE("Sequence: its own grade is read, checked, and blended in and out with
 		CHECK(player.time == doctest::Approx(3.5).epsilon(0.01));
 		CHECK(player.weight == doctest::Approx(0.5f).epsilon(0.01));
 	}
-	std::filesystem::remove_all(root);
 }
 
 
@@ -521,6 +525,57 @@ TEST_CASE("Sequence: a blend that swings round a role keeps off it, where a line
 }
 
 
+TEST_CASE("Sequence: a camera at the very point it looks at keeps a direction to look in")
+{
+	// From 10 m before the pad to 10 m behind it, looking at it throughout: blended there, where it
+	// goes on looking as it did, and flown there on the rail, where it looks as the pad does.
+	const std::vector<glm::dmat4> roles{glm::dmat4{1.0}};
+	const CameraPose game{{0.0, 0.0, 10.0}, LookRotation(glm::dvec3{0.0, 0.0, -1.0})};
+	const Sequence blended = ReadSequence(
+	    OneShot(
+	        "duration: 2\n    blend: 1\n    frame: pad\n    rail: [[0, 0, -10]]\n"
+	        "    lookAt: [0, 0, 0]"),
+	    "blended");
+	const Sequence flown = ReadSequence(
+	    OneShot(
+	        "duration: 1\n    frame: pad\n    rail: [[0, 0, 10], [0, 0, -10]]\n"
+	        "    easing: linear\n    lookAt: [0, 0, 0]"),
+	    "flown");
+	for (const Sequence *pSequence : {&blended, &flown})
+	{
+		const CameraPose pose = SampleSequence(*pSequence, 0.5, roles, game, 45.0f).pose;
+		CheckNear(pose.position, glm::dvec3{0.0});
+		CHECK(glm::length(pose.orientation) == doctest::Approx(1.0));
+		CheckNear(Forward(pose), {0.0, 0.0, -1.0});
+	}
+}
+
+
+TEST_CASE("Sequence: an easing that goes past its end takes no lens past the ends of its zoom")
+{
+	for (const std::string easing : {"outElastic", "outBack"})
+	{
+		CAPTURE(easing);
+		const Sequence sequence = ReadSequence(
+		    OneShot(
+		        std::format(
+		            "duration: 1\n    rail: [[0, 0, 10]]\n    easing: {}\n    fov: [70, 15]\n"
+		            "    aperture: 2\n    focus: [10, 1]",
+		            easing)),
+		    "zoom");
+		for (double time = 0.0; time < 1.0; time += 0.01)
+		{
+			CAPTURE(time);
+			const SequenceView view = SampleSequence(sequence, time, {}, {}, 45.0f);
+			CHECK(view.verticalFovDegrees >= 15.0f);
+			CHECK(view.verticalFovDegrees <= 70.0f);
+			CHECK(view.focus >= 1.0f);
+			CHECK(view.focus <= 10.0f);
+		}
+	}
+}
+
+
 TEST_CASE("Sequence: the game's camera blends in and out, shots cut and blend, and the bars follow")
 {
 	const Sequence sequence = ReadSequence(kDock, "cinematics/dock.sequence.yaml");
@@ -615,13 +670,11 @@ TEST_CASE("Sequence: a rail in a moving frame rides it, far from the origin, and
 
 TEST_CASE("Sequence: a player plays its file over the camera's rig, hears its events once, and ends")
 {
-	const std::filesystem::path root = std::filesystem::temp_directory_path() /
-	                                   ("jettison-sequence-tests-" + std::to_string(getpid()));
-	std::filesystem::create_directories(root / "cinematics");
-	std::ofstream{root / "cinematics/dock.sequence.yaml"} << kDock;
+	const Scratch scratch;
+	scratch.Put("cinematics/dock.sequence.yaml", kDock);
 	{
 		Vfs::FileSystem files;
-		files.AddMount({"base", root});
+		files.AddMount({"base", scratch.Directory()});
 		Jobs::IoWorker worker;
 		Resource::ResourceManager resources{files, worker, {.hotReload = false, .pollInterval = {}}};
 		RegisterSequenceLoader(resources);
@@ -732,27 +785,25 @@ TEST_CASE("Sequence: a player plays its file over the camera's rig, hears its ev
 		CHECK_FALSE(registry.all_of<SequencePlayerComponent>(camera));
 		CHECK(registry.get<CameraPoseComponent>(camera).position == game.position);
 	}
-	std::filesystem::remove_all(root);
 }
 
 
 TEST_CASE(
     "Sequence: a player ends at its end whether its length rounds up or down, its ends heard once")
 {
-	const std::filesystem::path root =
-	    std::filesystem::temp_directory_path() / ("jettison-sequence-ends-" + std::to_string(getpid()));
-	std::filesystem::create_directories(root / "cinematics");
+	const Scratch scratch;
 
 	// 1.3 s is a little under as a float, and 1.1 s a little over.
 	for (const std::string duration : {"1.3", "1.1"})
 	{
 		CAPTURE(duration);
 		const std::string path = "cinematics/ends-" + duration + ".sequence.yaml";
-		std::ofstream{root / path} << OneShot("duration: " + duration + "\n    rail: [[0, 0, 0]]")
-		                           << "events:\n  - {time: 0, name: start}\n  - {time: " << duration
-		                           << ", name: end}\n";
+		scratch.Put(
+		    path, std::format(
+		              "{}events:\n  - {{time: 0, name: start}}\n  - {{time: {}, name: end}}\n",
+		              OneShot(std::format("duration: {}\n    rail: [[0, 0, 0]]", duration)), duration));
 		Vfs::FileSystem files;
-		files.AddMount({"base", root});
+		files.AddMount({"base", scratch.Directory()});
 		Jobs::IoWorker worker;
 		Resource::ResourceManager resources{files, worker, {.hotReload = false, .pollInterval = {}}};
 		RegisterSequenceLoader(resources);
@@ -773,21 +824,19 @@ TEST_CASE(
 		CHECK(events[0].name == "start");
 		CHECK(events[1].name == "end");
 	}
-	std::filesystem::remove_all(root);
 }
 
 
 TEST_CASE(
     "Sequence: a camera no rig moves is handed back as authored, at the end or when the player goes")
 {
-	const std::filesystem::path root = std::filesystem::temp_directory_path() /
-	                                   ("jettison-sequence-fixed-" + std::to_string(getpid()));
-	std::filesystem::create_directories(root / "cinematics");
-	std::ofstream{root / "cinematics/fixed.sequence.yaml"}
-	    << OneShot("duration: 1\n    rail: [[0, 0, 10]]", "blendOut: 0.5\n");
+	const Scratch scratch;
+	scratch.Put(
+	    "cinematics/fixed.sequence.yaml",
+	    OneShot("duration: 1\n    rail: [[0, 0, 10]]", "blendOut: 0.5\n"));
 	{
 		Vfs::FileSystem files;
-		files.AddMount({"base", root});
+		files.AddMount({"base", scratch.Directory()});
 		Jobs::IoWorker worker;
 		Resource::ResourceManager resources{files, worker, {.hotReload = false, .pollInterval = {}}};
 		RegisterSequenceLoader(resources);
@@ -841,5 +890,41 @@ TEST_CASE(
 		}
 		CHECK(registry.get<CameraPoseComponent>(camera).position.z == 58.0);
 	}
-	std::filesystem::remove_all(root);
+}
+
+
+TEST_CASE("Sequence: a player starts from, shows and hands back the zoom the camera's rig has")
+{
+	const Scratch scratch;
+	scratch.Put(
+	    "cinematics/zoom.sequence.yaml",
+	    OneShot("duration: 2\n    blend: 0.5\n    rail: [[0, 0, 10]]", "blendOut: 0.5\n"));
+	Vfs::FileSystem files;
+	files.AddMount({"base", scratch.Directory()});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager resources{files, worker, {.hotReload = false, .pollInterval = {}}};
+	RegisterSequenceLoader(resources);
+	entt::registry registry;
+	const entt::entity camera = registry.create();
+	registry.emplace<CameraComponent>(camera).verticalFovDegrees = 50.0f;
+	auto &rig = registry.emplace<CameraPoseComponent>(camera);
+	rig.verticalFovDegrees = 75.0f;
+	registry.emplace<SequencePlayerComponent>(camera).file = "cinematics/zoom.sequence.yaml";
+	SequenceSystem system{resources};
+	system.Update(registry, 0.1, nullptr);
+	worker.WaitIdle();
+	resources.Update();
+
+	// The shot sets no field of view, so the rig's is shown all through, as it changes.
+	int frames = 0;
+	for (system.Update(registry, 0.1, nullptr); registry.all_of<SequencePlayerComponent>(camera);
+	     system.Update(registry, 0.1, nullptr))
+	{
+		CHECK(
+		    registry.get<SequencePlayerComponent>(camera).verticalFovDegrees ==
+		    doctest::Approx(rig.verticalFovDegrees));
+		rig.verticalFovDegrees -= 1.0f;
+		++frames;
+	}
+	CHECK(frames >= 19);
 }

@@ -21,6 +21,7 @@
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
+#include <jettison/scene/Scene.h>
 
 namespace Jettison::Scene
 {
@@ -775,14 +776,7 @@ void SequenceSystem::Update(
 			continue;
 		}
 
-		// The game's camera, where its rigs left it this frame, or where it was authored.
-		const auto *authored = registry.try_get<CameraComponent>(camera);
-		const CameraComponent fallback;
-		const CameraComponent &own = authored != nullptr ? *authored : fallback;
-		CameraPose game{
-		    own.position, OrientationFromAngles(own.rotation.x, own.rotation.y, own.rotation.z)};
-		if (const auto *pose = registry.try_get<CameraPoseComponent>(camera))
-			game = {pose->position, pose->orientation};
+		const CameraSetting game = CameraOf(registry, camera);
 
 		// Its first frame shows where it starts, set or not; its time runs from the next. Each event
 		// is heard as the time moves on from it, and those at the end as the end is reached, as a
@@ -799,7 +793,7 @@ void SequenceSystem::Update(
 				pEvents->push_back({camera, event->name});
 
 		const SequenceView view =
-		    SampleSequence(sequence, player.time, frames, game, own.verticalFovDegrees);
+		    SampleSequence(sequence, player.time, frames, game.pose, game.verticalFovDegrees);
 		player.pose = view.pose;
 		player.verticalFovDegrees = view.verticalFovDegrees;
 		player.fadeColor = sequence.fadeColor;

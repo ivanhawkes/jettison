@@ -5,12 +5,10 @@
 #include <doctest/doctest.h>
 
 #include <sys/resource.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <csignal>
 #include <filesystem>
-#include <fstream>
 #include <string>
 
 #include <jettison/animation/BlendSpace.h>
@@ -26,6 +24,7 @@
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/test/LogCapture.h>
+#include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include "ControlRigFixture.h"
@@ -34,6 +33,29 @@ using namespace Jettison::Scene;
 
 namespace
 {
+struct Scratch : Jettison::Test::Scratch
+{
+	Scratch() : Jettison::Test::Scratch{"scene-tests"}
+	{
+	}
+};
+
+
+// The face model and a control rig sidecar beside it, as the control rig tests share them.
+void PutFaceModel(const Scratch &scratch)
+{
+	scratch.Put("models/face.gltf", Jettison::Animation::Fixture::ControlRigModel());
+}
+
+
+void PutRig(const Scratch &scratch, const char *name, float jawOpenDrop = 0.01f)
+{
+	scratch.Put(
+	    std::filesystem::path{"models"} / name,
+	    Jettison::Animation::Fixture::WriteControlRig(false, jawOpenDrop));
+}
+
+
 // A scene with no models: everything in it loads and saves without assets, which is what lets the
 // round trip run without a resource manager.
 constexpr const char *kSceneWithoutModels = R"(version: 3
@@ -263,10 +285,8 @@ entities:
 
 TEST_CASE("Scene: a save that cannot be written whole throws, and leaves the file it would replace")
 {
-	const auto directory =
-	    std::filesystem::temp_directory_path() / ("jettison-scene-save-" + std::to_string(getpid()));
-	std::filesystem::remove_all(directory);
-	const auto path = directory / "scene.yaml";
+	const Scratch scratch;
+	const auto path = scratch.Path("scene.yaml");
 	const auto read = [&path] { return Jettison::Core::ReadTextFile(path); };
 	Scene scene;
 	scene.LoadText(kSceneWithoutModels);
@@ -294,21 +314,13 @@ TEST_CASE("Scene: a save that cannot be written whole throws, and leaves the fil
 	std::signal(SIGXFSZ, handler);
 	CHECK(threw);
 	CHECK(read() == before);
-	std::filesystem::remove_all(directory);
 }
 
 
 TEST_CASE("Scene: a mod's patch beside a scene changes it, and a mod's whole scene replaces it")
 {
-	const auto directory =
-	    std::filesystem::temp_directory_path() / ("jettison-scene-layers-" + std::to_string(getpid()));
-	std::filesystem::remove_all(directory);
-	const auto put = [&directory](const std::string &path, const std::string &text)
-	{
-		std::filesystem::create_directories((directory / path).parent_path());
-		std::ofstream{directory / path, std::ios::binary} << text;
-	};
-	put("base/scene/main.yaml", R"(version: 3
+	const Scratch scratch;
+	scratch.Put("base/scene/main.yaml", R"(version: 3
 entities:
   - id: light
     light:
@@ -321,9 +333,9 @@ entities:
       axis: [0, 1, 0]
       speed: 0.5
 )");
-	put("base/scene/other.yaml", "version: 3\nentities: []\n");
-	put("mod/scene/other.yaml", "version: 3\nentities:\n  - id: only-in-the-mod\n");
-	put("mod/scene/main.patch.yaml", R"(version: 3
+	scratch.Put("base/scene/other.yaml", "version: 3\nentities: []\n");
+	scratch.Put("mod/scene/other.yaml", "version: 3\nentities:\n  - id: only-in-the-mod\n");
+	scratch.Put("mod/scene/main.patch.yaml", R"(version: 3
 entities: !merge=id
   - id: light
     light:
@@ -332,13 +344,13 @@ entities: !merge=id
     transform:
       translation: [1, 2, 3]
 )");
-	put("mod/scene/ghost.patch.yaml", "version: 3\nentities: []\n");
-	put("later/scene/main.patch.yaml", "version: 3\nentities: !remove=id [spinner]\n");
+	scratch.Put("mod/scene/ghost.patch.yaml", "version: 3\nentities: []\n");
+	scratch.Put("later/scene/main.patch.yaml", "version: 3\nentities: !remove=id [spinner]\n");
 
 	Jettison::Vfs::FileSystem files;
-	files.AddMount({"base", directory / "base"});
-	files.AddMount({"mod", directory / "mod"});
-	files.AddMount({"later", directory / "later"});
+	files.AddMount({"base", scratch.Path("base")});
+	files.AddMount({"mod", scratch.Path("mod")});
+	files.AddMount({"later", scratch.Path("later")});
 
 	Scene scene;
 	CHECK(scene.Load(files, "scene/main.yaml"));
@@ -357,31 +369,24 @@ entities: !merge=id
 	    (void)scene.Load(files, "scene/ghost.yaml"),
 	    doctest::Contains("scene/ghost.patch.yaml patches a file that no mount has"),
 	    std::runtime_error);
-	std::filesystem::remove_all(directory);
 }
 
 
 TEST_CASE("Scene: a parent cycle, a patch's or a game's, is refused before it is loaded or saved")
 {
-	const auto directory =
-	    std::filesystem::temp_directory_path() / ("jettison-scene-cycle-" + std::to_string(getpid()));
-	std::filesystem::remove_all(directory);
-	const auto put = [&directory](const std::string &path, const std::string &text)
-	{
-		std::filesystem::create_directories((directory / path).parent_path());
-		std::ofstream{directory / path, std::ios::binary} << text;
-	};
-	put("base/scene/main.yaml", "version: 3\nentities:\n  - id: base\n  - id: arm\n    parent: base\n");
-	put("mod/scene/main.patch.yaml",
+	const Scratch scratch;
+	scratch.Put(
+	    "base/scene/main.yaml", "version: 3\nentities:\n  - id: base\n  - id: arm\n    parent: base\n");
+	scratch.Put(
+	    "mod/scene/main.patch.yaml",
 	    "version: 3\nentities: !merge=id\n  - id: base\n    parent: arm\n");
 	Jettison::Vfs::FileSystem files;
-	files.AddMount({"base", directory / "base"});
-	files.AddMount({"mod", directory / "mod"});
+	files.AddMount({"base", scratch.Path("base")});
+	files.AddMount({"mod", scratch.Path("mod")});
 	Scene layered;
 	CHECK_THROWS_WITH_AS(
 	    (void)layered.Load(files, "scene/main.yaml"), doctest::Contains("base -> arm -> base"),
 	    std::runtime_error);
-	std::filesystem::remove_all(directory);
 
 	// A game's parent set at run time is refused by the writer, as the loader would refuse its file.
 	Scene scene;
@@ -412,10 +417,16 @@ TEST_CASE("Scene: a file of another version, or with a field the scene does not 
 	    doctest::Contains("no saved field 'time'"), Jettison::Serialise::FormatError);
 
 	// A file on disk is named in its error.
-	const auto path = std::filesystem::temp_directory_path() /
-	                  ("jettison-scene-tests-" + std::to_string(::getpid()) + ".yaml");
-	std::ofstream{path} << "version: 3\nentities: 3\n";
+	const Scratch scratch;
+	const auto path = scratch.Put("scene.yaml", "version: 3\nentities: 3\n");
 	CHECK_THROWS_WITH_AS(scene.Load(path), doctest::Contains(path.string()), std::runtime_error);
+
+	// One that is gone leaves the scene empty, as one that does not parse does.
+	scene.LoadText("version: 3\nentities:\n  - id: pad\n");
+	CHECK_FALSE(scene.Registry().view<entt::entity>().empty());
+	const auto gone = scratch.Path("gone.yaml");
+	CHECK_THROWS_WITH_AS(scene.Load(gone), doctest::Contains(gone.string()), std::runtime_error);
+	CHECK(scene.Registry().view<entt::entity>().empty());
 	std::filesystem::remove(path);
 }
 
@@ -1086,20 +1097,15 @@ TEST_CASE("Scene: a clip file's clip moves the entities bound to it, and its eve
 TEST_CASE("Scene: a clip player is checked again for another file, and as its bindings change")
 {
 	namespace Animation = Jettison::Animation;
-	const auto directory =
-	    std::filesystem::temp_directory_path() / ("jettison-scene-clips-" + std::to_string(getpid()));
-	std::filesystem::remove_all(directory);
-	std::filesystem::create_directories(directory / "animations");
+	const Scratch scratch;
 	const std::string track =
 	    "    tracks:\n      - node: arm\n        path: translation\n        times: [0, 1]\n"
 	    "        values: [[0, 0, 0], [0, 1, 0]]\n";
-	std::ofstream{directory / "animations/still.clip.yaml"}
-	    << "version: 1\nclips:\n  - name: rest\n" + track;
-	std::ofstream{directory / "animations/move.clip.yaml"}
-	    << "version: 1\nclips:\n  - name: move\n" + track;
+	scratch.Put("animations/still.clip.yaml", "version: 1\nclips:\n  - name: rest\n" + track);
+	scratch.Put("animations/move.clip.yaml", "version: 1\nclips:\n  - name: move\n" + track);
 	{
 		Jettison::Vfs::FileSystem files;
-		files.AddMount({"base", directory});
+		files.AddMount({"base", scratch.Directory()});
 		Jettison::Jobs::IoWorker worker;
 		Jettison::Resource::ResourceManager resources{
 		    files, worker, {.hotReload = false, .pollInterval = {}}};
@@ -1141,7 +1147,6 @@ TEST_CASE("Scene: a clip player is checked again for another file, and as its bi
 		player.nodes.front().entity = arm;
 		CHECK(step());
 	}
-	std::filesystem::remove_all(directory);
 }
 
 
@@ -1178,10 +1183,8 @@ TEST_CASE(
     "Scene: a tag chooses a model's clip through its control file, on the workers as on the caller")
 {
 	namespace Animation = Jettison::Animation;
-	const std::filesystem::path root =
-	    std::filesystem::temp_directory_path() / ("jettison-control-tests-" + std::to_string(getpid()));
-	std::filesystem::create_directories(root / "animations");
-	std::ofstream{root / "animations/arm.control.yaml"} << R"(version: 1
+	const Scratch scratch;
+	scratch.Put("animations/arm.control.yaml", R"(version: 1
 layers:
   - name: body
 rules:
@@ -1189,7 +1192,7 @@ rules:
     layer: body
     clip: Swing
     fade: 0.5
-)";
+)");
 	constexpr const char *kArm = R"(version: 3
 entities:
   - id: arm
@@ -1201,7 +1204,7 @@ entities:
 	{
 		Jettison::Vfs::FileSystem assets;
 		assets.AddMount({"base", JETTISON_TEST_CONTENT_DIR});
-		assets.AddMount({"test", root});
+		assets.AddMount({"test", scratch.Directory()});
 		Jettison::Jobs::IoWorker worker;
 		Jettison::Resource::ResourceManager resources{
 		    assets, worker, {.hotReload = false, .pollInterval = {}}};
@@ -1242,7 +1245,6 @@ entities:
 			CHECK(scene.SaveText() == authored);
 		}
 	}
-	std::filesystem::remove_all(root);
 	REQUIRE(posed.size() == 2);
 	CHECK(posed[0] == posed[1]);
 }
@@ -1251,20 +1253,18 @@ entities:
 TEST_CASE("Scene: a model's clip events are heard, and hold and release a tag its control file reads")
 {
 	namespace Animation = Jettison::Animation;
-	const std::filesystem::path root = std::filesystem::temp_directory_path() /
-	                                   ("jettison-clip-tag-tests-" + std::to_string(getpid()));
-	std::filesystem::create_directories(root / "animations");
-	std::ofstream{root / "animations/walker.control.yaml"} << R"(version: 1
+	const Scratch scratch;
+	scratch.Put("animations/walker.control.yaml", R"(version: 1
 layers:
   - name: stride
 rules:
   - all: [body.stride]
     layer: stride
-)";
+)");
 	{
 		Jettison::Vfs::FileSystem assets;
 		assets.AddMount({"base", JETTISON_TEST_CONTENT_DIR});
-		assets.AddMount({"test", root});
+		assets.AddMount({"test", scratch.Directory()});
 		Jettison::Jobs::IoWorker worker;
 		Jettison::Resource::ResourceManager resources{
 		    assets, worker, {.hotReload = false, .pollInterval = {}}};
@@ -1324,7 +1324,6 @@ entities:
 		CHECK(registry.get<Animation::AnimationTagsComponent>(walker).tags.at("body.stride") == 1);
 		CHECK(rule() == 0);
 	}
-	std::filesystem::remove_all(root);
 }
 
 
@@ -1332,10 +1331,8 @@ TEST_CASE(
     "Scene: a control file's rule plays a blend space at the entity's locomotion, and a tag sits it")
 {
 	namespace Animation = Jettison::Animation;
-	const std::filesystem::path root = std::filesystem::temp_directory_path() /
-	                                   ("jettison-blend-space-tests-" + std::to_string(getpid()));
-	std::filesystem::create_directories(root / "animations");
-	std::ofstream{root / "animations/walker.control.yaml"} << R"(version: 1
+	const Scratch scratch;
+	scratch.Put("animations/walker.control.yaml", R"(version: 1
 layers:
   - name: body
 rules:
@@ -1346,18 +1343,18 @@ rules:
   - layer: body
     blend: animations/walker.blendspace.yaml
     fade: 0
-)";
-	std::ofstream{root / "animations/walker.blendspace.yaml"} << R"(version: 1
+)");
+	scratch.Put("animations/walker.blendspace.yaml", R"(version: 1
 axes: [speed]
 samples:
   - {clip: Idle, at: [0]}
   - {clip: Walk, at: [1.2]}
   - {clip: Run, at: [3.5]}
-)";
+)");
 	{
 		Jettison::Vfs::FileSystem assets;
 		assets.AddMount({"base", JETTISON_TEST_CONTENT_DIR});
-		assets.AddMount({"test", root});
+		assets.AddMount({"test", scratch.Directory()});
 		Jettison::Jobs::IoWorker worker;
 		Jettison::Resource::ResourceManager resources{
 		    assets, worker, {.hotReload = false, .pollInterval = {}}};
@@ -1412,7 +1409,6 @@ entities:
 		CHECK(player.blendSpace.empty());
 		CHECK(glm::length(hips() - standing) > 0.3f);
 	}
-	std::filesystem::remove_all(root);
 }
 
 
@@ -1466,20 +1462,18 @@ TEST_CASE("Scene: a rig plays the base player it has now, its blend space or its
 {
 	namespace Animation = Jettison::Animation;
 	namespace Core = Jettison::Core;
-	const std::filesystem::path root = std::filesystem::temp_directory_path() /
-	                                   ("jettison-base-player-tests-" + std::to_string(getpid()));
-	std::filesystem::create_directories(root / "animations");
-	std::ofstream{root / "animations/walker.blendspace.yaml"} << R"(version: 1
+	const Scratch scratch;
+	scratch.Put("animations/walker.blendspace.yaml", R"(version: 1
 axes: [speed]
 samples:
   - {clip: Walk, at: [1.2]}
   - {clip: Run, at: [3.5]}
-)";
+)");
 	const Jettison::Test::LogCapture errors{{}, Core::Severity::Error};
 	{
 		Jettison::Vfs::FileSystem assets;
 		assets.AddMount({"base", JETTISON_TEST_CONTENT_DIR});
-		assets.AddMount({"test", root});
+		assets.AddMount({"test", scratch.Directory()});
 		Jettison::Jobs::IoWorker worker;
 		Jettison::Resource::ResourceManager resources{
 		    assets, worker, {.hotReload = false, .pollInterval = {}}};
@@ -1534,19 +1528,16 @@ entities:
 		CHECK(player.time == doctest::Approx(0.1f));
 		CHECK(errors.Messages().size() == 1);
 	}
-	std::filesystem::remove_all(root);
 }
 
 
 TEST_CASE("Scene: a control rig added beside a model, or removed, is found when the model reloads")
 {
 	namespace Animation = Jettison::Animation;
-	const std::filesystem::path root = std::filesystem::temp_directory_path() /
-	                                   ("jettison-control-rig-late-tests-" + std::to_string(getpid()));
-	std::filesystem::create_directories(root / "models");
-	std::ofstream{root / "models/face.gltf"} << Animation::Fixture::ControlRigModel();
+	const Scratch scratch;
+	PutFaceModel(scratch);
 	Jettison::Vfs::FileSystem assets;
-	assets.AddMount({"test", root});
+	assets.AddMount({"test", scratch.Directory()});
 	Jettison::Jobs::IoWorker worker;
 	Jettison::Resource::ResourceManager resources{
 	    assets, worker, {.hotReload = false, .pollInterval = {}}};
@@ -1579,30 +1570,22 @@ entities:
 
 	// The sidecar a recook writes after the updater first saw the model is bound; it is let go when
 	// the recook leaves it out.
-	const std::filesystem::path sidecar = root / "models/face.head.rig";
-	{
-		const std::vector<std::byte> rig = Animation::Fixture::WriteControlRig();
-		std::ofstream{sidecar, std::ios::binary}.write(
-		    reinterpret_cast<const char *>(rig.data()), static_cast<std::streamsize>(rig.size()));
-	}
+	PutRig(scratch, "face.head.rig");
 	settle(true);
 	CHECK(registry.view<Animation::ControlRigComponent>().size() == 1);
-	std::filesystem::remove(sidecar);
+	scratch.Remove("models/face.head.rig");
 	settle(true);
 	CHECK(registry.view<Animation::ControlRigComponent>().empty());
-	std::filesystem::remove_all(root);
 }
 
 
 TEST_CASE("Scene: a control rig added or removed on its own is found at the next resource poll")
 {
 	namespace Animation = Jettison::Animation;
-	const std::filesystem::path root = std::filesystem::temp_directory_path() /
-	                                   ("jettison-control-rig-poll-tests-" + std::to_string(getpid()));
-	std::filesystem::create_directories(root / "models");
-	std::ofstream{root / "models/face.gltf"} << Animation::Fixture::ControlRigModel();
+	const Scratch scratch;
+	PutFaceModel(scratch);
 	Jettison::Vfs::FileSystem assets;
-	assets.AddMount({"test", root});
+	assets.AddMount({"test", scratch.Directory()});
 	Jettison::Jobs::IoWorker worker;
 	Jettison::Resource::ResourceManager resources{
 	    assets, worker, {.hotReload = false, .pollInterval = {}}};
@@ -1634,40 +1617,26 @@ entities:
 	};
 	settle();
 	CHECK(registry.view<Animation::ControlRigComponent>().empty());
-	const std::filesystem::path sidecar = root / "models/face.head.rig";
-	{
-		const std::vector<std::byte> rig = Animation::Fixture::WriteControlRig();
-		std::ofstream{sidecar, std::ios::binary}.write(
-		    reinterpret_cast<const char *>(rig.data()), static_cast<std::streamsize>(rig.size()));
-	}
+	PutRig(scratch, "face.head.rig");
 	settle();
 	CHECK(registry.view<Animation::ControlRigComponent>().size() == 1);
-	std::filesystem::remove(sidecar);
+	scratch.Remove("models/face.head.rig");
 	settle();
 	CHECK(registry.view<Animation::ControlRigComponent>().empty());
-	std::filesystem::remove_all(root);
 }
 
 
 TEST_CASE("Scene: a control rig swapped for another in one poll drives the pose, at the level set")
 {
 	namespace Animation = Jettison::Animation;
-	const std::filesystem::path root = std::filesystem::temp_directory_path() /
-	                                   ("jettison-control-rig-swap-tests-" + std::to_string(getpid()));
-	std::filesystem::create_directories(root / "models");
-	std::ofstream{root / "models/face.gltf"} << Animation::Fixture::ControlRigModel();
+	const Scratch scratch;
+	PutFaceModel(scratch);
 	// The two sidecars' jaws drop by different amounts, so a pose says which of them made it.
 	constexpr float kHeadDrop = 0.01f;
 	constexpr float kBodyDrop = 0.03f;
-	const auto write = [&](const char *name, float drop)
-	{
-		const std::vector<std::byte> rig = Animation::Fixture::WriteControlRig(false, drop);
-		std::ofstream{root / "models" / name, std::ios::binary}.write(
-		    reinterpret_cast<const char *>(rig.data()), static_cast<std::streamsize>(rig.size()));
-	};
-	write("face.head.rig", kHeadDrop);
+	PutRig(scratch, "face.head.rig", kHeadDrop);
 	Jettison::Vfs::FileSystem assets;
-	assets.AddMount({"test", root});
+	assets.AddMount({"test", scratch.Directory()});
 	Jettison::Jobs::IoWorker worker;
 	Jettison::Resource::ResourceManager resources{
 	    assets, worker, {.hotReload = false, .pollInterval = {}}};
@@ -1714,8 +1683,8 @@ entities:
 
 	// The head sidecar gone and a body one in its place, both at the first revision of their files
 	// and one sidecar still: the count and the revisions are the same, the rig is not.
-	std::filesystem::remove(root / "models/face.head.rig");
-	write("face.body.rig", kBodyDrop);
+	scratch.Remove("models/face.head.rig");
+	PutRig(scratch, "face.body.rig", kBodyDrop);
 	settle();
 	const auto bodyHandle = resources.Load<Animation::ControlRigFile>("models/face.body.rig");
 	const Animation::ControlRigFile *pBody = resources.TryGet(bodyHandle);
@@ -1729,29 +1698,19 @@ entities:
 	REQUIRE(jawOpen() > 0.0f);
 	CHECK(jawDrop() == doctest::Approx(kBodyDrop * jawOpen()));
 	CHECK(pose().nodes[kJawNode].rotation.x == doctest::Approx(0.0f));
-	std::filesystem::remove_all(root);
 }
 
 
 TEST_CASE("Scene: a control rig whose sidecar is removed stops posing while its replacement fails")
 {
 	namespace Animation = Jettison::Animation;
-	const std::filesystem::path root =
-	    std::filesystem::temp_directory_path() /
-	    ("jettison-control-rig-failed-tests-" + std::to_string(getpid()));
-	std::filesystem::create_directories(root / "models");
-	std::ofstream{root / "models/face.gltf"} << Animation::Fixture::ControlRigModel();
+	const Scratch scratch;
+	PutFaceModel(scratch);
 	constexpr float kHeadDrop = 0.01f;
 	constexpr float kBodyDrop = 0.03f;
-	const auto write = [&](const char *name, float drop)
-	{
-		const std::vector<std::byte> rig = Animation::Fixture::WriteControlRig(false, drop);
-		std::ofstream{root / "models" / name, std::ios::binary}.write(
-		    reinterpret_cast<const char *>(rig.data()), static_cast<std::streamsize>(rig.size()));
-	};
-	write("face.head.rig", kHeadDrop);
+	PutRig(scratch, "face.head.rig", kHeadDrop);
 	Jettison::Vfs::FileSystem assets;
-	assets.AddMount({"test", root});
+	assets.AddMount({"test", scratch.Directory()});
 	Jettison::Jobs::IoWorker worker;
 	Jettison::Resource::ResourceManager resources{
 	    assets, worker, {.hotReload = false, .pollInterval = {}}};
@@ -1791,8 +1750,8 @@ entities:
 
 	// The head sidecar gone and a body one in its place that does not load: nothing the removed rig
 	// drove is posed, the level kept.
-	std::filesystem::remove(root / "models/face.head.rig");
-	std::ofstream{root / "models/face.body.rig"} << "unfinished sidecar";
+	scratch.Remove("models/face.head.rig");
+	scratch.Put("models/face.body.rig", "unfinished sidecar");
 	settle();
 	const auto failed = resources.Load<Animation::ControlRigFile>("models/face.body.rig");
 	REQUIRE(resources.StatusOf(failed) == Jettison::Resource::Status::Failed);
@@ -1800,7 +1759,7 @@ entities:
 	CHECK(registry.get<Animation::ControlRigComponent>(actor).level == kLevel);
 
 	// Written whole, it is bound in place of the removed one, at the level kept.
-	write("face.body.rig", kBodyDrop);
+	PutRig(scratch, "face.body.rig", kBodyDrop);
 	settle();
 	const auto &binding = registry.get<Animation::ControlRigComponent>(actor);
 	REQUIRE(resources.StatusOf(failed) == Jettison::Resource::Status::Ready);
@@ -1808,26 +1767,17 @@ entities:
 	CHECK(&binding.rigs[0].state.Rig() == resources.TryGet(failed)->pRig.get());
 	CHECK(binding.level == kLevel);
 	CHECK(pose().nodeCover[kJawNode] > 0.0f);
-	std::filesystem::remove_all(root);
 }
 
 
 TEST_CASE("Scene: a model reloaded with a control rig still loading is not posed by the old binding")
 {
 	namespace Animation = Jettison::Animation;
-	const std::filesystem::path root = std::filesystem::temp_directory_path() /
-	                                   ("jettison-control-rig-stale-tests-" + std::to_string(getpid()));
-	std::filesystem::create_directories(root / "models");
-	std::ofstream{root / "models/face.gltf"} << Animation::Fixture::ControlRigModel();
-	const std::vector<std::byte> rig = Animation::Fixture::WriteControlRig();
-	const auto write = [&](const char *name)
-	{
-		std::ofstream{root / "models" / name, std::ios::binary}.write(
-		    reinterpret_cast<const char *>(rig.data()), static_cast<std::streamsize>(rig.size()));
-	};
-	write("face.head.rig");
+	const Scratch scratch;
+	PutFaceModel(scratch);
+	PutRig(scratch, "face.head.rig");
 	Jettison::Vfs::FileSystem assets;
-	assets.AddMount({"test", root});
+	assets.AddMount({"test", scratch.Directory()});
 	Jettison::Jobs::IoWorker worker;
 	Jettison::Resource::ResourceManager resources{
 	    assets, worker, {.hotReload = false, .pollInterval = {}}};
@@ -1871,8 +1821,8 @@ entities:
 	    R"("nodes":[{"name":"pad"},{"mesh":0,"name":"face"},{"name":"root","children":[3,4]},)");
 	replace(R"("scenes":[{"nodes":[0,1]}])", R"("scenes":[{"nodes":[0,1,2]}])");
 	replace(R"("target":{"node":0,)", R"("target":{"node":1,)");
-	std::ofstream{root / "models/face.gltf"} << shifted;
-	write("face.body.rig");
+	scratch.Put("models/face.gltf", shifted);
+	PutRig(scratch, "face.body.rig");
 	resources.ReloadAll();
 	worker.WaitIdle();
 	resources.Update();
@@ -1893,26 +1843,19 @@ entities:
 	CHECK(registry.get<Animation::ControlRigComponent>(actor).rigs.size() == 2);
 	CHECK(jawY(2) == 0.0f);
 	CHECK(jawY(3) < 0.1f);
-	std::filesystem::remove_all(root);
 }
 
 
 TEST_CASE("Scene: a model's control rig beside it is driven by its clip, alike on the workers and off")
 {
 	namespace Animation = Jettison::Animation;
-	const std::filesystem::path root = std::filesystem::temp_directory_path() /
-	                                   ("jettison-control-rig-tests-" + std::to_string(getpid()));
-	std::filesystem::create_directories(root / "models");
-	std::ofstream{root / "models/face.gltf"} << Animation::Fixture::ControlRigModel();
-	{
-		const std::vector<std::byte> rig = Animation::Fixture::WriteControlRig();
-		std::ofstream{root / "models/face.head.rig", std::ios::binary}.write(
-		    reinterpret_cast<const char *>(rig.data()), static_cast<std::streamsize>(rig.size()));
-	}
+	const Scratch scratch;
+	PutFaceModel(scratch);
+	PutRig(scratch, "face.head.rig");
 	const auto run = [&](Jettison::Jobs::WorkerPool *pWorkers)
 	{
 		Jettison::Vfs::FileSystem assets;
-		assets.AddMount({"test", root});
+		assets.AddMount({"test", scratch.Directory()});
 		Jettison::Jobs::IoWorker worker;
 		Jettison::Resource::ResourceManager resources{
 		    assets, worker, {.hotReload = false, .pollInterval = {}}};
@@ -1982,7 +1925,6 @@ entities:
 		CHECK(alone[index].meshes[0].weights == shared[index].meshes[0].weights);
 		CHECK(alone[index].meshes[0].regions == shared[index].meshes[0].regions);
 	}
-	std::filesystem::remove_all(root);
 }
 
 

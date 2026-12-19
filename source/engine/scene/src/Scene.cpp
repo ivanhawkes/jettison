@@ -884,6 +884,22 @@ entt::entity ActiveCamera(const entt::registry &registry)
 }
 
 
+CameraSetting CameraOf(const entt::registry &registry, entt::entity camera)
+{
+	const bool valid = registry.valid(camera);
+	const auto *pAuthored = valid ? registry.try_get<CameraComponent>(camera) : nullptr;
+	const CameraComponent own = pAuthored != nullptr ? *pAuthored : CameraComponent{};
+	const auto *pPose = valid ? registry.try_get<CameraPoseComponent>(camera) : nullptr;
+	if (pPose == nullptr)
+		return {
+		    {own.position, OrientationFromAngles(own.rotation.x, own.rotation.y, own.rotation.z)},
+		    own.verticalFovDegrees};
+	return {
+	    {pPose->position, pPose->orientation},
+	    pPose->verticalFovDegrees > 0.0f ? pPose->verticalFovDegrees : own.verticalFovDegrees};
+}
+
+
 struct Scene::File
 {
 	SceneDocument document;
@@ -898,12 +914,17 @@ Scene::~Scene()
 
 void Scene::Load(const std::filesystem::path &path)
 {
+	std::optional<std::string> text;
 	try
 	{
-		LoadText(Core::ReadTextFile(path));
+		text = Core::ReadTextFile(path);
+		LoadText(*text);
 	}
 	catch (const std::exception &error)
 	{
+		// LoadText has emptied it for text that does not load.
+		if (!text)
+			Clear();
 		throw std::runtime_error(std::format("Scene '{}': {}", path.string(), error.what()));
 	}
 }
