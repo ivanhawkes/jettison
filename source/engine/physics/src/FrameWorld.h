@@ -137,10 +137,10 @@ class FrameWorld
 		return m_sequences;
 	}
 
-	// The identifiers as a save left them: each index's sequence number, and the indices bodies
-	// hold, every one of which is below the sequences' count.
+	// The identifiers as a save left them: each index's sequence number, whether a body holds it, and
+	// the bodies.
 	void RestoreIdentifiers(
-	    std::vector<std::uint8_t> sequences, const std::vector<std::uint32_t> &held);
+	    std::vector<std::uint8_t> sequences, const std::vector<bool> &held, std::size_t bodyCount);
 
 	std::size_t BodyCount() const
 	{

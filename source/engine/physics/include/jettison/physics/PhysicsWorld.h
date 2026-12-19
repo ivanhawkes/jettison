@@ -111,6 +111,7 @@ struct CastOptions
 	// bodies where they are in it. Presentation shows the world between the last two steps
 	// (Sim::Stepper), and a platform's frame may move 500 m a step, so a ray drawn from
 	// what is shown is cast at the time shown, or it misses the platform by the distance between them.
+	// A local frame whose body has gone is where the last step left it.
 	std::optional<double> framesAt{};
 
 	// The layer the cast is cast as (LayerDefinition): it hits only what a moving body of that layer
@@ -459,6 +460,11 @@ class PhysicsWorld final : public Sim::WorldService
 
 	void Commit(std::any &prepared) noexcept override;
 
+	// Makes the frames and puts the rails, the local frames and the bodies riding in them where the
+	// time has them, as a skip does, rather than have the next step sweep them there, which would throw
+	// every body in a moving frame by as far as the frame went. Throws as MakeFrames does.
+	void StartAt(Sim::SimWorld &world, double simSeconds) override;
+
   private:
 	struct Impl;
 
@@ -477,7 +483,7 @@ class PhysicsWorld final : public Sim::WorldService
 	// Puts what the steps passed over would have left (Sim::Quiet): each entity on rails where its
 	// body is at now, each kinematic body there in Jolt with the velocity its last step's motion
 	// implies, and each local frame where its body is, moving as over that step, which began at
-	// lastBegan.
+	// lastBegan. What its frame has no place for stays, for the next step to refuse.
 	void Skip(entt::registry &registry, double lastBegan, double now, double fixedStep);
 
 	std::unique_ptr<Impl> m_pImpl;

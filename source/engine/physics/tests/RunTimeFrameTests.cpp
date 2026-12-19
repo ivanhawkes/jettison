@@ -276,3 +276,55 @@ TEST_CASE("Physics: a frame defined while the world runs is refused, changing no
 		CHECK_THROWS_AS(physics.RailsPlace(kBay, {Jetty(1)}, 0.0), std::invalid_argument);
 	}
 }
+
+
+TEST_CASE(
+    "Physics: a local frame whose body goes is refused while a body is in it, and goes with the last")
+{
+	Sim::SimWorld world{kStep, 1};
+	Physics::PhysicsWorld &physics = Setup(world);
+	entt::registry &registry = world.Registry();
+	const entt::entity north = registry.create();
+	registry.emplace<Physics::RunTimeFrame>(north, kNorth);
+	registry.emplace<Island>(north, 2u);
+	const entt::entity boat = Moor(registry, kNorth, 1);
+	registry.emplace<Physics::LocalFrame>(boat, Jetty(2));
+	Run(world, 0.1);
+
+	SUBCASE("the place gone, the steps quiet")
+	{
+		registry.get<Island>(north).jetties = 1;
+		++registry.get<Physics::RunTimeFrame>(north).revision;
+		physics.MakeFrames(registry);
+		const std::uint64_t before = world.StateHash();
+		CHECK_THROWS_WITH_AS(
+		    world.FastForward(1000), doctest::Contains("the local frame of 'jetty 2'"),
+		    std::invalid_argument);
+		CHECK(world.StateHash() == before);
+		registry.get<Physics::LocalFrame>(boat).body = Jetty(1);
+		world.Step();
+		CHECK(physics.BodyCount(kNorth) == 1);
+	}
+	SUBCASE("the frame gone")
+	{
+		registry.remove<Physics::OnRails>(boat);
+		world.Step();
+		const glm::dvec3 place = registry.get<Sim::Transform>(boat).position;
+		registry.destroy(north);
+		physics.MakeFrames(registry);
+
+		// Cast at a time the frame has no place for, it is where the last step left it.
+		const auto hit = physics.CastRay(
+		    kNorth, place + glm::dvec3{0.0, 20.0, 0.0}, {0.0, -1.0, 0.0}, 50.0, {.framesAt = 0.0});
+		REQUIRE(hit);
+		CHECK(hit->entity == boat);
+
+		const std::uint64_t before = world.StateHash();
+		CHECK_THROWS_WITH_AS(
+		    world.Step(), doctest::Contains("the local frame of 'jetty 2'"), std::invalid_argument);
+		CHECK(world.StateHash() == before);
+		registry.destroy(boat);
+		world.Step();
+		CHECK(physics.BodyCount() == 0);
+	}
+}

@@ -1043,8 +1043,9 @@ struct PhysicsWorld::Impl
 		     found != worlds.end() && found->first.frame == frame; ++found)
 			if (!options.localFrame || *options.localFrame == found->first.localFrame)
 				visit(
-				    *found->second, options.framesAt ? Origin(found->first, *options.framesAt)
-				                                     : found->second->frameOrigin);
+				    *found->second, options.framesAt && !UnknownFrame(found->first)
+				                        ? Origin(found->first, *options.framesAt)
+				                        : found->second->frameOrigin);
 	}
 
 
@@ -1246,6 +1247,9 @@ struct PhysicsWorld::Impl
 	// Moved on whenever a frame's model may have become another (DefineFrame, MakeFrames, a load), so
 	// what was checked against the models is checked again.
 	std::uint64_t framesRevision{0};
+
+	// The models every body's local frame was last found in: not state.
+	std::uint64_t worldsRevision{0};
 
 	// The steps taken, by which a step tells what it has found itself (RailsSite, RailsEntry): not
 	// state.
@@ -1817,13 +1821,6 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	Impl &impl = *m_pImpl;
 	MakeFrames(registry);
 
-	// A clock put elsewhere since the last step or skip (Sim::SimWorld::StartAt, a client joining its
-	// server part-way): the rails and the frames are put where the new time has them, as a skip puts
-	// them, rather than swept there in this step, which would throw every body moving in a frame by as
-	// far as the frame went.
-	if (impl.placedAt && *impl.placedAt != simSeconds)
-		Skip(registry, simSeconds - fixedStep, simSeconds, fixedStep);
-
 	// The storages a step reads and writes for every body, found once rather than through the
 	// registry a body at a time: with thousands of bodies, finding them was much of the step.
 	auto &transforms = registry.storage<Sim::Transform>();
@@ -1878,7 +1875,13 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		    *body != record.body)
 			removals.push_back(entity);
 		else
+		{
+			if (impl.worldsRevision != impl.framesRevision)
+				if (const std::optional<std::string> problem = impl.UnknownFrame(record.key))
+					throw std::invalid_argument{std::format(
+					    "Physics: {} cannot be a body: it {}", Sim::Describe(entity), *problem)};
 			kept.push_back(entity);
+		}
 	}
 	struct Creation
 	{
@@ -2041,6 +2044,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	}
 
 	// Nothing is refused from here on.
+	impl.worldsRevision = impl.framesRevision;
 	for (const Placement &placement : placements)
 		transforms.get(placement.entity) = placement.to;
 	impl.contacts.clear();
@@ -2353,7 +2357,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 			record.velocity = {
 			    Detail::ToGlmFloat(body.GetLinearVelocity()),
 			    Detail::ToGlmFloat(body.GetAngularVelocity())};
-		velocities.get(entity) = record.velocity;
+		velocityOf(entity) = record.velocity;
 		if (record.body.kind != BodyKind::Dynamic)
 			continue;
 		record.placed = {
@@ -2406,7 +2410,8 @@ std::uint64_t PhysicsWorld::QuietFrom(
 	const Impl &impl = *m_pImpl;
 
 	// Two: the first step with nothing awake still empties the contacts Jolt cached in the one before.
-	if (impl.restingSteps < 2 || !impl.FramesMade(registry))
+	if (impl.restingSteps < 2 || !impl.FramesMade(registry) ||
+	    impl.worldsRevision != impl.framesRevision)
 		return step;
 	std::size_t bodies = 0;
 	for (const auto [entity, body, transform] :
@@ -2460,7 +2465,9 @@ void PhysicsWorld::Skip(entt::registry &registry, double lastBegan, double now, 
 
 	// As Step's 1, 3 and 5 have them for the last step passed over, which ended at now: each body's
 	// place as that step began and ended, found once for everything riding on it.
-	std::map<std::pair<const FrameModel *, std::string_view>, std::pair<Sim::Transform, Sim::Transform>>
+	std::map<
+	    std::pair<const FrameModel *, std::string_view>,
+	    std::optional<std::pair<Sim::Transform, Sim::Transform>>>
 	    bodiesAt;
 	for (const auto [entity, rails, transform] : registry.view<const OnRails, Sim::Transform>().each())
 	{
@@ -2469,12 +2476,14 @@ void PhysicsWorld::Skip(entt::registry &registry, double lastBegan, double now, 
 			continue;
 		const FrameModel *model = impl.FindFrame(frame);
 		const auto [found, made] = bodiesAt.try_emplace({model, rails.body});
-		if (made)
-			found->second = {model->BodyAt(rails.body, lastBegan), model->BodyAt(rails.body, now)};
-		const Sim::Transform before = OnBody(found->second.first, rails);
-		transform = OnBody(found->second.second, rails);
+		if (made && model && model->HasBody(rails.body))
+			found->second.emplace(model->BodyAt(rails.body, lastBegan), model->BodyAt(rails.body, now));
+		if (!found->second)
+			continue;
+		const Sim::Transform before = OnBody(found->second->first, rails);
+		transform = OnBody(found->second->second, rails);
 		const auto record = impl.records.find(entity);
-		if (record == impl.records.end())
+		if (record == impl.records.end() || impl.UnknownFrame(record->second.key))
 			continue;
 		const glm::dvec3 start = impl.Origin(record->second.key, lastBegan);
 		const glm::dvec3 end = impl.Origin(record->second.key, now);
@@ -2499,15 +2508,42 @@ void PhysicsWorld::Skip(entt::registry &registry, double lastBegan, double now, 
 		    record->second.id, Detail::ToJolt(transform.position - end),
 		    Detail::ToJolt(transform.orientation).Normalized(), JPH::EActivation::DontActivate);
 		record->second.placed = transform;
-		registry.get<Velocity>(entity) = record->second.velocity;
+		registry.emplace_or_replace<Velocity>(entity, record->second.velocity);
 	}
 	for (const auto &[key, world] : impl.worlds)
 	{
+		if (impl.UnknownFrame(key))
+			continue;
 		const glm::dvec3 start = impl.Origin(key, lastBegan);
 		world->frameOrigin = impl.Origin(key, now);
 		world->frameVelocity = (world->frameOrigin - start) / fixedStep;
 	}
 	impl.contacts.clear();
+}
+
+
+void PhysicsWorld::StartAt(Sim::SimWorld &world, double simSeconds)
+{
+	Impl &impl = *m_pImpl;
+	entt::registry &registry = world.Registry();
+	MakeFrames(registry);
+	std::map<const Detail::FrameWorld *, glm::dvec3> were;
+	for (const auto &[key, frameWorld] : impl.worlds)
+		were.emplace(frameWorld.get(), frameWorld->frameOrigin);
+	Skip(registry, simSeconds - world.FixedStep(), simSeconds, world.FixedStep());
+
+	// What Jolt or a walk moves is where it was in its local frame, unless the game has put it
+	// elsewhere since.
+	for (auto &[entity, record] : impl.records)
+	{
+		if (record.body.kind != BodyKind::Dynamic && record.body.kind != BodyKind::Character)
+			continue;
+		const Sim::Transform was = record.placed;
+		record.placed.position += record.world->frameOrigin - were.at(record.world);
+		auto *transform = registry.valid(entity) ? registry.try_get<Sim::Transform>(entity) : nullptr;
+		if (transform && Detail::SameTransform(*transform, was))
+			*transform = record.placed;
+	}
 }
 
 
@@ -2638,7 +2674,7 @@ std::any PhysicsWorld::Prepare(
 			    std::format(
 			        "frame {:#x} has {} bodies for {} identifiers", key.frame, bodyCount,
 			        sequences.size()));
-		std::vector<std::uint32_t> held;
+		std::vector<bool> held(sequences.size());
 		struct Made
 		{
 			entt::entity entity;
@@ -2661,7 +2697,7 @@ std::any PhysicsWorld::Prepare(
 			// A body made again has to be told it sleeps.
 			bool asleep = false;
 			reader.Read(asleep);
-			if (index >= sequences.size() || std::ranges::find(held, index) != held.end())
+			if (index >= sequences.size() || held[index])
 				reader.Fail(
 				    std::format(
 				        "{} has body index {}, which is not free", Sim::Describe(entity), index));
@@ -2679,10 +2715,10 @@ std::any PhysicsWorld::Prepare(
 			record.world = world.get();
 			if (!pending->records.emplace(entity, std::move(record)).second)
 				reader.Fail(std::format("{} is a body twice", Sim::Describe(entity)));
-			held.push_back(index);
+			held[index] = true;
 			made.push_back({entity, shape, asleep});
 		}
-		world->RestoreIdentifiers(std::move(sequences), held);
+		world->RestoreIdentifiers(std::move(sequences), held, bodyCount);
 		for (const Made &body : made)
 		{
 			const Record &record = pending->records.at(body.entity);

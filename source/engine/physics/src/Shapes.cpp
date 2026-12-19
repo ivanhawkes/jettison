@@ -1,6 +1,7 @@
 #include "Shapes.h"
 
 #include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/PhysicsMaterial.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
@@ -229,9 +230,13 @@ std::optional<ShapeHit> CastRayOnShape(
 		return std::nullopt;
 	const JPH::RayCast ray{
 	    ToJolt(glm::vec3{fromCentre + along * span->from}), ToJolt(glm::vec3{along * span->length})};
-	JPH::RayCastResult hit;
-	if (!shape.CastRay(ray, JPH::SubShapeIDCreator{}, hit))
+
+	// As a world's rays are cast, which pass a mesh's back: the overload for one hit meets it.
+	JPH::ClosestHitCollisionCollector<JPH::CastRayCollector> nearest;
+	shape.CastRay(ray, JPH::RayCastSettings{}, JPH::SubShapeIDCreator{}, nearest);
+	if (!nearest.HadHit())
 		return std::nullopt;
+	const JPH::RayCastResult &hit = nearest.mHit;
 	return ShapeHit{
 	    span->from + static_cast<double>(hit.mFraction) * span->length,
 	    ToGlmFloat(shape.GetSurfaceNormal(hit.mSubShapeID2, ray.GetPointOnRay(hit.mFraction))),

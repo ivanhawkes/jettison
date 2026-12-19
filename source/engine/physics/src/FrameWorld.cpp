@@ -114,14 +114,13 @@ void FrameWorld::Release(const JPH::BodyID &id)
 
 
 void FrameWorld::RestoreIdentifiers(
-    std::vector<std::uint8_t> sequences, const std::vector<std::uint32_t> &held)
+    std::vector<std::uint8_t> sequences, const std::vector<bool> &held, std::size_t bodyCount)
 {
 	m_sequences = std::move(sequences);
 	m_free.clear();
 	for (std::uint32_t index = 0; index < m_sequences.size(); ++index)
-		m_free.insert(index);
-	for (const std::uint32_t index : held)
-		m_free.erase(index);
-	m_bodyCount = held.size();
+		if (!held[index])
+			m_free.insert(m_free.end(), index);
+	m_bodyCount = bodyCount;
 }
 } // namespace Jettison::Physics::Detail

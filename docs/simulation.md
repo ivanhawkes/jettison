@@ -281,9 +281,10 @@ forward again. The server's world stays the truth and waits for no client (Manif
   again, with their steps, so presentation that has heard a step's events drops them the second time.
   The commands queued for the next step stay queued.
 - `SimWorld::StartAt(step)` puts a world's clock at a step with no save loaded, so a client that makes
-  its server's world from the same content joins it part-way, ahead of it by its lead. Physics' next
-  step puts the rails and the frames where the new time has them, as a skip does, rather than sweeping
-  them there, so a body moving in a frame keeps its place in it.
+  its server's world from the same content joins it part-way, ahead of it by its lead. Physics puts the
+  rails, the frames and what rides in them where the new time has them (`WorldService::StartAt`), as a
+  skip does, so a body moving in a frame keeps its place in it, and the save the next
+  `Predictor::Step` keeps is of the new time.
 
 A correction moves the client's vehicle outside a step: its proxy is drawn pulled back to it rather
 than jumping ([scenes](scene.md#proxies-of-the-simulation)), and the client resyncs its stepper

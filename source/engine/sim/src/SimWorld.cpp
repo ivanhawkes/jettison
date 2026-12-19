@@ -276,6 +276,15 @@ void SimWorld::Step()
 }
 
 
+void SimWorld::StartAt(std::uint64_t step)
+{
+	const double simSeconds = m_clock.TimeAt(step);
+	for (const Service &service : m_services)
+		service.service->StartAt(*this, simSeconds);
+	m_clock.Restore(step);
+}
+
+
 std::uint64_t SimWorld::FastForward(std::uint64_t until)
 {
 	const std::uint64_t from = m_clock.Step();

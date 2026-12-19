@@ -5,6 +5,7 @@
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/SnapshotPicker.h>
 #include <jettison/serialise/Archive.h>
+#include <jettison/sim/Predictor.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 
@@ -413,6 +414,126 @@ TEST_CASE("Physics: a clock put elsewhere has the lift and its frame there, the 
 		fixture.Run(0.5);
 		CHECK(glm::distance(fixture.Position(crate) - fixture.Position(plate), riding) < 0.01);
 	}
+}
+
+
+TEST_CASE(
+    "Physics: a save taken as the clock is put elsewhere loads, and the first step there is corrected")
+{
+	Fixture fixture;
+	entt::registry &registry = fixture.world.Registry();
+	const entt::entity plate = fixture.Add(BodyKind::Kinematic, "plate", {0.0, 0.0, 0.0});
+	registry.emplace<Physics::OnRails>(plate, "lift");
+	registry.emplace<Physics::LocalFrame>(plate, "lift");
+	const entt::entity crate = fixture.Add(BodyKind::Dynamic, "crate", {0.0, 1.3, 0.0});
+	registry.emplace<Physics::LocalFrame>(crate, "lift");
+	fixture.Run(12.0);
+	for (const std::int64_t by : {-600, 600})
+	{
+		CAPTURE(by);
+		const glm::dvec3 riding = fixture.Position(crate) - fixture.Position(plate);
+		fixture.world.StartAt(
+		    static_cast<std::uint64_t>(static_cast<std::int64_t>(fixture.world.Clock().Step()) + by));
+		CHECK(fixture.physics.PlacedAt() == fixture.world.Clock().Now());
+		CHECK(fixture.Position(plate).x == doctest::Approx(kLiftSpeed * fixture.world.Clock().Now()));
+		CHECK(glm::distance(fixture.Position(crate) - fixture.Position(plate), riding) < 1.0e-9);
+		Fixture loaded;
+		loaded.world.Load(fixture.world.Save());
+
+		Sim::Predictor predictor{fixture.world};
+		const std::uint64_t joined = fixture.world.Clock().Step();
+		predictor.Step();
+		loaded.world.Step();
+		CHECK(glm::distance(loaded.Position(crate), fixture.Position(crate)) < 1.0e-4);
+		CHECK(predictor.Correct(joined, [](Sim::SimWorld &) {}) == 1);
+		CHECK(glm::distance(fixture.Position(crate) - fixture.Position(plate), riding) < 0.01);
+	}
+}
+
+
+TEST_CASE("Physics: a kinematic body whose velocity the game takes away is given it again")
+{
+	Fixture kept;
+	Fixture taken;
+	for (Fixture *pFixture : {&kept, &taken})
+	{
+		const entt::entity plate = pFixture->Add(BodyKind::Kinematic, "plate", {0.0, 0.0, 0.0});
+		pFixture->world.Registry().emplace<Physics::OnRails>(plate, "lift");
+		pFixture->Run(0.1);
+		pFixture->floor = plate;
+	}
+	taken.world.Registry().remove<Physics::Velocity>(taken.floor);
+	kept.world.Step();
+	taken.world.Step();
+	CHECK(taken.world.Save() == kept.world.Save());
+
+	// Passed over, as stepped.
+	taken.world.Registry().remove<Physics::Velocity>(taken.floor);
+	CHECK(taken.world.FastForward(taken.world.Clock().Step() + 10) == 10);
+	kept.Run(10 * kStep);
+	CHECK(taken.world.Save() == kept.world.Save());
+}
+
+
+TEST_CASE("Physics: every ray passes a mesh's back, the cursor's and a shape's alone as a command's")
+{
+	Fixture fixture;
+	fixture.world.ShowInSnapshots<Body>();
+	Physics::ShapeDefinition panel;
+	panel.kind = Physics::ShapeKind::Mesh;
+	panel.vertices = {
+	    {0.0f, -2.0f, -2.0f}, {0.0f, 2.0f, -2.0f}, {0.0f, 2.0f, 2.0f}, {0.0f, -2.0f, 2.0f}};
+	panel.indices = {0, 2, 1, 0, 3, 2};
+	fixture.physics.DefineShape("panel", panel);
+	const entt::entity front = fixture.Add(BodyKind::Static, "panel", {0.0, 0.0, 0.0});
+	const entt::entity beyond = fixture.Add(BodyKind::Static, "crate", {-5.0, 0.0, 0.0});
+	fixture.world.Step();
+	const Sim::Snapshot snapshot = Sim::Capture(fixture.world);
+	const Physics::SnapshotPicker picker{fixture.physics};
+
+	const auto hits = [&](const glm::dvec3 &from, const glm::dvec3 &along)
+	{
+		return std::array{
+		    fixture.physics.CastRay(kRoom, from, along, 50.0),
+		    picker.CastRay(snapshot, snapshot, 1.0, kRoom, from, along, 50.0)};
+	};
+	for (const std::optional<Physics::CastHit> &hit : hits({-3.0, 0.5, 0.0}, {1.0, 0.0, 0.0}))
+	{
+		REQUIRE(hit);
+		CHECK(hit->entity == front);
+		CHECK(hit->distance == doctest::Approx(3.0));
+	}
+	for (const std::optional<Physics::CastHit> &hit : hits({3.0, 0.5, 0.0}, {-1.0, 0.0, 0.0}))
+	{
+		REQUIRE(hit);
+		CHECK(hit->entity == beyond);
+		CHECK(hit->distance == doctest::Approx(7.0));
+	}
+	CHECK(fixture.physics.CastRayOnShape("panel", {-3.0, 0.5, 0.0}, {1.0, 0.0, 0.0}, 50.0));
+	CHECK_FALSE(fixture.physics.CastRayOnShape("panel", {3.0, 0.5, 0.0}, {-1.0, 0.0, 0.0}, 50.0));
+}
+
+
+TEST_CASE("Physics: a load keeps the gaps bodies left, so the next made take the same identifiers")
+{
+	Fixture fixture;
+	std::array<entt::entity, 6> crates{};
+	for (std::size_t index = 0; index < crates.size(); ++index)
+		crates[index] =
+		    fixture.Add(BodyKind::Static, "crate", {static_cast<double>(index) * 5.0, 0.0, 0.0});
+	fixture.world.Step();
+	for (const std::size_t index : {1u, 4u})
+		fixture.world.Registry().destroy(crates[index]);
+	fixture.world.Step();
+	Fixture loaded;
+	loaded.world.Load(fixture.world.Save());
+	for (Fixture *pFixture : {&fixture, &loaded})
+	{
+		for (const double x : {-5.0, -10.0, -15.0})
+			pFixture->Add(BodyKind::Static, "crate", {x, 0.0, 0.0});
+		pFixture->world.Step();
+	}
+	CHECK(loaded.world.Save() == fixture.world.Save());
 }
 
 

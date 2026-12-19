@@ -168,6 +168,12 @@ class WorldService
 	// Moves what Prepare returned into place, once that registry is the world's. It cannot throw, so
 	// the world takes the whole save or none of it.
 	virtual void Commit(std::any &prepared) noexcept = 0;
+
+	// Puts what the service's state holds of time where it has it at the time given, which the clock is
+	// about to be put at (SimWorld::StartAt), so a save taken before the next step is of one moment.
+	virtual void StartAt(SimWorld & /*world*/, double /*simSeconds*/)
+	{
+	}
 };
 
 class SimWorld;
@@ -408,12 +414,10 @@ class SimWorld
 	}
 
 	// Puts the clock at the step, for a world whose state is made rather than loaded: a client that
-	// makes its server's world from the same content and joins it part-way. Nothing else changes; what
-	// the state holds of time, such as a body on its rails, the next step places at the new time.
-	void StartAt(std::uint64_t step)
-	{
-		m_clock.Restore(step);
-	}
+	// makes its server's world from the same content and joins it part-way. The services put what they
+	// hold of time, such as a body on its rails, at the new time (WorldService::StartAt), and the clock
+	// stays where it was if one throws. Nothing else changes.
+	void StartAt(std::uint64_t step);
 
 	Math::Random &Random();
 

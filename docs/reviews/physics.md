@@ -9,6 +9,8 @@ recheck occupied local frames when their models change. Removing a frame can cra
 
 ### 7. [bug] [high] Removing a runtime frame can crash the next step
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/physics/src/PhysicsWorld.cpp:918-948,1818,1906,1958,2012`
   (`UnknownFrame`, `Origin` and `Step`), also `:1046,2473,2507` (`ForEachFrame` and `Skip`).
 - **Now:** A body can use a local frame without riding its rails. When the holder goes away,
@@ -25,6 +27,8 @@ recheck occupied local frames when their models change. Removing a frame can cra
 - **Effort:** medium, in frame lookup, the step and the island tests.
 
 ### 8. [bug] [high] A prediction rewind after a clock jump can reject its own save
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/physics/src/PhysicsWorld.cpp:1824-1825,2527,2616-2625` (`Step`, `Save`,
   `Prepare`), `source/engine/sim/src/Predictor.cpp:17-22,41` and
@@ -43,6 +47,8 @@ recheck occupied local frames when their models change. Removing a frame can cra
 
 ### 9. [bug] [medium] Removing a kinematic body's velocity aborts the next step
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/physics/src/PhysicsWorld.cpp:1862-1863,2356,2502` (`Step` and `Skip`),
   `source/engine/physics/include/jettison/physics/Components.h:89-96` (`Velocity`).
 - **Now:** Physics promises to supply a missing velocity. A kinematic body keeps its record when
@@ -56,6 +62,8 @@ recheck occupied local frames when their models change. Removing a frame can cra
 - **Effort:** small, in the two writes and the room tests.
 
 ### 10. [bug] [medium] The cursor can pick a mesh through its back face
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/physics/src/Shapes.cpp:231-238` (`CastRayOnShape`),
   `source/engine/physics/src/SnapshotPicker.cpp:172-173` and
@@ -72,6 +80,8 @@ recheck occupied local frames when their models change. Removing a frame can cra
 - **Effort:** small, in shape queries and the picking tests.
 
 ### 11. [speed] [medium] Loading a busy world checks body identifiers quadratically
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/physics/src/PhysicsWorld.cpp:2664,2682-2685` (`Prepare`) and
   `source/engine/physics/src/FrameWorld.cpp:116-125` (`RestoreIdentifiers`).
