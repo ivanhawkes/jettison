@@ -496,6 +496,60 @@ TEST_CASE("Steering: a ship kept clear by its shape is not stopped by what it wo
 }
 
 
+TEST_CASE("Steering: a ship flying astern brakes by its forward thrust, its weakest")
+{
+	Fixture fixture;
+	Ai::Destination destination = Point({0.0, 0.0, 1100.0}, 60.0f);
+	destination.face = true;
+	const entt::entity ship = fixture.Ship({0.0, 0.0, 600.0}, destination);
+	Physics::Handling &handling = fixture.world.Registry().get<Physics::Handling>(ship);
+	handling.forward = 2.0f;
+	handling.reverse = 15.0f;
+	handling.lateral = 15.0f;
+	handling.vertical = 15.0f;
+	double furthest = 0.0;
+	for (int step = 0; step < 60 * 90; ++step)
+	{
+		fixture.Step();
+		furthest = std::max(furthest, fixture.FromStation(ship).z);
+	}
+	CHECK(fixture.world.Registry().get<Ai::Destination>(ship).arrived);
+	CHECK(furthest < 1101.0);
+}
+
+
+TEST_CASE("Steering: a ship backs away from a shape within its speed and what is behind it")
+{
+	// 5 m off the station's face, its clearance 20 m, alone and then with a ship 34 m behind it,
+	// centre to centre, which leaves 0.65 m to back into.
+	for (const bool followed : {false, true})
+	{
+		CAPTURE(followed);
+		Fixture fixture;
+		entt::registry &registry = fixture.world.Registry();
+		Ai::Destination destination = Point({}, 2.0f);
+		destination.entity = fixture.station;
+		destination.byShape = true;
+		const entt::entity ship = fixture.Ship({0.0, 0.0, 71.0}, destination);
+		if (followed)
+			registry.remove<Ai::Destination>(fixture.Ship({0.0, 0.0, 105.0}, {}));
+
+		// The first step makes the bodies the sweep meets.
+		fixture.Run(2.0 * kStep);
+		const auto astern = [&]
+		{
+			return registry.get<Physics::FlightControls>(ship).linear.z *
+			       registry.get<Physics::Handling>(ship).maxSpeed;
+		};
+		CHECK(astern() > 0.0f);
+		CHECK(astern() < (followed ? 0.7f : 2.01f));
+		fixture.Run(20.0);
+		CHECK(fixture.collisions.empty());
+		CHECK(fixture.FromStation(ship).z > (followed ? 71.0 : 80.0));
+	}
+}
+
+
 TEST_CASE("Steering: a course's waypoints are flown through in order")
 {
 	Fixture fixture;

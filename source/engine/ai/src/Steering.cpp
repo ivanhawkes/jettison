@@ -247,8 +247,8 @@ double BrakingAcceleration(const Physics::Handling &handling)
 {
 	return kBrakingShare *
 	       std::min(
-	           {Physics::Capability(handling.reverse), Physics::Capability(handling.lateral),
-	            Physics::Capability(handling.vertical)});
+	           {Physics::Capability(handling.forward), Physics::Capability(handling.reverse),
+	            Physics::Capability(handling.lateral), Physics::Capability(handling.vertical)});
 }
 
 
@@ -324,6 +324,26 @@ std::optional<Limit> LimitOf(const Agent &agent, const Obstacle &obstacle, doubl
 		return std::nullopt;
 	const double gap = distance - (agent.radius + obstacle.radius + clearance);
 	return Limit{offset / distance, gap, ClosingSpeed(gap, agent.maxAcceleration)};
+}
+
+
+// The most of the wanted speed the agent may go that way at, its direction kept: within every
+// obstacle's limit, and within its own speed and the ceiling as Brake holds it to them.
+double SpeedAlong(
+    const Agent &agent, const glm::dvec3 &way, double wanted, std::span<const Obstacle> obstacles,
+    double clearance, const glm::dvec3 &goalVelocity, double ceiling)
+{
+	const double goalAlong = glm::dot(goalVelocity, way);
+	const double goalAcrossSquared = glm::dot(goalVelocity, goalVelocity) - goalAlong * goalAlong;
+	const double own =
+	    goalAlong + std::sqrt(std::max(0.0, agent.maxSpeed * agent.maxSpeed - goalAcrossSquared));
+	double speed = std::min({wanted, ceiling, own});
+	for (const Obstacle &obstacle : obstacles)
+		if (const std::optional<Limit> limit = LimitOf(agent, obstacle, clearance))
+			if (const double share = glm::dot(way, limit->towards); share > 0.0)
+				speed = std::min(
+				    speed, (limit->allowed + glm::dot(obstacle.velocity, limit->towards)) / share);
+	return std::max(0.0, speed);
 }
 } // namespace
 
@@ -470,16 +490,20 @@ Steering &Steering::Attach(
 glm::dvec3 Steering::ShapeLimited(
     std::uint64_t frame, std::string_view localFrame, entt::entity vehicle, const Physics::Body &body,
     const Sim::Transform &at, const Agent &agent, const glm::dvec3 &velocity, const glm::dvec3 &target,
-    double clearance) const
+    std::span<const Obstacle> obstacles, double clearance, const glm::dvec3 &goalVelocity,
+    double ceiling) const
 {
 	const double speed = glm::length(velocity);
 	if (speed <= 1.0e-6)
 		return velocity;
 	const glm::dvec3 way = velocity / speed;
 
-	// As far as it could need to stop from this speed, and the clearance past that.
-	const double reach = speed * speed / (2.0 * std::max(agent.maxAcceleration, 1.0e-6)) +
-	                     speed * kSettleSeconds + clearance + kShapeSlack;
+	// As far as it could need to stop from a speed, and the clearance past that.
+	const auto reach = [&](double from)
+	{
+		return from * from / (2.0 * std::max(agent.maxAcceleration, 1.0e-6)) + from * kSettleSeconds +
+		       clearance + kShapeSlack;
+	};
 
 	// What it would pass through is not in its way, as Step leaves it out of the obstacles.
 	const Physics::CastOptions options{
@@ -488,7 +512,7 @@ glm::dvec3 Steering::ShapeLimited(
 	    .localFrame = std::string{localFrame},
 	    .group = body.group};
 	const std::optional<Physics::CastHit> hit =
-	    m_physics.CastShape(frame, body.shape, at, way, reach, options);
+	    m_physics.CastShape(frame, body.shape, at, way, reach(speed), options);
 	if (!hit)
 		return velocity;
 
@@ -497,14 +521,16 @@ glm::dvec3 Steering::ShapeLimited(
 		return velocity;
 	const double allowed = ClosingSpeed(hit->distance - clearance, agent.maxAcceleration);
 
-	// Within the clearance it backs out, unless that way is as near something else, as a vehicle
-	// between a deck and the roof over it is: it holds there, turning as it was going to.
+	// Within the clearance it backs out, as fast as what is that way leaves it room to stop for, and
+	// not at all where that is as near, as for a vehicle between a deck and the roof over it: it holds
+	// there, turning as it was going to.
 	if (allowed < 0.0)
 	{
-		const std::optional<Physics::CastHit> behind =
-		    m_physics.CastShape(frame, body.shape, at, -way, clearance + kShapeSlack, options);
-		if (behind && behind->distance < clearance)
-			return glm::dvec3{0.0};
+		double back = SpeedAlong(agent, -way, -allowed, obstacles, clearance, goalVelocity, ceiling);
+		if (const std::optional<Physics::CastHit> behind =
+		        m_physics.CastShape(frame, body.shape, at, -way, reach(back), options))
+			back = std::min(back, ClosingSpeed(behind->distance - clearance, agent.maxAcceleration));
+		return -way * std::max(0.0, back);
 	}
 	return speed > allowed ? velocity * (allowed / speed) : velocity;
 }
@@ -524,8 +550,8 @@ glm::dvec3 Steering::PlaceVelocity(
 		return glm::dvec3{m_physics
 		                      .RailsVelocity(
 		                          registry.get<const Sim::InFrame>(entity).frame,
-		                          {rails->body, rails->offset + rails->turn * place, rails->turn},
-		                          localFrame, world.Clock().Now(), world.FixedStep())
+		                          Physics::PlaceOn(*rails, place), localFrame, world.Clock().Now(),
+		                          world.FixedStep())
 		                      .linear};
 	return glm::dvec3{0.0};
 }
@@ -758,7 +784,8 @@ void Steering::Step(Sim::SimWorld &world)
 		if (destination.byShape)
 			velocity = ShapeLimited(
 			    frame, localFrame, vehicle, own, transform, agent, velocity,
-			    onCourse ? waypoint(destination.next) : target, clearance);
+			    onCourse ? waypoint(destination.next) : target, obstacles, clearance, goalVelocity,
+			    Physics::Capability(handling.maxSpeed));
 
 		if (!onCourse && !destination.arrived &&
 		    glm::distance(agent.position, target) <= double{destination.arrivalRadius} &&

@@ -124,6 +124,12 @@ struct OnRails
 	bool operator==(const OnRails &) const = default;
 };
 
+// The rails of a place by what rides the given ones, in its own axes: over a berth, or on a wheel.
+inline OnRails PlaceOn(const OnRails &rails, const glm::dvec3 &place)
+{
+	return {rails.body, rails.offset + rails.turn * place, rails.turn};
+}
+
 // The frame a body's physics runs in (docs/coordinates.md): the
 // local frame of that body of its frame's (FrameModel), a platform or a moving deck,
 // which moves with the body and does not turn with it. A body without one is in the frame's own,

@@ -159,9 +159,10 @@ fly inside it. A destination with `byShape` leaves out of the obstacles its enti
 on the same body's [rails](glossary.md#rails) (the platform and the vehicles clamped to it).
 Instead it sweeps the vehicle's own shape along its way (`PhysicsWorld::CastShape`, cast in the
 vehicle's local frame as its layer and group, so it meets only what the vehicle would) and slows to stop the clearance short of what the sweep meets; what lies beyond its target, such as the deck
-under a berth, is not in its way. Within the clearance it backs out, unless the sweep back the
-other way is as near something, as between a deck and the roof over it, when it holds still and
-turns as it was going to. It comes to each waypoint no faster than its turn there allows, as a
+under a berth, is not in its way. Within the clearance it backs straight out, no faster than
+the limits on its speed and its neighbours allow, nor than it can stop from before what the sweep back
+the other way meets; where that is as near, as between a deck and the roof over it, it holds still
+and turns as it was going to. It comes to each waypoint no faster than its turn there allows, as a
 corridor does: a course among a structure turns close by it. Past its waypoints, landing, it is not
 pushed apart from its neighbours, only braked for them: a vehicle landing on the next berth is always
 nearer than the separation, and the push away from it pointed into the deck, where the sweep turned
@@ -509,8 +510,8 @@ root:
             - {task: count, arguments: ['2']}
 ```
 
-Tasks are defined before any tree that names them. `Behaviours::Define(registry)` defines every
-loaded tree at once; `DefineTree` defines one. A task with a wake, from the same suite, sleeps for
+Tasks are defined before any tree that names them, and a tree before one that names it as its
+subtree. A task with a wake, from the same suite, sleeps for
 its argument's steps and tells the world when to wake it, so the steps between are passed over:
 
 ```cpp
@@ -526,7 +527,7 @@ behaviours.DefineTask(
     },
     [](const Sim::SimWorld &, entt::entity, std::span<const std::string>, std::uint64_t memory)
     { return memory; });
-behaviours.Define(definitions);
+behaviours.DefineTree("trader", *definitions.Find<Ai::BehaviourDefinition>("trader"));
 
 // An entity follows a tree by name.
 registry.emplace<Ai::Behaviour>(entity, Ai::Behaviour{"trader", {}, {}});

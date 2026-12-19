@@ -244,9 +244,6 @@ class Behaviours
 	// defined.
 	void DefineTree(std::string name, const BehaviourDefinition &tree);
 
-	// Every BehaviourDefinition the registry has loaded.
-	void Define(const Sim::DefinitionRegistry &definitions);
-
 	bool HasTree(std::string_view name) const;
 
 	// The tree's nodes, in depth-first order, its subtrees' among them, or none for a tree not defined.

@@ -192,13 +192,6 @@ void Behaviours::DefineTree(std::string name, const BehaviourDefinition &tree)
 }
 
 
-void Behaviours::Define(const Sim::DefinitionRegistry &definitions)
-{
-	for (const std::string &name : definitions.Names<BehaviourDefinition>())
-		DefineTree(name, *definitions.Find<BehaviourDefinition>(name));
-}
-
-
 bool Behaviours::HasTree(std::string_view name) const
 {
 	return m_trees.contains(name);

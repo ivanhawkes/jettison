@@ -298,11 +298,13 @@ class Steering
 
 	// The velocity, slowed along its way to stop the clearance short of what the vehicle's shape, swept
 	// along it, would meet before its target (Destination::byShape), cast in the vehicle's local frame
-	// as its layer and group.
+	// as its layer and group; within the clearance, straight back, no faster than Brake would let it
+	// nor than it can stop from before what its shape swept that way meets.
 	glm::dvec3 ShapeLimited(
 	    std::uint64_t frame, std::string_view localFrame, entt::entity vehicle,
 	    const Physics::Body &body, const Sim::Transform &at, const Agent &agent,
-	    const glm::dvec3 &velocity, const glm::dvec3 &target, double clearance) const;
+	    const glm::dvec3 &velocity, const glm::dvec3 &target, std::span<const Obstacle> obstacles,
+	    double clearance, const glm::dvec3 &goalVelocity, double ceiling) const;
 
 	const Physics::PhysicsWorld &m_physics;
 	const Spatial::FrameIndices &m_indices;

@@ -1157,13 +1157,12 @@ glm::dvec3 Docks::BerthVelocity(
 {
 	const entt::registry &registry = world.Registry();
 	const Physics::OnRails &rails = registry.get<Physics::OnRails>(berth);
-	return glm::dvec3{
-	    m_physics
-	        .RailsVelocity(
-	            Sim::FrameOf(registry, berth),
-	            {rails.body, rails.offset + rails.turn * glm::dvec3{0.0, height, 0.0}, rails.turn},
-	            Physics::LocalFrameOf(registry, berth), time, world.FixedStep())
-	        .linear};
+	return glm::dvec3{m_physics
+	                      .RailsVelocity(
+	                          Sim::FrameOf(registry, berth),
+	                          Physics::PlaceOn(rails, {0.0, height, 0.0}),
+	                          Physics::LocalFrameOf(registry, berth), time, world.FixedStep())
+	                      .linear};
 }
 
 

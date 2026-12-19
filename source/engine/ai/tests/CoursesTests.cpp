@@ -192,3 +192,30 @@ TEST_CASE("Courses: from beside a box's corner, nearer it than the clearance, a 
 	REQUIRE(out);
 	CHECK(out->points.size() == 2);
 }
+
+
+TEST_CASE("Courses: a course from or to a point on a box's face goes round the box, not through it")
+{
+	const std::vector<Ai::Box> deck{{glm::dvec3{0.0}, {20.0, 2.0, 20.0}}};
+	const glm::dvec3 on{0.0, 2.0, 0.0};
+	const glm::dvec3 under{0.0, -20.0, 0.0};
+	for (const double resting : {0.0, 1.0})
+	{
+		CAPTURE(resting);
+		const Ai::Waypoints waypoints{{}, 5.0, {}, deck, resting};
+		for (const bool leaving : {true, false})
+		{
+			CAPTURE(leaving);
+			const auto course = waypoints.PlotCourse(leaving ? on : under, leaving ? under : on);
+			REQUIRE(course);
+			CHECK(course->points.size() > 2);
+			for (std::size_t leg = 1; leg < course->points.size(); ++leg)
+				CHECK(Ai::LegClear(course->points[leg - 1], course->points[leg], {}, 0.0, deck));
+		}
+
+		// One inside it is still let out of it, whichever way it goes.
+		const auto inside = waypoints.PlotCourse({0.0, 1.0, 0.0}, under);
+		REQUIRE(inside);
+		CHECK(inside->points.size() == 2);
+	}
+}

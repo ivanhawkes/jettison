@@ -9,6 +9,8 @@ a vehicle needs to stop. A ship flying astern hit another ship 300 m beyond its 
 
 ### 5. [bug] [high] Steering overestimates braking when forward thrust is weakest
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/ai/src/Steering.cpp:246-252,643-645` (`BrakingAcceleration`, `Step`)
   and `source/engine/physics/src/Flight.cpp:69-83` (`ChangeOf`).
 - **Now:** Steering takes half the least of reverse, lateral and vertical thrust. A ship flying
@@ -25,6 +27,8 @@ a vehicle needs to stop. A ship flying astern hit another ship 300 m beyond its 
 
 ### 6. [bug] [medium] Backing away from a shape bypasses the speed and traffic limits
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/ai/src/Steering.cpp:498-509,755-773` (`ShapeLimited` and `Step`).
 - **Now:** After `Brake` settles the demand, a hit inside the clearance reverses it at the full
   clearance deficit per second. The rear sweep only checks whether the other hull is already
@@ -40,6 +44,8 @@ a vehicle needs to stop. A ship flying astern hit another ship 300 m beyond its 
 
 ### 7. [bug] [medium] A course starting on a box face can go straight through the box
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/ai/src/Courses.cpp:82-85,219-220,253-261` (`Keep` and `PlotCourse`).
 - **Now:** Zero distance outside a box counts as inside. The direct leg ignores the entire box
   and the face gets no escape waypoint. A point exactly on a deck can therefore leave through
@@ -53,6 +59,8 @@ a vehicle needs to stop. A ship flying astern hit another ship 300 m beyond its 
 - **Effort:** small, in courses and its tests.
 
 ### 8. [yagni] [medium] The unused bulk tree loader makes subtree dependencies depend on spelling
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/ai/src/BehaviourTree.cpp:195-199,220-223` (`Define` and `Flatten`),
   `source/engine/sim/src/DefinitionRegistry.cpp:162-170` (`Names`) and `docs/ai.md:512-529`.
@@ -69,6 +77,8 @@ a vehicle needs to stop. A ship flying astern hit another ship 300 m beyond its 
 - **Effort:** small, in the behaviour header, implementation and guide.
 
 ### 9. [dry] [medium] Three callers reconstruct the same moving point on rails
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/ai/src/Steering.cpp:523-529` (`PlaceVelocity`),
   `source/engine/dock/src/Docks.cpp:1155-1166` (`BerthVelocity`) and

@@ -21,6 +21,10 @@ namespace
 // How far out an obstacle's ring of waypoints is, as a multiple of its radius plus the clearance.
 constexpr double kRingScale = 1.5;
 
+// No further into a box than this, in metres, a point is on its face, where rounding may put it
+// either side.
+constexpr double kOnFace = 1.0e-6;
+
 
 double DistanceToSegment(const glm::dvec3 &a, const glm::dvec3 &b, const glm::dvec3 &point)
 {
@@ -80,9 +84,9 @@ double Keep(const Box &box, double clearance, std::span<const glm::dvec3> ends, 
 	for (const glm::dvec3 &end : ends)
 	{
 		const double outside = OutsideBox(box, end);
-		if (outside <= 0.0)
+		if (outside < -kOnFace)
 			return -1.0;
-		keep = std::min(keep, outside < resting ? resting : outside * kLevel);
+		keep = std::min(keep, outside < resting ? resting : std::max(0.0, outside * kLevel));
 	}
 	return keep;
 }
@@ -238,7 +242,8 @@ std::optional<Course> Waypoints::PlotCourse(const glm::dvec3 &from, const glm::d
 		std::size_t end{0};
 		std::size_t box{0};
 
-		// Straight out of a face the end is outside of, away from the box: the leg judged without it.
+		// Straight out of a face the end is on or outside of, away from the box: the leg judged
+		// without it.
 		bool away{false};
 	};
 	std::vector<Escape> escapes;
@@ -250,14 +255,15 @@ std::optional<Course> Waypoints::PlotCourse(const glm::dvec3 &from, const glm::d
 			const Box &box = m_boxes[index];
 			const glm::dvec3 local = InBox(box, point);
 			const glm::dvec3 ring = box.half + kRingScale * m_clearance;
-			if (OutsideBox(box, point) <= 0.0 || glm::any(glm::greaterThanEqual(glm::abs(local), ring)))
+			if (OutsideBox(box, point) < -kOnFace ||
+			    glm::any(glm::greaterThanEqual(glm::abs(local), ring)))
 				continue;
 			for (glm::length_t axis = 0; axis < 3; ++axis)
 				for (const double side : {-1.0, 1.0})
 				{
 					glm::dvec3 out = local;
 					out[axis] = side * ring[axis];
-					const bool away = side * local[axis] > box.half[axis];
+					const bool away = side * local[axis] >= box.half[axis] - kOnFace;
 					escapes.push_back({points.size(), end, index, away});
 					points.push_back(box.centre + box.orientation * out);
 				}
