@@ -436,10 +436,11 @@ class SimWorld
 
 	// Shares out a system's per-item work over the world's threads (Workers()), the same on any number
 	// of them: compute(item) for each item of [0, count) into a result of its own, then apply(item,
-	// result) on the stepping thread, in item order (Jobs::WorkerPool::ComputeThenApply, which says
-	// what compute may touch and what is thrown). An item creates or destroys no entity, and adds or
-	// removes no component, since the packed order a save keeps would then depend on the threads; a
-	// debug build asserts it of the registry's storages. apply may do anything a system does.
+	// result) on the stepping thread, in item order (Jobs::WorkerPool::ComputeInOrder says what compute
+	// may touch and what is thrown; no result is applied if an item throws). An item creates or
+	// destroys no entity, and adds or removes no component, since the packed order a save keeps would
+	// then depend on the threads; a debug build asserts it of the registry's storages. apply may do
+	// anything a system does.
 	template <typename Compute, typename Apply>
 	void ComputeThenApply(std::size_t count, std::size_t grain, const Compute &compute, Apply &&apply)
 	{

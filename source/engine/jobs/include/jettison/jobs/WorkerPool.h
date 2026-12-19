@@ -8,7 +8,6 @@
 #include <memory>
 #include <mutex>
 #include <type_traits>
-#include <utility>
 #include <vector>
 
 namespace Jettison::Jobs
@@ -65,12 +64,6 @@ class WorkerPool
 	template <typename Compute>
 	auto ComputeInOrder(std::size_t count, std::size_t grain, const Compute &compute)
 	    -> std::vector<std::invoke_result_t<const Compute &, std::size_t>>;
-
-	// ComputeInOrder, then apply(item, result) for each item on the calling thread, in item order:
-	// where results reach shared state, a sum among them, they arrive in one order on any number of
-	// threads. No result is applied if an item throws.
-	template <typename Compute, typename Apply>
-	void ComputeThenApply(std::size_t count, std::size_t grain, const Compute &compute, Apply &&apply);
 
 	std::size_t Threads() const;
 
@@ -140,13 +133,4 @@ auto WorkerPool::ComputeInOrder(std::size_t count, std::size_t grain, const Comp
 	return results;
 }
 
-
-template <typename Compute, typename Apply>
-void WorkerPool::ComputeThenApply(
-    std::size_t count, std::size_t grain, const Compute &compute, Apply &&apply)
-{
-	auto results = ComputeInOrder(count, grain, compute);
-	for (std::size_t item = 0; item < count; ++item)
-		apply(item, std::move(results[item]));
-}
 } // namespace Jettison::Jobs

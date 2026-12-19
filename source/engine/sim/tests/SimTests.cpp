@@ -24,6 +24,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <type_traits>
 #include <vector>
 
@@ -1031,6 +1032,10 @@ TEST_CASE("Sim: a world shares per-item work over its workers, the same on 1, 2 
 		const std::vector<entt::entity> ships = Sim::InEntityOrder<Position, Velocity>(registry);
 		const entt::registry &reading = registry;
 		double sum = 0.0;
+		std::size_t applied = 0;
+		std::size_t outOfOrder = 0;
+		std::size_t offCaller = 0;
+		const std::thread::id caller = std::this_thread::get_id();
 		world.ComputeThenApply(
 		    ships.size(), 32,
 		    [&](std::size_t item)
@@ -1040,9 +1045,28 @@ TEST_CASE("Sim: a world shares per-item work over its workers, the same on 1, 2 
 		    },
 		    [&](std::size_t item, glm::dvec3 moved)
 		    {
+			    outOfOrder += item != applied++ ? 1 : 0;
+			    offCaller += std::this_thread::get_id() != caller ? 1 : 0;
 			    registry.get<Position>(ships[item]).value = moved;
 			    sum += moved.x + moved.y + moved.z;
 		    });
+		CHECK(applied == kShips);
+		CHECK(outOfOrder == 0);
+		CHECK(offCaller == 0);
+
+		// An item that throws leaves nothing applied.
+		CHECK_THROWS_WITH_AS(
+		    world.ComputeThenApply(
+		        ships.size(), 32,
+		        [](std::size_t item) -> std::size_t
+		        {
+			        if (item == 4000)
+				        throw std::runtime_error("item 4000");
+			        return item;
+		        },
+		        [&](std::size_t, std::size_t) { ++applied; }),
+		    "item 4000", std::runtime_error);
+		CHECK(applied == kShips);
 		CHECK(world.Workers().Threads() == workers);
 		std::vector<glm::dvec3> moved;
 		for (const entt::entity ship : ships)

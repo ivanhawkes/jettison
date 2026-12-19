@@ -9,6 +9,8 @@ Fix the shutdown test first. It can destroy the stop token while the worker is s
 
 ### 5. [tests] [medium] The shutdown test can destroy the stop token before callback registration
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/jobs/tests/JobsTests.cpp:241-265` (destruction finishes the current item),
   `source/engine/jobs/src/IoWorker.cpp:43-44,96-102` (`State::thread`, destructor and `Stopping`).
 - **Now:** The first item captures `stopping` by reference and increments `started` before constructing
@@ -23,6 +25,8 @@ Fix the shutdown test first. It can destroy the stop token while the worker is s
 - **Effort:** small, one capture in the test.
 
 ### 6. [dry] [medium] The jobs tests check a second apply loop that no game code calls
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/jobs/include/jettison/jobs/WorkerPool.h:69-73,144-151` and
   `source/engine/sim/include/jettison/sim/SimWorld.h:437-455` (both `ComputeThenApply` templates),
