@@ -15,8 +15,9 @@ namespace Jettison::Platform
 // the log's tail (Core::WriteLogTail), the stack's frames as a module and an offset into it, and the
 // same frames named by a symboliser when the machine has one: what cannot fail first, so a stack too
 // damaged to walk, or a symboliser that hangs, costs only what comes after. The report's head and its
-// frames go to stderr as well. Then the signal is raised again under its default action, so the process
-// ends as it would have, with the same status and core dump.
+// frames go to stderr as well, and alone when the file cannot be written. Then the signal is raised
+// again under its default action, so the process ends as it would have, with the same status and core
+// dump.
 //
 // Until the symboliser, the handler calls only what a signal handler may: it opens, reads and
 // writes with system calls into buffers made as it is installed, so a crash inside malloc or with
@@ -58,8 +59,9 @@ bool InstallCrashHandler(const CrashOptions &options);
 
 // The reports in the directory written since this was last asked, oldest first, which it marks seen
 // (kSeenReportsFile beside them names the newest), so a program names each once, on its next start.
-// None for a directory that does not exist; a mark that cannot be written is logged, and the reports
-// named again next time.
+// None for a directory that does not exist. One that cannot be listed to its end is logged and gives
+// none, for the next start to name; a mark that cannot be written is logged, and the reports named
+// again.
 std::vector<std::filesystem::path> TakeNewCrashReports(const std::filesystem::path &directory);
 
 inline constexpr std::string_view kSeenReportsFile = "seen";

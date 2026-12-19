@@ -209,8 +209,8 @@ writes outside its asset tree. It follows the XDG base directory specification (
 A variable that is empty or relative is ignored, as the specification says; `HOME` is needed only
 then, and resolving throws without it. The name must be one path component. `ResolvePath(Directory,
 name)` resolves one directory alone. Resolving touches nothing on disk: a writer creates its
-directory when it first writes. The environment can be passed as an `EnvironmentLookup`, so tests do
-not depend on the machine's. `ExecutablePath()` reads `/proc/self/exe`.
+directory when it first writes. The tests pass an environment of their own (`platform/src/Environment.h`), so they
+do not depend on the machine's. `ExecutablePath()` reads `/proc/self/exe`.
 
 The shell resolves the paths for the name its game gives
 ([the user's directories](app-shell.md#the-users-directories)), `jettison` with none. With `--user-dir <directory>` it uses `data`,
@@ -237,9 +237,8 @@ the baseline, the guard writes the missing features to stderr with `write(2)` an
 - `platform` links with `--require-defined=JettisonCpuGuard`, so an executable that links it carries
   the guard or fails to link.
 
-`DetectCpuFeatures` (`platform/Cpu.h`) gives what the machine has, and the tests run the guard's own
-check, `MeetsCpuBaseline` (`platform/src/CpuBaseline.h`), on features they choose, reading what it
-writes from a pipe. AVX2 counts only when the operating system saves the AVX register state.
+The tests run the guard's own detection and check, `DetectCpuFeatures` and `MeetsCpuBaseline`
+(`platform/src/CpuBaseline.h`), the check on features they choose, reading what it writes from a pipe. AVX2 counts only when the operating system saves the AVX register state.
 
 ### Crash reports
 
@@ -287,7 +286,8 @@ Each step has a reason:
   (a full pipe whose reader is not reading) is given up on, so it cannot hold the handler until the
   time limit; SIGPIPE is ignored, so a lost reader fails the copy rather than ending the process
   under another signal. The tail goes only to the file. With no file, the report goes to stderr alone,
-  on the same terms.
+  on the same terms. So it does from the write that fails when the disk is full: stderr is given what the
+  file took, and the rest straight after.
 
 The report is `crash-<UTC time>-<process id>.txt` in the directory given, which installing the
 handler makes if it is missing, through `Core::CreateDirectoriesDurably`, and refuses with

@@ -26,6 +26,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string_view>
+#include <system_error>
 
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Descriptor.h>
@@ -163,11 +164,58 @@ void WriteStderr(const char *bytes, std::size_t count) noexcept
 }
 
 
-// Text into a buffer, then to the report and to stderr, with no allocation.
-class Writer
+constexpr std::string_view kHexDigits = "0123456789abcdef";
+
+// A number's digits, for an output that takes Text.
+template <typename Out> class Numbers
 {
   public:
-	Writer(int report, bool echo) noexcept : m_report{report}, m_echo{echo}
+	Out &Decimal(std::uint64_t value, int width = 0) noexcept
+	{
+		std::array<char, 20> digits{};
+		int count = 0;
+		do
+		{
+			digits[static_cast<std::size_t>(count++)] = static_cast<char>('0' + value % 10);
+			value /= 10;
+		} while (value != 0);
+		Out &out = static_cast<Out &>(*this);
+		for (int zero = count; zero < width; ++zero)
+			out.Text("0");
+		while (count > 0)
+			out.Text(std::string_view{&digits[static_cast<std::size_t>(--count)], 1});
+		return out;
+	}
+
+
+	Out &Hex(std::uint64_t value, int width = 1) noexcept
+	{
+		Out &out = static_cast<Out &>(*this);
+		out.Text("0x");
+		int count = 16;
+		while (count > width && ((value >> ((count - 1) * 4)) & 0xF) == 0)
+			--count;
+		for (int digit = count - 1; digit >= 0; --digit)
+			out.Text(kHexDigits.substr((value >> (digit * 4)) & 0xF, 1));
+		return out;
+	}
+
+  private:
+	Numbers() = default;
+
+	friend Out;
+};
+
+
+void CopyToStderr(int report, off_t from, off_t to) noexcept;
+
+// Text into a buffer, then to the report's file, with no allocation. Once the file cannot be written,
+// a full disk's or one that never opened, what it took goes to stderr, and all that follows straight
+// there.
+class Writer : public Numbers<Writer>
+{
+  public:
+	explicit Writer(int report) noexcept : m_report{report}, m_lost{report < 0}
 	{
 	}
 
@@ -202,54 +250,61 @@ class Writer
 	}
 
 
-	Writer &Decimal(std::uint64_t value, int width = 0) noexcept
-	{
-		std::array<char, 20> digits{};
-		int count = 0;
-		do
-		{
-			digits[static_cast<std::size_t>(count++)] = static_cast<char>('0' + value % 10);
-			value /= 10;
-		} while (value != 0);
-		for (int zero = count; zero < width; ++zero)
-			Text("0");
-		while (count > 0)
-			Text(std::string_view{&digits[static_cast<std::size_t>(--count)], 1});
-		return *this;
-	}
-
-
-	Writer &Hex(std::uint64_t value, int width = 1) noexcept
-	{
-		constexpr std::string_view kDigits = "0123456789abcdef";
-		Text("0x");
-		int count = 16;
-		while (count > width && ((value >> ((count - 1) * 4)) & 0xF) == 0)
-			--count;
-		for (int digit = count - 1; digit >= 0; --digit)
-			Text(kDigits.substr((value >> (digit * 4)) & 0xF, 1));
-		return *this;
-	}
-
-
 	void Flush() noexcept
 	{
-		if (m_report >= 0)
-			Core::WriteAll(m_report, m_buffer.data(), m_used);
-		if (m_echo)
+		if (!m_lost)
+		{
+			const off_t took = ::lseek(m_report, 0, SEEK_END);
+			if (!Core::WriteAll(m_report, m_buffer.data(), m_used))
+				Lose(took);
+		}
+		if (m_lost)
 			WriteStderr(m_buffer.data(), m_used);
 		m_used = 0;
 	}
 
+
+	// Whether the file could not be written, and stderr is all there is.
+	bool Lost() const noexcept
+	{
+		return m_lost;
+	}
+
+
+	// The file is not to be relied on past the offset.
+	void Lose(off_t took) noexcept
+	{
+		m_lost = true;
+		Echo(took);
+	}
+
+
+	// Leaves a part of the file, the log's tail, out of what stderr is given.
+	void Omit(off_t from, off_t to) noexcept
+	{
+		m_omitFrom = from;
+		m_omitTo = to;
+	}
+
+
+	// The file up to the offset, less what is omitted, to stderr.
+	void Echo(off_t end) const noexcept
+	{
+		CopyToStderr(m_report, 0, std::min(m_omitFrom, end));
+		CopyToStderr(m_report, m_omitTo, end);
+	}
+
   private:
 	int m_report;
-	bool m_echo;
+	bool m_lost;
+	off_t m_omitFrom{0};
+	off_t m_omitTo{0};
 	std::array<char, 1024> m_buffer{};
 	std::size_t m_used{0};
 };
 
 // Text into a fixed array, for a file's name and a symboliser's arguments.
-class Builder
+class Builder : public Numbers<Builder>
 {
   public:
 	explicit Builder(char *pBuffer, std::size_t size) noexcept : m_pBuffer{pBuffer}, m_size{size}
@@ -267,22 +322,6 @@ class Builder
 		return *this;
 	}
 
-
-	Builder &Decimal(std::uint64_t value, int width = 0) noexcept
-	{
-		std::array<char, 20> digits{};
-		int count = 0;
-		do
-		{
-			digits[static_cast<std::size_t>(count++)] = static_cast<char>('0' + value % 10);
-			value /= 10;
-		} while (value != 0);
-		for (int zero = count; zero < width; ++zero)
-			Text("0");
-		while (count > 0)
-			Text(std::string_view{&digits[static_cast<std::size_t>(--count)], 1});
-		return *this;
-	}
 
   private:
 	char *m_pBuffer;
@@ -585,18 +624,7 @@ void Symbolise(int report, std::size_t moduleIndex, std::size_t first, std::size
 	{
 		const Frame &frame = g_scratch.frames[index];
 		const std::uintptr_t address = index == 0 ? frame.offset : frame.offset - 1;
-		constexpr std::string_view kDigits = "0123456789abcdef";
-		Builder builder{pText, 20};
-		builder.Text("0x");
-		bool leading = true;
-		for (int digit = 15; digit >= 0; --digit)
-		{
-			const std::uintptr_t nibble = (address >> (digit * 4)) & 0xF;
-			if (leading && nibble == 0 && digit != 0)
-				continue;
-			leading = false;
-			builder.Text(kDigits.substr(nibble, 1));
-		}
+		Builder{pText, 20}.Hex(address);
 		g_scratch.arguments[argument++] = pText;
 		pText += 20;
 	}
@@ -671,13 +699,12 @@ void WriteBuildId(Writer &writer, const Module &module) noexcept
 			const std::size_t bytes = head.n_descsz < kBuildIdBytes ? head.n_descsz : kBuildIdBytes;
 			if (!InHeader(module, description, bytes))
 				return;
-			constexpr std::string_view kDigits = "0123456789abcdef";
 			writer.Text(" build-id ");
 			for (std::size_t offset = 0; offset < bytes; ++offset)
 			{
 				// NOLINTNEXTLINE(performance-no-int-to-ptr)
 				const auto byte = *reinterpret_cast<const std::uint8_t *>(description + offset);
-				writer.Text(kDigits.substr(byte >> 4U, 1)).Text(kDigits.substr(byte & 0xFU, 1));
+				writer.Text(kHexDigits.substr(byte >> 4U, 1)).Text(kHexDigits.substr(byte & 0xFU, 1));
 			}
 			return;
 		}
@@ -746,8 +773,8 @@ void WriteReport(int signal, const siginfo_t &info, const ucontext_t &context) n
 	    ::open(g_scratch.reportPath.data(), O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, S_IRUSR | S_IWUSR);
 
 	// The file first, whole, and stderr after from it: a stderr whose reader has gone, or that is not
-	// read, cannot cut the file short. With no file, stderr is all there is.
-	Writer writer{report, report < 0};
+	// read, cannot cut the file short. With no file, or a disk too full for it, stderr is all there is.
+	Writer writer{report};
 	writer.Text("\nFatal signal ")
 	    .Text(SignalName(signal))
 	    .Text(" (")
@@ -771,12 +798,15 @@ void WriteReport(int signal, const siginfo_t &info, const ucontext_t &context) n
 
 	// What cannot fail first: walking a damaged stack can fault, which ends the process here.
 	writer.Flush();
-	const off_t head = report >= 0 ? ::lseek(report, 0, SEEK_END) : 0;
-	writer.Text("\nThe log's tail:\n");
-	writer.Flush();
-	if (report >= 0)
+	if (!writer.Lost())
+	{
+		// A failure here is not looked at: the frames' writes after it fail too, and are.
+		constexpr std::string_view kTail = "\nThe log's tail:\n";
+		const off_t head = ::lseek(report, 0, SEEK_END);
+		(void)Core::WriteAll(report, kTail.data(), kTail.size());
 		Core::WriteLogTail(report);
-	const off_t frames = report >= 0 ? ::lseek(report, 0, SEEK_END) : 0;
+		writer.Omit(head, ::lseek(report, 0, SEEK_END));
+	}
 
 	// The frames from the handler's own up to the signal's are the handler's and the kernel's
 	// trampoline: the report starts at the instruction the signal stopped, its frame 0. Where the
@@ -824,20 +854,28 @@ void WriteReport(int signal, const siginfo_t &info, const ucontext_t &context) n
 		writer.Text("\n");
 	}
 
-	writer.Text(report >= 0 ? "\nThe crash report is " : "\nThe crash report could not be written to ")
-	    .Text(g_scratch.reportPath.data())
-	    .Text("\n");
 	writer.Flush();
-	if (report < 0)
+	if (!writer.Lost())
+	{
+		writer.Text("\nThe crash report is ").Text(g_scratch.reportPath.data()).Text("\n");
+		writer.Flush();
+	}
+	if (!writer.Lost() && ::fsync(report) != 0)
+		writer.Lose(::lseek(report, 0, SEEK_END));
+	if (writer.Lost())
+	{
+		writer.Text("\nThe crash report could not be written to ")
+		    .Text(g_scratch.reportPath.data())
+		    .Text("\n");
 		return;
-	::fsync(report);
+	}
 	if (g_settings.symboliser[0] != '\0')
 	{
 		writer.Text("\nFrames, named by ").Text(g_settings.symboliser.data()).Text(":\n");
 		writer.Flush();
 
 		// A run of frames in one module at a time, in the stack's order, under its frame numbers.
-		for (std::size_t run = 0; run < g_scratch.frameCount;)
+		for (std::size_t run = 0; run < g_scratch.frameCount && !writer.Lost();)
 		{
 			const int module = g_scratch.frames[run].module;
 			std::size_t end = run + 1;
@@ -857,8 +895,9 @@ void WriteReport(int signal, const siginfo_t &info, const ucontext_t &context) n
 	}
 
 	// The file finished, its head and everything after the log's tail are copied to stderr.
-	CopyToStderr(report, 0, head);
-	CopyToStderr(report, frames, ::lseek(report, 0, SEEK_END));
+	writer.Flush();
+	if (!writer.Lost())
+		writer.Echo(::lseek(report, 0, SEEK_END));
 	::close(report);
 }
 
@@ -1040,11 +1079,28 @@ std::vector<std::filesystem::path> TakeNewCrashReports(const std::filesystem::pa
 {
 	std::error_code error;
 	std::vector<std::filesystem::path> reports;
-	for (const auto &entry : std::filesystem::directory_iterator{directory, error})
+	std::filesystem::directory_iterator entry{directory, error};
+	if (error == std::errc::no_such_file_or_directory)
+		return reports;
+	for (; !error && entry != std::filesystem::directory_iterator{}; entry.increment(error))
 	{
-		const std::string name = entry.path().filename().string();
-		if (entry.is_regular_file(error) && name.starts_with("crash-") && name.ends_with(".txt"))
-			reports.push_back(entry.path());
+		const std::string name = entry->path().filename().string();
+		if (!name.starts_with("crash-") || !name.ends_with(".txt"))
+			continue;
+		const bool isFile = entry->is_regular_file(error);
+		if (error)
+			break;
+		if (isFile)
+			reports.push_back(entry->path());
+	}
+
+	// Marking what was listed as seen would pass over an older report that was not.
+	if (error)
+	{
+		Core::Log(
+		    Core::Severity::Warning, kCrash, "The crash reports in {} could not be listed: {}",
+		    directory.string(), error.message());
+		return {};
 	}
 	if (reports.empty())
 		return reports;

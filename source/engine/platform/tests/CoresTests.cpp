@@ -14,10 +14,6 @@
 #include <vector>
 
 #if defined(__linux__)
-#include <atomic>
-#include <cerrno>
-#include <dirent.h>
-#include <dlfcn.h>
 #include <pthread.h>
 #include <sched.h>
 #include <sstream>
@@ -26,37 +22,10 @@
 
 #include <jettison/test/Scratch.h>
 
+#include "FailingDirectory.h"
 #include "Processors.h"
 
 using namespace Jettison::Platform;
-
-#if defined(__linux__)
-namespace
-{
-// While set, a directory read fails with EIO once it has given an entry: a cache directory that
-// cannot be listed to its end.
-std::atomic<bool> g_failAfterEntry{false};
-std::atomic<bool> g_entryGiven{false};
-
-} // namespace
-
-
-// Stands in for the C library's, which it calls, so a directory listing can fail part-way.
-extern "C" dirent *readdir(DIR *directory)
-{
-	using Readdir = dirent *(*)(DIR *);
-	static const auto real = reinterpret_cast<Readdir>(dlsym(RTLD_NEXT, "readdir"));
-	if (g_failAfterEntry && g_entryGiven)
-	{
-		errno = EIO;
-		return nullptr;
-	}
-	dirent *entry = real(directory);
-	if (g_failAfterEntry && entry != nullptr && entry->d_name[0] != '.')
-		g_entryGiven = true;
-	return entry;
-}
-#endif
 
 namespace
 {
@@ -278,12 +247,10 @@ TEST_CASE("Cores: sysfs that is malformed or cannot be read to its end pins noth
 	                      {"cpu0/cache/index1/level", "2"},
 	                      {"cpu0/cache/index1/type", "Unified"},
 	                      {"cpu0/cache/index1/shared_cpu_list", "0"}});
-	g_entryGiven = false;
-	g_failAfterEntry = true;
+	const FailingDirectory fault;
 	std::vector<Processor> listed{{}};
 	CHECK_NOTHROW(listed = ReadProcessors(failing, std::vector<unsigned>{0}));
-	g_failAfterEntry = false;
-	CHECK(g_entryGiven);
+	CHECK(fault.EntryGiven());
 	CHECK(listed.empty());
 #endif
 }

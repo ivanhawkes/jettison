@@ -258,7 +258,9 @@ std::optional<std::string> Deliver(
 void ReportLostLine() noexcept
 {
 	constexpr std::string_view kLost = "[log] a line could not be logged\n";
-	WriteAll(STDERR_FILENO, kLost.data(), kLost.size());
+
+	// There is nowhere else to say that stderr failed.
+	(void)WriteAll(STDERR_FILENO, kLost.data(), kLost.size());
 }
 
 
@@ -378,7 +380,9 @@ void WriteLogTail(int fileDescriptor) noexcept
 	// Static, as a crash handler's stack may be too small for it: one report at a time.
 	static std::array<char, kLogTailBytes> scratch;
 	const std::string_view tail = gTail.Read(scratch);
-	WriteAll(fileDescriptor, tail.data(), tail.size());
+
+	// A tail cut short is the caller's to find at its own next write.
+	(void)WriteAll(fileDescriptor, tail.data(), tail.size());
 }
 
 

@@ -10,6 +10,8 @@ cannot take the writes.
 
 ### 9. [resilience] [medium] A full disk can silence both copies of a crash report
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/platform/src/Crash.cpp:235-241,745-750,827-862` (`Writer::Flush` and
   `WriteReport`), `source/engine/core/src/Descriptor.cpp:56-68` (`WriteAll`).
 - **Now:** Opening the file switches off direct output to stderr. If the first write fails,
@@ -23,6 +25,8 @@ cannot take the writes.
 - **Effort:** medium, in the handler, core descriptor and log-tail writers, and child tests.
 
 ### 10. [resilience] [medium] Scanning old crash reports can stop the next start
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/platform/src/Crash.cpp:1039-1066` (`TakeNewCrashReports`) and
   `source/engine/app/src/Application.cpp:1220-1235` (`InitUser`).
@@ -38,6 +42,8 @@ cannot take the writes.
 
 ### 11. [bug] [medium] A partial directory scan leaves the cook silently missing edits
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/platform/src/DirectoryWatcher.cpp:68-87,107-115` (`Watch`, `Restart`)
   and `source/tools/cook/Watch.cpp:62-69` (`WatchTree`).
 - **Now:** A listing error ends the loop as if the scan finished. The parent watch cannot see
@@ -52,6 +58,8 @@ cannot take the writes.
 
 ### 12. [bug] [medium] One missing build ID stops offline symbolisation of the remaining stack
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/platform/src/Crash.cpp:633-649,819-825` (`WriteBuildId`, `WriteReport`)
   and `scripts/symbolise-crash.sh:16-17,30-37` (debug file lookup).
 - **Now:** A module without a mapped build ID gets a path alone. With a build directory supplied,
@@ -64,6 +72,8 @@ cannot take the writes.
 - **Effort:** small, in the script and a report fixture.
 
 ### 13. [yagni] [medium] The SDK exposes CPU and environment test seams
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/platform/include/jettison/platform/Cpu.h:17-28` (`CpuFeatures`,
   `DetectCpuFeatures`) and `source/engine/platform/include/jettison/platform/Paths.h:24,39-49`
@@ -79,6 +89,8 @@ cannot take the writes.
 - **Effort:** small, in platform headers, includes, CMake and the runtime document.
 
 ### 14. [dry] [medium] The crash handler formats the same numbers twice
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/platform/src/Crash.cpp:205-231,271-285,585-600,674-680`
   (`Writer::Decimal`, `Writer::Hex`, `Builder::Decimal`, `Symbolise` and `WriteBuildId`).

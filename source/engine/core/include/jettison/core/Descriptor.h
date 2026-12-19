@@ -37,7 +37,7 @@ class UniqueDescriptor
 // What an error number means, errno's by default, as "No such file or directory". Thread safe.
 std::string ErrnoText(int error = errno);
 
-// Writes the bytes whole, going on after a short write or a signal (EINTR), and stops at any other
-// failure, which it does not report. Async-signal-safe, so a crash handler writes with it.
-void WriteAll(int descriptor, const char *bytes, std::size_t count) noexcept;
+// Writes the bytes whole, going on after a short write or a signal (EINTR); false at any other failure,
+// where it stops. Async-signal-safe, so a crash handler writes with it.
+[[nodiscard]] bool WriteAll(int descriptor, const char *bytes, std::size_t count) noexcept;
 } // namespace Jettison::Core

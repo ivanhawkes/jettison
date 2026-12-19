@@ -1,9 +1,6 @@
 #pragma once
 
 #include <filesystem>
-#include <functional>
-#include <optional>
-#include <string>
 
 namespace Jettison::Platform
 {
@@ -20,9 +17,6 @@ struct Paths
 	std::filesystem::path state;
 };
 
-// An environment variable's value, or nothing when it is unset.
-using EnvironmentLookup = std::function<std::optional<std::string>(const char *name)>;
-
 // One of the directories of Paths.
 enum class Directory
 {
@@ -36,17 +30,9 @@ enum class Directory
 // Throws std::runtime_error naming the variable when HOME is needed and is not an absolute path.
 Paths ResolvePaths(const std::filesystem::path &applicationName);
 
-// The same, from the variables environment returns, for tests and for a launcher that passes its
-// own.
-Paths ResolvePaths(const std::filesystem::path &applicationName, const EnvironmentLookup &environment);
-
 // One of them alone, as ResolvePaths resolves it, for a program that writes to only some: HOME is
 // needed only when this directory's own variable is not an absolute path.
 std::filesystem::path ResolvePath(Directory directory, const std::filesystem::path &applicationName);
-
-std::filesystem::path ResolvePath(
-    Directory directory, const std::filesystem::path &applicationName,
-    const EnvironmentLookup &environment);
 
 // The running executable, resolved through /proc/self/exe. Throws std::filesystem::filesystem_error
 // when /proc is not mounted.

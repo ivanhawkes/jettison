@@ -1,5 +1,3 @@
-#include <jettison/platform/Cpu.h>
-
 #include <doctest/doctest.h>
 
 #include <array>

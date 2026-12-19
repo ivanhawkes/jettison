@@ -52,7 +52,7 @@ TEST_CASE("Descriptor: an error number reads as its text, errno's by default")
 }
 
 
-TEST_CASE("Descriptor: WriteAll writes every byte, and stops quietly at a failure")
+TEST_CASE("Descriptor: WriteAll writes every byte, and says when it could not")
 {
 	std::array<int, 2> ends{};
 	REQUIRE(::pipe(ends.data()) == 0);
@@ -60,11 +60,11 @@ TEST_CASE("Descriptor: WriteAll writes every byte, and stops quietly at a failur
 	{
 		const UniqueDescriptor writer{ends[1]};
 		const std::string text = "the whole of it";
-		WriteAll(writer.Get(), text.data(), text.size());
+		CHECK(WriteAll(writer.Get(), text.data(), text.size()));
 	}
 	std::array<char, 64> read{};
 	const ssize_t count = ::read(reader.Get(), read.data(), read.size());
 	CHECK(std::string(read.data(), static_cast<std::size_t>(count)) == "the whole of it");
 
-	WriteAll(-1, "lost", 4);
+	CHECK_FALSE(WriteAll(-1, "lost", 4));
 }

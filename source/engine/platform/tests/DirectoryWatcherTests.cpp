@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include "FailingDirectory.h"
+
 using namespace Jettison::Platform;
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
@@ -179,6 +181,27 @@ TEST_CASE("DirectoryWatcher: a link below the root is not followed, so nothing o
 	// The root is followed: a link to the tree watches the tree.
 	WriteText(tree.root / "watched" / "b.txt", "two");
 	CHECK(Reports(watcher, tree.root / "root-link" / "b.txt"));
+}
+
+
+TEST_CASE("DirectoryWatcher: a directory that cannot be listed to its end is an error naming it")
+{
+	const Tree tree{"unlisted"};
+	const Tree outside{"unlisted-outside"};
+	fs::create_directories(tree.root / "deep");
+	fs::create_directories(outside.root / "in" / "deep");
+	{
+		const FailingDirectory failing;
+		CHECK_THROWS_WITH_AS(
+		    DirectoryWatcher{tree.root}, doctest::Contains(tree.root.c_str()), std::runtime_error);
+	}
+
+	// And one moved in, which would otherwise be watched in part.
+	DirectoryWatcher watcher{tree.root};
+	fs::rename(outside.root / "in", tree.root / "in");
+	const FailingDirectory failing;
+	CHECK_THROWS_WITH_AS(
+	    (void)watcher.Wait(5s), doctest::Contains((tree.root / "in").c_str()), std::runtime_error);
 }
 
 

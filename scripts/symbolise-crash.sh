@@ -28,7 +28,8 @@ grep -E '^  #[0-9]+ 0x[0-9a-f]+  .+\+0x[0-9a-f]+$' "$report" | while read -r fra
 	offset=$((16#${location##*+0x}))
 	[ "$frame" = "#00" ] || offset=$((offset - 1))
 	if [ -n "$build" ]; then
-		id=$(grep -F "  $module build-id " "$report" | head -n 1 | sed 's/.* build-id //')
+		# Empty for a module the report lists no build ID for.
+		id=$(listed="  $module build-id " awk 'index($0, ENVIRON["listed"]) == 1 { print substr($0, length(ENVIRON["listed"]) + 1); exit }' "$report")
 		if [ -n "$id" ] && [ -f "$build/.build-id/${id:0:2}/${id:2}.debug" ]; then
 			module=$build/.build-id/${id:0:2}/${id:2}.debug
 		else

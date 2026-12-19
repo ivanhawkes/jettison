@@ -1,8 +1,6 @@
-#include <jettison/platform/Cpu.h>
+#include "CpuBaseline.h"
 
 #include <unistd.h>
-
-#include "CpuBaseline.h"
 
 namespace Jettison::Platform
 {

@@ -35,10 +35,10 @@ constexpr std::uint32_t kRootEvents = IN_DELETE_SELF | IN_MOVE_SELF;
 constexpr std::size_t kReadBufferSize = 64 * Core::kKibibyte;
 
 
-std::runtime_error SystemError(std::string_view what, const fs::path &path)
+std::runtime_error SystemError(std::string_view what, const fs::path &path, int error = errno)
 {
 	return std::runtime_error{
-	    std::format("Platform: cannot {} {}: {}", what, path.string(), Core::ErrnoText())};
+	    std::format("Platform: cannot {} {}: {}", what, path.string(), Core::ErrnoText(error))};
 }
 
 } // namespace
@@ -76,14 +76,25 @@ struct DirectoryWatcher::State
 			throw SystemError("watch", directory);
 		}
 		directories[watch] = directory;
+		const auto isGone = [](const std::error_code &error)
+		{
+			return error == std::errc::no_such_file_or_directory || error == std::errc::not_a_directory;
+		};
 		std::error_code error;
 		for (fs::directory_iterator entry{directory, error}, end; !error && entry != end;
 		     entry.increment(error))
 		{
 			changed.push_back(entry->path());
-			if (entry->is_directory(error) && !entry->is_symlink(error))
+			const bool below = !entry->is_symlink(error) && !error && entry->is_directory(error);
+			if (error && !isGone(error))
+				break;
+			if (below)
 				Watch(entry->path(), changed);
 		}
+
+		// A directory listed in part would have changes below it that nothing reports.
+		if (error && (directory == root || !isGone(error)))
+			throw SystemError("list", directory, error.value());
 	}
 
 

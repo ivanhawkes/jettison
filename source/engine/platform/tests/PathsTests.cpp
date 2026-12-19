@@ -9,6 +9,8 @@
 #include <string>
 #include <utility>
 
+#include "Environment.h"
+
 using namespace Jettison::Platform;
 
 namespace

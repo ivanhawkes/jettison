@@ -3,7 +3,6 @@ jettison_add_module(platform
 		core
 	HEADERS
 		include/jettison/platform/Cores.h
-		include/jettison/platform/Cpu.h
 		include/jettison/platform/Crash.h
 		include/jettison/platform/DirectoryWatcher.h
 		include/jettison/platform/Paths.h
@@ -13,6 +12,7 @@ jettison_add_module(platform
 		src/CpuBaseline.h
 		src/Crash.cpp
 		src/DirectoryWatcher.cpp
+		src/Environment.h
 		src/Paths.cpp
 		src/Processors.h
 	TEST_LIBRARIES jettison_test_support
@@ -21,6 +21,8 @@ jettison_add_module(platform
 		tests/CpuTests.cpp
 		tests/CrashTests.cpp
 		tests/DirectoryWatcherTests.cpp
+		tests/FailingDirectory.cpp
+		tests/FailingDirectory.h
 		tests/PathsTests.cpp
 )
 

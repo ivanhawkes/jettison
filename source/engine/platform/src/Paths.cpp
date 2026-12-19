@@ -3,8 +3,12 @@
 #include <cstdlib>
 #include <format>
 #include <iterator>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
+
+#include "Environment.h"
 
 namespace Jettison::Platform
 {

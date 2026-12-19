@@ -53,7 +53,7 @@ std::string ErrnoText(int error)
 }
 
 
-void WriteAll(int descriptor, const char *bytes, std::size_t count) noexcept
+bool WriteAll(int descriptor, const char *bytes, std::size_t count) noexcept
 {
 	while (count > 0)
 	{
@@ -61,9 +61,10 @@ void WriteAll(int descriptor, const char *bytes, std::size_t count) noexcept
 		if (wrote < 0 && errno == EINTR)
 			continue;
 		if (wrote <= 0)
-			return;
+			return false;
 		bytes += wrote;
 		count -= static_cast<std::size_t>(wrote);
 	}
+	return true;
 }
 } // namespace Jettison::Core

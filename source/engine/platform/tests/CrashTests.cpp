@@ -4,6 +4,7 @@
 
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -24,6 +25,9 @@
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/test/Checks.h>
+#include <jettison/test/LogCapture.h>
+
+#include "FailingDirectory.h"
 
 namespace
 {
@@ -201,6 +205,39 @@ TEST_CASE("Crash: a stderr that is full and not read costs the report nothing, n
 
 	// Well inside the handler's 30-second time limit: stderr was given up on, not waited out.
 	CHECK(std::chrono::steady_clock::now() - started < std::chrono::seconds{20});
+}
+
+
+TEST_CASE("Crash: a report its file has no room for goes to stderr, whole but for the log's tail")
+{
+	// The file size limit stands in for a full disk, stderr being a pipe: no room at all, then room for
+	// the head and some of the tail.
+	for (const rlim_t room : {rlim_t{0}, rlim_t{2048}})
+	{
+		CAPTURE(room);
+		const Crashed crashed = CrashInChild(
+		    "full-disk",
+		    [room]
+		    {
+			    const rlimit limit{room, room};
+			    if (std::signal(SIGXFSZ, SIG_IGN) == SIG_ERR || setrlimit(RLIMIT_FSIZE, &limit) != 0)
+				    _exit(2);
+			    Jettison::Core::Log(
+			        Jettison::Core::Severity::Info, kTestLog, "{}", std::string(4096, 'x'));
+			    WriteThroughNull();
+		    });
+		if (crashed.exitStatus == kNotInstalled)
+			return;
+		INFO("stderr:\n", crashed.stderrText);
+		CHECK(crashed.signal == SIGSEGV);
+		const std::size_t head = crashed.stderrText.find("Fatal signal SIGSEGV (11)");
+		CHECK(head != std::string::npos);
+		CHECK(crashed.stderrText.find("Fatal signal", head + 1) == std::string::npos);
+		CHECK(Jettison::Test::Contains(crashed.stderrText, "/jettison_platform_tests+0x"));
+		CHECK(
+		    Jettison::Test::Contains(crashed.stderrText, "The crash report could not be written to "));
+		CHECK(!Jettison::Test::Contains(crashed.stderrText, "The log's tail"));
+	}
 }
 
 
@@ -399,6 +436,27 @@ TEST_CASE("Crash: the reports written since the last start are named once, oldes
 	CHECK(
 	    Jettison::Platform::TakeNewCrashReports(directory) ==
 	    std::vector<std::filesystem::path>{directory / "crash-20261127T111500Z-13.txt"});
+	std::filesystem::remove_all(directory);
+}
+
+
+TEST_CASE("Crash: reports that cannot be listed to the end are left for the next start")
+{
+	const std::filesystem::path directory = TemporaryDirectory("unlisted");
+	std::filesystem::remove_all(directory);
+	std::filesystem::create_directories(directory);
+	for (const char *name : {"crash-20261127T091500Z-11.txt", "crash-20261127T101500Z-12.txt"})
+		std::ofstream{directory / name} << "Fatal signal";
+	{
+		const FailingDirectory failing;
+		const Jettison::Test::LogCapture capture;
+		std::vector<std::filesystem::path> listed;
+		CHECK_NOTHROW(listed = Jettison::Platform::TakeNewCrashReports(directory));
+		CHECK(listed.empty());
+		REQUIRE(capture.Records().size() == 1);
+		CHECK(Jettison::Test::Contains(capture.Records()[0].message, directory.string()));
+	}
+	CHECK(Jettison::Platform::TakeNewCrashReports(directory).size() == 2);
 	std::filesystem::remove_all(directory);
 }
 
