@@ -254,8 +254,10 @@ A file's info in a pack carries how many times the pack has been opened again, s
 written to keep its time and its files' sizes counts as changed. With no `Refresh`, as in a shipped
 build, a pack stays as mounted.
 
-`Vfs::WritePack` writes a pack, the same files always giving the same bytes, beside the output and
-renamed over it once complete, so a reader never finds half a pack. Files whose
+`Vfs::WritePack` writes a pack, the same files always giving the same bytes, to a partial file of its
+own beside the output ([persistence](persistence.md)), renamed over it once complete, so a reader never
+finds half a pack. An output inside a directory it packs is refused, since the next pack would hold this
+one, and a file or a directory that cannot be looked up is an error, not a file left out. Files whose
 names no virtual path could have are left out and listed in `PackSummary::skipped`.
 
 ### Signed packs

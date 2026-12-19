@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -66,6 +67,17 @@ std::string Text(const std::optional<std::vector<std::byte>> &bytes)
 {
 	REQUIRE(bytes.has_value());
 	return std::string{Jettison::Core::AsText(*bytes)};
+}
+
+
+// The names in a directory, sorted.
+std::vector<std::string> Entries(const std::filesystem::path &directory)
+{
+	std::vector<std::string> names;
+	for (const auto &entry : std::filesystem::directory_iterator{directory})
+		names.push_back(entry.path().filename().string());
+	std::ranges::sort(names);
+	return names;
 }
 
 
@@ -217,7 +229,7 @@ TEST_CASE("Pack: a file is compressed where that pays and stored where it does n
 	// The same files give the same bytes.
 	WritePack(scratch.Path("assets"), scratch.Path("again.pack"));
 	CHECK(scratch.Contents("base.pack") == scratch.Contents("again.pack"));
-	CHECK_FALSE(std::filesystem::exists(scratch.Path("base.pack.partial")));
+	CHECK(Entries(scratch.Path(".")) == std::vector<std::string>{"again.pack", "assets", "base.pack"});
 
 	CHECK_THROWS_AS(
 	    WritePack(scratch.Path("assets"), scratch.Path("bad.pack"), {.level = 0, .paths = {}}),
@@ -269,8 +281,90 @@ TEST_CASE("Pack: a pack that cannot be written leaves nothing behind it, and the
 		return;
 
 	CHECK_THROWS_AS(WritePack(scratch.Path("assets"), scratch.Path("base.pack")), std::runtime_error);
-	CHECK_FALSE(std::filesystem::exists(scratch.Path("base.pack.partial")));
+	CHECK(Entries(scratch.Path(".")) == std::vector<std::string>{"assets", "base.pack"});
 	CHECK(scratch.Contents("base.pack") == before);
+}
+
+
+TEST_CASE("Pack: each writer of a pack has a file of its own, and touches no other")
+{
+	const Scratch scratch;
+	PutBase(scratch);
+	scratch.Put("base.pack.partial", "someone else's");
+	std::array<std::string, 2> problems;
+	{
+		std::vector<std::jthread> writers;
+		for (std::string &problem : problems)
+			writers.emplace_back(
+			    [&]
+			    {
+				    try
+				    {
+					    for (int time = 0; time < 50; ++time)
+						    WritePack(scratch.Path("assets"), scratch.Path("base.pack"));
+				    }
+				    catch (const std::exception &error)
+				    {
+					    problem = error.what();
+				    }
+			    });
+	}
+	CHECK(problems == std::array<std::string, 2>{});
+	CHECK(
+	    Entries(scratch.Path(".")) ==
+	    std::vector<std::string>{"assets", "base.pack", "base.pack.partial"});
+	CHECK(scratch.Contents("base.pack.partial") == "someone else's");
+	WritePack(scratch.Path("assets"), scratch.Path("alone.pack"));
+	CHECK(scratch.Contents("base.pack") == scratch.Contents("alone.pack"));
+}
+
+
+TEST_CASE("Pack: a pack is not written into what it packs, which the next would hold")
+{
+	const Scratch scratch;
+	PutBase(scratch);
+	const auto refused = [&](const char *pack, std::vector<std::string> paths)
+	{
+		CAPTURE(pack);
+		CHECK_THROWS_WITH_AS(
+		    WritePack(
+		        scratch.Path("assets"), scratch.Path(pack), {.level = 19, .paths = std::move(paths)}),
+		    doctest::Contains("beside"), std::runtime_error);
+	};
+	std::filesystem::create_directory_symlink(scratch.Path("assets"), scratch.Path("alias"));
+	refused("assets/self.pack", {});
+	refused("assets/new/self.pack", {});
+	refused("alias/self.pack", {});
+	refused("assets/defs/self.pack", {"defs"});
+	scratch.Put("assets/old.pack", "an older one");
+	refused("assets/old.pack", {"defs", "old.pack"});
+	CHECK(scratch.Contents("assets/old.pack") == "an older one");
+	CHECK_FALSE(std::filesystem::exists(scratch.Path("assets/new")));
+
+	// Beside the directories packed, under the root they share, is not in them.
+	CHECK_NOTHROW(WritePack(
+	    scratch.Path("assets"), scratch.Path("assets/out.pack"), {.level = 19, .paths = {"defs"}}));
+}
+
+
+TEST_CASE("Pack: a file that cannot be looked up is an error, not a file left out")
+{
+	const Scratch scratch;
+	PutBase(scratch);
+	scratch.Put("locked/a.yaml", "a");
+	std::filesystem::create_symlink(scratch.Path("locked/a.yaml"), scratch.Path("assets/link.yaml"));
+	std::filesystem::create_symlink(scratch.Path("nowhere"), scratch.Path("assets/dangling.yaml"));
+	const std::size_t files = WritePack(scratch.Path("assets"), scratch.Path("base.pack")).files;
+	std::filesystem::permissions(scratch.Path("locked"), std::filesystem::perms::none);
+
+	// Root looks it up anyway, and the case is not made.
+	std::error_code error;
+	if (!std::filesystem::exists(scratch.Path("locked/a.yaml"), error))
+		CHECK_THROWS_WITH_AS(
+		    WritePack(scratch.Path("assets"), scratch.Path("base.pack")),
+		    doctest::Contains("link.yaml"), std::runtime_error);
+	std::filesystem::permissions(scratch.Path("locked"), std::filesystem::perms::owner_all);
+	CHECK(WritePack(scratch.Path("assets"), scratch.Path("base.pack")).files == files);
 }
 
 

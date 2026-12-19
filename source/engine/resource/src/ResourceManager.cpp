@@ -29,7 +29,7 @@ using Stamp = std::optional<Vfs::FileInfo>;
 
 Stamp StampOf(const Vfs::FileSystem &fileSystem, const std::string &virtualPath)
 {
-	return fileSystem.Find(virtualPath);
+	return fileSystem.Stamp(virtualPath);
 }
 } // namespace
 

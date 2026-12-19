@@ -696,26 +696,33 @@ PackSummary WritePack(
 	if (options.paths.empty())
 		roots.push_back(directory);
 
+	// The next pack would hold this one.
+	const auto inside = [&](const std::filesystem::path &packed)
+	{
+		return std::runtime_error{std::format(
+		    "Vfs: the pack {} would be written into {}, which it packs; write it beside the directory",
+		    pack.string(), packed.string())};
+	};
 	for (const std::filesystem::path &root : roots)
 	{
-		for (auto entry =
-		         std::filesystem::recursive_directory_iterator{
-		             root, std::filesystem::directory_options::follow_directory_symlink, error};
-		     !error && entry != std::filesystem::recursive_directory_iterator{}; entry.increment(error))
-		{
-			std::error_code entryError;
-			if (!entry->is_regular_file(entryError))
-				continue;
-			std::string path = entry->path().lexically_relative(directory).generic_string();
-			if (FileSystem::IsValidPath(path))
-				files.emplace_back(std::move(path), entry->path());
-			else
-				summary.skipped.push_back(std::move(path));
-		}
-		if (error)
-			throw std::runtime_error{
-			    std::format("Vfs: {} could not be listed: {}", root.string(), error.message())};
+		if (Core::IsWithin(std::filesystem::weakly_canonical(pack), std::filesystem::canonical(root)))
+			throw inside(root);
+		Detail::VisitFiles(
+		    root,
+		    [&](const std::filesystem::path &file)
+		    {
+			    std::string path = file.lexically_relative(directory).generic_string();
+			    if (FileSystem::IsValidPath(path))
+				    files.emplace_back(std::move(path), file);
+			    else
+				    summary.skipped.push_back(std::move(path));
+		    });
 	}
+
+	// One named, or come to through a link.
+	for (const auto &[path, source] : files)
+		if (std::filesystem::equivalent(source, pack, error))
+			throw inside(source);
 
 	// Directories named twice, or one inside another, pack their files once.
 	std::ranges::sort(files);
@@ -727,9 +734,7 @@ PackSummary WritePack(
 		throw std::runtime_error{
 		    std::format("Vfs: {} holds more files than a pack can", directory.string())};
 
-	const std::filesystem::path partial = pack.string() + ".partial";
-	if (pack.has_parent_path())
-		std::filesystem::create_directories(pack.parent_path(), error);
+	const std::filesystem::path partial = Core::MakePartialFile(pack);
 
 	// Removed on every way out but the rename, a source that cannot be read or a zstd failure
 	// among them. Declared before the stream, so the stream is closed first.
@@ -746,7 +751,7 @@ PackSummary WritePack(
 				std::filesystem::remove(path, ignored);
 		}
 	} discard{partial};
-	std::ofstream out{partial, std::ios::binary | std::ios::trunc};
+	std::ofstream out{partial, std::ios::binary};
 	if (!out)
 		throw std::runtime_error{std::format("Vfs: {} could not be written", partial.string())};
 

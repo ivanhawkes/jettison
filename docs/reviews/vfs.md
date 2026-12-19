@@ -10,6 +10,8 @@ delete a path the writer never created.
 
 ### 7. [bug] [medium] A pack writer can truncate or remove another writer's work
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/vfs/src/Pack.cpp:730-751,809-818` (`WritePack`, `Discard`).
 - **Now:** Every build of the same output truncates the same `.partial`. Two overlapping builds can
   write the same inode even after one renames it into place. A reader can then see a published pack
@@ -23,6 +25,8 @@ delete a path the writer never created.
 - **Effort:** medium, in core, the pack writer and tests for failed opens and concurrent publication.
 
 ### 8. [resilience] [medium] A failed lookup can silently omit content or select a lower mount
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/vfs/src/FileSystem.cpp:56-61,86-107,231-240` (`DirectorySource::Find`,
   `List`, `File::Open`) and `source/engine/vfs/src/Pack.cpp:699-718` (`WritePack`).
@@ -43,6 +47,8 @@ delete a path the writer never created.
 
 ### 9. [bug] [medium] Repacking inside the source tree bundles the previous release
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/vfs/src/Pack.cpp:696-714,762-765` (`WritePack`).
 - **Now:** A mod author running `jettison_pack . ships.pack` a second time ships the previous pack
   as an asset. Each rebuild carries the history of earlier releases and can retain removed content.
@@ -54,6 +60,8 @@ delete a path the writer never created.
 - **Effort:** small, in `WritePack`, its tests and the packer instructions.
 
 ### 10. [simplify] [medium] Reading a patched file loads every layer it will discard
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/vfs/src/FileSystem.cpp:473-483,505-535` (`ReadLayers`, `ReadPatched`).
 - **Now:** Two complete reads of the stack collect all whole files and all patches. A sort then

@@ -118,11 +118,17 @@ class FileSystem
 		return m_mounts;
 	}
 
-	// Whether the path names a regular file in any mount.
+	// Whether the path names a regular file in any mount. Throws as Find does.
 	bool Exists(std::string_view virtualPath) const;
 
-	// The topmost file at the path. Its mount is an index into Mounts().
+	// The topmost file at the path. Its mount is an index into Mounts(). A link to nothing is no file;
+	// throws std::runtime_error naming a path that cannot be looked up for any other reason, as one
+	// under a directory that may not be searched, rather than finding the file a mount below has there.
 	std::optional<FileInfo> Find(std::string_view virtualPath) const;
+
+	// Find for a check of whether the file has changed: nothing for a path that cannot be looked up
+	// either, so that it counts as a change, once, and the read that follows says why.
+	std::optional<FileInfo> Stamp(std::string_view virtualPath) const;
 
 	// The topmost file's bytes. Throws std::runtime_error if the file is there and cannot be read,
 	// or is damaged in its pack, or its pack was written over in place after it was opened.
@@ -193,7 +199,8 @@ class FileSystem
 
 	// Every file under a directory, recursively, across all mounts, each once, sorted. The
 	// directory is a virtual path, or empty for the root. A file whose name is not a valid
-	// virtual path is not listed, since nothing could name it.
+	// virtual path is not listed, since nothing could name it. Throws std::runtime_error naming a
+	// directory that cannot be listed, or a file that cannot be looked up.
 	std::vector<std::string> Enumerate(std::string_view virtualDirectory) const;
 
 	// Read in one mount alone, an index into Mounts(): nullopt when that mount has no such file, though

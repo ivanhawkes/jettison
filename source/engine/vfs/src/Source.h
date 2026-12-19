@@ -3,11 +3,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
+#include <system_error>
 #include <vector>
 
 #include <jettison/core/Descriptor.h>
@@ -81,6 +83,17 @@ class File
 // A file's time from its status (st_mtim). The file clock holds a narrower span than a file
 // system's times, so one past either of its ends is held at that end.
 std::filesystem::file_time_type TimeOf(const timespec &time);
+
+// Whether a path that could not be looked up names nothing, as a link to nothing does, where any other
+// error leaves unknown what is there.
+bool IsAbsent(const std::error_code &error);
+
+// Calls visit with the path of every regular file below the directory, links followed, in no order.
+// Throws std::runtime_error naming a directory that cannot be listed or a file that cannot be looked
+// up.
+void VisitFiles(
+    const std::filesystem::path &directory,
+    const std::function<void(const std::filesystem::path &)> &visit);
 
 std::shared_ptr<const Source> MakeDirectorySource(std::filesystem::path root);
 

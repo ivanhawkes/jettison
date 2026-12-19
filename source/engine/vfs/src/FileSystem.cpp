@@ -45,6 +45,13 @@ FileInfo InfoOf(const struct stat &status)
 	return info;
 }
 
+
+std::runtime_error LookupError(const std::filesystem::path &path, const std::error_code &error)
+{
+	return std::runtime_error{
+	    std::format("Vfs: {} could not be looked up: {}", path.string(), error.message())};
+}
+
 class DirectorySource final : public Detail::Source
 {
   public:
@@ -55,10 +62,16 @@ class DirectorySource final : public Detail::Source
 
 	std::optional<FileInfo> Find(std::string_view virtualPath) const override
 	{
+		const std::filesystem::path path = m_root / virtualPath;
 		struct stat status{};
-		if (::stat((m_root / virtualPath).c_str(), &status) != 0 || !S_ISREG(status.st_mode))
-			return std::nullopt;
-		return InfoOf(status);
+		if (::stat(path.c_str(), &status) != 0)
+		{
+			const std::error_code error{errno, std::generic_category()};
+			if (Detail::IsAbsent(error))
+				return std::nullopt;
+			throw LookupError(path, error);
+		}
+		return S_ISREG(status.st_mode) ? std::optional{InfoOf(status)} : std::nullopt;
 	}
 
 
@@ -87,24 +100,19 @@ class DirectorySource final : public Detail::Source
 	{
 		const std::filesystem::path root = m_root / virtualDirectory;
 		std::error_code error;
-		if (!std::filesystem::is_directory(root, error))
+		const bool isDirectory = std::filesystem::is_directory(root, error);
+		if (error && !Detail::IsAbsent(error))
+			throw LookupError(root, error);
+		if (!isDirectory)
 			return;
-		for (auto entry =
-		         std::filesystem::recursive_directory_iterator{
-		             root, std::filesystem::directory_options::follow_directory_symlink, error};
-		     !error && entry != std::filesystem::recursive_directory_iterator{}; entry.increment(error))
-		{
-			// Its own error code: a broken link is skipped, not a failure of the listing.
-			std::error_code entryError;
-			if (!entry->is_regular_file(entryError))
-				continue;
-			std::string path = entry->path().lexically_relative(m_root).generic_string();
-			if (FileSystem::IsValidPath(path))
-				paths.push_back(std::move(path));
-		}
-		if (error)
-			throw std::runtime_error{
-			    std::format("Vfs: {} could not be listed: {}", root.string(), error.message())};
+		Detail::VisitFiles(
+		    root,
+		    [&](const std::filesystem::path &file)
+		    {
+			    std::string path = file.lexically_relative(m_root).generic_string();
+			    if (FileSystem::IsValidPath(path))
+				    paths.push_back(std::move(path));
+		    });
 	}
 
   private:
@@ -200,6 +208,35 @@ class CountingSource final : public Detail::Source
 	std::atomic<std::uint64_t> &m_count;
 };
 } // namespace
+
+
+bool Detail::IsAbsent(const std::error_code &error)
+{
+	return error == std::errc::no_such_file_or_directory || error == std::errc::not_a_directory;
+}
+
+
+void Detail::VisitFiles(
+    const std::filesystem::path &directory,
+    const std::function<void(const std::filesystem::path &)> &visit)
+{
+	std::error_code error;
+	for (auto entry =
+	         std::filesystem::recursive_directory_iterator{
+	             directory, std::filesystem::directory_options::follow_directory_symlink, error};
+	     !error && entry != std::filesystem::recursive_directory_iterator{}; entry.increment(error))
+	{
+		std::error_code entryError;
+		const bool isFile = entry->is_regular_file(entryError);
+		if (entryError && !IsAbsent(entryError))
+			throw LookupError(entry->path(), entryError);
+		if (isFile)
+			visit(entry->path());
+	}
+	if (error)
+		throw std::runtime_error{
+		    std::format("Vfs: {} could not be listed: {}", directory.string(), error.message())};
+}
 
 
 std::shared_ptr<const Detail::Source> Detail::MakeDirectorySource(std::filesystem::path root)
@@ -417,6 +454,19 @@ std::optional<FileInfo> FileSystem::Find(std::string_view virtualPath) const
 }
 
 
+std::optional<FileInfo> FileSystem::Stamp(std::string_view virtualPath) const
+{
+	try
+	{
+		return Find(virtualPath);
+	}
+	catch (const std::runtime_error &)
+	{
+		return std::nullopt;
+	}
+}
+
+
 std::optional<std::vector<std::byte>> FileSystem::Read(std::string_view virtualPath) const
 {
 	Validate(virtualPath);
@@ -506,32 +556,38 @@ std::optional<PatchedFile> FileSystem::ReadPatched(std::string_view virtualPath)
 {
 	const std::string patchPath = PatchPath(virtualPath);
 
-	// Each mount's whole file, then its patch, the bottom mount's first.
-	std::vector<PatchedLayer> sources;
-	for (const bool patch : {false, true})
+	// From the top down to the topmost whole file, in each mount its patch and then its whole file, and
+	// so turned about afterwards. Nothing below it is read.
+	PatchedFile file;
+	const auto take = [&](std::size_t mount, const std::string &path, bool patch)
 	{
-		const std::string path = patch ? patchPath : std::string{virtualPath};
-		for (Layer &layer : ReadLayers(path))
-			sources.push_back(
-			    {layer.mount, patch, std::format("{} in '{}'", path, m_mounts[layer.mount].name),
-			     std::move(layer.bytes)});
+		std::optional<std::vector<std::byte>> bytes = m_sources[mount]->Read(path);
+		if (bytes)
+			file.layers.push_back(
+			    {mount, patch, std::format("{} in '{}'", path, m_mounts[mount].name),
+			     std::move(*bytes)});
+		return bytes.has_value();
+	};
+	const std::string wholePath{virtualPath};
+	std::size_t mount = m_sources.size();
+	bool whole = false;
+	while (!whole && mount > 0)
+	{
+		--mount;
+		take(mount, patchPath, true);
+		whole = take(mount, wholePath, false);
 	}
-	if (sources.empty())
+	if (file.layers.empty())
 		return std::nullopt;
-	std::ranges::stable_sort(
-	    sources, {}, [](const PatchedLayer &source) { return std::pair{source.mount, source.patch}; });
-
-	// A whole file replaces everything below it; the patches above the topmost one are merged into
-	// it in order.
-	const auto whole = std::ranges::find_if(
-	    sources.rbegin(), sources.rend(), [](const PatchedLayer &source) { return !source.patch; });
-	if (whole == sources.rend())
+	if (!whole)
 		throw std::runtime_error{
 		    std::format("Vfs: {} patches a file that no mount has a whole file for", patchPath)};
-	PatchedFile file;
-	file.replaced = std::prev(whole.base())->mount != sources.front().mount;
-	file.layers.assign(
-	    std::make_move_iterator(std::prev(whole.base())), std::make_move_iterator(sources.end()));
+	std::ranges::reverse(file.layers);
+	while (!file.replaced && mount > 0)
+	{
+		--mount;
+		file.replaced = m_sources[mount]->Find(wholePath) || m_sources[mount]->Find(patchPath);
+	}
 	return file;
 }
 

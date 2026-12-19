@@ -61,6 +61,11 @@ void WriteFileDurably(
     const std::filesystem::path &path, std::string_view text,
     std::filesystem::perms permissions = kFilePermissions);
 
+// A new, empty partial file beside path, with WriteFileDurably's name and permissions, for a file too
+// large to hold whole and written in pieces: whoever makes it renames it over path once it is complete,
+// or removes it. Creates path's directory if it is missing. Throws std::runtime_error naming path.
+std::filesystem::path MakePartialFile(const std::filesystem::path &path);
+
 // What WriteNewFileDurably throws when a file is already there, so a writer that lost the race to
 // make a file can tell it from a write that failed.
 class FileExistsError : public std::runtime_error

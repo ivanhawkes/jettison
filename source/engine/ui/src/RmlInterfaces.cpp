@@ -288,7 +288,7 @@ std::vector<std::string> FileInterface::TakeChanged()
 	std::vector<std::string> changed;
 	for (auto &[path, info] : m_opened)
 	{
-		std::optional<Vfs::FileInfo> now = m_files.Find(path);
+		std::optional<Vfs::FileInfo> now = m_files.Stamp(path);
 		if (now == info)
 			continue;
 		info = now;
@@ -300,7 +300,7 @@ std::vector<std::string> FileInterface::TakeChanged()
 
 void FileInterface::Note(const std::string &path)
 {
-	m_opened.insert_or_assign(path, m_files.Find(path));
+	m_opened.insert_or_assign(path, m_files.Stamp(path));
 }
 
 

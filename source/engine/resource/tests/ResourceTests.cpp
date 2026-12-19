@@ -492,6 +492,37 @@ TEST_CASE("Resource: hot reload reads a pack written again, and keeps the old on
 }
 
 
+TEST_CASE(
+    "Resource: hot reload keeps the value of a file it cannot look up, and reads it again once it can")
+{
+	const Scratch scratch;
+	scratch.Put("base/greetings/a.txt", "hello");
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{scratch.Files(), worker, NoHotReload()};
+	manager.RegisterLoader(TextLoader());
+	const auto handle = manager.Load<Text>("greetings/a.txt");
+	Settle(worker, manager);
+	REQUIRE(manager.TryGet(handle) != nullptr);
+
+	std::filesystem::permissions(scratch.Path("base/greetings"), std::filesystem::perms::none);
+
+	// Root looks it up anyway, and the case is not made.
+	std::error_code error;
+	if (!std::filesystem::exists(scratch.Path("base/greetings/a.txt"), error))
+	{
+		CHECK_NOTHROW(manager.CheckForChanges());
+		Settle(worker, manager);
+		CHECK(manager.TryGet(handle)->contents == "hello");
+		CHECK(manager.ErrorOf(handle).find("greetings/a.txt") != std::string::npos);
+	}
+	std::filesystem::permissions(scratch.Path("base/greetings"), std::filesystem::perms::owner_all);
+	manager.CheckForChanges();
+	Settle(worker, manager);
+	CHECK(manager.TryGet(handle)->contents == "hello");
+	CHECK(manager.ErrorOf(handle).empty());
+}
+
+
 TEST_CASE("Resource: hot reload retries a failed resource once its file appears, from Update")
 {
 	const Scratch scratch;

@@ -118,6 +118,15 @@ TEST_CASE("Vfs: a file under a directory that cannot be searched fails to read, 
 	{
 		CHECK_THROWS_AS((void)fileSystem.Read("defs/a.txt"), std::runtime_error);
 		CHECK_THROWS_AS((void)fileSystem.ReadRangeInMount(1, "defs/a.txt", 0, 1), std::runtime_error);
+
+		// Nor is it taken to be absent, or left out of a listing through a link to it.
+		CHECK_THROWS_WITH_AS(
+		    (void)fileSystem.Find("defs/a.txt"), doctest::Contains("mod/defs/a.txt"),
+		    std::runtime_error);
+		CHECK_FALSE(fileSystem.Stamp("defs/a.txt"));
+		std::filesystem::create_symlink(scratch.Path("mod/defs/a.txt"), scratch.Path("mod/link.txt"));
+		CHECK_THROWS_WITH_AS(
+		    (void)fileSystem.Enumerate(""), doctest::Contains("mod/link.txt"), std::runtime_error);
 	}
 	std::filesystem::permissions(scratch.Path("mod/defs"), std::filesystem::perms::owner_all);
 }
@@ -382,6 +391,13 @@ TEST_CASE("Vfs: a patched file is the topmost whole file and the patches over it
 	REQUIRE(ore.has_value());
 	REQUIRE(ore->layers.size() == 1);
 	CHECK(Text(ore->layers[0].bytes) == "mod ore");
+	CHECK(ore->replaced);
+
+	// What is below it is looked for, not read: here it could not be.
+	std::filesystem::permissions(scratch.Path("base/defs/ore.yaml"), std::filesystem::perms::none);
+	const std::uint64_t read = fileSystem.BytesRead();
+	ore = fileSystem.ReadPatched("defs/ore.yaml");
+	CHECK(fileSystem.BytesRead() - read == std::string_view{"mod ore"}.size());
 	CHECK(ore->replaced);
 
 	CHECK_FALSE(fileSystem.ReadPatched("defs/only.yaml")->replaced);

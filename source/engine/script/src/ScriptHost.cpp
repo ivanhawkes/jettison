@@ -1313,7 +1313,7 @@ std::size_t ScriptHost::ReloadChanged()
 	std::vector<std::pair<std::string, ScriptDefinition>> changed;
 	for (const auto &[name, pScript] : m_pImpl->scripts)
 	{
-		const std::optional<Vfs::FileInfo> info = m_fileSystem.Find(pScript->definition.module);
+		const std::optional<Vfs::FileInfo> info = m_fileSystem.Stamp(pScript->definition.module);
 
 		// A module gone, as much as one that would not load, is tried again only once it changes.
 		if (info == pScript->moduleInfo || (pScript->refused && info == pScript->refusedInfo))
@@ -1335,7 +1335,7 @@ std::size_t ScriptHost::ReloadChanged()
 		{
 			Script &kept = *m_pImpl->scripts.find(name)->second;
 			kept.refused = true;
-			kept.refusedInfo = m_fileSystem.Find(definition.module);
+			kept.refusedInfo = m_fileSystem.Stamp(definition.module);
 			Core::Log(
 			    Core::Severity::Warning, kScript, "{}; the script loaded before it is kept",
 			    error.what());

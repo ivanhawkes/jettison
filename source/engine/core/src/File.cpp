@@ -271,6 +271,26 @@ bool CreateDirectoriesDurably(const std::filesystem::path &path, std::filesystem
 
 namespace
 {
+std::filesystem::path DirectoryOf(const std::filesystem::path &path)
+{
+	return path.has_parent_path() ? path.parent_path() : std::filesystem::path{"."};
+}
+
+
+// The partial file of path, made anew (O_EXCL) with the mode given, so it never takes a file a crash
+// left, which the first write into the directory removes; not open, errno saying why, when it is not.
+UniqueDescriptor OpenPartial(
+    const std::filesystem::path &path, const std::filesystem::path &partial,
+    std::filesystem::perms permissions)
+{
+	const std::filesystem::path directory = DirectoryOf(path);
+	CreateDirectoriesDurably(directory);
+	RemoveAbandoned(path, directory);
+	return UniqueDescriptor{systemCalls.open(
+	    partial.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, static_cast<mode_t>(permissions))};
+}
+
+
 void WriteDurably(
     const std::filesystem::path &path, std::span<const std::byte> bytes,
     std::filesystem::perms permissions, Replace replace)
@@ -287,17 +307,8 @@ void WriteDurably(
 		return std::runtime_error{std::format("{} could not be written: {}", path.string(), problem)};
 	};
 
-	const std::filesystem::path directory =
-	    path.has_parent_path() ? path.parent_path() : std::filesystem::path{"."};
-	CreateDirectoriesDurably(directory);
-
 	{
-		// The partial's name is new, so its open (O_EXCL) makes it with the mode given and never takes
-		// a file a crash left, which the first write into the directory removes.
-		RemoveAbandoned(path, directory);
-		UniqueDescriptor file{systemCalls.open(
-		    partial.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
-		    static_cast<mode_t>(permissions))};
+		UniqueDescriptor file = OpenPartial(path, partial, permissions);
 		if (file.Get() < 0)
 			throw fail(Problem("open"));
 		made = true;
@@ -334,7 +345,7 @@ void WriteDurably(
 
 	// The file is complete under its name; what remains is the directory's entry for it. A failure
 	// here leaves the new file in place, which is reported, since it may not survive a power cut.
-	const int problem = FlushDirectory(directory);
+	const int problem = FlushDirectory(DirectoryOf(path));
 	if (problem != 0)
 		throw std::runtime_error{std::format(
 		    "{} was written, but its directory could not be flushed: {}", path.string(),
@@ -343,6 +354,17 @@ void WriteDurably(
 
 
 } // namespace
+
+
+std::filesystem::path MakePartialFile(const std::filesystem::path &path)
+{
+	std::filesystem::path partial = UniquePartial(path);
+	const UniqueDescriptor file = OpenPartial(path, partial, kFilePermissions);
+	if (file.Get() < 0)
+		throw std::runtime_error{
+		    std::format("{} could not be written: {}", path.string(), Problem("open"))};
+	return partial;
+}
 
 
 void WriteFileDurably(
