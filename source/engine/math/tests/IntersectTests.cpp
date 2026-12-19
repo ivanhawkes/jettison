@@ -9,20 +9,10 @@
 using namespace Jettison::Math;
 
 
-TEST_CASE("Intersects: boxes overlap when they share a point, faces included")
-{
-	const DAabb a{{0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}};
-	CHECK(Intersects(a, DAabb{{0.5, 0.5, 0.5}, {2.0, 2.0, 2.0}}));
-	CHECK(Intersects(a, DAabb{{1.0, 0.0, 0.0}, {2.0, 1.0, 1.0}}));
-	CHECK_FALSE(Intersects(a, DAabb{{1.5, 0.0, 0.0}, {2.0, 1.0, 1.0}}));
-	CHECK_FALSE(Intersects(a, DAabb{{0.0, 0.0, -3.0}, {1.0, 1.0, -2.0}}));
-}
-
-
 TEST_CASE("Intersects: a sphere is kept unless wholly outside one plane of the frustum")
 {
 	// A box of planes about the origin, two units across, facing in.
-	BasicFrustum<double, 4> frustum;
+	DFrustum<4> frustum;
 	frustum.planes = {
 	    glm::dvec4{1.0, 0.0, 0.0, 1.0}, glm::dvec4{-1.0, 0.0, 0.0, 1.0}, glm::dvec4{0.0, 1.0, 0.0, 1.0},
 	    glm::dvec4{0.0, -1.0, 0.0, 1.0}};
@@ -59,5 +49,5 @@ TEST_CASE("Intersects: turned boxes, apart along a face's normal and along a cro
 	const glm::dmat3 aboutX =
 	    glm::mat3_cast(glm::angleAxis(glm::radians(45.0), glm::dvec3{1.0, 0.0, 0.0}));
 	const DObb ridge{{0.0, 0.0, 0.0}, {1.0, 1.0, 1.0}, turned};
-	CHECK_FALSE(Intersects(ridge, DObb{{2.0, 2.0, 0.0}, {1.0, 1.0, 1.0}, aboutX}));
+	CHECK_FALSE(Intersects(ridge, DObb{{1.75, 1.75, -1.75}, {1.0, 1.0, 1.0}, aboutX}));
 }

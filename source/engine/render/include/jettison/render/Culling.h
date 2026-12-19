@@ -33,7 +33,7 @@ double MinScale(const glm::dmat4 &transform);
 
 // The view's planes in render space: the near plane and the four sides. There is no far plane; the
 // projection's is at infinity (ReversedInfinitePerspective).
-using Frustum = Math::BasicFrustum<double, 5>;
+using Frustum = Math::DFrustum<5>;
 
 Frustum ViewFrustum(const CameraView &camera, double aspect);
 // A planet as something that hides what is behind it: a sphere wholly inside the surface it draws,

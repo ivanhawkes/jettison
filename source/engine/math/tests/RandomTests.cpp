@@ -52,6 +52,11 @@ TEST_CASE("Random: the distributions' recorded output")
 		CHECK(wide.Range(lowest, highest) == value);
 	for (const std::int32_t value : {651485, -633993, -138168, 15115})
 		CHECK(wide.Range(-1000000, 1000000) == value);
+
+	// The first draw is rejected here, so the second decides the value and the third comes next.
+	Random retried{42, 54};
+	CHECK(retried.Range(-1, highest) == 1034156547);
+	CHECK(retried.NextU32() == 0xba1d3330U);
 }
 
 

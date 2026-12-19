@@ -25,21 +25,6 @@ template <std::unsigned_integral T> constexpr T AlignUp(T value, T alignment)
 }
 
 
-// Division rounding towards negative infinity, so -1 / 60 is -1, not 0. The divisor is positive.
-template <std::signed_integral T> constexpr T FloorDivide(T value, T divisor)
-{
-	const T quotient = value / divisor;
-	return (value % divisor < 0) ? quotient - 1 : quotient;
-}
-
-
-// What FloorDivide leaves, in [0, divisor).
-template <std::signed_integral T> constexpr T FloorModulo(T value, T divisor)
-{
-	return value - (FloorDivide(value, divisor) * divisor);
-}
-
-
 // How MulDiv rounds a quotient that is not whole: towards negative infinity, towards positive
 // infinity, or to the nearest, a half towards positive infinity.
 enum class Round

@@ -132,7 +132,7 @@ With the far plane at infinity, the renderer's culling frustum (`Render::ViewFru
 ### Precision in the maths library
 
 The bounding shapes in `source/engine/math/include/jettison/math/Bounds.h` (`DAabb`, `DSphere`,
-`DRay`, `DObb`, `BasicFrustum`) are in double, for the simulation's frames and for render space
+`DRay`, `DObb`, `DFrustum`) are in double, for the simulation's frames and for render space
 alike: render's culling tests a planet ten thousand kilometres off against a platform beside the
 camera.
 `Render::ScreenRay` returns a `Math::DRay` from the camera, in the frame, which is what a pick

@@ -9,6 +9,8 @@ The most useful next step is to pin a rejected random draw, since it changes eve
 
 ### 4. [tests] [medium] The recorded random sequence still passes with rejection sampling removed
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/math/src/Random.cpp:86-108` (`Random::Range`) and
   `source/engine/math/tests/RandomTests.cpp:30-55,150-163` (recorded distributions and die rolls).
 - **Now:** None of the pinned ranges forces a retry. For six faces only four of the possible 32-bit
@@ -24,6 +26,8 @@ The most useful next step is to pin a rejected random draw, since it changes eve
 
 ### 5. [tests] [medium] The edge separation test passes using face normals alone
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/math/tests/IntersectTests.cpp:57-62` (turned boxes) and
   `source/engine/math/include/jettison/math/Intersect.h:55-59` (`Intersects` for oriented boxes).
 - **Now:** The centre offset (2, 2, 0) lies along the first box's rotated X axis. The projected
@@ -36,6 +40,8 @@ The most useful next step is to pin a rejected random draw, since it changes eve
 - **Effort:** small, one fixture in the intersection tests.
 
 ### 6. [yagni] [medium] The public bounds templates and floor helpers exceed what either tree uses
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/math/include/jettison/math/Bounds.h:13-65` (the five shapes and `Corners`),
   `Intersect.h:13-35` (the overloads) and `Integer.h:28-40` (`FloorDivide` and `FloorModulo`).

@@ -28,17 +28,6 @@ TEST_CASE("Integer: DivideUp and AlignUp round up, without overflowing near the 
 }
 
 
-TEST_CASE("Integer: FloorDivide and FloorModulo round towards negative infinity")
-{
-	CHECK(FloorDivide(7, 2) == 3);
-	CHECK(FloorDivide(-7, 2) == -4);
-	CHECK(FloorDivide(-8, 2) == -4);
-	CHECK(FloorModulo(-1, 60) == 59);
-	CHECK(FloorModulo(7, 3) == 1);
-	CHECK(FloorModulo(std::int64_t{-86401}, std::int64_t{86400}) == 86399);
-}
-
-
 TEST_CASE("Integer: MulDiv rounds as asked, from the exact product")
 {
 	CHECK(MulDiv(7, 3, 2, Round::Down) == 10);
