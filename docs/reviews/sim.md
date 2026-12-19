@@ -1,52 +1,81 @@
 # Review: sim
 
-Reviewed at `e8a0a628`, 2026-12-10, by Sol at high effort.
+Reviewed at `f6642c96`, 2026-12-20, by Astra 6.3 at medium effort.
 
-The save and replay paths have good coverage, and a refused load now preserves physics placement.
-The most worthwhile remaining change is to express the load contract in the service API, so a
-service's last step cannot fail after the world has been replaced.
+The service commit fix holds, and the save and fast-forward tests compare complete states.
+The first change to make is to keep input queued for the next step across a prediction rewind.
+Otherwise a player can send a control to the server and lose it locally before it takes effect.
 
 ## Findings
 
-### 1. [structure] [medium] Service commits can throw after the world has been replaced
+### 2. [bug] [high] Rewinding prediction loses commands waiting for the next step
 
-**Fixed 2026-12-10.**
+- **Where:** `source/engine/sim/src/Predictor.cpp:26-52` (`Predictor::Correct`),
+  `source/engine/sim/src/SimWorld.cpp:474-482` (`Load`) and
+  `../manifest/source/apps/client/src/Prediction.cpp:111,117-124,142-150` (`Take`, `Seconds`, `Steer`).
+- **Now:** A frame can queue flight controls and run zero steps. If a correction arrives before
+  the next step, loading the old save replaces the live queue. The replay ends with the last
+  completed step, so no history entry holds the waiting controls. The client keeps flying on
+  the previous input until another command or correction changes it.
+- **Better:** Keep the present queue aside across the load and restore it after replay, in order,
+  before accepting further input. Preserve it on load refusal too. In the predictor fixture,
+  queue two marks after the last step, correct twice, then step once and check the trail and hash
+  against a world that received the same input without rewinding.
+- **Checked:** Built `build/reviews/modules/sim/probe.cpp` against the debug libraries. After one
+  step I queued `Mark{3}` and corrected step 0. The queue was empty and the next step left trail 0.
+  The ground test queues controls after correction and steps immediately
+  (`source/samples/ground/tests/GroundTests.cpp:624-648`). I did not run the graphical client.
+- **Effort:** small, in the predictor and its suite.
 
-- **Where:** `source/engine/sim/include/jettison/sim/SimWorld.h:151-160`, `WorldService::Load`;
-  `source/engine/sim/src/SimWorld.cpp:408-446`, `SimWorld::Load`;
-  `source/engine/sim/tests/SimTests.cpp:297-307`, `Expected::Load`.
-- **Now:** Physics clears its placement stamp at commit, and the queue is built before the registry is
-  replaced. The remaining contract is in comments. The preparation method has mutable access to the
-  live service, and the returned `std::function<void()>` can throw. The suite's `Expected` service
-  already copies a string at commit, which can allocate. If a commit throws, the registry, clock,
-  queue and preceding services have already taken the save. The remaining services still hold their
-  previous state.
-- **Better:** Give the service a const preparation method that returns prepared state. Apply it to
-  the live service through a `noexcept` commit operation. For a callable-based implementation, accept
-  only commits invocable without throwing. Copy or allocate during preparation and move the finished
-  state into place at commit. Update the test service and use its long string case to exercise that
-  pattern.
-- **Checked:** `build/reviews/modules/sim/commit_boundary.cpp` loaded a valid save and failed the
-  second service's string allocation at commit. `Load` threw, the clock had advanced to the
-  saved step, the first service held the saved value, and the second still held its old value.
-  The suite checks that a second service can refuse during preparation while both services keep
-  their old states
-  (`source/engine/sim/tests/SimTests.cpp:830-841`). The prepared state in Manifest's production
-  services is moved into place (`../manifest/source/game/world/src/Identities.cpp:455-459` and
-  `../manifest/source/game/command/src/Requests.cpp:356-360`).
-- **Effort:** medium. The SDK change touches physics, Manifest's identity and request services, and
-  the service fixtures.
+### 3. [bug] [medium] Retrying a refused prediction can advance the clock twice on replay
+
+- **Where:** `source/engine/sim/src/Predictor.cpp:17-22,37-52` (`Step`, `Correct`) and
+  `source/engine/sim/src/SimWorld.cpp:254-262` (`SimWorld::Step`).
+- **Now:** The predictor appends history and may evict the oldest save before the world checks
+  command handlers. A missing handler leaves the world unchanged. Register it and retry, and two
+  entries now name the same step. The check on the last entry passes, but replay runs both.
+- **Better:** Keep the append before stepping so it can allocate safely. Pop the new entry and
+  rethrow if stepping fails. Evict the oldest only after success. Test a refusal with a full
+  window, then a retry and a correction, checking both the replay count and the clock.
+- **Checked:** In the same probe, step 1 refused a reflected command with no handler. After
+  registration and retry the clock read 2. Correcting step 1 ran two steps and left it at 3.
+- **Effort:** small, in the predictor and its suite.
+
+### 4. [bug] [medium] A prediction snap leaves events from the superseded state in the queue
+
+- **Where:** `source/engine/sim/src/Predictor.cpp:29-33` (`Correct`),
+  `source/engine/sim/include/jettison/sim/Predictor.h:37-42` and `docs/simulation.md:277-280`.
+- **Now:** A rewind drops pending events through the load. A snap calls the correction directly,
+  so presentation can still play a sound or show a notification for the state just replaced.
+  Both public descriptions promise to drop pending events on correction.
+- **Better:** Take and discard the old events before calling `truth` on the snap path. Test a
+  current-step snap and one older than the window. Emit a distinct event inside the callback
+  and check that only that event survives.
+- **Checked:** The probe queued one event and corrected at the current step. One event remained.
+  The snap cases in `source/engine/sim/tests/PredictorTests.cpp:153-177` check movement and time.
+- **Effort:** small, in the snap branch and predictor tests.
+
+### 5. [tests] [medium] The entity order test passes if InEntityOrder skips sorting
+
+- **Where:** `source/engine/sim/tests/SimTests.cpp:989-1010` (the order test) and
+  `source/engine/sim/include/jettison/sim/Order.h:21-26` (`InEntityOrder`).
+- **Now:** The fixture inserts components backwards. EnTT walks those storages backwards again,
+  so both views already yield the expected order. The separate reversed vector tests the sorter
+  alone. Losing the call from the view helper would let storage history decide simulation order.
+- **Better:** Insert in a mixed order such as 2, 0, 4, 1, 3, still omitting velocity on 2.
+  Check both results against the same expected lists. Repeat after removing and reinserting
+  a component to cover a different packed order for the same entities.
+- **Checked:** Repeated the fixture with the predictor's component types in the probe. The raw
+  views gave 0, 1, 2, 3, 4 and 0, 1, 3, 4 before any sort.
+- **Effort:** small, confined to the simulation suite.
 
 ## Looked at and sound
 
-- The `clang-debug` build and `sim` suite passed through `scripts/heavy.sh`. The targeted
-  physics regression also passed, including refusal by a service after physics prepared its state
-  (`source/engine/physics/tests/RoomTests.cpp:424-470`).
-- The replay fixture keeps queued commands, entity generations and the random stream across a load.
-  Stepping and fast-forwarding agree byte for byte at the alarm boundaries.
-- Capture refreshes the same entities in place. Tests cover frame changes, replaced and recycled
-  identifiers, and reuse with a second world. The shell publishes staged snapshots before resyncing.
-- Registration rejects in-place deletion for saved components, and a world keeps its address.
-  The load checks use EnTT's own storage and preserve the packed order of the saved entries.
-- Definition layers replace a type's set only after every file reads. Controller checks and
-  ordered, localisable event reasons follow the settled rules.
+- The clang-debug build and `ctest -j 24 -R '^sim$' --output-on-failure` passed through
+  `scripts/heavy.sh`. The scratch probe used the same wrapper.
+- Service preparation is const and commit is noexcept. The long string moves into place and
+  refusal by a second service leaves both live values alone.
+- Replayed saves keep the generator, entity generations and queued commands. Quiet skips match
+  ordinary stepping byte for byte at each alarm boundary.
+- Snapshot refresh checks the full entity identifier. Recycled slots, changes of frame and
+  reuse across worlds are covered. Definition replacement keeps the old set on refusal.
