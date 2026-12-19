@@ -20,6 +20,9 @@ struct ConsoleViewState
 	// Set when the window opens, so typing goes straight to the input.
 	bool focusInput{true};
 
+	// Whether the key that opened the window is still held, whose text is not the input's.
+	bool opening{false};
+
 	// The mono face the lines and the input are set in, the renderer's
 	// (Render::IRenderer::ConsoleFace); null, as in a run with no fonts and every test, sets them in
 	// the current face.

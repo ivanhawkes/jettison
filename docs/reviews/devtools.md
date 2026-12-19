@@ -9,6 +9,8 @@ The most useful change is to separate the shortcut that opens the console from t
 
 ### 5. [bug] [medium] The console strips grave accents from pasted commands even after rebinding
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/ui/imgui/src/Views.cpp:99-101,178-180,213` (`OnInput` and `DrawDevTools`),
   `source/engine/app/src/Application.cpp:1998-2002` (console toggle).
 - **Now:** The view rejects every grave accent for the lifetime of the input. Paste a quoted argument
@@ -24,6 +26,8 @@ The most useful change is to separate the shortcut that opens the console from t
 - **Effort:** medium, across the shell's input handling, the view and their tests.
 
 ### 6. [yagni] [medium] The public theme API exposes internal tables and a misleading global setting
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/ui/imgui/include/jettison/devtools/Theme.h:90-130` and
   `source/engine/ui/imgui/src/Theme.cpp:204-208,253-256,302-305,439-461` (`GetApplied`, `AppliedTheme`).
@@ -43,6 +47,8 @@ The most useful change is to separate the shortcut that opens the console from t
 
 ### 7. [tests] [medium] A stylesheet can swap warning and danger colours and still pass
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/ui/imgui/tests/ThemeTests.cpp:444-512` (stylesheet test) and
   `assets/ui/base.rcss:47-48,99-100,119-120,139-140` (the four pairs of rules).
 - **Now:** The test checks palette membership and the number of hex values. Swapping Latte's
@@ -57,6 +63,8 @@ The most useful change is to separate the shortcut that opens the console from t
 - **Effort:** medium, in the UI tests using a small document and the shipped base stylesheet.
 
 ### 8. [dry] [medium] The font fixture repeats the core file reader and misses read failures
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/ui/imgui/tests/ThemeTests.cpp:50-57,347,404-405` (`ReadFace`) and
   `source/engine/core/src/File.cpp:162-175,195-201` (`ReadWhole` and `ReadFile`).

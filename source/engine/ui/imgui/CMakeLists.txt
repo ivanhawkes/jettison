@@ -9,6 +9,7 @@ jettison_add_module(devtools
 		include/jettison/devtools/Theme.h
 		include/jettison/devtools/Views.h
 	SOURCES
+		src/Palette.h
 		src/Theme.cpp
 		src/Views.cpp
 	TEST_LIBRARIES jettison_test_support

@@ -47,19 +47,27 @@ TEST_CASE("Views: a line typed into the console window and entered is executed")
 	bool open = true;
 	const auto frame = [&] { imgui.Frame([&] { DrawConsole(console, state, theme, &open); }); };
 
-	// The window opens with the input focused.
+	// The window opens with the input focused, and what the key that opened it types is not the
+	// input's, held or let go.
+	Jettison::Test::HeadlessImGui::Key(ImGuiKey_GraveAccent);
+	ImGui::GetIO().AddInputCharactersUTF8("`");
 	frame();
 	frame();
+	ImGui::GetIO().AddInputCharactersUTF8("`");
+	frame();
+	Jettison::Test::HeadlessImGui::Release(ImGuiKey_GraveAccent);
+	frame();
+	CHECK(std::string{state.input.data()}.empty());
 
-	// The opening key is filtered out, as it would be typed by the key that opened the console.
-	ImGui::GetIO().AddInputCharactersUTF8("`say hi");
+	// The same character pasted or typed into it since is.
+	ImGui::GetIO().AddInputCharactersUTF8("say `hi`");
 	frame();
 	Jettison::Test::HeadlessImGui::Key(ImGuiKey_Enter);
 	frame();
 	Jettison::Test::HeadlessImGui::Release(ImGuiKey_Enter);
 	frame();
-	CHECK(said == std::vector<std::string>{"hi"});
-	CHECK(console.History() == std::vector<std::string>{"say hi"});
+	CHECK(said == std::vector<std::string>{"`hi`"});
+	CHECK(console.History() == std::vector<std::string>{"say `hi`"});
 	CHECK(std::string{state.input.data()}.empty());
 
 	// Up brings the last line back.
@@ -67,7 +75,7 @@ TEST_CASE("Views: a line typed into the console window and entered is executed")
 	frame();
 	Jettison::Test::HeadlessImGui::Release(ImGuiKey_UpArrow);
 	frame();
-	CHECK(std::string{state.input.data()} == "say hi");
+	CHECK(std::string{state.input.data()} == "say `hi`");
 }
 
 

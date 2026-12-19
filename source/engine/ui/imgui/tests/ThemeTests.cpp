@@ -19,11 +19,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
-#include <fstream>
 #include <map>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "Palette.h"
 
 // Named one by one: the class Console and the namespace Console would both be in reach.
 namespace Core = Jettison::Core;
@@ -49,12 +50,7 @@ std::uint8_t ByteOf(Palette palette, Token token, int channel)
 // because the atlas reads glyphs from them.
 std::vector<std::byte> ReadFace(const char *file)
 {
-	const std::string path = std::string{JETTISON_ASSET_SOURCE_DIR "/fonts/"} + file;
-	const std::size_t size = std::filesystem::file_size(path);
-	std::ifstream in{path, std::ios::binary};
-	std::vector<std::byte> bytes(size);
-	in.read(reinterpret_cast<char *>(bytes.data()), static_cast<std::streamsize>(size));
-	return bytes;
+	return Core::ReadFile(std::filesystem::path{JETTISON_ASSET_SOURCE_DIR "/fonts"} / file);
 }
 } // namespace
 
@@ -171,7 +167,7 @@ TEST_CASE("Theme: the style names every colour a dev tools window draws with")
 	Jettison::Test::HeadlessImGui imgui;
 	ImGuiStyle dark;
 	ImGui::StyleColorsDark(&dark);
-	ApplyTheme(ThemeSettings{});
+	ApplyThemeIfChanged(ThemeSettings{});
 	ImGuiStyle &style = ImGui::GetStyle();
 
 	std::vector<int> left;
@@ -200,7 +196,7 @@ TEST_CASE("Theme: the style names every colour a dev tools window draws with")
 TEST_CASE("Theme: the metrics are the design's spacing scale, and scale with its root size")
 {
 	Jettison::Test::HeadlessImGui imgui;
-	ApplyTheme(ThemeSettings{});
+	ApplyThemeIfChanged(ThemeSettings{});
 	ImGuiStyle &style = ImGui::GetStyle();
 	CHECK(style.FontSizeBase == 16.0f);      // text-base
 	CHECK(style.WindowPadding.x == 12.0f);   // p-3
@@ -221,7 +217,7 @@ TEST_CASE("Theme: the metrics are the design's spacing scale, and scale with its
 	// The scale is the design's root font size, so everything named above moves together.
 	ThemeSettings scaled;
 	scaled.uiScale = 1.5f;
-	ApplyTheme(scaled);
+	ApplyThemeIfChanged(scaled);
 	CHECK(style.FontSizeBase == 24.0f);
 	CHECK(style.WindowPadding.x == 18.0f);
 	CHECK(style.FramePadding.x == 15.0f);
@@ -231,7 +227,7 @@ TEST_CASE("Theme: the metrics are the design's spacing scale, and scale with its
 	// A scale of nothing is a dev's mistake, not a style with no size to draw at.
 	ThemeSettings broken;
 	broken.uiScale = 0.0f;
-	ApplyTheme(broken);
+	ApplyThemeIfChanged(broken);
 	CHECK(style.FontSizeBase == 16.0f);
 	CHECK(style.WindowPadding.x == 12.0f);
 }
@@ -246,10 +242,12 @@ TEST_CASE("Theme: a console change is applied once, and a new context is never s
 		CHECK_FALSE(ApplyThemeIfChanged(settings));
 		settings.palette = Palette::Macchiato;
 		CHECK(ApplyThemeIfChanged(settings));
-		CHECK(AppliedTheme().palette == Palette::Macchiato);
+		CHECK(
+		    ImGui::GetStyle().Colors[ImGuiCol_Text].x ==
+		    doctest::Approx(0xca / 255.0f)); // #cad3f5 text
 		settings.uiScale = 1.25f;
 		CHECK(ApplyThemeIfChanged(settings));
-		CHECK(AppliedTheme().uiScale == 1.25f);
+		CHECK(ImGui::GetStyle().FontSizeBase == 20.0f);
 		CHECK_FALSE(ApplyThemeIfChanged(settings));
 	}
 
@@ -335,7 +333,7 @@ TEST_CASE("Theme: a console line has a colour for every kind and every severity"
 		Jettison::Test::HeadlessImGui imgui;
 		ThemeSettings settings;
 		settings.palette = Palette::Frappe;
-		ApplyTheme(settings);
+		ApplyThemeIfChanged(settings);
 		CHECK(ColourOf(Token::Danger).x == doctest::Approx(0xe7 / 255.0f));
 	}
 }

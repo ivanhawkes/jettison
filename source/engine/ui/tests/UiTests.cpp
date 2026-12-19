@@ -8,7 +8,9 @@
 #include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/Context.h>
+#include <RmlUi/Core/ElementDocument.h>
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -530,6 +532,94 @@ TEST_CASE("Ui: the theme set picks the base stylesheet's @media block of its nam
 	ui.SetTheme("");
 	CHECK(drawnIn(mocha));
 	CHECK(ui.Problems() == 0);
+}
+
+
+TEST_CASE("Ui: each rule of the base stylesheet that carries a colour has its role's, in every theme")
+{
+	Scratch scratch;
+	scratch.Put(
+	    "base/ui/roles.rml",
+	    "<rml><head><link type=\"text/rcss\" href=\"base.rcss\"/></head><body><div id=\"panel\" "
+	    "class=\"panel\"/><p id=\"muted\" class=\"muted\"/><p id=\"faint\" class=\"faint\"/>"
+	    "<p id=\"warning\" class=\"warning\"/><p id=\"danger\" class=\"danger\"/>"
+	    "<table><thead><tr><td id=\"strong\"/></tr></thead><tbody><tr><td id=\"light\"/></tr></tbody>"
+	    "</table><key id=\"key\"/><button id=\"rest\"/><button id=\"hover\"/><button id=\"active\"/>"
+	    "<button id=\"disabled\" class=\"disabled\"/></body></rml>");
+	Ui::UiSystem ui{scratch.Files(), 640, 480};
+	ui.Show(ui.LoadDocument("ui/roles.rml"));
+	Rml::ElementDocument *document = ui.Context().GetDocument(0);
+	REQUIRE(document != nullptr);
+	const auto element = [document](const char *id) -> Rml::Element &
+	{
+		Rml::Element *found = document->GetElementById(id);
+		REQUIRE(found != nullptr);
+		return *found;
+	};
+
+	struct Roles
+	{
+		const char *theme;
+		std::uint32_t background, surface, foreground, muted, faint, border, subtle, hover, primary,
+		    onPrimary, warning, danger;
+	};
+	constexpr std::array kThemes{
+	    Roles{
+	        "mocha", 0x1e1e2e, 0x181825, 0xcdd6f4, 0xa6adc8, 0x6c7086, 0x313244, 0x45475a, 0x585b70,
+	        0x89b4fa, 0x11111b, 0xf9e2af, 0xf38ba8},
+	    Roles{
+	        "latte", 0xeff1f5, 0xe6e9ef, 0x4c4f69, 0x6c6f85, 0x9ca0b0, 0xccd0da, 0xbcc0cc, 0xacb0be,
+	        0x1e66f5, 0xeff1f5, 0xdf8e1d, 0xd20f39},
+	    Roles{
+	        "frappe", 0x303446, 0x292c3c, 0xc6d0f5, 0xa5adce, 0x737994, 0x414559, 0x51576d, 0x626880,
+	        0x8caaee, 0x232634, 0xe5c890, 0xe78284},
+	    Roles{
+	        "macchiato", 0x24273a, 0x1e2030, 0xcad3f5, 0xa5adcb, 0x6e738d, 0x363a4f, 0x494d64, 0x5b6078,
+	        0x8aadf4, 0x181926, 0xeed49f, 0xed8796},
+	};
+	double time = 0.0;
+	for (const Roles &roles : kThemes)
+	{
+		CAPTURE(roles.theme);
+		ui.SetTheme(roles.theme);
+		element("hover").SetPseudoClass("hover", true);
+		element("active").SetPseudoClass("active", true);
+		ui.Update(time += 0.1);
+		const auto hex = [](Rml::Colourb colour)
+		{
+			return std::uint32_t{colour.red} << 24U | std::uint32_t{colour.green} << 16U |
+			       std::uint32_t{colour.blue} << 8U | colour.alpha;
+		};
+		const auto text = [&](const char *id) { return hex(element(id).GetComputedValues().color()); };
+		const auto ground = [&](const char *id)
+		{ return hex(element(id).GetComputedValues().background_color()); };
+		const auto border = [&](const char *id)
+		{ return hex(element(id).GetComputedValues().border_top_color()); };
+		const auto role = [](std::uint32_t rgb, std::uint32_t alpha = 0xff)
+		{ return rgb << 8U | alpha; };
+
+		CHECK(hex(document->GetComputedValues().color()) == role(roles.foreground));
+		CHECK(ground("panel") == role(roles.background, 0xf7));
+		CHECK(border("panel") == role(roles.border));
+		CHECK(text("muted") == role(roles.muted));
+		CHECK(text("faint") == role(roles.faint));
+		CHECK(text("warning") == role(roles.warning));
+		CHECK(text("danger") == role(roles.danger));
+		CHECK(border("strong") == role(roles.border));
+		CHECK(border("light") == role(roles.border, 0x99));
+		for (const char *control : {"key", "rest"})
+		{
+			CHECK(text(control) == role(roles.foreground));
+			CHECK(ground(control) == role(roles.subtle));
+			CHECK(border(control) == role(roles.border));
+		}
+		CHECK(ground("hover") == role(roles.hover));
+		CHECK(text("active") == role(roles.onPrimary));
+		CHECK(ground("active") == role(roles.primary));
+		CHECK(text("disabled") == role(roles.faint));
+		CHECK(ground("disabled") == role(roles.surface));
+		CHECK(border("disabled") == role(roles.border));
+	}
 }
 
 

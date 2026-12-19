@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include "Palette.h"
+
 namespace Jettison::DevTools
 {
 namespace
@@ -84,6 +86,15 @@ int PaletteIndex(Palette palette)
 }
 
 
+bool KeyboardKeyDown()
+{
+	for (int key = ImGuiKey_NamedKey_BEGIN; key < ImGuiKey_GamepadStart; ++key)
+		if (ImGui::IsKeyDown(static_cast<ImGuiKey>(key)))
+			return true;
+	return false;
+}
+
+
 void Replace(ImGuiInputTextCallbackData *data, const std::string &text)
 {
 	data->DeleteChars(0, data->BufTextLen);
@@ -96,9 +107,6 @@ int OnInput(ImGuiInputTextCallbackData *data)
 	auto &context = *static_cast<InputContext *>(data->UserData);
 	switch (data->EventFlag)
 	{
-		case ImGuiInputTextFlags_CallbackCharFilter:
-			// The key that opens the console is not typed into it.
-			return data->EventChar == '`' ? 1 : 0;
 		case ImGuiInputTextFlags_CallbackCompletion:
 		{
 			const std::string line{data->Buf, static_cast<std::size_t>(data->BufTextLen)};
@@ -175,14 +183,21 @@ void DrawConsole(
 	}
 
 	InputContext context{console, state};
-	constexpr ImGuiInputTextFlags flags =
-	    ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackCompletion |
-	    ImGuiInputTextFlags_CallbackHistory | ImGuiInputTextFlags_CallbackCharFilter;
+	constexpr ImGuiInputTextFlags flags = ImGuiInputTextFlags_EnterReturnsTrue |
+	                                      ImGuiInputTextFlags_CallbackCompletion |
+	                                      ImGuiInputTextFlags_CallbackHistory;
 	if (state.focusInput)
 	{
 		ImGui::SetKeyboardFocusHere();
 		state.focusInput = false;
+		state.opening = true;
 	}
+
+	// The key that opens the console, whichever it is bound to, is not typed into it, however long it
+	// is held.
+	state.opening = state.opening && KeyboardKeyDown();
+	if (state.opening)
+		ImGui::GetIO().InputQueueCharacters.clear();
 
 	// The scope closes before End(): a window's font pushes are inherited by Begin and must be
 	// popped before it ends, which ImGui checks (measured: the smoke run asserts "Missing PopFont()"
@@ -210,7 +225,7 @@ void DrawDevTools(Console::Console &console, DevToolsState &state, ThemeSettings
 	ImGui::SetNextWindowSize({240.0f, 0.0f}, ImGuiCond_FirstUseEver);
 	if (ImGui::Begin("Dev tools", open, ImGuiWindowFlags_AlwaysAutoResize))
 	{
-		if (ImGui::Checkbox("Console (`)", &state.showConsole) && state.showConsole)
+		if (ImGui::Checkbox("Console", &state.showConsole) && state.showConsole)
 			state.console.focusInput = true;
 		ImGui::Checkbox("ImGui demo", &state.showDemo);
 		ImGui::Checkbox("ImGui metrics", &state.showMetrics);

@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "Palette.h"
+
 namespace Jettison::DevTools
 {
 namespace
@@ -305,6 +307,14 @@ ImVec4 ColourOf(Token token, float alpha)
 }
 
 
+namespace
+{
+// The style: colours, spacing, rounding, sizes. It is applied over ImGui's dark style, and names
+// every colour role a window of the dev tools can show, which ThemeTests checks, so no part of a
+// window is left in the stock theme's colours by not being named. The metrics are the sheet's
+// spacing, in px at the design's root size, times `uiScale`.
+// `uiScale` is kept inside the band a style survives, so a metric is never handed to ImGui outside
+// it (Theme.cpp says what the band is for).
 void ApplyTheme(const ThemeSettings &settings)
 {
 	ImGuiStyle &style = ImGui::GetStyle();
@@ -440,6 +450,7 @@ void ApplyTheme(const ThemeSettings &settings)
 	applied.settings = settings;
 	applied.themed = true;
 }
+} // namespace
 
 
 bool ApplyThemeIfChanged(const ThemeSettings &settings)
@@ -454,9 +465,4 @@ bool ApplyThemeIfChanged(const ThemeSettings &settings)
 	return true;
 }
 
-
-const ThemeSettings &AppliedTheme()
-{
-	return GetApplied().settings;
-}
 } // namespace Jettison::DevTools
