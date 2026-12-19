@@ -1,120 +1,65 @@
 # Review: serialise
 
-Reviewed at `e8a0a628`, 2026-12-10, by Sol at high effort.
+Reviewed at `f6642c96`, 2026-12-20, by Astra 6.3 at medium effort.
 
-The binary archive now walks reflected fields in place and builds error paths only when needed. The most
-valuable remaining change is to give YAML patches their own changed branches so a patch to one field
-cannot silently change another field that shares its anchor.
+Both archives have strong round-trip coverage and the previous fixes hold. The first change to make
+is to apply nested patch rules when a keyed merge introduces a record. A removal can currently add
+the very item it asks to remove.
 
 ## Findings
 
-### 4. [bug] [high] A YAML patch silently changes unmentioned fields that share an anchor
+### 7. [bug] [medium] A new record in a keyed YAML merge skips nested patch operations
 
-**Fixed 2026-12-10.**
+- **Where:** `source/engine/serialise/src/YamlArchive.cpp:412-419,485-501` (`Patched`, `MergeBy`).
+  See `docs/files-and-mods.md:351-361` and `../manifest/source/game/content/src/Definitions.cpp:204-210`
+  (`NeedDefinition`).
+- **Now:** A match goes through `Patch`, but an unmatched record goes straight into the sequence.
+  If a lower mod stops supplying a need, a higher mod's `!merge=needId` can now create it with
+  `items: !remove [rice]` read as a list containing rice. A nested null can also fail instead of
+  restoring the default. The earlier fix for a new mapping under a key works there.
+- **Better:** Append the result of patching an empty mapping on a miss. On a hit, use
+  `match->reset(Patch(*match, element, false))` to rebind just that handle and drop the full vector
+  rebuild. Test both cases with a nested removal and a null, keeping an alias of the matched record.
+- **Checked:** In `build/reviews/modules/serialise/check.cpp`, the same removal emptied an existing
+  list and populated a new one. A null restored 12 on a match and threw on a miss. Read
+  `build/clang-debug/_deps/yaml-cpp-src/include/yaml-cpp/node/impl.h:218-223` for handle rebinding.
+- **Effort:** small, in the YAML merge and layer tests.
 
-- **Where:** `source/engine/serialise/src/YamlArchive.cpp:351` (`Reader::Patch`), its replacement at
-  `:377`, in-place append at `:395` and recursive merge at `:403`. Manifest registers the affected
-  fields in `../manifest/source/game/content/src/Definitions.cpp:346` and loads tuning through the
-  definition registry at `:564` and `:599`.
-- **Now:** yaml-cpp handles for an anchor and its aliases share the same node. A patch mutates that
-  node or redirects its reference, so an edit under one key also takes effect under sibling keys
-  that the patch never names. Manifest's Agriculture and Irrigation item lists share `&food`
-  (`../manifest/data/tuning/balance.yaml:456` and `:467`). Removing rice from Agriculture also
-  removes it from Irrigation. This breaks the patch decision in `docs/decisions.md:329`.
-- **Better:** Build a fresh map or sequence along each edited path, inserting the patched child into
-  its new parent by key or index. Reuse untouched nodes and retain authored key and value nodes for
-  error lines. Carry each layer's result into the next. Test `!append` and `!remove` against two
-  paths with the same anchor and check that only the named path changes.
-- **Checked:** `build/reviews/modules/serialise/recheck.cpp` loaded the two skill records from the
-  cooked Manifest file and applied an Agriculture-only `!remove=itemId` patch. Both lists shrank
-  from eight items to seven. A separate `!append` comparison changed both shared lists and only one
-  of two independent lists. Read yaml-cpp's `Node::AssignNode` in `node/impl.h:256`.
-- **Effort:** medium, in the merge and layer tests, with a Manifest tuning fixture to pin the effect.
+### 8. [bug] [medium] A patch silently drops the second edit to an existing key
 
-### 5. [bug] [medium] A mapping introduced by a patch skips the rules for its nested keys
+- **Where:** `source/engine/serialise/src/YamlArchive.cpp:349-364,539-556` (`Patch`, `Fields`).
+- **Now:** For a key present below, the first pass looks up the first patch entry by text. The
+  second pass skips every occurrence of that key. Two edits pasted into one mapping therefore
+  take the first value without warning. The usual duplicate check sees only one field.
+- **Better:** Check the patch's keys for repeats by scalar text before merging each mapping.
+  Report the second key with its line, path and layer. Cover the same repeated override with
+  and without the key below, including a null that would otherwise disappear during the merge.
+- **Checked:** The scratch probe gave a matched record `cost: 5, cost: 6` over 9 and read back 5.
+  A new record raised the duplicate error on line 3. The pinned yaml-cpp lookup returns the first
+  match in `build/clang-debug/_deps/yaml-cpp-src/include/yaml-cpp/node/detail/impl.h:133-138`.
+- **Effort:** small, in `Patch` and `LayerTests.cpp`.
 
-**Fixed 2026-12-10.**
+### 9. [simplify] [medium] The migration reader builds the name table twice for every current save
 
-- **Where:** `source/engine/serialise/src/YamlArchive.cpp:400` (`Reader::Patch`). The layer rules
-  are in `source/engine/serialise/include/jettison/serialise/Archive.h:127` and
-  `docs/files-and-mods.md:344`. `source/engine/scene/src/Scene.cpp:927` uses them for scenes.
-- **Now:** A mapping is walked only when a mapping already exists below it. When a mod supplies an
-  optional record for the first time, its mapping is installed whole. A nested null then reaches
-  the field reader and can fail instead of leaving the default. A nested `!remove` under a new map
-  can even add the listed entries, since the sequence reader ignores its tag. The same patch uses
-  the documented rules when its parent mapping already exists.
-- **Better:** Merge a mapping recursively over an empty mapping when no mapping lies below it.
-  Apply null and sequence operations at the same point in either case. Test a nested null over
-  both a present and an absent parent and a nested removal with no sequence below it.
-- **Checked:** `recheck.cpp` applies `fees: {docking: ~, trade: 30}` over both kinds of base. The
-  first reads the default docking fee and the second fails at `fees.docking`. A `!remove [food]`
-  under a new `supplies` map reads back as a one-item list.
-- **Effort:** small in `Patch` and `LayerTests.cpp`, or part of the merge change in finding 4.
-
-### 6. [bug] [medium] The binary reader refuses the non-empty `std::vector<bool>` values its writer produces
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/serialise/src/BinaryArchive.cpp:244` (`Writer::Value`) and `:548`
-  (`Reader::Value`). `source/engine/serialise/include/jettison/serialise/Archive.h:83` lists bool
-  sequences among the field types.
-- **Now:** The new sequence reader inserts a default element and expects to decode into a reference
-  to it. `std::vector<bool>` packs bits, so the iterator offers a proxy instead of a mutable bool
-  reference. A non-empty vector still writes successfully, then the reader throws on its first
-  element. The YAML reader still round-trips the same type.
-- **Better:** Decode each bool into a plain value before inserting it for the proxy container. Keep
-  the in-place path for containers with addressable elements. Test a non-empty vector containing
-  both values and pin its existing bytes.
-- **Checked:** `recheck.cpp` wrote and read `{true, false, true}` with the debug libraries. Binary
-  failed at `flags[0]` and YAML passed. The same probe linked against serialise at `4a13ecb2`
-  passed both reads.
-- **Effort:** small, in the binary sequence reader and the container round-trip test.
-
-### 2. [simplify] [medium] The binary layout has two writers and the public header gives the wrong order
-
-**Fixed 2026-12-10.** One emitter (`WriteHeader`) and core's little-endian store came with the DRY
-audit (H4); the public header now gives the layout in its order.
-
-- **Where:** `source/engine/serialise/src/BinaryArchive.cpp:76` (`Writer::Finish`), `:325`
-  (`Reader::Open`), `:813` (`PutUnsigned`) and `:965` (`BinaryDocument::Emit`). The account is at
-  `source/engine/serialise/include/jettison/serialise/Archive.h:173`.
-- **Now:** The normal writer and migration emitter each write the complete layout. The file has
-  three little-endian byte loops, including `Writer::Store` at `:119`. The tests keep both emitters
-  in step. The header puts the format version and root name before the table. The actual archive
-  puts the table after the magic and revision, then the root's table index and the version. An
-  inspector written from the header would read the table count as the version.
-- **Better:** Let each caller choose the table and root index, then call one emitter for the layout.
-  Share its little-endian store with the payload writer and its length patches. Document the byte
-  order and retain the parse and emit equality test.
-- **Checked:** Read both emitters against `Reader::Open`. The suite passes the migration equivalence
-  and byte-for-byte re-emission checks at `source/engine/serialise/tests/MigrationTests.cpp:142`
-  and `:226`.
-- **Effort:** small, in `BinaryArchive.cpp` and its public layout comment.
-
-### 3. [structure] [medium] The archive's public dependencies include unused `core` and `vfs` edges
-
-**No longer holds 2026-12-10:** both edges carry uses now: `LayersOf` in `Archive.h` takes a
-`Vfs::PatchedFile`, and the archives use `core/Bytes.h` and `core/Text.h`.
-
-- **Where:** `source/engine/serialise/CMakeLists.txt:2`, `cmake/JettisonModule.cmake:64` and
-  `docs/architecture.md:219`.
-- **Now:** The module takes text and bytes from its callers. Its source, public headers and tests
-  use neither module. The public link to `vfs` reaches consumers like `net`, whose only archive
-  dependency is for wire framing (`source/engine/net/CMakeLists.txt:7` and `src/Wire.cpp:9`).
-  `core` is already public through `reflect`.
-- **Better:** Keep `reflect` as the sole engine dependency and remove the `serialise` to `vfs` edge
-  from the architecture graph. Keep file access at callers, which can link `vfs` themselves.
-- **Checked:** Relinked and ran all 36 module tests against serialise, reflect, yaml-cpp and doctest.
-  Read the callers' include and target dependencies in both trees. A CMake build of both trees
-  with the edges removed would verify the consumer graph.
-- **Effort:** small, in the module's CMake list and the graph.
+- **Where:** `source/engine/serialise/src/BinaryArchive.cpp:330-351,709-715,1018-1033`
+  (`Reader::Open`, `BinaryReader`, `PeekVersion`, `Migrate`).
+- **Now:** Peeking decodes every name into a temporary reader. The constructor discards it and
+  calls `Header` on another reader, repeating the allocations and string copies. This happens even
+  when listing saves by their info alone. An old save also repeats the peek inside `Migrate`.
+- **Better:** Construct the borrowing reader first and call `Open` once. Keep that reader at the
+  payload for a current version. For an older version, build the document from the opened reader's
+  names and remaining bytes, run the chain and open the emitted bytes in the owning reader.
+  Share that conversion with `Migrate`.
+- **Checked:** Traced the calls from `source/engine/sim/src/SaveGame.cpp:134,158` and
+  `source/engine/sim/src/SimWorld.cpp:368`. Both chains have no steps. The duplicate passes are
+  visible in source. No loading time was measured.
+- **Effort:** small, confined to the binary implementation and migration tests.
 
 ## Looked at and sound
 
-- The locked `clang-debug` build and serialise suite passed. The suite ran 36 cases and 1,180 assertions.
-- The previous performance finding is fixed for addressable fields and elements. The writer keeps the
-  table in first-use order, map keys still sort by text, and both archives now format paths on demand.
-  The round trips cover nested records, optional fields and the exact bits of signed zero.
-- The migration suite checks the chain before running any step and verifies that a failed record edit
-  leaves the document intact. Production format changes still follow the decision to defer migration
-  steps until player testing.
+- The clang-debug build and serialise suite passed through `scripts/heavy.sh` with CTest at
+  `-j 24`. All 41 cases and 1,203 assertions passed.
+- The layer tests cover shared anchors and new mappings under keys. The packed bool test checks
+  both the binary bytes and the values read back. Both binary emitters use `WriteHeader`.
+- Core supplies text and byte operations and VFS supplies the layers viewed by `LayersOf`.
+  The migration machinery stays by decision even while formats change in place.
