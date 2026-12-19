@@ -348,6 +348,16 @@ class Reader
 		// yaml-cpp finds a node key by identity, never by its text, so each key goes in once, as the
 		// node it was read as, and a node is only ever constructed: assigning one aliases it.
 		YAML::Node merged{YAML::NodeType::Map};
+
+		// patch[key] below finds the first of a key given twice, and the second would go unsaid.
+		std::vector<std::string_view> given;
+		for (const auto &entry : patch)
+		{
+			const std::string &key = entry.first.Scalar();
+			if (std::ranges::find(given, key) != given.end())
+				Fail(entry.first, std::format("the key '{}' is given twice", key));
+			given.push_back(key);
+		}
 		for (const auto &entry : below)
 		{
 			const std::string &key = entry.first.Scalar();
@@ -468,14 +478,15 @@ class Reader
 
 
 	// A sequence tagged !merge=<field> merged into the sequence below it, element by element, matched
-	// by the field, as a new sequence: an element matched is patched, one not is added at the end.
+	// by the field, as a new sequence: an element matched is patched, one not is added at the end,
+	// merged over an empty mapping as a first record under a key is.
 	YAML::Node MergeBy(const YAML::Node &below, const YAML::Node &patch, std::string_view field)
 	{
 		if (field.empty())
 			Fail(patch, "a sequence tagged !merge= names the field its elements are matched by");
 		const std::string name{field};
 
-		// Replaced by constructing anew, never by assignment, which would alias the node below.
+		// Handles of this vector's own, changed by reset alone: assignment would change the node below.
 		std::vector<YAML::Node> elements(below.begin(), below.end());
 		for (std::size_t index = 0; index < patch.size(); ++index)
 		{
@@ -492,15 +503,9 @@ class Reader
 				           candidate[name].Scalar() == key.Scalar();
 			    });
 			if (match == elements.end())
-			{
-				elements.push_back(element);
-				continue;
-			}
-			std::vector<YAML::Node> next;
-			next.reserve(elements.size());
-			for (auto at = elements.begin(); at != elements.end(); ++at)
-				next.push_back(at == match ? Patch(*at, element, false) : *at);
-			elements.swap(next);
+				elements.push_back(Patch(YAML::Node{YAML::NodeType::Map}, element, false));
+			else
+				match->reset(Patch(*match, element, false));
 		}
 
 		YAML::Node merged{YAML::NodeType::Sequence};

@@ -669,6 +669,27 @@ std::vector<std::byte> BinaryWriter::Finish(FormatVersion version)
 	return m_pImpl->writer.Finish(m_pImpl->name, version);
 }
 
+namespace
+{
+// The archive a reader has opened, at its payload, as a document.
+BinaryDocument DocumentOf(const Reader &reader, std::uint32_t version, std::string_view format)
+{
+	const std::span<const std::byte> payload = reader.Rest();
+	return {std::string{format}, version, reader.Names(), {payload.begin(), payload.end()}};
+}
+
+
+// The same archive at the chain's current version.
+std::vector<std::byte> Migrated(
+    const Reader &reader, std::uint32_t found, const BinaryMigrations &migrations)
+{
+	migrations.Check(found);
+	BinaryDocument document = DocumentOf(reader, found, migrations.Format());
+	migrations.Run(document, found);
+	return document.Emit();
+}
+} // namespace
+
 struct BinaryReader::Impl
 {
 	Impl(std::span<const std::byte> bytes, std::string_view format) : name{format}, reader{bytes, name}
@@ -709,11 +730,12 @@ BinaryReader::BinaryReader(
 
 
 BinaryReader::BinaryReader(std::span<const std::byte> bytes, const BinaryMigrations &migrations)
+    : m_pImpl{std::make_unique<Impl>(bytes, migrations.Format())}
 {
-	if (PeekVersion(bytes, migrations.Format()) == migrations.Current().version)
-		m_pImpl = std::make_unique<Impl>(bytes, migrations.Format());
-	else
-		m_pImpl = std::make_unique<Impl>(Migrate(bytes, migrations), migrations.Format());
+	const std::uint32_t found = m_pImpl->reader.Open(m_pImpl->name);
+	if (found == migrations.Current().version)
+		return;
+	m_pImpl = std::make_unique<Impl>(Migrated(m_pImpl->reader, found, migrations), migrations.Format());
 	m_pImpl->reader.Header(m_pImpl->name, migrations.Current());
 }
 
@@ -953,13 +975,8 @@ entt::meta_any BinaryArchive::Read(
 BinaryDocument BinaryDocument::Parse(std::span<const std::byte> bytes, std::string_view format)
 {
 	Reader reader{bytes, format};
-	BinaryDocument document;
-	document.format = std::string{format};
-	document.version = reader.Open(format);
-	document.names = reader.Names();
-	const std::span<const std::byte> payload = reader.Rest();
-	document.payload.assign(payload.begin(), payload.end());
-	return document;
+	const std::uint32_t version = reader.Open(format);
+	return DocumentOf(reader, version, format);
 }
 
 
@@ -1026,12 +1043,10 @@ std::uint32_t PeekVersion(std::span<const std::byte> bytes, std::string_view for
 
 std::vector<std::byte> Migrate(std::span<const std::byte> bytes, const BinaryMigrations &migrations)
 {
-	const std::uint32_t found = PeekVersion(bytes, migrations.Format());
+	Reader reader{bytes, migrations.Format()};
+	const std::uint32_t found = reader.Open(migrations.Format());
 	if (found == migrations.Current().version)
 		return {bytes.begin(), bytes.end()};
-	migrations.Check(found);
-	BinaryDocument document = BinaryDocument::Parse(bytes, migrations.Format());
-	migrations.Run(document, found);
-	return document.Emit();
+	return Migrated(reader, found, migrations);
 }
 } // namespace Jettison::Serialise

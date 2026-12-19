@@ -353,7 +353,7 @@ its line numbers, and a patch can say things a value cannot:
 | A mapping | Merged key by key, all the way down (a class's fields, a map's entries), over an empty mapping where there is none below |
 | `~` (null) | Removes the key, so the field reads as its default |
 | A sequence tagged `!append` | Added to the end of the sequence below |
-| A sequence of mappings tagged `!merge=<field>` | Merged element by element, matched by that field; an unmatched element is appended |
+| A sequence of mappings tagged `!merge=<field>` | Merged element by element, matched by that field; an unmatched element is merged over an empty mapping and added at the end |
 | A sequence of scalars tagged `!remove` | Takes out each element of the sequence below that equals one listed |
 | A sequence tagged `!remove=<field>` | Takes out each element of the sequence below whose `<field>` equals a listed scalar |
 | Anything else (a scalar, an untagged sequence) | Replaces what is below |

@@ -31,6 +31,7 @@ struct Stock
 	std::string good;
 	std::uint32_t stock{0};
 	std::uint32_t target{0};
+	std::vector<std::string> grades;
 };
 struct Fees
 {
@@ -61,6 +62,8 @@ struct Shared
 	Fees port;
 	std::optional<Fees> extra;
 	std::optional<Store> store;
+	std::vector<Stock> shelf;
+	std::vector<Stock> hold;
 };
 
 // A format with a rename in its history: version 1 called the tonnes "mass".
@@ -79,7 +82,8 @@ void RegisterTypes()
 		RegisterType<Stock>("LayerTests.Stock")
 		    .Field<&Stock::good>("good", Attribute::Saved)
 		    .Field<&Stock::stock>("stock", Attribute::Saved)
-		    .Field<&Stock::target>("target", Attribute::Saved);
+		    .Field<&Stock::target>("target", Attribute::Saved)
+		    .Field<&Stock::grades>("grades", Attribute::Saved);
 		RegisterType<Fees>("LayerTests.Fees")
 		    .Field<&Fees::docking>("docking", Attribute::Saved)
 		    .Field<&Fees::trade>("trade", Attribute::Saved);
@@ -98,7 +102,9 @@ void RegisterTypes()
 		    .Field<&Shared::dock>("dock", Attribute::Saved)
 		    .Field<&Shared::port>("port", Attribute::Saved)
 		    .Field<&Shared::extra>("extra", Attribute::Saved)
-		    .Field<&Shared::store>("store", Attribute::Saved);
+		    .Field<&Shared::store>("store", Attribute::Saved)
+		    .Field<&Shared::shelf>("shelf", Attribute::Saved)
+		    .Field<&Shared::hold>("hold", Attribute::Saved);
 		RegisterType<Cargo>("LayerTests.Cargo")
 		    .Field<&Cargo::label>("label", Attribute::Saved)
 		    .Field<&Cargo::tonnes>("tonnes", Attribute::Saved);
@@ -324,6 +330,30 @@ TEST_CASE("Layers: a record a patch is the first to give follows the rules a pat
 	CHECK(
 	    Jettison::Test::Contains(
 	        refusal, "store.items: a sequence tagged !remove is over nothing below it"));
+
+	// The same for a record a keyed merge adds.
+	const Market merged =
+	    Layered({"version: 1\ngoods: !merge=good [{good: wine, stock: ~, target: 10}]\n"});
+	REQUIRE(merged.goods.size() == 3);
+	CHECK(merged.goods[2].stock == 0);
+	CHECK(merged.goods[2].target == 10);
+	CHECK(
+	    Refusal("version: 1\ngoods: !merge=good [{good: wine, grades: !remove [fine]}]\n")
+	        .find("is over nothing below it") != std::string::npos);
+}
+
+
+TEST_CASE("Layers: a keyed merge changes its own record where the layer below shares it")
+{
+	RegisterTypes();
+	const std::vector<YamlLayer> layers{
+	    {"base", "version: 1\nshelf: [&beer {good: beer, stock: 5}]\nhold: [*beer]\n"},
+	    {"patch", "version: 1\nshelf: !merge=good [{good: beer, stock: 9}]\n"}};
+	const Shared shared = YamlArchive::ReadLayered<Shared>(layers, {1});
+	REQUIRE(shared.shelf.size() == 1);
+	REQUIRE(shared.hold.size() == 1);
+	CHECK(shared.shelf[0].stock == 9);
+	CHECK(shared.hold[0].stock == 5);
 }
 
 
@@ -358,6 +388,17 @@ TEST_CASE("Layers: a patch that does not fit is refused, naming its layer")
 	const std::string unmatched = Refusal("version: 1\ngoods: !merge=good\n  - {stock: 3}\n");
 	CHECK(unmatched.find("has no 'good'") != std::string::npos);
 	CHECK(unmatched.find("Market.goods[0]") != std::string::npos);
+
+	// A key given twice, whatever is below it and whatever it is given.
+	for (const char *twice :
+	     {"version: 1\nfeeBps: 200\nfeeBps: 300\n", "version: 1\nfees:\n  {docking: 1, docking: 2}\n",
+	      "version: 1\nprices:\n  {wine: 1, wine: 2}\n", "version: 1\nnote: ~\nnote: ours\n"})
+	{
+		CAPTURE(twice);
+		const std::string refusal = Refusal(twice);
+		CHECK(refusal.find("first: ") == 0);
+		CHECK(refusal.find("given twice (line 3)") != std::string::npos);
+	}
 
 	// A misspelt field is found once the layers are merged, at its line in the patch.
 	const std::string misspelt = Refusal("version: 1\n\nfeeBsp: 200\n");

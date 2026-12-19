@@ -10,6 +10,8 @@ the very item it asks to remove.
 
 ### 7. [bug] [medium] A new record in a keyed YAML merge skips nested patch operations
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/serialise/src/YamlArchive.cpp:412-419,485-501` (`Patched`, `MergeBy`).
   See `docs/files-and-mods.md:351-361` and `../manifest/source/game/content/src/Definitions.cpp:204-210`
   (`NeedDefinition`).
@@ -27,6 +29,8 @@ the very item it asks to remove.
 
 ### 8. [bug] [medium] A patch silently drops the second edit to an existing key
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/serialise/src/YamlArchive.cpp:349-364,539-556` (`Patch`, `Fields`).
 - **Now:** For a key present below, the first pass looks up the first patch entry by text. The
   second pass skips every occurrence of that key. Two edits pasted into one mapping therefore
@@ -40,6 +44,8 @@ the very item it asks to remove.
 - **Effort:** small, in `Patch` and `LayerTests.cpp`.
 
 ### 9. [simplify] [medium] The migration reader builds the name table twice for every current save
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/serialise/src/BinaryArchive.cpp:330-351,709-715,1018-1033`
   (`Reader::Open`, `BinaryReader`, `PeekVersion`, `Migrate`).
