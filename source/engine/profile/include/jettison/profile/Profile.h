@@ -8,10 +8,10 @@
 namespace Jettison::Profile
 {
 // Tracy, whose macros (ZoneScopedN, ZoneScoped, FrameMark) are called as they are: they expand to
-// nothing when JETTISON_PROFILE is off, as TRACY_ENABLE goes with it. The client is on demand and
-// listens on localhost only, so a build with profiling compiled in costs nothing until a profiler
-// connects. GPU zones for Vulkan are the renderer's, one
-// per declared pass, through Tracy's own TracyVulkan.hpp (render/vulkan/GpuProfiler.h).
+// nothing when JETTISON_PROFILE is off, as TRACY_ENABLE goes with it. The client listens on localhost
+// only, and on demand: a zone records nothing until a profiler connects, though the client's own
+// threads run, and sample where the system allows it. GPU zones for Vulkan are the renderer's, one per
+// declared pass, through Tracy's own TracyVulkan.hpp (render/vulkan/GpuProfiler.h).
 
 // Whether this build has the Tracy client compiled in (JETTISON_PROFILE).
 bool IsEnabled();

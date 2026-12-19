@@ -9,6 +9,8 @@ to keep CPU profiling working when the graphics queue cannot supply GPU timestam
 
 ### 3. [bug] [medium] Connecting Tracy can crash a renderer without GPU timestamps
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/render/src/vulkan/GpuProfiler.cpp:54-62,88-93` (`GpuProfiler::Init`) and
   `source/engine/render/src/vulkan/Renderer.cpp:3422-3424` (`Renderer::Record`).
 - **Now:** A queue with zero timestamp bits takes the documented fallback. Initialisation warns and
@@ -23,6 +25,8 @@ to keep CPU profiling working when the graphics queue cannot supply GPU timestam
 - **Effort:** small, in the renderer and the context contract in `GpuProfiler.h:58-60`.
 
 ### 4. [docs] [medium] The stated zero cost before connection makes a misleading benchmark baseline
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/profile/include/jettison/profile/Profile.h:10-14` and
   `docs/runtime.md:393-396` (Profiling).

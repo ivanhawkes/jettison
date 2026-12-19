@@ -392,7 +392,9 @@ and, compiled out, keeps a value only a plot reads from being an unused variable
 Names are string literals, since Tracy keeps the pointer and identifies a zone by it; a name that is
 not one, a system's, takes Tracy's `ZoneTransientN`, which copies it each time. The CMake
 option `JETTISON_PROFILE` (off by default) compiles the client in. Off, the macros expand to nothing.
-On, the client is on demand and listens on localhost only, costing nothing until a profiler connects.
+On, the client listens on localhost only, and on demand: a zone records nothing until a profiler
+connects. The client's threads run all the same, and sample the process where the system allows it, so
+a baseline timing is taken with the option off.
 `Profile::IsEnabled()` says which.
 
 Tracy is a public dependency of `profile`, so its `TRACY_ENABLE` definition travels with the target

@@ -55,8 +55,8 @@ class GpuProfiler
 
 	void EndPass(VkCommandBuffer commandBuffer, std::uint32_t slot, std::uint32_t pass);
 
-	// Tracy's GPU context, for the zones the renderer opens around each pass; null when Tracy is
-	// compiled out, when its macros expand to nothing.
+	// Tracy's GPU context, for the zones the renderer opens around each pass; null when the queue has
+	// no timestamps, and when Tracy is compiled out, when its macros expand to nothing.
 	tracy::VkCtx *TracyContext() const
 	{
 		return m_pTracyContext;

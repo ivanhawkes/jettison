@@ -3418,10 +3418,10 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 
 		// A GPU zone per declared pass, on Tracy's timeline when it is compiled in, and a timestamp
 		// either side for the engine's own timings. The pass list's names are std::strings, so the
-		// view's data is terminated.
+		// view's data is terminated. Not active without a context: a queue with no timestamps has none.
 		TracyVkZoneTransient(
 		    m_pProfiler->TracyContext(), passZone, commandBuffer,
-		    m_passes.PassName(planned.pass).data(), true);
+		    m_passes.PassName(planned.pass).data(), m_pProfiler->TracyContext() != nullptr);
 		m_pProfiler->BeginPass(commandBuffer, m_currentFrame, planned.pass);
 		if (planned.pass == m_screensPass)
 			m_pScreens->Record(commandBuffer, m_currentFrame);

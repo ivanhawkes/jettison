@@ -397,8 +397,8 @@ endblock()
 # Profiling, behind profile's Profile.h. Held at 0.13.1, two releases behind upstream's 0.15.0:
 # Tracy's client and profiler must speak the same protocol version, which changes between minor
 # releases, and the profiler the devenv nixpkgs pin provides is 0.13.1. Move this pin and the
-# profiler together. On demand: a client compiled in costs nothing until a profiler connects, and
-# listens on localhost only. In every tree since phase 2, because profile links it; with
+# profiler together. On demand: a zone records nothing until a profiler connects,
+# on localhost only, though the client's own threads run. In every tree since phase 2, because profile links it; with
 # JETTISON_PROFILE off, TracyClient.cpp compiles to nothing and the macros expand to nothing.
 # TRACY_ENABLE and the other settings are public definitions of the TracyClient target, so every
 # translation unit that includes Tracy.hpp agrees on them.
