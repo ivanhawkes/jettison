@@ -1581,21 +1581,6 @@ void CheckLevelGroups(
 } // namespace
 
 
-bool SameVertices(const fastgltf::Primitive &a, const fastgltf::Primitive &b)
-{
-	const auto same = [](const auto &left, const auto &right)
-	{
-		return std::ranges::equal(
-		    left, right, [](const fastgltf::Attribute &one, const fastgltf::Attribute &other)
-		    { return one.name == other.name && one.accessorIndex == other.accessorIndex; });
-	};
-	return same(a.attributes, b.attributes) &&
-	       std::ranges::equal(
-	           a.targets, b.targets,
-	           [&](const auto &one, const auto &other) { return same(one, other); });
-}
-
-
 std::vector<bool> SceneNodes(const fastgltf::Asset &asset)
 {
 	if (asset.scenes.empty())
@@ -1700,16 +1685,21 @@ std::vector<std::size_t> FirstSharing(const fastgltf::Mesh &mesh)
 	sharing.reserve(mesh.primitives.size());
 	for (std::size_t index = 0; index < mesh.primitives.size(); ++index)
 	{
-		// The targets' attributes after the vertices', each target's after a mark, so two primitives
-		// key alike only if SameVertices would have them so.
+		// The targets' attributes after the vertices', each target's after a mark; each lot by name,
+		// since a file may name them in any order.
 		Vertices vertices;
-		for (const fastgltf::Attribute &attribute : mesh.primitives[index].attributes)
-			vertices.emplace_back(attribute.name, attribute.accessorIndex);
+		const auto add = [&vertices](const auto &attributes)
+		{
+			const auto begin = static_cast<std::ptrdiff_t>(vertices.size());
+			for (const fastgltf::Attribute &attribute : attributes)
+				vertices.emplace_back(attribute.name, attribute.accessorIndex);
+			std::sort(vertices.begin() + begin, vertices.end());
+		};
+		add(mesh.primitives[index].attributes);
 		for (const auto &target : mesh.primitives[index].targets)
 		{
 			vertices.emplace_back(std::string_view{}, 0);
-			for (const fastgltf::Attribute &attribute : target)
-				vertices.emplace_back(attribute.name, attribute.accessorIndex);
+			add(target);
 		}
 		sharing.push_back(first.try_emplace(std::move(vertices), index).first->second);
 	}

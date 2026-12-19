@@ -456,8 +456,17 @@ struct CutMeshlet
 };
 
 
-// A primitive's vertex positions as their bits, for finding where primitives meet.
+// A vertex position as its bits, for finding where primitives meet: alike for either sign of zero,
+// which a mirrored half's seam has the other of.
 using PositionBits = std::array<std::uint32_t, 3>;
+
+
+PositionBits BitsOf(const glm::vec3 &position)
+{
+	const auto bits = [](float value)
+	{ return std::bit_cast<std::uint32_t>(value == 0.0f ? 0.0f : value); };
+	return {bits(position.x), bits(position.y), bits(position.z)};
+}
 
 
 std::vector<PositionBits> UsedPositions(
@@ -466,7 +475,7 @@ std::vector<PositionBits> UsedPositions(
 	std::vector<PositionBits> used;
 	used.reserve(indices.size());
 	for (const std::uint32_t index : indices)
-		used.push_back(std::bit_cast<PositionBits>(positions[index]));
+		used.push_back(BitsOf(positions[index]));
 	std::ranges::sort(used);
 	const auto [first, last] = std::ranges::unique(used);
 	used.erase(first, last);
@@ -752,8 +761,7 @@ MeshletFile CookMeshlets(
 			for (std::size_t vertex = 0; vertex < locks.size(); ++vertex)
 				for (std::size_t other = 0; other < used.size(); ++other)
 					if (other != index &&
-					    std::ranges::binary_search(
-					        used[other], std::bit_cast<PositionBits>(read[index].positions[vertex])))
+					    std::ranges::binary_search(used[other], BitsOf(read[index].positions[vertex])))
 						locks[vertex] = meshopt_SimplifyVertex_Lock;
 			AddPart(file, read[index], locks, static_cast<std::uint32_t>(mesh), index, cooked.Name());
 		}

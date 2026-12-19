@@ -313,19 +313,16 @@ class GltfFile
 	std::uint64_t m_stamp{0};
 };
 
-// Whether two primitives read the same accessors for every attribute and morph target, so a reader
-// reads their vertices once: a cooked file's levels of one source primitive, or a mesh split by
-// material over one set of vertices. A normal the renderer or the cook makes is summed over all such
-// primitives' triangles, so a cooked and an uncooked file shade alike across the split.
-bool SameVertices(const fastgltf::Primitive &a, const fastgltf::Primitive &b);
-
 // How many sets of a kind a mesh has, its prefix TEXCOORD_ or COLOR_: the first n from 0 that none of
 // its primitives has an attribute for.
 std::size_t SetCount(const fastgltf::Mesh &mesh, std::string_view prefix);
 
-// For each of a mesh's primitives, the first that shares its vertices (SameVertices), itself if no
-// earlier one does: found through a sorted map, so a mesh of many primitives costs no more than
-// sorting them.
+// For each of a mesh's primitives, the first that shares its vertices, itself if no earlier one does.
+// Two share them that read the same accessors for every attribute and morph target, so a reader reads
+// them once: a cooked file's levels of one source primitive, or a mesh split by material over one set
+// of vertices. A normal the renderer or the cook makes is summed over all such primitives' triangles,
+// so a cooked and an uncooked file shade alike across the split. Found through a sorted map, so a mesh
+// of many primitives costs no more than sorting them.
 std::vector<std::size_t> FirstSharing(const fastgltf::Mesh &mesh);
 
 // The authored levels of detail in a file's nodes: a node that draws a mesh and has "_lod<N>"

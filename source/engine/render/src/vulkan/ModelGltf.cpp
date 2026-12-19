@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <array>
 #include <format>
-#include <iterator>
 #include <limits>
 #include <optional>
 #include <span>
@@ -418,12 +417,9 @@ void Model::ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std:
 
 	struct ReadPrimitive
 	{
-		const fastgltf::Primitive *pPrimitive{};
 		std::size_t vertexOffset{};
 		std::size_t vertexCount{};
 	};
-
-	std::vector<ReadPrimitive> read;
 
 	// Whether each vertex's normal is made here, its file having none.
 	std::vector<bool> madeNormals;
@@ -460,8 +456,11 @@ void Model::ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std:
 
 	// Every level has the finest's materials, which the material cache makes from its primitives.
 	const auto levels = file.Levels(meshIndex);
-	for (const auto &primitive : mesh.primitives)
+	const std::vector<std::size_t> sharing = Geometry::FirstSharing(mesh);
+	std::vector<ReadPrimitive> read(mesh.primitives.size());
+	for (std::size_t at = 0; at < mesh.primitives.size(); ++at)
 	{
+		const fastgltf::Primitive &primitive = mesh.primitives[at];
 		if (primitive.type != fastgltf::PrimitiveType::Triangles)
 			throw std::runtime_error("Only triangle glTF primitives are supported: " + path);
 		ModelPrimitive modelPrimitive;
@@ -484,10 +483,7 @@ void Model::ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std:
 		}
 
 		// Primitives that share their vertices, as a cooked file's levels do, read them once.
-		auto shared = std::ranges::find_if(
-		    read, [&](const ReadPrimitive &earlier)
-		    { return Geometry::SameVertices(*earlier.pPrimitive, primitive); });
-		if (shared == read.end())
+		if (sharing[at] == at)
 		{
 			const std::vector<Vertex> vertices = ReadVertices(asset, primitive, skinJoints);
 			for (std::size_t set = 0; set < m_texCoordSets.size(); ++set)
@@ -500,14 +496,12 @@ void Model::ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std:
 				    m_colorSets[set]);
 			if (m_morph.targets != 0)
 				ReadTargets(asset, primitive, vertices.size(), m_morph);
-			read.push_back({&primitive, m_vertices.size(), vertices.size()});
+			read[at] = {m_vertices.size(), vertices.size()};
 			m_vertices.insert(m_vertices.end(), vertices.begin(), vertices.end());
 			madeNormals.resize(
 			    m_vertices.size(), primitive.findAttribute("NORMAL") == primitive.attributes.end());
-			shared = std::prev(read.end());
 		}
-		const std::size_t vertexOffset = shared->vertexOffset;
-		const std::size_t vertexCount = shared->vertexCount;
+		const auto [vertexOffset, vertexCount] = read[sharing[at]];
 
 		if (primitive.indicesAccessor)
 		{

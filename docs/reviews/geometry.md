@@ -9,6 +9,8 @@ The other finding affects shading across a material boundary when the exporter r
 
 ### 7. [bug] [medium] Opposite signs of zero let meshlet cuts split a shared edge
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/geometry/src/Meshlets.cpp:459-474,735-758` (`UsedPositions`, `CookMeshlets`)
   and the join guarantee in `source/engine/geometry/include/jettison/geometry/Meshlets.h:192-198`.
 - **Now:** A mirrored half can have X equal to negative zero where the other half has positive zero.
@@ -26,6 +28,8 @@ The other finding affects shading across a material boundary when the exporter r
 - **Effort:** small for the shared key and a regression in the existing grid test.
 
 ### 8. [bug] [medium] Reordering glTF attribute names splits shared normals
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/geometry/src/GltfFile.cpp:1584-1597,1695-1717` (`SameVertices`, `FirstSharing`),
   `source/engine/geometry/src/Cook.cpp:249-284,1136` (`AddNormals`) and

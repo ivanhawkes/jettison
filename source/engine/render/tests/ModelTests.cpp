@@ -711,7 +711,7 @@ TEST_CASE("Model: a file's missing normals are its faces' summed, as the cook ma
 TEST_CASE("Model: primitives sharing their vertices have normals made across them, cooked or not")
 {
 	// The tetrahedron split by material in two, its faces two each, over one POSITION accessor, so
-	// each corner's faces lie in both.
+	// each corner's faces lie in both, and the second names its attributes in another order.
 	const std::string text = R"({"asset": {"version": "2.0"}, "nodes": [{"mesh": 0}],
 		"scenes": [{"nodes": [0]}], "scene": 0, "materials": [{}, {}],
 		"buffers": [{"byteLength": 72, "uri": "data:application/octet-stream;base64,)"
@@ -725,9 +725,11 @@ TEST_CASE("Model: primitives sharing their vertices have normals made across the
 			{"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3",
 				"min": [0, 0, 0], "max": [1, 1, 1]},
 			{"bufferView": 1, "componentType": 5123, "count": 6, "type": "SCALAR"},
-			{"bufferView": 2, "componentType": 5123, "count": 6, "type": "SCALAR"}],
-		"meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1, "material": 0},
-			{"attributes": {"POSITION": 0}, "indices": 2, "material": 1}]}]})";
+			{"bufferView": 2, "componentType": 5123, "count": 6, "type": "SCALAR"},
+			{"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC2"}],
+		"meshes": [{"primitives": [
+			{"attributes": {"POSITION": 0, "TEXCOORD_0": 3}, "indices": 1, "material": 0},
+			{"attributes": {"TEXCOORD_0": 3, "POSITION": 0}, "indices": 2, "material": 1}]}]})";
 	std::vector<std::byte> bytes(text.size());
 	std::memcpy(bytes.data(), text.data(), text.size());
 	const auto source = Geometry::GltfFile::Parse(bytes, "split.gltf");

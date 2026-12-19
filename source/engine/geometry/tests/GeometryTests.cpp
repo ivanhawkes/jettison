@@ -2034,22 +2034,28 @@ TEST_CASE(
 
 TEST_CASE("Primitives that meet stay joined at every cut")
 {
+	// The halves meet at x zero, each with vertices of its own there; the right's are at negative zero,
+	// as a mirrored half's are.
 	constexpr std::uint32_t kSide = 48;
+	constexpr std::uint32_t kJoin = kSide / 2;
 	std::vector<glm::vec3> positions;
-	for (std::uint32_t row = 0; row < kSide; ++row)
-		for (std::uint32_t column = 0; column < kSide; ++column)
-		{
-			const auto x = static_cast<float>(column);
-			const auto z = static_cast<float>(row);
-			positions.emplace_back(x, 0.1f * std::sin(0.3f * x) * std::cos(0.3f * z), z);
-		}
+	for (const float join : {0.0f, -0.0f})
+		for (std::uint32_t row = 0; row < kSide; ++row)
+			for (std::uint32_t column = 0; column < kSide; ++column)
+			{
+				const float x =
+				    column == kJoin ? join : static_cast<float>(column) - static_cast<float>(kJoin);
+				const auto z = static_cast<float>(row);
+				positions.emplace_back(x, 0.1f * std::sin(0.3f * x) * std::cos(0.3f * z), z);
+			}
 	std::vector<std::vector<std::uint32_t>> halves(2);
 	for (std::uint32_t row = 0; row + 1 < kSide; ++row)
 		for (std::uint32_t column = 0; column + 1 < kSide; ++column)
 		{
-			const std::uint32_t corner = (row * kSide) + column;
-			halves[column < kSide / 2 ? 0 : 1].insert(
-			    halves[column < kSide / 2 ? 0 : 1].end(),
+			const std::uint32_t half = column < kJoin ? 0 : 1;
+			const std::uint32_t corner = (half * kSide * kSide) + (row * kSide) + column;
+			halves[half].insert(
+			    halves[half].end(),
 			    {corner, corner + kSide, corner + 1, corner + 1, corner + kSide, corner + kSide + 1});
 		}
 	const Cut cut = CookCut(MakeParts(positions, halves), "halves.glb");
@@ -2058,8 +2064,9 @@ TEST_CASE("Primitives that meet stay joined at every cut")
 	// At every pair of cuts, an edge only one triangle has lies on the grid's outer border.
 	const auto onBorder = [](const std::array<float, 3> &point)
 	{
+		constexpr auto kLeft = -static_cast<float>(kJoin);
 		constexpr auto kLast = static_cast<float>(kSide - 1);
-		return point[0] == 0.0f || point[0] == kLast || point[2] == 0.0f || point[2] == kLast;
+		return point[0] == kLeft || point[0] == kLeft + kLast || point[2] == 0.0f || point[2] == kLast;
 	};
 	for (const float left : Thresholds(cut.file, cut.file.parts[0]))
 		for (const float right : Thresholds(cut.file, cut.file.parts[1]))
@@ -2536,8 +2543,7 @@ TEST_CASE("Morph targets, sparse or dense, cook to every level and morph as the 
 
 		// Every level reads the finest's targets, as it reads its vertices.
 		REQUIRE(file->Levels(0).size() >= 1);
-		for (const fastgltf::Primitive &primitive : mesh.primitives)
-			CHECK(Geometry::SameVertices(primitive, mesh.primitives[0]));
+		CHECK(Geometry::FirstSharing(mesh) == std::vector<std::size_t>(mesh.primitives.size(), 0));
 		const fastgltf::Primitive &finest = mesh.primitives[0];
 		REQUIRE(finest.targets.size() == 2);
 
