@@ -328,7 +328,8 @@ Attribute AttributesOf(const entt::meta_type &type);
 Attribute AttributesOf(const entt::meta_data &field);
 
 // The fields of a registered type that carry every attribute in wanted, in registration order.
-// Fields(type) is all of them.
+// Fields(type) is all of them. It makes a vector, so what runs once a record, as an archive does, walks
+// type.data() instead.
 std::vector<entt::meta_data> Fields(const entt::meta_type &type, Attribute wanted = Attribute::None);
 
 // The field of that name, or an empty meta_data. Compared as text, as Resolve is.

@@ -346,6 +346,18 @@ TEST_CASE("Reflect: an enumeration registered with fewer enumerators than it dec
 	    RegisterEnum<Gauge>("Gauge").Value<Gauge::Low>("Low").Value<Gauge::High>("High").ExpectCount(3),
 	    "Reflect: enumeration 'Gauge' has 2 enumerators registered of the 3 it declares",
 	    RegistrationError);
+
+	// Two names for one value are one enumerator, the other still unregistered.
+	enum class Valve : std::uint8_t
+	{
+		Open,
+		Shut,
+	};
+	CHECK_THROWS_WITH_AS(
+	    RegisterEnum<Valve>("Valve").Value<Valve::Open>("Open").Value<Valve::Open>("Shut").ExpectCount(
+	        2),
+	    "Reflect: enumeration 'Valve' has 1 enumerators registered of the 2 it declares",
+	    RegistrationError);
 }
 
 

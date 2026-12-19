@@ -10,6 +10,8 @@ forgets to update the count.
 
 ### 5. [resilience] [medium] The enum coverage check and its test can both miss a new value
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/reflect/include/jettison/reflect/Reflect.h:243-256` (`EnumBuilder`) and
   `source/engine/reflect/src/Reflect.cpp:207-216` (`CheckEnumeratorCount`). For Manifest's `Result`,
   see `../manifest/source/game/command/include/manifest/command/Request.h:94-99`,
@@ -25,9 +27,13 @@ forgets to update the count.
 - **Checked:** Today's 47 results include `NotForSale`. Traced the missed addition on paper through
   `EnumName` at `Reflect.cpp:310-320` and `source/engine/serialise/src/BinaryArchive.cpp:233-240`.
   The test at `source/engine/reflect/tests/ReflectTests.cpp:340-349` supplies the right count by hand.
+- **Done here:** the count is of distinct values. Where Manifest's `Result` gets its count from is
+  Manifest's, with its command module.
 - **Effort:** medium, in Reflect and the Manifest declarations and tests that supply the counts.
 
 ### 6. [speed] [medium] Writing a sequence rebuilds the same field vector for every record
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/reflect/src/Reflect.cpp:291-300` (`Fields`),
   `source/engine/serialise/src/BinaryArchive.cpp:114-126,243-259` (`Writer::Class` and `Value`)
@@ -45,6 +51,8 @@ forgets to update the count.
 - **Effort:** medium, across Reflect, serialise, script, UI, console and the field tests.
 
 ### 7. [structure] [medium] Reflect exports an unused dependency on core
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/reflect/CMakeLists.txt:1-3` (`jettison_add_module`),
   `cmake/JettisonModule.cmake:63-79` and `docs/architecture.md:241`.

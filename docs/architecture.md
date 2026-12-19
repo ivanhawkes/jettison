@@ -238,7 +238,6 @@ flowchart TB
     jobs --> profile
     jobs --> math
     console --> reflect
-    reflect --> core
     vfs --> core
     math --> core
 ```

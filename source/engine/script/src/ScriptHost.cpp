@@ -91,7 +91,8 @@ bool IsReasonName(std::string_view name)
 bool MayHoldStamped(const entt::meta_type &type)
 {
 	return type == entt::resolve<Sim::Controller>() || type == entt::resolve<Sim::Reason>() ||
-	       type.is_sequence_container() || (type.is_class() && !Reflect::Fields(type).empty());
+	       type.is_sequence_container() ||
+	       (type.is_class() && type.data().begin() != type.data().end());
 }
 
 
@@ -136,7 +137,7 @@ void Stamp(entt::meta_any &object, const Stamping &stamping)
 	// An enumeration's enumerators are its data too, so only a class's fields are walked.
 	if (!object.type().is_class())
 		return;
-	for (const entt::meta_data &field : Reflect::Fields(object.type()))
+	for (const auto &[id, field] : object.type().data())
 	{
 		if (!MayHoldStamped(field.type()))
 			continue;

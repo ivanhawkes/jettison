@@ -146,8 +146,10 @@ class Writer
   private:
 	void Fields(const entt::meta_any &value, bool root)
 	{
-		for (const entt::meta_data &field : Reflect::Fields(value.type(), Attribute::Saved))
+		for (const auto &[id, field] : value.type().data())
 		{
+			if (!Reflect::HasAll(Reflect::AttributesOf(field), Attribute::Saved))
+				continue;
 			const auto scope = m_path.Field(field.name());
 			if (root && field.name() == kVersionKey)
 				throw UnsupportedTypeError{std::format(

@@ -5,6 +5,7 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <format>
@@ -12,6 +13,7 @@
 #include <string>
 #include <type_traits>
 #include <unordered_map>
+#include <utility>
 
 namespace Jettison::Reflect
 {
@@ -206,13 +208,18 @@ void CheckFieldName(const entt::meta_type &type, Name name)
 
 void CheckEnumeratorCount(const entt::meta_type &type, std::size_t declared)
 {
-	std::size_t registered = 0;
-	for ([[maybe_unused]] const auto &enumerator : type.data())
-		++registered;
-	if (registered != declared)
+	// By value: two names for one value would otherwise stand in for a value with none.
+	std::vector<entt::meta_any> values;
+	for (const auto &[id, enumerator] : type.data())
+	{
+		entt::meta_any value = enumerator.get({});
+		if (std::ranges::find(values, value) == values.end())
+			values.push_back(std::move(value));
+	}
+	if (values.size() != declared)
 		throw RegistrationError{std::format(
 		    "Reflect: enumeration '{}' has {} enumerators registered of the {} it declares",
-		    type.name(), registered, declared)};
+		    type.name(), values.size(), declared)};
 }
 
 

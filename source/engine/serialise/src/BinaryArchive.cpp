@@ -119,8 +119,10 @@ class Writer
 		const std::size_t countAt = m_payload.size();
 		Core::AppendLittleEndian(m_payload, 0, 4);
 		std::uint32_t count = 0;
-		for (const entt::meta_data &field : Reflect::Fields(value.type(), Attribute::Saved))
+		for (const auto &[id, field] : value.type().data())
 		{
+			if (!Reflect::HasAll(Reflect::AttributesOf(field), Attribute::Saved))
+				continue;
 			const auto scope = m_path.Field(field.name());
 			const void *address = Reflect::AddressOf(field, object);
 			const entt::meta_any member = field.type().from_void(address);
