@@ -9,6 +9,8 @@ The first change I would make is to split a recalled line before growing the his
 
 ### 1. [bug] [medium] Replaying an earlier history entry can invalidate the line being parsed
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/console/include/jettison/console/Console.h:105-109` (`History`) and
   `source/engine/console/src/Console.cpp:325-339` (`Execute`).
 - **Now:** After `help` and `vars`, a caller can run `console.Execute(console.History().front())`.
@@ -25,6 +27,8 @@ The first change I would make is to split a recalled line before growing the his
 
 ### 2. [bug] [medium] Dispatch discards changes to a command's own state
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/console/src/Console.cpp:238-244,297-301,341-348` (`RegisterCommand`,
   `Clear` and `Execute`) and `source/engine/console/include/jettison/console/Console.h:159` (`m_commands`).
 - **Now:** Every invocation runs a fresh copy of the stored function. A mutable lambda that captures
@@ -39,6 +43,8 @@ The first change I would make is to split a recalled line before growing the his
 - **Effort:** small, confined to dispatch and its test.
 
 ### 3. [bug] [medium] Tab loses the candidate list after completing an indented command
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/console/src/Console.cpp:431-456` (`CompleteLine` and `Tab`) and
   `../manifest/source/tools/tui/ManifestTui.cpp:196-208` (`ManifestTui::Run`).
@@ -55,6 +61,8 @@ The first change I would make is to split a recalled line before growing the his
 - **Effort:** small in console and its tests. The terminal change follows Manifest's engine pin.
 
 ### 4. [tests] [medium] The whole-object refusal test would pass with partial bindings
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/console/tests/ConsoleTests.cpp:40-43,62-63,177-198` (`Unbindable`) and
   `source/engine/console/src/Console.cpp:254-267` (`BindReference`).

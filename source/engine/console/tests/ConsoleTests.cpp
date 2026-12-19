@@ -39,6 +39,7 @@ struct RenderSettings
 
 struct Unbindable
 {
+	int count{1};
 	std::vector<int> list;
 };
 
@@ -60,6 +61,7 @@ void RegisterTypes()
 		    .Field<&RenderSettings::quality>("quality", Attribute::Console)
 		    .Field<&RenderSettings::hidden>("hidden");
 		RegisterType<Unbindable>("ConsoleTests.Unbindable")
+		    .Field<&Unbindable::count>("count", Attribute::Console)
 		    .Field<&Unbindable::list>("list", Attribute::Console);
 		return true;
 	}();
@@ -131,6 +133,43 @@ TEST_CASE("Console: a command runs with its arguments, and one that throws print
 }
 
 
+TEST_CASE("Console: a command keeps its own state from one run to the next, adding commands as it runs")
+{
+	Console console;
+	console.RegisterCommand(
+	    "count", "",
+	    [runs = 0](Console &target, std::span<const std::string>) mutable
+	    {
+		    if (++runs == 1)
+			    target.RegisterCommand("another", "", [](Console &, std::span<const std::string>) {});
+		    target.Print(std::to_string(runs));
+	    });
+	console.Execute("count");
+	CHECK(Last(console) == "1");
+	console.Execute("count");
+	CHECK(Last(console) == "2");
+}
+
+
+TEST_CASE("Console: a line is run from the history that grows as it is")
+{
+	Console console;
+	std::size_t runs = 0;
+	const auto count = [&runs](Console &, std::span<const std::string>) { ++runs; };
+	console.RegisterCommand("one", "", count);
+	console.RegisterCommand("two", "", count);
+	const std::vector<std::string> &history = console.History();
+	console.Execute("one");
+	console.Execute("two");
+	while (history.size() < history.capacity())
+		console.Execute(history.size() % 2 == 0 ? "one" : "two");
+	const std::size_t before = runs;
+	console.Execute(history[history.size() - 2]);
+	CHECK(runs == before + 1);
+	CHECK(console.ErrorsPrinted() == 0);
+}
+
+
 TEST_CASE("Console: an object's Console fields are variables, read and set as text")
 {
 	RegisterTypes();
@@ -195,6 +234,11 @@ TEST_CASE("Console: names are checked, and a type the console cannot set is refu
 	    console.BindVariables("lists", unbindable), doctest::Contains("which the console cannot set"),
 	    std::logic_error);
 	CHECK_FALSE(console.Value("lists.list"));
+
+	// Nor the field before the one refused, whose name is still free.
+	CHECK_FALSE(console.Value("lists.count"));
+	CHECK_NOTHROW(
+	    console.RegisterCommand("lists.count", "", [](Console &, std::span<const std::string>) {}));
 }
 
 
@@ -230,6 +274,16 @@ TEST_CASE("Console: Tab completes the line or prints the candidates, and the arr
 	CHECK(console.Tab("render.") == "render.");
 	CHECK(Last(console) == Core::Join(console.Complete("render."), "  "));
 	CHECK(console.Tab("zzz") == "zzz");
+
+	// Indented, by spaces or tabs as Execute allows, the same.
+	console.Clear();
+	CHECK(console.Tab(" \tren") == " \trender.");
+	CHECK(console.Lines().empty());
+	CHECK(console.Tab(" \trender.") == " \trender.");
+	CHECK(Last(console) == Core::Join(console.Complete("render."), "  "));
+	console.Clear();
+	CHECK(console.Tab("render.vsync\to") == "render.vsync\to");
+	CHECK(console.Lines().empty());
 
 	// With no history, Up has nowhere to go, and what is typed stays.
 	HistoryWalk walk;

@@ -16,6 +16,37 @@ namespace Jettison::Console
 {
 namespace
 {
+// What separates a line's words.
+constexpr std::string_view kBlanks = " \t";
+
+
+// The word being typed on a line with no more than one, empty on a blank line; nothing on a line that
+// has gone on to its arguments.
+std::optional<std::string_view> OnlyWord(std::string_view line)
+{
+	const std::string_view word = line.substr(std::min(line.find_first_not_of(kBlanks), line.size()));
+	return word.find_first_of(kBlanks) == std::string_view::npos ? std::optional{word} : std::nullopt;
+}
+
+
+// The line, its last word extended as far as every candidate for it agrees, with a space after a
+// candidate alone.
+std::string Extended(
+    std::string_view line, std::string_view word, const std::vector<std::string> &candidates)
+{
+	if (word.empty() || candidates.empty())
+		return std::string{line};
+	std::string common = candidates.front();
+	for (const std::string &candidate : candidates)
+	{
+		const auto [mine, theirs] = std::ranges::mismatch(common, candidate);
+		common.erase(mine, common.end());
+	}
+	return std::format(
+	    "{}{}{}", line.substr(0, line.size() - word.size()), common, candidates.size() == 1 ? " " : "");
+}
+
+
 // How a variable's type is shown and set. Integers are parsed at their own width, so a value out
 // of the type's range is refused rather than wrapped.
 struct Codec
@@ -325,12 +356,13 @@ std::string Console::LastError() const
 void Console::Execute(std::string_view line)
 {
 	Add({ConsoleLine::Kind::Input, Core::Severity::Info, {}, std::format("> {}", line)});
-	if (line.find_first_not_of(" \t") == std::string_view::npos)
+	if (line.find_first_not_of(kBlanks) == std::string_view::npos)
 		return;
+
+	// Split before the history grows: a line run from the history lies in what growing moves.
+	const std::optional<std::vector<std::string>> words = SplitLine(line);
 	if (m_history.empty() || m_history.back() != line)
 		m_history.emplace_back(line);
-
-	const std::optional<std::vector<std::string>> words = SplitLine(line);
 	if (!words)
 	{
 		PrintError("a quote is not closed");
@@ -342,9 +374,7 @@ void Console::Execute(std::string_view line)
 	{
 		try
 		{
-			// A copy: the command may register another, or clear, and the map may move under it.
-			const Command run = command->second.run;
-			run(*this, arguments);
+			command->second.run(*this, arguments);
 		}
 		catch (const std::exception &error)
 		{
@@ -430,30 +460,21 @@ std::vector<std::string> Console::Complete(std::string_view prefix) const
 
 std::string Console::CompleteLine(std::string_view line) const
 {
-	const std::size_t start = line.find_first_not_of(' ');
-	if (start == std::string_view::npos || line.find(' ', start) != std::string_view::npos)
-		return std::string{line};
-	const std::vector<std::string> candidates = Complete(line.substr(start));
-	if (candidates.empty())
-		return std::string{line};
-	std::string common = candidates.front();
-	for (const std::string &candidate : candidates)
-	{
-		const auto [mine, theirs] = std::ranges::mismatch(common, candidate);
-		common.erase(mine, common.end());
-	}
-	return std::format("{}{}{}", line.substr(0, start), common, candidates.size() == 1 ? " " : "");
+	const std::optional<std::string_view> word = OnlyWord(line);
+	return word ? Extended(line, *word, Complete(*word)) : std::string{line};
 }
 
 
 std::string Console::Tab(std::string_view line)
 {
-	std::string completed = CompleteLine(line);
-	if (completed != line)
-		return completed;
-	if (const std::vector<std::string> candidates = Complete(line); candidates.size() > 1)
+	const std::optional<std::string_view> word = OnlyWord(line);
+	if (!word)
+		return std::string{line};
+	const std::vector<std::string> candidates = Complete(*word);
+	std::string completed = Extended(line, *word, candidates);
+	if (completed == line && candidates.size() > 1)
 		Print(Core::Join(candidates, "  "));
-	return std::string{line};
+	return completed;
 }
 
 
