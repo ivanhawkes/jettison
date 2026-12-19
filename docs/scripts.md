@@ -326,8 +326,9 @@ inputs:
 ```
 
 `fuel` and `memoryPages` are left at their defaults. In a mod the file is
-`defs/scripts/events.yaml`, and `module` is usually a path in the same mod, such as
-`scripts/events.wasm`.
+`defs/scripts/events.yaml`, and `module` is a path under the world's directories
+([files and mods](files-and-mods.md)), such as `scripts/events.wasm`: a session leaves out a script
+whose module is elsewhere, which the mod's server pack and the world's digest would not hold.
 
 ### A handler and an input in C
 

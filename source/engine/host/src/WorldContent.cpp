@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <format>
+#include <stdexcept>
 #include <string_view>
 
 namespace Jettison::Host
@@ -25,7 +26,12 @@ std::optional<WorldPackage> Describe(const Vfs::FileSystem &files, std::size_t m
 		{
 			holdsWorld = true;
 			digest = Core::HashCombine(digest, Core::Fnv1a64(path));
-			digest = Core::HashCombine(digest, Core::Fnv1a64(*files.ReadInMount(mount, path)));
+			const std::optional<std::vector<std::byte>> bytes = files.ReadInMount(mount, path);
+			if (!bytes)
+				throw std::runtime_error{std::format(
+				    "Host: {} in '{}' went as the world's content was read", path,
+				    files.Mounts()[mount].name)};
+			digest = Core::HashCombine(digest, Core::Fnv1a64(*bytes));
 		}
 	if (!holdsWorld)
 		return std::nullopt;

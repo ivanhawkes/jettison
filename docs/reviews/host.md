@@ -10,6 +10,8 @@ A server pack can lose a working script and still match the original world.
 
 ### 6. [bug] [high] A server pack can drop a working script without changing the world digest
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/host/src/Session.cpp:147-153` (scripts phase),
   `source/engine/host/src/Package.cpp:134-151` (`WriteServerPack`),
   `source/engine/host/src/WorldContent.cpp:19-29` (`Describe`) and
@@ -32,6 +34,8 @@ A server pack can lose a working script and still match the original world.
 
 ### 7. [resilience] [medium] Server filtering reopens every retained pack outside the start-up error handler
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/host/src/Session.cpp:115-128,166-181` (`Session`, `LeaveOutClientPackages`)
   and `source/engine/vfs/src/FileSystem.cpp:329-374` (`AddMount`).
 - **Now:** Even with no cosmetic packages, the server opens every retained source twice and reads
@@ -47,6 +51,8 @@ A server pack can lose a working script and still match the original world.
 - **Effort:** medium, in VFS, session construction and the host tests.
 
 ### 8. [resilience] [medium] The digest assumes every listed loose file still exists when read
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/host/src/WorldContent.cpp:23-28` (`Describe`) and
   `source/engine/vfs/src/FileSystem.cpp:117-121,231-245,575-583` (`ReadRangeIf`, `Open`, `ReadInMount`).

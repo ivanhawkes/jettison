@@ -1289,14 +1289,22 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 }
 
 
-std::size_t ScriptHost::LoadAll(const Sim::DefinitionRegistry &definitions)
+std::size_t ScriptHost::LoadAll(
+    const Sim::DefinitionRegistry &definitions, std::span<const std::string_view> directories)
 {
 	std::size_t loaded = 0;
 	for (const std::string &name : definitions.Names<ScriptDefinition>())
 	{
 		try
 		{
-			Load(name, *definitions.Find<ScriptDefinition>(name));
+			const ScriptDefinition &definition = *definitions.Find<ScriptDefinition>(name);
+			const auto holds = [&](std::string_view directory)
+			{ return definition.module.starts_with(std::format("{}/", directory)); };
+			if (!directories.empty() && std::ranges::none_of(directories, holds))
+				throw ScriptError{std::format(
+				    "Script '{}': its module '{}' is not under {}", name, definition.module,
+				    Core::Join(directories, ", ", [](std::string_view each) { return each; }))};
+			Load(name, definition);
 			++loaded;
 		}
 		catch (const std::exception &error)

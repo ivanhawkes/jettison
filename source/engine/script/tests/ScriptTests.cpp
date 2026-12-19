@@ -1365,11 +1365,13 @@ TEST_CASE("Script: a session runs a mod's scripts beside its world, a server's a
 	    std::filesystem::path{JETTISON_SCRIPT_TEST_OUTPUT} / "session-mod";
 	std::filesystem::remove_all(mod);
 	std::filesystem::create_directories(mod / "defs/scripts");
+	std::filesystem::create_directories(mod / "scripts");
 	std::filesystem::copy_file(
-	    std::filesystem::path{JETTISON_SCRIPT_TEST_MODULES} / kEventModules[0], mod / "events.wasm");
+	    std::filesystem::path{JETTISON_SCRIPT_TEST_MODULES} / kEventModules[0],
+	    mod / "scripts/events.wasm");
 	std::ofstream{mod / "mod.yaml"} << "version: 1\nside: both\n";
 	std::ofstream{mod / "defs/scripts/events.yaml"}
-	    << "version: 1\nmodule: events.wasm\ncapabilities: [log, send:Test.Pong]\n"
+	    << "version: 1\nmodule: scripts/events.wasm\ncapabilities: [log, send:Test.Pong]\n"
 	       "events:\n  - {event: Test.Ping, function: on_ping}\n"
 	       "inputs:\n  - {input: doubled, function: doubled}\n";
 

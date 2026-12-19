@@ -449,6 +449,26 @@ TEST_CASE("Host: a mod's script whose definition does not read is left out, and 
 }
 
 
+TEST_CASE("Host: a script whose module is outside the world's directories is left out on either side")
+{
+	// Where the package's server pack and its world's digest do not hold it.
+	const Scratch scratch;
+	PutContent(scratch);
+	scratch.Put("content/defs/scripts/rain.yaml", "version: 1\nmodule: rain.wasm\n");
+	scratch.Put("content/rain.wasm", "rain");
+	for (const bool server : {false, true})
+	{
+		CAPTURE(server);
+		Host::Options options = OptionsFor(scratch.Path("content"));
+		options.server = server;
+		options.scripts = Script::HostLimits{};
+		const Test::LogCapture log;
+		Host::Session session{std::move(options), std::make_unique<Host::Game>()};
+		CHECK(log.Contains("its module 'rain.wasm' is not under defs, scripts, collision"));
+	}
+}
+
+
 TEST_CASE("Host: a session's world content is what it mounted, though its pack is replaced on the disk")
 {
 	const Scratch scratch;
@@ -583,6 +603,43 @@ TEST_CASE("Host: a server's session leaves out a package for the client alone, w
 		CHECK(error.Source() == std::filesystem::absolute(scratch.Path("sneaky")).lexically_normal());
 		CHECK(std::string{error.what()}.find("for the client alone") != std::string::npos);
 	}
+}
+
+
+// A game whose content's pack is taken off the disk once it is mounted.
+class Remover final : public Host::Game
+{
+  public:
+	explicit Remover(std::filesystem::path pack) : m_pack{std::move(pack)}
+	{
+	}
+
+
+	void RegisterTypes() override
+	{
+		std::filesystem::remove(m_pack);
+	}
+
+  private:
+	std::filesystem::path m_pack;
+};
+
+
+TEST_CASE(
+    "Host: a server runs on the packs it mounted, not what is at their paths once it filters them")
+{
+	const Scratch scratch;
+	PutContent(scratch);
+	scratch.Put("paint/mod.yaml", "version: 1\nname: Paint\nside: client\n");
+	const std::filesystem::path pack = scratch.Path("farm.pack");
+	Vfs::WritePack(scratch.Path("content"), pack);
+	Host::Options options = OptionsFor(pack);
+	options.content.push_back({"paint", scratch.Path("paint")});
+	options.server = true;
+	const Host::Session server{std::move(options), std::make_unique<Remover>(pack)};
+	REQUIRE(server.Packages().size() == 1);
+	CHECK(server.Packages()[0].mount == "farm");
+	CHECK(server.Files().Read("defs/crops/wheat.yaml"));
 }
 
 

@@ -108,6 +108,10 @@ class FileSystem
 	// writable source is a directory, created if it does not exist yet.
 	void AddMount(Mount mount);
 
+	// Unmounts one, an index into Mounts(), at start-up as AddMount is: those after it move down one,
+	// each read from what it was opened on. Throws std::out_of_range for a mount past Mounts().
+	void RemoveMount(std::size_t mount);
+
 	// The key a mounted pack is signed by, its signature checked as it was mounted (PackOptions::
 	// signer); nothing for a directory or a pack not signed. Throws std::out_of_range for a mount past
 	// Mounts().

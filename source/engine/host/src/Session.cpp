@@ -150,7 +150,7 @@ Session::Session(Options options, std::unique_ptr<Game> game) : m_pGame{std::mov
 		    {
 			    m_pScripts = std::make_unique<Script::ScriptHost>(*m_pFiles, *options.scripts);
 			    m_pScripts->SendCommandsTo(*m_pWorld, m_pGame->ScriptSender());
-			    m_pScripts->LoadAll(*m_pDefinitions);
+			    m_pScripts->LoadAll(*m_pDefinitions, kWorldDirectories);
 		    });
 
 	Run(Phase::InitialState, {}, [&] { m_pGame->CreateInitialState(*m_pWorld); });
@@ -165,20 +165,21 @@ Session::~Session()
 
 void Session::LeaveOutClientPackages()
 {
-	auto kept = std::make_unique<Vfs::FileSystem>();
-	for (std::size_t index = 0; index < m_pFiles->Mounts().size(); ++index)
+	for (std::size_t index = 0; index < m_pFiles->Mounts().size();)
 	{
 		const Vfs::Mount &mount = m_pFiles->Mounts()[index];
 		std::optional<PackageDescription> description;
 		Run(Phase::Content, mount.source, [&] { description = DescribePackage(*m_pFiles, index); });
-		if (description && description->side == Side::Client)
-			Core::Log(
-			    Core::Severity::Info, kHost, "{} is for the client alone and left out of the server",
-			    mount.name);
-		else
-			kept->AddMount(mount);
+		if (!description || description->side != Side::Client)
+		{
+			++index;
+			continue;
+		}
+		Core::Log(
+		    Core::Severity::Info, kHost, "{} is for the client alone and left out of the server",
+		    mount.name);
+		m_pFiles->RemoveMount(index);
 	}
-	m_pFiles = std::move(kept);
 }
 
 

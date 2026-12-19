@@ -421,6 +421,16 @@ void FileSystem::AddMount(Mount mount)
 }
 
 
+void FileSystem::RemoveMount(std::size_t mount)
+{
+	if (mount >= m_mounts.size())
+		throw std::out_of_range(
+		    std::format("no mount {} to remove: {} are mounted", mount, m_mounts.size()));
+	m_mounts.erase(m_mounts.begin() + static_cast<std::ptrdiff_t>(mount));
+	m_sources.erase(m_sources.begin() + static_cast<std::ptrdiff_t>(mount));
+}
+
+
 std::optional<PackKey> FileSystem::SignerOf(std::size_t mount) const
 {
 	return m_sources.at(mount)->Signer();

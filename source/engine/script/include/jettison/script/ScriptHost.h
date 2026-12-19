@@ -171,8 +171,10 @@ class ScriptHost
 	void Load(std::string_view name, const ScriptDefinition &definition);
 
 	// Every script the registry defines, in name order. One that does not load is logged and left
-	// out, as a mod that cannot be mounted is, and the rest load. Returns how many did.
-	std::size_t LoadAll(const Sim::DefinitionRegistry &definitions);
+	// out, as a mod that cannot be mounted is, and the rest load. Returns how many did. With
+	// directories, one whose module is under none of them does not load.
+	std::size_t LoadAll(
+	    const Sim::DefinitionRegistry &definitions, std::span<const std::string_view> directories = {});
 
 	// Loads again each script whose module has changed since it loaded, its file or the mount that
 	// shadows it, as the resource manager reloads a file: for a modder rebuilding a script while the
