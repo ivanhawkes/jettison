@@ -140,7 +140,7 @@ constexpr InputCode Character(char character)
 }
 } // namespace Keys
 
-// The gamepad's buttons and axes, named as GLFW's mapping names them, an Xbox pad's letters.
+// The gamepad's buttons and axes, named as GLFW's mapping names them, an Xbox controller's letters.
 namespace Gamepad
 {
 inline constexpr InputCode A{Device::GamepadButton, 0};
