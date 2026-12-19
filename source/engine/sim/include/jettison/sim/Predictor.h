@@ -31,7 +31,7 @@ class Predictor
 	explicit Predictor(SimWorld &world);
 
 	// Keeps the world as it stands, the commands queued for the step among it, then runs the step (as
-	// SimWorld::Step does, and throws as it does).
+	// SimWorld::Step does, and throws as it does, keeping nothing).
 	void Step();
 
 	// Takes the server's state for a step: loads the world kept at that step, has truth write the
@@ -39,7 +39,7 @@ class Predictor
 	// each had, keeping each again. Returns the steps run again. For a step older than any kept, or one
 	// the world has not run, truth writes into the world as it stands and no step is run: a snap.
 	// Like a load, it drops the events not yet taken, and the steps run again raise theirs again, with
-	// their steps.
+	// their steps. The commands queued for the next step stay queued.
 	std::size_t Correct(std::uint64_t step, const Truth &truth);
 
   private:

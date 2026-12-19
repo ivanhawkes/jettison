@@ -10,6 +10,8 @@ Otherwise a player can send a control to the server and lose it locally before i
 
 ### 2. [bug] [high] Rewinding prediction loses commands waiting for the next step
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/sim/src/Predictor.cpp:26-52` (`Predictor::Correct`),
   `source/engine/sim/src/SimWorld.cpp:474-482` (`Load`) and
   `../manifest/source/apps/client/src/Prediction.cpp:111,117-124,142-150` (`Take`, `Seconds`, `Steer`).
@@ -29,6 +31,8 @@ Otherwise a player can send a control to the server and lose it locally before i
 
 ### 3. [bug] [medium] Retrying a refused prediction can advance the clock twice on replay
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/sim/src/Predictor.cpp:17-22,37-52` (`Step`, `Correct`) and
   `source/engine/sim/src/SimWorld.cpp:254-262` (`SimWorld::Step`).
 - **Now:** The predictor appends history and may evict the oldest save before the world checks
@@ -43,6 +47,8 @@ Otherwise a player can send a control to the server and lose it locally before i
 
 ### 4. [bug] [medium] A prediction snap leaves events from the superseded state in the queue
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/sim/src/Predictor.cpp:29-33` (`Correct`),
   `source/engine/sim/include/jettison/sim/Predictor.h:37-42` and `docs/simulation.md:277-280`.
 - **Now:** A rewind drops pending events through the load. A snap calls the correction directly,
@@ -56,6 +62,8 @@ Otherwise a player can send a control to the server and lose it locally before i
 - **Effort:** small, in the snap branch and predictor tests.
 
 ### 5. [tests] [medium] The entity order test passes if InEntityOrder skips sorting
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/sim/tests/SimTests.cpp:989-1010` (the order test) and
   `source/engine/sim/include/jettison/sim/Order.h:21-26` (`InEntityOrder`).

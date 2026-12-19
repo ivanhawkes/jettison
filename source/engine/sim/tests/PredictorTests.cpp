@@ -5,8 +5,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <stdexcept>
+#include <vector>
 
 #include <jettison/reflect/Reflect.h>
+#include <jettison/sim/Events.h>
 #include <jettison/sim/SimWorld.h>
 
 using namespace Jettison;
@@ -30,6 +33,13 @@ struct Mark
 {
 	std::int64_t digit{0};
 };
+struct Late
+{
+};
+struct Bumped
+{
+	std::int64_t by{0};
+};
 
 constexpr double kStep = 1.0 / 60.0;
 
@@ -52,6 +62,7 @@ struct World
 			    .Field<&Throttle::speed>("speed", Attribute::Saved);
 			Reflect::RegisterType<Mark>("PredictorTests.Mark")
 			    .Field<&Mark::digit>("digit", Attribute::Saved);
+			Reflect::RegisterType<Late>("PredictorTests.Late");
 			return true;
 		}();
 		(void)registered;
@@ -190,4 +201,72 @@ TEST_CASE("Predictor: a world started at a step steps on from it, as a client jo
 	CHECK(client.world.Clock().Step() == 602);
 	CHECK(predictor.Correct(600, ServerTruth) == 2);
 	CHECK(client.world.Clock().Step() == 602);
+}
+
+
+TEST_CASE("Predictor: commands waiting for the next step wait across a correction")
+{
+	World unmoved;
+	World client;
+	Sim::Predictor predictor{client.world};
+	for (int step = 0; step < 3; ++step)
+	{
+		unmoved.Send(unmoved.world.Clock().Step());
+		unmoved.world.Step();
+		client.Send(client.world.Clock().Step());
+		predictor.Step();
+	}
+	for (World *pWorld : {&unmoved, &client})
+	{
+		pWorld->world.Commands().Push(Mark{3});
+		pWorld->world.Commands().Push(Mark{4});
+	}
+	CHECK(predictor.Correct(0, [](Sim::SimWorld &) {}) == 3);
+	CHECK(predictor.Correct(2, [](Sim::SimWorld &) {}) == 1);
+	CHECK(client.world.StateHash() == unmoved.world.StateHash());
+	unmoved.world.Step();
+	predictor.Step();
+	CHECK(client.Moving().trail == 1234);
+	CHECK(client.world.StateHash() == unmoved.world.StateHash());
+}
+
+
+TEST_CASE("Predictor: a step the world refuses is not kept, and the oldest kept stays")
+{
+	World client;
+	Sim::Predictor predictor{client.world};
+	for (std::size_t step = 0; step < Sim::Predictor::kWindow; ++step)
+		predictor.Step();
+	client.world.Commands().Push(Late{});
+	CHECK_THROWS_AS(predictor.Step(), std::logic_error);
+	CHECK(client.world.Clock().Step() == Sim::Predictor::kWindow);
+	CHECK(predictor.Correct(0, [](Sim::SimWorld &) {}) == Sim::Predictor::kWindow);
+
+	client.world.RegisterCommand<Late>([](Sim::SimWorld &, const Late &) {});
+	predictor.Step();
+	const std::uint64_t present = client.world.Clock().Step();
+	CHECK(present == Sim::Predictor::kWindow + 1);
+	CHECK(predictor.Correct(present - 1, [](Sim::SimWorld &) {}) == 1);
+	CHECK(client.world.Clock().Step() == present);
+}
+
+
+TEST_CASE("Predictor: a snap drops the events not yet taken, and keeps those the server's state raises")
+{
+	World client;
+	Sim::Predictor predictor{client.world};
+	const std::uint64_t present = Sim::Predictor::kWindow + 2;
+	while (client.world.Clock().Step() < present)
+		predictor.Step();
+	for (const std::uint64_t step : {std::uint64_t{0}, present})
+	{
+		CAPTURE(step);
+		client.world.Events().Emit(Bumped{1});
+		CHECK(
+		    predictor.Correct(step, [](Sim::SimWorld &world) { world.Events().Emit(Bumped{2}); }) == 0);
+		const std::vector<Sim::SimEvent> taken = client.world.Events().Take();
+		const std::vector<Bumped> bumps = Sim::EventsOf<Bumped>(taken);
+		REQUIRE(bumps.size() == 1);
+		CHECK(bumps[0].by == 2);
+	}
 }

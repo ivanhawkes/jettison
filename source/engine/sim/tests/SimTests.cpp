@@ -994,17 +994,24 @@ TEST_CASE(
 	std::vector<entt::entity> entities(5);
 	std::ranges::generate(entities, [&] { return registry.create(); });
 
-	// Added last first, so the storages hold them backwards; entities[2] has no Velocity.
-	for (auto entity = entities.rbegin(); entity != entities.rend(); ++entity)
+	// Added out of order, so a view walks them in it neither way; entities[2] has no Velocity.
+	for (const std::size_t index : {2u, 0u, 4u, 1u, 3u})
 	{
-		registry.emplace<Position>(*entity);
-		if (*entity != entities[2])
-			registry.emplace<Velocity>(*entity);
+		registry.emplace<Position>(entities[index]);
+		if (index != 2)
+			registry.emplace<Velocity>(entities[index]);
 	}
+	const std::vector<entt::entity> moving{entities[0], entities[1], entities[3], entities[4]};
 	CHECK(Sim::InEntityOrder<Position>(registry) == entities);
-	CHECK(
-	    Sim::InEntityOrder<Position, Velocity>(registry) ==
-	    std::vector<entt::entity>{entities[0], entities[1], entities[3], entities[4]});
+	CHECK(Sim::InEntityOrder<Position, Velocity>(registry) == moving);
+
+	// A removal moves the last into its place, so the same entities are held in another order.
+	registry.erase<Position>(entities[0]);
+	registry.emplace<Position>(entities[0]);
+	registry.erase<Velocity>(entities[4]);
+	registry.emplace<Velocity>(entities[4]);
+	CHECK(Sim::InEntityOrder<Position>(registry) == entities);
+	CHECK(Sim::InEntityOrder<Position, Velocity>(registry) == moving);
 
 	std::vector<entt::entity> reversed{entities.rbegin(), entities.rend()};
 	Sim::SortByEntity(reversed);

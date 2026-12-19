@@ -279,6 +279,7 @@ forward again. The server's world stays the truth and waits for no client (Manif
   the world has not run, is a snap: `truth` writes into the world as it stands, and nothing is run.
 - Like a load, a correction drops the events not yet taken, and the steps run again raise theirs
   again, with their steps, so presentation that has heard a step's events drops them the second time.
+  The commands queued for the next step stay queued.
 - `SimWorld::StartAt(step)` puts a world's clock at a step with no save loaded, so a client that makes
   its server's world from the same content joins it part-way, ahead of it by its lead. Physics' next
   step puts the rails and the frames where the new time has them, as a skip does, rather than sweeping
