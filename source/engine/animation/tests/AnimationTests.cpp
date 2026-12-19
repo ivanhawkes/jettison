@@ -392,6 +392,19 @@ clips:
 }
 
 
+TEST_CASE("Clip: a cubic track leaves and reaches its keys at their tangents, a second's worth each")
+{
+	// Keys of 1 and 3 two seconds apart, leaving at 2 a second and arriving at 1 a second.
+	Track track;
+	track.path = TrackPath::Scale;
+	track.interpolation = Interpolation::CubicSpline;
+	track.times = {0.0f, 2.0f};
+	track.values = {{}, glm::vec4{1.0f}, glm::vec4{2.0f}, glm::vec4{1.0f}, glm::vec4{3.0f}, {}};
+	CHECK(Sample(track, 0.5f).x == doctest::Approx(1.78125f));
+	CHECK(Sample(track, 1.5f).x == doctest::Approx(2.59375f));
+}
+
+
 TEST_CASE("Clip file: a track or an event the player could not play is refused, naming the file")
 {
 	const auto refused = [](const std::string &clips)
@@ -1953,6 +1966,52 @@ TEST_CASE("Blend space: each segment plays at its own rate within a frame, and a
 		CHECK(whole.first == 0.0f);
 		CHECK(whole.second == Names{"foot.left", "foot.right"});
 	}
+}
+
+
+TEST_CASE(
+    "Blend space: a contact a frame ends at is heard once, at any marker and frame length, either way")
+{
+	Rig rig;
+	rig.nodes.resize(1);
+	rig.meshes.push_back({0, 0, {}, {}, {}, {}});
+	rig.clips = {{"Walk", 1.0f, {}, {}, {0.0f, 0.0f, 1.0f}}, {"Run", 1.0f, {}, {}, {0.0f, 0.0f, 2.0f}}};
+	const BlendSpace space{{BlendAxis::Speed}, {{"Walk", {1.0f, 0.0f}}, {"Run", {2.0f, 0.0f}}}, {}, {}};
+	const BlendInputs blends{[&](std::string_view) { return &space; }, {0.0f, 0.0f, 1.0f}};
+	AnimationPlayerComponent player;
+	player.blendSpace = "walk";
+
+	// Two frames of a sixteenth over the left foot's landing, the first ending on it.
+	rig.clips[0].events = {{0.1f, "foot.left"}, {0.1f, "hold:a"}, {0.6f, "foot.right"}};
+	player.phase = 1.875f;
+	Names events;
+	PosePlayer(rig, player, 0.0625f, &events, &blends);
+	CHECK(player.phase == 0.0f);
+	CHECK(events.empty());
+	PosePlayer(rig, player, 0.0625f, &events, &blends);
+	CHECK(events == Names{"foot.left", "hold:a"});
+
+	// Many laps, frames ending on and beside the landings: left and right in turn, none twice.
+	int wrong = 0;
+	std::size_t heard = 0;
+	for (int first = 0; first < 50; ++first)
+		for (const float apart : {0.25f, 0.4f, 0.5f})
+			for (const float frameTime : {0.0625f, 0.1f, 0.05f, 1.0f / 60.0f, 0.3f})
+				for (const float speed : {1.0f, -1.0f})
+				{
+					const float left = static_cast<float>(first) * 0.01f;
+					rig.clips[0].events = {{left, "foot.left"}, {left + apart, "foot.right"}};
+					player.phase = 0.5f;
+					player.playbackSpeed = speed;
+					events.clear();
+					for (float played = 0.0f; played < 8.0f; played += frameTime)
+						PosePlayer(rig, player, frameTime, &events, &blends);
+					wrong += std::ranges::adjacent_find(events) != events.end() ? 1 : 0;
+					wrong += events.size() < 15 || events.size() > 17 ? 1 : 0;
+					heard += events.size();
+				}
+	MESSAGE(std::format("{} contacts heard", heard));
+	CHECK(wrong == 0);
 }
 
 

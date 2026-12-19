@@ -130,8 +130,9 @@ not loop at its end, and samples its clip to a local pose, faded from the pose t
 its clip changed; lays that over the rest, then each layer of an `AnimationLayersComponent` over it
 in order, on its joints ([poses, cross-fades and layers](characters.md#poses-cross-fades-and-layers));
 and from the result `Rig::MeshPoses` writes a pose for
-each mesh node (`Animation::MeshPose`): the node's transform, which places its mesh within its file;
-for a node with a skin, a matrix for each joint, relative to the node; and its shapes' weights, the
+each mesh node (`Animation::MeshPose`): the node's transform in the model's space, which places its
+mesh within its file, or for a node with a skin the identity and a matrix for each joint, the joint's
+transform in the model's space times its inverse bind matrix; and its shapes' weights, the
 pose's and the component's over them, for the
 renderer's [deform pass](rendering.md#the-deform-pass); and its regions' weights (`MeshPose::regions`),
 each its drivers' weights times their gains, plus its channel's and the component's, clamped to 0

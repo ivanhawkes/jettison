@@ -9,6 +9,8 @@ and its pose. Rounding the two separately can double a footstep and leave a coun
 
 ### 8. [bug] [medium] A blend can fire the same contact and tag hold on successive frames
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/animation/src/Playback.cpp:105-117,218-221,456-471` (`LapTime`, `PlayBlend`,
   `SyncTime`) and `source/engine/scene/src/SceneSystems.cpp:519-530` (tag delivery).
 - **Now:** The player subtracts two unwrapped times, adds a lap and adds the result to a separately
@@ -26,6 +28,8 @@ and its pose. Rounding the two separately can double a footstep and leave a coun
 
 ### 9. [tests] [medium] The entire suite passes with both cubic tangents ignored
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/animation/src/Clip.cpp:43-55` (`Sample`) and
   `source/engine/animation/tests/AnimationTests.cpp:362-364,387-391,918-920` (scale and morph tracks).
 - **Now:** The scale test uses flat tangents. The morph test samples the last key, which returns
@@ -38,6 +42,8 @@ and its pose. Rounding the two separately can double a footstep and leave a coun
 - **Effort:** small, one sampler test.
 
 ### 10. [docs] [medium] The public loader contracts put YAML decoding on the wrong thread
+
+**Fixed 2026-12-20.**
 
 - **Where:** Under `source/engine/animation/include/jettison/animation/`, `ClipFile.h:55-58`,
   `ControlFile.h:95-98` and `BlendSpace.h:82-85` (the three loader registrations).
@@ -52,6 +58,8 @@ and its pose. Rounding the two separately can double a footstep and leave a coun
 - **Effort:** small, three headers.
 
 ### 11. [docs] [medium] The rig documentation gives callers the wrong space for skinning
+
+**Fixed 2026-12-20.**
 
 - **Where:** `docs/animation.md:131-135` (mesh poses) and
   `source/engine/animation/include/jettison/animation/RigLoader.h:13-17` (`ReadGltfRig`).

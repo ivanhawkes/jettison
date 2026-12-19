@@ -51,6 +51,26 @@ void Cross(
 }
 
 
+// The events a looping clip meets from one time in it to another, passing its end wraps times, negative
+// for back: the event where it stops is the next advance's, and past a whole lap each is met once.
+void CrossLooping(const Clip &clip, float from, float to, int wraps, std::vector<std::size_t> &crossed)
+{
+	if (wraps == 0)
+	{
+		Cross(clip, from, to, true, false, crossed);
+		return;
+	}
+
+	// Through the end and the start, which are one moment.
+	const bool forwards = wraps > 0;
+	const float end = forwards ? clip.duration : 0.0f;
+	const float start = forwards ? 0.0f : clip.duration;
+	const float lap = forwards ? std::min(from, to) : std::max(from, to);
+	Cross(clip, from, end, true, true, crossed);
+	Cross(clip, start, std::abs(wraps) > 1 ? from : lap, true, false, crossed);
+}
+
+
 // Whether the pose is of the rig's shape, so it can blend with the rig's: a player's first pose is
 // empty, and a rig read again may have other nodes or shapes.
 bool Fits(const Rig &rig, const Pose &pose)
@@ -101,19 +121,36 @@ float SegmentLength(const SyncGroup &group, std::size_t sample, std::size_t segm
 }
 
 
-// SyncTime not wrapped at the clip's end, so it rises through the whole lap from the first marker.
-float LapTime(const SyncGroup &group, std::size_t sample, float phase)
+// Where in its clip a sample is at a phase: the time it is posed at (SyncTime), and the times it has
+// passed the clip's end since the first marker.
+struct ClipPlace
+{
+	float time{0.0f};
+	int wraps{0};
+};
+
+
+ClipPlace PlaceAt(const SyncGroup &group, std::size_t sample, float phase)
 {
 	const SyncClip &clip = group.clips[sample];
 	if (clip.pClip == nullptr)
-		return 0.0f;
+		return {};
 	const float duration = clip.pClip->duration;
 	if (clip.markers.empty())
-		return phase / static_cast<float>(group.segments) * duration;
+		return {std::min(phase / static_cast<float>(group.segments) * duration, duration)};
 	const auto segment = std::min(static_cast<std::size_t>(phase), group.segments - 1);
-	const float start = clip.markers[segment] < clip.markers.front() ? clip.markers[segment] + duration
-	                                                                 : clip.markers[segment];
-	return start + ((phase - static_cast<float>(segment)) * SegmentLength(group, sample, segment));
+	const float fraction = phase - static_cast<float>(segment);
+	const float from = clip.markers[segment];
+	const float to = clip.markers[(segment + 1) % clip.markers.size()];
+	const int wraps = from < clip.markers.front() ? 1 : 0;
+	if (fraction == 0.0f)
+		return {from, wraps};
+
+	// Held to the next marker, which rounding could pass.
+	const float time = from + (fraction * SegmentLength(group, sample, segment));
+	if (to > from || time < duration)
+		return {to > from ? std::min(time, to) : time, wraps};
+	return {std::min(time - duration, to), wraps + 1};
 }
 
 
@@ -144,10 +181,10 @@ float PhaseRate(
 // Moves the phase through time seconds, negative for back, each segment at its own rate, so the
 // same time in one frame or many comes to the same phase. Returns the laps wrapped, signed, and those
 // past the first full one left out, as AdvanceClip fires each event once however many there are.
-float AdvancePhase(std::size_t segments, const auto &rateOf, float time, float &phase)
+int AdvancePhase(std::size_t segments, const auto &rateOf, float time, float &phase)
 {
 	const auto lap = static_cast<float>(segments);
-	float laps = 0.0f;
+	int laps = 0;
 	std::size_t markers = 0;
 	float lapTime = 0.0f;
 	while (time != 0.0f)
@@ -169,7 +206,7 @@ float AdvancePhase(std::size_t segments, const auto &rateOf, float time, float &
 		if ((!forwards && !(rate * time < 0.0f)) || !std::isfinite(rate))
 			break;
 		if (from != phase)
-			laps -= 1.0f;
+			--laps;
 		const auto end = static_cast<float>(forwards ? segment + 1 : segment);
 		const float needed = (end - from) / rate;
 		const bool reaches = std::abs(time) >= std::abs(needed);
@@ -177,7 +214,7 @@ float AdvancePhase(std::size_t segments, const auto &rateOf, float time, float &
 		if (phase >= lap)
 		{
 			phase = 0.0f;
-			laps += 1.0f;
+			++laps;
 		}
 		if (!reaches)
 			break;
@@ -208,17 +245,17 @@ void PlayBlend(
 	if (player.playing)
 	{
 		const float from = player.phase;
-		const float laps = AdvancePhase(
+		const int laps = AdvancePhase(
 		    group.segments, [&](std::size_t segment)
 		    { return PhaseRate(space, group, weights, leader, segment, velocity); },
 		    player.playbackSpeed * frameTime, player.phase);
 		const Clip *pLead = group.clips[leader].pClip;
-		if (pEvents != nullptr && pLead != nullptr && (player.phase != from || laps != 0.0f))
+		if (pEvents != nullptr && pLead != nullptr && pLead->duration > 0.0f)
 		{
-			const float delta = LapTime(group, leader, player.phase) - LapTime(group, leader, from) +
-			                    (laps * pLead->duration);
+			const ClipPlace start = PlaceAt(group, leader, from);
+			const ClipPlace end = PlaceAt(group, leader, player.phase);
 			std::vector<std::size_t> crossed;
-			AdvanceClip(*pLead, SyncTime(group, leader, from), delta, true, crossed);
+			CrossLooping(*pLead, start.time, end.time, laps + end.wraps - start.wraps, crossed);
 			for (const std::size_t event : crossed)
 				pEvents->push_back(pLead->events[event].name);
 		}
@@ -369,33 +406,19 @@ float AdvanceClip(
 		return to;
 	}
 
+	const int direction = delta > 0.0f ? 1 : -1;
 	if (std::abs(delta) >= duration)
 	{
-		// Passed over more than once: each event once, in the order met from where the clip was.
-		const float end = delta > 0.0f ? duration : 0.0f;
-		const float start = delta > 0.0f ? 0.0f : duration;
-		Cross(clip, time, end, true, true, crossed);
-		Cross(clip, start, time, true, false, crossed);
+		CrossLooping(clip, time, time, direction, crossed);
 		const float to = std::fmod(time + delta, duration);
 		return to < 0.0f ? to + duration : to;
 	}
-	const float to = time + delta;
-	if (to >= 0.0f && to < duration)
-	{
-		Cross(clip, time, to, true, false, crossed);
-		return to;
-	}
-
-	// Wrapped once, through the end and the start, which are one moment.
-	if (delta > 0.0f)
-	{
-		Cross(clip, time, duration, true, true, crossed);
-		Cross(clip, 0.0f, to - duration, true, false, crossed);
-		return to - duration;
-	}
-	Cross(clip, time, 0.0f, true, true, crossed);
-	Cross(clip, duration, to + duration, true, false, crossed);
-	return to + duration;
+	float to = time + delta;
+	const bool wraps = to < 0.0f || to >= duration;
+	if (wraps)
+		to -= static_cast<float>(direction) * duration;
+	CrossLooping(clip, time, to, wraps ? direction : 0, crossed);
+	return to;
 }
 
 
@@ -455,18 +478,7 @@ SyncGroup MakeSyncGroup(const Rig &rig, const BlendSpace &space)
 
 float SyncTime(const SyncGroup &group, std::size_t sample, float phase)
 {
-	const SyncClip &clip = group.clips[sample];
-	if (clip.pClip == nullptr)
-		return 0.0f;
-	const float duration = clip.pClip->duration;
-	if (clip.markers.empty())
-		return std::min(phase / static_cast<float>(group.segments) * duration, duration);
-	const auto segment = std::min(static_cast<std::size_t>(phase), group.segments - 1);
-	const float fraction = phase - static_cast<float>(segment);
-	if (fraction == 0.0f)
-		return clip.markers[segment];
-	const float time = clip.markers[segment] + (fraction * SegmentLength(group, sample, segment));
-	return time < duration ? time : time - duration;
+	return PlaceAt(group, sample, phase).time;
 }
 
 

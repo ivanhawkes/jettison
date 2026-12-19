@@ -53,7 +53,7 @@ ClipFile ReadClipFile(std::string_view text, std::string_view name);
 std::size_t NodeIndex(const ClipFile &file, std::string_view node);
 
 // Registers the loader of Animation::ClipFile, from its virtual path, with the resource manager.
-// The bytes are read on the I/O worker and the YAML parsed on the main thread, since the archive
-// reads the reflection tables the main thread registers into. Once per manager.
+// Its types are registered here, on the main thread, before the I/O worker reads the bytes and parses
+// the YAML, since the archive reads the reflection tables. Once per manager.
 void RegisterClipFileLoader(Resource::ResourceManager &resources);
 } // namespace Jettison::Animation

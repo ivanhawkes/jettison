@@ -93,7 +93,6 @@ bool IsTag(std::string_view text);
 ControlFile ReadControlFile(std::string_view text, std::string_view name);
 
 // Registers the loader of Animation::ControlFile, from its virtual path, with the resource manager:
-// the bytes read on the I/O worker and the YAML parsed on the main thread, as a clip file's are. Once
-// per manager.
+// as a clip file's is (RegisterClipFileLoader). Once per manager.
 void RegisterControlFileLoader(Resource::ResourceManager &resources);
 } // namespace Jettison::Animation
