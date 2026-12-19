@@ -234,7 +234,7 @@ TEST_CASE("Screens: an image that arrives after the first draw is drawn once it 
 {
 	Fixture fixture{true};
 	Ui::UiSystem &ui = *fixture.pUi;
-	fixture.Put("base/ui/wide.ppm", "P6\n4 2\n255\n" + std::string(std::size_t{4 * 2 * 3}, '\x80'));
+	fixture.Put("base/ui/wide.ppm", "P6\n4 2\n255\n" + std::string(24, '\x80'));
 	fixture.Put(
 	    "base/ui/gallery.rml", "<rml><head><style>img { display: block; width: 64px; height: 32px; }"
 	                           "</style></head><body><img src=\"wide.ppm\"/></body></rml>");
@@ -258,7 +258,7 @@ TEST_CASE("Screens: one document on two screens and the frame draws the same on 
 {
 	Fixture fixture{true};
 	Ui::UiSystem &ui = *fixture.pUi;
-	fixture.Put("base/ui/wide.ppm", "P6\n4 2\n255\n" + std::string(std::size_t{4 * 2 * 3}, '\x80'));
+	fixture.Put("base/ui/wide.ppm", "P6\n4 2\n255\n" + std::string(24, '\x80'));
 	fixture.Put(
 	    "base/ui/panel.rcss",
 	    "body { width: 100px; height: 60px; } div { display: block; width: 40px; height: 20px; } "

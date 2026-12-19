@@ -468,7 +468,7 @@ MaterialSets ResolveSets(
 	MaterialSets sets;
 	for (std::size_t slot = 0; slot < kMaterialTextureSlots; ++slot)
 	{
-		if (material.textures[slot].empty() && !(material.screen && material.screen->binding == slot))
+		if (material.textures[slot].empty() && (!material.screen || material.screen->binding != slot))
 			continue;
 		const auto set =
 		    find(texCoordRoles, material.uvRoles[slot], kDefaultTexCoordRole, "texture coordinate");

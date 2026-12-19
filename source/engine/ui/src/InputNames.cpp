@@ -25,7 +25,7 @@ std::string InputName(const StringTable &strings, const Input::HeardInput &input
 	if (code.device == Device::Keyboard)
 	{
 		if ((code.code >= 'A' && code.code <= 'Z') || (code.code >= '0' && code.code <= '9'))
-			return std::string(1, static_cast<char>(code.code));
+			return {static_cast<char>(code.code)};
 		if (code.code >= F1.code && code.code < F1.code + Input::Keys::kFunctionKeys)
 			return std::format("F{}", code.code - F1.code + 1);
 		if (code.code >= Keypad0.code && code.code < Keypad0.code + kDigits)

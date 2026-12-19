@@ -101,7 +101,7 @@ void KeyElement::OnUpdate()
 
 
 Rml::ElementPtr KeyInstancer::InstanceElement(
-    Rml::Element *, const Rml::String &tag, const Rml::XMLAttributes &)
+    Rml::Element * /*pParent*/, const Rml::String &tag, const Rml::XMLAttributes & /*attributes*/)
 {
 	return Rml::ElementPtr{new KeyElement{tag, m_names}};
 }
@@ -109,6 +109,7 @@ Rml::ElementPtr KeyInstancer::InstanceElement(
 
 void KeyInstancer::ReleaseElement(Rml::Element *pElement)
 {
-	delete pElement;
+	// RmlUi hands back what InstanceElement made.
+	delete pElement; // NOLINT(cppcoreguidelines-owning-memory)
 }
 } // namespace Jettison::Ui::Detail

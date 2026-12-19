@@ -176,11 +176,9 @@ std::vector<HeardInput> InputSystem::InputsOf(
 	const bool button = State(action).type == ActionType::Button;
 	const auto add = [&](InputCode input, int drives)
 	{
-		if (button)
-			inputs.push_back({input, 1});
-		else if (IsTwoWay(input))
+		if (!button && IsTwoWay(input))
 			inputs.push_back({input, drives * way});
-		else if (drives == way)
+		else if (button || drives == way)
 			inputs.push_back({input, 1});
 	};
 	for (const Binding &binding : Effective(bound->second))

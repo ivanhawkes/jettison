@@ -349,7 +349,7 @@ TEST_CASE("Layers: a keyed merge changes its own record where the layer below sh
 	const std::vector<YamlLayer> layers{
 	    {"base", "version: 1\nshelf: [&beer {good: beer, stock: 5}]\nhold: [*beer]\n"},
 	    {"patch", "version: 1\nshelf: !merge=good [{good: beer, stock: 9}]\n"}};
-	const Shared shared = YamlArchive::ReadLayered<Shared>(layers, {1});
+	const auto shared = YamlArchive::ReadLayered<Shared>(layers, {1});
 	REQUIRE(shared.shelf.size() == 1);
 	REQUIRE(shared.hold.size() == 1);
 	CHECK(shared.shelf[0].stock == 9);

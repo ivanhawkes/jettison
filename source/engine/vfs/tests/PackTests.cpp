@@ -294,6 +294,7 @@ TEST_CASE("Pack: each writer of a pack has a file of its own, and touches no oth
 	std::array<std::string, 2> problems;
 	{
 		std::vector<std::jthread> writers;
+		writers.reserve(problems.size());
 		for (std::string &problem : problems)
 			writers.emplace_back(
 			    [&]

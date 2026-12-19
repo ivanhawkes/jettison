@@ -1069,6 +1069,7 @@ TEST_CASE("Sim: a world shares per-item work over its workers, the same on 1, 2 
 		CHECK(applied == kShips);
 		CHECK(world.Workers().Threads() == workers);
 		std::vector<glm::dvec3> moved;
+		moved.reserve(ships.size());
 		for (const entt::entity ship : ships)
 			moved.push_back(registry.get<Position>(ship).value);
 		positions.push_back(std::move(moved));
