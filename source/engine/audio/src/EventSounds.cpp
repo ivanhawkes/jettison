@@ -161,11 +161,8 @@ bool EventSounds::Start(
 	const SourceHandle source =
 	    position ? audio.Play(
 	                   sound.sound, sound.bus, *position, false,
-	                   Falloff{sound.minDistance, sound.maxDistance, Falloff{}.rolloff})
-	             : audio.PlayFlat(sound.sound, sound.bus);
-	if (source == SourceHandle{})
-		return false;
-	audio.SetVolume(source, sound.volume);
-	return true;
+	                   Falloff{sound.minDistance, sound.maxDistance, Falloff{}.rolloff}, sound.volume)
+	             : audio.PlayFlat(sound.sound, sound.bus, false, sound.volume);
+	return source != SourceHandle{};
 }
 } // namespace Jettison::Audio

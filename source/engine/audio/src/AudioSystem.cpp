@@ -646,6 +646,16 @@ class AudioState
 	}
 
 
+	// Cuts every piece still fading out.
+	void CutFading()
+	{
+		for (const SourceHandle handle : m_fadingOut)
+			if (Find(handle) != nullptr)
+				Release(handle.index);
+		m_fadingOut.clear();
+	}
+
+
 	// The music playing, and every piece still fading out, fade out over that many frames, then stop
 	// and are released; none cuts them all, so a cut is silence whatever fades were under way.
 	void StopMusic(ma_uint64 fadeFrames)
@@ -653,21 +663,12 @@ class AudioState
 		std::erase_if(m_fadingOut, [this](SourceHandle handle) { return Find(handle) == nullptr; });
 		if (Source *pSource = Find(m_music))
 		{
-			if (fadeFrames == 0)
-				Release(m_music.index);
-			else
-			{
-				ma_sound_stop_with_fade_in_pcm_frames(pSource->pSound.get(), fadeFrames);
-				m_fadingOut.push_back(m_music);
-			}
+			ma_sound_stop_with_fade_in_pcm_frames(pSource->pSound.get(), fadeFrames);
+			m_fadingOut.push_back(m_music);
 		}
 		m_music = {};
 		if (fadeFrames == 0)
-		{
-			for (const SourceHandle handle : m_fadingOut)
-				Release(handle.index);
-			m_fadingOut.clear();
-		}
+			CutFading();
 	}
 
 
@@ -757,20 +758,21 @@ class AudioState
 	// know is played to its end. The crossfade is at most half of each of the two pieces and at most
 	// what the one playing has left (an update that comes late leaves less than the crossfade), so a
 	// short piece still plays before the next begins, rather than each frame starting another, and no
-	// more than two pieces sound at once.
-	void AdvancePlaylist(bool wait = false)
+	// more than two pieces sound at once. As the list starts, its first piece is waited for and goes
+	// over whatever music is playing, which fades out as it fades in. Returns whether a piece started.
+	bool AdvancePlaylist(bool start = false)
 	{
-		if (!NextReady(wait))
-			return;
+		if (!NextReady(start))
+			return false;
 		ma_uint64 fade = m_crossfadeFrames;
-		if (const Source *pSource = Find(m_music))
+		if (const Source *pSource = start ? nullptr : Find(m_music))
 		{
 			ma_uint64 cursor = 0;
 			ma_sound_get_cursor_in_pcm_frames(pSource->pSound.get(), &cursor);
 			const ma_uint64 length = LengthOf(*pSource);
 			fade = std::min(fade, length / 2);
 			if (length == 0 || cursor + fade < length)
-				return;
+				return false;
 			fade = std::min(fade, length - std::min(cursor, length));
 		}
 		ma_uint64 length = 0;
@@ -787,11 +789,12 @@ class AudioState
 			Refuse(m_playlist[m_nextPiece], result);
 			m_pNext.reset();
 			m_playlist.erase(m_playlist.begin() + static_cast<std::ptrdiff_t>(m_nextPiece));
-			return;
+			return false;
 		}
 		FadeInto(Keep(std::move(pSound), std::move(m_pNext), Bus::Music, false), fade);
 		++m_nextPiece;
 		NextReady(false);
+		return true;
 	}
 
 
@@ -866,6 +869,8 @@ class AudioState
 	void Release(std::uint32_t index)
 	{
 		Source &source = m_sources[index];
+		if (m_music == SourceHandle{index, source.generation})
+			m_music = {};
 		ma_sound_uninit(source.pSound.get());
 		source.pSound.reset();
 		source.pStream.reset();
@@ -979,7 +984,7 @@ float AudioSystem::BusVolume(Bus bus) const
 
 SourceHandle AudioSystem::Play(
     std::string_view virtualPath, Bus bus, const glm::dvec3 &position, bool loop,
-    const Falloff &falloff)
+    const Falloff &falloff, float volume)
 {
 	const SourceHandle handle = m_pState->Start(virtualPath, bus, MA_SOUND_FLAG_DECODE, loop);
 	Detail::Source *pSource = m_pState->Find(handle);
@@ -994,17 +999,19 @@ SourceHandle AudioSystem::Play(
 	pSource->positioned = true;
 	pSource->position = position;
 
-	// Placed before it starts, so its first frames are mixed where it is.
+	// Placed and at its volume before it starts, so its first frames are mixed so.
 	m_pState->Place(*pSource);
+	SetVolume(handle, volume);
 	ma_sound_start(pSound);
 	return handle;
 }
 
 
-SourceHandle AudioSystem::PlayFlat(std::string_view virtualPath, Bus bus, bool loop)
+SourceHandle AudioSystem::PlayFlat(std::string_view virtualPath, Bus bus, bool loop, float volume)
 {
 	const SourceHandle handle =
 	    m_pState->Start(virtualPath, bus, MA_SOUND_FLAG_DECODE | MA_SOUND_FLAG_NO_SPATIALIZATION, loop);
+	SetVolume(handle, volume);
 	if (Detail::Source *pSource = m_pState->Find(handle))
 		ma_sound_start(pSource->pSound.get());
 	return handle;
@@ -1024,8 +1031,9 @@ void AudioSystem::PlayPlaylist(std::vector<std::string> pieces, float crossfadeS
 	m_pState->m_playlist = std::move(pieces);
 	m_pState->m_nextPiece = 0;
 	m_pState->m_crossfadeFrames = m_pState->Frames(crossfadeSeconds);
-	m_pState->StopMusic(m_pState->m_crossfadeFrames);
-	m_pState->AdvancePlaylist(true);
+	m_pState->CutFading();
+	if (!m_pState->AdvancePlaylist(true))
+		m_pState->StopMusic(m_pState->m_crossfadeFrames);
 }
 
 

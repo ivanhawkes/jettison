@@ -288,7 +288,7 @@ Two definitions on one event, from the same test: the docking sound placed at th
 version: 1
 event: AudioTests.Docked
 sound: effects/docked.wav
-bus: Effects
+bus: effects
 at: station
 minDistance: 10
 ```
@@ -299,7 +299,7 @@ minDistance: 10
 version: 1
 event: AudioTests.Docked
 sound: ui/trade-filled.wav
-bus: Ui
+bus: ui
 volume: 0.5
 ```
 
@@ -328,7 +328,7 @@ A clip's event names the clip's event in place of `event`, and has no `at`:
 version: 1
 clip: clamp.closed
 sound: effects/docked.wav
-bus: Effects
+bus: effects
 minDistance: 10
 ```
 
@@ -392,9 +392,6 @@ music off              # fades the music out over a second; "music on" fades it 
   shuffles the list it passes). The shell plays its one piece, not a playlist.
 - The voice bus has nothing on it yet.
 - WAV, FLAC and MP3 only.
-- A playlist's MP3 with no frame count is read through on the frame thread as its turn starts;
-  preparing the next piece and its length ahead, off that thread, is open
-  ([review](reviews/audio.md), finding 4).
 - The test content and the ground sample ship no `defs/sounds`; only the suites exercise event
   sounds.
 

@@ -9,6 +9,8 @@ the same paired fade as later ones. Starting a list over existing music can stil
 
 ### 5. [bug] [medium] Starting a playlist over music can play three tracks at once
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/audio/src/AudioSystem.cpp:1021-1028` (`PlayPlaylist`), `:651-670`
   (`StopMusic`) and `:761-794` (`AdvancePlaylist`).
 - **Now:** The old track starts fading for the full requested time before the first piece opens.
@@ -27,6 +29,8 @@ the same paired fade as later ones. Starting a list over existing music can stil
 
 ### 6. [bug] [medium] A looping entity ignores changes to its bus and falloff
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/audio/src/SoundSources.cpp:25-44` (`SoundSources::Update`) and
   `source/engine/audio/include/jettison/audio/SoundSources.h:37-41` (`Playing`).
 - **Now:** A matching path reuses the source and updates only position and volume. Replacing the
@@ -41,6 +45,8 @@ the same paired fade as later ones. Starting a list over existing music can stil
 - **Effort:** small, in the source cache and its test.
 
 ### 7. [bug] [medium] The mixer can hear an event at full volume before its gain is set
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/audio/src/EventSounds.cpp:157-169` (`EventSounds::Start`),
   `source/engine/audio/src/SoundSources.cpp:38-40` (`Update`) and
@@ -58,6 +64,8 @@ the same paired fade as later ones. Starting a list over existing music can stil
 
 ### 8. [bug] [medium] Music returns a released handle after a track ends
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/audio/src/AudioSystem.cpp:866-874,1039-1049,1107-1111` (`Release`,
   `Music`, `Stop` and `Update`).
 - **Now:** A non-looping piece ending naturally or stopped by handle leaves `m_music` set. A caller
@@ -70,6 +78,8 @@ the same paired fade as later ones. Starting a list over existing music can stil
 - **Effort:** small, confined to slot release and the music tests.
 
 ### 9. [docs] [medium] The event sound examples fail to load
+
+**Fixed 2026-12-20.**
 
 - **Where:** `docs/audio.md:291,302,331` (event definitions) and
   `source/engine/audio/src/EventSounds.cpp:18-23` (`RegisterTypes`).

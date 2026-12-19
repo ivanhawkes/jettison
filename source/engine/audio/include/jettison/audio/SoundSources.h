@@ -22,9 +22,9 @@ struct SoundComponent
 
 // Plays the presentation world's SoundComponents, each from its entity's world transform
 // (Scene::WorldTransformComponent): a source starts when an entity gains the component, follows it
-// each frame, and stops when the entity loses it or is destroyed. A component whose sound changed
-// starts again with the new one. Presentation is rebuilt from the simulation at will, so nothing
-// here is saved.
+// each frame, its volume too, and stops when the entity loses it or is destroyed. A component whose
+// sound, bus or falloff changed starts again with the new one. Presentation is rebuilt from the
+// simulation at will, so nothing here is saved.
 class SoundSources
 {
   public:
@@ -39,6 +39,8 @@ class SoundSources
 	{
 		SourceHandle source;
 		std::string sound;
+		Bus bus{};
+		Falloff falloff;
 	};
 
 	// Ordered, so the sources start in the same order every run.

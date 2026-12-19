@@ -598,6 +598,61 @@ TEST_CASE("Audio: a playlist of unequal pieces never sounds three at once")
 }
 
 
+TEST_CASE("Audio: a playlist started over music, and over a piece still fading, sounds two at most")
+{
+	Scratch scratch;
+	AudioSystem audio(scratch.Files(), NoDevice());
+
+	// Music, and a second of it fading in over the first for far longer than the list's first piece.
+	const Audio::SourceHandle first = audio.PlayMusic(kMusic);
+	MixPeaks(audio, 0.5);
+	const Audio::SourceHandle second = audio.PlayMusic(kMusic, true, 5.0f);
+	MixPeaks(audio, 0.1);
+
+	// The chime is 0.45 s, so the crossfade into it is 0.225 s of the second asked for, both ways.
+	audio.PlayPlaylist({kFilled, kDocked}, 1.0f);
+	CHECK_FALSE(audio.IsPlaying(first));
+	CHECK(audio.IsPlaying(second));
+	std::size_t most = 0;
+	for (int step = 0; step < 100; ++step)
+	{
+		MixPeaks(audio, 0.01);
+		most = std::max(most, audio.Playing());
+	}
+	CHECK(most == 2);
+	CHECK_FALSE(audio.IsPlaying(second));
+
+	// A list with nothing in it, or nothing that plays, is the music faded out.
+	audio.PlayMusic(kMusic);
+	audio.PlayPlaylist({"music/missing.flac"}, 0.1f);
+	CHECK(audio.Music() == Audio::SourceHandle{});
+	MixPeaks(audio, 0.2);
+	CHECK(audio.Playing() == 0);
+}
+
+
+TEST_CASE("Audio: music that has ended, or been stopped by its handle, is no longer the music")
+{
+	Scratch scratch;
+	AudioSystem audio(scratch.Files(), NoDevice());
+	audio.PlayMusic(kFilled, false);
+	MixPeaks(audio, 1.0);
+	CHECK(audio.Playing() == 0);
+	CHECK(audio.Music() == Audio::SourceHandle{});
+
+	audio.Stop(audio.PlayMusic(kMusic));
+	CHECK(audio.Music() == Audio::SourceHandle{});
+
+	// A piece let go as it has faded out is not the one that followed it.
+	audio.PlayMusic(kMusic);
+	MixPeaks(audio, 0.1);
+	const Audio::SourceHandle next = audio.PlayMusic(kMusic, true, 0.1f);
+	MixPeaks(audio, 0.3);
+	CHECK(audio.Playing() == 1);
+	CHECK(audio.Music() == next);
+}
+
+
 TEST_CASE("Audio: a playlist update that comes late fades over what the piece has left")
 {
 	Scratch scratch;
@@ -1284,6 +1339,52 @@ TEST_CASE("Audio: a clip's event plays its sounds from where its player is, or f
 	CHECK(flat.left == doctest::Approx(flat.right).epsilon(0.01));
 	CHECK(audio.Counters().started[static_cast<std::size_t>(Bus::Effects)] == 2);
 	CHECK(audio.Problems() == 0);
+}
+
+
+TEST_CASE("Audio: a presentation entity's sound starts again as its bus or its falloff changes")
+{
+	Scratch scratch;
+	AudioSystem audio(scratch.Files(), NoDevice());
+	audio.SetBusVolume(Bus::Ui, 0.0f);
+	Audio::SoundSources sources;
+	entt::registry registry;
+	const entt::entity station = registry.create();
+	registry.emplace<Scene::WorldTransformComponent>(station).matrix[3] =
+	    glm::dvec4{100.0, 0.0, 0.0, 1.0};
+	auto &sound = registry.emplace<Audio::SoundComponent>(station, SoundOf(kDocked));
+	const auto started = [&](Bus bus)
+	{ return audio.Counters().started[static_cast<std::size_t>(bus)]; };
+	const auto peak = [&]
+	{
+		sources.Update(registry, audio);
+
+		// Past what the mixer had pulled from the sound before.
+		MixPeaks(audio, 0.05);
+		return MixPeaks(audio, 1.1).Both();
+	};
+	const float near = peak();
+	CHECK(near > 0.1f);
+
+	sound.falloff.minDistance = 1.0f;
+	CHECK(peak() < near * 0.1f);
+	sound.falloff = {};
+	sound.bus = Bus::Ui;
+	CHECK(peak() == 0.0f);
+	CHECK(started(Bus::Effects) == 2);
+	CHECK(started(Bus::Ui) == 1);
+	CHECK(audio.Playing() == 1);
+
+	// Its volume is followed, not started again for.
+	sound.volume = 0.5f;
+	peak();
+	CHECK(started(Bus::Ui) == 1);
+
+	// One that cannot be played is tried once, and again as its bus changes.
+	sound.sound = "effects/missing.wav";
+	peak();
+	peak();
+	CHECK(audio.Counters().failed == 1);
 }
 
 

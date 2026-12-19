@@ -50,6 +50,8 @@ struct Falloff
 	float minDistance{100.0f};
 	float maxDistance{20000.0f};
 	float rolloff{1.0f};
+
+	bool operator==(const Falloff &) const = default;
 };
 
 enum class Output : std::uint8_t
@@ -122,13 +124,15 @@ class AudioSystem
 	// A sound at a position, falling off with its distance from the listener; once, or looping until
 	// Stop. Decoded whole as it starts, and shared by every play of it at once; let go when the last
 	// one ends. A positioned sound should be mono: miniaudio places a stereo one's channels about the
-	// point. An empty handle (index 0) when the sound could not be played, which is logged and counted.
+	// point. It starts at the volume, SetVolume's. An empty handle (index 0) when the sound could not
+	// be played, which is logged and counted.
 	SourceHandle Play(
 	    std::string_view virtualPath, Bus bus, const glm::dvec3 &position, bool loop = false,
-	    const Falloff &falloff = {});
+	    const Falloff &falloff = {}, float volume = 1.0f);
 
 	// A sound with no position, heard alike wherever the listener is: the UI's.
-	SourceHandle PlayFlat(std::string_view virtualPath, Bus bus, bool loop = false);
+	SourceHandle PlayFlat(
+	    std::string_view virtualPath, Bus bus, bool loop = false, float volume = 1.0f);
 
 	// Music, streamed: decoded a little at a time as it plays, never whole, on the music bus with no
 	// position. One piece at a time: a second fades in over fadeSeconds while the first fades out over
@@ -138,16 +142,19 @@ class AudioSystem
 	SourceHandle PlayMusic(std::string_view virtualPath, bool loop = true, float fadeSeconds = 0.0f);
 
 	// The pieces one after another, in turn, the last followed by the first; each fades into the next
-	// over crossfadeSeconds as it nears its end, and the first in from silence. The crossfade is at
-	// most half of either piece and what the piece playing has left, so no more than two sound at once.
-	// A piece that cannot be played is dropped from the list. Ended by PlayMusic or StopMusic.
+	// over crossfadeSeconds as it nears its end. The first fades in at once, as the music playing, if
+	// any, fades out; a piece still fading out from before that is cut. The crossfade is at most half
+	// of either piece and what the piece playing has left, so no more than two sound at once. A piece
+	// that cannot be played is dropped from the list, and a list of none that can fades the music out.
+	// Ended by PlayMusic or StopMusic.
 	void PlayPlaylist(std::vector<std::string> pieces, float crossfadeSeconds);
 
 	// Fades the music out over fadeSeconds, then releases it; 0 cuts, pieces still fading out from an
 	// earlier call too. Ends a playlist.
 	void StopMusic(float fadeSeconds = 0.0f);
 
-	// The piece playing now, not one fading out: an empty handle once the music is stopped.
+	// The piece playing now, not one fading out: an empty handle once the music has ended or is
+	// stopped.
 	SourceHandle Music() const;
 
 	// Do nothing for a handle that names nothing.
