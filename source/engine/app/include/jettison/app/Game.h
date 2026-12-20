@@ -142,8 +142,9 @@ class Shell
 	// The scene's entity whose camera is active (Scene::CameraComponent::active), or null.
 	virtual entt::entity ActiveCamera() const = 0;
 
-	// The screen faded towards a colour, by 0 (none) to 1 (all of it), until it is set again; nothing
-	// until the window is open.
+	// The screen faded towards a colour, by 0 (none) to 1 (all of it), until it is set again: under
+	// the hold of a scene's first loads (SceneReady) and a sequence's fade while that is the stronger,
+	// and shown again after them.
 	virtual void SetFade(const glm::vec3 &colour, float amount) = 0;
 
 	// Whether the scene loaded last has every model file it names loaded, or failed: until then the

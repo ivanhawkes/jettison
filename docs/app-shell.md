@@ -207,6 +207,10 @@ The scheduler's ordering rules are in [simulation](simulation.md#the-scheduler).
 
 ### Shutdown
 
+A run that ends on its own finishes first (`FinishRun`), where a failure is still the run's: the steps
+under way beside the last frame are taken in, and the renderer finishes its last frames and writes their
+screenshots. What either throws ends the run in failure, as a frame's would.
+
 `Shutdown` releases everything in the reverse order of `Init`: the input callbacks, the sound, the
 UI and the renderer (its `Finish` writes the last screenshots, and its destructor waits for the last
 frame before it frees anything), then the scene, the resource manager and the I/O worker. It is
@@ -256,7 +260,9 @@ A `--run` line the console refuses fails the run, since a frame captured from th
 worse than none: a `save` or `load` that does not happen is refused so (the keys and the saves
 screen only log it, for the player to try again). A screenshot that was refused, or whose PNG could
 not be written, fails the run too, at its end, once the renderer has written its last frames
-(`IRenderer::ScreenshotsFailed`). Lines due on one frame run in the order given.
+(`IRenderer::ScreenshotsFailed`), and so does one no frame was drawn for: the run's own when
+something closes the run first, or a console line's followed by `quit`. Files asked for before one
+frame are all written of it. Lines due on one frame run in the order given.
 
 ### Keys
 
@@ -274,7 +280,7 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `save [name]`, `load [name]` | Saves or loads by name, `quicksave` by default ([persistence](persistence.md#saving-in-the-shell)) |
 | `saves [on or off]` | Lists the saves, or shows or hides their screen |
 | `document <path> [on or off]` | Shows a UI document by its path in the asset tree, loaded the first time and kept for the run, or hides it ([the game UI](ui.md#the-game-ui)) |
-| `display <entity> <place> <document> <width> <height> [brightness]` | Shows a UI document on the scene entity of that id, at the place its material names a screen by, on a screen of that size in pixels, in place of the last it put there ([a screen in the world](rendering.md#a-screen-in-the-world)) |
+| `display <entity> <place> <document> <width> <height> [brightness]` | Shows a UI document on the scene entity of that id, at the place its material names a screen by, on a screen of that size in pixels, in place of the last it put there, until the scene is loaded again ([a screen in the world](rendering.md#a-screen-in-the-world)) |
 | `bind <context> <action> [bindings...]`, `unbind <context> <action>` | Rebinds an action, or says its bindings; puts it back. Either writes the settings |
 | `volume [bus] [0 to 4]` | Sets a bus's volume and saves it, or lists them |
 | `music [on or off]` | Fades the music in or out ([audio](audio.md#in-the-shell)) |

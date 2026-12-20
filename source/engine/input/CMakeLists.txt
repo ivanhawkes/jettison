@@ -5,10 +5,12 @@ jettison_add_module(input
 		include/jettison/input/Actions.h
 		include/jettison/input/InputCode.h
 		include/jettison/input/Joysticks.h
+		include/jettison/input/ShellActions.h
 	SOURCES
 		src/Actions.cpp
 		src/InputCode.cpp
 		src/Joysticks.cpp
+		src/ShellActions.cpp
 	TESTS
 		tests/InputTests.cpp
 		tests/JoystickTests.cpp

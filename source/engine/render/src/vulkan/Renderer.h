@@ -360,14 +360,14 @@ class Renderer : private GradeTables
 
 	// The next frame drawn, as the output pass leaves it, written to a PNG once the GPU has drawn it
 	// (render/Screenshot.h): kFramesInFlight frames later, or as the renderer is destroyed, so the run
-	// may end on the frame after it asks. A second request before the next frame replaces the first.
+	// may end on the frame after it asks. Every file asked for before that frame is written of it.
 	// Refused, having logged why, on a swapchain that cannot be copied from or is not of 8-bit
 	// channels.
 	void RequestScreenshot(std::filesystem::path path);
 
 	bool ScreenshotRequested() const
 	{
-		return !m_screenshotRequest.empty();
+		return !m_screenshotRequests.empty();
 	}
 
 	std::size_t ScreenshotsFailed() const
@@ -441,9 +441,9 @@ class Renderer : private GradeTables
 		bool meshletCountsPending{false};
 
 		// A screenshot: the swapchain image as this slot's frame left it, copied out to be written
-		// to its file once the slot's fence is next waited on (or as the renderer is destroyed).
+		// to its files once the slot's fence is next waited on (or as the renderer is destroyed).
 		Buffer screenshotReadback{};
-		std::filesystem::path screenshotPath;
+		std::vector<std::filesystem::path> screenshotPaths;
 		VkExtent2D screenshotExtent{0, 0};
 		bool screenshotPending{false};
 	};
@@ -1206,8 +1206,8 @@ class Renderer : private GradeTables
 	static constexpr uint32_t kNoPass = UINT32_MAX;
 	uint32_t m_screenshotPass{kNoPass};
 
-	// The file the next frame is to be written to, or empty.
-	std::filesystem::path m_screenshotRequest;
+	// The files the next frame is to be written to.
+	std::vector<std::filesystem::path> m_screenshotRequests;
 	std::size_t m_screenshotsFailed{0};
 
 	VkFormat m_depthFormat{VK_FORMAT_UNDEFINED};

@@ -115,7 +115,9 @@ buttons.
 
 ### The shell's actions
 
-Every action the shell defines, for a game that lists them or changes them:
+Every action the shell defines, for a game that lists them or changes them. They are defined by
+`Input::DefineShellActions` (`input/ShellActions.h`), which a game's suites call too, so what they
+check of their own bindings beside the shell's is checked against the shell's:
 
 | Action | Type | Default | Context | What it does |
 | --- | --- | --- | --- | --- |

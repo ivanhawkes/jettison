@@ -339,44 +339,7 @@ Application::Application(
       m_pGame{game != nullptr ? game : &m_noGame},
       m_pWorldGame{world ? std::move(world) : std::make_unique<EngineWorld>()}
 {
-	m_toggleUi = m_input.DefineAction("toggle_ui", Input::ActionType::Button);
-	m_toggleConsole = m_input.DefineAction("toggle_console", Input::ActionType::Button);
-	m_back = m_input.DefineAction("back", Input::ActionType::Button);
-	m_toggleDebugDraw = m_input.DefineAction("toggle_debug_draw", Input::ActionType::Button);
-	m_cycleDebugView = m_input.DefineAction("cycle_debug_view", Input::ActionType::Button);
-	m_cameraOrbit = m_input.DefineAction("camera_orbit", Input::ActionType::Vector);
-	m_cameraZoom = m_input.DefineAction("camera_zoom", Input::ActionType::Axis);
-	m_cameraDrag = m_input.DefineAction("camera_drag", Input::ActionType::Button);
-	m_cameraLook = m_input.DefineAction("camera_look", Input::ActionType::Vector);
-	m_cameraNext = m_input.DefineAction("camera_next", Input::ActionType::Button);
-	m_cameraWheel = m_input.DefineAction("camera_wheel", Input::ActionType::Vector);
-	m_pickAction = m_input.DefineAction("pick", Input::ActionType::Button);
-	m_toggleSaves = m_input.DefineAction("toggle_saves", Input::ActionType::Button);
-	m_quickSave = m_input.DefineAction("quicksave", Input::ActionType::Button);
-	m_quickLoad = m_input.DefineAction("quickload", Input::ActionType::Button);
-	m_input.DefineContext("shell");
-	m_input.DefineContext("console", true);
-	for (const char *context : {"shell", "console"})
-	{
-		m_input.Bind(context, m_toggleUi, {Input::Keys::F1});
-		m_input.Bind(context, m_toggleConsole, {Input::Keys::GraveAccent});
-		m_input.Bind(context, m_back, {Input::Keys::Escape});
-	}
-	m_input.Bind("shell", m_toggleDebugDraw, {Input::Keys::F2});
-	m_input.Bind("shell", m_cycleDebugView, {Input::Keys::F3});
-	using Input::Keys::Character;
-	m_input.Bind("shell", m_cameraOrbit, {Character('d'), Character('a'), 1.0f, 0.0f, 0});
-	m_input.Bind("shell", m_cameraOrbit, {Character('w'), Character('s'), 1.0f, 0.0f, 1});
-	m_input.Bind("shell", m_cameraZoom, {Character('e'), Character('q')});
-	m_input.Bind("shell", m_cameraDrag, {{Input::Device::MouseButton, 1}});
-	m_input.Bind("shell", m_cameraLook, {{Input::Device::MouseAxis, 0}, {}, 1.0f, 0.0f, 0});
-	m_input.Bind("shell", m_cameraLook, {{Input::Device::MouseAxis, 1}, {}, 1.0f, 0.0f, 1});
-	m_input.Bind("shell", m_cameraNext, {Character('c')});
-	m_input.Bind("shell", m_cameraWheel, {{Input::Device::MouseAxis, 3}});
-	m_input.Bind("shell", m_pickAction, {{Input::Device::MouseButton, 0}});
-	m_input.Bind("shell", m_toggleSaves, {Character('l')});
-	m_input.Bind("shell", m_quickSave, {Input::Keys::F5});
-	m_input.Bind("shell", m_quickLoad, {Input::Keys::F9});
+	m_actions = Input::DefineShellActions(m_input);
 	m_input.PushContext("shell");
 
 	m_console.CaptureLog();
@@ -1006,6 +969,7 @@ void Application::RegisterFrameSystems()
 		         std::chrono::duration<double>(m_frameStart - m_loopStart).count();
 		     static const Render::Overlay kNoOverlay;
 		     HoldForModels();
+		     ApplyFade();
 		     const std::vector<Render::ScreenSource> screens =
 		         m_pUi ? m_pUi->Screens() : std::vector<Render::ScreenSource>{};
 		     m_frameResized = m_pRenderer->Render(
@@ -1667,9 +1631,27 @@ void Application::RunFrameLoop()
 
 	while (!glfwWindowShouldClose(m_pRenderer->GetGLFWWindow()))
 		Tick();
+	FinishRun();
+	Shutdown();
+}
 
-	// The last frames' checks and times are in the totals once it has finished.
+
+void Application::FinishRun()
+{
+	// Steps under way beside the last frame: one that failed fails the run, as it would have the next
+	// frame.
+	PublishStep();
+
+	// The last frames' checks, times and screenshots are in the totals once it has finished.
 	m_pRenderer->Finish();
+	m_screenshotsFailed = m_pRenderer->ScreenshotsFailed();
+	if (!m_arguments.screenshotPath.empty() && !m_screenshotTaken)
+	{
+		Core::Log(
+		    Core::Severity::Error, kShell, "The run ended before the frame {} was to be of",
+		    m_arguments.screenshotPath.string());
+		++m_screenshotsFailed;
+	}
 	m_clusterChecks = m_pRenderer->GetClusterChecks();
 	m_meshletChecks = m_pRenderer->GetMeshletChecks();
 	m_passTimings = m_pRenderer->GetPassTimings();
@@ -1681,7 +1663,6 @@ void Application::RunFrameLoop()
 	m_frameHeight = m_pRenderer->FrameHeight();
 	m_uiProblems = m_pUi ? m_pUi->Problems() : 0;
 	m_audioProblems = m_pAudio ? m_pAudio->Problems() : 0;
-	Shutdown();
 }
 
 
@@ -1974,26 +1955,26 @@ void Application::PollInput()
 
 	// On the press edge, not the level: a held key is one action, not every frame's action, and
 	// the frame loop runs faster than a hand.
-	if (m_input.WasPressedThisFrame(m_toggleUi))
+	if (m_input.WasPressedThisFrame(m_actions.toggleUi))
 		m_showUI = !m_showUI;
-	if (m_input.WasPressedThisFrame(m_toggleDebugDraw))
+	if (m_input.WasPressedThisFrame(m_actions.toggleDebugDraw))
 		m_showSceneDebug = !m_showSceneDebug;
 
 	// The debug key steps through the views and, past the last, back to the shaded scene.
-	if (m_input.WasPressedThisFrame(m_cycleDebugView))
+	if (m_input.WasPressedThisFrame(m_actions.cycleDebugView))
 		m_pRenderer->SetDebugView(Render::NextDebugView(m_pRenderer->GetDebugView()));
-	if (m_input.WasPressedThisFrame(m_cameraNext))
+	if (m_input.WasPressedThisFrame(m_actions.cameraNext))
 		NextCameraTarget(m_pScene->Registry());
-	if (m_input.WasPressedThisFrame(m_quickSave))
+	if (m_input.WasPressedThisFrame(m_actions.quickSave))
 		SaveTo("quicksave");
-	if (m_input.WasPressedThisFrame(m_quickLoad))
+	if (m_input.WasPressedThisFrame(m_actions.quickLoad))
 		LoadFrom("quicksave");
-	if (m_input.WasPressedThisFrame(m_toggleSaves))
+	if (m_input.WasPressedThisFrame(m_actions.toggleSaves))
 		ShowSaves(!m_showSaves);
 	m_pGame->PollInput(m_input, *this);
 
 	// Where the scene was clicked, or where the cursor is for a key the pick is bound to.
-	if (m_input.WasPressedThisFrame(m_pickAction))
+	if (m_input.WasPressedThisFrame(m_actions.pick))
 	{
 		if (m_sceneMouse.pressedAt)
 			m_clicked = m_sceneMouse.pressedAt;
@@ -2004,7 +1985,7 @@ void Application::PollInput()
 	// Not in a run with --frame-step, whose frames are the same every run wherever the cursor rests.
 	m_hoverCursor =
 	    uiMouse || m_arguments.frameStep > 0.0 ? std::nullopt : std::optional{m_glfwInput.Cursor()};
-	if (m_input.WasPressedThisFrame(m_toggleConsole))
+	if (m_input.WasPressedThisFrame(m_actions.toggleConsole))
 	{
 		m_devTools.showConsole = !m_devTools.showConsole;
 		m_devTools.console.focusInput = m_devTools.showConsole;
@@ -2012,7 +1993,7 @@ void Application::PollInput()
 
 	// Escape closes what is open before it closes the window, so the key that dismisses a panel
 	// is not the key that ends the run.
-	if (m_input.WasPressedThisFrame(m_back))
+	if (m_input.WasPressedThisFrame(m_actions.back))
 	{
 		if (m_devTools.showConsole)
 			m_devTools.showConsole = false;
@@ -2050,6 +2031,10 @@ void Application::LoadScene()
 			m_pScene->Clear();
 		}
 	}
+	// The console's displays were the old scene's entities', which a reload reads without them.
+	for (const auto &[place, screen] : m_consoleScreens)
+		m_pUi->DestroyScreen(screen);
+	m_consoleScreens.clear();
 	PublishStep();
 	m_simStepper->Resync();
 
@@ -2072,15 +2057,15 @@ void Application::DriveCameras(entt::registry &registry, double deltaTime)
 	constexpr double kTurnRate = 1.2;
 	constexpr double kDragRate = 0.005;
 	constexpr double kZoomRate = 1.5;
-	const glm::vec2 keys = m_input.Vector(m_cameraOrbit);
+	const glm::vec2 keys = m_input.Vector(m_actions.cameraOrbit);
 	glm::dvec2 turn = glm::dvec2{keys} * kTurnRate * deltaTime;
-	if (m_input.IsPressed(m_cameraDrag))
-		turn -= glm::dvec2{m_input.Vector(m_cameraLook)} * kDragRate;
+	if (m_input.IsPressed(m_actions.cameraDrag))
+		turn -= glm::dvec2{m_input.Vector(m_actions.cameraLook)} * kDragRate;
 
 	// A notch of the wheel is an eighth nearer, or further.
 	constexpr double kWheelRatio = 0.875;
-	const double zoom = std::exp(-double{m_input.Axis(m_cameraZoom)} * kZoomRate * deltaTime) *
-	                    std::pow(kWheelRatio, double{m_input.Vector(m_cameraWheel).x});
+	const double zoom = std::exp(-double{m_input.Axis(m_actions.cameraZoom)} * kZoomRate * deltaTime) *
+	                    std::pow(kWheelRatio, double{m_input.Vector(m_actions.cameraWheel).x});
 	for (const auto [entity, orbit] : registry.view<Scene::OrbitCameraComponent>().each())
 	{
 		orbit.rig.Orbit(turn.x, turn.y);
@@ -2090,9 +2075,9 @@ void Application::DriveCameras(entt::registry &registry, double deltaTime)
 	// In the seat, a drag looks about, and letting go looks ahead again.
 	for (const auto [entity, pilot] : registry.view<Scene::PilotCameraComponent>().each())
 	{
-		if (m_input.IsPressed(m_cameraDrag))
+		if (m_input.IsPressed(m_actions.cameraDrag))
 		{
-			const glm::dvec2 look = -glm::dvec2{m_input.Vector(m_cameraLook)} * kDragRate;
+			const glm::dvec2 look = -glm::dvec2{m_input.Vector(m_actions.cameraLook)} * kDragRate;
 			pilot.cockpit.Look(look.x, look.y);
 		}
 		else
@@ -2303,6 +2288,7 @@ void Application::StopSequence()
 	m_pRenderer->SetLetterbox(0.0f);
 	m_pRenderer->SetSequenceGrade({}, 0.0f, 0.0f);
 	m_pRenderer->SetDepthOfField(0.0f, 0.0f, 0.0f);
+	m_sequenceFade = {};
 }
 
 
@@ -2323,12 +2309,19 @@ void Application::ShowSequence(entt::registry &registry)
 		m_pRenderer->SetDepthOfField(0.0f, 0.0f, 0.0f);
 	}
 
-	// A game's fade over it, a change of scene's, is set after this. The renderer keeps a fade until it
-	// is set again, so the sequence's is cleared the frame it ends, and otherwise left to the game's.
-	const float fade = player != nullptr ? player->fade : 0.0f;
-	if (fade > 0.0f || m_sequenceFaded)
-		m_pRenderer->SetFade(player != nullptr ? player->fadeColor : glm::vec3{0.0f}, fade);
-	m_sequenceFaded = fade > 0.0f;
+	m_sequenceFade = player != nullptr ? Fade{player->fadeColor, player->fade} : Fade{};
+}
+
+
+void Application::ApplyFade()
+{
+	if (m_prefetching)
+	{
+		m_pRenderer->SetFade(glm::vec3{0.0f}, 1.0f);
+		return;
+	}
+	const Fade &shown = m_sequenceFade.amount > m_gameFade.amount ? m_sequenceFade : m_gameFade;
+	m_pRenderer->SetFade(shown.colour, shown.amount);
 }
 
 
@@ -2641,10 +2634,7 @@ void Application::Shutdown() noexcept
 		m_pSavesModel = nullptr;
 		m_pUi.reset();
 		if (m_pRenderer)
-		{
 			m_pRenderer->Finish();
-			m_screenshotsFailed = m_pRenderer->ScreenshotsFailed();
-		}
 	}
 	catch (const std::exception &e)
 	{
@@ -2976,10 +2966,7 @@ entt::entity Application::ActiveCamera() const
 
 void Application::SetFade(const glm::vec3 &colour, float amount)
 {
-	m_fadeColour = colour;
-	m_fadeAmount = amount;
-	if (m_pRenderer && !m_prefetching)
-		m_pRenderer->SetFade(colour, amount);
+	m_gameFade = {colour, amount};
 }
 
 
@@ -3016,10 +3003,7 @@ void Application::HoldForModels()
 	        : std::chrono::steady_clock::now() - m_prefetchStart >
 	              std::chrono::duration<double>{kPrefetchSeconds};
 	if (!settled && !late)
-	{
-		m_pRenderer->SetFade(glm::vec3{0.0f}, 1.0f);
 		return;
-	}
 	if (!settled)
 		Core::Log(
 		    Core::Severity::Warning, kShell, "The scene is shown with models still loading, after {} s",
@@ -3031,11 +3015,6 @@ void Application::HoldForModels()
 		        std::chrono::steady_clock::now() - m_prefetchStart)
 		        .count());
 	m_prefetching = false;
-
-	// A sequence's fade this frame stays, as it would over the game's had the scene not been held
-	// (ShowSequence sets it every frame it is on).
-	if (!m_sequenceFaded)
-		m_pRenderer->SetFade(m_fadeColour, m_fadeAmount);
 }
 
 

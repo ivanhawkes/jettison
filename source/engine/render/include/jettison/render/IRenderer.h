@@ -295,6 +295,7 @@ class IRenderer
 
 	// The next frame, as the output pass leaves it with the UI over it, written to a PNG once the GPU
 	// has drawn it (render/Screenshot.h); a run that ends on the frame after asking still writes it.
+	// Every file asked for before that frame is written of it.
 	// Logged and dropped where the swapchain cannot be read back.
 	virtual void RequestScreenshot(const std::filesystem::path &path) = 0;
 
@@ -302,9 +303,9 @@ class IRenderer
 	// swapchain out of date twice draws nothing, and the request stays for the next.
 	virtual bool ScreenshotRequested() const = 0;
 
-	// The screenshots asked for that were not written, refused as they were asked for or failing as
-	// they were written: read after Finish too, which writes the last frames', so a run's verdict
-	// covers every one.
+	// The screenshots asked for that were not written: refused as they were asked for, failing as they
+	// were written, or with no frame drawn before Finish. Read after Finish too, which writes the last
+	// frames', so a run's verdict covers every one.
 	virtual std::size_t ScreenshotsFailed() const = 0;
 
 	// What the frames are drawn on, and their size in pixels.

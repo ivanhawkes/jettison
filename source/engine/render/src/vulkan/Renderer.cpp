@@ -342,6 +342,13 @@ void Renderer::Finish()
 	check_vk_result(m_pDeviceContext->WaitIdle());
 	for (std::uint32_t offset = 0; offset < kFramesInFlight; ++offset)
 		ReadSlot((m_currentFrame + offset) % kFramesInFlight);
+	for (const std::filesystem::path &path : std::exchange(m_screenshotRequests, {}))
+	{
+		Core::Log(
+		    Core::Severity::Error, kRender, "screenshot {}: no frame was drawn after it was asked for",
+		    path.string());
+		++m_screenshotsFailed;
+	}
 }
 
 
@@ -3273,7 +3280,7 @@ bool Renderer::Render(
 		    "light-indices-readback-" + slot);
 	}
 	m_pOverlay->Prepare(m_currentFrame, overlay, m_targets.extent);
-	if (!m_screenshotRequest.empty())
+	if (!m_screenshotRequests.empty())
 	{
 		const VkExtent2D extent = m_pSwapchain->GetExtents();
 		const VkDeviceSize bytes = VkDeviceSize{extent.width} * extent.height * 4;
@@ -3284,9 +3291,8 @@ bool Renderer::Render(
 			    bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Readback,
 			    "screenshot-readback-" + std::to_string(m_currentFrame));
 		}
-		frame.screenshotPath = std::move(m_screenshotRequest);
+		frame.screenshotPaths = std::exchange(m_screenshotRequests, {});
 		frame.screenshotExtent = extent;
-		m_screenshotRequest.clear();
 	}
 	{
 		ZoneScopedN("render.record");
@@ -3881,14 +3887,15 @@ void Renderer::RequestScreenshot(std::filesystem::path path)
 		++m_screenshotsFailed;
 		return;
 	}
-	m_screenshotRequest = std::move(path);
+	if (std::ranges::find(m_screenshotRequests, path) == m_screenshotRequests.end())
+		m_screenshotRequests.push_back(std::move(path));
 }
 
 
 void Renderer::RecordScreenshot(
     FrameData &frame, VkCommandBuffer commandBuffer, uint32_t imageIndex) const
 {
-	if (frame.screenshotPath.empty() || frame.screenshotPending)
+	if (frame.screenshotPaths.empty() || frame.screenshotPending)
 		return;
 	VkBufferImageCopy region{};
 	region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -3921,10 +3928,11 @@ void Renderer::SaveScreenshot(FrameData &frame)
 	shot.order = ScreenshotOrder(m_pSwapchain->GetImageFormat()).value_or(PixelOrder::Rgba);
 	shot.pixels.resize(std::size_t{shot.width} * shot.height * 4);
 	m_pDeviceContext->ReadBuffer(frame.screenshotReadback, shot.pixels.data(), shot.pixels.size());
-	if (!WriteScreenshot(frame.screenshotPath, shot))
-		++m_screenshotsFailed;
+	for (const std::filesystem::path &path : frame.screenshotPaths)
+		if (!WriteScreenshot(path, shot))
+			++m_screenshotsFailed;
 	frame.screenshotPending = false;
-	frame.screenshotPath.clear();
+	frame.screenshotPaths.clear();
 }
 
 

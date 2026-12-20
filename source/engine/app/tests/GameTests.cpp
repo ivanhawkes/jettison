@@ -94,6 +94,13 @@ struct ApplicationProbe
 	}
 
 
+	// The run's end, as the frame loop ends it.
+	static void FinishRun(Application &shell)
+	{
+		shell.FinishRun();
+	}
+
+
 	static void Judge(const Application &shell)
 	{
 		shell.JudgeRun();
@@ -222,6 +229,18 @@ struct ApplicationProbe
 	static bool SceneReady(const Application &shell)
 	{
 		return shell.SceneReady();
+	}
+
+
+	static Ui::UiSystem &UiOf(Application &shell)
+	{
+		return *shell.m_pUi;
+	}
+
+
+	static void BeginPrefetch(Application &shell)
+	{
+		shell.BeginPrefetch();
 	}
 
 
@@ -431,6 +450,8 @@ class FadeRenderer final : public Render::IRenderer
 
 	void Finish() override
 	{
+		if (failsToFinish)
+			throw std::runtime_error{"the device was lost"};
 	}
 
 
@@ -645,6 +666,7 @@ class FadeRenderer final : public Render::IRenderer
 	Render::MeshletCheckTotals meshletChecks;
 	std::string device;
 	std::size_t screenshotsFailed{0};
+	bool failsToFinish{false};
 };
 
 struct VehicleEvent
@@ -907,10 +929,45 @@ TEST_CASE("Game: a scripted run fails on a save or load refused, and on a screen
 		auto owned = std::make_unique<FadeRenderer>();
 		owned->screenshotsFailed = 1;
 		App::ApplicationProbe::SetRenderer(shell, std::move(owned));
+		App::ApplicationProbe::FinishRun(shell);
 		App::ApplicationProbe::Shutdown(shell);
 		CHECK_THROWS_WITH_AS(
 		    App::ApplicationProbe::Judge(shell), doctest::Contains("1 screenshot(s) were not written"),
 		    std::runtime_error);
+	}
+	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE("Game: a run that ends before its own screenshot, or whose renderer cannot finish, fails")
+{
+	const auto user =
+	    std::filesystem::temp_directory_path() / ("jettison-finish-tests-" + std::to_string(getpid()));
+	std::error_code error;
+	std::filesystem::remove_all(user, error);
+	{
+		App::AppArguments arguments = WindowlessArguments(user);
+		arguments.screenshotPath = user / "never.png";
+		App::Application shell{std::move(arguments), "Unshot"};
+		App::ApplicationProbe::Start(shell);
+		App::ApplicationProbe::SetRenderer(shell, std::make_unique<FadeRenderer>());
+		App::ApplicationProbe::FinishRun(shell);
+		App::ApplicationProbe::Shutdown(shell);
+		CHECK_THROWS_WITH_AS(
+		    App::ApplicationProbe::Judge(shell), doctest::Contains("1 screenshot(s) were not written"),
+		    std::runtime_error);
+	}
+	{
+		App::Application shell{WindowlessArguments(user), "Lost"};
+		App::ApplicationProbe::Start(shell);
+		auto owned = std::make_unique<FadeRenderer>();
+		owned->failsToFinish = true;
+		App::ApplicationProbe::SetRenderer(shell, std::move(owned));
+		CHECK_THROWS_WITH_AS(
+		    App::ApplicationProbe::FinishRun(shell), "the device was lost", std::runtime_error);
+
+		// The teardown after it asks again, and lets nothing out.
+		App::ApplicationProbe::Shutdown(shell);
 	}
 	std::filesystem::remove_all(user, error);
 }
@@ -1305,7 +1362,7 @@ TEST_CASE("Game: a game's frame system naming no system of the shell's fails the
 }
 
 
-TEST_CASE("Game: a sequence's fade is cleared once it is over, and left alone otherwise")
+TEST_CASE("Game: the game's fade is back once a sequence's is over, and both give way to the hold's")
 {
 	const auto user =
 	    std::filesystem::temp_directory_path() / ("jettison-fade-tests-" + std::to_string(getpid()));
@@ -1318,28 +1375,73 @@ TEST_CASE("Game: a sequence's fade is cleared once it is over, and left alone ot
 		FadeRenderer &renderer = *owned;
 		App::ApplicationProbe::SetRenderer(shell, std::move(owned));
 		entt::registry &scene = App::ApplicationProbe::SceneOf(shell).Registry();
+		const auto shown = [&shell, &renderer]
+		{
+			App::ApplicationProbe::ShowSequence(shell);
+			App::ApplicationProbe::RenderPhase(shell);
+			return renderer.fade;
+		};
 
-		// No sequence has faded: a game's fade is the game's.
-		App::ApplicationProbe::ShowSequence(shell);
-		CHECK(renderer.fade == -1.0f);
+		// Set once, and kept through every frame.
+		App::ApplicationProbe::AsShell(shell).SetFade(glm::vec3{0.0f}, 0.5f);
+		CHECK(shown() == 0.5f);
+		CHECK(shown() == 0.5f);
 
+		// A sequence's over it while it is the stronger, and the game's again as it goes.
 		const entt::entity camera = scene.create();
 		scene.emplace<Scene::SequencePlayerComponent>(camera).fade = 0.75f;
-		App::ApplicationProbe::ShowSequence(shell);
-		CHECK(renderer.fade == 0.75f);
-		scene.get<Scene::SequencePlayerComponent>(camera).fade = 0.0f;
-		App::ApplicationProbe::ShowSequence(shell);
-		CHECK(renderer.fade == 0.0f);
+		CHECK(shown() == 0.75f);
+		scene.get<Scene::SequencePlayerComponent>(camera).fade = 0.25f;
+		CHECK(shown() == 0.5f);
 
 		// Stopped while faded, as a cancelled sequence is.
-		scene.get<Scene::SequencePlayerComponent>(camera).fade = 0.5f;
-		App::ApplicationProbe::ShowSequence(shell);
+		scene.get<Scene::SequencePlayerComponent>(camera).fade = 0.75f;
+		CHECK(shown() == 0.75f);
 		scene.remove<Scene::SequencePlayerComponent>(camera);
-		App::ApplicationProbe::ShowSequence(shell);
-		CHECK(renderer.fade == 0.0f);
-		renderer.fade = -1.0f;
-		App::ApplicationProbe::ShowSequence(shell);
-		CHECK(renderer.fade == -1.0f);
+		CHECK(shown() == 0.5f);
+
+		// Behind the hold for a scene's models, and whichever is the stronger once they are in.
+		renderer.settled = false;
+		App::ApplicationProbe::BeginPrefetch(shell);
+		CHECK(shown() == 1.0f);
+		scene.emplace<Scene::SequencePlayerComponent>(camera).fade = 0.75f;
+		CHECK(shown() == 1.0f);
+		renderer.settled = true;
+		CHECK(shown() == 0.75f);
+		scene.remove<Scene::SequencePlayerComponent>(camera);
+		App::ApplicationProbe::AsShell(shell).SetFade(glm::vec3{0.0f}, 0.0f);
+		CHECK(shown() == 0.0f);
+	}
+	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE("Game: a scene's console displays go with it, their places free for the next scene's")
+{
+	const auto user =
+	    std::filesystem::temp_directory_path() / ("jettison-display-tests-" + std::to_string(getpid()));
+	std::error_code error;
+	std::filesystem::remove_all(user, error);
+	{
+		App::AppArguments arguments = WindowlessArguments(user);
+		arguments.content = JETTISON_TEST_CONTENT_DIR;
+		arguments.scenePath = std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "scene/screens.yaml";
+		App::Application shell{std::move(arguments), "Displays"};
+		App::ApplicationProbe::Start(shell);
+		App::ApplicationProbe::OpenUi(shell, std::make_unique<FadeRenderer>());
+
+		// A screen of the game's own, which a reload leaves to it.
+		Ui::UiSystem &ui = App::ApplicationProbe::UiOf(shell);
+		static_cast<void>(ui.CreateScreen(64, 64));
+		REQUIRE(ui.Screens().size() == 1);
+		for (int scene = 0; scene < 3; ++scene)
+		{
+			App::ApplicationProbe::RunLine(shell, "display text face ui/screen-text.rml 780 360");
+			App::ApplicationProbe::RunLine(shell, "display dim face ui/screen-gauges.rml 1020 360");
+			CHECK(ui.Screens().size() == 3);
+			App::ApplicationProbe::Reload(shell);
+			CHECK(ui.Screens().size() == 1);
+		}
 	}
 	std::filesystem::remove_all(user, error);
 }
@@ -1607,6 +1709,28 @@ TEST_CASE("Game: a step that fails beside the frame fails every later reach for 
 		CHECK_THROWS_WITH_AS(
 		    App::ApplicationProbe::FinishedWorld(shell), "the third step fails", std::runtime_error);
 		CHECK_THROWS_AS(App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0), std::runtime_error);
+		App::ApplicationProbe::Shutdown(shell);
+	}
+	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE("Game: a step that fails beside the last frame fails the run")
+{
+	const auto user =
+	    std::filesystem::temp_directory_path() / ("jettison-last-step-" + std::to_string(getpid()));
+	std::error_code error;
+	std::filesystem::remove_all(user, error);
+	{
+		BesideGame game{true};
+		App::Application shell{
+		    WindowlessArguments(user), "Beside", &game, std::make_unique<FailingWorld>()};
+		App::ApplicationProbe::Start(shell);
+		App::ApplicationProbe::SetRenderer(shell, std::make_unique<FadeRenderer>());
+		for (int frame = 0; frame < 3; ++frame)
+			App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
+		CHECK_THROWS_WITH_AS(
+		    App::ApplicationProbe::FinishRun(shell), "the third step fails", std::runtime_error);
 		App::ApplicationProbe::Shutdown(shell);
 	}
 	std::filesystem::remove_all(user, error);

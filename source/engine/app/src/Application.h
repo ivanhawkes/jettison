@@ -26,6 +26,7 @@
 #include <jettison/ecs/Scheduler.h>
 #include <jettison/host/Session.h>
 #include <jettison/input/Actions.h>
+#include <jettison/input/ShellActions.h>
 #include <jettison/platform/Paths.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/render/Clusters.h>
@@ -173,6 +174,11 @@ class Application final : private Shell
 	// The frame loop, and one frame of it: the scheduler's phases in order (Ecs::kTickPhases).
 	void RunFrameLoop();
 
+	// The run's end, where a failure is still the run's and not the teardown's: the steps under way
+	// beside the last frame taken in and the renderer's last frames finished, then what JudgeRun and
+	// the benchmark's report read after the teardown. Throws what either failed with.
+	void FinishRun();
+
 	// What the run did, read after its teardown: throws std::runtime_error naming a screenshot that
 	// was not written, or the headless sequence's or a check's failure, which the exit status says.
 	void JudgeRun() const;
@@ -270,12 +276,15 @@ class Application final : private Shell
 	// What the playing sequence shows over the frame: its fade and its bars.
 	void ShowSequence(entt::registry &registry);
 
+	// The frame's one fade: a full one while the scene is held for its models (HoldForModels), or else
+	// the stronger of the game's and the sequence's, so neither has to set its own again.
+	void ApplyFade();
+
 	// Begins the loaded scene's hold (HoldForModels), once there is a renderer to ask.
 	void BeginPrefetch();
 
 	// Asks for the loaded scene's models and keeps it behind a full fade until they are in, or
-	// kPrefetchSeconds have passed (of the run's frames, with --frame-step), then puts back the fade
-	// a game set.
+	// kPrefetchSeconds have passed (of the run's frames, with --frame-step).
 	void HoldForModels();
 
 	// Picking (docs/physics.md): a left click casts a ray from the camera through the cursor against
@@ -448,17 +457,20 @@ class Application final : private Shell
 	// from.
 	std::optional<Scene::SequenceSystem> m_sequences;
 
-	// Whether the last frame showed a sequence's fade, which the next clears once it is over.
-	bool m_sequenceFaded{false};
-
-	// A scene loaded and its model files not all settled yet (SceneReady), since when, and the fade a
-	// game or sequence set, put back once they are.
+	// A scene loaded and its model files not all settled yet (SceneReady), and since when.
 	bool m_prefetching{false};
 	std::chrono::steady_clock::time_point m_prefetchStart{};
 	// The holds asked for since the hold began, a frame's each but the first, the load's.
 	std::uint64_t m_prefetchFrames{0};
-	glm::vec3 m_fadeColour{0.0f};
-	float m_fadeAmount{0.0f};
+
+	// The fades asked for, which ApplyFade shows one of.
+	struct Fade
+	{
+		glm::vec3 colour{0.0f};
+		float amount{0.0f};
+	};
+	Fade m_gameFade;
+	Fade m_sequenceFade;
 
 	// The frame delta for animation. Ticked once when the loop starts, so the first frame does not
 	// include the time start-up took.
@@ -576,34 +588,7 @@ class Application final : private Shell
 	// console is open its opaque context is on top, binding the same three, so nothing below sees
 	// the keys typed into it.
 	Input::InputSystem m_input;
-	Input::ActionId m_toggleUi;
-	Input::ActionId m_toggleConsole;
-	Input::ActionId m_back;
-	Input::ActionId m_toggleDebugDraw;
-
-	// F3: the next debug view (Render::NextDebugView).
-	Input::ActionId m_cycleDebugView;
-
-	// The orbit camera: W, A, S and D turn it, Q and E zoom, the right mouse button drags it, and C
-	// moves it to the next target.
-	Input::ActionId m_cameraOrbit;
-	Input::ActionId m_cameraZoom;
-	Input::ActionId m_cameraDrag;
-	Input::ActionId m_cameraLook;
-	Input::ActionId m_cameraNext;
-
-	// The wheel zooms the orbit camera too, a step a notch.
-	Input::ActionId m_cameraWheel;
-
-	// L: the saved games, shown and hidden.
-	Input::ActionId m_toggleSaves;
-
-	// F5 saves to "quicksave", and F9 loads it.
-	Input::ActionId m_quickSave;
-	Input::ActionId m_quickLoad;
-
-	// The left mouse button: pick what is under the cursor.
-	Input::ActionId m_pickAction;
+	Input::ShellActions m_actions;
 	GlfwInput m_glfwInput;
 
 	// The keys down the game UI is not given (GivenToUi).
@@ -662,14 +647,15 @@ class Application final : private Shell
 	// The documents the console's document command has loaded, by path, kept open for the run.
 	std::map<std::string, Ui::DocumentHandle, std::less<>> m_consoleDocuments;
 
-	// The screens its display command has made, by the entity's id and the place, until the next there.
+	// The screens its display command has made, by the entity's id and the place, until the next there
+	// or the scene goes.
 	std::map<std::pair<std::string, std::string>, Scene::ScreenHandle> m_consoleScreens;
 	SavesScreen m_savesScreen;
 
 	// The warnings and errors RmlUi logged over the run, which the headless run holds at none.
 	std::size_t m_uiProblems{0};
 
-	// The screenshots asked for that the renderer did not write, read as it is destroyed.
+	// The screenshots asked for that were not written, the run's own among them (FinishRun).
 	std::size_t m_screenshotsFailed{0};
 
 	// The frame's size the UI was last given, in pixels.

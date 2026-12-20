@@ -975,8 +975,8 @@ the library materials those bind with their textures ([the material library](#th
 has loaded or failed and every mesh shown is posed by its rig, which a model file's mesh is drawn
 after, `App::kPrefetchSeconds` (5 s; with `--frame-step`, 5 s of the run's own frames) at most, so the first frame shown draws complete. The first scene
 is held from the frame the renderer is made, which is after it loads, and is not ready
-(`Shell::SceneReady`) from its load, the game's `SceneLoaded` included. A sequence's fade on the frame
-the hold ends stays over the game's. Past the wait, the scene is shown as it stands and the wait is logged. A game can wait on the same
+(`Shell::SceneReady`) from its load, the game's `SceneLoaded` included. Under the hold the frame shows the stronger of the game's fade and a playing
+sequence's (`Application::ApplyFade`), each kept as it was asked for. Past the wait, the scene is shown as it stands and the wait is logged. A game can wait on the same
 (`Shell::SceneReady`), holding its own effect over a change of scene.
 
 #### Fading in what loads late

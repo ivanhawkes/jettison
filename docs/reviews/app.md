@@ -10,6 +10,8 @@ with a requested image missing.
 
 ### 6. [bug] [medium] An accepted screenshot request can disappear before the frame is drawn
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/app/src/Application.cpp:574,1660-1667,1737-1748` (the console command,
   `RunFrameLoop` and `Tick`), and `source/engine/render/src/vulkan/Renderer.cpp:341-348,3254-3267,3848-3860`
   (`Finish`, `Render` and `RequestScreenshot`).
@@ -29,6 +31,8 @@ with a requested image missing.
 
 ### 7. [resilience] [medium] A failure on the last frame can still give the run a successful exit
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/app/src/Application.cpp:1081-1094,1666-1681,2602-2617,2634-2651`
   (`Run`, `RunFrameLoop` and `Shutdown`), and `source/engine/app/src/RenderApplication.cpp:27-41`.
 - **Now:** Closing the window can leave the last simulation step running beside the frame. The first
@@ -45,6 +49,8 @@ with a requested image missing.
 - **Effort:** small, in app completion and two windowless regression cases.
 
 ### 8. [bug] [medium] Reloading a scene strands its console displays
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/app/src/Application.cpp:2024-2055,2135-2166` (`LoadScene`, `ReloadScene`
   and `SetDisplay`), `source/engine/app/src/Application.h:664-665` (`m_consoleScreens`),
@@ -64,6 +70,8 @@ with a requested image missing.
 
 ### 9. [bug] [medium] Ending a sequence clears a fade the game still owns
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/app/src/Application.cpp:2300-2322,2968-2974,2998-3029`
   (`ShowSequence`, `SetFade` and `HoldForModels`), and
   `source/engine/app/include/jettison/app/Game.h:145-147` (`Shell::SetFade`).
@@ -82,6 +90,8 @@ with a requested image missing.
 - **Effort:** small, in the shell's presentation phase and fade tests.
 
 ### 10. [dry] [medium] Manifest tests a hand-written copy of the shell's bindings
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/app/src/Application.cpp:342-380` (action registration),
   `../manifest/source/apps/client/tests/ShellActions.h:10-38` (`DefineShellActions`),

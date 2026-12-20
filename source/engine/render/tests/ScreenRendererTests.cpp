@@ -413,6 +413,31 @@ TEST_CASE("Frames: the last frames' checks are counted as the renderer finishes,
 }
 
 
+TEST_CASE("Screenshots: every file asked for is of the next frame, and one with no frame has failed")
+{
+	Stage stage;
+	if (!stage.pRenderer)
+		return;
+	const std::filesystem::path first = stage.Path("first.png");
+	const std::filesystem::path second = stage.Path("second.png");
+	stage.pRenderer->RequestScreenshot(first);
+	stage.pRenderer->RequestScreenshot(second);
+	stage.Frame();
+	CHECK_FALSE(stage.pRenderer->ScreenshotRequested());
+	stage.pRenderer->Finish();
+	REQUIRE(std::filesystem::exists(first));
+	REQUIRE(std::filesystem::exists(second));
+	CHECK(Core::ReadFile(first) == Core::ReadFile(second));
+	CHECK(stage.pRenderer->ScreenshotsFailed() == 0);
+
+	stage.pRenderer->RequestScreenshot(stage.Path("never.png"));
+	stage.pRenderer->Finish();
+	CHECK(stage.pRenderer->ScreenshotsFailed() == 1);
+	stage.pRenderer->Finish();
+	CHECK(stage.pRenderer->ScreenshotsFailed() == 1);
+}
+
+
 TEST_CASE("Lights: more than the index list has room for light a surface as their sum does")
 {
 	Stage stage;
