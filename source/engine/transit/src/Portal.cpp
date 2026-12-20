@@ -91,6 +91,13 @@ Portals &Portals::Attach(Sim::SimWorld &world, const Physics::PhysicsWorld &phys
 			    if (std::optional<std::string> missing =
 			            portals->Missing(entity, portal.to, portal.exit, simSeconds))
 				    return missing;
+			    // Physics holds no body for it to check until it comes out, and needs its shape then.
+			    if (const auto *body = loaded.try_get<const Physics::Body>(entity);
+			        body && !portals->m_physics.HasShape(body->shape))
+				    return std::format(
+				        "Transit: {} is in a portal in a body of shape '{}', which physics does not "
+				        "have",
+				        Sim::Describe(entity), body->shape);
 		    }
 		    return std::nullopt;
 	    });

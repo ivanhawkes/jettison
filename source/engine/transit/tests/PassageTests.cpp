@@ -190,6 +190,8 @@ TEST_CASE("Passage: a train on a moving ferry, fast-forwarded and loaded, arrive
 	const std::uint64_t end = arrival + 60;
 	int calls = 0;
 	std::vector<std::byte> midway;
+	std::uint64_t underwayHash = 0;
+	std::uint64_t arrivedHash = 0;
 	while (forwarded.world.Clock().Step() < end)
 	{
 		forwarded.world.FastForward(end);
@@ -198,10 +200,20 @@ TEST_CASE("Passage: a train on a moving ferry, fast-forwarded and loaded, arrive
 		{
 			stepped.world.Step();
 			if (stepped.world.Clock().Step() == arrival / 2)
+			{
 				midway = stepped.world.Save();
+				underwayHash = stepped.world.StateHash();
+			}
+			if (stepped.world.Clock().Step() == arrival)
+				arrivedHash = stepped.world.StateHash();
 		}
 		REQUIRE(forwarded.world.Save() == stepped.world.Save());
 	}
+
+	// Recorded from a Debug build and checked by the Release suite too: a change here is a change to
+	// where a passage has its traveller or to the save layout, and either is a decision, not drift.
+	CHECK(underwayHash == 0x62f6c51aaf20cc72ull);
+	CHECK(arrivedHash == 0x552a59c51b955529ull);
 
 	// The passage's 1,800 steps in a handful of calls, and each of the 60 after it run.
 	MESSAGE("The train's passage and a second on in " << calls << " calls");
@@ -233,6 +245,64 @@ TEST_CASE("Passage: a train on a moving ferry, fast-forwarded and loaded, arrive
 	    Test::Contains(
 	        Test::Refusal<Serialise::FormatError>([&] { uncarried.Load(midway); }), "ferry"));
 	CHECK(uncarried.Save() == before);
+}
+
+
+TEST_CASE("Passage: a save on its way in a body of a shape the world does not have is refused")
+{
+	Physics::ShapeDefinition van;
+	van.halfExtents = {1.5f, 2.0f, 3.0f};
+	Fixture fixture;
+	fixture.physics.DefineShape("van", van);
+	const entt::entity car = fixture.Car(kHarbour, {}, Physics::BodyKind::Dynamic);
+	fixture.world.Registry().get<Physics::Body>(car).shape = "van";
+	fixture.world.Step();
+	fixture.passages.Begin(
+	    fixture.world, car, Fixture::Way({{0.0, 0.0, 0.0}, {0.0, 10.0, 0.0}}), 3 * kStep);
+	fixture.world.Step();
+	const std::vector<std::byte> underway = fixture.world.Save();
+
+	// Refused as it loads, the world as it was, and not as it arrives with physics already run.
+	Fixture vanless;
+	const std::vector<std::byte> before = vanless.world.Save();
+	const std::string refused =
+	    Test::Refusal<Serialise::FormatError>([&] { vanless.world.Load(underway); });
+	CHECK(Test::Contains(refused, "'van'"));
+	CHECK(Test::Contains(refused, Sim::Describe(car)));
+	CHECK(vanless.world.Save() == before);
+
+	// A world with the shape loads it, and it arrives.
+	Fixture vans;
+	vans.physics.DefineShape("van", van);
+	vans.world.Load(underway);
+	for (int step = 0; step < 4; ++step)
+		vans.world.Step();
+	CHECK_FALSE(vans.world.Registry().all_of<Transit::Passage>(car));
+}
+
+
+TEST_CASE("Path: Facing turns -z along any direction, a unit turn however near it is to y")
+{
+	// Each pole, a direction off one by a hair either side of where Facing takes x as up instead, and
+	// one that is off it by a little more than glm::quatLookAtRH normalises its right side for.
+	const std::vector<glm::dvec3> directions{
+	    {0.0, 1.0, 0.0},
+	    {0.0, -1.0, 0.0},
+	    glm::normalize(glm::dvec3{0.0, 1.0, 0.0099}),
+	    glm::normalize(glm::dvec3{0.0, 1.0, 0.0101}),
+	    glm::normalize(glm::dvec3{0.0099, -1.0, 0.0}),
+	    glm::normalize(glm::dvec3{0.0, 500.0, -1.0}),
+	    glm::normalize(glm::dvec3{1.0, 2.0, 2.0}),
+	    {0.0, 0.0, -1.0}};
+	for (const glm::dvec3 &direction : directions)
+	{
+		CAPTURE(direction.x);
+		CAPTURE(direction.y);
+		CAPTURE(direction.z);
+		const glm::dquat facing = Transit::Facing(direction);
+		CHECK(glm::length(facing) == doctest::Approx(1.0).epsilon(1e-12));
+		CHECK(glm::distance(facing * glm::dvec3{0.0, 0.0, -1.0}, direction) < 1e-9);
+	}
 }
 
 

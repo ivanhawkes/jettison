@@ -386,7 +386,8 @@ fixture.portals.Enter(fixture.world, car, "street", kHarbour, "gangway", 2.0);
 ### A car park and a toll booth
 
 From `source/engine/transit/tests/SlotTests.cpp`. The game registers `Transit::Slot` and
-`Transit::Claim` itself and asks for a slot like this:
+`Transit::Claim` itself and asks for a slot like this, an entity claiming one at a time (`Hold` and `Wait`
+throw for one with a claim already: it gives that up first):
 
 ```cpp
 void Ask(entt::entity car, entt::entity slot)

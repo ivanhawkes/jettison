@@ -22,7 +22,8 @@ namespace Jettison::Transit
 // minute's passage of 10^11 m.
 double Eased(double share);
 
-// Facing along a direction of unit length, up the y axis, or the x axis for a direction along y.
+// Facing along a direction of unit length, up the y axis, or the x axis for one within about half a
+// degree of y.
 glm::dquat Facing(const glm::dvec3 &ahead);
 
 // How long the way is: the sum of its legs.

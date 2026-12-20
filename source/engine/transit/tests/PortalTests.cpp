@@ -216,6 +216,36 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Portal: a save in a portal in a body of a shape the world does not have is refused")
+{
+	Physics::ShapeDefinition van;
+	van.halfExtents = {1.5f, 2.0f, 3.0f};
+	Fixture fixture;
+	fixture.physics.DefineShape("van", van);
+	const entt::entity car = fixture.Car({0.0, 0.0, 0.0}, Physics::BodyKind::Dynamic);
+	fixture.world.Registry().get<Physics::Body>(car).shape = "van";
+	fixture.world.Step();
+	fixture.portals.Enter(fixture.world, car, "street", kHarbour, "gangway", 2.0);
+	fixture.world.Step();
+	const std::vector<std::byte> underway = fixture.world.Save();
+
+	Fixture vanless;
+	const std::vector<std::byte> before = vanless.world.Save();
+	const std::string refused =
+	    Test::Refusal<Serialise::FormatError>([&] { vanless.world.Load(underway); });
+	CHECK(Test::Contains(refused, "'van'"));
+	CHECK(Test::Contains(refused, Sim::Describe(car)));
+	CHECK(vanless.world.Save() == before);
+
+	Fixture vans;
+	vans.physics.DefineShape("van", van);
+	vans.world.Load(underway);
+	while (vans.world.Registry().all_of<Transit::InPortal>(car))
+		vans.world.Step();
+	CHECK(vans.world.Registry().get<Sim::InFrame>(car).frame == kHarbour);
+}
+
+
 TEST_CASE(
     "Portal: a traveller on a passage takes no portal, and one in a portal sets out on no passage")
 {

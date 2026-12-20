@@ -4,15 +4,18 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <format>
 #include <initializer_list>
 #include <limits>
 #include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include <jettison/physics/Components.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/sim/SimWorld.h>
+#include <jettison/sim/Snapshot.h>
 
 namespace Jettison::Transit
 {
@@ -52,10 +55,22 @@ inline bool Free(const Slot &slot)
 	return slot.holder == entt::null && slot.queue.empty();
 }
 
-// Gives the slot to the entity until the step its hold lapses at, its claim held.
+// Throws std::invalid_argument for an entity with a claim already: an entity holds or waits for one
+// slot at a time, and gives its claim up (GiveUp) before it asks for another.
+template <typename Held> void RequireUnclaimed(const entt::registry &registry, entt::entity entity)
+{
+	if (registry.all_of<Held>(entity))
+		throw std::invalid_argument{
+		    std::format("Transit: {} has a slot's claim already", Sim::Describe(entity))};
+}
+
+
+// Gives the slot to the entity until the step its hold lapses at, its claim held. Throws, having
+// changed nothing, for an entity with a claim already (RequireUnclaimed).
 template <typename Kept, typename Held>
 void Hold(entt::registry &registry, entt::entity slot, entt::entity entity, std::uint64_t lapses)
 {
+	RequireUnclaimed<Held>(registry, entity);
 	Kept &state = registry.get<Kept>(slot);
 	state.holder = entity;
 	state.lapses = lapses;
@@ -66,9 +81,11 @@ void Hold(entt::registry &registry, entt::entity slot, entt::entity entity, std:
 }
 
 // Puts the entity at the back of the slot's queue, its claim waiting. Returns its place, from 1.
+// Throws, having changed nothing, for an entity with a claim already (RequireUnclaimed).
 template <typename Kept, typename Held>
 std::uint32_t Wait(entt::registry &registry, entt::entity slot, entt::entity entity)
 {
+	RequireUnclaimed<Held>(registry, entity);
 	Kept &state = registry.get<Kept>(slot);
 	state.queue.push_back(entity);
 	Held claim;

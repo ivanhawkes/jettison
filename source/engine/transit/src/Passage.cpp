@@ -152,10 +152,18 @@ Passages &Passages::Attach(Sim::SimWorld &world, const Physics::PhysicsWorld &ph
 	    [passages](const entt::registry &loaded, double simSeconds) -> std::optional<std::string>
 	    {
 		    for (const entt::entity entity : Sim::InEntityOrder<Passage>(loaded))
+		    {
+			    const Passage &passage = loaded.get<const Passage>(entity);
 			    if (std::optional<std::string> missing = passages->Missing(
-			            entity, loaded.get<const Sim::InFrame>(entity).frame,
-			            loaded.get<const Passage>(entity), simSeconds))
+			            entity, loaded.get<const Sim::InFrame>(entity).frame, passage, simSeconds))
 				    return missing;
+			    // Physics holds no body for it to check until it arrives, and needs its shape then.
+			    if (!passages->m_physics.HasShape(passage.body.shape))
+				    return std::format(
+				        "Transit: {} is on a passage in a body of shape '{}', which physics does not "
+				        "have",
+				        Sim::Describe(entity), passage.body.shape);
+		    }
 		    return std::nullopt;
 	    });
 	return *passages;

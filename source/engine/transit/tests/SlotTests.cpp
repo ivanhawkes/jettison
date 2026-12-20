@@ -8,6 +8,7 @@
 #include <jettison/sim/Order.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
+#include <jettison/test/Checks.h>
 #include <jettison/time/FixedStep.h>
 #include <jettison/transit/Path.h>
 #include <jettison/transit/Portal.h>
@@ -18,6 +19,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <format>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -344,6 +346,47 @@ TEST_CASE("Slot: a bay's solid kerb sends its holder nowhere, and a slot of no s
 	    fixture.happened == std::vector<std::string>{std::format(
 	                            "holds {} {}", entt::to_integral(parked), entt::to_integral(bay))});
 	CHECK(Transit::Free(registry.get<Transit::Slot>(booth)));
+}
+
+
+TEST_CASE("Slot: an entity claims one slot at a time, and gives its claim up to claim another")
+{
+	entt::registry registry;
+	const entt::entity bay = registry.create();
+	const entt::entity other = registry.create();
+	registry.emplace<Transit::Slot>(bay);
+	registry.emplace<Transit::Slot>(other);
+	const entt::entity parked = registry.create();
+	const entt::entity car = registry.create();
+	const entt::entity behind = registry.create();
+	Transit::Hold<Transit::Slot, Transit::Claim>(registry, bay, parked, 30);
+	Transit::Wait<Transit::Slot, Transit::Claim>(registry, bay, car);
+	Transit::Wait<Transit::Slot, Transit::Claim>(registry, bay, behind);
+
+	// Waiting for the bay, it neither holds nor waits for another, nor waits twice for the same.
+	const std::string refused = Test::Refusal<std::invalid_argument>(
+	    [&] { Transit::Hold<Transit::Slot, Transit::Claim>(registry, other, car, 30); });
+	CHECK(Test::Contains(refused, Sim::Describe(car)));
+	CHECK_THROWS_AS(
+	    (Transit::Wait<Transit::Slot, Transit::Claim>(registry, other, car)), std::invalid_argument);
+	CHECK_THROWS_AS(
+	    (Transit::Wait<Transit::Slot, Transit::Claim>(registry, bay, car)), std::invalid_argument);
+	CHECK(Transit::Free(registry.get<Transit::Slot>(other)));
+	CHECK(registry.get<Transit::Slot>(bay).queue == std::vector<entt::entity>{car, behind});
+	CHECK(registry.get<Transit::Claim>(car) == Transit::Claim{bay, false});
+
+	// Its claim given up, it holds the other; the bay, freed, is offered to the one behind, which
+	// declines it, and stays free.
+	Transit::GiveUp<Transit::Slot, Transit::Claim>(registry, car);
+	Transit::Hold<Transit::Slot, Transit::Claim>(registry, other, car, 30);
+	Transit::GiveUp<Transit::Slot, Transit::Claim>(registry, parked);
+	std::vector<entt::entity> offered;
+	Transit::Serve<Transit::Slot, Transit::Claim>(
+	    registry, bay, [&](entt::entity offeredTo) { offered.push_back(offeredTo); });
+	CHECK(offered == std::vector<entt::entity>{behind});
+	CHECK(Transit::Free(registry.get<Transit::Slot>(bay)));
+	CHECK(registry.get<Transit::Slot>(other).holder == car);
+	CHECK(registry.get<Transit::Claim>(car) == Transit::Claim{other, true});
 }
 
 

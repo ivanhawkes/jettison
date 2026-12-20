@@ -3,14 +3,14 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
-#include <cmath>
 
 namespace Jettison::Transit
 {
 namespace
 {
-// How near the y axis a direction is for Facing to take x as its up.
-constexpr double kAlongUp = 0.999999;
+// How near the y axis a direction is for Facing to take x as its up, as the square of its part off
+// the axis: well above the 0.00001 under which glm::quatLookAtRH stops normalising its right side.
+constexpr double kOffUp = 0.0001;
 } // namespace
 
 
@@ -25,8 +25,9 @@ double Eased(double share)
 
 glm::dquat Facing(const glm::dvec3 &ahead)
 {
-	const glm::dvec3 up =
-	    std::abs(ahead.y) > kAlongUp ? glm::dvec3{1.0, 0.0, 0.0} : glm::dvec3{0.0, 1.0, 0.0};
+	const glm::dvec3 up = (ahead.x * ahead.x) + (ahead.z * ahead.z) < kOffUp
+	                          ? glm::dvec3{1.0, 0.0, 0.0}
+	                          : glm::dvec3{0.0, 1.0, 0.0};
 	return glm::quatLookAtRH(ahead, up);
 }
 
