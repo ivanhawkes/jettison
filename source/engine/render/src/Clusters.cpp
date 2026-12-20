@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <vector>
 
 #include <jettison/scene/Components.h>
@@ -21,6 +22,7 @@ static_assert(Glsl::kClusterTilesY == kClusterTilesY);
 static_assert(Glsl::kClusterSlices == kClusterSlices);
 static_assert(Glsl::kClusterCount == kClusterCount);
 static_assert(Glsl::kClusterGroupSize == kClusterGroupSize);
+static_assert(Glsl::kClusterAllLights == kClusterAllLights);
 
 namespace
 {
@@ -29,6 +31,9 @@ namespace
 // a few millionths of a slice's depth; ten times that leaves room for the transforms around them.
 constexpr float kRelativeTolerance = 1.0e-5f;
 constexpr float kAbsoluteTolerance = 1.0e-4f;
+
+// The space between floats just under one, where a narrow cone's cosines are.
+constexpr float kCosineStep = std::numeric_limits<float>::epsilon() / 2.0f;
 
 
 std::string DescribeCluster(std::uint32_t cluster)
@@ -108,8 +113,7 @@ float RangeAttenuation(float distanceSquared, float range)
 
 float SpotAttenuation(const GpuLight &light, const glm::vec3 &lightToSurface)
 {
-	return Glsl::SpotAttenuation(
-	    glm::vec3{light.directionType}, lightToSurface, light.cone.x, light.cone.y);
+	return Glsl::SpotAttenuation(glm::vec3{light.directionType}, lightToSurface, light.cone);
 }
 
 
@@ -122,13 +126,15 @@ GpuLight PackLight(
 	if (light.type != Scene::LightType::Spot)
 		return packed;
 
-	// KHR_lights_punctual's form of the cone's falloff: a scale and offset on the cosine, so the
-	// fragment does one multiply-add rather than two cosines.
-	const float cosInner = std::cos(light.innerConeAngle);
+	// KHR_lights_punctual's falloff, on the cosine past the outer angle's: taken before it is scaled,
+	// as a narrow cone's scale on the whole cosine leaves no digits of the difference. Angles whose
+	// cosines round to one are a hard edge, full at that cosine and dark a rounding short of it.
 	const float cosOuter = std::cos(light.outerConeAngle);
-	const float scale = 1.0f / std::max(0.001f, cosInner - cosOuter);
+	const float falloff = std::cos(light.innerConeAngle) - cosOuter;
 	packed.directionType = glm::vec4{direction, Glsl::kLightSpot};
-	packed.cone = glm::vec4{scale, -cosOuter * scale, cosOuter, std::sin(light.outerConeAngle)};
+	packed.cone = glm::vec4{
+	    1.0f / (falloff > 0.0f ? falloff : kCosineStep), falloff > 0.0f ? 0.0f : 1.0f, cosOuter,
+	    std::sin(light.outerConeAngle)};
 	return packed;
 }
 
@@ -144,25 +150,36 @@ ClusterCheck CheckClusterAssignment(
 		return check;
 	}
 
-	// The clusters that reserved last lost their lights, in an order the atomic adds chose, so a
-	// cluster's list says nothing about the reference past this point.
+	// Which clusters found no room is the order the atomic adds chose: each shades with every light, so
+	// has none listed to compare.
 	check.overflowed = reserved > indices.size();
 
 	std::vector<std::uint8_t> listed(lights.size());
 	for (std::uint32_t cluster = 0; cluster < kClusterCount; ++cluster)
 	{
 		const glm::uvec2 entry = grid[cluster];
+		if (entry.y == kClusterAllLights)
+		{
+			++check.litClusters;
+			check.mostLights = static_cast<std::uint32_t>(lights.size());
+			if (!check.overflowed && check.mismatch.empty())
+				check.mismatch = std::format(
+				    "{} shades with every light, though the index list had room",
+				    DescribeCluster(cluster));
+			continue;
+		}
 		check.entries += entry.y;
 		check.mostLights = std::max(check.mostLights, entry.y);
 		if (entry.y != 0)
 			++check.litClusters;
-		if (check.overflowed || !check.mismatch.empty())
+		if (!check.mismatch.empty())
 			continue;
-		if (entry.x > reserved || entry.y > reserved - entry.x)
+		const std::size_t held = std::min<std::size_t>(reserved, indices.size());
+		if (entry.x > held || entry.y > held - entry.x)
 		{
 			check.mismatch = std::format(
 			    "{} lists entries {} to {}, past the {} reserved", DescribeCluster(cluster), entry.x,
-			    entry.x + entry.y, reserved);
+			    entry.x + entry.y, held);
 			continue;
 		}
 

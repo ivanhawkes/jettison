@@ -5,8 +5,10 @@
 #include <exception>
 #include <format>
 #include <memory>
+#include <numeric>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
@@ -58,7 +60,7 @@ void DecodeBaseColors(Model &model, TranscodeTarget target, std::string_view pat
 			    "model '{}' primitive {} draws white: its base colour image was refused: {}", path,
 			    index, error.what());
 		}
-		primitive.baseColorImageData = {};
+		std::vector<std::byte>{}.swap(primitive.baseColorImageData);
 	}
 }
 } // namespace
@@ -390,11 +392,18 @@ std::uint32_t ModelCache::RetiredSlots() const
 
 void ModelCache::Stream(double now, float fadeSeconds)
 {
-	// One idle model a frame while the view wants pages the pool has no room for: its slots are free
-	// once the frames in flight are done with them.
+	// One idle model a frame while the view wants pages the pool has no room for, or a model waits for
+	// its pinned ones: its slots are free once the frames in flight are done with them.
 	if (!m_pStreamer)
 		return;
-	if (m_pStreamer->Full())
+	const bool lacksRoom = std::ranges::any_of(
+	    m_waiting,
+	    [this](const Model *pModel)
+	    {
+		    return m_pStreamer->UsedSlots() - RetiredSlots() + pModel->PinnedPages() >
+		           m_pStreamer->SlotCount();
+	    });
+	if (m_pStreamer->Full() || lacksRoom)
 		EvictIdle();
 	m_pStreamer->Stream(now, fadeSeconds);
 }
@@ -452,6 +461,7 @@ void ModelCache::WantLevels(const Model &model, std::uint32_t levels)
 void ModelCache::LoadLevels(std::uint64_t otherBytes)
 {
 	while (FixedBytes() + otherBytes > m_budget && EvictIdle()) {}
+	std::erase_if(m_levelsHeld, [this](const auto &held) { return held.second <= m_frame; });
 	std::vector<Model *> models;
 	std::vector<LevelUse> uses;
 	std::uint64_t used = otherBytes;
@@ -467,6 +477,7 @@ void ModelCache::LoadLevels(std::uint64_t otherBytes)
 		    if (model.LevelBytes().size() <= 1)
 			    return;
 		    LevelUse use = m_levelUse[&model];
+		    use.fixed = m_levelsHeld.contains(&model);
 		    use.bytes = model.LevelBytes();
 		    use.loaded = model.LevelsLoaded();
 		    models.push_back(&model);
@@ -474,12 +485,21 @@ void ModelCache::LoadLevels(std::uint64_t otherBytes)
 	    });
 	const LevelPlan plan = PlanLevels(uses, m_budget, used, m_wantFrame);
 	m_wantFrame = m_frame;
-	m_levelsBusy = plan.busy;
-	for (std::size_t index = 0; index < models.size(); ++index)
+	m_levelsBusy = false;
+
+	// The levels given up first: where one model keeps its own after all, the room planned from it is
+	// not there, and the rest wait for the next frame's plan.
+	std::vector<std::size_t> changes(models.size());
+	std::iota(changes.begin(), changes.end(), std::size_t{0});
+	const auto shrinks = [&](std::size_t index)
+	{ return plan.loaded[index] < models[index]->LevelsLoaded(); };
+	std::ranges::stable_partition(changes, shrinks);
+	for (const std::size_t index : changes)
 	{
 		Model &model = *models[index];
 		if (plan.loaded[index] == model.LevelsLoaded())
 			continue;
+		const bool shrinking = shrinks(index);
 		const std::uint64_t before = model.LevelBytes()[model.LevelsLoaded() - 1];
 		Retired retired{m_frame};
 		try
@@ -490,12 +510,18 @@ void ModelCache::LoadLevels(std::uint64_t otherBytes)
 		}
 		catch (const std::exception &error)
 		{
-			// It keeps the levels it had, which the next frame may ask for again.
+			// It keeps the levels it had, and is not asked to change them again for a while: a run
+			// that waits for the levels to settle would wait as long as the device has no room.
+			m_levelsHeld[&model] = m_frame + kModelIdleFrames;
 			Core::Log(
 			    Core::Severity::Warning, kRender, "model {} keeps {} levels: {}", model.Name(),
 			    model.LevelsLoaded(), error.what());
-			continue;
+			if (!shrinking)
+				continue;
+			m_levelsBusy = true;
+			break;
 		}
+		m_levelsBusy = m_levelsBusy || !shrinking;
 		m_retired.push_back(std::move(retired));
 		used = used - before + model.LevelBytes()[model.LevelsLoaded() - 1];
 	}
@@ -547,6 +573,7 @@ void ModelCache::Retire(ModelSet &models)
 		// this one is gone, so they go with it, now.
 		m_materials.Forget(*pModel);
 		m_levelUse.erase(pModel.get());
+		m_levelsHeld.erase(pModel.get());
 		std::erase(m_waiting, pModel.get());
 		Retired retired{m_frame};
 		std::uint64_t stream = 0;

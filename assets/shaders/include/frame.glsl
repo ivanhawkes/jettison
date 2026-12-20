@@ -58,8 +58,8 @@ struct Light
 	vec4 colorIntensity;
 	// xyz: the way a spot points, unit length, w: kLightPoint or kLightSpot (clusters.glsl).
 	vec4 directionType;
-	// x, y: the spot's angular falloff as a scale and offset on the cosine (SpotAttenuation), 0 and 1
-	// for a point light; z, w: the outer cone angle's cosine and sine, for culling.
+	// x, y: the spot's angular falloff as a scale and offset on the cosine past the outer angle's
+	// (SpotAttenuation), 0 and 1 for a point light; z, w: the outer cone angle's cosine and sine.
 	vec4 cone;
 };
 

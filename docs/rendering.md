@@ -236,7 +236,9 @@ The assignment runs one compute invocation per cluster. It tests each light's sp
 cone, against the cluster's bounds, and writes an offset and a count per cluster into one global
 light index list. The list's first word is its allocator, from which each cluster reserves its share
 with one atomic add. The list holds 32 entries per cluster on average
-(`kRendererLightIndicesPerCluster`): a budget for the frame, not a cap on any one cluster.
+(`kRendererLightIndicesPerCluster`): a budget for the frame, not a cap on any one cluster. A cluster
+whose share no longer fits is marked instead (`kClusterAllLights`) and shades with every light of the
+frame, so a frame past the budget costs more and looks the same; the cluster check still fails it.
 
 The rules the grid sets:
 
@@ -538,7 +540,9 @@ material that failed on a stage or a descriptor resolves again once the program 
 stages or its descriptor changes, even where no pipeline or program of it had been made, so a repaired
 shader draws without the material changing. A bake's program is seen through what it bakes: the
 split sum's or skin's lookup table rebuilt is baked again at once, and the sky capture or a prefilter
-rebuilt makes the next frame bake the cubes, whatever has moved (`Environment::ProgramsRebuilt`). The dev tools' own shader (`imgui.frag`) is not read again.
+rebuilt makes the next frame bake the cubes, whatever has moved (`Environment::ProgramsRebuilt`). The
+clusters' bounds are computed again, and the world's screens drawn again, when a program they are made
+with is. The dev tools' own shader (`imgui.frag`) is not read again.
 
 `MaterialCache` loads materials and their textures through the resource manager, and takes a
 texture's new element into the material's block when it reloads. A material that cannot be drawn (its program missing,
@@ -1100,7 +1104,8 @@ table; one whose levels are not laid out smallest first; one no larger than 128;
 of 128 is not its largest halved exactly, since a device samples a smaller base image at other
 weights. PNG and JPEG are read whole, as are a model's own embedded images: decoded as the model loads, on
 the I/O worker, and uploaded with its buffers (`MaterialCache::PlaceBaseColors`), so a frame only reads
-the slot each was given. One refused (past the decoder's limits, not an image, or with no element of the
+the slot each was given. Every range is of the file first found (`FileSystem::ReadRangeOf`): one put in its
+place is refused, logged, and the texture keeps the levels it has until it reloads. One refused (past the decoder's limits, not an image, or with no element of the
 texture table left) is logged, naming the model and the primitive, and its primitive draws white.
 
 Each frame, every draw in the view of a named material, or of a library material its model binds,
@@ -1721,7 +1726,9 @@ once no frame in flight reads them, with its buffers, so an upload first frees a
 once the device is idle, which its copies wait for anyway. A reload uploads the new models before it
 retires the old ones (the resource manager publishes, then retires), so a new model whose pinned pages
 the pool has no room for yet keeps its meshlets and draws indexed until a frame's start finds the slots
-the old revision gave back, and then by meshlets (`Model::PlaceMeshlets`). A model whose pinned pages
+the old revision gave back, and then by meshlets (`Model::PlaceMeshlets`). So does one that came into
+view as another left it: the idle model unresolved longest is released each frame until there is room
+(`ModelCache::Stream`). A model whose pinned pages
 are more than the whole pool holds draws indexed, with a warning. The pool takes `kMeshletPoolShare`, an eighth, of the
 [geometry budget](#the-geometry-budget), 1,019 slots (128 MiB) of the default, unless
 `--meshlet-pool <slots>` gives another count (`RendererOptions::meshletPoolSlots`).
@@ -1802,7 +1809,9 @@ came to.
   and the deformed vertices are planned for as the last frame had them, so the budget can be passed
   for a frame by what a level change or a pose adds, and holds again the next. A frame
   that loaded a level, or follows a model's upload, is streaming (`IRenderer::Streaming`), so a
-  fixed-step run's screenshot waits for its levels as for its pages.
+  fixed-step run's screenshot waits for its levels as for its pages. A model whose levels would not load,
+  the device having no memory for them, is logged and kept at what it has for `kModelIdleFrames`, and is
+  not streaming meanwhile, so such a run goes on.
 - **What does not fit.** The coarsest levels, the pool, the meshlet buffers and the deformed vertices
   are the budget's fixed share (`ModelCache::FixedBytes` gives it less the deformed vertices); the
   finer levels give way to it first: over the budget, `PlanLevels` unloads those no draw wanted,
@@ -1889,8 +1898,8 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
 
 **Choosing the GPU** (`render/src/vulkan/DeviceChoice.h`). A card kept for compute with no monitor
 still claims, on Wayland, that it can present. So the renderer rules devices out for what they
-cannot do, the frame's depth, shadow and multisampled targets included, then prefers the one driving a monitor, and logs every device and why it was or was not
-chosen.
+cannot do, the frame's depth, shadow and multisampled targets included, then prefers the one driving a
+monitor, and logs every device and why it was or was not chosen.
 
 ```mermaid
 flowchart TD

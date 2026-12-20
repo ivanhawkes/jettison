@@ -15,7 +15,7 @@
 #include "shadows.glsl"
 
 // Each cluster's lights, as cluster_lights.comp wrote them: x the offset of its first entry in the
-// index list, y how many it has.
+// index list, y how many it has, or kClusterAllLights (ClusterLightCount, ClusterLight).
 layout(std430, set = 0, binding = 8) readonly buffer ClusterGrid
 {
 	uvec2 clusterLights[];
@@ -28,6 +28,17 @@ layout(std430, set = 0, binding = 9) readonly buffer LightIndexList
 	uint lightIndexCount;
 	uint lightIndices[];
 };
+
+// How many lights a cluster's surfaces are shaded with, and which one is at an index of them.
+uint ClusterLightCount(uvec2 entry)
+{
+	return entry.y == kClusterAllLights ? frame.counts.x : entry.y;
+}
+
+uint ClusterLight(uvec2 entry, uint index)
+{
+	return entry.y == kClusterAllLights ? index : lightIndices[entry.x + index];
+}
 
 // The star system's environment (Render::Environment): the sky's radiance prefiltered for GGX at
 // one roughness per level, its cosine-weighted irradiance over pi, and the lookup table by n.v and
@@ -322,7 +333,7 @@ LightArrival ArrivalOf(Light light, vec3 renderPosition)
 	vec3 direction = toLight * inversesqrt(max(distanceSquared, 1e-12));
 	return LightArrival(
 	    direction, RangeAttenuation(distanceSquared, light.positionRange.w) *
-	                   SpotAttenuation(light.directionType.xyz, -direction, light.cone.x, light.cone.y));
+	                   SpotAttenuation(light.directionType.xyz, -direction, light.cone));
 }
 
 // One local light's share.
@@ -346,7 +357,7 @@ vec3 ClusterHeat(uint cluster)
 {
 	if (cluster >= kClusterCount)
 		return vec3(0.12);
-	uint count = clusterLights[cluster].y;
+	uint count = ClusterLightCount(clusterLights[cluster]);
 	if (count == 0u)
 		return vec3(0.01, 0.01, 0.08);
 	if (count > kHeatMapFull)
@@ -482,10 +493,11 @@ vec3 ShadeSurfaceSunlit(
 	if (cluster < kClusterCount)
 	{
 		uvec2 entry = clusterLights[cluster];
-		for (uint index = 0u; index < entry.y; ++index)
+		uint count = ClusterLightCount(entry);
+		for (uint index = 0u; index < count; ++index)
 			radiance += LocalLighting(
 			    surface, lobes, normal, toViewer, renderPosition,
-			    lights[lightIndices[entry.x + index]]);
+			    lights[ClusterLight(entry, index)]);
 	}
 	return radiance + EnvironmentLighting(surface, lobes, normal, toViewer, access);
 }
@@ -538,9 +550,10 @@ vec3 ShadeVolume(vec3 renderPosition)
 	if (cluster < kClusterCount)
 	{
 		uvec2 entry = clusterLights[cluster];
-		for (uint index = 0u; index < entry.y; ++index)
+		uint count = ClusterLightCount(entry);
+		for (uint index = 0u; index < count; ++index)
 		{
-			Light light = lights[lightIndices[entry.x + index]];
+			Light light = lights[ClusterLight(entry, index)];
 			LightArrival arrival = ArrivalOf(light, renderPosition);
 			radiance += light.colorIntensity.rgb *
 			            (light.colorIntensity.a * arrival.attenuation *

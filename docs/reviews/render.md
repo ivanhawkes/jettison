@@ -171,6 +171,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 
 ### 32. [bug] [medium] GPU scheduling decides which clusters lose lights when the list fills
 
+**Fixed 2026-12-20.**
+
 - **Where:** `assets/shaders/cluster_lights.comp:50-62`, `main`, and
   `assets/shaders/include/lighting.glsl:484-488,540-543`, `ShadeSurfaceSunlit` and `ShadeVolume`.
 - **Now:** Each cluster reserves indices with an atomic add. The last reservations get a partial
@@ -191,6 +193,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 
 ### 33. [bug] [medium] Narrow spotlights lose most of their intensity on axis
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/render/src/Clusters.cpp:127-132`, `PackLight`, and
   `assets/shaders/include/clusters.glsl:176-180`, `SpotAttenuation`.
 - **Now:** Packing floors the difference between the cone cosines at 0.001 before taking its
@@ -205,6 +209,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 - **Effort:** Small, in the CPU and shader light layout, attenuation and cluster tests.
 
 ### 34. [bug] [medium] Sheared UVs turn the clearcoat normal away from its baked direction
+
+**Fixed 2026-12-20.**
 
 - **Where:** `assets/shaders/include/gradient_tangent.glsl:13-24`, `GradientTangent`, called by
   `PrincipledLobes` in `assets/shaders/mesh.frag:207-218`.
@@ -224,6 +230,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 
 ### 35. [bug] [medium] Texture streaming can decode a new cook using the old header
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/render/src/vulkan/MaterialCache.cpp:101-115,129-130,1180-1186`,
   `LoadTexture` and `StreamTextures`, and `source/engine/render/src/Texture.cpp:365-418`,
   `DecodeKtx2Levels`.
@@ -242,6 +250,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 
 ### 36. [dry] [medium] Three texture budget tests repeat the same loading and accounting setup
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/render/tests/MaterialCacheTests.cpp:402-486,543-619,678-756`,
   the three budget cases and their local `settled`, `chain` and `stream` helpers.
 - **Now:** Each case stages the grid texture, builds a triangle, waits for the initial loads,
@@ -256,6 +266,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 - **Effort:** Small, confined to the material cache tests.
 
 ### 37. [resilience] [high] A failed level upload can stall fixed-step runs indefinitely
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/render/src/GeometryBudget.cpp:139` (`PlanLevels`),
   `source/engine/render/src/vulkan/ModelCache.cpp:426,475-503` (`Streaming`, `LoadLevels`) and
@@ -272,6 +284,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 - **Effort:** Medium, in the cache, budget planning and injected failure tests.
 
 ### 38. [bug] [medium] A waiting model can stay indexed after a page owner goes idle
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/render/src/vulkan/ModelCache.cpp:134-140,221-223,397-399,454` (`Upload`,
   `BeginFrame`, `Stream`, `LoadLevels`) and `source/engine/render/src/MeshletResidency.cpp:28-29,128,241`
@@ -290,6 +304,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 
 ### 39. [speed] [medium] Uploaded models retain storage for discarded morph deltas and images
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/render/src/vulkan/Model.cpp:385-392,597-606` (`Model::Upload` and morph
   reordering) and `source/engine/render/src/vulkan/ModelCache.cpp:61` (`DecodeBaseColors`).
 - **Now:** Assigning `{}` to each vector selects empty initialiser-list assignment. On this build the
@@ -304,6 +320,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 - **Effort:** Small, confined to the two release sites.
 
 ### 40. [bug] [medium] The first burst after an idle frame loses the emitter's velocity
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/render/src/Particles.cpp:184-187,243-247,257-260,272` (`ParticlePool::Update`)
   and `assets/shaders/include/particles.glsl:152-169` (`SpawnParticle`).

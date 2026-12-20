@@ -5,8 +5,10 @@
 // cluster's bounds (clusters.glsl), reserves room for the ones that reach it in the light index
 // list, and writes their indices there in the light list's order. The list's first word, which the
 // frame's reset pass zeroed, is the allocator: each cluster takes its share with one atomic add, so
-// the list holds what this frame's clusters need rather than every cluster's worst case. When it
-// runs out, the clusters that reserved last lose their lights; the CPU check reports that.
+// the list holds what this frame's clusters need rather than every cluster's worst case. A cluster
+// whose share does not fit lists none and is marked to shade with every light (kClusterAllLights), so
+// the order the clusters reserved in changes what it costs and not what is lit; the CPU check reports
+// that the list ran out.
 
 #include "clusters.glsl"
 #include "frame.glsl"
@@ -54,10 +56,14 @@ void main()
 
 	uint offset = count > 0u ? atomicAdd(lightIndexCount, count) : 0u;
 	uint capacity = uint(lightIndices.length());
-	uint kept = offset < capacity ? min(count, capacity - offset) : 0u;
+	if (offset > capacity || count > capacity - offset)
+	{
+		clusterLights[cluster] = uvec2(0u, kClusterAllLights);
+		return;
+	}
 	uint written = 0u;
-	for (uint light = 0u; light < frame.counts.x && written < kept; ++light)
+	for (uint light = 0u; light < frame.counts.x && written < count; ++light)
 		if (Reaches(lights[light], view, bounds))
 			lightIndices[offset + written++] = light;
-	clusterLights[cluster] = uvec2(offset, kept);
+	clusterLights[cluster] = uvec2(offset, count);
 }

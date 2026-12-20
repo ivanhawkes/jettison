@@ -327,3 +327,53 @@ TEST_CASE("ModelCache: a reload that fails keeps the model it would have replace
 	CHECK(pFirst->meshes.front()->HasMeshlets());
 	CHECK(pFirst->meshes.front()->m_meshletBuffer.handle != VK_NULL_HANDLE);
 }
+
+
+TEST_CASE("ModelCache: a model drawn in a pool another fills draws by meshlets once that one is idle")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	Vfs::FileSystem files;
+	files.AddMount({"base", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	Animation::RegisterRigLoader(manager);
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	materials.RegisterLoaders();
+	ModelCache cache{device.context, files, manager, materials, kFramesInFlight};
+	cache.Init(true, 1);
+	std::uint64_t frame = 0;
+	const auto step = [&](const char *path)
+	{
+		++frame;
+		cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
+		manager.Update();
+		Scene::MeshComponent mesh;
+		mesh.model = path;
+		const ModelSet *pSet = cache.Resolve(mesh);
+		cache.Stream(0.0, 0.0f);
+		return pSet;
+	};
+	const ModelSet *pFirst = nullptr;
+	for (int update = 0; update < 100 && pFirst == nullptr; ++update)
+		pFirst = step(kModels[0]);
+	REQUIRE(pFirst != nullptr);
+	REQUIRE(pFirst->meshes.front()->HasMeshlets());
+
+	// The view changes to the next at once, while the first was drawn a moment ago.
+	const ModelSet *pNext = nullptr;
+	for (int update = 0; update < 100 && pNext == nullptr; ++update)
+		pNext = step(kModels[1]);
+	REQUIRE(pNext != nullptr);
+	CHECK(pNext->meshes.front()->MeshletsWaiting());
+	for (std::uint64_t idle = 0; idle <= ModelCache::kModelIdleFrames + kFramesInFlight + 1; ++idle)
+		pNext = step(kModels[1]);
+	CHECK_FALSE(pNext->meshes.front()->MeshletsWaiting());
+	CHECK(pNext->meshes.front()->HasMeshlets());
+}

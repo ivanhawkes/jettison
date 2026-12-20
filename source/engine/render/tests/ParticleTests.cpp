@@ -247,6 +247,32 @@ TEST_CASE("Particles: births follow the rate across frames, with a burst first a
 }
 
 
+TEST_CASE("Particles: a pulse after an idle frame inherits the velocity its emitter moved with")
+{
+	ParticlePool pool{kParticleGroupSize};
+	ParticleEmitterComponent emitter;
+	emitter.active = false;
+	emitter.capacity = 2;
+	emitter.burst = 1;
+	const auto frame = [&](double along)
+	{
+		EmitterInput input = At(1, emitter, {along, 0.0, 0.0});
+		input.frame = glm::dmat4{1.0};
+		return Step(pool, {input}, 0.1);
+	};
+
+	// Idle a frame, then pulsed on the move: its slots are emptied first, and its births are spread
+	// along the way it came.
+	CHECK(frame(0.0).empty());
+	emitter.pulses = 1;
+	const auto draws = frame(2.0);
+	REQUIRE(draws.size() == 1);
+	CHECK(draws[0].gpu.spawn.z == 1u);
+	CHECK(draws[0].gpu.previous.x == Approx(0.0));
+	CHECK(draws[0].gpu.inherited.x == Approx(20.0));
+}
+
+
 TEST_CASE("Particles: a pulse after a pause leaves every slot it does not reach empty")
 {
 	ParticlePool pool{kParticleGroupSize};

@@ -388,8 +388,8 @@ void Model::Upload(DeviceContext &deviceContext, const std::string &name, Meshle
 		std::vector<uint32_t>{}.swap(m_indices);
 		std::vector<VertexSetStream>{}.swap(m_texCoordSets);
 		std::vector<VertexSetStream>{}.swap(m_colorSets);
-		m_morph.first = {};
-		m_morph.deltas = {};
+		std::vector<std::uint32_t>{}.swap(m_morph.first);
+		std::vector<MorphDelta>{}.swap(m_morph.deltas);
 	}
 }
 

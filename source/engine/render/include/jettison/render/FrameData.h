@@ -104,8 +104,8 @@ struct GpuLight
 	// xyz: the way a spot points, w: 0 for a point light, 1 for a spot.
 	glm::vec4 directionType{0.0f};
 
-	// x, y: the spot's angular falloff as a scale and offset on the cosine; z, w: the outer angle's
-	// cosine and sine.
+	// x, y: the spot's angular falloff as a scale and offset on the cosine past the outer angle's; z,
+	// w: the outer angle's cosine and sine.
 	glm::vec4 cone{0.0f, 1.0f, -1.0f, 0.0f};
 };
 static_assert(sizeof(GpuLight) == 64);

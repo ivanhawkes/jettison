@@ -954,7 +954,9 @@ TEST_CASE("Normal maps: a set the vertices carry no tangent for takes the frame 
 	for (const std::vector<glm::vec2> &set :
 	     {std::vector<glm::vec2>{{0, 1}, {1, 1}, {1, 0}, {0, 0}},
 	      std::vector<glm::vec2>{{0, 0}, {0, 1}, {1, 1}, {1, 0}},
-	      std::vector<glm::vec2>{{1, 0}, {0, 0}, {0, 1}, {1, 1}}})
+	      std::vector<glm::vec2>{{1, 0}, {0, 0}, {0, 1}, {1, 1}},
+	      std::vector<glm::vec2>{{0, 0}, {1, 0}, {2, 1}, {1, 1}},
+	      std::vector<glm::vec2>{{0, 0}, {-1, 0}, {-2, 1}, {-1, 1}}})
 	{
 		const Jettison::Geometry::TangentMesh cooked =
 		    Jettison::Geometry::GenerateTangents(positions, normals, set, indices);

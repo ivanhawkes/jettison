@@ -162,7 +162,9 @@ class ParticlePool
 		double liveUntil{0.0};
 		std::vector<Births> births;
 
-		// Where it was in its frame at the last frame, and which frame that was.
+		// Where it was in its frame at the last frame, once it has been given one, and which frame that
+		// was.
+		bool placed{false};
 		glm::dvec3 previous{0.0};
 		std::uint64_t frameKey{0};
 		std::uint64_t seen{0};

@@ -48,7 +48,9 @@ constexpr std::uint32_t kNoTexture = ~std::uint32_t{0};
 struct TextureSource
 {
 	const Vfs::FileSystem *pFiles{nullptr};
-	std::size_t mount{0};
+
+	// The file the levels' offsets are of: one put in its place is not read by them.
+	Vfs::FileInfo info;
 	std::string path;
 	Ktx2Levels levels;
 	TranscodeTarget target{TranscodeTarget::Rgba8};

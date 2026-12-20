@@ -97,8 +97,7 @@ std::unique_ptr<TextureResource> LoadTexture(
 		return nullptr;
 	const auto read = [&](std::uint64_t offset, std::uint64_t size)
 	{
-		std::optional<std::vector<std::byte>> bytes =
-		    files.ReadRangeInMount(info->mount, path, offset, size);
+		std::optional<std::vector<std::byte>> bytes = files.ReadRangeOf(*info, path, offset, size);
 		if (!bytes)
 			throw std::runtime_error(std::format("'{}' left its mount as it was read", path));
 		return std::move(*bytes);
@@ -127,7 +126,7 @@ std::unique_ptr<TextureResource> LoadTexture(
 			}
 			auto pStream = std::make_shared<TextureStream>();
 			pStream->pSource = std::make_shared<const TextureSource>(TextureSource{
-			    &files, info->mount, std::string{path}, std::move(*levels), target, std::move(bytes)});
+			    &files, *info, std::string{path}, std::move(*levels), target, std::move(bytes)});
 			pStream->first = first;
 			pStream->planned = first;
 			pTexture->pStream = std::move(pStream);
@@ -1169,9 +1168,8 @@ void MaterialCache::StreamTextures()
 		pResult->pStream = pStream;
 		pResult->first = pStream->planned;
 
-		// shortcut: a file rewritten in place since its coarsest levels were read is read as it now
-		// is, until the resource reloads, which its changed stamp brings; a level that no longer
-		// decodes is logged and the texture keeps what it has.
+		// A file that has changed since its coarsest levels were read is refused, and the texture keeps
+		// what it has until it reloads, which the change brings.
 		m_resources.Worker().Enqueue(
 		    [pSource = pStream->pSource, pResult]
 		    {
@@ -1179,9 +1177,9 @@ void MaterialCache::StreamTextures()
 			    {
 				    const auto [offset, size] = Ktx2LevelRange(pSource->levels, pResult->first);
 				    const std::optional<std::vector<std::byte>> bytes =
-				        pSource->pFiles->ReadRangeInMount(pSource->mount, pSource->path, offset, size);
+				        pSource->pFiles->ReadRangeOf(pSource->info, pSource->path, offset, size);
 				    if (!bytes)
-					    throw std::runtime_error("it is no longer in the mount it was read from");
+					    throw std::runtime_error("its file has gone or changed since it was loaded");
 				    pResult->data = DecodeKtx2Levels(
 				        pSource->levels, pResult->first, *bytes, pSource->target, pSource->path);
 			    }

@@ -411,3 +411,47 @@ TEST_CASE("Frames: the last frames' checks are counted as the renderer finishes,
 	stage.pRenderer->Finish();
 	CHECK(stage.pRenderer->GetClusterChecks().frames == 2);
 }
+
+
+TEST_CASE("Lights: more than the index list has room for light a surface as their sum does")
+{
+	Stage stage;
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+
+	// Far enough off to be in one of the grid's last clusters, whose lights are listed last.
+	const entt::entity box = registry.create();
+	registry.emplace<Scene::MeshComponent>(box).shape = Scene::Shape::Box;
+	registry.emplace<Scene::WorldTransformComponent>(box).matrix =
+	    glm::scale(glm::translate(glm::dmat4{1.0}, {0.0, 0.0, -100.0}), glm::dvec3{20.0});
+	std::vector<entt::entity> lights;
+	const auto light = [&](int count, float intensity)
+	{
+		registry.destroy(lights.begin(), lights.end());
+		lights.resize(static_cast<std::size_t>(count));
+		for (entt::entity &entity : lights)
+		{
+			entity = registry.create();
+			auto &lamp = registry.emplace<Scene::LightComponent>(entity);
+			lamp.intensity = intensity;
+			lamp.range = 10'000.0f;
+			registry.emplace<Scene::WorldTransformComponent>(entity).matrix =
+			    glm::translate(glm::dmat4{1.0}, {0.0, 0.0, -40.0});
+		}
+	};
+
+	// 64 that reach every cluster ask for twice the 32 a cluster the list holds.
+	constexpr int kLights = 64;
+	constexpr float kEach = 20.0f;
+	light(1, kLights * kEach);
+	stage.Settle();
+	const glm::ivec3 one = stage.Shot().AtBox(0.0);
+	REQUIRE(one.r > 60);
+	REQUIRE(one.r < 250);
+	light(kLights, kEach);
+	const glm::ivec3 all = stage.Shot().AtBox(0.0);
+	CAPTURE(one.r);
+	CAPTURE(all.r);
+	CHECK(std::abs(all.r - one.r) <= 2);
+}

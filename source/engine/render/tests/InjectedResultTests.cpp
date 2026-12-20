@@ -32,6 +32,9 @@
 #include "DeviceFixture.h"
 #include "vulkan/Enumerate.h"
 #include "vulkan/GpuProfiler.h"
+#include "vulkan/MaterialCache.h"
+#include "vulkan/ModelCache.h"
+#include "vulkan/PipelineCache.h"
 #include "vulkan/TextureUpload.h"
 
 namespace
@@ -378,4 +381,57 @@ TEST_CASE("Device choice: a device that cannot sample the depth it draws with is
 	hideSampledDepth = false;
 	CAPTURE(why);
 	CHECK(why.find("depth") != std::string::npos);
+}
+
+
+TEST_CASE("ModelCache: a level that will not upload leaves the model drawn as it is and nothing busy")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	constexpr std::uint32_t kFramesInFlight = 2;
+	Vfs::FileSystem files;
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{files, worker, {.hotReload = false}};
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	ModelCache cache{device.context, files, manager, materials, kFramesInFlight};
+	cache.Init(false);
+	Scene::MeshComponent mesh;
+	mesh.shape = Scene::Shape::Sphere;
+	std::uint64_t frame = 0;
+	const Model *pModel = nullptr;
+	const auto step = [&](std::uint32_t levels)
+	{
+		++frame;
+		cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
+		pModel = cache.Resolve(mesh)->meshes.front().get();
+		cache.LoadLevels(0);
+		cache.WantLevels(*pModel, levels);
+	};
+	for (int settled = 0; settled < 3; ++settled)
+		step(1);
+	REQUIRE(pModel->LevelsLoaded() == 1);
+	REQUIRE_FALSE(cache.Streaming());
+
+	// Refused as often as it is asked for, which is once: a run that waits for the levels goes on.
+	const Test::LogCapture warnings{"render", Core::Severity::Warning};
+	for (int refused = 0; refused < 5; ++refused)
+	{
+		refuseSubmit = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+		step(2);
+	}
+	refuseSubmit = VK_SUCCESS;
+	CHECK(pModel->LevelsLoaded() == 1);
+	CHECK_FALSE(cache.Streaming());
+	CHECK(warnings.Messages().size() == 1);
+
+	// Asked for again in a while, when there may be room.
+	for (std::uint64_t wait = 0; wait <= ModelCache::kModelIdleFrames; ++wait)
+		step(2);
+	CHECK(pModel->LevelsLoaded() == 2);
+	CHECK_FALSE(cache.Streaming());
 }

@@ -181,8 +181,9 @@ void ParticlePool::Update(
 		const glm::dvec3 at = fromWorld * (glm::dvec3{input.world[3]} - glm::dvec3{frame[3]});
 		glm::dvec3 axis = -glm::dvec3{input.world[2]};
 		axis = glm::length(axis) > 0.0 ? fromWorld * glm::normalize(axis) : glm::dvec3{0.0, 0.0, -1.0};
-		if (state.fresh || state.frameKey != input.frameKey)
+		if (!state.placed || state.frameKey != input.frameKey)
 			state.previous = at;
+		state.placed = true;
 		state.frameKey = input.frameKey;
 		const glm::dvec3 velocity = step > 0.0 ? (at - state.previous) / step : glm::dvec3{0.0};
 

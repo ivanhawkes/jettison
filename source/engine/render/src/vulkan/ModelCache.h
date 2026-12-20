@@ -233,6 +233,9 @@ class ModelCache
 	std::unordered_map<const Model *, LevelUse> m_levelUse;
 	std::uint64_t m_wantFrame{0};
 
+	// The models whose levels would not load, each kept at what it has until the frame given.
+	std::unordered_map<const Model *, std::uint64_t> m_levelsHeld;
+
 	// Levels were loaded, or a model was added whose draws' wants are not known yet.
 	bool m_levelsBusy{false};
 	bool m_loaderRegistered{false};

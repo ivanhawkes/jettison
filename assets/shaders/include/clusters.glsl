@@ -42,6 +42,10 @@ const float kLightBulbRadius = 0.05f;
 const float kLightPoint = 0.0f;
 const float kLightSpot = 1.0f;
 
+// The count of a cluster whose lights did not fit in the index list: its surfaces are lit by every light
+// of the frame in the light list's order, those that do not reach it adding nothing.
+const uint kClusterAllLights = 0xffffffffu;
+
 // A cluster's axis-aligned bounds in view space.
 struct ClusterBounds
 {
@@ -171,11 +175,13 @@ float RangeAttenuation(float distanceSquared, float range)
 }
 
 // A spot's falloff across its cone, as glTF's KHR_lights_punctual has it: one inside the inner
-// angle, zero outside the outer, and a smooth square between. The scale and offset are made from
-// the angles' cosines on the CPU; a point light's are 0 and 1, which makes this one everywhere.
-float SpotAttenuation(vec3 spotDirection, vec3 lightToSurface, float scale, float offset)
+// angle, zero outside the outer, and a smooth square between. The cone is the light list's (frame.glsl):
+// a scale and offset made on the CPU on the cosine past the outer angle's, a point light's 0 and 1,
+// which makes this one everywhere.
+float SpotAttenuation(vec3 spotDirection, vec3 lightToSurface, vec4 cone)
 {
-	float attenuation = clamp(dot(spotDirection, lightToSurface) * scale + offset, 0.0f, 1.0f);
+	float past = dot(spotDirection, lightToSurface) - cone.z;
+	float attenuation = clamp(past * cone.x + cone.y, 0.0f, 1.0f);
 	return attenuation * attenuation;
 }
 

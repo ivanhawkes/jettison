@@ -29,6 +29,10 @@ inline constexpr std::uint32_t kClusterCount = kClusterTilesX * kClusterTilesY *
 // The cluster programs' workgroup (clusters.glsl).
 inline constexpr std::uint32_t kClusterGroupSize = 64;
 
+// The count of a cluster whose lights did not fit in the index list, which shades with every light of
+// the frame (clusters.glsl).
+inline constexpr std::uint32_t kClusterAllLights = 0xffffffffu;
+
 // What a frame's grid is made from: the frame constants' share of it.
 struct ClusterView
 {

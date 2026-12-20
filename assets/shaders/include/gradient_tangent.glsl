@@ -5,19 +5,18 @@
 #define JETTISON_GRADIENT_TANGENT_GLSL
 
 // A tangent (xyz, and w the bitangent's sign, as normal_map.glsl's Bitangent takes it) from how the
-// position and the set's coordinates change across the pixel (Schüler's cotangent frame): along
-// increasing u in the surface, its bitangent along increasing v, as the cook's MikkTSpace tangents
-// are on their own set. The frame is turned by the screen's handedness, which Vulkan's y, running
-// down, reverses, so it holds either way up. Zero where the coordinates do not change across the
-// pixel.
+// position and the set's coordinates change across the pixel: the way the surface goes as u increases
+// with v held, its bitangent's as v does with u held, as the cook's MikkTSpace tangents are on their
+// own set, a sheared one's too. The same whichever way up the screen is, since both changes turn with
+// it. Zero where the coordinates do not span the pixel.
 vec4 GradientTangent(vec3 normal, vec3 dpdx, vec3 dpdy, vec2 duvdx, vec2 duvdy)
 {
-	vec3 dp2perp = cross(dpdy, normal);
-	vec3 dp1perp = cross(normal, dpdx);
-	float handedness = dot(normal, cross(dpdx, dpdy)) < 0.0f ? -1.0f : 1.0f;
-	vec3 alongU = (dp2perp * duvdx.x + dp1perp * duvdy.x) * handedness;
-	vec3 alongV = (dp2perp * duvdx.y + dp1perp * duvdy.y) * handedness;
-	if (dot(alongU, alongU) == 0.0f)
+	float area = duvdx.x * duvdy.y - duvdy.x * duvdx.y;
+	float turned = area < 0.0f ? -1.0f : 1.0f;
+	vec3 alongU = (dpdx * duvdy.y - dpdy * duvdx.y) * turned;
+	vec3 alongV = (dpdy * duvdx.x - dpdx * duvdy.x) * turned;
+	alongU = alongU - normal * dot(normal, alongU);
+	if (area == 0.0f || dot(alongU, alongU) == 0.0f)
 		return vec4(0.0f);
 	vec3 tangent = normalize(alongU);
 	return vec4(tangent, dot(cross(normal, tangent), alongV) < 0.0f ? -1.0f : 1.0f);

@@ -292,6 +292,19 @@ TEST_CASE(
 	CHECK(spot.cone.z == Approx(std::cos(0.5f)));
 	CHECK(spot.directionType.w == 1.0f);
 
+	// However narrow: the angles' cosines are a few roundings apart, or the same.
+	const GpuLight narrow = Spot({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, 10.0f, 0.01f, 0.02f);
+	CHECK(SpotAttenuation(narrow, at(0.0f)) == Approx(1.0f));
+	CHECK(SpotAttenuation(narrow, at(0.009f)) == Approx(1.0f));
+	CHECK(SpotAttenuation(narrow, at(0.015f)) > 0.0f);
+	CHECK(SpotAttenuation(narrow, at(0.015f)) < 1.0f);
+	CHECK(SpotAttenuation(narrow, at(0.021f)) == 0.0f);
+	const GpuLight hard =
+	    Spot({0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, 10.0f, 0.3f, std::nextafter(0.3f, 1.0f));
+	CHECK(SpotAttenuation(hard, at(0.0f)) == Approx(1.0f));
+	CHECK(SpotAttenuation(hard, at(0.299f)) == Approx(1.0f));
+	CHECK(SpotAttenuation(hard, at(0.301f)) == 0.0f);
+
 	const GpuLight point = Point({0.0f, 0.0f, 0.0f}, 10.0f);
 	CHECK(point.directionType.w == 0.0f);
 	for (const float angle : {0.0f, 1.5f, 3.0f})
@@ -346,7 +359,22 @@ TEST_CASE("Clusters: the check passes an assignment that agrees, and names one t
 	const ClusterCheck overflowed = CheckClusterAssignment(
 	    view, rotation, lights, assignment.grid, assignment.indices, reserved + 1);
 	CHECK(overflowed.overflowed);
+	CHECK(overflowed.mismatch.empty());
 	CHECK_FALSE(overflowed.Agrees());
+
+	// The clusters it ran out for are marked, and shade with every light; the rest are still compared.
+	Assignment marked = assignment;
+	marked.grid[lit] = {0, kClusterAllLights};
+	const ClusterCheck fallback =
+	    CheckClusterAssignment(view, rotation, lights, marked.grid, marked.indices, reserved + 1);
+	CHECK(fallback.mismatch.empty());
+	CHECK(fallback.mostLights == lights.size());
+	CHECK(
+	    CheckClusterAssignment(view, rotation, lights, marked.grid, marked.indices, reserved)
+	        .mismatch.find("every light") != std::string::npos);
+	CHECK_FALSE(
+	    CheckClusterAssignment(view, rotation, lights, missing.grid, missing.indices, reserved + 1)
+	        .mismatch.empty());
 }
 
 
