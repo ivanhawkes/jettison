@@ -1884,17 +1884,18 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   frame's first use after the last frame's last.
 - **Teardown** is the destructors': `~Renderer` waits for the device, then its members free their
   handles in the reverse of their declaration, each through its owning type (`Owned`, `Buffer`,
-  `Image`). `Finish` writes the last frames' screenshots before then.
+  `Image`). `Finish` takes what the last frames left before then: their passes' times, their cluster
+  and meshlet checks, and their screenshots.
 
 **Choosing the GPU** (`render/src/vulkan/DeviceChoice.h`). A card kept for compute with no monitor
 still claims, on Wayland, that it can present. So the renderer rules devices out for what they
-cannot do, then prefers the one driving a monitor, and logs every device and why it was or was not
+cannot do, the frame's depth, shadow and multisampled targets included, then prefers the one driving a monitor, and logs every device and why it was or was not
 chosen.
 
 ```mermaid
 flowchart TD
     all["Every Vulkan device"]
-    usable{"Presents to the window,<br/>has the version, features<br/>and extensions?"}
+    usable{"Presents to the window,<br/>has the version, features,<br/>extensions and targets?"}
     out["Ruled out, reason logged"]
     asked{"--gpu given?"}
     name["First usable device whose name<br/>contains it, or fail"]

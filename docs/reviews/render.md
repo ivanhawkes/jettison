@@ -10,6 +10,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 
 ### 23. [resilience] [high] A failed fence wait lets the renderer reuse resources still in flight
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/render/src/vulkan/Renderer.cpp:3095-3118,3164-3166,3290-3293`
   (`Renderer::Render`) and `source/engine/render/src/vulkan/DeviceContext.h:34-43` (`check_vk_result`).
 - **Now:** Both fence waits discard their result. If the slot wait fails under memory pressure,
@@ -28,6 +30,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 
 ### 24. [bug] [medium] Losing GPU timestamps makes a benchmark report total wall time per frame
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/render/src/vulkan/GpuProfiler.cpp:54-62,104-116` (`Init`, `Collect`) and
   `source/engine/app/src/Application.cpp:1898-1907,1919-1942` (`AdvanceBenchmark`, `ReportBenchmark`).
 - **Now:** A queue without timestamps leaves the sample count at zero. Failed query reads silently
@@ -42,6 +46,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 - **Effort:** Small. Profiler, shell report and timing tests.
 
 ### 25. [bug] [medium] Device choice can prefer a GPU that cannot create the frame targets
+
+**Fixed 2026-12-20.**
 
 - **Where:** Under `source/engine/render/src/vulkan/`, `DeviceContext.cpp:462-505,560-565,733-774`
   (`Unsuitable`, `PickPhysicalDevice`, depth and shadow formats) and `Renderer.cpp:281-284,829-850`.
@@ -60,6 +66,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 
 ### 26. [tests] [medium] The final two frames can escape the smoke test's GPU comparisons
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/render/src/vulkan/Renderer.cpp:341-349,2860,3105-3109,3844,4434-4439`
   (`Finish`, pending checks and `CollectPassTimings`) and
   `source/engine/app/src/Application.cpp:1134-1161,1669-1672` (`RunFrameLoop` and verdict).
@@ -74,6 +82,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 - **Effort:** Small. Renderer, shell shutdown order and an offscreen test.
 
 ### 27. [simplify] [medium] Swapchain recreation rediscovers queues and waits for the device twice
+
+**Fixed 2026-12-20.**
 
 - **Where:** Under `source/engine/render/src/vulkan/`, `DeviceContext.cpp:413-455,464,576,691,956`
   (`FindQueueFamilies` and `WaitOnWindowResized`), `Renderer.cpp:1474-1477`, `Swapchain.cpp:51-73,157-168`
@@ -93,6 +103,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 
 ### 28. [bug] [medium] Saving a translucent UI layer makes it brighter
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/render/src/vulkan/OverlayRenderer.cpp:468` and `:587`, `Prepare` and
   `LayeredRecording::Run`, and `assets/shaders/overlay.frag:77` and `:83`, `main`.
 - **Now:** An sRGB attachment stores the encoding of premultiplied linear light. The byte copy into
@@ -110,6 +122,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 
 ### 29. [bug] [medium] A skipped resize frame can lose a box shadow until the UI rebuilds it
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/render/src/vulkan/Renderer.cpp:3151` (`Render`),
   `source/engine/render/src/vulkan/OverlayRenderer.cpp:441` (`Prepare`) and
   `source/engine/ui/src/RmlInterfaces.cpp:682` (`SaveLayerAsTexture`).
@@ -126,6 +140,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 
 ### 30. [bug] [medium] Shader reload leaves cluster bounds and static screens stale
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/render/src/vulkan/Renderer.cpp:3029` (`ReloadChangedPrograms`) and
   `:3722` (`RecordClusterBounds`), `source/engine/render/src/vulkan/ScreenRenderer.cpp:215` (`Prepare`).
 - **Now:** Reload refreshes environment bakes but leaves two other shader results cached. A rebuilt
@@ -140,6 +156,8 @@ the device still reads (23), and a level that will not upload keeps a fixed-step
 - **Effort:** Small. Reload handling and a screen invalidation method, plus regression tests.
 
 ### 31. [docs] [medium] The ray tracing decision gives the wrong deformed vertex stride
+
+**Fixed 2026-12-20.**
 
 - **Where:** `docs/decisions.md:519` (J51) and `docs/rendering.md:1321` (the deform pass).
 - **Now:** The decision directs the acceleration structure build and refit to read positions every

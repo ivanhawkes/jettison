@@ -1,5 +1,6 @@
 #include <jettison/render/Overlay.h>
 
+#include <algorithm>
 #include <format>
 #include <limits>
 #include <stdexcept>
@@ -215,5 +216,13 @@ void Overlay::Append(
 	draw.maskReference = maskReference;
 	m_list.vertices.insert(m_list.vertices.end(), vertices.begin(), vertices.end());
 	m_list.indices.insert(m_list.indices.end(), indices.begin(), indices.end());
+}
+
+
+bool SavesLayer(const Overlay &overlay)
+{
+	return std::ranges::any_of(
+	    overlay.Draws(),
+	    [](const OverlayDraw &draw) { return draw.operation == OverlayOperation::SaveTexture; });
 }
 } // namespace Jettison::Render

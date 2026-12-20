@@ -278,10 +278,8 @@ Renderer::~Renderer()
 
 void Renderer::Init()
 {
-	if (m_pDeviceContext->GetMsaaSamples() == VK_SAMPLE_COUNT_1_BIT)
-		throw std::runtime_error("the HDR target needs a multisampled colour and depth attachment");
-	m_depthFormat = m_pDeviceContext->FindDepthFormat();
-	m_shadowFormat = m_pDeviceContext->FindShadowFormat();
+	m_depthFormat = m_pDeviceContext->Targets().depth;
+	m_shadowFormat = m_pDeviceContext->Targets().shadow;
 	m_uiStencilFormat = m_pDeviceContext->Paths().uiStencil;
 	m_pPipelines = std::make_unique<PipelineCache>(m_pDeviceContext, m_assets);
 	m_pMaterials = std::make_unique<MaterialCache>(
@@ -340,12 +338,29 @@ void Renderer::Init()
 
 void Renderer::Finish()
 {
-	// The device is idle, so the last frames' screenshots are drawn: a run that asks for one and ends
-	// on the next frame still writes it.
+	// Oldest first, from the slot the next frame would take, so the last timing is the last frame's.
 	check_vk_result(m_pDeviceContext->WaitIdle());
-	for (FrameData &frame : m_frames)
-		if (frame.screenshotPending)
-			SaveScreenshot(frame);
+	for (std::uint32_t offset = 0; offset < kFramesInFlight; ++offset)
+		ReadSlot((m_currentFrame + offset) % kFramesInFlight);
+}
+
+
+void Renderer::ReadSlot(std::uint32_t slot)
+{
+	FrameData &frame = m_frames[slot];
+	m_pProfiler->Collect(slot);
+	if (frame.checkPending)
+		CheckClusters(frame);
+	if (frame.meshletCheckPending)
+		CheckMeshlets(frame);
+	if (frame.meshletCountsPending)
+	{
+		frame.meshletCountsPending = false;
+		m_pDeviceContext->ReadBuffer(
+		    frame.meshletCounts, m_meshletCounts.data(), sizeof(m_meshletCounts));
+	}
+	if (frame.screenshotPending)
+		SaveScreenshot(frame);
 }
 
 
@@ -807,7 +822,7 @@ void Renderer::CreatePassList()
 void Renderer::CreateTargets()
 {
 	const VkExtent2D extent = m_pSwapchain->GetExtents();
-	const VkSampleCountFlagBits samples = m_pDeviceContext->GetMsaaSamples();
+	const VkSampleCountFlagBits samples = m_pDeviceContext->Targets().samples;
 	m_targets.extent = extent;
 	const auto target = [&](VkExtent2D size, VkSampleCountFlagBits count, VkFormat format,
 	                        VkImageUsageFlags usage, const std::string &name)
@@ -1281,7 +1296,7 @@ void Renderer::CreatePipelines()
 	base.colorFormat = kHdrFormat;
 	base.depthFormat = m_depthFormat;
 	base.stencilFormat = m_depthFormat;
-	base.samples = m_pDeviceContext->GetMsaaSamples();
+	base.samples = m_pDeviceContext->Targets().samples;
 
 	// An opaque surface writes its draw's stencil bits wherever it is drawn, whatever was there: the
 	// reference is the batch's (render/PostProcess.h's StencilBits).
@@ -1366,7 +1381,7 @@ void Renderer::CreatePipelines()
 	prepass.colorFormat = kNormalFormat;
 	prepass.secondColorFormat = kObjectIdFormat;
 	prepass.depthFormat = m_depthFormat;
-	prepass.samples = m_pDeviceContext->GetMsaaSamples();
+	prepass.samples = m_pDeviceContext->Targets().samples;
 	m_prepassPipeline = m_pPipelines->Get({"depth_prepass", prepass, m_meshLayout});
 	if (m_meshlets)
 	{
@@ -1471,8 +1486,9 @@ void Renderer::CreateRenderFinishedSemaphores()
 
 bool Renderer::RecreateSwapchain()
 {
-	check_vk_result(m_pDeviceContext->WaitIdle());
 	const VkFormat format = m_pSwapchain->GetImageFormat();
+
+	// The device is idle once it returns (DeviceContext::WaitOnWindowResized).
 	if (!m_pSwapchain->Recreate())
 		return false;
 
@@ -3038,6 +3054,15 @@ std::size_t Renderer::ReloadChangedPrograms()
 		for (FrameData &frame : m_frames)
 			WriteFrameSet(frame);
 	m_environmentStale = m_environmentStale || baked.cubes;
+
+	// As what the bounds' dispatch wrote and the screens' images show, each kept until its own inputs
+	// change.
+	const auto named = [&](const char *program)
+	{ return std::ranges::find(rebuilt, program) != rebuilt.end(); };
+	if (named("cluster_bounds"))
+		m_clusterBoundsView.reset();
+	if (named("overlay") || named("overlay_gradient") || named("overlay_filter"))
+		m_pScreens->DrawAgain();
 	return rebuilt.size() + m_pMaterials->ReloadChangedPrograms(rebuilt);
 }
 
@@ -3092,7 +3117,9 @@ bool Renderer::Render(
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	{
 		ZoneScopedN("render.wait");
-		vkWaitForFences(device, 1, frame.inFlight.Address(), VK_TRUE, UINT64_MAX);
+		RequireSuccess(
+		    vkWaitForFences(device, 1, frame.inFlight.Address(), VK_TRUE, UINT64_MAX),
+		    std::format("waiting for the last frame of slot {}", m_currentFrame));
 	}
 
 	// The slot's last frame is done, and with it everything retired long enough ago to free: frames up
@@ -3102,19 +3129,7 @@ bool Renderer::Render(
 	    [&](const RetiredGrade &retired) { return retired.frame + kFramesInFlight <= m_frameNumber; });
 	m_pMaterials->BeginFrame(m_frameNumber, m_materialParameters);
 	m_pModels->BeginFrame(m_frameNumber, m_currentFrame);
-	m_pProfiler->Collect(m_currentFrame);
-	if (frame.checkPending)
-		CheckClusters(frame);
-	if (frame.meshletCheckPending)
-		CheckMeshlets(frame);
-	if (frame.meshletCountsPending)
-	{
-		frame.meshletCountsPending = false;
-		m_pDeviceContext->ReadBuffer(
-		    frame.meshletCounts, m_meshletCounts.data(), sizeof(m_meshletCounts));
-	}
-	if (frame.screenshotPending)
-		SaveScreenshot(frame);
+	ReadSlot(m_currentFrame);
 
 	const bool offscreen = m_pSwapchain->IsOffscreen();
 	uint32_t imageIndex = 0;
@@ -3134,13 +3149,18 @@ bool Renderer::Render(
 	// arrives is its own timing, and a frame that draws nothing resolves no material, so a fixed-step
 	// run's loads, and the frame it shoots, would follow that timing (12,383 pixels of dock-sequence
 	// under load, 2026-11-18). A failed acquire signals nothing, so the semaphore is free to reuse.
-	// Once, or until it draws where every frame must (RendererOptions::drawEveryFrame), giving up
-	// after a few: a swapchain out of date through those is not settling.
+	// Once, or until it draws where the frame must, giving up after a few: a swapchain out of date
+	// through those is not settling. Every frame must where asked (RendererOptions::drawEveryFrame),
+	// and one whose overlays save a layer as a texture, which no later frame's do.
 	constexpr int kMaxRecreates = 8;
+	const bool mustDraw =
+	    m_drawEveryFrame || SavesLayer(overlay) ||
+	    std::ranges::any_of(
+	        screens, [](const ScreenSource &source) { return SavesLayer(*source.overlay); });
 	VkResult acquired = acquire();
 	bool recreated = false;
 	for (int recreates = 0;
-	     acquired == VK_ERROR_OUT_OF_DATE_KHR && recreates < (m_drawEveryFrame ? kMaxRecreates : 1);
+	     acquired == VK_ERROR_OUT_OF_DATE_KHR && recreates < (mustDraw ? kMaxRecreates : 1);
 	     ++recreates)
 	{
 		if (!RecreateSwapchain())
@@ -3162,7 +3182,9 @@ bool Renderer::Render(
 	// behind it, and the next acquire replaces it before the next present looks at it.
 	m_presentImageIndex = imageIndex;
 	if (m_imagesInFlight[imageIndex] != VK_NULL_HANDLE)
-		vkWaitForFences(device, 1, &m_imagesInFlight[imageIndex], VK_TRUE, UINT64_MAX);
+		RequireSuccess(
+		    vkWaitForFences(device, 1, &m_imagesInFlight[imageIndex], VK_TRUE, UINT64_MAX),
+		    std::format("waiting for the frame that last drew swapchain image {}", imageIndex));
 	m_imagesInFlight[imageIndex] = frame.inFlight;
 
 	// The frame is recorded from here, so the pages it places are copied in by it, and the levels it
@@ -3287,10 +3309,12 @@ bool Renderer::Render(
 	submitInfo.signalSemaphoreCount = offscreen ? 0 : 1;
 	submitInfo.pSignalSemaphores = m_renderFinished[imageIndex].Address();
 
-	vkResetFences(device, 1, frame.inFlight.Address());
-	if (vkQueueSubmit(m_pDeviceContext->GetGraphicsQueue(), 1, &submitInfo, frame.inFlight) !=
-	    VK_SUCCESS)
-		throw std::runtime_error("failed to submit the frame's command buffer");
+	RequireSuccess(
+	    vkResetFences(device, 1, frame.inFlight.Address()),
+	    std::format("resetting the fence of slot {}", m_currentFrame));
+	RequireSuccess(
+	    vkQueueSubmit(m_pDeviceContext->GetGraphicsQueue(), 1, &submitInfo, frame.inFlight),
+	    std::format("submitting the frame of slot {}", m_currentFrame));
 
 	return Present() || recreated;
 }
@@ -4428,14 +4452,5 @@ std::uint64_t Renderer::GetMeasuredFrames() const
 void Renderer::ResetPassTimings()
 {
 	m_pProfiler->ResetMeans();
-}
-
-
-void Renderer::CollectPassTimings()
-{
-	// Oldest first, from the slot the next frame would take, so the last timing is the last frame's.
-	check_vk_result(m_pDeviceContext->WaitIdle());
-	for (std::uint32_t offset = 0; offset < kFramesInFlight; ++offset)
-		m_pProfiler->Collect((m_currentFrame + offset) % kFramesInFlight);
 }
 } // namespace Jettison::Render

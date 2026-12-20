@@ -33,15 +33,6 @@ std::uint32_t Levels(const ScreenSource &source)
 }
 
 
-// A layer saved as a texture is in the one list alone, and the lists after it draw the texture.
-bool SavesLayer(const Overlay &overlay)
-{
-	return std::ranges::any_of(
-	    overlay.Draws(),
-	    [](const OverlayDraw &draw) { return draw.operation == OverlayOperation::SaveTexture; });
-}
-
-
 // Each level below the first filtered from the one above it, and all of them left for the fragment
 // stage to sample. The first is an attachment just drawn, and the rest are ready to be written.
 void RecordLevels(VkCommandBuffer commandBuffer, VkImage image, VkExtent2D extent, std::uint32_t levels)
@@ -223,6 +214,13 @@ std::uint32_t ScreenRenderer::Prepare(std::uint32_t slot, std::span<const std::u
 		m_drawing.push_back(index);
 	}
 	return static_cast<std::uint32_t>(m_drawing.size());
+}
+
+
+void ScreenRenderer::DrawAgain()
+{
+	for (Target &target : m_targets)
+		target.drawn.reset();
 }
 
 

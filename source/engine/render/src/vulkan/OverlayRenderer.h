@@ -139,6 +139,9 @@ class OverlayRenderer
 		VkDescriptorSet set{VK_NULL_HANDLE};
 		VkImage saved{VK_NULL_HANDLE};
 		std::uint32_t firstStop{0};
+
+		// Its texture is a layer saved, not a document's.
+		bool savedLayer{false};
 	};
 	struct Slot
 	{

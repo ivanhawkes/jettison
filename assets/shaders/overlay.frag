@@ -74,7 +74,12 @@ void main()
 #ifdef GRADIENT
 	vec4 color = fragColor * GradientColour(GradientPosition(fragUv));
 #else
-	vec4 color = fragColor * texture(overlayTexture, fragUv);
+	vec4 texel = texture(overlayTexture, fragUv);
+	// A layer saved from an sRGB attachment is sampled as the linear light drawn into it, alpha
+	// premultiplied: encoded here, alpha off and on again, as every other texture is.
+	if (overlayDraw.savedLayer != 0u && overlayDraw.decodeSrgb != 0u && texel.a > 0.0)
+		texel.rgb = LinearToSrgb(texel.rgb / texel.a) * texel.a;
+	vec4 color = fragColor * texel;
 #endif
 	// An sRGB attachment encodes what is written to it, so the colour goes to it in linear light:
 	// alpha off, decoded, alpha on again. The blend then mixes in linear light, where a browser mixes

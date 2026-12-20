@@ -43,6 +43,29 @@ inline void check_vk_result(VkResult err)
 }
 
 
+// Throws std::runtime_error naming the call unless it succeeded, for one whose failure leaves nothing
+// safe to go on with; a lost device is reported and ends the run (check_vk_result).
+void RequireSuccess(VkResult result, std::string_view call);
+
+
+// The frame's multisampled colour targets: the scene in HDR; and the depth prepass's view-space
+// normals, from [-1, 1] to [0, 1], and its object IDs as whole numbers in a float
+// (render/PostProcess.h), read at sample zero.
+inline constexpr VkFormat kHdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+inline constexpr VkFormat kNormalFormat = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+inline constexpr VkFormat kObjectIdFormat = VK_FORMAT_R32_SFLOAT;
+
+// What a device draws the frame into: a float depth with a stencil, rendered into and sampled; a depth
+// for the sun's shadow maps, sampled with a filtered comparison; and the samples every multisampled
+// target has.
+struct FrameTargets
+{
+	VkFormat depth{VK_FORMAT_UNDEFINED};
+	VkFormat shadow{VK_FORMAT_UNDEFINED};
+	VkSampleCountFlagBits samples{VK_SAMPLE_COUNT_1_BIT};
+};
+
+
 struct QueueFamilyIndices
 {
 	std::optional<uint32_t> graphicsFamily;
@@ -240,9 +263,9 @@ class DeviceContext
 		return m_instance;
 	}
 
-	inline VkSampleCountFlagBits GetMsaaSamples() const
+	const FrameTargets &Targets() const
 	{
-		return m_msaaSamples;
+		return m_targets;
 	}
 
 	// Whether textures go to the device block-compressed: BC enabled, BC7 sampled and filtered, and
@@ -285,9 +308,10 @@ class DeviceContext
 		return m_graphicsQueue;
 	}
 
-	inline uint32_t GetGraphicsQueueIndex() const
+	// The families its queues are of, one or two.
+	const QueueFamilyIndices &QueueFamilies() const
 	{
-		return m_graphicsQueueIndex;
+		return m_queueFamilies;
 	}
 
 	inline VkQueue GetPresentQueue() const
@@ -299,14 +323,6 @@ class DeviceContext
 	{
 		return m_pWindow;
 	}
-
-	// The depth target's format, a float depth and a stencil (D32_SFLOAT_S8_UINT), rendered into and
-	// sampled. Throws when the device does not have it.
-	VkFormat FindDepthFormat();
-
-	// A depth format that can be rendered into and then sampled with a filtered comparison, as the
-	// sun's shadow maps are. Throws when the device has none.
-	VkFormat FindShadowFormat();
 
 	// Every buffer and image the engine allocates goes through these, and through VMA: one
 	// allocator per device, sub-allocating from large blocks where vkAllocateMemory would make
@@ -418,10 +434,10 @@ class DeviceContext
 		return m_debugUtilsActive;
 	}
 
-	// Throws std::runtime_error when the surface will not say whether a family can present to it.
-	QueueFamilyIndices FindQueueFamilies(VkPhysicalDevice m_device);
-
   private:
+	// Throws std::runtime_error when the surface will not say whether a family can present to it.
+	QueueFamilyIndices FindQueueFamilies(VkPhysicalDevice device) const;
+
 	bool CheckValidationLayerSupport();
 
 	void CreateInstance();
@@ -433,6 +449,9 @@ class DeviceContext
 	// Why the device cannot be drawn with, or empty when it can.
 	std::string Unsuitable(VkPhysicalDevice device);
 
+	// Throws std::runtime_error saying what the device lacks to draw the frame into.
+	static FrameTargets FindTargets(VkPhysicalDevice device);
+
 	// Whether a monitor is connected to the device's DRM card, when it says which card it is.
 	std::optional<bool> DrivesDisplay(VkPhysicalDevice device);
 
@@ -443,11 +462,6 @@ class DeviceContext
 	void CreateLogicalDevice();
 
 	void CreateAllocator();
-
-	VkSampleCountFlagBits GetMaxUsableSampleCount();
-
-	VkFormat FindSupportedFormat(
-	    const std::vector<VkFormat> &candidates, VkImageTiling tiling, VkFormatFeatureFlags features);
 
 	void CreateCommandPool();
 
@@ -476,11 +490,10 @@ class DeviceContext
 
 	VkQueue m_graphicsQueue{VK_NULL_HANDLE};
 
-	uint32_t m_graphicsQueueIndex{std::numeric_limits<uint32_t>::max()};
-
 	VkQueue m_presentQueue{VK_NULL_HANDLE};
 
-	VkSampleCountFlagBits m_msaaSamples{VK_SAMPLE_COUNT_1_BIT};
+	QueueFamilyIndices m_queueFamilies;
+	FrameTargets m_targets;
 	std::string m_deviceName;
 	std::string m_requestedDevice;
 	PathSettings m_pathSettings;

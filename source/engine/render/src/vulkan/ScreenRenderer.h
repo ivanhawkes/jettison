@@ -51,6 +51,10 @@ class ScreenRenderer
 	// the frame draws again, and returns how many.
 	std::uint32_t Prepare(std::uint32_t slot, std::span<const std::uint32_t> seen);
 
+	// Every screen's image is stale, whatever its revision: each is drawn again in the next frame whose
+	// view has it.
+	void DrawAgain();
+
 	// Outside any rendering, before anything in the frame samples them.
 	void Record(VkCommandBuffer commandBuffer, std::uint32_t slot) const;
 

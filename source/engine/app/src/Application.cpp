@@ -1666,9 +1666,10 @@ void Application::RunFrameLoop()
 	while (!glfwWindowShouldClose(m_pRenderer->GetGLFWWindow()))
 		Tick();
 
+	// The last frames' checks and times are in the totals once it has finished.
+	m_pRenderer->Finish();
 	m_clusterChecks = m_pRenderer->GetClusterChecks();
 	m_meshletChecks = m_pRenderer->GetMeshletChecks();
-	m_pRenderer->CollectPassTimings();
 	m_passTimings = m_pRenderer->GetPassTimings();
 	m_benchmarkAmbientOcclusion = m_pRenderer->GetAmbientOcclusion();
 	m_frameStats = m_pRenderer->GetFrameStats();
@@ -1913,11 +1914,12 @@ void Application::ReportBenchmark() const
 {
 	// Read after teardown from the copies RunFrameLoop took, as the cluster check's totals are.
 	std::string passes;
-	for (const Render::PassTiming &timing : m_passTimings)
-		passes += std::format("  {:<24} {:8.3f} ms\n", timing.name, timing.meanMs);
+	if (m_measuredFrames == 0)
+		passes = "  not measured\n";
+	else
+		for (const Render::PassTiming &timing : m_passTimings)
+			passes += std::format("  {:<24} {:8.3f} ms\n", timing.name, timing.meanMs);
 	const Render::FrameStats &stats = m_frameStats;
-	const double frames =
-	    m_measuredFrames == 0 ? 1.0 : static_cast<double>(m_arguments.benchmarkFrames);
 	Core::Log(
 	    Core::Severity::Info, kShell,
 	    "Benchmark: {} on {} at {}x{}, {} frames after {} to warm up, {} GPU frames measured, "
@@ -1939,16 +1941,16 @@ void Application::ReportBenchmark() const
 	                                  : m_arguments.scenePath.filename().string(),
 	    m_deviceName, m_frameWidth, m_frameHeight, m_arguments.benchmarkFrames, kBenchmarkWarmUp,
 	    m_measuredFrames, m_benchmarkAmbientOcclusion ? "on" : "off", m_arguments.bloom, passes,
-	    m_benchmarkSeconds * 1000.0 / frames, stats.meshes, stats.frustumCulled, stats.horizonCulled,
-	    stats.detailCulled, stats.viewBatches, stats.viewTriangles, stats.viewMeshlets,
-	    stats.shadowCasters[0], stats.shadowCasters[1], stats.shadowCasters[2], stats.shadowCasters[3],
-	    stats.shadowBatches[0], stats.shadowBatches[1], stats.shadowBatches[2], stats.shadowBatches[3],
-	    stats.shadowCasters[4], stats.shadowBatches[4], stats.shadowTriangles, stats.shadowMeshlets,
-	    stats.lights, stats.listedLights, stats.transparentBatches, stats.emitters, stats.particleSlots,
-	    stats.outlines, stats.deformedDraws, stats.deformedVertices, stats.deformedBytes,
-	    stats.deformedCoarser, stats.deformedAtRest, stats.geometryBudget, stats.poolBytes,
-	    stats.poolUsedSlots, stats.poolSlots, stats.meshletBytes, stats.levelBytes, stats.deformedBytes,
-	    stats.textureBytes, stats.textureBudget);
+	    m_benchmarkSeconds * 1000.0 / m_arguments.benchmarkFrames, stats.meshes, stats.frustumCulled,
+	    stats.horizonCulled, stats.detailCulled, stats.viewBatches, stats.viewTriangles,
+	    stats.viewMeshlets, stats.shadowCasters[0], stats.shadowCasters[1], stats.shadowCasters[2],
+	    stats.shadowCasters[3], stats.shadowBatches[0], stats.shadowBatches[1], stats.shadowBatches[2],
+	    stats.shadowBatches[3], stats.shadowCasters[4], stats.shadowBatches[4], stats.shadowTriangles,
+	    stats.shadowMeshlets, stats.lights, stats.listedLights, stats.transparentBatches,
+	    stats.emitters, stats.particleSlots, stats.outlines, stats.deformedDraws,
+	    stats.deformedVertices, stats.deformedBytes, stats.deformedCoarser, stats.deformedAtRest,
+	    stats.geometryBudget, stats.poolBytes, stats.poolUsedSlots, stats.poolSlots, stats.meshletBytes,
+	    stats.levelBytes, stats.deformedBytes, stats.textureBytes, stats.textureBudget);
 }
 
 

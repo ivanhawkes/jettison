@@ -1,5 +1,7 @@
 #include "DeviceFixture.h"
 
+#include <doctest/doctest.h>
+
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
@@ -37,6 +39,35 @@ TestDevice::TestDevice(std::initializer_list<const char *> requested)
 	if (required != nullptr && *required != '\0')
 		throw std::runtime_error(
 		    std::format("no Vulkan device, and {} asks for one: {}", kRequireDevice, why));
+}
+
+
+std::unique_ptr<IRenderer> OffscreenRenderer(
+    const Vfs::FileSystem &assets, Resource::ResourceManager &resources, Jobs::WorkerPool &workers,
+    RendererOptions options)
+{
+	{
+		const TestDevice device;
+		if (!device.context)
+		{
+			MESSAGE("no Vulkan device, not run: " << device.why);
+			return nullptr;
+		}
+	}
+	options.offscreen = true;
+	options.gpu = "llvmpipe";
+	std::unique_ptr<IRenderer> pRenderer = CreateRenderer(assets, resources, workers, options);
+	try
+	{
+		pRenderer->Init();
+	}
+	catch (const std::exception &)
+	{
+		options.gpu.clear();
+		pRenderer = CreateRenderer(assets, resources, workers, options);
+		pRenderer->Init();
+	}
+	return pRenderer;
 }
 
 

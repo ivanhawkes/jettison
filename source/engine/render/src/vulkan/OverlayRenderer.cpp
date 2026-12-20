@@ -30,7 +30,7 @@ struct OverlayPushConstants
 	std::uint32_t firstStop{0};
 	std::uint32_t stopCount{0};
 	std::uint32_t repeating{0};
-	std::uint32_t padding{0};
+	std::uint32_t savedLayer{0};
 };
 static_assert(sizeof(OverlayPushConstants) == 112);
 static_assert(offsetof(OverlayPushConstants, translation) == 64);
@@ -41,6 +41,7 @@ static_assert(offsetof(OverlayPushConstants, gradientVector) == 88);
 static_assert(offsetof(OverlayPushConstants, firstStop) == 96);
 static_assert(offsetof(OverlayPushConstants, stopCount) == 100);
 static_assert(offsetof(OverlayPushConstants, repeating) == 104);
+static_assert(offsetof(OverlayPushConstants, savedLayer) == 108);
 
 // A gradient's stop: overlay.frag's GradientStop, std430.
 struct GpuGradientStop
@@ -153,19 +154,6 @@ bool Empty(const VkRect2D &rect)
 glm::vec4 ToColour(const std::array<std::uint8_t, 4> &bytes)
 {
 	return glm::vec4{bytes[0], bytes[1], bytes[2], bytes[3]} / kFullChannel;
-}
-
-
-// A saved layer is read back as a document's texture is, its encoded values unconverted
-// (overlay.frag), so it is the swapchain's format undecoded: the copy moves the bytes as they are.
-VkFormat Undecoded(VkFormat format)
-{
-	switch (format)
-	{
-		case VK_FORMAT_B8G8R8A8_SRGB: return VK_FORMAT_B8G8R8A8_UNORM;
-		case VK_FORMAT_R8G8B8A8_SRGB: return VK_FORMAT_R8G8B8A8_UNORM;
-		default: return format;
-	}
 }
 
 
@@ -432,12 +420,12 @@ void OverlayRenderer::Prepare(std::uint32_t slotIndex, const Overlay &overlay, V
 		}
 		else if (draw.operation == OverlayOperation::Draw && draw.texture != kNoOverlayTexture)
 		{
+			// A draw naming a texture the overlay does not hold draws nothing, as RmlUi draws an
+			// image that failed to load; so does one naming a layer not saved yet.
+			const OverlayTexture *texture = overlay.FindTexture(draw.texture);
 			auto found = m_textures.find(draw.texture);
 			if (found == m_textures.end())
 			{
-				// A draw naming a texture the overlay does not hold draws nothing, as RmlUi draws an
-				// image that failed to load; so does one naming a layer not saved yet.
-				const OverlayTexture *texture = overlay.FindTexture(draw.texture);
 				if (texture == nullptr || texture->texels.empty())
 					continue;
 				found = m_textures
@@ -447,6 +435,7 @@ void OverlayRenderer::Prepare(std::uint32_t slotIndex, const Overlay &overlay, V
 				            .first;
 			}
 			prepared.set = found->second.set;
+			prepared.savedLayer = texture->texels.empty();
 		}
 		else if (draw.operation == OverlayOperation::PushLayer)
 			deepest = std::max(deepest, ++layers);
@@ -460,15 +449,14 @@ void OverlayRenderer::Prepare(std::uint32_t slotIndex, const Overlay &overlay, V
 				const OverlayTexture *texture = overlay.FindTexture(draw.texture);
 				if (texture == nullptr)
 					continue;
-				found =
-				    m_textures
-				        .emplace(
-				            draw.texture,
-				            MakeTarget(
-				                {texture->width, texture->height}, Undecoded(m_pPrograms->colorFormat),
-				                VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-				                "overlay-layer-texture-" + std::to_string(draw.texture)))
-				        .first;
+				found = m_textures
+				            .emplace(
+				                draw.texture,
+				                MakeTarget(
+				                    {texture->width, texture->height}, m_pPrograms->colorFormat,
+				                    VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+				                    "overlay-layer-texture-" + std::to_string(draw.texture)))
+				            .first;
 			}
 			prepared.saved = found->second.image.handle;
 		}
@@ -854,6 +842,7 @@ void OverlayRenderer::RecordDraw(
 	    draw.transform ? projection * slot.transforms.at(*draw.transform) : projection;
 	constants.translation = draw.translation;
 	constants.decodeSrgb = m_encodesSrgb ? 1u : 0u;
+	constants.savedLayer = prepared.savedLayer ? 1u : 0u;
 	if (draw.gradient)
 	{
 		const OverlayGradient &gradient = slot.gradients.at(*draw.gradient);

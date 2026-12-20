@@ -49,24 +49,9 @@ class Swapchain
 		return m_extents;
 	}
 
-	inline uint32_t GetMinImageCount() const
-	{
-		return m_minImageCount;
-	}
-
-	inline uint32_t GetMaxImageCount() const
-	{
-		return m_maxImageCount;
-	}
-
 	inline uint32_t GetImageCount() const
 	{
 		return m_imageCount;
-	}
-
-	inline uint32_t *GetImageCountAddress()
-	{
-		return &m_imageCount;
 	}
 
 	inline VkFormat GetImageFormat() const
@@ -114,16 +99,6 @@ class Swapchain
 		return m_nextImage;
 	}
 
-	inline bool IsMinimised() const
-	{
-		return m_extents.height <= 0 || m_extents.width <= 0;
-	}
-
-	inline bool IsWindowSizeValid() const
-	{
-		return m_extents.height > 0 && m_extents.width > 0;
-	}
-
   private:
 	void Create();
 
@@ -137,13 +112,9 @@ class Swapchain
 
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
 
-	QueueFamilyIndices m_indicies;
-
 	// Freed after the images and views below, which are its own or drawn into in its place.
 	Owned<VkSwapchainKHR> m_vkSwapchainHandle;
 
-	uint32_t m_minImageCount{0};
-	uint32_t m_maxImageCount{0};
 	uint32_t m_imageCount{0};
 	VkFormat m_imageFormat{VK_FORMAT_UNDEFINED};
 	bool m_encodesSrgb{false};

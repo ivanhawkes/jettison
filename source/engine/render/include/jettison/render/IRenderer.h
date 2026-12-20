@@ -167,8 +167,10 @@ class IRenderer
 	// asset tree throws here, naming it.
 	virtual void Init() = 0;
 
-	// Waits for the device, then writes the screenshots the last frames drew, so ScreenshotsFailed is
-	// final before the renderer goes. Frees nothing.
+	// Waits for the device, then takes what the last frames left: their passes' times, their cluster
+	// and meshlet checks, and their screenshots, written. So the totals, the timings and
+	// ScreenshotsFailed are final before the renderer goes; a second call finds nothing more. Frees
+	// nothing.
 	virtual void Finish() = 0;
 
 	// The window the frames are drawn into; the shell reads its input and sizes it.
@@ -284,10 +286,6 @@ class IRenderer
 	virtual std::uint64_t GetMeasuredFrames() const = 0;
 
 	virtual void ResetPassTimings() = 0;
-
-	// Waits for the frames in flight and adds what they measured to the timings: before a benchmark's
-	// report is taken, whose last frames would otherwise be left out.
-	virtual void CollectPassTimings() = 0;
 
 	// What the cluster check has found over the run (RendererOptions::clusterCheck).
 	virtual const ClusterCheckTotals &GetClusterChecks() const = 0;

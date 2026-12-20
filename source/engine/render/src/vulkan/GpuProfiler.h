@@ -95,6 +95,9 @@ class GpuProfiler
 	std::vector<PassTiming> m_timings;
 	std::vector<double> m_sums;
 	std::uint64_t m_measuredFrames{0};
+
+	// A refused read is logged once a run.
+	bool m_readRefused{false};
 	tracy::VkCtx *m_pTracyContext{nullptr};
 };
 } // namespace Jettison::Render

@@ -347,4 +347,8 @@ class Overlay
 	// What a clipped draw finds in the stencil inside the mask.
 	std::uint8_t m_maskReference{0};
 };
+
+// Whether the list saves a layer as a texture: that save is in the one list alone, and the lists after
+// it draw the texture.
+bool SavesLayer(const Overlay &overlay);
 } // namespace Jettison::Render

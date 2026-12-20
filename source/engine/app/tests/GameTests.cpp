@@ -587,11 +587,6 @@ class FadeRenderer final : public Render::IRenderer
 	}
 
 
-	void CollectPassTimings() override
-	{
-	}
-
-
 	const Render::ClusterCheckTotals &GetClusterChecks() const override
 	{
 		return checks;

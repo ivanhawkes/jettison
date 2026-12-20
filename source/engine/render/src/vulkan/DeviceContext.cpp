@@ -4,6 +4,7 @@
 #include <GLFW/glfw3.h>
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <format>
@@ -86,6 +87,16 @@ void DeviceContext::ReportFault() const
 		    stderr, "[vulkan]   vendor: %s (code 0x%llx, data 0x%llx)\n", vendor.description,
 		    static_cast<unsigned long long>(vendor.vendorFaultCode),
 		    static_cast<unsigned long long>(vendor.vendorFaultData));
+}
+
+
+void RequireSuccess(VkResult result, std::string_view call)
+{
+	if (result == VK_SUCCESS)
+		return;
+	if (result == VK_ERROR_DEVICE_LOST)
+		check_vk_result(result);
+	throw std::runtime_error(std::format("{} failed (VkResult {})", call, int{result}));
 }
 
 
@@ -410,7 +421,7 @@ bool DeviceContext::CheckDeviceExtensionSupport(VkPhysicalDevice device)
 }
 
 
-QueueFamilyIndices DeviceContext::FindQueueFamilies(VkPhysicalDevice device)
+QueueFamilyIndices DeviceContext::FindQueueFamilies(VkPhysicalDevice device) const
 {
 	QueueFamilyIndices indices;
 
@@ -429,7 +440,6 @@ QueueFamilyIndices DeviceContext::FindQueueFamilies(VkPhysicalDevice device)
 		const VkQueueFlags graphicsAndCompute = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
 		if ((queueFamily.queueFlags & graphicsAndCompute) == graphicsAndCompute)
 		{
-			m_graphicsQueueIndex = i;
 			indices.graphicsFamily = i;
 		}
 
@@ -505,6 +515,60 @@ std::string DeviceContext::Unsuitable(VkPhysicalDevice device)
 }
 
 
+FrameTargets DeviceContext::FindTargets(VkPhysicalDevice device)
+{
+	const auto offers = [device](VkFormat format, VkFormatFeatureFlags features)
+	{
+		VkFormatProperties properties{};
+		vkGetPhysicalDeviceFormatProperties(device, format, &properties);
+		return (properties.optimalTilingFeatures & features) == features;
+	};
+	constexpr VkFormatFeatureFlags kDrawnAndSampled =
+	    VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+	FrameTargets targets;
+
+	// A float depth, which reversed-Z needs (D24's integer steps would throw its precision away), and
+	// a stencil beside it for the frame's masks (docs/rendering-effects.md, "Masks"). Sampled, since
+	// the post passes read the stencil and ambient occlusion the depth.
+	targets.depth = VK_FORMAT_D32_SFLOAT_S8_UINT;
+	if (!offers(targets.depth, kDrawnAndSampled))
+		throw std::runtime_error("it cannot sample a float depth with a stencil");
+	for (const VkFormat format : {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D16_UNORM})
+		if (targets.shadow == VK_FORMAT_UNDEFINED &&
+		    offers(format, kDrawnAndSampled | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT))
+			targets.shadow = format;
+	if (targets.shadow == VK_FORMAT_UNDEFINED)
+		throw std::runtime_error("it has no depth to filter shadows from");
+
+	// The targets drawn together, as Renderer::CreateTargets makes them.
+	constexpr VkImageUsageFlags kSampledColour =
+	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+	const std::array<std::pair<VkFormat, VkImageUsageFlags>, 4> multisampled{{
+	    {kHdrFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT},
+	    {kNormalFormat, kSampledColour},
+	    {kObjectIdFormat, kSampledColour},
+	    {targets.depth, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT},
+	}};
+	VkSampleCountFlags common = kMaxMsaaSamples | VK_SAMPLE_COUNT_2_BIT;
+	for (const auto &[format, usage] : multisampled)
+	{
+		VkImageFormatProperties properties{};
+		if (const VkResult result = vkGetPhysicalDeviceImageFormatProperties(
+		        device, format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, usage, 0, &properties);
+		    result != VK_SUCCESS)
+			throw std::runtime_error(
+			    std::format(
+			        "it cannot draw into format {} (VkResult {})", static_cast<int>(format),
+			        int{result}));
+		common &= properties.sampleCounts;
+	}
+	if (common == 0)
+		throw std::runtime_error("its frame targets have no multisample count in common");
+	targets.samples = (common & kMaxMsaaSamples) != 0 ? kMaxMsaaSamples : VK_SAMPLE_COUNT_2_BIT;
+	return targets;
+}
+
+
 std::optional<bool> DeviceContext::DrivesDisplay(VkPhysicalDevice device)
 {
 	if (!Lists(DeviceExtensions(device), VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME))
@@ -530,6 +594,7 @@ void DeviceContext::PickPhysicalDevice()
 
 	std::vector<DeviceCandidate> candidates;
 	candidates.reserve(devices.size());
+	std::vector<FrameTargets> targets(devices.size());
 	for (VkPhysicalDevice device : devices)
 	{
 		VkPhysicalDeviceProperties properties{};
@@ -543,6 +608,8 @@ void DeviceContext::PickPhysicalDevice()
 		{
 			candidate.unsuitable = Unsuitable(device);
 			candidate.drivesDisplay = DrivesDisplay(device);
+			if (candidate.unsuitable.empty())
+				targets[candidates.size()] = FindTargets(device);
 		}
 		catch (const std::runtime_error &error)
 		{
@@ -562,7 +629,8 @@ void DeviceContext::PickPhysicalDevice()
 		throw std::runtime_error("failed to find a GPU to draw with: " + choice.reason);
 	Core::Log(Core::Severity::Info, kRender, "Drawing with {}", choice.reason);
 	m_physicalDevice = devices[*choice.index];
-	m_msaaSamples = GetMaxUsableSampleCount();
+	m_queueFamilies = FindQueueFamilies(m_physicalDevice);
+	m_targets = targets[*choice.index];
 
 	m_capabilities = ReadCapabilities(m_physicalDevice);
 	m_paths = ChoosePaths(m_capabilities, m_pathSettings);
@@ -573,11 +641,9 @@ void DeviceContext::PickPhysicalDevice()
 
 void DeviceContext::CreateLogicalDevice()
 {
-	QueueFamilyIndices familyIndicies = FindQueueFamilies(m_physicalDevice);
-
 	std::vector<VkDeviceQueueCreateInfo> queueCreateInfos;
 	std::set<uint32_t> uniqueQueueFamilies = {
-	    familyIndicies.graphicsFamily.value(), familyIndicies.presentFamily.value()};
+	    m_queueFamilies.graphicsFamily.value(), m_queueFamilies.presentFamily.value()};
 
 	float queuePriority = 1.0f;
 	for (uint32_t queueFamily : uniqueQueueFamilies)
@@ -667,8 +733,8 @@ void DeviceContext::CreateLogicalDevice()
 		    vkGetDeviceProcAddr(m_logicalDevice, "vkGetDeviceFaultInfoEXT"));
 	pFaultReporter = this;
 
-	vkGetDeviceQueue(m_logicalDevice, familyIndicies.graphicsFamily.value(), 0, &m_graphicsQueue);
-	vkGetDeviceQueue(m_logicalDevice, familyIndicies.presentFamily.value(), 0, &m_presentQueue);
+	vkGetDeviceQueue(m_logicalDevice, m_queueFamilies.graphicsFamily.value(), 0, &m_graphicsQueue);
+	vkGetDeviceQueue(m_logicalDevice, m_queueFamilies.presentFamily.value(), 0, &m_presentQueue);
 }
 
 
@@ -688,85 +754,8 @@ bool DeviceContext::WaitOnWindowResized() const
 	}
 
 	// Before the swapchain is recreated: a device that cannot go idle may still be using it.
-	if (const VkResult result = vkDeviceWaitIdle(m_logicalDevice); result != VK_SUCCESS)
-	{
-		if (result == VK_ERROR_DEVICE_LOST)
-			check_vk_result(result);
-		throw std::runtime_error(
-		    std::format("vkDeviceWaitIdle failed after a resize (VkResult {})", int{result}));
-	}
+	RequireSuccess(vkDeviceWaitIdle(m_logicalDevice), "vkDeviceWaitIdle after a resize");
 	return width != 0 && height != 0;
-}
-
-
-VkFormat DeviceContext::FindSupportedFormat(
-    const std::vector<VkFormat> &candidates, VkImageTiling tiling, VkFormatFeatureFlags features)
-{
-	for (VkFormat format : candidates)
-	{
-		VkFormatProperties props{};
-		vkGetPhysicalDeviceFormatProperties(m_physicalDevice, format, &props);
-
-		// Which feature set to test depends on the tiling, and both branches answered with
-		// the same format, which is what clang-tidy's repeated-branch finding saw. A tiling
-		// outside these two has no feature set to test, so the candidate cannot match.
-		const VkFormatFeatureFlags *available = nullptr;
-		if (tiling == VK_IMAGE_TILING_LINEAR)
-		{
-			available = &props.linearTilingFeatures;
-		}
-		else if (tiling == VK_IMAGE_TILING_OPTIMAL)
-		{
-			available = &props.optimalTilingFeatures;
-		}
-
-		if (available != nullptr && (*available & features) == features)
-		{
-			return format;
-		}
-	}
-
-	throw std::runtime_error("failed to find supported format");
-}
-
-
-VkFormat DeviceContext::FindDepthFormat()
-{
-	// A float depth, which reversed-Z needs (D24's integer steps would throw its precision away), and
-	// a stencil beside it for the frame's masks (docs/rendering-effects.md, "Masks"). Sampled, since
-	// the post passes read the stencil and ambient occlusion the depth.
-	return FindSupportedFormat(
-	    {VK_FORMAT_D32_SFLOAT_S8_UINT}, VK_IMAGE_TILING_OPTIMAL,
-	    VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
-}
-
-
-VkFormat DeviceContext::FindShadowFormat()
-{
-	return FindSupportedFormat(
-	    {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D16_UNORM}, VK_IMAGE_TILING_OPTIMAL,
-	    VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT |
-	        VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
-}
-
-
-VkSampleCountFlagBits DeviceContext::GetMaxUsableSampleCount()
-{
-	VkPhysicalDeviceProperties physicalDeviceProperties;
-	vkGetPhysicalDeviceProperties(m_physicalDevice, &physicalDeviceProperties);
-
-	VkSampleCountFlags counts = physicalDeviceProperties.limits.framebufferColorSampleCounts &
-	                            physicalDeviceProperties.limits.framebufferDepthSampleCounts;
-	if (counts & kMaxMsaaSamples)
-	{
-		return kMaxMsaaSamples;
-	}
-	if (counts & VK_SAMPLE_COUNT_2_BIT)
-	{
-		return VK_SAMPLE_COUNT_2_BIT;
-	}
-
-	return VK_SAMPLE_COUNT_1_BIT;
 }
 
 
@@ -953,12 +942,10 @@ void DeviceContext::CreateSurface()
 
 void DeviceContext::CreateCommandPool()
 {
-	QueueFamilyIndices queueFamilyIndices = FindQueueFamilies(m_physicalDevice);
-
 	VkCommandPoolCreateInfo poolInfo{};
 	poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
 	poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-	poolInfo.queueFamilyIndex = queueFamilyIndices.graphicsFamily.value();
+	poolInfo.queueFamilyIndex = m_queueFamilies.graphicsFamily.value();
 
 	VkCommandPool pool = VK_NULL_HANDLE;
 	if (vkCreateCommandPool(m_logicalDevice, &poolInfo, nullptr, &pool) != VK_SUCCESS)

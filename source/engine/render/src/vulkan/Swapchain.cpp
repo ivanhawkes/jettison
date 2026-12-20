@@ -48,16 +48,15 @@ void Swapchain::Create()
 
 	// One more than the minimum, so an acquire need not wait for the driver to release an image; a
 	// maximum of 0 is no limit.
-	m_minImageCount = swapChainSupport.capabilities.minImageCount;
-	m_maxImageCount = swapChainSupport.capabilities.maxImageCount;
-	m_imageCount = m_minImageCount + 1;
-	if (m_maxImageCount > 0)
-		m_imageCount = std::min(m_imageCount, m_maxImageCount);
+	const VkSurfaceCapabilitiesKHR &limits = swapChainSupport.capabilities;
+	std::uint32_t wantedImages = limits.minImageCount + 1;
+	if (limits.maxImageCount > 0)
+		wantedImages = std::min(wantedImages, limits.maxImageCount);
 
 	VkSwapchainCreateInfoKHR createInfo{};
 	createInfo.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR;
 	createInfo.surface = m_pDeviceContext->GetSurface();
-	createInfo.minImageCount = m_imageCount;
+	createInfo.minImageCount = wantedImages;
 	createInfo.imageFormat = surfaceFormat.format;
 	createInfo.imageColorSpace = surfaceFormat.colorSpace;
 	createInfo.imageExtent = extent;
@@ -68,8 +67,7 @@ void Swapchain::Create()
 	if (m_canReadBack)
 		createInfo.imageUsage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 
-	QueueFamilyIndices indices =
-	    m_pDeviceContext->FindQueueFamilies(m_pDeviceContext->GetPhysicalDevice());
+	const QueueFamilyIndices &indices = m_pDeviceContext->QueueFamilies();
 	uint32_t queueFamilyIndices[] = {indices.graphicsFamily.value(), indices.presentFamily.value()};
 
 	if (indices.graphicsFamily != indices.presentFamily)
@@ -136,8 +134,6 @@ void Swapchain::CreateOffscreen()
 	m_encodesSrgb = true;
 	m_canReadBack = true;
 	m_imageCount = 2;
-	m_minImageCount = m_imageCount;
-	m_maxImageCount = m_imageCount;
 	m_nextImage = 0;
 	for (uint32_t i = 0; i < m_imageCount; ++i)
 	{

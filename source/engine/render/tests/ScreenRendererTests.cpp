@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <span>
@@ -101,34 +102,15 @@ struct Picture
 class Stage : public Test::Scratch
 {
   public:
-	Stage() : Test::Scratch{"screen-renderer-tests"}
+	explicit Stage(const RendererOptions &options = {}) : Test::Scratch{"screen-renderer-tests"}
 	{
 		files.AddMount({"assets", JETTISON_ENGINE_ASSET_DIR, false});
 		std::filesystem::create_directories(Path("base"));
 		files.AddMount({"base", Path("base"), false});
 		Put(std::string{"base/"} + kMaterialPath, kScreenMaterial);
-		{
-			const TestDevice device;
-			if (!device.context)
-			{
-				MESSAGE("no Vulkan device, not run: " << device.why);
-				return;
-			}
-		}
-		RendererOptions options;
-		options.offscreen = true;
-		options.gpu = "llvmpipe";
-		pRenderer = CreateRenderer(files, resources, workers, options);
-		try
-		{
-			pRenderer->Init();
-		}
-		catch (const std::exception &)
-		{
-			options.gpu.clear();
-			pRenderer = CreateRenderer(files, resources, workers, options);
-			pRenderer->Init();
-		}
+		pRenderer = OffscreenRenderer(files, resources, workers, options);
+		if (!pRenderer)
+			return;
 		pRenderer->SetBloom(0.0f);
 		entt::registry &registry = scene.Registry();
 
@@ -349,4 +331,83 @@ TEST_CASE(
 		stage.Frame();
 	CHECK(stage.pRenderer->GetFrameStats().textureBytes == held);
 	CHECK(stage.warnings.Messages().empty());
+}
+
+
+TEST_CASE(
+    "Screens: a translucent layer drawn from its saved texture is the colour it was drawn directly")
+{
+	Stage stage;
+	if (!stage.pRenderer)
+		return;
+	constexpr Colour kHalfRed{128, 0, 0, 128};
+	Overlay overlay;
+	Fill(overlay, kHalfRed);
+	stage.sources = {{{0, 1}, kScreenPixels, kScreenPixels, &overlay, 1}};
+	stage.Box(0.0, {{"face", {0, 1}}});
+	stage.Settle();
+	const glm::ivec3 direct = stage.Shot().AtBox(0.0);
+	REQUIRE(direct.r > 60);
+
+	overlay.Clear();
+	overlay.SetScissor(
+	    OverlayRect{0, 0, static_cast<int>(kScreenPixels), static_cast<int>(kScreenPixels)});
+	overlay.PushLayer();
+	overlay.Draw(Quad(kHalfRed), kQuadIndices, {0.0f, 0.0f}, kNoOverlayTexture);
+	const OverlayTextureId saved = overlay.SaveLayerAsTexture();
+	overlay.PopLayer();
+	stage.sources[0].revision = 2;
+	CHECK(stage.Frame() == 1);
+	Fill(overlay, {255, 255, 255, 255}, saved);
+	stage.sources[0].revision = 3;
+	const glm::ivec3 again = stage.Shot().AtBox(0.0);
+	CAPTURE(direct.r);
+	CAPTURE(again.r);
+	CHECK(std::abs(again.r - direct.r) <= 2);
+	CHECK(std::max(again.g, again.b) < 8);
+}
+
+
+TEST_CASE("Screens: one is drawn again once a program it is drawn with is built again")
+{
+	Stage stage;
+	if (!stage.pRenderer)
+		return;
+	Overlay overlay;
+	Fill(overlay, kRed);
+	stage.sources = {{{0, 1}, kScreenPixels, kScreenPixels, &overlay, 1}};
+	stage.Box(0.0, {{"face", {0, 1}}});
+	stage.Settle();
+	CHECK(stage.Frame() == 1);
+	CHECK(stage.Frame() == 0);
+
+	// The same SPIR-V in a mount over the engine's: a file that changed.
+	std::filesystem::create_directories(stage.Path("base/shaders"));
+	std::filesystem::copy_file(
+	    std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders/overlay.frag.spv",
+	    stage.Path("base/shaders/overlay.frag.spv"));
+	std::size_t rebuilt = 0;
+	for (int poll = 0; poll < 3 && rebuilt == 0; ++poll)
+		rebuilt = stage.pRenderer->ReloadChangedPrograms();
+	REQUIRE(rebuilt > 0);
+	CHECK(stage.Frame() == 1);
+	CHECK(stage.Frame() == 0);
+}
+
+
+TEST_CASE("Frames: the last frames' checks are counted as the renderer finishes, and once")
+{
+	RendererOptions options;
+	options.clusterCheck = true;
+	Stage stage{options};
+	if (!stage.pRenderer)
+		return;
+	stage.Frame();
+	stage.Frame();
+	CHECK(stage.pRenderer->GetClusterChecks().frames == 0);
+	stage.pRenderer->Finish();
+	CHECK(stage.pRenderer->GetClusterChecks().frames == 2);
+	CHECK(stage.pRenderer->GetMeasuredFrames() == 2);
+	stage.pRenderer->Finish();
+	CHECK(stage.pRenderer->GetClusterChecks().frames == 2);
 }

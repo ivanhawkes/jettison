@@ -52,7 +52,7 @@ void GpuProfiler::Init()
 	std::vector<VkQueueFamilyProperties> families(familyCount);
 	vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice, &familyCount, families.data());
 	const std::uint32_t validBits =
-	    families.at(m_pDeviceContext->GetGraphicsQueueIndex()).timestampValidBits;
+	    families.at(m_pDeviceContext->QueueFamilies().graphicsFamily.value()).timestampValidBits;
 	if (validBits == 0)
 	{
 		Core::Log(
@@ -113,7 +113,17 @@ void GpuProfiler::Collect(std::uint32_t slot)
 	    stamps.size() * sizeof(std::uint64_t), stamps.data(), sizeof(std::uint64_t),
 	    VK_QUERY_RESULT_64_BIT);
 	if (result != VK_SUCCESS)
+	{
+		if (result == VK_ERROR_DEVICE_LOST)
+			check_vk_result(result);
+		if (!std::exchange(m_readRefused, true))
+			Core::Log(
+			    Core::Severity::Warning, kRender,
+			    "the passes' timestamps could not be read (VkResult {}): the frames refused are not "
+			    "measured",
+			    int{result});
 		return;
+	}
 	const auto milliseconds = [this](std::uint64_t from, std::uint64_t to)
 	{ return static_cast<double>((to - from) & m_validMask) * m_period * 1e-6; };
 	for (std::uint32_t pass = 0; pass < passes; ++pass)

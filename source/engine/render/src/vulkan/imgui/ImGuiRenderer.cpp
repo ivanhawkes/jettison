@@ -54,7 +54,7 @@ void ImGuiRenderer::InitVulkanBackend(VkFormat colorFormat, VkFormat stencilForm
 	initInfo.Instance = m_pDeviceContext->GetInstance();
 	initInfo.PhysicalDevice = m_pDeviceContext->GetPhysicalDevice();
 	initInfo.Device = m_pDeviceContext->GetLogicalDevice();
-	initInfo.QueueFamily = m_pDeviceContext->GetGraphicsQueueIndex();
+	initInfo.QueueFamily = m_pDeviceContext->QueueFamilies().graphicsFamily.value();
 	initInfo.Queue = m_pDeviceContext->GetGraphicsQueue();
 
 	// The backend makes its own pool, of the least it needs: the font atlas is its only texture.

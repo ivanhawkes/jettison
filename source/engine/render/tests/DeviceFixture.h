@@ -4,6 +4,8 @@
 #include <memory>
 #include <string>
 
+#include <jettison/render/IRenderer.h>
+
 #include "vulkan/DeviceContext.h"
 #include "vulkan/Model.h"
 
@@ -38,6 +40,12 @@ struct TestDevice
 	std::shared_ptr<DeviceContext> context;
 	std::string why;
 };
+
+// The whole renderer offscreen and initialised, on the device a TestDevice takes; null where there is
+// none, with why logged as a message. The options' own device and offscreen are not read.
+std::unique_ptr<IRenderer> OffscreenRenderer(
+    const Vfs::FileSystem &assets, Resource::ResourceManager &resources, Jobs::WorkerPool &workers,
+    RendererOptions options = {});
 
 // Frees the buffers a model's Upload made, as the model cache does once no frame reads them.
 void ReleaseModel(Model &model);

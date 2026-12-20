@@ -103,13 +103,6 @@ class Renderer : private GradeTables
 {
   public:
 	static constexpr uint32_t kFramesInFlight = 2;
-	static constexpr VkFormat kHdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
-
-	// The depth prepass's view-space normals, from [-1, 1] to [0, 1], and its object IDs as whole
-	// numbers in a float (render/PostProcess.h): multisampled, as its depth is, and read at sample
-	// zero.
-	static constexpr VkFormat kNormalFormat = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
-	static constexpr VkFormat kObjectIdFormat = VK_FORMAT_R32_SFLOAT;
 
 	// The ambient access the ambient occlusion passes leave, and the jump flood's nearest seeds.
 	static constexpr VkFormat kAccessFormat = VK_FORMAT_R8_UNORM;
@@ -174,8 +167,7 @@ class Renderer : private GradeTables
 	// first draws, and one that is missing fails that material alone.
 	void Init();
 
-	// Waits for the device, then writes the screenshots the last frames drew, so ScreenshotsFailed is
-	// final; frees nothing, and may be followed by more frames.
+	// IRenderer::Finish; may be followed by more frames.
 	void Finish();
 
 	// Records and submits the scene as it stands: the presentation phase has already animated it
@@ -334,8 +326,6 @@ class Renderer : private GradeTables
 	std::uint64_t GetMeasuredFrames() const;
 
 	void ResetPassTimings();
-
-	void CollectPassTimings();
 
 	// Each frame's light assignment copied out and compared with the CPU's (CheckClusterAssignment),
 	// once the frame's fence says it is done. The smoke test turns it on; it costs a copy of the grid
@@ -632,6 +622,11 @@ class Renderer : private GradeTables
 	void WriteEmitters(
 	    FrameData &frame, const entt::registry &sceneRegistry, const CameraView &camera,
 	    double seconds);
+
+	// What the slot's last frame left for the CPU, now that its fence has been waited on: its passes'
+	// times, what the cluster and meshlet checks compare, its meshlet counts and its screenshot. Each
+	// is taken once.
+	void ReadSlot(std::uint32_t slot);
 
 	// The slot's last frame's assignment against the CPU's, now that its fence has been waited on.
 	void CheckClusters(FrameData &frame);

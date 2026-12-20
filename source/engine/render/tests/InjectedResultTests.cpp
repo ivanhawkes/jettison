@@ -1,7 +1,8 @@
 // What the renderer does when Vulkan refuses a call or answers a list short: this binary's own
-// vkAllocateCommandBuffers, vkQueueSubmit, vkEnumerateDeviceExtensionProperties and vkDeviceWaitIdle
-// stand in front of the loader's, which they find by RTLD_NEXT, and refuse or shorten the next call a
-// test asks them to, passing every other one on.
+// vkAllocateCommandBuffers, vkQueueSubmit, vkEnumerateDeviceExtensionProperties, vkDeviceWaitIdle,
+// vkWaitForFences, vkResetFences, vkGetQueryPoolResults and vkGetPhysicalDeviceFormatProperties stand
+// in front of the loader's, which they find by RTLD_NEXT, and refuse, shorten or change the next call
+// a test asks them to, passing every other one on.
 
 #include <doctest/doctest.h>
 
@@ -10,15 +11,27 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include <jettison/jobs/IoWorker.h>
+#include <jettison/jobs/WorkerPool.h>
+#include <jettison/render/DebugDraw.h>
+#include <jettison/render/IRenderer.h>
+#include <jettison/render/Overlay.h>
 #include <jettison/render/Texture.h>
+#include <jettison/resource/ResourceManager.h>
+#include <jettison/scene/Components.h>
+#include <jettison/scene/Scene.h>
+#include <jettison/test/LogCapture.h>
+#include <jettison/vfs/FileSystem.h>
 
 #include "DeviceFixture.h"
 #include "vulkan/Enumerate.h"
+#include "vulkan/GpuProfiler.h"
 #include "vulkan/TextureUpload.h"
 
 namespace
@@ -27,6 +40,18 @@ VkResult refuseAllocate = VK_SUCCESS;
 VkResult refuseSubmit = VK_SUCCESS;
 VkResult refuseExtensionCount = VK_SUCCESS;
 VkResult refuseWaitIdle = VK_SUCCESS;
+VkResult refuseReset = VK_SUCCESS;
+VkResult refuseQueries = VK_SUCCESS;
+
+// The wait refused, after that many let through.
+VkResult refuseWait = VK_SUCCESS;
+int waitsBefore = 0;
+
+// Every device says it cannot sample the depth the frame is drawn with.
+bool hideSampledDepth = false;
+
+// The submissions made.
+int submissions = 0;
 
 // The next list of device extensions is given room for one fewer than the count said, as when the
 // list grows between the two calls, and the loader answers VK_INCOMPLETE.
@@ -56,6 +81,7 @@ vkQueueSubmit(VkQueue queue, uint32_t submitCount, const VkSubmitInfo *pSubmits,
 	static const auto next = Next<PFN_vkQueueSubmit>("vkQueueSubmit");
 	if (const VkResult refused = std::exchange(refuseSubmit, VK_SUCCESS); refused != VK_SUCCESS)
 		return refused;
+	++submissions;
 	return next(queue, submitCount, pSubmits, fence);
 }
 
@@ -86,6 +112,53 @@ extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkDeviceWaitIdle(VkDevice device)
 	return next(device);
 }
 
+
+// Refused once the wait is done, so a renderer that went on would still be safe to run here.
+extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkWaitForFences(
+    VkDevice device, uint32_t fenceCount, const VkFence *pFences, VkBool32 waitAll, uint64_t timeout)
+{
+	static const auto next = Next<PFN_vkWaitForFences>("vkWaitForFences");
+	const VkResult waited = next(device, fenceCount, pFences, waitAll, timeout);
+	if (refuseWait != VK_SUCCESS && waitsBefore-- == 0)
+		return std::exchange(refuseWait, VK_SUCCESS);
+	return waited;
+}
+
+
+extern "C" VKAPI_ATTR VkResult VKAPI_CALL
+vkResetFences(VkDevice device, uint32_t fenceCount, const VkFence *pFences)
+{
+	static const auto next = Next<PFN_vkResetFences>("vkResetFences");
+	const VkResult reset = next(device, fenceCount, pFences);
+	if (const VkResult refused = std::exchange(refuseReset, VK_SUCCESS); refused != VK_SUCCESS)
+		return refused;
+	return reset;
+}
+
+
+extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkGetQueryPoolResults(
+    VkDevice device, VkQueryPool queryPool, uint32_t firstQuery, uint32_t queryCount, size_t dataSize,
+    void *pData, VkDeviceSize stride, VkQueryResultFlags flags)
+{
+	static const auto next = Next<PFN_vkGetQueryPoolResults>("vkGetQueryPoolResults");
+	if (const VkResult refused = std::exchange(refuseQueries, VK_SUCCESS); refused != VK_SUCCESS)
+		return refused;
+	return next(device, queryPool, firstQuery, queryCount, dataSize, pData, stride, flags);
+}
+
+
+extern "C" VKAPI_ATTR void VKAPI_CALL vkGetPhysicalDeviceFormatProperties(
+    VkPhysicalDevice physicalDevice, VkFormat format, VkFormatProperties *pFormatProperties)
+{
+	static const auto next =
+	    Next<PFN_vkGetPhysicalDeviceFormatProperties>("vkGetPhysicalDeviceFormatProperties");
+	next(physicalDevice, format, pFormatProperties);
+	if (hideSampledDepth && format == VK_FORMAT_D32_SFLOAT_S8_UINT)
+		pFormatProperties->optimalTilingFeatures &=
+		    ~static_cast<VkFormatFeatureFlags>(VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT);
+}
+
+using namespace Jettison;
 using namespace Jettison::Render;
 
 
@@ -201,4 +274,108 @@ TEST_CASE("Window wait: a device that cannot go idle after a resize throws befor
 	refuseWaitIdle = VK_ERROR_OUT_OF_HOST_MEMORY;
 	CHECK_THROWS_AS((void)device.context->WaitOnWindowResized(), std::runtime_error);
 	CHECK(device.context->WaitOnWindowResized());
+}
+
+
+TEST_CASE("Frames: a fence the device will not wait on or reset ends the frame with nothing submitted")
+{
+	Vfs::FileSystem files;
+	files.AddMount({"assets", JETTISON_ENGINE_ASSET_DIR, false});
+	Jobs::IoWorker worker;
+	Jobs::WorkerPool workers{2};
+	Resource::ResourceManager resources{files, worker, {.hotReload = false}};
+	Scene::Scene scene{&resources};
+	scene.Registry().storage<Scene::HiddenComponent>();
+	const std::unique_ptr<IRenderer> pRenderer = OffscreenRenderer(files, resources, workers);
+	if (!pRenderer)
+		return;
+	const auto frame = [&]
+	{
+		pRenderer->BeginUi();
+		pRenderer->EndUi();
+		(void)pRenderer->Render(scene, {}, {}, {}, 0.0);
+	};
+	for (int settled = 0; settled < 4; ++settled)
+		frame();
+
+	SUBCASE("the slot's")
+	{
+		refuseWait = VK_ERROR_OUT_OF_HOST_MEMORY;
+		waitsBefore = 0;
+	}
+	SUBCASE("the image's")
+	{
+		refuseWait = VK_ERROR_OUT_OF_HOST_MEMORY;
+		waitsBefore = 1;
+	}
+	SUBCASE("the reset")
+	{
+		refuseReset = VK_ERROR_OUT_OF_HOST_MEMORY;
+	}
+	const int before = submissions;
+	CHECK_THROWS_AS(frame(), std::runtime_error);
+	CHECK(submissions == before);
+	CHECK(refuseWait == VK_SUCCESS);
+	CHECK(refuseReset == VK_SUCCESS);
+}
+
+
+TEST_CASE("GPU profiler: timestamps the device will not read are said once, and measure nothing")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	const Test::LogCapture warnings{"render", Core::Severity::Warning};
+	GpuProfiler profiler{device.context, 1, {"only"}};
+	profiler.Init();
+	const auto measure = [&]
+	{
+		Owned<VkCommandBuffer> commandBuffer = device.context->BeginSingleTimeCommands();
+		profiler.BeginFrame(commandBuffer, 0);
+		profiler.BeginPass(commandBuffer, 0, 0);
+		profiler.EndPass(commandBuffer, 0, 0);
+		device.context->EndSingleTimeCommands(std::move(commandBuffer));
+		profiler.Collect(0);
+	};
+	for (int refused = 0; refused < 2; ++refused)
+	{
+		refuseQueries = VK_ERROR_OUT_OF_HOST_MEMORY;
+		measure();
+	}
+	CHECK(profiler.MeasuredFrames() == 0);
+	CHECK(warnings.Messages().size() == 1);
+	measure();
+	CHECK(profiler.MeasuredFrames() == 1);
+}
+
+
+TEST_CASE("Device choice: a device that cannot sample the depth it draws with is not chosen")
+{
+	{
+		const TestDevice device;
+		if (!device.context)
+		{
+			MESSAGE("no Vulkan device, not run: " << device.why);
+			return;
+		}
+	}
+	hideSampledDepth = true;
+	std::string why;
+	try
+	{
+		const TestDevice device;
+		why = device.why;
+	}
+
+	// Thrown, where the runner asks for a device (kRequireDevice).
+	catch (const std::runtime_error &error)
+	{
+		why = error.what();
+	}
+	hideSampledDepth = false;
+	CAPTURE(why);
+	CHECK(why.find("depth") != std::string::npos);
 }

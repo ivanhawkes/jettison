@@ -515,10 +515,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   nothing one queue needs; the screen's element in the instance data, which every draw would carry; a
   brightness through `emissiveScale`, which is the whole mesh's. A model file's mesh that shows one has
   a single material, since a batch binds one. [Rendering](rendering.md#a-screen-in-the-world)
-- **A skinned draw's posed vertices are its share of one buffer a frame, a position and a normal
-  of three floats each, at the model's vertex indices** (2026-11-29, J51). The deform pass writes,
-  for every vertex of the draw's model, 24 bytes: the position first, so an acceleration
-  structure's build and refit ([J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md)) read it at that stride as it is
+- **A skinned draw's posed vertices are its share of one buffer a frame, a position, a normal and a
+  tangent each, at the model's vertex indices** (2026-11-29, J51). The deform pass writes, for every
+  vertex of the draw's model, a `GpuDeformedVertex` (`render/FrameData.h`; 40 bytes since the tangent
+  joined the first two): the position first, so an acceleration structure's build and refit ([J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md)) read it at `sizeof(GpuDeformedVertex)` as it is
   (`VK_FORMAT_R32G32B32_SFLOAT`), and the normal beside it, so hit shading
   ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)) and the raster fetch a vertex's two from one place. The indices are the
   model's, so its index buffer and stream table ([J64](kanban/03-done/content-and-mods/p2-ft-j64-texture-coordinate-sets-by-role.md)) serve the deformed vertices
