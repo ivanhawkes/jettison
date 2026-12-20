@@ -22,18 +22,17 @@ relying on them after an upgrade.
 |---|---|---|
 | Documentation and summaries | `gpt-6-luna` | low |
 | Mechanical changes, routine refactoring, unit tests, plain bug fixes | `gpt-6.1-terra` | low to medium |
-| Every Codex review: the weekly module review, the cross-review's default (the user's, 2026-12-12) | `gpt-6.3-astra` | medium |
+| Every Codex review: the weekly module review, the cross-review's default (the user's, 2026-12-20) | `gpt-6.2-sol` | high |
 | Features | `gpt-6.2-sol` | medium |
 | Lifetimes, concurrency, atomics, undefined behaviour, invariants across modules | `gpt-6.2-sol` | high |
 | Architectural decisions; a defect still open after a competent look | `gpt-6.2-astra` | medium to high |
 
 Prefer `gpt-6.2-sol` to `gpt-6.1-sol` unless the older model is wanted for a reason: a
 regression, or an independent opinion. Planning reviews (plans, the kanban's tracks, design documents)
-run `gpt-6.2-sol` at high, at the user's call: their mistakes cost the most to undo. Since 2026-12-12 code
-reviews run Astra 6.3 at medium, which costs less (the user's); its identifier, `gpt-6.3-astra`, is to be
-checked against the client once it offers the model.
+run `gpt-6.2-sol` at high, at the user's call: their mistakes cost the most to undo. Code reviews do too since
+2026-12-20 (the user's): Astra 6.3 at medium, used from 2026-12-12, spent the five-hour allowance too fast.
 
-- **Escalate on evidence.** Medium is the default, high a targeted round on a question medium could
+- **Escalate on evidence.** Medium is the default outside reviews, high a targeted round on a question medium could
   not settle (a finding marked "Deeper review: yes"), Astra what stays unresolved after that. Each
   escalation gets the evidence, the earlier findings and the approaches that failed, so it does not
   repeat them. One stronger round is cheaper than several weak ones on the same question.
@@ -45,7 +44,7 @@ checked against the client once it offers the model.
 1. **What tools settle.** The compiler, clang-tidy, the sanitisers, the suites and the fuzzers
    run locally first ([the gate](build-and-gates.md#the-gate)); a review is not spent on what they
    answer.
-2. **Breadth.** A large change is reviewed by subsystem (`--scope` and `--paths`), at medium.
+2. **Breadth.** A large change is reviewed by subsystem (`--scope` and `--paths`).
 3. **Depth.** A suspected defect that needs it gets a focused round at high, given the evidence so
    far, not the whole change again.
 4. **The fix.** Implemented and proven by a test that failed before it; a model saying it is fixed
