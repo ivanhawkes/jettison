@@ -1,104 +1,97 @@
 # Review: transit
 
-Reviewed at `8f4b41d4`, 2026-12-09, by Sol at high effort.
+Reviewed at `f6642c96`, 2026-12-20, by Sol 6.2 at high effort.
 
-The transit suite covers ordinary travel, slot order and replay well. The first change worth making
-is to resolve portal exits and passage carriers before a failed lookup can leave a step half applied.
+The transit suite covers ordinary arrivals, quiet steps and resumption from saves well. The first
+change worth making is to settle which system owns a traveller's placement before it sets out.
+A rail-bound traveller can appear to arrive and then stop the world on the next physics step.
 
 ## Findings
 
-### 1. [resilience] [high] A missing exit or carrier leaves the simulation part-way through a step
+### 5. [bug] [high] A rail-bound traveller can stop physics after arriving
 
-**Fixed 2026-12-10.**
+- **Where:** `source/engine/transit/src/Passage.cpp:35-40,158-181` (`TakeOut`, `Passages::Begin`);
+  `source/engine/transit/src/Portal.cpp:21-25,101-124` (`Depart`, `Portals::Enter`);
+  `source/engine/physics/src/PhysicsWorld.cpp:1837-1858,2043-2045` (`PhysicsWorld::Step`).
+- **Now:** Both entry points accept a traveller with `Physics::OnRails` and leave that component
+  in place. After a passage ends, physics puts the traveller back on its departure rails. After
+  a portal changes its frame, physics looks for those rails in the destination and refuses the
+  next step if they are absent. The arrival has already been reported. This breaks the arrival
+  placement in `docs/decisions.md:212-216`.
+- **Better:** Refuse a traveller still on rails at both entry points before changing its state.
+  Require games using the lower-level departure helpers to release rails through their own
+  docking or vehicle rules first. Cover a kinematic traveller with a real rail assignment in
+  each entry test.
+- **Checked:** In `build/reviews/modules/transit/current.cpp`, a car on the ferry's rails arrived
+  at x = 50 m after a passage and was back at x = 0.15 m a step later. After a portal to a
+  defined building, physics refused the next step because that frame had no ferry. Manifest
+  already refuses a cruise with rails at `../manifest/source/game/space/src/Cruise.cpp:1009-1015`.
+- **Effort:** small, in both entry checks, their contracts and their fixtures.
 
-- **Where:** `source/engine/transit/src/Portal.cpp:85-122`, `Portals::Enter` and `Arrive`;
-  `source/engine/transit/src/Passage.cpp:136-176`, `Passages::Begin`, `Origin` and `Skip`;
-  `source/engine/sim/src/SimWorld.cpp:222-267`, `Step` and `FastForward`.
-- **Now:** A trip can start before transit knows whether its exit or carrier exists. An authored
-  exit that has been renamed can fail only when the traveller is due out, after physics and any
-  commands for that tick have run. Retrying runs physics again at the same clock count. A passage
-  with a carrier and no locator can fail in a skip after the clock has already jumped. The portal
-  batch itself is prepared before it moves anyone, but `docs/transit.md:207-209` promises that the
-  whole step changes nothing. An exit can also disappear from a valid in-flight save when a mod
-  changes, a load the shell permits by default (`docs/persistence.md:292-297`).
-- **Better:** Check exit and carrier identities when accepting a trip and when loading an in-flight
-  trip, with errors naming the entity, frame and missing reference. Give the locator a checked
-  identity to evaluate at the end of each step, with placement defined for the lifetime of that
-  trip. Document the requirement for games composing their own systems. Keep arriving after
-  physics so clearance sees bodies at their end-of-step places.
-- **Checked:** In the scratch probe, a missing exit left the clock at step 1 while another car
-  advanced to x = 52 m and then to 53 m on retry. A quiet passage with a missing carrier
-  moved the clock from 2 to 60 before throwing and left its traveller at the start. The existing
-  missing-exit test checks the traveller alone (`source/engine/transit/tests/PortalTests.cpp:227-240`).
-- **Effort:** medium, across the locator interfaces, the in-flight load checks and both systems' tests.
+### 6. [bug] [medium] A gated trip's arrival tick depends on system order
 
-### 2. [bug] [medium] A traveller can be in a passage and a portal at the same time
+- **Where:** `source/engine/transit/src/Portal.cpp:119-124,128-146` (`Portals::Enter`, `Arrive`);
+  `source/engine/transit/src/Passage.cpp:175-180` (`Passages::Begin`);
+  `source/engine/transit/tests/SlotTests.cpp:63-75,136-141` (post-physics booth).
+- **Now:** A gate reacts to contacts after physics, when the departure pose belongs to the end
+  of the step and the clock still reads its start. A one-step trip booked then is already due.
+  A booth before `portals` lets the traveller out in the same step and physics never sees it
+  out of frame. With the booth after `portals`, the same trip arrives past its recorded tick.
+  Passages started after physics also count the step physics has just run towards their span.
+- **Better:** Count the duration from the boundary the traveller departs at. Use the clock
+  before physics and the end boundary after physics, for both the locator and the saved step
+  counts. `PhysicsWorld::PlacedAt` exposes the distinction, and Manifest's cruise launch uses
+  it at `../manifest/source/game/space/src/Cruise.cpp:1050-1055`. Exercise a one-step trip in
+  both orders and check that physics removes the body for the trip.
+- **Checked:** The scratch booth recorded arrival step 2 in both worlds. With the booth first,
+  the traveller was already out at step 2 and physics still held one body. With portals first,
+  the traveller was still in the portal at step 2 and came out at step 3. The suite's timed
+  portal starts between steps at `source/engine/transit/tests/PortalTests.cpp:84-107`.
+- **Effort:** small, in the two entry points and the departure and arrival tests.
 
-**Fixed 2026-12-10.**
+### 7. [bug] [medium] Slot service can loop on a waiter that has gone
 
-- **Where:** `source/engine/transit/src/Passage.cpp:136-149`, `Passages::Begin`;
-  `source/engine/transit/src/Portal.cpp:85-99`, `Portals::Enter`.
-- **Now:** A portal retains the body and sets the frame to `kNoFrame`. A passage checks for the
-  frame component, so it still accepts that traveller. The reverse order also works because a
-  passage retains its frame and a portal accepts entities without bodies. Both systems can then
-  place the same traveller and report arrival. For example, a lift and a doorway can both accept
-  a traveller in the same command batch.
-- **Better:** Require a real frame before beginning a passage and reject an active `Passage`
-  before entering a portal. Check both before changing anything. Exercise both command orders
-  with both systems attached. Manifest already enforces these exclusions in its own systems
-  (`../manifest/source/game/space/src/Cruise.cpp:979-989` and
-  `../manifest/source/game/space/src/Lanes.cpp:98-102`).
-- **Checked:** Both orders succeeded in the probe. Passage first restored the body while the
-  traveller was still out of frame. Portal first restored the frame without the body and the
-  passage overwrote the exit position in that same step.
-- **Effort:** small, in the two entry points and a joint test.
+- **Where:** `source/engine/transit/include/jettison/transit/Slot.h:80-93,139-150` (`GiveUp`, `Serve`).
+- **Now:** `Serve` relies on the waiter's claim to remove the front of the queue. A destroyed
+  waiter has no claim, so `GiveUp` does nothing and the slot keeps offering the same entity.
+  The documented `DropGone` pass runs before service. A waiter can still go while the game
+  handles an earlier offer, or before a game serves a queue directly.
+- **Better:** Make `Serve` remove the front entry from the slot it is serving before each
+  offer. Skip a gone entity and remove the matching live claim before calling the game.
+  Exercise a vanished head followed by a live waiter and check that the live one is served.
+- **Checked:** The scratch queue ran `DropGone` and then removed the second waiter while turning
+  away the first. The same destroyed entity was offered three times with the queue unchanged,
+  when the probe stopped it. The existing test removes a waiter before the next cleanup
+  at `source/engine/transit/tests/SlotTests.cpp:234-248`.
+- **Effort:** small, in the slot helper and its queue test.
 
-### 3. [speed] [medium] Arrival clearance tests whole rings that one body already blocks
+### 8. [yagni] [medium] The SDK maintains a route planner that only its tests call
 
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/transit/src/Passage.cpp:67-98`, `ClearPlace`;
-  `source/engine/transit/src/Portal.cpp:31-42`, `ComeOut`;
-  `../manifest/source/game/space/src/Cruise.cpp:1273-1278`, `CruiseTravel::Place`.
-- **Now:** The search tries six points per ring number, so the number of candidates grows
-  quadratically with the distance to the first clear ring. A small arrival above the middle of a
-  large landing deck can be deep inside its bounding sphere. Even one such occupant makes the
-  simulation spend a long time testing points it could dismiss together.
-- **Better:** Project each expanded occupant sphere into the arrival plane. If the resulting disc
-  has radius `R` and its centre is `D` from the desired point, it covers every ring of radius
-  strictly below `R - D`. Start at the first ring that could have a clear point, keeping the boundary
-  ring for the usual clearance test. Preserve candidate order and compare with the current search
-  on centred, off-centre and nearly tangent obstacles.
-- **Checked:** In the debug build, a 0.5 m radius arrival at the centre of a single 5 km radius
-  occupant took about 505 ms to find a place. A full passage ending 3 m above a 10 km by 200 m
-  deck took about 101 ms for the arrival step. The suite's ring case needs just one ring
-  (`source/engine/transit/tests/PassageTests.cpp:249-257`).
-- **Effort:** medium, in the shared placement helper and its regression cases.
-
-### 4. [bug] [medium] Ordinary slots can report gated crossings
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/transit/include/jettison/transit/Slot.h:189-210`, `Crossed`;
-  `source/engine/physics/include/jettison/physics/PhysicsWorld.h:67-79`, `ContactEvent::sensor`.
-- **Now:** The holder check accepts any contact with a slot, so a holder touching a solid bay
-  can go through. The started-contact check assumes the slot is the sensor when the flag only
-  says that one member of the pair is a sensor. It also reports passed bodies for slots outside
-  the supplied list. This breaks the sensor rule in `docs/decisions.md:200-203`.
-- **Better:** Select the supplied slots with sensor bodies once and use that set in both checks.
-  For each beginning, check each endpoint against the set, and exclude the holder from that
-  slot's passed results. Keep the caller's slot order for through and contact order for passed.
-- **Checked:** A holder touching its solid bay came back as through. A solid slot touching an
-  unrelated sensor came back as passed, even when only a different gate was supplied. The
-  existing toll test uses only a single sensor slot (`source/engine/transit/tests/SlotTests.cpp:259-292`).
-  Manifest makes its gates as sensors (`../manifest/source/game/space/src/Gates.cpp:154-169`).
-- **Effort:** small, in the helper and a mixed bay and booth test.
+- **Where:** `source/engine/transit/src/Link.cpp:66-142` (`FindRoute`);
+  `../manifest/source/game/space/src/Routes.cpp:69-129` (`Plot`).
+- **Now:** Both planners build a graph of same-frame crossings and connections, then turn an
+  `Ai::FindPath` result back into hops. Manifest's planner includes fixed lanes and the game's
+  admission rules. The engine planner has no caller outside transit's tests. It also has a
+  separate edge-selection pass and promises the first joined link on a tie
+  (`docs/transit.md:160-165`), though it sorts by entity identifier.
+- **Better:** Remove the test-only planner and its route types. Exercise publication, persistence
+  and recovery by checking the restored link endpoints and directions through `Through`.
+  If another consumer needs a common planner, start from both callers' requirements for edges
+  and carry the chosen edge through the search.
+- **Checked:** `rg -n 'FindRoute|Transit::Route|Transit::CrossingCost' source ../manifest/source`
+  found only the transit declaration, definition and tests. Manifest's L09 records why it uses
+  its own planner. The scratch route chose the newer of two equal links after the older one
+  reused an entity slot.
+- **Effort:** small, in the SDK, its tests and feature document. A shared planner would also
+  touch Manifest's routing tests.
 
 ## Looked at and sound
 
-- The `clang-debug` build and the `transit` CTest suite passed through `scripts/heavy.sh`.
-  The focused cases and timings are in `build/reviews/modules/transit/probe.cpp` and `probe.log`.
-- The ferry passage matches stepped saves after each skip and reaches the same hash after a
-  mid-trip load. The portal fixture covers two arrivals in one step, in order and clear of each other.
-- The slot fixture covers FIFO service, a destroyed waiter and a holder already inside the sensor.
-  The profile suite pins rest-to-rest results and integrates the separate burns with unequal end speeds.
+- The locked `clang-debug` build and the `transit` suite passed with `ctest -j 24`. The focused
+  checks are in `build/reviews/modules/transit/current.cpp` and `current.log`.
+- The previous fixes check exits and carriers before departure and during load, refuse either
+  order of overlapping trips, preserve the clearance search's result while skipping inner
+  rings, and restrict gate crossings to supplied sensors.
+- The ferry test compares stepped and skipped saves and resumes a loaded trip to the same hash.
+  The profile tests pin rest-to-rest results and independently integrate unequal end speeds.
+  The link fixture recovers both a newly published frame and a place added to a running frame.
