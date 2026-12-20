@@ -1,495 +1,338 @@
 # Review: render
 
-Reviewed at `8f4b41d4` (frame) and `b1859184` (device, materials and models), 2026-12-09, by Sol at
-high effort.
+Reviewed at `f6642c96`, 2026-12-20, by Astra 6.3 at medium effort.
 
-The render module was reviewed in four parts and joined here: frame, device, materials and models. Each
-part's high finding comes first. Of those, a GPU upload that fails but is still published as ready (finding
-2) reaches models, textures and bakes alike, and is the one most worth doing.
+The module was reviewed in four parts and joined here: device, frame, materials and models. A finding two
+parts made is kept once. First come the two high ones: a failed fence wait lets the renderer reuse what
+the device still reads (23), and a level that will not upload keeps a fixed-step run waiting (37).
 
 ## Findings
 
-### 1. [bug] [high] Mirrored instances cull their front faces
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/render/src/vulkan/SceneDraws.cpp:99` (`MakeDraw`),
-  `source/engine/render/include/jettison/render/DrawBatches.h:32` (`BatchKey`),
-  `source/engine/render/src/vulkan/PipelineCache.cpp:225` (`PipelineCache::Create`), and
-  `assets/shaders/include/meshlet_cull.glsl:154` (`MeshletFacesAway`).
-- **Now:** An instance can inherit a negative scale from a scene entity or model node. Its transform
-  reverses the triangle winding, but it shares the same front-face state as an ordinary instance.
-  A single-sided panel can disappear, and a closed mesh shows the inside of its far side. The
-  meshlet cone test follows the reversed winding, so the meshlet path needs the same correction.
-- **Better:** Record the sign of the composed transform when making the draw and use it to split
-  batches by front face. Set that face in the colour and depth pipelines, including the
-  double-sided variants whose shaders use `gl_FrontFacing`. Make the meshlet cone test follow the
-  corrected winding and retain its existing exemptions for double-sided and non-uniform draws.
-- **Checked:** Offscreen on lavapipe with indexed draws, the centre of a front-lit box read
-  RGB (254, 254, 254), then (109, 109, 109) when only its X scale was negated. The paired
-  `mirror-*.yaml` scenes and captures are under `build/reviews/modules/render-frame/`. The
-  meshlet case was traced through the task and mesh shaders.
-- **Effort:** Medium. Draw keys, pipeline state, cone classification and reference views with a
-  one-sided mesh instanced both ways.
-
-### 2. [resilience] [high] Rejected GPU uploads are published as ready
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/render/src/vulkan/DeviceContext.cpp:1047` (`BeginSingleTimeCommands`)
-  and `:1068` (`EndSingleTimeCommands`), `source/engine/render/src/vulkan/Memory.cpp:132`
-  (`CreateDeviceBuffer`) and `source/engine/render/src/vulkan/TextureUpload.cpp:70` (`UploadTexture`).
-- **Now:** Command buffer allocation, begin, end, submit and wait all discard their results. A submit
-  refused under memory pressure still returns a buffer or image to its caller. A model can discard
-  its CPU copy, and a texture can be bound before its texels or sampled layout ever reached the GPU.
-  A failed allocation can also send an unset handle to Vulkan. Device loss here bypasses the fault
-  report added in J106.
-- **Better:** Give the one-off submission an owner that checks each Vulkan result and knows whether
-  work reached the queue. Report the operation and asset on failure. Return cleanly to the load
-  caller on pre-submit errors, and stop on device loss with the fault report. Keep submitted staging
-  and command buffers live until completion or device-loss handling makes cleanup safe.
-- **Checked:** `DeviceProbe.cpp` used the real allocator on lavapipe and returned
-  `VK_ERROR_OUT_OF_DEVICE_MEMORY` from only the copy's submit. `CreateDeviceBuffer` returned a live
-  destination handle. Vulkan specifies that this failure leaves the referenced resources untouched.
-  [Vulkan spec](https://docs.vulkan.org/refpages/latest/refpages/source/vkQueueSubmit.html)
-- **Effort:** Medium. The one-off command helper, its callers' cleanup and a test for each failure stage.
-
-### 3. [resilience] [high] An embedded texture that cannot load ends the run
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/render/src/vulkan/MaterialCache.cpp:739` (`EnsureModel`),
-  `source/engine/render/src/Texture.cpp:489` (`DecodeImage`) and
-  `source/engine/app/src/RenderApplication.cpp:32` (`RunRenderApplication`).
-- **Now:** An uncooked model becomes ready with its embedded base colour still encoded. The first
-  frame that needs the model's own material decodes and uploads it on the render thread. If the image
-  exceeds the decoder's 4096-pixel limit, or the texture table has no slot, the exception escapes
-  the frame and closes the app. The decoder's message names an address-derived label such as
-  `model-138359955660880-p0`.
-- **Better:** Decode the embedded image as part of the model's asset load, and make its GPU upload
-  part of loading too. For a recoverable image failure, log the model path and primitive and use the
-  white base-colour fallback. Once a model is ready, assembling its material block should only read
-  the texture slot already assigned to it.
-- **Checked:** In `build/reviews/modules/render-materials/embedded-probe/`, the same uncooked crate
-  with a valid 4096 × 4096 embedded PNG drew offscreen. The 8192 × 8192 version reached the draw
-  and exited with status 1 and the texture-size error on lavapipe.
-- **Effort:** Medium. Model loading, GPU texture ownership and a regression case that keeps drawing
-  after an embedded image is refused.
-
-### 4. [bug] [high] Reloading a model into a full pool permanently drops its meshlets
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/render/src/vulkan/ModelCache.cpp:96` (`Upload`),
-  `source/engine/resource/src/ResourceManager.cpp:351` and `:369` (`Finish`),
-  `source/engine/render/src/vulkan/Model.cpp:397` and `:429` (`Upload`).
-- **Now:** The resource manager uploads the replacement before retiring the previous model. The
-  cache tries to reclaim its retired slots during the upload, when the previous model still owns
-  its pinned slots. A full pool refuses the new meshlets and the indexed fallback discards their
-  prepared data. Once the old slots are freed, the new model stays indexed until another reload or
-  eviction. This breaks the replacement order agreed in `docs/decisions.md:576`.
-- **Better:** Split indexed upload from meshlet placement. If the old revision's pinned slots are
-  needed, keep the replacement's packed meshlets until the indexed upload succeeds and publication
-  retires the old model. Attach the meshlets before drawing once those slots can be reused safely.
-  Run a regression with capacity for one revision and a second case where the replacement fails to
-  upload and the original keeps drawing.
-- **Checked:** `probe.cpp` loaded the cooked small asteroid on lavapipe with a one-slot pool, then
-  reloaded the same asset through `ResourceManager::ReloadAll`. Revision 2 had only indexed buffers
-  while the slot was occupied and after retirement freed it. The suite's idle-model eviction case
-  loads a different file and therefore never exercises this ordering.
-- **Effort:** Medium. Model upload, cache retirement and a device test.
-
-### 5. [bug] [medium] Local lights disappear towards the edge of the view
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/render/src/vulkan/Renderer.cpp:2727` (`WriteLights`),
-  `assets/shaders/include/lighting.glsl:150` (`ViewDepth`) and
-  `assets/shaders/include/clusters.glsl:63` (`ClusterSlice`).
-- **Now:** The CPU cuts lights at a sphere 2 km from the camera. The cluster grid ends at a plane
-  2 km deep in view space. Off-axis lights can be cut even where their whole reach is in front
-  of that plane and inside the view. The cluster check compares assignments after this cut,
-  so both sides agree that a missing light was never listed.
-- **Better:** Project the light's camera-relative centre onto the camera's forward axis in double
-  precision and subtract its radius before comparing with the cluster range. The frustum already
-  has that axis in its near plane. Test a light at the edge of the view and another whose sphere
-  just reaches across the far plane of the grid.
-- **Checked:** The offscreen `light-edge.yaml` fixture puts the light at view depth 1770 m and
-  about 2138 m from the camera. At 50 m range its receiver read RGB (0, 0, 0). At 190 m, with
-  the light and receiver kept in place, it read (254, 254, 254). The on-axis 50 m light also lit
-  its receiver.
-- **Effort:** Small. Light collection and a test that covers the CPU cut before assignment.
-
-### 6. [bug] [medium] Skinning tilts normals incorrectly when a joint stretches a surface
-
-**Fixed 2026-12-10.**
-
-- **Where:** `assets/shaders/deform.comp:216` (skinning in `main`) and
-  `source/engine/render/tests/DeformTests.cpp:147` (`Reference`).
-- **Now:** Skinning transforms the normal with the same linear matrix as the positions and tangent.
-  Even for a triangle wholly weighted to one joint, a non-uniform scale then leaves the normal
-  pointing away from the deformed face's normal. The depth prepass and material shaders consume
-  that same result, so highlights and occlusion follow the wrong direction. The suite applies
-  non-uniform scales and uses the same formula as its expected result.
-- **Better:** Transform the normal by the inverse transpose of the blended linear transform,
-  with a defined fallback for a collapsed basis. Keep transforming the tangent as a direction.
-  Add a single-joint, oblique triangle test deriving the expected normal from the posed edges.
-- **Checked:** With a joint doubling X, a plane with tangent (1, 1, 0) and normal (1, -1, 0)
-  gives a dot product of 3 between the shader's two transformed vectors. With only the CPU
-  normal calculation changed to inverse transpose in `DeformNormalsProbe.cpp`, the existing
-  lavapipe dispatch differed at all 370 compared vertices.
-- **Effort:** Small. The deform shader and its GPU test. Measure the extra work in the deform pass.
-
-### 7. [resilience] [medium] Shader reload reads sibling stages before they settle
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/render/src/vulkan/ProgramFiles.cpp:197` (`Record`) and
-  `:218` (`TakeChanged`), and `source/engine/render/src/vulkan/PipelineCache.cpp:47`
-  (`ReloadChanged`) and `:121` (`Create`).
-- **Now:** A stage that settles schedules the program even if another stage was first seen
-  changing in that poll. Rebuilding reads every stage from disk and resets each file's poll
-  state. An ordinary multi-stage rebuild can therefore read a sibling while it is still being
-  written, or try a mixture of builds and log a failure. This breaks the two-poll rule in
-  `docs/decisions.md:502`.
-- **Better:** Delay the affected pipelines until all their changed inputs have settled, including
-  the common task stage. Build the affected variants from the same set of staged bytes and keep
-  the previous pipelines if any creation fails. Keep poll observations separate from reads so
-  a build cannot silently consume a change.
-- **Checked:** `reload.cpp` gives the vertex stage two polls and the fragment stage one. The second
-  poll schedules the program and a read of both stages, as the cache does, takes the new fragment
-  bytes immediately. The third poll reports no change. The probe uses compiled stages and stops
-  at the file reader.
-- **Effort:** Medium. File tracking and pipeline rebuild, with a test that staggers two stage edits
-  and one that changes the shared task stage.
-
-### 8. [simplify] [medium] The first refractive frame waits twice for layouts the pass plan sets
-
-**Fixed 2026-12-10.** The immediate transitions are gone, but not the layout: the opaque pass's draws
-sample the copy through the frame set before the copy pass writes it, and with no transition the
-validation layer reported VUID-vkCmdDraw-None-09600 in the smoke test's transmission run. The new
-image goes from undefined to the sampled layout by a barrier at the start of its first frame's
-commands instead, with no submission or wait of its own.
-
-- **Where:** `source/engine/render/src/vulkan/Renderer.cpp:945` (`EnsureOpaqueCopy`) and
-  `:756` (`CreatePassList`), `source/engine/render/src/vulkan/PassBarriers.cpp:124`
-  (`Translate`), and `source/engine/render/src/vulkan/DeviceContext.cpp:1068`
-  (`EndSingleTimeCommands`).
-- **Now:** The first refractive frame after start-up or resize submits two layout transitions and
-  waits for the graphics queue after each. No command reads the copy before the pass plan's
-  first use, which discards the previous contents and transitions all mips from undefined to
-  transfer destination anyway.
-- **Better:** Allocate the image and view and write the frame slot's descriptor. Let the copy
-  pass perform the initial transition through its existing barrier and the transparent pass
-  make the populated mips available for sampling. Keep the two plans from the refraction decision
-  in `docs/decisions.md:835`.
-- **Checked:** Traced the discard flag through `PassList::Compile` and `Translate`. An offscreen run
-  toggled the transmission bench's effects on, off and on and made the copy once without a
-  validation error. The run used the current transitions.
-- **Effort:** Small. Remove the two immediate submissions and run the delayed-refraction smoke
-  case with synchronisation validation.
-
-### 9. [bug] [medium] Swapchain recreation can wait past restore or close
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/render/src/vulkan/DeviceContext.cpp:799` (`WaitOnWindowResized`),
-  `source/engine/render/src/vulkan/Swapchain.cpp:160` (`Recreate`) and
-  `source/engine/app/src/Application.cpp:1676` (`RunFrameLoop`).
-- **Now:** Once the framebuffer is reported as zero-sized, the loop reads its dimensions and waits
-  unconditionally. When a restore event made the size usable, the next read sees it and still waits
-  for another event. A close request while the size is zero sets GLFW's close flag, which the shell
-  can only act on after the resize loop returns.
-- **Better:** Let the window wait only while its framebuffer is zero-sized and it is open. Report a
-  close to the render loop so it can leave recreation and return to the shell. Keep the existing
-  retry rules for an out-of-date swapchain once the framebuffer has a size.
-- **Checked:** `DeviceProbe.cpp` wrapped GLFW's size and wait calls. A zero-sized framebuffer restored
-  by the first wait reached a second wait with a usable size. A close set during the first wait also
-  reached a second wait. These were controlled events on GLFW's null platform.
-- **Effort:** Small. The resize wait, recreation callers and scripted restore and close cases.
-
-### 10. [bug] [medium] GPU benchmarks count warm-up frames and miss the final timed frames
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/render/src/vulkan/GpuProfiler.cpp:104` (`Collect`) and `:173`
-  (`ResetMeans`), and `source/engine/app/src/Application.cpp:1884` (`AdvanceBenchmark`) and
-  `:1681` (`RunFrameLoop`).
-- **Now:** The reset clears sums and leaves unread queries from both frame slots eligible for the
-  next mean. The shell then copies the result before draining the final slots. In a two-frame
-  offscreen benchmark with both slots in use, the report can say two GPU frames measured while
-  both samples are from warm-up. The Renderer panel's reset also takes old samples.
-- **Better:** At reset, mark the current slots' samples as belonging to the previous measurement.
-  At the end of a benchmark, wait for the outstanding timed slots, collect their queries, then
-  take the report. Sample selection should follow the submission that wrote the queries.
-- **Checked:** `DeviceProbe.cpp` recorded and finished one lavapipe frame, reset the mean and
-  collected the old slot. The count was one with zero new submissions. `queue-trace.log` shows
-  query reads two submissions behind and no final drain in the two-frame `kit.yaml` benchmark.
-- **Effort:** Small. Profiler slot state, benchmark shutdown and a test of a two-frame run.
-
-### 11. [bug] [medium] The environment keeps old light when a stationary body's appearance changes
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/render/src/vulkan/Environment.cpp:139` (`CaptureMoved`),
-  `source/engine/render/src/vulkan/Renderer.cpp:1711` (`UpdateEnvironment`) and
-  `assets/shaders/sky.frag:55` (the capture draw).
-- **Now:** When the sky and scene stay in place, the bake checks the sun's direction and the
-  bodies' positions and apparent sizes. The capture shader also reads the sun's irradiance and
-  the bodies' colour, air and rings. Changing those in place can update the scene and leave
-  its reflections and ambient lighting stale indefinitely.
-- **Better:** Build the capture's list of at most eight bodies once and compare the inputs the
-  bake will use. Keep the movement thresholds and rate limit, and invalidate when light or
-  appearance changes. With no sky, reuse the black bake through changes to the sun or bodies.
-- **Checked:** `DeviceProbe.cpp` doubled the sun's irradiance and, separately, changed a body's
-  albedo at fixed geometry. `CaptureMoved` returned false both times. The shader uses both
-  values in the surface lighting term in `assets/shaders/include/body.glsl:62`.
-- **Effort:** Small. Capture comparison and tests for changing light and appearance at a fixed view.
-
-### 12. [tests] [medium] Device creation failure can pass the GPU tests with zero assertions
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/render/tests/DeviceFixture.cpp:16` (`TestDevice::TestDevice`) and
-  `source/engine/render/tests/MaterialSampleTests.cpp:265` (material sampling case).
-- **Now:** The fixture catches any start-up exception and retries. If both attempts fail, the GPU
-  tests return from their bodies. A regression in device feature enabling therefore has the same
-  outcome as an absent Vulkan driver, even when a runner explicitly provides lavapipe.
-- **Better:** Allow the runner to require a device, and in that mode fail the fixture with the
-  start-up reason. Keep device-free runs possible and report their GPU cases as skipped.
-- **Checked:** With lavapipe available, `DeviceUnavailable.cpp` made `vkCreateDevice` return
-  `VK_ERROR_FEATURE_NOT_PRESENT`. The filtered material sampling test reported one pass and
-  zero assertions. The same early return is used by deform, model uploads and overlay rendering.
-- **Effort:** Small. The shared fixture and the test runner's lavapipe configuration.
-
-### 13. [simplify] [medium] One model stops the graphics queue for each of its level buffers
-
-**Fixed 2026-12-10.** One staging buffer and one submission for the three; the submission still waits on the queue, whose checking is finding 2's.
-
-- **Where:** `source/engine/render/src/vulkan/Model.cpp:309` (`MakeLevelBuffers`),
-  `source/engine/render/src/vulkan/Memory.cpp:132` (`CreateDeviceBuffer`) and
-  `source/engine/render/src/vulkan/DeviceContext.cpp:1068` (`EndSingleTimeCommands`).
-- **Now:** The vertex, index and stream buffers each allocate staging, record a command buffer,
-  submit and wait for the entire graphics queue. The model needs the three results together.
-  The same series repeats when the geometry budget changes which levels it keeps.
-- **Better:** Record the three copies in one submission with a shared staging allocation and
-  a completion fence. Publish the level's buffers together after completion. Keep the pinned-page
-  eviction ordering in `docs/decisions.md:576`.
-- **Checked:** The three calls all reach the same immediate submission. The offscreen
-  `kit.yaml` trace counted 25 immediate submissions and 25 queue waits between the first two
-  frame submissions. Those waits took 2.86 ms in total on lavapipe, including the copies themselves.
-- **Effort:** Medium. The upload helper and indexed level creation, with a rollback test and a
-  before-and-after frame trace on hardware.
-
-### 14. [bug] [medium] Clearcoat normal maps use the wrong tangent basis on rotated UV sets
-
-**Fixed 2026-12-10.** No reference view was added: the probe below, a coat on a turned set beside the same coordinates with a baked frame, was the before-and-after check.
-
-- **Where:** `assets/shaders/mesh.frag:193` (`PrincipledLobes`),
-  `source/engine/geometry/src/Cook.cpp:467` (`TangentSet`) and
-  `source/engine/render/tests/MaterialTests.cpp:434` (glTF material extensions).
-- **Now:** The clearcoat slot samples the UV set it names, but turns that sample into a shaded
-  normal using the one mesh tangent, baked for the base normal map or UV set zero. When those UV
-  axes differ from the coat's, the highlight points the wrong way. The material test assigns the
-  coat a different UV role and checks the binding alone. The cook accepts that arrangement.
-- **Better:** Make the coat's tangent frame follow its own UVs. Keep the baked frame where its UV
-  set is the coat's, and derive a frame from position and the coat's UV gradients elsewhere.
-  Test a rotated coat UV set with the matching rotation of the normal-map vectors.
-- **Checked:** The offscreen panels in `coat-probe/` encode the same physical coat normal in two
-  UV orientations. The centre read RGB (254, 254, 254) with matching axes and (0, 0, 0) with
-  the rotated coat UVs. Giving the rotated panel the corresponding tangent restored (254, 254, 254).
-- **Effort:** Medium. Tangent-basis selection in the mesh shader and an offscreen reference case.
-
-### 15. [bug] [medium] A repaired shader can leave its material stuck on fallback
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/render/src/vulkan/MaterialCache.cpp:495` (`ReloadChangedPrograms`) and
-  `:650` (`Refresh`), and `source/engine/render/src/vulkan/PipelineCache.cpp:47` (`ReloadChanged`).
-- **Now:** Resolving a material while its program is missing a stage marks the material failed.
-  Restoring that stage registers as a shader change, but the pipeline cache has no built variant to
-  replace and the material cache's program revision stays put. A corrected descriptor can also be
-  skipped if the first failure left no program entry. The material keeps falling back until a
-  material or another program revision causes it to resolve again.
-- **Better:** Track the input revision for each program that has been requested, including failed
-  first loads. Advance it on a settled change to a stage or descriptor and let affected failed
-  resolutions retry. Keep any usable pipeline in place while its replacement is being built.
-- **Checked:** `MaterialProbe.cpp` used the real caches on lavapipe. Installing the missing fragment
-  stage logged a successful reload of zero pipelines, and the binding stayed null. Changing only
-  a comment in the material file then produced a binding.
-- **Effort:** Medium. Program change tracking and a regression case that repairs only the shader.
-
-### 16. [bug] [medium] Reloading a bake shader leaves its lighting textures stale
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/render/src/vulkan/Renderer.cpp:3061` (`ReloadChangedPrograms`) and
-  `:1711` (`UpdateEnvironment`), and `source/engine/render/src/vulkan/Environment.cpp:190` (`Init`).
-- **Now:** Reload switches the pipelines, but the sky and prefilter changes leave the old
-  environment cubes in use until a scene or sky change, or enough movement, requests a bake.
-  The BRDF and skin lookup tables are built only in `Init`, so a shader rebuild can change the
-  shading code while it continues to sample the previous shader's tables for the rest of the run.
-- **Better:** Report which programs changed successfully and mark the corresponding cubes or lookup
-  table for rebaking. Publish the replacement views after the bake completes. A steady scene should
-  pick up a successful bake-shader edit on the next frame as an ordinary shading edit does.
-- **Checked:** The offscreen `bake-probe/` run logged a successful red `sky_capture` shader reload.
-  The frame stayed pixel-identical. Starting with the new shader changed a sample on the box from
-  RGB (31, 31, 31) to (241, 34, 34). The lookup tables' lifetime was checked by tracing their callers.
-- **Effort:** Medium. Reload reporting, bake scheduling and frame descriptor updates.
-
-### 17. [simplify] [medium] A grade strength change uploads the same table again
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/render/src/GradeBlend.cpp:50` (`Update`),
-  `source/engine/render/src/vulkan/Renderer.cpp:1647` (`Replace`) and
-  `source/engine/render/src/vulkan/TextureUpload.cpp:117` (`UploadGrade`).
-- **Now:** Changing only the strength of a grade with a blend allocates a new 3D image, packs and
-  stages the table already on the device, and waits for the graphics queue. A strength control
-  that updates every frame repeats all of this. A size-65 table copies about 2.1 MiB each time.
-- **Better:** For a transition between two strengths of the same table, interpolate the strength
-  and sample that image once. Mixing the two graded colours is equivalent to mixing their
-  strengths. Keep two table lookups for a transition between different tables.
-- **Checked:** `MaterialProbe.cpp` counted 30 calls to replace the table for 30 strength updates
-  with its path and revision held fixed. The production call reaches `CopyToImage` and its queue wait.
-- **Effort:** Small. Grade blend state and push constants, with a test that a strength fade uploads
-  no table and still gives the same colours.
-
-### 18. [speed] [medium] Sorting morph deltas nearly doubles Betty's model decode time
-
-**Fixed 2026-12-10.** The order is unchanged, so no test fails first; the face shape case (`DeformTests.cpp`), sparse and dense targets against the file's deltas on a device, holds it.
-
-- **Where:** `source/engine/render/src/vulkan/ModelGltf.cpp:161` and `:202` (`ReadTargets`), called
-  at `:491` by `ReadGltf` on the I/O worker (`source/engine/render/src/vulkan/ModelCache.cpp:65`).
-- **Now:** Deltas are gathered in target order and then stable-sorted by vertex to build one run per
-  vertex. A large face spends much of its decode sorting records by a dense integer key whose range
-  is already known. Other loads wait on the same worker.
-- **Better:** Count the gathered records per vertex, prefix-sum the counts into `MorphTargets::first`
-  and scatter directly into `deltas` in gathering order. Each vertex retains target order. Reuse the
-  vertex scratch array for write positions.
-- **Checked:** `morph_bench.cpp` and `build_morph_bucket.py` timed `ModelSet::FromGltf` on Betty's
-  cooked GLB, with the parse outside the timer. The medians were 800–801 ms before and 421–422 ms
-  with the scatter, in two rounds of seven runs each. Both loader variants used `-O3` and linked
-  against the debug libraries. All 27 filtered model and deform cases passed with the prototype,
-  including the GPU comparison of the generated face's sparse and dense targets.
-- **Effort:** Small. One function and a case with sparse and dense targets across two primitives.
-
-### 19. [bug] [medium] A model can stream pages from the next cook
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/render/src/vulkan/ModelMeshlets.cpp:129` and `:457`
-  (`DecodePinnedPagesByRange`, `ReadModelMeshlets`),
-  `source/engine/render/src/vulkan/MeshletStreamer.cpp:33` (`ReadPageSlot`), and
-  `source/tools/cook/CookTree.cpp:1338` (the page file is published before the GLB).
-- **Now:** The initial load compares cook keys, but every ranged read opens the page file again by
-  mount and path. During an ordinary recook, a live model can read a replacement page using the old
-  header. When the encoded layouts match, the read can succeed and combine new vertex data with old
-  draw and cull tables. This breaks the pair guarantee in `docs/rendering.md:1426`.
-- **Better:** Keep the `Vfs::FileInfo` of the page file in the source and use `ReadRangeOf` for the
-  header, pinned pages and later requests. Let the old revision draw its resident cut while the GLB
-  reload brings a new source. Test an atomic replacement of the page file between the initial load
-  and a request for an unpinned page.
-- **Checked:** `meshlet_probe.cpp` cooked two colours of the same asteroid and replaced the page file
-  before the GLB, as the cook does. The initial loader rejected the mismatched pair. The streamer's
-  actual page reader returned the new colour's bytes using the old source.
-- **Effort:** Small. The two page readers, their shared source and a recook test.
-
-### 20. [bug] [medium] Moving an emitter out of view can erase a trail still on screen
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/render/src/Particles.cpp:158` and `:249` (`ParticlePool::Update`),
-  `source/engine/render/src/vulkan/Renderer.cpp:2588` (`WriteInstances`), and
-  `assets/shaders/particle.vert:52` (particle placement).
-- **Now:** A trail left in another entity's frame uses the emitter's current position and current
-  speed for its bounds. As the emitter slows or stops, the culling sphere shrinks even while earlier
-  particles are still where they were left. Frustum or horizon culling then drops the entire draw.
-  This breaks the trail behaviour described in `docs/rendering-effects.md:218`.
-- **Better:** Keep conservative bounds in the particle frame for batches of births until they expire.
-  Bound the swept spawn positions and their travel using their birth speeds and lifetimes. Include
-  the current sprite and streak extents when projecting the surviving bounds into render space.
-- **Checked:** In `probe.cpp` a burst was left 5 m straight ahead. Its emitter moved 10 m to the side
-  and stopped. The production frustum test then rejected the emitter's 0.5 m sphere and kept the
-  live particle's sphere. The probe used the CPU build of the shader's spawn and step functions.
-- **Effort:** Medium. Emitter bookkeeping and a moving-trail culling test.
-
-### 21. [bug] [medium] A later burst can bring expired particles back
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/render/src/Particles.cpp:219` and `:244` (`ParticlePool::Update`),
-  `assets/shaders/particles.comp:41` (slot clear and step), and
-  `source/engine/render/tests/ParticleTests.cpp:144` (the stop and restart case).
-- **Now:** The CPU stops dispatching on the frame that reaches the last birth's expiry. GPU slots
-  still hold ages from the previous step. An emitter retains its slots across the pause, and the
-  next pulse replaces only the slots it reaches. Stale particles in the other slots draw again.
-- **Better:** Mark the range for a clear on wake when dispatch stops at expiry. Track the latest
-  expiry across births too, so changing the lifetime for new births respects earlier particles.
-  Test that a second burst smaller than the ring leaves every untouched slot dead after a pause.
-- **Checked:** `probe.cpp` used two slots, one birth and a one-second lifetime. The CPU stopped
-  dispatching at age 0.75 s in the slot. A later pulse wrote the other slot and sent no clear. The
-  shared shader code stepped the old slot to age 0.85 s, with its lifetime still set. The current
-  test checks the new birth count and expects the clear flag to be off.
-- **Effort:** Small. Emitter state and a stop-and-restart regression.
-
-### 22. [structure] [medium] Every mesh holds a copy of its file's whole meshlet header
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/render/src/vulkan/ModelCache.cpp:73` (packing loop),
-  `source/engine/render/src/vulkan/ModelMeshlets.cpp:221` and `:271` (`PackMeshlets`), and
-  `source/engine/render/src/vulkan/MeshletStreamer.h:132` (the source retained by the streamer).
-- **Now:** For each mesh in a GLB, packing builds cull tables for every mesh in the page file and
-  copies the entire decoded header into the new stream source. All copies stay in memory while the
-  meshes are loaded. Splitting a model into more meshes multiplies both the conversion work and the
-  CPU storage for the same triangles.
-- **Better:** Share one immutable page-file header across the model's stream sources. Keep only the
-  page mapping and slot prefixes local to each mesh, and build the GPU cull entries directly from
-  that mesh's part ranges.
-- **Checked:** `meshlet_probe.cpp` cooked one GLB with 32 distinct rock meshes and packed each one.
-  The retained header vectors held 23.18 MiB of elements, with 0.72 MiB in one copy. The count excludes
-  allocation and string overhead. The existing pack test checks a rock with one mesh.
-- **Effort:** Medium. Source ownership, table packing and a multi-mesh test.
+### 23. [resilience] [high] A failed fence wait lets the renderer reuse resources still in flight
+
+- **Where:** `source/engine/render/src/vulkan/Renderer.cpp:3095-3118,3164-3166,3290-3293`
+  (`Renderer::Render`) and `source/engine/render/src/vulkan/DeviceContext.h:34-43` (`check_vk_result`).
+- **Now:** Both fence waits discard their result. If the slot wait fails under memory pressure,
+  the renderer immediately frees retired grades, advances both caches and reads back GPU data.
+  The image wait comes too late to protect any of that. Its own failure also permits reuse, and a
+  failed fence reset still leads to submission. This breaks the ownership and error rules.
+- **Better:** Require `VK_SUCCESS` after each wait and the reset. Report device loss through the
+  existing fault handler. Stop the frame on any other result, including timeout, with the operation
+  and slot in the error. Let teardown wait for the device before releasing the outstanding work.
+- **Checked:** In `build/reviews/modules/render-device/probe.cpp:5-11` the third wait returned
+  `VK_ERROR_OUT_OF_HOST_MEMORY` after the real wait completed for safety. The offscreen kit run
+  went straight on to query readback (`run.log:28-29` in that directory), wrote its screenshot and
+  exited successfully. The probe demonstrated continuation without racing an actual GPU write.
+- **Effort:** Small. Extend `source/engine/render/tests/InjectedResultTests.cpp:43-87` to refuse each
+  call in turn and check that no slot readback or submission follows the corresponding failure.
+
+### 24. [bug] [medium] Losing GPU timestamps makes a benchmark report total wall time per frame
+
+- **Where:** `source/engine/render/src/vulkan/GpuProfiler.cpp:54-62,104-116` (`Init`, `Collect`) and
+  `source/engine/app/src/Application.cpp:1898-1907,1919-1942` (`AdvanceBenchmark`, `ReportBenchmark`).
+- **Now:** A queue without timestamps leaves the sample count at zero. Failed query reads silently
+  discard samples too. With no samples the shell divides the whole timed interval by one, regardless
+  of how many frames ran. A partial failure leaves a mean over only the surviving samples.
+- **Better:** Always divide a completed run's wall time by its timed frame count. Report unavailable
+  GPU timings explicitly. On a failed read, report the result once, handle device loss and mark
+  incomplete measurements. Test five timed frames with no timestamps and with one refused read.
+- **Checked:** The same probe refused timestamp reads on lavapipe. In
+  `build/reviews/modules/render-device/bench.log:116,153`, five frames with zero GPU samples gave
+  713.907 ms per frame. The recorded interval divided by five gives 142.781 ms.
+- **Effort:** Small. Profiler, shell report and timing tests.
+
+### 25. [bug] [medium] Device choice can prefer a GPU that cannot create the frame targets
+
+- **Where:** Under `source/engine/render/src/vulkan/`, `DeviceContext.cpp:462-505,560-565,733-774`
+  (`Unsuitable`, `PickPhysicalDevice`, depth and shadow formats) and `Renderer.cpp:281-284,829-850`.
+- **Now:** The display preference runs before checking for sampled float depth with stencil and a
+  filterable shadow format. A preferred card missing either wins and then stops start-up, even
+  with a usable second device. This reverses the order agreed in `docs/decisions.md:836-840`.
+- **Better:** Evaluate the target requirements per candidate. Keep the depth and shadow formats
+  and a common supported multisample count for the actual attachment formats and usages. Give
+  the candidate a specific refusal if any is missing. Use the winning values in `Renderer::Init`.
+- **Checked:** `build/reviews/modules/render-device/format.cpp` removed just the sampled-image bit
+  for D32_SFLOAT_S8_UINT on lavapipe. The shell logged the device as usable and selected it, then
+  exited with “failed to find supported format” (`format.log:7-20`). Traced the second-device case
+  through the single call to `ChooseDevice`. Test a preferred card with that bit clear beside a
+  usable one and check both automatic selection and an explicit request for the first.
+- **Effort:** Medium. Candidate probing, target creation and device-choice tests.
+
+### 26. [tests] [medium] The final two frames can escape the smoke test's GPU comparisons
+
+- **Where:** `source/engine/render/src/vulkan/Renderer.cpp:341-349,2860,3105-3109,3844,4434-4439`
+  (`Finish`, pending checks and `CollectPassTimings`) and
+  `source/engine/app/src/Application.cpp:1134-1161,1669-1672` (`RunFrameLoop` and verdict).
+- **Now:** Only reuse of a slot compares its cluster and meshlet readbacks. The shell copies both
+  totals before draining the timestamps. That drain reads only timings and Finish saves only
+  screenshots. A disagreement confined to either final slot never reaches the verdict.
+- **Better:** Share the completed slot checks between normal reuse and the final drain. Run the
+  drain before copying any totals. Keep the pending flags so a second drain counts nothing twice.
+- **Checked:** Traced the two slots from `Renderer.h:105` through both pending flags and their only
+  consumers. A two-frame offscreen test with cluster checking enabled should count two comparisons
+  after draining and still two after draining again. No smoke run was made.
+- **Effort:** Small. Renderer, shell shutdown order and an offscreen test.
+
+### 27. [simplify] [medium] Swapchain recreation rediscovers queues and waits for the device twice
+
+- **Where:** Under `source/engine/render/src/vulkan/`, `DeviceContext.cpp:413-455,464,576,691,956`
+  (`FindQueueFamilies` and `WaitOnWindowResized`), `Renderer.cpp:1474-1477`, `Swapchain.cpp:51-73,157-168`
+  and `Swapchain.h:52-70,117-125,139-146`.
+- **Now:** Probing each candidate rewrites the context's graphics index. Logical device creation,
+  command pool creation and every swapchain creation repeat the search. Only the families used
+  to create the device matter. Recreation also waits for device idle both before and after the
+  window wait, with no submission between them.
+- **Better:** Retain the chosen pair and use it for queues, pool and sharing mode. Keep the idle
+  wait after the window wait. Keep surface limits local to creation and derive the actual count
+  from the images. Drop the unused queue member, count pointer, limit getters and size predicates.
+- **Checked:** Traced all four searches. Ran
+  `rg 'Get(Min|Max)ImageCount|GetImageCountAddress|IsMinimised|IsWindowSizeValid|m_indicies'`
+  over both source trees and open cards. Only the declarations matched. Preserve the fresh surface
+  capabilities query on resize and test differing graphics and present families.
+- **Effort:** Small. Device context, swapchain and the renderer's recreate call.
+
+### 28. [bug] [medium] Saving a translucent UI layer makes it brighter
+
+- **Where:** `source/engine/render/src/vulkan/OverlayRenderer.cpp:468` and `:587`, `Prepare` and
+  `LayeredRecording::Run`, and `assets/shaders/overlay.frag:77` and `:83`, `main`.
+- **Now:** An sRGB attachment stores the encoding of premultiplied linear light. The byte copy into
+  a UNORM texture preserves that encoding. On reuse the shader expects an encoded colour multiplied
+  by alpha, divides by alpha and decodes again. A coloured box shadow can glow too brightly, including
+  the amber shadow in `source/test/content/ui/screen-gauges.rml:16`.
+- **Better:** For sRGB layers, sample the saved image as sRGB and mark it as already premultiplied in
+  linear light. Convert it to the overlay's encoded premultiplied convention before tinting, handling
+  zero alpha explicitly. Keep the existing UNORM path. Compare direct and saved draws at partial alpha.
+- **Checked:** On llvmpipe, `build/reviews/modules/render-frame/alpha.cpp` drew RGBA (128, 0, 0, 128)
+  over black on a screen. The same screenshot pixel's red channel rose from 188 to 241 after saving
+  and reusing the layer. `source/engine/render/tests/ScreenRendererTests.cpp:300` uses opaque green,
+  for which both conventions agree.
+- **Effort:** Medium. Saved texture format, overlay draw constants, shader and pixel test.
+
+### 29. [bug] [medium] A skipped resize frame can lose a box shadow until the UI rebuilds it
+
+- **Where:** `source/engine/render/src/vulkan/Renderer.cpp:3151` (`Render`),
+  `source/engine/render/src/vulkan/OverlayRenderer.cpp:441` (`Prepare`) and
+  `source/engine/ui/src/RmlInterfaces.cpp:682` (`SaveLayerAsTexture`).
+- **Now:** During a live resize a second out-of-date acquire can return before either overlay runs.
+  RmlUi already holds the texture handle. The next layout clears the one list containing the save.
+  Later draws name a texture with no CPU texels and no GPU copy, so Prepare silently skips them.
+- **Better:** When either overlay contains a layer save, use the existing bounded acquisition retry
+  for frames that must draw. If a frame can still be skipped, invalidate the affected callback textures
+  before the next layout. Test two out-of-date results followed by success and a draw using the saved ID.
+- **Checked:** Traced `source/engine/ui/src/UiSystem.cpp:106` and the pinned RmlUi sources under
+  `build/clang-debug/_deps/rmlui-src/Source/Core/`. `GeometryBoxShadow.cpp:236` saves the layer and
+  `TextureDatabase.cpp:50` skips regeneration while the handle exists. No windowed run.
+- **Effort:** Medium. Acquisition, overlay save detection and a resize regression.
+
+### 30. [bug] [medium] Shader reload leaves cluster bounds and static screens stale
+
+- **Where:** `source/engine/render/src/vulkan/Renderer.cpp:3029` (`ReloadChangedPrograms`) and
+  `:3722` (`RecordClusterBounds`), `source/engine/render/src/vulkan/ScreenRenderer.cpp:215` (`Prepare`).
+- **Now:** Reload refreshes environment bakes but leaves two other shader results cached. A rebuilt
+  `cluster_bounds` can leave light assignment using the old bounds until the projection or grid changes.
+  A new overlay shader reaches the HUD while a stationary screen still shows the old image.
+- **Better:** Reset the cached cluster view when `cluster_bounds` rebuilds. Invalidate each screen's
+  drawn revision after a successful rebuild of `overlay`, `overlay_gradient` or `overlay_filter`.
+  Keep the visibility check so hidden screens catch up when next seen.
+- **Checked:** Traced successful rebuilds from `source/engine/render/src/vulkan/PipelineCache.cpp:76`.
+  Neither cache key includes the program. Test a reload with fixed projection and screen revision,
+  checking for one fresh dispatch and redraw, then none. No live shader edit run.
+- **Effort:** Small. Reload handling and a screen invalidation method, plus regression tests.
+
+### 31. [docs] [medium] The ray tracing decision gives the wrong deformed vertex stride
+
+- **Where:** `docs/decisions.md:519` (J51) and `docs/rendering.md:1321` (the deform pass).
+- **Now:** The decision directs the acceleration structure build and refit to read positions every
+  24 bytes. The tangent now occupies the next 16 bytes. Following the decision would read the first
+  tangent as the second position.
+- **Better:** Amend J51 to record the tangent and point J42 and J47 to `sizeof(GpuDeformedVertex)`
+  for the stride. Keep the decision to share the deformation buffer.
+- **Checked:** `source/engine/render/include/jettison/render/FrameData.h:210` asserts 40 bytes and
+  `assets/shaders/include/frame.glsl:93` specifies ten floats. The rendering guide agrees.
+- **Effort:** Small. Decision record only.
+
+### 32. [bug] [medium] GPU scheduling decides which clusters lose lights when the list fills
+
+- **Where:** `assets/shaders/cluster_lights.comp:50-62`, `main`, and
+  `assets/shaders/include/lighting.glsl:484-488,540-543`, `ShadeSurfaceSunlit` and `ShadeVolume`.
+- **Now:** Each cluster reserves indices with an atomic add. The last reservations get a partial
+  list or none, which both shading loops take as complete. Invocation order can therefore change
+  which surfaces and volumes lose light even with a fixed camera. The CPU check reports overflow
+  but skips the membership check (`source/engine/render/src/Clusters.cpp:149-159`).
+- **Better:** Keep the agreed average of 32 entries per cluster (`docs/decisions.md:812`). Mark
+  any cluster whose whole list did not fit. In both shading loops, use a shared lookup that visits
+  all frame lights in index order for marked clusters and lets attenuation reject distant lights.
+  Teach the heat view and CPU check the marker. Compare shading with a deliberately small list
+  against the same frame with room for every index.
+- **Checked:** In `build/reviews/modules/render-materials/grid.cpp`, `ClusterBoundsOf` and
+  `LightReachesCluster` counted 1,114,068 indices against 884,736 available. I used an 8 × 8 grid
+  of point lights 2 m apart at view z = −5 m, each reaching 50 m, at 1920 × 1080 with a 60° vertical
+  field of view and depths 0.1–2000 m. I measured demand on the CPU and traced the loss in GLSL.
+  I did not measure frame-to-frame variation on the GPU.
+- **Effort:** Medium, across assignment, shading, diagnostics and the cluster tests.
+
+### 33. [bug] [medium] Narrow spotlights lose most of their intensity on axis
+
+- **Where:** `source/engine/render/src/Clusters.cpp:127-132`, `PackLight`, and
+  `assets/shaders/include/clusters.glsl:176-180`, `SpotAttenuation`.
+- **Now:** Packing floors the difference between the cone cosines at 0.001 before taking its
+  reciprocal. For a narrow cone even the centre can fall short of one, then the shader squares
+  the reduced value. The scene accepts these angles (`source/engine/scene/src/Scene.cpp:444-452`).
+- **Better:** Pack the outer cosine and the reciprocal of the actual gap. Subtract the outer
+  cosine before scaling. Use a hard cutoff when the cosines round to the same value and keep
+  point lights at full strength. Test the axis, both boundaries and the falloff between them.
+- **Checked:** With inner and outer angles of 0.01 and 0.02 radians, the production packing and
+  attenuation functions returned 0.03998047 on axis in `grid.cpp`. The existing check uses 0.2
+  and 0.5 radians (`source/engine/render/tests/ClusterTests.cpp:281-298`).
+- **Effort:** Small, in the CPU and shader light layout, attenuation and cluster tests.
+
+### 34. [bug] [medium] Sheared UVs turn the clearcoat normal away from its baked direction
+
+- **Where:** `assets/shaders/include/gradient_tangent.glsl:13-24`, `GradientTangent`, called by
+  `PrincipledLobes` in `assets/shaders/mesh.frag:207-218`.
+- **Now:** For a secondary clearcoat UV set the shader follows the surface gradient of U. On a
+  sheared chart this differs from increasing U while holding V fixed, the tangent used by the
+  cook. A tilted normal then moves the highlight. This breaks the agreement with MikkTSpace
+  described in `docs/rendering.md:646-648` even on one flat triangle.
+- **Better:** Invert the UV derivative matrix. For the U direction use
+  `(dpdx * duvdy.y - dpdy * duvdx.y) * sign(det)`, project off the normal and normalise. Use the
+  corresponding V direction for the bitangent sign. Guard singular charts and test a shear with
+  both screen orientations.
+- **Checked:** In `grid.cpp` I compared `Geometry::GenerateTangents` with the GLSL compiled as C++.
+  On the unit XY triangle with +Z normals and UVs (0,0), (1,0), (1,1), the cook gave (1,0,0)
+  and the shader (0.707107,0.707107,0), a 45° difference. Both signs were positive. The rotation
+  and reflection cases in `source/engine/render/tests/BrdfTests.cpp:955-977` keep the axes orthogonal.
+- **Effort:** Small, in the shared shader helper and BRDF tests.
+
+### 35. [bug] [medium] Texture streaming can decode a new cook using the old header
+
+- **Where:** `source/engine/render/src/vulkan/MaterialCache.cpp:101-115,129-130,1180-1186`,
+  `LoadTexture` and `StreamTextures`, and `source/engine/render/src/Texture.cpp:365-418`,
+  `DecodeKtx2Levels`.
+- **Now:** The stream keeps the mount and path. If a recook replaces the file before a finer
+  request and reload has yet to run, the range read gets the replacement's bytes. The decoder
+  combines them with the original header, format description and level index. Matching layouts
+  can silently publish new texels under old colour metadata. Changed offsets can fail the read.
+- **Better:** Retain the original `Vfs::FileInfo` in `TextureSource` and use `ReadRangeOf` for
+  initial and later reads, as in `source/engine/render/src/vulkan/ModelMeshlets.cpp:172,481`.
+  Keep the resident levels on a mismatch until reload replaces the resource.
+- **Checked:** Traced both readers. `source/engine/vfs/tests/PackTests.cpp:568-576` covers the
+  difference between the two VFS calls. `source/engine/render/tests/MaterialCacheTests.cpp:648`
+  removes a file. Add a case replacing it with a same-layout cook between requests and verify
+  that only reload makes the new colours visible. I did not reproduce the replacement in render.
+- **Effort:** Small, in the cache, its source record and streaming tests.
+
+### 36. [dry] [medium] Three texture budget tests repeat the same loading and accounting setup
+
+- **Where:** `source/engine/render/tests/MaterialCacheTests.cpp:402-486,543-619,678-756`,
+  the three budget cases and their local `settled`, `chain` and `stream` helpers.
+- **Now:** Each case stages the grid texture, builds a triangle, waits for the initial loads,
+  decodes a reference chain and looks up streams. The repeated setup obscures the order of reads
+  and budget changes that distinguishes the cases. The masked material repeats the byte sum at
+  line 899. Lines 300–310, 427–437, 567–577 and 704–714 repeat the triangle already at lines 125–137.
+- **Better:** Use `Triangle()` and a file-local fixture for the staged heads, initial wait and
+  stream lookup. Share the reference mip byte sum across all four cases, keeping it independent
+  of the production planner. Leave each draw, budget change and completion check in its test.
+- **Checked:** Compared the `Model::FromMeshes` calls and the local lambdas above. The three tests
+  differ in when room becomes available or is taken, which the fixture need not control.
+- **Effort:** Small, confined to the material cache tests.
+
+### 37. [resilience] [high] A failed level upload can stall fixed-step runs indefinitely
+
+- **Where:** `source/engine/render/src/GeometryBudget.cpp:139` (`PlanLevels`),
+  `source/engine/render/src/vulkan/ModelCache.cpp:426,475-503` (`Streaming`, `LoadLevels`) and
+  `source/engine/app/src/Application.cpp:1707-1740,1894-1896` (`Tick`, `AdvanceBenchmark`).
+- **Now:** The cache reports the planned growth as busy even when the upload throws. A visible indexed
+  model asks again each frame. Under sustained device memory pressure the same upload and warning
+  repeat, fixed-step time stays still, screenshots never get a quiet frame and benchmarks stay in warm-up.
+- **Better:** Count successful growth towards the wait. After a failed change, hold that model at its
+  actual level count with `LevelUse::fixed` until the resource or available budget changes. Replan before
+  spending space a failed reduction was meant to release. Test that streaming settles on the old level.
+- **Checked:** In `retry20.cpp` on llvmpipe I injected `VK_ERROR_OUT_OF_DEVICE_MEMORY` on level submissions
+  for frames 7–16. All ten kept one of two levels and reported busy. Frame 17 loaded the second and
+  frame 18 cleared busy. I traced the waits in the application loop.
+- **Effort:** Medium, in the cache, budget planning and injected failure tests.
+
+### 38. [bug] [medium] A waiting model can stay indexed after a page owner goes idle
+
+- **Where:** `source/engine/render/src/vulkan/ModelCache.cpp:134-140,221-223,397-399,454` (`Upload`,
+  `BeginFrame`, `Stream`, `LoadLevels`) and `source/engine/render/src/MeshletResidency.cpp:28-29,128,241`
+  (pinned placement and page requests).
+- **Now:** Upload evicts owners already idle. When a new view replaces the old one, the previous owner
+  can still be recent. Later retries only try placement. Within the byte budget, eviction then depends
+  on streamed page requests filling the pool. The old model is out of view and the indexed replacement
+  cannot issue those requests. Its pinned pages can wait forever.
+- **Better:** After resolving the frame's draws, check whether a wanted model still lacks pinned slots.
+  Discount slots already retiring and evict an idle owner if needed. Do this outside the placement loop
+  since `Retire` also edits the waiting list. Keep the existing wait for frames in flight.
+- **Checked:** In `idle20.cpp` a one-slot cache switched from asteroid-small to asteroid-chunk at frame
+  20. With no streamed requests the replacement was still waiting and indexed at frames 39 and 650.
+  `source/engine/render/tests/ModelUploadTests.cpp:180` covers an owner left idle before the switch.
+- **Effort:** Medium, in the cache and the model upload test.
+
+### 39. [speed] [medium] Uploaded models retain storage for discarded morph deltas and images
+
+- **Where:** `source/engine/render/src/vulkan/Model.cpp:385-392,597-606` (`Model::Upload` and morph
+  reordering) and `source/engine/render/src/vulkan/ModelCache.cpp:61` (`DecodeBaseColors`).
+- **Now:** Assigning `{}` to each vector selects empty initialiser-list assignment. On this build the
+  vectors keep their allocations for the model's lifetime. This can leave a large face mesh's entire
+  morph allocation on the CPU even when it has only one level, plus encoded images after decoding.
+- **Better:** In the single-level branch release both morph vectors by swapping with empty vectors as
+  for the vertices. Do the same for the encoded image bytes after decoding. Keep multi-level morph data
+  for later uploads.
+- **Checked:** With a million real `MorphDelta` entries, `capacity20.cpp` measured size zero but capacity
+  for 40,000,000 bytes after the assignments. Replacing the aggregate released that capacity. This
+  measures storage reserved by the vector, not process memory returned to the operating system.
+- **Effort:** Small, confined to the two release sites.
+
+### 40. [bug] [medium] The first burst after an idle frame loses the emitter's velocity
+
+- **Where:** `source/engine/render/src/Particles.cpp:184-187,243-247,257-260,272` (`ParticlePool::Update`)
+  and `assets/shaders/include/particles.glsl:152-169` (`SpawnParticle`).
+- **Now:** An idle frame saves the position and marks the GPU slots for clearing. On the next update
+  that same flag overwrites the saved position with the current one. The first burst starts at a
+  single point with zero inherited velocity even when the emitter has been moving steadily.
+- **Better:** Track whether a previous position exists separately from whether the slots need clearing.
+  Reset motion on first sight or a change of reference frame. Test a moving emitter pulsed after idle
+  and check both the inherited velocity and the clear flag.
+- **Checked:** `check20.cpp` moved an inactive emitter through 0, 2 and 4 m in a fixed reference frame
+  at 0.1 s intervals. Pulses at 2 and 4 m inherited 0 and 20 m/s respectively. Both had 2 m as their
+  previous position.
+- **Effort:** Small, in emitter state and particle tests.
 
 ## Looked at and sound
 
-- The `clang-debug` build and the `render` suite passed through `scripts/heavy.sh` (19.85 s for the
-  suite). The additional frame probes ran offscreen on lavapipe.
-- Batch ties have a fixed order and transparent batches only merge neighbouring compatible draws.
-  The suite checks that reversing a level fade preserves each level's dither coverage.
-- The pass list carries the last write and intervening reads into the first-use barriers. The frame
-  waits for the slot's fence before rewriting its descriptors or reading back GPU results.
-- Overlay mask clears work even with empty geometry on a fresh slot. The UI consumes the overlay
-  through the shell. Manifest's client uses that shell and has no direct consumer of these frame headers.
-- The `clang-debug` build and `render` suite passed through `scripts/heavy.sh`, including a second
-  suite run with lavapipe as the only Vulkan driver (18.13 s). The probes and
-  traces are under `build/reviews/modules/render-device/`. The resize probe used controlled events
-  and the GPU runs used lavapipe offscreen.
-- Device-choice tests hold the display-GPU preference, name override, version refusal and stable
-  ties. The feature tests cover forced UI stencil fallbacks. Offscreen makes its own images and
-  bypasses the acquire and present calls.
-- Mapped uploads flush their writes and readbacks invalidate before copying to the CPU. The normal
-  shutdown path releases the UI, frame resources, swapchain and device in dependency order.
-- Vulkan types stay private to the backend. The app shell uses `IRenderer`, the game UI uses the
-  overlay, and Manifest's client enters through `RunRenderApplication`.
-- The `clang-debug` build and all 223 render cases passed through `scripts/heavy.sh`. The suite
-  took 19.48 s. The extra GPU probes ran offscreen on lavapipe.
-- Range-decoded KTX 2 levels match whole-file decodes. The suite covers growth overtaken by
-  another load, a failed coarsening read, and the fade's LOD clamp in the shader on a device.
-- The procedural tests check winding, closure and error bounds. The shadow tests exercise the
-  close map and cascade overlap in render space, and the atmosphere tests compare scattering to
-  independent integration. Grade blending continues under a sequence grade.
-- Manifest uses the app shell and supplies cooked models and scene lights. Its local source has no
-  direct consumer of the materials review's public headers. Jettison's UI uses `DecodeImage`.
-- The `clang-debug` build and `render` suite passed through `scripts/heavy.sh` (19.50 s for the suite).
-  Deform and model upload cases ran on lavapipe without a window. The probes and logs are under
-  `build/reviews/modules/render-models/`.
-- The suite matches meshlet triangles to the indexed source, and checks whole cuts across partial
-  residency, eviction and fades. Indexed prefixes keep vertex streams and morph deltas aligned.
-- The deform readback covers eight influences, morphing before skinning, partial workgroups and
-  untouched space beyond a dispatch's assigned range.
-- The cluster tests cover the projection and conservative light reach. The CPU cut before assignment
-  and the skinning normal issue are findings 5 and 6.
-- Engine callers use the renderer interface through the shell, including authored levels for control
-  rigs. The local Manifest client enters via `RunRenderApplication` and has no direct model-header use.
+**Device.**
+
+- The clang-debug build and render suite passed through `scripts/heavy.sh` with CTest at `-j 24`.
+  All 252 cases passed in 38.62 s. The default loader also logged PowerVR enumeration failures.
+  The extra probes used lavapipe alone, offscreen.
+- Rejected one-off uploads release staging and destination allocations. Model level buffers share
+  one submission. Resize checks the size after each event and leaves on close.
+- Reset excludes pending warm-up slots and the shell collects the last timed slots before reporting.
+  A required test device now fails the fixture on start-up failure. The separate Tracy fallback
+  issue is recorded in `docs/reviews/profile.md` finding 3.
+- The game UI and dev tools share font validation. Manifest enters through `RunRenderApplication`.
+  Vulkan handles stay inside render.
+
+**Frame.** The clang-debug build and the render suite passed through `scripts/heavy.sh` with CTest at `-j 24`
+(67.50 seconds). The three failing probes above were separate from that suite.
+
+Mirrored batches set the front face for depth and colour, and the cone test keeps the outward axis.
+The light cut uses view depth. The deform test checks stretched normals against the posed face.
+Program polling waits for sibling stages to settle. The first opaque copy now changes layout inside
+the frame command buffer. An offscreen outlined glass box reached both transparency and outlines.
+
+**Materials.** The debug build and the render suite passed through `scripts/heavy.sh` with 252 cases and no skips.
+I checked the earlier fixes for off-axis lights, embedded texture fallback, repaired material
+programs, lighting rebakes and grade strength changes. The rotated and reflected UV cases still
+agree with the cook. Manifest enters through `RunRenderApplication` in
+`../manifest/source/apps/client/main.cpp:133` and needs no separate material implementation.
+
+**Models.** The clang-debug build and the render suite passed with `scripts/heavy.sh` and 24 test jobs (38.55 s).
+The probes are under `build/reviews/modules/render-models/`. Device checks used llvmpipe, so hardware
+mesh shader execution remains unverified.
+
+I checked upload rollback, retirement across reloads, shared meshlet headers and revision checks on page
+reads. The morph scatter preserves target order. Trail bounds retain earlier births and the slot clear
+prevents expired particles returning. The earlier fixes in this part of the render review are present.
