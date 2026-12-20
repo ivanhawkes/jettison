@@ -1,129 +1,114 @@
 # Review: app
 
-Reviewed at `250788ef`, 2026-12-09, by Sol at high effort.
+Reviewed at `f6642c96`, 2026-12-20, by Sol 6.2 at high effort.
 
-The shell keeps game rules in its consumers and gives them a tested path through start-up, stepping and
-persistence. Fix pointer event delivery first, because a long frame can make a click run the command on
-a different button.
+The shell has good windowless coverage of world composition, save and restore, and step publication.
+Give each screenshot request a completion result first. A scripted run can currently report success
+with a requested image missing.
 
 ## Findings
 
-### 1. [bug] [high] A queued click can activate the wrong button
+### 6. [bug] [medium] An accepted screenshot request can disappear before the frame is drawn
 
-**Fixed 2026-12-10.**
+- **Where:** `source/engine/app/src/Application.cpp:574,1660-1667,1737-1748` (the console command,
+  `RunFrameLoop` and `Tick`), and `source/engine/render/src/vulkan/Renderer.cpp:341-348,3254-3267,3848-3860`
+  (`Finish`, `Render` and `RequestScreenshot`).
+- **Now:** The renderer holds one pending path. Two screenshot commands due on the same frame replace
+  the first path with the second, and an automatic capture due on that frame can replace a console
+  capture. A startup screenshot command followed by an untimed `quit` can leave the loop before
+  drawing any frame. `Finish` drains submitted frames, so neither kind of lost request reaches the
+  failure count promised in `docs/app-shell.md:251-259`.
+- **Better:** Keep each accepted request until its frame is submitted and the PNG is written. Share
+  one frame's readback among destinations due for that frame. Count requests left unsubmitted at
+  shutdown as failures, including an automatic capture whose frame never came.
+- **Checked:** The windowless probe ran the shell's command and frame loop with a renderer double
+  matching the single pending path. Two frame-one captures submitted only the second path. A startup
+  capture followed by `quit` submitted nothing. Both verdicts passed. Read the real request,
+  submission and finish paths to confirm the same slot behaviour.
+- **Effort:** medium, across the shell, the renderer's readback and the scripted capture tests.
 
-- **Where:** `source/engine/app/src/GlfwInput.cpp:101` and `:125`, `OnScroll` and `OnMouseButton`;
-  `source/engine/app/src/Application.cpp:1576`, `FeedGameUi`. Manifest's market binds each row's
-  controls to that item's ID in `../manifest/mods/manifest/ui/manifest/market.rml:56` and `:65`.
-- **Now:** The callbacks queue button and wheel events without cursor coordinates. After GLFW drains the
-  queue, the shell moves RmlUi to the cursor's final position and delivers every event there. Click one
-  market row and move to another within a long frame and the other row can receive the purchase.
-- **Better:** Queue cursor moves in the same stream as button and wheel events, or record the cursor
-  position in each pointer event. Replay the ordered positions in frame pixels before their associated
-  button or wheel events. Keep the final hover position for the next frame. Test a press and release on
-  A followed by a move to B in one poll, and a press on A with release over B.
-- **Checked:** `build/reviews/modules/app/probe.cpp` ran the actual app callbacks and RmlUi over a
-  two-button document. A stationary click reached A. The same click followed by movement before the
-  input phase reached B. The probe supplied GLFW events without a window.
-- **Effort:** small, in the GLFW adapter, the game's UI feed and the windowless input test.
+### 7. [resilience] [medium] A failure on the last frame can still give the run a successful exit
 
-### 2. [resilience] [medium] A load can report failure after replacing the world
+- **Where:** `source/engine/app/src/Application.cpp:1081-1094,1666-1681,2602-2617,2634-2651`
+  (`Run`, `RunFrameLoop` and `Shutdown`), and `source/engine/app/src/RenderApplication.cpp:27-41`.
+- **Now:** Closing the window can leave the last simulation step running beside the frame. The first
+  wait is then in `Shutdown`, which logs its exception and clears it. A renderer exception from
+  `Finish` also stops at teardown, before the screenshot count is copied. The run's verdict can
+  pass even though the final step failed or the renderer could not finish.
+- **Better:** Run final step publication and renderer completion on the normal exit path, where
+  failures can reach the run's verdict. Keep destructor cleanup idempotent and noexcept, and let it
+  release the subsystems even if normal completion threw.
+- **Checked:** The probe let the existing `FailingWorld` throw in its third step, then exited the loop
+  with that step still unpublished. The log had the error and the verdict passed. The same happened
+  with a renderer double throwing from `Finish`. The existing test at
+  `source/engine/app/tests/GameTests.cpp:1595` reaches the failed step before shutdown.
+- **Effort:** small, in app completion and two windowless regression cases.
 
-**Fixed 2026-12-10.**
+### 8. [bug] [medium] Reloading a scene strands its console displays
 
-- **Where:** `source/engine/app/src/Application.cpp:2443`, `LoadFrom`;
-  `source/engine/app/include/jettison/app/Game.h:211`, `Game::Loaded`;
-  `../manifest/source/apps/client/ClientGame.cpp:574`, Manifest's restore hook.
-- **Now:** The shell commits the new world, calls `Loaded`, then replaces the script store, clears the
-  pick and refreshes the snapshots. The hook sees the loaded registry beside the previous world's
-  presentation state. If the hook fails while restoring game state or rebuilding its screens, the
-  catch says “Not loaded” and resumes the frame with the new world, old script store and old snapshots.
-- **Better:** Keep recoverable refusals in the read and validation phase. After committing the world,
-  install its script store and refresh the shell's snapshot and pick state before calling the game's
-  restore hook. Define when that hook can edit the world and how those edits are resynced. Route a
-  post-commit exception to the run's failure path, with a message that names the failed restore phase.
-- **Checked:** The windowless probe saved at 0 s, stepped to 1/60 s and loaded a valid save. The hook
-  saw world time 0 s and snapshot time 1/60 s. Its exception gave a false result and left that split
-  intact. The refusal test at `source/engine/app/tests/GameTests.cpp:699` exercises `ReadSave`.
-- **Effort:** medium, in the load boundary, the hook contract, the persistence diagram and app tests.
-  Ground and Manifest should each exercise their restore hook after the change.
+- **Where:** `source/engine/app/src/Application.cpp:2024-2055,2135-2166` (`LoadScene`, `ReloadScene`
+  and `SetDisplay`), `source/engine/app/src/Application.h:664-665` (`m_consoleScreens`),
+  and `source/engine/ui/src/UiSystem.cpp:272-306` (`DestroyScreen` and `Screens`).
+- **Now:** `display` attaches a surface by putting its handle on a scene entity. Reload discards
+  that entity's placement while leaving the surface live in the UI and the console's map. The
+  renderer still receives it and keeps its targets. The blank displays still occupy slots in the
+  16-screen limit until their former entity and place are used again or the run ends.
+- **Better:** Give console surfaces the lifetime of the scene in which they were made. At successful
+  replacement, destroy those handles through `UiSystem` and clear the map. Leave game-owned surfaces
+  under the game's control. Test that the new scene can use the released slots.
+- **Checked:** The probe ran the `display text face` command from `source/test/frames/views.txt:241`
+  on the screens bench and called the shell's reload. The scene went from one screen placement to
+  zero, while `UiSystem::Screens` still returned one surface. The renderer retains targets for
+  supplied handles in `source/engine/render/src/vulkan/ScreenRenderer.cpp:118-148`.
+- **Effort:** small, in scene replacement and the app suite.
 
-### 3. [resilience] [medium] Scripted runs can succeed after a refused load or a failed capture
+### 9. [bug] [medium] Ending a sequence clears a fade the game still owns
 
-**Fixed 2026-12-10.**
+- **Where:** `source/engine/app/src/Application.cpp:2300-2322,2968-2974,2998-3029`
+  (`ShowSequence`, `SetFade` and `HoldForModels`), and
+  `source/engine/app/include/jettison/app/Game.h:145-147` (`Shell::SetFade`).
+- **Now:** The shell remembers the game's fade, but restores it only when the model hold ends.
+  The sequence writes into the same renderer setting and writes zero as its fade ends. A game
+  that asked for a persistent fade has to set it again after the sequence. The model hold,
+  cinematic and game fade currently depend on which call last updated the renderer. Manifest's
+  planned jump cutscene uses both the sequence and the streaming hold.
+- **Better:** Resolve the active model hold, game fade and sequence fade in one place before drawing.
+  Preserve the game's requested fade when the sequence stops or finishes. Check a game fade across
+  a sequence ending, and a sequence fade across a model hold ending.
+- **Checked:** The probe set a game fade of 0.5, showed a sequence fade of 0.75, then removed the
+  sequence player. The renderer received 0 where the earlier game fade should have returned.
+  Read the prefetch contract in `docs/rendering.md:969-976` and Manifest's
+  `../manifest/docs/kanban/01-to-do/graphical-client/p9-ft-l70-a-jumps-cutscene.md:13-17`.
+- **Effort:** small, in the shell's presentation phase and fade tests.
 
-- **Where:** `source/engine/app/src/Application.cpp:469`, save and load commands, `:1694`,
-  `RunCommandLine`, and `:1732`, the capture check. The renderer's request and write are in
-  `source/engine/render/src/vulkan/Renderer.cpp:3762` and `:3805`.
-- **Now:** The save and load commands discard the operation's failure result. The error reaches the
-  log, while `--run` only sees errors printed as console command failures. A scheduled load of a
-  missing save can therefore leave a capture showing the starting world. The one-shot screenshot
-  path also treats an empty request slot as success, including when the renderer refused the
-  request. PNG write failures are logged after the shell has decided it has a shot. This breaks
-  the scripted-run contract in `docs/app-shell.md:239` and `:254`.
-- **Better:** Return a command failure with its reason through the console's execution path. Keep
-  the keyboard and UI actions recoverable in interactive play. Give each screenshot request an
-  outcome that survives draining the final GPU frames and covers the write. Use that outcome for
-  the process exit status. Test a missing save and an output path that names a directory.
-- **Checked:** The windowless probe ran `load missing` through `RunCommandLine` and it returned
-  normally. An unknown command threw through the same path. Traced the capture request, the
-  final-slot write and the ignored `WriteScreenshot` result. The GPU path was read only.
-- **Effort:** medium, across app command handlers, renderer capture completion and regression tests.
+### 10. [dry] [medium] Manifest tests a hand-written copy of the shell's bindings
 
-### 4. [tests] [medium] The smoke run accepts a timed-out pick and can pass before its final settle
-
-**Fixed 2026-12-10.** The sequence's part: a lost pick and a watchdog close during the settle
-fail, and the watchdog reads the steady clock. Left: Ground naming its fixture's expected hit, which
-needs the centre hit read from a ground smoke run (Xvfb), not run here.
-
-- **Where:** `source/engine/app/src/SmokeSequence.cpp:56`, `Advance`, and `:213`, `Passed`;
-  `source/engine/app/src/Application.cpp:1084`, the time sent to the sequence, and `:2505`,
-  the pick action. The stage promises are in `docs/app-shell.md:327` and `:344`.
-- **Now:** The pick timeout clears the pending state, and the verdict ignores the pick count.
-  The shell's own action counts a miss as an answer, so Ground can also lose the centre hit and
-  pass. The verdict becomes true as soon as the final stage begins. A watchdog close during settle
-  can then pass. With `--frame-step` the shell feeds the watchdog presentation time, which stops
-  during loading.
-- **Better:** Set a terminal verdict when the final settle succeeds or the watchdog expires.
-  Use steady wall time for the watchdog. Let consumers distinguish a skipped pick, an expected hit
-  and a failed pick, and have Ground name the expected hit for its fixture. Keep the existing
-  allowance for one handled resize. Add cases for a missing answer, an early close and a timeout
-  during the final settle.
-- **Checked:** The probe's unanswered pick timed out with `picks=0`. `Passed()` was true before the
-  close action and stayed true when the watchdog closed the run. Read the Ground smoke hooks and
-  `scripts/smoke-test.sh:370`, which checks the rover's driving and turning.
-- **Effort:** medium, in the sequence, the shell's pick adapter and Ground's smoke hook.
-
-### 5. [speed] [medium] Opening the saves list reads and copies the complete saves
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/app/src/Saves.cpp:79`, `BuildSavesScreen`;
-  `source/engine/app/src/Application.cpp:488` and `:1556`, the console list and saves screen;
-  `source/engine/sim/src/SaveGame.cpp:155`, `ReadInfo`.
-- **Now:** Both lists read each whole file on the frame thread, even though only the opening record
-  is used. The screen's conditional expression makes a second full copy of each successful read.
-  It repeats this work on every opening and after a save while the list is visible. The duplicate
-  console path also dereferences an empty read if a save disappears between listing and opening it.
-- **Better:** Share one per-slot metadata reader and use it for both lists. Remove the vector copy.
-  Let `SaveGame` read the archive header and first record through bounded VFS range reads, using
-  the same file identity for successive ranges. Keep the per-row error when a file disappears or
-  its metadata cannot be read. Assert that listing reads only metadata when the world bytes grow.
-- **Checked:** With 16 copies of Manifest's existing debug smoke save, the probe read 49,097,088
-  bytes in 7.1 ms in one local run. The first 4 KiB of one file decoded the same metadata. The
-  archive puts its dictionary before the records (`source/engine/serialise/src/BinaryArchive.cpp:76`).
-- **Effort:** small for sharing the list and removing the copy. Medium for the range-backed reader
-  and tests across app, sim and serialisation.
+- **Where:** `source/engine/app/src/Application.cpp:342-380` (action registration),
+  `../manifest/source/apps/client/tests/ShellActions.h:10-38` (`DefineShellActions`),
+  `../manifest/source/apps/client/tests/BindingsTests.cpp:44-50` and
+  `../manifest/source/apps/client/tests/ScreensTests.cpp:812-816,950-955`.
+- **Now:** The fixture repeats action names, types, contexts and defaults. The tests for binding
+  conflicts and labels can pass after the shipped shell changes one of them. The fixture already
+  omits the shell's pick, mouse drag, look and wheel actions.
+- **Better:** Factor the shell's default registration into one windowless function used by the
+  constructor and made available to downstream tests through test support. Keep setup of the active
+  context stack with the caller. Have Manifest keep its expectations about labels and conflicts
+  against the registered actions.
+- **Checked:** `rg 'DefineShellActions|camera_orbit|toggle_saves' source ../manifest/source` found
+  the two definitions and the fixture's three callers. Compared the definitions and traced the
+  F5 assertions in Manifest's bindings and screens suites.
+- **Effort:** small, in app registration, test support and Manifest's client fixtures.
 
 ## Looked at and sound
 
-- The `clang-debug` build and `app` suite passed through `scripts/heavy.sh`. The extra probes used
-  fake GLFW callbacks and the built libraries, with no window.
-- The shell and independent host save the same bytes for the test world. The app suite also checks
-  identical step hashes with the step thread on and off, delayed snapshot publication and propagation
-  of a failed step to later world access.
-- The neutral start-up test checks the shell's services and staged asset boundary. Ground, the belt
-  benchmark, the render test, Flotsam and Manifest use the same entry point.
-- The mount tests cover disabled and missing mods, pinned keys and layered definitions over a pack.
-  Shared package validation is tracked in [the host review](host.md#findings). The existing input
-  latch and gamepad feeder findings are in [the input review](input.md#findings).
+- The `clang-debug` build and app suite passed through `scripts/heavy.sh`, with CTest at `-j 24`
+  (61 cases and 893 assertions). Six scratch probes ran without a window. The capture and renderer
+  finalisation probes used a renderer double.
+- The earlier fixes are present. The UI replays button events at their recorded position, restore
+  hooks see the loaded snapshots, refused save and load commands fail scripted runs, and the
+  renderer counts refused requests and PNG write failures. The smoke sequence fails on an unanswered
+  pick or a watchdog close during the final settle. The common saves-list path reads a prefix, with
+  a whole-file fallback, and the large-world test checks the bytes read.
+- The shell and an independent host save the same world bytes. The suite checks step hashes with
+  the side thread on and off and verifies delayed publication. The remaining panel-click ownership
+  issue is in [the UI review](ui.md#findings).
