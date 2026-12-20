@@ -1569,8 +1569,6 @@ void Application::ShowSaves(bool shown)
 
 void Application::FeedGameUi()
 {
-	if (!m_pUi)
-		return;
 	GLFWwindow *const window = m_pRenderer->GetGLFWWindow();
 	const std::vector<WindowEvent> events = m_glfwInput.TakeEvents();
 	const bool imguiMouse = ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantCaptureMouse;
@@ -1585,18 +1583,22 @@ void Application::FeedGameUi()
 	const glm::dvec2 scale{
 	    windowWidth > 0 ? static_cast<double>(m_pRenderer->FrameWidth()) / windowWidth : 1.0,
 	    windowHeight > 0 ? static_cast<double>(m_pRenderer->FrameHeight()) / windowHeight : 1.0};
-	Rml::Context &context = m_pUi->Context();
+	m_sceneMouse.Clear();
 	for (const WindowEvent &event : events)
 	{
 		const bool mouse =
 		    event.kind == WindowEvent::Kind::MouseButton || event.kind == WindowEvent::Kind::Wheel;
 		const bool given = GivenToUi(event, m_input.Listening(), m_withheldKeys);
-		if (given && !(mouse ? imguiMouse : imguiKeyboard))
-			FeedRml(context, event, m_pUi->WantsKeyboard(), scale);
+		const bool overUi =
+		    m_pUi && given && !(mouse ? imguiMouse : imguiKeyboard) && FeedRml(*m_pUi, event, scale);
+		m_sceneMouse.Take(event, imguiMouse || overUi);
 	}
+	if (!m_pUi)
+		return;
 
 	// Each button and wheel event moved RmlUi's cursor to where it was then; the hover is where the
 	// cursor is now.
+	Rml::Context &context = m_pUi->Context();
 	glm::dvec2 cursor{0.0};
 	glfwGetCursorPos(window, &cursor.x, &cursor.y);
 	if (imguiMouse)
@@ -1956,15 +1958,15 @@ void Application::ReportBenchmark() const
 
 void Application::PollInput()
 {
-	// The game UI first, so whether it has the mouse is this frame's answer: a click on a screen's
-	// button is not a pick, and the wheel over it does not zoom the camera.
+	// The game UI first, which settles what of the mouse is the scene's: a click on a screen's button
+	// is not a pick, though it closes the screen, and the wheel over it does not zoom the camera.
 	FeedGameUi();
 	const bool uiMouse = (ImGui::GetCurrentContext() != nullptr && ImGui::GetIO().WantCaptureMouse) ||
 	                     (m_pUi && m_pUi->WantsMouse());
 
 	// The console's keys work though a text field behind it keeps its focus.
 	const bool typing = m_pUi && m_pUi->WantsKeyboard() && !m_devTools.showConsole;
-	m_glfwInput.Feed(m_pRenderer->GetGLFWWindow(), m_input, uiMouse, typing);
+	m_glfwInput.Feed(m_pRenderer->GetGLFWWindow(), m_input, m_sceneMouse, typing);
 
 	// The console may have been closed by its window's own button last frame.
 	SyncContexts();
@@ -1990,9 +1992,14 @@ void Application::PollInput()
 		ShowSaves(!m_showSaves);
 	m_pGame->PollInput(m_input, *this);
 
-	// A click on the scene, not on a window over it, ImGui's or the game UI's.
-	if (m_input.WasPressedThisFrame(m_pickAction) && !uiMouse)
-		m_clicked = m_glfwInput.Cursor();
+	// Where the scene was clicked, or where the cursor is for a key the pick is bound to.
+	if (m_input.WasPressedThisFrame(m_pickAction))
+	{
+		if (m_sceneMouse.pressedAt)
+			m_clicked = m_sceneMouse.pressedAt;
+		else if (!uiMouse)
+			m_clicked = m_glfwInput.Cursor();
+	}
 
 	// Not in a run with --frame-step, whose frames are the same every run wherever the cursor rests.
 	m_hoverCursor =

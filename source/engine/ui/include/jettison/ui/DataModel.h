@@ -20,7 +20,8 @@ class DataModelState;
 //
 // A variable is a value presentation owns, bound by address, of any type registered with Reflect or
 // any type an archive writes as a leaf (bool, the integers, float, double, std::string, a registered
-// enumeration by its name) or a std::vector of one of those. Its fields are found through the
+// enumeration by its name) or a std::vector of one of those but bool, whose elements have no address
+// of their own. Its fields are found through the
 // reflection tables and read in place, so binding a type needs no code beyond its registration. The
 // values are presentation's copies of what snapshots carry, never the simulation's own state:
 // presentation copies them when a step brings new ones and says so with Changed, and the documents
@@ -43,9 +44,9 @@ class DataModel
 	const std::string &Name() const;
 
 	// Binds the value under the name. The value outlives the model. Throws std::logic_error for a
-	// name bound twice, or a type the model cannot show (one Reflect does not know, a field of such a
-	// type), naming it, so a binding that cannot work fails at start-up rather than as an empty
-	// screen.
+	// name bound twice, or a type the model cannot show (one Reflect does not know, a vector of bool, a
+	// field of such a type), naming it, so a binding that cannot work fails at start-up rather than as
+	// an empty screen.
 	template <typename T> void Bind(std::string_view name, T *pValue)
 	{
 		BindValue(name, entt::resolve<T>(), static_cast<void *>(pValue));

@@ -66,7 +66,10 @@ input, bound or not, and the game UI is not given the keys pressed (`App::GivenT
 
 The dev tools come first: what ImGui wants, the game UI is not given. The game UI comes next: a
 click on one of a shown document's elements is the UI's (`UiSystem::WantsMouse`), so it is not a
-pick or a camera drag. A document covers the frame but lets the mouse through everywhere except its
+pick or a camera drag. Each press and each step of the wheel is settled where the cursor was then
+(`App::SceneMouse`), and a button stays with whichever had its press until it is released: a click
+that closes a panel does not also pick what was behind it, and a drag begun on the scene goes on
+across a panel. A document covers the frame but lets the mouse through everywhere except its
 panels, so a click beside a panel still reaches the scene. `UiSystem::WantsKeyboard` says a text
 field has focus. While one does, every key but Escape and the function keys reads as released to the
 actions, the shell's and the game's, so an action a player puts on a letter does not act as the letter
@@ -306,14 +309,15 @@ stencil and do not test it. The test content's `ui/clip-masks.rml`, shown with t
 [resource manager](files-and-mods.md#resources) the shell gives the UI, which registers the loader
 (`UiSystem`'s last argument). RmlUi asks for an image's texture once a path, as the first element
 that uses it lays out, and keeps the size it is given for every element that shares it: an `img`, a
-sprite of a sprite sheet and a decorator. So the size is read from the file's header then, on the
-main thread (`Render::ImageSize`), and RmlUi is given a texture of its own that draws nothing until
+sprite of a sprite sheet and a decorator. So the size is read from the head of the file then, on the
+main thread (`Render::ImageSize`), from the whole of it only where the head does not hold it, and RmlUi is given a texture of its own that draws nothing until
 `UiSystem::Update` finds the decoded texels arrived, and then draws them, with no element laid out
 again. Only the top level is decoded (`Render::DecodeImageTopLevel`): the overlay draws an image at
 its own size, with no mip chain. One that is missing, or that stb_image cannot read, is logged once
 and counted as a problem, and its element stays blank, the document read again included. A UI made
 with no resource manager, as a suite's is, decodes every image on the main thread, as the document
-lays out.
+lays out. An image whose file changed size between the two reads has its surface's documents read
+again, since RmlUi keeps a sprite's coordinates with its document.
 
 The loads are the resource manager's, so `ResourceManager::Loading` counts them, and a captured
 frame waits for a screen's images as it waits for a scene's models: a run with `--frame-step` (the
@@ -389,7 +393,8 @@ sequenceDiagram
 
 A variable is bound by address to a value presentation owns. Its type is any type registered with
 Reflect, read in place through the reflection tables: a field's address comes from its member
-pointer, a `std::vector` is shown by its elements, and a leaf (a bool, an integer, a float, a
+pointer, a `std::vector` is shown by its elements (but one of `bool`, whose elements have no address, is
+refused), and a leaf (a bool, an integer, a float, a
 string, a registered enumeration by its name) as a value. Binding a type therefore needs nothing
 beyond its registration. A type that cannot be shown is refused as it is bound, naming it, so a
 binding that cannot work fails at start-up rather than as an empty screen.
@@ -418,8 +423,9 @@ template caches, which otherwise keep a file for the run, and reads every open d
 keeping its handle and whether it is shown, as `SetLanguage` does. Every document is read again,
 not only those that read the file, because a stylesheet or template is shared by path. The data
 models are the context's, not a document's, so a document read again reads the same bound values
-and raises the same events. One that no longer loads keeps the document read before, logged, and is
-tried again once a file changes again. Only the topmost file of a path is compared, as the resource
+and raises the same events. One that no longer loads, or that has lost a stylesheet or a template it
+had, which RmlUi would show without, keeps the document read before, logged, and is tried again once a
+file changes again; `SetLanguage` refuses one by the same check. Only the topmost file of a path is compared, as the resource
 manager compares it, so a patch edited under another mount's patch of the same stylesheet is seen
 when something above it changes.
 

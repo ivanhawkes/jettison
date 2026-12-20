@@ -5,6 +5,7 @@
 #include <jettison/reflect/Reflect.h>
 #include <jettison/render/Overlay.h>
 #include <jettison/resource/ResourceManager.h>
+#include <jettison/test/Checks.h>
 #include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -17,6 +18,7 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <future>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -844,6 +846,47 @@ TEST_CASE("Ui: a stylesheet changed on the disk restyles the document that links
 }
 
 
+TEST_CASE("Ui: a document read again without a stylesheet it had stays as it was until it is back")
+{
+	Scratch scratch;
+	const std::string document = "<rml><head><link type=\"text/rcss\" href=\"panel.rcss\"/></head>"
+	                             "<body><div id=\"panel\"/></body></rml>";
+	const std::string sheet =
+	    "#panel { display: block; width: 100px; height: 50px; background-color: #336699; }";
+	scratch.Put("base/ui/panel.rml", document);
+	scratch.Put("base/ui/panel.rcss", sheet);
+	Ui::UiSystem ui{scratch.Files(), 640, 480};
+	const Ui::DocumentHandle panel = ui.LoadDocument("ui/panel.rml");
+	ui.Show(panel);
+	ui.Update(0.0);
+
+	scratch.Remove("base/ui/panel.rcss");
+	CHECK(ui.ReloadChanged() == 0);
+	ui.Update(0.1);
+	CHECK(ui.IsShown(panel));
+	CHECK(DrawnWidth(ui.Overlay()) == doctest::Approx(100.0f));
+	CHECK_THROWS_AS(ui.SetLanguage("en"), std::runtime_error);
+	ui.Update(0.2);
+	CHECK(DrawnWidth(ui.Overlay()) == doctest::Approx(100.0f));
+
+	scratch.Put("base/ui/panel.rcss", sheet);
+	CHECK(ui.ReloadChanged() == 1);
+	ui.Update(0.3);
+	CHECK(DrawnWidth(ui.Overlay()) == doctest::Approx(100.0f));
+
+	// One that never had it is read again without it.
+	scratch.Put(
+	    "base/ui/bare.rml", "<rml><head><link type=\"text/rcss\" href=\"none.rcss\"/></head>"
+	                        "<body><p id=\"text\">one</p></body></rml>");
+	const Ui::DocumentHandle bare = ui.LoadDocument("ui/bare.rml");
+	scratch.Put(
+	    "base/ui/bare.rml", "<rml><head><link type=\"text/rcss\" href=\"none.rcss\"/></head>"
+	                        "<body><p id=\"text\">two!</p></body></rml>");
+	CHECK(ui.ReloadChanged() == 2);
+	CHECK(ui.ElementText(bare, "text") == "two!");
+}
+
+
 TEST_CASE("Ui: a document read again keeps its handle, its data model and the model's events")
 {
 	RegisterTypes();
@@ -988,16 +1031,44 @@ TEST_CASE("Ui: an image still decoding when its document is read again is drawn 
 }
 
 
+namespace
+{
+constexpr const char *kAtlasDocument =
+    "<rml><head><style>@spritesheet sheet { src: atlas.ppm; tile: 2px 0px 3px 8px; }"
+    " img { display: block; } #framed { display: block; width: 30px; height: 80px;"
+    " decorator: image(tile); }</style></head><body><img id=\"plain\" src=\"atlas.ppm\"/>"
+    "<img id=\"sprite\" sprite=\"tile\"/><div id=\"framed\"/></body></rml>";
+
+
+// The furthest across it each draw of the texture of that width reaches.
+std::vector<float> Reaches(const Render::Overlay &overlay, std::uint32_t width)
+{
+	std::vector<float> reaches;
+	for (const Render::OverlayDraw &draw : overlay.Draws())
+	{
+		const Render::OverlayTexture *pTexture = overlay.FindTexture(draw.texture);
+		if (pTexture == nullptr || pTexture->width != width)
+			continue;
+		float reach = 0.0f;
+		for (std::uint32_t index = 0; index < draw.indexCount; ++index)
+			reach = std::max(
+			    reach, overlay
+			               .Vertices()
+			                   [static_cast<std::size_t>(draw.vertexOffset) +
+			                    overlay.Indices()[draw.firstIndex + index]]
+			               .uv.x);
+		reaches.push_back(reach);
+	}
+	return reaches;
+}
+} // namespace
+
+
 TEST_CASE("Ui: an image, a sprite and a decorator sharing an atlas each draw their own texels of it")
 {
 	Scratch scratch;
 	scratch.Put("base/ui/atlas.ppm", Ppm(8, 8));
-	scratch.Put(
-	    "base/ui/atlas.rml",
-	    "<rml><head><style>@spritesheet sheet { src: atlas.ppm; tile: 2px 0px 3px 8px; }"
-	    " img { display: block; } #framed { display: block; width: 30px; height: 80px;"
-	    " decorator: image(tile); }</style></head><body><img id=\"plain\" src=\"atlas.ppm\"/>"
-	    "<img id=\"sprite\" sprite=\"tile\"/><div id=\"framed\"/></body></rml>");
+	scratch.Put("base/ui/atlas.rml", kAtlasDocument);
 	Jobs::IoWorker worker;
 	Resource::ResourceManager resources{scratch.Files(), worker, {.hotReload = false}};
 	Ui::UiSystem ui{scratch.Files(), 640, 480, &resources};
@@ -1008,28 +1079,48 @@ TEST_CASE("Ui: an image, a sprite and a decorator sharing an atlas each draw the
 	resources.Update();
 	ui.Update(0.1);
 
-	// The furthest across each draw of the atlas reaches in it: all of it, then the tile's columns 2
-	// to 4, twice.
-	std::vector<float> reaches;
-	for (const Render::OverlayDraw &draw : ui.Overlay().Draws())
-	{
-		const Render::OverlayTexture *pTexture = ui.Overlay().FindTexture(draw.texture);
-		if (pTexture == nullptr || pTexture->width != 8)
-			continue;
-		float reach = 0.0f;
-		for (std::uint32_t index = 0; index < draw.indexCount; ++index)
-			reach = std::max(
-			    reach, ui.Overlay()
-			               .Vertices()
-			                   [static_cast<std::size_t>(draw.vertexOffset) +
-			                    ui.Overlay().Indices()[draw.firstIndex + index]]
-			               .uv.x);
-		reaches.push_back(reach);
-	}
+	// All of it, then the tile's columns 2 to 4, twice.
+	const std::vector<float> reaches = Reaches(ui.Overlay(), 8);
 	REQUIRE(reaches.size() == 3);
 	CHECK(reaches[0] == doctest::Approx(1.0f));
 	CHECK(reaches[1] == doctest::Approx(0.625f));
 	CHECK(reaches[2] == doctest::Approx(0.625f));
+	CHECK(ui.Problems() == 0);
+}
+
+
+TEST_CASE("Ui: an atlas changed between its layout and its decode is laid out by the one decoded")
+{
+	Scratch scratch;
+	const std::string atlas = Ppm(8, 4096);
+	scratch.Put("base/ui/atlas.ppm", atlas);
+	scratch.Put("base/ui/atlas.rml", kAtlasDocument);
+	Jobs::IoWorker worker;
+	std::promise<void> gate;
+	worker.Enqueue([opened = gate.get_future().share()] { opened.wait(); }, [] {});
+	Resource::ResourceManager resources{scratch.Files(), worker, {.hotReload = false}};
+	Ui::UiSystem ui{scratch.Files(), 640, 480, &resources};
+	const std::uint64_t before = scratch.Files().BytesRead();
+	const Ui::DocumentHandle document = ui.LoadDocument("ui/atlas.rml");
+	ui.Show(document);
+	ui.Update(0.0);
+
+	// Laid out from its header alone.
+	CHECK(scratch.Files().BytesRead() - before < atlas.size());
+	scratch.Put("base/ui/atlas.ppm", Ppm(16, 8));
+	gate.set_value();
+	for (const double time : {0.1, 0.2})
+	{
+		worker.WaitIdle();
+		resources.Update();
+		ui.Update(time);
+	}
+	const std::vector<float> reaches = Reaches(ui.Overlay(), 16);
+	REQUIRE(reaches.size() == 3);
+	CHECK(reaches[0] == doctest::Approx(1.0f));
+	CHECK(reaches[1] == doctest::Approx(0.3125f));
+	CHECK(reaches[2] == doctest::Approx(0.3125f));
+	CHECK(ui.IsShown(document));
 	CHECK(ui.Problems() == 0);
 }
 
@@ -1136,6 +1227,17 @@ TEST_CASE("Ui: a text field pastes from the clipboard the UI is given, and copie
 	context.ProcessKeyDown(Rml::Input::KI_C, Rml::Input::KM_CTRL);
 	CHECK(desktop == "4f2a9c");
 	CHECK(ui.Problems() == 0);
+}
+
+
+TEST_CASE("Ui: a vector of bool, whose elements have no address, is refused by name")
+{
+	Scratch scratch;
+	Ui::UiSystem ui{scratch.Files(), 640, 480};
+	std::vector<bool> flags{false, true};
+	Ui::DataModel &model = ui.CreateDataModel("flags");
+	const std::string refused = Test::Refusal<std::logic_error>([&] { model.Bind("flags", &flags); });
+	CHECK(Test::Contains(refused, "flags"));
 }
 
 

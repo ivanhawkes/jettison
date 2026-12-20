@@ -22,6 +22,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -255,30 +256,40 @@ static_assert(offsetof(Rml::Vertex, tex_coord) == offsetof(Render::OverlayVertex
 
 Rml::FileHandle FileInterface::Open(const Rml::String &path)
 {
+	std::optional<std::vector<std::byte>> bytes = Contents(path);
+	if (!bytes)
+	{
+		m_missing.insert(path);
+		return 0;
+	}
+	const Rml::FileHandle handle = m_next++;
+	m_open.emplace(handle, std::make_unique<OpenFile>(OpenFile{std::move(*bytes), 0}));
+	return handle;
+}
+
+
+std::optional<std::vector<std::byte>> FileInterface::Contents(const std::string &path)
+{
 	try
 	{
 		// RmlUi asks for a path a document wrote, which may not be one the VFS accepts; that is a file
 		// it does not have, not a reason to stop.
 		if (!Vfs::FileSystem::IsValidPath(path))
-			return 0;
+			return std::nullopt;
 		Note(path);
 		if (path.ends_with(kStylesheetExtension))
 			Note(Vfs::FileSystem::PatchPath(path));
 		auto bytes =
 		    path.ends_with(kStylesheetExtension) ? ReadStylesheet(m_files, path) : m_files.Read(path);
-		if (!bytes)
-			return 0;
-		if ((path.ends_with(kDocumentExtension) || path.ends_with(kStylesheetExtension)) &&
+		if (bytes && (path.ends_with(kDocumentExtension) || path.ends_with(kStylesheetExtension)) &&
 		    !CheckDocument(*bytes, path))
-			return 0;
-		const Rml::FileHandle handle = m_next++;
-		m_open.emplace(handle, std::make_unique<OpenFile>(OpenFile{std::move(*bytes), 0}));
-		return handle;
+			return std::nullopt;
+		return bytes;
 	}
 	catch (const std::exception &error)
 	{
 		Core::Log(Core::Severity::Error, kUi, "Could not read '{}': {}", path, error.what());
-		return 0;
+		return std::nullopt;
 	}
 }
 
@@ -504,29 +515,64 @@ void RegisterImageLoader(Resource::ResourceManager &resources)
 }
 
 
+namespace
+{
+// An image's size from the head of its file, which the frame waits for, or from all of it when the
+// head does not hold it, as a photo's may not behind its thumbnail. Throws std::runtime_error for no
+// file and for no image.
+Rml::Vector2i SizeOf(const Vfs::FileSystem &files, const std::string &source)
+{
+	constexpr std::uint64_t kHeadBytes = 65536;
+	const auto size = [&source](std::span<const std::byte> bytes)
+	{
+		const auto [width, height] = Render::ImageSize(bytes, source);
+		return Rml::Vector2i{static_cast<int>(width), static_cast<int>(height)};
+	};
+	const auto sizeOfWhole = [&]
+	{
+		const auto bytes = files.Read(source);
+		if (!bytes)
+			throw std::runtime_error("there is no such file");
+		return size(*bytes);
+	};
+	const std::optional<Vfs::FileInfo> info = files.Find(source);
+	if (!info || info->compressed || info->size <= kHeadBytes)
+		return sizeOfWhole();
+	const auto head = files.ReadRangeOf(*info, source, 0, kHeadBytes);
+	if (!head)
+		return sizeOfWhole();
+	try
+	{
+		return size(*head);
+	}
+	catch (const std::runtime_error &)
+	{
+		return sizeOfWhole();
+	}
+}
+} // namespace
+
+
 Rml::TextureHandle RenderInterface::LoadTexture(Rml::Vector2i &dimensions, const Rml::String &source)
 {
 	try
 	{
 		if (!Vfs::FileSystem::IsValidPath(source))
 			throw std::runtime_error("it is not a path in the asset tree");
-		const auto bytes = m_files.Read(source);
-		if (!bytes)
-			throw std::runtime_error("there is no such file");
 		if (!m_pResources)
 		{
+			const auto bytes = m_files.Read(source);
+			if (!bytes)
+				throw std::runtime_error("there is no such file");
 			Render::OverlayTexture texture = DecodeForOverlay(*bytes, source);
 			dimensions = {static_cast<int>(texture.width), static_cast<int>(texture.height)};
 			return Add(std::move(texture));
 		}
 
-		// The worker reads the file again: the header read here is little beside the decode the
-		// frame is spared.
-		const auto [width, height] = Render::ImageSize(*bytes, source);
-		dimensions = {static_cast<int>(width), static_cast<int>(height)};
+		dimensions = SizeOf(m_files, source);
 		const Rml::TextureHandle texture = m_nextTexture++;
 		m_textures.emplace(texture, Render::kNoOverlayTexture);
-		m_images.emplace(texture, ImageLoad{{*m_pResources, source}, source});
+		m_images.emplace(texture, ImageLoad{{*m_pResources, source}, source, dimensions});
 		return texture;
 	}
 	catch (const std::exception &error)
@@ -555,8 +601,15 @@ bool RenderInterface::TakeArrived()
 		    const auto &[texture, image] = entry;
 		    const Resource::Status status = m_pResources->StatusOf(image.handle.Handle());
 		    if (status == Resource::Status::Ready)
-			    m_textures[texture] =
-			        m_overlay.AddTexture(m_pResources->TryGet(image.handle.Handle())->texture);
+		    {
+			    const Render::OverlayTexture &decoded =
+			        m_pResources->TryGet(image.handle.Handle())->texture;
+			    if (image.dimensions ==
+			        Rml::Vector2i{static_cast<int>(decoded.width), static_cast<int>(decoded.height)})
+				    m_textures[texture] = m_overlay.AddTexture(decoded);
+			    else
+				    m_outdated.push_back(image.source);
+		    }
 		    else if (status == Resource::Status::Failed)
 			    Rml::Log::Message(
 			        Rml::Log::LT_WARNING, "Image '%s' not loaded: %s", image.source.c_str(),

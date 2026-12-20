@@ -86,6 +86,9 @@ Kind KindOf(const entt::meta_type &type, const std::string &path)
 		return Kind::Enum;
 	if (type.is_integral())
 		return type.is_signed() ? Kind::Signed : Kind::Unsigned;
+	if (type == entt::resolve<std::vector<bool>>())
+		throw std::logic_error(
+		    std::format("DataModel: '{}' is a vector of bool, whose elements have no address", path));
 	if (type.is_sequence_container())
 		return Kind::Sequence;
 	if (type.is_class() && Reflect::RegisteredType(type))

@@ -608,6 +608,7 @@ class Application final : private Shell
 
 	// The keys down the game UI is not given (GivenToUi).
 	std::set<int> m_withheldKeys;
+	SceneMouse m_sceneMouse;
 	bool m_consoleContext{false};
 
 	// The game's context, and the one pushed.

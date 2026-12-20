@@ -10,6 +10,8 @@ pick an object behind it.
 
 ### 6. [bug] [medium] A click that closes a panel can also pick the scene
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/ui/src/UiSystem.cpp:502` (`WantsMouse`),
   `source/engine/app/src/Application.cpp:1570` and `:1955` (`FeedGameUi`, `PollInput`), and
   `source/engine/app/src/GlfwInput.cpp:442` (`Feed`).
@@ -27,6 +29,8 @@ pick an object behind it.
 - **Effort:** Medium. The shell's input feed and a windowless test of both directions across a panel.
 
 ### 7. [resilience] [medium] Hot reload replaces good documents when a linked stylesheet fails
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/ui/src/UiSystem.cpp:62`, `:84` and `:425` (`LoadHidden`, `ReadAgain`,
   `ReloadChanged`). The shared stylesheet is used by the saves screen at `assets/ui/saves.rml:4`
@@ -46,6 +50,8 @@ pick an object behind it.
 
 ### 8. [bug] [medium] Image layout and pixels can come from different revisions
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/ui/src/RmlInterfaces.cpp:507` and `:549` (`LoadTexture`, `TakeArrived`)
   and `source/engine/resource/src/ResourceManager.cpp:204` (`ReadFile`).
 - **Now:** The main thread reads the whole file to find the size, then the worker opens the path
@@ -62,6 +68,8 @@ pick an object behind it.
 - **Effort:** Medium. Image loading, resource ownership and the atlas test.
 
 ### 9. [bug] [medium] A bound vector of booleans reads a temporary proxy as a bool
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/ui/src/DataModel.cpp:114`, `:135` and `:208` (`Resolve`, `Get`,
   `Child`), and the supported types in `source/engine/ui/include/jettison/ui/DataModel.h:21`.

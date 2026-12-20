@@ -10,9 +10,11 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <jettison/render/Overlay.h>
@@ -51,12 +53,22 @@ class FileInterface final : public Rml::FileInterface
 	// UiSystem::ReloadChanged reads documents again on, as the resource manager reloads a file.
 	std::vector<std::string> TakeChanged();
 
+	// The paths RmlUi was given no file for since the last call, missing or refused: what a document
+	// loaded between the two lacks, which RmlUi only logs of a stylesheet or a template.
+	std::set<std::string> TakeMissing()
+	{
+		return std::exchange(m_missing, {});
+	}
+
   private:
 	struct OpenFile
 	{
 		std::vector<std::byte> bytes;
 		std::size_t offset{0};
 	};
+
+	// The file's bytes as RmlUi is to have them, or none, logged, for one it cannot.
+	std::optional<std::vector<std::byte>> Contents(const std::string &path);
 
 	OpenFile *Find(Rml::FileHandle file);
 
@@ -70,6 +82,7 @@ class FileInterface final : public Rml::FileInterface
 	// manager compares it, so a patch edited under another mount's patch of the same stylesheet is
 	// seen once something above it changes.
 	std::map<std::string, std::optional<Vfs::FileInfo>, std::less<>> m_opened;
+	std::set<std::string> m_missing;
 	Rml::FileHandle m_next{1};
 };
 
@@ -257,8 +270,16 @@ class RenderInterface final : public Rml::RenderInterface
 	}
 
 	// The images the worker has decoded since the last call, each now drawn under the texture RmlUi
-	// has for it. One that failed is logged here, once, and stays blank. Whether there were any.
+	// has for it. One that failed is logged here, once, and stays blank, and so does one whose file was
+	// another size by the time the worker read it (TakeOutdated). Whether there were any.
 	bool TakeArrived();
+
+	// The images found to be another size than they were laid out at since the last call. RmlUi keeps
+	// a sprite's coordinates with its document's geometry, so the documents are read again.
+	std::vector<std::string> TakeOutdated()
+	{
+		return std::exchange(m_outdated, {});
+	}
 
   private:
 	struct Geometry
@@ -271,6 +292,9 @@ class RenderInterface final : public Rml::RenderInterface
 	{
 		Resource::Held<DecodedImage> handle;
 		std::string source;
+
+		// The size RmlUi was given for it.
+		Rml::Vector2i dimensions;
 	};
 
 	void ApplyScissor();
@@ -287,6 +311,7 @@ class RenderInterface final : public Rml::RenderInterface
 
 	// The images the worker is decoding, by the texture RmlUi has for each.
 	std::map<Rml::TextureHandle, ImageLoad> m_images;
+	std::vector<std::string> m_outdated;
 	std::unordered_map<Rml::CompiledGeometryHandle, Geometry> m_geometry;
 	Rml::CompiledGeometryHandle m_nextGeometry{1};
 	std::unordered_map<Rml::CompiledFilterHandle, Render::OverlayFilter> m_filters;

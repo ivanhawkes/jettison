@@ -10,6 +10,8 @@ A rail-bound traveller can appear to arrive and then stop the world on the next 
 
 ### 5. [bug] [high] A rail-bound traveller can stop physics after arriving
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/transit/src/Passage.cpp:35-40,158-181` (`TakeOut`, `Passages::Begin`);
   `source/engine/transit/src/Portal.cpp:21-25,101-124` (`Depart`, `Portals::Enter`);
   `source/engine/physics/src/PhysicsWorld.cpp:1837-1858,2043-2045` (`PhysicsWorld::Step`).
@@ -29,6 +31,8 @@ A rail-bound traveller can appear to arrive and then stop the world on the next 
 - **Effort:** small, in both entry checks, their contracts and their fixtures.
 
 ### 6. [bug] [medium] A gated trip's arrival tick depends on system order
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/transit/src/Portal.cpp:119-124,128-146` (`Portals::Enter`, `Arrive`);
   `source/engine/transit/src/Passage.cpp:175-180` (`Passages::Begin`);
@@ -51,6 +55,8 @@ A rail-bound traveller can appear to arrive and then stop the world on the next 
 
 ### 7. [bug] [medium] Slot service can loop on a waiter that has gone
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/transit/include/jettison/transit/Slot.h:80-93,139-150` (`GiveUp`, `Serve`).
 - **Now:** `Serve` relies on the waiter's claim to remove the front of the queue. A destroyed
   waiter has no claim, so `GiveUp` does nothing and the slot keeps offering the same entity.
@@ -66,6 +72,8 @@ A rail-bound traveller can appear to arrive and then stop the world on the next 
 - **Effort:** small, in the slot helper and its queue test.
 
 ### 8. [yagni] [medium] The SDK maintains a route planner that only its tests call
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/transit/src/Link.cpp:66-142` (`FindRoute`);
   `../manifest/source/game/space/src/Routes.cpp:69-129` (`Plot`).

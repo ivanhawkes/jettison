@@ -3,6 +3,8 @@
 #include <GLFW/glfw3.h>
 #include <RmlUi/Core/Context.h>
 
+#include <jettison/ui/UiSystem.h>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -218,13 +220,16 @@ Rml::Input::KeyIdentifier RmlKey(int glfwKey)
 }
 
 
-void FeedRml(Rml::Context &context, const WindowEvent &event, bool textFocused, const glm::dvec2 &scale)
+bool FeedRml(Ui::UiSystem &ui, const WindowEvent &event, const glm::dvec2 &scale)
 {
+	Rml::Context &context = ui.Context();
 	const int modifiers = RmlModifiers(event);
+	bool over = false;
 	if (event.kind == WindowEvent::Kind::MouseButton || event.kind == WindowEvent::Kind::Wheel)
 	{
 		const glm::dvec2 position = event.cursor * scale;
 		context.ProcessMouseMove(static_cast<int>(position.x), static_cast<int>(position.y), modifiers);
+		over = ui.WantsMouse();
 	}
 	switch (event.kind)
 	{
@@ -236,7 +241,7 @@ void FeedRml(Rml::Context &context, const WindowEvent &event, bool textFocused, 
 			break;
 		case WindowEvent::Kind::Wheel:
 			// RmlUi scrolls down for a positive delta, and GLFW's wheel is positive away from the user.
-			context.ProcessMouseWheel(-event.wheel, 0);
+			context.ProcessMouseWheel(static_cast<float>(-event.wheel.y), 0);
 			break;
 		case WindowEvent::Kind::Key:
 		{
@@ -248,11 +253,41 @@ void FeedRml(Rml::Context &context, const WindowEvent &event, bool textFocused, 
 			break;
 		}
 		case WindowEvent::Kind::Text:
-			if (textFocused)
+			if (ui.WantsKeyboard())
 				context.ProcessTextInput(static_cast<Rml::Character>(event.character));
 			break;
 	}
+	return over;
 }
+
+
+void SceneMouse::Take(const WindowEvent &event, bool overWindow)
+{
+	if (event.kind == WindowEvent::Kind::Wheel && !overWindow)
+		wheel += event.wheel;
+	if (event.kind != WindowEvent::Kind::MouseButton)
+		return;
+	withheld.erase(event.code);
+	if (!event.pressed)
+		return;
+	if (overWindow)
+	{
+		withheld.insert(event.code);
+		return;
+	}
+	pressed.push_back(event.code);
+	pressedAt = event.cursor;
+}
+
+
+void SceneMouse::Clear()
+{
+	pressed.clear();
+	pressedAt.reset();
+	wheel = glm::dvec2{0.0};
+}
+
+
 static_assert(Input::Keys::LeftShift.code == GLFW_KEY_LEFT_SHIFT);
 static_assert(Input::Keys::LeftControl.code == GLFW_KEY_LEFT_CONTROL);
 
@@ -303,10 +338,9 @@ void GlfwInput::OnScroll(GLFWwindow *window, double x, double y)
 		g_previousScroll(window, x, y);
 	if (g_pTarget && g_pTarget->m_pWindow == window)
 	{
-		g_pTarget->m_wheel += glm::dvec2{x, y};
 		WindowEvent event;
 		event.kind = WindowEvent::Kind::Wheel;
-		event.wheel = static_cast<float>(y);
+		event.wheel = {x, y};
 		event.cursor = g_pTarget->m_pointer;
 		g_pTarget->m_events.push_back(event);
 	}
@@ -335,8 +369,6 @@ void GlfwInput::OnMouseButton(GLFWwindow *window, int button, int action, int mo
 		WindowEvent event = Pressed(WindowEvent::Kind::MouseButton, button, action, mods);
 		event.cursor = g_pTarget->m_pointer;
 		g_pTarget->m_events.push_back(event);
-		if (action == GLFW_PRESS)
-			g_pTarget->m_wentDown.push_back({Input::Device::MouseButton, button});
 	}
 }
 
@@ -381,7 +413,8 @@ std::vector<Input::JoystickDevice> GlfwInput::ConnectedJoysticks() const
 }
 
 
-void GlfwInput::Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCaptured, bool typing)
+void GlfwInput::Feed(
+    GLFWwindow *window, Input::InputSystem &input, const SceneMouse &mouse, bool typing)
 {
 	const auto typed = [typing](Input::InputCode code)
 	{
@@ -461,6 +494,10 @@ void GlfwInput::Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCa
 	for (const Input::InputCode code : std::exchange(m_wentDown, {}))
 		if (std::ranges::binary_search(fed, code) && !typed(code))
 			input.SetButton(code, true);
+	for (const int button : mouse.pressed)
+		if (const Input::InputCode code{Input::Device::MouseButton, button};
+		    std::ranges::binary_search(fed, code))
+			input.SetButton(code, true);
 
 	for (const Input::InputCode code : fed)
 	{
@@ -473,7 +510,9 @@ void GlfwInput::Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCa
 				break;
 			case Input::Device::MouseButton:
 				if (code.code >= 0 && code.code <= GLFW_MOUSE_BUTTON_LAST)
-					input.SetButton(code, glfwGetMouseButton(window, code.code) == GLFW_PRESS);
+					input.SetButton(
+					    code, !mouse.withheld.contains(code.code) &&
+					              glfwGetMouseButton(window, code.code) == GLFW_PRESS);
 				break;
 			case Input::Device::GamepadButton:
 			case Input::Device::GamepadAxis:
@@ -508,12 +547,8 @@ void GlfwInput::Feed(GLFWwindow *window, Input::InputSystem &input, bool mouseCa
 		}
 	}
 
-	if (!mouseCaptured)
-	{
-		input.AddAxisDelta({Input::Device::MouseAxis, 2}, static_cast<float>(m_wheel.x));
-		input.AddAxisDelta({Input::Device::MouseAxis, 3}, static_cast<float>(m_wheel.y));
-	}
-	m_wheel = glm::dvec2{0.0};
+	input.AddAxisDelta({Input::Device::MouseAxis, 2}, static_cast<float>(mouse.wheel.x));
+	input.AddAxisDelta({Input::Device::MouseAxis, 3}, static_cast<float>(mouse.wheel.y));
 
 	glm::dvec2 cursor{0.0};
 	glfwGetCursorPos(window, &cursor.x, &cursor.y);

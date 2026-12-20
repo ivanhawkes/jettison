@@ -70,22 +70,92 @@ TEST_CASE("GlfwInput: a click is the element's the cursor was over then, not whe
 
 	// Pressed and released over A, then moved to B before the frame read them: A's.
 	for (const App::WindowEvent &event : {button(true, {50, 25}), button(false, {50, 25})})
-		App::FeedRml(context, event, false, unscaled);
+		App::FeedRml(ui, event, unscaled);
 	context.ProcessMouseMove(250, 25, 0);
 	ui.Update(0.1);
 	CHECK(pressed == std::vector<std::string>{"a"});
 
 	// Pressed over A and released over B: neither's.
 	for (const App::WindowEvent &event : {button(true, {50, 25}), button(false, {250, 25})})
-		App::FeedRml(context, event, false, unscaled);
+		App::FeedRml(ui, event, unscaled);
 	ui.Update(0.2);
 	CHECK(pressed == std::vector<std::string>{"a"});
 
 	// A window half the frame's size: the cursor is scaled to the frame's pixels.
 	for (const App::WindowEvent &event : {button(true, {125, 12}), button(false, {125, 12})})
-		App::FeedRml(context, event, false, glm::dvec2{2.0});
+		App::FeedRml(ui, event, glm::dvec2{2.0});
 	ui.Update(0.3);
 	CHECK(pressed == std::vector<std::string>{"a", "b"});
+}
+
+
+TEST_CASE(
+    "GlfwInput: a press, and the wheel, is the panel's or the scene's it was over, to its release")
+{
+	const Test::Scratch scratch{"glfw-input-tests"};
+	scratch.Put(
+	    "ui/panel.rml",
+	    "<rml><head><style>button { display: block; position: absolute; top: 0px; left: 0px;"
+	    " width: 100px; height: 50px; }</style></head>"
+	    "<body data-model=\"panel\"><button data-event-click=\"close()\"/></body></rml>");
+	Vfs::FileSystem files;
+	files.AddMount({"scratch", scratch.Directory(), false});
+	Ui::UiSystem ui{files, 640, 480};
+	Ui::DocumentHandle panel;
+	ui.CreateDataModel("panel").BindEvent(
+	    "close", [&](const Rml::VariantList & /*arguments*/) { ui.Hide(panel); });
+	panel = ui.LoadDocument("ui/panel.rml");
+	ui.Show(panel);
+	ui.Update(0.0);
+	const glm::dvec2 onPanel{50.0, 25.0};
+	const glm::dvec2 onScene{300.0, 200.0};
+	App::SceneMouse mouse;
+	const auto take = [&](App::WindowEvent::Kind kind, bool down, const glm::dvec2 &cursor)
+	{
+		App::WindowEvent event;
+		event.kind = kind;
+		event.pressed = down;
+		event.cursor = cursor;
+		event.wheel = {0.0, 1.0};
+		mouse.Take(event, App::FeedRml(ui, event, glm::dvec2{1.0}));
+	};
+	using enum App::WindowEvent::Kind;
+
+	// On the scene, then across the panel: the scene's all the way.
+	take(MouseButton, true, onScene);
+	CHECK(mouse.pressed == std::vector<int>{0});
+	CHECK(mouse.pressedAt == onScene);
+	CHECK(mouse.withheld.empty());
+	mouse.Clear();
+	take(MouseButton, false, onPanel);
+	CHECK(mouse.withheld.empty());
+
+	// The wheel over the panel scrolls it, though the cursor leaves it in the same frame.
+	take(Wheel, false, onPanel);
+	CHECK(mouse.wheel == glm::dvec2{0.0});
+	take(Wheel, false, onScene);
+	CHECK(mouse.wheel == glm::dvec2{0.0, 1.0});
+	mouse.Clear();
+
+	// On the panel, held off it: the panel's until it is released.
+	take(MouseButton, true, onPanel);
+	CHECK(mouse.withheld == std::set<int>{0});
+	ui.Context().ProcessMouseMove(300, 200, 0);
+	CHECK_FALSE(ui.WantsMouse());
+	mouse.Clear();
+	CHECK(mouse.withheld == std::set<int>{0});
+	take(MouseButton, false, onScene);
+	CHECK(mouse.withheld.empty());
+	CHECK(ui.IsShown(panel));
+
+	// A click that closes the panel is no press on the scene behind it.
+	take(MouseButton, true, onPanel);
+	take(MouseButton, false, onPanel);
+	CHECK_FALSE(ui.IsShown(panel));
+	CHECK(mouse.pressed.empty());
+	CHECK_FALSE(mouse.pressedAt);
+	take(MouseButton, true, onPanel);
+	CHECK(mouse.pressed == std::vector<int>{0});
 }
 
 
@@ -174,12 +244,16 @@ TEST_CASE("GlfwInput: a key or button pressed and released between two feeds is 
 		onKey(window, GLFW_KEY_SPACE, 0, GLFW_RELEASE, 0);
 		onButton(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
 		onButton(window, GLFW_MOUSE_BUTTON_LEFT, GLFW_RELEASE, 0);
-		feed.Feed(window, input);
+		App::SceneMouse mouse;
+		for (const App::WindowEvent &event : feed.TakeEvents())
+			mouse.Take(event, false);
+		feed.Feed(window, input, mouse);
+		mouse.Clear();
 		input.Poll();
 		CHECK(input.WasPressedThisFrame(fire));
 		CHECK(input.WasPressedThisFrame(pick));
 
-		feed.Feed(window, input);
+		feed.Feed(window, input, mouse);
 		input.Poll();
 		CHECK(input.WasReleasedThisFrame(fire));
 		CHECK(input.WasReleasedThisFrame(pick));
@@ -187,11 +261,11 @@ TEST_CASE("GlfwInput: a key or button pressed and released between two feeds is 
 		// While a text field has the keyboard a letter is typed and no press, a function key still one.
 		const auto typedKey = [&](int key)
 		{
-			feed.Feed(window, input, false, true);
+			feed.Feed(window, input, mouse, true);
 			input.Poll();
 			onKey(window, key, 0, GLFW_PRESS, 0);
 			onKey(window, key, 0, GLFW_RELEASE, 0);
-			feed.Feed(window, input, false, true);
+			feed.Feed(window, input, mouse, true);
 			input.Poll();
 			return input.WasPressedThisFrame(fire);
 		};
@@ -206,11 +280,11 @@ TEST_CASE("GlfwInput: a key or button pressed and released between two feeds is 
 		// A key nothing binds is fed only while the input system listens.
 		const auto tap = [&]
 		{
-			feed.Feed(window, input);
+			feed.Feed(window, input, mouse);
 			input.Poll();
 			onKey(window, GLFW_KEY_J, 0, GLFW_PRESS, 0);
 			onKey(window, GLFW_KEY_J, 0, GLFW_RELEASE, 0);
-			feed.Feed(window, input);
+			feed.Feed(window, input, mouse);
 			input.Poll();
 			return input.TakeHeard();
 		};

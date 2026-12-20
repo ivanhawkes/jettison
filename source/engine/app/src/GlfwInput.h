@@ -15,9 +15,9 @@
 
 struct GLFWwindow;
 
-namespace Rml
+namespace Jettison::Ui
 {
-class Context;
+class UiSystem;
 }
 
 namespace Jettison::App
@@ -42,7 +42,9 @@ struct WindowEvent
 	bool control{false};
 	bool alt{false};
 	char32_t character{0};
-	float wheel{0.0f};
+
+	// The wheel's steps, as GLFW gives them.
+	glm::dvec2 wheel{0.0};
 
 	// Where the cursor was when a button or the wheel moved, in window pixels from the top left: a
 	// click is the element's it was over then, not wherever the cursor is when the frame reads it.
@@ -53,12 +55,34 @@ struct WindowEvent
 // other.
 Rml::Input::KeyIdentifier RmlKey(int glfwKey);
 
-// A key, button, character or wheel event to RmlUi's context the game UI's documents are in
-// (Ui::UiSystem::Context), a character only while an element that takes text has focus
-// (Ui::UiSystem::WantsKeyboard), as RmlUi takes text into nothing else. A button or the wheel moves
-// RmlUi's cursor first to where it was then, by the scale from window to frame pixels.
-void FeedRml(
-    Rml::Context &context, const WindowEvent &event, bool textFocused, const glm::dvec2 &scale);
+// A key, button, character or wheel event to the game UI's documents, a character only while an
+// element that takes text has focus (Ui::UiSystem::WantsKeyboard), as RmlUi takes text into nothing
+// else. A button or the wheel moves RmlUi's cursor first to where it was then, by the scale from
+// window to frame pixels. Whether a button or the wheel was over one of their elements there
+// (Ui::UiSystem::WantsMouse), asked before the event, whose handler may hide it.
+bool FeedRml(Ui::UiSystem &ui, const WindowEvent &event, const glm::dvec2 &scale);
+
+// What of the mouse is the scene's, and so the actions', and not a window's over it, the dev tools' or
+// the game UI's: each press and each step of the wheel is settled where the cursor was then, and a
+// button stays with whichever had its press until it is released, whatever the press closed or the
+// cursor has since crossed.
+struct SceneMouse
+{
+	// A button or wheel event, in order, and whether it was over a window. Any other is passed over.
+	void Take(const WindowEvent &event, bool overWindow);
+
+	// What is of the last feed alone, before the next's events.
+	void Clear();
+
+	// The buttons pressed over a window and not released since.
+	std::set<int> withheld;
+
+	// The buttons that went down on the scene since the last feed, where the last of them did, in
+	// window pixels from the top left, and the wheel's steps over it.
+	std::vector<int> pressed;
+	std::optional<glm::dvec2> pressedAt;
+	glm::dvec2 wheel{0.0};
+};
 
 // Whether the game UI is given the event, as the input system listens or not (Input::InputSystem::
 // Listen): not a key that goes down while it does, nor that key again until it is released, which
@@ -121,12 +145,11 @@ class GlfwInput
 	// (WithoutGamepad).
 	std::vector<Input::JoystickDevice> ConnectedJoysticks() const;
 
-	// mouseCaptured is the UI's claim on the mouse (ImGui's WantCaptureMouse): the wheel scrolls a
-	// window under the cursor, not the camera behind it. typing is a text field's on the keyboard:
-	// every key but Escape and the function keys is fed as released, so an action a player puts on a
-	// letter does not act as the letter is typed.
+	// The mouse's buttons and wheel are fed as far as they are the scene's: one a window has reads as
+	// released. typing is a text field's on the keyboard: every key but Escape and the function keys is
+	// fed as released, so an action a player puts on a letter does not act as the letter is typed.
 	void Feed(
-	    GLFWwindow *window, Input::InputSystem &input, bool mouseCaptured = false, bool typing = false);
+	    GLFWwindow *window, Input::InputSystem &input, const SceneMouse &mouse, bool typing = false);
 
 	std::vector<WindowEvent> TakeEvents()
 	{
@@ -161,13 +184,10 @@ class GlfwInput
 	// Where the cursor was at the last feed; none before the first, so it starts with no motion.
 	std::optional<glm::dvec2> m_cursor;
 
-	// The wheel's steps since the last feed.
-	glm::dvec2 m_wheel{0.0};
-
 	// Where GLFW's events last put the cursor, as each button and wheel event is queued.
 	glm::dvec2 m_pointer{0.0};
 
-	// The keys and mouse buttons that went down since the last feed.
+	// The keys that went down since the last feed.
 	std::vector<Input::InputCode> m_wentDown;
 	std::vector<WindowEvent> m_events;
 };

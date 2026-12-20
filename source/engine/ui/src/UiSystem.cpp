@@ -10,6 +10,7 @@
 #include <array>
 #include <format>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -57,37 +58,88 @@ std::vector<char32_t> Characters(const std::vector<std::byte> &bytes)
 }
 
 
-// The document at the path, hidden, or null for one that does not load. RmlUi hides a document as it
-// reads its head, so one with no head would otherwise be shown.
-Rml::ElementDocument *LoadHidden(Rml::Context &context, const std::string &path)
+// A document as RmlUi read it, null for one that does not load, and the files it links that did not,
+// without which RmlUi gives a document all the same.
+struct Loaded
 {
-	Rml::ElementDocument *pDocument = context.LoadDocument(path);
-	if (pDocument)
-		pDocument->Hide();
-	return pDocument;
+	Rml::ElementDocument *pDocument{nullptr};
+	std::set<std::string> missing;
+};
+
+
+// The document at the path, hidden. RmlUi hides a document as it reads its head, so one with no head
+// would otherwise be shown.
+Loaded LoadHidden(Detail::UiState &state, Rml::Context &context, const std::string &path)
+{
+	state.fileInterface.TakeMissing();
+	Loaded loaded;
+	loaded.pDocument = context.LoadDocument(path);
+	loaded.missing = state.fileInterface.TakeMissing();
+	if (loaded.pDocument)
+		loaded.pDocument->Hide();
+	return loaded;
 }
 
 
-// The slot's document replaced by the one read again, shown if it was.
-void Replace(Detail::DocumentSlot &slot, Rml::ElementDocument &document)
+// The slot's document read again beside it, hidden, for Replace: null for one that does not load, or
+// that lacks a stylesheet or a template the slot's has.
+Loaded Stage(Detail::UiState &state, const Detail::DocumentSlot &slot)
+{
+	Loaded staged = LoadHidden(state, *slot.pDocument->GetContext(), slot.path);
+	if (staged.pDocument && !std::ranges::includes(slot.missing, staged.missing))
+	{
+		staged.pDocument->Close();
+		staged.pDocument = nullptr;
+	}
+	return staged;
+}
+
+
+// The slot's document replaced by the one staged, shown if it was.
+void Replace(Detail::DocumentSlot &slot, Loaded staged)
 {
 	const bool shown = slot.pDocument->IsVisible();
 	slot.pDocument->Close();
-	slot.pDocument = &document;
+	slot.pDocument = staged.pDocument;
+	slot.missing = std::move(staged.missing);
 	if (shown)
-		document.Show();
+		slot.pDocument->Show();
 }
 
 
-// The slot's document read again in place, shown if it was. False, and the document as it was, for
-// one that does not load.
-bool ReadAgain(Detail::DocumentSlot &slot)
+// The slot's document read again in place, shown if it was. False, logged, and the document as it was,
+// for one Stage refuses.
+bool ReadAgain(Detail::UiState &state, Detail::DocumentSlot &slot)
 {
-	Rml::ElementDocument *pDocument = LoadHidden(*slot.pDocument->GetContext(), slot.path);
-	if (!pDocument)
+	Loaded staged = Stage(state, slot);
+	if (!staged.pDocument)
+	{
+		Core::Log(
+		    Core::Severity::Warning, kUi, "'{}' did not load again; the document read before stays",
+		    slot.path);
 		return false;
-	Replace(slot, *pDocument);
+	}
+	Replace(slot, std::move(staged));
 	return true;
+}
+
+
+// The surface's documents read again where an image was laid out at another size than it has now.
+void ReadOutdated(Detail::UiState &state, Detail::Surface &surface)
+{
+	const std::vector<std::string> outdated = surface.render.TakeOutdated();
+	if (outdated.empty())
+		return;
+	for (const std::string &source : outdated)
+	{
+		Core::Log(
+		    Core::Severity::Info, kUi,
+		    "'{}' changed size as it loaded, and its documents are read again", source);
+		Rml::ReleaseTexture(source, &surface.render);
+	}
+	for (Detail::DocumentSlot &slot : state.documents)
+		if (slot.pDocument != nullptr && slot.pDocument->GetContext() == surface.pContext)
+			ReadAgain(state, slot);
 }
 
 
@@ -96,6 +148,7 @@ void Free(Detail::DocumentSlot &slot)
 {
 	slot.pDocument = nullptr;
 	slot.path.clear();
+	slot.missing.clear();
 	slot.generation = Core::NextGeneration(slot.generation);
 }
 
@@ -335,26 +388,26 @@ void UiSystem::SetLanguage(std::string_view language)
 	// them all, and the table, in the old. The table is swapped in place, since the transforms hold it.
 	std::swap(m_pState->system.Strings(), strings);
 	m_pState->MarkAllDirty();
-	std::vector<Rml::ElementDocument *> staged;
+	std::vector<Loaded> staged;
 	for (const Detail::DocumentSlot &slot : m_pState->documents)
 	{
 		if (slot.pDocument == nullptr)
 			continue;
-		Rml::ElementDocument *pDocument = LoadHidden(*slot.pDocument->GetContext(), slot.path);
-		if (!pDocument)
+		Loaded document = Stage(*m_pState, slot);
+		if (!document.pDocument)
 		{
-			for (Rml::ElementDocument *pStaged : staged)
-				pStaged->Close();
+			for (const Loaded &each : staged)
+				each.pDocument->Close();
 			std::swap(m_pState->system.Strings(), strings);
 			throw std::runtime_error(
 			    std::format("UiSystem: the document '{}' did not load again", slot.path));
 		}
-		staged.push_back(pDocument);
+		staged.push_back(std::move(document));
 	}
 	auto next = staged.begin();
 	for (Detail::DocumentSlot &slot : m_pState->documents)
 		if (slot.pDocument != nullptr)
-			Replace(slot, **next++);
+			Replace(slot, std::move(*next++));
 }
 
 
@@ -367,9 +420,8 @@ const StringTable &UiSystem::Strings() const
 DocumentHandle UiSystem::LoadDocument(std::string_view virtualPath, Scene::ScreenHandle screen)
 {
 	const std::size_t problems = m_pState->system.Problems();
-	Rml::ElementDocument *pDocument =
-	    LoadHidden(*m_pState->Get(screen).pContext, std::string{virtualPath});
-	if (!pDocument)
+	Loaded loaded = LoadHidden(*m_pState, *m_pState->Get(screen).pContext, std::string{virtualPath});
+	if (!loaded.pDocument)
 		throw std::runtime_error(std::format("UiSystem: the document '{}' did not load", virtualPath));
 	if (m_pState->system.Problems() != problems)
 		Core::Log(
@@ -380,13 +432,17 @@ DocumentHandle UiSystem::LoadDocument(std::string_view virtualPath, Scene::Scree
 		Detail::DocumentSlot &slot = m_pState->documents[index];
 		if (slot.pDocument == nullptr)
 		{
-			slot.pDocument = pDocument;
+			slot.pDocument = loaded.pDocument;
 			slot.path = virtualPath;
+			slot.missing = std::move(loaded.missing);
 			return {index, slot.generation};
 		}
 	}
 	const Detail::DocumentSlot &slot = m_pState->documents.emplace_back(
-	    Detail::DocumentSlot{.pDocument = pDocument, .path = std::string{virtualPath}});
+	    Detail::DocumentSlot{
+	        .pDocument = loaded.pDocument,
+	        .path = std::string{virtualPath},
+	        .missing = std::move(loaded.missing)});
 	return {static_cast<std::uint32_t>(m_pState->documents.size() - 1), slot.generation};
 }
 
@@ -440,12 +496,8 @@ std::size_t UiSystem::ReloadChanged()
 	{
 		if (slot.pDocument == nullptr)
 			continue;
-		if (ReadAgain(slot))
+		if (ReadAgain(*m_pState, slot))
 			++reloaded;
-		else
-			Core::Log(
-			    Core::Severity::Warning, kUi, "'{}' did not load again; the document read before stays",
-			    slot.path);
 	}
 	Core::Log(
 	    Core::Severity::Info, kUi, "'{}' changed, and {} documents were read again", changed.front(),
@@ -542,6 +594,7 @@ void UiSystem::Update(double presentationSeconds)
 	m_pState->system.SetTime(presentationSeconds);
 
 	m_pState->frame.render.TakeArrived();
+	ReadOutdated(*m_pState, m_pState->frame);
 	LayOut(m_pState->frame);
 
 	const std::uint64_t keys = m_pState->keys.Revision();
@@ -551,6 +604,7 @@ void UiSystem::Update(double presentationSeconds)
 		if (screen.pContext == nullptr)
 			continue;
 		const bool arrived = screen.render.TakeArrived();
+		ReadOutdated(*m_pState, screen);
 		if (!arrived && !screen.dirty && screen.keys == keys && presentationSeconds < screen.updateBy)
 			continue;
 

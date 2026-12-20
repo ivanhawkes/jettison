@@ -119,6 +119,9 @@ struct DocumentSlot
 	// The virtual path it was loaded from, which it is read again from: RmlUi's source URL is set by
 	// a document's head, and a document with none has none.
 	std::string path;
+
+	// The stylesheets and templates it links that did not load with it.
+	std::set<std::string> missing;
 };
 
 // Everything a UiSystem holds, in the order it is made; RmlUi is shut down before any of it goes.
