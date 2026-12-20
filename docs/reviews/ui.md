@@ -1,126 +1,89 @@
 # Review: ui
 
-Reviewed at `250788ef`, 2026-12-09, by Sol at high effort.
+Reviewed at `f6642c96`, 2026-12-20, by Sol 6.2 at high effort.
 
-The overlay and reflected models hold up in the headless suite. The first fix is to connect the
-game UI to the platform clipboard so players can paste the key and token needed to add a server.
-Image loading and language changes also have cases where the screen keeps the wrong result.
+The overlay and the independent screen contexts hold up in the headless suite. The first fix is to
+keep each mouse press with the UI or the scene that received it, so dismissing a panel cannot also
+pick an object behind it.
 
 ## Findings
 
-### 1. [bug] [high] The server picker cannot paste keys or tokens from the desktop
+### 6. [bug] [medium] A click that closes a panel can also pick the scene
 
-**Fixed 2026-12-10.**
+- **Where:** `source/engine/ui/src/UiSystem.cpp:502` (`WantsMouse`),
+  `source/engine/app/src/Application.cpp:1570` and `:1955` (`FeedGameUi`, `PollInput`), and
+  `source/engine/app/src/GlfwInput.cpp:442` (`Feed`).
+- **Now:** RmlUi gets each press at its recorded position. The shell later uses the pointer's final
+  hover to decide whether the same press can pick the scene. The saves screen's Load handler hides
+  its panel on success (`Application.cpp:1452`), so the press can reach the scene even if the mouse
+  stays still. A wheel event over a panel followed by a move off it can also zoom the camera.
+  This breaks the input priority in `docs/ui.md:68`.
+- **Better:** Decide who owns each press or wheel event at its recorded position. Keep a button
+  with that owner through release, feed only scene-owned presses and wheel deltas to the game's
+  actions, and use the scene press's position for the pick. Use final hover for highlighting.
+- **Checked:** The `mouse` case in `build/reviews/modules/ui/sol-probe.cpp` dispatched a stationary
+  click through RmlUi. The handler ran once, hid the panel and left `WantsMouse()` false in the same
+  poll. Traced the separate press latch and the scene's pick at `Application.cpp:764` and `:1992`.
+- **Effort:** Medium. The shell's input feed and a windowless test of both directions across a panel.
 
-- **Where:** `source/engine/ui/src/RmlInterfaces.h:82` (`SystemInterface`) and
-  `source/engine/app/src/Application.cpp:1417` (`InitUi`). Manifest's fields are in
-  `../manifest/mods/manifest/ui/manifest/servers.rml:26`.
-- **Now:** The game UI inherits RmlUi's process-local clipboard. Ctrl+V in a focused field never
-  reads the desktop clipboard, and Ctrl+C never writes to it. The Manifest picker asks for a
-  server's public key and the player's token as text, including a 64-character generated token
-  in a masked field (`source/engine/net/src/Token.cpp:14`, `:27`). A player pasting the values
-  supplied by the server operator gets an empty field or text copied earlier inside the game.
-- **Better:** Give the RmlUi system interface clipboard read and write callbacks. Bind them to
-  GLFW in the windowed shell, where the ImGui backend already uses the same clipboard. Use an
-  in-memory clipboard for headless consumers. Exercise Ctrl+V through real UI input in a test
-  with a fake clipboard, and use that path to fill and save a server in Manifest's screen suite.
-- **Checked:** `build/reviews/modules/ui/probe.cpp` (`input)) set GLFW's clipboard on the null
-  platform and drove two actual RmlUi text fields without a window. The first paste was empty.
-  A UI copy and paste worked between fields and left GLFW's clipboard unchanged. That matches
-  the inherited implementation in `build/clang-debug/_deps/rmlui-src/Source/Core/SystemInterface.cpp:35`.
-- **Effort:** Medium. UI system callbacks, shell wiring and tests in both consumers.
+### 7. [resilience] [medium] Hot reload replaces good documents when a linked stylesheet fails
 
-### 2. [bug] [medium] Sharing a pending image atlas leaves sprites and decorators sampling the wrong texels
+- **Where:** `source/engine/ui/src/UiSystem.cpp:62`, `:84` and `:425` (`LoadHidden`, `ReadAgain`,
+  `ReloadChanged`). The shared stylesheet is used by the saves screen at `assets/ui/saves.rml:4`
+  and by Manifest's market at `../manifest/mods/manifest/ui/manifest/market.rml:4`.
+- **Now:** RmlUi logs a missing linked stylesheet and still returns a document. The reload treats
+  the pointer as success, closes the working document and publishes the unstyled replacement.
+  The same acceptance check is used for a language change. The previous screen is meant to stay
+  when a replacement fails to load (`docs/ui.md:421`).
+- **Better:** Track linked stylesheet and template load failures while staging a replacement.
+  Discard that staged document and keep the live one when a required dependency fails. Share
+  the check with language switching and retry once the dependency changes again. Keep ordinary
+  rendering warnings separate from load failures.
+- **Checked:** The `reload` probe renamed a linked stylesheet out of the way. `ReloadChanged()`
+  returned 1 and the panel's draw count fell from one to zero. Restoring the file brought the
+  draw back. RmlUi logs the failed stylesheet in its pinned `Source/Core/ElementDocument.cpp:211`.
+- **Effort:** Medium. Staged loading, failure reporting and a test that removes a shared stylesheet.
 
-**Fixed 2026-12-10.**
+### 8. [bug] [medium] Image layout and pixels can come from different revisions
 
-- **Where:** `source/engine/ui/src/RmlInterfaces.cpp:415` (`LoadTexture`) and
-  `source/engine/ui/src/UiSystem.cpp:127` and `:453` (`AskForImagesAgain`, `Update`).
-- **Now:** If an `img` requests an atlas during layout, RmlUi caches a placeholder with zero
-  dimensions for that path. A decorator sharing the atlas sees the same placeholder and caches
-  its tile coordinates from those dimensions. The drawing-time synchronous load described in
-  `docs/ui.md:215` is bypassed by the cache. When the image arrives, the refresh touches `img`
-  elements with `src` only, so sprite-only images and decorators can keep their old coordinates.
-  RmlUi then draws them using the new texels with the old coordinates and reports zero problems.
-- **Better:** Give RmlUi the real dimensions at the first size query. Keep a stable texture
-  handle while the worker supplies pixels, and skip draws for it until the pixels arrive.
-  Read dimensions from asset metadata when available and decode synchronously when they cannot
-  be supplied separately. Then one path can serve images, sprites and decorators without resetting
-  every image's source or treating a render-time request differently.
-- **Checked:** The `images` probe used one 8 × 8 atlas in a plain image, a sprite and a
-  decorator. For a tile covering atlas columns 2 through 4, synchronous draws had a maximum
-  U coordinate of 0.5 for both. After the worker finished, the sprite used 4 and the decorator 0.
-  The existing gallery test gives its decorator a separate file (`source/engine/ui/tests/UiTests.cpp:198`).
-- **Effort:** Medium. Texture dimensions, pending handle ownership and a shared-atlas overlay test.
+- **Where:** `source/engine/ui/src/RmlInterfaces.cpp:507` and `:549` (`LoadTexture`, `TakeArrived`)
+  and `source/engine/resource/src/ResourceManager.cpp:204` (`ReadFile`).
+- **Now:** The main thread reads the whole file to find the size, then the worker opens the path
+  again to decode it. An art edit between the reads can give a sprite the old atlas dimensions
+  and the new texels. RmlUi keeps those UVs for the life of the cached texture. The first read
+  also puts the full file's I/O on the frame thread, although layout only needs the dimensions.
+- **Better:** Tie the size and decode to one asset revision. Where a prefix suffices, use the
+  VFS range read tied to that file's identity and have the worker honour the same identity.
+  Where a whole read is needed, share its bytes with the decoder. Cover a replacement during
+  decode and update the constructor's image-layout description in `UiSystem.h:68`.
+- **Checked:** The `image` probe held the worker while the main thread read about 3 MiB for a
+  1024-pixel-wide atlas, then replaced it with a 2048-pixel-wide one. The overlay drew the new
+  texture and sampled the tile up to U = 0.5, where the new width calls for U = 0.25.
+- **Effort:** Medium. Image loading, resource ownership and the atlas test.
 
-### 3. [resilience] [medium] A failed language switch leaves documents in different languages
+### 9. [bug] [medium] A bound vector of booleans reads a temporary proxy as a bool
 
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/ui/src/UiSystem.cpp:110` and `:242` (`ReadAgain`, `SetLanguage`), and
-  `source/engine/app/src/Application.cpp:2303` (`SetLanguage`).
-- **Now:** The new table is installed before any screen is reloaded, and screens are replaced one
-  at a time. If an open document was removed during an edit, the command fails after changing the
-  live table and replacing earlier screens. The shell leaves the previous language in settings.
-  A document with no `head` can fail the same way even while its file is present. RmlUi fills its
-  source URL in the head handler and reload uses that URL as the document's path
-  (`build/clang-debug/_deps/rmlui-src/Source/Core/XMLNodeHandlerHead.cpp:48`).
-- **Better:** Keep the original virtual path in the document slot. Prepare replacements hidden,
-  with the new table in use for translation. Once all load, replace the slots and restore their
-  visibility. On failure, discard the staged documents and restore the old table, keeping its
-  address stable for the transforms. Test failure on the second of two documents, then retry after
-  restoring the file. Include a document without a head.
-- **Checked:** The `language` probe removed only the second document before switching to German.
-  The call threw, the table and first screen switched to German, and the second stayed in English.
-  The `headerless` probe reproduced a reload of an empty path with the file still present.
-- **Effort:** Medium. Document slots, reload staging and the language switch tests.
-
-### 4. [bug] [medium] Localisation loses the information needed to fall back to usable text
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/ui/src/StringTable.cpp:80`, `:299`, `:387` and `:396`
-  (`FindReferences`, `Load`, `PluralText`, `FormatText`).
-- **Now:** Loading checks argument positions and data expressions, then overwrites each lower
-  translation. An ordinary format edit such as changing `{0}` to `{0:d}` on a string argument
-  passes the load check. At display time, formatting fails and the player sees the raw pattern.
-  This breaks the decision in `docs/decisions.md:911` and the promise in `docs/ui.md:373`.
-  Fallback also loses the language of plural text. A Japanese table that omits a whole plural
-  entry reads the English `other` form at a count of one, since selection uses Japanese rules.
-- **Better:** Keep the regional, primary and base entries for formatted and plural text. Keep
-  checking references while loading and validate known argument types there, such as dates and
-  times. For calls whose types are known only at use, report an incompatible format once and
-  retry the lower entry with the same arguments. When falling back between languages for plurals,
-  select the form again using the language being tried.
-- **Checked:** The `strings` probe loaded the German pattern with zero problems, then displayed
-  `Verbunden mit {0:d}` when given a station name. The Japanese table with no crate entry gave
-  `1 crates` from the English table.
-- **Effort:** Medium. Table storage and selection, plus a format and a plural fallback case.
-
-### 5. [speed] [medium] UI image decode builds a mip chain and throws it away
-
-**Fixed 2026-12-10.**
-
-- **Where:** `source/engine/ui/src/RmlInterfaces.cpp:87` (`DecodeForOverlay`),
-  `source/engine/render/src/Texture.cpp:489` (`DecodeImage`) and
-  `source/engine/render/src/vulkan/OverlayRenderer.cpp:321` (`Upload`).
-- **Now:** Every UI image calls the scene's sRGB decoder, which filters a full chain. The UI
-  copies the top level and uploads one level. The extra work delays the worker's other loads
-  and runs directly in the frame for a decorator decoded on its first draw.
-- **Better:** Extract the checked RGBA decode of level zero from `DecodeImage`. Keep the existing
-  full-chain call for scene textures. Let the UI move the level-zero bytes into the overlay
-  texture and premultiply them there, with a test comparing its resulting texels.
-- **Checked:** The `mips` probe timed the existing `BuildMipChain` on a 1024 × 1024 RGBA image in
-  `clang-debug`. Nine runs gave a median of 20 ms for the ten discarded levels, which held
-  1,398,100 bytes. This times mip generation alone.
-- **Effort:** Small. Share the decode in render, adjust its UI caller and check the texels.
+- **Where:** `source/engine/ui/src/DataModel.cpp:114`, `:135` and `:208` (`Resolve`, `Get`,
+  `Child`), and the supported types in `source/engine/ui/include/jettison/ui/DataModel.h:21`.
+- **Now:** Binding `std::vector<bool>` succeeds. Its indexing operation gives EnTT a proxy,
+  which the local `meta_any` owns. `Child` hands RmlUi that temporary's address under the bool
+  definition. The subsequent read has neither a live object nor a bool at that address.
+- **Better:** Refuse packed bool sequences when binding, with the field path in the error.
+  If a screen needs them, read via the owning vector and index, which can produce a bool value
+  on demand. The archive already accounts for this proxy in
+  `source/engine/serialise/src/BinaryArchive.cpp:551`.
+- **Checked:** The `binding` probe rendered `false, true, false, true` as `1 1 1 1`. EnTT
+  reported a non-bool type for the indexed element. A search for `vector<bool>` in both source
+  trees found no vector of this type bound to a data model.
+- **Effort:** Small. Binding validation, the supported-type contract and a regression test.
 
 ## Looked at and sound
 
-- The `clang-debug` build and the `ui` suite both passed through `scripts/heavy.sh` (0.27 s for the suite).
-- Reflected rows survive vector growth and a document reload, and click events still reach their bound
-  handler. Closing and reusing a document slot invalidates the old handle.
-- The suite checks masked draws, scissor state and themed vertex colours without a renderer. Its font
-  fixture distinguishes a real fallback glyph from the replacement glyph.
-- An ordinary image arrives through the worker and relays out to its intrinsic size. A failed decode
-  leaves a blank image and is reported once, including across a document reload.
+- The `clang-debug` build and `ui` suite passed through `scripts/heavy.sh` with CTest at `-j 24`
+  (0.33 seconds). The probes used the debug libraries without a window.
+- Clipboard callbacks, shared-atlas UVs, language rollback, per-language plural fallback and
+  top-level-only image decode are in place. The suite covers the clipboard and shared atlas,
+  and retries a language change after restoring a document with no head.
+- The screen tests cover slot reuse, independent models, idle and animated screens, and the same
+  decorator and shadow on two screens and the frame. Manifest's cabin binds a screen model to
+  presentation-owned readings. The ground sample and Manifest bind their UI actions as model events.
