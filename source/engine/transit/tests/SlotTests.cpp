@@ -345,3 +345,33 @@ TEST_CASE("Slot: a bay's solid kerb sends its holder nowhere, and a slot of no s
 	                            "holds {} {}", entt::to_integral(parked), entt::to_integral(bay))});
 	CHECK(Transit::Free(registry.get<Transit::Slot>(booth)));
 }
+
+
+TEST_CASE("Slot: a waiter that goes while another is offered the slot is passed over")
+{
+	entt::registry registry;
+	const entt::entity slot = registry.create();
+	registry.emplace<Transit::Slot>(slot);
+	const entt::entity first = registry.create();
+	const entt::entity second = registry.create();
+	const entt::entity third = registry.create();
+	for (const entt::entity car : {first, second, third})
+		Transit::Wait<Transit::Slot, Transit::Claim>(registry, slot, car);
+
+	std::vector<entt::entity> offered;
+	Transit::Serve<Transit::Slot, Transit::Claim>(
+	    registry, slot,
+	    [&](entt::entity car)
+	    {
+		    REQUIRE(offered.size() < 3);
+		    offered.push_back(car);
+		    if (car == first)
+			    registry.destroy(second);
+		    else if (car == third)
+			    Transit::Hold<Transit::Slot, Transit::Claim>(registry, slot, car, 10);
+	    });
+	CHECK(offered == std::vector<entt::entity>{first, third});
+	CHECK(registry.get<Transit::Slot>(slot).holder == third);
+	CHECK(registry.get<Transit::Slot>(slot).queue.empty());
+	CHECK_FALSE(registry.all_of<Transit::Claim>(first));
+}

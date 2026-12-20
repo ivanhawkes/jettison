@@ -11,7 +11,7 @@ offers four parts, each usable on its own:
 | [Passage](glossary.md#passage) | An entity taken out of physics and moved along a way the game gives, then put back at rest | `transit/Passage.h`, `transit/Path.h` |
 | [Portal](glossary.md#portal) | An entity out of its frame for a set time, then out at a named exit in any frame | `transit/Portal.h` |
 | [Slot](glossary.md#slot) | Something one entity holds at a time, with others queued first come first | `transit/Slot.h` |
-| [Link](glossary.md#link) | Two places joined while the world runs, saved with it, and the routes over them | `transit/Link.h` |
+| [Link](glossary.md#link) | Two places joined while the world runs, saved with it | `transit/Link.h` |
 
 A [motion profile](glossary.md#motion-profile) (`transit/Profile.h`) says how fast a passage
 covers its way; alone, it prices a journey or shows its time.
@@ -26,8 +26,10 @@ contacts and rounding. So transit takes the entity's body out of physics, places
 [step](glossary.md#step) by a formula of the step count, and gives the body back on arrival. The
 journey is the same every run, and a save taken half-way resumes exactly.
 
-Every duration is a whole number of [fixed steps](glossary.md#fixed-step), counted from the clock's
-step, since comparing seconds would let rounding move an arrival by a step between runs.
+Every duration is a whole number of [fixed steps](glossary.md#fixed-step), since comparing seconds
+would let rounding move an arrival by a step between runs. It is counted from the step the
+traveller's place is for (`Transit::DepartureStep`): the clock's step, or the next for a trip begun
+after physics in a step, so the step physics has just run is not part of the trip.
 A passage or a portal's span rounds up to whole steps, at least one, with
 `Time::StepsFor(seconds, fixedStep, Time::StepRounding::Up, 1)`, which forgives a millionth of a
 step: 40 s at 60 Hz is 2400.0000000000005 steps in floating point, and should be 2400. A span of
@@ -148,22 +150,16 @@ exit, not its link, so joining or removing a link leaves it as it was.
 A link may end at a place of a frame defined while the world runs, or at a place added since to a
 frame of the game's start-up ([physics](physics.md#frames-and-places-defined-while-the-world-runs)).
 The game publishes the frame or the place, the link and what is put there in one command, so a save
-holds all of it or none, and a world recovered from a save and the commands after it routes over the
-same links (the suite's `Link` case publishing a frame with a place in one step).
+holds all of it or none, and a world recovered from a save and the commands after it has the same
+links (the suite's `Link` case publishing a frame with a place in one step).
 
 | Call | Does |
 | --- | --- |
 | `Join(registry, link)` | Makes the link's entity and returns it. It refuses (`std::invalid_argument`, changing nothing) an end in no frame or of no name, ends the same, seconds negative or not finite, and an end that already ends a link, so a place leads to one other |
 | `Through(registry, place)` | The link the place is an end of, as a `Hop` from it to the other end; none if it ends none |
-| `FindRoute(registry, from, to, crossing)` | The quickest `Route` (its `hops` and `seconds`), or none if no links join the two frames |
 
-`FindRoute`'s graph is the places: each link joins its ends at its seconds, and within a frame
-every place leads to every other at the game's `CrossingCost` (none without one; a place with no
-name is the frame as a whole, free to cross from or to). A link within one frame is taken where it
-is no slower than crossing. It is built from the links as the registry has them, in entity order,
-and searched by `Ai::FindPath`, so the route is computed again from the state at each call and is
-the same in every run and after a load: of two routes as quick, the one through the link joined
-first.
+The engine plans no route over links: a game's routes also cross ways that are not links, so the game
+plans them, with `Ai::FindPath` over a graph of its own.
 
 ## How it works
 
@@ -183,9 +179,9 @@ flowchart LR
 ```
 
 1. `Passages::Begin(world, entity, passage, seconds)` needs an entity with a body, a transform and
-   a frame (not `Sim::kNoFrame`, so none in a portal), not already on a passage, a way of at least
-   one point, and a carrier, if it has one, that the game's `Locate` places; otherwise it throws
-   `std::invalid_argument` and changes nothing. It sets the departure step to the clock's count and the arrival step
+   a frame (not `Sim::kNoFrame`, so none in a portal), not on rails, which would draw it back as it
+   arrived, not already on a passage, a way of at least one point, and a carrier, if it has one, that the game's `Locate` places; otherwise it throws
+   `std::invalid_argument` and changes nothing. It sets the departure step (`DepartureStep`) and the arrival step
    that many steps later, and takes the body out (`TakeOut`).
 2. `TakeOut` removes the body, velocity and local frame, and returns the body to keep in the
    passage. It also gives up a steered entity's `Ai::Destination` and lets go of its flight
@@ -235,8 +231,8 @@ sequenceDiagram
 ```
 
 1. `Portals::Enter(world, entity, entrance, to, exit, seconds)` throws, changing nothing, for an
-   entity in no frame, which includes one already in a portal, one on a passage, and an exit the
-   game's `Locate` does not have. It records an `InPortal` (the frame it left, the
+   entity in no frame, which includes one already in a portal, one on rails, one on a passage, and an
+   exit the game's `Locate` does not have. It records an `InPortal` (the frame it left, the
    entrance, the frame and exit it comes out of, the arrival step) and calls `Depart`, which puts
    the entity in no frame and gives up its destination.
 2. Nothing in a portal changes until the arrival step, so the system is quiet until then
@@ -261,7 +257,7 @@ A game's slot system usually runs these, in this order, each step:
 | `DropGone<Slot>(registry, slots)` | Removes holders and waiting entities that no longer exist; returns them |
 | `Crossed<Slot>(registry, physics, slots)` | For gated portals: `through` (each holder touching its sensor, one already inside included) and `passed` (every other body that began to touch one) |
 | `Lapse<Slot, Claim>(registry, slots, ending)` | Gives up every hold that lapses as the step ending at that count ends |
-| `Serve<Slot, Claim>(registry, slot, offer)` | Offers a slot nobody holds to its queue from the front, until one holds it or nobody waits |
+| `Serve<Slot, Claim>(registry, slot, offer)` | Offers a slot nobody holds to its queue from the front, until one holds it or nobody waits; a waiter that has gone meanwhile is passed over |
 
 The game asks with `Free`, then `Hold` (the slot at once) or `Wait` (a place at the back, which
 it returns, from 1). `GiveUp` drops a claim, freeing the slot or the place. `NextLapse<Slot>` is
@@ -289,7 +285,9 @@ parts directly: `TakeOut`, `Underway`, `Occupants`, `ClearPlace` and `BringOut` 
 `Depart`, `Arriving`, `NextArrival` and `ComeOut` for portals. Such a system runs after physics,
 and an exception there leaves the step part-way, so, as `Passages` and `Portals` do, it asks its
 game for a trip's exit or carrier as the trip begins and as a save holding it loads
-(`Sim::SimWorld::AddLoadCheck`), and refuses one the game does not have then.
+(`Sim::SimWorld::AddLoadCheck`), and refuses one the game does not have then. It counts the trip
+from `DepartureStep`, and lets a traveller on rails off them, by its own docking or vehicle rules,
+before `TakeOut` or `Depart`.
 
 **An arrival through no exit.** An entity can leave its frame with no trip of transit's (`Depart`),
 held in no frame for as long as the game's own journey takes, across saves, with no step bringing
@@ -439,14 +437,6 @@ fixture.portals.Enter(
     registry.get<Transit::Link>(hop->link).seconds);
 ```
 
-With a causeway joined later from the harbour's pier to an island, `FindRoute` from the building to
-the island takes both links, crossing the harbour between them at the game's cost:
-
-```cpp
-const std::optional<Transit::Route> route =
-    Transit::FindRoute(registry, {kBuilding, ""}, {kIsland, ""}, AcrossTheHarbour);
-```
-
 ## In Manifest
 
 Manifest's cruise is a passage on a ship's motion profile, built from the parts with its own
@@ -475,8 +465,6 @@ out where no lane ends with `ComeOut`.
   not have, or a carrier with no `Locate`.
 - A link is removed only by destroying its entity; nothing refuses removing one a trip is bound
   through, which names its exit and arrives as it would have.
-- `FindRoute` builds its graph at each call, with a crossing between every two places of a frame:
-  for the tens of places a game links, not thousands.
 - No card is open for transit.
 
 ## Decisions
@@ -494,11 +482,10 @@ The settled choices are in [decisions](decisions.md#transit).
 - `transit/Path.h`: `Steps`, `Eased`, `Facing`, `Length`, `Along`, `Split`, `SplitAlong`,
   `Drift`, `Underway`.
 - `transit/Passage.h`: `Passage`, `PassageEnded`, `Passages`, `TakeOut`, `BringOut`,
-  `GiveUpDestination`, `Occupant`, `Occupants`, `ClearPlace`.
+  `DepartureStep`, `GiveUpDestination`, `Occupant`, `Occupants`, `ClearPlace`.
 - `transit/Portal.h`: `Exit`, `InPortal`, `PortalLeft`, `Portals`, `Depart`, `Arriving`,
   `NextArrival`, `ComeOut`.
-- `transit/Link.h`: `Place`, `Link`, `Join`, `Hop`, `Through`, `CrossingCost`, `Route`,
-  `FindRoute`.
+- `transit/Link.h`: `Place`, `Link`, `Join`, `Hop`, `Through`.
 - `transit/Slot.h`: `Slot`, `Claim`, `Free`, `Hold`, `Wait`, `GiveUp`, `DropGone`,
   `Lapse`, `Serve`, `NextLapse`, `Crossings`, `Crossed`.
 - `transit/Types.h`: `RegisterTypes`, which registers every type above with Reflect, all fields

@@ -42,7 +42,8 @@ struct Exit
 
 // Sends an entity through a portal: in no frame until it comes out, and its Destination given up
 // (GiveUpDestination), since that is in the frame it leaves. It keeps its Physics::Body, whose body
-// physics removes in the step it leaves in.
+// physics removes in the step it leaves in. The game lets one on rails (Physics::OnRails) off them
+// first: physics would look for them in the frame it comes out in.
 void Depart(entt::registry &registry, entt::entity entity);
 
 // The entities that come out of a portal with the step ending at that count, in entity order: those
@@ -140,9 +141,10 @@ class Portals
 	static Portals &Attach(Sim::SimWorld &world, const Physics::PhysicsWorld &physics, Locate locate);
 
 	// Sends an entity in a frame through the entrance, to come out of the exit in that frame after
-	// that many seconds (Steps), from this step (Depart). Throws std::invalid_argument, having changed
-	// nothing, for an entity in no frame, one in a portal already among them, one on a passage, and an
-	// exit the game's Locate does not have.
+	// that many seconds (Steps), from its DepartureStep (Depart). Throws std::invalid_argument, having
+	// changed nothing, for an entity in no frame, one in a portal already among them, one on rails
+	// (Physics::OnRails), which are in the frame it leaves, one on a passage, and an exit the game's
+	// Locate does not have.
 	void Enter(
 	    Sim::SimWorld &world, entt::entity entity, std::string entrance, std::uint64_t to,
 	    std::string exit, double seconds) const;

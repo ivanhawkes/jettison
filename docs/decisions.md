@@ -231,8 +231,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A link is the world's state, on an entity** (2026-12-12, for Manifest's L09). A connection opened
   while the world runs has to be saved before it is acknowledged, restored with the world and
   replayed with it; a component on an entity of its own is all of that with no service or load
-  order of its own, and destroying the entity removes it. Routes are found again from the links at
-  each call rather than kept, so nothing cached can disagree with a load.
+  order of its own, and destroying the entity removes it. The engine plans no route over links: its
+  planner had no caller, since a game's routes also cross ways that are not links, and was removed
+  2026-12-20.
   [Transit](transit.md#links)
 
 ## Docks

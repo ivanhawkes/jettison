@@ -61,56 +61,38 @@ struct Fixture
 		world.RegisterComponent<Transit::Link>();
 	}
 };
-
-
-// Crossing the harbour, from any place to another, takes 5 s.
-double AcrossTheHarbour(std::uint64_t /*frame*/, std::string_view /*from*/, std::string_view /*to*/)
-{
-	return 5.0;
-}
 } // namespace
 
 
-TEST_CASE("Link: joined while the world runs, saved with it, and routed over the same after a load")
+TEST_CASE("Link: joined while the world runs, saved with it, and gone with its entity")
 {
 	Fixture fixture;
 	entt::registry &registry = fixture.world.Registry();
-	const Transit::Place building{kBuilding, ""};
-	const Transit::Place island{kIsland, ""};
-	CHECK_FALSE(Transit::FindRoute(registry, building, island));
+	CHECK_FALSE(Transit::Through(registry, kStreet));
 	fixture.world.Step();
-
 	const entt::entity ferry = Transit::Join(registry, {kStreet, kSlipway, 30.0});
 	fixture.world.Step();
-	CHECK_FALSE(Transit::FindRoute(registry, building, island));
 	const entt::entity causeway = Transit::Join(registry, {kPier, kJetty, 60.0});
 	fixture.world.Step();
-
-	const std::optional<Transit::Route> route =
-	    Transit::FindRoute(registry, building, island, AcrossTheHarbour);
-	REQUIRE(route);
-	CHECK(route->seconds == 95.0);
-	REQUIRE(route->hops.size() == 2);
-	CHECK(route->hops[0] == Transit::Hop{ferry, kStreet, kSlipway});
-	CHECK(route->hops[1] == Transit::Hop{causeway, kPier, kJetty});
-
-	// Back, each link entered at its other end; with no crossing cost, the harbour is crossed free.
-	const std::optional<Transit::Route> back = Transit::FindRoute(registry, island, building);
-	REQUIRE(back);
-	CHECK(back->seconds == 90.0);
-	REQUIRE(back->hops.size() == 2);
-	CHECK(back->hops[0] == Transit::Hop{causeway, kJetty, kPier});
-	CHECK(back->hops[1] == Transit::Hop{ferry, kSlipway, kStreet});
 
 	Fixture loaded;
 	loaded.world.Load(fixture.world.Save());
 	CHECK(loaded.world.StateHash() == fixture.world.StateHash());
-	CHECK(Transit::FindRoute(loaded.world.Registry(), building, island, AcrossTheHarbour) == route);
 
-	// A link goes with its entity.
+	// Each entered at either end.
+	for (const Fixture *each : {&fixture, &loaded})
+	{
+		const entt::registry &links = each->world.Registry();
+		CHECK(Transit::Through(links, kStreet) == Transit::Hop{ferry, kStreet, kSlipway});
+		CHECK(Transit::Through(links, kSlipway) == Transit::Hop{ferry, kSlipway, kStreet});
+		CHECK(Transit::Through(links, kPier) == Transit::Hop{causeway, kPier, kJetty});
+		CHECK(Transit::Through(links, kJetty) == Transit::Hop{causeway, kJetty, kPier});
+		CHECK(links.get<Transit::Link>(causeway).seconds == 60.0);
+	}
+
 	loaded.world.Registry().destroy(causeway);
-	CHECK_FALSE(Transit::FindRoute(loaded.world.Registry(), building, island));
-	CHECK(Transit::FindRoute(loaded.world.Registry(), building, {kHarbour, ""}));
+	CHECK_FALSE(Transit::Through(loaded.world.Registry(), kPier));
+	CHECK(Transit::Through(loaded.world.Registry(), kStreet));
 }
 
 
@@ -162,42 +144,6 @@ TEST_CASE("Link: Join refuses what is not a link, and an end another link has, c
 	CHECK_THROWS_AS(Transit::Join(registry, {kJetty, kSlipway, 1.0}), std::invalid_argument);
 	CHECK(registry.view<Transit::Link>().size() == 1);
 	CHECK_FALSE(Transit::Through(registry, kJetty));
-
-	CHECK_THROWS_AS(Transit::FindRoute(registry, {Sim::kNoFrame, ""}, kStreet), std::invalid_argument);
-	const auto backward = [](std::uint64_t, std::string_view, std::string_view) { return -1.0; };
-	CHECK_THROWS_AS(Transit::FindRoute(registry, kStreet, kPier, backward), std::invalid_argument);
-}
-
-
-TEST_CASE(
-    "Link: of routes as quick, the first link joined's; one in a frame when not slower than crossing")
-{
-	Fixture fixture;
-	entt::registry &registry = fixture.world.Registry();
-	const Transit::Place door{kBuilding, "door"};
-	const entt::entity first = Transit::Join(registry, {kStreet, kSlipway, 30.0});
-	Transit::Join(registry, {door, kPier, 30.0});
-	const std::optional<Transit::Route> route =
-	    Transit::FindRoute(registry, {kBuilding, ""}, {kHarbour, ""});
-	REQUIRE(route);
-	REQUIRE(route->hops.size() == 1);
-	CHECK(route->hops[0].link == first);
-
-	// From the boathouse to the quay, 5 s by a link, against crossing the harbour.
-	const Transit::Place quay{kHarbour, "quay"};
-	const entt::entity along = Transit::Join(registry, {{kHarbour, "boathouse"}, quay, 5.0});
-	const std::optional<Transit::Route> linked =
-	    Transit::FindRoute(registry, {kHarbour, "boathouse"}, quay, AcrossTheHarbour);
-	REQUIRE(linked);
-	REQUIRE(linked->hops.size() == 1);
-	CHECK(linked->hops[0].link == along);
-	CHECK(linked->seconds == 5.0);
-	const auto quick = [](std::uint64_t, std::string_view, std::string_view) { return 1.0; };
-	const std::optional<Transit::Route> crossed =
-	    Transit::FindRoute(registry, {kHarbour, "boathouse"}, quay, quick);
-	REQUIRE(crossed);
-	CHECK(crossed->hops.empty());
-	CHECK(crossed->seconds == 1.0);
 }
 
 
@@ -348,22 +294,23 @@ TEST_CASE("Link: a frame and its place published in one step, and a place added 
 	CHECK(session.physics.RailsPlace(kReef, {Mooring(1)}, 0.0).position.z == 30.0);
 	CHECK(session.physics.RailsPlace(kHarbour, {Mooring(1)}, 0.0).position.z == 30.0);
 	CHECK(session.physics.HasFrame(kHarbour));
-	const std::optional<Transit::Route> route =
-	    Transit::FindRoute(registry, {kBuilding, ""}, {kReef, ""}, AcrossTheHarbour);
-	REQUIRE(route);
-	CHECK(route->seconds == 125.0);
-	REQUIRE(route->hops.size() == 2);
-	CHECK(route->hops[0].to == Transit::Place{kHarbour, Mooring(1)});
-	CHECK(route->hops[1].to == Transit::Place{kReef, Mooring(1)});
+	const Transit::Place atHarbour{kHarbour, Mooring(1)};
+	const Transit::Place atReef{kReef, Mooring(1)};
+	const std::optional<Transit::Hop> toHarbour = Transit::Through(registry, kDoor);
+	const std::optional<Transit::Hop> toReef = Transit::Through(registry, kPier);
+	REQUIRE(toHarbour);
+	REQUIRE(toReef);
+	CHECK(toHarbour->to == atHarbour);
+	CHECK(toReef->to == atReef);
 
 	// The save between the two holds the first whole and none of the second.
 	Published recovered;
 	recovered.world.Load(published);
 	CHECK(recovered.physics.HasFrame(kReef));
 	CHECK(recovered.physics.BodyCount(kReef) == 1);
-	CHECK(Transit::Through(recovered.world.Registry(), {kReef, Mooring(1)}));
+	CHECK(Transit::Through(recovered.world.Registry(), atReef));
 	CHECK_THROWS_AS(recovered.physics.RailsPlace(kHarbour, {Mooring(1)}, 0.0), std::invalid_argument);
-	CHECK_FALSE(Transit::Through(recovered.world.Registry(), {kHarbour, Mooring(1)}));
+	CHECK_FALSE(Transit::Through(recovered.world.Registry(), atHarbour));
 
 	// From there, and from the start, the commands after give the same state.
 	const std::vector<Sim::AppliedCommand> &recorded = session.world.Recorded();
@@ -375,7 +322,6 @@ TEST_CASE("Link: a frame and its place published in one step, and a place added 
 	replayed.world.Load(start);
 	replayed.Replay(recorded, 60);
 	CHECK(replayed.world.StateHash() == session.world.StateHash());
-	CHECK(
-	    Transit::FindRoute(replayed.world.Registry(), {kBuilding, ""}, {kReef, ""}, AcrossTheHarbour) ==
-	    route);
+	CHECK(Transit::Through(replayed.world.Registry(), kDoor) == toHarbour);
+	CHECK(Transit::Through(replayed.world.Registry(), kPier) == toReef);
 }

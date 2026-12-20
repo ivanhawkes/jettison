@@ -137,13 +137,18 @@ std::vector<Claimant> Lapse(
 }
 
 // Offers a slot none holds to its queue from the front, until one holds it or none waits: each
-// entity offered leaves the queue, and offer(entity) gives it the slot (Hold) or turns it away.
+// entity offered leaves the queue, and offer(entity) gives it the slot (Hold) or turns it away. One
+// that no longer exists, gone while another was offered it, is passed over.
 template <typename Kept, typename Held, typename Offer>
 void Serve(entt::registry &registry, entt::entity slot, Offer &&offer)
 {
 	while (registry.get<Kept>(slot).holder == entt::null && !registry.get<Kept>(slot).queue.empty())
 	{
-		const entt::entity entity = registry.get<Kept>(slot).queue.front();
+		std::vector<entt::entity> &queue = registry.get<Kept>(slot).queue;
+		const entt::entity entity = queue.front();
+		queue.erase(queue.begin());
+		if (!registry.valid(entity))
+			continue;
 		GiveUp<Kept, Held>(registry, entity);
 		offer(entity);
 	}

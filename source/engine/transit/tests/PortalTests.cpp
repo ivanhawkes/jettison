@@ -292,3 +292,63 @@ TEST_CASE(
 	loaded.world.Step();
 	CHECK(loaded.physics.BodyCount(kHarbour) == 2);
 }
+
+
+TEST_CASE("Portal: a traveller on rails is refused, changing nothing")
+{
+	Fixture fixture;
+	entt::registry &registry = fixture.world.Registry();
+	const entt::entity car = TransitTests::Car(registry, kHarbour, {}, Physics::BodyKind::Kinematic);
+	registry.emplace<Physics::OnRails>(car, "ferry");
+	fixture.world.Step();
+	const std::vector<std::byte> before = fixture.world.Save();
+	CHECK_THROWS_AS(
+	    fixture.portals.Enter(fixture.world, car, "gangway", kBuilding, "roof", 1.0),
+	    std::invalid_argument);
+	CHECK(fixture.world.Save() == before);
+}
+
+
+TEST_CASE("Portal: one entered after physics counts from the step's end, whichever system enters it")
+{
+	for (const bool before : {true, false})
+	{
+		CAPTURE(before);
+		Sim::SimWorld world{kStep, 7};
+		Physics::PhysicsWorld &physics = TransitTests::Setup(world);
+		Transit::Portals *pPortals = nullptr;
+		const entt::entity car =
+		    TransitTests::Car(world.Registry(), kBuilding, {}, Physics::BodyKind::Dynamic);
+		const auto gate = [&]
+		{
+			world.RegisterSystem(
+			    {"gate",
+			     Ecs::TickPhase::Simulation,
+			     Ecs::Access::Of<Physics::Body>().Writing<Transit::InPortal, Sim::InFrame>(),
+			     {std::string{Physics::PhysicsWorld::kSystemName}},
+			     [&](entt::registry & /*registry*/, double /*fixedStep*/)
+			     {
+				     if (world.Clock().Step() == 1)
+					     pPortals->Enter(world, car, "lobby", kBuilding, "roof", 0.0);
+			     }});
+		};
+		if (before)
+			gate();
+		pPortals = &Transit::Portals::Attach(
+		    world, physics,
+		    [](std::uint64_t /*frame*/, std::string_view /*exit*/, double /*time*/) -> Transit::Exit
+		    { return {{kRoof, Transit::Facing({1.0, 0.0, 0.0})}, "", kDoorDepth}; });
+		if (!before)
+			gate();
+
+		world.Step();
+		world.Step();
+		REQUIRE(world.Registry().all_of<Transit::InPortal>(car));
+		CHECK(world.Registry().get<Transit::InPortal>(car).arrivalStep == 3);
+		world.Step();
+		CHECK_FALSE(world.Registry().all_of<Transit::InPortal>(car));
+
+		// Physics has seen it gone, and makes its body where it came out in the step after.
+		CHECK(physics.BodyCount(kBuilding) == 0);
+	}
+}

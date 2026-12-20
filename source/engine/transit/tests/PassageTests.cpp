@@ -322,3 +322,68 @@ TEST_CASE(
 	const glm::dvec3 out = Transit::ClearPlace(deck, kBuilding, place, 0.5, 1.0);
 	CHECK(glm::distance(out, place.position + right * 1'000'002.0) < 1.0e-6);
 }
+
+
+TEST_CASE("Passage: a traveller on rails is refused, changing nothing")
+{
+	Fixture fixture;
+	entt::registry &registry = fixture.world.Registry();
+	const entt::entity car = fixture.Car(kHarbour, {}, Physics::BodyKind::Kinematic);
+	registry.emplace<Physics::OnRails>(car, "ferry");
+	fixture.world.Step();
+	const std::vector<std::byte> before = fixture.world.Save();
+	CHECK_THROWS_AS(
+	    fixture.passages.Begin(
+	        fixture.world, car, Fixture::Way({{0.0, 0.0, 0.0}, {50.0, 0.0, 0.0}}), 1.0),
+	    std::invalid_argument);
+	CHECK(fixture.world.Save() == before);
+
+	// Off them, it goes.
+	registry.remove<Physics::OnRails>(car);
+	fixture.passages.Begin(fixture.world, car, Fixture::Way({{0.0, 0.0, 0.0}, {50.0, 0.0, 0.0}}), 1.0);
+	CHECK(registry.all_of<Transit::Passage>(car));
+}
+
+
+TEST_CASE("Passage: one begun after physics counts from the step's end, whichever system begins it")
+{
+	for (const bool before : {true, false})
+	{
+		CAPTURE(before);
+		Sim::SimWorld world{kStep, 7};
+		Physics::PhysicsWorld &physics = TransitTests::Setup(world);
+		Transit::Passages *pPassages = nullptr;
+		const entt::entity car =
+		    TransitTests::Car(world.Registry(), kBuilding, {}, Physics::BodyKind::Dynamic);
+		const auto platform = [&]
+		{
+			world.RegisterSystem(
+			    {"platform",
+			     Ecs::TickPhase::Simulation,
+			     Ecs::Access::Of<Sim::InFrame>()
+			         .Writing<
+			             Transit::Passage, Physics::Body, Physics::LocalFrame, Physics::Velocity>(),
+			     {std::string{Physics::PhysicsWorld::kSystemName}},
+			     [&](entt::registry & /*registry*/, double /*fixedStep*/)
+			     {
+				     if (world.Clock().Step() == 1)
+					     pPassages->Begin(
+					         world, car, Fixture::Way({{0.0, 0.0, 0.0}, {50.0, 0.0, 0.0}}), 0.0);
+			     }});
+		};
+		if (before)
+			platform();
+		pPassages = &Transit::Passages::Attach(world, physics, {});
+		if (!before)
+			platform();
+
+		world.Step();
+		world.Step();
+		REQUIRE(world.Registry().all_of<Transit::Passage>(car));
+		CHECK(world.Registry().get<Transit::Passage>(car).departureStep == 2);
+		CHECK(world.Registry().get<Transit::Passage>(car).arrivalStep == 3);
+		world.Step();
+		CHECK_FALSE(world.Registry().all_of<Transit::Passage>(car));
+		CHECK(physics.BodyCount(kBuilding) == 0);
+	}
+}

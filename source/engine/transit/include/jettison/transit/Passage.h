@@ -44,6 +44,11 @@ void GiveUpDestination(entt::registry &registry, entt::entity entity);
 // has back on arrival (BringOut).
 Physics::Body TakeOut(entt::registry &registry, entt::entity entity);
 
+// The step count a trip that sets out now is counted from: that of the time its entity's place is for
+// (Physics::PhysicsWorld::PlacedAt), so a step on from the clock's for one begun after physics in a
+// step, which would otherwise count the step physics has run and could end in the one it began in.
+std::uint64_t DepartureStep(const Sim::SimWorld &world, const Physics::PhysicsWorld &physics);
+
 // Brings an entity out of a passage: at the place, with its body back, which physics makes in the
 // next step, at rest in the local frame, and its Physics::FlightControls taken against nothing.
 void BringOut(
@@ -142,10 +147,11 @@ class Passages
 	    Sim::SimWorld &world, const Physics::PhysicsWorld &physics, Locate locate = {});
 
 	// Sends an entity with a Physics::Body, a Sim::Transform and a frame (Sim::InFrame, not
-	// Sim::kNoFrame, so none in a portal) on a passage taking that many seconds (Steps), from this
-	// step: its Body taken out (TakeOut), its departure and arrival steps set. Throws
-	// std::invalid_argument, having changed nothing, for an entity without them, one already on a
-	// passage, a way with no point, and a carrier the game's Locate does not have.
+	// Sim::kNoFrame, so none in a portal) on a passage taking that many seconds (Steps), from its
+	// DepartureStep: its Body taken out (TakeOut), its departure and arrival steps set. Throws
+	// std::invalid_argument, having changed nothing, for an entity without them, one on rails
+	// (Physics::OnRails), which would draw it back as it arrived, one already on a passage, a way with
+	// no point, and a carrier the game's Locate does not have.
 	void Begin(Sim::SimWorld &world, entt::entity entity, Passage passage, double seconds) const;
 
   private:

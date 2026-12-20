@@ -378,7 +378,7 @@ key. See [Files, packs and mods](files-and-mods.md).
 
 Two named places joined both ways while the world runs (`Transit::Link`): a ferry route opened
 mid-game, a bridge, a pair of teleporters a player sets down. A link is an entity, so it is saved,
-hashed and replayed with the world, and the routes over the links are found again from them. See
+hashed and replayed with the world. See
 [Transit](transit.md#links).
 
 ### Local frame

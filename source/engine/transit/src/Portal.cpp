@@ -110,16 +110,19 @@ void Portals::Enter(
 	if (registry.all_of<Passage>(entity))
 		throw std::invalid_argument{std::format(
 		    "Transit: {} cannot go through '{}': it is on a passage", Sim::Describe(entity), entrance)};
+	if (registry.all_of<Physics::OnRails>(entity))
+		throw std::invalid_argument{std::format(
+		    "Transit: {} cannot go through '{}': it is on rails", Sim::Describe(entity), entrance)};
 	const std::optional<std::uint64_t> steps =
 	    Time::StepsFor(seconds, world.FixedStep(), Time::StepRounding::Up, 1);
 	if (!steps)
 		throw std::invalid_argument{std::format(
 		    "Transit: {} cannot go through '{}' for {} s, not a count of steps a run has",
 		    Sim::Describe(entity), entrance, seconds)};
-	if (std::optional<std::string> missing = Missing(entity, to, exit, world.Clock().Now()))
+	const std::uint64_t departure = DepartureStep(world, m_physics);
+	if (std::optional<std::string> missing = Missing(entity, to, exit, world.Clock().TimeAt(departure)))
 		throw std::invalid_argument{*missing};
-	const InPortal portal{
-	    inFrame->frame, std::move(entrance), to, std::move(exit), world.Clock().Step() + *steps};
+	const InPortal portal{inFrame->frame, std::move(entrance), to, std::move(exit), departure + *steps};
 	registry.emplace<InPortal>(entity, portal);
 	Depart(registry, entity);
 }

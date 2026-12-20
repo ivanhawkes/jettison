@@ -41,6 +41,13 @@ Physics::Body TakeOut(entt::registry &registry, entt::entity entity)
 }
 
 
+std::uint64_t DepartureStep(const Sim::SimWorld &world, const Physics::PhysicsWorld &physics)
+{
+	const double now = world.Clock().Now();
+	return world.Clock().Step() + (physics.PlacedAt().value_or(now) > now ? 1 : 0);
+}
+
+
 void BringOut(
     entt::registry &registry, entt::entity entity, const Sim::Transform &place,
     const Physics::Body &body, std::string frame)
@@ -161,10 +168,10 @@ void Passages::Begin(Sim::SimWorld &world, entt::entity entity, Passage passage,
 	if (!registry.valid(entity) ||
 	    !registry.all_of<Physics::Body, Sim::Transform, Sim::InFrame>(entity) ||
 	    registry.get<const Sim::InFrame>(entity).frame == Sim::kNoFrame ||
-	    registry.all_of<Passage>(entity) || passage.path.empty())
+	    registry.any_of<Passage, Physics::OnRails>(entity) || passage.path.empty())
 		throw std::invalid_argument{std::format(
-		    "Transit: {} cannot set out: it needs a body, a place and a frame, no passage "
-		    "already, and a way with a point",
+		    "Transit: {} cannot set out: it needs a body, a place and a frame, no rails and no "
+		    "passage already, and a way with a point",
 		    Sim::Describe(entity))};
 	const std::optional<std::uint64_t> steps =
 	    Time::StepsFor(seconds, world.FixedStep(), Time::StepRounding::Up, 1);
@@ -172,10 +179,12 @@ void Passages::Begin(Sim::SimWorld &world, entt::entity entity, Passage passage,
 		throw std::invalid_argument{std::format(
 		    "Transit: {} cannot set out on a passage of {} s, not a count of steps a run has",
 		    Sim::Describe(entity), seconds)};
+	const std::uint64_t departure = DepartureStep(world, m_physics);
 	if (std::optional<std::string> missing = Missing(
-	        entity, registry.get<const Sim::InFrame>(entity).frame, passage, world.Clock().Now()))
+	        entity, registry.get<const Sim::InFrame>(entity).frame, passage,
+	        world.Clock().TimeAt(departure)))
 		throw std::invalid_argument{*missing};
-	passage.departureStep = world.Clock().Step();
+	passage.departureStep = departure;
 	passage.arrivalStep = passage.departureStep + *steps;
 	passage.body = TakeOut(registry, entity);
 	registry.emplace<Passage>(entity, std::move(passage));

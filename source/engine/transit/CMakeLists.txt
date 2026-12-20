@@ -3,7 +3,7 @@
 # entity out of physics along a way and bring it out clear of what is there; portals, which take an
 # entity out of its frame for a set time and bring it out at an exit in any frame; slots, which
 # one entity holds at a time with others waiting, a gated portal's among them; and links, which join
-# two places while the world runs, and the routes over them.
+# two places while the world runs.
 jettison_add_module(transit
 	DETERMINISTIC
 	LABELS fingerprint
