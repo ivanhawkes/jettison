@@ -469,8 +469,9 @@ class Docks
 	    std::string_view feature = {}) const;
 
 	// A vehicle put on a berth and clamped there, docked, as a game parks one at its start: a dynamic
-	// body with a Vehicle that fits the berth, in the platform's frame. Throws std::invalid_argument
-	// for a berth that is not free, a display berth among them, or a vehicle that cannot be put on it.
+	// body with handling and controls, for it to leave by, and a Vehicle that fits the berth, in the
+	// platform's frame and local frame. Throws std::invalid_argument, changing nothing, for a berth
+	// that is not free, a display berth among them, or a vehicle that cannot be put on it.
 	void Park(Sim::SimWorld &world, entt::entity vehicle, entt::entity berth);
 
 	// Replaces the game's rules for who docks; a request or a queue served after it follows them.

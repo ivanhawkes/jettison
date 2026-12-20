@@ -62,7 +62,7 @@ constexpr float kLandingSpeed = 0.2f;
 
 // A covered berth's way in (docs/docks.md, "A covered berth"): how far up its headroom the point over
 // it is, how near that point counts as reached, and how far beyond the platform's sphere, as a share
-// of its diameter, its ways out from under the cover reach.
+// of its diameter, its ways out from under the cover reach past the vehicle's own room.
 constexpr double kCoveredShare = 0.5;
 constexpr float kCoveredRadius = 2.0f;
 
@@ -93,6 +93,31 @@ bool IsPlatform(const entt::registry &registry, entt::entity platform)
 }
 
 
+// Whether the vehicle is a body its thrusters fly, as one lifted or flown off a berth has to be.
+bool CanFly(const entt::registry &registry, entt::entity vehicle)
+{
+	const auto *body = registry.try_get<Physics::Body>(vehicle);
+	return body && body->kind == Physics::BodyKind::Dynamic &&
+	       registry.all_of<Physics::Handling, Physics::FlightControls, Sim::Transform>(vehicle);
+}
+
+
+// The clearance the vehicle is steered with, or would be, given steering.
+double ClearanceOf(const entt::registry &registry, entt::entity vehicle)
+{
+	const auto *steered = registry.try_get<Ai::Steered>(vehicle);
+	return steered ? steered->clearance : Ai::Steered{}.clearance;
+}
+
+
+// How near the point it leaves to a vehicle flown out has to come: never so far short of it that it is
+// not yet outside the platform's sphere, which is nearer to a vehicle steered close.
+float LeavingRadius(const entt::registry &registry, entt::entity vehicle)
+{
+	return std::min(kAboveRadius, static_cast<float>(ClearanceOf(registry, vehicle) + kAboveMargin));
+}
+
+
 // Whether the platform is there and the vehicle in its frame and its local frame: what a vehicle's
 // business with a platform is kept for.
 bool Beside(const entt::registry &registry, entt::entity vehicle, entt::entity platform)
@@ -103,13 +128,14 @@ bool Beside(const entt::registry &registry, entt::entity vehicle, entt::entity p
 }
 
 
-// The destination the docks fly the vehicle by: one by its berth. One the game or a pilot gives it
-// instead, by anything else, takes the vehicle from them, and they leave it alone.
+// The destination the docks fly the vehicle by: one by its berth that no command gave it. One a command
+// gives it instead, or the game by anything else, takes the vehicle from them, and they leave it alone.
 const Ai::Destination *DocksDestination(
     const entt::registry &registry, entt::entity vehicle, const Docking &docking)
 {
 	const auto *destination = registry.try_get<Ai::Destination>(vehicle);
-	return destination && docking.berth != entt::null && destination->entity == docking.berth
+	return destination && !destination->commanded && docking.berth != entt::null &&
+	               destination->entity == docking.berth
 	           ? destination
 	           : nullptr;
 }
@@ -347,12 +373,11 @@ void Docks::Park(Sim::SimWorld &world, entt::entity vehicle, entt::entity berthE
 		    "Dock: a vehicle is parked on a free berth that is not for display"};
 	const VehicleDefinition *definition =
 	    registry.valid(vehicle) ? VehicleOf(registry, vehicle) : nullptr;
-	const auto *body = definition ? registry.try_get<Physics::Body>(vehicle) : nullptr;
-	if (!body || body->kind != Physics::BodyKind::Dynamic || berth->display ||
-	    !Fits(*definition, berth->berthClass) ||
-	    Sim::FrameOf(registry, vehicle) != Sim::FrameOf(registry, berth->platform))
+	if (!definition || !CanFly(registry, vehicle) || !Fits(*definition, berth->berthClass) ||
+	    !Beside(registry, vehicle, berth->platform))
 		throw std::invalid_argument{
-		    "Dock: a vehicle parked is a dynamic body of a kind that fits the berth, in its frame"};
+		    "Dock: a vehicle parked is a dynamic body with handling and controls, of a kind that fits "
+		    "the berth, in its frame and local frame"};
 	registry.remove<LetGo>(vehicle);
 	registry.emplace_or_replace<Docking>(
 	    vehicle, Docking{berth->platform, berthEntity, Stage::Docked, false});
@@ -389,10 +414,7 @@ void Docks::Request(Sim::SimWorld &world, const RequestBerth &command)
 	const VehicleDefinition *definition = VehicleOf(registry, vehicle);
 	if (!definition)
 		return refuse(Reason::NoVehicle);
-	const auto *body = registry.try_get<Physics::Body>(vehicle);
-	if (!body || body->kind != Physics::BodyKind::Dynamic ||
-	    !registry.all_of<Physics::Handling, Physics::FlightControls, Physics::Velocity, Sim::Transform>(
-	        vehicle))
+	if (!CanFly(registry, vehicle) || !registry.all_of<Physics::Velocity>(vehicle))
 		return refuse(Reason::CannotFly);
 	if (Sim::FrameOf(registry, vehicle) != Sim::FrameOf(registry, platformEntity))
 		return refuse(Reason::OtherFrame, {Sim::ReasonArgument::Entity(platformEntity)});
@@ -702,15 +724,16 @@ void Docks::Step(Sim::SimWorld &world)
 					GiveUp(world, vehicle, false);
 					break;
 				}
-				if (!docking.fly)
+				if (steered)
 				{
-					// Lifted again each step, as a SetFlightControls between would leave it.
-					if (!Lift(world, vehicle, time))
+					if (destination ? destination->arrived : Cleared(registry, vehicle))
 						GiveUp(world, vehicle, true);
 				}
-				else if (!steered)
+				else if (docking.fly)
 					FlyUp(world, vehicle);
-				else if (destination ? destination->arrived : Cleared(registry, vehicle))
+
+				// Lifted again each step, as a SetFlightControls between would leave it.
+				else if (!Lift(world, vehicle, time))
 					GiveUp(world, vehicle, true);
 				break;
 			}
@@ -806,6 +829,13 @@ entt::entity Docks::FreeBerthFor(
 void Docks::Serve(Sim::SimWorld &world, entt::entity platformEntity)
 {
 	entt::registry &registry = world.Registry();
+
+	// Ranked only once there is a berth to give: a long queue waits most steps for none.
+	const Platform &platform = registry.get<Platform>(platformEntity);
+	if (std::ranges::none_of(
+	        platform.queue, [&](entt::entity vehicle)
+	        { return FreeBerthFor(registry, platform, vehicle) != entt::null; }))
+		return;
 	for (const entt::entity vehicle : Ranked(world, platformEntity))
 	{
 		const entt::entity berth =
@@ -885,7 +915,8 @@ void Docks::GiveUp(Sim::SimWorld &world, entt::entity vehicle, bool announce)
 	}
 	if (DocksDestination(registry, vehicle, docking))
 		Ai::StopSteering(registry, vehicle);
-	else if (docking.stage == Stage::Leaving && !docking.fly)
+	else if (
+	    docking.stage == Stage::Leaving && !docking.fly && !registry.all_of<Ai::Destination>(vehicle))
 		Ai::LetGo(registry, vehicle);
 	registry.remove<Docking>(vehicle);
 	if (announce)
@@ -1008,7 +1039,7 @@ void Docks::FlyUp(Sim::SimWorld &world, entt::entity vehicle)
 		destination.byShape = true;
 		destination.speed = kCoveredSpeed;
 		destination.passRadius = kCoveredPass;
-		destination.arrivalRadius = kAboveRadius;
+		destination.arrivalRadius = LeavingRadius(registry, vehicle);
 		destination.arrivalSpeed = kAboveSpeed;
 		const glm::dquat inverse = glm::conjugate(berthAt.orientation);
 		destination.waypoints.emplace_back(0.0, *covered, 0.0);
@@ -1036,7 +1067,7 @@ void Docks::FlyUp(Sim::SimWorld &world, entt::entity vehicle)
 	destination.byShape = true;
 	destination.face = true;
 	destination.speed = kLiftSpeed;
-	destination.arrivalRadius = kAboveRadius;
+	destination.arrivalRadius = LeavingRadius(registry, vehicle);
 	destination.arrivalSpeed = kAboveSpeed;
 	registry.emplace_or_replace<Ai::Destination>(vehicle, std::move(destination));
 }
@@ -1113,7 +1144,10 @@ void Docks::Unclamp(Sim::SimWorld &world, entt::entity vehicle)
 
 	// Given up by the step if it is already as high as it is lifted.
 	else
+	{
+		registry.remove<Ai::Destination>(vehicle);
 		(void)Lift(world, vehicle, world.Clock().Now());
+	}
 
 	// Stalled if it comes no nearer where it leaves to (Step).
 	StartStall(world, vehicle);
@@ -1128,7 +1162,6 @@ bool Docks::Lift(Sim::SimWorld &world, entt::entity vehicle, double time) const
 		return false;
 	const Docking &docking = registry.get<Docking>(vehicle);
 	const Physics::Handling &handling = registry.get<Physics::Handling>(vehicle);
-	registry.remove<Ai::Destination>(vehicle);
 
 	// Under a cover, slowing to stop at the point over the berth, braking as steering brakes, so it
 	// does not climb on into the roof once it is let go there.
@@ -1226,7 +1259,9 @@ std::vector<glm::dvec3> Docks::WaysOut(
 {
 	const Sim::Transform &berthAt = registry.get<Sim::Transform>(registry.get<Docking>(vehicle).berth);
 	const double reach =
-	    2.0 * Radius(m_layouts.at(registry.get<Platform>(berth.platform).layout)) * kWayOutReach;
+	    2.0 * Radius(m_layouts.at(registry.get<Platform>(berth.platform).layout)) * kWayOutReach +
+	    m_physics.ShapeRadius(registry.get<Physics::Body>(vehicle).shape) +
+	    ClearanceOf(registry, vehicle) + kAboveMargin;
 	const glm::dvec3 over =
 	    berthAt.position +
 	    berthAt.orientation *
@@ -1248,9 +1283,8 @@ std::optional<Ai::Course> Docks::CourseAmong(
 	std::vector<Ai::Box> boxes;
 	for (const Box &box : Structure(m_layouts.at(registry.get<Platform>(berth.platform).layout)))
 		boxes.push_back({Sim::ToWorld(platformAt, box.centre), box.size * 0.5, platformAt.orientation});
-	const auto *steered = registry.try_get<Ai::Steered>(vehicle);
 	const double clearance = m_physics.ShapeRadius(registry.get<Physics::Body>(vehicle).shape) +
-	                         double{steered ? steered->clearance : Ai::Steered{}.clearance};
+	                         ClearanceOf(registry, vehicle);
 
 	// Resting on a deck within half its hover of its resting height: nearer than any point over a
 	// berth is, which is a hover above it or more, so a course from there leaves it level. Never
@@ -1280,10 +1314,9 @@ double Docks::AboveHeight(
     const entt::registry &registry, entt::entity vehicle, const Berth &berth) const
 {
 	const BerthLayout &place = PlaceOf(registry, berth);
-	const auto *steered = registry.try_get<Ai::Steered>(vehicle);
 	const double reach = Radius(m_layouts.at(registry.get<Platform>(berth.platform).layout)) +
 	                     m_physics.ShapeRadius(registry.get<Physics::Body>(vehicle).shape) +
-	                     double{steered ? steered->clearance : Ai::Steered{}.clearance} + kAboveMargin;
+	                     ClearanceOf(registry, vehicle) + kAboveMargin;
 
 	// Where the line out along the normal from the berth crosses that sphere: |p + n h| = reach.
 	const double along = glm::dot(place.position, place.normal);

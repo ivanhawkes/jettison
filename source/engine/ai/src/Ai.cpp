@@ -145,7 +145,8 @@ void RegisterTypes()
 		    .Field<&Destination::face>("face", Attribute::Saved)
 		    .Field<&Destination::facing>("facing", Attribute::Saved)
 		    .Field<&Destination::next>("next", Attribute::Saved)
-		    .Field<&Destination::arrived>("arrived", Attribute::Saved);
+		    .Field<&Destination::arrived>("arrived", Attribute::Saved)
+		    .Field<&Destination::commanded>("commanded", Attribute::Saved);
 		RegisterType<SetDestination>("Ai.SetDestination")
 		    .Field<&SetDestination::sender>("sender", Attribute::Saved)
 		    .Field<&SetDestination::vehicle>("vehicle", Attribute::Saved)

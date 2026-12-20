@@ -189,6 +189,10 @@ struct Destination
 	std::uint32_t next{0};
 	bool arrived{false};
 
+	// Set by SetDestination, whatever the command says: given by whoever commands the vehicle, not by a
+	// system that flies it, which tells one it set from one that replaced it.
+	bool commanded{false};
+
 	bool operator==(const Destination &) const = default;
 
 	// Its storage's chain: the current version alone until player testing (docs/decisions.md, "Formats

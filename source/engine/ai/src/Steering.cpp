@@ -444,6 +444,7 @@ Steering &Steering::Attach(
 		    Destination destination = command.destination;
 		    destination.next = 0;
 		    destination.arrived = false;
+		    destination.commanded = true;
 		    registry.emplace_or_replace<Destination>(command.vehicle, std::move(destination));
 	    });
 	world.RegisterCommand<ClearDestination>(

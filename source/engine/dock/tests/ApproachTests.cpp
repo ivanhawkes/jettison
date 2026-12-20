@@ -431,6 +431,46 @@ TEST_CASE("Docks: a ship flown in under a pier lands on its covered pad and is f
 }
 
 
+TEST_CASE("Docks: a ship steered close, flown off a small deck, holds its pad until it is clear of it")
+{
+	// A deck little larger than the shuttle on it, open above or with a pier over it, so the point it
+	// leaves to is hardly further off than the docks count as there.
+	Dock::PlatformLayout layout;
+	layout.decks = {{{0.0, 0.0, 0.0}, {8.0, 2.0, 10.0}}};
+	layout.berths = {{"shuttle", {0.0, 1.0, 0.0}}};
+	SUBCASE("open above")
+	{
+	}
+	SUBCASE("under a pier")
+	{
+		layout.decks[0].centre.y = -4.8;
+		layout.berths[0].position.y = -3.8;
+		layout.piers = {{{0.0, 4.8, 0.0}, {8.0, 2.0, 10.0}}};
+	}
+	Fixture fixture;
+	fixture.docks.DefineLayout("small", layout);
+	const entt::entity platform =
+	    fixture.docks.MakePlatform(fixture.world, DockTests::kHarbour, DockTests::kFerry, "small");
+	entt::registry &registry = fixture.world.Registry();
+	const entt::entity vehicle = fixture.Vehicle(platform, "shuttle", {0.0, 400.0, 0.0});
+	registry.emplace<Ai::Steered>(vehicle).clearance = 0.0f;
+	fixture.docks.Park(fixture.world, vehicle, fixture.BerthNumbered(platform, 1));
+	const entt::entity next = fixture.Vehicle(platform, "shuttle", {0.0, 2000.0, 0.0});
+	fixture.world.Commands().Push(Dock::RequestBerth{{}, next, platform, false});
+	fixture.world.Commands().Push(Dock::ReleaseBerth{{}, vehicle});
+	for (int step = 0; step < 60 * 120 && registry.all_of<Dock::Docking>(vehicle); ++step)
+		fixture.Step();
+	REQUIRE(fixture.Events<Dock::BerthReleased>().size() == 1);
+	CHECK(fixture.Events<Dock::DepartureStalled>().empty());
+	CHECK(fixture.NumberOf(next) == 1);
+	CHECK(
+	    glm::distance(
+	        registry.get<Sim::Transform>(vehicle).position,
+	        registry.get<Sim::Transform>(platform).position) >
+	    Dock::Radius(layout) + fixture.physics.ShapeRadius(registry.get<Physics::Body>(vehicle).shape));
+}
+
+
 TEST_CASE(
     "Docks: a long, low ship under a low roof is lifted, flown out and flown in without meeting it")
 {

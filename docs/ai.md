@@ -153,6 +153,7 @@ since bodies in two frames never meet ([Coordinate frames and units](coordinates
 | `byShape` | false | Kept clear of the entity by its shape, not its sphere (below) |
 | `face`, `facing` | false, identity | Turn to this orientation, in the entity's axes, about all three axes (rolled too, as a berth's heading needs), rather than nose-first along the velocity |
 | `next`, `arrived` | 0, false | Progress, saved with the world |
+| `commanded` | false | Set by `SetDestination`, whatever the command says: given by whoever commands the vehicle, not by a system that flies it, such as the docks |
 
 **Kept clear by shape.** A platform's sphere holds its berths, so a vehicle flown to a berth must
 fly inside it. A destination with `byShape` leaves out of the obstacles its entity and every body

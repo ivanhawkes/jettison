@@ -438,6 +438,30 @@ TEST_CASE("Docks: a game's rules refuse a vehicle with its own reason and move a
 }
 
 
+TEST_CASE("Docks: a queue no pad is free for is not ranked again each step")
+{
+	Yard yard;
+	int asked = 0;
+	yard.docks.SetControl(
+	    {.admit = {},
+	     .rank = [&asked](const Sim::SimWorld &, entt::entity, entt::entity) -> std::int64_t
+	     { return ++asked; }});
+	const entt::entity holder = yard.Waiting("destroyer");
+	yard.docks.Park(yard.world, holder, yard.BerthNumbered(yard.platform, 3));
+	for (int waiting = 0; waiting < 3; ++waiting)
+		yard.Ask(yard.Waiting("destroyer"));
+	yard.Step();
+	asked = 0;
+	yard.Run(1.0);
+	CHECK(asked == 0);
+	yard.world.Commands().Push(Dock::ReleaseBerth{{}, holder, false});
+	for (int step = 0; step < 60 * 30 && yard.Given().empty(); ++step)
+		yard.Step();
+	CHECK(yard.Given().size() == 1);
+	CHECK(asked > 0);
+}
+
+
 TEST_CASE("Docks: a reservation not landed on in time lapses, and the pad goes to the next in line")
 {
 	Yard yard;
@@ -505,6 +529,32 @@ TEST_CASE("Docks: a display pad is never given, and a ship parked holds its pad"
 	const entt::entity parked = yard.BerthOf(yard.BerthNumbered(yard.platform, 2)).vehicle;
 	CHECK(Dock::IsDocked(yard.world.Registry(), parked, yard.platform));
 	CHECK(yard.world.Registry().get<Physics::Body>(parked).kind == Physics::BodyKind::Kinematic);
+}
+
+
+TEST_CASE("Docks: a ship that could not be kept on its pad or flown off it is not parked")
+{
+	Yard yard;
+	entt::registry &registry = yard.world.Registry();
+	const entt::entity berth = yard.BerthNumbered(yard.platform, 2);
+	const entt::entity skiff = yard.Waiting("skiff");
+	registry.emplace<Dock::LetGo>(skiff, Dock::LetGo{yard.platform});
+	SUBCASE("in another local frame")
+	{
+		registry.remove<Physics::LocalFrame>(skiff);
+	}
+	SUBCASE("with no handling")
+	{
+		registry.remove<Physics::Handling>(skiff);
+	}
+	SUBCASE("with no controls")
+	{
+		registry.remove<Physics::FlightControls>(skiff);
+	}
+	CHECK_THROWS_AS(yard.docks.Park(yard.world, skiff, berth), std::invalid_argument);
+	CHECK(yard.BerthOf(berth).state == Dock::BerthState::Free);
+	CHECK_FALSE(registry.all_of<Dock::Docking>(skiff));
+	CHECK(registry.all_of<Dock::LetGo>(skiff));
 }
 
 
@@ -661,20 +711,41 @@ TEST_CASE("Docks: a pad given up is not given to a ship in the queue that has le
 
 TEST_CASE("Docks: a ship flown off its pad by another destination holds the pad until it is clear")
 {
+	// Flown out by the docks or lifted by its thrusters; and its pilot's point by the deck, or by the
+	// berth itself, as the docks' own way out is.
+	bool fly = false;
+	bool byBerth = false;
+	SUBCASE("flown out, by the deck")
+	{
+		fly = true;
+	}
+	SUBCASE("flown out, by the berth")
+	{
+		fly = true;
+		byBerth = true;
+	}
+	SUBCASE("lifted, by the deck")
+	{
+	}
+	SUBCASE("lifted, by the berth")
+	{
+		byBerth = true;
+	}
 	Yard yard;
 	entt::registry &registry = yard.world.Registry();
 	const entt::entity skiff = yard.Waiting("skiff");
 	yard.docks.Park(yard.world, skiff, yard.BerthNumbered(yard.platform, 2));
-	yard.world.Commands().Push(Dock::ReleaseBerth{{}, skiff});
+	registry.emplace<Ai::Steered>(skiff);
+	yard.world.Commands().Push(Dock::ReleaseBerth{{}, skiff, fly});
 	yard.Step();
 	REQUIRE(registry.get<Dock::Docking>(skiff).stage == Dock::Stage::Leaving);
 
-	// Its pilot's point a little over where it lay, by the deck, which it has reached at once: not the
-	// docks' way out, so the berth is not given up there.
-	const glm::dvec3 lay = registry.get<Sim::Transform>(skiff).position -
-	                       registry.get<Sim::Transform>(yard.platform).position;
+	// Its pilot's point a little over where it lay, which it has reached at once: not the docks' way
+	// out, so the berth is not given up there.
 	Ai::Destination over;
-	over.entity = yard.platform;
+	over.entity = byBerth ? yard.BerthNumbered(yard.platform, 2) : yard.platform;
+	const glm::dvec3 lay = Sim::ToLocal(
+	    registry.get<Sim::Transform>(over.entity), registry.get<Sim::Transform>(skiff).position);
 	over.byShape = true;
 	over.offset = lay + glm::dvec3{0.0, 2.0, 0.0};
 	yard.world.Commands().Push(Ai::SetDestination{{}, skiff, over});

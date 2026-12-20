@@ -10,6 +10,8 @@ up its berth on the first step of an ordinary powered departure.
 
 ### 6. [bug] [high] A powered departure can free the berth while the hull is still on it
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/dock/src/Docks.cpp:713,1011,1039,1280-1291` (`Step`, `FlyUp`, `AboveHeight`)
   and `source/engine/ai/src/Steering.cpp:763-768` (arrival).
 - **Now:** The docks give up the berth on arrival within 20 m of the exit. On a small deck with
@@ -27,6 +29,8 @@ up its berth on the first step of an ordinary powered departure.
 
 ### 7. [bug] [medium] Parking accepts vehicles that cannot stay docked or lift off
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/dock/src/Docks.cpp:341-362,392-400,601-606,1130-1150` (`Park`, `Request`,
   `Step`, `Lift`) and `source/engine/dock/include/jettison/dock/Docks.h:471-474` (parking contract).
 - **Now:** Parking checks the frame but skips the local frame and flight components. The next step
@@ -42,6 +46,8 @@ up its berth on the first step of an ordinary powered departure.
 - **Effort:** small, in parking, request validation and pad tests.
 
 ### 8. [bug] [medium] A pilot's destination can be mistaken for a dock order or erased during lift
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/dock/src/Docks.cpp:108-114,705-714,886-889,1131` (`DocksDestination`,
   `Step`, `GiveUp`, `Lift`) and `source/engine/ai/src/Steering.cpp:416-428` (`SetDestination`).
@@ -59,6 +65,8 @@ up its berth on the first step of an ordinary powered departure.
 
 ### 9. [speed] [medium] The step ranks the whole queue even when nobody can take a berth
 
+**Fixed 2026-12-20.**
+
 - **Where:** `source/engine/dock/src/Docks.cpp:720-727,806-840` (`Step`, `Serve`, `Ranked`) and
   `../manifest/source/game/travel/src/Travel.cpp:137-155` (`Rank`).
 - **Now:** Every active step copies and ranks every waiting vehicle before looking for a free berth.
@@ -73,6 +81,8 @@ up its berth on the first step of an ordinary powered departure.
 - **Effort:** small, in queue service and the ranked queue test.
 
 ### 10. [dry] [medium] Two collision fixtures duplicate the shared scratch directory and file writer
+
+**Fixed 2026-12-20.**
 
 - **Where:** `source/engine/dock/tests/DefinitionTests.cpp:288-315,353` (collision files),
   `source/engine/dock/tests/ClampTests.cpp:53-66,81-84` (`Pods`) and

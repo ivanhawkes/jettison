@@ -4,16 +4,14 @@
 #include <jettison/physics/CollisionFile.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/test/Checks.h>
+#include <jettison/test/Scratch.h>
 
 #include <doctest/doctest.h>
 
 #include <glm/geometric.hpp>
 
-#include <filesystem>
-#include <fstream>
 #include <stdexcept>
 #include <string>
-#include <unistd.h>
 #include <vector>
 
 using namespace Jettison;
@@ -285,37 +283,28 @@ TEST_CASE(
 	keel.indices = {0, 2, 1};
 	keeled.parts.push_back(keel);
 
-	const std::filesystem::path directory = std::filesystem::temp_directory_path() /
-	                                        ("jettison-dock-collision-" + std::to_string(getpid()));
-	std::filesystem::remove_all(directory);
-	std::filesystem::create_directories(directory / "defs/berths");
-	std::filesystem::create_directories(directory / "defs/vehicles");
-	std::filesystem::create_directories(directory / "collision");
-	const auto put = [&](const std::string &path, const std::vector<std::byte> &bytes)
-	{
-		std::ofstream{directory / path, std::ios::binary}.write(
-		    reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-	};
-	put("collision/pods.collision", Physics::WriteCollisionFile(pods, "pods"));
-	put("collision/keeled.collision", Physics::WriteCollisionFile(keeled, "keeled"));
-	std::ofstream{directory / "defs/berths/skiff.yaml"}
-	    << DockTests::ReadAsset("defs/berths/skiff.yaml");
-	std::ofstream{directory / "defs/vehicles/pods.yaml"} << "version: 3\n"
-	                                                        "displayName: Pods\n"
-	                                                        "length: 1\n"
-	                                                        "beam: 5\n"
-	                                                        "height: 1\n"
-	                                                        "berth: skiff\n"
-	                                                        "collision: collision/pods.collision\n";
-	std::ofstream{directory / "defs/vehicles/plain.yaml"} << "version: 3\n"
-	                                                         "length: 1\n"
-	                                                         "beam: 5\n"
-	                                                         "height: 1\n"
-	                                                         "berth: skiff\n";
+	const Test::Scratch scratch{"dock-collision"};
+	scratch.Put("collision/pods.collision", Physics::WriteCollisionFile(pods, "pods"));
+	scratch.Put("collision/keeled.collision", Physics::WriteCollisionFile(keeled, "keeled"));
+	scratch.Put("defs/berths/skiff.yaml", DockTests::ReadAsset("defs/berths/skiff.yaml"));
+	scratch.Put(
+	    "defs/vehicles/pods.yaml", "version: 3\n"
+	                               "displayName: Pods\n"
+	                               "length: 1\n"
+	                               "beam: 5\n"
+	                               "height: 1\n"
+	                               "berth: skiff\n"
+	                               "collision: collision/pods.collision\n");
+	scratch.Put(
+	    "defs/vehicles/plain.yaml", "version: 3\n"
+	                                "length: 1\n"
+	                                "beam: 5\n"
+	                                "height: 1\n"
+	                                "berth: skiff\n");
 
 	DockTests::Fixture fixture{false};
 	Vfs::FileSystem files;
-	files.AddMount({"base", directory, false});
+	files.AddMount({"base", scratch.Directory(), false});
 	Sim::DefinitionRegistry definitions{files};
 	definitions.Load<Dock::BerthClassDefinition>(
 	    Dock::kBerthClassDirectory, Dock::BerthClassMigrations());
@@ -350,5 +339,4 @@ TEST_CASE(
 	CHECK_THROWS_WITH_AS(
 	    fixture.docks.DefineVehicle("keeled", keeledVehicle, &files),
 	    doctest::Contains("no collision file at 'collision/missing.collision'"), std::runtime_error);
-	std::filesystem::remove_all(directory);
 }

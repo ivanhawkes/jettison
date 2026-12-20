@@ -1,18 +1,15 @@
 #include "Fixture.h"
 
 #include <jettison/physics/CollisionFile.h>
+#include <jettison/test/Scratch.h>
 
 #include <doctest/doctest.h>
 
 #include <glm/geometric.hpp>
 
 #include <cstddef>
-#include <filesystem>
-#include <fstream>
 #include <optional>
-#include <string>
 #include <tuple>
-#include <unistd.h>
 #include <vector>
 
 using namespace Jettison;
@@ -50,20 +47,15 @@ Physics::ShapeDefinition PodsAndKeel()
 // and one of the same size that collides as its box, and a deck with one skiff berth headed along +X.
 struct Pods : DockTests::Fixture
 {
-	std::filesystem::path directory{
-	    std::filesystem::temp_directory_path() / ("jettison-dock-clamps-" + std::to_string(getpid()))};
 	entt::entity platform{entt::null};
 
 
 	Pods() : Fixture{false}
 	{
-		std::filesystem::remove_all(directory);
-		std::filesystem::create_directories(directory / "collision");
-		const std::vector<std::byte> bytes = Physics::WriteCollisionFile(PodsAndKeel(), "pods");
-		std::ofstream{directory / "collision/pods.collision", std::ios::binary}.write(
-		    reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+		const Test::Scratch scratch{"dock-clamps"};
+		scratch.Put("collision/pods.collision", Physics::WriteCollisionFile(PodsAndKeel(), "pods"));
 		Vfs::FileSystem files;
-		files.AddMount({"base", directory, false});
+		files.AddMount({"base", scratch.Directory(), false});
 
 		for (const auto &[name, berthClass] : DockTests::SampleClasses())
 			docks.DefineBerthClass(name, berthClass);
@@ -76,18 +68,6 @@ struct Pods : DockTests::Fixture
 		docks.DefineLayout("deck", deck);
 		platform = docks.MakePlatform(world, DockTests::kHarbour, DockTests::kFerry, "deck");
 	}
-
-
-	~Pods()
-	{
-		std::filesystem::remove_all(directory);
-	}
-
-
-	Pods(const Pods &) = delete;
-
-
-	Pods &operator=(const Pods &) = delete;
 };
 } // namespace
 

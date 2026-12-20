@@ -753,8 +753,9 @@ TEST_CASE("Steering: the same start gives the same flight, and a save part-way c
 	// missed them. Pinned again when braking met every obstacle's limit together
 	// (docs/reviews/ai.md, 2): a ship among several had its braking for one undone by its braking for
 	// the next, or by separation, in one step in eleven of the gathering's; the old hash was a flight
-	// that closed faster than it could stop.
-	CHECK(first == 0xf9decfeb9a3a9379ull);
+	// that closed faster than it could stop. Pinned again for whether a command gave a destination, the
+	// saved bytes alone: unsaved, it hashes to 0xf9decfeb9a3a9379.
+	CHECK(first == 0xd5619a24ba5899e5ull);
 
 	// A load makes each ship's body again from its record, so the world steps on near the one saved,
 	// not to its bits: a picometre out over the 25 s after it (measured).
