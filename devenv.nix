@@ -93,6 +93,12 @@
     # before they are encoded (scripts/import-planet-textures.sh).
     ktx-tools
     imagemagick
+
+    # Video (J123): dav1d builds only with Meson, and its x86 assembly needs NASM; ffmpeg converts an author's
+    # MP4 or MKV to AV1 and Opus in WebM for the content build, and makes the test clips.
+    meson
+    nasm
+    ffmpeg-headless
   ];
 
   delta.enable = true;
