@@ -208,6 +208,11 @@ Advancing the world many [steps](#step) at once (`SimWorld::FastForward`), to th
 steps would have left, when no command is queued and every system is [quiet](#quiet-step). See
 [Simulation](simulation.md#quiet-steps-and-fast-forward).
 
+### Film
+
+A video played on a [screen in the world](#screen-in-the-world): AV1 pictures and Opus sound in a WebM
+file, its sound heard from an entity (`Video::Film`, played through `Video::Films`). See [video](video.md).
+
 ### Fixed step
 
 The simulation's constant time step, given to `Sim::SimWorld` as it is made (1/60 s in the shell).

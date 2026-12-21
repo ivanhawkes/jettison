@@ -654,6 +654,12 @@ class FadeRenderer final : public Render::IRenderer
 		return 480;
 	}
 
+
+	std::vector<Scene::ScreenHandle> SeenScreens() const override
+	{
+		return {};
+	}
+
 	float fade{-1.0f};
 	// What PrefetchScene answers: whether the scene's models are in.
 	bool settled{true};

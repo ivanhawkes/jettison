@@ -36,6 +36,7 @@ its limits and the backlog items that would lift them.
 | [Transparency, particles and post-processing](rendering-effects.md) | Glass, particles, ambient occlusion, bloom, masks, outlines and colour grading (`render`) |
 | [UI, input and localisation](ui.md) | Input actions and bindings, the game UI (RmlUi), the console and dev tools (ImGui), string tables and languages (`ui`, `console`, `devtools`, `input`) |
 | [Audio](audio.md) | Buses, sources, positioned and event sounds (`audio`) |
+| [Video](video.md) | Films on screens in the world: AV1 and Opus from WebM, the clock, colour and untrusted files (`video`) |
 | [Animation and cinematics](animation.md) | Clips, rigs, clip files and events, and sequences (`animation`, `scene`) |
 | [Runtime: core and platform](runtime.md) | Start-up, logging, assertions, configuration, handles, user directories, the CPU check, crash reports, the I/O worker and profiling (`core`, `platform`, `jobs`, `profile`) |
 | [The app shell and tools](app-shell.md) | The rendered shell a game runs in, its command line and console, the render test, the editor and the packer (`app`) |

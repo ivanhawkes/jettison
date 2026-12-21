@@ -33,6 +33,7 @@
 #include <jettison/vfs/FileSystem.h>
 
 #include "DeviceFixture.h"
+#include "vulkan/ScreenRenderer.h"
 
 using namespace Jettison;
 using namespace Jettison::Render;
@@ -75,7 +76,7 @@ void Fill(Overlay &overlay, Colour colour, OverlayTextureId texture = kNoOverlay
 }
 
 // A frame's pixels, as the screenshot wrote them.
-struct Picture
+struct Pixels
 {
 	TextureData pixels;
 
@@ -167,7 +168,7 @@ class Stage : public Test::Scratch
 	}
 
 
-	Picture Shot()
+	Pixels Shot()
 	{
 		const std::filesystem::path path = Path("shot.png");
 		pRenderer->RequestScreenshot(path);
@@ -222,7 +223,7 @@ TEST_CASE("Screens: two boxes of one material show a screen each, one dims, and 
 	stage.Box(3.0, {{"another", {0, 1}}, {"face", {1, 1}}});
 	stage.Settle();
 	CHECK(stage.Frame() == 2);
-	const Picture bright = stage.Shot();
+	const Pixels bright = stage.Shot();
 	CHECK(Mostly(bright.AtBox(-3.0), 0));
 	CHECK(Black(bright.AtBox(0.0)));
 	CHECK(Mostly(bright.AtBox(3.0), 1));
@@ -231,7 +232,7 @@ TEST_CASE("Screens: two boxes of one material show a screen each, one dims, and 
 	auto &places = stage.scene.Registry().get<Scene::ScreensComponent>(red).places;
 	places[0].brightness = 0.2f;
 	CHECK(stage.Frame() == 0);
-	const Picture dim = stage.Shot();
+	const Pixels dim = stage.Shot();
 	CHECK(dim.AtBox(-3.0).r < bright.AtBox(-3.0).r - 40);
 	CHECK(dim.AtBox(-3.0).r > 20);
 	places[0].brightness = 0.0f;
@@ -479,4 +480,84 @@ TEST_CASE("Lights: more than the index list has room for light a surface as thei
 	CAPTURE(one.r);
 	CAPTURE(all.r);
 	CHECK(std::abs(all.r - one.r) <= 2);
+}
+
+
+TEST_CASE("Screens: a picture's colours are its matrix's, studio range stretched to full")
+{
+	// Each of a picture's 8-bit planes is sampled as its value / 255.
+	const auto rgb = [](ColourMatrix matrix, bool fullRange, float y, float cb, float cr)
+	{
+		const glm::vec4 sampled{y / 255.0f, cb / 255.0f, cr / 255.0f, 1.0f};
+		return glm::vec3{PictureToRgb(matrix, fullRange) * sampled};
+	};
+	const auto near = [](const glm::vec3 &a, const glm::vec3 &b)
+	{ return glm::all(glm::lessThan(glm::abs(a - b), glm::vec3{0.01f})); };
+	for (const ColourMatrix matrix : {ColourMatrix::Bt709, ColourMatrix::Bt601})
+	{
+		CHECK(near(rgb(matrix, false, 16, 128, 128), glm::vec3{0.0f}));
+		CHECK(near(rgb(matrix, false, 235, 128, 128), glm::vec3{1.0f}));
+		CHECK(near(rgb(matrix, true, 0, 128, 128), glm::vec3{0.0f}));
+		CHECK(near(rgb(matrix, true, 255, 128, 128), glm::vec3{1.0f}));
+	}
+
+	// Red, green and blue as each standard's encoders give them.
+	CHECK(near(rgb(ColourMatrix::Bt709, false, 63, 102, 240), {1.0f, 0.0f, 0.0f}));
+	CHECK(near(rgb(ColourMatrix::Bt709, false, 173, 42, 26), {0.0f, 1.0f, 0.0f}));
+	CHECK(near(rgb(ColourMatrix::Bt709, false, 32, 240, 118), {0.0f, 0.0f, 1.0f}));
+	CHECK(near(rgb(ColourMatrix::Bt601, false, 81, 90, 240), {1.0f, 0.0f, 0.0f}));
+	CHECK(near(rgb(ColourMatrix::Bt601, false, 145, 54, 34), {0.0f, 1.0f, 0.0f}));
+}
+
+
+TEST_CASE("Screens: a picture fills a screen of its shape, and is fitted with bars on one of another")
+{
+	CHECK(FitPicture({320, 240}, 640, 480) == glm::vec4{0.0f, 0.0f, 320.0f, 240.0f});
+	CHECK(FitPicture({320, 240}, 1920, 1080) == glm::vec4{0.0f, 30.0f, 320.0f, 180.0f});
+	CHECK(FitPicture({320, 240}, 240, 240) == glm::vec4{40.0f, 0.0f, 240.0f, 240.0f});
+}
+
+
+TEST_CASE("Screens: one shows its picture in its colours, fitted, and is drawn again for a new one")
+{
+	Stage stage;
+	if (!stage.pRenderer)
+		return;
+
+	// 4:3 on a square screen: bars above and below.
+	constexpr std::uint32_t kWidth = 64;
+	constexpr std::uint32_t kHeight = 48;
+	std::vector<std::uint8_t> luma(std::size_t{kWidth} * kHeight, 63);
+	std::vector<std::uint8_t> blue(std::size_t{kWidth / 2} * (kHeight / 2), 102);
+	std::vector<std::uint8_t> red(blue.size(), 240);
+	const Render::Picture picture{
+	    .width = kWidth,
+	    .height = kHeight,
+	    .planes = {luma.data(), blue.data(), red.data()},
+	    .strides = {kWidth, kWidth / 2, kWidth / 2},
+	    .matrix = ColourMatrix::Bt709,
+	    .fullRange = false};
+	stage.sources = {{{0, 1}, kScreenPixels, kScreenPixels, nullptr, 1, &picture}};
+	stage.Box(0.0, {{"face", {0, 1}}});
+	stage.Settle();
+	CHECK(stage.Frame() == 1);
+	const Pixels shown = stage.Shot();
+	CHECK(Mostly(shown.AtBox(0.0), 0));
+	const std::vector<Scene::ScreenHandle> seen = stage.pRenderer->SeenScreens();
+	CHECK(seen == std::vector<Scene::ScreenHandle>{{0, 1}});
+
+	// The bars: the box's face is 2 m across, so its top eighth is above the picture.
+	const double pixelsPerMetre = shown.pixels.height * 0.5 / (kCameraDistance - 1.0);
+	const auto barY = static_cast<std::uint32_t>(shown.pixels.height * 0.5 - 0.9 * pixelsPerMetre);
+	CHECK(Black(shown.At(shown.pixels.width / 2, barY)));
+
+	// The same revision is not drawn again; a new one is, in the new colour, green.
+	CHECK(stage.Frame() == 0);
+	std::ranges::fill(luma, std::uint8_t{173});
+	std::ranges::fill(blue, std::uint8_t{42});
+	std::ranges::fill(red, std::uint8_t{26});
+	stage.sources[0].revision = 2;
+	CHECK(stage.Frame() == 1);
+	CHECK(Mostly(stage.Shot().AtBox(0.0), 1));
+	CHECK(stage.warnings.Messages().empty());
 }

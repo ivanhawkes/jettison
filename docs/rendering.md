@@ -864,8 +864,8 @@ A [screen](glossary.md#screen-in-the-world) is an image drawn as the game runs, 
   entities of one model and material show two screens. The brightness scales the intensity, moves
   with nothing redrawn, and at 0 is off.
 - **The frame's screens** are given to `IRenderer::Render` as `Render::ScreenSource`s
-  (`render/Screen.h`): a handle, a size, an overlay to draw and its revision. At most 16 of up to
-  2048 pixels a side.
+  (`render/Screen.h`): a handle, a size, an overlay to draw, its revision and a picture under it. At
+  most 16 of up to 2048 pixels a side.
 
 A place with no screen, a screen that is gone, or an entity with no component, is off: black, and lit as
 its glass is. A handle is generational, so one to a screen destroyed never shows the next in its
@@ -908,10 +908,15 @@ every frame, beside the same one at rest, at 1920 x 1080: the `screens` pass tak
 5070 Ti (a frame's wall time 0.883 ms against 0.843, so the layout on the CPU does not show), and 2.0 ms on
 lavapipe. At rest it is 0.000 ms on the card.
 
-Pixels from elsewhere, as [video](kanban/01-to-do/rendering/p3-ft-j123-video-on-a-screen.md) needs, would
-be another content of `ScreenSource` beside the overlay, copied into the image's first level in the same
-pass; the levels, the binding and the rest stand. The `screens` reference view shows the bench, made
-with the console's `display` ([the app shell](app-shell.md#the-console)).
+**A picture under the overlay.** A `ScreenSource` may carry a `Picture` too, a [film](video.md)'s: its
+three planes are copied to `R8_UNORM` images of the screen's own, through a staging buffer per frame in
+flight, and a pass of ours (`screen_picture.frag`) turns them to colour by the picture's matrix and range
+into the image's first level, after its black clear and before its overlay, fitted with black bars
+where its shape differs (`FitPicture`). Vulkan's YCbCr samplers are not used: they must be fixed in a
+descriptor set's layout, which the texture table's is not. A screen may have a picture and no overlay.
+The renderer says which screens its last frame saw (`IRenderer::SeenScreens`), so a film no one sees
+decodes no picture. The levels, the binding and the rest stand. The `screens` reference view shows the
+bench, made with the console's `display` ([the app shell](app-shell.md#the-console)).
 
 ### Models and textures
 

@@ -42,6 +42,7 @@
 #include <jettison/time/Clock.h>
 #include <jettison/ui/UiSystem.h>
 #include <jettison/vfs/FileSystem.h>
+#include <jettison/video/Films.h>
 
 #include "GlfwInput.h"
 #include "Saves.h"
@@ -218,6 +219,11 @@ class Application final : private Shell
 	// lacks, and as the UI does for a size or a document it refuses, leaving what the place showed.
 	void SetDisplay(std::span<const std::string> arguments);
 
+	// The console's film command: a film looped on a screen of its own at a place of the scene's entity
+	// of that id, its sound from the entity, from a time in seconds. Throws, saying why, as SetDisplay
+	// does and for a film refused (Video::Film::Film), leaving what the place showed.
+	void PlayFilm(std::span<const std::string> arguments);
+
 	// The scene's entity of that id; throws std::invalid_argument, saying so, for one it lacks.
 	entt::entity SceneEntity(std::string_view id) const;
 
@@ -383,6 +389,8 @@ class Application final : private Shell
 	Resource::ResourceManager &Resources() override;
 
 	Input::InputSystem &Input() override;
+
+	Video::Films *Films() override;
 
 	void SetGameContext(std::string_view context) override;
 
@@ -637,6 +645,9 @@ class Application final : private Shell
 	std::optional<Audio::EventSounds> m_eventSounds;
 	Audio::SoundSources m_soundSources;
 
+	// The films on the scene's screens, their sound through the audio: made after it, released before.
+	std::unique_ptr<Video::Films> m_pFilms;
+
 	// The warnings and errors the audio logged over the run, and the sounds that would not play,
 	// which the headless run holds at none.
 	std::size_t m_audioProblems{0};
@@ -650,6 +661,9 @@ class Application final : private Shell
 	// The screens its display command has made, by the entity's id and the place, until the next there
 	// or the scene goes.
 	std::map<std::pair<std::string, std::string>, Scene::ScreenHandle> m_consoleScreens;
+
+	// The film command's films, by the same entity and place.
+	std::map<std::pair<std::string, std::string>, Video::FilmHandle> m_consoleFilms;
 	SavesScreen m_savesScreen;
 
 	// The warnings and errors RmlUi logged over the run, which the headless run holds at none.

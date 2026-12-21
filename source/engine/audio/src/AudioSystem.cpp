@@ -502,13 +502,88 @@ struct StreamRelease
 // A playlist's piece, opened on miniaudio's job thread ahead of its turn.
 using Stream = std::unique_ptr<ma_resource_manager_data_source, StreamRelease>;
 
+// A StreamFeed as miniaudio's data source, which miniaudio reads through its base, the first member.
+struct FeedSource
+{
+	ma_data_source_base base{};
+	std::shared_ptr<StreamFeed> pFeed;
+	ma_uint32 channels{0};
+	ma_uint32 sampleRate{0};
+
+	static ma_result OnRead(ma_data_source *pSource, void *pOut, ma_uint64 frames, ma_uint64 *pRead)
+	{
+		const auto &self = *static_cast<FeedSource *>(pSource);
+		self.pFeed->Read(
+		    {static_cast<float *>(pOut), static_cast<std::size_t>(frames) * self.channels});
+		*pRead = frames;
+		return MA_SUCCESS;
+	}
+
+
+	static ma_result OnSeek(ma_data_source *, ma_uint64)
+	{
+		return MA_NOT_IMPLEMENTED;
+	}
+
+
+	static ma_result OnFormat(
+	    ma_data_source *pSource, ma_format *pFormat, ma_uint32 *pChannels, ma_uint32 *pSampleRate,
+	    ma_channel *pChannelMap, size_t channelMapCapacity)
+	{
+		const auto &self = *static_cast<FeedSource *>(pSource);
+		*pFormat = ma_format_f32;
+		*pChannels = self.channels;
+		*pSampleRate = self.sampleRate;
+		if (pChannelMap != nullptr)
+			ma_channel_map_init_standard(
+			    ma_standard_channel_map_default, pChannelMap, channelMapCapacity, self.channels);
+		return MA_SUCCESS;
+	}
+
+
+	// A feed has no length and no place in one: it plays what it is given until it is stopped.
+	static ma_result OnCursor(ma_data_source *, ma_uint64 *pCursor)
+	{
+		*pCursor = 0;
+		return MA_NOT_IMPLEMENTED;
+	}
+
+
+	static ma_result OnLength(ma_data_source *, ma_uint64 *pLength)
+	{
+		*pLength = 0;
+		return MA_NOT_IMPLEMENTED;
+	}
+};
+
+constexpr ma_data_source_vtable kFeedTable{
+    FeedSource::OnRead,
+    FeedSource::OnSeek,
+    FeedSource::OnFormat,
+    FeedSource::OnCursor,
+    FeedSource::OnLength,
+    nullptr,
+    0};
+
+struct FeedRelease
+{
+	void operator()(FeedSource *pSource) const
+	{
+		const std::unique_ptr<FeedSource> pOwned{pSource};
+		ma_data_source_uninit(&pOwned->base);
+	}
+};
+
+using Feed = std::unique_ptr<FeedSource, FeedRelease>;
+
 struct Source
 {
 	// miniaudio keeps pointers into a sound, so each has an address of its own.
 	std::unique_ptr<ma_sound> pSound;
 
-	// What a playlist's piece plays from, released after the sound that reads it.
+	// What a playlist's piece or a fed sound plays from, released after the sound that reads it.
 	Stream pStream;
+	Feed pFeed;
 	std::uint32_t generation{1};
 	bool positioned{false};
 	glm::dvec3 position{0.0};
@@ -613,6 +688,7 @@ class AudioState
 			if (source.pSound)
 				ma_sound_uninit(source.pSound.get());
 			source.pStream.reset();
+			source.pFeed.reset();
 		}
 		m_pNext.reset();
 		for (std::size_t bus = m_busesMade; bus-- > 0;)
@@ -822,6 +898,39 @@ class AudioState
 	}
 
 
+	// A sound fed as it plays, not yet started; an empty handle, logged and counted, for one that
+	// cannot be.
+	SourceHandle StartFeed(std::shared_ptr<StreamFeed> pFeed, Bus bus)
+	{
+		const std::uint32_t channels = pFeed->Channels();
+		const std::uint32_t sampleRate = pFeed->SampleRate();
+		if (channels == 0 || channels > kChannels || sampleRate == 0)
+		{
+			Refuse("a fed sound", MA_INVALID_ARGS);
+			return {};
+		}
+		Feed pSource{new FeedSource};
+		pSource->pFeed = std::move(pFeed);
+		pSource->channels = channels;
+		pSource->sampleRate = sampleRate;
+		ma_data_source_config config = ma_data_source_config_init();
+		config.vtable = &kFeedTable;
+		ma_result result = ma_data_source_init(&config, &pSource->base);
+		auto pSound = std::make_unique<ma_sound>();
+		if (result == MA_SUCCESS)
+			result = ma_sound_init_from_data_source(
+			    &m_engine, &pSource->base, 0, &m_buses[BusIndex(bus)], pSound.get());
+		if (result != MA_SUCCESS)
+		{
+			Refuse("a fed sound", result);
+			return {};
+		}
+		const SourceHandle handle = Keep(std::move(pSound), {}, bus, false);
+		m_sources[handle.index].pFeed = std::move(pSource);
+		return handle;
+	}
+
+
 	// A slot for a sound made, and for the stream it plays from, if it has its own.
 	SourceHandle Keep(std::unique_ptr<ma_sound> pSound, Stream pStream, Bus bus, bool loop)
 	{
@@ -874,6 +983,7 @@ class AudioState
 		ma_sound_uninit(source.pSound.get());
 		source.pSound.reset();
 		source.pStream.reset();
+		source.pFeed.reset();
 		source.generation = Core::NextGeneration(source.generation);
 		m_free.push_back(index);
 	}
@@ -986,7 +1096,22 @@ SourceHandle AudioSystem::Play(
     std::string_view virtualPath, Bus bus, const glm::dvec3 &position, bool loop,
     const Falloff &falloff, float volume)
 {
-	const SourceHandle handle = m_pState->Start(virtualPath, bus, MA_SOUND_FLAG_DECODE, loop);
+	return StartPlaced(
+	    m_pState->Start(virtualPath, bus, MA_SOUND_FLAG_DECODE, loop), position, falloff, volume);
+}
+
+
+SourceHandle AudioSystem::PlayStream(
+    std::shared_ptr<StreamFeed> pFeed, Bus bus, const glm::dvec3 &position, const Falloff &falloff,
+    float volume)
+{
+	return StartPlaced(m_pState->StartFeed(std::move(pFeed), bus), position, falloff, volume);
+}
+
+
+SourceHandle AudioSystem::StartPlaced(
+    SourceHandle handle, const glm::dvec3 &position, const Falloff &falloff, float volume)
+{
 	Detail::Source *pSource = m_pState->Find(handle);
 	if (pSource == nullptr)
 		return handle;

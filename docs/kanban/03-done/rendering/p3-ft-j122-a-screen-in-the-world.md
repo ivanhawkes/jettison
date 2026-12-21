@@ -18,7 +18,7 @@ advertisement on a station's wall.
 
 Approved by the user on 2026-12-13. Manifest needs it for the instruments in a ship's cabin
 ([L106](../../../../../manifest/docs/kanban/01-to-do/graphical-client/p9-ft-l106-instruments-in-the-cabin.md)), and
-[J123](../../01-to-do/rendering/p3-ft-j123-video-on-a-screen.md) plays video on it. Until then RmlUi's documents were drawn over the finished frame alone, and a material's textures came from files.
+[J123](p3-ft-j123-video-on-a-screen.md) plays video on it. Until then RmlUi's documents were drawn over the finished frame alone, and a material's textures came from files.
 
 **Done when**, in an independent engine scene and in a capture on lavapipe and the GPU:
 
@@ -50,7 +50,7 @@ Approved by the user on 2026-12-13. Manifest needs it for the instruments in a s
 - **One material to a model file's mesh that shows a screen.** With more it is off, and logged once.
 - **No resize:** a screen of another size is another screen.
 - **Not in it:** pressing a screen's buttons by pointing at it, a further card once Manifest's cabin asks; and video,
-  [J123](../../01-to-do/rendering/p3-ft-j123-video-on-a-screen.md).
+  [J123](p3-ft-j123-video-on-a-screen.md).
 
 **Met**, on lavapipe and the RTX 5070 Ti, the same scene drawn on each:
 

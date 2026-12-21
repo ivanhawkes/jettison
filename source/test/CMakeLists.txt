@@ -13,7 +13,7 @@ set(content_cooked "${CMAKE_CURRENT_BINARY_DIR}/content")
 jettison_add_assets(jettison_test_content_source
 	SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/content"
 	OUTPUT "${content_source}"
-	DIRECTORIES animations cinematics grades materials models scene ui
+	DIRECTORIES animations cinematics films grades materials models scene ui
 	CONFIGURED audio textures
 	FILES mod.yaml shaders/slots.program.yaml
 )
@@ -73,8 +73,8 @@ jettison_compile_shader_variant(jettison_test_content
 set_property(TARGET jettison_test_content PROPERTY FOLDER "Test")
 # The pack names what the game reads, not the whole tree, so the cook's record (cook-record.yaml)
 # stays out: a new top-level directory or file of the content is named here as well.
-set(content_packed animations audio cinematics collision grades materials models mod.yaml scene shaders
-	textures ui)
+set(content_packed animations audio cinematics collision films grades materials models mod.yaml scene
+	shaders textures ui)
 jettison_add_pack(jettison_test_content_pack
 	SOURCE "${content_cooked}"
 	OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/content.pack"
@@ -148,6 +148,9 @@ if(JETTISON_DEPENDENCY_PROBE)
 		Freetype::Freetype
 		RmlUi::RmlUi
 		miniaudio
+		dav1d
+		opus
+		nestegg
 		ktx_read
 		zstd::zstd
 		wamr

@@ -1439,3 +1439,72 @@ TEST_CASE("Audio: a presentation entity's sound starts, follows it, and stops wh
 	CHECK(audio.Playing() == 0);
 	CHECK(audio.Problems() == 0);
 }
+
+
+namespace
+{
+// A tone at a quarter of full scale, fed as it plays, counting the frames read.
+class ToneFeed : public Audio::StreamFeed
+{
+  public:
+	explicit ToneFeed(std::uint32_t channels) : m_channels{channels}
+	{
+	}
+
+
+	std::uint32_t Channels() const override
+	{
+		return m_channels;
+	}
+
+
+	std::uint32_t SampleRate() const override
+	{
+		return 48000;
+	}
+
+
+	void Read(std::span<float> interleaved) override
+	{
+		std::ranges::fill(interleaved, 0.25f);
+		read += interleaved.size() / m_channels;
+	}
+
+	std::size_t read{0};
+
+  private:
+	std::uint32_t m_channels;
+};
+} // namespace
+
+
+TEST_CASE("Audio: a streamed sound plays what its feed gives, from where it is, until it is stopped")
+{
+	Scratch scratch;
+	AudioSystem audio(scratch.Files(), NoDevice());
+	auto pFeed = std::make_shared<ToneFeed>(1);
+	const Audio::SourceHandle sound = audio.PlayStream(pFeed, Bus::Effects, glm::dvec3{0.0});
+	REQUIRE_FALSE(sound.IsNull());
+	CHECK(pFeed.use_count() == 2);
+
+	// It never ends of itself, and the mixer takes from the feed what it plays.
+	const Peaks heard = MixPeaks(audio, 1.0);
+	CHECK(heard.Both() > 0.1f);
+	CHECK(audio.IsPlaying(sound));
+	CHECK(pFeed->read >= 48000);
+
+	audio.Stop(sound);
+	audio.Update();
+	CHECK_FALSE(audio.IsPlaying(sound));
+	CHECK(pFeed.use_count() == 1);
+
+	// Past what miniaudio's graph had already read from it, before it stopped.
+	MixPeaks(audio, 0.05);
+	CHECK(MixPeaks(audio, 0.1).Both() == 0.0f);
+
+	// More channels than two are not played.
+	const Test::LogCapture log{"audio", Core::Severity::Warning};
+	CHECK(audio.PlayStream(std::make_shared<ToneFeed>(3), Bus::Effects, glm::dvec3{0.0}).IsNull());
+	CHECK(log.Messages().size() == 1);
+	CHECK(audio.Problems() == 1);
+}

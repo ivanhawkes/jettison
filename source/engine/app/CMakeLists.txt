@@ -25,6 +25,7 @@ jettison_add_module(app
 		time
 		ui
 		vfs
+		video
 	HEADERS
 		include/jettison/app/AppArguments.h
 		include/jettison/app/Fonts.h

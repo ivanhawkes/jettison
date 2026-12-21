@@ -82,6 +82,23 @@ struct AudioCounters
 	std::uint64_t failed{0};
 };
 
+// What a streamed sound plays (AudioSystem::PlayStream), fed as it plays: a film's sound. Read on
+// miniaudio's mixing thread, which it must not hold up.
+class StreamFeed
+{
+  public:
+	virtual ~StreamFeed() = default;
+
+	// 1 or 2, and the rate in frames a second: the same as long as it plays.
+	virtual std::uint32_t Channels() const = 0;
+
+	virtual std::uint32_t SampleRate() const = 0;
+
+	// Fills all of the span, interleaved float, Channels() to a frame: silence where it has nothing to
+	// play yet, so the sound never ends of itself.
+	virtual void Read(std::span<float> interleaved) = 0;
+};
+
 namespace Detail
 {
 class AudioState;
@@ -133,6 +150,13 @@ class AudioSystem
 	// A sound with no position, heard alike wherever the listener is: the UI's.
 	SourceHandle PlayFlat(
 	    std::string_view virtualPath, Bus bus, bool loop = false, float volume = 1.0f);
+
+	// A sound fed as it plays, at a position as Play's is, until Stop: held until then, and read on
+	// miniaudio's mixing thread. An empty handle, logged and counted, for a feed of no channels, more
+	// than two or no rate, or one miniaudio cannot play.
+	SourceHandle PlayStream(
+	    std::shared_ptr<StreamFeed> pFeed, Bus bus, const glm::dvec3 &position,
+	    const Falloff &falloff = {}, float volume = 1.0f);
 
 	// Music, streamed: decoded a little at a time as it plays, never whole, on the music bus with no
 	// position. One piece at a time: a second fades in over fadeSeconds while the first fades out over
@@ -194,6 +218,10 @@ class AudioSystem
 	std::size_t Problems() const;
 
   private:
+	// A sound made and not yet started, placed and at its volume, then started: the handle as given.
+	SourceHandle StartPlaced(
+	    SourceHandle handle, const glm::dvec3 &position, const Falloff &falloff, float volume);
+
 	std::unique_ptr<Detail::AudioState> m_pState;
 };
 } // namespace Jettison::Audio

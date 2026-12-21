@@ -221,7 +221,7 @@ How: [rendering](rendering.md), and
 | Global illumination | Out | Image-based lighting and a sun serve the consumers' scenes |
 | Ray tracing | Open | Ray queries on plain KHR acceleration structures, which every vendor and lavapipe run; RTX Mega Geometry on NVIDIA where present ([J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md), [J48](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j48-mega-geometry.md), [the plan](dense-geometry-and-ray-tracing.md)) |
 | A screen in the world | In | A UI document drawn on a model's surface, for a cabin's instruments and a station's boards ([rendering](rendering.md#a-screen-in-the-world)) |
-| Video playback | Open | AV1 and Opus from WebM on a screen in the world, decoded on the CPU ([J123](kanban/01-to-do/rendering/p3-ft-j123-video-on-a-screen.md)) and later the GPU ([J124](kanban/01-to-do/rendering/p5-ft-j124-video-decoded-on-the-gpu.md)) |
+| Video playback | In | AV1 and Opus from WebM on a screen in the world, decoded on the CPU ([video](video.md)); on the GPU is open ([J124](kanban/01-to-do/rendering/p5-ft-j124-video-decoded-on-the-gpu.md)) |
 | VR | Out | No consumer asks for it |
 
 ### Effects

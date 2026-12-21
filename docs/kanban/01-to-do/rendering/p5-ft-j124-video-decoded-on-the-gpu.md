@@ -17,7 +17,7 @@ nothing.
 <!--more-->
 
 Approved by the user on 2026-12-13 as the last of the three steps, and the riskiest. It is worth building only when a scene
-asks for more films at once than [J123](p3-ft-j123-video-on-a-screen.md) can decode.
+asks for more films at once than [J123](../../03-done/rendering/p3-ft-j123-video-on-a-screen.md) can decode.
 
 **Done when** the same files play with the same calls on a device that decodes AV1, matching J123's picture but for
 rounding; a device that does not, or that fails as it decodes, goes on with dav1d with no gap a viewer would
@@ -33,7 +33,7 @@ notice; and a scene with eight 1080p screens is measured both ways.
 
 ## Plan
 
-- **Must complete first:** [J123](p3-ft-j123-video-on-a-screen.md).
+- **Must complete first:** [J123](../../03-done/rendering/p3-ft-j123-video-on-a-screen.md).
 - The device takes a video decode queue where there is one; the renderer takes none today.
 - The decoder is told each picture's headers and reference pictures by the application, which dav1d does not expose. Khronos's
   [Vulkan-Video-Samples](https://github.com/KhronosGroup/Vulkan-Video-Samples) decodes AV1 so, and its licence and whether

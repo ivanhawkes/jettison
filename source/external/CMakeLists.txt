@@ -211,6 +211,82 @@ if(JETTISON_PRESENTATION)
 		endif()
 	endblock()
 
+	# Films on screens in the world, behind video (J123; docs/decisions.md, "Rendering" and "Audio").
+	# AV1 pictures by dav1d, VideoLAN's decoder: the AV1 reference for speed, BSD 2-clause. Its build
+	# is Meson's alone, so the fetched tree is built by Meson and Ninja through ExternalProject, as a
+	# static library of 8-bit pictures (the card's colour; 10 bits are out until asked for), with its
+	# x86 assembly through NASM. It is built for release in every tree, a debug one included: its C
+	# alone is several times slower, and nothing of ours is in it to debug.
+	find_program(JETTISON_MESON meson REQUIRED)
+	find_program(JETTISON_NASM nasm REQUIRED)
+	FetchContent_Declare(
+	  dav1d
+	  GIT_REPOSITORY https://code.videolan.org/videolan/dav1d.git
+	  GIT_TAG 1.5.5
+	  GIT_SHALLOW TRUE
+	  SOURCE_SUBDIR _fetchcontent_no_cmake
+	)
+	FetchContent_MakeAvailable(dav1d)
+	include(ExternalProject)
+	set(dav1d_build "${CMAKE_CURRENT_BINARY_DIR}/dav1d-meson")
+	set(dav1d_library "${dav1d_build}/src/libdav1d.a")
+	ExternalProject_Add(
+	  dav1d_meson
+	  SOURCE_DIR "${dav1d_SOURCE_DIR}"
+	  BINARY_DIR "${dav1d_build}"
+	  DOWNLOAD_COMMAND ""
+	  CONFIGURE_COMMAND
+	    "${CMAKE_COMMAND}" -E env "CC=${CMAKE_C_COMPILER}" "NASM=${JETTISON_NASM}"
+	    "${JETTISON_MESON}" setup --reconfigure "${dav1d_build}" "${dav1d_SOURCE_DIR}"
+	    --buildtype=release -Db_ndebug=true --default-library=static -Dbitdepths=8
+	    -Denable_tools=false -Denable_examples=false -Denable_tests=false -Denable_docs=false
+	  BUILD_COMMAND "${CMAKE_MAKE_PROGRAM}" -C "${dav1d_build}" src/libdav1d.a
+	  BUILD_BYPRODUCTS "${dav1d_library}"
+	  INSTALL_COMMAND ""
+	  EXCLUDE_FROM_ALL TRUE
+	)
+	# The version header is generated into the build tree, and dav1d.h includes it by its bare name.
+	file(MAKE_DIRECTORY "${dav1d_build}/include/dav1d")
+	find_package(Threads REQUIRED)
+	add_library(dav1d STATIC IMPORTED GLOBAL)
+	set_target_properties(dav1d PROPERTIES IMPORTED_LOCATION "${dav1d_library}")
+	target_include_directories(dav1d SYSTEM INTERFACE
+	  "${dav1d_SOURCE_DIR}/include" "${dav1d_build}/include" "${dav1d_build}/include/dav1d")
+	target_link_libraries(dav1d INTERFACE Threads::Threads ${CMAKE_DL_LIBS} m)
+	add_dependencies(dav1d dav1d_meson)
+
+	# A film's sound: libopus decodes the bare Opus packets a WebM holds, BSD 3-clause. miniaudio's Opus
+	# path stays off above: it reads Ogg files through libopusfile and libogg besides.
+	block()
+		set(OPUS_BUILD_PROGRAMS OFF)
+		set(OPUS_BUILD_TESTING OFF)
+		set(OPUS_BUILD_SHARED_LIBRARY OFF)
+		set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF)
+		set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF)
+		FetchContent_Declare(
+		  opus
+		  GIT_REPOSITORY https://github.com/xiph/opus.git
+		  GIT_TAG v1.6.1
+		  GIT_SHALLOW TRUE
+		  SYSTEM
+		  EXCLUDE_FROM_ALL
+		)
+		FetchContent_MakeAvailable(opus)
+	endblock()
+
+	# A film's WebM, read by nestegg: one C file that only reads, ISC, which Firefox demuxes WebM with
+	# and fuzzes; libwebm is C++ several times the size, most of it a writer. It cuts no releases, so
+	# this is its newest commit (2026-09-17). Its build is autotools, so the one file is built here.
+	FetchContent_Declare(
+	  nestegg
+	  GIT_REPOSITORY https://github.com/mozilla/nestegg.git
+	  GIT_TAG 767aab25013acefbdcc6d68a2a7a2c9081303e3f
+	  SOURCE_SUBDIR _fetchcontent_no_cmake
+	)
+	FetchContent_MakeAvailable(nestegg)
+	add_library(nestegg STATIC EXCLUDE_FROM_ALL "${nestegg_SOURCE_DIR}/src/nestegg.c")
+	target_include_directories(nestegg SYSTEM PUBLIC "${nestegg_SOURCE_DIR}/include")
+
 	FetchContent_Declare(
 	  imgui
 	  GIT_REPOSITORY https://github.com/ocornut/imgui.git

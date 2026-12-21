@@ -32,7 +32,10 @@
 #include <Jolt/RegisterTypes.h>
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Debugger/Debugger.h>
+#include <dav1d/dav1d.h>
 #include <ft2build.h>
+#include <nestegg/nestegg.h>
+#include <opus.h>
 #include FT_FREETYPE_H
 #include <ktx.h>
 #include <meshoptimizer.h>
@@ -311,6 +314,38 @@ TEST_CASE("miniaudio")
 	CHECK(ma_waveform_read_pcm_frames(&waveform, frames.data(), frames.size(), &read) == MA_SUCCESS);
 	CHECK(read == frames.size());
 	ma_waveform_uninit(&waveform);
+}
+
+
+TEST_CASE("dav1d")
+{
+	CHECK(std::string_view{dav1d_version()}.starts_with("1.5.5"));
+	Dav1dSettings settings;
+	dav1d_default_settings(&settings);
+	Dav1dContext *pContext = nullptr;
+	REQUIRE(dav1d_open(&pContext, &settings) == 0);
+	dav1d_close(&pContext);
+}
+
+
+TEST_CASE("libopus")
+{
+	CHECK(std::string_view{opus_get_version_string()}.starts_with("libopus 1.6.1"));
+	int error = 0;
+	OpusDecoder *pDecoder = opus_decoder_create(48000, 2, &error);
+	REQUIRE(error == OPUS_OK);
+	opus_decoder_destroy(pDecoder);
+}
+
+
+TEST_CASE("nestegg")
+{
+	// An EBML header of a WebM's document type, and bytes of none.
+	std::array<unsigned char, 12> header{0x1a, 0x45, 0xdf, 0xa3, 0x87, 0x42,
+	                                     0x82, 0x84, 'w',  'e',  'b',  'm'};
+	CHECK(nestegg_sniff_webm(header.data(), header.size()) == 1);
+	std::array<unsigned char, 12> other{};
+	CHECK(nestegg_sniff_webm(other.data(), other.size()) == 0);
 }
 
 

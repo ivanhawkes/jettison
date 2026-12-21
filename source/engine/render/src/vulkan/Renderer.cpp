@@ -3038,6 +3038,12 @@ bool Renderer::Streaming() const
 }
 
 
+std::vector<Scene::ScreenHandle> Renderer::SeenScreens() const
+{
+	return m_pScreens ? m_pScreens->Seen() : std::vector<Scene::ScreenHandle>{};
+}
+
+
 std::optional<std::uint32_t> Renderer::DrawnLevel(entt::entity entity) const
 {
 	const EntityLevel *found = Core::FindSorted(
@@ -3160,10 +3166,10 @@ bool Renderer::Render(
 	// through those is not settling. Every frame must where asked (RendererOptions::drawEveryFrame),
 	// and one whose overlays save a layer as a texture, which no later frame's do.
 	constexpr int kMaxRecreates = 8;
-	const bool mustDraw =
-	    m_drawEveryFrame || SavesLayer(overlay) ||
-	    std::ranges::any_of(
-	        screens, [](const ScreenSource &source) { return SavesLayer(*source.overlay); });
+	const bool mustDraw = m_drawEveryFrame || SavesLayer(overlay) ||
+	                      std::ranges::any_of(
+	                          screens, [](const ScreenSource &source)
+	                          { return source.overlay != nullptr && SavesLayer(*source.overlay); });
 	VkResult acquired = acquire();
 	bool recreated = false;
 	for (int recreates = 0;

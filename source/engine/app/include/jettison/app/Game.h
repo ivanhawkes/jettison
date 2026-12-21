@@ -50,6 +50,10 @@ namespace Jettison::Vfs
 {
 class FileSystem;
 }
+namespace Jettison::Video
+{
+class Films;
+}
 
 namespace Jettison::App
 {
@@ -158,6 +162,13 @@ class Shell
 	virtual Resource::ResourceManager &Resources() = 0;
 
 	virtual Input::InputSystem &Input() = 0;
+
+	// The films on the scene's screens (docs/video.md), played on a screen the game made through the
+	// UI; null in a shell with none, as a test's.
+	virtual Video::Films *Films()
+	{
+		return nullptr;
+	}
 
 	// An input context of the game's, which the shell keeps over its own and under the console's; an
 	// empty name for none.

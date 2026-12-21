@@ -163,7 +163,7 @@ module's `CMakeLists.txt` lists them, with the edges that another path already i
 ```mermaid
 flowchart TB
     subgraph presentation["Presentation (JETTISON_PRESENTATION)"]
-        render; audio; ui; devtools; app
+        render; audio; video; ui; devtools; app
     end
     subgraph session["Session, transport and console"]
         host; net; console
@@ -186,10 +186,12 @@ flowchart TB
     render --> profile
     render --> scene
     audio --> scene
+    video --> render
+    video --> audio
     ui --> render
     ui --> input
     devtools --> console
-    app --> audio
+    app --> video
     app --> devtools
     app --> host
     app --> input
@@ -261,6 +263,7 @@ why each exists:
 | `ai` → `physics` | Steering flies a vehicle through its flight controls and keeps it clear of bodies |
 | `transit` → `ai`, `physics` | A passage takes an entity's body out of physics and gives it back, and gives up a steered entity's destination |
 | `dock` → `ai`, `physics` | Steering flies a vehicle onto its berth, and physics holds it there |
+| `video` → `render`, `audio` | A film's picture is a `Render::Picture` a screen shows, and its sound a feed the mixer plays (`Audio::StreamFeed`) |
 | `ui` → `render` | The UI draws into `Render::Overlay`, a plain draw list, and decodes images with render's CPU decoder, on the I/O worker through `resource`; it includes no Vulkan header |
 | `ui` → `input` | The `<key>` element names the input an action is on, from the bindings |
 | `app` → the rest | The shell composes every module it runs; it is the top of the graph |
@@ -270,8 +273,8 @@ simulation: the scene reads `Sim::Snapshot` alone, never the world, and nothing 
 scene. `render` reads the scene; the scene names no device.
 
 The rule that matters most: **the simulation modules (`sim`, `spatial`, `physics`, `ai`,
-`transit`, `dock`, `script`) and the CPU host (`host`) never include `render`, `ui`, `audio` or
-`input`.**
+`transit`, `dock`, `script`) and the CPU host (`host`) never include `render`, `ui`, `audio`,
+`video` or `input`.**
 Simulation code that can see the renderer eventually reads from it, and is then no longer
 deterministic or testable without a GPU. The add order enforces it for the presentation modules,
 which come last, and the `JETTISON_PRESENTATION=OFF` build proves it. `input` is in the World
@@ -364,13 +367,15 @@ module and touch no engine state, but for the world's workers, which read the wo
 | The stepping thread | The shell (`StepThread`), where the game asks for it (`Game::StepsBesideFrame`) and no script is loaded | Runs a frame's steps while the main thread draws the snapshots before them; the main thread waits for it at the next frame's start, or as anything reaches the world (`Shell::World`), before it reads the world, so the world is never read part-way through a step. |
 | Jolt's pool | `physics` (`JPH::JobSystemThreadPool`), as many as `PhysicsSettings::threads`, none by default | Share out a world's step, the main thread taking jobs too and waiting for it; asleep between steps. Jolt's contact callbacks come from them, recorded under a lock and kept by a total order, so the result is the same on any number ([physics](physics.md#determinism-and-saves)). |
 | The script watchdog | `script` (`ScriptHost.cpp`) | Terminates a script call that runs past its time limit. |
-| Audio | miniaudio | Mixes and feeds the playback device; the null backend runs when there is none. |
+| Audio | miniaudio | Mixes and feeds the playback device; the null backend runs when there is none. A film's sound is read from its feed here. |
+| A film's | `video` (`Film.cpp`), one a film playing | Reads the film's packets and decodes them a few pictures and up to a second of sound ahead of its clock, handing them to the main thread under a lock; asleep while it is far enough ahead ([video](video.md#reading-and-decoding)). |
+| dav1d's | dav1d, four a film | Decode a film's pictures for its thread. |
 | Tracy | Tracy's client | Sends profile data, only when `JETTISON_PROFILE` compiles it in. |
 | The world's workers | `Sim::SimWorld`'s own `Jobs::WorkerPool`, made at its first use | Share out a system's per-item work in a step (`SimWorld::ComputeThenApply`): each item computed into a result of its own, the results applied on the stepping thread in item order, the lowest item's exception rethrown, so the state is the same on any number of threads ([simulation](simulation.md#work-over-threads)). Placed and named as the shell's are. |
 | The workers | `Jobs::WorkerPool`, the shell's | Share out a frame's loops over items (the scene's own transforms and rigs' poses, the renderer's draws: their models, bounds, levels, culling, batch lists and instances) in chunks, the main thread taking chunks too and waiting for the loop. Each item writes only its own place, so the result is the same on any number of threads. One a core but the caller's, pinned to it where the platform names its cores (Linux's sysfs, a malformed description refused and none pinned), those sharing a last-level cache with the core the constructing thread was on first, among the processors that thread's affinity mask allows, which the workers inherit; the caller is not pinned, and may be moved onto a worker's core. Each thread has a home block of a loop's chunks, the same in every loop of the same count and grain, and takes from the end of the others' once its own is done, so an item's data is often, not always, in the cache of the core that wrote it last frame; the caller runs each loop's first chunk, claimed before a worker wakes. |
 
 Each of the engine's own names itself as it starts (`Platform::NameThread`): `pool 1` onwards, `io`,
-`sim step` and `script watchdog`, so a profiler, `perf`, a debugger and the crash report tell them
+`sim step`, `script watchdog` and `film`, so a profiler, `perf`, a debugger and the crash report tell them
 apart.
 
 `net` starts no thread: a game's server and clients call `Poll` from their own loop. The engine

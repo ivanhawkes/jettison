@@ -190,6 +190,9 @@ class Renderer : private GradeTables
 	// IRenderer::DrawnLevel.
 	std::optional<std::uint32_t> DrawnLevel(entt::entity entity) const;
 
+	// IRenderer::SeenScreens.
+	std::vector<Scene::ScreenHandle> SeenScreens() const;
+
 	// RendererOptions::meshletPoolSlots, geometryBudget and textureBudget, before Init.
 	void SetMeshletPoolSlots(std::uint32_t slots)
 	{

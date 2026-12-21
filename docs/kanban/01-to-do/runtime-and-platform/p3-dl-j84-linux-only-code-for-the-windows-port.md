@@ -34,7 +34,10 @@ phase's end starts from a list ([decisions](../../../decisions.md#build-and-plat
     writes (`Descriptor.cpp`, `close`/`write`), `Log.cpp`, and the
     assertion's debugger check by `/proc/self/status` (`Assert.cpp`; `IsDebuggerPresent` there);
   - the cook's signal handling (`source/tools/cook/main.cpp`), and the build ID its record names it
-    by, read from the program's ELF notes by `dl_iterate_phdr` (`CookTree.cpp`, `CookIdentity`).
+    by, read from the program's ELF notes by `dl_iterate_phdr` (`CookTree.cpp`, `CookIdentity`);
+  - dav1d's build (`source/external/CMakeLists.txt`): Meson and NASM run through `ExternalProject`, the
+    compiler handed over by `CC`, the library imported as `libdav1d.a` and linked with `dl` and `m`;
+    Windows names it `dav1d.lib` (or `libdav1d.a` under MinGW) and needs neither library.
 - **Tests:** suites that make FIFOs, set POSIX permissions or name temporary directories by
   `getpid`; `devtools_alone`'s check by `/proc/self/maps`; the log and crash suites' unwritable
   paths under `/proc`; the render suite's refused and shortened Vulkan calls

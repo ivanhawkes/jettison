@@ -51,17 +51,21 @@ use. A source also has a volume of its own (`SetVolume`), under its bus's.
 
 ### Sources
 
-There are three ways to play a sound:
+There are four ways to play a sound:
 
 | Call | Position | Decoding | Bus |
 | --- | --- | --- | --- |
 | `Play(path, bus, position, loop, falloff)` | a point in the frame, `double` | whole, as it starts | the one given |
 | `PlayFlat(path, bus, loop)` | none | whole, as it starts | the one given |
 | `PlayMusic(path, loop, fadeSeconds)` | none | streamed, a page at a time | music |
+| `PlayStream(feed, bus, position, falloff, volume)` | a point in the frame | fed as it plays, by the caller | the one given |
 
 A short sound is decoded whole when it starts, to the mixer's format and rate, and every play of the
 same file at once shares that copy until the last ends. Music is decoded a little at a time as it
-plays, never whole ([music](#music)).
+plays, never whole ([music](#music)). A streamed sound is a `StreamFeed` the caller made, one or two
+channels at its own rate, which the mixer reads on its own thread and which gives silence where it has
+nothing yet, so it never ends of itself: a [film](video.md)'s sound, whose clock is what the mixer has
+read. Stopping it lets the feed go.
 
 A source handle is an index into a table of slots and the slot's generation. When a sound ends or is
 stopped, the generation moves on, so calls on the old handle do nothing. `AudioSystem::Update`

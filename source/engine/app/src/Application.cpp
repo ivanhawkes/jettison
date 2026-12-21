@@ -486,6 +486,12 @@ Application::Application(
 	    "display <entity> <place> <document> <width> <height> [brightness]",
 	    [this](Console::Console &, std::span<const std::string> arguments) { SetDisplay(arguments); });
 	m_console.RegisterCommand(
+	    "film",
+	    "Plays a film looped at the place the scene's entity of that id shows a screen, on a screen of "
+	    "that size in pixels, its sound from the entity: "
+	    "film <entity> <place> <file> <width> <height> [from seconds]",
+	    [this](Console::Console &, std::span<const std::string> arguments) { PlayFilm(arguments); });
+	m_console.RegisterCommand(
 	    "volume",
 	    "Sets a bus's volume and saves the settings, or says what the volumes are: volume [bus] [0 to "
 	    "4], a bus being master, music, effects, ui or voice",
@@ -959,7 +965,7 @@ void Application::RegisterFrameSystems()
 	         MeshComponent, WorldTransformComponent, SkeletonComponent, CameraComponent, LightComponent,
 	         Scene::OutlineComponent, Scene::MaskComponent, Scene::ScreensComponent>(),
 	     {},
-	     [this](entt::registry &, double)
+	     [this](entt::registry &registry, double deltaTime)
 	     {
 		     // The answer says whether this frame recreated the swapchain, which is the only sign
 		     // of a handled resize the headless sequence can read: it has no way to see a window
@@ -970,8 +976,13 @@ void Application::RegisterFrameSystems()
 		     static const Render::Overlay kNoOverlay;
 		     HoldForModels();
 		     ApplyFade();
-		     const std::vector<Render::ScreenSource> screens =
+		     std::vector<Render::ScreenSource> screens =
 		         m_pUi ? m_pUi->Screens() : std::vector<Render::ScreenSource>{};
+		     if (m_pFilms)
+		     {
+			     m_pFilms->Update(registry, deltaTime, m_pRenderer->SeenScreens());
+			     m_pFilms->Show(screens);
+		     }
 		     m_frameResized = m_pRenderer->Render(
 		         *m_pScene, m_debugDraw, m_pUi ? m_pUi->Overlay() : kNoOverlay, screens,
 		         presentationTime);
@@ -1452,6 +1463,9 @@ void Application::InitAudio()
 	// Content with no music, as the engine with none runs, starts in silence and says nothing.
 	if (m_assets.Find(kMusic))
 		m_pAudio->PlayMusic(kMusic);
+
+	// A fixed-step run's films keep the presentation's clock, so a capture's picture is the same.
+	m_pFilms = std::make_unique<Video::Films>(m_assets, m_pAudio.get(), m_arguments.frameStep > 0.0);
 }
 
 
@@ -2031,7 +2045,11 @@ void Application::LoadScene()
 			m_pScene->Clear();
 		}
 	}
-	// The console's displays were the old scene's entities', which a reload reads without them.
+	// The console's displays and films were the old scene's entities', which a reload reads without
+	// them.
+	if (m_pFilms)
+		m_pFilms->Clear();
+	m_consoleFilms.clear();
 	for (const auto &[place, screen] : m_consoleScreens)
 		m_pUi->DestroyScreen(screen);
 	m_consoleScreens.clear();
@@ -2152,12 +2170,52 @@ void Application::SetDisplay(std::span<const std::string> arguments)
 		throw;
 	}
 
-	// The one the command put there before goes with it.
+	// The one the command put there before goes with it, and the film command's film.
+	if (m_pFilms)
+		m_pFilms->Stop(std::exchange(m_consoleFilms[{arguments[0], arguments[1]}], {}));
 	Scene::ScreenHandle &shown = m_consoleScreens[{arguments[0], arguments[1]}];
 	m_pUi->DestroyScreen(std::exchange(shown, screen));
 	auto &places = m_pScene->Registry().get_or_emplace<Scene::ScreensComponent>(entity).places;
 	std::erase_if(places, [&](const Scene::ScreenPlace &place) { return place.place == arguments[1]; });
 	places.push_back({arguments[1], screen, *brightness});
+}
+
+
+void Application::PlayFilm(std::span<const std::string> arguments)
+{
+	if (arguments.size() != 5 && arguments.size() != 6)
+		throw std::invalid_argument{"takes an entity, a place, a film, a width, a height, and a time"};
+	if (!m_pUi || !m_pFilms)
+		throw std::runtime_error{"this run has no UI"};
+	const entt::entity entity = SceneEntity(arguments[0]);
+	const std::optional<int> width = Core::ParseNumber<int>(arguments[3]);
+	const std::optional<int> height = Core::ParseNumber<int>(arguments[4]);
+	const std::optional<double> from =
+	    arguments.size() == 6 ? Core::ParseNumber<double>(arguments[5]) : std::optional{0.0};
+	if (!width || !height || !from)
+		throw std::invalid_argument{"takes whole numbers of pixels, and a time in seconds"};
+
+	const Scene::ScreenHandle screen = m_pUi->CreateScreen(*width, *height);
+	try
+	{
+		Video::FilmPlay play;
+		play.loop = true;
+		play.from = *from;
+		const Video::FilmHandle film = m_pFilms->Play(arguments[2], screen, entity, play);
+		m_pFilms->Stop(std::exchange(m_consoleFilms[{arguments[0], arguments[1]}], film));
+	}
+	catch (...)
+	{
+		m_pUi->DestroyScreen(screen);
+		throw;
+	}
+
+	// The screen the command put there before goes with it; its film, if any, shows on nothing.
+	Scene::ScreenHandle &shown = m_consoleScreens[{arguments[0], arguments[1]}];
+	m_pUi->DestroyScreen(std::exchange(shown, screen));
+	auto &places = m_pScene->Registry().get_or_emplace<Scene::ScreensComponent>(entity).places;
+	std::erase_if(places, [&](const Scene::ScreenPlace &place) { return place.place == arguments[1]; });
+	places.push_back({arguments[1], screen, 1.0f});
 }
 
 
@@ -2627,6 +2685,7 @@ void Application::Shutdown() noexcept
 		m_glfwInput.Detach();
 
 		// The UI holds no device object: the renderer's copies of its textures go with the renderer.
+		m_pFilms.reset();
 		if (m_pAudio)
 			m_soundSources.Clear(*m_pAudio);
 		m_eventSounds.reset();
@@ -3034,6 +3093,12 @@ Resource::ResourceManager &Application::Resources()
 Input::InputSystem &Application::Input()
 {
 	return m_input;
+}
+
+
+Video::Films *Application::Films()
+{
+	return m_pFilms.get();
 }
 
 

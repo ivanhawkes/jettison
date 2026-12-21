@@ -74,9 +74,10 @@ struct PackOptions
 	// read in ranges, which a compressed one is read whole for (FileSystem::ReadRangeInMount), as a
 	// model's meshlet page file is a page at a time (docs/rendering.md, "Streaming meshlets") and a
 	// sound file a read-ahead at a time (docs/audio.md, "Files and formats"), and a texture a level at
-	// a time (docs/rendering.md, "Streaming textures"). FLAC and MP3 barely shrink anyway, and a
-	// cooked texture is zstd inside already.
-	std::vector<std::string> storedSuffixes{".meshlets", ".wav", ".flac", ".mp3", ".ktx2"};
+	// a time (docs/rendering.md, "Streaming textures"), and a film a window at a time (docs/video.md),
+	// which refuses one compressed. FLAC, MP3 and films barely shrink anyway, and a cooked texture is
+	// zstd inside already.
+	std::vector<std::string> storedSuffixes{".meshlets", ".wav", ".flac", ".mp3", ".ktx2", ".webm"};
 
 	// Signs the pack as a whole with the key when set, so a mount names who signed it and refuses it
 	// changed since (FileSystem::SignerOf).

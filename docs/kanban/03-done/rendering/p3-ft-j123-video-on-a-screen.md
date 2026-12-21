@@ -4,7 +4,7 @@ description: 'AV1 and Opus from WebM, decoded on the CPU'
 date: '2026-12-13'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-21'
     due: null
     dependencies: null
     references:
@@ -32,7 +32,7 @@ crashes.
 - **An author's MP4 or MKV is converted** to it by the content build, with the `ffmpeg` tool. The game neither holds nor
   links FFmpeg: it is LGPL 2.1 or later, and far larger than what is needed.
 - **The CPU decodes first,** with [dav1d](https://code.videolan.org/videolan/dav1d). Tests need it, since lavapipe offers
-  no video decoding, and so does a player whose driver has none. [J124](p5-ft-j124-video-decoded-on-the-gpu.md) adds the
+  no video decoding, and so does a player whose driver has none. [J124](../../01-to-do/rendering/p5-ft-j124-video-decoded-on-the-gpu.md) adds the
   GPU.
 
 | Part | Library | Licence, read in its own file 2026-12-13 |
@@ -46,7 +46,7 @@ running, so rough: 182 frames a second on one thread and 273 on four. One film a
 
 ## Plan
 
-- **Must complete first:** [J122](../../03-done/rendering/p3-ft-j122-a-screen-in-the-world.md), whose pixel source this fills.
+- **Must complete first:** [J122](p3-ft-j122-a-screen-in-the-world.md), whose pixel source this fills.
 - Decoding runs on worker threads a few frames ahead, and drops pictures, not sound, when it falls behind. A screen no one
   can see decodes no picture, and catches up from a key frame.
 - The picture is uploaded as its three planes and turned to RGB by a pass of ours into the screen's image. Vulkan's own
@@ -67,13 +67,46 @@ running, so rough: 182 frames a second on one thread and 273 on four. One film a
 
 **Not in it:** video over the network, subtitles, a film over the whole screen, and cameras in the world shown on a screen.
 
-## Waiting on the user
+## Built
 
-Started 2026-12-21 and stopped at its tools: three the build needs are not in `devenv.nix`.
+How it works and is used is in [video](../../../video.md).
 
-- **`meson` and `nasm`:** dav1d builds only with Meson, and its x86 assembly, which the measured speed above is
-  with, needs NASM.
-- **`ffmpeg-headless`:** the content build's conversion and the test clips. nixpkgs' headless build has libaom,
-  SVT-AV1 and libopus; the `ffmpeg` on the PATH today is the system's, not the shell's.
+- The `video` module: `Video::Film`, a film read through the VFS a 256 KiB window at a time by nestegg, decoded on a
+  thread of its own by dav1d and libopus a little ahead of its clock, its file checked against `FilmLimits` before
+  anything is allocated; and `Video::Films`, the films on the scene's screens, which the shell holds
+  (`App::Shell::Films`, null in a shell with none, so Manifest's test shell needs no change).
+- dav1d 1.5.5 (Meson and NASM through `ExternalProject`), libopus 1.6.1 and nestegg at a pinned commit, fetched by
+  CMake; `dependency_probe` opens each.
+- `Render::Picture` on a `ScreenSource`, under its overlay: three planes uploaded and turned to colour by
+  `screen_picture.frag`, BT.709 and BT.601, full and limited range, fitted with bars; a screen may now have no overlay.
+  `IRenderer::SeenScreens` says which screens the last frame saw.
+- `Audio::AudioSystem::PlayStream` and `Audio::StreamFeed`: a placed sound fed as it plays.
+- The console's `film`, the test films (`scripts/make-test-films.sh`, two of under 14 KB), `.webm` stored uncompressed
+  in packs and routed to Git LFS.
 
-Once they are in the shell the work resumes at the Plan, the two libraries above chosen.
+## Decided
+
+- **nestegg over libwebm, libopus over miniaudio's Opus,** recorded in [decisions](../../../decisions.md).
+- **A thread a film, not the engine's workers,** which serve a loop the caller waits on
+  ([decisions](../../../decisions.md#rendering)).
+- **The sound's clock moves as the mixer reads,** gaps in the sound played as silence, so the clock never stalls; a
+  fixed-step run's films keep the presentation's clock and wait for each picture due.
+- **A picture is shown half a millisecond early,** WebM's times being rounded to the millisecond.
+- **A film failing is not an exception after it opens:** it stops, holds its last picture, and `Films` logs why once.
+
+## Met
+
+- **1080p at 30 a second:** a 1080p SVT-AV1 clip at 13 Mbit/s decodes at 303 pictures a second when waited for, and played
+  in real time for 10 s showed 301 pictures and dropped none (the 3900X, a debug build, dav1d's release build). The
+  `screens` bench played it on a 1920 x 1080 screen, offscreen on the RTX 5070 Ti, its bars in their colours.
+- **Looped, paused, stopped and started from a place by the game:** the `video` suite plays each, seeks before and past a
+  key picture, and stops a film through `Films`, its sound gone with it.
+- **Sound placed and within 40 ms of the picture after ten minutes:** the suite mixes ten minutes of a looping film through
+  `AudioSystem` with no device, the picture shown always the one due by the sound mixed, at most 41.7 ms behind it, the
+  clock within 40 ms of what was mixed.
+- **The same frame at the same fixed time:** two runs of the `screens` bench with two films, offscreen on lavapipe at a
+  fixed step, wrote the same file to the byte. `scripts/capture.sh` itself was not run: its `clang-headless` preset
+  was not built in the lane, and `clang-debug`'s GLFW has only Wayland, which a sandboxed Xvfb cannot give it.
+- **Broken, cut-off and hostile files:** the suite refuses a missing file, one not WebM, one cut to its head, one of VP9,
+  and one past each limit, each with why; plays one cut part-way to where it stops; stops one of a packet past its limit
+  with why; and plays 64 randomly damaged copies, refused or stopped, with no crash.

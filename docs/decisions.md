@@ -899,7 +899,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   with it and fuzzes it. libwebm is C++ several times the size, most of it the writer, which a game
   that only plays films does not need. nestegg cuts no releases, so it is pinned to a commit of its
   main branch and reviewed with the other pins
-  ([video](kanban/01-to-do/rendering/p3-ft-j123-video-on-a-screen.md)).
+  ([video](kanban/03-done/rendering/p3-ft-j123-video-on-a-screen.md)).
+- **A film decodes on a thread of its own, not the engine's workers** (2026-12-21, J123). The workers
+  (`Jobs::WorkerPool`) run a loop the caller waits on, one caller at a time; a film decodes beside the
+  frame, a few pictures ahead of its clock, for as long as it plays. So each film has a thread that reads
+  and decodes its packets, and dav1d spreads a picture over four threads of its own, which is where the
+  work is: one film at 30 a second is about a sixth of a core ([video](video.md#reading-and-decoding)).
 
 ## Transparency, particles and post-processing
 
@@ -1045,7 +1050,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   miniaudio's Opus decoder reads Ogg Opus files through libopusfile, which needs libogg and libopus
   besides; a WebM holds bare Opus packets, which libopus decodes alone, and the PCM goes to miniaudio
   as a streamed sound. One library, not three, and miniaudio's Opus stays off
-  ([video](kanban/01-to-do/rendering/p3-ft-j123-video-on-a-screen.md)).
+  ([video](kanban/03-done/rendering/p3-ft-j123-video-on-a-screen.md)).
 
 ## Animation and cinematics
 

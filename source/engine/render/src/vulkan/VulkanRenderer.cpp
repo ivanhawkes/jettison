@@ -150,6 +150,12 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	std::vector<Scene::ScreenHandle> SeenScreens() const override
+	{
+		return m_pRenderer->SeenScreens();
+	}
+
+
 	std::size_t ReloadChangedPrograms() override
 	{
 		return m_pRenderer->ReloadChangedPrograms();

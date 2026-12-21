@@ -19,6 +19,7 @@
 #include <jettison/render/FrameStats.h>
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/PathSettings.h>
+#include <jettison/render/Screen.h>
 
 struct GLFWwindow;
 struct ImFont;
@@ -214,6 +215,10 @@ class IRenderer
 	// the last frame drew, none for an entity it drew none of: the level the shell has its control
 	// rigs evaluate at next (docs/characters.md, "RigLogic in the engine").
 	virtual std::optional<std::uint32_t> DrawnLevel(entt::entity entity) const = 0;
+
+	// The screens in the world the last frame's view had (render/Screen.h), drawn again or not: a film
+	// on one it had not decodes no picture (docs/video.md, "A screen no one sees").
+	virtual std::vector<Scene::ScreenHandle> SeenScreens() const = 0;
 
 	// Builds again the pipelines of each program whose SPIR-V changed on the disk, and reads again
 	// each whose descriptor did, and returns how many of either were; one that does not build, or is
