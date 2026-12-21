@@ -394,6 +394,27 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Passage: a sensor arriving in the same batch as a car leaves the car its exit")
+{
+	Fixture fixture;
+	entt::registry &registry = fixture.world.Registry();
+
+	// The sensor's entity is first, so it is placed before the car in the batch.
+	const entt::entity sensor = fixture.Car(kBuilding, {}, Physics::BodyKind::Dynamic);
+	const entt::entity car = fixture.Car(kBuilding, {}, Physics::BodyKind::Dynamic);
+	registry.get<Physics::Body>(sensor).sensor = true;
+	fixture.world.Step();
+
+	const std::vector<glm::dvec3> way{{0.0, 0.0, 0.0}, {0.0, 0.0, -10.0}};
+	fixture.passages.Begin(fixture.world, sensor, Fixture::Way(way), 0.0);
+	fixture.passages.Begin(fixture.world, car, Fixture::Way(way), 0.0);
+	while (registry.any_of<Transit::Passage>(sensor) || registry.any_of<Transit::Passage>(car))
+		fixture.world.Step();
+
+	CHECK(registry.get<Sim::Transform>(car).position == glm::dvec3{0.0, 0.0, -10.0});
+}
+
+
 TEST_CASE("Passage: a traveller on rails is refused, changing nothing")
 {
 	Fixture fixture;

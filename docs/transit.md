@@ -281,7 +281,7 @@ The diagram shows a claimant's claim. Every function is a template on the slot a
 
 `Passages` and `Portals` are complete systems for games whose passages and portals need no
 saved fields of their own. A game that needs more keeps its own component and system, and calls the
-parts directly: `TakeOut`, `Underway`, `Occupants`, `ClearPlace` and `BringOut` for passages;
+parts directly: `TakeOut`, `Underway`, `Occupants`, `Admit`, `ClearPlace` and `BringOut` for passages;
 `Depart`, `Arriving`, `NextArrival` and `ComeOut` for portals. Such a system runs after physics,
 and an exception there leaves the step part-way, so, as `Passages` and `Portals` do, it asks its
 game for a trip's exit or carrier as the trip begins and as a save holding it loads
@@ -483,7 +483,7 @@ The settled choices are in [decisions](decisions.md#transit).
 - `transit/Path.h`: `Steps`, `Eased`, `Facing`, `Length`, `Along`, `Split`, `SplitAlong`,
   `Drift`, `Underway`.
 - `transit/Passage.h`: `Passage`, `PassageEnded`, `Passages`, `TakeOut`, `BringOut`,
-  `DepartureStep`, `GiveUpDestination`, `Occupant`, `Occupants`, `ClearPlace`.
+  `DepartureStep`, `GiveUpDestination`, `Occupant`, `Occupants`, `Admit`, `ClearPlace`.
 - `transit/Portal.h`: `Exit`, `InPortal`, `PortalLeft`, `Portals`, `Depart`, `Arriving`,
   `NextArrival`, `ComeOut`.
 - `transit/Link.h`: `Place`, `Link`, `Join`, `Hop`, `Through`.

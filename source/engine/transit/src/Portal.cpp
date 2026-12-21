@@ -43,7 +43,7 @@ void ComeOut(
 		place.position +=
 		    place.orientation * glm::dvec3{0.0, 0.0, -(exits[index].ahead + radius + clearance)};
 		place.position = ClearPlace(occupants, frames[index], place, radius, clearance);
-		occupants.push_back({frames[index], place.position, radius});
+		Admit(occupants, *body, {frames[index], place.position, radius});
 	}
 
 	for (std::size_t index = 0; index < arriving.size(); ++index)

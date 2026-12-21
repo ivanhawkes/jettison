@@ -74,6 +74,13 @@ std::vector<Occupant> Occupants(
 }
 
 
+void Admit(std::vector<Occupant> &occupants, const Physics::Body &body, const Occupant &arrival)
+{
+	if (!body.sensor)
+		occupants.push_back(arrival);
+}
+
+
 glm::dvec3 ClearPlace(
     std::span<const Occupant> occupants, std::uint64_t frame, const Sim::Transform &place,
     double radius, double clearance)
@@ -283,7 +290,7 @@ void Passages::Place(Sim::SimWorld &world) const
 		Sim::Transform place{origin + passage.path.back(), Facing(Along(passage.path, 1.0).second)};
 		const double radius = m_physics.ShapeRadius(passage.body.shape);
 		place.position = ClearPlace(*occupants, frame, place, radius, kArrivalClearance);
-		occupants->push_back({frame, place.position, radius});
+		Admit(*occupants, passage.body, {frame, place.position, radius});
 		BringOut(registry, entity, place, passage.body, passage.frame);
 		registry.remove<Passage>(entity);
 		world.Events().Emit(PassageEnded{entity});

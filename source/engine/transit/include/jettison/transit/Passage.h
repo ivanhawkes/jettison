@@ -69,6 +69,10 @@ std::vector<Occupant> Occupants(
     const entt::registry &registry, const Physics::PhysicsWorld &physics,
     std::span<const std::uint64_t> frames);
 
+// Adds an arrival's body to the occupants once it is placed, as Occupants counts them: a sensor,
+// which nothing meets, is left out, so the arrivals after it keep their exits.
+void Admit(std::vector<Occupant> &occupants, const Physics::Body &body, const Occupant &arrival);
+
 // Where an arrival of that radius comes out in the frame: at the place if it is clear of every
 // occupant there by both radii and the clearance, or else at the first place clear on rings about
 // it, in the plane across the way it faces (its x and y axes), each ring the arrival's breadth and

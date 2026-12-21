@@ -228,6 +228,20 @@ request can otherwise stop the simulation in the middle of serving a queue.
   `source/engine/sim/tests/SimTests.cpp:410`.
 - **Effort:** small, in the ferry fixture, verifying the same values across build types.
 
+### 15. [bug] [medium] A sensor arriving in the same batch pushes a later car off its exit
+
+**Fixed 2026-12-21.** Found by the review-model comparison, by reading the code.
+
+- **Where:** `source/engine/transit/src/Passage.cpp`, `Passages`' arrival loop, and
+  `source/engine/transit/src/Portal.cpp`, `ComeOut`.
+- **Now:** `Occupants` leaves sensors out, but both arrival loops added every arrival to the occupants
+  once placed, sensor or not. A sensor placed before a car in the batch took the car's exit, and the
+  car came out on a ring.
+- **Fixed:** `Admit` adds an arrival as `Occupants` counts it, and both loops call it. The test sends a
+  sensor and a car to one exit in one batch; it failed on the old push, and the car keeps its exit now.
+- **Checked:** The transit suite passes (35 cases).
+- **Effort:** small.
+
 ### Looked at and sound (second review)
 
 - The `clang-debug` build and `ctest -j 24 -R '^transit$'` passed through lane B's `heavy.sh`.
