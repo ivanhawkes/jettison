@@ -22,15 +22,19 @@ relying on them after an upgrade.
 |---|---|---|
 | Documentation and summaries | `gpt-6-luna` | low |
 | Mechanical changes, routine refactoring, unit tests, plain bug fixes | `gpt-6.1-terra` | low to medium |
-| Every Codex review: the weekly module review, the cross-review's default (the user's, 2026-12-20) | `gpt-6.2-sol` | high |
+| Every Codex review: the weekly module review, the cross-review's default (the user's, 2026-12-21) | `gpt-6.3-astra` | medium |
+| A deep cleanse: the module review run about once a month and at a major milestone (the user's, 2026-12-21) | `gpt-6.2-sol` | high |
 | Features | `gpt-6.2-sol` | medium |
 | Lifetimes, concurrency, atomics, undefined behaviour, invariants across modules | `gpt-6.2-sol` | high |
 | Architectural decisions; a defect still open after a competent look | `gpt-6.2-astra` | medium to high |
 
 Prefer `gpt-6.2-sol` to `gpt-6.1-sol` unless the older model is wanted for a reason: a
 regression, or an independent opinion. Planning reviews (plans, the kanban's tracks, design documents)
-run `gpt-6.2-sol` at high, at the user's call: their mistakes cost the most to undo. Code reviews do too since
-2026-12-20 (the user's): Astra 6.3 at medium, used from 2026-12-12, spent the five-hour allowance too fast.
+run `gpt-6.2-sol` at high, at the user's call: their mistakes cost the most to undo. Code reviews run Astra 6.3 at
+medium (the user's, 2026-12-21), after the same modules were reviewed at each setting: Astra at high found little
+more than at medium for up to twice the tokens, about as far from its own second run as from medium, while Sol at
+high found the most deep defects no Astra run had. So a deep cleanse, the module review now and then, runs Sol at
+high, a second model being worth more than more effort from the same one.
 
 - **Escalate on evidence.** Medium is the default outside reviews, high a targeted round on a question medium could
   not settle (a finding marked "Deeper review: yes"), Astra what stays unresolved after that. Each
