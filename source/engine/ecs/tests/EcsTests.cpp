@@ -1,9 +1,16 @@
 #include <jettison/ecs/Scheduler.h>
+#include <jettison/jobs/WorkerPool.h>
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <mutex>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -345,4 +352,97 @@ TEST_CASE("Ecs: an exception from a system stops its phase there")
 	CHECK_THROWS_WITH_AS(
 	    scheduler.Run(TickPhase::Simulation, registry, 0.0), "bad step", std::runtime_error);
 	CHECK(log == std::vector<std::string>{"first"});
+}
+
+
+TEST_CASE("Ecs: on workers, systems whose access does not conflict run at the same time")
+{
+	// Each waits for the other to start: run one after the other, neither sees both.
+	std::atomic<int> started{0};
+	std::atomic<int> metOther{0};
+	const auto meeting = [&](entt::registry &, double)
+	{
+		++started;
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+		while (started.load() < 2 && std::chrono::steady_clock::now() < deadline)
+			std::this_thread::yield();
+		metOther += started.load() == 2 ? 1 : 0;
+	};
+	Scheduler scheduler;
+	scheduler.Register(
+	    {"steer", TickPhase::Simulation, Access::Of<Position>().Writing<Velocity>(), {}, meeting});
+	scheduler.Register({"heal", TickPhase::Simulation, Access::Of<>().Writing<Health>(), {}, meeting});
+	Jettison::Jobs::WorkerPool workers{2};
+	entt::registry registry;
+	scheduler.Run(TickPhase::Simulation, registry, 0.0, workers);
+	CHECK(metOther.load() == 2);
+}
+
+
+TEST_CASE("Ecs: on workers, conflicting and constrained systems keep their order, on any threads")
+{
+	for (const std::size_t threads : {std::size_t{0}, std::size_t{1}, std::size_t{5}})
+	{
+		std::mutex mutex;
+		std::vector<std::string> log;
+		const auto entry = [&](std::string name, Access access, std::vector<std::string> after = {})
+		{
+			return SystemDescription{
+			    name, TickPhase::Simulation, std::move(access), std::move(after),
+			    [&, name](entt::registry &, double)
+			    {
+				    const std::scoped_lock lock{mutex};
+				    log.push_back(name);
+			    }};
+		};
+		Scheduler scheduler;
+		scheduler.Register(entry("move", Access::Of<Velocity>().Writing<Position>()));
+		scheduler.Register(entry("heal", Access::Of<>().Writing<Health>()));
+		scheduler.Register(entry("steer", Access::Of<Position>().Writing<Velocity>()));
+		scheduler.Register(entry("report", Access::Of<>(), {"heal"}));
+		scheduler.Register(entry("anything", {}));
+		scheduler.Register(entry("regen", Access::Of<>().Writing<Health>()));
+		Jettison::Jobs::WorkerPool workers{threads};
+		entt::registry registry;
+		scheduler.Run(TickPhase::Simulation, registry, 0.0, workers);
+		REQUIRE(log.size() == 6);
+		const auto at = [&](std::string_view name)
+		{ return std::ranges::find(log, name) - log.begin(); };
+		CHECK(at("move") < at("steer"));
+		CHECK(at("heal") < at("report"));
+		CHECK(at("anything") == 4);
+		CHECK(at("regen") == 5);
+		CHECK(std::as_const(registry).storage<Health>() != nullptr);
+	}
+}
+
+
+TEST_CASE(
+    "Ecs: on workers, the first exception in run order of a batch is rethrown, and no later batch runs")
+{
+	std::atomic<bool> later{false};
+	Scheduler scheduler;
+	scheduler.Register(
+	    {"first",
+	     TickPhase::Simulation,
+	     Access::Of<>().Writing<Position>(),
+	     {},
+	     [](entt::registry &, double)
+	     {
+		     std::this_thread::sleep_for(std::chrono::milliseconds{20});
+		     throw std::runtime_error{"first"};
+	     }});
+	scheduler.Register(
+	    {"second",
+	     TickPhase::Simulation,
+	     Access::Of<>().Writing<Velocity>(),
+	     {},
+	     [](entt::registry &, double) { throw std::runtime_error{"second"}; }});
+	scheduler.Register(
+	    {"later", TickPhase::Simulation, {}, {}, [&](entt::registry &, double) { later = true; }});
+	Jettison::Jobs::WorkerPool workers{2};
+	entt::registry registry;
+	CHECK_THROWS_WITH_AS(
+	    scheduler.Run(TickPhase::Simulation, registry, 0.0, workers), "first", std::runtime_error);
+	CHECK_FALSE(later.load());
 }

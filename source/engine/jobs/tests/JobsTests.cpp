@@ -621,17 +621,35 @@ TEST_CASE("Jobs: the I/O worker and a pool's workers name their threads")
 }
 
 
-TEST_CASE("Jobs: a body that calls ParallelFor stops the run, where assertions are on")
+TEST_CASE("Jobs: a body's own ParallelFor runs all its items on the body's thread")
 {
-#if defined(__linux__) && !defined(NDEBUG)
-	CHECK(Aborts(
-	    [](WorkerPool &pool)
+	WorkerPool pool{3};
+	WorkerPool other{2};
+	CHECK_FALSE(WorkerPool::InBody());
+	std::atomic<std::size_t> items{0};
+	std::atomic<std::size_t> elsewhere{0};
+	std::atomic<std::size_t> outside{0};
+	pool.ParallelFor(
+	    16, 1,
+	    [&](std::size_t, std::size_t)
 	    {
-		    pool.ParallelFor(
-		        64, 1, [&pool](std::size_t, std::size_t)
-		        { pool.ParallelFor(64, 1, [](std::size_t, std::size_t) {}); });
-	    }));
-#endif
+		    outside += WorkerPool::InBody() ? 0 : 1;
+		    const std::thread::id body = std::this_thread::get_id();
+		    for (WorkerPool *pInner : {&pool, &other})
+		    {
+			    pInner->ParallelFor(
+			        64, 1,
+			        [&](std::size_t begin, std::size_t end)
+			        {
+				        items += end - begin;
+				        elsewhere += std::this_thread::get_id() != body ? 1 : 0;
+			        });
+		    }
+	    });
+	CHECK(items.load() == 16 * 64 * 2);
+	CHECK(elsewhere.load() == 0);
+	CHECK(outside.load() == 0);
+	CHECK_FALSE(WorkerPool::InBody());
 }
 
 

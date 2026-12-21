@@ -238,6 +238,7 @@ and ends the program with failure.
 | `--geometry-budget <MiB>` | The most geometry holds on the device, in MiB, fractions too, over the setting `render.geometryBudget` ([the geometry budget](rendering.md#the-geometry-budget)): a small one shows the indexed levels give way |
 | `--texture-budget <MiB>` | The most the material textures hold on the device, in MiB, fractions too, over the setting `render.textureBudget` ([the texture budget](rendering.md#the-texture-budget)): a small one shows the streamed textures' finer levels give way |
 | `--offscreen` | Draws with no display or window; console lines come only through `--run`. While content loads, each frame pauses 2 ms (`kOffscreenLoadingPause`), since back-to-back frames on the card driving the monitor kept its compositor out until the driver killed the context ([J106](kanban/03-done/rendering/p2-is-j106-hairs-orm-map-loses-the-5060-ti.md)); a benchmark's timed frames are not paused |
+| `--parallel-systems` | Runs the world's systems side by side where their declared access lets them ([the scheduler](simulation.md#the-scheduler)), for a profile of a step |
 | `--window <width>x<height>` | The window's size |
 | `--ambient-occlusion`, `--no-ambient-occlusion` | Ambient occlusion on or off, in place of the renderer's choice for the device |
 | `--bloom <strength>` | Bloom's strength, 0.04 by default; 0 for none |
@@ -279,6 +280,7 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `quit` | Ends the run |
 | `save [name]`, `load [name]` | Saves or loads by name, `quicksave` by default ([persistence](persistence.md#saving-in-the-shell)) |
 | `saves [on or off]` | Lists the saves, or shows or hides their screen |
+| `hash` | Logs the world's [state hash](glossary.md#state-hash) and its step: two runs of one command stream compare, as one-thread and `--parallel-systems` runs do |
 | `document <path> [on or off]` | Shows a UI document by its path in the asset tree, loaded the first time and kept for the run, or hides it ([the game UI](ui.md#the-game-ui)) |
 | `display <entity> <place> <document> <width> <height> [brightness]` | Shows a UI document on the scene entity of that id, at the place its material names a screen by, on a screen of that size in pixels, in place of the last it put there, until the scene is loaded again ([a screen in the world](rendering.md#a-screen-in-the-world)) |
 | `bind <context> <action> [bindings...]`, `unbind <context> <action>` | Rebinds an action, or says its bindings; puts it back. Either writes the settings |

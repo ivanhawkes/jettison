@@ -271,7 +271,10 @@ void SimWorld::Step()
 		if (m_recording)
 			m_recorded.push_back({step, std::move(command)});
 	}
-	m_scheduler.Run(Ecs::TickPhase::Simulation, m_registry, FixedStep());
+	if (m_parallelSystems)
+		m_scheduler.Run(Ecs::TickPhase::Simulation, m_registry, FixedStep(), Workers());
+	else
+		m_scheduler.Run(Ecs::TickPhase::Simulation, m_registry, FixedStep());
 	m_clock.Advance();
 }
 

@@ -52,6 +52,16 @@ the game's ([Process](#process)).
   its workers are pinned as the shell's are, so a world stepping beside a frame shares their cores.
   `DefaultThreads()` workers, which `SetWorkerThreads` sets, none for a test that compares.
   [Simulation](simulation.md#work-over-threads)
+- **Whole systems side by side in batches their access fixes, off by default** (2026-12-22, J31).
+  `Ecs::Scheduler` puts each system in the batch after the last holding an earlier system it
+  conflicts with or is constrained after, and runs a batch on the world's own pool, so the state is the
+  run in order's to the hash. Batches rather than a graph of ready systems: one barrier a batch, no
+  queue, and the same batches every run. The pool is the one `ComputeThenApply` uses, not another, so
+  a step never holds two sets of threads; a loop a system runs beside others runs in place. Off by
+  default (`SetParallelSystems`), because switching it on costs: a system beside others loses its
+  own loops' threads, and nothing checks that a system's declared access is complete. On once a
+  profile shows a step gains and its systems' access is audited.
+  [Simulation](simulation.md#the-scheduler)
 
 ## Scenes
 

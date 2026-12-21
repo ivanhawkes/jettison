@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include <jettison/jobs/WorkerPool.h>
 #include <jettison/profile/Profile.h>
 
 namespace Jettison::Ecs
@@ -135,8 +136,11 @@ void Scheduler::Register(SystemDescription system)
 	m_systems.push_back(std::move(system));
 	try
 	{
+		const std::size_t phase = Index(m_systems.back().phase);
 		m_order.resize(kPhaseCount);
-		m_order[Index(m_systems.back().phase)] = Sort(m_systems.back().phase);
+		m_batches.resize(kPhaseCount);
+		m_order[phase] = Sort(m_systems.back().phase);
+		m_batches[phase] = Batch(m_order[phase]);
 	}
 	catch (...)
 	{
@@ -182,6 +186,29 @@ std::vector<std::size_t> Scheduler::Sort(TickPhase phase) const
 }
 
 
+std::vector<std::vector<std::size_t>> Scheduler::Batch(const std::vector<std::size_t> &order) const
+{
+	// A direct check is enough: a chain of constraints passes through systems between its ends in run
+	// order, each a batch later than the one before it.
+	std::vector<std::size_t> batchOf(order.size(), 0);
+	std::vector<std::vector<std::size_t>> batches;
+	for (std::size_t later = 0; later < order.size(); ++later)
+	{
+		const SystemDescription &system = m_systems[order[later]];
+		for (std::size_t earlier = 0; earlier < later; ++earlier)
+		{
+			const SystemDescription &before = m_systems[order[earlier]];
+			if (before.access.ConflictsWith(system.access) || Precedes(before, system))
+				batchOf[later] = std::max(batchOf[later], batchOf[earlier] + 1);
+		}
+		if (batchOf[later] == batches.size())
+			batches.emplace_back();
+		batches[batchOf[later]].push_back(order[later]);
+	}
+	return batches;
+}
+
+
 void Scheduler::Validate() const
 {
 	if (m_validated)
@@ -216,6 +243,43 @@ void Scheduler::Run(TickPhase phase, entt::registry &registry, double deltaTime)
 		const SystemDescription &system = m_systems[index];
 		ZoneTransientN(systemZone, system.name.c_str(), true);
 		system.run(registry, deltaTime);
+	}
+}
+
+
+void Scheduler::Run(
+    TickPhase phase, entt::registry &registry, double deltaTime, Jobs::WorkerPool &workers) const
+{
+	Validate();
+	if (m_batches.empty())
+		return;
+	const auto run = [&](std::size_t index)
+	{
+		const SystemDescription &system = m_systems[index];
+		ZoneTransientN(systemZone, system.name.c_str(), true);
+		system.run(registry, deltaTime);
+	};
+	for (const std::vector<std::size_t> &batch : m_batches[Index(phase)])
+	{
+		if (batch.size() == 1)
+		{
+			run(batch.front());
+			continue;
+		}
+		for (const std::size_t index : batch)
+		{
+			for (const auto assure : m_systems[index].access.storages)
+				assure(registry);
+		}
+
+		// ComputeInOrder for its exception, the first system's in run order; the results are nothing.
+		(void)workers.ComputeInOrder(
+		    batch.size(), 1,
+		    [&](std::size_t item)
+		    {
+			    run(batch[item]);
+			    return 0;
+		    });
 	}
 }
 

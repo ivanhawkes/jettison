@@ -357,7 +357,7 @@ writes are for, is in [the scheduler](simulation.md#the-scheduler); the render p
 
 ## Threading
 
-The main thread runs the frame loop above, every system, physics (Jolt's step shared out over a pool
+The main thread runs the frame loop above, every system (but a world's run side by side on its workers), physics (Jolt's step shared out over a pool
 of its own where the game asks for one) and all Vulkan submission. The other threads are each owned by one
 module and touch no engine state, but for the world's workers, which read the world:
 
@@ -371,7 +371,7 @@ module and touch no engine state, but for the world's workers, which read the wo
 | A film's | `video` (`Film.cpp`), one a film playing | Reads the film's packets and decodes them a few pictures and up to a second of sound ahead of its clock, handing them to the main thread under a lock; asleep while it is far enough ahead ([video](video.md#reading-and-decoding)). |
 | dav1d's | dav1d, four a film | Decode a film's pictures for its thread. |
 | Tracy | Tracy's client | Sends profile data, only when `JETTISON_PROFILE` compiles it in. |
-| The world's workers | `Sim::SimWorld`'s own `Jobs::WorkerPool`, made at its first use | Share out a system's per-item work in a step (`SimWorld::ComputeThenApply`): each item computed into a result of its own, the results applied on the stepping thread in item order, the lowest item's exception rethrown, so the state is the same on any number of threads ([simulation](simulation.md#work-over-threads)). Placed and named as the shell's are. |
+| The world's workers | `Sim::SimWorld`'s own `Jobs::WorkerPool`, made at its first use | Share out a system's per-item work in a step (`SimWorld::ComputeThenApply`): each item computed into a result of its own, the results applied on the stepping thread in item order, the lowest item's exception rethrown, so the state is the same on any number of threads ([simulation](simulation.md#work-over-threads)). Where the world asks (`SetParallelSystems`), they also run a step's systems whose declared access does not conflict side by side, to the same state ([the scheduler](simulation.md#the-scheduler)). Placed and named as the shell's are. |
 | The workers | `Jobs::WorkerPool`, the shell's | Share out a frame's loops over items (the scene's own transforms and rigs' poses, the renderer's draws: their models, bounds, levels, culling, batch lists and instances) in chunks, the main thread taking chunks too and waiting for the loop. Each item writes only its own place, so the result is the same on any number of threads. One a core but the caller's, pinned to it where the platform names its cores (Linux's sysfs, a malformed description refused and none pinned), those sharing a last-level cache with the core the constructing thread was on first, among the processors that thread's affinity mask allows, which the workers inherit; the caller is not pinned, and may be moved onto a worker's core. Each thread has a home block of a loop's chunks, the same in every loop of the same count and grain, and takes from the end of the others' once its own is done, so an item's data is often, not always, in the cache of the core that wrote it last frame; the caller runs each loop's first chunk, claimed before a worker wakes. |
 
 Each of the engine's own names itself as it starts (`Platform::NameThread`): `pool 1` onwards, `io`,
@@ -381,8 +381,8 @@ apart.
 `net` starts no thread: a game's server and clients call `Poll` from their own loop. The engine
 spreads its work over threads wherever a profile shows work done item by item (the user's, 2026-12-01:
 the development machine has many cores that are slow alone, and a game's CPU must not hold back a fast
-GPU). The workers serve loops inside a system, the world's its per-item work; running whole systems side by side on their declared
-access is [J31](kanban/01-to-do/simulation/p3-ft-j31-a-parallel-scheduler.md).
+GPU). The workers serve loops inside a system, the world's its per-item work and, where it asks, whole systems side by side on
+their declared access; a loop a body of a pool calls runs in place on its thread.
 
 ## Lifetimes
 

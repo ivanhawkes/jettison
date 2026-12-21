@@ -28,7 +28,9 @@ namespace Jettison::Jobs
 // frame: which thread steals which chunks differs from loop to loop, and a loop of another count or
 // grain has other blocks.
 //
-// One caller at a time, and a body does not call ParallelFor: a debug build asserts both.
+// One caller at a time, which a debug build asserts. A ParallelFor called from a body, of this pool or
+// another, runs all its items on the body's thread: so whole systems run side by side on a pool
+// (Ecs::Scheduler) keep their own loops, run in place.
 class WorkerPool
 {
   public:
@@ -68,6 +70,9 @@ class WorkerPool
 	std::size_t Threads() const;
 
 	static std::size_t DefaultThreads();
+
+	// Whether this thread is running a pool's body, so a ParallelFor it calls runs in place.
+	static bool InBody();
 
   private:
 	friend struct WorkerPoolSeams;

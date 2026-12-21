@@ -139,6 +139,10 @@ struct Options
 	// out, and logged, before the content phase checks the rest.
 	bool server{};
 
+	// The world's systems run side by side where their access lets them
+	// (Sim::SimWorld::SetParallelSystems).
+	bool parallelSystems{};
+
 	// The mods' scripts, run beside the world under these limits: their definitions (defs/scripts)
 	// loaded after the game's content, and a script host made once the world is registered, its
 	// commands sent into the world's queue as the game's sender says. None for no scripts.

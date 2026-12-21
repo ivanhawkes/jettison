@@ -180,7 +180,7 @@ void Populate(Sim::SimWorld &world, bool withHold = true)
 	world.RegisterSystem(
 	    {"mine",
 	     Ecs::TickPhase::Simulation,
-	     Ecs::Access::Of<>().Writing<Hold>(),
+	     Ecs::Access::Of<>().Writing<Hold, Math::Random>(),
 	     {"integrate"},
 	     [](entt::registry &registry, double)
 	     {
@@ -414,6 +414,56 @@ TEST_CASE("Sim: the same seed and command stream give the same state, in every b
 	Populate(reseeded);
 	Run(reseeded, kSteps);
 	CHECK(reseeded.StateHash() != first.StateHash());
+}
+
+
+TEST_CASE(
+    "Sim: systems run side by side end each step at the state they reach in order, on any threads")
+{
+	RegisterTypes();
+	std::vector<std::uint64_t> hashes;
+	for (const bool parallel : {false, true})
+	{
+		for (const std::size_t workers : {std::size_t{0}, std::size_t{1}, std::size_t{7}})
+		{
+			Sim::SimWorld world{kStep, kSeed};
+			world.SetWorkerThreads(workers);
+			world.SetParallelSystems(parallel);
+			Populate(world);
+
+			// Beside mine, which writes the holds: its own per-item loop runs in place there.
+			world.RegisterSystem(
+			    {"brake",
+			     Ecs::TickPhase::Simulation,
+			     Ecs::Access::Of<Position>().Writing<Velocity>(),
+			     {"integrate"},
+			     [&world](entt::registry &registry, double)
+			     {
+				     const std::vector<entt::entity> ships =
+				         Sim::InEntityOrder<Position, Velocity>(registry);
+				     const entt::registry &reading = registry;
+				     world.ComputeThenApply(
+				         ships.size(), 1,
+				         [&](std::size_t item)
+				         {
+					         return reading.get<Velocity>(ships[item]).value * 0.99 -
+					                reading.get<Position>(ships[item]).value * 1e-6;
+				         },
+				         [&](std::size_t item, glm::dvec3 braked)
+				         { registry.get<Velocity>(ships[item]).value = braked; });
+			     }});
+			CHECK(world.Scheduler().Ambiguities(Ecs::TickPhase::Simulation).empty());
+			Run(world, kSteps / 2);
+			hashes.push_back(world.StateHash());
+			Run(world, kSteps);
+			hashes.push_back(world.StateHash());
+		}
+	}
+	for (std::size_t run = 2; run < hashes.size(); run += 2)
+	{
+		CHECK(hashes[run] == hashes[0]);
+		CHECK(hashes[run + 1] == hashes[1]);
+	}
 }
 
 

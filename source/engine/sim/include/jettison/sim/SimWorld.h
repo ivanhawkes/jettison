@@ -443,17 +443,20 @@ class SimWorld
 	// result) on the stepping thread, in item order (Jobs::WorkerPool::ComputeInOrder says what compute
 	// may touch and what is thrown; no result is applied if an item throws). An item creates or
 	// destroys no entity, and adds or removes no component, since the packed order a save keeps would
-	// then depend on the threads; a debug build asserts it of the registry's storages. apply may do
-	// anything a system does.
+	// then depend on the threads; a debug build asserts it of the registry's storages, but for a system
+	// run beside others (SetParallelSystems), whose others may change their own. apply may do anything
+	// a system does.
 	template <typename Compute, typename Apply>
 	void ComputeThenApply(std::size_t count, std::size_t grain, const Compute &compute, Apply &&apply)
 	{
 #ifndef NDEBUG
-		const std::vector<std::size_t> sizes = Detail::StorageSizes(m_registry);
+		const bool beside = Jobs::WorkerPool::InBody();
+		const std::vector<std::size_t> sizes =
+		    beside ? std::vector<std::size_t>{} : Detail::StorageSizes(m_registry);
 #endif
 		auto results = Workers().ComputeInOrder(count, grain, compute);
 #ifndef NDEBUG
-		JETTISON_ASSERT(Detail::StorageSizes(m_registry) == sizes);
+		JETTISON_ASSERT(beside || Detail::StorageSizes(m_registry) == sizes);
 #endif
 		for (std::size_t item = 0; item < count; ++item)
 			apply(item, std::move(results[item]));
@@ -461,8 +464,18 @@ class SimWorld
 
 	// The pool ComputeThenApply shares work over, made at its first use, so a world that shares none
 	// starts no thread. A system may run Jobs::WorkerPool::ParallelFor on it too, each item writing
-	// only its own. Called from the stepping thread alone: the pool takes one caller at a time.
+	// only its own. Called from the stepping thread alone, or from a system run beside others: the
+	// pool takes one caller at a time, and runs a loop called from its own body in place.
 	Jobs::WorkerPool &Workers();
+
+	// Whether a step runs its systems side by side on Workers() where their declared access lets it
+	// (Ecs::Scheduler::Run on workers), to the same state, to the hash, as one after another on the
+	// stepping thread, which it does by default. On, each system's access names all it touches
+	// (Ecs::Access), and one run beside others runs its own loops in place.
+	void SetParallelSystems(bool parallel)
+	{
+		m_parallelSystems = parallel;
+	}
 
 	// The workers beside the stepping thread, Jobs::WorkerPool::DefaultThreads() until set; none runs
 	// every item on the stepping thread, as a test may ask. Results are the same either way. Takes
@@ -567,5 +580,6 @@ class SimWorld
 	std::vector<LoadCheck> m_loadChecks;
 	std::optional<std::size_t> m_workerThreads;
 	std::unique_ptr<Jobs::WorkerPool> m_pWorkers;
+	bool m_parallelSystems{false};
 };
 } // namespace Jettison::Sim

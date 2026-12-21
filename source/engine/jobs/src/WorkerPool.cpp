@@ -34,6 +34,10 @@ constexpr unsigned kThreadsACore = 2;
 // A cache line on the machines the engine is built for, so no two seats share one.
 constexpr std::size_t kCacheLine = 64;
 
+// Set while the thread runs a pass's chunk. Only a pass's chunk sets it, and a ParallelFor under it
+// runs in place, so it is never set twice.
+thread_local bool t_inBody = false;
+
 // The pass's gate, one word: the workers inside it in the low bits, whether it is open above them,
 // and its generation above that. A worker enters and leaves with one atomic operation each, where a
 // mutex taken twice a pass made the workers woken together meet at its lock (the module review's
@@ -190,6 +194,7 @@ struct WorkerPool::State
 		if (failed.load(std::memory_order_relaxed))
 			return;
 		const std::size_t begin = chunk * work.grain;
+		t_inBody = true;
 		try
 		{
 			(*work.pBody)(begin, begin + std::min(work.grain, work.count - begin));
@@ -201,6 +206,7 @@ struct WorkerPool::State
 				error = std::current_exception();
 			failed.store(true, std::memory_order_relaxed);
 		}
+		t_inBody = false;
 	}
 
 
@@ -278,8 +284,8 @@ struct WorkerPool::State
 	// the first chunk before any worker wakes. A worker with no seat in it finds its range empty.
 	void Pass(const Body &body, std::size_t count, std::size_t grain, std::size_t chunks)
 	{
-		// One caller at a time, and a body does not call ParallelFor (WorkerPool.h): a pass opened over
-		// another would rewrite the loop its workers are reading.
+		// One caller at a time (WorkerPool.h): a pass opened over another would rewrite the loop its
+		// workers are reading.
 		const std::uint64_t shut = gate.load(std::memory_order_acquire);
 		JETTISON_ASSERT((shut & kOpen) == 0);
 		const std::size_t seatCount = std::min(threads.size() + 1, chunks);
@@ -351,7 +357,7 @@ void WorkerPool::ParallelFor(std::size_t count, std::size_t grain, const Body &b
 	if (count == 0)
 		return;
 	State &state = *m_pState;
-	if (state.threads.empty() || count <= grain)
+	if (state.threads.empty() || count <= grain || t_inBody)
 	{
 		body(0, count);
 		return;
@@ -388,6 +394,12 @@ void WorkerPool::Failures::RethrowLowest()
 std::size_t WorkerPool::Threads() const
 {
 	return m_pState->threads.size();
+}
+
+
+bool WorkerPool::InBody()
+{
+	return t_inBody;
 }
 
 

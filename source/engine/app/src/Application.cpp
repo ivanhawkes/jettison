@@ -429,6 +429,15 @@ Application::Application(
 	    [this](Console::Console &, std::span<const std::string> arguments)
 	    { Load(arguments.empty() ? "quicksave" : arguments[0]); });
 	m_console.RegisterCommand(
+	    "hash", "Logs the world's state hash and its step",
+	    [this](Console::Console &, std::span<const std::string>)
+	    {
+		    Sim::SimWorld &world = World();
+		    Core::Log(
+		        Core::Severity::Info, kShell, "The world's state hash is {:#018x} at step {}",
+		        world.StateHash(), world.Clock().Step());
+	    });
+	m_console.RegisterCommand(
 	    "saves", "Lists the saved games, or shows or hides their screen: saves [on|off]",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
@@ -1278,6 +1287,7 @@ void Application::InitResources()
 	// The session runs the mods' scripts, as the game's server does.
 	Host::Options options{SessionMounts(m_assets), kSimStep, kSimSeed};
 	options.scripts = Script::HostLimits{};
+	options.parallelSystems = m_arguments.parallelSystems;
 	m_pSession = std::make_unique<Host::Session>(
 	    std::move(options), std::make_unique<ShellComposition>(std::move(m_pWorldGame)));
 	FollowWorld();

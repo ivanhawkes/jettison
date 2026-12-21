@@ -84,6 +84,8 @@ TEST_CASE("a console line runs before the first frame, on a frame, or at a simul
 	    std::vector<RunCommand>{
 	        Line("pilot chase"), Line("undock", 40), Line("screenshot out.png", 0, 2.5)});
 	CHECK_FALSE(Parse({})->offscreen);
+	CHECK(Parse({"--parallel-systems"})->parallelSystems);
+	CHECK_FALSE(Parse({})->parallelSystems);
 
 	CHECK_FALSE(Parse({"--run", "@40"}));
 	CHECK_FALSE(Parse({"--run", "@40 "}));

@@ -108,7 +108,7 @@ void PrintUsage(const char *argv0)
 	             " [--no-sound] "
 	             "[--screenshot <file.png> [--after-frames <n>]]"
 	             " [--frame-step <seconds>] [--run [@<frame> | @<seconds>s] <console command>]..."
-	             " [--offscreen]\n";
+	             " [--offscreen] [--parallel-systems]\n";
 }
 } // namespace
 
@@ -199,6 +199,8 @@ std::optional<AppArguments> ParseAppArguments(
 		}
 		else if (argument == "--offscreen")
 			arguments.offscreen = true;
+		else if (argument == "--parallel-systems")
+			arguments.parallelSystems = true;
 		else if (argument == "--after-frames" && index + 1 < argc)
 		{
 			const auto frames = ParseCount(argv[++index]);

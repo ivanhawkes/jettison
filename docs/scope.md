@@ -20,7 +20,7 @@ build every genre's features now: a capability marked Out is reassessed when a c
 | In | Built. Open work on it is a backlog item, linked | Physics, with shape offsets and compound shapes still open ([J07](kanban/01-to-do/simulation/p2-ft-j07-physics-capacities-tuned.md)) |
 | Open | Accepted but not built yet: a backlog item, linked | A shape offset in its body, and compound shapes ([J07](kanban/01-to-do/simulation/p2-ft-j07-physics-capacities-tuned.md)) |
 | Reframed | The need is real, but the usual solution is the wrong one here; the row says what serves it instead | Pathfinding: A* over graphs, not over navigation meshes |
-| Deferred | Possibly needed, but built only on measured evidence or when a consumer asks | A parallel scheduler of whole systems, until a profile shows a phase needs it |
+| Deferred | Possibly needed, but built only on measured evidence or when a consumer asks | Containers other than the standard ones, until a profile names one |
 | Out | Not built | VR |
 | Manifest | A game's, not the engine's: Manifest builds it on the engine's neutral parts | Orbital mechanics, on the engine's [rails](glossary.md#rails) |
 
@@ -299,7 +299,7 @@ How: [runtime: core and platform](runtime.md).
 | CPU baseline | In | x86-64 with AVX2, checked before any static initialiser runs ([decisions](decisions.md#build-and-platform)) |
 | Profiling | In | Tracy, compiled in on demand, with GPU zones per pass |
 | I/O worker | In | One thread reads and decodes assets, so loading does not stall the frame |
-| Work over threads | In part | A frame's loops over items are shared out to a worker pool (`Jobs::WorkerPool`, 2026-12-01); whole systems side by side on their declared reads and writes wait for a profile ([J31](kanban/01-to-do/simulation/p3-ft-j31-a-parallel-scheduler.md)) |
+| Work over threads | In | A frame's loops over items are shared out to a worker pool (`Jobs::WorkerPool`, 2026-12-01); a world runs whole systems side by side on their declared reads and writes where it asks (2026-12-22), off by default until a profile shows a step gains ([J31](kanban/02-in-progress/simulation/p3-ft-j31-a-parallel-scheduler.md)) |
 | Containers | Deferred | Standard containers until a profile names one |
 | Allocators | Deferred | Until a profile shows allocation in a hot path |
 | GPU memory | In | Vulkan Memory Allocator |

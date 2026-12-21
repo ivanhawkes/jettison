@@ -116,6 +116,22 @@ is listed against each system nothing orders it with. The app suite holds the sh
 to none, and the dock suite a world of spatial, steering, physics and the docks. The shell's frame
 systems are in [the app shell](app-shell.md#the-frame).
 
+`Run(phase, registry, deltaTime, workers)` runs a phase's systems side by side on a `Jobs::WorkerPool`, to
+the state the run in order leaves, to the hash. Each system goes in the batch after the last one
+holding a system before it in run order whose access conflicts with its own or which a constraint puts
+ahead of it, so conflicting systems keep the order above and the rest commute. A batch of one runs on
+the calling thread, its own loops still shared over the workers; in a batch of more, a system's own
+`ParallelFor` or `ComputeThenApply` runs in place on its thread. Before a batch of more, each type its
+systems name has its storage made, since making one changes the registry's table of storages as
+another thread reads it. Where systems of a batch throw, the first's in run order is rethrown after the
+batch, and no later batch runs. Side by side, a system's access names everything it touches: a context
+value (the world's generator, written by every system that draws from it), `entt::entity` written by one
+that creates entities; one that destroys entities touches every storage, so declares nothing.
+
+A world steps so on its own workers with `SimWorld::SetParallelSystems(true)` (the shell's
+`--parallel-systems`, [the app shell](app-shell.md#the-command-line)); by default it runs its systems in order
+on the stepping thread ([decisions](decisions.md#simulation)).
+
 ### Work over threads
 
 A system whose work is done item by item shares it over the world's own threads with
@@ -557,9 +573,10 @@ CHECK(replay.StateHash() == session.StateHash());
 
 ## Limits and open work
 
-- Systems run one at a time on the stepping thread, sharing their per-item work over the world's
-  workers ([work over threads](#work-over-threads)); running whole systems side by side is deferred
-  until a profile shows the need: [J31](kanban/01-to-do/simulation/p3-ft-j31-a-parallel-scheduler.md).
+- Systems run one at a time on the stepping thread by default, sharing their per-item work over the
+  world's workers ([work over threads](#work-over-threads)); which step gains from running them side
+  by side ([the scheduler](#the-scheduler)) is still to be profiled:
+  [J31](kanban/02-in-progress/simulation/p3-ft-j31-a-parallel-scheduler.md).
 - The shell's stepper steps its world itself, not through a `Predictor`: a client of the shell's
   predicts with one once Manifest's client flies a ship
   ([L81](../../manifest/docs/kanban/03-done/graphical-client/p0-ft-l81-piloting-a-ship-by-hand.md)).

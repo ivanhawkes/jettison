@@ -112,6 +112,10 @@ struct AppArguments
 	// test always plays so.
 	bool noSound{false};
 
+	// The world's systems run side by side where their declared access lets them (--parallel-systems,
+	// Sim::SimWorld::SetParallelSystems), for a profile of a step; one after another without.
+	bool parallelSystems{false};
+
 	// Drawn offscreen, with no display or surface (render/IRenderer.h, RendererOptions::offscreen):
 	// a GPU run with no window on any desktop. The console takes lines through --run alone.
 	bool offscreen{false};

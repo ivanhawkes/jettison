@@ -11,7 +11,7 @@ namespace Jettison::Cook
 // so a cold cook of many sources is held to the budget, and a source cooked alone, a MetaHuman's head
 // and its morph targets, takes the threads the others leave idle. The caller borrows again between its
 // items, as threads come free. A loop inside another's body borrows from the same budget, which
-// Jobs::WorkerPool, one caller at a time with no loop inside another, cannot do.
+// Jobs::WorkerPool, one caller at a time running a loop inside another in place, cannot do.
 //
 // Items are taken one at a time in index order, as sources and targets differ widely in their cost.
 // A body writes only its own item's, so the result does not depend on which thread ran which.

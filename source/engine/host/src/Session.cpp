@@ -139,6 +139,7 @@ Session::Session(Options options, std::unique_ptr<Game> game) : m_pGame{std::mov
 	    [&]
 	    {
 		    m_pWorld = std::make_unique<Sim::SimWorld>(options.fixedStep, options.seed);
+		    m_pWorld->SetParallelSystems(options.parallelSystems);
 		    m_pGame->RegisterWorld(*m_pWorld, *m_pDefinitions);
 	    });
 
