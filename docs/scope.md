@@ -299,7 +299,7 @@ How: [runtime: core and platform](runtime.md).
 | CPU baseline | In | x86-64 with AVX2, checked before any static initialiser runs ([decisions](decisions.md#build-and-platform)) |
 | Profiling | In | Tracy, compiled in on demand, with GPU zones per pass |
 | I/O worker | In | One thread reads and decodes assets, so loading does not stall the frame |
-| Work over threads | In | A frame's loops over items are shared out to a worker pool (`Jobs::WorkerPool`, 2026-12-01); a world runs whole systems side by side on their declared reads and writes where it asks (2026-12-22), off by default until a profile shows a step gains ([J31](kanban/02-in-progress/simulation/p3-ft-j31-a-parallel-scheduler.md)) |
+| Work over threads | In | A frame's loops over items are shared out to a worker pool (`Jobs::WorkerPool`, 2026-12-01); a world runs whole systems side by side on their declared reads and writes where it asks (2026-12-22), off by default, since Manifest's world, profiled, gained nothing ([J31](kanban/03-done/simulation/p3-ft-j31-a-parallel-scheduler.md)) |
 | Containers | Deferred | Standard containers until a profile names one |
 | Allocators | Deferred | Until a profile shows allocation in a hot path |
 | GPU memory | In | Vulkan Memory Allocator |

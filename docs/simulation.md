@@ -575,9 +575,9 @@ CHECK(replay.StateHash() == session.StateHash());
 ## Limits and open work
 
 - Systems run one at a time on the stepping thread by default, sharing their per-item work over the
-  world's workers ([work over threads](#work-over-threads)); which step gains from running them side
-  by side ([the scheduler](#the-scheduler)) is still to be profiled:
-  [J31](kanban/02-in-progress/simulation/p3-ft-j31-a-parallel-scheduler.md).
+  world's workers ([work over threads](#work-over-threads)). Side by side
+  ([the scheduler](#the-scheduler)), Manifest's world stepped slower, most of its systems running
+  alone ([J31](kanban/03-done/simulation/p3-ft-j31-a-parallel-scheduler.md)).
 - The shell's stepper steps its world itself, not through a `Predictor`: a client of the shell's
   predicts with one once Manifest's client flies a ship
   ([L81](../../manifest/docs/kanban/03-done/graphical-client/p0-ft-l81-piloting-a-ship-by-hand.md)).

@@ -60,7 +60,8 @@ the game's ([Process](#process)).
   a step never holds two sets of threads; a loop a system runs beside others runs in place. Off by
   default (`SetParallelSystems`), because switching it on costs: a system beside others loses its
   own loops' threads, and nothing checks that a system's declared access is complete. On once a
-  profile shows a step gains and its systems' access is audited.
+  profile shows a step gains and its systems' access is audited. Profiled on Manifest's world, its
+  access audited, a step was 3 to 9% slower side by side, so it stays off.
   [Simulation](simulation.md#the-scheduler)
 
 ## Scenes
