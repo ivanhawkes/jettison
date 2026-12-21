@@ -315,6 +315,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   braking for another. Where a limit is still unmet, it slows towards rest if resting meets them
   all; where nothing does, it takes the least-bad course and brakes hardest from the nearest threat.
   [AI](ai.md)
+- **A facing is turned to level, and the shape sweep slows only what closes on a face** (2026-12-22,
+  J61). The short way round to a berth's heading swings a long vehicle's ends up and down, so it
+  turns about the facing's up and its own nose, and its nose's pitch is only brought back to level.
+  A vehicle kept clear by its shape is slowed only in its speed towards the face it would meet, so it
+  slides along one met aslant rather than stopping against it. Both found flying a vehicle 20 m long
+  in under a roof 8 m over its berth; neither softens thrust. [AI](ai.md)
 - **Agents act through commands applied at once** (2026-11-12). A behaviour tree's task sends the
   commands a player would, and `Sim::SimWorld::Apply` applies each as it is sent, through the same
   handler and checks. They are not queued, because the queue is what a session records, and a replay

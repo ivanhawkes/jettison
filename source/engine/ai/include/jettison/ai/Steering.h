@@ -167,11 +167,12 @@ struct Destination
 	// The entity is kept clear of by its shape rather than its sphere: it, and every body on the
 	// rails of the same body (what is fixed to a platform: the platform, and the vehicles
 	// clamped to it), are left out of the obstacles, and the vehicle's own shape is swept along its way
-	// instead (Physics::PhysicsWorld::CastShape), closing on what the sweep meets no faster than it
-	// can stop from before its clearance, and coming to each waypoint no faster than its turn there
-	// allows, as a corridor does. A platform's sphere holds every berth on it, so a vehicle
-	// flown to one flies inside the sphere; what the sweep meets at the end of the way down is the
-	// deck it lands on, short of which the destination is, and that is not held off.
+	// instead (Physics::PhysicsWorld::CastShape), closing on the face the sweep meets no faster than
+	// it can stop from before its clearance, sliding along it, coming to each waypoint no faster than
+	// its turn there allows, and past them down the line from the last waypoint, as a corridor does. A
+	// platform's sphere holds every berth on it, so a vehicle flown to one flies inside the sphere;
+	// what the sweep meets at the end of the way down is the deck it lands on, short of which the
+	// destination is, and that is not held off.
 	bool byShape{false};
 
 	// Flown as a corridor (docs/ai.md, "Steering"): the course at a speed that falls with the whole
@@ -181,7 +182,9 @@ struct Destination
 	bool corridor{false};
 
 	// The way the vehicle turns to, in the entity's axes (the frame's, without one), rather than to
-	// the way it is going: a berth's, as it lands on it, rolled too.
+	// the way it is going: a berth's, as it lands on it, rolled too. It turns level: about the
+	// facing's up to its heading and about its nose to its up, its nose's pitch only brought back to
+	// level, so a long vehicle's ends do not swing into the deck or the roof under a low cover.
 	bool face{false};
 	glm::dquat facing{1.0, 0.0, 0.0, 0.0};
 
@@ -268,7 +271,8 @@ void StopSteering(entt::registry &registry, entt::entity vehicle);
 //   4. Its controls, with assist on and taken against its frame: the velocity in its own axes as
 //      a share of its maxSpeed, and a turn towards it, nose (-Z) first, at the rate it can still
 //      stop the turn from at half its angular acceleration, rolling none; or, past its waypoints
-//      to a destination with a facing, a turn to the facing, about all three axes.
+//      to a destination with a facing, a turn to the facing, about all three axes, level
+//      (Destination::face).
 // A vehicle with no destination is left alone. It brakes at half its weakest thruster, which leaves
 // the rest for turning and avoiding; its speed is the destination's, or its thrusters' maxSpeed.
 //
@@ -300,10 +304,11 @@ class Steering
 	    const Sim::SimWorld &world, entt::entity entity, std::string_view localFrame,
 	    const glm::dvec3 &place) const;
 
-	// The velocity, slowed along its way to stop the clearance short of what the vehicle's shape, swept
-	// along it, would meet before its target (Destination::byShape), cast in the vehicle's local frame
-	// as its layer and group; within the clearance, straight back, no faster than Brake would let it
-	// nor than it can stop from before what its shape swept that way meets.
+	// The velocity, slowed towards the face that the vehicle's shape, swept along its way, would meet
+	// before its target (Destination::byShape) to stop the clearance short of it, as much as the whole
+	// velocity would be, and going on along the face; cast in the vehicle's local frame as its layer
+	// and group. Within the clearance, away from the face, no faster than Brake would let it nor than
+	// it can stop from before what its shape swept that way meets, still going on along it.
 	glm::dvec3 ShapeLimited(
 	    std::uint64_t frame, std::string_view localFrame, entt::entity vehicle,
 	    const Physics::Body &body, const Sim::Transform &at, const Agent &agent,

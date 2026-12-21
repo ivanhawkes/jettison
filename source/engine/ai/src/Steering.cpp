@@ -135,15 +135,33 @@ Physics::FlightControls Controls(
 
 	if (facing)
 	{
-		// The rest of the turn, in the vehicle's axes, the short way round.
-		glm::dquat rest = inverse * glm::normalize(*facing);
-		if (rest.w < 0.0)
-			rest = -rest;
-		const glm::dvec3 vector{rest.x, rest.y, rest.z};
-		const double sine = glm::length(vector);
-		if (sine > 1.0e-9)
-			controls.angular =
-			    Turn(handling, vector / sine, 2.0 * std::atan2(sine, rest.w), glm::length_t{3});
+		// Turned level, not the short way round, which swings a long vehicle's ends up and down,
+		// into the deck or the roof under a low cover: about the facing's up to its heading, about
+		// the nose to its up, and the nose's own pitch only ever brought back to level.
+		const glm::dquat turned = glm::normalize(orientation);
+		const glm::dvec3 up = glm::normalize(*facing) * glm::dvec3{0.0, 1.0, 0.0};
+		const glm::dvec3 heading = glm::normalize(*facing) * glm::dvec3{0.0, 0.0, -1.0};
+		const glm::dvec3 nose = turned * glm::dvec3{0.0, 0.0, -1.0};
+		const glm::dvec3 top = turned * glm::dvec3{0.0, 1.0, 0.0};
+
+		// A turn about the axis, in the facing's axes, from one direction to the other square to it.
+		const auto about = [&](const glm::dvec3 &axis, const glm::dvec3 &from, const glm::dvec3 &to)
+		{
+			const double angle = std::atan2(glm::dot(glm::cross(from, to), axis), glm::dot(from, to));
+			return angle == 0.0 ? glm::vec3{0.0f}
+			                    : Turn(
+			                          handling, inverse * (angle > 0.0 ? axis : -axis), std::abs(angle),
+			                          glm::length_t{3});
+		};
+		glm::vec3 demand = about(up, nose - up * glm::dot(nose, up), heading);
+		demand += about(nose, top, up - nose * glm::dot(up, nose));
+		const glm::dvec3 level = glm::cross(nose, up);
+		if (glm::length(level) > 1.0e-9)
+			demand +=
+			    about(glm::normalize(level), nose, glm::normalize(nose - up * glm::dot(nose, up)));
+		else
+			demand += about(turned * glm::dvec3{1.0, 0.0, 0.0}, nose, top * -glm::dot(nose, up));
+		controls.angular = glm::clamp(demand, -1.0f, 1.0f);
 		return controls;
 	}
 
@@ -521,19 +539,30 @@ glm::dvec3 Steering::ShapeLimited(
 	if (glm::distance(at.position, target) <= hit->distance + kShapeSlack)
 		return velocity;
 	const double allowed = ClosingSpeed(hit->distance - clearance, agent.maxAcceleration);
+	if (allowed >= speed)
+		return velocity;
 
-	// Within the clearance it backs out, as fast as what is that way leaves it room to stop for, and
-	// not at all where that is as near, as for a vehicle between a deck and the roof over it: it holds
-	// there, turning as it was going to.
-	if (allowed < 0.0)
+	// Only the speed towards the face it meets is slowed, as much as the whole would be, and along the
+	// face it goes on: one that meets a face aslant, off its course, slides back onto it rather than
+	// stopping against it. A face met edge on is taken as met head on.
+	glm::dvec3 face = glm::normalize(glm::dvec3{hit->normal});
+	double square = -glm::dot(way, face);
+	if (square <= 0.0)
 	{
-		double back = SpeedAlong(agent, -way, -allowed, obstacles, clearance, goalVelocity, ceiling);
-		if (const std::optional<Physics::CastHit> behind =
-		        m_physics.CastShape(frame, body.shape, at, -way, reach(back), options))
-			back = std::min(back, ClosingSpeed(behind->distance - clearance, agent.maxAcceleration));
-		return -way * std::max(0.0, back);
+		face = -way;
+		square = 1.0;
 	}
-	return speed > allowed ? velocity * (allowed / speed) : velocity;
+	if (allowed >= 0.0)
+		return velocity + face * (square * (speed - allowed));
+
+	// Within the clearance it backs away from the face, as fast as what is that way leaves it room to
+	// stop for, and not at all where that is as near, as for a vehicle between a deck and the roof over
+	// it: it holds off both, going on along them and turning as it was going to.
+	double back = SpeedAlong(agent, face, -allowed, obstacles, clearance, goalVelocity, ceiling);
+	if (const std::optional<Physics::CastHit> behind =
+	        m_physics.CastShape(frame, body.shape, at, face, reach(back), options))
+		back = std::min(back, ClosingSpeed(behind->distance - clearance, agent.maxAcceleration));
+	return velocity - face * glm::dot(velocity, face) + face * std::max(0.0, back);
 }
 
 
@@ -763,7 +792,7 @@ void Steering::Step(Sim::SimWorld &world)
 			}
 			desired += goalVelocity;
 		}
-		else if (destination.corridor && !destination.waypoints.empty())
+		else if ((destination.corridor || destination.byShape) && !destination.waypoints.empty())
 			desired = ArriveAlong(
 			    agent, waypoint(static_cast<std::uint32_t>(destination.waypoints.size() - 1)), target,
 			    targetVelocity);

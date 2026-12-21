@@ -16,9 +16,21 @@ A vehicle flown in under a low cover lands from any start touching nothing but i
 
 ## What remains
 
-A vehicle flown in to a covered berth with the least headroom its class allows lands from any start
-touching nothing but its berth. The user finds the cause and its fix by flying the approaches in the
-GUI; it is done when they have.
+The user flies the approaches in the GUI; it is done when they have. The cause was found and fixed
+headless (below). No GUI scene flies a vehicle in to a low covered berth yet: the docks have no
+render_test scene, and Manifest's covered berths (Highport's and the dry dock's piers) are not at
+the least headroom a 20 m vehicle's class allows. Until one does, the flight is the suite's, each
+start a subcase, run with:
+
+```bash
+build/clang-debug/source/engine/dock/jettison_dock_tests -tc='*low roof*' -s
+```
+
+and in the GUI, once Manifest's pin reaches this commit, from its client at a covered berth of
+Highport or the dry dock. That pin's move re-pins five of Manifest's fixture hashes
+(`source/test/FixtureTests.cpp`: the trading loop's two, the NPC alone's, governance's and
+development's), since its ships turn to their berths level now; built against this commit, every
+other assertion of its `fixture`, `travel`, `space` and `company` suites passes.
 
 ## Why
 
@@ -36,3 +48,40 @@ meets and holds it between a deck and a roof (`source/engine/ai/src/Steering.cpp
 [steering](../../../ai.md#steering)).
 
 **Feature doc:** [docks](../../../docks.md#a-covered-berth).
+
+## Found and fixed headless (2026-12-22)
+
+The `dock` suite's low roof test now flies the long, low vehicle (20 m long, 2 m high, a berth 8 m
+under the pier) in from eight starts, in the platform's axes. Before the fix, from 400 m over the
++X, +Z and −X, +Z corners it landed touching nothing; from 400 m over the two −Z corners and 150 m
+out along +X it touched the deck beside its berth; from over the middle it met the roof's underside;
+from 20 m up 300 m out along −Z it held until its reservation lapsed; and from beside the cover,
+150 m out along +X 10 m over the deck, it held against the deck's side face until its reservation
+lapsed. Three causes, all in steering (`source/engine/ai/src/Steering.cpp`):
+
+- **The turn to the berth's heading went the short way round.** Every start but the held one came to
+  the point over the berth level, its nose along the last leg, but rolled by the way in (pitch and
+  yaw in the vehicle's own axes roll it). The short way round from there to the berth's heading, a
+  quarter turn off, tilted its nose 12° and swung its ends into the deck or the roof, 4 m off each.
+  From −Z, flown in along +Z after it pitched over at the first waypoint, it arrived upside down: the
+  short way round was a half turn in pitch, which a vehicle 20 m long cannot make under 8 m, so it
+  wedged nose up between the deck and the roof. **Fix:** a facing is turned to level: about the
+  facing's up to its heading, about the nose to its up, and the nose's pitch only brought back to
+  level, all at once, so its ends never swing further than they began.
+- **The shape sweep stopped the whole velocity at a face met aslant.** Beside the cover the vehicle
+  overshot the corner where the course turns from straight down to in along the deck, 6 m below
+  the deck's top, outside its side face. Flown straight at the point over the berth from there, its
+  way ran into the deck's side; the sweep slowed the whole velocity to nothing short of it, the part
+  that would have lifted it clear too. **Fix:** only the speed towards the face met is slowed, as
+  much as the whole would be (head on, the same as before), and along the face it goes on; within
+  the clearance it backs away from the face, not straight back along its way.
+- **Past its waypoints a course among the decks flew straight at its target**, across a deck's edge
+  from below the last leg. **Fix:** past its waypoints, a destination kept clear by its shape is
+  flown down the line from the last waypoint (`ArriveAlong`), as a corridor is, so it goes back
+  onto the last leg first.
+
+The turn and the sweep are steering's for every flight with a facing or kept clear by shape, so
+Highport's way in was checked again: the 48 landings of the `Docks benchmark` (2 and 4 km out, all
+round, still or going across at 150 m/s) touch nothing, each within 1.2 s of its time before; the
+suite's Highport approach takes 86.7 s to the corridor and 29.9 s down (29.8 before), and its pinned
+hash was pinned again. No thrust was softened: the fix is in the course and the turn.

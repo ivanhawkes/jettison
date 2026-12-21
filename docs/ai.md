@@ -151,7 +151,7 @@ since bodies in two frames never meet ([Coordinate frames and units](coordinates
 | `passRadius` | 40 m | How near a waypoint counts as passed |
 | `arrivalRadius`, `arrivalSpeed` | 5 m, 1 m/s | Within this distance and no faster than this, relative to the destination, it has arrived, and from then holds there |
 | `byShape` | false | Kept clear of the entity by its shape, not its sphere (below) |
-| `face`, `facing` | false, identity | Turn to this orientation, in the entity's axes, about all three axes (rolled too, as a berth's heading needs), rather than nose-first along the velocity |
+| `face`, `facing` | false, identity | Turn to this orientation, in the entity's axes, about all three axes (rolled too, as a berth's heading needs), level (below), rather than nose-first along the velocity |
 | `next`, `arrived` | 0, false | Progress, saved with the world |
 | `commanded` | false | Set by `SetDestination`, whatever the command says: given by whoever commands the vehicle, not by a system that flies it, such as the docks |
 
@@ -159,16 +159,30 @@ since bodies in two frames never meet ([Coordinate frames and units](coordinates
 fly inside it. A destination with `byShape` leaves out of the obstacles its entity and every body
 on the same body's [rails](glossary.md#rails) (the platform and the vehicles clamped to it).
 Instead it sweeps the vehicle's own shape along its way (`PhysicsWorld::CastShape`, cast in the
-vehicle's local frame as its layer and group, so it meets only what the vehicle would) and slows to stop the clearance short of what the sweep meets; what lies beyond its target, such as the deck
-under a berth, is not in its way. Within the clearance it backs straight out, no faster than
-the limits on its speed and its neighbours allow, nor than it can stop from before what the sweep back
-the other way meets; where that is as near, as between a deck and the roof over it, it holds still
-and turns as it was going to. It comes to each waypoint no faster than its turn there allows, as a
-corridor does: a course among a structure turns close by it. Past its waypoints, landing, it is not
+vehicle's local frame as its layer and group, so it meets only what the vehicle would) and slows its
+speed towards the face the sweep meets, as much as the whole would be slowed to stop the clearance
+short of it, going on along the face; what lies beyond its target, such as the deck under a berth,
+is not in its way. So one that meets a face aslant, off its course, slides back onto the course
+rather than stopping against it, as a long vehicle that overshot a corner below a deck's top once
+held against the deck's side ([J61](kanban/01-to-do/simulation/p3-is-j61-flown-in-under-a-low-cover.md)).
+Within the clearance it backs away from the face, still going on along it, no faster than the
+limits on its speed and its neighbours allow, nor than it can stop from before what the sweep that
+way meets; where that is as near, as between a deck and the roof over it, it holds off both and
+turns as it was going to. It comes to each waypoint no faster than its turn there allows, and past
+them flies down the line from the last waypoint (`ArriveAlong`), as a corridor does: a course among a
+structure turns close by it, and a vehicle off the last leg goes back onto it rather than straight
+at its target across a deck's edge. Past its waypoints, landing, it is not
 pushed apart from its neighbours, only braked for them: a vehicle landing on the next berth is always
 nearer than the separation, and the push away from it pointed into the deck, where the sweep turned
 it back hard (two skiffs on a dry dock's pads 20 m apart struck them at 3 to 6 m/s, 2026-12-11).
 The [docks](docks.md#the-way-in) use this, with `face` and `corridor`, for the way in onto a berth.
+
+**Turned level.** A destination with `face` turns the vehicle to its facing level, not the short
+way round: about the facing's up to its heading, about its nose to its up, and its nose's pitch only
+ever brought back to level, all at once. The short way round from a heading a quarter or half a turn
+off, rolled by the way in, swings a long vehicle's ends up and down: a vehicle 20 m long under a
+roof 8 m over its berth struck the deck or the roof turning, or, turned over on the way in, pitched
+up between them and stuck there ([J61](kanban/01-to-do/simulation/p3-is-j61-flown-in-under-a-low-cover.md)).
 
 **Commands and events.** `Ai::SetDestination` gives a vehicle a destination, from its first
 waypoint; `Ai::ClearDestination` takes it away, leaving the vehicle holding still where it is. Both

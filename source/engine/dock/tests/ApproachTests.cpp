@@ -14,6 +14,8 @@
 #include <cstring>
 #include <limits>
 #include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 using namespace Jettison;
@@ -273,8 +275,10 @@ TEST_CASE(
 	// classes and ranks, gave the hash before. Pinned again when saves stopped holding Jolt's state,
 	// for the saved bytes alone: with layout 5, Jolt's version and its state written back, it hashes as
 	// before; and for the empty storage of the let-go marker a save now holds, by its bytes alone: with
-	// the storage not registered, the hash before.
-	CHECK(first == 0x500bccd2daafe287ull);
+	// the storage not registered, the hash before; and in J61 for a vehicle turned level to its berth's
+	// heading, not the short way round, and slowed only in its speed towards a face its sweep meets
+	// (87 s to the corridor and 30 s down, as before).
+	CHECK(first == 0xb621b317c494c8e6ull);
 
 	Approach loaded;
 	loaded.world.Load(*save);
@@ -472,7 +476,8 @@ TEST_CASE("Docks: a ship steered close, flown off a small deck, holds its pad un
 
 
 TEST_CASE(
-    "Docks: a long, low ship under a low roof is lifted, flown out and flown in without meeting it")
+    "Docks: a long, low ship under a low roof is lifted, flown out and flown in from any side without "
+    "meeting it")
 {
 	// A berth 8 m under a pier, the least its class allows a vehicle 20 m long and 2 m high, whose
 	// sphere would not fit under it. Lifted off by its own thrusters, it slows to the point over the
@@ -512,40 +517,57 @@ TEST_CASE(
 	{
 		leaves(true);
 	}
-	SUBCASE("flown in")
-	{
-		const entt::entity vehicle = fixture.Vehicle(platform, "long", {300.0, 400.0, 300.0});
-		fixture.world.Apply(Dock::RequestBerth{{}, vehicle, platform, true});
-		const auto docked = [&]
+	// Flown in from every side, from above, from beside the cover and from level with the berth, in
+	// the platform's axes. Before J61, from over the two -Z corners and 150 m out along +X it touched
+	// the deck beside its berth, from over the middle it met the roof, turning to the berth's heading
+	// the short way round over it, and from 20 m up 300 m out along -Z, turned over on the way in, it
+	// pitched up between the deck and the roof and held there until its reservation lapsed; from
+	// beside the cover over the deck it overshot a corner below the deck's top and held against the
+	// deck's side face.
+	const std::vector<std::pair<std::string, glm::dvec3>> starts{
+	    {"over the +X, +Z corner", {300.0, 400.0, 300.0}},
+	    {"over the -X, +Z corner", {-300.0, 400.0, 300.0}},
+	    {"over the +X, -Z corner", {300.0, 400.0, -300.0}},
+	    {"over the -X, -Z corner", {-300.0, 400.0, -300.0}},
+	    {"over the middle", {0.0, 400.0, 0.0}},
+	    {"150 m out along +X", {150.0, 400.0, 0.0}},
+	    {"beside the cover, over the deck", {150.0, 20.0, 0.0}},
+	    {"20 m up 300 m out along -Z", {0.0, 20.0, -300.0}}};
+	for (const auto &[name, start] : starts)
+		SUBCASE(name.c_str())
 		{
-			const auto *docking = registry.try_get<Dock::Docking>(vehicle);
-			return docking && docking->stage == Dock::Stage::Docked;
-		};
+			const entt::entity vehicle = fixture.Vehicle(platform, "long", start);
+			fixture.world.Apply(Dock::RequestBerth{{}, vehicle, platform, true});
+			const auto docked = [&]
+			{
+				const auto *docking = registry.try_get<Dock::Docking>(vehicle);
+				return docking && docking->stage == Dock::Stage::Docked;
+			};
 
-		// Each contact in the berth's axes from the middle of its face, as the berth was then.
-		std::vector<glm::dvec3> touched;
-		for (int step = 0; step < 60 * 180 && !docked(); ++step)
-		{
-			const std::size_t before = fixture.collisions.size();
-			fixture.Step();
-			const Sim::Transform &berth =
-			    registry.get<Sim::Transform>(fixture.BerthNumbered(platform, 1));
-			for (std::size_t index = before; index < fixture.collisions.size(); ++index)
-				touched.push_back(
-				    glm::conjugate(berth.orientation) *
-				    (fixture.collisions[index].point - berth.position));
-		}
-		REQUIRE(docked());
+			// Each contact in the berth's axes from the middle of its face, as the berth was then.
+			std::vector<glm::dvec3> touched;
+			for (int step = 0; step < 60 * 180 && !docked(); ++step)
+			{
+				const std::size_t before = fixture.collisions.size();
+				fixture.Step();
+				const Sim::Transform &berth =
+				    registry.get<Sim::Transform>(fixture.BerthNumbered(platform, 1));
+				for (std::size_t index = before; index < fixture.collisions.size(); ++index)
+					touched.push_back(
+					    glm::conjugate(berth.orientation) *
+					    (fixture.collisions[index].point - berth.position));
+			}
+			CHECK(docked());
 
-		// Touching nothing but its berth: on its face, within its 10 m across and 30 m along.
-		for (const glm::dvec3 &at : touched)
-		{
-			CAPTURE(at);
-			CHECK(std::abs(at.y) < 0.1);
-			CHECK(std::abs(at.x) < 5.0);
-			CHECK(std::abs(at.z) < 15.0);
+			// Touching nothing but its berth: on its face, within its 10 m across and 30 m along.
+			for (const glm::dvec3 &at : touched)
+			{
+				CAPTURE(at);
+				CHECK(std::abs(at.y) < 0.1);
+				CHECK(std::abs(at.x) < 5.0);
+				CHECK(std::abs(at.z) < 15.0);
+			}
 		}
-	}
 }
 
 

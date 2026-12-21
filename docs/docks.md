@@ -248,6 +248,11 @@ shape and its steering clearance:
    out from under the cover, straight along its sides past the sphere, are among the waypoints.
 2. **Onto the berth**, as for any berth.
 
+A vehicle 20 m long under a roof 8 m over its berth, the least headroom its class allows, lands
+touching nothing but its berth from 400 m over each corner and the middle, from beside the cover and
+from level with it 300 m out (the `dock` suite's low roof test): it turns to the berth's heading
+level ([steering](ai.md#steering)), and slides back onto its course along a face it meets aslant.
+
 Flown out, it goes up to the same point and out by the shortest way out, giving the berth up past
 the sphere. Lifted by its pilot, it gives the berth up at that point, as high as straight up goes.
 
@@ -497,9 +502,8 @@ Manifest docks every ship through these commands, in its travel module
 
 - A course among the decks goes round the structure, not round a vehicle docked on another covered
   berth; only the shape sweep stops it short of one.
-- Under a cover with the least headroom its class allows, a vehicle flown in lands touching nothing
-  from some starts, not all: from others it touches the deck beside its berth or the cover's
-  underside, or holds until its reservation lapses ([J61](kanban/01-to-do/simulation/p3-is-j61-flown-in-under-a-low-cover.md)).
+- Under a cover with the least headroom its class allows, the way in is checked headless from every
+  side; the user's own flight of those approaches in the GUI is still to come ([J61](kanban/01-to-do/simulation/p3-is-j61-flown-in-under-a-low-cover.md)).
 
 ## Decisions
 
