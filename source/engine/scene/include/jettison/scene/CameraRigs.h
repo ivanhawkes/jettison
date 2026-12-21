@@ -188,10 +188,13 @@ struct CockpitCameraSettings
 	double maxYaw{2.0};
 	double maxPitch{1.2};
 	double smoothing{16.0};
+
+	// The pitch the seat looks at when centred, in radians; negative looks down.
+	double restPitch{0.0};
 };
 
 // In the seat: rigid with the target, at an eye offset in its frame, with a free look the player
-// turns and that is held inside a cone ahead.
+// turns and that is held inside a cone ahead, about a rest pitch the seat starts at.
 class CockpitCamera
 {
   public:
@@ -206,7 +209,7 @@ class CockpitCamera
 
 	void Look(double yaw, double pitch);
 
-	// Back to straight ahead.
+	// Back to the rest pitch, straight ahead.
 	void Centre();
 
 	CameraPose Update(double dt);

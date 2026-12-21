@@ -217,6 +217,24 @@ TEST_CASE("Camera rigs: the cockpit is rigid with the ship, and its free look is
 }
 
 
+TEST_CASE("Camera rigs: a cockpit with a rest pitch looks down by it at first and when centred")
+{
+	constexpr double kRest = -0.1;
+	CockpitCamera cockpit{{.maxYaw = 1.0, .maxPitch = 0.5, .restPitch = kRest}};
+	cockpit.SetTarget({{0.0, 0.0, 0.0}, glm::dquat{1.0, 0.0, 0.0, 0.0}});
+	CHECK(Forward(cockpit.Update(1.0 / 60.0)).y == doctest::Approx(std::sin(kRest)).epsilon(1e-12));
+
+	cockpit.Look(0.0, 5.0);
+	for (int frame = 0; frame < 600; ++frame)
+		cockpit.Update(1.0 / 60.0);
+	CHECK(Forward(cockpit.Update(1.0 / 60.0)).y == doctest::Approx(std::sin(0.5)).epsilon(1e-6));
+	cockpit.Centre();
+	for (int frame = 0; frame < 600; ++frame)
+		cockpit.Update(1.0 / 60.0);
+	CHECK(Forward(cockpit.Update(1.0 / 60.0)).y == doctest::Approx(std::sin(kRest)).epsilon(1e-6));
+}
+
+
 TEST_CASE("Camera rigs: the map zooms by ratios from a station to the whole system")
 {
 	MapCamera map{{.minDistance = 1.0e3, .maxDistance = 1.0e13, .zoomRatio = 2.0}};

@@ -177,7 +177,8 @@ CameraPose MountedCamera::Update(double dt)
 }
 
 
-CockpitCamera::CockpitCamera(Settings settings) : m_settings{settings}
+CockpitCamera::CockpitCamera(Settings settings)
+    : m_settings{settings}, m_goalPitch{settings.restPitch}, m_pitch{settings.restPitch}
 {
 }
 
@@ -192,7 +193,7 @@ void CockpitCamera::Look(double yaw, double pitch)
 void CockpitCamera::Centre()
 {
 	m_goalYaw = 0.0;
-	m_goalPitch = 0.0;
+	m_goalPitch = m_settings.restPitch;
 }
 
 
