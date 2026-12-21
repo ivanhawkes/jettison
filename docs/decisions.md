@@ -894,6 +894,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   Unreal's rim, so what was missing was resolution, which a close map gives every surface near the
   camera (an eyelid on the eye too) for 0.05 ms, where a deep opacity map or contact shadows would be
   hair's alone ([the close map](rendering.md#close-map)).
+- **A film's WebM is read by nestegg, not libwebm** (2026-12-21, J123). nestegg is one C file of 4,300
+  lines that only reads, built here as mikktspace is, with AV1 among its codecs; Firefox demuxes WebM
+  with it and fuzzes it. libwebm is C++ several times the size, most of it the writer, which a game
+  that only plays films does not need. nestegg cuts no releases, so it is pinned to a commit of its
+  main branch and reviewed with the other pins
+  ([video](kanban/01-to-do/rendering/p3-ft-j123-video-on-a-screen.md)).
 
 ## Transparency, particles and post-processing
 
@@ -1035,6 +1041,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   names a simulation event's type or a clip's event (`clamp.closed`), and a clip's is heard from
   where the entity playing the clip is. A part is then heard as it is seen to move, and for every
   entity that plays the clip, not only the player's. [Audio](audio.md)
+- **A film's sound is decoded by libopus directly, not through miniaudio** (2026-12-21, J123).
+  miniaudio's Opus decoder reads Ogg Opus files through libopusfile, which needs libogg and libopus
+  besides; a WebM holds bare Opus packets, which libopus decodes alone, and the PCM goes to miniaudio
+  as a streamed sound. One library, not three, and miniaudio's Opus stays off
+  ([video](kanban/01-to-do/rendering/p3-ft-j123-video-on-a-screen.md)).
 
 ## Animation and cinematics
 

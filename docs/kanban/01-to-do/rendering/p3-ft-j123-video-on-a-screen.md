@@ -38,8 +38,8 @@ crashes.
 | Part | Library | Licence, read in its own file 2026-12-13 |
 | --- | --- | --- |
 | AV1 | dav1d, 1.5.5 the latest | BSD 2-clause |
-| Opus | libopus | BSD 3-clause |
-| WebM | nestegg (C, reads only) or libwebm (C++); to be chosen | ISC; BSD 3-clause |
+| Opus | libopus, directly ([decisions](../../../decisions.md#audio)) | BSD 3-clause |
+| WebM | nestegg (C, reads only), chosen over libwebm 2026-12-21 ([decisions](../../../decisions.md#rendering)) | ISC |
 
 **Measured 2026-12-13** with FFmpeg 9.0.2's dav1d on the 3900X, a synthetic 1080p clip at 10 Mbit/s, with other builds
 running, so rough: 182 frames a second on one thread and 273 on four. One film at 30 a second is about a sixth of a core.
@@ -52,8 +52,8 @@ running, so rough: 182 frames a second on one thread and 273 on four. One film a
 - The picture is uploaded as its three planes and turned to RGB by a pass of ours into the screen's image. Vulkan's own
   YCbCr samplers are not used: they must be fixed in a descriptor set's layout, which the texture table's is not.
 - The sound's clock leads. With no sound, or in a capture, the presentation's clock does.
-- Sound goes through the audio module as a streamed, placed sound. miniaudio's Opus decoder is off today
-  ([audio](../../../audio.md)), so see whether it or libopus directly is the smaller change.
+- Sound goes through the audio module as a streamed, placed sound, its packets decoded by libopus and fed to
+  miniaudio as PCM ([decisions](../../../decisions.md#audio)).
 - Video is presentation: nothing of it is saved, hashed or read by the simulation.
 - Files are untrusted, since a mod may hold one: sizes, rates, durations and track counts are bounded before anything is
   allocated, and the three libraries are kept to current releases.
@@ -62,6 +62,18 @@ running, so rough: 182 frames a second on one thread and 273 on four. One film a
 
 - Manifest's first use is a feed on any of the three screens of the starter's dash, in place of the document on it
   ([L106](../../../../../manifest/docs/kanban/01-to-do/graphical-client/p9-ft-l106-instruments-in-the-cabin.md)). They are
-  about 2.8 and 2.2 to 1, so a 16:9 film is fitted with bars or cropped.
+  4:3 (the user's call, 2026-12-21, so old video formats fit them): a 4:3 film fills one, and a 16:9 film is fitted
+  with bars or cropped.
 
 **Not in it:** video over the network, subtitles, a film over the whole screen, and cameras in the world shown on a screen.
+
+## Waiting on the user
+
+Started 2026-12-21 and stopped at its tools: three the build needs are not in `devenv.nix`.
+
+- **`meson` and `nasm`:** dav1d builds only with Meson, and its x86 assembly, which the measured speed above is
+  with, needs NASM.
+- **`ffmpeg-headless`:** the content build's conversion and the test clips. nixpkgs' headless build has libaom,
+  SVT-AV1 and libopus; the `ffmpeg` on the PATH today is the system's, not the shell's.
+
+Once they are in the shell the work resumes at the Plan, the two libraries above chosen.
