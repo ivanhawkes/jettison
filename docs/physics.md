@@ -676,15 +676,44 @@ physics.DefineShape("crate", Box({1.0f, 1.0f, 1.0f}));
 physics.DefineFrame(kRoom, std::make_unique<Room>());
 ```
 
-`Attach` takes optional `PhysicsSettings`, Jolt's capacities per frame: 8,192 bodies by
-default, and a speed limit of 100 km/s rather than Jolt's 500 m/s; a limit past light's speed
+`Attach` takes optional `PhysicsSettings`, Jolt's capacities per frame ([capacities](#capacities)):
+8,192 bodies by default, and a speed limit of 100 km/s rather than Jolt's 500 m/s; a limit past light's speed
 (`kSpeedOfLight`) is refused, as nothing in physics goes faster and a game crosses greater distances
 by means that step no bodies. `threads` gives a world's step a pool of Jolt's own threads, none by
-default and at most `kMaxPhysicsThreads` ([determinism and saves](#determinism-and-saves)). Each world costs about 0.7 MB at
-the default capacities (measured 2026-11-11). A dynamic body is made with its velocity clamped to
+default and at most `kMaxPhysicsThreads` ([determinism and saves](#determinism-and-saves)). A dynamic body is made with its velocity clamped to
 that limit and to Jolt's default limit on turning, 47 rad/s, as Jolt clamps it as it steps, since
 Jolt asserts on one past them; a save's velocity that is not finite, or whose square a float cannot
 hold, is refused.
+
+### Capacities
+
+A frame's world is made with three capacities (`PhysicsSettings`): `maxBodies`, `maxBodyPairs` and
+`maxContactConstraints`, defaulting to 8,192, 32,768 and 16,384 (`kDefaultMaxBodies` and its
+two). A body past `maxBodies` is refused (the step throws); a step that outgrows the other two
+drops contacts, which Jolt asserts on in a Debug tree and a Release tree logs once. Jolt keeps the
+body pairs and the contacts' manifolds in one pool, sized by the two together, so a world with few
+contacts may hold more pairs than `maxBodyPairs`.
+
+The defaults are four times the most any of the engine's own consumers used of each, rounded up to a
+power of two (J07, 2026-12-22). The peaks, from a counter patched into Jolt for the runs (not
+kept), at the end of each step, for any one frame's world:
+
+| Consumer | Bodies | Body pairs | Contacts | Frame worlds |
+| --- | --- | --- | --- | --- |
+| `physics` suite, its heap of 1,000 bodies | 1,000 | 8,051 | 3,425 | 6 |
+| Belt benchmark, 2,000 rocks, 300 frames | 2,000 | 128 | 32 | 1 |
+| `app` suite | 40 | 96 | 65 | 3 |
+| `ai` suite | 13 | 0 | 0 | 2 |
+| `dock`, `transit` and `sample-ground` suites | 8 | 3 | 2 | 6 |
+| Manifest's client, `trading`, `stargates` and `governance`, 216,000 frames (an hour) each, its traders trading | 1 | 0 | 0 | 12, 68 and 2 |
+| the same, `stargates`, the player's company founded and flying | 2 | 0 | 0 | 68 |
+| Manifest's `space`, `travel` and `fixture` suites | 25 | 4 | 3 | 204 |
+
+The physics suite checks the rule against its heap: a world with a quarter of each default steps it
+to the same state as the defaults do. Manifest's worlds are all but empty: its ships travel on rails,
+and a frame's one body is its platform's. What a world costs is its capacities: 64 frames of one body
+each took 42 MB at the defaults and 6 MB with 256 bodies, 1,024 pairs and 512 contacts (a Debug tree,
+2026-12-22), about 0.66 and 0.09 MB a frame, so a game with many small frames sets its own.
 
 ### A frame model
 
@@ -875,7 +904,6 @@ scripts/capture.sh --ground bodies.png --run "bodies on"
 
 ## Limits and open work
 
-- Capacities tuned against real traffic: [J07](kanban/01-to-do/simulation/p2-ft-j07-physics-capacities-tuned.md).
 - A drawn mesh node collides as one convex hull: the baker makes no convex decomposition, so a
   concave part needs `collision-` nodes ([a model's collision shape](#a-models-collision-shape)).
 - A sensor sees a character walking through it, the contact's speed the character's walk, and does

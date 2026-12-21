@@ -1182,33 +1182,40 @@ TEST_CASE("Physics: layered and grouped bodies are saved, and a world without th
 }
 
 
+namespace
+{
+// Thousands of balls and crates thrown together into a heap, so the step has islands, pairs and
+// contacts to share out: the state hash and contacts after each step.
+std::pair<std::vector<std::uint64_t>, std::vector<Physics::ContactEvent>> StepHeap(
+    const Physics::PhysicsSettings &settings)
+{
+	Fixture fixture{{}, settings};
+	constexpr int kSide = 10;
+	for (int x = 0; x < kSide; ++x)
+		for (int y = 0; y < kSide; ++y)
+			for (int z = 0; z < kSide; ++z)
+			{
+				const glm::dvec3 at{x * 2.5 - 16.0, y * 2.5 - 16.0, z * 2.5 - 16.0};
+				fixture.Add(
+				    Dynamic((x + y + z) % 2 == 0 ? "ball" : "crate"), at,
+				    glm::vec3{-at * 0.4 + glm::dvec3{(x * 7 + y * 3 + z) % 5 - 2.0}});
+			}
+	std::vector<std::uint64_t> hashes;
+	std::vector<Physics::ContactEvent> contacts;
+	for (int step = 0; step < 60; ++step)
+	{
+		fixture.world.Step();
+		hashes.push_back(fixture.world.StateHash());
+		std::ranges::copy(fixture.physics.Contacts(), std::back_inserter(contacts));
+	}
+	return {hashes, contacts};
+}
+} // namespace
+
+
 TEST_CASE("Physics: a world steps to the same state on one thread as on several")
 {
-	// Thousands of balls and crates thrown together into a heap, so the step has islands, pairs and
-	// contacts to share out: each run's state hash and contacts, step by step, are the one thread's.
-	const auto run = [](std::uint32_t threads)
-	{
-		Fixture fixture{{}, Physics::PhysicsSettings{.threads = threads}};
-		constexpr int kSide = 10;
-		for (int x = 0; x < kSide; ++x)
-			for (int y = 0; y < kSide; ++y)
-				for (int z = 0; z < kSide; ++z)
-				{
-					const glm::dvec3 at{x * 2.5 - 16.0, y * 2.5 - 16.0, z * 2.5 - 16.0};
-					fixture.Add(
-					    Dynamic((x + y + z) % 2 == 0 ? "ball" : "crate"), at,
-					    glm::vec3{-at * 0.4 + glm::dvec3{(x * 7 + y * 3 + z) % 5 - 2.0}});
-				}
-		std::vector<std::uint64_t> hashes;
-		std::vector<Physics::ContactEvent> contacts;
-		for (int step = 0; step < 60; ++step)
-		{
-			fixture.world.Step();
-			hashes.push_back(fixture.world.StateHash());
-			std::ranges::copy(fixture.physics.Contacts(), std::back_inserter(contacts));
-		}
-		return std::pair{hashes, contacts};
-	};
+	const auto run = [](std::uint32_t threads) { return StepHeap({.threads = threads}); };
 	const auto alone = run(0);
 	REQUIRE(alone.second.size() > 500);
 	for (const std::uint32_t threads : {1u, 3u, 8u})
@@ -1218,6 +1225,20 @@ TEST_CASE("Physics: a world steps to the same state on one thread as on several"
 		CHECK(shared.first == alone.first);
 		CHECK(shared.second == alone.second);
 	}
+}
+
+
+TEST_CASE("Physics: the default capacities hold the heap of 1,000 bodies four times over")
+{
+	// The heap peaks at 1,000 bodies, 8,051 body pairs and 3,425 contact constraints (J07), so a
+	// quarter of the defaults still steps it whole, to the same state (a step that outgrew them fails
+	// Jolt's assertion in a Debug tree and drops contacts in a Release one).
+	const auto whole = StepHeap({});
+	const auto quarter = StepHeap(
+	    {.maxBodies = Physics::kDefaultMaxBodies / 4,
+	     .maxBodyPairs = Physics::kDefaultMaxBodyPairs / 4,
+	     .maxContactConstraints = Physics::kDefaultMaxContactConstraints / 4});
+	CHECK(quarter == whole);
 }
 
 

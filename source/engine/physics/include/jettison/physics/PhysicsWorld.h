@@ -27,12 +27,22 @@ class DefinitionRegistry;
 
 namespace Jettison::Physics
 {
+// The capacities a frame's physics is made with unless a game sets its own (J07): four times the
+// most the engine's own scenes used of each, rounded up to a power of two. Those peaks, over the
+// suites, the belt benchmark and Manifest's worlds: 2,000 bodies (the belt benchmark), 8,051 body
+// pairs and 3,425 contact constraints (the physics suite's heap of 1,000 bodies). A game whose
+// frames are small sets less: each frame's world costs memory by its capacities (docs/physics.md,
+// "Capacities").
+inline constexpr std::uint32_t kDefaultMaxBodies = 8192;
+inline constexpr std::uint32_t kDefaultMaxBodyPairs = 32768;
+inline constexpr std::uint32_t kDefaultMaxContactConstraints = 16384;
+
 // Jolt's capacities for one frame's bodies (Sim::InFrame), fixed when that frame's physics is made.
 struct PhysicsSettings
 {
-	std::uint32_t maxBodies{8192};
-	std::uint32_t maxBodyPairs{32768};
-	std::uint32_t maxContactConstraints{16384};
+	std::uint32_t maxBodies{kDefaultMaxBodies};
+	std::uint32_t maxBodyPairs{kDefaultMaxBodyPairs};
+	std::uint32_t maxContactConstraints{kDefaultMaxContactConstraints};
 
 	// Threads Jolt steps on beside the one that steps the world, which takes its jobs too; none, the
 	// default, steps on that thread alone. Jolt's step is the same, to the state hash, on any number

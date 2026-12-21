@@ -17,8 +17,8 @@ build every genre's features now: a capability marked Out is reassessed when a c
 
 | Verdict | Meaning | Example |
 | --- | --- | --- |
-| In | Built. Open work on it is a backlog item, linked | Physics, with shape offsets and compound shapes still open ([J07](kanban/01-to-do/simulation/p2-ft-j07-physics-capacities-tuned.md)) |
-| Open | Accepted but not built yet: a backlog item, linked | A shape offset in its body, and compound shapes ([J07](kanban/01-to-do/simulation/p2-ft-j07-physics-capacities-tuned.md)) |
+| In | Built. Open work on it is a backlog item, linked | Animation, with a vehicle's own rigs still open ([J20](kanban/01-to-do/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md)) |
+| Open | Accepted but not built yet: a backlog item, linked | A vehicle's own rigs ([J20](kanban/01-to-do/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md)) |
 | Reframed | The need is real, but the usual solution is the wrong one here; the row says what serves it instead | Pathfinding: A* over graphs, not over navigation meshes |
 | Deferred | Possibly needed, but built only on measured evidence or when a consumer asks | Containers other than the standard ones, until a profile names one |
 | Out | Not built | VR |
@@ -82,7 +82,7 @@ How: [physics](physics.md).
 | Item | Verdict | Why |
 | --- | --- | --- |
 | Rigid and static bodies | In | Jolt, in double precision and deterministic across builds |
-| Box, sphere, capsule, cylinder, convex hull, mesh | In | Shapes are definitions that bodies name, so a save holds no geometry; compound shapes are [J07](kanban/01-to-do/simulation/p2-ft-j07-physics-capacities-tuned.md) |
+| Box, sphere, capsule, cylinder, convex hull, mesh | In | Shapes are definitions that bodies name, so a save holds no geometry; a compound places several, each by an offset and a turn |
 | Contacts | In | Began and ended events, in entity order, for the simulation to read |
 | Sensors | In | Bodies that report overlaps and push nothing: zones, doors, gates |
 | Flight model | In | Thrust as accelerations, with an assist that holds a demanded velocity |
