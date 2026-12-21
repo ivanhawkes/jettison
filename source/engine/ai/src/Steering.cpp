@@ -462,8 +462,8 @@ Steering &Steering::Attach(
 	    Ecs::TickPhase::Simulation,
 	    Ecs::Access::Of<
 	        Steered, Physics::Handling, Physics::Velocity, Physics::Body, Physics::LocalFrame,
-	        Sim::Transform, Sim::InFrame>()
-	        .Writing<Destination, Physics::FlightControls>(),
+	        Physics::OnRails, Sim::Transform, Sim::InFrame>()
+	        .Writing<Destination, Physics::FlightControls, Sim::EventQueue>(),
 	    {std::string{Spatial::FrameIndices::kSystemName}},
 	    [steering, &world](entt::registry & /*registry*/, double /*fixedStep*/)
 	    { steering->Step(world); }};

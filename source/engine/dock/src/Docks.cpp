@@ -185,10 +185,8 @@ Docks &Docks::Attach(Sim::SimWorld &world, Physics::PhysicsWorld &physics)
 	world.RegisterSystem(
 	    {std::string{kSystemName},
 	     Ecs::TickPhase::Simulation,
-	     Ecs::Access::Of<Vehicle, Physics::LocalFrame, Physics::Handling>()
-	         .Writing<
-	             Platform, Berth, Docking, LetGo, Physics::Body, Physics::OnRails, Physics::Velocity,
-	             Physics::FlightControls, Sim::Transform, Sim::InFrame, Ai::Destination, Ai::Steered>(),
+	     // Nothing declared (Ecs::Access): a berth given up is destroyed, which touches every storage.
+	     {},
 	     {std::string{Physics::PhysicsWorld::kSystemName}},
 	     [docks, &world](entt::registry & /*registry*/, double /*fixedStep*/) { docks->Step(world); }},
 	    {.next = [docks](const Sim::SimWorld &target) { return docks->QuietFrom(target); }});

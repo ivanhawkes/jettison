@@ -150,7 +150,8 @@ Behaviours &Behaviours::Attach(Sim::SimWorld &world)
 	Ecs::SystemDescription system{
 	    std::string{kSystemName},
 	    Ecs::TickPhase::Simulation,
-	    Ecs::Access::Of<Sim::Helm>().Writing<Behaviour>(),
+	    // Nothing declared (Ecs::Access): a task may apply any command (TaskContext).
+	    {},
 	    {},
 	    [behaviours, &world](entt::registry & /*registry*/, double /*fixedStep*/)
 	    { behaviours->Step(world); }};

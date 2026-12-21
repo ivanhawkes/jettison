@@ -1414,7 +1414,7 @@ PhysicsWorld &PhysicsWorld::Attach(Sim::SimWorld &world, const PhysicsSettings &
 	world.RegisterSystem(
 	    {std::string{kFlightSystemName},
 	     Ecs::TickPhase::Simulation,
-	     Ecs::Access::Of<Handling, FlightControls, Sim::Transform>().Writing<Velocity>(),
+	     Ecs::Access::Of<Handling, FlightControls, Sim::Transform>().Writing<Velocity, Thrust>(),
 	     {},
 	     [](entt::registry &registry, double fixedStep) { StepFlight(registry, fixedStep); }},
 	    {.next = [](const Sim::SimWorld &target)
@@ -1426,7 +1426,8 @@ PhysicsWorld &PhysicsWorld::Attach(Sim::SimWorld &world, const PhysicsSettings &
 	world.RegisterSystem(
 	    {std::string{kSystemName},
 	     Ecs::TickPhase::Simulation,
-	     Ecs::Access::Of<Body, Sim::InFrame, OnRails, LocalFrame, Character, CharacterControls>()
+	     Ecs::Access::Of<
+	         Body, Sim::InFrame, OnRails, LocalFrame, Character, CharacterControls, RunTimeFrame>()
 	         .Writing<Sim::Transform, Velocity, CharacterState>(),
 	     {std::string{kFlightSystemName}},
 	     [&physics, &world](entt::registry &registry, double fixedStep)

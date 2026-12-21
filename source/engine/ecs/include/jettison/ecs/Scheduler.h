@@ -40,8 +40,9 @@ inline constexpr std::array kTickPhases{TickPhase::Input,        TickPhase::Comm
 // component is the component, as it is in a view. A default Access, {}, is a system that declared
 // nothing: it may touch anything, so it conflicts with every system; Access::Of<>() is one that
 // touches no component. Run side by side, a system's access names everything it touches: a context
-// value (a generator it draws from is written), entt::entity written for one that creates entities;
-// one that destroys entities, which touches every storage, declares nothing.
+// value (a generator it draws from is written, as the event queue is by one that emits); one that
+// creates or destroys entities declares nothing: destroying one touches every storage, and both change
+// the entity storage that valid(), and EnTT's own checks, read.
 struct Access
 {
 	std::vector<entt::id_type> reads;

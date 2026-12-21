@@ -77,7 +77,7 @@ Portals &Portals::Attach(Sim::SimWorld &world, const Physics::PhysicsWorld &phys
 	     Ecs::Access::Of<Physics::Body>()
 	         .Writing<
 	             InPortal, Sim::InFrame, Sim::Transform, Physics::LocalFrame, Physics::Velocity,
-	             Physics::FlightControls>(),
+	             Physics::FlightControls, Sim::EventQueue>(),
 	     {std::string{Physics::PhysicsWorld::kSystemName}},
 	     [portals, &world](entt::registry & /*registry*/, double /*fixedStep*/)
 	     { portals->Arrive(world); }},

@@ -147,7 +147,7 @@ Passages &Passages::Attach(Sim::SimWorld &world, const Physics::PhysicsWorld &ph
 	     Ecs::Access::Of<Sim::InFrame>()
 	         .Writing<
 	             Passage, Sim::Transform, Physics::Body, Physics::LocalFrame, Physics::Velocity,
-	             Physics::FlightControls>(),
+	             Physics::FlightControls, Sim::EventQueue>(),
 	     {std::string{Physics::PhysicsWorld::kSystemName}},
 	     [passages, &world](entt::registry & /*registry*/, double /*fixedStep*/)
 	     { passages->Place(world); }},

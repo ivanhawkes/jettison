@@ -125,8 +125,9 @@ the calling thread, its own loops still shared over the workers; in a batch of m
 systems name has its storage made, since making one changes the registry's table of storages as
 another thread reads it. Where systems of a batch throw, the first's in run order is rethrown after the
 batch, and no later batch runs. Side by side, a system's access names everything it touches: a context
-value (the world's generator, written by every system that draws from it), `entt::entity` written by one
-that creates entities; one that destroys entities touches every storage, so declares nothing.
+value (the world's generator, written by every system that draws from it; the event queue, by every
+system that emits). One that creates or destroys entities declares nothing: destroying one touches every
+storage, and both change the entity storage that `valid()`, and EnTT's own checks, read.
 
 A world steps so on its own workers with `SimWorld::SetParallelSystems(true)` (the shell's
 `--parallel-systems`, [the app shell](app-shell.md#the-command-line)); by default it runs its systems in order
