@@ -16,21 +16,31 @@ A vehicle flown in under a low cover lands from any start touching nothing but i
 
 ## What remains
 
-The user flies the approaches in the GUI; it is done when they have. The cause was found and fixed
-headless (below). No GUI scene flies a vehicle in to a low covered berth yet: the docks have no
-render_test scene, and Manifest's covered berths (Highport's and the dry dock's piers) are not at
-the least headroom a 20 m vehicle's class allows. Until one does, the flight is the suite's, each
-start a subcase, run with:
+The user flies the approaches in the GUI; it is done when they have. The causes were found and fixed
+headless (below).
+
+No shipped berth is covered: Highport's and the dry dock's lie on top of their piers with nothing over
+them. Manifest's client flies one with a mod that puts a roof over Highport's first skiff pad, 7.6 m up,
+the least its class allows, its neighbours moved off to leave a way in (Manifest's lane C,
+`build/low-cover`, not in the repository):
+
+```bash
+build/clang-release/source/apps/client/manifest_client --scenario trading --user-dir build/low-cover
+```
+
+A roof over a skiff pad where Highport has them would leave no way in: the light poles of the destroyer
+pads beside it, which Manifest gives the docks as structure, stand 12 m from the way out, and the
+course needs 26 m. A shipped covered berth needs that room.
+
+Headless, each start a subcase:
 
 ```bash
 build/clang-debug/source/engine/dock/jettison_dock_tests -tc='*low roof*' -s
 ```
 
-and in the GUI, once Manifest's pin reaches this commit, from its client at a covered berth of
-Highport or the dry dock. That pin's move re-pins five of Manifest's fixture hashes
-(`source/test/FixtureTests.cpp`: the trading loop's two, the NPC alone's, governance's and
-development's), since its ships turn to their berths level now; built against this commit, every
-other assertion of its `fixture`, `travel`, `space` and `company` suites passes.
+Moving Manifest's pin past this work re-pins five of its fixture hashes (`source/test/FixtureTests.cpp`:
+the trading loop's two, the NPC alone's, governance's and development's), since its ships turn to their
+berths level now.
 
 ## Why
 
@@ -85,3 +95,13 @@ Highport's way in was checked again: the 48 landings of the `Docks benchmark` (2
 round, still or going across at 150 m/s) touch nothing, each within 1.2 s of its time before; the
 suite's Highport approach takes 86.7 s to the corridor and 29.9 s down (29.8 before), and its pinned
 hash was pinned again. No thrust was softened: the fix is in the course and the turn.
+
+## Found flying Manifest's client (2026-12-23)
+
+Flown headless in Manifest's client under a roof 7.6 m over a skiff pad, the 9.8 x 6.4 x 1.8 m starter
+hull docked from ahead, from either side and from below, and from 900 m straight above met the roof's
+edge and wedged there, 138,063 credits of repairs. The steering before the fix above landed it. The
+`dock` suite flew only the 20 x 4 x 2 m vehicle, and with the starter's hull touched from five starts
+of ten: the way in left it on its side or upside down, and it was turned level only once over the
+berth. **Fix:** the docks face it to its berth from its last waypoint, outside the cover
+(`Docks::FlyInbound`); all ten land touching nothing, four of them the suite's "small, wide ship" test.

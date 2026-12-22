@@ -250,8 +250,14 @@ shape and its steering clearance:
 
 A vehicle 20 m long under a roof 8 m over its berth, the least headroom its class allows, lands
 touching nothing but its berth from 400 m over each corner and the middle, from beside the cover and
-from level with it 300 m out (the `dock` suite's low roof test): it turns to the berth's heading
-level ([steering](ai.md#steering)), and slides back onto its course along a face it meets aslant.
+from level with it 300 m out (the `dock` suite's low roof test): it slides back onto its course along
+a face it meets aslant, and turns to the berth's heading level ([steering](ai.md#steering)). It turns
+from its last waypoint, outside the cover, since the way in may leave it rolled or upside down, and a
+vehicle wider than it is high does not fit under a low cover on its side.
+
+The course needs the vehicle's radius and its steering clearance beside every box, but for those a
+way out from under the cover starts nearer to, so tall structure close to that way closes it. A
+berth with no way in is flown straight to, with a warning.
 
 Flown out, it goes up to the same point and out by the shortest way out, giving the berth up past
 the sphere. Lifted by its pilot, it gives the berth up at that point, as high as straight up goes.

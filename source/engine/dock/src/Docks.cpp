@@ -939,6 +939,10 @@ void Docks::FlyInbound(Sim::SimWorld &world, entt::entity vehicle)
 		destination.offset = {0.0, *covered, 0.0};
 		destination.waypointsOnEntity = true;
 		destination.byShape = true;
+
+		// Turned to the berth from the last waypoint, outside the cover: the way in may leave it rolled
+		// or upside down, and a wide vehicle on its side does not fit under a low one.
+		destination.face = true;
 		destination.speed = kCoveredSpeed;
 		destination.passRadius = kCoveredPass;
 		destination.arrivalRadius = kCoveredRadius;

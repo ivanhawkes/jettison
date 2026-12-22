@@ -475,6 +475,45 @@ TEST_CASE("Docks: a ship steered close, flown off a small deck, holds its pad un
 }
 
 
+TEST_CASE("Docks: a small, wide ship is level before it goes in under a low roof")
+{
+	// A ship 6.4 m across under a roof 7.6 m up at a pier's edge, the least its class allows, flown in
+	// from where the way in leaves it on its side or upside down. Turned to its berth only once over
+	// it, it met the roof's edge or the deck from each, and from the last wedged at the edge.
+	const std::vector<std::pair<std::string, glm::dvec3>> starts{
+	    {"900 m over the middle", {0.0, 900.0, 0.0}},
+	    {"level with it along -Z", {0.0, 14.0, -900.0}},
+	    {"over the -X, -Z corner", {-300.0, 400.0, -300.0}},
+	    {"900 m up and out along +X", {900.0, 900.0, 0.0}}};
+	for (const auto &[name, start] : starts)
+		SUBCASE(name.c_str())
+		{
+			Fixture fixture{false};
+			fixture.docks.DefineBerthClass("small", {0, {9.8f, 6.4f, 1.8f}, {8.0f, 10.0f}});
+			fixture.docks.DefineVehicle("wide", {"wide", 9.8f, 6.4f, 1.8f, "small", {}});
+			Dock::PlatformLayout layout;
+			layout.reservationSeconds = 300.0f;
+			layout.decks = {{{0.0, 0.0, 0.0}, {660.0, 20.0, 120.0}}};
+			layout.piers = {{{0.0, 18.6, 0.0}, {28.0, 2.0, 120.0}}};
+			layout.berths = {{"small", {0.0, 10.0, 0.0}, {0.0, 1.0, 0.0}, {1.0, 0.0, 0.0}}};
+			fixture.docks.DefineLayout("roof", layout);
+			const entt::entity platform = fixture.docks.MakePlatform(
+			    fixture.world, DockTests::kHarbour, DockTests::kFerry, "roof");
+			const entt::entity vehicle = fixture.Vehicle(platform, "wide", start);
+			fixture.world.Apply(Dock::RequestBerth{{}, vehicle, platform, true});
+			const auto docked = [&]
+			{
+				const auto *docking = fixture.world.Registry().try_get<Dock::Docking>(vehicle);
+				return docking && docking->stage == Dock::Stage::Docked;
+			};
+			for (int step = 0; step < 60 * 180 && !docked(); ++step)
+				fixture.Step();
+			CHECK(docked());
+			CHECK(fixture.collisions.empty());
+		}
+}
+
+
 TEST_CASE(
     "Docks: a long, low ship under a low roof is lifted, flown out and flown in from any side without "
     "meeting it")
