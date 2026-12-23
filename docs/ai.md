@@ -164,7 +164,7 @@ speed towards the face the sweep meets, as much as the whole would be slowed to 
 short of it, going on along the face; what lies beyond its target, such as the deck under a berth,
 is not in its way. So one that meets a face aslant, off its course, slides back onto the course
 rather than stopping against it, as a long vehicle that overshot a corner below a deck's top once
-held against the deck's side ([J61](kanban/01-to-do/simulation/p3-is-j61-flown-in-under-a-low-cover.md)).
+held against the deck's side ([J61](kanban/03-done/simulation/p3-is-j61-flown-in-under-a-low-cover.md)).
 Within the clearance it backs away from the face, still going on along it, no faster than the
 limits on its speed and its neighbours allow, nor than it can stop from before what the sweep that
 way meets; where that is as near, as between a deck and the roof over it, it holds off both and
@@ -182,7 +182,7 @@ way round: about the facing's up to its heading, about its nose to its up, and i
 ever brought back to level, all at once. The short way round from a heading a quarter or half a turn
 off, rolled by the way in, swings a long vehicle's ends up and down: a vehicle 20 m long under a
 roof 8 m over its berth struck the deck or the roof turning, or, turned over on the way in, pitched
-up between them and stuck there ([J61](kanban/01-to-do/simulation/p3-is-j61-flown-in-under-a-low-cover.md)).
+up between them and stuck there ([J61](kanban/03-done/simulation/p3-is-j61-flown-in-under-a-low-cover.md)).
 
 **Commands and events.** `Ai::SetDestination` gives a vehicle a destination, from its first
 waypoint; `Ai::ClearDestination` takes it away, leaving the vehicle holding still where it is. Both

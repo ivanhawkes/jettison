@@ -4,7 +4,7 @@ description: 'Landing from any side touching nothing'
 date: '2026-11-27'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-24'
     due: null
     dependencies: null
     references: null
@@ -14,10 +14,10 @@ A vehicle flown in under a low cover lands from any start touching nothing but i
 
 <!--more-->
 
-## What remains
+## Exit criterion met
 
-The user flies the approaches in the GUI; it is done when they have. The causes were found and fixed
-headless (below).
+The user flew in under the low cover in Manifest's client and landed (2026-12-24), after the causes were found
+and fixed headless (below).
 
 No shipped berth is covered: Highport's and the dry dock's lie on top of their piers with nothing over
 them. Manifest's client flies one with a mod that puts a roof over Highport's first skiff pad, 7.6 m up,
@@ -37,10 +37,6 @@ Headless, each start a subcase:
 ```bash
 build/clang-debug/source/engine/dock/jettison_dock_tests -tc='*low roof*' -s
 ```
-
-Moving Manifest's pin past this work re-pins five of its fixture hashes (`source/test/FixtureTests.cpp`:
-the trading loop's two, the NPC alone's, governance's and development's), since its ships turn to their
-berths level now.
 
 ## Why
 

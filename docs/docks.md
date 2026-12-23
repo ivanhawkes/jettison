@@ -508,8 +508,6 @@ Manifest docks every ship through these commands, in its travel module
 
 - A course among the decks goes round the structure, not round a vehicle docked on another covered
   berth; only the shape sweep stops it short of one.
-- Under a cover with the least headroom its class allows, the way in is checked headless from every
-  side; the user's own flight of those approaches in the GUI is still to come ([J61](kanban/01-to-do/simulation/p3-is-j61-flown-in-under-a-low-cover.md)).
 
 ## Decisions
 
