@@ -1,12 +1,13 @@
 # The game's sound: miniaudio behind AudioSystem.h, which names no miniaudio type, so miniaudio is a
 # private library. It reads sounds through the VFS, the simulation's events through sim (an edge
 # down a tier: it reads events and definitions, and nothing in sim sees it), and the presentation
-# world's transforms through scene. The tests run miniaudio with no device and mix its output.
+# world's transforms through scene, and tells its faces what they say (Animation::SpeechComponent). The tests run miniaudio with no device and mix its output.
 jettison_add_module(audio
 	DEPENDS
 		core
 		reflect
 		vfs
+		animation
 		sim
 		scene
 	HEADERS
@@ -27,10 +28,13 @@ jettison_add_module(audio
 		miniaudio
 )
 
-# The tests play the test content's sounds (source/test/content), and give miniaudio allocation
-# callbacks that fail (src/MiniaudioAllocator.h).
+# The tests play the test content's sounds (source/test/content), give miniaudio allocation callbacks
+# that fail (src/MiniaudioAllocator.h), and move a face with a control rig the animation suite's
+# fixture writes with Epic's DNA library.
 if(TARGET jettison_audio_tests)
 	target_compile_definitions(jettison_audio_tests PRIVATE
 		JETTISON_TEST_CONTENT_DIR="${PROJECT_SOURCE_DIR}/source/test/content")
-	target_link_libraries(jettison_audio_tests PRIVATE miniaudio)
+	target_include_directories(jettison_audio_tests PRIVATE
+		"${PROJECT_SOURCE_DIR}/source/engine/animation/tests")
+	target_link_libraries(jettison_audio_tests PRIVATE miniaudio openriglogic_dna)
 endif()

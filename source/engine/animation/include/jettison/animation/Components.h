@@ -143,7 +143,8 @@ struct AnimationLayer
 	float weight{1.0f};
 	std::vector<std::string> joints;
 
-	// The shapes it moves, by name, on every mesh node with them; every shape for none.
+	// The shapes it moves, by name, on every mesh node with them, a name ending in * every shape that
+	// starts with the rest; every shape for none.
 	std::vector<std::string> shapes;
 };
 
@@ -165,6 +166,15 @@ struct AnimationTagsComponent
 {
 	std::map<std::string, std::uint32_t, std::less<>> tags;
 	std::map<std::uint64_t, std::uint32_t> held;
+};
+
+// What an entity is saying: its line's name, which its lip-sync clip has too, and how far the voice has
+// played, in seconds, where the clip is shown by a control file's voice rule (ControlFile.h). Audio's,
+// made each frame (Audio::SoundSources::UpdateSpeech): no scene file holds it.
+struct SpeechComponent
+{
+	std::string clip;
+	float time{0.0f};
 };
 
 // A value a control file's rules set, moved evenly from where it was to where the winning rule puts

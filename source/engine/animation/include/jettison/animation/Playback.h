@@ -99,9 +99,13 @@ bool HasTag(const AnimationTagsComponent &tags, Core::StringId query);
 // and how much the control holds it rises to 1 or falls to 0 over the fade. The control is built again
 // for another path (control.file, where the caller found file) or revision than it was built for, and
 // its first choice after that cuts. Nothing depends on the order the tags were held in.
+//
+// A voice rule holds only with a pSpeech, given while the entity says a line the rig has a clip for:
+// its layer's player is held at that clip and the voice's time, not advanced, so it fires no events,
+// and another line's clip cross-fades in over the rule's fade.
 void RunControl(
     const ControlFile &file, std::uint32_t revision, const AnimationTagsComponent *pTags,
-    AnimationControlComponent &control, float frameTime);
+    AnimationControlComponent &control, float frameTime, const SpeechComponent *pSpeech = nullptr);
 
 // The rig's pose this frame (docs/characters.md, "Poses, cross-fades and layers"): the player's,
 // when there is one, laid over the rest, then the control's layers' over that in order, then the

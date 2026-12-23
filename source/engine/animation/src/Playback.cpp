@@ -580,7 +580,7 @@ bool HasTag(const AnimationTagsComponent &tags, Core::StringId query)
 
 void RunControl(
     const ControlFile &file, std::uint32_t revision, const AnimationTagsComponent *pTags,
-    AnimationControlComponent &control, float frameTime)
+    AnimationControlComponent &control, float frameTime, const SpeechComponent *pSpeech)
 {
 	if (control.file != control.builtFile || revision != control.revision ||
 	    control.layers.size() != file.layers.size() || control.shapes.size() != file.shapes.size())
@@ -606,7 +606,7 @@ void RunControl(
 	for (std::size_t index = 0; index < file.rules.size(); ++index)
 	{
 		const ControlRule &rule = file.rules[index];
-		holds[index] = std::ranges::all_of(rule.all, has) &&
+		holds[index] = (!rule.voice || pSpeech != nullptr) && std::ranges::all_of(rule.all, has) &&
 		               (rule.any.empty() || std::ranges::any_of(rule.any, has)) &&
 		               std::ranges::none_of(rule.none, has);
 	}
@@ -643,11 +643,20 @@ void RunControl(
 				player.playbackSpeed = file.rules[winner].speed;
 				player.looping = file.rules[winner].loop;
 			}
+			player.playing = winner == kNoRule || !file.rules[winner].voice;
 			const bool shown = state.rule != kNoRule || player.fadeLeft > 0.0f;
 			Start(
 			    state.weight, winner != kNoRule ? file.rules[winner].weight : Value(state.weight),
 			    shown ? fade : 0.0f);
 			state.rule = winner;
+		}
+		if (winner != kNoRule && file.rules[winner].voice)
+		{
+			AnimationPlayerComponent &player = state.layer.player;
+			if (!player.clipName.empty() && player.clipName != pSpeech->clip)
+				player.fadeTime = file.rules[winner].fade;
+			player.clipName = pSpeech->clip;
+			player.time = pSpeech->time;
 		}
 		Advance(state.weight, frameTime);
 		state.layer.weight = Value(state.weight);

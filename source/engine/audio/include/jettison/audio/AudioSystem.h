@@ -54,6 +54,13 @@ struct Falloff
 	bool operator==(const Falloff &) const = default;
 };
 
+// The mixer's rate, in frames a second, which every sound is decoded to once: what desktop devices
+// run at.
+inline constexpr std::uint32_t kMixRate = 48000;
+
+// The mix is stereo.
+inline constexpr std::uint32_t kMixChannels = 2;
+
 enum class Output : std::uint8_t
 {
 	// The machine's playback device; miniaudio's null backend when it has none (a session with no
@@ -63,7 +70,7 @@ enum class Output : std::uint8_t
 	// sounds start and end as they would be heard. Headless runs use it, and touch no sound system.
 	Null,
 	// No device: nothing is heard, and the output is mixed only when Mix asks for it, on the
-	// caller's thread, the same every run. The tests run so.
+	// caller's thread, the same every run. The tests run so, and the shell's unheard fixed-step runs.
 	None
 };
 
@@ -190,6 +197,11 @@ class AudioSystem
 	void SetVolume(SourceHandle source, float volume);
 
 	bool IsPlaying(SourceHandle source) const;
+
+	// How much of the sound has been mixed, in seconds of output, a looping one's laps counted on: its
+	// play position. It stands while nothing mixes, so what follows it keeps with what is heard through
+	// a late start or a stall. 0 for a handle that names nothing.
+	double PlayPosition(SourceHandle source) const;
 
 	// The volume a sound's fade is at, from 0 to 1, rising as it fades in and falling as it fades out:
 	// 1 with none, 0 for a handle that names nothing. Throws std::logic_error with a device, whose

@@ -206,7 +206,14 @@ void Rig::ShapeMask(
 	{
 		mask[mesh].assign(meshes[mesh].shapes.size(), 0);
 		for (std::size_t shape = 0; shape < meshes[mesh].shapes.size(); ++shape)
-			if (std::ranges::find(shapes, meshes[mesh].shapes[shape]) != shapes.end())
+			if (std::ranges::any_of(
+			        shapes,
+			        [&name = meshes[mesh].shapes[shape]](std::string_view named)
+			        {
+				        return named.ends_with('*')
+				                   ? name.starts_with(named.substr(0, named.size() - 1))
+				                   : name == named;
+			        }))
 				mask[mesh][shape] = 1;
 	}
 }

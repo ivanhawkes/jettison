@@ -296,6 +296,7 @@ void SceneUpdateSystem::Update(
 		const auto &shapeWeights = registry.storage<Animation::ShapeWeightsComponent>();
 		auto &controls = registry.storage<Animation::AnimationControlComponent>();
 		const auto &tags = registry.storage<Animation::AnimationTagsComponent>();
+		const auto &speech = registry.storage<Animation::SpeechComponent>();
 		const auto &locomotion = registry.storage<Animation::LocomotionComponent>();
 
 		// Each control file and blend space loaded here, as the workers only read the maps.
@@ -478,9 +479,15 @@ void SceneUpdateSystem::Update(
 				const auto &handle = m_controlFiles.find(control.file)->second;
 				if (const Animation::ControlFile *file = m_pResources->TryGet(handle.Handle()))
 				{
+					// A line the model has no clip for plays its voice alone, which is no mistake.
+					const Animation::SpeechComponent *pSpeech =
+					    speech.contains(entity) && rig->HasAnimation(speech.get(entity).clip)
+					        ? &speech.get(entity)
+					        : nullptr;
 					Animation::RunControl(
 					    *file, m_pResources->RevisionOf(handle.Handle()),
-					    tags.contains(entity) ? &tags.get(entity) : nullptr, control, frameTime);
+					    tags.contains(entity) ? &tags.get(entity) : nullptr, control, frameTime,
+					    pSpeech);
 					pControl = &control;
 				}
 			}

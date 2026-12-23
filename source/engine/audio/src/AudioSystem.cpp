@@ -34,10 +34,6 @@ constexpr Core::Category kAudio{"audio"};
 // no job thread: well under a page of a streamed sound (miniaudio's are a second), so the next page
 // is always decoded before the mix reaches it.
 constexpr std::size_t kMixChunkFrames = 1024;
-constexpr std::uint32_t kChannels = 2;
-
-// The mixer's rate, which every sound is decoded to once: what desktop devices run at.
-constexpr std::uint32_t kSampleRate = 48000;
 
 // How long a bus takes to reach a volume it is set to, by miniaudio's smoothing: long enough that a
 // step to silence does not click, short enough to be heard as at once.
@@ -615,7 +611,7 @@ class AudioState
 		resources.pVFS = &m_vfs;
 		resources.decodedFormat = ma_format_f32;
 		resources.decodedChannels = 0;
-		resources.decodedSampleRate = kSampleRate;
+		resources.decodedSampleRate = kMixRate;
 
 		// With no device, nothing mixes until Mix asks, so the jobs that decode a streamed sound's
 		// next page run there, on the caller's thread, and the output is the same every run.
@@ -632,8 +628,8 @@ class AudioState
 		engine.allocationCallbacks = allocation;
 		engine.pResourceManager = &m_resources;
 		engine.pLog = &m_log;
-		engine.channels = kChannels;
-		engine.sampleRate = kSampleRate;
+		engine.channels = kMixChannels;
+		engine.sampleRate = kMixRate;
 		engine.listenerCount = 1;
 		engine.noDevice = device ? MA_FALSE : MA_TRUE;
 		const ma_backend null = ma_backend_null;
@@ -904,7 +900,7 @@ class AudioState
 	{
 		const std::uint32_t channels = pFeed->Channels();
 		const std::uint32_t sampleRate = pFeed->SampleRate();
-		if (channels == 0 || channels > kChannels || sampleRate == 0)
+		if (channels == 0 || channels > kMixChannels || sampleRate == 0)
 		{
 			Refuse("a fed sound", MA_INVALID_ARGS);
 			return {};
@@ -1202,6 +1198,18 @@ bool AudioSystem::IsPlaying(SourceHandle source) const
 }
 
 
+double AudioSystem::PlayPosition(SourceHandle source) const
+{
+	const Detail::Source *pSource = m_pState->Find(source);
+	if (pSource == nullptr)
+		return 0.0;
+
+	// The node's clock, not the sound's cursor, which the mix thread writes unguarded.
+	return static_cast<double>(ma_sound_get_time_in_pcm_frames(pSource->pSound.get())) /
+	       ma_engine_get_sample_rate(&m_pState->m_engine);
+}
+
+
 float AudioSystem::FadeVolume(SourceHandle source) const
 {
 	// miniaudio's getter reads the fader the mix thread writes, unsynchronised.
@@ -1255,7 +1263,7 @@ std::size_t AudioSystem::Mix(std::span<float> interleaved)
 {
 	if (m_pState->m_device)
 		throw std::logic_error("Audio: Mix is for a system with no device; the device mixes its own");
-	const std::size_t frames = interleaved.size() / kChannels;
+	const std::size_t frames = interleaved.size() / kMixChannels;
 	std::size_t written = 0;
 	while (written < frames)
 	{
@@ -1263,7 +1271,7 @@ std::size_t AudioSystem::Mix(std::span<float> interleaved)
 		const std::size_t chunk = std::min(kMixChunkFrames, frames - written);
 		ma_uint64 read = 0;
 		ma_engine_read_pcm_frames(
-		    &m_pState->m_engine, interleaved.data() + written * kChannels, chunk, &read);
+		    &m_pState->m_engine, interleaved.data() + written * kMixChannels, chunk, &read);
 
 		// The engine mixes silence when nothing plays, so it always fills what it was asked for.
 		written += static_cast<std::size_t>(read);

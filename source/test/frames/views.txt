@@ -191,6 +191,11 @@ wrinkles-blush --scene $CONTENT/scene/wrinkles.yaml --run shape|raise|wrinkle.bl
 # and the nose wrinkled); on the right surprised and talking, both tags held from the console (the brows
 # up with the forehead's lines, and the jaw half open on the speech layer, masked to it).
 tags --scene $CONTENT/scene/tags.yaml --run tag|face-console|face.mood.surprised --run tag|face-console|speech --run sequence|tags --after-frames 45
+# Lip sync's bench (scene/lines.yaml, J52c) 0.6 s into two lines said from the console, the voices mixed
+# by the run's own clock. On the left the face's clip of the line's name, hail, on the speech layer: the
+# jaw open and the mouth's corners up where the voice has got to, the raised brows and shut eyes the
+# clip keys too left out by the layer's mask. On the right a line with no clip, the face at rest.
+lines --scene $CONTENT/scene/lines.yaml --run say|face-line|audio/voice/hail.wav --run say|face-no-clip|audio/effects/docked.wav --after-frames 36
 # Pre-integrated skin's bench (scene/skin.yaml, J58a): three of the generated face in a skin tone under
 # a key light from the left, seen from nearly one direction. From the left: no skin, then mesh's skin
 # variant at a scattering radius of 2 mm and of 8 mm in red (a fifth and a tenth of it in green and

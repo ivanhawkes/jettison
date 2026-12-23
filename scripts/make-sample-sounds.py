@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # Rebuilds the test sounds in source/test/content/audio, synthesised here so that nothing in
 # them is anyone else's work: the four sounds the retired space sample played for its events (8c), a
-# station's hum and a music loop, of which the test content keeps two and the loop. The effects are
+# station's hum, a music loop and a line of dialogue, of which the test content keeps two of the events'
+# sounds, the loop and the line. The effects are
 # written as WAV straight into the test content's audio; the music is
 # written as WAV to the current directory and encoded with the reference FLAC encoder, which devenv
 # does not carry:
@@ -184,3 +185,13 @@ hum = [d + 2.5 * a for d, a in zip(drone, normalise(air, 0.25))]
 write(os.path.join(ROOT, 'effects', 'station-hum.wav'), 1, normalise(hum, 0.5))
 
 print('Wrote the effects to', os.path.normpath(ROOT), 'and drift.wav here; encode it with flac.')
+
+# A test line of dialogue: three hummed syllables, louder as the face's clip of its name, hail, opens
+# the jaw (source/test/test_meshes.cpp, kLineJaw).
+syllables = [0.0] * int(1.2 * RATE)
+for at, pitch in ((0.0, 150.0), (0.4, 170.0), (0.8, 130.0)):
+    n = int(0.4 * RATE)
+    mix_into(syllables, [math.sin(math.pi * i / n) * sum(
+        level * math.sin(2 * math.pi * pitch * k * i / RATE)
+        for k, level in ((1, 1.0), (2, 0.6), (3, 0.5), (4, 0.3), (5, 0.2))) for i in range(n)], at)
+write(os.path.join(ROOT, 'voice', 'hail.wav'), 1, fade_ends(normalise(syllables, 0.7)))

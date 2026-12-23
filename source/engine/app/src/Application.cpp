@@ -682,6 +682,11 @@ Application::Application(
 	    "one hold on it go: tag <entity> <tag> [off]",
 	    [this](Console::Console &, std::span<const std::string> arguments) { SetTag(arguments); });
 	m_console.RegisterCommand(
+	    "say",
+	    "Says a line of dialogue from the scene's entity of that id, once, on the voice bus, its face "
+	    "moved by its model's clip of the sound file's name: say <entity> <sound>",
+	    [this](Console::Console &, std::span<const std::string> arguments) { SayLine(arguments); });
+	m_console.RegisterCommand(
 	    "locomotion",
 	    "Sets the velocity, in metres a second on its model's axes (forward +Z), that the blend spaces "
 	    "of the scene's entity of that id play by, or takes it away: locomotion <entity> <x> <y> <z> | "
@@ -824,10 +829,13 @@ void Application::RegisterFrameSystems()
 	             RotationAnimationComponent, AnimationPlayerComponent,
 	             Animation::AnimationLayersComponent, Animation::ControlRigComponent, RigComponent,
 	             SkeletonComponent, Scene::ClipPlayerComponent, Scene::NodePoseComponent,
-	             WorldTransformComponent>(),
+	             WorldTransformComponent, Animation::SpeechComponent>(),
 	     {},
 	     [this](entt::registry &registry, double deltaTime)
 	     {
+		     // Where each voice has got to, for the faces posed next.
+		     if (m_pAudio)
+			     m_soundSources.UpdateSpeech(registry, *m_pAudio);
 		     m_clipEvents.clear();
 		     m_sceneUpdateSystem->Update(registry, static_cast<float>(deltaTime), &m_clipEvents);
 	     }});
@@ -873,7 +881,7 @@ void Application::RegisterFrameSystems()
 	         WorldTransformComponent, Scene::CameraPoseComponent, Scene::SequencePlayerComponent>()
 	         .Writing<Audio::SoundComponent>(),
 	     {"camera.sequence", "scene.update"},
-	     [this](entt::registry &registry, double) { UpdateAudio(registry); }});
+	     [this](entt::registry &registry, double deltaTime) { UpdateAudio(registry, deltaTime); }});
 	m_frame.Register(
 	    {"scene.debug",
 	     TickPhase::Presentation,
@@ -1453,8 +1461,11 @@ void Application::InitUi()
 void Application::InitAudio()
 {
 	Audio::AudioOptions options;
-	options.output =
-	    m_arguments.smokeTest || m_arguments.noSound ? Audio::Output::Null : Audio::Output::Device;
+	// An unheard fixed-step run mixes each frame's time itself (UpdateAudio), so a voice, and the face
+	// that follows it, is where the frame has it however long the frame took to draw.
+	if (m_arguments.smokeTest || m_arguments.noSound)
+		options.output = m_arguments.frameStep > 0.0 ? Audio::Output::None : Audio::Output::Null;
+	m_mixesFrames = options.output == Audio::Output::None;
 	m_pAudio = std::make_unique<Audio::AudioSystem>(m_assets, options);
 	for (const Audio::Bus bus : Audio::kBuses)
 		m_pAudio->SetBusVolume(bus, SettingVolume(bus));
@@ -1487,7 +1498,7 @@ float Application::SettingVolume(Audio::Bus bus)
 }
 
 
-void Application::UpdateAudio(entt::registry &registry)
+void Application::UpdateAudio(entt::registry &registry, double deltaTime)
 {
 	if (!m_pAudio)
 		return;
@@ -1513,6 +1524,12 @@ void Application::UpdateAudio(entt::registry &registry)
 			m_eventSounds->PlaySequenceEvent(event.name, *m_pAudio);
 	m_soundSources.Update(registry, *m_pAudio);
 	m_pAudio->Update();
+	if (m_mixesFrames)
+	{
+		m_mixed.resize(
+		    Audio::kMixChannels * static_cast<std::size_t>(std::llround(deltaTime * Audio::kMixRate)));
+		m_pAudio->Mix(m_mixed);
+	}
 }
 
 
@@ -2253,6 +2270,19 @@ void Application::SetTag(std::span<const std::string> arguments)
 		Animation::HoldTag(tags, arguments[1]);
 	else if (!Animation::ReleaseTag(tags, arguments[1]))
 		throw std::invalid_argument{std::format("'{}' holds no tag '{}'", arguments[0], arguments[1])};
+}
+
+
+void Application::SayLine(std::span<const std::string> arguments)
+{
+	if (arguments.size() != 2)
+		throw std::invalid_argument{"takes an entity and a sound"};
+	const entt::entity entity = SceneEntity(arguments[0]);
+	Audio::SoundComponent line;
+	line.sound = arguments[1];
+	line.bus = Audio::Bus::Voice;
+	line.loop = false;
+	m_pScene->Registry().emplace_or_replace<Audio::SoundComponent>(entity, std::move(line));
 }
 
 

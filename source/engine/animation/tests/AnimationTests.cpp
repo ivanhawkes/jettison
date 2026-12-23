@@ -1383,6 +1383,9 @@ TEST_CASE("Control file: a file a character could not play is refused, naming th
 	    {"version: 1\nlayers: [{name: face}]\nrules: [{layer: face, weight: 1.5}]",
 	     "rule 1 weighs its layer other than from 0 to 1"},
 	    {"version: 1\nrules: [{shapes: {'': 1}}]", "rule 1 sets shape '' to a weight"},
+	    {"version: 1\nrules: [{voice: true}]", "rule 1 plays the voice's clip on no layer"},
+	    {"version: 1\nlayers: [{name: face}]\nrules: [{layer: face, voice: true, clip: talk}]",
+	     "rule 1 plays both the voice's clip and one of its own"},
 	    {"version: 1\nlayers: [{name: face}]\nrules: [{layer: face, clips: angry}]", "clips"},
 	    {"version: 2\nlayers: []", "version"}};
 	for (const auto &[text, expected] : cases)
@@ -1478,6 +1481,63 @@ TEST_CASE("Control: a tag chooses its rule's clip, layer and weights, and the ch
 	character.Frame(0.0f, 2);
 	CHECK(character.control.revision == 2);
 	CHECK(character.Shape(2) == 1.0f);
+	CHECK(character.Shape(1) == 0.0f);
+}
+
+
+TEST_CASE("Control: a voice rule plays the line's clip at the voice's time, masked, while it is said")
+{
+	Character character;
+	character.file = ReadControlFile(
+	    R"(version: 1
+layers: [{name: speech, shapes: [jaw*]}]
+rules:
+  - {layer: speech, voice: true, fade: 0.5}
+  - {layer: speech, clip: angry, fade: 0})",
+	    "voice.control.yaml");
+	const glm::vec4 one{1.0f, 0.0f, 0.0f, 0.0f};
+	Track jaw = Hold(0, TrackPath::Weight, one, 1);
+	jaw.times = {0.0f, 1.0f};
+	jaw.values = {{0.0f, 0.0f, 0.0f, 0.0f}, one};
+	character.rig.clips.push_back(
+	    {"hail", 1.0f, {jaw, Hold(0, TrackPath::Weight, one, 0)}, {{0.5f, "heard"}}});
+	const auto frame = [&](float frameTime, const SpeechComponent *pSpeech)
+	{
+		RunControl(character.file, 1, nullptr, character.control, frameTime, pSpeech);
+		PoseRig(
+		    character.rig, &character.player, &character.control, nullptr, nullptr, frameTime,
+		    character.skeleton);
+	};
+
+	// Nothing said: the rule does not hold, and the next has the layer, whose mask leaves it nothing.
+	frame(0.1f, nullptr);
+	CHECK(character.control.layers[0].rule == 1);
+
+	// The voice's time, whatever the frames', forwards and back, once faded in; the blink the clip
+	// keys is not the mask's, and its event is not heard.
+	SpeechComponent speech{"hail", 0.0f};
+	frame(0.5f, &speech);
+	CHECK(character.control.layers[0].rule == 0);
+	for (const float time : {0.25f, 0.25f, 0.75f, 0.5f})
+	{
+		speech.time = time;
+		frame(0.1f, &speech);
+		CHECK(character.Shape(1) == doctest::Approx(time));
+		CHECK(character.Shape(0) == 0.0f);
+		CHECK(character.skeleton.events.empty());
+	}
+
+	// Another line at once cross-fades over the rule's half second.
+	speech = {"talk", 0.0f};
+	frame(0.25f, &speech);
+	CHECK(character.Shape(1) == doctest::Approx(0.75f));
+	frame(0.25f, &speech);
+	CHECK(character.Shape(1) == 1.0f);
+
+	// Said: the next rule has the layer back, playing.
+	frame(0.0f, nullptr);
+	CHECK(character.control.layers[0].rule == 1);
+	CHECK(character.control.layers[0].layer.player.playing);
 	CHECK(character.Shape(1) == 0.0f);
 }
 
@@ -1580,6 +1640,8 @@ TEST_CASE("Playback: a layer masked to shapes moves only those, the others as be
 	std::vector<std::vector<std::uint8_t>> mask;
 	rig.ShapeMask(std::vector<std::string>{"jawOpen", "cheekPuff"}, mask);
 	CHECK(mask == std::vector<std::vector<std::uint8_t>>{{0, 1, 0}});
+	rig.ShapeMask(std::vector<std::string>{"b*", "jaw"}, mask);
+	CHECK(mask == std::vector<std::vector<std::uint8_t>>{{1, 0, 1}});
 	rig.ShapeMask({}, mask);
 	CHECK(mask.empty());
 

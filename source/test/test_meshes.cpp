@@ -1608,7 +1608,8 @@ std::vector<std::byte> WriteWindow()
 // most of the lower face, dense. Its clip, Talk, opens and closes the jaw and blinks. Its wrinkle
 // regions (docs/characters.md, "Wrinkle maps") are in its extras, the forehead's own channel a shape
 // key with no deltas after the 52, as Blender writes one with its empty sparse accessors omitted, which
-// Talk keys; its clips Raise and Squint hold a brow raised and a squint.
+// Talk keys; its clips Raise and Squint hold a brow raised and a squint; and hail is the lip sync of
+// the line audio/voice/hail.wav.
 constexpr std::string_view kFacePath = "models/characters/face.glb";
 
 constexpr glm::vec3 kFaceRadii{0.09f, 0.12f, 0.1f};
@@ -1688,6 +1689,17 @@ constexpr std::array kTalkTimes{0.0f, 0.5f, 1.0f, 1.5f, 2.0f};
 constexpr std::array kTalkJaw{0.0f, 1.0f, 0.2f, 0.8f, 0.0f};
 
 constexpr std::array kTalkBlink{0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
+
+// The lip sync of the test line, audio/voice/hail.wav (scripts/make-sample-sounds.py), named as it is:
+// the jaw and the mouth's corners following its three syllables, and the brows raised and the eyes shut
+// throughout, as an animation of the whole face may, for a speech layer's mask to leave out.
+constexpr std::string_view kLineClip = "hail";
+
+constexpr std::array kLineTimes{0.0f, 0.2f, 0.4f, 0.6f, 0.8f, 1.0f, 1.2f};
+
+constexpr std::array kLineJaw{0.0f, 0.8f, 0.1f, 0.6f, 0.1f, 1.0f, 0.0f};
+
+constexpr std::array kLineSmile{0.0f, 0.0f, 0.3f, 1.0f, 0.3f, 0.0f, 0.0f};
 
 // The forehead's own wrinkle channel, keyed after the faces reference view's 0.75 s.
 constexpr std::string_view kForeheadChannel = "wrinkle.forehead";
@@ -1901,28 +1913,46 @@ std::vector<std::byte> WriteFace()
 	const std::size_t root = glb.AddNode("face", glm::vec3{0.0f}, {});
 	glb.asset.nodes[root].meshIndex = 0;
 
-	// Talk: a weight for every shape at each key, glTF's layout, the jaw's and the blinks' moving.
-	const std::vector<float> times{kTalkTimes.begin(), kTalkTimes.end()};
-	const std::size_t input =
-	    glb.gltf.Add(times, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
-	Geometry::SetBounds(glb.asset.accessors[input], {&times.front(), 1}, {&times.back(), 1});
-	std::vector<float> weights;
-	for (std::size_t key = 0; key < times.size(); ++key)
+	// A clip of a weight for every shape at each key, glTF's layout.
+	const auto addClip = [&](std::string_view name, std::span<const float> times, const auto &weightOf)
 	{
-		for (const std::string_view name : kArkitShapes)
-			weights.push_back(
-			    name == "jawOpen"                                   ? kTalkJaw.at(key)
-			    : name == "eyeBlinkLeft" || name == "eyeBlinkRight" ? kTalkBlink.at(key)
-			                                                        : 0.0f);
-		weights.push_back(kTalkForehead.at(key));
-	}
-	const std::size_t output =
-	    glb.gltf.Add(weights, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
-	fastgltf::Animation talk{};
-	talk.name = kFaceClip;
-	talk.samplers.push_back({input, output, fastgltf::AnimationInterpolation::Linear});
-	talk.channels.push_back({0, root, fastgltf::AnimationPath::Weights});
-	glb.asset.animations.push_back(std::move(talk));
+		const std::size_t input =
+		    glb.gltf.Add(times, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
+		Geometry::SetBounds(glb.asset.accessors[input], {&times.front(), 1}, {&times.back(), 1});
+		std::vector<float> weights;
+		for (std::size_t key = 0; key < times.size(); ++key)
+		{
+			for (const std::string_view shape : kArkitShapes)
+				weights.push_back(weightOf(shape, key));
+			weights.push_back(weightOf(kForeheadChannel, key));
+		}
+		const std::size_t output =
+		    glb.gltf.Add(weights, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::Float);
+		fastgltf::Animation clip{};
+		clip.name = name;
+		clip.samplers.push_back({input, output, fastgltf::AnimationInterpolation::Linear});
+		clip.channels.push_back({0, root, fastgltf::AnimationPath::Weights});
+		glb.asset.animations.push_back(std::move(clip));
+	};
+	addClip(
+	    kFaceClip, kTalkTimes,
+	    [](std::string_view shape, std::size_t key)
+	    {
+		    return shape == "jawOpen"                                    ? kTalkJaw.at(key)
+		           : shape == "eyeBlinkLeft" || shape == "eyeBlinkRight" ? kTalkBlink.at(key)
+		           : shape == kForeheadChannel                           ? kTalkForehead.at(key)
+		                                                                 : 0.0f;
+	    });
+	addClip(
+	    kLineClip, kLineTimes,
+	    [](std::string_view shape, std::size_t key)
+	    {
+		    return shape == "jawOpen"                                        ? kLineJaw.at(key)
+		           : shape == "mouthSmileLeft" || shape == "mouthSmileRight" ? kLineSmile.at(key)
+		           : shape == "browInnerUp" || shape == "eyeBlinkLeft" || shape == "eyeBlinkRight"
+		               ? 1.0f
+		               : 0.0f;
+	    });
 
 	// Each expression's one key, at the start.
 	const std::vector<float> start{0.0f};

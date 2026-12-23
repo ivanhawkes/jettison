@@ -1,12 +1,14 @@
 #include <jettison/audio/SoundSources.h>
 
+#include <filesystem>
 #include <vector>
 
+#include <jettison/animation/Components.h>
 #include <jettison/scene/Components.h>
 
 namespace Jettison::Audio
 {
-void SoundSources::Update(const entt::registry &registry, AudioSystem &audio)
+void SoundSources::Update(entt::registry &registry, AudioSystem &audio)
 {
 	using Scene::WorldTransformComponent;
 
@@ -22,14 +24,18 @@ void SoundSources::Update(const entt::registry &registry, AudioSystem &audio)
 		m_playing.erase(entity);
 	}
 
+	std::vector<entt::entity> ended;
 	for (const auto [entity, component, world] :
 	     registry.view<const SoundComponent, const WorldTransformComponent>().each())
 	{
 		const glm::dvec3 position(world.matrix[3]);
 		const auto found = m_playing.find(entity);
 		if (found != m_playing.end() && found->second.sound == component.sound &&
-		    found->second.bus == component.bus && found->second.falloff == component.falloff)
+		    found->second.bus == component.bus && found->second.falloff == component.falloff &&
+		    found->second.loop == component.loop)
 		{
+			if (!component.loop && !audio.IsPlaying(found->second.source))
+				ended.push_back(entity);
 			audio.SetPosition(found->second.source, position);
 			audio.SetVolume(found->second.source, component.volume);
 			continue;
@@ -37,12 +43,29 @@ void SoundSources::Update(const entt::registry &registry, AudioSystem &audio)
 		if (found != m_playing.end())
 			audio.Stop(found->second.source);
 		const SourceHandle source = audio.Play(
-		    component.sound, component.bus, position, true, component.falloff, component.volume);
+		    component.sound, component.bus, position, component.loop, component.falloff,
+		    component.volume);
 
 		// Kept when it would not play too (an empty handle), so a missing file is reported once and
 		// not tried again every frame.
-		m_playing[entity] = {source, component.sound, component.bus, component.falloff};
+		m_playing[entity] = {source, component.sound, component.bus, component.falloff, component.loop};
 	}
+	for (const entt::entity entity : ended)
+	{
+		registry.remove<SoundComponent>(entity);
+		m_playing.erase(entity);
+	}
+}
+
+
+void SoundSources::UpdateSpeech(entt::registry &registry, const AudioSystem &audio) const
+{
+	registry.clear<Animation::SpeechComponent>();
+	for (const auto &[entity, playing] : m_playing)
+		if (playing.bus == Bus::Voice && registry.valid(entity) && audio.IsPlaying(playing.source))
+			registry.emplace<Animation::SpeechComponent>(
+			    entity, std::filesystem::path{playing.sound}.stem().string(),
+			    static_cast<float>(audio.PlayPosition(playing.source)));
 }
 
 

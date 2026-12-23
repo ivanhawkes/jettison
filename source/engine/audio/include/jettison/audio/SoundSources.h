@@ -10,26 +10,33 @@
 
 namespace Jettison::Audio
 {
-// A looping sound on a presentation entity, heard from where the entity is: a platform's machinery,
-// a vehicle's engines. A plain component; SoundSources plays it.
+// A sound on a presentation entity, heard from where the entity is: looping, a platform's machinery or
+// a vehicle's engines; or once, on the voice bus, a line of dialogue the entity says, whose lip sync is
+// its model's clip named as the sound's file is, less its extension (docs/characters.md, "Lip sync").
+// A plain component; SoundSources plays it, and takes one that does not loop away as it ends.
 struct SoundComponent
 {
 	std::string sound;
 	Bus bus{Bus::Effects};
 	float volume{1.0f};
 	Falloff falloff;
+	bool loop{true};
 };
 
 // Plays the presentation world's SoundComponents, each from its entity's world transform
 // (Scene::WorldTransformComponent): a source starts when an entity gains the component, follows it
 // each frame, its volume too, and stops when the entity loses it or is destroyed. A component whose
-// sound, bus or falloff changed starts again with the new one. Presentation is rebuilt from the
+// sound, bus, falloff or loop changed starts again with the new one. Presentation is rebuilt from the
 // simulation at will, so nothing here is saved.
 class SoundSources
 {
   public:
 	// Once a frame, after the world transforms and before AudioSystem::Update.
-	void Update(const entt::registry &registry, AudioSystem &audio);
+	void Update(entt::registry &registry, AudioSystem &audio);
+
+	// Once a frame, before the scene's update poses the faces: each entity with a sound playing on the
+	// voice bus has an Animation::SpeechComponent of its line's name and play position, and no other.
+	void UpdateSpeech(entt::registry &registry, const AudioSystem &audio) const;
 
 	// Stops every source, as a scene is torn down.
 	void Clear(AudioSystem &audio);
@@ -41,6 +48,7 @@ class SoundSources
 		std::string sound;
 		Bus bus{};
 		Falloff falloff;
+		bool loop{true};
 	};
 
 	// Ordered, so the sources start in the same order every run.

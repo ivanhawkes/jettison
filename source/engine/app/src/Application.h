@@ -160,7 +160,7 @@ class Application final : private Shell
 	void InitAudio();
 
 	// The listener at the camera, the clips' events, the scene's sources and the mixer's frame.
-	void UpdateAudio(entt::registry &registry);
+	void UpdateAudio(entt::registry &registry, double deltaTime);
 
 	// The bus's volume from the settings, or 1 when they name none.
 	float SettingVolume(Audio::Bus bus);
@@ -231,6 +231,10 @@ class Application final : private Shell
 	// (Animation::AnimationTagsComponent), or one hold on it let go by off. Throws, saying why, for an
 	// entity the scene lacks, a tag that is not one, or one it does not hold.
 	void SetTag(std::span<const std::string> arguments);
+
+	// The console's say command: a line of dialogue on the scene's entity of that id, in place of any
+	// sound it has (Audio::SoundComponent). Throws, saying why, for an entity the scene lacks.
+	void SayLine(std::span<const std::string> arguments);
 
 	// The console's locomotion command: the velocity, on its model's axes, the blend spaces of the
 	// scene's entity of that id play by (Animation::LocomotionComponent), or none by off. Throws,
@@ -644,6 +648,10 @@ class Application final : private Shell
 	std::unique_ptr<Audio::AudioSystem> m_pAudio;
 	std::optional<Audio::EventSounds> m_eventSounds;
 	Audio::SoundSources m_soundSources;
+
+	// Whether the run has no device and mixes each frame's time itself, and what it mixed.
+	bool m_mixesFrames{false};
+	std::vector<float> m_mixed;
 
 	// The films on the scene's screens, their sound through the audio: made after it, released before.
 	std::unique_ptr<Video::Films> m_pFilms;

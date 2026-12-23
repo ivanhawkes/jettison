@@ -1,3 +1,6 @@
+#include <jettison/animation/ControlFile.h>
+#include <jettison/animation/ControlRig.h>
+#include <jettison/animation/RigLoader.h>
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/audio/EventSounds.h>
 #include <jettison/audio/SoundSources.h>
@@ -5,8 +8,12 @@
 
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
+#include <jettison/jobs/IoWorker.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
+#include <jettison/scene/Scene.h>
+#include <jettison/scene/SceneSystems.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/Events.h>
 #include <jettison/test/LogCapture.h>
@@ -14,6 +21,7 @@
 #include <jettison/vfs/FileSystem.h>
 #include <jettison/vfs/Pack.h>
 
+#include "ControlRigFixture.h"
 #include "MiniaudioAllocator.h"
 
 #include <doctest/doctest.h>
@@ -1385,6 +1393,177 @@ TEST_CASE("Audio: a presentation entity's sound starts again as its bus or its f
 	peak();
 	peak();
 	CHECK(audio.Counters().failed == 1);
+}
+
+
+namespace
+{
+// A WAV of silence, mono and 16-bit at the mixer's rate.
+std::string Silence(double seconds)
+{
+	const auto bytes = static_cast<std::uint32_t>(seconds * kRate) * 2;
+	return "RIFF" + LittleEndian(36 + bytes, 4) + "WAVEfmt " + LittleEndian(16, 4) +
+	       LittleEndian(1, 2) + LittleEndian(1, 2) + LittleEndian(48000, 4) + LittleEndian(96000, 4) +
+	       LittleEndian(2, 2) + LittleEndian(16, 2) + "data" + LittleEndian(bytes, 4) +
+	       std::string(bytes, '\0');
+}
+
+
+// A character with a control rig beside its model, whose clip, talk, raises the channel
+// ctrl.CTRL_expressions.jawOpen from 0 to 1 over a second, so the channel's weight is the clip's time;
+// run a frame at a time in the shell's order, the device mixing what each frame says it did.
+struct Speaker
+{
+	static constexpr float kFrame = 1.0f / 60.0f;
+
+	// The channel among the face's shapes, and the jaw among its nodes.
+	static constexpr std::size_t kChannel = 2;
+	static constexpr std::size_t kJaw = 2;
+
+	Scratch scratch;
+	Jobs::IoWorker worker;
+	Resource::ResourceManager resources{
+	    scratch.Files(), worker, {.hotReload = false, .pollInterval = {}}};
+	Scene::Scene scene{&resources};
+	Scene::SceneUpdateSystem update{&resources};
+	AudioSystem audio{scratch.Files(), NoDevice()};
+	Audio::SoundSources sources;
+	entt::entity face{entt::null};
+
+
+	Speaker()
+	{
+		scratch.Put("models/face.gltf", Animation::Fixture::ControlRigModel());
+		scratch.Put("models/face.head.rig", Animation::Fixture::WriteControlRig());
+		scratch.Put("animations/face.control.yaml", R"(version: 1
+layers: [{name: speech, shapes: [ctrl.CTRL_expressions.jaw*]}]
+rules: [{layer: speech, voice: true, fade: 0}]
+)");
+		scratch.Put("voice/talk.wav", Silence(1.0));
+		scratch.Put("voice/no-clip.wav", Silence(0.2));
+		Animation::RegisterRigLoader(resources);
+		Animation::RegisterControlRigLoader(resources);
+		Animation::RegisterControlFileLoader(resources);
+		scene.LoadText(R"(version: 3
+entities:
+  - id: face
+    mesh:
+      model: models/face.gltf
+    control: animations/face.control.yaml
+)");
+		face = Scene::FindById(scene.Registry(), "face");
+		for (int pass = 0; pass < 2; ++pass)
+		{
+			update.Update(scene.Registry(), 0.0f);
+			worker.WaitIdle();
+			resources.Update();
+		}
+	}
+
+
+	void Say(const char *sound)
+	{
+		Audio::SoundComponent line = SoundOf(sound);
+		line.bus = Bus::Voice;
+		line.loop = false;
+		scene.Registry().emplace_or_replace<Audio::SoundComponent>(face, line);
+	}
+
+
+	void Frame(double mixed)
+	{
+		sources.UpdateSpeech(scene.Registry(), audio);
+		update.Update(scene.Registry(), kFrame);
+		sources.Update(scene.Registry(), audio);
+		audio.Update();
+		std::vector<float> output(2 * static_cast<std::size_t>(std::lround(mixed * kRate)));
+		audio.Mix(output);
+	}
+
+
+	const Animation::Pose &Pose() const
+	{
+		return scene.Registry().get<Animation::SkeletonComponent>(face).pose;
+	}
+
+
+	bool Saying() const
+	{
+		return scene.Registry().all_of<Audio::SoundComponent>(face);
+	}
+};
+} // namespace
+
+
+TEST_CASE("Audio: a line's lip sync stays within a frame of its voice through a late start and a stall")
+{
+	Speaker speaker;
+	speaker.Say("voice/talk.wav");
+	double heard = 0.0;
+	const auto run = [&](int frames, double mixed)
+	{
+		for (int frame = 0; frame < frames; ++frame)
+		{
+			speaker.Frame(mixed);
+			heard += mixed;
+			CAPTURE(heard);
+			const float shown = speaker.Pose().weights[0][Speaker::kChannel];
+			CHECK(std::abs(shown - heard) <= Speaker::kFrame + 1e-4);
+
+			// The control drives the rig: jawOpen lowers the jaw a centimetre a unit.
+			CHECK(
+			    speaker.Pose().nodes[Speaker::kJaw].translation.y ==
+			    doctest::Approx(0.1f - (0.01f * shown)));
+		}
+	};
+
+	// The device takes ten frames to start, plays for twenty, stalls for fifteen, then plays on.
+	run(10, 0.0);
+	CHECK(speaker.Pose().weights[0][Speaker::kChannel] == 0.0f);
+	run(20, Speaker::kFrame);
+	run(15, 0.0);
+	CHECK(speaker.Pose().weights[0][Speaker::kChannel] == doctest::Approx(20.0f / 60.0f));
+	run(30, Speaker::kFrame);
+	CHECK(speaker.Pose().weights[0][Speaker::kChannel] > 0.8f);
+	CHECK(speaker.Saying());
+
+	// Said, it is taken away, and the face is at rest; said again, it starts again.
+	for (int frame = 0; frame < 15; ++frame)
+		speaker.Frame(Speaker::kFrame);
+	CHECK_FALSE(speaker.Saying());
+	CHECK(speaker.audio.Playing() == 0);
+	CHECK(speaker.Pose().weights[0][Speaker::kChannel] == 0.0f);
+	speaker.Say("voice/talk.wav");
+	speaker.Frame(0.5);
+	speaker.Frame(0.0);
+	CHECK(speaker.Pose().weights[0][Speaker::kChannel] == doctest::Approx(0.5f));
+	CHECK(speaker.audio.Counters().started[static_cast<std::size_t>(Bus::Voice)] == 2);
+}
+
+
+TEST_CASE("Audio: a line with no lip-sync clip plays its voice with the face at rest, and says nothing")
+{
+	Speaker speaker;
+	const Test::LogCapture log{{}, Core::Severity::Warning};
+	speaker.Say("voice/no-clip.wav");
+	for (int frame = 0; frame < 10; ++frame)
+	{
+		speaker.Frame(Speaker::kFrame);
+		CHECK(speaker.audio.Playing() == 1);
+		CHECK(speaker.Pose().weights[0] == std::vector<float>{0.0f, 0.0f, 0.0f});
+	}
+	for (int frame = 0; frame < 5; ++frame)
+		speaker.Frame(Speaker::kFrame);
+	CHECK_FALSE(speaker.Saying());
+	CHECK(log.Records().empty());
+	CHECK(speaker.audio.Problems() == 0);
+
+	// A voice that cannot be played is reported once, and is no longer said.
+	speaker.Say("voice/missing.wav");
+	for (int frame = 0; frame < 3; ++frame)
+		speaker.Frame(Speaker::kFrame);
+	CHECK_FALSE(speaker.Saying());
+	CHECK(speaker.audio.Counters().failed == 1);
 }
 
 

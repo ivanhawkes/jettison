@@ -36,6 +36,7 @@ struct RuleRecord
 	float weight{1.0f};
 	float speed{1.0f};
 	bool loop{true};
+	bool voice{false};
 	std::map<std::string, float> shapes;
 };
 
@@ -66,6 +67,7 @@ void RegisterTypes()
 		    .Field<&RuleRecord::weight>("weight", Attribute::Saved)
 		    .Field<&RuleRecord::speed>("speed", Attribute::Saved)
 		    .Field<&RuleRecord::loop>("loop", Attribute::Saved)
+		    .Field<&RuleRecord::voice>("voice", Attribute::Saved)
 		    .Field<&RuleRecord::shapes>("shapes", Attribute::Saved);
 		RegisterType<ControlFileRecord>("Animation.ControlFile")
 		    .Field<&ControlFileRecord::layers>("layers", Attribute::Saved)
@@ -146,10 +148,14 @@ ControlFile ReadControlFile(std::string_view text, std::string_view name)
 			              "{} plays {} '{}' on no layer", where,
 			              ruleRecord.clip.empty() ? "blend space" : "clip",
 			              ruleRecord.clip.empty() ? ruleRecord.blend : ruleRecord.clip));
+		else if (ruleRecord.voice)
+			Refuse(name, where + " plays the voice's clip on no layer");
 		else if (ruleRecord.shapes.empty())
 			Refuse(name, where + " plays on no layer and sets no shape: it does nothing");
 		if (!ruleRecord.clip.empty() && !ruleRecord.blend.empty())
 			Refuse(name, where + " plays both a clip and a blend space");
+		if (ruleRecord.voice && !(ruleRecord.clip.empty() && ruleRecord.blend.empty()))
+			Refuse(name, where + " plays both the voice's clip and one of its own");
 		if (!ruleRecord.blend.empty() && !Vfs::FileSystem::IsValidPath(ruleRecord.blend))
 			Refuse(
 			    name,
@@ -167,6 +173,7 @@ ControlFile ReadControlFile(std::string_view text, std::string_view name)
 		rule.weight = ruleRecord.weight;
 		rule.speed = ruleRecord.speed;
 		rule.loop = ruleRecord.loop;
+		rule.voice = ruleRecord.voice;
 		for (const auto &[shape, weight] : ruleRecord.shapes)
 		{
 			if (shape.empty() || !std::isfinite(weight))

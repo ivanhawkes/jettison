@@ -101,8 +101,8 @@ struct Rig
 	// joint, for no names. A name the rig lacks names nothing.
 	void JointMask(std::span<const std::string> joints, std::vector<std::uint8_t> &mask) const;
 
-	// For each mesh node, for each of its shapes, 1 if it is named among shapes, else 0; empty, every
-	// shape, for no names.
+	// For each mesh node, for each of its shapes, 1 if it is named among shapes, or starts with the
+	// rest of one that ends in *, else 0; empty, every shape, for no names.
 	void ShapeMask(
 	    std::span<const std::string> shapes, std::vector<std::vector<std::uint8_t>> &mask) const;
 
