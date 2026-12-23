@@ -1184,6 +1184,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   user's; Blender alone from 2026-12-01, in place of the cook's Rhubarb run of 2026-11-25): MetaHuman Animator makes
   a MetaHuman's face controls from a line's audio, corrected there and exported as a clip; Blender serves faces that are
   not MetaHumans, and whoever prefers it. The engine makes none, and plays the clip in step with the line's audio. [Characters](characters.md#lip-sync)
+- **A line's lip sync is the model's clip of its sound file's name, held at the voice's time** (2026-12-24, J52c).
+  A MetaHuman's controls move only through channels in her own model's clips, so a clip file beside the audio could not
+  reach them; and a clip held at the mixer's time cannot drift, where one advanced by the frame would need correcting.
+  A game with many lines will need a file a line, as a head's clip costs a weight for every shape at each key.
+  [Characters](characters.md#lip-sync)
 - **Skin is pre-integrated; hair is alpha-tested cards** (2026-11-25, the user's). Neither adds a
   pass or a buffer to the forward renderer; hair brings the first alpha-tested materials and
   non-opaque ray-query geometry. [Characters](characters.md)

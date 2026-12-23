@@ -121,7 +121,8 @@ Checked on 2026-11-25.
 
 | Part | Module | Depends on |
 | --- | --- | --- |
-| Morph targets read and cooked; sync markers, clip speeds and lip-sync clips made | `geometry` and `jettison_cook` ([dense geometry](dense-geometry-and-ray-tracing.md#where-the-code-goes)) | Rhubarb, as an outside program the cook runs |
+| Morph targets read and cooked; sync markers and clip speeds made; a MetaHuman's clip files read | `geometry` and `jettison_cook` ([dense geometry](dense-geometry-and-ray-tracing.md#where-the-code-goes)) | |
+| A line's voice, and how far it has played | `audio` (`SoundSources`) | `animation` (`SpeechComponent`) |
 | Poses, blending, layers, masks, blend spaces, sync, shape weights, later IK and look-at | `animation` | `geometry` (the cooked reader), `serialise` (blend-space files) |
 | The players' components | `animation` and `scene`, as today | |
 | The deform pass, skin, eye and hair materials, alpha test | `render` | |
@@ -138,7 +139,7 @@ flowchart LR
     clips["clip players and cross-fades"] --> layers
     bs --> layers["layers by joint mask, then shape weights"]
     game["the game's code: weights by name"] --> layers
-    lips["lip-sync clip on the face layer"] --> layers
+    lips["a line's lip-sync clip, at its voice's time"] --> layers
     layers --> pose["local pose, then joint matrices and weights per mesh"]
     pose --> deform["render: deform pass (morph, then skin) per instance"]
     deform --> passes["prepass, opaque, cascades, and J42's refits"]
@@ -275,7 +276,7 @@ game's code can still drive a layer directly.
   (`face.mood.angry`, `speech`, `body.seated`); a query for `face.mood` matches every tag under
   it. Game code sets them through the component, scripts through the script API, a sequence by a
   track that holds a tag over a span ([J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)), a clip event for a time it names, and a
-  dialogue line while its voice plays (`speech` and the line's own tag).
+  dialogue line while its voice plays (`speech` and the line's own tag; not built).
 - **The control file** (`.control.yaml`, a resource, hot-reloaded) is a list of rules in order.
   Each has a condition (`all`, `any` and `none` of tags) and what it does while it holds: play a
   clip on a layer (`face`, `upper`, `base`, or one the file names with its joint or shape mask) with
@@ -316,7 +317,10 @@ game's code can still drive a layer directly.
     (`tags: [{role, tag, start, end}]`), held while the sequence's time is in the span and held again
     each frame, so a player removed by anything lets its tags go on the next update; and by a model's
     clip events, `hold:<tag>` and `release:<tag>` (J54, [clip events](animation.md#clip-events)).
-    Scripts and voices do not set tags yet ([roadmap](kanban/00-epics/characters/p0-ep-j52-blend-shapes-in-four-steps.md)).
+  - *Voiced* (J52c): a rule with `voice: true` holds only while the entity says a line its model has a
+    lip-sync clip for, and plays that clip at the voice's time ([lip sync](#lip-sync)). A layer's shape
+    may end in `*` for every shape that starts so.
+  - *Open:* scripts and voices do not set tags yet ([roadmap](kanban/00-epics/characters/p0-ep-j52-blend-shapes-in-four-steps.md)).
 
 ### Authoring in Blender
 
@@ -410,7 +414,9 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   at each of its times, linearly between ([J81b](#riglogic-in-the-engine)): each control they key is a
   channel, `ctrl.<control>`, on the head's finest mesh, and each clip a weights track on it, a control
   the clip does not key held where the rig starts it (0, a quaternion input's w 1); a clip with no
-  track is refused. The DNA
+  track is refused. More clips may stand in files of their own, `<name>.clips/<clip>.yaml` beside the
+  source, each a map of `clips` alone; every one there is cooked with the source's, a name given twice
+  refused ([lip sync](#lip-sync), J52c). The DNA and clip
   files are its references, in its cook key, with no outputs of their own; it cooks to `<name>.glb`,
   and from there on as any model does (`Cook::MetaHumanGlb`).
 - **A model edited in Blender** ([J81e](#j81-riglogic-and-dna-in-the-engine)). The workflow: cook the
@@ -436,7 +442,7 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
     that neither DNA has is refused, as Blender names a copy `head_lod0_mesh.001`. A mesh of any
     other name, a prop, is the model's own and unchecked.
 
-  A `model` beside `materials`, `wrinkleRegions` or `clips` is refused, as the model has those of
+  A `model` beside `materials`, `wrinkleRegions`, `clips` or a clip file is refused, as the model has those of
   its own: the source's are for the model the cook makes. A model that is not a file beside the source
   or below it, or is empty, is refused as a DNA is.
 
@@ -749,10 +755,62 @@ As built in [J55](kanban/03-done/characters/p2-ft-j55-blend-spaces.md), in `anim
 
 ### Lip sync
 
-- **Made in Unreal first** (decided 2026-12-24): MetaHuman Animator's audio-driven animation gives a MetaHuman's controls from the line's audio, corrected in Unreal, baked and exported as a clip of controls ([J52c](#j52c-lip-sync-replayed-with-the-voice)).
-- **In Blender second**, and for a face that is not a MetaHuman: a clip of ARKit-named shape weights, keyed by hand or baked from a tool the artist runs ([authoring in Blender](#authoring-in-blender)), exported with the face or as a clip file beside the line's audio. The engine makes none.
-- **Found.** A dialogue line names its audio and its lip-sync clip; a line with none plays its voice with the face at rest.
-- **Played** on the speech layer, masked to the mouth's shapes, through the control file's voice rule ([tag-based control](#tag-based-control)). The clip's time follows the voice's play position, which audio reports ([J21](kanban/01-to-do/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md)), so a voice that starts late or stalls keeps the mouth with it.
+Built in [J52c](kanban/03-done/characters/p0-ft-j52c-lip-sync-replayed-with-the-voice.md) on 2026-12-24. The
+clip is made in Unreal first, in Blender second, and the engine makes none (decided that day). The Unreal script has
+not been run in Unreal yet: [the check on a real performance](kanban/01-to-do/characters/p4-ft-j125-lip-sync-checked-on-a-line-from-unreal.md) waits on one.
+
+- **A line** is an `Audio::SoundComponent` on the voice bus with `loop` false, which a game puts on the speaker and
+  audio takes away as the sound ends ([sounds on entities](audio.md#sounds-on-entities)); the console's
+  `say <entity> <sound>` puts one on. While it plays the entity has an `Animation::SpeechComponent`: the line's name,
+  which is its sound file's without folder or extension, and how much of it the mixer has played.
+- **Its clip** is the clip of that name among the model's own: `voice/hail.wav` is shown by `hail`. So two recordings
+  of one line, for two languages, need two names (`hail-fr`). A line with no clip plays its voice with the face at
+  rest, which is no error.
+- **Played** by the control file's voice rule, on a layer masked to the mouth. The layer is held at the voice's time and
+  not advanced, so a line that starts late or stalls keeps the mouth with it, and the clip's events do not fire. The
+  rule's `fade` eases the mouth in and out.
+
+  ```yaml
+  layers:
+    - name: speech
+      # A MetaHuman's controls; for a face with ARKit's shapes, [jaw*, mouth*, tongueOut, cheekPuff].
+      shapes: [ctrl.CTRL_expressions.jaw*, ctrl.CTRL_expressions.mouth*, ctrl.CTRL_expressions.tongue*,
+               ctrl.CTRL_expressions.teeth*, ctrl.CTRL_expressions.neckSwallow*]
+  rules:
+    - {layer: speech, voice: true, fade: 0.1}
+  ```
+
+- **What a clip costs.** A key of a glTF weights channel holds a weight for every shape of its mesh, about a thousand on
+  a MetaHuman's head: 4 KB a key in the GLB, and by estimate, not measured, some 600 KB of memory a second of speech at
+  30 keys a second. A new clip also cooks the whole MetaHuman again. That suits a handful of lines; a game with many
+  needs a file a line.
+
+#### A line from Unreal
+
+The menu names below are those in Unreal 5.8's source, not tried in its editor.
+
+1. **Import the audio** as a Sound Wave. Name it, and the clip below, as the game's sound file.
+2. **Make the performance.** In the Content Browser, right-click the Sound Wave and choose MetaHuman Performance, then
+   Process And Export to Anim Sequences, which gives an Animation Sequence at once. To correct the face first, choose
+   Create Performances And Process, open the Performance, and in its editor's MetaHuman Animator menu choose Export Level
+   Sequence; correct the face's Control Rig there, then right-click its track and choose Bake Animation Sequence. The
+   sequence must start where the audio does, as the clip's times are the voice's.
+3. **Export the clip** in Unreal's Output Log, set to Cmd:
+
+   ```text
+   py "<checkout>/source/tools/unreal/export-face-clip.py" /Game/<path>/<sequence> <source>/<name>.clips/<line>.yaml
+   ```
+
+   It writes the controls that leave rest, by their DNA names, without the keys a straight line between the others gives
+   to within a thousandth of a control's range. It takes only the face's controls: the head's turn is not among them.
+4. **Cook.** Every file in `<name>.clips`, beside `<name>.metahuman.yaml`, is among the MetaHuman's clips at the next
+   cook ([a MetaHuman from its DNA](#a-metahuman-from-its-dna)); nothing in her source is edited. Put the sound file in the
+   game's content, under the clip's name.
+
+**In Blender second**, and for a face that is not a MetaHuman: an action of the line's name on the face, its ARKit shapes
+or its `ctrl.<control>` channels keyed by hand or baked from a tool the artist runs ([authoring in
+Blender](#authoring-in-blender)), exported with the model. A MetaHuman whose `model` is one edited in Blender takes its
+clips from that file alone, so clip files beside it are refused.
 
 ### Skin, eyes and hair
 
@@ -794,7 +852,7 @@ Generated at build time, as the dense test meshes are, so nothing large is commi
 
 - a jointed figure with several mesh nodes;
 - the figure's body at three authored levels, `body_lod0` to `body_lod2`, each a node, mesh and skin of its own with fewer vertices, joints (3, 2, 1) and shapes (2, 1, 0), and a clip that turns the joints and weighs the shapes (`models/characters/figure-levels.glb`, J77a);
-- a face with ARKit's 52 shapes, most written sparse, and a clip of their weights (`models/characters/face.glb`, J52a); its five wrinkle regions, the forehead's channel keyed in Talk, and clips holding a brow raised and a squint (J52b), whose wrinkle maps and masks `scripts/make-sample-textures.py` paints (`textures/characters/face`);
+- a face with ARKit's 52 shapes, most written sparse, and a clip of their weights (`models/characters/face.glb`, J52a); its five wrinkle regions, the forehead's channel keyed in Talk, and clips holding a brow raised and a squint (J52b), whose wrinkle maps and masks `scripts/make-sample-textures.py` paints (`textures/characters/face`); and `hail`, the lip sync of a hummed test line, `audio/voice/hail.wav` (`scripts/make-sample-sounds.py`, J52c);
 - an eye built as MetaHuman's is, an eyeball with a cornea, set back behind lids that have an inner wall, and its two blended overlays (`models/characters/eye.glb`, J58b), its iris and the overlays' alpha painted by `scripts/make-sample-textures.py` (`textures/characters/eye`);
 - hair-card strips.
 
@@ -909,8 +967,11 @@ Done on 2026-12-01 ([history](kanban/03-done/characters/p2-ft-j52b-wrinkle-maps.
 
 J57 folded in (2026-12-01): nothing is cooked from audio.
 
-- **Delivers.** An Unreal script that exports a baked sequence's face controls as a clip; a dialogue line's lip-sync clip, from Unreal or Blender, found beside its audio; played on the speech layer, masked to the mouth's shapes, its time following the voice's play position.
-- **Exit criterion.**
+Done on 2026-12-24 ([history](kanban/03-done/characters/p0-ft-j52c-lip-sync-replayed-with-the-voice.md)); the design as
+built is in [lip sync](#lip-sync).
+
+- **Delivers.** An Unreal script that exports a baked sequence's face controls as a clip; a dialogue line's lip-sync clip, from Unreal or Blender, found by its audio's name; played on the speech layer, masked to the mouth's shapes, its time following the voice's play position.
+- **Exit criterion**, met:
   - A test line's clip stays within a frame of its voice through a late start and a stall.
   - A reference view of the face mid-line.
   - A line with no clip plays its voice with the face at rest, with no error.
@@ -1177,7 +1238,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 
 - **Progress.** 2026-12-03: J81a, J81b, J81c, J81e, J81f and J81g done ([J81a](kanban/03-done/characters/p2-ft-j81a-riglogic-evaluates-a-cooked-rig.md),
   [J81b](kanban/03-done/characters/p2-ft-j81b-a-character-driven-by-its-controls.md), [J81c](kanban/03-done/characters/p2-ft-j81c-deform-pass-reads-weighed-shapes-only.md), [J81e](kanban/03-done/characters/p2-ft-j81e-blender-model-checked-against-its-dna.md), [J81f](kanban/03-done/characters/p2-ft-j81f-rig-inputs-from-the-frame.md),
-  [J81g](kanban/03-done/characters/p2-ft-j81g-a-metahumans-animated-maps.md)), J81b split as below. Left: J81d, and J81f's lip sync, which waits on J52c.
+  [J81g](kanban/03-done/characters/p2-ft-j81g-a-metahumans-animated-maps.md)), J81b split as below. J81f's lip sync came with [J52c](#j52c-lip-sync-replayed-with-the-voice). Left: J81d.
 - **Steps**, planned 2026-12-03, each useful and complete on its own:
   - **J81a. RigLogic evaluating a cooked rig.** Done ([RigLogic in the engine](#riglogic-in-the-engine)).
     RigLogic built from `source/external`; the cook writing each DNA's rig beside the model, in
@@ -1253,14 +1314,14 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
     (a renamed mesh that drops a level included), and refuses a joint, a shape, a control, a wrinkle
     region and a level's mesh named otherwise, each by name, a model with its own materials,
     wrinkleRegions or clips beside it named and an absent one; Betty's edited model is outside the gate.
-  - **J81f. The rig's inputs from the frame.** Done 2026-12-03, but for lip sync
+  - **J81f. The rig's inputs from the frame.** Done 2026-12-03, lip sync 2026-12-24
     ([RigLogic in the engine](#riglogic-in-the-engine)): each character's rigs evaluated at the finest
     level the renderer drew of its level groups last frame, which the shell hands over after the draw,
     where the game set it; the solvers', twists' and swings' input quaternions taken from the pose, each
     a joint's rotation from its neutral after the layers and the earlier rigs, mapped to its joint as
     the rig is read, where they held at the identity; a control file's rule moving a control by its
-    channel, `ctrl.<control>`, which it had set without covering, so the rigs never read it. Left:
-    controls set by lip sync, which waits on [J52c](#j52c-lip-sync-replayed-with-the-voice); and
+    channel, `ctrl.<control>`, which it had set without covering, so the rigs never read it. Lip sync
+    sets controls through the voice rule with no code of its own ([J52c](#j52c-lip-sync-replayed-with-the-voice)). Left:
     [J77](#j77-authored-levels-of-detail)'s rig posing only the member drawn, which stays in J77's
     Left. *Exit criterion, met:* the render suite takes the level a draw of the generated figure picks,
     the finest of two groups', and the app suite hands it to a character's rigs, the animation suite
@@ -1281,7 +1342,8 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 ## How it is tested
 
 - **Suites.**
-  - `geometry` and `cook`: targets, markers, speeds and lip sync.
+  - `geometry` and `cook`: targets, markers, speeds and a MetaHuman's clips.
+  - `audio`: a line's lip sync against its voice, through a control rig.
   - `animation`: poses, blends, layers, sync, blend spaces and IK.
   - `physics`: the controller.
   - `render`: the deform pass's plan (each draw's range, the palette's joints, the limits it keeps
@@ -1305,7 +1367,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 | [J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) | Now needs J51: it refits from the deform pass, and builds no compute skinning of its own |
 | [J44](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md) | Hair's non-opaque geometry is the shadow rays' first candidate test |
 | [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md) | Hair's alpha to coverage gives way to a dither temporal AA resolves |
-| [J21](kanban/01-to-do/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md) | Lip sync needs a voice's play position from audio |
+| [J21](kanban/01-to-do/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md) | Lip sync's play position from audio came with J52c |
 | [J74](kanban/00-epics/rendering/p6-ep-j74-the-principled-bsdf.md) | Its normal mapping is what wrinkle maps (J52b) and skin (J58) stand on; skin is the principled BSDF's subsurface on faces |
 | [J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md) | A sequence's tag tracks and keyed weights drive faces (J52d) |
 | [J24](kanban/03-done/rendering/p4-ft-j24-sorted-and-soft-particles.md) | Its glTF `BLEND` row moved to J58, for MetaHuman's eye overlays, and is done ([J58b](kanban/03-done/characters/p2-ft-j58b-the-eye-material-and-its-overlays.md)) |
@@ -1321,7 +1383,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 | Blender's "Apply Modifiers" drops shape keys | A face exports without them | The artists' notes say so; the cook warns when a model named as a face in its settings has no targets |
 | Simplification ignores shapes | A face's shapes coarsen at a distance | A mesh whose shapes move vertices keeps its finest automatic level (2026-12-10); authored levels carry their own shapes. Cost: a deforming mesh far away is drawn whole |
 | Feet slide in blends between speeds | Visible on floors | Speed-matched rate and markers; IK in J60 |
-| Rhubarb is weaker outside English | Mouths looser in French, German, Japanese | The text file given always; a game can hand-author a line's clip |
+| Rhubarb is weaker outside English | Mouths looser in French, German, Japanese | Not the engine's since 2026-12-01: Unreal makes the clip first, and an artist corrects it |
 | Alpha-tested cards shimmer | Hair flickers in motion | Alpha to coverage now, dither and temporal AA from J49 |
 | A copy of the vertices per animated instance | Memory grows with characters | Part of the geometry budget's fixed share, with steps of its own in its [overflow order](dense-geometry-and-ray-tracing.md#memory): a coarser level deformed, then the farthest drawn at rest; crowds stay out |
 | Quaternion signs in blends | A limb flips through a blend | Every rotation aligned to the first's hemisphere before summing |

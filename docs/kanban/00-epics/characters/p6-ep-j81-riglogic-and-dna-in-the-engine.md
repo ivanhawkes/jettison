@@ -34,9 +34,9 @@ evaluated at the level the renderer last drew, the solvers' quaternions from the
 rule moving a control ([history](../../03-done/characters/p2-ft-j81f-rig-inputs-from-the-frame.md)).
 J81e, a Blender-edited model's joint, shape and wrinkle-region names checked against its DNA and a
 mismatch refused by name, through the source's new `model` key
-([history](../../03-done/characters/p2-ft-j81e-blender-model-checked-against-its-dna.md)). **Left:**
-J81d, the check against Unreal; J81f's lip sync, which waits on
-[J52c](p0-ep-j52-blend-shapes-in-four-steps.md)
+([history](../../03-done/characters/p2-ft-j81e-blender-model-checked-against-its-dna.md)).
+**2026-12-24:** J81f's lip sync, with J52c
+([history](../../03-done/characters/p6-ft-j81f-riglogics-lip-sync.md)). **Left:** J81d, the check against Unreal
 ([J81](../../../characters.md#j81-riglogic-and-dna-in-the-engine)).
 
 **Needs:** [J76](../../03-done/characters/p2-ft-j76-a-metahuman-through-the-pipeline.md),
@@ -47,7 +47,7 @@ MetaHuman share
 
 ## Cards
 
-- [ ] [RigLogic's lip sync](../../01-to-do/characters/p6-ft-j81f-riglogics-lip-sync.md)
+- [x] [RigLogic's lip sync](../../03-done/characters/p6-ft-j81f-riglogics-lip-sync.md)
 - [x] [RigLogic evaluates a cooked rig](../../03-done/characters/p2-ft-j81a-riglogic-evaluates-a-cooked-rig.md)
 - [x] [A character driven by its controls](../../03-done/characters/p2-ft-j81b-a-character-driven-by-its-controls.md)
 - [x] [Deform pass reads weighed shapes only](../../03-done/characters/p2-ft-j81c-deform-pass-reads-weighed-shapes-only.md)

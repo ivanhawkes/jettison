@@ -230,7 +230,7 @@ and ends the program with failure.
 | `--scene <file>` | A scene file on disk in place of the game's default |
 | `--save-scene <file>` | Writes the loaded scene back out |
 | `--user-dir <directory>` | Settings in `<dir>/config`, saves and mods in `<dir>/data`, crash reports under `<dir>/state` |
-| `--no-sound` | Plays to miniaudio's null backend: everything sounds as it would, unheard |
+| `--no-sound` | Plays to miniaudio's null backend: everything sounds as it would, unheard; with `--frame-step`, each frame mixes its own time ([output](audio.md#output-and-threads)) |
 | `--gpu <name>` | Draws with the GPU whose name contains it ("5060", "llvmpipe"); fails, listing the GPUs, if none |
 | `--no-meshlets`, `--no-ray-tracing`, `--no-mega-geometry` | Turns that optional render path off for the run, over the settings `render.meshlets`, `render.rayTracing` and `render.megaGeometry` (false turns one off for every run) |
 | `--ui-stencil <s8 \| d24 \| d32>` | Forces the UI stencil's format (`S8_UINT`, `D24_UNORM_S8_UINT`, `D32_SFLOAT_S8_UINT`), so a run draws a fallback the device would not choose; fails if the device lacks it |
@@ -294,6 +294,7 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `orbit <yaw> <pitch> <distance> [target]` | Places the orbit camera at once, in radians and metres, about a target or a scene entity's id |
 | `shape <entity> <name> <weight>`, `shape <entity> <name> off` | Sets a shape's weight by its name on the scene entity of that id, over its clip's, or gives it back ([a glTF model's rig](animation.md#a-gltf-models-rig)); a control rig's control as `ctrl.<control>` ([RigLogic in the engine](characters.md#riglogic-in-the-engine)) |
 | `tag <entity> <tag>`, `tag <entity> <tag> off` | Holds an animation tag on the scene entity of that id, which its control file reads, or lets one hold go ([tags and the control file](animation.md#tags-and-the-control-file)) |
+| `say <entity> <sound>` | Says a line from the scene entity of that id, once, on the voice bus, its face moved by its model's clip of the sound file's name ([lip sync](characters.md#lip-sync)) |
 | `locomotion <entity> <x> <y> <z>`, `locomotion <entity> off` | Sets the velocity, on its model's axes, the blend spaces of the scene entity of that id play by, or takes it away ([blend spaces](animation.md#blend-spaces)) |
 | `sequence <name> [seconds]`, `sequence stop` | Plays a cinematic from `cinematics/` on the active camera, or stops it |
 | `grade <name> [strength] [blend]`, `grade off` | Grades the frame by a `.cube` table in `grades/`, cross-faded from the grade before over the blend, in seconds (none by default) |

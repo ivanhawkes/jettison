@@ -23,7 +23,7 @@ What audio still lacks: Doppler, a vehicle's own sounds, and occlusion.
 
 Sound files read from their mount a range at a time, from the file found as each opened, music
 decoded as it plays, crossfading from one piece to the next and from a playlist's pieces in turn,
-and a voice bus with nothing on it ([audio](../../../audio.md),
+and lines of dialogue on the voice bus ([audio](../../../audio.md),
 `source/engine/audio/include/jettison/audio/AudioSystem.h`).
 
 **Feature doc:** [audio](../../../audio.md).

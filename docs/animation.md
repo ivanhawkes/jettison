@@ -149,7 +149,7 @@ where the rules are). The file is read through the resource manager as a clip fi
 (`Animation::RegisterControlFileLoader`), its format in `animation/ControlFile.h`, and
 `ReadControlFile` throws `Serialise::FormatError` naming the file and the rule for a layer named
 twice or not at all, a rule on a layer the file does not name, a clip or a blend space on no layer,
-both on one rule, a blend space that is not a virtual path, a rule that plays and sets nothing, a tag that is not dotted names, a negative fade or speed, a weight outside 0 to 1,
+two of a clip, a blend space and the voice on one rule, a blend space that is not a virtual path, a rule that plays and sets nothing, a tag that is not dotted names, a negative fade or speed, a weight outside 0 to 1,
 or a shape of no name or a weight that is not finite.
 
 Each frame, before the rig is posed, `Animation::RunControl` takes the entity's
@@ -159,6 +159,10 @@ on the worker pool as before. A new revision of the file builds the control agai
 seen at once. The game holds a tag with `Animation::HoldTag` and lets it go with `ReleaseTag`; the
 console's `tag <entity> <tag> [off]` does either on the scene's entity of that id, and a sequence's
 tag track holds one over a span ([sequences](#sequences)).
+
+A rule with `voice: true` plays the lip sync of the line the entity says, its `SpeechComponent`, held at
+the voice's time ([lip sync](characters.md#lip-sync)). A layer's shape name ending in `*` is every shape
+that starts so (`Rig::ShapeMask`).
 
 ### Blend spaces
 
@@ -577,7 +581,7 @@ A game whose own system places the camera orders it after `camera.rig` and befor
 
 - A blend swings round one role's origin, not round an obstacle's shape, and the blend out is a line:
   [J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md).
-- No IK, and no lip sync; tags are not set by scripts or voices yet; no strafe clips to test a
+- No IK; tags are not set by scripts or voices yet; no strafe clips to test a
   diagonal blend's slide with: planned in [characters](characters.md), J52 to J60.
 
 ## Decisions

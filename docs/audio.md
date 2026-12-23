@@ -162,13 +162,21 @@ no. Clip and sequence events do not go through `Hears`.
 
 ### Sounds on entities
 
-`Audio::SoundSources` plays the presentation world's `SoundComponent`s, each a looping sound
+`Audio::SoundSources` plays the presentation world's `SoundComponent`s, each a sound
 heard from its entity's world transform (`Scene::WorldTransformComponent`). A source starts when
 an entity has both, follows the entity each frame, and stops when the entity loses either or is
 destroyed. A component whose `sound` changes starts again with the
 new file. A file that will not play is reported once and not tried again every frame. Presentation
 is rebuilt from the simulation at will, so nothing here is saved; `Clear` stops every source as a
 scene is torn down.
+
+A sound loops unless its component's `loop` is false; one that does not is played once, and its
+component is removed as it ends or if it will not play. One on the voice bus is a line of dialogue. While
+it plays, `UpdateSpeech`, before the scene's update poses the faces, gives its entity an
+`Animation::SpeechComponent` with the line's name and `AudioSystem::PlayPosition`, the seconds of it the
+mixer has mixed: 0 until it starts, and still while the device stalls. That is what the face follows
+([lip sync](characters.md#lip-sync)). It is what was mixed, not what has left the speaker, so the
+mouth leads by the device's buffer.
 
 ### In the frame
 
@@ -204,7 +212,7 @@ The output is chosen when the system is made (`AudioOptions::output`):
 | --- | --- | --- |
 | `Device` | The machine's playback device. If none will open (no sound server, no sound card), the null backend instead, with a warning in the log. | The shell, by default. |
 | `Null` | miniaudio's null backend: a device that plays to nowhere at a sound card's pace. Sounds start and end as they would be heard, and no sound system is touched. | The shell with `--no-sound`, and always in the [smoke test](glossary.md#smoke-test). |
-| `None` | No device. Nothing is mixed until `Mix` asks, on the caller's thread, so the output is the same every run. | The audio suite. |
+| `None` | No device. Nothing is mixed until `Mix` asks, on the caller's thread, so the output is the same every run. | The audio suite, and the shell for `--no-sound` or the smoke test with `--frame-step`, which mixes each frame's time, so a voice is where the frame has it. |
 
 With a device, null or real, miniaudio mixes on its device's thread and decodes streamed music on a
 job thread of its own. With none, the decoding jobs run inside `Mix` too, between chunks of 1024
@@ -378,15 +386,16 @@ audio.Update();
 
 The shell makes the audio system at start-up, sets each bus from the settings (`audio.master`,
 `audio.music`, ... in the config's user layer, 1 when unset), and plays `audio/music/drift.flac`
-if the content has it, as the test content does. Two console commands drive it:
+if the content has it, as the test content does. Three console commands drive it:
 
 ```text
 volume                 # prints every bus's volume
 volume music 0.25      # sets the music bus, 0 to 4, and saves it in the settings
 music off              # fades the music out over a second; "music on" fades it in, "music" toggles
+say guide audio/voice/hail.wav   # the scene's entity of that id says a line, its face moved by its clip
 ```
 
-`--no-sound` plays to the null backend; `scripts/capture.sh` passes it
+`--no-sound` plays to the null backend, or with `--frame-step` to none; `scripts/capture.sh` passes it
 ([app shell](app-shell.md)).
 
 ## Limits and open work
@@ -394,7 +403,6 @@ music off              # fades the music out over a second; "music on" fades it 
 - Doppler, a vehicle's own sounds and occlusion: [J21](kanban/01-to-do/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md).
 - A playlist is a list given in code: there is no playlist definition, and no shuffle (a game
   shuffles the list it passes). The shell plays its one piece, not a playlist.
-- The voice bus has nothing on it yet.
 - WAV, FLAC and MP3 only.
 - The test content and the ground sample ship no `defs/sounds`; only the suites exercise event
   sounds.
@@ -406,7 +414,8 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 ## Source
 
 - `source/engine/audio`: the module. Its dependencies are `core`, `reflect`, `vfs`, `sim` (it
-  reads events and definitions, and nothing in `sim` sees it) and `scene` (world transforms).
+  reads events and definitions, and nothing in `sim` sees it), `scene` (world transforms) and
+  `animation` (`SpeechComponent`).
   miniaudio is a private library.
 - `source/engine/audio/include/jettison/audio/AudioSystem.h`: buses, sources, music and
   playlists, falloff, the listener, output, `Mix`, counters.

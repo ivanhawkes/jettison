@@ -16,12 +16,14 @@ Blend shapes in four steps planned on 2026-12-01: animation authored in Blender 
 
 ## The plan
 
-Animation is authored outside the engine, in Blender, and replayed. **J52c:** lip sync made in Unreal first and
-Blender second (the user's, 2026-12-24), replayed in step with the voice (J57 folded in). J52a, J52b and J52d are done
+Animation is authored outside the engine, in Blender, lip sync in Unreal first and Blender second (the user's,
+2026-12-24), and replayed. All four steps are done
 ([J52a](../../03-done/characters/p2-ft-j52a-blend-shapes.md),
 [J52b](../../03-done/characters/p2-ft-j52b-wrinkle-maps.md),
-[J52d](../../03-done/characters/p2-ft-j52d-tag-based-control.md)). **Left of J52d:** tags set by
-scripts (no script API reaches presentation's components) and by a voice (with J52c).
+[J52c](../../03-done/characters/p0-ft-j52c-lip-sync-replayed-with-the-voice.md), J57 folded in,
+[J52d](../../03-done/characters/p2-ft-j52d-tag-based-control.md)). **Left of J52c:** its export checked on a real
+line ([J125](../../01-to-do/characters/p4-ft-j125-lip-sync-checked-on-a-line-from-unreal.md)). **Left of J52d:** tags set by
+scripts (no script API reaches presentation's components) and by a voice.
 
 **Needs:** J51, [J53](../../03-done/characters/p2-ft-j53-poses-cross-fades-and-layers.md)
 
@@ -32,6 +34,7 @@ scripts (no script API reaches presentation's components) and by a voice (with J
 
 - [x] [Blend shapes](../../03-done/characters/p2-ft-j52a-blend-shapes.md)
 - [x] [Wrinkle maps](../../03-done/characters/p2-ft-j52b-wrinkle-maps.md)
-- [ ] [Lip sync replayed with the voice](../../02-in-progress/characters/p0-ft-j52c-lip-sync-replayed-with-the-voice.md)
+- [x] [Lip sync replayed with the voice](../../03-done/characters/p0-ft-j52c-lip-sync-replayed-with-the-voice.md)
 - [x] [Tag-based control](../../03-done/characters/p2-ft-j52d-tag-based-control.md)
 - [ ] [Tags set by scripts and by a voice](../../01-to-do/characters/p6-ft-j52d-tags-set-by-scripts-and-by-a-voice.md)
+- [ ] [Lip sync checked on a line from Unreal](../../01-to-do/characters/p4-ft-j125-lip-sync-checked-on-a-line-from-unreal.md)
