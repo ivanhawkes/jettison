@@ -18,5 +18,5 @@ set by scripts and by a voice.
 <!--more-->
 
 Tags set by scripts (no script API reaches presentation's components) and by a voice (with
-[J52c](../../02-in-progress/characters/p0-ft-j52c-lip-sync-authored-in-blender.md)). J52d's tags are
+[J52c](../../02-in-progress/characters/p0-ft-j52c-lip-sync-replayed-with-the-voice.md)). J52d's tags are
 set by [J22](../rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)'s sequences already.

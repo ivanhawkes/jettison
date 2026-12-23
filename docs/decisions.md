@@ -1102,7 +1102,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   MetaHuman's 737 shapes fit the reader's limit without raising it; the cook still reads a source's
   targets whole, under the same limit. [The cooked model](rendering.md#the-cooked-model)
 - **Animation is authored in Blender; the engine replays it** (2026-12-01, the user's). Shapes,
-  rigs, clips, lip sync and wrinkle weights are made in Blender and exported; the engine builds no
+  rigs, clips and wrinkle weights are made in Blender and exported, lip sync in Unreal first (below); the engine builds no
   tool that makes animation (no shape generation, no lip-sync solving). It replays what was authored,
   and a tag-based control chooses what plays: tags on an entity select clips, layers and weights
   through a control file, as a selector over the same players and layers, not a graph.
@@ -1180,10 +1180,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   and shape weights addressed by name. [Characters](characters.md)
 - **Faces use ARKit's 52 shape names** (2026-11-25, the user's), so lip sync, expressions and capture
   data serve every face. [Characters](characters.md)
-- **Lip sync is authored in Blender, and replayed with the voice** (2026-12-01, the user's),
-  replacing the cook's Rhubarb run (2026-11-25): a line's lip sync is a clip of shape weights made in
-  Blender, by hand or with whatever add-on the artist prefers, and the engine plays it in step with
-  the line's audio. [Characters](characters.md#lip-sync)
+- **Lip sync is made in Unreal first, Blender second, and replayed with the voice** (2026-12-24, the
+  user's; Blender alone from 2026-12-01, in place of the cook's Rhubarb run of 2026-11-25): MetaHuman Animator makes
+  a MetaHuman's face controls from a line's audio, corrected there and exported as a clip; Blender serves faces that are
+  not MetaHumans, and whoever prefers it. The engine makes none, and plays the clip in step with the line's audio. [Characters](characters.md#lip-sync)
 - **Skin is pre-integrated; hair is alpha-tested cards** (2026-11-25, the user's). Neither adds a
   pass or a buffer to the forward renderer; hair brings the first alpha-tested materials and
   non-opaque ray-query geometry. [Characters](characters.md)
@@ -1313,8 +1313,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 ## Process
 
 - **Blender is the content tool** (2026-12-01, the user's). Asset content is made in Blender wherever
-  Blender can make it (models, Principled BSDF materials, rigs, shape keys, clips, lip sync, wrinkle
-  data), so the engine can ship with no editing tools if Blender covers what is needed. The engine
+  Blender can make it (models, Principled BSDF materials, rigs, shape keys, clips, wrinkle
+  data; lip sync comes from Unreal first, since 2026-12-24), so the engine can ship with no editing tools if Blender covers what is needed. The engine
   reads, cooks, replays and controls what Blender exports; a need Blender cannot meet is raised before
   an engine tool is planned. [Characters](characters.md#authoring-in-blender),
   [J74](kanban/00-epics/rendering/p6-ep-j74-the-principled-bsdf.md)

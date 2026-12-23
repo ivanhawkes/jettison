@@ -14,7 +14,7 @@ It began from a Gemini transcript. Every claim in it was checked against this re
 ## Summary
 
 - **What it gives a game:**
-  - Blend shapes (glTF morph targets), driven by clips, by the game's code by name, by tags, and by lip-sync clips authored in Blender, with wrinkle maps over them.
+  - Blend shapes (glTF morph targets), driven by clips, by the game's code by name, by tags, and by lip-sync clips made in Unreal or Blender, with wrinkle maps over them.
   - Tag-based control: tags on a character choose its clips, layers and weights through a control file.
   - 1D and 2D blend spaces kept in step on sync markers.
   - Cross-fades and layers masked by joint.
@@ -22,7 +22,7 @@ It began from a Gemini transcript. Every claim in it was checked against this re
   - Skin, eye and hair-card materials.
   - Two-bone IK and a look-at later.
 - **What it costs the core:**
-  - No new runtime dependency, and no authoring tool: shapes, rigs, clips, lip sync and wrinkle data are made in Blender and replayed (decided 2026-12-01).
+  - No new runtime dependency, and no authoring tool: shapes, rigs, clips and wrinkle data are made in Blender, lip sync in Unreal first, and replayed (decided 2026-12-01 and 2026-12-24).
   - One new compute pass, which [J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) was going to build anyway.
   - The animation module's sampler grows from one clip to a blend of poses.
   - Physics gains a controller over Jolt's `CharacterVirtual`, which the pinned Jolt already ships.
@@ -64,6 +64,9 @@ builds no tool that makes animation. What plays is chosen by tags through a cont
 planning for both is under J52, which is now four steps, and J57 is folded into it
 ([stages](#stages)). The engine also shades the principled BSDF Blender authors
 ([J74](kanban/00-epics/rendering/p6-ep-j74-the-principled-bsdf.md)), which skin and wrinkles stand on.
+
+**Revised on 2026-12-24, the user's.** Lip sync is made in Unreal first, by MetaHuman Animator from a line's audio,
+and in Blender second ([lip sync](#lip-sync)).
 
 **Added later on 2026-12-01, the user's.** The engine aims for a MetaHuman-compatible path: people made
 with Epic's MetaHuman, animated in Blender, drawn as authored ([characters from
@@ -317,8 +320,8 @@ game's code can still drive a layer directly.
 
 ### Authoring in Blender
 
-Shapes, rigs, clips, lip sync and wrinkle data are made in Blender (decided 2026-12-01) and the engine
-builds no tool that makes them. What follows is guidance for the art pipeline, from the research of
+Shapes, rigs, clips and wrinkle data are made in Blender (decided 2026-12-01), and lip sync there when it is
+not made in Unreal, the first route ([lip sync](#lip-sync)); the engine builds no tool that makes them. What follows is guidance for the art pipeline, from the research of
 2026-12-01, not engine work:
 
 - **Shapes from a neutral head.** The usual route transfers a template's ARKit or FACS shapes to a new
@@ -374,7 +377,7 @@ Blender](#authoring-in-blender)); the engine reads the result and replays it, as
   by a head and a body DNA file, turns about 250 controls into joints, corrective shapes and wrinkle
   weights. The engine evaluates it with Epic's OpenRigLogic (MIT), so a clip carries the controls, not
   hundreds of joint and shape tracks, and a pose the engine makes keeps its correctives. It is
-  evaluation, not authoring: the controls are still keyed in Blender. A character that is not a
+  evaluation, not authoring: the controls are keyed in Unreal or Blender. A character that is not a
   MetaHuman replays what Blender baked, as before.
 - **What it adds**, each a stage: one MetaHuman taken through the pipeline and measured first
   ([J76](#j76-a-metahuman-through-the-pipeline)), whose numbers size the rest; a model's own levels of
@@ -391,10 +394,9 @@ Blender](#authoring-in-blender)); the engine reads the result and replays it, as
   such: their maps are read through the principled BSDF and the skin and eye materials. A MetaHuman in
   the repository: Epic's terms allow a MetaHuman in another engine since UE 5.6, but the test content
   stays generated, so a MetaHuman is checked outside the gate, as Mega Geometry is.
-- **Open, the user's** ([waiting on you](kanban/README.md#waiting-on-the-user)): how a MetaHuman's controls are
-  keyed in Blender: an add-on that evaluates the rig there (Poly Hammer's DNA add-on is built on
-  OpenRigLogic), or a performance captured with MetaHuman Animator in Unreal and edited in Blender. It decides where
-  [J52c](#j52c-lip-sync-replayed-with-the-voice)'s lip sync is made.
+- **Where its controls are keyed** (decided 2026-12-24, the user's): in Unreal first, by MetaHuman Animator from audio
+  or a performance and corrected there; in Blender second, on the model the cook makes or with an add-on that evaluates
+  the rig (Poly Hammer's, built on OpenRigLogic).
 
 ### A MetaHuman from its DNA
 
@@ -404,7 +406,7 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
 - **The source.** `<name>.metahuman.yaml` names its body's and its head's DNA, beside it or below it,
   and the library material each mesh binds, by the mesh's name less its level (`head` for
   `head_lod0_mesh`, `eyeLeft`, `teeth`, `body`); a mesh it does not name binds none. Its clips,
-  until a MetaHuman's controls are keyed in Blender, key its rigs' raw controls by name, each a value
+  unless its model is one edited in Blender (below), key its rigs' raw controls by name, each a value
   at each of its times, linearly between ([J81b](#riglogic-in-the-engine)): each control they key is a
   channel, `ctrl.<control>`, on the head's finest mesh, and each clip a weights track on it, a control
   the clip does not key held where the rig starts it (0, a quaternion input's w 1); a clip with no
@@ -657,7 +659,7 @@ controls.
   whose weight track glTF exports, and which the cook keeps without deltas as it does a wrinkle
   region's channel. The game sets one as a shape weight of the same name (`ShapeWeightsComponent`), as
   the console's `shape <entity> ctrl.CTRL_expressions.jawOpen 1` does, and lets it go to its channel.
-  A MetaHuman's source keys its clips by control until they are keyed in Blender
+  A MetaHuman's source keys its clips by control, unless its model is one edited in Blender
   ([a MetaHuman from its DNA](#a-metahuman-from-its-dna)). A control file's rule sets one by the same
   name, `ctrl.<control>` in its `shapes`, while its tags hold ([tag-based control](#tag-based-control)).
 - **The level drawn** ([J81f](#j81-riglogic-and-dna-in-the-engine)). A DNA's level N is its meshes named
@@ -747,7 +749,8 @@ As built in [J55](kanban/03-done/characters/p2-ft-j55-blend-spaces.md), in `anim
 
 ### Lip sync
 
-- **Authored in Blender** (decided 2026-12-01): a line's lip sync is a clip of ARKit-named shape weights, keyed by hand or baked from a tool the artist runs ([authoring in Blender](#authoring-in-blender)), exported with the face or as a clip file beside the line's audio. The engine makes none.
+- **Made in Unreal first** (decided 2026-12-24): MetaHuman Animator's audio-driven animation gives a MetaHuman's controls from the line's audio, corrected in Unreal, baked and exported as a clip of controls ([J52c](#j52c-lip-sync-replayed-with-the-voice)).
+- **In Blender second**, and for a face that is not a MetaHuman: a clip of ARKit-named shape weights, keyed by hand or baked from a tool the artist runs ([authoring in Blender](#authoring-in-blender)), exported with the face or as a clip file beside the line's audio. The engine makes none.
 - **Found.** A dialogue line names its audio and its lip-sync clip; a line with none plays its voice with the face at rest.
 - **Played** on the speech layer, masked to the mouth's shapes, through the control file's voice rule ([tag-based control](#tag-based-control)). The clip's time follows the voice's play position, which audio reports ([J21](kanban/01-to-do/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md)), so a voice that starts late or stalls keeps the mouth with it.
 
@@ -906,7 +909,7 @@ Done on 2026-12-01 ([history](kanban/03-done/characters/p2-ft-j52b-wrinkle-maps.
 
 J57 folded in (2026-12-01): nothing is cooked from audio.
 
-- **Delivers.** A dialogue line's lip-sync clip, authored in Blender, found beside its audio; played on the speech layer, masked to the mouth's shapes, its time following the voice's play position.
+- **Delivers.** An Unreal script that exports a baked sequence's face controls as a clip; a dialogue line's lip-sync clip, from Unreal or Blender, found beside its audio; played on the speech layer, masked to the mouth's shapes, its time following the voice's play position.
 - **Exit criterion.**
   - A test line's clip stays within a frame of its voice through a late start and a stall.
   - A reference view of the face mid-line.
@@ -986,7 +989,7 @@ Done on 2026-11-29 ([history](kanban/03-done/characters/p2-ft-j56-the-character-
 
 ### J57. Lip sync at cook time
 
-Folded into [J52c](#j52c-lip-sync-replayed-with-the-voice) on 2026-12-01: lip sync is authored in Blender and replayed, and the cook runs no lip-sync tool.
+Folded into [J52c](#j52c-lip-sync-replayed-with-the-voice) on 2026-12-01: lip sync is authored outside the engine and replayed, and the cook runs no lip-sync tool.
 
 ### J58. Skin and eyes
 

@@ -270,13 +270,13 @@ How: [animation and cinematics](animation.md).
 | Cinematics | In | Shots on camera rails, cut or blended, with a fade, letterbox and events, as data a mod replaces ([J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)) |
 | ozz-animation | Out | The engine's own sampler, extended to blends and layers, serves its characters; ozz's IK solvers are a reference for [J60](kanban/01-to-do/characters/p6-ft-j60-two-bone-ik-and-look-at.md) |
 | Tag-based animation control | In | Tags on an entity choose clips, layers, shape and wrinkle weights through a control file ([J52d](kanban/03-done/characters/p2-ft-j52d-tag-based-control.md)) |
-| Animation authoring tools | Out | Shapes, rigs, clips, lip sync and wrinkle weights are made in Blender; the engine replays them (decided 2026-12-01) |
+| Animation authoring tools | Out | Shapes, rigs, clips and wrinkle weights are made in Blender, lip sync in Unreal first; the engine replays them (decided 2026-12-01 and 2026-12-24) |
 | Blend shapes | In | glTF morph targets, driven by clips and by the game's code by name ([J52a](kanban/03-done/characters/p2-ft-j52a-blend-shapes.md)), and wrinkle maps weighted from them ([J52b](kanban/03-done/characters/p2-ft-j52b-wrinkle-maps.md)), and by tags ([J52d](kanban/03-done/characters/p2-ft-j52d-tag-based-control.md)); driven by lip sync still open ([J52](kanban/00-epics/characters/p0-ep-j52-blend-shapes-in-four-steps.md), [characters](characters.md)) |
 | Cross-fades, layers | In | Local poses blended, a changed clip faded from the current pose, and layers by joint mask ([J53](kanban/03-done/characters/p2-ft-j53-poses-cross-fades-and-layers.md)) |
 | Blend spaces | In | 1D and 2D blend spaces of the locomotion velocity, kept in step on sync markers at a rate matched to speed ([J54](kanban/03-done/characters/p2-ft-j54-clip-events-sync-markers-and-speed.md), [J55](kanban/03-done/characters/p2-ft-j55-blend-spaces.md)) |
 | Root motion | Out | Animation never moves the simulation; locomotion plays in place, its rate matched to the controller's speed |
 | Animation state machines and graphs | Out | The game's code chooses what each layer plays |
-| Lip sync | Open | Authored in Blender as a clip of shape weights, replayed in step with the voice ([J52c](kanban/00-epics/characters/p0-ep-j52-blend-shapes-in-four-steps.md)) |
+| Lip sync | Open | Made in Unreal first and Blender second, as a clip, replayed in step with the voice ([J52c](kanban/00-epics/characters/p0-ep-j52-blend-shapes-in-four-steps.md)) |
 | Two-bone IK, look-at | Open | Later, after blend spaces ([J60](kanban/01-to-do/characters/p6-ft-j60-two-bone-ik-and-look-at.md)) |
 | Crowds of animated characters | Out | Each animated instance has its own vertices: dozens, not hundreds |
 
