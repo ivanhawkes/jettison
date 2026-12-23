@@ -31,7 +31,7 @@ the packet. `maxMessageBytes` bounds the message as it expands, so a game's limi
 
 ## What was decided
 
-- **Measured on Manifest's views** ([L01](../../../../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p4-ft-l01-hardening-capacity-and-a-soak.md), 2026-12-06): a new player's
+- **Measured on Manifest's views** ([L01](../../../../../manifest/docs/kanban/01-to-do/hosting-and-recovery/p8-ft-l01-hardening-capacity-and-a-soak.md), 2026-12-06): a new player's
   view, 89,771 bytes at day 0 and 162,269 at day 30, is 7,786 to 13,041 bytes at level 1, at 1.4
   GB/s; level 3 is within 2%, level 19 17% smaller at 2 MB/s. So level 1, and 512 bytes as the
   floor, below which a request or reply gains nothing.
