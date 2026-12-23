@@ -27,6 +27,8 @@
 #include <utility>
 
 #include <jettison/animation/ControlRig.h>
+#include <jettison/core/Bytes.h>
+#include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/geometry/GltfBuilder.h>
 #include <jettison/geometry/GltfFile.h>
@@ -955,6 +957,55 @@ MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &pa
 		        "none are named beside it",
 		        source.model));
 	return source;
+}
+
+
+std::vector<std::string> MetaHumanClipFiles(const fs::path &file)
+{
+	const std::string name = file.filename().string();
+	const std::string folder = name.substr(0, name.size() - kMetaHumanExtension.size()) +
+	                           std::string{kMetaHumanClipsExtension};
+	std::vector<std::string> files;
+	if (fs::is_directory(file.parent_path() / folder))
+		for (const auto &entry : fs::directory_iterator{file.parent_path() / folder})
+			if (entry.is_regular_file() && entry.path().extension() == ".yaml" &&
+			    !entry.path().filename().string().starts_with('.'))
+				files.push_back(std::format("{}/{}", folder, entry.path().filename().string()));
+	std::ranges::sort(files);
+	return files;
+}
+
+
+void AddClipFiles(MetaHumanSource &source, const fs::path &directory, const std::string &path)
+{
+	for (const std::string &name : MetaHumanClipFiles(directory / fs::path{path}.filename()))
+	{
+		if (!source.model.empty())
+			throw Error(
+			    path, std::format(
+			              "it names a model, {}, which has its own clips, so {} has none to give",
+			              source.model, name));
+		const std::string file = (fs::path{path}.parent_path() / name).generic_string();
+		std::vector<MetaHumanClip> clips;
+		try
+		{
+			const std::vector<std::byte> bytes = Core::ReadFile(directory / name);
+			const YAML::Node root = YAML::Load(std::string{Core::AsText(bytes)});
+			if (!root.IsMap() || root.size() != 1 || !root["clips"])
+				throw Error(file, "it is not a map of clips alone");
+			clips = ReadClips(root["clips"], file);
+		}
+		catch (const YAML::Exception &error)
+		{
+			throw Error(file, std::format("it is not a file of clips ({})", error.what()));
+		}
+		for (MetaHumanClip &clip : clips)
+		{
+			if (std::ranges::find(source.clips, clip.name, &MetaHumanClip::name) != source.clips.end())
+				throw Error(path, std::format("its clip {} is named again in {}", clip.name, name));
+			source.clips.push_back(std::move(clip));
+		}
+	}
 }
 
 

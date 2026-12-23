@@ -18,6 +18,10 @@ namespace Jettison::Cook
 // MetaHuman from its DNA"), cooked as a model is, to <name>.glb.
 inline constexpr std::string_view kMetaHumanExtension = ".metahuman.yaml";
 
+// The folder beside it, <name>.clips, whose .yaml files hold more of its clips
+// (MetaHumanClipFiles).
+inline constexpr std::string_view kMetaHumanClipsExtension = ".clips";
+
 // A control a MetaHuman's clip keys, by its raw control's name (CTRL_expressions.jawOpen): its times in
 // seconds and its value at each, between which it moves linearly.
 struct MetaHumanTrack
@@ -60,6 +64,17 @@ struct MetaHumanSource
 // control once in the clip and give a value for each of its times, finite, the times not negative and
 // rising.
 MetaHumanSource ReadMetaHumanSource(std::string_view text, const std::string &path);
+
+// The clip files of the MetaHuman's source at file, each beside it as <name>.clips/<clip>.yaml, by
+// paths relative to its directory, in name order; none for no folder. One dropped there
+// (source/tools/unreal/export-face-clip.py) is cooked with the MetaHuman, its source left as it is.
+std::vector<std::string> MetaHumanClipFiles(const std::filesystem::path &file);
+
+// Adds the clips of the source's clip files to its own: each file a map of clips alone, as the source's
+// clips are. Throws std::runtime_error naming the file for one that is not, as ReadMetaHumanSource
+// refuses clips, and naming path for a clip two of them name, or for any beside a model of its own.
+void AddClipFiles(
+    MetaHumanSource &source, const std::filesystem::path &directory, const std::string &path);
 
 // The MetaHuman as a glTF binary, which the cook then takes as it takes any model: every level of
 // each DNA's meshes, one node and mesh apiece, named as the DNA names them (head_lod0_mesh, so the

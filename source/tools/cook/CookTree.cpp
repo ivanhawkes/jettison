@@ -368,8 +368,8 @@ std::string MetaHumanModelPath(
 }
 
 
-// A MetaHuman's references are its DNA files, and its materials the names it binds, in name order, as
-// MetaHumanGlb makes them; with a model of its own, that file and what it references, and its
+// A MetaHuman's references are its DNA and clip files, and its materials the names it binds, in name
+// order, as MetaHumanGlb makes them; with a model of its own, that file and what it references, and its
 // materials' names.
 ModelNames MetaHumanNames(const Bytes &bytes, const fs::path &root, const std::string &path)
 {
@@ -377,6 +377,8 @@ ModelNames MetaHumanNames(const Bytes &bytes, const fs::path &root, const std::s
 	std::set<std::string> references;
 	for (const std::string &dna : {source.body, source.head})
 		references.insert(ReferencePath(root, path, fastgltf::URI{dna}));
+	for (const std::string &clips : MetaHumanClipFiles(root / path))
+		references.insert(ReferencePath(root, path, fastgltf::URI{clips}));
 	std::set<std::string> materials;
 	for (const auto &[mesh, material] : source.materials)
 		materials.insert(material);
@@ -1143,7 +1145,8 @@ class TreeCook
 			                                                             : std::vector<SettingsLayer>{};
 
 			// While its bytes are the same a model references the same files, so the record's list
-			// stands for them, and an unchanged model is not parsed.
+			// stands for them, and an unchanged model is not parsed; but a MetaHuman's clip files are
+			// found, not named, so its source, a page of YAML, is always read.
 			if (const auto found = m_previous.sources.find(source.path);
 			    found != m_previous.sources.end())
 			{
@@ -1151,7 +1154,7 @@ class TreeCook
 				materials = found->second.materials;
 			}
 			std::string key = CookKey(bytes, m_source, references, materials, m_library, layers);
-			bool unchanged = Unchanged(source.path, key);
+			bool unchanged = !IsMetaHuman(source.path) && Unchanged(source.path, key);
 			if (!unchanged && source.kind == Kind::Model)
 			{
 				ModelNames names = Names(bytes, m_source, source.path);
@@ -1234,10 +1237,12 @@ class TreeCook
 	{
 		const Settings settings = ReadSettings(layers);
 		const fs::path directory = (m_source / source.path).parent_path();
-		const std::optional<MetaHumanSource> metaHuman =
-		    IsMetaHuman(source.path)
-		        ? std::optional{ReadMetaHumanSource(Core::AsText(bytes), source.path)}
-		        : std::nullopt;
+		std::optional<MetaHumanSource> metaHuman;
+		if (IsMetaHuman(source.path))
+		{
+			metaHuman = ReadMetaHumanSource(Core::AsText(bytes), source.path);
+			AddClipFiles(*metaHuman, directory, source.path);
+		}
 		const bool ownModel = metaHuman && !metaHuman->model.empty();
 		const Bytes converted =
 		    metaHuman && !ownModel ? MetaHumanGlb(*metaHuman, directory, source.path) : Bytes{};

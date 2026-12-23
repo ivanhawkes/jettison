@@ -55,3 +55,42 @@ def game_path(argument):
     elif path.lower().startswith('content/'):
         path = '/Game/' + path[len('content/'):]
     return path.split('.')[0].rstrip('/')
+
+
+def find_sequence(argument, script):
+    """The Animation Sequence an argument names, as its path, its Copy Reference or its name alone, looked
+    for under /Game: the asset's path and the asset, or None, the reason logged as the script's; a path
+    with nothing there names the sequences of its name."""
+    asset = game_path(argument)
+    if asset is None:
+        unreal.log_error(f'{script}: {argument} is not inside the project content folder')
+        return None
+    if not unreal.EditorAssetLibrary.does_asset_exist(asset):
+        name = asset.rsplit('/', 1)[-1].split('.')[0]
+        registry = unreal.AssetRegistryHelpers.get_asset_registry()
+        matches = [str(data.package_name) for data in registry.get_assets(unreal.ARFilter(
+            class_paths=[unreal.TopLevelAssetPath('/Script/Engine', 'AnimSequence')],
+            package_paths=['/Game'], recursive_paths=True)) or []
+            if str(data.asset_name).lower() == name.lower()]
+        if len(matches) == 1 and '/' not in argument.strip().strip('"\''):
+            asset = matches[0]
+        else:
+            unreal.log_error(f'{script}: no asset at {asset}; Animation Sequences named '
+                             f'{name}: {", ".join(matches) or "none"} (the Content Browser\'s '
+                             'right-click, Copy Reference, gives the path)')
+            return None
+    sequence = unreal.EditorAssetLibrary.load_asset(asset)
+    if not isinstance(sequence, unreal.AnimSequence):
+        unreal.log_error(f'{script}: {asset} is a {type(sequence).__name__}, not an Animation Sequence')
+        return None
+    return asset, sequence
+
+
+def float_curves(sequence):
+    """Every float curve on an Animation Sequence, by name: its keys' times, in seconds, and values."""
+    library = unreal.AnimationLibrary
+    curves = {}
+    for name in library.get_animation_curve_names(sequence, unreal.RawCurveTrackTypes.RCT_FLOAT):
+        times, values = library.get_float_keys(sequence, name)
+        curves[str(name)] = (list(times), list(values))
+    return curves

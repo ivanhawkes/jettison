@@ -2491,6 +2491,59 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "A clip file dropped into a MetaHuman's clips folder is cooked into its model by the next cook")
+{
+	const Fixture fixture{"metahuman-clip-files"};
+	const fs::path person = fixture.source / "models" / "person";
+	WriteMetaHuman(person, "", WriteJawRig);
+	REQUIRE(fixture.Run().refusals.empty());
+	const std::string metaHuman = "models/person/person.metahuman.yaml";
+	const auto clipsOf = [&]
+	{
+		return Animation::ReadGltfRig(
+		           *Geometry::GltfFile::Parse(
+		               Core::ReadFile(fixture.output / "models/person/person.glb"), "person.glb"))
+		    .clips;
+	};
+	CHECK(clipsOf().empty());
+
+	// As export-face-clip.py writes it, JSON being YAML.
+	const std::string track =
+	    R"({"control": "CTRL_expressions.jawOpen", "times": [0.0, 1.0], "values": [0.0, 1.0]})";
+	WriteText(
+	    person / "person.clips/hail.yaml",
+	    R"({"clips": [{"name": "hail", "tracks": [)" + track + "]}]}");
+	const Cook::CookReport added = fixture.Run();
+	CHECK(added.refusals.empty());
+	CHECK(std::ranges::find(added.cooked, metaHuman) != added.cooked.end());
+	CHECK(Animation::FindClip(clipsOf(), "hail") != nullptr);
+	CHECK(!fs::exists(fixture.output / "models/person/person.clips/hail.yaml"));
+	const Cook::CookReport same = fixture.Run();
+	CHECK(std::ranges::find(same.skipped, metaHuman) != same.skipped.end());
+
+	// Another line, then one taken away.
+	WriteText(
+	    person / "person.clips/bye.yaml", R"({"clips": [{"name": "bye", "tracks": [)" + track + "]}]}");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(clipsOf().size() == 2);
+	fs::remove(person / "person.clips/hail.yaml");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(clipsOf().size() == 1);
+
+	// Refused: a name two files give, and a file of more than clips.
+	WriteText(
+	    person / "person.clips/again.yaml",
+	    R"({"clips": [{"name": "bye", "tracks": [)" + track + "]}]}");
+	CHECK(
+	    Test::Contains(fixture.Run().refusals, "its clip bye is named again in person.clips/bye.yaml"));
+	WriteText(person / "person.clips/again.yaml", "body: x\n");
+	CHECK(
+	    Test::Contains(
+	        fixture.Run().refusals, "person.clips/again.yaml: it is not a map of clips alone"));
+}
+
+
 TEST_CASE("A clip that does not key a quaternion's w leaves it at 1, where the rig starts it")
 {
 	const Fixture fixture{"metahuman-clips-identity"};
@@ -2705,6 +2758,14 @@ TEST_CASE("A MetaHuman's model edited in Blender is cooked as its model, its rig
 	const Cook::CookReport report = fixture.Run();
 	REQUIRE(report.refusals.empty());
 	const fs::path output = fixture.output / "models" / "person";
+
+	// A clip file beside a model of its own, which has its own clips, is refused.
+	WriteText(person / "person.clips/hail.yaml", "clips: []\n");
+	CHECK(
+	    Test::Contains(
+	        fixture.Run().refusals, "which has its own clips, so person.clips/hail.yaml has none to"));
+	fs::remove(person / "person.clips/hail.yaml");
+	CHECK(fixture.Run().refusals.empty());
 
 	// It is the MetaHuman's model, and no model of its own as well, and its rigs are written.
 	CHECK(

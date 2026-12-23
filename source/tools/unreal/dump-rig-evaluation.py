@@ -22,7 +22,7 @@ import unreal
 
 # The helpers the Unreal scripts share, beside this one.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from jettison_unreal import game_path  # noqa: E402
+from jettison_unreal import find_sequence, float_curves  # noqa: E402
 
 # A joint whose translation or rotation component differs from frame 0's by more than this has moved:
 # above the noise of a bake, far below any expression's.
@@ -55,47 +55,20 @@ def moved(a, b):
     return any(abs(x - y) > MOVED for key in ('translation', 'rotation') for x, y in zip(a[key], b[key]))
 
 
-ANIM_SEQUENCE_CLASS = unreal.TopLevelAssetPath('/Script/Engine', 'AnimSequence')
-
-
 def main(argv):
     if len(argv) != 3:
         unreal.log_error('usage: dump_rig_evaluation.py <baked sequence asset path> <out.json>')
         return 2
-    # A bare name is looked up below.
-    asset, out = game_path(argv[1]), os.path.expanduser(argv[2])
-    if asset is None:
-        unreal.log_error(f'dump_rig_evaluation: {argv[1]} is not inside the project content folder')
-        return 2
-    registry = unreal.AssetRegistryHelpers.get_asset_registry()
-    found = unreal.EditorAssetLibrary.does_asset_exist(asset)
-    if not found:
-        # A bare name, or a path the bake did not save to: the sequences of that name, wherever they are.
-        name = asset.rsplit('/', 1)[-1].split('.')[0]
-        matches = [str(data.package_name) for data in registry.get_assets(unreal.ARFilter(
-            class_paths=[ANIM_SEQUENCE_CLASS], package_paths=['/Game'], recursive_paths=True)) or []
-            if str(data.asset_name).lower() == name.lower()]
-        if len(matches) == 1 and '/' not in argv[1].strip().strip('"\''):
-            asset = matches[0]
-        else:
-            unreal.log_error(f'dump_rig_evaluation: no asset at {asset}; Animation Sequences named '
-                             f'{name}: {", ".join(matches) or "none"} (the Content Browser\'s '
-                             'right-click, Copy Reference, gives the path)')
-            return 1
-    sequence = unreal.EditorAssetLibrary.load_asset(asset)
-    if not isinstance(sequence, unreal.AnimSequence):
-        unreal.log_error(f'dump_rig_evaluation: {asset} is a {type(sequence).__name__}, '
-                         'not an Animation Sequence')
+    out = os.path.expanduser(argv[2])
+    found = find_sequence(argv[1], 'dump_rig_evaluation')
+    if found is None:
         return 1
+    asset, sequence = found
 
     library = unreal.AnimationLibrary
     bones = [str(name) for name in library.get_animation_track_names(sequence)]
-    curves = [str(name) for name in
-              library.get_animation_curve_names(sequence, unreal.RawCurveTrackTypes.RCT_FLOAT)]
-    keys = {}
-    for name in curves:
-        times, values = library.get_float_keys(sequence, name)
-        keys[name] = (list(times), list(values))
+    keys = float_curves(sequence)
+    curves = list(keys)
 
     frames = []
     for frame in range(library.get_num_keys(sequence)):
