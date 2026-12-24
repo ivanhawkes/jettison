@@ -10,12 +10,26 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <utility>
+
+#include <jettison/core/Log.h>
 
 #include "vulkan/Enumerate.h"
 
 
 namespace Jettison::Render
 {
+namespace
+{
+constexpr Core::Category kRender{"render"};
+
+constexpr std::array<std::pair<Vsync, VkPresentModeKHR>, 3> kPresentModes{
+    {{Vsync::On, VK_PRESENT_MODE_FIFO_KHR},
+     {Vsync::Mailbox, VK_PRESENT_MODE_MAILBOX_KHR},
+     {Vsync::Off, VK_PRESENT_MODE_IMMEDIATE_KHR}}};
+} // namespace
+
+
 void Swapchain::Init()
 {
 	Create();
@@ -33,7 +47,17 @@ void Swapchain::Create()
 	    m_pDeviceContext->QuerySwapChainSupport(m_pDeviceContext->GetPhysicalDevice());
 
 	VkSurfaceFormatKHR surfaceFormat = ChooseSwapSurfaceFormat(swapChainSupport.formats);
-	VkPresentModeKHR presentMode = ChooseSwapPresentMode(swapChainSupport.presentModes);
+	const bool first = m_presentModes.empty();
+	m_presentModes = swapChainSupport.presentModes;
+	if (const VkPresentModeKHR mode = ChooseSwapPresentMode(); first || mode != m_presentMode)
+	{
+		m_presentMode = mode;
+		Core::Log(
+		    Core::Severity::Info, kRender, "Vertical sync: {}",
+		    mode == VK_PRESENT_MODE_FIFO_KHR      ? "on"
+		    : mode == VK_PRESENT_MODE_MAILBOX_KHR ? "on, with the latest frame (mailbox)"
+		                                          : "off");
+	}
 	VkExtent2D extent = ChooseSwapExtent(swapChainSupport.capabilities);
 
 	// A surface that is not mapped reports no extent, which is what a minimized window looks
@@ -87,7 +111,7 @@ void Swapchain::Create()
 
 	createInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
 
-	createInfo.presentMode = presentMode;
+	createInfo.presentMode = m_presentMode;
 	createInfo.clipped = VK_TRUE;
 
 	createInfo.oldSwapchain = VK_NULL_HANDLE;
@@ -183,18 +207,34 @@ VkSurfaceFormatKHR Swapchain::ChooseSwapSurfaceFormat(
 }
 
 
-VkPresentModeKHR Swapchain::ChooseSwapPresentMode(
-    const std::vector<VkPresentModeKHR> &availablePresentModes)
+VkPresentModeKHR Swapchain::ChooseSwapPresentMode() const
 {
-	for (const VkPresentModeKHR &availablePresentMode : availablePresentModes)
-	{
-		if (availablePresentMode == VK_PRESENT_MODE_MAILBOX_KHR)
-		{
-			return availablePresentMode;
-		}
-	}
+	const VkPresentModeKHR wanted =
+	    std::ranges::find(
+	        kPresentModes, m_vsync.value_or(Vsync::Mailbox), &std::pair<Vsync, VkPresentModeKHR>::first)
+	        ->second;
 
-	return VK_PRESENT_MODE_FIFO_KHR;
+	// FIFO is the one mode every surface has.
+	return std::ranges::find(m_presentModes, wanted) != m_presentModes.end() ? wanted
+	                                                                         : VK_PRESENT_MODE_FIFO_KHR;
+}
+
+
+Vsync Swapchain::GetVsync() const
+{
+	return std::ranges::find(
+	           kPresentModes, ChooseSwapPresentMode(), &std::pair<Vsync, VkPresentModeKHR>::second)
+	    ->first;
+}
+
+
+std::vector<Vsync> Swapchain::OfferedVsync() const
+{
+	std::vector<Vsync> offered;
+	for (const auto &[vsync, mode] : kPresentModes)
+		if (std::ranges::find(m_presentModes, mode) != m_presentModes.end())
+			offered.push_back(vsync);
+	return offered;
 }
 
 

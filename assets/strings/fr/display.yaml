@@ -1,0 +1,35 @@
+# The display settings in French.
+version: 1
+display:
+  setting:
+    fullscreen: "Plein écran"
+    vsync: "Synchronisation verticale"
+    frame_limit: "Limite d’images par seconde"
+    ray_tracing: "Ray tracing"
+    ray_shadows: "Ombres en ray tracing"
+    ray_occlusion: "Occlusion ambiante en ray tracing"
+    ray_reflections: "Reflets en ray tracing"
+    meshlets: "Géométrie par meshlets"
+    geometry_budget: "Mémoire pour la géométrie"
+    texture_budget: "Mémoire pour les textures"
+  value:
+    on: "Activé"
+    off: "Désactivé"
+    vsync_on: "Activée"
+    vsync_mailbox: "Dernière image"
+    vsync_off: "Désactivée"
+    no_limit: "Aucune"
+    frames: "{0} images/s"
+    mebibytes: "{0} Mio"
+  why:
+    device: "cette carte graphique ne le permet pas"
+    ray_tracing: "le ray tracing doit être activé"
+    ray_shadows: "les ombres en ray tracing doivent être activées"
+    surface: "l’écran ne le propose pas"
+    no_display: "cette exécution n’a pas d’écran"
+    memory: "la carte graphique n’a pas autant de mémoire"
+    command_line: "la ligne de commande l’impose pour cette exécution"
+    restart: "un redémarrage est nécessaire"
+  now: "Actuellement {0} : {1}"
+  refused: "{0} : {1}"
+  restart: "Prend effet au prochain démarrage"

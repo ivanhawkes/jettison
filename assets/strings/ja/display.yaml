@@ -1,0 +1,35 @@
+# The display settings in Japanese.
+version: 1
+display:
+  setting:
+    fullscreen: "フルスクリーン"
+    vsync: "垂直同期"
+    frame_limit: "フレームレート上限"
+    ray_tracing: "レイトレーシング"
+    ray_shadows: "レイトレーシングの影"
+    ray_occlusion: "レイトレーシングの環境遮蔽"
+    ray_reflections: "レイトレーシングの反射"
+    meshlets: "メッシュレット描画"
+    geometry_budget: "ジオメトリ用メモリ"
+    texture_budget: "テクスチャ用メモリ"
+  value:
+    on: "オン"
+    off: "オフ"
+    vsync_on: "オン"
+    vsync_mailbox: "最新フレーム"
+    vsync_off: "オフ"
+    no_limit: "なし"
+    frames: "{0} fps"
+    mebibytes: "{0} MiB"
+  why:
+    device: "このグラフィックカードでは使えません"
+    ray_tracing: "レイトレーシングをオンにする必要があります"
+    ray_shadows: "レイトレーシングの影をオンにする必要があります"
+    surface: "このディスプレイでは使えません"
+    no_display: "この実行にはディスプレイがありません"
+    memory: "グラフィックカードのメモリを超えています"
+    command_line: "コマンドラインで指定されています"
+    restart: "再起動が必要です"
+  now: "現在は{0}：{1}"
+  refused: "{0}：{1}"
+  restart: "次回の起動から有効"

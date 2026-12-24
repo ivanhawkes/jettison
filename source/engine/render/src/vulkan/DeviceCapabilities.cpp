@@ -35,13 +35,22 @@ std::string Lacking(std::initializer_list<Requirement> requirements)
 }
 
 
-PathState Decide(bool allowed, std::string_view switches, const std::string &lacking)
+PathState Decide(
+    bool allowed, std::string_view switches, const std::string &lacking,
+    PathOff lackingAs = PathOff::Device)
 {
 	if (!allowed)
-		return {false, std::format("turned off ({})", switches)};
+		return {false, std::format("turned off ({})", switches), PathOff::Switched};
 	if (!lacking.empty())
-		return {false, std::format("the device lacks {}", lacking)};
-	return {true, {}};
+		return {false, std::format("the device lacks {}", lacking), lackingAs};
+	return {true, {}, PathOff::None};
+}
+
+
+// Why a path is off with the one it is drawn on: the device's lack is the lack of both.
+PathOff OffWith(const PathState &over, PathOff path)
+{
+	return over.off == PathOff::Device ? PathOff::Device : path;
 }
 
 
@@ -275,30 +284,35 @@ DevicePaths ChoosePaths(const DeviceCapabilities &capabilities, const PathSettin
 
 	// What traces, on the ray tracing path, but on a CPU only where it is asked for.
 	const auto traced = [&](const std::optional<bool> &asked, const char *off, const char *on,
-	                        const char *path, const PathState &over)
+	                        const char *path, const PathState &over, PathOff offWith)
 	{
-		const PathState state = Decide(asked.value_or(true), off, Lacking({{path, over.enabled}}));
+		const PathState state =
+		    Decide(asked.value_or(true), off, Lacking({{path, over.enabled}}), OffWith(over, offWith));
 		if (state.enabled && capabilities.cpu && !asked)
-			return PathState{false, std::format("the device is a CPU, on which {} turns it on", on)};
+			return PathState{
+			    false, std::format("the device is a CPU, on which {} turns it on", on),
+			    PathOff::Switched};
 		return state;
 	};
 	constexpr const char *kRayTracingPath = "the ray tracing path";
 	paths.rayShadows = traced(
 	    settings.rayShadows, "--no-ray-shadows or render.rayShadows", "--ray-shadows", kRayTracingPath,
-	    paths.rayTracing);
+	    paths.rayTracing, PathOff::RayTracing);
 	paths.rayOcclusion = traced(
 	    settings.rayOcclusion, "--no-ray-occlusion or render.rayOcclusion", "--ray-occlusion",
-	    kRayTracingPath, paths.rayTracing);
+	    kRayTracingPath, paths.rayTracing, PathOff::RayTracing);
 	paths.rayReflections = traced(
 	    settings.rayReflections, "--no-ray-reflections or render.rayReflections", "--ray-reflections",
-	    "the ray-traced shadows' path", paths.rayShadows);
+	    "the ray-traced shadows' path", paths.rayShadows, PathOff::RayShadows);
 
 	// Cluster structures are built over the ray tracing path's, so it is off with that one.
 	paths.megaGeometry = Decide(
 	    settings.megaGeometry, "--no-mega-geometry or render.megaGeometry",
 	    Lacking(
 	        {{"clusterAccelerationStructure", capabilities.clusterAccelerationStructure},
-	         {"the ray tracing path", paths.rayTracing.enabled}}));
+	         {"the ray tracing path", paths.rayTracing.enabled}}),
+	    capabilities.clusterAccelerationStructure ? OffWith(paths.rayTracing, PathOff::RayTracing)
+	                                              : PathOff::Device);
 	ChooseUiStencil(capabilities, settings.uiStencil, paths);
 	return paths;
 }

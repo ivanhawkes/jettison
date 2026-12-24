@@ -1,0 +1,35 @@
+# The display settings in German.
+version: 1
+display:
+  setting:
+    fullscreen: "Vollbild"
+    vsync: "Vertikale Synchronisation"
+    frame_limit: "Bildratenbegrenzung"
+    ray_tracing: "Raytracing"
+    ray_shadows: "Raytracing-Schatten"
+    ray_occlusion: "Raytracing-Umgebungsverdeckung"
+    ray_reflections: "Raytracing-Spiegelungen"
+    meshlets: "Meshlet-Geometrie"
+    geometry_budget: "Speicher für Geometrie"
+    texture_budget: "Speicher für Texturen"
+  value:
+    on: "Ein"
+    off: "Aus"
+    vsync_on: "Ein"
+    vsync_mailbox: "Neuestes Bild"
+    vsync_off: "Aus"
+    no_limit: "Keine"
+    frames: "{0} Bilder/s"
+    mebibytes: "{0} MiB"
+  why:
+    device: "diese Grafikkarte kann es nicht"
+    ray_tracing: "dafür muss Raytracing eingeschaltet sein"
+    ray_shadows: "dafür müssen Raytracing-Schatten eingeschaltet sein"
+    surface: "der Bildschirm bietet es nicht an"
+    no_display: "dieser Lauf hat keinen Bildschirm"
+    memory: "so viel Speicher hat die Grafikkarte nicht"
+    command_line: "die Befehlszeile legt es für diesen Lauf fest"
+    restart: "es braucht einen Neustart"
+  now: "Jetzt {0}: {1}"
+  refused: "{0}: {1}"
+  restart: "Gilt ab dem nächsten Start"

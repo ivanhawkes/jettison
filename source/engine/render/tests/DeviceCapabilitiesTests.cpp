@@ -104,6 +104,29 @@ TEST_CASE("Device paths: the sun's shadows are traced on the ray tracing path, o
 }
 
 
+TEST_CASE(
+    "Device paths: a path off says whether the player, the device or the path under it keeps it so")
+{
+	DeviceCapabilities capabilities = Lavapipe();
+	const DevicePaths on = ChoosePaths(capabilities, {});
+	CHECK(on.rayReflections.off == PathOff::None);
+	const DevicePaths switched = ChoosePaths(capabilities, {.meshlets = false, .rayTracing = false});
+	CHECK(switched.meshlets.off == PathOff::Switched);
+	CHECK(switched.rayTracing.off == PathOff::Switched);
+	CHECK(switched.rayShadows.off == PathOff::RayTracing);
+	CHECK(switched.rayOcclusion.off == PathOff::RayTracing);
+	CHECK(switched.rayReflections.off == PathOff::RayShadows);
+	CHECK(ChoosePaths(capabilities, {.rayShadows = false}).rayShadows.off == PathOff::Switched);
+
+	// What the device lacks, it lacks for all that is drawn on it.
+	capabilities.rayQuery = false;
+	const DevicePaths lacking = ChoosePaths(capabilities, {});
+	for (const PathState &path :
+	     {lacking.rayTracing, lacking.rayShadows, lacking.rayOcclusion, lacking.rayReflections})
+		CHECK(path.off == PathOff::Device);
+}
+
+
 TEST_CASE("Device paths: ambient occlusion is traced as the shadows are, by a switch of its own")
 {
 	DeviceCapabilities capabilities = Lavapipe();

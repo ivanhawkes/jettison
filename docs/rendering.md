@@ -1986,7 +1986,8 @@ view as another left it: the idle model unresolved longest is released each fram
 (`ModelCache::Stream`). A model whose pinned pages
 are more than the whole pool holds draws indexed, with a warning. The pool takes `kMeshletPoolShare`, an eighth, of the
 [geometry budget](#the-geometry-budget), 1,019 slots (128 MiB) of the default, unless
-`--meshlet-pool <slots>` gives another count (`RendererOptions::meshletPoolSlots`).
+`--meshlet-pool <slots>` gives another count (`RendererOptions::meshletPoolSlots`), and at most what the
+device gives one buffer (`DeviceContext::LargestBuffer`).
 
 ### Streaming meshlets
 
@@ -2193,12 +2194,14 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   player turns one off with `--no-meshlets`, `--no-ray-tracing`, `--no-ray-shadows`, `--no-ray-occlusion`, `--no-ray-reflections` or `--no-mega-geometry`, or with
   `false` in the settings `render.meshlets`, `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections` or
   `render.megaGeometry` (`RendererOptions`). Shadows and ambient occlusion by rays are off on a CPU device unless
-  `--ray-shadows`, `--ray-occlusion`, `--ray-reflections` or a `true` turns them on. The table holds which stencil formats are attachments, and `ChoosePaths` gives
+  `--ray-shadows`, `--ray-occlusion`, `--ray-reflections` or a `true` turns them on. Each path off has its
+  reason as a `PathOff` too, for a game to word ([display settings](app-shell.md#display-settings)): switched off,
+  the device's lack, or the path it is drawn on being off. The table holds which stencil formats are attachments, and `ChoosePaths` gives
   the UI's stencil the first of `S8_UINT`, `D24_UNORM_S8_UINT` and `D32_SFLOAT_S8_UINT` the device
   has, or the one `--ui-stencil` forces, so the `clip-masks-d24` and `clip-masks-d32` reference views
   keep the fallbacks drawing. The paths' plan is in
   [dense geometry and ray tracing](dense-geometry-and-ray-tracing.md#device-capabilities-and-paths).
-- **`Swapchain`** prefers an sRGB format and owns its image views.
+- **`Swapchain`** prefers an sRGB format and owns its image views ([presenting](#presenting)).
 - **`Renderer`** runs the pass list. The frame constants, skin palette, deformed vertices, light
   list, material parameters, instance buffer and command buffer exist once per frame in flight. The render targets,
   the shadow map and the cluster buffers are one shared set: the pass list's barriers order each
@@ -2234,6 +2237,31 @@ a window with a size and input callbacks but no display, and no surface. The swa
 `B8G8R8A8_SRGB` images it hands out in turn, with no acquire, no semaphores and no present. The
 frame is the one the swapchain would show: the `orbit-offscreen`
 [reference frame](glossary.md#reference-frame-image) is held to the `orbit` view's image.
+
+### Presenting
+
+What a player changes of the renderer while it runs (`IRenderer::SetVsync`, `SetFullscreen`, `SetPaths`,
+`SetTextureBudget`; `GetDisplayState` and `Paths` say what it has), which the shell offers a game as the
+[display settings](app-shell.md#display-settings):
+
+- **Vsync** is the swapchain's present mode: on is FIFO, which every surface has; mailbox shows the latest
+  frame at each refresh, dropping those between; off is IMMEDIATE, which may tear. Unset it is mailbox where the
+  surface has it. A mode the surface lacks gives FIFO, and `GetDisplayState` says so. A change marks the
+  swapchain stale, and the frame being drawn is presented by the old one before it is made again, as for a
+  resize, once the device is idle, so no frame in flight holds an image of it. Each mode is logged as it is
+  taken. The surface's own list decides what is offered: lavapipe on X11 has all three; on Wayland,
+  IMMEDIATE is there only where the driver and the compositor can both tear; offscreen there is none.
+- **Fullscreen** fills a monitor at the mode it is in, so no mode changes, and gives the window its size and
+  place back. A run that starts so has its window made at that size on the primary monitor, so no resize
+  follows the first frame. While running it is the monitor with the most of the window on it; Wayland does not
+  tell a program where its window is, so there it is the primary one. A compositor may give another size, or
+  none of it: the frame is then the size it gives. A window that loses the focus is not minimised.
+- **The ray-traced paths** a run started with go off and on between frames, since each frame already chooses
+  what it traces (`ChooseRays`): their programs and passes stay, and only what is drawn changes, to the byte
+  what a run started so draws. A path the run did not start with has no programs or structures, and
+  meshlets decide how models are uploaded, so those take a restart rather than a renderer built again.
+- **Budgets** are held to the device's memory. The texture budget is read each frame, and the geometry
+  budget sizes [the page pool](#the-meshlet-page-pool) as it is made, so it takes a restart.
 
 ### Measuring the frame
 
@@ -2504,6 +2532,7 @@ built and measured is in [history](history.md).
 
 - `source/engine/render/include/jettison/render`: the public, device-free side.
   - `IRenderer.h`: `IRenderer`, `RendererOptions`, `DebugView`, `CreateRenderer`.
+  - `DisplayState.h`, `PathSettings.h`: how frames are presented, and the paths asked for and had.
   - `PassList.h`: the declared pass list and its barrier plan.
   - `Camera.h`, `SceneView.h`: `CameraView`, the projection, render space, `ScreenRay`.
   - `Culling.h`, `DrawBatches.h`: culling, levels of detail, batching, back-to-front order.

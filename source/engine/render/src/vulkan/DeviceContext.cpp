@@ -395,6 +395,33 @@ void DeviceContext::DrawMeshTasks(VkCommandBuffer commandBuffer, uint32_t x, uin
 }
 
 
+std::uint64_t DeviceContext::LocalMemory() const
+{
+	VkPhysicalDeviceMemoryProperties memory{};
+	vkGetPhysicalDeviceMemoryProperties(m_physicalDevice, &memory);
+	std::uint64_t largest = 0;
+	for (const VkMemoryHeap &heap : std::span{memory.memoryHeaps}.first(memory.memoryHeapCount))
+		if ((heap.flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0)
+			largest = std::max<std::uint64_t>(largest, heap.size);
+	return largest;
+}
+
+
+std::uint64_t DeviceContext::LargestBuffer() const
+{
+	VkPhysicalDeviceMaintenance3Properties allocations{};
+	allocations.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_3_PROPERTIES;
+	VkPhysicalDeviceMaintenance4Properties buffers{};
+	buffers.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_PROPERTIES;
+	buffers.pNext = &allocations;
+	VkPhysicalDeviceProperties2 properties{};
+	properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+	properties.pNext = &buffers;
+	vkGetPhysicalDeviceProperties2(m_physicalDevice, &properties);
+	return std::min(buffers.maxBufferSize, allocations.maxMemoryAllocationSize);
+}
+
+
 SwapChainSupportDetails DeviceContext::QuerySwapChainSupport(VkPhysicalDevice device)
 {
 	SwapChainSupportDetails details;

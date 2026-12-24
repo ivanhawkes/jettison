@@ -89,38 +89,9 @@ bool Lists(std::span<const VkExtensionProperties> extensions, std::string_view n
 DeviceCapabilities ReadCapabilities(VkPhysicalDevice device);
 
 
-// Whether a path runs, and when it does not, why: what the device lacks, or that the player turned
-// it off.
-struct PathState
+// The paths, and what only the backend reads of the choice.
+struct DevicePaths : RenderPaths
 {
-	bool enabled{false};
-	std::string why;
-};
-
-
-struct DevicePaths
-{
-	// Mesh and task shaders drawing clusters of triangles; the indexed path without.
-	PathState meshlets;
-
-	// Ray queries over acceleration structures; the screen-space and cascaded effects without.
-	PathState rayTracing;
-
-	// The sun's and the local lights' shadows by rays, on the ray tracing path; the cascades and none
-	// without.
-	PathState rayShadows;
-
-	// Ambient occlusion by rays, on the ray tracing path; from the screen's depth without.
-	PathState rayOcclusion;
-
-	// What smooth surfaces mirror by rays, on the ray-traced shadows' path, whose programs trace it;
-	// the environment's cube without.
-	PathState rayReflections;
-
-	// Cluster acceleration structures, built on the ray tracing path's structures; plain
-	// bottom-level structures without.
-	PathState megaGeometry;
-
 	// The game UI's clip mask's stencil, and why it is not the first the device could have, if it is
 	// not.
 	VkFormat uiStencil{VK_FORMAT_S8_UINT};

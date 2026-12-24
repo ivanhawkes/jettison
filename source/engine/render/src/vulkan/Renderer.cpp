@@ -384,6 +384,25 @@ void Renderer::ReadSlot(std::uint32_t slot)
 }
 
 
+void Renderer::SetTextureBudget(std::uint64_t bytes)
+{
+	m_textureBudget = bytes;
+	if (m_pMaterials)
+		m_pMaterials->SetTextureBudget(bytes);
+}
+
+
+void Renderer::SetPaths(const RenderPaths &wanted)
+{
+	const RenderPaths &made = m_pDeviceContext->Paths();
+	for (PathState RenderPaths::*const path :
+	     {&RenderPaths::rayTracing, &RenderPaths::rayShadows, &RenderPaths::rayOcclusion,
+	      &RenderPaths::rayReflections})
+		if ((made.*path).enabled)
+			m_paths.*path = wanted.*path;
+}
+
+
 std::uint32_t Renderer::DrawPushBytes() const
 {
 	return m_meshlets ? sizeof(MeshletPushConstants) : sizeof(DrawPushConstants);
@@ -431,6 +450,7 @@ void Renderer::CreateLayouts()
 	m_rayShadows = m_pDeviceContext->Paths().rayShadows.enabled;
 	m_rayOcclusion = m_pDeviceContext->Paths().rayOcclusion.enabled;
 	m_rayReflections = m_pDeviceContext->Paths().rayReflections.enabled;
+	m_paths = m_pDeviceContext->Paths();
 	const std::array<VkDescriptorSetLayoutBinding, 24> frameBindings{{
 	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
@@ -3012,7 +3032,7 @@ void Renderer::WriteLights(
 		                        std::ranges::none_of(
 		                            m_occluders, [&](const HorizonOccluder &occluder)
 		                            { return Occludes(occluder, reach); });
-		const bool lightsMirrored = m_rayReflections && reachesTraced;
+		const bool lightsMirrored = m_paths.rayReflections.enabled && reachesTraced;
 		if (!lightsView && !lightsMirrored)
 			continue;
 
@@ -3276,10 +3296,11 @@ void Renderer::FitShadows(const entt::registry &sceneRegistry, const CameraView 
 
 void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws)
 {
-	const bool viewed = m_checkRays || m_debugView == DebugView::Rays;
+	const bool viewed = m_paths.rayTracing.enabled && (m_checkRays || m_debugView == DebugView::Rays);
 	const bool sun = m_frameShadows;
-	const bool shadows = m_rayShadows && (sun || m_frameLightsCast || m_rayReflections);
-	const bool occlusion = m_rayOcclusion && m_ambientOcclusion;
+	const bool reflections = m_paths.rayReflections.enabled;
+	const bool shadows = m_paths.rayShadows.enabled && (sun || m_frameLightsCast || reflections);
+	const bool occlusion = m_paths.rayOcclusion.enabled && m_ambientOcclusion;
 	if (m_pRays && (viewed || shadows || occlusion))
 		m_pRays->Gather(draws, m_drawMaterials);
 
@@ -3289,7 +3310,7 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws)
 	// prepass's depth, which the cards are cut out of.
 	const Model *pCutOut = shadows || occlusion ? m_pRays->CutOut() : nullptr;
 	m_frameRayShadows = shadows && pCutOut == nullptr && m_debugView != DebugView::ShadowCascades;
-	m_frameRayReflections = m_frameRayShadows && m_rayReflections;
+	m_frameRayReflections = m_frameRayShadows && reflections;
 	m_frameRayOcclusion = occlusion && pCutOut == nullptr;
 	m_frameRays = m_pRays && (viewed || m_frameRayShadows || m_frameRayOcclusion);
 	if (m_frameRayShadows)
@@ -3312,27 +3333,31 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws)
 	if (m_rayShadows && sun)
 		report(
 		    m_sunShadowsBy, "sun's shadows",
-		    m_frameRayShadows    ? "by rays"
-		    : pCutOut != nullptr ? "by the cascades, " + cutOut
-		                         : "by the cascades, which their debug view shows");
+		    m_frameRayShadows             ? "by rays"
+		    : !m_paths.rayShadows.enabled ? "by the cascades: " + m_paths.rayShadows.why
+		    : pCutOut != nullptr          ? "by the cascades, " + cutOut
+		                                  : "by the cascades, which their debug view shows");
 	if (m_frameLightsCast)
 		report(
 		    m_lightShadowsBy, "local lights' shadows",
 		    m_frameRayShadows ? "by rays"
-		    : !m_rayShadows
-		        ? "none, though lights ask for them: " + m_pDeviceContext->Paths().rayShadows.why
+		    : !m_paths.rayShadows.enabled
+		        ? "none, though lights ask for them: " + m_paths.rayShadows.why
 		    : pCutOut != nullptr ? "none, " + cutOut
 		                         : "none, in the cascades' debug view");
 	if (m_rayReflections)
 		report(
 		    m_reflectionsBy, "reflections",
 		    m_frameRayReflections ? "by rays"
+		    : !reflections        ? "of the environment: " + m_paths.rayReflections.why
 		    : pCutOut != nullptr  ? "of the environment, " + cutOut
 		                          : "of the environment, in the cascades' debug view");
-	if (occlusion)
+	if (m_rayOcclusion && m_ambientOcclusion)
 		report(
 		    m_occlusionBy, "ambient occlusion",
-		    m_frameRayOcclusion ? "by rays" : "by the screen's depth, " + cutOut);
+		    m_frameRayOcclusion ? "by rays"
+		    : !occlusion        ? "by the screen's depth: " + m_paths.rayOcclusion.why
+		                        : "by the screen's depth, " + cutOut);
 }
 
 
@@ -3751,7 +3776,8 @@ bool Renderer::Present()
 	// Out of date is not one answer either side of a submit. Render's acquire recreates and tries
 	// again with the frame slot untouched, because nothing was queued; the frame has been queued here,
 	// so the slot is spent whether or not the swapchain survives the present, and it moves.
-	const bool outOfDate = result == VK_ERROR_OUT_OF_DATE_KHR || m_pWindow->HasBeenResized();
+	const bool outOfDate =
+	    result == VK_ERROR_OUT_OF_DATE_KHR || m_pWindow->HasBeenResized() || m_pSwapchain->IsStale();
 	if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR && result != VK_ERROR_OUT_OF_DATE_KHR)
 		throw std::runtime_error("failed to present swap chain image");
 

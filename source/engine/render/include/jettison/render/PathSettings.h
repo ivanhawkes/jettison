@@ -35,4 +35,47 @@ struct PathSettings
 	// device would not choose; empty for the first the device has. Init fails for one it lacks.
 	std::string uiStencil{};
 };
+
+// What keeps a path off: the player, or a CPU device where nothing asks for it; what the device lacks;
+// or that the path it is drawn on is off.
+enum class PathOff
+{
+	None,
+	Switched,
+	Device,
+	RayTracing,
+	RayShadows
+};
+
+// Whether a path runs, and when it does not, why, in the log's words and as a reason a screen can word.
+struct PathState
+{
+	bool enabled{false};
+	std::string why;
+	PathOff off{PathOff::None};
+};
+
+struct RenderPaths
+{
+	// Mesh and task shaders drawing clusters of triangles; the indexed path without.
+	PathState meshlets;
+
+	// Ray queries over acceleration structures; the screen-space and cascaded effects without.
+	PathState rayTracing;
+
+	// The sun's and the local lights' shadows by rays, on the ray tracing path; the cascades and none
+	// without.
+	PathState rayShadows;
+
+	// Ambient occlusion by rays, on the ray tracing path; from the screen's depth without.
+	PathState rayOcclusion;
+
+	// What smooth surfaces mirror by rays, on the ray-traced shadows' path, whose programs trace it;
+	// the environment's cube without.
+	PathState rayReflections;
+
+	// Cluster acceleration structures, built on the ray tracing path's structures; plain
+	// bottom-level structures without.
+	PathState megaGeometry;
+};
 } // namespace Jettison::Render

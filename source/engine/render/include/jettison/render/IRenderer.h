@@ -16,6 +16,7 @@
 #include <vector>
 
 #include <jettison/render/Clusters.h>
+#include <jettison/render/DisplayState.h>
 #include <jettison/render/FrameStats.h>
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/PathSettings.h>
@@ -172,6 +173,13 @@ struct RendererOptions
 	// null platform): a run on a GPU that cannot present where it runs, as no NVIDIA card can under
 	// Xvfb. The screenshot reads the image as it would the swapchain's.
 	bool offscreen{false};
+
+	// How frames are presented; without a word, mailbox where the surface has it, and vsync where not,
+	// as for a mode asked for that it lacks (docs/rendering.md, "Presenting").
+	std::optional<Vsync> vsync;
+
+	// Opened over the whole of the primary monitor, at its size, from the first frame.
+	bool fullscreen{false};
 };
 
 // The renderer as the rest of the engine sees it (docs/rendering.md): the window it draws into, the
@@ -311,6 +319,29 @@ class IRenderer
 	virtual void SetFadeInSeconds(float seconds) = 0;
 
 	virtual float GetFadeInSeconds() const = 0;
+
+	// The paths Init would choose on this device for these settings, and why not the others.
+	virtual RenderPaths PathsFor(const PathSettings &settings) const = 0;
+
+	// The paths that draw now: Init's, less what SetPaths has turned off since.
+	virtual RenderPaths Paths() const = 0;
+
+	// Turns the ray-traced paths Init chose off and on again, from the next frame. A path it did not
+	// choose has no programs, and stays off; the others are Init's until the next start.
+	virtual void SetPaths(const PathSettings &settings) = 0;
+
+	// RendererOptions::textureBudget, from the next frame.
+	virtual void SetTextureBudget(std::uint64_t bytes) = 0;
+
+	// How frames are presented from the next on: the swapchain is made again once this frame is
+	// presented. A mode the surface lacks is presented with vsync, which GetDisplayState says.
+	virtual void SetVsync(Vsync vsync) = 0;
+
+	// The window over the whole of the monitor it is on, at the size the monitor is at, or back where
+	// and as large as it was. Does nothing with no monitor.
+	virtual void SetFullscreen(bool fullscreen) = 0;
+
+	virtual DisplayState GetDisplayState() const = 0;
 
 	// The last frame's counts, and the GPU's time in each declared pass.
 	virtual const FrameStats &GetFrameStats() const = 0;

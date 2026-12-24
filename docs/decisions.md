@@ -1435,6 +1435,18 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 
 ## The app shell and tools
 
+- **A game's screen is given the display settings as a list, with every rule the shell's** (2026-12-25,
+  J127). `Shell::DisplaySettings` says each one's value, choices, why not the others and whether it
+  takes a restart, as text and string keys, so a screen loops over it and a new setting reaches every game.
+  Rejected: a getter and a setter each, which leaves every screen the rules of what depends on what.
+  [Display settings](app-shell.md#display-settings)
+- **A ray-traced path changes without a restart only if the run started with it** (2026-12-25, J127). Its
+  programs and structures are then there, and the frame already chooses what it traces. Rejected: making
+  every path's on every device, which costs start-up and memory for what is off; and building the
+  renderer again. [Presenting](rendering.md#presenting)
+- **The frame limit is one sleep to a deadline, with no spin** (2026-12-25, J127). A spin's last fraction of
+  a millisecond costs a core, and the lateness of a sleep does not add up, since each frame is due from the
+  one before's due time. [Display settings](app-shell.md#display-settings)
 - **The engine's shell is generic; gameplay is the game's** (2026-11-18, the user's). The shell
   (`app`) gives what any game needs: the window, renderer, game UI and console, saves, mods and
   settings, input, the developer views, and a camera and controlled-entity seam a game drives.

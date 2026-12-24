@@ -10,18 +10,29 @@
 			border-width: 1dp;
 			border-radius: 6dp;
 		}
-		button { margin-right: 8dp; }
+		button { margin-left: 0; margin-right: 8dp; }
+		.setting { display: flex; align-items: center; margin-top: 8dp; }
+		.setting .name { flex: 0 0 280dp; }
+		.setting .note { margin-left: 8dp; }
 	</style>
 </head>
-<!-- The player's palette, as a game's settings screen offers it (App::Shell::SetPalette): the ground
-     game's "settings" data model, the palette it is in disabled. The names are Catppuccin's own, so
-     the screen has no text to translate. -->
+<!-- The player's palette and display settings, as a game's settings screen offers them
+     (App::Shell::SetPalette, SetDisplaySetting): the ground game's "settings" data model, the choice in
+     use marked and one this run cannot have disabled, with why beside it. The palettes' names are
+     Catppuccin's own, and the display's words the engine's (strings/<language>/display.yaml). -->
 <body data-model="settings">
 	<div id="window" class="panel">
-		<button id="mocha" data-class-disabled="palette == 'mocha'" data-event-click="choose('mocha')">Mocha</button>
-		<button id="macchiato" data-class-disabled="palette == 'macchiato'" data-event-click="choose('macchiato')">Macchiato</button>
-		<button id="frappe" data-class-disabled="palette == 'frappe'" data-event-click="choose('frappe')">Frappé</button>
-		<button id="latte" data-class-disabled="palette == 'latte'" data-event-click="choose('latte')">Latte</button>
+		<button id="mocha" data-class-chosen="palette == 'mocha'" data-event-click="choose('mocha')">Mocha</button>
+		<button id="macchiato" data-class-chosen="palette == 'macchiato'" data-event-click="choose('macchiato')">Macchiato</button>
+		<button id="frappe" data-class-chosen="palette == 'frappe'" data-event-click="choose('frappe')">Frappé</button>
+		<button id="latte" data-class-chosen="palette == 'latte'" data-event-click="choose('latte')">Latte</button>
+		<div class="setting" data-for="setting : display">
+			<span class="name">{{setting.name}}</span>
+			<button data-for="choice : setting.choices" data-attr-id="setting.key + '-' + choice.value"
+			        data-class-chosen="choice.chosen" data-class-disabled="choice.refused"
+			        data-event-click="set(setting.key, choice.value)">{{choice.text}}</button>
+			<span class="note muted" data-attr-id="setting.key + '-note'">{{setting.note}}</span>
+		</div>
 	</div>
 </body>
 </rml>

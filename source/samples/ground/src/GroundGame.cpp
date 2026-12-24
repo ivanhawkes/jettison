@@ -4,6 +4,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <cmath>
+#include <format>
+#include <map>
 #include <stdexcept>
 
 #include <jettison/animation/Components.h>
@@ -15,6 +17,7 @@
 #include <jettison/ecs/Scheduler.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/PhysicsWorld.h>
+#include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/CameraRigs.h>
 #include <jettison/scene/Components.h>
@@ -23,6 +26,7 @@
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 #include <jettison/ui/DataModel.h>
+#include <jettison/ui/StringTable.h>
 #include <jettison/ui/UiSystem.h>
 
 #include "Ground.h"
@@ -85,6 +89,26 @@ void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegis
 void GroundWorld::CreateInitialState(Sim::SimWorld &world)
 {
 	MakeGround(world, App::kLocalPlayer);
+}
+
+
+GroundGame::GroundGame()
+{
+	static const bool registered = []
+	{
+		Reflect::RegisterType<ChoiceRow>("Ground.ChoiceRow")
+		    .Field<&ChoiceRow::value>("value")
+		    .Field<&ChoiceRow::text>("text")
+		    .Field<&ChoiceRow::chosen>("chosen")
+		    .Field<&ChoiceRow::refused>("refused");
+		Reflect::RegisterType<SettingRow>("Ground.SettingRow")
+		    .Field<&SettingRow::key>("key")
+		    .Field<&SettingRow::name>("name")
+		    .Field<&SettingRow::note>("note")
+		    .Field<&SettingRow::choices>("choices");
+		return true;
+	}();
+	(void)registered;
 }
 
 
@@ -164,7 +188,27 @@ void GroundGame::OpenUi(Ui::UiSystem &ui, App::Shell &shell)
 {
 	m_palette = shell.Palette();
 	Ui::DataModel &settings = ui.CreateDataModel("settings");
+	m_pUi = &ui;
+	m_pSettings = &settings;
 	settings.Bind("palette", &m_palette);
+	settings.Bind("display", &m_display);
+	settings.BindEvent(
+	    "set",
+	    [this, &shell](const Rml::VariantList &arguments)
+	    {
+		    try
+		    {
+			    shell.SetDisplaySetting(
+			        arguments.at(0).Get<std::string>(), arguments.at(1).Get<std::string>());
+		    }
+		    catch (const std::invalid_argument &error)
+		    {
+			    // A choice shown as refused, clicked all the same: the row says why.
+			    Core::Log(Core::Severity::Info, kGround, "{}", error.what());
+		    }
+		    ShowDisplay(shell);
+	    });
+	ShowDisplay(shell);
 	settings.BindEvent(
 	    "choose",
 	    [this, &settings, &shell](const Rml::VariantList &arguments)
@@ -173,6 +217,52 @@ void GroundGame::OpenUi(Ui::UiSystem &ui, App::Shell &shell)
 		    m_palette = shell.Palette();
 		    settings.Changed("palette");
 	    });
+}
+
+
+void GroundGame::UpdateUi(App::Shell &shell)
+{
+	if (m_pUi->Strings().Language() != m_displayLanguage)
+		ShowDisplay(shell);
+}
+
+
+void GroundGame::ShowDisplay(const App::Shell &shell)
+{
+	const Ui::StringTable &strings = m_pUi->Strings();
+	m_displayLanguage = strings.Language();
+	m_display.clear();
+	for (const App::DisplaySetting &setting : shell.DisplaySettings())
+	{
+		SettingRow &row = m_display.emplace_back();
+		row.key = setting.key;
+		row.name = strings.Text(setting.name);
+		std::string now = setting.current;
+
+		// The choices each reason keeps from this run, but the one said of the setting itself.
+		std::map<std::string, std::string> refused;
+		for (const App::DisplayChoice &choice : setting.choices)
+		{
+			const std::string text = strings.Format(choice.text, choice.value);
+			row.choices.push_back(
+			    {choice.value, text, choice.value == setting.value, !choice.why.empty()});
+			if (choice.value == setting.current)
+				now = text;
+			if (!choice.why.empty() && choice.why != setting.why)
+			{
+				std::string &texts = refused[choice.why];
+				texts += (texts.empty() ? "" : ", ") + text;
+			}
+		}
+		if (!setting.why.empty())
+			row.note = strings.Format("display.now", now, strings.Text(setting.why));
+		else if (setting.restart)
+			row.note = strings.Text("display.restart");
+		for (const auto &[why, texts] : refused)
+			row.note += (row.note.empty() ? "" : ". ") +
+			            strings.Format("display.refused", texts, strings.Text(why));
+	}
+	m_pSettings->Changed("display");
 }
 
 

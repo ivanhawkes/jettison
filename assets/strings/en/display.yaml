@@ -1,0 +1,38 @@
+# The display settings' words (app/DisplaySettings.h, docs/app-shell.md, "Display settings"): each
+# setting's name, its values, which take the value as {0}, and why a run is not in one. now is what the
+# run has in place of a value and why; refused, a value it cannot have and why; restart stands beside a
+# setting that changes at the next start.
+version: 1
+display:
+  setting:
+    fullscreen: "Fullscreen"
+    vsync: "Vertical sync"
+    frame_limit: "Frame limit"
+    ray_tracing: "Ray tracing"
+    ray_shadows: "Ray-traced shadows"
+    ray_occlusion: "Ray-traced ambient occlusion"
+    ray_reflections: "Ray-traced reflections"
+    meshlets: "Meshlet geometry"
+    geometry_budget: "Geometry memory"
+    texture_budget: "Texture memory"
+  value:
+    on: "On"
+    off: "Off"
+    vsync_on: "On"
+    vsync_mailbox: "Latest frame"
+    vsync_off: "Off"
+    no_limit: "None"
+    frames: "{0} fps"
+    mebibytes: "{0} MiB"
+  why:
+    device: "this graphics card cannot do it"
+    ray_tracing: "it needs ray tracing on"
+    ray_shadows: "it needs ray-traced shadows on"
+    surface: "the display does not offer it"
+    no_display: "this run has no display"
+    memory: "it is more than the graphics card has"
+    command_line: "the command line sets it for this run"
+    restart: "it takes a restart"
+  now: "Now {0}: {1}"
+  refused: "{0}: {1}"
+  restart: "Changes at the next start"

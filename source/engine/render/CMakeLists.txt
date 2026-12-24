@@ -22,6 +22,7 @@ jettison_add_module(render
 		include/jettison/render/Culling.h
 		include/jettison/render/DebugDraw.h
 		include/jettison/render/DepthPyramid.h
+		include/jettison/render/DisplayState.h
 		include/jettison/render/DrawBatches.h
 		include/jettison/render/FontFile.h
 		include/jettison/render/FrameData.h
@@ -137,6 +138,7 @@ jettison_add_module(render
 		tests/DeviceChoiceTests.cpp
 		tests/DeviceFixture.cpp
 		tests/DeviceFixture.h
+		tests/DisplayStateTests.cpp
 		tests/FontFacesTests.cpp
 		tests/GeometryBudgetTests.cpp
 		tests/GpuProfilerTests.cpp

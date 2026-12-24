@@ -1,4 +1,5 @@
 #include "Application.h"
+#include "Fixture.h"
 #include "RunLog.h"
 
 #include <doctest/doctest.h>
@@ -183,6 +184,17 @@ struct ApplicationProbe
 
 	static void SetRenderer(Application &shell, std::unique_ptr<Render::IRenderer> renderer)
 	{
+		shell.m_pRenderer = std::move(renderer);
+	}
+
+
+	// The renderer started with the shell's settings, as InitRenderer starts it.
+	static void StartRenderer(Application &shell, std::unique_ptr<QuietRenderer> renderer)
+	{
+		Render::RendererOptions options;
+		shell.m_display->Fill(options);
+		renderer->Start(options);
+		shell.m_display->Started(*renderer);
 		shell.m_pRenderer = std::move(renderer);
 	}
 
@@ -438,260 +450,6 @@ class BesideGame final : public App::Game
 	bool m_beside;
 };
 
-
-// A renderer that draws nothing and keeps the fade it was last given.
-class FadeRenderer final : public Render::IRenderer
-{
-  public:
-	void Init() override
-	{
-	}
-
-
-	void Finish() override
-	{
-		if (failsToFinish)
-			throw std::runtime_error{"the device was lost"};
-	}
-
-
-	GLFWwindow *GetGLFWWindow() const override
-	{
-		return nullptr;
-	}
-
-
-	void BeginUi() override
-	{
-	}
-
-
-	void EndUi() override
-	{
-	}
-
-
-	bool Render(
-	    const Scene::Scene & /*scene*/, const Render::DebugDraw & /*debug*/,
-	    const Render::Overlay & /*overlay*/, std::span<const Render::ScreenSource> /*screens*/,
-	    double /*seconds*/) override
-	{
-		return false;
-	}
-
-
-	void SetExposure(float /*exposure*/) override
-	{
-	}
-
-
-	void SetFade(const glm::vec3 & /*color*/, float amount) override
-	{
-		fade = amount;
-	}
-
-
-	bool PrefetchScene(const Scene::Scene & /*scene*/) override
-	{
-		return settled;
-	}
-
-
-	bool Streaming() const override
-	{
-		return false;
-	}
-
-
-	std::optional<std::uint32_t> DrawnLevel(entt::entity /*entity*/) const override
-	{
-		return drawnLevel;
-	}
-
-
-	std::size_t ReloadChangedPrograms() override
-	{
-		return 0;
-	}
-
-
-	void SetLetterbox(float /*share*/) override
-	{
-	}
-
-
-	void SetSequenceGrade(std::string_view /*lut*/, float /*strength*/, float /*weight*/) override
-	{
-	}
-
-
-	void SetDepthOfField(float /*focus*/, float /*fNumber*/, float /*amount*/) override
-	{
-	}
-
-
-	void SetDebugView(Render::DebugView /*view*/) override
-	{
-	}
-
-
-	Render::DebugView GetDebugView() const override
-	{
-		return Render::DebugView::Shaded;
-	}
-
-
-	void SetAmbientOcclusion(bool /*enabled*/) override
-	{
-	}
-
-
-	bool GetAmbientOcclusion() const override
-	{
-		return false;
-	}
-
-
-	void SetBloom(float /*strength*/) override
-	{
-	}
-
-
-	float GetBloom() const override
-	{
-		return 0.0f;
-	}
-
-
-	void SetLodThreshold(float /*pixels*/) override
-	{
-	}
-
-
-	float GetLodThreshold() const override
-	{
-		return 1.0f;
-	}
-
-
-	void SetOcclusionCulling(bool /*enabled*/) override
-	{
-	}
-
-
-	bool GetOcclusionCulling() const override
-	{
-		return true;
-	}
-
-
-	void SetFadeInSeconds(float /*seconds*/) override
-	{
-	}
-
-
-	float GetFadeInSeconds() const override
-	{
-		return 0.0f;
-	}
-
-
-	const Render::FrameStats &GetFrameStats() const override
-	{
-		return stats;
-	}
-
-
-	const std::vector<Render::PassTiming> &GetPassTimings() const override
-	{
-		return timings;
-	}
-
-
-	std::uint64_t GetMeasuredFrames() const override
-	{
-		return 0;
-	}
-
-
-	void ResetPassTimings() override
-	{
-	}
-
-
-	const Render::ClusterCheckTotals &GetClusterChecks() const override
-	{
-		return checks;
-	}
-
-
-	const Render::MeshletCheckTotals &GetMeshletChecks() const override
-	{
-		return meshletChecks;
-	}
-
-
-	const Render::RayCheckTotals &GetRayChecks() const override
-	{
-		return rayChecks;
-	}
-
-
-	void RequestScreenshot(const std::filesystem::path & /*path*/) override
-	{
-	}
-
-
-	bool ScreenshotRequested() const override
-	{
-		return false;
-	}
-
-
-	std::size_t ScreenshotsFailed() const override
-	{
-		return screenshotsFailed;
-	}
-
-
-	const std::string &DeviceName() const override
-	{
-		return device;
-	}
-
-
-	std::uint32_t FrameWidth() const override
-	{
-		return 640;
-	}
-
-
-	std::uint32_t FrameHeight() const override
-	{
-		return 480;
-	}
-
-
-	std::vector<Scene::ScreenHandle> SeenScreens() const override
-	{
-		return {};
-	}
-
-	float fade{-1.0f};
-	// What PrefetchScene answers: whether the scene's models are in.
-	bool settled{true};
-
-	// What DrawnLevel gives every entity.
-	std::optional<std::uint32_t> drawnLevel;
-	Render::FrameStats stats;
-	std::vector<Render::PassTiming> timings;
-	Render::ClusterCheckTotals checks;
-	Render::MeshletCheckTotals meshletChecks;
-	Render::RayCheckTotals rayChecks;
-	std::string device;
-	std::size_t screenshotsFailed{0};
-	bool failsToFinish{false};
-};
 
 struct VehicleEvent
 {
@@ -950,7 +708,7 @@ TEST_CASE("Game: a scripted run fails on a save or load refused, and on a screen
 		App::ApplicationProbe::RunLine(shell, "save kept");
 		App::ApplicationProbe::RunLine(shell, "load kept");
 
-		auto owned = std::make_unique<FadeRenderer>();
+		auto owned = std::make_unique<App::QuietRenderer>();
 		owned->screenshotsFailed = 1;
 		App::ApplicationProbe::SetRenderer(shell, std::move(owned));
 		App::ApplicationProbe::FinishRun(shell);
@@ -974,7 +732,7 @@ TEST_CASE("Game: a run that ends before its own screenshot, or whose renderer ca
 		arguments.screenshotPath = user / "never.png";
 		App::Application shell{std::move(arguments), "Unshot"};
 		App::ApplicationProbe::Start(shell);
-		App::ApplicationProbe::SetRenderer(shell, std::make_unique<FadeRenderer>());
+		App::ApplicationProbe::SetRenderer(shell, std::make_unique<App::QuietRenderer>());
 		App::ApplicationProbe::FinishRun(shell);
 		App::ApplicationProbe::Shutdown(shell);
 		CHECK_THROWS_WITH_AS(
@@ -984,7 +742,7 @@ TEST_CASE("Game: a run that ends before its own screenshot, or whose renderer ca
 	{
 		App::Application shell{WindowlessArguments(user), "Lost"};
 		App::ApplicationProbe::Start(shell);
-		auto owned = std::make_unique<FadeRenderer>();
+		auto owned = std::make_unique<App::QuietRenderer>();
 		owned->failsToFinish = true;
 		App::ApplicationProbe::SetRenderer(shell, std::move(owned));
 		CHECK_THROWS_WITH_AS(
@@ -1088,7 +846,7 @@ std::string LanguageOf(App::AppArguments arguments)
 {
 	App::Application shell{std::move(arguments), "Language"};
 	App::ApplicationProbe::Start(shell);
-	App::ApplicationProbe::OpenUi(shell, std::make_unique<FadeRenderer>());
+	App::ApplicationProbe::OpenUi(shell, std::make_unique<App::QuietRenderer>());
 	return App::ApplicationProbe::Language(shell);
 }
 } // namespace
@@ -1202,6 +960,47 @@ TEST_CASE(
 	}
 	CHECK(Core::ReadTextFile(root / "taken" / "config" / "settings.yaml") == "ui: old-setting\n");
 	std::filesystem::remove_all(root, error);
+}
+
+
+TEST_CASE("Game: a display setting a game's screen sets is the run's, and kept for later starts")
+{
+	const Test::Scratch scratch{"game-display-tests"};
+	const std::filesystem::path file = scratch.Path("player/config/settings.yaml");
+	{
+		App::Application shell{WindowlessArguments(scratch.Path("player")), "Display"};
+		App::ApplicationProbe::Start(shell);
+		App::Shell &game = App::ApplicationProbe::AsShell(shell);
+
+		// None before there is a renderer to have them.
+		CHECK(game.DisplaySettings().empty());
+		CHECK_THROWS_AS(game.SetDisplaySetting(App::kVsyncKey, "off"), std::invalid_argument);
+		App::ApplicationProbe::StartRenderer(shell, std::make_unique<App::QuietRenderer>());
+		game.SetDisplaySetting(App::kVsyncKey, "off");
+		App::ApplicationProbe::RunLine(shell, "setting render.frameLimit 60");
+		App::ApplicationProbe::RunLine(shell, "setting");
+		CHECK_THROWS_AS(
+		    App::ApplicationProbe::RunLine(shell, "setting render.vsync fast"), std::runtime_error);
+		CHECK_THROWS_AS(
+		    App::ApplicationProbe::RunLine(shell, "setting render.colour"), std::runtime_error);
+	}
+	const std::string written = Core::ReadTextFile(file);
+	CHECK(written.find("vsync: ") != std::string::npos);
+	CHECK(written.find("frameLimit: 60") != std::string::npos);
+	CHECK(written.find("fast") == std::string::npos);
+	{
+		App::Application shell{WindowlessArguments(scratch.Path("player")), "Display"};
+		App::ApplicationProbe::Start(shell);
+		App::ApplicationProbe::StartRenderer(shell, std::make_unique<App::QuietRenderer>());
+		for (const App::DisplaySetting &setting :
+		     App::ApplicationProbe::AsShell(shell).DisplaySettings())
+		{
+			if (setting.key == App::kVsyncKey)
+				CHECK(setting.current == "off");
+			if (setting.key == App::kFrameLimitKey)
+				CHECK(setting.current == "60");
+		}
+	}
 }
 
 
@@ -1395,8 +1194,8 @@ TEST_CASE("Game: the game's fade is back once a sequence's is over, and both giv
 	{
 		App::Application shell{WindowlessArguments(user), "Fades"};
 		App::ApplicationProbe::Start(shell);
-		auto owned = std::make_unique<FadeRenderer>();
-		FadeRenderer &renderer = *owned;
+		auto owned = std::make_unique<App::QuietRenderer>();
+		App::QuietRenderer &renderer = *owned;
 		App::ApplicationProbe::SetRenderer(shell, std::move(owned));
 		entt::registry &scene = App::ApplicationProbe::SceneOf(shell).Registry();
 		const auto shown = [&shell, &renderer]
@@ -1452,7 +1251,7 @@ TEST_CASE("Game: a scene's console displays go with it, their places free for th
 		arguments.scenePath = std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "scene/screens.yaml";
 		App::Application shell{std::move(arguments), "Displays"};
 		App::ApplicationProbe::Start(shell);
-		App::ApplicationProbe::OpenUi(shell, std::make_unique<FadeRenderer>());
+		App::ApplicationProbe::OpenUi(shell, std::make_unique<App::QuietRenderer>());
 
 		// A screen of the game's own, which a reload leaves to it.
 		Ui::UiSystem &ui = App::ApplicationProbe::UiOf(shell);
@@ -1485,8 +1284,8 @@ TEST_CASE(
 		arguments.frameStep = frameStep;
 		App::Application shell{arguments, "Hold"};
 		App::ApplicationProbe::Start(shell);
-		auto owned = std::make_unique<FadeRenderer>();
-		FadeRenderer &renderer = *owned;
+		auto owned = std::make_unique<App::QuietRenderer>();
+		App::QuietRenderer &renderer = *owned;
 		renderer.settled = false;
 		App::ApplicationProbe::SetRenderer(shell, std::move(owned));
 
@@ -1523,8 +1322,8 @@ TEST_CASE("Game: a character's control rigs take the level the renderer last dre
 	{
 		App::Application shell{WindowlessArguments(user), "Levels"};
 		App::ApplicationProbe::Start(shell);
-		auto owned = std::make_unique<FadeRenderer>();
-		FadeRenderer &renderer = *owned;
+		auto owned = std::make_unique<App::QuietRenderer>();
+		App::QuietRenderer &renderer = *owned;
 		App::ApplicationProbe::SetRenderer(shell, std::move(owned));
 		entt::registry &scene = App::ApplicationProbe::SceneOf(shell).Registry();
 		const entt::entity character = scene.create();
@@ -1750,7 +1549,7 @@ TEST_CASE("Game: a step that fails beside the last frame fails the run")
 		App::Application shell{
 		    WindowlessArguments(user), "Beside", &game, std::make_unique<FailingWorld>()};
 		App::ApplicationProbe::Start(shell);
-		App::ApplicationProbe::SetRenderer(shell, std::make_unique<FadeRenderer>());
+		App::ApplicationProbe::SetRenderer(shell, std::make_unique<App::QuietRenderer>());
 		for (int frame = 0; frame < 3; ++frame)
 			App::ApplicationProbe::SimulationFrame(shell, 1.0 / 60.0);
 		CHECK_THROWS_WITH_AS(

@@ -4,6 +4,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <jettison/app/Game.h>
 #include <jettison/host/Session.h>
@@ -15,6 +16,10 @@
 namespace Jettison::Sim
 {
 struct Snapshot;
+}
+namespace Jettison::Ui
+{
+class DataModel;
 }
 
 namespace Jettison::Sample
@@ -32,6 +37,24 @@ class GroundWorld final : public Host::Game
 	void CreateInitialState(Sim::SimWorld &world) override;
 };
 
+// A display setting (App::DisplaySetting) as the settings screen shows it, in the player's language:
+// its choices, the one in use marked and one this run cannot have refused, and a note of why, or of
+// what the run has until a restart. Registered with Reflect, for the data model to read.
+struct ChoiceRow
+{
+	std::string value;
+	std::string text;
+	bool chosen{false};
+	bool refused{false};
+};
+struct SettingRow
+{
+	std::string key;
+	std::string name;
+	std::string note;
+	std::vector<ChoiceRow> choices;
+};
+
 // The ground sample's presentation (docs/sample-game.md): a game of no space composed into the shell,
 // which links no space module, over its world (GroundWorld). The rover driven by the player's keys
 // through the flight model, and a camera of the game's behind it; the walker on its stroll, drawn by
@@ -39,6 +62,8 @@ class GroundWorld final : public Host::Game
 class GroundGame final : public App::Game
 {
   public:
+	GroundGame();
+
 	// The drive keys (RoverInput).
 	void Register(App::Shell &shell) override;
 
@@ -60,9 +85,12 @@ class GroundGame final : public App::Game
 	void ReadSave(const Sim::SaveGame &save, App::Shell &shell) override;
 
 	// The settings screen's data model, "settings" (ui/settings.rml, shown by the console's document):
-	// the player's palette, which a button sets as a game's own settings screen does
-	// (App::Shell::SetPalette).
+	// the player's palette and display settings, which a button sets as a game's own settings screen
+	// does (App::Shell::SetPalette, SetDisplaySetting).
 	void OpenUi(Ui::UiSystem &ui, App::Shell &shell) override;
+
+	// The display settings worded again where the language has changed.
+	void UpdateUi(App::Shell &shell) override;
 
 	// The keys, as the rover's controls when they change, and the walker's stroll (StrollAt) at the
 	// snapshot's time, as its controls when they change: the game's own rule, sent by no one in
@@ -96,6 +124,8 @@ class GroundGame final : public App::Game
 
 	void PlaceCamera(entt::registry &scene, App::Shell &shell, double deltaTime);
 
+	void ShowDisplay(const App::Shell &shell);
+
 	std::optional<RoverInput> m_input;
 	entt::entity m_rover{entt::null};
 	entt::entity m_roverProxy{entt::null};
@@ -113,6 +143,12 @@ class GroundGame final : public App::Game
 
 	// The palette's name, as the settings screen shows it.
 	std::string m_palette;
+
+	// The display settings, as the screen shows them, in the language they were worded in.
+	std::vector<SettingRow> m_display;
+	std::string m_displayLanguage;
+	const Ui::UiSystem *m_pUi{nullptr};
+	Ui::DataModel *m_pSettings{nullptr};
 
 	// What the render test drives with, over the keys: none until its piloting stage.
 	std::optional<Physics::FlightControls> m_smokeControls;

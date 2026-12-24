@@ -6,9 +6,12 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include <jettison/app/DisplaySettings.h>
 #include <jettison/sim/Controller.h>
 
 namespace Jettison::Audio
@@ -202,6 +205,25 @@ class Shell
 	virtual void SetPalette(std::string_view name) = 0;
 
 	virtual std::string_view Palette() const = 0;
+
+	// The player's display settings as they stand (docs/app-shell.md, "Display settings"): each one's
+	// value, those this run can have and why not the others, and whether a change takes a restart,
+	// for a game's screen to list as they come. None in a shell with no renderer, as a test's.
+	virtual std::vector<DisplaySetting> DisplaySettings() const
+	{
+		return {};
+	}
+
+	// Sets one, by its key and one of its choices' values or a number between its least and most, and
+	// keeps it in the settings for the starts after; what does not take a restart is so from the next
+	// frame. Settings that cannot keep it are logged, and the run is in it all the same. Throws
+	// std::invalid_argument, saying why, for a key or a value that is none, or that this run cannot
+	// have, and changes nothing. Setting several, ray tracing goes before what is drawn on it, and
+	// shadows before reflections.
+	virtual void SetDisplaySetting(std::string_view key, std::string_view /*value*/)
+	{
+		throw std::invalid_argument{"this shell has no display setting " + std::string{key}};
+	}
 
 	// The player's settings file (Game::UserDirectoryName), read once Game::Register and AddCommands
 	// have returned: the bindings under input., the shell's own, and whatever a game keeps under a

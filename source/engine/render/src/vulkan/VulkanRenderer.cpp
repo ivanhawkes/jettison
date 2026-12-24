@@ -1,5 +1,6 @@
 #include <jettison/render/IRenderer.h>
 
+#include <GLFW/glfw3.h>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_vulkan.h>
@@ -54,7 +55,8 @@ class VulkanRenderer final : public IRenderer
 	void Init() override
 	{
 		m_pWindow = std::make_shared<Window>();
-		m_pWindow->Init(m_options.offscreen, m_options.windowWidth, m_options.windowHeight);
+		m_pWindow->Init(
+		    m_options.offscreen, m_options.windowWidth, m_options.windowHeight, m_options.fullscreen);
 
 		m_pDeviceContext = std::make_shared<DeviceContext>(m_pWindow);
 		m_pDeviceContext->SetRequestedDevice(m_options.gpu);
@@ -63,6 +65,7 @@ class VulkanRenderer final : public IRenderer
 		if (m_options.requireDebugMessenger && !m_pDeviceContext->DebugUtilsActive())
 			throw std::runtime_error("Vulkan debug messenger is required for the smoke test");
 		m_pSwapchain = std::make_shared<Swapchain>(m_pDeviceContext);
+		m_pSwapchain->SetVsync(m_options.vsync);
 		m_pSwapchain->Init();
 
 		m_pRenderer = std::make_unique<Renderer>(
@@ -75,8 +78,8 @@ class VulkanRenderer final : public IRenderer
 		m_pRenderer->SetBloom(m_options.bloom);
 		m_pRenderer->SetDrawEveryFrame(m_options.drawEveryFrame);
 		m_pRenderer->SetMeshletPoolSlots(m_options.meshletPoolSlots);
-		m_pRenderer->SetGeometryBudget(m_options.geometryBudget);
-		m_pRenderer->SetTextureBudget(m_options.textureBudget);
+		m_pRenderer->SetGeometryBudget(WithinMemory(m_options.geometryBudget));
+		m_pRenderer->SetTextureBudget(WithinMemory(m_options.textureBudget));
 		m_pRenderer->Init();
 
 		m_pImGuiRenderer = std::make_unique<ImGuiRenderer>(m_pDeviceContext, m_assets);
@@ -259,6 +262,55 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	RenderPaths PathsFor(const PathSettings &settings) const override
+	{
+		return ChoosePaths(m_pDeviceContext->Capabilities(), settings);
+	}
+
+
+	RenderPaths Paths() const override
+	{
+		return m_pRenderer->Paths();
+	}
+
+
+	void SetPaths(const PathSettings &settings) override
+	{
+		m_pRenderer->SetPaths(PathsFor(settings));
+	}
+
+
+	void SetTextureBudget(std::uint64_t bytes) override
+	{
+		m_pRenderer->SetTextureBudget(WithinMemory(bytes));
+	}
+
+
+	void SetVsync(Vsync vsync) override
+	{
+		m_pSwapchain->SetVsync(vsync);
+	}
+
+
+	void SetFullscreen(bool fullscreen) override
+	{
+		m_pWindow->SetFullscreen(fullscreen);
+	}
+
+
+	DisplayState GetDisplayState() const override
+	{
+		return {
+		    .vsync = m_pSwapchain->GetVsync(),
+		    .vsyncOffered = m_pSwapchain->OfferedVsync(),
+		    .fullscreen = m_pWindow->IsFullscreen(),
+		    .canFullscreen = !m_pWindow->IsOffscreen() && glfwGetPrimaryMonitor() != nullptr,
+		    .deviceMemory = m_pDeviceContext->LocalMemory(),
+		    .geometryBudget = m_pRenderer->GeometryBudget(),
+		    .textureBudget = m_pRenderer->TextureBudget()};
+	}
+
+
 	const FrameStats &GetFrameStats() const override
 	{
 		return m_pRenderer->GetFrameStats();
@@ -337,6 +389,13 @@ class VulkanRenderer final : public IRenderer
 	}
 
   private:
+	// A budget asked for, no more than the device has; 0, for the default, stays.
+	std::uint64_t WithinMemory(std::uint64_t budget) const
+	{
+		return std::min(budget, m_pDeviceContext->LocalMemory());
+	}
+
+
 	const Vfs::FileSystem &m_assets;
 	Resource::ResourceManager &m_resources;
 	Jobs::WorkerPool &m_workers;

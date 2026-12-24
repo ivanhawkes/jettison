@@ -225,22 +225,6 @@ std::optional<DevTools::Palette> PaletteNamed(std::string_view name)
 	return std::nullopt;
 }
 
-// The optional render paths the player turns off with false (Render::PathSettings), in the
-// settings.
-constexpr std::string_view kMeshletsKey = "render.meshlets";
-constexpr std::string_view kRayTracingKey = "render.rayTracing";
-constexpr std::string_view kRayShadowsKey = "render.rayShadows";
-constexpr std::string_view kRayOcclusionKey = "render.rayOcclusion";
-constexpr std::string_view kRayReflectionsKey = "render.rayReflections";
-constexpr std::string_view kMegaGeometryKey = "render.megaGeometry";
-
-// The geometry budget in MiB (RendererOptions::geometryBudget), in the settings.
-constexpr std::string_view kGeometryBudgetKey = "render.geometryBudget";
-
-// The texture budget in MiB (RendererOptions::textureBudget), in the settings.
-constexpr std::string_view kTextureBudgetKey = "render.textureBudget";
-
-
 // A bus's volume in the settings: audio.master, audio.music, ...
 std::string VolumeKey(Audio::Bus bus)
 {
@@ -540,6 +524,12 @@ Application::Application(
 		    }
 		    console.Print(std::format("{} {:.2f}", Audio::BusName(*bus), m_pAudio->BusVolume(*bus)));
 	    });
+	m_console.RegisterCommand(
+	    "setting",
+	    "Sets one of the player's display settings and keeps it, or says what they are and what this "
+	    "run can have: setting [key] [value], as render.vsync off",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    { SayDisplaySetting(console, arguments); });
 	m_console.RegisterCommand(
 	    "music", "Starts or stops the music: music [on|off]",
 	    [this](Console::Console &, std::span<const std::string> arguments)
@@ -1295,6 +1285,7 @@ void Application::InitUser()
 	Core::CreateDirectoriesDurably(m_userPaths.config, std::filesystem::perms::owner_all);
 	m_settings.emplace(m_userPaths.config / "settings.yaml");
 	m_settings->Load(m_input);
+	m_display.emplace(m_arguments, m_settings->Values());
 	m_glfwInput.SetJoysticks(&m_settings->Joysticks());
 
 	// Nor does a test's run read the gamepad or the joysticks of the machine it is on.
@@ -1394,35 +1385,9 @@ void Application::InitRenderer()
 	options.bloom = m_arguments.bloom;
 	options.gpu = m_arguments.gpu;
 
-	// A flag turns a path off for the run; the setting, for every run.
-	const auto allowed = [this](bool flagged, std::string_view key)
-	{ return !flagged && m_settings->Values().GetBool(key).value_or(true); };
-	options.paths.meshlets = allowed(m_arguments.noMeshlets, kMeshletsKey);
-	options.paths.rayTracing = allowed(m_arguments.noRayTracing, kRayTracingKey);
-	const auto asked = [this](const std::optional<bool> &flagged, std::string_view key)
-	{ return flagged ? flagged : m_settings->Values().GetBool(key); };
-	options.paths.rayShadows = asked(m_arguments.rayShadows, kRayShadowsKey);
-	options.paths.rayOcclusion = asked(m_arguments.rayOcclusion, kRayOcclusionKey);
-	options.paths.rayReflections = asked(m_arguments.rayReflections, kRayReflectionsKey);
-	options.paths.megaGeometry = allowed(m_arguments.noMegaGeometry, kMegaGeometryKey);
-	options.paths.uiStencil = m_arguments.uiStencil;
+	m_display->Fill(options);
 	options.drawEveryFrame = m_arguments.frameStep > 0.0;
 	options.meshletPoolSlots = m_arguments.meshletPoolSlots;
-
-	// MiB, more than none and less than 4 TiB; anything else in the settings is the renderer's default.
-	const auto budget = [this](double flagged, std::string_view key) -> std::uint64_t
-	{
-		const double mebibytes =
-		    flagged > 0.0 ? flagged : m_settings->Values().GetNumber(key).value_or(0.0);
-		// Written so NaN is out of range too.
-		const bool inRange = mebibytes > 0.0 && mebibytes < kMaxBudgetMiB;
-		if (!inRange)
-			return 0;
-		return std::max<std::uint64_t>(
-		    static_cast<std::uint64_t>(mebibytes * static_cast<double>(Core::kMebibyte)), 1);
-	};
-	options.geometryBudget = budget(m_arguments.geometryBudgetMiB, kGeometryBudgetKey);
-	options.textureBudget = budget(m_arguments.textureBudgetMiB, kTextureBudgetKey);
 	options.offscreen = m_arguments.offscreen;
 	if (m_arguments.smokeTest)
 	{
@@ -1436,6 +1401,7 @@ void Application::InitRenderer()
 	}
 	m_pRenderer = Render::CreateRenderer(m_assets, *m_pResources, *m_pWorkers, std::move(options));
 	m_pRenderer->Init();
+	m_display->Started(*m_pRenderer);
 	m_devTools.console.monoFace = m_pRenderer->ConsoleFace();
 	BeginPrefetch();
 }
@@ -1810,6 +1776,15 @@ void Application::Tick()
 	const bool loading = m_pResources->Loading() != 0 || m_pRenderer->Streaming();
 	if (loading && m_arguments.offscreen && m_benchmarkFrame < kBenchmarkWarmUp)
 		std::this_thread::sleep_for(kOffscreenLoadingPause);
+
+	// Waited for before the frame reads its clocks and the player's input, so the fixed steps make up
+	// for the wait as for any frame's time, and what the frame shows is as new as it can be. Where
+	// vsync waits too, the slower of the two sets the pace.
+	{
+		ZoneScopedN("frame.limit");
+		std::this_thread::sleep_until(
+		    m_pacer.Due(FramePacer::Clock::now(), m_display ? m_display->FrameLimit() : 0.0));
+	}
 	RunDueCommands();
 	double deltaTime = 0.0;
 	if (m_arguments.frameStep > 0.0)
@@ -3317,18 +3292,67 @@ void Application::SetPalette(std::string_view name)
 		throw std::invalid_argument{
 		    std::format("'{}' is no palette: latte, frappe, macchiato or mocha", name)};
 	m_theme.palette = *palette;
+	Keep(kPaletteKey, std::string{name});
+}
+
+
+void Application::Keep(std::string_view key, std::string value)
+{
 	if (!m_settings)
 		return;
 	try
 	{
-		m_settings->Values().Set(kPaletteKey, std::string{name});
+		m_settings->Values().Set(key, std::move(value));
 		SaveSettings();
 	}
 	catch (const std::exception &e)
 	{
 		// The run is in it all the same; the next start is in the one kept before.
-		Core::Log(Core::Severity::Warning, kShell, "The palette is not kept: {}", e.what());
+		Core::Log(Core::Severity::Warning, kShell, "{} is not kept: {}", key, e.what());
 	}
+}
+
+
+std::vector<DisplaySetting> Application::DisplaySettings() const
+{
+	return m_display && m_pRenderer ? m_display->Settings(*m_pRenderer) : std::vector<DisplaySetting>{};
+}
+
+
+void Application::SetDisplaySetting(std::string_view key, std::string_view value)
+{
+	if (!m_display || !m_pRenderer)
+		throw std::invalid_argument{"the renderer has not started"};
+	Keep(key, m_display->Set(key, value, *m_pRenderer));
+}
+
+
+void Application::SayDisplaySetting(Console::Console &console, std::span<const std::string> arguments)
+{
+	if (arguments.size() > 2)
+		throw std::invalid_argument{"takes a display setting's key and its value"};
+	if (arguments.size() == 2)
+		SetDisplaySetting(arguments[0], arguments[1]);
+	bool found = false;
+	for (const DisplaySetting &setting : DisplaySettings())
+	{
+		if (!arguments.empty() && setting.key != arguments[0])
+			continue;
+		found = true;
+		std::vector<std::string> choices;
+		for (const DisplayChoice &choice : setting.choices)
+			choices.push_back(
+			    choice.why.empty() ? choice.value : std::format("{} ({})", choice.value, choice.why));
+		console.Print(
+		    std::format(
+		        "{} {}{}{}, of {}", setting.key, setting.value,
+		        setting.why.empty()
+		            ? ""
+		            : std::format(", in this run {} ({})", setting.current, setting.why),
+		        setting.restart ? ", from the next start" : "", Core::Join(choices, ", ")));
+	}
+	if (!arguments.empty() && !found)
+		throw std::invalid_argument{std::format("'{}' is no display setting", arguments[0])};
 }
 
 

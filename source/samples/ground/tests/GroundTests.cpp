@@ -317,6 +317,26 @@ class TestShell final : public App::Shell
 		throw std::logic_error{"not read"};
 	}
 
+
+	std::vector<App::DisplaySetting> DisplaySettings() const override
+	{
+		return display;
+	}
+
+
+	void SetDisplaySetting(std::string_view key, std::string_view value) override
+	{
+		const auto setting = std::ranges::find(display, key, &App::DisplaySetting::key);
+		if (std::ranges::find(setting->choices, value, &App::DisplayChoice::value)->why.empty())
+			setting->value = value;
+		else
+			throw std::invalid_argument{"this run cannot have it"};
+		if (!setting->restart)
+			setting->current = value;
+		else if (setting->value != setting->current)
+			setting->why = App::kWhyRestart;
+	}
+
 	std::unique_ptr<Host::Session> session{StartGround()};
 	Sim::SimWorld &world{session->World()};
 	Vfs::FileSystem assets;
@@ -326,6 +346,31 @@ class TestShell final : public App::Shell
 	Input::InputSystem input;
 	Sim::Snapshot snapshot;
 	std::string palette{"mocha"};
+
+	// One changed at once, one at the next start, and one the device does not have.
+	std::vector<App::DisplaySetting> display{
+	    {.key = "render.frameLimit",
+	     .name = "display.setting.frame_limit",
+	     .value = "0",
+	     .current = "0",
+	     .why = {},
+	     .choices = {{"0", "display.value.no_limit", {}, {}}, {"60", "display.value.frames", {}, {}}}},
+	    {.key = "render.meshlets",
+	     .name = "display.setting.meshlets",
+	     .value = "true",
+	     .current = "true",
+	     .why = {},
+	     .restart = true,
+	     .choices = {{"true", "display.value.on", {}, {}}, {"false", "display.value.off", {}, {}}}},
+	    {.key = "render.rayTracing",
+	     .name = "display.setting.ray_tracing",
+	     .value = "false",
+	     .current = "false",
+	     .why = {},
+	     .restart = true,
+	     .choices = {
+	         {"true", "display.value.on", std::string{App::kWhyDevice}, {}},
+	         {"false", "display.value.off", {}, {}}}}};
 };
 
 
@@ -422,6 +467,7 @@ TEST_CASE("Ground: the settings screen switches the game UI's palette live, and 
 	files.AddMount({"base", JETTISON_GROUND_CONTENT, false});
 	Ui::UiSystem ui{files, 640, 480};
 	ui.LoadFont("fonts/Roboto-Medium.ttf");
+	ui.SetLanguage("en");
 	TestShell shell;
 	Sample::GroundGame game;
 	game.OpenUi(ui, shell);
@@ -429,8 +475,8 @@ TEST_CASE("Ground: the settings screen switches the game UI's palette live, and 
 	ui.Show(document);
 
 	// A frame of the shell's: the theme it is in set from its palette, as its DrawUI sets it, then laid
-	// out. A button's ground, Subtle, then says which palette the screen is drawn in, and Surface,
-	// which a disabled button takes, which one it shows chosen.
+	// out. A button's ground, Subtle, then says which palette the screen is drawn in, and Primary,
+	// which the chosen button takes, that it shows one chosen.
 	double time = 0.0;
 	const auto drawnIn = [&](const std::array<std::uint8_t, 4> &colour)
 	{
@@ -441,16 +487,16 @@ TEST_CASE("Ground: the settings screen switches the game UI's palette live, and 
 		    [&colour](const Render::OverlayVertex &vertex) { return vertex.color == colour; });
 	};
 	const std::array<std::uint8_t, 4> mochaSubtle{0x45, 0x47, 0x5a, 0xff};
-	const std::array<std::uint8_t, 4> mochaSurface{0x18, 0x18, 0x25, 0xff};
+	const std::array<std::uint8_t, 4> mochaPrimary{0x89, 0xb4, 0xfa, 0xff};
 	const std::array<std::uint8_t, 4> latteSubtle{0xbc, 0xc0, 0xcc, 0xff};
-	const std::array<std::uint8_t, 4> latteSurface{0xe6, 0xe9, 0xef, 0xff};
+	const std::array<std::uint8_t, 4> lattePrimary{0x1e, 0x66, 0xf5, 0xff};
 	CHECK(drawnIn(mochaSubtle));
-	CHECK(drawnIn(mochaSurface));
+	CHECK(drawnIn(mochaPrimary));
 
 	CHECK(ui.Click(document, "latte"));
 	CHECK(shell.palette == "latte");
 	CHECK(drawnIn(latteSubtle));
-	CHECK(drawnIn(latteSurface));
+	CHECK(drawnIn(lattePrimary));
 	CHECK_FALSE(drawnIn(mochaSubtle));
 
 	// And back, the next frame.
@@ -458,6 +504,50 @@ TEST_CASE("Ground: the settings screen switches the game UI's palette live, and 
 	CHECK(shell.palette == "mocha");
 	CHECK(drawnIn(mochaSubtle));
 	CHECK_FALSE(drawnIn(latteSubtle));
+	CHECK(ui.Problems() == 0);
+}
+
+
+TEST_CASE(
+    "Ground: the settings screen sets the display, says what waits for a restart and what cannot be")
+{
+	Vfs::FileSystem files;
+	files.AddMount({"assets", JETTISON_ASSET_SOURCE_DIR, false});
+	files.AddMount({"base", JETTISON_GROUND_CONTENT, false});
+	Ui::UiSystem ui{files, 1920, 1080};
+	ui.LoadFont("fonts/Roboto-Medium.ttf");
+	ui.SetLanguage("en");
+	TestShell shell;
+	Sample::GroundGame game;
+	game.OpenUi(ui, shell);
+	const Ui::DocumentHandle document = ui.LoadDocument("ui/settings.rml");
+	ui.Show(document);
+	double time = 0.0;
+	const auto note = [&](std::string_view key)
+	{
+		game.UpdateUi(shell);
+		ui.Update(time += 0.1);
+		return ui.ElementText(document, std::string{key} + "-note");
+	};
+	CHECK(
+	    note("render.rayTracing") == "Changes at the next start. On: this graphics card cannot do it");
+	CHECK(note("render.meshlets") == "Changes at the next start");
+	CHECK(note("render.frameLimit").empty());
+	CHECK(ui.ElementText(document, "render.frameLimit-60") == "60 fps");
+
+	CHECK(ui.Click(document, "render.frameLimit-60"));
+	CHECK(ui.Click(document, "render.meshlets-false"));
+	CHECK(ui.Click(document, "render.rayTracing-true"));
+	CHECK(shell.display[0].current == "60");
+	CHECK(shell.display[1].value == "false");
+	CHECK(shell.display[1].current == "true");
+	CHECK(shell.display[2].value == "false");
+	CHECK(note("render.meshlets") == "Now On: it takes a restart");
+
+	// In another language from the next frame.
+	ui.SetLanguage("de");
+	CHECK(note("render.meshlets") == "Jetzt Ein: es braucht einen Neustart");
+	CHECK(ui.ElementText(document, "render.frameLimit-60") == "60 Bilder/s");
 	CHECK(ui.Problems() == 0);
 }
 

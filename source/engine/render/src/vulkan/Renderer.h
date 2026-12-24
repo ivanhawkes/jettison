@@ -37,6 +37,7 @@
 #include <jettison/render/DrawBatches.h>
 #include <jettison/render/FrameData.h>
 #include <jettison/render/FrameStats.h>
+#include <jettison/render/GeometryBudget.h>
 #include <jettison/render/IRenderer.h>
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/Particles.h>
@@ -44,6 +45,7 @@
 #include <jettison/render/PostProcess.h>
 #include <jettison/render/SceneView.h>
 #include <jettison/render/Shadows.h>
+#include <jettison/render/Texture.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
 
@@ -195,7 +197,8 @@ class Renderer : private GradeTables
 	// IRenderer::SeenScreens.
 	std::vector<Scene::ScreenHandle> SeenScreens() const;
 
-	// RendererOptions::meshletPoolSlots, geometryBudget and textureBudget, before Init.
+	// RendererOptions::meshletPoolSlots and geometryBudget, before Init, and textureBudget, before it
+	// or between frames.
 	void SetMeshletPoolSlots(std::uint32_t slots)
 	{
 		m_meshletPoolSlots = slots;
@@ -206,9 +209,25 @@ class Renderer : private GradeTables
 		m_geometryBudget = bytes;
 	}
 
-	void SetTextureBudget(std::uint64_t bytes)
+	void SetTextureBudget(std::uint64_t bytes);
+
+	// The budgets in use, the defaults where none was given.
+	std::uint64_t GeometryBudget() const
 	{
-		m_textureBudget = bytes;
+		return m_geometryBudget != 0 ? m_geometryBudget : kDefaultGeometryBudget;
+	}
+
+	std::uint64_t TextureBudget() const
+	{
+		return m_textureBudget != 0 ? m_textureBudget : kDefaultTextureBudget;
+	}
+
+	// IRenderer::SetPaths, with what the device context makes of the settings, and Paths.
+	void SetPaths(const RenderPaths &wanted);
+
+	const RenderPaths &Paths() const
+	{
+		return m_paths;
 	}
 
 	// IRenderer::ReloadChangedPrograms.
@@ -942,8 +961,11 @@ class Renderer : private GradeTables
 	VkShaderStageFlags m_drawStages{0};
 	bool m_meshlets{false};
 
-	// Shadows, ambient occlusion and reflections may be traced (DevicePaths::rayShadows, rayOcclusion,
-	// rayReflections).
+	// The paths a frame may take: the device context's, less those SetPaths has turned off.
+	RenderPaths m_paths;
+
+	// Whether shadows, ambient occlusion and reflections have the passes and pipelines to be traced:
+	// the device context's paths, whatever m_paths has since.
 	bool m_rayShadows{false};
 	bool m_rayOcclusion{false};
 	bool m_rayReflections{false};

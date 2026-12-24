@@ -2,8 +2,11 @@
 
 #include <vulkan/vulkan.h>
 
+#include <optional>
 #include <string>
 #include <vector>
+
+#include <jettison/render/DisplayState.h>
 
 #include "vulkan/DeviceContext.h"
 #include "vulkan/Owned.h"
@@ -38,6 +41,24 @@ class Swapchain
 	// WaitOnWindowResized); false, the swapchain left as it was, when the window was asked to close
 	// while it had none.
 	bool Recreate();
+
+	// How frames are to be presented; without a word, RendererOptions::vsync's choice. Before Init, or
+	// after it, when the swapchain is stale until it is made again.
+	void SetVsync(std::optional<Vsync> vsync)
+	{
+		m_vsync = vsync;
+	}
+
+	// The mode the swapchain has, or is to be made again with.
+	Vsync GetVsync() const;
+
+	// The modes the surface has, none without one.
+	std::vector<Vsync> OfferedVsync() const;
+
+	bool IsStale() const
+	{
+		return !IsOffscreen() && ChooseSwapPresentMode() != m_presentMode;
+	}
 
 	inline VkSwapchainKHR GetVkSwapchainHandle() const
 	{
@@ -106,7 +127,7 @@ class Swapchain
 
 	VkSurfaceFormatKHR ChooseSwapSurfaceFormat(const std::vector<VkSurfaceFormatKHR> &availableFormats);
 
-	VkPresentModeKHR ChooseSwapPresentMode(const std::vector<VkPresentModeKHR> &availablePresentModes);
+	VkPresentModeKHR ChooseSwapPresentMode() const;
 
 	VkExtent2D ChooseSwapExtent(const VkSurfaceCapabilitiesKHR &capabilities);
 
@@ -117,6 +138,9 @@ class Swapchain
 
 	uint32_t m_imageCount{0};
 	VkFormat m_imageFormat{VK_FORMAT_UNDEFINED};
+	std::optional<Vsync> m_vsync;
+	std::vector<VkPresentModeKHR> m_presentModes;
+	VkPresentModeKHR m_presentMode{VK_PRESENT_MODE_FIFO_KHR};
 	bool m_encodesSrgb{false};
 	bool m_canReadBack{false};
 	VkExtent2D m_extents{0, 0};

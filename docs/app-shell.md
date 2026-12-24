@@ -138,8 +138,9 @@ as the audio stage starts.
 ### The frame
 
 `RunFrameLoop` runs `Tick` until the window closes. A tick runs the frame scheduler's six phases in
-order on the scene's registry: input, commands, simulation, sync, presentation and render. Each of
-the shell's systems names the one before it, so a game's system slotted between two leaves the rest
+order on the scene's registry: input, commands, simulation, sync, presentation and render. Under a
+[frame limit](#display-settings) it first sleeps until the frame is due, before it reads a clock or the
+player's input. Each of the shell's systems names the one before it, so a game's system slotted between two leaves the rest
 in order. The diagram shows the shell's systems by phase, and the table what each does.
 
 ```mermaid
@@ -242,7 +243,7 @@ and ends the program with failure.
 | `--texture-budget <MiB>` | The most the material textures hold on the device, in MiB, fractions too, over the setting `render.textureBudget` ([the texture budget](rendering.md#the-texture-budget)): a small one shows the streamed textures' finer levels give way |
 | `--offscreen` | Draws with no display or window; console lines come only through `--run`. While content loads, each frame pauses 2 ms (`kOffscreenLoadingPause`), since back-to-back frames on the card driving the monitor kept its compositor out until the driver killed the context ([J106](kanban/03-done/rendering/p2-is-j106-hairs-orm-map-loses-the-5060-ti.md)); a benchmark's timed frames are not paused |
 | `--parallel-systems` | Runs the world's systems side by side where their declared access lets them ([the scheduler](simulation.md#the-scheduler)), for a profile of a step |
-| `--window <width>x<height>` | The window's size |
+| `--window <width>x<height>` | The window's size; a window, over the setting `render.fullscreen`, until the player fills the monitor |
 | `--ambient-occlusion`, `--no-ambient-occlusion` | Ambient occlusion on or off, in place of the renderer's choice for the device |
 | `--bloom <strength>` | Bloom's strength, 0.04 by default; 0 for none |
 | `--screenshot <file.png>` | Writes one frame and ends the run (below) |
@@ -288,6 +289,7 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `display <entity> <place> <document> <width> <height> [brightness]` | Shows a UI document on the scene entity of that id, at the place its material names a screen by, on a screen of that size in pixels, in place of the last it put there, until the scene is loaded again ([a screen in the world](rendering.md#a-screen-in-the-world)) |
 | `bind <context> <action> [bindings...]`, `unbind <context> <action>` | Rebinds an action, or says its bindings; puts it back. Either writes the settings |
 | `volume [bus] [0 to 4]` | Sets a bus's volume and saves it, or lists them |
+| `setting [key] [value]` | Sets one of the [display settings](#display-settings) and keeps it, as `setting render.vsync off`, or says one, or all, with what this run can have and why not the rest |
 | `music [on or off]` | Fades the music in or out ([audio](audio.md#in-the-shell)) |
 | `language [tag]` | Reads the screens in another language and keeps it in the settings, or lists the languages |
 | `screenshot <file.png>` | Writes the next frame, UI and all, without ending the run |
@@ -319,10 +321,62 @@ the palette kept is the player's, which a game's settings screen sets (`Shell::S
 The shell's files go to the [user directories](runtime.md#user-directories) under the game's own
 name (`Game::UserDirectoryName`), or under `--user-dir`. The engine's own programs name none and
 share `jettison`, so controls changed in the ground sample or `render_test` never reach a game.
-`settings.yaml` holds the bindings, the joysticks' names, the bus volumes, the language and the
-palette, and whatever the game keeps beside them: `Shell::UserSettings` reads and sets it, under a
+`settings.yaml` holds the bindings, the joysticks' names, the bus volumes, the language, the
+palette and the [display settings](#display-settings), and whatever the game keeps beside them: `Shell::UserSettings` reads and sets it, under a
 name of the game's own, and `Shell::SaveSettings` writes it ([settings apart from saves](persistence.md#settings-apart-from-saves)); saves are
 written and read as [saving in the shell](persistence.md#saving-in-the-shell) describes.
+
+### Display settings
+
+What a player sets of the picture (`app/DisplaySettings.h`), which a game's screen lists and sets through
+the shell and `settings.yaml` keeps. The shell owns every rule of them (`src/DisplayControl.h`), so a
+screen draws what it is given: `Shell::DisplaySettings` returns each setting with its value, its
+choices, why this run cannot have one, and whether a change takes a restart, and
+`Shell::SetDisplaySetting` sets one.
+
+| Key | Values | Default | Changes |
+| --- | --- | --- | --- |
+| `render.fullscreen` | `true`, `false` | `false` | At once |
+| `render.vsync` | `on`, `mailbox`, `off` | `mailbox` where the display has it, else `on` | At once |
+| `render.frameLimit` | 30 to 1000 frames a second, 0 for none | 0 | At once |
+| `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections` | `true`, `false` | The renderer's choice for the device | At once for a path the run started with; from the next start for one it did not |
+| `render.meshlets` | `true`, `false` | `true` where the device can | From the next start |
+| `render.geometryBudget` | MiB, 64 to the device's memory | 1024 | From the next start |
+| `render.textureBudget` | MiB, 64 to the device's memory | 2048 | At once |
+
+How each reaches the picture is in [presenting](rendering.md#presenting). Of what is given:
+
+- **`value` is the player's, `current` the run's.** Where they differ `why` says so: a restart is due,
+  the command line holds it, or the run cannot have it. A value kept on another machine is so shown as
+  chosen and lacking, never changed into another.
+- **Words are keys** of the engine's tables, `strings/<language>/display.yaml`: a setting's name, a
+  choice's text, which takes its value as `{0}`, and each reason (`kWhyDevice` and the rest), which a
+  game may word again as any [string](ui.md#string-tables). `detail` is the log's English, naming what the
+  device lacks.
+- **Order matters to a preset.** A value refused by the settings as they stand throws
+  `std::invalid_argument` and changes nothing: ray tracing goes on before what is drawn by it, and
+  shadows before reflections. A screen reads the list again after each change, since one changes what
+  another can be.
+
+```cpp
+for (const App::DisplaySetting &setting : shell.DisplaySettings())
+	for (const App::DisplayChoice &choice : setting.choices)
+		row.Button(strings.Format(choice.text, choice.value), choice.value == setting.value, choice.why.empty());
+
+shell.SetDisplaySetting(App::kVsyncKey, "off");
+```
+
+The order they are taken in: the command line's, for the run; the player's; the default. A value in the
+file that is none of a setting's is logged and its default stands. A run whose frames are not the
+player's to change reads none of the player's: `--smoke-test`, `--benchmark`, `--screenshot`,
+`--frame-step` and `--offscreen`, so no [reference frame](build-and-gates.md#reference-frames) can move by
+them. `render.megaGeometry` is a setting of the file alone, since nothing draws by that path yet.
+
+**The frame limit** (`src/FramePacer.h`) puts each frame a period after the one before was due and sleeps
+once until then, with no spin, so a frame begins as late as the system's timer wakes it, and that lateness
+does not add up. A frame already late begins at once, and none after it hurries. The wait comes before the
+frame reads its clocks, so the [fixed steps](glossary.md#fixed-step) make up for it as for any frame's
+time and the simulation runs at its own rate. With vsync too, the slower sets the pace.
 
 ### The render test
 
@@ -441,7 +495,7 @@ be is in [history](history.md).
 
 | Module or tool | Key files |
 | --- | --- |
-| `app` (`source/engine/app`) | `app/RenderApplication.h` (the entry point), `app/Game.h` (`Game`, `Shell`, `kLocalPlayer`, `PickSpace`, `OrbitTarget`), `app/AppArguments.h`, `app/Mounts.h`, `app/SmokeSequence.h`; private `src/Application.h`, `src/Settings.h`, `src/Saves.h` |
+| `app` (`source/engine/app`) | `app/RenderApplication.h` (the entry point), `app/Game.h` (`Game`, `Shell`, `kLocalPlayer`, `PickSpace`, `OrbitTarget`), `app/AppArguments.h`, `app/Mounts.h`, `app/SmokeSequence.h`; `app/DisplaySettings.h`; private `src/Application.h`, `src/DisplayControl.h`, `src/FramePacer.h`, `src/Settings.h`, `src/Saves.h` |
 | Flotsam | `source/tools/flotsam/main.cpp` |
 | The packer | `source/tools/pack/main.cpp`, `vfs/Pack.h` ([files, packs and mods](files-and-mods.md#packs)) |
 | The render test | `source/test/main.cpp`, `source/test/CMakeLists.txt`, `scripts/smoke-test.sh`, `scripts/capture.sh` |

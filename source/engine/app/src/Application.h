@@ -46,6 +46,8 @@
 #include <jettison/vfs/FileSystem.h>
 #include <jettison/video/Films.h>
 
+#include "DisplayControl.h"
+#include "FramePacer.h"
 #include "GlfwInput.h"
 #include "Saves.h"
 #include "Settings.h"
@@ -225,6 +227,12 @@ class Application final : private Shell
 	// scene's entity of that id (Scene::ScreensComponent). Throws, saying why, for an entity the scene
 	// lacks, and as the UI does for a size or a document it refuses, leaving what the place showed.
 	void SetDisplay(std::span<const std::string> arguments);
+
+	// The console's setting: a display setting set, or said, or all of them said.
+	void SayDisplaySetting(Console::Console &console, std::span<const std::string> arguments);
+
+	// A setting of the player's into the settings and their file, or a warning that it is not kept.
+	void Keep(std::string_view key, std::string value);
 
 	// The console's film command: a film looped on a screen of its own at a place of the scene's entity
 	// of that id, its sound from the entity, from a time in seconds. Throws, saying why, as SetDisplay
@@ -423,6 +431,10 @@ class Application final : private Shell
 
 	std::string_view Palette() const override;
 
+	std::vector<DisplaySetting> DisplaySettings() const override;
+
+	void SetDisplaySetting(std::string_view key, std::string_view value) override;
+
 	Core::Config &UserSettings() override;
 
 	// The joysticks the bindings name are named first.
@@ -447,6 +459,10 @@ class Application final : private Shell
 	// The settings file in the configuration directory, read in InitUser, and the joysticks' names
 	// in it, which the input feed reads its devices through.
 	std::optional<Settings> m_settings;
+
+	// The display's among them, over the renderer, and its limit on the frames.
+	std::optional<DisplayControl> m_display;
+	FramePacer m_pacer;
 
 	// The asset tree: the asset directory as the base mount, and the user's data directory over it,
 	// writable, which saves go to. The scene's files and the renderer's

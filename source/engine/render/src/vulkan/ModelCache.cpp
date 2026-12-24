@@ -82,13 +82,17 @@ void ModelCache::Init(bool meshlets, std::uint32_t poolSlots, std::uint64_t budg
 	m_budget = budget != 0 ? budget : kDefaultGeometryBudget;
 
 	// The pool is a share of the budget unless given its slots: the cooked test content's 13 page
-	// files together are 14.5 MB encoded.
+	// files together are 14.5 MB encoded. It is one buffer, so a large budget's share stops at the most
+	// the device gives one.
 	if (meshlets)
 		m_pStreamer = std::make_unique<MeshletStreamer>(
 		    m_pDeviceContext, m_fileSystem, m_resources.Worker(),
-		    poolSlots != 0 ? poolSlots
-		                   : static_cast<std::uint32_t>(std::max<std::uint64_t>(
-		                         m_budget / kMeshletPoolShare / kMeshletSlotBytes, 1)),
+		    poolSlots != 0
+		        ? poolSlots
+		        : static_cast<std::uint32_t>(std::max<std::uint64_t>(
+		              std::min(m_budget / kMeshletPoolShare, m_pDeviceContext->LargestBuffer()) /
+		                  kMeshletSlotBytes,
+		              1)),
 		    m_framesInFlight);
 	m_resources.RegisterLoader(
 	    Resource::DerivedLoader<ModelSet, Geometry::GltfFile>{

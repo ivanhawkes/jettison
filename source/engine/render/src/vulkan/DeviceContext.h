@@ -313,6 +313,12 @@ class DeviceContext
 		return m_paths;
 	}
 
+	// The largest heap of the device's own memory, in bytes.
+	std::uint64_t LocalMemory() const;
+
+	// The most one buffer, with memory of its own, can hold, in bytes.
+	std::uint64_t LargestBuffer() const;
+
 	// What the chosen device offers, as the paths were decided from it.
 	const DeviceCapabilities &Capabilities() const
 	{

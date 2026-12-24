@@ -443,10 +443,10 @@ From `source/engine/core/tests/ConfigTests.cpp`: a nested YAML file reads as dot
 ```cpp
 const auto path = scratch.Write(
     "settings.yaml",
-    "render:\n  vsync: false\n  window:\n    width: 1280\naudio:\n  music: 0.25\n");
+    "render:\n  fullscreen: false\n  window:\n    width: 1280\naudio:\n  music: 0.25\n");
 Config config;
 config.Load(path);
-CHECK(config.GetBool("render.vsync") == false);
+CHECK(config.GetBool("render.fullscreen") == false);
 CHECK(config.GetNumber("render.window.width") == 1280.0);
 ```
 

@@ -1,0 +1,369 @@
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <jettison/render/GeometryBudget.h>
+#include <jettison/render/IRenderer.h>
+#include <jettison/render/Texture.h>
+#include <jettison/scene/Scene.h>
+
+namespace Jettison::App
+{
+// A renderer that draws nothing, keeps the fade it was last given, and stands for a device and a
+// display of the test's: Start makes of the options what Init would.
+class QuietRenderer final : public Render::IRenderer
+{
+  public:
+	void Init() override
+	{
+	}
+
+
+	void Finish() override
+	{
+		if (failsToFinish)
+			throw std::runtime_error{"the device was lost"};
+	}
+
+
+	GLFWwindow *GetGLFWWindow() const override
+	{
+		return nullptr;
+	}
+
+
+	void BeginUi() override
+	{
+	}
+
+
+	void EndUi() override
+	{
+	}
+
+
+	bool Render(
+	    const Scene::Scene & /*scene*/, const Render::DebugDraw & /*debug*/,
+	    const Render::Overlay & /*overlay*/, std::span<const Render::ScreenSource> /*screens*/,
+	    double /*seconds*/) override
+	{
+		return false;
+	}
+
+
+	void SetExposure(float /*exposure*/) override
+	{
+	}
+
+
+	void SetFade(const glm::vec3 & /*color*/, float amount) override
+	{
+		fade = amount;
+	}
+
+
+	bool PrefetchScene(const Scene::Scene & /*scene*/) override
+	{
+		return settled;
+	}
+
+
+	bool Streaming() const override
+	{
+		return false;
+	}
+
+
+	std::optional<std::uint32_t> DrawnLevel(entt::entity /*entity*/) const override
+	{
+		return drawnLevel;
+	}
+
+
+	std::size_t ReloadChangedPrograms() override
+	{
+		return 0;
+	}
+
+
+	void SetLetterbox(float /*share*/) override
+	{
+	}
+
+
+	void SetSequenceGrade(std::string_view /*lut*/, float /*strength*/, float /*weight*/) override
+	{
+	}
+
+
+	void SetDepthOfField(float /*focus*/, float /*fNumber*/, float /*amount*/) override
+	{
+	}
+
+
+	void SetDebugView(Render::DebugView /*view*/) override
+	{
+	}
+
+
+	Render::DebugView GetDebugView() const override
+	{
+		return Render::DebugView::Shaded;
+	}
+
+
+	void SetAmbientOcclusion(bool /*enabled*/) override
+	{
+	}
+
+
+	bool GetAmbientOcclusion() const override
+	{
+		return false;
+	}
+
+
+	void SetBloom(float /*strength*/) override
+	{
+	}
+
+
+	float GetBloom() const override
+	{
+		return 0.0f;
+	}
+
+
+	void SetLodThreshold(float /*pixels*/) override
+	{
+	}
+
+
+	float GetLodThreshold() const override
+	{
+		return 1.0f;
+	}
+
+
+	void SetOcclusionCulling(bool /*enabled*/) override
+	{
+	}
+
+
+	bool GetOcclusionCulling() const override
+	{
+		return true;
+	}
+
+
+	void SetFadeInSeconds(float /*seconds*/) override
+	{
+	}
+
+
+	float GetFadeInSeconds() const override
+	{
+		return 0.0f;
+	}
+
+
+	const Render::FrameStats &GetFrameStats() const override
+	{
+		return stats;
+	}
+
+
+	const std::vector<Render::PassTiming> &GetPassTimings() const override
+	{
+		return timings;
+	}
+
+
+	std::uint64_t GetMeasuredFrames() const override
+	{
+		return 0;
+	}
+
+
+	void ResetPassTimings() override
+	{
+	}
+
+
+	const Render::ClusterCheckTotals &GetClusterChecks() const override
+	{
+		return checks;
+	}
+
+
+	const Render::MeshletCheckTotals &GetMeshletChecks() const override
+	{
+		return meshletChecks;
+	}
+
+
+	const Render::RayCheckTotals &GetRayChecks() const override
+	{
+		return rayChecks;
+	}
+
+
+	void RequestScreenshot(const std::filesystem::path & /*path*/) override
+	{
+	}
+
+
+	bool ScreenshotRequested() const override
+	{
+		return false;
+	}
+
+
+	std::size_t ScreenshotsFailed() const override
+	{
+		return screenshotsFailed;
+	}
+
+
+	const std::string &DeviceName() const override
+	{
+		return device;
+	}
+
+
+	std::uint32_t FrameWidth() const override
+	{
+		return 640;
+	}
+
+
+	std::uint32_t FrameHeight() const override
+	{
+		return 480;
+	}
+
+
+	std::vector<Scene::ScreenHandle> SeenScreens() const override
+	{
+		return {};
+	}
+
+
+	void Start(const Render::RendererOptions &options)
+	{
+		made = PathsFor(options.paths);
+		drawn = made;
+		state.vsyncOffered = offered;
+		SetVsync(options.vsync.value_or(Render::Vsync::Mailbox));
+		state.fullscreen = options.fullscreen;
+		if (options.geometryBudget != 0)
+			state.geometryBudget = options.geometryBudget;
+		if (options.textureBudget != 0)
+			state.textureBudget = options.textureBudget;
+	}
+
+
+	// The device's rule (ChoosePaths), as far as the settings read it.
+	Render::RenderPaths PathsFor(const Render::PathSettings &settings) const override
+	{
+		const auto path = [this](bool asked, const Render::PathState *over, Render::PathOff with)
+		{
+			if (!asked)
+				return Render::PathState{false, "turned off", Render::PathOff::Switched};
+			if (!tracesRays)
+				return Render::PathState{false, "the device lacks rayQuery", Render::PathOff::Device};
+			if (over != nullptr && !over->enabled)
+				return Render::PathState{false, "the device lacks the path", with};
+			return Render::PathState{true, {}, Render::PathOff::None};
+		};
+		Render::RenderPaths paths;
+		paths.meshlets.enabled = settings.meshlets;
+		paths.meshlets.off = settings.meshlets ? Render::PathOff::None : Render::PathOff::Switched;
+		paths.rayTracing = path(settings.rayTracing, nullptr, Render::PathOff::None);
+		paths.rayShadows =
+		    path(settings.rayShadows.value_or(true), &paths.rayTracing, Render::PathOff::RayTracing);
+		paths.rayOcclusion =
+		    path(settings.rayOcclusion.value_or(true), &paths.rayTracing, Render::PathOff::RayTracing);
+		paths.rayReflections = path(
+		    settings.rayReflections.value_or(true), &paths.rayShadows, Render::PathOff::RayShadows);
+		return paths;
+	}
+
+
+	Render::RenderPaths Paths() const override
+	{
+		return drawn;
+	}
+
+
+	void SetPaths(const Render::PathSettings &settings) override
+	{
+		const Render::RenderPaths wanted = PathsFor(settings);
+		for (Render::PathState Render::RenderPaths::*const path :
+		     {&Render::RenderPaths::rayTracing, &Render::RenderPaths::rayShadows,
+		      &Render::RenderPaths::rayOcclusion, &Render::RenderPaths::rayReflections})
+			if ((made.*path).enabled)
+				drawn.*path = wanted.*path;
+	}
+
+
+	void SetTextureBudget(std::uint64_t bytes) override
+	{
+		state.textureBudget = bytes;
+	}
+
+
+	void SetVsync(Render::Vsync vsync) override
+	{
+		state.vsync = std::ranges::find(offered, vsync) != offered.end() ? vsync : Render::Vsync::On;
+	}
+
+
+	void SetFullscreen(bool fullscreen) override
+	{
+		state.fullscreen = fullscreen;
+	}
+
+
+	Render::DisplayState GetDisplayState() const override
+	{
+		return state;
+	}
+
+	bool tracesRays{true};
+	std::vector<Render::Vsync> offered{Render::Vsync::On, Render::Vsync::Mailbox, Render::Vsync::Off};
+	Render::DisplayState state{
+	    .vsync = Render::Vsync::Mailbox,
+	    .vsyncOffered = {},
+	    .canFullscreen = true,
+	    .deviceMemory = std::uint64_t{6} << 30,
+	    .geometryBudget = Render::kDefaultGeometryBudget,
+	    .textureBudget = Render::kDefaultTextureBudget};
+	Render::RenderPaths made;
+	Render::RenderPaths drawn;
+
+	float fade{-1.0f};
+	// What PrefetchScene answers: whether the scene's models are in.
+	bool settled{true};
+
+	// What DrawnLevel gives every entity.
+	std::optional<std::uint32_t> drawnLevel;
+	Render::FrameStats stats;
+	std::vector<Render::PassTiming> timings;
+	Render::ClusterCheckTotals checks;
+	Render::MeshletCheckTotals meshletChecks;
+	Render::RayCheckTotals rayChecks;
+	std::string device;
+	std::size_t screenshotsFailed{0};
+	bool failsToFinish{false};
+};
+} // namespace Jettison::App

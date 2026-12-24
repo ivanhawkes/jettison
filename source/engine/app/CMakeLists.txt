@@ -28,6 +28,7 @@ jettison_add_module(app
 		video
 	HEADERS
 		include/jettison/app/AppArguments.h
+		include/jettison/app/DisplaySettings.h
 		include/jettison/app/Fonts.h
 		include/jettison/app/Game.h
 		include/jettison/app/Mounts.h
@@ -38,7 +39,10 @@ jettison_add_module(app
 		src/AppArguments.cpp
 		src/Application.cpp
 		src/Application.h
+		src/DisplayControl.cpp
+		src/DisplayControl.h
 		src/Fonts.cpp
+		src/FramePacer.h
 		src/Game.cpp
 		src/GlfwInput.cpp
 		src/GlfwInput.h
@@ -56,6 +60,8 @@ jettison_add_module(app
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/AppArgumentsTests.cpp
+		tests/DisplaySettingsTests.cpp
+		tests/Fixture.h
 		tests/FontsTests.cpp
 		tests/GameTests.cpp
 		tests/GlfwInputTests.cpp

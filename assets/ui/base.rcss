@@ -78,6 +78,13 @@ button.disabled, button.disabled:hover {
 	cursor: arrow;
 }
 
+/* The one of a row of buttons in use. */
+button.chosen, button.chosen:hover {
+	background-color: #89b4fa; /* Primary */
+	color: #11111b;            /* OnPrimary */
+	cursor: arrow;
+}
+
 /* The name of the input an action is on, as a key cap (docs/ui.md, "Naming an input"). */
 key {
 	display: inline-block;
@@ -109,6 +116,7 @@ key {
 		background-color: #e6e9ef;
 		color: #9ca0b0;
 	}
+	button.chosen, button.chosen:hover { background-color: #1e66f5; color: #eff1f5; }
 }
 
 @media (theme: frappe) {
@@ -129,6 +137,7 @@ key {
 		background-color: #292c3c;
 		color: #737994;
 	}
+	button.chosen, button.chosen:hover { background-color: #8caaee; color: #232634; }
 }
 
 @media (theme: macchiato) {
@@ -149,4 +158,5 @@ key {
 		background-color: #1e2030;
 		color: #6e738d;
 	}
+	button.chosen, button.chosen:hover { background-color: #8aadf4; color: #181926; }
 }

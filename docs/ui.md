@@ -694,7 +694,8 @@ theme takes it, so the game UI and the dev tools change on the next frame, and t
 name of no palette throws and changes nothing, and settings that cannot keep it are logged while the
 run stays in it. `dev.palette` changes the same theme for the run alone. The ground sample's
 `ui/settings.rml` is such a screen: a button a palette on its `settings` data model, the one in use
-disabled (`GroundGame::OpenUi`).
+marked by `base.rcss`'s `button.chosen`, above the [display settings](app-shell.md#display-settings)
+(`GroundGame::OpenUi`).
 
 ## Using it
 
