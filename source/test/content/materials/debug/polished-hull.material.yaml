@@ -1,0 +1,6 @@
+# A hull's plating polished until it shows the station beside it.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [0.9, 0.08, 0, 0]

@@ -2,6 +2,8 @@
 version: 1
 # Its fragment stage leaves out a fading draw's pixels as the depth prepass does (fade_in.glsl).
 fades: true
+# How a ray that hits its surface reads its material (Geometry::ProgramHit): all of it is light.
+hit: Glow
 # Its fragment stage reads each texture through the slot's texture coordinate set as it is, so a
 # texture's finer levels are read only once a draw is near enough to show them (Render::
 # ProgramDefinition::streams).

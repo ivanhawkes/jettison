@@ -2,14 +2,23 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_nonuniform_qualifier : require
 #ifdef RAY_QUERY
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_EXT_ray_query : require
+#define REFLECTIONS
 #endif
 
+#include "alpha_test.glsl"
 #include "draw.glsl"
 #include "fade_in.glsl"
 #include "frame.glsl"
-#include "lighting.glsl"
 #include "material.glsl"
+#ifdef RAY_QUERY
+#include "normal_map.glsl"
+#include "vertex_streams.glsl"
+#include "rays.glsl"
+#endif
+#include "lighting.glsl"
 #include "mesh_tex_coords.glsl"
 
 // Glass (docs/rendering-effects.md, "Transparency"): a thin dielectric pane, a canopy or a window, drawn
@@ -29,6 +38,8 @@ const uint kTint = 0u;
 const uint kSurface = 1u;
 // rgb: colour, a: intensity: light from within it, a lit display or a frame's glow.
 const uint kEmissive = 2u;
+// x: the roughness its reflections are traced up to (reflections.glsl).
+const uint kReflectionRoughness = 3u;
 
 layout(location = 0) in vec4 fragColor;
 layout(location = 2) in vec3 fragNormal;
@@ -54,6 +65,9 @@ void main()
 #endif
 	Surface surface =
 	    Surface(vec3(0.0), 0.0, clamp(MaterialParameter(kSurface).x, 0.0, 1.0));
+#ifdef RAY_QUERY
+	Mirror(MaterialParameter(kReflectionRoughness).x, 1.0, normal, normal);
+#endif
 	vec3 reflected = ShadeTransparentSurface(surface, normal, fragRenderPosition);
 	vec3 reflectance = SpecularReflectance(surface, normal, fragRenderPosition);
 	vec3 tint = MaterialParameter(kTint).rgb *

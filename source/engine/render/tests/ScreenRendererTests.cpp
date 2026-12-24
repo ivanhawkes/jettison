@@ -668,6 +668,96 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Reflections: by rays a mirror shows what stands before it, up to its material's roughness")
+{
+	RendererOptions options;
+	options.paths.rayShadows = true;
+	options.paths.rayReflections = true;
+	const Test::LogCapture said{"render", Core::Severity::Info};
+	Stage stage{options};
+	if (!stage.pRenderer)
+		return;
+	const auto material = [&](const std::string &name, const std::string &text)
+	{
+		std::string path = "materials/" + name + ".material.yaml";
+		stage.Put("base/" + path, "version: 1\nprogram: " + text);
+		return path;
+	};
+	const auto metal =
+	    [&](const std::string &name, const std::string &roughness, const std::string &rest)
+	{
+		return material(
+		    name, "mesh\nparameters:\n  - {name: metallicRoughness, value: [1, " + roughness +
+		              ", 0, 0]}\n" + rest);
+	};
+	const std::string mirror = metal("mirror", "0", "");
+	const std::string between = metal("between", "0.225", "");
+	const std::string rough = metal("rough", "0.3", "");
+	const std::string refusing =
+	    metal("refusing", "0", "  - {name: reflectionRoughness, value: [0, 0, 0, 0]}\n");
+	const std::string glow =
+	    material("glow", "unlit\nparameters:\n  - {name: color, value: [0, 1, 0, 0.5]}\n");
+
+	entt::registry &registry = stage.scene.Registry();
+	const auto shape = [&](Scene::Shape kind, const glm::dvec3 &centre, double half, std::string path)
+	{
+		const entt::entity entity = registry.create();
+		auto &mesh = registry.emplace<Scene::MeshComponent>(entity);
+		mesh.shape = kind;
+		mesh.material = std::move(path);
+		registry.emplace<Scene::WorldTransformComponent>(entity).matrix =
+		    glm::scale(glm::translate(glm::dmat4{1.0}, centre), glm::dvec3{half});
+		return entity;
+	};
+
+	// A wall whose face is at z = 0, and a lamp before it, which it shows two thirds of the way across
+	// to where the lamp is: there is no sun, no sky and no light, so nothing else lights either.
+	const entt::entity wall = shape(Scene::Shape::Box, {0.0, 0.0, -6.0}, 6.0, mirror);
+	const entt::entity lamp = shape(Scene::Shape::Box, {4.0, 0.0, 4.0}, 0.5, glow);
+	const auto shown = [&](const std::string &path)
+	{
+		registry.get<Scene::MeshComponent>(wall).material = path;
+		stage.Settle();
+		const Pixels shot = stage.Shot();
+		const double pixelsPerMetre = shot.pixels.height * 0.5 / kCameraDistance;
+		return shot.At(
+		    static_cast<std::uint32_t>(shot.pixels.width * 0.5 + (8.0 / 3.0 * pixelsPerMetre)),
+		    shot.pixels.height / 2);
+	};
+	const glm::ivec3 mirrored = shown(mirror);
+	const FrameStats stats = stage.pRenderer->GetFrameStats();
+	if (!stats.rayReflections)
+	{
+		MESSAGE("a device that traces no rays: only that a mirror shows no scene was checked");
+		CHECK(Black(mirrored));
+		return;
+	}
+	CHECK(said.Contains("the reflections: by rays"));
+	CHECK(stats.rayInstances == 2);
+	CHECK_FALSE(stats.raySun);
+	CHECK(mirrored.g > 100);
+	CHECK(mirrored.r < mirrored.g / 2);
+
+	// Eased from the ray to the environment, which is black, and wholly the environment's where the
+	// material's roughness reaches what it is traced to.
+	const glm::ivec3 eased = shown(between);
+	CHECK(eased.g > 20);
+	CHECK(eased.g < mirrored.g - 20);
+	CHECK(Black(shown(rough)));
+	CHECK(Black(shown(refusing)));
+
+	// A lamp turned down is as dim in the mirror, and a body in the way hides it.
+	registry.get<Scene::MeshComponent>(lamp).emissiveScale = glm::vec4{1.0f, 1.0f, 1.0f, 0.0f};
+	CHECK(Black(shown(mirror)));
+	registry.get<Scene::MeshComponent>(lamp).emissiveScale = glm::vec4{1.0f};
+	CHECK(shown(mirror) == mirrored);
+	registry.emplace<Scene::BodyComponent>(
+	    shape(Scene::Shape::Sphere, {10.0 / 3.0, 0.0, 2.0}, 0.3, refusing));
+	CHECK(Black(shown(mirror)));
+	CHECK(stage.warnings.Messages().empty());
+}
+
+
 TEST_CASE("Screens: a picture's colours are its matrix's, studio range stretched to full")
 {
 	// Each of a picture's 8-bit planes is sampled as its value / 255.

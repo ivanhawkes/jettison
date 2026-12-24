@@ -314,6 +314,19 @@ eye-occlusion-rays --scene $CONTENT/scene/eye.yaml --run view|occlusion --ambien
 # An alpha-tested model has the frame keep the screen's samples, so the second is a copy of the first.
 hair-cards-occlusion --scene $CONTENT/scene/hair-cards.yaml --run view|occlusion --ambient-occlusion
 hair-cards-occlusion-rays --scene $CONTENT/scene/hair-cards.yaml --run view|occlusion --ambient-occlusion --ray-occlusion
+# Reflections by rays (J47), which lavapipe traces only when asked (--ray-shadows --ray-reflections), beside the
+# environment's alone. The bench (scene/reflections.yaml): a deck, a ball and a wall that grows rougher to its
+# right, each with the figure as it is posed, the lamp, the crate, the plating and the display in it, the
+# wall's fading out with no line. The station in a polished hull, traced at another level than it is drawn at.
+# The canopies, whose far panes show the pods' tops. And the eye close up before a lit window and someone
+# standing, both in its cornea.
+reflections --scene $CONTENT/scene/reflections.yaml --run display|display|face|ui/screen-gauges.rml|1020|360 --ray-shadows --ray-reflections
+reflections-none --scene $CONTENT/scene/reflections.yaml --run display|display|face|ui/screen-gauges.rml|1020|360 --ray-shadows
+polished-hull --scene $CONTENT/scene/polished-hull.yaml --ray-shadows
+polished-hull-rays --scene $CONTENT/scene/polished-hull.yaml --ray-shadows --ray-reflections
+canopy-rays --scene $CONTENT/scene/canopy.yaml --ray-shadows --ray-reflections
+eye-window --scene $CONTENT/scene/eye-window.yaml --ray-shadows
+eye-window-rays --scene $CONTENT/scene/eye-window.yaml --ray-shadows --ray-reflections
 # The ground sample's walker on its steps, from beside them (its steps sequence): each foot's sole on
 # the step under it, the knee over the higher bent, and the hips between them; and on the ramp down,
 # each sole tilted to it.

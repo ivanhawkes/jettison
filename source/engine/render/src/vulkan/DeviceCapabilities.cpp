@@ -274,18 +274,24 @@ DevicePaths ChoosePaths(const DeviceCapabilities &capabilities, const PathSettin
 	         {"bufferDeviceAddress", capabilities.bufferDeviceAddress}}));
 
 	// What traces, on the ray tracing path, but on a CPU only where it is asked for.
-	const auto traced = [&](const std::optional<bool> &asked, const char *off, const char *on)
+	const auto traced = [&](const std::optional<bool> &asked, const char *off, const char *on,
+	                        const char *path, const PathState &over)
 	{
-		const PathState state = Decide(
-		    asked.value_or(true), off, Lacking({{"the ray tracing path", paths.rayTracing.enabled}}));
+		const PathState state = Decide(asked.value_or(true), off, Lacking({{path, over.enabled}}));
 		if (state.enabled && capabilities.cpu && !asked)
 			return PathState{false, std::format("the device is a CPU, on which {} turns it on", on)};
 		return state;
 	};
-	paths.rayShadows =
-	    traced(settings.rayShadows, "--no-ray-shadows or render.rayShadows", "--ray-shadows");
-	paths.rayOcclusion =
-	    traced(settings.rayOcclusion, "--no-ray-occlusion or render.rayOcclusion", "--ray-occlusion");
+	constexpr const char *kRayTracingPath = "the ray tracing path";
+	paths.rayShadows = traced(
+	    settings.rayShadows, "--no-ray-shadows or render.rayShadows", "--ray-shadows", kRayTracingPath,
+	    paths.rayTracing);
+	paths.rayOcclusion = traced(
+	    settings.rayOcclusion, "--no-ray-occlusion or render.rayOcclusion", "--ray-occlusion",
+	    kRayTracingPath, paths.rayTracing);
+	paths.rayReflections = traced(
+	    settings.rayReflections, "--no-ray-reflections or render.rayReflections", "--ray-reflections",
+	    "the ray-traced shadows' path", paths.rayShadows);
 
 	// Cluster structures are built over the ray tracing path's, so it is off with that one.
 	paths.megaGeometry = Decide(
@@ -341,6 +347,7 @@ std::vector<std::string> DescribeCapabilities(
 	lines.push_back("Path " + PathText("ray tracing", paths.rayTracing));
 	lines.push_back("Path " + PathText("ray-traced shadows", paths.rayShadows));
 	lines.push_back("Path " + PathText("ray-traced ambient occlusion", paths.rayOcclusion));
+	lines.push_back("Path " + PathText("ray-traced reflections", paths.rayReflections));
 	lines.push_back("Path " + PathText("mega geometry", paths.megaGeometry));
 
 	const std::array<StencilChoice, kStencilFormats> choices = StencilChoices(c);

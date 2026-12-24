@@ -2,7 +2,10 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_nonuniform_qualifier : require
 #ifdef RAY_QUERY
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_EXT_ray_query : require
+#define REFLECTIONS
 #endif
 
 #include "alpha_test.glsl"
@@ -10,10 +13,14 @@
 #include "eye.glsl"
 #include "fade_in.glsl"
 #include "frame.glsl"
-#include "lighting.glsl"
 #include "material.glsl"
-#include "mesh_tex_coords.glsl"
 #include "normal_map.glsl"
+#ifdef RAY_QUERY
+#include "vertex_streams.glsl"
+#include "rays.glsl"
+#endif
+#include "lighting.glsl"
+#include "mesh_tex_coords.glsl"
 #include "wrinkles.glsl"
 
 // The texture slots (mesh.program.yaml, and mesh_triplanar.program.yaml, which is this file built
@@ -86,6 +93,8 @@ const uint kSkinTint = 20u;
 const uint kHair = 21u;
 // The skin's two specular lobes: x and y their roughnesses over the surface's, z the second's share.
 const uint kSkinLobes = 22u;
+// x: the roughness its reflections are traced up to (reflections.glsl).
+const uint kReflectionRoughness = 23u;
 
 // Where the iris's centre is in the eyeball's base colour map, as MetaHuman paints it.
 const vec2 kIrisCentre = vec2(0.5);
@@ -125,6 +134,8 @@ layout(constant_id = 1) const bool kDepthLaid = false;
 #ifdef TRIPLANAR
 // x: texture repeats per metre, y: how sharply the three projections blend.
 const uint kTriplanar = 3u;
+// x: the roughness its reflections are traced up to (reflections.glsl).
+const uint kReflectionRoughness = kTriplanar + 1u;
 #endif
 
 layout(location = 0) in vec4 fragColor;
@@ -488,6 +499,10 @@ void main()
 		                         : baseTexel;
 		albedo.a = MaterialMaskedCoverage(coverageTexel, fragColor);
 	}
+#endif
+#ifdef RAY_QUERY
+	Mirror(
+	    MaterialParameter(kReflectionRoughness).x, surfaceTexel.r, normal, lobes.clearcoatNormal);
 #endif
 	// The map's occlusion holds the cavities the geometry cannot show, beneath the ambient occlusion
 	// passes' larger ones, so the two multiply (Manifest's art standards, "Materials"). A refractive or

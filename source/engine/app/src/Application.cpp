@@ -231,6 +231,7 @@ constexpr std::string_view kMeshletsKey = "render.meshlets";
 constexpr std::string_view kRayTracingKey = "render.rayTracing";
 constexpr std::string_view kRayShadowsKey = "render.rayShadows";
 constexpr std::string_view kRayOcclusionKey = "render.rayOcclusion";
+constexpr std::string_view kRayReflectionsKey = "render.rayReflections";
 constexpr std::string_view kMegaGeometryKey = "render.megaGeometry";
 
 // The geometry budget in MiB (RendererOptions::geometryBudget), in the settings.
@@ -1402,6 +1403,7 @@ void Application::InitRenderer()
 	{ return flagged ? flagged : m_settings->Values().GetBool(key); };
 	options.paths.rayShadows = asked(m_arguments.rayShadows, kRayShadowsKey);
 	options.paths.rayOcclusion = asked(m_arguments.rayOcclusion, kRayOcclusionKey);
+	options.paths.rayReflections = asked(m_arguments.rayReflections, kRayReflectionsKey);
 	options.paths.megaGeometry = allowed(m_arguments.noMegaGeometry, kMegaGeometryKey);
 	options.paths.uiStencil = m_arguments.uiStencil;
 	options.drawEveryFrame = m_arguments.frameStep > 0.0;
@@ -1926,6 +1928,7 @@ void Application::DrawRendererPanel()
 	    stats.shadowCasters[4], static_cast<unsigned long long>(stats.shadowTriangles),
 	    stats.shadowMeshlets);
 	ImGui::Text("The sun's shadows by %s", stats.raySun ? "rays" : "the cascades");
+	ImGui::Text("Reflections %s", stats.rayReflections ? "by rays" : "of the environment");
 	ImGui::Text(
 	    "Lights %u, %u listed, %u casting shadows, %s", stats.lights, stats.listedLights,
 	    stats.castingLights, stats.rayLights ? "traced" : "none traced");
@@ -2029,7 +2032,7 @@ void Application::ReportBenchmark() const
 	Core::Log(
 	    Core::Severity::Info, kShell,
 	    "Benchmark: {} on {} at {}x{}, {} frames after {} to warm up, {} GPU frames measured, "
-	    "ambient occlusion {}, bloom {}, the sun's shadows {}\n"
+	    "ambient occlusion {}, bloom {}, the sun's shadows {}, reflections {}\n"
 	    "GPU time per pass (mean):\n{}"
 	    "Wall time per frame: {:.3f} ms\n"
 	    "Meshes {}: {} outside the view, {} behind a horizon, {} too small to see; {} draws of {} "
@@ -2052,7 +2055,8 @@ void Application::ReportBenchmark() const
 	    !m_benchmarkAmbientOcclusion ? "off"
 	    : stats.rayOcclusion         ? "by rays"
 	                                 : "by the screen's depth",
-	    m_arguments.bloom, stats.raySun ? "by rays" : "by the cascades", passes,
+	    m_arguments.bloom, stats.raySun ? "by rays" : "by the cascades",
+	    stats.rayReflections ? "by rays" : "of the environment", passes,
 	    m_benchmarkSeconds * 1000.0 / m_arguments.benchmarkFrames, stats.meshes, stats.frustumCulled,
 	    stats.horizonCulled, stats.detailCulled, stats.viewBatches, stats.viewTriangles,
 	    stats.viewMeshlets, stats.viewHiddenMeshlets, stats.shadowCasters[0], stats.shadowCasters[1],

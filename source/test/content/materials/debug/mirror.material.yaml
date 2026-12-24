@@ -1,0 +1,6 @@
+# A perfect mirror (docs/rendering.md, "Reflections by rays"), of the mesh's own colour.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [1, 0, 0, 0]

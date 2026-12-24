@@ -1,0 +1,10 @@
+# A mirror that grows rougher across it, from none to 0.5 (scripts/make-sample-textures.py's ramp in the orm
+# map's green), so it crosses the roughness reflections are traced up to with no line to show where.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [1, 0.5, 0, 0]
+textures:
+  - slot: orm
+    path: textures/debug/roughness-ramp/roughness-ramp-orm.png

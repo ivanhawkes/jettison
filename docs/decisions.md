@@ -538,7 +538,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   vertex of the draw's model, a `GpuDeformedVertex` (`render/FrameData.h`; 40 bytes since the tangent
   joined the first two): the position first, so an acceleration structure's build and refit ([J42](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md)) read it at `sizeof(GpuDeformedVertex)` as it is
   (`VK_FORMAT_R32G32B32_SFLOAT`), and the normal beside it, so hit shading
-  ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)) and the raster fetch a vertex's two from one place. The indices are the
+  ([J47](kanban/03-done/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)) and the raster fetch a vertex's two from one place. The indices are the
   model's, so its index buffer and stream table ([J64](kanban/03-done/content-and-mods/p2-ft-j64-texture-coordinate-sets-by-role.md)) serve the deformed vertices
   unchanged and nothing of the sets is copied. The buffer is bound as a storage buffer, so the
   smoke test's synchronisation validation sees the pass's write and the draws' reads, and there is
@@ -700,7 +700,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   type and, for texture coordinates, its range, then the streams as the cooked GLB stores them. A
   draw pushes the table's device address and the vertex stage fetches the sets its material's block
   names, so the mesh shaders ([J40](kanban/03-done/geometry-and-ray-tracing/p2-ft-j40-gpu-culling-and-mesh-shader-drawing.md)) read a page's streams through the same entries
-  at the page's address, and hit shading ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)) a geometry's table by its address,
+  at the page's address, and hit shading ([J47](kanban/03-done/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)) a geometry's table by its address,
   with one decoder for all three. A material's roles are matched to a model's on the CPU, once for
   each set of roles it is drawn on, and the sets written into its block, which hit shading reads as
   a draw does. Rejected: matching roles in the shader from a per-model table of role names, a lookup
@@ -979,6 +979,22 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   neither the head nor itself. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
 - **Bodies do not occlude by rays** (2026-12-24, J46). The mesh drawn is not the sphere that shadow rays test, and
   to rays of 2 m the difference counts. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
+- **Reflections by rays are traced by the shadows' programs, with a switch of their own** (2026-12-24, J47).
+  A path beside `rayShadows` would need every lit program built once more, for a player who wants mirrors and not
+  shadows. An alpha-tested model near gives them back to the environment with the shadows, until J59c.
+  [Reflections by rays](rendering.md#reflections-by-rays)
+- **The cut-off is a material's, 0.3 by default, eased from half of it** (2026-12-24, J47). A sharp ray stands for a
+  lobe about as wide as its alpha: at 0.15 that is a degree or so, and at 0.3 five, where a sharp image is plainly
+  wrong and the cube's blur is not. [Reflections by rays](rendering.md#reflections-by-rays)
+- **Each lobe that is smooth enough traces, so a coated smooth surface traces two** (2026-12-24, J47). One ray shared
+  between the coat and the base would need a rule for which has it, and a line where the rule changes its mind.
+  [Reflections by rays](rendering.md#reflections-by-rays)
+- **A reflection's first hit on a back face is looked into** (2026-12-24, J47). Its ray starts a few pixels' breadth
+  off the surface, inside whatever stands there; stopping at back faces, as an occlusion ray does, would show the
+  inside of every one-sided wall the raster sees through. [Reflections by rays](rendering.md#reflections-by-rays)
+- **A program's descriptor says how a hit reads its material** (2026-12-24, J47), not its name, so a game's own
+  program can be mirrored whole; one that says nothing is mirrored by its first colour, never by a parameter taken for
+  a glow. [Materials and programs](rendering.md#materials-and-programs)
 - **Today's paths stay as the fallback, kept under test** (2026-11-25, the user's). A device without
   mesh shaders or ray queries draws as now: indexed draws, cascades, screen-space ambient occlusion,
   the environment cube. Each new path is a switch whose off reason is logged, and reference views

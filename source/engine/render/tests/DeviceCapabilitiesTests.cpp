@@ -41,6 +41,7 @@ TEST_CASE("Device paths: a device with the features has meshlets and ray tracing
 	CHECK(paths.rayTracing.enabled);
 	CHECK(paths.rayShadows.enabled);
 	CHECK(paths.rayOcclusion.enabled);
+	CHECK(paths.rayReflections.enabled);
 	CHECK_FALSE(paths.megaGeometry.enabled);
 	CHECK(paths.megaGeometry.why.find("clusterAccelerationStructure") != std::string::npos);
 }
@@ -120,6 +121,27 @@ TEST_CASE("Device paths: ambient occlusion is traced as the shadows are, by a sw
 	const DevicePaths asked = ChoosePaths(capabilities, {.rayOcclusion = true});
 	CHECK(asked.rayOcclusion.enabled);
 	CHECK_FALSE(asked.rayShadows.enabled);
+}
+
+
+TEST_CASE("Device paths: reflections are traced by the shadows' programs, by a switch of their own")
+{
+	DeviceCapabilities capabilities = Lavapipe();
+	const DevicePaths refused = ChoosePaths(capabilities, {.rayReflections = false});
+	CHECK(refused.rayShadows.enabled);
+	CHECK_FALSE(refused.rayReflections.enabled);
+	CHECK(refused.rayReflections.why.find("--no-ray-reflections") != std::string::npos);
+	const DevicePaths without =
+	    ChoosePaths(capabilities, {.rayShadows = false, .rayReflections = true});
+	CHECK_FALSE(without.rayReflections.enabled);
+	CHECK(without.rayReflections.why.find("the ray-traced shadows' path") != std::string::npos);
+
+	capabilities.cpu = true;
+	const DevicePaths slow = ChoosePaths(capabilities, {.rayShadows = true});
+	CHECK_FALSE(slow.rayReflections.enabled);
+	CHECK(slow.rayReflections.why.find("--ray-reflections") != std::string::npos);
+	CHECK(
+	    ChoosePaths(capabilities, {.rayShadows = true, .rayReflections = true}).rayReflections.enabled);
 }
 
 

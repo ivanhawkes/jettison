@@ -40,6 +40,11 @@ void RegisterTypes()
 		    .Value<ProgramBlend::Transparent>("Transparent")
 		    .Value<ProgramBlend::Refractive>("Refractive")
 		    .Value<ProgramBlend::Masked>("Masked");
+		RegisterEnum<ProgramHit>("Geometry.ProgramHit")
+		    .Value<ProgramHit::Plain>("Plain")
+		    .Value<ProgramHit::Surface>("Surface")
+		    .Value<ProgramHit::Triplanar>("Triplanar")
+		    .Value<ProgramHit::Glow>("Glow");
 		RegisterWave();
 		RegisterType<ProgramParameter>("Geometry.ProgramParameter")
 		    .Field<&ProgramParameter::name>("name", Attribute::Saved)
@@ -60,6 +65,7 @@ void RegisterTypes()
 		    .Field<&ProgramDefinition::fades>("fades", Attribute::Saved)
 		    .Field<&ProgramDefinition::streams>("streams", Attribute::Saved)
 		    .Field<&ProgramDefinition::doubleSided>("doubleSided", Attribute::Saved)
+		    .Field<&ProgramDefinition::hit>("hit", Attribute::Saved)
 		    .Field<&ProgramDefinition::parameters>("parameters", Attribute::Saved)
 		    .Field<&ProgramDefinition::textures>("textures", Attribute::Saved)
 		    .Field<&ProgramDefinition::variants>("variants", Attribute::Saved);
@@ -295,6 +301,7 @@ std::string WriteMaterial(const MaterialDefinition &material)
 ResolvedMaterial ResolveDefaults(const ProgramDefinition &program)
 {
 	ResolvedMaterial resolved;
+	resolved.hit = program.hit;
 	for (const ProgramParameter &parameter : program.parameters)
 		resolved.parameters.push_back(parameter.defaultValue);
 	for (std::size_t binding = 0; binding < program.textures.size(); ++binding)

@@ -411,6 +411,57 @@ where a frame does not trace, the light shines through everything, as one that d
 The `lamps-rays` reference view is a spot's shadows and `lamps` the same with nothing traced; `lamps-all-rays`
 is twelve lights that all cast, and `lamps-all-count` its rays a pixel.
 
+### Reflections by rays
+
+A smooth surface mirrors the scene by one ray along its reflection, to the nearest thing drawn, in place of
+what [the environment](#the-environment)'s cube has there (J47; `reflections.glsl`). `mesh`, `mesh_triplanar`
+and `glass` do, opaque, blended and refracting alike, in the `_rays` variants that take [the sun's shadow by a
+ray](#sun-shadows-by-rays). There is no denoiser, so what is mirrored is sharp, whatever the roughness says.
+
+- **The path** is `DevicePaths::rayReflections`, on the ray-traced shadows' path, whose programs trace it:
+  `--ray-reflections` and `--no-ray-reflections`, or the setting `render.rayReflections`, off on a CPU device
+  unless asked, and logged as [the others](#the-device-and-its-capabilities) are. The log says what the reflections
+  are by as that changes, and why; `FrameStats::rayReflections`, the Renderer panel and the benchmark's report say
+  it too. While it is on the structures are built in every frame, a sun or none.
+- **The cut-off** is a material's: `reflectionRoughness`, 0.3 by default. A surface up to half as rough takes the
+  ray's answer whole, and from there gives way evenly to the cube, so a roughness map crosses it with no line. At 0
+  the material traces nothing. An anisotropic lobe counts as rough as it is where it is roughest, so brushed metal
+  keeps the cube.
+- **Energy.** The ray's answer takes the place of the cube's radiance and nothing else: the split sum's reflectance,
+  the coat's weight and what each leaves the lobe beneath are as they were. The ray has met what stands in the way,
+  so [ambient occlusion](rendering-effects.md#ambient-occlusion) no longer dims what is traced; the material's own
+  occlusion map, whose cavities no ray sees, still does. The sun's and the lights' highlights are the lit surface's
+  own, as before, and the cube has no sun in it, so neither counts twice; a lamp's glowing mesh and its light's
+  highlight are both seen, as they are without rays.
+- **Clear coat** traces a ray of its own along its own normal, so a coated surface whose base is smooth too traces
+  two. Sheen and hair have no mirror and keep the sky. An eye reflects at its cornea, and skin where it is wet
+  enough. A planet's surface mirrors the cube alone.
+- **Where the ray starts** is where [the shadows'](#sun-shadows-by-rays) do (`RayStart`): off the surface by the
+  levels' stray and a few pixels' breadth. Where something stands on the surface that start may be inside it: a first
+  hit on a back face has the way from the surface to the start traced too, and what is met there is what is mirrored,
+  or every contact in a mirror would have a dark line round it. A normal map may send the reflection into the triangle
+  it leaves, and it is turned back up out of its plane.
+- **At a hit** the surface is lit as plain metallic roughness, with its textures and normal map, by the sun with a
+  shadow ray of its own, the environment and its glow, the draw's own `emissiveScale` and
+  [screen](#a-screen-in-the-world) included. **No local light reaches it**: a mirror in a lamp-lit room shows it dark.
+  Its own mirror is the cube. The program's descriptor says how it is read (`hit`, `Geometry::ProgramHit`):
+  `Surface` by `mesh`'s layout, `Triplanar`, `Glow` for `unlit`, and `Plain`, the default for a game's own
+  program, by its first colour alone, matt.
+- **The texture's level** at a hit is by the breadth of what the pixel sees there: the pixel's own, twice what the
+  surface's normal turns across it, and the lobe's, over the distance. Edges have no such filter, so what is thinner
+  than a pixel in the mirror breaks into dots, and crawls as the camera moves.
+- **A miss** is the cube's radiance along the ray, at the surface's roughness. **Bodies** are in the cube and not in
+  the structures, so a hit past one is the cube's too.
+- **What is mirrored** is [what is traced](#ray-tracing): what the geometry budget leaves out of the structures is
+  missing from every mirror, as are glass, particles and lines; everything ends 2 km from the camera, fading out over
+  the last tenth of it. What is seen only in a mirror is at its ray level, its textures at the levels loaded for
+  where it is, and a screen out of view keeps its last picture.
+- **A frame with an alpha-tested model near** has the cube's reflections until
+  [J59c](characters.md#j59c-alpha-tested-geometry-for-ray-queries), as it has the cascades' shadows.
+
+The `reflections` reference view is their bench, `polished-hull-rays` a station in a hull, `canopy-rays` glass and
+`eye-window-rays` a cornea, each beside the same without.
+
 ### The environment
 
 The sky is drawn behind the scene and also lights it (`render/src/vulkan/Environment.h`). Its stars,
@@ -478,8 +529,8 @@ session hours long animates as smoothly as its first minute.
 
 A program's descriptor, `assets/shaders/<program>.program.yaml`, lists its parameters (vec4s, with
 defaults), its texture slots (each with a fallback: white, black or a flat normal), its blend,
-opaque or transparent, and whether its back faces are drawn (`doubleSided`, glass's; [alpha-tested
-materials](#alpha-tested-materials)). A material is checked against its program when it loads, not when it draws.
+opaque or transparent, whether its back faces are drawn (`doubleSided`, glass's; [alpha-tested
+materials](#alpha-tested-materials)), and how a [reflection's ray](#reflections-by-rays) reads what it hits of it (`hit`). A material is checked against its program when it loads, not when it draws.
 A parameter may declare `range: [min, max]`, the least and greatest of each of its first
 `components` (1 to 4, default 4): a material's value, or an animated parameter's `from` or `to`,
 outside it, or any component not finite, is refused naming the material file and the parameter
@@ -997,8 +1048,8 @@ fallback.
 the brightness in it (`MaterialCache::ResolveScreen`); every other use of the material reads the shared
 block, where the place is the black fallback. So whatever does not go through the draw's block shows the
 screen off, never white or another texture: the depth, shadow and masked programs read no emissive slot,
-the environment's capture draws bodies by their colour, and there is no ray-traced or reflected view yet.
-One that comes must give the hit the draw's block, or it shows screens off.
+and the environment's capture draws bodies by their colour. A ray's hit is given the draw's block, so
+[a mirror](#reflections-by-rays) shows what the screen does.
 
 **Limits.**
 
@@ -1439,7 +1490,7 @@ refits read it too. It is the characters track's
   ignored as glTF has it, so a node scaled to nothing still draws what its joints place.
 - **Shaped for what reads it next.** A position is three floats at a 40-byte stride, which an
   acceleration structure's build and refit read as it is (`VK_FORMAT_R32G32B32_SFLOAT`); the
-  position, normal and tangent sit together, as hit shading ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)) fetches them; and nothing
+  position, normal and tangent sit together, as hit shading ([J47](kanban/03-done/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)) fetches them; and nothing
   of the texture coordinate or colour sets is copied, since the indices are the model's
   ([decided](decisions.md#rendering)). Skinned and morphed draws stay on the indexed path ([drawing
   meshlets](#drawing-meshlets)).
@@ -2046,8 +2097,8 @@ program can trace rays against the scene: `rays.glsl`, included in it, binds the
 `ray_scene.glsl`, its first part, where only whether anything is hit matters. [The sun's
 shadows](#sun-shadows-by-rays), [the local lights'](#local-shadows-by-rays) and [ambient
 occlusion](rendering-effects.md#ambient-occlusion-by-rays) do, and the debug view and the ray
-check below. Nothing is built, held or bound in a
-frame that nothing traces in, as one with no sun, no light that casts and no ambient occlusion, whose image is what it is
+check below; and so do [reflections](#reflections-by-rays). Nothing is built, held or bound in a
+frame that nothing traces in, as one with no sun, no light that casts, no ambient occlusion and no reflections by rays, whose image is what it is
 on a device without the path (J42; `Render::RayScene`, `Render::AccelerationStructures`).
 
 - **What is traced.** Every mesh draw whose bounds come within `kRayTracingRange` (2 km) of the camera,
@@ -2130,10 +2181,10 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   `bufferDeviceAddress`), shadows by rays, [the sun's](#sun-shadows-by-rays) and [the local lights'](#local-shadows-by-rays) (the ray
   tracing path), [ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) (the same) and Mega Geometry
   (the cluster extension, and the ray tracing path). The
-  player turns one off with `--no-meshlets`, `--no-ray-tracing`, `--no-ray-shadows`, `--no-ray-occlusion` or `--no-mega-geometry`, or with
-  `false` in the settings `render.meshlets`, `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion` or
+  player turns one off with `--no-meshlets`, `--no-ray-tracing`, `--no-ray-shadows`, `--no-ray-occlusion`, `--no-ray-reflections` or `--no-mega-geometry`, or with
+  `false` in the settings `render.meshlets`, `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections` or
   `render.megaGeometry` (`RendererOptions`). Shadows and ambient occlusion by rays are off on a CPU device unless
-  `--ray-shadows`, `--ray-occlusion` or a `true` turns them on. The table holds which stencil formats are attachments, and `ChoosePaths` gives
+  `--ray-shadows`, `--ray-occlusion`, `--ray-reflections` or a `true` turns them on. The table holds which stencil formats are attachments, and `ChoosePaths` gives
   the UI's stencil the first of `S8_UINT`, `D24_UNORM_S8_UINT` and `D32_SFLOAT_S8_UINT` the device
   has, or the one `--ui-stencil` forces, so the `clip-masks-d24` and `clip-masks-d32` reference views
   keep the fallbacks drawing. The paths' plan is in

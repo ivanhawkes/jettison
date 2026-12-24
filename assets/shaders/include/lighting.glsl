@@ -80,7 +80,9 @@ vec3 PrefilteredRadiance(vec3 direction, float roughness)
 // sheen is the radiance prefiltered at its roughness, by its colour and albedo, over what it leaves the
 // base; the coat is a second specular sample, along its own reflection at its own roughness, over
 // what its Fresnel term leaves of both. The ambient access dims them all, each specular by as much
-// of it as its lobe is wide, but the light let through from behind.
+// of it as its lobe is wide, but the light let through from behind. Where the program is built with
+// REFLECTIONS, what the base's lobe and the coat's mirror is the scene's, by a ray each
+// (reflections.glsl's MirrorScene).
 // How rough hair's lobes are at least under the sky: light from a hemisphere of directions blurs its
 // highlights into a sheen, as a lobe this wide does.
 const float kHairSkyRoughness = 0.6;
@@ -102,7 +104,17 @@ vec3 HairEnvironment(Surface surface, Lobes lobes, vec3 toViewer, float access)
 	return textureLod(environmentIrradiance, facing, 0.0).rgb * response * access;
 }
 
-vec3 EnvironmentLighting(Surface surface, Lobes lobes, vec3 normal, vec3 toViewer, float access)
+#ifdef REFLECTIONS
+// reflections.glsl's, once the rays' start is defined.
+float mirrorTurn = 0.0;
+float mirrorCoatTurn = 0.0;
+void MirrorScene(
+    vec3 reflected, vec3 normal, float roughness, float turn, vec3 renderPosition,
+    inout vec3 radiance, inout float access);
+#endif
+
+vec3 EnvironmentLighting(
+    Surface surface, Lobes lobes, vec3 normal, vec3 renderPosition, vec3 toViewer, float access)
 {
 	if ((lobes.mask & kLobeHair) != 0u)
 		return HairEnvironment(surface, lobes, toViewer, access);
@@ -114,10 +126,19 @@ vec3 EnvironmentLighting(Surface surface, Lobes lobes, vec3 normal, vec3 toViewe
 		                   normal, toViewer, cross(normal, lobes.anisotropyDirection),
 		                   lobes.anisotropy, surface.roughness));
 	vec2 scaleBias = textureLod(brdfLut, vec2(nDotV, surface.roughness), 0.0).rg;
+	vec3 mirrored = PrefilteredRadiance(reflected, surface.roughness);
+	float mirroredAccess = SpecularAccess(nDotV, access, surface.roughness);
+#ifdef REFLECTIONS
+	// An anisotropic lobe is as rough as it is where it is roughest, so a brushed surface keeps the cube.
+	float roughest = surface.roughness;
+	if ((lobes.mask & kLobeAnisotropy) != 0u)
+		roughest = sqrt(
+		    mix(roughest * roughest, 1.0, lobes.anisotropy * lobes.anisotropy));
+	MirrorScene(reflected, normal, roughest, mirrorTurn, renderPosition, mirrored, mirroredAccess);
+#endif
 	vec3 radiance = EnvironmentBase(
-	    surface, lobes, textureLod(environmentIrradiance, normal, 0.0).rgb,
-	    PrefilteredRadiance(reflected, surface.roughness), scaleBias, access,
-	    SpecularAccess(nDotV, access, surface.roughness));
+	    surface, lobes, textureLod(environmentIrradiance, normal, 0.0).rgb, mirrored, scaleBias, access,
+	    mirroredAccess);
 	if ((lobes.mask & kLobeSheen) != 0u)
 	{
 		float albedo = textureLod(brdfLut, vec2(nDotV, lobes.sheenRoughness), 0.0).b;
@@ -132,9 +153,16 @@ vec3 EnvironmentLighting(Surface surface, Lobes lobes, vec3 normal, vec3 toViewe
 		float coatWeight =
 		    lobes.clearcoat * (kDielectricF0 + (1.0 - kDielectricF0) * FresnelWeight(coatDotV));
 		vec2 coatScaleBias = textureLod(brdfLut, vec2(coatDotV, lobes.clearcoatRoughness), 0.0).rg;
-		vec3 coat = PrefilteredRadiance(reflect(-toViewer, coatNormal), lobes.clearcoatRoughness) *
-		            ((coatScaleBias.x + coatScaleBias.y) *
-		             SpecularAccess(coatDotV, access, lobes.clearcoatRoughness));
+		vec3 coatReflected = reflect(-toViewer, coatNormal);
+		vec3 coatMirrored = PrefilteredRadiance(coatReflected, lobes.clearcoatRoughness);
+		float coatAccess = SpecularAccess(coatDotV, access, lobes.clearcoatRoughness);
+#ifdef REFLECTIONS
+		if (coatWeight > 0.0)
+			MirrorScene(
+			    coatReflected, coatNormal, lobes.clearcoatRoughness, mirrorCoatTurn, renderPosition,
+			    coatMirrored, coatAccess);
+#endif
+		vec3 coat = coatMirrored * ((coatScaleBias.x + coatScaleBias.y) * coatAccess);
 		radiance = radiance * (1.0 - coatWeight) + coat * coatWeight;
 	}
 	return radiance;
@@ -573,6 +601,10 @@ vec3 FacingNormal(vec3 normal, vec3 toViewer)
 	return normalize(normal - toViewer * min(dot(normal, toViewer) - 0.001, 0.0));
 }
 
+#ifdef REFLECTIONS
+#include "reflections.glsl"
+#endif
+
 // The light a surface sends towards the camera, which is at the render-space origin, with the
 // principled lobes given, the sun's light by colour the share given of what it is above the air (the
 // planet program's terminator and the shadows of rings and clouds; 1 for every other program), and
@@ -715,7 +747,7 @@ vec3 ShadeSurfaceSunlit(
 	if (frame.counts.y == kDebugViewShadowRays)
 		return HeatColor(shadowRays, kShadowedLightsPerPixel) *
 		       (0.5 + 0.5 * max(dot(normal, toViewer), 0.0));
-	return radiance + EnvironmentLighting(surface, lobes, normal, toViewer, access);
+	return radiance + EnvironmentLighting(surface, lobes, normal, renderPosition, toViewer, access);
 }
 
 // A surface with none of the principled lobes.

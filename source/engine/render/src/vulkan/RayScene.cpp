@@ -111,6 +111,7 @@ void WriteRayInstances(
 		record = source.record;
 		record.deformed = instance.vertices;
 		record.lift = plan.lifts[index];
+		record.emissiveScale = draw.emissiveScale;
 		if (source.whole && plan.drawnWhole[index] == source.lod && index < kMaxObjectIds)
 			record.flags |= kRayExact;
 	}

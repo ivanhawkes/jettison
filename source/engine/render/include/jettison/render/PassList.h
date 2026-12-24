@@ -53,6 +53,7 @@ enum class Usage
 	StorageReadVertex,      // a storage buffer read by a vertex shader
 	StorageReadTask,        // ... by a task shader, on a device whose meshlet path is on
 	StorageReadFragment,    // ... by a fragment shader
+	StorageReadGraphics,    // ... by a vertex and a fragment shader both
 	StorageReadCompute,     // a storage buffer or image read by a compute shader
 	StorageWriteCompute,    // ... written by one
 	StorageReadBuild,       // ... read as the geometry an acceleration structure is built from

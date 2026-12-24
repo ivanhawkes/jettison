@@ -44,6 +44,7 @@ Layout LayoutOf(Usage usage)
 		case Usage::StorageReadVertex:
 		case Usage::StorageReadTask:
 		case Usage::StorageReadFragment:
+		case Usage::StorageReadGraphics:
 		case Usage::StorageReadBuild:
 		case Usage::StructuresWrite:
 		case Usage::StructuresReadFragment:
@@ -67,6 +68,7 @@ bool ValidFor(Usage usage, ResourceKind kind)
 		case Usage::StorageReadVertex:
 		case Usage::StorageReadTask:
 		case Usage::StorageReadFragment:
+		case Usage::StorageReadGraphics:
 		case Usage::StorageReadBuild: return kind == ResourceKind::Buffer;
 		case Usage::StructuresWrite:
 		case Usage::StructuresReadFragment:
@@ -92,6 +94,7 @@ bool ValidIn(Usage usage, PassKind kind)
 		case Usage::StorageReadVertex:
 		case Usage::StorageReadTask:
 		case Usage::StorageReadFragment:
+		case Usage::StorageReadGraphics:
 		case Usage::StructuresReadFragment: return kind == PassKind::Graphics;
 		// A build is outside any shader, and any rendering, as a dispatch is.
 		case Usage::StorageReadBuild:
@@ -164,6 +167,7 @@ std::string_view ToString(Usage usage)
 		case Usage::StorageReadVertex: return "StorageReadVertex";
 		case Usage::StorageReadTask: return "StorageReadTask";
 		case Usage::StorageReadFragment: return "StorageReadFragment";
+		case Usage::StorageReadGraphics: return "StorageReadGraphics";
 		case Usage::StorageReadCompute: return "StorageReadCompute";
 		case Usage::StorageWriteCompute: return "StorageWriteCompute";
 		case Usage::StorageReadBuild: return "StorageReadBuild";

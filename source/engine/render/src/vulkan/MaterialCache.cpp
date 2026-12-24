@@ -929,7 +929,7 @@ void MaterialCache::AppendBlock(
 		    std::bit_cast<float>(slots[slot + 2]), std::bit_cast<float>(slots[slot + 3]));
 
 	// The sets: each slot's, eight to a word, then the ones the vertex stage fetches and one more than
-	// the colour set, 0 for none.
+	// the colour set, 0 for none; and how a ray that hits it reads it.
 	std::array<std::uint32_t, kSlotSetVectors * kSlotsPerVector> slotSets{};
 	for (std::size_t slot = 0; slot < Geometry::kMaterialTextureSlots; ++slot)
 		slotSets.at(slot / kSlotSetsPerWord) |=
@@ -942,7 +942,8 @@ void MaterialCache::AppendBlock(
 	parameters.emplace_back(
 	    std::bit_cast<float>(sets.texCoordMask),
 	    std::bit_cast<float>(sets.color ? *sets.color + 1 : 0u),
-	    std::bit_cast<float>(sets.thickness ? *sets.thickness + 1 : 0u), 0.0f);
+	    std::bit_cast<float>(sets.thickness ? *sets.thickness + 1 : 0u),
+	    std::bit_cast<float>(static_cast<std::uint32_t>(material.hit)));
 	Geometry::EvaluateParameters(material, time, parameters);
 }
 

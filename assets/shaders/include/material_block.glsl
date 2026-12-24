@@ -5,7 +5,8 @@
 // it fetches from here; material.glsl adds the texture table, for the fragment stage.
 //
 // Every draw has one material, its offset a push constant, so what the block holds is the same
-// across the draw.
+// across the draw. What a ray hits has another's, by its own offset (rays.glsl's RayGeometry), so each
+// read comes twice, the one named Of taking the offset.
 
 layout(std430, set = 0, binding = 3) readonly buffer MaterialBlocks
 {
@@ -27,10 +28,15 @@ const uint kMaterialSetsPerWord = 8u;
 const uint kMaterialSlotSetVectors = (kMaterialTextureSlots / kMaterialSetsPerWord + 3u) / 4u;
 const uint kMaterialSetVectors = kMaterialSlotSetVectors + 1u;
 
-vec4 MaterialParameter(uint index)
+vec4 MaterialParameterOf(uint material, uint index)
 {
 	return uintBitsToFloat(
-	    materialWords[draw.materialOffset + kMaterialSlotVectors + kMaterialSetVectors + index]);
+	    materialWords[material + kMaterialSlotVectors + kMaterialSetVectors + index]);
+}
+
+vec4 MaterialParameter(uint index)
+{
+	return MaterialParameterOf(draw.materialOffset, index);
 }
 
 // A slot's word: its texture's index into the table in the low kMaterialLodShift bits, and above
@@ -41,9 +47,19 @@ const uint kMaterialLodShift = 16u;
 const uint kMaterialIndexMask = (1u << kMaterialLodShift) - 1u;
 const float kMaterialLodStep = 1.0 / 256.0;
 
+uint MaterialTextureWordOf(uint material, uint slot)
+{
+	return materialWords[material + slot / 4u][slot % 4u];
+}
+
 uint MaterialTextureWord(uint slot)
 {
-	return materialWords[draw.materialOffset + slot / 4u][slot % 4u];
+	return MaterialTextureWordOf(draw.materialOffset, slot);
+}
+
+float MaterialWordMinLod(uint word)
+{
+	return float(word >> kMaterialLodShift) * kMaterialLodStep;
 }
 
 uint MaterialTextureIndex(uint slot)
@@ -53,22 +69,38 @@ uint MaterialTextureIndex(uint slot)
 
 float MaterialTextureMinLod(uint slot)
 {
-	return float(MaterialTextureWord(slot) >> kMaterialLodShift) * kMaterialLodStep;
+	return MaterialWordMinLod(MaterialTextureWord(slot));
 }
 
 // Geometry::MaterialSets: x, the sets the vertex stage fetches, a bit a set; y, one more than the colour
 // set the program multiplies by, 0 for white; z, one more than the colour set that holds the skin's
-// thickness, 0 for none (J105).
+// thickness, 0 for none (J105). w is how a ray that hits the material reads it, one of the kHit below.
+uvec4 MaterialSetsOf(uint material)
+{
+	return materialWords[material + kMaterialSlotVectors + kMaterialSlotSetVectors];
+}
+
 uvec4 MaterialSets()
 {
-	return materialWords[draw.materialOffset + kMaterialSlotVectors + kMaterialSlotSetVectors];
+	return MaterialSetsOf(draw.materialOffset);
 }
+
+// Geometry::ProgramHit (geometry/Material.h).
+const uint kHitPlain = 0u;
+const uint kHitSurface = 1u;
+const uint kHitTriplanar = 2u;
+const uint kHitGlow = 3u;
 
 // Each slot's texture coordinate set, a nibble a slot, slot 0 lowest, the slot sets' vectors after the
 // slots.
-uint MaterialSlotSet(uint slot)
+uint MaterialSlotSetOf(uint material, uint slot)
 {
 	uint index = slot / kMaterialSetsPerWord;
-	uint word = materialWords[draw.materialOffset + kMaterialSlotVectors + index / 4u][index % 4u];
+	uint word = materialWords[material + kMaterialSlotVectors + index / 4u][index % 4u];
 	return (word >> ((slot % kMaterialSetsPerWord) * kMaterialSetBits)) & kMaterialNoSet;
+}
+
+uint MaterialSlotSet(uint slot)
+{
+	return MaterialSlotSetOf(draw.materialOffset, slot);
 }

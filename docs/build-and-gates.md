@@ -713,11 +713,12 @@ It makes seven runs:
 4. `ground --smoke-test`, the [ground sample](sample-game.md#the-ground-sample), from its own
    content.
 5. `render_test --smoke-test` over `scene/traced.yaml` twice, the second time in a budget of 3 MiB and with
-   [the sun's](rendering.md#sun-shadows-by-rays) and [its lamp's](rendering.md#local-shadows-by-rays) shadows traced, which lavapipe does only when asked: posed
+   [the sun's](rendering.md#sun-shadows-by-rays) and [its lamp's](rendering.md#local-shadows-by-rays) shadows, its ambient occlusion and its
+   [reflections](rendering.md#reflections-by-rays) traced, which lavapipe does only when asked: posed
    figures whose camera goes out to 18 m and back, so they cross their levels of detail. In every run
    with the ray-tracing path on, the [ray check](rendering.md#ray-tracing) holds what rays hit to what
    the prepass drew; these fail too where no deformed draw's structure was built and refitted, or no
-   frame traced the sun's shadows or the lamp's.
+   frame traced the sun's shadows, the lamp's, the ambient occlusion or the reflections.
 6. `render_test` over `scene/transmission.yaml`, without the sequence, its refractive balls on the
    effects layer hidden until frame 30 and the run ended by a screenshot once they have loaded. The
    renderer logs the frame it makes the [opaque copy](rendering-effects.md#refraction) at, and the

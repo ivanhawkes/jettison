@@ -57,6 +57,10 @@ struct FrameStats
 	// "Ambient occlusion by rays"); false too in a frame without it.
 	bool rayOcclusion{false};
 
+	// Smooth surfaces mirrored the scene by rays, not the environment alone (docs/rendering.md,
+	// "Reflections by rays").
+	bool rayReflections{false};
+
 	// The transparent draws in view, back to front: runs of mesh instances and emitters' particles.
 	std::uint32_t transparentBatches{0};
 

@@ -27,6 +27,13 @@ parameters:
   # rgb: colour, a: intensity in the HDR target's linear units.
   - name: emissive
     default: [0, 0, 0, 0]
+  # x: the roughness up to which what its surface mirrors is the scene's, by a ray, where they are traced
+  # (docs/rendering.md, "Reflections by rays"), giving way to the environment's cube from half of it on;
+  # rougher, or at 0, it mirrors the cube alone.
+  - name: reflectionRoughness
+    default: [0.3, 0, 0, 0]
+    components: 1
+    range: [0, 1]
 textures:
   - name: tint
     fallback: White

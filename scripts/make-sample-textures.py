@@ -293,3 +293,7 @@ def hair(u, v):
     shade = 0.6 + 0.4 * v
     return (0.42 * shade, 0.27 * shade, 0.15 * shade, alpha)
 png('hair-cards-color.png', painted(HAIR, HAIR, hair))
+
+# A roughness that rises evenly across the image (materials/debug/mirror-ramp.material.yaml), as glTF packs
+# it: no occlusion, the roughness in green, all metal. Into source/test/content/textures/debug/roughness-ramp.
+png('roughness-ramp-orm.png', [[(255, x, 255) for x in range(SIZE)] for _ in range(4)])

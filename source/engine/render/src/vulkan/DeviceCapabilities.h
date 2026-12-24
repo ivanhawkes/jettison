@@ -113,6 +113,10 @@ struct DevicePaths
 	// Ambient occlusion by rays, on the ray tracing path; from the screen's depth without.
 	PathState rayOcclusion;
 
+	// What smooth surfaces mirror by rays, on the ray-traced shadows' path, whose programs trace it;
+	// the environment's cube without.
+	PathState rayReflections;
+
 	// Cluster acceleration structures, built on the ray tracing path's structures; plain
 	// bottom-level structures without.
 	PathState megaGeometry;

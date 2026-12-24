@@ -199,7 +199,7 @@ How: [rendering](rendering.md), and
 | Ray-traced shadows and ambient occlusion | In | By ray queries where the device has them; cascades and screen-space occlusion stay the fallback. The [sun's shadows](rendering.md#sun-shadows-by-rays), [the local lights'](rendering.md#local-shadows-by-rays) and [ambient occlusion](rendering-effects.md#ambient-occlusion-by-rays) |
 | Atmospheres and rings | In | Scattering shells and rings seen from orbit |
 | Sky | In | A procedural sky of stars, a band and nebula, per scene |
-| Reflections | In | Image-based lighting; ray-traced sharp reflections are open ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)); screen-space reflections are out, needing most of a G-buffer |
+| Reflections | In | Image-based lighting, and sharp reflections of the scene by [rays](rendering.md#reflections-by-rays) where the device can; screen-space reflections are out, needing most of a G-buffer |
 | Anti-aliasing | In | MSAA on the HDR target today; temporal AA replaces it in [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md) ([decisions](decisions.md#rendering)) |
 | Colour space | In | Linear workflow, HDR targets and an sRGB swapchain; expensive to retrofit |
 | Triplanar mapping | In | Surfaces without authored texture coordinates |

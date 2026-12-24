@@ -10,6 +10,8 @@ fades: true
 # texture's finer levels are read only once a draw is near enough to show them (Render::
 # ProgramDefinition::streams).
 streams: true
+# How a ray that hits its surface reads its material (Geometry::ProgramHit): as this one has it.
+hit: Surface
 parameters:
   # Each channel 0 to 1, as glTF's baseColorFactor.
   - name: baseColor
@@ -123,6 +125,13 @@ parameters:
   # over the surface's, z the second's share; one lobe by default.
   - name: skinLobes
     default: [1, 1, 0, 0]
+  # x: the roughness up to which what its surface mirrors is the scene's, by a ray, where they are traced
+  # (docs/rendering.md, "Reflections by rays"), giving way to the environment's cube from half of it on;
+  # rougher, or at 0, it mirrors the cube alone.
+  - name: reflectionRoughness
+    default: [0.3, 0, 0, 0]
+    components: 1
+    range: [0, 1]
 textures:
   - name: baseColor
     fallback: White

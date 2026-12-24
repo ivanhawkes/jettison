@@ -261,10 +261,10 @@ run_app() {
 	fi
 	# The ray-tracing bench, its camera sent out and back in so its figures cross their levels of detail
 	# with the ray check on; then again in a budget that has draws and structures give way, and with the
-	# sun's and its lamp's shadows and the ambient occlusion traced, which a software device does only
-	# when asked.
+	# sun's and its lamp's shadows, the ambient occlusion and the reflections traced, which a software
+	# device does only when asked.
 	traced_log="$(mktemp "${TMPDIR:-/tmp}/jettison-smoke-traced.XXXXXX")"
-	for traced_args in "" "--geometry-budget 3 --ray-shadows --ambient-occlusion --ray-occlusion"; do
+	for traced_args in "" "--geometry-budget 3 --ray-shadows --ambient-occlusion --ray-occlusion --ray-reflections"; do
 		echo "smoke-test: the ray-tracing bench ${traced_args:-in the budget of the others}"
 		traced_user="$(mktemp -d "${TMPDIR:-/tmp}/jettison-smoke-user.XXXXXX")"
 		traced_command=("$@")
@@ -385,6 +385,11 @@ if [ -n "${traced_log:-}" ] && [ -f "$traced_log" ] && grep -q 'Path ray tracing
 	if ! grep -q "the ambient occlusion: by rays" "$traced_log"; then
 		echo "smoke-test: FAIL (the ray-tracing path was on and no frame of the bench traced its ambient occlusion)" >&2
 		grep -E "ambient occlusion" "$traced_log" >&2 || true
+		status=1
+	fi
+	if ! grep -q "the reflections: by rays" "$traced_log"; then
+		echo "smoke-test: FAIL (the ray-tracing path was on and no frame of the bench traced reflections)" >&2
+		grep -E "reflections" "$traced_log" >&2 || true
 		status=1
 	fi
 fi

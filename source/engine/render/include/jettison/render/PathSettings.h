@@ -26,6 +26,11 @@ struct PathSettings
 	// rays").
 	std::optional<bool> rayOcclusion{};
 
+	// What a smooth surface mirrors by a ray in place of the environment's cube (--ray-reflections,
+	// --no-ray-reflections, the setting render.rayReflections), on the ray-traced shadows' path;
+	// without a word either way as rayShadows is (docs/rendering.md, "Reflections by rays").
+	std::optional<bool> rayReflections{};
+
 	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), so a run draws a fallback the
 	// device would not choose; empty for the first the device has. Init fails for one it lacks.
 	std::string uiStencil{};

@@ -78,7 +78,7 @@ devices before it was used ([what was checked](#facts-checked)).
 | Depth prepass | Every frame, the opaque pass drawn where it laid the depth ([decided](decisions.md#rendering)) | Unchanged, so rays are not traced for hidden fragments |
 | Shadows | The sun's by [rays](rendering.md#sun-shadows-by-rays) where the device has ray queries, its four 2048² cascades and a close map otherwise (J44); a point or spot light's that asks for them [by rays](rendering.md#local-shadows-by-rays) alone (J45) | As built |
 | Ambient occlusion | The `ambient-occlusion` pass from the prepass's depth and normals, then a blur | The same pass, inputs and blur, sampling the scene with rays ([J46](kanban/03-done/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)) |
-| Reflections | The environment cube; screen-space reflections out by decision | Ray-traced sharp reflections below a roughness cut-off ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)); screen-space reflections stay out |
+| Reflections | The environment cube; screen-space reflections out by decision | Ray-traced sharp reflections below a roughness cut-off ([J47](kanban/03-done/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)); screen-space reflections stay out |
 | Assets | `jettison_pack` packs files as they are; textures made by import scripts (`scripts/import-planet-textures.sh`, `ktx create`) | `jettison_cook` cooks models and textures before packing |
 | Device | Vulkan 1.3, dynamic rendering and synchronization2 required; no optional features | Vulkan 1.4; one table of optional capabilities, each logged and overridable ([J36](kanban/03-done/geometry-and-ray-tracing/p2-ft-j36-vulkan-1-4-and-the-devices-features.md)) |
 | Shaders | `glslc --target-env=vulkan1.3`, with variants built by `jettison_compile_shader_variant` | Variants for mesh shaders and ray queries, from the same sources |
@@ -554,7 +554,7 @@ flowchart TD
   bounded whatever a scene asks; the rest light it unshadowed ([as built](rendering.md#local-shadows-by-rays)).
 - **Ambient occlusion** ([J46](kanban/03-done/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)): four short rays a pixel, from the prepass's depth
   and normals, in the existing pass, through its existing blur ([as built](rendering-effects.md#ambient-occlusion-by-rays)).
-- **Sharp reflections** ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)): one ray a pixel below a roughness cut-off. The hit
+- **Sharp reflections** ([J47](kanban/03-done/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)): one ray a pixel below a roughness cut-off. The hit
   is shaded from a bindless material table and the hit's vertices fetched by buffer address: the
   sun with a shadow ray, the environment and emission. Local lights at a hit are left out, because
   the light grid covers only the view. A miss, or a rougher surface, keeps the environment cube.
@@ -758,6 +758,10 @@ occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) as built, and
 
 ### J47. Sharp ray-traced reflections
 
+Built 2026-12-24 ([the card](kanban/03-done/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)), [reflections by
+rays](rendering.md#reflections-by-rays) as built; what they cost on the 5060 Ti and 5070 Ti is still to be measured, by the
+card's commands.
+
 - **Delivers.** One ray a pixel below the roughness cut-off (a material parameter with an engine
   default), hit shading by the sun with a shadow ray, the environment and emission, the
   environment cube for a miss. The decision against screen-space reflections stands.
@@ -898,7 +902,7 @@ order, logging each step with the model's name:
 | The cluster extension is NVIDIA's and unratified | It may be replaced by an `EXT` | One builder behind the capability table |
 | FidelityFX v1.1.4's denoisers are a frozen release, written for its own buffers | Integration work, and the fixes are ours | Vendored as shader sources, pinned; sharp reflections and hard shadows first, so nothing waits on it before J49 |
 | A GLB and its page file out of step (a reload, a mod) | The wrong meshlets drawn | [The pair](#cooked-formats) check: the same mount and cook key, or the indexed path |
-| Hit shading has no local lights | Reflections darker than the scene near lamps | The emission and the environment carry most of a space scene; measured with art in J47 |
+| Hit shading has no local lights | Reflections darker than the scene near lamps | The emission and the environment carry most of a space scene; a mirror in a lamp-lit room shows it dark ([J47's card](kanban/03-done/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md), which says what the nearest few would take) |
 | The prepass, off by decision for its cost | Ray-traced effects with it off trace hidden fragments | Settled before J44: the prepass runs every frame ([decided](decisions.md#rendering)) |
 | Load time of cooking dense models | Slow cooks for artists | The watch cooks one file at a time; measured on the generated meshes in J39: 0.18 s for the 81,920-triangle asteroid's hierarchy in Debug, on one core |
 | Cooked binaries in a game's repository | The repository grows | The game's choice (Git LFS or otherwise); the cook's same-bytes rule keeps churn down |

@@ -1,0 +1,108 @@
+# The reflections' bench (docs/rendering.md, "Reflections by rays"), before a wall that is a mirror growing
+# rougher from its left to its right, on a polished deck, under the sun: a mirror ball, a figure swaying, a
+# textured crate, a rock of triplanar plating, a lamp that is its own light, a display and a pane of glass.
+# Each is in the ball and the deck, and the wall shows them ever less sharply until it shows the sky alone.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-5.0e10, 7.0e10, 8.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3
+  - id: sky
+    sky:
+      seed: 11
+      stars: 6000
+      starFlux: 3.0e-5
+      band:
+        normal: [0.3, 0.9, -0.3]
+        width: 0.25
+        color: [0.08, 0.07, 0.06]
+  - id: stage
+    transform:
+      translation: [0, 0.9, 0]
+  - id: deck
+    transform:
+      translation: [0, -0.05, 0]
+      scale: [3, 0.05, 2.4]
+    mesh:
+      shape: box
+      color: [0.5, 0.52, 0.56]
+      material: materials/debug/polished-hull.material.yaml
+  - id: wall
+    transform:
+      translation: [0, 1.2, -2.4]
+      scale: [3, 1.2, 0.05]
+    mesh:
+      shape: box
+      color: [0.9, 0.9, 0.92]
+      material: materials/debug/mirror-ramp.material.yaml
+  - id: ball
+    transform:
+      translation: [-1.5, 0.6, -0.4]
+      scale: [0.6, 0.6, 0.6]
+    mesh:
+      shape: sphere
+      color: [0.95, 0.95, 0.95]
+      material: materials/debug/mirror.material.yaml
+  - id: figure
+    transform:
+      translation: [-0.2, 0, 0.2]
+    mesh:
+      model: models/characters/figure.glb
+    animation:
+      clip: Sway
+      speed: 1
+      loop: true
+      playing: true
+  - id: crate
+    transform:
+      translation: [1.1, 0.35, -1.2]
+      scale: [0.35, 0.35, 0.35]
+    mesh:
+      model: models/crate.glb
+  - id: plating
+    transform:
+      translation: [2.1, 0.4, -0.6]
+      scale: [0.4, 0.4, 0.4]
+    mesh:
+      shape: icosphere
+      color: [0.55, 0.6, 0.7]
+      material: materials/trims/hull.material.yaml
+  - id: lamp
+    transform:
+      translation: [0.7, 0.16, 0.7]
+      scale: [0.16, 0.16, 0.16]
+    mesh:
+      shape: icosphere
+      color: [1, 0.45, 0.15]
+      emissiveScale: [1, 1, 1, 0.4]
+      material: materials/effects/lamp.material.yaml
+  - id: display
+    transform:
+      translation: [2.2, 1.4, -1.6]
+      rotation: [0, -0.5, 0]
+      scale: [0.6, -0.21, 0.02]
+    mesh:
+      shape: box
+      material: materials/props/display.material.yaml
+  - id: pane
+    transform:
+      translation: [1.7, 0.6, 0.9]
+      rotation: [0, 0.5, 0]
+      scale: [0.5, 0.6, 0.01]
+    mesh:
+      shape: box
+      material: materials/effects/glass.material.yaml
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.1
+      active: true
+      orbit:
+        target: stage
+        distance: 5
+        yaw: -0.35
+        pitch: 0.22
+        minDistance: 0.5

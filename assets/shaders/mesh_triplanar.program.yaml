@@ -5,6 +5,8 @@
 version: 1
 # Its fragment stage leaves out a fading draw's pixels as the depth prepass does (fade_in.glsl).
 fades: true
+# How a ray that hits its surface reads its material (Geometry::ProgramHit): projected, as it is drawn.
+hit: Triplanar
 parameters:
   - name: baseColor
     default: [1, 1, 1, 1]
@@ -18,6 +20,13 @@ parameters:
   # x: texture repeats per metre of the object, y: how sharply the projections blend (1 or more).
   - name: triplanar
     default: [1, 4, 0, 0]
+  # x: the roughness up to which what its surface mirrors is the scene's, by a ray, where they are traced
+  # (docs/rendering.md, "Reflections by rays"), giving way to the environment's cube from half of it on;
+  # rougher, or at 0, it mirrors the cube alone.
+  - name: reflectionRoughness
+    default: [0.3, 0, 0, 0]
+    components: 1
+    range: [0, 1]
 textures:
   - name: baseColor
     fallback: White

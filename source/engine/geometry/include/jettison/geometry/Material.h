@@ -101,6 +101,19 @@ struct ProgramVariant
 	bool doubleSided{false};
 };
 
+// How a ray that hits a surface of a program's reads its material, since it is shaded there by the
+// reflecting surface's program and not its own (assets/shaders/include/reflections.glsl; kHit* in
+// material_block.glsl). By its layout: Surface has mesh's first five parameters and first four slots,
+// Triplanar mesh_triplanar's, Glow unlit's. Any other's is Plain, a matt surface of its first
+// parameter's and first slot's colour.
+enum class ProgramHit : std::uint8_t
+{
+	Plain,
+	Surface,
+	Triplanar,
+	Glow,
+};
+
 // shaders/<program>.program.yaml.
 struct ProgramDefinition
 {
@@ -121,6 +134,7 @@ struct ProgramDefinition
 	// Its surfaces' back faces are drawn, as glass's are, so a canopy is seen from inside; otherwise a
 	// material's are culled unless a variant it uses is double-sided (DoubleSided).
 	bool doubleSided{false};
+	ProgramHit hit{ProgramHit::Plain};
 	std::vector<ProgramParameter> parameters;
 	std::vector<ProgramTexture> textures;
 	std::vector<ProgramVariant> variants;
@@ -267,6 +281,7 @@ struct ResolvedMaterial
 
 	// The program's variants it uses, one bit each in the program's order (ProgramVariant).
 	std::uint32_t variants{0};
+	ProgramHit hit{ProgramHit::Plain};
 
 	// Its binding's path is empty and its fallback Black, whatever the slot's is, so whatever reads the
 	// material without a draw's own screen reads it off.

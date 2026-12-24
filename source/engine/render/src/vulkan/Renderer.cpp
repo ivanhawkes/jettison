@@ -430,6 +430,7 @@ void Renderer::CreateLayouts()
 	m_drawStages = kDrawStages | meshletStages;
 	m_rayShadows = m_pDeviceContext->Paths().rayShadows.enabled;
 	m_rayOcclusion = m_pDeviceContext->Paths().rayOcclusion.enabled;
+	m_rayReflections = m_pDeviceContext->Paths().rayReflections.enabled;
 	const std::array<VkDescriptorSetLayoutBinding, 24> frameBindings{{
 	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
@@ -787,6 +788,10 @@ void Renderer::CreatePassList()
 	     {m_accessResource, Usage::SampledFragment},
 	     {m_accessBlurredResource, Usage::ColorAttachment}});
 
+	// What a reflection's ray hits is shaded there, from a deformed draw's own vertices where it is
+	// one's.
+	const Usage deformedUse = m_rayReflections ? Usage::StorageReadGraphics : Usage::StorageReadVertex;
+
 	// The resolves are the opaque pass's: dynamic rendering resolves the multisampled colour into the
 	// single-sampled target as the pass ends, and the depth and stencil to sample zero, as attachment
 	// writes; the stencil is what the post passes test.
@@ -803,7 +808,7 @@ void Renderer::CreatePassList()
 	    {m_lightIndicesResource, Usage::StorageReadFragment},
 	    {m_particlesResource, Usage::StorageReadVertex},
 	    {m_particleOrderResource, Usage::StorageReadVertex},
-	    {m_deformedResource, Usage::StorageReadVertex}};
+	    {m_deformedResource, deformedUse}};
 	if (m_meshlets)
 		opaqueUses.push_back({m_pyramidResource, Usage::StorageReadTask});
 	if (m_rayShadows)
@@ -833,7 +838,7 @@ void Renderer::CreatePassList()
 	    {m_lightIndicesResource, Usage::StorageReadFragment},
 	    {m_particlesResource, Usage::StorageReadVertex},
 	    {m_particleOrderResource, Usage::StorageReadVertex},
-	    {m_deformedResource, Usage::StorageReadVertex}};
+	    {m_deformedResource, deformedUse}};
 	if (m_rayShadows)
 		transparentUses.push_back({m_structuresResource, Usage::StructuresReadFragment});
 	m_softTransparentPass = m_passes.AddPass("soft-transparent", PassKind::Graphics, transparentUses);
@@ -2050,7 +2055,7 @@ void Renderer::WriteFrame(
 	    m_outlineScratch, [](const GpuOutline &outline) { return outline.style.x != 0.0f; });
 	constants.effects = glm::uvec4{
 	    m_frameAmbientOcclusion ? 1u : 0u, static_cast<std::uint32_t>(m_outlineScratch.size()),
-	    m_frameGlows ? 1u : 0u, 0u};
+	    m_frameGlows ? 1u : 0u, m_frameRayReflections ? 1u : 0u};
 	m_frameStats.outlines = static_cast<std::uint32_t>(m_outlineScratch.size());
 	m_pDeviceContext->WriteBuffer(frame.constants, &constants, sizeof(constants));
 }
@@ -2183,7 +2188,7 @@ void Renderer::WriteRays(
 	m_pRays->SetObjects(m_outputSampler, m_targets.objectIds.view);
 	m_pRays->Write(
 	    m_currentFrame, draws, m_drawLods, whole, lifts, m_deformRanges, frame.deformed,
-	    m_frameTowardsSun, m_frameLightsCast, m_rayRoom);
+	    m_frameTowardsSun, m_frameLightsCast || m_frameRayReflections, m_rayRoom);
 	m_pRays->Report(m_frameStats);
 }
 
@@ -3260,7 +3265,7 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws)
 {
 	const bool viewed = m_checkRays || m_debugView == DebugView::Rays;
 	const bool sun = m_frameShadows;
-	const bool shadows = m_rayShadows && (sun || m_frameLightsCast);
+	const bool shadows = m_rayShadows && (sun || m_frameLightsCast || m_rayReflections);
 	const bool occlusion = m_rayOcclusion && m_ambientOcclusion;
 	if (m_pRays && (viewed || shadows || occlusion))
 		m_pRays->Gather(draws, m_drawMaterials);
@@ -3271,6 +3276,7 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws)
 	// prepass's depth, which the cards are cut out of.
 	const Model *pCutOut = shadows || occlusion ? m_pRays->CutOut() : nullptr;
 	m_frameRayShadows = shadows && pCutOut == nullptr && m_debugView != DebugView::ShadowCascades;
+	m_frameRayReflections = m_frameRayShadows && m_rayReflections;
 	m_frameRayOcclusion = occlusion && pCutOut == nullptr;
 	m_frameRays = m_pRays && (viewed || m_frameRayShadows || m_frameRayOcclusion);
 	if (m_frameRayShadows)
@@ -3278,6 +3284,7 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws)
 	m_frameStats.raySun = m_frameRayShadows && sun;
 	m_frameStats.rayLights = m_frameRayShadows && m_frameLightsCast;
 	m_frameStats.rayOcclusion = m_frameRayOcclusion;
+	m_frameStats.rayReflections = m_frameRayReflections;
 	const std::string cutOut =
 	    pCutOut == nullptr
 	        ? std::string{}
@@ -3303,6 +3310,12 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws)
 		        ? "none, though lights ask for them: " + m_pDeviceContext->Paths().rayShadows.why
 		    : pCutOut != nullptr ? "none, " + cutOut
 		                         : "none, in the cascades' debug view");
+	if (m_rayReflections)
+		report(
+		    m_reflectionsBy, "reflections",
+		    m_frameRayReflections ? "by rays"
+		    : pCutOut != nullptr  ? "of the environment, " + cutOut
+		                          : "of the environment, in the cascades' debug view");
 	if (occlusion)
 		report(
 		    m_occlusionBy, "ambient occlusion",

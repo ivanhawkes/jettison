@@ -39,14 +39,16 @@ struct GpuRayInstance
 	std::uint32_t firstGeometry{0};
 	std::uint32_t flags{0};
 	glm::vec2 lift{0.0f};
+	glm::vec4 emissiveScale{1.0f};
 };
-static_assert(sizeof(GpuRayInstance) == 48);
+static_assert(sizeof(GpuRayInstance) == 64);
 static_assert(offsetof(GpuRayInstance, indices) == 8);
 static_assert(offsetof(GpuRayInstance, streams) == 16);
 static_assert(offsetof(GpuRayInstance, deformed) == 24);
 static_assert(offsetof(GpuRayInstance, firstGeometry) == 32);
 static_assert(offsetof(GpuRayInstance, flags) == 36);
 static_assert(offsetof(GpuRayInstance, lift) == 40);
+static_assert(offsetof(GpuRayInstance, emissiveScale) == 48);
 
 // GpuRayInstance::flags: rays.glsl's kRayTraced and kRayExact.
 inline constexpr std::uint32_t kRayTraced = 1;
@@ -192,7 +194,8 @@ class RayScene
 	// records written, after PlanLevels and the deforms' plan: their ranges, their vertices' buffer,
 	// the levels the draws are drawn at, how the view draws each, and how far off each an
 	// ambient-occlusion ray starts (GpuRayInstance::lift); and the bodies that may stand before the
-	// sun, in this direction (MayShade), or, where local lights cast shadows, before one of them.
+	// sun, in this direction (MayShade), or any way, where local lights cast shadows or reflections are
+	// traced (lightsCast).
 	void Write(
 	    std::uint32_t slot, const std::vector<SceneDrawCommand> &draws,
 	    std::span<const std::uint32_t> lods, std::span<const std::uint32_t> drawnWhole,

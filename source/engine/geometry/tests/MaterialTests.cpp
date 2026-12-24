@@ -91,6 +91,43 @@ TEST_CASE("Material: a material and a program round-trip through the YAML archiv
 	CHECK(ReadProgram(WriteProgram(canopy), "again").doubleSided);
 	CHECK(DoubleSided(canopy, 0));
 	CHECK_FALSE(DoubleSided(program, 0));
+
+	// Left out, a ray that hits it takes its first colour alone; the way one says it is read is kept.
+	CHECK(ResolveDefaults(program).hit == ProgramHit::Plain);
+	const ProgramDefinition glow = ReadProgram(std::string{kProgram} + "hit: Glow\n", "glow");
+	CHECK(ReadProgram(WriteProgram(glow), "again").hit == ProgramHit::Glow);
+	CHECK(ResolveDefaults(glow).hit == ProgramHit::Glow);
+}
+
+
+TEST_CASE("Material: what a ray hits is read by the layout the program's descriptor names")
+{
+	// reflections.glsl's kHit* places.
+	const std::filesystem::path shaders = std::filesystem::path{JETTISON_ASSET_SOURCE_DIR} / "shaders";
+	const auto read = [&](const char *name)
+	{ return ReadProgram(Jettison::Core::ReadTextFile(shaders / name), name); };
+	const ProgramDefinition mesh = read("mesh.program.yaml");
+	const ProgramDefinition triplanar = read("mesh_triplanar.program.yaml");
+	const ProgramDefinition unlit = read("unlit.program.yaml");
+	CHECK(mesh.hit == ProgramHit::Surface);
+	CHECK(triplanar.hit == ProgramHit::Triplanar);
+	CHECK(unlit.hit == ProgramHit::Glow);
+	for (const ProgramDefinition *pProgram : {&mesh, &triplanar})
+	{
+		REQUIRE(pProgram->parameters.size() > 4);
+		REQUIRE(pProgram->textures.size() > 2);
+		CHECK(pProgram->parameters[0].name == "baseColor");
+		CHECK(pProgram->parameters[1].name == "emissive");
+		CHECK(pProgram->parameters[2].name == "metallicRoughness");
+		CHECK(pProgram->textures[0].name == "baseColor");
+		CHECK(pProgram->textures[1].name == "emissive");
+		CHECK(pProgram->textures[2].name == "orm");
+	}
+	CHECK(mesh.parameters[3].name == "normalScale");
+	CHECK(mesh.parameters[4].name == "emissiveStrength");
+	CHECK(triplanar.parameters[3].name == "triplanar");
+	CHECK(unlit.parameters[0].name == "color");
+	CHECK(unlit.textures[0].name == "color");
 }
 
 
@@ -417,7 +454,7 @@ TEST_CASE("Material: a material file sets the glTF extensions' parameters and te
 
 	// A material that sets none has the glTF specification's defaults, as before.
 	const ResolvedMaterial defaults = ResolveDefaults(program);
-	REQUIRE(defaults.parameters.size() == 23);
+	REQUIRE(defaults.parameters.size() == 24);
 	const auto index = [&](std::string_view name)
 	{
 		for (std::size_t at = 0; at < program.parameters.size(); ++at)
