@@ -25,6 +25,9 @@ struct LodSettings
 	// distance it would be chosen at.
 	static constexpr float kDefaultMaxError = 0.05f;
 
+	// One percent of the mesh's extent: what a shadow or a reflection of it does not show.
+	static constexpr float kDefaultRayTracingError = 0.01f;
+
 	// The most levels a mesh is given, its finest included; at least 1.
 	std::uint32_t maxLevels{kDefaultMaxLevels};
 
@@ -34,9 +37,14 @@ struct LodSettings
 	// The most a level's surface may stray from the finest's, as a share of the mesh's extent: a
 	// level that cannot reach its target within it stops short of it.
 	float maxError{kDefaultMaxError};
+
+	// The most the level rays are traced against may stray so: the coarsest level within it is the
+	// mesh's ray-tracing level (GltfFile::RayTracingLevel).
+	float rayTracingError{kDefaultRayTracingError};
 };
 
-// Whether CookModel takes them: maxLevels at least 1, reduction within (0, 1), maxError at least 0.
+// Whether CookModel takes them: maxLevels at least 1, reduction within (0, 1), maxError and
+// rayTracingError at least 0.
 bool IsValid(const LodSettings &settings);
 
 // The roles a model's texture coordinate sets play, and its colour sets, in set order (TEXCOORD_0 and

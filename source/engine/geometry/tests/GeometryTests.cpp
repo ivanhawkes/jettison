@@ -684,6 +684,19 @@ TEST_CASE("A cooked mesh's levels have fewer triangles and errors that grow")
 	// The default is five percent of the extent, about 0.1 m on a rock 2 m across.
 	CHECK(levels.back().error < 0.11f);
 	CHECK(file->CookKey() == "key-1");
+
+	// Rays are traced against the coarsest level within one percent of the extent, about 0.02 m.
+	const std::uint32_t traced = file->RayTracingLevel(0);
+	REQUIRE(traced < levels.size());
+	CHECK(levels[traced].error < 0.025f);
+	if (traced + 1 < levels.size())
+		CHECK(levels[traced + 1].error > 0.015f);
+	Geometry::LodSettings exact;
+	exact.rayTracingError = 0.0f;
+	const auto source = Geometry::GltfFile::Parse(MakeRock(), "rock.glb");
+	const auto finest =
+	    Geometry::GltfFile::Parse(Geometry::CookModel(*source, exact, "key"), "rock.glb");
+	CHECK(finest->RayTracingLevel(0) == 0);
 }
 
 
@@ -1289,15 +1302,15 @@ TEST_CASE(
 		    doctest::Contains("extras are malformed: levels.gltf"), std::runtime_error);
 	}
 
-	const auto twoLevels = [&](const char *finest, const char *second)
+	const auto twoLevels = [&](const char *finest, const char *second, const char *end = "}]}")
 	{
 		return TriangleAccessors(
 		    kPositions,
 		    std::string{
 		        R"("meshes":[{"primitives":[{"attributes":{"POSITION":0}},{"attributes":{"POSITION":0}}],)"} +
 		        R"("extras":{"jettison":{"levels":[{"primitives":1,"error":)" + finest +
-		        R"(},{"primitives":1,"error":)" + second +
-		        R"(}]}}}],"nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0)");
+		        R"(},{"primitives":1,"error":)" + second + end +
+		        R"(}}],"nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0)");
 	};
 
 	// The finest level's error, which the format makes 0, given as 1 to both (finest-error.gltf).
@@ -1312,6 +1325,19 @@ TEST_CASE(
 	const auto file = Geometry::GltfFile::Parse(AsBytes(twoLevels("0", "0.5")), "levels.gltf");
 	REQUIRE(file->Levels(0).size() == 2);
 	CHECK(file->Levels(0)[1].error == 0.5f);
+	CHECK(file->RayTracingLevel(0) == 0);
+
+	// The level rays are traced against is one of them.
+	const auto traced = [&](const char *level)
+	{ return twoLevels("0", (std::string{"0.5}],\"rayTracingLevel\":"} + level).c_str(), "}"); };
+	CHECK(Geometry::GltfFile::Parse(AsBytes(traced("1")), "levels.gltf")->RayTracingLevel(0) == 1);
+	for (const char *level : {"2", "-1", "0.5", "\"1\""})
+	{
+		CAPTURE(level);
+		CHECK_THROWS_WITH_AS(
+		    Geometry::GltfFile::Parse(AsBytes(traced(level)), "levels.gltf"),
+		    doctest::Contains("extras are malformed"), std::runtime_error);
+	}
 }
 
 

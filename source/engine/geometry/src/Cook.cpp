@@ -508,20 +508,26 @@ void Optimise(Primitive &primitive)
 }
 
 
-// Each level simplified from the finest, so its error is measured against the finest, with every
-// primitive's border locked, so primitives that meet stay joined at every level. A mesh whose shapes
-// move its vertices keeps its finest alone: the simplifier and the error measure the rest positions,
-// so a level could drop the triangles a shape moves while the renderer judged it close enough.
-std::vector<Level> BuildLevels(const std::vector<Primitive> &primitives, const LodSettings &settings)
+// The mesh's extent, which its levels' errors are shares of.
+float Extent(const std::vector<Primitive> &primitives)
 {
 	std::vector<float> positions;
 	for (const Primitive &primitive : primitives)
 		positions.insert(
 		    positions.end(), primitive.streams.front().values.begin(),
 		    primitive.streams.front().values.end());
-	const float scale =
-	    meshopt_simplifyScale(positions.data(), positions.size() / 3, sizeof(float) * 3);
-	const float targetError = settings.maxError * scale;
+	return meshopt_simplifyScale(positions.data(), positions.size() / 3, sizeof(float) * 3);
+}
+
+
+// Each level simplified from the finest, so its error is measured against the finest, with every
+// primitive's border locked, so primitives that meet stay joined at every level. A mesh whose shapes
+// move its vertices keeps its finest alone: the simplifier and the error measure the rest positions,
+// so a level could drop the triangles a shape moves while the renderer judged it close enough.
+std::vector<Level> BuildLevels(
+    const std::vector<Primitive> &primitives, const LodSettings &settings, float extent)
+{
+	const float targetError = settings.maxError * extent;
 
 	const auto triangles = [](const Level &level)
 	{
@@ -854,18 +860,20 @@ std::size_t AddZeroTarget(fastgltf::Asset &out, std::size_t vertexCount)
 }
 
 
-// The mesh's levels and its sets, and its target names and wrinkle regions (Extras.h).
+// The mesh's levels, the one rays are traced against and its sets, and its target names and wrinkle
+// regions (Extras.h).
 std::string CookedMeshExtras(
-    const std::vector<Level> &levels, const std::vector<TexCoordSet> &texCoords,
-    const std::vector<std::string> &colors, const std::vector<std::string> &targetNames,
-    const std::vector<WrinkleRegion> &regions)
+    const std::vector<Level> &levels, std::uint32_t rayTracingLevel,
+    const std::vector<TexCoordSet> &texCoords, const std::vector<std::string> &colors,
+    const std::vector<std::string> &targetNames, const std::vector<WrinkleRegion> &regions)
 {
 	std::string json = std::format("\"{}\":{{\"{}\":[", kExtrasObject, kLevelsName);
 	for (std::size_t index = 0; index < levels.size(); ++index)
 		json += std::format(
 		    "{}{{\"{}\":{},\"{}\":{}}}", index == 0 ? "" : ",", kPrimitivesName,
 		    levels[index].indices.size(), kErrorName, levels[index].error);
-	json += std::format("],\"{}\":[", kTexCoordSetsName);
+	json +=
+	    std::format("],\"{}\":{},\"{}\":[", kRayTracingLevelName, rayTracingLevel, kTexCoordSetsName);
 	for (std::size_t index = 0; index < texCoords.size(); ++index)
 	{
 		const TexCoordSet &set = texCoords[index];
@@ -1146,7 +1154,8 @@ fastgltf::Mesh CookMesh(
 		AddTargetTangents(source, read, set, parallelFor);
 		Optimise(read);
 	}
-	const std::vector<Level> levels = BuildLevels(primitives, settings);
+	const float extent = Extent(primitives);
+	const std::vector<Level> levels = BuildLevels(primitives, settings, extent);
 	const std::vector<TexCoordSet> texCoords = TexCoordRanges(source, mesh, primitives, texCoordRoles);
 
 	std::vector<std::vector<fastgltf::Attribute>> attributes;
@@ -1191,8 +1200,9 @@ fastgltf::Mesh CookMesh(
 			    AddIndices(writer, level.indices[index], primitives[index].vertexCount);
 			cooked.primitives.push_back(std::move(primitive));
 		}
-	extras =
-	    CookedMeshExtras(levels, texCoords, colorRoles, targetNames, source.WrinkleRegions(meshIndex));
+	extras = CookedMeshExtras(
+	    levels, CoarsestWithin(levels, settings.rayTracingError * extent), texCoords, colorRoles,
+	    targetNames, source.WrinkleRegions(meshIndex));
 	return cooked;
 }
 
@@ -1233,7 +1243,7 @@ bool IsValid(const LodSettings &settings)
 {
 	// Written so a NaN is out of range too.
 	const bool reductionInRange = settings.reduction > 0.0f && settings.reduction < 1.0f;
-	const bool errorInRange = settings.maxError >= 0.0f;
+	const bool errorInRange = settings.maxError >= 0.0f && settings.rayTracingError >= 0.0f;
 	return settings.maxLevels >= 1 && reductionInRange && errorInRange;
 }
 

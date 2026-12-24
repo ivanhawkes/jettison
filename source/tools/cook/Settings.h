@@ -57,7 +57,7 @@ struct FeetSettings
 // it (Serialise::YamlArchive::ReadLayered), so one reader and its errors serve all three:
 //
 //   version: 1
-//   lod: {maxLevels: 3, reduction: 0.5, maxError: 0.02}
+//   lod: {maxLevels: 3, reduction: 0.5, maxError: 0.02, rayTracingError: 0.01}
 //   meshlets: {maxVertices: 128, maxTriangles: 128}
 //   textures: {quality: 2, rdo: true, zstdLevel: 19, mipmaps: true}
 //   uvSets: [unique, trim]

@@ -26,7 +26,8 @@ void RegisterTypes()
 		RegisterType<Geometry::LodSettings>("Cook.LodSettings")
 		    .Field<&Geometry::LodSettings::maxLevels>("maxLevels", Attribute::Saved)
 		    .Field<&Geometry::LodSettings::reduction>("reduction", Attribute::Saved)
-		    .Field<&Geometry::LodSettings::maxError>("maxError", Attribute::Saved);
+		    .Field<&Geometry::LodSettings::maxError>("maxError", Attribute::Saved)
+		    .Field<&Geometry::LodSettings::rayTracingError>("rayTracingError", Attribute::Saved);
 		RegisterType<Geometry::MeshletSettings>("Cook.MeshletSettings")
 		    .Field<&Geometry::MeshletSettings::maxVertices>("maxVertices", Attribute::Saved)
 		    .Field<&Geometry::MeshletSettings::maxTriangles>("maxTriangles", Attribute::Saved);
@@ -74,7 +75,8 @@ std::string RolesProblem(const std::vector<std::string> &roles, std::string_view
 std::string Problem(const Settings &settings)
 {
 	if (!Geometry::IsValid(settings.lod))
-		return "lod needs maxLevels of at least 1, reduction within (0, 1) and maxError of at least 0";
+		return "lod needs maxLevels of at least 1, reduction within (0, 1), and maxError and "
+		       "rayTracingError of at least 0";
 	if (!Geometry::IsValid(settings.meshlets))
 		return std::format(
 		    "meshlets need maxVertices of 3 to {} and maxTriangles of {} to {}",

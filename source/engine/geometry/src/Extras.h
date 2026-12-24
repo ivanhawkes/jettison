@@ -5,11 +5,12 @@
 namespace Jettison::Geometry
 {
 // The cooked GLB's own extras, written by the cook (Cook.cpp) and read by GltfFile, so both spell them
-// from here. A mesh's: {"jettison": {"levels": [{"primitives": 2, "error": 0}, ...], "uvSets":
-// [{"role": "unique", "offset": [0, 0], "scale": [1, 1]}, ...], "colorSets": ["base", ...]}}, its
-// levels finest first, each the next run of that many primitives, and its sets in their order, each
-// texture coordinate set with the offset and scale that take its 16 bits back to its range. The
-// default scene's:
+// from here. A mesh's: {"jettison": {"levels": [{"primitives": 2, "error": 0}, ...],
+// "rayTracingLevel": 1, "uvSets": [{"role": "unique", "offset": [0, 0], "scale": [1, 1]}, ...],
+// "colorSets": ["base", ...]}}, its levels finest first, each the next run of that many primitives,
+// the one of them rays are traced against (the first where it is left out), and its sets in their
+// order, each texture coordinate set with the offset and scale that take its 16 bits back to its
+// range. The default scene's:
 // {"jettison": {"cookKey": "...", "levelGroups": [{"name": "head_mesh", "nodes": [3, 9], "errors": [0,
 // 0.0004]}, ...]}}, its authored levels' groups (GltfFile::LevelGroups), left out when there are none:
 // each group's nodes finest first, each drawing a mesh of one level, and the error of each, the
@@ -23,6 +24,8 @@ inline constexpr std::string_view kLevelsName = "levels";
 inline constexpr std::string_view kPrimitivesName = "primitives";
 
 inline constexpr std::string_view kErrorName = "error";
+
+inline constexpr std::string_view kRayTracingLevelName = "rayTracingLevel";
 
 inline constexpr std::string_view kCookKeyName = "cookKey";
 

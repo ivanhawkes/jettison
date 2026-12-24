@@ -154,6 +154,17 @@ struct MeshLevel
 	float error{};
 };
 
+// The coarsest of the levels, finest first, whose error is within the most: the one rays are traced
+// against (docs/rendering.md, "Ray tracing"). The finest where none is.
+template <typename Levels> std::uint32_t CoarsestWithin(const Levels &levels, float mostError)
+{
+	std::uint32_t coarsest = 0;
+	for (std::uint32_t level = 0; level < levels.size(); ++level)
+		if (levels[level].error <= mostError)
+			coarsest = level;
+	return coarsest;
+}
+
 // An authored level of detail is a node of its own, with a mesh, skin and shapes of its own: a group of
 // them, finest first, is one thing drawn at the level its distance picks (docs/characters.md, "J77.
 // Authored levels of detail"). Its name is its nodes' name less the "_lod<N>" mark (kLevelNodeMark),
@@ -226,6 +237,13 @@ class GltfFile
 	std::span<const MeshLevel> Levels(std::size_t mesh) const
 	{
 		return m_levels.at(mesh);
+	}
+
+	// The level of a mesh's that rays are traced against, as its cook chose it
+	// (LodSettings::rayTracingError); the finest for a file that was not cooked.
+	std::uint32_t RayTracingLevel(std::size_t mesh) const
+	{
+		return m_rayTracingLevels.at(mesh);
 	}
 
 	// A mesh's sets: as its cook extras name them, or for a file that was not cooked, as many as
@@ -302,6 +320,7 @@ class GltfFile
 	std::unique_ptr<fastgltf::Asset> m_pAsset;
 	std::string m_name;
 	std::vector<std::vector<MeshLevel>> m_levels;
+	std::vector<std::uint32_t> m_rayTracingLevels;
 	std::vector<NodeLevelGroup> m_levelGroups;
 	std::vector<MeshSets> m_sets;
 	std::vector<std::vector<std::string>> m_targetNames;

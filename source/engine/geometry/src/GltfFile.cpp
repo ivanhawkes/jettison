@@ -115,6 +115,7 @@ struct ParsedSets
 struct ParsedExtras
 {
 	std::vector<std::pair<std::size_t, std::vector<MeshLevel>>> levels;
+	std::vector<std::pair<std::size_t, std::uint32_t>> rayTracingLevels;
 	std::vector<std::pair<std::size_t, ParsedSets>> sets;
 	std::vector<NodeLevelGroup> levelGroups;
 	std::vector<std::pair<std::size_t, std::string>> materials;
@@ -501,6 +502,17 @@ void ReadExtras(
 		}
 		read.push_back({first, static_cast<std::uint32_t>(count), static_cast<float>(error)});
 		first += static_cast<std::uint32_t>(count);
+	}
+	if (simdjson::dom::element element;
+	    ours[kRayTracingLevelName].get(element) != simdjson::NO_SUCH_FIELD)
+	{
+		std::uint64_t level{};
+		if (element.get(level) != simdjson::SUCCESS || level >= read.size())
+		{
+			parsed.malformed = true;
+			return;
+		}
+		parsed.rayTracingLevels.emplace_back(index, static_cast<std::uint32_t>(level));
 	}
 	parsed.levels.emplace_back(index, std::move(read));
 	ParsedSets sets;
@@ -1810,6 +1822,9 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 			        "glTF model's levels do not cover mesh {}'s primitives: {}", mesh, pFile->m_name));
 		pFile->m_levels[mesh] = std::move(levels);
 	}
+	pFile->m_rayTracingLevels.resize(meshes.size());
+	for (const auto &[mesh, level] : extras.rayTracingLevels)
+		pFile->m_rayTracingLevels[mesh] = level;
 	for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
 		if (pFile->m_levels[mesh].empty())
 			pFile->m_levels[mesh] = {
