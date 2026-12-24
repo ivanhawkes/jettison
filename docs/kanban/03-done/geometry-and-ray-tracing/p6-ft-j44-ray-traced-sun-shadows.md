@@ -72,21 +72,30 @@ levels loaded, all in MB. The ships are three of Manifest's.
 
 The figures deform, so they are traced as drawn, whatever the setting: 0.76 MB.
 
-**Exit criterion as met**, but for the time:
+**Exit criterion as met**:
 
 - Views with and without it: every reference there was is the same to the byte as before, by default
   and, but for the four views of the rays themselves, with `--no-ray-tracing`; ten are new.
   `rays-kit` and `rays-mirror` moved with `rayTracingError`, to the finer level their rays hit.
 - The packed smoke test passes on lavapipe and on the RTX 5060 Ti, where the path is on by default, with
   synchronisation validation, no ray disagreeing with the prepass.
-- **Open: the frame on the 5060 Ti within the
-  [budget](../../../dense-geometry-and-ray-tracing.md#performance-budgets)** (0.5 ms for the sun's
-  shadows, 0.5 ms for the structures) is not measured.
+- The frame on the RTX 5060 Ti is within the [budget](../../../dense-geometry-and-ray-tracing.md#performance-budgets): it is shorter by rays in every scene measured, structures
+  included, as the `opaque` pass is shorter too and the `sun-shadows` pass is spared. On the 5070 Ti only `orbit`
+  is not, by 0.016 ms.
 
-**To measure**, in Release with nothing else running, as the
-[benchmark](../../../build-and-gates.md#benchmark) says, each scene in turn with and without: the
-`opaque` pass's difference is the rays' cost, less the `sun-shadows` pass they save, and
-`acceleration-structures` the structures'; `--gpu 5070` for the RTX 5070 Ti.
+**The frame, by the cascades and by rays**, 2026-12-24, ambient occlusion by the samples:
+
+| Scene | 5060 Ti | 5070 Ti | Structures, 5060 Ti |
+| --- | --- | --- | --- |
+| `benchmark` | 2.38, 1.78 ms | 1.30, 1.06 ms | 0.146 ms |
+| `orbit` | 1.88, 1.78 ms | 1.00, 1.02 ms | 0.128 ms |
+| `field` | 1.15, 1.02 ms | 0.64, 0.61 ms | 0.071 ms |
+| `kit` | 0.85, 0.73 ms | 0.48, 0.43 ms | 0.039 ms |
+| `figures` | 0.95, 0.87 ms | 0.55, 0.53 ms | 0.065 ms |
+| `skin` | 1.01, 0.75 ms | 0.58, 0.44 ms | 0.031 ms |
+
+Measured in Release with nothing else running, as the [benchmark](../../../build-and-gates.md#benchmark) says, each
+scene in turn with and without:
 
 ```bash
 cmake --preset clang-release && cmake --build --preset clang-release
@@ -95,6 +104,6 @@ python3 scripts/make-benchmark-scene.py $scenes/kit.yaml
 for gpu in 5060 5070; do for scene in benchmark orbit field kit figures skin; do for shadows in --ray-shadows --no-ray-shadows; do
     echo "== $gpu $scene $shadows"
     build/clang-release/source/test/render_test --offscreen --gpu $gpu --window 1920x1080 \
-        --scene $scenes/$scene.yaml $shadows --benchmark 300
+        --scene $scenes/$scene.yaml $shadows --no-ray-occlusion --benchmark 300
 done; done; done
 ```

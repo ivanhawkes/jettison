@@ -11,8 +11,7 @@ params:
     references: null
 ---
 
-Occlusion culling in two passes against a depth pyramid, J41. Its saving in time is still to be
-measured, on a quiet machine, by the commands below.
+Occlusion culling in two passes against a depth pyramid, J41.
 
 <!--more-->
 
@@ -41,16 +40,24 @@ every reference view and a 64-frame flight with cuts and the bulkhead coming and
 pyramid is a buffer and not an image; a hidden meshlet's pages stay wanted, so streaming draws the same
 cut either way. Left out: testing whole instances first, and the shadow cascades' casters.
 
-**Exit criterion as met**, but for the time: the `interior` view draws the same image to the byte with
+**Exit criterion as met**: the `interior` view draws the same image to the byte with
 772 meshlets of 1,201, 84,032 triangles against 130,990 (lavapipe, 960 x 540), as does every reference
 view with meshlets and each frame of the flight; with the late phase made to draw nothing, seven of the
 flight's frames differ. The references there were before
 stand unchanged. The validation layers, synchronisation validation included, report nothing on
 lavapipe or the RTX 5060 Ti.
 
-**To measure**, in Release with nothing else running, alternating the runs as the
-[benchmark](../../../build-and-gates.md#benchmark) says, against the plan's budget of 0.5 ms for both
-passes of culling:
+**Its time**, 2026-12-24, the frame at 1920 x 1080 with it on and off:
+
+| Scene | 5060 Ti: on, off | 5070 Ti: on, off |
+| --- | --- | --- |
+| `benchmark` | 2.38, 2.30 ms | 1.30, 1.25 ms |
+| `interior` | 2.26, 2.24 ms | 1.24, 1.20 ms |
+
+It saves nothing there: the prepass already spares the shading and the scenes are light in triangles. What it costs
+is within the [budgets](../../../dense-geometry-and-ray-tracing.md#performance-budgets) (0.5 ms). It stays on, as insurance for heavy interiors
+([decided](../../../decisions.md#rendering)), and is measured again with real content, in Release with nothing else
+running, alternating the runs as the [benchmark](../../../build-and-gates.md#benchmark) says:
 
 ```bash
 cmake --build --preset clang-release
@@ -59,7 +66,8 @@ python3 scripts/make-benchmark-scene.py $scenes/kit.yaml
 for scene in benchmark interior; do
     for switch in on off; do
         build/clang-release/source/test/render_test --offscreen --gpu 5060 \
-            --scene $scenes/$scene.yaml --run "occlusion_culling $switch" --benchmark 300
+            --window 1920x1080 --scene $scenes/$scene.yaml --no-ray-shadows --no-ray-occlusion \
+            --run "occlusion_culling $switch" --benchmark 300
     done
 done
 ```

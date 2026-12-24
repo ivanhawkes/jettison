@@ -627,6 +627,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   pages, levels and scenes change, where the last pyramid is right about none of that and need not be,
   as the late phase tests again all it hid. The opaque pass tests against this frame's pyramid too,
   rather than read back what the prepass drew. [Rendering](rendering.md#occlusion-culling)
+- **Occlusion culling stays on, though it saves nothing yet** (2026-12-24, J41): the frame is up to 0.08 ms longer
+  with it, since the prepass already spares the shading and the scenes measured are light in triangles. It is
+  insurance for heavy interiors, within its budget, and is measured again with real content.
+  [Measured](dense-geometry-and-ray-tracing.md#performance-budgets)
 - **The depth pyramid is a buffer, reduced and read with plain loads** (2026-12-24, J41). A mip chain
   read through a sampler with a min reduction was the plan: its levels halve rounding down, so an odd
   row needs a wider footprint to stay conservative, an image does not keep its contents between frames
@@ -936,8 +940,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   cascades reach 400 m with casters from any distance sunwards. An instance the geometry budget leaves out casts
   none, as the overflow order says. [Rendering](rendering.md#sun-shadows-by-rays)
 - **A pixel traces at most four local lights' shadows, the nearest, and the rest light it unshadowed**
-  (2026-12-24, J45). Four is a best guess until their time is measured. Leaving the rest out would darken a
-  place as lights are added to it. The choice is by the vertices' normal and the distance, with a
+  (2026-12-24, J45). Four stay now that they are [measured](dense-geometry-and-ray-tracing.md#performance-budgets): with
+  twelve lights casting they cost less than half their budget. Leaving the rest out would darken a place as lights
+  are added to it. The choice is by the vertices' normal and the distance, with a
   margin before a later light displaces an earlier one, so neither the camera nor rounding moves it.
   [Rendering](rendering.md#local-shadows-by-rays)
 - **A local light's ray ends 0.25 m short of it, and a wider housing has its light outside it** (2026-12-24,
@@ -959,7 +964,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **Its rays are the samples' length and are fitted to the samples' darkness** (2026-12-24, J46), so a scene tuned
   by one looks as it did by the other where both see the same things. The plain cosine-weighted answer, or a fall-off
   by the third power, is lighter or out by nearly three times as much. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
-- **Four rays a pixel, the same ones every frame** (2026-12-24, J46): a best guess until the pass is timed. Directions
+- **Four rays a pixel, the same ones every frame** (2026-12-24, J46). They stay, and the pass's budget on the
+  RTX 5060 Ti becomes 1.1 ms in place of 0.75: it takes 1.03 ms in the interior and 0.93 with the eye close up, and at most
+  0.36 in the other scenes. The interior's whole frame is still under 3 ms, of which the sun's shadows by rays would
+  spare the cascades' 0.22, and the eye's is 3.8, 3.1 by the samples
+  ([measured](kanban/03-done/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md#as-built)). Directions
   that change by the frame would crawl until something accumulates them
   ([J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md)). [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
 - **An occlusion ray is stopped by back faces too** (2026-12-24, J46). It starts off its surface, and where another

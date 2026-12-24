@@ -14,8 +14,7 @@ params:
 ---
 
 The ray-tracing foundation, J42: the scene as acceleration structures, for the effects from
-[J44](p6-ft-j44-ray-traced-sun-shadows.md) on to trace. The
-top level's build time is still to be measured, on a quiet machine, by the command below.
+[J44](p6-ft-j44-ray-traced-sun-shadows.md) on to trace.
 
 <!--more-->
 
@@ -46,7 +45,7 @@ where some are left out, and the writing is the worker pool's ([decided](../../.
 about 0.4 ms since, a provisional figure from a busy machine: rounds between 0.24 and 0.66 ms, where the code before took
 2.3 to 2.5 beside them.
 
-**Exit criterion as met**, but for the time:
+**Exit criterion as met**:
 
 - The smoke test is clean on lavapipe with ray tracing on, synchronisation validation included, and the
   bench on the RTX 5060 Ti.
@@ -57,17 +56,16 @@ about 0.4 ms since, a provisional figure from a busy machine: rounds between 0.2
   figures deform coarser levels, leave the structures and come to rest. With the refits left out,
   11,358 rays disagree.
 - Every reference view there was before is the same to the byte.
-- The top level's build time for 10,000 instances is not measured. The scene below puts 10,012 instances
-  in it, 9.1 MB with its scratch on the RTX 5060 Ti.
+- The top level of 10,012 instances, 9.1 MB with its scratch, is built in 0.146 ms on the RTX 5060 Ti and 0.141 on
+  the 5070 Ti (2026-12-24), of the [budget](../../../dense-geometry-and-ray-tracing.md#performance-budgets)'s 0.5.
 
-**To measure**, in Release with nothing else running, as the
-[benchmark](../../../build-and-gates.md#benchmark) says, against the plan's budget of 0.5 ms, the
-`acceleration-structures` pass's time:
+**Measured** in Release with nothing else running, as the
+[benchmark](../../../build-and-gates.md#benchmark) says, by the `acceleration-structures` pass's time:
 
 ```bash
 cmake --build --preset clang-release
 scenes=build/clang-release/source/test/content/scene
 python3 scripts/make-benchmark-scene.py $scenes/kit.yaml
 build/clang-release/source/test/render_test --offscreen --gpu 5060 \
-    --scene $scenes/benchmark.yaml --run "view rays" --benchmark 300
+    --window 1920x1080 --scene $scenes/benchmark.yaml --ray-shadows --no-ray-occlusion --benchmark 300
 ```

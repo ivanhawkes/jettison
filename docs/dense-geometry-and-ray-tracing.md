@@ -687,7 +687,7 @@ triangles, stays: timed drawn, neither of the others was 15% faster
 ### J41. Occlusion culling
 
 Built 2026-12-24 ([the card](kanban/03-done/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md)), [occlusion culling](rendering.md#occlusion-culling) as
-built; its saving on the benchmark scene is still to be measured, by the commands in the card.
+built, and [measured](#performance-budgets): it saves no time in the scenes there are.
 
 - **Delivers.** The depth pyramid, the early and late passes. [Scope](scope.md) says In.
 - **Exit criterion.** A station interior's reference view draws the same image with fewer meshlets,
@@ -695,8 +695,8 @@ built; its saving on the benchmark scene is still to be measured, by the command
 
 ### J42. Ray-tracing foundation
 
-Built 2026-12-24 ([the card](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md)), [ray tracing](rendering.md#ray-tracing) as built; the
-top level's build time for 10,000 instances is still to be measured, by the command in the card.
+Built 2026-12-24 ([the card](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md)), [ray tracing](rendering.md#ray-tracing) as built, and
+[measured](#performance-budgets).
 
 - **Delivers.** Bottom-level structures per model from its ray-tracing level, compacted, their
   memory in `GetFrameStats`;
@@ -729,8 +729,7 @@ top level's build time for 10,000 instances is still to be measured, by the comm
 ### J44. Ray-traced sun shadows
 
 Built 2026-12-24 ([the card](kanban/03-done/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md)), [sun shadows by
-rays](rendering.md#sun-shadows-by-rays) as built; the frame's times on the 5060 Ti and 5070 Ti are still to be measured, by the card's
-commands.
+rays](rendering.md#sun-shadows-by-rays) as built, and [measured](#performance-budgets).
 
 - **Delivers.** The `RAY_QUERY` variants of the lit programs; the sun's shadow by one ray; the
   cascades skipped when it is on.
@@ -740,8 +739,7 @@ commands.
 ### J45. Ray-traced local shadows
 
 Built 2026-12-24 ([the card](kanban/03-done/geometry-and-ray-tracing/p6-ft-j45-ray-traced-local-shadows.md)), [local shadows by
-rays](rendering.md#local-shadows-by-rays) as built; what they cost on the 5060 Ti is still to be measured, by the card's
-commands.
+rays](rendering.md#local-shadows-by-rays) as built, and [measured](#performance-budgets).
 
 - **Delivers.** `castsShadows` on `LightComponent` (scene files and their round trip), the per-pixel
   bound, nearest first.
@@ -751,8 +749,8 @@ commands.
 ### J46. Ray-traced ambient occlusion
 
 Built 2026-12-24 ([the card](kanban/03-done/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)), [ambient
-occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) as built; the pass's time on the 5060 Ti and 5070 Ti is still to
-be measured, by the card's commands.
+occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) as built, and
+[measured](#performance-budgets).
 
 - **Delivers.** Rays in the `ambient-occlusion` pass, the same blur and output; `view occlusion`
   shows it.
@@ -808,17 +806,22 @@ non-uniformly yet but the sixteen-slot fixture, `source/test/content/shaders/slo
 
 The frame's budget stays 4 ms on hardware with every ray-traced effect off, and 50 ms on lavapipe
 at 640 x 480 ([rendering](rendering.md)). The ray-traced effects have budgets of their own on the
-RTX 5060 Ti at 1920 x 1080, about 4 ms more with all of them on. These are targets, set from the
-[cost figures](#cost), confirmed or changed by the stage that measures them:
+RTX 5060 Ti at 1920 x 1080, about 4.4 ms more with all of them on. These are targets, set from the
+[cost figures](#cost) and confirmed or changed by the stage that measures them:
 
-| Work | Target |
-| --- | --- |
-| GPU culling, both passes | 0.5 ms |
-| Acceleration-structure upkeep (refits, TLAS of 10,000 instances) | 0.5 ms |
-| Sun shadows | 0.5 ms |
-| Local shadows, 8 shadowed lights in view | 0.75 ms |
-| Ambient occlusion | 0.75 ms |
-| Sharp reflections | 1.5 ms |
+| Work | Target | Measured on the 5060 Ti (on the 5070 Ti) |
+| --- | --- | --- |
+| GPU culling, both passes | 0.5 ms | The frame 0.02 to 0.08 ms longer with occlusion culling than without (0.03 to 0.05) |
+| Acceleration-structure upkeep (refits, TLAS of 10,000 instances) | 0.5 ms | 0.15 ms for 10,012 instances (0.14) |
+| Sun shadows | 0.5 ms | The frame 0.08 to 0.59 ms shorter by rays than by the cascades, structures included (from 0.02 longer to 0.24 shorter) |
+| Local shadows, 8 shadowed lights in view | 0.75 ms | 0.28 ms for 12 lights, and 0.05 for the structures (0.14 and 0.05) |
+| Ambient occlusion | 1.1 ms, 0.75 until it was measured ([decided](decisions.md#rendering)) | 0.02 to 1.03 ms by the scene (0.01 to 0.52) |
+| Sharp reflections | 1.5 ms | |
+
+Measured on 2026-12-24 at f7788e39, in Release on a quiet machine: medians of three rounds of 300 frames, whose
+frame times lie within 0.025 ms. The scenes and the commands are on the cards of [J41](#j41-occlusion-culling),
+[J42](#j42-ray-tracing-foundation), [J44](#j44-ray-traced-sun-shadows), [J45](#j45-ray-traced-local-shadows)
+and [J46](#j46-ray-traced-ambient-occlusion).
 
 The benchmark prints them; the gate does not enforce them, as now.
 
@@ -860,7 +863,7 @@ order, logging each step with the model's name:
   drawn. Views stay few and small: lavapipe's ray queries are slow, and the gate's time matters.
 - **The meshlet check** and the cluster check in the smoke test.
 - **Mega Geometry** by `scripts/mega-geometry-check.sh` on Lythir, before a push that touches it.
-- **The benchmark** on the 5060 Ti for the budgets, its numbers recorded in history.
+- **The benchmark** on the 5060 Ti for the budgets, its numbers recorded [beside them](#performance-budgets).
 - **AMD** is not measured or drawn on, since no AMD device is at hand (2026-11-26, the user's).
   Lavapipe, a driver that is not NVIDIA's, checks every path but Mega Geometry for correctness;
   AMD's performance waits for someone with the hardware, whose numbers join the benchmark's.

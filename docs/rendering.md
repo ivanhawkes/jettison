@@ -363,7 +363,8 @@ read.
   where the first was stopped. Past the terminator both start from where the light would leave the ball
   the surface turns away as (`SkinChord`), and the light through flesh traces one from past the flesh.
 
-It costs the `acceleration-structures` pass and the structures' memory in every frame with a sun, which
+It costs the `acceleration-structures` pass and the structures' memory in every frame with a sun, and spares more
+time than it costs in nearly every scene [measured](dense-geometry-and-ray-tracing.md#performance-budgets). The structures
 take their share of the [geometry budget](#the-geometry-budget) before the finer levels do; the maps
 stay allocated for the frames that use them; and each material's pipelines are built twice, as it loads.
 The `*-sun-rays` reference views draw the benches so, each beside the same view by the cascades, and
@@ -1891,8 +1892,8 @@ Down the corridor of `scene/interior.yaml` at 960 x 540 (lavapipe, 2026-12-24), 
 meshlets the view keeps are hidden, and at 2560 x 1440, whose cut is finer, 1,017 of 1,942. More are
 behind the walls: the generated hab's meshlets there have spheres 8 m in radius on average, about a hab
 4 m in radius, as its coarser levels' meshlets gather triangles from all round it, so many reach in
-front of the wall that covers them. A pass's time is not measured yet
-([J41](kanban/03-done/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md) has the command).
+front of the wall that covers them. It saves no time there yet
+([measured](dense-geometry-and-ray-tracing.md#performance-budgets)).
 
 Where two surfaces tie in depth at a sample, the prepass keeps the first drawn's normal and object ID.
 A meshlet left to the late pass is drawn after the rest of the frame's, so in the one frame it is

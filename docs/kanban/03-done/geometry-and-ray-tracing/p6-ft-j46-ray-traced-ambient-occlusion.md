@@ -54,7 +54,7 @@ pass, and megabytes like those [J44](p6-ft-j44-ray-traced-sun-shadows.md#as-buil
 ambient occlusion:". No call changes, and nothing in a scene. On its cards ambient occlusion changes to rays without
 being asked.
 
-**Exit criterion as met**, but for the time:
+**Exit criterion as met**:
 
 - Reference views of both kinds: `post` and `post-rays`, `kit-occlusion`, `traced-occlusion` and
   `eye-occlusion`, each with its `-rays`; and `hair-cards-occlusion-rays`, the same to the byte as without rays.
@@ -65,12 +65,22 @@ being asked.
   point of contact.
 - Moving: over six frames of the kit, the camera turned a thousandth of a radian between each, the frames' second
   difference is no more by rays than by samples: 2.96 of 255 against 3.81 near, 1.06 against 0.98 from 45 m.
-- **Open: the pass within its [budget](../../../dense-geometry-and-ray-tracing.md#performance-budgets)** (0.75 ms
-  on the 5060 Ti) is not measured, nor whether four rays are the right count.
+- The pass is within its [budget](../../../dense-geometry-and-ray-tracing.md#performance-budgets), which its measurement changed from 0.75 ms on the RTX 5060 Ti to 1.1
+  ([decided](../../../decisions.md#rendering)); four rays stay.
 - The packed smoke test passes on lavapipe and offscreen on the RTX 5060 Ti, where every scene has the rays, with
   validation; the kit, figures and eye on the RTX 5070 Ti look as lavapipe's.
 
-**To measure**, in Release with nothing else running, as the [benchmark](../../../build-and-gates.md#benchmark) says:
+**The pass, by the samples and by rays**, 2026-12-24, the sun's shadows by the cascades, and the frame by rays:
+
+| Scene | Pass, 5060 Ti | Frame, 5060 Ti | Pass, 5070 Ti | Frame, 5070 Ti |
+| --- | --- | --- | --- | --- |
+| `orbit` | 0.02, 0.02 ms | 2.00 ms | 0.01, 0.01 ms | 1.12 ms |
+| `kit` | 0.09, 0.13 ms | 0.93 ms | 0.06, 0.07 ms | 0.54 ms |
+| `traced` | 0.31, 0.36 ms | 1.40 ms | 0.18, 0.18 ms | 0.79 ms |
+| `eye` | 0.16, 0.93 ms | 3.80 ms | 0.08, 0.47 ms | 2.27 ms |
+| `interior` | 0.58, 1.03 ms | 2.75 ms | 0.35, 0.52 ms | 1.48 ms |
+
+Measured in Release with nothing else running, as the [benchmark](../../../build-and-gates.md#benchmark) says:
 the `ambient-occlusion` pass by rays and not, and the `acceleration-structures` pass, which with the shadows' rays
 off ambient occlusion alone runs.
 

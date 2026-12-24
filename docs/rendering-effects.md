@@ -341,7 +341,9 @@ same image (J46). `ssao.frag` is built a second time with `RAY_QUERY`, as `ssao_
 - **A frame with an alpha-tested model within the ray-tracing range** has the samples, until
   [J59c](characters.md#j59c-alpha-tested-geometry-for-ray-queries): rays would hit hair's cards whole.
 - **What it adds.** The [structures](rendering.md#ray-tracing) are built and held in every frame with ambient
-  occlusion on, those with no sun and no light that casts too, which built none before.
+  occlusion on, those with no sun and no light that casts too, which built none before. The pass takes longer
+  than the samples' where surfaces fill the frame from close by
+  ([measured](dense-geometry-and-ray-tracing.md#performance-budgets)).
 
 The reference views `post-rays`, `kit-occlusion`, `traced-occlusion` and `eye-occlusion`, each of these
 three with its `-rays`, are of both kinds.
@@ -711,8 +713,6 @@ canopy in each outline style's shape), which the `canopy` frame holds.
   volume is not bent again on its way out, and its thickness is the material's in metres, which a
   transform that scales the model does not scale; a local light lets through from where the surface
   is, not from where the light leaves the volume: [refraction](#refraction).
-- Ambient occlusion by rays is not measured, nor whether four rays are the right count
-  ([J46](kanban/03-done/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md#as-built)).
 - No pick from the object IDs; the UI is not under a mask; ambient occlusion has no cheaper
   half-size mode: [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md).
 - Depth of field's near field is found by probes, so a thin near surface between them does not

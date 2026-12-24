@@ -53,7 +53,7 @@ the log's "Path ray-traced shadows", which was "ray-traced sun shadows". Its lig
 they ask. Its floodlights stand at the middle of their poles' heads: one that asks wants its light outside the
 head if that is wider than 0.25 m from the middle.
 
-**Exit criterion as met**, but for the time:
+**Exit criterion as met**:
 
 - The reference view of a shadowed spot is `lamps-rays`, the spot at the middle of its lamp's box.
 - Of a scene that asks every light to cast, twelve lights, `lamps-all-count` shows each pixel's rays: four over
@@ -61,11 +61,11 @@ head if that is wider than 0.25 m from the middle.
   the four nearest.
 - Every reference there was is the same to the byte as the capture of the commit before.
 - The packed smoke test passes on lavapipe and on the RTX 5060 Ti, with synchronisation validation.
-- **Open: the time on the 5060 Ti within the
-  [budget](../../../dense-geometry-and-ray-tracing.md#performance-budgets)** (0.75 ms for eight shadowed lights in
-  view) is not measured, nor whether four is the right bound.
+- The time on the RTX 5060 Ti is within the [budget](../../../dense-geometry-and-ray-tracing.md#performance-budgets) (0.75 ms for eight shadowed lights in view): the twelve of
+  `lamps-all` cost 0.28 ms in the `opaque` pass and 0.05 for the structures, 0.14 and 0.05 on the 5070 Ti, and
+  the station's 254 no more casting than not (2026-12-24). So four a pixel stays.
 
-**To measure**, in Release with nothing else running, as the
+**Measured** in Release with nothing else running, as the
 [benchmark](../../../build-and-gates.md#benchmark) says. The lamps' scenes have no sun, so with and without
 differ by the local shadows alone, in the `opaque` pass, and by the structures, in `acceleration-structures`; the
 station's 254 further lights are timed casting and not, the sun traced in both.
@@ -76,7 +76,7 @@ scenes=build/clang-release/source/test/content/scene
 python3 scripts/make-light-budget-scene.py $scenes/orbit.yaml
 python3 scripts/make-light-budget-scene.py $scenes/orbit.yaml --casting
 bench() { build/clang-release/source/test/render_test --offscreen --gpu 5060 --window 1920x1080 \
-    --scene $scenes/$1.yaml $2 --benchmark 300; }
+    --scene $scenes/$1.yaml $2 --no-ray-occlusion --benchmark 300; }
 for scene in lamps lamps-all; do for shadows in --ray-shadows --no-ray-shadows; do
     echo "== $scene $shadows"; bench $scene $shadows
 done; done
