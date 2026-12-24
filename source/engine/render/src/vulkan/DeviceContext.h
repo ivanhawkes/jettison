@@ -170,6 +170,7 @@ template <> inline constexpr VkObjectType kObjectType<VkQueryPool> = VK_OBJECT_T
 template <>
 inline constexpr VkObjectType kObjectType<VkAccelerationStructureKHR> =
     VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR;
+template <> inline constexpr VkObjectType kObjectType<VkMicromapEXT> = VK_OBJECT_TYPE_MICROMAP_EXT;
 
 
 // VK_KHR_acceleration_structure's commands, each null unless the ray-tracing path is on.
@@ -182,6 +183,15 @@ struct StructureCommands
 	PFN_vkCmdBuildAccelerationStructuresKHR build{nullptr};
 	PFN_vkCmdWriteAccelerationStructuresPropertiesKHR writeProperties{nullptr};
 	PFN_vkCmdCopyAccelerationStructureKHR copy{nullptr};
+};
+
+// VK_EXT_opacity_micromap's, each null where the path is off (RenderPaths::opacityMicromaps).
+struct MicromapCommands
+{
+	PFN_vkCreateMicromapEXT create{nullptr};
+	PFN_vkDestroyMicromapEXT destroy{nullptr};
+	PFN_vkGetMicromapBuildSizesEXT buildSizes{nullptr};
+	PFN_vkCmdBuildMicromapsEXT build{nullptr};
 };
 
 
@@ -345,6 +355,11 @@ class DeviceContext
 	const StructureCommands &Structures() const
 	{
 		return m_structures;
+	}
+
+	const MicromapCommands &Micromaps() const
+	{
+		return m_micromaps;
 	}
 
 	// What a buffer that acceleration structures are built from, and a hit's surface is fetched from
@@ -569,6 +584,7 @@ class DeviceContext
 	bool m_debugUtilsActive{false};
 	PFN_vkCmdDrawMeshTasksEXT m_pfnCmdDrawMeshTasks{nullptr};
 	StructureCommands m_structures;
+	MicromapCommands m_micromaps;
 	// VK_EXT_device_fault's query, where the device has it, for ReportDeviceLost.
 	PFN_vkGetDeviceFaultInfoEXT m_pfnGetDeviceFaultInfo{nullptr};
 };

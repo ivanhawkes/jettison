@@ -56,6 +56,14 @@ TEST_CASE("Ray instances: the farthest leave first, a structure counted once how
 
 	// No more of them than the device takes.
 	CHECK(Draws(PlanRayInstances(candidates, 165, 1, 2)) == std::vector<std::uint32_t>{1, 2});
+
+	// One partly cut out is two instances, in the room and among those the device takes.
+	std::vector<RayCandidate> split = candidates;
+	split[1].instances = 2;
+	CHECK(Draws(PlanRayInstances(split, 166, 1, kEnough)).size() == 5);
+	CHECK(Draws(PlanRayInstances(split, 165, 1, kEnough)).size() == 4);
+	CHECK(Draws(PlanRayInstances(split, 166, 1, 3)) == std::vector<std::uint32_t>{1, 2});
+	CHECK(Draws(PlanRayInstances(split, 166, 1, 2)) == std::vector<std::uint32_t>{1});
 }
 
 

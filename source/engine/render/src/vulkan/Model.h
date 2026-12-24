@@ -13,6 +13,7 @@
 
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Meshlets.h>
+#include <jettison/geometry/Opacity.h>
 #include <jettison/render/Mesh.h>
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/MeshletResidency.h>
@@ -414,6 +415,10 @@ class Model
 	// The level rays are traced against, finest 0 (Geometry::GltfFile::RayTracingLevel).
 	std::uint32_t m_rayLod{0};
 
+	// By primitive, where its triangles are there, a part of no triangles for one with no bake; empty
+	// for a model with none (ReadModelOpacity).
+	std::vector<Geometry::OpacityPart> m_opacity;
+
 	// For a mesh that is an authored level of detail (Geometry::NodeLevelGroup), one node of a group
 	// drawn at the level its distance picks (SelectAuthoredLevels): the group's index in its file, the
 	// mesh's level in it, and the group's levels, finest first, each with only its error; no levels
@@ -606,4 +611,12 @@ struct ModelSet
 		return index < meshes.size() ? meshes[index].get() : nullptr;
 	}
 };
+
+// What cuts a material out (Geometry::HashOf) by a texture of one mount: a bake is good for no other's.
+std::uint64_t CutOutIn(std::uint64_t cutOut, std::size_t mount);
+
+// The models' m_opacity, from the file beside the GLB in its own mount (<name>.opacity) where there is
+// one. One of another cook, or malformed, is warned of and not used: a ray then looks into the
+// textures. On the I/O worker.
+void ReadModelOpacity(const Vfs::FileSystem &files, const Geometry::GltfFile &glb, ModelSet &models);
 } // namespace Jettison::Render

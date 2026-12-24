@@ -18,6 +18,7 @@
 
 #include <jettison/animation/RigLoader.h>
 #include <jettison/core/File.h>
+#include <jettison/geometry/Opacity.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/resource/ResourceManager.h>
@@ -28,6 +29,7 @@
 #include <jettison/test/Scratch.h>
 
 #include "DeviceFixture.h"
+#include "vulkan/Model.h"
 #include "vulkan/ModelCache.h"
 #include "vulkan/PipelineCache.h"
 
@@ -205,7 +207,7 @@ struct ProbeLayouts
 		state.depthTest = false;
 		state.depthWrite = false;
 		state.colorFormat = VK_FORMAT_R8G8B8A8_UNORM;
-		materials.Init(textureLayout, layout, VK_NULL_HANDLE, state, state, state, state, state, false);
+		materials.Init(textureLayout, layout, layout, state, state, state, state, state, false);
 	}
 };
 
@@ -1073,6 +1075,91 @@ TEST_CASE("MaterialCache: a material whose program could not be made resolves on
 	WriteText(shaders / "second.program.yaml", kProgram);
 	CHECK(reload() > 0);
 	CHECK(drawn(second));
+}
+
+
+TEST_CASE("MaterialCache: a material edited as it runs has the programs and the bake it is due now")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+
+	// The engine's own mesh descriptor, its stages the probes', the ray variant's the same.
+	const Test::Scratch scratch{"material-live-edit"};
+	const std::filesystem::path &root = scratch.Directory();
+	WriteProbe(root);
+	WriteMaskedMesh(
+	    root, Core::ReadTextFile(
+	              std::filesystem::path{JETTISON_ENGINE_ASSET_DIR} / "shaders" / "mesh.program.yaml"));
+	for (const char *stage : {".vert.spv", ".frag.spv"})
+		std::filesystem::copy_file(
+		    root / "shaders" / (std::string{"mesh"} + stage),
+		    root / "shaders" / (std::string{"mesh_rays"} + stage));
+	const std::filesystem::path grid = std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} /
+	                                   "textures/debug/floor-grid/floor-grid-color.ktx2";
+	const std::filesystem::path texture = root / "textures" / "cut.ktx2";
+	std::filesystem::create_directories(texture.parent_path());
+	std::filesystem::copy_file(grid, texture);
+	const auto text = [](const std::string &roughness, const std::string &cutoff)
+	{
+		return "version: 1\nprogram: mesh\nparameters:\n  - {name: metallicRoughness, value: [0, " +
+		       roughness + ", 0, 0]}\n  - {name: alphaTest, value: [" + cutoff +
+		       ", 0, 0, 0]}\ntextures:\n  - {slot: baseColor, path: textures/cut.ktx2}\n";
+	};
+	WriteText(root / kMaterial, text("0.5", "0.5"));
+	Vfs::FileSystem files;
+	files.AddMount({"base", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
+	files.AddMount({"probe", root, false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	const ProbeLayouts layouts{device};
+	layouts.Init(materials);
+	const auto model = Triangle();
+	std::vector<glm::vec4> parameters;
+	std::uint64_t frame = 0;
+	const auto drawn = [&]
+	{
+		for (int attempt = 0; attempt < 100; ++attempt)
+		{
+			materials.BeginFrame(++frame, parameters);
+			worker.WaitIdle();
+			manager.Update();
+			if (attempt > 2 && materials.Prefetch(kMaterial))
+				break;
+		}
+		const MaterialCache::Binding *pBinding =
+		    materials.Resolve(kMaterial, *model, 0.0, parameters, 0.0);
+		REQUIRE(pBinding != nullptr);
+		return *pBinding;
+	};
+	const auto edited = [&](const std::string &roughness, const std::string &cutoff)
+	{
+		WriteText(root / kMaterial, text(roughness, cutoff));
+		const auto handle = manager.Load<Geometry::MaterialDefinition>(kMaterial);
+		manager.ReloadAll();
+		const MaterialCache::Binding binding = drawn();
+		manager.Release(handle);
+		return binding;
+	};
+	const MaterialCache::Binding rough = drawn();
+	constexpr std::size_t kProbeMount = 1;
+	const auto cutOut = [&](glm::vec2 test)
+	{ return CutOutIn(Geometry::HashOf({"textures/cut.ktx2", "", 1.0f, test}), kProbeMount); };
+	CHECK(rough.cutOut == cutOut({0.5f, 0.0f}));
+
+	// Smooth enough to mirror, its ray program is the one that does, whichever way it is crossed; and
+	// every texture loaded again is no longer the one a bake is of.
+	const MaterialCache::Binding smooth = edited("0.1", "0.5");
+	CHECK(VkPipeline{smooth.pipeline} == VkPipeline{rough.pipeline});
+	CHECK(VkPipeline{smooth.rayPipeline} != VkPipeline{rough.rayPipeline});
+	CHECK(smooth.cutOut == 0);
+	CHECK(VkPipeline{edited("0.5", "0.5").rayPipeline} == VkPipeline{rough.rayPipeline});
 }
 
 

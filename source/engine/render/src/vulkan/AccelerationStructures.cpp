@@ -30,8 +30,13 @@ constexpr VkBuildAccelerationStructureFlagsKHR kTopFlags =
 // What the specification has the array of instances aligned to.
 constexpr VkDeviceSize kInstanceAlignment = 16;
 
-// An instance every ray sees: no effect masks any out yet.
-constexpr std::uint32_t kEveryRay = 0xff;
+// An instance's mask, and the lowest bit of its record's offset, by which a hit is known to be cut out
+// (rays.glsl): a ray that only what is whole stops cannot tell by its flags, since a micromap has the
+// most of a cut-out opaque.
+constexpr std::uint32_t kWholeInstance = 1;
+constexpr std::uint32_t kCutOutInstance = 2;
+constexpr std::uint32_t kCutOutRecord = 1;
+constexpr std::uint32_t kRecordGeometryShift = 1;
 
 constexpr std::size_t kTriangle = 3;
 
@@ -103,6 +108,13 @@ VkAccelerationStructureGeometryKHR InstanceGeometry(VkDeviceAddress instances)
 	geometry.geometry.instances.data.deviceAddress = instances;
 	return geometry;
 }
+
+
+// A place's primitive in its model.
+std::uint32_t PrimitiveOf(const StructureSource &source, std::size_t place)
+{
+	return source.model->m_lods.at(source.lod).firstPrimitive + source.places.at(place);
+}
 } // namespace
 
 
@@ -121,7 +133,9 @@ void WriteStructureInstances(
 			for (glm::length_t column = 0; column < 4; ++column)
 				traced.transform.matrix[row][column] = instance.transform[column][row];
 		traced.instanceCustomIndex = instance.draw & (kMaxTracedDraws - 1);
-		traced.mask = kEveryRay;
+		traced.mask = instance.cutOut ? kCutOutInstance : kWholeInstance;
+		traced.instanceShaderBindingTableRecordOffset =
+		    (instance.firstGeometry << kRecordGeometryShift) | (instance.cutOut ? kCutOutRecord : 0);
 		if (instance.bothFaces)
 			traced.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
 		traced.accelerationStructureReference = structures[instance.source];
@@ -148,28 +162,29 @@ void AccelerationStructures::BeginFrame(std::uint64_t frameNumber)
 
 AccelerationStructures::SourceKey AccelerationStructures::KeyOf(const StructureSource &source)
 {
-	return {source.model->m_serial, source.lod, source.places, source.cutOut};
+	return {source.model->m_serial, source.lod, source.places, source.cutOut, source.micromaps};
 }
 
 
 AccelerationStructures::Geometries AccelerationStructures::Describe(
-    const StructureSource &source, VkDeviceAddress vertices, VkDeviceSize stride,
-    std::uint32_t vertexCount) const
+    const StructureSource &source, const Micromaps &micromaps, VkDeviceAddress vertices,
+    VkDeviceSize stride, std::uint32_t vertexCount) const
 {
 	const Model &model = *source.model;
 	const VkDeviceAddress indices = m_pDeviceContext->GetBufferAddress(model.m_indexBuffer);
 	Geometries described;
 	for (std::size_t index = 0; index < source.places.size(); ++index)
 	{
-		const ModelPrimitive &primitive =
-		    model.m_primitives.at(model.m_lods.at(source.lod).firstPrimitive + source.places[index]);
+		const ModelPrimitive &primitive = model.m_primitives.at(PrimitiveOf(source, index));
 		VkAccelerationStructureGeometryKHR geometry{};
 		geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
 		geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-		const bool cutOut = index < source.cutOut.size() && source.cutOut[index];
-		geometry.flags = cutOut ? 0 : VK_GEOMETRY_OPAQUE_BIT_KHR;
+		geometry.flags = source.cutOut ? 0 : VK_GEOMETRY_OPAQUE_BIT_KHR;
 		VkAccelerationStructureGeometryTrianglesDataKHR &triangles = geometry.geometry.triangles;
 		triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
+
+		if (index < micromaps.size() && micromaps[index])
+			triangles.pNext = &micromaps[index]->attached;
 
 		// Both kinds of vertex have their position first.
 		static_assert(offsetof(Vertex, pos) == 0 && offsetof(GpuDeformedVertex, position) == 0);
@@ -206,15 +221,24 @@ VkAccelerationStructureBuildSizesInfoKHR AccelerationStructures::Sizes(
 
 StructureBytes AccelerationStructures::Measure(const StructureSource &source, bool deformed) const
 {
+	Micromaps micromaps(source.micromaps.size());
+	std::uint64_t micromapBytes = 0;
+	for (std::size_t place = 0; place < source.micromaps.size(); ++place)
+		if (source.micromaps[place])
+		{
+			const Geometry::OpacityPart &part = source.model->m_opacity.at(PrimitiveOf(source, place));
+			micromaps[place] = DescribeMicromap(part);
+			micromapBytes += MicromapBytes(*m_pDeviceContext, part);
+		}
 	const Geometries described = Describe(
-	    source, 0, deformed ? sizeof(GpuDeformedVertex) : sizeof(Vertex),
+	    source, micromaps, 0, deformed ? sizeof(GpuDeformedVertex) : sizeof(Vertex),
 	    source.model->DrawnVertices(source.lod));
 	const VkAccelerationStructureBuildSizesInfoKHR sizes = Sizes(
 	    BuildInfo(
 	        VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, deformed ? kDeformedFlags : kSharedFlags,
 	        described.geometries),
 	    described.counts);
-	return {sizes.accelerationStructureSize, AlignScratch(sizes.buildScratchSize)};
+	return {sizes.accelerationStructureSize, AlignScratch(sizes.buildScratchSize), micromapBytes};
 }
 
 
@@ -267,7 +291,48 @@ AccelerationStructures::Structure AccelerationStructures::Create(
 }
 
 
-void AccelerationStructures::BuildShared(std::span<const StructureSource *const> sources)
+std::vector<AccelerationStructures::Micromaps> AccelerationStructures::FindMicromaps(
+    std::span<const StructureSource> sources)
+{
+	std::vector<Micromaps> found(sources.size());
+	std::erase_if(m_micromaps, [](const auto &entry) { return entry.second.expired(); });
+	std::vector<NamedOpacity> parts;
+	std::map<std::pair<std::uint64_t, std::uint32_t>, std::size_t> queued;
+	std::vector<std::shared_ptr<const Micromap>> built;
+	const auto each = [&](const auto &body)
+	{
+		for (std::size_t index = 0; index < sources.size(); ++index)
+			for (std::size_t place = 0; place < sources[index].micromaps.size(); ++place)
+				if (sources[index].micromaps[place])
+					body(index, place, PrimitiveOf(sources[index], place));
+	};
+	each(
+	    [&](std::size_t index, std::size_t place, std::uint32_t primitive)
+	    {
+		    const Model &model = *sources[index].model;
+		    const std::pair key{model.m_serial, primitive};
+		    found[index].resize(sources[index].places.size());
+		    if (const auto held = m_micromaps.find(key); held != m_micromaps.end())
+			    found[index][place] = held->second.lock();
+		    else if (queued.try_emplace(key, parts.size()).second)
+			    parts.push_back({&model.m_opacity.at(primitive), model.Name()});
+	    });
+	if (parts.empty())
+		return found;
+	built = BuildMicromaps(*m_pDeviceContext, parts);
+	for (const auto &[key, at] : queued)
+		m_micromaps[key] = built[at];
+	each(
+	    [&](std::size_t index, std::size_t place, std::uint32_t primitive)
+	    {
+		    if (!found[index][place])
+			    found[index][place] = built[queued.at({sources[index].model->m_serial, primitive})];
+	    });
+	return found;
+}
+
+
+void AccelerationStructures::BuildShared(std::span<const Unbuilt> sources)
 {
 	if (sources.empty())
 		return;
@@ -280,10 +345,10 @@ void AccelerationStructures::BuildShared(std::span<const StructureSource *const>
 	std::vector<Structure> whole;
 	std::vector<VkDeviceSize> scratchAt;
 	VkDeviceSize scratchBytes = 0;
-	for (const StructureSource *pSource : sources)
+	for (const auto &[pSource, pMicromaps] : sources)
 	{
 		described.push_back(Describe(
-		    *pSource, pSource->model->m_vertexAddress, sizeof(Vertex),
+		    *pSource, *pMicromaps, pSource->model->m_vertexAddress, sizeof(Vertex),
 		    pSource->model->DrawnVertices(pSource->lod)));
 		const VkAccelerationStructureBuildSizesInfoKHR sizes = Sizes(
 		    BuildInfo(
@@ -342,10 +407,12 @@ void AccelerationStructures::BuildShared(std::span<const StructureSource *const>
 	Owned<VkCommandBuffer> compact = m_pDeviceContext->BeginSingleTimeCommands();
 	for (std::size_t index = 0; index < sources.size(); ++index)
 	{
-		Shared &shared = m_shared[KeyOf(*sources[index])];
+		const StructureSource &source = *sources[index].source;
+		Shared &shared = m_shared[KeyOf(source)];
 		shared.structure = Create(
 		    compacted[index], VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
-		    "structure-" + sources[index]->model->Name() + "-" + std::to_string(sources[index]->lod));
+		    "structure-" + source.model->Name() + "-" + std::to_string(source.lod));
+		shared.structure.micromaps = *sources[index].micromaps;
 		VkCopyAccelerationStructureInfoKHR copy{};
 		copy.sType = VK_STRUCTURE_TYPE_COPY_ACCELERATION_STRUCTURE_INFO_KHR;
 		copy.src = whole[index].handle;
@@ -366,15 +433,16 @@ void AccelerationStructures::BuildShared(std::span<const StructureSource *const>
 
 
 VkDeviceAddress AccelerationStructures::PlanDeformed(
-    const TracedInstance &instance, const StructureSource &source, VkDeviceSize &scratch)
+    const TracedInstance &instance, const StructureSource &source, const Micromaps &micromaps,
+    VkDeviceSize &scratch)
 {
-	Deformed &deformed = m_deformed[instance.key];
+	Deformed &deformed = m_deformed[{instance.key, source.cutOut}];
 	SourceKey key = KeyOf(source);
 	PlannedBuild &planned = m_builds.emplace_back();
 	planned.refit = deformed.structure.address != 0 && deformed.source == key &&
 	                deformed.vertexCount == instance.vertexCount;
 	planned.geometries =
-	    Describe(source, instance.vertices, sizeof(GpuDeformedVertex), instance.vertexCount);
+	    Describe(source, micromaps, instance.vertices, sizeof(GpuDeformedVertex), instance.vertexCount);
 	const VkAccelerationStructureBuildSizesInfoKHR sizes = Sizes(
 	    BuildInfo(
 	        VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, kDeformedFlags,
@@ -386,6 +454,7 @@ VkDeviceAddress AccelerationStructures::PlanDeformed(
 		deformed.structure = Create(
 		    sizes.accelerationStructureSize, VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR,
 		    "structure-deformed-" + source.model->Name() + "-" + std::to_string(source.lod));
+		deformed.structure.micromaps = micromaps;
 		deformed.source = std::move(key);
 		deformed.vertexCount = instance.vertexCount;
 	}
@@ -438,12 +507,13 @@ void AccelerationStructures::Plan(
 			needed.at(instances[index].source) = true;
 		else
 			deforming.push_back(index);
-	std::vector<const StructureSource *> unbuilt;
+	const std::vector<Micromaps> micromaps = FindMicromaps(sources);
+	std::vector<Unbuilt> unbuilt;
 	std::set<SourceKey> queued;
 	for (std::size_t index = 0; index < sources.size(); ++index)
 		if (SourceKey key = KeyOf(sources[index]);
 		    needed[index] && !m_shared.contains(key) && queued.insert(std::move(key)).second)
-			unbuilt.push_back(&sources[index]);
+			unbuilt.push_back({&sources[index], &micromaps[index]});
 	BuildShared(unbuilt);
 	std::vector<VkDeviceAddress> shared(sources.size());
 	for (std::size_t index = 0; index < sources.size(); ++index)
@@ -480,8 +550,9 @@ void AccelerationStructures::Plan(
 	VkDeviceSize scratch = 0;
 	for (const std::size_t index : deforming)
 	{
+		const std::uint32_t source = instances[index].source;
 		m_instanceScratch[index].accelerationStructureReference =
-		    PlanDeformed(instances[index], sources[instances[index].source], scratch);
+		    PlanDeformed(instances[index], sources[source], micromaps[source], scratch);
 		write(index, 1);
 	}
 	PlanTop(static_cast<std::uint32_t>(instances.size()), room, scratch);
@@ -502,6 +573,9 @@ void AccelerationStructures::Plan(
 	m_stats.topBytes = m_top.buffer.size;
 	for (const Buffer &buffer : m_instances)
 		m_stats.topBytes += buffer.size;
+	for (const auto &[key, held] : m_micromaps)
+		if (const std::shared_ptr<const Micromap> micromap = held.lock())
+			m_stats.modelBytes += micromap->buffer.size + micromap->indices.size;
 	std::uint64_t unused = 0;
 	for (const auto &[key, held] : m_shared)
 	{

@@ -2145,7 +2145,7 @@ on a device without the path (J42; `Render::RayScene`, `Render::AccelerationStru
   [table](#materials-and-programs).
 - **In the [budget](#the-geometry-budget)** the structures and their scratch take what the fixed share
   leaves, before the finer levels, and give way in the
-  [overflow order](dense-geometry-and-ray-tracing.md#memory): a model is traced at a coarser level, the
+  [overflow order](dense-geometry-and-ray-tracing.md#memory): the [micromaps](#opacity-micromaps) go; a model is traced at a coarser level, the
   one that takes the most first (`PlanRayLevels`); the deformed draws take coarser levels; and instances
   leave, the farthest first (`PlanRayInstances`), before any draw stops deforming. Each is logged by
   model as it changes, and `FrameStats`' `ray` fields count them and give the bytes held.
@@ -2168,8 +2168,10 @@ its holes, and hair's its strands (J59c). Shadows, reflections, the `rays` view 
 occlusion takes [a share of it](rendering-effects.md#ambient-occlusion-by-rays) without looking.
 
 - **Only what is cut out costs anything.** Its geometry alone is built without the opaque flag
-  (`StructureSource::cutOut`), and only its triangles come to a query's loop (`TraceRay`); the device takes the
-  rest itself. A model traced both cut out and whole has a structure for each.
+  (`StructureSource::cutOut`), and only its triangles come to a query's loop (`TraceRay`), those that
+  [micromaps](#opacity-micromaps) leave undecided where there are any; the device takes the rest itself. A draw partly cut
+  out is two instances, that part's structure and the rest's, told apart by their masks and by their
+  records' offsets, which say too where each one's geometries start among the draw's.
 - **Whether it is there** (`CutOutStops`) is the raster's rule, of the base colour's alpha with the vertices' and the
   parameter's, for one sample: a cascade's texel's, half covered, or a fifth with soft coverage, without its dither.
   The hit's own vertices give the coordinates, deformed ones too, and either face counts.
@@ -2177,7 +2179,7 @@ occlusion takes [a share of it](rendering-effects.md#ambient-occlusion-by-rays) 
   (`RayGeometry::density`), has texels as broad as the ray: as a pixel is where it starts, and broader with the way it goes
   but for a light's. None finer than what is loaded and faded in; a texture not loaded is traced as it is drawn, as
   its slot's fallback.
-- **At most 64 are looked into** (`kMostCutOutsCrossed`); the next a ray meets stops it, there or not. Hair's cards lie
+- **At most 64 are looked into** (`kMostCutOutsCrossed`), not counting what a micromap answers for; the next a ray meets stops it, there or not. Hair's cards lie
   dozens deep, and what has come through so many is taken as dark.
 - **Hair and skin by rays** are as follows for a local light, which has no map, and for the sun past the
   [close map](#close-map-with-rays)'s end.
@@ -2191,6 +2193,30 @@ occlusion takes [a share of it](rendering-effects.md#ambient-occlusion-by-rays) 
   each one's shadow in orange. The rays are turned over a 4 × 4 of pixels, which close up shows as grain.
 - **Hard edges.** A pixel's ray is stopped or not, where the close map's filter blurs a strand's shadow into its
   neighbours', so hair's highlights are more broken up than by the map.
+
+##### Opacity micromaps
+
+A map of small triangles over each cut-out one, by which the device itself says whether a ray's hit is there
+(`VK_EXT_opacity_micromap`): the shader looks into the texture only where the map leaves it undecided, along the
+cut-out's edges. The picture is the same without one, and the rays dearer
+([measured](kanban/03-done/characters/p6-ft-j59c-alpha-tested-geometry-for-ray-queries.md)); ambient occlusion alone
+differs a little in hair, since its [share](rendering-effects.md#ambient-occlusion-by-rays) is taken only of what is undecided.
+
+- **The cook bakes them** (`Geometry::BakeOpacity`) into `<name>.opacity` beside a model that a library material cuts
+  out: `mesh`'s `alphaTest` by a base colour texture, neither animated. It is a source of its own in the cook's record, made of
+  the cooked GLB, material and texture, and made again when one of them changes. A model with no such material has no file.
+- **There, or not,** is said only where every place in the micro-triangle agrees, at every level a ray can read there: from the
+  finest to the one whose texels are 0.8 mm, hair's least breadth, and 4 steps of 255 off the cutoff, for what the
+  device's compression and filter may differ by. A micro-triangle is about a texel of that coarsest level, 4096 at most
+  to a triangle; one broader than 64 of the finest's texels is left undecided. A primitive whose vertex colours thin it is not baked.
+- **What a bake is good for.** The model's own cook, read from its GLB's mount (`ReadModelOpacity`), and a material that cuts
+  out by the same values and a texture of that mount (`MaterialBinding::cutOut`). Any other, a mod's texture, a draw's own
+  material, or a texture edited while the program runs, is looked into. A malformed file is warned of and not used.
+- **On the device** (`Micromap.h`) each is built once, with the first structure that has it, and lives as long as one does:
+  a deformed draw's refits are given the same. Betty's hair, 43,220 triangles, takes 11.8 MB. They count with the models'
+  structures in the budget, and are the first to give way in it, all together. Each build and each giving way is logged.
+- **The path** is on where the device has it, off by `--no-opacity-micromaps` or `render.opacityMicromaps`. Lavapipe has none, so
+  the reference views and the gate draw without, and the test of their refits runs only on a device with them.
 
 The `cutouts` reference view has a grille and the hair cards before a mirror, under the sun and a lamp;
 `hair-cards-sun-rays` and `hair-cards-occlusion-rays` the generated tuft.
@@ -2228,14 +2254,14 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   `bufferDeviceAddress`, `descriptorIndexing`, `samplerFilterMinmax`, the 64-bit atomics, mesh and task
   shaders with their limits, ray queries and acceleration structures, and
   `VK_NV_cluster_acceleration_structure` with the size of a cluster. `ChoosePaths` turns them into
-  five optional paths, each logged with why it is off: meshlets (`meshShader`, `taskShader`,
+  optional paths, each logged with why it is off: meshlets (`meshShader`, `taskShader`,
   `multiDrawIndirect`, `drawIndirectCount`), ray tracing (`accelerationStructure`, `rayQuery`,
   `bufferDeviceAddress`), shadows by rays, [the sun's](#sun-shadows-by-rays) and [the local lights'](#local-shadows-by-rays) (the ray
-  tracing path), [ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) (the same) and Mega Geometry
-  (the cluster extension, and the ray tracing path). The
-  player turns one off with `--no-meshlets`, `--no-ray-tracing`, `--no-ray-shadows`, `--no-ray-occlusion`, `--no-ray-reflections` or `--no-mega-geometry`, or with
-  `false` in the settings `render.meshlets`, `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections` or
-  `render.megaGeometry` (`RendererOptions`). Shadows and ambient occlusion by rays are off on a CPU device unless
+  tracing path), [ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) (the same), [opacity micromaps](#opacity-micromaps)
+  (`VK_EXT_opacity_micromap` of 6 subdivisions, and the ray tracing path) and Mega Geometry (the cluster extension, and that path). The
+  player turns one off with `--no-meshlets`, `--no-ray-tracing`, `--no-ray-shadows`, `--no-ray-occlusion`, `--no-ray-reflections`, `--no-opacity-micromaps` or `--no-mega-geometry`, or with
+  `false` in the settings `render.meshlets`, `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections`,
+  `render.opacityMicromaps` or `render.megaGeometry` (`RendererOptions`). Shadows and ambient occlusion by rays are off on a CPU device unless
   `--ray-shadows`, `--ray-occlusion`, `--ray-reflections` or a `true` turns them on. Each path off has its
   reason as a `PathOff` too, for a game to word ([display settings](app-shell.md#display-settings)): switched off,
   the device's lack, or the path it is drawn on being off. The table holds which stencil formats are attachments, and `ChoosePaths` gives

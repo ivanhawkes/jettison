@@ -109,6 +109,7 @@ std::unique_ptr<TextureResource> LoadTexture(
 		return std::move(*bytes);
 	};
 	auto pTexture = std::make_unique<TextureResource>();
+	pTexture->mount = info->mount;
 	if (path.ends_with(".ktx2") && info->size >= kKtx2HeaderBytes && !info->compressed)
 	{
 		const std::vector<std::byte> header = read(0, kKtx2HeaderBytes);
@@ -692,6 +693,8 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 			material.streams = program.definition.streams;
 			material.masked = Geometry::BlendOf(program.definition, material.resolved.variants) ==
 			                  Geometry::ProgramBlend::Masked;
+			const std::optional<Geometry::CutOut> cutOut = Geometry::CutOutOf(definition);
+			material.cutOut = cutOut ? Geometry::HashOf(*cutOut) : 0;
 		}
 		catch (const std::exception &error)
 		{
@@ -723,6 +726,13 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 	}
 	material.slots = slots;
 	material.binding = material.pipelines;
+
+	// The bake is of the file as it was cooked with the model, not of one edited while the program
+	// runs.
+	const Resource::ResourceHandle<TextureResource> cutBy =
+	    material.textures[Glsl::kAlphaTestBaseColorTexture].Handle();
+	if (material.cutOut != 0 && m_resources.RevisionOf(cutBy) == 1)
+		material.binding.cutOut = CutOutIn(material.cutOut, m_resources.TryGet(cutBy)->mount);
 	return true;
 }
 

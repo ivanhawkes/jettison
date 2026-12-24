@@ -578,8 +578,8 @@ flowchart TD
   material resolve, and a compute raster for triangles about a pixel across. A visibility buffer
   gives one sample a pixel, which is why it waits on the decision.
 - **Not planned:** virtual shadow maps, which ray-traced sun shadows replace; the partitioned TLAS
-  (`VK_NV_partitioned_acceleration_structure`), until a TLAS build measures too dear; opacity
-  micromaps, until hair's candidate tests measure too dear; global illumination.
+  (`VK_NV_partitioned_acceleration_structure`), until a TLAS build measures too dear; global
+  illumination.
 
 ## Stages
 

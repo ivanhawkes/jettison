@@ -4,6 +4,8 @@
 
 #include <stdexcept>
 #include <string>
+
+#include <jettison/geometry/Opacity.h>
 #include <vector>
 
 #include <jettison/test/Checks.h>
@@ -81,6 +83,24 @@ TEST_CASE("Device paths: a setting turns a path off that the device offers, and 
 	CHECK(mega.rayTracing.enabled);
 	CHECK_FALSE(mega.megaGeometry.enabled);
 	CHECK(mega.megaGeometry.why.find("--no-mega-geometry") != std::string::npos);
+}
+
+
+TEST_CASE(
+    "Device paths: opacity micromaps need the ray tracing path and as fine ones as the cook bakes")
+{
+	DeviceCapabilities capabilities = Lavapipe();
+	CHECK(ChoosePaths(capabilities, {}).opacityMicromaps.off == PathOff::Device);
+	capabilities.micromap = true;
+	capabilities.maxOpacitySubdivision = Jettison::Geometry::kMostOpacitySubdivision - 1;
+	const DevicePaths coarse = ChoosePaths(capabilities, {});
+	CHECK(coarse.opacityMicromaps.why == "the device lacks maxOpacity4StateSubdivisionLevel");
+	++capabilities.maxOpacitySubdivision;
+	CHECK(ChoosePaths(capabilities, {}).opacityMicromaps.enabled);
+	const DevicePaths off = ChoosePaths(capabilities, {.opacityMicromaps = false});
+	CHECK(off.opacityMicromaps.why.find("--no-opacity-micromaps") != std::string::npos);
+	CHECK(off.rayTracing.enabled);
+	CHECK(ChoosePaths(capabilities, {.rayTracing = false}).opacityMicromaps.off == PathOff::RayTracing);
 }
 
 

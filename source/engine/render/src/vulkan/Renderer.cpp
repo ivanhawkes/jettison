@@ -1767,7 +1767,9 @@ void Renderer::CreatePipelines()
 	    m_textureSetLayout, m_meshLayout, m_rayMeshLayout, mesh, transparent, refractive, prepass,
 	    shadow, m_meshlets);
 	m_pMaterials->SetTextureBudget(m_textureBudget);
-	m_pModels->Init(m_meshlets, m_meshletPoolSlots, m_geometryBudget);
+	m_pModels->Init(
+	    m_meshlets, m_meshletPoolSlots, m_geometryBudget,
+	    m_pDeviceContext->Paths().opacityMicromaps.enabled);
 
 	// The particles: their quads generated from the vertex index, on the transparent draws' terms but
 	// for their faces, which turn whichever way.

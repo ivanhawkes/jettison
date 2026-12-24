@@ -5,13 +5,15 @@
 
 namespace Jettison::Render
 {
-// The optional paths the player allows (--no-meshlets, --no-ray-tracing, --no-mega-geometry, and the
-// settings render.meshlets, render.rayTracing and render.megaGeometry): false turns one off on a
-// device that offers it, and the log says so. A path the device lacks is off whatever these say.
+// The optional paths the player allows (--no-meshlets, --no-ray-tracing, --no-opacity-micromaps,
+// --no-mega-geometry, and the settings render.meshlets, render.rayTracing, render.opacityMicromaps and
+// render.megaGeometry): false turns one off on a device that offers it, and the log says so. A path the
+// device lacks is off whatever these say.
 struct PathSettings
 {
 	bool meshlets{true};
 	bool rayTracing{true};
+	bool opacityMicromaps{true};
 	bool megaGeometry{true};
 
 	// The sun's shadows by a ray in place of the cascades, and the shadows of the local lights that
@@ -73,6 +75,10 @@ struct RenderPaths
 	// What smooth surfaces mirror by rays, on the ray-traced shadows' path, whose programs trace it;
 	// the environment's cube without.
 	PathState rayReflections;
+
+	// What rays meet of a cut-out looked up by the device, in micromaps on the ray tracing path's
+	// structures; its texture looked into at every crossing without, the same picture.
+	PathState opacityMicromaps;
 
 	// Cluster acceleration structures, built on the ray tracing path's structures; plain
 	// bottom-level structures without.

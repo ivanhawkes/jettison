@@ -105,7 +105,7 @@ void PrintUsage(const char *argv0)
 	             " [--gpu <name>] [--no-meshlets] [--meshlet-pool <slots>] "
 	             "[--geometry-budget <MiB>] [--texture-budget <MiB>] [--no-ray-tracing] "
 	             "[--[no-]ray-shadows] [--[no-]ray-occlusion] [--[no-]ray-reflections] "
-	             "[--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
+	             "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
 	             " [--no-sound] "
 	             "[--screenshot <file.png> [--after-frames <n>]]"
 	             " [--frame-step <seconds>] [--run [@<frame> | @<seconds>s] <console command>]..."
@@ -188,6 +188,8 @@ std::optional<AppArguments> ParseAppArguments(
 			arguments.rayReflections = true;
 		else if (argument == "--no-ray-reflections")
 			arguments.rayReflections = false;
+		else if (argument == "--no-opacity-micromaps")
+			arguments.noOpacityMicromaps = true;
 		else if (argument == "--no-mega-geometry")
 			arguments.noMegaGeometry = true;
 		else if (argument == "--antialiasing" && index + 1 < argc)

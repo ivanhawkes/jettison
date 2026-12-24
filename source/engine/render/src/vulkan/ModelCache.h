@@ -76,8 +76,9 @@ class ModelCache
 	// poolSlots slots, or kMeshletPoolShare of the budget for 0, which the models' pages stream into;
 	// where it is off, no page file is read, decoded or uploaded. A model's embedded base-colour images
 	// are decoded as it loads, for the material cache's transcode target, so the material cache's Init
-	// comes first.
-	void Init(bool meshlets, std::uint32_t poolSlots = 0, std::uint64_t budget = 0);
+	// comes first. With opacity its models have the bakes beside their files (ReadModelOpacity).
+	void Init(
+	    bool meshlets, std::uint32_t poolSlots = 0, std::uint64_t budget = 0, bool opacity = false);
 
 	// The model loader's finish: makes the buffers of every model of the set, the file at path's,
 	// first evicting idle models other than that file's while the page pool has no free slots for

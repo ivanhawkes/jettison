@@ -67,11 +67,13 @@ struct AppArguments
 	// GPUs, when no usable one has it.
 	std::string gpu;
 
-	// An optional render path turned off (--no-meshlets, --no-ray-tracing, --no-mega-geometry), over
-	// the settings render.meshlets, render.rayTracing and render.megaGeometry, which turn one off
-	// with false; the device's own lack of one is the renderer's to report.
+	// An optional render path turned off (--no-meshlets, --no-ray-tracing, --no-opacity-micromaps,
+	// --no-mega-geometry), over the settings render.meshlets, render.rayTracing,
+	// render.opacityMicromaps and render.megaGeometry, which turn one off with false; the device's own
+	// lack of one is the renderer's to report.
 	bool noMeshlets{false};
 	bool noRayTracing{false};
+	bool noOpacityMicromaps{false};
 	bool noMegaGeometry{false};
 
 	// The sun's and the local lights' shadows by rays (--ray-shadows, --no-ray-shadows), over the

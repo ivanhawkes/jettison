@@ -57,6 +57,7 @@ TEST_CASE("each optional render path has a flag that turns it off")
 	REQUIRE(defaults);
 	CHECK_FALSE(defaults->noMeshlets);
 	CHECK_FALSE(defaults->noRayTracing);
+	CHECK_FALSE(defaults->noOpacityMicromaps);
 	CHECK_FALSE(defaults->noMegaGeometry);
 
 	const auto arguments = Parse({"--no-meshlets", "--no-mega-geometry"});
@@ -65,6 +66,7 @@ TEST_CASE("each optional render path has a flag that turns it off")
 	CHECK_FALSE(arguments->noRayTracing);
 	CHECK(arguments->noMegaGeometry);
 	CHECK(Parse({"--no-ray-tracing"})->noRayTracing);
+	CHECK(Parse({"--no-opacity-micromaps"})->noOpacityMicromaps);
 	CHECK_FALSE(defaults->rayShadows);
 	CHECK(Parse({"--ray-shadows"})->rayShadows == true);
 	CHECK(Parse({"--no-ray-shadows"})->rayShadows == false);

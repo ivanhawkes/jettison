@@ -80,6 +80,7 @@ TEST_CASE("Display settings: with none kept, a run is as it was before there wer
 	CHECK(run.options.textureBudget == 0);
 	CHECK(run.options.paths.meshlets);
 	CHECK(run.options.paths.rayTracing);
+	CHECK(run.options.paths.opacityMicromaps);
 	CHECK(run.options.paths.megaGeometry);
 	CHECK_FALSE(run.options.paths.rayShadows);
 	CHECK(run.display.FrameLimit() == 0.0);
@@ -294,6 +295,7 @@ TEST_CASE("Display settings: a run whose frames are held to a reference reads no
 	     {kRayTracingKey, "false"},
 	     {kRayShadowsKey, "true"},
 	     {kMeshletsKey, "false"},
+	     {"render.opacityMicromaps", "false"},
 	     {"render.megaGeometry", "false"},
 	     {kAntialiasingKey, "temporal"},
 	     {kGeometryBudgetKey, "64"},
@@ -314,6 +316,7 @@ TEST_CASE("Display settings: a run whose frames are held to a reference reads no
 		CHECK(run.display.FrameLimit() == 0.0);
 		CHECK(run.options.paths.rayTracing);
 		CHECK(run.options.paths.meshlets);
+		CHECK(run.options.paths.opacityMicromaps);
 		CHECK(run.options.paths.megaGeometry);
 		CHECK_FALSE(run.options.paths.rayShadows);
 		CHECK(run.options.geometryBudget == 0);
@@ -323,6 +326,8 @@ TEST_CASE("Display settings: a run whose frames are held to a reference reads no
 		CHECK(run.options.paths.rayOcclusion == true);
 	}
 	CHECK(Run{settings}.options.fullscreen);
+	CHECK_FALSE(Run{settings}.options.paths.opacityMicromaps);
+	CHECK_FALSE(Run{settings}.options.paths.megaGeometry);
 }
 
 

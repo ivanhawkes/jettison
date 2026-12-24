@@ -67,6 +67,10 @@ struct DeviceCapabilities
 	std::uint32_t maxVerticesPerCluster{0};
 	std::uint32_t maxTrianglesPerCluster{0};
 
+	// VK_EXT_opacity_micromap, and the most it halves a triangle's edges with four states.
+	bool micromap{false};
+	std::uint32_t maxOpacitySubdivision{0};
+
 	// VK_EXT_device_fault's deviceFault: the device's account of a fault when it is lost.
 	bool deviceFault{false};
 

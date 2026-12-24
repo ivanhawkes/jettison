@@ -29,6 +29,9 @@ constexpr Core::Category kDisplay{"display"};
 // alone, since a player's switch over it would do nothing.
 constexpr std::string_view kMegaGeometryKey = "render.megaGeometry";
 
+// The file's alone too: the picture is the same either way, so a player has nothing to choose.
+constexpr std::string_view kOpacityMicromapsKey = "render.opacityMicromaps";
+
 constexpr std::string_view kOn = "true";
 constexpr std::string_view kOff = "false";
 constexpr std::string_view kNoLimit = "0";
@@ -244,6 +247,7 @@ DisplayControl::DisplayControl(const AppArguments &arguments, const Core::Config
 {
 	if (IsHeldRun(arguments))
 		return;
+	m_opacityMicromaps = settings.GetBool(kOpacityMicromapsKey).value_or(true);
 	m_megaGeometry = settings.GetBool(kMegaGeometryKey).value_or(true);
 	for (const Rule &rule : kRules)
 	{
@@ -320,6 +324,7 @@ Render::PathSettings DisplayControl::Paths() const
 	Render::PathSettings paths;
 	paths.meshlets = AskedSwitch(kMeshletsKey).value_or(true);
 	paths.rayTracing = AskedSwitch(kRayTracingKey).value_or(true);
+	paths.opacityMicromaps = !m_arguments.noOpacityMicromaps && m_opacityMicromaps;
 	paths.megaGeometry = !m_arguments.noMegaGeometry && m_megaGeometry;
 	paths.rayShadows = AskedSwitch(kRayShadowsKey);
 	paths.rayOcclusion = AskedSwitch(kRayOcclusionKey);

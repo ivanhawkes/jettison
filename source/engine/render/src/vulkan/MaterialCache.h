@@ -105,6 +105,9 @@ struct TextureResource
 	std::uint32_t texture{kNoTexture};
 	std::shared_ptr<TextureStream> pStream;
 
+	// The mount its file was in.
+	std::size_t mount{0};
+
 	// Its element of the texture table as it is now.
 	std::uint32_t Element() const
 	{
@@ -159,6 +162,11 @@ struct MaterialBinding
 	PipelineRef prepassPipeline;
 	PipelineRef meshletPrepassPipeline;
 	PipelineRef shadowPipeline;
+
+	// What cuts an alpha-tested one out (CutOutIn), which a bake is known by (Model::m_opacity); 0
+	// where none may stand for it: nothing it does so by can be baked, or its texture was loaded again
+	// since the start.
+	std::uint64_t cutOut{0};
 
 	// The element of the screen in the world it shows (MaterialCache::ResolveScreen); kNoTexture for
 	// none.
@@ -424,6 +432,9 @@ class MaterialCache
 
 		// Its blend is ProgramBlend::Masked, so its shadow samples its base colour.
 		bool masked{false};
+
+		// What its definition cuts it out by (Geometry::CutOutOf), or 0.
+		std::uint64_t cutOut{0};
 
 		// Each slot's element of the texture table, as its texture is now: a reload's new one, or the
 		// fallback for a slot that is empty or whose texture failed.

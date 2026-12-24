@@ -73,6 +73,8 @@ jettison_add_module(render
 		src/Texture.cpp
 		src/vulkan/AccelerationStructures.cpp
 		src/vulkan/AccelerationStructures.h
+		src/vulkan/Micromap.cpp
+		src/vulkan/Micromap.h
 		src/vulkan/DeviceCapabilities.cpp
 		src/vulkan/DeviceCapabilities.h
 		src/vulkan/DeviceChoice.cpp
@@ -97,6 +99,7 @@ jettison_add_module(render
 		src/vulkan/ModelCache.h
 		src/vulkan/ModelGltf.cpp
 		src/vulkan/ModelMeshlets.cpp
+		src/vulkan/ModelOpacity.cpp
 		src/vulkan/OverlayRenderer.cpp
 		src/vulkan/OverlayRenderer.h
 		src/vulkan/PassBarriers.cpp

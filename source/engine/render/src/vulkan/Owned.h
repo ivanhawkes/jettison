@@ -35,6 +35,13 @@ struct StructureParent
 	PFN_vkDestroyAccelerationStructureKHR destroy{nullptr};
 };
 
+// A micromap's, as a structure's.
+struct MicromapParent
+{
+	VkDevice device{VK_NULL_HANDLE};
+	PFN_vkDestroyMicromapEXT destroy{nullptr};
+};
+
 template <typename Handle> struct OwnedParent
 {
 	using Type = VkDevice;
@@ -58,6 +65,10 @@ template <> struct OwnedParent<VkDebugUtilsMessengerEXT>
 template <> struct OwnedParent<VkAccelerationStructureKHR>
 {
 	using Type = StructureParent;
+};
+template <> struct OwnedParent<VkMicromapEXT>
+{
+	using Type = MicromapParent;
 };
 template <> struct OwnedParent<VkDevice>
 {
@@ -158,6 +169,11 @@ inline void Free(MessengerParent parent, VkDebugUtilsMessengerEXT handle)
 }
 
 inline void Free(StructureParent parent, VkAccelerationStructureKHR handle)
+{
+	parent.destroy(parent.device, handle, nullptr);
+}
+
+inline void Free(MicromapParent parent, VkMicromapEXT handle)
 {
 	parent.destroy(parent.device, handle, nullptr);
 }

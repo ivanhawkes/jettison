@@ -233,7 +233,7 @@ and ends the program with failure.
 | `--user-dir <directory>` | Settings in `<dir>/config`, saves and mods in `<dir>/data`, crash reports under `<dir>/state` |
 | `--no-sound` | Plays to miniaudio's null backend: everything sounds as it would, unheard; with `--frame-step`, each frame mixes its own time ([output](audio.md#output-and-threads)) |
 | `--gpu <name>` | Draws with the GPU whose name contains it ("5060", "llvmpipe"); fails, listing the GPUs, if none |
-| `--no-meshlets`, `--no-ray-tracing`, `--no-mega-geometry` | Turns that optional render path off for the run, over the settings `render.meshlets`, `render.rayTracing` and `render.megaGeometry` (false turns one off for every run) |
+| `--no-meshlets`, `--no-ray-tracing`, `--no-opacity-micromaps`, `--no-mega-geometry` | Turns that optional render path off for the run, over the settings `render.meshlets`, `render.rayTracing`, `render.opacityMicromaps` and `render.megaGeometry` (false turns one off for every run) |
 | `--ray-shadows`, `--no-ray-shadows` | The [sun's shadows by rays](rendering.md#sun-shadows-by-rays) or by the cascades, and the [local lights'](rendering.md#local-shadows-by-rays) by rays or none, over the setting `render.rayShadows` and the renderer's choice for the device |
 | `--ray-occlusion`, `--no-ray-occlusion` | [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) or by the screen's depth, where it is on, over the setting `render.rayOcclusion` and the renderer's choice for the device |
 | `--antialiasing <msaa or temporal>` | [Anti-aliasing](rendering-effects.md#temporal-anti-aliasing), over the setting `render.antialiasing` |
@@ -372,7 +372,8 @@ The order they are taken in: the command line's, for the run; the player's; the 
 file that is none of a setting's is logged and its default stands. A run whose frames are not the
 player's to change reads none of the player's: `--smoke-test`, `--benchmark`, `--screenshot`,
 `--frame-step` and `--offscreen`, so no [reference frame](build-and-gates.md#reference-frames) can move by
-them. `render.megaGeometry` is a setting of the file alone, since nothing draws by that path yet.
+them. `render.megaGeometry` is a setting of the file alone, since nothing draws by that path yet, and so is
+`render.opacityMicromaps`, since the picture is the same either way.
 
 **The frame limit** (`src/FramePacer.h`) puts each frame a period after the one before was due and sleeps
 once until then, with no spin, so a frame begins as late as the system's timer wakes it, and that lateness

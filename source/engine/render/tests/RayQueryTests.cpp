@@ -214,7 +214,7 @@ std::vector<Found> Trace(
 	material[kParameters] = glm::vec4{1.0f};
 	material[kCutoff] = {alphaTest, 0.0f, 0.0f};
 	const std::vector<GpuRayInstance> records(kRecords, record);
-	const GpuRayGeometry geometry{.triangles = 2};
+	const std::array<GpuRayGeometry, 2> geometries{{{.triangles = 2}, {.triangles = 2}}};
 	const auto storage = [&](const void *pData, VkDeviceSize bytes, VkBufferUsageFlags usage)
 	{ return context.CreateDeviceBuffer(pData, bytes, usage, "ray-test-scene"); };
 	const Buffer frameBuffer =
@@ -224,7 +224,7 @@ std::vector<Found> Trace(
 	const Buffer recordBuffer = storage(
 	    records.data(), records.size() * sizeof(GpuRayInstance), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 	const Buffer geometryBuffer =
-	    storage(&geometry, sizeof(geometry), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+	    storage(geometries.data(), sizeof(geometries), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 	Image image;
 	Owned<VkImageView> view;
 	UploadTexture(context, HalfCutOut(), "half-cut-out", image, view);
@@ -476,7 +476,7 @@ TEST_CASE("Ray query: a ray goes through the hole in what is cut out and stops w
 	// The same model twice, cut out and whole: a structure each. The cut-out's alpha is there where x
 	// is below its middle, on either side of an edge a fiftieth of its breadth away.
 	const std::array<StructureSource, 2> sources{
-	    {{square.get(), 0, {0}, {true}}, {square.get(), 0, {0}}}};
+	    {{square.get(), 0, {0}, true}, {square.get(), 0, {0}}}};
 	constexpr glm::vec2 kThere{-0.04f, 0.3f};
 	constexpr glm::vec2 kHole{0.04f, 0.3f};
 	constexpr std::uint32_t kCut = 3;
@@ -529,6 +529,122 @@ TEST_CASE("Ray query: a ray goes through the hole in what is cut out and stops w
 	structures.BeginFrame(3);
 	structures.Plan(1, sources, holes, kPlenty, workers);
 	CHECK_FALSE(Misses(Trace(device, structures, rays, record)[2]));
+	ReleaseModel(*square);
+}
+
+
+TEST_CASE(
+    "Ray query: a draw partly cut out is two instances, whose rest alone stops what only that may")
+{
+	const TestDevice device;
+	if (!device.context || !device.context->Paths().rayTracing.enabled)
+	{
+		MESSAGE("no Vulkan device that traces rays, not run: " << device.why);
+		return;
+	}
+	DeviceContext &context = *device.context;
+	const std::unique_ptr<Model> square = Square(context, false);
+	Jobs::WorkerPool workers{2};
+	AccelerationStructures structures{device.context, kFramesInFlight};
+	const GpuRayInstance record{
+	    .vertices = square->m_vertexAddress,
+	    .indices = context.GetBufferAddress(square->m_indexBuffer),
+	    .streams = square->m_streamAddress};
+	const std::array<StructureSource, 2> sources{
+	    {{square.get(), 0, {0}, true}, {square.get(), 0, {0}}}};
+	constexpr std::uint32_t kDraw = 3;
+	std::array<TracedInstance, 2> instances{At(0, kDraw, 0.0f), At(1, kDraw, 0.0f)};
+	instances[0].cutOut = true;
+	instances[1].firstGeometry = 1;
+	instances[1].transform[3].z = 1.0f;
+	structures.BeginFrame(0);
+	structures.Plan(0, sources, instances, kPlenty, workers);
+	std::vector<Ray> rays{Along(0.0f, kBoth, -kBack), Along(0.0f, kWhole, -kBack)};
+	rays.push_back(rays[0]);
+	rays[2].direction.w = 1.0f;
+	const std::vector<Found> found = Trace(device, structures, rays, record);
+	const auto is = [](const Found &hit, float distance, std::uint32_t geometry, bool cutOut)
+	{
+		return Hits(hit, kDraw, distance) && hit.hit.y == geometry &&
+		       hit.distance.y == (cutOut ? 1.0f : 0.0f);
+	};
+	CHECK(is(found[0], kBack, 0, true));
+	CHECK(is(found[1], kBack + 1.0f, 1, false));
+	CHECK(is(found[2], kBack + 1.0f, 1, false));
+	ReleaseModel(*square);
+}
+
+
+TEST_CASE("Ray query: a micromap answers for what is cut out, and still does as its draw deforms")
+{
+	const TestDevice device;
+	if (!device.context || !device.context->Paths().opacityMicromaps.enabled)
+	{
+		MESSAGE("no Vulkan device that has opacity micromaps, not run: " << device.why);
+		return;
+	}
+	DeviceContext &context = *device.context;
+	const std::unique_ptr<Model> square = Square(context, false);
+
+	// It says otherwise than the texture, so that what answered is known: the first triangle's hole is
+	// there and the rest of it not, but for its middle, which the texture answers for; and the second
+	// is undecided.
+	Geometry::OpacityPart &part = square->m_opacity.emplace_back();
+	part.indices = {0, -4};
+	part.subdivisions = {1};
+	part.states.resize(Geometry::OpacityBytes(1));
+	constexpr glm::vec2 kFirst{-0.7f, -0.9f};
+	constexpr glm::vec2 kFirstHole{0.7f, -0.9f};
+	constexpr glm::vec2 kMiddle{-0.1f, -0.5f};
+	constexpr glm::vec2 kSecond{-0.1f, 0.9f};
+	const std::uint32_t there = Geometry::MicroTriangleIndex(0.1f, 0.1f, 1);
+	const std::uint32_t middle = Geometry::MicroTriangleIndex(0.4f, 0.4f, 1);
+	part.states[0] = static_cast<std::byte>((1u << (there * 2)) | (3u << (middle * 2)));
+	Jobs::WorkerPool workers{2};
+	AccelerationStructures structures{device.context, kFramesInFlight};
+	GpuRayInstance record{
+	    .vertices = square->m_vertexAddress,
+	    .indices = context.GetBufferAddress(square->m_indexBuffer),
+	    .streams = square->m_streamAddress};
+	const std::array<StructureSource, 1> sources{{{square.get(), 0, {0}, true, {true}}}};
+	constexpr std::uint32_t kDraw = 3;
+	TracedInstance instance = At(0, kDraw, 0.0f);
+	instance.cutOut = true;
+	std::vector<Ray> rays{
+	    Along(0.0f, kFirst, -kBack), Along(0.0f, kFirstHole, -kBack), Along(0.0f, kMiddle, -kBack),
+	    Along(0.0f, kSecond, -kBack)};
+	rays.push_back(rays[1]);
+	rays.back().direction.w = 1.0f;
+	std::vector<Buffer> kept;
+	for (std::uint32_t frame = 0; frame < 4; ++frame)
+	{
+		CAPTURE(frame);
+
+		// At rest, and then deformed: built, and refitted twice.
+		float distance = kBack;
+		if (frame != 0)
+		{
+			distance += static_cast<float>(frame);
+			kept.push_back(Deformed(context, static_cast<float>(frame)));
+			instance.key = 1;
+			instance.vertices = context.GetBufferAddress(kept.back());
+			instance.vertexCount = static_cast<std::uint32_t>(kSquare.size());
+			record.deformed = instance.vertices;
+		}
+		structures.BeginFrame(frame);
+		structures.Plan(frame % kFramesInFlight, sources, {&instance, 1}, kPlenty, workers);
+		CHECK(structures.Stats().refits == (frame > 1 ? 1 : 0));
+		CHECK(structures.Stats().modelBytes > 0);
+		const std::vector<Found> found = Trace(device, structures, rays, record);
+		CHECK(Misses(found[0]));
+		CHECK(Hits(found[1], kDraw, distance));
+		CHECK(found[1].distance.y == 1.0f);
+		CHECK(Hits(found[2], kDraw, distance));
+		CHECK(Hits(found[3], kDraw, distance));
+		CHECK(Misses(found[4]));
+	}
+	CHECK(structures.Measure(sources[0], false).micromaps > 0);
+	structures.Release();
 	ReleaseModel(*square);
 }
 

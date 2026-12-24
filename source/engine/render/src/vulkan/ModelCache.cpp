@@ -75,7 +75,7 @@ ModelCache::ModelCache(
 }
 
 
-void ModelCache::Init(bool meshlets, std::uint32_t poolSlots, std::uint64_t budget)
+void ModelCache::Init(bool meshlets, std::uint32_t poolSlots, std::uint64_t budget, bool opacity)
 {
 	if (m_loaderRegistered)
 		return;
@@ -96,13 +96,15 @@ void ModelCache::Init(bool meshlets, std::uint32_t poolSlots, std::uint64_t budg
 		    m_framesInFlight);
 	m_resources.RegisterLoader(
 	    Resource::DerivedLoader<ModelSet, Geometry::GltfFile>{
-	        [&files = m_fileSystem, meshlets,
+	        [&files = m_fileSystem, meshlets, opacity,
 	         target = m_materials.Target()](const Geometry::GltfFile &file, std::string_view path)
 	        {
 		        std::unique_ptr<ModelSet> pSet = ModelSet::FromGltf(file);
 		        for (const std::unique_ptr<Model> &pModel : pSet->meshes)
 			        if (pModel)
 				        DecodeBaseColors(*pModel, target, path);
+		        if (opacity)
+			        ReadModelOpacity(files, file, *pSet);
 		        if (!meshlets)
 			        return pSet;
 		        const std::unique_ptr<const ModelMeshlets> pMeshlets = ReadModelMeshlets(files, file);

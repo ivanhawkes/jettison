@@ -15,13 +15,14 @@
 
 layout(local_size_x = 1) in;
 
-// Each ray's origin and then its direction.
+// Each ray's origin and then its direction, whose fourth is 1 for a ray that only what is whole stops.
 layout(std430, set = 1, binding = 0) readonly buffer Rays
 {
 	vec4 rays[];
 };
 
-// Each ray's draw, geometry and triangle, each 0 for a miss, and 1 for a hit; and its distance.
+// Each ray's draw, geometry and triangle, each 0 for a miss, and 1 for a hit; and its distance, and whether what
+// stopped it was cut out.
 struct Found
 {
 	uvec4 hit;
@@ -37,9 +38,10 @@ void main()
 {
 	uint ray = gl_GlobalInvocationID.x;
 	RayHit hit;
+	uint whole = rays[ray * 2u + 1u].w == 1.0 ? gl_RayFlagsCullNoOpaqueEXT : gl_RayFlagsNoneEXT;
 	bool found = TraceNearest(
 	    rays[ray * 2u].xyz, rays[ray * 2u + 1u].xyz, 0.0, kFarthestRay,
-	    gl_RayFlagsCullBackFacingTrianglesEXT, hit);
+	    gl_RayFlagsCullBackFacingTrianglesEXT | whole, hit);
 	finds[ray].hit = found ? uvec4(hit.draw, hit.geometry, hit.triangle, 1u) : uvec4(0u);
-	finds[ray].distance = vec4(found ? hit.distance : 0.0);
+	finds[ray].distance = vec4(found ? hit.distance : 0.0, stoppedByCutOut ? 1.0 : 0.0, 0.0, 0.0);
 }

@@ -66,6 +66,7 @@ class DisplayControl
 	Render::PathSettings Paths() const;
 
 	AppArguments m_arguments;
+	bool m_opacityMicromaps{true};
 	bool m_megaGeometry{true};
 	std::map<std::string, std::string, std::less<>> m_chosen;
 

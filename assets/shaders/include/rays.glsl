@@ -20,8 +20,12 @@ layout(set = 2, binding = 0) uniform accelerationStructureEXT rayScene;
 // A ray's end where nothing nearer ends it, past anything the structure holds.
 const float kFarthestRay = 1.0e9;
 
-// Every instance's mask has these bits.
+// An instance's mask is one of these bits, by whether it is cut out, and so is the lowest bit of its record's
+// offset; the rest of the offset is where its geometries start among its draw's (AccelerationStructures.cpp).
 const uint kEveryInstance = 0xffu;
+const uint kWholeInstances = 1u;
+const uint kCutOutRecord = 1u;
+const uint kRecordGeometryShift = 1u;
 
 // The end of a ray towards the sun, past every body.
 const float kNoEnd = 3.0e38;
@@ -256,14 +260,18 @@ bool CutOutStops(RayHit hit, float breadth)
 bool stoppedByCutOut = false;
 
 // What a ray in render space meets first, false for nothing, with gl_RayFlags' flags. Only a cut-out triangle
-// comes to the loop: the structure has the rest opaque, which the device takes itself. The ray starts as broad as
+// comes to the loop, and of one with a micromap only where that has it undecided: the structure has the rest
+// opaque, which the device takes itself. A draw's cut-out geometries are its first. The ray starts as broad as
 // given, in metres, and broadens as a pixel's view does over a share of the way it goes.
 bool TraceRay(
     vec3 origin, vec3 direction, float least, float most, uint flags, float starts, float spread,
     out RayHit hit)
 {
 	rayQueryEXT query;
-	rayQueryInitializeEXT(query, rayScene, flags, kEveryInstance, origin, least, direction, most);
+
+	// By the mask too, as a micromap has the most of a cut-out opaque.
+	uint seen = (flags & gl_RayFlagsCullNoOpaqueEXT) != 0u ? kWholeInstances : kEveryInstance;
+	rayQueryInitializeEXT(query, rayScene, flags, seen, origin, least, direction, most);
 	uint crossed = 0u;
 	while (rayQueryProceedEXT(query))
 	{
@@ -277,16 +285,15 @@ bool TraceRay(
 		met.toRender = rayQueryGetIntersectionObjectToWorldEXT(query, false);
 		float breadth = starts + spread * met.distance * frame.environment.y;
 		if (++crossed > kMostCutOutsCrossed || CutOutStops(met, breadth))
-		{
-			stoppedByCutOut = true;
 			rayQueryConfirmIntersectionEXT(query);
-		}
 	}
 	if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT)
 		return false;
 	hit.distance = rayQueryGetIntersectionTEXT(query, true);
 	hit.draw = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
-	hit.geometry = uint(rayQueryGetIntersectionGeometryIndexEXT(query, true));
+	uint record = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, true);
+	stoppedByCutOut = (record & kCutOutRecord) != 0u;
+	hit.geometry = (record >> kRecordGeometryShift) + uint(rayQueryGetIntersectionGeometryIndexEXT(query, true));
 	hit.triangle = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, true));
 	hit.barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
 	hit.front = rayQueryGetIntersectionFrontFaceEXT(query, true);
@@ -300,7 +307,7 @@ bool TraceRay(
 const float kCutOutShare = 0.125;
 
 // How far off the nearest thing within so many metres either way along a ray is, for ambient occlusion, or -1 for
-// nothing. What is cut out is not looked into: a triangle of it stops its share of the 4 x 4 of pixels, by the
+// nothing. What is cut out is not looked into: where no micromap answers for it, a triangle of it stops its share of the 4 x 4 of pixels, by the
 // pixel's place in it, of 16, which the blur over the same 4 x 4 adds up. Within nearEnough a cut-out's hit ends it.
 float TraceOccluder(vec3 origin, vec3 direction, float most, float nearEnough, uint place)
 {

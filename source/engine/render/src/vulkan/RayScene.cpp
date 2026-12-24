@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 #include <string_view>
@@ -101,12 +102,21 @@ void WriteRayInstances(
 		instance.transform = draw.renderTransform;
 		instance.draw = static_cast<std::uint32_t>(index);
 		instance.bothFaces = source.bothFaces;
+		instance.cutOut = source.cutOut;
 		if (range.vertices != 0)
 		{
 			instance.key = DrawKey(draw);
 			instance.vertices =
 			    plan.deformed + (VkDeviceSize{range.firstVertex} * sizeof(GpuDeformedVertex));
 			instance.vertexCount = range.vertices;
+		}
+		if (source.restFrom != 0)
+		{
+			TracedInstance &rest = instances[planned.place + 1];
+			rest = instance;
+			++rest.source;
+			rest.cutOut = false;
+			rest.firstGeometry = source.restFrom;
 		}
 		record = source.record;
 		record.deformed = instance.vertices;
@@ -214,6 +224,8 @@ RayScene::Surface RayScene::MakeSurface(const Model &model, const MaterialBindin
 	    std::max(model.m_rayLod, model.FinestLoaded()),
 	    static_cast<std::uint32_t>(model.m_lods.size()) - 1);
 	std::size_t doubleSided = 0;
+	std::vector<std::uint32_t> rest;
+	std::vector<std::uint32_t> restMaterials;
 	const auto places = static_cast<std::uint32_t>(model.MaterialPrimitiveCount());
 	for (std::uint32_t place = 0; place < places; ++place)
 	{
@@ -224,15 +236,20 @@ RayScene::Surface RayScene::MakeSurface(const Model &model, const MaterialBindin
 			surface.whole = false;
 			continue;
 		}
-		surface.places.push_back(place);
-		surface.materials.push_back(material.parameterOffset);
 		doubleSided += material.doubleSided ? 1 : 0;
 
 		// An alpha-tested material's own shadow program is what marks it (MaterialBinding).
-		surface.cutOut.push_back(VkPipeline{material.shadowPipeline} != VK_NULL_HANDLE);
+		const bool cutOut = VkPipeline{material.shadowPipeline} != VK_NULL_HANDLE;
+		(cutOut ? surface.places : rest).push_back(place);
+		(cutOut ? surface.materials : restMaterials).push_back(material.parameterOffset);
+		if (cutOut)
+			surface.cutOutBy.push_back(material.cutOut);
 	}
+	surface.cutOut = static_cast<std::uint32_t>(surface.places.size());
+	surface.places.insert(surface.places.end(), rest.begin(), rest.end());
+	surface.materials.insert(surface.materials.end(), restMaterials.begin(), restMaterials.end());
 	surface.bothFaces = doubleSided != 0;
-	surface.whole = surface.whole && std::ranges::find(surface.cutOut, true) == surface.cutOut.end() &&
+	surface.whole = surface.whole && surface.cutOut == 0 &&
 	                (doubleSided == 0 || doubleSided == surface.places.size());
 	return surface;
 }
@@ -297,13 +314,47 @@ float RayScene::Stray(
 }
 
 
+std::vector<StructureSource> RayScene::SourcesOf(const Surface &surface, std::uint32_t lod)
+{
+	const Model &model = *surface.model;
+	const auto split = surface.places.begin() + surface.cutOut;
+	std::vector<StructureSource> sources;
+	if (surface.cutOut != 0)
+	{
+		StructureSource &cutOut = sources.emplace_back();
+		cutOut = {&model, lod, {surface.places.begin(), split}, true, {}};
+
+		// A bake is of its own material and texture alone: a draw's own material may be another.
+		std::vector<bool> micromaps;
+		for (std::size_t place = 0; place < surface.cutOutBy.size(); ++place)
+		{
+			const std::uint32_t primitive = model.m_lods.at(lod).firstPrimitive + surface.places[place];
+			micromaps.push_back(
+			    primitive < model.m_opacity.size() && !model.m_opacity[primitive].indices.empty() &&
+			    surface.cutOutBy[place] != 0 &&
+			    model.m_opacity[primitive].cutOut == surface.cutOutBy[place]);
+		}
+		if (std::ranges::find(micromaps, true) != micromaps.end())
+			cutOut.micromaps = std::move(micromaps);
+	}
+	if (split != surface.places.end())
+		sources.push_back({&model, lod, {split, surface.places.end()}, false, {}});
+	return sources;
+}
+
+
 StructureBytes RayScene::Measure(const Surface &surface, std::uint32_t lod, bool deformed)
 {
 	const auto [found, added] = m_measured.try_emplace(
-	    {surface.model->m_serial, lod, deformed, surface.places, surface.cutOut});
+	    {surface.model->m_serial, lod, deformed, surface.places, surface.cutOut, surface.cutOutBy});
 	if (added)
-		found->second =
-		    m_structures.Measure({surface.model, lod, surface.places, surface.cutOut}, deformed);
+		for (const StructureSource &source : SourcesOf(surface, lod))
+		{
+			const StructureBytes bytes = m_structures.Measure(source, deformed);
+			found->second.structure += bytes.structure;
+			found->second.scratch += bytes.scratch;
+			found->second.micromaps += bytes.micromaps;
+		}
 	return found->second;
 }
 
@@ -318,8 +369,11 @@ std::uint32_t RayScene::PlanLevels(std::span<const std::uint32_t> lods, std::uin
 	std::vector<bool> shared(m_surfaces.size());
 	std::uint64_t vertices = 0;
 	std::uint64_t structures = 0;
+	std::uint32_t traced = 0;
+	std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> micromapped;
 	for (const Candidate &candidate : m_candidates)
 	{
+		traced += m_surfaces[candidate.surface].Instances();
 		if (!candidate.deformed)
 		{
 			shared[candidate.surface] = true;
@@ -329,10 +383,12 @@ std::uint32_t RayScene::PlanLevels(std::span<const std::uint32_t> lods, std::uin
 		const StructureBytes bytes = Measure(surface, lods[candidate.draw], true);
 		vertices += surface.model->DrawnVertices(lods[candidate.draw]);
 		structures += bytes.structure + bytes.scratch;
+		micromapped[{candidate.surface, lods[candidate.draw]}] = bytes.micromaps;
 	}
 	const std::uint64_t vertexBytes = m_slots.size() * sizeof(GpuDeformedVertex);
-	const std::uint64_t top = m_structures.MeasureTop(static_cast<std::uint32_t>(m_candidates.size()));
-	const std::uint64_t others = (vertices * vertexBytes) + structures + top;
+	const std::uint64_t top = m_structures.MeasureTop(traced);
+	std::uint64_t others = (vertices * vertexBytes) + structures + top;
+	std::uint64_t wanted = 0;
 
 	// The models' levels in what those leave, a level's own buffers past the coarsest's counted with
 	// its structure. The structure's size is what it takes before it is compacted, so a plan does not
@@ -352,12 +408,31 @@ std::uint32_t RayScene::PlanLevels(std::span<const std::uint32_t> lods, std::uin
 			use.bytes.push_back(
 			    Measure(surface, levels - level, false).structure + loaded.at(level - 1) -
 			    loaded.front());
+		wanted += use.bytes.back();
+		micromapped[{index, levels - use.wanted}] =
+		    Measure(surface, levels - use.wanted, false).micromaps;
 		planned.push_back(index);
 		uses.push_back(std::move(use));
 	}
+
+	// The micromaps give way first, all of them: with none a ray is slower, and the picture is the
+	// same.
+	m_coarser.clear();
+	std::uint64_t micromaps = 0;
+	for (const auto &[use, bytes] : micromapped)
+		micromaps += bytes;
+	if (micromaps != 0 && others + wanted + micromaps > room)
+	{
+		micromaps = 0;
+		for (const auto &[use, bytes] : micromapped)
+			if (bytes != 0)
+				m_coarser[m_surfaces[use.first].model->Name()] = "traced with no opacity micromaps";
+		for (Surface &surface : m_surfaces)
+			surface.cutOutBy.clear();
+	}
+	others += micromaps;
 	const std::vector<std::uint32_t> levels = PlanRayLevels(uses, room > others ? room - others : 0);
 	std::uint64_t models = 0;
-	m_coarser.clear();
 	for (std::size_t index = 0; index < planned.size(); ++index)
 	{
 		Surface &surface = m_surfaces[planned[index]];
@@ -369,13 +444,17 @@ std::uint32_t RayScene::PlanLevels(std::span<const std::uint32_t> lods, std::uin
 		// Until the model cache has loaded it, the finest there is.
 		surface.lod = std::max(finest - levels[index], model.FinestLoaded());
 		if (levels[index] < uses[index].wanted)
-			m_coarser[model.Name()] = std::format(
-			    "traced at level {} in place of {}", finest - levels[index],
+		{
+			std::string &way = m_coarser[model.Name()];
+			way += std::format(
+			    "{}traced at level {} in place of {}", way.empty() ? "" : ", ", finest - levels[index],
 			    finest - uses[index].wanted);
+		}
 	}
 	if (vertices == 0)
 		return std::numeric_limits<std::uint32_t>::max();
-	const std::uint64_t deforming = room > models + top ? room - models - top : 0;
+	const std::uint64_t kept = models + top + micromaps;
+	const std::uint64_t deforming = room > kept ? room - kept : 0;
 	return static_cast<std::uint32_t>(std::min<std::uint64_t>(
 	    deforming / (vertexBytes + Math::DivideUp(structures, vertices)),
 	    std::numeric_limits<std::uint32_t>::max()));
@@ -394,32 +473,43 @@ void RayScene::Write(
 	// surfaces', and its model's where it is at rest.
 	std::vector<std::uint64_t> sharedBytes;
 	for (const Surface &surface : m_surfaces)
-		sharedBytes.push_back(
-		    surface.places.empty() ? 0 : Measure(surface, surface.lod, false).structure);
+	{
+		const StructureBytes bytes =
+		    surface.places.empty() ? StructureBytes{} : Measure(surface, surface.lod, false);
+		sharedBytes.push_back(bytes.structure + bytes.micromaps);
+	}
+
+	// The micromaps of what deforms are its draws' together, so none of them brings them.
+	std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> micromapped;
+	std::uint32_t traced = 0;
 	std::vector<RayCandidate> candidates;
 	candidates.reserve(m_candidates.size());
 	for (const Candidate &candidate : m_candidates)
 	{
 		const Surface &surface = m_surfaces[candidate.surface];
+		traced += surface.Instances();
 		if (ranges[candidate.draw].vertices == 0)
 		{
 			candidates.push_back(
-			    {candidate.draw, candidate.distance, candidate.surface,
-			     sharedBytes[candidate.surface]});
+			    {candidate.draw, candidate.distance, candidate.surface, sharedBytes[candidate.surface],
+			     surface.Instances()});
 			continue;
 		}
 		const StructureBytes bytes = Measure(surface, lods[candidate.draw], true);
 		candidates.push_back(
 		    {candidate.draw, candidate.distance,
 		     static_cast<std::uint32_t>(m_surfaces.size() + candidate.draw),
-		     bytes.structure + bytes.scratch});
+		     bytes.structure + bytes.scratch, surface.Instances()});
+		micromapped[{candidate.surface, lods[candidate.draw]}] = bytes.micromaps;
 	}
 
 	// The top level takes what it does for one instance, and so much more for each other.
-	const std::uint64_t first = m_structures.MeasureTop(1);
-	const auto others = std::max<std::uint32_t>(static_cast<std::uint32_t>(candidates.size()), 2) - 1;
+	std::uint64_t first = m_structures.MeasureTop(1);
+	const std::uint32_t others = std::max<std::uint32_t>(traced, 2) - 1;
 	const std::uint64_t each =
 	    Math::DivideUp<std::uint64_t>(m_structures.MeasureTop(others + 1) - first, others);
+	for (const auto &[use, bytes] : micromapped)
+		first += bytes;
 	const std::vector<RayCandidate> kept = PlanRayInstances(
 	    std::move(candidates), room > first ? room - first : 0, each,
 	    m_pDeviceContext->Capabilities().maxInstanceCount);
@@ -440,9 +530,10 @@ void RayScene::Write(
 	}
 	ReportGivenWay(std::move(givenWay));
 
-	// A source for each surface at each level it is traced at, its geometries' records beside it.
+	// A source for each surface at each level it is traced at, or the two of one partly cut out, its
+	// geometries' records beside it.
 	std::vector<StructureSource> sources;
-	std::vector<RaySource> traced;
+	std::vector<RaySource> raySources;
 	std::vector<GpuRayGeometry> geometries;
 	std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> sourceOf;
 	const auto find = [&](std::uint32_t surfaceIndex, std::uint32_t lod)
@@ -453,8 +544,8 @@ void RayScene::Write(
 			return found->second;
 		const Surface &surface = m_surfaces[surfaceIndex];
 		const Model &model = *surface.model;
-		sources.push_back({&model, lod, surface.places, surface.cutOut});
-		traced.push_back(
+		std::vector<StructureSource> made = SourcesOf(surface, lod);
+		raySources.push_back(
 		    {.record =
 		         {.vertices = model.m_vertexAddress,
 		          .indices = m_pDeviceContext->GetBufferAddress(model.m_indexBuffer),
@@ -463,7 +554,14 @@ void RayScene::Write(
 		          .flags = kRayTraced},
 		     .lod = lod,
 		     .whole = surface.whole,
-		     .bothFaces = surface.bothFaces});
+		     .bothFaces = surface.bothFaces,
+		     .cutOut = surface.cutOut != 0,
+		     .restFrom = made.size() > 1 ? surface.cutOut : 0});
+
+		// The rest's own is never read: its instances are written from the cut-out part's.
+		if (made.size() > 1)
+			raySources.push_back(raySources.back());
+		std::ranges::move(made, std::back_inserter(sources));
 		for (std::size_t place = 0; place < surface.places.size(); ++place)
 		{
 			const ModelPrimitive &primitive =
@@ -477,18 +575,20 @@ void RayScene::Write(
 	};
 	std::vector<PlannedInstance> planned(std::max<std::size_t>(draws.size(), 1));
 	std::vector<std::uint32_t> atRest(m_surfaces.size(), kNoSource);
-	for (std::uint32_t place = 0; place < kept.size(); ++place)
+	std::uint32_t place = 0;
+	for (const RayCandidate &candidate : kept)
 	{
-		const std::uint32_t draw = kept[place].draw;
+		const std::uint32_t draw = candidate.draw;
 		const std::uint32_t surface = m_surfaceOf[draw];
 		if (ranges[draw].vertices != 0)
-		{
 			planned[draw] = {place, find(surface, lods[draw])};
-			continue;
+		else
+		{
+			if (atRest[surface] == kNoSource)
+				atRest[surface] = find(surface, m_surfaces[surface].lod);
+			planned[draw] = {place, atRest[surface]};
 		}
-		if (atRest[surface] == kNoSource)
-			atRest[surface] = find(surface, m_surfaces[surface].lod);
-		planned[draw] = {place, atRest[surface]};
+		place += candidate.instances;
 	}
 
 	// A pixel may name a draw that is not traced and show one that is: an outlined canopy's ID lies
@@ -499,13 +599,13 @@ void RayScene::Write(
 	const RayInstancePlan plan{
 	    .draws = draws,
 	    .planned = planned,
-	    .sources = traced,
+	    .sources = raySources,
 	    .drawnWhole = drawnWhole,
 	    .lifts = lifts,
 	    .ranges = ranges,
 	    .deformed = m_pDeviceContext->GetBufferAddress(deformed),
 	    .untraced = untraced};
-	m_instances.resize(kept.size());
+	m_instances.resize(place);
 	m_records.resize(planned.size());
 	Ensure(
 	    slot.instances, m_records.size() * sizeof(GpuRayInstance), MemoryUse::Upload, "ray-instances");

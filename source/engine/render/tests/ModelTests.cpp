@@ -1191,6 +1191,58 @@ TEST_CASE("Model: a cooked model draws its meshlets only from the page file of i
 }
 
 
+TEST_CASE("Model: a cooked model's cut-outs are baked for it alone, by its own mount and cook")
+{
+	const std::filesystem::path cooked{JETTISON_COOKED_CONTENT_DIR};
+	const Jettison::Test::Scratch scratch{"opacity-pair"};
+	const std::string glbPath = "models/characters/hair-cards.glb";
+	const std::string opacityPath = "models/characters/hair-cards.opacity";
+	const std::vector<std::byte> glb = Core::ReadFile(cooked / glbPath);
+	const std::vector<std::byte> bakes = Core::ReadFile(cooked / opacityPath);
+	scratch.Put("base/" + glbPath, glb);
+	scratch.Put("base/" + opacityPath, bakes);
+	std::filesystem::create_directories(scratch.Path("mod"));
+	const auto read = [&]
+	{
+		Vfs::FileSystem files;
+		files.AddMount({"base", scratch.Path("base"), false});
+		files.AddMount({"mod", scratch.Path("mod"), false});
+		const auto file = Geometry::GltfFile::Parse(*files.Read(glbPath), glbPath);
+		const std::unique_ptr<ModelSet> set = ModelSet::FromGltf(*file);
+		ReadModelOpacity(files, *file, *set);
+		std::vector<Geometry::OpacityPart> parts;
+		for (const std::unique_ptr<Model> &model : set->meshes)
+			if (model)
+				parts.insert(parts.end(), model->m_opacity.begin(), model->m_opacity.end());
+		return parts;
+	};
+	const Geometry::OpacityFile file = Geometry::ReadOpacityFile(bakes, opacityPath);
+	const std::vector<Geometry::OpacityPart> base = read();
+	REQUIRE_FALSE(base.empty());
+	CHECK(base[0].indices == file.parts.at(0).indices);
+	CHECK(base[0].cutOut == CutOutIn(file.parts[0].cutOut, 0));
+
+	// A mod's own model has none of the base's, and its own by its own mount.
+	scratch.Put("mod/" + glbPath, glb);
+	CHECK(read().empty());
+	scratch.Put("mod/" + opacityPath, bakes);
+	REQUIRE(read().size() == base.size());
+	CHECK(read()[0].cutOut == CutOutIn(file.parts[0].cutOut, 1));
+
+	// One of another cook, of another model under its key, and one cut short.
+	Geometry::OpacityFile other = file;
+	other.cookKey += "-other";
+	scratch.Put("mod/" + opacityPath, Geometry::WriteOpacityFile(other));
+	CHECK(read().empty());
+	other = file;
+	other.parts[0].indices.pop_back();
+	scratch.Put("mod/" + opacityPath, Geometry::WriteOpacityFile(other));
+	CHECK(read().empty());
+	scratch.Put("mod/" + opacityPath, std::vector<std::byte>(bakes.begin(), bakes.begin() + 40));
+	CHECK(read().empty());
+}
+
+
 TEST_CASE("Model: a cooked model's page file is read as its head and its pinned pages, never whole")
 {
 	const std::filesystem::path cooked{JETTISON_COOKED_CONTENT_DIR};

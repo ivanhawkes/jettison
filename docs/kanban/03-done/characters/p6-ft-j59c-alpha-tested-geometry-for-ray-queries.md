@@ -82,8 +82,50 @@ and now:
 | Now, where it may mirror | 128, 193 KB | - | - | 255, 250 KB |
 | Now, where it never does | 128, 51 KB | 168, 89 KB | 255, 111 KB | - |
 
+Timed on that card at 1920 × 1080, the whole frame in ms and the opaque pass in brackets, before and after (2026-12-25):
+
+| Scene | Before | After |
+| :--- | :--- | :--- |
+| Betty's hair, 0.32 m off, in the sun (0.96 in the opaque pass by the maps) | 4.30 (2.30) | 3.01 (1.01) |
+| Her portrait, 0.85 m, in the sun | 2.79 (1.33) | 2.38 (0.93) |
+| 2 m off, in the sun | 3.21 (1.64) | 2.93 (1.39) |
+| The portrait by a lamp | 3.14 (1.74) | 2.87 (1.47) |
+| Her hair close, by a lamp | 8.12 (5.69) | 7.10 (4.66) |
+| `kit` | 0.447 | 0.460 |
+| `traced` | 0.672 | 0.685 |
+| `interior-polished`, a mirroring floor | 1.114 (0.338) | 1.164 (0.387) |
+
 The pictures are the same to the pixel on that card in `kit`, `interior-polished`, `traced`, `reflections` and `canopy`,
 and in Betty's five differ in 0 to 107 pixels of two million, nearly all by one step of 255.
+
+**Opacity micromaps** ([rendering](../../../rendering.md#opacity-micromaps)): the cook bakes Betty's hair and the hair cards in 2.7 s on 6
+threads, where the trial took 47 s for hers alone. On the device hers is 11.8 MB. A draw partly cut out is two instances. No ray is
+added to a pixel. Timed as above, off and on (`--no-opacity-micromaps`):
+
+| Scene | 5070 Ti, off | On | 5060 Ti, off | On |
+| :--- | :--- | :--- | :--- | :--- |
+| Her hair close, by a lamp | 6.78 (4.36) | 5.15 (2.94) | 12.83 (8.14) | 9.93 (5.55) |
+| The portrait by a lamp | 2.83 (1.42) | 2.34 (1.06) | 5.11 (2.56) | 4.35 (1.89) |
+| Her hair, 0.32 m off, in the sun | 3.00 (1.00) | 2.82 (0.99) | 5.67 (1.92) | 5.54 (1.89) |
+| Her portrait, in the sun | 2.40 (0.93) | 2.24 (0.91) | 4.35 (1.71) | 4.20 (1.66) |
+
+On and off, with no ambient occlusion, they differ in about 47 pixels of the first, 5 of the second, none of the third, 1 of
+the fourth and 3 of Betty 2 m off. A mirror's first trace taken out of its loop, and the sun's turn through
+no flesh passed over, brought back some of what the one loop cost where surfaces mirror: `interior-polished` 1.164 to 1.143,
+`kit` 0.460 to 0.455, `traced` 0.686 to 0.679, the pictures the same to the pixel.
+
+**Ambient occlusion keeps its share of one in eight**, now only of what a micromap leaves undecided. How far each
+is from looking into every card (the occlusion view on the 5070 Ti, root mean square, of 1):
+
+| Occlusion by | Close | Close, by a lamp | In the sun |
+| :--- | :--- | :--- | :--- |
+| One in eight, no micromaps | 0.066 | 0.122 | 0.029 |
+| One in eight of the undecided | 0.058 | 0.098 | 0.030 |
+| The undecided as they lean | 0.094 | 0.195 | 0.014 |
+| Looking into the undecided | under 15 pixels differ | the same | the same |
+
+The last cost 5.51 ms against 5.15 close by the lamp and 2.98 against 2.82 close in the sun, where the finished pictures of the two are
+the same to the pixel; by the lamp only the occlusion view was compared.
 
 **Exit criterion, met:** the hair cards' and the grille's shadows by rays have their cut-outs (`cutouts`,
 `hair-cards-sun-rays`), and the render suite's rays pass a hole and stop at its edge, from both faces.
@@ -108,7 +150,9 @@ the tuft's foot is lighter, as a strand hides only what it covers. `eye-sun-rays
   | Her hair close, by a lamp | 2.24 (1.12), 15.13 (10.47), 15.26 (10.61) | 1.18 (0.59), 8.15 (5.72), 8.12 (5.69) |
   | `kit`, nothing cut out | -, 0.76, 0.77 | -, 0.45, 0.45 |
 
-  Lamps close to hair are far too dear yet.
+  The tables above have what it came to since.
+- A deforming cut-out through its refits is tested with micromaps only on a device that has them (run on the 5070 Ti), as the gate's
+  lavapipe has none; and a draw partly cut out by a unit test, no scene having one.
 - By a lamp and close up, the skin's shadows under strands show grain, and hair's highlights are more broken up than in the
   sun.
 - Hair's ray that only what is whole stops, before the one through the cards and not after, gives the same picture and is

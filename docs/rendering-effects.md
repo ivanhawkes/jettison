@@ -385,7 +385,7 @@ same image (J46). `ssao.frag` is built a second time with `RAY_QUERY`, as `ssao_
   planet's surface is not a corner at 2 m. An instance the geometry budget leaves out is occluded and
   occludes nothing.
 - **What is cut out** ([J59c](characters.md#j59c-alpha-tested-geometry-for-ray-queries)) is not looked into, as [the other rays](rendering.md#rays-through-cut-outs) do, which
-  close by hair took more than half the pass: each triangle of it stops two of the 4 × 4's sixteen pixels'
+  close by hair took more than half the pass: each triangle of it, where no [micromap](rendering.md#opacity-micromaps) answers for it, stops two of the 4 × 4's sixteen pixels'
   rays, and the blur adds them up (`TraceOccluder`). The share, `kCutOutShare`, is one for every material, fitted to the
   access the looked-into cards of Betty's hair let in. The strands' own contrast is a little softer by it. A
   cut-out hit within a tenth of the radius ends its ray, since nothing nearer would be more than a twentieth darker.

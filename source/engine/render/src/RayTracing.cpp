@@ -42,23 +42,27 @@ std::vector<RayCandidate> PlanRayInstances(
 		structures = std::max(structures, candidate.structure + 1);
 	std::vector<bool> counted(structures);
 	std::uint64_t used = 0;
+	std::uint64_t instances = 0;
 	const auto fits = [&](const RayCandidate &candidate)
 	{
-		used += instanceBytes + (counted[candidate.structure] ? 0 : candidate.bytes);
+		used += (instanceBytes * candidate.instances) +
+		        (counted[candidate.structure] ? 0 : candidate.bytes);
+		instances += candidate.instances;
 		counted[candidate.structure] = true;
-		return used <= room;
+		return used <= room && instances <= mostInstances;
 	};
 
 	// All of them in the common case, unsorted: the sorts of 10,000 take over a millisecond.
-	if (candidates.size() <= mostInstances && std::ranges::all_of(candidates, fits))
+	if (std::ranges::all_of(candidates, fits))
 		return candidates;
 	counted.assign(structures, false);
 	used = 0;
+	instances = 0;
 	std::ranges::sort(
 	    candidates, {},
 	    [](const RayCandidate &candidate) { return std::pair{candidate.distance, candidate.draw}; });
 	std::size_t kept = 0;
-	while (kept < candidates.size() && kept < mostInstances && fits(candidates[kept]))
+	while (kept < candidates.size() && fits(candidates[kept]))
 		++kept;
 	candidates.resize(kept);
 	std::ranges::sort(candidates, {}, &RayCandidate::draw);

@@ -941,6 +941,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   against 51 now, by the driver's count; its raster program is 90. Marking the functions not to be inlined made it
   larger. Skin loses the scene's reflection, which only very smooth skin had; an eye keeps it.
   [Rendering](rendering.md#reflections-by-rays)
+- **What is cut out is baked into opacity micromaps by the cook, four states each** (2026-12-25, J59c). They take a third off the
+  opaque pass by a lamp close to Betty's hair, and the shader's own look stays for what they leave undecided and for
+  devices without them. Undecided is one state, not leaning either way: taken as they lean, ambient occlusion was further from
+  looking into every card than its share of one in eight is. Looking into the undecided there is all but exact, and cost
+  0.36 ms more close by the lamp, for nothing that shows in the sun. Whole-only rays go by an instance's mask, since a
+  micromap makes a cut-out opaque to the ray's flags. [Rendering](rendering.md#opacity-micromaps)
 - **Skin under strands takes two rays about the point, each colour weighing them by its radius** (2026-12-25, J59c).
   One lifted over a solid caster's edge clears hair that lies on the skin, so each strand's shadow kept all of its
   red and no other colour. One ray about it leaves black specks; four take out a grain that shows only close up.

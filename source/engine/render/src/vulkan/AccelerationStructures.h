@@ -9,9 +9,11 @@
 #include <map>
 #include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "vulkan/DeviceContext.h"
+#include "vulkan/Micromap.h"
 #include "vulkan/Owned.h"
 
 namespace Jettison::Jobs
@@ -31,9 +33,13 @@ struct StructureSource
 	std::uint32_t lod{0};
 	std::vector<std::uint32_t> places;
 
-	// By place, whether it is cut out: a ray that meets it asks its texture (rays.glsl), where the
-	// device takes the rest itself.
-	std::vector<bool> cutOut{};
+	// They are all cut out: a ray that meets one asks its texture (rays.glsl), where the device takes
+	// one of a source that is not itself.
+	bool cutOut{false};
+
+	// By place, whether the model's bake of it answers for its texture where it can (Model::m_opacity);
+	// empty for none.
+	std::vector<bool> micromaps{};
 };
 
 // An instance of a source in the top-level structure.
@@ -51,6 +57,11 @@ struct TracedInstance
 	// Its back faces are hit by a ray that culls them, as a double-sided material's are drawn.
 	bool bothFaces{false};
 
+	// Its source is cut out (StructureSource::cutOut), which rays.glsl masks it by, and where its
+	// geometries start among those of its draw's instances.
+	bool cutOut{false};
+	std::uint32_t firstGeometry{0};
+
 	// A deformed draw's own: its key across frames (a draw's entity and part), and its vertices as the
 	// deform pass leaves them (GpuDeformedVertex); no vertices for an instance of the model's own.
 	std::uint64_t key{0};
@@ -67,11 +78,13 @@ void WriteStructureInstances(
     std::span<VkAccelerationStructureInstanceKHR> written);
 
 // What a bottom-level structure takes, as the device says before it is built: the structure, before any
-// compaction, and the scratch its build needs.
+// compaction, the scratch its build needs, and its micromaps, which every structure of the source
+// shares.
 struct StructureBytes
 {
 	std::uint64_t structure{0};
 	std::uint64_t scratch{0};
+	std::uint64_t micromaps{0};
 };
 
 // What the structures hold on the device, and what the last Plan has the frame build.
@@ -80,6 +93,8 @@ struct StructureStats
 	std::uint32_t instances{0};
 	std::uint32_t builds{0};
 	std::uint32_t refits{0};
+
+	// The micromaps with them.
 	std::uint64_t modelBytes{0};
 	std::uint64_t deformedBytes{0};
 
@@ -96,7 +111,8 @@ struct StructureStats
 // bottom-level structure for each source the frame's instances share, built once and compacted; one for
 // each deformed draw, refitted each frame to its vertices while its level holds, and built again when
 // that changes, since an update may change no count; and the top-level structure over them, built every
-// frame. Every geometry is opaque.
+// frame. A geometry is opaque but where it is cut out, by its bake in a micromap or by the ray's own
+// look.
 //
 // The structures are one set for every frame in flight, on one queue: a frame's builds wait on the last
 // frame's rays (the pass list's Usage::StructuresWrite). One replaced or no longer used is kept until
@@ -149,9 +165,13 @@ class AccelerationStructures
 	}
 
   private:
-	// A structure and the buffer that holds it, which goes after it.
+	// By place in a source, its micromap, or null.
+	using Micromaps = std::vector<std::shared_ptr<const Micromap>>;
+
+	// A structure and the buffer that holds it, which goes after it, as its micromaps do.
 	struct Structure
 	{
+		Micromaps micromaps;
 		Buffer buffer;
 		Owned<VkAccelerationStructureKHR> handle;
 		VkDeviceAddress address{0};
@@ -163,7 +183,8 @@ class AccelerationStructures
 		std::uint64_t serial{0};
 		std::uint32_t lod{0};
 		std::vector<std::uint32_t> places;
-		std::vector<bool> cutOut;
+		bool cutOut{false};
+		std::vector<bool> micromaps;
 
 		friend auto operator<=>(const SourceKey &, const SourceKey &) = default;
 	};
@@ -208,8 +229,11 @@ class AccelerationStructures
 	static SourceKey KeyOf(const StructureSource &source);
 
 	Geometries Describe(
-	    const StructureSource &source, VkDeviceAddress vertices, VkDeviceSize stride,
-	    std::uint32_t vertexCount) const;
+	    const StructureSource &source, const Micromaps &micromaps, VkDeviceAddress vertices,
+	    VkDeviceSize stride, std::uint32_t vertexCount) const;
+
+	// Each source's, those not on the device yet built on the queue and waited for.
+	std::vector<Micromaps> FindMicromaps(std::span<const StructureSource> sources);
 
 	VkAccelerationStructureBuildSizesInfoKHR Sizes(
 	    const VkAccelerationStructureBuildGeometryInfoKHR &info,
@@ -218,12 +242,18 @@ class AccelerationStructures
 	Structure Create(VkDeviceSize bytes, VkAccelerationStructureTypeKHR type, const std::string &name);
 
 	// Builds the sources' structures and compacts them, on the queue, waiting for it.
-	void BuildShared(std::span<const StructureSource *const> sources);
+	struct Unbuilt
+	{
+		const StructureSource *source{nullptr};
+		const Micromaps *micromaps{nullptr};
+	};
+	void BuildShared(std::span<const Unbuilt> sources);
 
 	// The deformed draw's structure for the frame, made where it has none of its source, and its build
 	// planned, its scratch taken from scratch.
 	VkDeviceAddress PlanDeformed(
-	    const TracedInstance &instance, const StructureSource &source, VkDeviceSize &scratch);
+	    const TracedInstance &instance, const StructureSource &source, const Micromaps &micromaps,
+	    VkDeviceSize &scratch);
 
 	void PlanTop(std::uint32_t count, std::uint64_t room, VkDeviceSize &scratch);
 
@@ -240,7 +270,12 @@ class AccelerationStructures
 	const std::uint32_t m_framesInFlight;
 	std::uint64_t m_frame{0};
 	std::map<SourceKey, Shared> m_shared;
-	std::map<std::uint64_t, Deformed> m_deformed;
+
+	// By the draw's key, and whether it is its cut-out part.
+	std::map<std::pair<std::uint64_t, bool>, Deformed> m_deformed;
+
+	// By the model's serial and the primitive, for as long as a structure has it.
+	std::map<std::pair<std::uint64_t, std::uint32_t>, std::weak_ptr<const Micromap>> m_micromaps;
 	Structure m_top;
 	std::uint32_t m_topCapacity{0};
 	Buffer m_scratch;

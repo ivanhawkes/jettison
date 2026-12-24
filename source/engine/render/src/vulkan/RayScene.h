@@ -56,18 +56,25 @@ inline constexpr std::uint32_t kRayExact = 2;
 
 // What the instances of a source share (StructureSource): their records' fields, the level it is
 // traced at, and of its surface whether every triangle is drawn and by none of its own rules
-// (kRayExact), and whether its back faces are.
+// (kRayExact), and whether its back faces are. One partly cut out is two sources: that part, and after
+// it the rest, whose geometries follow.
 struct RaySource
 {
 	GpuRayInstance record;
 	std::uint32_t lod{0};
 	bool whole{false};
 	bool bothFaces{false};
+	bool cutOut{false};
+
+	// The cut-out part's geometries, where the next source is the rest of the surface; 0 where this is
+	// all of it.
+	std::uint32_t restFrom{0};
 };
 
 inline constexpr std::uint32_t kNotTraced = ~std::uint32_t{0};
 
-// Where a draw's instance goes among the frame's, or kNotTraced, and its source among the sources.
+// Where a draw's instance goes among the frame's, or kNotTraced, and its source among the sources; the
+// rest of one partly cut out is at the next of each (RaySource::restFrom).
 struct PlannedInstance
 {
 	std::uint32_t place{kNotTraced};
@@ -245,8 +252,18 @@ class RayScene
 		// or double-sided beside one that is not.
 		bool whole{true};
 
-		// By place, whether it is alpha-tested (StructureSource::cutOut).
-		std::vector<bool> cutOut;
+		// How many of the places are cut out, which come first, a structure of their own.
+		std::uint32_t cutOut{0};
+
+		// What cuts each of those out (MaterialBinding::cutOut); empty where the budget has no room for
+		// micromaps.
+		std::vector<std::uint64_t> cutOutBy;
+
+		// The instances a draw of it is traced as.
+		std::uint32_t Instances() const
+		{
+			return (cutOut != 0 ? 1 : 0) + (cutOut != places.size() ? 1 : 0);
+		}
 
 		// The level it is traced at where nothing deforms it.
 		std::uint32_t lod{0};
@@ -283,7 +300,10 @@ class RayScene
 
 	Surface MakeSurface(const Model &model, const MaterialBinding *pMaterial) const;
 
-	// AccelerationStructures::Measure, kept.
+	// The surface's structures at a level: of what is cut out, and of the rest.
+	static std::vector<StructureSource> SourcesOf(const Surface &surface, std::uint32_t lod);
+
+	// The two together, by AccelerationStructures::Measure, kept.
 	StructureBytes Measure(const Surface &surface, std::uint32_t lod, bool deformed);
 
 	// Logs each model newly traced at a coarser level than its cook's, or with other instances left
@@ -322,7 +342,9 @@ class RayScene
 	std::vector<TracedInstance> m_instances;
 	std::vector<GpuRayInstance> m_records;
 	std::map<
-	    std::tuple<std::uint64_t, std::uint32_t, bool, std::vector<std::uint32_t>, std::vector<bool>>,
+	    std::tuple<
+	        std::uint64_t, std::uint32_t, bool, std::vector<std::uint32_t>, std::uint32_t,
+	        std::vector<std::uint64_t>>,
 	    StructureBytes>
 	    m_measured;
 

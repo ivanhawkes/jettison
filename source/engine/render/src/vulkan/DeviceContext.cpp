@@ -742,6 +742,16 @@ void DeviceContext::CreateLogicalDevice()
 		deviceFeatures.pNext = &structureFeatures;
 	}
 
+	VkPhysicalDeviceOpacityMicromapFeaturesEXT micromapFeatures{};
+	micromapFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT;
+	micromapFeatures.micromap = VK_TRUE;
+	if (m_paths.opacityMicromaps.enabled)
+	{
+		extensions.push_back(VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME);
+		micromapFeatures.pNext = deviceFeatures.pNext;
+		deviceFeatures.pNext = &micromapFeatures;
+	}
+
 	// The device's account of a fault when it is lost (ReportDeviceLost), where it can give one.
 	VkPhysicalDeviceFaultFeaturesEXT faultFeatures{};
 	faultFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
@@ -781,8 +791,7 @@ void DeviceContext::CreateLogicalDevice()
 		{
 			function = reinterpret_cast<Function>(vkGetDeviceProcAddr(m_logicalDevice, name));
 			if (function == nullptr)
-				throw std::runtime_error(
-				    std::format("the device has VK_KHR_acceleration_structure but no {}", name));
+				throw std::runtime_error(std::format("the device traces rays but has no {}", name));
 		};
 		load(m_structures.create, "vkCreateAccelerationStructureKHR");
 		load(m_structures.destroy, "vkDestroyAccelerationStructureKHR");
@@ -791,6 +800,13 @@ void DeviceContext::CreateLogicalDevice()
 		load(m_structures.build, "vkCmdBuildAccelerationStructuresKHR");
 		load(m_structures.writeProperties, "vkCmdWriteAccelerationStructuresPropertiesKHR");
 		load(m_structures.copy, "vkCmdCopyAccelerationStructureKHR");
+		if (m_paths.opacityMicromaps.enabled)
+		{
+			load(m_micromaps.create, "vkCreateMicromapEXT");
+			load(m_micromaps.destroy, "vkDestroyMicromapEXT");
+			load(m_micromaps.buildSizes, "vkGetMicromapBuildSizesEXT");
+			load(m_micromaps.build, "vkCmdBuildMicromapsEXT");
+		}
 	}
 
 	if (m_capabilities.deviceFault)

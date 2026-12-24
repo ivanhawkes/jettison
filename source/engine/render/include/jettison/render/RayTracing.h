@@ -37,18 +37,20 @@ struct RayModelUse
 std::vector<std::uint32_t> PlanRayLevels(std::span<const RayModelUse> models, std::uint64_t room);
 
 // A draw that could be traced against: how far it is, the structure it shares with others, by a number
-// of the caller's, and the bytes the structure takes, which its first draw brings.
+// of the caller's, the bytes the structure takes, which its first draw brings, and how many instances
+// it is traced as.
 struct RayCandidate
 {
 	std::uint32_t draw{0};
 	double distance{0.0};
 	std::uint32_t structure{0};
 	std::uint64_t bytes{0};
+	std::uint32_t instances{1};
 };
 
 // The candidates, given in draw order, that stay in the top-level structure, in that order: the
 // nearest, the first of two as near, while their structures and instanceBytes each take at most room
-// bytes and there are at most mostInstances of them. So the farthest leave first.
+// bytes and there are at most mostInstances instances of them. So the farthest leave first.
 std::vector<RayCandidate> PlanRayInstances(
     std::vector<RayCandidate> candidates, std::uint64_t room, std::uint64_t instanceBytes,
     std::uint64_t mostInstances);

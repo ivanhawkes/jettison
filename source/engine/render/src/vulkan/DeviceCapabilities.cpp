@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+#include <jettison/geometry/Opacity.h>
+
 #include "vulkan/Enumerate.h"
 
 namespace Jettison::Render
@@ -167,6 +169,8 @@ DeviceCapabilities ReadCapabilities(VkPhysicalDevice device)
 	VkPhysicalDeviceClusterAccelerationStructureFeaturesNV clusterFeatures{};
 	clusterFeatures.sType =
 	    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CLUSTER_ACCELERATION_STRUCTURE_FEATURES_NV;
+	VkPhysicalDeviceOpacityMicromapFeaturesEXT micromapFeatures{};
+	micromapFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT;
 	VkPhysicalDeviceFaultFeaturesEXT faultFeatures{};
 	faultFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
 
@@ -177,6 +181,8 @@ DeviceCapabilities ReadCapabilities(VkPhysicalDevice device)
 	VkPhysicalDeviceClusterAccelerationStructurePropertiesNV clusterProperties{};
 	clusterProperties.sType =
 	    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_CLUSTER_ACCELERATION_STRUCTURE_PROPERTIES_NV;
+	VkPhysicalDeviceOpacityMicromapPropertiesEXT micromapProperties{};
+	micromapProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_PROPERTIES_EXT;
 
 	VkPhysicalDeviceFeatures2 features{};
 	features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
@@ -209,6 +215,11 @@ DeviceCapabilities ReadCapabilities(VkPhysicalDevice device)
 	{
 		chain(featuresTail, clusterFeatures);
 		chain(propertiesTail, clusterProperties);
+	}
+	if (Lists(extensions, VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME))
+	{
+		chain(featuresTail, micromapFeatures);
+		chain(propertiesTail, micromapProperties);
 	}
 	if (Lists(extensions, VK_EXT_DEVICE_FAULT_EXTENSION_NAME))
 		chain(featuresTail, faultFeatures);
@@ -250,6 +261,8 @@ DeviceCapabilities ReadCapabilities(VkPhysicalDevice device)
 	capabilities.clusterAccelerationStructure = clusterFeatures.clusterAccelerationStructure == VK_TRUE;
 	capabilities.maxVerticesPerCluster = clusterProperties.maxVerticesPerCluster;
 	capabilities.maxTrianglesPerCluster = clusterProperties.maxTrianglesPerCluster;
+	capabilities.micromap = micromapFeatures.micromap == VK_TRUE;
+	capabilities.maxOpacitySubdivision = micromapProperties.maxOpacity4StateSubdivisionLevel;
 	capabilities.deviceFault = faultFeatures.deviceFault == VK_TRUE;
 
 	const auto attachment = [device](VkFormat format)
@@ -305,6 +318,17 @@ DevicePaths ChoosePaths(const DeviceCapabilities &capabilities, const PathSettin
 	    settings.rayReflections, "--no-ray-reflections or render.rayReflections", "--ray-reflections",
 	    "the ray-traced shadows' path", paths.rayShadows, PathOff::RayShadows);
 
+	// Attached to the ray tracing path's structures.
+	const bool micromaps = capabilities.micromap &&
+	                       capabilities.maxOpacitySubdivision >= Geometry::kMostOpacitySubdivision;
+	paths.opacityMicromaps = Decide(
+	    settings.opacityMicromaps, "--no-opacity-micromaps or render.opacityMicromaps",
+	    Lacking(
+	        {{"micromap", capabilities.micromap},
+	         {"maxOpacity4StateSubdivisionLevel", micromaps},
+	         {"the ray tracing path", paths.rayTracing.enabled}}),
+	    micromaps ? OffWith(paths.rayTracing, PathOff::RayTracing) : PathOff::Device);
+
 	// Cluster structures are built over the ray tracing path's, so it is off with that one.
 	paths.megaGeometry = Decide(
 	    settings.megaGeometry, "--no-mega-geometry or render.megaGeometry",
@@ -357,11 +381,16 @@ std::vector<std::string> DescribeCapabilities(
 	    std::format(
 	        "Cluster acceleration structures: {}; at most {} vertices and {} triangles a cluster",
 	        YesNo(c.clusterAccelerationStructure), c.maxVerticesPerCluster, c.maxTrianglesPerCluster));
+	lines.push_back(
+	    std::format(
+	        "Opacity micromaps: {}; at most {} subdivisions", YesNo(c.micromap),
+	        c.maxOpacitySubdivision));
 	lines.push_back("Path " + PathText("meshlets", paths.meshlets));
 	lines.push_back("Path " + PathText("ray tracing", paths.rayTracing));
 	lines.push_back("Path " + PathText("ray-traced shadows", paths.rayShadows));
 	lines.push_back("Path " + PathText("ray-traced ambient occlusion", paths.rayOcclusion));
 	lines.push_back("Path " + PathText("ray-traced reflections", paths.rayReflections));
+	lines.push_back("Path " + PathText("opacity micromaps", paths.opacityMicromaps));
 	lines.push_back("Path " + PathText("mega geometry", paths.megaGeometry));
 
 	const std::array<StencilChoice, kStencilFormats> choices = StencilChoices(c);
