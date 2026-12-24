@@ -13,6 +13,7 @@
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -344,6 +345,119 @@ TEST_CASE("Physics: a turning deck carries a character, the same to the bit ever
 	{
 		CHECK(first->Place(one).position == second->Place(other).position);
 		CHECK(first->Place(one).orientation == second->Place(other).orientation);
+	}
+}
+
+
+TEST_CASE("Physics: a character's grid finds the highest ground under each cell, and no wall")
+{
+	Fixture fixture;
+	fixture.BuildRoom();
+	fixture.physics.DefineShape("strip", Box({0.3f, 0.02f, 0.005f}));
+	fixture.physics.DefineShape("wall", Box({0.1f, 1.0f, 1.0f}));
+	fixture.Add(BodyKind::Static, "strip", kRoom, {-5.0, 0.02, -1.4});
+	fixture.Add(BodyKind::Static, "wall", kRoom, {-4.5, 1.0, -1.7});
+	const entt::entity walker = fixture.Walker(kRoom, {-5.0, kStanding, -1.7});
+	const entt::entity climber = fixture.Walker(kRoom, {0.0, 1.0 + kStanding, -4.0});
+	entt::registry &registry = fixture.world.Registry();
+	for (const entt::entity entity : {walker, climber})
+		registry.emplace<Character>(entity, Character{.gridColumns = 9, .gridRows = 9});
+	fixture.Run(0.5);
+
+	// In its own axes, along its Z: the first step from the cell its edge is in, then the floor, and a
+	// strip a centimetre wide, 4 cm up, in the one cell it is under.
+	const Sim::Snapshot snapshot = Sim::Capture(fixture.world);
+	const auto *ground = snapshot.Get<Physics::CharacterGround>(walker);
+	REQUIRE(ground != nullptr);
+	const Math::GroundGrid &grid = ground->grid;
+	REQUIRE(grid.cells.size() == 81);
+	const float floor = -static_cast<float>(fixture.Place(walker).position.y);
+	CHECK(floor == doctest::Approx(-kStanding).epsilon(0.01));
+	const std::array<float, 9> heights{0.25f, 0.25f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.04f, 0.0f};
+	for (std::uint32_t row = 0; row < 9; ++row)
+	{
+		CAPTURE(row);
+		CHECK(std::abs(grid.At(4, row).height - floor - heights[row]) < 1.0e-3f);
+		CHECK(grid.At(4, row).normal.y > 0.999f);
+
+		// The wall reaches past a step above it: what is under it is its floor.
+		CHECK(grid.At(8, row).height - floor < 0.25f + 1.0e-3f);
+	}
+	CHECK(std::abs(grid.At(8, 4).height - floor) < 1.0e-3f);
+
+	// On the ramp of 25 degrees, each cell's uphill edge, and its normal.
+	const auto *slope = snapshot.Get<Physics::CharacterGround>(climber);
+	REQUIRE(slope != nullptr);
+	REQUIRE(fixture.State(climber).ground == GroundState::OnGround);
+	const double incline = glm::radians(25.0);
+	const double z = fixture.Place(climber).position.z;
+	for (std::uint32_t row = 0; row < 9; ++row)
+	{
+		CAPTURE(row);
+		const Math::GroundCell &cell = slope->grid.At(4, row);
+		const double uphill = z + slope->grid.Centre(row, 9) - 0.05;
+		const double top = (-2.0 - uphill) * std::tan(incline);
+		CHECK(std::abs(cell.height + fixture.Place(climber).position.y - top) < 2.0e-3);
+		CHECK(cell.normal.z == doctest::Approx(std::sin(incline)).epsilon(0.01));
+	}
+
+	// It is not state: the world saves and hashes the same without it, and a world loaded finds it
+	// again.
+	const std::uint64_t hash = fixture.world.StateHash();
+	registry.clear<Physics::CharacterGround>();
+	CHECK(fixture.world.StateHash() == hash);
+	Fixture loaded;
+	loaded.physics.DefineShape("strip", Box({0.3f, 0.02f, 0.005f}));
+	loaded.physics.DefineShape("wall", Box({0.1f, 1.0f, 1.0f}));
+	loaded.world.Load(fixture.world.Save());
+	fixture.world.Step();
+	loaded.world.Step();
+	CHECK(
+	    loaded.world.Registry().get<Physics::CharacterGround>(walker).grid ==
+	    registry.get<Physics::CharacterGround>(walker).grid);
+
+	// A character of no grid has none.
+	registry.replace<Character>(walker);
+	fixture.world.Step();
+	CHECK(!registry.all_of<Physics::CharacterGround>(walker));
+	registry.replace<Character>(walker, Character{.gridColumns = 33, .gridRows = 1});
+	CHECK_THROWS_WITH_AS(
+	    fixture.world.Step(), doctest::Contains("a ground grid of 33 by 1 cells"),
+	    std::invalid_argument);
+	registry.replace<Character>(walker, Character{.gridSpacing = 0.0f});
+	CHECK_THROWS_WITH_AS(
+	    fixture.world.Step(), doctest::Contains("cells 0 m a side"), std::invalid_argument);
+}
+
+
+TEST_CASE("Physics: a grid carried round on a turning deck finds what stands on the deck where it is")
+{
+	// Two strips a centimetre wide, one ahead of the character and one behind, each 2 cm from the inner
+	// edge of its cell; the deck moves 2.5 cm a step under it, which would put one or the other out.
+	Fixture fixture;
+	fixture.BuildDeck();
+	fixture.physics.DefineShape("strip", Box({0.3f, 0.02f, 0.005f}));
+	entt::registry &registry = fixture.world.Registry();
+	for (const double along : {-0.37, 0.37})
+	{
+		const glm::dvec3 place{3.0, 0.02, along};
+		const entt::entity strip = fixture.Add(BodyKind::Kinematic, "strip", kDeckFrame, place);
+		registry.emplace<Physics::OnRails>(strip, "deck", place);
+		registry.emplace<Physics::LocalFrame>(strip, "deck");
+	}
+	const entt::entity walker = fixture.Walker(kDeckFrame, {3.0, 0.95, 0.0}, "deck");
+	registry.emplace<Character>(walker, Character{.gridColumns = 1, .gridRows = 9});
+	fixture.Run(0.5);
+	for (int step = 0; step < 60; ++step)
+	{
+		fixture.world.Step();
+		CAPTURE(step);
+		const Math::GroundGrid &grid = registry.get<Physics::CharacterGround>(walker).grid;
+		const float deck = grid.At(0, 4).height;
+		CHECK(std::abs(deck + kStanding) < 0.01);
+		CHECK(grid.At(0, 0).height - deck == doctest::Approx(0.04f).epsilon(0.05));
+		CHECK(grid.At(0, 8).height - deck == doctest::Approx(0.04f).epsilon(0.05));
+		CHECK(std::abs(grid.At(0, 1).height - deck) < 1.0e-3f);
 	}
 }
 

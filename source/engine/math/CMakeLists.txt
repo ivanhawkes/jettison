@@ -8,6 +8,7 @@ jettison_add_module(math
 	HEADERS
 		include/jettison/math/Bounds.h
 		include/jettison/math/Colour.h
+		include/jettison/math/GroundGrid.h
 		include/jettison/math/Intersect.h
 		include/jettison/math/Spline.h
 		include/jettison/math/Easing.h

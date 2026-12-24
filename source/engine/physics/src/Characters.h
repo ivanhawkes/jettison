@@ -39,9 +39,15 @@ inline constexpr float kMaxCharacterMass = 1.0e5f;
 // Jolt's default). Past it Jolt keeps those its broad phase gave first; the walk says so (Strode).
 inline constexpr unsigned kCharacterMaxHits = 256;
 
+// A ground grid's cell's side, in metres: from a centimetre, a hair over what Jolt's sweep rounds a
+// landing by, to a metre, past any foot.
+inline constexpr float kMinGridSpacing = 0.01f;
+inline constexpr float kMaxGridSpacing = 1.0f;
+
 // Why a character cannot walk by these settings, or nothing: a slope that is not from level to a
-// right angle, a step or push that is not finite and of none or more, or a step past what a shape may
-// reach (kMaxCoordinate), which Jolt would sweep its shape along.
+// right angle, a step or push that is not finite and of none or more, a step past what a shape may
+// reach (kMaxCoordinate), which Jolt would sweep its shape along, or a ground grid of more cells a side
+// than kMaxGridSide or of cells no foot is measured by.
 std::optional<std::string> Unwalkable(const Character &character);
 
 // Why a character cannot be asked to walk at this velocity, or nothing: one not finite or whose
@@ -86,6 +92,9 @@ struct Strode
 	// Whether it met more bodies than kCharacterMaxHits.
 	bool crowded{false};
 	CharacterState state;
+
+	// The ground about it, for a character with a grid (Character::gridColumns).
+	Math::GroundGrid ground;
 };
 
 // Jolt's character for one body of kind Character, which walks it, its body following it as Jolt's
@@ -118,6 +127,9 @@ class Walker
 	    JPH::TempAllocator &scratch);
 
   private:
+	// The ground about the character where the step has left it, turned as it began (CharacterGround).
+	Math::GroundGrid FindGround(const Character &settings, JPH::QuatArg rotation, float step) const;
+
 	// What it walks against: every body but its own and those of its group.
 	class Bodies final : public JPH::BodyFilter
 	{

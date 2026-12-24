@@ -88,7 +88,10 @@ void RegisterTypes()
 		RegisterType<Character>("Physics.Character")
 		    .Field<&Character::maxSlope>("maxSlope", Attribute::Saved)
 		    .Field<&Character::stepHeight>("stepHeight", Attribute::Saved)
-		    .Field<&Character::maxStrength>("maxStrength", Attribute::Saved);
+		    .Field<&Character::maxStrength>("maxStrength", Attribute::Saved)
+		    .Field<&Character::gridColumns>("gridColumns", Attribute::Saved)
+		    .Field<&Character::gridRows>("gridRows", Attribute::Saved)
+		    .Field<&Character::gridSpacing>("gridSpacing", Attribute::Saved);
 		RegisterType<CharacterControls>("Physics.CharacterControls")
 		    .Field<&CharacterControls::velocity>("velocity", Attribute::Saved);
 		RegisterType<SetCharacterControls>("Physics.SetCharacterControls")

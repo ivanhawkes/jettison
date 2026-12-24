@@ -1428,7 +1428,7 @@ PhysicsWorld &PhysicsWorld::Attach(Sim::SimWorld &world, const PhysicsSettings &
 	     Ecs::TickPhase::Simulation,
 	     Ecs::Access::Of<
 	         Body, Sim::InFrame, OnRails, LocalFrame, Character, CharacterControls, RunTimeFrame>()
-	         .Writing<Sim::Transform, Velocity, CharacterState>(),
+	         .Writing<Sim::Transform, Velocity, CharacterState, CharacterGround>(),
 	     {std::string{kFlightSystemName}},
 	     [&physics, &world](entt::registry &registry, double fixedStep)
 	     {
@@ -1451,6 +1451,7 @@ void PhysicsWorld::AttachCharacters(Sim::SimWorld &world)
 	world.RegisterComponent<CharacterControls>();
 	world.RegisterComponent<CharacterState>();
 	world.ShowInSnapshots<CharacterState>();
+	world.ShowInSnapshots<CharacterGround>();
 	world.RegisterCommand<SetCharacterControls>(
 	    [](Sim::SimWorld &target, const SetCharacterControls &command)
 	    {
@@ -2286,7 +2287,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		const auto *controls = registry.try_get<CharacterControls>(entity);
 		const JPH::Quat rotation = Detail::ToJolt(record.placed.orientation).Normalized();
 
-		const Detail::Strode strode = record.walker->Walk(
+		Detail::Strode strode = record.walker->Walk(
 		    {Detail::ToJolt(record.placed.position - motion.start), rotation,
 		     Detail::ToJolt(record.velocity.linear),
 		     rotation * Detail::ToJolt(controls ? controls->velocity : glm::vec3{0.0f}),
@@ -2300,6 +2301,10 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		transform = record.placed;
 		velocity = record.velocity;
 		registry.emplace_or_replace<CharacterState>(entity, strode.state);
+		if (!strode.ground.cells.empty())
+			registry.emplace_or_replace<CharacterGround>(entity, std::move(strode.ground));
+		else
+			registry.remove<CharacterGround>(entity);
 		if (strode.crowded && !impl.reportedCrowd)
 		{
 			Core::Log(

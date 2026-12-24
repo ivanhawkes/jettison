@@ -4,6 +4,9 @@
 #include <Jolt/Physics/Body/BodyLock.h>
 #include <Jolt/Physics/Character/CharacterID.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
+#include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/Collision/ShapeFilter.h>
 
 #include <cmath>
@@ -28,6 +31,42 @@ constexpr float kLeavingSpeed = 0.1f;
 // turning at half a radian a second, 3 m out, a character standing on it moves over it at 1.3e-7 m/s,
 // the rounding of its carriage (measured 2026-11-29); no walk is anywhere near as slow.
 constexpr float kStillSpeed = 1.0e-3f;
+
+
+// Half the height of the box swept down for a ground cell, in metres: thin, as only its underside meets
+// the ground, and thick enough for Jolt to sweep.
+constexpr float kProbeHalfHeight = 0.01f;
+
+
+// The first thing a ground cell's box comes down on. What it starts within, a wall, holds nothing up,
+// and is passed over; so is a sensor.
+class Landing final : public JPH::CastShapeCollector
+{
+  public:
+	void OnBody(const JPH::Body &body) override
+	{
+		m_sensor = body.IsSensor();
+	}
+
+	void AddHit(const JPH::ShapeCastResult &hit) override
+	{
+		if (m_sensor || !(hit.mFraction > 0.0f) || hit.mFraction >= fraction)
+			return;
+		fraction = hit.mFraction;
+		normal = -hit.mPenetrationAxis;
+		UpdateEarlyOutFraction(hit.mFraction);
+	}
+
+	// Of the sweep, past its end for nothing met; and what it met's normal, of any length.
+	float fraction{kInitialFraction};
+	JPH::Vec3 normal{JPH::Vec3::sZero()};
+
+  private:
+	static constexpr float kInitialFraction =
+	    JPH::CollisionCollectorTraitsCastShape::InitialEarlyOutFraction;
+
+	bool m_sensor{false};
+};
 
 
 // What a new character's first update meets: nothing. It is made at its world's origin, wherever the
@@ -126,6 +165,15 @@ std::optional<std::string> Unwalkable(const Character &character)
 	if (!std::isfinite(character.maxStrength) || character.maxStrength < 0.0f)
 		return std::format(
 		    "pushes with {} N, which is not a finite force of none or more", character.maxStrength);
+	if (character.gridColumns > kMaxGridSide || character.gridRows > kMaxGridSide)
+		return std::format(
+		    "has a ground grid of {} by {} cells, which is over {} a side", character.gridColumns,
+		    character.gridRows, kMaxGridSide);
+	if (std::isnan(character.gridSpacing) || character.gridSpacing < kMinGridSpacing ||
+	    character.gridSpacing > kMaxGridSpacing)
+		return std::format(
+		    "has a ground grid of cells {} m a side, which is not from {} to {} m",
+		    character.gridSpacing, kMinGridSpacing, kMaxGridSpacing);
 	return std::nullopt;
 }
 
@@ -252,6 +300,54 @@ Strode Walker::Walk(
 	if (along.LengthSq() < kStillSpeed * kStillSpeed)
 		along = JPH::Vec3::sZero();
 	strode.state.locomotion = ToGlmFloat(strode.rotation.Conjugated() * along);
+	strode.ground = FindGround(stride.settings, stride.rotation, step);
 	return strode;
+}
+
+
+Math::GroundGrid Walker::FindGround(const Character &settings, JPH::QuatArg rotation, float step) const
+{
+	Math::GroundGrid grid{settings.gridColumns, settings.gridRows, settings.gridSpacing, {}};
+	if (grid.columns == 0 || grid.rows == 0 || !(settings.stepHeight > 0.0f))
+		return grid;
+
+	// Where the character stands on the ground as Jolt still has it: a moving body is stepped after
+	// the character, which has already been carried on with it.
+	const JPH::CharacterVirtual &character = *m_pCharacter;
+	const JPH::Vec3 up = rotation * JPH::Vec3::sAxisY();
+	const JPH::RVec3 place = character.GetPosition() + JPH::RVec3{kCharacterPadding * up} -
+	                         JPH::RVec3{character.GetGroundVelocity() * step};
+
+	// Each cell's box from a step above the character's lowest point to a step below it.
+	const float half = grid.spacing * 0.5f;
+	JPH::BoxShape box{JPH::Vec3{half, kProbeHalfHeight, half}, 0.0f};
+	box.SetEmbedded();
+	const JPH::Shape &shape = *character.GetShape();
+	const float lowest = shape.GetLocalBounds().mMin.GetY() + shape.GetCenterOfMass().GetY();
+	const float top = lowest + settings.stepHeight;
+	const float sweep = 2.0f * settings.stepHeight;
+	const JPH::NarrowPhaseQuery &query = m_world.System().GetNarrowPhaseQueryNoLock();
+	grid.cells.reserve(static_cast<std::size_t>(grid.columns) * grid.rows);
+	for (std::uint32_t row = 0; row < grid.rows; ++row)
+		for (std::uint32_t column = 0; column < grid.columns; ++column)
+		{
+			const JPH::RVec3 start =
+			    place + JPH::RVec3{
+			                rotation * JPH::Vec3{
+			                               grid.Centre(column, grid.columns), top + kProbeHalfHeight,
+			                               grid.Centre(row, grid.rows)}};
+			Landing landing;
+			query.CastShape(
+			    JPH::RShapeCast::sFromWorldTransform(
+			        &box, JPH::Vec3::sReplicate(1.0f),
+			        JPH::RMat44::sRotationTranslation(rotation, start), -sweep * up),
+			    {}, start, landing, {}, m_layer, m_bodies);
+			Math::GroundCell &cell = grid.cells.emplace_back();
+			if (landing.fraction > 1.0f)
+				continue;
+			cell.height = top - (landing.fraction * sweep);
+			cell.normal = ToGlmFloat(rotation.Conjugated() * landing.normal.NormalizedOr(up));
+		}
+	return grid;
 }
 } // namespace Jettison::Physics::Detail

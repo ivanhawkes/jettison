@@ -5,6 +5,7 @@
 
 #include <cstdint>
 
+#include <jettison/math/GroundGrid.h>
 #include <jettison/sim/Controller.h>
 #include <jettison/sim/Reason.h>
 
@@ -15,6 +16,13 @@ namespace Jettison::Physics
 inline constexpr float kDefaultMaxSlope = 0.87266463f;
 inline constexpr float kDefaultStepHeight = 0.4f;
 inline constexpr float kDefaultMaxStrength = 100.0f;
+
+// A ground grid's cell, in metres: a foot's width, so a foot stands above what it is on by no more than
+// the rise across one.
+inline constexpr float kDefaultGridSpacing = 0.1f;
+
+// The most cells along each side of a character's ground grid, each a shape swept down every step.
+inline constexpr std::uint32_t kMaxGridSide = 32;
 
 // How a character walks (a Body of kind Character, docs/physics.md, "Characters"): read every step,
 // so a change takes effect at the next. A character without one walks by the defaults. Registered
@@ -33,6 +41,13 @@ struct Character
 
 	// The most force it pushes a dynamic body with, in newtons.
 	float maxStrength{kDefaultMaxStrength};
+
+	// The grid of ground found about it every step for its feet (CharacterGround): its cells across, on
+	// its X, and along, on its Z, each up to kMaxGridSide, none of either for no grid, and a cell's
+	// side, in metres. One that takes no step has none either: a step is how far it looks.
+	std::uint32_t gridColumns{0};
+	std::uint32_t gridRows{0};
+	float gridSpacing{kDefaultGridSpacing};
 
 	bool operator==(const Character &) const = default;
 };
@@ -111,5 +126,17 @@ struct CharacterState
 	glm::vec3 locomotion{0.0f};
 
 	bool operator==(const CharacterState &) const = default;
+};
+
+// The ground about a character as the last step left it, in its Transform's axes and from its place,
+// for its feet (Animation::PoseTargetsComponent): under each cell the highest thing anywhere below it,
+// a strip narrower than the cell included, from a step (Character::stepHeight) above the character's
+// lowest point to a step below. What already reaches higher there, a wall, is no ground, and is passed
+// over for what is under it. Shown in snapshots, and written every step for a character with a grid
+// (Character::gridColumns), taken away without one. Not state: the simulation reads none of it, so it
+// is neither saved nor hashed, and a loaded world has it from its next step.
+struct CharacterGround
+{
+	Math::GroundGrid grid;
 };
 } // namespace Jettison::Physics

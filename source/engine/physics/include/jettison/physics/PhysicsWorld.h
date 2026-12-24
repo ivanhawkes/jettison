@@ -266,11 +266,11 @@ class PhysicsWorld final : public Sim::WorldService
 	~PhysicsWorld() override;
 
 	// Lets the world have characters (BodyKind::Character, Character.h): registers Character,
-	// CharacterControls and CharacterState as components, shows CharacterState in the snapshots, and
-	// registers the SetCharacterControls command, on the world this physics is attached to. A world
-	// that does not save no character state, so it saves and hashes as it did before characters
-	// existed, and a character in it cannot be made. Throws std::logic_error the second time, and as
-	// SimWorld's registrations do.
+	// CharacterControls and CharacterState as components, shows CharacterState and CharacterGround in
+	// the snapshots, and registers the SetCharacterControls command, on the world this physics is
+	// attached to. A world that does not save no character state, so it saves and hashes as it did
+	// before characters existed, and a character in it cannot be made. Throws std::logic_error the
+	// second time, and as SimWorld's registrations do.
 	void AttachCharacters(Sim::SimWorld &world);
 
 	// A shape bodies can name. Built here, so a shape Jolt refuses throws std::invalid_argument
