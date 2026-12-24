@@ -1,7 +1,7 @@
 # Rays through what is cut out (docs/rendering.md, "Rays through cut-outs"): a grille and the hair cards on a
 # pale floor, under a sun from the left and a lamp that casts from the right, so each has a shadow of each
-# light; the ball behind the grille is lit through its holes; and a mirror behind them shows both from their
-# far sides.
+# light; the ball behind the grille, of skin, is lit through its holes; and a mirror behind them shows both
+# from their far sides.
 version: 3
 entities:
   - id: sun
@@ -59,7 +59,7 @@ entities:
       scale: [0.22, 0.22, 0.22]
     mesh:
       shape: sphere
-      color: [0.75, 0.3, 0.25]
+      material: materials/debug/skin-far.material.yaml
   - id: tuft
     transform:
       translation: [0.6, 0, 0]

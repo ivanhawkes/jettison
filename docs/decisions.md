@@ -923,10 +923,18 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   device** (2026-12-24, J44), `--ray-shadows` and `--no-ray-shadows` either way: lavapipe's rays are slow, and
   its reference views hold the cascades, with a few forced to rays, so both stay drawn.
   [Rendering](rendering.md#sun-shadows-by-rays)
-- **One alpha-tested model within the ray-tracing range gives the whole frame back to the cascades** until
-  J59c (2026-12-24, J44). Rays would hit hair's cards as slabs, and hair counts its fibres in the close map;
-  mixing the two in a frame would keep the cost of both. It is logged, naming the model.
-  [Rendering](rendering.md#sun-shadows-by-rays)
+- **A ray looks into what is cut out, and only that comes to the query's loop** (2026-12-25, J59c), by the cascades'
+  threshold, at the level whose texels are as broad as the ray. Ambient occlusion tests it too, as nothing holds a
+  card's average coverage. A ray stops at the sixty-fifth it meets: a best guess, since hair is dozens of cards deep.
+  [Rendering](rendering.md#rays-through-cut-outs)
+- **Hair's rays towards a light are as broad as the close map's texel** (2026-12-25, J59c), 0.8 mm. As fine as a
+  close-up's pixel they passed between Betty's strands, and her hair was a sixth brighter than by the map it was
+  matched to Unreal's with. Skin's stay a pixel broad: broader, a few strands' shadows run into one.
+  [Rendering](rendering.md#rays-through-cut-outs)
+- **Skin under strands takes four rays about the point, each colour weighing them by its radius** (2026-12-25, J59c).
+  One lifted over a solid caster's edge clears hair that lies on the skin, so each strand's shadow kept all of its
+  red and no other colour. One and two rays about it left the shadows speckled, eight were little better than four.
+  [Rendering](rendering.md#rays-through-cut-outs)
 - **A shadow ray tests bodies as spheres, from a list of its own** (2026-12-24, J44). Nothing else casts a
   planet's or a moon's shadow on a ship but the cascades: the frame's body list, which the air and the
   rings read, leaves out a body with neither. [Rendering](rendering.md#sun-shadows-by-rays)
@@ -960,10 +968,6 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   J45). A distance of each light's own would be a field to author for every lamp, for what placing the light
   already does; a mark on the housing would need its instance masked for one light and not the others.
   [Rendering](rendering.md#local-shadows-by-rays)
-- **An alpha-tested model near leaves the local lights unshadowed for the frame**, as it gives the sun back to
-  the cascades, until J59c (2026-12-24, J45). Tracing the lights beside the cascades would put both ways of
-  shadowing the sun in every traced program, whose size alone has cost time before (the close map's third lookup).
-  [Rendering](rendering.md#local-shadows-by-rays)
 - **Local lights' shadows have the sun's path and setting, `rayShadows`, and no fallback** (2026-12-24, J45).
   A light that asks is lit unshadowed where nothing traces, and the log says so; shadow maps for them
   stay in [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md). [Rendering](rendering.md#local-shadows-by-rays)
@@ -985,14 +989,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **An occlusion ray is stopped by back faces too** (2026-12-24, J46). It starts off its surface, and where another
   stands on that surface it starts inside it; passing out through the back left a ring of light round every
   figure's feet. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
-- **An alpha-tested model near gives the frame's ambient occlusion back to the screen's samples** until J59c
-  (2026-12-24, J46), as it does the shadows. Leaving its cards out of the rays instead would have hair darken
-  neither the head nor itself. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
 - **Bodies do not occlude by rays** (2026-12-24, J46). The mesh drawn is not the sphere that shadow rays test, and
   to rays of 2 m the difference counts. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
 - **Reflections by rays are traced by the shadows' programs, with a switch of their own** (2026-12-24, J47).
   A path beside `rayShadows` would need every lit program built once more, for a player who wants mirrors and not
-  shadows. An alpha-tested model near gives them back to the environment with the shadows, until J59c.
+  shadows.
   [Reflections by rays](rendering.md#reflections-by-rays)
 - **The cut-off is a material's, 0.3 by default, eased from half of it** (2026-12-24, J47). A sharp ray stands for a
   lobe about as wide as its alpha: at 0.15 that is a degree or so, and at 0.3 five, where a sharp image is plainly

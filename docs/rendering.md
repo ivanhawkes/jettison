@@ -280,8 +280,7 @@ The tolerance is a hundred-thousandth of the largest distance a test involves, w
 ### Sun shadows
 
 The sun's shadows are traced [by rays](#sun-shadows-by-rays) where the device can, and drawn by the
-cascades otherwise: on a device without ray queries, with the path turned off, on lavapipe unless asked,
-and in a frame with an alpha-tested model near.
+cascades otherwise: on a device without ray queries, with the path turned off, and on lavapipe unless asked.
 
 The cascades are four shadow maps (`render/Shadows.h`): the layers of one
 2048 x 2048 reversed-depth array image. The view's depth is cut into four slices by the practical
@@ -325,7 +324,7 @@ frame; `shadows.glsl`, compiled as C++ the same way, selects and samples them.
 One ray towards the sun from each lit fragment, opaque and ended at the first thing it hits, so the
 shadow is hard-edged (J44). A fragment, not a sample, traces one: MSAA smooths silhouettes, not a
 shadow's edge. Each lit program has a variant of its own, built with `RAY_QUERY` and named after it with
-`_rays` (`kRayVariantSuffix`), whose `SunShadow` in `lighting.glsl` traces (`ray_scene.glsl`'s
+`_rays` (`kRayVariantSuffix`), whose `SunShadow` in `lighting.glsl` traces (`rays.glsl`'s
 `LightBlocked`) where the plain one samples the maps; it is used for a material whose program has one in
 the same mount as its fragment stage, and a program without, as a mod's may be, is lit unshadowed and
 logged at debug level. While a frame traces, no cascade and no close map is drawn, cleared or
@@ -336,10 +335,7 @@ read.
   others](#the-device-and-its-capabilities) are. Without a word either way it is on, except on a CPU
   device. The log says what a scene's sun shadows are by as that changes, and why; `FrameStats::raySun`,
   the Renderer panel and the benchmark's report say it too.
-- **A frame that keeps the cascades:** one with an alpha-tested model within the ray-tracing range,
-  which rays would hit whole until [J59c](characters.md#j59c-alpha-tested-geometry-for-ray-queries), so
-  hair's cards would shadow a head as slabs, and hair's light counts its fibres in the close map; and
-  one that shows the `cascades` view.
+- **A frame that keeps the cascades:** one that shows the `cascades` view.
 - **What casts** is [what is traced](#ray-tracing): opaque draws within 2 km of the camera, in view or
   not, that the geometry budget has not left out; one left out is drawn, and shadowed, but casts
   nothing. The cascades take casters any distance sunwards. **Bodies** are tested as spheres, those that
@@ -397,11 +393,9 @@ where a frame does not trace, the light shines through everything, as one that d
   Glass casts nothing.
 - **Skin** takes the one ray for all of a light: from past the flesh for a light behind it, so what comes round
   the terminator and through an ear is shadowed by what stands beyond them. The edge of a shadow on it is
-  not coloured as the sun's is, which takes a second ray. **Hair** in shadow keeps what scatters through one
-  fibre.
-- **A frame with an alpha-tested model near** gives the sun back to the cascades and, there being none for
-  them, leaves the local lights unshadowed until
-  [J59c](characters.md#j59c-alpha-tested-geometry-for-ray-queries), as the `cascades` view does.
+  not coloured as the sun's is, which takes a second ray. Hair, and skin under hair, are as [in the
+  sun](#rays-through-cut-outs).
+- **The `cascades` view** leaves the local lights unshadowed.
 - **With no sun** the structures are built for the lights alone, for as long as one that casts has any of its
   reach within 2 km, in view or not, so they are not made again as the camera turns. With neither a sun nor such
   a light nothing is built and nothing traced.
@@ -464,8 +458,6 @@ ray](#sun-shadows-by-rays). There is no denoiser, so what is mirrored is sharp, 
   missing from every mirror, as are glass, particles and lines; everything ends 2 km from the camera, fading out over
   the last tenth of it. What is seen only in a mirror is at its ray level, its textures at the levels loaded for
   where it is, and a screen out of view keeps its last picture.
-- **A frame with an alpha-tested model near** has the cube's reflections until
-  [J59c](characters.md#j59c-alpha-tested-geometry-for-ray-queries), as it has the cascades' shadows.
 
 The `reflections` reference view is their bench, `polished-hull-rays` a station in a hull, `canopy-rays` glass and
 `eye-window-rays` a cornea, each beside the same without; `interior-polished-rays` is a room lit by lamps in its own
@@ -1000,7 +992,8 @@ with a light behind it. The sun's shadow, which the cascades cast from strands c
 the scattered light what comes through the casters forward, a fibre's colour for each fibre crossed
 (`HairScatteringShadowed`, after Zinke et al.'s global transmittance): within the
 [close map](#close-map) the fibres are counted from the depth between the point and the nearest of its
-casters, read unfiltered (frame set binding 20, `SunDepthPastCasters`), one a millimetre as in loose hair
+casters, read unfiltered (frame set binding 20, `SunDepthPastCasters`; [by rays](#rays-through-cut-outs),
+`HairDepth`), one a millimetre as in loose hair
 (`kHairFibreSpacing`), so hair a few strands deep glows its hue and hair behind a head stays dark;
 past it, one fibre is assumed. With the light straight behind, R narrows to a line, whose peak stops
 rising at a width of 0.01 (`kHairPeakWidth`) and keeps 0.3 of its strength (`kHairReflectionBehind`), and
@@ -2103,8 +2096,7 @@ farthest figures at rest, unposed.
 
 Where the device has ray queries and the [ray-tracing path](#the-device-and-its-capabilities) is on, a
 program can trace rays against the scene: `rays.glsl`, included in it, binds the frame's
-[acceleration structures](glossary.md#acceleration-structure) as its descriptor set 2, or
-`ray_scene.glsl`, its first part, where only whether anything is hit matters. [The sun's
+[acceleration structures](glossary.md#acceleration-structure) as its descriptor set 2. [The sun's
 shadows](#sun-shadows-by-rays), [the local lights'](#local-shadows-by-rays) and [ambient
 occlusion](rendering-effects.md#ambient-occlusion-by-rays) do, and the debug view and the ray
 check below; and so do [reflections](#reflections-by-rays). Nothing is built, held or bound in a
@@ -2114,8 +2106,8 @@ on a device without the path (J42; `Render::RayScene`, `Render::AccelerationStru
 - **What is traced.** Every mesh draw whose bounds come within `kRayTracingRange` (2 km) of the camera,
   in view or not, each an instance in render space naming its draw's index. Transparent primitives are
   left out, and so are bodies, which are spheres to whatever traces, in a buffer of the set. Every geometry is
-  opaque, an alpha-tested one too. A ray passes through back faces as the raster culls them, an ambient-occlusion ray excepted; a draw with a
-  double-sided material is hit from both sides.
+  opaque but [what is cut out](#rays-through-cut-outs). A ray passes through back faces as the raster culls
+  them, an ambient-occlusion ray excepted; a draw with a double-sided material is hit from both sides.
 - **The models' structures.** A draw at rest shares its model's bottom-level structure, a geometry a
   primitive, built from the model's [ray-tracing level](#the-cooked-model) the first time it is traced
   and compacted. A material that makes other primitives transparent has a structure of its own. The
@@ -2152,6 +2144,37 @@ refits left out, a figure's sway fails it by a centimetre.
 
 The `rays` [debug view](#the-debug-views) draws what the rays hit; the `rays`, `rays-budget`, `rays-kit` and
 `rays-mirror` reference views are of it.
+
+#### Rays through cut-outs
+
+A ray meets an [alpha-tested](#alpha-tested-materials) surface only where its texture is there: a grille's shadow has
+its holes, and hair's its strands (J59c). Shadows, ambient occlusion, reflections, the `rays` view and the ray check
+all do so.
+
+- **Only what is cut out costs anything.** Its geometry alone is built without the opaque flag
+  (`StructureSource::cutOut`), and only its triangles come to a query's loop (`TraceRay`); the device takes the
+  rest itself. A model traced both cut out and whole has a structure for each.
+- **Whether it is there** (`CutOutStops`) is the raster's rule, of the base colour's alpha with the vertices' and the
+  parameter's, for one sample: a cascade's texel's, half covered, or a fifth with soft coverage, without its dither.
+  The hit's own vertices give the coordinates, deformed ones too, and either face counts.
+- **The level read** has texels as broad as the ray: as a pixel is where it starts, and broader with the way it goes
+  but for a light's. None finer than what is loaded and faded in; a texture not loaded is traced as it is drawn, as
+  its slot's fallback.
+- **At most 64 are looked into** (`kMostCutOutsCrossed`); the next a ray meets stops it, there or not. Hair's cards lie
+  dozens deep, and what has come through so many is taken as dark.
+- **Hair in the shadow of hair** counts its fibres (`HairDepth`) by two more rays, only where its first was stopped by
+  something cut out: one that only what is whole stops, since behind a head it is dark, and one back from 10 cm
+  towards the light, which meets the outermost strand. Its rays are at least 0.8 mm broad (`kHairShadowBreadth`),
+  the [close map](#close-map)'s texel, or they pass between strands and light it a sixth brighter than the map does.
+- **Skin in the shadow of strands** (`LitBetweenStrands`) has what light comes in about the point within its scattering
+  radius, by four rays, each colour weighing them by its own radius, after the one that only what is whole stops. A
+  solid caster's edge keeps the sun's one ray lifted over it: over strands that lie on the skin it is lit, and drew
+  each one's shadow in orange. The rays are turned over a 4 × 4 of pixels, which close up shows as grain.
+- **Hard edges.** A pixel's ray is stopped or not, where the close map's filter blurs a strand's shadow into its
+  neighbours', so hair's highlights are more broken up than by the map.
+
+The `cutouts` reference view has a grille and the hair cards before a mirror, under the sun and a lamp;
+`hair-cards-sun-rays` and `hair-cards-occlusion-rays` the generated tuft.
 
 ### Cameras
 
@@ -2503,14 +2526,11 @@ committed images.
 - Not yet placed, all in [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md): shadow tuning, and bodies' shadows past the shadow
   distance (400 m by the cascades, 2 km by rays); a program's descriptor read again as it changes (its SPIR-V is,
   [programs reloaded](#programs-reloaded)); cube maps and texture arrays from files; air over a mesh; the capture's planets and a gas giant's bands.
-- A spot or point light has no shadow where no ray is traced ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)), as in a frame with
-  an alpha-tested model near; by rays, a pixel's lights past the four nearest that cast shine through, so a
+- A spot or point light has no shadow where no ray is traced ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)); by rays, a pixel's lights past the four nearest that cast shine through, so a
   shadow can end along a line where its light stops being one of them. What the shadows cost is unmeasured
   ([J45](kanban/03-done/geometry-and-ray-tracing/p6-ft-j45-ray-traced-local-shadows.md)).
 - The sun's and the local lights' shadows are the only effects that trace rays; the rest are planned in [dense geometry and ray
-  tracing](dense-geometry-and-ray-tracing.md). An alpha-tested surface is traced whole until
-  [J59](kanban/00-epics/characters/p6-ep-j59-hair-cards-and-alpha-tested-materials.md)'s last step, so one near
-  brings the cascades back for the frame; and the frame a model is first traced in waits for its
+  tracing](dense-geometry-and-ray-tracing.md). The frame a model is first traced in waits for its
   structure's build.
 - A reflection's hit walks every light within 2 km of the camera, which a scene of many hundreds would want a grid
   over the world for ([J128](kanban/03-done/geometry-and-ray-tracing/p6-ft-j128-lamps-in-what-is-reflected.md)).

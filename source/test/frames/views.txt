@@ -283,8 +283,10 @@ eye-sun-rays --scene $CONTENT/scene/eye.yaml --ray-shadows
 skin-backlight-sun-rays --scene $CONTENT/scene/skin-backlight.yaml --ray-shadows
 effects-sun-rays --scene $CONTENT/scene/effects.yaml --after-frames 180 --ray-shadows
 particles-sun-rays --scene $CONTENT/scene/particles.yaml --after-frames 60 --ray-shadows
-# An alpha-tested model has the frame keep the cascades, so its reference is a copy of hair-cards.png.
+# Rays through what is cut out (J59c): the tuft's strands, and a grille and the tuft before a mirror, under the
+# sun and a lamp (scene/cutouts.yaml).
 hair-cards-sun-rays --scene $CONTENT/scene/hair-cards.yaml --ray-shadows
+cutouts --scene $CONTENT/scene/cutouts.yaml --ray-shadows --ray-reflections --ambient-occlusion --ray-occlusion
 # A moon's shadow, its edge across a deck: by the cascades, from its mesh, whose flat triangles dip a
 # few tenths of a metre inside its sphere there, and by rays, from the sphere.
 eclipse --scene $CONTENT/scene/eclipse.yaml
@@ -311,7 +313,7 @@ traced-occlusion --scene $CONTENT/scene/traced.yaml --run view|occlusion --ambie
 traced-occlusion-rays --scene $CONTENT/scene/traced.yaml --run view|occlusion --ambient-occlusion --ray-occlusion
 eye-occlusion --scene $CONTENT/scene/eye.yaml --run view|occlusion --ambient-occlusion
 eye-occlusion-rays --scene $CONTENT/scene/eye.yaml --run view|occlusion --ambient-occlusion --ray-occlusion
-# An alpha-tested model has the frame keep the screen's samples, so the second is a copy of the first.
+# The tuft by the screen's samples and by rays between its strands.
 hair-cards-occlusion --scene $CONTENT/scene/hair-cards.yaml --run view|occlusion --ambient-occlusion
 hair-cards-occlusion-rays --scene $CONTENT/scene/hair-cards.yaml --run view|occlusion --ambient-occlusion --ray-occlusion
 # Reflections by rays (J47), which lavapipe traces only when asked (--ray-shadows --ray-reflections), beside the

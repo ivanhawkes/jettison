@@ -534,11 +534,10 @@ flowchart TD
   level holds, the structure is refitted each frame. When it changes (a level-of-detail switch,
   damped by J37's hysteresis, or a budget step), the structure is rebuilt, since an update cannot
   change vertex or primitive counts. An instance drawn at rest uses its model's shared structure.
-- **Opaque rays, two kinds of query.** Transparent draws cast no shadow, and the alpha-tested
-  materials of [J59a](rendering.md#alpha-tested-materials) are tested in the raster passes alone, so
-  every ray is opaque until J59's ray-query step ([J59c](characters.md#j59c-alpha-tested-geometry-for-ray-queries)). Their
-  geometry is then flagged non-opaque, and the query loop tests a candidate's alpha before
-  confirming it; ray queries need no any-hit shader for that. Shadow and occlusion
+- **Opaque rays, two kinds of query.** Transparent draws cast no shadow, and the geometry of
+  [alpha-tested materials](rendering.md#alpha-tested-materials) alone is not flagged opaque: the query loop tests
+  a candidate's alpha before confirming it ([as built](rendering.md#rays-through-cut-outs)); ray queries need no
+  any-hit shader for that. Shadow and occlusion
   rays ask only whether anything is hit, so they stop at the first
   (`gl_RayFlagsTerminateOnFirstHitEXT`). A reflection ray needs the nearest surface, which
   traversal order does not give, so it runs to the end and shades the committed hit. A transparent
@@ -548,7 +547,7 @@ flowchart TD
   kept out of the GLSL subset that builds as C++ for the render suite.
 - **Sun shadows** ([J44](kanban/03-done/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md)): one ray towards the sun, hard-edged (the sun is small);
   a soft edge from its angular size waits for the denoiser. The cascades stay for devices without
-  ray queries, and for a frame with an alpha-tested model until J59c ([as built](rendering.md#sun-shadows-by-rays)).
+  ray queries ([as built](rendering.md#sun-shadows-by-rays)).
 - **Local shadows** ([J45](kanban/03-done/geometry-and-ray-tracing/p6-ft-j45-ray-traced-local-shadows.md)): a light's `castsShadows` opts it in, and at most
   `kShadowedLightsPerPixel`, four, of a pixel's lights trace a ray, the nearest first, so the cost is
   bounded whatever a scene asks; the rest light it unshadowed ([as built](rendering.md#local-shadows-by-rays)).

@@ -256,11 +256,15 @@ bool CutOutStops(RayHit hit, float breadth)
 	return CoversRay(alpha, MaterialParameterOf(point.material, kAlphaTestCutoff).xy);
 }
 
+// Whether what stopped the last ray LightBlocked traced was cut out.
+bool stoppedByCutOut = false;
+
 // What a ray in render space meets first, false for nothing, with gl_RayFlags' flags. Only a cut-out triangle
-// comes to the loop: the structure has the rest opaque, which the device takes itself. The ray is as broad as a
-// pixel is where it starts, and broader by a share of the way it goes.
+// comes to the loop: the structure has the rest opaque, which the device takes itself. The ray starts as broad as
+// given, in metres, and broadens as a pixel's view does over a share of the way it goes.
 bool TraceRay(
-    vec3 origin, vec3 direction, float least, float most, uint flags, float spread, out RayHit hit)
+    vec3 origin, vec3 direction, float least, float most, uint flags, float starts, float spread,
+    out RayHit hit)
 {
 	rayQueryEXT query;
 	rayQueryInitializeEXT(query, rayScene, flags, kEveryInstance, origin, least, direction, most);
@@ -275,9 +279,12 @@ bool TraceRay(
 		met.barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, false);
 		met.front = rayQueryGetIntersectionFrontFaceEXT(query, false);
 		met.toRender = rayQueryGetIntersectionObjectToWorldEXT(query, false);
-		float breadth = (length(origin) + spread * met.distance) * frame.environment.y;
+		float breadth = starts + spread * met.distance * frame.environment.y;
 		if (++crossed > kMostCutOutsCrossed || CutOutStops(met, breadth))
+		{
+			stoppedByCutOut = true;
 			rayQueryConfirmIntersectionEXT(query);
+		}
 	}
 	if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT)
 		return false;
@@ -296,15 +303,26 @@ bool TraceRay(
 // with gl_RayFlagsNoneEXT. It broadens as a pixel's view does with distance.
 bool TraceNearest(vec3 origin, vec3 direction, float least, float most, uint faces, out RayHit hit)
 {
-	return TraceRay(origin, direction, least, most, faces, 1.0, hit);
+	return TraceRay(
+	    origin, direction, least, most, faces, length(origin) * frame.environment.y, 1.0, hit);
+}
+
+// The least a light's ray is broad, in metres, which hair raises (lighting.glsl).
+float leastShadowBreadth = 0.0;
+
+// How broad a light's ray to a point in render space is: as a pixel is there, or that.
+float ShadowBreadth(vec3 origin)
+{
+	return max(length(origin) * frame.environment.y, leastShadowBreadth);
 }
 
 // Whether anything stands within so many metres of a point in render space towards a light, whose
 // direction is unit length: a body, or an instance hit from either side, as the cascades draw both, by
-// one ray that ends at the first it meets, no broader than the pixel it shadows. The point and the light are
+// one ray that ends at the first it meets, no broader further on. The point and the light are
 // both outside every body, so one stands between them only where the way passes its middle.
 bool LightBlocked(vec3 origin, vec3 toLight, float end)
 {
+	stoppedByCutOut = false;
 	for (uint body = 0u; body < uint(rayBodies.length()); ++body)
 	{
 		vec3 toBody = rayBodies[body].xyz - origin;
@@ -314,7 +332,8 @@ bool LightBlocked(vec3 origin, vec3 toLight, float end)
 	}
 	RayHit hit;
 	return TraceRay(
-	    origin, toLight, 0.0, min(end, kFarthestRay), gl_RayFlagsTerminateOnFirstHitEXT, 0.0, hit);
+	    origin, toLight, 0.0, min(end, kFarthestRay), gl_RayFlagsTerminateOnFirstHitEXT,
+	    ShadowBreadth(origin), 0.0, hit);
 }
 
 #endif

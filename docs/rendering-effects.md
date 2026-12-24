@@ -384,8 +384,8 @@ same image (J46). `ssao.frag` is built a second time with `RAY_QUERY`, as `ssao_
 - **What occludes** is [what is traced](rendering.md#ray-tracing), figures as they are posed, but not bodies: a
   planet's surface is not a corner at 2 m. An instance the geometry budget leaves out is occluded and
   occludes nothing.
-- **A frame with an alpha-tested model within the ray-tracing range** has the samples, until
-  [J59c](characters.md#j59c-alpha-tested-geometry-for-ray-queries): rays would hit hair's cards whole.
+- **What is cut out** occludes [where it is there](rendering.md#rays-through-cut-outs), as hair does the scalp under it
+  and itself.
 - **What it adds.** The [structures](rendering.md#ray-tracing) are built and held in every frame with ambient
   occlusion on, those with no sun and no light that casts too, which built none before. The pass takes longer
   than the samples' where surfaces fill the frame from close by

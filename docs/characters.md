@@ -832,7 +832,7 @@ What Unreal does for each, and what ours lacks beside it, is in
 - **Hair** is alpha-tested cards; strands stay out. These are the engine's first alpha-tested materials:
   - an alpha-tested variant of the prepass, the opaque pass and the cascades;
   - alpha to coverage under MSAA until [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md) replaces MSAA, then a dither that temporal AA resolves;
-  - for ray queries, hair's geometry is flagged non-opaque, and the query loop tests each candidate's alpha and confirms or skips it. No any-hit shader is needed with ray queries.
+  - for ray queries, hair's geometry is not flagged opaque, and the query loop [tests each candidate's alpha](rendering.md#rays-through-cut-outs).
 - **Off the meshlet path.** Hair and every other skinned draw stay on the indexed path, as [J40](kanban/03-done/geometry-and-ray-tracing/p2-ft-j40-gpu-culling-and-mesh-shader-drawing.md) has it.
 
 ### The character controller
@@ -953,7 +953,7 @@ Effort is for one developer at this repository's bar: tests, documents, a green 
 | J56 | The character controller | | 2 to 3 weeks |
 | J58a | Skin | J37, J74's normal mapping | 1 week |
 | J58b | The eye material and its blended overlays | J58a | 1 to 2 weeks |
-| J59 | Hair cards and alpha-tested materials (J59a done) | J51 | 2 to 3 weeks |
+| J59 | Hair cards and alpha-tested materials (J59a to J59c done) | J51 | 2 to 3 weeks |
 | J60 | Two-bone IK and look-at (done) | J53, J56 | 2 weeks |
 | J76 | A MetaHuman through the pipeline | J52a | 1 week |
 | J77 | Authored levels of detail | J76 | 1 to 2 weeks |
@@ -1148,7 +1148,7 @@ Done on 2026-12-01 ([history](kanban/03-done/characters/p2-ft-j58b-the-eye-mater
 
 ### J59. Hair cards and alpha-tested materials
 
-Four steps, planned on 2026-12-03; J59a is done. The approach is decided: alpha-tested cards with
+Four steps, planned on 2026-12-03; J59a to J59c are done. The approach is decided: alpha-tested cards with
 alpha to coverage while MSAA is on, a dither under temporal AA later; strands are out.
 
 #### J59a. Alpha-tested materials and doubleSided
@@ -1205,13 +1205,8 @@ Done on 2026-12-03 ([history](kanban/03-done/characters/p2-ft-j59a-alpha-tested-
 
 #### J59c. Alpha-tested geometry for ray queries
 
-- **Delivers.** Non-opaque geometry and the candidate test in the ray-query loop, when J42 has landed,
-  or with it.
-- **Now.** An alpha-tested model within 2 km has the frame shadow the sun by [the
-  cascades](rendering.md#sun-shadows-by-rays), as the `hair-cards-sun-rays` reference view holds, and the
-  [local lights](rendering.md#local-shadows-by-rays) not at all; this step takes that
-  fallback away, with what hair reads of the close map (`SunDepthPastCasters`) found by the ray.
-- **Exit criterion.** With ray tracing on, the cards' ray-traced shadow matching their cut-outs.
+Done on 2026-12-25 ([history](kanban/03-done/characters/p6-ft-j59c-alpha-tested-geometry-for-ray-queries.md)):
+[rays through cut-outs](rendering.md#rays-through-cut-outs), and hair and the skin under it lit so.
 
 #### J59d. The dither
 
@@ -1457,7 +1452,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 | [J43](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j43-geometry-streaming.md) | J79 streams textures through its ranged reads, as J43 streams pages |
 | [J71](kanban/00-epics/rendering/p6-ep-j71-fades-for-what-loads-late.md) | J79's finer mips arrive under its texture fade |
 | [J28](kanban/03-done/samples/p2-ft-j28-the-ground-samples-frames-held.md) | Its skinned reference frame, `models`, held to the pixel through J51 |
-| [Dense geometry](dense-geometry-and-ray-tracing.md) | Its opaque rays hold until J59c; its deforming meshes come from J51 |
+| [Dense geometry](dense-geometry-and-ray-tracing.md) | Its deforming meshes come from J51 |
 
 ## Expected issues
 
