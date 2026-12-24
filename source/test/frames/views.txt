@@ -254,6 +254,16 @@ screens --scene $CONTENT/scene/screens.yaml --run orbit|0|0|4.6|bench --run disp
 # The pose targets' bench (scene/targets.yaml, J60) a second and a half in: both figures' necks, heads
 # and eyes turned to the red ball between them, and the seated one's right hand on the lever's knob.
 targets --scene $CONTENT/scene/targets.yaml --run tag|seated|body.seated --run look|seated|0.55|1.5|0.7 --run look|standing|-0.45|1.5|0.7 --run reach|seated|hand.right|-0.22|0.77|0.38 --after-frames 90
+# What rays are traced against (docs/rendering.md, "Ray tracing"), in the rays debug view (`view rays`):
+# each pixel's nearest hit, its material's base colour lit from the camera, all of it fetched through
+# the structures. The ray-tracing bench (scene/traced.yaml): the posed figures and the textured crate on
+# their deck; then from 2.5 m in a budget of 2.5 MiB, whose farther instances left the structures for it
+# (J43's overflow order); then the station kit, at the levels its cook chose for rays, and the mirrored
+# asteroids, each hit from its outside.
+rays --scene $CONTENT/scene/traced.yaml --run view|rays
+rays-budget --scene $CONTENT/scene/traced.yaml --geometry-budget 2.5 --run orbit|0.35|0.2|2.5|stage --run view|rays
+rays-kit --scene $CONTENT/scene/kit.yaml --run view|rays
+rays-mirror --scene $CONTENT/scene/mirror.yaml --run view|rays
 # The ground sample's walker on its steps, from beside them (its steps sequence): each foot's sole on
 # the step under it, the knee over the higher bent, and the hips between them; and on the ramp down,
 # each sole tilted to it.

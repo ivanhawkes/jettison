@@ -536,7 +536,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A skinned draw's posed vertices are its share of one buffer a frame, a position, a normal and a
   tangent each, at the model's vertex indices** (2026-11-29, J51). The deform pass writes, for every
   vertex of the draw's model, a `GpuDeformedVertex` (`render/FrameData.h`; 40 bytes since the tangent
-  joined the first two): the position first, so an acceleration structure's build and refit ([J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md)) read it at `sizeof(GpuDeformedVertex)` as it is
+  joined the first two): the position first, so an acceleration structure's build and refit ([J42](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md)) read it at `sizeof(GpuDeformedVertex)` as it is
   (`VK_FORMAT_R32G32B32_SFLOAT`), and the normal beside it, so hit shading
   ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)) and the raster fetch a vertex's two from one place. The indices are the
   model's, so its index buffer and stream table ([J64](kanban/03-done/content-and-mods/p2-ft-j64-texture-coordinate-sets-by-role.md)) serve the deformed vertices
@@ -885,6 +885,21 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   the device's capability table: no cross-vendor equivalent exists on Vulkan, and AMD's
   `VK_AMDX_dense_geometry_format` is a compressed input for future hardware. It replaces the scope's
   "not worth its cost", since Manifest's art now asks for dense kits and reflections. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)
+- **The acceleration structures are built only in a frame that something traces in** (2026-12-24, J42).
+  Until an effect traces, that is the rays debug view and the ray check, so every other frame's passes,
+  memory and image are what they were. The passes are declared where the path is on and left out of the
+  other frames' plans, as the opaque copy is. [Rendering](rendering.md#ray-tracing)
+- **What rays need is a descriptor set of its own, set 2** (2026-12-24, J42), so the frame's set and every
+  program that does not trace are the same on a device without the path. A hit's vertices are read by
+  buffer address and its textures through the one table. [Rendering](rendering.md#ray-tracing)
+- **The structures are held to the raster, pixel by pixel** (2026-12-24, J42): the ray check compares what
+  a ray hits with the prepass's object ID and depth, in the smoke test, where the two draw the same
+  triangles. Comparing pictures alone would pass a figure a frame behind its pose.
+  [Rendering](rendering.md#ray-tracing)
+- **A deformed draw's structure is refitted for as long as its level holds** (2026-12-24, J42), with no
+  rebuild on a timer: a refit keeps the tree of the pose it was built in, which a pose far from it
+  traces slower, never wrongly. A rebuild every so often is for when an effect's time shows it.
+  [Rendering](rendering.md#ray-tracing)
 - **Today's paths stay as the fallback, kept under test** (2026-11-25, the user's). A device without
   mesh shaders or ray queries draws as now: indexed draws, cascades, screen-space ambient occlusion,
   the environment cube. Each new path is a switch whose off reason is logged, and reference views

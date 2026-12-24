@@ -4,8 +4,9 @@
 # (resizes, a reload, flight, a pick and a save: app/src/SmokeSequence.cpp) and shuts down with
 # validation layers enabled, on a virtual X display and a software driver: the test content's three
 # scenes in the render test, the shell with no game, then the ground sample, which drives the flight
-# and the pick, in its own executable (source/samples/ground), then the transmission bench, which
-# makes the opaque copy late.
+# and the pick, in its own executable (source/samples/ground), then the ray-tracing bench, whose figures
+# cross their levels of detail under the ray check, and the transmission bench, which makes the opaque
+# copy late.
 #
 # The project builds GLFW Wayland-only by default, so a headless run needs the
 # 'clang-headless' preset, which turns on GLFW's X11 backend, and a Vulkan implementation
@@ -258,6 +259,25 @@ run_app() {
 		[ "$ground_status" -ne 0 ] || ground_status=1
 		status=$ground_status
 	fi
+	# The ray-tracing bench, its camera sent out and back in so its figures cross their levels of detail
+	# with the ray check on; then again in a budget that has draws and structures give way.
+	traced_log="$(mktemp "${TMPDIR:-/tmp}/jettison-smoke-traced.XXXXXX")"
+	for traced_args in "" "--geometry-budget 3"; do
+		echo "smoke-test: the ray-tracing bench ${traced_args:-in the budget of the others}"
+		traced_user="$(mktemp -d "${TMPDIR:-/tmp}/jettison-smoke-user.XXXXXX")"
+		traced_command=("$@")
+		[ "$packed" -eq 0 ] || traced_command+=(--assets "$PWD/$pack" --content "$PWD/$content")
+		# shellcheck disable=SC2086 # two words, or none
+		if ! "${traced_command[@]}" $traced_args --scene "$scenes/traced.yaml" \
+			--run "@12 orbit 0.35 0.2 9 stage" --run "@20 orbit 0.35 0.2 18 stage" \
+			--run "@28 orbit 0.35 0.2 2.5 stage" --user-dir "$traced_user" 2>&1 |
+			tee -a "$app_log" "$traced_log"; then
+			traced_status=${PIPESTATUS[0]}
+			[ "$traced_status" -ne 0 ] || traced_status=1
+			status=$traced_status
+		fi
+		rm -rf "$traced_user"
+	done
 	# The transmission bench without the sequence, packed as the scenes are, its refractive balls hidden
 	# until the frame refraction_frame names and the run ended by a screenshot once they have loaded:
 	# the run that makes the opaque copy, which the check below reads apart from the runs above.
@@ -339,6 +359,19 @@ if [ -n "${app_log:-}" ] && [ -f "${app_log:-}" ] && grep -q 'Path meshlets: on'
 	fi
 fi
 
+# The ray check traced against the structures wherever the path was on (Application's "Ray check" line,
+# once a scene), and in both runs of the ray-tracing bench the deformed draws' structures were built and
+# refitted; the first built more than its five deformed draws' own, so some crossed a level. A
+# disagreement fails the run itself.
+if [ -n "${traced_log:-}" ] && [ -f "$traced_log" ] && grep -q 'Path ray tracing: on' "$traced_log"; then
+	if [ "$(grep -Ec 'Ray check: [1-9][0-9]* frames compared, .* [1-9][0-9]* agreed; [1-9][0-9]* structures built for deformed draws, [1-9][0-9]* refitted' "$traced_log")" -ne 2 ] ||
+		! grep -Eq 'Ray check: .* ([6-9]|[1-9][0-9]+) structures built' "$traced_log"; then
+		echo "smoke-test: FAIL (the ray-tracing path was on and the bench's structures were not built and refitted)" >&2
+		grep 'Ray check:' "$traced_log" >&2 || true
+		status=1
+	fi
+fi
+
 # The opaque copy is made by the first frame with a refractive draw (docs/rendering-effects.md,
 # "Refraction"): the test content's three scenes and the ground sample draw none, so the transmission
 # run alone says it made one, once, and at its balls' frame or after. The renderer counts its frames
@@ -381,7 +414,7 @@ if [ -n "${app_log:-}" ] && [ -f "${app_log:-}" ]; then
 fi
 
 if [ "$status" -eq 0 ]; then
-	echo "smoke-test: PASS (the test content's three scenes and the ground sample; window resizes, minimize/restore, a scene reload, a save and a rover driven, pages evicted in a small geometry budget, the opaque copy made late, validation enabled)"
+	echo "smoke-test: PASS (the test content's three scenes and the ground sample, the ray-tracing bench; window resizes, minimize/restore, a scene reload, a save and a rover driven, pages evicted in a small geometry budget, the opaque copy made late, validation enabled)"
 else
 	echo "smoke-test: FAIL (exit $status)" >&2
 fi

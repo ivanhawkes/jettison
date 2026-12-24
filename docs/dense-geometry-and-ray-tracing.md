@@ -313,7 +313,7 @@ at build time below. As built:
   ([the material library](rendering.md#the-material-library)). A material file (`.material.yaml`)
   is copied, but for a texture's `path` naming an image the cook encodes, which names its `.ktx2`, so
   a material names its textures as the source tree has them.
-- **Settings.** `Cook::Settings` (`Settings.h`): `lod` (`maxLevels`, `reduction`, `maxError`,
+- **Settings.** `Cook::Settings` (`Settings.h`): `lod` (`maxLevels`, `reduction`, `maxError`, `rayTracingError`,
   `Geometry::LodSettings`) and `textures` (`quality`, `rdo`, `zstdLevel`, `mipmaps`: UASTC level
   2, rate-distortion optimised, zstd 19, mipmapped, the import script's `ktx create` line), and
   `uvSets` and `colorSets`, the roles of a model's sets in their order, at most eight each and none
@@ -694,6 +694,9 @@ built; its saving on the benchmark scene is still to be measured, by the command
   the counts in `GetFrameStats`; the saving measured on the benchmark scene and recorded.
 
 ### J42. Ray-tracing foundation
+
+Built 2026-12-24 ([the card](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md)), [ray tracing](rendering.md#ray-tracing) as built; the
+top level's build time for 10,000 instances is still to be measured, by the command in the card.
 
 - **Delivers.** Bottom-level structures per model from its ray-tracing level, compacted, their
   memory in `GetFrameStats`;

@@ -23,7 +23,7 @@ It began from a Gemini transcript. Every claim in it was checked against this re
   - Two-bone IK and a look-at.
 - **What it costs the core:**
   - No new runtime dependency, and no authoring tool: shapes, rigs, clips and wrinkle data are made in Blender, lip sync in Unreal first, and replayed (decided 2026-12-01 and 2026-12-24).
-  - One new compute pass, which [J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) was going to build anyway.
+  - One new compute pass, which [J42](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) was going to build anyway.
   - The animation module's sampler grows from one clip to a blend of poses.
   - Physics gains a controller over Jolt's `CharacterVirtual`, which the pinned Jolt already ships.
 - **What stays as it is:**
@@ -722,7 +722,7 @@ controls.
 
 ### The deform pass
 
-One compute pass, early in the frame, writes each animated instance's posed vertices into a buffer of its own: a share of the frame's deformed vertices. It applies the shapes ([J52](kanban/00-epics/characters/p0-ep-j52-blend-shapes-in-four-steps.md)), then the joints, up to eight a vertex. Every pass reads those vertices, and the vertex shaders do not skin. [J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) refits each instance's bottom-level structure from the same buffer, so ray tracing builds no skinning of its own. Each animated instance holds a copy of its vertices, so crowds stay out: dozens of characters, not hundreds. Both parts are built ([J51](kanban/03-done/characters/p2-ft-j51-the-deform-pass.md), [J52a](kanban/03-done/characters/p2-ft-j52a-blend-shapes.md)); how it works, and the shape its output takes for J40, J42 and J47, is in [rendering](rendering.md#the-deform-pass).
+One compute pass, early in the frame, writes each animated instance's posed vertices into a buffer of its own: a share of the frame's deformed vertices. It applies the shapes ([J52](kanban/00-epics/characters/p0-ep-j52-blend-shapes-in-four-steps.md)), then the joints, up to eight a vertex. Every pass reads those vertices, and the vertex shaders do not skin. [J42](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) refits each instance's bottom-level structure from the same buffer, so ray tracing builds no skinning of its own. Each animated instance holds a copy of its vertices, so crowds stay out: dozens of characters, not hundreds. Both parts are built ([J51](kanban/03-done/characters/p2-ft-j51-the-deform-pass.md), [J52a](kanban/03-done/characters/p2-ft-j52a-blend-shapes.md)); how it works, and the shape its output takes for J40, J42 and J47, is in [rendering](rendering.md#the-deform-pass).
 
 ### Poses, cross-fades and layers
 
@@ -895,7 +895,7 @@ Effort is for one developer at this repository's bar: tests, documents, a green 
 | J81 | RigLogic and DNA in the engine | J76, J52b | 3 to 4 weeks |
 | J105 | Transmission through thin skin | J58a | 1 to 2 weeks |
 
-About 4 to 6 months in all, and 3 to 4 more for J76 to J81, which start with J76. J56 stands apart, so it can be built at any time; J55's walking acceptance waits on it. [J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) now needs J51.
+About 4 to 6 months in all, and 3 to 4 more for J76 to J81, which start with J76. J56 stands apart, so it can be built at any time; J55's walking acceptance waits on it. [J42](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) now needs J51.
 
 ```mermaid
 flowchart LR
@@ -1373,7 +1373,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 | [J20](kanban/01-to-do/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md) | Its glTF-clip-events row moved to J54 and its cross-fade row to J53, both done ([J54](kanban/03-done/characters/p2-ft-j54-clip-events-sync-markers-and-speed.md), [J53](kanban/03-done/characters/p2-ft-j53-poses-cross-fades-and-layers.md)); its clamps and vehicle rigs stay |
 | [J37](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j37-geometry-the-cook-and-levels-of-detail.md) | Relies on it: the cooked reader, the cook's settings and its records. J52 and J54 add processors to it |
 | [J40](kanban/03-done/geometry-and-ray-tracing/p2-ft-j40-gpu-culling-and-mesh-shader-drawing.md) | Skinned, morphed and hair draws stay on the indexed path |
-| [J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) | Now needs J51: it refits from the deform pass, and builds no compute skinning of its own |
+| [J42](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) | Now needs J51: it refits from the deform pass, and builds no compute skinning of its own |
 | [J44](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md) | Hair's non-opaque geometry is the shadow rays' first candidate test |
 | [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md) | Hair's alpha to coverage gives way to a dither temporal AA resolves |
 | [J21](kanban/01-to-do/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md) | Lip sync's play position from audio came with J52c |
