@@ -116,6 +116,13 @@ kit-indexed --scene $CONTENT/scene/kit.yaml --no-meshlets
 # with meshlets forced off.
 field --scene $CONTENT/scene/field.yaml
 field-indexed --scene $CONTENT/scene/field.yaml --no-meshlets
+# Down a run of the kit's corridors (scene/interior.yaml), the station's habs, trusses and rocks round
+# them in the view and hidden by the walls, which occlusion culling leaves out (docs/rendering.md,
+# "Occlusion culling"); then with the bulkhead across the corridor gone in the very frame shot (53, the
+# run's "Screenshot at frame"), so what it hid is drawn in the first frame it is seen. Both references
+# were drawn with occlusion_culling off, which draws the same.
+interior --scene $CONTENT/scene/interior.yaml
+interior-opened --scene $CONTENT/scene/interior.yaml --run @53|layer|effects|off
 # A flight through the field, its meshlet pages streamed in as each stop wants them (docs/rendering.md,
 # "Streaming meshlets"): out to 160 m, in to 70 m off the large asteroid, and back to 110 m, where it
 # ends. Then the same flight in a pool of 20 slots, fewer than the 33 the flight uses, so pages are

@@ -721,7 +721,8 @@ It makes five runs:
 Each run is in a [geometry budget](rendering.md#the-geometry-budget) of 6 MiB with a page pool of 8
 slots (`--geometry-budget 6 --meshlet-pool 8`): the field's view wants 10, so pages are evicted,
 and the orbit scene gives up finer levels. Where the meshlet path is on, a run that evicted no page
-fails, and so does one where a model fell back to the indexed path.
+fails, and so does one where a model fell back to the indexed path or [occlusion
+culling](rendering.md#occlusion-culling) hid no meshlet.
 
 In a Debug tree it first checks that a missing validation layer and a missing shader each exit 1
 cleanly, with no validation error.
@@ -1282,6 +1283,7 @@ gh run watch <id> --interval 30 --exit-status
 | `scripts/format-check.sh` | The format check ([formatting](#formatting)) |
 | `scripts/kanban.py [--root R] check`, `move <card> <stage> [--priority N]` | Checks the cards, in the gate; moves one, with its `completionDate` and every link to it ([kanban](kanban/README.md#stages)); `--root` names Manifest's |
 | `scripts/comment-only.sh [revision] [pathspec...]` | Fails, naming each line, if the diff against a revision (default `HEAD`) changes anything but comments and blank lines. A comment-only change runs this and the format check instead of the gate. Markdown is left out unless named. |
+| `scripts/occlusion-check.sh [name...]` | Draws every reference view, and a flight through the interior bench frame by frame, with occlusion culling on and off, and fails where a pair is not the same to the byte ([occlusion culling](rendering.md#occlusion-culling)). Not in the gate: run it when a change touches the prepass, the meshlets' culling or the pyramid |
 | `scripts/space-declarations.py` | [Declaration spacing](#declaration-spacing) |
 | `scripts/fuzz.sh <target> [seconds]` | Fuzzes one target for a while ([fuzzing](#fuzzing)) |
 | `scripts/symbolise-crash.sh <report> [build dir]` | Names the frames of a crash report written with no symboliser (a player's machine), with `addr2line` against the build that wrote it ([runtime](runtime.md)) |

@@ -321,6 +321,11 @@ if [ -n "${app_log:-}" ] && [ -f "${app_log:-}" ] && grep -q 'Path meshlets: on'
 		echo "smoke-test: FAIL (the meshlet path was on and the meshlet check compared no instance)" >&2
 		status=1
 	fi
+	# Occlusion culling is on unless a run turns it off, and the large asteroid hides rocks behind it.
+	if ! grep -Eq 'Meshlet check: .* [1-9][0-9]* hidden,' "$app_log"; then
+		echo "smoke-test: FAIL (the meshlet path was on and occlusion culling hid no meshlet)" >&2
+		status=1
+	fi
 	if ! grep -Eq 'Meshlet streaming: [0-9]+ pages read and placed, [1-9][0-9]* evicted' "$app_log"; then
 		echo "smoke-test: FAIL (the meshlet path was on and no page was evicted in the small budget)" >&2
 		status=1
