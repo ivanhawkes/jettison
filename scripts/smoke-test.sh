@@ -388,12 +388,13 @@ if [ -n "${refraction_log:-}" ] && [ -f "${refraction_log:-}" ]; then
 fi
 
 # A packed run proves what it read: the engine's assets a pack and the content a pack over them,
-# described by its mod.yaml, each said by the shell as it starts, once a scene and once by the bench.
+# described by its mod.yaml, each said by the shell as it starts, once a scene, twice
+# by the ray-tracing bench and once by the transmission bench.
 if [ "$packed" -eq 1 ] && [ -n "${app_log:-}" ]; then
 	for said in "engine: the pack " "base: the pack " "The content is Jettison test content 1.0.0"; do
 		count=$(grep -cF "$said" "$app_log" || true)
-		if [ "${count:-0}" -ne $((${#smoke_scenes[@]} + 1)) ]; then
-			echo "smoke-test: FAIL (the packed run said '$said' $count times, not once a scene and the bench)" >&2
+		if [ "${count:-0}" -ne $((${#smoke_scenes[@]} + 3)) ]; then
+			echo "smoke-test: FAIL (the packed run said '$said' $count times, not once a scene and a bench's run)" >&2
 			status=1
 		fi
 	done
