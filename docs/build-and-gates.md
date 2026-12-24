@@ -892,8 +892,10 @@ copy of `orbit.png`.
 
 ### What fails the stage
 
-The gate's stage (`capture.sh --references`) captures every view at once on one display, then fails
-if, for any view:
+The gate's stage (`capture.sh --references`) captures every view on one display, as many at once as
+the machine has cores (`CTEST_PARALLEL_LEVEL` overrides; a view holds about half a gigabyte). One such
+run draws at a time on the machine: another lane's waits for it, on `references.lock` in
+`~/.cache/jettison`. The stage fails if, for any view:
 
 - its program exits non-zero;
 - the validation layer reported anything;

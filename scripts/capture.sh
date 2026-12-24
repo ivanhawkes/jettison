@@ -126,10 +126,23 @@ while read -r name rest; do
 done <"$frames_dir/views.txt"
 [ "${#names[@]}" -gt 0 ] || { echo "capture: no view of those names in $frames_dir/views.txt" >&2; exit 2; }
 
-# The views at once, on the one display: a run spends most of its start-up transcoding the
-# planet's maps on one thread.
+# A view a core at once, on the one display: a run spends most of its start-up transcoding the
+# planet's maps on one thread. Not all of them, and one run at a time on the machine, whatever
+# JETTISON_HEAVY_HELD says: a view holds about half a gigabyte, and two lanes' runs of every view
+# together took all of its memory (2026-12-24). Locked after the Xvfb started, so one left running
+# does not hold the lock.
+jobs="${CTEST_PARALLEL_LEVEL:-$(nproc)}"
+lock="${XDG_CACHE_HOME:-$HOME/.cache}/jettison/references.lock"
+mkdir -p "$(dirname "$lock")"
+exec 8>>"$lock"
+if ! flock -n 8; then
+	echo "capture: waiting for $lock, held by another run of the reference views" >&2
+	flock 8
+fi
 pids=()
 for name in "${names[@]}"; do
+	# One job more than the views: the Xvfb.
+	while [ "$(jobs -rp | wc -l)" -gt "$jobs" ]; do sleep 0.1; done
 	# The arguments are words, with $CONTENT standing for the cooked test content, $PWD for the
 	# repository and | for a space within one (a console line given to --run).
 	view="${view_args[$name]//\$CONTENT/$PWD/$build_dir/source/test/content}"
