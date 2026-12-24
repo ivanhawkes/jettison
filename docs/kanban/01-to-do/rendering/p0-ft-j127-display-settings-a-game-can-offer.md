@@ -16,7 +16,7 @@ What a player sets of the picture, readable and settable by a game's own screen 
 
 <!--more-->
 
-Placed by the user on 2026-12-24, after [J47](../geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md), which
+Placed by the user on 2026-12-24, after [J47](../../03-done/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md), which
 adds a path of its own to switch. Manifest's screen over it is its L123.
 
 ## What exists
