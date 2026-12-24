@@ -55,8 +55,28 @@ float SoftCoverageOf(float alpha, float gain, vec2 pixel)
 	return alpha > 0.0f ? clamp(coverage, 0.0f, 1.0f) : 0.0f;
 }
 
+// The least coverage that counts where there is one sample, a cascade's texel or a ray: half of it, or, with
+// soft coverage, a fifth, since a card's strands thinner than a texel still stop their share of the light
+// and cards lie several deep (by Betty's ear and hair beside Unreal's strands, docs/metahuman-shading.md).
+const float kHalfCovered = 0.5f;
+const float kSoftCovered = 0.2f;
+
+bool CoversOneSample(float coverage, vec2 test)
+{
+	return coverage >= (test.y > 0.0f ? kSoftCovered : kHalfCovered);
+}
+
+// Whether a surface is there for a ray that meets it at an alpha: as a cascade's texel has it, but that a ray
+// has no pixel to sharpen the edge across or to dither by.
+bool CoversRay(float alpha, vec2 test)
+{
+	return CoversOneSample(
+	    test.y > 0.0f ? alpha * test.y : MaskedCoverageOf(alpha, 0.0f, test.x), test);
+}
+
 // fwidth is GLSL's alone. test is the alphaTest parameter: x the cutoff, y soft coverage's gain, or 0.
-#ifndef __cplusplus
+// Nor has a program with no draw of its own a pixel to take them over (HITS_ALONE, rays.glsl).
+#if !defined(__cplusplus) && !defined(HITS_ALONE)
 float MaskedCoverage(vec4 texel, vec4 baseColor, vec4 vertexColor, vec2 test)
 {
 	precise float alpha = texel.a * baseColor.a * vertexColor.a;

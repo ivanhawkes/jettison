@@ -1,0 +1,79 @@
+# Rays through what is cut out (docs/rendering.md, "Rays through cut-outs"): a grille and the hair cards on a
+# pale floor, under a sun from the left and a lamp that casts from the right, so each has a shadow of each
+# light; the ball behind the grille is lit through its holes; and a mirror behind them shows both from their
+# far sides.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-6.0e10, 9.0e10, 7.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 2.6
+  - id: lamp
+    transform:
+      translation: [1.9, 1.7, 1.3]
+    light:
+      type: point
+      color: [1, 0.72, 0.42]
+      intensity: 9
+      range: 8
+      active: true
+      castsShadows: true
+  - id: stage
+    transform:
+      translation: [0, 0.42, 0]
+  - id: floor
+    transform:
+      translation: [0, -0.05, 0]
+      scale: [2, 0.05, 1.6]
+    mesh:
+      shape: box
+      color: [0.6, 0.6, 0.62]
+  - id: wall
+    transform:
+      translation: [0, 0.9, -1.2]
+      scale: [2, 0.9, 0.05]
+    mesh:
+      shape: box
+      color: [0.62, 0.62, 0.64]
+  - id: mirror
+    transform:
+      translation: [0.75, 0.5, -0.95]
+      rotation: [0, -0.35, 0]
+      scale: [0.55, 0.5, 0.02]
+    mesh:
+      shape: box
+      color: [0.95, 0.95, 0.95]
+      material: materials/debug/mirror.material.yaml
+  - id: grille
+    transform:
+      translation: [-0.5, 0.45, 0]
+      scale: [0.45, 0.45, 0.01]
+    mesh:
+      shape: box
+      material: materials/props/grille.material.yaml
+  - id: ball
+    transform:
+      translation: [-0.4, 0.22, -0.55]
+      scale: [0.22, 0.22, 0.22]
+    mesh:
+      shape: sphere
+      color: [0.75, 0.3, 0.25]
+  - id: tuft
+    transform:
+      translation: [0.6, 0, 0]
+      scale: [2.6, 2.6, 2.6]
+    mesh:
+      model: models/characters/hair-cards.glb
+  - id: camera
+    camera:
+      fov: 40
+      near: 0.01
+      active: true
+      orbit:
+        target: stage
+        distance: 2.9
+        yaw: 0.25
+        pitch: 0.28
+        minDistance: 0.3

@@ -15,11 +15,13 @@
 #include <jettison/core/File.h>
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/render/FrameData.h>
+#include <jettison/render/Texture.h>
 
 #include "DeviceFixture.h"
 #include "vulkan/Model.h"
 #include "vulkan/RayScene.h"
 #include "vulkan/SceneDraws.h"
+#include "vulkan/TextureUpload.h"
 
 using namespace Jettison;
 using namespace Jettison::Render;
@@ -57,7 +59,8 @@ std::unique_ptr<Model> Square(DeviceContext &context, bool half)
 		vertex.normal = {0.0f, 0.0f, -1.0f};
 		levels[0].vertices.push_back(vertex);
 	}
-	levels[0].texCoords.resize(kSquare.size());
+	for (const glm::vec3 &position : kSquare)
+		levels[0].texCoords.push_back((glm::vec2{position} + 1.0f) / 2.0f);
 	levels[0].indices = {0, 1, 2};
 	if (!half)
 		levels[0].indices.insert(levels[0].indices.end(), {0, 2, 3});
@@ -96,21 +99,57 @@ VkDescriptorSetLayout MakeSetLayout(VkDevice device, std::span<const VkDescripto
 }
 
 
-// Records the frame's builds and traces the rays against what they made.
+// The draws that have a record, each the same.
+constexpr std::size_t kRecords = 128;
+
+// A material's block (material_block.glsl): its slots' textures all the table's first, each read by the
+// first set, and then its parameters, the base colour's first and alphaTest's nineteenth.
+constexpr std::size_t kParameters = 15;
+constexpr std::size_t kCutoff = kParameters + 18;
+
+
+// An alpha of one over the half of the image x is least in, and none over the rest.
+TextureData HalfCutOut()
+{
+	constexpr std::uint32_t kSize = 16;
+	TextureData data;
+	data.format = TextureFormat::Rgba8Unorm;
+	data.width = kSize;
+	data.height = kSize;
+	for (std::uint32_t texel = 0; texel < kSize * kSize; ++texel)
+		for (const int channel : {255, 255, 255, texel % kSize < kSize / 2 ? 255 : 0})
+			data.bytes.push_back(static_cast<std::byte>(channel));
+	data.levels.push_back({kSize, kSize, 0, data.bytes.size()});
+	return data;
+}
+
+
+// Records the frame's builds and traces the rays against what they made; what is cut out by the half of
+// its texture, at the cutoff and gain given, its draws' record this one.
 std::vector<Found> Trace(
-    const TestDevice &device, const AccelerationStructures &structures, const std::vector<Ray> &rays)
+    const TestDevice &device, const AccelerationStructures &structures, const std::vector<Ray> &rays,
+    const GpuRayInstance &record = {}, glm::vec2 alphaTest = {0.5f, 0.0f})
 {
 	DeviceContext &context = *device.context;
 	const VkDevice vkDevice = context.GetLogicalDevice();
-	constexpr std::array kSceneTypes{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR};
+	constexpr std::array kFrameTypes{
+	    VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+	    VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
+	constexpr std::array kSceneTypes{
+	    VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+	    VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
+	constexpr std::array kTextureTypes{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_SAMPLER};
 	constexpr std::array kRayTypes{
 	    VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
 
-	// The program's sets: the frame's, which it reads nothing of, the rays and the scene.
-	const Owned<VkDescriptorSetLayout> emptyLayout{vkDevice, MakeSetLayout(vkDevice, {})};
+	// The program's sets: the frame's, of which it reads the constants and the materials, the rays, the
+	// scene and the textures.
+	const Owned<VkDescriptorSetLayout> frameLayout{vkDevice, MakeSetLayout(vkDevice, kFrameTypes)};
 	const Owned<VkDescriptorSetLayout> rayLayout{vkDevice, MakeSetLayout(vkDevice, kRayTypes)};
 	const Owned<VkDescriptorSetLayout> sceneLayout{vkDevice, MakeSetLayout(vkDevice, kSceneTypes)};
-	const std::array<VkDescriptorSetLayout, 3> layouts{emptyLayout, rayLayout, sceneLayout};
+	const Owned<VkDescriptorSetLayout> textureLayout{vkDevice, MakeSetLayout(vkDevice, kTextureTypes)};
+	const std::array<VkDescriptorSetLayout, 4> layouts{
+	    frameLayout, rayLayout, sceneLayout, textureLayout};
 	VkPipelineLayoutCreateInfo layoutInfo{};
 	layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 	layoutInfo.setLayoutCount = static_cast<std::uint32_t>(layouts.size());
@@ -134,8 +173,12 @@ std::vector<Found> Trace(
 	    VK_SUCCESS);
 	const Owned<VkPipeline> pipeline{vkDevice, madePipeline};
 
-	constexpr std::array<VkDescriptorPoolSize, 2> kSizes{
-	    {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2}, {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1}}};
+	constexpr std::array<VkDescriptorPoolSize, 5> kSizes{
+	    {{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 7},
+	     {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1},
+	     {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
+	     {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1},
+	     {VK_DESCRIPTOR_TYPE_SAMPLER, 1}}};
 	VkDescriptorPoolCreateInfo poolInfo{};
 	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
 	poolInfo.maxSets = static_cast<std::uint32_t>(layouts.size());
@@ -149,7 +192,7 @@ std::vector<Found> Trace(
 	setInfo.descriptorPool = pool;
 	setInfo.descriptorSetCount = static_cast<std::uint32_t>(layouts.size());
 	setInfo.pSetLayouts = layouts.data();
-	std::array<VkDescriptorSet, 3> sets{};
+	std::array<VkDescriptorSet, 4> sets{};
 	REQUIRE(vkAllocateDescriptorSets(vkDevice, &setInfo, sets.data()) == VK_SUCCESS);
 
 	const Buffer asked = context.CreateDeviceBuffer(
@@ -165,7 +208,42 @@ std::vector<Found> Trace(
 	structure.pAccelerationStructures = &top;
 	const VkDescriptorBufferInfo askedInfo{asked.handle, 0, asked.size};
 	const VkDescriptorBufferInfo foundInfo{found.handle, 0, found.size};
-	std::array<VkWriteDescriptorSet, 3> writes{};
+	FrameUBO constants;
+	constants.environment.y = 1.0e-6f;
+	std::vector<glm::vec4> material(kCutoff + 1, glm::vec4{0.0f});
+	material[kParameters] = glm::vec4{1.0f};
+	material[kCutoff] = {alphaTest, 0.0f, 0.0f};
+	const std::vector<GpuRayInstance> records(kRecords, record);
+	const GpuRayGeometry geometry{.triangles = 2};
+	const auto storage = [&](const void *pData, VkDeviceSize bytes, VkBufferUsageFlags usage)
+	{ return context.CreateDeviceBuffer(pData, bytes, usage, "ray-test-scene"); };
+	const Buffer frameBuffer =
+	    storage(&constants, sizeof(constants), VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT);
+	const Buffer materialBuffer = storage(
+	    material.data(), material.size() * sizeof(glm::vec4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+	const Buffer recordBuffer = storage(
+	    records.data(), records.size() * sizeof(GpuRayInstance), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+	const Buffer geometryBuffer =
+	    storage(&geometry, sizeof(geometry), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+	Image image;
+	Owned<VkImageView> view;
+	UploadTexture(context, HalfCutOut(), "half-cut-out", image, view);
+	VkSamplerCreateInfo samplerInfo{};
+	samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+	samplerInfo.magFilter = VK_FILTER_LINEAR;
+	samplerInfo.minFilter = VK_FILTER_LINEAR;
+	samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	VkSampler madeSampler = VK_NULL_HANDLE;
+	REQUIRE(vkCreateSampler(vkDevice, &samplerInfo, nullptr, &madeSampler) == VK_SUCCESS);
+	const Owned<VkSampler> sampler{vkDevice, madeSampler};
+	const VkDescriptorBufferInfo frameInfo{frameBuffer.handle, 0, VK_WHOLE_SIZE};
+	const VkDescriptorBufferInfo materialInfo{materialBuffer.handle, 0, VK_WHOLE_SIZE};
+	const VkDescriptorBufferInfo recordInfo{recordBuffer.handle, 0, VK_WHOLE_SIZE};
+	const VkDescriptorBufferInfo geometryInfo{geometryBuffer.handle, 0, VK_WHOLE_SIZE};
+	const VkDescriptorImageInfo imageInfo{
+	    VK_NULL_HANDLE, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	const VkDescriptorImageInfo samplerDescriptor{sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+	std::array<VkWriteDescriptorSet, 9> writes{};
 	for (VkWriteDescriptorSet &write : writes)
 	{
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -179,6 +257,25 @@ std::vector<Found> Trace(
 	writes[2].dstSet = sets[2];
 	writes[2].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
 	writes[2].pNext = &structure;
+	writes[3].dstSet = sets[0];
+	writes[3].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+	writes[3].pBufferInfo = &frameInfo;
+	writes[4].dstSet = sets[0];
+	writes[4].dstBinding = 3;
+	writes[4].pBufferInfo = &materialInfo;
+	writes[5].dstSet = sets[2];
+	writes[5].dstBinding = 1;
+	writes[5].pBufferInfo = &recordInfo;
+	writes[6].dstSet = sets[2];
+	writes[6].dstBinding = 2;
+	writes[6].pBufferInfo = &geometryInfo;
+	writes[7].dstSet = sets[3];
+	writes[7].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+	writes[7].pImageInfo = &imageInfo;
+	writes[8].dstSet = sets[3];
+	writes[8].dstBinding = 1;
+	writes[8].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+	writes[8].pImageInfo = &samplerDescriptor;
 	vkUpdateDescriptorSets(
 	    vkDevice, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
 
@@ -356,6 +453,83 @@ TEST_CASE(
 	CHECK(Hits(found[0], kDraw, kBack - 1.0f));
 	ReleaseModel(*whole);
 	ReleaseModel(*half);
+}
+
+
+TEST_CASE("Ray query: a ray goes through the hole in what is cut out and stops where it is not")
+{
+	const TestDevice device;
+	if (!device.context || !device.context->Paths().rayTracing.enabled)
+	{
+		MESSAGE("no Vulkan device that traces rays, not run: " << device.why);
+		return;
+	}
+	DeviceContext &context = *device.context;
+	const std::unique_ptr<Model> square = Square(context, false);
+	Jobs::WorkerPool workers{2};
+	AccelerationStructures structures{device.context, kFramesInFlight};
+	GpuRayInstance record{
+	    .vertices = square->m_vertexAddress,
+	    .indices = context.GetBufferAddress(square->m_indexBuffer),
+	    .streams = square->m_streamAddress};
+
+	// The same model twice, cut out and whole: a structure each. The cut-out's alpha is there where x
+	// is below its middle, on either side of an edge a fiftieth of its breadth away.
+	const std::array<StructureSource, 2> sources{
+	    {{square.get(), 0, {0}, {true}}, {square.get(), 0, {0}}}};
+	constexpr glm::vec2 kThere{-0.04f, 0.3f};
+	constexpr glm::vec2 kHole{0.04f, 0.3f};
+	constexpr std::uint32_t kCut = 3;
+	constexpr std::uint32_t kWholeDraw = 4;
+	std::array<TracedInstance, 2> instances{At(0, kCut, 0.0f), At(1, kWholeDraw, 10.0f)};
+	instances[0].bothFaces = true;
+	structures.BeginFrame(0);
+	structures.Plan(0, sources, instances, kPlenty, workers);
+	const std::vector<Ray> rays{
+	    Along(0.0f, kThere, -kBack), Along(0.0f, kThere, kBack), Along(0.0f, kHole, -kBack),
+	    Along(0.0f, kHole, kBack), Along(10.0f, kHole, -kBack)};
+	std::vector<Found> found = Trace(device, structures, rays, record);
+	CHECK(Hits(found[0], kCut, kBack));
+	CHECK(Hits(found[1], kCut, kBack));
+	CHECK(Misses(found[2]));
+	CHECK(Misses(found[3]));
+	CHECK(Hits(found[4], kWholeDraw, kBack));
+
+	// A cutoff no alpha reaches cuts out all of it; and soft coverage stops a ray at a fifth.
+	CHECK(Misses(Trace(device, structures, rays, record, {1.01f, 0.0f})[0]));
+	CHECK(Hits(Trace(device, structures, rays, record, {0.5f, 0.25f})[0], kCut, kBack));
+	CHECK(Misses(Trace(device, structures, rays, record, {0.5f, 0.15f})[0]));
+
+	// Deformed, it is cut out where its vertices are now.
+	const Buffer moved = Deformed(context, 1.0f);
+	TracedInstance deformed = At(0, kCut, 0.0f);
+	deformed.key = 1;
+	deformed.vertices = context.GetBufferAddress(moved);
+	deformed.vertexCount = static_cast<std::uint32_t>(kSquare.size());
+	record.deformed = deformed.vertices;
+	structures.BeginFrame(1);
+	structures.Plan(1, sources, {&deformed, 1}, kPlenty, workers);
+	found = Trace(device, structures, rays, record);
+	CHECK(Hits(found[0], kCut, kBack + 1.0f));
+	CHECK(Misses(found[2]));
+	record.deformed = 0;
+
+	// Holes behind one another: a ray goes through as many as rays.glsl's kMostCutOutsCrossed and is
+	// stopped by the next.
+	constexpr std::uint32_t kMostCrossed = 64;
+	std::vector<TracedInstance> holes;
+	for (std::uint32_t hole = 0; hole <= kMostCrossed; ++hole)
+	{
+		holes.push_back(At(0, hole, 0.0f));
+		holes.back().transform[3].z = 0.01f * static_cast<float>(hole);
+	}
+	structures.BeginFrame(2);
+	structures.Plan(0, sources, std::span{holes}.first(kMostCrossed), kPlenty, workers);
+	CHECK(Misses(Trace(device, structures, rays, record)[2]));
+	structures.BeginFrame(3);
+	structures.Plan(1, sources, holes, kPlenty, workers);
+	CHECK_FALSE(Misses(Trace(device, structures, rays, record)[2]));
+	ReleaseModel(*square);
 }
 
 

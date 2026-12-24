@@ -30,6 +30,10 @@ struct StructureSource
 	const Model *model{nullptr};
 	std::uint32_t lod{0};
 	std::vector<std::uint32_t> places;
+
+	// By place, whether it is cut out: a ray that meets it asks its texture (rays.glsl), where the
+	// device takes the rest itself.
+	std::vector<bool> cutOut{};
 };
 
 // An instance of a source in the top-level structure.
@@ -159,6 +163,7 @@ class AccelerationStructures
 		std::uint64_t serial{0};
 		std::uint32_t lod{0};
 		std::vector<std::uint32_t> places;
+		std::vector<bool> cutOut;
 
 		friend auto operator<=>(const SourceKey &, const SourceKey &) = default;
 	};

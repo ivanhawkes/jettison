@@ -63,49 +63,6 @@ const uint kHitTriplanarParameter = 3u;
 // texture seen edge on would be one colour.
 const float kLeastHitFacing = 0.1;
 
-// The least twice a triangle's area is, in square metres, so a sliver's texture has a level.
-const float kLeastHitArea = 1.0e-12;
-
-// What a hit's textures are read by: its triangle, and twice that triangle's area; and the breadth of what
-// the pixel sees there, in metres.
-struct HitPoint
-{
-	RayInstance instance;
-	RayHit hit;
-	uvec3 vertices;
-	uint material;
-	float area;
-	float breadth;
-};
-
-// A texture at a place, at the level whose texels are as broad as the breadth given in its coordinates: a
-// ray has no neighbours to take derivatives with (Akenine-Moller et al., "Texture Level of Detail
-// Strategies for Real-Time Ray Tracing", Ray Tracing Gems, 2019).
-vec4 HitTexel(uint word, vec2 uv, float breadth)
-{
-	uint index = word & kMaterialIndexMask;
-	vec2 texels =
-	    vec2(textureSize(sampler2D(materialTextures[nonuniformEXT(index)], materialSampler), 0)) * breadth;
-	float level = 0.5 * log2(max(texels.x * texels.y, 1.0));
-	return textureLod(
-	    sampler2D(materialTextures[nonuniformEXT(index)], materialSampler), uv,
-	    max(level, MaterialWordMinLod(word)));
-}
-
-vec4 HitTexture(HitPoint point, uint slot)
-{
-	uint word = MaterialTextureWordOf(point.material, slot);
-	uint set = MaterialSlotSetOf(point.material, slot);
-	if (set == kMaterialNoSet)
-		return HitTexel(word, vec2(0.0), 0.0);
-	vec2 first = FetchTexCoord(point.instance.streams, set, point.vertices.x);
-	vec2 along = FetchTexCoord(point.instance.streams, set, point.vertices.y) - first;
-	vec2 across = FetchTexCoord(point.instance.streams, set, point.vertices.z) - first;
-	vec2 uv = first + along * point.hit.barycentrics.x + across * point.hit.barycentrics.y;
-	float perMetre = sqrt(abs(along.x * across.y - along.y * across.x) / point.area);
-	return HitTexel(word, uv, perMetre * point.breadth);
-}
-
 // As mesh.frag's SampleTriplanar.
 vec4 HitTriplanar(HitPoint point, uint slot, vec3 position, vec3 weights, float breadth)
 {

@@ -2,7 +2,7 @@
 // shades a surface through ShadeSurfaceSunlit, which adds the sun, the local lights of the cluster the
 // fragment falls in and the environment, all through brdf.glsl. The sun is shadowed through its
 // cascades (shadows.glsl), or, in the programs' RAY_QUERY variants (Render::DevicePaths::rayShadows), by
-// a ray (ray_scene.glsl), as the local lights that cast are, which nothing shadows otherwise.
+// a ray (rays.glsl), as the local lights that cast are, which nothing shadows otherwise.
 //
 // Fragment stages only, since it finds the cluster from gl_FragCoord. Needs frame.glsl.
 
@@ -15,7 +15,7 @@
 #include "post.glsl"
 #include "shadows.glsl"
 #ifdef RAY_QUERY
-#include "ray_scene.glsl"
+#include "rays.glsl"
 #endif
 
 // Each cluster's lights, as cluster_lights.comp wrote them: x the offset of its first entry in the

@@ -2,13 +2,15 @@
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_ray_query : require
+#define HITS_ALONE
+#define MATERIAL_TEXTURE_SET 3
 
 // The render suite's probe of the acceleration structures (RayQueryTests.cpp): each invocation traces
 // the ray of its own index through rays.glsl and writes what it hit.
 
 #include "frame.glsl"
-#include "vertex_streams.glsl"
 #include "rays.glsl"
 
 layout(local_size_x = 1) in;

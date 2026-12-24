@@ -3,14 +3,16 @@
 #ifdef RAY_QUERY
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_ray_query : require
+#define HITS_ALONE
+#define MATERIAL_TEXTURE_SET 3
 #endif
 
 #include "frame.glsl"
 #include "post.glsl"
 #include "prepass_targets.glsl"
 #ifdef RAY_QUERY
-#include "vertex_streams.glsl"
 #include "rays.glsl"
 #endif
 

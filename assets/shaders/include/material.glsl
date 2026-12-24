@@ -4,14 +4,23 @@
 // Every draw has one material, its offset a push constant, so a slot's index is the same across the
 // draw and needs no nonuniformEXT.
 
+// A program that reads hits' materials alone (HITS_ALONE, material_block.glsl) has the table and no draw's
+// lookups, and names the set the table is in (MATERIAL_TEXTURE_SET) where its own second is another's.
+
+#ifndef JETTISON_MATERIAL_GLSL
+#define JETTISON_MATERIAL_GLSL
+
 #extension GL_ARB_sparse_texture_clamp : require
 
 #include "material_block.glsl"
 
 // The texture table: every material texture, at the index its resource took when it finished, and
 // the one sampler they are read with. Elements no texture holds are unbound.
-layout(set = 1, binding = 0) uniform texture2D materialTextures[];
-layout(set = 1, binding = 1) uniform sampler materialSampler;
+#ifndef MATERIAL_TEXTURE_SET
+#define MATERIAL_TEXTURE_SET 1
+#endif
+layout(set = MATERIAL_TEXTURE_SET, binding = 0) uniform texture2D materialTextures[];
+layout(set = MATERIAL_TEXTURE_SET, binding = 1) uniform sampler materialSampler;
 
 // The texture table's element of the flat normal an empty normal-map slot holds (Geometry::TextureFallback::
 // FlatNormal, the third of the fallbacks that fill the table's first elements): a program skips a
@@ -27,6 +36,7 @@ const uint kWhiteTexture = 0u;
 // mask or colour map (wrinkles.glsl).
 const uint kBlackTexture = 1u;
 
+#ifndef HITS_ALONE
 // A texture whose finer levels are fading in is sampled no finer than its slot's level
 // (MaterialTextureMinLod), the sampler's own level clamped to it (the MinLod operand, the device's
 // shaderResourceMinLod), so the filtering is the device's own, anisotropy and all. Every other draws
@@ -61,4 +71,7 @@ float MaterialMaskedCoverage(vec4 texel, vec4 vertexColor)
 	    texel, MaterialParameter(kAlphaTestBaseColor), vertexColor,
 	    MaterialParameter(kAlphaTestCutoff).xy);
 }
+#endif
+#endif
+
 #endif

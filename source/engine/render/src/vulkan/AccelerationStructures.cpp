@@ -148,7 +148,7 @@ void AccelerationStructures::BeginFrame(std::uint64_t frameNumber)
 
 AccelerationStructures::SourceKey AccelerationStructures::KeyOf(const StructureSource &source)
 {
-	return {source.model->m_serial, source.lod, source.places};
+	return {source.model->m_serial, source.lod, source.places, source.cutOut};
 }
 
 
@@ -159,14 +159,15 @@ AccelerationStructures::Geometries AccelerationStructures::Describe(
 	const Model &model = *source.model;
 	const VkDeviceAddress indices = m_pDeviceContext->GetBufferAddress(model.m_indexBuffer);
 	Geometries described;
-	for (const std::uint32_t place : source.places)
+	for (std::size_t index = 0; index < source.places.size(); ++index)
 	{
 		const ModelPrimitive &primitive =
-		    model.m_primitives.at(model.m_lods.at(source.lod).firstPrimitive + place);
+		    model.m_primitives.at(model.m_lods.at(source.lod).firstPrimitive + source.places[index]);
 		VkAccelerationStructureGeometryKHR geometry{};
 		geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
 		geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-		geometry.flags = VK_GEOMETRY_OPAQUE_BIT_KHR;
+		const bool cutOut = index < source.cutOut.size() && source.cutOut[index];
+		geometry.flags = cutOut ? 0 : VK_GEOMETRY_OPAQUE_BIT_KHR;
 		VkAccelerationStructureGeometryTrianglesDataKHR &triangles = geometry.geometry.triangles;
 		triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
 

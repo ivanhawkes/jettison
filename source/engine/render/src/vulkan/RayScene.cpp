@@ -229,11 +229,11 @@ RayScene::Surface RayScene::MakeSurface(const Model &model, const MaterialBindin
 		doubleSided += material.doubleSided ? 1 : 0;
 
 		// An alpha-tested material's own shadow program is what marks it (MaterialBinding).
-		surface.cutOut = surface.cutOut || VkPipeline{material.shadowPipeline} != VK_NULL_HANDLE;
+		surface.cutOut.push_back(VkPipeline{material.shadowPipeline} != VK_NULL_HANDLE);
 	}
 	surface.bothFaces = doubleSided != 0;
-	surface.whole =
-	    surface.whole && !surface.cutOut && (doubleSided == 0 || doubleSided == surface.places.size());
+	surface.whole = surface.whole && std::ranges::find(surface.cutOut, true) == surface.cutOut.end() &&
+	                (doubleSided == 0 || doubleSided == surface.places.size());
 	return surface;
 }
 
@@ -286,13 +286,6 @@ void RayScene::Gather(
 }
 
 
-const Model *RayScene::CutOut() const
-{
-	const auto found = std::ranges::find(m_surfaces, true, &Surface::cutOut);
-	return found != m_surfaces.end() ? found->model : nullptr;
-}
-
-
 float RayScene::Stray(
     std::uint32_t draw, std::optional<std::uint32_t> drawnLod, std::optional<std::uint32_t> posedLod,
     float largestScale) const
@@ -306,10 +299,11 @@ float RayScene::Stray(
 
 StructureBytes RayScene::Measure(const Surface &surface, std::uint32_t lod, bool deformed)
 {
-	const auto [found, added] =
-	    m_measured.try_emplace({surface.model->m_serial, lod, deformed, surface.places});
+	const auto [found, added] = m_measured.try_emplace(
+	    {surface.model->m_serial, lod, deformed, surface.places, surface.cutOut});
 	if (added)
-		found->second = m_structures.Measure({surface.model, lod, surface.places}, deformed);
+		found->second =
+		    m_structures.Measure({surface.model, lod, surface.places, surface.cutOut}, deformed);
 	return found->second;
 }
 
@@ -459,7 +453,7 @@ void RayScene::Write(
 			return found->second;
 		const Surface &surface = m_surfaces[surfaceIndex];
 		const Model &model = *surface.model;
-		sources.push_back({&model, lod, surface.places});
+		sources.push_back({&model, lod, surface.places, surface.cutOut});
 		traced.push_back(
 		    {.record =
 		         {.vertices = model.m_vertexAddress,
@@ -471,10 +465,13 @@ void RayScene::Write(
 		     .whole = surface.whole,
 		     .bothFaces = surface.bothFaces});
 		for (std::size_t place = 0; place < surface.places.size(); ++place)
+		{
+			const ModelPrimitive &primitive =
+			    model.m_primitives.at(model.m_lods.at(lod).firstPrimitive + surface.places[place]);
 			geometries.push_back(
-			    {model.m_primitives.at(model.m_lods.at(lod).firstPrimitive + surface.places[place])
-			         .firstIndex,
-			     surface.materials[place]});
+			    {static_cast<std::uint32_t>(primitive.firstIndex), surface.materials[place],
+			     static_cast<std::uint32_t>(primitive.indexCount / kTriangleVertices)});
+		}
 		return found->second;
 	};
 	std::vector<PlannedInstance> planned(std::max<std::size_t>(draws.size(), 1));

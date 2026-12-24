@@ -294,6 +294,16 @@ def hair(u, v):
     return (0.42 * shade, 0.27 * shade, 0.15 * shade, alpha)
 png('hair-cards-color.png', painted(HAIR, HAIR, hair))
 
+# A grille's base colour (materials/props/grille.material.yaml), into
+# source/test/content/textures/props/grille: a plate with square holes through it, the alpha falling to none
+# across a texel at a hole's edge, as the strands' does.
+GRILLE_HOLES = 6
+def grille(u, v):
+    # How far inside a hole's edge, in shares of the image.
+    inside = min(0.34 - abs(math.fmod(at * GRILLE_HOLES, 1) - 0.5) for at in (u, v)) / GRILLE_HOLES
+    return (0.62, 0.64, 0.68, 1 - smooth(-0.5 / HAIR, 0.5 / HAIR, inside))
+png('grille-color.png', painted(HAIR, HAIR, grille))
+
 # A roughness that rises evenly across the image (materials/debug/mirror-ramp.material.yaml), as glTF packs
 # it: no occlusion, the roughness in green, all metal. Into source/test/content/textures/debug/roughness-ramp.
 png('roughness-ramp-orm.png', [[(255, x, 255) for x in range(SIZE)] for _ in range(4)])

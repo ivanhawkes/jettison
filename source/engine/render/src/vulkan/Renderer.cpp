@@ -475,7 +475,7 @@ void Renderer::CreateLayouts()
 	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
 	    {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
-	    {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, m_drawStages, nullptr},
+	    {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
@@ -516,9 +516,9 @@ void Renderer::CreateLayouts()
 	// (MaterialCache), and the sampler they are read with. Elements are written as textures finish,
 	// with the set bound and a frame in flight reading others, and those no texture holds are unbound.
 	const std::array<VkDescriptorSetLayoutBinding, 2> textureBindings{{
-	    {0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, DeviceContext::kTextureTableSize,
-	     VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-	    {1, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+	    {0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, DeviceContext::kTextureTableSize, kFragmentCompute,
+	     nullptr},
+	    {1, VK_DESCRIPTOR_TYPE_SAMPLER, 1, kFragmentCompute, nullptr},
 	}};
 	const std::array<VkDescriptorBindingFlags, 2> textureFlags{
 	    VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
@@ -1608,14 +1608,17 @@ void Renderer::WritePostSets()
 void Renderer::CreatePipelines()
 {
 	// The mesh and the post layouts with the rays' set after their two, which stay bound across a
-	// change between them.
+	// change between them, and the texture table, which rays read what is cut out by, last where it is
+	// not the second.
 	const auto withRays =
 	    [this](VkDescriptorSetLayout second, const VkPushConstantRange &range, const char *name)
 	{
-		const std::array<VkDescriptorSetLayout, 3> sets{m_frameSetLayout, second, m_pRays->SetLayout()};
+		const std::array<VkDescriptorSetLayout, 4> sets{
+		    m_frameSetLayout, second, m_pRays->SetLayout(), m_textureSetLayout};
 		VkPipelineLayoutCreateInfo info{};
 		info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-		info.setLayoutCount = static_cast<uint32_t>(sets.size());
+		info.setLayoutCount =
+		    static_cast<uint32_t>(second == m_textureSetLayout ? sets.size() - 1 : sets.size());
 		info.pSetLayouts = sets.data();
 		info.pushConstantRangeCount = 1;
 		info.pPushConstantRanges = &range;
@@ -3540,14 +3543,9 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws)
 	if (m_pRays && (viewed || shadows || occlusion))
 		m_pRays->Gather(draws, m_drawMaterials);
 
-	// Every ray is opaque until its structure can be cut out (docs/characters.md, J59c), and hair's
-	// cards traced whole would shadow a head as slabs, so the frame's cascades draw them as they did,
-	// and the local lights, which have none, shine unshadowed; and ambient occlusion is of the
-	// prepass's depth, which the cards are cut out of.
-	const Model *pCutOut = shadows || occlusion ? m_pRays->CutOut() : nullptr;
-	m_frameRayShadows = shadows && pCutOut == nullptr && m_debugView != DebugView::ShadowCascades;
+	m_frameRayShadows = shadows && m_debugView != DebugView::ShadowCascades;
 	m_frameRayReflections = m_frameRayShadows && reflections;
-	m_frameRayOcclusion = occlusion && pCutOut == nullptr;
+	m_frameRayOcclusion = occlusion;
 	m_frameRays = m_pRays && (viewed || m_frameRayShadows || m_frameRayOcclusion);
 	if (m_frameRayShadows)
 		m_frameShadows = false;
@@ -3555,10 +3553,6 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws)
 	m_frameStats.rayLights = m_frameRayShadows && m_frameLightsCast;
 	m_frameStats.rayOcclusion = m_frameRayOcclusion;
 	m_frameStats.rayReflections = m_frameRayReflections;
-	const std::string cutOut =
-	    pCutOut == nullptr
-	        ? std::string{}
-	        : std::format("as rays do not cut out the alpha-tested model {}", pCutOut->Name());
 	const auto report = [](std::string &last, const char *what, std::string how)
 	{
 		if (how == last)
@@ -3571,7 +3565,6 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws)
 		    m_sunShadowsBy, "sun's shadows",
 		    m_frameRayShadows             ? "by rays"
 		    : !m_paths.rayShadows.enabled ? "by the cascades: " + m_paths.rayShadows.why
-		    : pCutOut != nullptr          ? "by the cascades, " + cutOut
 		                                  : "by the cascades, which their debug view shows");
 	if (m_frameLightsCast)
 		report(
@@ -3579,21 +3572,17 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws)
 		    m_frameRayShadows ? "by rays"
 		    : !m_paths.rayShadows.enabled
 		        ? "none, though lights ask for them: " + m_paths.rayShadows.why
-		    : pCutOut != nullptr ? "none, " + cutOut
-		                         : "none, in the cascades' debug view");
+		        : "none, in the cascades' debug view");
 	if (m_rayReflections)
 		report(
 		    m_reflectionsBy, "reflections",
 		    m_frameRayReflections ? "by rays"
 		    : !reflections        ? "of the environment: " + m_paths.rayReflections.why
-		    : pCutOut != nullptr  ? "of the environment, " + cutOut
 		                          : "of the environment, in the cascades' debug view");
 	if (m_rayOcclusion && m_ambientOcclusion)
 		report(
 		    m_occlusionBy, "ambient occlusion",
-		    m_frameRayOcclusion ? "by rays"
-		    : !occlusion        ? "by the screen's depth: " + m_paths.rayOcclusion.why
-		                        : "by the screen's depth, " + cutOut);
+		    m_frameRayOcclusion ? "by rays" : "by the screen's depth: " + m_paths.rayOcclusion.why);
 }
 
 
@@ -5164,11 +5153,11 @@ void Renderer::RecordFullscreen(
 	vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.pipeline);
 	const VkPipelineLayout layout = pass.rays ? m_rayPostLayout : m_postLayout;
-	const std::array<VkDescriptorSet, 3> sets{
+	const std::array<VkDescriptorSet, 4> sets{
 	    frame.frameSet, m_postSets[m_currentFrame][pass.set],
-	    pass.rays ? m_pRays->Set(m_currentFrame) : VK_NULL_HANDLE};
+	    pass.rays ? m_pRays->Set(m_currentFrame) : VK_NULL_HANDLE, m_pMaterials->GetTextureSet()};
 	vkCmdBindDescriptorSets(
-	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, pass.rays ? 3 : 2, sets.data(), 0,
+	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, pass.rays ? 4 : 2, sets.data(), 0,
 	    nullptr);
 	const PostPushConstants push{pass.first, pass.second};
 	vkCmdPushConstants(commandBuffer, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);

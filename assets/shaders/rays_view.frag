@@ -4,25 +4,15 @@
 #extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_ray_query : require
+#define HITS_ALONE
 
 // The debug view of what rays are traced against (Render::DebugView::Rays): the nearest surface along
 // each pixel's ray, its material's base colour lit from the camera by its normal, all of it fetched
 // through the hit and none from the raster.
 
 #include "frame.glsl"
-#include "vertex_streams.glsl"
 #include "rays.glsl"
 #include "view.glsl"
-
-// The hit's material, as material_block.glsl reads a draw's.
-struct HitMaterial
-{
-	uint materialOffset;
-};
-HitMaterial draw;
-
-#include "alpha_test.glsl"
-#include "material.glsl"
 
 layout(location = 0) in vec2 fragUv;
 layout(location = 0) out vec4 outColor;
@@ -49,19 +39,19 @@ void main()
 	}
 	RayInstance instance = rayInstances[hit.draw];
 	uvec3 vertices = HitVertices(instance, hit);
-	draw.materialOffset = rayGeometries[instance.firstGeometry + hit.geometry].materialOffset;
+	uint material = rayGeometries[instance.firstGeometry + hit.geometry].materialOffset;
 
 	// As mesh.frag has it: the default program's place for the base colour, which a hit of another
 	// program's material is taken to have too.
-	vec4 base = MaterialParameter(kAlphaTestBaseColor);
-	uint set = MaterialSlotSet(kAlphaTestBaseColorTexture);
+	vec4 base = MaterialParameterOf(material, kAlphaTestBaseColor);
+	uint set = MaterialSlotSetOf(material, kAlphaTestBaseColorTexture);
 	vec2 uv = set == kMaterialNoSet ? vec2(0.0) : HitTexCoord(instance, hit, vertices, set);
+	uint word = MaterialTextureWordOf(material, kAlphaTestBaseColorTexture);
 	base *= textureLod(
 	    sampler2D(
-	        materialTextures[nonuniformEXT(MaterialTextureIndex(kAlphaTestBaseColorTexture))],
-	        materialSampler),
+	        materialTextures[nonuniformEXT(word & kMaterialIndexMask)], materialSampler),
 	    uv, 0.0);
-	uint colorSet = MaterialSets().y;
+	uint colorSet = MaterialSetsOf(material).y;
 	if (colorSet != 0u)
 		base *= HitColor(instance, hit, vertices, colorSet - 1u);
 	float facing = abs(dot(HitNormal(instance, hit, vertices), normalize(direction)));

@@ -1,0 +1,14 @@
+# A perforated plate, its holes its base colour's alpha (scripts/make-sample-textures.py), seen and lit from
+# both sides (docs/rendering.md, "Rays through cut-outs").
+version: 1
+program: mesh
+parameters:
+  - name: alphaTest
+    value: [0.5, 0, 0, 0]
+  - name: doubleSided
+    value: [1, 0, 0, 0]
+  - name: metallicRoughness
+    value: [0, 0.5, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/props/grille/grille-color.png

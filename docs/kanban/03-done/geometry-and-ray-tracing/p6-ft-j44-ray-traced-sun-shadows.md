@@ -21,7 +21,7 @@ One ray towards the sun in the lit programs' ray-query variant; the cascades the
 
 **Needs:** J42
 
-**Touches:** [J59c](../../01-to-do/characters/p6-ft-j59c-alpha-tested-geometry-for-ray-queries.md), which takes the
+**Touches:** [J59c](../../02-in-progress/characters/p6-ft-j59c-alpha-tested-geometry-for-ray-queries.md), which takes the
 fallback for alpha-tested models away.
 
 **Design:** [dense geometry and ray tracing](../../../dense-geometry-and-ray-tracing.md#stages),

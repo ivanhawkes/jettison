@@ -6,7 +6,11 @@
 //
 // Every draw has one material, its offset a push constant, so what the block holds is the same
 // across the draw. What a ray hits has another's, by its own offset (rays.glsl's RayGeometry), so each
-// read comes twice, the one named Of taking the offset.
+// read comes twice, the one named Of taking the offset. A program that reads hits' alone, with no draw of its
+// own, defines HITS_ALONE and has only those.
+
+#ifndef JETTISON_MATERIAL_BLOCK_GLSL
+#define JETTISON_MATERIAL_BLOCK_GLSL
 
 layout(std430, set = 0, binding = 3) readonly buffer MaterialBlocks
 {
@@ -34,10 +38,12 @@ vec4 MaterialParameterOf(uint material, uint index)
 	    materialWords[material + kMaterialSlotVectors + kMaterialSetVectors + index]);
 }
 
+#ifndef HITS_ALONE
 vec4 MaterialParameter(uint index)
 {
 	return MaterialParameterOf(draw.materialOffset, index);
 }
+#endif
 
 // A slot's word: its texture's index into the table in the low kMaterialLodShift bits, and above
 // them the level the texture is sampled no finer than, in kMaterialLodStep steps, while its finer
@@ -52,16 +58,19 @@ uint MaterialTextureWordOf(uint material, uint slot)
 	return materialWords[material + slot / 4u][slot % 4u];
 }
 
+#ifndef HITS_ALONE
 uint MaterialTextureWord(uint slot)
 {
 	return MaterialTextureWordOf(draw.materialOffset, slot);
 }
+#endif
 
 float MaterialWordMinLod(uint word)
 {
 	return float(word >> kMaterialLodShift) * kMaterialLodStep;
 }
 
+#ifndef HITS_ALONE
 uint MaterialTextureIndex(uint slot)
 {
 	return MaterialTextureWord(slot) & kMaterialIndexMask;
@@ -71,6 +80,7 @@ float MaterialTextureMinLod(uint slot)
 {
 	return MaterialWordMinLod(MaterialTextureWord(slot));
 }
+#endif
 
 // Geometry::MaterialSets: x, the sets the vertex stage fetches, a bit a set; y, one more than the colour
 // set the program multiplies by, 0 for white; z, one more than the colour set that holds the skin's
@@ -80,10 +90,12 @@ uvec4 MaterialSetsOf(uint material)
 	return materialWords[material + kMaterialSlotVectors + kMaterialSlotSetVectors];
 }
 
+#ifndef HITS_ALONE
 uvec4 MaterialSets()
 {
 	return MaterialSetsOf(draw.materialOffset);
 }
+#endif
 
 // Geometry::ProgramHit (geometry/Material.h).
 const uint kHitPlain = 0u;
@@ -100,7 +112,11 @@ uint MaterialSlotSetOf(uint material, uint slot)
 	return (word >> ((slot % kMaterialSetsPerWord) * kMaterialSetBits)) & kMaterialNoSet;
 }
 
+#ifndef HITS_ALONE
 uint MaterialSlotSet(uint slot)
 {
 	return MaterialSlotSetOf(draw.materialOffset, slot);
 }
+#endif
+
+#endif

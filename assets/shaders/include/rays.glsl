@@ -1,15 +1,38 @@
 // Rays against the scene (docs/rendering.md, "Ray tracing"): descriptor set 2 of a program that traces,
-// which Render's RayScene writes each frame it has the structures built, and what a hit's surface is
-// fetched by. The C++ side is Render::GpuRayInstance and Render::GpuRayGeometry
-// (render/vulkan/RayScene.h). A program that includes this includes frame.glsl and vertex_streams.glsl
-// first and enables GL_EXT_ray_query, GL_EXT_buffer_reference and GL_EXT_buffer_reference_uvec2.
+// which Render's RayScene writes each frame it has the structures built; what a hit's surface is fetched by,
+// and which of what a ray meets is cut out of its way; the nearest hit; and a light's shadow by a ray, which
+// the lit programs' RAY_QUERY variants take, the sun's in place of the cascades (lighting.glsl). The C++ side
+// is Render::GpuRayInstance and Render::GpuRayGeometry (render/vulkan/RayScene.h). A program that includes
+// this includes frame.glsl first, and draw.glsl or defines HITS_ALONE (material_block.glsl), and enables
+// GL_EXT_ray_query, GL_EXT_buffer_reference, GL_EXT_buffer_reference_uvec2 and GL_EXT_nonuniform_qualifier.
 //
 // Kept out of the GLSL that also compiles as C++, which has no rays.
 
 #ifndef JETTISON_RAYS_GLSL
 #define JETTISON_RAYS_GLSL
 
-#include "ray_scene.glsl"
+#include "alpha_test.glsl"
+#include "material.glsl"
+#include "vertex_streams.glsl"
+
+layout(set = 2, binding = 0) uniform accelerationStructureEXT rayScene;
+
+// A ray's end where nothing nearer ends it, past anything the structure holds.
+const float kFarthestRay = 1.0e9;
+
+// Every instance's mask has these bits.
+const uint kEveryInstance = 0xffu;
+
+// The end of a ray towards the sun, past every body.
+const float kNoEnd = 3.0e38;
+
+// The bodies that may stand between a light and what is within the ray-tracing range, which are not in
+// the structure: each one's centre in render space, and its radius in w. Never empty: a radius of 0
+// shadows nothing.
+layout(std430, set = 2, binding = 5) readonly buffer RayBodies
+{
+	vec4 rayBodies[];
+};
 
 // A draw, by its index, which a hit's instance carries. Its flags are 0 for one not in the structure.
 struct RayInstance
@@ -36,11 +59,13 @@ layout(std430, set = 2, binding = 1) readonly buffer RayInstances
 	RayInstance rayInstances[];
 };
 
-// A geometry: its first index in its model's, and its material's block (material_block.glsl).
+// A geometry: its first index in its model's, its material's block (material_block.glsl), and how many
+// triangles it has.
 struct RayGeometry
 {
 	uint firstIndex;
 	uint materialOffset;
+	uint triangles;
 };
 
 layout(std430, set = 2, binding = 2) readonly buffer RayGeometries
@@ -69,29 +94,6 @@ struct RayHit
 	mat4x3 toRender;
 };
 
-// The nearest surface along a ray in render space, false for none: as it is drawn, back faces passed
-// through but for a double-sided draw's, with gl_RayFlagsCullBackFacingTrianglesEXT, or from either side
-// with gl_RayFlagsNoneEXT.
-bool TraceNearest(vec3 origin, vec3 direction, float least, float most, uint faces, out RayHit hit)
-{
-	rayQueryEXT query;
-	rayQueryInitializeEXT(
-	    query, rayScene, gl_RayFlagsOpaqueEXT | faces, kEveryInstance, origin, least, direction, most);
-	while (rayQueryProceedEXT(query))
-	{
-	}
-	if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT)
-		return false;
-	hit.distance = rayQueryGetIntersectionTEXT(query, true);
-	hit.draw = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
-	hit.geometry = uint(rayQueryGetIntersectionGeometryIndexEXT(query, true));
-	hit.triangle = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, true));
-	hit.barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
-	hit.front = rayQueryGetIntersectionFrontFaceEXT(query, true);
-	hit.toRender = rayQueryGetIntersectionObjectToWorldEXT(query, true);
-	return true;
-}
-
 // Render::Vertex in words, which render/Mesh.h asserts the offsets of, where the normal is in it and in
 // a deformed vertex alike, whose position each starts with, and where each has its tangent.
 const uint kRayVertexWords = 26u;
@@ -99,10 +101,13 @@ const uint kRayNormalWord = 3u;
 const uint kRayTangentWord = 22u;
 const uint kRayDeformedTangentWord = 6u;
 
-// The hit triangle's vertices, by their places in its model's.
+// The hit triangle's vertices, by their places in its model's. Held to the geometry's own triangles, as an
+// address has no bounds: past a loop over candidates lavapipe (Mesa 26.2.5) fetches for a lane that is out of
+// it too, with one hit's triangle and another's draw, and what it reads is dropped.
 uvec3 HitVertices(RayInstance instance, RayHit hit)
 {
-	uint first = rayGeometries[instance.firstGeometry + hit.geometry].firstIndex + hit.triangle * 3u;
+	RayGeometry geometry = rayGeometries[instance.firstGeometry + hit.geometry];
+	uint first = geometry.firstIndex + min(hit.triangle, max(geometry.triangles, 1u) - 1u) * 3u;
 	VertexWords indices = VertexWords(instance.indices);
 	return uvec3(indices.words[first], indices.words[first + 1u], indices.words[first + 2u]);
 }
@@ -175,6 +180,141 @@ vec4 HitColor(RayInstance instance, RayHit hit, uvec3 vertices, uint set)
 	return shares.x * FetchColor(instance.streams, set, vertices.x) +
 	       shares.y * FetchColor(instance.streams, set, vertices.y) +
 	       shares.z * FetchColor(instance.streams, set, vertices.z);
+}
+
+// The least twice a triangle's area is, in square metres, so a sliver's texture has a level.
+const float kLeastHitArea = 1.0e-12;
+
+// What a hit's textures are read by: its triangle, and twice that triangle's area; and the breadth of what
+// the pixel sees there, in metres.
+struct HitPoint
+{
+	RayInstance instance;
+	RayHit hit;
+	uvec3 vertices;
+	uint material;
+	float area;
+	float breadth;
+};
+
+// A texture at a place, at the level whose texels are as broad as the breadth given in its coordinates: a
+// ray has no neighbours to take derivatives with (Akenine-Moller et al., "Texture Level of Detail
+// Strategies for Real-Time Ray Tracing", Ray Tracing Gems, 2019).
+vec4 HitTexel(uint word, vec2 uv, float breadth)
+{
+	uint index = word & kMaterialIndexMask;
+	vec2 texels =
+	    vec2(textureSize(sampler2D(materialTextures[nonuniformEXT(index)], materialSampler), 0)) * breadth;
+	float level = 0.5 * log2(max(texels.x * texels.y, 1.0));
+	return textureLod(
+	    sampler2D(materialTextures[nonuniformEXT(index)], materialSampler), uv,
+	    max(level, MaterialWordMinLod(word)));
+}
+
+vec4 HitTexture(HitPoint point, uint slot)
+{
+	uint word = MaterialTextureWordOf(point.material, slot);
+	uint set = MaterialSlotSetOf(point.material, slot);
+	if (set == kMaterialNoSet)
+		return HitTexel(word, vec2(0.0), 0.0);
+	vec2 first = FetchTexCoord(point.instance.streams, set, point.vertices.x);
+	vec2 along = FetchTexCoord(point.instance.streams, set, point.vertices.y) - first;
+	vec2 across = FetchTexCoord(point.instance.streams, set, point.vertices.z) - first;
+	vec2 uv = first + along * point.hit.barycentrics.x + across * point.hit.barycentrics.y;
+	float perMetre = sqrt(abs(along.x * across.y - along.y * across.x) / point.area);
+	return HitTexel(word, uv, perMetre * point.breadth);
+}
+
+// The most cut-out triangles a ray looks into: the next it meets stops it, cut out there or not. Hair's cards
+// lie dozens deep, so one that has come through so many has nearly always been stopped, and what light is
+// left is taken as dark.
+const uint kMostCutOutsCrossed = 64u;
+
+// Whether a cut-out triangle stops a ray that meets it: whether its alpha is there, by the cutoff and the
+// texture's levels as the raster has them (alpha_test.glsl), the level's texels as broad as the ray is, in
+// metres. A level not loaded yet, or fading in, is not read (HitTexel).
+bool CutOutStops(RayHit hit, float breadth)
+{
+	HitPoint point;
+	point.instance = rayInstances[hit.draw];
+	point.hit = hit;
+	point.vertices = HitVertices(point.instance, hit);
+	point.material = rayGeometries[point.instance.firstGeometry + hit.geometry].materialOffset;
+	point.breadth = breadth;
+	mat3 turned = mat3(hit.toRender);
+	vec3 first = HitVertexVector(point.instance, point.vertices.x, 0u);
+	point.area = max(
+	    length(cross(
+	        turned * (HitVertexVector(point.instance, point.vertices.y, 0u) - first),
+	        turned * (HitVertexVector(point.instance, point.vertices.z, 0u) - first))),
+	    kLeastHitArea);
+	float alpha = HitTexture(point, kAlphaTestBaseColorTexture).a *
+	              MaterialParameterOf(point.material, kAlphaTestBaseColor).a;
+	uint colorSet = MaterialSetsOf(point.material).y;
+	if (colorSet != 0u)
+		alpha *= HitColor(point.instance, hit, point.vertices, colorSet - 1u).a;
+	return CoversRay(alpha, MaterialParameterOf(point.material, kAlphaTestCutoff).xy);
+}
+
+// What a ray in render space meets first, false for nothing, with gl_RayFlags' flags. Only a cut-out triangle
+// comes to the loop: the structure has the rest opaque, which the device takes itself. The ray is as broad as a
+// pixel is where it starts, and broader by a share of the way it goes.
+bool TraceRay(
+    vec3 origin, vec3 direction, float least, float most, uint flags, float spread, out RayHit hit)
+{
+	rayQueryEXT query;
+	rayQueryInitializeEXT(query, rayScene, flags, kEveryInstance, origin, least, direction, most);
+	uint crossed = 0u;
+	while (rayQueryProceedEXT(query))
+	{
+		RayHit met;
+		met.distance = rayQueryGetIntersectionTEXT(query, false);
+		met.draw = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
+		met.geometry = uint(rayQueryGetIntersectionGeometryIndexEXT(query, false));
+		met.triangle = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
+		met.barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, false);
+		met.front = rayQueryGetIntersectionFrontFaceEXT(query, false);
+		met.toRender = rayQueryGetIntersectionObjectToWorldEXT(query, false);
+		float breadth = (length(origin) + spread * met.distance) * frame.environment.y;
+		if (++crossed > kMostCutOutsCrossed || CutOutStops(met, breadth))
+			rayQueryConfirmIntersectionEXT(query);
+	}
+	if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT)
+		return false;
+	hit.distance = rayQueryGetIntersectionTEXT(query, true);
+	hit.draw = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
+	hit.geometry = uint(rayQueryGetIntersectionGeometryIndexEXT(query, true));
+	hit.triangle = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, true));
+	hit.barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
+	hit.front = rayQueryGetIntersectionFrontFaceEXT(query, true);
+	hit.toRender = rayQueryGetIntersectionObjectToWorldEXT(query, true);
+	return true;
+}
+
+// The nearest surface along a ray in render space, false for none: as it is drawn, back faces passed
+// through but for a double-sided draw's, with gl_RayFlagsCullBackFacingTrianglesEXT, or from either side
+// with gl_RayFlagsNoneEXT. It broadens as a pixel's view does with distance.
+bool TraceNearest(vec3 origin, vec3 direction, float least, float most, uint faces, out RayHit hit)
+{
+	return TraceRay(origin, direction, least, most, faces, 1.0, hit);
+}
+
+// Whether anything stands within so many metres of a point in render space towards a light, whose
+// direction is unit length: a body, or an instance hit from either side, as the cascades draw both, by
+// one ray that ends at the first it meets, no broader than the pixel it shadows. The point and the light are
+// both outside every body, so one stands between them only where the way passes its middle.
+bool LightBlocked(vec3 origin, vec3 toLight, float end)
+{
+	for (uint body = 0u; body < uint(rayBodies.length()); ++body)
+	{
+		vec3 toBody = rayBodies[body].xyz - origin;
+		float along = dot(toBody, toLight);
+		if (along > 0.0 && along < end && length(toBody - toLight * along) < rayBodies[body].w)
+			return true;
+	}
+	RayHit hit;
+	return TraceRay(
+	    origin, toLight, 0.0, min(end, kFarthestRay), gl_RayFlagsTerminateOnFirstHitEXT, 0.0, hit);
 }
 
 #endif

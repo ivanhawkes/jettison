@@ -100,9 +100,11 @@ struct GpuRayGeometry
 {
 	std::uint32_t firstIndex{0};
 	std::uint32_t materialOffset{0};
+	std::uint32_t triangles{0};
 };
-static_assert(sizeof(GpuRayGeometry) == 8);
+static_assert(sizeof(GpuRayGeometry) == 12);
 static_assert(offsetof(GpuRayGeometry, materialOffset) == 4);
+static_assert(offsetof(GpuRayGeometry, triangles) == 8);
 
 // What the ray check wrote: ray_check.comp's RayCheckResult, std430.
 struct GpuRayCheck
@@ -154,7 +156,7 @@ class RayScene
 	// The frame's start, after its fence.
 	void BeginFrame(std::uint64_t frameNumber);
 
-	// Set 2 of a program that traces (ray_scene.glsl, rays.glsl), and a slot's, written by Write.
+	// Set 2 of a program that traces (rays.glsl), and a slot's, written by Write.
 	VkDescriptorSetLayout SetLayout() const
 	{
 		return m_setLayout;
@@ -169,10 +171,6 @@ class RayScene
 	// model's own).
 	void Gather(
 	    const std::vector<SceneDrawCommand> &draws, std::span<const MaterialBinding *const> materials);
-
-	// The first model gathered with an alpha-tested surface, which a ray would hit whole; null for
-	// none.
-	const Model *CutOut() const;
 
 	// The level each model gathered is traced at, for the structures and the deformed vertices to take
 	// at most room bytes together, the models' giving way first; the levels are asked of the model
@@ -245,8 +243,8 @@ class RayScene
 		// or double-sided beside one that is not.
 		bool whole{true};
 
-		// One of them is alpha-tested.
-		bool cutOut{false};
+		// By place, whether it is alpha-tested (StructureSource::cutOut).
+		std::vector<bool> cutOut;
 
 		// The level it is traced at where nothing deforms it.
 		std::uint32_t lod{0};
@@ -321,7 +319,9 @@ class RayScene
 	// The last Write's, resized and not filled, so the workers alone write them.
 	std::vector<TracedInstance> m_instances;
 	std::vector<GpuRayInstance> m_records;
-	std::map<std::tuple<std::uint64_t, std::uint32_t, bool, std::vector<std::uint32_t>>, StructureBytes>
+	std::map<
+	    std::tuple<std::uint64_t, std::uint32_t, bool, std::vector<std::uint32_t>, std::vector<bool>>,
+	    StructureBytes>
 	    m_measured;
 
 	// What gave way to the budget, by the model's name: the last frame's, and this one's levels until
