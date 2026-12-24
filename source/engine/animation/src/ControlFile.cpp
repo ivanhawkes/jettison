@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <format>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 
 #include <jettison/reflect/Reflect.h>
@@ -40,10 +42,50 @@ struct RuleRecord
 	std::map<std::string, float> shapes;
 };
 
+// A person's: a knee's or an elbow's bend, an ankle's tilt, a neck's and an eye's turns, in degrees,
+// and how fast a head turns to what it is drawn to, in degrees a second.
+constexpr glm::vec2 kDefaultFlex{0.0f, 150.0f};
+constexpr float kAnySwing = 180.0f;
+constexpr float kDefaultTilt = 30.0f;
+constexpr glm::vec2 kDefaultTurn{70.0f, 40.0f};
+constexpr glm::vec2 kDefaultEyeTurn{35.0f, 25.0f};
+constexpr float kDefaultTurnSpeed = 240.0f;
+
+struct SoleRecord
+{
+	float width{0.0f};
+	float heel{0.0f};
+	float toe{0.0f};
+	float tilt{kDefaultTilt};
+};
+
+struct LimbRecord
+{
+	std::string name;
+	std::vector<std::string> joints;
+	glm::vec3 bend{0.0f, 0.0f, 1.0f};
+	glm::vec2 flex{kDefaultFlex};
+	float swing{kAnySwing};
+	float fade{kDefaultFadeTime};
+	std::optional<SoleRecord> sole;
+};
+
+struct LookRecord
+{
+	std::vector<std::string> joints;
+	std::vector<std::string> eyes;
+	glm::vec2 turn{kDefaultTurn};
+	glm::vec2 eyeTurn{kDefaultEyeTurn};
+	float speed{kDefaultTurnSpeed};
+	float fade{kDefaultFadeTime};
+};
+
 struct ControlFileRecord
 {
 	std::vector<LayerRecord> layers;
 	std::vector<RuleRecord> rules;
+	std::vector<LimbRecord> limbs;
+	std::optional<LookRecord> look;
 };
 
 
@@ -69,9 +111,31 @@ void RegisterTypes()
 		    .Field<&RuleRecord::loop>("loop", Attribute::Saved)
 		    .Field<&RuleRecord::voice>("voice", Attribute::Saved)
 		    .Field<&RuleRecord::shapes>("shapes", Attribute::Saved);
+		RegisterType<SoleRecord>("Animation.ControlSole")
+		    .Field<&SoleRecord::width>("width", Attribute::Saved)
+		    .Field<&SoleRecord::heel>("heel", Attribute::Saved)
+		    .Field<&SoleRecord::toe>("toe", Attribute::Saved)
+		    .Field<&SoleRecord::tilt>("tilt", Attribute::Saved);
+		RegisterType<LimbRecord>("Animation.ControlLimb")
+		    .Field<&LimbRecord::name>("name", Attribute::Saved)
+		    .Field<&LimbRecord::joints>("joints", Attribute::Saved)
+		    .Field<&LimbRecord::bend>("bend", Attribute::Saved)
+		    .Field<&LimbRecord::flex>("flex", Attribute::Saved)
+		    .Field<&LimbRecord::swing>("swing", Attribute::Saved)
+		    .Field<&LimbRecord::fade>("fade", Attribute::Saved)
+		    .Field<&LimbRecord::sole>("sole", Attribute::Saved);
+		RegisterType<LookRecord>("Animation.ControlLook")
+		    .Field<&LookRecord::joints>("joints", Attribute::Saved)
+		    .Field<&LookRecord::eyes>("eyes", Attribute::Saved)
+		    .Field<&LookRecord::turn>("turn", Attribute::Saved)
+		    .Field<&LookRecord::eyeTurn>("eyeTurn", Attribute::Saved)
+		    .Field<&LookRecord::speed>("speed", Attribute::Saved)
+		    .Field<&LookRecord::fade>("fade", Attribute::Saved);
 		RegisterType<ControlFileRecord>("Animation.ControlFile")
 		    .Field<&ControlFileRecord::layers>("layers", Attribute::Saved)
-		    .Field<&ControlFileRecord::rules>("rules", Attribute::Saved);
+		    .Field<&ControlFileRecord::rules>("rules", Attribute::Saved)
+		    .Field<&ControlFileRecord::limbs>("limbs", Attribute::Saved)
+		    .Field<&ControlFileRecord::look>("look", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
@@ -98,6 +162,75 @@ std::vector<Core::StringId> Tags(
 		ids.emplace_back(tag);
 	}
 	return ids;
+}
+
+
+// Whether an angle in degrees is from least to most; not for one that is not a number.
+bool Within(float degrees, float least, float most)
+{
+	return degrees >= least && degrees <= most;
+}
+
+
+bool IsLength(float metres)
+{
+	return std::isfinite(metres) && metres >= 0.0f;
+}
+
+
+constexpr float kHalfTurn = 180.0f;
+constexpr float kRightAngle = 90.0f;
+
+
+ControlLimb ReadLimb(const LimbRecord &record, std::string_view file)
+{
+	const std::string where = std::format("limb '{}'", record.name);
+	ControlLimb limb;
+	if (record.joints.size() != limb.joints.size() ||
+	    std::ranges::any_of(record.joints, &std::string::empty))
+		Refuse(
+		    file, where + " is not of three named joints: the one it turns about, the one it bends at "
+		                  "and its end");
+	std::ranges::copy(record.joints, limb.joints.begin());
+	const float bend = glm::length(record.bend);
+	if (!std::isfinite(bend) || !(bend > 0.0f))
+		Refuse(file, where + " bends no way: its bend is not a direction");
+	if (!Within(record.flex.x, 0.0f, kHalfTurn) || !Within(record.flex.y, record.flex.x, kHalfTurn))
+		Refuse(file, where + "'s flex does not rise within 0 to 180 degrees");
+	if (!Within(record.swing, 0.0f, kHalfTurn))
+		Refuse(file, where + "'s swing is not within 0 to 180 degrees");
+	if (!IsLength(record.fade))
+		Refuse(file, where + " fades for a time that is negative or not finite");
+	limb.name = record.name;
+	limb.bend = record.bend / bend;
+	limb.flex = glm::radians(record.flex);
+	limb.swing = glm::radians(record.swing);
+	limb.fade = record.fade;
+	if (const std::optional<SoleRecord> &sole = record.sole)
+	{
+		if (!IsLength(sole->width) || !IsLength(sole->heel) || !IsLength(sole->toe))
+			Refuse(file, where + "'s sole has a size that is negative or not finite");
+		if (!Within(sole->tilt, 0.0f, kRightAngle) || sole->tilt == kRightAngle)
+			Refuse(file, where + "'s sole tilts by other than 0 to under 90 degrees");
+		limb.sole = {sole->width, sole->heel, sole->toe, glm::radians(sole->tilt)};
+	}
+	return limb;
+}
+
+
+ControlLook ReadLook(LookRecord &&record, std::string_view file)
+{
+	if (record.joints.empty() && record.eyes.empty())
+		Refuse(file, "the look turns no joint and no eye");
+	for (const glm::vec2 &turn : {record.turn, record.eyeTurn})
+		if (!Within(turn.x, 0.0f, kHalfTurn) || !Within(turn.y, 0.0f, kRightAngle))
+			Refuse(file, "the look turns other than within 180 degrees to a side and 90 up or down");
+	if (!std::isfinite(record.speed) || !(record.speed > 0.0f))
+		Refuse(file, "the look turns at a speed that is not over 0, or not finite");
+	if (!IsLength(record.fade))
+		Refuse(file, "the look fades for a time that is negative or not finite");
+	return {std::move(record.joints),     std::move(record.eyes),     glm::radians(record.turn),
+	        glm::radians(record.eyeTurn), glm::radians(record.speed), record.fade};
 }
 } // namespace
 
@@ -189,6 +322,15 @@ ControlFile ReadControlFile(std::string_view text, std::string_view name)
 		std::ranges::sort(rule.shapes);
 		file.rules.push_back(std::move(rule));
 	}
+	for (const LimbRecord &limb : record.limbs)
+	{
+		if (limb.name.empty() ||
+		    std::ranges::find(file.limbs, limb.name, &ControlLimb::name) != file.limbs.end())
+			Refuse(name, "limb names must be non-empty and unique: '" + limb.name + "'");
+		file.limbs.push_back(ReadLimb(limb, name));
+	}
+	if (record.look)
+		file.look = ReadLook(std::move(*record.look), name);
 	return file;
 }
 

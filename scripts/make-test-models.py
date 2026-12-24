@@ -9,8 +9,10 @@
 # the origin, metres, +Y up once exported. walker.glb is a figure's hips and two feet, in place: a
 # one-second clip, Walk, and a shorter Run, whose foot contacts and speeds are known (WALK_*, RUN_*),
 # the walk's events written as its action's custom property (docs/animation.md, "Clip events"), and
-# an Idle and a Sit with no stride; its feet are named foot.L and foot.R, the cook's default. The
-# ground sample's content has a copy. Nothing is random: the same script makes the same files.
+# an Idle and a Sit with no stride; its feet are named foot.L and foot.R, the cook's default.
+# person.glb is a whole figure, 1.7 m tall, playing the same clips through legs, with arms, a neck, a
+# head and eyes for chains and a look to turn (docs/animation.md, "Feet, hands and gaze"); the ground
+# sample's content has a copy. Nothing is random: the same script makes the same files.
 # Cooked, the models draw their library materials (source/test/content/materials), whose textures are
 # these images as files of their own (textures/props/crate, textures/characters/arm): a change to an
 # image here is written there too, as <material>-color.png.
@@ -22,7 +24,7 @@ from mathutils import Matrix, Vector
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 OUT = os.path.join(ROOT, 'source', 'test', 'content', 'models')
-# The ground sample's walker is the same file, in the sample's own content.
+# The ground sample's walker is person.glb, in the sample's own content.
 GROUND = os.path.join(ROOT, 'source', 'samples', 'ground', 'assets', 'models')
 FPS = 24
 
@@ -213,6 +215,14 @@ RUN_LEFT_LANDS = 2
 ANKLE = 0.05
 HIPS = 0.9
 
+# The person's thigh and shin, each this long: a little longer together than from the hips to the
+# ankle, so the knee is bent at rest and a stride's end is in reach.
+LEG_BONE = 0.475
+SHOULDER = 1.3
+HEAD = 1.46
+EYE = (0.04, -0.075, 1.55)
+EYE_RADIUS = 0.028
+
 
 def foot_at(frame, lands, frames, stance, speed, lift):
 	# The foot's (forward, height) at a frame, its ankle's height above the ground.
@@ -239,12 +249,12 @@ def key_pose(rig, frame, hips, left, right):
 		bpy.context.view_layer.update()
 
 
-def action(rig, name, frames, pose):
-	# A clip of frames + 1 keys, pose(frame) giving (hips, left, right) at each.
+def action(rig, name, frames, key, pose):
+	# A clip of frames + 1 keys, pose(frame) giving (hips, left, right) at each, keyed by key.
 	clip = bpy.data.actions.new(name)
 	rig.animation_data.action = clip
 	for frame in range(frames + 1):
-		key_pose(rig, frame, *pose(frame))
+		key(rig, frame, *pose(frame))
 	return clip
 
 
@@ -289,32 +299,187 @@ def make_walker():
 	bpy.context.view_layer.objects.active = rig
 	bpy.ops.object.mode_set(mode='POSE')
 	rig.animation_data_create()
-	walk = action(rig, 'Walk', WALK_FRAMES, lambda frame: (
-	    HIPS, foot_at(frame, WALK_LEFT_LANDS, WALK_FRAMES, WALK_STANCE, WALK_SPEED, WALK_LIFT),
-	    foot_at(frame, WALK_LEFT_LANDS + WALK_FRAMES // 2, WALK_FRAMES, WALK_STANCE, WALK_SPEED, WALK_LIFT)))
-	# Events in seconds of the exported clip, frame / FPS: the cycle's start, and a tag held over
-	# the middle half of the stride, which a control file reads.
-	walk['events'] = {'cycle': [0.0], 'hold:body.stride': [0.25], 'release:body.stride': [0.75]}
-	run = action(rig, 'Run', RUN_FRAMES, lambda frame: (
-	    HIPS - 0.05, foot_at(frame, RUN_LEFT_LANDS, RUN_FRAMES, RUN_STANCE, RUN_SPEED, RUN_LIFT),
-	    foot_at(frame, RUN_LEFT_LANDS + RUN_FRAMES // 2, RUN_FRAMES, RUN_STANCE, RUN_SPEED, RUN_LIFT)))
-	# The run's own event, a quarter second in, which a blend hears only while the run leads it.
-	run['events'] = {'push': [0.25]}
-	# Standing, the hips rising and falling a centimetre over two seconds, the feet still: no stride.
-	action(rig, 'Idle', 2 * FPS, lambda frame: (
-	    HIPS - 0.01 * math.sin(math.pi * frame / FPS), (0.0, 0.0), (0.0, 0.0)))
-	# Seated on what the figure is given to sit on: the hips at a chair's height, the feet before them.
-	action(rig, 'Sit', FPS, lambda frame: (0.45, (0.3, 0.0), (0.3, 0.0)))
-	rig.animation_data.action = walk
+	add_clips(rig, key_pose)
 	bpy.ops.object.mode_set(mode='OBJECT')
 	bpy.context.scene.frame_start, bpy.context.scene.frame_end = 0, WALK_FRAMES
 	export(
 	    'walker.glb', export_animations=True, export_animation_mode='ACTIONS', export_skins=True,
 	    export_extras=True)
+
+
+def add_clips(rig, key):
+	walk = action(rig, 'Walk', WALK_FRAMES, key, lambda frame: (
+	    HIPS, foot_at(frame, WALK_LEFT_LANDS, WALK_FRAMES, WALK_STANCE, WALK_SPEED, WALK_LIFT),
+	    foot_at(frame, WALK_LEFT_LANDS + WALK_FRAMES // 2, WALK_FRAMES, WALK_STANCE, WALK_SPEED, WALK_LIFT)))
+	# Events in seconds of the exported clip, frame / FPS: the cycle's start, and a tag held over
+	# the middle half of the stride, which a control file reads.
+	walk['events'] = {'cycle': [0.0], 'hold:body.stride': [0.25], 'release:body.stride': [0.75]}
+	run = action(rig, 'Run', RUN_FRAMES, key, lambda frame: (
+	    HIPS - 0.05, foot_at(frame, RUN_LEFT_LANDS, RUN_FRAMES, RUN_STANCE, RUN_SPEED, RUN_LIFT),
+	    foot_at(frame, RUN_LEFT_LANDS + RUN_FRAMES // 2, RUN_FRAMES, RUN_STANCE, RUN_SPEED, RUN_LIFT)))
+	# The run's own event, a quarter second in, which a blend hears only while the run leads it.
+	run['events'] = {'push': [0.25]}
+	# Standing, the hips rising and falling a centimetre over two seconds, the feet still: no stride.
+	action(rig, 'Idle', 2 * FPS, key, lambda frame: (
+	    HIPS - 0.01 * math.sin(math.pi * frame / FPS), (0.0, 0.0), (0.0, 0.0)))
+	# Seated on what the figure is given to sit on: the hips at a chair's height, the feet before them.
+	action(rig, 'Sit', FPS, key, lambda frame: (0.45, (0.3, 0.0), (0.3, 0.0)))
+	rig.animation_data.action = walk
+
+
+def knee_between(hip, ankle):
+	# Where the knee is, forward (-Y) of the line from the hip to the ankle, in the plane across X.
+	along = ankle - hip
+	forward = Vector((0, along.z, -along.y)).normalized()
+	return hip + along / 2 + forward * math.sqrt(LEG_BONE ** 2 - along.length_squared / 4)
+
+
+def key_person(rig, frame, hips, left, right):
+	# As key_pose, each foot reached through its thigh and shin.
+	def turn(name, head, direction):
+		# The bone at head, turned from rest so it points along direction.
+		bone = rig.pose.bones[name]
+		rest = bone.bone.matrix_local.to_3x3()
+		bone.matrix = Matrix.Translation(head) @ (
+		    rest.col[1].rotation_difference(direction).to_matrix() @ rest).to_4x4()
+		bone.keyframe_insert('rotation_quaternion', frame=frame)
+		bpy.context.view_layer.update()
+
+	bone = rig.pose.bones['hips']
+	bone.matrix = Matrix.Translation(Vector((0, 0, hips))) @ bone.bone.matrix_local.to_3x3().to_4x4()
+	bone.keyframe_insert('location', frame=frame)
+	bpy.context.view_layer.update()
+	for side, x, (forward, height) in (('L', 0.1, left), ('R', -0.1, right)):
+		hip, ankle = Vector((x, 0, hips)), Vector((x, -forward, ANKLE + height))
+		knee = knee_between(hip, ankle)
+		turn('thigh.' + side, hip, knee - hip)
+		turn('shin.' + side, knee, ankle - knee)
+		turn('foot.' + side, ankle, Vector((0, -1, 0)))
+
+
+def make_person():
+	clear()
+	armature = bpy.data.armatures.new('Rig')
+	rig = bpy.data.objects.new('Rig', armature)
+	bpy.context.scene.collection.objects.link(rig)
+	bpy.context.view_layer.objects.active = rig
+	bpy.ops.object.mode_set(mode='EDIT')
+
+	# Each bone's name, its parent's, its head and its tail. The figure faces -Y, so its left is +X.
+	bones = [
+	    ('hips', None, (0, 0, HIPS), (0, 0, 1.0)), ('chest', 'hips', (0, 0, 1.0), (0, 0, 1.3)),
+	    ('neck', 'chest', (0, 0, 1.38), (0, 0, HEAD)), ('head', 'neck', (0, 0, HEAD), (0, 0, 1.68))]
+	for side, x in (('L', 1), ('R', -1)):
+		hip, ankle = Vector((x * 0.1, 0, HIPS)), Vector((x * 0.1, 0, ANKLE))
+		knee = knee_between(hip, ankle)
+		shoulder, elbow = (x * 0.19, 0, SHOULDER), (x * 0.21, 0.03, 1.04)
+		wrist = (x * 0.21, -0.02, 0.79)
+		eye = (x * EYE[0], EYE[1], EYE[2])
+		bones += [
+		    ('thigh.' + side, 'hips', hip, knee), ('shin.' + side, 'thigh.' + side, knee, ankle),
+		    ('foot.' + side, 'shin.' + side, ankle, ankle + Vector((0, -0.15, 0))),
+		    ('upper-arm.' + side, 'chest', shoulder, elbow),
+		    ('forearm.' + side, 'upper-arm.' + side, elbow, wrist),
+		    ('hand.' + side, 'forearm.' + side, wrist, (x * 0.21, -0.03, 0.69)),
+		    ('eye.' + side, 'head', eye, (eye[0], eye[1] - EYE_RADIUS, eye[2]))]
+	for name, parent, head, tail in bones:
+		bone = armature.edit_bones.new(name)
+		bone.head, bone.tail = head, tail
+		if parent is not None:
+			bone.parent = armature.edit_bones[parent]
+	bpy.ops.object.mode_set(mode='OBJECT')
+
+	# A box along each limb's bone and about each other part, and a ball for each eye with its front a
+	# pupil, each skinned whole to its bone; the materials are its own.
+	vertices, faces, groups, materials = [], [], [], []
+
+	def add(bone, points, polygons, slots):
+		first = len(vertices)
+		vertices.extend(tuple(point) for point in points)
+		faces.extend(tuple(first + corner for corner in polygon) for polygon in polygons)
+		materials.extend(slots)
+		groups.append((bone, range(first, first + len(points))))
+
+	def box(bone, slot, size, place):
+		corners = [place @ Vector(
+		    [size[axis] / 2 if corner >> axis & 1 else -size[axis] / 2 for axis in range(3)])
+		    for corner in range(8)]
+		quads = ((0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5))
+		add(bone, corners, quads, [slot] * 6)
+
+	cloth, skin, white, pupil = range(4)
+	box('hips', cloth, (0.28, 0.18, 0.16), Matrix.Translation((0, 0, 0.94)))
+	box('chest', cloth, (0.3, 0.19, 0.34), Matrix.Translation((0, 0, 1.2)))
+	box('neck', skin, (0.09, 0.09, 0.12), Matrix.Translation((0, 0, 1.41)))
+	box('head', skin, (0.17, 0.17, 0.24), Matrix.Translation((0, 0, 1.57)))
+	widths = {'thigh': (cloth, 0.12), 'shin': (cloth, 0.09), 'upper-arm': (cloth, 0.08),
+	          'forearm': (skin, 0.065), 'hand': (skin, 0.07)}
+	for name, _, head, tail in bones:
+		part, _, side = name.partition('.')
+		head, along = Vector(head), Vector(tail) - Vector(head)
+		if part in widths:
+			slot, width = widths[part]
+			place = Matrix.Translation(head + along / 2) @ along.to_track_quat('Z', 'Y').to_matrix().to_4x4()
+			box(name, slot, (width, width, along.length), place)
+		elif part == 'foot':
+			box(name, skin, (0.09, 0.25, 0.09), Matrix.Translation(head + Vector((0, -0.05, -0.005))))
+		elif part == 'eye':
+			rings, sides = 8, 12
+			points = [head + EYE_RADIUS * Vector((
+			    math.sin(math.pi * ring / rings) * math.cos(math.tau * step / sides),
+			    -math.cos(math.pi * ring / rings),
+			    math.sin(math.pi * ring / rings) * math.sin(math.tau * step / sides)))
+			    for ring in range(rings + 1) for step in range(sides)]
+			quads, slots = [], []
+			for ring in range(rings):
+				for step in range(sides):
+					after = (step + 1) % sides
+					quad = [ring * sides + step, ring * sides + after,
+					        (ring + 1) * sides + after, (ring + 1) * sides + step]
+					quads.append(quad)
+					slots.append(pupil if ring < 2 else white)
+			add(name, points, quads, slots)
+
+	mesh = bpy.data.meshes.new('Person')
+	mesh.from_pydata(vertices, [], faces)
+	for polygon, slot in zip(mesh.polygons, materials):
+		polygon.material_index = slot
+	for name, colour, roughness in (
+	    ('person-cloth', (0.22, 0.32, 0.5, 1), 0.7), ('person-skin', (0.78, 0.58, 0.46, 1), 0.6),
+	    ('person-eye', (0.9, 0.9, 0.88, 1), 0.3), ('person-pupil', (0.02, 0.02, 0.03, 1), 0.3)):
+		mat = bpy.data.materials.new(name)
+		bsdf = mat.node_tree.nodes['Principled BSDF']
+		bsdf.inputs['Base Color'].default_value = colour
+		bsdf.inputs['Roughness'].default_value = roughness
+		mesh.materials.append(mat)
+	mesh.validate()
+	body = bpy.data.objects.new('Person', mesh)
+	bpy.context.scene.collection.objects.link(body)
+	for bone, indices in groups:
+		body.vertex_groups.new(name=bone).add(list(indices), 1.0, 'REPLACE')
+	bpy.context.view_layer.objects.active = body
+	bpy.ops.object.mode_set(mode='EDIT')
+	bpy.ops.mesh.select_all(action='SELECT')
+	bpy.ops.mesh.remove_doubles(threshold=1e-6)
+	bpy.ops.mesh.normals_make_consistent(inside=False)
+	bpy.ops.object.mode_set(mode='OBJECT')
+	body.parent = rig
+	body.modifiers.new('Rig', 'ARMATURE').object = rig
+
+	bpy.context.view_layer.objects.active = rig
+	bpy.ops.object.mode_set(mode='POSE')
+	rig.animation_data_create()
+	add_clips(rig, key_person)
+	bpy.ops.object.mode_set(mode='OBJECT')
+	bpy.context.scene.frame_start, bpy.context.scene.frame_end = 0, WALK_FRAMES
+	export(
+	    'person.glb', export_animations=True, export_animation_mode='ACTIONS', export_skins=True,
+	    export_extras=True)
 	os.makedirs(GROUND, exist_ok=True)
-	shutil.copyfile(os.path.join(OUT, 'walker.glb'), os.path.join(GROUND, 'walker.glb'))
+	shutil.copyfile(os.path.join(OUT, 'person.glb'), os.path.join(GROUND, 'person.glb'))
 
 
 make_crate()
 make_arm()
 make_walker()
+make_person()

@@ -45,7 +45,8 @@ struct ClipEventFired
 // loads them likewise, and once they and its rig are in each entity drawing it has them bound to its
 // rig (Animation::ControlRigComponent) and driven each frame on the workers, after its layers. A
 // line's lip-sync clip is played by its control file's voice rule while the entity says it
-// (Animation::SpeechComponent), a line the model has no clip for leaving the face as it is. A
+// (Animation::SpeechComponent), a line the model has no clip for leaving the face as it is, and an
+// entity's limbs and look its control file names are sent to its Animation::PoseTargetsComponent's. A
 // model's clip event named hold:<tag> holds the tag on the entity, and release:<tag> lets one hold go
 // (Animation::kHoldTagEvent), which its control reads the next frame. Last, each entity of a layer
 // the scene hides is tagged HiddenComponent (Scene::SetLayerVisible).

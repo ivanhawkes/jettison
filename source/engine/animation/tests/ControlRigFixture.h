@@ -224,11 +224,79 @@ inline std::vector<std::byte> WriteNeckRig(
 }
 
 
-// A model for that rig, as glTF text: a triangle, face, whose mesh has the rig's two shapes and the
-// channel ctrl.CTRL_expressions.jawOpen, zeros with no view, and a wrinkle region named for the rig's
-// map, driven by smile_jaw at a gain of 0.5; and the joints root, jaw and head, the last two under the
-// first, at rest where the rig's neutral has them but not turned. Its clip, talk, keys the channel from
-// 0 to 1 over a second.
+// A head's rig as the cook writes a MetaHuman's, a level, for the joints head and FACIAL_L_Eye and
+// FACIAL_R_Eye beside it, 6 cm apart: MetaHuman's look controls turn each eye, up and down 30 degrees
+// and to a side 40, and jawOpen opens nothing but its shape, jaw_open.
+inline std::vector<std::byte> WriteEyeRig()
+{
+	auto stream = dna::makeScoped<dna::MemoryStream>();
+	{
+		auto writer = dna::makeScoped<dna::BinaryStreamWriter>(stream.get());
+		writer->setTranslationUnit(dna::TranslationUnit::m);
+		writer->setRotationUnit(dna::RotationUnit::degrees);
+		writer->setCoordinateSystem({dna::Direction::left, dna::Direction::up, dna::Direction::front});
+		writer->setLODCount(1);
+		const std::array<const char *, 9> controls{
+		    "CTRL_expressions.eyeLookUpL",   "CTRL_expressions.eyeLookDownL",
+		    "CTRL_expressions.eyeLookLeftL", "CTRL_expressions.eyeLookRightL",
+		    "CTRL_expressions.eyeLookUpR",   "CTRL_expressions.eyeLookDownR",
+		    "CTRL_expressions.eyeLookLeftR", "CTRL_expressions.eyeLookRightR",
+		    "CTRL_expressions.jawOpen"};
+		for (std::size_t control = 0; control < controls.size(); ++control)
+			writer->setRawControlName(static_cast<std::uint16_t>(control), controls[control]);
+		writer->setJointName(0, "head");
+		writer->setJointName(1, "FACIAL_L_Eye");
+		writer->setJointName(2, "FACIAL_R_Eye");
+		const std::uint16_t hierarchy[] = {0, 0, 0};
+		writer->setJointHierarchy(hierarchy, 3);
+		const dna::Vector3 translations[] = {
+		    {0, 1.6f, 0}, {0.03f, 0.08f, 0.08f}, {-0.03f, 0.08f, 0.08f}};
+		const dna::Vector3 rotations[] = {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}};
+		writer->setNeutralJointTranslations(translations, 3);
+		writer->setNeutralJointRotations(rotations, 3);
+		const std::uint16_t joints[] = {0, 1, 2};
+		writer->setJointIndices(0, joints, 3);
+		writer->setLODJointMapping(0, 0);
+		writer->setJointRowCount(27);
+		writer->setJointColumnCount(9);
+		for (std::uint16_t eye = 0; eye < 2; ++eye)
+		{
+			const auto first = static_cast<std::uint16_t>(eye * 4);
+			const std::uint16_t in[] = {
+			    first, static_cast<std::uint16_t>(first + 1), static_cast<std::uint16_t>(first + 2),
+			    static_cast<std::uint16_t>(first + 3)};
+			const auto joint = static_cast<std::uint16_t>(eye + 1);
+			const std::uint16_t out[] = {
+			    static_cast<std::uint16_t>((joint * 9) + 3),
+			    static_cast<std::uint16_t>((joint * 9) + 4)};
+			const float values[] = {-30, 30, 0, 0, 0, 0, 40, -40};
+			const std::uint16_t lods[] = {2};
+			writer->setJointGroupInputIndices(eye, in, 4);
+			writer->setJointGroupOutputIndices(eye, out, 2);
+			writer->setJointGroupValues(eye, values, 8);
+			writer->setJointGroupLODs(eye, lods, 1);
+			writer->setJointGroupJointIndices(eye, &joint, 1);
+		}
+		writer->setBlendShapeChannelName(0, "jaw_open");
+		const std::uint16_t shapes[] = {0};
+		writer->setBlendShapeChannelIndices(0, shapes, 1);
+		writer->setLODBlendShapeChannelMapping(0, 0);
+		const std::uint16_t shapeIn[] = {8};
+		const std::uint16_t shapeLods[] = {1};
+		writer->setBlendShapeChannelInputIndices(shapeIn, 1);
+		writer->setBlendShapeChannelOutputIndices(shapes, 1);
+		writer->setBlendShapeChannelLODs(shapeLods, 1);
+		writer->write();
+	}
+	return Bytes(*stream);
+}
+
+
+// A model for WriteControlRig's rig, as glTF text: a triangle, face, whose mesh has the rig's two
+// shapes and the channel ctrl.CTRL_expressions.jawOpen, zeros with no view, and a wrinkle region named
+// for the rig's map, driven by smile_jaw at a gain of 0.5; and the joints root, jaw and head, the last
+// two under the first, at rest where the rig's neutral has them but not turned. Its clip, talk, keys
+// the channel from 0 to 1 over a second.
 inline std::string ControlRigModel()
 {
 	return R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":68,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAgD8="}],)"

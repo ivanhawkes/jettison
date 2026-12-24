@@ -107,6 +107,14 @@ void RunControl(
     const ControlFile &file, std::uint32_t revision, const AnimationTagsComponent *pTags,
     AnimationControlComponent &control, float frameTime, const SpeechComponent *pSpeech = nullptr);
 
+// What a character's pose is sent to (PoseRig): its targets, and the control file that names its limbs
+// and its look.
+struct TargetInputs
+{
+	const ControlFile &file;
+	PoseTargetsComponent &targets;
+};
+
 // The rig's pose this frame (docs/characters.md, "Poses, cross-fades and layers"): the player's,
 // when there is one, laid over the rest, then the control's layers' over that in order, then the
 // game's layers' (ApplyLayer), each player advanced by frameTime (PosePlayer), and the control's
@@ -116,6 +124,12 @@ void RunControl(
 // events its players crossed are skeleton.events, in the order played: the player's, then each
 // layer's, a layer of no weight's none. Its players' blend spaces are played by blends, if given, and
 // as not loaded if not. Throws as MeshPoses does.
+//
+// Its targets, if given (docs/animation.md, "Feet, hands and gaze"), are reached over the layers and
+// the shapes and under the control rigs, whose correctives so follow the limbs and the neck turned: its
+// feet on the ground, its limbs at theirs, and its look turned, each as far as it is held (its fade)
+// and within its limits. An eye a control rig turns (BoundControlRig::gazes) is turned by its look
+// controls, over their channels and under shapeWeights', and any other by its node.
 //
 // Each control rig (docs/characters.md, "RigLogic in the engine"), in order, at controlRigs' level:
 // its controls from their channels where the pose covers them and where they start elsewhere, with
@@ -127,12 +141,14 @@ void PoseRig(
     const Rig &rig, AnimationPlayerComponent *pPlayer, AnimationControlComponent *pControl,
     AnimationLayersComponent *pLayers, const ShapeWeightsComponent *pShapeWeights, float frameTime,
     SkeletonComponent &skeleton, const BlendInputs *pBlends = nullptr,
-    ControlRigComponent *pControlRigs = nullptr);
+    ControlRigComponent *pControlRigs = nullptr, const TargetInputs *pTargets = nullptr);
 
 // The control rig on the rig it drives, by name (docs/characters.md, "RigLogic in the engine"): each
 // control's channel, ctrl.<control>, the first mesh node's with one; each joint's node of its name;
-// each shape on every mesh node with one of its name; and each map a wrinkle region of a mesh node is
-// named for. What either has that the other lacks is left out. revision is the rig file's.
+// each shape on every mesh node with one of its name; each map a wrinkle region of a mesh node is
+// named for; and each eye MetaHuman's look controls turn, FACIAL_L_Eye by CTRL_expressions.eyeLookUpL
+// and its like, with how far each turns it, measured by evaluating the rig with it at 1. What either
+// has that the other lacks is left out. revision is the rig file's.
 BoundControlRig BindControlRig(
     const Rig &rig, std::shared_ptr<const ControlRig> pControlRig, std::uint32_t revision);
 } // namespace Jettison::Animation

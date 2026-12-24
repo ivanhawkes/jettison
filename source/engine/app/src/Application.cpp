@@ -693,6 +693,17 @@ Application::Application(
 	    "off",
 	    [this](Console::Console &, std::span<const std::string> arguments)
 	    { SetLocomotion(arguments); });
+	m_console.RegisterCommand(
+	    "look",
+	    "Turns the look of the scene's entity of that id, as its control file has it, to a point in "
+	    "its "
+	    "model's space, in metres (+Z ahead), or lets it go: look <entity> <x> <y> <z> | off",
+	    [this](Console::Console &, std::span<const std::string> arguments) { SetLook(arguments); });
+	m_console.RegisterCommand(
+	    "reach",
+	    "Sends a limb its control file names, of the scene's entity of that id, to a point in its "
+	    "model's space, in metres, or lets it go: reach <entity> <limb> <x> <y> <z> | off",
+	    [this](Console::Console &, std::span<const std::string> arguments) { SetReach(arguments); });
 
 	DevTools::RegisterThemeTypes();
 
@@ -2286,6 +2297,52 @@ void Application::SayLine(std::span<const std::string> arguments)
 }
 
 
+namespace
+{
+// Three numbers of a command's; throws std::invalid_argument, naming one that is not.
+glm::vec3 ParseVector(std::span<const std::string> texts)
+{
+	glm::vec3 vector{0.0f};
+	for (int part = 0; part < 3; ++part)
+	{
+		const std::string &text = texts[static_cast<std::size_t>(part)];
+		const std::optional<float> value = Core::ParseNumber<float>(text);
+		if (!value)
+			throw std::invalid_argument{std::format("'{}' is not a number", text)};
+		vector[part] = *value;
+	}
+	return vector;
+}
+} // namespace
+
+
+void Application::SetLook(std::span<const std::string> arguments)
+{
+	const bool off = arguments.size() == 2 && arguments[1] == "off";
+	if (arguments.size() != 4 && !off)
+		throw std::invalid_argument{"takes an entity and a point's three parts, or off"};
+	std::optional<Animation::LookTarget> look;
+	if (!off)
+		look.emplace(ParseVector(arguments.subspan(1)));
+	const entt::entity entity = SceneEntity(arguments[0]);
+	m_pScene->Registry().get_or_emplace<Animation::PoseTargetsComponent>(entity).look = look;
+}
+
+
+void Application::SetReach(std::span<const std::string> arguments)
+{
+	const bool off = arguments.size() == 3 && arguments[2] == "off";
+	if (arguments.size() != 5 && !off)
+		throw std::invalid_argument{"takes an entity, a limb and a point's three parts, or off"};
+	const entt::entity entity = SceneEntity(arguments[0]);
+	auto &limbs = m_pScene->Registry().get_or_emplace<Animation::PoseTargetsComponent>(entity).limbs;
+	if (off)
+		limbs.erase(arguments[1]);
+	else
+		limbs[arguments[1]].position = ParseVector(arguments.subspan(2));
+}
+
+
 void Application::SetLocomotion(std::span<const std::string> arguments)
 {
 	const bool off = arguments.size() == 2 && arguments[1] == "off";
@@ -2298,16 +2355,8 @@ void Application::SetLocomotion(std::span<const std::string> arguments)
 		registry.remove<Animation::LocomotionComponent>(entity);
 		return;
 	}
-	glm::vec3 velocity{0.0f};
-	for (int part = 0; part < 3; ++part)
-	{
-		const std::string &text = arguments[static_cast<std::size_t>(part) + 1];
-		const std::optional<float> value = Core::ParseNumber<float>(text);
-		if (!value)
-			throw std::invalid_argument{std::format("'{}' is not a number", text)};
-		velocity[part] = *value;
-	}
-	registry.get_or_emplace<Animation::LocomotionComponent>(entity).velocity = velocity;
+	registry.get_or_emplace<Animation::LocomotionComponent>(entity).velocity =
+	    ParseVector(arguments.subspan(1));
 }
 
 

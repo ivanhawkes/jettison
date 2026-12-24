@@ -1327,6 +1327,81 @@ entities:
 }
 
 
+TEST_CASE("Scene: figures reach and look at targets of their own, alike on the workers and off")
+{
+	namespace Animation = Jettison::Animation;
+	Jettison::Vfs::FileSystem assets;
+	assets.AddMount({"base", JETTISON_TEST_CONTENT_DIR});
+	Jettison::Jobs::IoWorker worker;
+	Jettison::Resource::ResourceManager resources{
+	    assets, worker, {.hotReload = false, .pollInterval = {}}};
+	Animation::RegisterRigLoader(resources);
+	Animation::RegisterControlFileLoader(resources);
+	const auto handle = resources.Load<Animation::Rig>("models/person.glb");
+	constexpr int kFigures = 16;
+	const auto handAt = [](int figure)
+	{ return glm::vec3{0.25f, 1.0f + 0.02f * static_cast<float>(figure), 0.3f}; };
+
+	// Each figure's nodes after a second at its own targets.
+	const auto run = [&](Jettison::Jobs::WorkerPool *pWorkers)
+	{
+		std::string text = "version: 3\nentities:\n";
+		for (int figure = 0; figure < kFigures; ++figure)
+			text += "  - id: f" + std::to_string(figure) +
+			        "\n    mesh:\n      model: models/person.glb\n"
+			        "    control: animations/person.control.yaml\n";
+		Scene scene{&resources};
+		scene.LoadText(text);
+		entt::registry &registry = scene.Registry();
+		const SceneUpdateSystem update{&resources, pWorkers};
+		for (int load = 0; load < 2; ++load)
+		{
+			update.Update(registry, 0.0f);
+			worker.WaitIdle();
+			resources.Update();
+		}
+		for (int figure = 0; figure < kFigures; ++figure)
+		{
+			auto &targets = registry.emplace<Animation::PoseTargetsComponent>(
+			    Find(registry, "f" + std::to_string(figure)));
+			targets.limbs["hand.left"].position = handAt(figure);
+			targets.look = Animation::LookTarget{{0.1f * static_cast<float>(figure), 1.5f, 2.0f}};
+		}
+		for (int frame = 0; frame < 60; ++frame)
+			update.Update(registry, 1.0f / 60.0f);
+		std::vector<std::vector<Animation::RigNode>> posed;
+		for (int figure = 0; figure < kFigures; ++figure)
+			posed.push_back(
+			    registry.get<Animation::SkeletonComponent>(Find(registry, "f" + std::to_string(figure)))
+			        .pose.nodes);
+		return posed;
+	};
+	const std::vector<std::vector<Animation::RigNode>> alone = run(nullptr);
+	Jettison::Jobs::WorkerPool pool{4};
+	const std::vector<std::vector<Animation::RigNode>> shared = run(&pool);
+
+	const Animation::Rig &rig = *resources.TryGet(handle);
+	const auto hand =
+	    static_cast<std::size_t>(std::ranges::find(rig.nodeNames, "hand.L") - rig.nodeNames.begin());
+	for (int figure = 0; figure < kFigures; ++figure)
+	{
+		CAPTURE(figure);
+		const std::vector<Animation::RigNode> &nodes = alone[static_cast<std::size_t>(figure)];
+		REQUIRE(nodes.size() == rig.nodes.size());
+		glm::vec3 place{0.0f};
+		for (int node = static_cast<int>(hand); node >= 0;
+		     node = nodes[static_cast<std::size_t>(node)].parent)
+		{
+			const Animation::RigNode &own = nodes[static_cast<std::size_t>(node)];
+			place = own.translation + (own.rotation * place);
+		}
+		CHECK(glm::distance(place, handAt(figure)) < 1.0e-3f);
+		for (std::size_t node = 0; node < nodes.size(); ++node)
+			CHECK(nodes[node].rotation == shared[static_cast<std::size_t>(figure)][node].rotation);
+	}
+}
+
+
 TEST_CASE(
     "Scene: a control file's rule plays a blend space at the entity's locomotion, and a tag sits it")
 {

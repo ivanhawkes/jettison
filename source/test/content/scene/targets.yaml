@@ -1,0 +1,66 @@
+# The pose targets' bench (docs/animation.md, "Feet, hands and gaze"): two of the Blender-made person,
+# one to be seated on a box with a lever before it, and one standing, with a red ball between them for
+# both to look at. The console gives the tag and the targets (source/test/frames/views.txt, targets).
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [6.0e10, 9.0e10, 1.2e11]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  - id: deck
+    transform:
+      translation: [0, -0.05, 0]
+      scale: [2, 0.05, 2]
+    mesh:
+      shape: box
+      color: [0.55, 0.56, 0.6]
+  - id: stage
+    transform:
+      translation: [0, 0.9, 0.2]
+  - id: seat
+    transform:
+      translation: [-0.5, 0.19, -0.05]
+      scale: [0.22, 0.19, 0.2]
+    mesh:
+      shape: box
+      color: [0.4, 0.42, 0.46]
+  - id: seated
+    transform:
+      translation: [-0.5, 0, 0]
+    mesh:
+      model: models/person.glb
+    control: animations/person.control.yaml
+  # The lever's knob is 38 cm ahead of the seated one, at its right hand.
+  - id: lever
+    transform:
+      translation: [-0.72, 0.36, 0.42]
+      scale: [0.015, 0.36, 0.015]
+    mesh:
+      shape: box
+      color: [0.8, 0.6, 0.1]
+  - id: standing
+    transform:
+      translation: [0.5, 0, 0]
+    mesh:
+      model: models/person.glb
+    control: animations/person.control.yaml
+  - id: ball
+    transform:
+      translation: [0.05, 1.5, 0.7]
+      scale: [0.06, 0.06, 0.06]
+    mesh:
+      shape: sphere
+      color: [0.8, 0.08, 0.05]
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.05
+      active: true
+      orbit:
+        target: stage
+        distance: 2.4
+        yaw: 0.25
+        pitch: 0.08
+        minDistance: 0.2

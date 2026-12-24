@@ -241,6 +241,16 @@ class Application final : private Shell
 	// saying why, for an entity the scene lacks or a velocity that is not three numbers.
 	void SetLocomotion(std::span<const std::string> arguments);
 
+	// The console's look command: the point, in its model's space, the scene's entity of that id looks
+	// at (Animation::PoseTargetsComponent), or none by off. Throws, saying why, for an entity the scene
+	// lacks or a point that is not three numbers.
+	void SetLook(std::span<const std::string> arguments);
+
+	// The console's reach command: the point, in its model's space, a limb of the scene's entity of
+	// that id reaches for, or none by off. Throws as SetLook does; a limb its control file does not
+	// name reaches nothing.
+	void SetReach(std::span<const std::string> arguments);
+
 	// The console's grade: the scene's colour grade set, replaced or taken away.
 	void SetGrade(std::span<const std::string> arguments);
 

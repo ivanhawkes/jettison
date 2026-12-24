@@ -1,0 +1,27 @@
+# The Blender-made person's control (models/person.glb): seated by its tag or standing, with its hands
+# and its look sent to targets the game gives (docs/animation.md, "Feet, hands and gaze"). The targets
+# reference view (scene/targets.yaml) sends them from the console.
+version: 1
+layers:
+  - name: body
+rules:
+  - all: [body.seated]
+    layer: body
+    clip: Sit
+  - layer: body
+    clip: Idle
+limbs:
+  # An elbow bends backwards.
+  - name: hand.left
+    joints: [upper-arm.L, forearm.L, hand.L]
+    bend: [0, 0, -1]
+    flex: [2, 145]
+    swing: 150
+  - name: hand.right
+    joints: [upper-arm.R, forearm.R, hand.R]
+    bend: [0, 0, -1]
+    flex: [2, 145]
+    swing: 150
+look:
+  joints: [neck, head]
+  eyes: [eye.L, eye.R]

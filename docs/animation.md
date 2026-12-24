@@ -22,7 +22,7 @@ entities, and the sequencer (`scene/Sequence.h`).
 | Binding | One of a clip file's node names tied to one scene entity (`Scene::ClipBinding`). A node may be bound to several entities, which then move alike |
 | Clip event | A named moment in a clip, heard as playback crosses it (`Animation::ClipEvent`). The game gives the name its meaning. Not a simulation [event](glossary.md#event) |
 | Tag | A dotted name an entity holds that says what it is doing or feeling (`face.mood.angry`, `speech`), a query for a parent matching it (`Animation::AnimationTagsComponent`) |
-| Control file | `animations/<name>.control.yaml`: layers and rules that choose, by an entity's tags, the clips its model's layers play and the shapes set (`Animation::ControlFile`) |
+| Control file | `animations/<name>.control.yaml`: layers and rules that choose, by an entity's tags, the clips its model's layers play and the shapes set, and name the limbs and the look sent to targets (`Animation::ControlFile`) |
 | Blend space | `animations/<name>.blendspace.yaml`: clips at points of a character's locomotion velocity, which a player plays blended by where the velocity falls, kept in step on their sync markers (`Animation::BlendSpace`) |
 | Rotation animation | A steady turn about an axis (`Animation::RotationAnimationComponent`) |
 | Sequence | `cinematics/<name>.sequence.yaml`: shots of a camera on rails, a fade, letterbox bars and events on one timeline (`Scene::Sequence`) |
@@ -176,6 +176,43 @@ loaded control file names before it poses the rigs, and `PoseRig` plays it, on t
 the velocity of the entity's `Animation::LocomotionComponent`, which the game sets each frame; a
 blend space not loaded yet plays the rest. The console's `locomotion <entity> <x> <y> <z> | off`
 sets the velocity on the scene's entity of that id, on its model's axes, or takes it away.
+
+### Feet, hands and gaze
+
+A character's feet stand on the ground under them, its hands reach what they are sent to, and its neck,
+head and eyes turn to what it looks at (J60). The control file names the chains: `limbs`, each three
+joints with the way it bends, its limits and its fade, a foot's with its sole; and `look`, the joints that
+share a turn and the eyes that look on from them. Its format is in `animation/ControlFile.h`, and
+[an example](#feet-on-steps-and-a-look) below. The game sets the targets on the entity's
+`Animation::PoseTargetsComponent`, in the model's space, and `PoseRig` solves them over the layers and
+the shapes and under the control rigs (`source/engine/animation/src/PoseTargets.cpp`), on the worker
+pool as before. All of it is presentation: the simulation reads none of it.
+
+- **A limb** is turned and bent by the triangle its two bones make, so its end is at the target exactly
+  where it can be, and turned as the target asks, or as the pose had it. It bends the way the pose bent
+  it, and where that is all but straight, the way of its `bend`. A target past its reach is pointed at,
+  and `flex` and `swing` hold it: its bones never stretch. A target set is faded in over `fade`
+  and one taken away is faded out from where it was; at none the pose is its own to the bit.
+- **A foot**, a limb with a `sole`, stands on the ground the game gives, the grid physics found
+  ([characters](physics.md#characters)): at the highest of the cells its sole is over, tilted to their
+  normals by no more than `tilt`, raised by what the clip lifts it, so the stride is the clip's. It is
+  never in a cell's ground, and stands over it by no more than the rise within one. Its height eases to
+  other ground, and the body, the joint the legs hang from, moves with the lower foot, eased
+  slower. A step up moves the model at once: `GroundTarget::elevation` takes that out, so a standing
+  foot stays where it stood. With no ground given, in the air, the feet fade back to the clip's.
+- **A look** turns its joints together towards the target, an even share each, over the pose, so a clip's
+  own nod is kept. They turn no further than `turn` from the way the body faces, no faster than
+  `speed`, and slow as they arrive. Each eye then looks at the target exactly from where it is, within
+  `eyeTurn` of straight out of the head, in place of the pose's eyes.
+- **A MetaHuman's eyes** turn by her rig's look controls, `CTRL_expressions.eyeLookUpL` and its like, so
+  the lids and the skin round them follow. How far each turns its eye is measured as the rig is bound
+  (`BindControlRig`). They are set over the clip's and under the game's own shape weights. An eye no
+  control rig turns is turned by its joint.
+- **Beside a spoken line** each keeps its own: the line's clip moves the mouth's controls, and the look the
+  neck, the head and the eyes' look controls alone ([lip sync](characters.md#lip-sync)).
+
+The console's `look <entity> <x> <y> <z> | off` and `reach <entity> <limb> <x> <y> <z> | off` set a
+target on the scene's entity of that id, in its model's space. The solve reads a node's scale as even.
 
 ### Clip files
 
@@ -518,6 +555,50 @@ scene.get_or_emplace<Animation::LocomotionComponent>(m_walkerModel).velocity =
     glm::vec3{-locomotion.x, locomotion.y, -locomotion.z};
 ```
 
+### Feet on steps, and a look
+
+The ground sample's walker stands on its steps by two limbs of its control file, the right foot's like the
+left's:
+
+```yaml
+limbs:
+  - name: foot.left
+    joints: [thigh.L, shin.L, foot.L]
+    flex: [2, 150]
+    swing: 110
+    sole: {width: 0.09, heel: 0.075, toe: 0.175}
+```
+
+Its game gives the model the grid of the last snapshot, from where that step left the character to where
+it is drawn (`source/samples/ground/src/GroundGame.cpp`, shortened):
+
+```cpp
+targets.ground = {
+    ground->grid, glm::mat4{glm::inverse(model) * Matrix(*stepped)},
+    static_cast<float>(drawn->position.y)};
+```
+
+The test content's person (`source/test/content/animations/person.control.yaml`) looks with its neck, its
+head and its eyes:
+
+```yaml
+look:
+  joints: [neck, head]
+  eyes: [eye.L, eye.R]
+```
+
+and a game has it look at something, or nothing, by its component:
+
+```cpp
+auto &targets = registry.get_or_emplace<Animation::PoseTargetsComponent>(entity);
+targets.look = Animation::LookTarget{pointInTheModelsSpace};
+targets.limbs["hand.right"].position = leverInTheModelsSpace;
+targets.limbs.erase("hand.left");
+```
+
+The `targets`, `ground-steps` and `ground-ramp` [reference
+frames](glossary.md#reference-frame-image) show both.
+
 ### A sequence
 
 The test content's docking sequence (`source/test/content/cinematics/dock.sequence.yaml`, the first
@@ -581,7 +662,9 @@ A game whose own system places the camera orders it after `camera.rig` and befor
 
 - A blend swings round one role's origin, not round an obstacle's shape, and the blend out is a line:
   [J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md).
-- No IK; tags are not set by scripts or voices yet; no strafe clips to test a
+- A limb is three joints: a spine or a tail does not reach. A foot holds no place of its own, so what a
+  blend slides it, it slides. A look turns no more than its joints: the body does not turn to follow.
+- Tags are not set by scripts or voices yet; no strafe clips to test a
   diagonal blend's slide with: planned in [characters](characters.md), J52 to J60.
 
 ## Decisions

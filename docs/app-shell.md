@@ -296,6 +296,8 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `tag <entity> <tag>`, `tag <entity> <tag> off` | Holds an animation tag on the scene entity of that id, which its control file reads, or lets one hold go ([tags and the control file](animation.md#tags-and-the-control-file)) |
 | `say <entity> <sound>` | Says a line from the scene entity of that id, once, on the voice bus, its face moved by its model's clip of the sound file's name ([lip sync](characters.md#lip-sync)) |
 | `locomotion <entity> <x> <y> <z>`, `locomotion <entity> off` | Sets the velocity, on its model's axes, the blend spaces of the scene entity of that id play by, or takes it away ([blend spaces](animation.md#blend-spaces)) |
+| `look <entity> <x> <y> <z>`, `look <entity> off` | Turns the look of the scene entity of that id to a point in its model's space, or lets it go ([feet, hands and gaze](animation.md#feet-hands-and-gaze)) |
+| `reach <entity> <limb> <x> <y> <z>`, `reach <entity> <limb> off` | Sends a limb its control file names to a point in its model's space, or lets it go ([feet, hands and gaze](animation.md#feet-hands-and-gaze)) |
 | `sequence <name> [seconds]`, `sequence stop` | Plays a cinematic from `cinematics/` on the active camera, or stops it |
 | `grade <name> [strength] [blend]`, `grade off` | Grades the frame by a `.cube` table in `grades/`, cross-faded from the grade before over the blend, in seconds (none by default) |
 | `layer <environment, traffic or effects> [on or off]` | Draws a layer of the scene or stops, as the Scene panel's Layers do, or says whether it is drawn |

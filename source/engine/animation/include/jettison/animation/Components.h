@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -8,12 +9,14 @@
 #include <limits>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <jettison/animation/ControlRig.h>
 #include <jettison/animation/Pose.h>
+#include <jettison/math/GroundGrid.h>
 
 namespace Jettison::Animation
 {
@@ -177,6 +180,76 @@ struct SpeechComponent
 	float time{0.0f};
 };
 
+// Where a limb's end is sent (ControlLimb), in the model's space, in metres: its position, its
+// orientation, or none to keep the pose's, and how much of the way it goes, 0 to 1.
+struct LimbTarget
+{
+	glm::vec3 position{0.0f};
+	std::optional<glm::quat> orientation;
+	float weight{1.0f};
+};
+
+// What the look turns to (ControlLook), in the model's space, in metres, and how much of the way, 0
+// to 1.
+struct LookTarget
+{
+	glm::vec3 position{0.0f};
+	float weight{1.0f};
+};
+
+// The ground feet stand on (ControlSole): the grid physics found (Physics::CharacterGround), and the
+// transform from its axes, the character's as the step left it, to the model's as it is drawn, which is
+// rigid. elevation is how high the model is drawn, in metres along its up from anywhere that holds
+// still: a step up moves it at once, and the feet and the body are eased from where they were.
+struct GroundTarget
+{
+	Math::GroundGrid grid;
+	glm::mat4 transform{1.0f};
+	float elevation{0.0f};
+};
+
+// A limb's target as it is held, eased in and out by its fade, and its foot's on the ground: how far
+// the ground is over the model's own, and the normal it is tilted to.
+struct LimbState
+{
+	LimbTarget target;
+	float held{0.0f};
+	float grounded{0.0f};
+	float rise{0.0f};
+	glm::vec3 normal{0.0f, 1.0f, 0.0f};
+};
+
+// The look as it is held, and the turn of its joints, to the model's left and up, in radians.
+struct LookState
+{
+	LookTarget target;
+	float held{0.0f};
+	glm::vec2 aim{0.0f};
+};
+
+// What an entity's limbs reach for, what it looks at and the ground its feet stand on
+// (docs/animation.md, "Feet, hands and gaze"), by the limbs and the look its control file names
+// (ControlFile.h), solved over its layers and under its control rigs. A target set is faded in and one
+// taken away faded out from where it was; one moved is followed at once, but by the look's joints,
+// which turn at their speed. In the model's space, as LocomotionComponent is. Presentation's, set by
+// the game each run: no scene file holds it.
+struct PoseTargetsComponent
+{
+	// By the limb's name; one the control file does not name reaches nothing.
+	std::map<std::string, LimbTarget, std::less<>> limbs;
+	std::optional<LookTarget> look;
+
+	// None while the character is in the air.
+	std::optional<GroundTarget> ground;
+
+	// The frame loop's (Animation::PoseRig): each of the control file's limbs, the look, how far the
+	// body is moved for its feet, and the elevation the ground was last given at, none if it was not.
+	std::vector<LimbState> limbStates;
+	LookState lookState;
+	float bodyRise{0.0f};
+	std::optional<float> elevation;
+};
+
 // A value a control file's rules set, moved evenly from where it was to where the winning rule puts
 // it over that rule's fade (Animation::RunControl).
 // A control layer or shape no rule holds.
@@ -236,6 +309,20 @@ struct ControlRigShape
 // A rig's node no joint of a control rig names.
 inline constexpr std::size_t kNoNode = std::numeric_limits<std::size_t>::max();
 
+// A control that turns an eye, and how far at 1, to the model's left and up, in radians.
+struct ControlRigGazeControl
+{
+	std::size_t control{};
+	glm::vec2 turn{0.0f};
+};
+
+// An eye a control rig turns by its controls, by its node on the rig driven.
+struct ControlRigGaze
+{
+	std::size_t node{};
+	std::vector<ControlRigGazeControl> controls;
+};
+
 // One of a character's control rigs (docs/characters.md, "RigLogic in the engine"): its state, and
 // where on the rig it drives its controls are keyed and its joints, shapes and maps go, by name
 // (Animation::BindControlRig).
@@ -262,6 +349,9 @@ struct BoundControlRig
 	// Each of its maps a mesh node's wrinkle region is named for, and the region as a set value names
 	// it, wrinkle.<region> (ShapeWeightsComponent).
 	std::vector<std::pair<std::size_t, std::string>> regions;
+
+	// The eyes its look controls turn, how far measured as it is bound.
+	std::vector<ControlRigGaze> gazes;
 };
 
 // A character's control rigs, evaluated in order each frame after its layers (Animation::PoseRig): a

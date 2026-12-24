@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <format>
 #include <functional>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -298,6 +299,7 @@ void SceneUpdateSystem::Update(
 		const auto &tags = registry.storage<Animation::AnimationTagsComponent>();
 		const auto &speech = registry.storage<Animation::SpeechComponent>();
 		const auto &locomotion = registry.storage<Animation::LocomotionComponent>();
+		auto &targets = registry.storage<Animation::PoseTargetsComponent>();
 
 		// Each control file and blend space loaded here, as the workers only read the maps.
 		for (const auto &control : controls)
@@ -473,6 +475,7 @@ void SceneUpdateSystem::Update(
 
 			// A control whose file is not in yet, or did not load, plays nothing.
 			Animation::AnimationControlComponent *pControl = nullptr;
+			std::optional<Animation::TargetInputs> reach;
 			if (controls.contains(entity))
 			{
 				Animation::AnimationControlComponent &control = controls.get(entity);
@@ -489,6 +492,8 @@ void SceneUpdateSystem::Update(
 					    tags.contains(entity) ? &tags.get(entity) : nullptr, control, frameTime,
 					    pSpeech);
 					pControl = &control;
+					if (targets.contains(entity))
+						reach.emplace(*file, targets.get(entity));
 				}
 			}
 			const bool still = (pPlayer == nullptr || Animation::AtRest(*pPlayer)) &&
@@ -500,7 +505,8 @@ void SceneUpdateSystem::Update(
 			    findBlend,
 			    locomotion.contains(entity) ? locomotion.get(entity).velocity : glm::vec3{0.0f}};
 			Animation::PoseRig(
-			    *rig, pPlayer, pControl, pLayers, pShapes, frameTime, skeleton, &blends, pControlRigs);
+			    *rig, pPlayer, pControl, pLayers, pShapes, frameTime, skeleton, &blends, pControlRigs,
+			    reach ? &*reach : nullptr);
 			skeleton.restRevision = still ? revision : 0;
 			return true;
 		};

@@ -244,3 +244,6 @@ mirror --scene $CONTENT/scene/mirror.yaml
 # a board's shadow, at a steep angle, through amber glass and a quarter as bright; and one display
 # given nothing, which is off.
 screens --scene $CONTENT/scene/screens.yaml --run orbit|0|0|4.6|bench --run display|text|face|ui/screen-text.rml|780|360 --run display|shaded|face|ui/screen-gauges.rml|1020|360 --run display|steep|face|ui/screen-gauges.rml|1020|360 --run display|glazed|face|ui/screen-gauges.rml|1020|360 --run display|dim|face|ui/screen-gauges.rml|1020|360|0.25
+# The pose targets' bench (scene/targets.yaml, J60) a second and a half in: both figures' necks, heads
+# and eyes turned to the red ball between them, and the seated one's right hand on the lever's knob.
+targets --scene $CONTENT/scene/targets.yaml --run tag|seated|body.seated --run look|seated|0.55|1.5|0.7 --run look|standing|-0.45|1.5|0.7 --run reach|seated|hand.right|-0.22|0.77|0.38 --after-frames 90

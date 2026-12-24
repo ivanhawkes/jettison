@@ -1,5 +1,6 @@
 #include <jettison/animation/Playback.h>
 
+#include "PoseTargets.h"
 #include "Sync.h"
 
 #include <algorithm>
@@ -309,10 +310,78 @@ void Advance(ControlFade &fade, float frameTime)
 }
 
 
+// A MetaHuman's eyes, by the ends of their joints' and their look controls' names.
+constexpr std::string_view kEyeJointPrefix = "FACIAL_";
+constexpr std::string_view kEyeJointSuffix = "_Eye";
+constexpr std::string_view kLookControlPrefix = "CTRL_expressions.eyeLook";
+constexpr std::array<std::string_view, 2> kEyeSides{"L", "R"};
+constexpr std::array<std::string_view, 4> kLookWays{"Up", "Down", "Left", "Right"};
+
+// A control that turns its eye less than this, in radians, does not turn it: a twentieth of a degree.
+constexpr float kLeastGaze = 1.0e-3f;
+
+
+// The eyes the rig's look controls turn, and how far (BindControlRig).
+void BindGazes(const Rig &rig, BoundControlRig &bound)
+{
+	ControlRigState &state = bound.state;
+	const std::vector<std::string> &joints = state.Rig().Joints();
+	for (const std::string_view side : kEyeSides)
+	{
+		std::string name{kEyeJointPrefix};
+		name.append(side).append(kEyeJointSuffix);
+		const auto joint = static_cast<std::size_t>(std::ranges::find(joints, name) - joints.begin());
+		if (joint == joints.size() || bound.nodes[joint] == kNoNode)
+			continue;
+		ControlRigGaze gaze{bound.nodes[joint], {}};
+		const NodePlace rest = PlaceNode(rig.nodes, gaze.node);
+
+		// Where the eye looks, straight ahead at rest, with every control where it starts but one.
+		const auto look = [&](std::optional<std::size_t> control)
+		{
+			state.ResetControls();
+			if (control)
+				state.SetControl(*control, 1.0f);
+			state.Evaluate();
+			const auto driven = std::ranges::find(state.Joints(), joint, &DrivenJoint::joint);
+			return driven != state.Joints().end() ? driven->rotation : rig.nodes[gaze.node].rotation;
+		};
+		const glm::quat neutral = look(std::nullopt);
+		const glm::quat parent = rest.rotation * glm::conjugate(rig.nodes[gaze.node].rotation);
+		for (const std::string_view way : kLookWays)
+		{
+			name.assign(kLookControlPrefix).append(way).append(side);
+			const std::optional<std::size_t> control = state.Rig().FindControl(name);
+			if (!control)
+				continue;
+			const glm::quat turn = parent * look(control) * glm::conjugate(parent * neutral);
+			const glm::vec2 angles = FacingAngles(turn * glm::vec3{0.0f, 0.0f, 1.0f});
+			if (glm::length(angles) > kLeastGaze)
+				gaze.controls.push_back({*control, angles});
+		}
+		if (!gaze.controls.empty())
+			bound.gazes.push_back(std::move(gaze));
+	}
+	state.ResetControls();
+}
+
+
+// The eye's look controls set to its turn, each by its share of how far it turns the eye its way.
+void SetGaze(ControlRigState &state, const ControlRigGaze &gaze, const EyeTurn &turn)
+{
+	for (const ControlRigGazeControl &control : gaze.controls)
+	{
+		const int way = std::abs(control.turn.x) > std::abs(control.turn.y) ? 0 : 1;
+		const float value = std::clamp(turn.angles[way] / control.turn[way], 0.0f, 1.0f);
+		state.SetControl(control.control, glm::mix(state.Control(control.control), value, turn.weight));
+	}
+}
+
+
 // One control rig driven over the pose (PoseRig).
 void DriveControlRig(
-    BoundControlRig &bound, std::uint16_t level, const ShapeWeightsComponent *pShapeWeights, Pose &pose,
-    const auto &addRegion)
+    BoundControlRig &bound, std::uint16_t level, const ShapeWeightsComponent *pShapeWeights,
+    std::span<const EyeTurn> eyes, Pose &pose, const auto &addRegion)
 {
 	ControlRigState &state = bound.state;
 	state.ResetControls();
@@ -337,6 +406,9 @@ void DriveControlRig(
 		state.SetControl(z, delta.z);
 		state.SetControl(w, delta.w);
 	}
+	for (const ControlRigGaze &gaze : bound.gazes)
+		if (const auto eye = std::ranges::find(eyes, gaze.node, &EyeTurn::node); eye != eyes.end())
+			SetGaze(state, gaze, *eye);
 	if (pShapeWeights != nullptr)
 		for (const auto &[name, weight] : pShapeWeights->weights)
 			if (name.starts_with(Geometry::kControlShapePrefix))
@@ -696,7 +768,8 @@ void RunControl(
 void PoseRig(
     const Rig &rig, AnimationPlayerComponent *pPlayer, AnimationControlComponent *pControl,
     AnimationLayersComponent *pLayers, const ShapeWeightsComponent *pShapeWeights, float frameTime,
-    SkeletonComponent &skeleton, const BlendInputs *pBlends, ControlRigComponent *pControlRigs)
+    SkeletonComponent &skeleton, const BlendInputs *pBlends, ControlRigComponent *pControlRigs,
+    const TargetInputs *pTargets)
 {
 	rig.RestPose(skeleton.pose);
 	skeleton.events.clear();
@@ -759,9 +832,28 @@ void PoseRig(
 					cover = glm::mix(cover, 1.0f, std::min(amount, 1.0f));
 				}
 		}
+	std::vector<EyeTurn> eyes;
+	if (pTargets != nullptr)
+	{
+		eyes = ReachTargets(rig, pTargets->file, pTargets->targets, frameTime, skeleton.pose.nodes);
+		const auto byControls = [&](const EyeTurn &eye)
+		{
+			return pControlRigs != nullptr &&
+			       std::ranges::any_of(
+			           pControlRigs->rigs,
+			           [&](const BoundControlRig &bound)
+			           {
+				           return std::ranges::find(bound.gazes, eye.node, &ControlRigGaze::node) !=
+				                  bound.gazes.end();
+			           });
+		};
+		for (const EyeTurn &eye : eyes)
+			if (!byControls(eye))
+				TurnEye(rig, eye, skeleton.pose.nodes);
+	}
 	if (pControlRigs != nullptr)
 		for (BoundControlRig &bound : pControlRigs->rigs)
-			DriveControlRig(bound, pControlRigs->level, pShapeWeights, skeleton.pose, addRegion);
+			DriveControlRig(bound, pControlRigs->level, pShapeWeights, eyes, skeleton.pose, addRegion);
 	rig.MeshPoses(skeleton.pose, skeleton.meshes, regions ? &withRegions : pShapeWeights);
 }
 
@@ -770,7 +862,7 @@ BoundControlRig BindControlRig(
     const Rig &rig, std::shared_ptr<const ControlRig> pControlRig, std::uint32_t revision)
 {
 	const ControlRig &controlRig = *pControlRig;
-	BoundControlRig bound{ControlRigState{std::move(pControlRig)}, revision, {}, {}, {}, {}, {}};
+	BoundControlRig bound{ControlRigState{std::move(pControlRig)}, revision, {}, {}, {}, {}, {}, {}};
 
 	// Every mesh node's shapes by name, in the meshes' order.
 	std::unordered_map<std::string_view, std::vector<std::pair<std::size_t, std::size_t>>> shapes;
@@ -813,6 +905,7 @@ BoundControlRig BindControlRig(
 		        }))
 			bound.regions.emplace_back(map, std::string{Geometry::kWrinkleShapePrefix} + name);
 	}
+	BindGazes(rig, bound);
 	return bound;
 }
 } // namespace Jettison::Animation

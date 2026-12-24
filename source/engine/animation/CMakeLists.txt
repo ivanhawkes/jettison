@@ -28,6 +28,8 @@ jettison_add_module(animation
 		src/ControlRig.cpp
 		src/Playback.cpp
 		src/Pose.cpp
+		src/PoseTargets.cpp
+		src/PoseTargets.h
 		src/Rig.cpp
 		src/RigLoader.cpp
 		src/Sync.h
@@ -35,6 +37,7 @@ jettison_add_module(animation
 		tests/AnimationTests.cpp
 		tests/ControlRigFixture.h
 		tests/ControlRigTests.cpp
+		tests/PoseTargetsTests.cpp
 	PUBLIC_LIBRARIES
 		glm
 	PRIVATE_LIBRARIES
