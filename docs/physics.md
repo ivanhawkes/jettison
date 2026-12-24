@@ -302,6 +302,77 @@ recording holds few commands. `Sim::MayFly` accepts it only from a sender at the
 Otherwise physics raises `Physics::FlightControlsRefused` with the [reason](glossary.md#reason)
 `reason.physics.not_at_helm`.
 
+### A vehicle's moving parts
+
+A vehicle may carry parts of its own that move: landing gear that unfolds and folds, a hatch that
+opens and shuts (`physics/Parts.h`). Each is driven to a position from 0, stowed, to 1, out, at its own
+pace, and turned back part way from where it is. Where each part is belongs to the simulation, since a
+game's rules and a save read it; the vehicle's model shows it, by a clip of the part's name
+([a vehicle's gear and hatch](animation.md#a-vehicles-gear-and-hatch)).
+
+| Piece | What it is |
+| --- | --- |
+| `Physics::PartsDefinition` | A kind of vehicle's parts, `defs/parts/<name>.yaml`: the shape its body has with all of them stowed, and each part's name, its seconds from stowed to out, and the shapes it adds to the body while it is out |
+| `Physics::Parts` | The component: its definition's name, and each part's position and target. Saved, and shown in snapshots |
+| `Physics::StateOf` | A part's state: `Stowed`, `Moving`, `Out`, or `Held` part way where it was driven to |
+| `Physics::DrivePart` | The command: a sender, the vehicle, the part and a target. Refused, with a `DrivePartRefused`, from a sender not at the helm (`Sim::MayFly`, `reason.physics.not_at_helm`), for a part it does not have (`no_such_part`) and for a target outside 0 to 1 (`not_a_position`). A game's own rule sends it from no one in particular, or calls `VehicleParts::Drive` in the step |
+| `PartStarted`, `PartOut`, `PartStowed`, `PartStopped` | The events. A part raises `PartStarted` as it starts from rest or turns back, and then, as it comes to rest, exactly one of the others: locked out, stowed, or held part way |
+
+The system `parts` (`Physics::VehicleParts`), before `physics`, moves each part by the step's share of
+its seconds. A game attaches it as it does characters, and a world that does not saves and hashes as it
+did. A world whose parts are all at rest passes [quiet steps](#quiet-steps) over.
+
+**What stands on what.** A part with shapes, a foot or a wheel, carries the vehicle's weight while it is
+locked out, and only then. From the step it locks to the step it starts back, the body's shape is the
+definition's with the part's shapes added: a compound defined once for each set of parts that may be out
+(`lander+gear`). Physics makes the body again as for any change to its `Body`, keeping its velocity. So:
+
+- A part on its way neither carries nor meets anything, and gear drawn in under a standing vehicle lets
+  it down on its hull at once.
+- A dynamic vehicle's foot locks out only where it has room. The gear of a vehicle lying on the ground
+  waits a step short of out, `Moving`, until the vehicle is lifted clear, as physics would push the two
+  apart whichever way is nearest: without the check, a hull lying on a slab 1 m thick went down into it.
+  A kinematic vehicle, docked or on rails, is pushed by nothing, and its gear always locks.
+- The feet count in the vehicle's radius (`ShapeRadius`), so in what steering keeps clear of, and in its
+  centre of mass and inertia, as the `Body`'s mass is spread over hull and feet by volume.
+- A cast that hits the vehicle with a part out names part 0 for its hull, whatever the hull's own parts,
+  then each foot.
+
+It costs a shape for each set of carrying parts, at most 64 a kind of vehicle (`kMaxCarryingParts`, six),
+the body made again twice a cycle, an overlap as a foot locks (one a step while it waits), and at rest a
+look at each vehicle's parts a step. The feet are the definition's boxes or cylinders, not the model's nodes, since a
+server reads no model; the script that makes a model writes them, and each part's seconds, beside it.
+
+From the ground sample's definition (`source/samples/ground/assets/defs/parts/lander.yaml`, one leg of
+its four shown) and its world:
+
+```yaml
+version: 1
+shape: lander
+parts:
+  - name: gear
+    seconds: 3
+    shapes:
+      - {offset: [0.9, -0.925, -1.35], halfExtents: [0.2, 0.475, 0.2]}
+  - name: hatch
+    seconds: 1.5
+```
+
+```cpp
+definitions.Load<Physics::PartsDefinition>(
+    Physics::kPartsDirectory, Serialise::FormatVersion{Physics::kPartsVersion});
+// ...
+Physics::VehicleParts &parts = Physics::VehicleParts::Attach(world, physics);
+parts.Define(definitions); // once the shape "lander" is defined
+// ...
+registry.emplace<Physics::Parts>(lander, parts.Stowed("lander"));
+world.Commands().Push(Physics::DrivePart{player, lander, "gear", 1.0});
+
+// A rule of the game's:
+const Physics::Part *gear = Physics::FindPart(registry.get<Physics::Parts>(lander), "gear");
+const bool mayLand = gear != nullptr && Physics::StateOf(*gear) == Physics::PartState::Out;
+```
+
 ### Characters
 
 A character is a body of kind `Character`: a capsule, or any convex shape, that physics walks over
@@ -949,6 +1020,7 @@ flags stay inside it.
 | `source/engine/physics/include/jettison/physics/Shape.h` | `ShapeDefinition`, `ShapeKind` |
 | `source/engine/physics/include/jettison/physics/CollisionFile.h` | A model's collision file: `WriteCollisionFile`, `ReadCollisionFile`, `CheckCollisionShape`; `ConvexHullPoints`, Jolt's convex hull builder |
 | `source/engine/physics/include/jettison/physics/Layer.h` | `LayerDefinition`: a collision layer and what it meets; `LayersMeet`, the rule over them |
+| `source/engine/physics/include/jettison/physics/Parts.h` | `PartsDefinition`, `Parts`, `PartState`, `DrivePart` and its refusal, the parts' events, `VehicleParts` |
 | `source/engine/physics/include/jettison/physics/Flight.h` | `Handling`, `FlightControls`, `SetFlightControls`, `Thrust`, `Reason`, `StepFlight` |
 
 Tests: `source/engine/physics/tests/PhysicsTests.cpp` (bodies, shapes, offsets and compounds,
@@ -957,6 +1029,8 @@ and a slope and stopped by a steeper one, carried on a turning deck the same eve
 loaded mid-walk, and refused), `CollisionFileTests.cpp` (collision files written
 and read, refused, simplified convex hulls, and bodies colliding as a file's shape where its box
 would not), `RoomTests.cpp` (a frame model's rails, local frames, gravity and quiet steps),
+`PartsTests.cpp` (parts driven out, back and half way, two vehicles apart, stood on, saved half way, on
+any number of threads, and refused),
 `RunTimeFrameTests.cpp` (a frame defined while the world runs, a place added, saved, loaded and
 refused, [J115](kanban/03-done/simulation/p2-ft-j115-frames-and-places-added-while-running.md)) and
 `ReplayTests.cpp` (a recorded run pinned to a state hash, saves, and the rebuild across Jolt

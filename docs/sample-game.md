@@ -51,6 +51,18 @@ What it plays:
   on the steps ([feet, hands and gaze](animation.md#feet-hands-and-gaze)), and holds the tag while the
   stroll sits it.
 
+- A lander, a vehicle of 4 t with four legs that fold under it and a hatch, stands on a pad 15 m to the
+  walker's side, out of the reference frames' views: the engine's consumer of [a vehicle's moving
+  parts](physics.md#a-vehicles-moving-parts) (`defs/parts/lander.yaml` and `models/lander.glb`, both made
+  by `scripts/make-test-models.py`). The console works it: `sequence lander` looks at it, `lander up` and
+  `lander down` fly it to hover and back to its pad (`Sample::LanderControls`, by its height), and
+  `part gear 0` and `part hatch 1` drive its parts:
+
+  ```bash
+  build/clang-debug/source/samples/ground/ground --run 'sequence lander' --run '@1s lander up' \
+      --run '@2s part gear 0' --run '@6s part gear 1' --run '@10s lander down' --run '@16s part hatch 1'
+  ```
+
 Its scene is `scene/main.yaml` in its content (`source/samples/ground/assets`), which the build
 cooks as it does the test content, so the walker's clips carry the foot contacts and speeds the cook
 finds. The ground there is drawn as its physics shape has it:
@@ -71,9 +83,10 @@ Its world's hooks are `Host::Game`'s ([the host session](simulation.md#the-host-
 
 | Hook | What `GroundWorld` does |
 | --- | --- |
-| `RegisterTypes` | The simulation's types |
-| `RegisterWorld` | The components the shell draws, physics with characters, the helm, and the ground's, the rover's and the walker's shapes and gravity, in the order the shell registered its own before |
-| `CreateInitialState` | The ground and the rover on it, the local player (`App::kLocalPlayer`) at its helm, and the walker behind it |
+| `RegisterTypes` | Physics' types, and the simulation's |
+| `LoadContent` | The definition of the lander's parts |
+| `RegisterWorld` | The components the shell draws, physics with characters, the helm, the ground's, the rover's, the walker's and the lander's shapes and gravity, and the lander's parts, in the order the shell registered its own before |
+| `CreateInitialState` | The ground and the rover on it, the local player (`App::kLocalPlayer`) at its helm, the walker behind it, and the lander on its pad |
 
 `App::Game` (`source/engine/app/include/jettison/app/Game.h`) is the contract the sample exists to
 exercise. Every hook does nothing by default. These are the ones the ground sample overrides:
@@ -81,14 +94,15 @@ exercise. Every hook does nothing by default. These are the ones the ground samp
 | Hook | When the shell calls it | What the ground sample does |
 | --- | --- | --- |
 | `Register` | As the shell is made: the game's input actions | The drive keys |
-| `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation, before the scene's update, and the rover's engine, before the shell's sound |
-| `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the rover's and the walker's proxies, takes the drive context |
-| `Loaded` | A save loaded into the world | Finds the rover and the walker again and takes their saved controls as the last sent |
+| `AddCommands` | As the shell is made | `lander` and `part`, which work the lander |
+| `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation and the lander's parts, before the scene's update, and the rover's engine, before the shell's sound |
+| `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the rover's, the walker's and the lander's proxies, takes the drive context |
+| `Loaded` | A save loaded into the world | Finds the rover, the walker and the lander again and takes their saved controls as the last sent |
 | `WriteSave`, `ReadSave` | A save written; a save about to load | Marks its saves with a `ground` detail, and refuses a save without it |
 | `OpenUi` | Once the game UI is made | Its settings screen's data model, the player's palette and [display settings](app-shell.md#display-settings) (`ui/settings.rml`, shown by the console's `document ui/settings.rml`) |
-| `PollInput` | The input phase | Sends the rover's controls when the keys change, and the walker's when its stroll does |
+| `PollInput` | The input phase | Sends the rover's controls when the keys change, the walker's when its stroll does, and the lander's as its height asks |
 | `Hears` | Each event: whether the player hears it | The physics events that name the rover; the sample maps no sounds to them yet (it has no `defs/sounds`) |
-| `Describe` | An entity named in the log | Names the rover and the ground |
+| `Describe` | An entity named in the log | Names the rover, the ground and the lander |
 | `PickIn` | Where a click picks | In the ground's frame |
 | `DriveSmoke` | The render test's stages | Drives the rover ahead, then turning |
 
@@ -101,7 +115,9 @@ Its suite, `sample-ground` (`source/samples/ground/tests/GroundTests.cpp`), star
 a session over the sample's content, as the shell does, and checks that:
 
 - the rover drives ahead and turns on the ground, under gravity, at its helm;
-- the same drive gives the same world, and a save taken part-way carries on to it;
+- the same drive gives the same world, and a save taken part-way carries on to it, but for the lander,
+  asleep as it was taken, which the load wakes and which settles within a tenth of a millimetre
+  ([sleep](physics.md#sleep));
 - W and S drive the rover, and A and D turn it, in the game's context;
 - the game drives the rover from the keys, and a save loaded with W held stops it once the keys are
   read again;
@@ -117,6 +133,9 @@ a session over the sample's content, as the shell does, and checks that:
 - the walker stands, walks, runs and sits, its blend led by the idle, the walk and the run at their
   speeds and then its Sit played, through the game's frame system and the scene's update over the
   cooked content;
+- the lander, by the console, flies, draws in its gear, unfolds it, lands on it and opens its hatch, and
+  its model's legs are where its body stands on them, each clip as long as its part takes; a model without
+  the clips stays at rest;
 - the rover's engine, mixed with no device for someone at the roadside, comes higher and goes lower by
   Doppler's share of its speed, and is quieter and duller where it passes behind a wall put there; with
   `JETTISON_PASS_BY_DIR` naming a directory, both passes are written there as WAVs to listen to;

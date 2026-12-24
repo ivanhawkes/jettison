@@ -560,6 +560,34 @@ scene.get_or_emplace<Animation::LocomotionComponent>(m_walkerModel).velocity =
     glm::vec3{-locomotion.x, locomotion.y, -locomotion.z};
 ```
 
+### A vehicle's gear and hatch
+
+A vehicle's moving parts are the simulation's ([physics](physics.md#a-vehicles-moving-parts)), and its
+model shows each by a clip of the part's name, from the part stowed at its start to it out at its end.
+`App::PoseParts` (`app/PoseParts.h`) holds a layer of the model's for each part at the part's place in
+its clip, between the two newest snapshots, so the parts move smoothly at any frame rate and turn back
+where the simulation does. A game calls it each frame before `scene.update`, as the ground sample does:
+
+```cpp
+App::PoseParts(
+    scene, m_landerProxy, shell.Resources(), shell.Previous(), shell.Snapshot(), shell.Alpha(),
+    m_lander);
+```
+
+The model is made in Blender as an armature with a bone for each thing that turns, each piece a mesh of
+its own on its bone, unskinned, and an action for each part on the armature (`make_lander` in
+`scripts/make-test-models.py`). Two things to keep:
+
+- Each clip moves its own part's bones alone, or it holds the other parts still over their clips. The
+  exporter leaves a bone that does not move out of a clip with
+  `export_optimize_animation_keep_anim_armature=False`.
+- A part's `seconds` in its definition are its clip's length: the simulation's pace is the definition's,
+  and the clip is shown at it. The script writes both, and the ground suite holds them to each other, and
+  the feet's shapes to the feet as the clip leaves them.
+
+A part whose clip the model lacks is logged once and shown at rest. The clip is held rather than played,
+so its own events do not fire: a game hears the parts' events.
+
 ### Feet on steps, and a look
 
 The ground sample's walker stands on its steps by two limbs of its control file, the right foot's like the
@@ -683,7 +711,7 @@ were built is in [history](history.md).
 | --- | --- |
 | `engine/animation` | `animation/Clip.h` (tracks, clips, sampling), `animation/Playback.h` (advancing a rotation, a player, a clip and its events), `animation/Components.h`, `animation/Rig.h` (with `FindStride`, a clip's foot contacts and speed), `animation/RigLoader.h`, `animation/ClipFile.h` (the clip file's format and loader), `animation/ControlFile.h` (the control file's format and loader), `animation/BlendSpace.h` (the blend space's format, weights and loader) |
 | `engine/scene` | `scene/Sequence.h` (the sequence's format, rails, sampling and loader), `scene/SceneSystems.h` (`SceneUpdateSystem`, `SequenceSystem`, `ClipEventFired`, `SequenceEventFired`), `scene/Components.h` (`ClipPlayerComponent`, `NodePoseComponent`, `SequencePlayerComponent`, `CameraPoseComponent`) |
-| `engine/app` | `source/engine/app/src/Application.cpp` (the frame systems, `PlaySequence`, the `sequence` command, clip and sequence events to sounds) |
+| `engine/app` | `app/PoseParts.h` (a vehicle's moving parts on its model), `source/engine/app/src/Application.cpp` (the frame systems, `PlaySequence`, the `sequence` command, clip and sequence events to sounds) |
 
 Headers are under `source/engine/<module>/include/jettison/`. The tests are
 `source/engine/animation/tests/AnimationTests.cpp` (sampling, playback, events, clip files, the rig

@@ -214,6 +214,17 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   into a wall stands still. Rejected: a component on any body that makes it a character, which would
   leave `BodyKind`'s table wrong about what moves it. [Physics](physics.md#characters)
 
+- **A vehicle's moving parts are simulation state, and carry weight only locked out** (2026-12-25,
+  [J20](kanban/03-done/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md)). Where gear or a hatch is, from
+  0 to 1, is what a game's rules and a save read, so the step moves it, by seconds a definition gives, and
+  the model's clip shows it. A foot is part of the body's shape from the step it locks out until it starts
+  back, by the body's shape changing by name, which physics already makes again with its velocity kept.
+  Feet that moved with the clip would need the shape built again each step, and would press the vehicle
+  off the ground by overlapping it, which Jolt resolves whichever way is nearest; so a foot also waits to
+  lock until it has room. The feet are the definition's and not baked from the model, as a server reads no
+  model and a box or two is all a foot needs. In `physics`, beside the flight model: a module of its own
+  would hold one component. [Physics](physics.md#a-vehicles-moving-parts)
+
 ## Transit
 
 - **A transit is counted in whole steps** (2026-11-12, restated without the space game 2026-11-25).

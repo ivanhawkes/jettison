@@ -1444,7 +1444,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 
 | Item | How |
 | --- | --- |
-| [J20](kanban/01-to-do/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md) | Its glTF-clip-events row moved to J54 and its cross-fade row to J53, both done ([J54](kanban/03-done/characters/p2-ft-j54-clip-events-sync-markers-and-speed.md), [J53](kanban/03-done/characters/p2-ft-j53-poses-cross-fades-and-layers.md)); its clamps and vehicle rigs stay |
+| [J20](kanban/03-done/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md) | Its glTF-clip-events row moved to J54 and its cross-fade row to J53, both done ([J54](kanban/03-done/characters/p2-ft-j54-clip-events-sync-markers-and-speed.md), [J53](kanban/03-done/characters/p2-ft-j53-poses-cross-fades-and-layers.md)); its clamps and its vehicle's rigs are done too |
 | [J37](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j37-geometry-the-cook-and-levels-of-detail.md) | Relies on it: the cooked reader, the cook's settings and its records. J52 and J54 add processors to it |
 | [J40](kanban/03-done/geometry-and-ray-tracing/p2-ft-j40-gpu-culling-and-mesh-shader-drawing.md) | Skinned, morphed and hair draws stay on the indexed path |
 | [J42](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) | Now needs J51: it refits from the deform pass, and builds no compute skinning of its own |

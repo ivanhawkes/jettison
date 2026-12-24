@@ -3,6 +3,7 @@
 #include <entt/entt.hpp>
 
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,10 @@
 #include <jettison/sample/RoverInput.h>
 #include <jettison/scene/CameraRigs.h>
 
+namespace Jettison::Physics
+{
+class VehicleParts;
+}
 namespace Jettison::Sim
 {
 struct Snapshot;
@@ -25,16 +30,24 @@ class DataModel;
 namespace Jettison::Sample
 {
 // The ground sample's world (docs/sample-game.md), as the shell starts it through a session: the
-// shell's components and physics, the helm, the ground's and the rover's shapes and gravity, and the
-// ground with the rover on it, the local player at its helm.
+// shell's components and physics, the helm, the ground's and the rover's shapes and gravity, the
+// lander's parts, and the ground with the rover on it, the local player at its helm.
 class GroundWorld final : public Host::Game
 {
   public:
 	void RegisterTypes() override;
 
+	void LoadContent(
+	    const Vfs::FileSystem &files, std::span<const Host::Package> packages,
+	    Sim::DefinitionRegistry &definitions) override;
+
 	void RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegistry &definitions) override;
 
 	void CreateInitialState(Sim::SimWorld &world) override;
+
+  private:
+	// The world's, from RegisterWorld on.
+	const Physics::VehicleParts *m_pParts{nullptr};
 };
 
 // A display setting (App::DisplaySetting) as the settings screen shows it, in the player's language:
@@ -67,16 +80,22 @@ class GroundGame final : public App::Game
 	// The drive keys (RoverInput).
 	void Register(App::Shell &shell) override;
 
+	// lander, which flies it up to hover or down to its pad, and part, which drives one of its parts:
+	// what works them, as a game's keys and rules would.
+	void AddCommands(Console::Console &console, App::Shell &shell) override;
+
 	// The camera behind the rover, after the shell's rigs, the walker's animation, before the scene's
-	// update (AnimateWalker), and the rover's engine, before the shell's sound (DriveEngine).
+	// update (AnimateWalker), as the lander's parts are (App::PoseParts), and the rover's engine,
+	// before the shell's sound (DriveEngine).
 	void RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell) override;
 
-	// The rover's and the walker's proxies made in the scene (BindProxy), and the drive context taken.
+	// The rover's, the walker's and the lander's proxies made in the scene (BindProxy), and the drive
+	// context taken.
 	void SceneLoaded(App::Shell &shell) override;
 
-	// The rover and the walker found again, and their controls as the save has them taken as the ones
-	// last sent, so the keys' and the stroll's next changes are sent whatever was held as the game
-	// saved.
+	// The rover, the walker and the lander found again, and their controls as the save has them taken
+	// as the ones last sent, so the keys' and the stroll's next changes are sent whatever was held as
+	// the game saved.
 	void Loaded(App::Shell &shell) override;
 
 	// The game's detail in its saves, and a save without it, another game's, refused.
@@ -93,8 +112,8 @@ class GroundGame final : public App::Game
 	void UpdateUi(App::Shell &shell) override;
 
 	// The keys, as the rover's controls when they change, and the walker's stroll (StrollAt) at the
-	// snapshot's time, as its controls when they change: the game's own rule, sent by no one in
-	// particular.
+	// snapshot's time, as its controls when they change, and the lander's by its height
+	// (LanderControls): the game's own rules, sent by no one in particular.
 	void PollInput(const Input::InputSystem &input, App::Shell &shell) override;
 
 	// The walker's model given its locomotion, the snapshot's turned into the model's axes, which its
@@ -139,6 +158,12 @@ class GroundGame final : public App::Game
 	entt::entity m_walkerModel{entt::null};
 	Physics::CharacterControls m_walkerSent;
 	bool m_seated{false};
+
+	// The lander, its proxy, which draws its model, whether it is to fly, and its controls last sent.
+	entt::entity m_lander{entt::null};
+	entt::entity m_landerProxy{entt::null};
+	bool m_landerFlies{false};
+	Physics::FlightControls m_landerSent;
 	Scene::ChaseCamera m_camera{{.offset = {0.0, 3.0, 9.0}, .lookAhead = 6.0, .smoothing = 4.0}};
 
 	// The palette's name, as the settings screen shows it.

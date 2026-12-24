@@ -1,0 +1,14 @@
+# Written by scripts/make-test-models.py with the lander's model: its parts, each taking its clip's length,
+# and its legs as the gear holds them out.
+version: 1
+shape: lander
+parts:
+  - name: gear
+    seconds: 3
+    shapes:
+      - {offset: [0.9, -0.925, -1.35], halfExtents: [0.2, 0.475, 0.2]}
+      - {offset: [-0.9, -0.925, -1.35], halfExtents: [0.2, 0.475, 0.2]}
+      - {offset: [0.9, -0.925, 1.35], halfExtents: [0.2, 0.475, 0.2]}
+      - {offset: [-0.9, -0.925, 1.35], halfExtents: [0.2, 0.475, 0.2]}
+  - name: hatch
+    seconds: 1.5

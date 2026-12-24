@@ -11,17 +11,22 @@
 #include <jettison/animation/Components.h>
 #include <jettison/animation/Playback.h>
 #include <jettison/animation/Rig.h>
+#include <jettison/app/PoseParts.h>
 #include <jettison/app/SmokeSequence.h>
 #include <jettison/audio/DrivenSounds.h>
+#include <jettison/console/Console.h>
 #include <jettison/core/Log.h>
+#include <jettison/core/Text.h>
 #include <jettison/ecs/Scheduler.h>
 #include <jettison/physics/Components.h>
+#include <jettison/physics/Parts.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/CameraRigs.h>
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Scene.h>
+#include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/SaveGame.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
@@ -49,6 +54,9 @@ constexpr std::string_view kSaveDetail = "ground";
 constexpr std::string_view kWalkerModel = "models/person.glb";
 constexpr std::string_view kWalkerControl = "animations/walker.control.yaml";
 
+// The lander's, whose clips gear and hatch show its parts.
+constexpr std::string_view kLanderModel = "models/lander.glb";
+
 // The rover's engine, a driven sound's definition.
 constexpr std::string_view kRoverEngine = "rover";
 
@@ -72,23 +80,35 @@ glm::dmat4 Matrix(const Sim::Transform &transform)
 
 void GroundWorld::RegisterTypes()
 {
-	Sim::RegisterTypes();
+	Physics::RegisterTypes();
+}
+
+
+void GroundWorld::LoadContent(
+    const Vfs::FileSystem & /*files*/, std::span<const Host::Package> /*packages*/,
+    Sim::DefinitionRegistry &definitions)
+{
+	definitions.Load<Physics::PartsDefinition>(
+	    Physics::kPartsDirectory, Serialise::FormatVersion{Physics::kPartsVersion});
 }
 
 
 // In the order the shell registered its own before a game's, so a save from before the session reads.
-void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegistry & /*definitions*/)
+void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegistry &definitions)
 {
 	Physics::PhysicsWorld &physics = Physics::ComposePhysicalWorld(world);
 	world.RegisterComponent<Sim::Helm>();
 	physics.AttachCharacters(world);
 	DefineGround(physics);
+	Physics::VehicleParts &parts = Physics::VehicleParts::Attach(world, physics);
+	parts.Define(definitions);
+	m_pParts = &parts;
 }
 
 
 void GroundWorld::CreateInitialState(Sim::SimWorld &world)
 {
-	MakeGround(world, App::kLocalPlayer);
+	MakeGround(world, *m_pParts, App::kLocalPlayer);
 }
 
 
@@ -118,6 +138,30 @@ void GroundGame::Register(App::Shell &shell)
 }
 
 
+void GroundGame::AddCommands(Console::Console &console, App::Shell &shell)
+{
+	console.RegisterCommand(
+	    "lander", "Flies the lander up to hover, or down onto its pad: lander up|down",
+	    [this](Console::Console &, std::span<const std::string> arguments)
+	    {
+		    if (arguments.size() != 1 || (arguments[0] != "up" && arguments[0] != "down"))
+			    throw std::invalid_argument{"takes up or down"};
+		    m_landerFlies = arguments[0] == "up";
+	    });
+	console.RegisterCommand(
+	    "part",
+	    "Drives a moving part of the lander, from 0, stowed, to 1, out: part gear|hatch <position>",
+	    [this, &shell](Console::Console &, std::span<const std::string> arguments)
+	    {
+		    const std::optional<double> position =
+		        arguments.size() == 2 ? Core::ParseNumber<double>(arguments[1]) : std::nullopt;
+		    if (!position)
+			    throw std::invalid_argument{"takes gear or hatch, and a position from 0 to 1"};
+		    shell.World().Commands().Push(Physics::DrivePart{{}, m_lander, arguments[0], *position});
+	    });
+}
+
+
 void GroundGame::RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell)
 {
 	Ecs::SystemDescription camera{
@@ -140,6 +184,19 @@ void GroundGame::RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell)
 	    [this, &shell](entt::registry &scene, double /*deltaTime*/) { AnimateWalker(scene, shell); }};
 	walker.before = {"scene.update"};
 	frame.Register(std::move(walker));
+	Ecs::SystemDescription lander{
+	    "ground.lander",
+	    Ecs::TickPhase::Presentation,
+	    Ecs::Access::Of<Scene::RigComponent>().Writing<Animation::AnimationLayersComponent>(),
+	    {},
+	    [this, &shell](entt::registry &scene, double /*deltaTime*/)
+	    {
+		    App::PoseParts(
+		        scene, m_landerProxy, shell.Resources(), shell.Previous(), shell.Snapshot(),
+		        shell.Alpha(), m_lander);
+	    }};
+	lander.before = {"scene.update"};
+	frame.Register(std::move(lander));
 	Ecs::SystemDescription engine{
 	    "ground.engine",
 	    Ecs::TickPhase::Presentation,
@@ -168,6 +225,9 @@ void GroundGame::Loaded(App::Shell &shell)
 	const auto *walking =
 	    m_walker != entt::null ? world.try_get<Physics::CharacterControls>(m_walker) : nullptr;
 	m_walkerSent = walking != nullptr ? *walking : Physics::CharacterControls{};
+	const auto *flown =
+	    m_lander != entt::null ? world.try_get<Physics::FlightControls>(m_lander) : nullptr;
+	m_landerSent = flown != nullptr ? *flown : Physics::FlightControls{};
 }
 
 
@@ -271,12 +331,15 @@ void GroundGame::BindProxy(App::Shell &shell)
 	m_rover = FindRover(shell.World().Registry());
 	m_ground = FindGround(shell.World().Registry());
 	m_walker = FindWalker(shell.World().Registry());
+	m_lander = FindLander(shell.World().Registry());
 	entt::registry &scene = shell.Scene().Registry();
 	const auto proxies = scene.view<Scene::SimProxyComponent>();
 	if (!proxies.empty())
 	{
 		for (auto [proxy, component] : proxies.each())
-			component.simEntity = proxy == m_walkerProxy ? m_walker : m_rover;
+			component.simEntity = proxy == m_walkerProxy   ? m_walker
+			                      : proxy == m_landerProxy ? m_lander
+			                                               : m_rover;
 		return;
 	}
 
@@ -310,6 +373,17 @@ void GroundGame::BindProxy(App::Shell &shell)
 	scene.emplace<Scene::MeshComponent>(m_walkerModel, std::move(model));
 	scene.emplace<Animation::AnimationControlComponent>(m_walkerModel).file = kWalkerControl;
 	m_seated = false;
+
+	// The lander's, its model in its own axes.
+	m_landerProxy = scene.create();
+	scene.emplace<Scene::BuiltComponent>(m_landerProxy);
+	scene.emplace<Scene::TransformComponent>(m_landerProxy);
+	scene.emplace<Scene::SimProxyComponent>(m_landerProxy, m_lander);
+	Scene::MeshComponent lander;
+	lander.model = kLanderModel;
+	scene.emplace<Scene::RigComponent>(
+	    m_landerProxy, shell.Resources().Load<Animation::Rig>(lander.model));
+	scene.emplace<Scene::MeshComponent>(m_landerProxy, std::move(lander));
 }
 
 
@@ -376,6 +450,20 @@ void GroundGame::PollInput(const Input::InputSystem &input, App::Shell &shell)
 			shell.World().Commands().Push(Physics::SetCharacterControls{{}, m_walker, walking});
 		}
 	}
+	const Sim::Transform *lander = shell.Snapshot().Find(m_lander);
+	const auto *parts = shell.Snapshot().Get<Physics::Parts>(m_lander);
+	if (lander != nullptr && parts != nullptr)
+	{
+		const Physics::Part *gear = Physics::FindPart(*parts, kGear);
+		const Physics::FlightControls flown = LanderControls(
+		    m_landerFlies, lander->position.y,
+		    gear != nullptr && Physics::StateOf(*gear) == Physics::PartState::Out);
+		if (flown != m_landerSent)
+		{
+			m_landerSent = flown;
+			shell.World().Commands().Push(Physics::SetFlightControls{{}, m_lander, flown});
+		}
+	}
 	if (m_rover == entt::null)
 		return;
 	Physics::FlightControls controls;
@@ -419,6 +507,8 @@ std::optional<std::string> GroundGame::Describe(entt::entity entity) const
 		return "the rover";
 	if (entity == m_ground)
 		return "the ground";
+	if (entity == m_lander)
+		return "the lander";
 	return std::nullopt;
 }
 

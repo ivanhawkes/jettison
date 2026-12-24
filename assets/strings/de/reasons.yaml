@@ -31,3 +31,5 @@ reason:
     not_at_helm: der Absender ist nicht am Steuer des Fahrzeugs
     not_controller: der Absender befehligt die Figur nicht
     not_a_velocity: die Geschwindigkeit, mit der die Figur gehen soll, ist keine
+    no_such_part: das Fahrzeug hat kein solches Teil
+    not_a_position: ein Teil wird in eine Stellung von 0 bis 1 gefahren

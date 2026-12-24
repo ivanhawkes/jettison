@@ -34,3 +34,5 @@ reason:
     not_at_helm: its sender is not at the vehicle's helm
     not_controller: its sender does not command the character
     not_a_velocity: it asks the character to walk at a velocity that is not one
+    no_such_part: the vehicle has no such part
+    not_a_position: a part is driven to a position from 0 to 1

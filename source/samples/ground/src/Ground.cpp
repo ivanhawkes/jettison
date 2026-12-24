@@ -12,6 +12,7 @@
 #include <jettison/physics/Character.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/Flight.h>
+#include <jettison/physics/Parts.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/physics/Shape.h>
 #include <jettison/sim/SimWorld.h>
@@ -56,6 +57,30 @@ constexpr std::array<Tread, 4> kTreads{{
     {"ramp", {0.8f, 0.05f, 0.7713f}, {3.0, 0.13138, 17.43833}, 0.235545},
 }};
 
+// The lander's shape and its parts' definition, by the one name, and its pad, beside the walker's steps
+// and behind their camera's view and the chase camera's, so neither reference frame has it.
+constexpr std::string_view kLander = "lander";
+constexpr std::string_view kPadShape = "pad";
+constexpr glm::vec3 kPadHalfExtents{2.5f, 0.1f, 3.0f};
+constexpr glm::dvec3 kPadPlace{-12.0, 0.1, 16.0};
+
+// The lander's mass in kilograms, its thrust up and down, which lifts it against gravity, and the most
+// its assist lets it climb or sink.
+constexpr float kLanderMass = 4000.0f;
+constexpr float kLanderThrust = 15.0f;
+constexpr float kLanderSpeed = 2.0f;
+
+// The shares of that speed it climbs and sinks at, and the one that holds it: what gravity takes in a
+// step, which its thrust gives back before each.
+constexpr float kClimb = 0.6f;
+constexpr float kSink = -0.3f;
+constexpr float kGravity = 9.81f;
+constexpr float kStepsASecond = 60.0f;
+constexpr float kHold = kGravity / kStepsASecond / kLanderSpeed;
+
+// How far above where it stands its thrust is cut, in metres: a little over what physics rests it at.
+constexpr double kTouchdown = 0.02;
+
 // A person's mass, in kilograms, which is what it pushes with.
 constexpr float kWalkerMass = 70.0f;
 
@@ -84,7 +109,7 @@ class GroundModel final : public Physics::FrameModel
 
 	std::function<glm::dvec3(const glm::dvec3 &)> GravityAt(double /*simSeconds*/) const override
 	{
-		return [](const glm::dvec3 &) { return glm::dvec3{0.0, -9.81, 0.0}; };
+		return [](const glm::dvec3 &) { return glm::dvec3{0.0, -double{kGravity}, 0.0}; };
 	}
 };
 } // namespace
@@ -103,6 +128,10 @@ void DefineGround(Physics::PhysicsWorld &physics)
 	physics.DefineShape(std::string{kGroundShape}, box);
 	box.halfExtents = kRoverHalfExtents;
 	physics.DefineShape("rover", box);
+	box.halfExtents = kLanderHalfExtents;
+	physics.DefineShape(std::string{kLander}, box);
+	box.halfExtents = kPadHalfExtents;
+	physics.DefineShape(std::string{kPadShape}, box);
 	Physics::ShapeDefinition capsule;
 	capsule.kind = Physics::ShapeKind::Capsule;
 	capsule.radius = kWalkerRadius;
@@ -117,7 +146,8 @@ void DefineGround(Physics::PhysicsWorld &physics)
 }
 
 
-entt::entity MakeGround(Sim::SimWorld &world, Sim::Controller player)
+entt::entity MakeGround(
+    Sim::SimWorld &world, const Physics::VehicleParts &parts, Sim::Controller player)
 {
 	entt::registry &registry = world.Registry();
 	const entt::entity ground = registry.create();
@@ -168,7 +198,39 @@ entt::entity MakeGround(Sim::SimWorld &world, Sim::Controller player)
 		registry.emplace<Physics::Body>(
 		    entity, Physics::Body{Physics::BodyKind::Static, std::string{tread.shape}});
 	}
+
+	const entt::entity pad = registry.create();
+	registry.emplace<Sim::Transform>(pad, Sim::Transform{kPadPlace});
+	registry.emplace<Sim::InFrame>(pad, GroundFrame());
+	registry.emplace<Physics::Body>(
+	    pad, Physics::Body{Physics::BodyKind::Static, std::string{kPadShape}});
+	const entt::entity lander = registry.create();
+	registry.emplace<Sim::Transform>(lander, Sim::Transform{{kPadPlace.x, kLanderStands, kPadPlace.z}});
+	registry.emplace<Sim::InFrame>(lander, GroundFrame());
+	registry.emplace<Physics::Body>(
+	    lander, Physics::Body{Physics::BodyKind::Dynamic, std::string{kLander}, kLanderMass});
+	registry.emplace<Physics::Velocity>(lander);
+	registry.emplace<Physics::Handling>(
+	    lander, Physics::Handling{.vertical = kLanderThrust, .maxSpeed = kLanderSpeed});
+	registry.emplace<Physics::FlightControls>(lander, LanderControls(false, kLanderStands, true));
+	Physics::Parts &landers = registry.emplace<Physics::Parts>(lander, parts.Stowed(kLander));
+	for (Physics::Part &part : landers.parts)
+		if (part.name == kGear)
+			part.position = part.target = 1.0;
 	return rover;
+}
+
+
+Physics::FlightControls LanderControls(bool fly, double height, bool gearOut)
+{
+	Physics::FlightControls controls;
+	if (fly)
+		controls.linear.y = height < kLanderHovers ? kClimb : kHold;
+	else if (height > (gearOut ? kLanderStands : kLanderLies) + kTouchdown)
+		controls.linear.y = kSink;
+	else
+		controls.assist = false;
+	return controls;
 }
 
 
@@ -186,7 +248,7 @@ Stroll StrollAt(double seconds)
 
 entt::entity FindRover(const entt::registry &world)
 {
-	const auto rovers = world.view<const Physics::Handling>();
+	const auto rovers = world.view<const Sim::Helm>();
 	return rovers.empty() ? entt::entity{entt::null} : rovers.front();
 }
 
@@ -197,6 +259,13 @@ entt::entity FindWalker(const entt::registry &world)
 		if (body.kind == Physics::BodyKind::Character)
 			return entity;
 	return entt::null;
+}
+
+
+entt::entity FindLander(const entt::registry &world)
+{
+	const auto landers = world.view<const Physics::Parts>();
+	return landers.empty() ? entt::entity{entt::null} : landers.front();
 }
 
 

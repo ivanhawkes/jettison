@@ -33,6 +33,7 @@ jettison_add_module(app
 		include/jettison/app/Game.h
 		include/jettison/app/Mounts.h
 		include/jettison/app/Obstruction.h
+		include/jettison/app/PoseParts.h
 		include/jettison/app/RenderApplication.h
 		include/jettison/app/SmokeSequence.h
 	SOURCES
@@ -48,6 +49,7 @@ jettison_add_module(app
 		src/GlfwInput.h
 		src/Mounts.cpp
 		src/Obstruction.cpp
+		src/PoseParts.cpp
 		src/RenderApplication.cpp
 		src/RunLog.h
 		src/Saves.cpp

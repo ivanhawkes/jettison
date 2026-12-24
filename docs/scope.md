@@ -17,8 +17,8 @@ build every genre's features now: a capability marked Out is reassessed when a c
 
 | Verdict | Meaning | Example |
 | --- | --- | --- |
-| In | Built. Open work on it is a backlog item, linked | Animation, with a vehicle's own rigs still open ([J20](kanban/01-to-do/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md)) |
-| Open | Accepted but not built yet: a backlog item, linked | A vehicle's own rigs ([J20](kanban/01-to-do/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md)) |
+| In | Built. Open work on it is a backlog item, linked | Animation, with cinematics' leftovers still open ([J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)) |
+| Open | Accepted but not built yet: a backlog item, linked | A prebuilt SDK ([J18](kanban/01-to-do/runtime-and-platform/p3-ft-j18-a-prebuilt-sdk.md)) |
 | Reframed | The need is real, but the usual solution is the wrong one here; the row says what serves it instead | Pathfinding: A* over graphs, not over navigation meshes |
 | Deferred | Possibly needed, but built only on measured evidence or when a consumer asks | Containers other than the standard ones, until a profile names one |
 | Out | Not built | VR |
@@ -266,6 +266,7 @@ How: [animation and cinematics](animation.md).
 | --- | --- | --- |
 | Clips | In | glTF clips and clip files that keyframe scene entities, with events a game gives meaning to |
 | Skeletons | In | glTF skins for mechanical rigs |
+| A vehicle's moving parts | In | Landing gear and hatches driven by the simulation and shown by the model's clips, a foot carrying weight while it is out ([J20](kanban/03-done/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md)) |
 | Transform animation | In | Keyframed position, rotation and scale tracks on any scene entity |
 | Poses, forward kinematics | In | The hierarchy evaluation the sampler already does; not a public system |
 | Cinematics | In | Shots on camera rails, cut or blended, with a fade, letterbox and events, as data a mod replaces ([J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)) |
@@ -282,7 +283,7 @@ How: [animation and cinematics](animation.md).
 | Two-bone IK, look-at | In | Feet on the ground physics finds, hands on targets, and a neck, head and eyes that follow, as presentation ([J60](kanban/03-done/characters/p6-ft-j60-two-bone-ik-and-look-at.md)) |
 | Crowds of animated characters | Out | Each animated instance has its own vertices: dozens, not hundreds |
 
-More animation work is [J20](kanban/01-to-do/audio-and-animation/p4-ft-j20-a-vehicles-own-rigs.md).
+More animation work is [J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md).
 
 ## Runtime: core and platform
 

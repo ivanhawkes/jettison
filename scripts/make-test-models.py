@@ -14,7 +14,12 @@
 # head and eyes for chains and a look to turn (docs/animation.md, "Feet, hands and gaze"); the ground
 # sample's content has a copy. elbow.glb is an arm hanging from its shoulder, 0.7 m up, whose shapes
 # elbow-point and biceps its mesh's pose driver weighs by the forearm's bend (docs/characters.md,
-# "Correctives driven by the pose"), with a clip, Straight, and another, Bent. Nothing is random: the same script makes the same files.
+# "Correctives driven by the pose"), with a clip, Straight, and another, Bent. lander.glb is the ground
+# sample's small vehicle with parts of its own (docs/physics.md, "A vehicle's moving parts"): a hull
+# about the origin, four legs that fold into wells under it by a clip, gear, and a hatch in its starboard
+# side, by a clip, hatch, each clip from the part stowed to it out; the parts' definition, whose seconds
+# are the clips' lengths and whose shapes are the legs, is written beside it. Nothing is random: the same
+# script makes the same files.
 # Cooked, the models draw their library materials (source/test/content/materials), whose textures are
 # these images as files of their own (textures/props/crate, textures/characters/arm): a change to an
 # image here is written there too, as <material>-color.png.
@@ -28,6 +33,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 OUT = os.path.join(ROOT, 'source', 'test', 'content', 'models')
 # The ground sample's walker is person.glb, in the sample's own content.
 GROUND = os.path.join(ROOT, 'source', 'samples', 'ground', 'assets', 'models')
+LANDER_PARTS = os.path.join(GROUND, '..', 'defs', 'parts', 'lander.yaml')
 FPS = 24
 
 
@@ -605,8 +611,177 @@ def make_elbow():
 	    export_extras=True)
 
 
+# The lander: half its hull's sides (src/Ground.h of the ground sample, kLanderHalfExtents), its nose along +Y;
+# each leg's hinge, out from the middle, along and up, how long the leg is from it to its ankle and how
+# thick, and half its pad's side and the pad's thickness.
+LANDER = (1.5, 2.0, 0.6)
+HINGE = (0.9, 1.35, -0.45)
+LEG = 0.87
+LEG_THICK = 0.14
+PAD = 0.2
+PAD_THICK = 0.08
+# The hatch: half its width, its sill, its top and its thickness, and how far it swings down, in degrees.
+HATCH = (0.49, -0.21, 0.37, 0.06)
+HATCH_SWING = 110
+# Each clip's length in frames; the rear legs start this many after the front ones and end as many later.
+GEAR_FRAMES = 3 * FPS
+GEAR_LAG = FPS // 2
+HATCH_FRAMES = FPS * 3 // 2
+
+
+def make_lander():
+	clear()
+	colours = {
+	    'lander-hull': ((0.72, 0.72, 0.7, 1), 0.5), 'lander-dark': ((0.04, 0.045, 0.055, 1), 0.35),
+	    'lander-gear': ((0.3, 0.32, 0.36, 1), 0.4), 'lander-hatch': ((0.8, 0.36, 0.07, 1), 0.5)}
+	for name, (colour, roughness) in colours.items():
+		bsdf = bpy.data.materials.new(name).node_tree.nodes['Principled BSDF']
+		bsdf.inputs['Base Color'].default_value = colour
+		bsdf.inputs['Roughness'].default_value = roughness
+
+	def solid(name, slots, vertices, faces, materials=None):
+		mesh = bpy.data.meshes.new(name)
+		mesh.from_pydata(vertices, [], faces)
+		for slot in slots:
+			mesh.materials.append(bpy.data.materials[slot])
+		for polygon, slot in zip(mesh.polygons, materials or [0] * len(faces)):
+			polygon.material_index = slot
+		mesh.validate()
+		thing = bpy.data.objects.new(name, mesh)
+		bpy.context.scene.collection.objects.link(thing)
+		return thing
+
+	def boxes(name, slot, bounds):
+		# Boxes from a low corner to a high one, as one mesh.
+		vertices, faces = [], []
+		for low, high in bounds:
+			first = len(vertices)
+			vertices += [tuple((high if corner >> axis & 1 else low)[axis] for axis in range(3)) for corner in range(8)]
+			faces += [tuple(first + corner for corner in quad) for quad in (
+			    (0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5))]
+		return solid(name, [slot], vertices, faces)
+
+	# The hull: eight-sided sections from the tail to the nose, each (along, half its width, bottom, top),
+	# its corners cut by CUT. The slope behind the nose is the windscreen.
+	cut = 0.2
+	sections = [(-LANDER[1], 1.25, -0.5, 0.45), (-1.75, LANDER[0], -LANDER[2], LANDER[2]),
+	            (1.0, LANDER[0], -LANDER[2], LANDER[2]), (1.65, 1.3, -0.6, 0.2), (LANDER[1], 0.9, -0.45, -0.02)]
+	ring = [(1, 0, 1), (1, 1, 0), (1, 1, 0), (1, 0, 1), (-1, 0, 1), (-1, 1, 0), (-1, 1, 0), (-1, 0, 1)]
+	vertices, faces, materials = [], [], []
+	for along, wide, low, high in sections:
+		for corner, (side, flank, _) in enumerate(ring):
+			up = corner in (2, 3, 4, 5)
+			taken = min(cut, (high - low) / 3)
+			height = (high - (taken if flank else 0)) if up else (low + (taken if flank else 0))
+			vertices.append((side * (wide if flank else wide - cut), along, height))
+	for section in range(len(sections) - 1):
+		for corner in range(8):
+			after = (corner + 1) % 8
+			faces.append((section * 8 + corner, section * 8 + 8 + corner, section * 8 + 8 + after, section * 8 + after))
+			materials.append(1 if section == 2 and corner == 3 else 0)
+	faces += [tuple(range(8)), tuple(reversed(range(len(vertices) - 8, len(vertices))))]
+	hull = solid('hull', ['lander-hull', 'lander-dark'], vertices, faces, materials + [0, 0])
+
+	# The wells the legs fold into and the room behind the hatch, cut out of it, dark within.
+	wide, sill, head, thick = HATCH
+	wells = [((x * HINGE[0] - 0.24, min(y * 0.2, y * 1.52), -1.0), (x * HINGE[0] + 0.24, max(y * 0.2, y * 1.52), -0.3))
+	         for x in (-1, 1) for y in (-1, 1)]
+	cutter = boxes('cutter', 'lander-dark', wells + [((0.75, -wide - 0.01, sill - 0.01), (2.0, wide + 0.01, head + 0.01))])
+	cut_out = hull.modifiers.new('wells', 'BOOLEAN')
+	cut_out.object, cut_out.operation, cut_out.solver = cutter, 'DIFFERENCE', 'EXACT'
+	cut_out.material_mode = 'TRANSFER'
+	bpy.context.view_layer.objects.active = hull
+	hull.select_set(True)
+	bpy.ops.object.modifier_apply(modifier='wells')
+	bpy.data.objects.remove(cutter)
+
+	armature = bpy.data.armatures.new('Rig')
+	rig = bpy.data.objects.new('Rig', armature)
+	bpy.context.scene.collection.objects.link(rig)
+	bpy.context.view_layer.objects.active = rig
+	bpy.ops.object.mode_set(mode='EDIT')
+	legs = [(end + side, x, y) for end, y in (('front-', 1), ('rear-', -1)) for side, x in (('starboard', 1), ('port', -1))]
+	for name, x, y in legs:
+		leg = armature.edit_bones.new('leg-' + name)
+		leg.head = (x * HINGE[0], y * HINGE[1], HINGE[2])
+		leg.tail = (x * HINGE[0], y * (HINGE[1] - LEG), HINGE[2])
+		pad = armature.edit_bones.new('pad-' + name)
+		pad.head, pad.tail, pad.parent = leg.tail, leg.tail - Vector((0, y * PAD, 0)), leg
+	bone = armature.edit_bones.new('hatch')
+	bone.head, bone.tail = (LANDER[0], 0, sill), (LANDER[0], 0, head)
+	bpy.ops.object.mode_set(mode='OBJECT')
+
+	# Each part a mesh of its own on its bone, unskinned, in its place with every part stowed, and named
+	# apart from the bone.
+	def carry(thing, bone=None):
+		thing.parent = rig
+		if bone is not None:
+			thing.parent_type, thing.parent_bone = 'BONE', bone
+		bpy.context.view_layer.update()
+		thing.matrix_world = Matrix.Identity(4)
+
+	carry(hull)
+	for name, x, y in legs:
+		along, half = y * (HINGE[1] - LEG), LEG_THICK / 2
+		across = x * HINGE[0]
+		carry(boxes(f'leg-{name}-mesh', 'lander-gear', [
+		    ((across - half, min(along, y * (HINGE[1] + half)), HINGE[2] - half), (across + half, max(along, y * (HINGE[1] + half)), HINGE[2] + half)),
+		    ((across - 0.13, y * HINGE[1] - 0.1, HINGE[2] - 0.1), (across + 0.13, y * HINGE[1] + 0.1, HINGE[2] + 0.1))]), 'leg-' + name)
+		carry(boxes(f'pad-{name}-mesh', 'lander-gear', [
+		    ((across - PAD, along - PAD, HINGE[2] - PAD_THICK), (across + PAD, along + PAD, HINGE[2]))]), 'pad-' + name)
+	carry(boxes('hatch-mesh', 'lander-hatch', [((LANDER[0] - thick, -wide, sill), (LANDER[0], wide, head))]), 'hatch')
+
+	bpy.context.view_layer.objects.active = rig
+	bpy.ops.object.mode_set(mode='POSE')
+	rig.animation_data_create()
+
+	def turn(name, degrees, axis, frame):
+		# The bone turned about an axis of the model's, from its rest.
+		bone = rig.pose.bones[name]
+		rest = bone.bone.matrix_local.to_3x3()
+		bone.rotation_quaternion = (rest.inverted() @ Matrix.Rotation(math.radians(degrees), 3, axis) @ rest).to_quaternion()
+		bone.keyframe_insert('rotation_quaternion', frame=frame)
+
+	def eased(share):
+		share = min(1.0, max(0.0, share))
+		return share * share * (3 - 2 * share)
+
+	def key_gear(rig, frame, front, rear):
+		# A leg swings down from along the hull; its pad turns back by as much, so it stays level.
+		for name, _, y in legs:
+			swing = y * 90 * (front if y > 0 else rear)
+			turn('leg-' + name, swing, 'X', frame)
+			turn('pad-' + name, -swing, 'X', frame)
+
+	moving = GEAR_FRAMES - GEAR_LAG
+	action(rig, 'gear', GEAR_FRAMES, key_gear, lambda frame: (
+	    eased(frame / moving), eased((frame - GEAR_LAG) / moving)))
+	action(rig, 'hatch', HATCH_FRAMES, lambda rig, frame, open: turn('hatch', HATCH_SWING * open, 'Y', frame),
+	       lambda frame: (eased(frame / HATCH_FRAMES),))
+	bpy.ops.object.mode_set(mode='OBJECT')
+	bpy.context.scene.frame_start, bpy.context.scene.frame_end = 0, GEAR_FRAMES
+	# Each clip moves its own part's bones alone, so the gear's does not hold the hatch.
+	export(
+	    os.path.join(GROUND, 'lander.glb'), export_animations=True, export_animation_mode='ACTIONS',
+	    export_optimize_animation_size=True, export_optimize_animation_keep_anim_armature=False)
+
+	# The legs as they stand, a box each, in the engine's axes (its Y is up, its Z Blender's -Y).
+	top, sole = HINGE[2], HINGE[2] - LEG - PAD_THICK
+	os.makedirs(os.path.dirname(LANDER_PARTS), exist_ok=True)
+	with open(LANDER_PARTS, 'w') as f:
+		f.write("# Written by scripts/make-test-models.py with the lander's model: its parts, each taking its clip's length,\n"
+		        '# and its legs as the gear holds them out.\n'
+		        'version: 1\nshape: lander\nparts:\n'
+		        f'  - name: gear\n    seconds: {GEAR_FRAMES / FPS:g}\n    shapes:\n')
+		for _, x, y in legs:
+			f.write(f'      - {{offset: [{x * HINGE[0]:g}, {(top + sole) / 2:g}, {-y * HINGE[1]:g}], '
+			        f'halfExtents: [{PAD:g}, {(top - sole) / 2:g}, {PAD:g}]}}\n')
+		f.write(f'  - name: hatch\n    seconds: {HATCH_FRAMES / FPS:g}\n')
+
+
 make_crate()
 make_arm()
 make_walker()
 make_person()
 make_elbow()
+make_lander()

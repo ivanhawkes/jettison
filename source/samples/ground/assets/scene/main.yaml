@@ -25,6 +25,26 @@ entities:
     mesh:
       shape: box
       color: [0.35, 0.45, 0.3]
+  # The lander's pad, as its physics shape has it (src/Ground.cpp, kPadHalfExtents). The lander is the
+  # game's, as the rover is.
+  - id: pad
+    transform:
+      translation: [-12, 0.1, 16]
+      scale: [2.5, 0.1, 3]
+    mesh:
+      shape: box
+      color: [0.42, 0.43, 0.46]
+  # A lamp low beside the pad, which shows the lander's gear under it; its range stops short of what the
+  # chase camera and the steps' see.
+  - id: pad-lamp
+    transform:
+      translation: [-7.8, 0.5, 13]
+    light:
+      type: point
+      color: [1, 0.95, 0.85]
+      intensity: 45
+      range: 7
+      active: true
   # The steps, the landing and the ramp the walker crosses, as their physics shapes have them
   # (src/Ground.cpp, kTreads).
   - id: step-1

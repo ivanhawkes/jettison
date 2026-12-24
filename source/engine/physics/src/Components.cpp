@@ -3,6 +3,7 @@
 #include <jettison/physics/Character.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/Layer.h>
+#include <jettison/physics/Parts.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/physics/Shape.h>
 #include <jettison/reflect/Reflect.h>
@@ -79,7 +80,9 @@ void RegisterTypes()
 		RegisterEnum<Reason>("Physics.Reason")
 		    .Value<Reason::NotAtHelm>("not_at_helm")
 		    .Value<Reason::NotController>("not_controller")
-		    .Value<Reason::NotAVelocity>("not_a_velocity");
+		    .Value<Reason::NotAVelocity>("not_a_velocity")
+		    .Value<Reason::NoSuchPart>("no_such_part")
+		    .Value<Reason::NotAPosition>("not_a_position");
 		RegisterType<FlightControlsRefused>("Physics.FlightControlsRefused")
 		    .Field<&FlightControlsRefused::sender>("sender", Attribute::Saved)
 		    .Field<&FlightControlsRefused::vehicle>("vehicle", Attribute::Saved)
@@ -164,6 +167,45 @@ void RegisterTypes()
 		    .Field<&ShapeDefinition::parts>("parts", kDefined);
 		RegisterType<LayerDefinition>("Physics.Layer")
 		    .Field<&LayerDefinition::meets>("meets", kDefined);
+
+		RegisterType<PartDefinition>("Physics.PartDefinition")
+		    .Field<&PartDefinition::name>("name", kDefined)
+		    .Field<&PartDefinition::seconds>("seconds", kDefined)
+		    .Field<&PartDefinition::shapes>("shapes", kDefined);
+		RegisterType<PartsDefinition>("Physics.PartsDefinition")
+		    .Field<&PartsDefinition::shape>("shape", kDefined)
+		    .Field<&PartsDefinition::parts>("parts", kDefined);
+		RegisterType<Part>("Physics.Part")
+		    .Field<&Part::name>("name", Attribute::Saved)
+		    .Field<&Part::position>("position", Attribute::Saved)
+		    .Field<&Part::target>("target", Attribute::Saved);
+		RegisterType<Parts>("Physics.Parts")
+		    .Field<&Parts::definition>("definition", Attribute::Saved)
+		    .Field<&Parts::parts>("parts", Attribute::Saved);
+		RegisterType<DrivePart>("Physics.DrivePart")
+		    .Field<&DrivePart::sender>("sender", Attribute::Saved)
+		    .Field<&DrivePart::vehicle>("vehicle", Attribute::Saved)
+		    .Field<&DrivePart::part>("part", Attribute::Saved)
+		    .Field<&DrivePart::target>("target", Attribute::Saved);
+		RegisterType<DrivePartRefused>("Physics.DrivePartRefused")
+		    .Field<&DrivePartRefused::sender>("sender", Attribute::Saved)
+		    .Field<&DrivePartRefused::vehicle>("vehicle", Attribute::Saved)
+		    .Field<&DrivePartRefused::part>("part", Attribute::Saved)
+		    .Field<&DrivePartRefused::reason>("reason", Attribute::Saved);
+		RegisterType<PartStarted>("Physics.PartStarted")
+		    .Field<&PartStarted::vehicle>("vehicle", Attribute::Saved)
+		    .Field<&PartStarted::part>("part", Attribute::Saved)
+		    .Field<&PartStarted::target>("target", Attribute::Saved);
+		RegisterType<PartOut>("Physics.PartOut")
+		    .Field<&PartOut::vehicle>("vehicle", Attribute::Saved)
+		    .Field<&PartOut::part>("part", Attribute::Saved);
+		RegisterType<PartStowed>("Physics.PartStowed")
+		    .Field<&PartStowed::vehicle>("vehicle", Attribute::Saved)
+		    .Field<&PartStowed::part>("part", Attribute::Saved);
+		RegisterType<PartStopped>("Physics.PartStopped")
+		    .Field<&PartStopped::vehicle>("vehicle", Attribute::Saved)
+		    .Field<&PartStopped::part>("part", Attribute::Saved)
+		    .Field<&PartStopped::position>("position", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;

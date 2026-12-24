@@ -312,6 +312,11 @@ gripped on its pods' outer sides, half a metre in from its box's; its port aft c
 only the keel, 2.5 m in, stays open. Parked on a berth, each grip is where a ray in from beside the
 berth meets its body. A box vehicle of the same size is gripped on its box's sides.
 
+A vehicle with gear of its own ([a vehicle's moving parts](physics.md#a-vehicles-moving-parts)) is gripped
+the same, by its definition's shape, wherever its gear is. It rests with its middle half its `height` over
+the deck, so that height is measured with the gear out, about the model's origin, and its soles are on
+the deck.
+
 ### Leaving
 
 `ReleaseBerth` on a docked vehicle makes its body dynamic again where it lay and raises `Left`. The

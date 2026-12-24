@@ -1,0 +1,8 @@
+# A still camera before the lander on its pad (scene/main.yaml), for ten minutes, to work its gear and
+# hatch by the console: the console's sequence lander, then lander up, part gear 0, part hatch 1.
+version: 1
+shots:
+  - duration: 600
+    rail: [[-6.9, 1, 11.1]]
+    lookAt: [-12, 2.5, 16]
+    fov: [42]

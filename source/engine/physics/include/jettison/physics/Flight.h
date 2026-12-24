@@ -82,7 +82,11 @@ enum class Reason : std::uint8_t
 
 	// For a character's controls (Character.h).
 	NotController,
-	NotAVelocity
+	NotAVelocity,
+
+	// For a vehicle's moving parts (Parts.h).
+	NoSuchPart,
+	NotAPosition
 };
 
 // Raised as flight controls are refused, saying why. Registered with Reflect, every field Saved, by

@@ -1,0 +1,9 @@
+# The Blender-made lander's hull (models/lander.glb names its material so), bound by name in the cook: the
+# default program in one colour.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.72, 0.72, 0.7, 1]
+  - name: metallicRoughness
+    value: [0, 0.5, 0, 0]

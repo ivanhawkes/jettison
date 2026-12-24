@@ -4,13 +4,16 @@
 #include <glm/vec3.hpp>
 
 #include <cstdint>
+#include <string_view>
 
+#include <jettison/physics/Flight.h>
 #include <jettison/sim/Controller.h>
 
 namespace Jettison::Physics
 {
 class PhysicsWorld;
-}
+class VehicleParts;
+} // namespace Jettison::Physics
 namespace Jettison::Sim
 {
 class SimWorld;
@@ -20,8 +23,9 @@ namespace Jettison::Sample
 {
 // The ground sample's world (docs/sample-game.md): one frame under a planet's gravity, a static slab
 // of ground in it, a rover on the slab, driven by the flight model with no vertical thrust, so it
-// stays on the ground and turns only about its up axis, a walker, a character, behind it, and before
-// the walker steps up to a landing and a ramp down from it.
+// stays on the ground and turns only about its up axis, a walker, a character, behind it, before the
+// walker steps up to a landing and a ramp down from it, and to one side a lander on its pad, a vehicle
+// with gear and a hatch (Physics::Parts).
 
 // Half of each of the rover's sides, its shape's and its proxy's: 2 m wide, 0.8 m high and 3 m long.
 inline constexpr glm::vec3 kRoverHalfExtents{1.0f, 0.4f, 1.5f};
@@ -33,6 +37,23 @@ inline constexpr float kRoverTopSpeed = 12.0f;
 // cylinder's length; its centre stands 85 cm up.
 inline constexpr float kWalkerRadius = 0.2f;
 inline constexpr float kWalkerHalfHeight = 0.65f;
+
+// Half of each side of the lander's hull, which its model has too (scripts/make-test-models.py).
+inline constexpr glm::vec3 kLanderHalfExtents{1.5f, 0.6f, 2.0f};
+
+// The lander's parts, by the names its definition (defs/parts/lander.yaml) and its clips give them.
+inline constexpr std::string_view kGear = "gear";
+inline constexpr std::string_view kHatch = "hatch";
+
+// How high the lander's middle is as it stands on its pad, on its gear and on its hull, and as it
+// hovers, in metres.
+inline constexpr double kLanderStands = 1.6;
+inline constexpr double kLanderLies = 0.8;
+inline constexpr double kLanderHovers = 3.6;
+
+// The lander's controls, for its height and whether its gear is out: up to its hover and held there
+// while it is to fly, else down to its pad, where its thrust is cut.
+Physics::FlightControls LanderControls(bool fly, double height, bool gearOut);
 
 // What the walker is set to do at a time on the simulation's clock: its velocity in its own axes
 // (forward along -Z), and whether it sits.
@@ -55,11 +76,12 @@ std::uint64_t GroundFrame();
 // them, and the world it is loaded into has them.
 void DefineGround(Physics::PhysicsWorld &physics);
 
-// The ground, the rover at rest on it, the player at its helm, and the walker standing behind it,
-// facing away, to the steps; returns the rover.
-entt::entity MakeGround(Sim::SimWorld &world, Sim::Controller player);
+// The ground, the rover at rest on it, the player at its helm, the walker standing behind it, facing
+// away, to the steps, and the lander standing on its gear, its hatch shut; returns the rover.
+entt::entity MakeGround(
+    Sim::SimWorld &world, const Physics::VehicleParts &parts, Sim::Controller player);
 
-// The rover, the one entity the world has with Physics::Handling, or null for none.
+// The rover, the one entity the world has with a Sim::Helm, or null for none.
 entt::entity FindRover(const entt::registry &world);
 
 // The ground, the static body of the ground's shape, or null for none.
@@ -67,4 +89,7 @@ entt::entity FindGround(const entt::registry &world);
 
 // The walker, the one character the world has, or null for none.
 entt::entity FindWalker(const entt::registry &world);
+
+// The lander, the one vehicle the world has with Physics::Parts, or null for none.
+entt::entity FindLander(const entt::registry &world);
 } // namespace Jettison::Sample
