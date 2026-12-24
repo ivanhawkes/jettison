@@ -33,7 +33,7 @@ outlines, masks and colour grading have their own document,
 | Close map | The sun's fifth shadow map, a millimetre or so a texel over the view's first 1.5 m, for hair on hair and a face's own shadows. |
 | Environment | The sky captured into cube maps and filtered, which lights every surface with image-based lighting. |
 | Body | Here, a scene entity marked `Scene::BodyComponent`, not a physics [body](glossary.md#body): a round mesh drawn as a sphere, which hides what is behind it and may have air and rings. |
-| Debug view | What the lit programs show instead of the shaded scene: a light heat map, the cascades, the ambient access, the normals, or what [rays](#ray-tracing) hit (`Render::DebugView`). |
+| Debug view | What the lit programs show instead of the shaded scene: a light heat map, the cascades, the ambient access, the normals, what [rays](#ray-tracing) hit, or how many a pixel traces for the local lights' shadows (`Render::DebugView`). |
 
 ## How it works
 
@@ -324,9 +324,9 @@ One ray towards the sun from each lit fragment, opaque and ended at the first th
 shadow is hard-edged (J44). A fragment, not a sample, traces one: MSAA smooths silhouettes, not a
 shadow's edge. Each lit program has a variant of its own, built with `RAY_QUERY` and named after it with
 `_rays` (`kRayVariantSuffix`), whose `SunShadow` in `lighting.glsl` traces (`ray_scene.glsl`'s
-`SunBlocked`) where the plain one samples the maps; it is used for a material whose program has one in
-the same mount as its fragment stage, and a program without, as a mod's may be, is lit unshadowed by the
-sun and logged at debug level. While a frame traces, no cascade and no close map is drawn, cleared or
+`LightBlocked`) where the plain one samples the maps; it is used for a material whose program has one in
+the same mount as its fragment stage, and a program without, as a mod's may be, is lit unshadowed and
+logged at debug level. While a frame traces, no cascade and no close map is drawn, cleared or
 read.
 
 - **The path** is `DevicePaths::rayShadows`, on the ray-tracing path, turned on or off by
@@ -354,7 +354,7 @@ read.
   for each metre of distance; and how far the smooth surface the vertices' normals describe stands off
   the flat triangle (`LeaveSurface`), without which a coarse round mesh is shadowed triangle by triangle
   where the light grazes it. That last fades out as the sun rises to a sine of 0.25 over the triangle
-  (`kBulgeSunSine`), where its neighbours cannot shadow it: the shadows on a flat face whose vertices'
+  (`kBulgeSine`), where its neighbours cannot shadow it: the shadows on a flat face whose vertices'
   normals are bent would be bent with them. A caster nearer the surface than that casts nothing on it,
   and a shadow's edge has the shape of the level traced, which [`rayTracingError`](#the-cooked-model)
   sets.
@@ -367,6 +367,47 @@ take their share of the [geometry budget](#the-geometry-budget) before the finer
 stay allocated for the frames that use them; and each material's pipelines are built twice, as it loads.
 The `*-sun-rays` reference views draw the benches so, each beside the same view by the cascades, and
 `eclipse` a moon's shadow.
+
+### Local shadows by rays
+
+A point or spot light that asks to (`castsShadows` on `Scene::LightComponent`, false by default) is shadowed
+by one ray from each lit fragment to it and no further, hard-edged as [the sun's](#sun-shadows-by-rays), in the
+same programs' `_rays` variants and on the same path and settings (J45). There is no other way to draw them:
+where a frame does not trace, the light shines through everything, as one that does not ask always does.
+
+- **At most four a fragment** (`kShadowedLightsPerPixel`, `clusters.glsl`), whatever a scene asks: the nearest of
+  those that cast and reach it. **The rest light it unshadowed**, so a light past the bound leaks rather than
+  goes out. A blended surface's fragments and a particle's each have four of their own.
+- **Which four** depends on the point and the lights alone, never the camera, so nothing flickers as it moves.
+  Only a light that may reach the point is counted: within its range and cone, not wholly dimmed, and above
+  the horizon of the vertices' normal, not of the shaded one, which a normal map and the view bend. One below
+  that horizon has the surface itself in its way, and is dark without a ray. Skin, hair and what transmits light
+  are lit from behind too, so for them, as for particles, every light in reach is counted. Of two as near, to a
+  two-thousandth of the distance, the first in the light list is taken (`kNearerLight`), or two lamps on one mast
+  would speckle between them by rounding.
+- **The lamp itself.** The ray ends 0.25 m short of the light (`kLampRadius`), so a lamp's glass, its bulb or the
+  box of a small floodlight about its origin does not shadow it; nor does anything else so near. A larger
+  housing is a rule of scenes: its light stands at its opening, or outside it.
+- **Where it starts** is as the sun's ray does, by the levels' stray, the pixel's breadth and, where the light
+  grazes the triangle, the smooth surface (`RayStart`).
+- **What casts, and on what,** is as for the sun's rays: what is within 2 km of the camera, bodies as spheres.
+  Glass casts nothing.
+- **Skin** takes the one ray for all of a light: from past the flesh for a light behind it, so what comes round
+  the terminator and through an ear is shadowed by what stands beyond them. The edge of a shadow on it is
+  not coloured as the sun's is, which takes a second ray. **Hair** in shadow keeps what scatters through one
+  fibre.
+- **A frame with an alpha-tested model near** gives the sun back to the cascades and, there being none for
+  them, leaves the local lights unshadowed until
+  [J59c](characters.md#j59c-alpha-tested-geometry-for-ray-queries), as the `cascades` view does.
+- **With no sun** the structures are built for the lights alone, for as long as one that casts has any of its
+  reach within 2 km, in view or not, so they are not made again as the camera turns. With neither a sun nor such
+  a light nothing is built and nothing traced.
+- **What is said.** The log has what the local lights' shadows are by as that changes, and why there are none,
+  once a light asks; `FrameStats::castingLights` and `rayLights`, the Renderer panel and the benchmark's report
+  say it too, and `view shadow-rays` shows each pixel's count.
+
+The `lamps-rays` reference view is a spot's shadows and `lamps` the same with nothing traced; `lamps-all-rays`
+is twelve lights that all cast, and `lamps-all-count` its rays a pixel.
 
 ### The environment
 
@@ -813,7 +854,8 @@ The sun's shadow on skin is by colour: sharp, and lightened towards one whose ta
 radius, at most two texels, by how far each colour scatters, so a shadow's edge bleeds red. The sun past the terminator, which skin carries
 round, is shadowed by what blocks it there, looked up in the cascades by the normal mirrored to face
 the sun (`lighting.glsl`), so a crease in a face's own shadow (an eyelid, a lip, an ear's folds) stays
-dark; a local light casts no shadow. Both are the cascades' way; [rays](#sun-shadows-by-rays) have their own.
+dark. Both are the cascades' way; [rays](#sun-shadows-by-rays) have their own, and [a local
+light's](#local-shadows-by-rays) is by one ray, its edge uncoloured.
 
 <a id="light-through-skin"></a>**Light through skin** (J105). Thin parts in backlight, ears and nostrils,
 let the light behind them through, red the furthest (`brdf.glsl`'s `SkinThrough`), from the sun and
@@ -1999,8 +2041,9 @@ Where the device has ray queries and the [ray-tracing path](#the-device-and-its-
 program can trace rays against the scene: `rays.glsl`, included in it, binds the frame's
 [acceleration structures](glossary.md#acceleration-structure) as its descriptor set 2, or
 `ray_scene.glsl`, its first part, where only whether anything is hit matters. [The sun's
-shadows](#sun-shadows-by-rays) do, and the debug view and the ray check below. Nothing is built, held or bound in a
-frame that nothing traces in, as one with no sun, whose image is what it is on a device without the
+shadows](#sun-shadows-by-rays) and [the local lights'](#local-shadows-by-rays) do, and the debug view and the ray
+check below. Nothing is built, held or bound in a
+frame that nothing traces in, as one with no sun and no light that casts, whose image is what it is on a device without the
 path (J42; `Render::RayScene`, `Render::AccelerationStructures`).
 
 - **What is traced.** Every mesh draw whose bounds come within `kRayTracingRange` (2 km) of the camera,
@@ -2076,11 +2119,12 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   `VK_NV_cluster_acceleration_structure` with the size of a cluster. `ChoosePaths` turns them into
   four optional paths, each logged with why it is off: meshlets (`meshShader`, `taskShader`,
   `multiDrawIndirect`, `drawIndirectCount`), ray tracing (`accelerationStructure`, `rayQuery`,
-  `bufferDeviceAddress`), [the sun's shadows by rays](#sun-shadows-by-rays) (the ray tracing path) and Mega Geometry
+  `bufferDeviceAddress`), shadows by rays, [the sun's](#sun-shadows-by-rays) and [the local lights'](#local-shadows-by-rays) (the ray
+  tracing path) and Mega Geometry
   (the cluster extension, and the ray tracing path). The
   player turns one off with `--no-meshlets`, `--no-ray-tracing`, `--no-ray-shadows` or `--no-mega-geometry`, or with
   `false` in the settings `render.meshlets`, `render.rayTracing`, `render.rayShadows` or
-  `render.megaGeometry` (`RendererOptions`). The sun's shadows are off on a CPU device unless
+  `render.megaGeometry` (`RendererOptions`). Shadows by rays are off on a CPU device unless
   `--ray-shadows` or a `true` turns them on. The table holds which stencil formats are attachments, and `ChoosePaths` gives
   the UI's stencil the first of `S8_UINT`, `D24_UNORM_S8_UINT` and `D32_SFLOAT_S8_UINT` the device
   has, or the one `--ui-stencil` forces, so the `clip-masks-d24` and `clip-masks-d32` reference views
@@ -2157,6 +2201,7 @@ scene; `view <name>` selects one at once. The order and the names are `Render::k
 | `DebugView::Wrinkles` | `view wrinkles` | Where `mesh`'s wrinkles variant draws, each wrinkle map's weight at the pixel (its masks' regions times their weights) as red, green and blue, unlit, black for none, a blended surface's covering its alpha of what is behind it; other surfaces shaded ([wrinkle maps](characters.md#wrinkle-maps)). |
 | `DebugView::Linear` | `view linear` | The shaded scene exposed and clamped, with no tonemap, for comparing with another renderer's frame. |
 | `DebugView::Rays` | `view rays` | What a ray through each pixel [hits](#ray-tracing): its material's base colour, brighter the squarer it is seen, all of it fetched through the hit; dark blue for nothing. The shaded scene where the ray-tracing path is off. |
+| `DebugView::ShadowRays` | `view shadow-rays` | How many rays each surface traces for the [local lights' shadows](#local-shadows-by-rays), on the light heat map's colours: dark blue for none, red for the most, and magenta for more, which there never is. |
 
 `Render::DebugDraw` collects lines (axes, boxes, spheres, circles) any system adds during the
 frame, in double precision. The renderer makes them camera-relative and draws them into the HDR
@@ -2216,6 +2261,10 @@ in radians:
       outerConeAngle: 0.62
       active: true
 ```
+
+A light with `castsShadows: true` (false by default) casts shadows [where the frame traces
+rays](#local-shadows-by-rays), and shines through everything where it does not. What is within
+0.25 m of its position does not shadow it; a larger housing does, so its light stands outside it.
 
 ### Sun and sky
 
@@ -2357,9 +2406,11 @@ committed images.
 - Not yet placed, all in [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md): shadow tuning, and bodies' shadows past the shadow
   distance (400 m by the cascades, 2 km by rays); a program's descriptor read again as it changes (its SPIR-V is,
   [programs reloaded](#programs-reloaded)); cube maps and texture arrays from files; air over a mesh; the capture's planets and a gas giant's bands.
-- No spot or point light shadows; ray-traced ones are [J45](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j45-ray-traced-local-shadows.md), on devices with ray
-  queries.
-- The sun's shadows are the only effect that traces rays; the rest are planned in [dense geometry and ray
+- A spot or point light has no shadow where no ray is traced ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)), as in a frame with
+  an alpha-tested model near; by rays, a pixel's lights past the four nearest that cast shine through, so a
+  shadow can end along a line where its light stops being one of them. What the shadows cost is unmeasured
+  ([J45](kanban/03-done/geometry-and-ray-tracing/p6-ft-j45-ray-traced-local-shadows.md)).
+- The sun's and the local lights' shadows are the only effects that trace rays; the rest are planned in [dense geometry and ray
   tracing](dense-geometry-and-ray-tracing.md). An alpha-tested surface is traced whole until
   [J59](kanban/00-epics/characters/p6-ep-j59-hair-cards-and-alpha-tested-materials.md)'s last step, so one near
   brings the cascades back for the frame; and the frame a model is first traced in waits for its

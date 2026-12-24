@@ -261,7 +261,7 @@ run_app() {
 	fi
 	# The ray-tracing bench, its camera sent out and back in so its figures cross their levels of detail
 	# with the ray check on; then again in a budget that has draws and structures give way, and with the
-	# sun's shadows traced, which a software device does only when asked.
+	# sun's and its lamp's shadows traced, which a software device does only when asked.
 	traced_log="$(mktemp "${TMPDIR:-/tmp}/jettison-smoke-traced.XXXXXX")"
 	for traced_args in "" "--geometry-budget 3 --ray-shadows"; do
 		echo "smoke-test: the ray-tracing bench ${traced_args:-in the budget of the others}"
@@ -373,7 +373,12 @@ if [ -n "${traced_log:-}" ] && [ -f "$traced_log" ] && grep -q 'Path ray tracing
 	fi
 	if ! grep -q "the sun's shadows: by rays" "$traced_log"; then
 		echo "smoke-test: FAIL (the ray-tracing path was on and no frame of the bench traced the sun's shadows)" >&2
-		grep -E "sun shadows|the sun's shadows" "$traced_log" >&2 || true
+		grep -E "ray-traced shadows|the sun's shadows" "$traced_log" >&2 || true
+		status=1
+	fi
+	if ! grep -q "the local lights' shadows: by rays" "$traced_log"; then
+		echo "smoke-test: FAIL (the ray-tracing path was on and no frame of the bench traced its lamp's shadows)" >&2
+		grep -E "ray-traced shadows|the local lights' shadows" "$traced_log" >&2 || true
 		status=1
 	fi
 fi

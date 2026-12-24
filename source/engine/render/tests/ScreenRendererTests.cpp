@@ -483,6 +483,128 @@ TEST_CASE("Lights: more than the index list has room for light a surface as thei
 }
 
 
+TEST_CASE(
+    "Lights: one that casts is shadowed by what is before it, not by its own lamp, and by rays alone")
+{
+	RendererOptions options;
+	options.paths.rayShadows = true;
+	const Test::LogCapture said{"render", Core::Severity::Info};
+	Stage stage{options};
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+	const auto box = [&](const glm::dvec3 &centre, double half)
+	{
+		const entt::entity entity = registry.create();
+		registry.emplace<Scene::MeshComponent>(entity).shape = Scene::Shape::Box;
+		registry.emplace<Scene::WorldTransformComponent>(entity).matrix =
+		    glm::scale(glm::translate(glm::dmat4{1.0}, centre), glm::dvec3{half});
+		return entity;
+	};
+
+	// A lamp at the middle of its housing before two boxes, a smaller one in its way to the left one.
+	constexpr glm::dvec3 kLamp{0.0, 0.0, 6.0};
+	box({-3.0, 0.0, 0.0}, 1.0);
+	box({3.0, 0.0, 0.0}, 1.0);
+	const entt::entity before = box({-1.5, 0.0, 3.5}, 0.2);
+	const entt::entity housing = box(kLamp, 0.1);
+	std::vector<entt::entity> lights;
+	const auto light = [&](std::size_t count, bool casts)
+	{
+		registry.destroy(lights.begin(), lights.end());
+		lights.resize(count);
+		for (entt::entity &entity : lights)
+		{
+			entity = registry.create();
+			auto &lamp = registry.emplace<Scene::LightComponent>(entity);
+			lamp.intensity = 60.0f / static_cast<float>(count);
+			lamp.range = 100.0f;
+			lamp.castsShadows = casts;
+			registry.emplace<Scene::WorldTransformComponent>(entity).matrix =
+			    glm::translate(glm::dmat4{1.0}, kLamp);
+		}
+	};
+	light(1, false);
+	stage.Settle();
+	const Pixels plain = stage.Shot();
+	const int lit = plain.AtBox(3.0).r;
+	REQUIRE(lit > 60);
+	REQUIRE(lit < 250);
+	CHECK(plain.AtBox(-3.0).r == lit);
+
+	// With neither a sun nor a light that casts, nothing is traced and nothing is built.
+	CHECK(stage.pRenderer->GetFrameStats().rayInstances == 0);
+	CHECK_FALSE(said.Contains("the local lights' shadows"));
+
+	light(1, true);
+	stage.Settle();
+	const Pixels cast = stage.Shot();
+	const FrameStats stats = stage.pRenderer->GetFrameStats();
+	CHECK(stats.castingLights == 1);
+	if (!stats.rayLights)
+	{
+		MESSAGE("a device that traces no rays: only that its lights are unshadowed was checked");
+		CHECK(cast.AtBox(-3.0).r == lit);
+		CHECK(said.Contains("the local lights' shadows: none, though lights ask for them: "));
+		return;
+	}
+	CHECK(said.Contains("the local lights' shadows: by rays"));
+	CHECK(stats.rayInstances == 4);
+	CHECK_FALSE(stats.raySun);
+	CHECK(Black(cast.AtBox(-3.0)));
+	CHECK(std::abs(cast.AtBox(3.0).r - lit) <= 1);
+
+	// A body, which is no part of the structures, is before the box as the sphere it is, and past the
+	// lamp is not.
+	registry.get<Scene::MeshComponent>(before).shape = Scene::Shape::Sphere;
+	registry.emplace<Scene::BodyComponent>(before);
+	CHECK(Black(stage.Shot().AtBox(-3.0)));
+	CHECK(stage.pRenderer->GetFrameStats().rayInstances == 3);
+	registry.get<Scene::WorldTransformComponent>(before).matrix =
+	    glm::translate(glm::dmat4{1.0}, {1.5, 0.0, 8.5});
+	CHECK(std::abs(stage.Shot().AtBox(-3.0).r - lit) <= 1);
+	registry.destroy(before);
+	box({-1.5, 0.0, 3.5}, 0.2);
+
+	// More than a pixel traces, all at one place: the ones past the bound shine through.
+	constexpr std::size_t kLights = 6;
+	light(kLights, true);
+	const Pixels many = stage.Shot();
+	CHECK(stage.pRenderer->GetFrameStats().castingLights == kLights);
+	CHECK(std::abs(many.AtBox(3.0).r - lit) <= 2);
+	CHECK(many.AtBox(-3.0).r > 8);
+	CHECK(many.AtBox(-3.0).r < lit - 20);
+
+	// A housing wider than a lamp shadows what is outside it.
+	light(1, true);
+	registry.get<Scene::WorldTransformComponent>(housing).matrix =
+	    glm::scale(glm::translate(glm::dmat4{1.0}, kLamp), glm::dvec3{0.5});
+	CHECK(Black(stage.Shot().AtBox(3.0)));
+	CHECK(stage.warnings.Messages().empty());
+}
+
+
+TEST_CASE(
+    "Lights: without the ray-tracing path one that asks to cast shines through, and it is said once")
+{
+	RendererOptions options;
+	options.paths.rayTracing = false;
+	const Test::LogCapture said{"render", Core::Severity::Info};
+	Stage stage{options};
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+	registry.emplace<Scene::LightComponent>(registry.create()).castsShadows = true;
+	for (int frame = 0; frame < 4; ++frame)
+		stage.Frame();
+	CHECK_FALSE(stage.pRenderer->GetFrameStats().rayLights);
+	CHECK(
+	    std::ranges::count_if(
+	        said.Messages(), [](const std::string &message)
+	        { return message.find("the local lights' shadows: none") != std::string::npos; }) == 1);
+}
+
+
 TEST_CASE("Screens: a picture's colours are its matrix's, studio range stretched to full")
 {
 	// Each of a picture's 8-bit planes is sampled as its value / 255.

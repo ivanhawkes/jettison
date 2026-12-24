@@ -24,8 +24,8 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	// radians, z its disc's radiance per unit of sunColorIntensity's colour.
 	vec4 sunDisc;
 	// x: the environment's roughest specular level, which roughness 1 samples; y: the angle one
-	// pixel covers at the centre of the view, in radians; z: how far a ray towards the sun starts off a
-	// surface for each metre of its distance (lighting.glsl's SunShadow).
+	// pixel covers at the centre of the view, in radians; z: how far a ray towards a light starts off a
+	// surface for each metre of its distance (lighting.glsl's RayStart).
 	vec4 environment;
 	Sky sky;
 	// x: the lights in the light list, y: the debug view (kDebugView*, lighting.glsl), z: 1 when the
@@ -62,7 +62,8 @@ struct Light
 	vec4 positionRange;
 	// rgb: linear colour, a: intensity, the irradiance at one metre.
 	vec4 colorIntensity;
-	// xyz: the way a spot points, unit length, w: kLightPoint or kLightSpot (clusters.glsl).
+	// xyz: the way a spot points, unit length, w: kLightPoint or kLightSpot, and kLightCasts more for
+	// one that casts shadows (clusters.glsl).
 	vec4 directionType;
 	// x, y: the spot's angular falloff as a scale and offset on the cosine past the outer angle's
 	// (SpotAttenuation), 0 and 1 for a point light; z, w: the outer cone angle's cosine and sine.

@@ -331,7 +331,7 @@ std::vector<std::string> DescribeCapabilities(
 	        YesNo(c.clusterAccelerationStructure), c.maxVerticesPerCluster, c.maxTrianglesPerCluster));
 	lines.push_back("Path " + PathText("meshlets", paths.meshlets));
 	lines.push_back("Path " + PathText("ray tracing", paths.rayTracing));
-	lines.push_back("Path " + PathText("ray-traced sun shadows", paths.rayShadows));
+	lines.push_back("Path " + PathText("ray-traced shadows", paths.rayShadows));
 	lines.push_back("Path " + PathText("mega geometry", paths.megaGeometry));
 
 	const std::array<StencilChoice, kStencilFormats> choices = StencilChoices(c);

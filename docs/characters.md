@@ -1140,7 +1140,8 @@ Done on 2026-12-03 ([history](kanban/03-done/characters/p2-ft-j59a-alpha-tested-
 - **Delivers.** Non-opaque geometry and the candidate test in the ray-query loop, when J42 has landed,
   or with it.
 - **Now.** An alpha-tested model within 2 km has the frame shadow the sun by [the
-  cascades](rendering.md#sun-shadows-by-rays), as the `hair-cards-sun-rays` reference view holds; this step takes that
+  cascades](rendering.md#sun-shadows-by-rays), as the `hair-cards-sun-rays` reference view holds, and the
+  [local lights](rendering.md#local-shadows-by-rays) not at all; this step takes that
   fallback away, with what hair reads of the close map (`SunDepthPastCasters`) found by the ray.
 - **Exit criterion.** With ray tracing on, the cards' ray-traced shadow matching their cut-outs.
 

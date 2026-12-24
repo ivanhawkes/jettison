@@ -284,6 +284,16 @@ hair-cards-sun-rays --scene $CONTENT/scene/hair-cards.yaml --ray-shadows
 # few tenths of a metre inside its sphere there, and by rays, from the sphere.
 eclipse --scene $CONTENT/scene/eclipse.yaml
 eclipse-sun-rays --scene $CONTENT/scene/eclipse.yaml --ray-shadows
+# The local lights' shadows by rays (scene/lamps.yaml, J45): a spot that casts, at the middle of its lamp's
+# box, which does not shadow it, over a skinned figure, a crate, a ball, a post and a pane of glass, and a
+# point light that does not cast; then on lavapipe as it is by default, tracing nothing, the spot unshadowed.
+lamps-rays --scene $CONTENT/scene/lamps.yaml --ray-shadows
+lamps --scene $CONTENT/scene/lamps.yaml
+# Twelve lights that all cast (scene/lamps-all.yaml): each pixel shadows the four nearest that reach it, and
+# the rest light it unshadowed, so a shadow ends where its light is no longer one of the four; and the rays
+# each pixel traces (`view shadow-rays`), red the most it may and magenta, of which there is none, more.
+lamps-all-rays --scene $CONTENT/scene/lamps-all.yaml --ray-shadows
+lamps-all-count --scene $CONTENT/scene/lamps-all.yaml --run view|shadow-rays --ray-shadows
 # The ground sample's walker on its steps, from beside them (its steps sequence): each foot's sole on
 # the step under it, the knee over the higher bent, and the hips between them; and on the ramp down,
 # each sole tilted to it.

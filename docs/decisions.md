@@ -931,6 +931,24 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **Shadows by rays reach 2 km, and so do their casters** (2026-12-24, J44), the ray-tracing range, where the
   cascades reach 400 m with casters from any distance sunwards. An instance the geometry budget leaves out casts
   none, as the overflow order says. [Rendering](rendering.md#sun-shadows-by-rays)
+- **A pixel traces at most four local lights' shadows, the nearest, and the rest light it unshadowed**
+  (2026-12-24, J45). Four is a best guess until their time is measured. Leaving the rest out would darken a
+  place as lights are added to it. The choice is by the vertices' normal and the distance, with a
+  margin before a later light displaces an earlier one, so neither the camera nor rounding moves it.
+  [Rendering](rendering.md#local-shadows-by-rays)
+- **A local light's ray ends 0.25 m short of it, and a wider housing has its light outside it** (2026-12-24,
+  J45). A distance of each light's own would be a field to author for every lamp, for what placing the light
+  already does; a mark on the housing would need its instance masked for one light and not the others.
+  [Rendering](rendering.md#local-shadows-by-rays)
+- **An alpha-tested model near leaves the local lights unshadowed for the frame**, as it gives the sun back to
+  the cascades, until J59c (2026-12-24, J45). Tracing the lights beside the cascades would put both ways of
+  shadowing the sun in every traced program, whose size alone has cost time before (the close map's third lookup).
+  [Rendering](rendering.md#local-shadows-by-rays)
+- **Local lights' shadows have the sun's path and setting, `rayShadows`, and no fallback** (2026-12-24, J45).
+  A light that asks is lit unshadowed where nothing traces, and the log says so; shadow maps for them
+  stay in [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md). [Rendering](rendering.md#local-shadows-by-rays)
+- **Skin takes one ray a local light** (2026-12-24, J45), where the sun takes up to three, so the bound on lights
+  is a bound on rays; its shadows' edges are not coloured by it. [Rendering](rendering.md#local-shadows-by-rays)
 - **Today's paths stay as the fallback, kept under test** (2026-11-25, the user's). A device without
   mesh shaders or ray queries draws as now: indexed draws, cascades, screen-space ambient occlusion,
   the environment cube. Each new path is a switch whose off reason is logged, and reference views

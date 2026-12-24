@@ -29,10 +29,10 @@ const uint kCloseShadowMap = kShadowCascades;
 // cascade, or out of shadow past the last.
 const float kShadowBlendBand = 0.1f;
 
-// How far from the camera a surface takes the sun's shadow by a ray, in metres: as far as anything is
-// traced against (Render::kRayTracingRange). The shadow fades out across the band at its end as the last
-// cascade's does.
-const int kSunRayRange = 2000;
+// How far from the camera a surface takes a light's shadow by a ray, the sun's or a local one's, in
+// metres: as far as anything is traced against (Render::kRayTracingRange). The shadow fades out across the
+// band at its end as the last cascade's does.
+const int kShadowRayRange = 2000;
 
 // The cascade a view depth selects: the first whose far depth is beyond it, or kShadowCascades
 // past the last, where the sun casts no shadow. The splits are the cascades' far depths.

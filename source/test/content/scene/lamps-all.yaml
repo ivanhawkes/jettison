@@ -1,0 +1,172 @@
+# Every light asking to cast (docs/rendering.md, "Local shadows by rays"): twelve lamps in a grid over a
+# deck, most of them reaching each point of it, so a pixel has more that cast than it traces rays for.
+# `view shadow-rays` counts the rays, red the most a pixel may trace and magenta more.
+version: 3
+entities:
+  - id: lamp-1
+    transform:
+      translation: [-2.4, 1.7, -1.6]
+    light:
+      type: point
+      color: [1, 0.75, 0.5]
+      intensity: 1.6
+      range: 5
+      active: true
+      castsShadows: true
+  - id: lamp-2
+    transform:
+      translation: [-0.8, 1.7, -1.6]
+    light:
+      type: point
+      color: [0.6, 0.75, 1]
+      intensity: 1.6
+      range: 5
+      active: true
+      castsShadows: true
+  - id: lamp-3
+    transform:
+      translation: [0.8, 1.7, -1.6]
+    light:
+      type: point
+      color: [0.8, 1, 0.7]
+      intensity: 1.6
+      range: 5
+      active: true
+      castsShadows: true
+  - id: lamp-4
+    transform:
+      translation: [2.4, 1.7, -1.6]
+    light:
+      type: point
+      color: [1, 0.75, 0.5]
+      intensity: 1.6
+      range: 5
+      active: true
+      castsShadows: true
+  - id: lamp-5
+    transform:
+      translation: [-2.4, 1.7, 0.0]
+    light:
+      type: point
+      color: [0.6, 0.75, 1]
+      intensity: 1.6
+      range: 5
+      active: true
+      castsShadows: true
+  - id: lamp-6
+    transform:
+      translation: [-0.8, 1.7, 0.0]
+    light:
+      type: point
+      color: [0.8, 1, 0.7]
+      intensity: 1.6
+      range: 5
+      active: true
+      castsShadows: true
+  - id: lamp-7
+    transform:
+      translation: [0.8, 1.7, 0.0]
+    light:
+      type: point
+      color: [1, 0.75, 0.5]
+      intensity: 1.6
+      range: 5
+      active: true
+      castsShadows: true
+  - id: lamp-8
+    transform:
+      translation: [2.4, 1.7, 0.0]
+    light:
+      type: point
+      color: [0.6, 0.75, 1]
+      intensity: 1.6
+      range: 5
+      active: true
+      castsShadows: true
+  - id: lamp-9
+    transform:
+      translation: [-2.4, 1.7, 1.6]
+    light:
+      type: point
+      color: [0.8, 1, 0.7]
+      intensity: 1.6
+      range: 5
+      active: true
+      castsShadows: true
+  - id: lamp-10
+    transform:
+      translation: [-0.8, 1.7, 1.6]
+    light:
+      type: point
+      color: [1, 0.75, 0.5]
+      intensity: 1.6
+      range: 5
+      active: true
+      castsShadows: true
+  - id: lamp-11
+    transform:
+      translation: [0.8, 1.7, 1.6]
+    light:
+      type: point
+      color: [0.6, 0.75, 1]
+      intensity: 1.6
+      range: 5
+      active: true
+      castsShadows: true
+  - id: lamp-12
+    transform:
+      translation: [2.4, 1.7, 1.6]
+    light:
+      type: point
+      color: [0.8, 1, 0.7]
+      intensity: 1.6
+      range: 5
+      active: true
+      castsShadows: true
+  - id: deck
+    transform:
+      translation: [0, -0.05, 0]
+      scale: [4, 0.05, 3]
+    mesh:
+      shape: box
+      color: [0.6, 0.6, 0.62]
+  - id: stage
+    transform:
+      translation: [0, 0.4, 0]
+  - id: box-1
+    transform:
+      translation: [-1.6, 0.35, 0.1]
+      scale: [0.3, 0.35, 0.3]
+    mesh:
+      shape: box
+      color: [0.7, 0.5, 0.4]
+  - id: ball-1
+    transform:
+      translation: [0.1, 0.35, 0.7]
+      scale: [0.35, 0.35, 0.35]
+    mesh:
+      shape: sphere
+      color: [0.6, 0.6, 0.6]
+  - id: box-2
+    transform:
+      translation: [1.7, 0.25, -0.7]
+      scale: [0.25, 0.25, 0.25]
+    mesh:
+      shape: box
+      color: [0.4, 0.55, 0.7]
+  - id: figure
+    transform:
+      translation: [0.3, 0, -0.9]
+    mesh:
+      model: models/characters/figure.glb
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.1
+      active: true
+      orbit:
+        target: stage
+        distance: 6.5
+        yaw: 0.3
+        pitch: 0.6
+        minDistance: 0.5

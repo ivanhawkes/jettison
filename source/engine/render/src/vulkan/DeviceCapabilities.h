@@ -106,7 +106,8 @@ struct DevicePaths
 	// Ray queries over acceleration structures; the screen-space and cascaded effects without.
 	PathState rayTracing;
 
-	// The sun's shadows by a ray, on the ray tracing path; the cascades without.
+	// The sun's and the local lights' shadows by rays, on the ray tracing path; the cascades and none
+	// without.
 	PathState rayShadows;
 
 	// Cluster acceleration structures, built on the ray tracing path's structures; plain

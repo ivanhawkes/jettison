@@ -94,6 +94,7 @@ entities:
       innerConeAngle: 0.3
       outerConeAngle: 0.6
       active: true
+      castsShadows: true
   - id: sky
     sky:
       seed: 9
@@ -552,15 +553,18 @@ TEST_CASE("Scene: lights are points or spots with a range, and as many as the sc
 			CHECK(light.range == 30.0f);
 			CHECK(light.innerConeAngle == 0.3f);
 			CHECK(light.outerConeAngle == 0.6f);
+			CHECK(light.castsShadows);
 		}
 		else
 		{
 			++points;
 			CHECK(light.range == 12.0f);
+			CHECK_FALSE(light.castsShadows);
 		}
 	}
 	CHECK(points == 1);
 	CHECK(spots == 1);
+	CHECK(scene.SaveText().find("castsShadows: true") != std::string::npos);
 
 	const auto refuses = [&](const std::string &light, const char *reason)
 	{ CheckRefused(scene, "  - id: l\n    light:\n" + light, reason); };

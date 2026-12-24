@@ -131,7 +131,7 @@ struct MaterialBinding
 	// material's draws are indexed.
 	PipelineRef meshletPipeline;
 
-	// The two again of its program's variant that takes the sun's shadow by a ray (kRayVariantSuffix),
+	// The two again of its program's variant that takes shadows by rays (kRayVariantSuffix),
 	// for a frame whose sun's shadows are traced; the two above where it has none.
 	PipelineRef rayPipeline;
 	PipelineRef rayMeshletPipeline;
@@ -453,7 +453,7 @@ class MaterialCache
 		Geometry::ProgramDefinition definition;
 		Geometry::ResolvedMaterial defaults;
 
-		// It has a variant that takes the sun's shadow by a ray (HasRayVariant).
+		// It has a variant that takes shadows by rays (HasRayVariant).
 		bool rayVariant{false};
 
 		// What its materials with none of its variants bind, but their blocks.
@@ -479,7 +479,7 @@ class MaterialCache
 	std::optional<std::string> UnpairedCoverage(
 	    const std::string &name, const Geometry::ProgramDefinition &definition);
 
-	// Whether the program has a variant that takes the sun's shadow by a ray, of the same mount as its
+	// Whether the program has a variant that takes shadows by rays, of the same mount as its
 	// own fragment stage, so a mod that replaces the one is not drawn with the other; logged where it
 	// has none, and always false where nothing is traced.
 	bool HasRayVariant(const std::string &name);

@@ -143,7 +143,7 @@ TEST_CASE("Device capabilities: the log carries the version, the limits and each
 	CHECK(Jettison::Test::Contains(lines, "at most 256 vertices and 256 primitives"));
 	CHECK(Jettison::Test::Contains(lines, "Path meshlets: on"));
 	CHECK(Jettison::Test::Contains(lines, "Path ray tracing: off, turned off"));
-	CHECK(Jettison::Test::Contains(lines, "Path ray-traced sun shadows: off, the device lacks"));
+	CHECK(Jettison::Test::Contains(lines, "Path ray-traced shadows: off, the device lacks"));
 	CHECK(Jettison::Test::Contains(lines, "Path mega geometry: off"));
 	CHECK(
 	    Jettison::Test::Contains(

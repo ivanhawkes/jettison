@@ -93,7 +93,7 @@ bool LightReachesCluster(
 	// As cluster_lights.comp does it: the view matrix's rotation takes render space to view space.
 	return Glsl::LightReachesCluster(
 	    view * glm::vec3{light.positionRange}, light.positionRange.w,
-	    light.directionType.w == Glsl::kLightSpot, view * glm::vec3{light.directionType}, light.cone.z,
+	    Glsl::LightIsSpot(light.directionType.w), view * glm::vec3{light.directionType}, light.cone.z,
 	    light.cone.w, ToGlsl(bounds), margin);
 }
 
@@ -123,6 +123,8 @@ GpuLight PackLight(
 	GpuLight packed;
 	packed.positionRange = glm::vec4{renderPosition, light.range};
 	packed.colorIntensity = glm::vec4{light.color, light.intensity};
+	const float casts = light.castsShadows ? Glsl::kLightCasts : 0.0f;
+	packed.directionType.w = Glsl::kLightPoint + casts;
 	if (light.type != Scene::LightType::Spot)
 		return packed;
 
@@ -131,7 +133,7 @@ GpuLight PackLight(
 	// cosines round to one are a hard edge, full at that cosine and dark a rounding short of it.
 	const float cosOuter = std::cos(light.outerConeAngle);
 	const float falloff = std::cos(light.innerConeAngle) - cosOuter;
-	packed.directionType = glm::vec4{direction, Glsl::kLightSpot};
+	packed.directionType = glm::vec4{direction, Glsl::kLightSpot + casts};
 	packed.cone = glm::vec4{
 	    1.0f / (falloff > 0.0f ? falloff : kCosineStep), falloff > 0.0f ? 0.0f : 1.0f, cosOuter,
 	    std::sin(light.outerConeAngle)};

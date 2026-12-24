@@ -38,9 +38,21 @@ const uint kClusterGroupSize = 64u;
 // intensity 2000 a millimetre from the hull overflows the half-float HDR target.
 const float kLightBulbRadius = 0.05f;
 
-// The light types, as the light list's directionType.w carries them.
+// The light types, as the light list's directionType.w carries them, and what is added to one's that
+// casts shadows (Scene::LightComponent::castsShadows).
 const float kLightPoint = 0.0f;
 const float kLightSpot = 1.0f;
+const float kLightCasts = 2.0f;
+
+bool LightIsSpot(float type)
+{
+	return type == kLightSpot || type == kLightSpot + kLightCasts;
+}
+
+bool LightCastsShadows(float type)
+{
+	return type >= kLightCasts;
+}
 
 // The count of a cluster whose lights did not fit in the index list: its surfaces are lit by every light
 // of the frame in the light list's order, those that do not reach it adding nothing.
@@ -183,6 +195,70 @@ float SpotAttenuation(vec3 spotDirection, vec3 lightToSurface, vec4 cone)
 	float past = dot(spotDirection, lightToSurface) - cone.z;
 	float attenuation = clamp(past * cone.x + cone.y, 0.0f, 1.0f);
 	return attenuation * attenuation;
+}
+
+// The most lights whose shadows a pixel traces, a ray each: the nearest of those that cast and reach it.
+// The rest light it unshadowed, so what a scene asks for never costs a pixel more rays than this. A best
+// guess, until the local shadows' time is measured.
+const uint kShadowedLightsPerPixel = 4u;
+
+// How much nearer a light must be than one before it in the light list to be taken before it, as a share
+// of the distance squared. Of two at one place, whose distances differ by rounding, the first is taken at
+// every pixel and from every camera, where a plain comparison would speckle between them.
+const float kNearerLight = 0.999f;
+
+// No light, as an index of the light list.
+const uint kNoLight = 0xffffffffu;
+
+// The nearest lights found so far, the nearest first, by their indices in the light list.
+struct ShadowedLights
+{
+	uint count;
+	uint light[kShadowedLightsPerPixel];
+	float distanceSquared[kShadowedLightsPerPixel];
+	// The light the last call of KeepNearest left out for the others, or kNoLight.
+	uint left;
+};
+
+ShadowedLights NoShadowedLights()
+{
+	ShadowedLights none;
+	none.count = 0u;
+	none.left = kNoLight;
+	for (uint place = 0u; place < kShadowedLightsPerPixel; ++place)
+	{
+		none.light[place] = kNoLight;
+		none.distanceSquared[place] = 0.0f;
+	}
+	return none;
+}
+
+// The nearest lights with one more offered, in the light list's order.
+ShadowedLights KeepNearest(ShadowedLights kept, uint light, float distanceSquared)
+{
+	uint place = kept.count;
+	while (place > 0u && distanceSquared < kept.distanceSquared[place - 1u] * kNearerLight)
+		--place;
+	if (place == kShadowedLightsPerPixel)
+	{
+		kept.left = light;
+		return kept;
+	}
+	kept.left = kNoLight;
+	if (kept.count == kShadowedLightsPerPixel)
+	{
+		--kept.count;
+		kept.left = kept.light[kept.count];
+	}
+	for (uint later = kept.count; later > place; --later)
+	{
+		kept.light[later] = kept.light[later - 1u];
+		kept.distanceSquared[later] = kept.distanceSquared[later - 1u];
+	}
+	kept.light[place] = light;
+	kept.distanceSquared[place] = distanceSquared;
+	++kept.count;
+	return kept;
 }
 
 #endif

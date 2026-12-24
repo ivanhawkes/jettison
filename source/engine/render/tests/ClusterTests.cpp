@@ -11,13 +11,24 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <numeric>
+#include <utility>
 #include <vector>
 
 #include <jettison/math/Random.h>
 #include <jettison/render/Camera.h>
 #include <jettison/scene/Components.h>
+
+// The choice of the lights whose shadows are traced, which only the lighting include makes.
+namespace ClusterGlsl
+{
+using namespace glm;
+#include "clusters.glsl"
+} // namespace ClusterGlsl
 
 using namespace Jettison::Render;
 using doctest::Approx;
@@ -397,4 +408,79 @@ TEST_CASE("Clusters: a light is cut by its view depth past the grid's far plane,
 
 	// Behind the camera is not past the far plane; the frustum leaves it out.
 	CHECK_FALSE(BeyondClusters({0.0, 0.0, 3000.0}, 50.0, forward, kRange));
+}
+
+
+TEST_CASE("Lights: a light's type says whether it casts shadows, and its reach is the same if it does")
+{
+	const ClusterView view = MakeView();
+	for (const LightType type : {LightType::Point, LightType::Spot})
+	{
+		LightComponent light;
+		light.type = type;
+		const GpuLight plain = PackLight(light, {1.0f, 2.0f, -9.0f}, {0.0f, 0.0f, -1.0f});
+		light.castsShadows = true;
+		const GpuLight casting = PackLight(light, {1.0f, 2.0f, -9.0f}, {0.0f, 0.0f, -1.0f});
+		CHECK_FALSE(ClusterGlsl::LightCastsShadows(plain.directionType.w));
+		CHECK(ClusterGlsl::LightCastsShadows(casting.directionType.w));
+		for (const GpuLight &packed : {plain, casting})
+			CHECK(ClusterGlsl::LightIsSpot(packed.directionType.w) == (type == LightType::Spot));
+		int reached = 0;
+		for (std::uint32_t cluster = 0; cluster < kClusterCount; ++cluster)
+		{
+			const ClusterBox bounds = ClusterBoundsOf(cluster, view);
+			const bool reaches = LightReachesCluster(plain, glm::mat3{1.0f}, bounds);
+			REQUIRE(LightReachesCluster(casting, glm::mat3{1.0f}, bounds) == reaches);
+			reached += reaches ? 1 : 0;
+		}
+		CHECK(reached > 0);
+	}
+}
+
+
+TEST_CASE("Lights: the nearest that cast are traced, never more than the bound, and the rest left out")
+{
+	constexpr std::uint32_t kMost = ClusterGlsl::kShadowedLightsPerPixel;
+	Jettison::Math::Random random{45};
+	for (std::uint32_t lights = 0; lights < 4 * kMost; ++lights)
+	{
+		// Distances further apart than the margin a nearer light needs, in any order.
+		std::vector<float> distances(lights);
+		std::iota(distances.begin(), distances.end(), 1.0f);
+		for (std::uint32_t last = lights; last > 1; --last)
+			std::swap(
+			    distances[last - 1], distances[static_cast<std::size_t>(
+			                             random.Range(0, static_cast<std::int32_t>(last) - 1))]);
+		ClusterGlsl::ShadowedLights kept = ClusterGlsl::NoShadowedLights();
+		std::vector<std::uint32_t> leftOut;
+		for (std::uint32_t light = 0; light < lights; ++light)
+		{
+			kept = ClusterGlsl::KeepNearest(kept, light, distances[light]);
+			if (kept.left != ClusterGlsl::kNoLight)
+				leftOut.push_back(kept.left);
+		}
+		REQUIRE(kept.count == std::min(lights, kMost));
+		REQUIRE(kept.count + leftOut.size() == lights);
+		for (std::uint32_t place = 0; place < kept.count; ++place)
+			CHECK(distances[kept.light[place]] == static_cast<float>(place + 1));
+		for (const std::uint32_t light : leftOut)
+			CHECK(distances[light] > static_cast<float>(kMost));
+	}
+}
+
+
+TEST_CASE("Lights: of more at one place than are traced, rounding does not choose which")
+{
+	// As each is some units in the last place from the others, by the pixel and the camera.
+	constexpr std::uint32_t kMost = ClusterGlsl::kShadowedLightsPerPixel;
+	Jettison::Math::Random random{46};
+	for (int pixel = 0; pixel < 100; ++pixel)
+	{
+		ClusterGlsl::ShadowedLights kept = ClusterGlsl::NoShadowedLights();
+		for (std::uint32_t light = 0; light < 2 * kMost; ++light)
+			kept = ClusterGlsl::KeepNearest(
+			    kept, light, 25.0f * (1.0f + 1.0e-6f * static_cast<float>(random.Range(0, 9))));
+		for (std::uint32_t place = 0; place < kMost; ++place)
+			REQUIRE(kept.light[place] == place);
+	}
 }

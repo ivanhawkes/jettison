@@ -34,7 +34,7 @@ layout(std430, set = 0, binding = 9) buffer LightIndexList
 bool Reaches(Light light, mat3 view, ClusterBounds bounds)
 {
 	return LightReachesCluster(
-	    view * light.positionRange.xyz, light.positionRange.w, light.directionType.w == kLightSpot,
+	    view * light.positionRange.xyz, light.positionRange.w, LightIsSpot(light.directionType.w),
 	    view * light.directionType.xyz, light.cone.z, light.cone.w, bounds, 0.0);
 }
 

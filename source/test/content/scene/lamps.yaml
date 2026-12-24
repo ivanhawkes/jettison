@@ -1,0 +1,97 @@
+# The local lights' shadows' bench (docs/rendering.md, "Local shadows by rays"): no sun, a spot light that
+# casts shadows and a dim point light that does not, over a deck with a figure, a crate, a ball, a thin
+# post and a pane of glass, which casts nothing. The spot stands at the middle of its lamp, a box about it
+# that must not shadow it. The lights are drawn unshadowed where no ray is traced.
+version: 3
+entities:
+  - id: spot
+    transform:
+      translation: [1.6, 3.2, 2.2]
+      rotation: [-0.705, 0.552, 0]
+    light:
+      type: spot
+      color: [1, 0.93, 0.82]
+      intensity: 60
+      range: 14
+      innerConeAngle: 0.4
+      outerConeAngle: 0.6
+      active: true
+      castsShadows: true
+  - id: spot-lamp
+    transform:
+      translation: [1.6, 3.2, 2.2]
+      scale: [0.12, 0.12, 0.12]
+    mesh:
+      shape: box
+      color: [0.2, 0.2, 0.22]
+  - id: fill
+    transform:
+      translation: [-2.4, 2.2, 1.4]
+    light:
+      type: point
+      color: [0.45, 0.6, 1]
+      intensity: 1.2
+      range: 9
+      active: true
+  - id: deck
+    transform:
+      translation: [0, -0.05, 0]
+      scale: [4, 0.05, 4]
+    mesh:
+      shape: box
+      color: [0.55, 0.56, 0.6]
+  - id: wall
+    transform:
+      translation: [0, 1.5, -2.4]
+      scale: [4, 1.5, 0.05]
+    mesh:
+      shape: box
+      color: [0.5, 0.42, 0.38]
+  - id: stage
+    transform:
+      translation: [-0.2, 0.7, -0.2]
+  - id: figure
+    transform:
+      translation: [0, 0, -0.2]
+    mesh:
+      model: models/characters/figure.glb
+  - id: crate
+    transform:
+      translation: [-1.05, 0.4, -0.5]
+      rotation: [0, 0.5, 0]
+      scale: [0.8, 0.8, 0.8]
+    mesh:
+      model: models/crate.glb
+  - id: ball
+    transform:
+      translation: [0.6, 0.3, 0.6]
+      scale: [0.3, 0.3, 0.3]
+    mesh:
+      shape: sphere
+      color: [0.75, 0.3, 0.25]
+  - id: post
+    transform:
+      translation: [0.55, 0.7, -1.1]
+      scale: [0.03, 0.7, 0.03]
+    mesh:
+      shape: box
+      color: [0.7, 0.7, 0.72]
+  - id: pane
+    transform:
+      translation: [-0.7, 0.45, 0.8]
+      scale: [0.3, 0.45, 0.01]
+    mesh:
+      shape: box
+      color: [1, 1, 1]
+      material: materials/effects/glass-amber.material.yaml
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.1
+      active: true
+      orbit:
+        target: stage
+        distance: 4.4
+        yaw: -0.3
+        pitch: 0.35
+        minDistance: 0.5

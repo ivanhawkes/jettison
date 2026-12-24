@@ -60,10 +60,10 @@ inline constexpr std::uint32_t kRendererLightIndexCapacity =
 // cascades, each in its own colour, the share of the ambient light ambient occlusion leaves each
 // opaque surface, as grey, the normal each surface is shaded with, its normal map applied, as
 // colour, the weight of each wrinkle map where mesh's WRINKLES variant draws, as red, green and blue,
-// the shaded scene exposed and clamped with no tonemap, for comparing with another renderer's, or the
+// the shaded scene exposed and clamped with no tonemap, for comparing with another renderer's, the
 // surfaces rays hit, by their materials' base colour lit from the camera, which is the shaded scene
-// where the ray-tracing path is off (debug_view.glsl's kDebugView*, which Renderer.cpp holds to these
-// values).
+// where the ray-tracing path is off, or how many rays each surface traces for the local lights'
+// shadows (debug_view.glsl's kDebugView*, which Renderer.cpp holds to these values).
 enum class DebugView : std::uint32_t
 {
 	Shaded = 0,
@@ -73,12 +73,13 @@ enum class DebugView : std::uint32_t
 	Normals = 4,
 	Wrinkles = 5,
 	Linear = 6,
-	Rays = 7
+	Rays = 7,
+	ShadowRays = 8
 };
 
 // The views in the order the shell's debug key steps through them, with the name the console's
 // "view" command takes: the one list both read.
-inline constexpr std::array<std::pair<std::string_view, DebugView>, 8> kDebugViews{
+inline constexpr std::array<std::pair<std::string_view, DebugView>, 9> kDebugViews{
     {{"shaded", DebugView::Shaded},
      {"clusters", DebugView::ClusterHeat},
      {"cascades", DebugView::ShadowCascades},
@@ -86,7 +87,8 @@ inline constexpr std::array<std::pair<std::string_view, DebugView>, 8> kDebugVie
      {"normals", DebugView::Normals},
      {"wrinkles", DebugView::Wrinkles},
      {"linear", DebugView::Linear},
-     {"rays", DebugView::Rays}}};
+     {"rays", DebugView::Rays},
+     {"shadow-rays", DebugView::ShadowRays}}};
 
 // The view after the one given in kDebugViews, and the shaded scene after the last.
 constexpr DebugView NextDebugView(DebugView view)

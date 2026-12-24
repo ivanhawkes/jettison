@@ -147,12 +147,13 @@ class RayScene
 	// The frame's instances, those room bytes hold, planned (AccelerationStructures::Plan) and their
 	// records written, after PlanLevels and the deforms' plan: their ranges, their vertices' buffer,
 	// the levels the draws are drawn at, and how the view draws each; and the bodies that may stand
-	// before the sun, in this direction (MayShade).
+	// before the sun, in this direction (MayShade), or, where local lights cast shadows, before one of
+	// them.
 	void Write(
 	    std::uint32_t slot, const std::vector<SceneDrawCommand> &draws,
 	    std::span<const std::uint32_t> lods, std::span<const std::uint32_t> drawnWhole,
 	    std::span<const DeformRange> ranges, const Buffer &deformed, const glm::dvec3 &towardsSun,
-	    std::uint64_t room);
+	    bool lightsCast, std::uint64_t room);
 
 	// Nothing traces this frame: the structures are given up, if there are any.
 	void Rest();

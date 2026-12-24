@@ -16,7 +16,7 @@ using namespace glm;
 static_assert(Glsl::kShadowCascades == kShadowCascades);
 static_assert(Glsl::kShadowMaps == kShadowMaps);
 static_assert(Glsl::kCloseShadowMap == kCloseShadowMap);
-static_assert(Glsl::kSunRayRange == kRayTracingRange);
+static_assert(Glsl::kShadowRayRange == kRayTracingRange);
 
 
 glm::vec4 SunShadows::Splits() const

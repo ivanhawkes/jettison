@@ -60,6 +60,7 @@ static_assert(Glsl::kDebugViewNormals == static_cast<std::uint32_t>(DebugView::N
 static_assert(Glsl::kDebugViewWrinkles == static_cast<std::uint32_t>(DebugView::Wrinkles));
 static_assert(Glsl::kDebugViewLinear == static_cast<std::uint32_t>(DebugView::Linear));
 static_assert(Glsl::kDebugViewRays == static_cast<std::uint32_t>(DebugView::Rays));
+static_assert(Glsl::kDebugViewShadowRays == static_cast<std::uint32_t>(DebugView::ShadowRays));
 
 namespace
 {
@@ -1973,8 +1974,8 @@ void Renderer::WriteFrame(
 		    static_cast<float>(std::cos(sun.angularRadius)), static_cast<float>(sun.angularRadius),
 		    std::min(static_cast<float>(sun.intensity / solidAngle), kMaxSunRadiance), 0.0f);
 	}
-	ChooseSunShadows(draws);
-	if (m_frameRaySun)
+	ChooseShadows(draws);
+	if (m_frameRayShadows)
 		constants.environment.z =
 		    pixelAngle * (kRayLiftPixels + (m_meshlets ? kCutStrayPerError * m_lodThreshold : 0.0f));
 	if (m_frameShadows)
@@ -2139,7 +2140,7 @@ void Renderer::WriteRays(const FrameData &frame, const std::vector<SceneDrawComm
 	m_pRays->SetObjects(m_outputSampler, m_targets.objectIds.view);
 	m_pRays->Write(
 	    m_currentFrame, draws, m_drawLods, whole, m_deformRanges, frame.deformed, m_frameTowardsSun,
-	    m_rayRoom);
+	    m_frameLightsCast, m_rayRoom);
 	m_pRays->Report(m_frameStats);
 }
 
@@ -2893,7 +2894,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    // are drawn.
 			    if (m_drawBothFaces[drawIndex])
 				    packed.meshlet.y = 0.0f;
-			    if (m_frameRaySun)
+			    if (m_frameRayShadows)
 			    {
 				    std::optional<std::uint32_t> drawnLod;
 				    if (!m_drawMeshlets[drawIndex])
@@ -2920,6 +2921,7 @@ void Renderer::WriteLights(
     FrameData &frame, const entt::registry &sceneRegistry, const CameraView &camera)
 {
 	m_lightScratch.clear();
+	m_frameLightsCast = false;
 	for (const auto [entity, light] :
 	     sceneRegistry.view<const Scene::LightComponent>(entt::exclude<Scene::HiddenComponent>).each())
 	{
@@ -2945,6 +2947,10 @@ void Renderer::WriteLights(
 		// planet: every surface it could light is too.
 		++m_frameStats.lights;
 		const glm::dvec3 relative = position - camera.position;
+
+		// In view or not, so the structures are not given up and built again as the camera turns.
+		m_frameLightsCast |=
+		    light.castsShadows && glm::length(relative) - double{light.range} < kRayTracingRange;
 		if (BeyondClusters(
 		        relative, double{light.range}, glm::dvec3{m_frameFrustum.planes[0]},
 		        double{m_frameClusterView.range}))
@@ -2958,6 +2964,8 @@ void Renderer::WriteLights(
 		// A light whose intensity moves with time shines as it does at this frame's moment.
 		Scene::LightComponent shining = light;
 		shining.intensity = Scene::LightIntensityAt(light, m_presentationTime);
+		if (light.castsShadows)
+			++m_frameStats.castingLights;
 		m_lightScratch.push_back(PackLight(shining, glm::vec3{relative}, glm::vec3{direction}));
 	}
 	m_frameStats.listedLights = static_cast<std::uint32_t>(m_lightScratch.size());
@@ -3203,33 +3211,49 @@ void Renderer::FitShadows(const entt::registry &sceneRegistry, const CameraView 
 }
 
 
-void Renderer::ChooseSunShadows(const std::vector<SceneDrawCommand> &draws)
+void Renderer::ChooseShadows(const std::vector<SceneDrawCommand> &draws)
 {
 	const bool viewed = m_checkRays || m_debugView == DebugView::Rays;
-	const bool wanted = m_rayShadows && m_frameShadows;
+	const bool sun = m_frameShadows;
+	const bool wanted = m_rayShadows && (sun || m_frameLightsCast);
 	if (m_pRays && (viewed || wanted))
 		m_pRays->Gather(draws, m_drawMaterials);
 
 	// Every ray is opaque until its structure can be cut out (docs/characters.md, J59c), and hair's
-	// cards traced whole would shadow a head as slabs, so the frame's cascades draw them as they did.
+	// cards traced whole would shadow a head as slabs, so the frame's cascades draw them as they did,
+	// and the local lights, which have none, shine unshadowed.
 	const Model *pCutOut = wanted ? m_pRays->CutOut() : nullptr;
-	m_frameRaySun = wanted && pCutOut == nullptr && m_debugView != DebugView::ShadowCascades;
-	m_frameRays = m_pRays && (viewed || m_frameRaySun);
-	if (m_frameRaySun)
+	m_frameRayShadows = wanted && pCutOut == nullptr && m_debugView != DebugView::ShadowCascades;
+	m_frameRays = m_pRays && (viewed || m_frameRayShadows);
+	if (m_frameRayShadows)
 		m_frameShadows = false;
-	m_frameStats.raySun = m_frameRaySun;
-	if (!wanted)
-		return;
-	std::string how =
-	    m_frameRaySun ? "by rays"
-	    : pCutOut != nullptr
-	        ? std::format(
-	              "by the cascades, as rays do not cut out the alpha-tested model {}", pCutOut->Name())
-	        : "by the cascades, which their debug view shows";
-	if (how == m_sunShadowsBy)
-		return;
-	Core::Log(Core::Severity::Info, kRender, "the sun's shadows: {}", how);
-	m_sunShadowsBy = std::move(how);
+	m_frameStats.raySun = m_frameRayShadows && sun;
+	m_frameStats.rayLights = m_frameRayShadows && m_frameLightsCast;
+	const std::string cutOut =
+	    pCutOut == nullptr
+	        ? std::string{}
+	        : std::format("as rays do not cut out the alpha-tested model {}", pCutOut->Name());
+	const auto report = [](std::string &last, const char *whose, std::string how)
+	{
+		if (how == last)
+			return;
+		Core::Log(Core::Severity::Info, kRender, "the {} shadows: {}", whose, how);
+		last = std::move(how);
+	};
+	if (m_rayShadows && sun)
+		report(
+		    m_sunShadowsBy, "sun's",
+		    m_frameRayShadows    ? "by rays"
+		    : pCutOut != nullptr ? "by the cascades, " + cutOut
+		                         : "by the cascades, which their debug view shows");
+	if (m_frameLightsCast)
+		report(
+		    m_lightShadowsBy, "local lights'",
+		    m_frameRayShadows ? "by rays"
+		    : !m_rayShadows
+		        ? "none, though lights ask for them: " + m_pDeviceContext->Paths().rayShadows.why
+		    : pCutOut != nullptr ? "none, " + cutOut
+		                         : "none, in the cascades' debug view");
 }
 
 
@@ -3958,7 +3982,7 @@ bool Renderer::Records(const BatchKey &key, std::uint32_t primitiveIndex) const
 void Renderer::RecordShadows(const FrameData &frame, VkCommandBuffer commandBuffer) const
 {
 	// Nothing reads the maps then, so they are not even cleared.
-	if (m_frameRaySun)
+	if (m_frameRayShadows)
 		return;
 	const VkExtent2D extent{kShadowMapSize, kShadowMapSize};
 	const VkViewport viewport{
@@ -4405,14 +4429,14 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 	// surfaces' copy or their resolved depth.
 	if (!m_frameRefraction && !m_frameSoft)
 		RecordOverOpaque(
-		    frame, commandBuffer, m_frameRaySun ? m_rayParticlePipeline : m_particlePipeline);
+		    frame, commandBuffer, m_frameRayShadows ? m_rayParticlePipeline : m_particlePipeline);
 	vkCmdEndRendering(commandBuffer);
 }
 
 
 void Renderer::BindRays(VkCommandBuffer commandBuffer) const
 {
-	if (!m_frameRaySun)
+	if (!m_frameRayShadows)
 		return;
 	const VkDescriptorSet rays = m_pRays->Set(m_currentFrame);
 	vkCmdBindDescriptorSets(
@@ -4536,7 +4560,7 @@ void Renderer::RecordTransparentPass(const FrameData &frame, VkCommandBuffer com
 	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
 	BindRays(commandBuffer);
 	RecordOverOpaque(
-	    frame, commandBuffer, m_frameRaySun ? m_raySoftParticlePipeline : m_softParticlePipeline);
+	    frame, commandBuffer, m_frameRayShadows ? m_raySoftParticlePipeline : m_softParticlePipeline);
 	vkCmdEndRendering(commandBuffer);
 }
 
@@ -4571,8 +4595,9 @@ void Renderer::RecordMeshBatch(
 		    material.transparent != (batch.key.primitives == BatchPrimitives::Transparent))
 			continue;
 		const VkPipeline pipeline =
-		    m_frameRaySun ? (batch.key.meshlets ? material.rayMeshletPipeline : material.rayPipeline)
-		                  : (batch.key.meshlets ? material.meshletPipeline : material.pipeline);
+		    m_frameRayShadows
+		        ? (batch.key.meshlets ? material.rayMeshletPipeline : material.rayPipeline)
+		        : (batch.key.meshlets ? material.meshletPipeline : material.pipeline);
 		if (pipeline != boundPipeline)
 		{
 			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);

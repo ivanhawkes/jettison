@@ -206,6 +206,12 @@ struct LightComponent
 	float innerConeAngle{0.0f};
 	float outerConeAngle{std::numbers::pi_v<float> / 4};
 	bool active{true};
+
+	// Asks for its shadows, which only rays draw: on a device or in a run without them it shines
+	// through everything, as one that does not ask does (docs/rendering.md, "Local shadows by rays").
+	// What is within 0.25 m of its position shadows nothing of it, so a lamp's own glass does not; a
+	// housing wider than that has the light stand outside it.
+	bool castsShadows{false};
 	std::optional<LightAnimation> animation;
 };
 

@@ -2,7 +2,7 @@
 // shades a surface through ShadeSurfaceSunlit, which adds the sun, the local lights of the cluster the
 // fragment falls in and the environment, all through brdf.glsl. The sun is shadowed through its
 // cascades (shadows.glsl), or, in the programs' RAY_QUERY variants (Render::DevicePaths::rayShadows), by
-// a ray (ray_scene.glsl).
+// a ray (ray_scene.glsl), as the local lights that cast are, which nothing shadows otherwise.
 //
 // Fragment stages only, since it finds the cluster from gl_FragCoord. Needs frame.glsl.
 
@@ -141,7 +141,7 @@ vec3 EnvironmentLighting(Surface surface, Lobes lobes, vec3 normal, vec3 toViewe
 }
 
 #ifdef RAY_QUERY
-// The surface a ray towards the sun starts from (LeaveSurface): its vertices' normal; how far the
+// The surface a ray towards a light starts from (LeaveSurface): its vertices' normal; how far the
 // triangles traced may stray from those drawn, in metres (GpuInstance::meshlet's w); how far along the
 // normal the smooth surface the triangle stands for is from it; and the triangle's own normal, on the
 // vertices' side. A particle has no surface, and a planet no triangles that are traced, and they leave
@@ -151,9 +151,9 @@ vec3 raySurfaceFace = vec3(0.0);
 float raySurfaceStray = 0.0;
 float raySurfaceBulge = 0.0;
 
-// The sine of the sun's height over a triangle from which its start is not moved to the smooth surface
-// (SunShadow).
-const float kBulgeSunSine = 0.25;
+// The sine of a light's height over a triangle from which its ray's start is not moved to the smooth
+// surface (RayStart).
+const float kBulgeSine = 0.25;
 
 // Sets them, before a surface is lit, from what the vertex stage hands on (mesh_stage.glsl's
 // fragRayLeave) with the point and its normal, as they are interpolated. The mean, by the weights of the
@@ -198,31 +198,63 @@ uint FragmentCluster(float depth)
 }
 
 #ifdef RAY_QUERY
+// Where a ray from a surface towards a light starts: off the surface, on the side of it the normal is,
+// by what the triangles traced may stray from those drawn, so neither shadows the other: what the
+// instance's levels of detail are out by, and some pixels' breadth there (frame.environment.z), which a
+// cut of meshlets is out by at most and the float positions far less; and to where the smooth surface
+// is, if that is further out than the triangle. That last only as the light sinks to the triangle's
+// plane: one the light is well over is not shadowed by its neighbours, and a flat face whose vertices'
+// normals are bent, as a panel's with soft edges, would have the shadows that fall on it bent as they
+// are. The spread, skin's, lifts it further, to where the light that scatters back under the shadow's
+// edge comes in.
+vec3 RayStart(vec3 renderPosition, vec3 normal, vec3 toLight, float away, float spread)
+{
+	float side = dot(raySurfaceNormal, normal) < 0.0 ? -1.0 : 1.0;
+	float sunken = clamp(1.0 - side * dot(raySurfaceFace, toLight) / kBulgeSine, 0.0, 1.0);
+	float lift = raySurfaceStray + max(side * raySurfaceBulge, 0.0) * sunken +
+	             away * frame.environment.z + spread;
+	return renderPosition + raySurfaceNormal * (side * lift);
+}
+
 // How much of the sun reaches a surface at a view depth, by one ray: all or none of it, but across the
 // end of the range the shadow fades out over. One where it casts no shadow, as the cascades have it: past
 // the range, and for a surface facing away.
-//
-// The ray starts off the surface, on the side of it the normal is, by what the triangles traced may stray
-// from those drawn, so neither shadows the other: what the instance's levels of detail are out by, and
-// some pixels' breadth there (frame.environment.z), which a cut of meshlets is out by at most and the
-// float positions far less; and to where the smooth surface is, if that is further out than the
-// triangle. That last only as the sun sinks to the triangle's plane: one the sun is well over is not
-// shadowed by its neighbours, and a flat face whose vertices' normals are bent, as a panel's with soft
-// edges, would have the shadows that fall on it bent as they are. The spread, skin's, lifts it further,
-// to where the light that scatters back under the shadow's edge comes in.
 float SunShadow(vec3 renderPosition, vec3 normal, float depth, float spread)
 {
 	float away = length(renderPosition);
 	vec3 toSun = frame.sunDirection.xyz;
-	if (dot(normal, toSun) <= 0.0 || away >= kSunRayRange)
+	if (dot(normal, toSun) <= 0.0 || away >= kShadowRayRange)
 		return 1.0;
-	float side = dot(raySurfaceNormal, normal) < 0.0 ? -1.0 : 1.0;
-	float sunken = clamp(1.0 - side * dot(raySurfaceFace, toSun) / kBulgeSunSine, 0.0, 1.0);
-	float lift = raySurfaceStray + max(side * raySurfaceBulge, 0.0) * sunken +
-	             away * frame.environment.z + spread;
-	vec3 origin = renderPosition + raySurfaceNormal * (side * lift);
-	float lit = SunBlocked(origin, toSun) ? 0.0 : 1.0;
-	return mix(lit, 1.0, ShadowCascadeBlend(away, kSunRayRange));
+	vec3 origin = RayStart(renderPosition, normal, toSun, away, spread);
+	float lit = LightBlocked(origin, toSun, kNoEnd) ? 0.0 : 1.0;
+	return mix(lit, 1.0, ShadowCascadeBlend(away, kShadowRayRange));
+}
+
+// How far short of a local light its ray ends, in metres, so what the light stands in, a lamp's glass or
+// the head of a small floodlight, does not shadow it. A best guess at a lamp's breadth: a wider housing
+// has its light stand outside it, and what comes this near a light casts nothing.
+const float kLampRadius = 0.25;
+
+// How much of a local light reaches a surface, by one ray that goes no further than the light: all or
+// none of it, fading out at the end of the range as the sun's does. It starts `past` metres nearer the
+// light than the surface is, past flesh the light has come through.
+float LocalShadow(vec3 renderPosition, vec3 normal, Light light, float past)
+{
+	float away = length(renderPosition);
+	if (away >= kShadowRayRange)
+		return 1.0;
+	vec3 toLight = light.positionRange.xyz - renderPosition;
+	float distance = length(toLight);
+	if (distance <= past + kLampRadius)
+		return 1.0;
+	toLight /= distance;
+	vec3 origin = RayStart(renderPosition + toLight * past, normal, toLight, away, 0.0);
+	vec3 way = light.positionRange.xyz - origin;
+	distance = length(way);
+	if (distance <= kLampRadius)
+		return 1.0;
+	float lit = LightBlocked(origin, way / distance, distance - kLampRadius) ? 0.0 : 1.0;
+	return mix(lit, 1.0, ShadowCascadeBlend(away, kShadowRayRange));
 }
 #else
 // The most texels apart the shadow's taps spread to: further, the bilinear taps no longer meet.
@@ -357,13 +389,13 @@ float SunShadowThroughSkin(vec3 renderPosition, float thickness, float depth)
 {
 #ifdef RAY_QUERY
 	float away = length(renderPosition);
-	if (away >= kSunRayRange)
+	if (away >= kShadowRayRange)
 		return 1.0;
 	// Off the surface too, on the side seen: light grazing it crosses no flesh.
 	float lift = raySurfaceStray + max(raySurfaceBulge, 0.0) + away * frame.environment.z;
 	vec3 toSun = frame.sunDirection.xyz;
 	vec3 origin = renderPosition + toSun * (thickness + lift) + raySurfaceNormal * lift;
-	return SunBlocked(origin, toSun) ? 0.0 : 1.0;
+	return LightBlocked(origin, toSun, kNoEnd) ? 0.0 : 1.0;
 #else
 	if (frame.counts.z == 0u)
 		return 1.0;
@@ -429,33 +461,109 @@ vec3 LocalLighting(
 	       light.colorIntensity.rgb * (light.colorIntensity.a * arrival.attenuation);
 }
 
-// The heat map's colour for a cluster's light count: dark blue for none, through cyan, green and
-// yellow to red at kHeatMapFull, and magenta past it. Grey is past the cluster range, where no
-// local light is assigned.
-const uint kHeatMapFull = 16u;
-
-vec3 ClusterHeat(uint cluster)
+// The normal a light's shadow on a surface is looked up by, where the light is behind the surface but
+// lights it still: one that lets light through is shadowed by what blocks it on that side; past skin's
+// terminator, where its light carries round (SkinDiffusion), by what blocks it there, the normal mirrored
+// to face the light, so skin in a shadow stays in it; and a hair card, lit from either side, so,
+// whichever way it faces.
+vec3 ShadowNormal(Lobes lobes, vec3 normal, vec3 toLight)
 {
-	if (cluster >= kClusterCount)
-		return vec3(0.12);
-	uint count = ClusterLightCount(clusterLights[cluster]);
+	float nDotL = dot(normal, toLight);
+	if ((lobes.mask & kLobeTransmission) != 0u && nDotL < 0.0)
+		return -normal;
+	if ((lobes.mask & (kLobeSkin | kLobeHair)) != 0u && nDotL < 0.0)
+		return normal - 2.0 * nDotL * toLight;
+	return normal;
+}
+
+#ifdef RAY_QUERY
+// The lobes light from behind the surface shows through.
+const uint kLobesLitThrough = kLobeTransmission | kLobeSkin | kLobeHair;
+
+// A light of a surface's cluster sorted by its shadow: the light to add now, unshadowed, or kNoLight. One
+// that does not cast is added; one that does joins the nearest, whose rays are traced once every light is
+// sorted, and the one it leaves without a ray, if there is one, is added. One that casts and cannot reach
+// the surface takes no ray from one that does: out of its range or cone, or below the horizon, the plane
+// the horizon's normal gives, where the surface itself is in its way. That is the vertices' normal, not the
+// shaded one, which a normal map and the camera move, or none for what has no side to be behind.
+uint SortLight(uint index, vec3 renderPosition, vec3 horizon, inout ShadowedLights shadowed)
+{
+	Light light = lights[index];
+	if (!LightCastsShadows(light.directionType.w))
+		return index;
+	LightArrival arrival = ArrivalOf(light, renderPosition);
+	if (light.colorIntensity.a * arrival.attenuation <= 0.0 || dot(horizon, arrival.direction) < 0.0)
+		return kNoLight;
+	vec3 toLight = light.positionRange.xyz - renderPosition;
+	shadowed = KeepNearest(shadowed, index, dot(toLight, toLight));
+	return shadowed.left;
+}
+
+// The horizon of a surface shaded with a normal (SortLight).
+vec3 SurfaceHorizon(Lobes lobes, vec3 normal)
+{
+	if ((lobes.mask & kLobesLitThrough) != 0u)
+		return vec3(0.0);
+	if (raySurfaceNormal == vec3(0.0))
+		return normal;
+	return dot(raySurfaceNormal, normal) < 0.0 ? -raySurfaceNormal : raySurfaceNormal;
+}
+
+// One local light's share, shadowed by its ray. Skin takes the one ray for all of its light, from past the
+// flesh the light has crossed where it comes from behind, so its shadow's edge is not coloured as the
+// sun's is, which takes a second.
+vec3 ShadowedLocalLighting(
+    Surface surface, Lobes lobes, vec3 normal, vec3 toViewer, vec3 renderPosition, Light light)
+{
+	LightArrival arrival = ArrivalOf(light, renderPosition);
+	float past = 0.0;
+	if ((lobes.mask & kLobeSkin) != 0u)
+		past = max(
+		    SkinCrossed(lobes, toViewer, arrival.direction),
+		    SkinChord(lobes, min(dot(normal, arrival.direction), 0.0)));
+	float lit = LocalShadow(
+	    renderPosition, ShadowNormal(lobes, normal, arrival.direction), light, max(past, 0.0));
+	if ((lobes.mask & kLobeHair) != 0u)
+		return HairScatteringShadowed(surface, lobes, toViewer, arrival.direction, lit, -1.0) *
+		       light.colorIntensity.rgb * (light.colorIntensity.a * arrival.attenuation);
+	if (lit <= 0.0)
+		return vec3(0.0);
+	return LocalLighting(surface, lobes, normal, toViewer, renderPosition, light) * lit;
+}
+#endif
+
+// A heat map's colour for a count: dark blue for none, through cyan, green and yellow to red at the
+// full count, and magenta past it.
+vec3 HeatColor(uint count, uint full)
+{
 	if (count == 0u)
 		return vec3(0.01, 0.01, 0.08);
-	if (count > kHeatMapFull)
+	if (count > full)
 		return vec3(1.0, 0.0, 1.0);
-	float heat = float(count) / float(kHeatMapFull);
+	float heat = float(count) / float(full);
 	vec3 cold = vec3(0.0, 0.2, 1.0);
 	vec3 cool = vec3(0.0, 0.9, 0.9);
 	vec3 warm = vec3(0.1, 0.9, 0.1);
 	vec3 hot = vec3(1.0, 0.9, 0.0);
-	vec3 full = vec3(1.0, 0.05, 0.0);
+	vec3 hottest = vec3(1.0, 0.05, 0.0);
 	if (heat < 0.25)
 		return mix(cold, cool, heat * 4.0);
 	if (heat < 0.5)
 		return mix(cool, warm, heat * 4.0 - 1.0);
 	if (heat < 0.75)
 		return mix(warm, hot, heat * 4.0 - 2.0);
-	return mix(hot, full, heat * 4.0 - 3.0);
+	return mix(hot, hottest, heat * 4.0 - 3.0);
+}
+
+// The heat map of a cluster's light count. Grey is past the cluster range, where no local light is
+// assigned.
+const uint kHeatMapFull = 16u;
+
+vec3 ClusterHeat(uint cluster)
+{
+	if (cluster >= kClusterCount)
+		return vec3(0.12);
+	return HeatColor(ClusterLightCount(clusterLights[cluster]), kHeatMapFull);
 }
 
 // An interpolated normal can lean away from a viewer that can still see its triangle; it is bent
@@ -523,18 +631,10 @@ vec3 ShadeSurfaceSunlit(
 		if ((lobes.mask & kLobeSkin) != 0u)
 			lobes.skinDiffusion = SkinDiffusion(lobes, normal, frame.sunDirection.xyz);
 
-		// The sun behind a surface that lets it through is shadowed by what blocks it on that side;
-		// past skin's terminator, where its light carries round (SkinDiffusion), by what blocks it
-		// there, looked up by the normal mirrored to face the sun, so skin in a shadow stays in it; and
-		// a hair card, lit from either side, so, whichever way it faces.
-		vec3 shadowNormal = normal;
-		float sunNDotL = dot(normal, frame.sunDirection.xyz);
-		if ((lobes.mask & kLobeTransmission) != 0u && sunNDotL < 0.0)
-			shadowNormal = -normal;
-		else if ((lobes.mask & (kLobeSkin | kLobeHair)) != 0u && sunNDotL < 0.0)
-			shadowNormal = normal - 2.0 * sunNDotL * frame.sunDirection.xyz;
+		vec3 shadowNormal = ShadowNormal(lobes, normal, frame.sunDirection.xyz);
 		vec3 shadowed = renderPosition;
 #ifdef RAY_QUERY
+		float sunNDotL = dot(normal, frame.sunDirection.xyz);
 		// Past skin's terminator from where the light would leave the ball the surface turns away as: from
 		// the point itself the ray would cross the very flesh the light is carried round.
 		if ((lobes.mask & kLobeSkin) != 0u && sunNDotL < 0.0)
@@ -585,15 +685,36 @@ vec3 ShadeSurfaceSunlit(
 	}
 	// The cluster's lights: those whose range reaches it, and no others. Past the cluster range
 	// there are none, and the surface has the sun, the sky and its own emission.
+	uint shadowRays = 0u;
 	if (cluster < kClusterCount)
 	{
 		uvec2 entry = clusterLights[cluster];
 		uint count = ClusterLightCount(entry);
+#ifdef RAY_QUERY
+		ShadowedLights shadowed = NoShadowedLights();
+		vec3 horizon = SurfaceHorizon(lobes, normal);
+#endif
 		for (uint index = 0u; index < count; ++index)
+		{
+			uint light = ClusterLight(entry, index);
+#ifdef RAY_QUERY
+			light = SortLight(light, renderPosition, horizon, shadowed);
+			if (light == kNoLight)
+				continue;
+#endif
 			radiance += LocalLighting(
-			    surface, lobes, normal, toViewer, renderPosition,
-			    lights[ClusterLight(entry, index)]);
+			    surface, lobes, normal, toViewer, renderPosition, lights[light]);
+		}
+#ifdef RAY_QUERY
+		for (uint index = 0u; index < shadowed.count; ++index)
+			radiance += ShadowedLocalLighting(
+			    surface, lobes, normal, toViewer, renderPosition, lights[shadowed.light[index]]);
+		shadowRays = shadowed.count;
+#endif
 	}
+	if (frame.counts.y == kDebugViewShadowRays)
+		return HeatColor(shadowRays, kShadowedLightsPerPixel) *
+		       (0.5 + 0.5 * max(dot(normal, toViewer), 0.0));
 	return radiance + EnvironmentLighting(surface, lobes, normal, toViewer, access);
 }
 
@@ -623,10 +744,19 @@ vec3 SpecularReflectance(Surface surface, vec3 normal, vec3 renderPosition)
 	return (f0 * scaleBias.x + scaleBias.y) * EnergyCompensation(f0, scaleBias.x + scaleBias.y);
 }
 
-// The light a lit particle sends towards the camera, per unit of its albedo: a small Lambertian
-// sphere (LambertSpherePhase) under the sun, shadowed through its cascades, under the lights of the
-// cluster it is in, and under the sky, whose irradiance on the half of it the camera sees is taken
-// as the irradiance along the way to the camera.
+// One local light's share of a lit particle (ShadeVolume).
+vec3 VolumeLocalLighting(Light light, vec3 renderPosition, vec3 toViewer)
+{
+	LightArrival arrival = ArrivalOf(light, renderPosition);
+	return light.colorIntensity.rgb *
+	       (light.colorIntensity.a * arrival.attenuation *
+	        LambertSpherePhase(dot(arrival.direction, toViewer)) / kPi);
+}
+
+// The light a lit particle sends towards the camera, per unit of its albedo: a small Lambertian sphere
+// (LambertSpherePhase) under the sun, shadowed as a surface is, under the lights of the cluster it is
+// in, a ray towards each of the nearest that cast, and under the sky, whose irradiance on the half of
+// it the camera sees is taken as the irradiance along the way to the camera.
 vec3 ShadeVolume(vec3 renderPosition)
 {
 	vec3 toViewer = normalize(-renderPosition);
@@ -646,14 +776,27 @@ vec3 ShadeVolume(vec3 renderPosition)
 	{
 		uvec2 entry = clusterLights[cluster];
 		uint count = ClusterLightCount(entry);
+#ifdef RAY_QUERY
+		ShadowedLights shadowed = NoShadowedLights();
+#endif
 		for (uint index = 0u; index < count; ++index)
 		{
-			Light light = lights[ClusterLight(entry, index)];
-			LightArrival arrival = ArrivalOf(light, renderPosition);
-			radiance += light.colorIntensity.rgb *
-			            (light.colorIntensity.a * arrival.attenuation *
-			             LambertSpherePhase(dot(arrival.direction, toViewer)) / kPi);
+			uint light = ClusterLight(entry, index);
+#ifdef RAY_QUERY
+			light = SortLight(light, renderPosition, vec3(0.0), shadowed);
+			if (light == kNoLight)
+				continue;
+#endif
+			radiance += VolumeLocalLighting(lights[light], renderPosition, toViewer);
 		}
+#ifdef RAY_QUERY
+		for (uint index = 0u; index < shadowed.count; ++index)
+		{
+			Light light = lights[shadowed.light[index]];
+			radiance += VolumeLocalLighting(light, renderPosition, toViewer) *
+			            LocalShadow(renderPosition, vec3(0.0), light, 0.0);
+		}
+#endif
 	}
 	return radiance + textureLod(environmentIrradiance, toViewer, 0.0).rgb;
 }

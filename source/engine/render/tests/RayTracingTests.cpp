@@ -86,4 +86,9 @@ TEST_CASE("Bodies before the sun: one sunwards whose shadow reaches the range, a
 
 	// A camera on the terminator, some of what is about it in the light and some past it.
 	CHECK(MayShade({{0.0, -kRadius, -1.0}, kRadius}, kSun, kRange));
+
+	// Before a local light, whichever way it is: what reaches into the range.
+	constexpr glm::dvec3 kAnyWay{0.0};
+	CHECK(MayShade({{0.0, 0.0, -kRadius - 1'999.0}, kRadius}, kAnyWay, kRange));
+	CHECK_FALSE(MayShade({{0.0, 0.0, kRadius + 2'001.0}, kRadius}, kAnyWay, kRange));
 }

@@ -194,9 +194,9 @@ How: [rendering](rendering.md), and
 | Deferred shading | Out | Clustered forward serves the same lights without a G-buffer |
 | Physically based materials | In | glTF metallic-roughness, lit by image-based lighting from the sky's capture; the principled BSDF's further lobes (coat, sheen, specular, anisotropy, transmission, and subsurface as skin) as Blender exports them to glTF ([J74](kanban/00-epics/rendering/p6-ep-j74-the-principled-bsdf.md)) |
 | Materials as data | In | Parameters and texture sets in YAML, some animated over time (pulses, blinks) |
-| Point and spot lights | In | Finite ranges assigned to clusters, so a scene can carry hundreds |
+| Point and spot lights | In | Finite ranges assigned to clusters, so a scene can carry hundreds; the shadows of those that ask for them by [rays](rendering.md#local-shadows-by-rays) alone, where the device can |
 | Directional sun and its shadows | In | Traced by [rays](rendering.md#sun-shadows-by-rays) where the device can; cascaded shadow maps, stable under a moving camera, otherwise |
-| Ray-traced shadows and ambient occlusion | Open | By ray queries where the device has them; cascades and screen-space occlusion stay the fallback. The [sun's shadows](rendering.md#sun-shadows-by-rays) are built; opted-in local lights' and ambient occlusion are open ([J44](kanban/03-done/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md) to [J46](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)) |
+| Ray-traced shadows and ambient occlusion | Open | By ray queries where the device has them; cascades and screen-space occlusion stay the fallback. The [sun's shadows](rendering.md#sun-shadows-by-rays) and [the local lights'](rendering.md#local-shadows-by-rays) are built; ambient occlusion is open ([J46](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)) |
 | Atmospheres and rings | In | Scattering shells and rings seen from orbit |
 | Sky | In | A procedural sky of stars, a band and nebula, per scene |
 | Reflections | In | Image-based lighting; ray-traced sharp reflections are open ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)); screen-space reflections are out, needing most of a G-buffer |

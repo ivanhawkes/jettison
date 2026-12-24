@@ -44,7 +44,7 @@ inline constexpr std::uint32_t kDepthLaidConstant = 1;
 // the SPIR-V (UintConstant) and no pipeline sets.
 inline constexpr std::uint32_t kAlphaTestVariantConstant = 2;
 
-// A lit program's variant that takes the sun's shadow by a ray (lighting.glsl's RAY_QUERY) is a program
+// A lit program's variant that takes shadows by rays (lighting.glsl's RAY_QUERY) is a program
 // of its own, under its name with this.
 inline constexpr const char *kRayVariantSuffix = "_rays";
 

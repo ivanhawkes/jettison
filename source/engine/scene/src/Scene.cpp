@@ -67,6 +67,7 @@ struct LightRecord
 	std::optional<float> innerConeAngle;
 	std::optional<float> outerConeAngle;
 	bool active{LightComponent{}.active};
+	bool castsShadows{LightComponent{}.castsShadows};
 	std::optional<LightAnimation> animation;
 };
 
@@ -292,6 +293,7 @@ void RegisterTypes()
 		    .Field<&LightRecord::innerConeAngle>("innerConeAngle", kSaved)
 		    .Field<&LightRecord::outerConeAngle>("outerConeAngle", kSaved)
 		    .Field<&LightRecord::active>("active", kSaved)
+		    .Field<&LightRecord::castsShadows>("castsShadows", kSaved)
 		    .Field<&LightRecord::animation>("animation", kSaved);
 		RegisterType<LightAnimation>("Scene.LightAnimation")
 		    .Field<&LightAnimation::wave>("wave", kSaved)
@@ -736,6 +738,7 @@ LightComponent ToComponent(const LightRecord &record)
 	light.innerConeAngle = record.innerConeAngle.value_or(light.innerConeAngle);
 	light.outerConeAngle = record.outerConeAngle.value_or(light.outerConeAngle);
 	light.active = record.active;
+	light.castsShadows = record.castsShadows;
 	light.animation = record.animation;
 	return light;
 }
@@ -754,6 +757,7 @@ LightRecord ToRecord(const LightComponent &light)
 		record.outerConeAngle = light.outerConeAngle;
 	}
 	record.active = light.active;
+	record.castsShadows = light.castsShadows;
 	record.animation = light.animation;
 	return record;
 }

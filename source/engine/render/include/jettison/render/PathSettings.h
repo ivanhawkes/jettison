@@ -14,7 +14,8 @@ struct PathSettings
 	bool rayTracing{true};
 	bool megaGeometry{true};
 
-	// The sun's shadows by a ray in place of the cascades (--ray-shadows, --no-ray-shadows, the setting
+	// The sun's shadows by a ray in place of the cascades, and the shadows of the local lights that
+	// cast them, which are drawn no other way (--ray-shadows, --no-ray-shadows, the setting
 	// render.rayShadows), on the ray-tracing path. Without a word either way they are on, except on a
 	// CPU device, whose rays are slow (docs/rendering.md, "Sun shadows").
 	std::optional<bool> rayShadows{};

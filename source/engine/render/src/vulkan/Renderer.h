@@ -692,9 +692,10 @@ class Renderer : private GradeTables
 	// The frame's cascades (m_frameCascades), where the scene has a sun (m_frameShadows).
 	void FitShadows(const entt::registry &sceneRegistry, const CameraView &camera);
 
-	// Whether the sun's shadows are traced this frame (m_frameRaySun), and then by no cascade, once its
-	// draws' materials are resolved; and whether anything is (m_frameRays). Logged as it changes.
-	void ChooseSunShadows(const std::vector<SceneDrawCommand> &draws);
+	// Whether shadows are traced this frame (m_frameRayShadows), the sun's and then by no cascade, and
+	// the local lights' that cast, once its draws' materials are resolved; and whether anything is
+	// (m_frameRays). What each are by is logged as it changes.
+	void ChooseShadows(const std::vector<SceneDrawCommand> &draws);
 
 	// Each draw's named material, or null for the model's own, and the frame's parameters into the
 	// slot's material buffer.
@@ -932,7 +933,7 @@ class Renderer : private GradeTables
 	VkShaderStageFlags m_drawStages{0};
 	bool m_meshlets{false};
 
-	// The sun's shadows may be traced (DevicePaths::rayShadows).
+	// Shadows may be traced (DevicePaths::rayShadows).
 	bool m_rayShadows{false};
 
 	// The post programs and the output: the frame set, a post set, and four vec4s of push constants.
@@ -1013,11 +1014,13 @@ class Renderer : private GradeTables
 	bool m_frameShadows{false};
 	SunShadows m_frameCascades{};
 
-	// The way to the sun, zero for none; whether its shadows are traced this frame; and what they were
-	// by last, as it was logged.
+	// The way to the sun, zero for none; whether a local light near enough casts shadows; whether the
+	// frame's shadows are traced; and what the sun's and the lights' were by last, as it was logged.
 	glm::dvec3 m_frameTowardsSun{0.0};
-	bool m_frameRaySun{false};
+	bool m_frameLightsCast{false};
+	bool m_frameRayShadows{false};
 	std::string m_sunShadowsBy;
+	std::string m_lightShadowsBy;
 
 	// This frame's view, each draw's level of detail and the planets that hide what is behind them;
 	// the batches the view and each cascade draw, whose instances are runs of the frame's instance

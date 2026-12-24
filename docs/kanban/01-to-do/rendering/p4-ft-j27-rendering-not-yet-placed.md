@@ -19,7 +19,7 @@ Rendering work not yet placed by a scene that needs it.
 | Item | Note |
 | --- | --- |
 | Shadow tuning | The sun's shadow distance and split blend tuned by measurement. |
-| Spot and point light shadows | Only the sun casts shadows. Ray-traced ones come with [J45](../geometry-and-ray-tracing/p6-ft-j45-ray-traced-local-shadows.md) on devices with ray queries; this row is the fallback's. |
+| Spot and point light shadows | Only by rays ([J45](../../03-done/geometry-and-ray-tracing/p6-ft-j45-ray-traced-local-shadows.md)), so none on a device without ray queries; this row is the fallback's. |
 | Planets' own shadows | Past the shadow distance (an object in eclipse), by an analytic test against the bodies: 400 m by the cascades. By rays ([J44](../../03-done/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md)) the test is there, within 2 km. |
 | Cube maps and texture arrays in files | |
 | A transparent surface's tinted shadow | The sun's depth-only cascades cannot hold one; with ray queries it would be the first any-hit work ([dense geometry and ray tracing](../../../dense-geometry-and-ray-tracing.md)). Moved from [J24](../../03-done/rendering/p4-ft-j24-sorted-and-soft-particles.md) when its particles were done, 2026-12-12. |

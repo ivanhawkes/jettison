@@ -48,8 +48,8 @@ struct FrameUBO
 	alignas(16) glm::vec4 sunDisc{0.0f};
 
 	// x: the environment's roughest specular level, y: the angle a pixel covers at the view's
-	// centre, in radians, z: how far a ray towards the sun starts off a surface for each metre of its
-	// distance, in a frame that traces the sun's shadows.
+	// centre, in radians, z: how far a ray towards a light starts off a surface for each metre of its
+	// distance, in a frame that traces shadows.
 	alignas(16) glm::vec4 environment{0.0f};
 	GpuSky sky{};
 
@@ -109,7 +109,8 @@ struct GpuLight
 	glm::vec4 positionRange{0.0f};
 	glm::vec4 colorIntensity{0.0f};
 
-	// xyz: the way a spot points, w: 0 for a point light, 1 for a spot.
+	// xyz: the way a spot points, w: 0 for a point light, 1 for a spot, and 2 more for one that casts
+	// shadows.
 	glm::vec4 directionType{0.0f};
 
 	// x, y: the spot's angular falloff as a scale and offset on the cosine past the outer angle's; z,
@@ -177,7 +178,7 @@ struct GpuInstance
 	// What its meshlets are culled with (MeshletInstance): x the transform's largest scale, y whether
 	// its cones cull (MeshletCones); z, as bits, its first of the meshlet check's bits, which the
 	// renderer sets where the check is on (Renderer::PlanMeshletCheck). And w, how far what rays hit of
-	// it may stray from what is drawn of it, in metres (RayStray), where the sun's shadows are traced.
+	// it may stray from what is drawn of it, in metres (RayStray), where shadows are traced.
 	glm::vec4 meshlet{1.0f, 1.0f, 0.0f, 0.0f};
 
 	// One more than the first of the skin palette's matrices that hold its wrinkle regions' weights,

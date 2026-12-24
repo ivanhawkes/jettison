@@ -334,7 +334,7 @@ void RayScene::Write(
     std::uint32_t slotIndex, const std::vector<SceneDrawCommand> &draws,
     std::span<const std::uint32_t> lods, std::span<const std::uint32_t> drawnWhole,
     std::span<const DeformRange> ranges, const Buffer &deformed, const glm::dvec3 &towardsSun,
-    std::uint64_t room)
+    bool lightsCast, std::uint64_t room)
 {
 	Slot &slot = m_slots.at(slotIndex);
 
@@ -448,10 +448,14 @@ void RayScene::Write(
 	m_checks.builds += m_structures.Stats().builds;
 	m_checks.refits += m_structures.Stats().refits;
 
+	// Before a local light, whichever way it is, casts what reaches into the range, as an instance
+	// does.
+	constexpr glm::dvec3 kAnyWay{0.0};
 	std::vector<glm::vec4> bodies;
 	for (const SceneDrawCommand &draw : draws)
 		if (const Math::DSphere body{glm::dvec3{draw.renderTransform[3]}, draw.occluderRadius};
-		    body.radius != 0.0 && MayShade(body, towardsSun, kRayTracingRange))
+		    body.radius != 0.0 && (MayShade(body, towardsSun, kRayTracingRange) ||
+		                           (lightsCast && MayShade(body, kAnyWay, kRayTracingRange))))
 			bodies.emplace_back(glm::vec3{body.centre}, static_cast<float>(body.radius));
 
 	// Never empty, as a buffer is not: a body of no radius shadows nothing.

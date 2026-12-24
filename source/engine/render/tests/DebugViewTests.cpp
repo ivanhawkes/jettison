@@ -12,7 +12,7 @@ TEST_CASE("The debug key steps through every view in order and back to the shade
 		view = NextDebugView(view);
 		CHECK(view == kDebugViews[index].second);
 	}
-	CHECK(view == DebugView::Rays);
+	CHECK(view == DebugView::ShadowRays);
 	CHECK(NextDebugView(view) == DebugView::Shaded);
 }
 

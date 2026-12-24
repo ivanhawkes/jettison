@@ -62,7 +62,8 @@ float RayStray(
     float largestScale);
 
 // Whether a body, which rays test as the sphere it is and not in the structure, may stand between the
-// sun and anything within a range of the camera, which is the origin; towardsSun is unit length.
+// sun and anything within a range of the camera, which is the origin; towardsSun is unit length, or
+// zero for whether the body reaches into the range, where it may stand before a local light.
 bool MayShade(const Math::DSphere &body, const glm::dvec3 &towardsSun, double range);
 
 // What the ray check has found over a run (RendererOptions::rayCheck): the frames compared, the pixels

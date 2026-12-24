@@ -46,9 +46,12 @@ struct FrameStats
 	// The sun's shadows were traced (docs/rendering.md, "Sun shadows"), so the cascades drew nothing.
 	bool raySun{false};
 
-	// The active lights, and those the light list kept.
+	// The active lights, those the light list kept, and those of them that cast shadows; and whether
+	// the lights' shadows were traced, without which they shine unshadowed.
 	std::uint32_t lights{0};
 	std::uint32_t listedLights{0};
+	std::uint32_t castingLights{0};
+	bool rayLights{false};
 
 	// The transparent draws in view, back to front: runs of mesh instances and emitters' particles.
 	std::uint32_t transparentBatches{0};
