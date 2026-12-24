@@ -54,7 +54,7 @@ class VulkanRenderer final : public IRenderer
 	void Init() override
 	{
 		m_pWindow = std::make_shared<Window>();
-		m_pWindow->Init(m_options.offscreen);
+		m_pWindow->Init(m_options.offscreen, m_options.windowWidth, m_options.windowHeight);
 
 		m_pDeviceContext = std::make_shared<DeviceContext>(m_pWindow);
 		m_pDeviceContext->SetRequestedDevice(m_options.gpu);

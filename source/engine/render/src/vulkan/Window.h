@@ -2,6 +2,8 @@
 
 #include <vulkan/vulkan.h>
 
+#include <cstdint>
+
 struct GLFWwindow;
 
 
@@ -19,7 +21,7 @@ class Window
 	// Offscreen, on GLFW's null platform: a window with a size, input callbacks and iconify, and no
 	// display, so nothing appears on any desktop and the renderer draws with no surface. The null
 	// platform has no surface any NVIDIA driver can make (it would need VK_EXT_headless_surface).
-	void Init(bool offscreen);
+	void Init(bool offscreen, std::uint32_t width, std::uint32_t height);
 
 	// The window, and GLFW with it: one window a process at a time.
 	~Window();

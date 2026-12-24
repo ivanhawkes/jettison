@@ -9,11 +9,7 @@
 
 namespace Jettison::Render
 {
-constexpr uint32_t kWindowWidth = 1920;
-constexpr uint32_t kWindowHeight = 1080;
-
-
-void Window::Init(bool offscreen)
+void Window::Init(bool offscreen, std::uint32_t width, std::uint32_t height)
 {
 	m_offscreen = offscreen;
 
@@ -28,7 +24,8 @@ void Window::Init(bool offscreen)
 	}
 	glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
 
-	m_glfwWindow = glfwCreateWindow(kWindowWidth, kWindowHeight, "Vulkan", nullptr, nullptr);
+	m_glfwWindow =
+	    glfwCreateWindow(static_cast<int>(width), static_cast<int>(height), "Vulkan", nullptr, nullptr);
 	if (!m_glfwWindow)
 	{
 		const char *description = nullptr;

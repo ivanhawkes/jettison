@@ -22,7 +22,7 @@ TestDevice::TestDevice(std::initializer_list<const char *> requested)
 		context->SetRequestedDevice(name);
 		try
 		{
-			window->Init(true);
+			window->Init(true, kDefaultWindowWidth, kDefaultWindowHeight);
 			context->Init();
 			why.clear();
 			return;

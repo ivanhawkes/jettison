@@ -27,24 +27,33 @@ What cinematics and grading still lack.
   of each tile's widest near circle, and a target of its own, if a shot shows either.
 - A blend swings round one role's origin (`around`), not round an obstacle's shape, and the blend
   out is a line.
-- What made the `depth-of-field` reference view differ from its reference by 3 pixels once, on the
-  first full run after it was captured (2026-12-03); it matched in the 19 runs since. It did again on
-  2026-12-06, 3 pixels past the fuzz on the first full run after a shader change rebuilt the headless
-  tree, and matched in the next three runs, the view alone and the full set: again the first run
-  after a build. A third time on 2026-12-06's gate, the first full run after `mesh.frag` changed, 3
-  pixels again, then matched in three runs of the view alone, which overwrote that run's frame and diff.
-  A fourth on 2026-12-06's gate after J109, which changed only the network code, so again the first
-  full run after a rebuild relinked `render_test`, not after a shader change: 3 pixels, within a
-  258 by 34 box at (501, 313) of the 960 by 540 frame; the next full gate matched. That run's frame
-  and diff are kept in `build/flakes/depth-of-field-2026-12-06-fourth/` of the primary checkout.
-  A fifth on the next commit's gate, also network code alone and the first full run after a rebuild:
-  its frame is identical to the fourth's to the pixel, so the first run after a rebuild draws one
-  particular other frame rather than noise, which points at state a fresh build or a first run
-  leaves (a pipeline cache, say) more than at timing. Its frame, diff and log are in
-  `build/flakes/depth-of-field-2026-12-06-fifth/`.
-  A cold Mesa shader cache is not it: the view run with `MESA_SHADER_CACHE_DISABLE=true` matched
-  (2026-12-12). It stays in the gate so the next difference can be caught: keep that run's frame,
-  diff and log (`build/clang-headless/frames/`), which the next run overwrites.
+
+## Done (2026-12-24)
+
+- **`depth-of-field` 3 pixels off in some runs**, seen six times from 2026-12-03, mostly in the first
+  full run after a build. The window was opened at 1920 × 1080 and then asked to become the capture's
+  960 × 540, and the X server's resize arrived a frame late when the machine was busy: in 6 of the 97
+  views of a run that filled the memory. The scene's models then first drew in a frame 1,080 lines
+  high, took a finer level of detail there, and the hysteresis kept it at 540 lines
+  ([collecting and culling](../../../rendering.md#collecting-and-culling)).
+  Shown by forcing the resize a frame late, which drew the very frame that failed the gates, the same
+  to the byte as those kept on 2026-12-06 and 2026-12-24; with the remembered level off, the late resize
+  drew the reference.
+- **Decided:** the window is opened at the size asked for (`RendererOptions::windowWidth`,
+  `windowHeight`), `--window`'s or the smoke test's, so no resize is sent. The hysteresis stays: in
+  play it is wanted, and in a capture the other way to it, a load ending on another frame, is closed by
+  `ResourceOptions::settleLoads`.
+- **References recorded again:** eleven, with the pixels past the fuzz: `orbit`, `orbit-offscreen`,
+  `graded` and `saves-de` (1 each), `grade-mix` (64), `post` and `post-rays` (107 each),
+  `reflections` (45), `reflections-none` (40), `polished-hull` (13) and `polished-hull-rays` (55).
+  They held a level that their first frame, until now always 1,080 lines high, had picked, as
+  [J37e](../../03-done/geometry-and-ray-tracing/p2-ft-j37e-levels-of-detail-for-model-files.md)
+  recorded of `post`. Each drawn the old way with the remembered level off came out the new
+  reference to the byte. The other 94 match as they were.
+- **Exit criterion as met:** 24 runs of `depth-of-field`, 12 with a resize asked for late, all the
+  reference to the byte, each of their 888 frames 960 × 540 and no swapchain recreated; the same log of
+  every frame in 24 views, `--offscreen` and `--ground` among them. The render suite holds a
+  renderer's first frame to the size its window was asked to open at.
 
 ## Done (2026-12-12)
 

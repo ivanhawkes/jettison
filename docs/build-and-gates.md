@@ -860,7 +860,8 @@ unless a view's own `--run` sets a fade after it.
 | `--frame-step 1/60`: the clocks move a fixed sixtieth of a second a frame, and hold while anything loads | Simulation time does not follow the machine's speed |
 | The frame captured is the one after 30 in a row with nothing loading, unless the view says otherwise (`--after-frames`) | Loads finish before the shot |
 | A fixed step settles every load where it is drained (`ResourceOptions::settleLoads`, hot reload off) | A slow I/O worker cannot move a load to the next tick |
-| An out-of-date acquire recreates the swapchain until the frame draws (`RendererOptions::drawEveryFrame`; eight tries, then the run fails) | The X server's first resize cannot skip a frame's draw |
+| An out-of-date acquire recreates the swapchain until the frame draws (`RendererOptions::drawEveryFrame`; eight tries, then the run fails) | A resize the X server sends cannot skip a frame's draw |
+| The window is opened at the frame's size (`RendererOptions::windowWidth`), not opened at the default and resized | A resize shows when the X server sends it, a frame later under load, and a [level of detail](rendering.md#collecting-and-culling) the taller first frames picked is kept by the settled one |
 | `LP_NATIVE_VECTOR_WIDTH=256` | A runner with wider vectors compiles the same shaders |
 | An empty user directory of its own, `--no-sound`, and no controllers ([tests use the defaults](#tests-use-the-defaults)) | No one's settings, saves or gamepad are in the frame |
 | The frame is the swapchain's, written by `--screenshot` | Exact to the frame, unlike grabbing the screen after a wait |

@@ -104,9 +104,19 @@ constexpr DebugView NextDebugView(DebugView view)
 // enough not to be seen as an effect.
 inline constexpr float kDefaultFadeInSeconds = 0.3f;
 
+// The window's size, in screen coordinates, where nothing asks for another.
+inline constexpr std::uint32_t kDefaultWindowWidth = 1920;
+inline constexpr std::uint32_t kDefaultWindowHeight = 1080;
+
 // What a renderer is made with, before its device exists.
 struct RendererOptions
 {
+	// The size the window is opened at. Not opened at another and resized: the resize arrives when the
+	// display server sends it, so the first frames would be of either size, and the levels of detail
+	// they pick are kept inside the hysteresis band by the frames after.
+	std::uint32_t windowWidth{kDefaultWindowWidth};
+	std::uint32_t windowHeight{kDefaultWindowHeight};
+
 	// Fails Init on a device without the debug messenger, so a gated run cannot pass with the
 	// validation layer's messages going nowhere. Only a debug build has the messenger.
 	bool requireDebugMessenger{false};

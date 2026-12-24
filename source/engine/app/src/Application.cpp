@@ -80,8 +80,8 @@ namespace
 // Software rendering is fill-rate bound, and the window opens at 1920x1080. The headless sequence
 // is eleven stages of a handful of frames, so it starts on a small window: every frame after this
 // costs a quarter of what the opening size costs, and the resize stages still change the size.
-constexpr int kSmokeWindowWidth = 640;
-constexpr int kSmokeWindowHeight = 480;
+constexpr std::uint32_t kSmokeWindowWidth = 640;
+constexpr std::uint32_t kSmokeWindowHeight = 480;
 
 // Frames a benchmark draws before it times any, once nothing is loading: the pipelines a material
 // builds on its first draw, the textures' uploads, and the driver's own warming up are not the frame it
@@ -1424,6 +1424,16 @@ void Application::InitRenderer()
 	options.geometryBudget = budget(m_arguments.geometryBudgetMiB, kGeometryBudgetKey);
 	options.textureBudget = budget(m_arguments.textureBudgetMiB, kTextureBudgetKey);
 	options.offscreen = m_arguments.offscreen;
+	if (m_arguments.smokeTest)
+	{
+		options.windowWidth = kSmokeWindowWidth;
+		options.windowHeight = kSmokeWindowHeight;
+	}
+	else
+	{
+		options.windowWidth = m_arguments.windowWidth.value_or(options.windowWidth);
+		options.windowHeight = m_arguments.windowHeight.value_or(options.windowHeight);
+	}
 	m_pRenderer = Render::CreateRenderer(m_assets, *m_pResources, *m_pWorkers, std::move(options));
 	m_pRenderer->Init();
 	m_devTools.console.monoFace = m_pRenderer->ConsoleFace();
@@ -1438,12 +1448,6 @@ void Application::InitWindow()
 
 	// The renderer has initialised the ImGui backend, whose callbacks the wheel's is installed over.
 	m_glfwInput.Attach(window);
-	if (m_arguments.smokeTest)
-		glfwSetWindowSize(window, kSmokeWindowWidth, kSmokeWindowHeight);
-	else if (m_arguments.windowWidth && m_arguments.windowHeight)
-		glfwSetWindowSize(
-		    window, static_cast<int>(*m_arguments.windowWidth),
-		    static_cast<int>(*m_arguments.windowHeight));
 }
 
 

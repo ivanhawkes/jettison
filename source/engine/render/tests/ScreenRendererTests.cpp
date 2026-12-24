@@ -414,6 +414,22 @@ TEST_CASE("Frames: the last frames' checks are counted as the renderer finishes,
 }
 
 
+TEST_CASE("Frames: the first is of the size the window was asked to open at")
+{
+	RendererOptions options;
+	options.windowWidth = 320;
+	options.windowHeight = 200;
+	Stage stage{options};
+	if (!stage.pRenderer)
+		return;
+	CHECK(stage.pRenderer->FrameWidth() == options.windowWidth);
+	CHECK(stage.pRenderer->FrameHeight() == options.windowHeight);
+	const Pixels first = stage.Shot();
+	CHECK(first.pixels.width == options.windowWidth);
+	CHECK(first.pixels.height == options.windowHeight);
+}
+
+
 TEST_CASE("Screenshots: every file asked for is of the next frame, and one with no frame has failed")
 {
 	Stage stage;
