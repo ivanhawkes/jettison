@@ -1280,6 +1280,15 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   already delivered to. A follower's own events are not heard: an event every gait must give (a
   footstep) is a marker or authored on each clip, and a tag's hold and release on the same one.
   [Sync markers and clip speed](characters.md#sync-markers-and-clip-speed)
+- **Correctives are weighed by an exponential of a joint's swing or its twist, solved as the file is read**
+  (2026-12-24, J78). The angle between two quaternions would let a forearm's roll take its elbow's shape away, so a
+  driver measures where the bone points or how it is rolled, never both. A Gaussian, tried first, needs a radius fitted
+  to the poses' spacing, and brought the far one of three poses 65 degrees apart back by 4% at 20 degrees past the
+  end; the exponential of the angle needs neither radius nor poses evenly spaced, and solves for any poses a
+  degree apart. Its weights are cut off at 0 and divided by their sum, so they never pass the authored ones and hold
+  the nearest pose's beyond the last. The solve is at the read, not stored by the cook, as it is small and a stored
+  one would have to be checked. A clip that keys a shape stands over its driver by its cover, as the stage asked.
+  [Correctives driven by the pose](characters.md#correctives-driven-by-the-pose)
 - **The engine's sampler is extended, ozz-animation not adopted** (2026-11-25, the user's). Blends,
   masks and sync markers are small beside the clips, events, cook and reference frames they keep as
   one system. [Characters](characters.md)

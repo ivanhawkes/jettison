@@ -1406,6 +1406,62 @@ TEST_CASE("Scene: figures reach and look at targets of their own, alike on the w
 }
 
 
+TEST_CASE("Scene: pose drivers weigh each elbow's shapes by its own bend, alike on the workers and off")
+{
+	namespace Animation = Jettison::Animation;
+	Jettison::Vfs::FileSystem assets;
+	assets.AddMount({"base", JETTISON_TEST_CONTENT_DIR});
+	Jettison::Jobs::IoWorker worker;
+	Jettison::Resource::ResourceManager resources{
+	    assets, worker, {.hotReload = false, .pollInterval = {}}};
+	Animation::RegisterRigLoader(resources);
+	Animation::RegisterControlFileLoader(resources);
+	constexpr int kElbows = 16;
+
+	// Each elbow's shape weights, its hand sent to a place of its own.
+	const auto run = [&](Jettison::Jobs::WorkerPool *pWorkers)
+	{
+		std::string text = "version: 3\nentities:\n";
+		for (int elbow = 0; elbow < kElbows; ++elbow)
+			text += "  - id: e" + std::to_string(elbow) +
+			        "\n    mesh:\n      model: models/elbow.glb\n"
+			        "    control: animations/elbow.control.yaml\n";
+		Scene scene{&resources};
+		scene.LoadText(text);
+		entt::registry &registry = scene.Registry();
+		const SceneUpdateSystem update{&resources, pWorkers};
+		for (int load = 0; load < 2; ++load)
+		{
+			update.Update(registry, 0.0f);
+			worker.WaitIdle();
+			resources.Update();
+		}
+		for (int elbow = 0; elbow < kElbows; ++elbow)
+			registry
+			    .emplace<Animation::PoseTargetsComponent>(Find(registry, "e" + std::to_string(elbow)))
+			    .limbs["hand"]
+			    .position = {0.2f, 0.2f + 0.025f * static_cast<float>(elbow), 0.0f};
+		for (int frame = 0; frame < 60; ++frame)
+			update.Update(registry, 1.0f / 60.0f);
+		std::vector<std::vector<float>> weights;
+		for (int elbow = 0; elbow < kElbows; ++elbow)
+			weights.push_back(
+			    registry.get<Animation::SkeletonComponent>(Find(registry, "e" + std::to_string(elbow)))
+			        .meshes.at(0)
+			        .weights);
+		return weights;
+	};
+	const std::vector<std::vector<float>> alone = run(nullptr);
+	Jettison::Jobs::WorkerPool pool{4};
+	CHECK(run(&pool) == alone);
+
+	// The nearer its hand is to its shoulder, the more each is weighed.
+	CHECK(alone.front().at(1) > 0.0f);
+	for (std::size_t elbow = 1; elbow < alone.size(); ++elbow)
+		CHECK(alone[elbow].at(1) > alone[elbow - 1].at(1));
+}
+
+
 TEST_CASE(
     "Scene: a control file's rule plays a blend space at the entity's locomotion, and a tag sits it")
 {

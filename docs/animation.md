@@ -117,6 +117,11 @@ their shapes' places, with their gains, in shape order, and its own channel, the
 `wrinkle.<region>`, if the mesh has one. A name under `wrinkle.` given to
 `ShapeWeightsComponent` is added to its region's weight rather than set over the channel's.
 
+**Pose drivers** ([correctives driven by the pose](characters.md#correctives-driven-by-the-pose), J78). Each
+mesh's drivers (`Rig::poseDrivers`, `Geometry::GltfFile::PoseDrivers`) weigh its shapes by a joint's
+rotation. `Rig::MeshPoses` applies them to the pose given, wherever it came from, in place of what the rest
+gives those shapes, under the game's own weights.
+
 **Control rigs** ([RigLogic in the engine](characters.md#riglogic-in-the-engine), J81b, J81f). A model
 with rigs beside it (a MetaHuman's) has them bound to each entity drawing it
 (`Animation::ControlRigComponent`), and `PoseRig` drives them after the layers, at the level the
@@ -133,7 +138,7 @@ and from the result `Rig::MeshPoses` writes a pose for
 each mesh node (`Animation::MeshPose`): the node's transform in the model's space, which places its
 mesh within its file, or for a node with a skin the identity and a matrix for each joint, the joint's
 transform in the model's space times its inverse bind matrix; and its shapes' weights, the
-pose's and the component's over them, for the
+pose's, its pose drivers' where no clip gives them, and the component's over them, for the
 renderer's [deform pass](rendering.md#the-deform-pass); and its regions' weights (`MeshPose::regions`),
 each its drivers' weights times their gains, plus its channel's and the component's, clamped to 0
 to 1, its channel's own weight then 0. So a clip also moves a mesh with no skin: its node is

@@ -903,6 +903,207 @@ std::unique_ptr<Jettison::Geometry::GltfFile> MakeShapes(const std::string &chan
 } // namespace
 
 
+namespace
+{
+// models/elbow.glb, made in Blender (scripts/make-test-models.py): an arm whose mesh's pose driver
+// weighs elbow-point and biceps by its forearm's bend, 0.45 and 0.6 at 65 degrees and both 1 at 130,
+// with a clip of it straight and one of it bent 130 degrees. Cooked, as the engine reads it.
+Rig ElbowRig()
+{
+	const std::vector<std::byte> bytes = Jettison::Core::ReadFile(
+	    std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "models" / "elbow.glb");
+	const auto source = Jettison::Geometry::GltfFile::Parse(bytes, "models/elbow.glb");
+	return ReadGltfRig(*Jettison::Geometry::GltfFile::Parse(
+	    Jettison::Geometry::CookModel(*source, {}, "key"), "elbow.glb"));
+}
+
+
+std::size_t NodeNamed(const Rig &rig, std::string_view name)
+{
+	const auto found = std::ranges::find(rig.nodeNames, name);
+	REQUIRE(found != rig.nodeNames.end());
+	return static_cast<std::size_t>(found - rig.nodeNames.begin());
+}
+
+
+// How far the elbow's forearm is turned from its rest, in degrees.
+float Bend(const Rig &rig, const Pose &pose)
+{
+	const std::size_t forearm = NodeNamed(rig, "forearm");
+	const glm::quat turn = glm::conjugate(rig.nodes[forearm].rotation) * pose.nodes[forearm].rotation;
+	return glm::degrees(
+	    2.0f * std::atan2(glm::length(glm::vec3{turn.x, turn.y, turn.z}), std::abs(turn.w)));
+}
+
+
+// The elbow's weights at a bend between two of its poses, by hand: the share of the further is
+// sinh(x) over the two's, their angles over a quarter turn (Geometry::PoseSolver).
+std::array<float, 2> ElbowWeights(float bend)
+{
+	const float near = std::sinh((bend > 65.0f ? bend - 65.0f : bend) / 90.0f);
+	const float far = std::sinh((bend > 65.0f ? std::max(130.0f - bend, 0.0f) : 65.0f - bend) / 90.0f);
+	const float share = near / (near + far);
+	if (bend > 65.0f)
+		return {0.45f + (0.55f * share), 0.6f + (0.4f * share)};
+	return {0.45f * share, 0.6f * share};
+}
+
+
+void CheckDriven(const Rig &rig, const SkeletonComponent &skeleton)
+{
+	const float bend = Bend(rig, skeleton.pose);
+	CAPTURE(bend);
+	const std::array<float, 2> expected = ElbowWeights(bend);
+	CHECK(skeleton.meshes.at(0).weights.at(0) == doctest::Approx(expected[0]).epsilon(1e-4));
+	CHECK(skeleton.meshes.at(0).weights.at(1) == doctest::Approx(expected[1]).epsilon(1e-4));
+}
+} // namespace
+
+
+TEST_CASE("Pose drivers: a joint's rotation weighs its mesh's shapes at the authored poses and between")
+{
+	const Rig rig = ElbowRig();
+	REQUIRE(rig.meshes.size() == 1);
+	REQUIRE(rig.meshes[0].shapes == std::vector<std::string>{"elbow-point", "biceps"});
+	REQUIRE(rig.poseDrivers.at(0).size() == 1);
+	const std::size_t forearm = NodeNamed(rig, "forearm");
+
+	// The driver's weights worked out apart from the engine, in a script of their own.
+	struct Reference
+	{
+		float bend;
+		float point;
+		float biceps;
+	};
+	for (const auto &[bend, point, biceps] : std::array<Reference, 9>{
+	         {{0.0f, 0.0f, 0.0f},
+	          {20.0f, 0.135308f, 0.180411f},
+	          {50.0f, 0.349806f, 0.466408f},
+	          {65.0f, 0.45f, 0.6f},
+	          {90.0f, 0.658956f, 0.751968f},
+	          {110.0f, 0.834623f, 0.879726f},
+	          {130.0f, 1.0f, 1.0f},
+	          {145.0f, 1.0f, 1.0f},
+	          {-20.0f, 0.0f, 0.0f}}})
+	{
+		CAPTURE(bend);
+		Pose pose;
+		rig.RestPose(pose);
+
+		// The forearm's own Z is the axis Blender's bone bends about.
+		pose.nodes[forearm].rotation = rig.nodes[forearm].rotation *
+		                               glm::angleAxis(glm::radians(-bend), glm::vec3{0.0f, 0.0f, 1.0f});
+		std::vector<MeshPose> poses;
+		rig.MeshPoses(pose, poses);
+		CHECK(poses[0].weights[0] == doctest::Approx(point).epsilon(2e-6));
+		CHECK(poses[0].weights[1] == doctest::Approx(biceps).epsilon(2e-6));
+
+		// The game's weight by name stands over the driver's.
+		ShapeWeightsComponent shapes;
+		shapes.weights["biceps"] = 0.25f;
+		rig.MeshPoses(pose, poses, &shapes);
+		CHECK(poses[0].weights[0] == doctest::Approx(point).epsilon(2e-6));
+		CHECK(poses[0].weights[1] == 0.25f);
+	}
+}
+
+
+TEST_CASE("Pose drivers: a cross-fade, a layer and a hand sent to a target carry their correctives")
+{
+	const Rig rig = ElbowRig();
+	AnimationPlayerComponent player;
+	player.clipName = "Straight";
+	player.fadeTime = 1.0f;
+	SkeletonComponent skeleton;
+	PoseRig(rig, &player, nullptr, nullptr, nullptr, 0.0f, skeleton);
+	CHECK(skeleton.meshes[0].weights == std::vector<float>{0.0f, 0.0f});
+	player.clipName = "Bent";
+	float before = 0.0f;
+	for (int frame = 0; frame < 10; ++frame)
+	{
+		PoseRig(rig, &player, nullptr, nullptr, nullptr, 0.1f, skeleton);
+		CheckDriven(rig, skeleton);
+		CHECK(skeleton.meshes[0].weights[0] > before);
+		before = skeleton.meshes[0].weights[0];
+	}
+	CHECK(before == doctest::Approx(1.0f).epsilon(1e-5));
+
+	// Half a layer of the bent clip over the straight one.
+	player = {};
+	player.clipName = "Straight";
+	AnimationLayersComponent layers;
+	layers.layers.resize(1);
+	layers.layers[0].player.clipName = "Bent";
+	layers.layers[0].weight = 0.5f;
+	PoseRig(rig, &player, nullptr, &layers, nullptr, 0.0f, skeleton);
+	CHECK(Bend(rig, skeleton.pose) == doctest::Approx(65.0f).epsilon(1e-3));
+	CheckDriven(rig, skeleton);
+
+	// The hand to targets, by two-bone IK.
+	const std::vector<std::byte> text = Jettison::Core::ReadFile(
+	    std::filesystem::path{JETTISON_TEST_CONTENT_DIR} / "animations" / "elbow.control.yaml");
+	const ControlFile file = ReadControlFile(
+	    std::string_view{reinterpret_cast<const char *>(text.data()), text.size()},
+	    "elbow.control.yaml");
+	float straightest = 180.0f;
+	float sharpest = 0.0f;
+	for (const glm::vec3 &target :
+	     {glm::vec3{0.1f, 0.18f, 0.0f}, glm::vec3{0.3f, 0.4f, 0.0f}, glm::vec3{0.2f, 0.6f, 0.0f}})
+	{
+		PoseTargetsComponent targets;
+		targets.limbs["hand"].position = target;
+		const TargetInputs inputs{file, targets};
+		for (int frame = 0; frame < 30; ++frame)
+			PoseRig(rig, &player, nullptr, nullptr, nullptr, 0.1f, skeleton, nullptr, nullptr, &inputs);
+		CheckDriven(rig, skeleton);
+		straightest = std::min(straightest, Bend(rig, skeleton.pose));
+		sharpest = std::max(sharpest, Bend(rig, skeleton.pose));
+	}
+	CHECK(straightest < 65.0f);
+	CHECK(sharpest > 100.0f);
+}
+
+
+TEST_CASE("Pose drivers: a clip that keys a driven shape keeps it, and hands it over as it fades out")
+{
+	Rig rig = ElbowRig();
+	rig.meshes[0].weights = {0.2f, 0.1f};
+	Clip keyed = *FindClip(rig.clips, "Bent");
+	keyed.name = "Keyed";
+	keyed.tracks.push_back(
+	    Hold(rig.meshes[0].nodeIndex, TrackPath::Weight, {0.3f, 0.0f, 0.0f, 0.0f}, 0));
+	rig.clips.push_back(keyed);
+
+	AnimationPlayerComponent player;
+	player.clipName = "Keyed";
+	player.fadeTime = 1.0f;
+	SkeletonComponent skeleton;
+	PoseRig(rig, &player, nullptr, nullptr, nullptr, 0.0f, skeleton);
+	CHECK(skeleton.meshes[0].weights[0] == doctest::Approx(0.3f));
+	CHECK(skeleton.meshes[0].weights[1] == doctest::Approx(1.0f));
+
+	// To the clip that keys no shape, the joint held: from the clip's 0.3 to the driver's 1, evenly,
+	// the rest's 0.2 nowhere in it.
+	player.clipName = "Bent";
+	for (int frame = 1; frame <= 4; ++frame)
+	{
+		PoseRig(rig, &player, nullptr, nullptr, nullptr, 0.25f, skeleton);
+		CHECK(
+		    skeleton.meshes[0].weights[0] ==
+		    doctest::Approx(0.3f + (0.7f * 0.25f * static_cast<float>(frame))));
+		CHECK(skeleton.meshes[0].weights[1] == doctest::Approx(1.0f));
+	}
+
+	// Under a layer at half weight likewise.
+	AnimationLayersComponent layers;
+	layers.layers.resize(1);
+	layers.layers[0].player.clipName = "Keyed";
+	layers.layers[0].weight = 0.5f;
+	PoseRig(rig, &player, nullptr, &layers, nullptr, 0.0f, skeleton);
+	CHECK(skeleton.meshes[0].weights[0] == doctest::Approx(0.65f));
+}
+
+
 TEST_CASE("Rig: a weights channel is a track a shape, over the node's weights or else its mesh's")
 {
 	const Rig rig = ReadGltfRig(*MakeShapes());

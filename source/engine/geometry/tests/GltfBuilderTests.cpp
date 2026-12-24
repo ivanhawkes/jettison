@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -92,4 +93,12 @@ TEST_CASE("GltfBuilder: a mesh's extras hold its target names and wrinkle region
 	    MeshExtras(names, regions, R"("jettison":{})") ==
 	    R"({"jettison":{},"targetNames":["jawOpen","wrinkle.forehead"],)"
 	    R"("wrinkleRegions":[{"name":"forehead","drivers":{"jawOpen":0.5}}]})");
+
+	PoseDriver driver;
+	driver.joint = "neck";
+	driver.poses = {{}, {{0.0f, 1.0f, 0.0f, 0.0f}, {{"jawOpen", 0.5f}}}};
+	CHECK(
+	    MeshExtras({}, {}, {}, std::span{&driver, 1}) ==
+	    R"({"poseDrivers":[{"joint":"neck","measure":"swing","poses":[{"rotation":[0,0,0,1],"shapes":{}},)"
+	    R"({"rotation":[1,0,0,0],"shapes":{"jawOpen":0.5}}]}]})");
 }

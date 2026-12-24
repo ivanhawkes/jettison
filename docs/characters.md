@@ -21,6 +21,7 @@ It began from a Gemini transcript. Every claim in it was checked against this re
   - A character controller in the simulation that walking reads.
   - Skin, eye and hair-card materials.
   - Two-bone IK and a look-at.
+  - Correctives driven by the pose, so a blend, a layer or IK bends an elbow with its shape.
 - **What it costs the core:**
   - No new runtime dependency, and no authoring tool: shapes, rigs, clips and wrinkle data are made in Blender, lip sync in Unreal first, and replayed (decided 2026-12-01 and 2026-12-24).
   - One new compute pass, which [J42](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) was going to build anyway.
@@ -80,7 +81,7 @@ had been going to replay only what Blender baked.
 | --- | --- | --- |
 | Rig | One node hierarchy and its mesh nodes, each with a skin of its own or none ([J51](kanban/03-done/characters/p2-ft-j51-the-deform-pass.md)) | `animation/Rig.h`, `RigLoader.cpp` |
 | Clips | Tracks of translation, rotation and scale; values are four floats; linear, step and cubic | `animation/Clip.h` |
-| Shapes | Morph targets read, sparse included, cooked and morphed in the deform pass before the skin; a `weights` channel a track a shape; weights set by name ([J52a](kanban/03-done/characters/p2-ft-j52a-blend-shapes.md)); wrinkle regions read from the mesh's extras, weighted by instance and drawn by `mesh`'s wrinkles variant ([J52b](kanban/03-done/characters/p2-ft-j52b-wrinkle-maps.md)) | `animation/Rig.h`, `render/vulkan/Model.h`, [rendering](rendering.md#the-deform-pass) |
+| Shapes | Morph targets read, sparse included, cooked and morphed in the deform pass before the skin; a `weights` channel a track a shape; weights set by name ([J52a](kanban/03-done/characters/p2-ft-j52a-blend-shapes.md)); wrinkle regions read from the mesh's extras, weighted by instance and drawn by `mesh`'s wrinkles variant ([J52b](kanban/03-done/characters/p2-ft-j52b-wrinkle-maps.md)); correctives weighed by a joint's rotation, from the mesh's extras ([J78](kanban/03-done/characters/p6-ft-j78-correctives-driven-by-the-pose.md)) | `animation/Rig.h`, `geometry/PoseDriver.h`, `render/vulkan/Model.h`, [rendering](rendering.md#the-deform-pass) |
 | Playback | A clip per entity (`AnimationPlayerComponent`), a changed clip faded from the pose it was in, and layers over it by joint and shape mask (`AnimationLayersComponent`), blended as local poses ([J53](kanban/03-done/characters/p2-ft-j53-poses-cross-fades-and-layers.md)); clips, layers and shapes chosen by tags through a control file ([J52d](kanban/03-done/characters/p2-ft-j52d-tag-based-control.md)) | `animation/Components.h`, `animation/Pose.h`, `animation/Playback.h` |
 | Skinning | In the deform pass, up to eight joints a vertex (`joints`, `joints1`), from a palette written each frame, into vertices every pass reads ([J51](kanban/03-done/characters/p2-ft-j51-the-deform-pass.md)); a skinned draw is never culled | [rendering](rendering.md#the-deform-pass) |
 | Clip events | Clip files' and glTF clips', the latter authored in Blender as an action's custom property and kept by the cook with the foot contacts and ground velocity it finds ([J54](kanban/03-done/characters/p2-ft-j54-clip-events-sync-markers-and-speed.md)) | `animation/Clip.h`, `animation/Rig.h` |
@@ -362,6 +363,15 @@ not made in Unreal, the first route ([lip sync](#lip-sync)); the engine builds n
   A texture driving either is exported as it is; the anisotropy's rotation is the exporter's. A
   material with both anisotropy and transmission exports its transmission sharper than Blender draws
   it, as glTF shares the roughness, and the add-on prints a warning naming it.
+
+- **Correctives.** A shape that mends a bend (an elbow's point, a shoulder's fold) is sculpted as any
+  shape key and driven by the mesh's custom property `poseDrivers` ([the form](#correctives-driven-by-the-pose)),
+  a Python value typed in the property's editor or set by a script, as `scripts/make-test-models.py` does:
+  Blender's exporter writes it to the mesh's extras with Custom Properties on. A pose's rotation is the
+  pose bone's own quaternion, read off the bone as it is posed, written x, y, z, w where Blender shows
+  W first. Leave the shape keys out of the clips: a driver on them in Blender is baked into every clip the
+  exporter writes, and a clip's weights stand over the engine's. An authored level of detail is a mesh of
+  its own, so it carries a `poseDrivers` of its own, for the shapes it has.
 
 ### Characters from MetaHuman
 
@@ -854,6 +864,64 @@ Both run after the layers, as presentation. Decided as it was built:
 - **The grid is presentation's, though physics finds it:** shown in snapshots, neither saved nor hashed, so no pinned hash moved.
 - **ozz-animation's solvers were not needed:** the triangle of two bones is solved in closed form.
 
+### Correctives driven by the pose
+
+Built in [J78](kanban/03-done/characters/p6-ft-j78-correctives-driven-by-the-pose.md), for characters that are
+not MetaHumans, whose correctives are their DNA's ([RigLogic in the engine](#riglogic-in-the-engine)); the
+solver is `Geometry::PoseSolver` (`geometry/PoseDriver.h`). Skinning alone folds an elbow in; a corrective
+shape mends it, and a pose driver weighs that shape by how the joint is turned, so a pose the engine makes (a
+cross-fade, a layer, a blend space, IK) has it as a clip's would.
+
+- **The data** is the mesh's extras' `poseDrivers`, written in Blender ([authoring](#authoring-in-blender)) and
+  carried through the cook as they are:
+
+  ```json
+  "poseDrivers": [
+    {"joint": "forearm.L", "measure": "swing", "poses": [
+      {"rotation": [0, 0, 0, 1], "shapes": {}},
+      {"rotation": [0.7071, 0, 0, 0.7071], "shapes": {"elbow-point.L": 1, "biceps.L": 0.8}}]}]
+  ```
+
+  Each driver names one joint and from 2 to 32 poses of it, each its rotation from its rest, in its rest's
+  axes, and the weights of the shapes it wants there; a shape one pose names and another does not is 0 at the
+  other. The rest is a pose like any other, and is authored: with none, the nearest pose's shapes show at rest. A
+  shape may be a wrinkle region's channel (`wrinkle.<region>`), so a bend can crease.
+- **The distance** between two rotations is an angle, by the driver's `measure`. `swing`, which it is where none
+  is given, is the angle between where the two point the bone (its +Y, as Blender lays one), whatever its
+  roll, so a forearm's roll does not undo its elbow. `twist` is the difference of their rolls about the bone,
+  whatever its swing. The whole angle between two quaternions is neither, so no driver has it.
+- **The kernel** is the exponential of that angle over a quarter turn. It is positive definite on a sphere, where
+  a Gaussian of the angle need not be, so distinct poses always solve, with no radius to choose. Each pose has
+  a function that is 1 at it and 0 at the others; the functions' undershoot is cut off and they are divided by
+  their sum. So the weights are exactly a pose's at that pose, to a float's rounding, and between poses a mix of
+  theirs that never passes them: along a hinge, of the two either side alone, within 1% of a straight line for poses 65
+  degrees apart. The rate changes as a pose is passed, as a line's does at a key.
+- **Outside the poses** the nearest is held: an elbow bent past its last pose keeps that pose's shapes, until
+  the way round to another is shorter.
+- **Solved as the file is read** (`GltfFile::Parse`), so the cook refuses what a load would, and nothing solved is
+  stored that a loader would have to check: 32 poses are a 32 by 32 matrix. Refused, naming the file, the mesh, and
+  the joint: two poses within a degree of each other by the measure, which is the only way the solve is
+  singular; a joint no node or more than one is named; a shape the mesh lacks, a control rig's control
+  (`ctrl.`), a shape two drivers drive or one pose names twice; a driver of no shape; and a form other
+  than the one above, a rotation not of length 1 included.
+- **The order.** `Rig::MeshPoses` weighs them, from the pose as the layers, the control's shapes, the targets (IK and
+  look) and any control rigs leave it, and before the wrinkle regions are summed and the weights handed to the
+  deform pass.
+- **A clip that keys a driven shape keeps it.** What the driver gives takes the rest's place, not the clip's: by as
+  much as a pose's clips cover the shape ([poses](#poses-cross-fades-and-layers)) the weight is theirs, so a clip
+  that fades out hands the shape to the driver evenly. A control file's shape does the same, and the game's own weight
+  (`ShapeWeightsComponent`) stands over both. glTF keys all of a mesh's shapes in one channel, so a clip that
+  animates any shape of a mesh keeps every corrective of that mesh.
+- **Levels of detail.** Drivers are a mesh's, so an authored level has its own, for the shapes it has, and one
+  without them pays nothing; a mesh with shapes has no automatic levels ([blend shapes](#blend-shapes)). Every
+  level is weighed each frame, as every level is posed.
+- **Presentation, as all animation is.** The simulation reads none of it. Each rig is weighed on one worker, from
+  its own pose alone, so the weights are the same to the bit on the pool as off it; across machines they are as near as
+  `exp` and `atan2` are.
+
+The `elbow` reference view shows it: one elbow bent by a cross-fade with its correctives, the same without, and
+one bent by IK. Not built: a driver of several joints together, and an add-on that reads the poses off a rig in Blender.
+
 ### Test content
 
 Generated at build time, as the dense test meshes are, so nothing large is committed and nothing carries another's licence:
@@ -864,7 +932,7 @@ Generated at build time, as the dense test meshes are, so nothing large is commi
 - an eye built as MetaHuman's is, an eyeball with a cornea, set back behind lids that have an inner wall, and its two blended overlays (`models/characters/eye.glb`, J58b), its iris and the overlays' alpha painted by `scripts/make-sample-textures.py` (`textures/characters/eye`);
 - hair-card strips.
 
-One fixture is made by Blender itself, headless, and committed, small as it is: a walker's hips and feet in place (`models/walker.glb`, `scripts/make-test-models.py`), a one-second Walk (J54) and a Run of two thirds of a second (J55) whose foot contacts and speeds are known, the walk's events and the run's its actions' custom property, and an Idle and a Sit with no stride (J55). The same script makes a whole person of boxes, 1.7 m tall, with legs, arms, a neck, a head and eyes, playing the same clips (`models/person.glb`, J60); the ground sample's content holds a copy, which it writes too, as its walker. Strafe clips are not made yet.
+One fixture is made by Blender itself, headless, and committed, small as it is: a walker's hips and feet in place (`models/walker.glb`, `scripts/make-test-models.py`), a one-second Walk (J54) and a Run of two thirds of a second (J55) whose foot contacts and speeds are known, the walk's events and the run's its actions' custom property, and an Idle and a Sit with no stride (J55). The same script makes a whole person of boxes, 1.7 m tall, with legs, arms, a neck, a head and eyes, playing the same clips (`models/person.glb`, J60); the ground sample's content holds a copy, which it writes too, as its walker. And an arm of three bones whose elbow's two correctives its mesh's pose driver weighs, with a clip straight and one bent 130 degrees (`models/elbow.glb`, J78). Strafe clips are not made yet.
 
 The art team's assets serve Manifest's acceptance scenes. A MetaHuman is never committed: J76's check draws one from outside the repository.
 
@@ -889,7 +957,7 @@ Effort is for one developer at this repository's bar: tests, documents, a green 
 | J60 | Two-bone IK and look-at (done) | J53, J56 | 2 weeks |
 | J76 | A MetaHuman through the pipeline | J52a | 1 week |
 | J77 | Authored levels of detail | J76 | 1 to 2 weeks |
-| J78 | Correctives driven by the pose | J53, J76 | 1 to 2 weeks |
+| J78 | Correctives driven by the pose (done) | J53, J76 | 1 to 2 weeks |
 | J79 | Texture streaming | J43 | 2 to 4 weeks |
 | J80 | Screen-space subsurface, if skin asks | J58 | 2 to 3 weeks |
 | J81 | RigLogic and DNA in the engine | J76, J52b | 3 to 4 weeks |
@@ -1198,6 +1266,8 @@ Done on 2026-12-03 ([history](kanban/03-done/characters/p2-ft-j59a-alpha-tested-
 
 ### J78. Correctives driven by the pose
 
+Done on 2026-12-24 ([history](kanban/03-done/characters/p6-ft-j78-correctives-driven-by-the-pose.md)); as built in [correctives driven by the pose](#correctives-driven-by-the-pose).
+
 - **Delivers.** For characters that are not MetaHumans (a MetaHuman's correctives are its DNA's, which [J81](#j81-riglogic-and-dna-in-the-engine) evaluates): shape weights computed each frame from joint rotations by radial basis functions, as Unreal's pose drivers do, from drivers and their poses in the mesh's extras, written on the Blender side. They run after the layers, so a pose the engine makes (a cross-fade, a blend space, IK) carries its correctives; a clip that keys a corrective's weight overrides its driver.
 - **Exit criterion.**
   - The animation suite matches the driven weights to reference values at the drivers' poses and between them.
@@ -1355,9 +1425,9 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 ## How it is tested
 
 - **Suites.**
-  - `geometry` and `cook`: targets, markers, speeds and a MetaHuman's clips.
+  - `geometry` and `cook`: targets, markers, speeds, pose drivers and a MetaHuman's clips.
   - `audio`: a line's lip sync against its voice, through a control rig.
-  - `animation`: poses, blends, layers, sync, blend spaces and IK.
+  - `animation`: poses, blends, layers, sync, blend spaces, IK and driven correctives.
   - `physics`: the controller and its ground grid.
   - `render`: the deform pass's plan (each draw's range, the palette's joints, the limits it keeps
     to), and its output: a test on a device (lavapipe, skipped where there is none;

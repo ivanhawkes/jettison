@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/geometry/PoseDriver.h>
+
 namespace fastgltf
 {
 class Asset;
@@ -202,10 +204,10 @@ class GltfFile
 	// Throws std::runtime_error naming the file for whatever it refuses: another extension, bytes that
 	// are not glTF, and every format rule and limit "The cooked model" in docs/rendering.md gives with
 	// its reason (views, accessors, compression, morph targets, levels and level groups, materials,
-	// subsurface, wrinkle regions and clip extras). The limits a caller may meet: buffer files of 1 GiB
-	// together, a compressed view decoding to 256 MiB and the fallbacks to 1 GiB together,
-	// kMaxReadVertices and kMaxReadIndices over all primitives, 16,777,216 clip keys,
-	// kMaxWrinkleRegions a mesh and kMaxGroupLevels a level group.
+	// subsurface, wrinkle regions, pose drivers and clip extras). The limits a caller may meet: buffer
+	// files of 1 GiB together, a compressed view decoding to 256 MiB and the fallbacks to 1 GiB
+	// together, kMaxReadVertices and kMaxReadIndices over all primitives, 16,777,216 clip keys,
+	// kMaxWrinkleRegions a mesh, kMaxDriverPoses a pose driver and kMaxGroupLevels a level group.
 	//
 	// A file it returns can be read by fastgltf's accessor tools, as the type its use allows and at any
 	// index it holds, without reading outside its buffers. An accessor has a view, or is a morph
@@ -281,6 +283,13 @@ class GltfFile
 		return m_wrinkleRegions.at(mesh);
 	}
 
+	// A mesh's pose drivers, as its extras give them, each joint and shape found and its poses solved
+	// (docs/characters.md, "Correctives driven by the pose"). No shape has two.
+	const std::vector<PoseDriver> &PoseDrivers(std::size_t mesh) const
+	{
+		return m_poseDrivers.at(mesh);
+	}
+
 	// A material's subsurface, as its extras give it; none for a material whose extras give none.
 	const std::optional<MaterialSubsurface> &Subsurface(std::size_t material) const
 	{
@@ -327,6 +336,7 @@ class GltfFile
 	std::vector<MeshSets> m_sets;
 	std::vector<std::vector<std::string>> m_targetNames;
 	std::vector<std::vector<WrinkleRegion>> m_wrinkleRegions;
+	std::vector<std::vector<PoseDriver>> m_poseDrivers;
 	std::vector<std::string> m_libraryMaterials;
 	std::vector<std::optional<MaterialSubsurface>> m_subsurfaces;
 	std::vector<ClipMarks> m_clipMarks;

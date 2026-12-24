@@ -66,6 +66,27 @@ inline constexpr std::string_view kRegionName = "name";
 
 inline constexpr std::string_view kDriversName = "drivers";
 
+// A mesh's pose drivers (GltfFile::PoseDrivers), beside its wrinkle regions and written as they are:
+// {"poseDrivers": [{"joint": "forearm.L", "measure": "swing", "poses": [{"rotation": [0, 0, 0, 1],
+// "shapes": {}}, {"rotation": [0.7071, 0, 0, 0.7071], "shapes": {"elbow.L": 1}}]}, ...]}, the measure
+// swing where it is left out, each rotation the joint's from its rest, x, y, z, w. The cook writes them
+// back so.
+inline constexpr std::string_view kPoseDriversName = "poseDrivers";
+
+inline constexpr std::string_view kJointName = "joint";
+
+inline constexpr std::string_view kMeasureName = "measure";
+
+inline constexpr std::string_view kSwingMeasure = "swing";
+
+inline constexpr std::string_view kTwistMeasure = "twist";
+
+inline constexpr std::string_view kPosesName = "poses";
+
+inline constexpr std::string_view kRotationName = "rotation";
+
+inline constexpr std::string_view kShapesName = "shapes";
+
 // A material's subsurface as Blender's Principled BSDF has it, at its extras' top level, where Blender
 // writes a material's custom properties when Custom Properties is on: its glTF exporter (5.4.23, read
 // 2026-12-01) writes none of the subsurface itself, in no extension. {"subsurfaceWeight": 1,

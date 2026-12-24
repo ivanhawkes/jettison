@@ -64,9 +64,10 @@ void SetBounds(fastgltf::Accessor &accessor, std::span<const float> low, std::sp
 // The bounds of the values, each element's components one after another; infinite for no values.
 void SetBoundsOf(fastgltf::Accessor &accessor, std::span<const float> values, std::uint32_t components);
 
-// A mesh's extras as GltfFile reads them: its morph targets' names and its wrinkle regions, after the
-// cook's own member (Extras.h) where one is given; empty where there is nothing to write.
+// A mesh's extras as GltfFile reads them: its morph targets' names, its wrinkle regions and its pose
+// drivers, after the cook's own member (Extras.h) where one is given; empty where there is nothing to
+// write.
 std::string MeshExtras(
     std::span<const std::string> targetNames, std::span<const WrinkleRegion> regions,
-    std::string_view cooked = {});
+    std::string_view cooked = {}, std::span<const PoseDriver> drivers = {});
 } // namespace Jettison::Geometry

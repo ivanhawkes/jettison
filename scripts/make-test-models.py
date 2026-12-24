@@ -12,7 +12,9 @@
 # an Idle and a Sit with no stride; its feet are named foot.L and foot.R, the cook's default.
 # person.glb is a whole figure, 1.7 m tall, playing the same clips through legs, with arms, a neck, a
 # head and eyes for chains and a look to turn (docs/animation.md, "Feet, hands and gaze"); the ground
-# sample's content has a copy. Nothing is random: the same script makes the same files.
+# sample's content has a copy. elbow.glb is an arm hanging from its shoulder, 0.7 m up, whose shapes
+# elbow-point and biceps its mesh's pose driver weighs by the forearm's bend (docs/characters.md,
+# "Correctives driven by the pose"), with a clip, Straight, and another, Bent. Nothing is random: the same script makes the same files.
 # Cooked, the models draw their library materials (source/test/content/materials), whose textures are
 # these images as files of their own (textures/props/crate, textures/characters/arm): a change to an
 # image here is written there too, as <material>-color.png.
@@ -72,9 +74,10 @@ def arm_paint(u, v):
 	return [0.80, 0.42, 0.06]
 
 
-def export(path, **options):
+def export(path, apply=True, **options):
+	# Applying modifiers leaves a mesh's shape keys out.
 	bpy.ops.export_scene.gltf(
-	    filepath=os.path.join(OUT, path), export_format='GLB', export_yup=True, export_apply=True,
+	    filepath=os.path.join(OUT, path), export_format='GLB', export_yup=True, export_apply=apply,
 	    export_cameras=False, export_lights=False, **options)
 
 
@@ -479,7 +482,131 @@ def make_person():
 	shutil.copyfile(os.path.join(OUT, 'person.glb'), os.path.join(GROUND, 'person.glb'))
 
 
+
+# The elbow's arm, down from the shoulder: the heights of its joints and its fingertips, and how far the
+# skin blends about each.
+SHOULDER_HEIGHT = 0.7
+ELBOW_HEIGHT = 0.4
+WRIST_HEIGHT = 0.14
+TIP_HEIGHT = 0.02
+SKIN_BLEND = 0.05
+
+# The forearm's bend, in degrees, towards +X, as the clip Bent has it, and the driver's poses: at each
+# bend, the shapes' weights.
+ELBOW_BENT = 130
+ELBOW_POSES = {
+    0: {}, 65: {'elbow-point': 0.45, 'biceps': 0.6}, 130: {'elbow-point': 1.0, 'biceps': 1.0}}
+
+
+def make_elbow():
+	clear()
+	# (height, radius) from the shoulder down: the upper arm, the elbow, the forearm, the wrist, a mitt.
+	profile = [
+	    (0.70, 0.0), (0.695, 0.035), (0.68, 0.052), (0.55, 0.05), (0.40, 0.042), (0.33, 0.045), (0.16, 0.028),
+	    (0.12, 0.03), (0.07, 0.036), (0.03, 0.022), (0.02, 0.0)]
+	heights = [0.70, 0.695] + [0.69 - 0.01 * ring for ring in range(66)] + [0.03, 0.025, 0.02]
+	sides = 32
+
+	def radius(height):
+		for (above, wide), (below, narrow) in zip(profile, profile[1:]):
+			if height >= below:
+				return narrow + (wide - narrow) * (height - below) / (above - below)
+		return 0.0
+
+	vertices, faces = [], []
+	for height in heights:
+		for s in range(sides):
+			angle = 2 * math.pi * s / sides
+			vertices.append((radius(height) * math.cos(angle), radius(height) * math.sin(angle), height))
+	for ring in range(len(heights) - 1):
+		for s in range(sides):
+			a, b = ring * sides + s, ring * sides + (s + 1) % sides
+			faces.append((a, a + sides, b + sides, b))
+	mesh = bpy.data.meshes.new('Elbow')
+	mesh.from_pydata(vertices, [], faces)
+	mat = bpy.data.materials.new('person-skin')
+	mat.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (0.78, 0.58, 0.46, 1)
+	mesh.materials.append(mat)
+	arm = bpy.data.objects.new('Elbow', mesh)
+	bpy.context.scene.collection.objects.link(arm)
+	bpy.context.view_layer.objects.active = arm
+	bpy.ops.object.mode_set(mode='EDIT')
+	bpy.ops.mesh.select_all(action='SELECT')
+	bpy.ops.mesh.remove_doubles(threshold=1e-6)
+	bpy.ops.mesh.normals_make_consistent(inside=False)
+	bpy.ops.object.mode_set(mode='OBJECT')
+	for polygon in mesh.polygons:
+		polygon.use_smooth = True
+
+	# The shapes, on the arm at rest: the back of the elbow, which the skinning folds in, pushed out, by
+	# more than it is seen to move as the blend of two bones shortens it; and the biceps swollen.
+	arm.shape_key_add(name='Basis')
+	for name, height, spread, side, out in (
+	    ('elbow-point', ELBOW_HEIGHT, 0.035, -1, 0.075), ('biceps', 0.55, 0.055, 1, 0.035)):
+		key = arm.shape_key_add(name=name)
+		key.value = 0.0
+		for vertex in mesh.vertices:
+			x, y, z = vertex.co
+			facing = max(0.0, side * x / max(math.hypot(x, y), 1e-6))
+			key.data[vertex.index].co.x = x + side * out * facing * math.exp(-((z - height) / spread) ** 2)
+
+	armature = bpy.data.armatures.new('Rig')
+	rig = bpy.data.objects.new('Rig', armature)
+	bpy.context.scene.collection.objects.link(rig)
+	bpy.context.view_layer.objects.active = rig
+	bpy.ops.object.mode_set(mode='EDIT')
+	joints = [('upper-arm', SHOULDER_HEIGHT), ('forearm', ELBOW_HEIGHT), ('hand', WRIST_HEIGHT), (None, TIP_HEIGHT)]
+	parent = None
+	for (name, head), (_, tail) in zip(joints, joints[1:]):
+		bone = armature.edit_bones.new(name)
+		bone.head, bone.tail, bone.parent = (0, 0, head), (0, 0, tail), parent
+		parent = bone
+	bpy.ops.object.mode_set(mode='OBJECT')
+	groups = [arm.vertex_groups.new(name=name) for name, _ in joints[:-1]]
+	for vertex in mesh.vertices:
+		# How far down the arm each joint's bone has taken over from the one above it.
+		taken = [1.0] + [
+		    min(1.0, max(0.0, (joint + SKIN_BLEND - vertex.co.z) / (2 * SKIN_BLEND)))
+		    for joint in (ELBOW_HEIGHT, WRIST_HEIGHT)] + [0.0]
+		for index, group in enumerate(groups):
+			if taken[index] > taken[index + 1]:
+				group.add([vertex.index], taken[index] - taken[index + 1], 'REPLACE')
+	arm.parent = rig
+	arm.modifiers.new('Rig', 'ARMATURE').object = rig
+
+	# The forearm turned about the armature's Y, from its rest and in its rest's axes, as a pose bone has it
+	# and as the driver takes it.
+	rest = armature.bones['forearm'].matrix_local.to_3x3()
+
+	def bend(degrees):
+		return (rest.inverted() @ Matrix.Rotation(math.radians(-degrees), 3, 'Y') @ rest).to_quaternion()
+
+	mesh['poseDrivers'] = [{
+	    'joint': 'forearm',
+	    'measure': 'swing',
+	    'poses': [
+	        {'rotation': [turn.x, turn.y, turn.z, turn.w], 'shapes': shapes}
+	        for turn, shapes in ((bend(degrees), shapes) for degrees, shapes in ELBOW_POSES.items())]}]
+
+	bpy.ops.object.mode_set(mode='POSE')
+	rig.animation_data_create()
+
+	def key_bend(rig, frame, degrees):
+		bone = rig.pose.bones['forearm']
+		bone.rotation_quaternion = bend(degrees)
+		bone.keyframe_insert('rotation_quaternion', frame=frame)
+
+	action(rig, 'Straight', FPS, key_bend, lambda frame: (0,))
+	action(rig, 'Bent', FPS, key_bend, lambda frame: (ELBOW_BENT,))
+	bpy.ops.object.mode_set(mode='OBJECT')
+	bpy.context.scene.frame_start, bpy.context.scene.frame_end = 0, FPS
+	export(
+	    'elbow.glb', apply=False, export_animations=True, export_animation_mode='ACTIONS', export_skins=True,
+	    export_extras=True)
+
+
 make_crate()
 make_arm()
 make_walker()
 make_person()
+make_elbow()

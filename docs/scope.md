@@ -277,6 +277,7 @@ How: [animation and cinematics](animation.md).
 | Root motion | Out | Animation never moves the simulation; locomotion plays in place, its rate matched to the controller's speed |
 | Animation state machines and graphs | Out | The game's code chooses what each layer plays |
 | Lip sync | In | Made in Unreal first and Blender second, as a clip, replayed in step with the voice ([J52c](kanban/03-done/characters/p0-ft-j52c-lip-sync-replayed-with-the-voice.md)); the export not yet tried on a real line ([J125](kanban/01-to-do/characters/p4-ft-j125-lip-sync-checked-on-a-line-from-unreal.md)) |
+| Correctives driven by the pose | In | A mesh's shapes weighed by a joint's rotation, from poses authored in Blender, so blends and IK keep them ([J78](kanban/03-done/characters/p6-ft-j78-correctives-driven-by-the-pose.md)); a MetaHuman's are its DNA's |
 | Two-bone IK, look-at | In | Feet on the ground physics finds, hands on targets, and a neck, head and eyes that follow, as presentation ([J60](kanban/03-done/characters/p6-ft-j60-two-bone-ik-and-look-at.md)) |
 | Crowds of animated characters | Out | Each animated instance has its own vertices: dozens, not hundreds |
 

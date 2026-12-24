@@ -1,0 +1,51 @@
+# The driven correctives' bench (docs/characters.md, "Correctives driven by the pose"): three of the
+# Blender-made elbow (models/elbow.glb). The console bends them and takes the middle one's correctives
+# off (source/test/frames/views.txt, elbow).
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-6.0e10, 9.0e10, 8.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3.4
+  - id: deck
+    transform:
+      translation: [0, -0.05, 0]
+      scale: [2, 0.05, 1]
+    mesh:
+      shape: box
+      color: [0.55, 0.56, 0.6]
+  # What the camera circles: the elbows.
+  - id: stage
+    transform:
+      translation: [0.1, 0.45, 0]
+  - id: corrected
+    transform:
+      translation: [-0.46, 0, 0]
+    mesh:
+      model: models/elbow.glb
+    control: animations/elbow.control.yaml
+  - id: uncorrected
+    transform:
+      translation: [0, 0, 0]
+    mesh:
+      model: models/elbow.glb
+    control: animations/elbow.control.yaml
+  - id: reaching
+    transform:
+      translation: [0.46, 0, 0]
+    mesh:
+      model: models/elbow.glb
+    control: animations/elbow.control.yaml
+  - id: camera
+    camera:
+      fov: 40
+      near: 0.05
+      active: true
+      orbit:
+        target: stage
+        distance: 1.25
+        yaw: 0
+        pitch: 0.05
+        minDistance: 0.2

@@ -1497,7 +1497,8 @@ view is checked; compressed views that name the same bytes of a stream, which wo
 bound; a `.gltf`'s buffer files declared longer than 1 GiB together, each read once
 and only as far as its buffers declare. It also refuses a material's factors outside the ranges
 glTF's schemas give them (the IOR 0 or from 1, the attenuation distance above 0) or its extras'
-library material, subsurface and wrinkle regions malformed, a clip's events and velocity malformed
+library material, subsurface and wrinkle regions malformed, pose drivers malformed or that no weights
+solve ([correctives](characters.md#correctives-driven-by-the-pose)), a clip's events and velocity malformed
 in its extras, and level groups of more than `Geometry::kMaxGroupLevels` (16) levels; its rules
 for levels and level groups follow below. This section is the list; `GltfFile::Parse` gives callers the limits they
 may meet and what a file it returns guarantees.

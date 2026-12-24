@@ -2836,6 +2836,112 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "Pose drivers are read from a mesh's extras and cooked, and one malformed or singular refused")
+{
+	const auto model = [](const std::string &drivers)
+	{
+		return TriangleAccessors(
+		    R"([{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}])",
+		    R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},)"
+		    R"("targets":[{"POSITION":0},{"POSITION":0},{"POSITION":0}]}],)"
+		    R"("extras":{"targetNames":["bulge","crease","ctrl.jaw"],"poseDrivers":)" +
+		        drivers +
+		        R"(}}],"nodes":[{"mesh":0,"name":"arm","children":[1,2,3]},{"name":"elbow"},{"name":"twin"},)"
+		        R"({"name":"twin"}],"scenes":[{"nodes":[0]}],"scene":0)");
+	};
+	// A driver on the joint of poses at rest and bent a quarter turn about X, that one weighing shapes.
+	const auto elbow = [](const std::string &shapes, const std::string &joint = "elbow",
+	                      const std::string &bent = "[0.7071,0,0,0.7071]", const std::string &more = "")
+	{
+		return R"({"joint":")" + joint + R"(",)" + more +
+		       R"("poses":[{"rotation":[0,0,0,1],"shapes":{}},)" + R"({"rotation":)" + bent +
+		       R"(,"shapes":)" + shapes + "}]}";
+	};
+	const std::string text = model(
+	    "[" + elbow(R"({"crease":0.5})") + "," +
+	    elbow(R"({"bulge":-1.25})", "arm", "[0,1,0,0]", R"("measure":"twist",)") + "]");
+	const auto source = Geometry::GltfFile::Parse(AsBytes(text), "drivers.gltf");
+	const auto cooked =
+	    Geometry::GltfFile::Parse(Geometry::CookModel(*source, {}, "key"), "drivers.glb");
+	for (const auto *pFile : {source.get(), cooked.get()})
+	{
+		const auto &drivers = pFile->PoseDrivers(0);
+		REQUIRE(drivers.size() == 2);
+		CHECK(drivers[0].joint == "elbow");
+		CHECK(drivers[0].measure == Geometry::PoseMeasure::Swing);
+		CHECK(drivers[0].node == 1);
+		CHECK(drivers[0].targets == std::vector<std::size_t>{1});
+		REQUIRE(drivers[0].poses.size() == 2);
+		CHECK(drivers[0].poses[0].shapes.empty());
+		CHECK(drivers[0].poses[1].rotation == glm::quat{0.7071f, 0.7071f, 0.0f, 0.0f});
+		REQUIRE(drivers[0].poses[1].shapes.size() == 1);
+		CHECK(drivers[0].poses[1].shapes[0].shape == "crease");
+		CHECK(drivers[0].poses[1].shapes[0].weight == 0.5f);
+		CHECK(drivers[1].measure == Geometry::PoseMeasure::Twist);
+		CHECK(drivers[1].node == 0);
+		CHECK(drivers[1].targets == std::vector<std::size_t>{0});
+		CHECK(drivers[1].poses[1].shapes[0].weight == -1.25f);
+		std::array<float, 2> weights{};
+		drivers[1].solver.Weigh(glm::quat{0.0f, 0.0f, 1.0f, 0.0f}, weights);
+		CHECK(weights[1] == doctest::Approx(1.0f));
+	}
+
+	const std::string malformed = "pose drivers that are not each a joint";
+	const std::string bulge = R"({"bulge":1})";
+	const std::pair<std::string, std::string> cases[] = {
+	    {"{}", malformed},
+	    {R"([{"poses":[]}])", malformed},
+	    {R"([{"joint":"elbow","poses":[{"rotation":[0,0,0,1],"shapes":{"bulge":1}}]}])", malformed},
+	    {R"([{"joint":"elbow","poses":[{"shapes":{}},{"shapes":{"bulge":1}}]}])", malformed},
+	    {"[" + elbow(bulge, "elbow", "[1,0,0]") + "]", malformed},
+	    {"[" + elbow(bulge, "elbow", "[1.2,0,0,0]") + "]", malformed},
+	    {"[" + elbow(bulge, "elbow", "[0,0,0,0]") + "]", malformed},
+	    {"[" + elbow(R"({"bulge":"full"})") + "]", malformed},
+	    {"[" + elbow(R"({"bulge":1e60})") + "]", malformed},
+	    {"[" + elbow(bulge, "elbow", "[1,0,0,0]", R"("measure":"bend",)") + "]", malformed},
+	    {"[" + elbow(bulge, "wrist") + "]", "on joint 'wrist', which no node is named"},
+	    {"[" + elbow(bulge, "twin") + "]", "on joint 'twin', which 2 nodes are named"},
+	    {"[" + elbow(R"({"swell":1})") + "]", "driving 'swell', which is not a shape of its"},
+	    {"[" + elbow(R"({"ctrl.jaw":1})") + "]", "driving 'ctrl.jaw', which is not a shape of its"},
+	    {"[" + elbow(R"({"bulge":1,"bulge":1})") + "]", "weighing 'bulge' twice in a pose"},
+	    {"[" + elbow(bulge) + "," + elbow(bulge, "arm") + "]", "driving 'bulge', which another drives"},
+	    {"[" + elbow("{}") + "]", "driving no shape"},
+	    {"[" + elbow(bulge, "elbow", "[0,1,0,0]") + "]",
+	     "mesh 0 has a pose driver on joint 'elbow', whose poses 0 and 1 are within 1 degree of each "
+	     "other "
+	     "by its swing: drivers.gltf"},
+	};
+	for (const auto &[drivers, message] : cases)
+	{
+		CAPTURE(drivers);
+		CHECK_THROWS_WITH_AS(
+		    Geometry::GltfFile::Parse(AsBytes(model(drivers)), "drivers.gltf"),
+		    doctest::Contains(message.c_str()), std::runtime_error);
+	}
+
+	// The most poses a driver has are read, and one more refused.
+	const auto poses = [&](int count)
+	{
+		std::string driver = R"([{"joint":"elbow","poses":[)";
+		for (int pose = 0; pose < count; ++pose)
+		{
+			const double half = 0.045 * pose;
+			driver += std::format(
+			    R"({}{{"rotation":[{},0,0,{}],"shapes":{{"bulge":1}}}})", pose == 0 ? "" : ",",
+			    std::sin(half), std::cos(half));
+		}
+		return model(driver + "]}]");
+	};
+	CHECK(
+	    Geometry::GltfFile::Parse(AsBytes(poses(32)), "drivers.gltf")->PoseDrivers(0)[0].poses.size() ==
+	    32);
+	CHECK_THROWS_WITH_AS(
+	    Geometry::GltfFile::Parse(AsBytes(poses(33)), "drivers.gltf"),
+	    doctest::Contains(malformed.c_str()), std::runtime_error);
+}
+
+
 namespace
 {
 enum class Shape

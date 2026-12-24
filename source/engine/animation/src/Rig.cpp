@@ -4,8 +4,10 @@
 #include <glm/gtx/quaternion.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -82,6 +84,28 @@ std::vector<glm::mat4> WorldTransforms(const std::vector<RigNode> &pose)
 		}
 	}
 	return worldTransforms;
+}
+
+
+// The driver's shapes weighed by how the pose has its joint turned from the rest, in place of what the
+// rest gives them. A pose's weight holds the rest's by as much as its clips do not cover it, however
+// many layers and fades it was made of, so that share is the driver's: a clip that keys a shape keeps
+// it, and one that fades out hands it over evenly.
+void Drive(
+    const Geometry::PoseDriver &driver, const Rig &rig, std::size_t mesh, const Pose &pose,
+    std::vector<float> &weights)
+{
+	const std::vector<float> &rest = rig.meshes[mesh].weights;
+	const std::vector<float> &cover = pose.weightCover[mesh];
+	std::array<float, Geometry::kMaxDriverPoses> held{};
+	const glm::quat turn =
+	    glm::conjugate(rig.nodes[driver.node].rotation) * pose.nodes[driver.node].rotation;
+	driver.solver.Weigh(turn, std::span{held}.first(driver.poses.size()));
+	for (const std::size_t shape : driver.targets)
+		weights[shape] -= (1.0f - cover[shape]) * rest[shape];
+	for (std::size_t index = 0; index < driver.poses.size(); ++index)
+		for (const Geometry::DriverShape &shape : driver.poses[index].shapes)
+			weights[shape.target] += (1.0f - cover[shape.target]) * held[index] * shape.weight;
 }
 
 
@@ -245,6 +269,9 @@ void Rig::MeshPoses(
 			meshPose.jointMatrices[index] = worldTransforms[rigMesh.joints[index].nodeIndex] *
 			                                rigMesh.joints[index].inverseBindMatrix;
 		meshPose.weights = pose.weights[mesh];
+		if (rigMesh.meshIndex < poseDrivers.size())
+			for (const Geometry::PoseDriver &driver : poseDrivers[rigMesh.meshIndex])
+				Drive(driver, *this, mesh, pose, meshPose.weights);
 	}
 	if (pShapeWeights != nullptr)
 		for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)

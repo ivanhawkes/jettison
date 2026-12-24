@@ -620,6 +620,33 @@ TEST_CASE("A source whose name breaks the rule, or a glTF the cook cannot read, 
 }
 
 
+TEST_CASE("A model whose pose driver cannot be solved is refused, naming it, the joint and the poses")
+{
+	const Fixture fixture{"pose-driver"};
+	const std::string mesh = R"("indices":2,"material":0})";
+	const std::string nodes = R"("nodes":[{"mesh":0}])";
+	EditModel(fixture, nodes, R"("nodes":[{"mesh":0,"name":"elbow"}])");
+	EditModel(
+	    fixture, mesh + "]",
+	    R"("indices":2,"material":0,"targets":[{"POSITION":0}]}],"extras":{"targetNames":["bulge"],)"
+	    R"("poseDrivers":[{"joint":"elbow","poses":[{"rotation":[0,0,0,1],"shapes":{}},)"
+	    R"({"rotation":[0,1,0,0],"shapes":{"bulge":1}}]}]})");
+	const Cook::CookReport report = fixture.Run();
+	REQUIRE(report.refusals.size() == 1);
+	CHECK(Test::Contains(report.refusals, "models/terrain.gltf"));
+	CHECK(
+	    Test::Contains(
+	        report.refusals, "a pose driver on joint 'elbow', whose poses 0 and 1 are within 1 degree "
+	                         "of each other by its "
+	                         "swing"));
+
+	// Measured by its twist, the half turn is a pose of its own.
+	EditModel(fixture, R"("joint":"elbow",)", R"("joint":"elbow","measure":"twist",)");
+	CHECK(fixture.Run().refusals.empty());
+	CHECK(fixture.Model()->PoseDrivers(0).size() == 1);
+}
+
+
 TEST_CASE("Two sources with one output are refused, a file a model references being no source")
 {
 	const Fixture fixture{"clash"};

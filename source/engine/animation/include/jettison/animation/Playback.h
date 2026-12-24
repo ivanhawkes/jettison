@@ -119,8 +119,9 @@ struct TargetInputs
 // when there is one, laid over the rest, then the control's layers' over that in order, then the
 // game's layers' (ApplyLayer), each player advanced by frameTime (PosePlayer), and the control's
 // shapes mixed over them by how much it holds each, into skeleton.pose; then the control rigs', if
-// given (below); and from it the mesh poses (Rig::MeshPoses), shapeWeights' over the layers', the
-// control's and the control rigs' wrinkle regions added to them. The
+// given (below); and from it the mesh poses (Rig::MeshPoses), its pose drivers' correctives from the
+// joints as they all leave them, shapeWeights' over the layers' and theirs, the control's and the
+// control rigs' wrinkle regions added to them. The
 // events its players crossed are skeleton.events, in the order played: the player's, then each
 // layer's, a layer of no weight's none. Its players' blend spaces are played by blends, if given, and
 // as not loaded if not. Throws as MeshPoses does.

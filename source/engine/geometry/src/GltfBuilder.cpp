@@ -132,7 +132,7 @@ void SetBoundsOf(fastgltf::Accessor &accessor, std::span<const float> values, st
 
 std::string MeshExtras(
     std::span<const std::string> targetNames, std::span<const WrinkleRegion> regions,
-    std::string_view cooked)
+    std::string_view cooked, std::span<const PoseDriver> drivers)
 {
 	std::string json{cooked};
 	if (!targetNames.empty())
@@ -156,6 +156,32 @@ std::string MeshExtras(
 				    Core::JsonQuote(regions[index].drivers[driver].shape),
 				    regions[index].drivers[driver].gain);
 			json += "}}";
+		}
+		json += "]";
+	}
+	if (!drivers.empty())
+	{
+		json += std::format("{}\"{}\":[", json.empty() ? "" : ",", kPoseDriversName);
+		for (std::size_t index = 0; index < drivers.size(); ++index)
+		{
+			const PoseDriver &driver = drivers[index];
+			json += std::format(
+			    "{}{{\"{}\":{},\"{}\":\"{}\",\"{}\":[", index == 0 ? "" : ",", kJointName,
+			    Core::JsonQuote(driver.joint), kMeasureName,
+			    driver.measure == PoseMeasure::Swing ? kSwingMeasure : kTwistMeasure, kPosesName);
+			for (std::size_t pose = 0; pose < driver.poses.size(); ++pose)
+			{
+				const auto &[rotation, shapes] = driver.poses[pose];
+				json += std::format(
+				    "{}{{\"{}\":[{},{},{},{}],\"{}\":{{", pose == 0 ? "" : ",", kRotationName,
+				    rotation.x, rotation.y, rotation.z, rotation.w, kShapesName);
+				for (std::size_t shape = 0; shape < shapes.size(); ++shape)
+					json += std::format(
+					    "{}{}:{}", shape == 0 ? "" : ",", Core::JsonQuote(shapes[shape].shape),
+					    shapes[shape].weight);
+				json += "}}";
+			}
+			json += "]}";
 		}
 		json += "]";
 	}

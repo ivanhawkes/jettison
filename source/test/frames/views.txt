@@ -254,6 +254,11 @@ screens --scene $CONTENT/scene/screens.yaml --run orbit|0|0|4.6|bench --run disp
 # The pose targets' bench (scene/targets.yaml, J60) a second and a half in: both figures' necks, heads
 # and eyes turned to the red ball between them, and the seated one's right hand on the lever's knob.
 targets --scene $CONTENT/scene/targets.yaml --run tag|seated|body.seated --run look|seated|0.55|1.5|0.7 --run look|standing|-0.45|1.5|0.7 --run reach|seated|hand.right|-0.22|0.77|0.38 --after-frames 90
+# The driven correctives' bench (scene/elbow.yaml, J78): three elbows of one model. The left and the middle
+# are 45 of 60 frames through a cross-fade from straight to bent 130 degrees, the left with its pose
+# driver's shapes, the elbow's point kept and the biceps swollen, the middle with both held at 0, its elbow
+# folded in; the right's hand is sent ahead of it by two-bone IK, its shapes driven too.
+elbow --scene $CONTENT/scene/elbow.yaml --run shape|uncorrected|elbow-point|0 --run shape|uncorrected|biceps|0 --run reach|reaching|hand|0.24|0.42|0 --run @0.5s|tag|corrected|arm.bent --run @0.5s|tag|uncorrected|arm.bent --after-frames 75
 # What rays are traced against (docs/rendering.md, "Ray tracing"), in the rays debug view (`view rays`):
 # each pixel's nearest hit, its material's base colour lit from the camera, all of it fetched through
 # the structures. The ray-tracing bench (scene/traced.yaml): the posed figures and the textured crate on

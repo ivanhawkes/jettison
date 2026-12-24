@@ -57,6 +57,10 @@ constexpr std::size_t kTriangleCorners = 3;
 // of the exporter's, far below what a level's own mesh is placed to.
 constexpr float kLevelTransformTolerance = 1e-5f;
 
+// How far from 1 a pose driver's rotation may be in length: one typed to three decimals passes, an
+// angle or a matrix's row does not.
+constexpr float kUnitTolerance = 0.01f;
+
 // The most one compressed view decodes to, one attribute or one level's indices of one primitive, so
 // a file cannot make the reader allocate more for it: 22 million float positions, or 22 million
 // triangles' 32-bit indices, about 540 times the largest view the test content cooks to (496,200
@@ -121,11 +125,13 @@ struct ParsedExtras
 	std::vector<std::pair<std::size_t, std::string>> materials;
 	std::vector<std::pair<std::size_t, std::vector<std::string>>> targetNames;
 	std::vector<std::pair<std::size_t, std::vector<WrinkleRegion>>> wrinkleRegions;
+	std::vector<std::pair<std::size_t, std::vector<PoseDriver>>> poseDrivers;
 	std::vector<std::pair<std::size_t, MaterialSubsurface>> subsurfaces;
 	std::vector<std::pair<std::size_t, ClipMarks>> clipMarks;
 	std::string cookKey;
 	bool cooked{false};
 	bool malformed{false};
+	std::optional<std::size_t> malformedPoseDrivers;
 	std::optional<std::size_t> malformedClip;
 	std::optional<std::size_t> malformedSubsurface;
 };
@@ -338,6 +344,65 @@ bool ReadFloat(simdjson::dom::element element, float &value)
 }
 
 
+// A mesh's pose drivers as their form has them (Extras.h): each a joint, a measure and from 2 to
+// kMaxDriverPoses poses, each a unit rotation and its shapes' weights, floats; what they name is
+// checked once the mesh's targets are known (ResolvePoseDrivers).
+bool ReadPoseDrivers(simdjson::dom::element element, std::vector<PoseDriver> &drivers)
+{
+	simdjson::dom::array array;
+	if (element.get(array) != simdjson::SUCCESS)
+		return false;
+	for (const simdjson::dom::element entry : array)
+	{
+		PoseDriver &driver = drivers.emplace_back();
+		std::string_view joint;
+		simdjson::dom::array poses;
+		if (entry[kJointName].get(joint) != simdjson::SUCCESS ||
+		    entry[kPosesName].get(poses) != simdjson::SUCCESS || poses.size() < 2 ||
+		    poses.size() > kMaxDriverPoses)
+			return false;
+		driver.joint = joint;
+		simdjson::dom::element given;
+		if (entry[kMeasureName].get(given) == simdjson::SUCCESS)
+		{
+			std::string_view measure;
+			if (given.get(measure) != simdjson::SUCCESS ||
+			    (measure != kSwingMeasure && measure != kTwistMeasure))
+				return false;
+			driver.measure = measure == kSwingMeasure ? PoseMeasure::Swing : PoseMeasure::Twist;
+		}
+		for (const simdjson::dom::element source : poses)
+		{
+			DriverPose &pose = driver.poses.emplace_back();
+			simdjson::dom::array rotation;
+			simdjson::dom::object shapes;
+			if (source[kRotationName].get(rotation) != simdjson::SUCCESS ||
+			    source[kShapesName].get(shapes) != simdjson::SUCCESS)
+				return false;
+			std::array<float, 4> read{};
+			if (rotation.size() != read.size())
+				return false;
+			std::size_t component = 0;
+			for (const simdjson::dom::element value : rotation)
+				if (!ReadFloat(value, read[component++]))
+					return false;
+			const auto &[x, y, z, w] = read;
+			pose.rotation = glm::quat{w, x, y, z};
+			if (!(std::abs(glm::length(pose.rotation) - 1.0f) <= kUnitTolerance))
+				return false;
+			for (const auto field : shapes)
+			{
+				DriverShape &shape = pose.shapes.emplace_back();
+				shape.shape = field.key;
+				if (!ReadFloat(field.value, shape.weight))
+					return false;
+			}
+		}
+	}
+	return true;
+}
+
+
 // A clip's events and velocity (Extras.h); false for either malformed.
 bool ReadClipMarks(simdjson::dom::object extras, ClipMarks &marks)
 {
@@ -433,6 +498,18 @@ void ReadExtras(
 			return;
 		}
 		parsed.wrinkleRegions.emplace_back(index, std::move(read));
+	}
+	simdjson::dom::element drivers;
+	if (category == fastgltf::Category::Meshes &&
+	    (*pExtras)[kPoseDriversName].get(drivers) == simdjson::SUCCESS)
+	{
+		std::vector<PoseDriver> read;
+		if (!ReadPoseDrivers(drivers, read))
+		{
+			parsed.malformedPoseDrivers = index;
+			return;
+		}
+		parsed.poseDrivers.emplace_back(index, std::move(read));
 	}
 	if (category == fastgltf::Category::Materials)
 	{
@@ -1286,6 +1363,76 @@ void CheckWrinkleRegions(
 }
 
 
+// Each mesh's pose drivers against the file's nodes and the mesh's targets: each joint one node's name
+// alone; each shape a target that is not a control rig's control, which nothing would read, driven by
+// one driver, and weighed once in a pose; and some shape driven. Each is given the node and the targets
+// it names, and its poses solved.
+void ResolvePoseDrivers(
+    const fastgltf::Asset &asset, const std::vector<std::vector<std::string>> &targetNames,
+    const std::string &name, std::vector<std::vector<PoseDriver>> &meshes)
+{
+	if (std::ranges::all_of(meshes, &std::vector<PoseDriver>::empty))
+		return;
+	std::map<std::string_view, std::vector<std::size_t>> nodes;
+	for (std::size_t node = 0; node < asset.nodes.size(); ++node)
+		nodes[asset.nodes[node].name].push_back(node);
+	for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
+	{
+		std::map<std::string_view, std::size_t> targets;
+		for (std::size_t target = 0; target < targetNames[mesh].size(); ++target)
+			targets.emplace(targetNames[mesh][target], target);
+		std::set<std::size_t> driven;
+		for (PoseDriver &driver : meshes[mesh])
+		{
+			const auto refuse = [&](const std::string &what)
+			{
+				throw std::runtime_error(
+				    std::format(
+				        "glTF model's mesh {} has a pose driver on joint '{}', {}: {}", mesh,
+				        driver.joint, what, name));
+			};
+			const auto node = nodes.find(driver.joint);
+			if (node == nodes.end())
+				refuse("which no node is named");
+			if (node->second.size() != 1)
+				refuse(std::format("which {} nodes are named", node->second.size()));
+			driver.node = node->second.front();
+			std::set<std::size_t> weighed;
+			std::vector<glm::quat> rotations;
+			for (DriverPose &pose : driver.poses)
+			{
+				rotations.push_back(pose.rotation);
+				std::set<std::size_t> posed;
+				for (DriverShape &shape : pose.shapes)
+				{
+					const auto target = targets.find(shape.shape);
+					if (target == targets.end() || shape.shape.starts_with(kControlShapePrefix))
+						refuse(std::format("driving '{}', which is not a shape of its", shape.shape));
+					shape.target = target->second;
+					if (driven.contains(shape.target))
+						refuse(std::format("driving '{}', which another drives", shape.shape));
+					if (!posed.insert(shape.target).second)
+						refuse(std::format("weighing '{}' twice in a pose", shape.shape));
+				}
+				weighed.merge(posed);
+			}
+			if (weighed.empty())
+				refuse("driving no shape");
+			driver.targets.assign(weighed.begin(), weighed.end());
+			driven.merge(weighed);
+			try
+			{
+				driver.solver = PoseSolver{driver.measure, rotations};
+			}
+			catch (const std::runtime_error &error)
+			{
+				refuse(error.what());
+			}
+		}
+	}
+}
+
+
 // An accessor's component type for a use, and whether it is normalised.
 struct Component
 {
@@ -1769,6 +1916,15 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 
 	if (extras.malformed)
 		throw std::runtime_error("glTF model's cook extras are malformed: " + label);
+	if (extras.malformedPoseDrivers)
+		throw std::runtime_error(
+		    std::format(
+		        "glTF mesh {}'s extras give pose drivers that are not each a joint, a measure of swing "
+		        "or "
+		        "twist, and from 2 to {} poses, each a rotation of four numbers, x, y, z and w, of "
+		        "length "
+		        "1, and its shapes' weights: {}",
+		        *extras.malformedPoseDrivers, kMaxDriverPoses, label));
 	if (extras.malformedClip)
 		throw std::runtime_error(
 		    std::format(
@@ -1905,6 +2061,11 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 	for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
 		CheckWrinkleRegions(
 		    pFile->m_wrinkleRegions[mesh], pFile->m_targetNames[mesh], mesh, pFile->m_name);
+	pFile->m_poseDrivers.resize(meshes.size());
+	for (auto &[mesh, drivers] : extras.poseDrivers)
+		if (mesh < meshes.size())
+			pFile->m_poseDrivers[mesh] = std::move(drivers);
+	ResolvePoseDrivers(*pFile->m_pAsset, pFile->m_targetNames, pFile->m_name, pFile->m_poseDrivers);
 
 	// The cook names every set a mesh has; a file that was not cooked has its first of each kind by
 	// its default role, the rest by none, and no more than a reader takes.

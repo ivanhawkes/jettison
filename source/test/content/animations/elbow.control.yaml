@@ -1,0 +1,20 @@
+# The Blender-made elbow's control (models/elbow.glb, docs/characters.md, "Correctives driven by the
+# pose"): bent by its tag or straight, over a fade of a second, with its hand sent to targets the game
+# gives. The elbow reference view (scene/elbow.yaml) holds the tag and sends the hand from the console.
+version: 1
+layers:
+  - name: arm
+rules:
+  - all: [arm.bent]
+    layer: arm
+    clip: Bent
+    fade: 1
+  - layer: arm
+    clip: Straight
+limbs:
+  # The elbow bends away from +X, the way the forearm swings.
+  - name: hand
+    joints: [upper-arm, forearm, hand]
+    bend: [-1, 0, 0]
+    flex: [2, 145]
+    swing: 150

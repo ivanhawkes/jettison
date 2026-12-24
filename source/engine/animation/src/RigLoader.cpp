@@ -210,6 +210,9 @@ Rig ReadGltfRig(const Geometry::GltfFile &file)
 		}
 	}
 
+	for (std::size_t mesh = 0; mesh < asset.meshes.size(); ++mesh)
+		rig.poseDrivers.push_back(file.PoseDrivers(mesh));
+
 	const std::vector<bool> drawn = Geometry::SceneNodes(asset);
 	std::size_t jointCopies = 0;
 	for (std::size_t nodeIndex = 0; nodeIndex < asset.nodes.size(); ++nodeIndex)

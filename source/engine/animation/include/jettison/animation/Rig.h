@@ -15,6 +15,7 @@
 #include <jettison/animation/Clip.h>
 #include <jettison/animation/Components.h>
 #include <jettison/animation/Pose.h>
+#include <jettison/geometry/PoseDriver.h>
 
 namespace Jettison::Animation
 {
@@ -76,6 +77,10 @@ struct Rig
 
 	// In node order. Every mesh node shares the hierarchy and its clips.
 	std::vector<RigMesh> meshes;
+
+	// Each of the file's meshes' pose drivers, by its index (RigMesh::meshIndex), whose nodes are the
+	// rig's; a mesh past the last has none.
+	std::vector<std::vector<Geometry::PoseDriver>> poseDrivers;
 	std::vector<Clip> clips;
 
 	// In node order.
@@ -108,8 +113,10 @@ struct Rig
 
 	// Writes a pose for each mesh node from the rig's local pose, in the order of meshes: the node's
 	// transform, and for a skinned one a matrix per joint in the model's space and the identity for
-	// the transform; and its shapes' weights, the pose's, and over those shapeWeights' by name, on
-	// every mesh node with a shape of that name; and its wrinkle regions' weights, each its drivers'
+	// the transform; and its shapes' weights, the pose's, with what its mesh's pose drivers give in
+	// place of the rest's, as far as the pose does not cover them (docs/characters.md, "Correctives
+	// driven by the pose"), and over those shapeWeights' by name, on every mesh node with a shape of
+	// that name; and its wrinkle regions' weights, each its drivers'
 	// weights times their gains, plus its own channel's weight, plus shapeWeights' under
 	// wrinkle.<region>, clamped to 0 to 1, its channel's own weight then 0, since it moves no vertex.
 	// Throws for a hierarchy with a cycle: a load-time error that reached the frame loop.

@@ -94,7 +94,8 @@ using ParallelFor =
 // for a mesh any of whose primitives' library material lets light through skin (LibraryMaterial::
 // thickness), the thickness behind each vertex of every primitive (BakeThickness), as one more colour
 // set, its role kThicknessRole;
-// its wrinkle regions (GltfFile::WrinkleRegions) kept; each clip's events and velocity
+// its wrinkle regions and its pose drivers (GltfFile::WrinkleRegions, PoseDrivers) kept; each clip's
+// events and velocity
 // (GltfFile::Marks) kept, or clips' in their place; its sets by role, each
 // texture coordinate set with its range (GltfFile::Sets); the nodes, skins, clips, materials, textures
 // and images kept as they are, but that a collision- node (kCollisionNodePrefix) draws nothing, its
