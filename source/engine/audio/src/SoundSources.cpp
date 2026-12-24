@@ -29,8 +29,9 @@ void SoundSources::Update(entt::registry &registry, AudioSystem &audio)
 	const auto follow = [&](entt::entity entity, SourceHandle source, const SoundComponent &component,
 	                        const WorldTransformComponent &world)
 	{
-		Follow(audio, source, world.matrix, Scene::CarriedBy(registry, entity));
+		Follow(audio, source, world.matrix, Scene::CarriedBy(registry, entity), component.occlusion);
 		audio.SetDoppler(source, component.bus == Bus::Voice ? 0.0f : component.doppler);
+		audio.SetMuffle(source, component.muffle);
 	};
 	std::vector<entt::entity> ended;
 	for (const auto [entity, component, world] :

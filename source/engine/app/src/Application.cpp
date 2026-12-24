@@ -70,6 +70,7 @@
 #include <jettison/app/Fonts.h>
 #include <jettison/app/Game.h>
 #include <jettison/app/Mounts.h>
+#include <jettison/app/Obstruction.h>
 
 namespace Jettison::App
 {
@@ -1524,6 +1525,9 @@ void Application::InitAudio()
 	m_soundDefinitions->Load<Audio::EventSound>(
 	    Audio::kEventSoundDirectory, Serialise::FormatVersion{Audio::kEventSoundVersion});
 	m_eventSounds.emplace(*m_soundDefinitions);
+	m_pAudio->SetObstruction(
+	    [this](const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter)
+	    { return SoundObstructed(listener, sound, emitter); });
 	Core::Log(
 	    Core::Severity::Info, kShell, "{} event sounds for {} events", m_eventSounds->Sounds(),
 	    m_eventSounds->Events());
@@ -1534,6 +1538,19 @@ void Application::InitAudio()
 
 	// A fixed-step run's films keep the presentation's clock, so a capture's picture is the same.
 	m_pFilms = std::make_unique<Video::Films>(m_assets, m_pAudio.get(), m_arguments.frameStep > 0.0);
+}
+
+
+bool Application::SoundObstructed(
+    const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter) const
+{
+	const std::optional<PickSpace> space = m_pPicker ? m_pGame->PickIn(*this) : std::nullopt;
+	return space && Obstruction{*m_pPicker,
+	                            m_simStepper->Previous(),
+	                            m_simStepper->Current(),
+	                            m_simStepper->Alpha(),
+	                            space->frame,
+	                            m_listenerBody}(listener, sound, emitter);
 }
 
 
@@ -1550,9 +1567,9 @@ void Application::UpdateAudio(entt::registry &registry, double deltaTime)
 	if (!m_pAudio)
 		return;
 	const Render::CameraView view = Render::ActiveCameraView(registry);
-	m_pAudio->SetListener(
-	    view.position, view.orientation,
-	    Scene::CameraCarriedBy(registry, Scene::ActiveCamera(registry)).velocity);
+	const Scene::Carried carried = Scene::CameraCarriedBy(registry, Scene::ActiveCamera(registry));
+	m_listenerBody = carried.simEntity;
+	m_pAudio->SetListener(view.position, view.orientation, carried.velocity);
 
 	// The clips' events this frame, each heard from its player: a berth's clamps closing on a vehicle
 	// and letting it go, wherever the vehicle is from.

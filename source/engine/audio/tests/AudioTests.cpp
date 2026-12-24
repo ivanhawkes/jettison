@@ -1743,6 +1743,21 @@ std::vector<float> Hear(AudioSystem &audio, int frames)
 }
 
 
+// How strongly a frequency sounds, as the amplitude of a sine.
+double Level(std::span<const float> samples, double frequency)
+{
+	double real = 0.0;
+	double imaginary = 0.0;
+	for (std::size_t index = 0; index < samples.size(); ++index)
+	{
+		const double phase = 2.0 * std::numbers::pi * frequency * static_cast<double>(index) / kRate;
+		real += static_cast<double>(samples[index]) * std::cos(phase);
+		imaginary += static_cast<double>(samples[index]) * std::sin(phase);
+	}
+	return 2.0 * std::hypot(real, imaginary) / static_cast<double>(samples.size());
+}
+
+
 // A lone tone's frequency, from the first of its rises through nothing to the last.
 double Frequency(std::span<const float> samples)
 {
@@ -1760,6 +1775,23 @@ double Frequency(std::span<const float> samples)
 		}
 	REQUIRE(cycles > 0);
 	return cycles * kRate / (last - first);
+}
+
+
+// The most one sample differs from the one before it: a click is a step no wave of the sound's makes.
+float Steepest(std::span<const float> samples)
+{
+	float most = 0.0f;
+	for (std::size_t index = 1; index < samples.size(); ++index)
+		most = std::max(most, std::abs(samples[index] - samples[index - 1]));
+	return most;
+}
+
+
+// The most a sine of an amplitude moves in a sample.
+double SteepestOf(double amplitude, double frequency)
+{
+	return amplitude * 2.0 * std::numbers::pi * frequency / kRate;
 }
 } // namespace
 
@@ -1872,6 +1904,129 @@ TEST_CASE("Audio: a jump of the origin, a teleport and a cut are heard as no spe
 }
 
 
+TEST_CASE("Audio: a muffled sound, or a bus, is quieter and duller, eased in and out")
+{
+	Scratch scratch;
+	scratch.Put("tones.wav", Tones({200.0, 6000.0}, 0.2));
+	for (const bool bus : {false, true})
+	{
+		CAPTURE(bus);
+		AudioSystem audio(scratch.Files(), NoDevice());
+		const Audio::SourceHandle source =
+		    audio.Play("tones.wav", Bus::Effects, {0.0, 0.0, -10.0}, true, kNear);
+		const auto muffle = [&](float amount)
+		{ bus ? audio.SetBusMuffle(Bus::Effects, amount) : audio.SetMuffle(source, amount); };
+		const std::vector<float> clear = Hear(audio, 30);
+		const double low = Level(clear, 200.0);
+		const double high = Level(clear, 6000.0);
+		CHECK(high == doctest::Approx(low).epsilon(0.05));
+
+		muffle(1.0f);
+		const std::vector<float> easing = Hear(audio, 30);
+		const std::vector<float> dull = Hear(audio, 30);
+		CHECK(Level(dull, 200.0) == doctest::Approx(low * 0.385).epsilon(0.05));
+		CHECK(Level(dull, 6000.0) < high * 0.06);
+
+		// A twentieth of a second in, it is still nearer to clear.
+		CHECK(Level(std::span{easing}.first(2400), 6000.0) > high * 0.7);
+
+		muffle(0.0f);
+		const std::vector<float> back = Hear(audio, 60);
+		CHECK(Level(std::span{back}.last(24000), 6000.0) == doctest::Approx(high).epsilon(0.001));
+		const double steepest = SteepestOf(low, 200.0) + SteepestOf(high, 6000.0);
+		CHECK(Steepest(easing) < steepest * 1.05);
+		CHECK(Steepest(back) < steepest * 1.05);
+	}
+}
+
+
+TEST_CASE("Audio: what stands before a sound muffles it, asked of a few sounds a frame, nearest first")
+{
+	Scratch scratch;
+	scratch.Put("tones.wav", Tones({200.0, 6000.0}, 0.02));
+	AudioSystem audio(scratch.Files(), NoDevice());
+	audio.SetListener({5.0, 0.0, 0.0}, kLevel);
+	std::vector<double> asked;
+	audio.SetObstruction(
+	    [&](const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter)
+	    {
+		    CHECK(listener.x == 5.0);
+		    CHECK(emitter == entt::entity{static_cast<std::uint32_t>(-sound.z)});
+		    asked.push_back(-sound.z);
+		    return false;
+	    });
+
+	// Ten sounds, the farthest started first, and one that nothing occludes.
+	const auto play = [&](double distance)
+	{
+		const Audio::SourceHandle source =
+		    audio.Play("tones.wav", Bus::Effects, {5.0, 0.0, -distance}, true, kNear);
+		audio.SetOcclusion(source, 1.0f, entt::entity{static_cast<std::uint32_t>(distance)});
+		return source;
+	};
+	for (int index = 10; index > 0; --index)
+		play(index * 10.0);
+	audio.Play("tones.wav", Bus::Effects, {5.0, 0.0, -1.0}, true, kNear);
+	Hear(audio, 20);
+	REQUIRE(audio.Counters().obstructionsAsked == asked.size());
+	CHECK(asked.size() == 20 * Audio::kObstructionsAnUpdate);
+
+	// Every one in turn, whatever the budget: in as many asks as there are, each once.
+	const auto next = [&](std::size_t updates)
+	{
+		asked.clear();
+		for (std::size_t update = 0; update < updates; ++update)
+			audio.Update();
+		return asked;
+	};
+	std::vector<double> round = next(5);
+	REQUIRE(round.size() == 20);
+	std::ranges::sort(round);
+	for (std::size_t index = 0; index < round.size(); ++index)
+		CHECK(round[index] == 10.0 * static_cast<double>(index / 2 + 1));
+
+	// A new one is asked about at once, however far, and no more often than the rest after.
+	play(95.0);
+	CHECK(next(1).front() == 95.0);
+	CHECK(std::ranges::count(next(11), 95.0) == 4);
+
+	// Another system, whose nearest of six are asked about first.
+	AudioSystem few(scratch.Files(), NoDevice());
+	bool wall = true;
+	asked.clear();
+	few.SetObstruction(
+	    [&](const glm::dvec3 &, const glm::dvec3 &sound, entt::entity)
+	    {
+		    asked.push_back(-sound.z);
+		    return wall;
+	    });
+	std::vector<Audio::SourceHandle> sources;
+	for (const double distance : {60.0, 10.0, 50.0, 30.0, 20.0, 40.0})
+	{
+		sources.push_back(few.Play("tones.wav", Bus::Effects, {0.0, 0.0, -distance}, true, kNear));
+		few.SetOcclusion(sources.back(), 1.0f);
+	}
+	few.Update();
+	CHECK(asked == std::vector{10.0, 20.0, 30.0, 40.0});
+	for (std::size_t index = 1; index < sources.size(); ++index)
+		few.Stop(sources[index]);
+
+	// The one left: muffled while the wall stands, clear once it has gone, and with nothing to ask.
+	Hear(few, 30);
+	const std::vector<float> behind = Hear(few, 30);
+	wall = false;
+	Hear(few, 30);
+	const std::vector<float> open = Hear(few, 30);
+	CHECK(Level(behind, 200.0) == doctest::Approx(Level(open, 200.0) * 0.385).epsilon(0.05));
+	CHECK(Level(behind, 6000.0) < Level(open, 6000.0) * 0.06);
+	wall = true;
+	Hear(few, 30);
+	few.SetObstruction({});
+	Hear(few, 30);
+	CHECK(Level(Hear(few, 30), 6000.0) == doctest::Approx(Level(open, 6000.0)).epsilon(0.001));
+}
+
+
 TEST_CASE("Audio: an entity's sound is as fast as the proxy it is under, and a voice is not shifted")
 {
 	Scratch scratch;
@@ -1892,7 +2047,16 @@ TEST_CASE("Audio: an entity's sound is as fast as the proxy it is under, and a v
 	hear();
 	CHECK(Frequency(hear()) == doctest::Approx(1000.0 / 0.9).epsilon(0.001));
 
+	// The ship's own body is not what stands before its horn.
+	entt::entity asked = entt::null;
+	audio.SetObstruction(
+	    [&](const glm::dvec3 &, const glm::dvec3 &, entt::entity emitter)
+	    {
+		    asked = emitter;
+		    return false;
+	    });
 	sound.bus = Bus::Voice;
 	hear();
 	CHECK(Frequency(hear()) == doctest::Approx(1000.0).epsilon(0.001));
+	CHECK(asked == entt::entity{7});
 }

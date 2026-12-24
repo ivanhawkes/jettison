@@ -53,6 +53,11 @@ struct EventSound
 	float volume{1.0f};
 	float minDistance{Falloff{}.minDistance};
 	float maxDistance{Falloff{}.maxDistance};
+
+	// How muffled it is while something stands before it (AudioSystem::SetOcclusion), but the body of
+	// the entity it is placed at. None unless it says: what is placed at a berth is often within the
+	// platform's own body.
+	float occlusion{0.0f};
 };
 
 inline constexpr std::string_view kEventSoundDirectory = "defs/sounds";
@@ -104,7 +109,8 @@ class EventSounds
 	};
 
 	static bool Start(
-	    const EventSound &sound, const std::optional<glm::dvec3> &position, AudioSystem &audio);
+	    const EventSound &sound, const std::optional<glm::dvec3> &position, AudioSystem &audio,
+	    entt::entity emitter = entt::null);
 
 	std::map<entt::id_type, std::vector<Mapped>> m_sounds;
 	using ByName = std::map<std::string, std::vector<EventSound>, std::less<>>;

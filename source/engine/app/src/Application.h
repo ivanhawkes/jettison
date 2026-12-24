@@ -163,6 +163,11 @@ class Application final : private Shell
 	// The listener at the camera, the clips' events, the scene's sources and the mixer's frame.
 	void UpdateAudio(entt::registry &registry, double deltaTime);
 
+	// Whether something stands before a sound (Obstruction), in the frame the game picks in: nothing
+	// does for a game that picks in none.
+	bool SoundObstructed(
+	    const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter) const;
+
 	// The bus's volume from the settings, or 1 when they name none.
 	float SettingVolume(Audio::Bus bus);
 
@@ -664,6 +669,9 @@ class Application final : private Shell
 	std::unique_ptr<Audio::AudioSystem> m_pAudio;
 	std::optional<Audio::EventSounds> m_eventSounds;
 	Audio::SoundSources m_soundSources;
+
+	// The simulation entity the listener is in or follows (Scene::CameraCarriedBy), or null.
+	entt::entity m_listenerBody{entt::null};
 
 	// Whether the run has no device and mixes each frame's time itself, and what it mixed.
 	bool m_mixesFrames{false};

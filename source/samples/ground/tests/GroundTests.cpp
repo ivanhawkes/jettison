@@ -27,6 +27,7 @@
 #include <jettison/animation/Playback.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/app/Game.h>
+#include <jettison/app/Obstruction.h>
 #include <jettison/core/File.h>
 #include <jettison/host/Session.h>
 #include <jettison/input/Actions.h>
@@ -36,6 +37,7 @@
 #include <jettison/net/DelayLine.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/PhysicsWorld.h>
+#include <jettison/physics/SnapshotPicker.h>
 #include <jettison/render/Overlay.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/sample/GroundGame.h>
@@ -879,4 +881,34 @@ TEST_CASE("Ground benchmark: a save each step, and a correction across the windo
 		    "%8d %10.3f %10.3f %10.1f %10.3f %14.2f\n", crates, stepMs, saveMs,
 		    static_cast<double>(save.size()) / 1024.0, loadMs, correctMs);
 	}
+}
+
+
+TEST_CASE(
+    "Ground: what stands before a sound is a body between, not its own, the listener's or the floor")
+{
+	TestShell shell;
+	shell.world.ShowInSnapshots<Physics::Body>();
+	shell.Resync();
+	const Physics::SnapshotPicker picker{dynamic_cast<const Physics::PhysicsWorld &>(
+	    *shell.world.FindService(Physics::PhysicsWorld::kServiceName))};
+	const entt::entity rover = Sample::FindRover(shell.world.Registry());
+	const auto between = [&](const glm::dvec3 &sound, entt::entity emitter, entt::entity listenerBody)
+	{
+		// From one side of the rover, which stands at the origin, 0.8 m high.
+		return App::Obstruction{picker, shell.snapshot,        shell.snapshot,
+		                        1.0,    Sample::GroundFrame(), listenerBody}(
+		    {5.0, 0.4, 0.0}, sound, emitter);
+	};
+	const glm::dvec3 beyond{-5.0, 0.4, 0.0};
+	CHECK(between(beyond, entt::null, entt::null));
+	CHECK_FALSE(between(beyond, entt::null, rover));
+	CHECK_FALSE(between({0.0, 0.4, 0.0}, rover, entt::null));
+	CHECK(between({0.0, 0.4, 0.0}, entt::null, entt::null));
+
+	// Over the rover, on the ground and under it, and where the listener is.
+	CHECK_FALSE(between({-5.0, 3.0, 0.0}, entt::null, entt::null));
+	CHECK_FALSE(between({5.0, 0.0, 10.0}, entt::null, entt::null));
+	CHECK(between({5.0, -0.5, 10.0}, entt::null, entt::null));
+	CHECK_FALSE(between({5.0, 0.4, 0.0}, entt::null, entt::null));
 }

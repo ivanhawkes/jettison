@@ -127,6 +127,31 @@ for them:
   heard. An authored camera with no rig stands still; a pose with no carrier, and a camera a sequence has,
   have none, so nothing is shifted.
 
+### Muffling and occlusion
+
+A muffled sound passes a one-pole low-pass at about 700 Hz and is about 8 dB quieter at an amount of 1, and is as it was
+made, to the bit, at 0; a change eases over 250 ms for the whole way. The filter is a node of the engine's own
+between each positioned sound and its bus, and between each bus and master, since miniaudio's low-pass
+is set by writing coefficients its mix reads unguarded; the node's one shared value is an atomic.
+
+The amount is the greater of what a game sets (`SetMuffle`) and, while something stands between the
+sound and the listener, the sound's **occlusion** (`SetOcclusion`, from 0 to 1). `SetBusMuffle` muffles
+everything on a bus, over that. A flat sound has no filter of its own, only its bus's.
+
+What stands before a sound is asked of an `Audio::Obstructed` the system is given (`SetObstruction`), so audio
+knows nothing of physics. An `Update` asks about four sounds at most (`kObstructionsAnUpdate`), whatever is
+playing: each with an occlusion once before any is asked again, the nearest first, and a new one before all. With
+n such sounds each is asked every n/4 frames, so forty are each asked six times a second at 60 frames, under
+the ease. `AudioCounters::obstructionsAsked` counts them.
+
+The shell's answer is `App::Obstruction`: one ray from the listener to a decimetre short of the sound, against the
+bodies as the frame draws them (`Physics::SnapshotPicker`, [picking](physics.md#picking)), so it reads no
+simulation state. The first body it meets stands before the sound, however small, unless it is the one
+the sound comes from; the body the listener's camera is carried by is passed through, and sensors are
+none. It casts in the frame the game picks in (`Game::PickIn`), and a game that picks in none has
+no occlusion. A ray is tested against every body of the frame, so the cost of a frame is at most four times the
+bodies, in ray tests.
+
 ### Listener-relative placement
 
 Positions in a frame are `double` and can be far from its origin, while miniaudio works in `float`,
@@ -163,6 +188,7 @@ one of a simulation event, a clip's event and a sequence's event:
 | `at` | For a simulation event: the event's field holding the entity the sound is placed at. Empty: flat. |
 | `volume` | The sound's own gain (default 1). |
 | `minDistance`, `maxDistance` | The falloff, when the sound is placed (defaults 100 and 20 000). |
+| `occlusion` | How muffled it is while something but the entity's own body stands before it (default 0, never asked). |
 
 `Audio::EventSounds` is built from every loaded definition and checks each against the types Reflect
 knows. It throws `std::runtime_error`, naming the definition, for an unregistered event type, an

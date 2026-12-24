@@ -174,8 +174,8 @@ class Shell
 		return nullptr;
 	}
 
-	// The game's sound (docs/audio.md), for what a game sets of it itself: how much Doppler
-	// shifts. The volumes of the buses are the player's settings. Null in a shell with
+	// The game's sound (docs/audio.md), for what a game sets of it itself: a bus it muffles, or how
+	// much Doppler shifts. The volumes of the buses are the player's settings. Null in a shell with
 	// none, as a test's, and before the shell has started.
 	virtual Audio::AudioSystem *Audio()
 	{

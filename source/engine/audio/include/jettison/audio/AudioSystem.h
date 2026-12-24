@@ -1,11 +1,13 @@
 #pragma once
 
+#include <entt/entt.hpp>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -87,7 +89,19 @@ struct AudioCounters
 
 	// Sounds that could not be played: a file missing or one miniaudio cannot decode.
 	std::uint64_t failed{0};
+
+	// Times what stands before a sound was asked (SetObstruction): a ray each, in the shell.
+	std::uint64_t obstructionsAsked{0};
 };
+
+// The most sounds asked about in an Update, whatever the number playing (SetObstruction).
+inline constexpr std::size_t kObstructionsAnUpdate = 4;
+
+// Whether something stands between the listener and a sound, both in the frame, other than the body of
+// the entity the sound comes from, null for none said. The world's own answer, a ray through its bodies
+// in the shell (App::Obstruction), so audio knows nothing of physics.
+using Obstructed =
+    std::function<bool(const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter)>;
 
 // What a streamed sound plays (AudioSystem::PlayStream), fed as it plays: a film's sound. Read on
 // miniaudio's mixing thread, which it must not hold up.
@@ -141,6 +155,11 @@ class AudioSystem
 	// 50 ms as it mixes, so muting and unmuting do not click: a bus with nothing playing on it eases
 	// under the next sound to start, and one that has never mixed takes the volume at once.
 	void SetBusVolume(Bus bus, float volume);
+
+	// Everything on the bus made quieter and duller, from 0, as it was made, to 1, as wholly muffled as
+	// a sound with something before it (SetOcclusion), over whatever its own sounds are: eased over
+	// 250 ms. A game's, such as a helmet's or a wall's about the player.
+	void SetBusMuffle(Bus bus, float amount);
 
 	// The volume the bus was last set to, which it may still be easing to.
 	float BusVolume(Bus bus) const;
@@ -212,6 +231,19 @@ class AudioSystem
 
 	void SetDopplerFactor(float factor);
 
+	// A positioned sound made quieter and duller, as SetBusMuffle has it, whatever stands before it.
+	void SetMuffle(SourceHandle source, float amount);
+
+	// How muffled a positioned sound is while something stands between it and the listener
+	// (SetObstruction), from 0, as it starts, never asked about, to 1; and the entity it comes from,
+	// whose own body does not stand before it.
+	void SetOcclusion(SourceHandle source, float strength, entt::entity emitter = entt::null);
+
+	// What says whether something stands before a sound; none, as the system starts, and nothing does.
+	// Each Update asks it about kObstructionsAnUpdate sounds at most, of those with an occlusion that
+	// are playing: every one in turn, the nearest first. Called on the main thread, from Update alone.
+	void SetObstruction(Obstructed obstructed);
+
 	bool IsPlaying(SourceHandle source) const;
 
 	// How much of the sound has been mixed, in seconds of output, a looping one's laps counted on: its
@@ -236,8 +268,9 @@ class AudioSystem
 	    const std::optional<glm::dvec3> &velocity = std::nullopt);
 
 	// Once a frame, after the presentation phase has moved the sources and the listener: places the
-	// positioned sources relative to the listener, lets go of the ones that ended or faded out, and
-	// starts a playlist's next piece when the one playing nears its end.
+	// positioned sources relative to the listener, asks what stands before them (SetObstruction), lets
+	// go of the ones that ended or faded out, and starts a playlist's next piece when the one playing
+	// nears its end.
 	void Update();
 
 	// With no device, mixes the next frames of output into the buffer, interleaved stereo float, and
@@ -251,7 +284,7 @@ class AudioSystem
   private:
 	// A sound made and not yet started, placed and at its volume, then started: the handle as given.
 	SourceHandle StartPlaced(
-	    SourceHandle handle, const glm::dvec3 &position, const Falloff &falloff, float volume);
+	    SourceHandle handle, Bus bus, const glm::dvec3 &position, const Falloff &falloff, float volume);
 
 	std::unique_ptr<Detail::AudioState> m_pState;
 };

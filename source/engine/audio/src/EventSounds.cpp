@@ -30,7 +30,8 @@ void RegisterTypes()
 		    .Field<&EventSound::at>("at", Attribute::Saved)
 		    .Field<&EventSound::volume>("volume", Attribute::Saved)
 		    .Field<&EventSound::minDistance>("minDistance", Attribute::Saved)
-		    .Field<&EventSound::maxDistance>("maxDistance", Attribute::Saved);
+		    .Field<&EventSound::maxDistance>("maxDistance", Attribute::Saved)
+		    .Field<&EventSound::occlusion>("occlusion", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
@@ -96,14 +97,18 @@ std::size_t EventSounds::Play(
 	{
 		const EventSound &sound = mapped.sound;
 		std::optional<glm::dvec3> position;
+		entt::entity emitter = entt::null;
 		if (mapped.at)
 		{
 			const entt::meta_any value = mapped.at.get(event.event);
 			const auto *pEntity = value.try_cast<entt::entity>();
 			if (pEntity != nullptr && *pEntity != entt::null && positionOf)
-				position = positionOf(*pEntity);
+			{
+				emitter = *pEntity;
+				position = positionOf(emitter);
+			}
 		}
-		started += Start(sound, position, audio) ? 1 : 0;
+		started += Start(sound, position, audio, emitter) ? 1 : 0;
 	}
 	return started;
 }
@@ -156,13 +161,15 @@ std::size_t EventSounds::Sounds() const
 
 
 bool EventSounds::Start(
-    const EventSound &sound, const std::optional<glm::dvec3> &position, AudioSystem &audio)
+    const EventSound &sound, const std::optional<glm::dvec3> &position, AudioSystem &audio,
+    entt::entity emitter)
 {
 	const SourceHandle source =
 	    position ? audio.Play(
 	                   sound.sound, sound.bus, *position, false,
 	                   Falloff{sound.minDistance, sound.maxDistance, Falloff{}.rolloff}, sound.volume)
 	             : audio.PlayFlat(sound.sound, sound.bus, false, sound.volume);
+	audio.SetOcclusion(source, sound.occlusion, emitter);
 	return source != SourceHandle{};
 }
 } // namespace Jettison::Audio

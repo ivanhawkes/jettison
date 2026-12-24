@@ -53,6 +53,18 @@ constexpr double kSpeedOfSound = 343.0;
 // more is heard so, since past it the true shift runs away, and faster than sound has none.
 constexpr double kMaxDopplerPitch = 2.0;
 
+// Wholly muffled: a one-pole low-pass at about 700 Hz, by the share of the way each sample moves the
+// output (1 - e^(-2 pi 700 / 48000)), and about 8 dB quieter, so what is left is the low end of the
+// sound, as through a wall.
+constexpr float kMuffledPass = 0.0876f;
+constexpr float kMuffledGain = 0.4f;
+
+// How long a sound takes to be wholly muffled, or clear again: long enough that something passing
+// between is a change in the sound rather than a gate.
+constexpr std::uint32_t kMuffleEaseMilliseconds = 250;
+constexpr float kMuffleStep =
+    static_cast<float>(kMillisecondsPerSecond) / (kMixRate * kMuffleEaseMilliseconds);
+
 // The longest fade, in frames: miniaudio's fader holds its length as a 32-bit count and clamps
 // what it is given, so a longer one would fade on a schedule its stop time does not share (about
 // 25 hours at 48 kHz).
@@ -111,6 +123,13 @@ constexpr unsigned kMp3ReservedRate = 3;
 std::size_t BusIndex(Bus bus)
 {
 	return static_cast<std::size_t>(bus);
+}
+
+
+// From 0 to 1, a NaN none: it would stay in the filter for good.
+float Share(float amount)
+{
+	return amount > 0.0f ? std::min(amount, 1.0f) : 0.0f;
 }
 
 
@@ -600,6 +619,76 @@ struct FeedRelease
 
 using Feed = std::unique_ptr<FeedSource, FeedRelease>;
 
+// What makes a sound quieter and duller, between it and its bus, or between a bus and master:
+// miniaudio's node, through its base, the first member. miniaudio's own low-pass is set by writing the
+// coefficients its mix reads, unguarded, so this is one number, set on the main thread and eased to on
+// the mix's.
+struct MuffleNode
+{
+	ma_node_base base{};
+	const ma_allocation_callbacks *pAllocation{nullptr};
+	std::atomic<float> target{0.0f};
+
+	// The mix thread's: how muffled it is now, and the filter's output, by channel. The first mix takes
+	// the target at once.
+	bool mixed{false};
+	float amount{0.0f};
+	std::array<float, kMixChannels> held{};
+
+
+	static void OnProcess(
+	    ma_node *pNode, const float **ppIn, ma_uint32 *pFramesIn, float **ppOut, ma_uint32 *pFramesOut)
+	{
+		auto &self = *static_cast<MuffleNode *>(pNode);
+		const ma_uint32 frames = std::min(*pFramesIn, *pFramesOut);
+		*pFramesIn = frames;
+		*pFramesOut = frames;
+		self.Process(
+		    {ppIn[0], std::size_t{frames} * kMixChannels},
+		    {ppOut[0], std::size_t{frames} * kMixChannels});
+	}
+
+
+	void Process(std::span<const float> in, std::span<float> out)
+	{
+		const float to = target.load(std::memory_order_relaxed);
+		if (!std::exchange(mixed, true))
+			amount = to;
+		if (in.empty())
+			return;
+		if (amount == 0.0f && to == 0.0f)
+		{
+			std::ranges::copy(in, out.begin());
+			std::ranges::copy(in.last(kMixChannels), held.begin());
+			return;
+		}
+		for (std::size_t frame = 0; frame < in.size(); frame += kMixChannels)
+		{
+			amount = std::clamp(to, amount - kMuffleStep, amount + kMuffleStep);
+			const float pass = 1.0f - amount * (1.0f - kMuffledPass);
+			const float gain = 1.0f - amount * (1.0f - kMuffledGain);
+			for (std::size_t channel = 0; channel < kMixChannels; ++channel)
+			{
+				held[channel] += pass * (in[frame + channel] - held[channel]);
+				out[frame + channel] = held[channel] * gain;
+			}
+		}
+	}
+};
+
+constexpr ma_node_vtable kMuffleTable{MuffleNode::OnProcess, nullptr, 1, 1, 0};
+
+struct MuffleRelease
+{
+	void operator()(MuffleNode *pNode) const
+	{
+		const std::unique_ptr<MuffleNode> pOwned{pNode};
+		ma_node_uninit(&pOwned->base, pOwned->pAllocation);
+	}
+};
+
+using Muffle = std::unique_ptr<MuffleNode, MuffleRelease>;
+
 struct Source
 {
 	// miniaudio keeps pointers into a sound, so each has an address of its own.
@@ -609,12 +698,30 @@ struct Source
 	Stream pStream;
 	Feed pFeed;
 
+	// A positioned sound's, between it and its bus.
+	Muffle pMuffle;
 	std::uint32_t generation{1};
 	bool positioned{false};
 	glm::dvec3 position{0.0};
 	std::optional<glm::dvec3> velocity;
 	float pitch{1.0f};
 	float doppler{1.0f};
+
+	// How muffled it was set to be; how muffled something before it makes it, whether something is, and
+	// the round of asking it was last asked in, 0 for not yet.
+	float muffle{0.0f};
+	float occlusion{0.0f};
+	bool occluded{false};
+	std::uint64_t round{0};
+	entt::entity emitter{entt::null};
+
+
+	void ApplyMuffle() const
+	{
+		if (pMuffle)
+			pMuffle->target.store(
+			    std::max(muffle, occluded ? occlusion : 0.0f), std::memory_order_relaxed);
+	}
 };
 
 class AudioState
@@ -693,8 +800,15 @@ class AudioState
 
 		for (const Bus bus : kBuses)
 		{
+			Muffle &pMuffle = m_busMuffles[BusIndex(bus)];
+			Check(
+			    MakeMuffle(
+			        bus == Bus::Master ? ma_engine_get_endpoint(&m_engine)
+			                           : &m_buses[BusIndex(Bus::Master)],
+			        pMuffle),
+			    "a bus");
 			ma_sound_group_config group = ma_sound_group_config_init_2(&m_engine);
-			group.pInitialAttachment = bus == Bus::Master ? nullptr : &m_buses[BusIndex(Bus::Master)];
+			group.pInitialAttachment = pMuffle.get();
 			Check(ma_sound_group_init_ex(&m_engine, &group, &m_buses[BusIndex(bus)]), "a bus");
 			++m_busesMade;
 		}
@@ -716,10 +830,13 @@ class AudioState
 				ma_sound_uninit(source.pSound.get());
 			source.pStream.reset();
 			source.pFeed.reset();
+			source.pMuffle.reset();
 		}
 		m_pNext.reset();
 		for (std::size_t bus = m_busesMade; bus-- > 0;)
 			ma_sound_group_uninit(&m_buses[bus]);
+		for (Muffle &pMuffle : m_busMuffles)
+			pMuffle.reset();
 		if (m_engineMade)
 			ma_engine_uninit(&m_engine);
 		if (m_contextMade)
@@ -735,6 +852,24 @@ class AudioState
 
 
 	AudioState &operator=(const AudioState &) = delete;
+
+
+	// A muffle, clear, that plays into the node given.
+	ma_result MakeMuffle(ma_node *pInto, Muffle &pMuffle)
+	{
+		auto pNode = std::make_unique<MuffleNode>();
+		pNode->pAllocation = &m_engine.allocationCallbacks;
+		ma_node_config config = ma_node_config_init();
+		config.vtable = &kMuffleTable;
+		config.pInputChannels = &kMixChannels;
+		config.pOutputChannels = &kMixChannels;
+		const ma_result result = ma_node_init(
+		    ma_engine_get_node_graph(&m_engine), &config, pNode->pAllocation, &pNode->base);
+		if (result != MA_SUCCESS)
+			return result;
+		pMuffle.reset(pNode.release());
+		return ma_node_attach_output_bus(&pMuffle->base, 0, pInto, 0);
+	}
 
 
 	// The frames of a fade of that many seconds: none for a negative or NaN duration, and at most
@@ -1012,6 +1147,7 @@ class AudioState
 		source.pSound.reset();
 		source.pStream.reset();
 		source.pFeed.reset();
+		source.pMuffle.reset();
 		source.generation = Core::NextGeneration(source.generation);
 		m_free.push_back(index);
 	}
@@ -1030,6 +1166,37 @@ class AudioState
 			    from, *source.velocity - *m_listenerVelocity,
 			    static_cast<double>(source.doppler) * static_cast<double>(m_dopplerFactor));
 		ma_sound_set_pitch(source.pSound.get(), pitch);
+	}
+
+
+	// Asks what stands before the next few sounds: those asked in the fewest rounds, and of them the
+	// nearest, so each is asked once before any is again, and a new one before all.
+	void AskObstructions()
+	{
+		if (!m_obstructed)
+			return;
+		m_asked.clear();
+		std::uint64_t latest = 0;
+		for (Source &source : m_sources)
+			if (source.pSound && source.positioned && source.occlusion > 0.0f)
+			{
+				latest = std::max(latest, source.round);
+				m_asked.push_back(
+				    {source.round, glm::distance(source.position, m_listenerPosition), &source});
+			}
+		const auto last = m_asked.begin() +
+		                  static_cast<std::ptrdiff_t>(std::min(m_asked.size(), kObstructionsAnUpdate));
+		std::ranges::partial_sort(
+		    m_asked, last, {},
+		    [](const Asked &asked) { return std::pair{asked.round, asked.distance}; });
+		for (const Asked &asked : std::span{m_asked.begin(), last})
+		{
+			Source &source = *asked.pSource;
+			source.round = std::max(source.round + 1, latest);
+			source.occluded = m_obstructed(m_listenerPosition, source.position, source.emitter);
+			source.ApplyMuffle();
+			++m_counters.obstructionsAsked;
+		}
 	}
 
 
@@ -1058,6 +1225,9 @@ class AudioState
 	ma_context m_context{};
 	ma_engine m_engine{};
 	std::array<ma_sound_group, kBuses.size()> m_buses{};
+
+	// Each bus's, between it and master, or master and the output.
+	std::array<Muffle, kBuses.size()> m_busMuffles;
 	bool m_logMade{false};
 	bool m_resourcesMade{false};
 	bool m_contextMade{false};
@@ -1083,6 +1253,16 @@ class AudioState
 	std::optional<glm::dvec3> m_listenerVelocity;
 	float m_dopplerFactor{1.0f};
 
+	struct Asked
+	{
+		std::uint64_t round;
+		double distance;
+		Source *pSource;
+	};
+	Obstructed m_obstructed;
+
+	// Kept for its storage.
+	std::vector<Asked> m_asked;
 	AudioCounters m_counters;
 
 	// miniaudio logs from its own threads too.
@@ -1124,6 +1304,12 @@ void AudioSystem::SetBusVolume(Bus bus, float volume)
 }
 
 
+void AudioSystem::SetBusMuffle(Bus bus, float amount)
+{
+	m_pState->m_busMuffles[BusIndex(bus)]->target.store(Share(amount), std::memory_order_relaxed);
+}
+
+
 float AudioSystem::BusVolume(Bus bus) const
 {
 	return ma_sound_group_get_volume(&m_pState->m_buses[BusIndex(bus)]);
@@ -1135,7 +1321,7 @@ SourceHandle AudioSystem::Play(
     const Falloff &falloff, float volume)
 {
 	return StartPlaced(
-	    m_pState->Start(virtualPath, bus, MA_SOUND_FLAG_DECODE, loop), position, falloff, volume);
+	    m_pState->Start(virtualPath, bus, MA_SOUND_FLAG_DECODE, loop), bus, position, falloff, volume);
 }
 
 
@@ -1143,17 +1329,26 @@ SourceHandle AudioSystem::PlayStream(
     std::shared_ptr<StreamFeed> pFeed, Bus bus, const glm::dvec3 &position, const Falloff &falloff,
     float volume)
 {
-	return StartPlaced(m_pState->StartFeed(std::move(pFeed), bus), position, falloff, volume);
+	return StartPlaced(m_pState->StartFeed(std::move(pFeed), bus), bus, position, falloff, volume);
 }
 
 
 SourceHandle AudioSystem::StartPlaced(
-    SourceHandle handle, const glm::dvec3 &position, const Falloff &falloff, float volume)
+    SourceHandle handle, Bus bus, const glm::dvec3 &position, const Falloff &falloff, float volume)
 {
 	Detail::Source *pSource = m_pState->Find(handle);
 	if (pSource == nullptr)
 		return handle;
 	ma_sound *pSound = pSource->pSound.get();
+	ma_result result = m_pState->MakeMuffle(&m_pState->m_buses[BusIndex(bus)], pSource->pMuffle);
+	if (result == MA_SUCCESS)
+		result = ma_node_attach_output_bus(pSound, 0, pSource->pMuffle.get(), 0);
+	if (result != MA_SUCCESS)
+	{
+		m_pState->Refuse("a positioned sound", result);
+		m_pState->Release(handle.index);
+		return {};
+	}
 	ma_sound_set_positioning(pSound, ma_positioning_relative);
 	ma_sound_set_attenuation_model(pSound, ma_attenuation_model_inverse);
 	ma_sound_set_min_distance(pSound, falloff.minDistance);
@@ -1265,6 +1460,40 @@ void AudioSystem::SetDopplerFactor(float factor)
 }
 
 
+void AudioSystem::SetMuffle(SourceHandle source, float amount)
+{
+	if (Detail::Source *pSource = m_pState->Find(source))
+	{
+		pSource->muffle = Share(amount);
+		pSource->ApplyMuffle();
+	}
+}
+
+
+void AudioSystem::SetOcclusion(SourceHandle source, float strength, entt::entity emitter)
+{
+	if (Detail::Source *pSource = m_pState->Find(source))
+	{
+		pSource->occlusion = Share(strength);
+		pSource->emitter = emitter;
+		pSource->ApplyMuffle();
+	}
+}
+
+
+void AudioSystem::SetObstruction(Obstructed obstructed)
+{
+	m_pState->m_obstructed = std::move(obstructed);
+	if (m_pState->m_obstructed)
+		return;
+	for (Detail::Source &source : m_pState->m_sources)
+	{
+		source.occluded = false;
+		source.ApplyMuffle();
+	}
+}
+
+
 bool AudioSystem::IsPlaying(SourceHandle source) const
 {
 	return m_pState->Find(source) != nullptr;
@@ -1330,6 +1559,7 @@ void AudioSystem::Update()
 		if (source.positioned)
 			m_pState->Place(source);
 	}
+	m_pState->AskObstructions();
 	if (!m_pState->m_playlist.empty())
 		m_pState->AdvancePlaylist();
 }

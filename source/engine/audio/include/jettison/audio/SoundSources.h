@@ -22,14 +22,16 @@ struct SoundComponent
 	Falloff falloff;
 	bool loop{true};
 
-	// AudioSystem::SetDoppler. A line of dialogue has no Doppler shift: its
+	// AudioSystem::SetDoppler, SetOcclusion and SetMuffle. A line of dialogue has no Doppler shift: its
 	// face follows the seconds mixed, which a shift would part from the line's own.
 	float doppler{1.0f};
+	float occlusion{1.0f};
+	float muffle{0.0f};
 };
 
 // Plays the presentation world's SoundComponents, each from its entity's world transform
 // (Scene::WorldTransformComponent): a source starts when an entity gains the component, follows it
-// each frame, its volume and its velocity (Scene::CarriedBy) too, and stops when the entity
+// each frame, its volume, its muffle and its velocity (Scene::CarriedBy) too, and stops when the entity
 // loses it or is destroyed. A component whose sound, bus, falloff or loop changed starts again with the
 // new one. Presentation is rebuilt from the simulation at will, so nothing here is saved.
 class SoundSources
