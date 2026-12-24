@@ -36,6 +36,7 @@
 #include <format>
 #include <limits>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -1686,4 +1687,212 @@ TEST_CASE("Audio: a streamed sound plays what its feed gives, from where it is, 
 	CHECK(audio.PlayStream(std::make_shared<ToneFeed>(3), Bus::Effects, glm::dvec3{0.0}).IsNull());
 	CHECK(log.Messages().size() == 1);
 	CHECK(audio.Problems() == 1);
+}
+
+
+namespace
+{
+const glm::dquat kLevel{1.0, 0.0, 0.0, 0.0};
+
+// Full volume out to a kilometre, so a tone's level is not its distance's.
+constexpr Audio::Falloff kNear{.minDistance = 1000.0f, .maxDistance = 1.0e6f, .rolloff = 1.0f};
+
+
+// A WAV of tones of a whole number of cycles a second, each at the amplitude, mono and 16-bit at the
+// mixer's rate, a second long: a loop with no seam, which starts at its peak.
+std::string Tones(const std::vector<double> &frequencies, double amplitude)
+{
+	constexpr std::uint32_t kFrames = 48000;
+	std::string wav = "RIFF" + LittleEndian(36 + kFrames * 2, 4) + "WAVEfmt " + LittleEndian(16, 4) +
+	                  LittleEndian(1, 2) + LittleEndian(1, 2) + LittleEndian(kFrames, 4) +
+	                  LittleEndian(kFrames * 2, 4) + LittleEndian(2, 2) + LittleEndian(16, 2) + "data" +
+	                  LittleEndian(kFrames * 2, 4);
+	for (std::uint32_t frame = 0; frame < kFrames; ++frame)
+	{
+		double sample = 0.0;
+		for (const double frequency : frequencies)
+			sample += amplitude * std::cos(2.0 * std::numbers::pi * frequency * frame / kRate);
+		const auto value = static_cast<std::int16_t>(std::lround(sample * 32767.0));
+		wav += LittleEndian(static_cast<std::uint16_t>(value), 2);
+	}
+	return wav;
+}
+
+
+// The left channel over that many frames of a game's, each run by the call given before the mixer's
+// update and then mixed.
+template <typename Each> std::vector<float> Hear(AudioSystem &audio, int frames, Each &&each)
+{
+	std::vector<float> left;
+	std::vector<float> buffer(std::size_t{2} * 800);
+	for (int frame = 0; frame < frames; ++frame)
+	{
+		each(frame);
+		audio.Update();
+		REQUIRE(audio.Mix(buffer) == buffer.size() / 2);
+		for (std::size_t at = 0; at < buffer.size(); at += 2)
+			left.push_back(buffer[at]);
+	}
+	return left;
+}
+
+
+std::vector<float> Hear(AudioSystem &audio, int frames)
+{
+	return Hear(audio, frames, [](int) {});
+}
+
+
+// A lone tone's frequency, from the first of its rises through nothing to the last.
+double Frequency(std::span<const float> samples)
+{
+	double first = -1.0;
+	double last = 0.0;
+	int cycles = -1;
+	for (std::size_t index = 1; index < samples.size(); ++index)
+		if (samples[index - 1] < 0.0f && samples[index] >= 0.0f)
+		{
+			const auto before = static_cast<double>(samples[index - 1]);
+			last = static_cast<double>(index) -
+			       static_cast<double>(samples[index]) / (static_cast<double>(samples[index]) - before);
+			if (cycles++ < 0)
+				first = last;
+		}
+	REQUIRE(cycles > 0);
+	return cycles * kRate / (last - first);
+}
+} // namespace
+
+
+TEST_CASE("Audio: a sound's pitch shifts by how fast it and the listener close, an octave at most")
+{
+	Scratch scratch;
+	scratch.Put("tone.wav", Tones({1000.0}, 0.25));
+	struct Motion
+	{
+		const char *what;
+		glm::dvec3 source;
+		glm::dvec3 listener;
+		double pitch;
+		float doppler{1.0f};
+		float all{1.0f};
+	};
+
+	// The sound is 500 m ahead of the listener, along -Z; sound goes at 343 m/s.
+	// miniaudio takes a pitch down to a thousandth, two at half the pitch.
+	constexpr double kPitchStep = 0.0025;
+	const std::vector<Motion> motions{
+	    {"coming at 34.3 m/s", {0.0, 0.0, 34.3}, {}, 1.0 / 0.9},
+	    {"going at 34.3 m/s", {0.0, 0.0, -34.3}, {}, 1.0 / 1.1},
+	    {"the listener going to it", {}, {0.0, 0.0, -34.3}, 1.0 / 0.9},
+	    {"both together, at a planet's speed", {3.0e4, 0.0, 34.3}, {3.0e4, 0.0, 34.3}, 1.0},
+	    {"across the line between them", {34.3, 0.0, 0.0}, {}, 1.0},
+	    {"coming faster than sound", {0.0, 0.0, 2000.0}, {}, 2.0},
+	    {"going faster than sound", {0.0, 0.0, -2000.0}, {}, 0.5},
+	    {"half as much for the sound", {0.0, 0.0, 68.6}, {}, 1.0 / 0.9, 0.5f},
+	    {"none for the sound", {0.0, 0.0, 34.3}, {}, 1.0, 0.0f},
+	    {"none for all", {0.0, 0.0, 34.3}, {}, 1.0, 1.0f, 0.0f},
+	};
+	for (const Motion &motion : motions)
+	{
+		CAPTURE(motion.what);
+		AudioSystem audio(scratch.Files(), NoDevice());
+		audio.SetListener({}, kLevel, motion.listener);
+		audio.SetDopplerFactor(motion.all);
+		const Audio::SourceHandle source =
+		    audio.Play("tone.wav", Bus::Effects, {0.0, 0.0, -500.0}, true, kNear);
+		audio.SetVelocity(source, motion.source);
+		audio.SetDoppler(source, motion.doppler);
+
+		// Past the first few milliseconds, which the mixer had read at the pitch before.
+		const auto heard = [&]
+		{
+			Hear(audio, 2);
+			return Frequency(Hear(audio, 30));
+		};
+		CHECK(heard() == doctest::Approx(1000.0 * motion.pitch).epsilon(kPitchStep));
+
+		// Its own pitch is under the shift, and without a velocity, its own or the listener's, there is
+		// none.
+		audio.SetPitch(source, 0.5f);
+		CHECK(heard() == doctest::Approx(500.0 * motion.pitch).epsilon(kPitchStep));
+		audio.SetVelocity(source, std::nullopt);
+		CHECK(heard() == doctest::Approx(500.0).epsilon(kPitchStep));
+		audio.SetVelocity(source, motion.source);
+		audio.SetListener({}, kLevel);
+		CHECK(heard() == doctest::Approx(500.0).epsilon(kPitchStep));
+		CHECK(audio.Problems() == 0);
+	}
+}
+
+
+TEST_CASE("Audio: a jump of the origin, a teleport and a cut are heard as no speed")
+{
+	Scratch scratch;
+	scratch.Put("tone.wav", Tones({1000.0}, 0.25));
+	const glm::dvec3 going{0.0, 0.0, 30.0};
+
+	// The frame's origin moved each half second, under the sound and the listener alike: the same
+	// samples as with none, to the bit, near the origin or a hundred million kilometres out.
+	const auto heard = [&](const glm::dvec3 &start, double jump)
+	{
+		AudioSystem audio(scratch.Files(), NoDevice());
+		const glm::dvec3 place{40.0, 0.0, -300.0};
+		const Audio::SourceHandle source =
+		    audio.Play("tone.wav", Bus::Effects, start + place, true, kNear);
+		audio.SetVelocity(source, going);
+		return Hear(
+		    audio, 120,
+		    [&](int frame)
+		    {
+			    const glm::dvec3 origin = start + glm::dvec3{jump * (frame / 30), 0.0, 0.0};
+			    audio.SetListener(origin, kLevel, glm::dvec3{0.0});
+			    audio.SetPosition(source, origin + place + going * (frame / 64.0));
+		    });
+	};
+	const std::vector<float> still = heard({}, 0.0);
+	CHECK(Frequency(still) > 1050.0);
+	CHECK(heard({}, 1.0e7) == still);
+	CHECK(heard({1.0e11, 0.0, -1.0e11}, 0.0) == still);
+
+	// The sound put elsewhere, and the listener cut to another place, neither of them moving.
+	AudioSystem audio(scratch.Files(), NoDevice());
+	const Audio::SourceHandle source =
+	    audio.Play("tone.wav", Bus::Effects, {0.0, 0.0, -500.0}, true, kNear);
+	audio.SetVelocity(source, glm::dvec3{0.0});
+	const std::vector<float> jumped = Hear(
+	    audio, 120,
+	    [&](int frame)
+	    {
+		    audio.SetPosition(source, {0.0, 0.0, frame < 40 ? -500.0 : -100.0});
+		    audio.SetListener({0.0, 0.0, frame < 80 ? 0.0 : 300.0}, kLevel, glm::dvec3{0.0});
+	    });
+	for (std::size_t at = 0; at < jumped.size(); at += 800)
+		CHECK(Frequency(std::span{jumped}.subspan(at, 800)) == doctest::Approx(1000.0).epsilon(0.002));
+}
+
+
+TEST_CASE("Audio: an entity's sound is as fast as the proxy it is under, and a voice is not shifted")
+{
+	Scratch scratch;
+	scratch.Put("tone.wav", Tones({1000.0}, 0.25));
+	AudioSystem audio(scratch.Files(), NoDevice());
+	audio.SetListener({}, kLevel, glm::dvec3{0.0});
+	entt::registry registry;
+	const entt::entity ship = registry.create();
+	registry.emplace<Scene::SimProxyComponent>(ship, entt::entity{7}).velocity =
+	    glm::dvec3{0.0, 0.0, 34.3};
+	const entt::entity horn = registry.create();
+	registry.emplace<Scene::ParentComponent>(horn, ship);
+	registry.emplace<Scene::WorldTransformComponent>(horn).matrix[3] = {0.0, 0.0, -500.0, 1.0};
+	auto &sound = registry.emplace<Audio::SoundComponent>(horn, SoundOf("tone.wav"));
+	sound.falloff = kNear;
+	Audio::SoundSources sources;
+	const auto hear = [&] { return Hear(audio, 30, [&](int) { sources.Update(registry, audio); }); };
+	hear();
+	CHECK(Frequency(hear()) == doctest::Approx(1000.0 / 0.9).epsilon(0.001));
+
+	sound.bus = Bus::Voice;
+	hear();
+	CHECK(Frequency(hear()) == doctest::Approx(1000.0).epsilon(0.001));
 }

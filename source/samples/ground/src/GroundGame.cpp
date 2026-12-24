@@ -181,6 +181,7 @@ void GroundGame::BindProxy(App::Shell &shell)
 	// Built, not authored: the proxy's transform is the rover's, which the scene writer leaves out, so
 	// a scene saved while the rover drives is the file that was loaded.
 	const entt::entity proxy = scene.create();
+	m_roverProxy = proxy;
 	scene.emplace<Scene::BuiltComponent>(proxy);
 	scene.emplace<Scene::TransformComponent>(
 	    proxy, glm::dvec3{0.0}, glm::vec3{0.0f}, kRoverHalfExtents);
@@ -284,7 +285,8 @@ void GroundGame::PlaceCamera(entt::registry &scene, App::Shell &shell, double de
 		return;
 	m_camera.SetTarget({rover->position, rover->orientation});
 	const Scene::CameraPose pose = m_camera.Update(deltaTime);
-	scene.emplace_or_replace<Scene::CameraPoseComponent>(camera, pose.position, pose.orientation);
+	scene.emplace_or_replace<Scene::CameraPoseComponent>(
+	    camera, pose.position, pose.orientation, 0.0f, m_roverProxy);
 }
 
 

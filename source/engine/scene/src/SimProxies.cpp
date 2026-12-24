@@ -19,6 +19,32 @@ constexpr double kCorrectionFade = 30.0;
 constexpr double kCorrectionSnap = 25.0;
 
 constexpr glm::dquat kNoTurn{1.0, 0.0, 0.0, 0.0};
+
+// The change of speed in a step past which the step was a jump, in metres a second: 30 g at 60 steps a
+// second. A vehicle that does change so is only heard to a step late.
+constexpr double kJumpSpeed = 5.0;
+
+
+void TrackVelocity(
+    SimProxyComponent &proxy, const Sim::Snapshot &previous, const Sim::Snapshot &current)
+{
+	if (proxy.velocityStep == current.step)
+		return;
+	proxy.velocityStep = current.step;
+	const Sim::TransformSample *from = previous.FindSample(proxy.simEntity);
+	const Sim::TransformSample *to = current.FindSample(proxy.simEntity);
+	const double seconds = current.time - previous.time;
+	if (from == nullptr || to == nullptr || from->frame != to->frame || !(seconds > 0.0))
+	{
+		proxy.velocity.reset();
+		proxy.jumped = false;
+		return;
+	}
+	const glm::dvec3 moved = (to->transform.position - from->transform.position) / seconds;
+	proxy.jumped = !proxy.jumped && proxy.velocity && glm::length(moved - *proxy.velocity) > kJumpSpeed;
+	if (!proxy.jumped)
+		proxy.velocity = moved;
+}
 } // namespace
 
 
@@ -41,6 +67,7 @@ void SyncSimProxies(
 		proxy.shown = true;
 		proxy.position = shown->position + proxy.correction;
 		proxy.orientation = proxy.correctionTurn * shown->orientation;
+		TrackVelocity(proxy, previous, current);
 	}
 }
 
@@ -55,5 +82,34 @@ void CorrectSimProxy(
 		proxy.correction = glm::dvec3{0.0};
 		proxy.correctionTurn = kNoTurn;
 	}
+}
+
+
+Carried CarriedBy(const entt::registry &registry, entt::entity entity)
+{
+	bool placed = false;
+	while (registry.valid(entity))
+	{
+		if (const auto *proxy = registry.try_get<SimProxyComponent>(entity))
+			return {proxy->simEntity, proxy->velocity};
+		placed = placed || registry.all_of<PlacementComponent>(entity);
+		const auto *parent = registry.try_get<ParentComponent>(entity);
+		entity = parent != nullptr ? parent->entity : entt::entity{entt::null};
+	}
+	return {entt::null, placed ? std::nullopt : std::optional{glm::dvec3{0.0}}};
+}
+
+
+Carried CameraCarriedBy(const entt::registry &registry, entt::entity camera)
+{
+	if (!registry.valid(camera))
+		return {};
+	const auto *player = registry.try_get<SequencePlayerComponent>(camera);
+	if (player != nullptr && player->started)
+		return {};
+	const auto *pose = registry.try_get<CameraPoseComponent>(camera);
+	if (pose == nullptr)
+		return {entt::null, glm::dvec3{0.0}};
+	return registry.valid(pose->carrier) ? CarriedBy(registry, pose->carrier) : Carried{};
 }
 } // namespace Jettison::Scene

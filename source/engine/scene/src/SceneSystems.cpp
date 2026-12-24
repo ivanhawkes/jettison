@@ -688,7 +688,8 @@ void UpdateOrbitCameras(entt::registry &registry, double deltaTime)
 			orbit.rig.SetTarget(glm::dvec3{world->matrix[3]});
 		const CameraPose rigPose = orbit.rig.Update(deltaTime);
 		const CameraPose pose = orbit.transition.Update(rigPose, deltaTime);
-		registry.emplace_or_replace<CameraPoseComponent>(entity, pose.position, pose.orientation);
+		registry.emplace_or_replace<CameraPoseComponent>(
+		    entity, pose.position, pose.orientation, 0.0f, orbit.target);
 	}
 }
 
@@ -714,7 +715,8 @@ void UpdatePilotCameras(entt::registry &registry, double deltaTime)
 		                         : pilot.view == PilotView::Cockpit ? cockpit
 		                                                            : mounted;
 		const CameraPose pose = pilot.transition.Update(seen, deltaTime);
-		registry.emplace_or_replace<CameraPoseComponent>(entity, pose.position, pose.orientation);
+		registry.emplace_or_replace<CameraPoseComponent>(
+		    entity, pose.position, pose.orientation, 0.0f, pilot.target);
 	}
 }
 } // namespace Jettison::Scene

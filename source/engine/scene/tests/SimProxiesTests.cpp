@@ -132,3 +132,99 @@ TEST_CASE("Sim proxies: a correction is drawn pulled back over about 100 ms, and
 	CHECK(component.correction == glm::dvec3{0.0});
 	CHECK(component.correctionTurn == glm::dquat{1.0, 0.0, 0.0, 0.0});
 }
+
+
+namespace
+{
+// A snapshot a tenth of a second after the one before it, with one entity in a frame.
+Sim::Snapshot At(std::uint64_t step, double x, std::uint64_t frame = 1)
+{
+	return {step, 0.1 * static_cast<double>(step), {{entt::entity{7}, {{x, 0.0, 0.0}}, frame}}, {}, {}};
+}
+} // namespace
+
+
+TEST_CASE("Sim proxies: a proxy's velocity is its last step's, and a jump has none of its own")
+{
+	entt::registry presentation;
+	const entt::entity proxy = presentation.create();
+	const auto &shown = presentation.emplace<Scene::SimProxyComponent>(proxy, entt::entity{7});
+	const auto step = [&](const Sim::Snapshot &previous, const Sim::Snapshot &current)
+	{
+		// Two frames of the step: the second changes nothing.
+		Scene::SyncSimProxies(presentation, previous, current, 0.25, 0.01);
+		Scene::SyncSimProxies(presentation, previous, current, 0.75, 0.01);
+		return shown.velocity ? std::optional{shown.velocity->x} : std::nullopt;
+	};
+
+	// Both snapshots the same, as the world is first shown: nothing says how fast it goes. A trillion
+	// metres out, its velocity is as good as its places, a tenth of a millimetre's.
+	CHECK_FALSE(step(At(0, 1.0e12), At(0, 1.0e12)));
+	CHECK(step(At(0, 1.0e12), At(1, 1.0e12 + 3000.0)) == 3.0e4);
+	CHECK(step(At(1, 0.0), At(2, 3000.25)) == doctest::Approx(30002.5));
+
+	// Put a kilometre aside in a step: the velocity before it is kept for the step, and the next step
+	// says again.
+	CHECK(step(At(2, 0.0), At(3, 4000.0)) == doctest::Approx(30002.5));
+	CHECK(step(At(3, 0.0), At(4, 3000.0)) == doctest::Approx(30000.0));
+
+	// A change of speed that lasts is taken a step late, and one that keeps on every other step.
+	CHECK(step(At(4, 0.0), At(5, 1000.0)) == doctest::Approx(30000.0));
+	CHECK(step(At(5, 0.0), At(6, 1000.0)) == doctest::Approx(10000.0));
+	CHECK(step(At(6, 0.0), At(7, 1002.0)) == doctest::Approx(10000.0));
+	CHECK(step(At(7, 0.0), At(8, 1004.0)) == doctest::Approx(10040.0));
+
+	// Into another frame, whose places are not the last one's.
+	CHECK_FALSE(step(At(8, 0.0), At(9, 5.0, 2)));
+	CHECK(step(At(9, 5.0, 2), At(10, 6.0, 2)) == doctest::Approx(10.0));
+}
+
+
+TEST_CASE("Sim proxies: what an entity and a camera are carried by, and how fast it goes")
+{
+	entt::registry scene;
+	const entt::entity ship = scene.create();
+	scene.emplace<Scene::SimProxyComponent>(ship, entt::entity{7}).velocity = glm::dvec3{3.0, 0.0, 0.0};
+	const auto under = [&](entt::entity parent)
+	{
+		const entt::entity entity = scene.create();
+		scene.emplace<Scene::ParentComponent>(entity, parent);
+		return entity;
+	};
+
+	// A part a game placed on the ship goes with the ship; a thing it placed in the frame goes nobody
+	// says how fast; and what the scene authored stands still.
+	const entt::entity port = under(ship);
+	scene.emplace<Scene::PlacementComponent>(port);
+	const Scene::Carried part = Scene::CarriedBy(scene, under(port));
+	CHECK(part.simEntity == entt::entity{7});
+	CHECK(part.velocity == glm::dvec3{3.0, 0.0, 0.0});
+	const entt::entity moon = scene.create();
+	scene.emplace<Scene::PlacementComponent>(moon);
+	CHECK_FALSE(Scene::CarriedBy(scene, under(moon)).velocity);
+	const Scene::Carried post = Scene::CarriedBy(scene, scene.create());
+	CHECK(post.simEntity == entt::entity{entt::null});
+	CHECK(post.velocity == glm::dvec3{0.0});
+
+	// A camera as authored, following the ship by a rig of the engine's, posed by nothing named, and in
+	// a sequence.
+	CHECK_FALSE(Scene::CameraCarriedBy(scene, entt::null).velocity);
+	const entt::entity camera = scene.create();
+	scene.emplace<Scene::CameraComponent>(camera);
+	CHECK(Scene::CameraCarriedBy(scene, camera).velocity == glm::dvec3{0.0});
+	scene.emplace<Scene::WorldTransformComponent>(ship);
+	scene.emplace<Scene::PilotCameraComponent>(camera).target = ship;
+	Scene::UpdatePilotCameras(scene, 0.01);
+	CHECK(Scene::CameraCarriedBy(scene, camera).velocity == glm::dvec3{3.0, 0.0, 0.0});
+	CHECK(Scene::CameraCarriedBy(scene, camera).simEntity == entt::entity{7});
+	scene.remove<Scene::PilotCameraComponent>(camera);
+	scene.emplace<Scene::OrbitCameraComponent>(camera).target = ship;
+	scene.remove<Scene::CameraPoseComponent>(camera);
+	Scene::UpdateOrbitCameras(scene, 0.01);
+	CHECK(Scene::CameraCarriedBy(scene, camera).simEntity == entt::entity{7});
+	scene.emplace<Scene::SequencePlayerComponent>(camera).started = true;
+	CHECK_FALSE(Scene::CameraCarriedBy(scene, camera).velocity);
+	scene.remove<Scene::SequencePlayerComponent>(camera);
+	scene.get<Scene::CameraPoseComponent>(camera).carrier = entt::null;
+	CHECK_FALSE(Scene::CameraCarriedBy(scene, camera).velocity);
+}

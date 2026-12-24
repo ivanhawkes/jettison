@@ -146,6 +146,13 @@ A snapshot finds an entity by its index, through a table `Sim::Capture` makes, r
 search. A proxy whose entity
 is not in the snapshots stays where it was; the events that say why are presentation's to act on.
 
+The sync also works out each proxy's `velocity` once a step, for what is heard from it
+([audio](audio.md#doppler)): what the step moved the entity by in its frame, over the step's time, the same for a
+dynamic body, one on rails and one in a moving local frame. It has none until two snapshots show it in one frame. A step that changes it by more than 5 m/s,
+30 g at 60 steps a second, is taken for a jump, such as a teleport or a correction, and the velocity
+before it is kept for that step alone; a change that lasts is seen a step late.
+`Scene::CarriedBy` answers for any entity: the simulation entity it shows or is part of, and how fast that goes.
+
 A [prediction](simulation.md#prediction) corrected to its server's state moves its entity outside a
 step. `Scene::CorrectSimProxy(proxy, before, after)` keeps the proxy drawn where it was, in its
 runtime `correction` and `correctionTurn`, and the sync fades them over the frame's real seconds, a
@@ -193,7 +200,8 @@ The smoothing (`SmoothingFactor`) is exponential, so it lands in the same place 
 | `CameraTransition` | Easing from one rig's pose to another's, whose destination may move | Both camera components |
 
 A rig writes the camera's `CameraPoseComponent`; a camera with none is where its `CameraComponent`
-puts it. `UpdatePilotCameras` runs after `UpdateOrbitCameras`, so a pilot camera's pose wins. A
+puts it. The pose's `carrier` is the entity the camera goes with, which the engine's rigs set to their target and a
+game's own rig may set, for the listener ([audio](audio.md#doppler)). `UpdatePilotCameras` runs after `UpdateOrbitCameras`, so a pilot camera's pose wins. A
 pilot camera is runtime only: a game adds it, since what it follows is a proxy the game made.
 Switching between its views is a transition, never a swing, since every rig follows the
 target all the time; with no transition set it is a cut. A cinematic places the camera last, over what the rigs left, in its

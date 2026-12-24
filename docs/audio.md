@@ -41,13 +41,13 @@ flowchart TD
 ```
 
 A bus's volume is a linear gain, 1 being the sound as it was made, clamped to [0, 4] by
-`SetBusVolume`. A change eases in over 50 ms (`kBusVolumeEaseMilliseconds`, miniaudio's volume
-smoothing on each bus's sound group), so muting a bus or setting it back does not click; a source's
-own volume still steps. The ease runs as the bus mixes: a bus with nothing playing on it eases under
+`SetBusVolume`. A change eases in over 50 ms (`kVolumeEaseMilliseconds`, miniaudio's volume
+smoothing, on every sound as on every bus), so muting a bus or setting it back does not click. The ease runs as the bus mixes: a bus with nothing playing on it eases under
 the next sound to start, and one that has never mixed, as at start-up, takes the volume at once.
 `BusVolume` is the volume set, which the bus may still be easing to. The names `master`, `music`,
 `effects`, `ui` and `voice` (`BusName`, `BusFromName`) are the ones the settings and the console
-use. A source also has a volume of its own (`SetVolume`), under its bus's.
+use. A source also has a volume of its own (`SetVolume`), under its bus's, and a pitch (`SetPitch`, 1
+as it was made), which miniaudio takes down to a thousandth.
 
 ### Sources
 
@@ -100,8 +100,32 @@ then its gain is `minDistance / (minDistance + rolloff × (distance − minDista
 `maxDistance` out. The defaults are 100 m, 20 000 m and 1. A positioned sound should be mono:
 miniaudio places a stereo sound's two channels about the point.
 
-Doppler is off for every sound. Nothing reports velocities to presentation, and a shift worked out
-from positions alone would jump whenever the listener's origin does.
+### Doppler
+
+A positioned sound (`SetVelocity`) and the listener (`SetListener`) may each be given a velocity in the
+frame, in `double`. When both have one, the sound's pitch is multiplied by `c / (c − closing)`: `c` is 343 m/s
+and `closing` is how fast the two near one another along the line between them. It rests on their
+relative velocity alone, so two going together at a planet's 30 km/s hear no shift. The shift is an octave at
+most, up or down (`kMaxDopplerPitch`), which what closes at half the speed of sound reaches; past
+that the true shift runs away. `SetDoppler` scales the closing speed for one sound and `SetDopplerFactor` for all: 1 as
+it is in air, 0 for none.
+
+No velocity is ever worked out from the positions an `Update` is given, so the origin's jump, a teleport and a
+camera's cut change where a sound is heard from and nothing of its pitch; tests hold a jumping origin to the same
+samples as a still one. A cut to a listener going at another speed takes that speed's shift at once.
+The engine works the shift out itself and gives it to miniaudio as part of the pitch: miniaudio's own has no bound.
+
+Velocities come from presentation, and nothing of the simulation, its snapshots or its hashes changes
+for them:
+
+- **A sound's** is that of the [proxy](glossary.md#proxy) its entity is, or is under (`Scene::CarriedBy`): what the
+  last step moved the simulation entity by over the step's time (`SimProxyComponent::velocity`,
+  [proxies](scene.md#proxies-of-the-simulation)). An entity under no proxy stands still, and one a
+  game places (`PlacementComponent`) has none.
+- **The listener's** is that of what its camera's pose names as its `carrier` (`Scene::CameraCarriedBy`): the
+  vehicle an engine rig follows, or what a game's own rig says. A camera's swing about its target is not
+  heard. An authored camera with no rig stands still; a pose with no carrier, and a camera a sequence has,
+  have none, so nothing is shifted.
 
 ### Listener-relative placement
 

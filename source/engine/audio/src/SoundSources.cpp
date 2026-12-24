@@ -6,6 +6,8 @@
 #include <jettison/animation/Components.h>
 #include <jettison/scene/Components.h>
 
+#include "Follow.h"
+
 namespace Jettison::Audio
 {
 void SoundSources::Update(entt::registry &registry, AudioSystem &audio)
@@ -24,11 +26,16 @@ void SoundSources::Update(entt::registry &registry, AudioSystem &audio)
 		m_playing.erase(entity);
 	}
 
+	const auto follow = [&](entt::entity entity, SourceHandle source, const SoundComponent &component,
+	                        const WorldTransformComponent &world)
+	{
+		Follow(audio, source, world.matrix, Scene::CarriedBy(registry, entity));
+		audio.SetDoppler(source, component.bus == Bus::Voice ? 0.0f : component.doppler);
+	};
 	std::vector<entt::entity> ended;
 	for (const auto [entity, component, world] :
 	     registry.view<const SoundComponent, const WorldTransformComponent>().each())
 	{
-		const glm::dvec3 position(world.matrix[3]);
 		const auto found = m_playing.find(entity);
 		if (found != m_playing.end() && found->second.sound == component.sound &&
 		    found->second.bus == component.bus && found->second.falloff == component.falloff &&
@@ -36,15 +43,16 @@ void SoundSources::Update(entt::registry &registry, AudioSystem &audio)
 		{
 			if (!component.loop && !audio.IsPlaying(found->second.source))
 				ended.push_back(entity);
-			audio.SetPosition(found->second.source, position);
+			follow(entity, found->second.source, component, world);
 			audio.SetVolume(found->second.source, component.volume);
 			continue;
 		}
 		if (found != m_playing.end())
 			audio.Stop(found->second.source);
 		const SourceHandle source = audio.Play(
-		    component.sound, component.bus, position, component.loop, component.falloff,
-		    component.volume);
+		    component.sound, component.bus, glm::dvec3{world.matrix[3]}, component.loop,
+		    component.falloff, component.volume);
+		follow(entity, source, component, world);
 
 		// Kept when it would not play too (an empty handle), so a missing file is reported once and
 		// not tried again every frame.

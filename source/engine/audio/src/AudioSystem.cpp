@@ -35,10 +35,23 @@ constexpr Core::Category kAudio{"audio"};
 // is always decoded before the mix reaches it.
 constexpr std::size_t kMixChunkFrames = 1024;
 
-// How long a bus takes to reach a volume it is set to, by miniaudio's smoothing: long enough that a
-// step to silence does not click, short enough to be heard as at once.
-constexpr std::uint32_t kBusVolumeEaseMilliseconds = 50;
+// How long a bus or a sound takes to reach a volume it is set to, by miniaudio's smoothing: long enough
+// that a step to silence does not click, short enough to be heard as at once.
+constexpr std::uint32_t kVolumeEaseMilliseconds = 50;
 constexpr std::uint32_t kMillisecondsPerSecond = 1000;
+constexpr std::uint32_t kVolumeEaseFrames = kMixRate * kVolumeEaseMilliseconds / kMillisecondsPerSecond;
+
+// The pitches a sound may be set to: miniaudio's resampler interpolates between samples and filters
+// nothing, so further than this there is little of the sound left to hear.
+constexpr float kMinPitch = 0.125f;
+constexpr float kMaxPitch = 8.0f;
+
+// Metres a second, in air at 20 degrees.
+constexpr double kSpeedOfSound = 343.0;
+
+// The most Doppler shifts a pitch, up or down: an octave. What closes at half the speed of sound or
+// more is heard so, since past it the true shift runs away, and faster than sound has none.
+constexpr double kMaxDopplerPitch = 2.0;
 
 // The longest fade, in frames: miniaudio's fader holds its length as a 32-bit count and clamps
 // what it is given, so a longer one would fade on a schedule its stop time does not share (about
@@ -98,6 +111,21 @@ constexpr unsigned kMp3ReservedRate = 3;
 std::size_t BusIndex(Bus bus)
 {
 	return static_cast<std::size_t>(bus);
+}
+
+
+// The pitch a sound is heard at for how fast it closes on the listener, from its position and velocity
+// less the listener's: c / (c - closing), as a source moving through still air has it, which depends on
+// the two's relative motion alone, the frame's own being nobody's to hear.
+float DopplerPitch(const glm::dvec3 &position, const glm::dvec3 &velocity, double factor)
+{
+	const double distance = glm::length(position);
+	const double closing = -glm::dot(velocity, position) / distance * factor;
+	if (!std::isfinite(closing))
+		return 1.0f;
+	const double slowest = kSpeedOfSound / kMaxDopplerPitch;
+	return static_cast<float>(
+	    std::max(kSpeedOfSound / std::max(kSpeedOfSound - closing, slowest), 1.0 / kMaxDopplerPitch));
 }
 
 // A sound file open, read a range at a time through its read-ahead as the checks and miniaudio's
@@ -580,9 +608,13 @@ struct Source
 	// What a playlist's piece or a fed sound plays from, released after the sound that reads it.
 	Stream pStream;
 	Feed pFeed;
+
 	std::uint32_t generation{1};
 	bool positioned{false};
 	glm::dvec3 position{0.0};
+	std::optional<glm::dvec3> velocity;
+	float pitch{1.0f};
+	float doppler{1.0f};
 };
 
 class AudioState
@@ -632,6 +664,7 @@ class AudioState
 		engine.sampleRate = kMixRate;
 		engine.listenerCount = 1;
 		engine.noDevice = device ? MA_FALSE : MA_TRUE;
+		engine.defaultVolumeSmoothTimeInPCMFrames = kVolumeEaseFrames;
 		const ma_backend null = ma_backend_null;
 		if (options.output == Output::Null)
 		{
@@ -662,8 +695,6 @@ class AudioState
 		{
 			ma_sound_group_config group = ma_sound_group_config_init_2(&m_engine);
 			group.pInitialAttachment = bus == Bus::Master ? nullptr : &m_buses[BusIndex(Bus::Master)];
-			group.volumeSmoothTimeInPCMFrames =
-			    m_sampleRate * kBusVolumeEaseMilliseconds / kMillisecondsPerSecond;
 			Check(ma_sound_group_init_ex(&m_engine, &group, &m_buses[BusIndex(bus)]), "a bus");
 			++m_busesMade;
 		}
@@ -932,8 +963,7 @@ class AudioState
 	{
 		ma_sound_set_looping(pSound.get(), loop ? MA_TRUE : MA_FALSE);
 
-		// Nothing reports velocities, and a Doppler shift from positions alone would follow the
-		// floating origin's jumps.
+		// Doppler's shift is worked out here, in double and bounded, and is part of the pitch (Place).
 		ma_sound_set_doppler_factor(pSound.get(), 0.0f);
 
 		std::uint32_t index = 0;
@@ -948,9 +978,11 @@ class AudioState
 			m_sources.emplace_back();
 		}
 		Source &source = m_sources[index];
+		const std::uint32_t generation = source.generation;
+		source = Source{};
+		source.generation = generation;
 		source.pSound = std::move(pSound);
 		source.pStream = std::move(pStream);
-		source.positioned = false;
 		++m_counters.started[BusIndex(bus)];
 		return {index, source.generation};
 	}
@@ -989,8 +1021,15 @@ class AudioState
 	// world up, a plain vector, as it mixes.
 	void Place(Source &source)
 	{
-		const glm::vec3 relative(m_listenerInverse * (source.position - m_listenerPosition));
+		const glm::dvec3 from = source.position - m_listenerPosition;
+		const glm::vec3 relative(m_listenerInverse * from);
 		ma_sound_set_position(source.pSound.get(), relative.x, relative.y, relative.z);
+		float pitch = source.pitch;
+		if (source.velocity && m_listenerVelocity)
+			pitch *= DopplerPitch(
+			    from, *source.velocity - *m_listenerVelocity,
+			    static_cast<double>(source.doppler) * static_cast<double>(m_dopplerFactor));
+		ma_sound_set_pitch(source.pSound.get(), pitch);
 	}
 
 
@@ -1041,6 +1080,9 @@ class AudioState
 	ma_uint64 m_crossfadeFrames{0};
 	glm::dvec3 m_listenerPosition{0.0};
 	glm::dquat m_listenerInverse{1.0, 0.0, 0.0, 0.0};
+	std::optional<glm::dvec3> m_listenerVelocity;
+	float m_dopplerFactor{1.0f};
+
 	AudioCounters m_counters;
 
 	// miniaudio logs from its own threads too.
@@ -1192,6 +1234,37 @@ void AudioSystem::SetVolume(SourceHandle source, float volume)
 }
 
 
+void AudioSystem::SetPitch(SourceHandle source, float pitch)
+{
+	Detail::Source *pSource = m_pState->Find(source);
+	if (pSource == nullptr || std::isnan(pitch))
+		return;
+	pSource->pitch = std::clamp(pitch, kMinPitch, kMaxPitch);
+	if (!pSource->positioned)
+		ma_sound_set_pitch(pSource->pSound.get(), pSource->pitch);
+}
+
+
+void AudioSystem::SetVelocity(SourceHandle source, const std::optional<glm::dvec3> &velocity)
+{
+	if (Detail::Source *pSource = m_pState->Find(source))
+		pSource->velocity = velocity;
+}
+
+
+void AudioSystem::SetDoppler(SourceHandle source, float factor)
+{
+	if (Detail::Source *pSource = m_pState->Find(source))
+		pSource->doppler = std::max(factor, 0.0f);
+}
+
+
+void AudioSystem::SetDopplerFactor(float factor)
+{
+	m_pState->m_dopplerFactor = std::max(factor, 0.0f);
+}
+
+
 bool AudioSystem::IsPlaying(SourceHandle source) const
 {
 	return m_pState->Find(source) != nullptr;
@@ -1227,10 +1300,13 @@ std::size_t AudioSystem::Playing() const
 }
 
 
-void AudioSystem::SetListener(const glm::dvec3 &position, const glm::dquat &orientation)
+void AudioSystem::SetListener(
+    const glm::dvec3 &position, const glm::dquat &orientation,
+    const std::optional<glm::dvec3> &velocity)
 {
 	m_pState->m_listenerPosition = position;
 	m_pState->m_listenerInverse = glm::inverse(orientation);
+	m_pState->m_listenerVelocity = velocity;
 }
 
 

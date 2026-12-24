@@ -103,6 +103,14 @@ struct SimProxyComponent
 	// back to its server's state is drawn sliding there rather than jumping.
 	glm::dvec3 correction{0.0};
 	glm::dquat correctionTurn{1.0, 0.0, 0.0, 0.0};
+
+	// Runtime, not written to the scene file: how fast the simulation entity moves in its frame, in
+	// metres a second, for what is heard from it (CarriedBy); none until two snapshots show it in one
+	// frame. Worked out by the sync phase once a step, the last of them the step it is of, and whether
+	// that step was held to be a jump, whose speed is nobody's.
+	std::optional<glm::dvec3> velocity;
+	std::optional<std::uint64_t> velocityStep;
+	bool jumped{false};
 };
 
 // Relative to the parent, or to the frame's origin for an entity without one. The
@@ -165,6 +173,10 @@ struct CameraPoseComponent
 
 	// The vertical field of view, when the rig sets one; 0 for CameraComponent's.
 	float verticalFovDegrees{0.0f};
+
+	// The presentation entity the camera goes with, what it follows or sits in, when the rig says: the
+	// listener moves as that does and hears through its body (CameraCarriedBy). Null for none said.
+	entt::entity carrier{entt::null};
 };
 
 enum class LightType

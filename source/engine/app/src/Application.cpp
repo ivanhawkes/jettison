@@ -906,7 +906,8 @@ void Application::RegisterFrameSystems()
 	    {"audio.update",
 	     TickPhase::Presentation,
 	     Access::Of<
-	         WorldTransformComponent, Scene::CameraPoseComponent, Scene::SequencePlayerComponent>()
+	         WorldTransformComponent, Scene::CameraPoseComponent, Scene::SequencePlayerComponent,
+	         Scene::SimProxyComponent, ParentComponent, Scene::PlacementComponent>()
 	         .Writing<Audio::SoundComponent>(),
 	     {"camera.sequence", "scene.update"},
 	     [this](entt::registry &registry, double deltaTime) { UpdateAudio(registry, deltaTime); }});
@@ -1549,7 +1550,9 @@ void Application::UpdateAudio(entt::registry &registry, double deltaTime)
 	if (!m_pAudio)
 		return;
 	const Render::CameraView view = Render::ActiveCameraView(registry);
-	m_pAudio->SetListener(view.position, view.orientation);
+	m_pAudio->SetListener(
+	    view.position, view.orientation,
+	    Scene::CameraCarriedBy(registry, Scene::ActiveCamera(registry)).velocity);
 
 	// The clips' events this frame, each heard from its player: a berth's clamps closing on a vehicle
 	// and letting it go, wherever the vehicle is from.
@@ -3243,6 +3246,12 @@ Input::InputSystem &Application::Input()
 Video::Films *Application::Films()
 {
 	return m_pFilms.get();
+}
+
+
+Audio::AudioSystem *Application::Audio()
+{
+	return m_pAudio.get();
 }
 
 

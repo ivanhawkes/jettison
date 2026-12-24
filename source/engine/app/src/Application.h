@@ -407,6 +407,8 @@ class Application final : private Shell
 
 	Video::Films *Films() override;
 
+	Audio::AudioSystem *Audio() override;
+
 	void SetGameContext(std::string_view context) override;
 
 	Sim::Controller Player() const override;

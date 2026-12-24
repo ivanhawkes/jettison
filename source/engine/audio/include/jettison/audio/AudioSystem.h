@@ -193,8 +193,24 @@ class AudioSystem
 
 	void SetPosition(SourceHandle source, const glm::dvec3 &position);
 
-	// Linear gain on the sound itself, under its bus's; from 0.
+	// Linear gain on the sound itself, under its bus's; from 0. Eased as a bus's is, so a change does
+	// not click.
 	void SetVolume(SourceHandle source, float volume);
+
+	// How fast it plays, and so its pitch: 1 as it was made, 2 an octave up; held to an eighth to
+	// eight. Doppler's shift is over it. A positioned sound's is heard from the next Update.
+	void SetPitch(SourceHandle source, float pitch);
+
+	// How fast a positioned sound moves in the frame, in metres a second, for Doppler: its pitch is
+	// shifted by how fast it and the listener close on one another along the line between them, by an
+	// octave at most. None, as it starts, and there is no shift; nor is there without the listener's
+	// (SetListener). Never worked out from the positions, so none of their jumps is heard as speed.
+	void SetVelocity(SourceHandle source, const std::optional<glm::dvec3> &velocity);
+
+	// What the closing speed is scaled by, for one sound or for all: 1 as it is in air, 0 for no shift.
+	void SetDoppler(SourceHandle source, float factor);
+
+	void SetDopplerFactor(float factor);
 
 	bool IsPlaying(SourceHandle source) const;
 
@@ -213,8 +229,11 @@ class AudioSystem
 
 	// Where the player hears from: the camera, as a rotation from the listener's frame (looking
 	// down -Z with +Y up, as a camera does) to the system frame. Heard from the next Update, or Play,
-	// which places the sources relative to it.
-	void SetListener(const glm::dvec3 &position, const glm::dquat &orientation);
+	// which places the sources relative to it. Its velocity in the frame, in metres a second, is for
+	// Doppler (SetVelocity); none, and no sound is shifted.
+	void SetListener(
+	    const glm::dvec3 &position, const glm::dquat &orientation,
+	    const std::optional<glm::dvec3> &velocity = std::nullopt);
 
 	// Once a frame, after the presentation phase has moved the sources and the listener: places the
 	// positioned sources relative to the listener, lets go of the ones that ended or faded out, and
