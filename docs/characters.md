@@ -831,7 +831,7 @@ What Unreal does for each, and what ours lacks beside it, is in
 - **Eyes** are `mesh`'s `eye` variant, built to MetaHuman's eyeball (J58b): the iris read through the cornea by parallax, its limbal ring, the sclera's skin and the wet specular; the eye occlusion and the tear line over it are glTF `BLEND` materials, drawn blended ([eyes](rendering.md#eyes)).
 - **Hair** is alpha-tested cards; strands stay out. These are the engine's first alpha-tested materials:
   - an alpha-tested variant of the prepass, the opaque pass and the cascades;
-  - alpha to coverage under MSAA until [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md) replaces MSAA, then a dither that temporal AA resolves;
+  - alpha to coverage under MSAA until [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md) replaces MSAA, then a dither that temporal AA resolves;
   - for ray queries, hair's geometry is flagged non-opaque, and the query loop tests each candidate's alpha and confirms or skips it. No any-hit shader is needed with ray queries.
 - **Off the meshlet path.** Hair and every other skinned draw stay on the indexed path, as [J40](kanban/03-done/geometry-and-ray-tracing/p2-ft-j40-gpu-culling-and-mesh-shader-drawing.md) has it.
 
@@ -1215,7 +1215,7 @@ Done on 2026-12-03 ([history](kanban/03-done/characters/p2-ft-j59a-alpha-tested-
 
 #### J59d. The dither
 
-- **Delivers.** The dither to replace alpha to coverage, built with [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md).
+- **Delivers.** The dither to replace alpha to coverage, built with [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md).
 - **Exit criterion.** The hair cards' reference views under temporal AA, their edges stable in motion.
 
 ### J60. Two-bone IK and look-at
@@ -1449,7 +1449,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 | [J40](kanban/03-done/geometry-and-ray-tracing/p2-ft-j40-gpu-culling-and-mesh-shader-drawing.md) | Skinned, morphed and hair draws stay on the indexed path |
 | [J42](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) | Now needs J51: it refits from the deform pass, and builds no compute skinning of its own |
 | [J44](kanban/03-done/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md) | Hair's non-opaque geometry is the shadow rays' first candidate test |
-| [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md) | Hair's alpha to coverage gives way to a dither temporal AA resolves |
+| [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md) | Hair's alpha to coverage gives way to a dither temporal AA resolves |
 | [J21](kanban/03-done/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md) | Lip sync's play position from audio came with J52c |
 | [J74](kanban/00-epics/rendering/p6-ep-j74-the-principled-bsdf.md) | Its normal mapping is what wrinkle maps (J52b) and skin (J58) stand on; skin is the principled BSDF's subsurface on faces |
 | [J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md) | A sequence's tag tracks and keyed weights drive faces (J52d) |

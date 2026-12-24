@@ -45,7 +45,7 @@ devices before it was used ([what was checked](#facts-checked)).
 | Ray tracing (scope said Out) | In: ray queries on plain KHR acceleration structures, which lavapipe runs; Mega Geometry an accelerated path on NVIDIA |
 | Windows | Near the end of this development phase ([decisions](decisions.md#build-and-platform)); designed for Linux until then, every dependency chosen portable |
 | What justifies the work | Manifest content: ship and station kits, many instances, dense asteroid meshes (no terrain system) |
-| Anti-aliasing against a visibility buffer | Temporal AA, replacing MSAA in [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md) (decided 2026-11-25); the visibility buffer follows in J50 |
+| Anti-aliasing against a visibility buffer | Temporal AA, replacing MSAA in [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md) (decided 2026-11-25); the visibility buffer follows in J50 |
 | Ray-traced effects | Sun shadows, local light shadows, ambient occlusion; reflections added at the art team's request |
 | Reflections | Sharp first, with no denoiser; glossy with a denoiser a later stage |
 | Devices without ray queries or mesh shaders | Keep today's paths as their fallback, kept under test |
@@ -171,7 +171,7 @@ NVIDIA's own driver is not checked: no source, and no device older than the 5060
 | `nvpro_core2` | Apache-2.0 | The samples' framework; not a dependency |
 | NVIDIA RTX SDKs: NRD, RTXDI, RTXGI, RTXMG, Streamline | NVIDIA RTX SDKs licence | **Refused**: its section 4e forbids use that would put the SDK under an open-source licence. NRD is also HLSL only |
 | AMD FidelityFX SDK v2 | binary redistribution only | Refused: closed, Windows builds, no ray-tracing effects |
-| AMD FidelityFX SDK v1.1.4 | MIT | Shadow and reflection denoisers, SSSR and CACAO, with the GLSL its Vulkan backend compiles; the last v1 release. The denoisers are [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md)'s first candidate, as shader sources |
+| AMD FidelityFX SDK v1.1.4 | MIT | Shadow and reflection denoisers, SSSR and CACAO, with the GLSL its Vulkan backend compiles; the last v1 release. The denoisers are [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md)'s first candidate, as shader sources |
 | AMD Capsaicin, HIP RT, DGF SDK | MIT or unclear | Not usable: DirectX 12 only, not Vulkan, and future hardware |
 
 NVIDIA's and FidelityFX 2's denoisers are refused for their licences. FidelityFX v1.1.4's are not:
@@ -571,7 +571,7 @@ flowchart TD
 
 ### Later, and conditional
 
-- **Temporal foundation** ([J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md)): motion vectors, a frame history and a temporal
+- **Temporal foundation** ([J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md)): motion vectors, a frame history and a temporal
   denoiser ([FidelityFX v1.1.4's](#libraries-samples-and-sdks) first), then glossy reflections and soft shadows on it. Temporal AA stands on the
   same history and replaces MSAA (decided 2026-11-25), so the engine keeps one anti-aliasing path.
 - **Visibility buffer and software raster** ([J50](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j50-visibility-buffer-and-software-raster.md)), which temporal AA makes

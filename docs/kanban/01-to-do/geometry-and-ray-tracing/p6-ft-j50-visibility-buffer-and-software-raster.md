@@ -8,7 +8,7 @@ params:
     due: null
     dependencies:
         - p6-ft-j41-occlusion-culling
-        - p6-ft-j49-temporal-foundation-glossy-reflections
+        - p6-ft-j49d-temporal-aa-the-default-msaa-gone
     references: null
 ---
 

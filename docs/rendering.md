@@ -646,7 +646,7 @@ with the opaque surfaces by alpha to coverage, its alpha sharpened to the cutoff
 over a pixel's width (`alpha_test.glsl`'s `MaskedCoverage`), so its edge is a cut-out the MSAA
 smooths, not a smear, and an alpha flat across the pixel covered whole where it reaches the cutoff
 and not at all where it does not, as glTF's test is inclusive (an opaque card's alpha of 1 at a
-cutoff of 1 is opaque, not the sharpened edge's middle); until [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md) replaces MSAA with temporal AA, which takes a dither
+cutoff of 1 is opaque, not the sharpened edge's middle); until [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md) replaces MSAA with temporal AA, which takes a dither
 in its place. Where `alphaTest`'s y is above 0, for hair, whose strands are thinner than a pixel, the
 coverage is the alpha times it, dithered across a step of 4x MSAA's (`SoftCoverageOf`). The depth prepass draws it by a program of its own, `depth_prepass_masked`, which
 computes its coverage, `precise`, which the opaque pass is then cut out by, and the
@@ -1187,7 +1187,7 @@ derivatives its quad takes are whole. The fade rides in the instance as the rang
 values it draws (`GpuInstance::fadeFrom` to `fadeIn`, [0, 1) whole), so instances of one batch fade
 apart, by meshlets and by the indexed path alike. The shadow pass has no
 fragment stage, so a fading draw's shadow is whole from its first frame. A temporal resolve
-([J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md)) will smooth the dither once it exists.
+([J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md)) will smooth the dither once it exists.
 
 The [reference frames](build-and-gates.md#reference-frames) are captured with `fade_in 0`, so they stay
 the same to the byte; the `fade-in` and `fade-in-indexed` views turn it back on, with the depth

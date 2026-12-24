@@ -47,7 +47,7 @@ a hit read as the program's descriptor says; an alpha-tested model near gives th
 
 **Left out:** local lights at a hit (below); clear coat and the other lobes of what is hit; glass, particles and lines,
 which are not in the structures; a sharper sky than the cube's; any filter of edges, which waits for
-[J49](../../01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md).
+[J49](../../00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md).
 
 **What Manifest sees:** `PathSettings::rayReflections`, `--ray-reflections` and `--no-ray-reflections`, the setting
 `render.rayReflections`, `FrameStats::rayReflections`, the material parameter `reflectionRoughness`,
