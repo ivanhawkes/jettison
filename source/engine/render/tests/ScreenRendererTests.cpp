@@ -605,6 +605,69 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "Ambient occlusion: by rays a wall is darker beside what stands on it, and nothing else traces")
+{
+	RendererOptions options;
+	options.ambientOcclusion = true;
+	options.paths.rayOcclusion = true;
+	const Test::LogCapture said{"render", Core::Severity::Info};
+	Stage stage{options};
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+	const auto box = [&](const glm::dvec3 &centre, double half)
+	{
+		const entt::entity entity = registry.create();
+		registry.emplace<Scene::MeshComponent>(entity).shape = Scene::Shape::Box;
+		registry.emplace<Scene::WorldTransformComponent>(entity).matrix =
+		    glm::scale(glm::translate(glm::dmat4{1.0}, centre), glm::dvec3{half});
+	};
+
+	// A wall facing the camera, its face at z = 0, and a block on it from x = 1 to 2.
+	box({0.0, 0.0, -6.0}, 6.0);
+	box({1.5, 0.0, 0.5}, 0.5);
+	stage.pRenderer->SetDebugView(DebugView::AmbientAccess);
+	const auto wall = [](const Pixels &shot, double across)
+	{
+		const double pixelsPerMetre = shot.pixels.height * 0.5 / kCameraDistance;
+		return shot
+		    .At(static_cast<std::uint32_t>(shot.pixels.width * 0.5 + across * pixelsPerMetre),
+		        shot.pixels.height / 2)
+		    .r;
+	};
+	stage.Settle();
+	const Pixels traced = stage.Shot();
+	const FrameStats stats = stage.pRenderer->GetFrameStats();
+	const int open = wall(traced, -3.0);
+	CHECK(open > 200);
+	CHECK(wall(traced, 0.6) < open - 8);
+	CHECK(wall(traced, 0.8) < wall(traced, 0.6));
+	if (!stats.rayOcclusion)
+	{
+		MESSAGE("a device that traces no rays: only the screen's occlusion was checked");
+		return;
+	}
+	CHECK(said.Contains("the ambient occlusion: by rays"));
+	CHECK(stats.rayInstances == 2);
+	CHECK_FALSE(stats.raySun);
+	CHECK_FALSE(stats.rayLights);
+
+	// A still camera's frame is the same whichever frame it is.
+	stage.Frame();
+	const Pixels later = stage.Shot();
+	CHECK(later.pixels.bytes == traced.pixels.bytes);
+
+	// Off, and with nothing else to trace, nothing is built.
+	stage.pRenderer->SetAmbientOcclusion(false);
+	const Pixels without = stage.Shot();
+	CHECK(wall(without, 0.8) == open);
+	CHECK_FALSE(stage.pRenderer->GetFrameStats().rayOcclusion);
+	CHECK(stage.pRenderer->GetFrameStats().rayInstances == 0);
+	CHECK(stage.warnings.Messages().empty());
+}
+
+
 TEST_CASE("Screens: a picture's colours are its matrix's, studio range stretched to full")
 {
 	// Each of a picture's 8-bit planes is sampled as its value / 255.

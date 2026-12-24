@@ -140,7 +140,8 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 8. **`particles`** (compute). Steps every live emitter's particles in place, then sorts each smoky
    emitter in view furthest first ([particles](rendering-effects.md#particles)).
 9. **`ambient-occlusion`**, **`ambient-occlusion-blur`** (graphics). How much ambient light reaches
-   each pixel, from the prepass's depth and normals.
+   each pixel, from the prepass's depth and normals, [by rays](rendering-effects.md#ambient-occlusion-by-rays)
+   where the frame traces them.
 10. **`opaque`** (graphics). Into a multisampled RGBA16F HDR target (up to 4x MSAA): the surfaces
     front to back, then the sky, then the bodies' air and rings, then the transparent draws back to
     front. As it ends, the colour resolves into a single-sampled HDR target, and the depth and
@@ -2041,15 +2042,16 @@ Where the device has ray queries and the [ray-tracing path](#the-device-and-its-
 program can trace rays against the scene: `rays.glsl`, included in it, binds the frame's
 [acceleration structures](glossary.md#acceleration-structure) as its descriptor set 2, or
 `ray_scene.glsl`, its first part, where only whether anything is hit matters. [The sun's
-shadows](#sun-shadows-by-rays) and [the local lights'](#local-shadows-by-rays) do, and the debug view and the ray
+shadows](#sun-shadows-by-rays), [the local lights'](#local-shadows-by-rays) and [ambient
+occlusion](rendering-effects.md#ambient-occlusion-by-rays) do, and the debug view and the ray
 check below. Nothing is built, held or bound in a
-frame that nothing traces in, as one with no sun and no light that casts, whose image is what it is on a device without the
-path (J42; `Render::RayScene`, `Render::AccelerationStructures`).
+frame that nothing traces in, as one with no sun, no light that casts and no ambient occlusion, whose image is what it is
+on a device without the path (J42; `Render::RayScene`, `Render::AccelerationStructures`).
 
 - **What is traced.** Every mesh draw whose bounds come within `kRayTracingRange` (2 km) of the camera,
   in view or not, each an instance in render space naming its draw's index. Transparent primitives are
   left out, and so are bodies, which are spheres to whatever traces, in a buffer of the set. Every geometry is
-  opaque, an alpha-tested one too. A ray passes through back faces as the raster culls them; a draw with a
+  opaque, an alpha-tested one too. A ray passes through back faces as the raster culls them, an ambient-occlusion ray excepted; a draw with a
   double-sided material is hit from both sides.
 - **The models' structures.** A draw at rest shares its model's bottom-level structure, a geometry a
   primitive, built from the model's [ray-tracing level](#the-cooked-model) the first time it is traced
@@ -2117,15 +2119,15 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   `bufferDeviceAddress`, `descriptorIndexing`, `samplerFilterMinmax`, the 64-bit atomics, mesh and task
   shaders with their limits, ray queries and acceleration structures, and
   `VK_NV_cluster_acceleration_structure` with the size of a cluster. `ChoosePaths` turns them into
-  four optional paths, each logged with why it is off: meshlets (`meshShader`, `taskShader`,
+  five optional paths, each logged with why it is off: meshlets (`meshShader`, `taskShader`,
   `multiDrawIndirect`, `drawIndirectCount`), ray tracing (`accelerationStructure`, `rayQuery`,
   `bufferDeviceAddress`), shadows by rays, [the sun's](#sun-shadows-by-rays) and [the local lights'](#local-shadows-by-rays) (the ray
-  tracing path) and Mega Geometry
+  tracing path), [ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) (the same) and Mega Geometry
   (the cluster extension, and the ray tracing path). The
-  player turns one off with `--no-meshlets`, `--no-ray-tracing`, `--no-ray-shadows` or `--no-mega-geometry`, or with
-  `false` in the settings `render.meshlets`, `render.rayTracing`, `render.rayShadows` or
-  `render.megaGeometry` (`RendererOptions`). Shadows by rays are off on a CPU device unless
-  `--ray-shadows` or a `true` turns them on. The table holds which stencil formats are attachments, and `ChoosePaths` gives
+  player turns one off with `--no-meshlets`, `--no-ray-tracing`, `--no-ray-shadows`, `--no-ray-occlusion` or `--no-mega-geometry`, or with
+  `false` in the settings `render.meshlets`, `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion` or
+  `render.megaGeometry` (`RendererOptions`). Shadows and ambient occlusion by rays are off on a CPU device unless
+  `--ray-shadows`, `--ray-occlusion` or a `true` turns them on. The table holds which stencil formats are attachments, and `ChoosePaths` gives
   the UI's stencil the first of `S8_UINT`, `D24_UNORM_S8_UINT` and `D32_SFLOAT_S8_UINT` the device
   has, or the one `--ui-stencil` forces, so the `clip-masks-d24` and `clip-masks-d32` reference views
   keep the fallbacks drawing. The paths' plan is in

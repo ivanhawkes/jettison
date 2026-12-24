@@ -20,6 +20,12 @@ struct PathSettings
 	// CPU device, whose rays are slow (docs/rendering.md, "Sun shadows").
 	std::optional<bool> rayShadows{};
 
+	// Ambient occlusion by rays in place of the screen's depth, where ambient occlusion is on
+	// (--ray-occlusion, --no-ray-occlusion, the setting render.rayOcclusion), on the ray-tracing path;
+	// without a word either way as rayShadows is (docs/rendering-effects.md, "Ambient occlusion by
+	// rays").
+	std::optional<bool> rayOcclusion{};
+
 	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), so a run draws a fallback the
 	// device would not choose; empty for the first the device has. Init fails for one it lacks.
 	std::string uiStencil{};

@@ -40,6 +40,7 @@ TEST_CASE("Device paths: a device with the features has meshlets and ray tracing
 	CHECK(paths.meshlets.enabled);
 	CHECK(paths.rayTracing.enabled);
 	CHECK(paths.rayShadows.enabled);
+	CHECK(paths.rayOcclusion.enabled);
 	CHECK_FALSE(paths.megaGeometry.enabled);
 	CHECK(paths.megaGeometry.why.find("clusterAccelerationStructure") != std::string::npos);
 }
@@ -99,6 +100,26 @@ TEST_CASE("Device paths: the sun's shadows are traced on the ray tracing path, o
 	CHECK_FALSE(slow.rayShadows.enabled);
 	CHECK(slow.rayShadows.why.find("a CPU") != std::string::npos);
 	CHECK(ChoosePaths(capabilities, {.rayShadows = true}).rayShadows.enabled);
+}
+
+
+TEST_CASE("Device paths: ambient occlusion is traced as the shadows are, by a switch of its own")
+{
+	DeviceCapabilities capabilities = Lavapipe();
+	const DevicePaths refused = ChoosePaths(capabilities, {.rayOcclusion = false});
+	CHECK(refused.rayShadows.enabled);
+	CHECK_FALSE(refused.rayOcclusion.enabled);
+	CHECK(refused.rayOcclusion.why.find("--no-ray-occlusion") != std::string::npos);
+	CHECK_FALSE(
+	    ChoosePaths(capabilities, {.rayTracing = false, .rayOcclusion = true}).rayOcclusion.enabled);
+
+	capabilities.cpu = true;
+	const DevicePaths slow = ChoosePaths(capabilities, {.rayShadows = true});
+	CHECK_FALSE(slow.rayOcclusion.enabled);
+	CHECK(slow.rayOcclusion.why.find("--ray-occlusion") != std::string::npos);
+	const DevicePaths asked = ChoosePaths(capabilities, {.rayOcclusion = true});
+	CHECK(asked.rayOcclusion.enabled);
+	CHECK_FALSE(asked.rayShadows.enabled);
 }
 
 

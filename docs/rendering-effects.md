@@ -300,13 +300,51 @@ give, without the copy.
 | Cut-off | No occlusion where 2 m spans under three pixels, or past 1 km (`kAoDistance`), fading over the last fifth |
 
 Transparent draws and particles are not occluded: the image is of the opaque surfaces. A
-[debug view](rendering.md#measuring-the-frame) shows it.
+[debug view](rendering.md#measuring-the-frame) shows it. Where the device traces rays,
+[rays](#ambient-occlusion-by-rays) take the samples' place in the same pass.
 
 Ambient occlusion is on by default, except on a CPU device such as [lavapipe](glossary.md#lavapipe),
 where the prepass it needs costs too much
 ([decided](decisions.md#transparency-particles-and-post-processing)). `--ambient-occlusion` and
 `--no-ambient-occlusion` override the default, and the dev tools switch it live
 (`IRenderer::SetAmbientOcclusion`).
+
+#### Ambient occlusion by rays
+
+Four short rays a pixel, from the prepass's depth and normal at sample zero, through the same blur to the
+same image (J46). `ssao.frag` is built a second time with `RAY_QUERY`, as `ssao_rays`.
+
+- **The path** is `DevicePaths::rayOcclusion`, on the ray-tracing path: `--ray-occlusion` and
+  `--no-ray-occlusion`, or the setting `render.rayOcclusion`, and off on a CPU device unless asked, as
+  [the sun's shadows by rays](rendering.md#sun-shadows-by-rays) are. It says how ambient occlusion is found,
+  not whether: that stays `--ambient-occlusion`'s. The log says which a frame has as that changes, and why;
+  `FrameStats::rayOcclusion`, the Renderer panel and the benchmark's report say it too.
+- **Its look is the samples'.** The rays are as long as the samples reach, 2 m, with the same cut-offs. What
+  one hits counts by `(1 - d²/r²)⁵`, times `kAoRayStrength`, fitted so that a floor before a wall is as
+  dark as the samples make it, over the directions it may be seen from (a render suite test holds it).
+- **Where it differs.** What is off the screen or behind something occludes. Nothing in front of a surface and
+  far from it does, so there are no haloes, and no black patches where a surface turns away from the camera.
+  Contacts and narrow gaps are darker, and thin things occlude by what they are. A flat face whose vertices'
+  normals are bent is no darker for it. Far corners, which the samples lose, keep a thin line.
+- **The rays' directions** are one set of 64, spread as a cosine is over the hemisphere, that a 4 × 4 of
+  pixels shares out, so the blur over the same 4 × 4 adds up each once. A pixel's own four are about a
+  quarter turn apart. They are the same every frame, so a still camera's image is still. Close by a point of
+  contact the 64 show as faint spokes.
+- **Where a ray starts.** Off the triangle's plane, found from the neighbouring pixels' depth, by how far the
+  triangles traced may stray from those drawn (as [a shadow ray](rendering.md#sun-shadows-by-rays) does) and
+  a pixel's breadth, by the draw the prepass's object ID names. A direction that would go into that
+  plane is mirrored out of it. A ray is stopped by either side of a triangle, so one that starts inside
+  a neighbour, where the two touch, is dark and does not leak.
+- **What occludes** is [what is traced](rendering.md#ray-tracing), figures as they are posed, but not bodies: a
+  planet's surface is not a corner at 2 m. An instance the geometry budget leaves out is occluded and
+  occludes nothing.
+- **A frame with an alpha-tested model within the ray-tracing range** has the samples, until
+  [J59c](characters.md#j59c-alpha-tested-geometry-for-ray-queries): rays would hit hair's cards whole.
+- **What it adds.** The [structures](rendering.md#ray-tracing) are built and held in every frame with ambient
+  occlusion on, those with no sun and no light that casts too, which built none before.
+
+The reference views `post-rays`, `kit-occlusion`, `traced-occlusion` and `eye-occlusion`, each of these
+three with its `-rays`, are of both kinds.
 
 ### Bloom
 
@@ -673,6 +711,8 @@ canopy in each outline style's shape), which the `canopy` frame holds.
   volume is not bent again on its way out, and its thickness is the material's in metres, which a
   transform that scales the model does not scale; a local light lets through from where the surface
   is, not from where the light leaves the volume: [refraction](#refraction).
+- Ambient occlusion by rays is not measured, nor whether four rays are the right count
+  ([J46](kanban/03-done/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md#as-built)).
 - No pick from the object IDs; the UI is not under a mask; ambient occlusion has no cheaper
   half-size mode: [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md).
 - Depth of field's near field is found by probes, so a thin near surface between them does not

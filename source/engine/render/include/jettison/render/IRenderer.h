@@ -128,7 +128,7 @@ struct RendererOptions
 	// Ambient occlusion, and bloom's strength (0 for none), until the dev tools change them. Without a
 	// word either way, ambient occlusion is on, except on a CPU device: with the depth prepass it then
 	// ran, which now runs every frame, it cost lavapipe 11 ms of a 50 ms budget in the dressed orbit
-	// scene (phase 10c).
+	// scene (phase 10c). Whether it is by rays is PathSettings::rayOcclusion's.
 	std::optional<bool> ambientOcclusion;
 	float bloom{0.04f};
 

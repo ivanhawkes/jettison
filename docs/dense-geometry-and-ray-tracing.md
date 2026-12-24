@@ -77,7 +77,7 @@ devices before it was used ([what was checked](#facts-checked)).
 | Shading | Clustered forward, one pipeline and descriptor set per material, MSAA up to 4x | Unchanged; ray queries added inside `lighting.glsl` behind a variant |
 | Depth prepass | Every frame, the opaque pass drawn where it laid the depth ([decided](decisions.md#rendering)) | Unchanged, so rays are not traced for hidden fragments |
 | Shadows | The sun's by [rays](rendering.md#sun-shadows-by-rays) where the device has ray queries, its four 2048² cascades and a close map otherwise (J44); a point or spot light's that asks for them [by rays](rendering.md#local-shadows-by-rays) alone (J45) | As built |
-| Ambient occlusion | The `ambient-occlusion` pass from the prepass's depth and normals, then a blur | The same pass, inputs and blur, sampling the scene with rays ([J46](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)) |
+| Ambient occlusion | The `ambient-occlusion` pass from the prepass's depth and normals, then a blur | The same pass, inputs and blur, sampling the scene with rays ([J46](kanban/03-done/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)) |
 | Reflections | The environment cube; screen-space reflections out by decision | Ray-traced sharp reflections below a roughness cut-off ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)); screen-space reflections stay out |
 | Assets | `jettison_pack` packs files as they are; textures made by import scripts (`scripts/import-planet-textures.sh`, `ktx create`) | `jettison_cook` cooks models and textures before packing |
 | Device | Vulkan 1.3, dynamic rendering and synchronization2 required; no optional features | Vulkan 1.4; one table of optional capabilities, each logged and overridable ([J36](kanban/03-done/geometry-and-ray-tracing/p2-ft-j36-vulkan-1-4-and-the-devices-features.md)) |
@@ -552,8 +552,8 @@ flowchart TD
 - **Local shadows** ([J45](kanban/03-done/geometry-and-ray-tracing/p6-ft-j45-ray-traced-local-shadows.md)): a light's `castsShadows` opts it in, and at most
   `kShadowedLightsPerPixel`, four, of a pixel's lights trace a ray, the nearest first, so the cost is
   bounded whatever a scene asks; the rest light it unshadowed ([as built](rendering.md#local-shadows-by-rays)).
-- **Ambient occlusion** ([J46](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)): a few short rays a pixel, from the prepass's depth
-  and normals, in the existing pass, through its existing blur.
+- **Ambient occlusion** ([J46](kanban/03-done/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)): four short rays a pixel, from the prepass's depth
+  and normals, in the existing pass, through its existing blur ([as built](rendering-effects.md#ambient-occlusion-by-rays)).
 - **Sharp reflections** ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)): one ray a pixel below a roughness cut-off. The hit
   is shaded from a bindless material table and the hit's vertices fetched by buffer address: the
   sun with a shadow ray, the environment and emission. Local lights at a hit are left out, because
@@ -749,6 +749,10 @@ commands.
   asks every light to cast.
 
 ### J46. Ray-traced ambient occlusion
+
+Built 2026-12-24 ([the card](kanban/03-done/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)), [ambient
+occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) as built; the pass's time on the 5060 Ti and 5070 Ti is still to
+be measured, by the card's commands.
 
 - **Delivers.** Rays in the `ambient-occlusion` pass, the same blur and output; `view occlusion`
   shows it.

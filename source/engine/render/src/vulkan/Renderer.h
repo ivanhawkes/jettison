@@ -645,13 +645,18 @@ class Renderer : private GradeTables
 	// buffer.
 	void WriteInstances(FrameData &frame, const std::vector<SceneDrawCommand> &draws);
 
+	// How far what rays hit of a draw may stray from what the view draws of it, in metres, by its level
+	// or, outgoing, by the one it is changing from (RayScene::Stray).
+	float DrawStray(const SceneDrawCommand &draw, std::uint32_t drawIndex, bool outgoing) const;
+
 	// The skinned draws' joint matrices into the slot's skin palette, each one's share of the deform
 	// pass (m_deformRanges), and room for their deformed vertices.
 	void WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand> &draws);
 
 	// The acceleration structures the frame's rays are traced against, once its draws and their
 	// deforms are planned; none, and any there are given up, where nothing traces.
-	void WriteRays(const FrameData &frame, const std::vector<SceneDrawCommand> &draws);
+	void WriteRays(
+	    const FrameData &frame, const std::vector<SceneDrawCommand> &draws, float pixelAngle);
 
 	// Each model's skinned draws that gave way to the geometry budget this frame (PlanDeforms), into
 	// the frame's stats, logged where they differ from the last frame's.
@@ -693,9 +698,10 @@ class Renderer : private GradeTables
 	void FitShadows(const entt::registry &sceneRegistry, const CameraView &camera);
 
 	// Whether shadows are traced this frame (m_frameRayShadows), the sun's and then by no cascade, and
-	// the local lights' that cast, once its draws' materials are resolved; and whether anything is
-	// (m_frameRays). What each are by is logged as it changes.
-	void ChooseShadows(const std::vector<SceneDrawCommand> &draws);
+	// the local lights' that cast, once its draws' materials are resolved; whether ambient occlusion is
+	// (m_frameRayOcclusion); and whether anything is (m_frameRays). What each is by is logged as it
+	// changes.
+	void ChooseRays(const std::vector<SceneDrawCommand> &draws);
 
 	// Each draw's named material, or null for the model's own, and the frame's parameters into the
 	// slot's material buffer.
@@ -799,6 +805,9 @@ class Renderer : private GradeTables
 		glm::vec4 second{0.0f};
 		bool load{false};
 		bool stencil{false};
+
+		// Its program traces: the rays' set is bound after its own.
+		bool rays{false};
 	};
 
 	void RecordFullscreen(
@@ -933,11 +942,15 @@ class Renderer : private GradeTables
 	VkShaderStageFlags m_drawStages{0};
 	bool m_meshlets{false};
 
-	// Shadows may be traced (DevicePaths::rayShadows).
+	// Shadows, and ambient occlusion, may be traced (DevicePaths::rayShadows, rayOcclusion).
 	bool m_rayShadows{false};
+	bool m_rayOcclusion{false};
 
 	// The post programs and the output: the frame set, a post set, and four vec4s of push constants.
 	Owned<VkPipelineLayout> m_postLayout;
+
+	// The same and the rays' set, for the post program that traces.
+	Owned<VkPipelineLayout> m_rayPostLayout;
 	Owned<VkPipelineLayout> m_lineLayout;
 	Owned<VkPipelineLayout> m_clusterLayout;
 
@@ -963,6 +976,9 @@ class Renderer : private GradeTables
 	PipelineRef m_outputPipeline;
 	PipelineRef m_ssaoPipeline;
 	PipelineRef m_ssaoBlurPipeline;
+
+	// Where ambient occlusion may be traced.
+	PipelineRef m_raySsaoPipeline;
 	PipelineRef m_bloomDownPipeline;
 	PipelineRef m_bloomUpPipeline;
 	PipelineRef m_outlineSeedPipeline;
@@ -1015,12 +1031,15 @@ class Renderer : private GradeTables
 	SunShadows m_frameCascades{};
 
 	// The way to the sun, zero for none; whether a local light near enough casts shadows; whether the
-	// frame's shadows are traced; and what the sun's and the lights' were by last, as it was logged.
+	// frame's shadows are traced, and its ambient occlusion; and what the sun's and the lights' shadows
+	// and the occlusion were by last, as it was logged.
 	glm::dvec3 m_frameTowardsSun{0.0};
 	bool m_frameLightsCast{false};
 	bool m_frameRayShadows{false};
+	bool m_frameRayOcclusion{false};
 	std::string m_sunShadowsBy;
 	std::string m_lightShadowsBy;
+	std::string m_occlusionBy;
 
 	// This frame's view, each draw's level of detail and the planets that hide what is behind them;
 	// the batches the view and each cascade draw, whose instances are runs of the frame's instance

@@ -32,6 +32,8 @@ const float kAoSpiralTurns = 7.0f;
 // occludes: it keeps a surface's own triangles from darkening it where the depth is quantised.
 const float kAoBias = 0.002f;
 const float kAoEpsilon = 0.01f;
+// The pixels of the 4 x 4 pattern the samples of one differ over.
+const int kAoPattern = 16;
 
 // The view-space position of a pixel's centre at a reversed, infinite depth.
 vec3 ViewPositionAt(vec2 pixel, float depth, vec2 viewport, vec2 projectionScale, float nearPlane)
@@ -56,14 +58,19 @@ vec3 AoSpiralSample(int index, float angle)
 	return vec3(cos(turn), sin(turn), along);
 }
 
-// The angle a pixel turns its spiral by: one of sixteen, in a 4 x 4 pattern every pixel of which
-// differs, so the blur over the same 4 x 4 takes the pattern out.
-float AoPixelAngle(int x, int y)
+// A pixel's place among the sixteen of a 4 x 4 pattern, every one of which differs, so the blur over the
+// same 4 x 4 takes the pattern out.
+int AoPixelOrder(int x, int y)
 {
 	int cell = (x & 3) * 4 + (y & 3);
 	// A permutation of the sixteen, so neighbours are far apart in angle.
-	int order = (cell * 7 + 3) & 15;
-	return float(order) * (kTwoPi / 16.0f);
+	return (cell * 7 + 3) & 15;
+}
+
+// The angle a pixel turns its spiral by.
+float AoPixelAngle(int x, int y)
+{
+	return float(AoPixelOrder(x, y)) * (kTwoPi / float(kAoPattern));
 }
 
 // What one sample Q adds to the obscurance of P, whose normal is n, within the radius.
@@ -83,6 +90,69 @@ float AmbientAccess(float sum, float samples, float radius, float intensity)
 	float r2 = radius * radius;
 	float r6 = r2 * r2 * r2;
 	return max(1.0f - sum * intensity * 5.0f / (r6 * samples), 0.0f);
+}
+
+// The same share by rays (docs/rendering-effects.md, "Ambient occlusion by rays"), on a device that
+// traces them: each of a few from the surface over the half of directions it faces, more of them the
+// squarer to it, as the ambient light counts.
+
+// The rays a pixel traces: a best guess until their time is measured.
+const int kAoRays = 4;
+// How many places round the 4 x 4 pattern each of a pixel's rays is from its last: with the spiral's
+// golden angles it turns them a quarter turn apart, where none would leave them all to one side.
+const int kAoRayStride = 3;
+
+// The i-th of count offsets in the unit disc: at the square root of its share of them, so they cover
+// the disc evenly, a golden angle apart (Vogel's spiral).
+const float kGoldenAngle = 2.39996323f;
+
+vec2 DiscSpiral(int index, int count)
+{
+	float along = sqrt((float(index) + 0.5f) / float(count));
+	float turn = float(index) * kGoldenAngle;
+	return vec2(cos(turn) * along, sin(turn) * along);
+}
+
+// The i-th of a pixel's rays, about a normal along z: one of a set the 4 x 4 pattern shares out, the same
+// every frame, so what the blur adds up over it is every ray of the set once. An even disc raised to
+// the hemisphere is as dense in each direction as its cosine (Malley's method).
+vec3 AoRayDirection(int ray, int x, int y)
+{
+	int place = (AoPixelOrder(x, y) + ray * kAoRayStride) % kAoPattern;
+	vec2 disc = DiscSpiral(ray * kAoPattern + place, kAoRays * kAoPattern);
+	return vec3(disc[0], disc[1], sqrt(max(1.0f - dot(disc, disc), 0.0f)));
+}
+
+// A direction given about z, about a unit normal in its place. It turns smoothly with the normal but
+// about -z, which in view space no surface that is seen has (Frisvad, 2012).
+vec3 AoAboutNormal(vec3 direction, vec3 normal)
+{
+	float a = 1.0f / max(1.0f + normal[2], 1e-4f);
+	float b = -normal[0] * normal[1] * a;
+	vec3 tangent = vec3(1.0f - normal[0] * normal[0] * a, b, -normal[0]);
+	vec3 bitangent = vec3(b, 1.0f - normal[1] * normal[1] * a, -normal[1]);
+	return tangent * direction[0] + bitangent * direction[1] + normal * direction[2];
+}
+
+// How much of a ray's light what it hits at a distance keeps out: all of it at the surface, falling off to
+// nothing at the radius.
+float AoRayObscurance(float distance, float radius)
+{
+	float falloff = max(1.0f - distance * distance / (radius * radius), 0.0f);
+	float squared = falloff * falloff;
+	return squared * squared * falloff;
+}
+
+// How much darker the rays' corners are drawn than they are: with the falloff's fifth power, what makes a
+// floor before a wall as dark as the screen's samples do, over the directions it may be seen from, to a
+// seventieth of the light at the root mean square. A third power is out by nearly three times that.
+const float kAoRayStrength = 1.55f;
+
+// The share of the ambient light that reaches the surface, from the sum of its rays' obscurance, at the
+// intensity AmbientAccess takes.
+float AmbientAccessByRays(float sum, float intensity)
+{
+	return max(1.0f - sum * intensity * kAoRayStrength / float(kAoRays), 0.0f);
 }
 
 // The share of the environment's specular light that reaches a surface with an ambient access, by
@@ -228,7 +298,6 @@ const float kDofSensorHeight = 0.024f;
 const float kDofMaxRadius = 16.0f;
 // The taps a half-size pixel gathers, on Vogel's spiral over its circle, a golden angle apart.
 const int kDofSamples = 32;
-const float kDofGoldenAngle = 2.39996323f;
 // The radii in pixels over which a pixel turns from the frame's own to the gathered blur: a circle
 // within a pixel is the pixel.
 const float kDofSharpRadius = 0.5f;
@@ -273,19 +342,10 @@ const float kDofNearRadius = 2.0f;
 // than mixing it over the frame's own pixel.
 const float kDofNearOpaque = 0.25f;
 
-// The i-th of count offsets in the unit disc: at the square root of its share of them, so they cover
-// the disc evenly, a golden angle apart.
-vec2 DofSpiral(int index, int count)
-{
-	float along = sqrt((float(index) + 0.5f) / float(count));
-	float turn = float(index) * kDofGoldenAngle;
-	return vec2(cos(turn) * along, sin(turn) * along);
-}
-
 // The i-th tap of the gather.
 vec2 DofDiscSample(int index)
 {
-	return DofSpiral(index, kDofSamples);
+	return DiscSpiral(index, kDofSamples);
 }
 
 // How much a tap counts towards the pixel it lies a distance from, in pixels: as far as its own

@@ -55,9 +55,6 @@ const uint kMissed = 1u;
 const uint kMisplaced = 2u;
 const uint kUndrawn = 3u;
 
-// The low bits of an object ID (Render::ObjectId): one more than the draw's index.
-const uint kDrawBits = 0xffffu;
-
 bool Exact(uint drawn)
 {
 	return drawn != 0u && (rayInstances[drawn - 1u].flags & kRayExact) != 0u;
@@ -91,7 +88,8 @@ void main()
 	vec3 view = ViewPointAtDepth(vec2(pixel) + check.sampleAt, vec2(viewport), scale, 1.0);
 	RayHit hit;
 	bool found = TraceNearest(
-	    vec3(0.0), transpose(mat3(frame.view)) * view, frame.clusterDepth.x, kFarthestRay, hit);
+	    vec3(0.0), transpose(mat3(frame.view)) * view, frame.clusterDepth.x, kFarthestRay,
+	    gl_RayFlagsCullBackFacingTrianglesEXT, hit);
 	atomicAdd(result.pixels, 1u);
 	uint traced = found ? hit.draw + 1u : 0u;
 	float depth = found ? hit.distance : kFarthestRay;

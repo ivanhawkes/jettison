@@ -1,24 +1,98 @@
-#version 450
+#version 460
 #extension GL_GOOGLE_include_directive : require
+#ifdef RAY_QUERY
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_ray_query : require
+#endif
 
 #include "frame.glsl"
 #include "post.glsl"
+#ifdef RAY_QUERY
+#include "vertex_streams.glsl"
+#include "rays.glsl"
+#endif
 
 // Ambient occlusion (docs/rendering-effects.md, "Ambient occlusion"): the share of the ambient light that
 // reaches each pixel's opaque surface, from the depth prepass's depth and normals at sample zero,
 // before the opaque pass shades. Scalable Ambient Obscurance's estimator (post.glsl) over a spiral of
 // samples a view-space radius across, turned a pixel's own way in a 4 x 4 pattern that the blur after
-// it takes out.
+// it takes out. Built with RAY_QUERY as ssao_rays, by a few rays as long as the radius in the samples'
+// place, spread over the same pattern.
 layout(set = 1, binding = 0) uniform sampler2DMS sceneDepth;
 layout(set = 1, binding = 1) uniform sampler2DMS sceneNormals;
+#ifdef RAY_QUERY
+layout(set = 1, binding = 2) uniform sampler2DMS sceneObjects;
+#endif
 
 // post.parameters, x: the radius in metres, y: the intensity, z: the view depth past which nothing
-// is occluded.
+// is occluded. post.more, xy, for the rays: where sample zero is in a pixel.
 #include "post_pass.glsl"
 
 layout(location = 0) in vec2 fragUv;
 layout(location = 0) out float outAccess;
 
+#ifdef RAY_QUERY
+// The least cosine between a pixel's normal and the plane its neighbours lie in for that plane to be its
+// triangle's: past it the neighbours are other surfaces, as about a thin strut.
+const float kLeastPlaneCosine = 0.5;
+
+// Where sample zero of a pixel is in view space, exactly, or off the frame's edge or over the sky,
+// straight past the pixel p is in, whose depth is given, so it is no neighbour in its plane.
+vec3 SampleAt(ivec2 pixel, float pastDepth)
+{
+	ivec2 size = ivec2(frame.clusterTile.zw);
+	bool inside = all(greaterThanEqual(pixel, ivec2(0))) && all(lessThan(pixel, size));
+	float depth = inside ? texelFetch(sceneDepth, pixel, 0).r : 0.0;
+	return ViewPointAtDepth(
+	    vec2(pixel) + post.more.xy, frame.clusterTile.zw,
+	    vec2(frame.projection[0][0], frame.projection[1][1]),
+	    ViewDepthOfReversed(max(depth, pastDepth), frame.clusterDepth.x));
+}
+
+// The way the surface runs from a pixel along one axis of the frame: to whichever neighbour lies
+// nearer the plane of its normal.
+vec3 AlongSurface(ivec2 pixel, ivec2 axis, vec3 p, vec3 n, float depth)
+{
+	// Twice as far off as the pixel is.
+	float pastDepth = 0.5 * depth;
+	vec3 after = normalize(SampleAt(pixel + axis, pastDepth) - p);
+	vec3 before = normalize(p - SampleAt(pixel - axis, pastDepth));
+	return abs(dot(after, n)) < abs(dot(before, n)) ? after : before;
+}
+
+// The sum of the obscurance along the pixel's rays, each to the nearest thing within the radius, from
+// either side of it: one that starts inside something, where two surfaces meet closer than it starts off
+// its own, is kept in by it.
+float RaysObscurance(ivec2 pixel, float depth, vec3 n, float radius)
+{
+	vec3 p = SampleAt(pixel, depth);
+
+	// The triangle's own plane, which the vertices' normals may lean from: a ray into it would hit the
+	// surface it leaves, so it is turned back up out of it.
+	vec3 face = cross(
+	    AlongSurface(pixel, ivec2(1, 0), p, n, depth), AlongSurface(pixel, ivec2(0, 1), p, n, depth));
+	face *= dot(face, n) < 0.0 ? -1.0 : 1.0;
+	face = dot(face, n) > kLeastPlaneCosine * length(face) ? normalize(face) : n;
+
+	// Off the surface by what the triangles traced may stray from those drawn. A draw past the IDs is
+	// not traced, and a pixel's breadth clears the rest.
+	uint drawn = uint(texelFetch(sceneObjects, pixel, 0).r) & kDrawBits;
+	vec2 lift = drawn == 0u ? vec2(0.0, frame.environment.y) : rayInstances[drawn - 1u].lift;
+	mat3 toRender = transpose(mat3(frame.view));
+	vec3 origin = toRender * (p + face * (lift.x + length(p) * lift.y));
+	float sum = 0.0;
+	for (int ray = 0; ray < kAoRays; ++ray)
+	{
+		vec3 direction = AoAboutNormal(AoRayDirection(ray, pixel.x, pixel.y), n);
+		direction -= 2.0 * min(dot(direction, face), 0.0) * face;
+		RayHit hit;
+		if (TraceNearest(origin, toRender * direction, 0.0, radius, gl_RayFlagsNoneEXT, hit))
+			sum += AoRayObscurance(hit.distance, radius);
+	}
+	return sum;
+}
+#else
 vec3 ViewAt(ivec2 pixel, float depth)
 {
 	return ViewPositionAt(
@@ -26,24 +100,10 @@ vec3 ViewAt(ivec2 pixel, float depth)
 	    vec2(frame.projection[0][0], frame.projection[1][1]), frame.clusterDepth.x);
 }
 
-void main()
+// The sum of the obscurance of the pixel's samples of the screen.
+float ScreenObscurance(ivec2 pixel, float depth, vec3 n, float radius, float screenRadius)
 {
-	ivec2 pixel = ivec2(gl_FragCoord.xy);
-	float depth = texelFetch(sceneDepth, pixel, 0).r;
-	outAccess = 1.0;
-	// The sky, at the far end of the reversed range.
-	if (depth <= 0.0)
-		return;
 	vec3 p = ViewAt(pixel, depth);
-	float radius = post.parameters.x;
-	float viewDepth = -p.z;
-	float screenRadius =
-	    ScreenRadius(radius, viewDepth, frame.clusterTile.w, frame.projection[1][1]);
-	// Under a few pixels across the samples would land on the pixel itself; and far off, a station's
-	// corners are not what the eye picks out.
-	if (screenRadius < 3.0 || viewDepth > post.parameters.z)
-		return;
-	vec3 n = normalize(texelFetch(sceneNormals, pixel, 0).xyz * 2.0 - 1.0);
 	float angle = AoPixelAngle(pixel.x, pixel.y);
 	ivec2 last = ivec2(frame.clusterTile.zw) - 1;
 	float sum = 0.0;
@@ -56,7 +116,35 @@ void main()
 			continue;
 		sum += ObscuranceSample(p, n, ViewAt(at, sampleDepth), radius);
 	}
-	float access = AmbientAccess(sum, float(kAoSamples), radius, post.parameters.y);
+	return sum;
+}
+#endif
+
+void main()
+{
+	ivec2 pixel = ivec2(gl_FragCoord.xy);
+	float depth = texelFetch(sceneDepth, pixel, 0).r;
+	outAccess = 1.0;
+	// The sky, at the far end of the reversed range.
+	if (depth <= 0.0)
+		return;
+	float radius = post.parameters.x;
+	float viewDepth = ViewDepthOfReversed(depth, frame.clusterDepth.x);
+	float screenRadius =
+	    ScreenRadius(radius, viewDepth, frame.clusterTile.w, frame.projection[1][1]);
+	// Under a few pixels across the samples would land on the pixel itself; and far off, a station's
+	// corners are not what the eye picks out.
+	if (screenRadius < 3.0 || viewDepth > post.parameters.z)
+		return;
+	vec3 n = normalize(texelFetch(sceneNormals, pixel, 0).xyz * 2.0 - 1.0);
+#ifdef RAY_QUERY
+	float access =
+	    AmbientAccessByRays(RaysObscurance(pixel, depth, n, radius), post.parameters.y);
+#else
+	float access = AmbientAccess(
+	    ScreenObscurance(pixel, depth, n, radius, screenRadius), float(kAoSamples), radius,
+	    post.parameters.y);
+#endif
 	// Faded out over the last fifth of its reach, so its end is not a line across the frame.
 	float fade = clamp((post.parameters.z - viewDepth) / (0.2 * post.parameters.z), 0.0, 1.0);
 	outAccess = mix(1.0, access, fade);

@@ -40,7 +40,9 @@ void main()
 
 	// The direction is a view depth of one long, so the distances are view depths.
 	RayHit hit;
-	if (!TraceNearest(vec3(0.0), direction, frame.clusterDepth.x, kFarthestRay, hit))
+	if (!TraceNearest(
+	        vec3(0.0), direction, frame.clusterDepth.x, kFarthestRay,
+	        gl_RayFlagsCullBackFacingTrianglesEXT, hit))
 	{
 		outColor = vec4(kMissColor, 1.0);
 		return;

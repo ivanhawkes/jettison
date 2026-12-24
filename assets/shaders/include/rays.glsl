@@ -23,7 +23,10 @@ struct RayInstance
 	// Where its structure's geometries start in rayGeometries.
 	uint firstGeometry;
 	uint flags;
-	uvec2 unused;
+	// How far off what the view draws of it a ray starts to clear what is traced of it: x in metres, y
+	// more for each metre it is from the camera. The most of any draw's where the structure has none of
+	// it. Set in a frame whose ambient occlusion is traced.
+	vec2 lift;
 };
 
 layout(std430, set = 2, binding = 1) readonly buffer RayInstances
@@ -47,6 +50,10 @@ layout(std430, set = 2, binding = 2) readonly buffer RayGeometries
 const uint kRayTraced = 1u;
 const uint kRayExact = 2u;
 
+// The low bits of an object ID, as the depth prepass writes it (Render::ObjectId): one more than the
+// draw's index, 0 for the sky and for a draw past the last that has one.
+const uint kDrawBits = 0xffffu;
+
 struct RayHit
 {
 	// In lengths of the ray's direction.
@@ -58,14 +65,14 @@ struct RayHit
 	mat4x3 toRender;
 };
 
-// The nearest surface along a ray in render space, back faces passed through but for a double-sided
-// draw's; false for none.
-bool TraceNearest(vec3 origin, vec3 direction, float least, float most, out RayHit hit)
+// The nearest surface along a ray in render space, false for none: as it is drawn, back faces passed
+// through but for a double-sided draw's, with gl_RayFlagsCullBackFacingTrianglesEXT, or from either side
+// with gl_RayFlagsNoneEXT.
+bool TraceNearest(vec3 origin, vec3 direction, float least, float most, uint faces, out RayHit hit)
 {
 	rayQueryEXT query;
 	rayQueryInitializeEXT(
-	    query, rayScene, gl_RayFlagsOpaqueEXT | gl_RayFlagsCullBackFacingTrianglesEXT, kEveryInstance,
-	    origin, least, direction, most);
+	    query, rayScene, gl_RayFlagsOpaqueEXT | faces, kEveryInstance, origin, least, direction, most);
 	while (rayQueryProceedEXT(query))
 	{
 	}

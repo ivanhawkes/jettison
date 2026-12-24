@@ -55,19 +55,6 @@ constexpr std::size_t kMostMeasured = 4096;
 constexpr std::uint32_t kTriangleVertices = 3;
 
 
-// Where a pixel's first sample is, of those a frame's targets have: the standard locations, which the
-// specification gives (its rasterisation chapter's table).
-glm::vec2 FirstSample(VkSampleCountFlagBits samples)
-{
-	switch (samples)
-	{
-		case VK_SAMPLE_COUNT_2_BIT: return {0.75f, 0.75f};
-		case VK_SAMPLE_COUNT_4_BIT: return {0.375f, 0.125f};
-		default: return {0.5f, 0.5f};
-	}
-}
-
-
 Owned<VkPipelineLayout> MakeLayout(
     const DeviceContext &context, std::span<const VkDescriptorSetLayout> sets,
     std::span<const VkPushConstantRange> ranges, const char *name)
@@ -87,6 +74,17 @@ Owned<VkPipelineLayout> MakeLayout(
 	return layout;
 }
 } // namespace
+
+
+glm::vec2 FirstSample(VkSampleCountFlagBits samples)
+{
+	switch (samples)
+	{
+		case VK_SAMPLE_COUNT_2_BIT: return {0.75f, 0.75f};
+		case VK_SAMPLE_COUNT_4_BIT: return {0.375f, 0.125f};
+		default: return {0.5f, 0.5f};
+	}
+}
 
 
 RayScene::RayScene(
@@ -333,8 +331,8 @@ std::uint32_t RayScene::PlanLevels(
 void RayScene::Write(
     std::uint32_t slotIndex, const std::vector<SceneDrawCommand> &draws,
     std::span<const std::uint32_t> lods, std::span<const std::uint32_t> drawnWhole,
-    std::span<const DeformRange> ranges, const Buffer &deformed, const glm::dvec3 &towardsSun,
-    bool lightsCast, std::uint64_t room)
+    std::span<const glm::vec2> lifts, std::span<const DeformRange> ranges, const Buffer &deformed,
+    const glm::dvec3 &towardsSun, bool lightsCast, std::uint64_t room)
 {
 	Slot &slot = m_slots.at(slotIndex);
 
@@ -414,7 +412,13 @@ void RayScene::Write(
 	};
 	const VkDeviceAddress deformedAddress = m_pDeviceContext->GetBufferAddress(deformed);
 	std::vector<TracedInstance> instances;
-	std::vector<GpuRayInstance> records(std::max<std::size_t>(draws.size(), 1));
+
+	// A pixel may name a draw that is not traced and show one that is: an outlined canopy's ID lies
+	// over what is behind it.
+	GpuRayInstance untraced;
+	for (const glm::vec2 &lift : lifts)
+		untraced.lift = glm::max(untraced.lift, lift);
+	std::vector<GpuRayInstance> records(std::max<std::size_t>(draws.size(), 1), untraced);
 	for (const RayCandidate &candidate : kept)
 	{
 		const SceneDrawCommand &draw = draws[candidate.draw];
@@ -441,6 +445,7 @@ void RayScene::Write(
 		record.deformed = instance.vertices;
 		record.firstGeometry = firstGeometry[instance.source];
 		record.flags = kRayTraced;
+		record.lift = lifts[candidate.draw];
 		if (surface.whole && drawnWhole[candidate.draw] == lod && candidate.draw < kMaxObjectIds)
 			record.flags |= kRayExact;
 	}

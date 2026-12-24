@@ -50,7 +50,7 @@ void main()
 	float reach = radius;
 	for (int index = 0; index < kDofNearProbes; ++index)
 	{
-		vec2 uv = fragUv + DofSpiral(index, kDofNearProbes) * kDofMaxRadius / viewport;
+		vec2 uv = fragUv + DiscSpiral(index, kDofNearProbes) * kDofMaxRadius / viewport;
 		float probeDepth = texture(sceneDepth, uv).r;
 		float probeRadius = DofRadius(probeDepth, nearPlane, lens);
 		if (DofSpreads(probeRadius, radius, probeDepth > depth))

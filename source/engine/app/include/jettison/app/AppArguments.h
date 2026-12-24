@@ -79,6 +79,11 @@ struct AppArguments
 	// (Render::PathSettings::rayShadows).
 	std::optional<bool> rayShadows;
 
+	// Ambient occlusion by rays (--ray-occlusion, --no-ray-occlusion), over the setting
+	// render.rayOcclusion; the renderer's choice for the device without either
+	// (Render::PathSettings::rayOcclusion).
+	std::optional<bool> rayOcclusion;
+
 	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), for a run that draws a fallback
 	// the device would not choose (Render::PathSettings::uiStencil); empty for the renderer's
 	// choice.

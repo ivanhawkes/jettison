@@ -949,6 +949,23 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   stay in [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md). [Rendering](rendering.md#local-shadows-by-rays)
 - **Skin takes one ray a local light** (2026-12-24, J45), where the sun takes up to three, so the bound on lights
   is a bound on rays; its shadows' edges are not coloured by it. [Rendering](rendering.md#local-shadows-by-rays)
+- **Ambient occlusion by rays has a path and a setting of its own, `rayOcclusion`** (2026-12-24, J46), on where
+  the ray-tracing path is and off on a CPU device. It costs a pass of its own, so a player gives it up without the
+  shadows. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
+- **Its rays are the samples' length and are fitted to the samples' darkness** (2026-12-24, J46), so a scene tuned
+  by one looks as it did by the other where both see the same things. The plain cosine-weighted answer, or a fall-off
+  by the third power, is lighter or out by nearly three times as much. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
+- **Four rays a pixel, the same ones every frame** (2026-12-24, J46): a best guess until the pass is timed. Directions
+  that change by the frame would crawl until something accumulates them
+  ([J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md)). [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
+- **An occlusion ray is stopped by back faces too** (2026-12-24, J46). It starts off its surface, and where another
+  stands on that surface it starts inside it; passing out through the back left a ring of light round every
+  figure's feet. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
+- **An alpha-tested model near gives the frame's ambient occlusion back to the screen's samples** until J59c
+  (2026-12-24, J46), as it does the shadows. Leaving its cards out of the rays instead would have hair darken
+  neither the head nor itself. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
+- **Bodies do not occlude by rays** (2026-12-24, J46). The mesh drawn is not the sphere that shadow rays test, and
+  to rays of 2 m the difference counts. [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays)
 - **Today's paths stay as the fallback, kept under test** (2026-11-25, the user's). A device without
   mesh shaders or ray queries draws as now: indexed draws, cascades, screen-space ambient occlusion,
   the environment cube. Each new path is a switch whose off reason is logged, and reference views

@@ -229,6 +229,7 @@ std::optional<DevTools::Palette> PaletteNamed(std::string_view name)
 constexpr std::string_view kMeshletsKey = "render.meshlets";
 constexpr std::string_view kRayTracingKey = "render.rayTracing";
 constexpr std::string_view kRayShadowsKey = "render.rayShadows";
+constexpr std::string_view kRayOcclusionKey = "render.rayOcclusion";
 constexpr std::string_view kMegaGeometryKey = "render.megaGeometry";
 
 // The geometry budget in MiB (RendererOptions::geometryBudget), in the settings.
@@ -1394,8 +1395,10 @@ void Application::InitRenderer()
 	{ return !flagged && m_settings->Values().GetBool(key).value_or(true); };
 	options.paths.meshlets = allowed(m_arguments.noMeshlets, kMeshletsKey);
 	options.paths.rayTracing = allowed(m_arguments.noRayTracing, kRayTracingKey);
-	options.paths.rayShadows =
-	    m_arguments.rayShadows ? m_arguments.rayShadows : m_settings->Values().GetBool(kRayShadowsKey);
+	const auto asked = [this](const std::optional<bool> &flagged, std::string_view key)
+	{ return flagged ? flagged : m_settings->Values().GetBool(key); };
+	options.paths.rayShadows = asked(m_arguments.rayShadows, kRayShadowsKey);
+	options.paths.rayOcclusion = asked(m_arguments.rayOcclusion, kRayOcclusionKey);
 	options.paths.megaGeometry = allowed(m_arguments.noMegaGeometry, kMegaGeometryKey);
 	options.paths.uiStencil = m_arguments.uiStencil;
 	options.drawEveryFrame = m_arguments.frameStep > 0.0;
@@ -1937,6 +1940,8 @@ void Application::DrawRendererPanel()
 	bool occlusion = m_pRenderer->GetAmbientOcclusion();
 	if (ImGui::Checkbox("Ambient occlusion", &occlusion))
 		m_pRenderer->SetAmbientOcclusion(occlusion);
+	if (occlusion)
+		ImGui::Text("Ambient occlusion by %s", stats.rayOcclusion ? "rays" : "the screen's depth");
 	float bloom = m_pRenderer->GetBloom();
 	if (ImGui::SliderFloat("Bloom", &bloom, 0.0f, 0.2f, "%.3f"))
 		m_pRenderer->SetBloom(bloom);
@@ -2018,8 +2023,11 @@ void Application::ReportBenchmark() const
 	    m_arguments.scenePath.empty() ? std::string{m_pGame->DefaultScene()}
 	                                  : m_arguments.scenePath.filename().string(),
 	    m_deviceName, m_frameWidth, m_frameHeight, m_arguments.benchmarkFrames, kBenchmarkWarmUp,
-	    m_measuredFrames, m_benchmarkAmbientOcclusion ? "on" : "off", m_arguments.bloom,
-	    stats.raySun ? "by rays" : "by the cascades", passes,
+	    m_measuredFrames,
+	    !m_benchmarkAmbientOcclusion ? "off"
+	    : stats.rayOcclusion         ? "by rays"
+	                                 : "by the screen's depth",
+	    m_arguments.bloom, stats.raySun ? "by rays" : "by the cascades", passes,
 	    m_benchmarkSeconds * 1000.0 / m_arguments.benchmarkFrames, stats.meshes, stats.frustumCulled,
 	    stats.horizonCulled, stats.detailCulled, stats.viewBatches, stats.viewTriangles,
 	    stats.viewMeshlets, stats.viewHiddenMeshlets, stats.shadowCasters[0], stats.shadowCasters[1],

@@ -196,7 +196,7 @@ How: [rendering](rendering.md), and
 | Materials as data | In | Parameters and texture sets in YAML, some animated over time (pulses, blinks) |
 | Point and spot lights | In | Finite ranges assigned to clusters, so a scene can carry hundreds; the shadows of those that ask for them by [rays](rendering.md#local-shadows-by-rays) alone, where the device can |
 | Directional sun and its shadows | In | Traced by [rays](rendering.md#sun-shadows-by-rays) where the device can; cascaded shadow maps, stable under a moving camera, otherwise |
-| Ray-traced shadows and ambient occlusion | Open | By ray queries where the device has them; cascades and screen-space occlusion stay the fallback. The [sun's shadows](rendering.md#sun-shadows-by-rays) and [the local lights'](rendering.md#local-shadows-by-rays) are built; ambient occlusion is open ([J46](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)) |
+| Ray-traced shadows and ambient occlusion | In | By ray queries where the device has them; cascades and screen-space occlusion stay the fallback. The [sun's shadows](rendering.md#sun-shadows-by-rays), [the local lights'](rendering.md#local-shadows-by-rays) and [ambient occlusion](rendering-effects.md#ambient-occlusion-by-rays) |
 | Atmospheres and rings | In | Scattering shells and rings seen from orbit |
 | Sky | In | A procedural sky of stars, a band and nebula, per scene |
 | Reflections | In | Image-based lighting; ray-traced sharp reflections are open ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)); screen-space reflections are out, needing most of a G-buffer |

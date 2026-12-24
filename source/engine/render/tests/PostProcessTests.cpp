@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include <jettison/math/Random.h>
@@ -137,6 +138,124 @@ TEST_CASE("Post: every pixel of a 4 x 4 turns its spiral its own way, and the pa
 	// The spiral's samples reach out from the middle to the radius.
 	CHECK(Glsl::AoSpiralSample(0, 0.0f).z < Glsl::AoSpiralSample(Glsl::kAoSamples - 1, 0.0f).z);
 	CHECK(Glsl::AoSpiralSample(Glsl::kAoSamples - 1, 0.0f).z < 1.0f);
+}
+
+
+namespace
+{
+// The access of a point on a floor at the origin, facing up, with a wall rising from it at x = wall, as
+// the screen's samples see it by a camera far off that looks along a direction: each lands where its
+// line of sight meets the floor or the wall. The mean of the blur's sixteen pixels.
+float ScreenAccess(float wall, const glm::vec3 &look, float radius)
+{
+	const glm::vec3 right = glm::normalize(glm::cross(look, glm::vec3{0.0f, 1.0f, 0.0f}));
+	const glm::vec3 up = glm::cross(right, look);
+	float access = 0.0f;
+	for (int pixel = 0; pixel < 16; ++pixel)
+	{
+		float sum = 0.0f;
+		for (int index = 0; index < Glsl::kAoSamples; ++index)
+		{
+			const glm::vec3 sample =
+			    Glsl::AoSpiralSample(index, Glsl::AoPixelAngle(pixel / 4, pixel % 4));
+			const glm::vec3 from = (right * sample.x + up * sample.y) * (sample.z * radius);
+			const glm::vec3 floor = from - look * (from.y / look.y);
+			const glm::vec3 seen = floor.x <= wall ? floor : from + look * ((wall - from.x) / look.x);
+			if (seen.y >= -1e-4f)
+				sum += Glsl::ObscuranceSample({}, {0.0f, 1.0f, 0.0f}, seen, radius);
+		}
+		access += Glsl::AmbientAccess(sum, float(Glsl::kAoSamples), radius, 1.0f) / 16.0f;
+	}
+	return access;
+}
+
+
+// The same by rays.
+float RayAccess(float wall, float radius)
+{
+	float access = 0.0f;
+	for (int pixel = 0; pixel < 16; ++pixel)
+	{
+		float sum = 0.0f;
+		for (int ray = 0; ray < Glsl::kAoRays; ++ray)
+		{
+			const glm::vec3 way = Glsl::AoRayDirection(ray, pixel / 4, pixel % 4);
+			if (way.x > 0.0f && wall / way.x < radius)
+				sum += Glsl::AoRayObscurance(wall / way.x, radius);
+		}
+		access += Glsl::AmbientAccessByRays(sum, 1.0f) / 16.0f;
+	}
+	return access;
+}
+} // namespace
+
+
+TEST_CASE("Post: by rays a wall darkens the floor before it as the screen's samples do")
+{
+	// Over the directions it is seen from, none within 9 degrees of the floor, where few samples land.
+	const float radius = 2.0f;
+	Math::Random random{46};
+	std::vector<glm::vec3> looks;
+	while (looks.size() < 200)
+	{
+		const float along = random.Range(0.0f, 1.0f);
+		const float down = random.Range(-1.0f, 0.0f);
+		const glm::vec3 look = glm::normalize(glm::vec3{along, down, random.Range(-1.0f, 1.0f)});
+		if (look.y < -0.15f && look.x > 0.05f)
+			looks.push_back(look);
+	}
+	for (const float wall : {0.05f, 0.1f, 0.2f, 0.4f, 0.6f, 0.8f, 1.0f, 1.5f})
+	{
+		float screen = 0.0f;
+		for (const glm::vec3 &look : looks)
+			screen += ScreenAccess(wall, look, radius) / static_cast<float>(looks.size());
+		CAPTURE(wall);
+		CHECK(RayAccess(wall, radius) == doctest::Approx(screen).epsilon(0.06));
+	}
+
+	// Past the radius nothing counts, and at the surface all of a ray does.
+	CHECK(RayAccess(radius, radius) == 1.0f);
+	CHECK(Glsl::AoRayObscurance(radius * 1.5f, radius) == 0.0f);
+	CHECK(Glsl::AoRayObscurance(0.0f, radius) == 1.0f);
+	CHECK(Glsl::AmbientAccessByRays(float(Glsl::kAoRays), 1.0f) == 0.0f);
+}
+
+
+TEST_CASE("Post: the 4 x 4 the blur averages traces every ray of one even set, a pixel's all round it")
+{
+	std::set<std::pair<float, float>> rays;
+	for (int pixel = 0; pixel < 16; ++pixel)
+	{
+		glm::vec2 mean{0.0f};
+		for (int ray = 0; ray < Glsl::kAoRays; ++ray)
+		{
+			const glm::vec3 way = Glsl::AoRayDirection(ray, pixel / 4, pixel % 4);
+			CHECK(glm::length(way) == doctest::Approx(1.0f));
+			CHECK(way.z > 0.0f);
+			CHECK(way == Glsl::AoRayDirection(ray, pixel / 4 + 4, pixel % 4 + 8));
+			rays.insert({way.x, way.y});
+			mean += glm::normalize(glm::vec2{way}) / float(Glsl::kAoRays);
+		}
+		CHECK(glm::length(mean) < 0.5f);
+	}
+	CHECK(rays.size() == std::size_t{16} * Glsl::kAoRays);
+}
+
+
+TEST_CASE("Post: a ray about a normal keeps its angles, whichever way a surface that is seen faces")
+{
+	for (const glm::vec3 &facing :
+	     {glm::vec3{0.0f, 0.0f, 1.0f}, glm::vec3{1.0f, 0.0f, 0.0f}, glm::vec3{-0.6f, 0.7f, 0.1f},
+	      glm::vec3{0.3f, -0.9f, -0.2f}})
+	{
+		const glm::vec3 normal = glm::normalize(facing);
+		const glm::vec3 x = Glsl::AoAboutNormal({1.0f, 0.0f, 0.0f}, normal);
+		const glm::vec3 y = Glsl::AoAboutNormal({0.0f, 1.0f, 0.0f}, normal);
+		const glm::vec3 z = Glsl::AoAboutNormal({0.0f, 0.0f, 1.0f}, normal);
+		CHECK(glm::length(z - normal) < 1e-6f);
+		CHECK(glm::length(glm::cross(x, y) - z) < 1e-5f);
+		CHECK(glm::length(x) == doctest::Approx(1.0f));
+	}
 }
 
 

@@ -68,6 +68,9 @@ TEST_CASE("each optional render path has a flag that turns it off")
 	CHECK_FALSE(defaults->rayShadows);
 	CHECK(Parse({"--ray-shadows"})->rayShadows == true);
 	CHECK(Parse({"--no-ray-shadows"})->rayShadows == false);
+	CHECK_FALSE(defaults->rayOcclusion);
+	CHECK(Parse({"--ray-occlusion"})->rayOcclusion == true);
+	CHECK(Parse({"--no-ray-occlusion"})->rayOcclusion == false);
 
 	// The UI stencil's fallback is forced by name; the renderer checks the name.
 	CHECK(defaults->uiStencil.empty());

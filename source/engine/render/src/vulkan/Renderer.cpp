@@ -201,6 +201,12 @@ constexpr float kShadowSlopeBias = -2.0f;
 constexpr float kRayLiftPixels = 1.0f;
 constexpr float kCutStrayPerError = 3.0f;
 
+
+float CutLiftPixels(float lodThreshold)
+{
+	return kRayLiftPixels + kCutStrayPerError * lodThreshold;
+}
+
 // The brightest the sun's disc is drawn. Its true radiance, irradiance over the half-degree disc's
 // solid angle, is tens of thousands of times its intensity and would overflow the half-float HDR
 // target; past this the tonemapper shows white either way.
@@ -427,6 +433,7 @@ void Renderer::CreateLayouts()
 	const VkShaderStageFlags meshletStages = m_meshlets ? kMeshletStages : 0;
 	m_drawStages = kDrawStages | meshletStages;
 	m_rayShadows = m_pDeviceContext->Paths().rayShadows.enabled;
+	m_rayOcclusion = m_pDeviceContext->Paths().rayOcclusion.enabled;
 	const std::array<VkDescriptorSetLayoutBinding, 24> frameBindings{{
 	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
@@ -766,12 +773,18 @@ void Renderer::CreatePassList()
 	     {m_particleOrderResource, Usage::StorageWriteCompute}});
 
 	// Ambient occlusion, before the opaque pass shades: the prepass's depth and normals read at sample
-	// zero, and the result blurred. Recorded in a frame that has it on.
-	m_ssaoPass = m_passes.AddPass(
-	    "ambient-occlusion", PassKind::Graphics,
-	    {{m_depthResource, Usage::SampledFragment},
-	     {m_normalsResource, Usage::SampledFragment},
-	     {m_accessResource, Usage::ColorAttachment}});
+	// zero, and the result blurred. Recorded in a frame that has it on. By rays it reads each pixel's
+	// draw too, for how far its triangles stray.
+	std::vector<PassUse> ssaoUses{
+	    {m_depthResource, Usage::SampledFragment},
+	    {m_normalsResource, Usage::SampledFragment},
+	    {m_accessResource, Usage::ColorAttachment}};
+	if (m_rayOcclusion)
+	{
+		ssaoUses.push_back({m_objectIdsResource, Usage::SampledFragment});
+		ssaoUses.push_back({m_structuresResource, Usage::StructuresReadFragment});
+	}
+	m_ssaoPass = m_passes.AddPass("ambient-occlusion", PassKind::Graphics, std::move(ssaoUses));
 	m_ssaoBlurPass = m_passes.AddPass(
 	    "ambient-occlusion-blur", PassKind::Graphics,
 	    {{m_depthResource, Usage::SampledFragment},
@@ -924,10 +937,11 @@ void Renderer::CreatePassList()
 	}
 	m_rayPlans = m_checkRays ? compile({}) : compile(std::array{m_rayCheckPass});
 
-	// Where the lit passes may trace they read the structures in every plan, so each has the pass that
-	// builds them, which records nothing in a frame that nothing traces in.
-	m_plans = m_rayShadows ? m_rayPlans
-	                       : compile(std::array{m_structuresPass, m_rayCheckPass, m_raysViewPass});
+	// Where the lit passes or ambient occlusion may trace they read the structures in every plan, so
+	// each has the pass that builds them, which records nothing in a frame that nothing traces in.
+	m_plans = m_rayShadows || m_rayOcclusion
+	              ? m_rayPlans
+	              : compile(std::array{m_structuresPass, m_rayCheckPass, m_raysViewPass});
 }
 
 
@@ -1368,6 +1382,7 @@ void Renderer::WritePostSets()
 	std::vector<Read> reads{
 	    {kPostSsao, 0, m_targets.depthSampleView, false},
 	    {kPostSsao, 1, m_targets.normals.view, false},
+	    {kPostSsao, 2, m_targets.objectIds.view, false},
 	    {kPostSsaoBlur, 0, m_targets.access.view, false},
 	    {kPostSsaoBlur, 1, m_targets.depthSampleView, false},
 	    {kPostOutlineSeed, 0, m_targets.objectIds.view, false},
@@ -1422,12 +1437,12 @@ void Renderer::WritePostSets()
 
 void Renderer::CreatePipelines()
 {
-	// The mesh layout with the rays' set after its two, which stay bound across a change between them.
-	if (m_rayShadows)
+	// The mesh and the post layouts with the rays' set after their two, which stay bound across a
+	// change between them.
+	const auto withRays =
+	    [this](VkDescriptorSetLayout second, const VkPushConstantRange &range, const char *name)
 	{
-		const std::array<VkDescriptorSetLayout, 3> sets{
-		    m_frameSetLayout, m_textureSetLayout, m_pRays->SetLayout()};
-		const VkPushConstantRange range{m_drawStages, 0, DrawPushBytes()};
+		const std::array<VkDescriptorSetLayout, 3> sets{m_frameSetLayout, second, m_pRays->SetLayout()};
 		VkPipelineLayoutCreateInfo info{};
 		info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 		info.setLayoutCount = static_cast<uint32_t>(sets.size());
@@ -1437,10 +1452,17 @@ void Renderer::CreatePipelines()
 		VkPipelineLayout layout = VK_NULL_HANDLE;
 		const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 		if (vkCreatePipelineLayout(device, &info, nullptr, &layout) != VK_SUCCESS)
-			throw std::runtime_error("failed to create the ray-traced mesh pipeline layout");
-		m_rayMeshLayout = {device, layout};
-		m_pDeviceContext->SetDebugName(m_rayMeshLayout, "ray-traced-mesh-pipeline-layout");
-	}
+			throw std::runtime_error(std::string{"failed to create the "} + name);
+		m_pDeviceContext->SetDebugName(layout, name);
+		return Owned<VkPipelineLayout>{device, layout};
+	};
+	if (m_rayShadows)
+		m_rayMeshLayout = withRays(
+		    m_textureSetLayout, {m_drawStages, 0, DrawPushBytes()}, "ray-traced-mesh-pipeline-layout");
+	if (m_rayOcclusion)
+		m_rayPostLayout = withRays(
+		    m_postSetLayout, {VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PostPushConstants)},
+		    "ray-traced-post-pipeline-layout");
 
 	// Greater or equal, so what is drawn over the opaque surfaces is drawn at their depth too.
 	// Everything drawn in the opaque pass's rendering declares its stencil, the depth target's own
@@ -1598,6 +1620,9 @@ void Renderer::CreatePipelines()
 	post.colorFormat = kAccessFormat;
 	m_ssaoPipeline = m_pPipelines->Get({"ssao", post, m_postLayout});
 	m_ssaoBlurPipeline = m_pPipelines->Get({"ssao_blur", post, m_postLayout});
+	if (m_rayOcclusion)
+		m_raySsaoPipeline =
+		    m_pPipelines->Get({std::string{"ssao"} + kRayVariantSuffix, post, m_rayPostLayout});
 	post.colorFormat = kHdrFormat;
 	m_bloomDownPipeline = m_pPipelines->Get({"bloom_down", post, m_postLayout});
 
@@ -1974,10 +1999,10 @@ void Renderer::WriteFrame(
 		    static_cast<float>(std::cos(sun.angularRadius)), static_cast<float>(sun.angularRadius),
 		    std::min(static_cast<float>(sun.intensity / solidAngle), kMaxSunRadiance), 0.0f);
 	}
-	ChooseShadows(draws);
+	ChooseRays(draws);
 	if (m_frameRayShadows)
 		constants.environment.z =
-		    pixelAngle * (kRayLiftPixels + (m_meshlets ? kCutStrayPerError * m_lodThreshold : 0.0f));
+		    pixelAngle * (m_meshlets ? CutLiftPixels(m_lodThreshold) : kRayLiftPixels);
 	if (m_frameShadows)
 	{
 		for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
@@ -2001,7 +2026,7 @@ void Renderer::WriteFrame(
 		ZoneScopedN("render.instances");
 		WriteInstances(frame, draws);
 	}
-	WriteRays(frame, draws);
+	WriteRays(frame, draws, pixelAngle);
 	WriteOutlines(frame);
 
 	// The camera's meshlets, if any, are drawn in two phases about this frame's pyramid, the first
@@ -2119,7 +2144,8 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 }
 
 
-void Renderer::WriteRays(const FrameData &frame, const std::vector<SceneDrawCommand> &draws)
+void Renderer::WriteRays(
+    const FrameData &frame, const std::vector<SceneDrawCommand> &draws, float pixelAngle)
 {
 	if (!m_pRays)
 		return;
@@ -2137,10 +2163,21 @@ void Renderer::WriteRays(const FrameData &frame, const std::vector<SceneDrawComm
 			    !batch.key.meshlets && (draw & kOutgoingLevel) == 0 &&
 			    m_drawFromLods[draw] == kNoLevel && m_drawFades[draw] >= 1.0f)
 				whole[draw] = batch.key.lod;
+
+	// How far off each draw ambient occlusion's rays start, whose pixels know their draw and not which
+	// of its instances: while it changes its level, by the further of the two.
+	std::vector<glm::vec2> lifts(draws.size());
+	if (m_frameRayOcclusion)
+		for (std::uint32_t draw = 0; draw < draws.size(); ++draw)
+			lifts[draw] = {
+			    std::max(
+			        DrawStray(draws[draw], draw, false),
+			        m_drawFromLods[draw] != kNoLevel ? DrawStray(draws[draw], draw, true) : 0.0f),
+			    pixelAngle * (m_drawMeshlets[draw] ? CutLiftPixels(m_lodThreshold) : kRayLiftPixels)};
 	m_pRays->SetObjects(m_outputSampler, m_targets.objectIds.view);
 	m_pRays->Write(
-	    m_currentFrame, draws, m_drawLods, whole, m_deformRanges, frame.deformed, m_frameTowardsSun,
-	    m_frameLightsCast, m_rayRoom);
+	    m_currentFrame, draws, m_drawLods, whole, lifts, m_deformRanges, frame.deformed,
+	    m_frameTowardsSun, m_frameLightsCast, m_rayRoom);
 	m_pRays->Report(m_frameStats);
 }
 
@@ -2895,18 +2932,8 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    if (m_drawBothFaces[drawIndex])
 				    packed.meshlet.y = 0.0f;
 			    if (m_frameRayShadows)
-			    {
-				    std::optional<std::uint32_t> drawnLod;
-				    if (!m_drawMeshlets[drawIndex])
-					    drawnLod = (m_instanceDraws[instance] & kOutgoingLevel) != 0
-					                   ? m_drawFromLods[drawIndex]
-					                   : lodOf(drawIndex);
-				    packed.meshlet.w = m_pRays->Stray(
-				        drawIndex, drawnLod,
-				        m_deformRanges[drawIndex].vertices != 0 ? std::optional{m_drawLods[drawIndex]}
-				                                                : std::nullopt,
-				        packed.meshlet.x);
-			    }
+				    packed.meshlet.w = DrawStray(
+				        draws[drawIndex], drawIndex, (m_instanceDraws[instance] & kOutgoingLevel) != 0);
 		    }
 	    });
 	PlanMeshletCheck(frame);
@@ -2914,6 +2941,18 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	const VkDeviceSize bytes = m_instanceScratch.size() * sizeof(GpuInstance);
 	EnsureCapacity(frame, frame.instances, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "instances");
 	m_pDeviceContext->WriteBuffer(frame.instances, m_instanceScratch.data(), bytes);
+}
+
+
+float Renderer::DrawStray(const SceneDrawCommand &draw, std::uint32_t drawIndex, bool outgoing) const
+{
+	std::optional<std::uint32_t> drawnLod;
+	if (!m_drawMeshlets[drawIndex])
+		drawnLod = outgoing ? m_drawFromLods[drawIndex] : m_drawLods[drawIndex];
+	return m_pRays->Stray(
+	    drawIndex, drawnLod,
+	    m_deformRanges[drawIndex].vertices != 0 ? std::optional{m_drawLods[drawIndex]} : std::nullopt,
+	    static_cast<float>(draw.scale));
 }
 
 
@@ -3211,49 +3250,57 @@ void Renderer::FitShadows(const entt::registry &sceneRegistry, const CameraView 
 }
 
 
-void Renderer::ChooseShadows(const std::vector<SceneDrawCommand> &draws)
+void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws)
 {
 	const bool viewed = m_checkRays || m_debugView == DebugView::Rays;
 	const bool sun = m_frameShadows;
-	const bool wanted = m_rayShadows && (sun || m_frameLightsCast);
-	if (m_pRays && (viewed || wanted))
+	const bool shadows = m_rayShadows && (sun || m_frameLightsCast);
+	const bool occlusion = m_rayOcclusion && m_ambientOcclusion;
+	if (m_pRays && (viewed || shadows || occlusion))
 		m_pRays->Gather(draws, m_drawMaterials);
 
 	// Every ray is opaque until its structure can be cut out (docs/characters.md, J59c), and hair's
 	// cards traced whole would shadow a head as slabs, so the frame's cascades draw them as they did,
-	// and the local lights, which have none, shine unshadowed.
-	const Model *pCutOut = wanted ? m_pRays->CutOut() : nullptr;
-	m_frameRayShadows = wanted && pCutOut == nullptr && m_debugView != DebugView::ShadowCascades;
-	m_frameRays = m_pRays && (viewed || m_frameRayShadows);
+	// and the local lights, which have none, shine unshadowed; and ambient occlusion is of the
+	// prepass's depth, which the cards are cut out of.
+	const Model *pCutOut = shadows || occlusion ? m_pRays->CutOut() : nullptr;
+	m_frameRayShadows = shadows && pCutOut == nullptr && m_debugView != DebugView::ShadowCascades;
+	m_frameRayOcclusion = occlusion && pCutOut == nullptr;
+	m_frameRays = m_pRays && (viewed || m_frameRayShadows || m_frameRayOcclusion);
 	if (m_frameRayShadows)
 		m_frameShadows = false;
 	m_frameStats.raySun = m_frameRayShadows && sun;
 	m_frameStats.rayLights = m_frameRayShadows && m_frameLightsCast;
+	m_frameStats.rayOcclusion = m_frameRayOcclusion;
 	const std::string cutOut =
 	    pCutOut == nullptr
 	        ? std::string{}
 	        : std::format("as rays do not cut out the alpha-tested model {}", pCutOut->Name());
-	const auto report = [](std::string &last, const char *whose, std::string how)
+	const auto report = [](std::string &last, const char *what, std::string how)
 	{
 		if (how == last)
 			return;
-		Core::Log(Core::Severity::Info, kRender, "the {} shadows: {}", whose, how);
+		Core::Log(Core::Severity::Info, kRender, "the {}: {}", what, how);
 		last = std::move(how);
 	};
 	if (m_rayShadows && sun)
 		report(
-		    m_sunShadowsBy, "sun's",
+		    m_sunShadowsBy, "sun's shadows",
 		    m_frameRayShadows    ? "by rays"
 		    : pCutOut != nullptr ? "by the cascades, " + cutOut
 		                         : "by the cascades, which their debug view shows");
 	if (m_frameLightsCast)
 		report(
-		    m_lightShadowsBy, "local lights'",
+		    m_lightShadowsBy, "local lights' shadows",
 		    m_frameRayShadows ? "by rays"
 		    : !m_rayShadows
 		        ? "none, though lights ask for them: " + m_pDeviceContext->Paths().rayShadows.why
 		    : pCutOut != nullptr ? "none, " + cutOut
 		                         : "none, in the cascades' debug view");
+	if (occlusion)
+		report(
+		    m_occlusionBy, "ambient occlusion",
+		    m_frameRayOcclusion ? "by rays" : "by the screen's depth, " + cutOut);
 }
 
 
@@ -4748,13 +4795,15 @@ void Renderer::RecordFullscreen(
 	vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
 	vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.pipeline);
-	const std::array<VkDescriptorSet, 2> sets{frame.frameSet, m_postSets[pass.set]};
+	const VkPipelineLayout layout = pass.rays ? m_rayPostLayout : m_postLayout;
+	const std::array<VkDescriptorSet, 3> sets{
+	    frame.frameSet, m_postSets[pass.set],
+	    pass.rays ? m_pRays->Set(m_currentFrame) : VK_NULL_HANDLE};
 	vkCmdBindDescriptorSets(
-	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_postLayout, 0,
-	    static_cast<uint32_t>(sets.size()), sets.data(), 0, nullptr);
+	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, pass.rays ? 3 : 2, sets.data(), 0,
+	    nullptr);
 	const PostPushConstants push{pass.first, pass.second};
-	vkCmdPushConstants(
-	    commandBuffer, m_postLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+	vkCmdPushConstants(commandBuffer, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
 	if (pass.stencil)
 		vkCmdSetStencilReference(commandBuffer, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
 	vkCmdDraw(commandBuffer, 3, 1, 0, 0);
@@ -4770,9 +4819,11 @@ void Renderer::RecordAmbientOcclusion(
 	FullscreenPass pass;
 	pass.target = blur ? m_targets.accessBlurred.view : m_targets.access.view;
 	pass.extent = m_targets.extent;
-	pass.pipeline = blur ? m_ssaoBlurPipeline : m_ssaoPipeline;
+	pass.rays = m_frameRayOcclusion && !blur;
+	pass.pipeline = blur ? m_ssaoBlurPipeline : pass.rays ? m_raySsaoPipeline : m_ssaoPipeline;
 	pass.set = blur ? kPostSsaoBlur : kPostSsao;
 	pass.first = {kAoRadius, kAoIntensity, kAoDistance, 0.0f};
+	pass.second = {FirstSample(m_pDeviceContext->Targets().samples), 0.0f, 0.0f};
 	RecordFullscreen(frame, commandBuffer, pass);
 }
 

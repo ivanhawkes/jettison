@@ -38,7 +38,7 @@ struct GpuRayInstance
 	VkDeviceAddress deformed{0};
 	std::uint32_t firstGeometry{0};
 	std::uint32_t flags{0};
-	glm::uvec2 unused{0};
+	glm::vec2 lift{0.0f};
 };
 static_assert(sizeof(GpuRayInstance) == 48);
 static_assert(offsetof(GpuRayInstance, indices) == 8);
@@ -46,6 +46,7 @@ static_assert(offsetof(GpuRayInstance, streams) == 16);
 static_assert(offsetof(GpuRayInstance, deformed) == 24);
 static_assert(offsetof(GpuRayInstance, firstGeometry) == 32);
 static_assert(offsetof(GpuRayInstance, flags) == 36);
+static_assert(offsetof(GpuRayInstance, lift) == 40);
 
 // GpuRayInstance::flags: rays.glsl's kRayTraced and kRayExact.
 inline constexpr std::uint32_t kRayTraced = 1;
@@ -83,6 +84,10 @@ static_assert(offsetof(GpuRayCheck, traced) == 28);
 static_assert(offsetof(GpuRayCheck, drawnDepth) == 32);
 static_assert(offsetof(GpuRayCheck, tracedDepth) == 36);
 static_assert(offsetof(GpuRayCheck, rule) == 40);
+
+// Where a pixel's first sample is, of those a frame's targets have: the standard locations, which the
+// specification gives (its rasterisation chapter's table).
+glm::vec2 FirstSample(VkSampleCountFlagBits samples);
 
 // The scene as rays are traced against it (docs/rendering.md, "Ray tracing"), on a device whose
 // ray-tracing path is on, and only in a frame that something traces in: which of the frame's draws are
@@ -146,14 +151,14 @@ class RayScene
 
 	// The frame's instances, those room bytes hold, planned (AccelerationStructures::Plan) and their
 	// records written, after PlanLevels and the deforms' plan: their ranges, their vertices' buffer,
-	// the levels the draws are drawn at, and how the view draws each; and the bodies that may stand
-	// before the sun, in this direction (MayShade), or, where local lights cast shadows, before one of
-	// them.
+	// the levels the draws are drawn at, how the view draws each, and how far off each an
+	// ambient-occlusion ray starts (GpuRayInstance::lift); and the bodies that may stand before the
+	// sun, in this direction (MayShade), or, where local lights cast shadows, before one of them.
 	void Write(
 	    std::uint32_t slot, const std::vector<SceneDrawCommand> &draws,
 	    std::span<const std::uint32_t> lods, std::span<const std::uint32_t> drawnWhole,
-	    std::span<const DeformRange> ranges, const Buffer &deformed, const glm::dvec3 &towardsSun,
-	    bool lightsCast, std::uint64_t room);
+	    std::span<const glm::vec2> lifts, std::span<const DeformRange> ranges, const Buffer &deformed,
+	    const glm::dvec3 &towardsSun, bool lightsCast, std::uint64_t room);
 
 	// Nothing traces this frame: the structures are given up, if there are any.
 	void Rest();

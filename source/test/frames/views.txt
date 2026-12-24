@@ -294,6 +294,21 @@ lamps --scene $CONTENT/scene/lamps.yaml
 # each pixel traces (`view shadow-rays`), red the most it may and magenta, of which there is none, more.
 lamps-all-rays --scene $CONTENT/scene/lamps-all.yaml --ray-shadows
 lamps-all-count --scene $CONTENT/scene/lamps-all.yaml --run view|shadow-rays --ray-shadows
+# Ambient occlusion by rays (J46), which lavapipe traces only when asked (--ray-occlusion), beside the
+# screen's samples: the post bench as `post` has it, then the share of the ambient light alone
+# (`view occlusion`), by the one and the other. The station from close by, no darker where its flat
+# tiles' normals are bent; the skinned figures, dark where they touch the deck and with no halo; and the
+# eye close up, its lid shaded by what is behind it.
+post-rays --scene $CONTENT/scene/post.yaml --after-frames 120 --ambient-occlusion --ray-occlusion
+kit-occlusion --scene $CONTENT/scene/kit.yaml --run orbit|2.2|0.5|14|hab --run view|occlusion --ambient-occlusion
+kit-occlusion-rays --scene $CONTENT/scene/kit.yaml --run orbit|2.2|0.5|14|hab --run view|occlusion --ambient-occlusion --ray-occlusion
+traced-occlusion --scene $CONTENT/scene/traced.yaml --run view|occlusion --ambient-occlusion
+traced-occlusion-rays --scene $CONTENT/scene/traced.yaml --run view|occlusion --ambient-occlusion --ray-occlusion
+eye-occlusion --scene $CONTENT/scene/eye.yaml --run view|occlusion --ambient-occlusion
+eye-occlusion-rays --scene $CONTENT/scene/eye.yaml --run view|occlusion --ambient-occlusion --ray-occlusion
+# An alpha-tested model has the frame keep the screen's samples, so the second is a copy of the first.
+hair-cards-occlusion --scene $CONTENT/scene/hair-cards.yaml --run view|occlusion --ambient-occlusion
+hair-cards-occlusion-rays --scene $CONTENT/scene/hair-cards.yaml --run view|occlusion --ambient-occlusion --ray-occlusion
 # The ground sample's walker on its steps, from beside them (its steps sequence): each foot's sole on
 # the step under it, the knee over the higher bent, and the hips between them; and on the ramp down,
 # each sole tilted to it.

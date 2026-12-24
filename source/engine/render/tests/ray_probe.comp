@@ -35,8 +35,9 @@ void main()
 {
 	uint ray = gl_GlobalInvocationID.x;
 	RayHit hit;
-	bool found =
-	    TraceNearest(rays[ray * 2u].xyz, rays[ray * 2u + 1u].xyz, 0.0, kFarthestRay, hit);
+	bool found = TraceNearest(
+	    rays[ray * 2u].xyz, rays[ray * 2u + 1u].xyz, 0.0, kFarthestRay,
+	    gl_RayFlagsCullBackFacingTrianglesEXT, hit);
 	finds[ray].hit = found ? uvec4(hit.draw, hit.geometry, hit.triangle, 1u) : uvec4(0u);
 	finds[ray].distance = vec4(found ? hit.distance : 0.0);
 }
