@@ -55,7 +55,7 @@ How: [scenes](scene.md).
 | Spatial queries | In | An octree per [frame](glossary.md#frame-coordinates) for in-range and in-volume queries, apart from Jolt's broadphase |
 | Frustum culling | In | Draws and lights outside the view are skipped |
 | Horizon culling | In | A large sphere hides what is behind it, and the test is cheap |
-| Occlusion culling | Open | Two passes against a depth pyramid, for station interiors and dense fields of instances ([J41](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md)) |
+| Occlusion culling | In | [Two passes against a depth pyramid](rendering.md#occlusion-culling), for station interiors and dense fields of instances |
 | Orbit, chase and cockpit cameras | In | Camera rigs that follow their target exactly, in double precision |
 | Map camera | In | A logarithmic zoom over a reference plane, from close by to a whole system; the map screen is the game's |
 | Cinematic camera | In | A [sequence](animation.md) takes the camera from the rigs and hands it back |

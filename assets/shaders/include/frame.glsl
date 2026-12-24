@@ -9,6 +9,7 @@
 #define JETTISON_FRAME_GLSL
 
 #include "body.glsl"
+#include "depth_pyramid.glsl"
 #include "meshlet_cull.glsl"
 #include "sky.glsl"
 
@@ -46,6 +47,10 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	uvec4 effects;
 	// What the meshlets are culled against (meshlet.task): the camera's view, then each shadow map's.
 	MeshletView meshletViews[6];
+	// What hides the camera's meshlets (depth_pyramid.glsl): this frame's depth pyramid and the last's,
+	// and both's levels, each its first texel's place in the buffer (x) and its size (y, z).
+	PyramidView pyramids[2];
+	uvec4 pyramidLevels[kPyramidLevels];
 } frame;
 
 // The frame's local lights, collected on the CPU in render space; the cluster passes assign them to
@@ -88,7 +93,8 @@ layout(std430, set = 0, binding = 12) readonly buffer BodyList
 // lighting.glsl reads. Binding 10 is the sun's shadow maps, which lighting.glsl declares, shared as
 // the grid is, and 20 the same maps read as depths. Binding 11 is the frame's instances, which mesh_vertex.glsl declares. Binding 15 is the
 // frame's outlines, which the outline passes declare, and 16 the ambient access the ambient occlusion
-// passes leave, which lighting.glsl declares.
+// passes leave, which lighting.glsl declares. Binding 23 is the prepass's multisampled depth, which
+// depth_pyramid.comp reads.
 
 const uint kDeformedVertexFloats = 10u;
 

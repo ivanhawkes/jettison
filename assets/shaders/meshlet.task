@@ -23,8 +23,32 @@ layout(local_size_x = kMeshletTaskGroup) in;
 
 taskPayloadSharedEXT MeshletPayload payload;
 
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer DepthPyramid
+{
+	float depths[];
+};
+
 shared uint kept[kMeshletTaskGroup];
 shared uint keptTriangles[kMeshletTaskGroup];
+shared uint hidden[kMeshletTaskGroup];
+
+// Whether one of the frame's pyramids hides the sphere.
+bool Hidden(vec4 sphere, uint which)
+{
+	PyramidView view = frame.pyramids[which];
+	PyramidFootprint footprint = PyramidFootprintOf(sphere, view, frame.clusterTile.zw);
+	if (footprint.nearest == kPyramidNeverHidden)
+		return false;
+	DepthPyramid pyramid = DepthPyramid(view.address.xy);
+	uvec4 level = frame.pyramidLevels[footprint.level];
+	uvec4 at = footprint.texels;
+	return PyramidHides(
+	    footprint, min(
+	                   min(pyramid.depths[PyramidTexel(level, at.x, at.y)],
+	                       pyramid.depths[PyramidTexel(level, at.z, at.y)]),
+	                   min(pyramid.depths[PyramidTexel(level, at.x, at.w)],
+	                       pyramid.depths[PyramidTexel(level, at.z, at.w)])));
+}
 
 void main()
 {
@@ -35,6 +59,7 @@ void main()
 	uint cuts = 0u;
 	uint checkBit = kMeshletUnchecked;
 	uint triangles = 0u;
+	bool leftOut = false;
 	if (index < draw.meshletCount)
 	{
 		MeshletHeader header = MeshletHeader(draw.meshlets);
@@ -68,6 +93,20 @@ void main()
 		bool keep = cuts != 0u;
 		if (keep && any(notEqual(draw.kept, uvec2(0u))) && firstBit != kMeshletUnchecked)
 			checkBit = firstBit + meshlet;
+
+		// What hides it, after the check's bit, which compares the tests before this one, and the
+		// feedback: what streaming holds is as it is with no occlusion, so the two draw one cut. The
+		// prepass's two phases ask whether the last frame's pyramid hides a meshlet by one evaluation,
+		// here, so neither leaves to the other one the other leaves to it.
+		if (keep && draw.occlusion != kOcclusionOff)
+		{
+			vec4 sphere = MeshletSphereInView(entry.sphere, instance.model, instance.meshlet.x);
+			bool early = draw.occlusion != kOcclusionShown && !Hidden(sphere, kPyramidLast);
+			keep = draw.occlusion == kOcclusionEarly ? early : !early && !Hidden(sphere, kPyramidNow);
+			leftOut = !keep;
+			if (leftOut)
+				cuts = 0u;
+		}
 		if (keep && any(notEqual(draw.counts, uvec2(0u))))
 			triangles = MeshletDraws(MeshletAddress(header.drawOffset)).draws[meshlet].counts >> 16u;
 	}
@@ -75,6 +114,7 @@ void main()
 		atomicOr(MeshletKept(draw.kept).words[checkBit / 32u], 1u << (checkBit % 32u));
 	kept[local] = cuts != 0u ? 1u : 0u;
 	keptTriangles[local] = triangles;
+	hidden[local] = leftOut ? 1u : 0u;
 	barrier();
 
 	uint place = 0u;
@@ -93,14 +133,23 @@ void main()
 		count += kept[each];
 
 	// One invocation adds the workgroup's to the frame's counts, which take one atomic a workgroup.
-	if (local == 0u && count > 0u && any(notEqual(draw.counts, uvec2(0u))))
+	if (local == 0u && any(notEqual(draw.counts, uvec2(0u))))
 	{
 		uint keptTotal = 0u;
+		uint hiddenTotal = 0u;
 		for (uint each = 0u; each < kMeshletTaskGroup; ++each)
+		{
 			keptTotal += keptTriangles[each];
+			hiddenTotal += hidden[each];
+		}
 		MeshletCounts counts = MeshletCounts(draw.counts);
-		atomicAdd(counts.words[2u * draw.view], keptTotal);
-		atomicAdd(counts.words[2u * draw.view + 1u], count);
+		if (count > 0u)
+		{
+			atomicAdd(counts.words[2u * draw.view], keptTotal);
+			atomicAdd(counts.words[2u * draw.view + 1u], count);
+		}
+		if (hiddenTotal > 0u)
+			atomicAdd(counts.words[2u * uint(frame.meshletViews.length())], hiddenTotal);
 	}
 	EmitMeshTasksEXT(count, 1u, 1u);
 }

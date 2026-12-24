@@ -617,9 +617,26 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   launches their mesh workgroups, which the API orders after their task workgroup's: the order the
   plan wanted from a prefix sum, with no compute pass, no visible list in memory and no draw by
   indirect count. The batch's draws are known on the CPU, so each is one `vkCmdDrawMeshTasksEXT`.
-  Rejected for now: a compute cull writing a compacted list and indirect draws, which the two-pass
-  occlusion of [J41](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md) needs, for last frame's visible list, and brings then. The
+  Rejected: a compute cull writing a compacted list and indirect draws, which two-pass occlusion was
+  thought to need for last frame's visible list and did not (J41, below). The
   meshlet check (J40d) reads back what the task stage kept. [Rendering](rendering.md#drawing-meshlets)
+- **Occlusion culling keeps no list of what was visible** (2026-12-24, J41). The prepass's early phase
+  draws what the last frame's depth pyramid does not hide, tested where that frame's camera saw it, and
+  its late phase the rest that this frame's does not. A bit a meshlet of each instance, set as it was
+  seen, was rejected: it needs an instance's place kept from frame to frame, and its bits thrown away as
+  pages, levels and scenes change, where the last pyramid is right about none of that and need not be,
+  as the late phase tests again all it hid. The opaque pass tests against this frame's pyramid too,
+  rather than read back what the prepass drew. [Rendering](rendering.md#occlusion-culling)
+- **The depth pyramid is a buffer, reduced and read with plain loads** (2026-12-24, J41). A mip chain
+  read through a sampler with a min reduction was the plan: its levels halve rounding down, so an odd
+  row needs a wider footprint to stay conservative, an image does not keep its contents between frames
+  in the pass list, and it needs `samplerFilterMinmax`. A buffer's levels round up and are exact, the
+  one function that indexes them is checked on the CPU, and any device with the meshlet path has it.
+  What four loads cost against one sample is not measured. [Rendering](rendering.md#occlusion-culling)
+- **A hidden meshlet's pages stay wanted** (2026-12-24, J41). Leaving them out of the streaming feedback
+  would free slots, but what comes out from behind something would be drawn coarser until its pages
+  came, and the image would differ from the one with no occlusion culling.
+  [Rendering](rendering.md#occlusion-culling)
 - **A draw is culled whole on the CPU, its meshlets on the GPU** (2026-11-30, J40). The plan had the
   GPU cull instances too; the CPU already walks every draw to collect it and culls it in double
   precision against the horizon, which a float test far from the origin cannot match, so the GPU
@@ -633,7 +650,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   groups a threshold refines are, and the one-by-one test stays whole with the flag in it. It is a
   word in the group table and a pass over the meshlets on the CPU when residency changes, where a
   walk would have replaced the task stage, its index order and the CPU reference. A walk may still
-  pay for its speed, which [J41](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md) or [J72](kanban/03-done/runtime-and-platform/p2-ft-j72-the-cpu-frame.md) measures.
+  pay for its speed, which [J41](kanban/03-done/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md)'s measurement or [J72](kanban/03-done/runtime-and-platform/p2-ft-j72-the-cpu-frame.md) measures.
   [Rendering](rendering.md#culling-meshlets)
 - **A model's indexed levels are runs from the start of its buffers, loaded a level a frame**
   (2026-11-30, J43c). Laid out coarsest first, the levels a model has loaded are its buffers' first

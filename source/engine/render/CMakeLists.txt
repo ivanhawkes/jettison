@@ -21,6 +21,7 @@ jettison_add_module(render
 		include/jettison/render/ColourGrade.h
 		include/jettison/render/Culling.h
 		include/jettison/render/DebugDraw.h
+		include/jettison/render/DepthPyramid.h
 		include/jettison/render/DrawBatches.h
 		include/jettison/render/FontFile.h
 		include/jettison/render/FrameData.h
@@ -47,6 +48,7 @@ jettison_add_module(render
 		src/ColourGrade.cpp
 		src/Culling.cpp
 		src/DebugDraw.cpp
+		src/DepthPyramid.cpp
 		src/DrawBatches.cpp
 		src/FontFile.cpp
 		src/GeometryBudget.cpp
@@ -124,6 +126,7 @@ jettison_add_module(render
 		tests/DeformTests.cpp
 		tests/DebugDrawTests.cpp
 		tests/DebugViewTests.cpp
+		tests/DepthPyramidTests.cpp
 		tests/DeviceCapabilitiesTests.cpp
 		tests/DeviceChoiceTests.cpp
 		tests/DeviceFixture.cpp

@@ -52,6 +52,10 @@ UsageScope DestinationScope(Usage usage)
 			return {
 			    VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
 			    VK_IMAGE_LAYOUT_UNDEFINED};
+		case Usage::StorageReadTask:
+			return {
+			    VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+			    VK_IMAGE_LAYOUT_UNDEFINED};
 		case Usage::StorageReadFragment:
 			return {
 			    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT,

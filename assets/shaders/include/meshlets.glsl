@@ -80,7 +80,8 @@ layout(buffer_reference, std430, buffer_reference_align = 4) buffer MeshletKept
 const uint kMeshletUnchecked = 0xffffffffu;
 
 // The frame's meshlet counts (Render::FrameStats): for each view, the triangles of the meshlets the
-// task stage keeps, then the meshlets. Render's kMeshletCountWords.
+// task stage draws, then the meshlets; and last the camera's meshlets it leaves out as hidden. Render's
+// kMeshletCountWords.
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer MeshletCounts
 {
 	uint words[];

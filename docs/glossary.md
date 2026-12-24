@@ -174,7 +174,7 @@ frame, into vertices every later pass and the ray-tracing refits read. Both are 
 
 A chain of ever smaller copies of the depth buffer, each texel the farthest depth of the texels
 under it, against which a whole meshlet or instance is tested for occlusion with a few reads; also
-called a hierarchical Z-buffer (HZB). Planned: see [dense geometry and ray tracing](dense-geometry-and-ray-tracing.md).
+called a hierarchical Z-buffer (HZB). See [occlusion culling](rendering.md#occlusion-culling).
 
 ### Destination
 

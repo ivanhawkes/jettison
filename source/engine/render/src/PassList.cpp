@@ -42,6 +42,7 @@ Layout LayoutOf(Usage usage)
 		case Usage::TransferWrite: return Layout::TransferDestination;
 		case Usage::Present: return Layout::Present;
 		case Usage::StorageReadVertex:
+		case Usage::StorageReadTask:
 		case Usage::StorageReadFragment: return Layout::None;
 	}
 	return Layout::None;
@@ -60,6 +61,7 @@ bool ValidFor(Usage usage, ResourceKind kind)
 		case Usage::SampledCompute:
 		case Usage::Present: return kind == ResourceKind::Image;
 		case Usage::StorageReadVertex:
+		case Usage::StorageReadTask:
 		case Usage::StorageReadFragment: return kind == ResourceKind::Buffer;
 		case Usage::StorageReadCompute:
 		case Usage::StorageWriteCompute:
@@ -80,6 +82,7 @@ bool ValidIn(Usage usage, PassKind kind)
 		case Usage::StencilRead:
 		case Usage::SampledFragment:
 		case Usage::StorageReadVertex:
+		case Usage::StorageReadTask:
 		case Usage::StorageReadFragment: return kind == PassKind::Graphics;
 		case Usage::SampledCompute:
 		case Usage::StorageReadCompute:
@@ -146,6 +149,7 @@ std::string_view ToString(Usage usage)
 		case Usage::SampledFragment: return "SampledFragment";
 		case Usage::SampledCompute: return "SampledCompute";
 		case Usage::StorageReadVertex: return "StorageReadVertex";
+		case Usage::StorageReadTask: return "StorageReadTask";
 		case Usage::StorageReadFragment: return "StorageReadFragment";
 		case Usage::StorageReadCompute: return "StorageReadCompute";
 		case Usage::StorageWriteCompute: return "StorageWriteCompute";

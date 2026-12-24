@@ -574,6 +574,17 @@ class FadeRenderer final : public Render::IRenderer
 	}
 
 
+	void SetOcclusionCulling(bool /*enabled*/) override
+	{
+	}
+
+
+	bool GetOcclusionCulling() const override
+	{
+		return true;
+	}
+
+
 	void SetFadeInSeconds(float /*seconds*/) override
 	{
 	}

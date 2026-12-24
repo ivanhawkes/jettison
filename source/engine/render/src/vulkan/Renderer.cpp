@@ -88,7 +88,7 @@ struct MeshletPushConstants
 	VkDeviceAddress kept{0};
 	VkDeviceAddress counts{0};
 	uint32_t stamp{0};
-	uint32_t unused{0};
+	MeshletOcclusion occlusion{MeshletOcclusion::Off};
 };
 static_assert(sizeof(MeshletPushConstants) == 64);
 static_assert(offsetof(MeshletPushConstants, stamp) == 56);
@@ -365,6 +365,8 @@ void Renderer::ReadSlot(std::uint32_t slot)
 		frame.meshletCountsPending = false;
 		m_pDeviceContext->ReadBuffer(
 		    frame.meshletCounts, m_meshletCounts.data(), sizeof(m_meshletCounts));
+		if (m_checkMeshlets)
+			m_meshletChecks.hidden += m_meshletCounts.back();
 	}
 	if (frame.screenshotPending)
 		SaveScreenshot(frame);
@@ -397,7 +399,8 @@ void Renderer::CreateLayouts()
 	// particles.comp steps and the particle program draws; the frame's outlines, which the outline
 	// passes read, and the ambient access, which lighting.glsl reads; the copy of the opaque
 	// surfaces the refractive draws read (mesh.frag); and the sorted emitters' order, which
-	// particles_sort.comp writes, and the resolved depth, which particle_soft fades by.
+	// particles_sort.comp writes, and the resolved depth, which particle_soft fades by; and the
+	// prepass's depth, which depth_pyramid.comp reads.
 	constexpr VkShaderStageFlags kFragmentCompute =
 	    VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 	constexpr VkShaderStageFlags kVertexCompute =
@@ -408,7 +411,7 @@ void Renderer::CreateLayouts()
 	m_meshlets = m_pDeviceContext->Paths().meshlets.enabled;
 	const VkShaderStageFlags meshletStages = m_meshlets ? kMeshletStages : 0;
 	m_drawStages = kDrawStages | meshletStages;
-	const std::array<VkDescriptorSetLayoutBinding, 23> frameBindings{{
+	const std::array<VkDescriptorSetLayoutBinding, 24> frameBindings{{
 	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
 	    {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
@@ -433,6 +436,7 @@ void Renderer::CreateLayouts()
 	    {20, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {21, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kVertexCompute, nullptr},
 	    {22, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+	    {23, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	}};
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
 
@@ -529,6 +533,15 @@ void Renderer::CreateLayouts()
 	m_deformLayout = {device, deformLayout};
 	m_pDeviceContext->SetDebugName(m_deformLayout, "deform-pipeline-layout");
 
+	const VkPushConstantRange pyramidRange{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(std::uint32_t)};
+	VkPipelineLayoutCreateInfo pyramidInfo = deformInfo;
+	pyramidInfo.pPushConstantRanges = &pyramidRange;
+	VkPipelineLayout pyramidLayout = VK_NULL_HANDLE;
+	if (vkCreatePipelineLayout(device, &pyramidInfo, nullptr, &pyramidLayout) != VK_SUCCESS)
+		throw std::runtime_error("failed to create the depth pyramid pipeline layout");
+	m_pyramidPipelineLayout = {device, pyramidLayout};
+	m_pDeviceContext->SetDebugName(m_pyramidPipelineLayout, "depth-pyramid-pipeline-layout");
+
 	const std::array<VkDescriptorSetLayout, 2> postSets{m_frameSetLayout, m_postSetLayout};
 	const VkPushConstantRange postRange{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PostPushConstants)};
 	VkPipelineLayoutCreateInfo postInfo{};
@@ -548,7 +561,7 @@ void Renderer::CreateLayouts()
 	    {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kFramesInFlight},
 	    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 13 * kFramesInFlight},
 	    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-	     9 * kFramesInFlight + kPostBindings * kPostSetCount},
+	     10 * kFramesInFlight + kPostBindings * kPostSetCount},
 	}};
 	VkDescriptorPoolCreateInfo poolInfo{};
 	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -644,6 +657,8 @@ void Renderer::CreatePassList()
 	m_particlesResource = m_passes.AddBuffer("particles");
 	m_particleOrderResource = m_passes.AddBuffer("particle-order");
 	m_deformedResource = m_passes.AddBuffer("deformed-vertices");
+	if (m_meshlets)
+		m_pyramidResource = m_passes.AddBuffer("depth-pyramid");
 
 	// The screens in the world that changed, before anything samples them. Their images come and go
 	// with the screens, so the pass orders each itself (ScreenRenderer) and declares none.
@@ -669,6 +684,27 @@ void Renderer::CreatePassList()
 	     {m_normalsResource, Usage::ColorAttachment},
 	     {m_objectIdsResource, Usage::ColorAttachment},
 	     {m_deformedResource, Usage::StorageReadVertex}});
+
+	// Occlusion culling, where the meshlet path is on (docs/rendering.md, "Occlusion culling"): the
+	// farthest depths of what the prepass drew, then the prepass's late phase, which draws the meshlets
+	// they do not hide and the prepass left to it. The resource is this frame's pyramid. The prepass
+	// reads the last frame's too, which is another buffer and which no pass of this frame writes: the
+	// barrier to the task stage after its build, a frame ago, covers every read of it since, and the
+	// one before its next build waits on them (PassList's first uses).
+	if (m_meshlets)
+	{
+		m_pyramidPass = m_passes.AddPass(
+		    "depth-pyramid", PassKind::Compute,
+		    {{m_depthResource, Usage::SampledCompute},
+		     {m_pyramidResource, Usage::StorageWriteCompute}});
+		m_latePrepassPass = m_passes.AddPass(
+		    "depth-prepass-late", PassKind::Graphics,
+		    {{m_depthResource, Usage::DepthAttachment},
+		     {m_normalsResource, Usage::ColorAttachment},
+		     {m_objectIdsResource, Usage::ColorAttachment},
+		     {m_deformedResource, Usage::StorageReadVertex},
+		     {m_pyramidResource, Usage::StorageReadTask}});
+	}
 
 	// The index list's allocator is zeroed by a fill, so the assignment can reserve from it with
 	// atomic adds; a fill is a transfer, and the plan orders it after the last frame's reads.
@@ -709,21 +745,23 @@ void Renderer::CreatePassList()
 	// The resolves are the opaque pass's: dynamic rendering resolves the multisampled colour into the
 	// single-sampled target as the pass ends, and the depth and stencil to sample zero, as attachment
 	// writes; the stencil is what the post passes test.
-	m_opaquePass = m_passes.AddPass(
-	    "opaque", PassKind::Graphics,
-	    {{m_hdrMsaaResource, Usage::ColorAttachment},
-	     {m_depthResource, Usage::DepthAttachment},
-	     {m_stencilResource, Usage::StencilAttachment},
-	     {m_hdrResource, Usage::ColorAttachment},
-	     {m_resolvedDepthResource, Usage::DepthAttachment},
-	     {m_resolvedStencilResource, Usage::StencilAttachment},
-	     {m_accessBlurredResource, Usage::SampledFragment},
-	     {m_shadowMapResource, Usage::SampledFragment},
-	     {m_clusterGridResource, Usage::StorageReadFragment},
-	     {m_lightIndicesResource, Usage::StorageReadFragment},
-	     {m_particlesResource, Usage::StorageReadVertex},
-	     {m_particleOrderResource, Usage::StorageReadVertex},
-	     {m_deformedResource, Usage::StorageReadVertex}});
+	std::vector<PassUse> opaqueUses{
+	    {m_hdrMsaaResource, Usage::ColorAttachment},
+	    {m_depthResource, Usage::DepthAttachment},
+	    {m_stencilResource, Usage::StencilAttachment},
+	    {m_hdrResource, Usage::ColorAttachment},
+	    {m_resolvedDepthResource, Usage::DepthAttachment},
+	    {m_resolvedStencilResource, Usage::StencilAttachment},
+	    {m_accessBlurredResource, Usage::SampledFragment},
+	    {m_shadowMapResource, Usage::SampledFragment},
+	    {m_clusterGridResource, Usage::StorageReadFragment},
+	    {m_lightIndicesResource, Usage::StorageReadFragment},
+	    {m_particlesResource, Usage::StorageReadVertex},
+	    {m_particleOrderResource, Usage::StorageReadVertex},
+	    {m_deformedResource, Usage::StorageReadVertex}};
+	if (m_meshlets)
+		opaqueUses.push_back({m_pyramidResource, Usage::StorageReadTask});
+	m_opaquePass = m_passes.AddPass("opaque", PassKind::Graphics, std::move(opaqueUses));
 
 	// A frame with a refractive draw (ProgramBlend::Refractive) takes the transparent draws out of the
 	// opaque pass, which then stores its multisampled targets: the resolved colour is copied with a
@@ -844,6 +882,22 @@ void Renderer::CreateTargets()
 	};
 	constexpr VkImageUsageFlags kRenderedAndRead =
 	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+
+	// Each frame in flight's depth pyramid. What the last frame's held is gone with it, so the next
+	// frame's early phase draws every meshlet.
+	m_lastPyramid.reset();
+	if (m_meshlets)
+	{
+		m_pyramidLevels = MakePyramidLayout({extent.width, extent.height});
+		for (FrameData &frame : m_frames)
+		{
+			frame.pyramid = {};
+			frame.pyramid = m_pDeviceContext->CreateBuffer(
+			    VkDeviceSize{m_pyramidLevels.texels} * sizeof(float),
+			    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+			    MemoryUse::Device, "depth-pyramid");
+		}
+	}
 
 	// The multisampled colour is cleared on load, and stored only in a frame whose transparent draws
 	// are a pass of their own (CreatePassList), so it is not transient.
@@ -1150,7 +1204,9 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	    m_opaqueCopySampler, frame.opaqueCopyView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	const VkDescriptorImageInfo resolvedDepth{
 	    m_outputSampler, m_targets.resolvedDepthView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-	std::array<VkWriteDescriptorSet, 23> writes{};
+	const VkDescriptorImageInfo prepassDepth{
+	    m_outputSampler, m_targets.depthSampleView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	std::array<VkWriteDescriptorSet, 24> writes{};
 	for (auto &write : writes)
 	{
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1220,6 +1276,9 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	writes[22].dstBinding = 22;
 	writes[22].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 	writes[22].pImageInfo = &resolvedDepth;
+	writes[23].dstBinding = 23;
+	writes[23].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+	writes[23].pImageInfo = &prepassDepth;
 	vkUpdateDescriptorSets(
 	    m_pDeviceContext->GetLogicalDevice(), static_cast<uint32_t>(writes.size()), writes.data(), 0,
 	    nullptr);
@@ -1428,6 +1487,8 @@ void Renderer::CreatePipelines()
 	m_particleStepPipeline = m_pPipelines->GetCompute("particles", m_particleLayout);
 	m_particleSortPipeline = m_pPipelines->GetCompute("particles_sort", m_particleLayout);
 	m_deformPipeline = m_pPipelines->GetCompute("deform", m_deformLayout);
+	if (m_meshlets)
+		m_pyramidPipeline = m_pPipelines->GetCompute("depth_pyramid", m_pyramidPipelineLayout);
 
 	m_clusterBoundsPipeline = m_pPipelines->GetCompute("cluster_bounds", m_clusterLayout);
 	m_clusterLightsPipeline = m_pPipelines->GetCompute("cluster_lights", m_clusterLayout);
@@ -1841,6 +1902,25 @@ void Renderer::WriteFrame(
 		WriteInstances(frame, draws);
 	}
 	WriteOutlines(frame);
+
+	// The camera's meshlets, if any, are drawn in two phases about this frame's pyramid, the first
+	// against the one the last frame left, if it left one.
+	m_frameOcclusion =
+	    m_occlusionCulling &&
+	    std::ranges::any_of(m_viewBatches, [](const DrawBatch &batch) { return batch.key.meshlets; });
+	const std::optional<PyramidCamera> last = std::exchange(m_lastPyramid, std::nullopt);
+	if (m_frameOcclusion)
+	{
+		m_lastPyramid = PyramidCamera{camera, constants.projection};
+		constants.pyramidLevels = m_pyramidLevels.levels;
+		constants.pyramids[0] = MakePyramidView(
+		    camera, constants.projection, camera, m_pDeviceContext->GetBufferAddress(frame.pyramid));
+		const FrameData &lastFrame = m_frames[(m_currentFrame + kFramesInFlight - 1) % kFramesInFlight];
+		if (last)
+			constants.pyramids[1] = MakePyramidView(
+			    last->camera, last->projection, camera,
+			    m_pDeviceContext->GetBufferAddress(lastFrame.pyramid));
+	}
 
 	// What this frame runs, now that the view's outlines are known.
 	m_frameAmbientOcclusion = m_ambientOcclusion;
@@ -2532,6 +2612,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	m_frameStats.viewBatches = static_cast<std::uint32_t>(m_viewBatches.size());
 	m_frameStats.viewTriangles = triangles(m_viewBatches) + m_meshletCounts[0];
 	m_frameStats.viewMeshlets = m_meshletCounts[1];
+	m_frameStats.viewHiddenMeshlets = m_meshletCounts.back();
 	for (std::uint32_t view = 1; view < kMeshletViews; ++view)
 	{
 		m_frameStats.shadowTriangles += m_meshletCounts.at(std::size_t{2} * view);
@@ -3438,6 +3519,8 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 	bound[m_particlesResource.index] = {VK_NULL_HANDLE, 0, m_particles.handle};
 	bound[m_particleOrderResource.index] = {VK_NULL_HANDLE, 0, m_particleOrder.handle};
 	bound[m_deformedResource.index] = {VK_NULL_HANDLE, 0, frame.deformed.handle};
+	if (m_meshlets)
+		bound[m_pyramidResource.index] = {VK_NULL_HANDLE, 0, frame.pyramid.handle};
 
 	if (std::exchange(m_opaqueCopyFresh, false) && m_targets.opaqueCopy.handle != VK_NULL_HANDLE)
 		RecordImageBarrier(
@@ -3466,7 +3549,16 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 		else if (planned.pass == m_shadowPass)
 			RecordShadows(frame, commandBuffer);
 		else if (planned.pass == m_prepassPass)
-			RecordDepthPrepass(frame, commandBuffer);
+			RecordDepthPrepass(
+			    frame, commandBuffer,
+			    m_frameOcclusion ? MeshletOcclusion::Early : MeshletOcclusion::Off);
+		else if (planned.pass == m_pyramidPass)
+			RecordDepthPyramid(frame, commandBuffer);
+		else if (planned.pass == m_latePrepassPass)
+		{
+			if (m_frameOcclusion)
+				RecordDepthPrepass(frame, commandBuffer, MeshletOcclusion::Late);
+		}
 		else if (planned.pass == m_clusterResetPass)
 			vkCmdFillBuffer(commandBuffer, m_lightIndices.handle, 0, sizeof(uint32_t), 0);
 		else if (planned.pass == m_clusterBoundsPass)
@@ -3529,12 +3621,14 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 
 void Renderer::RecordDepthBatches(
     VkCommandBuffer commandBuffer, std::span<const DrawBatch> batches, std::uint32_t cascade,
-    VkPipeline indexed, VkPipeline meshlets, std::uint32_t view) const
+    VkPipeline indexed, VkPipeline meshlets, std::uint32_t view, MeshletOcclusion occlusion) const
 {
 	VkPipeline boundPipeline = VK_NULL_HANDLE;
 	const Model *boundModel = nullptr;
 	for (const DrawBatch &batch : batches)
 	{
+		if (occlusion == MeshletOcclusion::Late && !batch.key.meshlets)
+			continue;
 		const Model &model = *batch.key.model;
 		const ModelLod &lod = model.m_lods[batch.key.lod];
 		const auto *pNamed = static_cast<const MaterialBinding *>(batch.key.material);
@@ -3576,7 +3670,7 @@ void Renderer::RecordDepthBatches(
 			{
 				RecordMeshlets(
 				    commandBuffer, batch, primitiveIndex, material.parameterOffset, cascade, view,
-				    view != 0);
+				    view != 0, occlusion);
 				continue;
 			}
 
@@ -3598,7 +3692,8 @@ void Renderer::RecordDepthBatches(
 
 void Renderer::RecordMeshlets(
     VkCommandBuffer commandBuffer, const DrawBatch &batch, std::uint32_t primitive,
-    std::uint32_t materialOffset, std::uint32_t cascade, std::uint32_t view, bool counted) const
+    std::uint32_t materialOffset, std::uint32_t cascade, std::uint32_t view, bool counted,
+    MeshletOcclusion occlusion) const
 {
 	const Model &model = *batch.key.model;
 	const MeshletRange &range = model.m_meshletRanges.at(primitive);
@@ -3621,7 +3716,8 @@ void Renderer::RecordMeshlets(
 		    view,
 		    kept,
 		    counted ? m_meshletCountsAddress : 0,
-		    MeshletStreamer::Stamp(m_frameNumber)};
+		    MeshletStreamer::Stamp(m_frameNumber),
+		    occlusion};
 		vkCmdPushConstants(
 		    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(MeshletPushConstants), &pushConstants);
 		m_pDeviceContext->DrawMeshTasks(commandBuffer, dispatch.groups, dispatch.rows);
@@ -3680,7 +3776,7 @@ void Renderer::RecordShadows(const FrameData &frame, VkCommandBuffer commandBuff
 			    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
 			RecordDepthBatches(
 			    commandBuffer, m_shadowBatches[cascade], cascade, m_shadowPipeline,
-			    m_meshletShadowPipeline, 1 + cascade);
+			    m_meshletShadowPipeline, 1 + cascade, MeshletOcclusion::Off);
 		}
 		vkCmdEndRendering(commandBuffer);
 		m_pDeviceContext->EndDebugLabel(commandBuffer);
@@ -3688,8 +3784,12 @@ void Renderer::RecordShadows(const FrameData &frame, VkCommandBuffer commandBuff
 }
 
 
-void Renderer::RecordDepthPrepass(const FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordDepthPrepass(
+    const FrameData &frame, VkCommandBuffer commandBuffer, MeshletOcclusion occlusion) const
 {
+	const VkAttachmentLoadOp load =
+	    occlusion == MeshletOcclusion::Late ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
+
 	// The normals and IDs are kept for the passes that read them at sample zero; where no surface is,
 	// the ID is 0, which names nothing.
 	std::array<VkRenderingAttachmentInfo, 2> colors{};
@@ -3697,7 +3797,7 @@ void Renderer::RecordDepthPrepass(const FrameData &frame, VkCommandBuffer comman
 	{
 		color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
 		color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-		color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+		color.loadOp = load;
 		color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 		color.clearValue.color = {{0.5f, 0.5f, 1.0f, 0.0f}};
 	}
@@ -3709,7 +3809,7 @@ void Renderer::RecordDepthPrepass(const FrameData &frame, VkCommandBuffer comman
 	depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
 	depth.imageView = m_targets.depthView;
 	depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-	depth.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+	depth.loadOp = load;
 	depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 
 	// Reversed-Z: the far end of the infinite frustum is depth 0.
@@ -3729,8 +3829,11 @@ void Renderer::RecordDepthPrepass(const FrameData &frame, VkCommandBuffer comman
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
 	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
-	RecordDepthBatches(commandBuffer, m_viewBatches, 0, m_prepassPipeline, m_meshletPrepassPipeline, 0);
+	RecordDepthBatches(
+	    commandBuffer, m_viewBatches, 0, m_prepassPipeline, m_meshletPrepassPipeline, 0, occlusion);
 	vkCmdEndRendering(commandBuffer);
+	if (occlusion == MeshletOcclusion::Early)
+		return;
 
 	// The outlined transparent parts' IDs over the opaque surfaces', furthest first, so where two
 	// cross the nearer's stands. A rendering of the IDs alone: on lavapipe (Mesa 26.2) a pipeline that
@@ -3748,8 +3851,44 @@ void Renderer::RecordDepthPrepass(const FrameData &frame, VkCommandBuffer comman
 	for (const SortedBatch &sorted : m_transparentBatches)
 		if (outlined(sorted))
 			RecordDepthBatches(
-			    commandBuffer, {&sorted.batch, 1}, 0, m_outlinedTransparentPipeline, VK_NULL_HANDLE, 0);
+			    commandBuffer, {&sorted.batch, 1}, 0, m_outlinedTransparentPipeline, VK_NULL_HANDLE, 0,
+			    MeshletOcclusion::Off);
 	vkCmdEndRendering(commandBuffer);
+}
+
+
+void Renderer::RecordDepthPyramid(const FrameData &frame, VkCommandBuffer commandBuffer) const
+{
+	if (!m_frameOcclusion)
+		return;
+	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_pyramidPipeline);
+	vkCmdBindDescriptorSets(
+	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_pyramidPipelineLayout, 0, 1, &frame.frameSet,
+	    0, nullptr);
+
+	// Each level reads the one before it.
+	VkMemoryBarrier2 levelWritten{};
+	levelWritten.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+	levelWritten.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+	levelWritten.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+	levelWritten.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+	levelWritten.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+	VkDependencyInfo dependency{};
+	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	dependency.memoryBarrierCount = 1;
+	dependency.pMemoryBarriers = &levelWritten;
+	for (std::uint32_t level = 0; level < m_pyramidLevels.levelCount; ++level)
+	{
+		if (level > 0)
+			vkCmdPipelineBarrier2(commandBuffer, &dependency);
+		vkCmdPushConstants(
+		    commandBuffer, m_pyramidPipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(level),
+		    &level);
+		const glm::uvec4 &size = m_pyramidLevels.levels[level];
+		vkCmdDispatch(
+		    commandBuffer, Math::DivideUp(size.y, kPyramidGroupSize),
+		    Math::DivideUp(size.z, kPyramidGroupSize), 1);
+	}
 }
 
 
@@ -4204,7 +4343,9 @@ void Renderer::RecordMeshBatch(
 		// A model's own materials are a block each primitive, its base-colour texture differing.
 		if (batch.key.meshlets)
 		{
-			RecordMeshlets(commandBuffer, batch, primitiveIndex, material.parameterOffset, 0, 0, true);
+			RecordMeshlets(
+			    commandBuffer, batch, primitiveIndex, material.parameterOffset, 0, 0, true,
+			    m_frameOcclusion ? MeshletOcclusion::Shown : MeshletOcclusion::Off);
 			continue;
 		}
 		const DrawPushConstants pushConstants{material.parameterOffset, 0u, model.m_streamAddress};

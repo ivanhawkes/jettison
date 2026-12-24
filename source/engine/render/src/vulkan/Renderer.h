@@ -32,6 +32,7 @@
 #include <jettison/render/ColourGrade.h>
 #include <jettison/render/Culling.h>
 #include <jettison/render/DebugDraw.h>
+#include <jettison/render/DepthPyramid.h>
 #include <jettison/render/DrawBatches.h>
 #include <jettison/render/FrameData.h>
 #include <jettison/render/FrameStats.h>
@@ -69,9 +70,9 @@ class ScreenRenderer;
 struct ScreenSource;
 struct ShownScreen;
 
-// The frame's meshlet counts (meshlets.glsl's MeshletCounts): two words a view, its triangles kept
-// and then its meshlets.
-inline constexpr std::uint32_t kMeshletCountWords = 2 * kMeshletViews;
+// The frame's meshlet counts (meshlets.glsl's MeshletCounts): two words a view, its triangles drawn
+// and then its meshlets, and one for the camera's meshlets left out as hidden.
+inline constexpr std::uint32_t kMeshletCountWords = 2 * kMeshletViews + 1;
 
 // The frame, as the declared pass list docs/rendering.md describes ("The frame"): the sun's
 // shadow cascades, each a depth-only rendering of every draw into one layer of the shadow map; the
@@ -284,6 +285,18 @@ class Renderer : private GradeTables
 		return m_lodThreshold;
 	}
 
+	// Whether the camera's meshlets hidden behind what the view draws are left out (docs/rendering.md,
+	// "Occlusion culling"). The frame is the same either way.
+	void SetOcclusionCulling(bool enabled)
+	{
+		m_occlusionCulling = enabled;
+	}
+
+	bool GetOcclusionCulling() const
+	{
+		return m_occlusionCulling;
+	}
+
 	// How long a draw first drawn after its scene is shown takes to fade in, in seconds, 0 for none
 	// (docs/rendering.md, "Fading in what loads late"). A draw fading in keeps how far it has come and
 	// takes the new length for the rest. Throws std::invalid_argument for a value that is negative or
@@ -442,6 +455,10 @@ class Renderer : private GradeTables
 		// the device for the frame's stats and read once the slot's fence is next waited on.
 		Buffer meshletCounts{};
 		bool meshletCountsPending{false};
+
+		// The depth pyramid this slot's frame builds, which the next frame's reads as the last's. Made
+		// with the targets, where the meshlet path is on.
+		Buffer pyramid{};
 
 		// A screenshot: the swapchain image as this slot's frame left it, copied out to be written
 		// to its files once the slot's fence is next waited on (or as the renderer is destroyed).
@@ -665,15 +682,21 @@ class Renderer : private GradeTables
 
 	void RecordShadows(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
-	void RecordDepthPrepass(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+	// The prepass whole with no occlusion culling; with it, its early or its late phase, the late one
+	// loading what the early one left.
+	void RecordDepthPrepass(
+	    const FrameData &frame, VkCommandBuffer commandBuffer, MeshletOcclusion occlusion) const;
+
+	void RecordDepthPyramid(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
 	// The batches' depth: the shadow cascades and the depth prepass, an indexed batch with the indexed
 	// pipeline and a meshlet batch with the meshlet one, but a primitive whose material has its own
 	// (MaterialBinding's prepassPipeline, meshletPrepassPipeline and shadowPipeline); culled against
-	// the view given (frame.glsl's meshletViews), view 0 the camera's.
+	// the view given (frame.glsl's meshletViews), view 0 the camera's. The late phase draws the meshlet
+	// batches alone.
 	void RecordDepthBatches(
 	    VkCommandBuffer commandBuffer, std::span<const DrawBatch> batches, std::uint32_t cascade,
-	    VkPipeline indexed, VkPipeline meshlets, std::uint32_t view) const;
+	    VkPipeline indexed, VkPipeline meshlets, std::uint32_t view, MeshletOcclusion occlusion) const;
 
 	// A meshlet batch's primitive: the task stage over its meshlets, a row of the dispatch for each of
 	// the batch's instances, in as many dispatches as every device takes, with the draw's material
@@ -681,7 +704,8 @@ class Renderer : private GradeTables
 	// the camera's view is drawn by the prepass and the opaque pass alike, and counted once.
 	void RecordMeshlets(
 	    VkCommandBuffer commandBuffer, const DrawBatch &batch, std::uint32_t primitive,
-	    std::uint32_t materialOffset, std::uint32_t cascade, std::uint32_t view, bool counted) const;
+	    std::uint32_t materialOffset, std::uint32_t cascade, std::uint32_t view, bool counted,
+	    MeshletOcclusion occlusion) const;
 
 	// Whether a batch records a primitive of its level (BatchPrimitives): by the pass of the model's
 	// own material for it, which the material cache placed this frame, when the batch is of one pass.
@@ -885,6 +909,9 @@ class Renderer : private GradeTables
 	// The deform pass: the frame set, and a draw's vertices and ranges as push constants.
 	Owned<VkPipelineLayout> m_deformLayout;
 
+	// The depth pyramid: the frame set, and the level a dispatch makes as a push constant.
+	Owned<VkPipelineLayout> m_pyramidPipelineLayout;
+
 	// The frame sets and the post sets are freed with it.
 	Owned<VkDescriptorPool> m_descriptorPool;
 	std::array<VkDescriptorSet, kPostSetCount> m_postSets{};
@@ -928,6 +955,7 @@ class Renderer : private GradeTables
 	PipelineRef m_particlePipeline;
 	PipelineRef m_softParticlePipeline;
 	PipelineRef m_deformPipeline;
+	PipelineRef m_pyramidPipeline;
 
 	// The sun's shadow map: one layer per cascade, a view of the whole array for the lighting
 	// include, one of each layer to render into, and the comparison sampler. Shared by the frames in
@@ -1041,6 +1069,19 @@ class Renderer : private GradeTables
 	std::uint64_t m_geometryBudget{0};
 	std::uint64_t m_textureBudget{0};
 	bool m_ambientOcclusion{true};
+
+	// Occlusion culling: whether it is asked for; whether this frame does it, having meshlets in its
+	// view; the pyramids' layout, for the targets' size; and the camera and projection that drew the
+	// last frame's pyramid, none where it built none.
+	struct PyramidCamera
+	{
+		CameraView camera;
+		glm::mat4 projection{1.0f};
+	};
+	bool m_occlusionCulling{true};
+	bool m_frameOcclusion{false};
+	PyramidLayout m_pyramidLevels{};
+	std::optional<PyramidCamera> m_lastPyramid;
 	float m_bloom{kDefaultBloom};
 
 	// What this frame runs: the prepass (asked for, or for ambient occlusion or an outline), ambient
@@ -1121,7 +1162,8 @@ class Renderer : private GradeTables
 	std::vector<std::uint32_t> m_meshletKeptScratch;
 
 	// The frame's meshlet counts' address, which the opaque and shadow passes' meshlet draws push, and
-	// the counts as the last slot waited on left them: each view's triangles, then its meshlets.
+	// the counts as the last slot waited on left them: each view's triangles, then its meshlets; and
+	// last the camera's left out as hidden.
 	VkDeviceAddress m_meshletCountsAddress{0};
 	std::array<std::uint32_t, kMeshletCountWords> m_meshletCounts{};
 	ClusterCheckTotals m_clusterChecks;
@@ -1180,6 +1222,7 @@ class Renderer : private GradeTables
 	PassResource m_particlesResource;
 	PassResource m_particleOrderResource;
 	PassResource m_deformedResource;
+	PassResource m_pyramidResource;
 	uint32_t m_screensPass{0};
 	uint32_t m_deformPass{0};
 	uint32_t m_shadowPass{0};
@@ -1208,6 +1251,10 @@ class Renderer : private GradeTables
 	// Absent from the plan on a swapchain that cannot be copied from.
 	static constexpr uint32_t kNoPass = UINT32_MAX;
 	uint32_t m_screenshotPass{kNoPass};
+
+	// Occlusion culling's, absent where the meshlet path is off.
+	uint32_t m_pyramidPass{kNoPass};
+	uint32_t m_latePrepassPass{kNoPass};
 
 	// The files the next frame is to be written to.
 	std::vector<std::filesystem::path> m_screenshotRequests;

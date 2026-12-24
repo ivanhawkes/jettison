@@ -587,6 +587,21 @@ Application::Application(
 		    console.Print(std::format("{:.2f}", m_pRenderer->GetLodThreshold()));
 	    });
 	m_console.RegisterCommand(
+	    "occlusion_culling",
+	    "Leaves out the meshlets hidden behind what the view draws, or draws them, or says whether it "
+	    "does, the frame the same either way: occlusion_culling [on|off]",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    {
+		    if (!arguments.empty())
+		    {
+			    const std::optional<bool> on = Core::ParseSwitch(arguments[0]);
+			    if (!on)
+				    throw std::invalid_argument{"takes on or off"};
+			    m_pRenderer->SetOcclusionCulling(*on);
+		    }
+		    console.Print(m_pRenderer->GetOcclusionCulling() ? "on" : "off");
+	    });
+	m_console.RegisterCommand(
 	    "fade_in",
 	    "Sets how many seconds a model first drawn after its scene is shown takes to fade in, 0 for "
 	    "none, or says what it is: fade_in [seconds]",
@@ -1155,8 +1170,9 @@ void Application::JudgeRun() const
 		const Render::MeshletCheckTotals &meshlets = m_meshletChecks;
 		Core::Log(
 		    Core::Severity::Info, kShell,
-		    "Meshlet check: {} frames compared, {} instances, {} meshlets kept, {} disagreed",
-		    meshlets.frames, meshlets.instances, meshlets.kept, meshlets.failures);
+		    "Meshlet check: {} frames compared, {} instances, {} meshlets kept, {} hidden, {} "
+		    "disagreed",
+		    meshlets.frames, meshlets.instances, meshlets.kept, meshlets.hidden, meshlets.failures);
 		if (meshlets.failures != 0)
 			throw std::runtime_error(
 			    "The meshlet check failed in " + std::to_string(meshlets.failures) + " of " +
@@ -1856,8 +1872,9 @@ void Application::DrawRendererPanel()
 	    "Meshes %u: %u outside the view, %u behind a horizon, %u too small to see", stats.meshes,
 	    stats.frustumCulled, stats.horizonCulled, stats.detailCulled);
 	ImGui::Text(
-	    "View: %u draws, %llu triangles, %u meshlets kept", stats.viewBatches,
-	    static_cast<unsigned long long>(stats.viewTriangles), stats.viewMeshlets);
+	    "View: %u draws, %llu triangles, %u meshlets kept, %u hidden", stats.viewBatches,
+	    static_cast<unsigned long long>(stats.viewTriangles), stats.viewMeshlets,
+	    stats.viewHiddenMeshlets);
 	ImGui::Text(
 	    "Shadow casters %u / %u / %u / %u, close %u, %llu triangles, %u meshlets kept",
 	    stats.shadowCasters[0], stats.shadowCasters[1], stats.shadowCasters[2], stats.shadowCasters[3],
@@ -1962,7 +1979,7 @@ void Application::ReportBenchmark() const
 	    "GPU time per pass (mean):\n{}"
 	    "Wall time per frame: {:.3f} ms\n"
 	    "Meshes {}: {} outside the view, {} behind a horizon, {} too small to see; {} draws of {} "
-	    "triangles, {} meshlets kept\n"
+	    "triangles, {} meshlets kept, {} hidden\n"
 	    "Shadow casters {} / {} / {} / {} in {} / {} / {} / {} draws, close {} in {}, {} triangles, {} "
 	    "meshlets kept\n"
 	    "Lights {}, {} listed\n"
@@ -1978,14 +1995,15 @@ void Application::ReportBenchmark() const
 	    m_measuredFrames, m_benchmarkAmbientOcclusion ? "on" : "off", m_arguments.bloom, passes,
 	    m_benchmarkSeconds * 1000.0 / m_arguments.benchmarkFrames, stats.meshes, stats.frustumCulled,
 	    stats.horizonCulled, stats.detailCulled, stats.viewBatches, stats.viewTriangles,
-	    stats.viewMeshlets, stats.shadowCasters[0], stats.shadowCasters[1], stats.shadowCasters[2],
-	    stats.shadowCasters[3], stats.shadowBatches[0], stats.shadowBatches[1], stats.shadowBatches[2],
-	    stats.shadowBatches[3], stats.shadowCasters[4], stats.shadowBatches[4], stats.shadowTriangles,
-	    stats.shadowMeshlets, stats.lights, stats.listedLights, stats.transparentBatches,
-	    stats.emitters, stats.particleSlots, stats.outlines, stats.deformedDraws,
-	    stats.deformedVertices, stats.deformedBytes, stats.deformedCoarser, stats.deformedAtRest,
-	    stats.geometryBudget, stats.poolBytes, stats.poolUsedSlots, stats.poolSlots, stats.meshletBytes,
-	    stats.levelBytes, stats.deformedBytes, stats.textureBytes, stats.textureBudget);
+	    stats.viewMeshlets, stats.viewHiddenMeshlets, stats.shadowCasters[0], stats.shadowCasters[1],
+	    stats.shadowCasters[2], stats.shadowCasters[3], stats.shadowBatches[0], stats.shadowBatches[1],
+	    stats.shadowBatches[2], stats.shadowBatches[3], stats.shadowCasters[4], stats.shadowBatches[4],
+	    stats.shadowTriangles, stats.shadowMeshlets, stats.lights, stats.listedLights,
+	    stats.transparentBatches, stats.emitters, stats.particleSlots, stats.outlines,
+	    stats.deformedDraws, stats.deformedVertices, stats.deformedBytes, stats.deformedCoarser,
+	    stats.deformedAtRest, stats.geometryBudget, stats.poolBytes, stats.poolUsedSlots,
+	    stats.poolSlots, stats.meshletBytes, stats.levelBytes, stats.deformedBytes, stats.textureBytes,
+	    stats.textureBudget);
 }
 
 

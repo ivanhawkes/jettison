@@ -48,6 +48,7 @@ enum class Usage
 	SampledFragment,     // an image read through a sampler in a fragment shader
 	SampledCompute,      // ... in a compute shader
 	StorageReadVertex,   // a storage buffer read by a vertex shader
+	StorageReadTask,     // ... by a task shader, on a device whose meshlet path is on
 	StorageReadFragment, // ... by a fragment shader
 	StorageReadCompute,  // a storage buffer or image read by a compute shader
 	StorageWriteCompute, // ... written by one

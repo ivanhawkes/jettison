@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 
+#include <jettison/render/DepthPyramid.h>
 #include <jettison/render/MeshletCull.h>
 
 namespace Jettison::Render
@@ -75,8 +76,12 @@ struct FrameUBO
 
 	// What the meshlets are culled against: the camera's view, then each shadow map's.
 	alignas(16) std::array<GpuMeshletView, kMeshletViews> meshletViews{};
+
+	// What hides the camera's meshlets: this frame's depth pyramid and the last's, and both's levels.
+	alignas(16) std::array<GpuPyramidView, 2> pyramids{};
+	alignas(16) std::array<glm::uvec4, kPyramidLevels> pyramidLevels{};
 };
-static_assert(sizeof(FrameUBO) == 1280);
+static_assert(sizeof(FrameUBO) == 1696);
 static_assert(offsetof(FrameUBO, projection) == 64);
 static_assert(offsetof(FrameUBO, sunDirection) == 128);
 static_assert(offsetof(FrameUBO, sunColorIntensity) == 144);
@@ -92,6 +97,8 @@ static_assert(offsetof(FrameUBO, shadowTexels) == 656);
 static_assert(offsetof(FrameUBO, closeShadow) == 672);
 static_assert(offsetof(FrameUBO, effects) == 688);
 static_assert(offsetof(FrameUBO, meshletViews) == 704);
+static_assert(offsetof(FrameUBO, pyramids) == 1280);
+static_assert(offsetof(FrameUBO, pyramidLevels) == 1472);
 
 // One entry of the light list, std430: frame.glsl's Light. Render::PackLight (render/Clusters.h)
 // fills it from a LightComponent.

@@ -31,6 +31,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/cluster_bounds.comp
 	shaders/cluster_lights.comp
 	shaders/deform.comp
+	shaders/depth_pyramid.comp
 	shaders/depth_of_field.frag
 	shaders/outline_flood.frag
 	shaders/outline_seed.frag

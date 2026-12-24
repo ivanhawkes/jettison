@@ -275,6 +275,13 @@ class IRenderer
 
 	virtual float GetLodThreshold() const = 0;
 
+	// Whether the meshlets in the camera's view hidden behind what it draws are left out, on unless
+	// set, where the meshlet path is on (docs/rendering.md, "Occlusion culling"). The frame is the same
+	// either way; FrameStats::viewHiddenMeshlets counts them.
+	virtual void SetOcclusionCulling(bool enabled) = 0;
+
+	virtual bool GetOcclusionCulling() const = 0;
+
 	// How long a draw first drawn after its scene is shown takes to fade in, Render::
 	// kDefaultFadeInSeconds unless set, 0 for none, as a reference frame has it (docs/rendering.md,
 	// "Fading in what loads late"). Throws std::invalid_argument for a value that is negative or not

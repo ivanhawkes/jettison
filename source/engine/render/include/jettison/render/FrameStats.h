@@ -33,6 +33,10 @@ struct FrameStats
 	std::uint64_t viewTriangles{0};
 	std::uint32_t viewMeshlets{0};
 
+	// The meshlets in the view left out as hidden by what is in front of them (docs/rendering.md,
+	// "Occlusion culling"), viewMeshlets the ones drawn.
+	std::uint32_t viewHiddenMeshlets{0};
+
 	// Each cascade's casters, and the instanced draws they became.
 	std::array<std::uint32_t, kShadowMaps> shadowCasters{};
 	std::array<std::uint32_t, kShadowMaps> shadowBatches{};

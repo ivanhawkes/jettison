@@ -73,7 +73,7 @@ devices before it was used ([what was checked](#facts-checked)).
 | Vertex | One 108-byte `Vertex` for every mesh, with two joint and weight sets | Meshlet vertices in a compact static layout; skinned meshes keep the current vertex |
 | Culling | CPU, per draw, in double precision: frustum, horizon, `TooSmallToSee`, `CastsInto` per cascade | GPU culling per instance and per meshlet, camera-relative in float, which render space already is |
 | Drawing | `vkCmdDrawIndexed` per batch and primitive, front to back | Task and mesh shaders for meshlet models; the indexed path stays |
-| Occlusion | The horizon test against bodies only | Two-pass occlusion culling against a depth pyramid ([J41](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md)) |
+| Occlusion | The horizon test for bodies; meshlets in two passes against a depth pyramid ([occlusion culling](rendering.md#occlusion-culling), J41) | As built |
 | Shading | Clustered forward, one pipeline and descriptor set per material, MSAA up to 4x | Unchanged; ray queries added inside `lighting.glsl` behind a variant |
 | Depth prepass | Every frame, the opaque pass drawn where it laid the depth ([decided](decisions.md#rendering)) | Unchanged, so rays are not traced for hidden fragments |
 | Shadows | The sun's four 2048² cascades and a close map; no point or spot shadows | Ray-traced sun shadows and opt-in local shadows where the device has ray queries; cascades otherwise |
@@ -462,11 +462,11 @@ device's reasons now.
 | Path | Needs | Without it |
 | --- | --- | --- |
 | Meshlet drawing | `meshShader`, `taskShader`, `multiDrawIndirect`, `drawIndirectCount` | The indexed path with the cooked levels of detail |
-| Occlusion culling | The meshlet path, `samplerFilterMinmax` | Frustum and horizon culling |
+| Occlusion culling | The meshlet path | Frustum and horizon culling |
 | Streaming | The meshlet path | The page file loaded whole |
 | Ray-traced effects | `accelerationStructure`, `rayQuery`, `bufferDeviceAddress` (descriptor indexing is required, [J68](kanban/03-done/geometry-and-ray-tracing/p2-ft-j68-bindless-textures.md)) | Cascades, no local shadows, screen-space AO, the environment cube |
 | Mega Geometry | `VK_NV_cluster_acceleration_structure` | Plain KHR bottom-level structures from one cooked level |
-| Visibility buffer and software raster | The meshlet path; `shaderBufferInt64Atomics` for a storage buffer, or `shaderImageInt64Atomics` for an R64 image, the form chosen in [J50](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j50-visibility-buffer-and-software-raster.md) | The mesh shaders' hardware raster, as [J41](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md) leaves it |
+| Visibility buffer and software raster | The meshlet path; `shaderBufferInt64Atomics` for a storage buffer, or `shaderImageInt64Atomics` for an R64 image, the form chosen in [J50](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j50-visibility-buffer-and-software-raster.md) | The mesh shaders' hardware raster, as [J41](kanban/03-done/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md) leaves it |
 
 Lavapipe has every path but Mega Geometry, so the gate covers them. The fallback stays under test:
 reference views run with each path forced off. Older cards, the [devices](#devices) without mesh
@@ -505,8 +505,9 @@ flowchart TD
   (coplanar paint strokes), and the reference frames hold.
 - **The meshlet check**, like the cluster check: with a renderer option on, the GPU's visible list
   for a frame is read back and compared with a CPU reference built on the same GLSL compiled as C++.
-- **Occlusion** is two-pass: draw what was visible last frame, build a depth pyramid with a min
-  reduction, test the rest against it and draw what passes. The horizon test stays, for bodies.
+- **Occlusion** is two-pass, in the task stage: draw what the last frame's depth pyramid does not hide,
+  build this frame's, test the rest against it and draw what passes
+  ([as built](rendering.md#occlusion-culling)). The horizon test stays, for bodies.
 - **Streaming.** A group refines only where it is resident, so a cut whose pages are missing draws
   their resident coarser groups instead ([culling meshlets](rendering.md#culling-meshlets); the
   tree is not walked, [decided](decisions.md#rendering)). The GPU writes the groups it wanted and lacked to a feedback buffer,
@@ -684,6 +685,9 @@ triangles, stays: timed drawn, neither of the others was 15% faster
   fixture mod's uncooked GLB over a cooked base draws indexed.
 
 ### J41. Occlusion culling
+
+Built 2026-12-24 ([the card](kanban/03-done/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md)), [occlusion culling](rendering.md#occlusion-culling) as
+built; its saving on the benchmark scene is still to be measured, by the commands in the card.
 
 - **Delivers.** The depth pyramid, the early and late passes. [Scope](scope.md) says In.
 - **Exit criterion.** A station interior's reference view draws the same image with fewer meshlets,

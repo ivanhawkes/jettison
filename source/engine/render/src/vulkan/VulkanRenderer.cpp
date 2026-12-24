@@ -234,6 +234,18 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	void SetOcclusionCulling(bool enabled) override
+	{
+		m_pRenderer->SetOcclusionCulling(enabled);
+	}
+
+
+	bool GetOcclusionCulling() const override
+	{
+		return m_pRenderer->GetOcclusionCulling();
+	}
+
+
 	void SetFadeInSeconds(float seconds) override
 	{
 		m_pRenderer->SetFadeInSeconds(seconds);

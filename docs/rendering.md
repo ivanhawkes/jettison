@@ -80,8 +80,9 @@ therefore adds its uses, never its synchronisation, and compute passes sit besid
 the same terms. The backend records the plan with dynamic rendering and synchronization2.
 
 Every pass is in every frame's plan, except `screenshot`, which is there only when the swapchain can
-be read back; `opaque-copy` and `transparent`, which only a frame with a refractive draw runs, a
-second plan the list compiles ([refraction](rendering-effects.md#refraction)); and
+be read back; `depth-pyramid` and `depth-prepass-late`, only where the meshlet path is on;
+`opaque-copy` and `transparent`, which only a frame with a refractive draw runs, a second plan the list
+compiles ([refraction](rendering-effects.md#refraction)); and
 `soft-transparent`, which only a frame with a soft emitter in view and no refractive draw runs, a
 third ([particles](rendering-effects.md#particles)). A pass a frame does not need records nothing, but its barriers are still recorded, so
 the plan the gate's synchronisation validation checks is the plan every run has. The diagram shows
@@ -94,6 +95,7 @@ flowchart TD
     deform["deform"]
     shadows["sun-shadows"]
     prepass["depth-prepass"]
+    pyramid["depth-pyramid,<br/>depth-prepass-late<br/>(meshlets)"]
     reset["cluster-reset"]
     bounds["cluster-bounds<br/>(when stale)"]
     lights["cluster-lights"]
@@ -106,7 +108,7 @@ flowchart TD
     dof["depth-of-field<br/>(a sequence's lens)"]
     output["output: tonemap, grade,<br/>fade, bars, UI"]
     readback["cluster-readback, screenshot"]
-    cpu --> screens --> deform --> shadows --> prepass --> reset --> bounds --> lights --> particles --> ao --> opaque
+    cpu --> screens --> deform --> shadows --> prepass --> pyramid --> reset --> bounds --> lights --> particles --> ao --> opaque
     opaque --> bloom --> outlines --> dof --> output --> readback
     opaque -.-> copy -.-> bloom
 ```
@@ -120,7 +122,10 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 3. **`sun-shadows`** (graphics). Each cascade renders its casters, depth only, into one layer of the
    shadow map ([sun shadows](#sun-shadows)). A scene with no sun only clears them.
 4. **`depth-prepass`** (graphics). The view's batches lay down depth, view-space normals and object
-   IDs, every frame ([the depth prepass](#the-depth-prepass)).
+   IDs, every frame ([the depth prepass](#the-depth-prepass)). Where the meshlet path is on,
+   **`depth-pyramid`** (compute, `depth_pyramid`) then reduces the depth it left, and
+   **`depth-prepass-late`** (graphics) draws the meshlets that uncovers
+   ([occlusion culling](#occlusion-culling)); a frame with no meshlets in view records neither.
 5. **`cluster-reset`** (transfer). Zeroes the light index list's allocator.
 6. **`cluster-bounds`** (compute, `cluster_bounds`). Each cluster's view-space bounds, rebuilt only
    in a frame whose projection, viewport or cluster range changed; the buffer keeps its contents.
@@ -1716,6 +1721,77 @@ be kept, and none it leaves out at that slack more. The smoke test's asteroid fi
 (`scene/field.yaml`) compares about 200 instances a frame, in the view and each cascade, and a run
 with the path on whose check compared none fails.
 
+### Occlusion culling
+
+A meshlet hidden behind what the view draws is left out, in two passes against a
+[depth pyramid](glossary.md#depth-pyramid) (J41), and the frame is the same to the byte as with none
+left out. It is on wherever the meshlet path is; the console's `occlusion_culling off` draws every
+meshlet the view keeps, for comparing. It is the camera's meshlets alone: indexed draws are drawn
+whole, and hide meshlets as any surface does, and a cascade's casters are not tested, as none of them
+is in the camera's depth.
+
+```mermaid
+flowchart TD
+    kept["The meshlets the view keeps<br/>(culling meshlets)"]
+    last{"Hidden by the last<br/>frame's pyramid?"}
+    early["depth-prepass:<br/>indexed draws, and these"]
+    build["depth-pyramid: this frame's,<br/>from the depth so far"]
+    now{"Hidden by<br/>this frame's?"}
+    late["depth-prepass-late"]
+    out["Left out, and counted"]
+    opaque["opaque: every meshlet<br/>this frame's does not hide"]
+    kept --> last
+    last -- no --> early --> build
+    last -- yes --> now
+    build --> now
+    now -- no --> late --> opaque
+    now -- yes --> out
+```
+
+- **The pyramid** (`depth_pyramid.comp`, `render/DepthPyramid.h`) is a buffer a frame in flight. Its
+  finest level holds, for each two by two pixels, the farthest depth of any of their samples, the least
+  since depth is reversed; each level after it the farthest of two by two texels of the one before, down
+  to one texel. A level's size is half the one before's rounded up, so a texel of any level covers whole
+  texels of the one before and an odd last row or column is never missed.
+- **The test** (`assets/shaders/include/depth_pyramid.glsl`, which the render suite compiles as C++).
+  The meshlet's sphere, grown by a ten-thousandth of its distance and radius, is boxed on the screen with
+  a pixel's margin, and read at the finest level where two texels along each axis hold the box: at most
+  four reads. It is hidden where its nearest point is farther than the farthest of them, strictly, so a
+  surface level with the one in front of it is still drawn. One that reaches the near plane, or is off
+  the pyramid's screen, is not hidden.
+- **Nothing visible is missing, whatever the last frame was.** The last frame's pyramid, read through
+  that frame's camera with what stands in the camera's own frame (`CameraView::frameOrigin`) taken to
+  have stood still, only chooses which pass draws a meshlet. What it hides is tested again against
+  this frame's own depth before it is left out. A camera cut, an object moved or gone, a page evicted or
+  a cut changed costs the late pass more meshlets, and the image nothing. A first frame, one after a
+  resize, and one after a frame that built none have no pyramid from before, so the early pass draws all.
+- **The opaque pass** draws what this frame's pyramid does not hide, in the batches' order: what the
+  early pass drew and this frame hides is behind the depth it tests for equal at every sample.
+- **Streaming is not told.** A hidden meshlet's page counts as used and its finer group as wanted, as
+  with no occlusion culling, so both draw the same cut from the same pages, and what comes out from
+  behind something is as fine as what hid it.
+- **The counts.** `FrameStats::viewHiddenMeshlets`, beside `viewMeshlets`, the ones drawn, in the dev
+  tools' Renderer panel and the benchmark's report. The [meshlet check](#drawing-meshlets) compares the
+  tests before this one, and says how many this one hid over its run; the smoke test fails where that is
+  none.
+
+Down the corridor of `scene/interior.yaml` at 960 x 540 (lavapipe, 2026-12-24), 429 of the 1,201
+meshlets the view keeps are hidden, and at 2560 x 1440, whose cut is finer, 1,017 of 1,942. More are
+behind the walls: the generated hab's meshlets there have spheres 8 m in radius on average, about a hab
+4 m in radius, as its coarser levels' meshlets gather triangles from all round it, so many reach in
+front of the wall that covers them. A pass's time is not measured yet
+([J41](kanban/03-done/geometry-and-ray-tracing/p6-ft-j41-occlusion-culling.md) has the command).
+
+Where two surfaces tie in depth at a sample, the prepass keeps the first drawn's normal and object ID.
+A meshlet left to the late pass is drawn after the rest of the frame's, so in the one frame it is
+uncovered such a tie can go the other way; what is shaded cannot, as the opaque pass keeps the batches'
+order. No frame compared has shown it.
+
+`scripts/occlusion-check.sh` draws every reference view with it on and off, and a flight through the
+interior a frame at a time from the run's first, with camera cuts and the bulkhead that hides half the
+scene gone and back between frames, and compares each pair byte for byte
+([build and gates](build-and-gates.md#other-scripts)).
+
 ### The meshlet page pool
 
 Every model's meshlet pages are in one buffer of slots (`MeshletPagePool`,
@@ -1935,7 +2011,7 @@ in flight, and reads them back after the frame's fence. With Tracy compiled in (
 the same spans are GPU zones named after the passes. `IRenderer::GetPassTimings` gives each pass's
 last and mean time, and `GetFrameStats` the frame's counts (meshes, culled draws by reason, batches,
 casters, lights listed, emitters, outlines). What the meshlet path draws the task stage chooses, so
-it counts the meshlets it keeps and their triangles, by view, into a buffer of the frame's with one
+it counts the meshlets it draws and their triangles, by view, and those it leaves out as hidden, into a buffer of the frame's with one
 atomic a workgroup, read once the slot's fence is next waited on: a meshlet draw's share of the
 triangles is a frame or two behind the rest. The dev tools' Renderer panel shows both, and the
 [benchmark](build-and-gates.md#benchmark) prints them.
@@ -2163,8 +2239,9 @@ committed images.
   [programs reloaded](#programs-reloaded)); cube maps and texture arrays from files; air over a mesh; the capture's planets and a gas giant's bands.
 - No spot or point light shadows; ray-traced ones are [J45](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j45-ray-traced-local-shadows.md), on devices with ray
   queries.
-- Meshlets, occlusion culling, streaming and ray tracing are planned in [dense geometry and ray
-  tracing](dense-geometry-and-ray-tracing.md).
+- Ray tracing is planned in [dense geometry and ray tracing](dense-geometry-and-ray-tracing.md).
+- Occlusion culling tests each meshlet by itself, in both phases of the prepass and in the opaque pass:
+  an instance wholly hidden still has its task workgroups run, and shadow casters are not tested.
 - The cluster range, shadow distance and level-of-detail threshold are constants of the backend;
   `IRenderer` has no setter for them.
 - An acquire that finds the swapchain out of date twice has no test ([J16](kanban/01-to-do/rendering/p3-ts-j16-a-test-of-an-acquire-out-of-date-twice.md)).
@@ -2185,7 +2262,7 @@ built and measured is in [history](history.md).
   - `PassList.h`: the declared pass list and its barrier plan.
   - `Camera.h`, `SceneView.h`: `CameraView`, the projection, render space, `ScreenRay`.
   - `Culling.h`, `DrawBatches.h`: culling, levels of detail, batching, back-to-front order.
-  - `Clusters.h`, `Shadows.h`, `Atmosphere.h`: the shaders' own GLSL compiled as C++.
+  - `Clusters.h`, `Shadows.h`, `Atmosphere.h`, `DepthPyramid.h`: the shaders' own GLSL compiled as C++.
   - `Material.h`, `Texture.h`, `Procedural.h`, `Mesh.h`: materials, texture decoding, shapes.
   - `FrameData.h`, `FrameStats.h`, `DebugDraw.h`, `Screenshot.h`, `Screen.h`.
 - `source/engine/render/src/vulkan`: the private backend: `Renderer`, `DeviceContext`,

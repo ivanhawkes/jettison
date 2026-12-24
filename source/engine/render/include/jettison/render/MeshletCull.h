@@ -209,6 +209,10 @@ struct MeshletCheckTotals
 	std::uint64_t instances{0};
 	std::uint64_t kept{0};
 
+	// The meshlets occlusion culling left out of the camera's view over those frames, which the check
+	// counts as kept: it compares the tests before that one.
+	std::uint64_t hidden{0};
+
 	// The frames that disagreed with the CPU, and what the first did.
 	std::uint64_t failures{0};
 	std::string firstFailure;
