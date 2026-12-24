@@ -540,10 +540,22 @@ void main()
 	if ((kVariants & kVariantAlphaBlend) != 0u)
 	{
 		float coverage = clamp(albedo.a, 0.0, 1.0);
-		outColor = vec4(colour * coverage, 0.0);
+		outColor = vec4(colour * coverage, LaidOver(colour * coverage));
 		outThrough = vec4(vec3(1.0 - coverage), 1.0);
 		return;
 	}
 #endif
 	outColor = vec4(colour, albedo.a);
+	bool mirrors = true;
+#ifndef TRIPLANAR
+	mirrors = (kVariants & (kVariantAlphaTest | kLobeTransmission)) == 0u;
+	if ((kVariants & kLobeTransmission) != 0u)
+		outColor.a = 1.0 + LaidOver(colour);
+#endif
+#ifdef RAY_QUERY
+	// What the frame's alpha says (view.glsl), but for an alpha-tested surface, whose alpha is its coverage, and
+	// for one seen through.
+	if (mirrors && shownBehind > 0.0)
+		outColor.a = -shownBehind;
+#endif
 }

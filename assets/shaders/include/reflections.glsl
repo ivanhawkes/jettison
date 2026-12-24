@@ -21,6 +21,10 @@ const float kMirroredWhole = 0.5;
 float mirrorRoughness = 0.0;
 float mirrorCavity = 1.0;
 
+// How far what a ray meets is, in metres, where it is infinitely far: within a half float, in which the
+// frame's alpha has where it is seen (view.glsl's MirroredBehind).
+const float kMirroredFar = 60000.0;
+
 float NormalTurn(vec3 normal)
 {
 	return max(length(dFdx(normal)), length(dFdy(normal)));
@@ -333,6 +337,7 @@ void MirrorScene(
 {
 	float away = length(renderPosition);
 	float share = MirroredShare(roughness);
+	mirroredBehind = 0.0;
 	if (frame.effects.w == 0u || share <= 0.0 || away >= kShadowRayRange)
 		return;
 	share *= 1.0 - ShadowCascadeBlend(away, kShadowRayRange);
@@ -347,8 +352,11 @@ void MirrorScene(
 
 	// The cube has the bodies in it, as it has whatever a ray misses.
 	vec3 mirrored;
+	float reach = kMirroredFar;
 	if (met && !BodyBefore(origin, way, hit.distance))
 	{
+		reach = min(hit.distance, kMirroredFar);
+
 		// A mirror turns a view by twice what it turns itself, and a lobe opens about as wide as its alpha.
 		float spread = frame.environment.y + 2.0 * turn + roughness * roughness;
 		mirrored =
@@ -356,6 +364,8 @@ void MirrorScene(
 	}
 	else
 		mirrored = PrefilteredRadiance(direction, roughness);
+	if (share >= 0.5)
+		mirroredBehind = MirroredBehind(reach, away, frame.environment.y, turn);
 	radiance = mix(radiance * access, mirrored * mirrorCavity, share);
 	access = 1.0;
 }

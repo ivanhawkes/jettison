@@ -31,6 +31,9 @@ layout(location = 0) out vec4 outColor;
 // The motion debug view's colour a pixel of movement: grey is still, and a full channel four pixels.
 const float kMotionViewScale = 0.125;
 
+// Farther behind a surface than anything mirrored is.
+const float kNoMirror = 1.0e6;
+
 // What is not a number stays out: a history that took one in would never be rid of it.
 vec3 Sane(vec3 colour)
 {
@@ -77,11 +80,21 @@ void main()
 	float lumas[9];
 	float nearest = -1.0;
 	ivec2 nearestPixel = pixel;
+
+	// How far behind its surface the nearest mirrored thing is, and whether the nearest surface is a mirror.
+	float behind = kNoMirror;
+	bool mirror = false;
+	bool laid = false;
 	for (int index = 0; index < 9; ++index)
 	{
 		ivec2 offset = ivec2(index % 3, index / 3) - 1;
 		ivec2 at = clamp(pixel + offset, ivec2(0), last);
-		vec3 colour = LumaChroma(Compressed(Sane(texelFetch(sceneColour, at, 0).rgb), exposure));
+		vec4 drawn = texelFetch(sceneColour, at, 0);
+		vec3 colour = LumaChroma(Compressed(Sane(drawn.rgb), exposure));
+		if (drawn.a < 0.0)
+			behind = min(behind, -drawn.a);
+		if (at == pixel)
+			laid = MostlyLaid(drawn.a, drawn.rgb);
 		lumas[index] = colour.x;
 		mean += colour;
 		squares += colour * colour;
@@ -96,6 +109,7 @@ void main()
 		{
 			nearest = depth;
 			nearestPixel = at;
+			mirror = drawn.a < 0.0;
 		}
 	}
 	mean /= 9.0;
@@ -108,6 +122,14 @@ void main()
 	                  : SkyMotionOf(
 	                        middle, size, vec2(frame.projection[0][0], frame.projection[1][1]),
 	                        transpose(mat3(frame.view)), lastViewProjection, jitter.z);
+
+	// What covered the surface is found where the surface was, and its history where what it shows was.
+	ivec2 was = clamp(ivec2(floor(middle - motion.xy)), ivec2(0), last);
+	if (mirror && motion.w > 0.0)
+		motion = MirroredMotionOf(
+		    vec2(nearestPixel) + 0.5 - jitter.xy, nearest, motion, behind, size,
+		    vec2(frame.projection[0][0], frame.projection[1][1]), frame.clusterDepth.x,
+		    transpose(mat3(frame.view)), lastViewProjection);
 	if (frame.counts.y == kDebugViewMotion)
 	{
 		outColor = vec4(clamp(0.5 + motion.xy * kMotionViewScale, 0.0, 1.0) / exposure, 0.0, 0.0);
@@ -122,10 +144,10 @@ void main()
 		frames = 0.0;
 	else if (WasCovered(
 	             LastDepth(max(nearest, 0.0), motion.z),
-	             uintBitsToFloat(lastDepths[texel.y * int(size.x) + texel.x])))
+	             uintBitsToFloat(lastDepths[was.y * int(size.x) + was.x])))
 		frames = 0.0;
 
-	float hold = IsThin(
+	float hold = !laid && IsThin(
 	                 lumas[0], lumas[1], lumas[2], lumas[3], lumas[4], lumas[5], lumas[6], lumas[7],
 	                 lumas[8], most.x - least.x)
 	                 ? 1.0

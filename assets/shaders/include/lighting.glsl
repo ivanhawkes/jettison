@@ -108,6 +108,12 @@ vec3 HairEnvironment(Surface surface, Lobes lobes, vec3 toViewer, float access)
 // reflections.glsl's, once the rays' start is defined.
 float mirrorTurn = 0.0;
 float mirrorCoatTurn = 0.0;
+
+// How far behind the surface what the last ray met is seen to stand, in metres, 0 where the lobe mirrors
+// nothing sharp; and the same of what the surface shows most of, 0 for its own colour, which temporal
+// anti-aliasing follows (temporal.glsl's MirroredMotionOf).
+float mirroredBehind = 0.0;
+float shownBehind = 0.0;
 void MirrorScene(
     vec3 reflected, vec3 normal, float roughness, float turn, vec3 renderPosition,
     inout vec3 radiance, inout float access);
@@ -135,6 +141,11 @@ vec3 EnvironmentLighting(
 		roughest = sqrt(
 		    mix(roughest * roughest, 1.0, lobes.anisotropy * lobes.anisotropy));
 	MirrorScene(reflected, normal, roughest, mirrorTurn, renderPosition, mirrored, mirroredAccess);
+
+	// By what it reflects, not by how bright that is: an edge in a mirror is between the two.
+	float own = dot(surface.albedo, vec3(1.0)) * (1.0 - surface.metallic);
+	float base = dot(SpecularColor(surface) * scaleBias.x + scaleBias.y, vec3(1.0));
+	shownBehind = base > own ? mirroredBehind : 0.0;
 #endif
 	vec3 radiance = EnvironmentBase(
 	    surface, lobes, textureLod(environmentIrradiance, normal, 0.0).rgb, mirrored, scaleBias, access,
@@ -161,6 +172,8 @@ vec3 EnvironmentLighting(
 			MirrorScene(
 			    coatReflected, coatNormal, lobes.clearcoatRoughness, mirrorCoatTurn, renderPosition,
 			    coatMirrored, coatAccess);
+		if (coatWeight * 3.0 > max(own, base))
+			shownBehind = mirroredBehind;
 #endif
 		vec3 coat = coatMirrored * ((coatScaleBias.x + coatScaleBias.y) * coatAccess);
 		radiance = radiance * (1.0 - coatWeight) + coat * coatWeight;

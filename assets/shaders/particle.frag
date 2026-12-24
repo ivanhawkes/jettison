@@ -56,6 +56,6 @@ void main()
 	vec3 light = fragColor.rgb * falloff;
 	if (emitter.albedo.a != 0.0)
 		light += emitter.albedo.rgb * ShadeVolume(fragRenderPosition) * cover;
-	outColor = vec4(light, cover);
-	outThrough = vec4(vec3(1.0 - cover), 1.0 - cover);
+	outColor = vec4(light, LaidOver(light));
+	outThrough = vec4(vec3(1.0 - cover), 1.0);
 }

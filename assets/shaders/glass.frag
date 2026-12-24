@@ -73,7 +73,8 @@ void main()
 	vec3 tint = MaterialParameter(kTint).rgb *
 	            MaterialTexture(kTintTexture, MaterialTexCoord(kTintTexture)).rgb;
 	vec4 emissive = MaterialParameter(kEmissive) * fragEmissiveScale;
-	outColor = vec4(reflected + emissive.rgb * emissive.a, 0.0);
+	vec3 light = reflected + emissive.rgb * emissive.a;
+	outColor = vec4(light, LaidOver(light));
 	outThrough = vec4(tint * (vec3(1.0) - reflectance), 1.0);
 	if (FadedOut(fragFade))
 		discard;

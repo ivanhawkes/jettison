@@ -42,6 +42,17 @@ const float kLeastThinRange = 0.02f;
 // The largest colour a history holds: under a half float's largest, so nothing it adds up is infinite.
 const float kMostRadiance = 30000.0f;
 
+// The motion to a pixel from where last, in clip space, was on the unjittered screen (MotionOf).
+vec4 MotionTo(vec4 last, vec2 pixel, vec2 viewport, float depthRatio, float frames)
+{
+	float lastX = (last.x / last.w * 0.5f + 0.5f) * viewport.x;
+	float lastY = (last.y / last.w * 0.5f + 0.5f) * viewport.y;
+	vec2 motion = vec2(pixel.x - lastX, pixel.y - lastY);
+	if (abs(motion.x) < kStillMotion && abs(motion.y) < kStillMotion)
+		motion = vec2(0.0f);
+	return vec4(motion.x, motion.y, depthRatio, frames);
+}
+
 // How far a surface moved over the last frame, in pixels (x, y), positive to the right and down; the
 // view depth it had then over the one it has (z); and how many frames of history it may keep (w), none
 // where it was behind the camera. pixel is its place on the unjittered screen, depth the reversed one there;
@@ -56,12 +67,7 @@ vec4 MotionOf(
 	vec4 last = lastViewProjection * vec4(now + moved, 1.0f);
 	if (last.w <= nearPlane)
 		return vec4(0.0f);
-	float lastX = (last.x / last.w * 0.5f + 0.5f) * viewport.x;
-	float lastY = (last.y / last.w * 0.5f + 0.5f) * viewport.y;
-	vec2 motion = vec2(pixel.x - lastX, pixel.y - lastY);
-	if (abs(motion.x) < kStillMotion && abs(motion.y) < kStillMotion)
-		motion = vec2(0.0f);
-	return vec4(motion.x, motion.y, last.w / viewDepth, frames);
+	return MotionTo(last, pixel, viewport, last.w / viewDepth, frames);
 }
 
 // The same for what is infinitely far, the sky: only the camera's turning moves it.
@@ -72,12 +78,29 @@ vec4 SkyMotionOf(
 	vec4 last = lastViewProjection * vec4(direction, 0.0f);
 	if (last.w <= 0.0f)
 		return vec4(0.0f);
-	float lastX = (last.x / last.w * 0.5f + 0.5f) * viewport.x;
-	float lastY = (last.y / last.w * 0.5f + 0.5f) * viewport.y;
-	vec2 motion = vec2(pixel.x - lastX, pixel.y - lastY);
-	if (abs(motion.x) < kStillMotion && abs(motion.y) < kStillMotion)
-		motion = vec2(0.0f);
-	return vec4(motion.x, motion.y, 1.0f, frames);
+	return MotionTo(last, pixel, viewport, 1.0f, frames);
+}
+
+// The same for what a surface mirrors (view.glsl's MirroredBehind), given the surface's own there: a point
+// that far behind it along the ray from the camera, which stands still where the surface and the scene
+// before it do.
+//
+// shortcut: what is mirrored is taken to move as the surface it is seen in does, so a thing that moves past a
+// still mirror is left to the neighbours to bound; upgrade with the hit's own instance's motion.
+vec4 MirroredMotionOf(
+    vec2 pixel, float depth, vec4 motion, float behind, vec2 viewport, vec2 projectionScale, float nearPlane,
+    mat3 fromView, mat4 lastViewProjection)
+{
+	float viewDepth = ViewDepthOfReversed(depth, nearPlane);
+	vec3 along = ViewPointAtDepth(pixel, viewport, projectionScale, 1.0f);
+	vec4 further = lastViewProjection * vec4(fromView * (along * (behind / length(along))), 0.0f);
+	float lastW = viewDepth * motion.z;
+	vec4 last = vec4(
+	    ((pixel.x - motion.x) / viewport.x * 2.0f - 1.0f) * lastW + further.x,
+	    ((pixel.y - motion.y) / viewport.y * 2.0f - 1.0f) * lastW + further.y, 0.0f, lastW + further.w);
+	if (last.w <= nearPlane)
+		return vec4(0.0f);
+	return MotionTo(last, pixel, viewport, motion.z, motion.w);
 }
 
 // The reversed depth a surface had last frame, by its motion.
@@ -136,6 +159,14 @@ vec3 ClipToBox(vec3 history, vec3 centre, vec3 halfSize)
 bool Alike(float middle, float neighbour, float range)
 {
 	return abs(middle - neighbour) < range * kAlikeShare;
+}
+
+// Whether most of a pixel's light was laid over what is behind it (view.glsl's LaidOver), a highlight on a
+// glass or a spark: the motion there is not its own, so what it leaves is not to be held.
+const float kMostlyLaid = 0.5f;
+bool MostlyLaid(float alpha, vec3 light)
+{
+	return alpha - 1.0f > LaidOver(light) * kMostlyLaid;
 }
 
 // Whether the middle of three by three pixels, in rows from the top left, is of something a pixel or less

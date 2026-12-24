@@ -32,4 +32,25 @@ JETTISON_VIEW_INLINE vec3 ViewPointAtDepth(vec2 pixel, vec2 viewport, vec2 proje
 	return vec3(ndcX * depth / projectionScale.x, ndcY * depth / projectionScale.y, -depth);
 }
 
+// The frame's colour has in its alpha what temporal anti-aliasing cannot see in the depths (temporal.glsl):
+// up to 1 for a surface showing its own colour; below 0, by as much as it is behind the surface in metres,
+// for one that shows more of a mirrored thing; and over 1 by the brightness a transparent draw, which has no
+// motion of its own, has laid over what is behind it, which it adds.
+JETTISON_VIEW_INLINE float LaidOver(vec3 light)
+{
+	return 0.25f * light.x + 0.5f * light.y + 0.25f * light.z;
+}
+
+// How far behind a surface what it mirrors is seen to stand, away metres from the camera: as far as it is
+// before a flat one, and nearer behind a round one, by the mirror equation. turn is how far the normal
+// turns over the pixel, in radians, and pixelAngle the angle of the pixel.
+//
+// shortcut: a hollow mirror is taken for a round one, whose image is elsewhere; upgrade with the turn's sign
+// where a scene has one.
+JETTISON_VIEW_INLINE float MirroredBehind(float reach, float away, float pixelAngle, float turn)
+{
+	float breadth = max(away * pixelAngle, 1e-12f);
+	return reach * breadth / (breadth + 2.0f * turn * reach);
+}
+
 #endif

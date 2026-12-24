@@ -297,8 +297,15 @@ is `render/Temporal.h`.
   nine. A thing a pixel or less across (`IsThin`), which some frames' samples miss, holds its history
   for a turn of the jitter. A screen's surface keeps one frame of history in a frame that draws it again, so
   a reading changes at once.
+- **What a mirror shows** moves as its image does and not as its surface: where the
+  [rays](rendering.md#reflections-by-rays) trace a reflection and the surface shows more of it than of its own
+  colour, the opaque pass leaves in the frame's alpha how far behind the surface the image stands, by the
+  mirror equation (`MirroredBehind`), so nearer behind a round mirror than a flat one, and the resolve
+  follows a point that far on. What is mirrored of the environment's cube alone moves with the surface.
 - **What it does not move**: transparent draws, particles and debug lines have no motion of their own and
-  take that of the opaque surface behind them. The outlines are drawn before the resolve, so their edges are
+  take that of the opaque surface behind them. They add to the same alpha how much light they lay over it, and
+  where that is most of a pixel's, a glint sliding over a glass or a spark, it is not held as a thin thing is,
+  or it would leave specks. The outlines are drawn before the resolve, so their edges are
   smoothed as the rest, and bloom with it. What a game draws over the scene, its waypoints and its UI, comes
   after the tonemap and is untouched.
 

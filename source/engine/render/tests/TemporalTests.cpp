@@ -251,6 +251,54 @@ TEST_CASE("Temporal: a surface's motion is right to a hundredth of a pixel, near
 }
 
 
+TEST_CASE(
+    "Temporal: what a mirror shows moves as its image does, and a glint on a glass is told from a star")
+{
+	// A flat floor: the image of a thing over it is as far under it, and stands still with it.
+	const CameraView last{
+	    .position = {0.3, 1.7, 0.0},
+	    .orientation = OrientationFromAngles(-0.5, 0.0, 0.1),
+	    .nearPlane = 0.1f};
+	CameraView now = last;
+	now.position += glm::dvec3{0.05, 0.01, -0.03};
+	now.orientation = OrientationFromAngles(-0.497, 0.0, 0.104);
+	const float aspect = static_cast<float>(kViewport.x / kViewport.y);
+	const glm::mat4 projection = ReversedInfinitePerspective(now.verticalFov, aspect, now.nearPlane);
+	for (const glm::dvec3 image :
+	     {glm::dvec3{0.2, -1.1, -4.0}, glm::dvec3{-1.0, -0.2, -3.0}, glm::dvec3{8.0, -40.0, -90.0}})
+	{
+		const glm::dvec3 way = image - now.position;
+		const glm::dvec3 floor = now.position - way * (now.position.y / way.y);
+		const double depth = -(glm::conjugate(now.orientation) * (floor - now.position)).z;
+		const glm::vec4 motion = Glsl::MirroredMotionOf(
+		    PixelOf(now, image), static_cast<float>(now.nearPlane / depth),
+		    Motion(last, now, floor, floor), static_cast<float>(glm::length(image - floor)), kViewport,
+		    {projection[0][0], projection[1][1]}, now.nearPlane,
+		    glm::mat3{glm::transpose(RenderViewMatrix(now))},
+		    ReversedInfinitePerspective(last.verticalFov, aspect, last.nearPlane) *
+		        RenderViewMatrix(last));
+		CHECK(glm::length(glm::dvec2{motion} - (PixelOf(now, image) - PixelOf(last, image))) < 0.02);
+	}
+
+	// The mirror equation of a ball of a radius: 1 / image = 1 / thing + 2 / radius.
+	const float pixelAngle = 0.001f;
+	const float away = 5.0f;
+	const float radius = 0.7f;
+	CHECK(
+	    Glsl::MirroredBehind(3.0f, away, pixelAngle, away * pixelAngle / radius) ==
+	    doctest::Approx(1.0f / (1.0f / 3.0f + 2.0f / radius)));
+	CHECK(Glsl::MirroredBehind(3.0f, away, pixelAngle, 0.0f) == doctest::Approx(3.0f));
+
+	// The alpha a star is drawn with, behind a glass that lays little over it, and a glint's.
+	const glm::vec3 star{2.0f, 2.0f, 1.5f};
+	const glm::vec3 sheen{0.02f, 0.02f, 0.03f};
+	const glm::vec3 glint{40.0f, 40.0f, 38.0f};
+	CHECK_FALSE(Glsl::MostlyLaid(1.0f, star));
+	CHECK_FALSE(Glsl::MostlyLaid(1.0f + Glsl::LaidOver(sheen), star + sheen));
+	CHECK(Glsl::MostlyLaid(1.0f + Glsl::LaidOver(glint), star + glint));
+}
+
+
 TEST_CASE("Temporal: the camera jumps where it is put, not where what it rides carries it")
 {
 	CameraView last;
@@ -394,4 +442,44 @@ TEST_CASE("Temporal: a cut leaves nothing of the frame before it")
 	// Which a frame with a history is not.
 	stage.Frames(Stage::kSettled);
 	CHECK(Difference(after, stage.Shot()) > 0);
+}
+
+
+TEST_CASE("Temporal: a small thing that moves fast leaves nothing behind it")
+{
+	Stage stage;
+	if (!stage.pRenderer)
+		return;
+
+	// Under three pixels across, and six from where it was a frame before.
+	const double distance = 400.0;
+	const double pixelsPerMetre = 540.0 / distance;
+	const double step = 6.0 / pixelsPerMetre;
+	auto &transform = stage.scene.Registry().get<Scene::WorldTransformComponent>(stage.box);
+	double across = -20.0 * step;
+	const auto move = [&]
+	{
+		across += step;
+		transform.matrix =
+		    glm::translate(glm::dmat4{1.0}, {across, 0.0, Stage::kCameraDistance - distance});
+	};
+	for (int frame = 0; frame < 12; ++frame)
+	{
+		move();
+		stage.Frames(1);
+	}
+	move();
+	const TextureData frame = stage.Shot();
+	REQUIRE(frame.height == 1080);
+	const int at = static_cast<int>(std::lround(frame.width / 2.0 + across * pixelsPerMetre));
+	int brightest = 0;
+	int left = 0;
+	for (std::uint32_t y = 0; y < frame.height; ++y)
+		for (std::uint32_t x = 0; x < frame.width; ++x)
+		{
+			int &most = std::abs(static_cast<int>(x) - at) <= 3 ? brightest : left;
+			most = std::max(most, Channel(frame, x, y, 0));
+		}
+	CHECK(brightest > 60);
+	CHECK(left <= 2);
 }
