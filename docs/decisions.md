@@ -900,6 +900,27 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   rebuild on a timer: a refit keeps the tree of the pose it was built in, which a pose far from it
   traces slower, never wrongly. A rebuild every so often is for when an effect's time shows it.
   [Rendering](rendering.md#ray-tracing)
+- **The sun's shadows by rays are a path of their own, on where the ray-tracing path is, but not on a CPU
+  device** (2026-12-24, J44), `--ray-shadows` and `--no-ray-shadows` either way: lavapipe's rays are slow, and
+  its reference views hold the cascades, with a few forced to rays, so both stay drawn.
+  [Rendering](rendering.md#sun-shadows-by-rays)
+- **One alpha-tested model within the ray-tracing range gives the whole frame back to the cascades** until
+  J59c (2026-12-24, J44). Rays would hit hair's cards as slabs, and hair counts its fibres in the close map;
+  mixing the two in a frame would keep the cost of both. It is logged, naming the model.
+  [Rendering](rendering.md#sun-shadows-by-rays)
+- **A shadow ray tests bodies as spheres, from a list of its own** (2026-12-24, J44). Nothing else casts a
+  planet's or a moon's shadow on a ship but the cascades: the frame's body list, which the air and the
+  rings read, leaves out a body with neither. [Rendering](rendering.md#sun-shadows-by-rays)
+- **A shadow ray starts off the surface by what its triangles were measured to stray, not by the level's error**
+  (2026-12-24, J44). The simplifier's error understates the distance two or three times, up to eight, and a ray
+  started by it left patches of skin in their own shadow; the cook measures each level's `stray` as it does an
+  authored level's error, and levels are chosen by the error as before. The start is also lifted to the smooth
+  surface the normals describe (Hanika, "Hacking the Shadow Terminator", *Ray Tracing Gems II*, 2021), by
+  one interpolated number rather than the triangle's corners, which would need another device feature.
+  [Rendering](rendering.md#sun-shadows-by-rays)
+- **Shadows by rays reach 2 km, and so do their casters** (2026-12-24, J44), the ray-tracing range, where the
+  cascades reach 400 m with casters from any distance sunwards. An instance the geometry budget leaves out casts
+  none, as the overflow order says. [Rendering](rendering.md#sun-shadows-by-rays)
 - **Today's paths stay as the fallback, kept under test** (2026-11-25, the user's). A device without
   mesh shaders or ray queries draws as now: indexed draws, cascades, screen-space ambient occlusion,
   the environment cube. Each new path is a switch whose off reason is logged, and reference views

@@ -93,6 +93,13 @@ layout(location = 8) flat out uint fragBody PER_VERTEX;
 // this location and multiplies its emissive parameter by.
 layout(location = 9) flat out vec4 fragEmissiveScale PER_VERTEX;
 #endif
+#ifdef RAY_QUERY
+// Where a ray may leave the surface, for the lit programs' variants that trace the sun's shadow
+// (lighting.glsl's LeaveSurface): how far the triangles it is traced against may stray from the
+// instance's as drawn, in metres; and the vertex's tangent plane, as its position's length along its
+// normal, which between the vertices tells how far the smooth surface stands off the flat triangle.
+layout(location = 1) out vec2 fragRayLeave PER_VERTEX;
+#endif
 #ifndef SHADOW_DEPTH
 // The share of the dither's range the instance draws, from x to y, which the prepass and the opaque
 // programs leave the rest of out (fade_in.glsl). The shadow pass has no fragment stage, so a model's
@@ -130,7 +137,8 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 #endif
 #if !defined(UNLIT) && !defined(DEPTH_ONLY)
 #ifndef PLANET
-	VERTEX_OUT(fragNormal) = normalize(mat3(transpose(inverse(instance.model))) * localNormal);
+	vec3 renderNormal = normalize(mat3(transpose(inverse(instance.model))) * localNormal);
+	VERTEX_OUT(fragNormal) = renderNormal;
 #endif
 	VERTEX_OUT(fragRenderPosition) = renderPosition.xyz;
 #endif
@@ -148,6 +156,9 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 #endif
 #ifndef DEPTH_ONLY
 	VERTEX_OUT(fragEmissiveScale) = instance.emissiveScale;
+#endif
+#ifdef RAY_QUERY
+	VERTEX_OUT(fragRayLeave) = vec2(instance.meshlet.w, dot(renderPosition.xyz, renderNormal));
 #endif
 #ifndef SHADOW_DEPTH
 	VERTEX_OUT(fragFade) = vec2(instance.fadeFrom, instance.fadeIn);

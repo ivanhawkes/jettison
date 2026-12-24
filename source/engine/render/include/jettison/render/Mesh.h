@@ -37,8 +37,9 @@ static_assert(offsetof(Vertex, joints1) == 56);
 static_assert(offsetof(Vertex, weights1) == 72);
 static_assert(offsetof(Vertex, tangent) == 88);
 
-// A level of detail: a run of a model's primitives, and its geometric error, the furthest its
-// surface strays from the model's finest, in the model's own units. Every level has the primitives
+// A level of detail: a run of a model's primitives, its geometric error, by which it is chosen, and how
+// far its surface strays from the model's finest at the furthest (Geometry::MeshLevel), both in the
+// model's own units. Every level has the primitives
 // the first has, in the same order, so a primitive's material is the first level's primitive at the
 // same place.
 struct ModelLod
@@ -46,6 +47,7 @@ struct ModelLod
 	std::uint32_t firstPrimitive{};
 	std::uint32_t primitiveCount{};
 	float error{};
+	float stray{};
 };
 
 // A sphere around every vertex of the model, in its own space: what culling tests. A skinned model's

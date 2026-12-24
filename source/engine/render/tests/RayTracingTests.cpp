@@ -57,3 +57,33 @@ TEST_CASE("Ray instances: the farthest leave first, a structure counted once how
 	// No more of them than the device takes.
 	CHECK(Draws(PlanRayInstances(candidates, 165, 1, 2)) == std::vector<std::uint32_t>{1, 2});
 }
+
+
+TEST_CASE(
+    "Ray stray: two levels are out by both their strays, at the instance's scale, and one by none")
+{
+	const std::vector<ModelLod> levels{{0, 1, 0.0f, 0.0f}, {1, 1, 0.1f, 0.25f}, {2, 1, 0.2f, 0.5f}};
+	CHECK(RayStray(levels, 2, 2, 4.0f) == 0.0f);
+	CHECK(RayStray(levels, 0, 1, 4.0f) == 1.0f);
+	CHECK(RayStray(levels, 2, 1, 4.0f) == 3.0f);
+
+	// A cut of meshlets is no level, the traced one's own triangles included.
+	CHECK(RayStray(levels, std::nullopt, 1, 4.0f) == 1.0f);
+}
+
+
+TEST_CASE("Bodies before the sun: one sunwards whose shadow reaches the range, and no other")
+{
+	constexpr glm::dvec3 kSun{0.0, 0.0, 1.0};
+	constexpr double kRange = 2'000.0;
+	constexpr double kRadius = 6.0e6;
+	CHECK(MayShade({{0.0, 0.0, 1.0e7}, kRadius}, kSun, kRange));
+	CHECK(MayShade({{kRadius + 1'999.0, 0.0, 1.0e7}, kRadius}, kSun, kRange));
+	CHECK_FALSE(MayShade({{kRadius + 2'001.0, 0.0, 1.0e7}, kRadius}, kSun, kRange));
+
+	// The sun is overhead: the planet is behind whatever is over its day side.
+	CHECK_FALSE(MayShade({{0.0, 0.0, -kRadius - 4.0e5}, kRadius}, kSun, kRange));
+
+	// A camera on the terminator, some of what is about it in the light and some past it.
+	CHECK(MayShade({{0.0, -kRadius, -1.0}, kRadius}, kSun, kRange));
+}

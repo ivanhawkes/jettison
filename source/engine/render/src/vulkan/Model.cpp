@@ -290,7 +290,8 @@ std::unique_ptr<Model> Model::FromMeshes(
 		model.m_vertices.insert(model.m_vertices.end(), level.vertices.begin(), level.vertices.end());
 		for (const uint32_t index : level.indices)
 			model.m_indices.push_back(base + index);
-		model.m_lods.push_back({static_cast<uint32_t>(model.m_primitives.size()), 1, level.error});
+		model.m_lods.push_back(
+		    {static_cast<uint32_t>(model.m_primitives.size()), 1, level.error, level.error});
 		model.m_primitives.push_back({firstIndex, static_cast<uint32_t>(level.indices.size()), {}});
 	}
 	model.Finish();

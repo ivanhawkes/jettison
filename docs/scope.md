@@ -195,8 +195,8 @@ How: [rendering](rendering.md), and
 | Physically based materials | In | glTF metallic-roughness, lit by image-based lighting from the sky's capture; the principled BSDF's further lobes (coat, sheen, specular, anisotropy, transmission, and subsurface as skin) as Blender exports them to glTF ([J74](kanban/00-epics/rendering/p6-ep-j74-the-principled-bsdf.md)) |
 | Materials as data | In | Parameters and texture sets in YAML, some animated over time (pulses, blinks) |
 | Point and spot lights | In | Finite ranges assigned to clusters, so a scene can carry hundreds |
-| Directional sun and its shadows | In | Cascaded shadow maps, stable under a moving camera |
-| Ray-traced shadows and ambient occlusion | Open | The sun's and opted-in local lights' shadows and ambient occlusion by ray queries where the device has them; cascades and screen-space occlusion stay the fallback ([J44](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md) to [J46](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)) |
+| Directional sun and its shadows | In | Traced by [rays](rendering.md#sun-shadows-by-rays) where the device can; cascaded shadow maps, stable under a moving camera, otherwise |
+| Ray-traced shadows and ambient occlusion | Open | By ray queries where the device has them; cascades and screen-space occlusion stay the fallback. The [sun's shadows](rendering.md#sun-shadows-by-rays) are built; opted-in local lights' and ambient occlusion are open ([J44](kanban/03-done/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md) to [J46](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)) |
 | Atmospheres and rings | In | Scattering shells and rings seen from orbit |
 | Sky | In | A procedural sky of stars, a band and nebula, per scene |
 | Reflections | In | Image-based lighting; ray-traced sharp reflections are open ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)); screen-space reflections are out, needing most of a G-buffer |
@@ -219,7 +219,7 @@ How: [rendering](rendering.md), and
 | Hair | Open | Alpha-tested cards, the engine's first alpha-tested materials ([J59](kanban/00-epics/characters/p6-ep-j59-hair-cards-and-alpha-tested-materials.md)); strands out |
 | Cloth | Out | No consumer asks for it |
 | Global illumination | Out | Image-based lighting and a sun serve the consumers' scenes |
-| Ray tracing | Open | Ray queries on plain KHR acceleration structures, which every vendor and lavapipe run: [the structures](rendering.md#ray-tracing) are built, no effect traces them yet; RTX Mega Geometry on NVIDIA where present ([J42](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md), [J48](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j48-mega-geometry.md), [the plan](dense-geometry-and-ray-tracing.md)) |
+| Ray tracing | Open | Ray queries on plain KHR acceleration structures, which every vendor and lavapipe run: [the structures](rendering.md#ray-tracing) are built, and the sun's shadows trace them; RTX Mega Geometry on NVIDIA where present ([J42](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md), [J48](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j48-mega-geometry.md), [the plan](dense-geometry-and-ray-tracing.md)) |
 | A screen in the world | In | A UI document drawn on a model's surface, for a cabin's instruments and a station's boards ([rendering](rendering.md#a-screen-in-the-world)) |
 | Video playback | In | AV1 and Opus from WebM on a screen in the world, decoded on the CPU ([video](video.md)); on the GPU is open ([J124](kanban/01-to-do/rendering/p5-ft-j124-video-decoded-on-the-gpu.md)) |
 | VR | Out | No consumer asks for it |

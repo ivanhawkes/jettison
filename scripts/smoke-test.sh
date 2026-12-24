@@ -260,14 +260,15 @@ run_app() {
 		status=$ground_status
 	fi
 	# The ray-tracing bench, its camera sent out and back in so its figures cross their levels of detail
-	# with the ray check on; then again in a budget that has draws and structures give way.
+	# with the ray check on; then again in a budget that has draws and structures give way, and with the
+	# sun's shadows traced, which a software device does only when asked.
 	traced_log="$(mktemp "${TMPDIR:-/tmp}/jettison-smoke-traced.XXXXXX")"
-	for traced_args in "" "--geometry-budget 3"; do
+	for traced_args in "" "--geometry-budget 3 --ray-shadows"; do
 		echo "smoke-test: the ray-tracing bench ${traced_args:-in the budget of the others}"
 		traced_user="$(mktemp -d "${TMPDIR:-/tmp}/jettison-smoke-user.XXXXXX")"
 		traced_command=("$@")
 		[ "$packed" -eq 0 ] || traced_command+=(--assets "$PWD/$pack" --content "$PWD/$content")
-		# shellcheck disable=SC2086 # two words, or none
+		# shellcheck disable=SC2086 # words, or none
 		if ! "${traced_command[@]}" $traced_args --scene "$scenes/traced.yaml" \
 			--run "@12 orbit 0.35 0.2 9 stage" --run "@20 orbit 0.35 0.2 18 stage" \
 			--run "@28 orbit 0.35 0.2 2.5 stage" --user-dir "$traced_user" 2>&1 |
@@ -368,6 +369,11 @@ if [ -n "${traced_log:-}" ] && [ -f "$traced_log" ] && grep -q 'Path ray tracing
 		! grep -Eq 'Ray check: .* ([6-9]|[1-9][0-9]+) structures built' "$traced_log"; then
 		echo "smoke-test: FAIL (the ray-tracing path was on and the bench's structures were not built and refitted)" >&2
 		grep 'Ray check:' "$traced_log" >&2 || true
+		status=1
+	fi
+	if ! grep -q "the sun's shadows: by rays" "$traced_log"; then
+		echo "smoke-test: FAIL (the ray-tracing path was on and no frame of the bench traced the sun's shadows)" >&2
+		grep -E "sun shadows|the sun's shadows" "$traced_log" >&2 || true
 		status=1
 	fi
 fi

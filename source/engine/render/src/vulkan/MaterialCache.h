@@ -131,6 +131,11 @@ struct MaterialBinding
 	// material's draws are indexed.
 	PipelineRef meshletPipeline;
 
+	// The two again of its program's variant that takes the sun's shadow by a ray (kRayVariantSuffix),
+	// for a frame whose sun's shadows are traced; the two above where it has none.
+	PipelineRef rayPipeline;
+	PipelineRef rayMeshletPipeline;
+
 	// It reads the copy of the opaque surfaces a frame with one takes before the transparent draws
 	// (Geometry::ReadsOpaqueCopy): transparent, drawn refractive or, where a variant blends it,
 	// blended.
@@ -204,10 +209,12 @@ class MaterialCache
 	// (ProgramBlend), and the opaque pass's meshlet
 	// variant of an opaque one where the meshlet path is on (meshlets); and the depth prepass's and
 	// the cascades', for an alpha-tested or double-sided material's own. Makes the texture
-	// table in the layout given. Registers the texture and material loaders, so a renderer is made
-	// once per resource manager. Reads the default program, which a missing asset tree fails here.
+	// table in the layout given. The programs' ray variants are built against rayLayout, the scene's
+	// with the rays' set after its own; null where the sun's shadows are never traced. Registers the
+	// texture and material loaders, so a renderer is made once per resource manager. Reads the default
+	// program, which a missing asset tree fails here.
 	void Init(
-	    VkDescriptorSetLayout textureLayout, VkPipelineLayout sceneLayout,
+	    VkDescriptorSetLayout textureLayout, VkPipelineLayout sceneLayout, VkPipelineLayout rayLayout,
 	    const RenderState &sceneState, const RenderState &transparentState,
 	    const RenderState &refractiveState, const RenderState &prepassState,
 	    const RenderState &shadowState, bool meshlets);
@@ -445,8 +452,12 @@ class MaterialCache
 	{
 		Geometry::ProgramDefinition definition;
 		Geometry::ResolvedMaterial defaults;
-		PipelineRef pipeline;
-		PipelineRef meshletPipeline;
+
+		// It has a variant that takes the sun's shadow by a ray (HasRayVariant).
+		bool rayVariant{false};
+
+		// What its materials with none of its variants bind, but their blocks.
+		Binding pipelines;
 	};
 
 	// The named material at the path, asked for on first use, marked resolved this frame.
@@ -468,10 +479,14 @@ class MaterialCache
 	std::optional<std::string> UnpairedCoverage(
 	    const std::string &name, const Geometry::ProgramDefinition &definition);
 
+	// Whether the program has a variant that takes the sun's shadow by a ray, of the same mount as its
+	// own fragment stage, so a mod that replaces the one is not drawn with the other; logged where it
+	// has none, and always false where nothing is traced.
+	bool HasRayVariant(const std::string &name);
+
 	// The pipelines of a program built with a set of its variants, made the first time they are
 	// asked for: what a binding binds but its block.
-	Binding Pipelines(
-	    const std::string &name, const Geometry::ProgramDefinition &definition, std::uint32_t variants);
+	Binding Pipelines(const std::string &name, const Program &program, std::uint32_t variants);
 
 	// Resolves a named material again if its definition moved, and takes its textures' elements as
 	// they are now. False while it cannot be drawn yet, or at all.
@@ -534,6 +549,7 @@ class MaterialCache
 	std::vector<std::uint32_t> m_freeTextures;
 	std::uint32_t m_nextTexture{0};
 	VkPipelineLayout m_sceneLayout{VK_NULL_HANDLE};
+	VkPipelineLayout m_rayLayout{VK_NULL_HANDLE};
 	bool m_meshlets{false};
 	RenderState m_sceneState;
 	RenderState m_transparentState;

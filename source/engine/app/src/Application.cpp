@@ -228,6 +228,7 @@ std::optional<DevTools::Palette> PaletteNamed(std::string_view name)
 // settings.
 constexpr std::string_view kMeshletsKey = "render.meshlets";
 constexpr std::string_view kRayTracingKey = "render.rayTracing";
+constexpr std::string_view kRayShadowsKey = "render.rayShadows";
 constexpr std::string_view kMegaGeometryKey = "render.megaGeometry";
 
 // The geometry budget in MiB (RendererOptions::geometryBudget), in the settings.
@@ -1393,6 +1394,8 @@ void Application::InitRenderer()
 	{ return !flagged && m_settings->Values().GetBool(key).value_or(true); };
 	options.paths.meshlets = allowed(m_arguments.noMeshlets, kMeshletsKey);
 	options.paths.rayTracing = allowed(m_arguments.noRayTracing, kRayTracingKey);
+	options.paths.rayShadows =
+	    m_arguments.rayShadows ? m_arguments.rayShadows : m_settings->Values().GetBool(kRayShadowsKey);
 	options.paths.megaGeometry = allowed(m_arguments.noMegaGeometry, kMegaGeometryKey);
 	options.paths.uiStencil = m_arguments.uiStencil;
 	options.drawEveryFrame = m_arguments.frameStep > 0.0;
@@ -1894,6 +1897,7 @@ void Application::DrawRendererPanel()
 	    stats.shadowCasters[0], stats.shadowCasters[1], stats.shadowCasters[2], stats.shadowCasters[3],
 	    stats.shadowCasters[4], static_cast<unsigned long long>(stats.shadowTriangles),
 	    stats.shadowMeshlets);
+	ImGui::Text("The sun's shadows by %s", stats.raySun ? "rays" : "the cascades");
 	ImGui::Text("Lights %u, %u listed", stats.lights, stats.listedLights);
 	ImGui::Text(
 	    "Transparent: %u draws; %u emitters in %u particle slots", stats.transparentBatches,
@@ -1993,7 +1997,7 @@ void Application::ReportBenchmark() const
 	Core::Log(
 	    Core::Severity::Info, kShell,
 	    "Benchmark: {} on {} at {}x{}, {} frames after {} to warm up, {} GPU frames measured, "
-	    "ambient occlusion {}, bloom {}\n"
+	    "ambient occlusion {}, bloom {}, the sun's shadows {}\n"
 	    "GPU time per pass (mean):\n{}"
 	    "Wall time per frame: {:.3f} ms\n"
 	    "Meshes {}: {} outside the view, {} behind a horizon, {} too small to see; {} draws of {} "
@@ -2012,7 +2016,8 @@ void Application::ReportBenchmark() const
 	    m_arguments.scenePath.empty() ? std::string{m_pGame->DefaultScene()}
 	                                  : m_arguments.scenePath.filename().string(),
 	    m_deviceName, m_frameWidth, m_frameHeight, m_arguments.benchmarkFrames, kBenchmarkWarmUp,
-	    m_measuredFrames, m_benchmarkAmbientOcclusion ? "on" : "off", m_arguments.bloom, passes,
+	    m_measuredFrames, m_benchmarkAmbientOcclusion ? "on" : "off", m_arguments.bloom,
+	    stats.raySun ? "by rays" : "by the cascades", passes,
 	    m_benchmarkSeconds * 1000.0 / m_arguments.benchmarkFrames, stats.meshes, stats.frustumCulled,
 	    stats.horizonCulled, stats.detailCulled, stats.viewBatches, stats.viewTriangles,
 	    stats.viewMeshlets, stats.viewHiddenMeshlets, stats.shadowCasters[0], stats.shadowCasters[1],

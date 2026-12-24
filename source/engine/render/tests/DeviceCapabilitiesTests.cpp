@@ -39,6 +39,7 @@ TEST_CASE("Device paths: a device with the features has meshlets and ray tracing
 	const DevicePaths paths = ChoosePaths(Lavapipe(), {});
 	CHECK(paths.meshlets.enabled);
 	CHECK(paths.rayTracing.enabled);
+	CHECK(paths.rayShadows.enabled);
 	CHECK_FALSE(paths.megaGeometry.enabled);
 	CHECK(paths.megaGeometry.why.find("clusterAccelerationStructure") != std::string::npos);
 }
@@ -78,6 +79,26 @@ TEST_CASE("Device paths: a setting turns a path off that the device offers, and 
 	CHECK(mega.rayTracing.enabled);
 	CHECK_FALSE(mega.megaGeometry.enabled);
 	CHECK(mega.megaGeometry.why.find("--no-mega-geometry") != std::string::npos);
+}
+
+
+TEST_CASE("Device paths: the sun's shadows are traced on the ray tracing path, on a CPU only if asked")
+{
+	DeviceCapabilities capabilities = Lavapipe();
+	const DevicePaths refused = ChoosePaths(capabilities, {.rayShadows = false});
+	CHECK(refused.rayTracing.enabled);
+	CHECK_FALSE(refused.rayShadows.enabled);
+	CHECK(refused.rayShadows.why.find("--no-ray-shadows") != std::string::npos);
+	const DevicePaths without = ChoosePaths(capabilities, {.rayTracing = false, .rayShadows = true});
+	CHECK_FALSE(without.rayShadows.enabled);
+	CHECK(without.rayShadows.why.find("the ray tracing path") != std::string::npos);
+
+	capabilities.cpu = true;
+	const DevicePaths slow = ChoosePaths(capabilities, {});
+	CHECK(slow.rayTracing.enabled);
+	CHECK_FALSE(slow.rayShadows.enabled);
+	CHECK(slow.rayShadows.why.find("a CPU") != std::string::npos);
+	CHECK(ChoosePaths(capabilities, {.rayShadows = true}).rayShadows.enabled);
 }
 
 
@@ -122,6 +143,7 @@ TEST_CASE("Device capabilities: the log carries the version, the limits and each
 	CHECK(Jettison::Test::Contains(lines, "at most 256 vertices and 256 primitives"));
 	CHECK(Jettison::Test::Contains(lines, "Path meshlets: on"));
 	CHECK(Jettison::Test::Contains(lines, "Path ray tracing: off, turned off"));
+	CHECK(Jettison::Test::Contains(lines, "Path ray-traced sun shadows: off, the device lacks"));
 	CHECK(Jettison::Test::Contains(lines, "Path mega geometry: off"));
 	CHECK(
 	    Jettison::Test::Contains(

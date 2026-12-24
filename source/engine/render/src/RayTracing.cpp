@@ -56,4 +56,21 @@ std::vector<RayCandidate> PlanRayInstances(
 	std::ranges::sort(candidates, {}, &RayCandidate::draw);
 	return candidates;
 }
+
+
+float RayStray(
+    std::span<const ModelLod> levels, std::optional<std::uint32_t> drawn, std::uint32_t traced,
+    float largestScale)
+{
+	if (drawn == traced)
+		return 0.0f;
+	return ((drawn ? levels[*drawn].stray : 0.0f) + levels[traced].stray) * largestScale;
+}
+
+
+bool MayShade(const Math::DSphere &body, const glm::dvec3 &towardsSun, double range)
+{
+	const double along = glm::dot(body.centre, towardsSun);
+	return along > -range && glm::length(body.centre - along * towardsSun) < body.radius + range;
+}
 } // namespace Jettison::Render

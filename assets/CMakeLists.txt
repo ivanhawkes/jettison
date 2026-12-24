@@ -103,6 +103,35 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/particle.vert OUTPUT shaders/particle_soft.vert)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/particle.frag OUTPUT shaders/particle_soft.frag DEFINES SOFT)
+# Each lit program again with RAY_QUERY, under its name with _rays (Render::kRayVariantSuffix): the sun's
+# shadow by a ray, in place of the cascades' (docs/rendering.md, "Sun shadows"). A stage that hands on
+# nothing for the ray is the program's own.
+foreach(variant IN ITEMS "mesh_rays" "mesh_triplanar_rays TRIPLANAR" "glass_rays GLASS")
+	separate_arguments(variant)
+	list(POP_FRONT variant program)
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/mesh.vert OUTPUT shaders/${program}.vert DEFINES RAY_QUERY ${variant})
+endforeach()
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/meshlet.mesh OUTPUT shaders/mesh_rays.mesh DEFINES RAY_QUERY)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/meshlet.mesh OUTPUT shaders/mesh_triplanar_rays.mesh DEFINES RAY_QUERY TRIPLANAR)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/mesh.vert OUTPUT shaders/planet_rays.vert DEFINES PLANET)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particle.vert OUTPUT shaders/particle_rays.vert)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particle.vert OUTPUT shaders/particle_soft_rays.vert)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/mesh.frag OUTPUT shaders/mesh_rays.frag DEFINES RAY_QUERY)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/mesh.frag OUTPUT shaders/mesh_triplanar_rays.frag DEFINES RAY_QUERY TRIPLANAR)
+foreach(program IN ITEMS glass planet particle)
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/${program}.frag OUTPUT shaders/${program}_rays.frag DEFINES RAY_QUERY)
+endforeach()
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particle.frag OUTPUT shaders/particle_soft_rays.frag DEFINES RAY_QUERY SOFT)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/sky.frag OUTPUT shaders/sky_capture.frag DEFINES CAPTURE)
 # A UI draw coloured by a CSS gradient: the overlay's stages, its fragment stage with GRADIENT.

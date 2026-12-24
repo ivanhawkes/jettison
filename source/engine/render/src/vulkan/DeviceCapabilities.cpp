@@ -208,6 +208,7 @@ DeviceCapabilities ReadCapabilities(VkPhysicalDevice device)
 
 	DeviceCapabilities capabilities;
 	capabilities.apiVersion = properties.properties.apiVersion;
+	capabilities.cpu = properties.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
 	capabilities.pushDescriptor = features14.pushDescriptor == VK_TRUE;
 	capabilities.maintenance5 = features14.maintenance5 == VK_TRUE;
 	capabilities.maintenance6 = features14.maintenance6 == VK_TRUE;
@@ -272,6 +273,12 @@ DevicePaths ChoosePaths(const DeviceCapabilities &capabilities, const PathSettin
 	         {"rayQuery", capabilities.rayQuery},
 	         {"bufferDeviceAddress", capabilities.bufferDeviceAddress}}));
 
+	paths.rayShadows = Decide(
+	    settings.rayShadows.value_or(true), "--no-ray-shadows or render.rayShadows",
+	    Lacking({{"the ray tracing path", paths.rayTracing.enabled}}));
+	if (paths.rayShadows.enabled && capabilities.cpu && !settings.rayShadows)
+		paths.rayShadows = {false, "the device is a CPU, on which --ray-shadows turns it on"};
+
 	// Cluster structures are built over the ray tracing path's, so it is off with that one.
 	paths.megaGeometry = Decide(
 	    settings.megaGeometry, "--no-mega-geometry or render.megaGeometry",
@@ -324,6 +331,7 @@ std::vector<std::string> DescribeCapabilities(
 	        YesNo(c.clusterAccelerationStructure), c.maxVerticesPerCluster, c.maxTrianglesPerCluster));
 	lines.push_back("Path " + PathText("meshlets", paths.meshlets));
 	lines.push_back("Path " + PathText("ray tracing", paths.rayTracing));
+	lines.push_back("Path " + PathText("ray-traced sun shadows", paths.rayShadows));
 	lines.push_back("Path " + PathText("mega geometry", paths.megaGeometry));
 
 	const std::array<StencilChoice, kStencilFormats> choices = StencilChoices(c);

@@ -1,5 +1,8 @@
-#version 450
+#version 460
 #extension GL_GOOGLE_include_directive : require
+#ifdef RAY_QUERY
+#extension GL_EXT_ray_query : require
+#endif
 
 // A particle's light and cover (docs/rendering-effects.md, "Particles"): a disc, or a capsule along its
 // streak, fading as (1 - r^2)^2 from its middle line to its edge. It adds its colour and, when its

@@ -150,11 +150,13 @@ MaterialCache::MaterialCache(
 
 
 void MaterialCache::Init(
-    VkDescriptorSetLayout textureLayout, VkPipelineLayout sceneLayout, const RenderState &sceneState,
-    const RenderState &transparentState, const RenderState &refractiveState,
-    const RenderState &prepassState, const RenderState &shadowState, bool meshlets)
+    VkDescriptorSetLayout textureLayout, VkPipelineLayout sceneLayout, VkPipelineLayout rayLayout,
+    const RenderState &sceneState, const RenderState &transparentState,
+    const RenderState &refractiveState, const RenderState &prepassState, const RenderState &shadowState,
+    bool meshlets)
 {
 	m_sceneLayout = sceneLayout;
+	m_rayLayout = rayLayout;
 	m_meshlets = meshlets;
 	m_sceneState = sceneState;
 	m_transparentState = transparentState;
@@ -380,10 +382,28 @@ MaterialCache::Program MaterialCache::MakeProgram(const std::string &name)
 					variant.blend = Geometry::ProgramBlend::Opaque;
 		}
 	program.defaults = Geometry::ResolveDefaults(program.definition);
-	const Binding pipelines = Pipelines(name, program.definition, 0);
-	program.pipeline = pipelines.pipeline;
-	program.meshletPipeline = pipelines.meshletPipeline;
+	program.rayVariant = HasRayVariant(name);
+	program.pipelines = Pipelines(name, program, 0);
 	return program;
+}
+
+
+bool MaterialCache::HasRayVariant(const std::string &name)
+{
+	if (m_rayLayout == VK_NULL_HANDLE)
+		return false;
+	const std::string path = ProgramFilePath(name + kRayVariantSuffix, ShaderStage::Fragment);
+	const std::optional<Vfs::FileInfo> own =
+	    m_descriptors.Locate(name, ProgramFilePath(name, ShaderStage::Fragment));
+	const std::optional<Vfs::FileInfo> variant = m_descriptors.Locate(name, path);
+	if (own && variant && own->mount == variant->mount)
+		return true;
+	Core::Log(
+	    Core::Severity::Debug, kRender,
+	    "program '{}' has no '{}' of its own mount: where it is lit, no ray-traced shadow of the sun "
+	    "falls on it",
+	    name, path);
+	return false;
 }
 
 
@@ -477,8 +497,10 @@ std::size_t MaterialCache::ReloadChangedPrograms(std::span<const std::string> re
 
 
 MaterialCache::Binding MaterialCache::Pipelines(
-    const std::string &name, const Geometry::ProgramDefinition &definition, std::uint32_t variants)
+    const std::string &name, const Program &program, std::uint32_t variants)
 {
+	const Geometry::ProgramDefinition &definition = program.definition;
+	const std::string rayName = name + kRayVariantSuffix;
 	const Geometry::ProgramBlend blend = Geometry::BlendOf(definition, variants);
 	const bool masked = blend == Geometry::ProgramBlend::Masked;
 	Binding binding;
@@ -496,6 +518,9 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	if (binding.transparent)
 	{
 		binding.pipeline = m_pipelines.Get({name, state, m_sceneLayout, variants});
+		binding.rayPipeline = program.rayVariant
+		                          ? m_pipelines.Get({rayName, state, m_rayLayout, variants})
+		                          : binding.pipeline;
 		return binding;
 	}
 
@@ -513,6 +538,9 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		state.alphaToCoverage = false;
 	}
 	binding.pipeline = m_pipelines.Get({name, state, m_sceneLayout, drawn, true});
+	binding.rayPipeline = program.rayVariant
+	                          ? m_pipelines.Get({rayName, state, m_rayLayout, drawn, true})
+	                          : binding.pipeline;
 	RenderState prepass = m_prepassState;
 	prepass.cullMode = state.cullMode;
 
@@ -532,6 +560,9 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		RenderState meshlets = state;
 		meshlets.vertices = VertexLayout::Meshlets;
 		binding.meshletPipeline = m_pipelines.Get({name, meshlets, m_sceneLayout, drawn, true});
+		binding.rayMeshletPipeline =
+		    program.rayVariant ? m_pipelines.Get({rayName, meshlets, m_rayLayout, drawn, true})
+		                       : binding.meshletPipeline;
 		if (binding.doubleSided)
 		{
 			prepass.vertices = VertexLayout::Meshlets;
@@ -625,8 +656,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 			// Every path is checked, and the pipelines built (a variant's for the first time can fail,
 			// its SPIR-V mid-edit), before any texture is loaded or released, so a failure cannot
 			// strand the handles taken before it or leave the material holding ones it gave back.
-			const Binding pipelines =
-			    Pipelines(definition.program, program.definition, resolved.variants);
+			const Binding pipelines = Pipelines(definition.program, program, resolved.variants);
 			for (const std::string &path : resolved.textures)
 				if (!path.empty() && !Vfs::FileSystem::IsValidPath(path))
 					throw std::runtime_error("texture '" + path + "' is not a virtual path");
@@ -781,11 +811,8 @@ void MaterialCache::EnsureModel(
 				primitiveSets.texCoordMask = 1u << texCoords;
 			}
 		}
-		material.binding = {};
-		material.binding.pipeline = m_pDefaultProgram->pipeline;
+		material.binding = m_pDefaultProgram->pipelines;
 		material.binding.parameterOffset = static_cast<std::uint32_t>(parameters.size());
-		material.binding.meshletPipeline = m_pDefaultProgram->meshletPipeline;
-		material.binding.fades = m_pDefaultProgram->definition.fades;
 		AppendBlock(slots, primitiveSets, defaults, 0.0, parameters);
 	}
 	materials.parameterFrame = m_frame;

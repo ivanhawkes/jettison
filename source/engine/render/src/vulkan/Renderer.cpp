@@ -193,6 +193,13 @@ constexpr double kDefaultSunAngularRadius = 0.004652;
 // it keeps a lit surface from shadowing itself.
 constexpr float kShadowSlopeBias = -2.0f;
 
+// How many pixels' breadth a ray towards the sun starts off the surface it is traced for, beside what
+// its model's levels stray: enough for a draw traced by the very triangles it is drawn by. And, where
+// draws go by meshlets, how many times the selection's threshold: a cut is out by the threshold as the
+// simplifier reckons it, and the test content's levels were measured to stray two or three times that.
+constexpr float kRayLiftPixels = 1.0f;
+constexpr float kCutStrayPerError = 3.0f;
+
 // The brightest the sun's disc is drawn. Its true radiance, irradiance over the half-degree disc's
 // solid angle, is tens of thousands of times its intensity and would overflow the half-float HDR
 // target; past this the tonemapper shows white either way.
@@ -316,6 +323,12 @@ void Renderer::Init()
 	Replace(IdentityLut(kMinLutSize), "identity", true);
 	ReplaceSequence(IdentityLut(kMinLutSize), "identity");
 	WritePostSets();
+
+	// Before the pipelines: the lit programs' ray variants are built against its set.
+	if (m_pDeviceContext->Paths().rayTracing.enabled)
+		m_pRays = std::make_unique<RayScene>(
+		    m_pDeviceContext, *m_pPipelines, *m_pMaterials, *m_pModels, m_frameSetLayout,
+		    m_textureSetLayout, kFramesInFlight);
 	CreatePipelines();
 	m_pOverlay = std::make_unique<OverlayRenderer>(
 	    m_pDeviceContext,
@@ -325,10 +338,6 @@ void Renderer::Init()
 	m_pOverlay->Init();
 	m_pScreens = std::make_unique<ScreenRenderer>(
 	    m_pDeviceContext, *m_pPipelines, *m_pMaterials, kFramesInFlight);
-	if (m_pDeviceContext->Paths().rayTracing.enabled)
-		m_pRays = std::make_unique<RayScene>(
-		    m_pDeviceContext, *m_pPipelines, *m_pMaterials, *m_pModels, m_frameSetLayout,
-		    m_textureSetLayout, kFramesInFlight);
 	CreateRenderFinishedSemaphores();
 }
 
@@ -372,6 +381,12 @@ void Renderer::ReadSlot(std::uint32_t slot)
 }
 
 
+std::uint32_t Renderer::DrawPushBytes() const
+{
+	return m_meshlets ? sizeof(MeshletPushConstants) : sizeof(DrawPushConstants);
+}
+
+
 void Renderer::CreateLayouts()
 {
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
@@ -410,6 +425,7 @@ void Renderer::CreateLayouts()
 	m_meshlets = m_pDeviceContext->Paths().meshlets.enabled;
 	const VkShaderStageFlags meshletStages = m_meshlets ? kMeshletStages : 0;
 	m_drawStages = kDrawStages | meshletStages;
+	m_rayShadows = m_pDeviceContext->Paths().rayShadows.enabled;
 	const std::array<VkDescriptorSetLayoutBinding, 24> frameBindings{{
 	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
@@ -468,9 +484,7 @@ void Renderer::CreateLayouts()
 	m_postSetLayout = createSetLayout(postBindings, "post-set-layout");
 
 	const std::array<VkDescriptorSetLayout, 2> meshSets{m_frameSetLayout, m_textureSetLayout};
-	const VkPushConstantRange drawRange{
-	    m_drawStages, 0,
-	    static_cast<uint32_t>(m_meshlets ? sizeof(MeshletPushConstants) : sizeof(DrawPushConstants))};
+	const VkPushConstantRange drawRange{m_drawStages, 0, DrawPushBytes()};
 	VkPipelineLayoutCreateInfo meshInfo{};
 	meshInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
 	meshInfo.setLayoutCount = static_cast<uint32_t>(meshSets.size());
@@ -782,6 +796,8 @@ void Renderer::CreatePassList()
 	    {m_deformedResource, Usage::StorageReadVertex}};
 	if (m_meshlets)
 		opaqueUses.push_back({m_pyramidResource, Usage::StorageReadTask});
+	if (m_rayShadows)
+		opaqueUses.push_back({m_structuresResource, Usage::StructuresReadFragment});
 	m_opaquePass = m_passes.AddPass("opaque", PassKind::Graphics, std::move(opaqueUses));
 
 	// A frame with a refractive draw (ProgramBlend::Refractive) takes the transparent draws out of the
@@ -808,6 +824,8 @@ void Renderer::CreatePassList()
 	    {m_particlesResource, Usage::StorageReadVertex},
 	    {m_particleOrderResource, Usage::StorageReadVertex},
 	    {m_deformedResource, Usage::StorageReadVertex}};
+	if (m_rayShadows)
+		transparentUses.push_back({m_structuresResource, Usage::StructuresReadFragment});
 	m_softTransparentPass = m_passes.AddPass("soft-transparent", PassKind::Graphics, transparentUses);
 	transparentUses.push_back({m_opaqueCopyResource, Usage::SampledFragment});
 	m_transparentPass = m_passes.AddPass("transparent", PassKind::Graphics, std::move(transparentUses));
@@ -903,8 +921,12 @@ void Renderer::CreatePassList()
 		m_plans = compile({});
 		return;
 	}
-	m_plans = compile(std::array{m_structuresPass, m_rayCheckPass, m_raysViewPass});
 	m_rayPlans = m_checkRays ? compile({}) : compile(std::array{m_rayCheckPass});
+
+	// Where the lit passes may trace they read the structures in every plan, so each has the pass that
+	// builds them, which records nothing in a frame that nothing traces in.
+	m_plans = m_rayShadows ? m_rayPlans
+	                       : compile(std::array{m_structuresPass, m_rayCheckPass, m_raysViewPass});
 }
 
 
@@ -1399,6 +1421,26 @@ void Renderer::WritePostSets()
 
 void Renderer::CreatePipelines()
 {
+	// The mesh layout with the rays' set after its two, which stay bound across a change between them.
+	if (m_rayShadows)
+	{
+		const std::array<VkDescriptorSetLayout, 3> sets{
+		    m_frameSetLayout, m_textureSetLayout, m_pRays->SetLayout()};
+		const VkPushConstantRange range{m_drawStages, 0, DrawPushBytes()};
+		VkPipelineLayoutCreateInfo info{};
+		info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+		info.setLayoutCount = static_cast<uint32_t>(sets.size());
+		info.pSetLayouts = sets.data();
+		info.pushConstantRangeCount = 1;
+		info.pPushConstantRanges = &range;
+		VkPipelineLayout layout = VK_NULL_HANDLE;
+		const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+		if (vkCreatePipelineLayout(device, &info, nullptr, &layout) != VK_SUCCESS)
+			throw std::runtime_error("failed to create the ray-traced mesh pipeline layout");
+		m_rayMeshLayout = {device, layout};
+		m_pDeviceContext->SetDebugName(m_rayMeshLayout, "ray-traced-mesh-pipeline-layout");
+	}
+
 	// Greater or equal, so what is drawn over the opaque surfaces is drawn at their depth too.
 	// Everything drawn in the opaque pass's rendering declares its stencil, the depth target's own
 	// aspect; only the opaque surfaces write it.
@@ -1518,7 +1560,8 @@ void Renderer::CreatePipelines()
 	// cache: the default program here, the ones materials name when a material first draws; and an
 	// alpha-tested or double-sided material's own prepass and cascades against theirs.
 	m_pMaterials->Init(
-	    m_textureSetLayout, m_meshLayout, mesh, transparent, refractive, prepass, shadow, m_meshlets);
+	    m_textureSetLayout, m_meshLayout, m_rayMeshLayout, mesh, transparent, refractive, prepass,
+	    shadow, m_meshlets);
 	m_pMaterials->SetTextureBudget(m_textureBudget);
 	m_pModels->Init(m_meshlets, m_meshletPoolSlots, m_geometryBudget);
 
@@ -1529,6 +1572,13 @@ void Renderer::CreatePipelines()
 	particle.cullMode = VK_CULL_MODE_NONE;
 	m_particlePipeline = m_pPipelines->Get({"particle", particle, m_meshLayout});
 	m_softParticlePipeline = m_pPipelines->Get({"particle_soft", particle, m_meshLayout});
+	if (m_rayShadows)
+	{
+		m_rayParticlePipeline =
+		    m_pPipelines->Get({std::string{"particle"} + kRayVariantSuffix, particle, m_rayMeshLayout});
+		m_raySoftParticlePipeline = m_pPipelines->Get(
+		    {std::string{"particle_soft"} + kRayVariantSuffix, particle, m_rayMeshLayout});
+	}
 	m_particleStepPipeline = m_pPipelines->GetCompute("particles", m_particleLayout);
 	m_particleSortPipeline = m_pPipelines->GetCompute("particles_sort", m_particleLayout);
 	m_deformPipeline = m_pPipelines->GetCompute("deform", m_deformLayout);
@@ -1923,6 +1973,10 @@ void Renderer::WriteFrame(
 		    static_cast<float>(std::cos(sun.angularRadius)), static_cast<float>(sun.angularRadius),
 		    std::min(static_cast<float>(sun.intensity / solidAngle), kMaxSunRadiance), 0.0f);
 	}
+	ChooseSunShadows(draws);
+	if (m_frameRaySun)
+		constants.environment.z =
+		    pixelAngle * (kRayLiftPixels + (m_meshlets ? kCutStrayPerError * m_lodThreshold : 0.0f));
 	if (m_frameShadows)
 	{
 		for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
@@ -1936,7 +1990,6 @@ void Renderer::WriteFrame(
 			constants.meshletViews.at(1 + cascade) =
 			    MakeCascadeMeshletView(m_frameCascades.cascades[cascade], m_frameLods);
 	}
-	m_frameRays = m_pRays && (m_checkRays || m_debugView == DebugView::Rays);
 	constants.meshletViews[0] = MakeMeshletView(m_frameFrustum, m_frameLods);
 	if (m_checkMeshlets)
 		std::ranges::copy(constants.meshletViews, frame.meshletCheckViews.begin());
@@ -2006,8 +2059,7 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 
 	std::vector<glm::mat4> palette;
 	if (m_frameRays)
-		maxVertices =
-		    std::min(maxVertices, m_pRays->PlanLevels(draws, m_drawLods, m_drawMaterials, room));
+		maxVertices = std::min(maxVertices, m_pRays->PlanLevels(draws, m_drawLods, room));
 	std::uint32_t vertices = PlanDeforms(draws, m_drawLods, maxVertices, m_deformRanges, palette);
 
 	// Instances leave the rays before a draw stops deforming: where the coarsest levels do not fit
@@ -2085,7 +2137,9 @@ void Renderer::WriteRays(const FrameData &frame, const std::vector<SceneDrawComm
 			    m_drawFromLods[draw] == kNoLevel && m_drawFades[draw] >= 1.0f)
 				whole[draw] = batch.key.lod;
 	m_pRays->SetObjects(m_outputSampler, m_targets.objectIds.view);
-	m_pRays->Write(m_currentFrame, draws, m_drawLods, whole, m_deformRanges, frame.deformed, m_rayRoom);
+	m_pRays->Write(
+	    m_currentFrame, draws, m_drawLods, whole, m_deformRanges, frame.deformed, m_frameTowardsSun,
+	    m_rayRoom);
 	m_pRays->Report(m_frameStats);
 }
 
@@ -2839,6 +2893,19 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    // are drawn.
 			    if (m_drawBothFaces[drawIndex])
 				    packed.meshlet.y = 0.0f;
+			    if (m_frameRaySun)
+			    {
+				    std::optional<std::uint32_t> drawnLod;
+				    if (!m_drawMeshlets[drawIndex])
+					    drawnLod = (m_instanceDraws[instance] & kOutgoingLevel) != 0
+					                   ? m_drawFromLods[drawIndex]
+					                   : lodOf(drawIndex);
+				    packed.meshlet.w = m_pRays->Stray(
+				        drawIndex, drawnLod,
+				        m_deformRanges[drawIndex].vertices != 0 ? std::optional{m_drawLods[drawIndex]}
+				                                                : std::nullopt,
+				        packed.meshlet.x);
+			    }
 		    }
 	    });
 	PlanMeshletCheck(frame);
@@ -3126,12 +3193,43 @@ void Renderer::FitShadows(const entt::registry &sceneRegistry, const CameraView 
 {
 	const SunView sun = FindSun(sceneRegistry, camera.position);
 	m_frameShadows = sun.present;
+	m_frameTowardsSun = sun.present ? sun.direction : glm::dvec3{0.0};
 	if (!sun.present)
 		return;
 	const VkExtent2D extent = m_pSwapchain->GetExtents();
 	m_frameCascades = FitSunShadows(
 	    camera, static_cast<float>(extent.width) / std::max(static_cast<float>(extent.height), 1.0f),
 	    sun.direction, m_shadowSettings);
+}
+
+
+void Renderer::ChooseSunShadows(const std::vector<SceneDrawCommand> &draws)
+{
+	const bool viewed = m_checkRays || m_debugView == DebugView::Rays;
+	const bool wanted = m_rayShadows && m_frameShadows;
+	if (m_pRays && (viewed || wanted))
+		m_pRays->Gather(draws, m_drawMaterials);
+
+	// Every ray is opaque until its structure can be cut out (docs/characters.md, J59c), and hair's
+	// cards traced whole would shadow a head as slabs, so the frame's cascades draw them as they did.
+	const Model *pCutOut = wanted ? m_pRays->CutOut() : nullptr;
+	m_frameRaySun = wanted && pCutOut == nullptr && m_debugView != DebugView::ShadowCascades;
+	m_frameRays = m_pRays && (viewed || m_frameRaySun);
+	if (m_frameRaySun)
+		m_frameShadows = false;
+	m_frameStats.raySun = m_frameRaySun;
+	if (!wanted)
+		return;
+	std::string how =
+	    m_frameRaySun ? "by rays"
+	    : pCutOut != nullptr
+	        ? std::format(
+	              "by the cascades, as rays do not cut out the alpha-tested model {}", pCutOut->Name())
+	        : "by the cascades, which their debug view shows";
+	if (how == m_sunShadowsBy)
+		return;
+	Core::Log(Core::Severity::Info, kRender, "the sun's shadows: {}", how);
+	m_sunShadowsBy = std::move(how);
 }
 
 
@@ -3859,6 +3957,9 @@ bool Renderer::Records(const BatchKey &key, std::uint32_t primitiveIndex) const
 
 void Renderer::RecordShadows(const FrameData &frame, VkCommandBuffer commandBuffer) const
 {
+	// Nothing reads the maps then, so they are not even cleared.
+	if (m_frameRaySun)
+		return;
 	const VkExtent2D extent{kShadowMapSize, kShadowMapSize};
 	const VkViewport viewport{
 	    0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f};
@@ -4277,6 +4378,7 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
 	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
+	BindRays(commandBuffer);
 	VkPipeline boundPipeline = VK_NULL_HANDLE;
 	const Model *boundModel = nullptr;
 
@@ -4302,8 +4404,19 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 	// being stored and loaded again for a node of their own, but in a frame that reads the opaque
 	// surfaces' copy or their resolved depth.
 	if (!m_frameRefraction && !m_frameSoft)
-		RecordOverOpaque(frame, commandBuffer, m_particlePipeline);
+		RecordOverOpaque(
+		    frame, commandBuffer, m_frameRaySun ? m_rayParticlePipeline : m_particlePipeline);
 	vkCmdEndRendering(commandBuffer);
+}
+
+
+void Renderer::BindRays(VkCommandBuffer commandBuffer) const
+{
+	if (!m_frameRaySun)
+		return;
+	const VkDescriptorSet rays = m_pRays->Set(m_currentFrame);
+	vkCmdBindDescriptorSets(
+	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_rayMeshLayout, 2, 1, &rays, 0, nullptr);
 }
 
 
@@ -4421,7 +4534,9 @@ void Renderer::RecordTransparentPass(const FrameData &frame, VkCommandBuffer com
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
 	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
-	RecordOverOpaque(frame, commandBuffer, m_softParticlePipeline);
+	BindRays(commandBuffer);
+	RecordOverOpaque(
+	    frame, commandBuffer, m_frameRaySun ? m_raySoftParticlePipeline : m_softParticlePipeline);
 	vkCmdEndRendering(commandBuffer);
 }
 
@@ -4455,7 +4570,9 @@ void Renderer::RecordMeshBatch(
 		if (batch.key.primitives != BatchPrimitives::All &&
 		    material.transparent != (batch.key.primitives == BatchPrimitives::Transparent))
 			continue;
-		const VkPipeline pipeline = batch.key.meshlets ? material.meshletPipeline : material.pipeline;
+		const VkPipeline pipeline =
+		    m_frameRaySun ? (batch.key.meshlets ? material.rayMeshletPipeline : material.rayPipeline)
+		                  : (batch.key.meshlets ? material.meshletPipeline : material.pipeline);
 		if (pipeline != boundPipeline)
 		{
 			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);

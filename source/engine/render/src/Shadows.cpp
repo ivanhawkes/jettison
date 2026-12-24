@@ -1,3 +1,4 @@
+#include <jettison/render/RayTracing.h>
 #include <jettison/render/Shadows.h>
 
 #include <algorithm>
@@ -15,6 +16,7 @@ using namespace glm;
 static_assert(Glsl::kShadowCascades == kShadowCascades);
 static_assert(Glsl::kShadowMaps == kShadowMaps);
 static_assert(Glsl::kCloseShadowMap == kCloseShadowMap);
+static_assert(Glsl::kSunRayRange == kRayTracingRange);
 
 
 glm::vec4 SunShadows::Splits() const

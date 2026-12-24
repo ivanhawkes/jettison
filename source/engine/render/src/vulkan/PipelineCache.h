@@ -44,6 +44,10 @@ inline constexpr std::uint32_t kDepthLaidConstant = 1;
 // the SPIR-V (UintConstant) and no pipeline sets.
 inline constexpr std::uint32_t kAlphaTestVariantConstant = 2;
 
+// A lit program's variant that takes the sun's shadow by a ray (lighting.glsl's RAY_QUERY) is a program
+// of its own, under its name with this.
+inline constexpr const char *kRayVariantSuffix = "_rays";
+
 // The program whose task stage every meshlet program has: shaders/meshlet.task.spv.
 inline constexpr const char *kMeshletTaskProgram = "meshlet";
 

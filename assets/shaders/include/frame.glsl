@@ -24,7 +24,8 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	// radians, z its disc's radiance per unit of sunColorIntensity's colour.
 	vec4 sunDisc;
 	// x: the environment's roughest specular level, which roughness 1 samples; y: the angle one
-	// pixel covers at the centre of the view, in radians.
+	// pixel covers at the centre of the view, in radians; z: how far a ray towards the sun starts off a
+	// surface for each metre of its distance (lighting.glsl's SunShadow).
 	vec4 environment;
 	Sky sky;
 	// x: the lights in the light list, y: the debug view (kDebugView*, lighting.glsl), z: 1 when the

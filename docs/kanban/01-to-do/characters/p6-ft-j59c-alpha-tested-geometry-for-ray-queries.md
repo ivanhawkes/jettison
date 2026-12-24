@@ -18,4 +18,4 @@ Alpha-tested geometry for ray queries, as non-opaque geometry
 
 <!--more-->
 
-Touches [J44](../geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md)'s shadow rays.
+Touches [J44](../../03-done/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md)'s shadow rays.

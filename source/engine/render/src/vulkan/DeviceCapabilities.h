@@ -21,6 +21,9 @@ struct DeviceCapabilities
 	// VkPhysicalDeviceProperties::apiVersion, VK_MAKE_API_VERSION's encoding.
 	std::uint32_t apiVersion{0};
 
+	// A software driver, as lavapipe is, for which an effect may be off by default.
+	bool cpu{false};
+
 	// What Vulkan 1.4 makes required (VkPhysicalDeviceVulkan14Features), read so the log shows the
 	// device keeps the promise.
 	bool pushDescriptor{false};
@@ -102,6 +105,9 @@ struct DevicePaths
 
 	// Ray queries over acceleration structures; the screen-space and cascaded effects without.
 	PathState rayTracing;
+
+	// The sun's shadows by a ray, on the ray tracing path; the cascades without.
+	PathState rayShadows;
 
 	// Cluster acceleration structures, built on the ray tracing path's structures; plain
 	// bottom-level structures without.

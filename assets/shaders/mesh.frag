@@ -1,6 +1,9 @@
-#version 450
+#version 460
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_nonuniform_qualifier : require
+#ifdef RAY_QUERY
+#extension GL_EXT_ray_query : require
+#endif
 
 #include "alpha_test.glsl"
 #include "draw.glsl"
@@ -140,6 +143,9 @@ layout(location = 5) in vec3 fragObjectNormal;
 layout(location = 9) flat in vec4 fragEmissiveScale;
 // The share of the dither's range the draw draws (fade_in.glsl).
 layout(location = 14) flat in vec2 fragFade;
+#ifdef RAY_QUERY
+layout(location = 1) in vec2 fragRayLeave;
+#endif
 
 layout(location = 0) out vec4 outColor;
 #ifndef TRIPLANAR
@@ -453,6 +459,9 @@ void main()
 	// side: its normals turned over, the mapped one and the lobes' own alike.
 	if (!gl_FrontFacing)
 		normal = -normal;
+#ifdef RAY_QUERY
+	LeaveSurface(fragRenderPosition, fragNormal, fragRayLeave);
+#endif
 	Lobes lobes = NoLobes();
 #ifndef TRIPLANAR
 	lobes = PrincipledLobes(normal, surface.roughness);

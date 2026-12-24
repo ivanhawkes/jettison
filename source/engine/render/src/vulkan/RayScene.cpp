@@ -26,7 +26,8 @@ constexpr std::uint32_t kInstanceBinding = 1;
 constexpr std::uint32_t kGeometryBinding = 2;
 constexpr std::uint32_t kObjectBinding = 3;
 constexpr std::uint32_t kCheckBinding = 4;
-constexpr std::uint32_t kRayBindings = 5;
+constexpr std::uint32_t kBodyBinding = 5;
+constexpr std::uint32_t kRayBindings = 6;
 
 // ray_check.comp's push constants.
 struct RayCheckPush
@@ -104,6 +105,7 @@ RayScene::RayScene(
 	    {kObjectBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT,
 	     nullptr},
 	    {kCheckBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+	    {kBodyBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kTracing, nullptr},
 	}};
 	VkDescriptorSetLayoutCreateInfo setInfo{};
 	setInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
@@ -117,7 +119,7 @@ RayScene::RayScene(
 
 	const std::array<VkDescriptorPoolSize, 3> sizes{{
 	    {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, framesInFlight},
-	    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 * framesInFlight},
+	    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 * framesInFlight},
 	    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, framesInFlight},
 	}};
 	VkDescriptorPoolCreateInfo poolInfo{};
@@ -187,10 +189,11 @@ RayScene::Surface RayScene::MakeSurface(const Model &model, const MaterialBindin
 		doubleSided += material.doubleSided ? 1 : 0;
 
 		// An alpha-tested material's own shadow program is what marks it (MaterialBinding).
-		surface.whole = surface.whole && VkPipeline{material.shadowPipeline} == VK_NULL_HANDLE;
+		surface.cutOut = surface.cutOut || VkPipeline{material.shadowPipeline} != VK_NULL_HANDLE;
 	}
 	surface.bothFaces = doubleSided != 0;
-	surface.whole = surface.whole && (doubleSided == 0 || doubleSided == surface.places.size());
+	surface.whole =
+	    surface.whole && !surface.cutOut && (doubleSided == 0 || doubleSided == surface.places.size());
 	return surface;
 }
 
@@ -223,6 +226,25 @@ void RayScene::Gather(
 }
 
 
+const Model *RayScene::CutOut() const
+{
+	const auto found = std::ranges::find(m_surfaces, true, &Surface::cutOut);
+	return found != m_surfaces.end() ? found->model : nullptr;
+}
+
+
+float RayScene::Stray(
+    std::uint32_t draw, std::optional<std::uint32_t> drawnLod, std::optional<std::uint32_t> posedLod,
+    float largestScale) const
+{
+	const auto found = std::ranges::lower_bound(m_candidates, draw, {}, &Candidate::draw);
+	if (found == m_candidates.end() || found->draw != draw)
+		return 0.0f;
+	const Surface &surface = m_surfaces[found->surface];
+	return RayStray(surface.model->m_lods, drawnLod, posedLod.value_or(surface.lod), largestScale);
+}
+
+
 StructureBytes RayScene::Measure(const Surface &surface, std::uint32_t lod, bool deformed)
 {
 	const auto [found, added] =
@@ -234,12 +256,10 @@ StructureBytes RayScene::Measure(const Surface &surface, std::uint32_t lod, bool
 
 
 std::uint32_t RayScene::PlanLevels(
-    const std::vector<SceneDrawCommand> &draws, std::span<const std::uint32_t> lods,
-    std::span<const MaterialBinding *const> materials, std::uint64_t room)
+    const std::vector<SceneDrawCommand> &draws, std::span<const std::uint32_t> lods, std::uint64_t room)
 {
 	if (m_measured.size() > kMostMeasured)
 		m_measured.clear();
-	Gather(draws, materials);
 
 	// What the draws that deform take at the levels they are drawn at: a vertex in each frame in
 	// flight's buffer, and a structure each with the scratch to build it.
@@ -313,7 +333,8 @@ std::uint32_t RayScene::PlanLevels(
 void RayScene::Write(
     std::uint32_t slotIndex, const std::vector<SceneDrawCommand> &draws,
     std::span<const std::uint32_t> lods, std::span<const std::uint32_t> drawnWhole,
-    std::span<const DeformRange> ranges, const Buffer &deformed, std::uint64_t room)
+    std::span<const DeformRange> ranges, const Buffer &deformed, const glm::dvec3 &towardsSun,
+    std::uint64_t room)
 {
 	Slot &slot = m_slots.at(slotIndex);
 
@@ -427,6 +448,18 @@ void RayScene::Write(
 	m_checks.builds += m_structures.Stats().builds;
 	m_checks.refits += m_structures.Stats().refits;
 
+	std::vector<glm::vec4> bodies;
+	for (const SceneDrawCommand &draw : draws)
+		if (const Math::DSphere body{glm::dvec3{draw.renderTransform[3]}, draw.occluderRadius};
+		    body.radius != 0.0 && MayShade(body, towardsSun, kRayTracingRange))
+			bodies.emplace_back(glm::vec3{body.centre}, static_cast<float>(body.radius));
+
+	// Never empty, as a buffer is not: a body of no radius shadows nothing.
+	if (bodies.empty())
+		bodies.emplace_back(0.0f);
+	slot.bodyBytes = bodies.size() * sizeof(glm::vec4);
+	Ensure(slot.bodies, slot.bodyBytes, MemoryUse::Upload, "ray-bodies");
+	m_pDeviceContext->WriteBuffer(slot.bodies, bodies.data(), slot.bodyBytes);
 	if (geometries.empty())
 		geometries.emplace_back();
 	const VkDeviceSize recordBytes = records.size() * sizeof(GpuRayInstance);
@@ -490,6 +523,9 @@ void RayScene::WriteSet(Slot &slot)
 	const VkDescriptorBufferInfo instances{slot.instances.handle, 0, slot.instances.size};
 	const VkDescriptorBufferInfo geometries{slot.geometries.handle, 0, slot.geometries.size};
 	const VkDescriptorBufferInfo check{slot.check.handle, 0, slot.check.size};
+
+	// The bodies there are and no more, which the program counts by the range.
+	const VkDescriptorBufferInfo bodies{slot.bodies.handle, 0, slot.bodyBytes};
 	std::array<VkWriteDescriptorSet, kRayBindings> writes{};
 	for (std::uint32_t binding = 0; binding < kRayBindings; ++binding)
 	{
@@ -506,6 +542,7 @@ void RayScene::WriteSet(Slot &slot)
 	writes[kObjectBinding].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 	writes[kObjectBinding].pImageInfo = &m_objects;
 	writes[kCheckBinding].pBufferInfo = &check;
+	writes[kBodyBinding].pBufferInfo = &bodies;
 	vkUpdateDescriptorSets(
 	    m_pDeviceContext->GetLogicalDevice(), kRayBindings, writes.data(), 0, nullptr);
 }

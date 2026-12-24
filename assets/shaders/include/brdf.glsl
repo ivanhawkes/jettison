@@ -642,6 +642,14 @@ float SkinBelowLight(Lobes lobes, float nDotL)
 	                        : 2.0f * kSkinThroughFurthest;
 }
 
+// How far light at n.l below 0 crosses the ball a skin surface turns away as, by its curvature, to a
+// point on it, in metres; 0 for a flat one, which is no ball.
+float SkinChord(Lobes lobes, float nDotL)
+{
+	float curvature = max(max(lobes.skinCurvature.x, lobes.skinCurvature.y), lobes.skinCurvature.z);
+	return curvature > 0.0f ? -2.0f * nDotL * lobes.skinRadius / curvature : 0.0f;
+}
+
 // How much flesh light along l crosses to a point, in metres, which its shadow is looked up past: none
 // facing the light; facing away, what the cook baked, or, for the rim above, at least that ball's chord.
 float SkinCrossed(Lobes lobes, vec3 v, vec3 l)
@@ -649,10 +657,9 @@ float SkinCrossed(Lobes lobes, vec3 v, vec3 l)
 	float nDotL = dot(lobes.skinNormal, l);
 	if (nDotL >= 0.0f)
 		return 0.0f;
-	float curvature = max(max(lobes.skinCurvature.x, lobes.skinCurvature.y), lobes.skinCurvature.z);
 	if (dot(v, l) >= 0.0f || SkinBelowLight(lobes, nDotL) > kSkinThroughFurthest)
 		return lobes.skinThickness;
-	return max(lobes.skinThickness, -2.0f * nDotL * lobes.skinRadius / curvature);
+	return max(lobes.skinThickness, SkinChord(lobes, nDotL));
 }
 
 // The light inside the skin that comes out towards the viewer, of a light along l, per unit of its

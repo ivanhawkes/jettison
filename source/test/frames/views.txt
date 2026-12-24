@@ -264,6 +264,24 @@ rays --scene $CONTENT/scene/traced.yaml --run view|rays
 rays-budget --scene $CONTENT/scene/traced.yaml --geometry-budget 2.5 --run orbit|0.35|0.2|2.5|stage --run view|rays
 rays-kit --scene $CONTENT/scene/kit.yaml --run view|rays
 rays-mirror --scene $CONTENT/scene/mirror.yaml --run view|rays
+# The sun's shadows by rays (J44), which lavapipe traces only when asked (--ray-shadows), beside the same
+# scenes' views by the cascades above: hard edges, and neither acne nor a gap where a draw is traced at
+# another level than it is drawn at. The skinned figures, traced as they are posed; the station, drawn by
+# meshlets and traced at its models' ray level; the eye close up, whose skin is traced a level coarser
+# than it is drawn; the faces in backlight, whose skin carries the light past the terminator; glass, a
+# plume and smoke; and the soft and hard particles.
+figures-sun-rays --scene $CONTENT/scene/figures.yaml --ray-shadows
+kit-sun-rays --scene $CONTENT/scene/kit.yaml --ray-shadows
+eye-sun-rays --scene $CONTENT/scene/eye.yaml --ray-shadows
+skin-backlight-sun-rays --scene $CONTENT/scene/skin-backlight.yaml --ray-shadows
+effects-sun-rays --scene $CONTENT/scene/effects.yaml --after-frames 180 --ray-shadows
+particles-sun-rays --scene $CONTENT/scene/particles.yaml --after-frames 60 --ray-shadows
+# An alpha-tested model has the frame keep the cascades, so its reference is a copy of hair-cards.png.
+hair-cards-sun-rays --scene $CONTENT/scene/hair-cards.yaml --ray-shadows
+# A moon's shadow, its edge across a deck: by the cascades, from its mesh, whose flat triangles dip a
+# few tenths of a metre inside its sphere there, and by rays, from the sphere.
+eclipse --scene $CONTENT/scene/eclipse.yaml
+eclipse-sun-rays --scene $CONTENT/scene/eclipse.yaml --ray-shadows
 # The ground sample's walker on its steps, from beside them (its steps sequence): each foot's sole on
 # the step under it, the knee over the higher bent, and the hips between them; and on the ramp down,
 # each sole tilted to it.

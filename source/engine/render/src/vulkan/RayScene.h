@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <tuple>
@@ -86,9 +87,10 @@ static_assert(offsetof(GpuRayCheck, rule) == 40);
 // The scene as rays are traced against it (docs/rendering.md, "Ray tracing"), on a device whose
 // ray-tracing path is on, and only in a frame that something traces in: which of the frame's draws are
 // in the structures and at which level, within the ray-tracing range and the geometry budget; the
-// records a hit's surface and material are fetched through; and the two programs that trace now, the
-// debug view and the ray check. The renderer runs it: PlanLevels before the deformed draws are planned,
-// Write once the frame's draws are, and the Records in their passes.
+// records a hit's surface and material are fetched through; the bodies a ray towards the sun may meet;
+// and the debug view's program and the ray check's. The lit programs' ray variants trace through its
+// set too. The renderer runs it: Gather once the frame's materials are resolved, PlanLevels before the
+// deformed draws are planned, Write once the frame's draws are, and the Records in their passes.
 class RayScene
 {
   public:
@@ -104,24 +106,53 @@ class RayScene
 	// The frame's start, after its fence.
 	void BeginFrame(std::uint64_t frameNumber);
 
-	// The frame's draws that could be traced, by the level of detail and the material each is drawn
-	// with (null for its model's own), and the level each model is traced at, for the structures and
-	// the deformed vertices to take at most room bytes together, the models' giving way first; the
-	// levels are asked of the model cache. Returns the most vertices the deform pass may write then.
+	// Set 2 of a program that traces (ray_scene.glsl, rays.glsl), and a slot's, written by Write.
+	VkDescriptorSetLayout SetLayout() const
+	{
+		return m_setLayout;
+	}
+
+	VkDescriptorSet Set(std::uint32_t slot) const
+	{
+		return m_slots.at(slot).set;
+	}
+
+	// The frame's draws that could be traced, with the material each is drawn with (null for its
+	// model's own).
+	void Gather(
+	    const std::vector<SceneDrawCommand> &draws, std::span<const MaterialBinding *const> materials);
+
+	// The first model gathered with an alpha-tested surface, which a ray would hit whole; null for
+	// none.
+	const Model *CutOut() const;
+
+	// The level each model gathered is traced at, for the structures and the deformed vertices to take
+	// at most room bytes together, the models' giving way first; the levels are asked of the model
+	// cache. The draws' levels are those each is drawn at. Returns the most vertices the deform pass
+	// may write then.
 	std::uint32_t PlanLevels(
 	    const std::vector<SceneDrawCommand> &draws, std::span<const std::uint32_t> lods,
-	    std::span<const MaterialBinding *const> materials, std::uint64_t room);
+	    std::uint64_t room);
+
+	// How far what rays hit of a draw may stray from the draw at a level, or by a cut of its meshlets
+	// for none, in metres (RayStray), after PlanLevels: the level it is posed at, where the deform pass
+	// poses it, or none.
+	float Stray(
+	    std::uint32_t draw, std::optional<std::uint32_t> drawnLod,
+	    std::optional<std::uint32_t> posedLod, float largestScale) const;
 
 	// How the view draws a draw (Write): whole, on the indexed path at a level, or kNotDrawnWhole.
 	static constexpr std::uint32_t kNotDrawnWhole = ~std::uint32_t{0};
 
 	// The frame's instances, those room bytes hold, planned (AccelerationStructures::Plan) and their
 	// records written, after PlanLevels and the deforms' plan: their ranges, their vertices' buffer,
-	// the levels the draws are drawn at, and how the view draws each.
+	// the levels the draws are drawn at, and how the view draws each; and the bodies that may stand
+	// before the sun, in this direction (MayShade).
 	void Write(
 	    std::uint32_t slot, const std::vector<SceneDrawCommand> &draws,
 	    std::span<const std::uint32_t> lods, std::span<const std::uint32_t> drawnWhole,
-	    std::span<const DeformRange> ranges, const Buffer &deformed, std::uint64_t room);
+	    std::span<const DeformRange> ranges, const Buffer &deformed, const glm::dvec3 &towardsSun,
+	    std::uint64_t room);
 
 	// Nothing traces this frame: the structures are given up, if there are any.
 	void Rest();
@@ -166,6 +197,9 @@ class RayScene
 		// or double-sided beside one that is not.
 		bool whole{true};
 
+		// One of them is alpha-tested.
+		bool cutOut{false};
+
 		// The level it is traced at where nothing deforms it.
 		std::uint32_t lod{0};
 	};
@@ -179,13 +213,12 @@ class RayScene
 	{
 		Buffer instances;
 		Buffer geometries;
+		Buffer bodies;
+		VkDeviceSize bodyBytes{0};
 		Buffer check;
 		VkDescriptorSet set{VK_NULL_HANDLE};
 		bool checkPending{false};
 	};
-
-	void Gather(
-	    const std::vector<SceneDrawCommand> &draws, std::span<const MaterialBinding *const> materials);
 
 	Surface MakeSurface(const Model &model, const MaterialBinding *pMaterial) const;
 

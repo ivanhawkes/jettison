@@ -14,7 +14,7 @@ params:
 ---
 
 The ray-tracing foundation, J42: the scene as acceleration structures, for the effects from
-[J44](../../01-to-do/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md) on to trace. The
+[J44](p6-ft-j44-ray-traced-sun-shadows.md) on to trace. The
 top level's build time is still to be measured, on a quiet machine, by the command below.
 
 <!--more-->

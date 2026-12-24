@@ -43,6 +43,9 @@ struct FrameStats
 	std::uint64_t shadowTriangles{0};
 	std::uint32_t shadowMeshlets{0};
 
+	// The sun's shadows were traced (docs/rendering.md, "Sun shadows"), so the cascades drew nothing.
+	bool raySun{false};
+
 	// The active lights, and those the light list kept.
 	std::uint32_t lights{0};
 	std::uint32_t listedLights{0};

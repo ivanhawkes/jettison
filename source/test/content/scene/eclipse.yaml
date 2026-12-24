@@ -1,0 +1,46 @@
+# A body's shadow on what is before it (docs/rendering.md, "Sun shadows"): a moon a kilometre in radius, four
+# kilometres sunwards, the edge of whose shadow crosses a deck and the crate on it. The moon is out of the
+# camera's view, and is tested as the sphere it is where the sun's shadows are traced.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-6.0e10, 9.0e10, 8.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 3
+  - id: moon
+    transform:
+      translation: [-2584, 2676, 1778.4]
+      scale: [1000, 1000, 1000]
+    body:
+      body: Moon
+    mesh:
+      shape: sphere
+  - id: deck
+    transform:
+      translation: [0, -0.05, 0]
+      scale: [3, 0.05, 3]
+    mesh:
+      shape: box
+      color: [0.55, 0.56, 0.6]
+  - id: stage
+    transform:
+      translation: [0, 0.4, 0]
+  - id: crate
+    transform:
+      translation: [0.4, 0.125, -0.1]
+      scale: [0.5, 0.5, 0.5]
+    mesh:
+      model: models/crate.glb
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.1
+      active: true
+      orbit:
+        target: stage
+        distance: 5
+        yaw: 0.35
+        pitch: 0.4
+        minDistance: 1

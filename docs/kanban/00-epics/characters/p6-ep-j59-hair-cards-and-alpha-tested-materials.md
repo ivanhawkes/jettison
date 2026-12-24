@@ -26,7 +26,7 @@ and their sky light, added on 2026-12-07
 
 **Needs:** J51
 
-**Touches:** [J44](../../01-to-do/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md)'s
+**Touches:** [J44](../../03-done/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md)'s
 shadow rays;
 [J49](../../01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md)'s
 dither

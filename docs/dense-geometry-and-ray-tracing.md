@@ -76,7 +76,7 @@ devices before it was used ([what was checked](#facts-checked)).
 | Occlusion | The horizon test for bodies; meshlets in two passes against a depth pyramid ([occlusion culling](rendering.md#occlusion-culling), J41) | As built |
 | Shading | Clustered forward, one pipeline and descriptor set per material, MSAA up to 4x | Unchanged; ray queries added inside `lighting.glsl` behind a variant |
 | Depth prepass | Every frame, the opaque pass drawn where it laid the depth ([decided](decisions.md#rendering)) | Unchanged, so rays are not traced for hidden fragments |
-| Shadows | The sun's four 2048² cascades and a close map; no point or spot shadows | Ray-traced sun shadows and opt-in local shadows where the device has ray queries; cascades otherwise |
+| Shadows | The sun's by [rays](rendering.md#sun-shadows-by-rays) where the device has ray queries, its four 2048² cascades and a close map otherwise (J44); no point or spot shadows | Opt-in local shadows by rays too |
 | Ambient occlusion | The `ambient-occlusion` pass from the prepass's depth and normals, then a blur | The same pass, inputs and blur, sampling the scene with rays ([J46](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)) |
 | Reflections | The environment cube; screen-space reflections out by decision | Ray-traced sharp reflections below a roughness cut-off ([J47](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)); screen-space reflections stay out |
 | Assets | `jettison_pack` packs files as they are; textures made by import scripts (`scripts/import-planet-textures.sh`, `ktx create`) | `jettison_cook` cooks models and textures before packing |
@@ -546,9 +546,9 @@ flowchart TD
 - **Where rays are traced.** Inline ray queries in `lighting.glsl` and `shadows.glsl`, behind a
   `RAY_QUERY` variant, so the lit programs keep one lighting implementation. The ray-query code is
   kept out of the GLSL subset that builds as C++ for the render suite.
-- **Sun shadows** ([J44](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md)): one ray towards the sun, hard-edged (the sun is small);
+- **Sun shadows** ([J44](kanban/03-done/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md)): one ray towards the sun, hard-edged (the sun is small);
   a soft edge from its angular size waits for the denoiser. The cascades stay for devices without
-  ray queries.
+  ray queries, and for a frame with an alpha-tested model until J59c ([as built](rendering.md#sun-shadows-by-rays)).
 - **Local shadows** ([J45](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j45-ray-traced-local-shadows.md)): a light's `castsShadows` opts it in, and at most
   `kShadowedLightsPerPixel` of a pixel's lights trace a ray, the nearest first, so the cost is
   bounded whatever a scene asks.
@@ -728,6 +728,10 @@ top level's build time for 10,000 instances is still to be measured, by the comm
 
 ### J44. Ray-traced sun shadows
 
+Built 2026-12-24 ([the card](kanban/03-done/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md)), [sun shadows by
+rays](rendering.md#sun-shadows-by-rays) as built; the frame's times on the 5060 Ti and 5070 Ti are still to be measured, by the card's
+commands.
+
 - **Delivers.** The `RAY_QUERY` variants of the lit programs; the sun's shadow by one ray; the
   cascades skipped when it is on.
 - **Exit criterion.** Reference views with and without it; the frame on the 5060 Ti within the
@@ -874,7 +878,7 @@ order, logging each step with the model's name:
 
 | Issue | Effect | What is done |
 | --- | --- | --- |
-| Ray-tracing geometry coarser than the raster's (the KHR path's cooked level) | Shadow acne, or light leaking at silhouettes | Rays start off the surface by the level's error; Mega Geometry removes the mismatch on NVIDIA |
+| Ray-tracing geometry coarser than the raster's (the KHR path's cooked level) | Shadow acne, or light leaking at silhouettes | Rays start off the surface by how far the cook measured the levels to stray ([as built](rendering.md#sun-shadows-by-rays)); Mega Geometry removes the mismatch on NVIDIA |
 | Lavapipe's ray queries are slow | A longer gate | Few, small views; ray-traced effects off by default on a CPU device, as ambient occlusion is |
 | GPU culling's order | Images that change between runs | Compaction in index order; the visibility buffer is order-independent |
 | Temporal AA in place of MSAA | Ghosting, blur on thin struts and lines, transparent surfaces with no motion vectors | J49's exit criteria test a cut and a moving strut; reference views taken after a fixed number of frames |
@@ -884,7 +888,7 @@ order, logging each step with the model's name:
 | FidelityFX v1.1.4's denoisers are a frozen release, written for its own buffers | Integration work, and the fixes are ours | Vendored as shader sources, pinned; sharp reflections and hard shadows first, so nothing waits on it before J49 |
 | A GLB and its page file out of step (a reload, a mod) | The wrong meshlets drawn | [The pair](#cooked-formats) check: the same mount and cook key, or the indexed path |
 | Hit shading has no local lights | Reflections darker than the scene near lamps | The emission and the environment carry most of a space scene; measured with art in J47 |
-| The prepass, off by decision for its cost | Ray-traced effects with it off trace hidden fragments | Measured in J44; on whenever an effect needs it, as for ambient occlusion |
+| The prepass, off by decision for its cost | Ray-traced effects with it off trace hidden fragments | Settled before J44: the prepass runs every frame ([decided](decisions.md#rendering)) |
 | Load time of cooking dense models | Slow cooks for artists | The watch cooks one file at a time; measured on the generated meshes in J39: 0.18 s for the 81,920-triangle asteroid's hierarchy in Debug, on one core |
 | Cooked binaries in a game's repository | The repository grows | The game's choice (Git LFS or otherwise); the cook's same-bytes rule keeps churn down |
 | Tuned on NVIDIA alone | Meshlet and workgroup sizes, and the budgets, fit the 5060 Ti and may be slower on AMD | Workgroup sizes from the device's `maxPreferredTaskWorkGroupInvocations` and `maxPreferredMeshWorkGroupInvocations`, not constants; AMD's guidance among J39's sizes; measured on AMD when someone has the hardware |

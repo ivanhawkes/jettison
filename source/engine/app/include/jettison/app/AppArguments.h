@@ -74,6 +74,10 @@ struct AppArguments
 	bool noRayTracing{false};
 	bool noMegaGeometry{false};
 
+	// The sun's shadows by rays (--ray-shadows, --no-ray-shadows), over the setting render.rayShadows;
+	// the renderer's choice for the device without either (Render::PathSettings::rayShadows).
+	std::optional<bool> rayShadows;
+
 	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), for a run that draws a fallback
 	// the device would not choose (Render::PathSettings::uiStencil); empty for the renderer's
 	// choice.

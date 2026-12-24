@@ -104,6 +104,7 @@ void PrintUsage(const char *argv0)
 	             " [--user-dir <directory>]"
 	             " [--gpu <name>] [--no-meshlets] [--meshlet-pool <slots>] "
 	             "[--geometry-budget <MiB>] [--texture-budget <MiB>] [--no-ray-tracing] "
+	             "[--[no-]ray-shadows] "
 	             "[--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
 	             " [--no-sound] "
 	             "[--screenshot <file.png> [--after-frames <n>]]"
@@ -175,6 +176,10 @@ std::optional<AppArguments> ParseAppArguments(
 		}
 		else if (argument == "--no-ray-tracing")
 			arguments.noRayTracing = true;
+		else if (argument == "--ray-shadows")
+			arguments.rayShadows = true;
+		else if (argument == "--no-ray-shadows")
+			arguments.rayShadows = false;
 		else if (argument == "--no-mega-geometry")
 			arguments.noMegaGeometry = true;
 		else if (argument == "--ui-stencil" && index + 1 < argc)

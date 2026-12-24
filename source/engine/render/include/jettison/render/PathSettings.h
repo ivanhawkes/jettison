@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <string>
 
 namespace Jettison::Render
@@ -12,6 +13,11 @@ struct PathSettings
 	bool meshlets{true};
 	bool rayTracing{true};
 	bool megaGeometry{true};
+
+	// The sun's shadows by a ray in place of the cascades (--ray-shadows, --no-ray-shadows, the setting
+	// render.rayShadows), on the ray-tracing path. Without a word either way they are on, except on a
+	// CPU device, whose rays are slow (docs/rendering.md, "Sun shadows").
+	std::optional<bool> rayShadows{};
 
 	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), so a run draws a fallback the
 	// device would not choose; empty for the first the device has. Init fails for one it lacks.

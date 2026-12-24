@@ -1139,6 +1139,9 @@ Done on 2026-12-03 ([history](kanban/03-done/characters/p2-ft-j59a-alpha-tested-
 
 - **Delivers.** Non-opaque geometry and the candidate test in the ray-query loop, when J42 has landed,
   or with it.
+- **Now.** An alpha-tested model within 2 km has the frame shadow the sun by [the
+  cascades](rendering.md#sun-shadows-by-rays), as the `hair-cards-sun-rays` reference view holds; this step takes that
+  fallback away, with what hair reads of the close map (`SunDepthPastCasters`) found by the ray.
 - **Exit criterion.** With ray tracing on, the cards' ray-traced shadow matching their cut-outs.
 
 #### J59d. The dither
@@ -1374,7 +1377,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 | [J37](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j37-geometry-the-cook-and-levels-of-detail.md) | Relies on it: the cooked reader, the cook's settings and its records. J52 and J54 add processors to it |
 | [J40](kanban/03-done/geometry-and-ray-tracing/p2-ft-j40-gpu-culling-and-mesh-shader-drawing.md) | Skinned, morphed and hair draws stay on the indexed path |
 | [J42](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) | Now needs J51: it refits from the deform pass, and builds no compute skinning of its own |
-| [J44](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md) | Hair's non-opaque geometry is the shadow rays' first candidate test |
+| [J44](kanban/03-done/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md) | Hair's non-opaque geometry is the shadow rays' first candidate test |
 | [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md) | Hair's alpha to coverage gives way to a dither temporal AA resolves |
 | [J21](kanban/01-to-do/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md) | Lip sync's play position from audio came with J52c |
 | [J74](kanban/00-epics/rendering/p6-ep-j74-the-principled-bsdf.md) | Its normal mapping is what wrinkle maps (J52b) and skin (J58) stand on; skin is the principled BSDF's subsurface on faces |

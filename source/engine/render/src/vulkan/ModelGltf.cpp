@@ -545,7 +545,7 @@ void Model::ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std:
 	}
 
 	for (const Geometry::MeshLevel &level : levels)
-		m_lods.push_back({level.firstPrimitive, level.primitiveCount, level.error});
+		m_lods.push_back({level.firstPrimitive, level.primitiveCount, level.error, level.stray});
 	m_rayLod = file.RayTracingLevel(meshIndex);
 	Finish();
 }

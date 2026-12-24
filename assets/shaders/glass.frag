@@ -1,6 +1,9 @@
-#version 450
+#version 460
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_nonuniform_qualifier : require
+#ifdef RAY_QUERY
+#extension GL_EXT_ray_query : require
+#endif
 
 #include "draw.glsl"
 #include "fade_in.glsl"
@@ -34,6 +37,9 @@ layout(location = 9) flat in vec4 fragEmissiveScale;
 // The share of the dither's range the draw draws (fade_in.glsl): a pane fades by the dither the
 // opaque draws do, so a model of glass and other materials fades in as one.
 layout(location = 14) flat in vec2 fragFade;
+#ifdef RAY_QUERY
+layout(location = 1) in vec2 fragRayLeave;
+#endif
 
 layout(location = 0, index = 0) out vec4 outColor;
 layout(location = 0, index = 1) out vec4 outThrough;
@@ -43,6 +49,9 @@ void main()
 	vec3 normal = normalize(fragNormal);
 	if (!gl_FrontFacing)
 		normal = -normal;
+#ifdef RAY_QUERY
+	LeaveSurface(fragRenderPosition, fragNormal, fragRayLeave);
+#endif
 	Surface surface =
 	    Surface(vec3(0.0), 0.0, clamp(MaterialParameter(kSurface).x, 0.0, 1.0));
 	vec3 reflected = ShadeTransparentSurface(surface, normal, fragRenderPosition);

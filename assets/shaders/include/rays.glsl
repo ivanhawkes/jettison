@@ -9,7 +9,7 @@
 #ifndef JETTISON_RAYS_GLSL
 #define JETTISON_RAYS_GLSL
 
-layout(set = 2, binding = 0) uniform accelerationStructureEXT rayScene;
+#include "ray_scene.glsl"
 
 // A draw, by its index, which a hit's instance carries. Its flags are 0 for one not in the structure.
 struct RayInstance
@@ -46,12 +46,6 @@ layout(std430, set = 2, binding = 2) readonly buffer RayGeometries
 // RayInstance's flags: it is in the structure; and the view draws the very triangles it has there.
 const uint kRayTraced = 1u;
 const uint kRayExact = 2u;
-
-// A ray's end where nothing nearer ends it, past anything the structure holds.
-const float kFarthestRay = 1.0e9;
-
-// Every instance's mask has these bits.
-const uint kEveryInstance = 0xffu;
 
 struct RayHit
 {

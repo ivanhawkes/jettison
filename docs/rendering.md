@@ -28,7 +28,7 @@ outlines, masks and colour grading have their own document,
 | Cluster | One cell of the light grid: a screen tile times a depth slice. |
 | Cluster range | The view depth where the light grid ends, 2 km. |
 | Local light | A point or spot light (`Scene::LightComponent`), always with a finite range. |
-| Sun | The scene's one directional light (`Scene::SunComponent`), shadowed by cascades. |
+| Sun | The scene's one directional light (`Scene::SunComponent`), shadowed by [rays or cascades](#sun-shadows). |
 | Cascade | One of the sun's four shadow maps, each covering a slice of the view's depth. |
 | Close map | The sun's fifth shadow map, a millimetre or so a texel over the view's first 1.5 m, for hair on hair and a face's own shadows. |
 | Environment | The sky captured into cube maps and filtered, which lights every surface with image-based lighting. |
@@ -121,10 +121,12 @@ The passes, by the names `Renderer::CreatePassList` gives them:
    ([collecting and culling](#collecting-and-culling)).
 2. **`deform`** (compute, `deform`). Each skinned draw's vertices posed by its skin into its share of
    the frame's deformed vertices, which every pass after it draws ([the deform pass](#the-deform-pass)).
-   In a frame that traces rays, **`acceleration-structures`** (compute) then builds what they are
-   traced against ([ray tracing](#ray-tracing)).
+   In a frame that traces rays, as every frame with a sun does where [its shadows are
+   traced](#sun-shadows-by-rays), **`acceleration-structures`** (compute) then builds what they are traced against
+   ([ray tracing](#ray-tracing)).
 3. **`sun-shadows`** (graphics). Each cascade renders its casters, depth only, into one layer of the
-   shadow map ([sun shadows](#sun-shadows)). A scene with no sun only clears them.
+   shadow map ([sun shadows](#sun-shadows)). A scene with no sun only clears them, and a frame that
+   traces the sun's shadows draws and clears nothing.
 4. **`depth-prepass`** (graphics). The view's batches lay down depth, view-space normals and object
    IDs, every frame ([the depth prepass](#the-depth-prepass)). Where the meshlet path is on,
    **`depth-pyramid`** (compute, `depth_pyramid`) then reduces the depth it left, and
@@ -256,7 +258,7 @@ The rules the grid sets:
   that leaves out a light's range is refused.
 - **A spot's cone** is an inner and an outer half-angle about the entity's -Z, as glTF's
   `KHR_lights_punctual` has them.
-- **The sun is not a cluster light.** It is held in the frame constants and shadowed by cascades.
+- **The sun is not a cluster light.** It is held in the frame constants and has [shadows](#sun-shadows).
 - **Light data lives in storage buffers**, one per frame in flight. The frame's uniform buffer holds
   only the light count and the grid's parameters.
 - **One lighting implementation.** Every lit program shades through `lighting.glsl` over
@@ -275,7 +277,11 @@ The tolerance is a hundred-thousandth of the largest distance a test involves, w
 
 ### Sun shadows
 
-The sun casts shadows through four cascaded shadow maps (`render/Shadows.h`): the layers of one
+The sun's shadows are traced [by rays](#sun-shadows-by-rays) where the device can, and drawn by the
+cascades otherwise: on a device without ray queries, with the path turned off, on lavapipe unless asked,
+and in a frame with an alpha-tested model near.
+
+The cascades are four shadow maps (`render/Shadows.h`): the layers of one
 2048 x 2048 reversed-depth array image. The view's depth is cut into four slices by the practical
 split scheme, a blend of even and logarithmic splits (0.8 towards logarithmic), from the near plane
 to the **shadow distance**, 400 m. Past it the sun casts no shadow. The CPU fits the cascades each
@@ -311,6 +317,53 @@ frame; `shadows.glsl`, compiled as C++ the same way, selects and samples them.
   frame on the 5070 Ti, it costs the shadow pass 0.034 ms (0.048 to 0.082 ms) and the opaque pass
   0.02 ms (0.778 to 0.797 ms); its lookup in the opaque pass shares the cascades' two call sites, since a
   third cost 0.35 ms in the hair's and skin's larger programs. The `cascades` view shows it in cyan.
+
+#### Sun shadows by rays
+
+One ray towards the sun from each lit fragment, opaque and ended at the first thing it hits, so the
+shadow is hard-edged (J44). A fragment, not a sample, traces one: MSAA smooths silhouettes, not a
+shadow's edge. Each lit program has a variant of its own, built with `RAY_QUERY` and named after it with
+`_rays` (`kRayVariantSuffix`), whose `SunShadow` in `lighting.glsl` traces (`ray_scene.glsl`'s
+`SunBlocked`) where the plain one samples the maps; it is used for a material whose program has one in
+the same mount as its fragment stage, and a program without, as a mod's may be, is lit unshadowed by the
+sun and logged at debug level. While a frame traces, no cascade and no close map is drawn, cleared or
+read.
+
+- **The path** is `DevicePaths::rayShadows`, on the ray-tracing path, turned on or off by
+  `--ray-shadows` and `--no-ray-shadows` or the setting `render.rayShadows`, and logged as [the
+  others](#the-device-and-its-capabilities) are. Without a word either way it is on, except on a CPU
+  device. The log says what a scene's sun shadows are by as that changes, and why; `FrameStats::raySun`,
+  the Renderer panel and the benchmark's report say it too.
+- **A frame that keeps the cascades:** one with an alpha-tested model within the ray-tracing range,
+  which rays would hit whole until [J59c](characters.md#j59c-alpha-tested-geometry-for-ray-queries), so
+  hair's cards would shadow a head as slabs, and hair's light counts its fibres in the close map; and
+  one that shows the `cascades` view.
+- **What casts** is [what is traced](#ray-tracing): opaque draws within 2 km of the camera, in view or
+  not, that the geometry budget has not left out; one left out is drawn, and shadowed, but casts
+  nothing. The cascades take casters any distance sunwards. **Bodies** are tested as spheres, those that
+  may stand between the sun and anything within the range (`MayShade`), from a buffer in the rays' set:
+  so a planet or a moon shadows a ship, as its mesh does in the cascades, its edge as hard.
+- **What receives** is everything within 2 km, where the cascades end at 400 m, the shadow fading out
+  over the last tenth: opaque surfaces, planets, glass, refracting and blended ones, and particles,
+  whose fragments each trace a ray from the particle's own place.
+- **Where the ray starts.** A draw may be rasterised at one level of detail, or by a cut of its
+  meshlets, and traced at another, so its two surfaces cross. The ray starts off the surface, along the
+  vertices' normal on the side lit, by the sum of: how far the two levels stray from the finest, as [the
+  cook measured it](#the-cooked-model) (`RayStray`), nothing where they are the same triangles, as for a
+  draw that deforms; a pixel's breadth, and three times the threshold a cut of meshlets is chosen by,
+  for each metre of distance; and how far the smooth surface the vertices' normals describe stands off
+  the flat triangle (`LeaveSurface`), without which a coarse round mesh is shadowed triangle by triangle
+  where the light grazes it. A caster nearer the surface than that casts nothing on it, and a shadow's
+  edge has the shape of the level traced, which `rayTracingError` sets.
+- **Skin.** Its softer, coloured edge takes a second ray, lifted by the widest scattering radius, only
+  where the first was stopped. Past the terminator both start from where the light would leave the ball
+  the surface turns away as (`SkinChord`), and the light through flesh traces one from past the flesh.
+
+It costs the `acceleration-structures` pass and the structures' memory in every frame with a sun, which
+take their share of the [geometry budget](#the-geometry-budget) before the finer levels do; the maps
+stay allocated for the frames that use them; and each material's pipelines are built twice, as it loads.
+The `*-sun-rays` reference views draw the benches so, each beside the same view by the cascades, and
+`eclipse` a moon's shadow.
 
 ### The environment
 
@@ -513,7 +566,7 @@ canopy is seen from inside) or a variant it uses does (`mesh`'s `doubleSided`, g
 both faces are drawn in the opaque or transparent pass and the prepass, and `mesh.frag` turns a back
 face's normals over, the mapped one and the clear coat's and skin's alike, so it is lit from its own
 side. A refractive material's are culled whatever it says ([refraction](rendering-effects.md#refraction)).
-The cascades draw both faces of everything, as before. A double-sided draw by meshlets has cones of
+The cascades draw both faces of everything, as before, and rays hit both. A double-sided draw by meshlets has cones of
 none in its instance, so its meshlets are not culled by their cones. Blender's exporter writes
 `doubleSided` for a material whose Backface Culling is off, its default, so a model from it is
 double-sided unless its material turns culling on or its library file sets `doubleSided` to 0: the test
@@ -757,7 +810,7 @@ The sun's shadow on skin is by colour: sharp, and lightened towards one whose ta
 radius, at most two texels, by how far each colour scatters, so a shadow's edge bleeds red. The sun past the terminator, which skin carries
 round, is shadowed by what blocks it there, looked up in the cascades by the normal mirrored to face
 the sun (`lighting.glsl`), so a crease in a face's own shadow (an eyelid, a lip, an ear's folds) stays
-dark; a local light casts no shadow.
+dark; a local light casts no shadow. Both are the cascades' way; [rays](#sun-shadows-by-rays) have their own.
 
 <a id="light-through-skin"></a>**Light through skin** (J105). Thin parts in backlight, ears and nostrils,
 let the light behind them through, red the furthest (`brdf.glsl`'s `SkinThrough`), from the sun and
@@ -1457,8 +1510,12 @@ may meet and what a file it returns guarantees.
   targets move any vertex keeps its finest level alone, since the simplifier and the error measure
   only the rest positions and a level could drop the triangles a shape moves. A primitive that
   would vanish keeps the last level's triangles. Its error is the largest of its primitives', in
-  the mesh's units, never less than the finer level's. The mesh's extras say so:
-  `{"jettison": {"levels": [{"primitives": 2, "error": 0}, {"primitives": 2, "error": 0.0037}]}}`;
+  the mesh's units, never less than the finer level's. That is the simplifier's reckoning, which a level
+  is chosen by; its `stray` is measured, as an authored level's error is, the furthest any vertex of it or the finest lies from the
+  other's triangles: two or three times the error in the test content, eight at worst. [Shadow rays](#sun-shadows-by-rays)
+  start that far off, since an error taken for a bound left patches of a surface in its own shadow. The mesh's extras say so:
+  `{"jettison": {"levels": [{"primitives": 2, "error": 0, "stray": 0}, {"primitives": 2, "error": 0.0037, "stray": 0.0061}]}}`,
+  a level with no `stray` read as straying by its error;
   levels that are empty, a finest level's error that is not 0, or an error past a float's range or
   less than the finer level's, are refused as malformed. Beside them, `rayTracingLevel` is the level
   [rays](#ray-tracing) are traced at: the coarsest whose error is within `rayTracingError` of the
@@ -1934,15 +1991,16 @@ farthest figures at rest, unposed.
 
 Where the device has ray queries and the [ray-tracing path](#the-device-and-its-capabilities) is on, a
 program can trace rays against the scene: `rays.glsl`, included in it, binds the frame's
-[acceleration structures](glossary.md#acceleration-structure) as its descriptor set 2. No effect does
-yet; the debug view and the ray check below do. Nothing is built, held or bound in a frame that nothing
-traces in, whose image and passes are what they are on a device without the path (J42;
-`Render::RayScene`, `Render::AccelerationStructures`).
+[acceleration structures](glossary.md#acceleration-structure) as its descriptor set 2, or
+`ray_scene.glsl`, its first part, where only whether anything is hit matters. [The sun's
+shadows](#sun-shadows-by-rays) do, and the debug view and the ray check below. Nothing is built, held or bound in a
+frame that nothing traces in, as one with no sun, whose image is what it is on a device without the
+path (J42; `Render::RayScene`, `Render::AccelerationStructures`).
 
 - **What is traced.** Every mesh draw whose bounds come within `kRayTracingRange` (2 km) of the camera,
   in view or not, each an instance in render space naming its draw's index. Transparent primitives are
-  left out, and so are bodies, which are spheres to whatever traces. Every geometry is opaque, an
-  alpha-tested one too. A ray passes through back faces as the raster culls them; a draw with a
+  left out, and so are bodies, which are spheres to whatever traces, in a buffer of the set. Every geometry is
+  opaque, an alpha-tested one too. A ray passes through back faces as the raster culls them; a draw with a
   double-sided material is hit from both sides.
 - **The models' structures.** A draw at rest shares its model's bottom-level structure, a geometry a
   primitive, built from the model's [ray-tracing level](#the-cooked-model) the first time it is traced
@@ -2010,12 +2068,14 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   `bufferDeviceAddress`, `descriptorIndexing`, `samplerFilterMinmax`, the 64-bit atomics, mesh and task
   shaders with their limits, ray queries and acceleration structures, and
   `VK_NV_cluster_acceleration_structure` with the size of a cluster. `ChoosePaths` turns them into
-  three optional paths, each logged with why it is off: meshlets (`meshShader`, `taskShader`,
+  four optional paths, each logged with why it is off: meshlets (`meshShader`, `taskShader`,
   `multiDrawIndirect`, `drawIndirectCount`), ray tracing (`accelerationStructure`, `rayQuery`,
-  `bufferDeviceAddress`) and Mega Geometry (the cluster extension, and the ray tracing path). The
-  player turns one off with `--no-meshlets`, `--no-ray-tracing` or `--no-mega-geometry`, or with
-  `false` in the settings `render.meshlets`, `render.rayTracing` or `render.megaGeometry`
-  (`RendererOptions`). The table holds which stencil formats are attachments, and `ChoosePaths` gives
+  `bufferDeviceAddress`), [the sun's shadows by rays](#sun-shadows-by-rays) (the ray tracing path) and Mega Geometry
+  (the cluster extension, and the ray tracing path). The
+  player turns one off with `--no-meshlets`, `--no-ray-tracing`, `--no-ray-shadows` or `--no-mega-geometry`, or with
+  `false` in the settings `render.meshlets`, `render.rayTracing`, `render.rayShadows` or
+  `render.megaGeometry` (`RendererOptions`). The sun's shadows are off on a CPU device unless
+  `--ray-shadows` or a `true` turns them on. The table holds which stencil formats are attachments, and `ChoosePaths` gives
   the UI's stencil the first of `S8_UINT`, `D24_UNORM_S8_UINT` and `D32_SFLOAT_S8_UINT` the device
   has, or the one `--ui-stencil` forces, so the `clip-masks-d24` and `clip-masks-d32` reference views
   keep the fallbacks drawing. The paths' plan is in
@@ -2085,7 +2145,7 @@ scene; `view <name>` selects one at once. The order and the names are `Render::k
 | --- | --- | --- |
 | `DebugView::Shaded` | `view shaded` | The normal frame. |
 | `DebugView::ClusterHeat` | `view clusters` | Lights per cluster as a heat map, in place of the shaded surfaces. |
-| `DebugView::ShadowCascades` | `view cascades` | Each surface in its cascade's colour, cyan in the close map, lit by the sun alone and shadowed. |
+| `DebugView::ShadowCascades` | `view cascades` | Each surface in its cascade's colour, cyan in the close map, lit by the sun alone and shadowed. The frame draws the cascades, whatever shadows the sun otherwise. |
 | `DebugView::AmbientAccess` | `view occlusion` | The share of ambient light ambient occlusion leaves each surface, as grey. |
 | `DebugView::Normals` | `view normals` | The normal each surface is shaded with, its [normal map](#normal-maps) applied, in the world's axes as colour (n * 0.5 + 0.5), unlit. |
 | `DebugView::Wrinkles` | `view wrinkles` | Where `mesh`'s wrinkles variant draws, each wrinkle map's weight at the pixel (its masks' regions times their weights) as red, green and blue, unlit, black for none, a blended surface's covering its alpha of what is behind it; other surfaces shaded ([wrinkle maps](characters.md#wrinkle-maps)). |
@@ -2289,14 +2349,15 @@ committed images.
 ## Limits and open work
 
 - Not yet placed, all in [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md): shadow tuning, and bodies' shadows past the shadow
-  distance; a program's descriptor read again as it changes (its SPIR-V is,
+  distance (400 m by the cascades, 2 km by rays); a program's descriptor read again as it changes (its SPIR-V is,
   [programs reloaded](#programs-reloaded)); cube maps and texture arrays from files; air over a mesh; the capture's planets and a gas giant's bands.
 - No spot or point light shadows; ray-traced ones are [J45](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j45-ray-traced-local-shadows.md), on devices with ray
   queries.
-- No effect traces rays yet; the effects are planned in [dense geometry and ray
+- The sun's shadows are the only effect that traces rays; the rest are planned in [dense geometry and ray
   tracing](dense-geometry-and-ray-tracing.md). An alpha-tested surface is traced whole until
-  [J59](kanban/00-epics/characters/p6-ep-j59-hair-cards-and-alpha-tested-materials.md)'s last step, and
-  the frame a model is first traced in waits for its structure's build.
+  [J59](kanban/00-epics/characters/p6-ep-j59-hair-cards-and-alpha-tested-materials.md)'s last step, so one near
+  brings the cascades back for the frame; and the frame a model is first traced in waits for its
+  structure's build.
 - Occlusion culling tests each meshlet by itself, in both phases of the prepass and in the opaque pass:
   an instance wholly hidden still has its task workgroups run, and shadow casters are not tested.
 - The cluster range, shadow distance and level-of-detail threshold are constants of the backend;

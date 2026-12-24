@@ -558,6 +558,9 @@ class Renderer : private GradeTables
 
 	void CreateLayouts();
 
+	// What a scene draw pushes at most, the one range of the mesh layouts.
+	std::uint32_t DrawPushBytes() const;
+
 	void CreatePassList();
 
 	// Made for the swapchain's size, after what was there is freed.
@@ -689,6 +692,10 @@ class Renderer : private GradeTables
 	// The frame's cascades (m_frameCascades), where the scene has a sun (m_frameShadows).
 	void FitShadows(const entt::registry &sceneRegistry, const CameraView &camera);
 
+	// Whether the sun's shadows are traced this frame (m_frameRaySun), and then by no cascade, once its
+	// draws' materials are resolved; and whether anything is (m_frameRays). Logged as it changes.
+	void ChooseSunShadows(const std::vector<SceneDrawCommand> &draws);
+
 	// Each draw's named material, or null for the model's own, and the frame's parameters into the
 	// slot's material buffer.
 	void WriteMaterials(
@@ -752,6 +759,10 @@ class Renderer : private GradeTables
 	// The transparent draws and the emitters, back to front, in the opaque pass's rendering or the
 	// transparent pass's, the emitters by the particle pipeline given: particle_soft reads the resolved
 	// depth, which only a pass after the opaque one can.
+	// The rays' set after the scene's two, for the lit programs of a frame that traces the sun's
+	// shadows.
+	void BindRays(VkCommandBuffer commandBuffer) const;
+
 	void RecordTransparent(VkCommandBuffer commandBuffer, VkPipeline particlePipeline);
 
 	// What is drawn over the opaque surfaces and the sky: the transparent draws, then the lines.
@@ -912,11 +923,17 @@ class Renderer : private GradeTables
 	Owned<VkDescriptorSetLayout> m_postSetLayout;
 	Owned<VkPipelineLayout> m_meshLayout;
 
+	// The lit programs' ray variants': the mesh layout, and set 2 of what rays are traced against.
+	Owned<VkPipelineLayout> m_rayMeshLayout;
+
 	// The stages a scene program's push constants reach, one range for both paths, so a meshlet
 	// pipeline and an indexed one take the sets bound with either: the vertex and fragment stages,
 	// and the task and mesh stages where the meshlet path is on (m_meshlets).
 	VkShaderStageFlags m_drawStages{0};
 	bool m_meshlets{false};
+
+	// The sun's shadows may be traced (DevicePaths::rayShadows).
+	bool m_rayShadows{false};
 
 	// The post programs and the output: the frame set, a post set, and four vec4s of push constants.
 	Owned<VkPipelineLayout> m_postLayout;
@@ -974,6 +991,10 @@ class Renderer : private GradeTables
 	PipelineRef m_particleSortPipeline;
 	PipelineRef m_particlePipeline;
 	PipelineRef m_softParticlePipeline;
+
+	// Their ray variants, where the sun's shadows may be traced.
+	PipelineRef m_rayParticlePipeline;
+	PipelineRef m_raySoftParticlePipeline;
 	PipelineRef m_deformPipeline;
 	PipelineRef m_pyramidPipeline;
 
@@ -991,6 +1012,12 @@ class Renderer : private GradeTables
 	// Whether this frame's cascades have anything to draw: a scene with no sun clears them only.
 	bool m_frameShadows{false};
 	SunShadows m_frameCascades{};
+
+	// The way to the sun, zero for none; whether its shadows are traced this frame; and what they were
+	// by last, as it was logged.
+	glm::dvec3 m_frameTowardsSun{0.0};
+	bool m_frameRaySun{false};
+	std::string m_sunShadowsBy;
 
 	// This frame's view, each draw's level of detail and the planets that hide what is behind them;
 	// the batches the view and each cascade draw, whose instances are runs of the frame's instance
