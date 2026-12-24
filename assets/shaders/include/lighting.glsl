@@ -142,12 +142,18 @@ vec3 EnvironmentLighting(Surface surface, Lobes lobes, vec3 normal, vec3 toViewe
 
 #ifdef RAY_QUERY
 // The surface a ray towards the sun starts from (LeaveSurface): its vertices' normal; how far the
-// triangles traced may stray from those drawn, in metres (GpuInstance::meshlet's w); and how far along
-// the normal the smooth surface the triangle stands for is from it. A particle has no surface, and a
-// planet no triangles that are traced, and they leave all three.
+// triangles traced may stray from those drawn, in metres (GpuInstance::meshlet's w); how far along the
+// normal the smooth surface the triangle stands for is from it; and the triangle's own normal, on the
+// vertices' side. A particle has no surface, and a planet no triangles that are traced, and they leave
+// all four.
 vec3 raySurfaceNormal = vec3(0.0);
+vec3 raySurfaceFace = vec3(0.0);
 float raySurfaceStray = 0.0;
 float raySurfaceBulge = 0.0;
+
+// The sine of the sun's height over a triangle from which its start is not moved to the smooth surface
+// (SunShadow).
+const float kBulgeSunSine = 0.25;
 
 // Sets them, before a surface is lit, from what the vertex stage hands on (mesh_stage.glsl's
 // fragRayLeave) with the point and its normal, as they are interpolated. The mean, by the weights of the
@@ -160,6 +166,8 @@ void LeaveSurface(vec3 renderPosition, vec3 vertexNormal, vec2 leave)
 	raySurfaceNormal = normalize(vertexNormal);
 	raySurfaceStray = leave.x;
 	raySurfaceBulge = leave.y - dot(renderPosition, vertexNormal);
+	vec3 face = cross(dFdx(renderPosition), dFdy(renderPosition));
+	raySurfaceFace = normalize(dot(face, vertexNormal) < 0.0 ? -face : face);
 }
 #else
 // The sun's shadow maps (Render::Renderer's sun-shadows pass): one layer per cascade, reversed
@@ -198,8 +206,10 @@ uint FragmentCluster(float depth)
 // from those drawn, so neither shadows the other: what the instance's levels of detail are out by, and
 // some pixels' breadth there (frame.environment.z), which a cut of meshlets is out by at most and the
 // float positions far less; and to where the smooth surface is, if that is further out than the
-// triangle. The spread, skin's, lifts it further, to where the light that scatters back under the
-// shadow's edge comes in.
+// triangle. That last only as the sun sinks to the triangle's plane: one the sun is well over is not
+// shadowed by its neighbours, and a flat face whose vertices' normals are bent, as a panel's with soft
+// edges, would have the shadows that fall on it bent as they are. The spread, skin's, lifts it further,
+// to where the light that scatters back under the shadow's edge comes in.
 float SunShadow(vec3 renderPosition, vec3 normal, float depth, float spread)
 {
 	float away = length(renderPosition);
@@ -207,7 +217,8 @@ float SunShadow(vec3 renderPosition, vec3 normal, float depth, float spread)
 	if (dot(normal, toSun) <= 0.0 || away >= kSunRayRange)
 		return 1.0;
 	float side = dot(raySurfaceNormal, normal) < 0.0 ? -1.0 : 1.0;
-	float lift = raySurfaceStray + max(side * raySurfaceBulge, 0.0) +
+	float sunken = clamp(1.0 - side * dot(raySurfaceFace, toSun) / kBulgeSunSine, 0.0, 1.0);
+	float lift = raySurfaceStray + max(side * raySurfaceBulge, 0.0) * sunken +
 	             away * frame.environment.z + spread;
 	vec3 origin = renderPosition + raySurfaceNormal * (side * lift);
 	float lit = SunBlocked(origin, toSun) ? 0.0 : 1.0;

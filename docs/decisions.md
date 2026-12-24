@@ -916,8 +916,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   started by it left patches of skin in their own shadow; the cook measures each level's `stray` as it does an
   authored level's error, and levels are chosen by the error as before. The start is also lifted to the smooth
   surface the normals describe (Hanika, "Hacking the Shadow Terminator", *Ray Tracing Gems II*, 2021), by
-  one interpolated number rather than the triangle's corners, which would need another device feature.
-  [Rendering](rendering.md#sun-shadows-by-rays)
+  one interpolated number rather than the triangle's corners, which would need another device feature, and
+  only where the sun is low over the triangle: elsewhere it moves nothing but the shadows cast on it, and
+  scalloped the hull's shadow on the station's flat panels. [Rendering](rendering.md#sun-shadows-by-rays)
 - **Shadows by rays reach 2 km, and so do their casters** (2026-12-24, J44), the ray-tracing range, where the
   cascades reach 400 m with casters from any distance sunwards. An instance the geometry budget leaves out casts
   none, as the overflow order says. [Rendering](rendering.md#sun-shadows-by-rays)

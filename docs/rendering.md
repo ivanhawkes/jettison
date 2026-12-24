@@ -353,7 +353,9 @@ read.
   draw that deforms; a pixel's breadth, and three times the threshold a cut of meshlets is chosen by,
   for each metre of distance; and how far the smooth surface the vertices' normals describe stands off
   the flat triangle (`LeaveSurface`), without which a coarse round mesh is shadowed triangle by triangle
-  where the light grazes it. A caster nearer the surface than that casts nothing on it, and a shadow's
+  where the light grazes it. That last fades out as the sun rises to a sine of 0.25 over the triangle
+  (`kBulgeSunSine`), where its neighbours cannot shadow it: the shadows on a flat face whose vertices'
+  normals are bent would be bent with them. A caster nearer the surface than that casts nothing on it, and a shadow's
   edge has the shape of the level traced, which `rayTracingError` sets.
 - **Skin.** Its softer, coloured edge takes a second ray, lifted by the widest scattering radius, only
   where the first was stopped. Past the terminator both start from where the light would leave the ball

@@ -269,9 +269,11 @@ rays-mirror --scene $CONTENT/scene/mirror.yaml --run view|rays
 # another level than it is drawn at. The skinned figures, traced as they are posed; the station, drawn by
 # meshlets and traced at its models' ray level; the eye close up, whose skin is traced a level coarser
 # than it is drawn; the faces in backlight, whose skin carries the light past the terminator; glass, a
-# plume and smoke; and the soft and hard particles.
+# plume and smoke; and the soft and hard particles. The station again from close by: straight shadows on
+# the panel's flat tiles, whose vertices' normals are bent, and the hull's boxes' on its seams.
 figures-sun-rays --scene $CONTENT/scene/figures.yaml --ray-shadows
 kit-sun-rays --scene $CONTENT/scene/kit.yaml --ray-shadows
+kit-close-sun-rays --scene $CONTENT/scene/kit.yaml --run orbit|2.2|0.5|14|hab --ray-shadows
 eye-sun-rays --scene $CONTENT/scene/eye.yaml --ray-shadows
 skin-backlight-sun-rays --scene $CONTENT/scene/skin-backlight.yaml --ray-shadows
 effects-sun-rays --scene $CONTENT/scene/effects.yaml --after-frames 180 --ray-shadows
