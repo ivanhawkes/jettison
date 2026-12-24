@@ -27,7 +27,7 @@ inline constexpr float kWholeHistory = 1024.0f;
 inline constexpr float kRedrawnHistory = 1.0f;
 
 // Farther than this between two frames, in metres, the camera did not move there but was put there: the
-// history is of somewhere else. A ship's own speed carries the camera with it
+// history is of somewhere else. A vehicle's own speed carries the camera with it
 // (CameraView::frameOrigin).
 inline constexpr double kCutDistance = 1000.0;
 
