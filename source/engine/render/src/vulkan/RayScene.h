@@ -52,6 +52,47 @@ static_assert(offsetof(GpuRayInstance, lift) == 40);
 inline constexpr std::uint32_t kRayTraced = 1;
 inline constexpr std::uint32_t kRayExact = 2;
 
+// What the instances of a source share (StructureSource): their records' fields, the level it is
+// traced at, and of its surface whether every triangle is drawn and by none of its own rules
+// (kRayExact), and whether its back faces are.
+struct RaySource
+{
+	GpuRayInstance record;
+	std::uint32_t lod{0};
+	bool whole{false};
+	bool bothFaces{false};
+};
+
+inline constexpr std::uint32_t kNotTraced = ~std::uint32_t{0};
+
+// Where a draw's instance goes among the frame's, or kNotTraced, and its source among the sources.
+struct PlannedInstance
+{
+	std::uint32_t place{kNotTraced};
+	std::uint32_t source{0};
+};
+
+// What the frame's instances are written from, by draw but for the sources (RayScene::Write).
+struct RayInstancePlan
+{
+	const std::vector<SceneDrawCommand> &draws;
+	std::span<const PlannedInstance> planned;
+	std::span<const RaySource> sources;
+	std::span<const std::uint32_t> drawnWhole;
+	std::span<const glm::vec2> lifts;
+	std::span<const DeformRange> ranges;
+	VkDeviceAddress deformed{0};
+
+	// The record of a draw that is not traced.
+	GpuRayInstance untraced;
+};
+
+// The records of the draws in [begin, end), and their instances: a worker's chunk, which writes no
+// other draw's.
+void WriteRayInstances(
+    const RayInstancePlan &plan, std::size_t begin, std::size_t end,
+    std::span<TracedInstance> instances, std::span<GpuRayInstance> records);
+
 // A geometry of a structure as a hit finds it: rays.glsl's RayGeometry, std430.
 struct GpuRayGeometry
 {
@@ -102,7 +143,7 @@ class RayScene
 	RayScene(
 	    std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines,
 	    MaterialCache &materials, ModelCache &models, VkDescriptorSetLayout frameLayout,
-	    VkDescriptorSetLayout textureLayout, std::uint32_t framesInFlight);
+	    VkDescriptorSetLayout textureLayout, std::uint32_t framesInFlight, Jobs::WorkerPool &workers);
 
 	RayScene(const RayScene &) = delete;
 
@@ -135,9 +176,7 @@ class RayScene
 	// at most room bytes together, the models' giving way first; the levels are asked of the model
 	// cache. The draws' levels are those each is drawn at. Returns the most vertices the deform pass
 	// may write then.
-	std::uint32_t PlanLevels(
-	    const std::vector<SceneDrawCommand> &draws, std::span<const std::uint32_t> lods,
-	    std::uint64_t room);
+	std::uint32_t PlanLevels(std::span<const std::uint32_t> lods, std::uint64_t room);
 
 	// How far what rays hit of a draw may stray from the draw at a level, or by a cut of its meshlets
 	// for none, in metres (RayStray), after PlanLevels: the level it is posed at, where the deform pass
@@ -209,11 +248,24 @@ class RayScene
 		// The level it is traced at where nothing deforms it.
 		std::uint32_t lod{0};
 	};
+	static constexpr std::uint32_t kNoSurface = ~std::uint32_t{0};
+
 	struct Candidate
 	{
 		std::uint32_t draw{0};
 		std::uint32_t surface{0};
 		double distance{0.0};
+		bool deformed{false};
+	};
+
+	// A draw as Gather's workers leave it, so that the passes on one thread read this and not the
+	// draw, whose cache lines the workers hold: its model, null where nothing traces it.
+	struct Reached
+	{
+		const Model *model{nullptr};
+		double distance{0.0};
+		bool deformed{false};
+		bool body{false};
 	};
 	struct Slot
 	{
@@ -242,6 +294,7 @@ class RayScene
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
 	MaterialCache &m_materials;
 	ModelCache &m_models;
+	Jobs::WorkerPool &m_workers;
 	AccelerationStructures m_structures;
 	Owned<VkDescriptorSetLayout> m_setLayout;
 	Owned<VkDescriptorPool> m_pool;
@@ -254,6 +307,17 @@ class RayScene
 	std::uint64_t m_frame{0};
 	std::vector<Surface> m_surfaces;
 	std::vector<Candidate> m_candidates;
+	std::vector<Reached> m_reached;
+
+	// The draws that are bodies.
+	std::vector<std::uint32_t> m_bodies;
+
+	// By draw: a candidate's surface, or kNoSurface.
+	std::vector<std::uint32_t> m_surfaceOf;
+
+	// The last Write's, resized and not filled, so the workers alone write them.
+	std::vector<TracedInstance> m_instances;
+	std::vector<GpuRayInstance> m_records;
 	std::map<std::tuple<std::uint64_t, std::uint32_t, bool, std::vector<std::uint32_t>>, StructureBytes>
 	    m_measured;
 

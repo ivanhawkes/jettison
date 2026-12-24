@@ -39,6 +39,13 @@ something traces in; what rays need is a descriptor set of its own; the check co
 raster's object IDs and depth; a refit is never replaced by a rebuild on a timer. Bodies, transparent
 primitives and alpha testing are left out or opaque as the plan has them.
 
+**The processor's cost** of it was some 2.3 ms a frame for the benchmark scene's 10,012 instances (quiet machine,
+3.19 ms of wall time against 5.45 on the RTX 5060 Ti), all of it work on one thread, none a wait: 1.37 ms sorting them
+by distance for a budget they all fitted, and the rest writing them and reading the draws. The sort is now done only
+where some are left out, and the writing is the worker pool's ([decided](../../../decisions.md#rendering)). It is
+about 0.4 ms since, a provisional figure from a busy machine: rounds between 0.24 and 0.66 ms, where the code before took
+2.3 to 2.5 beside them.
+
 **Exit criterion as met**, but for the time:
 
 - The smoke test is clean on lavapipe with ray tracing on, synchronisation validation included, and the

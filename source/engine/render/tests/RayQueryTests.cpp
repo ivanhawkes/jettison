@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <span>
@@ -12,10 +13,13 @@
 #include <vector>
 
 #include <jettison/core/File.h>
+#include <jettison/jobs/WorkerPool.h>
 #include <jettison/render/FrameData.h>
 
 #include "DeviceFixture.h"
 #include "vulkan/Model.h"
+#include "vulkan/RayScene.h"
+#include "vulkan/SceneDraws.h"
 
 using namespace Jettison;
 using namespace Jettison::Render;
@@ -257,6 +261,7 @@ TEST_CASE("Ray query: a ray hits the instance it should, from its front, mirrore
 		return;
 	}
 	const std::unique_ptr<Model> square = Square(*device.context, false);
+	Jobs::WorkerPool workers{2};
 	AccelerationStructures structures{device.context, kFramesInFlight};
 	const std::array<StructureSource, 1> sources{{{square.get(), 0, {0}}}};
 	constexpr std::uint32_t kFirst = 5;
@@ -267,7 +272,7 @@ TEST_CASE("Ray query: a ray hits the instance it should, from its front, mirrore
 	instances[1].transform = glm::scale(instances[1].transform, {-1.0f, 1.0f, 1.0f});
 	instances[2].bothFaces = true;
 	structures.BeginFrame(0);
-	structures.Plan(0, sources, instances, kPlenty);
+	structures.Plan(0, sources, instances, kPlenty, workers);
 	CHECK(structures.Stats().instances == 3);
 	CHECK(structures.Stats().modelBytes > 0);
 	CHECK(structures.Stats().modelBytes <= structures.Measure(sources[0], false).structure);
@@ -287,7 +292,7 @@ TEST_CASE("Ray query: a ray hits the instance it should, from its front, mirrore
 
 	// Nothing to trace is a structure still, which every ray misses.
 	structures.BeginFrame(1);
-	structures.Plan(1, {}, {}, kPlenty);
+	structures.Plan(1, {}, {}, kPlenty, workers);
 	CHECK(Misses(Trace(device, structures, {Along(0.0f, kBoth, -kBack)})[0]));
 
 	structures.Release();
@@ -308,6 +313,7 @@ TEST_CASE(
 	DeviceContext &context = *device.context;
 	const std::unique_ptr<Model> whole = Square(context, false);
 	const std::unique_ptr<Model> half = Square(context, true);
+	Jobs::WorkerPool workers{2};
 	AccelerationStructures structures{device.context, kFramesInFlight};
 	const std::array<StructureSource, 2> sources{{{whole.get(), 0, {0}}, {half.get(), 0, {0}}}};
 	constexpr std::uint32_t kDraw = 3;
@@ -322,7 +328,8 @@ TEST_CASE(
 		instance.vertexCount = static_cast<std::uint32_t>(kSquare.size());
 		structures.BeginFrame(frame);
 		structures.Plan(
-		    static_cast<std::uint32_t>(frame % kFramesInFlight), sources, {&instance, 1}, kPlenty);
+		    static_cast<std::uint32_t>(frame % kFramesInFlight), sources, {&instance, 1}, kPlenty,
+		    workers);
 		++frame;
 		return Trace(device, structures, {Along(0.0f, kBoth, -kBack), Along(0.0f, kWhole, -kBack)});
 	};
@@ -349,4 +356,99 @@ TEST_CASE(
 	CHECK(Hits(found[0], kDraw, kBack - 1.0f));
 	ReleaseModel(*whole);
 	ReleaseModel(*half);
+}
+
+
+TEST_CASE("Ray instances: written the same to the byte by one thread and by several")
+{
+	// Several chunks of draws, every third left out, the sources by turns, every fifth deformed.
+	constexpr std::uint32_t kDraws = 3'000;
+	constexpr VkDeviceAddress kDeformed = 0x9000;
+	const std::array<RaySource, 2> sources{
+	    {{{.vertices = 1, .indices = 2, .streams = 3, .firstGeometry = 4, .flags = kRayTraced},
+	      0,
+	      true,
+	      false},
+	     {{.vertices = 5, .indices = 6, .streams = 7, .firstGeometry = 8, .flags = kRayTraced},
+	      1,
+	      false,
+	      true}}};
+	const std::array<VkDeviceAddress, 2> structures{0x100, 0x200};
+	std::vector<SceneDrawCommand> draws(kDraws);
+	std::vector<std::uint32_t> drawnWhole(kDraws);
+	std::vector<glm::vec2> lifts(kDraws);
+	std::vector<DeformRange> ranges(kDraws);
+	std::vector<PlannedInstance> planned(kDraws);
+	std::uint32_t traced = 0;
+	for (std::uint32_t draw = 0; draw < kDraws; ++draw)
+	{
+		const auto place = static_cast<float>(draw);
+		draws[draw].entity = entt::entity{draw};
+		draws[draw].renderTransform = glm::translate(glm::mat4{2.0f}, {place, -place, 0.5f});
+		drawnWhole[draw] = draw % 4;
+		lifts[draw] = {place, 1.0f / (place + 1.0f)};
+		if (draw % 5 == 0)
+			ranges[draw] = {.firstVertex = draw, .vertices = 3};
+		if (draw % 3 != 0)
+			planned[draw] = {traced++, draw % 2};
+	}
+	struct Written
+	{
+		std::vector<TracedInstance> instances;
+		std::vector<GpuRayInstance> records;
+		std::vector<VkAccelerationStructureInstanceKHR> structures;
+	};
+	GpuRayInstance untraced;
+	untraced.lift = {1.0f, 2.0f};
+	const RayInstancePlan plan{draws, planned, sources, drawnWhole, lifts, ranges, kDeformed, untraced};
+	const auto write = [&](std::size_t threads)
+	{
+		Jobs::WorkerPool workers{threads};
+		Written written{
+		    std::vector<TracedInstance>(traced), std::vector<GpuRayInstance>(kDraws),
+		    std::vector<VkAccelerationStructureInstanceKHR>(traced)};
+		workers.ParallelFor(
+		    kDraws, kDrawsAChunk, [&](std::size_t begin, std::size_t end)
+		    { WriteRayInstances(plan, begin, end, written.instances, written.records); });
+		workers.ParallelFor(
+		    traced, kDrawsAChunk,
+		    [&](std::size_t begin, std::size_t end)
+		    {
+			    WriteStructureInstances(
+			        std::span{written.instances}.subspan(begin, end - begin), structures,
+			        std::span{written.structures}.subspan(begin, end - begin));
+		    });
+		return written;
+	};
+	const Written serial = write(0);
+	const Written parallel = write(3);
+	CHECK(
+	    std::memcmp(serial.records.data(), parallel.records.data(), kDraws * sizeof(GpuRayInstance)) ==
+	    0);
+	CHECK(
+	    std::memcmp(
+	        serial.structures.data(), parallel.structures.data(),
+	        traced * sizeof(VkAccelerationStructureInstanceKHR)) == 0);
+	for (std::uint32_t index = 0; index < traced; ++index)
+	{
+		CHECK(serial.instances[index].key == parallel.instances[index].key);
+		CHECK(serial.instances[index].vertices == parallel.instances[index].vertices);
+		CHECK(serial.instances[index].vertexCount == parallel.instances[index].vertexCount);
+	}
+
+	// Draw 0 is not traced; 1 is of the second source; 2 of the first, drawn at another level than
+	// it is traced at; 4 at the same; 10 is deformed.
+	CHECK(serial.records[0].flags == 0);
+	CHECK(serial.records[0].lift == untraced.lift);
+	CHECK(serial.records[1].indices == 6);
+	CHECK(serial.records[1].flags == kRayTraced);
+	CHECK(serial.records[1].deformed == 0);
+	CHECK(serial.records[2].flags == kRayTraced);
+	CHECK(serial.records[4].flags == (kRayTraced | kRayExact));
+	CHECK(serial.records[10].deformed == kDeformed + (10 * sizeof(GpuDeformedVertex)));
+	CHECK(serial.records[10].lift == lifts[10]);
+	CHECK(serial.structures[0].instanceCustomIndex == 1);
+	CHECK(serial.structures[0].accelerationStructureReference == structures[1]);
+	CHECK(serial.structures[0].flags == VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR);
+	CHECK(serial.structures[0].transform.matrix[0][3] == draws[1].renderTransform[3][0]);
 }

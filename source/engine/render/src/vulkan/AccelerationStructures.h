@@ -14,6 +14,11 @@
 #include "vulkan/DeviceContext.h"
 #include "vulkan/Owned.h"
 
+namespace Jettison::Jobs
+{
+class WorkerPool;
+}
+
 namespace Jettison::Render
 {
 class Model;
@@ -51,6 +56,11 @@ struct TracedInstance
 
 // The draws an instance can name: gl_InstanceCustomIndexEXT has 24 bits.
 inline constexpr std::uint32_t kMaxTracedDraws = std::uint32_t{1} << 24;
+
+// The instances as the device reads them, of their sources' structures at these addresses.
+void WriteStructureInstances(
+    std::span<const TracedInstance> instances, std::span<const VkDeviceAddress> structures,
+    std::span<VkAccelerationStructureInstanceKHR> written);
 
 // What a bottom-level structure takes, as the device says before it is built: the structure, before any
 // compaction, and the scratch its build needs.
@@ -114,7 +124,7 @@ class AccelerationStructures
 	// plays with rays on.
 	void Plan(
 	    std::uint32_t slot, std::span<const StructureSource> sources,
-	    std::span<const TracedInstance> instances, std::uint64_t room);
+	    std::span<const TracedInstance> instances, std::uint64_t room, Jobs::WorkerPool &workers);
 
 	// The deformed draws' builds and refits, then the top-level structure's, with the barriers between
 	// them: inside no rendering, once the deformed vertices may be read (Usage::StorageReadBuild).
@@ -210,9 +220,7 @@ class AccelerationStructures
 	VkDeviceAddress PlanDeformed(
 	    const TracedInstance &instance, const StructureSource &source, VkDeviceSize &scratch);
 
-	void PlanTop(
-	    std::uint32_t slot, std::span<const TracedInstance> instances, std::uint64_t room,
-	    VkDeviceSize &scratch);
+	void PlanTop(std::uint32_t count, std::uint64_t room, VkDeviceSize &scratch);
 
 	void Retire(Structure structure);
 

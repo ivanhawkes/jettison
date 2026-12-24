@@ -141,10 +141,6 @@ constexpr std::uint32_t kPostGradeSequenceBinding = 7;
 // The output pass's depth of field in its set: the gathered blur, and the resolved depth.
 constexpr std::uint32_t kPostDepthOfFieldBinding = 5;
 
-// The draws a worker takes at a time from the frame's loops over every draw: enough that handing
-// them out costs little beside their work, few enough that ten thousand spread over every core.
-constexpr std::size_t kDrawsAChunk = 512;
-
 // The models whose own materials a frame remembers placing, by address: a frame's draws share a few.
 constexpr std::size_t kPlacedModels = 64;
 
@@ -335,7 +331,7 @@ void Renderer::Init()
 	if (m_pDeviceContext->Paths().rayTracing.enabled)
 		m_pRays = std::make_unique<RayScene>(
 		    m_pDeviceContext, *m_pPipelines, *m_pMaterials, *m_pModels, m_frameSetLayout,
-		    m_textureSetLayout, kFramesInFlight);
+		    m_textureSetLayout, kFramesInFlight, m_workers);
 	CreatePipelines();
 	m_pOverlay = std::make_unique<OverlayRenderer>(
 	    m_pDeviceContext,
@@ -2085,7 +2081,7 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 
 	std::vector<glm::mat4> palette;
 	if (m_frameRays)
-		maxVertices = std::min(maxVertices, m_pRays->PlanLevels(draws, m_drawLods, room));
+		maxVertices = std::min(maxVertices, m_pRays->PlanLevels(m_drawLods, room));
 	std::uint32_t vertices = PlanDeforms(draws, m_drawLods, maxVertices, m_deformRanges, palette);
 
 	// Instances leave the rays before a draw stops deforming: where the coarsest levels do not fit
@@ -2168,12 +2164,22 @@ void Renderer::WriteRays(
 	// of its instances: while it changes its level, by the further of the two.
 	std::vector<glm::vec2> lifts(draws.size());
 	if (m_frameRayOcclusion)
-		for (std::uint32_t draw = 0; draw < draws.size(); ++draw)
-			lifts[draw] = {
-			    std::max(
-			        DrawStray(draws[draw], draw, false),
-			        m_drawFromLods[draw] != kNoLevel ? DrawStray(draws[draw], draw, true) : 0.0f),
-			    pixelAngle * (m_drawMeshlets[draw] ? CutLiftPixels(m_lodThreshold) : kRayLiftPixels)};
+		m_workers.ParallelFor(
+		    draws.size(), kDrawsAChunk,
+		    [&](std::size_t begin, std::size_t end)
+		    {
+			    for (std::size_t index = begin; index < end; ++index)
+			    {
+				    const auto draw = static_cast<std::uint32_t>(index);
+				    lifts[draw] = {
+				        std::max(
+				            DrawStray(draws[draw], draw, false),
+				            m_drawFromLods[draw] != kNoLevel ? DrawStray(draws[draw], draw, true)
+				                                             : 0.0f),
+				        pixelAngle *
+				            (m_drawMeshlets[draw] ? CutLiftPixels(m_lodThreshold) : kRayLiftPixels)};
+			    }
+		    });
 	m_pRays->SetObjects(m_outputSampler, m_targets.objectIds.view);
 	m_pRays->Write(
 	    m_currentFrame, draws, m_drawLods, whole, lifts, m_deformRanges, frame.deformed,

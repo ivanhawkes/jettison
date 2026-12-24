@@ -376,7 +376,8 @@ class DeviceContext
 	std::uint32_t LiveAllocations() const;
 
 	// Copies into an upload buffer and flushes the range, which memory that is not host-coherent
-	// needs before the device may read it; on coherent memory the flush does nothing.
+	// needs before the device may read it; on coherent memory the flush does nothing. Several threads
+	// may write one buffer at once, each a range of its own.
 	void WriteBuffer(
 	    const Buffer &buffer, const void *data, VkDeviceSize size, VkDeviceSize offset = 0);
 

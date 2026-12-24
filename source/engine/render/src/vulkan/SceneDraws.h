@@ -32,6 +32,10 @@ class Model;
 class ModelCache;
 struct ModelSet;
 
+// The draws a worker takes at a time from the frame's loops over every draw: enough that handing
+// them out costs little beside their work, few enough that ten thousand spread over every core.
+inline constexpr std::size_t kDrawsAChunk = 512;
+
 struct SceneDrawCommand
 {
 	const Model *model{};

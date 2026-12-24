@@ -2064,6 +2064,10 @@ on a device without the path (J42; `Render::RayScene`, `Render::AccelerationStru
 - **The top level** is built every frame, after the refits, a barrier of the pass's own between them. The
   structures are one set for every frame in flight, as the shadow map is; what is replaced waits out
   the frames that read it.
+- **On the processor,** one thread gives each instance its place, in the draws' order, and the worker pool
+  writes them and the draws' records (`WriteRayInstances`, `WriteStructureInstances`), so they are the same to
+  the byte on any number of threads. All are written every frame: the transforms are in render space, so a
+  camera that moves changes each. The instances are sorted by distance only where the budget leaves some out.
 - **At a hit,** `rays.glsl` finds the draw's record by the instance, its geometry's first index and
   material block by the geometry, and fetches the vertices, sets and deformed vertices by address
   (`vertex_streams.glsl`, shared with the vertex stages) and the textures from the one

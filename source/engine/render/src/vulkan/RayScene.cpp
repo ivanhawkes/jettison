@@ -51,6 +51,9 @@ constexpr std::uint32_t kCheckGroupSize = 8;
 // The device's sizes kept, before they are asked for again: many times the models a scene has.
 constexpr std::size_t kMostMeasured = 4096;
 
+// A surface that nothing at rest is traced of yet (Write).
+constexpr std::uint32_t kNoSource = ~std::uint32_t{0};
+
 // The full-screen triangle.
 constexpr std::uint32_t kTriangleVertices = 3;
 
@@ -76,6 +79,44 @@ Owned<VkPipelineLayout> MakeLayout(
 } // namespace
 
 
+void WriteRayInstances(
+    const RayInstancePlan &plan, std::size_t begin, std::size_t end,
+    std::span<TracedInstance> instances, std::span<GpuRayInstance> records)
+{
+	for (std::size_t index = begin; index < end; ++index)
+	{
+		GpuRayInstance &record = records[index];
+		const PlannedInstance &planned = plan.planned[index];
+		if (planned.place == kNotTraced)
+		{
+			record = plan.untraced;
+			continue;
+		}
+		const SceneDrawCommand &draw = plan.draws[index];
+		const RaySource &source = plan.sources[planned.source];
+		const DeformRange &range = plan.ranges[index];
+		TracedInstance &instance = instances[planned.place];
+		instance = {};
+		instance.source = planned.source;
+		instance.transform = draw.renderTransform;
+		instance.draw = static_cast<std::uint32_t>(index);
+		instance.bothFaces = source.bothFaces;
+		if (range.vertices != 0)
+		{
+			instance.key = DrawKey(draw);
+			instance.vertices =
+			    plan.deformed + (VkDeviceSize{range.firstVertex} * sizeof(GpuDeformedVertex));
+			instance.vertexCount = range.vertices;
+		}
+		record = source.record;
+		record.deformed = instance.vertices;
+		record.lift = plan.lifts[index];
+		if (source.whole && plan.drawnWhole[index] == source.lod && index < kMaxObjectIds)
+			record.flags |= kRayExact;
+	}
+}
+
+
 glm::vec2 FirstSample(VkSampleCountFlagBits samples)
 {
 	switch (samples)
@@ -90,9 +131,9 @@ glm::vec2 FirstSample(VkSampleCountFlagBits samples)
 RayScene::RayScene(
     std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines, MaterialCache &materials,
     ModelCache &models, VkDescriptorSetLayout frameLayout, VkDescriptorSetLayout textureLayout,
-    std::uint32_t framesInFlight)
+    std::uint32_t framesInFlight, Jobs::WorkerPool &workers)
     : m_pDeviceContext{std::move(pDeviceContext)}, m_materials{materials}, m_models{models},
-      m_structures{m_pDeviceContext, framesInFlight}, m_slots(framesInFlight)
+      m_workers{workers}, m_structures{m_pDeviceContext, framesInFlight}, m_slots(framesInFlight)
 {
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	constexpr VkShaderStageFlags kTracing = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
@@ -201,25 +242,45 @@ void RayScene::Gather(
 {
 	m_surfaces.clear();
 	m_candidates.clear();
+	m_bodies.clear();
+	m_reached.resize(draws.size());
+	m_workers.ParallelFor(
+	    m_reached.size(), kDrawsAChunk,
+	    [&](std::size_t begin, std::size_t end)
+	    {
+		    for (std::size_t index = begin; index < end; ++index)
+		    {
+			    // A body is tested as the sphere it is, by what traces. The specification has an
+			    // instance's transform be invertible.
+			    const SceneDrawCommand &draw = draws[index];
+			    const bool body = draw.occluderRadius != 0.0;
+			    const double distance =
+			        std::max(glm::length(draw.bounds.centre) - draw.bounds.radius, 0.0);
+			    const bool traced = index < kMaxTracedDraws && draw.model != nullptr &&
+			                        !draw.model->m_lods.empty() && !body &&
+			                        !(distance > kRayTracingRange) &&
+			                        glm::determinant(glm::mat3{draw.renderTransform}) != 0.0f;
+			    m_reached[index] = {traced ? draw.model : nullptr, distance, draw.Deformed(), body};
+		    }
+	    });
+	m_surfaceOf.assign(draws.size(), kNoSurface);
 	std::map<std::pair<const Model *, const MaterialBinding *>, std::uint32_t> known;
-	const std::size_t count = std::min<std::size_t>(draws.size(), kMaxTracedDraws);
-	for (std::size_t index = 0; index < count; ++index)
+	for (std::size_t index = 0; index < m_reached.size(); ++index)
 	{
-		// A body is tested as the sphere it is, by what traces.
-		const SceneDrawCommand &draw = draws[index];
-		if (draw.model == nullptr || draw.model->m_lods.empty() || draw.occluderRadius != 0.0)
-			continue;
-		const double distance = std::max(glm::length(draw.bounds.centre) - draw.bounds.radius, 0.0);
-
-		// The specification has an instance's transform be invertible.
-		if (distance > kRayTracingRange || glm::determinant(glm::mat3{draw.renderTransform}) == 0.0f)
+		const Reached &draw = m_reached[index];
+		if (draw.body)
+			m_bodies.push_back(static_cast<std::uint32_t>(index));
+		if (draw.model == nullptr)
 			continue;
 		const auto [found, added] = known.try_emplace(
 		    std::pair{draw.model, materials[index]}, static_cast<std::uint32_t>(m_surfaces.size()));
 		if (added)
 			m_surfaces.push_back(MakeSurface(*draw.model, materials[index]));
-		if (!m_surfaces[found->second].places.empty())
-			m_candidates.push_back({static_cast<std::uint32_t>(index), found->second, distance});
+		if (m_surfaces[found->second].places.empty())
+			continue;
+		m_surfaceOf[index] = found->second;
+		m_candidates.push_back(
+		    {static_cast<std::uint32_t>(index), found->second, draw.distance, draw.deformed});
 	}
 }
 
@@ -235,10 +296,9 @@ float RayScene::Stray(
     std::uint32_t draw, std::optional<std::uint32_t> drawnLod, std::optional<std::uint32_t> posedLod,
     float largestScale) const
 {
-	const auto found = std::ranges::lower_bound(m_candidates, draw, {}, &Candidate::draw);
-	if (found == m_candidates.end() || found->draw != draw)
+	if (m_surfaceOf[draw] == kNoSurface)
 		return 0.0f;
-	const Surface &surface = m_surfaces[found->surface];
+	const Surface &surface = m_surfaces[m_surfaceOf[draw]];
 	return RayStray(surface.model->m_lods, drawnLod, posedLod.value_or(surface.lod), largestScale);
 }
 
@@ -253,8 +313,7 @@ StructureBytes RayScene::Measure(const Surface &surface, std::uint32_t lod, bool
 }
 
 
-std::uint32_t RayScene::PlanLevels(
-    const std::vector<SceneDrawCommand> &draws, std::span<const std::uint32_t> lods, std::uint64_t room)
+std::uint32_t RayScene::PlanLevels(std::span<const std::uint32_t> lods, std::uint64_t room)
 {
 	if (m_measured.size() > kMostMeasured)
 		m_measured.clear();
@@ -266,7 +325,7 @@ std::uint32_t RayScene::PlanLevels(
 	std::uint64_t structures = 0;
 	for (const Candidate &candidate : m_candidates)
 	{
-		if (!draws[candidate.draw].Deformed())
+		if (!candidate.deformed)
 		{
 			shared[candidate.surface] = true;
 			continue;
@@ -344,10 +403,8 @@ void RayScene::Write(
 		    surface.places.empty() ? 0 : Measure(surface, surface.lod, false).structure);
 	std::vector<RayCandidate> candidates;
 	candidates.reserve(m_candidates.size());
-	std::vector<std::uint32_t> surfaceOf(draws.size());
 	for (const Candidate &candidate : m_candidates)
 	{
-		surfaceOf[candidate.draw] = candidate.surface;
 		const Surface &surface = m_surfaces[candidate.surface];
 		if (ranges[candidate.draw].vertices == 0)
 		{
@@ -369,15 +426,15 @@ void RayScene::Write(
 	const std::uint64_t each =
 	    Math::DivideUp<std::uint64_t>(m_structures.MeasureTop(others + 1) - first, others);
 	const std::vector<RayCandidate> kept = PlanRayInstances(
-	    candidates, room > first ? room - first : 0, each,
+	    std::move(candidates), room > first ? room - first : 0, each,
 	    m_pDeviceContext->Capabilities().maxInstanceCount);
 
 	std::map<std::string, std::string> givenWay = std::exchange(m_coarser, {});
-	m_leftOut = static_cast<std::uint32_t>(candidates.size() - kept.size());
+	m_leftOut = static_cast<std::uint32_t>(m_candidates.size() - kept.size());
 	if (m_leftOut != 0)
 	{
 		std::map<std::string, std::uint32_t> leftOut;
-		for (const RayCandidate &candidate : candidates)
+		for (const Candidate &candidate : m_candidates)
 			if (!std::ranges::binary_search(kept, candidate.draw, {}, &RayCandidate::draw))
 				++leftOut[draws[candidate.draw].model->Name()];
 		for (const auto &[name, instances] : leftOut)
@@ -390,7 +447,7 @@ void RayScene::Write(
 
 	// A source for each surface at each level it is traced at, its geometries' records beside it.
 	std::vector<StructureSource> sources;
-	std::vector<std::uint32_t> firstGeometry;
+	std::vector<RaySource> traced;
 	std::vector<GpuRayGeometry> geometries;
 	std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> sourceOf;
 	const auto find = [&](std::uint32_t surfaceIndex, std::uint32_t lod)
@@ -402,7 +459,16 @@ void RayScene::Write(
 		const Surface &surface = m_surfaces[surfaceIndex];
 		const Model &model = *surface.model;
 		sources.push_back({&model, lod, surface.places});
-		firstGeometry.push_back(static_cast<std::uint32_t>(geometries.size()));
+		traced.push_back(
+		    {.record =
+		         {.vertices = model.m_vertexAddress,
+		          .indices = m_pDeviceContext->GetBufferAddress(model.m_indexBuffer),
+		          .streams = model.m_streamAddress,
+		          .firstGeometry = static_cast<std::uint32_t>(geometries.size()),
+		          .flags = kRayTraced},
+		     .lod = lod,
+		     .whole = surface.whole,
+		     .bothFaces = surface.bothFaces});
 		for (std::size_t place = 0; place < surface.places.size(); ++place)
 			geometries.push_back(
 			    {model.m_primitives.at(model.m_lods.at(lod).firstPrimitive + surface.places[place])
@@ -410,46 +476,50 @@ void RayScene::Write(
 			     surface.materials[place]});
 		return found->second;
 	};
-	const VkDeviceAddress deformedAddress = m_pDeviceContext->GetBufferAddress(deformed);
-	std::vector<TracedInstance> instances;
+	std::vector<PlannedInstance> planned(std::max<std::size_t>(draws.size(), 1));
+	std::vector<std::uint32_t> atRest(m_surfaces.size(), kNoSource);
+	for (std::uint32_t place = 0; place < kept.size(); ++place)
+	{
+		const std::uint32_t draw = kept[place].draw;
+		const std::uint32_t surface = m_surfaceOf[draw];
+		if (ranges[draw].vertices != 0)
+		{
+			planned[draw] = {place, find(surface, lods[draw])};
+			continue;
+		}
+		if (atRest[surface] == kNoSource)
+			atRest[surface] = find(surface, m_surfaces[surface].lod);
+		planned[draw] = {place, atRest[surface]};
+	}
 
 	// A pixel may name a draw that is not traced and show one that is: an outlined canopy's ID lies
 	// over what is behind it.
 	GpuRayInstance untraced;
 	for (const glm::vec2 &lift : lifts)
 		untraced.lift = glm::max(untraced.lift, lift);
-	std::vector<GpuRayInstance> records(std::max<std::size_t>(draws.size(), 1), untraced);
-	for (const RayCandidate &candidate : kept)
-	{
-		const SceneDrawCommand &draw = draws[candidate.draw];
-		const DeformRange &range = ranges[candidate.draw];
-		const std::uint32_t surfaceIndex = surfaceOf[candidate.draw];
-		const Surface &surface = m_surfaces[surfaceIndex];
-		const std::uint32_t lod = range.vertices != 0 ? lods[candidate.draw] : surface.lod;
-		TracedInstance &instance = instances.emplace_back();
-		instance.source = find(surfaceIndex, lod);
-		instance.transform = draw.renderTransform;
-		instance.draw = candidate.draw;
-		instance.bothFaces = surface.bothFaces;
-		if (range.vertices != 0)
-		{
-			instance.key = DrawKey(draw);
-			instance.vertices =
-			    deformedAddress + (VkDeviceSize{range.firstVertex} * sizeof(GpuDeformedVertex));
-			instance.vertexCount = range.vertices;
-		}
-		GpuRayInstance &record = records[candidate.draw];
-		record.vertices = surface.model->m_vertexAddress;
-		record.indices = m_pDeviceContext->GetBufferAddress(surface.model->m_indexBuffer);
-		record.streams = surface.model->m_streamAddress;
-		record.deformed = instance.vertices;
-		record.firstGeometry = firstGeometry[instance.source];
-		record.flags = kRayTraced;
-		record.lift = lifts[candidate.draw];
-		if (surface.whole && drawnWhole[candidate.draw] == lod && candidate.draw < kMaxObjectIds)
-			record.flags |= kRayExact;
-	}
-	m_structures.Plan(slotIndex, sources, instances, room);
+	const RayInstancePlan plan{
+	    .draws = draws,
+	    .planned = planned,
+	    .sources = traced,
+	    .drawnWhole = drawnWhole,
+	    .lifts = lifts,
+	    .ranges = ranges,
+	    .deformed = m_pDeviceContext->GetBufferAddress(deformed),
+	    .untraced = untraced};
+	m_instances.resize(kept.size());
+	m_records.resize(planned.size());
+	Ensure(
+	    slot.instances, m_records.size() * sizeof(GpuRayInstance), MemoryUse::Upload, "ray-instances");
+	m_workers.ParallelFor(
+	    m_records.size(), kDrawsAChunk,
+	    [&](std::size_t begin, std::size_t end)
+	    {
+		    WriteRayInstances(plan, begin, end, m_instances, m_records);
+		    m_pDeviceContext->WriteBuffer(
+		        slot.instances, &m_records[begin], (end - begin) * sizeof(GpuRayInstance),
+		        begin * sizeof(GpuRayInstance));
+	    });
+	m_structures.Plan(slotIndex, sources, m_instances, room, m_workers);
 	m_checks.builds += m_structures.Stats().builds;
 	m_checks.refits += m_structures.Stats().refits;
 
@@ -457,10 +527,11 @@ void RayScene::Write(
 	// does.
 	constexpr glm::dvec3 kAnyWay{0.0};
 	std::vector<glm::vec4> bodies;
-	for (const SceneDrawCommand &draw : draws)
-		if (const Math::DSphere body{glm::dvec3{draw.renderTransform[3]}, draw.occluderRadius};
-		    body.radius != 0.0 && (MayShade(body, towardsSun, kRayTracingRange) ||
-		                           (lightsCast && MayShade(body, kAnyWay, kRayTracingRange))))
+	for (const std::uint32_t index : m_bodies)
+		if (const Math::DSphere body{
+		        glm::dvec3{draws[index].renderTransform[3]}, draws[index].occluderRadius};
+		    MayShade(body, towardsSun, kRayTracingRange) ||
+		    (lightsCast && MayShade(body, kAnyWay, kRayTracingRange)))
 			bodies.emplace_back(glm::vec3{body.centre}, static_cast<float>(body.radius));
 
 	// Never empty, as a buffer is not: a body of no radius shadows nothing.
@@ -471,12 +542,9 @@ void RayScene::Write(
 	m_pDeviceContext->WriteBuffer(slot.bodies, bodies.data(), slot.bodyBytes);
 	if (geometries.empty())
 		geometries.emplace_back();
-	const VkDeviceSize recordBytes = records.size() * sizeof(GpuRayInstance);
 	const VkDeviceSize geometryBytes = geometries.size() * sizeof(GpuRayGeometry);
-	Ensure(slot.instances, recordBytes, MemoryUse::Upload, "ray-instances");
 	Ensure(slot.geometries, geometryBytes, MemoryUse::Upload, "ray-geometries");
 	Ensure(slot.check, sizeof(GpuRayCheck), MemoryUse::Readback, "ray-check");
-	m_pDeviceContext->WriteBuffer(slot.instances, records.data(), recordBytes);
 	m_pDeviceContext->WriteBuffer(slot.geometries, geometries.data(), geometryBytes);
 
 	// Cleared by the host before the frame is submitted, which makes the write visible to it.
@@ -492,6 +560,7 @@ void RayScene::Rest()
 		m_structures.Release();
 	m_surfaces.clear();
 	m_candidates.clear();
+	m_bodies.clear();
 	m_leftOut = 0;
 }
 

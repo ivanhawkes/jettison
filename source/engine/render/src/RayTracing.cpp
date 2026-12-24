@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <set>
 #include <utility>
 
 namespace Jettison::Render
@@ -38,20 +37,29 @@ std::vector<RayCandidate> PlanRayInstances(
     std::vector<RayCandidate> candidates, std::uint64_t room, std::uint64_t instanceBytes,
     std::uint64_t mostInstances)
 {
+	std::uint32_t structures = 0;
+	for (const RayCandidate &candidate : candidates)
+		structures = std::max(structures, candidate.structure + 1);
+	std::vector<bool> counted(structures);
+	std::uint64_t used = 0;
+	const auto fits = [&](const RayCandidate &candidate)
+	{
+		used += instanceBytes + (counted[candidate.structure] ? 0 : candidate.bytes);
+		counted[candidate.structure] = true;
+		return used <= room;
+	};
+
+	// All of them in the common case, unsorted: the sorts of 10,000 take over a millisecond.
+	if (candidates.size() <= mostInstances && std::ranges::all_of(candidates, fits))
+		return candidates;
+	counted.assign(structures, false);
+	used = 0;
 	std::ranges::sort(
 	    candidates, {},
 	    [](const RayCandidate &candidate) { return std::pair{candidate.distance, candidate.draw}; });
-	std::set<std::uint32_t> structures;
-	std::uint64_t used = 0;
 	std::size_t kept = 0;
-	for (; kept < candidates.size() && kept < mostInstances; ++kept)
-	{
-		const RayCandidate &candidate = candidates[kept];
-		const bool first = structures.insert(candidate.structure).second;
-		used += instanceBytes + (first ? candidate.bytes : 0);
-		if (used > room)
-			break;
-	}
+	while (kept < candidates.size() && kept < mostInstances && fits(candidates[kept]))
+		++kept;
 	candidates.resize(kept);
 	std::ranges::sort(candidates, {}, &RayCandidate::draw);
 	return candidates;

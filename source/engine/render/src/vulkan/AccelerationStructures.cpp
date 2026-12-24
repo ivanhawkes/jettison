@@ -106,6 +106,29 @@ VkAccelerationStructureGeometryKHR InstanceGeometry(VkDeviceAddress instances)
 } // namespace
 
 
+void WriteStructureInstances(
+    std::span<const TracedInstance> instances, std::span<const VkDeviceAddress> structures,
+    std::span<VkAccelerationStructureInstanceKHR> written)
+{
+	for (std::size_t index = 0; index < instances.size(); ++index)
+	{
+		const TracedInstance &instance = instances[index];
+		VkAccelerationStructureInstanceKHR &traced = written[index];
+		traced = {};
+
+		// Vulkan's three rows of four, from GLM's columns.
+		for (glm::length_t row = 0; row < 3; ++row)
+			for (glm::length_t column = 0; column < 4; ++column)
+				traced.transform.matrix[row][column] = instance.transform[column][row];
+		traced.instanceCustomIndex = instance.draw & (kMaxTracedDraws - 1);
+		traced.mask = kEveryRay;
+		if (instance.bothFaces)
+			traced.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+		traced.accelerationStructureReference = structures[instance.source];
+	}
+}
+
+
 AccelerationStructures::AccelerationStructures(
     std::shared_ptr<DeviceContext> pDeviceContext, std::uint32_t framesInFlight)
     : m_pDeviceContext{std::move(pDeviceContext)}, m_framesInFlight{framesInFlight},
@@ -374,11 +397,8 @@ VkDeviceAddress AccelerationStructures::PlanDeformed(
 }
 
 
-void AccelerationStructures::PlanTop(
-    std::uint32_t slot, std::span<const TracedInstance> instances, std::uint64_t room,
-    VkDeviceSize &scratch)
+void AccelerationStructures::PlanTop(std::uint32_t count, std::uint64_t room, VkDeviceSize &scratch)
 {
-	const auto count = static_cast<std::uint32_t>(instances.size());
 	const VkAccelerationStructureGeometryKHR geometry = InstanceGeometry(0);
 	const auto sizesOf = [&](std::uint32_t capacity)
 	{
@@ -399,30 +419,24 @@ void AccelerationStructures::PlanTop(
 
 	// It is built once the deformed draws' are, so it takes their scratch.
 	scratch = std::max(scratch, AlignScratch(sizesOf(count).buildScratchSize));
-	Buffer &buffer = m_instances.at(slot);
-	const VkDeviceSize bytes =
-	    std::max<std::size_t>(count, 1) * sizeof(VkAccelerationStructureInstanceKHR);
-	Ensure(
-	    buffer, bytes, m_pDeviceContext->StructureInputUsage(), MemoryUse::Upload,
-	    "structure-instances", kInstanceAlignment);
-	m_instanceAddress = m_pDeviceContext->GetBufferAddress(buffer);
-	if (count != 0)
-		m_pDeviceContext->WriteBuffer(buffer, m_instanceScratch.data(), bytes);
 }
 
 
 void AccelerationStructures::Plan(
     std::uint32_t slot, std::span<const StructureSource> sources,
-    std::span<const TracedInstance> instances, std::uint64_t room)
+    std::span<const TracedInstance> instances, std::uint64_t room, Jobs::WorkerPool &workers)
 {
 	m_stats = {};
 	m_builds.clear();
 
 	// The structures shared, those not built yet built together.
 	std::vector<bool> needed(sources.size());
-	for (const TracedInstance &instance : instances)
-		if (instance.vertices == 0)
-			needed.at(instance.source) = true;
+	std::vector<std::size_t> deforming;
+	for (std::size_t index = 0; index < instances.size(); ++index)
+		if (instances[index].vertices == 0)
+			needed.at(instances[index].source) = true;
+		else
+			deforming.push_back(index);
 	std::vector<const StructureSource *> unbuilt;
 	std::set<SourceKey> queued;
 	for (std::size_t index = 0; index < sources.size(); ++index)
@@ -439,26 +453,37 @@ void AccelerationStructures::Plan(
 			shared[index] = found.structure.address;
 		}
 
-	VkDeviceSize scratch = 0;
-	m_instanceScratch.clear();
-	for (const TracedInstance &instance : instances)
+	Buffer &upload = m_instances.at(slot);
+	Ensure(
+	    upload, std::max<std::size_t>(instances.size(), 1) * sizeof(VkAccelerationStructureInstanceKHR),
+	    m_pDeviceContext->StructureInputUsage(), MemoryUse::Upload, "structure-instances",
+	    kInstanceAlignment);
+	m_instanceAddress = m_pDeviceContext->GetBufferAddress(upload);
+	m_instanceScratch.resize(instances.size());
+	const auto write = [&](std::size_t begin, std::size_t count)
 	{
-		VkAccelerationStructureInstanceKHR &traced = m_instanceScratch.emplace_back();
-		traced = {};
-
-		// Vulkan's three rows of four, from GLM's columns.
-		for (glm::length_t row = 0; row < 3; ++row)
-			for (glm::length_t column = 0; column < 4; ++column)
-				traced.transform.matrix[row][column] = instance.transform[column][row];
-		traced.instanceCustomIndex = instance.draw & (kMaxTracedDraws - 1);
-		traced.mask = kEveryRay;
-		if (instance.bothFaces)
-			traced.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
-		traced.accelerationStructureReference =
-		    instance.vertices == 0 ? shared.at(instance.source)
-		                           : PlanDeformed(instance, sources[instance.source], scratch);
+		m_pDeviceContext->WriteBuffer(
+		    upload, &m_instanceScratch[begin], count * sizeof(VkAccelerationStructureInstanceKHR),
+		    begin * sizeof(VkAccelerationStructureInstanceKHR));
+	};
+	workers.ParallelFor(
+	    instances.size(), kDrawsAChunk,
+	    [&](std::size_t begin, std::size_t end)
+	    {
+		    const std::size_t count = end - begin;
+		    WriteStructureInstances(
+		        instances.subspan(begin, count), shared,
+		        std::span{m_instanceScratch}.subspan(begin, count));
+		    write(begin, count);
+	    });
+	VkDeviceSize scratch = 0;
+	for (const std::size_t index : deforming)
+	{
+		m_instanceScratch[index].accelerationStructureReference =
+		    PlanDeformed(instances[index], sources[instances[index].source], scratch);
+		write(index, 1);
 	}
-	PlanTop(slot, instances, room, scratch);
+	PlanTop(static_cast<std::uint32_t>(instances.size()), room, scratch);
 	m_stats.instances = static_cast<std::uint32_t>(instances.size());
 
 	// A deformed draw no longer traced so has no use for its own again.

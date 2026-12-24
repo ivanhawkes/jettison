@@ -900,6 +900,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   rebuild on a timer: a refit keeps the tree of the pose it was built in, which a pose far from it
   traces slower, never wrongly. A rebuild every so often is for when an effect's time shows it.
   [Rendering](rendering.md#ray-tracing)
+- **The rays' instances are written whole every frame, by the worker pool** (2026-12-24, J42). Render space moves
+  with the camera, so writing only those that changed would save nothing in a frame whose camera moves. Most of
+  the time was not the writing but sorting them by distance for a budget they all fitted, so they are sorted only
+  when some are left out. [Rendering](rendering.md#ray-tracing)
 - **The sun's shadows by rays are a path of their own, on where the ray-tracing path is, but not on a CPU
   device** (2026-12-24, J44), `--ray-shadows` and `--no-ray-shadows` either way: lavapipe's rays are slow, and
   its reference views hold the cascades, with a few forced to rays, so both stay drawn.

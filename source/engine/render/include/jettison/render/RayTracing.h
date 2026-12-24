@@ -46,9 +46,9 @@ struct RayCandidate
 	std::uint64_t bytes{0};
 };
 
-// The candidates that stay in the top-level structure, in draw order: the nearest, the first of two as
-// near, while their structures and instanceBytes each take at most room bytes and there are at most
-// mostInstances of them. So the farthest leave first.
+// The candidates, given in draw order, that stay in the top-level structure, in that order: the
+// nearest, the first of two as near, while their structures and instanceBytes each take at most room
+// bytes and there are at most mostInstances of them. So the farthest leave first.
 std::vector<RayCandidate> PlanRayInstances(
     std::vector<RayCandidate> candidates, std::uint64_t room, std::uint64_t instanceBytes,
     std::uint64_t mostInstances);
