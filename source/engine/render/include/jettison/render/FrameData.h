@@ -72,7 +72,8 @@ struct FrameUBO
 	alignas(16) glm::vec4 closeShadow{0.0f};
 
 	// x: 1 when the opaque surfaces read their ambient access, y: the outlines in the outline list,
-	// z: 1 when there is a glow among them.
+	// z: 1 when there is a glow among them, w: 0 where no reflections are traced, else one more than
+	// the lights that follow the view's in the light list.
 	alignas(16) glm::uvec4 effects{0u};
 
 	// What the meshlets are culled against: the camera's view, then each shadow map's.

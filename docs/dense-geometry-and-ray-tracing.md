@@ -556,8 +556,9 @@ flowchart TD
   and normals, in the existing pass, through its existing blur ([as built](rendering-effects.md#ambient-occlusion-by-rays)).
 - **Sharp reflections** ([J47](kanban/03-done/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)): one ray a pixel below a roughness cut-off. The hit
   is shaded from a bindless material table and the hit's vertices fetched by buffer address: the
-  sun with a shadow ray, the environment and emission. Local lights at a hit are left out, because
-  the light grid covers only the view. A miss, or a rougher surface, keeps the environment cube.
+  sun with a shadow ray, the local lights that reach it
+  ([J128](kanban/03-done/geometry-and-ray-tracing/p6-ft-j128-lamps-in-what-is-reflected.md)), from a list of their own because
+  the light grid covers only the view, the environment and emission. A miss, or a rougher surface, keeps the environment cube.
 - **Mega Geometry** ([J48](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j48-mega-geometry.md)): a CLAS per loaded meshlet, built when its page arrives
   (CLAS cannot be cooked). A `meshlet-traverse` compute pass, ahead of the builds, walks each
   instance's hierarchy and writes two cuts: the raster's, which the task shaders then cull, and the
@@ -760,7 +761,8 @@ occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) as built, and
 
 Built 2026-12-24 ([the card](kanban/03-done/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)), [reflections by
 rays](rendering.md#reflections-by-rays) as built; what they cost on the 5060 Ti and 5070 Ti is still to be measured, by the
-card's commands.
+card's commands, and with lamps by those of [J128](kanban/03-done/geometry-and-ray-tracing/p6-ft-j128-lamps-in-what-is-reflected.md),
+which lit the hits by the local lights.
 
 - **Delivers.** One ray a pixel below the roughness cut-off (a material parameter with an engine
   default), hit shading by the sun with a shadow ray, the environment and emission, the

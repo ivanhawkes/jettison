@@ -1,8 +1,8 @@
 // Sharp reflections by rays (docs/rendering.md, "Reflections by rays"): what a surface smooth enough to
-// show it mirrors of the scene, by one ray to the nearest thing drawn, lit there by the sun, the
-// environment and its own glow. lighting.glsl includes it, where the RAY_QUERY variant of a program that
-// reflects defines REFLECTIONS and has included vertex_streams.glsl, rays.glsl, material.glsl and
-// normal_map.glsl.
+// show it mirrors of the scene, by one ray to the nearest thing drawn, lit there by the sun, the local
+// lights, the environment and its own glow. lighting.glsl includes it, where the RAY_QUERY variant of a
+// program that reflects defines REFLECTIONS and has included vertex_streams.glsl, rays.glsl, material.glsl
+// and normal_map.glsl.
 //
 // Kept out of the GLSL that also compiles as C++, which has no rays.
 
@@ -111,10 +111,42 @@ vec4 HitTriplanar(HitPoint point, uint slot, vec3 position, vec3 weights, float 
 	       HitTexel(word, position.xy, breadth) * weights.z;
 }
 
+// The local lights' share of what a hit sends back, as a surface seen directly has it (ShadeSurfaceSunlit):
+// every light that reaches it, so none jumps in or out as another comes nearer, and of those that cast the
+// nearest few by a ray each. The clusters hold what lights the view alone, so the reflections' own list is
+// walked (frame.glsl's LightList).
+// shortcut: every hit tests every light the rays' range holds, to be put in a grid over the world when a
+// frame holds many hundreds.
+vec3 HitLocalLighting(
+    Surface surface, Lobes lobes, vec3 normal, vec3 toViewer, vec3 at, RaySurface leaves)
+{
+	// Put back for the ray a coat traces after this one.
+	RaySurface drawn = raySurface;
+	raySurface = leaves;
+	vec3 radiance = vec3(0.0);
+	ShadowedLights shadowed = NoShadowedLights();
+	vec3 horizon = SurfaceHorizon(lobes, normal);
+	uint end = frame.counts.x + frame.effects.w - 1u;
+	for (uint index = frame.counts.x; index < end; ++index)
+	{
+		vec4 reach = lights[index].positionRange;
+		vec3 toLight = reach.xyz - at;
+		if (dot(toLight, toLight) >= reach.w * reach.w)
+			continue;
+		uint light = SortLight(index, at, horizon, shadowed);
+		if (light != kNoLight)
+			radiance += LocalLighting(surface, lobes, normal, toViewer, at, lights[light]);
+	}
+	for (uint index = 0u; index < shadowed.count; ++index)
+		radiance += ShadowedLocalLighting(
+		    surface, lobes, normal, toViewer, at, lights[shadowed.light[index]]);
+	raySurface = drawn;
+	return radiance;
+}
+
 // The light the surface a ray hits sends back along it, the pixel's view there so many metres broad. It
 // is lit as mesh.frag's plain surface is, whatever lobes its material has besides, by the sun, shadowed by
-// a ray of its own, the environment, whose cube is all it mirrors, and what it glows with. The local lights
-// are left out: the lists of them are of what the view sees (clusters.glsl).
+// a ray of its own, the local lights, the environment, whose cube is all it mirrors, and what it glows with.
 vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 {
 	HitPoint point;
@@ -141,6 +173,8 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 	face *= (dot(face, normal) < 0.0 ? -1.0 : 1.0) / point.area;
 	float squarely = dot(face, -direction);
 	point.breadth = breadth / max(abs(squarely), kLeastHitFacing);
+
+	vec3 smoothNormal = normalize(normal);
 
 	uvec4 sets = MaterialSetsOf(point.material);
 	vec4 color = MaterialParameterOf(point.material, kHitBaseColor);
@@ -214,6 +248,7 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 	if (squarely < 0.0)
 	{
 		normal = -normal;
+		smoothNormal = -smoothNormal;
 		face = -face;
 		bulge = -bulge;
 	}
@@ -230,6 +265,11 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 	        surface, lobes, textureLod(environmentIrradiance, normal, 0.0).rgb,
 	        PrefilteredRadiance(reflect(direction, normal), surface.roughness), scaleBias, orm.r,
 	        SpecularAccess(nDotV, orm.r, surface.roughness));
+
+	// The triangle the lights' rays leave is the very one hit, so nothing strays from it.
+	if (frame.effects.w > 1u)
+		radiance += HitLocalLighting(
+		    surface, lobes, normal, toViewer, at, RaySurface(smoothNormal, face, 0.0, bulge));
 
 	// The shadow's ray leaves the very triangle hit, so only for the smooth surface it stands for and a
 	// pixel's breadth, as RayStart has them.
@@ -298,7 +338,7 @@ void MirrorScene(
 	share *= 1.0 - ShadowCascadeBlend(away, kShadowRayRange);
 
 	// A bent normal may send the reflection into the triangle it leaves: it is turned back up out of it.
-	vec3 face = dot(raySurfaceNormal, normal) < 0.0 ? -raySurfaceFace : raySurfaceFace;
+	vec3 face = dot(raySurface.normal, normal) < 0.0 ? -raySurface.face : raySurface.face;
 	vec3 direction = normalize(reflected - 2.0 * min(dot(reflected, face), 0.0) * face);
 	vec3 origin = RayStart(renderPosition, normal, direction, away, 0.0);
 	vec3 way = direction;

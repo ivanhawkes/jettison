@@ -327,6 +327,11 @@ polished-hull-rays --scene $CONTENT/scene/polished-hull.yaml --ray-shadows --ray
 canopy-rays --scene $CONTENT/scene/canopy.yaml --ray-shadows --ray-reflections
 eye-window --scene $CONTENT/scene/eye-window.yaml --ray-shadows
 eye-window-rays --scene $CONTENT/scene/eye-window.yaml --ray-shadows --ray-reflections
+# A polished room lit by lamps alone (scene/interior-polished.yaml, J128): the room and, in its floor and its
+# mirror ball, the same room lit the same; and the ball from close by, with what the lamp behind the camera
+# lights, out of the view, and the crate's shadow in it.
+interior-polished-rays --scene $CONTENT/scene/interior-polished.yaml --ray-shadows --ray-reflections
+interior-polished-ball-rays --scene $CONTENT/scene/interior-polished.yaml --run orbit|0.04|0.1|1.3|globe --ray-shadows --ray-reflections
 # The ground sample's walker on its steps, from beside them (its steps sequence): each foot's sole on
 # the step under it, the knee over the higher bent, and the hips between them; and on the ramp down,
 # each sole tilted to it.

@@ -995,6 +995,15 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A program's descriptor says how a hit reads its material** (2026-12-24, J47), not its name, so a game's own
   program can be mirrored whole; one that says nothing is mirrored by its first colour, never by a parameter taken for
   a glow. [Materials and programs](rendering.md#materials-and-programs)
+- **A reflection's hit is lit by every local light that reaches it, and shadowed as the surface itself is**
+  (2026-12-25, J128). The strongest two or three would have to fade as another comes level, which darkens a hit
+  between lamps of one strength, as a row of ceiling lamps is; and finding them takes the same walk, sparing only
+  the lighting of the rest. With another number of shadow rays than a surface seen directly takes, a mirror would
+  show shadows the room does not have. [Reflections by rays](rendering.md#reflections-by-rays)
+- **The hits' lights are the whole list within the rays' range, not a structure over the world** (2026-12-25, J128).
+  The most a scene of ours holds is 128 lights, and 382 with the light-budget script's; a walk costs a hit one distance test a
+  light, and a grid a build each frame and a lookup. Many hundreds would change that.
+  [Reflections by rays](rendering.md#reflections-by-rays)
 - **Today's paths stay as the fallback, kept under test** (2026-11-25, the user's). A device without
   mesh shaders or ray queries draws as now: indexed draws, cascades, screen-space ambient occlusion,
   the environment cube. Each new path is a switch whose off reason is logged, and reference views

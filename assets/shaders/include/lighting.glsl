@@ -169,15 +169,19 @@ vec3 EnvironmentLighting(
 }
 
 #ifdef RAY_QUERY
-// The surface a ray towards a light starts from (LeaveSurface): its vertices' normal; how far the
-// triangles traced may stray from those drawn, in metres (GpuInstance::meshlet's w); how far along the
-// normal the smooth surface the triangle stands for is from it; and the triangle's own normal, on the
-// vertices' side. A particle has no surface, and a planet no triangles that are traced, and they leave
-// all four.
-vec3 raySurfaceNormal = vec3(0.0);
-vec3 raySurfaceFace = vec3(0.0);
-float raySurfaceStray = 0.0;
-float raySurfaceBulge = 0.0;
+// The surface a ray towards a light starts from (LeaveSurface, or a reflection's hit): its vertices'
+// normal; the triangle's own, on the vertices' side; how far the triangles traced may stray from those
+// drawn, in metres (GpuInstance::meshlet's w); and how far along the normal the smooth surface the
+// triangle stands for is from it. A particle has no surface, and a planet no triangles that are traced,
+// and they leave all four.
+struct RaySurface
+{
+	vec3 normal;
+	vec3 face;
+	float stray;
+	float bulge;
+};
+RaySurface raySurface = RaySurface(vec3(0.0), vec3(0.0), 0.0, 0.0);
 
 // The sine of a light's height over a triangle from which its ray's start is not moved to the smooth
 // surface (RayStart).
@@ -191,11 +195,11 @@ const float kBulgeSine = 0.25;
 // that a smooth surface lit at a grazing angle is not shadowed triangle by triangle.
 void LeaveSurface(vec3 renderPosition, vec3 vertexNormal, vec2 leave)
 {
-	raySurfaceNormal = normalize(vertexNormal);
-	raySurfaceStray = leave.x;
-	raySurfaceBulge = leave.y - dot(renderPosition, vertexNormal);
+	raySurface.normal = normalize(vertexNormal);
+	raySurface.stray = leave.x;
+	raySurface.bulge = leave.y - dot(renderPosition, vertexNormal);
 	vec3 face = cross(dFdx(renderPosition), dFdy(renderPosition));
-	raySurfaceFace = normalize(dot(face, vertexNormal) < 0.0 ? -face : face);
+	raySurface.face = normalize(dot(face, vertexNormal) < 0.0 ? -face : face);
 }
 #else
 // The sun's shadow maps (Render::Renderer's sun-shadows pass): one layer per cascade, reversed
@@ -237,11 +241,11 @@ uint FragmentCluster(float depth)
 // edge comes in.
 vec3 RayStart(vec3 renderPosition, vec3 normal, vec3 toLight, float away, float spread)
 {
-	float side = dot(raySurfaceNormal, normal) < 0.0 ? -1.0 : 1.0;
-	float sunken = clamp(1.0 - side * dot(raySurfaceFace, toLight) / kBulgeSine, 0.0, 1.0);
-	float lift = raySurfaceStray + max(side * raySurfaceBulge, 0.0) * sunken +
+	float side = dot(raySurface.normal, normal) < 0.0 ? -1.0 : 1.0;
+	float sunken = clamp(1.0 - side * dot(raySurface.face, toLight) / kBulgeSine, 0.0, 1.0);
+	float lift = raySurface.stray + max(side * raySurface.bulge, 0.0) * sunken +
 	             away * frame.environment.z + spread;
-	return renderPosition + raySurfaceNormal * (side * lift);
+	return renderPosition + raySurface.normal * (side * lift);
 }
 
 // How much of the sun reaches a surface at a view depth, by one ray: all or none of it, but across the
@@ -420,9 +424,9 @@ float SunShadowThroughSkin(vec3 renderPosition, float thickness, float depth)
 	if (away >= kShadowRayRange)
 		return 1.0;
 	// Off the surface too, on the side seen: light grazing it crosses no flesh.
-	float lift = raySurfaceStray + max(raySurfaceBulge, 0.0) + away * frame.environment.z;
+	float lift = raySurface.stray + max(raySurface.bulge, 0.0) + away * frame.environment.z;
 	vec3 toSun = frame.sunDirection.xyz;
-	vec3 origin = renderPosition + toSun * (thickness + lift) + raySurfaceNormal * lift;
+	vec3 origin = renderPosition + toSun * (thickness + lift) + raySurface.normal * lift;
 	return LightBlocked(origin, toSun, kNoEnd) ? 0.0 : 1.0;
 #else
 	if (frame.counts.z == 0u)
@@ -532,9 +536,9 @@ vec3 SurfaceHorizon(Lobes lobes, vec3 normal)
 {
 	if ((lobes.mask & kLobesLitThrough) != 0u)
 		return vec3(0.0);
-	if (raySurfaceNormal == vec3(0.0))
+	if (raySurface.normal == vec3(0.0))
 		return normal;
-	return dot(raySurfaceNormal, normal) < 0.0 ? -raySurfaceNormal : raySurfaceNormal;
+	return dot(raySurface.normal, normal) < 0.0 ? -raySurface.normal : raySurface.normal;
 }
 
 // One local light's share, shadowed by its ray. Skin takes the one ray for all of its light, from past the

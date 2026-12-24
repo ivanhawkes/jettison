@@ -1216,6 +1216,10 @@ class Renderer : private GradeTables
 	std::optional<ClusterView> m_clusterBoundsView;
 	ClusterView m_frameClusterView{};
 	std::vector<GpuLight> m_lightScratch;
+
+	// The lights a reflection's hits are lit by, in view or not, which follow the view's in the light
+	// list.
+	std::vector<GpuLight> m_mirroredLights;
 	std::vector<GpuBody> m_bodyScratch;
 	std::vector<std::uint32_t> m_drawBodies;
 	float m_clusterRange{kDefaultClusterRange};

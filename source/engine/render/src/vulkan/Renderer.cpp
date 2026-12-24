@@ -2055,7 +2055,8 @@ void Renderer::WriteFrame(
 	    m_outlineScratch, [](const GpuOutline &outline) { return outline.style.x != 0.0f; });
 	constants.effects = glm::uvec4{
 	    m_frameAmbientOcclusion ? 1u : 0u, static_cast<std::uint32_t>(m_outlineScratch.size()),
-	    m_frameGlows ? 1u : 0u, m_frameRayReflections ? 1u : 0u};
+	    m_frameGlows ? 1u : 0u,
+	    m_frameRayReflections ? 1u + static_cast<std::uint32_t>(m_mirroredLights.size()) : 0u};
 	m_frameStats.outlines = static_cast<std::uint32_t>(m_outlineScratch.size());
 	m_pDeviceContext->WriteBuffer(frame.constants, &constants, sizeof(constants));
 }
@@ -2971,6 +2972,7 @@ void Renderer::WriteLights(
     FrameData &frame, const entt::registry &sceneRegistry, const CameraView &camera)
 {
 	m_lightScratch.clear();
+	m_mirroredLights.clear();
 	m_frameLightsCast = false;
 	for (const auto [entity, light] :
 	     sceneRegistry.view<const Scene::LightComponent>(entt::exclude<Scene::HiddenComponent>).each())
@@ -2992,39 +2994,50 @@ void Renderer::WriteLights(
 		else if (const auto *transform = sceneRegistry.try_get<Scene::TransformComponent>(entity))
 			position = transform->translation;
 
-		// A light whose reach is past the grid's far plane reaches no cluster, the frustum's near plane
-		// giving the view's axis. Nor does one whose reach is outside the view, or wholly behind a
-		// planet: every surface it could light is too.
 		++m_frameStats.lights;
 		const glm::dvec3 relative = position - camera.position;
 
 		// In view or not, so the structures are not given up and built again as the camera turns.
-		m_frameLightsCast |=
-		    light.castsShadows && glm::length(relative) - double{light.range} < kRayTracingRange;
-		if (BeyondClusters(
-		        relative, double{light.range}, glm::dvec3{m_frameFrustum.planes[0]},
-		        double{m_frameClusterView.range}))
-			continue;
+		const bool reachesTraced = glm::length(relative) - double{light.range} < kRayTracingRange;
+		m_frameLightsCast |= light.castsShadows && reachesTraced;
+
+		// A light whose reach is past the grid's far plane reaches no cluster, the frustum's near plane
+		// giving the view's axis. Nor does one whose reach is outside the view, or wholly behind a
+		// planet: every surface it could light is too, but for what is seen in a mirror.
 		const Math::DSphere reach{relative, double{light.range}};
-		if (!Intersects(m_frameFrustum, reach) || std::ranges::any_of(
-		                                              m_occluders, [&](const HorizonOccluder &occluder)
-		                                              { return Occludes(occluder, reach); }))
+		const bool lightsView = !BeyondClusters(
+		                            relative, double{light.range}, glm::dvec3{m_frameFrustum.planes[0]},
+		                            double{m_frameClusterView.range}) &&
+		                        Intersects(m_frameFrustum, reach) &&
+		                        std::ranges::none_of(
+		                            m_occluders, [&](const HorizonOccluder &occluder)
+		                            { return Occludes(occluder, reach); });
+		const bool lightsMirrored = m_rayReflections && reachesTraced;
+		if (!lightsView && !lightsMirrored)
 			continue;
 
 		// A light whose intensity moves with time shines as it does at this frame's moment.
 		Scene::LightComponent shining = light;
 		shining.intensity = Scene::LightIntensityAt(light, m_presentationTime);
+		const GpuLight packed = PackLight(shining, glm::vec3{relative}, glm::vec3{direction});
+		if (lightsMirrored)
+			m_mirroredLights.push_back(packed);
+		if (!lightsView)
+			continue;
 		if (light.castsShadows)
 			++m_frameStats.castingLights;
-		m_lightScratch.push_back(PackLight(shining, glm::vec3{relative}, glm::vec3{direction}));
+		m_lightScratch.push_back(packed);
 	}
 	m_frameStats.listedLights = static_cast<std::uint32_t>(m_lightScratch.size());
+	const VkDeviceSize viewBytes = m_lightScratch.size() * sizeof(GpuLight);
+	const VkDeviceSize mirroredBytes = m_mirroredLights.size() * sizeof(GpuLight);
 	EnsureCapacity(
-	    frame, frame.lights, m_lightScratch.size() * sizeof(GpuLight),
-	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "light-list");
-	if (!m_lightScratch.empty())
-		m_pDeviceContext->WriteBuffer(
-		    frame.lights, m_lightScratch.data(), m_lightScratch.size() * sizeof(GpuLight));
+	    frame, frame.lights, viewBytes + mirroredBytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+	    "light-list");
+	if (viewBytes != 0)
+		m_pDeviceContext->WriteBuffer(frame.lights, m_lightScratch.data(), viewBytes);
+	if (mirroredBytes != 0)
+		m_pDeviceContext->WriteBuffer(frame.lights, m_mirroredLights.data(), mirroredBytes, viewBytes);
 }
 
 

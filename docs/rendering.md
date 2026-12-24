@@ -234,7 +234,8 @@ every frame.
 Each cascade keeps only the casters whose sphere reaches the prism its map shadows (`CastsInto`).
 A light is left out when its sphere lies wholly past the grid's far plane (its view depth less its
 range past the cluster range, `BeyondClusters`), outside the frustum or behind a body, since every
-surface it could light is too.
+surface it could light is too. Where [reflections are traced](#reflections-by-rays), whose hits may be out of
+the view, all the lights in the rays' range follow the view's in the list, for the hits alone.
 
 ### Clustered lights
 
@@ -442,11 +443,18 @@ ray](#sun-shadows-by-rays). There is no denoiser, so what is mirrored is sharp, 
   or every contact in a mirror would have a dark line round it. A normal map may send the reflection into the triangle
   it leaves, and it is turned back up out of its plane.
 - **At a hit** the surface is lit as plain metallic roughness, with its textures and normal map, by the sun with a
-  shadow ray of its own, the environment and its glow, the draw's own `emissiveScale` and
-  [screen](#a-screen-in-the-world) included. **No local light reaches it**: a mirror in a lamp-lit room shows it dark.
-  Its own mirror is the cube. The program's descriptor says how it is read (`hit`, `Geometry::ProgramHit`):
+  shadow ray of its own, the local lights, the environment and its glow, the draw's own `emissiveScale` and
+  [screen](#a-screen-in-the-world) included. Its own mirror is the cube, so a mirror seen in a mirror shows no room. The program's descriptor says how it is read (`hit`, `Geometry::ProgramHit`):
   `Surface` by `mesh`'s layout, `Triplanar`, `Glow` for `unlit`, and `Plain`, the default for a game's own
   program, by its first colour alone, matt.
+- **The local lights at a hit** are all that reach it (J128), by the functions a surface seen directly is lit by
+  (`LocalLighting`, `ShadowedLocalLighting`), so a mirror shows a room as it is lit. None is chosen over another:
+  each fades to nothing at its range and its cone's edge, so none jumps as the camera or a lamp moves. Those that
+  cast are shadowed by [the same rule](#local-shadows-by-rays), a ray each for the nearest four, which depends on
+  the point alone, so a mirror shows the shadows the surface has. A hit is often out of the view, which the clusters
+  do not cover: every light whose reach comes within 2 km of the camera follows the view's in the light list, in one
+  order whichever way the camera turns, and each hit walks them all, a distance test for one out of reach. The cube
+  has the sky and the bodies in it and no lamp, so no light counts twice.
 - **The texture's level** at a hit is by the breadth of what the pixel sees there: the pixel's own, twice what the
   surface's normal turns across it, and the lobe's, over the distance. Edges have no such filter, so what is thinner
   than a pixel in the mirror breaks into dots, and crawls as the camera moves.
@@ -460,7 +468,8 @@ ray](#sun-shadows-by-rays). There is no denoiser, so what is mirrored is sharp, 
   [J59c](characters.md#j59c-alpha-tested-geometry-for-ray-queries), as it has the cascades' shadows.
 
 The `reflections` reference view is their bench, `polished-hull-rays` a station in a hull, `canopy-rays` glass and
-`eye-window-rays` a cornea, each beside the same without.
+`eye-window-rays` a cornea, each beside the same without; `interior-polished-rays` is a room lit by lamps in its own
+floor and a mirror ball, and `interior-polished-ball-rays` the ball close by.
 
 ### The environment
 
@@ -2474,6 +2483,8 @@ committed images.
   [J59](kanban/00-epics/characters/p6-ep-j59-hair-cards-and-alpha-tested-materials.md)'s last step, so one near
   brings the cascades back for the frame; and the frame a model is first traced in waits for its
   structure's build.
+- A reflection's hit walks every light within 2 km of the camera, which a scene of many hundreds would want a grid
+  over the world for ([J128](kanban/03-done/geometry-and-ray-tracing/p6-ft-j128-lamps-in-what-is-reflected.md)).
 - Occlusion culling tests each meshlet by itself, in both phases of the prepass and in the opaque pass:
   an instance wholly hidden still has its task workgroups run, and shadow casters are not tested.
 - The cluster range, shadow distance and level-of-detail threshold are constants of the backend;

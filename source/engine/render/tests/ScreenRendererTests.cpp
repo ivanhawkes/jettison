@@ -774,6 +774,95 @@ TEST_CASE("Reflections: by rays a mirror shows what stands before it, up to its 
 }
 
 
+TEST_CASE("Reflections: what a mirror shows is lit by the lamps that light it, in view or not")
+{
+	RendererOptions options;
+	options.paths.rayShadows = true;
+	options.paths.rayReflections = true;
+	Stage stage{options};
+	if (!stage.pRenderer)
+		return;
+	const std::string mirror = "materials/mirror.material.yaml";
+	stage.Put(
+	    "base/" + mirror,
+	    "version: 1\nprogram: mesh\nparameters:\n  - {name: metallicRoughness, value: [1, 0, 0, 0]}\n");
+	entt::registry &registry = stage.scene.Registry();
+	const auto box = [&](const glm::dvec3 &centre, double half, const std::string &path)
+	{
+		const entt::entity entity = registry.create();
+		auto &mesh = registry.emplace<Scene::MeshComponent>(entity);
+		mesh.shape = Scene::Shape::Box;
+		mesh.material = path;
+		registry.emplace<Scene::WorldTransformComponent>(entity).matrix =
+		    glm::scale(glm::translate(glm::dmat4{1.0}, centre), glm::dvec3{half});
+		return entity;
+	};
+	const auto lamp = [&](const glm::dvec3 &at)
+	{
+		const entt::entity entity = registry.create();
+		auto &light = registry.emplace<Scene::LightComponent>(entity);
+		light.intensity = 6.0f;
+		light.range = 3.0f;
+		registry.emplace<Scene::WorldTransformComponent>(entity).matrix =
+		    glm::translate(glm::dmat4{1.0}, at);
+		return entity;
+	};
+
+	// A mirror whose face is at z = 0, and two boxes with a lamp before each at the same place from the
+	// face it lights: one seen directly, and one behind the camera, whose face at z = 13.5 the mirror
+	// shows.
+	box({0.0, 0.0, -6.0}, 6.0, mirror);
+	box({-2.0, 0.0, 1.5}, 0.5, "");
+	box({4.0, 0.0, 14.0}, 0.5, "");
+	lamp({-1.0, 0.0, 3.2});
+	const entt::entity behind = lamp({5.0, 0.0, 12.3});
+	const auto at = [](const Pixels &shot, double across, double away)
+	{
+		return shot.At(
+		    static_cast<std::uint32_t>(
+		        shot.pixels.width * 0.5 + across * shot.pixels.height * 0.5 / away),
+		    shot.pixels.height / 2);
+	};
+	const auto shown = [&] { return at(stage.Shot(), 4.0, kCameraDistance + 13.5); };
+	stage.Settle();
+	const Pixels first = stage.Shot();
+	const FrameStats stats = stage.pRenderer->GetFrameStats();
+	CHECK(stats.lights == 2);
+	CHECK(stats.listedLights == 1);
+	const int direct = at(first, -2.0, kCameraDistance - 2.0).r;
+	const int mirrored = shown().r;
+	REQUIRE(direct > 60);
+	REQUIRE(direct < 250);
+	if (!stats.rayReflections)
+	{
+		MESSAGE("a device that traces no rays: only that a mirror shows no scene was checked");
+		CHECK(mirrored < 8);
+		return;
+	}
+	CHECK(std::abs(mirrored - direct) <= 6);
+
+	// A spot turned from the box lights none of it, and one turned to it lights it as a lamp does.
+	auto &light = registry.get<Scene::LightComponent>(behind);
+	light.type = Scene::LightType::Spot;
+	light.innerConeAngle = 0.4f;
+	CHECK(Black(shown()));
+	auto &matrix = registry.get<Scene::WorldTransformComponent>(behind).matrix;
+	matrix = glm::rotate(matrix, glm::radians(180.0 - 39.8), glm::dvec3{0.0, 1.0, 0.0});
+	CHECK(std::abs(shown().r - mirrored) <= 1);
+
+	// What stands in its way shadows the box only where the lamp casts.
+	box({4.5, 0.0, 12.9}, 0.2, "");
+	stage.Settle();
+	CHECK(std::abs(shown().r - mirrored) <= 1);
+	light.castsShadows = true;
+	CHECK(Black(shown()));
+
+	light.active = false;
+	CHECK(Black(shown()));
+	CHECK(stage.warnings.Messages().empty());
+}
+
+
 TEST_CASE("Screens: a picture's colours are its matrix's, studio range stretched to full")
 {
 	// Each of a picture's 8-bit planes is sampled as its value / 255.

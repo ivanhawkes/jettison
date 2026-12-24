@@ -61,7 +61,8 @@ as black as without rays. In a corridor lit by lamps alone a polished floor, whi
 goes black, and so does a mirror ball, all but the lamps' highlights. Both are wrong, and a room reads as unlit. **The
 nearest few should be added**, before polished surfaces are used indoors: the hit would take the nearest two or three of
 the frame's light list, unshadowed, by `KeepNearest` as the shadows' rays choose theirs. The list leaves out lights
-whose reach is wholly outside the view, so those would have to be kept in it.
+whose reach is wholly outside the view, so those would have to be kept in it. Built, otherwise than that, in
+[J128](p6-ft-j128-lamps-in-what-is-reflected.md).
 
 **Exit criterion as met**, but for the time:
 

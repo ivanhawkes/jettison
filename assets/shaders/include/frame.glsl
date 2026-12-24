@@ -44,7 +44,8 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	vec4 shadowTexels;
 	vec4 closeShadow;
 	// x: 1 when the opaque surfaces read their ambient access this frame (lighting.glsl), y: the
-	// outlines in the outline list, z: 1 when there is a glow among them (the outline passes).
+	// outlines in the outline list, z: 1 when there is a glow among them (the outline passes), w: 0 where
+	// no reflections are traced, else one more than the lights that follow the view's in the light list.
 	uvec4 effects;
 	// What the meshlets are culled against (meshlet.task): the camera's view, then each shadow map's.
 	MeshletView meshletViews[6];
@@ -55,7 +56,10 @@ layout(set = 0, binding = 0) uniform FrameConstants
 } frame;
 
 // The frame's local lights, collected on the CPU in render space; the cluster passes assign them to
-// the grid, and a fragment loops over its cluster's share of them (lighting.glsl).
+// the grid, and a fragment loops over its cluster's share of them (lighting.glsl). After the view's, where
+// reflections are traced, come all those within the rays' range, the view's among them again, so what is
+// mirrored is lit from outside the view too (reflections.glsl), and by the same lights in the same order
+// whichever way the camera turns.
 struct Light
 {
 	// xyz: the position, w: the range in metres, past which the light reaches nothing.
