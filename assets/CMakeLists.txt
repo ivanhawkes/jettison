@@ -49,6 +49,8 @@ jettison_compile_shaders(jettison_assets
 	shaders/skin_lut.frag
 	shaders/ssao.frag
 	shaders/ssao_blur.frag
+	shaders/temporal.frag
+	shaders/temporal_depths.comp
 	shaders/unlit.frag
 )
 jettison_compile_shader_variant(jettison_assets
@@ -85,6 +87,29 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/object_id.vert DEFINES DEPTH_PREPASS)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/depth_prepass.frag OUTPUT shaders/object_id.frag DEFINES OBJECT_ID)
+# Temporal anti-aliasing's (docs/rendering-effects.md, "Temporal anti-aliasing"): the prepass with each
+# surface's movement, and every program that reads the prepass's targets, of one sample a pixel
+# (prepass_targets.glsl), under its name with _single (Render::kSingleSampleSuffix).
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/mesh.vert OUTPUT shaders/depth_prepass_motion.vert DEFINES DEPTH_PREPASS MOTION)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/meshlet.mesh OUTPUT shaders/depth_prepass_motion.mesh DEFINES DEPTH_PREPASS MOTION)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/depth_prepass.frag OUTPUT shaders/depth_prepass_motion.frag DEFINES MOTION)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/mesh.vert OUTPUT shaders/depth_prepass_masked_motion.vert
+	DEFINES DEPTH_PREPASS ALPHA_TEST MOTION)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/depth_prepass.frag OUTPUT shaders/depth_prepass_masked_motion.frag
+	DEFINES ALPHA_TEST MOTION)
+foreach(program IN ITEMS ssao ssao_blur outline_seed outlines)
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/${program}.frag OUTPUT shaders/${program}_single.frag DEFINES SINGLE_SAMPLE)
+endforeach()
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/ssao.frag OUTPUT shaders/ssao_rays_single.frag DEFINES RAY_QUERY SINGLE_SAMPLE)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/depth_pyramid.comp OUTPUT shaders/depth_pyramid_single.comp DEFINES SINGLE_SAMPLE)
 # The meshlets' mesh stage, under each meshlet program's name with its vertex stage's variant
 # (meshlet.mesh); the task stage, meshlet.task, is every meshlet program's.
 jettison_compile_shader_variant(jettison_assets
@@ -149,7 +174,8 @@ jettison_compile_shader_variant(jettison_assets
 # Every full-screen program's vertex stage is the one triangle.
 foreach(program IN ITEMS output sky sky_capture atmosphere brdf_lut skin_lut prefilter_specular
 		prefilter_irradiance ssao ssao_rays ssao_blur bloom_down bloom_up outline_seed outline_flood outlines
-		depth_of_field overlay_filter rays_view screen_picture)
+		depth_of_field overlay_filter rays_view screen_picture ssao_single ssao_rays_single
+		ssao_blur_single outline_seed_single outlines_single temporal)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/fullscreen.vert OUTPUT shaders/${program}.vert)
 endforeach()

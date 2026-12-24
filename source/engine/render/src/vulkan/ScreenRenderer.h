@@ -60,6 +60,9 @@ class ScreenRenderer
 	// the frame draws again, and returns how many.
 	std::uint32_t Prepare(std::uint32_t slot, std::span<const std::uint32_t> seen);
 
+	// Whether the frame draws the screen of that element of the texture table again.
+	bool Draws(std::uint32_t element) const;
+
 	// Every screen's image is stale, whatever its revision: each is drawn again in the next frame whose
 	// view has it.
 	void DrawAgain();

@@ -78,6 +78,13 @@ layout(location = 5) out vec3 fragObjectNormal PER_VERTEX;
 layout(location = 2) out vec3 fragViewNormal PER_VERTEX;
 layout(location = 1) flat out uint fragObject PER_VERTEX;
 #endif
+#ifdef MOTION
+// Built as depth_prepass_motion with MOTION too, and depth_prepass_masked_motion, where the frame is temporally
+// anti-aliased (motion.glsl): how far the vertex moved over the last frame, as where it was less where it
+// is, each from the camera then; and how many frames of history its instance may keep.
+layout(location = 3) out vec3 fragMoved PER_VERTEX;
+layout(location = 4) flat out float fragFrames PER_VERTEX;
+#endif
 #ifdef PLANET
 // The direction out of the body's centre in its own axes, +Y its spin axis, and the rotation from
 // those axes to render space for the tangent frame built from it. A body is scaled evenly, so its
@@ -182,5 +189,19 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 	VERTEX_OUT(fragBody) = instance.skin.z;
 #endif
 }
+
+#ifdef MOTION
+// The vertex's movement, from the instance's place in the frame's list and its position in object space now
+// and then. Both ends are found alike, so what has not moved gives none at all.
+void WriteMotion(
+    uint outVertex, Instance instance, uint instanceIndex, vec3 localPosition, vec3 lastPosition)
+{
+	InstanceMotion motion = motions[instanceIndex];
+	precise vec4 now = instance.model * vec4(localPosition, 1.0);
+	precise vec4 last = motion.lastModel * vec4(lastPosition, 1.0);
+	VERTEX_OUT(fragMoved) = last.xyz - now.xyz;
+	VERTEX_OUT(fragFrames) = motion.frames;
+}
+#endif
 
 #endif

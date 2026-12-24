@@ -63,8 +63,9 @@ inline constexpr std::uint32_t kRendererLightIndexCapacity =
 // colour, the weight of each wrinkle map where mesh's WRINKLES variant draws, as red, green and blue,
 // the shaded scene exposed and clamped with no tonemap, for comparing with another renderer's, the
 // surfaces rays hit, by their materials' base colour lit from the camera, which is the shaded scene
-// where the ray-tracing path is off, or how many rays each surface traces for the local lights'
-// shadows (debug_view.glsl's kDebugView*, which Renderer.cpp holds to these values).
+// where the ray-tracing path is off, how many rays each surface traces for the local lights' shadows,
+// or how far each pixel moved over the last frame, which is the shaded scene under MSAA
+// (debug_view.glsl's kDebugView*, which Renderer.cpp holds to these values).
 enum class DebugView : std::uint32_t
 {
 	Shaded = 0,
@@ -75,12 +76,13 @@ enum class DebugView : std::uint32_t
 	Wrinkles = 5,
 	Linear = 6,
 	Rays = 7,
-	ShadowRays = 8
+	ShadowRays = 8,
+	Motion = 9
 };
 
 // The views in the order the shell's debug key steps through them, with the name the console's
 // "view" command takes: the one list both read.
-inline constexpr std::array<std::pair<std::string_view, DebugView>, 9> kDebugViews{
+inline constexpr std::array<std::pair<std::string_view, DebugView>, 10> kDebugViews{
     {{"shaded", DebugView::Shaded},
      {"clusters", DebugView::ClusterHeat},
      {"cascades", DebugView::ShadowCascades},
@@ -89,7 +91,8 @@ inline constexpr std::array<std::pair<std::string_view, DebugView>, 9> kDebugVie
      {"wrinkles", DebugView::Wrinkles},
      {"linear", DebugView::Linear},
      {"rays", DebugView::Rays},
-     {"shadow-rays", DebugView::ShadowRays}}};
+     {"shadow-rays", DebugView::ShadowRays},
+     {"motion", DebugView::Motion}}};
 
 // The view after the one given in kDebugViews, and the shaded scene after the last.
 constexpr DebugView NextDebugView(DebugView view)
@@ -177,6 +180,9 @@ struct RendererOptions
 	// How frames are presented; without a word, mailbox where the surface has it, and vsync where not,
 	// as for a mode asked for that it lacks (docs/rendering.md, "Presenting").
 	std::optional<Vsync> vsync;
+
+	// Fixed for the renderer's life: every target and the pipelines that draw into them follow it.
+	Antialiasing antialiasing{Antialiasing::Msaa};
 
 	// Opened over the whole of the primary monitor, at its size, from the first frame.
 	bool fullscreen{false};

@@ -346,6 +346,13 @@ std::uint32_t ScreenRenderer::Prepare(std::uint32_t slot, std::span<const std::u
 }
 
 
+bool ScreenRenderer::Draws(std::uint32_t element) const
+{
+	return std::ranges::any_of(
+	    m_drawing, [&](std::size_t index) { return m_targets[index].texture == element; });
+}
+
+
 void ScreenRenderer::PreparePicture(std::uint32_t slot, Target &target)
 {
 	const Picture &picture = *target.source.picture;

@@ -236,6 +236,7 @@ and ends the program with failure.
 | `--no-meshlets`, `--no-ray-tracing`, `--no-mega-geometry` | Turns that optional render path off for the run, over the settings `render.meshlets`, `render.rayTracing` and `render.megaGeometry` (false turns one off for every run) |
 | `--ray-shadows`, `--no-ray-shadows` | The [sun's shadows by rays](rendering.md#sun-shadows-by-rays) or by the cascades, and the [local lights'](rendering.md#local-shadows-by-rays) by rays or none, over the setting `render.rayShadows` and the renderer's choice for the device |
 | `--ray-occlusion`, `--no-ray-occlusion` | [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) or by the screen's depth, where it is on, over the setting `render.rayOcclusion` and the renderer's choice for the device |
+| `--antialiasing <msaa or temporal>` | [Anti-aliasing](rendering-effects.md#temporal-anti-aliasing), over the setting `render.antialiasing` |
 | `--ray-reflections`, `--no-ray-reflections` | [Reflections by rays](rendering.md#reflections-by-rays) or of the environment alone, over the setting `render.rayReflections` and the renderer's choice for the device |
 | `--ui-stencil <s8 \| d24 \| d32>` | Forces the UI stencil's format (`S8_UINT`, `D24_UNORM_S8_UINT`, `D32_SFLOAT_S8_UINT`), so a run draws a fallback the device would not choose; fails if the device lacks it |
 | `--meshlet-pool <slots>` | The meshlet page pool's slots, in place of its share of the geometry budget ([the page pool](rendering.md#the-meshlet-page-pool)): a small pool shows the streaming give way |
@@ -339,6 +340,7 @@ choices, why this run cannot have one, and whether a change takes a restart, and
 | `render.fullscreen` | `true`, `false` | `false` | At once |
 | `render.vsync` | `on`, `mailbox`, `off` | `mailbox` where the display has it, else `on` | At once |
 | `render.frameLimit` | 30 to 1000 frames a second, 0 for none | 0 | At once |
+| `render.antialiasing` | `msaa`, `temporal` ([temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing)) | `msaa` | From the next start |
 | `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections` | `true`, `false` | The renderer's choice for the device | At once for a path the run started with; from the next start for one it did not |
 | `render.meshlets` | `true`, `false` | `true` where the device can | From the next start |
 | `render.geometryBudget` | MiB, 64 to the device's memory | 1024 | From the next start |

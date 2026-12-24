@@ -8,7 +8,7 @@
 // vertices fetched from its page through the page's stream table and made into the vertex stage's
 // outputs by the same code (mesh_stage.glsl). Built as each meshlet program's mesh stage, with the
 // vertex stage's variants: mesh, unlit (UNLIT), mesh_triplanar (TRIPLANAR), shadow_depth
-// (SHADOW_DEPTH) and depth_prepass (DEPTH_PREPASS).
+// (SHADOW_DEPTH), depth_prepass (DEPTH_PREPASS) and depth_prepass_motion (MOTION too).
 
 #define MESHLETS
 #include "draw.glsl"
@@ -17,6 +17,9 @@
 #include "mesh_vertex.glsl"
 #include "meshlet_cull.glsl"
 #include "meshlets.glsl"
+#ifdef MOTION
+#include "motion.glsl"
+#endif
 
 // Before the outputs, which it sizes.
 layout(local_size_x = kMeshletMeshGroup) in;
@@ -65,6 +68,9 @@ void main()
 		vec4 tangent = FetchStream(table, kMeshletTangentStream, vertex);
 		WriteVertex(
 		    outVertex, instance, position, normal, tangent, position, normal, table, vertex);
+#ifdef MOTION
+		WriteMotion(outVertex, instance, payload.instance, position, position);
+#endif
 	}
 	for (uint triangle = gl_LocalInvocationIndex; triangle < triangleCount;
 	     triangle += kMeshletMeshGroup)

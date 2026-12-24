@@ -1034,7 +1034,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   a fixed number of a pixel's lights trace one, nearest first, so a scene cannot ask for an unbounded
   cost. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)
 - **Temporal AA replaces MSAA** (2026-11-25, the user's), in J49, on the frame history the denoisers
-  need. One anti-aliasing path is kept, not two. It lets the visibility buffer and software raster
+  need. One anti-aliasing path is kept, not two, once the user has seen that it is the better one: until
+  then `render.antialiasing` offers it beside MSAA, the default
+  ([J49d](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49d-temporal-aa-the-default-msaa-gone.md)). It lets the visibility buffer and software raster
   (J50) in, since they give one sample a pixel. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)
 - **Mega Geometry is checked on Lythir, not by the gate** (2026-11-25, the user's). Lavapipe lacks
   the extension, so `scripts/mega-geometry-check.sh` compares the frames with and without it on the

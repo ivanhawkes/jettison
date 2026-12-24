@@ -89,6 +89,10 @@ struct AppArguments
 	// (Render::PathSettings::rayReflections).
 	std::optional<bool> rayReflections;
 
+	// Anti-aliasing (--antialiasing msaa or temporal), over the setting render.antialiasing; empty for
+	// the setting's (Render::RendererOptions::antialiasing).
+	std::string antialiasing;
+
 	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), for a run that draws a fallback
 	// the device would not choose (Render::PathSettings::uiStencil); empty for the renderer's
 	// choice.

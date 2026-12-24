@@ -4,6 +4,7 @@
 #include "frame.glsl"
 #include "outlines.glsl"
 #include "post.glsl"
+#include "prepass_targets.glsl"
 
 // The outlines over the frame (docs/rendering-effects.md, "Outlines"), tested against the stencil so that
 // the hardware skips every opaque pixel of an outlined shape, of the cockpit and of what
@@ -12,7 +13,7 @@
 // one is on the selected's line, in the colour of the outline its neighbour's ID names; and a pixel
 // within a targeted shape's glow, by the jump flood, takes the glow's light, fading over its width.
 layout(set = 1, binding = 0) uniform usampler2D nearestSeed;
-layout(set = 1, binding = 1) uniform sampler2DMS objectIds;
+layout(set = 1, binding = 1) uniform PrepassTarget objectIds;
 
 layout(location = 0) in vec2 fragUv;
 // Premultiplied: the line covers what is there, and the glow adds to it.

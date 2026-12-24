@@ -8,10 +8,12 @@ namespace Jettison::App
 {
 // The display settings a player has (Shell::DisplaySettings), by their keys in settings.yaml, for a
 // game that sets one by name, as a preset does. A switch is "true" or "false"; vsync "on", "mailbox"
-// or "off" (Render::Vsync); a limit is in frames a second, "0" for none; a budget in MiB.
+// or "off" (Render::Vsync); anti-aliasing "msaa" or "temporal" (Render::Antialiasing); a limit is in
+// frames a second, "0" for none; a budget in MiB.
 inline constexpr std::string_view kVsyncKey = "render.vsync";
 inline constexpr std::string_view kFrameLimitKey = "render.frameLimit";
 inline constexpr std::string_view kFullscreenKey = "render.fullscreen";
+inline constexpr std::string_view kAntialiasingKey = "render.antialiasing";
 inline constexpr std::string_view kRayTracingKey = "render.rayTracing";
 inline constexpr std::string_view kRayShadowsKey = "render.rayShadows";
 inline constexpr std::string_view kRayOcclusionKey = "render.rayOcclusion";

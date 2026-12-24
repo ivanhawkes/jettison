@@ -11,6 +11,11 @@
 #include "mesh_tex_coords.glsl"
 #endif
 #include "fade_in.glsl"
+#ifdef MOTION
+#include "frame.glsl"
+#include "motion.glsl"
+#include "temporal.glsl"
+#endif
 
 // The opaque depth prepass's colour (docs/rendering.md, "The frame"): beside the depth, each
 // surface's view-space normal, which ambient occlusion reads, and its object's ID, which the outlines
@@ -18,6 +23,9 @@
 // shape. Its multisampled targets are read at sample zero, as the depth is, rather than resolved.
 // Built with ALPHA_TEST as depth_prepass_masked, for an alpha-tested material: its alpha is its
 // coverage of the samples, as the opaque pass's is, so both cover the same ones (alpha_test.glsl).
+// Built with MOTION as depth_prepass_motion and depth_prepass_masked_motion, where the frame is temporally
+// anti-aliased, at one sample a pixel: the surface's movement too (temporal.glsl's MotionOf), and an
+// alpha-tested one is there where it covers half its pixel, there being no samples to cover a share of.
 // Built with OBJECT_ID as object_id, for an outlined transparent draw: its ID alone, the one target.
 layout(location = 2) in vec3 fragViewNormal;
 layout(location = 1) flat in uint fragObject;
@@ -37,6 +45,17 @@ layout(location = 0) out float outObject;
 layout(location = 0) out vec4 outNormal;
 layout(location = 1) out float outObject;
 #endif
+#ifdef MOTION
+layout(location = 3) in vec3 fragMoved;
+layout(location = 4) flat in float fragFrames;
+layout(location = 2) out vec4 outMotion;
+
+// The least coverage of its pixel an alpha-tested surface is drawn at.
+//
+// shortcut: hair's soft coverage is cut here too, so strands thinner than a pixel break up; upgrade with a
+// dither the history resolves (J59d).
+const float kLeastCoverage = 0.5;
+#endif
 
 void main()
 {
@@ -55,5 +74,13 @@ void main()
 	    fragColor);
 #endif
 	outNormal = vec4(normal * 0.5 + 0.5, coverage);
+#ifdef MOTION
+	if (coverage < kLeastCoverage)
+		discard;
+	outMotion = MotionOf(
+	    gl_FragCoord.xy - jitter.xy, gl_FragCoord.z, frame.clusterTile.zw,
+	    vec2(frame.projection[0][0], frame.projection[1][1]), frame.clusterDepth.x,
+	    transpose(mat3(frame.view)), fragMoved, lastViewProjection, fragFrames);
+#endif
 #endif
 }

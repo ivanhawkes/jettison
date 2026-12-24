@@ -13,6 +13,8 @@
 #include <string>
 #include <vector>
 
+#include <jettison/render/DisplayState.h>
+
 #include "vulkan/DeviceCapabilities.h"
 #include "vulkan/Owned.h"
 #include "vulkan/Window.h"
@@ -55,9 +57,13 @@ inline constexpr VkFormat kHdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 inline constexpr VkFormat kNormalFormat = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
 inline constexpr VkFormat kObjectIdFormat = VK_FORMAT_R32_SFLOAT;
 
+// How far each pixel moved over the last frame (temporal.glsl's MotionOf), under temporal
+// anti-aliasing, whose targets have one sample a pixel.
+inline constexpr VkFormat kMotionFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+
 // What a device draws the frame into: a float depth with a stencil, rendered into and sampled; a depth
 // for the sun's shadow maps, sampled with a filtered comparison; and the samples every multisampled
-// target has.
+// target has, one of each under temporal anti-aliasing.
 struct FrameTargets
 {
 	VkFormat depth{VK_FORMAT_UNDEFINED};
@@ -222,6 +228,17 @@ class DeviceContext
 	void SetPathSettings(const PathSettings &settings)
 	{
 		m_pathSettings = settings;
+	}
+
+	// Before Init: under temporal anti-aliasing the frame's targets have one sample a pixel.
+	void SetAntialiasing(Antialiasing antialiasing)
+	{
+		m_antialiasing = antialiasing;
+	}
+
+	Antialiasing GetAntialiasing() const
+	{
+		return m_antialiasing;
 	}
 
 	void Init();
@@ -541,6 +558,7 @@ class DeviceContext
 	std::string m_deviceName;
 	std::string m_requestedDevice;
 	PathSettings m_pathSettings;
+	Antialiasing m_antialiasing{Antialiasing::Msaa};
 	DeviceCapabilities m_capabilities;
 	DevicePaths m_paths;
 	bool m_blockCompression{false};

@@ -89,6 +89,8 @@ TEST_CASE("Display settings: with none kept, a run is as it was before there wer
 		CHECK(setting.value == setting.current);
 		CHECK(setting.why.empty());
 	}
+	CHECK(run.options.antialiasing == Render::Antialiasing::Msaa);
+	CHECK(run.Of(kAntialiasingKey).value == "msaa");
 	CHECK(run.Of(kVsyncKey).value == "mailbox");
 	CHECK(run.Of(kGeometryBudgetKey).value == "1024");
 	CHECK(run.Of(kTextureBudgetKey).value == "2048");
@@ -126,7 +128,8 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 
 	set(kMeshletsKey, "false");
 	set(kGeometryBudgetKey, "512");
-	for (const std::string_view key : {kMeshletsKey, kGeometryBudgetKey})
+	set(kAntialiasingKey, "temporal");
+	for (const std::string_view key : {kMeshletsKey, kGeometryBudgetKey, kAntialiasingKey})
 	{
 		INFO(key);
 		CHECK(run.Of(key).restart);
@@ -139,6 +142,7 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	CHECK(next.options.fullscreen);
 	CHECK(next.display.FrameLimit() == 72.5);
 	CHECK_FALSE(next.options.paths.meshlets);
+	CHECK(next.options.antialiasing == Render::Antialiasing::Temporal);
 	CHECK(next.options.geometryBudget == std::uint64_t{512} << 20);
 	CHECK(next.options.textureBudget == std::uint64_t{4} << 30);
 	for (const DisplaySetting &setting : next.display.Settings(next.renderer))
@@ -233,6 +237,7 @@ TEST_CASE("Display settings: a value that is none is refused, and one in the fil
 	         {kGeometryBudgetKey, "0"},
 	         {kGeometryBudgetKey, "63"},
 	         {kMeshletsKey, "2"},
+	         {kAntialiasingKey, "fxaa"},
 	         {"render.megaGeometry", "true"},
 	         {"ui.palette", "latte"}})
 	{
@@ -249,15 +254,22 @@ TEST_CASE("Display settings: the command line holds its own over the player's, f
 {
 	AppArguments arguments;
 	arguments.rayShadows = false;
+	arguments.antialiasing = "msaa";
 	arguments.textureBudgetMiB = 96.0;
 	arguments.windowWidth = 1280;
 	Run run{
-	    Settings({{kRayShadowsKey, "true"}, {kTextureBudgetKey, "1024"}, {kFullscreenKey, "true"}}),
+	    Settings(
+	        {{kRayShadowsKey, "true"},
+	         {kAntialiasingKey, "temporal"},
+	         {kTextureBudgetKey, "1024"},
+	         {kFullscreenKey, "true"}}),
 	    arguments};
 	CHECK(run.options.paths.rayShadows == false);
+	CHECK(run.options.antialiasing == Render::Antialiasing::Msaa);
 	CHECK(run.options.textureBudget == std::uint64_t{96} << 20);
 	CHECK_FALSE(run.options.fullscreen);
-	for (const std::string_view key : {kRayShadowsKey, kTextureBudgetKey, kFullscreenKey})
+	for (const std::string_view key :
+	     {kRayShadowsKey, kAntialiasingKey, kTextureBudgetKey, kFullscreenKey})
 	{
 		INFO(key);
 		CHECK(run.Of(key).why == kWhyCommandLine);
@@ -283,6 +295,7 @@ TEST_CASE("Display settings: a run whose frames are held to a reference reads no
 	     {kRayShadowsKey, "true"},
 	     {kMeshletsKey, "false"},
 	     {"render.megaGeometry", "false"},
+	     {kAntialiasingKey, "temporal"},
 	     {kGeometryBudgetKey, "64"},
 	     {kTextureBudgetKey, "64"}});
 	std::vector<AppArguments> held(5);
@@ -297,6 +310,7 @@ TEST_CASE("Display settings: a run whose frames are held to a reference reads no
 		const Run run{settings, arguments};
 		CHECK_FALSE(run.options.vsync);
 		CHECK_FALSE(run.options.fullscreen);
+		CHECK(run.options.antialiasing == Render::Antialiasing::Msaa);
 		CHECK(run.display.FrameLimit() == 0.0);
 		CHECK(run.options.paths.rayTracing);
 		CHECK(run.options.paths.meshlets);

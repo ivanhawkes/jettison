@@ -200,7 +200,7 @@ How: [rendering](rendering.md), and
 | Atmospheres and rings | In | Scattering shells and rings seen from orbit |
 | Sky | In | A procedural sky of stars, a band and nebula, per scene |
 | Reflections | In | Image-based lighting, and sharp reflections of the scene by [rays](rendering.md#reflections-by-rays) where the device can; screen-space reflections are out, needing most of a G-buffer |
-| Anti-aliasing | In | MSAA on the HDR target today; temporal AA replaces it in [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md) ([decisions](decisions.md#rendering)) |
+| Anti-aliasing | In | MSAA on the HDR target, or [temporal AA](rendering-effects.md#temporal-anti-aliasing), a player's choice today; temporal AA replaces it in [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md) ([decisions](decisions.md#rendering)) |
 | Colour space | In | Linear workflow, HDR targets and an sRGB swapchain; expensive to retrofit |
 | Triplanar mapping | In | Surfaces without authored texture coordinates |
 | Textures | In | KTX 2 with Basis Universal or BC7 for shipping; stb_image for development; cube maps and arrays are [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md) |

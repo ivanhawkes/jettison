@@ -2298,6 +2298,7 @@ scene; `view <name>` selects one at once. The order and the names are `Render::k
 | `DebugView::Linear` | `view linear` | The shaded scene exposed and clamped, with no tonemap, for comparing with another renderer's frame. |
 | `DebugView::Rays` | `view rays` | What a ray through each pixel [hits](#ray-tracing): its material's base colour, brighter the squarer it is seen, all of it fetched through the hit; dark blue for nothing. The shaded scene where the ray-tracing path is off. |
 | `DebugView::ShadowRays` | `view shadow-rays` | How many rays each surface traces for the [local lights' shadows](#local-shadows-by-rays), on the light heat map's colours: dark blue for none, red for the most, and magenta for more, which there never is. |
+| `DebugView::Motion` | `view motion` | How far each pixel moved over the last frame under [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing), right as red and down as green: a half is still, and an eighth is a pixel. The shaded scene under MSAA. |
 
 `Render::DebugDraw` collects lines (axes, boxes, spheres, circles) any system adds during the
 frame, in double precision. The renderer makes them camera-relative and draws them into the HDR

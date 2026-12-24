@@ -3,8 +3,9 @@
 // cascade each surface selects, the ambient access it is shaded with, or its normal; each wrinkle
 // map's weight as red, green and blue, which mesh's WRINKLES variant shows itself; and the exposed
 // scene clamped with no tonemap (output.frag), for comparing with another renderer's frame; what
-// rays are traced against, which rays_view.frag draws over the shaded scene; and how many rays each
-// surface traces for the local lights' shadows.
+// rays are traced against, which rays_view.frag draws over the shaded scene; how many rays each
+// surface traces for the local lights' shadows; and how far each pixel moved over the last frame, which
+// temporal.frag shows.
 
 #ifndef JETTISON_DEBUG_VIEW_GLSL
 #define JETTISON_DEBUG_VIEW_GLSL
@@ -18,5 +19,6 @@ const uint kDebugViewWrinkles = 5u;
 const uint kDebugViewLinear = 6u;
 const uint kDebugViewRays = 7u;
 const uint kDebugViewShadowRays = 8u;
+const uint kDebugViewMotion = 9u;
 
 #endif

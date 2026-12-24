@@ -50,6 +50,9 @@ flowchart LR
     opaque -.-> transparent
 ```
 
+Under [temporal anti-aliasing](#temporal-anti-aliasing) the outlines go before the bloom, and the passes
+that make the frame out of its samples and the last frame between the two.
+
 ### Transparency
 
 A transparent draw must show what is behind it, so it cannot write depth or be drawn before what is
@@ -262,6 +265,42 @@ blown along the deck into the wall, the left soft and the right hard.
 A game drives an emitter from its simulation's state. The flight model writes each vehicle's
 `Physics::Thrust` every step (`physics/Flight.h`): the share of each axis's thrust that changed its
 velocity. A snapshot carries it, and a game can light a plume from it; see [Physics](physics.md).
+
+### Temporal anti-aliasing
+
+The other anti-aliasing a player can choose, `render.antialiasing: temporal` or `--antialiasing temporal`,
+taken up as a run starts; MSAA is the default. The scene is drawn with one sample a pixel, at another place
+in the pixel each frame, and each pixel is averaged with where its surface was in the last frame, so what
+MSAA cannot reach is smoothed too: a highlight, a reflection, a texture's detail, a strut thinner than a
+pixel. Off, none of its passes, targets or programs is made. Its arithmetic is
+`assets/shaders/include/temporal.glsl`, which the render suite runs as C++, and what the renderer gives it
+is `render/Temporal.h`.
+
+- **The jitter** is `TemporalJitter`: eight places over the pixel (the Halton sequence of 2 and 3), taken
+  into the projection. It goes by how many frames the history has run, never by a clock, so a capture is the
+  same to the byte every run.
+- **Motion** is laid down by the depth prepass for every opaque pixel (`depth_prepass_motion`, the target
+  `motion`): how many pixels it moved over the last frame, the ratio of its two depths, and how many frames
+  of history it may keep. The vertex or mesh stage gives how far the point moved in render space, last less
+  now, from the instance's last transform and, of a skinned or shape-blended mesh, its last deformed
+  vertices; the fragment stage adds the camera's movement from its depth. Both frames' positions are
+  camera-relative, so a move of the render origin is only more of the camera's movement and a planet is as
+  exact as a cockpit. The sky's is worked out in the resolve. `view motion` shows it.
+- **The history** is the last frame's own HDR image: there is one for each frame in flight, and each
+  frame reads the other's. Its alpha is how many frames are in it. There is none at the first frame of a
+  scene or a target's size, with another camera entity, past `kCutDistance` between two frames (a cut or a
+  teleport), or while the presentation clock is held; nor for a pixel that was off the screen or behind
+  something. The last is found by `temporal-depths`, which takes this frame's depths back to where they
+  were: a surface behind the nearest there was covered.
+- **The resolve** (`temporal.frag`) filters the frame's nine nearest samples about the pixel's middle, reads
+  the history by a cubic, texel for texel where nothing moved, and keeps it within the spread of those
+  nine. A thing a pixel or less across (`IsThin`), which some frames' samples miss, holds its history
+  for a turn of the jitter. A screen's surface keeps one frame of history in a frame that draws it again, so
+  a reading changes at once.
+- **What it does not move**: transparent draws, particles and debug lines have no motion of their own and
+  take that of the opaque surface behind them. The outlines are drawn before the resolve, so their edges are
+  smoothed as the rest, and bloom with it. What a game draws over the scene, its waypoints and its UI, comes
+  after the tonemap and is untouched.
 
 ### Post-processing
 
@@ -705,6 +744,12 @@ canopy in each outline style's shape), which the `canopy` frame holds.
 
 ## Limits and open work
 
+- Temporal anti-aliasing: a transparent draw or a particle moving over what is behind it may trail, held only
+  by the resolve's bounds; the hair cards' coverage is cut at a half, not dithered
+  ([J59d](kanban/01-to-do/characters/p6-ft-j59d-the-alpha-dither-with-j49.md)); a sequence's cut between two shots under a kilometre apart is not known as one, and
+  is left to the depths and the bounds; the ray check does not run under it.
+  A highlight sliding over moving glass leaves specks. Small lettering is softer while the view moves, and a reflection is followed by the movement of what
+  reflects it, so a mirrored edge flickers ([J49a](kanban/02-in-progress/geometry-and-ray-tracing/p6-ft-j49a-motion-history-and-temporal-aa.md)).
 - No tinted transparent shadows: [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md).
   Particles are sorted within an emitter, not across emitters, which are sorted by their bounds'
   centres among the transparent draws: [particles](#particles). Blended draws are sorted by their centres, not their surfaces, so two that
@@ -735,6 +780,7 @@ object ID buffer are under [Rendering](decisions.md#rendering).
 | [`source/engine/geometry/include/jettison/geometry/Material.h`](../source/engine/geometry/include/jettison/geometry/Material.h) | `ProgramBlend`, a program's descriptor |
 | `source/engine/render/include/jettison/render/DrawBatches.h` | `BuildBackToFront`, the transparent order |
 | `source/engine/render/include/jettison/render/Particles.h` | `ParticlePool`, and `particles.glsl` as C++ |
+| `source/engine/render/include/jettison/render/Temporal.h` | Temporal anti-aliasing: the jitter, a camera's jump, what the prepass reads of the last frame, and `temporal.glsl` |
 | `source/engine/render/include/jettison/render/PostProcess.h` | Stencil bits, `ObjectId`, `BloomExtents`, and `post.glsl` as C++ (`Render::Post`) |
 | `source/engine/render/include/jettison/render/ColourGrade.h` | `ColourLut`, `ReadCubeLut`, `SampleLut`, the loader |
 | `source/engine/render/include/jettison/render/IRenderer.h` | `SetAmbientOcclusion`, `SetBloom`, `SetDepthOfField`, `RendererOptions` |

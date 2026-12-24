@@ -8,6 +8,7 @@
 
 #include "frame.glsl"
 #include "post.glsl"
+#include "prepass_targets.glsl"
 #ifdef RAY_QUERY
 #include "vertex_streams.glsl"
 #include "rays.glsl"
@@ -19,10 +20,10 @@
 // samples a view-space radius across, turned a pixel's own way in a 4 x 4 pattern that the blur after
 // it takes out. Built with RAY_QUERY as ssao_rays, by a few rays as long as the radius in the samples'
 // place, spread over the same pattern.
-layout(set = 1, binding = 0) uniform sampler2DMS sceneDepth;
-layout(set = 1, binding = 1) uniform sampler2DMS sceneNormals;
+layout(set = 1, binding = 0) uniform PrepassTarget sceneDepth;
+layout(set = 1, binding = 1) uniform PrepassTarget sceneNormals;
 #ifdef RAY_QUERY
-layout(set = 1, binding = 2) uniform sampler2DMS sceneObjects;
+layout(set = 1, binding = 2) uniform PrepassTarget sceneObjects;
 #endif
 
 // post.parameters, x: the radius in metres, y: the intensity, z: the view depth past which nothing

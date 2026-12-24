@@ -28,6 +28,7 @@
 #include <jettison/render/FrameData.h>
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/Screenshot.h>
+#include <jettison/render/Temporal.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Scene.h>
@@ -61,6 +62,7 @@ static_assert(Glsl::kDebugViewWrinkles == static_cast<std::uint32_t>(DebugView::
 static_assert(Glsl::kDebugViewLinear == static_cast<std::uint32_t>(DebugView::Linear));
 static_assert(Glsl::kDebugViewRays == static_cast<std::uint32_t>(DebugView::Rays));
 static_assert(Glsl::kDebugViewShadowRays == static_cast<std::uint32_t>(DebugView::ShadowRays));
+static_assert(Glsl::kDebugViewMotion == static_cast<std::uint32_t>(DebugView::Motion));
 
 namespace
 {
@@ -140,6 +142,13 @@ constexpr std::uint32_t kPostGradeSequenceBinding = 7;
 
 // The output pass's depth of field in its set: the gathered blur, and the resolved depth.
 constexpr std::uint32_t kPostDepthOfFieldBinding = 5;
+
+// temporal_depths.comp's workgroup, pixels on a side.
+constexpr std::uint32_t kTemporalDepthsGroup = 8;
+
+// The least exposure temporal anti-aliasing compresses colours by: at 0, a frame shown black, they
+// would not come back.
+constexpr float kLeastTemporalExposure = 1e-4f;
 
 // The models whose own materials a frame remembers placing, by address: a frame's draws share a few.
 constexpr std::size_t kPlacedModels = 64;
@@ -290,6 +299,17 @@ void Renderer::Init()
 	m_pModels = std::make_unique<ModelCache>(
 	    m_pDeviceContext, m_assets, m_resources, *m_pMaterials, kFramesInFlight);
 	RegisterColourLutLoader(m_resources);
+	m_temporal = m_pDeviceContext->GetAntialiasing() == Antialiasing::Temporal;
+	Core::Log(
+	    Core::Severity::Info, kRender, "Anti-aliasing is {}",
+	    m_temporal ? "temporal, of one sample a pixel"
+	               : std::format("MSAA, of {} samples", int{m_pDeviceContext->Targets().samples}));
+
+	// Its rays are held to the prepass's samples, and temporal anti-aliasing has not those, but one
+	// drawn off the pixel's middle.
+	if (m_temporal && std::exchange(m_checkRays, false))
+		Core::Log(
+		    Core::Severity::Info, kRender, "The ray check is not run under temporal anti-aliasing");
 
 	CreateLayouts();
 	CreatePassList();
@@ -451,7 +471,7 @@ void Renderer::CreateLayouts()
 	m_rayOcclusion = m_pDeviceContext->Paths().rayOcclusion.enabled;
 	m_rayReflections = m_pDeviceContext->Paths().rayReflections.enabled;
 	m_paths = m_pDeviceContext->Paths();
-	const std::array<VkDescriptorSetLayoutBinding, 24> frameBindings{{
+	std::vector<VkDescriptorSetLayoutBinding> frameBindings{
 	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
 	    {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
@@ -477,7 +497,19 @@ void Renderer::CreateLayouts()
 	    {21, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kVertexCompute, nullptr},
 	    {22, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {23, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
-	}};
+	};
+
+	// Temporal anti-aliasing's (motion.glsl): the instances' and the vertices' last frame, where the
+	// frame's surfaces were then, and the prepass's motion that says so.
+	if (m_temporal)
+	{
+		frameBindings.push_back({24, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, m_drawStages, nullptr});
+		frameBindings.push_back(
+		    {25, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT, nullptr});
+		frameBindings.push_back({26, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr});
+		frameBindings.push_back(
+		    {27, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr});
+	}
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
 
 	// assets/shaders/include/material.glsl: the texture table, every material texture in one array
@@ -594,18 +626,25 @@ void Renderer::CreateLayouts()
 	m_postLayout = {device, postLayout};
 	m_pDeviceContext->SetDebugName(m_postLayout, "post-pipeline-layout");
 
-	// One frame set per frame in flight, and a set for each post pass.
+	// One frame set per frame in flight, and a set for each post pass of each.
+	const auto bindingsOf = [&](VkDescriptorType type)
+	{
+		return static_cast<std::uint32_t>(
+		    std::ranges::count(frameBindings, type, &VkDescriptorSetLayoutBinding::descriptorType));
+	};
 	const std::array<VkDescriptorPoolSize, 3> poolSizes{{
 	    {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, kFramesInFlight},
-	    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 13 * kFramesInFlight},
+	    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+	     bindingsOf(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) * kFramesInFlight},
 	    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-	     10 * kFramesInFlight + kPostBindings * kPostSetCount},
+	     (bindingsOf(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) + kPostBindings * kPostSetCount) *
+	         kFramesInFlight},
 	}};
 	VkDescriptorPoolCreateInfo poolInfo{};
 	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
 	poolInfo.poolSizeCount = static_cast<uint32_t>(poolSizes.size());
 	poolInfo.pPoolSizes = poolSizes.data();
-	poolInfo.maxSets = kFramesInFlight + kPostSetCount;
+	poolInfo.maxSets = kFramesInFlight + kFramesInFlight * kPostSetCount;
 	VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
 	if (vkCreateDescriptorPool(device, &poolInfo, nullptr, &descriptorPool) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the frame descriptor pool");
@@ -657,17 +696,21 @@ void Renderer::CreateLayouts()
 	allocInfo.descriptorPool = m_descriptorPool;
 	allocInfo.descriptorSetCount = kPostSetCount;
 	allocInfo.pSetLayouts = postLayouts.data();
-	if (vkAllocateDescriptorSets(device, &allocInfo, m_postSets.data()) != VK_SUCCESS)
-		throw std::runtime_error("failed to allocate the post descriptor sets");
-	for (std::uint32_t set = 0; set < kPostSetCount; ++set)
-		m_pDeviceContext->SetDebugName(m_postSets[set], "post-set-" + std::to_string(set));
+	for (std::uint32_t slot = 0; slot < kFramesInFlight; ++slot)
+	{
+		if (vkAllocateDescriptorSets(device, &allocInfo, m_postSets[slot].data()) != VK_SUCCESS)
+			throw std::runtime_error("failed to allocate the post descriptor sets");
+		for (std::uint32_t set = 0; set < kPostSetCount; ++set)
+			m_pDeviceContext->SetDebugName(
+			    m_postSets[slot][set], std::format("post-set-{}-{}", set, slot));
+	}
 }
 
 
 void Renderer::CreatePassList()
 {
 	m_shadowMapResource = m_passes.AddImage("sun-shadows");
-	m_hdrMsaaResource = m_passes.AddImage("hdr-msaa");
+	m_sceneColourResource = m_passes.AddImage("scene-colour");
 
 	// The depth target's two aspects, each its own resource so each has its own layout: ambient
 	// occlusion reads the depth while nothing holds the stencil, and the post passes test the
@@ -676,6 +719,11 @@ void Renderer::CreatePassList()
 	m_stencilResource = m_passes.AddImage("stencil");
 	m_normalsResource = m_passes.AddImage("normals");
 	m_objectIdsResource = m_passes.AddImage("object-ids");
+	if (m_temporal)
+	{
+		m_motionResource = m_passes.AddImage("motion");
+		m_lastDepthsResource = m_passes.AddBuffer("last-depths");
+	}
 	m_resolvedDepthResource = m_passes.AddImage("resolved-depth");
 	m_resolvedStencilResource = m_passes.AddImage("resolved-stencil");
 	m_accessResource = m_passes.AddImage("ambient-access");
@@ -729,12 +777,16 @@ void Renderer::CreatePassList()
 
 	// The opaque surfaces' depth, normals and object IDs, laid down every frame for the opaque pass to
 	// test against for equal and for ambient occlusion and the outlines to read.
-	m_prepassPass = m_passes.AddPass(
-	    "depth-prepass", PassKind::Graphics,
-	    {{m_depthResource, Usage::DepthAttachment},
-	     {m_normalsResource, Usage::ColorAttachment},
-	     {m_objectIdsResource, Usage::ColorAttachment},
-	     {m_deformedResource, Usage::StorageReadVertex}});
+	// Under temporal anti-aliasing its motion too, for which it reads the last frame's deformed
+	// vertices: the other slot's buffer, as the last pyramid below is, which the same reasoning orders.
+	std::vector<PassUse> prepassUses{
+	    {m_depthResource, Usage::DepthAttachment},
+	    {m_normalsResource, Usage::ColorAttachment},
+	    {m_objectIdsResource, Usage::ColorAttachment},
+	    {m_deformedResource, Usage::StorageReadVertex}};
+	if (m_temporal)
+		prepassUses.push_back({m_motionResource, Usage::ColorAttachment});
+	m_prepassPass = m_passes.AddPass("depth-prepass", PassKind::Graphics, prepassUses);
 
 	// Occlusion culling, where the meshlet path is on (docs/rendering.md, "Occlusion culling"): the
 	// farthest depths of what the prepass drew, then the prepass's late phase, which draws the meshlets
@@ -748,13 +800,9 @@ void Renderer::CreatePassList()
 		    "depth-pyramid", PassKind::Compute,
 		    {{m_depthResource, Usage::SampledCompute},
 		     {m_pyramidResource, Usage::StorageWriteCompute}});
-		m_latePrepassPass = m_passes.AddPass(
-		    "depth-prepass-late", PassKind::Graphics,
-		    {{m_depthResource, Usage::DepthAttachment},
-		     {m_normalsResource, Usage::ColorAttachment},
-		     {m_objectIdsResource, Usage::ColorAttachment},
-		     {m_deformedResource, Usage::StorageReadVertex},
-		     {m_pyramidResource, Usage::StorageReadTask}});
+		prepassUses.push_back({m_pyramidResource, Usage::StorageReadTask});
+		m_latePrepassPass =
+		    m_passes.AddPass("depth-prepass-late", PassKind::Graphics, std::move(prepassUses));
 	}
 
 	// The ray check, against what the prepass drew: in every ray plan of a run that has it on and in
@@ -814,14 +862,12 @@ void Renderer::CreatePassList()
 
 	// The resolves are the opaque pass's: dynamic rendering resolves the multisampled colour into the
 	// single-sampled target as the pass ends, and the depth and stencil to sample zero, as attachment
-	// writes; the stencil is what the post passes test.
+	// writes; the stencil is what the post passes test. Temporal anti-aliasing's single sample has
+	// nothing to resolve: the colour is read as it is, and the depth and stencil copied after.
 	std::vector<PassUse> opaqueUses{
-	    {m_hdrMsaaResource, Usage::ColorAttachment},
+	    {m_sceneColourResource, Usage::ColorAttachment},
 	    {m_depthResource, Usage::DepthAttachment},
 	    {m_stencilResource, Usage::StencilAttachment},
-	    {m_hdrResource, Usage::ColorAttachment},
-	    {m_resolvedDepthResource, Usage::DepthAttachment},
-	    {m_resolvedStencilResource, Usage::StencilAttachment},
 	    {m_accessBlurredResource, Usage::SampledFragment},
 	    {m_shadowMapResource, Usage::SampledFragment},
 	    {m_clusterGridResource, Usage::StorageReadFragment},
@@ -833,7 +879,20 @@ void Renderer::CreatePassList()
 		opaqueUses.push_back({m_pyramidResource, Usage::StorageReadTask});
 	if (m_rayShadows)
 		opaqueUses.push_back({m_structuresResource, Usage::StructuresReadFragment});
+	if (!m_temporal)
+	{
+		opaqueUses.push_back({m_hdrResource, Usage::ColorAttachment});
+		opaqueUses.push_back({m_resolvedDepthResource, Usage::DepthAttachment});
+		opaqueUses.push_back({m_resolvedStencilResource, Usage::StencilAttachment});
+	}
 	m_opaquePass = m_passes.AddPass("opaque", PassKind::Graphics, std::move(opaqueUses));
+	if (m_temporal)
+		m_depthCopyPass = m_passes.AddPass(
+		    "depth-copy", PassKind::Transfer,
+		    {{m_depthResource, Usage::TransferRead},
+		     {m_stencilResource, Usage::TransferRead},
+		     {m_resolvedDepthResource, Usage::TransferWrite},
+		     {m_resolvedStencilResource, Usage::TransferWrite}});
 
 	// A frame with a refractive draw (ProgramBlend::Refractive) takes the transparent draws out of the
 	// opaque pass, which then stores its multisampled targets: the resolved colour is copied with a
@@ -845,12 +904,12 @@ void Renderer::CreatePassList()
 	// pass but for the copy, which no plan of the list may read before it is written.
 	m_opaqueCopyPass = m_passes.AddPass(
 	    "opaque-copy", PassKind::Transfer,
-	    {{m_hdrResource, Usage::TransferRead}, {m_opaqueCopyResource, Usage::TransferWrite}});
+	    {{m_temporal ? m_sceneColourResource : m_hdrResource, Usage::TransferRead},
+	     {m_opaqueCopyResource, Usage::TransferWrite}});
 	std::vector<PassUse> transparentUses{
-	    {m_hdrMsaaResource, Usage::ColorAttachment},
+	    {m_sceneColourResource, Usage::ColorAttachment},
 	    {m_depthResource, Usage::DepthAttachment},
 	    {m_stencilResource, Usage::StencilAttachment},
-	    {m_hdrResource, Usage::ColorAttachment},
 	    {m_resolvedDepthResource, Usage::SampledFragment},
 	    {m_accessBlurredResource, Usage::SampledFragment},
 	    {m_shadowMapResource, Usage::SampledFragment},
@@ -861,9 +920,58 @@ void Renderer::CreatePassList()
 	    {m_deformedResource, deformedUse}};
 	if (m_rayShadows)
 		transparentUses.push_back({m_structuresResource, Usage::StructuresReadFragment});
+	if (!m_temporal)
+		transparentUses.push_back({m_hdrResource, Usage::ColorAttachment});
 	m_softTransparentPass = m_passes.AddPass("soft-transparent", PassKind::Graphics, transparentUses);
 	transparentUses.push_back({m_opaqueCopyResource, Usage::SampledFragment});
 	m_transparentPass = m_passes.AddPass("transparent", PassKind::Graphics, std::move(transparentUses));
+
+	// The outlines: the jump flood's seeds and steps, from one of its targets to the other, and then
+	// the outlines over the frame, tested against the stencil. Recorded in a frame with any to draw,
+	// the flood in one with a glow.
+	const auto addOutlines = [&](PassResource frame)
+	{
+		m_outlineSeedPass = m_passes.AddPass(
+		    "outline-seeds", PassKind::Graphics,
+		    {{m_objectIdsResource, Usage::SampledFragment},
+		     {m_floodResources[0], Usage::ColorAttachment}});
+		for (std::uint32_t step = 0; step < kFloodStepCount; ++step)
+			m_floodPasses[step] = m_passes.AddPass(
+			    "outline-flood-" + std::to_string(Post::FloodStride(static_cast<int>(step))),
+			    PassKind::Graphics,
+			    {{m_floodResources[step % 2], Usage::SampledFragment},
+			     {m_floodResources[(step + 1) % 2], Usage::ColorAttachment}});
+		m_outlinesPass = m_passes.AddPass(
+		    "outlines", PassKind::Graphics,
+		    {{m_floodResources[kFloodStepCount % 2], Usage::SampledFragment},
+		     {m_objectIdsResource, Usage::SampledFragment},
+		     {m_resolvedStencilResource, Usage::StencilRead},
+		     {frame, Usage::ColorAttachment}});
+	};
+
+	// Temporal anti-aliasing: the outlines first, whose edges are the IDs' one sample's and are
+	// smoothed with the rest; then where each surface was last frame, and the frame out of this one's
+	// samples and the last one's image. That image is the other slot's, which no pass of this frame
+	// writes: the last frame's own barriers left it to the fragment stage, and those of the next that
+	// writes it wait on every read of it since (PassList's first uses).
+	if (m_temporal)
+	{
+		addOutlines(m_sceneColourResource);
+		m_temporalClearPass = m_passes.AddPass(
+		    "temporal-clear", PassKind::Transfer, {{m_lastDepthsResource, Usage::TransferWrite}});
+		m_temporalDepthsPass = m_passes.AddPass(
+		    "temporal-depths", PassKind::Compute,
+		    {{m_depthResource, Usage::SampledCompute},
+		     {m_motionResource, Usage::SampledCompute},
+		     {m_lastDepthsResource, Usage::StorageWriteCompute}});
+		m_temporalPass = m_passes.AddPass(
+		    "temporal-resolve", PassKind::Graphics,
+		    {{m_sceneColourResource, Usage::SampledFragment},
+		     {m_depthResource, Usage::SampledFragment},
+		     {m_motionResource, Usage::SampledFragment},
+		     {m_lastDepthsResource, Usage::StorageReadFragment},
+		     {m_hdrResource, Usage::ColorAttachment}});
+	}
 
 	// The debug view of the rays, over the frame it takes the place of. Recorded where it is shown.
 	if (rays)
@@ -887,24 +995,9 @@ void Renderer::CreatePassList()
 		    {{m_bloomResources[level + 1], Usage::SampledFragment},
 		     {m_bloomResources[level], Usage::ColorAttachment}});
 
-	// The outlines, after bloom has read the frame, so they do not bloom: the jump flood's seeds and
-	// steps, from one of its targets to the other, and then the outlines over the frame, tested
-	// against the stencil. Recorded in a frame with any to draw, the flood in one with a glow.
-	m_outlineSeedPass = m_passes.AddPass(
-	    "outline-seeds", PassKind::Graphics,
-	    {{m_objectIdsResource, Usage::SampledFragment}, {m_floodResources[0], Usage::ColorAttachment}});
-	for (std::uint32_t step = 0; step < kFloodStepCount; ++step)
-		m_floodPasses[step] = m_passes.AddPass(
-		    "outline-flood-" + std::to_string(Post::FloodStride(static_cast<int>(step))),
-		    PassKind::Graphics,
-		    {{m_floodResources[step % 2], Usage::SampledFragment},
-		     {m_floodResources[(step + 1) % 2], Usage::ColorAttachment}});
-	m_outlinesPass = m_passes.AddPass(
-	    "outlines", PassKind::Graphics,
-	    {{m_floodResources[kFloodStepCount % 2], Usage::SampledFragment},
-	     {m_objectIdsResource, Usage::SampledFragment},
-	     {m_resolvedStencilResource, Usage::StencilRead},
-	     {m_hdrResource, Usage::ColorAttachment}});
+	// The outlines, after bloom has read the frame, so they do not bloom.
+	if (!m_temporal)
+		addOutlines(m_hdrResource);
 
 	// A cinematic's depth of field: the finished frame gathered at half its size over each pixel's
 	// circle of confusion, from the resolved depth, which the output pass mixes in. Recorded in a
@@ -1002,13 +1095,16 @@ void Renderer::CreateTargets()
 	}
 
 	// The multisampled colour is cleared on load, and stored only in a frame whose transparent draws
-	// are a pass of their own (CreatePassList), so it is not transient.
-	m_targets.hdrMsaa = m_pDeviceContext->CreateImage(
+	// are a pass of their own (CreatePassList), so it is not transient. Temporal anti-aliasing's is
+	// read as it is, by the opaque copy and the resolve, and its depth and stencil copied.
+	m_targets.sceneColour = m_pDeviceContext->CreateImage(
 	    extent.width, extent.height, 1, samples, kHdrFormat, VK_IMAGE_TILING_OPTIMAL,
-	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, "hdr-msaa");
-	m_targets.hdrMsaaView = m_pDeviceContext->CreateImageView(
-	    m_targets.hdrMsaa.handle, kHdrFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
-	m_pDeviceContext->SetDebugName(m_targets.hdrMsaaView, "hdr-msaa-view");
+	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+	        (m_temporal ? VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0),
+	    "scene-colour");
+	m_targets.sceneColourView = m_pDeviceContext->CreateImageView(
+	    m_targets.sceneColour.handle, kHdrFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
+	m_pDeviceContext->SetDebugName(m_targets.sceneColourView, "scene-colour-view");
 
 	// The depth is stored by the prepass, read by ambient occlusion and loaded by the
 	// opaque pass, so it is not transient.
@@ -1016,7 +1112,9 @@ void Renderer::CreateTargets()
 	    VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
 	m_targets.depth = m_pDeviceContext->CreateImage(
 	    extent.width, extent.height, 1, samples, m_depthFormat, VK_IMAGE_TILING_OPTIMAL,
-	    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "depth");
+	    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+	        (m_temporal ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0),
+	    "depth");
 	m_targets.depthView =
 	    m_pDeviceContext->CreateImageView(m_targets.depth.handle, m_depthFormat, kDepthStencil, 1);
 	m_pDeviceContext->SetDebugName(m_targets.depthView, "depth-view");
@@ -1026,18 +1124,29 @@ void Renderer::CreateTargets()
 	m_targets.normals = target(extent, samples, kNormalFormat, kRenderedAndRead, "normals");
 	m_targets.objectIds = target(extent, samples, kObjectIdFormat, kRenderedAndRead, "object-ids");
 
-	m_targets.hdr = m_pDeviceContext->CreateImage(
-	    extent.width, extent.height, 1, VK_SAMPLE_COUNT_1_BIT, kHdrFormat, VK_IMAGE_TILING_OPTIMAL,
-	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
-	        VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-	    "hdr");
-	m_targets.hdrView = m_pDeviceContext->CreateImageView(
-	    m_targets.hdr.handle, kHdrFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
-	m_pDeviceContext->SetDebugName(m_targets.hdrView, "hdr-view");
+	for (std::uint32_t slot = 0; slot < (m_temporal ? kFramesInFlight : 1); ++slot)
+		m_targets.hdr[slot] = target(
+		    extent, VK_SAMPLE_COUNT_1_BIT, kHdrFormat,
+		    kRenderedAndRead | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+		    m_temporal ? "hdr-" + std::to_string(slot) : "hdr");
+
+	// What the last frame left is gone with its targets.
+	m_lastView.reset();
+	if (m_temporal)
+	{
+		m_targets.motion = target(extent, samples, kMotionFormat, kRenderedAndRead, "motion");
+		m_targets.lastDepths = m_pDeviceContext->CreateBuffer(
+		    VkDeviceSize{extent.width} * extent.height * sizeof(float),
+		    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Device,
+		    "last-depths");
+		m_historyFresh = true;
+	}
 
 	m_targets.resolved = m_pDeviceContext->CreateImage(
 	    extent.width, extent.height, 1, VK_SAMPLE_COUNT_1_BIT, m_depthFormat, VK_IMAGE_TILING_OPTIMAL,
-	    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "resolved-depth");
+	    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+	        (m_temporal ? VK_IMAGE_USAGE_TRANSFER_DST_BIT : 0),
+	    "resolved-depth");
 	m_targets.resolvedView =
 	    m_pDeviceContext->CreateImageView(m_targets.resolved.handle, m_depthFormat, kDepthStencil, 1);
 	m_pDeviceContext->SetDebugName(m_targets.resolvedView, "resolved-depth-view");
@@ -1246,6 +1355,10 @@ void Renderer::CreateFrames()
 		frame.instances = m_pDeviceContext->CreateBuffer(
 		    kInitialInstances * sizeof(GpuInstance), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
 		    MemoryUse::Upload, "instances-" + slot);
+		if (m_temporal)
+			frame.motions = m_pDeviceContext->CreateBuffer(
+			    sizeof(GpuMotions) + kInitialInstances * sizeof(GpuInstanceMotion),
+			    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload, "motions-" + slot);
 		frame.bodies = m_pDeviceContext->CreateBuffer(
 		    sizeof(GpuBody), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload, "bodies-" + slot);
 		frame.emitters = m_pDeviceContext->CreateBuffer(
@@ -1309,7 +1422,15 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	    m_outputSampler, m_targets.resolvedDepthView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	const VkDescriptorImageInfo prepassDepth{
 	    m_outputSampler, m_targets.depthSampleView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-	std::array<VkWriteDescriptorSet, 24> writes{};
+	// Temporal anti-aliasing's own; the other slot's deformed vertices once that slot has them.
+	const FrameData &other = m_frames[&frame == &m_frames[0] ? 1 : 0];
+	frame.lastDeformed = other.deformed.handle;
+	const VkDescriptorBufferInfo motions{frame.motions.handle, 0, frame.motions.size};
+	const VkDescriptorBufferInfo lastDeformed{other.deformed.handle, 0, other.deformed.size};
+	const VkDescriptorBufferInfo lastDepths{m_targets.lastDepths.handle, 0, m_targets.lastDepths.size};
+	const VkDescriptorImageInfo motion{
+	    m_outputSampler, m_targets.motion.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	std::vector<VkWriteDescriptorSet> writes(24);
 	for (auto &write : writes)
 	{
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1382,6 +1503,25 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	writes[23].dstBinding = 23;
 	writes[23].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 	writes[23].pImageInfo = &prepassDepth;
+	if (m_temporal)
+	{
+		const auto add = [&](std::uint32_t binding, const VkDescriptorBufferInfo &buffer)
+		{
+			if (buffer.buffer == VK_NULL_HANDLE)
+				return;
+			VkWriteDescriptorSet write = writes[1];
+			write.dstBinding = binding;
+			write.pBufferInfo = &buffer;
+			writes.push_back(write);
+		};
+		add(24, motions);
+		add(25, lastDeformed);
+		add(26, lastDepths);
+		VkWriteDescriptorSet image = writes[23];
+		image.dstBinding = 27;
+		image.pImageInfo = &motion;
+		writes.push_back(image);
+	}
 	vkUpdateDescriptorSets(
 	    m_pDeviceContext->GetLogicalDevice(), static_cast<uint32_t>(writes.size()), writes.data(), 0,
 	    nullptr);
@@ -1400,59 +1540,68 @@ void Renderer::WritePostSets()
 		bool filtered;
 		VkImageLayout layout{VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	};
-	std::vector<Read> reads{
-	    {kPostSsao, 0, m_targets.depthSampleView, false},
-	    {kPostSsao, 1, m_targets.normals.view, false},
-	    {kPostSsao, 2, m_targets.objectIds.view, false},
-	    {kPostSsaoBlur, 0, m_targets.access.view, false},
-	    {kPostSsaoBlur, 1, m_targets.depthSampleView, false},
-	    {kPostOutlineSeed, 0, m_targets.objectIds.view, false},
-	    {kPostFloodFromFirst, 0, m_targets.flood[0].view, false},
-	    {kPostFloodFromSecond, 0, m_targets.flood[1].view, false},
-	    {kPostOutlines, 0, m_targets.flood[kFloodStepCount % 2].view, false},
-	    {kPostOutlines, 1, m_targets.objectIds.view, false},
-	    {kPostOutput, 0, m_targets.hdrView, false},
-	    {kPostOutput, 1, m_targets.bloom[0].view, true},
-	    {kPostOutput, 2, m_targets.resolvedStencilView, false,
-	     VK_IMAGE_LAYOUT_STENCIL_READ_ONLY_OPTIMAL},
-	    {kPostOutput, kPostGradeFromBinding, m_gradeFrom.view, true},
-	    {kPostOutput, kPostGradeFromBinding + 1, m_gradeTo.view, true},
-	    {kPostOutput, kPostGradeSequenceBinding, m_gradeSequence.view, true},
-	    {kPostOutput, kPostDepthOfFieldBinding, m_targets.depthOfField.view, true},
-	    {kPostOutput, kPostDepthOfFieldBinding + 1, m_targets.resolvedDepthView, false},
-	    {kPostDepthOfField, 0, m_targets.hdrView, true},
-	    {kPostDepthOfField, 1, m_targets.resolvedDepthView, false},
-	};
-	for (std::uint32_t level = 0; level < kBloomLevelCount; ++level)
+	for (std::uint32_t slot = 0; slot < kFramesInFlight; ++slot)
 	{
-		reads.push_back(
-		    {static_cast<PostSet>(kPostBloomDown + level), 0,
-		     level == 0 ? m_targets.hdrView : m_targets.bloom[level - 1].view, true});
-		if (level + 1 < kBloomLevelCount)
-			reads.push_back(
-			    {static_cast<PostSet>(kPostBloomUp + level), 0, m_targets.bloom[level + 1].view, true});
-	}
-	std::vector<VkDescriptorImageInfo> images(reads.size());
-	std::vector<VkWriteDescriptorSet> writes;
-	for (std::size_t index = 0; index < reads.size(); ++index)
-	{
-		const Read &read = reads[index];
-		images[index] = {read.filtered ? m_linearSampler : m_outputSampler, read.view, read.layout};
-		const std::uint32_t sets = read.set == kPostOutput ? kFramesInFlight : 1;
-		for (std::uint32_t slot = 0; slot < sets; ++slot)
+		const VkImageView hdr = Hdr(slot).view;
+		std::vector<Read> reads{
+		    {kPostSsao, 0, m_targets.depthSampleView, false},
+		    {kPostSsao, 1, m_targets.normals.view, false},
+		    {kPostSsao, 2, m_targets.objectIds.view, false},
+		    {kPostSsaoBlur, 0, m_targets.access.view, false},
+		    {kPostSsaoBlur, 1, m_targets.depthSampleView, false},
+		    {kPostOutlineSeed, 0, m_targets.objectIds.view, false},
+		    {kPostFloodFromFirst, 0, m_targets.flood[0].view, false},
+		    {kPostFloodFromSecond, 0, m_targets.flood[1].view, false},
+		    {kPostOutlines, 0, m_targets.flood[kFloodStepCount % 2].view, false},
+		    {kPostOutlines, 1, m_targets.objectIds.view, false},
+		    {kPostOutput, 0, hdr, false},
+		    {kPostOutput, 1, m_targets.bloom[0].view, true},
+		    {kPostOutput, 2, m_targets.resolvedStencilView, false,
+		     VK_IMAGE_LAYOUT_STENCIL_READ_ONLY_OPTIMAL},
+		    {kPostOutput, kPostGradeFromBinding, m_gradeFrom.view, true},
+		    {kPostOutput, kPostGradeFromBinding + 1, m_gradeTo.view, true},
+		    {kPostOutput, kPostGradeSequenceBinding, m_gradeSequence.view, true},
+		    {kPostOutput, kPostDepthOfFieldBinding, m_targets.depthOfField.view, true},
+		    {kPostOutput, kPostDepthOfFieldBinding + 1, m_targets.resolvedDepthView, false},
+		    {kPostDepthOfField, 0, hdr, true},
+		    {kPostDepthOfField, 1, m_targets.resolvedDepthView, false},
+		};
+		for (std::uint32_t level = 0; level < kBloomLevelCount; ++level)
 		{
+			reads.push_back(
+			    {static_cast<PostSet>(kPostBloomDown + level), 0,
+			     level == 0 ? hdr : VkImageView{m_targets.bloom[level - 1].view}, true});
+			if (level + 1 < kBloomLevelCount)
+				reads.push_back(
+				    {static_cast<PostSet>(kPostBloomUp + level), 0, m_targets.bloom[level + 1].view,
+				     true});
+		}
+		if (m_temporal)
+		{
+			reads.push_back({kPostTemporal, 0, m_targets.sceneColourView, false});
+			reads.push_back({kPostTemporal, 1, m_targets.depthSampleView, false});
+			reads.push_back({kPostTemporal, 2, m_targets.motion.view, false});
+			reads.push_back(
+			    {kPostTemporal, 3, Hdr((slot + kFramesInFlight - 1) % kFramesInFlight).view, true});
+		}
+		std::vector<VkDescriptorImageInfo> images(reads.size());
+		std::vector<VkWriteDescriptorSet> writes;
+		for (std::size_t index = 0; index < reads.size(); ++index)
+		{
+			const Read &read = reads[index];
+			images[index] = {read.filtered ? m_linearSampler : m_outputSampler, read.view, read.layout};
 			VkWriteDescriptorSet &write = writes.emplace_back();
 			write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-			write.dstSet = m_postSets[read.set + slot];
+			write.dstSet = m_postSets[slot][read.set];
 			write.dstBinding = read.binding;
 			write.descriptorCount = 1;
 			write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
 			write.pImageInfo = &images[index];
 		}
+		vkUpdateDescriptorSets(
+		    m_pDeviceContext->GetLogicalDevice(), static_cast<uint32_t>(writes.size()), writes.data(),
+		    0, nullptr);
 	}
-	vkUpdateDescriptorSets(
-	    m_pDeviceContext->GetLogicalDevice(), static_cast<uint32_t>(writes.size()), writes.data(), 0,
-	    nullptr);
 }
 
 
@@ -1579,12 +1728,15 @@ void Renderer::CreatePipelines()
 	prepass.secondColorFormat = kObjectIdFormat;
 	prepass.depthFormat = m_depthFormat;
 	prepass.samples = m_pDeviceContext->Targets().samples;
-	m_prepassPipeline = m_pPipelines->Get({"depth_prepass", prepass, m_meshLayout});
+	if (m_temporal)
+		prepass.thirdColorFormat = kMotionFormat;
+	m_prepassPipeline = m_pPipelines->Get({PrepassProgram(m_temporal), prepass, m_meshLayout});
 	if (m_meshlets)
 	{
 		RenderState meshletPrepass = prepass;
 		meshletPrepass.vertices = VertexLayout::Meshlets;
-		m_meshletPrepassPipeline = m_pPipelines->Get({"depth_prepass", meshletPrepass, m_meshLayout});
+		m_meshletPrepassPipeline =
+		    m_pPipelines->Get({PrepassProgram(m_temporal), meshletPrepass, m_meshLayout});
 	}
 
 	// A transparent part of an outlined shape (a canopy), after the opaque surfaces: its object ID
@@ -1594,6 +1746,7 @@ void Renderer::CreatePipelines()
 	RenderState outlinedTransparent = prepass;
 	outlinedTransparent.colorFormat = kObjectIdFormat;
 	outlinedTransparent.secondColorFormat = VK_FORMAT_UNDEFINED;
+	outlinedTransparent.thirdColorFormat = VK_FORMAT_UNDEFINED;
 	outlinedTransparent.depthWrite = false;
 	outlinedTransparent.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
 	m_outlinedTransparentPipeline = m_pPipelines->Get({"object_id", outlinedTransparent, m_meshLayout});
@@ -1626,8 +1779,14 @@ void Renderer::CreatePipelines()
 	m_particleStepPipeline = m_pPipelines->GetCompute("particles", m_particleLayout);
 	m_particleSortPipeline = m_pPipelines->GetCompute("particles_sort", m_particleLayout);
 	m_deformPipeline = m_pPipelines->GetCompute("deform", m_deformLayout);
+
+	// A program that reads the prepass's targets, by the samples they have.
+	const auto reading = [this](std::string program)
+	{ return m_temporal ? program + kSingleSampleSuffix : program; };
 	if (m_meshlets)
-		m_pyramidPipeline = m_pPipelines->GetCompute("depth_pyramid", m_pyramidPipelineLayout);
+		m_pyramidPipeline = m_pPipelines->GetCompute(reading("depth_pyramid"), m_pyramidPipelineLayout);
+	if (m_temporal)
+		m_temporalDepthsPipeline = m_pPipelines->GetCompute("temporal_depths", m_clusterLayout);
 
 	m_clusterBoundsPipeline = m_pPipelines->GetCompute("cluster_bounds", m_clusterLayout);
 	m_clusterLightsPipeline = m_pPipelines->GetCompute("cluster_lights", m_clusterLayout);
@@ -1639,12 +1798,14 @@ void Renderer::CreatePipelines()
 	post.depthTest = false;
 	post.depthWrite = false;
 	post.colorFormat = kAccessFormat;
-	m_ssaoPipeline = m_pPipelines->Get({"ssao", post, m_postLayout});
-	m_ssaoBlurPipeline = m_pPipelines->Get({"ssao_blur", post, m_postLayout});
+	m_ssaoPipeline = m_pPipelines->Get({reading("ssao"), post, m_postLayout});
+	m_ssaoBlurPipeline = m_pPipelines->Get({reading("ssao_blur"), post, m_postLayout});
 	if (m_rayOcclusion)
-		m_raySsaoPipeline =
-		    m_pPipelines->Get({std::string{"ssao"} + kRayVariantSuffix, post, m_rayPostLayout});
+		m_raySsaoPipeline = m_pPipelines->Get(
+		    {reading(std::string{"ssao"} + kRayVariantSuffix), post, m_rayPostLayout});
 	post.colorFormat = kHdrFormat;
+	if (m_temporal)
+		m_temporalPipeline = m_pPipelines->Get({"temporal", post, m_postLayout});
 	m_bloomDownPipeline = m_pPipelines->Get({"bloom_down", post, m_postLayout});
 
 	// The way up adds to what the way down left in the level.
@@ -1652,7 +1813,7 @@ void Renderer::CreatePipelines()
 	bloomUp.blend = BlendMode::Additive;
 	m_bloomUpPipeline = m_pPipelines->Get({"bloom_up", bloomUp, m_postLayout});
 	post.colorFormat = kSeedFormat;
-	m_outlineSeedPipeline = m_pPipelines->Get({"outline_seed", post, m_postLayout});
+	m_outlineSeedPipeline = m_pPipelines->Get({reading("outline_seed"), post, m_postLayout});
 	m_outlineFloodPipeline = m_pPipelines->Get({"outline_flood", post, m_postLayout});
 
 	// Over the frame, premultiplied, wherever the stencil's engine bits are all clear: not on an
@@ -1664,7 +1825,7 @@ void Renderer::CreatePipelines()
 	outlines.stencilCompare = VK_COMPARE_OP_EQUAL;
 	outlines.stencilCompareMask = kStencilEngineBits;
 	outlines.blend = BlendMode::Premultiplied;
-	m_outlinesPipeline = m_pPipelines->Get({"outlines", outlines, m_postLayout});
+	m_outlinesPipeline = m_pPipelines->Get({reading("outlines"), outlines, m_postLayout});
 	post.colorFormat = kHdrFormat;
 	m_depthOfFieldPipeline = m_pPipelines->Get({"depth_of_field", post, m_postLayout});
 
@@ -1835,7 +1996,7 @@ Renderer::GradeTable Renderer::StageGradeTable(const ColourLut &lut, std::string
 void Renderer::RetireGradeTable(GradeTable table)
 {
 	if (table.image.handle != VK_NULL_HANDLE)
-		m_retiredGrades.push_back({m_frameNumber, std::move(table), {}});
+		m_retired.push_back({m_frameNumber, std::move(table), {}});
 }
 
 
@@ -1856,7 +2017,7 @@ void Renderer::WriteGradeSet(std::uint32_t slot)
 			continue;
 		VkWriteDescriptorSet &write = writes.emplace_back();
 		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-		write.dstSet = m_postSets[kPostOutput + slot];
+		write.dstSet = m_postSets[slot][kPostOutput];
 		write.dstBinding = bindings[index];
 		write.descriptorCount = 1;
 		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -1942,7 +2103,10 @@ void Renderer::EnsureCapacity(
 
 	// The slot's fence has been waited on, so no submission in flight reads this buffer or the
 	// frame set that points at it; the set is rewritten before this frame records against it.
+	// The deformed vertices alone the frame before may read still, as the last frame's (WriteMotions).
 	const VkDeviceSize size = std::min(GrownCapacity(buffer.size, bytes), std::max(most, bytes));
+	if (m_temporal && &buffer == &frame.deformed)
+		m_retired.push_back({m_frameNumber, {}, std::move(buffer)});
 	buffer = {};
 	buffer = m_pDeviceContext->CreateBuffer(
 	    size, usage, use,
@@ -1961,6 +2125,8 @@ void Renderer::WriteFrame(
 	constants.projection = ReversedInfinitePerspective(
 	    camera.verticalFov, static_cast<float>(extent.width) / static_cast<float>(extent.height),
 	    camera.nearPlane);
+	if (m_temporal)
+		PlanHistory(constants, sceneRegistry, camera, seconds);
 	const float pixelAngle =
 	    2.0f * std::tan(camera.verticalFov * 0.5f) / static_cast<float>(std::max(extent.height, 1u));
 	constants.environment = glm::vec4(m_pEnvironment->GetMaxSpecularLevel(), pixelAngle, 0.0f, 0.0f);
@@ -2079,6 +2245,75 @@ void Renderer::WriteFrame(
 	    m_frameRayReflections ? 1u + static_cast<std::uint32_t>(m_mirroredLights.size()) : 0u};
 	m_frameStats.outlines = static_cast<std::uint32_t>(m_outlineScratch.size());
 	m_pDeviceContext->WriteBuffer(frame.constants, &constants, sizeof(constants));
+}
+
+
+void Renderer::PlanHistory(
+    FrameUBO &constants, const entt::registry &sceneRegistry, const CameraView &camera, double seconds)
+{
+	m_frameView = {camera, Scene::ActiveCamera(sceneRegistry), constants.projection};
+	const bool held = seconds <= 0.0;
+	const bool wasHeld = std::exchange(m_lastHeld, held);
+	m_frameHistory = m_lastView && !held && !wasHeld && m_lastView->entity == m_frameView.entity &&
+	                 !CameraJumped(m_lastView->camera, camera);
+	m_jitterIndex = m_frameHistory ? m_jitterIndex + 1 : 0;
+
+	// The rays' debug view is drawn over the frame, with nothing to smooth it.
+	m_jitter = m_debugView == DebugView::Rays ? glm::vec2{0.0f} : TemporalJitter(m_jitterIndex);
+	const VkExtent2D extent = m_targets.extent;
+	constants.projection = Jittered(
+	    constants.projection, m_jitter,
+	    {static_cast<float>(extent.width), static_cast<float>(extent.height)});
+}
+
+
+void Renderer::WriteMotions(FrameData &frame, const std::vector<SceneDrawCommand> &draws)
+{
+	// The view's opaque instances are the first of the frame's (WriteInstances).
+	const std::size_t count = std::min(m_listInstances[0].size(), m_instanceDraws.size());
+	m_motionScratch.resize(std::max<std::size_t>(count, 1));
+	m_workers.ParallelFor(
+	    count, kDrawsAChunk,
+	    [&](std::size_t begin, std::size_t end)
+	    {
+		    for (std::size_t instance = begin; instance < end; ++instance)
+		    {
+			    const std::uint32_t drawIndex = m_instanceDraws[instance] & ~kOutgoingLevel;
+			    const EntityLod &last = m_previousLods[drawIndex];
+			    GpuInstanceMotion &motion = m_motionScratch[instance];
+			    motion = {.lastModel = draws[drawIndex].renderTransform};
+			    if (!m_frameHistory || last.level == kNoLevel)
+				    continue;
+			    motion.lastModel = m_lastTransforms[last.place];
+			    if (last.drawnModel == draws[drawIndex].model->m_serial)
+			    {
+				    motion.firstVertex = m_lastDeforms[last.place].firstVertex;
+				    motion.vertices = m_lastDeforms[last.place].vertices;
+			    }
+			    const MaterialBinding *pMaterial = m_drawMaterials[drawIndex];
+			    motion.frames = pMaterial != nullptr && pMaterial->screen != kNoTexture &&
+			                            m_pScreens->Draws(pMaterial->screen)
+			                        ? kRedrawnHistory
+			                        : kWholeHistory;
+		    }
+	    });
+
+	GpuMotions header;
+	if (m_frameHistory)
+		header.lastViewProjection = m_lastView->projection * RenderViewMatrix(m_lastView->camera);
+	header.jitter = {m_jitter, m_frameHistory ? kWholeHistory : 0.0f, 0.0f};
+	const VkDeviceSize bytes = m_motionScratch.size() * sizeof(GpuInstanceMotion);
+	EnsureCapacity(
+	    frame, frame.motions, sizeof(header) + bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "motions");
+	m_pDeviceContext->WriteBuffer(frame.motions, &header, sizeof(header));
+	m_pDeviceContext->WriteBuffer(frame.motions, m_motionScratch.data(), bytes, sizeof(header));
+	if (frame.lastDeformed != m_frames[(m_currentFrame + 1) % kFramesInFlight].deformed.handle)
+		WriteFrameSet(frame);
+
+	m_lastView = m_frameView;
+	m_lastDeforms = m_deformRanges;
+	m_lastTransforms.resize(draws.size());
+	std::ranges::transform(draws, m_lastTransforms.begin(), &SceneDrawCommand::renderTransform);
 }
 
 
@@ -2347,6 +2582,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			                                    : draws[drawIndex].model->m_serial;
 			    m_entityLods[drawIndex].key = key;
 			    m_entityLods[drawIndex].model = model;
+			    m_entityLods[drawIndex].place = static_cast<std::uint32_t>(drawIndex);
 			    if (drawIndex < m_lastEntityLods.size() && m_lastEntityLods[drawIndex].key == key &&
 			        m_lastEntityLods[drawIndex].model == model)
 				    previous[drawIndex] = m_lastEntityLods[drawIndex];
@@ -3541,8 +3777,8 @@ bool Renderer::Render(
 	// The slot's last frame is done, and with it everything retired long enough ago to free: frames up
 	// to this one less kFramesInFlight.
 	std::erase_if(
-	    m_retiredGrades,
-	    [&](const RetiredGrade &retired) { return retired.frame + kFramesInFlight <= m_frameNumber; });
+	    m_retired,
+	    [&](const Retired &retired) { return retired.frame + kFramesInFlight <= m_frameNumber; });
 	m_pMaterials->BeginFrame(m_frameNumber, m_materialParameters);
 	m_pModels->BeginFrame(m_frameNumber, m_currentFrame);
 	if (m_pRays)
@@ -3638,6 +3874,7 @@ bool Renderer::Render(
 		m_particlePool.Clear();
 		m_entityLods.clear();
 		m_groupLevels.clear();
+		m_lastView.reset();
 	}
 	const double seconds =
 	    m_lastPresentationTime ? std::max(presentationTime - *m_lastPresentationTime, 0.0) : 0.0;
@@ -3682,6 +3919,8 @@ bool Renderer::Render(
 	}
 	if (!screens.empty())
 		PrepareScreens();
+	if (m_temporal)
+		WriteMotions(frame, draws);
 	m_testedLineVertices = WriteLines(frame, debugDraw, camera.position);
 	if (m_checkClusters && frame.gridReadback.handle == VK_NULL_HANDLE)
 	{
@@ -3812,14 +4051,14 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 	for (StagedGrade &staged : m_stagedGrades)
 	{
 		RecordGradeCopy(commandBuffer, staged.staging, staged.image, staged.size);
-		m_retiredGrades.push_back({m_frameNumber, {}, std::move(staged.staging)});
+		m_retired.push_back({m_frameNumber, {}, std::move(staged.staging)});
 	}
 	m_stagedGrades.clear();
 
 	// This frame's images, in the pass list's resource order.
 	std::vector<BoundResource> bound(m_passes.ResourceCount());
 	bound[m_shadowMapResource.index] = {m_shadowMap.handle, VK_IMAGE_ASPECT_DEPTH_BIT};
-	bound[m_hdrMsaaResource.index] = {m_targets.hdrMsaa.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_sceneColourResource.index] = {m_targets.sceneColour.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_depthResource.index] = {m_targets.depth.handle, VK_IMAGE_ASPECT_DEPTH_BIT};
 	bound[m_stencilResource.index] = {m_targets.depth.handle, VK_IMAGE_ASPECT_STENCIL_BIT};
 	bound[m_normalsResource.index] = {m_targets.normals.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
@@ -3837,7 +4076,12 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 		    m_targets.flood[index].image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_depthOfFieldResource.index] = {
 	    m_targets.depthOfField.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
-	bound[m_hdrResource.index] = {m_targets.hdr.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	bound[m_hdrResource.index] = {Hdr(m_currentFrame).image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+	if (m_temporal)
+	{
+		bound[m_motionResource.index] = {m_targets.motion.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
+		bound[m_lastDepthsResource.index] = {VK_NULL_HANDLE, 0, m_targets.lastDepths.handle};
+	}
 	bound[m_opaqueCopyResource.index] = {m_targets.opaqueCopy.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_swapchainResource.index] = {m_pSwapchain->GetImage(imageIndex), VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_uiStencilResource.index] = {m_targets.uiStencil.handle, VK_IMAGE_ASPECT_STENCIL_BIT};
@@ -3856,6 +4100,13 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 		RecordImageBarrier(
 		    commandBuffer, m_targets.opaqueCopy.handle,
 		    {VK_IMAGE_ASPECT_COLOR_BIT, 0, m_targets.opaqueCopyLevels, 0, 1}, VK_IMAGE_LAYOUT_UNDEFINED,
+		    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
+		    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+
+	if (std::exchange(m_historyFresh, false))
+		RecordImageBarrier(
+		    commandBuffer, Hdr((m_currentFrame + 1) % kFramesInFlight).image.handle,
+		    {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}, VK_IMAGE_LAYOUT_UNDEFINED,
 		    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
 		    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
@@ -3893,7 +4144,8 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 		{
 			if (m_frameRays && m_debugView == DebugView::Rays)
 				m_pRays->RecordView(
-				    m_currentFrame, commandBuffer, frame.frameSet, m_targets.hdrView, m_targets.extent);
+				    m_currentFrame, commandBuffer, frame.frameSet, Hdr(m_currentFrame).view,
+				    m_targets.extent);
 		}
 		else if (planned.pass == m_shadowPass)
 			RecordShadows(frame, commandBuffer);
@@ -3922,6 +4174,14 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 			RecordAmbientOcclusion(frame, commandBuffer, true);
 		else if (planned.pass == m_opaquePass)
 			RecordOpaque(frame, commandBuffer);
+		else if (planned.pass == m_depthCopyPass)
+			RecordDepthCopy(commandBuffer);
+		else if (planned.pass == m_temporalClearPass)
+			vkCmdFillBuffer(commandBuffer, m_targets.lastDepths.handle, 0, VK_WHOLE_SIZE, 0);
+		else if (planned.pass == m_temporalDepthsPass)
+			RecordTemporalDepths(frame, commandBuffer);
+		else if (planned.pass == m_temporalPass)
+			RecordTemporalResolve(frame, commandBuffer);
 		else if (planned.pass == m_opaqueCopyPass && m_frameRefraction)
 			RecordOpaqueCopy(commandBuffer);
 		else if (
@@ -4144,7 +4404,7 @@ void Renderer::RecordDepthPrepass(
 
 	// The normals and IDs are kept for the passes that read them at sample zero; where no surface is,
 	// the ID is 0, which names nothing.
-	std::array<VkRenderingAttachmentInfo, 2> colors{};
+	std::array<VkRenderingAttachmentInfo, 3> colors{};
 	for (VkRenderingAttachmentInfo &color : colors)
 	{
 		color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
@@ -4156,6 +4416,8 @@ void Renderer::RecordDepthPrepass(
 	colors[0].imageView = m_targets.normals.view;
 	colors[1].imageView = m_targets.objectIds.view;
 	colors[1].clearValue.color = {{0.0f, 0.0f, 0.0f, 0.0f}};
+	colors[2].imageView = m_targets.motion.view;
+	colors[2].clearValue.color = {{0.0f, 0.0f, 0.0f, 0.0f}};
 
 	VkRenderingAttachmentInfo depth{};
 	depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
@@ -4171,7 +4433,7 @@ void Renderer::RecordDepthPrepass(
 	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
 	rendering.renderArea = {{0, 0}, m_targets.extent};
 	rendering.layerCount = 1;
-	rendering.colorAttachmentCount = static_cast<uint32_t>(colors.size());
+	rendering.colorAttachmentCount = m_temporal ? 3 : 2;
 	rendering.pColorAttachments = colors.data();
 	rendering.pDepthAttachment = &depth;
 
@@ -4241,6 +4503,54 @@ void Renderer::RecordDepthPyramid(const FrameData &frame, VkCommandBuffer comman
 		    commandBuffer, Math::DivideUp(size.y, kPyramidGroupSize),
 		    Math::DivideUp(size.z, kPyramidGroupSize), 1);
 	}
+}
+
+
+void Renderer::ResolveColour(VkRenderingAttachmentInfo &color) const
+{
+	if (m_temporal)
+		return;
+	color.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+	color.resolveImageView = Hdr(m_currentFrame).view;
+	color.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+}
+
+
+void Renderer::RecordDepthCopy(VkCommandBuffer commandBuffer) const
+{
+	VkImageCopy whole{};
+	whole.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT, 0, 0, 1};
+	whole.dstSubresource = whole.srcSubresource;
+	whole.extent = {m_targets.extent.width, m_targets.extent.height, 1};
+	vkCmdCopyImage(
+	    commandBuffer, m_targets.depth.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+	    m_targets.resolved.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &whole);
+}
+
+
+void Renderer::RecordTemporalDepths(const FrameData &frame, VkCommandBuffer commandBuffer) const
+{
+	if (!m_frameHistory)
+		return;
+	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_temporalDepthsPipeline);
+	vkCmdBindDescriptorSets(
+	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_clusterLayout, 0, 1, &frame.frameSet, 0,
+	    nullptr);
+	vkCmdDispatch(
+	    commandBuffer, Math::DivideUp(m_targets.extent.width, kTemporalDepthsGroup),
+	    Math::DivideUp(m_targets.extent.height, kTemporalDepthsGroup), 1);
+}
+
+
+void Renderer::RecordTemporalResolve(const FrameData &frame, VkCommandBuffer commandBuffer) const
+{
+	FullscreenPass pass;
+	pass.target = Hdr(m_currentFrame).view;
+	pass.extent = m_targets.extent;
+	pass.pipeline = m_temporalPipeline;
+	pass.set = kPostTemporal;
+	pass.first = {std::max(m_exposure, kLeastTemporalExposure), 0.0f, 0.0f, 0.0f};
+	RecordFullscreen(frame, commandBuffer, pass);
 }
 
 
@@ -4451,11 +4761,9 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 {
 	VkRenderingAttachmentInfo color{};
 	color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-	color.imageView = m_targets.hdrMsaaView;
+	color.imageView = m_targets.sceneColourView;
 	color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-	color.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
-	color.resolveImageView = m_targets.hdrView;
-	color.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	ResolveColour(color);
 	color.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
 	color.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
 	color.clearValue.color = {{0.0f, 0.0f, 0.0f, 1.0f}};
@@ -4468,15 +4776,19 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 	depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
 	depth.imageView = m_targets.depthView;
 	depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-	depth.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
-	depth.resolveImageView = m_targets.resolvedView;
-	depth.resolveImageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+	if (!m_temporal)
+	{
+		depth.resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
+		depth.resolveImageView = m_targets.resolvedView;
+		depth.resolveImageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+	}
 	depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
 	depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
 
 	// A frame with a refractive draw or a soft emitter draws its transparent draws in a pass of their
-	// own, which loads what this one stores (CreatePassList).
-	if (m_frameRefraction || m_frameSoft)
+	// own, which loads what this one stores (CreatePassList); and temporal anti-aliasing, whose targets
+	// are not resolved here, reads them as they are.
+	if (m_frameRefraction || m_frameSoft || m_temporal)
 	{
 		color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 		depth.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
@@ -4588,8 +4900,8 @@ void Renderer::RecordOpaqueCopy(VkCommandBuffer commandBuffer) const
 	whole.dstSubresource = whole.srcSubresource;
 	whole.extent = {m_targets.extent.width, m_targets.extent.height, 1};
 	vkCmdCopyImage(
-	    commandBuffer, m_targets.hdr.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy,
-	    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &whole);
+	    commandBuffer, m_temporal ? m_targets.sceneColour.handle : Hdr(m_currentFrame).image.handle,
+	    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &whole);
 
 	// Each level is filtered from the one above, which is read once it is written; then the levels
 	// read go back to the layout the pass list has the image in after a transfer write.
@@ -4632,19 +4944,17 @@ void Renderer::RecordTransparentPass(const FrameData &frame, VkCommandBuffer com
 	// again as it ends; the depth and stencil the opaque pass resolved stand.
 	VkRenderingAttachmentInfo color{};
 	color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-	color.imageView = m_targets.hdrMsaaView;
+	color.imageView = m_targets.sceneColourView;
 	color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-	color.resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
-	color.resolveImageView = m_targets.hdrView;
-	color.resolveImageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	ResolveColour(color);
 	color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-	color.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+	color.storeOp = m_temporal ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
 	VkRenderingAttachmentInfo depth{};
 	depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
 	depth.imageView = m_targets.depthView;
 	depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
 	depth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-	depth.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+	depth.storeOp = m_temporal ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE;
 	VkRenderingAttachmentInfo stencil = depth;
 	stencil.imageLayout = VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL;
 
@@ -4792,7 +5102,7 @@ void Renderer::RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffe
 		vkCmdBeginRendering(commandBuffer, &rendering);
 	SetViewport(commandBuffer);
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_outputPipeline);
-	const std::array<VkDescriptorSet, 2> sets{frame.frameSet, m_postSets[kPostOutput + m_currentFrame]};
+	const std::array<VkDescriptorSet, 2> sets{frame.frameSet, m_postSets[m_currentFrame][kPostOutput]};
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_postLayout, 0,
 	    static_cast<uint32_t>(sets.size()), sets.data(), 0, nullptr);
@@ -4855,7 +5165,7 @@ void Renderer::RecordFullscreen(
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pass.pipeline);
 	const VkPipelineLayout layout = pass.rays ? m_rayPostLayout : m_postLayout;
 	const std::array<VkDescriptorSet, 3> sets{
-	    frame.frameSet, m_postSets[pass.set],
+	    frame.frameSet, m_postSets[m_currentFrame][pass.set],
 	    pass.rays ? m_pRays->Set(m_currentFrame) : VK_NULL_HANDLE};
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, pass.rays ? 3 : 2, sets.data(), 0,
@@ -4881,7 +5191,7 @@ void Renderer::RecordAmbientOcclusion(
 	pass.pipeline = blur ? m_ssaoBlurPipeline : pass.rays ? m_raySsaoPipeline : m_ssaoPipeline;
 	pass.set = blur ? kPostSsaoBlur : kPostSsao;
 	pass.first = {kAoRadius, kAoIntensity, kAoDistance, 0.0f};
-	pass.second = {FirstSample(m_pDeviceContext->Targets().samples), 0.0f, 0.0f};
+	pass.second = {FirstSample(m_pDeviceContext->Targets().samples) - m_jitter, 0.0f, 0.0f};
 	RecordFullscreen(frame, commandBuffer, pass);
 }
 
@@ -4955,7 +5265,7 @@ void Renderer::RecordOutlines(const FrameData &frame, VkCommandBuffer commandBuf
 	if (m_outlineScratch.empty())
 		return;
 	FullscreenPass pass;
-	pass.target = m_targets.hdrView;
+	pass.target = m_temporal ? m_targets.sceneColourView : Hdr(m_currentFrame).view;
 	pass.extent = m_targets.extent;
 	pass.pipeline = m_outlinesPipeline;
 	pass.set = kPostOutlines;

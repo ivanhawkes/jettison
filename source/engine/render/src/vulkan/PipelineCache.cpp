@@ -275,14 +275,17 @@ Owned<VkPipeline> PipelineCache::Create(const PipelineKey &key)
 	if (!state.colorWrite)
 		blendAttachment.colorWriteMask = 0;
 
-	// The second target, when there is one, takes what is written whole.
-	VkPipelineColorBlendAttachmentState secondAttachment{};
-	secondAttachment.colorWriteMask = blendAttachment.colorWriteMask;
-	const std::array<VkPipelineColorBlendAttachmentState, 2> blendAttachments{
-	    blendAttachment, secondAttachment};
-	const std::array<VkFormat, 2> colorFormats{state.colorFormat, state.secondColorFormat};
-	const uint32_t colorCount =
-	    depthOnly ? 0u : (state.secondColorFormat != VK_FORMAT_UNDEFINED ? 2u : 1u);
+	// The targets after the first, when there are any, take what is written whole.
+	VkPipelineColorBlendAttachmentState wholeAttachment{};
+	wholeAttachment.colorWriteMask = blendAttachment.colorWriteMask;
+	const std::array<VkPipelineColorBlendAttachmentState, 3> blendAttachments{
+	    blendAttachment, wholeAttachment, wholeAttachment};
+	const std::array<VkFormat, 3> colorFormats{
+	    state.colorFormat, state.secondColorFormat, state.thirdColorFormat};
+	const uint32_t colorCount = depthOnly                                        ? 0u
+	                            : state.thirdColorFormat != VK_FORMAT_UNDEFINED  ? 3u
+	                            : state.secondColorFormat != VK_FORMAT_UNDEFINED ? 2u
+	                                                                             : 1u;
 	VkPipelineColorBlendStateCreateInfo blending{};
 	blending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
 	blending.attachmentCount = colorCount;

@@ -1,0 +1,51 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Where this frame's surfaces were last frame (docs/rendering-effects.md, "Temporal anti-aliasing"): each
+// pixel's depth, taken back by its motion to the pixels it covered then, the nearest kept. A surface
+// farther than what is there was behind it, so the history there is not its own. Of this frame's depths
+// moved back rather than the last frame's kept, because the two frames sample a pixel at different places: a
+// thin thing the one drew and the other missed is not a thing that moved.
+
+#include "frame.glsl"
+#include "motion.glsl"
+#include "temporal.glsl"
+
+const uint kDepthsGroup = 8u;
+layout(local_size_x = kDepthsGroup, local_size_y = kDepthsGroup) in;
+
+layout(set = 0, binding = 23) uniform sampler2D sceneDepth;
+layout(set = 0, binding = 27) uniform sampler2D sceneMotion;
+layout(std430, set = 0, binding = 26) buffer LastDepths
+{
+	uint lastDepths[];
+};
+
+// The least share of a texel a moved pixel has to cover to be counted there.
+const float kLeastCover = 0.05;
+
+void main()
+{
+	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+	ivec2 size = ivec2(frame.clusterTile.zw);
+	if (any(greaterThanEqual(pixel, size)))
+		return;
+	float depth = texelFetch(sceneDepth, pixel, 0).r;
+	vec4 motion = texelFetch(sceneMotion, pixel, 0);
+	if (depth <= 0.0 || motion.w <= 0.0)
+		return;
+	// A depth is positive, so the order of its bits is its own.
+	uint lastDepth = floatBitsToUint(LastDepth(depth, motion.z));
+	vec2 at = vec2(pixel) - motion.xy;
+	ivec2 first = ivec2(floor(at));
+	vec2 past = at - vec2(first);
+	for (int y = 0; y < 2; ++y)
+		for (int x = 0; x < 2; ++x)
+		{
+			ivec2 texel = first + ivec2(x, y);
+			float cover = (x == 0 ? 1.0 - past.x : past.x) * (y == 0 ? 1.0 - past.y : past.y);
+			if (cover >= kLeastCover && all(greaterThanEqual(texel, ivec2(0))) &&
+			    all(lessThan(texel, size)))
+				atomicMax(lastDepths[texel.y * size.x + texel.x], lastDepth);
+		}
+}

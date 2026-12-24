@@ -337,3 +337,10 @@ interior-polished-ball-rays --scene $CONTENT/scene/interior-polished.yaml --run 
 # each sole tilted to it.
 ground-steps --ground --run sequence|steps --after-frames 100
 ground-ramp --ground --run sequence|steps --after-frames 235
+
+# Temporal anti-aliasing (docs/rendering-effects.md, "Temporal anti-aliasing"), its history whole: the
+# station kit, whose struts are thinner than a pixel; the screens' bench, its small text; and the post
+# bench, its outlines smoothed with the frame.
+kit-temporal --scene $CONTENT/scene/kit.yaml --antialiasing temporal --after-frames 48
+screens-temporal --scene $CONTENT/scene/screens.yaml --run orbit|0|0|4.6|bench --run display|text|face|ui/screen-text.rml|780|360 --run display|shaded|face|ui/screen-gauges.rml|1020|360 --run display|steep|face|ui/screen-gauges.rml|1020|360 --run display|glazed|face|ui/screen-gauges.rml|1020|360 --run display|dim|face|ui/screen-gauges.rml|1020|360|0.25 --antialiasing temporal --after-frames 48
+post-temporal --scene $CONTENT/scene/post.yaml --after-frames 120 --ambient-occlusion --antialiasing temporal

@@ -16,6 +16,8 @@
 layout(set = 0, binding = 0) uniform FrameConstants
 {
 	mat4 view;
+	// Under temporal anti-aliasing it draws the frame a part of a pixel off (motion.glsl's jitter), by its
+	// third column's x and y, which are 0 otherwise.
 	mat4 projection;
 	// The system's directional light: xyz towards it, w 1 when there is one.
 	vec4 sunDirection;
@@ -100,7 +102,8 @@ layout(std430, set = 0, binding = 12) readonly buffer BodyList
 // the grid is, and 20 the same maps read as depths. Binding 11 is the frame's instances, which mesh_vertex.glsl declares. Binding 15 is the
 // frame's outlines, which the outline passes declare, and 16 the ambient access the ambient occlusion
 // passes leave, which lighting.glsl declares. Binding 23 is the prepass's multisampled depth, which
-// depth_pyramid.comp reads.
+// depth_pyramid.comp reads. Bindings 24 to 27 are temporal anti-aliasing's, there where it is on alone
+// (motion.glsl), the last the frame's motion, which temporal_depths.comp reads.
 
 const uint kDeformedVertexFloats = 10u;
 
@@ -110,6 +113,7 @@ const uint kDeformedVertexFloats = 10u;
 vec3 ViewDirection(vec2 uv)
 {
 	vec2 ndc = uv * 2.0 - 1.0;
+	ndc += vec2(frame.projection[2][0], frame.projection[2][1]);
 	vec3 viewRay = vec3(ndc.x / frame.projection[0][0], ndc.y / frame.projection[1][1], -1.0);
 	return normalize(transpose(mat3(frame.view)) * viewRay);
 }

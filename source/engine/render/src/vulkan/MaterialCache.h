@@ -555,6 +555,10 @@ class MaterialCache
 	RenderState m_transparentState;
 	RenderState m_refractiveState;
 	RenderState m_prepassState;
+
+	// Whether the prepass draws motion, its programs built with it, and nothing covers a share of a
+	// pixel: temporal anti-aliasing.
+	bool m_temporal{false};
 	RenderState m_shadowState;
 	Owned<VkSampler> m_sampler;
 

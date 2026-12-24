@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <format>
 #include <set>
@@ -49,10 +50,14 @@ constexpr std::array kTextureBudgets{1024.0, 2048.0, 4096.0, 8192.0};
 constexpr std::array<std::pair<std::string_view, Render::Vsync>, 3> kVsyncNames{
     {{"on", Render::Vsync::On}, {"mailbox", Render::Vsync::Mailbox}, {"off", Render::Vsync::Off}}};
 
+constexpr std::array<std::pair<std::string_view, Render::Antialiasing>, 2> kAntialiasingNames{
+    {{"msaa", Render::Antialiasing::Msaa}, {"temporal", Render::Antialiasing::Temporal}}};
+
 enum class Kind : std::uint8_t
 {
 	Switch,
 	Vsync,
+	Antialiasing,
 	Number
 };
 
@@ -84,6 +89,7 @@ constexpr std::array kRules{
         .text = "display.value.frames",
         .least = kLeastFrameLimit,
         .most = kMostFrameLimit},
+    Rule{.key = kAntialiasingKey, .name = "display.setting.antialiasing", .kind = Kind::Antialiasing},
     Rule{
         .key = kRayTracingKey,
         .name = "display.setting.ray_tracing",
@@ -134,19 +140,21 @@ std::string SwitchText(bool value)
 }
 
 
-std::string VsyncText(Render::Vsync vsync)
+// The name of a value, and the value of a name or nothing, of a table of the two.
+template <typename Value, std::size_t Count>
+std::string NameOf(const std::array<std::pair<std::string_view, Value>, Count> &names, Value value)
 {
 	return std::string{
-	    std::ranges::find(kVsyncNames, vsync, &std::pair<std::string_view, Render::Vsync>::second)
-	        ->first};
+	    std::ranges::find(names, value, &std::pair<std::string_view, Value>::second)->first};
 }
 
 
-std::optional<Render::Vsync> VsyncNamed(std::string_view name)
+template <typename Value, std::size_t Count>
+std::optional<Value> Named(
+    const std::array<std::pair<std::string_view, Value>, Count> &names, std::string_view name)
 {
-	const auto found =
-	    std::ranges::find(kVsyncNames, name, &std::pair<std::string_view, Render::Vsync>::first);
-	return found != kVsyncNames.end() ? std::optional{found->second} : std::nullopt;
+	const auto found = std::ranges::find(names, name, &std::pair<std::string_view, Value>::first);
+	return found != names.end() ? std::optional{found->second} : std::nullopt;
 }
 
 
@@ -161,7 +169,10 @@ std::optional<std::string> Read(const Rule &rule, std::string_view text)
 			const std::optional<bool> on = Core::ParseSwitch(text);
 			return on ? std::optional{SwitchText(*on)} : std::nullopt;
 		}
-		case Kind::Vsync: return VsyncNamed(text) ? std::optional{std::string{text}} : std::nullopt;
+		case Kind::Vsync:
+			return Named(kVsyncNames, text) ? std::optional{std::string{text}} : std::nullopt;
+		case Kind::Antialiasing:
+			return Named(kAntialiasingNames, text) ? std::optional{std::string{text}} : std::nullopt;
 		case Kind::Number:
 		{
 			const std::optional<double> number = Core::ParseNumber<double>(text);
@@ -257,6 +268,8 @@ std::optional<std::string> DisplayControl::Held(std::string_view key) const
 	{ return flagged ? std::optional{SwitchText(*flagged)} : std::nullopt; };
 	const auto budget = [](double mebibytes)
 	{ return mebibytes > 0.0 ? std::optional{NumberText(mebibytes)} : std::nullopt; };
+	if (key == kAntialiasingKey && !m_arguments.antialiasing.empty())
+		return m_arguments.antialiasing;
 	if (key == kMeshletsKey)
 		return off(m_arguments.noMeshlets);
 	if (key == kRayTracingKey)
@@ -323,7 +336,10 @@ void DisplayControl::Fill(Render::RendererOptions &options) const
 	options.textureBudget = AskedBytes(kTextureBudgetKey);
 	options.fullscreen = AskedSwitch(kFullscreenKey).value_or(false);
 	if (const std::optional<std::string> vsync = Asked(kVsyncKey))
-		options.vsync = VsyncNamed(*vsync);
+		options.vsync = Named(kVsyncNames, *vsync);
+	if (const std::optional<std::string> antialiasing = Asked(kAntialiasingKey))
+		options.antialiasing =
+		    Named(kAntialiasingNames, *antialiasing).value_or(Render::Antialiasing::Msaa);
 }
 
 
@@ -388,7 +404,7 @@ std::vector<DisplaySetting> DisplayControl::Settings(const Render::IRenderer &re
 		}
 		else if (rule.key == kVsyncKey)
 		{
-			setting.current = otherwise = VsyncText(state.vsync);
+			setting.current = otherwise = NameOf(kVsyncNames, state.vsync);
 			for (const auto &[name, vsync] : kVsyncNames)
 			{
 				const bool offered =
@@ -402,6 +418,15 @@ std::vector<DisplaySetting> DisplayControl::Settings(const Render::IRenderer &re
 				                                      : kWhySurface},
 				     {}});
 			}
+		}
+		else if (rule.key == kAntialiasingKey)
+		{
+			setting.current = NameOf(kAntialiasingNames, state.antialiasing);
+			otherwise = NameOf(kAntialiasingNames, Render::Antialiasing::Msaa);
+			setting.restart = true;
+			for (const auto &[name, antialiasing] : kAntialiasingNames)
+				setting.choices.push_back(
+				    {std::string{name}, std::format("display.value.antialiasing_{}", name), {}, {}});
 		}
 		else
 		{
@@ -476,7 +501,7 @@ std::string DisplayControl::Set(
 	else if (rule->path != nullptr)
 		renderer.SetPaths(Paths());
 	else if (key == kVsyncKey)
-		renderer.SetVsync(*VsyncNamed(*read));
+		renderer.SetVsync(*Named(kVsyncNames, *read));
 	else if (key == kTextureBudgetKey)
 		renderer.SetTextureBudget(AskedBytes(key));
 	return *read;

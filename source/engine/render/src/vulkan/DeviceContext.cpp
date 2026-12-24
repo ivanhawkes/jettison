@@ -658,6 +658,8 @@ void DeviceContext::PickPhysicalDevice()
 	m_physicalDevice = devices[*choice.index];
 	m_queueFamilies = FindQueueFamilies(m_physicalDevice);
 	m_targets = targets[*choice.index];
+	if (m_antialiasing == Antialiasing::Temporal)
+		m_targets.samples = VK_SAMPLE_COUNT_1_BIT;
 
 	m_capabilities = ReadCapabilities(m_physicalDevice);
 	m_paths = ChoosePaths(m_capabilities, m_pathSettings);

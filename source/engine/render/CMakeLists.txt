@@ -42,6 +42,7 @@ jettison_add_module(render
 		include/jettison/render/Screen.h
 		include/jettison/render/Screenshot.h
 		include/jettison/render/Shadows.h
+		include/jettison/render/Temporal.h
 		include/jettison/render/Texture.h
 	SOURCES
 		src/Atmosphere.cpp
@@ -68,6 +69,7 @@ jettison_add_module(render
 		src/SceneView.cpp
 		src/Screenshot.cpp
 		src/Shadows.cpp
+		src/Temporal.cpp
 		src/Texture.cpp
 		src/vulkan/AccelerationStructures.cpp
 		src/vulkan/AccelerationStructures.h
@@ -165,6 +167,7 @@ jettison_add_module(render
 		tests/ScreenRendererTests.cpp
 		tests/ScreenshotTests.cpp
 		tests/ShadowTests.cpp
+		tests/TemporalTests.cpp
 		tests/TextureTests.cpp
 		tests/WindowWaitTests.cpp
 	PUBLIC_LIBRARIES

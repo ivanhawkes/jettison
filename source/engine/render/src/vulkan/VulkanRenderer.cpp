@@ -61,6 +61,7 @@ class VulkanRenderer final : public IRenderer
 		m_pDeviceContext = std::make_shared<DeviceContext>(m_pWindow);
 		m_pDeviceContext->SetRequestedDevice(m_options.gpu);
 		m_pDeviceContext->SetPathSettings(m_options.paths);
+		m_pDeviceContext->SetAntialiasing(m_options.antialiasing);
 		m_pDeviceContext->Init();
 		if (m_options.requireDebugMessenger && !m_pDeviceContext->DebugUtilsActive())
 			throw std::runtime_error("Vulkan debug messenger is required for the smoke test");
@@ -305,6 +306,7 @@ class VulkanRenderer final : public IRenderer
 		    .vsyncOffered = m_pSwapchain->OfferedVsync(),
 		    .fullscreen = m_pWindow->IsFullscreen(),
 		    .canFullscreen = !m_pWindow->IsOffscreen() && glfwGetPrimaryMonitor() != nullptr,
+		    .antialiasing = m_pDeviceContext->GetAntialiasing(),
 		    .deviceMemory = m_pDeviceContext->LocalMemory(),
 		    .geometryBudget = m_pRenderer->GeometryBudget(),
 		    .textureBudget = m_pRenderer->TextureBudget()};

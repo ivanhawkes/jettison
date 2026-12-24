@@ -75,6 +75,12 @@ TEST_CASE("each optional render path has a flag that turns it off")
 	CHECK(Parse({"--ray-reflections"})->rayReflections == true);
 	CHECK(Parse({"--no-ray-reflections"})->rayReflections == false);
 
+	// Anti-aliasing is one of two, by name.
+	CHECK(defaults->antialiasing.empty());
+	CHECK(Parse({"--antialiasing", "temporal"})->antialiasing == "temporal");
+	CHECK(Parse({"--antialiasing", "msaa"})->antialiasing == "msaa");
+	CHECK_FALSE(Parse({"--antialiasing", "fxaa"}));
+
 	// The UI stencil's fallback is forced by name; the renderer checks the name.
 	CHECK(defaults->uiStencil.empty());
 	CHECK(Parse({"--ui-stencil", "d24"})->uiStencil == "d24");

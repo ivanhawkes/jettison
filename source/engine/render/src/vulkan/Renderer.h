@@ -45,6 +45,7 @@
 #include <jettison/render/PostProcess.h>
 #include <jettison/render/SceneView.h>
 #include <jettison/render/Shadows.h>
+#include <jettison/render/Temporal.h>
 #include <jettison/render/Texture.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
@@ -436,6 +437,12 @@ class Renderer : private GradeTables
 		// a frame in flight, grown as the instance buffer is, after the slot's fence, so no growth
 		// rewrites a set a frame in flight reads (GpuDeformedVertex).
 		Buffer deformed{};
+
+		// Each of the view's opaque instances as the last frame had it (GpuMotions), under temporal
+		// anti-aliasing; and the other slot's deformed vertices as the set names them, the last
+		// frame's, which that slot's frame grows (WriteMotions).
+		Buffer motions{};
+		VkBuffer lastDeformed{VK_NULL_HANDLE};
 		Buffer lights{};
 		Buffer lines{};
 		Buffer materials{};
@@ -506,7 +513,10 @@ class Renderer : private GradeTables
 		Owned<VkImageView> view;
 	};
 
-	// The post passes, each with its own set of the images it reads (WritePostSets).
+	// The post passes, each with its own set of the images it reads for each frame in flight
+	// (WritePostSets): a grade table replaced is named in a frame's own set while the frame before
+	// still reads the old one from its set, and under temporal anti-aliasing the frames in turn draw
+	// into one image and read the other.
 	enum PostSet : std::uint32_t
 	{
 		kPostSsao,
@@ -518,26 +528,31 @@ class Renderer : private GradeTables
 		kPostFloodFromFirst,
 		kPostFloodFromSecond,
 		kPostOutlines,
+		kPostTemporal,
 		kPostDepthOfField,
-		// The output pass's, one for each frame in flight: a grade table replaced is named in a frame's
-		// own set while the frame before still reads the old one from its set.
 		kPostOutput,
-		kPostSetCount = kPostOutput + kFramesInFlight
+		kPostSetCount
 	};
 
 	struct Targets
 	{
 		VkExtent2D extent{0, 0};
-		Image hdrMsaa{};
-		Owned<VkImageView> hdrMsaaView;
+
+		// What the scene is drawn into: multisampled, and resolved into hdr; or of one sample a pixel
+		// under temporal anti-aliasing, whose resolve reads it.
+		Image sceneColour{};
+		Owned<VkImageView> sceneColourView;
 
 		// Multisampled depth and stencil: a view of both aspects to render with, and of the depth
 		// alone for ambient occlusion to read.
 		Image depth{};
 		Owned<VkImageView> depthView;
 		Owned<VkImageView> depthSampleView;
-		Image hdr{};
-		Owned<VkImageView> hdrView;
+
+		// The frame's antialiased colour, which the post chain reads: the first alone; or one for each
+		// frame in flight under temporal anti-aliasing, whose resolve writes one and reads the other,
+		// the last frame's (Renderer::Hdr).
+		std::array<Target, kFramesInFlight> hdr{};
 
 		// The resolved opaque surfaces with their mips, which the refractive draws read: made the first
 		// time a frame has one (EnsureOpaqueCopy), so a scene that never refracts does not hold it, and
@@ -549,6 +564,11 @@ class Renderer : private GradeTables
 		// The depth prepass's normals and object IDs, multisampled.
 		Target normals;
 		Target objectIds;
+
+		// Under temporal anti-aliasing: the prepass's motion, and where the frame's surfaces were last
+		// frame, a reversed depth a pixel (temporal_depths.comp).
+		Target motion;
+		Buffer lastDepths{};
 
 		// The depth and stencil resolved to sample zero as the opaque pass ends, for the post passes
 		// to test against, and a view of the stencil alone for them to read.
@@ -581,6 +601,24 @@ class Renderer : private GradeTables
 	std::uint32_t DrawPushBytes() const;
 
 	void CreatePassList();
+
+	// The image the frame of a slot leaves its antialiased colour in.
+	const Target &Hdr(std::uint32_t slot) const
+	{
+		return m_targets.hdr.at(m_temporal ? slot : 0);
+	}
+
+	// Temporal anti-aliasing's share of the frame's constants: whether the frame has a history, and how
+	// far off its pixels' middles it is drawn, which goes into the projection. seconds is how far the
+	// presentation clock moved: a fixed-step run holds it while anything loads, however many frames
+	// that takes, and what those leave is no history, so the frames after are the same in every run.
+	void PlanHistory(
+	    FrameUBO &constants, const entt::registry &sceneRegistry, const CameraView &camera,
+	    double seconds);
+
+	// The view's opaque instances as the last frame had them, into the slot's motion buffer, once the
+	// frame's instances and screens are planned; and this frame's draws kept for the next.
+	void WriteMotions(FrameData &frame, const std::vector<SceneDrawCommand> &draws);
 
 	// Made for the swapchain's size, after what was there is freed.
 	void CreateTargets();
@@ -738,6 +776,17 @@ class Renderer : private GradeTables
 	    const FrameData &frame, VkCommandBuffer commandBuffer, MeshletOcclusion occlusion) const;
 
 	void RecordDepthPyramid(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+
+	// The scene's colour resolved into the frame's as its rendering ends, where it has the samples to.
+	void ResolveColour(VkRenderingAttachmentInfo &color) const;
+
+	// Under temporal anti-aliasing, whose targets have nothing to resolve: the scene's depth and
+	// stencil copied where the passes after the opaque one read them.
+	void RecordDepthCopy(VkCommandBuffer commandBuffer) const;
+
+	void RecordTemporalDepths(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+
+	void RecordTemporalResolve(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
 	// The batches' depth: the shadow cascades and the depth prepass, an indexed batch with the indexed
 	// pipeline and a meshlet batch with the meshlet one, but a primitive whose material has its own
@@ -914,16 +963,17 @@ class Renderer : private GradeTables
 
 	std::vector<StagedGrade> m_stagedGrades;
 
-	// A table replaced, or a staging buffer copied from, on the frame it was let go: a frame in flight
-	// may still read it, so it is freed once that frame is done.
-	struct RetiredGrade
+	// A table replaced, a staging buffer copied from, or deformed vertices outgrown that the next frame
+	// reads as the last's, on the frame it was let go: a frame in flight may still read it, so it is
+	// freed once that frame is done.
+	struct Retired
 	{
 		std::uint64_t frame{0};
 		GradeTable table;
-		Buffer staging;
+		Buffer buffer;
 	};
 
-	std::vector<RetiredGrade> m_retiredGrades;
+	std::vector<Retired> m_retired;
 
 	// A slot's output set names tables replaced since its frame last ran.
 	std::array<bool, kFramesInFlight> m_gradeSetStale{};
@@ -989,7 +1039,7 @@ class Renderer : private GradeTables
 
 	// The frame sets and the post sets are freed with it.
 	Owned<VkDescriptorPool> m_descriptorPool;
-	std::array<VkDescriptorSet, kPostSetCount> m_postSets{};
+	std::array<std::array<VkDescriptorSet, kPostSetCount>, kFramesInFlight> m_postSets{};
 
 	// Texel for texel, and filtered (the bloom chain).
 	Owned<VkSampler> m_outputSampler;
@@ -1008,6 +1058,8 @@ class Renderer : private GradeTables
 	PipelineRef m_outlineSeedPipeline;
 	PipelineRef m_outlineFloodPipeline;
 	PipelineRef m_outlinesPipeline;
+	PipelineRef m_temporalPipeline;
+	PipelineRef m_temporalDepthsPipeline;
 	PipelineRef m_depthOfFieldPipeline;
 	PipelineRef m_skyPipeline;
 
@@ -1108,6 +1160,9 @@ class Renderer : private GradeTables
 		// serial, which a level group's draw changes as its level does.
 		LevelChange change{};
 		std::uint64_t drawnModel{};
+
+		// Its place in the frame's draws.
+		std::uint32_t place{};
 	};
 	std::vector<EntityLod> m_entityLods;
 	std::vector<EntityLod> m_lastEntityLods;
@@ -1126,6 +1181,32 @@ class Renderer : private GradeTables
 	// rather than the caller first write them.
 	std::vector<EntityLod> m_previousLods;
 	std::vector<std::uint8_t> m_lodsMoved;
+
+	// Temporal anti-aliasing, fixed as the renderer starts: whether it is on; what the last frame was
+	// seen by, its scene's camera and the projection without its jitter, none where there is nothing to
+	// follow on from (a new scene, new targets); each of its draws' transforms and deformed vertices,
+	// by EntityLod::place; whether this frame has a history, and the last one's clock was held; the
+	// frame's place in the jitter's sequence, and the jitter.
+	struct LastView
+	{
+		CameraView camera;
+		entt::entity entity{entt::null};
+		glm::mat4 projection{1.0f};
+	};
+	bool m_temporal{false};
+	std::optional<LastView> m_lastView;
+	LastView m_frameView;
+	std::vector<glm::mat4> m_lastTransforms;
+	std::vector<DeformRange> m_lastDeforms;
+	std::vector<GpuInstanceMotion> m_motionScratch;
+	bool m_frameHistory{false};
+	bool m_lastHeld{true};
+	std::uint32_t m_jitterIndex{0};
+	glm::vec2 m_jitter{0.0f};
+
+	// The targets were made this frame, undefined, and its commands put the history in the layout the
+	// resolve reads it in.
+	bool m_historyFresh{false};
 
 	// How far each draw has faded in this frame (FadeIn), in draw order; whether a draw first drawn
 	// this frame is whole (Render); and the screen fade of the frame before.
@@ -1314,11 +1395,15 @@ class Renderer : private GradeTables
 	bool m_opaqueCopyFresh{false};
 	PassResource m_opaqueCopyResource;
 	PassResource m_shadowMapResource;
-	PassResource m_hdrMsaaResource;
+	PassResource m_sceneColourResource;
 	PassResource m_depthResource;
 	PassResource m_stencilResource;
 	PassResource m_normalsResource;
 	PassResource m_objectIdsResource;
+
+	// Temporal anti-aliasing's, absent without it, as its passes are.
+	PassResource m_motionResource;
+	PassResource m_lastDepthsResource;
 	PassResource m_resolvedDepthResource;
 	PassResource m_resolvedStencilResource;
 	PassResource m_accessResource;
@@ -1337,6 +1422,7 @@ class Renderer : private GradeTables
 	PassResource m_deformedResource;
 	PassResource m_pyramidResource;
 	PassResource m_structuresResource;
+	static constexpr uint32_t kNoPass = UINT32_MAX;
 	uint32_t m_screensPass{0};
 	uint32_t m_deformPass{0};
 	uint32_t m_shadowPass{0};
@@ -1358,12 +1444,15 @@ class Renderer : private GradeTables
 	uint32_t m_outlineSeedPass{0};
 	std::array<uint32_t, kFloodStepCount> m_floodPasses{};
 	uint32_t m_outlinesPass{0};
+	uint32_t m_depthCopyPass{kNoPass};
+	uint32_t m_temporalClearPass{kNoPass};
+	uint32_t m_temporalDepthsPass{kNoPass};
+	uint32_t m_temporalPass{kNoPass};
 	uint32_t m_depthOfFieldPass{0};
 	uint32_t m_outputPass{0};
 	uint32_t m_clusterReadbackPass{0};
 
 	// Absent from the plan on a swapchain that cannot be copied from.
-	static constexpr uint32_t kNoPass = UINT32_MAX;
 	uint32_t m_screenshotPass{kNoPass};
 
 	// Occlusion culling's, absent where the meshlet path is off.

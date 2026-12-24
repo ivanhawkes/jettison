@@ -7,8 +7,12 @@
 #include "frame.glsl"
 #include "material_block.glsl"
 #include "mesh_vertex.glsl"
+#ifdef MOTION
+#define MOTION_VERTICES
+#include "motion.glsl"
+#endif
 
-// Its outputs and variants (SHADOW_DEPTH, DEPTH_PREPASS, PLANET, UNLIT, TRIPLANAR) are the mesh
+// Its outputs and variants (SHADOW_DEPTH, DEPTH_PREPASS, MOTION, PLANET, UNLIT, TRIPLANAR) are the mesh
 // stage's too, in mesh_stage.glsl.
 #include "mesh_stage.glsl"
 
@@ -27,4 +31,11 @@ void main()
 	WriteVertex(
 	    0u, instance, localPosition, localNormal, localTangent, inPosition, inNormal, draw.streams,
 	    uint(gl_VertexIndex));
+#ifdef MOTION
+	uint index = uint(gl_InstanceIndex);
+	WriteMotion(
+	    0u, instance, index, localPosition,
+	    instance.skin.y != 0u ? LastPosition(motions[index], uint(gl_VertexIndex), localPosition)
+	                          : localPosition);
+#endif
 }

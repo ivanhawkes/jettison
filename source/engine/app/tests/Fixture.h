@@ -265,6 +265,7 @@ class QuietRenderer final : public Render::IRenderer
 		state.vsyncOffered = offered;
 		SetVsync(options.vsync.value_or(Render::Vsync::Mailbox));
 		state.fullscreen = options.fullscreen;
+		state.antialiasing = options.antialiasing;
 		if (options.geometryBudget != 0)
 			state.geometryBudget = options.geometryBudget;
 		if (options.textureBudget != 0)

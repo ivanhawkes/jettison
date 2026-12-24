@@ -100,7 +100,7 @@ void PrintUsage(const char *argv0)
 	          << " [--smoke-test] [--assets <directory | pack>] [--content <directory | pack>] "
 	             "[--scene <file>]"
 	             " [--save-scene <file>] [--benchmark <frames>] [--window <width>x<height>]"
-	             " [--[no-]ambient-occlusion] [--bloom <strength>]"
+	             " [--antialiasing <msaa | temporal>] [--[no-]ambient-occlusion] [--bloom <strength>]"
 	             " [--user-dir <directory>]"
 	             " [--gpu <name>] [--no-meshlets] [--meshlet-pool <slots>] "
 	             "[--geometry-budget <MiB>] [--texture-budget <MiB>] [--no-ray-tracing] "
@@ -190,6 +190,15 @@ std::optional<AppArguments> ParseAppArguments(
 			arguments.rayReflections = false;
 		else if (argument == "--no-mega-geometry")
 			arguments.noMegaGeometry = true;
+		else if (argument == "--antialiasing" && index + 1 < argc)
+		{
+			arguments.antialiasing = argv[++index];
+			if (arguments.antialiasing != "msaa" && arguments.antialiasing != "temporal")
+			{
+				PrintUsage(argv[0]);
+				return std::nullopt;
+			}
+		}
 		else if (argument == "--ui-stencil" && index + 1 < argc)
 			arguments.uiStencil = argv[++index];
 		else if (argument == "--no-sound")

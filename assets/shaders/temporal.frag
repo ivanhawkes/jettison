@@ -1,0 +1,154 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// The frame out of this frame's one sample a pixel and what the frames before it left (docs/rendering-effects.md,
+// "Temporal anti-aliasing"): each pixel's colour then, found by its motion, held to what its neighbours are
+// now, and this frame's mixed in by one over its age. The alpha is the age, and how long the pixel still
+// holds a thin feature (temporal.glsl's PackHistory). The next frame reads what this one writes.
+
+#include "debug_view.glsl"
+#include "frame.glsl"
+#include "motion.glsl"
+#include "temporal.glsl"
+
+layout(set = 1, binding = 0) uniform sampler2D sceneColour;
+layout(set = 1, binding = 1) uniform sampler2D sceneDepth;
+layout(set = 1, binding = 2) uniform sampler2D sceneMotion;
+// The last frame, filtered.
+layout(set = 1, binding = 3) uniform sampler2D history;
+
+layout(std430, set = 0, binding = 26) readonly buffer LastDepths
+{
+	uint lastDepths[];
+};
+
+// post.parameters, x: the exposure, by which colours are compressed as the display will show them.
+#include "post_pass.glsl"
+
+layout(location = 0) in vec2 fragUv;
+layout(location = 0) out vec4 outColor;
+
+// The motion debug view's colour a pixel of movement: grey is still, and a full channel four pixels.
+const float kMotionViewScale = 0.125;
+
+// What is not a number stays out: a history that took one in would never be rid of it.
+vec3 Sane(vec3 colour)
+{
+	return mix(vec3(0.0), min(colour, vec3(kMostRadiance)), greaterThanEqual(colour, vec3(0.0)));
+}
+
+// The history about a point in pixels, by the cubic's sixteen texels in nine filtered taps, compressed
+// and as luma and chroma.
+vec3 HistoryAt(vec2 at, vec2 size, float exposure)
+{
+	vec2 middle = floor(at - 0.5) + 0.5;
+	vec2 past = at - middle;
+	vec4 across = CatmullRom(past.x);
+	vec4 down = CatmullRom(past.y);
+	float placesX[3] = float[3](middle.x - 1.0, middle.x + across.z / (across.y + across.z), middle.x + 2.0);
+	float placesY[3] = float[3](middle.y - 1.0, middle.y + down.z / (down.y + down.z), middle.y + 2.0);
+	float weightsX[3] = float[3](across.x, across.y + across.z, across.w);
+	float weightsY[3] = float[3](down.x, down.y + down.z, down.w);
+	vec3 sum = vec3(0.0);
+	for (int y = 0; y < 3; ++y)
+		for (int x = 0; x < 3; ++x)
+		{
+			vec3 tap = textureLod(history, vec2(placesX[x], placesY[y]) / size, 0.0).rgb;
+			sum += Compressed(tap, exposure) * (weightsX[x] * weightsY[y]);
+		}
+	return LumaChroma(clamp(sum, vec3(0.0), vec3(1.0)));
+}
+
+void main()
+{
+	ivec2 pixel = ivec2(gl_FragCoord.xy);
+	vec2 size = frame.clusterTile.zw;
+	ivec2 last = ivec2(size) - 1;
+	float exposure = post.parameters.x;
+
+	// The neighbourhood: its colours' mean and spread, the pixel's own colour filtered from the samples
+	// about its middle, and the nearest surface in it, whose movement an edge takes, being its.
+	vec3 mean = vec3(0.0);
+	vec3 squares = vec3(0.0);
+	vec3 least = vec3(1.0e6);
+	vec3 most = vec3(-1.0e6);
+	vec3 filtered = vec3(0.0);
+	float weights = 0.0;
+	float lumas[9];
+	float nearest = -1.0;
+	ivec2 nearestPixel = pixel;
+	for (int index = 0; index < 9; ++index)
+	{
+		ivec2 offset = ivec2(index % 3, index / 3) - 1;
+		ivec2 at = clamp(pixel + offset, ivec2(0), last);
+		vec3 colour = LumaChroma(Compressed(Sane(texelFetch(sceneColour, at, 0).rgb), exposure));
+		lumas[index] = colour.x;
+		mean += colour;
+		squares += colour * colour;
+		least = min(least, colour);
+		most = max(most, colour);
+		vec2 from = vec2(offset) - jitter.xy;
+		float weight = exp(-kReconstructionFalloff * dot(from, from));
+		filtered += colour * weight;
+		weights += weight;
+		float depth = texelFetch(sceneDepth, at, 0).r;
+		if (depth > nearest)
+		{
+			nearest = depth;
+			nearestPixel = at;
+		}
+	}
+	mean /= 9.0;
+	vec3 deviation = sqrt(max(squares / 9.0 - mean * mean, vec3(0.0)));
+	filtered /= weights;
+
+	vec2 middle = vec2(pixel) + 0.5;
+	vec4 motion = nearest > 0.0
+	                  ? texelFetch(sceneMotion, nearestPixel, 0)
+	                  : SkyMotionOf(
+	                        middle, size, vec2(frame.projection[0][0], frame.projection[1][1]),
+	                        transpose(mat3(frame.view)), lastViewProjection, jitter.z);
+	if (frame.counts.y == kDebugViewMotion)
+	{
+		outColor = vec4(clamp(0.5 + motion.xy * kMotionViewScale, 0.0, 1.0) / exposure, 0.0, 0.0);
+		return;
+	}
+
+	// The history, where the surface was on the screen and was seen there.
+	vec2 at = middle - motion.xy;
+	ivec2 texel = ivec2(floor(at));
+	float frames = jitter.z > 0.0 ? motion.w : 0.0;
+	if (any(lessThan(texel, ivec2(0))) || any(greaterThan(texel, last)))
+		frames = 0.0;
+	else if (WasCovered(
+	             LastDepth(max(nearest, 0.0), motion.z),
+	             uintBitsToFloat(lastDepths[texel.y * int(size.x) + texel.x])))
+		frames = 0.0;
+
+	float hold = IsThin(
+	                 lumas[0], lumas[1], lumas[2], lumas[3], lumas[4], lumas[5], lumas[6], lumas[7],
+	                 lumas[8], most.x - least.x)
+	                 ? 1.0
+	                 : 0.0;
+	vec3 colour = filtered;
+	float age = 0.0;
+	if (frames > 0.0)
+	{
+		bool still = motion.xy == vec2(0.0);
+		vec4 before = texelFetch(history, texel, 0);
+		vec3 kept = still ? LumaChroma(Compressed(before.rgb, exposure)) : HistoryAt(at, size, exposure);
+		age = min(min(HistoryAge(before.a), frames), still ? kStillFrames : kMovingFrames);
+		float held = max(HistoryHold(before.a) - 1.0 / float(kTemporalPhases), 0.0);
+
+		// Held to the neighbours, but for a thin feature some frames miss.
+		vec3 low = max(mean - deviation * kHistoryDeviations, least);
+		vec3 high = min(mean + deviation * kHistoryDeviations, most);
+		vec3 clipped = ClipToBox(kept, 0.5 * (low + high), 0.5 * (high - low));
+		hold = max(hold, held);
+		kept = hold > 0.0 ? kept : clipped;
+		colour = mix(kept, filtered, 1.0 / (age + 1.0));
+	}
+	outColor = vec4(
+	    min(Expanded(max(FromLumaChroma(colour), vec3(0.0)), exposure), vec3(kMostRadiance)),
+	    PackHistory(age + 1.0, hold));
+}

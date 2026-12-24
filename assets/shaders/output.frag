@@ -63,7 +63,7 @@ void main()
 			scene = ApplyBloom(scene, texture(bloom, fragUv).rgb, strength);
 	}
 	vec3 exposed = max(scene * outputSettings.settings.x, vec3(0.0));
-	bool linear = frame.counts.y == kDebugViewLinear;
+	bool linear = frame.counts.y == kDebugViewLinear || frame.counts.y == kDebugViewMotion;
 	vec3 display = clamp(linear ? exposed : TonemapPbrNeutral(exposed), 0.0, 1.0);
 	// Graded as the display shows it, encoded, as a grading tool grades a screenshot.
 	float gradeStrength = outputSettings.settings.w;
