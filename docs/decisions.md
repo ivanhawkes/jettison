@@ -924,16 +924,20 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   its reference views hold the cascades, with a few forced to rays, so both stay drawn.
   [Rendering](rendering.md#sun-shadows-by-rays)
 - **A ray looks into what is cut out, and only that comes to the query's loop** (2026-12-25, J59c), by the cascades'
-  threshold, at the level whose texels are as broad as the ray. Ambient occlusion tests it too, as nothing holds a
-  card's average coverage. A ray stops at the sixty-fifth it meets: a best guess, since hair is dozens of cards deep.
+  threshold, at the level whose texels are as broad as the ray. Ambient occlusion does not look, and
+  takes a share of each. A ray stops at the sixty-fifth it meets: a best guess, since hair is dozens of cards deep.
   [Rendering](rendering.md#rays-through-cut-outs)
 - **Hair's rays towards a light are as broad as the close map's texel** (2026-12-25, J59c), 0.8 mm. As fine as a
   close-up's pixel they passed between Betty's strands, and her hair was a sixth brighter than by the map it was
   matched to Unreal's with. Skin's stay a pixel broad: broader, a few strands' shadows run into one.
   [Rendering](rendering.md#rays-through-cut-outs)
-- **Skin under strands takes four rays about the point, each colour weighing them by its radius** (2026-12-25, J59c).
+- **The sun on hair and skin is the close map's where it reaches, with rays on too** (2026-12-25, J59c). Hair's depth and
+  the light between strands by rays nearly doubled the opaque pass close up on Betty, and looked harder than the map she
+  was matched to Unreal with. The map is drawn in such a frame alone, and no cascade with it.
+  [Rendering](rendering.md#close-map-with-rays)
+- **Skin under strands takes two rays about the point, each colour weighing them by its radius** (2026-12-25, J59c).
   One lifted over a solid caster's edge clears hair that lies on the skin, so each strand's shadow kept all of its
-  red and no other colour. One and two rays about it left the shadows speckled, eight were little better than four.
+  red and no other colour. One ray about it leaves black specks; four take out a grain that shows only close up.
   [Rendering](rendering.md#rays-through-cut-outs)
 - **A shadow ray tests bodies as spheres, from a list of its own** (2026-12-24, J44). Nothing else casts a
   planet's or a moon's shadow on a ship but the cascades: the frame's body list, which the air and the

@@ -217,6 +217,7 @@ TEST_CASE("Post: by rays a wall darkens the floor before it as the screen's samp
 	CHECK(RayAccess(radius, radius) == 1.0f);
 	CHECK(Glsl::AoRayObscurance(radius * 1.5f, radius) == 0.0f);
 	CHECK(Glsl::AoRayObscurance(0.0f, radius) == 1.0f);
+	CHECK(Glsl::AoRayObscurance(radius * Glsl::kAoNearEnough, radius) >= 0.95f);
 	CHECK(Glsl::AmbientAccessByRays(float(Glsl::kAoRays), 1.0f) == 0.0f);
 }
 

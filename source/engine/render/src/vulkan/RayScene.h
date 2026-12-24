@@ -101,10 +101,12 @@ struct GpuRayGeometry
 	std::uint32_t firstIndex{0};
 	std::uint32_t materialOffset{0};
 	std::uint32_t triangles{0};
+	float density{0.0f};
 };
-static_assert(sizeof(GpuRayGeometry) == 12);
+static_assert(sizeof(GpuRayGeometry) == 16);
 static_assert(offsetof(GpuRayGeometry, materialOffset) == 4);
 static_assert(offsetof(GpuRayGeometry, triangles) == 8);
+static_assert(offsetof(GpuRayGeometry, density) == 12);
 
 // What the ray check wrote: ray_check.comp's RayCheckResult, std430.
 struct GpuRayCheck

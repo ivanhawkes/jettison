@@ -272,8 +272,8 @@ rays-mirror --scene $CONTENT/scene/mirror.yaml --run view|rays
 # The sun's shadows by rays (J44), which lavapipe traces only when asked (--ray-shadows), beside the same
 # scenes' views by the cascades above: hard edges, and neither acne nor a gap where a draw is traced at
 # another level than it is drawn at. The skinned figures, traced as they are posed; the station, drawn by
-# meshlets and traced at its models' ray level; the eye close up, whose skin is traced a level coarser
-# than it is drawn; the faces in backlight, whose skin carries the light past the terminator; glass, a
+# meshlets and traced at its models' ray level; the eye close up, whose skin takes the sun from
+# the close map; the faces in backlight, whose skin carries the light past the terminator; glass, a
 # plume and smoke; and the soft and hard particles. The station again from close by: straight shadows on
 # the panel's flat tiles, whose vertices' normals are bent, and the hull's boxes' on its seams.
 figures-sun-rays --scene $CONTENT/scene/figures.yaml --ray-shadows

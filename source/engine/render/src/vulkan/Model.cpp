@@ -10,6 +10,7 @@
 #include <limits>
 #include <optional>
 #include <ranges>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -36,6 +37,34 @@ constexpr std::size_t kStreamWord = 4;
 // A triangle's area against its edges' squared lengths below which it is a sliver of no width, whose
 // texture coordinates say nothing of how they spread over a surface.
 constexpr float kSliverArea = 1e-6f;
+
+
+// How many texture coordinates of the set a unit of length spans over the triangles as a whole.
+float MeanCoordinatesPerUnit(
+    std::span<const Vertex> vertices, std::span<const std::uint32_t> indices,
+    const VertexSetStream &set)
+{
+	if (set.components < 2)
+		return 0.0f;
+	const auto coordinate = [&set](std::uint32_t vertex)
+	{
+		const std::size_t at = std::size_t{vertex} * set.components;
+		return glm::vec2{set.dequant.z, set.dequant.w} * glm::vec2{set.values[at], set.values[at + 1]};
+	};
+	double surface = 0.0;
+	double spanned = 0.0;
+	for (std::size_t first = 0; first + 2 < indices.size(); first += 3)
+	{
+		const glm::vec3 p0 = vertices[indices[first]].pos;
+		surface += glm::length(
+		    glm::cross(vertices[indices[first + 1]].pos - p0, vertices[indices[first + 2]].pos - p0));
+		const glm::vec2 uv0 = coordinate(indices[first]);
+		const glm::vec2 du1 = coordinate(indices[first + 1]) - uv0;
+		const glm::vec2 du2 = coordinate(indices[first + 2]) - uv0;
+		spanned += std::abs(du1.x * du2.y - du1.y * du2.x);
+	}
+	return surface > 0.0 ? static_cast<float>(std::sqrt(spanned / surface)) : 0.0f;
+}
 
 
 // The fewest texture coordinates of the set a unit of length spans as a device's level of detail reads
@@ -614,6 +643,11 @@ void Model::Finish()
 		m_morph = std::move(reordered);
 	}
 	MeasureLevels();
+	for (ModelPrimitive &primitive : m_primitives)
+		if (primitive.baseColorTexCoord < m_texCoordSets.size())
+			primitive.texCoordDensity = MeanCoordinatesPerUnit(
+			    m_vertices, std::span{m_indices}.subspan(primitive.firstIndex, primitive.indexCount),
+			    m_texCoordSets[primitive.baseColorTexCoord]);
 	m_texCoordDensity.clear();
 	for (const VertexSetStream &set : m_texCoordSets)
 		m_texCoordDensity.push_back(FewestCoordinatesPerUnit(m_vertices, m_indices, set));

@@ -194,6 +194,10 @@ constexpr VkDeviceSize kInitialInstances = 256;
 // What the sky draws the sun as when the scene does not say how large it is: the Sun from 1 AU.
 constexpr double kDefaultSunAngularRadius = 0.004652;
 
+// How many times its model's radius a skinned draw may reach in a pose, as far as what the close map is
+// drawn for goes: a limb held out leaves the bounds, and not by as much again.
+constexpr double kPosedReach = 2.0;
+
 // The shadow pass's slope-scaled depth bias, in the depth one texel's slope covers: negative, since
 // the maps are reversed and away from the sun is towards 0. With the lighting include's normal offset
 // it keeps a lit surface from shadowing itself.
@@ -2189,7 +2193,7 @@ void Renderer::WriteFrame(
 		    static_cast<float>(std::cos(sun.angularRadius)), static_cast<float>(sun.angularRadius),
 		    std::min(static_cast<float>(sun.intensity / solidAngle), kMaxSunRadiance), 0.0f);
 	}
-	ChooseRays(draws);
+	ChooseRays(draws, camera);
 	if (m_frameRayShadows)
 		constants.environment.z =
 		    pixelAngle * (m_meshlets ? CutLiftPixels(m_lodThreshold) : kRayLiftPixels);
@@ -2201,7 +2205,10 @@ void Renderer::WriteFrame(
 		constants.shadowTexels = m_frameCascades.TexelSizes();
 		const ShadowCascade &close = m_frameCascades.cascades[kCloseShadowMap];
 		constants.closeShadow = glm::vec4(close.split, close.texelSize, 0.0f, 0.0f);
-		constants.counts.z = 1u;
+
+		// Not in a frame that traces: a program with no ray variant would look up maps that are not
+		// drawn.
+		constants.counts.z = m_frameRayShadows ? 0u : 1u;
 		for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
 			constants.meshletViews.at(1 + cascade) =
 			    MakeCascadeMeshletView(m_frameCascades.cascades[cascade], m_frameLods);
@@ -2892,7 +2899,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    // What lets light through casts no shadow.
 			    if (!m_frameShadows || passes.opaque == 0)
 				    continue;
-			    for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
+			    for (std::uint32_t cascade = m_frameFirstMap; cascade < kShadowMaps; ++cascade)
 				    if (skinned || CastsInto(m_frameCascades.cascades[cascade], draw.bounds))
 					    casts[drawIndex] |= static_cast<std::uint8_t>(1u << cascade);
 		    }
@@ -3533,7 +3540,36 @@ void Renderer::FitShadows(const entt::registry &sceneRegistry, const CameraView 
 }
 
 
-void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws)
+bool Renderer::CloseMapReaches(
+    const std::vector<SceneDrawCommand> &draws, const CameraView &camera) const
+{
+	const glm::dvec3 forward = camera.orientation * glm::dvec3{0.0, 0.0, -1.0};
+	const double end = m_frameCascades.cascades[kCloseShadowMap].split;
+	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
+	{
+		const SceneDrawCommand &draw = draws[drawIndex];
+		if (draw.model == nullptr || draw.model->m_lods.empty())
+			continue;
+		const double radius = draw.bounds.radius * (draw.Skinned() ? kPosedReach : 1.0);
+		const double along = glm::dot(draw.bounds.centre, forward);
+		if (along - radius >= end || along + radius <= 0.0)
+			continue;
+		if (const MaterialBinding *material = m_drawMaterials[drawIndex]; material != nullptr)
+		{
+			if (material->closeShadowed)
+				return true;
+			continue;
+		}
+		const ModelLod &finest = draw.model->m_lods.front();
+		for (std::uint32_t index = 0; index < finest.primitiveCount; ++index)
+			if (m_pMaterials->Ensure(*draw.model, draw.model->MaterialPrimitive(index)).closeShadowed)
+				return true;
+	}
+	return false;
+}
+
+
+void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const CameraView &camera)
 {
 	const bool viewed = m_paths.rayTracing.enabled && (m_checkRays || m_debugView == DebugView::Rays);
 	const bool sun = m_frameShadows;
@@ -3547,8 +3583,9 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws)
 	m_frameRayReflections = m_frameRayShadows && reflections;
 	m_frameRayOcclusion = occlusion;
 	m_frameRays = m_pRays && (viewed || m_frameRayShadows || m_frameRayOcclusion);
+	m_frameFirstMap = m_frameRayShadows ? kCloseShadowMap : 0;
 	if (m_frameRayShadows)
-		m_frameShadows = false;
+		m_frameShadows = sun && CloseMapReaches(draws, camera);
 	m_frameStats.raySun = m_frameRayShadows && sun;
 	m_frameStats.rayLights = m_frameRayShadows && m_frameLightsCast;
 	m_frameStats.rayOcclusion = m_frameRayOcclusion;
@@ -4336,13 +4373,13 @@ bool Renderer::Records(const BatchKey &key, std::uint32_t primitiveIndex) const
 void Renderer::RecordShadows(const FrameData &frame, VkCommandBuffer commandBuffer) const
 {
 	// Nothing reads the maps then, so they are not even cleared.
-	if (m_frameRayShadows)
+	if (m_frameRayShadows && !m_frameShadows)
 		return;
 	const VkExtent2D extent{kShadowMapSize, kShadowMapSize};
 	const VkViewport viewport{
 	    0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f};
 	const VkRect2D scissor{{0, 0}, extent};
-	for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
+	for (std::uint32_t cascade = m_frameFirstMap; cascade < kShadowMaps; ++cascade)
 	{
 		VkRenderingAttachmentInfo depth{};
 		depth.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;

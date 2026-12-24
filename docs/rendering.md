@@ -327,8 +327,18 @@ shadow's edge. Each lit program has a variant of its own, built with `RAY_QUERY`
 `_rays` (`kRayVariantSuffix`), whose `SunShadow` in `lighting.glsl` traces (`rays.glsl`'s
 `LightBlocked`) where the plain one samples the maps; it is used for a material whose program has one in
 the same mount as its fragment stage, and a program without, as a mod's may be, is lit unshadowed and
-logged at debug level. While a frame traces, no cascade and no close map is drawn, cleared or
-read.
+logged at debug level. While a frame traces, no cascade is drawn, cleared or read, and the
+[close map](#close-map) only for the hair and skin it reaches:
+
+- <a id="close-map-with-rays"></a>**Hair and skin** within the close map take the sun from it as they do without rays:
+  its filtered shadow, hair's depth and skin's spread (`SunReachOf`). It is softer than a ray's, as light is that
+  scatters in both, it is what a MetaHuman was matched to Unreal with, and rays through her cards cost several
+  times as much. Across its last tenth it gives way to the ray. What it shadows it by is all that the ray
+  sees and more, since casters any distance sunwards are drawn into it; but a body is its mesh there and a sphere to the ray.
+  Everything else keeps the ray, the shirt beside the neck and the wall behind. The map is drawn
+  only in a frame where something of `mesh`'s `skin` or `hair` variant is nearer than its end
+  (`Renderer::CloseMapReaches`), so any other costs what it did. Nearness is by bounds, doubled for a skinned model
+  as its pose may leave them, so a figure somewhat past the end has the map drawn and unread.
 
 - **The path** is `DevicePaths::rayShadows`, on the ray-tracing path, turned on or off by
   `--ray-shadows` and `--no-ray-shadows` or the setting `render.rayShadows`, and logged as [the
@@ -2148,8 +2158,8 @@ The `rays` [debug view](#the-debug-views) draws what the rays hit; the `rays`, `
 #### Rays through cut-outs
 
 A ray meets an [alpha-tested](#alpha-tested-materials) surface only where its texture is there: a grille's shadow has
-its holes, and hair's its strands (J59c). Shadows, ambient occlusion, reflections, the `rays` view and the ray check
-all do so.
+its holes, and hair's its strands (J59c). Shadows, reflections, the `rays` view and the ray check all do so; ambient
+occlusion takes [a share of it](rendering-effects.md#ambient-occlusion-by-rays) without looking.
 
 - **Only what is cut out costs anything.** Its geometry alone is built without the opaque flag
   (`StructureSource::cutOut`), and only its triangles come to a query's loop (`TraceRay`); the device takes the
@@ -2157,17 +2167,20 @@ all do so.
 - **Whether it is there** (`CutOutStops`) is the raster's rule, of the base colour's alpha with the vertices' and the
   parameter's, for one sample: a cascade's texel's, half covered, or a fifth with soft coverage, without its dither.
   The hit's own vertices give the coordinates, deformed ones too, and either face counts.
-- **The level read** has texels as broad as the ray: as a pixel is where it starts, and broader with the way it goes
+- **The level read**, by the density of the geometry's coordinates over its surface as a whole
+  (`RayGeometry::density`), has texels as broad as the ray: as a pixel is where it starts, and broader with the way it goes
   but for a light's. None finer than what is loaded and faded in; a texture not loaded is traced as it is drawn, as
   its slot's fallback.
 - **At most 64 are looked into** (`kMostCutOutsCrossed`); the next a ray meets stops it, there or not. Hair's cards lie
   dozens deep, and what has come through so many is taken as dark.
+- **Hair and skin by rays** are as follows for a local light, which has no map, and for the sun past the
+  [close map](#close-map-with-rays)'s end.
 - **Hair in the shadow of hair** counts its fibres (`HairDepth`) by two more rays, only where its first was stopped by
-  something cut out: one that only what is whole stops, since behind a head it is dark, and one back from 10 cm
+  something cut out: one that only what is whole stops, since behind a head it is dark, and one back from 3 cm
   towards the light, which meets the outermost strand. Its rays are at least 0.8 mm broad (`kHairShadowBreadth`),
   the [close map](#close-map)'s texel, or they pass between strands and light it a sixth brighter than the map does.
 - **Skin in the shadow of strands** (`LitBetweenStrands`) has what light comes in about the point within its scattering
-  radius, by four rays, each colour weighing them by its own radius, after the one that only what is whole stops. A
+  radius, by two rays in the sun's second's place, each colour weighing them by its own radius. A
   solid caster's edge keeps the sun's one ray lifted over it: over strands that lie on the skin it is lit, and drew
   each one's shadow in orange. The rays are turned over a 4 × 4 of pixels, which close up shows as grain.
 - **Hard edges.** A pixel's ray is stopped or not, where the close map's filter blurs a strand's shadow into its

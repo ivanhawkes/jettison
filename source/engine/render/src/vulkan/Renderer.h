@@ -754,11 +754,14 @@ class Renderer : private GradeTables
 	// The frame's cascades (m_frameCascades), where the scene has a sun (m_frameShadows).
 	void FitShadows(const entt::registry &sceneRegistry, const CameraView &camera);
 
-	// Whether shadows are traced this frame (m_frameRayShadows), the sun's and then by no cascade, and
-	// the local lights' that cast, once its draws' materials are resolved; whether ambient occlusion
-	// (m_frameRayOcclusion) and reflections (m_frameRayReflections) are; and whether anything is
-	// (m_frameRays). What each is by is logged as it changes.
-	void ChooseRays(const std::vector<SceneDrawCommand> &draws);
+	// Whether shadows are traced this frame (m_frameRayShadows), the sun's and then by no cascade, but
+	// by the close map on skin and hair, and the local lights' that cast, once its draws' materials are
+	// resolved; whether ambient occlusion (m_frameRayOcclusion) and reflections (m_frameRayReflections)
+	// are; and whether anything is (m_frameRays). What each is by is logged as it changes.
+	void ChooseRays(const std::vector<SceneDrawCommand> &draws, const CameraView &camera);
+
+	// Whether skin or hair is near enough for the close map to shadow (MaterialBinding::closeShadowed).
+	bool CloseMapReaches(const std::vector<SceneDrawCommand> &draws, const CameraView &camera) const;
 
 	// Each draw's named material, or null for the model's own, and the frame's parameters into the
 	// slot's material buffer.
@@ -1102,8 +1105,10 @@ class Renderer : private GradeTables
 	Owned<VkSampler> m_shadowDepthSampler;
 	ShadowSettings m_shadowSettings{.distance = kDefaultShadowDistance, .resolution = kShadowMapSize};
 
-	// Whether this frame's cascades have anything to draw: a scene with no sun clears them only.
+	// Whether this frame's cascades have anything to draw: a scene with no sun clears them only. And
+	// the first of them drawn, the close map alone in a frame that traces.
 	bool m_frameShadows{false};
+	std::uint32_t m_frameFirstMap{0};
 	SunShadows m_frameCascades{};
 
 	// The way to the sun, zero for none; whether a local light near enough casts shadows; whether the

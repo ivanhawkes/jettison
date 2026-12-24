@@ -229,6 +229,10 @@ struct ModelPrimitive
 	// The texture coordinate set its base colour texture reads, by index, as glTF names it.
 	std::size_t baseColorTexCoord{0};
 
+	// How many of that set's texture coordinates a unit of its surface spans, over all of it at rest:
+	// the root of the one's area over the other's. What a ray picks its texture's level by (rays.glsl).
+	float texCoordDensity{0.0f};
+
 	// The library material its glTF material binds, by virtual path, as a cooked file's material
 	// extras name it (Geometry::GltfFile::LibraryMaterial): drawn in place of the base colour image,
 	// which it then has none of. Empty for a primitive that binds none.

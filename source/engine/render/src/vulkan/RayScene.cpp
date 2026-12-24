@@ -470,7 +470,8 @@ void RayScene::Write(
 			    model.m_primitives.at(model.m_lods.at(lod).firstPrimitive + surface.places[place]);
 			geometries.push_back(
 			    {static_cast<std::uint32_t>(primitive.firstIndex), surface.materials[place],
-			     static_cast<std::uint32_t>(primitive.indexCount / kTriangleVertices)});
+			     static_cast<std::uint32_t>(primitive.indexCount / kTriangleVertices),
+			     primitive.texCoordDensity});
 		}
 		return found->second;
 	};

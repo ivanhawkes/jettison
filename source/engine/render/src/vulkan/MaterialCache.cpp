@@ -517,6 +517,10 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	binding.refractive = Geometry::ReadsOpaqueCopy(definition, variants);
 	binding.fades = definition.fades;
 	binding.doubleSided = Geometry::DoubleSided(definition, variants);
+	for (std::size_t bit = 0; bit < definition.variants.size(); ++bit)
+		if ((variants & (1u << bit)) != 0 &&
+		    (definition.variants[bit].name == "skin" || definition.variants[bit].name == "hair"))
+			binding.closeShadowed = true;
 	RenderState state = blend == Geometry::ProgramBlend::Refractive ? m_refractiveState
 	                    : binding.transparent                       ? m_transparentState
 	                                                                : m_sceneState;

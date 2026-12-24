@@ -8,6 +8,8 @@
 
 #include <GLFW/glfw3.h>
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <memory>
@@ -50,6 +52,9 @@ class Bench : public Test::Scratch
 		    "version: 1\nprogram: mesh\nparameters:\n"
 		    "  - {name: baseColor, value: [0.8, 0.8, 0.8, 1]}\n"
 		    "  - {name: metallicRoughness, value: [1, 0.05, 0, 0]}\n");
+		Put("base/materials/skin.material.yaml",
+		    "version: 1\nprogram: mesh\nparameters:\n"
+		    "  - {name: skin, value: [0.002, 0.0004, 0.0002, 1]}\n");
 		pRenderer = OffscreenRenderer(files, resources, workers, options);
 		if (!pRenderer)
 			return;
@@ -167,6 +172,34 @@ TEST_CASE("Display state: ray-traced paths go off and on between frames, as a ru
 	CHECK_FALSE(bench.pRenderer->Paths().rayTracing.enabled);
 	CHECK(bench.pRenderer->PathsFor(all).rayReflections.enabled);
 	CHECK(bench.Shot() == none);
+	CHECK(bench.warnings.Messages().empty());
+}
+
+
+TEST_CASE("Display state: a frame that traces draws the close map alone, and only for skin it reaches")
+{
+	Bench bench{Traced({.rayShadows = true})};
+	if (!bench.pRenderer || !bench.pRenderer->Paths().rayTracing.enabled)
+		return;
+	const std::array<std::uint32_t, kShadowMaps> &casters =
+	    bench.pRenderer->GetFrameStats().shadowCasters;
+	const std::array<std::uint32_t, kShadowMaps> none{};
+
+	// Skin past its end, 1.5 m, and then something near that is not skin.
+	bench.Box({2.0, 0.5, 0.0}, {0.2, 0.2, 0.2}, "materials/skin.material.yaml");
+	bench.Box({0.4, 1.7, 5.0}, {0.1, 0.1, 0.1}, "materials/mirror.material.yaml");
+	(void)bench.Shot();
+	CHECK(bench.pRenderer->GetFrameStats().raySun);
+	CHECK(casters == none);
+
+	bench.Box({0.0, 1.7, 5.0}, {0.1, 0.1, 0.1}, "materials/skin.material.yaml");
+	(void)bench.Shot();
+	CHECK(bench.pRenderer->GetFrameStats().raySun);
+	CHECK(casters[kCloseShadowMap] > 0);
+	CHECK(
+	    std::all_of(
+	        casters.begin(), casters.begin() + kShadowCascades,
+	        [](std::uint32_t count) { return count == 0; }));
 	CHECK(bench.warnings.Messages().empty());
 }
 

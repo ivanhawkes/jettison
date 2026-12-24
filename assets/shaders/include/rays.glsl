@@ -59,13 +59,14 @@ layout(std430, set = 2, binding = 1) readonly buffer RayInstances
 	RayInstance rayInstances[];
 };
 
-// A geometry: its first index in its model's, its material's block (material_block.glsl), and how many
-// triangles it has.
+// A geometry: its first index in its model's, its material's block (material_block.glsl), how many
+// triangles it has, and how many of its base colour's texture coordinates a unit of its model spans.
 struct RayGeometry
 {
 	uint firstIndex;
 	uint materialOffset;
 	uint triangles;
+	float density;
 };
 
 layout(std430, set = 2, binding = 2) readonly buffer RayGeometries
@@ -232,28 +233,23 @@ const uint kMostCutOutsCrossed = 64u;
 
 // Whether a cut-out triangle stops a ray that meets it: whether its alpha is there, by the cutoff and the
 // texture's levels as the raster has them (alpha_test.glsl), the level's texels as broad as the ray is, in
-// metres. A level not loaded yet, or fading in, is not read (HitTexel).
+// metres. The level is by the geometry's density and not the triangle's own, whose three positions would be
+// most of what a crossing reads. A level not loaded yet, or fading in, is not read (HitTexel).
 bool CutOutStops(RayHit hit, float breadth)
 {
-	HitPoint point;
-	point.instance = rayInstances[hit.draw];
-	point.hit = hit;
-	point.vertices = HitVertices(point.instance, hit);
-	point.material = rayGeometries[point.instance.firstGeometry + hit.geometry].materialOffset;
-	point.breadth = breadth;
-	mat3 turned = mat3(hit.toRender);
-	vec3 first = HitVertexVector(point.instance, point.vertices.x, 0u);
-	point.area = max(
-	    length(cross(
-	        turned * (HitVertexVector(point.instance, point.vertices.y, 0u) - first),
-	        turned * (HitVertexVector(point.instance, point.vertices.z, 0u) - first))),
-	    kLeastHitArea);
-	float alpha = HitTexture(point, kAlphaTestBaseColorTexture).a *
-	              MaterialParameterOf(point.material, kAlphaTestBaseColor).a;
-	uint colorSet = MaterialSetsOf(point.material).y;
+	RayInstance instance = rayInstances[hit.draw];
+	RayGeometry geometry = rayGeometries[instance.firstGeometry + hit.geometry];
+	uint material = geometry.materialOffset;
+	uvec3 vertices = HitVertices(instance, hit);
+	uint set = MaterialSlotSetOf(material, kAlphaTestBaseColorTexture);
+	vec2 uv = set == kMaterialNoSet ? vec2(0.0) : HitTexCoord(instance, hit, vertices, set);
+	float spanned = geometry.density / length(hit.toRender[0]) * breadth;
+	float alpha = HitTexel(MaterialTextureWordOf(material, kAlphaTestBaseColorTexture), uv, spanned).a *
+	              MaterialParameterOf(material, kAlphaTestBaseColor).a;
+	uint colorSet = MaterialSetsOf(material).y;
 	if (colorSet != 0u)
-		alpha *= HitColor(point.instance, hit, point.vertices, colorSet - 1u).a;
-	return CoversRay(alpha, MaterialParameterOf(point.material, kAlphaTestCutoff).xy);
+		alpha *= HitColor(instance, hit, vertices, colorSet - 1u).a;
+	return CoversRay(alpha, MaterialParameterOf(material, kAlphaTestCutoff).xy);
 }
 
 // Whether what stopped the last ray LightBlocked traced was cut out.
@@ -296,6 +292,34 @@ bool TraceRay(
 	hit.front = rayQueryGetIntersectionFrontFaceEXT(query, true);
 	hit.toRender = rayQueryGetIntersectionObjectToWorldEXT(query, true);
 	return true;
+}
+
+// The share of a cut-out triangle that is there, as far as ambient occlusion goes: two of the sixteen, as dark as
+// looking into every one of Betty's cards is.
+// shortcut: one share for every material, fitted to hair; a grille is denser, so give RayGeometry its own if one looks light.
+const float kCutOutShare = 0.125;
+
+// How far off the nearest thing within so many metres either way along a ray is, for ambient occlusion, or -1 for
+// nothing. What is cut out is not looked into: a triangle of it stops its share of the 4 x 4 of pixels, by the
+// pixel's place in it, of 16, which the blur over the same 4 x 4 adds up. Within nearEnough a cut-out's hit ends it.
+float TraceOccluder(vec3 origin, vec3 direction, float most, float nearEnough, uint place)
+{
+	rayQueryEXT query;
+	rayQueryInitializeEXT(
+	    query, rayScene, gl_RayFlagsNoneEXT, kEveryInstance, origin, 0.0, direction, most);
+	while (rayQueryProceedEXT(query))
+	{
+		// Each triangle's sixteenths start at a place of its own, so that cards in line do not leave the same gaps.
+		uint own = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)) * 2654435769u;
+		if (fract(float(own >> 16u) / 65536.0 + float(place) / 16.0) >= kCutOutShare)
+			continue;
+		rayQueryConfirmIntersectionEXT(query);
+		if (rayQueryGetIntersectionTEXT(query, false) < nearEnough)
+			rayQueryTerminateEXT(query);
+	}
+	return rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionTriangleEXT
+	           ? rayQueryGetIntersectionTEXT(query, true)
+	           : -1.0;
 }
 
 // The nearest surface along a ray in render space, false for none: as it is drawn, back faces passed

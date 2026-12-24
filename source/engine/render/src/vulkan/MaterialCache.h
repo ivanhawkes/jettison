@@ -148,6 +148,10 @@ struct MaterialBinding
 	// cones.
 	bool doubleSided{false};
 
+	// It is mesh's skin or hair, which take the sun's shadow from the close map in a frame that traces
+	// (lighting.glsl's CloseMapShare).
+	bool closeShadowed{false};
+
 	// What the depth prepass and the cascades draw it with where it is not the renderer's own, which
 	// they are empty for: an alpha-tested material's programs, which test its alpha
 	// (depth_prepass_masked, shadow_depth_masked), and a double-sided one's prepass, both faces. An

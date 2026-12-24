@@ -143,6 +143,10 @@ float AoRayObscurance(float distance, float radius)
 	return squared * squared * falloff;
 }
 
+// The share of the radius within which what a ray hits keeps out at least 0.95 of its light, so that nothing
+// nearer need be looked for.
+const float kAoNearEnough = 0.1f;
+
 // How much darker the rays' corners are drawn than they are: with the falloff's fifth power, what makes a
 // floor before a wall as dark as the screen's samples do, over the directions it may be seen from, to a
 // seventieth of the light at the root mean square. A third power is out by nearly three times that.

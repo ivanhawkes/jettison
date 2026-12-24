@@ -31,19 +31,24 @@ the environment's cube. Let loose without that, all four met whole cards, since 
 - A geometry whose material is alpha-tested is built without the opaque flag, a structure of its own beside the
   same model's whole one. The rest stay opaque, and never come to the query's loop.
 - `rays.glsl` (`TraceRay`, `CutOutStops`): what is cut out stops a ray where its alpha is there, for the sun, the local
-  lights, ambient occlusion, reflections, the rays view and the ray check. `ray_scene.glsl` is folded into it, and the
+  lights, reflections, the rays view and the ray check; ambient occlusion takes a share of it without looking. `ray_scene.glsl` is folded into it, and the
   frame's fallback is gone from `Renderer::ChooseRays`.
-- Hair's depth by a ray (`HairDepth`), for the sun and local lights.
-- Skin under strands (`LitBetweenStrands`), for the sun and local lights.
+- The sun on hair and skin by the close map where it reaches, drawn for them in a frame that traces
+  ([rendering](../../../rendering.md#close-map-with-rays)). Betty's crown and brow are then the same to the pixel as
+  without rays, lit from the front and from behind.
+- Hair's depth by a ray (`HairDepth`) and skin under strands (`LitBetweenStrands`), for local lights, and for the sun
+  past the close map's end.
 - `scene/cutouts.yaml`, the grille's material and texture, and the `cutouts` view.
 
-**The rays it adds to a pixel,** all of them only where the pixel's shadow ray was stopped by something cut out, for the
-sun and for each local light traced:
+**The rays it adds to a pixel,** all of them only where the pixel's shadow ray was stopped by something cut out, for
+each local light traced and for the sun past 1.5 m (from 1.35 m, where the map starts to give way):
 
 | Receiver | Adds |
 | :--- | :--- |
-| Hair | One that only what is whole stops, which has no loop; and, where it passes, one of 10 cm through the cards |
-| Skin | The first of those; and, where it passes, four through the cards. The sun's one lifted ray is not traced then |
+| Hair | One that only what is whole stops, which has no loop; and, where it passes, one of 3 cm through the cards |
+| Skin | Two through the cards. The sun's one lifted ray is not traced then |
+
+The sun on hair and skin nearer than 1.35 m traces no ray at all.
 
 **The orange along the hairline** was skin's second ray, and not between strands as this card guessed: with it off, the
 shadows were black. It starts 7 mm off the skin for Betty, over hair that lies closer, so it was not stopped and
@@ -52,7 +57,7 @@ gave each strand's shadow all of its red.
 **Hair brighter than by the close map** was two things. What scatters through one fibre was lit however deep, plain
 only with the sun behind her; and a ray as fine as a close-up's pixel passed between strands that stop the light together,
 which was the sixth of the brightness left. In linear light over Betty's crown, red, close up: 12.3 thousandths by the
-map, 14.6 by rays before, 11.6 now.
+map, 14.6 by rays before, 11.6 with the depth and the breadth.
 
 **The bound on a hit's triangle** (`HitVertices`), without which lavapipe (Mesa 26.2.5) crashed, hides nothing: on the
 RTX 5070 Ti and the 5060 Ti a build that marks each pixel whose rays met a triangle past its geometry's count marked none,
@@ -65,14 +70,30 @@ a tenth to a quarter of the pixels.
 **Views.** Of the 30 that trace or are beside one, those with nothing cut out are the same to the pixel. `hair-cards-sun-rays` was a copy of
 the cascades': the shadow on the floor is now of strands rather than a blur, reaches their tips, and strands standing in
 others' shadow are dark. `hair-cards-occlusion-rays` was a copy of the samples': it has no streaks on the floor, and
-the tuft's foot is lighter, as a strand hides only what it covers.
+the tuft's foot is lighter, as a strand hides only what it covers. `eye-sun-rays`, `eye-window` and
+`eye-window-rays`, skin a few centimetres off, have the lid's shadow on the eye soft-edged by the close map, as `eye` does.
 
 **Left open:**
 
-- Its cost with the rays above is not measured. Measured before them (Release, 1920 × 1080, Betty 0.32 m off, the whole frame):
-  5060 Ti 3.00 ms by the maps, 4.51 with the sun by rays, 8.78 with everything, of which ambient occlusion 4.5; 5070 Ti
-  1.60, 2.47 and 4.87.
-- Close up, the skin's shadows under strands show grain, and hair's highlights are more broken up than by the map.
+- Its cost, measured 2026-12-25 with nothing else running (Release, 1920 × 1080, the whole frame in ms and the opaque pass of
+  it in brackets): by the maps, by rays before the close map took the sun, and now:
+
+  | Scene | RTX 5060 Ti | RTX 5070 Ti |
+  | :--- | :--- | :--- |
+  | Betty's hair, 0.32 m off, in the sun | 3.02 (1.85), 9.81 (6.18), 7.41 (3.70) | 1.62 (0.97), 5.33 (3.37), 4.29 (2.30) |
+  | Her portrait, 0.85 m, in the sun | 2.72 (1.72), 5.80 (3.25), 4.89 (2.26) | 1.51 (0.93), 3.31 (1.90), 2.80 (1.33) |
+  | 2 m off, in the sun | 2.51 (1.48), 5.87 (3.25), 5.91 (3.06) | 1.38 (0.79), 3.29 (1.80), 3.23 (1.65) |
+  | The portrait by a lamp, which the maps leave unshadowed | 1.48 (0.63), 5.90 (3.35), 5.67 (3.12) | 0.87 (0.37), 3.32 (1.90), 3.17 (1.74) |
+  | Her hair close, by a lamp | 2.24 (1.12), 15.13 (10.47), 15.26 (10.61) | 1.18 (0.59), 8.15 (5.72), 8.12 (5.69) |
+  | `kit`, nothing cut out | -, 0.76, 0.77 | -, 0.45, 0.45 |
+
+  Lamps close to hair are far too dear yet.
+- By a lamp and close up, the skin's shadows under strands show grain, and hair's highlights are more broken up than in the
+  sun.
+- Hair's ray that only what is whole stops, before the one through the cards and not after, gives the same picture and is
+  slower by lamps: not taken.
+- The close map is drawn for a figure somewhat past its end too, since nearness goes by doubled bounds: Betty 2 m off
+  has it drawn and unread.
 - What is traced in a mirror takes neither the hair's depth nor the light between strands.
 
 ## Its cost

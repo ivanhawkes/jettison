@@ -384,8 +384,11 @@ same image (J46). `ssao.frag` is built a second time with `RAY_QUERY`, as `ssao_
 - **What occludes** is [what is traced](rendering.md#ray-tracing), figures as they are posed, but not bodies: a
   planet's surface is not a corner at 2 m. An instance the geometry budget leaves out is occluded and
   occludes nothing.
-- **What is cut out** occludes [where it is there](rendering.md#rays-through-cut-outs), as hair does the scalp under it
-  and itself.
+- **What is cut out** ([J59c](characters.md#j59c-alpha-tested-geometry-for-ray-queries)) is not looked into, as [the other rays](rendering.md#rays-through-cut-outs) do, which
+  close by hair took more than half the pass: each triangle of it stops two of the 4 × 4's sixteen pixels'
+  rays, and the blur adds them up (`TraceOccluder`). The share, `kCutOutShare`, is one for every material, fitted to the
+  access the looked-into cards of Betty's hair let in. The strands' own contrast is a little softer by it. A
+  cut-out hit within a tenth of the radius ends its ray, since nothing nearer would be more than a twentieth darker.
 - **What it adds.** The [structures](rendering.md#ray-tracing) are built and held in every frame with ambient
   occlusion on, those with no sun and no light that casts too, which built none before. The pass takes longer
   than the samples' where surfaces fill the frame from close by
