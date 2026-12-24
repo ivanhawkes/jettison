@@ -61,7 +61,7 @@ running, so rough: 182 frames a second on one thread and 273 on four. One film a
 - Films are large: say in the documents how they are kept out of git, as the other cooked assets are.
 
 - Manifest's first use is a feed on any of the three screens of the starter's dash, in place of the document on it
-  ([L106](../../../../../manifest/docs/kanban/01-to-do/graphical-client/p9-ft-l106-instruments-in-the-cabin.md)). They are
+  ([L106](../../../../../manifest/docs/kanban/03-done/graphical-client/p9-ft-l106-instruments-in-the-cabin.md)). They are
   4:3 (the user's call, 2026-12-21, so old video formats fit them): a 4:3 film fills one, and a 16:9 film is fitted
   with bars or cropped.
 

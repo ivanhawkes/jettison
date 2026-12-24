@@ -17,7 +17,7 @@ advertisement on a station's wall.
 <!--more-->
 
 Approved by the user on 2026-12-13. Manifest needs it for the instruments in a ship's cabin
-([L106](../../../../../manifest/docs/kanban/01-to-do/graphical-client/p9-ft-l106-instruments-in-the-cabin.md)), and
+([L106](../../../../../manifest/docs/kanban/03-done/graphical-client/p9-ft-l106-instruments-in-the-cabin.md)), and
 [J123](p3-ft-j123-video-on-a-screen.md) plays video on it. Until then RmlUi's documents were drawn over the finished frame alone, and a material's textures came from files.
 
 **Done when**, in an independent engine scene and in a capture on lavapipe and the GPU:
