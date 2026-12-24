@@ -46,7 +46,7 @@ the frame back to the samples; bodies do not occlude.
 
 **In ordinary scenes** the structures were built already wherever there is a sun or a light that casts. A scene with
 neither now builds them for ambient occlusion alone, on a device that traces it: the `acceleration-structures`
-pass, and megabytes like those [J44](../../02-in-progress/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md#as-built) counted (a kit of 12 instances
+pass, and megabytes like those [J44](p6-ft-j44-ray-traced-sun-shadows.md#as-built) counted (a kit of 12 instances
 2.9 MB, a station's orbit of 1,217 instances 11.0 MB).
 
 **What Manifest sees:** `PathSettings::rayOcclusion`, `--ray-occlusion` and `--no-ray-occlusion`, the setting
