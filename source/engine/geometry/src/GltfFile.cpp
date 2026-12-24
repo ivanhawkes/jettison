@@ -500,7 +500,20 @@ void ReadExtras(
 			parsed.malformed = true;
 			return;
 		}
-		read.push_back({first, static_cast<std::uint32_t>(count), static_cast<float>(error)});
+
+
+		// As far as its error where it was not measured.
+		double stray = error;
+		if (simdjson::dom::element element;
+		    level[kStrayName].get(element) != simdjson::NO_SUCH_FIELD &&
+		    (!ReadNumber(element, stray) || stray < 0.0 || stray > std::numeric_limits<float>::max()))
+		{
+			parsed.malformed = true;
+			return;
+		}
+		read.push_back(
+		    {first, static_cast<std::uint32_t>(count), static_cast<float>(error),
+		     static_cast<float>(stray)});
 		first += static_cast<std::uint32_t>(count);
 	}
 	if (simdjson::dom::element element;

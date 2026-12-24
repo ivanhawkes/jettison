@@ -144,14 +144,16 @@ struct MeshSets
 	std::vector<std::string> colors;
 };
 
-// A level of detail of one mesh: a run of its primitives and its geometric error, the furthest its
-// surface strays from the finest level's, in the mesh's own units. Every level has the primitives
-// the first has, in the same order and with the same materials.
+// A level of detail of one mesh: a run of its primitives; its geometric error, by which it is chosen,
+// how far the simplifier reckons its surface strays from the finest level's; and how far it was
+// measured to at its furthest, up to several times that; both in the mesh's own units. Every level has
+// the primitives the first has, in the same order and with the same materials.
 struct MeshLevel
 {
 	std::uint32_t firstPrimitive{};
 	std::uint32_t primitiveCount{};
 	float error{};
+	float stray{};
 };
 
 // The coarsest of the levels, finest first, whose error is within the most: the one rays are traced

@@ -29,13 +29,6 @@ constexpr std::size_t kMaxGridSide = 128;
 
 using Triangle = std::array<std::uint32_t, 3>;
 
-// A mesh's triangles at rest, its primitives' together, and the vertices they use.
-struct Surface
-{
-	std::vector<glm::dvec3> positions;
-	std::vector<Triangle> triangles;
-};
-
 
 std::runtime_error Error(const GltfFile &file, std::size_t mesh, std::string_view what)
 {
@@ -277,13 +270,17 @@ double FurthestSquared(const Surface &from, const TriangleGrid &to)
 } // namespace
 
 
+float SurfaceDistance(const Surface &surface, const Surface &other)
+{
+	const TriangleGrid grid{surface};
+	const TriangleGrid otherGrid{other};
+	return static_cast<float>(
+	    std::sqrt(std::max(FurthestSquared(surface, otherGrid), FurthestSquared(other, grid))));
+}
+
+
 float MeshDistance(const GltfFile &file, std::size_t mesh, std::size_t other)
 {
-	const Surface surface = ReadSurface(file, mesh);
-	const Surface otherSurface = ReadSurface(file, other);
-	const TriangleGrid grid{surface};
-	const TriangleGrid otherGrid{otherSurface};
-	return static_cast<float>(
-	    std::sqrt(std::max(FurthestSquared(surface, otherGrid), FurthestSquared(otherSurface, grid))));
+	return SurfaceDistance(ReadSurface(file, mesh), ReadSurface(file, other));
 }
 } // namespace Jettison::Geometry

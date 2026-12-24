@@ -676,6 +676,10 @@ TEST_CASE("A cooked mesh's levels have fewer triangles and errors that grow")
 	for (std::size_t index = 1; index < levels.size(); ++index)
 	{
 		CHECK(levels[index].error > levels[index - 1].error);
+
+		// Measured on this rock, up to three times what the simplifier reckons.
+		CHECK(levels[index].stray > levels[index].error);
+		CHECK(levels[index].stray < 5.0f * levels[index].error);
 		CHECK(
 		    Triangles(asset, asset.meshes[0], levels[index]) <
 		    Triangles(asset, asset.meshes[0], levels[index - 1]));
@@ -1326,6 +1330,16 @@ TEST_CASE(
 	REQUIRE(file->Levels(0).size() == 2);
 	CHECK(file->Levels(0)[1].error == 0.5f);
 	CHECK(file->RayTracingLevel(0) == 0);
+
+	// How far a level strays, its error where that was not measured.
+	CHECK(file->Levels(0)[1].stray == 0.5f);
+	const auto strays =
+	    Geometry::GltfFile::Parse(AsBytes(twoLevels("0", R"(0.5,"stray":1.5)")), "levels.gltf");
+	CHECK(strays->Levels(0)[1].stray == 1.5f);
+	for (const char *second : {R"(0.5,"stray":-1)", R"(0.5,"stray":"1")"})
+		CHECK_THROWS_WITH_AS(
+		    Geometry::GltfFile::Parse(AsBytes(twoLevels("0", second)), "levels.gltf"),
+		    doctest::Contains("extras are malformed"), std::runtime_error);
 
 	// The level rays are traced against is one of them.
 	const auto traced = [&](const char *level)

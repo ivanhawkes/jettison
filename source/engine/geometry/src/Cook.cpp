@@ -100,11 +100,13 @@ struct Primitive
 	std::size_t vertexCount{};
 };
 
-// One level's indices per primitive, into the finest level's vertices, and its error.
+// One level's indices per primitive, into the finest level's vertices, its error and how far it was
+// measured to stray (MeshLevel).
 struct Level
 {
 	std::vector<std::vector<std::uint32_t>> indices;
 	float error{};
+	float stray{};
 };
 
 
@@ -520,6 +522,24 @@ float Extent(const std::vector<Primitive> &primitives)
 }
 
 
+Surface SurfaceOf(const std::vector<Primitive> &primitives, const Level &level)
+{
+	Surface surface;
+	for (std::size_t index = 0; index < primitives.size(); ++index)
+	{
+		const auto base = static_cast<std::uint32_t>(surface.positions.size());
+		const std::vector<float> &positions = primitives[index].streams.front().values;
+		for (std::size_t at = 0; at + 2 < positions.size(); at += 3)
+			surface.positions.emplace_back(positions[at], positions[at + 1], positions[at + 2]);
+		const std::vector<std::uint32_t> &indices = level.indices[index];
+		for (std::size_t corner = 0; corner + 2 < indices.size(); corner += 3)
+			surface.triangles.push_back(
+			    {base + indices[corner], base + indices[corner + 1], base + indices[corner + 2]});
+	}
+	return surface;
+}
+
+
 // Each level simplified from the finest, so its error is measured against the finest, with every
 // primitive's border locked, so primitives that meet stay joined at every level. A mesh whose shapes
 // move its vertices keeps its finest alone: the simplifier and the error measure the rest positions,
@@ -585,6 +605,8 @@ std::vector<Level> BuildLevels(
 		if (static_cast<double>(triangles(level)) >
 		    kLeastReduction * static_cast<double>(triangles(previous)))
 			break;
+		level.stray =
+		    SurfaceDistance(SurfaceOf(primitives, levels.front()), SurfaceOf(primitives, level));
 		levels.push_back(std::move(level));
 	}
 	return levels;
@@ -870,8 +892,9 @@ std::string CookedMeshExtras(
 	std::string json = std::format("\"{}\":{{\"{}\":[", kExtrasObject, kLevelsName);
 	for (std::size_t index = 0; index < levels.size(); ++index)
 		json += std::format(
-		    "{}{{\"{}\":{},\"{}\":{}}}", index == 0 ? "" : ",", kPrimitivesName,
-		    levels[index].indices.size(), kErrorName, levels[index].error);
+		    "{}{{\"{}\":{},\"{}\":{},\"{}\":{}}}", index == 0 ? "" : ",", kPrimitivesName,
+		    levels[index].indices.size(), kErrorName, levels[index].error, kStrayName,
+		    levels[index].stray);
 	json +=
 	    std::format("],\"{}\":{},\"{}\":[", kRayTracingLevelName, rayTracingLevel, kTexCoordSetsName);
 	for (std::size_t index = 0; index < texCoords.size(); ++index)

@@ -25,6 +25,8 @@ inline constexpr std::string_view kPrimitivesName = "primitives";
 
 inline constexpr std::string_view kErrorName = "error";
 
+inline constexpr std::string_view kStrayName = "stray";
+
 inline constexpr std::string_view kRayTracingLevelName = "rayTracingLevel";
 
 inline constexpr std::string_view kCookKeyName = "cookKey";
