@@ -391,7 +391,7 @@ MaterialCache::Program MaterialCache::MakeProgram(const std::string &name)
 		}
 	program.defaults = Geometry::ResolveDefaults(program.definition);
 	program.rayVariant = HasRayVariant(name);
-	program.pipelines = Pipelines(name, program, 0);
+	program.pipelines = Pipelines(name, program, program.defaults);
 	return program;
 }
 
@@ -505,8 +505,10 @@ std::size_t MaterialCache::ReloadChangedPrograms(std::span<const std::string> re
 
 
 MaterialCache::Binding MaterialCache::Pipelines(
-    const std::string &name, const Program &program, std::uint32_t variants)
+    const std::string &name, const Program &program, const Geometry::ResolvedMaterial &material)
 {
+	const std::uint32_t variants = material.variants;
+	const bool mirrors = Geometry::MayMirror(program.definition, material);
 	const Geometry::ProgramDefinition &definition = program.definition;
 	const std::string rayName = name + kRayVariantSuffix;
 	const Geometry::ProgramBlend blend = Geometry::BlendOf(definition, variants);
@@ -530,9 +532,10 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	if (binding.transparent)
 	{
 		binding.pipeline = m_pipelines.Get({name, state, m_sceneLayout, variants});
-		binding.rayPipeline = program.rayVariant
-		                          ? m_pipelines.Get({rayName, state, m_rayLayout, variants})
-		                          : binding.pipeline;
+		binding.rayPipeline =
+		    program.rayVariant
+		        ? m_pipelines.Get({rayName, state, m_rayLayout, variants, false, mirrors})
+		        : binding.pipeline;
 		return binding;
 	}
 
@@ -551,7 +554,7 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	}
 	binding.pipeline = m_pipelines.Get({name, state, m_sceneLayout, drawn, true});
 	binding.rayPipeline = program.rayVariant
-	                          ? m_pipelines.Get({rayName, state, m_rayLayout, drawn, true})
+	                          ? m_pipelines.Get({rayName, state, m_rayLayout, drawn, true, mirrors})
 	                          : binding.pipeline;
 	RenderState prepass = m_prepassState;
 	prepass.cullMode = state.cullMode;
@@ -574,7 +577,7 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		meshlets.vertices = VertexLayout::Meshlets;
 		binding.meshletPipeline = m_pipelines.Get({name, meshlets, m_sceneLayout, drawn, true});
 		binding.rayMeshletPipeline =
-		    program.rayVariant ? m_pipelines.Get({rayName, meshlets, m_rayLayout, drawn, true})
+		    program.rayVariant ? m_pipelines.Get({rayName, meshlets, m_rayLayout, drawn, true, mirrors})
 		                       : binding.meshletPipeline;
 		if (binding.doubleSided)
 		{
@@ -670,7 +673,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 			// Every path is checked, and the pipelines built (a variant's for the first time can fail,
 			// its SPIR-V mid-edit), before any texture is loaded or released, so a failure cannot
 			// strand the handles taken before it or leave the material holding ones it gave back.
-			const Binding pipelines = Pipelines(definition.program, program, resolved.variants);
+			const Binding pipelines = Pipelines(definition.program, program, resolved);
 			for (const std::string &path : resolved.textures)
 				if (!path.empty() && !Vfs::FileSystem::IsValidPath(path))
 					throw std::runtime_error("texture '" + path + "' is not a virtual path");

@@ -100,6 +100,53 @@ TEST_CASE("Material: a material and a program round-trip through the YAML archiv
 }
 
 
+TEST_CASE("Material: a material that can never mirror the scene is known by its values")
+{
+	const std::filesystem::path shaders = std::filesystem::path{JETTISON_ASSET_SOURCE_DIR} / "shaders";
+	const auto read = [&](const char *name)
+	{ return ReadProgram(Jettison::Core::ReadTextFile(shaders / name), name); };
+	const ProgramDefinition mesh = read("mesh.program.yaml");
+	const auto mirrors = [](const ProgramDefinition &program, const std::string &values)
+	{
+		const MaterialDefinition material =
+		    ReadMaterial("version: 1\nprogram: any\n" + values, "any.material.yaml");
+		return MayMirror(program, ResolveMaterial(program, material, "any.material.yaml"));
+	};
+	const std::string smooth = "  - {name: metallicRoughness, value: [0, 0.1, 0, 0]}\n";
+
+	// Rough by default, on both layouts, and up to the limit itself.
+	for (const ProgramDefinition &program : {mesh, read("mesh_triplanar.program.yaml")})
+	{
+		CHECK_FALSE(mirrors(program, ""));
+		CHECK_FALSE(
+		    mirrors(program, "parameters:\n  - {name: metallicRoughness, value: [0, 0.3, 0, 0]}\n"));
+		CHECK(mirrors(program, "parameters:\n" + smooth));
+		CHECK(
+		    mirrors(program, "parameters:\n  - {name: reflectionRoughness, value: [0.7, 0, 0, 0]}\n"));
+		CHECK_FALSE(mirrors(
+		    program,
+		    "parameters:\n" + smooth + "  - {name: reflectionRoughness, value: [0, 0, 0, 0]}\n"));
+
+		// A map, or an animation, may take it anywhere.
+		CHECK(mirrors(program, "textures:\n  - {slot: orm, path: textures/orm.linear.png}\n"));
+		CHECK(mirrors(
+		    program,
+		    "animated:\n  - {name: metallicRoughness, wave: Sine, period: 4, from: [0, 0, 0, 0], "
+		    "to: [0, 1, 0, 0]}\n"));
+	}
+
+	// The coat's roughness is its own; hair and skin mirror nothing, and the eye does.
+	CHECK(mirrors(mesh, "parameters:\n  - {name: clearcoat, value: [1, 0, 1, 0]}\n"));
+	CHECK_FALSE(mirrors(mesh, "parameters:\n" + smooth + "  - {name: hair, value: [1, 1, 0.5, 0]}\n"));
+	const std::string skin = "parameters:\n" + smooth + "  - {name: skin, value: [0.01, 0, 0, 1]}\n";
+	CHECK_FALSE(mirrors(mesh, skin));
+	CHECK(mirrors(mesh, skin + "  - {name: iris, value: [0.1, 0.006, 0.002, 0]}\n"));
+
+	// Glass, of a layout of its own, is not read.
+	CHECK(mirrors(read("glass.program.yaml"), ""));
+}
+
+
 TEST_CASE("Material: what a ray hits is read by the layout the program's descriptor names")
 {
 	// reflections.glsl's kHit* places.

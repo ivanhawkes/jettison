@@ -327,11 +327,14 @@ shadow's edge. Each lit program has a variant of its own, built with `RAY_QUERY`
 `_rays` (`kRayVariantSuffix`), whose `SunShadow` in `lighting.glsl` traces (`rays.glsl`'s
 `LightBlocked`) where the plain one samples the maps; it is used for a material whose program has one in
 the same mount as its fragment stage, and a program without, as a mod's may be, is lit unshadowed and
-logged at debug level. While a frame traces, no cascade is drawn, cleared or read, and the
-[close map](#close-map) only for the hair and skin it reaches:
+logged at debug level. A trace is most of such a program, inlined at every place that makes one, and costs time
+in each pixel it draws whether the pixel traces or not, so the sun, its light through skin, the local lights and
+the rays that follow each are [one loop about one trace](decisions.md#rendering) (`TraceLights`, `ReachByRays`).
+While a frame traces, no cascade is drawn, cleared or read, and the [close map](#close-map) only for the hair and
+skin it reaches:
 
 - <a id="close-map-with-rays"></a>**Hair and skin** within the close map take the sun from it as they do without rays:
-  its filtered shadow, hair's depth and skin's spread (`SunReachOf`). It is softer than a ray's, as light is that
+  its filtered shadow, hair's depth and skin's spread (`SunReachByMaps`). It is softer than a ray's, as light is that
   scatters in both, it is what a MetaHuman was matched to Unreal with, and rays through her cards cost several
   times as much. Across its last tenth it gives way to the ray. What it shadows it by is all that the ray
   sees and more, since casters any distance sunwards are drawn into it; but a body is its mesh there and a sphere to the ray.
@@ -430,8 +433,11 @@ ray](#sun-shadows-by-rays). There is no denoiser, so what is mirrored is sharp, 
   it too. While it is on the structures are built in every frame, a sun or none.
 - **The cut-off** is a material's: `reflectionRoughness`, 0.3 by default. A surface up to half as rough takes the
   ray's answer whole, and from there gives way evenly to the cube, so a roughness map crosses it with no line. At 0
-  the material traces nothing. An anisotropic lobe counts as rough as it is where it is roughest, so brushed metal
-  keeps the cube.
+  the material traces nothing. **A material that never mirrors** (`Geometry::MayMirror`) is drawn by a program built
+  without the reflections, by specialisation constant 3 (`kMirrorsConstant`), about a quarter of the size with them:
+  one with no clear coat whose roughness, by no map and never animated, is at the cut-off or over, which looks the
+  same, and all hair, and skin but an eye's, which look the same but where skin is very smooth. An anisotropic lobe
+  counts as rough as it is where it is roughest, so brushed metal keeps the cube.
 - **Energy.** The ray's answer takes the place of the cube's radiance and nothing else: the split sum's reflectance,
   the coat's weight and what each leaves the lobe beneath are as they were. The ray has met what stands in the way,
   so [ambient occlusion](rendering-effects.md#ambient-occlusion) no longer dims what is traced; the material's own
@@ -439,8 +445,8 @@ ray](#sun-shadows-by-rays). There is no denoiser, so what is mirrored is sharp, 
   own, as before, and the cube has no sun in it, so neither counts twice; a lamp's glowing mesh and its light's
   highlight are both seen, as they are without rays.
 - **Clear coat** traces a ray of its own along its own normal, so a coated surface whose base is smooth too traces
-  two. Sheen and hair have no mirror and keep the sky. An eye reflects at its cornea, and skin where it is wet
-  enough. A planet's surface mirrors the cube alone.
+  two. Sheen and hair have no mirror and keep the sky. An eye reflects at its cornea; other skin mirrors the
+  cube alone. A planet's surface mirrors the cube alone.
 - **Where the ray starts** is where [the shadows'](#sun-shadows-by-rays) do (`RayStart`): off the surface by the
   levels' stray and a few pixels' breadth. Where something stands on the surface that start may be inside it: a first
   hit on a back face has the way from the surface to the start traced too, and what is met there is what is mirrored,
@@ -452,7 +458,7 @@ ray](#sun-shadows-by-rays). There is no denoiser, so what is mirrored is sharp, 
   `Surface` by `mesh`'s layout, `Triplanar`, `Glow` for `unlit`, and `Plain`, the default for a game's own
   program, by its first colour alone, matt.
 - **The local lights at a hit** are all that reach it (J128), by the functions a surface seen directly is lit by
-  (`LocalLighting`, `ShadowedLocalLighting`), so a mirror shows a room as it is lit. None is chosen over another:
+  (`LocalLighting`, `LocalRay`), so a mirror shows a room as it is lit. None is chosen over another:
   each fades to nothing at its range and its cone's edge, so none jumps as the camera or a lamp moves. Those that
   cast are shadowed by [the same rule](#local-shadows-by-rays), a ray each for the nearest four, which depends on
   the point alone, so a mirror shows the shadows the surface has. A hit is often out of the view, which the clusters

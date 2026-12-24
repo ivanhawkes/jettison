@@ -340,13 +340,11 @@ float ShadowBreadth(vec3 origin)
 	return max(length(origin) * frame.environment.y, leastShadowBreadth);
 }
 
-// Whether anything stands within so many metres of a point in render space towards a light, whose
-// direction is unit length: a body, or an instance hit from either side, as the cascades draw both, by
-// one ray that ends at the first it meets, no broader further on. The point and the light are
-// both outside every body, so one stands between them only where the way passes its middle.
-bool LightBlocked(vec3 origin, vec3 toLight, float end)
+// Whether a body stands within so many metres of a point in render space towards a light, whose direction
+// is unit length. The point and the light are both outside every body, so one stands between them only
+// where the way passes its middle.
+bool BodyBlocks(vec3 origin, vec3 toLight, float end)
 {
-	stoppedByCutOut = false;
 	for (uint body = 0u; body < uint(rayBodies.length()); ++body)
 	{
 		vec3 toBody = rayBodies[body].xyz - origin;
@@ -354,6 +352,17 @@ bool LightBlocked(vec3 origin, vec3 toLight, float end)
 		if (along > 0.0 && along < end && length(toBody - toLight * along) < rayBodies[body].w)
 			return true;
 	}
+	return false;
+}
+
+// Whether anything stands within so many metres of a point in render space towards a light, whose
+// direction is unit length: a body, or an instance hit from either side, as the cascades draw both, by
+// one ray that ends at the first it meets, no broader further on.
+bool LightBlocked(vec3 origin, vec3 toLight, float end)
+{
+	stoppedByCutOut = false;
+	if (BodyBlocks(origin, toLight, end))
+		return true;
 	RayHit hit;
 	return TraceRay(
 	    origin, toLight, 0.0, min(end, kFarthestRay), gl_RayFlagsTerminateOnFirstHitEXT,

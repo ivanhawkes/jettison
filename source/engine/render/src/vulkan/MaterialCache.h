@@ -488,9 +488,11 @@ class MaterialCache
 	// has none, and always false where nothing is traced.
 	bool HasRayVariant(const std::string &name);
 
-	// The pipelines of a program built with a set of its variants, made the first time they are
-	// asked for: what a binding binds but its block.
-	Binding Pipelines(const std::string &name, const Program &program, std::uint32_t variants);
+	// The pipelines of a program built with the variants a material uses, and by whether it may mirror
+	// (Geometry::MayMirror), made the first time they are asked for: what a binding binds but its
+	// block.
+	Binding Pipelines(
+	    const std::string &name, const Program &program, const Geometry::ResolvedMaterial &material);
 
 	// Resolves a named material again if its definition moved, and takes its textures' elements as
 	// they are now. False while it cannot be drawn yet, or at all.

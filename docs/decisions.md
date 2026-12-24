@@ -935,6 +935,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   the light between strands by rays nearly doubled the opaque pass close up on Betty, and looked harder than the map she
   was matched to Unreal with. The map is drawn in such a frame alone, and no cascade with it.
   [Rendering](rendering.md#close-map-with-rays)
+- **A lit program's rays are traced at one place, and a material that never mirrors is built without the
+  reflections** (2026-12-25, J59c). The program's size cost Betty's close-up 1.6 ms where hardly a ray was traced, in
+  every surface it drew. The trace and its cut-outs were inlined up to a dozen times, 297 KB for a plain surface
+  against 51 now, by the driver's count; its raster program is 90. Marking the functions not to be inlined made it
+  larger. Skin loses the scene's reflection, which only very smooth skin had; an eye keeps it.
+  [Rendering](rendering.md#reflections-by-rays)
 - **Skin under strands takes two rays about the point, each colour weighing them by its radius** (2026-12-25, J59c).
   One lifted over a solid caster's edge clears hair that lies on the skin, so each strand's shadow kept all of its
   red and no other colour. One ray about it leaves black specks; four take out a grain that shows only close up.

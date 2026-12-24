@@ -72,22 +72,24 @@ vec4 HitTriplanar(HitPoint point, uint slot, vec3 position, vec3 weights, float 
 	       HitTexel(word, position.xy, breadth) * weights.z;
 }
 
-// The local lights' share of what a hit sends back, as a surface seen directly has it (ShadeSurfaceSunlit):
-// every light that reaches it, so none jumps in or out as another comes nearer, and of those that cast the
-// nearest few by a ray each. The clusters hold what lights the view alone, so the reflections' own list is
-// walked (frame.glsl's LightList).
+// Adds what the lights send back from a hit, as a surface seen directly has it (ShadeSurfaceSunlit): every
+// local light that reaches it, so none jumps in or out as another comes nearer, and of those that cast the
+// nearest few by a ray each, and the sun, where it faces it, by one from the place given. The clusters hold
+// what lights the view alone, so the reflections' own list is walked (frame.glsl's LightList). The rays are
+// traced at one place, as ReachByRays has it.
 // shortcut: every hit tests every light the rays' range holds, to be put in a grid over the world when a
 // frame holds many hundreds.
-vec3 HitLocalLighting(
-    Surface surface, Lobes lobes, vec3 normal, vec3 toViewer, vec3 at, RaySurface leaves)
+void AddHitLights(
+    Surface surface, Lobes lobes, vec3 normal, vec3 toViewer, vec3 at, RaySurface leaves, bool sunFaces,
+    vec3 sunStart, inout vec3 radiance)
 {
 	// Put back for the ray a coat traces after this one.
 	RaySurface drawn = raySurface;
 	raySurface = leaves;
-	vec3 radiance = vec3(0.0);
+	vec3 local = vec3(0.0);
 	ShadowedLights shadowed = NoShadowedLights();
 	vec3 horizon = SurfaceHorizon(lobes, normal);
-	uint end = frame.counts.x + frame.effects.w - 1u;
+	uint end = frame.counts.x + max(frame.effects.w, 1u) - 1u;
 	for (uint index = frame.counts.x; index < end; ++index)
 	{
 		vec4 reach = lights[index].positionRange;
@@ -96,13 +98,34 @@ vec3 HitLocalLighting(
 			continue;
 		uint light = SortLight(index, at, horizon, shadowed);
 		if (light != kNoLight)
-			radiance += LocalLighting(surface, lobes, normal, toViewer, at, lights[light]);
+			local += LocalLighting(surface, lobes, normal, toViewer, at, lights[light]);
 	}
-	for (uint index = 0u; index < shadowed.count; ++index)
-		radiance += ShadowedLocalLighting(
-		    surface, lobes, normal, toViewer, at, lights[shadowed.light[index]]);
+
+	vec3 toSun = frame.sunDirection.xyz;
+	bool sunLit = sunFaces;
+	uint rays = shadowed.count + (sunFaces ? 1u : 0u);
+	for (uint index = 0u; index < rays; ++index)
+	{
+		bool sun = index == shadowed.count;
+		LightRay ray = LightRay(sunStart, toSun, kNoEnd);
+		bool casts = sun || LocalRay(at, normal, lights[shadowed.light[index]], 0.0, ray);
+		bool blocked = casts && LightBlocked(ray.origin, ray.way, ray.end);
+		if (sun)
+		{
+			sunLit = !blocked;
+			continue;
+		}
+		float lit = blocked ? mix(0.0, 1.0, ShadowCascadeBlend(length(at), kShadowRayRange)) : 1.0;
+		if (lit > 0.0)
+			local += LocalLighting(
+			             surface, lobes, normal, toViewer, at, lights[shadowed.light[index]]) *
+			         lit;
+	}
 	raySurface = drawn;
-	return radiance;
+	radiance += local;
+	if (sunLit)
+		radiance += EvaluatePrincipled(surface, lobes, normal, toViewer, toSun) *
+		            frame.sunColorIntensity.rgb * frame.sunColorIntensity.a;
 }
 
 // The light the surface a ray hits sends back along it, the pixel's view there so many metres broad. It
@@ -227,22 +250,15 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 	        PrefilteredRadiance(reflect(direction, normal), surface.roughness), scaleBias, orm.r,
 	        SpecularAccess(nDotV, orm.r, surface.roughness));
 
-	// The triangle the lights' rays leave is the very one hit, so nothing strays from it.
-	if (frame.effects.w > 1u)
-		radiance += HitLocalLighting(
-		    surface, lobes, normal, toViewer, at, RaySurface(smoothNormal, face, 0.0, bulge));
-
-	// The shadow's ray leaves the very triangle hit, so only for the smooth surface it stands for and a
-	// pixel's breadth, as RayStart has them.
+	// The triangle the lights' rays leave is the very one hit, so nothing strays from it. The sun's
+	// leaves it only for the smooth surface it stands for and a pixel's breadth, as RayStart has them.
 	vec3 toSun = frame.sunDirection.xyz;
-	if (frame.sunDirection.w == 0.0 || dot(normal, toSun) <= 0.0)
-		return radiance;
 	float sunken = clamp(1.0 - dot(face, toSun) / kBulgeSine, 0.0, 1.0);
 	float lift = max(bulge, 0.0) * sunken + length(at) * frame.environment.z;
-	if (LightBlocked(at + face * lift, toSun, kNoEnd))
-		return radiance;
-	return radiance + EvaluatePrincipled(surface, lobes, normal, toViewer, toSun) *
-	                      frame.sunColorIntensity.rgb * frame.sunColorIntensity.a;
+	AddHitLights(
+	    surface, lobes, normal, toViewer, at, RaySurface(smoothNormal, face, 0.0, bulge),
+	    frame.sunDirection.w != 0.0 && dot(normal, toSun) > 0.0, at + face * lift, radiance);
+	return radiance;
 }
 
 // Whether a body, which is not in the structure, stands nearer along a ray than a distance.
@@ -273,16 +289,21 @@ bool TraceReflection(vec3 surface, inout vec3 origin, inout vec3 direction, out 
 		return true;
 	vec3 lift = origin - surface;
 	float height = length(lift);
-	if (height > 0.0 &&
-	    TraceNearest(
-	        surface, lift / height, 0.0, height, gl_RayFlagsCullBackFacingTrianglesEXT, hit))
+	for (uint traced = height > 0.0 ? 0u : 1u; traced < 2u; ++traced)
 	{
-		origin = surface;
-		direction = lift / height;
-		return true;
+		bool toStart = traced == 0u;
+		vec3 from = toStart ? surface : origin;
+		vec3 way = toStart ? lift / height : direction;
+		if (TraceNearest(
+		        from, way, 0.0, toStart ? height : kFarthestRay,
+		        gl_RayFlagsCullBackFacingTrianglesEXT, hit))
+		{
+			origin = from;
+			direction = way;
+			return true;
+		}
 	}
-	return TraceNearest(
-	    origin, direction, 0.0, kFarthestRay, gl_RayFlagsCullBackFacingTrianglesEXT, hit);
+	return false;
 }
 
 // What a specular lobe mirrors along its reflection, given what the environment's cube has there and the
@@ -295,7 +316,7 @@ void MirrorScene(
 	float away = length(renderPosition);
 	float share = MirroredShare(roughness);
 	mirroredBehind = 0.0;
-	if (frame.effects.w == 0u || share <= 0.0 || away >= kShadowRayRange)
+	if (!kMirrors || frame.effects.w == 0u || share <= 0.0 || away >= kShadowRayRange)
 		return;
 	share *= 1.0 - ShadowCascadeBlend(away, kShadowRayRange);
 

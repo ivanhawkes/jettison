@@ -44,6 +44,10 @@ inline constexpr std::uint32_t kDepthLaidConstant = 1;
 // the SPIR-V (UintConstant) and no pipeline sets.
 inline constexpr std::uint32_t kAlphaTestVariantConstant = 2;
 
+// The specialisation constant a ray variant's fragment stage reads whether its material may mirror the
+// scene from (Geometry::MayMirror): constant_id 3, a bool (lighting.glsl's kMirrors).
+inline constexpr std::uint32_t kMirrorsConstant = 3;
+
 // A lit program's variant that takes shadows by rays (lighting.glsl's RAY_QUERY) is a program
 // of its own, under its name with this.
 inline constexpr const char *kRayVariantSuffix = "_rays";
@@ -149,6 +153,9 @@ struct PipelineKey
 
 	// Its depth is the prepass's, given as specialisation constant kDepthLaidConstant.
 	bool depthLaid{false};
+
+	// Its material may mirror the scene by a ray, given as specialisation constant kMirrorsConstant.
+	bool mirrors{true};
 
 	friend auto operator<=>(const PipelineKey &, const PipelineKey &) = default;
 };

@@ -36,9 +36,12 @@ the environment's cube. Let loose without that, all four met whole cards, since 
 - The sun on hair and skin by the close map where it reaches, drawn for them in a frame that traces
   ([rendering](../../../rendering.md#close-map-with-rays)). Betty's crown and brow are then the same to the pixel as
   without rays, lit from the front and from behind.
-- Hair's depth by a ray (`HairDepth`) and skin under strands (`LitBetweenStrands`), for local lights, and for the sun
+- Hair's depth by a ray and skin under strands (`ReachByRays`), for local lights, and for the sun
   past the close map's end.
 - `scene/cutouts.yaml`, the grille's material and texture, and the `cutouts` view.
+- One trace for the sun and the local lights (`TraceLights`, `ReachByRays` in `lighting.glsl`), one for a hit's lights
+  and one for a reflection's own rays (`reflections.glsl`), and programs without reflections for what never mirrors
+  (`Geometry::MayMirror`, `kMirrorsConstant`).
 
 **The rays it adds to a pixel,** all of them only where the pixel's shadow ray was stopped by something cut out, for
 each local light traced and for the sun past 1.5 m (from 1.35 m, where the map starts to give way):
@@ -63,6 +66,24 @@ map, 14.6 by rays before, 11.6 with the depth and the breadth.
 RTX 5070 Ti and the 5060 Ti a build that marks each pixel whose rays met a triangle past its geometry's count marked none,
 in the `cutouts` scene lit, its rays and occlusion views, and Betty close up; the same mark at half the count was in
 a tenth to a quarter of the pixels.
+
+**What the programs' size cost.** With the sun by the close map, Betty's hair close up on the 5070 Ti took 2.31 ms in the
+opaque pass and traced almost nothing there: 0.74 with every trace cut out of the programs, 0.96 by the maps. The
+driver's own count for the fragment stage (5070 Ti, 620.85.02: registers, code), as it was, with parts cut out,
+and now:
+
+| Built | Plain | Hair | Skin | Eye |
+| :--- | :--- | :--- | :--- | :--- |
+| By the maps | 96, 90 KB | 128, 104 KB | 168, 146 KB | 214, 145 KB |
+| By rays, before | 128, 297 KB | 168, 397 KB | 255, 422 KB | 255, 425 KB |
+| Before, without the reflections | 121, 69 KB | 168, 175 KB | 255, 204 KB | 255, 207 KB |
+| Before, without the look into cut-outs | 128, 148 KB | 128, 207 KB | 221, 231 KB | 221, 235 KB |
+| Before, with no trace | 72, 33 KB | 115, 64 KB | 158, 88 KB | 160, 91 KB |
+| Now, where it may mirror | 128, 193 KB | - | - | 255, 250 KB |
+| Now, where it never does | 128, 51 KB | 168, 89 KB | 255, 111 KB | - |
+
+The pictures are the same to the pixel on that card in `kit`, `interior-polished`, `traced`, `reflections` and `canopy`,
+and in Betty's five differ in 0 to 107 pixels of two million, nearly all by one step of 255.
 
 **Exit criterion, met:** the hair cards' and the grille's shadows by rays have their cut-outs (`cutouts`,
 `hair-cards-sun-rays`), and the render suite's rays pass a hole and stop at its edge, from both faces.

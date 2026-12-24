@@ -442,6 +442,36 @@ bool DoubleSided(const ProgramDefinition &program, std::uint32_t variants)
 }
 
 
+bool MayMirror(const ProgramDefinition &program, const ResolvedMaterial &material)
+{
+	const auto uses = [&](std::string_view name)
+	{
+		const auto found = std::ranges::find(program.variants, name, &ProgramVariant::name);
+		return found != program.variants.end() &&
+		       (material.variants & (1u << (found - program.variants.begin()))) != 0;
+	};
+	if (uses("hair") || (uses("skin") && !uses("eye")))
+		return false;
+	if (uses("clearcoat") ||
+	    (program.hit != ProgramHit::Surface && program.hit != ProgramHit::Triplanar))
+		return true;
+
+	// Where both layouts have them, as reflections.glsl's kHitMetallicRoughness and kHitOrmTexture.
+	constexpr std::size_t kMetallicRoughness = 2;
+	constexpr std::size_t kOrmTexture = 2;
+	const auto limit =
+	    std::ranges::find(program.parameters, "reflectionRoughness", &ProgramParameter::name);
+	if (limit == program.parameters.end() || !material.textures[kOrmTexture].empty() ||
+	    material.fallbacks[kOrmTexture] != TextureFallback::White)
+		return true;
+	const auto limitIndex = static_cast<std::size_t>(limit - program.parameters.begin());
+	for (const ResolvedMaterial::Animation &animation : material.animations)
+		if (animation.parameter == kMetallicRoughness || animation.parameter == limitIndex)
+			return true;
+	return material.parameters[kMetallicRoughness].y < material.parameters[limitIndex].x;
+}
+
+
 bool ReadsOpaqueCopy(const ProgramDefinition &program, std::uint32_t variants)
 {
 	if (program.blend == ProgramBlend::Refractive)

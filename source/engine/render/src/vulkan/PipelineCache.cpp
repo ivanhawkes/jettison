@@ -123,10 +123,12 @@ Owned<VkPipeline> PipelineCache::Create(const PipelineKey &key)
 		load(key.program, ShaderStage::Fragment, VK_SHADER_STAGE_FRAGMENT_BIT);
 
 	// A stage that declares no such constant ignores it.
-	const std::array<std::uint32_t, 2> constants{key.variants, key.depthLaid ? VK_TRUE : VK_FALSE};
-	const std::array<VkSpecializationMapEntry, 2> entries{{
+	const std::array<std::uint32_t, 3> constants{
+	    key.variants, key.depthLaid ? VK_TRUE : VK_FALSE, key.mirrors ? VK_TRUE : VK_FALSE};
+	const std::array<VkSpecializationMapEntry, 3> entries{{
 	    {kVariantsConstant, 0, sizeof(std::uint32_t)},
 	    {kDepthLaidConstant, sizeof(std::uint32_t), sizeof(VkBool32)},
+	    {kMirrorsConstant, 2 * sizeof(std::uint32_t), sizeof(VkBool32)},
 	}};
 	const VkSpecializationInfo specialisation{
 	    entries.size(), entries.data(), sizeof(constants), constants.data()};

@@ -329,4 +329,12 @@ ResolvedMaterial ResolveMaterial(
 // double, and the wave is reduced to its cycle in double before anything is a float, so a session
 // hours long moves as smoothly as its first minute.
 void EvaluateParameters(const ResolvedMaterial &material, double time, std::vector<glm::vec4> &out);
+
+// Whether a material's surface may mirror the scene by a ray (docs/rendering.md, "Reflections by
+// rays"), for the ray programs to leave out what traces and lights it. Hair never does, nor skin but an
+// eye's, whose cornea is a mirror; a clear coat may; and else a surface laid out as mesh's (ProgramHit)
+// does not where its roughness, by no map and never animated, is at or over its reflectionRoughness,
+// which shows the same. Smooth hair on a mesh with no tangents, which the cook makes for any that has
+// texture coordinates, draws as a plain surface and mirrors the environment alone.
+bool MayMirror(const ProgramDefinition &program, const ResolvedMaterial &material);
 } // namespace Jettison::Geometry
