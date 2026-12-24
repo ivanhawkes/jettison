@@ -1,0 +1,12 @@
+--- a/Source/Core/DataView.cpp
++++ b/Source/Core/DataView.cpp
+@@ -109,7 +109,8 @@ bool DataViews::Update(DataModel& model, const DirtyVariables& dirty_variables)
+ 			if (!view)
+ 				continue;
+ 
+-			if (view->IsValid())
++			// A view of an element since detached, as a closed document's are, is here until the update ends.
++			if (view->IsValid() && view->GetElement()->GetDataModel() == &model)
+ 				result |= view->Update(model);
+ 		}
+ 

@@ -11,7 +11,9 @@
 
 #include <RmlUi/Core/ComputedValues.h>
 #include <RmlUi/Core/Context.h>
+#include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/Plugin.h>
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -109,6 +111,35 @@ class Scratch : public Test::Scratch
 
   private:
 	Vfs::FileSystem m_files;
+};
+
+// Counts the elements RmlUi makes while it is registered.
+struct ElementCounter : Rml::Plugin
+{
+	int made{0};
+
+	ElementCounter()
+	{
+		Rml::RegisterPlugin(this);
+	}
+
+
+	~ElementCounter() override
+	{
+		Rml::UnregisterPlugin(this);
+	}
+
+
+	int GetEventClasses() override
+	{
+		return EVT_ELEMENT;
+	}
+
+
+	void OnElementCreate(Rml::Element *) override
+	{
+		++made;
+	}
 };
 
 constexpr const char *kMarketDocument = R"rml(<rml>
@@ -365,6 +396,33 @@ TEST_CASE("Ui: a document shows what its data model is bound to, and reads it ag
 	CHECK(bought == std::vector<std::string>{"Gold x10"});
 	CHECK_FALSE(ui.Click(document, "no-such-element"));
 
+	CHECK(ui.Problems() == 0);
+}
+
+
+// The rows a closed document's data-for would add are left behind in the model, by address, and an
+// element made there later shows another row's values (the rmlui-closed-views patch).
+TEST_CASE("Ui: a closed document's views are not run again")
+{
+	RegisterTypes();
+	Scratch scratch;
+	scratch.Put("base/ui/market.rml", kMarketDocument);
+	Ui::UiSystem ui{scratch.Files(), 640, 480};
+	ui.LoadFont("fonts/DroidSans.ttf");
+	Venue venue{"Ostra Highport", Standing::Grey, 0, {{"Copper", 12, 400}}};
+	Ui::DataModel &model = ui.CreateDataModel("market");
+	model.Bind("venue", &venue);
+	model.BindEvent("buy", [](const Rml::VariantList &) {});
+	const Ui::DocumentHandle document = ui.LoadDocument("ui/market.rml");
+	ui.Show(document);
+	ui.Update(0.0);
+
+	ui.Close(document);
+	venue.goods.push_back({"Tin", 41, 90});
+	model.Changed("venue");
+	const ElementCounter elements;
+	ui.Update(0.1);
+	CHECK(elements.made == 0);
 	CHECK(ui.Problems() == 0);
 }
 

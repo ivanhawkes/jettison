@@ -151,7 +151,7 @@ if(JETTISON_PRESENTATION)
 	# Game UI, behind ui (phase 8b). The samples, Lua, Tracy and the plugins are off; RmlUi's own
 	# warnings are not this project's gate. Its containers stay the third-party ones it bundles
 	# (robin_hood maps), which its public headers carry to the shell and a game through ui. In every
-	# presentation tree since 8b. Two patches. rmlui-null-glyphs.patch is for two null pointers FreeType
+	# presentation tree since 8b. Three patches. rmlui-null-glyphs.patch is for two null pointers FreeType
 	# hands over that FreeTypeInterface.cpp follows, each found by the font fuzz target (2026-11-28):
 	# a face whose file names no family has a null family_name, which was copied into a string, a
 	# null read in strlen; and a glyph FreeType rendered no bitmap for, a null buffer under a width
@@ -161,6 +161,9 @@ if(JETTISON_PRESENTATION)
 	# 2026-12-13): the box shadows kept by their look, and the decorators kept in a style sheet, were
 	# handed to a context whose render interface had not made them, so the second of two screens with
 	# one shadow drew it into the first. Each is kept by the render manager too.
+	# rmlui-closed-views.patch is for a closed document's data views, which ran once more in the next
+	# update: a data-for whose list had grown left aliases by element address, which a later element at
+	# that address took, and showed another row. A view whose element has left the model is skipped.
 	block()
 		set(RMLUI_SAMPLES OFF)
 		set(RMLUI_FONT_ENGINE freetype)
@@ -169,7 +172,8 @@ if(JETTISON_PRESENTATION)
 		set(RMLUI_WARNINGS_AS_ERRORS OFF)
 		jettison_patches_hash(rmlui_patches_hash
 			"${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-null-glyphs.patch"
-			"${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-render-managers.patch")
+			"${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-render-managers.patch"
+			"${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-closed-views.patch")
 		FetchContent_Declare(
 		  RmlUi
 		  GIT_REPOSITORY https://github.com/mikke89/RmlUi.git
@@ -179,6 +183,7 @@ if(JETTISON_PRESENTATION)
 		  COMMAND "${CMAKE_COMMAND}" -E echo "patches ${rmlui_patches_hash}"
 		  COMMAND "${GIT_EXECUTABLE}" -C <SOURCE_DIR> apply "${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-null-glyphs.patch"
 		    "${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-render-managers.patch"
+		    "${CMAKE_CURRENT_SOURCE_DIR}/patches/rmlui-closed-views.patch"
 		  SYSTEM
 		  EXCLUDE_FROM_ALL
 		)
