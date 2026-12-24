@@ -143,7 +143,7 @@ vec3 EnvironmentLighting(
 	MirrorScene(reflected, normal, roughest, mirrorTurn, renderPosition, mirrored, mirroredAccess);
 
 	// By what it reflects, not by how bright that is: an edge in a mirror is between the two.
-	float own = dot(surface.albedo, vec3(1.0)) * (1.0 - surface.metallic);
+	float own = dot(surface.baseColor, vec3(1.0)) * (1.0 - surface.metallic);
 	float base = dot(SpecularColor(surface) * scaleBias.x + scaleBias.y, vec3(1.0));
 	shownBehind = base > own ? mirroredBehind : 0.0;
 #endif

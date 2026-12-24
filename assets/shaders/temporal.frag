@@ -80,19 +80,30 @@ void main()
 	float lumas[9];
 	float nearest = -1.0;
 	ivec2 nearestPixel = pixel;
+	vec2 middle = vec2(pixel) + 0.5;
 
-	// How far behind its surface the nearest mirrored thing is, and whether the nearest surface is a mirror.
+	// How far behind its surface the nearest mirrored thing is, and whether all that is here is mirrors: an
+	// edge of one moves as the surface does.
 	float behind = kNoMirror;
-	bool mirror = false;
+	bool mirror = true;
 	bool laid = false;
+
+	// Whether all that is here moves together: a thing thinner than a pixel that moves apart from what is behind
+	// it would, in a frame that misses it, be held where that went.
+	vec2 skyMotion = SkyMotionOf(
+	                     middle, size, vec2(frame.projection[0][0], frame.projection[1][1]),
+	                     transpose(mat3(frame.view)), lastViewProjection, 0.0)
+	                     .xy;
+	vec2 leastMotion = vec2(1.0e6);
+	vec2 mostMotion = vec2(-1.0e6);
 	for (int index = 0; index < 9; ++index)
 	{
 		ivec2 offset = ivec2(index % 3, index / 3) - 1;
 		ivec2 at = clamp(pixel + offset, ivec2(0), last);
 		vec4 drawn = texelFetch(sceneColour, at, 0);
 		vec3 colour = LumaChroma(Compressed(Sane(drawn.rgb), exposure));
-		if (drawn.a < 0.0)
-			behind = min(behind, -drawn.a);
+		mirror = mirror && drawn.a < 0.0;
+		behind = min(behind, abs(drawn.a));
 		if (at == pixel)
 			laid = MostlyLaid(drawn.a, drawn.rgb);
 		lumas[index] = colour.x;
@@ -105,23 +116,22 @@ void main()
 		filtered += colour * weight;
 		weights += weight;
 		float depth = texelFetch(sceneDepth, at, 0).r;
+		vec2 moved = depth > 0.0 ? texelFetch(sceneMotion, at, 0).xy : skyMotion;
+		leastMotion = min(leastMotion, moved);
+		mostMotion = max(mostMotion, moved);
 		if (depth > nearest)
 		{
 			nearest = depth;
 			nearestPixel = at;
-			mirror = drawn.a < 0.0;
 		}
 	}
 	mean /= 9.0;
 	vec3 deviation = sqrt(max(squares / 9.0 - mean * mean, vec3(0.0)));
 	filtered /= weights;
 
-	vec2 middle = vec2(pixel) + 0.5;
 	vec4 motion = nearest > 0.0
 	                  ? texelFetch(sceneMotion, nearestPixel, 0)
-	                  : SkyMotionOf(
-	                        middle, size, vec2(frame.projection[0][0], frame.projection[1][1]),
-	                        transpose(mat3(frame.view)), lastViewProjection, jitter.z);
+	                  : vec4(skyMotion, 1.0, jitter.z);
 
 	// What covered the surface is found where the surface was, and its history where what it shows was.
 	ivec2 was = clamp(ivec2(floor(middle - motion.xy)), ivec2(0), last);
@@ -147,7 +157,8 @@ void main()
 	             uintBitsToFloat(lastDepths[was.y * int(size.x) + was.x])))
 		frames = 0.0;
 
-	float hold = !laid && IsThin(
+	bool together = all(lessThan(mostMotion - leastMotion, vec2(kTogetherMotion)));
+	float hold = together && !laid && IsThin(
 	                 lumas[0], lumas[1], lumas[2], lumas[3], lumas[4], lumas[5], lumas[6], lumas[7],
 	                 lumas[8], most.x - least.x)
 	                 ? 1.0
@@ -159,7 +170,7 @@ void main()
 		bool still = motion.xy == vec2(0.0);
 		vec4 before = texelFetch(history, texel, 0);
 		vec3 kept = still ? LumaChroma(Compressed(before.rgb, exposure)) : HistoryAt(at, size, exposure);
-		age = min(min(HistoryAge(before.a), frames), still ? kStillFrames : kMovingFrames);
+		age = min(min(HistoryAge(before.a), frames), MostFrames(motion.xy));
 		float held = max(HistoryHold(before.a) - 1.0 / float(kTemporalPhases), 0.0);
 
 		// Held to the neighbours, but for a thin feature some frames miss.

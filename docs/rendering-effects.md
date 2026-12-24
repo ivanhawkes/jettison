@@ -295,7 +295,7 @@ is `render/Temporal.h`.
 - **The resolve** (`temporal.frag`) filters the frame's nine nearest samples about the pixel's middle, reads
   the history by a cubic, texel for texel where nothing moved, and keeps it within the spread of those
   nine. A thing a pixel or less across (`IsThin`), which some frames' samples miss, holds its history
-  for a turn of the jitter. A screen's surface keeps one frame of history in a frame that draws it again, so
+  for a turn of the jitter, where it moves with what is round it. A screen's surface keeps one frame of history in a frame that draws it again, so
   a reading changes at once.
 - **What a mirror shows** moves as its image does and not as its surface: where the
   [rays](rendering.md#reflections-by-rays) trace a reflection and the surface shows more of it than of its own
@@ -755,8 +755,8 @@ canopy in each outline style's shape), which the `canopy` frame holds.
   by the resolve's bounds; the hair cards' coverage is cut at a half, not dithered
   ([J59d](kanban/01-to-do/characters/p6-ft-j59d-the-alpha-dither-with-j49.md)); a sequence's cut between two shots under a kilometre apart is not known as one, and
   is left to the depths and the bounds; the ray check does not run under it.
-  A highlight sliding over moving glass leaves specks. Small lettering is softer while the view moves, and a reflection is followed by the movement of what
-  reflects it, so a mirrored edge flickers ([J49a](kanban/02-in-progress/geometry-and-ray-tracing/p6-ft-j49a-motion-history-and-temporal-aa.md)).
+  Small lettering is softer while the view moves, and a thing that moves past a still mirror is not followed in it
+  ([J49a](kanban/03-done/geometry-and-ray-tracing/p6-ft-j49a-motion-history-and-temporal-aa.md)).
 - No tinted transparent shadows: [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md).
   Particles are sorted within an emitter, not across emitters, which are sorted by their bounds'
   centres among the transparent draws: [particles](#particles). Blended draws are sorted by their centres, not their surfaces, so two that

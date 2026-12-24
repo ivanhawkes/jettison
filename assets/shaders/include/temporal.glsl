@@ -18,6 +18,10 @@ const int kTemporalPhases = 8;
 const float kMovingFrames = 12.0f;
 const float kStillFrames = 32.0f;
 
+// The movement, in pixels a frame, from which a history is renewed as a moving one's: what creeps blurs less at
+// a time, and the phases' turn shows in it as in what is still.
+const float kMovingSpeed = 0.25f;
+
 // Less movement than this, in pixels, is none: what is left of the arithmetic of a still scene.
 const float kStillMotion = 1.0f / 256.0f;
 
@@ -35,6 +39,10 @@ const float kReconstructionFalloff = 2.3f;
 
 // How alike two neighbours' brightness is to be one surface's, as a share of the neighbourhood's range.
 const float kAlikeShare = 0.35f;
+
+// How far apart, in pixels a frame, things may move for a thin one to be held with what is round it: over a
+// turn of the phases, a pixel.
+const float kTogetherMotion = 1.0f / float(kTemporalPhases);
 
 // The least range of a neighbourhood's brightness, of 1, for a thin feature to be looked for in it.
 const float kLeastThinRange = 0.02f;
@@ -101,6 +109,12 @@ vec4 MirroredMotionOf(
 	if (last.w <= nearPlane)
 		return vec4(0.0f);
 	return MotionTo(last, pixel, viewport, motion.z, motion.w);
+}
+
+// The most frames a history counts as, by how far it moved.
+float MostFrames(vec2 motion)
+{
+	return mix(kStillFrames, kMovingFrames, min(length(motion) / kMovingSpeed, 1.0f));
 }
 
 // The reversed depth a surface had last frame, by its motion.

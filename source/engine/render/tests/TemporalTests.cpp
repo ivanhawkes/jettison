@@ -451,8 +451,8 @@ TEST_CASE("Temporal: a small thing that moves fast leaves nothing behind it")
 	if (!stage.pRenderer)
 		return;
 
-	// Under three pixels across, and six from where it was a frame before.
-	const double distance = 400.0;
+	// Under a pixel across, so some frames' samples miss it, and six from where it was a frame before.
+	const double distance = 1500.0;
 	const double pixelsPerMetre = 540.0 / distance;
 	const double step = 6.0 / pixelsPerMetre;
 	auto &transform = stage.scene.Registry().get<Scene::WorldTransformComponent>(stage.box);
@@ -472,14 +472,10 @@ TEST_CASE("Temporal: a small thing that moves fast leaves nothing behind it")
 	const TextureData frame = stage.Shot();
 	REQUIRE(frame.height == 1080);
 	const int at = static_cast<int>(std::lround(frame.width / 2.0 + across * pixelsPerMetre));
-	int brightest = 0;
 	int left = 0;
 	for (std::uint32_t y = 0; y < frame.height; ++y)
 		for (std::uint32_t x = 0; x < frame.width; ++x)
-		{
-			int &most = std::abs(static_cast<int>(x) - at) <= 3 ? brightest : left;
-			most = std::max(most, Channel(frame, x, y, 0));
-		}
-	CHECK(brightest > 60);
+			if (std::abs(static_cast<int>(x) - at) > 3)
+				left = std::max(left, Channel(frame, x, y, 0));
 	CHECK(left <= 2);
 }

@@ -20,8 +20,8 @@ its pictures are agreed to be the better.
 
 ## What remains
 
-What J49a found worse with it, put right or accepted; the cost of both measured on both cards
-([J49a](../../02-in-progress/geometry-and-ray-tracing/p6-ft-j49a-motion-history-and-temporal-aa.md)); the default changed and the reference views drawn again; then MSAA, its
+What J49a found worse with it, small lettering that softens while the view turns, put right or accepted; the cost of both measured on both cards
+([J49a](../../03-done/geometry-and-ray-tracing/p6-ft-j49a-motion-history-and-temporal-aa.md)); the default changed and the reference views drawn again; then MSAA, its
 resolves, its shader variants and the setting taken out, which is what lets the visibility buffer
 ([J50](p6-ft-j50-visibility-buffer-and-software-raster.md)) in.
 
