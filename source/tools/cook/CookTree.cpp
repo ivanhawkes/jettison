@@ -41,6 +41,7 @@
 #include <jettison/geometry/Material.h>
 #include <jettison/geometry/MaterialTextures.h>
 #include <jettison/geometry/Meshlets.h>
+#include <jettison/geometry/Opacity.h>
 #include <jettison/geometry/TextureMap.h>
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/math/Integer.h>
@@ -68,6 +69,10 @@ constexpr std::string_view kModelOutputExtension = ".glb";
 constexpr std::string_view kTextureOutputExtension = ".ktx2";
 
 constexpr std::string_view kMeshletsOutputExtension = ".meshlets";
+
+// The opacity file of a model with a cut-out material, a source of its own in the record, by this path,
+// since it is made of what the model and its textures were cooked to.
+constexpr std::string_view kOpacityOutputExtension = ".opacity";
 
 // A MetaHuman's outputs after its model's three (MetaHumanRig).
 constexpr std::size_t kHeadRigOutput = 3;
@@ -149,6 +154,9 @@ struct RecordEntry
 	// The images a model's library materials take from its glTF materials, as the source tree has
 	// them, cooked loose as a material file's are.
 	std::vector<std::string> looseImages;
+
+	// The library materials that cut a model out (Geometry::CutOutOf), as its GLB names them.
+	std::vector<std::string> cutOuts;
 };
 
 struct Record
@@ -192,6 +200,7 @@ struct Outcome
 	std::vector<std::string> references;
 	std::vector<std::string> materials;
 	std::vector<std::string> looseImages;
+	std::vector<std::string> cutOuts;
 };
 
 // What a glTF names outside itself: the files its buffers and images are in, sorted, and its
@@ -217,7 +226,8 @@ void RegisterTypes()
 		    .Field<&RecordEntry::written>("written", Attribute::Saved)
 		    .Field<&RecordEntry::references>("references", Attribute::Saved)
 		    .Field<&RecordEntry::materials>("materials", Attribute::Saved)
-		    .Field<&RecordEntry::looseImages>("looseImages", Attribute::Saved);
+		    .Field<&RecordEntry::looseImages>("looseImages", Attribute::Saved)
+		    .Field<&RecordEntry::cutOuts>("cutOuts", Attribute::Saved);
 		RegisterType<Record>("Cook.Record")
 		    .Field<&Record::cook>("cook", Attribute::Saved)
 		    .Field<&Record::sources>("sources", Attribute::Saved);
@@ -860,6 +870,7 @@ class TreeCook
 			others.push_back(&source);
 		}
 		ProcessAll(WithoutClashes(std::move(others), models));
+		CookOpacities();
 
 		DeleteLostOutputs();
 		Core::WriteFileDurably(
@@ -1188,6 +1199,7 @@ class TreeCook
 					ModelOutputs written = CookModel(source, bytes, layers, key, threads);
 					outputs.insert(outputs.end(), written.materials.begin(), written.materials.end());
 					outcome.looseImages = std::move(written.images);
+					outcome.cutOuts = std::move(written.cutOuts);
 					break;
 				}
 				case Kind::Image:
@@ -1206,8 +1218,8 @@ class TreeCook
 			}
 			outcome.result = Result::Cooked;
 			std::string written = WrittenHash(outputs);
-			outcome.entry = RecordEntry{key,        std::move(outputs), std::move(written),
-			                            references, materials,          outcome.looseImages};
+			outcome.entry = RecordEntry{key,       std::move(outputs),  std::move(written), references,
+			                            materials, outcome.looseImages, outcome.cutOuts};
 			return outcome;
 		}
 		catch (const std::exception &error)
@@ -1220,11 +1232,12 @@ class TreeCook
 
 
 	// What a model's cook wrote besides its three files: the library materials its glTF materials gave
-	// values to, and the images those name.
+	// values to, and the images those name; and the materials that cut it out.
 	struct ModelOutputs
 	{
 		std::vector<std::string> materials;
 		std::vector<std::string> images;
+		std::vector<std::string> cutOuts;
 	};
 
 
@@ -1327,6 +1340,17 @@ class TreeCook
 				outputs.materials.push_back(filled->path);
 				filledMaterials.emplace_back(filled->path, std::move(filled->bytes));
 			}
+		}
+		for (const Geometry::LibraryMaterial &material : library)
+		{
+			const auto filled = std::ranges::find(
+			    filledMaterials, material.path, &std::pair<std::string, Bytes>::first);
+			const Bytes read = filled != filledMaterials.end()
+			                       ? filled->second
+			                       : Core::ReadFile(m_source / material.path);
+			if (Geometry::CutOutOf(Geometry::ReadMaterial(Core::AsText(read), material.path)) &&
+			    std::ranges::find(outputs.cutOuts, material.path) == outputs.cutOuts.end())
+				outputs.cutOuts.push_back(material.path);
 		}
 		const Bytes model = Geometry::CookModel(
 		    *pFile, settings.lod, key, images,
@@ -1458,6 +1482,108 @@ class TreeCook
 			        error.what()));
 		}
 		return material;
+	}
+
+
+	// The opacity file of each model a material cuts out, once every material and texture is cooked.
+	void CookOpacities()
+	{
+		std::vector<std::pair<std::string, const RecordEntry *>> models;
+		for (const auto &[path, entry] : m_next.sources)
+			if (!entry.cutOuts.empty())
+				models.emplace_back(
+				    WithExtension(entry.outputs.front(), kOpacityOutputExtension), &entry);
+		ThreadBudget threads{Jobs::WorkerPool::DefaultThreads()};
+		std::vector<Outcome> outcomes(models.size());
+		threads.ParallelFor(
+		    models.size(), [&](std::size_t index)
+		    { outcomes[index] = CookOpacity(models[index].first, *models[index].second, threads); });
+		for (std::size_t index = 0; index < models.size(); ++index)
+			Take({models[index].first, Kind::Model, {models[index].first}}, outcomes[index]);
+	}
+
+
+	// Made of outputs alone, so its key is of their bytes: the GLB's cook, and each of its materials
+	// that cuts it out with the texture it does so by. A texture that is not among them, another
+	// mount's, has no bake.
+	Outcome CookOpacity(const std::string &path, const RecordEntry &model, ThreadBudget &threads) const
+	{
+		Outcome outcome;
+		try
+		{
+			struct Cut
+			{
+				Geometry::CutOut cutOut;
+				Bytes texture;
+			};
+			std::map<std::string, Cut> cuts;
+			std::uint64_t hash = Core::HashCombine(Core::Fnv1a64(path), Core::Fnv1a64(model.key));
+			for (const std::string &material : model.cutOuts)
+			{
+				const std::optional<Bytes> bytes = Core::TryReadFile(m_output / material);
+				const std::optional<Geometry::CutOut> cutOut =
+				    bytes ? Geometry::CutOutOf(Geometry::ReadMaterial(Core::AsText(*bytes), material))
+				          : std::nullopt;
+				if (!cutOut || !StaysWithin(cutOut->texture) ||
+				    !cutOut->texture.ends_with(kTextureOutputExtension))
+					continue;
+				std::optional<Bytes> texture = Core::TryReadFile(m_output / cutOut->texture);
+				if (!texture)
+					continue;
+				hash = Core::HashCombine(hash, Core::Fnv1a64(material));
+				hash = Core::HashCombine(hash, Geometry::HashOf(*cutOut));
+				hash = Core::HashCombine(hash, Core::Fnv1a64(*texture));
+				cuts.emplace(material, Cut{*cutOut, std::move(*texture)});
+			}
+			outcome.entry.key = std::format("{:016x}", hash);
+			outcome.entry.outputs = {path};
+			if (Unchanged(path, outcome.entry.key))
+			{
+				outcome.result = Result::Skipped;
+				outcome.entry = m_previous.sources.at(path);
+				return outcome;
+			}
+			if (m_present.contains(path))
+				throw std::runtime_error(
+				    std::format("{}: it has the name of a file the cook makes for a model", path));
+			if (const auto link = LinkWithin(m_output, path))
+				throw std::runtime_error(
+				    std::format(
+				        "{}: it would be written through {}, a symbolic link in the output", path,
+				        *link));
+
+			const std::string &glb = model.outputs.front();
+			const auto pFile = Geometry::GltfFile::Parse(Core::ReadFile(m_output / glb), glb);
+			Geometry::OpacityFile file{pFile->CookKey(), {}};
+			std::map<std::string, std::vector<Geometry::AlphaLevel>> levels;
+			for (const auto &[material, cut] : cuts)
+				if (!levels.contains(cut.cutOut.texture))
+					levels.emplace(cut.cutOut.texture, AlphaLevels(cut.texture, cut.cutOut.texture));
+			const fastgltf::Asset &asset = pFile->Asset();
+			for (std::uint32_t mesh = 0; mesh < asset.meshes.size(); ++mesh)
+				for (std::uint32_t index = 0; index < asset.meshes[mesh].primitives.size(); ++index)
+				{
+					const auto &material = asset.meshes[mesh].primitives[index].materialIndex;
+					const auto cut =
+					    material ? cuts.find(pFile->LibraryMaterial(*material)) : cuts.end();
+					if (cut == cuts.end())
+						continue;
+					if (std::optional<Geometry::OpacityPart> part = Geometry::BakeOpacity(
+					        *pFile, mesh, index, cut->second.cutOut,
+					        levels.at(cut->second.cutOut.texture),
+					        std::bind_front(&ThreadBudget::ParallelFor, &threads)))
+						file.parts.push_back(std::move(*part));
+				}
+			Core::WriteFileDurably(m_output / path, Geometry::WriteOpacityFile(file));
+			outcome.entry.written = WrittenHash(outcome.entry.outputs);
+			outcome.result = Result::Cooked;
+		}
+		catch (const std::exception &error)
+		{
+			outcome.result = Result::Refused;
+			outcome.refusal = error.what();
+		}
+		return outcome;
 	}
 
 

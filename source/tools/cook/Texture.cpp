@@ -308,4 +308,39 @@ void CheckModelImage(std::span<const std::byte> ktx2, std::string_view name, Col
 		        "that are multiples of {}; resize the source",
 		        name, width, height, kBasisuSideMultiple));
 }
+
+
+std::vector<Geometry::AlphaLevel> AlphaLevels(std::span<const std::byte> ktx2, std::string_view name)
+{
+	const auto check = [&](KTX_error_code result)
+	{
+		if (result != KTX_SUCCESS)
+			throw std::runtime_error(
+			    std::format("Cannot read the alpha of {}: {}", name, ktxErrorString(result)));
+	};
+	ktxTexture2 *pRead = nullptr;
+	check(ktxTexture2_CreateFromMemory(
+	    reinterpret_cast<const ktx_uint8_t *>(ktx2.data()), ktx2.size(),
+	    KTX_TEXTURE_CREATE_LOAD_IMAGE_DATA_BIT, &pRead));
+	const std::unique_ptr<ktxTexture2, TextureDeleter> texture{pRead};
+	if (!ktxTexture2_NeedsTranscoding(texture.get()))
+		throw std::runtime_error(
+		    std::format("Cannot read the alpha of {}: it is not Basis Universal", name));
+	check(ktxTexture2_TranscodeBasis(texture.get(), KTX_TTF_RGBA32, 0));
+	std::vector<Geometry::AlphaLevel> levels;
+	for (std::uint32_t index = 0; index < texture->numLevels; ++index)
+	{
+		Geometry::AlphaLevel &level = levels.emplace_back();
+		level.width = std::max(texture->baseWidth >> index, 1u);
+		level.height = std::max(texture->baseHeight >> index, 1u);
+		ktx_size_t offset = 0;
+		check(ktxTexture2_GetImageOffset(texture.get(), index, 0, 0, &offset));
+		const std::size_t texels = std::size_t{level.width} * level.height;
+		level.alpha.reserve(texels);
+		const ktx_uint8_t *pTexels = ktxTexture_GetData(ktxTexture(texture.get())) + offset;
+		for (std::size_t texel = 0; texel < texels; ++texel)
+			level.alpha.push_back(pTexels[(texel * kRgbaChannels) + kRgbaChannels - 1]);
+	}
+	return levels;
+}
 } // namespace Jettison::Cook

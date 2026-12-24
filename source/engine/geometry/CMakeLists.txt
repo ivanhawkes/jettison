@@ -15,6 +15,7 @@ jettison_add_module(geometry
 		include/jettison/geometry/Material.h
 		include/jettison/geometry/MaterialTextures.h
 		include/jettison/geometry/Meshlets.h
+		include/jettison/geometry/Opacity.h
 		include/jettison/geometry/PoseDriver.h
 		include/jettison/geometry/Tangents.h
 		include/jettison/geometry/TextureMap.h
@@ -29,6 +30,7 @@ jettison_add_module(geometry
 		src/Material.cpp
 		src/MaterialTextures.cpp
 		src/Meshlets.cpp
+		src/Opacity.cpp
 		src/PoseDriver.cpp
 		src/Tangents.cpp
 		src/TextureMap.cpp
@@ -39,6 +41,7 @@ jettison_add_module(geometry
 		tests/GeometryTests.cpp
 		tests/GltfBuilderTests.cpp
 		tests/MaterialTests.cpp
+		tests/OpacityTests.cpp
 		tests/PoseDriverTests.cpp
 		tests/TangentTests.cpp
 	PUBLIC_LIBRARIES

@@ -5,6 +5,8 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/geometry/Opacity.h>
+
 #include "Settings.h"
 
 namespace Jettison::Cook
@@ -33,4 +35,9 @@ std::vector<std::byte> EncodeTexture(
 // of an image in a model: Basis Universal (UASTC with no supercompression or zstd, or ETC1S in
 // BasisLZ), with sides that are multiples of 4, and a data image's colour primaries unspecified.
 void CheckModelImage(std::span<const std::byte> ktx2, std::string_view name, ColourSpace colourSpace);
+
+// A KTX 2 file's alpha, level by level, as a device reads it but for the format it is transcoded to:
+// 255 throughout for one with none. Throws std::runtime_error naming the image for bytes that do not
+// decode.
+std::vector<Geometry::AlphaLevel> AlphaLevels(std::span<const std::byte> ktx2, std::string_view name);
 } // namespace Jettison::Cook

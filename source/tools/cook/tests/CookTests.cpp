@@ -44,6 +44,7 @@
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Material.h>
 #include <jettison/geometry/Meshlets.h>
+#include <jettison/geometry/Opacity.h>
 #include <jettison/physics/CollisionFile.h>
 #include <jettison/test/Checks.h>
 
@@ -74,8 +75,9 @@ void WriteText(const fs::path &path, const std::string &text)
 }
 
 
-// RGB pixels, side by side rows of them, as a PNG.
-std::vector<unsigned char> PngBytes(const std::vector<unsigned char> &pixels, int side)
+// Pixels of so many channels, side by side rows of them, as a PNG.
+std::vector<unsigned char> PngBytes(
+    const std::vector<unsigned char> &pixels, int side, int channels = 3)
 {
 	std::vector<unsigned char> png;
 	stbi_write_png_to_func(
@@ -85,7 +87,7 @@ std::vector<unsigned char> PngBytes(const std::vector<unsigned char> &pixels, in
 		    const auto *pBytes = static_cast<const unsigned char *>(pData);
 		    out.insert(out.end(), pBytes, pBytes + size);
 	    },
-	    &png, side, side, 3, pixels.data(), side * 3);
+	    &png, side, side, channels, pixels.data(), side * channels);
 	return png;
 }
 
@@ -100,6 +102,18 @@ void WritePng(const fs::path &path, int shade, int side = 8)
 			    pixels.end(), {static_cast<unsigned char>(x * 32), static_cast<unsigned char>(y * 32),
 			                   static_cast<unsigned char>(shade)});
 	const std::vector<unsigned char> png = PngBytes(pixels, side);
+	Write(path, png.data(), png.size());
+}
+
+
+// A white PNG of one alpha.
+void WriteAlphaPng(const fs::path &path, unsigned char alpha)
+{
+	constexpr int kSide = 8;
+	std::vector<unsigned char> pixels(static_cast<std::size_t>(kSide * kSide * 4), 255);
+	for (std::size_t pixel = 3; pixel < pixels.size(); pixel += 4)
+		pixels[pixel] = alpha;
+	const std::vector<unsigned char> png = PngBytes(pixels, kSide, 4);
 	Write(path, png.data(), png.size());
 }
 
@@ -1202,6 +1216,62 @@ TEST_CASE("A model's material binds the library material of its name, whose path
 	    fixture.Run().cooked ==
 	    std::vector<std::string>{"models/terrain.gltf", "materials/trims/panel.material.yaml"});
 	CHECK(ModelKey(fixture) != moved);
+}
+
+
+TEST_CASE(
+    "A model a material cuts out has an opacity file, made again with its material or its texture")
+{
+	const Fixture fixture{"opacity"};
+	const fs::path opacity = fixture.output / "models" / "terrain.opacity";
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(!fs::exists(opacity));
+
+	const fs::path material = fixture.source / "materials" / "panel.material.yaml";
+	const auto cutAt = [&](std::string_view cutoff)
+	{
+		WriteText(
+		    material,
+		    "version: 1\nprogram: mesh\nparameters:\n  - {name: alphaTest, value: [" +
+		        std::string{cutoff} +
+		        ", 0, 0, 0]}\ntextures:\n  - {slot: baseColor, path: textures/panel-color.png}\n");
+	};
+	const auto read = [&]
+	{ return Geometry::ReadOpacityFile(Core::ReadFile(opacity), "terrain.opacity"); };
+	const auto states = [](const Geometry::OpacityPart &part, std::int32_t state)
+	{ return std::ranges::count(part.indices, ~state); };
+	cutAt("0.5");
+	REQUIRE(fixture.Run().refusals.empty());
+	Geometry::OpacityFile file = read();
+	CHECK(file.cookKey == ModelKey(fixture));
+
+	// Each of its two levels.
+	REQUIRE(file.parts.size() == 2);
+	const auto triangles = static_cast<std::ptrdiff_t>(file.parts[0].indices.size());
+	REQUIRE(triangles > 0);
+
+	// An image with no alpha is there throughout, and one of none is not anywhere.
+	CHECK(states(file.parts[0], 1) == triangles);
+	CHECK(fixture.Run().cooked.empty());
+	WriteAlphaPng(fixture.source / "textures" / "panel-color.png", 0);
+	CHECK(
+	    fixture.Run().cooked ==
+	    std::vector<std::string>{"textures/panel-color.png", "models/terrain.opacity"});
+	CHECK(states(read().parts.at(0), 0) == triangles);
+
+	// Its material's own values, by which the renderer knows a bake for it.
+	const std::uint64_t cutOut = read().parts.at(0).cutOut;
+	cutAt("0.25");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(read().parts.at(0).cutOut != cutOut);
+	CHECK(read().cookKey == ModelKey(fixture));
+
+	// One lost is made again, and one with nothing left to cut out goes.
+	fs::remove(opacity);
+	CHECK(fixture.Run().cooked == std::vector<std::string>{"models/terrain.opacity"});
+	WriteText(material, "version: 1\nprogram: mesh\n");
+	REQUIRE(fixture.Run().refusals.empty());
+	CHECK(!fs::exists(opacity));
 }
 
 
