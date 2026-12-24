@@ -177,7 +177,7 @@ flowchart LR
 | `sim.events` | Gives each event to the scripts, the event sounds and the pick (logged as `Picked … at … m` or `Picked nothing`) |
 | `scene.update` | World transforms, animation and rigs ([scenes](scene.md), [animation](animation.md)) |
 | `camera.rig`, `camera.sequence` | The orbit and pilot cameras, then a cinematic over them |
-| `audio.update` | The listener at the camera, clip events, sources and the mixer ([audio](audio.md)) |
+| `audio.update` | The listener at the camera, clip events, sources, driven sounds and the mixer ([audio](audio.md)); a game sets a driven sound's drive before it |
 | `scene.debug` | Each mesh's axes and each light, when F2 shows them |
 | `shell.bodies` | The bodies of the frame the game picks in, as Jolt has their shapes, when the Scene panel's Physics bodies or `bodies on` shows them ([seeing the bodies](physics.md#seeing-the-bodies)) |
 | `resource.update` | Finishes loads and hot reloads, so a reloaded file draws this frame |

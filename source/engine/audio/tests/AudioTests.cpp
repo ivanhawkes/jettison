@@ -2,6 +2,7 @@
 #include <jettison/animation/ControlRig.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/audio/AudioSystem.h>
+#include <jettison/audio/DrivenSounds.h>
 #include <jettison/audio/EventSounds.h>
 #include <jettison/audio/SoundSources.h>
 #include <jettison/core/Bytes.h>
@@ -16,6 +17,7 @@
 #include <jettison/scene/SceneSystems.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/Events.h>
+#include <jettison/test/Checks.h>
 #include <jettison/test/LogCapture.h>
 #include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
@@ -1692,6 +1694,9 @@ TEST_CASE("Audio: a streamed sound plays what its feed gives, from where it is, 
 
 namespace
 {
+// A frame of a game's at 60 a second.
+constexpr double kFrameSeconds = 1.0 / 60.0;
+
 const glm::dquat kLevel{1.0, 0.0, 0.0, 0.0};
 
 // Full volume out to a kilometre, so a tone's level is not its distance's.
@@ -1904,6 +1909,86 @@ TEST_CASE("Audio: a jump of the origin, a teleport and a cut are heard as no spe
 }
 
 
+TEST_CASE("Audio: a loop at no volume is stopped where it is, and plays on at once when it has one")
+{
+	Scratch scratch;
+	scratch.Put("tone.wav", Tones({200.0}, 0.25));
+	for (const bool positioned : {true, false})
+	{
+		CAPTURE(positioned);
+		AudioSystem audio(scratch.Files(), NoDevice());
+		const Audio::SourceHandle source =
+		    positioned ? audio.Play("tone.wav", Bus::Effects, {0.0, 0.0, -10.0}, true, kNear)
+		               : audio.PlayFlat("tone.wav", Bus::Effects, true);
+		const std::vector<float> full = Hear(audio, 30);
+		const double loud = Level(full, 200.0);
+		REQUIRE(loud > 0.1);
+		std::vector<float> all = full;
+		const auto hear = [&](int frames)
+		{
+			std::vector<float> more = Hear(audio, frames);
+			all.insert(all.end(), more.begin(), more.end());
+			return more;
+		};
+
+		audio.SetVolume(source, 0.0f);
+		hear(20);
+		const double rested = audio.PlayPosition(source);
+		const std::vector<float> silence = hear(30);
+		CHECK(std::ranges::all_of(silence, [](float sample) { return sample == 0.0f; }));
+		CHECK(audio.PlayPosition(source) == rested);
+		CHECK(audio.IsPlaying(source));
+
+		// From the first of the next frame's samples, and as loud as it was when the ease is over.
+		audio.SetVolume(source, 1.0f);
+		const std::vector<float> back = hear(30);
+		CHECK(Steepest(std::span{back}.first(100)) > 0.0f);
+		CHECK(audio.PlayPosition(source) > rested);
+		CHECK(Level(std::span{back}.last(4800), 200.0) == doctest::Approx(loud).epsilon(0.01));
+
+		// Nothing of it clicked after its start, which had no fade: no step past what the wave itself
+		// makes.
+		CHECK(Steepest(std::span{all}.subspan(100)) < SteepestOf(loud, 200.0) * 1.05);
+
+		// Rested, it is let go of as it is stopped, a fade or none.
+		audio.SetVolume(source, 0.0f);
+		hear(20);
+		audio.Stop(source, 0.05f);
+		CHECK_FALSE(audio.IsPlaying(source));
+	}
+}
+
+
+TEST_CASE(
+    "Audio: a sound fades in as it starts, out as it stops, and eases between volumes and pitches")
+{
+	Scratch scratch;
+	scratch.Put("tone.wav", Tones({200.0}, 0.25));
+	AudioSystem audio(scratch.Files(), NoDevice());
+	const Audio::SourceHandle source =
+	    audio.Play("tone.wav", Bus::Effects, {0.0, 0.0, -10.0}, true, kNear, 1.0f, 0.05f);
+	const std::vector<float> heard = Hear(
+	    audio, 90,
+	    [&](int frame)
+	    {
+		    if (frame % 10 == 5)
+			    audio.SetVolume(source, frame % 20 == 5 ? 0.3f : 1.0f);
+		    if (frame % 10 == 0)
+			    audio.SetPitch(source, frame % 20 == 0 ? 0.7f : 1.4f);
+		    if (frame == 80)
+			    audio.Stop(source, 0.05f);
+	    });
+	const auto loudest = static_cast<double>(std::ranges::max(heard));
+	CHECK(loudest > 0.1);
+	CHECK(Steepest(std::span{heard}.first(10)) < 0.001f);
+	CHECK(Steepest(heard) < SteepestOf(loudest, 200.0 * 1.4) * 1.1);
+	CHECK(heard.back() == 0.0f);
+	CHECK_FALSE(audio.IsPlaying(source));
+	CHECK(audio.Playing() == 0);
+	CHECK(audio.Problems() == 0);
+}
+
+
 TEST_CASE("Audio: a muffled sound, or a bus, is quieter and duller, eased in and out")
 {
 	Scratch scratch;
@@ -1956,7 +2041,7 @@ TEST_CASE("Audio: what stands before a sound muffles it, asked of a few sounds a
 		    return false;
 	    });
 
-	// Ten sounds, the farthest started first, and one that nothing occludes.
+	// Ten sounds, the farthest started first; one that nothing occludes, and one at rest.
 	const auto play = [&](double distance)
 	{
 		const Audio::SourceHandle source =
@@ -1967,6 +2052,8 @@ TEST_CASE("Audio: what stands before a sound muffles it, asked of a few sounds a
 	for (int index = 10; index > 0; --index)
 		play(index * 10.0);
 	audio.Play("tones.wav", Bus::Effects, {5.0, 0.0, -1.0}, true, kNear);
+	const Audio::SourceHandle resting = play(2.0);
+	audio.SetVolume(resting, 0.0f);
 	Hear(audio, 20);
 	REQUIRE(audio.Counters().obstructionsAsked == asked.size());
 	CHECK(asked.size() == 20 * Audio::kObstructionsAnUpdate);
@@ -2027,6 +2114,113 @@ TEST_CASE("Audio: what stands before a sound muffles it, asked of a few sounds a
 }
 
 
+TEST_CASE("Audio: a driven sound's layers follow its drive, eased, rest when silent and never click")
+{
+	RegisterTestTypes();
+	Scratch scratch;
+	scratch.Put("idle.wav", Tones({200.0}, 0.25));
+	scratch.Put("drive.wav", Tones({500.0}, 0.25));
+	scratch.Put("defs/driven-sounds/engine.yaml", R"(version: 1
+minDistance: 1000
+easeSeconds: 0.5
+layers:
+  - {sound: idle.wav, restVolume: 0.8, fullVolume: 0.0}
+  - {sound: drive.wav, fullVolume: 1.0, restPitch: 1.0, fullPitch: 2.0}
+)");
+	Sim::DefinitionRegistry definitions(scratch.Files());
+	definitions.Load<Audio::DrivenSound>(
+	    Audio::kDrivenSoundDirectory, Serialise::FormatVersion{Audio::kDrivenSoundVersion});
+	Audio::DrivenSounds sounds(definitions);
+	AudioSystem audio(scratch.Files(), NoDevice());
+	entt::registry registry;
+	const entt::entity engine = registry.create();
+	registry.emplace<Scene::WorldTransformComponent>(engine).matrix[3] = {0.0, 0.0, -10.0, 1.0};
+	registry.emplace<Audio::DrivenSoundComponent>(engine).sound = "engine";
+	const auto set = [&](float drive)
+	{ registry.get<Audio::DrivenSoundComponent>(engine).drive = drive; };
+	std::vector<float> all;
+	const auto hear = [&](int frames)
+	{
+		std::vector<float> heard =
+		    Hear(audio, frames, [&](int) { sounds.Update(registry, audio, kFrameSeconds); });
+		all.insert(all.end(), heard.begin(), heard.end());
+		return heard;
+	};
+
+	// At rest the idle alone, from silence, and the drive's layer stopped.
+	hear(30);
+	const std::vector<float> rest = hear(60);
+	const double full = Level(rest, 200.0) / 0.8;
+	CHECK(full > 0.1);
+	CHECK(Level(rest, 500.0) < full * 0.001);
+	CHECK(all.front() == doctest::Approx(0.0f).epsilon(0.001));
+	CHECK(audio.Playing() == 2);
+
+	// Half way: half of each, the drive's pitch half way to its octave. Stepped to, and reached in half
+	// the ease.
+	set(0.5f);
+	const std::vector<float> rising = hear(6);
+	CHECK(Level(rising, 750.0) < full * 0.25);
+	hear(30);
+	const std::vector<float> half = hear(60);
+	CHECK(Level(half, 200.0) == doctest::Approx(full * 0.4).epsilon(0.01));
+	CHECK(Level(half, 750.0) == doctest::Approx(full * 0.5).epsilon(0.02));
+
+	// Flat out, held to 1 whatever is asked, and back to rest, where the idle starts again.
+	set(7.0f);
+	hear(40);
+	const std::vector<float> flat = hear(60);
+	CHECK(Level(flat, 200.0) < full * 0.001);
+	CHECK(Level(flat, 1000.0) == doctest::Approx(full).epsilon(0.02));
+	set(0.0f);
+	hear(40);
+	CHECK(Level(hear(60), 200.0) == doctest::Approx(full * 0.8).epsilon(0.01));
+
+	// Its volume and its muffle are the game's; it goes with its component, faded out.
+	registry.get<Audio::DrivenSoundComponent>(engine).muffle = 1.0f;
+	hear(30);
+	CHECK(Level(hear(60), 200.0) == doctest::Approx(full * 0.8 * 0.385).epsilon(0.05));
+	registry.remove<Audio::DrivenSoundComponent>(engine);
+	CHECK(hear(12).back() == 0.0f);
+	CHECK(audio.Playing() == 0);
+
+	// The steepest of its waves is the drive's at full, over what is left of the idle.
+	CHECK(Steepest(all) < (SteepestOf(full, 1000.0) + SteepestOf(full * 0.8, 200.0)) * 1.05);
+
+	// One no definition names is said once, and one torn down leaves nothing playing.
+	const Test::LogCapture log{"audio", Core::Severity::Warning};
+	registry.emplace<Audio::DrivenSoundComponent>(engine).sound = "warp";
+	hear(3);
+	CHECK(log.Messages() == std::vector<std::string>{"No driven sound is called 'warp'"});
+	registry.get<Audio::DrivenSoundComponent>(engine).sound = "engine";
+	hear(3);
+	CHECK(audio.Playing() == 2);
+	sounds.Clear(audio);
+	CHECK(audio.Playing() == 0);
+	CHECK(audio.Problems() == 0);
+}
+
+
+TEST_CASE("Audio: a driven sound that no sound can be is refused, naming the definition")
+{
+	RegisterTestTypes();
+	const auto refusal = [](const std::string &text)
+	{
+		Scratch scratch;
+		scratch.Put("defs/driven-sounds/bad.yaml", "version: 1\n" + text);
+		Sim::DefinitionRegistry definitions(scratch.Files());
+		definitions.Load<Audio::DrivenSound>(
+		    Audio::kDrivenSoundDirectory, Serialise::FormatVersion{Audio::kDrivenSoundVersion});
+		return Test::Refusal([&] { Audio::DrivenSounds{definitions}; });
+	};
+	CHECK(refusal("layers: []\n") == "defs/driven-sounds/bad: has no layers");
+	CHECK(refusal("layers: [{fullVolume: 1}]\n").find("names no sound") != std::string::npos);
+	CHECK(refusal("layers: [{sound: a.wav, restVolume: -1}]\n").find("volume") != std::string::npos);
+	CHECK(refusal("layers: [{sound: a.wav, fullPitch: 0}]\n").find("pitch") != std::string::npos);
+	CHECK(refusal("easeSeconds: -1\nlayers: [{sound: a.wav}]\n").find("ease") != std::string::npos);
+}
+
+
 TEST_CASE("Audio: an entity's sound is as fast as the proxy it is under, and a voice is not shifted")
 {
 	Scratch scratch;
@@ -2059,4 +2253,49 @@ TEST_CASE("Audio: an entity's sound is as fast as the proxy it is under, and a v
 	hear();
 	CHECK(Frequency(hear()) == doctest::Approx(1000.0).epsilon(0.001));
 	CHECK(asked == entt::entity{7});
+}
+
+
+TEST_CASE(
+    "Audio: velocities, muffles and drives are set as the device mixes, which reads none unguarded")
+{
+	// As the listener's case above: a race here is ThreadSanitizer's to report.
+	RegisterTestTypes();
+	Scratch scratch;
+	scratch.Put("tone.wav", Tones({200.0}, 0.25));
+	scratch.Put("defs/driven-sounds/engine.yaml", R"(version: 1
+easeSeconds: 0.05
+layers: [{sound: tone.wav, fullPitch: 2.0}, {sound: tone.wav, restVolume: 1.0, fullVolume: 0.0}]
+)");
+	Sim::DefinitionRegistry definitions(scratch.Files());
+	definitions.Load<Audio::DrivenSound>(
+	    Audio::kDrivenSoundDirectory, Serialise::FormatVersion{Audio::kDrivenSoundVersion});
+	Audio::DrivenSounds sounds(definitions);
+	AudioSystem audio(scratch.Files(), {.output = Audio::Output::Null});
+	entt::registry registry;
+	const entt::entity ship = registry.create();
+	auto &proxy = registry.emplace<Scene::SimProxyComponent>(ship);
+	registry.emplace<Scene::WorldTransformComponent>(ship);
+	int frame = 0;
+	audio.SetObstruction([&](const glm::dvec3 &, const glm::dvec3 &, entt::entity)
+	                     { return frame % 20 < 10; });
+	for (; frame < 200; ++frame)
+	{
+		// Gone and back, so its sounds are made, faded out and let go of as the device mixes too; and
+		// still for long enough at each end for a layer to rest.
+		if (frame % 100 == 0)
+			registry.emplace_or_replace<Audio::DrivenSoundComponent>(ship).sound = "engine";
+		if (frame % 100 == 90)
+			registry.remove<Audio::DrivenSoundComponent>(ship);
+		if (auto *driven = registry.try_get<Audio::DrivenSoundComponent>(ship))
+			driven->drive = frame % 100 < 50 ? 1.0f : 0.0f;
+		proxy.velocity = glm::dvec3{0.0, 0.0, 1.0 * (frame % 40)};
+		audio.SetListener({0.0, 0.0, 0.1 * frame}, kLevel, glm::dvec3{0.0});
+		audio.SetBusMuffle(Bus::Effects, frame % 30 < 15 ? 1.0f : 0.0f);
+		sounds.Update(registry, audio, 0.004);
+		audio.Update();
+		std::this_thread::sleep_for(std::chrono::milliseconds(4));
+	}
+	CHECK(audio.Counters().obstructionsAsked > 0);
+	CHECK(audio.Problems() == 0);
 }

@@ -143,7 +143,7 @@ entt::entity MakeGround(Sim::SimWorld &world, Sim::Controller player)
 	               .lateral = 0.0f,
 	               .vertical = 0.0f,
 	               .angularAcceleration = {0.0f, 8.0f, 0.0f},
-	               .maxSpeed = 12.0f,
+	               .maxSpeed = kRoverTopSpeed,
 	               .maxAngularRate = {0.0f, 1.0f, 0.0f}});
 	registry.emplace<Physics::FlightControls>(rover);
 	registry.emplace<Sim::Helm>(rover, player);

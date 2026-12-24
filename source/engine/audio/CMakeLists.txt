@@ -12,10 +12,12 @@ jettison_add_module(audio
 		scene
 	HEADERS
 		include/jettison/audio/AudioSystem.h
+		include/jettison/audio/DrivenSounds.h
 		include/jettison/audio/EventSounds.h
 		include/jettison/audio/SoundSources.h
 	SOURCES
 		src/AudioSystem.cpp
+		src/DrivenSounds.cpp
 		src/EventSounds.cpp
 		src/Follow.h
 		src/SoundSources.cpp

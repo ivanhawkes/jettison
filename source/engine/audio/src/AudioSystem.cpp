@@ -41,6 +41,10 @@ constexpr std::uint32_t kVolumeEaseMilliseconds = 50;
 constexpr std::uint32_t kMillisecondsPerSecond = 1000;
 constexpr std::uint32_t kVolumeEaseFrames = kMixRate * kVolumeEaseMilliseconds / kMillisecondsPerSecond;
 
+// How long a loop set to no volume is mixed on before it is stopped: the ease, and as long again for a
+// buffer that was being mixed as it was set.
+constexpr ma_uint64 kSilentFrames = ma_uint64{2} * kVolumeEaseFrames;
+
 // The pitches a sound may be set to: miniaudio's resampler interpolates between samples and filters
 // nothing, so further than this there is little of the sound left to hear.
 constexpr float kMinPitch = 0.125f;
@@ -715,6 +719,13 @@ struct Source
 	std::uint64_t round{0};
 	entt::entity emitter{entt::null};
 
+	// Whether it is a loop that is stopped while silent (SetVolume), whether it is set to no volume and
+	// since when on its own clock, and whether it is stopped for it.
+	bool rests{false};
+	bool silent{false};
+	bool resting{false};
+	ma_uint64 silentSince{0};
+
 
 	void ApplyMuffle() const
 	{
@@ -1178,7 +1189,7 @@ class AudioState
 		m_asked.clear();
 		std::uint64_t latest = 0;
 		for (Source &source : m_sources)
-			if (source.pSound && source.positioned && source.occlusion > 0.0f)
+			if (source.pSound && source.positioned && source.occlusion > 0.0f && !source.resting)
 			{
 				latest = std::max(latest, source.round);
 				m_asked.push_back(
@@ -1318,10 +1329,14 @@ float AudioSystem::BusVolume(Bus bus) const
 
 SourceHandle AudioSystem::Play(
     std::string_view virtualPath, Bus bus, const glm::dvec3 &position, bool loop,
-    const Falloff &falloff, float volume)
+    const Falloff &falloff, float volume, float fadeSeconds)
 {
-	return StartPlaced(
-	    m_pState->Start(virtualPath, bus, MA_SOUND_FLAG_DECODE, loop), bus, position, falloff, volume);
+	const SourceHandle handle = StartPlaced(
+	    m_pState->Start(virtualPath, bus, MA_SOUND_FLAG_DECODE, loop), bus, position, falloff, volume,
+	    fadeSeconds);
+	if (Detail::Source *pSource = m_pState->Find(handle))
+		pSource->rests = loop;
+	return handle;
 }
 
 
@@ -1329,12 +1344,14 @@ SourceHandle AudioSystem::PlayStream(
     std::shared_ptr<StreamFeed> pFeed, Bus bus, const glm::dvec3 &position, const Falloff &falloff,
     float volume)
 {
-	return StartPlaced(m_pState->StartFeed(std::move(pFeed), bus), bus, position, falloff, volume);
+	return StartPlaced(
+	    m_pState->StartFeed(std::move(pFeed), bus), bus, position, falloff, volume, 0.0f);
 }
 
 
 SourceHandle AudioSystem::StartPlaced(
-    SourceHandle handle, Bus bus, const glm::dvec3 &position, const Falloff &falloff, float volume)
+    SourceHandle handle, Bus bus, const glm::dvec3 &position, const Falloff &falloff, float volume,
+    float fadeSeconds)
 {
 	Detail::Source *pSource = m_pState->Find(handle);
 	if (pSource == nullptr)
@@ -1360,6 +1377,8 @@ SourceHandle AudioSystem::StartPlaced(
 	// Placed and at its volume before it starts, so its first frames are mixed so.
 	m_pState->Place(*pSource);
 	SetVolume(handle, volume);
+	if (const ma_uint64 fade = m_pState->Frames(fadeSeconds); fade > 0)
+		ma_sound_set_fade_in_pcm_frames(pSound, 0.0f, 1.0f, fade);
 	ma_sound_start(pSound);
 	return handle;
 }
@@ -1371,7 +1390,10 @@ SourceHandle AudioSystem::PlayFlat(std::string_view virtualPath, Bus bus, bool l
 	    m_pState->Start(virtualPath, bus, MA_SOUND_FLAG_DECODE | MA_SOUND_FLAG_NO_SPATIALIZATION, loop);
 	SetVolume(handle, volume);
 	if (Detail::Source *pSource = m_pState->Find(handle))
+	{
+		pSource->rests = loop;
 		ma_sound_start(pSource->pSound.get());
+	}
 	return handle;
 }
 
@@ -1408,10 +1430,21 @@ SourceHandle AudioSystem::Music() const
 }
 
 
-void AudioSystem::Stop(SourceHandle source)
+void AudioSystem::Stop(SourceHandle source, float fadeSeconds)
 {
-	if (m_pState->Find(source) != nullptr)
+	Detail::Source *pSource = m_pState->Find(source);
+	if (pSource == nullptr)
+		return;
+	const ma_uint64 fade = m_pState->Frames(fadeSeconds);
+	if (fade == 0 || pSource->resting)
+	{
 		m_pState->Release(source.index);
+		return;
+	}
+
+	// Let go of by the Update after it has stopped.
+	pSource->rests = false;
+	ma_sound_stop_with_fade_in_pcm_frames(pSource->pSound.get(), fade);
 }
 
 
@@ -1424,8 +1457,21 @@ void AudioSystem::SetPosition(SourceHandle source, const glm::dvec3 &position)
 
 void AudioSystem::SetVolume(SourceHandle source, float volume)
 {
-	if (Detail::Source *pSource = m_pState->Find(source))
-		ma_sound_set_volume(pSource->pSound.get(), std::max(volume, 0.0f));
+	Detail::Source *pSource = m_pState->Find(source);
+	if (pSource == nullptr)
+		return;
+	ma_sound *pSound = pSource->pSound.get();
+	const bool silent = !(volume > 0.0f);
+	ma_sound_set_volume(pSound, silent ? 0.0f : volume);
+	if (silent && !pSource->silent)
+		pSource->silentSince = ma_sound_get_time_in_pcm_frames(pSound);
+	pSource->silent = silent;
+	if (!silent && std::exchange(pSource->resting, false))
+	{
+		if (pSource->positioned)
+			m_pState->Place(*pSource);
+		ma_sound_start(pSound);
+	}
 }
 
 
@@ -1545,8 +1591,17 @@ void AudioSystem::Update()
 	for (std::uint32_t index = 1; index < sources.size(); ++index)
 	{
 		Detail::Source &source = sources[index];
-		if (!source.pSound)
+		if (!source.pSound || source.resting)
 			continue;
+
+		// A loop set to no volume, and silent since: stopped where it is until it has one again.
+		if (source.rests && source.silent &&
+		    ma_sound_get_time_in_pcm_frames(source.pSound.get()) - source.silentSince >= kSilentFrames)
+		{
+			ma_sound_stop(source.pSound.get());
+			source.resting = true;
+			continue;
+		}
 
 		// A looping sound is never at its end; one that ended, or that faded out and stopped, is let
 		// go, so its handle names nothing.

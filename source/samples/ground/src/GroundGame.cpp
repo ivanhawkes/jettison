@@ -10,6 +10,7 @@
 #include <jettison/animation/Playback.h>
 #include <jettison/animation/Rig.h>
 #include <jettison/app/SmokeSequence.h>
+#include <jettison/audio/DrivenSounds.h>
 #include <jettison/core/Log.h>
 #include <jettison/ecs/Scheduler.h>
 #include <jettison/physics/Components.h>
@@ -43,6 +44,9 @@ constexpr std::string_view kSaveDetail = "ground";
 // The walker's model, made in Blender, and the control file that plays it.
 constexpr std::string_view kWalkerModel = "models/person.glb";
 constexpr std::string_view kWalkerControl = "animations/walker.control.yaml";
+
+// The rover's engine, a driven sound's definition.
+constexpr std::string_view kRoverEngine = "rover";
 
 // The tag that sits the walker.
 constexpr std::string_view kSeatedTag = "body.seated";
@@ -112,6 +116,14 @@ void GroundGame::RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell)
 	    [this, &shell](entt::registry &scene, double /*deltaTime*/) { AnimateWalker(scene, shell); }};
 	walker.before = {"scene.update"};
 	frame.Register(std::move(walker));
+	Ecs::SystemDescription engine{
+	    "ground.engine",
+	    Ecs::TickPhase::Presentation,
+	    Ecs::Access::Of<Scene::SimProxyComponent>().Writing<Audio::DrivenSoundComponent>(),
+	    {},
+	    [this](entt::registry &scene, double /*deltaTime*/) { DriveEngine(scene); }};
+	engine.before = {"audio.update"};
+	frame.Register(std::move(engine));
 }
 
 
@@ -190,6 +202,7 @@ void GroundGame::BindProxy(App::Shell &shell)
 	mesh.color = {0.8f, 0.45f, 0.15f};
 	scene.emplace<Scene::MeshComponent>(proxy, std::move(mesh));
 	scene.emplace<Scene::SimProxyComponent>(proxy, m_rover);
+	scene.emplace<Audio::DrivenSoundComponent>(proxy).sound = kRoverEngine;
 
 	// The walker's likewise, its model on a child, from its feet, turned to face its way.
 	m_walkerProxy = scene.create();
@@ -248,6 +261,17 @@ void GroundGame::AnimateWalker(entt::registry &scene, const App::Shell &shell)
 	else
 		Animation::ReleaseTag(tags, kSeatedTag);
 	m_seated = seated;
+}
+
+
+void GroundGame::DriveEngine(entt::registry &scene) const
+{
+	if (!scene.valid(m_roverProxy))
+		return;
+	const std::optional<glm::dvec3> &velocity =
+	    scene.get<Scene::SimProxyComponent>(m_roverProxy).velocity;
+	scene.get<Audio::DrivenSoundComponent>(m_roverProxy).drive =
+	    velocity ? static_cast<float>(glm::length(*velocity)) / kRoverTopSpeed : 0.0f;
 }
 
 

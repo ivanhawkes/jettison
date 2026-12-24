@@ -18,6 +18,7 @@
 #include <jettison/app/Game.h>
 #include <jettison/app/SmokeSequence.h>
 #include <jettison/audio/AudioSystem.h>
+#include <jettison/audio/DrivenSounds.h>
 #include <jettison/audio/EventSounds.h>
 #include <jettison/audio/SoundSources.h>
 #include <jettison/console/Console.h>
@@ -669,6 +670,7 @@ class Application final : private Shell
 	std::unique_ptr<Audio::AudioSystem> m_pAudio;
 	std::optional<Audio::EventSounds> m_eventSounds;
 	Audio::SoundSources m_soundSources;
+	std::optional<Audio::DrivenSounds> m_drivenSounds;
 
 	// The simulation entity the listener is in or follows (Scene::CameraCarriedBy), or null.
 	entt::entity m_listenerBody{entt::null};

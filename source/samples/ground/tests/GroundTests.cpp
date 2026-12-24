@@ -11,9 +11,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <iterator>
 #include <map>
 #include <memory>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -28,6 +31,10 @@
 #include <jettison/animation/RigLoader.h>
 #include <jettison/app/Game.h>
 #include <jettison/app/Obstruction.h>
+#include <jettison/audio/AudioSystem.h>
+#include <jettison/audio/DrivenSounds.h>
+#include <jettison/audio/EventSounds.h>
+#include <jettison/core/Bytes.h>
 #include <jettison/core/File.h>
 #include <jettison/host/Session.h>
 #include <jettison/input/Actions.h>
@@ -37,6 +44,7 @@
 #include <jettison/net/DelayLine.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/PhysicsWorld.h>
+#include <jettison/physics/Shape.h>
 #include <jettison/physics/SnapshotPicker.h>
 #include <jettison/render/Overlay.h>
 #include <jettison/resource/ResourceManager.h>
@@ -46,6 +54,7 @@
 #include <jettison/scene/Scene.h>
 #include <jettison/scene/SceneSystems.h>
 #include <jettison/scene/SimProxies.h>
+#include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/Events.h>
 #include <jettison/sim/Predictor.h>
 #include <jettison/sim/SaveGame.h>
@@ -881,6 +890,210 @@ TEST_CASE("Ground benchmark: a save each step, and a correction across the windo
 		    "%8d %10.3f %10.3f %10.1f %10.3f %14.2f\n", crates, stepMs, saveMs,
 		    static_cast<double>(save.size()) / 1024.0, loadMs, correctMs);
 	}
+}
+
+
+namespace
+{
+// The mixer's frames in a frame of the shell's.
+constexpr std::size_t kMixedAFrame = Audio::kMixRate / 60;
+
+// Where the rover passes the one who hears it: a man's height up, 6 m from its way and 60 m along it.
+constexpr glm::dvec3 kRoadside{6.0, 1.5, -60.0};
+
+struct PassBy
+{
+	// Interleaved stereo, a frame of the shell's after another, and how fast the rover went in each.
+	std::vector<float> heard;
+	std::vector<double> speeds;
+	std::uint64_t asked{0};
+
+
+	// The left channel over the half second about the time.
+	std::vector<float> About(double seconds) const
+	{
+		std::vector<float> left;
+		const auto first = static_cast<std::size_t>((seconds - 0.25) * Audio::kMixRate);
+		for (std::size_t frame = first; frame < first + Audio::kMixRate / 2; ++frame)
+			left.push_back(heard.at(frame * Audio::kMixChannels));
+		return left;
+	}
+
+
+	// Written as a WAV for someone to listen to, where the environment names a directory for it.
+	void Write(const char *name) const
+	{
+		const char *directory = std::getenv("JETTISON_PASS_BY_DIR"); // NOLINT(concurrency-mt-unsafe)
+		if (directory == nullptr)
+			return;
+		std::vector<std::byte> wav;
+		const auto text = [&](std::string_view tag)
+		{
+			for (const char letter : tag)
+				wav.push_back(static_cast<std::byte>(letter));
+		};
+		const std::size_t bytes = heard.size() * 2;
+		text("RIFF");
+		Core::AppendLittleEndian(wav, 36 + bytes, 4);
+		text("WAVEfmt ");
+		Core::AppendLittleEndian(wav, 16, 4);
+		Core::AppendLittleEndian(wav, 1, 2);
+		Core::AppendLittleEndian(wav, Audio::kMixChannels, 2);
+		Core::AppendLittleEndian(wav, Audio::kMixRate, 4);
+		Core::AppendLittleEndian(wav, std::size_t{Audio::kMixRate} * Audio::kMixChannels * 2, 4);
+		Core::AppendLittleEndian(wav, std::size_t{Audio::kMixChannels} * 2, 2);
+		Core::AppendLittleEndian(wav, 16, 2);
+		text("data");
+		Core::AppendLittleEndian(wav, bytes, 4);
+		for (const float sample : heard)
+			Core::AppendLittleEndian(
+			    wav,
+			    static_cast<std::uint16_t>(
+			        static_cast<std::int16_t>(std::lround(std::clamp(sample, -1.0f, 1.0f) * 32767.0f))),
+			    2);
+		Core::WriteFileDurably(std::filesystem::path{directory} / name, wav);
+	}
+};
+
+
+// The rover driven past from a standing start by W held, heard as the shell hears it, by one who stands
+// at the roadside looking across it, with a wall between them and the road where it passes, or none.
+PassBy HearRoverPass(bool wall)
+{
+	using Jettison::Input::Keys::Character;
+	TestShell shell;
+	shell.world.ShowInSnapshots<Physics::Body>();
+	auto &physics = dynamic_cast<Physics::PhysicsWorld &>(
+	    *shell.world.FindService(Physics::PhysicsWorld::kServiceName));
+	if (wall)
+	{
+		Physics::ShapeDefinition box;
+		box.halfExtents = {0.25f, 3.0f, 8.0f};
+		physics.DefineShape("wall", box);
+		entt::registry &world = shell.world.Registry();
+		const entt::entity entity = world.create();
+		world.emplace<Sim::Transform>(entity, Sim::Transform{{3.0, 3.0, kRoadside.z}});
+		world.emplace<Sim::InFrame>(entity, Sample::GroundFrame());
+		world.emplace<Physics::Body>(entity, Physics::Body{Physics::BodyKind::Static, "wall"});
+	}
+	shell.Resync();
+	Sample::GroundGame game;
+	game.Register(shell);
+	game.SceneLoaded(shell);
+
+	Audio::RegisterTypes();
+	Sim::DefinitionRegistry definitions{shell.assets};
+	definitions.Load<Audio::DrivenSound>(
+	    Audio::kDrivenSoundDirectory, Serialise::FormatVersion{Audio::kDrivenSoundVersion});
+	Audio::DrivenSounds engines{definitions};
+	Audio::AudioSystem audio{shell.assets, {.output = Audio::Output::None}};
+	const Physics::SnapshotPicker picker{physics};
+	audio.SetObstruction(
+	    [&](const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter)
+	    {
+		    return App::Obstruction{picker, shell.snapshot,        shell.snapshot,
+		                            1.0,    Sample::GroundFrame(), entt::null}(
+		        listener, sound, emitter);
+	    });
+	const glm::dquat across = glm::angleAxis(glm::half_pi<double>(), glm::dvec3{0.0, 1.0, 0.0});
+
+	PassBy pass;
+	entt::registry &scene = shell.scene.Registry();
+	Scene::SceneUpdateSystem update{&shell.resources};
+	std::vector<float> mixed(kMixedAFrame * Audio::kMixChannels);
+	shell.input.SetButton(Character('w'), true);
+	for (int frame = 0; frame < 600; ++frame)
+	{
+		Frame(game, shell);
+		update.Update(scene, static_cast<float>(kStep));
+		game.DriveEngine(scene);
+		audio.SetListener(kRoadside, across, glm::dvec3{0.0});
+		engines.Update(scene, audio, kStep);
+		audio.Update();
+		REQUIRE(audio.Mix(mixed) == kMixedAFrame);
+		pass.heard.insert(pass.heard.end(), mixed.begin(), mixed.end());
+		const entt::entity rover = Sample::FindRover(shell.world.Registry());
+		pass.speeds.push_back(
+		    glm::length(glm::dvec3{shell.world.Registry().get<Physics::Velocity>(rover).linear}));
+	}
+	CHECK(audio.Problems() == 0);
+	pass.asked = audio.Counters().obstructionsAsked;
+	return pass;
+}
+
+
+// How strongly a frequency sounds, as the amplitude of a sine.
+double Level(std::span<const float> samples, double frequency)
+{
+	double real = 0.0;
+	double imaginary = 0.0;
+	for (std::size_t index = 0; index < samples.size(); ++index)
+	{
+		const double phase =
+		    2.0 * std::numbers::pi * frequency * static_cast<double>(index) / Audio::kMixRate;
+		real += static_cast<double>(samples[index]) * std::cos(phase);
+		imaginary += static_cast<double>(samples[index]) * std::sin(phase);
+	}
+	return 2.0 * std::hypot(real, imaginary) / static_cast<double>(samples.size());
+}
+
+
+// The strongest frequency from one to another.
+double Loudest(std::span<const float> samples, double from, double to)
+{
+	double loudest = from;
+	double most = 0.0;
+	for (double frequency = from; frequency <= to; frequency += 0.25)
+		if (const double level = Level(samples, frequency); level > most)
+		{
+			most = level;
+			loudest = frequency;
+		}
+	return loudest;
+}
+} // namespace
+
+
+TEST_CASE("Ground: the rover's engine is heard to pass, falling in pitch, and dull from behind a wall")
+{
+	const PassBy open = HearRoverPass(false);
+	const PassBy behind = HearRoverPass(true);
+	open.Write("rover-pass-by.wav");
+	behind.Write("rover-behind-wall.wav");
+
+	// It goes by at its top speed.
+	const auto frameAt = [](double seconds) { return static_cast<std::size_t>(seconds * 60.0); };
+	const double speed = open.speeds.at(frameAt(4.0));
+	CHECK(speed > 0.9 * static_cast<double>(Sample::kRoverTopSpeed));
+	CHECK(open.speeds.at(frameAt(8.5)) == doctest::Approx(speed).epsilon(0.02));
+
+	// The drive's lowest note, 110 Hz raised by the drive: above what the engine makes as it comes, and
+	// below it as it goes, by Doppler's share of the speed.
+	const double made =
+	    110.0 * std::lerp(0.7, 1.4, speed / static_cast<double>(Sample::kRoverTopSpeed));
+	const double coming = Loudest(open.About(4.0), made * 0.9, made * 1.1);
+	const double going = Loudest(open.About(8.5), made * 0.9, made * 1.1);
+	constexpr double kSound = 343.0;
+	CHECK(coming == doctest::Approx(made * kSound / (kSound - speed)).epsilon(0.006));
+	CHECK(going == doctest::Approx(made * kSound / (kSound + speed)).epsilon(0.006));
+
+	// The same until the wall is between them; then quieter, and its high notes the more so. A ray or
+	// two a frame, for its engine's two layers.
+	CHECK(open.About(1.0) == behind.About(1.0));
+	std::size_t nearest = 0;
+	for (double seconds = 0.0; nearest < open.speeds.size(); ++nearest)
+		if ((seconds += open.speeds[nearest] / 60.0) > -kRoadside.z)
+			break;
+	const double passing = static_cast<double>(nearest) / 60.0;
+	const std::vector<float> clear = open.About(passing);
+	const std::vector<float> dull = behind.About(passing);
+	const double low = Level(dull, made) / Level(clear, made);
+	const double high = Level(dull, made * 10.0) / Level(clear, made * 10.0);
+	CHECK(low < 0.5);
+	CHECK(low > 0.3);
+	CHECK(high < low * 0.6);
+	CHECK(behind.asked <= std::uint64_t{2} * behind.speeds.size());
+	CHECK(behind.asked >= behind.speeds.size());
 }
 
 

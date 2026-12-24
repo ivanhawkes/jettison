@@ -1,0 +1,9 @@
+version: 1
+# The rover's engine (GroundGame::DriveEngine): an idle that gives way to the drive as it gathers speed,
+# rising by an octave from a crawl to its top speed.
+minDistance: 5
+maxDistance: 300
+easeSeconds: 0.4
+layers:
+  - {sound: audio/effects/rover-idle.wav, restVolume: 0.5, fullVolume: 0.1, fullPitch: 1.5}
+  - {sound: audio/effects/rover-drive.wav, fullVolume: 0.7, restPitch: 0.7, fullPitch: 1.4}

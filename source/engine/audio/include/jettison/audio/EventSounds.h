@@ -63,7 +63,7 @@ struct EventSound
 inline constexpr std::string_view kEventSoundDirectory = "defs/sounds";
 inline constexpr std::uint32_t kEventSoundVersion = 1;
 
-// Registers Bus and EventSound with Reflect. Idempotent.
+// Registers Bus, EventSound and DrivenSound with Reflect. Idempotent.
 void RegisterTypes();
 
 // Where presentation shows a simulation entity now, in the system frame; none for one it does not.

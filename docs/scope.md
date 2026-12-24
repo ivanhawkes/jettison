@@ -254,7 +254,8 @@ How: [audio](audio.md).
 
 | Item | Verdict | Why |
 | --- | --- | --- |
-| Positional sound, buses, music decoded as it plays | In | miniaudio behind an engine interface, listener-relative in double precision; more is [J21](kanban/01-to-do/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md) |
+| Positional sound, buses, music decoded as it plays | In | miniaudio behind an engine interface, listener-relative in double precision |
+| Doppler, sounds that follow a drive, and occlusion | In | [J21](kanban/03-done/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md): an engine's, a thruster's or a door motor's loop as data; how far sound carries, a vacuum's silence included, is the game's |
 | Sounds for simulation events | In | A game maps events to sounds as data |
 
 ## Animation and cinematics

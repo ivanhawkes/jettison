@@ -42,8 +42,8 @@ class GroundGame final : public App::Game
 	// The drive keys (RoverInput).
 	void Register(App::Shell &shell) override;
 
-	// The camera behind the rover, after the shell's rigs, and the walker's animation, before the
-	// scene's update (AnimateWalker).
+	// The camera behind the rover, after the shell's rigs, the walker's animation, before the scene's
+	// update (AnimateWalker), and the rover's engine, before the shell's sound (DriveEngine).
 	void RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell) override;
 
 	// The rover's and the walker's proxies made in the scene (BindProxy), and the drive context taken.
@@ -75,6 +75,10 @@ class GroundGame final : public App::Game
 	// its feet given the ground physics found about it (Animation::PoseTargetsComponent). The frame
 	// system ground.walker.
 	void AnimateWalker(entt::registry &scene, const App::Shell &shell);
+
+	// The rover's engine sound (defs/driven-sounds/rover.yaml) driven by how fast it goes, a share of
+	// kRoverTopSpeed: the sample's own rule. The frame system ground.engine.
+	void DriveEngine(entt::registry &scene) const;
 
 	// The events about the rover: physics', which name it as their vehicle.
 	bool Hears(const Sim::SimEvent &event) const override;

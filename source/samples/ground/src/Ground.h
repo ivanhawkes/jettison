@@ -26,6 +26,9 @@ namespace Jettison::Sample
 // Half of each of the rover's sides, its shape's and its proxy's: 2 m wide, 0.8 m high and 3 m long.
 inline constexpr glm::vec3 kRoverHalfExtents{1.0f, 0.4f, 1.5f};
 
+// The most the flight model drives it at, in metres a second, at which its engine is at full.
+inline constexpr float kRoverTopSpeed = 12.0f;
+
 // The walker's capsule, 1.7 m tall as its model is (models/person.glb): its radius, and half its
 // cylinder's length; its centre stands 85 cm up.
 inline constexpr float kWalkerRadius = 0.2f;

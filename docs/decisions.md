@@ -1179,6 +1179,18 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   besides; a WebM holds bare Opus packets, which libopus decodes alone, and the PCM goes to miniaudio
   as a streamed sound. One library, not three, and miniaudio's Opus stays off
   ([video](kanban/03-done/rendering/p3-ft-j123-video-on-a-screen.md)).
+- **A sound's velocity is its proxy's, from the last step's move** (2026-12-24, J21). `Physics::Velocity` is relative
+  to a body's local frame, is not in the snapshots and is absent from what rides on rails; two snapshots'
+  places are in one frame for all of them and are there already. A step that jumps is recognised by its change of
+  speed and given no speed of its own. The listener's is that of what carries its camera, not the camera's own
+  movement, which a cut or a swing would make a chirp. [Audio](audio.md#doppler)
+- **Doppler and the muffling filter are the engine's, over miniaudio's pitch and node graph** (2026-12-24, J21).
+  miniaudio's Doppler has no bound, and its low-pass is set by writing coefficients its mix reads unguarded. The
+  engine works out one pitch and gives it to `ma_sound_set_pitch`, and its filter node takes one atomic amount.
+- **What stands before a sound is one ray through the snapshots, four sounds a frame** (2026-12-24, J21), asked through an
+  interface so audio links no physics, and eased over 250 ms, which hides that a ray says only yes or no. An
+  entity's sound is occluded unless it says otherwise; an event's only if it says so, since what is placed at a berth
+  is often inside the platform's body. [Audio](audio.md#muffling-and-occlusion)
 
 ## Animation and cinematics
 

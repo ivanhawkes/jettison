@@ -1,5 +1,7 @@
 #include <jettison/audio/EventSounds.h>
 
+#include <jettison/audio/DrivenSounds.h>
+
 #include <format>
 #include <stdexcept>
 
@@ -32,6 +34,20 @@ void RegisterTypes()
 		    .Field<&EventSound::minDistance>("minDistance", Attribute::Saved)
 		    .Field<&EventSound::maxDistance>("maxDistance", Attribute::Saved)
 		    .Field<&EventSound::occlusion>("occlusion", Attribute::Saved);
+		RegisterType<DrivenLayer>("Audio.DrivenLayer")
+		    .Field<&DrivenLayer::sound>("sound", Attribute::Saved)
+		    .Field<&DrivenLayer::restVolume>("restVolume", Attribute::Saved)
+		    .Field<&DrivenLayer::fullVolume>("fullVolume", Attribute::Saved)
+		    .Field<&DrivenLayer::restPitch>("restPitch", Attribute::Saved)
+		    .Field<&DrivenLayer::fullPitch>("fullPitch", Attribute::Saved);
+		RegisterType<DrivenSound>("Audio.DrivenSound")
+		    .Field<&DrivenSound::layers>("layers", Attribute::Saved)
+		    .Field<&DrivenSound::bus>("bus", Attribute::Saved)
+		    .Field<&DrivenSound::minDistance>("minDistance", Attribute::Saved)
+		    .Field<&DrivenSound::maxDistance>("maxDistance", Attribute::Saved)
+		    .Field<&DrivenSound::easeSeconds>("easeSeconds", Attribute::Saved)
+		    .Field<&DrivenSound::doppler>("doppler", Attribute::Saved)
+		    .Field<&DrivenSound::occlusion>("occlusion", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;

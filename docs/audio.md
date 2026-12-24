@@ -23,6 +23,8 @@ sees it: it raises events, and presentation decides what the player hears
 | Falloff | How a positioned sound fades with distance (`Audio::Falloff`: `minDistance`, `maxDistance`, `rolloff`, in metres). |
 | Event sound | A [definition](glossary.md#definition) (`Audio::EventSound`, under `defs/sounds`) mapping a simulation event's type, or a clip's event by name, to a sound. |
 | Sound component | `Audio::SoundComponent`: a looping sound on a presentation [entity](glossary.md#entity), heard from where the entity is. |
+| Driven sound | A definition (`Audio::DrivenSound`, under `defs/driven-sounds`): a loop, or a few layers of one, whose volume and pitch follow a **drive**, a value from 0 to 1 a game sets each frame ([driven sounds](#driven-sounds)). |
+| Muffled | Quieter and duller, by an amount from 0 to 1: a sound's or a bus's, set by a game, or a sound's while something stands before it ([muffling and occlusion](#muffling-and-occlusion)). |
 | Output | Where the mix goes (`Audio::Output`): the playback device, miniaudio's null backend, or none. |
 
 ## How it works
@@ -70,7 +72,12 @@ read. Stopping it lets the feed go.
 A source handle is an index into a table of slots and the slot's generation. When a sound ends or is
 stopped, the generation moves on, so calls on the old handle do nothing. `AudioSystem::Update`
 releases the sounds that have reached their end or faded out; a looping sound otherwise never does,
-and plays until `Stop`.
+and plays until `Stop`, which cuts it, or fades it out over the seconds it is given.
+
+A loop left at a volume of 0 rests: once the ease is over, and as long again for a buffer that was being
+mixed, it is stopped where it is and costs the mix nothing. Given a volume it plays on from there in
+the next buffer, already decoded, eased up from silence. Its `PlayPosition` stands meanwhile. Music and
+what plays once do not rest.
 Index 0 is the empty handle, which `Play` returns when a sound cannot be played.
 
 ### Music
@@ -152,6 +159,12 @@ none. It casts in the frame the game picks in (`Game::PickIn`), and a game that 
 no occlusion. A ray is tested against every body of the frame, so the cost of a frame is at most four times the
 bodies, in ray tests.
 
+### Listening for a game
+
+The engine has no rule for where sound carries. In a vacuum, say, a game puts what is outside on a
+bus of its choosing and mutes or muffles that bus (`Shell::Audio`, `SetBusMuffle`), or sets the `volume` or
+`muffle` of each component it wants unheard or dulled. The buses' volumes are the player's settings.
+
 ### Listener-relative placement
 
 Positions in a frame are `double` and can be far from its origin, while miniaudio works in `float`,
@@ -215,7 +228,9 @@ no. Clip and sequence events do not go through `Hears`.
 `Audio::SoundSources` plays the presentation world's `SoundComponent`s, each a sound
 heard from its entity's world transform (`Scene::WorldTransformComponent`). A source starts when
 an entity has both, follows the entity each frame, and stops when the entity loses either or is
-destroyed. A component whose `sound` changes starts again with the
+destroyed. It goes as fast as what carries the entity ([Doppler](#doppler)) and is
+[muffled](#muffling-and-occlusion) from behind something, by its component's `doppler` and `occlusion`, both 1 unless
+it says, and by its `muffle`. A component whose `sound` changes starts again with the
 new file. A file that will not play is reported once and not tried again every frame. Presentation
 is rebuilt from the simulation at will, so nothing here is saved; `Clear` stops every source as a
 scene is torn down.
@@ -226,7 +241,35 @@ it plays, `UpdateSpeech`, before the scene's update poses the faces, gives its e
 `Animation::SpeechComponent` with the line's name and `AudioSystem::PlayPosition`, the seconds of it the
 mixer has mixed: 0 until it starts, and still while the device stalls. That is what the face follows
 ([lip sync](characters.md#lip-sync)). It is what was mixed, not what has left the speaker, so the
-mouth leads by the device's buffer.
+mouth leads by the device's buffer. A line on the voice bus has no Doppler shift, whatever its
+component says: shifted, it would play at another rate than the face.
+
+### Driven sounds
+
+A vehicle's engine, a thruster and a door's motor are each a loop that follows how hard something works. An
+`Audio::DrivenSound` is that as data, a definition under `defs/driven-sounds`:
+
+| Field | Meaning |
+| --- | --- |
+| `layers` | The loops, one or more. |
+| `layers[].sound` | The sound file's virtual path. |
+| `layers[].restVolume`, `fullVolume` | Its volume at a drive of 0 and of 1, and in proportion between (defaults 0 and 1). |
+| `layers[].restPitch`, `fullPitch` | Its pitch, likewise (defaults 1 and 1). |
+| `bus`, `minDistance`, `maxDistance` | As an event sound's. |
+| `easeSeconds` | How long what is heard takes to follow the drive from 0 to 1 (default 0.25). |
+| `doppler`, `occlusion` | The factor and the strength (defaults 1 and 1). |
+
+A game puts an `Audio::DrivenSoundComponent` on a presentation entity: the definition's name in `sound`,
+the `drive` it sets each frame, held to 0 to 1, and a `volume` and a `muffle` of its own.
+`Audio::DrivenSounds` plays them from the entity's world transform, as `SoundSources` does its own. The loops
+start as the component comes, faded in over 50 ms at the drive it comes with, and fade out over the same as it goes.
+A layer at no volume rests ([sources](#sources)), so an engine that is off costs nothing and starts again
+without a gap. The volumes ease in the mixer and the pitch by the drive's ease, so a drive that steps does not
+click.
+
+`DrivenSounds` checks each definition as it is made and throws `std::runtime_error`, naming it, for one of
+no layers, a layer of no sound, or a volume, pitch or ease that is no number one can have. A component
+naming no definition is logged once and is silent.
 
 ### In the frame
 
@@ -243,10 +286,10 @@ flowchart TD
         Hears -- yes --> Play["EventSounds::Play, placed by Sim::Interpolate"]
     end
     subgraph Presentation["Presentation phase: audio.update"]
-        Listener["SetListener(active camera)"] --> Clips["PlayClipEvent for each clip event"]
+        Listener["SetListener(active camera, its carrier's velocity)"] --> Clips["PlayClipEvent for each clip event"]
         Clips --> Sequences["PlaySequenceEvent for each sequence event"]
-        Sequences --> Sources["SoundSources::Update"]
-        Sources --> Update["AudioSystem::Update: place sources, release ended"]
+        Sequences --> Sources["SoundSources::Update, DrivenSounds::Update"]
+        Sources --> Update["AudioSystem::Update: place and shift sources, ask what stands before them, release ended"]
     end
     Sync --> Presentation
 ```
@@ -316,7 +359,8 @@ not played when the play call that opened it returns. A log sink that throws ins
 callbacks loses the line, never the count or the mix.
 The smoke test fails
 when it is not zero, since each is a sound the player would not hear.
-`AudioCounters` (`Counters`) counts the sounds started on each bus and the sounds that failed.
+`AudioCounters` (`Counters`) counts the sounds started on each bus, the sounds that failed and the
+times what stands before a sound was asked.
 
 ## Using it
 
@@ -432,6 +476,38 @@ sources.Update(registry, audio);  // after the world transforms, before AudioSys
 audio.Update();
 ```
 
+### A vehicle's engine
+
+The ground sample's rover (`source/samples/ground/assets/defs/driven-sounds/rover.yaml`): an idle that gives way
+to the drive as it gathers speed.
+
+```yaml
+version: 1
+minDistance: 5
+maxDistance: 300
+easeSeconds: 0.4
+layers:
+  - {sound: audio/effects/rover-idle.wav, restVolume: 0.5, fullVolume: 0.1, fullPitch: 1.5}
+  - {sound: audio/effects/rover-drive.wav, fullVolume: 0.7, restPitch: 0.7, fullPitch: 1.4}
+```
+
+The game puts it on the rover's proxy as the scene loads, and sets its drive in a frame system before
+`audio.update` (`GroundGame::DriveEngine`):
+
+```cpp
+scene.emplace<Audio::DrivenSoundComponent>(proxy).sound = "rover";
+// Each frame: the sample's own rule is its speed, a share of the most it is driven at.
+scene.get<Audio::DrivenSoundComponent>(proxy).drive = speed / kRoverTopSpeed;
+```
+
+Its own camera rig names the proxy as what carries it, so the player hears their own engine unshifted and
+through no body of their own:
+
+```cpp
+scene.emplace_or_replace<Scene::CameraPoseComponent>(
+    camera, pose.position, pose.orientation, 0.0f, proxy);
+```
+
 ### In the shell
 
 The shell makes the audio system at start-up, sets each bus from the settings (`audio.master`,
@@ -450,12 +526,19 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
 
 ## Limits and open work
 
-- Doppler, a vehicle's own sounds and occlusion: [J21](kanban/01-to-do/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md).
+- One ray decides whether a sound is occluded, by any body: a crate as a wall, and no sound bends round a
+  corner; the ease alone softens it. The layers of a driven sound are asked about apart.
+- A sound that comes from inside a body it is not known to be part of (an authored entity in a building) is
+  always behind it: such a one says `occlusion: 0`. So is every sound for a listener inside a convex body
+  not its own, as a [pick](physics.md#picking) from there hits it at once.
+- A sound an event starts keeps the place it started from and has no velocity, so no Doppler. A turning body's
+  parts have its centre's velocity, and a camera a sequence has hears no shift.
+- The cost of the muffling nodes in the mix, and of the rays, is not measured, only bounded and counted.
 - A playlist is a list given in code: there is no playlist definition, and no shuffle (a game
   shuffles the list it passes). The shell plays its one piece, not a playlist.
 - WAV, FLAC and MP3 only.
 - The test content and the ground sample ship no `defs/sounds`; only the suites exercise event
-  sounds.
+  sounds. The ground sample has a driven sound.
 
 ## Decisions
 
@@ -472,6 +555,10 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 - `source/engine/audio/include/jettison/audio/EventSounds.h`: `EventSound` and `EventSounds`.
 - `source/engine/audio/include/jettison/audio/SoundSources.h`: `SoundComponent` and
   `SoundSources`.
+- `source/engine/audio/include/jettison/audio/DrivenSounds.h`: `DrivenSound`,
+  `DrivenSoundComponent` and `DrivenSounds`.
+- `source/engine/scene/include/jettison/scene/SimProxies.h`: `CarriedBy` and `CameraCarriedBy`.
+- `source/engine/app/include/jettison/app/Obstruction.h`: what stands before a sound, by a ray.
 - `source/engine/audio/tests/AudioTests.cpp`: the suite, mixed with no device.
 - `source/engine/app/src/Application.cpp`: the shell's use (`InitAudio`, `UpdateAudio`,
   `PlayEventSound`, the `volume` and `music` commands).

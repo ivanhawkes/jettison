@@ -2,7 +2,7 @@
 # Rebuilds the test sounds in source/test/content/audio, synthesised here so that nothing in
 # them is anyone else's work: the four sounds the retired space sample played for its events (8c), a
 # station's hum, a music loop and a line of dialogue, of which the test content keeps two of the events'
-# sounds, the loop and the line. The effects are
+# sounds, the loop and the line; and the ground sample's engine. The effects are
 # written as WAV straight into the test content's audio; the music is
 # written as WAV to the current directory and encoded with the reference FLAC encoder, which devenv
 # does not carry:
@@ -195,3 +195,25 @@ for at, pitch in ((0.0, 150.0), (0.4, 170.0), (0.8, 130.0)):
         level * math.sin(2 * math.pi * pitch * k * i / RATE)
         for k, level in ((1, 1.0), (2, 0.6), (3, 0.5), (4, 0.3), (5, 0.2))) for i in range(n)], at)
 write(os.path.join(ROOT, 'voice', 'hail.wav'), 1, fade_ends(normalise(syllables, 0.7)))
+
+# The ground sample's rover (source/samples/ground/assets/defs/driven-sounds/rover.yaml): its engine at
+# idle, a low uneven throb, and driven, a buzz of gears over it, each a two-second loop that seams as the
+# hum does: every partial a whole number of cycles, and the noise filtered over two copies of itself.
+GROUND = os.path.join(ROOT, '..', '..', '..', 'samples', 'ground', 'assets', 'audio')
+ENGINE = 2.0
+
+def engine(partials, rumble, cutoff, peak):
+    n = int(ENGINE * RATE)
+    for frequency, _ in partials:
+        assert abs(frequency * ENGINE - round(frequency * ENGINE)) < 1e-9
+    tone = [sum(level * math.sin(2 * math.pi * frequency * i / RATE) for frequency, level in partials)
+            for i in range(n)]
+    air = noise(ENGINE)
+    air = normalise(lowpass(air + air, cutoff)[n:], rumble)
+    return normalise([t + a for t, a in zip(tone, air)], peak)
+
+write(os.path.join(GROUND, 'effects', 'rover-idle.wav'), 1, engine(
+    ((36.0, 1.0), (36.5, 0.5), (72.0, 0.6), (108.0, 0.35), (145.0, 0.2)), 0.5, 250, 0.6))
+write(os.path.join(GROUND, 'effects', 'rover-drive.wav'), 1, engine(
+    [(110.0 * k, 1.0 / k) for k in range(1, 13)] + [(110.5, 0.4), (331.5, 0.2)], 0.6, 1800, 0.6))
+print('Wrote the rover\'s engine to', os.path.normpath(GROUND))

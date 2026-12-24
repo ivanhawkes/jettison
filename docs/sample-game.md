@@ -31,8 +31,11 @@ What it plays:
 - The player is at its [helm](glossary.md#helm). W and S drive it and A and D turn it, through the
   game's input context (`Sample::RoverInput`). The flight model drives it, with no vertical or
   sideways thrust.
+- Its engine is a [driven sound](audio.md#driven-sounds), an idle that gives way to the drive as it
+  gathers speed (`defs/driven-sounds/rover.yaml`, its loops made by `scripts/make-sample-sounds.py`): the engine's
+  independent consumer of one.
 - The engine's chase-camera rig (`Scene::ChaseCamera`), placed by the game's own camera system,
-  follows behind the rover's proxy. The game
+  follows behind the rover's proxy, which it names as what carries it. The game
   builds that proxy as each scene loads, and the scene writer leaves it out, so a scene saved while
   it drives is the file as authored.
 - A walker, a character 1.7 m tall (`Physics::BodyKind::Character`), stands 14 m behind the
@@ -78,7 +81,7 @@ exercise. Every hook does nothing by default. These are the ones the ground samp
 | Hook | When the shell calls it | What the ground sample does |
 | --- | --- | --- |
 | `Register` | As the shell is made: the game's input actions | The drive keys |
-| `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, and the walker's animation, before the scene's update |
+| `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation, before the scene's update, and the rover's engine, before the shell's sound |
 | `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the rover's and the walker's proxies, takes the drive context |
 | `Loaded` | A save loaded into the world | Finds the rover and the walker again and takes their saved controls as the last sent |
 | `WriteSave`, `ReadSave` | A save written; a save about to load | Marks its saves with a `ground` detail, and refuses a save without it |
@@ -111,7 +114,11 @@ a session over the sample's content, as the shell does, and checks that:
   a micrometre of the server's ([prediction](simulation.md#prediction));
 - the walker stands, walks, runs and sits, its blend led by the idle, the walk and the run at their
   speeds and then its Sit played, through the game's frame system and the scene's update over the
-  cooked content.
+  cooked content;
+- the rover's engine, mixed with no device for someone at the roadside, comes higher and goes lower by
+  Doppler's share of its speed, and is quieter and duller where it passes behind a wall put there; with
+  `JETTISON_PASS_BY_DIR` naming a directory, both passes are written there as WAVs to listen to;
+- what stands before a sound is a body between, not the sound's own, the listener's or the ground it is on.
 
 Its look is held by the `ground` [reference frame](build-and-gates.md#reference-frames): the sample
 as it opens, the rover on its slab from the chase camera behind it, the walker out of view behind the

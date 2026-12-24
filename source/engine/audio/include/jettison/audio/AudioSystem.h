@@ -167,11 +167,11 @@ class AudioSystem
 	// A sound at a position, falling off with its distance from the listener; once, or looping until
 	// Stop. Decoded whole as it starts, and shared by every play of it at once; let go when the last
 	// one ends. A positioned sound should be mono: miniaudio places a stereo one's channels about the
-	// point. It starts at the volume, SetVolume's. An empty handle (index 0) when the sound could not
-	// be played, which is logged and counted.
+	// point. It starts at the volume, SetVolume's, faded in from silence over fadeSeconds. An empty
+	// handle (index 0) when the sound could not be played, which is logged and counted.
 	SourceHandle Play(
 	    std::string_view virtualPath, Bus bus, const glm::dvec3 &position, bool loop = false,
-	    const Falloff &falloff = {}, float volume = 1.0f);
+	    const Falloff &falloff = {}, float volume = 1.0f, float fadeSeconds = 0.0f);
 
 	// A sound with no position, heard alike wherever the listener is: the UI's.
 	SourceHandle PlayFlat(
@@ -207,13 +207,15 @@ class AudioSystem
 	// stopped.
 	SourceHandle Music() const;
 
-	// Do nothing for a handle that names nothing.
-	void Stop(SourceHandle source);
+	// All of these do nothing for a handle that names nothing. Stop cuts the sound, or fades it out
+	// over fadeSeconds and lets go of it then.
+	void Stop(SourceHandle source, float fadeSeconds = 0.0f);
 
 	void SetPosition(SourceHandle source, const glm::dvec3 &position);
 
 	// Linear gain on the sound itself, under its bus's; from 0. Eased as a bus's is, so a change does
-	// not click.
+	// not click. A looping sound left at 0 is stopped where it is once it is silent, and costs the mix
+	// nothing until it is given a volume again, from which it plays on at once.
 	void SetVolume(SourceHandle source, float volume);
 
 	// How fast it plays, and so its pitch: 1 as it was made, 2 an octave up; held to an eighth to
@@ -284,7 +286,8 @@ class AudioSystem
   private:
 	// A sound made and not yet started, placed and at its volume, then started: the handle as given.
 	SourceHandle StartPlaced(
-	    SourceHandle handle, Bus bus, const glm::dvec3 &position, const Falloff &falloff, float volume);
+	    SourceHandle handle, Bus bus, const glm::dvec3 &position, const Falloff &falloff, float volume,
+	    float fadeSeconds);
 
 	std::unique_ptr<Detail::AudioState> m_pState;
 };

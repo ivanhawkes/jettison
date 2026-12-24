@@ -908,7 +908,8 @@ void Application::RegisterFrameSystems()
 	     TickPhase::Presentation,
 	     Access::Of<
 	         WorldTransformComponent, Scene::CameraPoseComponent, Scene::SequencePlayerComponent,
-	         Scene::SimProxyComponent, ParentComponent, Scene::PlacementComponent>()
+	         Scene::SimProxyComponent, ParentComponent, Scene::PlacementComponent,
+	         Audio::DrivenSoundComponent>()
 	         .Writing<Audio::SoundComponent>(),
 	     {"camera.sequence", "scene.update"},
 	     [this](entt::registry &registry, double deltaTime) { UpdateAudio(registry, deltaTime); }});
@@ -1525,6 +1526,9 @@ void Application::InitAudio()
 	m_soundDefinitions->Load<Audio::EventSound>(
 	    Audio::kEventSoundDirectory, Serialise::FormatVersion{Audio::kEventSoundVersion});
 	m_eventSounds.emplace(*m_soundDefinitions);
+	m_soundDefinitions->Load<Audio::DrivenSound>(
+	    Audio::kDrivenSoundDirectory, Serialise::FormatVersion{Audio::kDrivenSoundVersion});
+	m_drivenSounds.emplace(*m_soundDefinitions);
 	m_pAudio->SetObstruction(
 	    [this](const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter)
 	    { return SoundObstructed(listener, sound, emitter); });
@@ -1589,6 +1593,7 @@ void Application::UpdateAudio(entt::registry &registry, double deltaTime)
 		for (const Scene::SequenceEventFired &event : m_sequenceEvents)
 			m_eventSounds->PlaySequenceEvent(event.name, *m_pAudio);
 	m_soundSources.Update(registry, *m_pAudio);
+	m_drivenSounds->Update(registry, *m_pAudio, deltaTime);
 	m_pAudio->Update();
 	if (m_mixesFrames)
 	{
@@ -2851,7 +2856,12 @@ void Application::Shutdown() noexcept
 		// The UI holds no device object: the renderer's copies of its textures go with the renderer.
 		m_pFilms.reset();
 		if (m_pAudio)
+		{
 			m_soundSources.Clear(*m_pAudio);
+			if (m_drivenSounds)
+				m_drivenSounds->Clear(*m_pAudio);
+		}
+		m_drivenSounds.reset();
 		m_eventSounds.reset();
 		m_pAudio.reset();
 		m_pSavesModel = nullptr;
