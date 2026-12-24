@@ -82,6 +82,19 @@ struct FrameStats
 	std::uint64_t meshletBytes{0};
 	std::uint64_t levelBytes{0};
 
+	// What rays are traced against (docs/rendering.md, "Ray tracing"), all 0 in a frame nothing traces
+	// in: the instances in the top-level structure, and those the geometry budget left out of it; the
+	// deformed draws' structures built and refitted; and what the structures hold on the device, a
+	// share of the geometry budget: the models', the deformed draws', and the top-level one with its
+	// instances and the builds' scratch.
+	std::uint32_t rayInstances{0};
+	std::uint32_t rayInstancesLeftOut{0};
+	std::uint32_t rayBuilds{0};
+	std::uint32_t rayRefits{0};
+	std::uint64_t rayModelBytes{0};
+	std::uint64_t rayDeformedBytes{0};
+	std::uint64_t rayTopBytes{0};
+
 	// What the material textures hold on the device as the frame was prepared, every level each has
 	// (docs/rendering.md, "Streaming textures"), and the texture budget ("The texture budget").
 	std::uint64_t textureBytes{0};

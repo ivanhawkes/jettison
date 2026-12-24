@@ -1177,6 +1177,18 @@ void Application::JudgeRun() const
 			throw std::runtime_error(
 			    "The meshlet check failed in " + std::to_string(meshlets.failures) + " of " +
 			    std::to_string(meshlets.frames) + " frames; the first: " + meshlets.firstFailure);
+
+		// Nor is a device that traces no rays, or --no-ray-tracing, whose run compares no frame.
+		const Render::RayCheckTotals &rays = m_rayChecks;
+		Core::Log(
+		    Core::Severity::Info, kShell,
+		    "Ray check: {} frames compared, {} rays, {} hit, {} agreed; {} structures built for "
+		    "deformed draws, {} refitted; {} disagreed",
+		    rays.frames, rays.pixels, rays.hits, rays.agreed, rays.builds, rays.refits, rays.failures);
+		if (rays.failures != 0)
+			throw std::runtime_error(
+			    "The ray check failed at " + std::to_string(rays.failures) + " of " +
+			    std::to_string(rays.pixels) + " pixels; the first frame's: " + rays.firstFailure);
 	}
 }
 
@@ -1371,6 +1383,7 @@ void Application::InitRenderer()
 #endif
 	options.clusterCheck = m_arguments.smokeTest;
 	options.meshletCheck = m_arguments.smokeTest;
+	options.rayCheck = m_arguments.smokeTest;
 	options.ambientOcclusion = m_arguments.ambientOcclusion;
 	options.bloom = m_arguments.bloom;
 	options.gpu = m_arguments.gpu;
@@ -1722,6 +1735,7 @@ void Application::FinishRun()
 	}
 	m_clusterChecks = m_pRenderer->GetClusterChecks();
 	m_meshletChecks = m_pRenderer->GetMeshletChecks();
+	m_rayChecks = m_pRenderer->GetRayChecks();
 	m_passTimings = m_pRenderer->GetPassTimings();
 	m_benchmarkAmbientOcclusion = m_pRenderer->GetAmbientOcclusion();
 	m_frameStats = m_pRenderer->GetFrameStats();
@@ -1892,14 +1906,18 @@ void Application::DrawRendererPanel()
 	    stats.deformedCoarser, stats.deformedAtRest);
 	const auto mebibytes = [](std::uint64_t bytes)
 	{ return static_cast<double>(bytes) / static_cast<double>(Core::kMebibyte); };
+	ImGui::Text(
+	    "Rays: %u instances, %u left out for the budget; %u structures built, %u refitted",
+	    stats.rayInstances, stats.rayInstancesLeftOut, stats.rayBuilds, stats.rayRefits);
+	const std::uint64_t structures = stats.rayModelBytes + stats.rayDeformedBytes + stats.rayTopBytes;
 	const std::uint64_t geometry =
-	    stats.poolBytes + stats.meshletBytes + stats.levelBytes + stats.deformedBytes;
+	    stats.poolBytes + stats.meshletBytes + stats.levelBytes + stats.deformedBytes + structures;
 	ImGui::Text(
 	    "Geometry: %.1f of %.1f MiB; page pool %.1f MiB, %u of %u slots; meshlet buffers %.1f MiB; "
-	    "levels %.1f MiB; deformed %.1f MiB",
+	    "levels %.1f MiB; deformed %.1f MiB; structures %.1f MiB",
 	    mebibytes(geometry), mebibytes(stats.geometryBudget), mebibytes(stats.poolBytes),
 	    stats.poolUsedSlots, stats.poolSlots, mebibytes(stats.meshletBytes),
-	    mebibytes(stats.levelBytes), mebibytes(stats.deformedBytes));
+	    mebibytes(stats.levelBytes), mebibytes(stats.deformedBytes), mebibytes(structures));
 	if (geometry > stats.geometryBudget)
 		ImGui::Text(
 		    "Over the geometry budget by %.2f MiB: the log names what",
@@ -1988,6 +2006,8 @@ void Application::ReportBenchmark() const
 	    "Deformed: {} draws, {} vertices, {} bytes; for the budget {} coarser, {} at rest\n"
 	    "Geometry budget {} bytes: page pool {} bytes, {} of {} slots; meshlet buffers {} bytes; "
 	    "levels {} bytes; deformed {} bytes\n"
+	    "Rays: {} instances, {} left out for the budget; {} structures built, {} refitted; the models' "
+	    "{} bytes, the deformed draws' {} bytes, the top level's {} bytes\n"
 	    "Textures {} bytes of a budget of {}",
 	    m_arguments.scenePath.empty() ? std::string{m_pGame->DefaultScene()}
 	                                  : m_arguments.scenePath.filename().string(),
@@ -2002,8 +2022,9 @@ void Application::ReportBenchmark() const
 	    stats.transparentBatches, stats.emitters, stats.particleSlots, stats.outlines,
 	    stats.deformedDraws, stats.deformedVertices, stats.deformedBytes, stats.deformedCoarser,
 	    stats.deformedAtRest, stats.geometryBudget, stats.poolBytes, stats.poolUsedSlots,
-	    stats.poolSlots, stats.meshletBytes, stats.levelBytes, stats.deformedBytes, stats.textureBytes,
-	    stats.textureBudget);
+	    stats.poolSlots, stats.meshletBytes, stats.levelBytes, stats.deformedBytes, stats.rayInstances,
+	    stats.rayInstancesLeftOut, stats.rayBuilds, stats.rayRefits, stats.rayModelBytes,
+	    stats.rayDeformedBytes, stats.rayTopBytes, stats.textureBytes, stats.textureBudget);
 }
 
 

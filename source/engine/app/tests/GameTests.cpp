@@ -631,6 +631,12 @@ class FadeRenderer final : public Render::IRenderer
 	}
 
 
+	const Render::RayCheckTotals &GetRayChecks() const override
+	{
+		return rayChecks;
+	}
+
+
 	void RequestScreenshot(const std::filesystem::path & /*path*/) override
 	{
 	}
@@ -681,6 +687,7 @@ class FadeRenderer final : public Render::IRenderer
 	std::vector<Render::PassTiming> timings;
 	Render::ClusterCheckTotals checks;
 	Render::MeshletCheckTotals meshletChecks;
+	Render::RayCheckTotals rayChecks;
 	std::string device;
 	std::size_t screenshotsFailed{0};
 	bool failsToFinish{false};

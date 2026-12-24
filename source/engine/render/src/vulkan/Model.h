@@ -407,6 +407,9 @@ class Model
 	std::vector<ModelLod> m_lods{};
 	ModelBounds m_bounds{};
 
+	// The level rays are traced against, finest 0 (Geometry::GltfFile::RayTracingLevel).
+	std::uint32_t m_rayLod{0};
+
 	// For a mesh that is an authored level of detail (Geometry::NodeLevelGroup), one node of a group
 	// drawn at the level its distance picks (SelectAuthoredLevels): the group's index in its file, the
 	// mesh's level in it, and the group's levels, finest first, each with only its error; no levels

@@ -17,6 +17,7 @@
 
 #include <jettison/core/Assert.h>
 #include <jettison/core/Log.h>
+#include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/math/Integer.h>
 
@@ -293,6 +294,10 @@ std::unique_ptr<Model> Model::FromMeshes(
 		model.m_primitives.push_back({firstIndex, static_cast<uint32_t>(level.indices.size()), {}});
 	}
 	model.Finish();
+
+	// As the cook chooses a file's, of the model's breadth.
+	model.m_rayLod = Geometry::CoarsestWithin(
+	    model.m_lods, Geometry::LodSettings::kDefaultRayTracingError * 2.0f * model.m_bounds.radius);
 	return pModel;
 }
 
@@ -311,10 +316,12 @@ void Model::MakeLevelBuffers(DeviceContext &deviceContext, std::uint32_t levels)
 	}
 	const std::array<DeviceContext::DeviceBufferData, 3> data{{
 	    {m_vertices.data(), VkDeviceSize{sizeof(Vertex)} * extent.vertices,
-	     VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+	     VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
+	         deviceContext.StructureInputUsage(),
 	     m_bufferName + "-vertex"},
 	    {m_indices.data(), VkDeviceSize{sizeof(std::uint32_t)} * extent.indices,
-	     VK_BUFFER_USAGE_INDEX_BUFFER_BIT, m_bufferName + "-index"},
+	     VK_BUFFER_USAGE_INDEX_BUFFER_BIT | deviceContext.StructureInputUsage(),
+	     m_bufferName + "-index"},
 	    {streams.data(), streams.size(), VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
 	     m_bufferName + "-streams", kStreamTableAlignment},
 	}};

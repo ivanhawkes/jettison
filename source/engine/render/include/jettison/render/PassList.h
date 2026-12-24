@@ -33,7 +33,10 @@ enum class PassKind
 enum class ResourceKind
 {
 	Image,
-	Buffer
+	Buffer,
+	// The acceleration structures rays are traced against, together: many objects in as many buffers,
+	// so what waits on them waits on all memory.
+	Structures
 };
 
 // How a pass touches a resource.
@@ -45,16 +48,20 @@ enum class Usage
 	// Stencil tested and not written, sampled, or both, in the one layout that allows each. The
 	// depth target's depth and its stencil are resources of their own, so each has its own layout.
 	StencilRead,
-	SampledFragment,     // an image read through a sampler in a fragment shader
-	SampledCompute,      // ... in a compute shader
-	StorageReadVertex,   // a storage buffer read by a vertex shader
-	StorageReadTask,     // ... by a task shader, on a device whose meshlet path is on
-	StorageReadFragment, // ... by a fragment shader
-	StorageReadCompute,  // a storage buffer or image read by a compute shader
-	StorageWriteCompute, // ... written by one
-	TransferRead,        // copied from
-	TransferWrite,       // copied or filled into
-	Present,             // handed to the presentation engine; only as a resource's final use
+	SampledFragment,        // an image read through a sampler in a fragment shader
+	SampledCompute,         // ... in a compute shader
+	StorageReadVertex,      // a storage buffer read by a vertex shader
+	StorageReadTask,        // ... by a task shader, on a device whose meshlet path is on
+	StorageReadFragment,    // ... by a fragment shader
+	StorageReadCompute,     // a storage buffer or image read by a compute shader
+	StorageWriteCompute,    // ... written by one
+	StorageReadBuild,       // ... read as the geometry an acceleration structure is built from
+	StructuresWrite,        // the acceleration structures built or refitted, and read as they are
+	StructuresReadFragment, // ... traced against by a fragment shader
+	StructuresReadCompute,  // ... by a compute shader
+	TransferRead,           // copied from
+	TransferWrite,          // copied or filled into
+	Present,                // handed to the presentation engine; only as a resource's final use
 };
 
 std::string_view ToString(Usage usage);
@@ -105,6 +112,8 @@ class PassList
 	PassResource AddImage(std::string name);
 
 	PassResource AddBuffer(std::string name);
+
+	PassResource AddStructures(std::string name);
 
 	// The resources are this list's, and each use is legal for its resource's kind and the pass's
 	// kind; anything else throws std::logic_error, naming the pass and the resource.

@@ -13,7 +13,8 @@ index](README.md) lists every document.
 What a ray query traverses to find what a ray hits. A bottom-level structure (BLAS) holds a model's
 triangles; the top-level structure (TLAS) holds the instances that place them, rebuilt each frame. A
 CLAS, NVIDIA's cluster acceleration structure, holds one [meshlet](#meshlet), and a bottom-level
-structure can be built from CLAS references. Planned: see [dense geometry and ray tracing](dense-geometry-and-ray-tracing.md).
+structure can be built from CLAS references, which is [planned](dense-geometry-and-ray-tracing.md). How
+the engine builds and traces them is in [rendering](rendering.md#ray-tracing).
 
 ### Action
 

@@ -1,0 +1,59 @@
+#include <jettison/render/RayTracing.h>
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <vector>
+
+using namespace Jettison::Render;
+
+namespace
+{
+std::vector<std::uint32_t> Draws(const std::vector<RayCandidate> &kept)
+{
+	std::vector<std::uint32_t> draws;
+	for (const RayCandidate &candidate : kept)
+		draws.push_back(candidate.draw);
+	return draws;
+}
+} // namespace
+
+
+TEST_CASE("Ray levels: each model has its cook's while they fit, then the largest drop first")
+{
+	const std::vector<RayModelUse> models{{{10, 40, 100}, 3}, {{5, 30}, 2}, {{20}, 1}};
+	CHECK(PlanRayLevels(models, 150) == std::vector<std::uint32_t>{3, 2, 1});
+
+	// The first is the largest until it takes 40, and again, at 40 against 30.
+	CHECK(PlanRayLevels(models, 149) == std::vector<std::uint32_t>{2, 2, 1});
+	CHECK(PlanRayLevels(models, 89) == std::vector<std::uint32_t>{1, 2, 1});
+	CHECK(PlanRayLevels(models, 59) == std::vector<std::uint32_t>{1, 1, 1});
+
+	// None drops past its coarsest, and none is given a level it has not.
+	CHECK(PlanRayLevels(models, 0) == std::vector<std::uint32_t>{1, 1, 1});
+	CHECK(
+	    PlanRayLevels(std::vector<RayModelUse>{{{10}, 4}, {{10, 20}, 0}}, 100) ==
+	    std::vector<std::uint32_t>{1, 1});
+}
+
+
+TEST_CASE("Ray instances: the farthest leave first, a structure counted once however many share it")
+{
+	const std::vector<RayCandidate> candidates{
+	    {0, 30.0, 7, 100}, {1, 10.0, 7, 100}, {2, 20.0, 8, 50}, {3, 40.0, 9, 10}, {4, 40.0, 7, 100}};
+	constexpr std::uint64_t kEnough = 1000;
+	CHECK(
+	    Draws(PlanRayInstances(candidates, 165, 1, kEnough)) ==
+	    std::vector<std::uint32_t>{0, 1, 2, 3, 4});
+
+	// The last of two as far goes first; then the one whose structure is its own.
+	CHECK(
+	    Draws(PlanRayInstances(candidates, 164, 1, kEnough)) == std::vector<std::uint32_t>{0, 1, 2, 3});
+	CHECK(Draws(PlanRayInstances(candidates, 163, 1, kEnough)) == std::vector<std::uint32_t>{0, 1, 2});
+	CHECK(Draws(PlanRayInstances(candidates, 151, 1, kEnough)) == std::vector<std::uint32_t>{1});
+	CHECK(Draws(PlanRayInstances(candidates, 100, 1, kEnough)).empty());
+
+	// No more of them than the device takes.
+	CHECK(Draws(PlanRayInstances(candidates, 165, 1, 2)) == std::vector<std::uint32_t>{1, 2});
+}

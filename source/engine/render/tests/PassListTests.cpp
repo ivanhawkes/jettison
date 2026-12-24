@@ -278,6 +278,52 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Pass list: acceleration structures are built from a compute pass's output, then traced")
+{
+	PassList list;
+	const PassResource vertices = list.AddBuffer("vertices");
+	const PassResource structures = list.AddStructures("structures");
+	const PassResource out = list.AddImage("out");
+	list.AddPass("deform", PassKind::Compute, {{vertices, Usage::StorageWriteCompute}});
+	list.AddPass(
+	    "build", PassKind::Compute,
+	    {{vertices, Usage::StorageReadBuild}, {structures, Usage::StructuresWrite}});
+	list.AddPass("trace", PassKind::Compute, {{structures, Usage::StructuresReadCompute}});
+	list.AddPass(
+	    "shade", PassKind::Graphics,
+	    {{structures, Usage::StructuresReadFragment}, {out, Usage::ColorAttachment}});
+	const PassPlan plan = list.Compile();
+	const std::vector<BoundResource> bound{
+	    {.buffer = Fake<VkBuffer>(1)}, {.allMemory = true}, {Fake<VkImage>(2)}};
+
+	// The build waits on the vertices' writes, which it reads as a shader does, and on the last
+	// frame's rays, against every structure's memory.
+	const VulkanBarriers build = Translate(plan.passes[1].barriers, bound);
+	REQUIRE(build.buffers.size() == 1);
+	CHECK(build.buffers[0].srcStageMask == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+	CHECK(build.buffers[0].dstStageMask == VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR);
+	CHECK(build.buffers[0].dstAccessMask == VK_ACCESS_2_SHADER_READ_BIT);
+	REQUIRE(build.memory.size() == 1);
+	CHECK(
+	    build.memory[0].srcStageMask ==
+	    (VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR |
+	     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT));
+	CHECK(build.memory[0].srcAccessMask == VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
+
+	// Each stage that traces waits on the build's writes.
+	for (const std::size_t pass : {2u, 3u})
+	{
+		const VulkanBarriers trace = Translate(plan.passes[pass].barriers, bound);
+		REQUIRE(trace.memory.size() == 1);
+		CHECK(trace.memory[0].srcAccessMask == VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
+		CHECK(trace.memory[0].dstAccessMask == VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
+		CHECK(
+		    trace.memory[0].dstStageMask == (pass == 2 ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+		                                               : VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT));
+	}
+}
+
+
 TEST_CASE("Pass list: a read in a layout the image has left is waited for again")
 {
 	PassList list;
@@ -299,6 +345,9 @@ TEST_CASE("Pass list: what cannot be planned is refused, naming the pass")
 	CHECK_THROWS_WITH_AS(
 	    list.AddPass("p", PassKind::Graphics, {{buffer, Usage::ColorAttachment}}),
 	    "Pass 'p' uses 'buffer' as ColorAttachment, which is not a use of a buffer", std::logic_error);
+	CHECK_THROWS_WITH_AS(
+	    list.AddPass("p", PassKind::Compute, {{buffer, Usage::StructuresWrite}}),
+	    "Pass 'p' uses 'buffer' as StructuresWrite, which is not a use of a buffer", std::logic_error);
 	CHECK_THROWS_WITH_AS(
 	    list.AddPass("p", PassKind::Compute, {{image, Usage::SampledFragment}}),
 	    "Pass 'p' uses 'image' as SampledFragment, which is not a use in a compute pass",

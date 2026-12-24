@@ -1,0 +1,228 @@
+#pragma once
+
+#include <glm/glm.hpp>
+#include <vulkan/vulkan.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <span>
+#include <string>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include <jettison/render/FrameStats.h>
+#include <jettison/render/RayTracing.h>
+
+#include "vulkan/AccelerationStructures.h"
+#include "vulkan/DeviceContext.h"
+#include "vulkan/Owned.h"
+#include "vulkan/PipelineCache.h"
+#include "vulkan/SceneDraws.h"
+
+namespace Jettison::Render
+{
+class MaterialCache;
+class ModelCache;
+struct MaterialBinding;
+
+// A draw as a hit finds it, by its index: rays.glsl's RayInstance, std430.
+struct GpuRayInstance
+{
+	VkDeviceAddress vertices{0};
+	VkDeviceAddress indices{0};
+	VkDeviceAddress streams{0};
+	VkDeviceAddress deformed{0};
+	std::uint32_t firstGeometry{0};
+	std::uint32_t flags{0};
+	glm::uvec2 unused{0};
+};
+static_assert(sizeof(GpuRayInstance) == 48);
+static_assert(offsetof(GpuRayInstance, indices) == 8);
+static_assert(offsetof(GpuRayInstance, streams) == 16);
+static_assert(offsetof(GpuRayInstance, deformed) == 24);
+static_assert(offsetof(GpuRayInstance, firstGeometry) == 32);
+static_assert(offsetof(GpuRayInstance, flags) == 36);
+
+// GpuRayInstance::flags: rays.glsl's kRayTraced and kRayExact.
+inline constexpr std::uint32_t kRayTraced = 1;
+inline constexpr std::uint32_t kRayExact = 2;
+
+// A geometry of a structure as a hit finds it: rays.glsl's RayGeometry, std430.
+struct GpuRayGeometry
+{
+	std::uint32_t firstIndex{0};
+	std::uint32_t materialOffset{0};
+};
+static_assert(sizeof(GpuRayGeometry) == 8);
+static_assert(offsetof(GpuRayGeometry, materialOffset) == 4);
+
+// What the ray check wrote: ray_check.comp's RayCheckResult, std430.
+struct GpuRayCheck
+{
+	std::uint32_t pixels{0};
+	std::uint32_t hits{0};
+	std::uint32_t agreed{0};
+	std::uint32_t failures{0};
+	glm::uvec2 pixel{0};
+	std::uint32_t drawn{0};
+	std::uint32_t traced{0};
+	float drawnDepth{0.0f};
+	float tracedDepth{0.0f};
+	std::uint32_t rule{0};
+	std::uint32_t unused{0};
+};
+static_assert(sizeof(GpuRayCheck) == 48);
+static_assert(offsetof(GpuRayCheck, failures) == 12);
+static_assert(offsetof(GpuRayCheck, pixel) == 16);
+static_assert(offsetof(GpuRayCheck, drawn) == 24);
+static_assert(offsetof(GpuRayCheck, traced) == 28);
+static_assert(offsetof(GpuRayCheck, drawnDepth) == 32);
+static_assert(offsetof(GpuRayCheck, tracedDepth) == 36);
+static_assert(offsetof(GpuRayCheck, rule) == 40);
+
+// The scene as rays are traced against it (docs/rendering.md, "Ray tracing"), on a device whose
+// ray-tracing path is on, and only in a frame that something traces in: which of the frame's draws are
+// in the structures and at which level, within the ray-tracing range and the geometry budget; the
+// records a hit's surface and material are fetched through; and the two programs that trace now, the
+// debug view and the ray check. The renderer runs it: PlanLevels before the deformed draws are planned,
+// Write once the frame's draws are, and the Records in their passes.
+class RayScene
+{
+  public:
+	RayScene(
+	    std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines,
+	    MaterialCache &materials, ModelCache &models, VkDescriptorSetLayout frameLayout,
+	    VkDescriptorSetLayout textureLayout, std::uint32_t framesInFlight);
+
+	RayScene(const RayScene &) = delete;
+
+	RayScene &operator=(const RayScene &) = delete;
+
+	// The frame's start, after its fence.
+	void BeginFrame(std::uint64_t frameNumber);
+
+	// The frame's draws that could be traced, by the level of detail and the material each is drawn
+	// with (null for its model's own), and the level each model is traced at, for the structures and
+	// the deformed vertices to take at most room bytes together, the models' giving way first; the
+	// levels are asked of the model cache. Returns the most vertices the deform pass may write then.
+	std::uint32_t PlanLevels(
+	    const std::vector<SceneDrawCommand> &draws, std::span<const std::uint32_t> lods,
+	    std::span<const MaterialBinding *const> materials, std::uint64_t room);
+
+	// How the view draws a draw (Write): whole, on the indexed path at a level, or kNotDrawnWhole.
+	static constexpr std::uint32_t kNotDrawnWhole = ~std::uint32_t{0};
+
+	// The frame's instances, those room bytes hold, planned (AccelerationStructures::Plan) and their
+	// records written, after PlanLevels and the deforms' plan: their ranges, their vertices' buffer,
+	// the levels the draws are drawn at, and how the view draws each.
+	void Write(
+	    std::uint32_t slot, const std::vector<SceneDrawCommand> &draws,
+	    std::span<const std::uint32_t> lods, std::span<const std::uint32_t> drawnWhole,
+	    std::span<const DeformRange> ranges, const Buffer &deformed, std::uint64_t room);
+
+	// Nothing traces this frame: the structures are given up, if there are any.
+	void Rest();
+
+	// Where the ray check reads the prepass's object IDs, before Write's set is.
+	void SetObjects(VkSampler sampler, VkImageView view)
+	{
+		m_objects = {sampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	}
+
+	void RecordStructures(VkCommandBuffer commandBuffer) const;
+
+	void RecordCheck(
+	    std::uint32_t slot, VkCommandBuffer commandBuffer, VkDescriptorSet frameSet, VkExtent2D extent);
+
+	void RecordView(
+	    std::uint32_t slot, VkCommandBuffer commandBuffer, VkDescriptorSet frameSet, VkImageView target,
+	    VkExtent2D extent) const;
+
+	// What the slot's last check found, once its fence says it is done, into the totals.
+	void ReadCheck(std::uint32_t slot);
+
+	// The last Write's structures, into the frame's stats.
+	void Report(FrameStats &stats) const;
+
+	const RayCheckTotals &Checks() const
+	{
+		return m_checks;
+	}
+
+  private:
+	// What rays hit of a model drawn with a material, or its own: the primitives that are not
+	// transparent, by their places in a level, and each one's material's block.
+	struct Surface
+	{
+		const Model *model{nullptr};
+		std::vector<std::uint32_t> places;
+		std::vector<std::uint32_t> materials;
+		bool bothFaces{false};
+
+		// Every primitive of it is drawn, by its triangles alone: none is transparent or alpha-tested,
+		// or double-sided beside one that is not.
+		bool whole{true};
+
+		// The level it is traced at where nothing deforms it.
+		std::uint32_t lod{0};
+	};
+	struct Candidate
+	{
+		std::uint32_t draw{0};
+		std::uint32_t surface{0};
+		double distance{0.0};
+	};
+	struct Slot
+	{
+		Buffer instances;
+		Buffer geometries;
+		Buffer check;
+		VkDescriptorSet set{VK_NULL_HANDLE};
+		bool checkPending{false};
+	};
+
+	void Gather(
+	    const std::vector<SceneDrawCommand> &draws, std::span<const MaterialBinding *const> materials);
+
+	Surface MakeSurface(const Model &model, const MaterialBinding *pMaterial) const;
+
+	// AccelerationStructures::Measure, kept.
+	StructureBytes Measure(const Surface &surface, std::uint32_t lod, bool deformed);
+
+	// Logs each model newly traced at a coarser level than its cook's, or with other instances left
+	// out, for the budget, and each that no longer is.
+	void ReportGivenWay(std::map<std::string, std::string> now);
+
+	void WriteSet(Slot &slot);
+
+	void Ensure(Buffer &buffer, VkDeviceSize bytes, MemoryUse use, const char *name);
+
+	std::shared_ptr<DeviceContext> m_pDeviceContext;
+	MaterialCache &m_materials;
+	ModelCache &m_models;
+	AccelerationStructures m_structures;
+	Owned<VkDescriptorSetLayout> m_setLayout;
+	Owned<VkDescriptorPool> m_pool;
+	Owned<VkPipelineLayout> m_viewLayout;
+	Owned<VkPipelineLayout> m_checkLayout;
+	PipelineRef m_viewPipeline;
+	PipelineRef m_checkPipeline;
+	std::vector<Slot> m_slots;
+	VkDescriptorImageInfo m_objects{};
+	std::uint64_t m_frame{0};
+	std::vector<Surface> m_surfaces;
+	std::vector<Candidate> m_candidates;
+	std::map<std::tuple<std::uint64_t, std::uint32_t, bool, std::vector<std::uint32_t>>, StructureBytes>
+	    m_measured;
+
+	// What gave way to the budget, by the model's name: the last frame's, and this one's levels until
+	// its instances are planned.
+	std::map<std::string, std::string> m_givenWay;
+	std::map<std::string, std::string> m_coarser;
+	std::uint32_t m_leftOut{0};
+	RayCheckTotals m_checks;
+};
+} // namespace Jettison::Render

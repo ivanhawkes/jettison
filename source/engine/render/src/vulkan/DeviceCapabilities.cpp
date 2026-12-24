@@ -235,6 +235,8 @@ DeviceCapabilities ReadCapabilities(VkPhysicalDevice device)
 	capabilities.maxGeometryCount = structureProperties.maxGeometryCount;
 	capabilities.maxInstanceCount = structureProperties.maxInstanceCount;
 	capabilities.maxPrimitiveCount = structureProperties.maxPrimitiveCount;
+	capabilities.minScratchAlignment =
+	    structureProperties.minAccelerationStructureScratchOffsetAlignment;
 	capabilities.clusterAccelerationStructure = clusterFeatures.clusterAccelerationStructure == VK_TRUE;
 	capabilities.maxVerticesPerCluster = clusterProperties.maxVerticesPerCluster;
 	capabilities.maxTrianglesPerCluster = clusterProperties.maxTrianglesPerCluster;

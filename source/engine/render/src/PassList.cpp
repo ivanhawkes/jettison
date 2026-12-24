@@ -43,7 +43,11 @@ Layout LayoutOf(Usage usage)
 		case Usage::Present: return Layout::Present;
 		case Usage::StorageReadVertex:
 		case Usage::StorageReadTask:
-		case Usage::StorageReadFragment: return Layout::None;
+		case Usage::StorageReadFragment:
+		case Usage::StorageReadBuild:
+		case Usage::StructuresWrite:
+		case Usage::StructuresReadFragment:
+		case Usage::StructuresReadCompute: return Layout::None;
 	}
 	return Layout::None;
 }
@@ -62,11 +66,15 @@ bool ValidFor(Usage usage, ResourceKind kind)
 		case Usage::Present: return kind == ResourceKind::Image;
 		case Usage::StorageReadVertex:
 		case Usage::StorageReadTask:
-		case Usage::StorageReadFragment: return kind == ResourceKind::Buffer;
+		case Usage::StorageReadFragment:
+		case Usage::StorageReadBuild: return kind == ResourceKind::Buffer;
+		case Usage::StructuresWrite:
+		case Usage::StructuresReadFragment:
+		case Usage::StructuresReadCompute: return kind == ResourceKind::Structures;
 		case Usage::StorageReadCompute:
 		case Usage::StorageWriteCompute:
 		case Usage::TransferRead:
-		case Usage::TransferWrite: return true;
+		case Usage::TransferWrite: return kind != ResourceKind::Structures;
 	}
 	return false;
 }
@@ -83,7 +91,12 @@ bool ValidIn(Usage usage, PassKind kind)
 		case Usage::SampledFragment:
 		case Usage::StorageReadVertex:
 		case Usage::StorageReadTask:
-		case Usage::StorageReadFragment: return kind == PassKind::Graphics;
+		case Usage::StorageReadFragment:
+		case Usage::StructuresReadFragment: return kind == PassKind::Graphics;
+		// A build is outside any shader, and any rendering, as a dispatch is.
+		case Usage::StorageReadBuild:
+		case Usage::StructuresWrite:
+		case Usage::StructuresReadCompute:
 		case Usage::SampledCompute:
 		case Usage::StorageReadCompute:
 		case Usage::StorageWriteCompute: return kind == PassKind::Compute;
@@ -100,7 +113,7 @@ bool IsWrite(Usage usage)
 	// ordering: nothing may touch it while a pass renders into it.
 	return usage == Usage::ColorAttachment || usage == Usage::DepthAttachment ||
 	       usage == Usage::StencilAttachment || usage == Usage::StorageWriteCompute ||
-	       usage == Usage::TransferWrite;
+	       usage == Usage::StructuresWrite || usage == Usage::TransferWrite;
 }
 
 // The uses a resource has had since its last write, the write first. Its last entry is the use
@@ -153,6 +166,10 @@ std::string_view ToString(Usage usage)
 		case Usage::StorageReadFragment: return "StorageReadFragment";
 		case Usage::StorageReadCompute: return "StorageReadCompute";
 		case Usage::StorageWriteCompute: return "StorageWriteCompute";
+		case Usage::StorageReadBuild: return "StorageReadBuild";
+		case Usage::StructuresWrite: return "StructuresWrite";
+		case Usage::StructuresReadFragment: return "StructuresReadFragment";
+		case Usage::StructuresReadCompute: return "StructuresReadCompute";
 		case Usage::TransferRead: return "TransferRead";
 		case Usage::TransferWrite: return "TransferWrite";
 		case Usage::Present: return "Present";
@@ -175,6 +192,13 @@ PassResource PassList::AddBuffer(std::string name)
 }
 
 
+PassResource PassList::AddStructures(std::string name)
+{
+	m_resources.push_back({std::move(name), ResourceKind::Structures});
+	return {static_cast<std::uint32_t>(m_resources.size() - 1)};
+}
+
+
 std::uint32_t PassList::AddPass(std::string name, PassKind kind, std::vector<PassUse> uses)
 {
 	for (std::size_t index = 0; index < uses.size(); ++index)
@@ -188,7 +212,9 @@ std::uint32_t PassList::AddPass(std::string name, PassKind kind, std::vector<Pas
 		if (!ValidFor(use.usage, resource.kind))
 			throw std::logic_error(
 			    what + ", which is not a use of " +
-			    (resource.kind == ResourceKind::Image ? "an image" : "a buffer"));
+			    (resource.kind == ResourceKind::Image    ? "an image"
+			     : resource.kind == ResourceKind::Buffer ? "a buffer"
+			                                             : "acceleration structures"));
 		if (!ValidIn(use.usage, kind))
 			throw std::logic_error(
 			    what + ", which is not a use in a " +

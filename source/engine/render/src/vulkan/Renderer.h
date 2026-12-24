@@ -23,6 +23,7 @@
 #include "vulkan/GpuProfiler.h"
 #include "vulkan/Owned.h"
 #include "vulkan/PipelineCache.h"
+#include "vulkan/RayScene.h"
 #include "vulkan/SceneDraws.h"
 #include "vulkan/Swapchain.h"
 #include "vulkan/Window.h"
@@ -374,6 +375,18 @@ class Renderer : private GradeTables
 		return m_meshletChecks;
 	}
 
+	// Rays traced against the acceleration structures and compared with the depth prepass
+	// (RendererOptions::rayCheck), where the ray-tracing path is on. Before Init.
+	void SetRayCheck(bool enabled)
+	{
+		m_checkRays = enabled;
+	}
+
+	const RayCheckTotals &GetRayChecks() const
+	{
+		return m_pRays ? m_pRays->Checks() : m_noRayChecks;
+	}
+
 	// The next frame drawn, as the output pass leaves it, written to a PNG once the GPU has drawn it
 	// (render/Screenshot.h): kFramesInFlight frames later, or as the renderer is destroyed, so the run
 	// may end on the frame after it asks. Every file asked for before that frame is written of it.
@@ -633,6 +646,10 @@ class Renderer : private GradeTables
 	// pass (m_deformRanges), and room for their deformed vertices.
 	void WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand> &draws);
 
+	// The acceleration structures the frame's rays are traced against, once its draws and their
+	// deforms are planned; none, and any there are given up, where nothing traces.
+	void WriteRays(const FrameData &frame, const std::vector<SceneDrawCommand> &draws);
+
 	// Each model's skinned draws that gave way to the geometry budget this frame (PlanDeforms), into
 	// the frame's stats, logged where they differ from the last frame's.
 	void ReportGivenWay(const std::vector<SceneDrawCommand> &draws);
@@ -806,6 +823,9 @@ class Renderer : private GradeTables
 	std::unique_ptr<PipelineCache> m_pPipelines;
 	std::unique_ptr<MaterialCache> m_pMaterials;
 	std::unique_ptr<ModelCache> m_pModels;
+
+	// Null where the ray-tracing path is off.
+	std::unique_ptr<RayScene> m_pRays;
 
 	// The threads the frame's work a draw at a time is shared out to, and the frame's draws, whose
 	// lists are kept from frame to frame.
@@ -1149,6 +1169,8 @@ class Renderer : private GradeTables
 	bool m_checkClusters{false};
 	bool m_checkMeshlets{false};
 	MeshletCheckTotals m_meshletChecks;
+	bool m_checkRays{false};
+	RayCheckTotals m_noRayChecks;
 
 	// The frame's meshlet check bits' address, which each meshlet draw pushes; 0 when it is off.
 	VkDeviceAddress m_meshletKeptAddress{0};
@@ -1189,10 +1211,21 @@ class Renderer : private GradeTables
 
 	// The frame without the opaque copy and a transparent pass; the frame with the soft one alone,
 	// which a frame with a soft emitter in view runs (m_frameSoft); and the frame with the copy and
-	// the transparent pass, which a frame with a refractive draw runs (m_frameRefraction).
-	PassPlan m_plan;
-	PassPlan m_softPlan;
-	PassPlan m_refractionPlan;
+	// the transparent pass, which a frame with a refractive draw runs (m_frameRefraction). Each again
+	// with the passes that build and trace the acceleration structures, for a frame that something
+	// traces in (m_frameRays).
+	struct Plans
+	{
+		PassPlan plain;
+		PassPlan soft;
+		PassPlan refraction;
+	};
+	Plans m_plans;
+	Plans m_rayPlans;
+	bool m_frameRays{false};
+
+	// What the geometry budget leaves the acceleration structures this frame (WriteDeforms).
+	std::uint64_t m_rayRoom{0};
 	bool m_frameRefraction{false};
 	bool m_frameSoft{false};
 
@@ -1223,6 +1256,7 @@ class Renderer : private GradeTables
 	PassResource m_particleOrderResource;
 	PassResource m_deformedResource;
 	PassResource m_pyramidResource;
+	PassResource m_structuresResource;
 	uint32_t m_screensPass{0};
 	uint32_t m_deformPass{0};
 	uint32_t m_shadowPass{0};
@@ -1255,6 +1289,11 @@ class Renderer : private GradeTables
 	// Occlusion culling's, absent where the meshlet path is off.
 	uint32_t m_pyramidPass{kNoPass};
 	uint32_t m_latePrepassPass{kNoPass};
+
+	// What builds and traces the acceleration structures, absent where the ray-tracing path is off.
+	uint32_t m_structuresPass{kNoPass};
+	uint32_t m_rayCheckPass{kNoPass};
+	uint32_t m_raysViewPass{kNoPass};
 
 	// The files the next frame is to be written to.
 	std::vector<std::filesystem::path> m_screenshotRequests;

@@ -70,6 +70,27 @@ UsageScope DestinationScope(Usage usage)
 			    VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
 			    VK_IMAGE_LAYOUT_GENERAL};
 
+		// The inputs of a build are read as a shader's, and its scratch as the structures themselves
+		// are (the spec's acceleration structure chapter, vkCmdBuildAccelerationStructuresKHR).
+		case Usage::StorageReadBuild:
+			return {
+			    VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_SHADER_READ_BIT,
+			    VK_IMAGE_LAYOUT_UNDEFINED};
+		case Usage::StructuresWrite:
+			return {
+			    VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
+			    VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR |
+			        VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR,
+			    VK_IMAGE_LAYOUT_UNDEFINED};
+		case Usage::StructuresReadFragment:
+			return {
+			    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+			    VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR, VK_IMAGE_LAYOUT_UNDEFINED};
+		case Usage::StructuresReadCompute:
+			return {
+			    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR,
+			    VK_IMAGE_LAYOUT_UNDEFINED};
+
 		// Every transfer command, fills as well as copies: vkCmdFillBuffer is a clear, which the
 		// copy stage alone does not cover.
 		case Usage::TransferRead:
@@ -96,7 +117,8 @@ UsageScope SourceScope(Usage usage)
 	UsageScope scope = DestinationScope(usage);
 	scope.access &= VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
 	                VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
-	                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
+	                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT |
+	                VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
 	return scope;
 }
 
@@ -153,6 +175,16 @@ VulkanBarriers Translate(std::span<const Barrier> barriers, std::span<const Boun
 			buffer.size = VK_WHOLE_SIZE;
 			translated.buffers.push_back(buffer);
 		}
+		else if (resource.allMemory)
+		{
+			VkMemoryBarrier2 memory{};
+			memory.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+			memory.srcStageMask = srcStage;
+			memory.srcAccessMask = srcAccess;
+			memory.dstStageMask = after.stage;
+			memory.dstAccessMask = after.access;
+			translated.memory.push_back(memory);
+		}
 		else
 		{
 			throw std::logic_error("A planned barrier names a resource that is not bound this frame");
@@ -167,7 +199,7 @@ void RecordBarriers(
     std::span<const BoundResource> bound)
 {
 	const VulkanBarriers translated = Translate(barriers, bound);
-	if (translated.images.empty() && translated.buffers.empty())
+	if (translated.images.empty() && translated.buffers.empty() && translated.memory.empty())
 		return;
 	VkDependencyInfo dependency{};
 	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
@@ -175,6 +207,8 @@ void RecordBarriers(
 	dependency.pImageMemoryBarriers = translated.images.data();
 	dependency.bufferMemoryBarrierCount = static_cast<uint32_t>(translated.buffers.size());
 	dependency.pBufferMemoryBarriers = translated.buffers.data();
+	dependency.memoryBarrierCount = static_cast<uint32_t>(translated.memory.size());
+	dependency.pMemoryBarriers = translated.memory.data();
 	vkCmdPipelineBarrier2(commandBuffer, &dependency);
 }
 

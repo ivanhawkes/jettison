@@ -69,6 +69,7 @@ class VulkanRenderer final : public IRenderer
 		    m_pDeviceContext, m_pWindow, m_pSwapchain, m_assets, m_resources, m_workers);
 		m_pRenderer->SetClusterCheck(m_options.clusterCheck);
 		m_pRenderer->SetMeshletCheck(m_options.meshletCheck);
+		m_pRenderer->SetRayCheck(m_options.rayCheck);
 		m_pRenderer->SetAmbientOcclusion(
 		    m_options.ambientOcclusion.value_or(!m_pDeviceContext->IsCpu()));
 		m_pRenderer->SetBloom(m_options.bloom);
@@ -291,6 +292,12 @@ class VulkanRenderer final : public IRenderer
 	const MeshletCheckTotals &GetMeshletChecks() const override
 	{
 		return m_pRenderer->GetMeshletChecks();
+	}
+
+
+	const RayCheckTotals &GetRayChecks() const override
+	{
+		return m_pRenderer->GetRayChecks();
 	}
 
 

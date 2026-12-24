@@ -695,6 +695,24 @@ void DeviceContext::CreateLogicalDevice()
 		deviceFeatures.pNext = &meshShaderFeatures;
 	}
 
+	// The ray-tracing path's structures and queries, where the path is on. The structures' extension
+	// needs deferred host operations enabled beside it, of which the engine makes none.
+	VkPhysicalDeviceAccelerationStructureFeaturesKHR structureFeatures{};
+	structureFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
+	structureFeatures.accelerationStructure = VK_TRUE;
+	VkPhysicalDeviceRayQueryFeaturesKHR rayQueryFeatures{};
+	rayQueryFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
+	rayQueryFeatures.rayQuery = VK_TRUE;
+	if (m_paths.rayTracing.enabled)
+	{
+		extensions.push_back(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
+		extensions.push_back(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+		extensions.push_back(VK_KHR_RAY_QUERY_EXTENSION_NAME);
+		structureFeatures.pNext = &rayQueryFeatures;
+		rayQueryFeatures.pNext = deviceFeatures.pNext;
+		deviceFeatures.pNext = &structureFeatures;
+	}
+
 	// The device's account of a fault when it is lost (ReportDeviceLost), where it can give one.
 	VkPhysicalDeviceFaultFeaturesEXT faultFeatures{};
 	faultFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT;
@@ -726,6 +744,24 @@ void DeviceContext::CreateLogicalDevice()
 		    vkGetDeviceProcAddr(m_logicalDevice, "vkCmdDrawMeshTasksEXT"));
 		if (m_pfnCmdDrawMeshTasks == nullptr)
 			throw std::runtime_error("the device has VK_EXT_mesh_shader but no vkCmdDrawMeshTasksEXT");
+	}
+
+	if (m_paths.rayTracing.enabled)
+	{
+		const auto load = [&]<typename Function>(Function &function, const char *name)
+		{
+			function = reinterpret_cast<Function>(vkGetDeviceProcAddr(m_logicalDevice, name));
+			if (function == nullptr)
+				throw std::runtime_error(
+				    std::format("the device has VK_KHR_acceleration_structure but no {}", name));
+		};
+		load(m_structures.create, "vkCreateAccelerationStructureKHR");
+		load(m_structures.destroy, "vkDestroyAccelerationStructureKHR");
+		load(m_structures.buildSizes, "vkGetAccelerationStructureBuildSizesKHR");
+		load(m_structures.address, "vkGetAccelerationStructureDeviceAddressKHR");
+		load(m_structures.build, "vkCmdBuildAccelerationStructuresKHR");
+		load(m_structures.writeProperties, "vkCmdWriteAccelerationStructuresPropertiesKHR");
+		load(m_structures.copy, "vkCmdCopyAccelerationStructureKHR");
 	}
 
 	if (m_capabilities.deviceFault)

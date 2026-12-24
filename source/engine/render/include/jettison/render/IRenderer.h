@@ -19,6 +19,7 @@
 #include <jettison/render/FrameStats.h>
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/PathSettings.h>
+#include <jettison/render/RayTracing.h>
 #include <jettison/render/Screen.h>
 
 struct GLFWwindow;
@@ -59,8 +60,10 @@ inline constexpr std::uint32_t kRendererLightIndexCapacity =
 // cascades, each in its own colour, the share of the ambient light ambient occlusion leaves each
 // opaque surface, as grey, the normal each surface is shaded with, its normal map applied, as
 // colour, the weight of each wrinkle map where mesh's WRINKLES variant draws, as red, green and blue,
-// or the shaded scene exposed and clamped with no tonemap, for comparing with another renderer's
-// (debug_view.glsl's kDebugView*, which Renderer.cpp holds to these values).
+// the shaded scene exposed and clamped with no tonemap, for comparing with another renderer's, or the
+// surfaces rays hit, by their materials' base colour lit from the camera, which is the shaded scene
+// where the ray-tracing path is off (debug_view.glsl's kDebugView*, which Renderer.cpp holds to these
+// values).
 enum class DebugView : std::uint32_t
 {
 	Shaded = 0,
@@ -69,19 +72,21 @@ enum class DebugView : std::uint32_t
 	AmbientAccess = 3,
 	Normals = 4,
 	Wrinkles = 5,
-	Linear = 6
+	Linear = 6,
+	Rays = 7
 };
 
 // The views in the order the shell's debug key steps through them, with the name the console's
 // "view" command takes: the one list both read.
-inline constexpr std::array<std::pair<std::string_view, DebugView>, 7> kDebugViews{
+inline constexpr std::array<std::pair<std::string_view, DebugView>, 8> kDebugViews{
     {{"shaded", DebugView::Shaded},
      {"clusters", DebugView::ClusterHeat},
      {"cascades", DebugView::ShadowCascades},
      {"occlusion", DebugView::AmbientAccess},
      {"normals", DebugView::Normals},
      {"wrinkles", DebugView::Wrinkles},
-     {"linear", DebugView::Linear}}};
+     {"linear", DebugView::Linear},
+     {"rays", DebugView::Rays}}};
 
 // The view after the one given in kDebugViews, and the shaded scene after the last.
 constexpr DebugView NextDebugView(DebugView view)
@@ -112,6 +117,11 @@ struct RendererOptions
 	// the CPU's (CheckKeptMeshlets), once the frame's fence says it is done. It costs a bit for each
 	// meshlet of each instance drawn by them, and the CPU's cull of them all twice over.
 	bool meshletCheck{false};
+
+	// Rays traced against the acceleration structures through some of each frame's pixels and compared
+	// with the draw and the depth the prepass has there (RayCheckTotals), where the ray-tracing path is
+	// on. It has the structures built each frame, which nothing else asks for but the debug view.
+	bool rayCheck{false};
 
 	// Ambient occlusion, and bloom's strength (0 for none), until the dev tools change them. Without a
 	// word either way, ambient occlusion is on, except on a CPU device: with the depth prepass it then
@@ -304,6 +314,9 @@ class IRenderer
 
 	// What the meshlet check has found over the run (RendererOptions::meshletCheck).
 	virtual const MeshletCheckTotals &GetMeshletChecks() const = 0;
+
+	// What the ray check has found over the run (RendererOptions::rayCheck).
+	virtual const RayCheckTotals &GetRayChecks() const = 0;
 
 	// The next frame, as the output pass leaves it with the UI over it, written to a PNG once the GPU
 	// has drawn it (render/Screenshot.h); a run that ends on the frame after asking still writes it.

@@ -36,6 +36,7 @@ jettison_add_module(render
 		include/jettison/render/PassList.h
 		include/jettison/render/PostProcess.h
 		include/jettison/render/Procedural.h
+		include/jettison/render/RayTracing.h
 		include/jettison/render/SceneView.h
 		include/jettison/render/Screen.h
 		include/jettison/render/Screenshot.h
@@ -61,11 +62,14 @@ jettison_add_module(render
 		src/PassList.cpp
 		src/PostProcess.cpp
 		src/Procedural.cpp
+		src/RayTracing.cpp
 		src/RenderLog.h
 		src/SceneView.cpp
 		src/Screenshot.cpp
 		src/Shadows.cpp
 		src/Texture.cpp
+		src/vulkan/AccelerationStructures.cpp
+		src/vulkan/AccelerationStructures.h
 		src/vulkan/DeviceCapabilities.cpp
 		src/vulkan/DeviceCapabilities.h
 		src/vulkan/DeviceChoice.cpp
@@ -98,6 +102,8 @@ jettison_add_module(render
 		src/vulkan/PipelineCache.h
 		src/vulkan/ProgramFiles.cpp
 		src/vulkan/ProgramFiles.h
+		src/vulkan/RayScene.cpp
+		src/vulkan/RayScene.h
 		src/vulkan/Renderer.cpp
 		src/vulkan/Renderer.h
 		src/vulkan/SceneDraws.cpp
@@ -152,6 +158,8 @@ jettison_add_module(render
 		tests/PostProcessTests.cpp
 		tests/ProceduralTests.cpp
 		tests/ProgramFilesTests.cpp
+		tests/RayQueryTests.cpp
+		tests/RayTracingTests.cpp
 		tests/ScreenRendererTests.cpp
 		tests/ScreenshotTests.cpp
 		tests/ShadowTests.cpp
@@ -183,7 +191,7 @@ target_include_directories(jettison_render PRIVATE "${PROJECT_SOURCE_DIR}/assets
 # engine's compiled shaders from where the build wrote them, and the material sample test its own
 # probe of material.glsl.
 if(TARGET jettison_render_tests)
-	jettison_compile_shaders(jettison_render_tests tests/material_sample.comp)
+	jettison_compile_shaders(jettison_render_tests tests/material_sample.comp tests/ray_probe.comp)
 	target_compile_definitions(jettison_render_tests PRIVATE
 		JETTISON_RENDER_TEST_SHADER_DIR="${CMAKE_CURRENT_BINARY_DIR}/tests"
 		JETTISON_ASSET_SOURCE_DIR="${PROJECT_SOURCE_DIR}/assets"

@@ -161,6 +161,22 @@ template <> inline constexpr VkObjectType kObjectType<VkShaderModule> = VK_OBJEC
 template <>
 inline constexpr VkObjectType kObjectType<VkDescriptorSetLayout> = VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT;
 template <> inline constexpr VkObjectType kObjectType<VkQueryPool> = VK_OBJECT_TYPE_QUERY_POOL;
+template <>
+inline constexpr VkObjectType kObjectType<VkAccelerationStructureKHR> =
+    VK_OBJECT_TYPE_ACCELERATION_STRUCTURE_KHR;
+
+
+// VK_KHR_acceleration_structure's commands, each null unless the ray-tracing path is on.
+struct StructureCommands
+{
+	PFN_vkCreateAccelerationStructureKHR create{nullptr};
+	PFN_vkDestroyAccelerationStructureKHR destroy{nullptr};
+	PFN_vkGetAccelerationStructureBuildSizesKHR buildSizes{nullptr};
+	PFN_vkGetAccelerationStructureDeviceAddressKHR address{nullptr};
+	PFN_vkCmdBuildAccelerationStructuresKHR build{nullptr};
+	PFN_vkCmdWriteAccelerationStructuresPropertiesKHR writeProperties{nullptr};
+	PFN_vkCmdCopyAccelerationStructureKHR copy{nullptr};
+};
 
 
 class DeviceContext
@@ -295,6 +311,27 @@ class DeviceContext
 	const DevicePaths &Paths() const
 	{
 		return m_paths;
+	}
+
+	// What the chosen device offers, as the paths were decided from it.
+	const DeviceCapabilities &Capabilities() const
+	{
+		return m_capabilities;
+	}
+
+	const StructureCommands &Structures() const
+	{
+		return m_structures;
+	}
+
+	// What a buffer that acceleration structures are built from, and a hit's surface is fetched from
+	// by its address, is made with besides its own usage: none where the ray-tracing path is off.
+	VkBufferUsageFlags StructureInputUsage() const
+	{
+		return m_paths.rayTracing.enabled
+		           ? VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR |
+		                 VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
+		           : 0;
 	}
 
 	// The physical device's name, for a report of what a measurement ran on.
@@ -506,6 +543,7 @@ class DeviceContext
 	PFN_vkCmdEndDebugUtilsLabelEXT m_pfnCmdEndDebugLabel{nullptr};
 	bool m_debugUtilsActive{false};
 	PFN_vkCmdDrawMeshTasksEXT m_pfnCmdDrawMeshTasks{nullptr};
+	StructureCommands m_structures;
 	// VK_EXT_device_fault's query, where the device has it, for ReportDeviceLost.
 	PFN_vkGetDeviceFaultInfoEXT m_pfnGetDeviceFaultInfo{nullptr};
 };

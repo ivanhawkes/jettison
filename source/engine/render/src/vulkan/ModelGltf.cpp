@@ -546,6 +546,7 @@ void Model::ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std:
 
 	for (const Geometry::MeshLevel &level : levels)
 		m_lods.push_back({level.firstPrimitive, level.primitiveCount, level.error});
+	m_rayLod = file.RayTracingLevel(meshIndex);
 	Finish();
 }
 } // namespace Jettison::Render

@@ -1,0 +1,42 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_ray_query : require
+
+// The render suite's probe of the acceleration structures (RayQueryTests.cpp): each invocation traces
+// the ray of its own index through rays.glsl and writes what it hit.
+
+#include "frame.glsl"
+#include "vertex_streams.glsl"
+#include "rays.glsl"
+
+layout(local_size_x = 1) in;
+
+// Each ray's origin and then its direction.
+layout(std430, set = 1, binding = 0) readonly buffer Rays
+{
+	vec4 rays[];
+};
+
+// Each ray's draw, geometry and triangle, each 0 for a miss, and 1 for a hit; and its distance.
+struct Found
+{
+	uvec4 hit;
+	vec4 distance;
+};
+
+layout(std430, set = 1, binding = 1) writeonly buffer Finds
+{
+	Found finds[];
+};
+
+void main()
+{
+	uint ray = gl_GlobalInvocationID.x;
+	RayHit hit;
+	bool found =
+	    TraceNearest(rays[ray * 2u].xyz, rays[ray * 2u + 1u].xyz, 0.0, kFarthestRay, hit);
+	finds[ray].hit = found ? uvec4(hit.draw, hit.geometry, hit.triangle, 1u) : uvec4(0u);
+	finds[ray].distance = vec4(found ? hit.distance : 0.0);
+}

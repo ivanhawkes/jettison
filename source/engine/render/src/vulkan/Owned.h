@@ -28,6 +28,13 @@ struct MessengerParent
 	PFN_vkDestroyDebugUtilsMessengerEXT destroy{nullptr};
 };
 
+// An acceleration structure's: its destruction is an extension's command.
+struct StructureParent
+{
+	VkDevice device{VK_NULL_HANDLE};
+	PFN_vkDestroyAccelerationStructureKHR destroy{nullptr};
+};
+
 template <typename Handle> struct OwnedParent
 {
 	using Type = VkDevice;
@@ -47,6 +54,10 @@ template <> struct OwnedParent<VkSurfaceKHR>
 template <> struct OwnedParent<VkDebugUtilsMessengerEXT>
 {
 	using Type = MessengerParent;
+};
+template <> struct OwnedParent<VkAccelerationStructureKHR>
+{
+	using Type = StructureParent;
 };
 template <> struct OwnedParent<VkDevice>
 {
@@ -144,6 +155,11 @@ inline void Free(VkInstance instance, VkSurfaceKHR handle)
 inline void Free(MessengerParent parent, VkDebugUtilsMessengerEXT handle)
 {
 	parent.destroy(parent.instance, handle, nullptr);
+}
+
+inline void Free(StructureParent parent, VkAccelerationStructureKHR handle)
+{
+	parent.destroy(parent.device, handle, nullptr);
 }
 
 inline void Free(std::nullptr_t, VkDevice handle)

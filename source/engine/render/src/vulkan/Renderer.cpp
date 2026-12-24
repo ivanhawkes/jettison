@@ -59,6 +59,7 @@ static_assert(Glsl::kDebugViewAmbientAccess == static_cast<std::uint32_t>(DebugV
 static_assert(Glsl::kDebugViewNormals == static_cast<std::uint32_t>(DebugView::Normals));
 static_assert(Glsl::kDebugViewWrinkles == static_cast<std::uint32_t>(DebugView::Wrinkles));
 static_assert(Glsl::kDebugViewLinear == static_cast<std::uint32_t>(DebugView::Linear));
+static_assert(Glsl::kDebugViewRays == static_cast<std::uint32_t>(DebugView::Rays));
 
 namespace
 {
@@ -157,14 +158,6 @@ struct ParticlePushConstants
 	uint32_t width{0};
 	uint32_t stride{0};
 };
-
-
-// The draws are keyed across frames on their entity and part together (SceneDrawCommand).
-std::uint64_t DrawKey(const SceneDrawCommand &draw)
-{
-	constexpr int kPartBits = 32;
-	return (std::uint64_t{entt::to_integral(draw.entity)} << kPartBits) | draw.part;
-}
 
 
 // The order of a swapchain format's bytes, for one a screenshot can be written from: the 8-bit four
@@ -332,6 +325,10 @@ void Renderer::Init()
 	m_pOverlay->Init();
 	m_pScreens = std::make_unique<ScreenRenderer>(
 	    m_pDeviceContext, *m_pPipelines, *m_pMaterials, kFramesInFlight);
+	if (m_pDeviceContext->Paths().rayTracing.enabled)
+		m_pRays = std::make_unique<RayScene>(
+		    m_pDeviceContext, *m_pPipelines, *m_pMaterials, *m_pModels, m_frameSetLayout,
+		    m_textureSetLayout, kFramesInFlight);
 	CreateRenderFinishedSemaphores();
 }
 
@@ -368,6 +365,8 @@ void Renderer::ReadSlot(std::uint32_t slot)
 		if (m_checkMeshlets)
 			m_meshletChecks.hidden += m_meshletCounts.back();
 	}
+	if (m_pRays)
+		m_pRays->ReadCheck(slot);
 	if (frame.screenshotPending)
 		SaveScreenshot(frame);
 }
@@ -659,6 +658,9 @@ void Renderer::CreatePassList()
 	m_deformedResource = m_passes.AddBuffer("deformed-vertices");
 	if (m_meshlets)
 		m_pyramidResource = m_passes.AddBuffer("depth-pyramid");
+	const bool rays = m_pDeviceContext->Paths().rayTracing.enabled;
+	if (rays)
+		m_structuresResource = m_passes.AddStructures("acceleration-structures");
 
 	// The screens in the world that changed, before anything samples them. Their images come and go
 	// with the screens, so the pass orders each itself (ScreenRenderer) and declares none.
@@ -668,6 +670,16 @@ void Renderer::CreatePassList()
 	// pass draws it, so every pass reads one pose.
 	m_deformPass = m_passes.AddPass(
 	    "deform", PassKind::Compute, {{m_deformedResource, Usage::StorageWriteCompute}});
+
+	// What rays are traced against, where the ray-tracing path is on (docs/rendering.md, "Ray
+	// tracing"): the deformed draws' structures from the vertices the deform pass left, then the
+	// top-level one, with a barrier of the pass's own between them. In the plan of a frame that
+	// something traces in alone (m_rayPlans), so a frame that nothing does pays nothing for it.
+	if (rays)
+		m_structuresPass = m_passes.AddPass(
+		    "acceleration-structures", PassKind::Compute,
+		    {{m_deformedResource, Usage::StorageReadBuild},
+		     {m_structuresResource, Usage::StructuresWrite}});
 
 	// Every cascade, one rendering each into its own layer, cleared and then drawn into. A scene
 	// without a sun only clears them, so the plan and its barriers are the same either way.
@@ -705,6 +717,15 @@ void Renderer::CreatePassList()
 		     {m_deformedResource, Usage::StorageReadVertex},
 		     {m_pyramidResource, Usage::StorageReadTask}});
 	}
+
+	// The ray check, against what the prepass drew: in every ray plan of a run that has it on and in
+	// none of any other's, so the object IDs' last reads are the same in each plan of one run.
+	if (rays)
+		m_rayCheckPass = m_passes.AddPass(
+		    "ray-check", PassKind::Compute,
+		    {{m_depthResource, Usage::SampledCompute},
+		     {m_objectIdsResource, Usage::SampledCompute},
+		     {m_structuresResource, Usage::StructuresReadCompute}});
 
 	// The index list's allocator is zeroed by a fill, so the assignment can reserve from it with
 	// atomic adds; a fill is a transfer, and the plan orders it after the last frame's reads.
@@ -791,6 +812,14 @@ void Renderer::CreatePassList()
 	transparentUses.push_back({m_opaqueCopyResource, Usage::SampledFragment});
 	m_transparentPass = m_passes.AddPass("transparent", PassKind::Graphics, std::move(transparentUses));
 
+	// The debug view of the rays, over the frame it takes the place of. Recorded where it is shown.
+	if (rays)
+		m_raysViewPass = m_passes.AddPass(
+		    "rays-view", PassKind::Graphics,
+		    {{m_hdrResource, Usage::ColorAttachment},
+		     {m_deformedResource, Usage::StorageReadFragment},
+		     {m_structuresResource, Usage::StructuresReadFragment}});
+
 	// Bloom: down the chain from the frame, then back up it, each level adding the one below. Each
 	// step is a pass of its own, so the plan orders a level's reads after its writes; recorded in a
 	// frame with bloom on.
@@ -858,9 +887,24 @@ void Renderer::CreatePassList()
 	// Offscreen the image is read back, if at all, and never presented.
 	m_passes.Export(
 	    m_swapchainResource, m_pSwapchain->IsOffscreen() ? Usage::TransferRead : Usage::Present);
-	m_plan = m_passes.Compile(std::array{m_opaqueCopyPass, m_softTransparentPass, m_transparentPass});
-	m_softPlan = m_passes.Compile(std::array{m_opaqueCopyPass, m_transparentPass});
-	m_refractionPlan = m_passes.Compile(std::array{m_softTransparentPass});
+	const auto compile = [&](std::span<const std::uint32_t> withoutRays)
+	{
+		const auto plan = [&](std::vector<std::uint32_t> without)
+		{
+			without.insert(without.end(), withoutRays.begin(), withoutRays.end());
+			return m_passes.Compile(without);
+		};
+		return Plans{
+		    plan({m_opaqueCopyPass, m_softTransparentPass, m_transparentPass}),
+		    plan({m_opaqueCopyPass, m_transparentPass}), plan({m_softTransparentPass})};
+	};
+	if (!rays)
+	{
+		m_plans = compile({});
+		return;
+	}
+	m_plans = compile(std::array{m_structuresPass, m_rayCheckPass, m_raysViewPass});
+	m_rayPlans = m_checkRays ? compile({}) : compile(std::array{m_rayCheckPass});
 }
 
 
@@ -1129,8 +1173,9 @@ void Renderer::CreateFrames()
 		    sizeof(glm::mat4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload,
 		    "joint-palette-" + slot);
 		frame.deformed = m_pDeviceContext->CreateBuffer(
-		    sizeof(GpuDeformedVertex), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Device,
-		    "deformed-vertices-" + slot);
+		    sizeof(GpuDeformedVertex),
+		    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | m_pDeviceContext->StructureInputUsage(),
+		    MemoryUse::Device, "deformed-vertices-" + slot);
 		frame.lines = m_pDeviceContext->CreateBuffer(
 		    1024 * sizeof(LineVertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, MemoryUse::Upload,
 		    "debug-lines-" + slot);
@@ -1891,6 +1936,7 @@ void Renderer::WriteFrame(
 			constants.meshletViews.at(1 + cascade) =
 			    MakeCascadeMeshletView(m_frameCascades.cascades[cascade], m_frameLods);
 	}
+	m_frameRays = m_pRays && (m_checkRays || m_debugView == DebugView::Rays);
 	constants.meshletViews[0] = MakeMeshletView(m_frameFrustum, m_frameLods);
 	if (m_checkMeshlets)
 		std::ranges::copy(constants.meshletViews, frame.meshletCheckViews.begin());
@@ -1901,6 +1947,7 @@ void Renderer::WriteFrame(
 		ZoneScopedN("render.instances");
 		WriteInstances(frame, draws);
 	}
+	WriteRays(frame, draws);
 	WriteOutlines(frame);
 
 	// The camera's meshlets, if any, are drawn in two phases about this frame's pyramid, the first
@@ -1940,9 +1987,11 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 	// each frame in flight; the models' finer levels give way to them (ModelCache::LoadLevels).
 	const std::uint64_t budget = m_frameStats.geometryBudget;
 	const std::uint64_t fixed = m_pModels->FixedBytes();
-	const std::uint64_t slotBytes = (budget > fixed ? budget - fixed : 0) / kFramesInFlight;
-	const auto maxVertices = static_cast<std::uint32_t>(
+	const std::uint64_t room = budget > fixed ? budget - fixed : 0;
+	const std::uint64_t slotBytes = room / kFramesInFlight;
+	const auto mostVertices = static_cast<std::uint32_t>(
 	    std::min<std::uint64_t>(slotBytes / sizeof(GpuDeformedVertex), kMaxDeformedVertices));
+	std::uint32_t maxVertices = mostVertices;
 	if ((fixed > budget) != m_overBudget)
 	{
 		m_overBudget = fixed > budget;
@@ -1956,7 +2005,28 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 	}
 
 	std::vector<glm::mat4> palette;
-	const std::uint32_t vertices = PlanDeforms(draws, m_drawLods, maxVertices, m_deformRanges, palette);
+	if (m_frameRays)
+		maxVertices =
+		    std::min(maxVertices, m_pRays->PlanLevels(draws, m_drawLods, m_drawMaterials, room));
+	std::uint32_t vertices = PlanDeforms(draws, m_drawLods, maxVertices, m_deformRanges, palette);
+
+	// Instances leave the rays before a draw stops deforming: where the coarsest levels do not fit
+	// beside the structures, the vertices have all the room and the structures what is left of it
+	// (WriteRays).
+	if (maxVertices != mostVertices &&
+	    std::ranges::find(m_deformRanges, DeformGiveWay::Rest, &DeformRange::giveWay) !=
+	        m_deformRanges.end())
+	{
+		const std::vector<DeformRange> coarsest = std::exchange(m_deformRanges, {});
+		palette.clear();
+		maxVertices = mostVertices;
+		vertices = PlanDeforms(draws, m_drawLods, maxVertices, m_deformRanges, palette);
+		for (std::size_t index = 0; index < draws.size(); ++index)
+			if (coarsest[index].giveWay != DeformGiveWay::None &&
+			    m_deformRanges[index].giveWay == DeformGiveWay::None &&
+			    draws[index].model->m_lods.size() > 1)
+				m_deformRanges[index].giveWay = DeformGiveWay::Coarser;
+	}
 	for (std::size_t index = 0; index < draws.size() && !m_restDrawReported; ++index)
 	{
 		const SceneDrawCommand &draw = draws[index];
@@ -1983,7 +2053,8 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 	EnsureCapacity(
 	    frame, frame.deformed,
 	    VkDeviceSize{std::max(vertices, std::uint32_t{1})} * sizeof(GpuDeformedVertex),
-	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "deformed-vertices", MemoryUse::Device,
+	    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | m_pDeviceContext->StructureInputUsage(),
+	    "deformed-vertices", MemoryUse::Device,
 	    VkDeviceSize{std::max(maxVertices, std::uint32_t{1})} * sizeof(GpuDeformedVertex));
 
 	m_frameStats.deformedDraws = static_cast<std::uint32_t>(std::ranges::count_if(
@@ -1991,6 +2062,31 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 	m_frameStats.deformedVertices = vertices;
 	for (const FrameData &slot : m_frames)
 		m_frameStats.deformedBytes += slot.deformed.size;
+	m_rayRoom = room > m_frameStats.deformedBytes ? room - m_frameStats.deformedBytes : 0;
+}
+
+
+void Renderer::WriteRays(const FrameData &frame, const std::vector<SceneDrawCommand> &draws)
+{
+	if (!m_pRays)
+		return;
+	if (!m_frameRays)
+	{
+		m_pRays->Rest();
+		return;
+	}
+
+	// What the view draws by its indexed triangles, every pixel of them: at one level, wholly faded in.
+	std::vector<std::uint32_t> whole(draws.size(), RayScene::kNotDrawnWhole);
+	for (const DrawBatch &batch : m_viewBatches)
+		for (std::uint32_t index = 0; index < batch.instanceCount; ++index)
+			if (const std::uint32_t draw = m_instanceDraws[batch.firstInstance + index];
+			    !batch.key.meshlets && (draw & kOutgoingLevel) == 0 &&
+			    m_drawFromLods[draw] == kNoLevel && m_drawFades[draw] >= 1.0f)
+				whole[draw] = batch.key.lod;
+	m_pRays->SetObjects(m_outputSampler, m_targets.objectIds.view);
+	m_pRays->Write(m_currentFrame, draws, m_drawLods, whole, m_deformRanges, frame.deformed, m_rayRoom);
+	m_pRays->Report(m_frameStats);
 }
 
 
@@ -3223,6 +3319,8 @@ bool Renderer::Render(
 	    [&](const RetiredGrade &retired) { return retired.frame + kFramesInFlight <= m_frameNumber; });
 	m_pMaterials->BeginFrame(m_frameNumber, m_materialParameters);
 	m_pModels->BeginFrame(m_frameNumber, m_currentFrame);
+	if (m_pRays)
+		m_pRays->BeginFrame(m_frameNumber);
 	ReadSlot(m_currentFrame);
 
 	const bool offscreen = m_pSwapchain->IsOffscreen();
@@ -3282,11 +3380,14 @@ bool Renderer::Render(
 	m_imagesInFlight[imageIndex] = frame.inFlight;
 
 	// The frame is recorded from here, so the pages it places are copied in by it, and the levels it
-	// loads are what its draws are given; the deformed vertices are as the last frame had them.
+	// loads are what its draws are given; the deformed vertices, and what rays are traced against, are
+	// as the last frame had them.
 	{
 		ZoneScopedN("render.stream");
 		m_pModels->Stream(presentationTime, m_fadeInSeconds);
-		m_pModels->LoadLevels(m_frameStats.deformedBytes);
+		m_pModels->LoadLevels(
+		    m_frameStats.deformedBytes + m_frameStats.rayModelBytes + m_frameStats.rayDeformedBytes +
+		    m_frameStats.rayTopBytes);
 	}
 
 	// Models and named materials are keyed on what the scene names, not on addresses, so a scene
@@ -3521,6 +3622,8 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 	bound[m_deformedResource.index] = {VK_NULL_HANDLE, 0, frame.deformed.handle};
 	if (m_meshlets)
 		bound[m_pyramidResource.index] = {VK_NULL_HANDLE, 0, frame.pyramid.handle};
+	if (m_pRays)
+		bound[m_structuresResource.index] = {.allMemory = true};
 
 	if (std::exchange(m_opaqueCopyFresh, false) && m_targets.opaqueCopy.handle != VK_NULL_HANDLE)
 		RecordImageBarrier(
@@ -3529,7 +3632,10 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 		    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
 		    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
-	const PassPlan &plan = m_frameRefraction ? m_refractionPlan : m_frameSoft ? m_softPlan : m_plan;
+	const Plans &plans = m_frameRays ? m_rayPlans : m_plans;
+	const PassPlan &plan = m_frameRefraction ? plans.refraction
+	                       : m_frameSoft     ? plans.soft
+	                                         : plans.plain;
 	for (const PlannedPass &planned : plan.passes)
 	{
 		RecordBarriers(commandBuffer, planned.barriers, bound);
@@ -3546,6 +3652,22 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 			m_pScreens->Record(commandBuffer, m_currentFrame);
 		else if (planned.pass == m_deformPass)
 			RecordDeform(frame, commandBuffer);
+		else if (planned.pass == m_structuresPass)
+		{
+			if (m_frameRays)
+				m_pRays->RecordStructures(commandBuffer);
+		}
+		else if (planned.pass == m_rayCheckPass)
+		{
+			if (m_frameRays && m_checkRays)
+				m_pRays->RecordCheck(m_currentFrame, commandBuffer, frame.frameSet, m_targets.extent);
+		}
+		else if (planned.pass == m_raysViewPass)
+		{
+			if (m_frameRays && m_debugView == DebugView::Rays)
+				m_pRays->RecordView(
+				    m_currentFrame, commandBuffer, frame.frameSet, m_targets.hdrView, m_targets.extent);
+		}
 		else if (planned.pass == m_shadowPass)
 			RecordShadows(frame, commandBuffer);
 		else if (planned.pass == m_prepassPass)

@@ -27,18 +27,21 @@ UsageScope DestinationScope(Usage usage);
 // in the next frame chains on that stage.
 UsageScope SourceScope(Usage usage);
 
-// The image or buffer a plan's resource is this frame.
+// The image or buffer a plan's resource is this frame, or for the acceleration structures, all memory:
+// they are many objects, each in a buffer of its own.
 struct BoundResource
 {
 	VkImage image{VK_NULL_HANDLE};
 	VkImageAspectFlags aspect{VK_IMAGE_ASPECT_COLOR_BIT};
 	VkBuffer buffer{VK_NULL_HANDLE};
+	bool allMemory{false};
 };
 
 struct VulkanBarriers
 {
 	std::vector<VkImageMemoryBarrier2> images;
 	std::vector<VkBufferMemoryBarrier2> buffers;
+	std::vector<VkMemoryBarrier2> memory;
 };
 
 // One Vulkan barrier per planned barrier, against the resources bound this frame. A buffer's

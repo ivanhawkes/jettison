@@ -33,7 +33,7 @@ outlines, masks and colour grading have their own document,
 | Close map | The sun's fifth shadow map, a millimetre or so a texel over the view's first 1.5 m, for hair on hair and a face's own shadows. |
 | Environment | The sky captured into cube maps and filtered, which lights every surface with image-based lighting. |
 | Body | Here, a scene entity marked `Scene::BodyComponent`, not a physics [body](glossary.md#body): a round mesh drawn as a sphere, which hides what is behind it and may have air and rings. |
-| Debug view | What the lit programs show instead of the shaded scene: a light heat map, the cascades, the ambient access or the normals (`Render::DebugView`). |
+| Debug view | What the lit programs show instead of the shaded scene: a light heat map, the cascades, the ambient access, the normals, or what [rays](#ray-tracing) hit (`Render::DebugView`). |
 
 ## How it works
 
@@ -81,6 +81,8 @@ the same terms. The backend records the plan with dynamic rendering and synchron
 
 Every pass is in every frame's plan, except `screenshot`, which is there only when the swapchain can
 be read back; `depth-pyramid` and `depth-prepass-late`, only where the meshlet path is on;
+`acceleration-structures`, `ray-check` and `rays-view`, only in a frame that something
+[traces rays](#ray-tracing) in, its plans compiled beside the others;
 `opaque-copy` and `transparent`, which only a frame with a refractive draw runs, a second plan the list
 compiles ([refraction](rendering-effects.md#refraction)); and
 `soft-transparent`, which only a frame with a soft emitter in view and no refractive draw runs, a
@@ -119,6 +121,8 @@ The passes, by the names `Renderer::CreatePassList` gives them:
    ([collecting and culling](#collecting-and-culling)).
 2. **`deform`** (compute, `deform`). Each skinned draw's vertices posed by its skin into its share of
    the frame's deformed vertices, which every pass after it draws ([the deform pass](#the-deform-pass)).
+   In a frame that traces rays, **`acceleration-structures`** (compute) then builds what they are
+   traced against ([ray tracing](#ray-tracing)).
 3. **`sun-shadows`** (graphics). Each cascade renders its casters, depth only, into one layer of the
    shadow map ([sun shadows](#sun-shadows)). A scene with no sun only clears them.
 4. **`depth-prepass`** (graphics). The view's batches lay down depth, view-space normals and object
@@ -1280,8 +1284,8 @@ whose sets differ in number and order.
 
 The frame's first pass ([the frame](#the-frame)), in compute (`assets/shaders/deform.comp`), poses
 each skinned or morphed draw's vertices once for every pass after it, so the vertex stages do not skin: the
-cascades, the depth prepass and the opaque pass read one pose, and ray tracing's refits
-([J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md)) will read it too. It is the characters track's
+cascades, the depth prepass and the opaque pass read one pose, and [ray tracing](#ray-tracing)'s
+refits read it too. It is the characters track's
 ([characters](characters.md#the-deform-pass)), where blend shapes join it ([J52](kanban/00-epics/characters/p0-ep-j52-blend-shapes-in-four-steps.md)).
 
 - **What it reads.** The draw's joint matrices, from the frame's skin palette, and its model's
@@ -1456,7 +1460,9 @@ may meet and what a file it returns guarantees.
   the mesh's units, never less than the finer level's. The mesh's extras say so:
   `{"jettison": {"levels": [{"primitives": 2, "error": 0}, {"primitives": 2, "error": 0.0037}]}}`;
   levels that are empty, a finest level's error that is not 0, or an error past a float's range or
-  less than the finer level's, are refused as malformed.
+  less than the finer level's, are refused as malformed. Beside them, `rayTracingLevel` is the level
+  [rays](#ray-tracing) are traced at: the coarsest whose error is within `rayTracingError` of the
+  mesh's extent (1%), left out where it is the finest, and refused past the last.
 - **Authored levels.** A node that draws a mesh and has `_lod<N>` in its name, at its end or before an
   `_`, is level N of the group its name less that mark names (`head_lod0_mesh` is level 0 of
   `head_mesh`; Blender's object names give node names), among the nodes with its parent, of those
@@ -1870,8 +1876,8 @@ What geometry holds on the device is bounded by one budget (`RendererOptions::ge
 `kDefaultGeometryBudget`, measured below). Its shares, as each frame begins, are in
 `GetFrameStats`, the dev tools' Renderer panel and `--benchmark`'s report: the page pool, whole,
 with its slots in use; the models' meshlet buffers; their indexed levels' vertex, index and stream
-buffers; and the deformed vertices. The run's last line from the model cache gives the most they
-came to.
+buffers; the deformed vertices; and the [acceleration structures](#ray-tracing), where rays are traced. The
+run's last line from the model cache gives the most they came to.
 
 - **Levels coarsest first.** A model's levels are laid out coarsest first (`Model::Finish`): each
   level's indices after the coarser ones', and the vertices in the order they are first named, so
@@ -1906,7 +1912,7 @@ came to.
   `--benchmark` count them (`FrameStats::deformedCoarser`, `deformedAtRest`). Where the fixed
   share passes the budget without the deformed vertices, every skinned draw is at rest, an error
   names what the share takes, logged as it comes to be, and the Renderer panel says by how much the
-  geometry is over. The order's ray-tracing steps come with [J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md).
+  geometry is over. In a frame that traces rays, [their structures](#ray-tracing) take a share too.
 
 **The default, measured** on the RTX 5060 Ti in Release (2026-11-30): the benchmark scene, the station
 kit in 10,000 rocks, holds at most 130.8 MiB of the 1 GiB, 128 of it the page pool reserved whole,
@@ -1923,6 +1929,53 @@ The `field-budget` reference view draws the asteroid field with meshlets off in 
 0.9 MiB its levels take: every rock, the large asteroid coarser than in `field-indexed`. The
 `figures-budget` view draws the figures' bench from 3 m in 0.38 MiB (0.3 before the vertex held a tangent): their finer levels gone, the
 farthest figures at rest, unposed.
+
+### Ray tracing
+
+Where the device has ray queries and the [ray-tracing path](#the-device-and-its-capabilities) is on, a
+program can trace rays against the scene: `rays.glsl`, included in it, binds the frame's
+[acceleration structures](glossary.md#acceleration-structure) as its descriptor set 2. No effect does
+yet; the debug view and the ray check below do. Nothing is built, held or bound in a frame that nothing
+traces in, whose image and passes are what they are on a device without the path (J42;
+`Render::RayScene`, `Render::AccelerationStructures`).
+
+- **What is traced.** Every mesh draw whose bounds come within `kRayTracingRange` (2 km) of the camera,
+  in view or not, each an instance in render space naming its draw's index. Transparent primitives are
+  left out, and so are bodies, which are spheres to whatever traces. Every geometry is opaque, an
+  alpha-tested one too. A ray passes through back faces as the raster culls them; a draw with a
+  double-sided material is hit from both sides.
+- **The models' structures.** A draw at rest shares its model's bottom-level structure, a geometry a
+  primitive, built from the model's [ray-tracing level](#the-cooked-model) the first time it is traced
+  and compacted. A material that makes other primitives transparent has a structure of its own. The
+  level's vertices and indices stay loaded, since a hit reads them. One no draw uses goes once its
+  model has been idle as long as the model cache keeps one, or sooner where the budget is short.
+- **The deformed draws' structures.** A draw that [deforms](#the-deform-pass) has its own, at the level it
+  is drawn at, read from its share of the deformed vertices: refitted in place each frame, and built
+  again when its level changes, since an update may change no count.
+- **The top level** is built every frame, after the refits, a barrier of the pass's own between them. The
+  structures are one set for every frame in flight, as the shadow map is; what is replaced waits out
+  the frames that read it.
+- **At a hit,** `rays.glsl` finds the draw's record by the instance, its geometry's first index and
+  material block by the geometry, and fetches the vertices, sets and deformed vertices by address
+  (`vertex_streams.glsl`, shared with the vertex stages) and the textures from the one
+  [table](#materials-and-programs).
+- **In the [budget](#the-geometry-budget)** the structures and their scratch take what the fixed share
+  leaves, before the finer levels, and give way in the
+  [overflow order](dense-geometry-and-ray-tracing.md#memory): a model is traced at a coarser level, the
+  one that takes the most first (`PlanRayLevels`); the deformed draws take coarser levels; and instances
+  leave, the farthest first (`PlanRayInstances`), before any draw stops deforming. Each is logged by
+  model as it changes, and `FrameStats`' `ray` fields count them and give the bytes held.
+
+**The ray check** (`RendererOptions::rayCheck`, on in the smoke test) proves the structures right, as the
+meshlet check proves the culling. A pixel in each 8 by 8, another each frame, traces the ray through
+the prepass's first sample and compares the draw and the depth it hits with the object IDs and the
+depth. A draw the view draws whole from the same triangles, at the level it is traced at, must be hit
+where the raster has it, and must not be hit where no pixel about has it; one drawn by meshlets, cross-fading, or
+drawn at another level is passed over. A failure names the draws and depths and fails the run. With the
+refits left out, a figure's sway fails it by a centimetre.
+
+The `rays` [debug view](#the-debug-views) draws what the rays hit; the `rays`, `rays-budget`, `rays-kit` and
+`rays-mirror` reference views are of it.
 
 ### Cameras
 
@@ -1965,8 +2018,8 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   (`RendererOptions`). The table holds which stencil formats are attachments, and `ChoosePaths` gives
   the UI's stencil the first of `S8_UINT`, `D24_UNORM_S8_UINT` and `D32_SFLOAT_S8_UINT` the device
   has, or the one `--ui-stencil` forces, so the `clip-masks-d24` and `clip-masks-d32` reference views
-  keep the fallbacks drawing. No other path uses the table yet; the paths of
-  [dense geometry and ray tracing](dense-geometry-and-ray-tracing.md#device-capabilities-and-paths) will.
+  keep the fallbacks drawing. The paths' plan is in
+  [dense geometry and ray tracing](dense-geometry-and-ray-tracing.md#device-capabilities-and-paths).
 - **`Swapchain`** prefers an sRGB format and owns its image views.
 - **`Renderer`** runs the pass list. The frame constants, skin palette, deformed vertices, light
   list, material parameters, instance buffer and command buffer exist once per frame in flight. The render targets,
@@ -2037,6 +2090,7 @@ scene; `view <name>` selects one at once. The order and the names are `Render::k
 | `DebugView::Normals` | `view normals` | The normal each surface is shaded with, its [normal map](#normal-maps) applied, in the world's axes as colour (n * 0.5 + 0.5), unlit. |
 | `DebugView::Wrinkles` | `view wrinkles` | Where `mesh`'s wrinkles variant draws, each wrinkle map's weight at the pixel (its masks' regions times their weights) as red, green and blue, unlit, black for none, a blended surface's covering its alpha of what is behind it; other surfaces shaded ([wrinkle maps](characters.md#wrinkle-maps)). |
 | `DebugView::Linear` | `view linear` | The shaded scene exposed and clamped, with no tonemap, for comparing with another renderer's frame. |
+| `DebugView::Rays` | `view rays` | What a ray through each pixel [hits](#ray-tracing): its material's base colour, brighter the squarer it is seen, all of it fetched through the hit; dark blue for nothing. The shaded scene where the ray-tracing path is off. |
 
 `Render::DebugDraw` collects lines (axes, boxes, spheres, circles) any system adds during the
 frame, in double precision. The renderer makes them camera-relative and draws them into the HDR
@@ -2239,7 +2293,10 @@ committed images.
   [programs reloaded](#programs-reloaded)); cube maps and texture arrays from files; air over a mesh; the capture's planets and a gas giant's bands.
 - No spot or point light shadows; ray-traced ones are [J45](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j45-ray-traced-local-shadows.md), on devices with ray
   queries.
-- Ray tracing is planned in [dense geometry and ray tracing](dense-geometry-and-ray-tracing.md).
+- No effect traces rays yet; the effects are planned in [dense geometry and ray
+  tracing](dense-geometry-and-ray-tracing.md). An alpha-tested surface is traced whole until
+  [J59](kanban/00-epics/characters/p6-ep-j59-hair-cards-and-alpha-tested-materials.md)'s last step, and
+  the frame a model is first traced in waits for its structure's build.
 - Occlusion culling tests each meshlet by itself, in both phases of the prepass and in the opaque pass:
   an instance wholly hidden still has its task workgroups run, and shadow casters are not tested.
 - The cluster range, shadow distance and level-of-detail threshold are constants of the backend;
@@ -2263,11 +2320,13 @@ built and measured is in [history](history.md).
   - `Camera.h`, `SceneView.h`: `CameraView`, the projection, render space, `ScreenRay`.
   - `Culling.h`, `DrawBatches.h`: culling, levels of detail, batching, back-to-front order.
   - `Clusters.h`, `Shadows.h`, `Atmosphere.h`, `DepthPyramid.h`: the shaders' own GLSL compiled as C++.
+  - `RayTracing.h`: what gives way of the acceleration structures, and the ray check's totals.
   - `Material.h`, `Texture.h`, `Procedural.h`, `Mesh.h`: materials, texture decoding, shapes.
   - `FrameData.h`, `FrameStats.h`, `DebugDraw.h`, `Screenshot.h`, `Screen.h`.
 - `source/engine/render/src/vulkan`: the private backend: `Renderer`, `DeviceContext`,
   `DeviceChoice`, `Swapchain`, `Window`, `PipelineCache`, `ProgramFiles`, `MaterialCache`,
-  `ModelCache`, `ScreenRenderer`, `Environment`, `GpuProfiler`, `PassBarriers`.
+  `ModelCache`, `ScreenRenderer`, `Environment`, `GpuProfiler`, `PassBarriers`, `RayScene`,
+  `AccelerationStructures`.
 - `assets/shaders`: the programs and their descriptors; `assets/shaders/include` the shared GLSL
   (`lighting.glsl`, `brdf.glsl`, `clusters.glsl`, `shadows.glsl`, `sky.glsl`, `tonemap.glsl`).
 - `source/engine/render/tests`: the `render` suite, device-free but for the tests that run on a device

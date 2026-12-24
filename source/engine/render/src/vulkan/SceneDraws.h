@@ -109,6 +109,13 @@ struct SceneDrawCommand
 	}
 };
 
+// What the draws are keyed on across frames: their entity and part together.
+inline std::uint64_t DrawKey(const SceneDrawCommand &draw)
+{
+	constexpr int kPartBits = 32;
+	return (std::uint64_t{entt::to_integral(draw.entity)} << kPartBits) | draw.part;
+}
+
 // A morphed draw's radius in its model's space: its model's bounds widened by each target's longest
 // position delta times the absolute value of its weight, which holds whatever the weights, negative or
 // past 1. The model's own radius for no weights.

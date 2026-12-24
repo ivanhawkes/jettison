@@ -57,6 +57,7 @@ struct DeviceCapabilities
 	std::uint64_t maxGeometryCount{0};
 	std::uint64_t maxInstanceCount{0};
 	std::uint64_t maxPrimitiveCount{0};
+	std::uint32_t minScratchAlignment{0};
 
 	// VK_NV_cluster_acceleration_structure (Mega Geometry), and the size of a cluster it builds.
 	bool clusterAccelerationStructure{false};

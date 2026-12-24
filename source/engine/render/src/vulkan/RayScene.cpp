@@ -1,0 +1,635 @@
+#include "vulkan/RayScene.h"
+
+#include <algorithm>
+#include <array>
+#include <format>
+#include <limits>
+#include <stdexcept>
+#include <string_view>
+
+#include <jettison/core/Log.h>
+#include <jettison/math/Integer.h>
+#include <jettison/render/PostProcess.h>
+
+#include "RenderLog.h"
+#include "vulkan/MaterialCache.h"
+#include "vulkan/Model.h"
+#include "vulkan/ModelCache.h"
+
+namespace Jettison::Render
+{
+namespace
+{
+// Set 2's bindings (rays.glsl, ray_check.comp).
+constexpr std::uint32_t kStructureBinding = 0;
+constexpr std::uint32_t kInstanceBinding = 1;
+constexpr std::uint32_t kGeometryBinding = 2;
+constexpr std::uint32_t kObjectBinding = 3;
+constexpr std::uint32_t kCheckBinding = 4;
+constexpr std::uint32_t kRayBindings = 5;
+
+// ray_check.comp's push constants.
+struct RayCheckPush
+{
+	glm::uvec2 first{0};
+	std::uint32_t stride{0};
+	std::uint32_t unused{0};
+	glm::vec2 sampleAt{0.5f};
+};
+static_assert(sizeof(RayCheckPush) == 24);
+static_assert(offsetof(RayCheckPush, stride) == 8);
+static_assert(offsetof(RayCheckPush, sampleAt) == 16);
+
+// The check traces a pixel in each square of this many a side, the next of them each frame, so a run of
+// its square's frames has traced them all.
+constexpr std::uint32_t kCheckStride = 8;
+
+// ray_check.comp's workgroup.
+constexpr std::uint32_t kCheckGroupSize = 8;
+
+// The device's sizes kept, before they are asked for again: many times the models a scene has.
+constexpr std::size_t kMostMeasured = 4096;
+
+// The full-screen triangle.
+constexpr std::uint32_t kTriangleVertices = 3;
+
+
+// Where a pixel's first sample is, of those a frame's targets have: the standard locations, which the
+// specification gives (its rasterisation chapter's table).
+glm::vec2 FirstSample(VkSampleCountFlagBits samples)
+{
+	switch (samples)
+	{
+		case VK_SAMPLE_COUNT_2_BIT: return {0.75f, 0.75f};
+		case VK_SAMPLE_COUNT_4_BIT: return {0.375f, 0.125f};
+		default: return {0.5f, 0.5f};
+	}
+}
+
+
+Owned<VkPipelineLayout> MakeLayout(
+    const DeviceContext &context, std::span<const VkDescriptorSetLayout> sets,
+    std::span<const VkPushConstantRange> ranges, const char *name)
+{
+	const VkDevice device = context.GetLogicalDevice();
+	VkPipelineLayoutCreateInfo info{};
+	info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+	info.setLayoutCount = static_cast<std::uint32_t>(sets.size());
+	info.pSetLayouts = sets.data();
+	info.pushConstantRangeCount = static_cast<std::uint32_t>(ranges.size());
+	info.pPushConstantRanges = ranges.data();
+	VkPipelineLayout made = VK_NULL_HANDLE;
+	if (vkCreatePipelineLayout(device, &info, nullptr, &made) != VK_SUCCESS)
+		throw std::runtime_error(std::format("failed to create {}", name));
+	Owned<VkPipelineLayout> layout{device, made};
+	context.SetDebugName(layout, name);
+	return layout;
+}
+} // namespace
+
+
+RayScene::RayScene(
+    std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines, MaterialCache &materials,
+    ModelCache &models, VkDescriptorSetLayout frameLayout, VkDescriptorSetLayout textureLayout,
+    std::uint32_t framesInFlight)
+    : m_pDeviceContext{std::move(pDeviceContext)}, m_materials{materials}, m_models{models},
+      m_structures{m_pDeviceContext, framesInFlight}, m_slots(framesInFlight)
+{
+	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+	constexpr VkShaderStageFlags kTracing = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+	constexpr std::array<VkDescriptorSetLayoutBinding, kRayBindings> kBindings{{
+	    {kStructureBinding, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, kTracing, nullptr},
+	    {kInstanceBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kTracing, nullptr},
+	    {kGeometryBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kTracing, nullptr},
+	    {kObjectBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT,
+	     nullptr},
+	    {kCheckBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
+	}};
+	VkDescriptorSetLayoutCreateInfo setInfo{};
+	setInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+	setInfo.bindingCount = kRayBindings;
+	setInfo.pBindings = kBindings.data();
+	VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
+	if (vkCreateDescriptorSetLayout(device, &setInfo, nullptr, &setLayout) != VK_SUCCESS)
+		throw std::runtime_error("failed to create the rays' descriptor set layout");
+	m_setLayout = {device, setLayout};
+	m_pDeviceContext->SetDebugName(m_setLayout, "ray-set-layout");
+
+	const std::array<VkDescriptorPoolSize, 3> sizes{{
+	    {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, framesInFlight},
+	    {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 3 * framesInFlight},
+	    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, framesInFlight},
+	}};
+	VkDescriptorPoolCreateInfo poolInfo{};
+	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+	poolInfo.maxSets = framesInFlight;
+	poolInfo.poolSizeCount = static_cast<std::uint32_t>(sizes.size());
+	poolInfo.pPoolSizes = sizes.data();
+	VkDescriptorPool pool = VK_NULL_HANDLE;
+	if (vkCreateDescriptorPool(device, &poolInfo, nullptr, &pool) != VK_SUCCESS)
+		throw std::runtime_error("failed to create the rays' descriptor pool");
+	m_pool = {device, pool};
+	m_pDeviceContext->SetDebugName(m_pool, "ray-descriptor-pool");
+	for (Slot &slot : m_slots)
+	{
+		VkDescriptorSetAllocateInfo info{};
+		info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+		info.descriptorPool = m_pool;
+		info.descriptorSetCount = 1;
+		info.pSetLayouts = m_setLayout.Address();
+		if (vkAllocateDescriptorSets(device, &info, &slot.set) != VK_SUCCESS)
+			throw std::runtime_error("failed to allocate a ray descriptor set");
+		m_pDeviceContext->SetDebugName(slot.set, "ray-set");
+	}
+
+	const std::array<VkDescriptorSetLayout, 3> sets{frameLayout, textureLayout, m_setLayout};
+	m_viewLayout = MakeLayout(*m_pDeviceContext, sets, {}, "rays-view-pipeline-layout");
+	const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(RayCheckPush)};
+	m_checkLayout = MakeLayout(*m_pDeviceContext, sets, {&range, 1}, "ray-check-pipeline-layout");
+	RenderState view;
+	view.vertices = VertexLayout::None;
+	view.cullMode = VK_CULL_MODE_NONE;
+	view.depthTest = false;
+	view.depthWrite = false;
+	view.colorFormat = kHdrFormat;
+	m_viewPipeline = pipelines.Get({"rays_view", view, m_viewLayout});
+	m_checkPipeline = pipelines.GetCompute("ray_check", m_checkLayout);
+}
+
+
+void RayScene::BeginFrame(std::uint64_t frameNumber)
+{
+	m_frame = frameNumber;
+	m_structures.BeginFrame(frameNumber);
+}
+
+
+RayScene::Surface RayScene::MakeSurface(const Model &model, const MaterialBinding *pMaterial) const
+{
+	Surface surface;
+	surface.model = &model;
+	surface.lod = std::min<std::uint32_t>(
+	    std::max(model.m_rayLod, model.FinestLoaded()),
+	    static_cast<std::uint32_t>(model.m_lods.size()) - 1);
+	std::size_t doubleSided = 0;
+	const auto places = static_cast<std::uint32_t>(model.MaterialPrimitiveCount());
+	for (std::uint32_t place = 0; place < places; ++place)
+	{
+		const MaterialBinding material =
+		    pMaterial != nullptr ? *pMaterial : m_materials.Ensure(model, place);
+		if (material.transparent)
+		{
+			surface.whole = false;
+			continue;
+		}
+		surface.places.push_back(place);
+		surface.materials.push_back(material.parameterOffset);
+		doubleSided += material.doubleSided ? 1 : 0;
+
+		// An alpha-tested material's own shadow program is what marks it (MaterialBinding).
+		surface.whole = surface.whole && VkPipeline{material.shadowPipeline} == VK_NULL_HANDLE;
+	}
+	surface.bothFaces = doubleSided != 0;
+	surface.whole = surface.whole && (doubleSided == 0 || doubleSided == surface.places.size());
+	return surface;
+}
+
+
+void RayScene::Gather(
+    const std::vector<SceneDrawCommand> &draws, std::span<const MaterialBinding *const> materials)
+{
+	m_surfaces.clear();
+	m_candidates.clear();
+	std::map<std::pair<const Model *, const MaterialBinding *>, std::uint32_t> known;
+	const std::size_t count = std::min<std::size_t>(draws.size(), kMaxTracedDraws);
+	for (std::size_t index = 0; index < count; ++index)
+	{
+		// A body is tested as the sphere it is, by what traces.
+		const SceneDrawCommand &draw = draws[index];
+		if (draw.model == nullptr || draw.model->m_lods.empty() || draw.occluderRadius != 0.0)
+			continue;
+		const double distance = std::max(glm::length(draw.bounds.centre) - draw.bounds.radius, 0.0);
+
+		// The specification has an instance's transform be invertible.
+		if (distance > kRayTracingRange || glm::determinant(glm::mat3{draw.renderTransform}) == 0.0f)
+			continue;
+		const auto [found, added] = known.try_emplace(
+		    std::pair{draw.model, materials[index]}, static_cast<std::uint32_t>(m_surfaces.size()));
+		if (added)
+			m_surfaces.push_back(MakeSurface(*draw.model, materials[index]));
+		if (!m_surfaces[found->second].places.empty())
+			m_candidates.push_back({static_cast<std::uint32_t>(index), found->second, distance});
+	}
+}
+
+
+StructureBytes RayScene::Measure(const Surface &surface, std::uint32_t lod, bool deformed)
+{
+	const auto [found, added] =
+	    m_measured.try_emplace({surface.model->m_serial, lod, deformed, surface.places});
+	if (added)
+		found->second = m_structures.Measure({surface.model, lod, surface.places}, deformed);
+	return found->second;
+}
+
+
+std::uint32_t RayScene::PlanLevels(
+    const std::vector<SceneDrawCommand> &draws, std::span<const std::uint32_t> lods,
+    std::span<const MaterialBinding *const> materials, std::uint64_t room)
+{
+	if (m_measured.size() > kMostMeasured)
+		m_measured.clear();
+	Gather(draws, materials);
+
+	// What the draws that deform take at the levels they are drawn at: a vertex in each frame in
+	// flight's buffer, and a structure each with the scratch to build it.
+	std::vector<bool> shared(m_surfaces.size());
+	std::uint64_t vertices = 0;
+	std::uint64_t structures = 0;
+	for (const Candidate &candidate : m_candidates)
+	{
+		if (!draws[candidate.draw].Deformed())
+		{
+			shared[candidate.surface] = true;
+			continue;
+		}
+		const Surface &surface = m_surfaces[candidate.surface];
+		const StructureBytes bytes = Measure(surface, lods[candidate.draw], true);
+		vertices += surface.model->DrawnVertices(lods[candidate.draw]);
+		structures += bytes.structure + bytes.scratch;
+	}
+	const std::uint64_t vertexBytes = m_slots.size() * sizeof(GpuDeformedVertex);
+	const std::uint64_t top = m_structures.MeasureTop(static_cast<std::uint32_t>(m_candidates.size()));
+	const std::uint64_t others = (vertices * vertexBytes) + structures + top;
+
+	// The models' levels in what those leave, a level's own buffers past the coarsest's counted with
+	// its structure. The structure's size is what it takes before it is compacted, so a plan does not
+	// turn on whether it is built yet.
+	std::vector<std::uint32_t> planned;
+	std::vector<RayModelUse> uses;
+	for (std::uint32_t index = 0; index < m_surfaces.size(); ++index)
+	{
+		if (!shared[index])
+			continue;
+		const Surface &surface = m_surfaces[index];
+		const auto levels = static_cast<std::uint32_t>(surface.model->m_lods.size());
+		RayModelUse use;
+		use.wanted = levels - std::min(surface.model->m_rayLod, levels - 1);
+		const std::vector<std::uint64_t> &loaded = surface.model->LevelBytes();
+		for (std::uint32_t level = 1; level <= use.wanted; ++level)
+			use.bytes.push_back(
+			    Measure(surface, levels - level, false).structure + loaded.at(level - 1) -
+			    loaded.front());
+		planned.push_back(index);
+		uses.push_back(std::move(use));
+	}
+	const std::vector<std::uint32_t> levels = PlanRayLevels(uses, room > others ? room - others : 0);
+	std::uint64_t models = 0;
+	m_coarser.clear();
+	for (std::size_t index = 0; index < planned.size(); ++index)
+	{
+		Surface &surface = m_surfaces[planned[index]];
+		const Model &model = *surface.model;
+		const auto finest = static_cast<std::uint32_t>(model.m_lods.size());
+		models += uses[index].bytes[levels[index] - 1];
+		m_models.WantLevels(model, levels[index]);
+
+		// Until the model cache has loaded it, the finest there is.
+		surface.lod = std::max(finest - levels[index], model.FinestLoaded());
+		if (levels[index] < uses[index].wanted)
+			m_coarser[model.Name()] = std::format(
+			    "traced at level {} in place of {}", finest - levels[index],
+			    finest - uses[index].wanted);
+	}
+	if (vertices == 0)
+		return std::numeric_limits<std::uint32_t>::max();
+	const std::uint64_t deforming = room > models + top ? room - models - top : 0;
+	return static_cast<std::uint32_t>(std::min<std::uint64_t>(
+	    deforming / (vertexBytes + Math::DivideUp(structures, vertices)),
+	    std::numeric_limits<std::uint32_t>::max()));
+}
+
+
+void RayScene::Write(
+    std::uint32_t slotIndex, const std::vector<SceneDrawCommand> &draws,
+    std::span<const std::uint32_t> lods, std::span<const std::uint32_t> drawnWhole,
+    std::span<const DeformRange> ranges, const Buffer &deformed, std::uint64_t room)
+{
+	Slot &slot = m_slots.at(slotIndex);
+
+	// Each draw's structure and what it takes: its own where it deforms, by a number past the
+	// surfaces', and its model's where it is at rest.
+	std::vector<std::uint64_t> sharedBytes;
+	for (const Surface &surface : m_surfaces)
+		sharedBytes.push_back(
+		    surface.places.empty() ? 0 : Measure(surface, surface.lod, false).structure);
+	std::vector<RayCandidate> candidates;
+	candidates.reserve(m_candidates.size());
+	std::vector<std::uint32_t> surfaceOf(draws.size());
+	for (const Candidate &candidate : m_candidates)
+	{
+		surfaceOf[candidate.draw] = candidate.surface;
+		const Surface &surface = m_surfaces[candidate.surface];
+		if (ranges[candidate.draw].vertices == 0)
+		{
+			candidates.push_back(
+			    {candidate.draw, candidate.distance, candidate.surface,
+			     sharedBytes[candidate.surface]});
+			continue;
+		}
+		const StructureBytes bytes = Measure(surface, lods[candidate.draw], true);
+		candidates.push_back(
+		    {candidate.draw, candidate.distance,
+		     static_cast<std::uint32_t>(m_surfaces.size() + candidate.draw),
+		     bytes.structure + bytes.scratch});
+	}
+
+	// The top level takes what it does for one instance, and so much more for each other.
+	const std::uint64_t first = m_structures.MeasureTop(1);
+	const auto others = std::max<std::uint32_t>(static_cast<std::uint32_t>(candidates.size()), 2) - 1;
+	const std::uint64_t each =
+	    Math::DivideUp<std::uint64_t>(m_structures.MeasureTop(others + 1) - first, others);
+	const std::vector<RayCandidate> kept = PlanRayInstances(
+	    candidates, room > first ? room - first : 0, each,
+	    m_pDeviceContext->Capabilities().maxInstanceCount);
+
+	std::map<std::string, std::string> givenWay = std::exchange(m_coarser, {});
+	m_leftOut = static_cast<std::uint32_t>(candidates.size() - kept.size());
+	if (m_leftOut != 0)
+	{
+		std::map<std::string, std::uint32_t> leftOut;
+		for (const RayCandidate &candidate : candidates)
+			if (!std::ranges::binary_search(kept, candidate.draw, {}, &RayCandidate::draw))
+				++leftOut[draws[candidate.draw].model->Name()];
+		for (const auto &[name, instances] : leftOut)
+		{
+			std::string &way = givenWay[name];
+			way += std::format("{}{} of its instances not traced", way.empty() ? "" : ", ", instances);
+		}
+	}
+	ReportGivenWay(std::move(givenWay));
+
+	// A source for each surface at each level it is traced at, its geometries' records beside it.
+	std::vector<StructureSource> sources;
+	std::vector<std::uint32_t> firstGeometry;
+	std::vector<GpuRayGeometry> geometries;
+	std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> sourceOf;
+	const auto find = [&](std::uint32_t surfaceIndex, std::uint32_t lod)
+	{
+		const auto [found, added] =
+		    sourceOf.try_emplace({surfaceIndex, lod}, static_cast<std::uint32_t>(sources.size()));
+		if (!added)
+			return found->second;
+		const Surface &surface = m_surfaces[surfaceIndex];
+		const Model &model = *surface.model;
+		sources.push_back({&model, lod, surface.places});
+		firstGeometry.push_back(static_cast<std::uint32_t>(geometries.size()));
+		for (std::size_t place = 0; place < surface.places.size(); ++place)
+			geometries.push_back(
+			    {model.m_primitives.at(model.m_lods.at(lod).firstPrimitive + surface.places[place])
+			         .firstIndex,
+			     surface.materials[place]});
+		return found->second;
+	};
+	const VkDeviceAddress deformedAddress = m_pDeviceContext->GetBufferAddress(deformed);
+	std::vector<TracedInstance> instances;
+	std::vector<GpuRayInstance> records(std::max<std::size_t>(draws.size(), 1));
+	for (const RayCandidate &candidate : kept)
+	{
+		const SceneDrawCommand &draw = draws[candidate.draw];
+		const DeformRange &range = ranges[candidate.draw];
+		const std::uint32_t surfaceIndex = surfaceOf[candidate.draw];
+		const Surface &surface = m_surfaces[surfaceIndex];
+		const std::uint32_t lod = range.vertices != 0 ? lods[candidate.draw] : surface.lod;
+		TracedInstance &instance = instances.emplace_back();
+		instance.source = find(surfaceIndex, lod);
+		instance.transform = draw.renderTransform;
+		instance.draw = candidate.draw;
+		instance.bothFaces = surface.bothFaces;
+		if (range.vertices != 0)
+		{
+			instance.key = DrawKey(draw);
+			instance.vertices =
+			    deformedAddress + (VkDeviceSize{range.firstVertex} * sizeof(GpuDeformedVertex));
+			instance.vertexCount = range.vertices;
+		}
+		GpuRayInstance &record = records[candidate.draw];
+		record.vertices = surface.model->m_vertexAddress;
+		record.indices = m_pDeviceContext->GetBufferAddress(surface.model->m_indexBuffer);
+		record.streams = surface.model->m_streamAddress;
+		record.deformed = instance.vertices;
+		record.firstGeometry = firstGeometry[instance.source];
+		record.flags = kRayTraced;
+		if (surface.whole && drawnWhole[candidate.draw] == lod && candidate.draw < kMaxObjectIds)
+			record.flags |= kRayExact;
+	}
+	m_structures.Plan(slotIndex, sources, instances, room);
+	m_checks.builds += m_structures.Stats().builds;
+	m_checks.refits += m_structures.Stats().refits;
+
+	if (geometries.empty())
+		geometries.emplace_back();
+	const VkDeviceSize recordBytes = records.size() * sizeof(GpuRayInstance);
+	const VkDeviceSize geometryBytes = geometries.size() * sizeof(GpuRayGeometry);
+	Ensure(slot.instances, recordBytes, MemoryUse::Upload, "ray-instances");
+	Ensure(slot.geometries, geometryBytes, MemoryUse::Upload, "ray-geometries");
+	Ensure(slot.check, sizeof(GpuRayCheck), MemoryUse::Readback, "ray-check");
+	m_pDeviceContext->WriteBuffer(slot.instances, records.data(), recordBytes);
+	m_pDeviceContext->WriteBuffer(slot.geometries, geometries.data(), geometryBytes);
+
+	// Cleared by the host before the frame is submitted, which makes the write visible to it.
+	constexpr GpuRayCheck kCleared{};
+	m_pDeviceContext->WriteBuffer(slot.check, &kCleared, sizeof(kCleared));
+	WriteSet(slot);
+}
+
+
+void RayScene::Rest()
+{
+	if (m_structures.Stats().Bytes() != 0)
+		m_structures.Release();
+	m_surfaces.clear();
+	m_candidates.clear();
+	m_leftOut = 0;
+}
+
+
+void RayScene::ReportGivenWay(std::map<std::string, std::string> now)
+{
+	for (const auto &[name, way] : now)
+		if (const auto last = m_givenWay.find(name); last == m_givenWay.end() || last->second != way)
+			Core::Log(
+			    Core::Severity::Info, kRender, "model {}: {}, for the geometry budget", name, way);
+	for (const auto &[name, way] : m_givenWay)
+		if (!now.contains(name))
+			Core::Log(
+			    Core::Severity::Info, kRender, "model {}: what is traced of it no longer gives way",
+			    name);
+	m_givenWay = std::move(now);
+}
+
+
+void RayScene::Ensure(Buffer &buffer, VkDeviceSize bytes, MemoryUse use, const char *name)
+{
+	// The slot's fence has been waited on, so nothing in flight reads the one replaced.
+	if (bytes <= buffer.size)
+		return;
+	const VkDeviceSize size = GrownCapacity(buffer.size, bytes);
+	buffer = {};
+	buffer = m_pDeviceContext->CreateBuffer(size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, use, name);
+}
+
+
+void RayScene::WriteSet(Slot &slot)
+{
+	const VkAccelerationStructureKHR top = m_structures.Top();
+	VkWriteDescriptorSetAccelerationStructureKHR structure{};
+	structure.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
+	structure.accelerationStructureCount = 1;
+	structure.pAccelerationStructures = &top;
+	const VkDescriptorBufferInfo instances{slot.instances.handle, 0, slot.instances.size};
+	const VkDescriptorBufferInfo geometries{slot.geometries.handle, 0, slot.geometries.size};
+	const VkDescriptorBufferInfo check{slot.check.handle, 0, slot.check.size};
+	std::array<VkWriteDescriptorSet, kRayBindings> writes{};
+	for (std::uint32_t binding = 0; binding < kRayBindings; ++binding)
+	{
+		writes[binding].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		writes[binding].dstSet = slot.set;
+		writes[binding].dstBinding = binding;
+		writes[binding].descriptorCount = 1;
+		writes[binding].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+	}
+	writes[kStructureBinding].pNext = &structure;
+	writes[kStructureBinding].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+	writes[kInstanceBinding].pBufferInfo = &instances;
+	writes[kGeometryBinding].pBufferInfo = &geometries;
+	writes[kObjectBinding].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+	writes[kObjectBinding].pImageInfo = &m_objects;
+	writes[kCheckBinding].pBufferInfo = &check;
+	vkUpdateDescriptorSets(
+	    m_pDeviceContext->GetLogicalDevice(), kRayBindings, writes.data(), 0, nullptr);
+}
+
+
+void RayScene::RecordStructures(VkCommandBuffer commandBuffer) const
+{
+	m_structures.Record(commandBuffer);
+}
+
+
+void RayScene::RecordCheck(
+    std::uint32_t slotIndex, VkCommandBuffer commandBuffer, VkDescriptorSet frameSet, VkExtent2D extent)
+{
+	Slot &slot = m_slots.at(slotIndex);
+	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_checkPipeline);
+	const std::array<VkDescriptorSet, 3> sets{frameSet, m_materials.GetTextureSet(), slot.set};
+	vkCmdBindDescriptorSets(
+	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_checkLayout, 0,
+	    static_cast<std::uint32_t>(sets.size()), sets.data(), 0, nullptr);
+	const auto place = static_cast<std::uint32_t>(m_frame % (kCheckStride * kCheckStride));
+	const RayCheckPush push{
+	    {place % kCheckStride, place / kCheckStride},
+	    kCheckStride,
+	    0,
+	    FirstSample(m_pDeviceContext->Targets().samples)};
+	vkCmdPushConstants(
+	    commandBuffer, m_checkLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+	constexpr std::uint32_t kGroupPixels = kCheckStride * kCheckGroupSize;
+	vkCmdDispatch(
+	    commandBuffer, Math::DivideUp(extent.width, kGroupPixels),
+	    Math::DivideUp(extent.height, kGroupPixels), 1);
+
+	VkMemoryBarrier2 toHost{};
+	toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+	toHost.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+	toHost.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+	toHost.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+	toHost.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+	VkDependencyInfo dependency{};
+	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	dependency.memoryBarrierCount = 1;
+	dependency.pMemoryBarriers = &toHost;
+	vkCmdPipelineBarrier2(commandBuffer, &dependency);
+	slot.checkPending = true;
+}
+
+
+void RayScene::ReadCheck(std::uint32_t slotIndex)
+{
+	Slot &slot = m_slots.at(slotIndex);
+	if (!std::exchange(slot.checkPending, false))
+		return;
+	GpuRayCheck found;
+	m_pDeviceContext->ReadBuffer(slot.check, &found, sizeof(found));
+	++m_checks.frames;
+	m_checks.pixels += found.pixels;
+	m_checks.hits += found.hits;
+	m_checks.agreed += found.agreed;
+	if (found.failures == 0)
+		return;
+
+	// Reported once, and counted after, as the meshlet check's are.
+	const bool first = m_checks.failures == 0;
+	m_checks.failures += found.failures;
+	if (!first)
+		return;
+	constexpr std::array<std::string_view, 4> kRules{
+	    "", "what is drawn is not hit", "what is drawn is hit at another depth",
+	    "what is hit is not drawn"};
+	const auto draw = [](std::uint32_t name)
+	{ return name == 0 ? std::string{"nothing"} : std::format("draw {}", name - 1); };
+	m_checks.firstFailure = std::format(
+	    "{} of its pixels, the first at {}, {}: {}: the prepass has {} at {} m, a ray {} at {} m",
+	    found.failures, found.pixel.x, found.pixel.y,
+	    kRules.at(std::min<std::size_t>(found.rule, kRules.size() - 1)), draw(found.drawn),
+	    found.drawnDepth, draw(found.traced), found.tracedDepth);
+	Core::Log(
+	    Core::Severity::Error, kRender, "ray check, frame {}: {}", m_frame, m_checks.firstFailure);
+}
+
+
+void RayScene::RecordView(
+    std::uint32_t slot, VkCommandBuffer commandBuffer, VkDescriptorSet frameSet, VkImageView target,
+    VkExtent2D extent) const
+{
+	VkRenderingAttachmentInfo color{};
+	color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+	color.imageView = target;
+	color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	color.loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+	color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+	VkRenderingInfo rendering{};
+	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+	rendering.renderArea = {{0, 0}, extent};
+	rendering.layerCount = 1;
+	rendering.colorAttachmentCount = 1;
+	rendering.pColorAttachments = &color;
+	vkCmdBeginRendering(commandBuffer, &rendering);
+	const VkViewport viewport{
+	    0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height), 0.0f, 1.0f};
+	const VkRect2D scissor{{0, 0}, extent};
+	vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+	vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_viewPipeline);
+	const std::array<VkDescriptorSet, 3> sets{
+	    frameSet, m_materials.GetTextureSet(), m_slots.at(slot).set};
+	vkCmdBindDescriptorSets(
+	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_viewLayout, 0,
+	    static_cast<std::uint32_t>(sets.size()), sets.data(), 0, nullptr);
+	vkCmdDraw(commandBuffer, kTriangleVertices, 1, 0, 0);
+	vkCmdEndRendering(commandBuffer);
+}
+
+
+void RayScene::Report(FrameStats &stats) const
+{
+	const StructureStats &structures = m_structures.Stats();
+	stats.rayInstances = structures.instances;
+	stats.rayInstancesLeftOut = m_leftOut;
+	stats.rayBuilds = structures.builds;
+	stats.rayRefits = structures.refits;
+	stats.rayModelBytes = structures.modelBytes;
+	stats.rayDeformedBytes = structures.deformedBytes;
+	stats.rayTopBytes = structures.topBytes;
+}
+} // namespace Jettison::Render

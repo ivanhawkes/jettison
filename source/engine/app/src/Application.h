@@ -32,6 +32,7 @@
 #include <jettison/render/Clusters.h>
 #include <jettison/render/DebugDraw.h>
 #include <jettison/render/FrameStats.h>
+#include <jettison/render/RayTracing.h>
 #include <jettison/scene/SceneSystems.h>
 #include <jettison/script/ScriptHost.h>
 #include <jettison/sim/DefinitionRegistry.h>
@@ -648,6 +649,9 @@ class Application final : private Shell
 
 	// The meshlet check's, likewise.
 	Render::MeshletCheckTotals m_meshletChecks;
+
+	// The ray check's, likewise.
+	Render::RayCheckTotals m_rayChecks;
 
 	// The game UI: RmlUi, drawing into the overlay the renderer draws over the scene. Made after the
 	// window, so its size is the frame's, and released before the renderer.
