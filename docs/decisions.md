@@ -919,6 +919,15 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   one interpolated number rather than the triangle's corners, which would need another device feature, and
   only where the sun is low over the triangle: elsewhere it moves nothing but the shadows cast on it, and
   scalloped the hull's shadow on the station's flat panels. [Rendering](rendering.md#sun-shadows-by-rays)
+- **Rays are traced against the coarsest level within a ten-thousandth of the mesh's extent**
+  (2026-12-24, J44), where J42 had one percent for want of anything traced. A hard shadow shows the
+  level's outline, and grazing light stretches its error: at a percent an eyelid's shadow was a polygon,
+  the hab's hull shadowed out of place, and light leaked over a ridge onto the asteroid's dark side. A half,
+  a quarter and an eighth of a percent left the hab as it was, and the eyelid a polygon still at an eighth;
+  a ten-thousandth is the coarsest of nine values at which neither shows from the benches' closest views at
+  1080p. The finest level costs the station kit three times the memory and shows little better. It is a share of
+  the extent, not of the distance, so a large model seen from close by may want a finer one of its own.
+  [Rendering](rendering.md#the-cooked-model)
 - **Shadows by rays reach 2 km, and so do their casters** (2026-12-24, J44), the ray-tracing range, where the
   cascades reach 400 m with casters from any distance sunwards. An instance the geometry budget leaves out casts
   none, as the overflow order says. [Rendering](rendering.md#sun-shadows-by-rays)

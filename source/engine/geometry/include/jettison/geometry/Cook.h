@@ -25,8 +25,9 @@ struct LodSettings
 	// distance it would be chosen at.
 	static constexpr float kDefaultMaxError = 0.05f;
 
-	// One percent of the mesh's extent: what a shadow or a reflection of it does not show.
-	static constexpr float kDefaultRayTracingError = 0.01f;
+	// A ten-thousandth of the mesh's extent, 3 mm of a mesh 30 m long: a shadow's hard edge shows the
+	// shape of the level traced, and grazing light stretches what that is out by many times over.
+	static constexpr float kDefaultRayTracingError = 0.0001f;
 
 	// The most levels a mesh is given, its finest included; at least 1.
 	std::uint32_t maxLevels{kDefaultMaxLevels};

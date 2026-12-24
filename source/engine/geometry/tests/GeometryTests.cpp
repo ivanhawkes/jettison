@@ -689,15 +689,22 @@ TEST_CASE("A cooked mesh's levels have fewer triangles and errors that grow")
 	CHECK(levels.back().error < 0.11f);
 	CHECK(file->CookKey() == "key-1");
 
-	// Rays are traced against the coarsest level within one percent of the extent, about 0.02 m.
-	const std::uint32_t traced = file->RayTracingLevel(0);
+	// Rays are traced against the coarsest level within the setting's share of the extent, about 2 m:
+	// here one percent, 0.02 m. The default is too fine for any level of a rock but the finest.
+	Geometry::LodSettings coarse;
+	coarse.rayTracingError = 0.01f;
+	const auto source = Geometry::GltfFile::Parse(MakeRock(), "rock.glb");
+	const std::uint32_t traced =
+	    Geometry::GltfFile::Parse(Geometry::CookModel(*source, coarse, "key"), "rock.glb")
+	        ->RayTracingLevel(0);
+	REQUIRE(traced > 0);
 	REQUIRE(traced < levels.size());
 	CHECK(levels[traced].error < 0.025f);
 	if (traced + 1 < levels.size())
 		CHECK(levels[traced + 1].error > 0.015f);
+	CHECK(file->RayTracingLevel(0) == 0);
 	Geometry::LodSettings exact;
 	exact.rayTracingError = 0.0f;
-	const auto source = Geometry::GltfFile::Parse(MakeRock(), "rock.glb");
 	const auto finest =
 	    Geometry::GltfFile::Parse(Geometry::CookModel(*source, exact, "key"), "rock.glb");
 	CHECK(finest->RayTracingLevel(0) == 0);

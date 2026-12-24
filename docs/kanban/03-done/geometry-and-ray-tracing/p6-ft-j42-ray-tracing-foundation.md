@@ -22,7 +22,7 @@ top level's build time is still to be measured, on a quiet machine, by the comma
 **Built** ([ray tracing](../../../rendering.md#ray-tracing)):
 
 - The cook marks each mesh's ray-tracing level (`rayTracingLevel`, within `rayTracingError`, 1% of its
-  extent by default).
+  extent by default; a ten-thousandth since [J44](p6-ft-j44-ray-traced-sun-shadows.md)).
 - A bottom-level structure a model, compacted; one a deformed draw, refitted from
   [J51](../characters/p2-ft-j51-the-deform-pass.md)'s vertices and built again as its level changes;
   and the top level each frame, in the `acceleration-structures` pass, whose barriers the pass list

@@ -355,8 +355,9 @@ read.
   the flat triangle (`LeaveSurface`), without which a coarse round mesh is shadowed triangle by triangle
   where the light grazes it. That last fades out as the sun rises to a sine of 0.25 over the triangle
   (`kBulgeSunSine`), where its neighbours cannot shadow it: the shadows on a flat face whose vertices'
-  normals are bent would be bent with them. A caster nearer the surface than that casts nothing on it, and a shadow's
-  edge has the shape of the level traced, which `rayTracingError` sets.
+  normals are bent would be bent with them. A caster nearer the surface than that casts nothing on it,
+  and a shadow's edge has the shape of the level traced, which [`rayTracingError`](#the-cooked-model)
+  sets.
 - **Skin.** Its softer, coloured edge takes a second ray, lifted by the widest scattering radius, only
   where the first was stopped. Past the terminator both start from where the light would leave the ball
   the surface turns away as (`SkinChord`), and the light through flesh traces one from past the flesh.
@@ -1521,7 +1522,10 @@ may meet and what a file it returns guarantees.
   levels that are empty, a finest level's error that is not 0, or an error past a float's range or
   less than the finer level's, are refused as malformed. Beside them, `rayTracingLevel` is the level
   [rays](#ray-tracing) are traced at: the coarsest whose error is within `rayTracingError` of the
-  mesh's extent (1%), left out where it is the finest, and refused past the last.
+  mesh's extent, left out where it is the finest, and refused past the last. The default is a
+  ten-thousandth, 3 mm of a 30 m hull, chosen on [shadows' edges](decisions.md#rendering): the test
+  station's hab is traced at a quarter of its triangles, its flat panels at a sixteenth, a rock whole. A
+  mesh whose shadow is never seen from close by takes a coarser one in its settings file.
 - **Authored levels.** A node that draws a mesh and has `_lod<N>` in its name, at its end or before an
   `_`, is level N of the group its name less that mark names (`head_lod0_mesh` is level 0 of
   `head_mesh`; Blender's object names give node names), among the nodes with its parent, of those
