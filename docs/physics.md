@@ -313,9 +313,10 @@ cannot be made ([why](decisions.md#physics)).
 
 | Component | Holds |
 | --- | --- |
-| `Physics::Character` | How it walks, read every step: its steepest slope, its highest step, and the most it pushes with. One without walks by Jolt's defaults: 50 degrees, 40 cm and 100 N |
+| `Physics::Character` | How it walks, read every step: its steepest slope, its highest step, the most it pushes with, and the size of its ground grid. One without walks by Jolt's defaults, 50 degrees, 40 cm and 100 N, and has no grid |
 | `Physics::CharacterControls` | The velocity it is asked to walk at, relative to what it stands on, in its own axes (+X right, +Y up, forward along -Z, as a vehicle's). State, set only by the command `Physics::SetCharacterControls` |
 | `Physics::CharacterState` | What it stood on as the last step ended: its `GroundState` (on the ground, on ground too steep, touching what does not hold it, in the air), the entity, the ground's normal and velocity, and its **locomotion velocity**. Written every step, saved, and shown in snapshots |
+| `Physics::CharacterGround` | The ground about it, for its feet: a grid of cells in its own axes, each with a height and a normal. Written every step for a character with a grid, and shown in snapshots; not state, so neither saved nor hashed |
 
 Its `Body` gives its shape, layer, group and mass, the mass pressing on what it stands on. Its
 `Sim::Transform` is where its shape is, as any body's, and its up is its own +Y: the game turns it
@@ -336,6 +337,14 @@ order:
   turned by the deck's own turn;
 - has its body put where it walked to, so casts, picks, contacts with what moves and the bodies
   drawn meet the shape it walks as.
+
+The ground grid (`Character::gridColumns`, `gridRows`, `gridSpacing`) is found as the character's step
+ends: under each cell a box the cell's size is swept down from a step above the character's lowest point
+to a step below, so the cell has the highest thing anywhere under it, a strip a ray would miss
+included. What already reaches higher there, a wall, is passed over for what is under it, and a sensor
+is no ground. A cell over nothing has no normal. It costs a sweep a cell each step whatever it finds, so
+only a character whose feet are placed asks for one
+([feet, hands and gaze](animation.md#feet-hands-and-gaze)).
 
 The locomotion velocity is how it moved over the ground: its velocity over the step less the
 ground's, along the ground, in its own axes. It is what a blend space walks by

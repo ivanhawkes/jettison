@@ -35,16 +35,18 @@ What it plays:
   follows behind the rover's proxy. The game
   builds that proxy as each scene loads, and the scene writer leaves it out, so a scene saved while
   it drives is the file as authored.
-- A walker, a character a metre tall (`Physics::BodyKind::Character`), stands 14 m behind the
-  rover facing away, out of the chase camera's view. Its stroll is the game's rule
+- A walker, a character 1.7 m tall (`Physics::BodyKind::Character`), stands 14 m behind the
+  rover facing away, out of the chase camera's view, with two steps, a landing and a ramp down before
+  it, static boxes (`src/Ground.cpp`). Its stroll is the game's rule
   (`Sample::StrollAt`, by the simulation's clock), sent as its controls by no one in particular: it
   stands for a second, walks at 1.2 m/s to the fourth, runs at 3.5 m/s to the seventh, stops, and
   sits from half a second after. The game builds its proxy too, with a child drawing the walker
-  Blender made (`models/walker.glb`, `scripts/make-test-models.py`) turned to face its way, played
+  Blender made (`models/person.glb`, `scripts/make-test-models.py`) turned to face its way, played
   by a control file: its idle, walk and run blended by its speed, and its Sit while it holds
   `body.seated` ([a walker's gaits and its seat](animation.md#a-walkers-gaits-and-its-seat)). Its
-  frame system gives the model its locomotion from the snapshot and holds the tag while the stroll
-  sits it.
+  frame system gives the model its locomotion and the ground about it from the snapshot, so its feet stand
+  on the steps ([feet, hands and gaze](animation.md#feet-hands-and-gaze)), and holds the tag while the
+  stroll sits it.
 
 Its scene is `scene/main.yaml` in its content (`source/samples/ground/assets`), which the build
 cooks as it does the test content, so the walker's clips carry the foot contacts and speeds the cook

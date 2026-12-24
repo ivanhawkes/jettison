@@ -1,6 +1,7 @@
 #include <jettison/sample/GroundGame.h>
 
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include <cmath>
 #include <stdexcept>
@@ -40,7 +41,7 @@ constexpr double kSmokeTurnDegrees = 10.0;
 constexpr std::string_view kSaveDetail = "ground";
 
 // The walker's model, made in Blender, and the control file that plays it.
-constexpr std::string_view kWalkerModel = "models/walker.glb";
+constexpr std::string_view kWalkerModel = "models/person.glb";
 constexpr std::string_view kWalkerControl = "animations/walker.control.yaml";
 
 // The tag that sits the walker.
@@ -49,6 +50,15 @@ constexpr std::string_view kSeatedTag = "body.seated";
 // The model faces +Z, as glTF has it, and the walker forward along its -Z: the model's child is turned
 // half about, which also turns the walker's locomotion into the model's axes.
 constexpr glm::vec3 kWalkerModelTurn{0.0f, glm::pi<float>(), 0.0f};
+
+// The model's place on the walker: from its feet.
+constexpr glm::dvec3 kWalkerModelPlace{0.0, -(kWalkerHalfHeight + kWalkerRadius), 0.0};
+
+
+glm::dmat4 Matrix(const Sim::Transform &transform)
+{
+	return glm::translate(glm::dmat4{1.0}, transform.position) * glm::mat4_cast(transform.orientation);
+}
 } // namespace
 
 
@@ -95,10 +105,11 @@ void GroundGame::RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell)
 	    "ground.walker",
 	    Ecs::TickPhase::Presentation,
 	    Ecs::Access::Of<>()
-	        .Writing<Animation::LocomotionComponent, Animation::AnimationTagsComponent>(),
+	        .Writing<
+	            Animation::LocomotionComponent, Animation::AnimationTagsComponent,
+	            Animation::PoseTargetsComponent>(),
 	    {},
-	    [this, &shell](entt::registry &scene, double /*deltaTime*/)
-	    { AnimateWalker(scene, shell.Snapshot()); }};
+	    [this, &shell](entt::registry &scene, double /*deltaTime*/) { AnimateWalker(scene, shell); }};
 	walker.before = {"scene.update"};
 	frame.Register(std::move(walker));
 }
@@ -186,8 +197,7 @@ void GroundGame::BindProxy(App::Shell &shell)
 	scene.emplace<Scene::SimProxyComponent>(m_walkerProxy, m_walker);
 	m_walkerModel = scene.create();
 	scene.emplace<Scene::BuiltComponent>(m_walkerModel);
-	scene.emplace<Scene::TransformComponent>(
-	    m_walkerModel, glm::dvec3{0.0, -(kWalkerHalfHeight + kWalkerRadius), 0.0}, kWalkerModelTurn);
+	scene.emplace<Scene::TransformComponent>(m_walkerModel, kWalkerModelPlace, kWalkerModelTurn);
 	scene.emplace<Scene::ParentComponent>(m_walkerModel, m_walkerProxy);
 	Scene::MeshComponent model;
 	model.model = kWalkerModel;
@@ -199,14 +209,35 @@ void GroundGame::BindProxy(App::Shell &shell)
 }
 
 
-void GroundGame::AnimateWalker(entt::registry &scene, const Sim::Snapshot &snapshot)
+void GroundGame::AnimateWalker(entt::registry &scene, const App::Shell &shell)
 {
 	if (!scene.valid(m_walkerModel))
 		return;
+	const Sim::Snapshot &snapshot = shell.Snapshot();
 	const auto *state = snapshot.Get<Physics::CharacterState>(m_walker);
 	const glm::vec3 locomotion = state != nullptr ? state->locomotion : glm::vec3{0.0f};
 	scene.get_or_emplace<Animation::LocomotionComponent>(m_walkerModel).velocity =
 	    glm::vec3{-locomotion.x, locomotion.y, -locomotion.z};
+
+	// Its feet on the ground physics found about it, from where the last step left it to where it is
+	// drawn, between that step and the one before.
+	auto &targets = scene.get_or_emplace<Animation::PoseTargetsComponent>(m_walkerModel);
+	const auto *ground = snapshot.Get<Physics::CharacterGround>(m_walker);
+	const Sim::Transform *stepped = snapshot.Find(m_walker);
+	const std::optional<Sim::Transform> drawn =
+	    Sim::Interpolate(shell.Previous(), snapshot, m_walker, shell.Alpha());
+	if (ground != nullptr && stepped != nullptr && drawn && state != nullptr &&
+	    state->ground == Physics::GroundState::OnGround)
+	{
+		const glm::dmat4 model = glm::rotate(
+		    glm::translate(Matrix(*drawn), kWalkerModelPlace), double{kWalkerModelTurn.y},
+		    glm::dvec3{0.0, 1.0, 0.0});
+		targets.ground = {
+		    ground->grid, glm::mat4{glm::inverse(model) * Matrix(*stepped)},
+		    static_cast<float>(drawn->position.y)};
+	}
+	else
+		targets.ground.reset();
 	const bool seated = StrollAt(snapshot.time).seated;
 	if (seated == m_seated)
 		return;

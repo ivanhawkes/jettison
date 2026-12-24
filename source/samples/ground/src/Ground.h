@@ -20,15 +20,16 @@ namespace Jettison::Sample
 {
 // The ground sample's world (docs/sample-game.md): one frame under a planet's gravity, a static slab
 // of ground in it, a rover on the slab, driven by the flight model with no vertical thrust, so it
-// stays on the ground and turns only about its up axis, and a walker, a character, behind it.
+// stays on the ground and turns only about its up axis, a walker, a character, behind it, and before
+// the walker steps up to a landing and a ramp down from it.
 
 // Half of each of the rover's sides, its shape's and its proxy's: 2 m wide, 0.8 m high and 3 m long.
 inline constexpr glm::vec3 kRoverHalfExtents{1.0f, 0.4f, 1.5f};
 
-// The walker's capsule, a metre tall as its model is (models/walker.glb, from its feet to the top of
-// its body): its radius, and half its cylinder's length; its centre stands half a metre up.
+// The walker's capsule, 1.7 m tall as its model is (models/person.glb): its radius, and half its
+// cylinder's length; its centre stands 85 cm up.
 inline constexpr float kWalkerRadius = 0.2f;
-inline constexpr float kWalkerHalfHeight = 0.3f;
+inline constexpr float kWalkerHalfHeight = 0.65f;
 
 // What the walker is set to do at a time on the simulation's clock: its velocity in its own axes
 // (forward along -Z), and whether it sits.
@@ -38,7 +39,8 @@ struct Stroll
 	bool seated{false};
 };
 
-// The walker's stroll: it stands for a second, walks at the walk's speed to the fourth, runs at the
+// The walker's stroll: it stands for a second, walks at the walk's speed, up the steps and on to the
+// ramp, to the fourth, runs at the
 // run's to the seventh, then stops, and sits from half a second after, for good; the speeds are its
 // model's clips' (scripts/make-test-models.py).
 Stroll StrollAt(double seconds);
@@ -51,7 +53,7 @@ std::uint64_t GroundFrame();
 void DefineGround(Physics::PhysicsWorld &physics);
 
 // The ground, the rover at rest on it, the player at its helm, and the walker standing behind it,
-// facing away; returns the rover.
+// facing away, to the steps; returns the rover.
 entt::entity MakeGround(Sim::SimWorld &world, Sim::Controller player);
 
 // The rover, the one entity the world has with Physics::Handling, or null for none.

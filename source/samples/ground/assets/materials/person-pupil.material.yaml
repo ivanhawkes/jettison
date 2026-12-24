@@ -1,0 +1,9 @@
+# The Blender-made person's pupils (models/person.glb names its material so), bound by name in the cook:
+# the default program in one colour.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.02, 0.02, 0.03, 1]
+  - name: metallicRoughness
+    value: [0, 0.3, 0, 0]

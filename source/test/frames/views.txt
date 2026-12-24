@@ -247,3 +247,8 @@ screens --scene $CONTENT/scene/screens.yaml --run orbit|0|0|4.6|bench --run disp
 # The pose targets' bench (scene/targets.yaml, J60) a second and a half in: both figures' necks, heads
 # and eyes turned to the red ball between them, and the seated one's right hand on the lever's knob.
 targets --scene $CONTENT/scene/targets.yaml --run tag|seated|body.seated --run look|seated|0.55|1.5|0.7 --run look|standing|-0.45|1.5|0.7 --run reach|seated|hand.right|-0.22|0.77|0.38 --after-frames 90
+# The ground sample's walker on its steps, from beside them (its steps sequence): each foot's sole on
+# the step under it, the knee over the higher bent, and the hips between them; and on the ramp down,
+# each sole tilted to it.
+ground-steps --ground --run sequence|steps --after-frames 100
+ground-ramp --ground --run sequence|steps --after-frames 235

@@ -71,8 +71,10 @@ class GroundGame final : public App::Game
 
 	// The walker's model given its locomotion, the snapshot's turned into the model's axes, which its
 	// control file's blend space plays by, and body.seated held while the stroll sits it, which its
-	// control file sits it by (scene's animations/walker.control.yaml). The frame system ground.walker.
-	void AnimateWalker(entt::registry &scene, const Sim::Snapshot &snapshot);
+	// control file sits it by (scene's animations/walker.control.yaml); and while it is on the ground,
+	// its feet given the ground physics found about it (Animation::PoseTargetsComponent). The frame
+	// system ground.walker.
+	void AnimateWalker(entt::registry &scene, const App::Shell &shell);
 
 	// The events about the rover: physics', which name it as their vehicle.
 	bool Hears(const Sim::SimEvent &event) const override;

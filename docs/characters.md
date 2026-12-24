@@ -20,7 +20,7 @@ It began from a Gemini transcript. Every claim in it was checked against this re
   - Cross-fades and layers masked by joint.
   - A character controller in the simulation that walking reads.
   - Skin, eye and hair-card materials.
-  - Two-bone IK and a look-at later.
+  - Two-bone IK and a look-at.
 - **What it costs the core:**
   - No new runtime dependency, and no authoring tool: shapes, rigs, clips and wrinkle data are made in Blender, lip sync in Unreal first, and replayed (decided 2026-12-01 and 2026-12-24).
   - One new compute pass, which [J42](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) was going to build anyway.
@@ -48,7 +48,7 @@ The user's answers in the planning interview, 2026-11-25:
 | Locomotion | In place: the simulation moves the character, and the blend space follows its velocity at a matched rate |
 | Combining animation | Components (players, cross-fades, layers by joint mask), chosen by the game's code; no state machine or graph |
 | Blend spaces | 1D and 2D, kept in step on sync markers |
-| Inverse kinematics | Two-bone IK later, as the track's last stage; the look-at comes with it |
+| Inverse kinematics | Two-bone IK, built as the track's last stage, with the look-at |
 | Where morphing and skinning run | One compute pass, built in this track, which J42 reuses |
 | Mesh nodes per model | Several (body, eyes, teeth, clothing), sharing one hierarchy and its clips |
 | Face shading | Skin, eyes and hair: pre-integrated skin, an eye material, alpha-tested hair cards; strands out |
@@ -123,7 +123,7 @@ Checked on 2026-11-25.
 | --- | --- | --- |
 | Morph targets read and cooked; sync markers and clip speeds made; a MetaHuman's clip files read | `geometry` and `jettison_cook` ([dense geometry](dense-geometry-and-ray-tracing.md#where-the-code-goes)) | |
 | A line's voice, and how far it has played | `audio` (`SoundSources`) | `animation` (`SpeechComponent`) |
-| Poses, blending, layers, masks, blend spaces, sync, shape weights, later IK and look-at | `animation` | `geometry` (the cooked reader), `serialise` (blend-space files) |
+| Poses, blending, layers, masks, blend spaces, sync, shape weights, IK and look-at | `animation` | `geometry` (the cooked reader), `serialise` (blend-space files) |
 | The players' components | `animation` and `scene`, as today | |
 | The deform pass, skin, eye and hair materials, alpha test | `render` | |
 | The character controller | `physics` | Jolt |
@@ -837,14 +837,22 @@ What Unreal does for each, and what ours lacks beside it, is in
 
 Its state is saved and replayed with the simulation's. The game decides what makes it move; the blend space reads its locomotion velocity and ground state. As built ([J56](kanban/03-done/characters/p2-ft-j56-the-character-controller.md)), the locomotion velocity is how it moved over the ground rather than what it was asked, so a character walking into a wall plays its idle too; the controller's design is in [physics](physics.md#characters).
 
-### Later: two-bone IK and look-at
+### Two-bone IK and look-at
 
-The track's last stage, built when a consumer asks:
+Built in J60; how it works and is used is in [feet, hands and gaze](animation.md#feet-hands-and-gaze) and [characters in physics](physics.md#characters). The design:
 
 - two-bone IK on chosen chains, for feet on steps and slopes and hands on controls. The capsule's one supporting contact cannot say where each foot lands, and presentation reads only the snapshot. So the controller sweeps a grid of cells down around the capsule each step, in the character's frame: each cell's footprint is a box swept down with `CastShape`, which finds the highest surface anywhere under the cell, however narrow, where a ray could fall between. Each cell's height and normal go into the snapshot. The grid's size (about a stride each way) and spacing come from the character's definition. Presentation places each animated foot, wherever the pose puts it, so strides stay free, at the highest of the cells its sole overlaps. A foot therefore never ends inside a surface, a strip narrower than a cell included. The error is one-sided: a foot may stand above the ground by at most the rise within one cell, which the spacing bounds. The grid is fixed in size, so it costs the same every step, replicates like the rest of the snapshot, and needs no command;
 - a look-at on chosen joints (eyes, head, neck), with angle limits and a blend weight.
 
-Both run after the layers, as presentation. ozz-animation's solvers are read as a reference.
+Both run after the layers, as presentation. Decided as it was built:
+
+- **The chains and the look are the control file's, the targets the game's.** A control file already says how one model is animated, so its limbs' names, limits and fades are there, and a component holds what changes each frame.
+- **Between the layers and the control rigs.** A MetaHuman's correctives then follow the limbs and the neck as they are turned, and her eyes turn by her rig's look controls, her lids with them. A game's own weight for a control still wins.
+- **The look over the pose, the eyes in its place.** The head's turn is added to what a clip has it do, so a nod in a line is kept, and the eyes make up the difference.
+- **The body moves with the lower foot.** Two legs of fixed length cannot reach two steps otherwise; the upper leg bends.
+- **A foot's height is eased in the world, not the model's space,** since the controller lifts the model a step at once.
+- **The grid is presentation's, though physics finds it:** shown in snapshots, neither saved nor hashed, so no pinned hash moved.
+- **ozz-animation's solvers were not needed:** the triangle of two bones is solved in closed form.
 
 ### Test content
 
@@ -856,7 +864,7 @@ Generated at build time, as the dense test meshes are, so nothing large is commi
 - an eye built as MetaHuman's is, an eyeball with a cornea, set back behind lids that have an inner wall, and its two blended overlays (`models/characters/eye.glb`, J58b), its iris and the overlays' alpha painted by `scripts/make-sample-textures.py` (`textures/characters/eye`);
 - hair-card strips.
 
-One fixture is made by Blender itself, headless, and committed, small as it is: a walker's hips and feet in place (`models/walker.glb`, `scripts/make-test-models.py`), a one-second Walk (J54) and a Run of two thirds of a second (J55) whose foot contacts and speeds are known, the walk's events and the run's its actions' custom property, and an Idle and a Sit with no stride (J55). The ground sample's content holds a copy, which the script writes too. Strafe clips are not made yet.
+One fixture is made by Blender itself, headless, and committed, small as it is: a walker's hips and feet in place (`models/walker.glb`, `scripts/make-test-models.py`), a one-second Walk (J54) and a Run of two thirds of a second (J55) whose foot contacts and speeds are known, the walk's events and the run's its actions' custom property, and an Idle and a Sit with no stride (J55). The same script makes a whole person of boxes, 1.7 m tall, with legs, arms, a neck, a head and eyes, playing the same clips (`models/person.glb`, J60); the ground sample's content holds a copy, which it writes too, as its walker. Strafe clips are not made yet.
 
 The art team's assets serve Manifest's acceptance scenes. A MetaHuman is never committed: J76's check draws one from outside the repository.
 
@@ -878,7 +886,7 @@ Effort is for one developer at this repository's bar: tests, documents, a green 
 | J58a | Skin | J37, J74's normal mapping | 1 week |
 | J58b | The eye material and its blended overlays | J58a | 1 to 2 weeks |
 | J59 | Hair cards and alpha-tested materials (J59a done) | J51 | 2 to 3 weeks |
-| J60 | Two-bone IK and look-at, later | J53, J56 | 2 weeks |
+| J60 | Two-bone IK and look-at (done) | J53, J56 | 2 weeks |
 | J76 | A MetaHuman through the pipeline | J52a | 1 week |
 | J77 | Authored levels of detail | J76 | 1 to 2 weeks |
 | J78 | Correctives driven by the pose | J53, J76 | 1 to 2 weeks |
@@ -1138,8 +1146,9 @@ Done on 2026-12-03 ([history](kanban/03-done/characters/p2-ft-j59a-alpha-tested-
 - **Delivers.** The dither to replace alpha to coverage, built with [J49](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49-temporal-foundation-glossy-reflections.md).
 - **Exit criterion.** The hair cards' reference views under temporal AA, their edges stable in motion.
 
-### J60. Two-bone IK and look-at, later
+### J60. Two-bone IK and look-at
 
+- **Progress.** Done 2026-12-24 ([the record](kanban/03-done/characters/p6-ft-j60-two-bone-ik-and-look-at.md)). Exit criterion met.
 - **Delivers.** The controller's ground grid, published in the snapshot; two-bone IK on named chains, fed by it; the look-at with limits and weight.
 - **Exit criterion.**
   - The animation suite proves the solver reaches reachable targets and stops at limits.
@@ -1345,7 +1354,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
   - `geometry` and `cook`: targets, markers, speeds and a MetaHuman's clips.
   - `audio`: a line's lip sync against its voice, through a control rig.
   - `animation`: poses, blends, layers, sync, blend spaces and IK.
-  - `physics`: the controller.
+  - `physics`: the controller and its ground grid.
   - `render`: the deform pass's plan (each draw's range, the palette's joints, the limits it keeps
     to), and its output: a test on a device (lavapipe, skipped where there is none;
     `DeviceFixture.h`) runs `deform.comp` through the production dispatch for four draws of two
@@ -1382,7 +1391,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 | --- | --- | --- |
 | Blender's "Apply Modifiers" drops shape keys | A face exports without them | The artists' notes say so; the cook warns when a model named as a face in its settings has no targets |
 | Simplification ignores shapes | A face's shapes coarsen at a distance | A mesh whose shapes move vertices keeps its finest automatic level (2026-12-10); authored levels carry their own shapes. Cost: a deforming mesh far away is drawn whole |
-| Feet slide in blends between speeds | Visible on floors | Speed-matched rate and markers; IK in J60 |
+| Feet slide in blends between speeds | Visible on floors | Speed-matched rate and markers; J60's IK stands a foot on its ground but does not hold its place |
 | Rhubarb is weaker outside English | Mouths looser in French, German, Japanese | Not the engine's since 2026-12-01: Unreal makes the clip first, and an artist corrects it |
 | Alpha-tested cards shimmer | Hair flickers in motion | Alpha to coverage now, dither and temporal AA from J49 |
 | A copy of the vertices per animated instance | Memory grows with characters | Part of the geometry budget's fixed share, with steps of its own in its [overflow order](dense-geometry-and-ray-tracing.md#memory): a coarser level deformed, then the farthest drawn at rest; crowds stay out |

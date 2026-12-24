@@ -1,0 +1,8 @@
+# A still camera beside the steps the walker crosses (scene/main.yaml), for the ground-steps and
+# ground-ramp reference views: the console's sequence steps.
+version: 1
+shots:
+  - duration: 20
+    rail: [[-0.6, 0.42, 16.4]]
+    lookAt: [3, 0.78, 16.4]
+    fov: [40]

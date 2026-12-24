@@ -310,7 +310,7 @@ The content tree is small, staged and then cooked, as a game's is, so its model'
 foot contacts and speeds the cook finds; the cooked tree is the one the executable mounts.
 `assets/mod.yaml` describes it as a package, and `assets/scene/main.yaml` is the scene the shell
 loads by default: a camera, a lamp and the ground's mesh. The rover and the walker are not in the
-file; the game builds them, the walker drawn from `assets/models/walker.glb` and played by
+file; the game builds them, the walker drawn from `assets/models/person.glb` and played by
 `assets/animations`.
 
 #### Its entry point

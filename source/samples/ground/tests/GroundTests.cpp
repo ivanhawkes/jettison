@@ -1,6 +1,8 @@
 #include "Ground.h"
 
 #include <doctest/doctest.h>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
 #include <array>
@@ -13,8 +15,10 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <jettison/animation/BlendSpace.h>
@@ -487,7 +491,7 @@ TEST_CASE("Ground: the walker stands, walks, runs and sits, from its speed and i
 		while (shell.snapshot.time < seconds)
 		{
 			Frame(game, shell);
-			game.AnimateWalker(scene, shell.snapshot);
+			game.AnimateWalker(scene, shell);
 			update.Update(scene, static_cast<float>(kStep));
 		}
 	};
@@ -517,6 +521,120 @@ TEST_CASE("Ground: the walker stands, walks, runs and sits, from its speed and i
 	// It went away from the rover, along the world's +Z, the stroll's 14 m.
 	const entt::entity walker = Sample::FindWalker(shell.world.Registry());
 	CHECK(shell.world.Registry().get<Sim::Transform>(walker).position.z > 25.0);
+}
+
+
+namespace
+{
+// The height of what the walker crosses at a place along its way, by its boxes (Ground.cpp).
+double SurfaceAt(double z)
+{
+	if (z >= 15.0 && z < 15.35)
+		return 0.12;
+	if (z >= 15.35 && z < 15.7)
+		return 0.24;
+	if (z >= 15.7 && z < 16.7)
+		return 0.36;
+	if (z >= 16.7 && z < 18.2)
+		return 0.36 * (18.2 - z) / 1.5;
+	return 0.0;
+}
+
+
+std::size_t NodeOf(const Animation::Rig &rig, std::string_view name)
+{
+	const auto found = std::ranges::find(rig.nodeNames, name);
+	REQUIRE(found != rig.nodeNames.end());
+	return static_cast<std::size_t>(found - rig.nodeNames.begin());
+}
+
+
+glm::dmat4 PlaceOf(std::span<const Animation::RigNode> nodes, std::size_t node)
+{
+	glm::dmat4 place{1.0};
+	for (int at = static_cast<int>(node); at >= 0; at = nodes[static_cast<std::size_t>(at)].parent)
+	{
+		const Animation::RigNode &own = nodes[static_cast<std::size_t>(at)];
+		place = glm::translate(glm::dmat4{1.0}, glm::dvec3{own.translation}) *
+		        glm::mat4_cast(glm::dquat{own.rotation}) *
+		        glm::scale(glm::dmat4{1.0}, glm::dvec3{own.scale}) * place;
+	}
+	return place;
+}
+} // namespace
+
+
+TEST_CASE("Ground: the walker's feet land on the steps, the landing and the ramp, and never in them")
+{
+	TestShell shell;
+	Sample::GroundGame game;
+	game.Register(shell);
+	game.SceneLoaded(shell);
+	const Scene::SceneUpdateSystem update{&shell.resources};
+	entt::registry &scene = shell.scene.Registry();
+	const entt::entity model = scene.view<const Animation::AnimationControlComponent>().front();
+	for (int load = 0; load < 3; ++load)
+	{
+		update.Update(scene, 0.0f);
+		shell.worker.WaitIdle();
+		shell.resources.Update();
+	}
+	const Animation::Rig &rig = *shell.resources.TryGet(scene.get<Scene::RigComponent>(model).rig);
+
+	// Each frame of the walk, from before the steps until it runs, by each foot's sole, 9 cm wide and
+	// 25 cm long: the most any of it is in what is under it, and, while the clip has the foot down, how
+	// far its nearest part is above that.
+	double deepest = 0.0;
+	double highest = 0.0;
+	double sum = 0.0;
+	int planted = 0;
+	int raised = 0;
+	while (shell.snapshot.time < 4.0)
+	{
+		Frame(game, shell);
+		game.AnimateWalker(scene, shell);
+		update.Update(scene, static_cast<float>(kStep));
+		if (shell.snapshot.time < 1.0)
+			continue;
+		const glm::dmat4 world = scene.get<Scene::WorldTransformComponent>(model).matrix;
+		const auto &posed = scene.get<Animation::SkeletonComponent>(model).pose.nodes;
+		const auto &clip =
+		    scene.get<Animation::AnimationControlComponent>(model).layers[0].layer.player.pose.nodes;
+		for (const std::string_view foot : {"foot.L", "foot.R"})
+		{
+			const std::size_t node = NodeOf(rig, foot);
+			const glm::dmat4 rest = PlaceOf(rig.nodes, node);
+			const glm::dmat4 fromRest = world * PlaceOf(posed, node) * glm::inverse(rest);
+			double nearest = 1.0;
+			double surface = 0.0;
+			for (const double side : {-0.045, 0.045})
+				for (int part = 0; part <= 25; ++part)
+				{
+					const glm::dvec3 sole = glm::dvec3{
+					    fromRest *
+					    glm::dvec4{rest[3].x + side, 0.0, rest[3].z - 0.075 + 0.01 * part, 1.0}};
+					const double gap = sole.y - SurfaceAt(sole.z);
+					deepest = std::min(deepest, gap);
+					nearest = std::min(nearest, gap);
+					surface = std::max(surface, SurfaceAt(sole.z));
+				}
+			if (PlaceOf(clip, node)[3].y > rest[3].y + 1.0e-3)
+				continue;
+			highest = std::max(highest, nearest);
+			sum += nearest;
+			++planted;
+			raised += surface > 0.01 ? 1 : 0;
+		}
+	}
+	MESSAGE(
+	    "deepest ", deepest, " m, highest planted ", highest, " m, mean ", sum / planted, " m over ",
+	    planted, " planted, ", raised, " of them raised");
+	CHECK(deepest > -2.0e-3);
+
+	// No more than the most the ground rises within a cell, a step's 12 cm.
+	CHECK(highest < 0.12 + 1.0e-3);
+	CHECK(sum / planted < 0.03);
+	CHECK(raised > 60);
 }
 
 

@@ -1,5 +1,5 @@
 # The walker's animation (src/GroundGame.cpp): seated while the game holds body.seated, and otherwise
-# its idle, walk and run blended by its speed.
+# its idle, walk and run blended by its speed; its feet stood on the ground the game gives them.
 version: 1
 layers:
   - name: body
@@ -11,3 +11,14 @@ rules:
   - layer: body
     blend: animations/walker.blendspace.yaml
     fade: 0.4
+limbs:
+  - name: foot.left
+    joints: [thigh.L, shin.L, foot.L]
+    flex: [2, 150]
+    swing: 110
+    sole: {width: 0.09, heel: 0.075, toe: 0.175}
+  - name: foot.right
+    joints: [thigh.R, shin.R, foot.R]
+    flex: [2, 150]
+    swing: 110
+    sole: {width: 0.09, heel: 0.075, toe: 0.175}
