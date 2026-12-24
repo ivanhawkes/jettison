@@ -38,6 +38,23 @@ def test_the_key_follows_the_working_tree(tmp_path):
     assert before.stdout != after.stdout
 
 
+def test_the_key_sees_an_edit_in_the_second_the_file_was_staged(tmp_path):
+    # Git tells it by the index being no newer than the file, which the scratch copy has to keep. The
+    # same length and time as the file staged, and a change time not looked at, as within one second.
+    root = repository(tmp_path)
+    git(root, "config", "core.trustctime", "false")
+    staged = (1_000_000_000, 1_000_000_000)
+    os.utime(root / "input.txt", staged)
+    git(root, "add", "input.txt")
+    os.utime(root / ".git" / "index", staged)
+    before = key(root)
+    (root / "input.txt").write_text("new\n")
+    os.utime(root / "input.txt", staged)
+    after = key(root)
+    assert before.returncode == 0 and after.returncode == 0
+    assert before.stdout != after.stdout
+
+
 def test_a_git_that_cannot_stage_gives_no_key(tmp_path):
     root = repository(tmp_path)
     (root / "input.txt").write_text("new\n")

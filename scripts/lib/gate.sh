@@ -12,11 +12,12 @@ gate_scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 gate_passed="build/gate-passed"
 
 # The working tree's contents as a Git tree, written through a scratch copy of the index, which the real
-# one never sees.
+# one never sees. The copy keeps the index's time, by which Git knows to read a file edited in the
+# second it was staged.
 gate_tree() {
 	local index tree
 	index="$(mktemp "${TMPDIR:-/tmp}/gate-index.XXXXXX")" || return 1
-	if tree="$(cp "$(git rev-parse --git-path index)" "$index" &&
+	if tree="$(cp -p "$(git rev-parse --git-path index)" "$index" &&
 		GIT_INDEX_FILE="$index" git add -A &&
 		GIT_INDEX_FILE="$index" git write-tree)"; then
 		rm -f "$index"
