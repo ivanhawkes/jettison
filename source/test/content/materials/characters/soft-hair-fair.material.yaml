@@ -1,0 +1,17 @@
+# soft-hair.material.yaml's strands, fair: what light comes through them shows how deep each lies.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.6, 0.36, 0.16, 1]
+  - name: metallicRoughness
+    value: [0, 0.45, 0, 0]
+  - name: hair
+    value: [1, 1, 1, 0]
+  - name: alphaTest
+    value: [0.33, 2, 0, 0]
+  - name: doubleSided
+    value: [1, 0, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/characters/hair-cards/soft-hair-color.png

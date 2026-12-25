@@ -49,7 +49,7 @@ each local light traced and for the sun past 1.5 m (from 1.35 m, where the map s
 | Receiver | Adds |
 | :--- | :--- |
 | Hair | One that only what is whole stops, which has no loop; and, where it passes, one of 3 cm through the cards |
-| Skin | Two through the cards. The sun's one lifted ray is not traced then |
+| Skin | None, since a strand stops its share of the first (below). The sun's one lifted ray is not traced then |
 
 The sun on hair and skin nearer than 1.35 m traces no ray at all.
 
@@ -127,6 +127,85 @@ is from looking into every card (the occlusion view on the 5070 Ti, root mean sq
 The last cost 5.51 ms against 5.15 close by the lamp and 2.98 against 2.82 close in the sun, where the finished pictures of the two are
 the same to the pixel; by the lamp only the occlusion view was compared.
 
+**A strand stops its share of a light's ray,** where each had stopped a whole ray or none, which left black and red specks along
+the hairline. Skin under strands needs its one ray where it took three, rays to hair and skin are twice as broad (1.6 mm),
+and a micromap answers only for what is wholly there or not: hers go from 11.8 MB to 3.4.
+
+**Strands thinner than a pixel are blended.** Soft coverage had been dithered over 4x MSAA's quarters and cut at a half under
+temporal anti-aliasing, so a loose strand was a row of dots, or dashes. What is all but whole keeps its depth, and the
+fringe is drawn again over what is behind it ([alpha-tested materials](../../../rendering.md#alpha-tested-materials)). By this, and with
+rays, close to her hair by a lamp cost 13.97 ms on the 5070 Ti, where it had cost 5.17 dithered.
+
+**Two qualities of hair,** at the user's wish ([rendering](../../../rendering.md#two-qualities-of-hair)): cinematic, that look, for a
+shot; and everyday, the default. The user accepted the look of both on 2026-12-25. A soft-coverage material a draw
+names itself, not its model's, stopped the renderer until the `soft-hair` view found it.
+
+## Everyday hair, step by step
+
+The whole frame in ms on the 5070 Ti at 1920 × 1080, the opaque pass in brackets, with nothing else running, 2026-12-25.
+"Dithered" is before the strands were blended; "blended" is the first look with them, whose cost was cinematic's limit.
+
+| Scene | Dithered | Everyday | Aim, over dithered | Cinematic | Blended |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| Her portrait, 0.85 m, in the sun | 2.24 (0.90) | 2.20 (1.18) | 0.3 | 2.86 (1.34) | 2.82 |
+| The portrait by a lamp | 2.35 (1.06) | 2.76 (1.79) | 0.6 | 4.37 (2.91) | 5.19 |
+| Her hair, 0.32 m off, in the sun | 2.81 (0.98) | 3.23 (1.93) | 0.8 | 4.61 (2.44) | 4.91 |
+| Her hair close, by a lamp | 5.17 (2.95) | 6.51 (5.01) | 1.5 | 9.86 (7.37) | 13.97 |
+| 5 m off, in the sun | 1.12 (0.48) | 1.20 (0.66) | 0.1 | 1.85 (1.15) | - |
+| 10 m off, in the sun | 0.63 (0.28) | 0.62 (0.32) | 0 | 0.69 (0.31) | 1.16 |
+| Three of her, in the sun | 3.00 (1.38) | 3.35 (2.09) | - | 6.49 (4.66) | 7.46 |
+| Three of her, by a lamp | 2.88 (1.40) | 3.23 (2.09) | - | 6.50 (4.80) | 7.48 |
+
+Each step was timed on what stood at the time, so rows compare within a table. A dash was not timed.
+
+| Rays for the strands | Close | Sun | Close, lamp | Lamp | Kept |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| One ray shared by a quad of pixels | 6.64 | 3.67 | 8.08 | 3.51 | No: it keeps helper pixels lighting |
+| A ray each | 4.42 | 2.81 | 9.22 | 4.15 | Yes |
+| The shared ray, and no early discard of empty quads | 9.91 | 4.18 | - | - | The discard, yes |
+| No ray | 3.89 | 2.69 | 5.38 | 2.57 | To compare |
+| The fringe drawn and all discarded | 2.97 | 2.42 | - | - | To compare |
+
+| Occlusion's pass alone | Close | Sun | Close, lamp | Kept |
+| :--- | :--- | :--- | :--- | :--- |
+| Dithered | 1.29 | 0.94 | 1.65 | |
+| Every ray meets the cards | 1.63 | 1.13 | 1.96 | Cinematic |
+| Every other ray passes by them | 0.78 | 0.63 | 0.96 | Everyday |
+| One ray in four meets them | 0.46 | - | 0.57 | No: hair is flat |
+| Two rays a pixel | 0.66 | 0.47 | 0.79 | No |
+
+| A strand's ray to a lamp, after both | Close | Sun | Close, lamp | Lamp | Kept |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| None | 3.11 | 2.20 | 4.53 | 2.10 | To compare |
+| What a micromap leaves undecided stops it | 3.51 | 2.26 | 5.10 | 2.26 | No: dark noise |
+| It passes the undecided | 3.47 | 2.27 | 5.46 | 2.49 | No: bright dots |
+| Followed to a tenth of the light | 3.77 | 2.35 | 7.19 | 3.12 | No |
+| Followed to 0.3 of it | 3.64 | 2.32 | 6.74 | 2.94 | Yes |
+| And a program of its own | 3.77 | 2.35 | 6.84 | 2.94 | No |
+| And no light from the sky | 3.46 | - | 6.87 | 2.97 | No |
+| And into six cards at most | 3.63 | - | 6.59 | 2.83 | No |
+| And into four | 3.64 | - | 6.48 | 2.75 | Yes |
+| And four taps of the close map | 3.31 | - | 6.60 | 2.78 | Yes |
+
+| Further off | 5 m | 10 m | Three | Three, lamp | Kept |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| All the above | 1.32 | 0.80 | 3.91 | 3.81 | |
+| Passing the undecided past 1.5 m | 1.28 | 0.86 | 3.68 | 3.60 | No |
+| Into four cards down to none, from a pixel of 0.5 to 1 mm | 1.20 | 0.73 | 3.36 | 3.23 | Yes |
+| No fringe past a pixel of 5 mm, faded from 3.5 | 1.20 | 0.62 | 3.35 | 3.23 | Yes |
+
+**Fair hair** showed what near-black hair hides: a strand taken for one fibre deep glowed beside the solid hair about it, which
+counts its own, as dots in the shade close up by a lamp. At one depth for all, of 3, 6 or 12 mm, the dots stayed or the hair was too
+dark. As deep as what its one ray met lies off, the dots are gone, and it costs nothing (6.51 ms either way). In pixels more than
+32 of 255 from cinematic, close by the lamp: 33,036 at one fibre, 23,932 at 3 mm, 13,552 now. Nearer still the light
+between locks is a little less smooth than cinematic's. Her own hair is then changed by 15 of 255 at the most under MSAA, and in the sun not at all.
+
+**Moving.** 200 frames from 6 to 10 m in the sun and from 1 to 2 m by a lamp, under MSAA and temporal anti-aliasing: her head's
+brightness leaves its trend by no more than it did dithered, and a frame differs from the last by less.
+
+**Mist.** Strands were drawn over an emitter's mist about them and stood out dark; a fringe is now sorted behind it
+(`FringeDistance`).
+
 **Exit criterion, met:** the hair cards' and the grille's shadows by rays have their cut-outs (`cutouts`,
 `hair-cards-sun-rays`), and the render suite's rays pass a hole and stop at its edge, from both faces.
 
@@ -135,6 +214,9 @@ the cascades': the shadow on the floor is now of strands rather than a blur, rea
 others' shadow are dark. `hair-cards-occlusion-rays` was a copy of the samples': it has no streaks on the floor, and
 the tuft's foot is lighter, as a strand hides only what it covers. `eye-sun-rays`, `eye-window` and
 `eye-window-rays`, skin a few centimetres off, have the lid's shadow on the eye soft-edged by the close map, as `eye` does.
+At the end 103 of the views were the same to the byte as the commit before all this; `lamps-all-rays` and `effects-sun-rays`, with nothing cut out,
+differ in one pixel and three by one step of 255. `cutouts` and `hair-cards-occlusion-rays` are now everyday's, with half of
+occlusion's rays past the cards and the grille; `soft-hair` and `soft-hair-cinematic` are new.
 
 **Left open:**
 
@@ -153,8 +235,11 @@ the tuft's foot is lighter, as a strand hides only what it covers. `eye-sun-rays
   The tables above have what it came to since.
 - A deforming cut-out through its refits is tested with micromaps only on a device that has them (run on the 5070 Ti), as the gate's
   lavapipe has none; and a draw partly cut out by a unit test, no scene having one.
-- By a lamp and close up, the skin's shadows under strands show grain, and hair's highlights are more broken up than in the
-  sun.
+- By a lamp and close up, hair's highlights are more broken up than in the sun.
+- The strands' fade by distance is fitted to her hair alone (`kFringeFades`, `kFringeEnds`): to be looked at with the next
+  character's. At 9 m under MSAA a few single dark pixels show at her hairline, fewer than dithered.
+- Mist behind hair, of an emitter that reaches about it, veils its loose strands as if it were before them.
+- Fair hair was tried as her own with its colour raised, and as the generated tuft's, not as an authored fair groom.
 - Hair's ray that only what is whole stops, before the one through the cards and not after, gives the same picture and is
   slower by lamps: not taken.
 - The close map is drawn for a figure somewhat past its end too, since nearness goes by doubled bounds: Betty 2 m off

@@ -21,3 +21,6 @@ The alpha-tested materials' dither, with
 
 Touches [J49](../../00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md)'s
 dither.
+
+Only what is cut out hard is left to it: hair by soft coverage is blended, with no dither, since
+[J59c](../../03-done/characters/p6-ft-j59c-alpha-tested-geometry-for-ray-queries.md).

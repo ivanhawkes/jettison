@@ -287,6 +287,11 @@ particles-sun-rays --scene $CONTENT/scene/particles.yaml --after-frames 60 --ray
 # sun and a lamp (scene/cutouts.yaml).
 hair-cards-sun-rays --scene $CONTENT/scene/hair-cards.yaml --ray-shadows
 cutouts --scene $CONTENT/scene/cutouts.yaml --ray-shadows --ray-reflections --ambient-occlusion --ray-occlusion
+# Hair by soft coverage (scene/soft-hair.yaml), its strands about a pixel across and thinner to their
+# tips, dark and fair, by the sun's close map and a lamp's rays: everyday hair, and at its best
+# (--cinematic-hair), whose fair strands in the shade of others are smoother.
+soft-hair --scene $CONTENT/scene/soft-hair.yaml --ray-shadows --ambient-occlusion --ray-occlusion
+soft-hair-cinematic --scene $CONTENT/scene/soft-hair.yaml --ray-shadows --ambient-occlusion --ray-occlusion --cinematic-hair
 # A moon's shadow, its edge across a deck: by the cascades, from its mesh, whose flat triangles dip a
 # few tenths of a metre inside its sphere there, and by rays, from the sphere.
 eclipse --scene $CONTENT/scene/eclipse.yaml

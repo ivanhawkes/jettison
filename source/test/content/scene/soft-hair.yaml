@@ -1,0 +1,63 @@
+# Hair by soft coverage (docs/rendering.md, "Rays through cut-outs"): the generated tuft twice, dark and fair,
+# close enough for strands a pixel and less across, which are blended. The sun comes from the front left, by
+# the close map, and a lamp that casts from the back right, by rays: strands in the shade of others against
+# solid hair, and thin ones against the pale wall.
+version: 3
+entities:
+  - id: sun
+    transform:
+      translation: [-8.0e10, 6.0e10, 7.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 2.6
+  - id: lamp
+    transform:
+      translation: [0.55, 0.5, -0.1]
+    light:
+      type: point
+      color: [1, 0.8, 0.6]
+      intensity: 1.6
+      range: 4
+      active: true
+      castsShadows: true
+  - id: wall
+    transform:
+      translation: [0, 0.3, -0.45]
+      scale: [1.2, 0.8, 0.02]
+    mesh:
+      shape: box
+      color: [0.6, 0.6, 0.62]
+  - id: floor
+    transform:
+      translation: [0, -0.02, 0]
+      scale: [1.2, 0.02, 0.6]
+    mesh:
+      shape: box
+      color: [0.6, 0.6, 0.62]
+  - id: dark
+    transform:
+      translation: [-0.1, -0.012, 0]
+    mesh:
+      model: models/characters/hair-cards.glb
+      material: materials/characters/soft-hair.material.yaml
+  - id: fair
+    transform:
+      translation: [0.1, -0.012, 0]
+      rotation: [0, 0.4, 0]
+    mesh:
+      model: models/characters/hair-cards.glb
+      material: materials/characters/soft-hair-fair.material.yaml
+  - id: stage
+    transform:
+      translation: [0, 0.16, 0]
+  - id: camera
+    camera:
+      fov: 30
+      near: 0.01
+      active: true
+      orbit:
+        target: stage
+        distance: 0.65
+        yaw: 0.2
+        pitch: 0.2
+        minDistance: 0.3

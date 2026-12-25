@@ -1206,11 +1206,12 @@ Done on 2026-12-03 ([history](kanban/03-done/characters/p2-ft-j59a-alpha-tested-
 #### J59c. Alpha-tested geometry for ray queries
 
 Done on 2026-12-25 ([history](kanban/03-done/characters/p6-ft-j59c-alpha-tested-geometry-for-ray-queries.md)):
-[rays through cut-outs](rendering.md#rays-through-cut-outs), and hair and the skin under it lit so.
+[rays through cut-outs](rendering.md#rays-through-cut-outs), hair and the skin under it lit so, strands thinner than a pixel
+blended, and [two qualities of hair](rendering.md#two-qualities-of-hair).
 
 #### J59d. The dither
 
-- **Delivers.** The dither to replace alpha to coverage, built with [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md).
+- **Delivers.** The dither to replace alpha to coverage, for what is cut out hard, as soft hair is blended since J59c, built with [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md).
 - **Exit criterion.** The hair cards' reference views under temporal AA, their edges stable in motion.
 
 ### J60. Two-bone IK and look-at
@@ -1462,7 +1463,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 | Simplification ignores shapes | A face's shapes coarsen at a distance | A mesh whose shapes move vertices keeps its finest automatic level (2026-12-10); authored levels carry their own shapes. Cost: a deforming mesh far away is drawn whole |
 | Feet slide in blends between speeds | Visible on floors | Speed-matched rate and markers; J60's IK stands a foot on its ground but does not hold its place |
 | Rhubarb is weaker outside English | Mouths looser in French, German, Japanese | Not the engine's since 2026-12-01: Unreal makes the clip first, and an artist corrects it |
-| Alpha-tested cards shimmer | Hair flickers in motion | Alpha to coverage now, dither and temporal AA from J49 |
+| Alpha-tested cards shimmer | Hair flickers in motion | Strands thinner than a pixel are blended (J59c); hard edges by alpha to coverage now, dither and temporal AA from J49 |
 | A copy of the vertices per animated instance | Memory grows with characters | Part of the geometry budget's fixed share, with steps of its own in its [overflow order](dense-geometry-and-ray-tracing.md#memory): a coarser level deformed, then the farthest drawn at rest; crowds stay out |
 | Quaternion signs in blends | A limb flips through a blend | Every rotation aligned to the first's hemisphere before summing |
 | A controller on a moving deck | Jitter as the frame turns | Moved in the frame's coordinates, as the simulation's bodies are; the rotating-deck test, in which a passenger stays within 17 µm of where it stood over 3.5 s (J56) |

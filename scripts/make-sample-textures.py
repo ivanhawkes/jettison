@@ -304,6 +304,27 @@ def grille(u, v):
     return (0.62, 0.64, 0.68, 1 - smooth(-0.5 / HAIR, 0.5 / HAIR, inside))
 png('grille-color.png', painted(HAIR, HAIR, grille))
 
+# Hair finer than a pixel (materials/characters/soft-hair.material.yaml), into
+# source/test/content/textures/characters/hair-cards, as above: the cards' strands again, six times as many and a
+# quarter as broad, white, for the material to colour, and none at the roots' edge and the tips', where the
+# image repeats.
+FINE = 256
+random.seed(17)
+fine = [(random.uniform(0.04, 0.96), random.uniform(0.003, 0.007), random.uniform(0.55, 0.96),
+         random.uniform(0, 2 * math.pi), random.uniform(0.01, 0.03)) for _ in range(84)]
+def fine_hair(u, v):
+    alpha = 0.0
+    if v < 0.04:
+        return (1, 1, 1, alpha)
+    for centre, width, length, phase, wave in fine:
+        if v > length:
+            continue
+        half = width * (1 - v / length)
+        distance = abs(u - centre - wave * math.sin(phase + 9 * v))
+        alpha = max(alpha, 1 - smooth(half - 0.5 / FINE, half + 0.5 / FINE, distance))
+    return (1, 1, 1, alpha)
+png('soft-hair-color.png', painted(FINE, FINE, fine_hair))
+
 # A roughness that rises evenly across the image (materials/debug/mirror-ramp.material.yaml), as glTF packs
 # it: no occlusion, the roughness in green, all metal. Into source/test/content/textures/debug/roughness-ramp.
 png('roughness-ramp-orm.png', [[(255, x, 255) for x in range(SIZE)] for _ in range(4)])

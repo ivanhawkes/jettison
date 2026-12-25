@@ -61,6 +61,10 @@ them, with the particle emitters in view, furthest first by the centres of their
 (`BuildBackToFront`, `render/DrawBatches.h`). Ties are broken by kind and index, so a scene sorts
 the same way every frame.
 
+The [fringe of hair](rendering.md#alpha-tested-materials) is among them, though the rest of it is opaque. It is sorted
+behind any emitter whose particles reach about it (`FringeDistance`): drawn over the mist it stands in, it was dark
+against the rest of the hair, which has the mist over it.
+
 Neighbours in that order with the same model, level of detail and material become one instanced
 draw, its instances still furthest first. That holds only for a level of one primitive. An instanced
 draw lays down each primitive for every instance before the next primitive, so a far instance's
@@ -389,6 +393,8 @@ same image (J46). `ssao.frag` is built a second time with `RAY_QUERY`, as `ssao_
   rays, and the blur adds them up (`TraceOccluder`). The share, `kCutOutShare`, is one for every material, fitted to the
   access the looked-into cards of Betty's hair let in. The strands' own contrast is a little softer by it. A
   cut-out hit within a tenth of the radius ends its ray, since nothing nearer would be more than a twentieth darker.
+  Every other ray passes by all that is cut out, and the rest are stopped the more by it (`kCutOutShareOfHalf`), unless
+  [hair is cinematic](rendering.md#two-qualities-of-hair): the time goes on the way through the cards.
 - **What it adds.** The [structures](rendering.md#ray-tracing) are built and held in every frame with ambient
   occlusion on, those with no sun and no light that casts too, which built none before. The pass takes longer
   than the samples' where surfaces fill the frame from close by
@@ -755,7 +761,7 @@ canopy in each outline style's shape), which the `canopy` frame holds.
 ## Limits and open work
 
 - Temporal anti-aliasing: a transparent draw or a particle moving over what is behind it may trail, held only
-  by the resolve's bounds; the hair cards' coverage is cut at a half, not dithered
+  by the resolve's bounds; the coverage of hair cards that is not soft is cut at a half, not dithered
   ([J59d](kanban/01-to-do/characters/p6-ft-j59d-the-alpha-dither-with-j49.md)); a sequence's cut between two shots under a kilometre apart is not known as one, and
   is left to the depths and the bounds; the ray check does not run under it.
   Small lettering is softer while the view moves, and a thing that moves past a still mirror is not followed in it
@@ -763,7 +769,8 @@ canopy in each outline style's shape), which the `canopy` frame holds.
 - No tinted transparent shadows: [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md).
   Particles are sorted within an emitter, not across emitters, which are sorted by their bounds'
   centres among the transparent draws: [particles](#particles). Blended draws are sorted by their centres, not their surfaces, so two that
-  interleave can be drawn in the wrong order where they cross: [blended surfaces](#transparency).
+  interleave can be drawn in the wrong order where they cross: [blended surfaces](#transparency). Mist behind hair, of an
+  emitter that reaches about it, veils its loose strands as if it were before them.
 - Refraction reads the opaque surfaces alone, not the transparent draws behind; the way through a
   volume is not bent again on its way out, and its thickness is the material's in metres, which a
   transform that scales the model does not scale; a local light lets through from where the surface

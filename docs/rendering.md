@@ -656,7 +656,10 @@ smooths, not a smear, and an alpha flat across the pixel covered whole where it 
 and not at all where it does not, as glTF's test is inclusive (an opaque card's alpha of 1 at a
 cutoff of 1 is opaque, not the sharpened edge's middle); until [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md) replaces MSAA with temporal AA, which takes a dither
 in its place. Where `alphaTest`'s y is above 0, for hair, whose strands are thinner than a pixel, the
-coverage is the alpha times it, dithered across a step of 4x MSAA's (`SoftCoverageOf`). The depth prepass draws it by a program of its own, `depth_prepass_masked`, which
+coverage is the alpha times it (`SoftCoverageOf`). Where that is all but whole (`kWholeCovered`) the strand is laid with
+the opaque surfaces, with depth; the rest of it, its fringe, is blended over what is behind it among the
+[transparent draws](rendering-effects.md#transparency) (`MaterialBinding::fringePipeline`), so a strand thinner than a
+pixel is a faint line, unbroken, and not a row of dots (J59c). The depth prepass draws it by a program of its own, `depth_prepass_masked`, which
 computes its coverage, `precise`, which the opaque pass is then cut out by, and the
 cascades by `shadow_depth_masked`, which draws where the coverage is at least a half, or a fifth where it
 is soft, since strands thinner than a texel still stop their share of the light; both compute
@@ -1009,7 +1012,7 @@ the scattered light what comes through the casters forward, a fibre's colour for
 (`HairScatteringShadowed`, after Zinke et al.'s global transmittance): within the
 [close map](#close-map) the fibres are counted from the depth between the point and the nearest of its
 casters, read unfiltered (frame set binding 20, `SunDepthPastCasters`; [by rays](#rays-through-cut-outs),
-`HairDepth`), one a millimetre as in loose hair
+`ReachByRays`), one a millimetre as in loose hair
 (`kHairFibreSpacing`), so hair a few strands deep glows its hue and hair behind a head stays dark;
 past it, one fibre is assumed. With the light straight behind, R narrows to a line, whose peak stops
 rising at a width of 0.01 (`kHairPeakWidth`) and keeps 0.3 of its strength (`kHairReflectionBehind`), and
@@ -2173,7 +2176,8 @@ occlusion takes [a share of it](rendering-effects.md#ambient-occlusion-by-rays) 
   out is two instances, that part's structure and the rest's, told apart by their masks and by their
   records' offsets, which say too where each one's geometries start among the draw's.
 - **Whether it is there** (`CutOutStops`) is the raster's rule, of the base colour's alpha with the vertices' and the
-  parameter's, for one sample: a cascade's texel's, half covered, or a fifth with soft coverage, without its dither.
+  parameter's, for one sample: a cascade's texel's, half covered. With soft coverage a light's ray goes on through it,
+  less the share it stops (`StoppedShare`), till too little is left to follow; any other ray is stopped by a fifth.
   The hit's own vertices give the coordinates, deformed ones too, and either face counts.
 - **The level read**, by the density of the geometry's coordinates over its surface as a whole
   (`RayGeometry::density`), has texels as broad as the ray: as a pixel is where it starts, and broader with the way it goes
@@ -2183,16 +2187,15 @@ occlusion takes [a share of it](rendering-effects.md#ambient-occlusion-by-rays) 
   dozens deep, and what has come through so many is taken as dark.
 - **Hair and skin by rays** are as follows for a local light, which has no map, and for the sun past the
   [close map](#close-map-with-rays)'s end.
-- **Hair in the shadow of hair** counts its fibres (`HairDepth`) by two more rays, only where its first was stopped by
+- **Hair in the shadow of hair** counts its fibres (`ReachByRays`) by two more rays, only where its first was stopped by
   something cut out: one that only what is whole stops, since behind a head it is dark, and one back from 3 cm
-  towards the light, which meets the outermost strand. Its rays are at least 0.8 mm broad (`kHairShadowBreadth`),
-  the [close map](#close-map)'s texel, or they pass between strands and light it a sixth brighter than the map does.
-- **Skin in the shadow of strands** (`LitBetweenStrands`) has what light comes in about the point within its scattering
-  radius, by two rays in the sun's second's place, each colour weighing them by its own radius. A
-  solid caster's edge keeps the sun's one ray lifted over it: over strands that lie on the skin it is lit, and drew
-  each one's shadow in orange. The rays are turned over a 4 × 4 of pixels, which close up shows as grain.
-- **Hard edges.** A pixel's ray is stopped or not, where the close map's filter blurs a strand's shadow into its
-  neighbours', so hair's highlights are more broken up than by the map.
+  towards the light, which meets the outermost strand. A blended strand of everyday hair does with its first
+  ([below](#two-qualities-of-hair)). Rays to hair and skin are at least 1.6 mm broad (`kHairShadowBreadth`),
+  twice the [close map](#close-map)'s texel, or they pass between strands and light hair a sixth brighter than the map
+  does, and a strand's shadow on skin is a row of steps.
+- **Skin in the shadow of strands** has the share of its one ray that they let through. A solid caster's edge keeps
+  the sun's second ray lifted over it: over strands that lie on the skin it is lit, and drew each one's shadow in
+  orange.
 
 ##### Opacity micromaps
 
@@ -2206,14 +2209,14 @@ differs a little in hair, since its [share](rendering-effects.md#ambient-occlusi
   out: `mesh`'s `alphaTest` by a base colour texture, neither animated. It is a source of its own in the cook's record, made of
   the cooked GLB, material and texture, and made again when one of them changes. A model with no such material has no file.
 - **There, or not,** is said only where every place in the micro-triangle agrees, at every level a ray can read there: from the
-  finest to the one whose texels are 0.8 mm, hair's least breadth, and 4 steps of 255 off the cutoff, for what the
+  finest to the one whose texels are 1.6 mm, hair's least breadth, and 4 steps of 255 off what stops a ray whole or not at all, for what the
   device's compression and filter may differ by. A micro-triangle is about a texel of that coarsest level, 4096 at most
   to a triangle; one broader than 64 of the finest's texels is left undecided. A primitive whose vertex colours thin it is not baked.
 - **What a bake is good for.** The model's own cook, read from its GLB's mount (`ReadModelOpacity`), and a material that cuts
   out by the same values and a texture of that mount (`MaterialBinding::cutOut`). Any other, a mod's texture, a draw's own
   material, or a texture edited while the program runs, is looked into. A malformed file is warned of and not used.
 - **On the device** (`Micromap.h`) each is built once, with the first structure that has it, and lives as long as one does:
-  a deformed draw's refits are given the same. Betty's hair, 43,220 triangles, takes 11.8 MB. They count with the models'
+  a deformed draw's refits are given the same. Betty's hair, 43,220 triangles, takes 3.4 MB. They count with the models'
   structures in the budget, and are the first to give way in it, all together. Each build and each giving way is logged.
 - **The path** is on where the device has it, off by `--no-opacity-micromaps` or `render.opacityMicromaps`. Lavapipe has none, so
   the reference views and the gate draw without, and the test of their refits runs only on a device with them.
@@ -2227,19 +2230,25 @@ one number in the frame that the same programs read, so nothing is loaded, made 
 | | Everyday | Cinematic |
 | --- | --- | --- |
 | A blended strand's rays towards a light | One, which looks into four cut-out triangles at most, fewer from further off and none past a pixel of 1 mm, and is stopped by the next (`kStrandLooks`) | One of its own, and two more that count its fibres |
+| How deep a strand lies in hair | As far as what its one ray met lies off, seldom the outermost strand | By the two more, to the outermost |
 | A strand is drawn from | A twentieth of its pixel (`kFaintCovered`) | A hundredth (`kLeastFringe`) |
 | A light's ray ends with | A tenth of the light left (`kLeastThrough`), a strand's with three (`kLeastThroughToStrand`) | A fiftieth (`kLeastThroughAtBest`) |
 | The close map on a strand | Four taps | Nine |
 | Occlusion's rays | One in two passes by all that is cut out, the other is stopped the more by it (`kCutOutShareOfHalf`) | None does |
 
 In both the blended strands give way to a harder edge as a pixel grows from 3.5 to 5 mm broad on them, and past that are
-not drawn (`kFringeFades`, `kFringeEnds`).
+not drawn (`kFringeFades`, `kFringeEnds`): 6.5 to 9.5 m off at 1080 lines and a field of view of 32 degrees. The two
+are fitted to Betty's hair; coarser hair may want them further.
+
+Everyday hair by a lamp is a little less smooth than cinematic in the shade between locks, which shows in fair hair;
+dark hair in the two can hardly be told apart.
 
 A game turns it on by `Shell::SetCinematicHair`, a sequence's shot by [`cinematicHair`](animation.md#sequences), a player by
 the setting `render.cinematicHair`, and a run by `--cinematic-hair` or the console's `cinematic_hair`.
 
 The `cutouts` reference view has a grille and the hair cards before a mirror, under the sun and a lamp;
-`hair-cards-sun-rays` and `hair-cards-occlusion-rays` the generated tuft.
+`hair-cards-sun-rays` and `hair-cards-occlusion-rays` the generated tuft; `soft-hair` and `soft-hair-cinematic` a dark
+tuft and a fair one of soft coverage, in the two qualities.
 
 ### Cameras
 

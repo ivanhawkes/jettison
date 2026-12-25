@@ -252,7 +252,8 @@ it does not glow when backlit, and every strand is the same colour. In order:
    through her head, black in Unreal's frame too): a table of average scattering (made once, as
    the skin's is), the wrapped diffuse, and the environment through the BxDF instead of a GGX
    reflection.
-4. **Coverage**: the dither under temporal AA (J59d, with J49) in place of alpha to coverage, and
+4. **Coverage**: strands thinner than a pixel blended (built 2026-12-25, J59c,
+   [alpha-tested materials](rendering.md#alpha-tested-materials)), where Unreal dithers them under temporal AA, and
    `MI_Hair`'s opacity curves (built 2026-12-06: the import bakes the curve into the colour map's
    alpha and cuts at `M_hair_v4`'s 0.33); soft edges are much of what makes cards read as hair.
 5. **Self-shadow**: built (2026-12-06) as the sun's close map

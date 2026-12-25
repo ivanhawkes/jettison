@@ -70,7 +70,7 @@ outside a step, and `Show` to draw and pick in a world of the game's own in its 
 a networked client's prediction of its server's, until it gives the session's back; the game steps
 it, `App::ShownSteps` giving the simulation seconds a frame's real seconds make and the step, which
 the shell's stepper runs in place of its wall clock and `SimWorld::Step`), the scene, the
-newest two snapshots with `Alpha` (the fraction between them shown this frame), the active camera, a screen fade and whether the scene's models are in, the assets and
+newest two snapshots with `Alpha` (the fraction between them shown this frame), the active camera, a screen fade, [hair at its best](rendering.md#two-qualities-of-hair) for a close-up and whether the scene's models are in, the assets and
 resources, input and the game's input context, the local player's
 [controller](glossary.md#controller) (`App::kLocalPlayer`, which a world's initial state seats where
 the player plays) and cinematics. A game is given the console and the game UI at their hooks
