@@ -74,12 +74,13 @@ TEST_CASE("Material: a flat alpha at its cutoff is covered whole, and an edge sh
 	CHECK(Glsl::MaskedCoverageOf(0.6f, 0.2f, 0.5f) == 1.0f);
 	CHECK(Glsl::MaskedCoverageOf(1.0f, 0.2f, 1.01f) == 0.0f);
 
-	// Soft coverage is the alpha times its gain, within half a step of 4x MSAA's either way by the
-	// pixel; none where there is none, and whole past a step over one.
-	CHECK(Glsl::SoftCoverageOf(0.0f, 2.0f, glm::vec2{7.5f, 3.5f}) == 0.0f);
-	CHECK(Glsl::SoftCoverageOf(0.6f, 2.0f, glm::vec2{7.5f, 3.5f}) == 1.0f);
-	for (int x = 0; x < 16; ++x)
-		CHECK(
-		    Glsl::SoftCoverageOf(0.2f, 2.0f, glm::vec2{static_cast<float>(x) + 0.5f, 3.5f}) ==
-		    doctest::Approx(0.4).epsilon(0.0).scale(1.0).epsilon(0.126));
+	// Soft coverage is the alpha times its gain, whatever the pixel; the prepass lays what is all but
+	// whole, and the fringe is blended.
+	CHECK(Glsl::SoftCoverageOf(0.0f, 2.0f) == 0.0f);
+	CHECK(Glsl::SoftCoverageOf(0.2f, 2.0f) == doctest::Approx(0.4));
+	CHECK(Glsl::SoftCoverageOf(0.6f, 2.0f) == 1.0f);
+	constexpr glm::vec2 kSoft{0.33f, 2.0f};
+	CHECK(Glsl::LaidCoverage(1.0f, kSoft) == 1.0f);
+	CHECK(Glsl::LaidCoverage(0.9f, kSoft) == 0.0f);
+	CHECK(Glsl::LaidCoverage(0.4f, {0.5f, 0.0f}) == 0.4f);
 }

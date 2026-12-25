@@ -51,9 +51,6 @@ layout(location = 4) flat in float fragFrames;
 layout(location = 2) out vec4 outMotion;
 
 // The least coverage of its pixel an alpha-tested surface is drawn at.
-//
-// shortcut: hair's soft coverage is cut here too, so strands thinner than a pixel break up; upgrade with a
-// dither the history resolves (J59d).
 const float kLeastCoverage = 0.5;
 #endif
 
@@ -69,9 +66,11 @@ void main()
 		normal = -normal;
 	float coverage = 1.0;
 #ifdef ALPHA_TEST
-	coverage = MaterialMaskedCoverage(
-	    MaterialTexture(kAlphaTestBaseColorTexture, MaterialTexCoord(kAlphaTestBaseColorTexture)),
-	    fragColor);
+	coverage = LaidCoverage(
+	    MaterialMaskedCoverage(
+	        MaterialTexture(kAlphaTestBaseColorTexture, MaterialTexCoord(kAlphaTestBaseColorTexture)),
+	        fragColor),
+	    MaterialParameter(kAlphaTestCutoff).xy);
 #endif
 	outNormal = vec4(normal * 0.5 + 0.5, coverage);
 #ifdef MOTION

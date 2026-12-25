@@ -2805,13 +2805,16 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		Passes passes;
 		if (const MaterialBinding *material = m_drawMaterials[drawIndex]; material != nullptr)
 		{
-			(material->transparent ? passes.transparent : passes.opaque) = lod.primitiveCount;
+			passes.opaque = material->DrawnIn(false) ? lod.primitiveCount : 0;
+			passes.transparent = material->DrawnIn(true) ? lod.primitiveCount : 0;
 			return passes;
 		}
 		for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
 		{
 			const std::uint32_t primitive = model.MaterialPrimitive(lod.firstPrimitive + index);
-			++(m_pMaterials->Ensure(model, primitive).transparent ? passes.transparent : passes.opaque);
+			const MaterialBinding &material = m_pMaterials->Ensure(model, primitive);
+			passes.opaque += material.DrawnIn(false) ? 1 : 0;
+			passes.transparent += material.DrawnIn(true) ? 1 : 0;
 		}
 		return passes;
 	};
@@ -3007,6 +3010,16 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 				     glm::length(draw.bounds.centre),
 				     false,
 				     !deformed && passes.transparent == 1});
+
+			// The level it is changing from has its fringe too.
+			if (passes.transparent != 0 && m_drawFromLods[drawIndex] != kNoLevel)
+				m_sortedScratch.push_back(
+				    {{draw.model, m_drawFromLods[drawIndex], material, 0, BatchPrimitives::Transparent,
+				      false, draw.mirrored},
+				     static_cast<std::uint32_t>(drawIndex) | kOutgoingLevel,
+				     glm::length(draw.bounds.centre),
+				     false,
+				     false});
 			if (passes.opaque == 0)
 				continue;
 
@@ -4366,9 +4379,12 @@ bool Renderer::Records(const BatchKey &key, std::uint32_t primitiveIndex) const
 {
 	if (key.primitives == BatchPrimitives::All)
 		return true;
-	const bool transparent =
-	    m_pMaterials->Ensure(*key.model, key.model->MaterialPrimitive(primitiveIndex)).transparent;
-	return transparent == (key.primitives == BatchPrimitives::Transparent);
+	const bool transparent = key.primitives == BatchPrimitives::Transparent;
+
+	// A draw's own material may be in both passes, by its fringe.
+	if (key.material != nullptr)
+		return static_cast<const MaterialBinding *>(key.material)->DrawnIn(transparent);
+	return m_pMaterials->Ensure(*key.model, key.model->MaterialPrimitive(primitiveIndex)).DrawnIn(transparent);
 }
 
 
@@ -5035,10 +5051,12 @@ void Renderer::RecordMeshBatch(
 		    pNamed != nullptr ? *pNamed
 		                      : m_pMaterials->Ensure(model, model.MaterialPrimitive(primitiveIndex));
 		if (batch.key.primitives != BatchPrimitives::All &&
-		    material.transparent != (batch.key.primitives == BatchPrimitives::Transparent))
+		    !material.DrawnIn(batch.key.primitives == BatchPrimitives::Transparent))
 			continue;
+		const bool fringe = !opaque && !material.transparent;
 		const VkPipeline pipeline =
-		    m_frameRayShadows
+		    fringe ? (m_frameRayShadows ? material.rayFringePipeline : material.fringePipeline)
+		    : m_frameRayShadows
 		        ? (batch.key.meshlets ? material.rayMeshletPipeline : material.rayPipeline)
 		        : (batch.key.meshlets ? material.meshletPipeline : material.pipeline);
 		if (pipeline != boundPipeline)

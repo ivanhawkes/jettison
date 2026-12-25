@@ -395,6 +395,18 @@ EyeSurface ReadEye(vec2 coord)
 }
 #endif
 
+// Whether this draws the fringe of soft coverage (alpha_test.glsl), blended over what is behind once the
+// prepass has laid the rest. No constant: glslc (v2026.1) puts one made of these after what is made of it.
+bool DrawsFringe()
+{
+#ifdef TRIPLANAR
+	return false;
+#else
+	return kDepthLaid && (kVariants & kVariantAlphaBlend) != 0u && (kVariants & kVariantAlphaTest) != 0u;
+#endif
+}
+
+
 void main()
 {
 	vec4 emissive = MaterialParameter(kEmissive) * fragEmissiveScale;
@@ -498,6 +510,8 @@ void main()
 		                               MaterialTexCoord(kAlphaTestBaseColorTexture))
 		                         : baseTexel;
 		albedo.a = MaterialMaskedCoverage(coverageTexel, fragColor);
+		if (DrawsFringe() && albedo.a >= kWholeCovered)
+			albedo.a = 0.0;
 	}
 #endif
 #ifdef RAY_QUERY
@@ -509,7 +523,7 @@ void main()
 	// blended surface is drawn over the opaque one the passes saw, so it takes none of theirs.
 	float access = SurfaceAmbientAccess();
 #ifndef TRIPLANAR
-	if ((kVariants & (kLobeTransmission | kVariantAlphaBlend)) != 0u)
+	if ((kVariants & (kLobeTransmission | kVariantAlphaBlend)) != 0u && !DrawsFringe())
 		access = 1.0;
 #endif
 	// A blended surface that reflects nothing, a black dielectric with no specular and no other lobe, as
@@ -519,6 +533,8 @@ void main()
 	darkensOnly = (kVariants & kVariantAlphaBlend) != 0u && albedo.rgb == vec3(0.0) &&
 	              surface.metallic == 0.0 && lobes.dielectricF90 == 0.0 &&
 	              (lobes.mask & ~kLobeSpecular) == 0u;
+	if (DrawsFringe() && albedo.a <= 0.0)
+		darkensOnly = true;
 #endif
 	// Whether it darkens only varies by pixel, and the lighting takes no derivatives (lighting.glsl's
 	// lookups are explicit), so a pixel may skip it on its own; the debug view's choice is the frame's.
@@ -528,7 +544,7 @@ void main()
 		    surface, lobes, normal, fragRenderPosition, vec3(1.0), access * surfaceTexel.r);
 	vec3 colour = lit + emissiveTexel * emissive.rgb * emissive.a;
 	// Once the colour is made, so every derivative it took was taken with the whole quad.
-	if (!kDepthLaid && FadedOut(fragFade))
+	if ((!kDepthLaid || DrawsFringe()) && FadedOut(fragFade))
 		discard;
 #ifndef TRIPLANAR
 	// The wrinkles' debug view shows their weights in place of the light, through the outputs a blended

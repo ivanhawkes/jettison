@@ -568,6 +568,23 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		binding.prepassPipeline = m_pipelines.Get(
 		    {m_temporal ? kPrepassMaskedMotionProgram : kPrepassMaskedProgram, prepass, m_sceneLayout});
 		binding.shadowPipeline = m_pipelines.Get({kShadowMaskedProgram, m_shadowState, m_sceneLayout});
+
+		// Soft coverage's fringe is the material blended (mesh.frag's kFringe).
+		const auto blended = std::ranges::find(
+		    definition.variants, Geometry::ProgramBlend::Transparent, &Geometry::ProgramVariant::blend);
+		if (material.parameters.at(Glsl::kAlphaTestCutoff).y > 0.0f &&
+		    blended != definition.variants.end())
+		{
+			const std::uint32_t fringe =
+			    variants | 1u << std::distance(definition.variants.begin(), blended);
+			RenderState over = m_transparentState;
+			over.cullMode = state.cullMode;
+			binding.fringePipeline = m_pipelines.Get({name, over, m_sceneLayout, fringe, true});
+			binding.rayFringePipeline =
+			    program.rayVariant
+			        ? m_pipelines.Get({rayName, over, m_rayLayout, fringe, true, mirrors})
+			        : binding.fringePipeline;
+		}
 		return binding;
 	}
 	if (binding.doubleSided)

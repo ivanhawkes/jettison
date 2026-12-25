@@ -139,6 +139,19 @@ struct MaterialBinding
 	PipelineRef rayPipeline;
 	PipelineRef rayMeshletPipeline;
 
+	// The fringe of an alpha-tested one with soft coverage (alpha_test.glsl), which the transparent
+	// pass blends over what is behind it besides the rest, and the same of the ray variant; empty for
+	// others.
+	PipelineRef fringePipeline;
+	PipelineRef rayFringePipeline;
+
+	// Whether the opaque pass and the cascades, or the transparent pass, draw something of it.
+	bool DrawnIn(bool transparentPass) const
+	{
+		return transparentPass ? transparent || VkPipeline{fringePipeline} != VK_NULL_HANDLE
+		                       : !transparent;
+	}
+
 	// It reads the copy of the opaque surfaces a frame with one takes before the transparent draws
 	// (Geometry::ReadsOpaqueCopy): transparent, drawn refractive or, where a variant blends it,
 	// blended.

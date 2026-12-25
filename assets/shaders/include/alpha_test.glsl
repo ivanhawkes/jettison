@@ -43,16 +43,23 @@ float MaskedCoverageOf(float alpha, float alphaWidth, float cutoff)
 	return clamp(edge, 0.0f, 1.0f);
 }
 
-// The step between the shares 4x MSAA can cover, which soft coverage is dithered over.
-const float kCoverageStep = 0.25f;
+// Soft coverage: the alpha times a gain. Where it reaches kWholeCovered the surface is there, with depth;
+// the fringe, where there is less of it, is blended over what is behind, so a strand thinner than a pixel is
+// a faint line and not a pattern of dots.
+const float kWholeCovered = 0.95f;
 
-// Soft coverage: the alpha times a gain, dithered across a step by interleaved gradient noise (Jimenez, 2014)
-// at the pixel, so strands thinner than a pixel thin out rather than vanish. None where there is none.
-float SoftCoverageOf(float alpha, float gain, vec2 pixel)
+float SoftCoverageOf(float alpha, float gain)
 {
-	precise float noise = fract(52.9829189f * fract(0.06711056f * pixel.x + 0.00583715f * pixel.y));
-	precise float coverage = alpha * gain + (noise - 0.5f) * kCoverageStep;
-	return alpha > 0.0f ? clamp(coverage, 0.0f, 1.0f) : 0.0f;
+	precise float coverage = alpha * gain;
+	return clamp(coverage, 0.0f, 1.0f);
+}
+
+// The share of a pixel's samples the depth prepass covers.
+float LaidCoverage(float coverage, vec2 test)
+{
+	if (test.y <= 0.0f)
+		return coverage;
+	return coverage >= kWholeCovered ? 1.0f : 0.0f;
 }
 
 // The least coverage that counts where there is one sample, a cascade's texel or a ray: half of it, or, with
@@ -81,7 +88,7 @@ float MaskedCoverage(vec4 texel, vec4 baseColor, vec4 vertexColor, vec2 test)
 {
 	precise float alpha = texel.a * baseColor.a * vertexColor.a;
 	if (test.y > 0.0f)
-		return SoftCoverageOf(alpha, test.y, gl_FragCoord.xy);
+		return SoftCoverageOf(alpha, test.y);
 	precise float alphaWidth = fwidth(alpha);
 	return MaskedCoverageOf(alpha, alphaWidth, test.x);
 }
