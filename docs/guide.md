@@ -433,7 +433,7 @@ Physics::FlightControls ahead;
 ahead.linear.z = -1.0f;
 fixture.Drive(ahead, 300);  // five seconds of steps at 60 a second
 CHECK(fixture.Rover().position.z < -30.0);
-CHECK(fixture.Rover().position.y == doctest::Approx(0.4).epsilon(0.02));
+CHECK(fixture.Rover().position.y == doctest::Approx(Sample::kRoverStands).epsilon(0.02));
 ```
 
 ### Build and run it

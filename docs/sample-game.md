@@ -26,11 +26,10 @@ with its content mounted as `base` over the engine's assets. It links the shell 
 
 What it plays:
 
-- A rover, a box of 800 kg, stands on a static slab in a [frame](glossary.md#frame-coordinates) of
+- A rover of 800 kg stands on four wheels on a static slab in a [frame](glossary.md#frame-coordinates) of
   its own. The frame's gravity is the game's, a `Physics::FrameModel` (`src/Ground.cpp`).
 - The player is at its [helm](glossary.md#helm). W and S drive it and A and D turn it, through the
-  game's input context (`Sample::RoverInput`). The flight model drives it, with no vertical or
-  sideways thrust.
+  game's input context (`Sample::RoverInput`), and [its wheels](#the-rovers-wheels) answer.
 - Its engine is a [driven sound](audio.md#driven-sounds), an idle that gives way to the drive as it
   gathers speed (`defs/driven-sounds/rover.yaml`, its loops made by `scripts/make-sample-sounds.py`): the engine's
   independent consumer of one.
@@ -77,6 +76,34 @@ finds. The ground there is drawn as its physics shape has it:
       color: [0.35, 0.45, 0.3]
 ```
 
+### The rover's wheels
+
+The rover's wheels are the sample's own (`src/Rover.cpp`), a system, `ground.rover`, between `flight` and
+`physics`. Each step casts a ray down from the hull at each wheel (`PhysicsWorld::CastRay`), and changes the
+rover's `Velocity` by what the wheels that meet ground do:
+
+- **They carry it** on a spring and a damper each, pushing along the ground's normal and never pulling.
+- **They drive and brake it**, all four, shared by the load on each. Let go, it stops, and it holds still on a
+  slope.
+- **They hold it from sliding sideways**, the front pair steering. A turn at speed is held to 5 m/s² sideways, a
+  radius of about 30 m at its 12 m/s.
+- **Each pulls no more than its grip**, 0.9 of its load, sideways and along together.
+
+A wheel off the ground does nothing, so in the air, on its side or on its roof the keys do nothing. It does not
+turn on the spot, and in reverse it steers as a car does. "Down" is the rover's own and the ground's lean is its
+normal, so it drives on a slope, a kerb or a small planet alike.
+
+The wheels keep nothing from step to step, and the rover touches nothing in Jolt while they hold it up, so a save
+holds nothing more for them and a load carries on to the same bits. Two things keep it so (`src/Rover.cpp`): it
+stops dead once it is all but still, and its rotation is written at unit length each step.
+
+They are not the engine's because no other game has wheels yet. Jolt's own vehicle constraint keeps wheel,
+engine and warm-start state, which a save here may not hold
+([decided](decisions.md#physics)).
+
+What is left out: a wheel takes the ground for still and does not push it back (`shortcut:`), a ray drops off
+an edge at once where a tyre would roll, and nothing rights a rover on its roof.
+
 ### The hooks it uses
 
 Its world's hooks are `Host::Game`'s ([the host session](simulation.md#the-host-session)):
@@ -85,7 +112,7 @@ Its world's hooks are `Host::Game`'s ([the host session](simulation.md#the-host-
 | --- | --- |
 | `RegisterTypes` | Physics' types, and the simulation's |
 | `LoadContent` | The definition of the lander's parts |
-| `RegisterWorld` | The components the shell draws, physics with characters, the helm, the ground's, the rover's, the walker's and the lander's shapes and gravity, and the lander's parts, in the order the shell registered its own before |
+| `RegisterWorld` | The components the shell draws, physics with characters, the helm, the ground's, the rover's, the walker's and the lander's shapes and gravity, the lander's parts, and the rover's wheels, in the order the shell registered its own before |
 | `CreateInitialState` | The ground and the rover on it, the local player (`App::kLocalPlayer`) at its helm, the walker behind it, and the lander on its pad |
 
 `App::Game` (`source/engine/app/include/jettison/app/Game.h`) is the contract the sample exists to
@@ -115,6 +142,13 @@ Its suite, `sample-ground` (`source/samples/ground/tests/GroundTests.cpp`), star
 a session over the sample's content, as the shell does, and checks that:
 
 - the rover drives ahead and turns on the ground, under gravity, at its helm;
+- it grips: in a full turn at 12 m/s the middle of its rear axle slips under 1.5 degrees from its way, and it
+  brakes out of the turn without coming round; it holds within a micrometre for ten seconds on slopes of 15 to
+  30 degrees, across and up, and drives across them;
+- a wheel over a hole does nothing and the others keep the rover level; in the air and on its roof the keys do
+  nothing; and it drives round a planet of 200 m radius, upright to the ground;
+- a save taken anywhere in a drive, turning, braking, with a wheel over a hole or at rest, carries the rover on
+  to the same bits;
 - the same drive gives the same world, and a save taken part-way carries on to it, but for the lander,
   asleep as it was taken, which the load wakes and which settles within a tenth of a millimetre
   ([sleep](physics.md#sleep));
@@ -128,8 +162,8 @@ a session over the sample's content, as the shell does, and checks that:
   cannot be had, and is worded again as the language changes;
 - a client's rover, predicted against a server's world over a line of 150 to 183 ms each way that
   loses one packet in twenty, converges to the server's, is pulled back to a shove the client could
-  not predict, and never holds the server back; with every input in time, its predictions keep within
-  a micrometre of the server's ([prediction](simulation.md#prediction));
+  not predict, and never holds the server back; with every input in time, its predictions are the
+  server's to the bit ([prediction](simulation.md#prediction));
 - the walker stands, walks, runs and sits, its blend led by the idle, the walk and the run at their
   speeds and then its Sit played, through the game's frame system and the scene's update over the
   cooked content;
@@ -187,14 +221,10 @@ importing them into a sample is never an engine milestone. Before extending the 
 Manifest's current requirements ([game
 integration](game-integration.md#checking-manifest-before-a-capability)).
 
-## Limits and open work
-
-- The rover slides rather than grips: [J29](kanban/01-to-do/samples/p5-ft-j29-a-rover-that-grips.md).
-
 ## Source
 
 - `source/samples/ground`: `GroundGame.h`, `RoverInput.h`, `src/Ground.cpp`,
-  `tests/GroundTests.cpp`.
+  `src/Rover.cpp`, `tests/GroundTests.cpp`.
 - `source/test`: `main.cpp` (`render_test`), `content/`, `frames/`, `consumer/`.
 - `source/engine/app/include/jettison/app/Game.h`,
   `source/engine/host/include/jettison/host/Session.h`.

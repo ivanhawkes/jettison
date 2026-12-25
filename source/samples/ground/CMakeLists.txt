@@ -6,12 +6,16 @@ add_library(jettison_sample_ground STATIC
 	src/Ground.cpp
 	src/Ground.h
 	src/GroundGame.cpp
+	src/Rover.cpp
+	src/Rover.h
 	src/RoverInput.cpp
 )
 target_include_directories(jettison_sample_ground
 	PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
 	PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(jettison_sample_ground PUBLIC Jettison::App PRIVATE jettison_warnings)
+# The rover's wheels are stepped with the simulation (docs/coding-standards.md, "Simulation code").
+target_compile_options(jettison_sample_ground PRIVATE -ffp-contract=off)
 set_property(TARGET jettison_sample_ground PROPERTY FOLDER "Samples")
 
 # Its content, mounted as "base" over the engine's assets: its scene, its package description, the

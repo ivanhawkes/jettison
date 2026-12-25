@@ -35,6 +35,7 @@
 #include <jettison/ui/UiSystem.h>
 
 #include "Ground.h"
+#include "Rover.h"
 
 namespace Jettison::Sample
 {
@@ -103,6 +104,16 @@ void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegis
 	Physics::VehicleParts &parts = Physics::VehicleParts::Attach(world, physics);
 	parts.Define(definitions);
 	m_pParts = &parts;
+	Ecs::SystemDescription rover{
+	    "ground.rover",
+	    Ecs::TickPhase::Simulation,
+	    Ecs::Access::Of<Sim::InFrame, Sim::Helm, Physics::Body, Physics::FlightControls>()
+	        .Writing<Sim::Transform, Physics::Velocity>(),
+	    {std::string{Physics::kFlightSystemName}},
+	    [&physics, &world](entt::registry &registry, double fixedStep)
+	    { StepRover(registry, physics, world.Clock().Now(), fixedStep); }};
+	rover.before = {std::string{Physics::PhysicsWorld::kSystemName}};
+	world.RegisterSystem(std::move(rover));
 }
 
 

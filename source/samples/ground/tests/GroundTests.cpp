@@ -1,4 +1,5 @@
 #include "Ground.h"
+#include "Rover.h"
 
 #include <doctest/doctest.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -13,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -22,6 +24,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <jettison/animation/BlendSpace.h>
@@ -113,7 +116,7 @@ TEST_CASE("Ground: the rover drives ahead and turns on the ground, under gravity
 
 	// Let go, it stays where it stands.
 	fixture.Drive({}, 60);
-	CHECK(fixture.Rover().position.y == doctest::Approx(0.4).epsilon(0.02));
+	CHECK(fixture.Rover().position.y == doctest::Approx(Sample::kRoverStands).epsilon(0.02));
 	CHECK(std::abs(fixture.Rover().position.z) < 0.01);
 
 	// Five seconds ahead, along its -Z, held on the ground: 6 m/s² towards 12 m/s.
@@ -121,7 +124,7 @@ TEST_CASE("Ground: the rover drives ahead and turns on the ground, under gravity
 	ahead.linear.z = -1.0f;
 	fixture.Drive(ahead, 300);
 	CHECK(fixture.Rover().position.z < -30.0);
-	CHECK(fixture.Rover().position.y == doctest::Approx(0.4).epsilon(0.02));
+	CHECK(fixture.Rover().position.y == doctest::Approx(Sample::kRoverStands).epsilon(0.02));
 
 	// Turning left as it drives swings its nose towards -X, and keeps it upright.
 	Physics::FlightControls turning = ahead;
@@ -131,6 +134,322 @@ TEST_CASE("Ground: the rover drives ahead and turns on the ground, under gravity
 	CHECK(fixture.Rover().position.x < x - 1.0);
 	const glm::dvec3 up = fixture.Rover().orientation * glm::dvec3{0.0, 1.0, 0.0};
 	CHECK(up.y > 0.99);
+}
+
+
+namespace
+{
+Physics::FlightControls Controls(float ahead, float left = 0.0f)
+{
+	Physics::FlightControls controls;
+	controls.linear.z = -ahead;
+	controls.angular.y = left;
+	return controls;
+}
+
+
+Physics::PhysicsWorld &PhysicsOf(Sim::SimWorld &world)
+{
+	return dynamic_cast<Physics::PhysicsWorld &>(
+	    *world.FindService(Physics::PhysicsWorld::kServiceName));
+}
+
+
+// A static body clear of the sample's ground, whose shape is the ground's or one the test defines.
+void AddStatic(Sim::SimWorld &world, const std::string &shape, const Sim::Transform &transform)
+{
+	entt::registry &registry = world.Registry();
+	const entt::entity body = registry.create();
+	registry.emplace<Sim::Transform>(body, transform);
+	registry.emplace<Sim::InFrame>(body, Sample::GroundFrame());
+	registry.emplace<Physics::Body>(body, Physics::Body{Physics::BodyKind::Static, shape});
+}
+
+constexpr glm::dvec3 kElsewhere{1000.0, 0.0, 0.0};
+
+
+// How the rover moves at the middle of its rear axle, in its own axes: where wheels that grip roll and
+// do not slide, so any speed along X there is slip.
+glm::dvec3 AtRearAxle(const Fixture &fixture)
+{
+	const Sim::Transform &at = fixture.Rover();
+	const auto &velocity = fixture.world.Registry().get<Physics::Velocity>(fixture.rover);
+	const glm::dvec3 axle = at.orientation * glm::dvec3{0.0, 0.0, Sample::kHalfWheelbase};
+	return glm::conjugate(at.orientation) *
+	       (glm::dvec3{velocity.linear} + glm::cross(glm::dvec3{velocity.angular}, axle));
+}
+
+
+double SlipDegrees(const Fixture &fixture)
+{
+	const glm::dvec3 moving = AtRearAxle(fixture);
+	return std::abs(glm::degrees(std::atan2(moving.x, std::abs(moving.z))));
+}
+
+
+double LeanDegrees(const Fixture &fixture, const glm::dvec3 &up = {0.0, 1.0, 0.0})
+{
+	return glm::degrees(
+	    std::acos(
+	        std::min(glm::dot(fixture.Rover().orientation * glm::dvec3{0.0, 1.0, 0.0}, up), 1.0)));
+}
+
+
+// How many of the rover's wheels have nothing within a metre under them.
+std::ptrdiff_t WheelsOverNothing(Fixture &fixture)
+{
+	const Sim::Transform &at = fixture.Rover();
+	return std::ranges::count_if(
+	    Sample::kWheelMounts,
+	    [&](const glm::dvec3 &mount)
+	    {
+		    return !PhysicsOf(fixture.world)
+		                .CastRay(
+		                    Sample::GroundFrame(), at.position + at.orientation * mount,
+		                    at.orientation * glm::dvec3{0.0, -1.0, 0.0}, 1.0,
+		                    {.ignore = fixture.rover});
+	    });
+}
+
+
+// Level ground elsewhere with a hole a metre long in its left half, 20 m ahead of the rover, stood on
+// it.
+void MakeHoledGround(Fixture &fixture)
+{
+	Physics::ShapeDefinition half;
+	half.halfExtents = {5.0f, 0.5f, 50.0f};
+	PhysicsOf(fixture.world).DefineShape("half", half);
+	AddStatic(fixture.world, "half", {kElsewhere + glm::dvec3{5.0, -0.5, -20.0}});
+	AddStatic(fixture.world, "half", {kElsewhere + glm::dvec3{-5.0, -0.5, 30.0}});
+	AddStatic(fixture.world, "half", {kElsewhere + glm::dvec3{-5.0, -0.5, -71.0}});
+	fixture.world.Registry().get<Sim::Transform>(fixture.rover) = {
+	    kElsewhere + glm::dvec3{0.0, Sample::kRoverStands, 0.0}};
+}
+} // namespace
+
+
+// As a box sliding on its friction the rover went round this turn sideways and then backwards, 130
+// degrees from the way it faced (2026-12-26).
+TEST_CASE("Ground: the rover grips in a turn at full speed, and as it brakes out of one")
+{
+	Fixture fixture;
+	fixture.Drive(Controls(1.0f), 300);
+	double slip = 0.0;
+	double lean = 0.0;
+	for (int step = 0; step < 240; ++step)
+	{
+		fixture.Drive(Controls(1.0f, 1.0f), 1);
+		slip = std::max(slip, SlipDegrees(fixture));
+		lean = std::max(lean, LeanDegrees(fixture));
+	}
+	const auto &velocity = fixture.world.Registry().get<Physics::Velocity>(fixture.rover);
+	MESSAGE("slip ", slip, " degrees, lean ", lean, ", turning at ", velocity.angular.y);
+	CHECK(slip < 1.5);
+	CHECK(lean < 5.0);
+	CHECK(velocity.angular.y > 0.35f);
+	CHECK(glm::length(velocity.linear) > 11.5f);
+
+	// Braked with the wheels still over, then straight: it slows along its way and does not come round.
+	for (const float steer : {1.0f, 0.0f})
+	{
+		fixture.Drive(Controls(1.0f, 1.0f), 180);
+		double sideways = 0.0;
+		for (int step = 0; step < 100; ++step)
+		{
+			fixture.Drive(Controls(0.0f, steer), 1);
+			sideways = std::max(sideways, std::abs(AtRearAxle(fixture).x));
+		}
+		MESSAGE("braking with steer ", steer, ", sideways ", sideways, " m/s");
+		CHECK(sideways < 0.3);
+	}
+}
+
+
+// The box slid 45 m in the ten seconds across a slope of 15 degrees, and 106 m across 20.
+TEST_CASE("Ground: the rover holds on a slope, parked and driven across it")
+{
+	for (const double degrees : {15.0, 20.0, 30.0})
+		for (const bool across : {true, false})
+		{
+			CAPTURE(degrees);
+			CAPTURE(across);
+			const glm::dvec3 axis = across ? glm::dvec3{0.0, 0.0, 1.0} : glm::dvec3{1.0, 0.0, 0.0};
+			const glm::dquat tilt = glm::angleAxis(glm::radians(degrees), axis);
+			Fixture fixture;
+			AddStatic(fixture.world, "ground", {kElsewhere + tilt * glm::dvec3{0.0, -0.5, 0.0}, tilt});
+			fixture.world.Registry().get<Sim::Transform>(fixture.rover) = {
+			    kElsewhere + tilt * glm::dvec3{0.0, Sample::kRoverStands, 0.0}, tilt};
+			fixture.Drive({}, 120);
+			const glm::dvec3 parked = fixture.Rover().position;
+			fixture.Drive({}, 600);
+			CHECK(glm::distance(fixture.Rover().position, parked) < 1e-6);
+
+			double sideways = 0.0;
+			for (int step = 0; step < 300; ++step)
+			{
+				fixture.Drive(Controls(0.5f), 1);
+				sideways = std::max(sideways, std::abs(AtRearAxle(fixture).x));
+			}
+			MESSAGE(degrees, " degrees: driven, sideways ", sideways, " m/s");
+			CHECK(sideways < 0.15);
+			CHECK(glm::distance(fixture.Rover().position, parked) > 10.0);
+		}
+}
+
+
+TEST_CASE("Ground: a wheel off the ground does nothing, and the others hold the rover level")
+{
+	Fixture fixture;
+	MakeHoledGround(fixture);
+	double lean = 0.0;
+	std::ptrdiff_t most = 0;
+	for (int step = 0; step < 300; ++step)
+	{
+		fixture.Drive(Controls(1.0f), 1);
+		lean = std::max(lean, LeanDegrees(fixture));
+		most = std::max(most, WheelsOverNothing(fixture));
+	}
+	const glm::dvec3 went = fixture.Rover().position - kElsewhere;
+	MESSAGE("over the hole: lean ", lean, " degrees, ", went.x, " m aside");
+	CHECK(most == 1);
+	CHECK(lean < 5.0);
+	CHECK(went.z < -40.0);
+	CHECK(std::abs(went.x) < 0.5);
+
+	// In the air the keys change nothing: it falls, and that alone.
+	auto &transform = fixture.world.Registry().get<Sim::Transform>(fixture.rover);
+	auto &velocity = fixture.world.Registry().get<Physics::Velocity>(fixture.rover);
+	transform = {kElsewhere + glm::dvec3{0.0, 20.0, 0.0}};
+	velocity = {};
+	fixture.Drive(Controls(1.0f, 1.0f), 30);
+	CHECK(velocity.linear.x == 0.0f);
+	CHECK(velocity.linear.z == 0.0f);
+	CHECK(velocity.linear.y == doctest::Approx(-9.81 / 2.0).epsilon(0.001));
+	CHECK(velocity.angular == glm::vec3{0.0f});
+
+	// On its roof likewise.
+	transform = {
+	    kElsewhere + glm::dvec3{5.0, Sample::kRoverHalfExtents.y, 0.0},
+	    glm::angleAxis(std::numbers::pi, glm::dvec3{0.0, 0.0, 1.0})};
+	velocity = {};
+	fixture.Drive({}, 60);
+	const glm::dvec3 lay = transform.position;
+	fixture.Drive(Controls(1.0f, 1.0f), 120);
+	CHECK(glm::distance(transform.position, lay) < 1e-3);
+}
+
+
+TEST_CASE("Ground: the rover drives round a small planet, upright to the ground under it")
+{
+	constexpr double kRadius = 200.0;
+	const std::uint64_t planet = Sim::FrameId("planet");
+	class Planet final : public Physics::FrameModel
+	{
+	  public:
+		bool HasBody(std::string_view /*body*/) const override
+		{
+			return false;
+		}
+
+
+		Sim::Transform BodyAt(std::string_view /*body*/, double /*simSeconds*/) const override
+		{
+			return {};
+		}
+
+
+		std::function<glm::dvec3(const glm::dvec3 &)> GravityAt(double /*simSeconds*/) const override
+		{
+			return [](const glm::dvec3 &position) { return glm::normalize(position) * -9.81; };
+		}
+	};
+	Fixture fixture;
+	Physics::PhysicsWorld &physics = PhysicsOf(fixture.world);
+	Physics::ShapeDefinition ball;
+	ball.kind = Physics::ShapeKind::Sphere;
+	ball.radius = static_cast<float>(kRadius);
+	physics.DefineShape("planet", ball);
+	physics.DefineFrame(planet, std::make_unique<Planet>());
+	entt::registry &registry = fixture.world.Registry();
+	const entt::entity body = registry.create();
+	registry.emplace<Sim::Transform>(body);
+	registry.emplace<Sim::InFrame>(body, planet);
+	registry.emplace<Physics::Body>(body, Physics::Body{Physics::BodyKind::Static, "planet"});
+	registry.get<Sim::Transform>(fixture.rover) = {{0.0, kRadius + Sample::kRoverStands, 0.0}};
+	registry.get<Sim::InFrame>(fixture.rover).frame = planet;
+
+	// Half way round and more, past where the world's up is the planet's down.
+	fixture.Drive(Controls(1.0f), 60 * 60);
+	const glm::dvec3 &position = fixture.Rover().position;
+	CHECK(position.y < -0.9 * kRadius);
+	CHECK(glm::length(position) - kRadius == doctest::Approx(Sample::kRoverStands).epsilon(0.05));
+	CHECK(LeanDegrees(fixture, glm::normalize(position)) < 1.0);
+}
+
+
+// Its wheels keep nothing from step to step and it touches nothing in Jolt, so a load carries on to the
+// same bits from anywhere: driven, turning, with a wheel over a hole, braked and at rest.
+TEST_CASE("Ground: a save taken anywhere in a drive carries the rover on to the same bits")
+{
+	constexpr int kEvery = 7;
+	constexpr int kCarried = 90;
+	for (const bool holed : {false, true})
+	{
+		CAPTURE(holed);
+		const auto controlsAt = [holed](int step)
+		{
+			if (holed)
+				return Controls(step < 260 ? 1.0f : 0.0f, step >= 200 && step < 260 ? -1.0f : 0.0f);
+			return step < 100   ? Controls(1.0f)
+			       : step < 220 ? Controls(1.0f, 1.0f)
+			       : step < 340 ? Controls(0.0f, 1.0f)
+			       : step < 440 ? Controls(-1.0f, -1.0f)
+			                    : Controls(0.0f);
+		};
+		const int steps = holed ? 480 : 700;
+		Fixture unbroken;
+		Fixture loaded;
+		if (holed)
+		{
+			MakeHoledGround(unbroken);
+			MakeHoledGround(loaded);
+		}
+		std::vector<std::pair<Sim::Transform, Physics::Velocity>> went;
+		std::map<int, std::vector<std::byte>> saves;
+		int overHole = 0;
+		for (int step = 0; step < steps; ++step)
+		{
+			const bool hanging = WheelsOverNothing(unbroken) == 1;
+			if (step % kEvery == 0 || hanging)
+				saves.emplace(step, unbroken.world.Save());
+			overHole += hanging ? 1 : 0;
+			unbroken.Drive(controlsAt(step), 1);
+			went.emplace_back(
+			    unbroken.Rover(), unbroken.world.Registry().get<Physics::Velocity>(unbroken.rover));
+		}
+		CHECK((overHole > 0) == holed);
+		int differ = 0;
+		for (const auto &[from, save] : saves)
+		{
+			loaded.world.Load(save);
+			REQUIRE(Sample::FindRover(loaded.world.Registry()) == loaded.rover);
+			for (int step = from; step < std::min(from + kCarried, steps); ++step)
+			{
+				loaded.Drive(controlsAt(step), 1);
+				const auto &[transform, velocity] = went[static_cast<std::size_t>(step)];
+				if (loaded.Rover().position != transform.position ||
+				    loaded.Rover().orientation != transform.orientation ||
+				    loaded.world.Registry().get<Physics::Velocity>(loaded.rover) != velocity)
+				{
+					++differ;
+					MESSAGE("saved at ", from, ", differs at ", step);
+					break;
+				}
+			}
+		}
+		MESSAGE(saves.size(), " saves, ", overHole, " over the hole, ", differ, " differ");
+		CHECK(differ == 0);
+	}
 }
 
 
@@ -1054,15 +1373,15 @@ TEST_CASE("Ground: a client's rover predicted against its server's over a slow l
 
 TEST_CASE("Ground: a client's world steps as its server's does, given the same inputs in time")
 {
-	// No loss and no jitter: every input arrives for its step, so what is left apart is Jolt's, after a
-	// load and the server's rover written over the client's: under a micrometre (2026-12-10).
+	// No loss and no jitter: every input arrives for its step, and the rover carries on from a load to
+	// the same bits, so nothing is left apart.
 	const Flight flight = Fly(0.0, 0);
 	MESSAGE(
 	    "replays ", flight.replays, ", snaps ", flight.snaps, ", worst while driving ",
 	    flight.worstDriving, " m, shoved ", flight.worstShoved, " m, settled ", flight.worstSettled,
 	    " m");
-	CHECK(flight.worstDriving < 1e-5);
-	CHECK(flight.worstSettled < 1e-5);
+	CHECK(flight.worstDriving == 0.0);
+	CHECK(flight.worstSettled == 0.0);
 }
 
 

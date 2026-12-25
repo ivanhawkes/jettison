@@ -786,7 +786,7 @@ See [AI](ai.md#utility-ai).
 ### Vehicle
 
 A craft a pilot or an agent flies. In physics, a dynamic body with `Physics::Handling` and [flight
-controls](#flight-controls), such as the ground sample's rover
+controls](#flight-controls), such as the ground sample's lander
 ([Physics](physics.md#the-flight-model)). In the docks, an entity with `Dock::Vehicle`, naming its
 definition (`Dock::VehicleDefinition`, in `defs/vehicles/<name>.yaml`): its size and its [berth
 class](#berth-class). Such a vehicle collides as the box of its size, whatever its model, or as the

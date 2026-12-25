@@ -9,8 +9,8 @@ it, and a world loaded from a save steps on from where the saved one was, within
 sees bodies as [entities](glossary.md#entity) with components. It never sees a Jolt type.
 
 The module also holds the flight model, which turns a pilot's demands into velocity before each
-physics step. It suits anything driven by thrust-like accelerations: the ground sample drives a
-rover with it.
+physics step. It suits anything driven by thrust-like accelerations: the ground sample flies a
+lander with it. Its rover goes on [wheels of the sample's own](sample-game.md#the-rovers-wheels).
 
 ## Concepts
 
@@ -657,7 +657,8 @@ come from another player, so it never reaches those functions ([decided](decisio
 
 A load makes each body again from its record: where it was placed, moving as it was, asleep if it
 was ([sleep](#sleep) says what wakes it). The world steps on, but not to the same bits as the one saved: Jolt has lost the contacts it
-warm-starts each step from, and each awake body's time at rest begins again. What touches is kept,
+warm-starts each step from, each awake body's time at rest begins again, and a rotation, made of unit
+length again as its body is made, may move by its last bit. What touches is kept,
 and the contacts Jolt finds again in the first step begin nothing. The same pairs begin and end
 touching each step, and a body stays within a tenth of a millimetre of the unbroken run
 (`ReplayTests.cpp`: 2 nm after a step, 57 µm by two seconds on); awake bodies pressed into one
@@ -824,31 +825,31 @@ gravity: a frame model is how a game gets gravity even with nothing on rails.
 
 ### Bodies and a vehicle
 
-The ground sample makes a static ground and a dynamic rover that the flight model drives
-(`source/samples/ground/src/Ground.cpp`, shortened):
+The ground sample makes a static ground, a dynamic rover its own wheels drive and a lander the flight
+model flies (`source/samples/ground/src/Ground.cpp`, shortened):
 
 ```cpp
 registry.emplace<Sim::Transform>(ground, Sim::Transform{{0.0, -kGroundHalfExtents.y, 0.0}});
 registry.emplace<Sim::InFrame>(ground, GroundFrame());
 registry.emplace<Physics::Body>(ground, Physics::Body{Physics::BodyKind::Static, "ground"});
 
-registry.emplace<Sim::Transform>(rover, Sim::Transform{{0.0, kRoverHalfExtents.y, 0.0}});
+registry.emplace<Sim::Transform>(rover, Sim::Transform{{0.0, kRoverStands, 0.0}});
 registry.emplace<Sim::InFrame>(rover, GroundFrame());
 Physics::Body body{Physics::BodyKind::Dynamic, "rover"};
 body.mass = 800.0f;
 registry.emplace<Physics::Body>(rover, body);
 registry.emplace<Physics::Velocity>(rover);
-registry.emplace<Physics::Handling>(
-    rover, Physics::Handling{
-               .forward = 6.0f, .reverse = 3.0f, .lateral = 0.0f, .vertical = 0.0f,
-               .angularAcceleration = {0.0f, 8.0f, 0.0f},
-               .maxSpeed = 12.0f, .maxAngularRate = {0.0f, 1.0f, 0.0f}});
 registry.emplace<Physics::FlightControls>(rover);
 registry.emplace<Sim::Helm>(rover, player);
+
+// The lander's body and place are made as the rover's, and then:
+registry.emplace<Physics::Handling>(
+    lander, Physics::Handling{.vertical = kLanderThrust, .maxSpeed = kLanderSpeed});
+registry.emplace<Physics::FlightControls>(lander, LanderControls(false, kLanderStands, true));
 ```
 
-The bodies appear in Jolt at the next step. The rover's zero lateral and vertical acceleration
-means it can only drive and turn; gravity and the ground hold the rest.
+The bodies appear in Jolt at the next step. The rover has no `Handling`, so the flight model leaves it be:
+its controls are read by a system of the sample's, before `physics`, which changes its `Velocity`.
 
 ### Rails and a local frame
 

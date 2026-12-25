@@ -22,15 +22,15 @@ class SimWorld;
 namespace Jettison::Sample
 {
 // The ground sample's world (docs/sample-game.md): one frame under a planet's gravity, a static slab
-// of ground in it, a rover on the slab, driven by the flight model with no vertical thrust, so it
-// stays on the ground and turns only about its up axis, a walker, a character, behind it, before the
-// walker steps up to a landing and a ramp down from it, and to one side a lander on its pad, a vehicle
-// with gear and a hatch (Physics::Parts).
+// of ground in it, a rover on the slab, on four wheels (Rover.h), a walker, a character, behind it,
+// before the walker steps up to a landing and a ramp down from it, and to one side a lander on its pad,
+// a vehicle with gear and a hatch (Physics::Parts).
 
-// Half of each of the rover's sides, its shape's and its proxy's: 2 m wide, 0.8 m high and 3 m long.
-inline constexpr glm::vec3 kRoverHalfExtents{1.0f, 0.4f, 1.5f};
+// Half of each side of the rover's hull, its shape's and its drawn one's: 1.6 m wide between its
+// wheels, 0.5 m high and 3 m long.
+inline constexpr glm::vec3 kRoverHalfExtents{0.8f, 0.25f, 1.5f};
 
-// The most the flight model drives it at, in metres a second, at which its engine is at full.
+// The most its wheels drive it at, in metres a second, at which its engine is at full.
 inline constexpr float kRoverTopSpeed = 12.0f;
 
 // The walker's capsule, 1.7 m tall as its model is (models/person.glb): its radius, and half its
