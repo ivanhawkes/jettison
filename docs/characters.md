@@ -596,7 +596,8 @@ cook reads a MetaHuman's DNA itself, so no Blender step stands between Unreal's 
   left eye shut), its grooms' cards beside it ([J59b](#j59b-a-metahumans-card-hair)), and the two views
   `source/tools/unreal/capture-comparison.py` renders in Unreal
   ([comparing with Unreal](metahuman-shading.md#comparing-with-unreal)), on lavapipe;
-  nothing of it is committed.
+  nothing of it is committed. Where the export holds Unreal's values of the face's rig, it first
+  checks RigLogic against them ([J81d](#j81-riglogic-and-dna-in-the-engine)).
 - **Grooms.** Where `export-grooms.py` wrote `Unreal/Grooms/GroomManifest.json` into the export, the import
   makes each groom with cards a model, `<name>-<groom>.glb` (`Hair_S_UpdoBuns` is `hair-s-updobuns`),
   of its finest card level, sitting on the head as exported: Unreal's placeholder material and its
@@ -1317,7 +1318,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 
 - **Progress.** 2026-12-03: J81a, J81b, J81c, J81e, J81f and J81g done ([J81a](kanban/03-done/characters/p2-ft-j81a-riglogic-evaluates-a-cooked-rig.md),
   [J81b](kanban/03-done/characters/p2-ft-j81b-a-character-driven-by-its-controls.md), [J81c](kanban/03-done/characters/p2-ft-j81c-deform-pass-reads-weighed-shapes-only.md), [J81e](kanban/03-done/characters/p2-ft-j81e-blender-model-checked-against-its-dna.md), [J81f](kanban/03-done/characters/p2-ft-j81f-rig-inputs-from-the-frame.md),
-  [J81g](kanban/03-done/characters/p2-ft-j81g-a-metahumans-animated-maps.md)), J81b split as below. J81f's lip sync came with [J52c](#j52c-lip-sync-replayed-with-the-voice). Left: J81d.
+  [J81g](kanban/03-done/characters/p2-ft-j81g-a-metahumans-animated-maps.md)), J81b split as below. J81f's lip sync came with [J52c](#j52c-lip-sync-replayed-with-the-voice). 2026-12-26: J81d done, and with it J81.
 - **Steps**, planned 2026-12-03, each useful and complete on its own:
   - **J81a. RigLogic evaluating a cooked rig.** Done ([RigLogic in the engine](#riglogic-in-the-engine)).
     RigLogic built from `source/external`; the cook writing each DNA's rig beside the model, in
@@ -1352,7 +1353,11 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
     reference view of the generated face blushing by a region of a mask two maps read; Betty's
     clip-driven face in `scripts/metahuman-check.sh` creased at the brows, as her rest frame is not,
     and flushed as her colour maps hold.
-  - **J81d. Checked against Unreal.** *Exit criterion:* the first of the stage's below, by a check
+  - **J81d. Checked against Unreal.** Done ([history](kanban/03-done/characters/p6-ft-j81d-riglogic-checked-against-unreal.md),
+    which has the measurements): `scripts/metahuman-rig-check.py`, run by `scripts/metahuman-check.sh`,
+    feeds the cooked head rig (`control_rig_dump`) the export's controls and holds every joint it drives
+    and every animated map to Unreal's at each frame, to 0.003 mm, 0.001 degrees, a scale of 0.00001 and
+    a weight of 0.000001, which is rounding. *Exit criterion, met:* the first of the stage's below, by a check
     outside the gate, against the joints and animated maps Unreal evaluates, exported below.
     Betty's face mesh in Unreal (`SKM_betty_FaceMesh`, 5.8) has no morph targets, so her face moves
     there by joints alone and no shape weight of Unreal's is compared; RigLogic's shapes come from the
@@ -1385,6 +1390,13 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
     controls the clip sets (`CTRL_expressions_jawOpen` 0.5, `browRaiseInL`/`R`, `mouthCornerUpL`/`R`,
     `eyeBlinkL`) and 10 animated maps' weights (`head_wm1_normal_head_wm1_jawOpen` 0.167 at the jaw
     half open, `squintInner_L` 0.3 with the blink); no shape, as her face mesh has none.
+
+    *Where the bake holds no value of the rig's* (J81d, 2026-12-26). Unreal's face mesh starts at the
+    DNA's level 1, and a leaf joint no vertex of it weighs is not posed: the bake holds it at the mesh's
+    origin (287 of the 875), and the check compares nothing there. The joints no face rig drives (35) are
+    Unreal's skeleton's, not RigLogic's: `FACIAL_C_FacialRoot`, `Neck1Root` and `Neck2Root` sit 2.8%
+    further from their parents than her DNA has them (1.05 mm at most), and `spine_03` and `spine_04` are
+    turned 0.05 degrees from `body.dna`'s. The check reports those and fails if Unreal moves one.
   - **J81e. A model edited in Blender checked against its DNA.** Done ([history](kanban/03-done/characters/p2-ft-j81e-blender-model-checked-against-its-dna.md),
     [a MetaHuman from its DNA](#a-metahuman-from-its-dna)), 2026-12-03: a MetaHuman's source takes an
     optional `model`, a glTF edited in Blender, and the cook checks its joint, shape and wrinkle-region

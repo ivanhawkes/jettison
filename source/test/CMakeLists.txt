@@ -111,6 +111,11 @@ add_executable(control_rig_benchmark control_rig_benchmark.cpp)
 set_property(TARGET control_rig_benchmark PROPERTY FOLDER "Test")
 target_link_libraries(control_rig_benchmark PRIVATE Jettison::Animation Jettison::Jobs jettison_warnings)
 
+# What the engine's RigLogic evaluates for a MetaHuman's face, for its check against Unreal's (J81d).
+add_executable(control_rig_dump control_rig_dump.cpp)
+set_property(TARGET control_rig_dump PROPERTY FOLDER "Test")
+target_link_libraries(control_rig_dump PRIVATE Jettison::Animation Jettison::Core jettison_warnings)
+
 # Devtools alone, as Manifest's terminal tool links it: no Vulkan loader or GLFW among its NEEDED,
 # and it runs with neither mapped (Manifest's runtime distribution contract, R06).
 add_executable(devtools_alone devtools_alone.cpp)

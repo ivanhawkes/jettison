@@ -8,6 +8,9 @@
 # "J59b. A MetaHuman's card hair"). No MetaHuman is committed; the
 # frames and the cook's log go to the output directory.
 #
+# Where the export directory holds Unreal's values of the face's rig, <name>.rig-evaluation.json, it
+# first checks the engine's RigLogic against them (J81d, scripts/metahuman-rig-check.py).
+#
 #   scripts/metahuman-check.sh [--no-build] <export-dir> <out-dir>
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -19,7 +22,7 @@ if [ "${1:-}" = "--no-build" ]; then
 	shift
 fi
 if [ "$#" -ne 2 ]; then
-	sed -n '2,8p' "$0" >&2
+	sed -n '2,12p' "$0" >&2
 	exit 2
 fi
 export_dir="$(realpath "$1")"
@@ -27,7 +30,7 @@ out="$(realpath -m "$2")"
 build_dir="build/$preset"
 if [ "$build" -eq 1 ]; then
 	cmake --preset "$preset" >/dev/null 2>&1
-	scripts/heavy.sh cmake --build --preset "$preset" --target render_test jettison_cook jettison_test_content \
+	scripts/heavy.sh cmake --build --preset "$preset" --target render_test jettison_cook jettison_test_content control_rig_dump \
 		>/dev/null
 fi
 
@@ -102,6 +105,12 @@ start="$(date +%s.%N)"
 end="$(date +%s.%N)"
 grep -E 'warning|metahuman' "$out/cook.log" || true
 echo "metahuman-check: cooked in $(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.1f", b - a }') s, $(du -h "$work/content/$model" | cut -f1) GLB"
+
+unreal_values="$export_dir/$name.rig-evaluation.json"
+if [ -e "$unreal_values" ]; then
+	scripts/metahuman-rig-check.py "$build_dir/source/test/control_rig_dump" "$work/content/$model" \
+		"$work/content/${model%.glb}.head.rig" "$unreal_values"
+fi
 
 scene="$work/content/scene/metahuman.yaml"
 clip_scene="$work/content/scene/metahuman-clip.yaml"

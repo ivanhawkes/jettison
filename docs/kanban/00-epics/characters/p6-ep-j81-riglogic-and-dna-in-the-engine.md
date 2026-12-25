@@ -4,7 +4,7 @@ description: 'Epic''s OpenRigLogic evaluating MetaHumans'
 date: '2026-12-01'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-26'
     due: null
     dependencies: null
     references: null
@@ -36,8 +36,9 @@ J81e, a Blender-edited model's joint, shape and wrinkle-region names checked aga
 mismatch refused by name, through the source's new `model` key
 ([history](../../03-done/characters/p2-ft-j81e-blender-model-checked-against-its-dna.md)).
 **2026-12-24:** J81f's lip sync, with J52c
-([history](../../03-done/characters/p6-ft-j81f-riglogics-lip-sync.md)). **Left:** J81d, the check against Unreal
-([J81](../../../characters.md#j81-riglogic-and-dna-in-the-engine)).
+([history](../../03-done/characters/p6-ft-j81f-riglogics-lip-sync.md)). **2026-12-26:** J81d, her rig's joints
+and animated maps as Unreal evaluates them, to 0.0007 mm
+([history](../../03-done/characters/p6-ft-j81d-riglogic-checked-against-unreal.md)), and with it J81.
 
 **Needs:** [J76](../../03-done/characters/p2-ft-j76-a-metahuman-through-the-pipeline.md),
 [J52b](../../03-done/characters/p2-ft-j52b-wrinkle-maps.md)
@@ -51,7 +52,7 @@ MetaHuman share
 - [x] [RigLogic evaluates a cooked rig](../../03-done/characters/p2-ft-j81a-riglogic-evaluates-a-cooked-rig.md)
 - [x] [A character driven by its controls](../../03-done/characters/p2-ft-j81b-a-character-driven-by-its-controls.md)
 - [x] [Deform pass reads weighed shapes only](../../03-done/characters/p2-ft-j81c-deform-pass-reads-weighed-shapes-only.md)
-- [ ] [RigLogic checked against Unreal](../../01-to-do/characters/p6-ft-j81d-riglogic-checked-against-unreal.md)
+- [x] [RigLogic checked against Unreal](../../03-done/characters/p6-ft-j81d-riglogic-checked-against-unreal.md)
 - [x] [Blender model checked against its DNA](../../03-done/characters/p2-ft-j81e-blender-model-checked-against-its-dna.md)
 - [x] [Rig inputs from the frame](../../03-done/characters/p2-ft-j81f-rig-inputs-from-the-frame.md)
 - [x] [A MetaHuman's animated maps](../../03-done/characters/p2-ft-j81g-a-metahumans-animated-maps.md)
