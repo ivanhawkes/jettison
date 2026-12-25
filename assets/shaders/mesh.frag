@@ -407,8 +407,34 @@ bool DrawsFringe()
 }
 
 
+// The least of its pixel the fringe is drawn for with hair at its best, under which nothing shows.
+const float kLeastFringe = 0.01;
+
+// FringeCoverage (alpha_test.glsl) here.
+float FringeHere(float coverage)
+{
+	return FringeCoverage(
+	    coverage, frame.environment.w != 0.0 ? kLeastFringe : kFaintCovered,
+	    frame.environment.y / gl_FragCoord.w);
+}
+
+
 void main()
 {
+#ifndef TRIPLANAR
+	// Most of the fringe's cards show nothing, and they lie many deep. A quad none of whose pixels show
+	// goes before anything else is read; one with any stays whole, for the derivatives.
+	if (DrawsFringe())
+	{
+		float shows = sign(FringeHere(MaterialMaskedCoverage(
+		    MaterialTexture(kAlphaTestBaseColorTexture, MaterialTexCoord(kAlphaTestBaseColorTexture)),
+		    fragColor)));
+		shows += abs(dFdxFine(shows));
+		shows += abs(dFdyFine(shows));
+		if (shows == 0.0)
+			discard;
+	}
+#endif
 	vec4 emissive = MaterialParameter(kEmissive) * fragEmissiveScale;
 #ifndef TRIPLANAR
 	emissive.a *= MaterialParameter(kEmissiveStrength).x;
@@ -510,8 +536,8 @@ void main()
 		                               MaterialTexCoord(kAlphaTestBaseColorTexture))
 		                         : baseTexel;
 		albedo.a = MaterialMaskedCoverage(coverageTexel, fragColor);
-		if (DrawsFringe() && albedo.a >= kWholeCovered)
-			albedo.a = 0.0;
+		if (DrawsFringe())
+			albedo.a = FringeHere(albedo.a);
 	}
 #endif
 #ifdef RAY_QUERY
@@ -535,6 +561,9 @@ void main()
 	              (lobes.mask & ~kLobeSpecular) == 0u;
 	if (DrawsFringe() && albedo.a <= 0.0)
 		darkensOnly = true;
+#ifdef RAY_QUERY
+	blendedStrand = DrawsFringe() && !HairAtBest();
+#endif
 #endif
 	// Whether it darkens only varies by pixel, and the lighting takes no derivatives (lighting.glsl's
 	// lookups are explicit), so a pixel may skip it on its own; the debug view's choice is the frame's.

@@ -2218,6 +2218,26 @@ differs a little in hair, since its [share](rendering-effects.md#ambient-occlusi
 - **The path** is on where the device has it, off by `--no-opacity-micromaps` or `render.opacityMicromaps`. Lavapipe has none, so
   the reference views and the gate draw without, and the test of their refits runs only on a device with them.
 
+##### Two qualities of hair
+
+`IRenderer::SetCinematicHair` draws hair for a close-up; without it, the default, hair is everyday's, which is much the
+cheaper and all but the same from portrait range (J59c). It is the whole scene's, and changes from one frame to the next:
+one number in the frame that the same programs read, so nothing is loaded, made or waited for.
+
+| | Everyday | Cinematic |
+| --- | --- | --- |
+| A blended strand's rays towards a light | One, which looks into four cut-out triangles at most, fewer from further off and none past a pixel of 1 mm, and is stopped by the next (`kStrandLooks`) | One of its own, and two more that count its fibres |
+| A strand is drawn from | A twentieth of its pixel (`kFaintCovered`) | A hundredth (`kLeastFringe`) |
+| A light's ray ends with | A tenth of the light left (`kLeastThrough`), a strand's with three (`kLeastThroughToStrand`) | A fiftieth (`kLeastThroughAtBest`) |
+| The close map on a strand | Four taps | Nine |
+| Occlusion's rays | One in two passes by all that is cut out, the other is stopped the more by it (`kCutOutShareOfHalf`) | None does |
+
+In both the blended strands give way to a harder edge as a pixel grows from 3.5 to 5 mm broad on them, and past that are
+not drawn (`kFringeFades`, `kFringeEnds`).
+
+A game turns it on by `Shell::SetCinematicHair`, a sequence's shot by [`cinematicHair`](animation.md#sequences), a player by
+the setting `render.cinematicHair`, and a run by `--cinematic-hair` or the console's `cinematic_hair`.
+
 The `cutouts` reference view has a grille and the hair cards before a mirror, under the sun and a lamp;
 `hair-cards-sun-rays` and `hair-cards-occlusion-rays` the generated tuft.
 

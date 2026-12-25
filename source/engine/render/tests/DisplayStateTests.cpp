@@ -12,8 +12,10 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <glm/ext/matrix_transform.hpp>
@@ -55,6 +57,16 @@ class Bench : public Test::Scratch
 		Put("base/materials/skin.material.yaml",
 		    "version: 1\nprogram: mesh\nparameters:\n"
 		    "  - {name: skin, value: [0.002, 0.0004, 0.0002, 1]}\n");
+		// Hair cards of one alpha, by soft coverage's gain of 2: half there, and three parts in a
+		// hundred.
+		for (const auto &[name, alpha] : {std::pair{"strand", "0.25"}, std::pair{"wisp", "0.015"}})
+			Put(std::format("base/materials/{}.material.yaml", name),
+			    std::format(
+			        "version: 1\nprogram: mesh\nparameters:\n"
+			        "  - {{name: baseColor, value: [0.8, 0.7, 0.6, {}]}}\n"
+			        "  - {{name: hair, value: [1, 1, 1, 1]}}\n"
+			        "  - {{name: alphaTest, value: [0.33, 2, 0, 0]}}\n",
+			        alpha));
 		pRenderer = OffscreenRenderer(files, resources, workers, options);
 		if (!pRenderer)
 			return;
@@ -201,6 +213,44 @@ TEST_CASE("Display state: a frame that traces draws the close map alone, and onl
 	        casters.begin(), casters.begin() + kShadowCascades,
 	        [](std::uint32_t count) { return count == 0; }));
 	CHECK(bench.warnings.Messages().empty());
+}
+
+
+TEST_CASE("Display state: hair goes to its best and back between frames, as a run started so draws it")
+{
+	const PathSettings traced{.rayShadows = true, .rayOcclusion = true};
+	for (const Antialiasing antialiasing : {Antialiasing::Msaa, Antialiasing::Temporal})
+	{
+		RendererOptions options = Traced(traced);
+		options.antialiasing = antialiasing;
+		const auto dress = [](Bench &bench)
+		{
+			// Near enough for a fringe (alpha_test.glsl's kFringeFades).
+			bench.Box({-0.06, 1.9, 5.7}, {0.04, 0.04, 0.04}, "materials/strand.material.yaml");
+			bench.Box({0.06, 1.9, 5.7}, {0.04, 0.04, 0.04}, "materials/wisp.material.yaml");
+		};
+		std::vector<std::byte> best;
+		{
+			Bench bench{options};
+			if (!bench.pRenderer)
+				return;
+			dress(bench);
+			const std::vector<std::byte> everyday = bench.Shot();
+			CHECK_FALSE(bench.pRenderer->GetCinematicHair());
+			bench.pRenderer->SetCinematicHair(true);
+			best = bench.Shot();
+			CHECK(best != everyday);
+			bench.pRenderer->SetCinematicHair(false);
+			if (antialiasing == Antialiasing::Msaa)
+				CHECK(bench.Shot() == everyday);
+			CHECK(bench.warnings.Messages().empty());
+		}
+		options.cinematicHair = true;
+		Bench bench{options};
+		dress(bench);
+		if (antialiasing == Antialiasing::Msaa)
+			CHECK(bench.Shot() == best);
+	}
 }
 
 

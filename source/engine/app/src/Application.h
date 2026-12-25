@@ -310,6 +310,7 @@ class Application final : private Shell
 
 	// What the playing sequence shows over the frame: its fade and its bars.
 	void ShowSequence(entt::registry &registry);
+	void ShowShotsHair(bool cinematic);
 
 	// The frame's one fade: a full one while the scene is held for its models (HoldForModels), or else
 	// the stronger of the game's and the sequence's, so neither has to set its own again.
@@ -410,6 +411,7 @@ class Application final : private Shell
 	entt::entity ActiveCamera() const override;
 
 	void SetFade(const glm::vec3 &colour, float amount) override;
+	void SetCinematicHair(bool enabled) override;
 
 	bool SceneReady() const override;
 
@@ -729,6 +731,9 @@ class Application final : private Shell
 	std::vector<Render::PassTiming> m_passTimings;
 	bool m_benchmarkAmbientOcclusion{false};
 	Render::FrameStats m_frameStats;
+
+	// What hair was before the shot that has it at its best, while one has.
+	std::optional<bool> m_hairBeforeShot;
 	std::uint64_t m_measuredFrames{0};
 
 	// What the benchmark ran on: the device, and the frame's size in pixels.

@@ -184,6 +184,9 @@ struct RendererOptions
 	// Fixed for the renderer's life: every target and the pipelines that draw into them follow it.
 	Antialiasing antialiasing{Antialiasing::Msaa};
 
+	// IRenderer::SetCinematicHair, as the renderer starts.
+	bool cinematicHair{false};
+
 	// Opened over the whole of the primary monitor, at its size, from the first frame.
 	bool fullscreen{false};
 };
@@ -298,6 +301,13 @@ class IRenderer
 	virtual void SetAmbientOcclusion(bool enabled) = 0;
 
 	virtual bool GetAmbientOcclusion() const = 0;
+
+	// Hair as a close-up in a cinematic has it, and not as everyday, which is much the cheaper: every
+	// strand takes its own rays, and the faintest are drawn (docs/rendering.md, "Two qualities of
+	// hair"). From the next frame, with nothing to load or to make.
+	virtual void SetCinematicHair(bool enabled) = 0;
+
+	virtual bool GetCinematicHair() const = 0;
 
 	// The share of the frame's light bloom spreads, 0 for none (docs/rendering-effects.md, "Bloom").
 	virtual void SetBloom(float strength) = 0;

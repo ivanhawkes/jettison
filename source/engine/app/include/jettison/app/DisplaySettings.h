@@ -18,6 +18,7 @@ inline constexpr std::string_view kRayTracingKey = "render.rayTracing";
 inline constexpr std::string_view kRayShadowsKey = "render.rayShadows";
 inline constexpr std::string_view kRayOcclusionKey = "render.rayOcclusion";
 inline constexpr std::string_view kRayReflectionsKey = "render.rayReflections";
+inline constexpr std::string_view kCinematicHairKey = "render.cinematicHair";
 inline constexpr std::string_view kMeshletsKey = "render.meshlets";
 inline constexpr std::string_view kGeometryBudgetKey = "render.geometryBudget";
 inline constexpr std::string_view kTextureBudgetKey = "render.textureBudget";

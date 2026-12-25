@@ -332,6 +332,9 @@ first value to its second, eased as the rail is; with none it is the distance fr
 point it looks at. A shot with no aperture is sharp throughout. The blur comes in and goes as the
 camera does, and between two shots with a lens their focus and f-number are blended.
 
+**Hair.** A shot with `cinematicHair: true` has [hair at its best](rendering.md#two-qualities-of-hair), through any blend
+to or from it, and the shell gives back what was before when it ends.
+
 **Blends.** This diagram shows one sequence's timeline.
 
 ```mermaid
@@ -658,7 +661,7 @@ shots:
 ```
 
 The format's other fields (`grade`, `fadeColor`, `fade` keys, `events`, `tags`, and a shot's `roll`,
-`around`, `aperture` and `focus`) are shown in the example in `scene/Sequence.h`. `ReadSequence` refuses a sequence with no shots, a shot of no duration or with a
+`around`, `aperture`, `focus` and `cinematicHair`) are shown in the example in `scene/Sequence.h`. `ReadSequence` refuses a sequence with no shots, a shot of no duration or with a
 blend longer than itself, a rail with the same point twice in a row, a field of view outside 0 to
 180 degrees, a roll outside -180 to 180 degrees, an aperture below 0, a focus of other than one or two
 distances above 0 or one with no aperture, bars of half the frame or more, fade keys out of order or outside 0 to 1, and a tag track on no role, of a tag that is not one, or not a span within it.

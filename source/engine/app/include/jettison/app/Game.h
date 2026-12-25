@@ -158,6 +158,14 @@ class Shell
 	// and shown again after them.
 	virtual void SetFade(const glm::vec3 &colour, float amount) = 0;
 
+	// Hair at its best, or everyday (Render::IRenderer::SetCinematicHair), from the next frame: for a
+	// close-up of the game's own, where a sequence's shot asks for itself
+	// (Scene::SequenceShot::cinematicHair). The player's setting is where it starts. Nothing in a shell
+	// with no renderer, as a test's.
+	virtual void SetCinematicHair(bool /*enabled*/)
+	{
+	}
+
 	// Whether the scene loaded last has every model file it names loaded, or failed: until then the
 	// shell holds it behind a full fade, for kPrefetchSeconds at most, so its first frame shown draws
 	// complete. A game can wait on it too, holding an effect over a change of scene.

@@ -127,6 +127,16 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	set(kRayReflectionsKey, "true");
 	CHECK(run.renderer.drawn.rayReflections.enabled);
 
+	// A shot that has hair at its best for a while leaves the player's own as it is shown.
+	CHECK_FALSE(run.renderer.cinematicHair);
+	run.renderer.SetCinematicHair(true);
+	CHECK(run.Of(kCinematicHairKey).current == "false");
+	CHECK(run.Of(kCinematicHairKey).why.empty());
+	set(kCinematicHairKey, "true");
+	CHECK(run.renderer.cinematicHair);
+	CHECK_FALSE(run.Of(kCinematicHairKey).restart);
+	CHECK(run.Of(kCinematicHairKey).current == "true");
+
 	set(kMeshletsKey, "false");
 	set(kGeometryBudgetKey, "512");
 	set(kAntialiasingKey, "temporal");
@@ -144,6 +154,7 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	CHECK(next.display.FrameLimit() == 72.5);
 	CHECK_FALSE(next.options.paths.meshlets);
 	CHECK(next.options.antialiasing == Render::Antialiasing::Temporal);
+	CHECK(next.options.cinematicHair);
 	CHECK(next.options.geometryBudget == std::uint64_t{512} << 20);
 	CHECK(next.options.textureBudget == std::uint64_t{4} << 30);
 	for (const DisplaySetting &setting : next.display.Settings(next.renderer))
@@ -256,6 +267,7 @@ TEST_CASE("Display settings: the command line holds its own over the player's, f
 	AppArguments arguments;
 	arguments.rayShadows = false;
 	arguments.antialiasing = "msaa";
+	arguments.cinematicHair = true;
 	arguments.textureBudgetMiB = 96.0;
 	arguments.windowWidth = 1280;
 	Run run{
@@ -267,6 +279,7 @@ TEST_CASE("Display settings: the command line holds its own over the player's, f
 	    arguments};
 	CHECK(run.options.paths.rayShadows == false);
 	CHECK(run.options.antialiasing == Render::Antialiasing::Msaa);
+	CHECK(run.options.cinematicHair);
 	CHECK(run.options.textureBudget == std::uint64_t{96} << 20);
 	CHECK_FALSE(run.options.fullscreen);
 	for (const std::string_view key :

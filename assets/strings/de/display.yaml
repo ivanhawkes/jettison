@@ -10,6 +10,7 @@ display:
     ray_shadows: "Raytracing-Schatten"
     ray_occlusion: "Raytracing-Umgebungsverdeckung"
     ray_reflections: "Raytracing-Spiegelungen"
+    cinematic_hair: "Filmreifes Haar"
     meshlets: "Meshlet-Geometrie"
     geometry_budget: "Speicher für Geometrie"
     texture_budget: "Speicher für Texturen"

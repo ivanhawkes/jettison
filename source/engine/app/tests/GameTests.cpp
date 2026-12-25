@@ -1185,6 +1185,47 @@ TEST_CASE("Game: a game's frame system naming no system of the shell's fails the
 }
 
 
+TEST_CASE(
+    "Game: a shot's hair at its best gives way, once it is over, to what the game chose meanwhile")
+{
+	const auto user =
+	    std::filesystem::temp_directory_path() / ("jettison-hair-tests-" + std::to_string(getpid()));
+	std::error_code error;
+	std::filesystem::remove_all(user, error);
+	{
+		App::Application shell{WindowlessArguments(user), "Hair"};
+		App::ApplicationProbe::Start(shell);
+		auto owned = std::make_unique<App::QuietRenderer>();
+		App::QuietRenderer &renderer = *owned;
+		App::ApplicationProbe::SetRenderer(shell, std::move(owned));
+		entt::registry &scene = App::ApplicationProbe::SceneOf(shell).Registry();
+		const entt::entity camera = scene.create();
+		const auto shown = [&](bool shot)
+		{
+			scene.emplace_or_replace<Scene::SequencePlayerComponent>(camera).cinematicHair = shot;
+			App::ApplicationProbe::ShowSequence(shell);
+			return renderer.cinematicHair;
+		};
+		CHECK_FALSE(shown(false));
+		CHECK(shown(true));
+		CHECK(shown(true));
+		CHECK_FALSE(shown(false));
+
+		// Chosen during a shot, it waits for the shot's end.
+		CHECK(shown(true));
+		App::ApplicationProbe::AsShell(shell).SetCinematicHair(true);
+		CHECK(shown(false));
+		CHECK(shown(true));
+		App::ApplicationProbe::AsShell(shell).SetCinematicHair(false);
+		CHECK(renderer.cinematicHair);
+		scene.remove<Scene::SequencePlayerComponent>(camera);
+		App::ApplicationProbe::ShowSequence(shell);
+		CHECK_FALSE(renderer.cinematicHair);
+	}
+	std::filesystem::remove_all(user, error);
+}
+
+
 TEST_CASE("Game: the game's fade is back once a sequence's is over, and both give way to the hold's")
 {
 	const auto user =

@@ -91,7 +91,7 @@ float RaysObscurance(ivec2 pixel, float depth, vec3 n, float radius)
 		direction -= 2.0 * min(dot(direction, face), 0.0) * face;
 		float distance = TraceOccluder(
 		    origin, toRender * direction, radius, radius * kAoNearEnough,
-		    uint(AoPixelOrder(pixel.x, pixel.y)));
+		    uint(AoPixelOrder(pixel.x, pixel.y)), uint(ray));
 		if (distance >= 0.0)
 			sum += AoRayObscurance(distance, radius);
 	}

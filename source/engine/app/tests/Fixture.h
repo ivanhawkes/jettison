@@ -132,6 +132,18 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	void SetCinematicHair(bool enabled) override
+	{
+		cinematicHair = enabled;
+	}
+
+
+	bool GetCinematicHair() const override
+	{
+		return cinematicHair;
+	}
+
+
 	void SetBloom(float /*strength*/) override
 	{
 	}
@@ -266,6 +278,7 @@ class QuietRenderer final : public Render::IRenderer
 		SetVsync(options.vsync.value_or(Render::Vsync::Mailbox));
 		state.fullscreen = options.fullscreen;
 		state.antialiasing = options.antialiasing;
+		cinematicHair = options.cinematicHair;
 		if (options.geometryBudget != 0)
 			state.geometryBudget = options.geometryBudget;
 		if (options.textureBudget != 0)
@@ -351,6 +364,7 @@ class QuietRenderer final : public Render::IRenderer
 	    .textureBudget = Render::kDefaultTextureBudget};
 	Render::RenderPaths made;
 	Render::RenderPaths drawn;
+	bool cinematicHair{false};
 
 	float fade{-1.0f};
 	// What PrefetchScene answers: whether the scene's models are in.

@@ -261,8 +261,26 @@ float CutOutStops(RayHit hit, float breadth)
 bool stoppedByCutOut = false;
 float cameThrough = 1.0;
 
-// The least share of a light's ray that is followed on.
-const float kLeastThrough = 0.02;
+// The least share of a light's ray that is followed on, everyday and with hair at its best.
+const float kLeastThrough = 0.1;
+const float kLeastThroughAtBest = 0.02;
+
+// Whether this shades a blended strand of everyday hair, which lie in layers: one ray a light, followed
+// no further than shows (by the timings on J59c's card).
+bool blendedStrand = false;
+
+// The least share of such a ray that is followed on; and the most cut-out triangles it looks into, four
+// down to none as a pixel broadens from as fine as this, in metres, to twice that, about a micromap's
+// triangle: the next stops it, unseen.
+const float kLeastThroughToStrand = 0.3;
+const float kStrandLooks = 4.0;
+const float kStrandLooksFrom = 0.0005;
+
+// Whether hair is drawn at its best, and not everyday (frame.glsl).
+bool HairAtBest()
+{
+	return frame.environment.w != 0.0;
+}
 
 // What a ray in render space meets first, false for nothing, with gl_RayFlags' flags. Only a cut-out triangle
 // comes to the loop, and of one with a micromap only where that has it undecided: the structure has the rest
@@ -274,6 +292,14 @@ bool TraceRay(
     out RayHit hit)
 {
 	rayQueryEXT query;
+	uint mostCrossed = kMostCutOutsCrossed;
+	if (blendedStrand)
+	{
+		float finer = 2.0 - length(origin) * frame.environment.y / kStrandLooksFrom;
+		mostCrossed = uint(ceil(kStrandLooks * clamp(finer, 0.0, 1.0)));
+		if (mostCrossed == 0u)
+			flags |= gl_RayFlagsOpaqueEXT;
+	}
 
 	// By the mask too, as a micromap has the most of a cut-out opaque.
 	uint seen = (flags & gl_RayFlagsCullNoOpaqueEXT) != 0u ? kWholeInstances : kEveryInstance;
@@ -281,6 +307,9 @@ bool TraceRay(
 	uint crossed = 0u;
 	bool light = (flags & gl_RayFlagsTerminateOnFirstHitEXT) != 0u;
 	cameThrough = 1.0;
+	float leastThrough = blendedStrand ? kLeastThroughToStrand
+	                     : HairAtBest() ? kLeastThroughAtBest
+	                                    : kLeastThrough;
 	while (rayQueryProceedEXT(query))
 	{
 		RayHit met;
@@ -294,7 +323,8 @@ bool TraceRay(
 		float breadth = starts + spread * met.distance * frame.environment.y;
 		float stopped = CutOutStops(met, breadth);
 		cameThrough *= 1.0 - stopped;
-		if (++crossed > kMostCutOutsCrossed || (light ? cameThrough < kLeastThrough : stopped >= kSoftCovered))
+		if (++crossed > mostCrossed ||
+		    (light ? cameThrough < leastThrough : stopped >= kSoftCovered))
 			rayQueryConfirmIntersectionEXT(query);
 	}
 	if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT)
@@ -316,19 +346,26 @@ bool TraceRay(
 // shortcut: one share for every material, fitted to hair; a grille is denser, so give RayGeometry its own if one looks light.
 const float kCutOutShare = 0.125;
 
+// The same everyday (HairAtBest), when one ray in two passes by all that is cut out: as dark as the
+// other, for half the time, which is spent on the way through the cards and not in looking.
+const float kCutOutShareOfHalf = 0.3125;
+
 // How far off the nearest thing within so many metres either way along a ray is, for ambient occlusion, or -1 for
 // nothing. What is cut out is not looked into: where no micromap answers for it, a triangle of it stops its share of the 4 x 4 of pixels, by the
 // pixel's place in it, of 16, which the blur over the same 4 x 4 adds up. Within nearEnough a cut-out's hit ends it.
-float TraceOccluder(vec3 origin, vec3 direction, float most, float nearEnough, uint place)
+float TraceOccluder(vec3 origin, vec3 direction, float most, float nearEnough, uint place, uint ray)
 {
 	rayQueryEXT query;
 	rayQueryInitializeEXT(
-	    query, rayScene, gl_RayFlagsNoneEXT, kEveryInstance, origin, 0.0, direction, most);
+	    query, rayScene, gl_RayFlagsNoneEXT,
+	    !HairAtBest() && ((place + ray) & 1u) != 0u ? kWholeInstances : kEveryInstance, origin, 0.0,
+	    direction, most);
+	float share = HairAtBest() ? kCutOutShare : kCutOutShareOfHalf;
 	while (rayQueryProceedEXT(query))
 	{
 		// Each triangle's sixteenths start at a place of its own, so that cards in line do not leave the same gaps.
 		uint own = uint(rayQueryGetIntersectionPrimitiveIndexEXT(query, false)) * 2654435769u;
-		if (fract(float(own >> 16u) / 65536.0 + float(place) / 16.0) >= kCutOutShare)
+		if (fract(float(own >> 16u) / 65536.0 + float(place) / 16.0) >= share)
 			continue;
 		rayQueryConfirmIntersectionEXT(query);
 		if (rayQueryGetIntersectionTEXT(query, false) < nearEnough)

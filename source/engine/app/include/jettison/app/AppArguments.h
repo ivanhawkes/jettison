@@ -91,6 +91,10 @@ struct AppArguments
 	// (Render::PathSettings::rayReflections).
 	std::optional<bool> rayReflections;
 
+	// Hair at its best or everyday (--cinematic-hair, --no-cinematic-hair), over the setting
+	// render.cinematicHair; empty for the setting's (Render::IRenderer::SetCinematicHair).
+	std::optional<bool> cinematicHair;
+
 	// Anti-aliasing (--antialiasing msaa or temporal), over the setting render.antialiasing; empty for
 	// the setting's (Render::RendererOptions::antialiasing).
 	std::string antialiasing;

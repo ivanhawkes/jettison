@@ -10,6 +10,7 @@ display:
     ray_shadows: "Ombres en ray tracing"
     ray_occlusion: "Occlusion ambiante en ray tracing"
     ray_reflections: "Reflets en ray tracing"
+    cinematic_hair: "Cheveux cinématiques"
     meshlets: "Géométrie par meshlets"
     geometry_budget: "Mémoire pour la géométrie"
     texture_budget: "Mémoire pour les textures"

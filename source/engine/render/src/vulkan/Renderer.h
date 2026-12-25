@@ -341,6 +341,17 @@ class Renderer : private GradeTables
 		return m_ambientOcclusion;
 	}
 
+	// IRenderer::SetCinematicHair.
+	void SetCinematicHair(bool enabled)
+	{
+		m_cinematicHair = enabled;
+	}
+
+	bool GetCinematicHair() const
+	{
+		return m_cinematicHair;
+	}
+
 	// The share of the frame's light bloom spreads, 0 for none (docs/rendering-effects.md, "Bloom").
 	void SetBloom(float strength)
 	{
@@ -1251,6 +1262,7 @@ class Renderer : private GradeTables
 	std::uint64_t m_geometryBudget{0};
 	std::uint64_t m_textureBudget{0};
 	bool m_ambientOcclusion{true};
+	bool m_cinematicHair{false};
 
 	// Occlusion culling: whether it is asked for; whether this frame does it, having meshlets in its
 	// view; the pyramids' layout, for the targets' size; and the camera and projection that drew the

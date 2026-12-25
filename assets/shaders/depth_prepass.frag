@@ -7,6 +7,7 @@
 #ifdef ALPHA_TEST
 #include "alpha_test.glsl"
 #include "draw.glsl"
+#include "frame.glsl"
 #include "material.glsl"
 #include "mesh_tex_coords.glsl"
 #endif
@@ -70,7 +71,7 @@ void main()
 	    MaterialMaskedCoverage(
 	        MaterialTexture(kAlphaTestBaseColorTexture, MaterialTexCoord(kAlphaTestBaseColorTexture)),
 	        fragColor),
-	    MaterialParameter(kAlphaTestCutoff).xy);
+	    MaterialParameter(kAlphaTestCutoff).xy, frame.environment.y / gl_FragCoord.w);
 #endif
 	outNormal = vec4(normal * 0.5 + 0.5, coverage);
 #ifdef MOTION

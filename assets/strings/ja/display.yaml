@@ -10,6 +10,7 @@ display:
     ray_shadows: "レイトレーシングの影"
     ray_occlusion: "レイトレーシングの環境遮蔽"
     ray_reflections: "レイトレーシングの反射"
+    cinematic_hair: "シネマティックな髪"
     meshlets: "メッシュレット描画"
     geometry_budget: "ジオメトリ用メモリ"
     texture_budget: "テクスチャ用メモリ"

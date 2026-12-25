@@ -80,9 +80,19 @@ TEST_CASE("Material: a flat alpha at its cutoff is covered whole, and an edge sh
 	CHECK(Glsl::SoftCoverageOf(0.2f, 2.0f) == doctest::Approx(0.4));
 	CHECK(Glsl::SoftCoverageOf(0.6f, 2.0f) == 1.0f);
 	constexpr glm::vec2 kSoft{0.33f, 2.0f};
-	CHECK(Glsl::LaidCoverage(1.0f, kSoft) == 1.0f);
-	CHECK(Glsl::LaidCoverage(0.9f, kSoft) == 0.0f);
-	CHECK(Glsl::LaidCoverage(0.4f, {0.5f, 0.0f}) == 0.4f);
+	constexpr float kNear = 0.0005f;
+	CHECK(Glsl::LaidCoverage(1.0f, kSoft, kNear) == 1.0f);
+	CHECK(Glsl::LaidCoverage(0.9f, kSoft, kNear) == 0.0f);
+	CHECK(Glsl::LaidCoverage(0.4f, {0.5f, 0.0f}, kNear) == 0.4f);
+	CHECK(Glsl::FringeCoverage(0.9f, 0.0f, kNear) == doctest::Approx(0.9));
+	CHECK(Glsl::FringeCoverage(0.96f, 0.0f, kNear) == 0.0f);
+	CHECK(Glsl::FringeCoverage(0.04f, 0.05f, kNear) == 0.0f);
+
+	// Far off, what is half there is laid, and there is no fringe: a draw of it alone is left out.
+	const float half = (Glsl::kFringeFades + Glsl::kFringeEnds) / 2.0f;
+	CHECK(Glsl::FringeCoverage(0.4f, 0.0f, half) == doctest::Approx(0.2));
+	CHECK(Glsl::LaidCoverage(0.51f, kSoft, Glsl::kFringeEnds) == 1.0f);
+	CHECK(Glsl::FringeCoverage(0.49f, 0.0f, Glsl::kFringeEnds) == 0.0f);
 
 	// A strand thinner than a ray stops its share of it; what a cutoff cuts out stops all or none.
 	CHECK(Glsl::StoppedShare(0.02f, kSoft) == 0.0f);

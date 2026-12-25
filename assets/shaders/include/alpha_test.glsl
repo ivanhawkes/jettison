@@ -48,24 +48,49 @@ float MaskedCoverageOf(float alpha, float alphaWidth, float cutoff)
 // a faint line and not a pattern of dots.
 const float kWholeCovered = 0.95f;
 
+// The least coverage that counts where there is no share of it to take.
+const float kHalfCovered = 0.5f;
+
 float SoftCoverageOf(float alpha, float gain)
 {
 	precise float coverage = alpha * gain;
 	return clamp(coverage, 0.0f, 1.0f);
 }
 
+// How broad a pixel is on a surface, in metres, where the fringe starts to give way to a harder edge,
+// and where there is none left of it, so none is drawn: a strand is then a fiftieth of its breadth.
+const float kFringeFades = 0.0035f;
+const float kFringeEnds = 0.005f;
+
+// The least soft coverage that is laid with depth at a pixel that broad: with no fringe, half of it.
+float LeastLaid(float pixelMetres)
+{
+	float gone = clamp((pixelMetres - kFringeFades) / (kFringeEnds - kFringeFades), 0.0f, 1.0f);
+	return kWholeCovered + (kHalfCovered - kWholeCovered) * gone;
+}
+
 // The share of a pixel's samples the depth prepass covers.
-float LaidCoverage(float coverage, vec2 test)
+float LaidCoverage(float coverage, vec2 test, float pixelMetres)
 {
 	if (test.y <= 0.0f)
 		return coverage;
-	return coverage >= kWholeCovered ? 1.0f : 0.0f;
+	return coverage >= LeastLaid(pixelMetres) ? 1.0f : 0.0f;
+}
+
+// The share of its pixel the fringe covers, from the least of it given that shows: none where it is
+// laid.
+float FringeCoverage(float coverage, float least, float pixelMetres)
+{
+	float laid = LeastLaid(pixelMetres);
+	if (coverage >= laid)
+		return 0.0f;
+	float left = (laid - kHalfCovered) / (kWholeCovered - kHalfCovered);
+	return max(coverage - least, 0.0f) / (1.0f - least) * left;
 }
 
 // The least coverage that counts where there is one sample, a cascade's texel or a ray: half of it, or, with
 // soft coverage, a fifth, since a card's strands thinner than a texel still stop their share of the light
 // and cards lie several deep (by Betty's ear and hair beside Unreal's strands, docs/metahuman-shading.md).
-const float kHalfCovered = 0.5f;
 const float kSoftCovered = 0.2f;
 
 bool CoversOneSample(float coverage, vec2 test)
@@ -73,9 +98,10 @@ bool CoversOneSample(float coverage, vec2 test)
 	return coverage >= (test.y > 0.0f ? kSoftCovered : kHalfCovered);
 }
 
-// Soft coverage a ray takes for none, and for the whole of it. Between them it is a share of the ray, and what a
-// micromap answers for lies beyond them (Geometry::BakeOpacity).
-const float kNoneToRay = 0.05f;
+// Soft coverage everyday hair's fringe and any ray take for none, and a ray for the whole of it.
+// Between them it is a share of the ray, and what a micromap answers for lies beyond them
+// (Geometry::BakeOpacity).
+const float kFaintCovered = 0.05f;
 const float kWholeToRay = 0.9f;
 
 // The share of a ray's light a surface stops that it meets at an alpha: all or none by a cutoff, and with soft
@@ -84,7 +110,7 @@ float StoppedShare(float alpha, vec2 test)
 {
 	if (test.y <= 0.0f)
 		return CoversOneSample(MaskedCoverageOf(alpha, 0.0f, test.x), test) ? 1.0f : 0.0f;
-	return clamp((alpha * test.y - kNoneToRay) / (kWholeToRay - kNoneToRay), 0.0f, 1.0f);
+	return clamp((alpha * test.y - kFaintCovered) / (kWholeToRay - kFaintCovered), 0.0f, 1.0f);
 }
 
 // fwidth is GLSL's alone. test is the alphaTest parameter: x the cutoff, y soft coverage's gain, or 0.

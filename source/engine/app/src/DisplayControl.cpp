@@ -109,6 +109,7 @@ constexpr std::array kRules{
         .key = kRayReflectionsKey,
         .name = "display.setting.ray_reflections",
         .path = &Render::RenderPaths::rayReflections},
+    Rule{.key = kCinematicHairKey, .name = "display.setting.cinematic_hair"},
     Rule{
         .key = kMeshletsKey,
         .name = "display.setting.meshlets",
@@ -284,6 +285,8 @@ std::optional<std::string> DisplayControl::Held(std::string_view key) const
 		return either(m_arguments.rayOcclusion);
 	if (key == kRayReflectionsKey)
 		return either(m_arguments.rayReflections);
+	if (key == kCinematicHairKey)
+		return either(m_arguments.cinematicHair);
 	if (key == kGeometryBudgetKey)
 		return budget(m_arguments.geometryBudgetMiB);
 	if (key == kTextureBudgetKey)
@@ -342,6 +345,7 @@ void DisplayControl::Fill(Render::RendererOptions &options) const
 	options.fullscreen = AskedSwitch(kFullscreenKey).value_or(false);
 	if (const std::optional<std::string> vsync = Asked(kVsyncKey))
 		options.vsync = Named(kVsyncNames, *vsync);
+	options.cinematicHair = AskedSwitch(kCinematicHairKey).value_or(false);
 	if (const std::optional<std::string> antialiasing = Asked(kAntialiasingKey))
 		options.antialiasing =
 		    Named(kAntialiasingNames, *antialiasing).value_or(Render::Antialiasing::Msaa);
@@ -405,6 +409,15 @@ std::vector<DisplaySetting> DisplayControl::Settings(const Render::IRenderer &re
 			     "display.value.on",
 			     std::string{state.canFullscreen ? std::string_view{} : kWhyNoDisplay},
 			     {}},
+			    {std::string{kOff}, "display.value.off", {}, {}}};
+		}
+		else if (rule.key == kCinematicHairKey)
+		{
+			// What is asked for, which the renderer always has: a shot may have it on for a while.
+			setting.current = SwitchText(AskedSwitch(rule.key).value_or(false));
+			otherwise = kOff;
+			setting.choices = {
+			    {std::string{kOn}, "display.value.on", {}, {}},
 			    {std::string{kOff}, "display.value.off", {}, {}}};
 		}
 		else if (rule.key == kVsyncKey)
@@ -505,6 +518,8 @@ std::string DisplayControl::Set(
 	}
 	else if (rule->path != nullptr)
 		renderer.SetPaths(Paths());
+	else if (key == kCinematicHairKey)
+		renderer.SetCinematicHair(*AskedSwitch(key));
 	else if (key == kVsyncKey)
 		renderer.SetVsync(*Named(kVsyncNames, *read));
 	else if (key == kTextureBudgetKey)

@@ -596,6 +596,20 @@ Application::Application(
 		    console.Print(m_pRenderer->GetOcclusionCulling() ? "on" : "off");
 	    });
 	m_console.RegisterCommand(
+	    "cinematic_hair",
+	    "Draws hair at its best, for a close-up, or everyday, or says which: cinematic_hair [on|off]",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    {
+		    if (!arguments.empty())
+		    {
+			    const std::optional<bool> on = Core::ParseSwitch(arguments[0]);
+			    if (!on)
+				    throw std::invalid_argument{"takes on or off"};
+			    SetCinematicHair(*on);
+		    }
+		    console.Print(m_pRenderer->GetCinematicHair() ? "on" : "off");
+	    });
+	m_console.RegisterCommand(
 	    "fade_in",
 	    "Sets how many seconds a model first drawn after its scene is shown takes to fade in, 0 for "
 	    "none, or says what it is: fade_in [seconds]",
@@ -2498,7 +2512,25 @@ void Application::StopSequence()
 	m_pRenderer->SetLetterbox(0.0f);
 	m_pRenderer->SetSequenceGrade({}, 0.0f, 0.0f);
 	m_pRenderer->SetDepthOfField(0.0f, 0.0f, 0.0f);
+	ShowShotsHair(false);
 	m_sequenceFade = {};
+}
+
+
+void Application::ShowShotsHair(bool cinematic)
+{
+	if (cinematic == m_hairBeforeShot.has_value())
+		return;
+	if (cinematic)
+	{
+		m_hairBeforeShot = m_pRenderer->GetCinematicHair();
+		m_pRenderer->SetCinematicHair(true);
+	}
+	else
+	{
+		m_pRenderer->SetCinematicHair(*m_hairBeforeShot);
+		m_hairBeforeShot.reset();
+	}
 }
 
 
@@ -2519,6 +2551,7 @@ void Application::ShowSequence(entt::registry &registry)
 		m_pRenderer->SetDepthOfField(0.0f, 0.0f, 0.0f);
 	}
 
+	ShowShotsHair(player != nullptr && player->cinematicHair);
 	m_sequenceFade = player != nullptr ? Fade{player->fadeColor, player->fade} : Fade{};
 }
 
@@ -3177,6 +3210,16 @@ double Application::Alpha() const
 entt::entity Application::ActiveCamera() const
 {
 	return Scene::ActiveCamera(m_pScene->Registry());
+}
+
+
+void Application::SetCinematicHair(bool enabled)
+{
+	// Under a shot's own, which has it back when it ends.
+	if (m_hairBeforeShot)
+		m_hairBeforeShot = enabled;
+	else
+		m_pRenderer->SetCinematicHair(enabled);
 }
 
 

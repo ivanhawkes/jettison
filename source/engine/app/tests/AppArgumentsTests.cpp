@@ -78,6 +78,9 @@ TEST_CASE("each optional render path has a flag that turns it off")
 	CHECK(Parse({"--no-ray-reflections"})->rayReflections == false);
 
 	// Anti-aliasing is one of two, by name.
+	CHECK_FALSE(defaults->cinematicHair);
+	CHECK(Parse({"--cinematic-hair"})->cinematicHair == true);
+	CHECK(Parse({"--no-cinematic-hair"})->cinematicHair == false);
 	CHECK(defaults->antialiasing.empty());
 	CHECK(Parse({"--antialiasing", "temporal"})->antialiasing == "temporal");
 	CHECK(Parse({"--antialiasing", "msaa"})->antialiasing == "msaa");

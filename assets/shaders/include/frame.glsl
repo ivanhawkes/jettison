@@ -27,7 +27,8 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	vec4 sunDisc;
 	// x: the environment's roughest specular level, which roughness 1 samples; y: the angle one
 	// pixel covers at the centre of the view, in radians; z: how far a ray towards a light starts off a
-	// surface for each metre of its distance (lighting.glsl's RayStart).
+	// surface for each metre of its distance (lighting.glsl's RayStart); w: 1 while hair is drawn
+	// at its best, 0 everyday (Render::IRenderer::SetCinematicHair).
 	vec4 environment;
 	Sky sky;
 	// x: the lights in the light list, y: the debug view (kDebugView*, lighting.glsl), z: 1 when the

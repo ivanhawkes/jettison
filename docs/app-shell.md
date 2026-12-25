@@ -238,6 +238,7 @@ and ends the program with failure.
 | `--ray-occlusion`, `--no-ray-occlusion` | [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) or by the screen's depth, where it is on, over the setting `render.rayOcclusion` and the renderer's choice for the device |
 | `--antialiasing <msaa or temporal>` | [Anti-aliasing](rendering-effects.md#temporal-anti-aliasing), over the setting `render.antialiasing` |
 | `--ray-reflections`, `--no-ray-reflections` | [Reflections by rays](rendering.md#reflections-by-rays) or of the environment alone, over the setting `render.rayReflections` and the renderer's choice for the device |
+| `--cinematic-hair`, `--no-cinematic-hair` | [Hair at its best](rendering.md#two-qualities-of-hair) or everyday, over the setting `render.cinematicHair` |
 | `--ui-stencil <s8 \| d24 \| d32>` | Forces the UI stencil's format (`S8_UINT`, `D24_UNORM_S8_UINT`, `D32_SFLOAT_S8_UINT`), so a run draws a fallback the device would not choose; fails if the device lacks it |
 | `--meshlet-pool <slots>` | The meshlet page pool's slots, in place of its share of the geometry budget ([the page pool](rendering.md#the-meshlet-page-pool)): a small pool shows the streaming give way |
 | `--geometry-budget <MiB>` | The most geometry holds on the device, in MiB, fractions too, over the setting `render.geometryBudget` ([the geometry budget](rendering.md#the-geometry-budget)): a small one shows the indexed levels give way |
@@ -297,6 +298,7 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `view <name>` | Shows the shaded scene or a debug view by name, the names F3 steps through ([the views](rendering.md#the-debug-views)) |
 | `lod_threshold [pixels]` | Sets the pixels a level of detail's error may cover where it is drawn, or says it ([rendering](rendering.md#collecting-and-culling)) |
 | `occlusion_culling [on or off]` | Leaves out the meshlets hidden behind what the view draws, as by default, or draws them, or says which; the frame is the same ([occlusion culling](rendering.md#occlusion-culling)) |
+| `cinematic_hair [on or off]` | Draws [hair at its best](rendering.md#two-qualities-of-hair), or everyday, or says which |
 | `fade_in [seconds]` | Sets how long a model first drawn after its scene is shown takes to fade in, 0 for none, or says it ([fading in what loads late](rendering.md#fading-in-what-loads-late)) |
 | `orbit <yaw> <pitch> <distance> [target]` | Places the orbit camera at once, in radians and metres, about a target or a scene entity's id |
 | `shape <entity> <name> <weight>`, `shape <entity> <name> off` | Sets a shape's weight by its name on the scene entity of that id, over its clip's, or gives it back ([a glTF model's rig](animation.md#a-gltf-models-rig)); a control rig's control as `ctrl.<control>` ([RigLogic in the engine](characters.md#riglogic-in-the-engine)) |
@@ -342,6 +344,7 @@ choices, why this run cannot have one, and whether a change takes a restart, and
 | `render.frameLimit` | 30 to 1000 frames a second, 0 for none | 0 | At once |
 | `render.antialiasing` | `msaa`, `temporal` ([temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing)) | `msaa` | From the next start |
 | `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections` | `true`, `false` | The renderer's choice for the device | At once for a path the run started with; from the next start for one it did not |
+| `render.cinematicHair` | `true`, `false` ([two qualities of hair](rendering.md#two-qualities-of-hair)) | `false` | At once |
 | `render.meshlets` | `true`, `false` | `true` where the device can | From the next start |
 | `render.geometryBudget` | MiB, 64 to the device's memory | 1024 | From the next start |
 | `render.textureBudget` | MiB, 64 to the device's memory | 2048 | At once |

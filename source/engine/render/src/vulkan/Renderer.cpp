@@ -51,6 +51,11 @@ namespace Glsl
 {
 using namespace glm;
 #include "debug_view.glsl"
+
+// GLSL's qualifier, which C++ evaluates as written anyway.
+#define precise
+#include "alpha_test.glsl"
+#undef precise
 } // namespace Glsl
 
 static_assert(Glsl::kDebugViewShaded == static_cast<std::uint32_t>(DebugView::Shaded));
@@ -2138,7 +2143,8 @@ void Renderer::WriteFrame(
 		PlanHistory(constants, sceneRegistry, camera, seconds);
 	const float pixelAngle =
 	    2.0f * std::tan(camera.verticalFov * 0.5f) / static_cast<float>(std::max(extent.height, 1u));
-	constants.environment = glm::vec4(m_pEnvironment->GetMaxSpecularLevel(), pixelAngle, 0.0f, 0.0f);
+	constants.environment = glm::vec4(
+	    m_pEnvironment->GetMaxSpecularLevel(), pixelAngle, 0.0f, m_cinematicHair ? 1.0f : 0.0f);
 
 	// The lens is checked once the frame's field of view gives its focal length.
 	const bool lensRefused =
@@ -2797,7 +2803,12 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	{
 		std::uint32_t opaque{0};
 		std::uint32_t transparent{0};
+
+		// Of the transparent pass's, those that are an opaque one's fringe
+		// (MaterialBinding::fringePipeline).
+		std::uint32_t fringes{0};
 	};
+	const glm::dvec3 viewForward{m_frameFrustum.planes[0]};
 	const auto passesOf = [&](std::size_t drawIndex)
 	{
 		const Model &model = *draws[drawIndex].model;
@@ -2807,6 +2818,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		{
 			passes.opaque = material->DrawnIn(false) ? lod.primitiveCount : 0;
 			passes.transparent = material->DrawnIn(true) ? lod.primitiveCount : 0;
+			passes.fringes = material->transparent ? 0 : passes.transparent;
 			return passes;
 		}
 		for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
@@ -2815,6 +2827,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			const MaterialBinding &material = m_pMaterials->Ensure(model, primitive);
 			passes.opaque += material.DrawnIn(false) ? 1 : 0;
 			passes.transparent += material.DrawnIn(true) ? 1 : 0;
+			passes.fringes += material.DrawnIn(true) && !material.transparent ? 1 : 0;
 		}
 		return passes;
 	};
@@ -2883,7 +2896,14 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 				    continue;
 			    meshlets[drawIndex] = byMeshlets(drawIndex) ? 1 : 0;
 			    twoSided[drawIndex] = meshlets[drawIndex] != 0 && bothFaces(drawIndex) ? 1 : 0;
-			    const Passes passes = passesOf(drawIndex);
+			    Passes passes = passesOf(drawIndex);
+
+			    // Past where a fringe fades out, by the depth its shader goes by, a draw with nothing
+			    // else to blend has no more to.
+			    const double depth = glm::dot(viewForward, draw.bounds.centre) - draw.bounds.radius;
+			    if (passes.transparent == passes.fringes &&
+			        depth > Glsl::kFringeEnds * m_frameLods.pixelsPerRadian)
+				    passes.transparent = 0;
 			    drawPasses[drawIndex] = passes;
 
 			    // A skinned draw's pose can leave its model's bounds, so it is always drawn.

@@ -343,6 +343,9 @@ const float kHairShadowBreadth = 0.0016;
 // under a hundredth of the light through.
 const float kMostHairDepth = 0.03;
 
+// A depth into hair that is not known (HairScatteringShadowed).
+const float kUnknownDepth = -1.0;
+
 // How a light reaches a surface by rays: the first, given, which says how much of it nothing stands in the
 // way of, a strand finer than the ray stopping its share; and then, only where some was stopped,
 // - for hair that nothing but what is cut out stopped it for (stoppedByCutOut), how far the light has
@@ -391,7 +394,14 @@ LightReach ReachByRays(
 				reach.colours = max(
 				    reach.colours,
 				    lobes.skinSoftening * max(1.0 - hit.distance / lobes.skinRadius, 0.0));
-			if (hair ? !strands : strands || !spreads)
+			// As deep as what its one ray met lies off, which is seldom the outermost strand: a fair
+			// strand taken for less glows beside the solid hair about it, which counts its own. By the
+			// constant and not `most`, by which either quality took 2% longer or more by a lamp.
+			if (hair && blendedStrand)
+				reach.past = !strands ? kMostHairDepth
+				             : met    ? min(hit.distance, kMostHairDepth)
+				                      : kUnknownDepth;
+			if (blendedStrand || (hair ? !strands : strands || !spreads))
 				return reach;
 			ray = LightRay(
 			    RayStart(from, normal, toLight, length(from), hair ? 0.0 : lobes.skinRadius), toLight, end);
@@ -435,6 +445,21 @@ float CascadeShadow(
 	vec3 coordinate = ShadowMapCoordinate(frame.shadowMatrices[cascade], renderPosition + offset);
 	vec2 texel = clamp(spread / texelSize, 1.0, kMostShadowSpread) /
 	             vec2(textureSize(sunShadowMap, 0).xy);
+#ifdef RAY_QUERY
+	// The four at the corners cover the same texels, as finely as shows in one layer of many.
+	if (blendedStrand)
+	{
+		float corners = 0.0;
+		for (uint corner = 0u; corner < 4u; ++corner)
+			corners += textureGrad(
+			    sunShadowMap,
+			    vec4(
+			        coordinate.xy + (2.0 * vec2(corner & 1u, corner >> 1u) - 1.0) * texel,
+			        float(cascade), coordinate.z),
+			    vec2(0.0), vec2(0.0));
+		return 0.25 * corners;
+	}
+#endif
 	float lit = 0.0;
 	// With explicit gradients: the lookups are in control flow that differs between fragments, where
 	// implicit ones are undefined, and the maps have one level.
@@ -596,8 +621,8 @@ float SunShadowThroughSkin(vec3 renderPosition, float thickness, float depth)
 // How far the sun's light has come through casters to reach a point, in metres along it: the nearest
 // to the sun of the close map's four texels about the point, less the point's own depth, since the map
 // is orthographic and spans a texel's size times its resolution of depth; -1 where it is not known,
-// past the close map's end, whose depths are too coarse to count fibres by (HairScatteringShadowed). By a
-// ray, HairDepth.
+// past the close map's end, whose depths are too coarse to count fibres by (HairScatteringShadowed). By
+// rays, ReachByRays.
 float SunDepthPastCasters(vec3 renderPosition, float depth)
 {
 	if (depth >= frame.closeShadow.x)

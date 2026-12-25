@@ -13,6 +13,7 @@ display:
     ray_shadows: "Ray-traced shadows"
     ray_occlusion: "Ray-traced ambient occlusion"
     ray_reflections: "Ray-traced reflections"
+    cinematic_hair: "Cinematic hair"
     meshlets: "Meshlet geometry"
     geometry_budget: "Geometry memory"
     texture_budget: "Texture memory"
