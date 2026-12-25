@@ -83,4 +83,11 @@ TEST_CASE("Material: a flat alpha at its cutoff is covered whole, and an edge sh
 	CHECK(Glsl::LaidCoverage(1.0f, kSoft) == 1.0f);
 	CHECK(Glsl::LaidCoverage(0.9f, kSoft) == 0.0f);
 	CHECK(Glsl::LaidCoverage(0.4f, {0.5f, 0.0f}) == 0.4f);
+
+	// A strand thinner than a ray stops its share of it; what a cutoff cuts out stops all or none.
+	CHECK(Glsl::StoppedShare(0.02f, kSoft) == 0.0f);
+	CHECK(Glsl::StoppedShare(0.2375f, kSoft) == doctest::Approx(0.5));
+	CHECK(Glsl::StoppedShare(0.46f, kSoft) == 1.0f);
+	CHECK(Glsl::StoppedShare(0.49f, {0.5f, 0.0f}) == 0.0f);
+	CHECK(Glsl::StoppedShare(0.5f, {0.5f, 0.0f}) == 1.0f);
 }

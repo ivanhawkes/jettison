@@ -48,12 +48,12 @@ constexpr std::size_t kLong = sizeof(std::uint64_t);
 
 // The breadth of the coarsest level baked for, in metres: the least a light's ray to hair is
 // (lighting.glsl's kHairShadowBreadth).
-constexpr float kOpacityBreadth = 0.0008f;
+constexpr float kOpacityBreadth = 0.0016f;
 
 // How far apart the places read are, in texels of the level read.
 constexpr float kSampleTexels = 0.5f;
 
-// How near the least alpha a place is left undecided: what the device's block compression and its
+// How near either of LeastAlphas a place is left undecided: what the device's block compression and its
 // filter's weights may differ by from the texels read here.
 constexpr float kAlphaMargin = 4.0f / 255.0f;
 
@@ -69,23 +69,37 @@ constexpr std::size_t kChunk = 64;
 constexpr int kHalvings = 32;
 
 
-// The least alpha of the texture that stops a ray: over 1 where none does, under 0 where any does.
-float LeastAlpha(const CutOut &cutOut)
+// The least alphas of the texture that stop any of a ray, and the whole of it: over 1 where none does,
+// under 0 where every one does.
+struct LeastAlphas
 {
-	const auto stops = [&](float alpha)
-	{ return OpacityGlsl::CoversRay(alpha * cutOut.alpha, cutOut.test); };
-	if (!stops(1.0f))
-		return 2.0f;
-	if (stops(0.0f))
-		return -1.0f;
-	float under = 0.0f;
-	float least = 1.0f;
-	for (int halving = 0; halving < kHalvings; ++halving)
+	float any{0.0f};
+	float whole{0.0f};
+};
+
+
+LeastAlphas LeastAlphasOf(const CutOut &cutOut)
+{
+	const auto least = [&](const auto &stops)
 	{
-		const float middle = (under + least) * 0.5f;
-		(stops(middle) ? least : under) = middle;
-	}
-	return least;
+		const auto at = [&](float alpha)
+		{ return stops(OpacityGlsl::StoppedShare(alpha * cutOut.alpha, cutOut.test)); };
+		if (!at(1.0f))
+			return 2.0f;
+		if (at(0.0f))
+			return -1.0f;
+		float under = 0.0f;
+		float over = 1.0f;
+		for (int halving = 0; halving < kHalvings; ++halving)
+		{
+			const float middle = (under + over) * 0.5f;
+			(at(middle) ? over : under) = middle;
+		}
+		return over;
+	};
+	return {
+	    least([](float share) { return share > 0.0f; }),
+	    least([](float share) { return share >= 1.0f; })};
 }
 
 
@@ -212,7 +226,7 @@ struct BakedTriangle
 class Baker
 {
   public:
-	Baker(std::span<const AlphaLevel> levels, float coarsest, float least)
+	Baker(std::span<const AlphaLevel> levels, float coarsest, const LeastAlphas &least)
 	    : m_size{levels.front().width, levels.front().height}, m_least{least}
 	{
 		m_coarsest = std::clamp(coarsest, 0.0f, static_cast<float>(levels.size() - 1));
@@ -275,6 +289,13 @@ class Baker
 	}
 
   private:
+	bool Undecided(const Range &range) const
+	{
+		return range.lowest < m_least.whole + kAlphaMargin &&
+		       range.highest >= m_least.any - kAlphaMargin;
+	}
+
+
 	std::uint8_t State(
 	    const glm::vec2 &corner, const glm::vec2 &along, const glm::vec2 &across, float edge) const
 	{
@@ -292,14 +313,14 @@ class Baker
 				range = Mix(range, m_levels[read.finer + 1].Bounds(lowest, highest), read.share);
 
 			// The box is broader than the triangle, so one it does not decide is read place by place.
-			if (range.lowest < m_least + kAlphaMargin && range.highest >= m_least - kAlphaMargin)
+			if (Undecided(range))
 				range = Sampled(read, corner, along, across, edge);
 			all.lowest = std::min(all.lowest, range.lowest);
 			all.highest = std::max(all.highest, range.highest);
-			if (all.lowest < m_least + kAlphaMargin && all.highest >= m_least - kAlphaMargin)
+			if (Undecided(all))
 				return kUndecided;
 		}
-		return all.lowest >= m_least + kAlphaMargin ? kThere : kEmpty;
+		return all.lowest >= m_least.whole + kAlphaMargin ? kThere : kEmpty;
 	}
 
 
@@ -322,14 +343,14 @@ class Baker
 					alpha = glm::mix(alpha, m_levels[read.finer + 1].Alpha(uv), read.share);
 				range.lowest = std::min(range.lowest, alpha);
 				range.highest = std::max(range.highest, alpha);
-				if (range.lowest < m_least + kAlphaMargin && range.highest >= m_least - kAlphaMargin)
+				if (Undecided(range))
 					return range;
 			}
 		return range;
 	}
 
 	glm::vec2 m_size;
-	float m_least{0.0f};
+	LeastAlphas m_least;
 	float m_coarsest{0.0f};
 	std::vector<ReadLevel> m_read;
 	std::vector<Filtered> m_levels;
@@ -558,7 +579,8 @@ std::optional<OpacityPart> BakeOpacity(
 	const float texels =
 	    corners->perMetre *
 	    std::sqrt(static_cast<float>(levels.front().width) * static_cast<float>(levels.front().height));
-	const Baker baker{levels, std::log2(std::max(texels * kOpacityBreadth, 1.0f)), LeastAlpha(cutOut)};
+	const Baker baker{
+	    levels, std::log2(std::max(texels * kOpacityBreadth, 1.0f)), LeastAlphasOf(cutOut)};
 	const std::size_t count = corners->uvs.size() / kCorners;
 	std::vector<BakedTriangle> triangles(count);
 	const auto bake = [&](std::size_t chunk)

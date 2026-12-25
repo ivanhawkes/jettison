@@ -150,9 +150,12 @@ TEST_CASE("Opacity: a triangle of one state has no micro-triangles, whatever its
 	// So near the cutoff that the device's own filter may read it either way.
 	CHECK(states(128, kCutOut) == Indices{-4, -4});
 
-	// Soft coverage stops a ray at a fifth of its gain's alpha, and the material's own alpha thins it.
-	CHECK(states(40, {"a", "", 1.0f, {0.33f, 2.0f}}) == Indices{-2, -2});
-	CHECK(states(40, {"a", "", 0.25f, {0.33f, 2.0f}}) == Indices{-1, -1});
+	// Soft coverage stops a share of a ray between none and the whole, which is for the shader to say,
+	// and the material's own alpha thins it.
+	CHECK(states(200, {"a", "", 1.0f, {0.33f, 2.0f}}) == Indices{-2, -2});
+	CHECK(states(40, {"a", "", 1.0f, {0.33f, 2.0f}}) == Indices{-4, -4});
+	CHECK(states(2, {"a", "", 1.0f, {0.33f, 2.0f}}) == Indices{-1, -1});
+	CHECK(states(200, {"a", "", 0.5f, {0.33f, 2.0f}}) == Indices{-4, -4});
 
 	// A set the mesh lacks is no bake.
 	CHECK_FALSE(BakeOpacity(*square, 0, 0, {"a", "detail", 1.0f, {0.5f, 0.0f}}, Holed()));

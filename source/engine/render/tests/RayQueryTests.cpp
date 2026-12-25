@@ -495,9 +495,10 @@ TEST_CASE("Ray query: a ray goes through the hole in what is cut out and stops w
 	CHECK(Misses(found[3]));
 	CHECK(Hits(found[4], kWholeDraw, kBack));
 
-	// A cutoff no alpha reaches cuts out all of it; and soft coverage stops a ray at a fifth.
+	// A cutoff no alpha reaches cuts out all of it; and soft coverage stops a ray where it would stop a
+	// fifth of a light's (StoppedShare).
 	CHECK(Misses(Trace(device, structures, rays, record, {1.01f, 0.0f})[0]));
-	CHECK(Hits(Trace(device, structures, rays, record, {0.5f, 0.25f})[0], kCut, kBack));
+	CHECK(Hits(Trace(device, structures, rays, record, {0.5f, 0.3f})[0], kCut, kBack));
 	CHECK(Misses(Trace(device, structures, rays, record, {0.5f, 0.15f})[0]));
 
 	// Deformed, it is cut out where its vertices are now.

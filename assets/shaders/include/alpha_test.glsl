@@ -73,12 +73,18 @@ bool CoversOneSample(float coverage, vec2 test)
 	return coverage >= (test.y > 0.0f ? kSoftCovered : kHalfCovered);
 }
 
-// Whether a surface is there for a ray that meets it at an alpha: as a cascade's texel has it, but that a ray
-// has no pixel to sharpen the edge across or to dither by.
-bool CoversRay(float alpha, vec2 test)
+// Soft coverage a ray takes for none, and for the whole of it. Between them it is a share of the ray, and what a
+// micromap answers for lies beyond them (Geometry::BakeOpacity).
+const float kNoneToRay = 0.05f;
+const float kWholeToRay = 0.9f;
+
+// The share of a ray's light a surface stops that it meets at an alpha: all or none by a cutoff, and with soft
+// coverage as much as is there, since a strand thinner than the ray darkens by its share.
+float StoppedShare(float alpha, vec2 test)
 {
-	return CoversOneSample(
-	    test.y > 0.0f ? alpha * test.y : MaskedCoverageOf(alpha, 0.0f, test.x), test);
+	if (test.y <= 0.0f)
+		return CoversOneSample(MaskedCoverageOf(alpha, 0.0f, test.x), test) ? 1.0f : 0.0f;
+	return clamp((alpha * test.y - kNoneToRay) / (kWholeToRay - kNoneToRay), 0.0f, 1.0f);
 }
 
 // fwidth is GLSL's alone. test is the alphaTest parameter: x the cutoff, y soft coverage's gain, or 0.

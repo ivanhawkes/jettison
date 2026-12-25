@@ -102,20 +102,21 @@ void AddHitLights(
 	}
 
 	vec3 toSun = frame.sunDirection.xyz;
-	bool sunLit = sunFaces;
+	float sunLit = sunFaces ? 1.0 : 0.0;
 	uint rays = shadowed.count + (sunFaces ? 1u : 0u);
 	for (uint index = 0u; index < rays; ++index)
 	{
 		bool sun = index == shadowed.count;
 		LightRay ray = LightRay(sunStart, toSun, kNoEnd);
 		bool casts = sun || LocalRay(at, normal, lights[shadowed.light[index]], 0.0, ray);
-		bool blocked = casts && LightBlocked(ray.origin, ray.way, ray.end);
+		float reaching = casts ? LightReaching(ray.origin, ray.way, ray.end) : 1.0;
 		if (sun)
 		{
-			sunLit = !blocked;
+			sunLit = reaching;
 			continue;
 		}
-		float lit = blocked ? mix(0.0, 1.0, ShadowCascadeBlend(length(at), kShadowRayRange)) : 1.0;
+		float lit = reaching < 1.0 ? mix(reaching, 1.0, ShadowCascadeBlend(length(at), kShadowRayRange))
+		                           : 1.0;
 		if (lit > 0.0)
 			local += LocalLighting(
 			             surface, lobes, normal, toViewer, at, lights[shadowed.light[index]]) *
@@ -123,9 +124,9 @@ void AddHitLights(
 	}
 	raySurface = drawn;
 	radiance += local;
-	if (sunLit)
+	if (sunLit > 0.0)
 		radiance += EvaluatePrincipled(surface, lobes, normal, toViewer, toSun) *
-		            frame.sunColorIntensity.rgb * frame.sunColorIntensity.a;
+		            frame.sunColorIntensity.rgb * (frame.sunColorIntensity.a * sunLit);
 }
 
 // The light the surface a ray hits sends back along it, the pixel's view there so many metres broad. It

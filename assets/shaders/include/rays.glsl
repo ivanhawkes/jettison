@@ -235,11 +235,11 @@ vec4 HitTexture(HitPoint point, uint slot)
 // left is taken as dark.
 const uint kMostCutOutsCrossed = 64u;
 
-// Whether a cut-out triangle stops a ray that meets it: whether its alpha is there, by the cutoff and the
+// The share of a ray a cut-out triangle it meets stops: how much of it is there, by the cutoff and the
 // texture's levels as the raster has them (alpha_test.glsl), the level's texels as broad as the ray is, in
 // metres. The level is by the geometry's density and not the triangle's own, whose three positions would be
 // most of what a crossing reads. A level not loaded yet, or fading in, is not read (HitTexel).
-bool CutOutStops(RayHit hit, float breadth)
+float CutOutStops(RayHit hit, float breadth)
 {
 	RayInstance instance = rayInstances[hit.draw];
 	RayGeometry geometry = rayGeometries[instance.firstGeometry + hit.geometry];
@@ -253,15 +253,21 @@ bool CutOutStops(RayHit hit, float breadth)
 	uint colorSet = MaterialSetsOf(material).y;
 	if (colorSet != 0u)
 		alpha *= HitColor(instance, hit, vertices, colorSet - 1u).a;
-	return CoversRay(alpha, MaterialParameterOf(material, kAlphaTestCutoff).xy);
+	return StoppedShare(alpha, MaterialParameterOf(material, kAlphaTestCutoff).xy);
 }
 
-// Whether what stopped the last ray LightBlocked traced was cut out.
+// Whether what stopped the last ray traced was cut out; and, for one that ends at the first thing it meets, a
+// light's, the share of it that came through the cut-outs that stopped a part.
 bool stoppedByCutOut = false;
+float cameThrough = 1.0;
+
+// The least share of a light's ray that is followed on.
+const float kLeastThrough = 0.02;
 
 // What a ray in render space meets first, false for nothing, with gl_RayFlags' flags. Only a cut-out triangle
 // comes to the loop, and of one with a micromap only where that has it undecided: the structure has the rest
-// opaque, which the device takes itself. A draw's cut-out geometries are its first. The ray starts as broad as
+// opaque, which the device takes itself. A light's ray goes on through what stops a part of it (cameThrough); any
+// other is stopped or not. A draw's cut-out geometries are its first. The ray starts as broad as
 // given, in metres, and broadens as a pixel's view does over a share of the way it goes.
 bool TraceRay(
     vec3 origin, vec3 direction, float least, float most, uint flags, float starts, float spread,
@@ -273,6 +279,8 @@ bool TraceRay(
 	uint seen = (flags & gl_RayFlagsCullNoOpaqueEXT) != 0u ? kWholeInstances : kEveryInstance;
 	rayQueryInitializeEXT(query, rayScene, flags, seen, origin, least, direction, most);
 	uint crossed = 0u;
+	bool light = (flags & gl_RayFlagsTerminateOnFirstHitEXT) != 0u;
+	cameThrough = 1.0;
 	while (rayQueryProceedEXT(query))
 	{
 		RayHit met;
@@ -284,7 +292,9 @@ bool TraceRay(
 		met.front = rayQueryGetIntersectionFrontFaceEXT(query, false);
 		met.toRender = rayQueryGetIntersectionObjectToWorldEXT(query, false);
 		float breadth = starts + spread * met.distance * frame.environment.y;
-		if (++crossed > kMostCutOutsCrossed || CutOutStops(met, breadth))
+		float stopped = CutOutStops(met, breadth);
+		cameThrough *= 1.0 - stopped;
+		if (++crossed > kMostCutOutsCrossed || (light ? cameThrough < kLeastThrough : stopped >= kSoftCovered))
 			rayQueryConfirmIntersectionEXT(query);
 	}
 	if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionTriangleEXT)
@@ -362,18 +372,18 @@ bool BodyBlocks(vec3 origin, vec3 toLight, float end)
 	return false;
 }
 
-// Whether anything stands within so many metres of a point in render space towards a light, whose
-// direction is unit length: a body, or an instance hit from either side, as the cascades draw both, by
-// one ray that ends at the first it meets, no broader further on.
-bool LightBlocked(vec3 origin, vec3 toLight, float end)
+// The share of a light that reaches a point in render space from within so many metres towards it, whose
+// direction is unit length: none past a body, or an instance hit from either side, as the cascades draw
+// both, by one ray that ends at the first it meets, no broader further on.
+float LightReaching(vec3 origin, vec3 toLight, float end)
 {
-	stoppedByCutOut = false;
-	if (BodyBlocks(origin, toLight, end))
-		return true;
 	RayHit hit;
-	return TraceRay(
-	    origin, toLight, 0.0, min(end, kFarthestRay), gl_RayFlagsTerminateOnFirstHitEXT,
-	    ShadowBreadth(origin), 0.0, hit);
+	if (BodyBlocks(origin, toLight, end) ||
+	    TraceRay(
+	        origin, toLight, 0.0, min(end, kFarthestRay), gl_RayFlagsTerminateOnFirstHitEXT,
+	        ShadowBreadth(origin), 0.0, hit))
+		return 0.0;
+	return cameThrough;
 }
 
 #endif
