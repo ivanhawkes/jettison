@@ -76,6 +76,9 @@ TEST_CASE("each optional render path has a flag that turns it off")
 	CHECK_FALSE(defaults->rayReflections);
 	CHECK(Parse({"--ray-reflections"})->rayReflections == true);
 	CHECK(Parse({"--no-ray-reflections"})->rayReflections == false);
+	CHECK_FALSE(defaults->softShadows);
+	CHECK(Parse({"--soft-shadows"})->softShadows == true);
+	CHECK(Parse({"--no-soft-shadows"})->softShadows == false);
 
 	// Anti-aliasing is one of two, by name.
 	CHECK_FALSE(defaults->cinematicHair);

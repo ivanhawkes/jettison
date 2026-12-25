@@ -60,6 +60,7 @@ class VulkanRenderer final : public IRenderer
 
 		m_pDeviceContext = std::make_shared<DeviceContext>(m_pWindow);
 		m_pDeviceContext->SetRequestedDevice(m_options.gpu);
+		m_options.paths.temporal = m_options.antialiasing == Antialiasing::Temporal;
 		m_pDeviceContext->SetPathSettings(m_options.paths);
 		m_pDeviceContext->SetAntialiasing(m_options.antialiasing);
 		m_pDeviceContext->Init();
@@ -290,7 +291,10 @@ class VulkanRenderer final : public IRenderer
 
 	void SetPaths(const PathSettings &settings) override
 	{
-		m_pRenderer->SetPaths(PathsFor(settings));
+		// By the anti-aliasing the run has: another waits for the next start.
+		PathSettings now = settings;
+		now.temporal = m_pDeviceContext->GetAntialiasing() == Antialiasing::Temporal;
+		m_pRenderer->SetPaths(PathsFor(now));
 	}
 
 

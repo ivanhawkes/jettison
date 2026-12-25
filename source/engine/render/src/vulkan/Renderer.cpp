@@ -426,7 +426,7 @@ void Renderer::SetPaths(const RenderPaths &wanted)
 	const RenderPaths &made = m_pDeviceContext->Paths();
 	for (PathState RenderPaths::*const path :
 	     {&RenderPaths::rayTracing, &RenderPaths::rayShadows, &RenderPaths::rayOcclusion,
-	      &RenderPaths::rayReflections})
+	      &RenderPaths::rayReflections, &RenderPaths::softShadows})
 		if ((made.*path).enabled)
 			m_paths.*path = wanted.*path;
 }

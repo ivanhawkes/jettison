@@ -316,6 +316,17 @@ DevicePaths ChoosePaths(const DeviceCapabilities &capabilities, const PathSettin
 	    settings.rayReflections, "--no-ray-reflections or render.rayReflections", "--ray-reflections",
 	    "the ray-traced shadows' path", paths.rayShadows, PathOff::RayShadows);
 
+	// On a CPU too where the shadows it softens are asked for there.
+	paths.softShadows = Decide(
+	    settings.softShadows, "--soft-shadows or render.softShadows turns it on",
+	    Lacking({{"the ray-traced shadows' path", paths.rayShadows.enabled}}),
+	    paths.rayShadows.off == PathOff::Cpu ? PathOff::Cpu
+	                                         : OffWith(paths.rayShadows, PathOff::RayShadows));
+	if (paths.softShadows.enabled && !settings.temporal)
+		paths.softShadows = {
+		    false, "it needs temporal anti-aliasing (--antialiasing temporal or render.antialiasing)",
+		    PathOff::Temporal};
+
 	// Attached to the ray tracing path's structures.
 	const bool micromaps = capabilities.micromap &&
 	                       capabilities.maxOpacitySubdivision >= Geometry::kMostOpacitySubdivision;
@@ -388,6 +399,7 @@ std::vector<std::string> DescribeCapabilities(
 	lines.push_back("Path " + PathText("ray-traced shadows", paths.rayShadows));
 	lines.push_back("Path " + PathText("ray-traced ambient occlusion", paths.rayOcclusion));
 	lines.push_back("Path " + PathText("ray-traced reflections", paths.rayReflections));
+	lines.push_back("Path " + PathText("soft shadows", paths.softShadows));
 	lines.push_back("Path " + PathText("opacity micromaps", paths.opacityMicromaps));
 	lines.push_back("Path " + PathText("mega geometry", paths.megaGeometry));
 

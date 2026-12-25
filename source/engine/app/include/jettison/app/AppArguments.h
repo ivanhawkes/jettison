@@ -91,6 +91,11 @@ struct AppArguments
 	// (Render::PathSettings::rayReflections).
 	std::optional<bool> rayReflections;
 
+	// The sun's shadow as wide at its edge as the sun's disc makes it (--soft-shadows,
+	// --no-soft-shadows), over the setting render.softShadows; hard without either
+	// (Render::PathSettings::softShadows).
+	std::optional<bool> softShadows;
+
 	// Hair at its best or everyday (--cinematic-hair, --no-cinematic-hair), over the setting
 	// render.cinematicHair; empty for the setting's (Render::IRenderer::SetCinematicHair).
 	std::optional<bool> cinematicHair;

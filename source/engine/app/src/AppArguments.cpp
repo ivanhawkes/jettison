@@ -105,6 +105,7 @@ void PrintUsage(const char *argv0)
 	             " [--gpu <name>] [--no-meshlets] [--meshlet-pool <slots>] "
 	             "[--geometry-budget <MiB>] [--texture-budget <MiB>] [--no-ray-tracing] "
 	             "[--[no-]ray-shadows] [--[no-]ray-occlusion] [--[no-]ray-reflections] "
+	             "[--[no-]soft-shadows] "
 	             "[--[no-]cinematic-hair] "
 	             "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
 	             " [--no-sound] "
@@ -189,6 +190,10 @@ std::optional<AppArguments> ParseAppArguments(
 			arguments.rayReflections = true;
 		else if (argument == "--no-ray-reflections")
 			arguments.rayReflections = false;
+		else if (argument == "--soft-shadows")
+			arguments.softShadows = true;
+		else if (argument == "--no-soft-shadows")
+			arguments.softShadows = false;
 		else if (argument == "--cinematic-hair")
 			arguments.cinematicHair = true;
 		else if (argument == "--no-cinematic-hair")

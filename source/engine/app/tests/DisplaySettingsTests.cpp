@@ -190,6 +190,50 @@ TEST_CASE("Display settings: what is drawn on a ray path goes and comes back wit
 }
 
 
+TEST_CASE(
+    "Display settings: soft shadows are off, and need temporal anti-aliasing and ray-traced shadows")
+{
+	Core::Config kept;
+	Run run{kept};
+	CHECK(run.Of(kSoftShadowsKey).value == "false");
+	CHECK(run.WhyNot(kSoftShadowsKey, "true") == kWhyTemporal);
+	CHECK_THROWS_AS(run.display.Set(kSoftShadowsKey, "true", run.renderer), std::invalid_argument);
+
+	// Chosen after the anti-aliasing, both wait for the next start, which has them.
+	kept.Set(kAntialiasingKey, run.display.Set(kAntialiasingKey, "temporal", run.renderer));
+	kept.Set(kSoftShadowsKey, run.display.Set(kSoftShadowsKey, "true", run.renderer));
+	CHECK(run.Of(kSoftShadowsKey).current == "false");
+	CHECK(run.Of(kSoftShadowsKey).restart);
+	CHECK(run.Of(kSoftShadowsKey).why == kWhyRestart);
+	Run next{kept};
+	CHECK(next.renderer.drawn.softShadows.enabled);
+
+	// There they go and come back at once, alone or with the shadows they soften.
+	next.display.Set(kSoftShadowsKey, "false", next.renderer);
+	CHECK_FALSE(next.renderer.drawn.softShadows.enabled);
+	CHECK(next.renderer.drawn.rayShadows.enabled);
+	next.display.Set(kSoftShadowsKey, "true", next.renderer);
+	CHECK(next.renderer.drawn.softShadows.enabled);
+	next.display.Set(kRayShadowsKey, "false", next.renderer);
+	CHECK_FALSE(next.renderer.drawn.softShadows.enabled);
+	CHECK(next.Of(kSoftShadowsKey).why == kWhyRayShadows);
+	next.display.Set(kRayShadowsKey, "true", next.renderer);
+
+	// Another anti-aliasing is the next start's, so this run keeps them, and says what the next has
+	// not.
+	next.display.Set(kAntialiasingKey, "msaa", next.renderer);
+	CHECK(next.renderer.drawn.softShadows.enabled);
+	CHECK(next.WhyNot(kSoftShadowsKey, "true") == kWhyTemporal);
+
+	AppArguments arguments;
+	arguments.softShadows = false;
+	CHECK_FALSE(Run{kept, arguments}.renderer.drawn.softShadows.enabled);
+	arguments.softShadows = true;
+	arguments.antialiasing = "temporal";
+	CHECK(Run{Core::Config{}, arguments}.renderer.drawn.softShadows.enabled);
+}
+
+
 TEST_CASE("Display settings: what the device and the display lack is said, and refused")
 {
 	QuietRenderer plain;
@@ -388,6 +432,7 @@ TEST_CASE("Display settings: every word a screen shows of them is in each of the
 	    std::string{kWhyCpu},
 	    std::string{kWhyRayTracing},
 	    std::string{kWhyRayShadows},
+	    std::string{kWhyTemporal},
 	    std::string{kWhySurface},
 	    std::string{kWhyNoDisplay},
 	    std::string{kWhyMemory},

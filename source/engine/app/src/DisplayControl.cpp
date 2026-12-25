@@ -109,6 +109,10 @@ constexpr std::array kRules{
         .key = kRayReflectionsKey,
         .name = "display.setting.ray_reflections",
         .path = &Render::RenderPaths::rayReflections},
+    Rule{
+        .key = kSoftShadowsKey,
+        .name = "display.setting.soft_shadows",
+        .path = &Render::RenderPaths::softShadows},
     Rule{.key = kCinematicHairKey, .name = "display.setting.cinematic_hair"},
     Rule{
         .key = kMeshletsKey,
@@ -222,6 +226,8 @@ Render::PathSettings Asking(Render::PathSettings settings, std::string_view key)
 		on(settings.rayOcclusion);
 	else if (key == kRayReflectionsKey)
 		on(settings.rayReflections);
+	else if (key == kSoftShadowsKey)
+		settings.softShadows = true;
 	return settings;
 }
 
@@ -236,6 +242,7 @@ std::string_view WhyOff(Render::PathOff off)
 		case Render::PathOff::Device: return kWhyDevice;
 		case Render::PathOff::RayTracing: return kWhyRayTracing;
 		case Render::PathOff::RayShadows: return kWhyRayShadows;
+		case Render::PathOff::Temporal: return kWhyTemporal;
 	}
 	return {};
 }
@@ -292,6 +299,8 @@ std::optional<std::string> DisplayControl::Held(std::string_view key) const
 		return either(m_arguments.rayOcclusion);
 	if (key == kRayReflectionsKey)
 		return either(m_arguments.rayReflections);
+	if (key == kSoftShadowsKey)
+		return either(m_arguments.softShadows);
 	if (key == kCinematicHairKey)
 		return either(m_arguments.cinematicHair);
 	if (key == kGeometryBudgetKey)
@@ -346,6 +355,9 @@ Render::PathSettings DisplayControl::Paths() const
 	paths.rayShadows = part(kRayShadowsKey);
 	paths.rayOcclusion = part(kRayOcclusionKey);
 	paths.rayReflections = part(kRayReflectionsKey);
+	paths.softShadows = AskedSwitch(kSoftShadowsKey).value_or(false);
+	paths.temporal =
+	    Asked(kAntialiasingKey) == NameOf(kAntialiasingNames, Render::Antialiasing::Temporal);
 	paths.uiStencil = m_arguments.uiStencil;
 	return paths;
 }
