@@ -353,7 +353,8 @@ How each reaches the picture is in [presenting](rendering.md#presenting). Of wha
 
 - **`value` is the player's, `current` the run's.** Where they differ `why` says so: a restart is due,
   the command line holds it, or the run cannot have it. A value kept on another machine is so shown as
-  chosen and lacking, never changed into another.
+  chosen and lacking, never changed into another. So is a part of ray tracing kept on, on a CPU device: there only
+  `--ray-shadows` and its like draw it, and `kWhyCpu` is the reason of all three, for a screen to know such a device by.
 - **Words are keys** of the engine's tables, `strings/<language>/display.yaml`: a setting's name, a
   choice's text, which takes its value as `{0}`, and each reason (`kWhyDevice` and the rest), which a
   game may word again as any [string](ui.md#string-tables). `detail` is the log's English, naming what the

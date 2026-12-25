@@ -27,6 +27,7 @@ display:
     mebibytes: "{0} Mio"
   why:
     device: "cette carte graphique ne le permet pas"
+    cpu: "cet ordinateur dessine sans carte graphique, bien trop lentement pour les rayons"
     ray_tracing: "le ray tracing doit être activé"
     ray_shadows: "les ombres en ray tracing doivent être activées"
     surface: "l’écran ne le propose pas"

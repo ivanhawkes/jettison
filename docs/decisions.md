@@ -1493,6 +1493,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   programs and structures are then there, and the frame already chooses what it traces. Rejected: making
   every path's on every device, which costs start-up and memory for what is off; and building the
   renderer again. [Presenting](rendering.md#presenting)
+- **A setting never asks a CPU device for rays; only the command line does** (2026-12-25, J131). A file kept on a graphics
+  card, where on is the default, is no wish to trace at seconds a frame. The reason is one of its own, so a screen
+  knows such a device. [Display settings](app-shell.md#display-settings)
 - **The frame limit is one sleep to a deadline, with no spin** (2026-12-25, J127). A spin's last fraction of
   a millisecond costs a core, and the lateness of a sleep does not add up, since each frame is due from the
   one before's due time. [Display settings](app-shell.md#display-settings)

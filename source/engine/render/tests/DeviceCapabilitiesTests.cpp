@@ -120,6 +120,8 @@ TEST_CASE("Device paths: the sun's shadows are traced on the ray tracing path, o
 	CHECK(slow.rayTracing.enabled);
 	CHECK_FALSE(slow.rayShadows.enabled);
 	CHECK(slow.rayShadows.why.find("a CPU") != std::string::npos);
+	for (const PathState &path : {slow.rayShadows, slow.rayOcclusion, slow.rayReflections})
+		CHECK(path.off == PathOff::Cpu);
 	CHECK(ChoosePaths(capabilities, {.rayShadows = true}).rayShadows.enabled);
 }
 
@@ -144,6 +146,8 @@ TEST_CASE(
 	for (const PathState &path :
 	     {lacking.rayTracing, lacking.rayShadows, lacking.rayOcclusion, lacking.rayReflections})
 		CHECK(path.off == PathOff::Device);
+	capabilities.cpu = true;
+	CHECK(ChoosePaths(capabilities, {}).rayReflections.off == PathOff::Device);
 }
 
 

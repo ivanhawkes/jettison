@@ -299,13 +299,11 @@ DevicePaths ChoosePaths(const DeviceCapabilities &capabilities, const PathSettin
 	const auto traced = [&](const std::optional<bool> &asked, const char *off, const char *on,
 	                        const char *path, const PathState &over, PathOff offWith)
 	{
-		const PathState state =
-		    Decide(asked.value_or(true), off, Lacking({{path, over.enabled}}), OffWith(over, offWith));
-		if (state.enabled && capabilities.cpu && !asked)
+		if (capabilities.cpu && !asked && over.off != PathOff::Device)
 			return PathState{
-			    false, std::format("the device is a CPU, on which {} turns it on", on),
-			    PathOff::Switched};
-		return state;
+			    false, std::format("the device is a CPU, on which {} turns it on", on), PathOff::Cpu};
+		return Decide(
+		    asked.value_or(true), off, Lacking({{path, over.enabled}}), OffWith(over, offWith));
 	};
 	constexpr const char *kRayTracingPath = "the ray tracing path";
 	paths.rayShadows = traced(

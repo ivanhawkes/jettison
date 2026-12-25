@@ -345,8 +345,8 @@ skin it reaches:
 
 - **The path** is `DevicePaths::rayShadows`, on the ray-tracing path, turned on or off by
   `--ray-shadows` and `--no-ray-shadows` or the setting `render.rayShadows`, and logged as [the
-  others](#the-device-and-its-capabilities) are. Without a word either way it is on, except on a CPU
-  device. The log says what a scene's sun shadows are by as that changes, and why; `FrameStats::raySun`,
+  others](#the-device-and-its-capabilities) are. It is on unless turned off, except on a CPU
+  device, where only `--ray-shadows` turns it on. The log says what a scene's sun shadows are by as that changes, and why; `FrameStats::raySun`,
   the Renderer panel and the benchmark's report say it too.
 - **A frame that keeps the cascades:** one that shows the `cascades` view.
 - **What casts** is [what is traced](#ray-tracing): opaque draws within 2 km of the camera, in view or
@@ -428,7 +428,7 @@ ray](#sun-shadows-by-rays). There is no denoiser, so what is mirrored is sharp, 
 
 - **The path** is `DevicePaths::rayReflections`, on the ray-traced shadows' path, whose programs trace it:
   `--ray-reflections` and `--no-ray-reflections`, or the setting `render.rayReflections`, off on a CPU device
-  unless asked, and logged as [the others](#the-device-and-its-capabilities) are. The log says what the reflections
+  without the first, and logged as [the others](#the-device-and-its-capabilities) are. The log says what the reflections
   are by as that changes, and why; `FrameStats::rayReflections`, the Renderer panel and the benchmark's report say
   it too. While it is on the structures are built in every frame, a sun or none.
 - **The cut-off** is a material's: `reflectionRoughness`, 0.3 by default. A surface up to half as rough takes the
@@ -2290,10 +2290,10 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   (`VK_EXT_opacity_micromap` of 6 subdivisions, and the ray tracing path) and Mega Geometry (the cluster extension, and that path). The
   player turns one off with `--no-meshlets`, `--no-ray-tracing`, `--no-ray-shadows`, `--no-ray-occlusion`, `--no-ray-reflections`, `--no-opacity-micromaps` or `--no-mega-geometry`, or with
   `false` in the settings `render.meshlets`, `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections`,
-  `render.opacityMicromaps` or `render.megaGeometry` (`RendererOptions`). Shadows and ambient occlusion by rays are off on a CPU device unless
-  `--ray-shadows`, `--ray-occlusion`, `--ray-reflections` or a `true` turns them on. Each path off has its
+  `render.opacityMicromaps` or `render.megaGeometry` (`RendererOptions`). Shadows, ambient occlusion and reflections by rays are off on a CPU device unless
+  `--ray-shadows`, `--ray-occlusion` or `--ray-reflections` turns them on: a setting's `true` does not, since it may have been kept on a graphics card. Each path off has its
   reason as a `PathOff` too, for a game to word ([display settings](app-shell.md#display-settings)): switched off,
-  the device's lack, or the path it is drawn on being off. The table holds which stencil formats are attachments, and `ChoosePaths` gives
+  a CPU device nothing asks for rays on, the device's lack, or the path it is drawn on being off. The table holds which stencil formats are attachments, and `ChoosePaths` gives
   the UI's stencil the first of `S8_UINT`, `D24_UNORM_S8_UINT` and `D32_SFLOAT_S8_UINT` the device
   has, or the one `--ui-stencil` forces, so the `clip-masks-d24` and `clip-masks-d32` reference views
   keep the fallbacks drawing. The paths' plan is in

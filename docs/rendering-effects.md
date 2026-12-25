@@ -365,7 +365,7 @@ Four short rays a pixel, from the prepass's depth and normal at sample zero, thr
 same image (J46). `ssao.frag` is built a second time with `RAY_QUERY`, as `ssao_rays`.
 
 - **The path** is `DevicePaths::rayOcclusion`, on the ray-tracing path: `--ray-occlusion` and
-  `--no-ray-occlusion`, or the setting `render.rayOcclusion`, and off on a CPU device unless asked, as
+  `--no-ray-occlusion`, or the setting `render.rayOcclusion`, and off on a CPU device without the first, as
   [the sun's shadows by rays](rendering.md#sun-shadows-by-rays) are. It says how ambient occlusion is found,
   not whether: that stays `--ambient-occlusion`'s. The log says which a frame has as that changes, and why;
   `FrameStats::rayOcclusion`, the Renderer panel and the benchmark's report say it too.

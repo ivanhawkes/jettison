@@ -30,6 +30,7 @@ display:
     mebibytes: "{0} MiB"
   why:
     device: "this graphics card cannot do it"
+    cpu: "this computer draws without a graphics card, far too slowly for rays"
     ray_tracing: "it needs ray tracing on"
     ray_shadows: "it needs ray-traced shadows on"
     surface: "the display does not offer it"

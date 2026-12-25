@@ -289,12 +289,15 @@ class QuietRenderer final : public Render::IRenderer
 	// The device's rule (ChoosePaths), as far as the settings read it.
 	Render::RenderPaths PathsFor(const Render::PathSettings &settings) const override
 	{
-		const auto path = [this](bool asked, const Render::PathState *over, Render::PathOff with)
+		const auto path =
+		    [this](std::optional<bool> asked, const Render::PathState *over, Render::PathOff with)
 		{
-			if (!asked)
+			if (asked == false)
 				return Render::PathState{false, "turned off", Render::PathOff::Switched};
 			if (!tracesRays)
 				return Render::PathState{false, "the device lacks rayQuery", Render::PathOff::Device};
+			if (cpu && !asked)
+				return Render::PathState{false, "the device is a CPU", Render::PathOff::Cpu};
 			if (over != nullptr && !over->enabled)
 				return Render::PathState{false, "the device lacks the path", with};
 			return Render::PathState{true, {}, Render::PathOff::None};
@@ -303,12 +306,11 @@ class QuietRenderer final : public Render::IRenderer
 		paths.meshlets.enabled = settings.meshlets;
 		paths.meshlets.off = settings.meshlets ? Render::PathOff::None : Render::PathOff::Switched;
 		paths.rayTracing = path(settings.rayTracing, nullptr, Render::PathOff::None);
-		paths.rayShadows =
-		    path(settings.rayShadows.value_or(true), &paths.rayTracing, Render::PathOff::RayTracing);
+		paths.rayShadows = path(settings.rayShadows, &paths.rayTracing, Render::PathOff::RayTracing);
 		paths.rayOcclusion =
-		    path(settings.rayOcclusion.value_or(true), &paths.rayTracing, Render::PathOff::RayTracing);
-		paths.rayReflections = path(
-		    settings.rayReflections.value_or(true), &paths.rayShadows, Render::PathOff::RayShadows);
+		    path(settings.rayOcclusion, &paths.rayTracing, Render::PathOff::RayTracing);
+		paths.rayReflections =
+		    path(settings.rayReflections, &paths.rayShadows, Render::PathOff::RayShadows);
 		return paths;
 	}
 
@@ -354,6 +356,7 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 	bool tracesRays{true};
+	bool cpu{false};
 	std::vector<Render::Vsync> offered{Render::Vsync::On, Render::Vsync::Mailbox, Render::Vsync::Off};
 	Render::DisplayState state{
 	    .vsync = Render::Vsync::Mailbox,

@@ -226,6 +226,40 @@ TEST_CASE("Display settings: what the device and the display lack is said, and r
 }
 
 
+TEST_CASE("Display settings: rays kept on are not asked for on a CPU, where the command line's are")
+{
+	const std::vector<std::string_view> parts{kRayShadowsKey, kRayOcclusionKey, kRayReflectionsKey};
+	const Core::Config kept =
+	    Settings({{kRayShadowsKey, "true"}, {kRayOcclusionKey, "true"}, {kRayReflectionsKey, "true"}});
+	QuietRenderer slow;
+	slow.cpu = true;
+	Run run{kept, {}, slow};
+	for (const std::string_view key : parts)
+	{
+		INFO(key);
+		CHECK(run.Of(key).value == "true");
+		CHECK(run.Of(key).current == "false");
+		CHECK(run.Of(key).why == kWhyCpu);
+		CHECK_THROWS_AS(run.display.Set(key, "true", run.renderer), std::invalid_argument);
+
+		// Off is the player's to choose, and says no less of on.
+		run.display.Set(key, "false", run.renderer);
+		CHECK(run.Of(key).why.empty());
+		CHECK(run.WhyNot(key, "true") == kWhyCpu);
+	}
+	const Run card{kept};
+	for (const std::string_view key : parts)
+		CHECK(card.Of(key).current == "true");
+
+	AppArguments arguments;
+	arguments.rayShadows = true;
+	const Run asked{Core::Config{}, arguments, slow};
+	CHECK(asked.Of(kRayShadowsKey).current == "true");
+	CHECK(asked.WhyNot(kRayShadowsKey, "true").empty());
+	CHECK(asked.Of(kRayOcclusionKey).current == "false");
+}
+
+
 TEST_CASE("Display settings: a value that is none is refused, and one in the file leaves the default")
 {
 	Run run{Settings(
@@ -351,6 +385,7 @@ TEST_CASE("Display settings: every word a screen shows of them is in each of the
 	    "display.refused",
 	    "display.restart",
 	    std::string{kWhyDevice},
+	    std::string{kWhyCpu},
 	    std::string{kWhyRayTracing},
 	    std::string{kWhyRayShadows},
 	    std::string{kWhySurface},

@@ -19,7 +19,8 @@ struct PathSettings
 	// The sun's shadows by a ray in place of the cascades, and the shadows of the local lights that
 	// cast them, which are drawn no other way (--ray-shadows, --no-ray-shadows, the setting
 	// render.rayShadows), on the ray-tracing path. Without a word either way they are on, except on a
-	// CPU device, whose rays are slow (docs/rendering.md, "Sun shadows").
+	// CPU device, whose rays are slow (docs/rendering.md, "Sun shadows"). True draws them there too, so
+	// the shell gives it for the command line's word alone, never for a setting's.
 	std::optional<bool> rayShadows{};
 
 	// Ambient occlusion by rays in place of the screen's depth, where ambient occlusion is on
@@ -38,12 +39,13 @@ struct PathSettings
 	std::string uiStencil{};
 };
 
-// What keeps a path off: the player, or a CPU device where nothing asks for it; what the device lacks;
-// or that the path it is drawn on is off.
+// What keeps a path off: the player; that the device is a CPU and nothing asks for it there; what the
+// device lacks; or that the path it is drawn on is off.
 enum class PathOff
 {
 	None,
 	Switched,
+	Cpu,
 	Device,
 	RayTracing,
 	RayShadows

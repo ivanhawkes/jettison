@@ -203,19 +203,25 @@ std::uint64_t Bytes(double mebibytes)
 }
 
 
-// The settings with a path asked for, as the player choosing it would leave them.
+// The settings with a path asked for, as the player choosing it would leave them: a ray part's on is
+// the renderer's own choice (Paths).
 Render::PathSettings Asking(Render::PathSettings settings, std::string_view key)
 {
+	const auto on = [](std::optional<bool> &part)
+	{
+		if (part == false)
+			part.reset();
+	};
 	if (key == kMeshletsKey)
 		settings.meshlets = true;
 	else if (key == kRayTracingKey)
 		settings.rayTracing = true;
 	else if (key == kRayShadowsKey)
-		settings.rayShadows = true;
+		on(settings.rayShadows);
 	else if (key == kRayOcclusionKey)
-		settings.rayOcclusion = true;
+		on(settings.rayOcclusion);
 	else if (key == kRayReflectionsKey)
-		settings.rayReflections = true;
+		on(settings.rayReflections);
 	return settings;
 }
 
@@ -226,6 +232,7 @@ std::string_view WhyOff(Render::PathOff off)
 	{
 		case Render::PathOff::None:
 		case Render::PathOff::Switched: return {};
+		case Render::PathOff::Cpu: return kWhyCpu;
 		case Render::PathOff::Device: return kWhyDevice;
 		case Render::PathOff::RayTracing: return kWhyRayTracing;
 		case Render::PathOff::RayShadows: return kWhyRayShadows;
@@ -324,14 +331,21 @@ std::uint64_t DisplayControl::AskedBytes(std::string_view key) const
 
 Render::PathSettings DisplayControl::Paths() const
 {
+	// A part of ray tracing kept on may be from a run on a graphics card, where it is on without a
+	// word: so it is none here, and only the command line's asks a CPU device for it.
+	const auto part = [this](std::string_view key)
+	{
+		const std::optional<bool> asked = AskedSwitch(key);
+		return asked == true && !Held(key) ? std::nullopt : asked;
+	};
 	Render::PathSettings paths;
 	paths.meshlets = AskedSwitch(kMeshletsKey).value_or(true);
 	paths.rayTracing = AskedSwitch(kRayTracingKey).value_or(true);
 	paths.opacityMicromaps = !m_arguments.noOpacityMicromaps && m_opacityMicromaps;
 	paths.megaGeometry = !m_arguments.noMegaGeometry && m_megaGeometry;
-	paths.rayShadows = AskedSwitch(kRayShadowsKey);
-	paths.rayOcclusion = AskedSwitch(kRayOcclusionKey);
-	paths.rayReflections = AskedSwitch(kRayReflectionsKey);
+	paths.rayShadows = part(kRayShadowsKey);
+	paths.rayOcclusion = part(kRayOcclusionKey);
+	paths.rayReflections = part(kRayReflectionsKey);
 	paths.uiStencil = m_arguments.uiStencil;
 	return paths;
 }
