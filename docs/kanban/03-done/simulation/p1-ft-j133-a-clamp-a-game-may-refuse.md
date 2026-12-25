@@ -26,6 +26,14 @@ and is clamped once it says yes; and with none set every other dock case is unch
 answers yes or no with no reason: nothing was asked for that could be refused, and the vehicle's game knows why. `Park`
 does not ask it. Nothing new is saved, and no pinned hash moved.
 
+Manifest's landing gear, the first game to have both the docks and a vehicle's moving parts, needed two things more:
+
+- **The order of `parts`** ([physics](../../../physics.md#a-vehicles-moving-parts)). It runs after `spatial` and before
+  `steering`, which reads the body shapes it changes; with the docks and the parts both attached the two were left to
+  registration order. The edges hold only where a world has those systems (`afterIfRegistered`).
+- **`App::PoseParts` for the parts themselves** ([animation](../../../animation.md#a-vehicles-gear-and-hatch)), for a vehicle a
+  server streams, which is in no snapshot.
+
 **Met:** the `dock` suite sets a destroyer down on its berth with the rule saying no, finds it still `Inbound` with the
 berth its own and no `Landed`, and finds it docked the step after the rule says yes; every other dock case is unchanged.
 
