@@ -1108,6 +1108,8 @@ void Film::Update(double seconds)
 		const auto deadline = std::chrono::steady_clock::now() + kPictureWait;
 		while (shared.pictures.empty() && !shared.ended && shared.failure.empty())
 		{
+			// It sleeps on a full queue, which was emptied just now.
+			shared.wake.notify_one();
 			if (shared.decoded.wait_until(lock, deadline) == std::cv_status::timeout)
 			{
 				if (!std::exchange(playback.reportedWait, true))

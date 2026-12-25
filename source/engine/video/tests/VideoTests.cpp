@@ -179,6 +179,19 @@ TEST_CASE("A film passes over the pictures a long step goes past")
 }
 
 
+TEST_CASE("A long step past every picture decoded wakes the decoder for the one due")
+{
+	const Scratch scratch;
+	Film film{scratch.Files(), kSilent, Waiting()};
+	film.Update(kPictureSeconds / 2);
+	// Long enough for the decoder to queue all it keeps ahead, and sleep.
+	std::this_thread::sleep_for(std::chrono::milliseconds{250});
+	film.Update(20.0 * kPictureSeconds);
+	CHECK(Shown(film) == 20);
+	CHECK(film.PicturesDropped() == 19);
+}
+
+
 TEST_CASE("A looping film plays on past its end")
 {
 	const Scratch scratch;
