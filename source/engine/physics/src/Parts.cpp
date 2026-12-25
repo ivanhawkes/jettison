@@ -104,6 +104,10 @@ VehicleParts &VehicleParts::Attach(Sim::SimWorld &world, PhysicsWorld &physics)
 	    [&parts, &world](entt::registry & /*registry*/, double fixedStep)
 	    { parts.Step(world, fixedStep); }};
 	step.before = {std::string{PhysicsWorld::kSystemName}};
+
+	// Spatial::FrameIndices::kSystemName, which physics does not depend on: a game's systems go before
+	// it.
+	step.afterIfRegistered = {"spatial"};
 	world.RegisterSystem(
 	    std::move(step), {.next = [&parts](const Sim::SimWorld &target)
 	                      {

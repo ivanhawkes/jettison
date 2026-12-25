@@ -6,6 +6,7 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <jettison/physics/Parts.h>
 #include <jettison/serialise/Migration.h>
 
 #include <algorithm>
@@ -982,6 +983,10 @@ TEST_CASE("Docks: a ship let go by its pilot on a turning station moves with its
 
 TEST_CASE("Docks: spatial, steering, physics and the docks leave no conflict to registration order")
 {
-	const Fixture fixture{false};
+	Fixture fixture{false};
+	CHECK(fixture.world.Scheduler().Ambiguities(Ecs::TickPhase::Simulation).empty());
+
+	// Nor do a vehicle's parts, which change the shapes steering reads.
+	Physics::VehicleParts::Attach(fixture.world, fixture.physics);
 	CHECK(fixture.world.Scheduler().Ambiguities(Ecs::TickPhase::Simulation).empty());
 }

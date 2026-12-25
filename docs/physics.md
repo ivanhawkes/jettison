@@ -318,7 +318,8 @@ game's rules and a save read it; the vehicle's model shows it, by a clip of the 
 | `Physics::DrivePart` | The command: a sender, the vehicle, the part and a target. Refused, with a `DrivePartRefused`, from a sender not at the helm (`Sim::MayFly`, `reason.physics.not_at_helm`), for a part it does not have (`no_such_part`) and for a target outside 0 to 1 (`not_a_position`). A game's own rule sends it from no one in particular, or calls `VehicleParts::Drive` in the step |
 | `PartStarted`, `PartOut`, `PartStowed`, `PartStopped` | The events. A part raises `PartStarted` as it starts from rest or turns back, and then, as it comes to rest, exactly one of the others: locked out, stowed, or held part way |
 
-The system `parts` (`Physics::VehicleParts`), before `physics`, moves each part by the step's share of
+The system `parts` (`Physics::VehicleParts`), after `spatial` and before `steering`, which reads the
+shapes it changes, where a world has them, and before `physics`, moves each part by the step's share of
 its seconds. A game attaches it as it does characters, and a world that does not saves and hashes as it
 did. A world whose parts are all at rest passes [quiet steps](#quiet-steps) over.
 

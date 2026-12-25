@@ -27,14 +27,28 @@ void PoseParts(
     const Sim::Snapshot &previous, const Sim::Snapshot &current, double alpha, entt::entity vehicle)
 {
 	const auto *parts = current.Get<Physics::Parts>(vehicle);
+	if (parts == nullptr)
+		return;
+	Physics::Parts shown = *parts;
+	if (const auto *before = previous.Get<Physics::Parts>(vehicle))
+		for (Physics::Part &part : shown.parts)
+			if (const Physics::Part *was = Physics::FindPart(*before, part.name))
+				part.position = std::lerp(was->position, part.position, alpha);
+	PoseParts(scene, model, resources, shown);
+}
+
+
+void PoseParts(
+    entt::registry &scene, entt::entity model, const Resource::ResourceManager &resources,
+    const Physics::Parts &parts)
+{
 	const auto *rigged = scene.try_get<Scene::RigComponent>(model);
 	const Animation::Rig *rig = rigged != nullptr ? resources.TryGet(rigged->rig) : nullptr;
-	if (parts == nullptr || rig == nullptr)
+	if (rig == nullptr)
 		return;
-	const auto *before = previous.Get<Physics::Parts>(vehicle);
 	std::vector<Animation::AnimationLayer> &layers =
 	    scene.get_or_emplace<Animation::AnimationLayersComponent>(model).layers;
-	for (const Physics::Part &part : parts->parts)
+	for (const Physics::Part &part : parts.parts)
 	{
 		const Animation::Clip *clip = Animation::FindClip(rig->clips, part.name);
 		auto layer = std::ranges::find_if(
@@ -51,10 +65,8 @@ void PoseParts(
 			layer->player.clipName = part.name;
 			layer->player.playing = false;
 		}
-		const Physics::Part *was = before != nullptr ? Physics::FindPart(*before, part.name) : nullptr;
-		const double position =
-		    was != nullptr ? std::lerp(was->position, part.position, alpha) : part.position;
-		layer->player.time = clip != nullptr ? static_cast<float>(position) * clip->duration : 0.0f;
+		layer->player.time =
+		    clip != nullptr ? static_cast<float>(part.position) * clip->duration : 0.0f;
 	}
 }
 } // namespace Jettison::App

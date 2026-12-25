@@ -577,6 +577,8 @@ App::PoseParts(
     m_lander);
 ```
 
+A vehicle that is not in the snapshots, such as one a server streams, is posed by the parts given instead of them.
+
 The model is made in Blender as an armature with a bone for each thing that turns, each piece a mesh of
 its own on its bone, unskinned, and an action for each part on the armature (`make_lander` in
 `scripts/make-test-models.py`). Two things to keep:

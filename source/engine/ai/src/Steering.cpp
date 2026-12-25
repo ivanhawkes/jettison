@@ -4,6 +4,7 @@
 #include <jettison/math/Vector.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/Flight.h>
+#include <jettison/physics/Parts.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/profile/Profile.h>
 #include <jettison/sim/Order.h>
@@ -486,6 +487,7 @@ Steering &Steering::Attach(
 	    [steering, &world](entt::registry & /*registry*/, double /*fixedStep*/)
 	    { steering->Step(world); }};
 	system.before = {std::string{Physics::kFlightSystemName}};
+	system.afterIfRegistered = {std::string{Physics::VehicleParts::kSystemName}};
 
 	// A vehicle with somewhere to go in a frame is flown there every step.
 	world.RegisterSystem(

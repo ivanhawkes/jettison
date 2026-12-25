@@ -2,6 +2,10 @@
 
 #include <entt/entt.hpp>
 
+namespace Jettison::Physics
+{
+struct Parts;
+}
 namespace Jettison::Resource
 {
 class ResourceManager;
@@ -21,4 +25,10 @@ namespace Jettison::App
 void PoseParts(
     entt::registry &scene, entt::entity model, const Resource::ResourceManager &resources,
     const Sim::Snapshot &previous, const Sim::Snapshot &current, double alpha, entt::entity vehicle);
+
+// The same with the parts where they are given, for a vehicle the snapshots do not have, such as one a
+// server streams.
+void PoseParts(
+    entt::registry &scene, entt::entity model, const Resource::ResourceManager &resources,
+    const Physics::Parts &parts);
 } // namespace Jettison::App

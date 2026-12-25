@@ -249,8 +249,9 @@ void LetGo(entt::registry &registry, entt::entity vehicle);
 void StopSteering(entt::registry &registry, entt::entity vehicle);
 
 // Steering in a simulation world: the Steered and Destination components, the commands, and the
-// system "steering" (kSystemName), which runs after the spatial index's ("spatial") and before the
-// flight model ("flight"). Each step, for each steered vehicle with a destination, in entity order:
+// system "steering" (kSystemName), which runs after the spatial index's ("spatial") and vehicles'
+// parts ("parts"), where the world has them, and before the flight model ("flight"). Each step, for
+// each steered vehicle with a destination, in entity order:
 //   1. Where it is flying to: its next waypoint, or the destination, where it is as the step
 //      begins. A vehicle within the pass radius of its waypoint goes on to the next.
 //   2. What is near, from its frame's spatial index: every body in its frame within the distance
