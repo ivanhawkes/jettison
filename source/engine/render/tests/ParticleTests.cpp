@@ -585,6 +585,18 @@ TEST_CASE("Particles: an emitter's bounds hold the trail it left in another fram
 		CHECK(frame({10.0, 0.0, -5.0}, 0.1));
 }
 
+TEST_CASE("Particles: a fringe is sorted behind an emitter whose particles reach about its draw")
+{
+	std::vector<EmitterDraw> emitters(2);
+	emitters[0].bounds = {{0.0, 0.0, -6.0}, 1.5};
+	emitters[1].bounds = {{0.0, 0.0, -20.0}, 2.0};
+	CHECK(FringeDistance({{0.0, 0.0, -5.0}, 0.2}, emitters) == doctest::Approx(6.0));
+	CHECK(FringeDistance({{0.0, 0.0, -7.0}, 0.2}, emitters) == doctest::Approx(7.0));
+	CHECK(FringeDistance({{0.0, 0.0, -4.0}, 0.2}, emitters) == doctest::Approx(4.0));
+	CHECK(FringeDistance({{0.0, 0.0, -5.0}, 0.2}, {}) == doctest::Approx(5.0));
+}
+
+
 TEST_CASE("Particles: a sort puts an emitter's slots furthest first, equal depths by slot, empty last")
 {
 	// Few distinct depths, so many are equal, and every seventh slot empty; counts short of a run, a

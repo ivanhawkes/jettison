@@ -3022,12 +3022,15 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			keepOutline(drawIndex);
 			const std::uint8_t transparentStencil =
 			    m_drawOutlines[drawIndex] < kMaxOutlines ? kStencilOutlined : std::uint8_t{0};
+			const double distance = passes.transparent == passes.fringes
+			                            ? FringeDistance(draw.bounds, m_emitterDraws)
+			                            : glm::length(draw.bounds.centre);
 			if (passes.transparent != 0)
 				m_sortedScratch.push_back(
 				    {{draw.model, lod, material, transparentStencil,
 				      split(passes, BatchPrimitives::Transparent), false, draw.mirrored},
 				     static_cast<std::uint32_t>(drawIndex),
-				     glm::length(draw.bounds.centre),
+				     distance,
 				     false,
 				     !deformed && passes.transparent == 1});
 
@@ -3037,7 +3040,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 				    {{draw.model, m_drawFromLods[drawIndex], material, 0, BatchPrimitives::Transparent,
 				      false, draw.mirrored},
 				     static_cast<std::uint32_t>(drawIndex) | kOutgoingLevel,
-				     glm::length(draw.bounds.centre),
+				     distance,
 				     false,
 				     false});
 			if (passes.opaque == 0)
@@ -4404,7 +4407,8 @@ bool Renderer::Records(const BatchKey &key, std::uint32_t primitiveIndex) const
 	// A draw's own material may be in both passes, by its fringe.
 	if (key.material != nullptr)
 		return static_cast<const MaterialBinding *>(key.material)->DrawnIn(transparent);
-	return m_pMaterials->Ensure(*key.model, key.model->MaterialPrimitive(primitiveIndex)).DrawnIn(transparent);
+	return m_pMaterials->Ensure(*key.model, key.model->MaterialPrimitive(primitiveIndex))
+	    .DrawnIn(transparent);
 }
 
 

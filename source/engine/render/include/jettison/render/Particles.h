@@ -82,6 +82,12 @@ struct EmitterDraw
 	Math::DSphere bounds;
 };
 
+// How far off a draw's fringe, the blended edge of what is cut out softly, is sorted: as far as its
+// bounds' centre, and no nearer than an emitter whose particles reach about them, which are then drawn
+// over it. Drawn over them, the strands of hair standing in mist would be dark against the rest of it,
+// which is opaque and has the mist over it.
+double FringeDistance(const Math::DSphere &bounds, std::span<const EmitterDraw> emitters);
+
 class ParticlePool
 {
   public:

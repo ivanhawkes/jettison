@@ -318,4 +318,14 @@ void ParticlePool::Update(
 		state.fresh = false;
 	}
 }
+
+
+double FringeDistance(const Math::DSphere &bounds, std::span<const EmitterDraw> emitters)
+{
+	double furthest = glm::length(bounds.centre);
+	for (const EmitterDraw &emitter : emitters)
+		if (glm::distance(emitter.bounds.centre, bounds.centre) < emitter.bounds.radius + bounds.radius)
+			furthest = std::max(furthest, glm::length(emitter.bounds.centre));
+	return furthest;
+}
 } // namespace Jettison::Render
