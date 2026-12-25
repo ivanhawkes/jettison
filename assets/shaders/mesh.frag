@@ -595,7 +595,12 @@ void main()
 #ifndef TRIPLANAR
 	mirrors = (kVariants & (kVariantAlphaTest | kLobeTransmission)) == 0u;
 	if ((kVariants & kLobeTransmission) != 0u)
+	{
+		// No depth prepass has cut it out, and its alpha says what it laid, not its coverage.
+		if ((kVariants & kVariantAlphaTest) != 0u && albedo.a < kHalfCovered)
+			discard;
 		outColor.a = 1.0 + LaidOver(colour);
+	}
 #endif
 #ifdef RAY_QUERY
 	// What the frame's alpha says (view.glsl), but for an alpha-tested surface, whose alpha is its coverage, and

@@ -684,6 +684,55 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Materials: what lets light through is cut out where its alpha is under the cutoff")
+{
+	RendererOptions options;
+	SUBCASE("under MSAA")
+	{
+		options.antialiasing = Antialiasing::Msaa;
+	}
+	SUBCASE("under temporal anti-aliasing")
+	{
+		options.antialiasing = Antialiasing::Temporal;
+	}
+	Stage stage{options};
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+	const auto box =
+	    [&](const std::string &name, const glm::dvec3 &centre, double half, const std::string &text)
+	{
+		const std::string path = "materials/" + name + ".material.yaml";
+		stage.Put("base/" + path, "version: 1\nprogram: " + text);
+		const entt::entity entity = registry.create();
+		auto &mesh = registry.emplace<Scene::MeshComponent>(entity);
+		mesh.shape = Scene::Shape::Box;
+		mesh.material = path;
+		registry.emplace<Scene::WorldTransformComponent>(entity).matrix =
+		    glm::scale(glm::translate(glm::dmat4{1.0}, centre), glm::dvec3{half});
+	};
+	const auto pane = [](const std::string &alpha)
+	{
+		return "mesh\nparameters:\n  - {name: baseColor, value: [0, 0, 0, " + alpha +
+		       "]}\n  - {name: emissive, value: [1, 0, 0, 1]}\n"
+		       "  - {name: transmission, value: [1, 0, 0, 0]}\n"
+		       "  - {name: alphaTest, value: [0.5, 0, 0, 0]}\n";
+	};
+
+	// Before a green wall, two red panes of glass: one under the cutoff all over, which is all hole,
+	// and one over it.
+	box("wall", {0.0, 0.0, -7.0}, 6.0, "unlit\nparameters:\n  - {name: color, value: [0, 1, 0, 1]}\n");
+	box("hole", {-2.0, 0.0, 0.0}, 1.0, pane("0.25"));
+	box("glass", {2.0, 0.0, 0.0}, 1.0, pane("1"));
+	stage.Settle();
+	const Pixels shot = stage.Shot();
+	CHECK(Mostly(shot.AtBox(0.0), 1));
+	CHECK(shot.AtBox(-2.0) == shot.AtBox(0.0));
+	CHECK(Mostly(shot.AtBox(2.0), 0));
+	CHECK(stage.warnings.Messages().empty());
+}
+
+
 TEST_CASE("Reflections: by rays a mirror shows what stands before it, up to its material's roughness")
 {
 	RendererOptions options;

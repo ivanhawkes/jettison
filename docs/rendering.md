@@ -645,8 +645,8 @@ whose blend is transparent, [transparency](rendering-effects.md#transparency)), 
 A material using `mesh`'s `alphaTest` (x the cutoff, glTF's `alphaCutoff`) is masked
 (`ProgramBlend::Masked`, under a transparent blend, whose alpha blends it instead, and under a
 refractive one, which picks the pass but keeps the cut-out: a material with glTF's `MASK` and
-transmission refracts where it is covered and leaves what is behind its holes as it was,
-`Geometry::AlphaToCoverage`, drawn in the refractive pass alone, neither in the depth prepass nor in
+transmission refracts where it is covered and leaves what is behind its holes as it was, cut out at half its
+coverage by `mesh.frag` itself, and drawn in the refractive pass alone, neither in the depth prepass nor in
 the cascades, as nothing that lets light through casts a shadow): opaque where its base colour's alpha, times the colour set's, reaches
 the cutoff, and absent elsewhere, everywhere for a cutoff past 1, which no alpha reaches (the cook
 keeps glTF's past 1, at most 2, rather than drawing an alpha of 1 at half its coverage). Unless refractive, it is drawn
@@ -677,7 +677,7 @@ warning names the files and their mounts; a change to any of the files makes the
 material's own (`MaterialBinding`'s `prepassPipeline` and `shadowPipeline`) is bound for its
 primitives, the renderer's for the rest, the texture table bound in both passes. The opaque pass draws it cut out by the prepass's depth
 alone, its coverage off ([the depth prepass](#the-depth-prepass)); only a refractive one is cut out
-by alpha to coverage. A masked material has no meshlet variant, so its draws are indexed. A material's back faces are culled, opaque or
+in its own pass. A masked material has no meshlet variant, so its draws are indexed. A material's back faces are culled, opaque or
 transparent, unless it is double-sided (`Geometry::DoubleSided`): its program says so (`glass`, so a
 canopy is seen from inside) or a variant it uses does (`mesh`'s `doubleSided`, glTF's), and then
 both faces are drawn in the opaque or transparent pass and the prepass, and `mesh.frag` turns a back
