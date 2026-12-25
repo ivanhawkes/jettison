@@ -820,6 +820,7 @@ void SequenceSystem::Update(
 		player.focus = view.focus;
 		player.fNumber = view.fNumber;
 		player.depthOfField = view.depthOfField;
+		player.cinematicHair = view.cinematicHair;
 		for (const SequenceTag &tag : sequence.tags)
 			if (player.time >= tag.start && player.time < tag.end)
 			{

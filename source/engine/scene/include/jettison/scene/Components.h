@@ -635,6 +635,9 @@ struct SequencePlayerComponent
 	float fNumber{0.0f};
 	float depthOfField{0.0f};
 
+	// Whether the shot has hair at its best (SequenceView).
+	bool cinematicHair{false};
+
 	// Where the sequence has the camera, and its field of view, once it has started: the camera's view
 	// while the player is on it (Render::ActiveCameraView). The rigs' pose, CameraPoseComponent, is
 	// what it blends from and back to, and is never written, so the camera is the rigs' again, or as

@@ -260,6 +260,22 @@ TEST_CASE("Sequence: its own grade is read, checked, and blended in and out with
 }
 
 
+TEST_CASE("Sequence: a shot has hair at its best through its blends, and no other does")
+{
+	const Sequence sequence = ReadSequence(
+	    OneShot(
+	        "duration: 4\n    blend: 1\n    rail: [[0, 0, 10]]\n    cinematicHair: true",
+	        "blendOut: 1\n"),
+	    "close-up");
+	const CameraPose game{{0.0, 0.0, 50.0}, LookRotation(glm::dvec3{0.0, 0.0, -1.0})};
+	for (const double time : {0.0, 0.5, 2.0, 3.5})
+		CHECK(SampleSequence(sequence, time, {}, game, 45.0f).cinematicHair);
+	CHECK_FALSE(SampleSequence(sequence, 4.0, {}, game, 45.0f).cinematicHair);
+	const Sequence plain = ReadSequence(OneShot("duration: 4\n    rail: [[0, 0, 10]]"), "plain");
+	CHECK_FALSE(SampleSequence(plain, 2.0, {}, game, 45.0f).cinematicHair);
+}
+
+
 TEST_CASE(
     "Sequence: a shot's depth of field is read, checked, and focused and blended as the camera is")
 {

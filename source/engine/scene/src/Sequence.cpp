@@ -49,6 +49,7 @@ struct ShotRecord
 	std::vector<float> roll;
 	float aperture{};
 	std::vector<float> focus;
+	bool cinematicHair{};
 };
 
 struct TagRecord
@@ -113,7 +114,8 @@ void RegisterTypes()
 		    .Field<&ShotRecord::fov>("fov", Attribute::Saved)
 		    .Field<&ShotRecord::roll>("roll", Attribute::Saved)
 		    .Field<&ShotRecord::aperture>("aperture", Attribute::Saved)
-		    .Field<&ShotRecord::focus>("focus", Attribute::Saved);
+		    .Field<&ShotRecord::focus>("focus", Attribute::Saved)
+		    .Field<&ShotRecord::cinematicHair>("cinematicHair", Attribute::Saved);
 		RegisterType<TagRecord>("Scene.SequenceTag")
 		    .Field<&TagRecord::role>("role", Attribute::Saved)
 		    .Field<&TagRecord::tag>("tag", Attribute::Saved)
@@ -223,6 +225,7 @@ SequenceShot ToShot(
 		shot.rollFrom = record.roll.front();
 		shot.rollTo = record.roll.back();
 	}
+	shot.cinematicHair = record.cinematicHair;
 	shot.fNumber = record.aperture;
 	if (!record.focus.empty())
 	{
@@ -270,6 +273,7 @@ struct ShotPose
 	float focus{0.0f};
 	float fNumber{0.0f};
 	float depthOfField{0.0f};
+	bool cinematicHair{false};
 };
 
 
@@ -307,6 +311,7 @@ ShotPose PoseAt(const SequenceShot &shot, double time, std::span<const glm::dmat
 	    static_cast<double>(shot.rollFrom + (shot.rollTo - shot.rollFrom) * static_cast<float>(share)));
 	ShotPose pose{
 	    {position, Aimed(target - position, frame.orientation, up, roll)}, target, fov, up, roll};
+	pose.cinematicHair = shot.cinematicHair;
 	if (shot.fNumber > 0.0f)
 	{
 		pose.fNumber = shot.fNumber;
@@ -378,6 +383,8 @@ ShotPose Blend(
 	    from.fov + (to.fov - from.fov) * static_cast<float>(share),
 	    up,
 	    roll};
+
+	blended.cinematicHair = from.cinematicHair || to.cinematicHair;
 
 	// A lens blends to a lens; to or from none, the one there is, its blur shown by its share.
 	const auto lensShare = static_cast<float>(share);
@@ -555,6 +562,7 @@ SequenceView SampleSequence(
 	view.focus = pose.focus;
 	view.fNumber = pose.fNumber;
 	view.depthOfField = pose.depthOfField;
+	view.cinematicHair = pose.cinematicHair;
 	return view;
 }
 

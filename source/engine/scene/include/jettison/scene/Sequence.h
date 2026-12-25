@@ -120,6 +120,9 @@ struct SequenceShot
 	float fNumber{0.0f};
 	float focusFrom{0.0f};
 	float focusTo{0.0f};
+
+	// Hair at its best while the shot is seen (Render::IRenderer::SetCinematicHair), for a close-up.
+	bool cinematicHair{false};
 };
 
 struct SequenceFadeKey
@@ -201,6 +204,9 @@ struct SequenceView
 	float focus{0.0f};
 	float fNumber{0.0f};
 	float depthOfField{0.0f};
+
+	// Whether hair is at its best: for a shot that asks, and all of a blend to or from it.
+	bool cinematicHair{false};
 };
 
 // The roles' frames are their entities' world transforms, by index into Sequence::roles; their scale
