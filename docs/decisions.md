@@ -956,6 +956,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   dither over 4x MSAA's quarters drew a loose strand as dots, and a cut at a half under temporal anti-aliasing as
   dashes. What is all but whole keeps its depth; only the fringe is drawn again, over it.
   [Rendering](rendering.md#alpha-tested-materials)
+- **What is cut out hard is not dithered under temporal anti-aliasing** (2026-12-26, J59d). Cut at the cutoff it is nearer
+  the truth than under MSAA at every distance measured, and a dither over the edge would make it worse. Far off both
+  lose it; a dither for that waits for a game that needs it ([its
+  design](kanban/03-done/characters/p6-ft-j59d-the-alpha-dither-with-j49.md)).
+  [Rendering](rendering.md#alpha-tested-materials)
 - **Hair has two qualities, everyday and cinematic** (2026-12-25, J59c, the user's: "being able to switch on expensive
   looking hair for close up cinematics would be valuable, then have lower cost hair the rest of the time"; the look of
   both accepted that day). One number in the frame that the same programs read, so a shot switches from one frame to the
@@ -1141,7 +1146,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 
 - **glTF's `MASK` is a masked blend by alpha to coverage; `doubleSided` is glTF's** (2026-12-03,
   J59a). A masked material is `mesh`'s `alphaTest` variant, drawn with the opaque surfaces by alpha
-  to coverage while MSAA is on (a dither under temporal AA from J49), its alpha sharpened to the
+  to coverage while MSAA is on (cut at the cutoff under temporal AA, J59d), its alpha sharpened to the
   cutoff over a pixel; the depth prepass and the cascades draw it by programs of their own that compute
   the same coverage, rather than leaving it out of the prepass, so the ambient occlusion and the
   outlines see the cards. Back faces are culled by material, opaque and blended alike, and drawn where

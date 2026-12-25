@@ -100,5 +100,5 @@ was not asked for: geometry was not the cost.
 
 What Unreal's look still has over hers went to other cards: the hairs the cards lack and the average
 scattering's table for the hair's sky light to
-[J111](../../01-to-do/characters/p6-ft-j111-hair-strands-and-their-sky-light.md), coverage dithered under temporal AA to
-[J59d](../../01-to-do/characters/p6-ft-j59d-the-alpha-dither-with-j49.md).
+[J111](../../01-to-do/characters/p6-ft-j111-hair-strands-and-their-sky-light.md), coverage under temporal AA to
+[J59d](p6-ft-j59d-the-alpha-dither-with-j49.md), which found no dither was needed.

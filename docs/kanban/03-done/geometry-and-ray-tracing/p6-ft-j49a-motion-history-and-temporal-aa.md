@@ -45,7 +45,7 @@ HDR image of each frame in flight as the other's history, `temporal-depths` and 
 - **What was covered is found from this frame's depths taken back**, not from the last frame's kept: the
   jitter would find every thin thing uncovered.
 - **The outlines go before the resolve**, where their edges are smoothed; so they bloom a little.
-- **Hair cards are cut at a half** until J59d's dither.
+- **Hair cards are cut at a half**, which [J59d](../characters/p6-ft-j59d-the-alpha-dither-with-j49.md) kept.
 - **MSAA stays the default**: small text, below.
 
 ## What it does

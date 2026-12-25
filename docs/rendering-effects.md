@@ -761,8 +761,8 @@ canopy in each outline style's shape), which the `canopy` frame holds.
 ## Limits and open work
 
 - Temporal anti-aliasing: a transparent draw or a particle moving over what is behind it may trail, held only
-  by the resolve's bounds; the coverage of hair cards that is not soft is cut at a half, not dithered
-  ([J59d](kanban/01-to-do/characters/p6-ft-j59d-the-alpha-dither-with-j49.md)); a sequence's cut between two shots under a kilometre apart is not known as one, and
+  by the resolve's bounds; far off, a hard cut-out's holes fill and its strands go, as under MSAA
+  ([J59d](kanban/03-done/characters/p6-ft-j59d-the-alpha-dither-with-j49.md)); a sequence's cut between two shots under a kilometre apart is not known as one, and
   is left to the depths and the bounds; the ray check does not run under it.
   Small lettering is softer while the view moves, and a thing that moves past a still mirror is not followed in it
   ([J49a](kanban/03-done/geometry-and-ray-tracing/p6-ft-j49a-motion-history-and-temporal-aa.md)).

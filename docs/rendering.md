@@ -654,8 +654,9 @@ with the opaque surfaces by alpha to coverage, its alpha sharpened to the cutoff
 over a pixel's width (`alpha_test.glsl`'s `MaskedCoverage`), so its edge is a cut-out the MSAA
 smooths, not a smear, and an alpha flat across the pixel covered whole where it reaches the cutoff
 and not at all where it does not, as glTF's test is inclusive (an opaque card's alpha of 1 at a
-cutoff of 1 is opaque, not the sharpened edge's middle); until [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md) replaces MSAA with temporal AA, which takes a dither
-in its place. Where `alphaTest`'s y is above 0, for hair, whose strands are thinner than a pixel, the
+cutoff of 1 is opaque, not the sharpened edge's middle); under [temporal
+anti-aliasing](rendering-effects.md#temporal-anti-aliasing) the prepass cuts it at the cutoff instead, with no dither, and the jitter smooths the edge
+better than MSAA does ([J59d](kanban/03-done/characters/p6-ft-j59d-the-alpha-dither-with-j49.md)). Where `alphaTest`'s y is above 0, for hair, whose strands are thinner than a pixel, the
 coverage is the alpha times it (`SoftCoverageOf`). Where that is all but whole (`kWholeCovered`) the strand is laid with
 the opaque surfaces, with depth; the rest of it, its fringe, is blended over what is behind it among the
 [transparent draws](rendering-effects.md#transparency) (`MaterialBinding::fringePipeline`), so a strand thinner than a
@@ -1198,8 +1199,8 @@ colour is made (`shaderDemoteToHelperInvocation`, required of every 1.3 device),
 derivatives its quad takes are whole. The fade rides in the instance as the range of the dither's
 values it draws (`GpuInstance::fadeFrom` to `fadeIn`, [0, 1) whole), so instances of one batch fade
 apart, by meshlets and by the indexed path alike. The shadow pass has no
-fragment stage, so a fading draw's shadow is whole from its first frame. A temporal resolve
-([J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md)) will smooth the dither once it exists.
+fragment stage, so a fading draw's shadow is whole from its first frame. [Temporal
+anti-aliasing](rendering-effects.md#temporal-anti-aliasing) does not smooth the dither, whose pattern stands still on the screen.
 
 The [reference frames](build-and-gates.md#reference-frames) are captured with `fade_in 0`, so they stay
 the same to the byte; the `fade-in` and `fade-in-indexed` views turn it back on, with the depth
