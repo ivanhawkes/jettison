@@ -167,20 +167,21 @@ A docked vehicle takes the flag for its release, which sets it again.
 
 ### Dock control a game decides
 
-Who may dock and who is served first are the game's rules, not the engine's. A game gives them as a
-`Dock::Control` (`Docks::SetControl`), at start-up as it gives its definitions:
+Who may dock, who is served first and what a berth will clamp are the game's rules, not the engine's.
+A game gives them as a `Dock::Control` (`Docks::SetControl`), at start-up as it gives its definitions:
 
 | Rule | Asked | Its answer |
 | --- | --- | --- |
 | `admit` | For a request that has passed the docks' own checks above | A `Sim::Reason` of the game's own (`reason.<game>.<name>`) refuses it with a `BerthRefused` carrying that reason; none admits it |
 | `rank` | For every vehicle in a platform's queue, each time the queue is served, and as a vehicle is queued for its `BerthQueued` place | A number: the higher served first, equal numbers in the order they asked |
+| `clamp` | Each step, for a vehicle within [its berth's clamp reach](#the-clamp) | Whether it is clamped. One that is not keeps its berth and is asked for again the next step: a game's vehicle whose [gear](physics.md#a-vehicles-moving-parts) is not out |
 
-With no rules set, every request that fits is admitted and the queue is served first come, first
-served. The queue a save holds stays in the order the vehicles asked; the rank is asked again each
-time it is served, so a rule reads the game's own saved state and saves nothing of its own. A rule
+With no rules set, every request that fits is admitted, the queue is served first come, first
+served, and a vehicle in reach is clamped. The queue a save holds stays in the order the vehicles
+asked; the rank is asked again each time it is served, so a rule reads the game's own saved state and saves nothing of its own. A rule
 reads the world and never changes it, and must give the same answer on every run, as any of the
 step's code must ([coding standards](coding-standards.md#simulation-code)). `Docks::Park`, a world's
-initial state, asks neither.
+initial state, asks none of them.
 
 ### A vehicle's stages
 
@@ -265,7 +266,8 @@ the sphere. Lifted by its pilot, it gives the berth up at that point, as high as
 ### The clamp
 
 The system `dock` runs after physics each step. It clamps a vehicle on its way to its own berth once
-it is within a clamp's reach, whether the docks flew it or its pilot did. No sensor is involved: the
+it is within a clamp's reach, whether the docks flew it or its pilot did, unless the game's `clamp` rule
+([dock control](#dock-control-a-game-decides)) says no. No sensor is involved: the
 docks check the vehicle against its berth. Clamping moves the vehicle to where it rests, so the
 reach is how far it may be moved:
 

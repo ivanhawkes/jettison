@@ -348,21 +348,24 @@ struct Left
 };
 
 // A game's own rules for who docks (docs/docks.md, "Dock control a game decides"). The engine has no
-// rule of admission or rank: with neither set, every request that fits is admitted and the queue is
-// served first come, first served. Both are the game's start-up, as definitions are, and read the world
-// without changing it, so a step decides the same on every run as long as the rules read only saved
-// state.
+// rule of its own: with none set, every request that fits is admitted, the queue is served first come,
+// first served, and a vehicle in a clamp's reach is clamped. They are the game's start-up, as
+// definitions are, and read the world without changing it, so a step decides the same on every run as
+// long as the rules read only saved state.
 //
 // admit is asked once a request has passed the docks' own checks, and a reason refuses it with a
 // BerthRefused carrying that reason. rank is asked of every vehicle in a platform's queue each time the
 // queue is served, and as a vehicle is queued for its place: the higher served first, equal ranks in
-// the order they asked. Docks::Park, a world's initial state, asks neither.
+// the order they asked. clamp is asked each step of a vehicle within its berth's clamp reach, whether
+// the docks fly it or not: one it says no to is left as it is, its berth and its reservation as they
+// were, and asked again the next step. Docks::Park, a world's initial state, asks none of them.
 struct Control
 {
 	std::function<std::optional<Sim::Reason>(const Sim::SimWorld &world, const RequestBerth &request)>
 	    admit;
 	std::function<std::int64_t(const Sim::SimWorld &world, entt::entity platform, entt::entity vehicle)>
 	    rank;
+	std::function<bool(const Sim::SimWorld &world, entt::entity vehicle)> clamp{};
 };
 
 // The docks in a simulation world: the components, the commands, and the system "dock"
@@ -377,10 +380,10 @@ struct Control
 //   3. Moves each vehicle on: one on its way to its berth, within a clamp's reach of it (2 m across it,
 //      a metre above or below the vehicle's resting height), turned to it (its top within 10° of the
 //      normal, its nose within 15° of the heading), and moving at under half a metre a second relative
-//      to where it would rest (Physics::PhysicsWorld::RailsVelocity), is clamped there, docked; one
-//      flown in that has reached the point above its berth comes down onto it; and one leaving that
-//      has reached the point above its berth gives it up, or, come no nearer it for kStallSeconds, is
-//      let go where it is with a DepartureStalled.
+//      to where it would rest (Physics::PhysicsWorld::RailsVelocity), is clamped there, docked, unless
+//      the game's rule says no (Control); one flown in that has reached the point above its berth
+//      comes down onto it; and one leaving that has reached the point above its berth gives it up, or,
+//      come no nearer it for kStallSeconds, is let go where it is with a DepartureStalled.
 //   4. Serves each platform's queue in the game's rank (Control) and then the order they asked,
 //      each vehicle the lowest-ranked free berth it fits.
 //

@@ -676,7 +676,8 @@ void Docks::Step(Sim::SimWorld &world)
 			case Stage::Descending:
 			{
 				const Berth &berth = registry.get<Berth>(docking.berth);
-				if (InClampReach(world, vehicle, time))
+				if (InClampReach(world, vehicle, time) &&
+				    (!m_control.clamp || m_control.clamp(world, vehicle)))
 				{
 					Clamp(world, vehicle, time);
 					world.Events().Emit(Landed{vehicle, docking.platform, docking.berth, berth.number});

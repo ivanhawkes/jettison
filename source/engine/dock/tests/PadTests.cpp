@@ -438,6 +438,36 @@ TEST_CASE("Docks: a game's rules refuse a vehicle with its own reason and move a
 }
 
 
+TEST_CASE(
+    "Docks: a ship a game's rule will not have clamped keeps its pad, and is clamped once it may be")
+{
+	Yard yard;
+	bool ready = false;
+	const entt::entity ship = yard.Waiting("destroyer");
+	yard.docks.SetControl(
+	    {.admit = {},
+	     .rank = {},
+	     .clamp = [&ready, ship](const Sim::SimWorld &, entt::entity vehicle)
+	     { return vehicle != ship || ready; }});
+	yard.Ask(ship);
+	yard.Step();
+	const auto stage = [&] { return yard.world.Registry().get<Dock::Docking>(ship).stage; };
+	const auto &berth = yard.world.Registry().get<Dock::Berth>(yard.BerthNumbered(yard.platform, 3));
+
+	yard.PutOn(ship, 3, 25.0);
+	yard.Step();
+	CHECK(stage() == Dock::Stage::Inbound);
+	CHECK(berth.vehicle == ship);
+	CHECK(yard.Events<Dock::Landed>().empty());
+
+	ready = true;
+	yard.PutOn(ship, 3, 25.0);
+	yard.Step();
+	CHECK(stage() == Dock::Stage::Docked);
+	CHECK(yard.Events<Dock::Landed>().size() == 1);
+}
+
+
 TEST_CASE("Docks: a queue no pad is free for is not ranked again each step")
 {
 	Yard yard;
