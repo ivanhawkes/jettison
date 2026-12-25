@@ -170,6 +170,7 @@ jettison_add_module(render
 		tests/ScreenRendererTests.cpp
 		tests/ScreenshotTests.cpp
 		tests/ShadowTests.cpp
+		tests/SoftShadowTests.cpp
 		tests/TemporalTests.cpp
 		tests/TextureTests.cpp
 		tests/WindowWaitTests.cpp
