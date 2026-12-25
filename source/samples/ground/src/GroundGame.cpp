@@ -61,6 +61,15 @@ constexpr std::string_view kLanderModel = "models/lander.glb";
 // The rover's engine, a driven sound's definition.
 constexpr std::string_view kRoverEngine = "rover";
 
+constexpr glm::vec3 kHullColour{0.8f, 0.45f, 0.15f};
+constexpr glm::vec3 kTyreColour{0.05f, 0.05f, 0.055f};
+
+// Where an axle is below its wheel's mount as the rover stands, and what lays a cylinder, which stands
+// along Y, along it. shortcut: a wheel is drawn as the rover stands, not as its spring has it, 2 cm out
+// at most on level ground; show its spring's length in a snapshot when the ground is rough.
+constexpr glm::dvec3 kAxleDrop{0.0, double{kWheelRadius} - kRoverStands, 0.0};
+constexpr glm::vec3 kWheelTurn{0.0f, 0.0f, glm::half_pi<float>()};
+
 // The tag that sits the walker.
 constexpr std::string_view kSeatedTag = "body.seated";
 
@@ -216,6 +225,14 @@ void GroundGame::RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell)
 	    [this](entt::registry &scene, double /*deltaTime*/) { DriveEngine(scene); }};
 	engine.before = {"audio.update"};
 	frame.Register(std::move(engine));
+	Ecs::SystemDescription wheels{
+	    "ground.wheels",
+	    Ecs::TickPhase::Presentation,
+	    Ecs::Access::Of<Scene::SimProxyComponent>().Writing<Scene::TransformComponent>(),
+	    {},
+	    [this](entt::registry &scene, double /*deltaTime*/) { TurnWheels(scene); }};
+	wheels.before = {"scene.update"};
+	frame.Register(std::move(wheels));
 }
 
 
@@ -359,14 +376,35 @@ void GroundGame::BindProxy(App::Shell &shell)
 	const entt::entity proxy = scene.create();
 	m_roverProxy = proxy;
 	scene.emplace<Scene::BuiltComponent>(proxy);
-	scene.emplace<Scene::TransformComponent>(
-	    proxy, glm::dvec3{0.0}, glm::vec3{0.0f}, kRoverHalfExtents);
-	Scene::MeshComponent mesh;
-	mesh.shape = Scene::Shape::Box;
-	mesh.color = {0.8f, 0.45f, 0.15f};
-	scene.emplace<Scene::MeshComponent>(proxy, std::move(mesh));
+	scene.emplace<Scene::TransformComponent>(proxy);
 	scene.emplace<Scene::SimProxyComponent>(proxy, m_rover);
 	scene.emplace<Audio::DrivenSoundComponent>(proxy).sound = kRoverEngine;
+
+	// Its hull and wheels on children, the proxy unscaled, or the hull's scale would skew a wheel
+	// turned.
+	const auto draw =
+	    [&scene,
+	     proxy](Scene::Shape shape, const glm::vec3 &colour, const Scene::TransformComponent &transform)
+	{
+		const entt::entity part = scene.create();
+		scene.emplace<Scene::BuiltComponent>(part);
+		scene.emplace<Scene::TransformComponent>(part, transform);
+		scene.emplace<Scene::ParentComponent>(part, proxy);
+		Scene::MeshComponent mesh;
+		mesh.shape = shape;
+		mesh.color = colour;
+		scene.emplace<Scene::MeshComponent>(part, std::move(mesh));
+		return part;
+	};
+	draw(Scene::Shape::Box, kHullColour, {{}, {}, kRoverHalfExtents});
+	std::array<entt::entity, kWheelMounts.size()> wheels{};
+	for (std::size_t wheel = 0; wheel < wheels.size(); ++wheel)
+		wheels[wheel] = draw(
+		    Scene::Shape::Cylinder, kTyreColour,
+		    {kWheelMounts[wheel] + kAxleDrop,
+		     kWheelTurn,
+		     {kWheelRadius, kWheelHalfWidth, kWheelRadius}});
+	m_steered = {wheels[0], wheels[1]};
 
 	// The walker's likewise, its model on a child, from its feet, turned to face its way.
 	m_walkerProxy = scene.create();
@@ -447,6 +485,18 @@ void GroundGame::DriveEngine(entt::registry &scene) const
 	    scene.get<Scene::SimProxyComponent>(m_roverProxy).velocity;
 	scene.get<Audio::DrivenSoundComponent>(m_roverProxy).drive =
 	    velocity ? static_cast<float>(glm::length(*velocity)) / kRoverTopSpeed : 0.0f;
+}
+
+
+void GroundGame::TurnWheels(entt::registry &scene) const
+{
+	if (!scene.valid(m_roverProxy))
+		return;
+	const std::optional<glm::dvec3> &velocity =
+	    scene.get<Scene::SimProxyComponent>(m_roverProxy).velocity;
+	const double steer = SteerOf(double{m_sent.angular.y}, velocity ? glm::length(*velocity) : 0.0);
+	for (const entt::entity wheel : m_steered)
+		scene.get<Scene::TransformComponent>(wheel).rotation.y = static_cast<float>(std::atan(steer));
 }
 
 

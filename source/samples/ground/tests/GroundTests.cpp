@@ -757,6 +757,28 @@ TEST_CASE("Ground: the game drives its rover from the keys, through a save held 
 	CHECK(scene.get<Scene::SimProxyComponent>(proxy).position.z < -1.0);
 	CHECK(shell.scene.SaveText() == authored);
 
+	// Its hull and four wheels are the proxy's children, and A turns the front pair left, to the angle
+	// its wheels steer it by.
+	shell.input.SetButton(Character('a'), true);
+	Frame(game, shell);
+	game.TurnWheels(scene);
+	shell.input.SetButton(Character('a'), false);
+	const double steer = std::atan(
+	    Sample::SteerOf(1.0, glm::length(*scene.get<Scene::SimProxyComponent>(proxy).velocity)));
+	int turned = 0;
+	int wheels = 0;
+	for (const auto [part, mesh, parent, transform] :
+	     scene.view<Scene::MeshComponent, Scene::ParentComponent, Scene::TransformComponent>().each())
+		if (parent.entity == proxy && mesh.shape == Scene::Shape::Cylinder)
+		{
+			++wheels;
+			const bool front = transform.translation.z < 0.0;
+			CHECK(double{transform.rotation.y} == doctest::Approx(front ? steer : 0.0));
+			turned += transform.rotation.y > 0.0f ? 1 : 0;
+		}
+	CHECK(wheels == 4);
+	CHECK(turned == 2);
+
 	// Saved with W held, then let go, then loaded: the keys, still let go, stop the rover again.
 	const std::vector<std::byte> saved = shell.world.Save();
 	shell.input.SetButton(Character('w'), false);

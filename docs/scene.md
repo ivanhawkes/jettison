@@ -354,16 +354,21 @@ The ground sample builds the rover's proxy when a scene loads (`GroundGame::Bind
 ```cpp
 const entt::entity proxy = scene.create();
 scene.emplace<Scene::BuiltComponent>(proxy);
-scene.emplace<Scene::TransformComponent>(
-    proxy, glm::dvec3{0.0}, glm::vec3{0.0f}, kRoverHalfExtents);
+scene.emplace<Scene::TransformComponent>(proxy);
+scene.emplace<Scene::SimProxyComponent>(proxy, m_rover);
+
+const entt::entity hull = scene.create();
+scene.emplace<Scene::BuiltComponent>(hull);
+scene.emplace<Scene::TransformComponent>(hull, glm::dvec3{0.0}, glm::vec3{0.0f}, kRoverHalfExtents);
+scene.emplace<Scene::ParentComponent>(hull, proxy);
 Scene::MeshComponent mesh;
 mesh.shape = Scene::Shape::Box;
 mesh.color = {0.8f, 0.45f, 0.15f};
-scene.emplace<Scene::MeshComponent>(proxy, std::move(mesh));
-scene.emplace<Scene::SimProxyComponent>(proxy, m_rover);
+scene.emplace<Scene::MeshComponent>(hull, std::move(mesh));
 ```
 
-The shell's `SyncSimProxies` then places it every frame.
+The shell's `SyncSimProxies` then places the proxy every frame, and its children, the hull and four
+wheels made the same way, go with it. The proxy is not scaled, or the hull's scale would skew them.
 
 ### A game's camera
 

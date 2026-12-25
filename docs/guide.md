@@ -395,8 +395,8 @@ void GroundGame::SceneLoaded(App::Shell &shell)
 }
 ```
 
-The proxy is a box mesh with a `Scene::SimProxyComponent` naming the rover, which the shell's sync
-phase places from the snapshots each frame
+The proxy, whose children draw the hull and the wheels, has a `Scene::SimProxyComponent` naming the
+rover, which the shell's sync phase places from the snapshots each frame
 ([proxies of the simulation](scene.md#proxies-of-the-simulation)).
 
 **`PollInput`** sends a command, which the next [step](glossary.md#step) applies, only when the

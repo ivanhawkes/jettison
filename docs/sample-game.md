@@ -101,8 +101,15 @@ They are not the engine's because no other game has wheels yet. Jolt's own vehic
 engine and warm-start state, which a save here may not hold
 ([decided](decisions.md#physics)).
 
-What is left out: a wheel takes the ground for still and does not push it back (`shortcut:`), a ray drops off
-an edge at once where a tyre would roll, and nothing rights a rover on its roof.
+A hull and four wheels are drawn, the proxy's children, the front pair turned by the controls sent
+(`GroundGame::TurnWheels`). The chase camera leans with the rover, by about a degree in a full turn.
+
+What is left out:
+
+- A wheel is drawn as the rover stands, neither spinning nor moving on its spring (`shortcut:`).
+- It takes the ground for still and does not push it back (`shortcut:`).
+- A ray drops off an edge at once where a tyre would roll.
+- Nothing rights a rover on its roof.
 
 ### The hooks it uses
 
@@ -122,7 +129,7 @@ exercise. Every hook does nothing by default. These are the ones the ground samp
 | --- | --- | --- |
 | `Register` | As the shell is made: the game's input actions | The drive keys |
 | `AddCommands` | As the shell is made | `lander` and `part`, which work the lander |
-| `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation and the lander's parts, before the scene's update, and the rover's engine, before the shell's sound |
+| `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation and the lander's parts, before the scene's update, as the rover's front wheels are, and the rover's engine, before the shell's sound |
 | `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the rover's, the walker's and the lander's proxies, takes the drive context |
 | `Loaded` | A save loaded into the world | Finds the rover, the walker and the lander again and takes their saved controls as the last sent |
 | `WriteSave`, `ReadSave` | A save written; a save about to load | Marks its saves with a `ground` detail, and refuses a save without it |

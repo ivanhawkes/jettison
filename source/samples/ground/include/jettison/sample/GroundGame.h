@@ -2,6 +2,7 @@
 
 #include <entt/entt.hpp>
 
+#include <array>
 #include <optional>
 #include <span>
 #include <string>
@@ -70,7 +71,7 @@ struct SettingRow
 
 // The ground sample's presentation (docs/sample-game.md): a game of no space composed into the shell,
 // which links no space module, over its world (GroundWorld). The rover driven by the player's keys
-// through the flight model, and a camera of the game's behind it; the walker on its stroll, drawn by
+// on its wheels, and a camera of the game's behind it; the walker on its stroll, drawn by
 // a control file from its speed and whether it sits. Its scene is scene/main.yaml in its content.
 class GroundGame final : public App::Game
 {
@@ -127,6 +128,10 @@ class GroundGame final : public App::Game
 	// kRoverTopSpeed: the sample's own rule. The frame system ground.engine.
 	void DriveEngine(entt::registry &scene) const;
 
+	// The rover's front wheels turned as its controls steer them (SteerOf). The frame system
+	// ground.wheels.
+	void TurnWheels(entt::registry &scene) const;
+
 	// The events about the rover: physics', which name it as their vehicle.
 	bool Hears(const Sim::SimEvent &event) const override;
 
@@ -148,6 +153,7 @@ class GroundGame final : public App::Game
 	std::optional<RoverInput> m_input;
 	entt::entity m_rover{entt::null};
 	entt::entity m_roverProxy{entt::null};
+	std::array<entt::entity, 2> m_steered{entt::null, entt::null};
 	entt::entity m_ground{entt::null};
 	Physics::FlightControls m_sent;
 
