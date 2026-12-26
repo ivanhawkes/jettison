@@ -299,19 +299,38 @@ is `render/Temporal.h`.
 - **The resolve** (`temporal.frag`) filters the frame's nine nearest samples about the pixel's middle, reads
   the history by a cubic, texel for texel where nothing moved, and keeps it within the spread of those
   nine. A thing a pixel or less across (`IsThin`), which some frames' samples miss, holds its history
-  for a turn of the jitter, where it moves with what is round it. A screen's surface keeps one frame of history in a frame that draws it again, so
+  for a turn of the jitter, where it moves with what is round it: whole if it is a thing by its depth, a strut or
+  a star; and within all the nine show if it is painted on a surface (`IsLevel`), a letter or a thin shadow,
+  which is never finer than a pixel, so a shadow that has moved on leaves no specks. Nothing is held where the last
+  frame drew what this one does not draw at all, hidden or removed (`GpuMotions::gone`: the bounds on the screen of
+  the eight largest, each its own, so that debris going in two corners does not end the hold of a strut between
+  them; the rest go over a turn of the jitter). A screen's surface keeps one frame of history in a frame that draws it again, so
   a reading changes at once.
 - **What a mirror shows** moves as its image does and not as its surface: where the
   [rays](rendering.md#reflections-by-rays) trace a reflection and the surface shows more of it than of its own
   colour, the opaque pass leaves in the frame's alpha how far behind the surface the image stands, by the
   mirror equation (`MirroredBehind`), so nearer behind a round mirror than a flat one, and the resolve
   follows a point that far on. What is mirrored of the environment's cube alone moves with the surface.
-- **What it does not move**: transparent draws, particles and debug lines have no motion of their own and
+- **How it averages**: colours are compressed as the display will show them (`Compressed`), so one bright sample
+  is not all of its pixel. What is a thousand times the display's white or more is averaged as the light it is
+  (`CompressionExposure`), or a sun's edge, a tenth dark, would lose nine tenths of the light its glare is made of.
+- **What is drawn over a surface** and lays no depth moves as itself where its movement is written over the
+  surface's, after `temporal-depths` has read that: the fringe of soft coverage and a refractive surface
+  (`overlaid-motion`), and the outlines, as their shapes do (`outline-motion`). A still refractive surface keeps
+  some of its history past the bounds, since the copy it shows changes with the jitter over a wide patch of it.
+- **Sparks** are drawn after it. A particle sent at fifty of its own widths a second or more is somewhere else by the
+  next frame, so averaged it would go thin and faint, and leave what it passed over to be averaged afresh. An
+  emitter of such, that only adds light, is drawn unjittered over a copy of the resolved frame (`particle-light`),
+  which the passes after read in its place, so the history never sees it. One with glass or smoke before it on the
+  screen has to be drawn before that, and so before the resolve: its light is marked (`PassingLight`), and such a
+  pixel is this frame's alone. A plume or a glow is averaged as any surface: after the resolve, or marked, a large
+  one shimmers where a strut cuts it, by the jitter in the depths it is tested against.
+- **What it does not move**: other transparent draws, particles and debug lines have no motion of their own and
   take that of the opaque surface behind them. They add to the same alpha how much light they lay over it, and
-  where that is most of a pixel's, a glint sliding over a glass or a spark, it is not held as a thin thing is,
-  or it would leave specks. The outlines are drawn before the resolve, so their edges are
-  smoothed as the rest, and bloom with it. What a game draws over the scene, its waypoints and its UI, comes
-  after the tonemap and is untouched.
+  where that is most of a pixel's, a glint sliding over a glass, it is not held as a thin thing is,
+  or it would leave specks, and keeps one frame of history while what is behind moves. The outlines are drawn before
+  the resolve, so their edges are smoothed as the rest, and bloom with it. What a game draws over the scene, its
+  waypoints and its UI, comes after the tonemap and is untouched.
 
 ### Post-processing
 
@@ -760,8 +779,9 @@ canopy in each outline style's shape), which the `canopy` frame holds.
 
 ## Limits and open work
 
-- Temporal anti-aliasing: a transparent draw or a particle moving over what is behind it may trail, held only
-  by the resolve's bounds; far off, a hard cut-out's holes fill and its strands go, as under MSAA
+- Temporal anti-aliasing: a blended draw or lit smoke moving over what is behind it may trail, held only
+  by the resolve's bounds; an edge that lies along the pixels may blink where a refractive surface magnifies it,
+  and so may two faces in one plane, the jitter choosing between them; far off, a hard cut-out's holes fill and its strands go, as under MSAA
   ([J59d](kanban/03-done/characters/p6-ft-j59d-the-alpha-dither-with-j49.md)); a sequence's cut between two shots under a kilometre apart is not known as one, and
   is left to the depths and the bounds.
   Small lettering is softer while the view moves, and a thing that moves past a still mirror is not followed in it

@@ -32,20 +32,29 @@ Of the [alpha-tested materials](../../../rendering.md#alpha-tested-materials) it
 
 ## Where it stands
 
-Stopped on 2026-12-26 with the default not changed: every reference view was drawn under temporal anti-aliasing and compared,
-and four things are worse than under MSAA in ways J49a did not record.
+The reference views, drawn under temporal anti-aliasing on 2026-12-26, showed four things worse than under MSAA that J49a
+had not recorded, and turning the view in every scene two more. Each is mended, with a test that fails without it
+([temporal anti-aliasing](../../../rendering-effects.md#temporal-anti-aliasing) has how):
 
-- **Sparks all but go** (`effects`, `effects-sun-rays`): what moves over a still surface has no motion of its own, so a
-  frame's spark is averaged with up to 32 frames without it.
-- **The glow of what is small and very bright shrinks** (`ostra-night`, whose sun's glare is about half as wide;
-  `polished-hull`, `reflections`): with bloom off the sun's disc is the same size, so it is the bloom that has less to
-  spread, most likely because the resolve averages compressed colours.
-- **What vanishes leaves its thin lines** for five to seven frames (`interior-opened`), most likely held as thin things
-  are, with nothing nearer left in the frame to say they were covered.
-- **Specks in a moving shadow** (`elbow`), most likely the same hold.
+- sparks went thin and faint: they are drawn after the resolve;
+- the glare of what is very bright shrank: past a thousand times white it is averaged as light, not as shown. On the
+  kit and the polished hull, the sun ten times as bright besides, no more pixels flicker for it;
+- what vanished left its thin lines for up to eight frames;
+- a thin moving shadow left specks, the soft and the hard alike;
+- hair by soft coverage smeared, and a glass's edges trembled, as the view turned;
+- outlines trembled as the view turned.
 
-No other view was seen to be worse: the 32 that differ most were looked at, and the rest measured. The ray check now runs under
-temporal anti-aliasing too, which the smoke test needs once it is the default.
+Drawn after the resolve, sparks were like MSAA's to 0.3% of their pixels; marked as this frame's alone in it, the usual
+way, to 1%, and the edges they passed over crawled. A large glow shimmered either way, and is averaged.
+
+**What is left**, small, and each in a corner of its view: a line that lies along the pixels
+blinks where a glass magnifies it (`transmission`), and rough glass's edges pulse as the view turns; a pane whose
+bottom lies in the plane of its deck blinks along it (`lamps`, `blend`); hair is a little softer.
+
+**Sources**: Karis, "High-quality temporal supersampling" (SIGGRAPH 2014), on translucency after the resolve; FSR 2's
+reactive mask, the other way; [Yu and Zhao, 2026](https://arxiv.org/abs/2610.15752), whose trained networks smear
+particles with no motion of their own as well. Not tried, for coloured trails behind smoke should they come to be seen: k-DOP clipping
+([Ikkala et al., 2024](https://trepo.tuni.fi/handle/10024/211898)), which bounds the neighbours along 16 axes or more.
 
 ## Decided
 
