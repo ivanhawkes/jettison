@@ -54,6 +54,8 @@ using namespace glm;
 #include "debug_view.glsl"
 #include "soft_shadows.glsl"
 
+#include "glossy.glsl"
+
 // GLSL's qualifier, which C++ evaluates as written anyway.
 #define precise
 #include "alpha_test.glsl"
@@ -163,6 +165,24 @@ constexpr std::uint32_t kTemporalDepthsGroup = 8;
 // The least exposure temporal anti-aliasing compresses colours by: at 0, a frame shown black, they
 // would not come back.
 constexpr float kLeastTemporalExposure = 1e-4f;
+
+// What each level of the glossy reflections spends (docs/rendering.md, "Glossy reflections"): how many
+// times as rough as a sharp ray is right for they reach; the pixels on a side of the square a ray is
+// traced for in a frame, 1 or 2; and the blur's taps either side of a pixel, across and then down.
+struct GlossyQuality
+{
+	float reach;
+	int raySide;
+	int blurTaps;
+};
+constexpr GlossyQuality kGlossyHigh{.reach = 2.0f, .raySide = 1, .blurTaps = 6};
+
+
+GlossyQuality GlossyQualityOf(GlossyReflections /*level*/)
+{
+	return kGlossyHigh;
+}
+
 
 // The models whose own materials a frame remembers placing, by address: a frame's draws share a few.
 constexpr std::size_t kPlacedModels = 64;
@@ -424,9 +444,10 @@ void Renderer::SetPaths(const RenderPaths &wanted)
 	const RenderPaths &made = m_pDeviceContext->Paths();
 	for (PathState RenderPaths::*const path :
 	     {&RenderPaths::rayTracing, &RenderPaths::rayShadows, &RenderPaths::rayOcclusion,
-	      &RenderPaths::rayReflections, &RenderPaths::softShadows})
+	      &RenderPaths::rayReflections, &RenderPaths::softShadows, &RenderPaths::glossyReflections})
 		if ((made.*path).enabled)
 			m_paths.*path = wanted.*path;
+	m_paths.glossyLevel = wanted.glossyLevel;
 }
 
 
@@ -478,6 +499,7 @@ void Renderer::CreateLayouts()
 	m_rayOcclusion = m_pDeviceContext->Paths().rayOcclusion.enabled;
 	m_rayReflections = m_pDeviceContext->Paths().rayReflections.enabled;
 	m_softShadows = m_pDeviceContext->Paths().softShadows.enabled;
+	m_glossyReflections = m_pDeviceContext->Paths().glossyReflections.enabled;
 	m_paths = m_pDeviceContext->Paths();
 	std::vector<VkDescriptorSetLayoutBinding> frameBindings{
 	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
@@ -744,6 +766,15 @@ void Renderer::CreatePassList()
 		m_lampHistoryResource = m_passes.AddImage("lamp-shadow-history");
 		m_lampMaskResource = m_passes.AddImage("lamp-mask");
 	}
+	if (m_glossyReflections)
+	{
+		m_glossyPixelsResource = m_passes.AddImage("glossy-pixels");
+		m_glossyWeightsResource = m_passes.AddImage("glossy-weights");
+		m_glossyRaysResource = m_passes.AddImage("glossy-rays");
+		m_glossyTilesResource = m_passes.AddImage("glossy-tiles");
+		m_glossyLightResource = m_passes.AddImage("glossy-light");
+		m_glossySurfacesResource = m_passes.AddImage("glossy-surfaces");
+	}
 	m_depthCopyResource = m_passes.AddImage("depth-copy");
 	m_stencilCopyResource = m_passes.AddImage("stencil-copy");
 	m_accessResource = m_passes.AddImage("ambient-access");
@@ -965,7 +996,58 @@ void Renderer::CreatePassList()
 		opaqueUses.push_back({m_lampMaskResource, Usage::SampledFragment});
 		opaqueUses.push_back({m_lampsResource, Usage::SampledFragment});
 	}
+	if (m_glossyReflections)
+	{
+		opaqueUses.push_back({m_glossyPixelsResource, Usage::ColorAttachment});
+		opaqueUses.push_back({m_glossyWeightsResource, Usage::ColorAttachment});
+	}
 	m_opaquePass = m_passes.AddPass("opaque", PassKind::Graphics, std::move(opaqueUses));
+
+	// Glossy reflections (docs/rendering.md, "Glossy reflections"): the rays, from what the opaque pass
+	// left, what has changed of them, the history and its blur, the last of which lays them over the
+	// frame, before anything else is drawn over it or reads it. The last frame's history is the other
+	// slot's, as the soft shadows' is. The image the resolve writes later is lent to the blur until
+	// then.
+	if (m_glossyReflections)
+	{
+		m_glossyRaysPass = m_passes.AddPass(
+		    "glossy-rays", PassKind::Graphics,
+		    {{m_glossyPixelsResource, Usage::SampledFragment},
+		     {m_depthResource, Usage::SampledFragment},
+		     {m_structuresResource, Usage::StructuresReadFragment},
+		     {m_glossyRaysResource, Usage::ColorAttachment}});
+		m_glossyChangePass = m_passes.AddPass(
+		    "glossy-change", PassKind::Graphics,
+		    {{m_glossyRaysResource, Usage::SampledFragment},
+		     {m_glossyPixelsResource, Usage::SampledFragment},
+		     {m_depthResource, Usage::SampledFragment},
+		     {m_motionResource, Usage::SampledFragment},
+		     {m_glossyTilesResource, Usage::ColorAttachment}});
+		m_glossyHistoryPass = m_passes.AddPass(
+		    "glossy-history", PassKind::Graphics,
+		    {{m_glossyRaysResource, Usage::SampledFragment},
+		     {m_glossyPixelsResource, Usage::SampledFragment},
+		     {m_depthResource, Usage::SampledFragment},
+		     {m_motionResource, Usage::SampledFragment},
+		     {m_glossyTilesResource, Usage::SampledFragment},
+		     {m_glossyLightResource, Usage::ColorAttachment},
+		     {m_glossySurfacesResource, Usage::ColorAttachment}});
+		const std::vector<PassUse> blurUses{
+		    {m_glossyLightResource, Usage::SampledFragment},
+		    {m_glossySurfacesResource, Usage::SampledFragment},
+		    {m_depthResource, Usage::SampledFragment},
+		    {m_glossyPixelsResource, Usage::SampledFragment},
+		    {m_glossyWeightsResource, Usage::SampledFragment},
+		    {m_glossyTilesResource, Usage::SampledFragment}};
+		std::vector<PassUse> across = blurUses;
+		across.push_back({m_hdrResource, Usage::ColorAttachment});
+		m_glossyBlurAcrossPass =
+		    m_passes.AddPass("glossy-blur-across", PassKind::Graphics, std::move(across));
+		std::vector<PassUse> down = blurUses;
+		down.push_back({m_hdrResource, Usage::SampledFragment});
+		down.push_back({m_sceneColourResource, Usage::ColorAttachment});
+		m_glossyBlurPass = m_passes.AddPass("glossy-blur", PassKind::Graphics, std::move(down));
+	}
 	m_depthCopyPass = m_passes.AddPass(
 	    "depth-copy", PassKind::Transfer,
 	    {{m_depthResource, Usage::TransferRead},
@@ -1277,6 +1359,27 @@ void Renderer::CreateTargets()
 		m_targets.maskAcross = target(extent, kAccessFormat, kRenderedAndRead, "shadow-mask-across");
 		m_targets.sunMask = target(extent, kAccessFormat, kRenderedAndRead, "sun-mask");
 		m_targets.lampMask = target(extent, kAccessFormat, kRenderedAndRead, "lamp-mask");
+	}
+	if (m_glossyReflections)
+	{
+		m_targets.glossyTilesExtent = {
+		    Math::DivideUp(extent.width, static_cast<std::uint32_t>(Glsl::kGlossyTile)),
+		    Math::DivideUp(extent.height, static_cast<std::uint32_t>(Glsl::kGlossyTile))};
+		m_targets.glossyPixels = target(extent, kGlossyPixelFormat, kRenderedAndRead, "glossy-pixels");
+		m_targets.glossyRays = target(extent, kGlossyRayFormat, kRenderedAndRead, "glossy-rays");
+		m_targets.glossyWeights =
+		    target(extent, kGlossyWeightFormat, kRenderedAndRead, "glossy-weights");
+		for (std::uint32_t slot = 0; slot < kFramesInFlight; ++slot)
+		{
+			const std::string suffix = "-" + std::to_string(slot);
+			m_targets.glossyTiles[slot] = target(
+			    m_targets.glossyTilesExtent, kGlossyTileFormat, kRenderedAndRead,
+			    "glossy-tiles" + suffix);
+			m_targets.glossyLight[slot] =
+			    target(extent, kGlossyLightFormat, kRenderedAndRead, "glossy-light" + suffix);
+			m_targets.glossySurfaces[slot] =
+			    target(extent, kGlossySurfaceFormat, kRenderedAndRead, "glossy-surfaces" + suffix);
+		}
 	}
 	const auto bloomExtents = BloomExtents({extent.width, extent.height});
 	for (std::uint32_t level = 0; level < kBloomLevelCount; ++level)
@@ -1754,6 +1857,34 @@ void Renderer::WritePostSets()
 			for (const PostSet set : {kPostLampHistory, kPostLampBlurAcross, kPostLampBlur})
 				reads.push_back({set, 5, m_targets.lamps[slot].view, false});
 		}
+		if (m_glossyReflections)
+		{
+			const std::uint32_t last = (slot + kFramesInFlight - 1) % kFramesInFlight;
+			reads.push_back({kPostGlossyRays, 0, m_targets.depthSampleView, false});
+			reads.push_back({kPostGlossyRays, 1, m_targets.glossyPixels.view, false});
+			for (const PostSet set : {kPostGlossyChange, kPostGlossyHistory})
+			{
+				reads.push_back({set, 6, m_targets.glossyRays.view, false});
+				reads.push_back({set, 0, m_targets.depthSampleView, false});
+				reads.push_back({set, 1, m_targets.motion.view, false});
+				reads.push_back({set, 2, m_targets.glossyPixels.view, false});
+				reads.push_back({set, 3, m_targets.glossyLight[last].view, false});
+				reads.push_back({set, 4, m_targets.glossySurfaces[last].view, false});
+			}
+			reads.push_back({kPostGlossyChange, 5, m_targets.glossyTiles[last].view, false});
+			reads.push_back({kPostGlossyHistory, 5, m_targets.glossyTiles[slot].view, true});
+			for (const PostSet set : {kPostGlossyBlurAcross, kPostGlossyBlur})
+			{
+				reads.push_back(
+				    {set, 0,
+				     set == kPostGlossyBlur ? hdr : VkImageView{m_targets.glossyLight[slot].view}, false});
+				reads.push_back({set, 1, m_targets.glossySurfaces[slot].view, false});
+				reads.push_back({set, 2, m_targets.depthSampleView, false});
+				reads.push_back({set, 3, m_targets.glossyPixels.view, false});
+				reads.push_back({set, 4, m_targets.glossyWeights.view, false});
+				reads.push_back({set, 5, m_targets.glossyTiles[slot].view, true});
+			}
+		}
 		std::vector<VkDescriptorImageInfo> images(reads.size());
 		std::vector<VkWriteDescriptorSet> writes;
 		for (std::size_t index = 0; index < reads.size(); ++index)
@@ -1828,7 +1959,7 @@ void Renderer::CreatePipelines()
 	if (m_rayShadows)
 		m_rayMeshLayout = withRays(
 		    m_textureSetLayout, {m_drawStages, 0, DrawPushBytes()}, "ray-traced-mesh-pipeline-layout");
-	if (m_rayOcclusion || m_softShadows)
+	if (m_rayOcclusion || m_softShadows || m_glossyReflections)
 		m_rayPostLayout = withRays(
 		    m_postSetLayout, {VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PostPushConstants)},
 		    "ray-traced-post-pipeline-layout");
@@ -1952,9 +2083,13 @@ void Renderer::CreatePipelines()
 	// Every scene program is built against the mesh layout and one of these states, by the material
 	// cache: the default program here, the ones materials name when a material first draws; and an
 	// alpha-tested or double-sided material's own prepass and cascades against theirs.
+	RenderState glossy = mesh;
+	glossy.secondColorFormat = kGlossyPixelFormat;
+	glossy.thirdColorFormat = kGlossyWeightFormat;
 	m_pMaterials->Init(
 	    m_textureSetLayout, m_meshLayout, m_rayMeshLayout, mesh, transparent, refractive, prepass,
-	    shadow, m_meshlets);
+	    shadow, m_meshlets, glossy, m_glossyReflections ? kGlossyHigh.reach : 0.0f,
+	    Glsl::kMirroredWhole);
 	m_pMaterials->SetTextureBudget(m_textureBudget);
 	m_pModels->Init(
 	    m_meshlets, m_meshletPoolSlots, m_geometryBudget,
@@ -2012,6 +2147,22 @@ void Renderer::CreatePipelines()
 		post.colorFormat = kShadowHistoryFormat;
 		m_shadowHistoryPipeline = m_pPipelines->Get({"shadow_history", post, m_postLayout});
 		m_lampHistoryPipeline = m_pPipelines->Get({"shadow_history_lamp", post, m_postLayout});
+	}
+	if (m_glossyReflections)
+	{
+		post.colorFormat = kGlossyRayFormat;
+		m_glossyRaysPipeline = m_pPipelines->Get({"glossy_rays", post, m_rayPostLayout});
+		post.colorFormat = kGlossyTileFormat;
+		m_glossyChangePipeline = m_pPipelines->Get({"glossy_change", post, m_postLayout});
+		RenderState history = post;
+		history.colorFormat = kGlossyLightFormat;
+		history.secondColorFormat = kGlossySurfaceFormat;
+		m_glossyHistoryPipeline = m_pPipelines->Get({"glossy_history", history, m_postLayout});
+		RenderState blur = post;
+		blur.colorFormat = kHdrFormat;
+		m_glossyBlurAcrossPipeline = m_pPipelines->Get({"glossy_blur", blur, m_postLayout});
+		blur.blend = BlendMode::Reflected;
+		m_glossyBlurPipeline = m_pPipelines->Get({"glossy_blur", blur, m_postLayout});
 	}
 	post.colorFormat = kHdrFormat;
 	m_temporalPipeline = m_pPipelines->Get({"temporal", post, m_postLayout});
@@ -2429,6 +2580,14 @@ void Renderer::WriteFrame(
 	{
 		ZoneScopedN("render.instances");
 		WriteInstances(frame, draws);
+	}
+
+	if (m_frameGlossy)
+	{
+		const GlossyQuality quality = GlossyQualityOf(m_paths.glossyLevel);
+		constants.glossy = {
+		    static_cast<float>(m_jitterIndex % Glsl::kGlossyTurns), quality.reach,
+		    static_cast<float>(quality.raySide), static_cast<float>(quality.blurTaps)};
 	}
 	WriteRays(frame, draws, pixelAngle);
 	WriteOutlines(frame);
@@ -3516,6 +3675,16 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		m_frameSoft = m_frameSoft || emitter.layering.y > 0.0f;
 	}
 
+	// Glossy reflections are laid over the opaque surfaces before what is drawn over those, which then
+	// has a pass of its own too. A view that shows something else of a surface than its light has none.
+	m_lastGlossy = m_frameGlossy;
+	m_frameGlossy = m_paths.glossyReflections.enabled && m_frameRayReflections && m_frameHistory &&
+	                (m_debugView == DebugView::Shaded || m_debugView == DebugView::Linear ||
+	                 m_debugView == DebugView::Motion) &&
+	                DrawsGlossy();
+	m_frameSoft = m_frameSoft || m_frameGlossy;
+	m_frameStats.glossyReflections = m_frameGlossy;
+
 	m_instanceScratch.resize(std::max<std::size_t>(m_instanceDraws.size(), 1));
 	m_workers.ParallelFor(
 	    m_instanceDraws.size(), kDrawsAChunk,
@@ -3956,7 +4125,7 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 	if (m_rayReflections)
 		report(
 		    m_reflectionsBy, "reflections",
-		    m_frameRayReflections ? "by rays"
+		    m_frameRayReflections ? m_paths.glossyReflections.enabled ? "by rays, glossy" : "by rays"
 		    : !reflections        ? "of the environment: " + m_paths.rayReflections.why
 		                          : "of the environment, in the cascades' debug view");
 	if (m_rayOcclusion && m_ambientOcclusion)
@@ -4460,6 +4629,17 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 		bind(m_lampHistoryResource, m_targets.lampHistory[m_currentFrame]);
 		bind(m_lampMaskResource, m_targets.lampMask);
 	}
+	if (m_glossyReflections)
+	{
+		const auto bind = [&](PassResource resource, const Target &target)
+		{ bound[resource.index] = {target.image.handle, VK_IMAGE_ASPECT_COLOR_BIT}; };
+		bind(m_glossyPixelsResource, m_targets.glossyPixels);
+		bind(m_glossyRaysResource, m_targets.glossyRays);
+		bind(m_glossyWeightsResource, m_targets.glossyWeights);
+		bind(m_glossyTilesResource, m_targets.glossyTiles[m_currentFrame]);
+		bind(m_glossyLightResource, m_targets.glossyLight[m_currentFrame]);
+		bind(m_glossySurfacesResource, m_targets.glossySurfaces[m_currentFrame]);
+	}
 	bound[m_opaqueCopyResource.index] = {m_targets.opaqueCopy.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_swapchainResource.index] = {m_pSwapchain->GetImage(imageIndex), VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_uiStencilResource.index] = {m_targets.uiStencil.handle, VK_IMAGE_ASPECT_STENCIL_BIT};
@@ -4496,6 +4676,10 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 		if (m_softShadows)
 			for (const auto *images :
 			     {&m_targets.shadowHistory, &m_targets.lampHistory, &m_targets.lamps})
+				ready((*images)[other].image.handle);
+		if (m_glossyReflections)
+			for (const auto *images :
+			     {&m_targets.glossyTiles, &m_targets.glossyLight, &m_targets.glossySurfaces})
 				ready((*images)[other].image.handle);
 	}
 
@@ -4585,6 +4769,11 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 			RecordSoftShadows(frame, commandBuffer, planned.pass, false);
 		else if (m_lampShadowPasses.Has(planned.pass))
 			RecordSoftShadows(frame, commandBuffer, planned.pass, true);
+		else if (
+		    planned.pass == m_glossyRaysPass || planned.pass == m_glossyChangePass ||
+		    planned.pass == m_glossyHistoryPass || planned.pass == m_glossyBlurAcrossPass ||
+		    planned.pass == m_glossyBlurPass)
+			RecordGlossy(frame, commandBuffer, planned.pass);
 		else if (planned.pass == m_overlaidMotionPass)
 			RecordOverlaidMotion(frame, commandBuffer);
 		else if (planned.pass == m_outlineMotionPass)
@@ -5226,6 +5415,26 @@ void Renderer::SetViewport(VkCommandBuffer commandBuffer) const
 }
 
 
+bool Renderer::DrawsGlossy()
+{
+	return std::ranges::any_of(
+	    m_viewBatches,
+	    [&](const DrawBatch &batch)
+	    {
+		    const BatchKey &key = batch.key;
+		    if (key.material != nullptr)
+			    return static_cast<const MaterialBinding *>(key.material)->Glossy();
+		    const ModelLod &lod = key.model->m_lods[key.lod];
+		    for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
+			    if (m_pMaterials
+			            ->Ensure(*key.model, key.model->MaterialPrimitive(lod.firstPrimitive + index))
+			            .Glossy())
+				    return true;
+		    return false;
+	    });
+}
+
+
 void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffer)
 {
 	VkRenderingAttachmentInfo color{};
@@ -5259,7 +5468,6 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 	rendering.pDepthAttachment = &depth;
 	rendering.pStencilAttachment = &stencil;
 
-	vkCmdBeginRendering(commandBuffer, &rendering);
 	SetViewport(commandBuffer);
 
 	// Every scene program shares the mesh layout, so the frame set and the texture table stay bound
@@ -5271,6 +5479,45 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 	BindRays(commandBuffer);
 	VkPipeline boundPipeline = VK_NULL_HANDLE;
 	const Model *boundModel = nullptr;
+
+	// What leaves a glossy reflection first, in a rendering of its own with the two images it leaves it
+	// in, so no other pipeline need name them; the depth is laid already, so the order draws the same.
+	if (m_frameGlossy)
+	{
+		std::array<VkRenderingAttachmentInfo, 3> colors{color, color, color};
+		colors[1].imageView = m_targets.glossyPixels.view;
+		colors[1].clearValue.color = {.uint32 = {0u, 0u, 0u, 0u}};
+		colors[2].imageView = m_targets.glossyWeights.view;
+		colors[2].loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+		rendering.colorAttachmentCount = static_cast<std::uint32_t>(colors.size());
+		rendering.pColorAttachments = colors.data();
+		vkCmdBeginRendering(commandBuffer, &rendering);
+		for (const DrawBatch &batch : m_viewBatches)
+			RecordMeshBatch(commandBuffer, batch, boundPipeline, boundModel, true, true);
+		vkCmdEndRendering(commandBuffer);
+
+		// The next goes on with the same colour, depth and stencil.
+		VkMemoryBarrier2 written{};
+		written.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+		written.srcStageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT |
+		                       VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+		                       VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+		written.srcAccessMask =
+		    VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+		written.dstStageMask = written.srcStageMask;
+		written.dstAccessMask = written.srcAccessMask | VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
+		                        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT;
+		VkDependencyInfo dependency{};
+		dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+		dependency.memoryBarrierCount = 1;
+		dependency.pMemoryBarriers = &written;
+		vkCmdPipelineBarrier2(commandBuffer, &dependency);
+		color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+		stencil.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+		rendering.colorAttachmentCount = 1;
+		rendering.pColorAttachments = &color;
+	}
+	vkCmdBeginRendering(commandBuffer, &rendering);
 
 	// Front to back, batch by batch (render/DrawBatches.h).
 	for (const DrawBatch &batch : m_viewBatches)
@@ -5474,7 +5721,7 @@ void Renderer::RecordParticleLight(const FrameData &frame, VkCommandBuffer comma
 
 void Renderer::RecordMeshBatch(
     VkCommandBuffer commandBuffer, const DrawBatch &batch, VkPipeline &boundPipeline,
-    const Model *&boundModel, bool opaque)
+    const Model *&boundModel, bool opaque, bool glossy)
 {
 	const Model &model = *batch.key.model;
 	if (&model != boundModel && !batch.key.meshlets)
@@ -5501,9 +5748,12 @@ void Renderer::RecordMeshBatch(
 		if (batch.key.primitives != BatchPrimitives::All &&
 		    !material.DrawnIn(batch.key.primitives == BatchPrimitives::Transparent))
 			continue;
+		if (opaque && m_frameGlossy && material.Glossy() != glossy)
+			continue;
 		const bool fringe = !opaque && !material.transparent;
 		const VkPipeline pipeline =
-		    fringe ? (m_frameRayShadows ? material.rayFringePipeline : material.fringePipeline)
+		    glossy   ? (batch.key.meshlets ? material.glossyMeshletPipeline : material.glossyPipeline)
+		    : fringe ? (m_frameRayShadows ? material.rayFringePipeline : material.fringePipeline)
 		    : m_frameRayShadows
 		        ? (batch.key.meshlets ? material.rayMeshletPipeline : material.rayPipeline)
 		        : (batch.key.meshlets ? material.meshletPipeline : material.pipeline);
@@ -5744,6 +5994,58 @@ void Renderer::RecordSoftShadows(
 		else
 			pass.set = down ? kPostShadowBlur : kPostShadowBlurAcross;
 		pass.first = {sample, down ? 1.0f : 0.0f, 0.0f};
+	}
+	RecordFullscreen(frame, commandBuffer, pass);
+}
+
+
+void Renderer::RecordGlossy(
+    const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const
+{
+	if (!m_frameGlossy)
+		return;
+	const glm::vec2 sample = kPixelCentre - m_jitter;
+	const float exposure = std::max(m_exposure, kLeastTemporalExposure);
+	const float history = m_lastGlossy ? 1.0f : 0.0f;
+	FullscreenPass pass;
+	pass.extent = m_targets.extent;
+	if (passIndex == m_glossyRaysPass)
+	{
+		const auto side = static_cast<std::uint32_t>(GlossyQualityOf(m_paths.glossyLevel).raySide);
+		pass.target = m_targets.glossyRays.view;
+		pass.extent = {
+		    Math::DivideUp(m_targets.extent.width, side),
+		    Math::DivideUp(m_targets.extent.height, side)};
+		pass.pipeline = m_glossyRaysPipeline;
+		pass.set = kPostGlossyRays;
+		pass.first = {sample, 0.0f, 0.0f};
+		pass.rays = true;
+	}
+	else if (passIndex == m_glossyChangePass)
+	{
+		pass.target = m_targets.glossyTiles[m_currentFrame].view;
+		pass.extent = m_targets.glossyTilesExtent;
+		pass.pipeline = m_glossyChangePipeline;
+		pass.set = kPostGlossyChange;
+		pass.first = {exposure, history, 0.0f, 0.0f};
+	}
+	else if (passIndex == m_glossyHistoryPass)
+	{
+		pass.target = m_targets.glossyLight[m_currentFrame].view;
+		pass.secondTarget = m_targets.glossySurfaces[m_currentFrame].view;
+		pass.pipeline = m_glossyHistoryPipeline;
+		pass.set = kPostGlossyHistory;
+		pass.first = {exposure, history, 0.0f, 0.0f};
+	}
+	else
+	{
+		const bool down = passIndex == m_glossyBlurPass;
+		pass.target =
+		    down ? VkImageView{m_targets.sceneColourView} : VkImageView{Hdr(m_currentFrame).view};
+		pass.pipeline = down ? m_glossyBlurPipeline : m_glossyBlurAcrossPipeline;
+		pass.set = down ? kPostGlossyBlur : kPostGlossyBlurAcross;
+		pass.first = {sample, down ? 1.0f : 0.0f, 0.0f};
+		pass.load = down;
 	}
 	RecordFullscreen(frame, commandBuffer, pass);
 }

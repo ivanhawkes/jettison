@@ -13,6 +13,7 @@ display:
     ray_occlusion: "Ray-traced ambient occlusion"
     ray_reflections: "Ray-traced reflections"
     soft_shadows: "Soft shadows"
+    glossy_reflections: "Glossy reflections"
     cinematic_hair: "Cinematic hair"
     meshlets: "Meshlet geometry"
     geometry_budget: "Geometry memory"
@@ -20,6 +21,7 @@ display:
   value:
     on: "On"
     off: "Off"
+    high: "High"
     vsync_on: "On"
     vsync_mailbox: "Latest frame"
     vsync_off: "Off"
@@ -31,6 +33,7 @@ display:
     cpu: "this computer draws without a graphics card, far too slowly for rays"
     ray_tracing: "it needs ray tracing on"
     ray_shadows: "it needs ray-traced shadows on"
+    ray_reflections: "it needs ray-traced reflections on"
     surface: "the display does not offer it"
     no_display: "this run has no display"
     memory: "it is more than the graphics card has"

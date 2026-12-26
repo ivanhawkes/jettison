@@ -9,10 +9,7 @@
 #ifndef JETTISON_REFLECTIONS_GLSL
 #define JETTISON_REFLECTIONS_GLSL
 
-// A surface is mirrored whole up to this share of the roughness its material traces to
-// (reflectionRoughness), and from there gives way evenly to the environment's cube, so no line shows
-// where a roughness map crosses it.
-const float kMirroredWhole = 0.5;
+// glossy.glsl, whose names this shares, comes with lighting.glsl.
 
 // What the program sets of its surface before it is lit (Mirror): the roughness it traces to, 0 for none;
 // the share of the light the material's own occlusion map lets in, which a ray does not see the cavities
@@ -307,9 +304,13 @@ bool TraceReflection(vec3 surface, inout vec3 origin, inout vec3 direction, out 
 	return false;
 }
 
+#ifndef GLOSSY_RAYS
 // What a specular lobe mirrors along its reflection, given what the environment's cube has there and the
 // share of it the ambient occlusion lets in: the scene, as far as the lobe is smooth enough to be traced.
 // The ray has met what stands in the way, so of the occlusion only the material's own map dims it.
+//
+// Built with GLOSSY, a lobe that is asked to (spreadsLobe) and is too rough for one sharp ray is only marked for a pass
+// after to trace (glossy_rays.frag), its radiance left without what that will add.
 void MirrorScene(
     vec3 reflected, vec3 normal, float roughness, float turn, vec3 renderPosition,
     inout vec3 radiance, inout float access)
@@ -317,6 +318,26 @@ void MirrorScene(
 	float away = length(renderPosition);
 	float share = MirroredShare(roughness);
 	mirroredBehind = 0.0;
+#ifdef GLOSSY
+	spreadLobe = 0.0;
+	if (spreadsLobe && mirrorRoughness > 0.0)
+		spreadLobe = LobeShare(roughness, mirrorRoughness);
+	if (spreadLobe > 0.0)
+	{
+		share = GlossyShare(roughness, mirrorRoughness, frame.glossy.y) *
+		        (1.0 - ShadowCascadeBlend(away, kShadowRayRange));
+		if (frame.effects.w == 0u || share <= 0.0)
+		{
+			spreadLobe = 0.0;
+			return;
+		}
+		spreadShare = share * mirrorCavity;
+		spreadLift = distance(RayStart(renderPosition, normal, reflected, away, 0.0), renderPosition);
+		radiance *= access * (1.0 - share);
+		access = 1.0;
+		return;
+	}
+#endif
 	if (!kMirrors || frame.effects.w == 0u || share <= 0.0 || away >= kShadowRayRange)
 		return;
 	share *= 1.0 - ShadowCascadeBlend(away, kShadowRayRange);
@@ -338,8 +359,7 @@ void MirrorScene(
 
 		// A mirror turns a view by twice what it turns itself, and a lobe opens about as wide as its alpha.
 		float spread = frame.environment.y + 2.0 * turn + roughness * roughness;
-		mirrored =
-		    HitRadiance(origin, way, hit, away * frame.environment.y + spread * hit.distance);
+		mirrored = HitRadiance(origin, way, hit, away * frame.environment.y + spread * hit.distance);
 	}
 	else
 		mirrored = PrefilteredRadiance(direction, roughness);
@@ -348,5 +368,6 @@ void MirrorScene(
 	radiance = mix(radiance * access, mirrored * mirrorCavity, share);
 	access = 1.0;
 }
+#endif
 
 #endif

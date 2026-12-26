@@ -68,6 +68,10 @@ struct FrameStats
 	// "Reflections by rays").
 	bool rayReflections{false};
 
+	// And rougher ones as blurred as their roughness has it, in a frame that shows one
+	// (docs/rendering.md, "Glossy reflections").
+	bool glossyReflections{false};
+
 	// The transparent draws in view, back to front: runs of mesh instances and emitters' particles.
 	std::uint32_t transparentBatches{0};
 

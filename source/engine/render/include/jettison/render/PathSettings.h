@@ -1,10 +1,26 @@
 #pragma once
 
+#include <array>
+#include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 
 namespace Jettison::Render
 {
+// What a rougher surface mirrors by rays, blurred as its roughness says, and how well
+// (docs/rendering.md, "Glossy reflections"): High is the most a good card can draw. In the order a
+// screen lists them, with their names on the command line and in the settings (--glossy-reflections,
+// render.glossyReflections).
+enum class GlossyReflections : std::uint8_t
+{
+	Off,
+	High
+};
+inline constexpr std::array<std::pair<std::string_view, GlossyReflections>, 2> kGlossyReflectionsNames{
+    {{"high", GlossyReflections::High}, {"off", GlossyReflections::Off}}};
+
 // The optional paths the player allows (--no-meshlets, --no-ray-tracing, --no-opacity-micromaps,
 // --no-mega-geometry, and the settings render.meshlets, render.rayTracing, render.opacityMicromaps and
 // render.megaGeometry): false turns one off on a device that offers it, and the log says so. A path the
@@ -39,6 +55,9 @@ struct PathSettings
 	// (docs/rendering.md, "Soft shadows").
 	bool softShadows{false};
 
+	// On the ray-traced reflections' path.
+	GlossyReflections glossyReflections{GlossyReflections::Off};
+
 	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), so a run draws a fallback the
 	// device would not choose; empty for the first the device has. Init fails for one it lacks.
 	std::string uiStencil{};
@@ -53,7 +72,8 @@ enum class PathOff
 	Cpu,
 	Device,
 	RayTracing,
-	RayShadows
+	RayShadows,
+	RayReflections
 };
 
 // Whether a path runs, and when it does not, why, in the log's words and as a reason a screen can word.
@@ -86,6 +106,11 @@ struct RenderPaths
 	// The sun's shadow with the width of its disc, on the ray-traced shadows' path under temporal
 	// anti-aliasing; its hard edge without.
 	PathState softShadows;
+
+	// What rougher surfaces mirror by rays, on the ray-traced reflections' path under temporal
+	// anti-aliasing; the environment's cube without.
+	PathState glossyReflections;
+	GlossyReflections glossyLevel{GlossyReflections::Off};
 
 	// What rays meet of a cut-out looked up by the device, in micromaps on the ray tracing path's
 	// structures; its texture looked into at every crossing without, the same picture.

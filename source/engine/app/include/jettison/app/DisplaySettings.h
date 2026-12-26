@@ -17,6 +17,7 @@ inline constexpr std::string_view kRayShadowsKey = "render.rayShadows";
 inline constexpr std::string_view kRayOcclusionKey = "render.rayOcclusion";
 inline constexpr std::string_view kRayReflectionsKey = "render.rayReflections";
 inline constexpr std::string_view kSoftShadowsKey = "render.softShadows";
+inline constexpr std::string_view kGlossyReflectionsKey = "render.glossyReflections";
 inline constexpr std::string_view kCinematicHairKey = "render.cinematicHair";
 inline constexpr std::string_view kMeshletsKey = "render.meshlets";
 inline constexpr std::string_view kGeometryBudgetKey = "render.geometryBudget";
@@ -24,13 +25,14 @@ inline constexpr std::string_view kTextureBudgetKey = "render.textureBudget";
 
 // Why a run is not in a value, as the key of its words in the engine's string tables
 // (strings/<language>/display.yaml), which a game may word again: the device lacks what it needs; the
-// device is a CPU, too slow for rays; it is drawn on ray tracing, or on ray-traced shadows, which is
-// off; the display has no such mode; the run has no display; it is more memory than the device has;
-// the command line holds the setting for this run; or it takes a restart.
+// device is a CPU, too slow for rays; it is drawn on ray tracing, or on ray-traced shadows or
+// reflections, which is off; the display has no such mode; the run has no display; it is more memory
+// than the device has; the command line holds the setting for this run; or it takes a restart.
 inline constexpr std::string_view kWhyDevice = "display.why.device";
 inline constexpr std::string_view kWhyCpu = "display.why.cpu";
 inline constexpr std::string_view kWhyRayTracing = "display.why.ray_tracing";
 inline constexpr std::string_view kWhyRayShadows = "display.why.ray_shadows";
+inline constexpr std::string_view kWhyRayReflections = "display.why.ray_reflections";
 inline constexpr std::string_view kWhySurface = "display.why.surface";
 inline constexpr std::string_view kWhyNoDisplay = "display.why.no_display";
 inline constexpr std::string_view kWhyMemory = "display.why.memory";

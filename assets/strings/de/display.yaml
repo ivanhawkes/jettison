@@ -10,6 +10,7 @@ display:
     ray_occlusion: "Raytracing-Umgebungsverdeckung"
     ray_reflections: "Raytracing-Spiegelungen"
     soft_shadows: "Weiche Schatten"
+    glossy_reflections: "Matte Spiegelungen"
     cinematic_hair: "Filmreifes Haar"
     meshlets: "Meshlet-Geometrie"
     geometry_budget: "Speicher für Geometrie"
@@ -17,6 +18,7 @@ display:
   value:
     on: "Ein"
     off: "Aus"
+    high: "Hoch"
     vsync_on: "Ein"
     vsync_mailbox: "Neuestes Bild"
     vsync_off: "Aus"
@@ -28,6 +30,7 @@ display:
     cpu: "dieser Rechner zeichnet ohne Grafikkarte, viel zu langsam für Strahlen"
     ray_tracing: "dafür muss Raytracing eingeschaltet sein"
     ray_shadows: "dafür müssen Raytracing-Schatten eingeschaltet sein"
+    ray_reflections: "dafür müssen Raytracing-Spiegelungen eingeschaltet sein"
     surface: "der Bildschirm bietet es nicht an"
     no_display: "dieser Lauf hat keinen Bildschirm"
     memory: "so viel Speicher hat die Grafikkarte nicht"

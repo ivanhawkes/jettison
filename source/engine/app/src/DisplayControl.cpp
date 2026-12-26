@@ -57,6 +57,7 @@ enum class Kind : std::uint8_t
 {
 	Switch,
 	Vsync,
+	Glossy,
 	Number
 };
 
@@ -108,6 +109,11 @@ constexpr std::array kRules{
         .key = kSoftShadowsKey,
         .name = "display.setting.soft_shadows",
         .path = &Render::RenderPaths::softShadows},
+    Rule{
+        .key = kGlossyReflectionsKey,
+        .name = "display.setting.glossy_reflections",
+        .kind = Kind::Glossy,
+        .path = &Render::RenderPaths::glossyReflections},
     Rule{.key = kCinematicHairKey, .name = "display.setting.cinematic_hair"},
     Rule{
         .key = kMeshletsKey,
@@ -174,6 +180,9 @@ std::optional<std::string> Read(const Rule &rule, std::string_view text)
 		}
 		case Kind::Vsync:
 			return Named(kVsyncNames, text) ? std::optional{std::string{text}} : std::nullopt;
+		case Kind::Glossy:
+			return Named(Render::kGlossyReflectionsNames, text) ? std::optional{std::string{text}}
+			                                                    : std::nullopt;
 		case Kind::Number:
 		{
 			const std::optional<double> number = Core::ParseNumber<double>(text);
@@ -221,6 +230,8 @@ Render::PathSettings Asking(Render::PathSettings settings, std::string_view key)
 		on(settings.rayReflections);
 	else if (key == kSoftShadowsKey)
 		settings.softShadows = true;
+	else if (key == kGlossyReflectionsKey)
+		settings.glossyReflections = Render::GlossyReflections::High;
 	return settings;
 }
 
@@ -235,6 +246,7 @@ std::string_view WhyOff(Render::PathOff off)
 		case Render::PathOff::Device: return kWhyDevice;
 		case Render::PathOff::RayTracing: return kWhyRayTracing;
 		case Render::PathOff::RayShadows: return kWhyRayShadows;
+		case Render::PathOff::RayReflections: return kWhyRayReflections;
 	}
 	return {};
 }
@@ -291,6 +303,11 @@ std::optional<std::string> DisplayControl::Held(std::string_view key) const
 		return either(m_arguments.rayReflections);
 	if (key == kSoftShadowsKey)
 		return either(m_arguments.softShadows);
+	if (key == kGlossyReflectionsKey)
+		return m_arguments.glossyReflections
+		           ? std::optional{NameOf(
+		                 Render::kGlossyReflectionsNames, *m_arguments.glossyReflections)}
+		           : std::nullopt;
 	if (key == kCinematicHairKey)
 		return either(m_arguments.cinematicHair);
 	if (key == kGeometryBudgetKey)
@@ -346,6 +363,8 @@ Render::PathSettings DisplayControl::Paths() const
 	paths.rayOcclusion = part(kRayOcclusionKey);
 	paths.rayReflections = part(kRayReflectionsKey);
 	paths.softShadows = AskedSwitch(kSoftShadowsKey).value_or(false);
+	if (const std::optional<std::string> glossy = Asked(kGlossyReflectionsKey))
+		paths.glossyReflections = *Named(Render::kGlossyReflectionsNames, *glossy);
 	paths.uiStencil = m_arguments.uiStencil;
 	return paths;
 }
@@ -410,6 +429,28 @@ std::vector<DisplaySetting> DisplayControl::Settings(const Render::IRenderer &re
 			setting.choices = {
 			    {std::string{kOn}, "display.value.on", std::string{WhyOff(on.off)}, on.why},
 			    {std::string{kOff}, "display.value.off", {}, {}}};
+			if (rule.kind == Kind::Glossy)
+			{
+				const auto level = [](const Render::RenderPaths &paths)
+				{
+					return NameOf(
+					    Render::kGlossyReflectionsNames, paths.glossyReflections.enabled
+					                                         ? paths.glossyLevel
+					                                         : Render::GlossyReflections::Off);
+				};
+				setting.current = level(drawn);
+				otherwise = level(standard);
+				setting.choices.clear();
+				for (const auto &[name, value] : Render::kGlossyReflectionsNames)
+				{
+					const bool off = value == Render::GlossyReflections::Off;
+					setting.choices.push_back(
+					    {std::string{name},
+					     std::format("display.value.{}", name),
+					     off ? std::string{} : std::string{WhyOff(on.off)},
+					     off ? std::string{} : on.why});
+				}
+			}
 		}
 		else if (rule.key == kFullscreenKey)
 		{

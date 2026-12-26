@@ -311,6 +311,10 @@ class QuietRenderer final : public Render::IRenderer
 		paths.rayReflections =
 		    path(settings.rayReflections, &paths.rayShadows, Render::PathOff::RayShadows);
 		paths.softShadows = path(settings.softShadows, &paths.rayShadows, Render::PathOff::RayShadows);
+		paths.glossyLevel = settings.glossyReflections;
+		paths.glossyReflections = path(
+		    paths.glossyLevel != Render::GlossyReflections::Off, &paths.rayReflections,
+		    Render::PathOff::RayReflections);
 		return paths;
 	}
 
@@ -327,9 +331,10 @@ class QuietRenderer final : public Render::IRenderer
 		for (Render::PathState Render::RenderPaths::*const path :
 		     {&Render::RenderPaths::rayTracing, &Render::RenderPaths::rayShadows,
 		      &Render::RenderPaths::rayOcclusion, &Render::RenderPaths::rayReflections,
-		      &Render::RenderPaths::softShadows})
+		      &Render::RenderPaths::softShadows, &Render::RenderPaths::glossyReflections})
 			if ((made.*path).enabled)
 				drawn.*path = wanted.*path;
+		drawn.glossyLevel = wanted.glossyLevel;
 	}
 
 

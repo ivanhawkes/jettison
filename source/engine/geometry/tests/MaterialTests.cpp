@@ -121,6 +121,17 @@ TEST_CASE("Material: a material that can never mirror the scene is known by its 
 		CHECK_FALSE(
 		    mirrors(program, "parameters:\n  - {name: metallicRoughness, value: [0, 0.3, 0, 0]}\n"));
 		CHECK(mirrors(program, "parameters:\n" + smooth));
+
+		// Where the reflections reach further, so does the limit, but for one that refuses them.
+		const auto reaches = [&](const std::string &values)
+		{
+			const MaterialDefinition material =
+			    ReadMaterial("version: 1\nprogram: any\nparameters:\n" + values, "any.material.yaml");
+			return MayMirror(program, ResolveMaterial(program, material, "any.material.yaml"), 2.0f);
+		};
+		CHECK(reaches("  - {name: metallicRoughness, value: [0, 0.59, 0, 0]}\n"));
+		CHECK_FALSE(reaches("  - {name: metallicRoughness, value: [0, 0.6, 0, 0]}\n"));
+		CHECK_FALSE(reaches(smooth + "  - {name: reflectionRoughness, value: [0, 0, 0, 0]}\n"));
 		CHECK(
 		    mirrors(program, "parameters:\n  - {name: reflectionRoughness, value: [0.7, 0, 0, 0]}\n"));
 		CHECK_FALSE(mirrors(

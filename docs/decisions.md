@@ -1094,6 +1094,20 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   view was not needed. [Soft shadows by a lamp](rendering.md#soft-shadows-by-a-lamp)
 - **A lamp's size is a breadth in metres, on the light** (2026-12-26, J132; a best guess), 0 by default, and it
   widens shadows alone: its highlight is still a point's. [Soft shadows by a lamp](rendering.md#soft-shadows-by-a-lamp)
+- **Glossy reflections are traced in a pass of their own, not in the lit programs** (2026-12-26, J49c). The forward opaque pass is
+  where a pixel's roughness and mapped normal are known, so they were first traced there. The tracing's code cost every
+  pixel of a glossy material some 2.9 ms at 1440p on the 5060 Ti whether it traced or not: with a ray for a quarter of the pixels
+  the pass cost all but what it did with one for each. It now leaves a pixel's normal, roughness and weight in two images, and costs
+  what it does without them. [Glossy reflections](rendering.md#glossy-reflections)
+- **Glossy reflections are filtered in house, not by FidelityFX v1.1.4's reflection denoiser** (2026-12-26, J49c), which was the
+  first candidate. Read in its source: its blur is fifteen taps within three pixels, whatever the roughness and however far off
+  what is mirrored, where a lobe here is a few pixels wide or two hundred; it weighs a ray by how near it is to its tile's mean,
+  which by its own comment "removes quite a bit of energy", and ours must neither lose light nor gain it; it holds the
+  history to a deviation or so about the mean of nine pixels square; and it looks for the history where the image in a flat, still
+  mirror was, not a round or a moving one. Reckoned, not measured: that these would show in our scenes, as it was neither compiled nor
+  run. [Glossy reflections](rendering.md#glossy-reflections)
+- **They reach twice the roughness one sharp ray does** (2026-12-26, J49c; a best guess): 0.6 where a material says nothing. By there a lobe is
+  as wide as a room, and the cube, or what is dark indoors, is all that is lost. [Glossy reflections](rendering.md#glossy-reflections)
 - **Mega Geometry is checked on Lythir, not by the gate** (2026-11-25, the user's). Lavapipe lacks
   the extension, so `scripts/mega-geometry-check.sh` compares the frames with and without it on the
   RTX 5060 Ti before a push that touches it. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)

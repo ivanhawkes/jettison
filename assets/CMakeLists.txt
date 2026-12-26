@@ -21,6 +21,10 @@ jettison_compile_shaders(jettison_assets
 	shaders/atmosphere.frag
 	shaders/brdf_lut.frag
 	shaders/glass.frag
+	shaders/glossy_blur.frag
+	shaders/glossy_change.frag
+	shaders/glossy_history.frag
+	shaders/glossy_rays.frag
 	shaders/imgui.frag
 	shaders/particle.vert
 	shaders/particle.frag
@@ -151,6 +155,18 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.frag OUTPUT shaders/mesh_rays.frag DEFINES RAY_QUERY)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.frag OUTPUT shaders/mesh_triplanar_rays.frag DEFINES RAY_QUERY TRIPLANAR)
+# And the two whose reflections a surface may have glossy, for its opaque draws (docs/rendering.md, "Glossy
+# reflections"): Render::kGlossyVariantSuffix.
+foreach(variant IN ITEMS "mesh_glossy" "mesh_triplanar_glossy TRIPLANAR")
+	separate_arguments(variant)
+	list(POP_FRONT variant program)
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/mesh.vert OUTPUT shaders/${program}.vert DEFINES RAY_QUERY ${variant})
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/meshlet.mesh OUTPUT shaders/${program}.mesh DEFINES RAY_QUERY ${variant})
+	jettison_compile_shader_variant(jettison_assets
+		SOURCE shaders/mesh.frag OUTPUT shaders/${program}.frag DEFINES RAY_QUERY GLOSSY ${variant})
+endforeach()
 foreach(program IN ITEMS glass planet particle)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/${program}.frag OUTPUT shaders/${program}_rays.frag DEFINES RAY_QUERY)
@@ -180,7 +196,8 @@ jettison_compile_shader_variant(jettison_assets
 foreach(program IN ITEMS output sky sky_capture atmosphere brdf_lut skin_lut prefilter_specular
 		prefilter_irradiance ssao ssao_rays ssao_blur bloom_down bloom_up outline_seed outline_flood outlines
 		depth_of_field overlay_filter rays_view screen_picture outlines_motion temporal shadow_rays shadow_change
-		shadow_history shadow_blur shadow_rays_lamp shadow_history_lamp shadow_blur_lamp)
+		shadow_history shadow_blur shadow_rays_lamp shadow_history_lamp shadow_blur_lamp glossy_change
+		glossy_history glossy_blur glossy_rays)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/fullscreen.vert OUTPUT shaders/${program}.vert)
 endforeach()

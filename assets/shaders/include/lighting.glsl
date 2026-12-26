@@ -95,6 +95,8 @@ layout(set = 0, binding = 30) uniform sampler2D shadowLamps;
 #endif
 
 #ifdef REFLECTIONS
+#include "glossy.glsl"
+
 // Whether the material may mirror the scene, by a ray (PipelineCache.h's kMirrorsConstant): what traces
 // one and lights what it hits is three quarters of a plain surface's program.
 layout(constant_id = 3) const bool kMirrors = true;
@@ -108,6 +110,20 @@ float mirrorCoatTurn = 0.0;
 // anti-aliasing follows (temporal.glsl's MirroredMotionOf).
 float mirroredBehind = 0.0;
 float shownBehind = 0.0;
+
+#ifdef GLOSSY
+// Glossy reflections (docs/rendering.md, "Glossy reflections"): whether the lobe MirrorScene is given may be marked for
+// the pass that traces them, and of one that is: how far its rays are spread towards the whole of it, 0 for none, the
+// share of it they are taken for, and how far off the surface they start; and from those, what the pixel leaves for the
+// passes after: what is to be traced from it (glossy.glsl's PackGlossyPixel) and the weight its reflection is
+// multiplied by.
+bool spreadsLobe = false;
+float spreadLobe = 0.0;
+float spreadShare = 0.0;
+float spreadLift = 0.0;
+uvec2 glossyPixel = uvec2(0u);
+vec3 glossyWeight = vec3(0.0);
+#endif
 void MirrorScene(
     vec3 reflected, vec3 normal, float roughness, float turn, vec3 renderPosition,
     inout vec3 radiance, inout float access);
@@ -134,12 +150,26 @@ vec3 EnvironmentLighting(
 	if ((lobes.mask & kLobeAnisotropy) != 0u)
 		roughest = sqrt(
 		    mix(roughest * roughest, 1.0, lobes.anisotropy * lobes.anisotropy));
+#ifdef GLOSSY
+	spreadsLobe = (lobes.mask & kLobeAnisotropy) == 0u;
+#endif
 	MirrorScene(reflected, normal, roughest, mirrorTurn, renderPosition, mirrored, mirroredAccess);
 
 	// By what it reflects, not by how bright that is: an edge in a mirror is between the two.
 	float own = dot(surface.baseColor, vec3(1.0)) * (1.0 - surface.metallic);
 	float base = dot(SpecularColor(surface) * scaleBias.x + scaleBias.y, vec3(1.0));
 	shownBehind = base > own ? mirroredBehind : 0.0;
+#ifdef GLOSSY
+	spreadsLobe = false;
+	if (spreadLobe > 0.0)
+	{
+		glossyPixel = PackGlossyPixel(normal, surface.roughness, base > own, spreadLobe, spreadLift);
+		glossyWeight =
+		    (SpecularF0(surface, lobes) * scaleBias.x + vec3(SpecularF90(surface, lobes) * scaleBias.y)) *
+		    lobes.energyCompensation * spreadShare;
+		shownBehind = 0.0;
+	}
+#endif
 #endif
 	vec3 radiance = EnvironmentBase(
 	    surface, lobes, textureLod(environmentIrradiance, normal, 0.0).rgb, mirrored, scaleBias, access,
@@ -150,6 +180,9 @@ vec3 EnvironmentLighting(
 		radiance = radiance * lobes.sheenScaling +
 		           PrefilteredRadiance(reflect(-toViewer, normal), lobes.sheenRoughness) *
 		               lobes.sheenColor * (albedo * access);
+#ifdef GLOSSY
+		glossyWeight *= lobes.sheenScaling;
+#endif
 	}
 	if ((lobes.mask & kLobeClearcoat) != 0u)
 	{
@@ -168,6 +201,11 @@ vec3 EnvironmentLighting(
 			    coatMirrored, coatAccess);
 		if (coatWeight * 3.0 > max(own, base))
 			shownBehind = mirroredBehind;
+#ifdef GLOSSY
+		if (coatWeight * 3.0 > max(own, base))
+			glossyPixel.x &= ~kGlossyShown;
+		glossyWeight *= 1.0 - coatWeight;
+#endif
 #endif
 		vec3 coat = coatMirrored * ((coatScaleBias.x + coatScaleBias.y) * coatAccess);
 		radiance = radiance * (1.0 - coatWeight) + coat * coatWeight;

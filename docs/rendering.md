@@ -150,6 +150,8 @@ The passes, by the names `Renderer::CreatePassList` gives them:
     transparent draws over the targets the opaque pass left ([refraction](rendering-effects.md#refraction)). In a frame with a soft emitter in view and no
     refractive draw, **`soft-transparent`** (graphics) does so without the copy, its particles faded
     by the copied depth ([particles](rendering-effects.md#particles)).
+    Where [glossy reflections](#glossy-reflections) are on, **`glossy-rays`** to **`glossy-blur`** (graphics) lay them
+    over the opaque surfaces before the copies, and the transparent draws then have a pass of their own.
 11. **`outline-seeds`**, **`outline-flood-16`** to **`-1`**, **`outlines`** (graphics), then the passes of
     [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing), up to **`particle-light`**, which
     make the frame out of this one's samples and the last frame, the outlines' edges smoothed with the rest.
@@ -484,7 +486,8 @@ is twelve lights that all cast, and `lamps-all-count` its rays a pixel.
 A smooth surface mirrors the scene by one ray along its reflection, to the nearest thing drawn, in place of
 what [the environment](#the-environment)'s cube has there (J47; `reflections.glsl`). `mesh`, `mesh_triplanar`
 and `glass` do, opaque, blended and refracting alike, in the `_rays` variants that take [the sun's shadow by a
-ray](#sun-shadows-by-rays). There is no denoiser, so what is mirrored is sharp, whatever the roughness says.
+ray](#sun-shadows-by-rays). What is mirrored so is sharp, whatever the roughness says; [glossy
+reflections](#glossy-reflections), which the player may ask for, blur it by that and reach rougher surfaces.
 
 - **The path** is `DevicePaths::rayReflections`, on the ray-traced shadows' path, whose programs trace it:
   `--ray-reflections` and `--no-ray-reflections`, or the setting `render.rayReflections`, off on a CPU device
@@ -538,6 +541,61 @@ ray](#sun-shadows-by-rays). There is no denoiser, so what is mirrored is sharp, 
 The `reflections` reference view is their bench, `polished-hull-rays` a station in a hull, `canopy-rays` glass and
 `eye-window-rays` a cornea, each beside the same without; `interior-polished-rays` is a room lit by lamps in its own
 floor and a mirror ball, and `interior-polished-ball-rays` the ball close by.
+
+#### Glossy reflections
+
+A rough surface mirrors what is about it blurred, and the less the nearer it is. Where the player asks for it
+(`render.glossyReflections`, `--glossy-reflections`; off by default) the opaque surfaces between the roughness one
+sharp ray is right for and the cube mirror the scene so (J49c), on [the path above](#reflections-by-rays), by the motion and
+jitter of [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing). Its arithmetic is `glossy.glsl`, which the
+tests compile as C++.
+
+**What each roughness mirrors by**, as shares of the material's `reflectionRoughness` (0.3 by default), each eased into the
+next so that a roughness map crosses them with no line:
+
+| Roughness | At the default | By |
+| --- | --- | --- |
+| Up to half (`kMirroredWhole`) | 0.15 | One sharp ray, in the lit program, as without the setting |
+| To three quarters (`kLobeWhole`) | 0.225 | Rays spread ever further over the surface's lobe |
+| To three quarters of the reach (`kGlossyWhole`) | 0.45 | Rays over the whole lobe |
+| To the reach | 0.6 | Those, giving way to the cube |
+
+The opaque pass draws what leaves a glossy reflection first, by a third build of its program (`_glossy`,
+`kGlossyVariantSuffix`), which traces nothing for it: it leaves out the reflection and writes, in two images of the pass's
+own, the shaded normal, the roughness, how far off the surface a ray starts, and the weight the reflection has
+there, its reflectance and occlusion. Five passes follow, before anything reads the frame or is drawn over it:
+
+1. **`glossy-rays`**: one ray a pixel along the lobe's visible normals (`LobeNormal`), to a place in it that is another each
+   frame and another in each pixel, by [the soft shadows'](#soft-shadows) sequence. What it meets is lit as [any reflection's
+   hit](#reflections-by-rays) is. It keeps the light without the weight, so that no texture is blurred, and how far off
+   the thing met is seen to be.
+2. **`glossy-change`**: for each tile of 8 by 8 pixels, whether its rays are further from the history than chance has them, by how
+   much they have differed over the last few frames.
+3. **`glossy-history`**: each pixel's mean, its neighbours' rays among its own where the lobe is wider than a pixel; over up
+   to 32 frames where it is still and 16 where it moves, less where its tile has changed. The last frame's is read from where the
+   reflection was, by how far behind the surface it stands, giving way to where the surface was as the roughness grows
+   (`FollowedShare`); and never for a surface of another depth, normal or roughness.
+4. **`glossy-blur-across`**, **`glossy-blur`**: no wider than half the lobe is on the screen, by the roughness and how far off
+   what is mirrored is, and narrower as the noise goes; never over an edge in the depth, the normal or the roughness. The
+   second lays the reflection over the frame by its weight, and leaves in the frame's alpha [how far behind the
+   surface it stands](rendering-effects.md#temporal-anti-aliasing).
+
+- **A bright small thing** would be sparks, so a ray counts for no more than sixteen times the display's white (`kMostGlossyLight`). What
+  is brighter loses the rest: a lamp's glowing mesh of a hundred whites is mirrored at a sixth of its light. The highlight
+  its light has on the surface is the lit surface's own, and loses nothing.
+- **What keeps the sharp ray or the cube**: the clear coat, whose ray stays sharp under its own cut-off; blended surfaces, glass and
+  particles; hair, and skin but an eye's; an anisotropic lobe; and every surface in a frame with no history, which is the
+  first, one after a cut, and one with the clock held, or that shows a debug view of its own.
+- **What pays**: a material that is never rough enough, or always rougher than the reach (`Geometry::MayMirror`), is drawn as without the
+  setting, and a frame that shows no other runs none of the passes and is the same to the byte.
+- **What moves** is gone from a rough mirror within eight frames. The nearest a thing stands to one, its reflection's edge
+  is a few pixels wide where it should be sharp.
+- **A faint grain** is left where a small lamp lights much of a rough wall and few of a pixel's rays meet it, of a step or so of the
+  display's.
+
+`FrameStats::glossyReflections`, the Renderer panel and the benchmark's report say when it is on. At 1440p its images take
+some 156 MiB, made only where the path is on. [What it costs](dense-geometry-and-ray-tracing.md#performance-budgets). The
+`reflections-high` reference view is the reflections' bench by it.
 
 ### The environment
 
@@ -2344,7 +2402,7 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   optional paths, each logged with why it is off: meshlets (`meshShader`, `taskShader`,
   `multiDrawIndirect`, `drawIndirectCount`), ray tracing (`accelerationStructure`, `rayQuery`,
   `bufferDeviceAddress`), shadows by rays, [the sun's](#sun-shadows-by-rays) and [the local lights'](#local-shadows-by-rays) (the ray
-  tracing path), [ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) (the same), [soft shadows](#soft-shadows) (shadows by rays), [opacity micromaps](#opacity-micromaps)
+  tracing path), [ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) (the same), [soft shadows](#soft-shadows) (shadows by rays), [glossy reflections](#glossy-reflections) (reflections by rays), [opacity micromaps](#opacity-micromaps)
   (`VK_EXT_opacity_micromap` of 6 subdivisions, and the ray tracing path) and Mega Geometry (the cluster extension, and that path). The
   player turns one off with `--no-meshlets`, `--no-ray-tracing`, `--no-ray-shadows`, `--no-ray-occlusion`, `--no-ray-reflections`, `--no-soft-shadows`, `--no-opacity-micromaps` or `--no-mega-geometry`, or with
   `false` in the settings `render.meshlets`, `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections`, `render.softShadows`,

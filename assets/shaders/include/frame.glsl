@@ -58,6 +58,10 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	// and both's levels, each its first texel's place in the buffer (x) and its size (y, z).
 	PyramidView pyramids[2];
 	uvec4 pyramidLevels[kPyramidLevels];
+	// Glossy reflections (glossy.glsl), x: the frame's turn, of kGlossyTurns; y: how many times as rough as a sharp ray
+	// is right for they reach; z: the pixels on a side of the square a ray is traced for, 1 or 2; w: the blur's taps either side of a
+	// pixel, across and then down.
+	vec4 glossy;
 } frame;
 
 // The frame's local lights, collected on the CPU in render space; the cluster passes assign them to

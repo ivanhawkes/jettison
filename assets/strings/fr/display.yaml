@@ -10,6 +10,7 @@ display:
     ray_occlusion: "Occlusion ambiante en ray tracing"
     ray_reflections: "Reflets en ray tracing"
     soft_shadows: "Ombres douces"
+    glossy_reflections: "Reflets satinés"
     cinematic_hair: "Cheveux cinématiques"
     meshlets: "Géométrie par meshlets"
     geometry_budget: "Mémoire pour la géométrie"
@@ -17,6 +18,7 @@ display:
   value:
     on: "Activé"
     off: "Désactivé"
+    high: "Élevé"
     vsync_on: "Activée"
     vsync_mailbox: "Dernière image"
     vsync_off: "Désactivée"
@@ -28,6 +30,7 @@ display:
     cpu: "cet ordinateur dessine sans carte graphique, bien trop lentement pour les rayons"
     ray_tracing: "le ray tracing doit être activé"
     ray_shadows: "les ombres en ray tracing doivent être activées"
+    ray_reflections: "les reflets en ray tracing doivent être activés"
     surface: "l’écran ne le propose pas"
     no_display: "cette exécution n’a pas d’écran"
     memory: "la carte graphique n’a pas autant de mémoire"

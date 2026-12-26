@@ -429,7 +429,7 @@ bool DoubleSided(const ProgramDefinition &program, std::uint32_t variants)
 }
 
 
-bool MayMirror(const ProgramDefinition &program, const ResolvedMaterial &material)
+bool MayMirror(const ProgramDefinition &program, const ResolvedMaterial &material, float reach)
 {
 	const auto uses = [&](std::string_view name)
 	{
@@ -455,7 +455,7 @@ bool MayMirror(const ProgramDefinition &program, const ResolvedMaterial &materia
 	for (const ResolvedMaterial::Animation &animation : material.animations)
 		if (animation.parameter == kMetallicRoughness || animation.parameter == limitIndex)
 			return true;
-	return material.parameters[kMetallicRoughness].y < material.parameters[limitIndex].x;
+	return material.parameters[kMetallicRoughness].y < material.parameters[limitIndex].x * reach;
 }
 
 

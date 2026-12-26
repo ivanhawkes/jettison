@@ -126,6 +126,16 @@ class Renderer : private GradeTables
 	static constexpr VkFormat kLeavingIdFormat = VK_FORMAT_R32G32_SFLOAT;
 	static constexpr VkFormat kLampFormat = VK_FORMAT_R8G8B8A8_UNORM;
 
+	// The glossy reflections' (glossy.glsl): what the opaque pass leaves to trace each pixel's ray by,
+	// and the weight its surface gives it; what the ray met; the tiles that say what has changed; and
+	// the history, a mean, and what it is of.
+	static constexpr VkFormat kGlossyPixelFormat = VK_FORMAT_R32G32_UINT;
+	static constexpr VkFormat kGlossyRayFormat = VK_FORMAT_R32G32_UINT;
+	static constexpr VkFormat kGlossyWeightFormat = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+	static constexpr VkFormat kGlossyTileFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+	static constexpr VkFormat kGlossyLightFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+	static constexpr VkFormat kGlossySurfaceFormat = VK_FORMAT_R32_UINT;
+
 	// Ambient occlusion's reach in metres, how dark its corners go, and the view depth past which it
 	// occludes nothing (docs/rendering-effects.md, "Ambient occlusion").
 	static constexpr float kAoRadius = 2.0f;
@@ -562,6 +572,11 @@ class Renderer : private GradeTables
 		kPostLampHistory,
 		kPostLampBlurAcross,
 		kPostLampBlur,
+		kPostGlossyRays,
+		kPostGlossyChange,
+		kPostGlossyHistory,
+		kPostGlossyBlurAcross,
+		kPostGlossyBlur,
 		kPostDepthOfField,
 		kPostOutput,
 		kPostSetCount
@@ -629,6 +644,17 @@ class Renderer : private GradeTables
 		std::array<Target, kFramesInFlight> lamps{};
 		std::array<Target, kFramesInFlight> lampHistory{};
 		Target lampMask;
+
+		// The glossy reflections': what is traced from each pixel and its weight; the frame's rays, in
+		// as many of its image's texels as there are; and what each frame in flight leaves for the
+		// next. What their blur leaves across, the image the resolve is about to write holds (Hdr).
+		Target glossyPixels;
+		Target glossyWeights;
+		Target glossyRays;
+		VkExtent2D glossyTilesExtent{0, 0};
+		std::array<Target, kFramesInFlight> glossyTiles{};
+		std::array<Target, kFramesInFlight> glossyLight{};
+		std::array<Target, kFramesInFlight> glossySurfaces{};
 		std::array<Target, kBloomLevelCount> bloom{};
 		std::array<VkExtent2D, kBloomLevelCount> bloomExtents{};
 		std::array<Target, 2> flood{};
@@ -894,10 +920,15 @@ class Renderer : private GradeTables
 	void PrepareScreens();
 
 	// A batch of the view's, its material's pipeline and set bound when they differ from what is; an
-	// opaque one with its stencil bits as the reference, which only the opaque pipelines take.
+	// opaque one with its stencil bits as the reference, which only the opaque pipelines take. In a
+	// frame of glossy reflections, an opaque batch's materials that leave one are drawn alone, or the
+	// rest are.
 	void RecordMeshBatch(
 	    VkCommandBuffer commandBuffer, const DrawBatch &batch, VkPipeline &boundPipeline,
-	    const Model *&boundModel, bool opaque);
+	    const Model *&boundModel, bool opaque, bool glossy = false);
+
+	// Whether the view draws something that leaves a glossy reflection.
+	bool DrawsGlossy();
 
 	// The transparent draws and the emitters, back to front, in the opaque pass's rendering or the
 	// transparent pass's, the emitters by the particle pipeline given: particle_soft reads the copied
@@ -956,6 +987,9 @@ class Renderer : private GradeTables
 	// One of the soft shadows' five passes for the sun, or for a lamp, in a frame that has them.
 	void RecordSoftShadows(
 	    const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t passIndex, bool lamp) const;
+
+	// One of the glossy reflections' five passes, in a frame that has them.
+	void RecordGlossy(const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const;
 
 	void RecordBloom(
 	    const FrameData &frame, VkCommandBuffer commandBuffer, bool down, std::uint32_t level) const;
@@ -1095,6 +1129,7 @@ class Renderer : private GradeTables
 	bool m_rayOcclusion{false};
 	bool m_rayReflections{false};
 	bool m_softShadows{false};
+	bool m_glossyReflections{false};
 
 	// The post programs and the output: the frame set, a post set, and four vec4s of push constants.
 	Owned<VkPipelineLayout> m_postLayout;
@@ -1143,6 +1178,11 @@ class Renderer : private GradeTables
 	PipelineRef m_lampRaysPipeline;
 	PipelineRef m_lampHistoryPipeline;
 	PipelineRef m_lampBlurPipeline;
+	PipelineRef m_glossyRaysPipeline;
+	PipelineRef m_glossyChangePipeline;
+	PipelineRef m_glossyHistoryPipeline;
+	PipelineRef m_glossyBlurAcrossPipeline;
+	PipelineRef m_glossyBlurPipeline;
 	PipelineRef m_temporalDepthsPipeline;
 	PipelineRef m_depthOfFieldPipeline;
 	PipelineRef m_skyPipeline;
@@ -1212,6 +1252,10 @@ class Renderer : private GradeTables
 	bool m_frameLampsSized{false};
 	bool m_frameSoftLamps{false};
 	bool m_lastSoftLamps{false};
+
+	// The same of the glossy reflections, which a frame that draws nothing with one has not either.
+	bool m_frameGlossy{false};
+	bool m_lastGlossy{false};
 	std::string m_sunShadowsBy;
 	std::string m_lightShadowsBy;
 	std::string m_occlusionBy;
@@ -1526,6 +1570,14 @@ class Renderer : private GradeTables
 	PassResource m_lampsResource;
 	PassResource m_lampHistoryResource;
 	PassResource m_lampMaskResource;
+
+	// The glossy reflections'.
+	PassResource m_glossyPixelsResource;
+	PassResource m_glossyWeightsResource;
+	PassResource m_glossyRaysResource;
+	PassResource m_glossyTilesResource;
+	PassResource m_glossyLightResource;
+	PassResource m_glossySurfacesResource;
 	PassResource m_depthCopyResource;
 	PassResource m_stencilCopyResource;
 	PassResource m_accessResource;
@@ -1592,6 +1644,11 @@ class Renderer : private GradeTables
 	};
 	SoftShadowPasses m_sunShadowPasses;
 	SoftShadowPasses m_lampShadowPasses;
+	uint32_t m_glossyRaysPass{kNoPass};
+	uint32_t m_glossyChangePass{kNoPass};
+	uint32_t m_glossyHistoryPass{kNoPass};
+	uint32_t m_glossyBlurAcrossPass{kNoPass};
+	uint32_t m_glossyBlurPass{kNoPass};
 	uint32_t m_depthOfFieldPass{0};
 	uint32_t m_outputPass{0};
 	uint32_t m_clusterReadbackPass{0};

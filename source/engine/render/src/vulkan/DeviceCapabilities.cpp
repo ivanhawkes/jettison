@@ -323,6 +323,14 @@ DevicePaths ChoosePaths(const DeviceCapabilities &capabilities, const PathSettin
 	    paths.rayShadows.off == PathOff::Cpu ? PathOff::Cpu
 	                                         : OffWith(paths.rayShadows, PathOff::RayShadows));
 
+	paths.glossyReflections = Decide(
+	    settings.glossyReflections != GlossyReflections::Off,
+	    "--glossy-reflections or render.glossyReflections turns it on",
+	    Lacking({{"the ray-traced reflections' path", paths.rayReflections.enabled}}),
+	    paths.rayReflections.off == PathOff::Cpu ? PathOff::Cpu
+	                                             : OffWith(paths.rayReflections, PathOff::RayReflections));
+	paths.glossyLevel = settings.glossyReflections;
+
 	// Attached to the ray tracing path's structures.
 	const bool micromaps = capabilities.micromap &&
 	                       capabilities.maxOpacitySubdivision >= Geometry::kMostOpacitySubdivision;
@@ -396,6 +404,7 @@ std::vector<std::string> DescribeCapabilities(
 	lines.push_back("Path " + PathText("ray-traced ambient occlusion", paths.rayOcclusion));
 	lines.push_back("Path " + PathText("ray-traced reflections", paths.rayReflections));
 	lines.push_back("Path " + PathText("soft shadows", paths.softShadows));
+	lines.push_back("Path " + PathText("glossy reflections", paths.glossyReflections));
 	lines.push_back("Path " + PathText("opacity micromaps", paths.opacityMicromaps));
 	lines.push_back("Path " + PathText("mega geometry", paths.megaGeometry));
 

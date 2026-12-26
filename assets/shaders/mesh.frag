@@ -159,7 +159,12 @@ layout(location = 1) in vec2 fragRayLeave;
 #endif
 
 layout(location = 0) out vec4 outColor;
-#ifndef TRIPLANAR
+#ifdef GLOSSY
+// What the glossy reflections' passes take from the opaque pass (lighting.glsl): what is to be traced from the pixel, and
+// the root of the weight its reflection is multiplied by. No blended surface is built so.
+layout(location = 1) out uvec2 outGlossyPixel;
+layout(location = 2) out vec4 outGlossyWeight;
+#elif !defined(TRIPLANAR)
 // What a blended surface lets through of what is behind it (ALPHA_BLEND), which the transparent pass's
 // blend multiplies it by (BlendMode::Transmissive); no other pipeline blends with it.
 layout(location = 0, index = 1) out vec4 outThrough;
@@ -585,6 +590,7 @@ void main()
 		colour = wrinkles.weights;
 
 	// glTF's BLEND: the surface covers its alpha of what is behind it, all its light taken by that share.
+#ifndef GLOSSY
 	if ((kVariants & kVariantAlphaBlend) != 0u)
 	{
 		float coverage = clamp(albedo.a, 0.0, 1.0);
@@ -592,6 +598,11 @@ void main()
 		outThrough = vec4(vec3(1.0 - coverage), 1.0);
 		return;
 	}
+#endif
+#endif
+#ifdef GLOSSY
+	outGlossyPixel = glossyPixel;
+	outGlossyWeight = vec4(PackWeight(glossyWeight), 0.0);
 #endif
 	outColor = vec4(colour, albedo.a);
 	bool mirrors = true;

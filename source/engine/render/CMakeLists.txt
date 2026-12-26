@@ -146,6 +146,7 @@ jettison_add_module(render
 		tests/DisplayStateTests.cpp
 		tests/FontFacesTests.cpp
 		tests/GeometryBudgetTests.cpp
+		tests/GlossyReflectionTests.cpp
 		tests/GpuProfilerTests.cpp
 		tests/GradeBlendTests.cpp
 		tests/InjectedResultTests.cpp

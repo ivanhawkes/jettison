@@ -52,6 +52,10 @@ inline constexpr std::uint32_t kMirrorsConstant = 3;
 // of its own, under its name with this.
 inline constexpr const char *kRayVariantSuffix = "_rays";
 
+// Its variant that leaves a rough surface's reflection to the passes after besides (lighting.glsl's
+// GLOSSY).
+inline constexpr const char *kGlossyVariantSuffix = "_glossy";
+
 // The depth prepass's program, which lays down each surface's motion too.
 inline constexpr const char *kPrepassProgram = "depth_prepass";
 
@@ -71,6 +75,9 @@ enum class BlendMode
 	// behind, by colour (one, the second source's colour), so tinted glass tints what it is over.
 	// The device's dualSrcBlend, which the renderer requires.
 	Transmissive,
+	// Colour added, and of the two alphas the lesser: a reflection over the surface it is on, whose
+	// alpha says how far behind it that stands (view.glsl).
+	Reflected,
 };
 
 // Everything about a graphics pipeline other than its shaders and layout: the vertex stream, the
@@ -113,7 +120,7 @@ struct RenderState
 	// A second colour target, written as it is, never blended: the depth prepass's object IDs.
 	VkFormat secondColorFormat{VK_FORMAT_UNDEFINED};
 
-	// And a third: its motion.
+	// And a third: its motion. The opaque pass has both too for what it leaves the glossy reflections'.
 	VkFormat thirdColorFormat{VK_FORMAT_UNDEFINED};
 	VkFormat depthFormat{VK_FORMAT_UNDEFINED};
 

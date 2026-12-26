@@ -1924,7 +1924,10 @@ void Application::DrawRendererPanel()
 	    "The sun's shadows by %s", stats.softSun  ? "rays, soft"
 	                               : stats.raySun ? "rays"
 	                                              : "the cascades");
-	ImGui::Text("Reflections %s", stats.rayReflections ? "by rays" : "of the environment");
+	ImGui::Text(
+	    "Reflections %s", stats.glossyReflections ? "by rays, glossy"
+	                      : stats.rayReflections  ? "by rays"
+	                                              : "of the environment");
 	ImGui::Text(
 	    "Lights %u, %u listed, %u casting shadows, %s", stats.lights, stats.listedLights,
 	    stats.castingLights,
@@ -2058,7 +2061,10 @@ void Application::ReportBenchmark() const
 	    stats.softSun  ? "by rays, soft"
 	    : stats.raySun ? "by rays"
 	                   : "by the cascades",
-	    stats.rayReflections ? "by rays" : "of the environment", passes,
+	    stats.glossyReflections ? "by rays, glossy"
+	    : stats.rayReflections  ? "by rays"
+	                            : "of the environment",
+	    passes,
 	    m_benchmarkSeconds * 1000.0 / m_arguments.benchmarkFrames, stats.meshes, stats.frustumCulled,
 	    stats.horizonCulled, stats.detailCulled, stats.viewBatches, stats.viewTriangles,
 	    stats.viewMeshlets, stats.viewHiddenMeshlets, stats.shadowCasters[0], stats.shadowCasters[1],

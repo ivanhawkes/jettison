@@ -108,7 +108,7 @@ void PrintUsage(const char *argv0)
 	             " [--gpu <name>] [--no-meshlets] [--meshlet-pool <slots>] "
 	             "[--geometry-budget <MiB>] [--texture-budget <MiB>] [--no-ray-tracing] "
 	             "[--[no-]ray-shadows] [--[no-]ray-occlusion] [--[no-]ray-reflections] "
-	             "[--[no-]soft-shadows] "
+	             "[--[no-]soft-shadows] [--glossy-reflections <off | high>] "
 	             "[--[no-]cinematic-hair] "
 	             "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
 	             " [--no-sound] "
@@ -197,6 +197,18 @@ std::optional<AppArguments> ParseAppArguments(
 			arguments.softShadows = true;
 		else if (argument == "--no-soft-shadows")
 			arguments.softShadows = false;
+		else if (argument == "--glossy-reflections" && index + 1 < argc)
+		{
+			const auto level = std::ranges::find(
+			    Render::kGlossyReflectionsNames, std::string_view{argv[++index]},
+			    [](const auto &named) { return named.first; });
+			if (level == Render::kGlossyReflectionsNames.end())
+			{
+				PrintUsage(argv[0]);
+				return std::nullopt;
+			}
+			arguments.glossyReflections = level->second;
+		}
 		else if (argument == "--cinematic-hair")
 			arguments.cinematicHair = true;
 		else if (argument == "--no-cinematic-hair")

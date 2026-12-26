@@ -192,6 +192,27 @@ TEST_CASE("Device paths: reflections are traced by the shadows' programs, by a s
 }
 
 
+TEST_CASE("Device paths: glossy reflections are asked for, on the traced reflections")
+{
+	DeviceCapabilities capabilities = Lavapipe();
+	CHECK(ChoosePaths(capabilities, {}).glossyReflections.off == PathOff::Switched);
+	const PathSettings glossy{.glossyReflections = GlossyReflections::High};
+	CHECK(ChoosePaths(capabilities, glossy).glossyReflections.enabled);
+	const DevicePaths without =
+	    ChoosePaths(
+	        capabilities, {.rayReflections = false, .glossyReflections = GlossyReflections::High});
+	CHECK(without.glossyReflections.off == PathOff::RayReflections);
+
+	capabilities.cpu = true;
+	CHECK(ChoosePaths(capabilities, glossy).glossyReflections.off == PathOff::Cpu);
+	const PathSettings asked{
+	    .rayShadows = true, .rayReflections = true, .glossyReflections = GlossyReflections::High};
+	CHECK(ChoosePaths(capabilities, asked).glossyReflections.enabled);
+	capabilities.rayQuery = false;
+	CHECK(ChoosePaths(capabilities, asked).glossyReflections.off == PathOff::Device);
+}
+
+
 TEST_CASE("Device paths: soft shadows are asked for, on the traced shadows")
 {
 	DeviceCapabilities capabilities = Lavapipe();

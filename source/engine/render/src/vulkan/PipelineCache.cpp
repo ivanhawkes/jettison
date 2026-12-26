@@ -273,6 +273,17 @@ Owned<VkPipeline> PipelineCache::Create(const PipelineKey &key)
 		blendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
 	}
 
+	else if (state.blend == BlendMode::Reflected)
+	{
+		blendAttachment.blendEnable = VK_TRUE;
+		blendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+		blendAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
+		blendAttachment.colorBlendOp = VK_BLEND_OP_ADD;
+		blendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+		blendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+		blendAttachment.alphaBlendOp = VK_BLEND_OP_MIN;
+	}
+
 	if (!state.colorWrite)
 		blendAttachment.colorWriteMask = 0;
 

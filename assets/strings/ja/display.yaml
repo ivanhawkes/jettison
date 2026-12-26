@@ -10,6 +10,7 @@ display:
     ray_occlusion: "レイトレーシングの環境遮蔽"
     ray_reflections: "レイトレーシングの反射"
     soft_shadows: "ソフトシャドウ"
+    glossy_reflections: "光沢のぼけた反射"
     cinematic_hair: "シネマティックな髪"
     meshlets: "メッシュレット描画"
     geometry_budget: "ジオメトリ用メモリ"
@@ -17,6 +18,7 @@ display:
   value:
     on: "オン"
     off: "オフ"
+    high: "高"
     vsync_on: "オン"
     vsync_mailbox: "最新フレーム"
     vsync_off: "オフ"
@@ -28,6 +30,7 @@ display:
     cpu: "このコンピューターはグラフィックカードなしで描画しており、レイには遅すぎます"
     ray_tracing: "レイトレーシングをオンにする必要があります"
     ray_shadows: "レイトレーシングの影をオンにする必要があります"
+    ray_reflections: "レイトレーシングの反射をオンにする必要があります"
     surface: "このディスプレイでは使えません"
     no_display: "この実行にはディスプレイがありません"
     memory: "グラフィックカードのメモリを超えています"

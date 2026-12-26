@@ -57,7 +57,8 @@ struct FrameUBO
 	// casts shadows this frame, w: the bodies in the body list.
 	alignas(16) glm::uvec4 counts{0u};
 
-	// The cluster grid (clusters.glsl): x the near plane, y the cluster range, as view depths.
+	// The cluster grid (clusters.glsl): x the near plane, y the cluster range, as view depths; z: 1 in
+	// a frame with a lamp's soft shadows.
 	alignas(16) glm::vec4 clusterDepth{0.0f};
 
 	// xy: a cluster tile's size in pixels, zw: the viewport's size in pixels.
@@ -82,8 +83,13 @@ struct FrameUBO
 	// What hides the camera's meshlets: this frame's depth pyramid and the last's, and both's levels.
 	alignas(16) std::array<GpuPyramidView, 2> pyramids{};
 	alignas(16) std::array<glm::uvec4, kPyramidLevels> pyramidLevels{};
+
+	// Glossy reflections, by their level: x: the frame's turn, y: how many times as rough as a sharp
+	// ray is right for they reach, z: the pixels on a side of the square a ray is traced for, w: the
+	// blur's taps either side.
+	alignas(16) glm::vec4 glossy{0.0f};
 };
-static_assert(sizeof(FrameUBO) == 1696);
+static_assert(sizeof(FrameUBO) == 1712);
 static_assert(offsetof(FrameUBO, projection) == 64);
 static_assert(offsetof(FrameUBO, sunDirection) == 128);
 static_assert(offsetof(FrameUBO, sunColorIntensity) == 144);
@@ -101,6 +107,7 @@ static_assert(offsetof(FrameUBO, effects) == 688);
 static_assert(offsetof(FrameUBO, meshletViews) == 704);
 static_assert(offsetof(FrameUBO, pyramids) == 1280);
 static_assert(offsetof(FrameUBO, pyramidLevels) == 1472);
+static_assert(offsetof(FrameUBO, glossy) == 1696);
 
 // One entry of the light list, std430: frame.glsl's Light. Render::PackLight (render/Clusters.h)
 // fills it from a LightComponent.

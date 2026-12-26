@@ -219,6 +219,27 @@ TEST_CASE("Display settings: soft shadows are off, and need ray-traced shadows")
 }
 
 
+TEST_CASE("Display settings: glossy reflections are off, and need ray-traced reflections")
+{
+	Core::Config kept;
+	CHECK(Run{kept}.Of(kGlossyReflectionsKey).value == "off");
+	kept.Set(kGlossyReflectionsKey, "high");
+	Run run{kept};
+	CHECK(run.renderer.drawn.glossyReflections.enabled);
+	CHECK(run.renderer.drawn.glossyLevel == Render::GlossyReflections::High);
+	CHECK(run.Of(kGlossyReflectionsKey).current == "high");
+	run.display.Set(kRayReflectionsKey, "false", run.renderer);
+	CHECK_FALSE(run.renderer.drawn.glossyReflections.enabled);
+	CHECK(run.Of(kGlossyReflectionsKey).why == kWhyRayReflections);
+
+	AppArguments arguments;
+	arguments.glossyReflections = Render::GlossyReflections::Off;
+	CHECK_FALSE(Run{kept, arguments}.renderer.drawn.glossyReflections.enabled);
+	arguments.glossyReflections = Render::GlossyReflections::High;
+	CHECK(Run{Core::Config{}, arguments}.renderer.drawn.glossyReflections.enabled);
+}
+
+
 TEST_CASE("Display settings: what the device and the display lack is said, and refused")
 {
 	QuietRenderer plain;
@@ -410,6 +431,7 @@ TEST_CASE("Display settings: every word a screen shows of them is in each of the
 	    std::string{kWhyCpu},
 	    std::string{kWhyRayTracing},
 	    std::string{kWhyRayShadows},
+	    std::string{kWhyRayReflections},
 	    std::string{kWhySurface},
 	    std::string{kWhyNoDisplay},
 	    std::string{kWhyMemory},

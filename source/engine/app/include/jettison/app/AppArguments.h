@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include <jettison/render/PathSettings.h>
+
 namespace Jettison::App
 {
 // The geometry and texture budgets' bound in MiB, 4 TiB, for --geometry-budget, --texture-budget and
@@ -95,6 +97,11 @@ struct AppArguments
 	// --no-soft-shadows), over the setting render.softShadows; hard without either
 	// (Render::PathSettings::softShadows).
 	std::optional<bool> softShadows;
+
+	// What rougher surfaces mirror by rays, blurred as they are rough (--glossy-reflections), over the
+	// setting render.glossyReflections; the environment's cube without either
+	// (Render::PathSettings::glossyReflections).
+	std::optional<Render::GlossyReflections> glossyReflections;
 
 	// Hair at its best or everyday (--cinematic-hair, --no-cinematic-hair), over the setting
 	// render.cinematicHair; empty for the setting's (Render::IRenderer::SetCinematicHair).

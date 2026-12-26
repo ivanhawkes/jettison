@@ -139,6 +139,17 @@ struct MaterialBinding
 	PipelineRef rayPipeline;
 	PipelineRef rayMeshletPipeline;
 
+	// The two of its variant that leaves a rough surface's reflection to the passes after
+	// (kGlossyVariantSuffix), for a frame with glossy reflections; empty for a material that has none,
+	// which the frame draws by the two above.
+	PipelineRef glossyPipeline;
+	PipelineRef glossyMeshletPipeline;
+
+	bool Glossy() const
+	{
+		return VkPipeline{glossyPipeline} != VK_NULL_HANDLE;
+	}
+
 	// The fringe of an alpha-tested one with soft coverage (alpha_test.glsl), which the transparent
 	// pass blends over what is behind it besides the rest, and the same of the ray variant; empty for
 	// others.
@@ -239,14 +250,17 @@ class MaterialCache
 	// variant of an opaque one where the meshlet path is on (meshlets); and the depth prepass's and
 	// the cascades', for an alpha-tested or double-sided material's own. Makes the texture
 	// table in the layout given. The programs' ray variants are built against rayLayout, the scene's
-	// with the rays' set after its own; null where the sun's shadows are never traced. Registers the
-	// texture and material loaders, so a renderer is made once per resource manager. Reads the default
-	// program, which a missing asset tree fails here.
+	// with the rays' set after its own; null where the sun's shadows are never traced. The opaque ones'
+	// glossy variants are built with the glossy state, for what is rough so many times past its limit
+	// (Geometry::MayMirror), 0 for none, and trace themselves for what is smoother than so many.
+	// Registers the texture and material loaders, so a renderer is made once per resource manager.
+	// Reads the default program, which a missing asset tree fails here.
 	void Init(
 	    VkDescriptorSetLayout textureLayout, VkPipelineLayout sceneLayout, VkPipelineLayout rayLayout,
 	    const RenderState &sceneState, const RenderState &transparentState,
 	    const RenderState &refractiveState, const RenderState &prepassState,
-	    const RenderState &shadowState, bool meshlets);
+	    const RenderState &shadowState, bool meshlets, const RenderState &glossyState = {},
+	    float glossyReach = 0.0f, float sharpReach = 0.0f);
 
 	// Registers the texture and material loaders, as Init does, without its device objects or its
 	// programs: for a test of what loads through them, where a material's program does not build and
@@ -485,8 +499,12 @@ class MaterialCache
 		Geometry::ProgramDefinition definition;
 		Geometry::ResolvedMaterial defaults;
 
-		// It has a variant that takes shadows by rays (HasRayVariant).
+		// It has a variant that takes shadows by rays (HasVariant).
 		bool rayVariant{false};
+
+		// And one that leaves its reflections to the passes after, where those are
+		// (kGlossyVariantSuffix).
+		bool glossyVariant{false};
 
 		// What its materials with none of its variants bind, but their blocks.
 		Binding pipelines;
@@ -511,10 +529,10 @@ class MaterialCache
 	std::optional<std::string> UnpairedCoverage(
 	    const std::string &name, const Geometry::ProgramDefinition &definition);
 
-	// Whether the program has a variant that takes shadows by rays, of the same mount as its
+	// Whether the program has a variant under a suffix, one that traces, of the same mount as its
 	// own fragment stage, so a mod that replaces the one is not drawn with the other; logged where it
-	// has none, and always false where nothing is traced.
-	bool HasRayVariant(const std::string &name);
+	// has none, with what it goes without, and always false where nothing is traced.
+	bool HasVariant(const std::string &name, const char *suffix, const char *without);
 
 	// What the programs that write such movement draw with (MaterialBinding::overlaidMotionPipeline).
 	RenderState OverlaidMotionState(VkCullModeFlags cullMode) const;
@@ -589,6 +607,9 @@ class MaterialCache
 	VkPipelineLayout m_rayLayout{VK_NULL_HANDLE};
 	bool m_meshlets{false};
 	RenderState m_sceneState;
+	RenderState m_glossyState;
+	float m_glossyReach{0.0f};
+	float m_sharpReach{0.0f};
 	RenderState m_transparentState;
 	RenderState m_refractiveState;
 	RenderState m_prepassState;

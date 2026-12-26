@@ -1,0 +1,646 @@
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <numbers>
+#include <string>
+#include <vector>
+
+#include <glm/ext/matrix_transform.hpp>
+#include <glm/glm.hpp>
+#include <glm/gtc/color_space.hpp>
+
+#include "Stage.h"
+
+// glossy.glsl compiled as C++, the source the lit programs and the passes run: it is written in the
+// subset of GLSL that GLM accepts. A namespace of its own: the soft shadows' tests define the first of
+// them too.
+namespace GlossyGlsl
+{
+using namespace glm;
+#include "soft_shadows.glsl"
+
+#include "glossy.glsl"
+} // namespace GlossyGlsl
+
+namespace Glsl = GlossyGlsl;
+using namespace Jettison;
+using namespace Jettison::Render;
+
+namespace
+{
+// How many times as rough as that the high level reaches.
+constexpr float kHighReach = 2.0f;
+
+// What a material traces sharply to where it names nothing (reflectionRoughness).
+constexpr float kLimit = 0.3f;
+
+// The rays a reference is the mean of.
+constexpr int kManyRays = 16384;
+
+
+// The middle of one of as many equal parts of the unit disc.
+glm::vec2 EvenPlace(int index)
+{
+	const float radius = std::sqrt((static_cast<float>(index) + 0.5f) / static_cast<float>(kManyRays));
+	const float angle = 2.39996323f * static_cast<float>(index);
+	return radius * glm::vec2{std::cos(angle), std::sin(angle)};
+}
+
+
+struct Slab
+{
+	glm::dvec3 least{0.0};
+	glm::dvec3 most{0.0};
+
+	bool Met(const glm::dvec3 &from, const glm::dvec3 &direction) const
+	{
+		const glm::dvec3 a = (least - from) / direction;
+		const glm::dvec3 b = (most - from) / direction;
+		const glm::dvec3 near = glm::min(a, b);
+		const glm::dvec3 far = glm::max(a, b);
+		const double enters = std::max({near.x, near.y, near.z, 0.0});
+		return enters <= std::min({far.x, far.y, far.z});
+	}
+};
+
+
+// A rough mirror of a white metal, squarely before the camera, and glowing plates before it, each
+// beginning so far right of the middle: what the mirror shows of one is left of where it is seen
+// itself.
+class MirrorStage : public Stage
+{
+  public:
+	static constexpr std::array<double, 3> kRows{-4.0, 0.0, 4.0};
+	static constexpr std::array<double, 3> kHeights{0.25, 1.0, 2.0};
+	static constexpr double kEdge = 3.0;
+	static constexpr glm::dvec3 kPlate{1.0, 1.4, 0.02};
+
+	static PathSettings Paths(bool glossy)
+	{
+		return {
+		    .rayShadows = true,
+		    .rayOcclusion = false,
+		    .rayReflections = true,
+		    .glossyReflections = glossy ? GlossyReflections::High : GlossyReflections::Off};
+	}
+
+	static RendererOptions Options()
+	{
+		RendererOptions options;
+		options.ambientOcclusion = false;
+		options.paths = Paths(true);
+		return options;
+	}
+
+	explicit MirrorStage(float roughness, float glow = 1.0f) : Stage{Options()}
+	{
+		if (!pRenderer)
+			return;
+		if (!pRenderer->Paths().glossyReflections.enabled)
+		{
+			MESSAGE("Not run: " << pRenderer->Paths().glossyReflections.why);
+			pRenderer.reset();
+			return;
+		}
+		Put("base/materials/mirror.material.yaml",
+		    "version: 1\nprogram: mesh\nparameters:\n"
+		    "  - {name: baseColor, value: [1, 1, 1, 1]}\n"
+		    "  - {name: metallicRoughness, value: [1, " +
+		        std::to_string(roughness) + ", 0, 0]}\n");
+		const std::string light = std::to_string(glow);
+		Put("base/materials/glow.material.yaml",
+		    "version: 1\nprogram: mesh\nparameters:\n"
+		    "  - {name: baseColor, value: [0, 0, 0, 1]}\n"
+		    "  - {name: metallicRoughness, value: [1, 1, 0, 0]}\n"
+		    "  - {name: emissive, value: [" +
+		        light + ", " + light + ", " + light + ", 1]}\n");
+		pRenderer->SetFadeInSeconds(0.0f);
+		pRenderer->SetDebugView(DebugView::Linear);
+		PlaceBox(box, {0.0, 0.0, -0.1}, {15.0, 9.0, 0.1}, "materials/mirror.material.yaml");
+		for (std::size_t plate = 0; plate < plates.size(); ++plate)
+		{
+			plates[plate] = scene.Registry().create();
+			PlaceBox(plates[plate], PlatePlace(plate), kPlate, "materials/glow.material.yaml");
+		}
+		Frames(kSettled);
+	}
+
+	static glm::dvec3 PlatePlace(std::size_t plate)
+	{
+		return {kEdge + kPlate.x, kRows[plate], kHeights[plate]};
+	}
+
+	void PlaceBox(
+	    entt::entity entity, const glm::dvec3 &at, const glm::dvec3 &half, const char *material)
+	{
+		entt::registry &registry = scene.Registry();
+		auto &mesh = registry.get_or_emplace<Scene::MeshComponent>(entity);
+		mesh.shape = Scene::Shape::Box;
+		mesh.material = material;
+		registry.get_or_emplace<Scene::WorldTransformComponent>(entity).matrix =
+		    glm::scale(glm::translate(glm::dmat4{1.0}, at), half);
+	}
+
+	static float LightAt(const TextureData &frame, std::uint32_t x, std::uint32_t y)
+	{
+		const float shown = static_cast<float>(Channel(frame, x, y, 0)) / 255.0f;
+		return glm::convertSRGBToLinear(glm::vec3{shown}).x;
+	}
+
+	// The place on the wall a pixel shows, in metres from its middle.
+	static glm::dvec3 PlaceOf(const TextureData &frame, std::uint32_t x, std::uint32_t y)
+	{
+		const double metres = 2.0 * kCameraDistance / frame.height;
+		return {
+		    (x + 0.5 - frame.width * 0.5) * metres, (frame.height * 0.5 - y - 0.5) * metres, 0.0};
+	}
+
+	static std::uint32_t Column(const TextureData &frame, double x)
+	{
+		return static_cast<std::uint32_t>(frame.width * 0.5 + x * frame.height * 0.5 / kCameraDistance);
+	}
+
+	static std::uint32_t Row(const TextureData &frame, double y)
+	{
+		return static_cast<std::uint32_t>(
+		    frame.height * 0.5 - y * frame.height * 0.5 / kCameraDistance);
+	}
+
+	// What the wall shows there of slabs so placed, of what light they have, by many rays.
+	static float Reference(const glm::dvec3 &place, float roughness, const std::vector<Slab> &slabs)
+	{
+		const glm::vec3 normal{0.0f, 0.0f, 1.0f};
+		const glm::vec3 toViewer{glm::normalize(glm::dvec3{0.0, 0.0, kCameraDistance} - place)};
+		const float alpha = roughness * roughness;
+		float met = 0.0f;
+		float whole = 0.0f;
+		for (int ray = 0; ray < kManyRays; ++ray)
+		{
+			const glm::vec3 direction =
+			    glm::reflect(-toViewer, Glsl::LobeNormal(normal, toViewer, alpha, EvenPlace(ray)));
+			const float worth = Glsl::LobeWeight(direction.z, toViewer.z, alpha);
+			whole += worth;
+			const auto stops = [&](const Slab &slab) { return slab.Met(place, direction); };
+			if (std::ranges::any_of(slabs, stops))
+				met += worth;
+		}
+		return met / whole;
+	}
+
+	std::array<entt::entity, 3> plates{};
+};
+} // namespace
+
+
+TEST_CASE("Glossy reflections: a lobe's rays are of its own shape, and worth what it hides of itself")
+{
+	// Against the lobe itself, summed over the whole hemisphere: the share of its light that comes from
+	// beyond some lines across it, and how much of it there is.
+	const glm::vec3 normal{0.0f, 0.0f, 1.0f};
+	for (const float roughness : {0.25f, 0.45f, 0.6f})
+		for (const float cosine : {0.95f, 0.6f, 0.25f})
+		{
+			CAPTURE(roughness);
+			CAPTURE(cosine);
+			const float alpha = roughness * roughness;
+			const glm::vec3 toViewer{std::sqrt(1.0f - cosine * cosine), 0.0f, cosine};
+			const std::array<glm::vec4, 4> lines{
+			    glm::vec4{1.0f, 0.0f, 0.0f, -toViewer.x},
+			    glm::vec4{1.0f, 0.0f, 0.0f, -toViewer.x - 0.2f}, glm::vec4{0.0f, 1.0f, 0.0f, 0.1f},
+			    glm::vec4{0.0f, 0.0f, 1.0f, cosine + 0.05f}};
+			const auto beyond = [&](const glm::vec3 &light)
+			{
+				glm::dvec4 is{0.0};
+				for (int line = 0; line < 4; ++line)
+				{
+					const glm::vec4 &across = lines.at(static_cast<std::size_t>(line));
+					is[line] = glm::dot(glm::vec3{across}, light) > across.w ? 1.0 : 0.0;
+				}
+				return is;
+			};
+
+			glm::dvec4 exact{0.0};
+			double whole = 0.0;
+			constexpr int kSteps = 1200;
+			const auto smith = [&](double c)
+			{ return 0.5 * (std::sqrt(1.0 + alpha * alpha * (1.0 - c * c) / (c * c)) - 1.0); };
+			for (int ring = 0; ring < kSteps; ++ring)
+				for (int turn = 0; turn < kSteps; ++turn)
+				{
+					// Even over the microsurface's normals, closer where the lobe is.
+					const double u = (ring + 0.5) / kSteps;
+					const double tilt = std::atan(double{alpha} * std::sqrt(u / (1.0 - u)));
+					const double way = 2.0 * std::numbers::pi * (turn + 0.5) / kSteps;
+					const glm::dvec3 half{
+					    std::sin(tilt) * std::cos(way), std::sin(tilt) * std::sin(way), std::cos(tilt)};
+					const double seen = glm::dot(half, glm::dvec3{toViewer});
+					const glm::dvec3 light = 2.0 * seen * half - glm::dvec3{toViewer};
+					if (seen <= 0.0 || light.z <= 0.0)
+						continue;
+					const double worth =
+					    seen / (half.z * cosine * (1.0 + smith(cosine) + smith(light.z)));
+					whole += worth;
+					exact += worth * beyond(glm::vec3{light});
+				}
+
+			glm::dvec4 drawn{0.0};
+			double worths = 0.0;
+			for (int ray = 0; ray < kManyRays; ++ray)
+			{
+				const glm::vec3 half = Glsl::LobeNormal(normal, toViewer, alpha, EvenPlace(ray));
+				CHECK(glm::length(half) == doctest::Approx(1.0f));
+				const glm::vec3 light = glm::reflect(-toViewer, half);
+				const float worth = Glsl::LobeWeight(light.z, cosine, alpha);
+				worths += worth;
+				drawn += double{worth} * beyond(light);
+			}
+			CHECK(
+			    worths / kManyRays ==
+			    doctest::Approx(whole / (double{kSteps} * kSteps)).epsilon(0.005));
+			for (int line = 0; line < 4; ++line)
+				CHECK(std::abs(drawn[line] / worths - exact[line] / whole) < 0.01);
+		}
+}
+
+
+TEST_CASE("Glossy reflections: any few neighbours' rays are spread over the whole lobe")
+{
+	// The rays of every 8 by 8 pixels in a frame, by which eighth of the disc each is in.
+	for (const glm::ivec2 corner : {glm::ivec2{0, 0}, glm::ivec2{8, 40}, glm::ivec2{1272, 704}})
+		for (int turn = 0; turn < Glsl::kDiscPlaces; ++turn)
+		{
+			std::array<int, 8> met{};
+			for (int y = 0; y < 8; ++y)
+				for (int x = 0; x < 8; ++x)
+				{
+					const glm::vec2 place =
+					    Glsl::DiscPlace(turn, Glsl::LobeShares(corner.x + x, corner.y + y));
+					const float around =
+					    std::atan2(place.y, place.x) * std::numbers::inv_pi_v<float> + 1.0f;
+					const float out = glm::dot(place, place);
+					++met.at(static_cast<std::size_t>(
+					    std::min(static_cast<int>(around * 2.0f), 3) + (out < 0.5f ? 0 : 4)));
+				}
+			CHECK(*std::ranges::min_element(met) >= 4);
+			CHECK(*std::ranges::max_element(met) <= 12);
+		}
+}
+
+
+TEST_CASE("Glossy reflections: they begin where a sharp ray is whole and end at the cube, with no step")
+{
+	CHECK(Glsl::LobeShare(Glsl::kMirroredWhole * kLimit, kLimit) == 0.0f);
+	CHECK(Glsl::LobeShare(Glsl::kLobeWhole * kLimit, kLimit) == 1.0f);
+	CHECK(Glsl::GlossyShare(Glsl::kGlossyWhole * kHighReach * kLimit, kLimit, kHighReach) == 1.0f);
+	CHECK(Glsl::GlossyShare(kHighReach * kLimit, kLimit, kHighReach) == 0.0f);
+
+	// A material that refuses the rays.
+	CHECK(Glsl::GlossyShare(0.0f, 0.0f, kHighReach) == 0.0f);
+	for (float roughness = 0.0f; roughness < 0.7f; roughness += 0.001f)
+	{
+		const float next = roughness + 0.001f;
+		CHECK(std::abs(Glsl::LobeShare(next, kLimit) - Glsl::LobeShare(roughness, kLimit)) < 0.03f);
+		CHECK(
+		    std::abs(
+		        Glsl::GlossyShare(next, kLimit, kHighReach) -
+		        Glsl::GlossyShare(roughness, kLimit, kHighReach)) < 0.03f);
+	}
+}
+
+
+TEST_CASE("Glossy reflections: what a pixel leaves of its ray, and a history of its surface, is kept")
+{
+	for (const glm::vec3 light :
+	     {glm::vec3{0.0f}, glm::vec3{1.0f, 0.5f, 0.25f}, glm::vec3{0.001f, 0.0007f, 0.0009f},
+	      glm::vec3{511.9f, 3.0f, 40.0f}, glm::vec3{60000.0f, 0.0f, 100.0f}})
+	{
+		const glm::vec3 kept = Glsl::UnpackLight(Glsl::PackLight(light));
+		const float brightest = std::max({light.x, light.y, light.z});
+		for (int channel = 0; channel < 3; ++channel)
+			CHECK(std::abs(kept[channel] - light[channel]) <= brightest / 500.0f);
+	}
+	CHECK(Glsl::UnpackLight(Glsl::PackLight(glm::vec3{1e9f})).x == Glsl::kMostPackedLight);
+
+	for (const glm::vec3 way :
+	     {glm::vec3{0.0f, 0.0f, 1.0f}, glm::vec3{0.0f, 0.0f, -1.0f}, glm::vec3{1.0f, 0.0f, 0.0f},
+	      glm::vec3{-0.3f, 0.5f, -0.8f}, glm::vec3{0.6f, -0.7f, 0.2f}, glm::vec3{-1.0f, -1.0f, -1.0f}})
+	{
+		const glm::vec3 normal = glm::normalize(way);
+		const glm::uvec2 pixel = Glsl::PackGlossyPixel(normal, 0.35f, true, 0.7f, 0.004f);
+		CHECK((pixel.x & Glsl::kGlossyShown) != 0u);
+		CHECK((Glsl::PackGlossyPixel(normal, 1.0f, false, 1.0f, 0.0f).x & Glsl::kGlossyShown) == 0u);
+		CHECK(Glsl::PixelRoughness(pixel) == doctest::Approx(0.35f).epsilon(0.02));
+		CHECK(Glsl::PixelLobeShare(pixel) == doctest::Approx(0.7f).epsilon(0.001));
+		CHECK(Glsl::PixelLift(pixel) == doctest::Approx(0.004f).epsilon(0.001));
+		CHECK(Glsl::PixelLobe(pixel) == doctest::Approx(0.35f * std::sqrt(0.7f)).epsilon(0.02));
+		CHECK(glm::dot(Glsl::PixelNormal(pixel), normal) > 0.99999f);
+		const std::uint32_t surface = Glsl::PackGlossySurface(17.0f, 5.0f, 0.35f, normal);
+		CHECK(Glsl::SurfaceAge(surface) == 17.0f);
+		CHECK(Glsl::SurfaceDepth(surface) == doctest::Approx(5.0f).epsilon(0.006));
+		CHECK(Glsl::SurfaceLobe(surface) == doctest::Approx(0.35f).epsilon(0.03));
+		CHECK(glm::dot(Glsl::SurfaceNormal(surface), normal) > 0.994f);
+		CHECK(
+		    Glsl::AlikeLobes(
+		        0.35f, normal, Glsl::SurfaceLobe(surface), Glsl::SurfaceNormal(surface)) == 1.0f);
+	}
+
+	// A lobe that is all but none is still one, and nothing at all is none.
+	CHECK(Glsl::PackGlossyPixel({0.0f, 0.0f, 1.0f}, 0.2f, false, 1e-6f, 0.0f).y != 0u);
+	CHECK(Glsl::ReachBehind(Glsl::ReachShare(3.0f, 5.0f), 5.0f) == doctest::Approx(3.0f));
+	const glm::vec3 weight = Glsl::UnpackWeight(Glsl::PackWeight(glm::vec3{0.04f}));
+	CHECK(weight.x == doctest::Approx(0.04f).epsilon(0.001));
+}
+
+
+TEST_CASE("Glossy reflections: another lobe's or another way's is not blended with a surface's own")
+{
+	const glm::vec3 ahead{0.0f, 0.0f, 1.0f};
+	const auto leaning = [](float degrees)
+	{ return glm::vec3{std::sin(glm::radians(degrees)), 0.0f, std::cos(glm::radians(degrees))}; };
+	CHECK(Glsl::AlikeLobes(0.4f, ahead, 0.45f, leaning(8.0f)) == 1.0f);
+	CHECK(Glsl::AlikeLobes(0.4f, ahead, 0.4f + Glsl::kOtherLobe, ahead) == doctest::Approx(0.0f));
+	CHECK(Glsl::AlikeLobes(0.4f, ahead, 0.4f, leaning(35.0f)) == 0.0f);
+}
+
+
+TEST_CASE("Glossy reflections: chance costs a history nothing, and a change all of it")
+{
+	CHECK(Glsl::GlossyKept(0.0f, 1.0f, 32.0f) == 1.0f);
+	CHECK(Glsl::GlossyKept(0.3f, 1.0f, 32.0f) == 1.0f);
+	CHECK(Glsl::GlossyKept(-0.8f, 1.0f, 32.0f) == 0.0f);
+
+	// The blur gives way as the noise does, to a share of the lobe's own width.
+	CHECK(Glsl::GlossyNoise(1.0f, 0.0f, 1.0f) == 0.0f);
+	CHECK(Glsl::GlossyNoise(1.0f, 1.0f, 1.0f) == 1.0f);
+	CHECK(Glsl::GlossyNoise(1.0f, 0.2f, 32.0f) < Glsl::GlossyNoise(1.0f, 0.2f, 2.0f));
+	CHECK(Glsl::GlossyBlurRadius(10.0f, 1.0f) == 10.0f);
+	CHECK(Glsl::GlossyBlurRadius(10.0f, 0.0f) == 10.0f * Glsl::kSettledGlossyBlur);
+	CHECK(Glsl::GlossyBlurRadius(1.0f, 0.0f) < 0.5f);
+	CHECK(Glsl::MostGlossyFrames(0.4f, glm::vec2{0.0f}) == Glsl::kStillGlossyFrames);
+	CHECK(Glsl::MostGlossyFrames(0.4f, glm::vec2{9.0f, 0.0f}) == Glsl::kMovingGlossyFrames);
+}
+
+
+TEST_CASE("Glossy reflections: a rough mirror shows what many rays do, sharper the nearer it is")
+{
+	for (const float roughness : {0.3f, 0.45f})
+	{
+		CAPTURE(roughness);
+		MirrorStage stage{roughness};
+		if (!stage.pRenderer)
+			return;
+		const TextureData frame = stage.Shot();
+		CHECK(stage.pRenderer->GetFrameStats().glossyReflections);
+		std::vector<Slab> slabs;
+		for (std::size_t plate = 0; plate < stage.plates.size(); ++plate)
+			slabs.push_back(
+			    {MirrorStage::PlatePlace(plate) - MirrorStage::kPlate,
+			     MirrorStage::PlatePlace(plate) + MirrorStage::kPlate});
+		std::array<double, 3> widths{};
+		std::array<double, 3> wide{};
+		for (std::size_t plate = 0; plate < stage.plates.size(); ++plate)
+		{
+			CAPTURE(plate);
+
+			// Through the middle of what is seen of it in the mirror, as far behind that as it is
+			// before.
+			const double height = MirrorStage::kHeights[plate];
+			const std::uint32_t row = MirrorStage::Row(
+			    frame,
+			    MirrorStage::kRows[plate] * Stage::kCameraDistance / (Stage::kCameraDistance + height));
+
+			// Up to where the plate itself is seen, less a pixel for its edge.
+			const double near = Stage::kCameraDistance - height - MirrorStage::kPlate.z;
+			const std::uint32_t end =
+			    MirrorStage::Column(frame, MirrorStage::kEdge * Stage::kCameraDistance / near) - 2;
+			double drawn = 0.0;
+			double reference = 0.0;
+			double most = 0.0;
+			for (std::uint32_t x = MirrorStage::Column(frame, 0.0); x < end; ++x)
+			{
+				const float is = MirrorStage::LightAt(frame, x, row);
+				const float should =
+				    MirrorStage::Reference(MirrorStage::PlaceOf(frame, x, row), roughness, slabs);
+				drawn += is;
+				reference += should;
+				most = std::max(most, std::abs(double{is} - should));
+				widths[plate] += is > 0.1f && is < 0.5f ? 1.0 : 0.0;
+				wide[plate] += should > 0.1f && should < 0.5f ? 1.0 : 0.0;
+			}
+
+			// The nearest's edge is a few pixels wide, less than its blur.
+			CHECK(drawn / reference == doctest::Approx(1.0).epsilon(plate == 0 ? 0.08 : 0.03));
+			CHECK(most < (plate == 0 ? 0.25 : 0.07));
+			CHECK(widths[plate] >= wide[plate] - 1.0);
+			CHECK(widths[plate] < wide[plate] + 8.0);
+		}
+		CHECK(widths[0] < widths[1]);
+		CHECK(widths[1] < widths[2]);
+	}
+}
+
+
+TEST_CASE("Glossy reflections: a small bright thing is no sparks, and its light is not lost")
+{
+	// Ten times the display's white, and a tenth as wide and high as the others.
+	constexpr float kGlow = 10.0f;
+	constexpr float kRoughness = 0.45f;
+	constexpr glm::dvec3 kSmall{0.1, 0.1, 0.02};
+	MirrorStage stage{kRoughness, kGlow};
+	if (!stage.pRenderer)
+		return;
+	const glm::dvec3 at{1.0, 0.0, 2.0};
+	for (std::size_t plate = 1; plate < stage.plates.size(); ++plate)
+		stage.scene.Registry().destroy(stage.plates[plate]);
+	stage.PlaceBox(stage.plates[0], at, kSmall, "materials/glow.material.yaml");
+	stage.Frames(4 * Stage::kSettled);
+	const TextureData frame = stage.Shot();
+	const std::uint32_t row = MirrorStage::Row(frame, 0.0);
+	const double near = Stage::kCameraDistance - at.z - kSmall.z;
+	const std::uint32_t end =
+	    MirrorStage::Column(frame, (at.x - kSmall.x) * Stage::kCameraDistance / near) - 2;
+	const auto lit = [&](std::uint32_t x, std::uint32_t y)
+	{
+		const std::vector<Slab> small{{at - kSmall, at + kSmall}};
+		return kGlow * MirrorStage::Reference(MirrorStage::PlaceOf(frame, x, y), kRoughness, small);
+	};
+	double drawn = 0.0;
+	double reference = 0.0;
+	double most = 0.0;
+	double step = 0.0;
+	for (std::uint32_t x = MirrorStage::Column(frame, -1.0); x < end; ++x)
+	{
+		const float is = MirrorStage::LightAt(frame, x, row);
+		const float should = lit(x, row);
+		drawn += is;
+		reference += should;
+		most = std::max(most, std::abs(double{is} - should));
+		step = std::max(step, double{std::abs(is - MirrorStage::LightAt(frame, x + 1, row))});
+	}
+
+	// And over the whole of its image.
+	double all = 0.0;
+	double many = 0.0;
+	for (std::uint32_t y = row - 160; y <= row + 160; y += 8)
+		for (std::uint32_t x = MirrorStage::Column(frame, -1.0); x < end; x += 4)
+		{
+			all += MirrorStage::LightAt(frame, x, y);
+			many += lit(x, y);
+		}
+	MESSAGE(
+	    "light " << all / many << ", across it " << drawn / reference << ", most off " << most
+	             << ", step " << step);
+	CHECK(all / many == doctest::Approx(1.0).epsilon(0.05));
+	CHECK(drawn / reference == doctest::Approx(1.0).epsilon(0.05));
+	CHECK(most < 0.05);
+	CHECK(step < 0.02);
+
+	// Taken away, its light is gone as soon as chance allows: most of what it lit is met by few rays.
+	stage.scene.Registry().destroy(stage.plates[0]);
+	stage.Frames(15);
+	const TextureData gone = stage.Shot();
+	float left = 0.0f;
+	for (std::uint32_t y = row - 160; y <= row + 160; ++y)
+		for (std::uint32_t x = MirrorStage::Column(frame, -1.0); x < end; ++x)
+			left = std::max(left, MirrorStage::LightAt(gone, x, y));
+	MESSAGE("left " << left);
+	CHECK(left < 0.02f);
+}
+
+
+TEST_CASE("Glossy reflections: a still scene's are still")
+{
+	MirrorStage stage{0.45f};
+	if (!stage.pRenderer)
+		return;
+	const TextureData settled = stage.Shot();
+	const TextureData next = stage.Shot();
+	stage.Frames(12);
+	const TextureData later = stage.Shot();
+	const auto most = [&](const TextureData &other)
+	{
+		// Left of the plates, whose own edges are the anti-aliasing's to steady.
+		float off = 0.0f;
+		for (std::uint32_t y = 0; y < settled.height; ++y)
+			for (std::uint32_t x = 0; x < MirrorStage::Column(settled, MirrorStage::kEdge); ++x)
+				off = std::max(
+				    off, std::abs(
+				             MirrorStage::LightAt(settled, x, y) - MirrorStage::LightAt(other, x, y)));
+		return off;
+	};
+	MESSAGE("next " << most(next) << ", later " << most(later));
+	CHECK(most(next) < 0.02f);
+	CHECK(most(later) < 0.04f);
+}
+
+
+TEST_CASE("Glossy reflections: what has moved on is gone from the mirror, and is where it is")
+{
+	MirrorStage stage{0.45f};
+	if (!stage.pRenderer)
+		return;
+	const auto place = [&](double x, double y)
+	{
+		stage.scene.Registry().get<Scene::WorldTransformComponent>(stage.plates[1]).matrix[3] =
+		    glm::dvec4{x, y, MirrorStage::kHeights[1], 1.0};
+	};
+	const auto light = [](const TextureData &frame, double x)
+	{
+		return MirrorStage::LightAt(
+		    frame, MirrorStage::Column(frame, x), MirrorStage::Row(frame, 0.0));
+	};
+	const double shown = (MirrorStage::kEdge + 0.2) * Stage::kCameraDistance /
+	                     (Stage::kCameraDistance + MirrorStage::kHeights[1]);
+	const float before = light(stage.Shot(), shown);
+	CHECK(before > 0.5f);
+	place(-MirrorStage::kEdge - MirrorStage::kPlate.x, 0.0);
+	for (int frames = 1; frames <= 16; frames *= 2)
+	{
+		stage.Frames(frames == 1 ? 0 : frames / 2 - 1);
+		const TextureData frame = stage.Shot();
+		MESSAGE(
+		    "after " << frames << ": " << light(frame, shown) << " and " << light(frame, -shown)
+		             << " of " << before);
+		if (frames == 8)
+		{
+			CHECK(light(frame, shown) < 0.03f);
+			CHECK(light(frame, -shown) == doctest::Approx(before).epsilon(0.1));
+		}
+	}
+}
+
+
+TEST_CASE("Glossy reflections: a mirror passed by shows what it does to a camera that stays")
+{
+	MirrorStage stage{0.45f};
+	if (!stage.pRenderer)
+		return;
+	auto &camera = stage.scene.Registry().get<Scene::CameraComponent>(stage.camera);
+	constexpr int kSteps = 24;
+	for (int step = kSteps; step >= 0; --step)
+	{
+		camera.position.x = -0.03 * step;
+		if (step > 0)
+			stage.Frames(1);
+	}
+	const TextureData passing = stage.Shot();
+	stage.Frames(Stage::kSettled);
+	const TextureData still = stage.Shot();
+	const std::uint32_t row = MirrorStage::Row(still, 0.0);
+	float most = 0.0f;
+	const double height = MirrorStage::kHeights[1];
+	const double edge =
+	    MirrorStage::kEdge * Stage::kCameraDistance / (Stage::kCameraDistance - height);
+	const std::uint32_t end = MirrorStage::Column(still, edge) - 4;
+	for (std::uint32_t x = MirrorStage::Column(still, 0.0); x < end; ++x)
+	{
+		const float was = MirrorStage::LightAt(passing, x, row);
+		most = std::max(most, std::abs(was - MirrorStage::LightAt(still, x, row)));
+	}
+	MESSAGE("most " << most);
+	CHECK(most < 0.08f);
+}
+
+
+TEST_CASE("Glossy reflections: a frame with no history has none, and so has every frame without them")
+{
+	MirrorStage stage{0.45f};
+	if (!stage.pRenderer)
+		return;
+
+	// The clock held, a frame has no history.
+	const TextureData glossy = stage.Shot();
+	const TextureData first = stage.Shot(0.0);
+	CHECK_FALSE(stage.pRenderer->GetFrameStats().glossyReflections);
+	stage.pRenderer->SetPaths(MirrorStage::Paths(false));
+	CHECK_FALSE(stage.pRenderer->Paths().glossyReflections.enabled);
+	const TextureData sharp = stage.Shot(0.0);
+	CHECK(Difference(first, sharp) == 0);
+	CHECK(Difference(glossy, sharp) > 0);
+}
+
+
+TEST_CASE("Glossy reflections: a mirror sharp enough for one ray, and one past the end, have none")
+{
+	for (const float roughness : {0.1f, 0.6f})
+	{
+		CAPTURE(roughness);
+		std::array<TextureData, 2> frames;
+		for (const bool glossy : {false, true})
+		{
+			MirrorStage stage{roughness};
+			if (!stage.pRenderer)
+				return;
+			stage.pRenderer->SetPaths(MirrorStage::Paths(glossy));
+			stage.Frames(Stage::kSettled);
+			frames.at(glossy ? 1 : 0) = stage.Shot();
+
+			// Past the end not a pass is run for it.
+			CHECK(stage.pRenderer->GetFrameStats().glossyReflections == (glossy && roughness < 0.6f));
+		}
+		CHECK(Difference(frames[0], frames[1]) == 0);
+	}
+}

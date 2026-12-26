@@ -300,7 +300,7 @@ is `render/Temporal.h`.
   [rays](rendering.md#reflections-by-rays) trace a reflection and the surface shows more of it than of its own
   colour, the opaque pass leaves in the frame's alpha how far behind the surface the image stands, by the
   mirror equation (`MirroredBehind`), so nearer behind a round mirror than a flat one, and the resolve
-  follows a point that far on. What is mirrored of the environment's cube alone moves with the surface.
+  follows a point that far on; of a [rough surface's](rendering.md#glossy-reflections), the less of that way the rougher it is. What is mirrored of the environment's cube alone moves with the surface.
 - **How it averages**: colours are compressed as the display will show them (`Compressed`), so one bright sample
   is not all of its pixel. What is a thousand times the display's white or more is averaged as the light it is
   (`CompressionExposure`), or a sun's edge, a tenth dark, would lose nine tenths of the light its glare is made of.

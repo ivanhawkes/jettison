@@ -164,12 +164,16 @@ void MaterialCache::Init(
     VkDescriptorSetLayout textureLayout, VkPipelineLayout sceneLayout, VkPipelineLayout rayLayout,
     const RenderState &sceneState, const RenderState &transparentState,
     const RenderState &refractiveState, const RenderState &prepassState, const RenderState &shadowState,
-    bool meshlets)
+    bool meshlets, const RenderState &glossyState, float glossyReach,
+    float sharpReach)
 {
 	m_sceneLayout = sceneLayout;
 	m_rayLayout = rayLayout;
 	m_meshlets = meshlets;
 	m_sceneState = sceneState;
+	m_glossyState = glossyState;
+	m_glossyReach = glossyReach;
+	m_sharpReach = sharpReach;
 	m_transparentState = transparentState;
 	m_refractiveState = refractiveState;
 	m_prepassState = prepassState;
@@ -394,17 +398,21 @@ MaterialCache::Program MaterialCache::MakeProgram(const std::string &name)
 					variant.blend = Geometry::ProgramBlend::Opaque;
 		}
 	program.defaults = Geometry::ResolveDefaults(program.definition);
-	program.rayVariant = HasRayVariant(name);
+	program.rayVariant =
+	    HasVariant(name, kRayVariantSuffix, "no ray-traced shadow of the sun falls on it");
+	program.glossyVariant =
+	    m_glossyReach > 0.0f && program.rayVariant &&
+	    HasVariant(name, kGlossyVariantSuffix, "what is rough mirrors the environment alone");
 	program.pipelines = Pipelines(name, program, program.defaults);
 	return program;
 }
 
 
-bool MaterialCache::HasRayVariant(const std::string &name)
+bool MaterialCache::HasVariant(const std::string &name, const char *suffix, const char *without)
 {
 	if (m_rayLayout == VK_NULL_HANDLE)
 		return false;
-	const std::string path = ProgramFilePath(name + kRayVariantSuffix, ShaderStage::Fragment);
+	const std::string path = ProgramFilePath(name + suffix, ShaderStage::Fragment);
 	const std::optional<Vfs::FileInfo> own =
 	    m_descriptors.Locate(name, ProgramFilePath(name, ShaderStage::Fragment));
 	const std::optional<Vfs::FileInfo> variant = m_descriptors.Locate(name, path);
@@ -412,9 +420,7 @@ bool MaterialCache::HasRayVariant(const std::string &name)
 		return true;
 	Core::Log(
 	    Core::Severity::Debug, kRender,
-	    "program '{}' has no '{}' of its own mount: where it is lit, no ray-traced shadow of the sun "
-	    "falls on it",
-	    name, path);
+	    "program '{}' has no '{}' of its own mount: where it is lit, {}", name, path, without);
 	return false;
 }
 
@@ -569,6 +575,18 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	binding.rayPipeline = program.rayVariant
 	                          ? m_pipelines.Get({rayName, state, m_rayLayout, drawn, true, mirrors})
 	                          : binding.pipeline;
+	const std::string glossyName = name + kGlossyVariantSuffix;
+	const bool glossy =
+	    program.glossyVariant && Geometry::MayMirror(definition, material, m_glossyReach);
+
+	// It traces only what one sharp ray is right for.
+	const bool sharp = Geometry::MayMirror(definition, material, m_sharpReach);
+	if (glossy)
+	{
+		RenderState spread = m_glossyState;
+		spread.cullMode = state.cullMode;
+		binding.glossyPipeline = m_pipelines.Get({glossyName, spread, m_rayLayout, drawn, true, sharp});
+	}
 	RenderState prepass = m_prepassState;
 	prepass.cullMode = state.cullMode;
 
@@ -609,6 +627,14 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		binding.rayMeshletPipeline =
 		    program.rayVariant ? m_pipelines.Get({rayName, meshlets, m_rayLayout, drawn, true, mirrors})
 		                       : binding.meshletPipeline;
+		if (glossy)
+		{
+			RenderState spread = m_glossyState;
+			spread.cullMode = state.cullMode;
+			spread.vertices = VertexLayout::Meshlets;
+			binding.glossyMeshletPipeline =
+			    m_pipelines.Get({glossyName, spread, m_rayLayout, drawn, true, sharp});
+		}
 		if (binding.doubleSided)
 		{
 			prepass.vertices = VertexLayout::Meshlets;
