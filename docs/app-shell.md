@@ -343,7 +343,7 @@ choices, why this run cannot have one, and whether a change takes a restart, and
 | `render.fullscreen` | `true`, `false` | `false` | At once |
 | `render.vsync` | `on`, `mailbox`, `off` | `mailbox` where the display has it, else `on` | At once |
 | `render.frameLimit` | 30 to 1000 frames a second, 0 for none | 0 | At once |
-| `render.antialiasing` | `msaa`, `temporal` ([temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing)) | `msaa` | From the next start |
+| `render.antialiasing` | `msaa`, `temporal` ([temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing)) | `temporal` | From the next start |
 | `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections` | `true`, `false` | The renderer's choice for the device | At once for a path the run started with; from the next start for one it did not |
 | `render.softShadows` | `true`, `false` ([soft shadows](rendering.md#soft-shadows)), with ray-traced shadows and temporal anti-aliasing | `false` | At once where the run started with it; from the next start where not |
 | `render.cinematicHair` | `true`, `false` ([two qualities of hair](rendering.md#two-qualities-of-hair)) | `false` | At once |

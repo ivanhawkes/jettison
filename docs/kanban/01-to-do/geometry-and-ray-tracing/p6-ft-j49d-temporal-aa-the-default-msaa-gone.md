@@ -32,6 +32,8 @@ Of the [alpha-tested materials](../../../rendering.md#alpha-tested-materials) it
 
 ## Where it stands
 
+The default is temporal since 2026-12-26, and every reference view drawn again under it. MSAA is still to go.
+
 The reference views, drawn under temporal anti-aliasing on 2026-12-26, showed four things worse than under MSAA that J49a
 had not recorded, and turning the view in every scene two more. Each is mended, with a test that fails without it
 ([temporal anti-aliasing](../../../rendering-effects.md#temporal-anti-aliasing) has how):
@@ -64,16 +66,19 @@ softens as the view turns is accepted, and approved the switch.
 
 ## The cost
 
-GPU milliseconds a frame at 2560 x 1440, the mean of 300 frames, Release, effects by rays, nothing else running
-(2026-12-26, the scenes and arguments of
-[J49a](../../03-done/geometry-and-ray-tracing/p6-ft-j49a-motion-history-and-temporal-aa.md)'s script):
+GPU milliseconds at 2560 x 1440, the mean of 300 frames, Release, effects by rays, nothing else running (2026-12-26). The
+resolve was 0.33 to 0.36 on the 5060 Ti before the faults were mended, and is some 0.004 more.
 
-| Scene | 5060 Ti, MSAA | Temporal | 5070 Ti, MSAA | Temporal |
+| Scene | 5060 Ti, MSAA | Temporal | Its resolve | 5070 Ti, temporal |
 | --- | --- | --- | --- | --- |
-| `kit` | 1.33 | 1.51 | 0.71 | 0.81 |
-| `field` | 1.91 | 1.99 | 1.03 | 1.09 |
-| `interior` | 3.97 | 4.08 | 2.17 | 2.19 |
-| `orbit` | 3.17 | 3.36 | 1.69 | 1.79 |
-| `screens` | 1.48 | 1.75 | 0.77 | 0.92 |
+| `kit` | 1.33 | 1.51 | 0.337 | 0.82 |
+| `field` | 1.92 | 2.03 | 0.354 | |
+| `interior` | 3.99 | 4.09 | 0.361 | 2.20 |
+| `orbit` | 3.17 | 3.40 | 0.363 | 1.80 |
+| `screens` | 1.48 | 1.77 | 0.348 | 0.92 |
+
+The new passes cost only a frame that has what they draw, on the 5060 Ti: a fringe's movement 0.056 (`soft-hair`), an
+outline's 0.055 (`canopy`) and 0.072 (`post`), and sparks 0.064, of which the copy of the frame they are drawn over is
+0.058 (0.031 on the 5070 Ti).
 
 **Design:** [dense geometry and ray tracing](../../../dense-geometry-and-ray-tracing.md#j49-temporal-foundation-and-glossy-reflections).

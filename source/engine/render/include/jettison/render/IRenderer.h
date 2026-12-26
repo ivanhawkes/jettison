@@ -184,7 +184,7 @@ struct RendererOptions
 	std::optional<Vsync> vsync;
 
 	// Fixed for the renderer's life: every target and the pipelines that draw into them follow it.
-	Antialiasing antialiasing{Antialiasing::Msaa};
+	Antialiasing antialiasing{Antialiasing::Temporal};
 
 	// IRenderer::SetCinematicHair, as the renderer starts.
 	bool cinematicHair{false};

@@ -42,7 +42,7 @@ struct PathSettings
 
 	// Whether the anti-aliasing the paths are chosen beside is temporal
 	// (RendererOptions::antialiasing).
-	bool temporal{false};
+	bool temporal{true};
 
 	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), so a run draws a fallback the
 	// device would not choose; empty for the first the device has. Init fails for one it lacks.

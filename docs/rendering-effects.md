@@ -272,8 +272,7 @@ velocity. A snapshot carries it, and a game can light a plume from it; see [Phys
 
 ### Temporal anti-aliasing
 
-The other anti-aliasing a player can choose, `render.antialiasing: temporal` or `--antialiasing temporal`,
-taken up as a run starts; MSAA is the default. The scene is drawn with one sample a pixel, at another place
+The default; `render.antialiasing: msaa` or `--antialiasing msaa` has the other, taken up as a run starts. The scene is drawn with one sample a pixel, at another place
 in the pixel each frame, and each pixel is averaged with where its surface was in the last frame, so what
 MSAA cannot reach is smoothed too: a highlight, a reflection, a texture's detail, a strut thinner than a
 pixel. Off, none of its passes, targets or programs is made. Its arithmetic is

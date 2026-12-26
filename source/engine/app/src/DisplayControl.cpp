@@ -356,8 +356,7 @@ Render::PathSettings DisplayControl::Paths() const
 	paths.rayOcclusion = part(kRayOcclusionKey);
 	paths.rayReflections = part(kRayReflectionsKey);
 	paths.softShadows = AskedSwitch(kSoftShadowsKey).value_or(false);
-	paths.temporal =
-	    Asked(kAntialiasingKey) == NameOf(kAntialiasingNames, Render::Antialiasing::Temporal);
+	paths.temporal = Asked(kAntialiasingKey) != NameOf(kAntialiasingNames, Render::Antialiasing::Msaa);
 	paths.uiStencil = m_arguments.uiStencil;
 	return paths;
 }
@@ -374,7 +373,7 @@ void DisplayControl::Fill(Render::RendererOptions &options) const
 	options.cinematicHair = AskedSwitch(kCinematicHairKey).value_or(false);
 	if (const std::optional<std::string> antialiasing = Asked(kAntialiasingKey))
 		options.antialiasing =
-		    Named(kAntialiasingNames, *antialiasing).value_or(Render::Antialiasing::Msaa);
+		    Named(kAntialiasingNames, *antialiasing).value_or(Render::Antialiasing::Temporal);
 }
 
 
@@ -466,7 +465,7 @@ std::vector<DisplaySetting> DisplayControl::Settings(const Render::IRenderer &re
 		else if (rule.key == kAntialiasingKey)
 		{
 			setting.current = NameOf(kAntialiasingNames, state.antialiasing);
-			otherwise = NameOf(kAntialiasingNames, Render::Antialiasing::Msaa);
+			otherwise = NameOf(kAntialiasingNames, Render::Antialiasing::Temporal);
 			setting.restart = true;
 			for (const auto &[name, antialiasing] : kAntialiasingNames)
 				setting.choices.push_back(

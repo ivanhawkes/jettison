@@ -41,7 +41,7 @@ struct DisplayState
 	bool fullscreen{false};
 	bool canFullscreen{false};
 
-	Antialiasing antialiasing{Antialiasing::Msaa};
+	Antialiasing antialiasing{Antialiasing::Temporal};
 
 	// The largest heap of the device's own memory, and the budgets held within it, in bytes.
 	std::uint64_t deviceMemory{0};

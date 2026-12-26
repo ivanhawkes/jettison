@@ -90,8 +90,8 @@ TEST_CASE("Display settings: with none kept, a run is as it was before there wer
 		CHECK(setting.value == setting.current);
 		CHECK(setting.why.empty());
 	}
-	CHECK(run.options.antialiasing == Render::Antialiasing::Msaa);
-	CHECK(run.Of(kAntialiasingKey).value == "msaa");
+	CHECK(run.options.antialiasing == Render::Antialiasing::Temporal);
+	CHECK(run.Of(kAntialiasingKey).value == "temporal");
 	CHECK(run.Of(kVsyncKey).value == "mailbox");
 	CHECK(run.Of(kGeometryBudgetKey).value == "1024");
 	CHECK(run.Of(kTextureBudgetKey).value == "2048");
@@ -139,7 +139,7 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 
 	set(kMeshletsKey, "false");
 	set(kGeometryBudgetKey, "512");
-	set(kAntialiasingKey, "temporal");
+	set(kAntialiasingKey, "msaa");
 	for (const std::string_view key : {kMeshletsKey, kGeometryBudgetKey, kAntialiasingKey})
 	{
 		INFO(key);
@@ -153,7 +153,7 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	CHECK(next.options.fullscreen);
 	CHECK(next.display.FrameLimit() == 72.5);
 	CHECK_FALSE(next.options.paths.meshlets);
-	CHECK(next.options.antialiasing == Render::Antialiasing::Temporal);
+	CHECK(next.options.antialiasing == Render::Antialiasing::Msaa);
 	CHECK(next.options.cinematicHair);
 	CHECK(next.options.geometryBudget == std::uint64_t{512} << 20);
 	CHECK(next.options.textureBudget == std::uint64_t{4} << 30);
@@ -193,7 +193,7 @@ TEST_CASE("Display settings: what is drawn on a ray path goes and comes back wit
 TEST_CASE(
     "Display settings: soft shadows are off, and need temporal anti-aliasing and ray-traced shadows")
 {
-	Core::Config kept;
+	Core::Config kept = Settings({{kAntialiasingKey, "msaa"}});
 	Run run{kept};
 	CHECK(run.Of(kSoftShadowsKey).value == "false");
 	CHECK(run.WhyNot(kSoftShadowsKey, "true") == kWhyTemporal);
@@ -229,7 +229,6 @@ TEST_CASE(
 	arguments.softShadows = false;
 	CHECK_FALSE(Run{kept, arguments}.renderer.drawn.softShadows.enabled);
 	arguments.softShadows = true;
-	arguments.antialiasing = "temporal";
 	CHECK(Run{Core::Config{}, arguments}.renderer.drawn.softShadows.enabled);
 }
 
@@ -388,7 +387,7 @@ TEST_CASE("Display settings: a run whose frames are held to a reference reads no
 	     {kMeshletsKey, "false"},
 	     {"render.opacityMicromaps", "false"},
 	     {"render.megaGeometry", "false"},
-	     {kAntialiasingKey, "temporal"},
+	     {kAntialiasingKey, "msaa"},
 	     {kGeometryBudgetKey, "64"},
 	     {kTextureBudgetKey, "64"}});
 	std::vector<AppArguments> held(5);
@@ -403,7 +402,7 @@ TEST_CASE("Display settings: a run whose frames are held to a reference reads no
 		const Run run{settings, arguments};
 		CHECK_FALSE(run.options.vsync);
 		CHECK_FALSE(run.options.fullscreen);
-		CHECK(run.options.antialiasing == Render::Antialiasing::Msaa);
+		CHECK(run.options.antialiasing == Render::Antialiasing::Temporal);
 		CHECK(run.display.FrameLimit() == 0.0);
 		CHECK(run.options.paths.rayTracing);
 		CHECK(run.options.paths.meshlets);
