@@ -274,11 +274,13 @@ TEST_CASE("Temporal: a history's age and hold come back from a half float, and i
 {
 	const auto stored = [](float value) { return glm::unpackHalf1x16(glm::packHalf1x16(value)); };
 	for (const float age : {0.0f, 1.0f, 7.0f, Glsl::kMovingFrames, Glsl::kStillFrames})
-	{
-		CHECK(Glsl::HistoryAge(stored(Glsl::PackHistory(age, 1.0f))) == age);
-		CHECK(Glsl::HistoryHold(stored(Glsl::PackHistory(age, 0.0f))) == 0.0f);
-		CHECK(Glsl::HistoryHold(stored(Glsl::PackHistory(age, 1.0f))) > 0.8f);
-	}
+		for (const bool painted : {false, true})
+		{
+			CHECK(Glsl::HistoryAge(stored(Glsl::PackHistory(age, 1.0f, painted))) == age);
+			CHECK(Glsl::HistoryPainted(stored(Glsl::PackHistory(age, 1.0f, painted))) == painted);
+			CHECK(Glsl::HistoryHold(stored(Glsl::PackHistory(age, 0.0f, painted))) == 0.0f);
+			CHECK(Glsl::HistoryHold(stored(Glsl::PackHistory(age, 1.0f, painted))) > 0.8f);
+		}
 
 	const glm::vec3 centre{0.5f, 0.1f, -0.1f};
 	const glm::vec3 half{0.1f, 0.05f, 0.02f};
@@ -313,6 +315,16 @@ TEST_CASE(
 	CHECK(averaged(30000.0f, 0.9f) > 0.75f * 30000.0f);
 	CHECK(averaged(10.0f, 0.5f) < 1.0f);
 	CHECK(Glsl::CompressionExposure(1.0f, 0.5f) == doctest::Approx(0.5f).epsilon(0.001));
+}
+
+
+TEST_CASE(
+    "Temporal: three depths across a surface are level, however steep, and a strut before it is not")
+{
+	CHECK(Glsl::IsLevel(0.01f, 0.01f, 0.01f));
+	CHECK(Glsl::IsLevel(0.005f, 0.01f, 0.015f));
+	CHECK_FALSE(Glsl::IsLevel(0.01f, 0.012f, 0.01f));
+	CHECK_FALSE(Glsl::IsLevel(0.0f, 0.0f, 0.0f));
 }
 
 
@@ -458,6 +470,72 @@ TEST_CASE("Temporal: a thin thing no longer drawn is gone at once, and one the s
 		CHECK(Brightest(after, outside) <= 2);
 		CHECK(Brightest(after, between) > Brightest(before, between) * 3 / 4);
 	}
+}
+
+
+TEST_CASE("Temporal: a thin shadow that moves over a still wall leaves none where it was")
+{
+	RendererOptions options;
+	options.paths = {.rayShadows = true, .softShadows = false};
+	Stage stage{options};
+	if (!stage.pRenderer)
+		return;
+	if (!stage.pRenderer->Paths().rayShadows.enabled)
+	{
+		MESSAGE("Not run: " << stage.pRenderer->Paths().rayShadows.why);
+		return;
+	}
+	stage.pRenderer->SetFadeInSeconds(0.0f);
+	entt::registry &registry = stage.scene.Registry();
+	const auto place = [&](entt::entity entity, const glm::dvec3 &at, const glm::dvec3 &half)
+	{
+		auto &mesh = registry.get_or_emplace<Scene::MeshComponent>(entity);
+		mesh.shape = Scene::Shape::Box;
+		mesh.material.clear();
+		registry.get_or_emplace<Scene::WorldTransformComponent>(entity).matrix =
+		    glm::scale(glm::translate(glm::dmat4{1.0}, at), half);
+	};
+	place(stage.box, {0.0, 0.0, -0.1}, {15.0, 9.0, 0.1});
+	const entt::entity sun = registry.create();
+	registry.emplace<Scene::SunComponent>(sun);
+	registry.emplace<Scene::WorldTransformComponent>(sun).matrix =
+	    glm::translate(glm::dmat4{1.0}, glm::dvec3{-1.0, 0.0, 1.0} * 1.0e11);
+
+	// A rod, all but upright, left of what the camera sees, whose shadow, a pixel wide, is about as far
+	// to its right as it is before the wall. It stands, and is moved twelve pixels on.
+	const entt::entity rod = registry.create();
+	const double pixel = 1.0 / (540.0 / Stage::kCameraDistance);
+	const double height = 6.0;
+	const auto stand = [&](double x)
+	{
+		place(rod, {x, 0.0, height}, {pixel / 5.0, 3.0, pixel / 5.0});
+		auto &matrix = registry.get<Scene::WorldTransformComponent>(rod).matrix;
+		const glm::dvec4 at = matrix[3];
+		matrix[3] = {0.0, 0.0, 0.0, 1.0};
+		matrix = glm::rotate(glm::dmat4{1.0}, 0.1, {0.0, 0.0, 1.0}) * matrix;
+		matrix[3] = at;
+	};
+	stand(-5.0);
+	stage.Frames(Stage::kSettled);
+	stand(-5.0 + 12.0 * pixel);
+	const TextureData moving = stage.Shot();
+	const TextureData held = stage.Shot(0.0);
+	const int lit = Channel(held, held.width / 4, held.height / 2, 0);
+	const auto dark = [&](const TextureData &frame, std::uint32_t x, std::uint32_t y)
+	{ return Channel(frame, x, y, 0) < lit * 9 / 10; };
+	int shadowed = 0;
+	int left = 0;
+	for (std::uint32_t y = held.height / 4; y < held.height * 3 / 4; ++y)
+		for (std::uint32_t x = held.width / 2; x < held.width * 3 / 4; ++x)
+		{
+			bool near = false;
+			for (std::uint32_t at = x - 3; at <= x + 3; ++at)
+				near = near || dark(held, at, y);
+			shadowed += near ? 1 : 0;
+			left += !near && dark(moving, x, y) ? 1 : 0;
+		}
+	CHECK(shadowed > 1000);
+	CHECK(left == 0);
 }
 
 

@@ -222,13 +222,20 @@ bool IsThin(
 	       !(left && below && Alike(middle, f, range)) && !(right && below && Alike(middle, h, range));
 }
 
+// Whether a reversed depth is of one surface with two on opposite sides of it, which rise evenly across a plane.
+bool IsLevel(float a, float middle, float b)
+{
+	return abs(a + b - 2.0f * middle) < 2.0f * kUncoveredShare * middle;
+}
+
 // A pixel's age, the whole frames its history counts as, and how much longer it holds a thin feature (hold,
 // 1 where it was seen this frame, none a turn of the phases after), in one number a half float holds: the
-// hold in eighths, which are its fraction.
-float PackHistory(float age, float hold)
+// hold in eighths, which are its fraction, and half of one more where the feature is painted, a letter or a
+// shadow on a surface and no thing of its own.
+float PackHistory(float age, float hold, bool painted)
 {
 	float eighths = clamp(ceil(hold * float(kTemporalPhases)), 0.0f, float(kTemporalPhases) - 1.0f);
-	return floor(age) + eighths / float(kTemporalPhases);
+	return floor(age) + (eighths + (painted ? 0.5f : 0.0f)) / float(kTemporalPhases);
 }
 
 float HistoryAge(float packed)
@@ -238,7 +245,12 @@ float HistoryAge(float packed)
 
 float HistoryHold(float packed)
 {
-	return fract(packed);
+	return floor(fract(packed) * float(kTemporalPhases)) / float(kTemporalPhases);
+}
+
+bool HistoryPainted(float packed)
+{
+	return fract(packed * float(kTemporalPhases)) > 0.0f;
 }
 
 // The weights of the four texels in a row a Catmull-Rom cubic takes at a fraction past the second: sharper

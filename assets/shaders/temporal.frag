@@ -89,6 +89,7 @@ void main()
 	vec3 filtered = vec3(0.0);
 	float weights = 0.0;
 	float lumas[9];
+	float depths[9];
 	float nearest = -1.0;
 	ivec2 nearestPixel = pixel;
 	vec2 middle = vec2(pixel) + 0.5;
@@ -123,6 +124,7 @@ void main()
 		filtered += colour * weight;
 		weights += weight;
 		float depth = texelFetch(sceneDepth, at, 0).r;
+		depths[index] = depth;
 		vec2 moved = depth > 0.0 ? texelFetch(sceneMotion, at, 0).xy : skyMotion;
 		leastMotion = min(leastMotion, moved);
 		mostMotion = max(mostMotion, moved);
@@ -166,11 +168,12 @@ void main()
 
 	bool laid = MostlyLaid(drawn[4].a, drawn[4].rgb);
 	bool together = all(lessThan(mostMotion - leastMotion, vec2(kTogetherMotion)));
-	float hold = together && !laid && IsThin(
-	                 lumas[0], lumas[1], lumas[2], lumas[3], lumas[4], lumas[5], lumas[6], lumas[7],
-	                 lumas[8], most.x - least.x)
-	                 ? 1.0
-	                 : 0.0;
+	bool thin = together && !laid && IsThin(
+	                                      lumas[0], lumas[1], lumas[2], lumas[3], lumas[4], lumas[5], lumas[6],
+	                                      lumas[7], lumas[8], most.x - least.x);
+	float hold = thin ? 1.0 : 0.0;
+	bool painted = thin && IsLevel(depths[0], depths[4], depths[8]) && IsLevel(depths[1], depths[4], depths[7]) &&
+	               IsLevel(depths[2], depths[4], depths[6]) && IsLevel(depths[3], depths[4], depths[5]);
 	vec3 colour = filtered;
 	float age = 0.0;
 	if (frames > 0.0)
@@ -185,16 +188,25 @@ void main()
 		for (int index = 0; index < kMostGone && held > 0.0; ++index)
 			if (all(greaterThan(at, gone[index].xy)) && all(lessThan(at, gone[index].zw)))
 				held = 0.0;
+		if (!thin && held > 0.0)
+		{
+			hold = held;
+			painted = HistoryPainted(before.a);
+		}
 
-		// Held to the neighbours, but for a thin feature some frames miss.
-		vec3 low = max(mean - deviation * kHistoryDeviations, least);
-		vec3 high = min(mean + deviation * kHistoryDeviations, most);
-		vec3 clipped = ClipToBox(kept, 0.5 * (low + high), 0.5 * (high - low));
-		hold = max(hold, held);
-		kept = hold > 0.0 ? kept : clipped;
+		// Held to the neighbours, but for a thin thing, which some frames miss; and a painted one to all there is
+		// among them, for a texture is no finer than its pixels, and what none of the nine shows has gone.
+		if (hold == 0.0)
+		{
+			vec3 low = max(mean - deviation * kHistoryDeviations, least);
+			vec3 high = min(mean + deviation * kHistoryDeviations, most);
+			kept = ClipToBox(kept, 0.5 * (low + high), 0.5 * (high - low));
+		}
+		else if (painted)
+			kept = ClipToBox(kept, 0.5 * (least + most), 0.5 * (most - least));
 		colour = mix(kept, filtered, 1.0 / (age + 1.0));
 	}
 	outColor = vec4(
 	    min(Expanded(max(FromLumaChroma(colour), vec3(0.0)), exposure), vec3(kMostRadiance)),
-	    PackHistory(age + 1.0, hold));
+	    PackHistory(age + 1.0, hold, hold > 0.0 && painted));
 }
