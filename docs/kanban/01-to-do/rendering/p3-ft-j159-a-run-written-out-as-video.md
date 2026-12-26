@@ -39,7 +39,12 @@ screenshot a run or a console line.
   anti-aliasing and the reflections' clean-up do, is checked for a softness that the mean makes needless, and is
   turned off where it shows. The levels of detail go to their finest.
 - **The cost is said first**: ten minutes at 60 a second is 36,000 frames, or 576,000 drawn at 16 each, near five
-  hours if each takes 30 ms. So a preview is one drawn for each written, and a run can go on from where it stopped.
+  hours if each takes 30 ms. So a preview is one drawn for each written.
+- **Every graphics card in the machine** (the user's, 2026-12-27). The script cuts the video into short stretches, at
+  the shots' cuts where it can, and runs one engine a card (`--gpu`), each taking the next stretch as it finishes one,
+  so a faster card does more. The stretches are joined at the end. No frame is shared between cards. A stretch starts
+  a little early, unwritten, so that what is built up over frames has settled. The sound is mixed once, for the whole
+  run. A run that was stopped goes on with the stretches it lacks.
 - **4K, checked**: that 3840 x 2160 draws with every costly setting on the 16 GB cards, whatever the monitor.
 - **A larger screen in the world.** [A screen](../../../rendering.md#a-screen-in-the-world) and the film on it are
   2048 pixels wide at most, too soft where one fills a 4K frame. 3840 is wanted: some 44 MB with its levels, so it is
@@ -47,5 +52,5 @@ screenshot a run or a console line.
 
 **Done when** a spinning truss written at 16 a frame has an even blur and a soft shadow with no grain in it; ten
 minutes at 3840 x 2160 and 60 frames a second comes out with every frame there and its sound within a frame of the
-picture at the end; the same run twice gives the same frames to the byte; and a film of 3840 x 2160 plays on a screen
-in it.
+picture at the end; the same run twice on one card gives the same frames to the byte; two cards take less time than
+the faster one alone, with no join to be seen; and a film of 3840 x 2160 plays on a screen in it.
