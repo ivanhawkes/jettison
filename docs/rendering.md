@@ -198,7 +198,7 @@ longer shaded behind one another
 Three rules (2026-12-27), so that what is planned can be added without taking apart what is built:
 
 1. **Fog lies between the opaque surfaces and the transparent draws.** Light a pass adds to the opaque surfaces, as
-   [J49c](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49c-glossy-reflections-denoised.md)'s glossy reflections do, is added
+   [J49c](kanban/03-done/geometry-and-ray-tracing/p6-ft-j49c-glossy-reflections-denoised.md)'s glossy reflections do, is added
    before the [fog](kanban/00-epics/rendering/p4-ep-j134-fog-and-light-shafts.md), or it would shine through it. The transparent draws
    and particles come after, each asking for the fog in front of it.
 2. **Indirect light is asked for in one place.** A new program or pass takes it from `lighting.glsl`'s functions and never reads the
