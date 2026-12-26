@@ -28,6 +28,6 @@ each stage's exit criterion.
 ## Cards
 
 - [x] [Motion, history and temporal AA](../../03-done/geometry-and-ray-tracing/p6-ft-j49a-motion-history-and-temporal-aa.md)
-- [ ] [Soft sun shadows, denoised](../../01-to-do/geometry-and-ray-tracing/p6-ft-j49b-soft-sun-shadows-denoised.md)
+- [x] [Soft sun shadows, denoised](../../03-done/geometry-and-ray-tracing/p6-ft-j49b-soft-sun-shadows-denoised.md)
 - [ ] [Glossy reflections, denoised](../../01-to-do/geometry-and-ray-tracing/p6-ft-j49c-glossy-reflections-denoised.md)
 - [ ] [Temporal AA the default, MSAA gone](../../01-to-do/geometry-and-ray-tracing/p6-ft-j49d-temporal-aa-the-default-msaa-gone.md)

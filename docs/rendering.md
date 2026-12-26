@@ -141,7 +141,8 @@ The passes, by the names `Renderer::CreatePassList` gives them:
    emitter in view furthest first ([particles](rendering-effects.md#particles)).
 9. **`ambient-occlusion`**, **`ambient-occlusion-blur`** (graphics). How much ambient light reaches
    each pixel, from the prepass's depth and normals, [by rays](rendering-effects.md#ambient-occlusion-by-rays)
-   where the frame traces them.
+   where the frame traces them. Where [soft shadows](#soft-shadows) are on, **`shadow-rays`** to **`shadow-blur`**
+   (graphics) then leave the sun's.
 10. **`opaque`** (graphics). Into a multisampled RGBA16F HDR target (up to 4x MSAA): the surfaces
     front to back, then the sky, then the bodies' air and rings, then the transparent draws back to
     front. As it ends, the colour resolves into a single-sampled HDR target, and the depth and
@@ -322,7 +323,7 @@ frame; `shadows.glsl`, compiled as C++ the same way, selects and samples them.
 #### Sun shadows by rays
 
 One ray towards the sun from each lit fragment, opaque and ended at the first thing it hits, so the
-shadow is hard-edged (J44). A fragment, not a sample, traces one: MSAA smooths silhouettes, not a
+shadow is hard-edged (J44), unless the player asks for [soft ones](#soft-shadows). A fragment, not a sample, traces one: MSAA smooths silhouettes, not a
 shadow's edge. Each lit program has a variant of its own, built with `RAY_QUERY` and named after it with
 `_rays` (`kRayVariantSuffix`), whose `SunShadow` in `lighting.glsl` traces (`rays.glsl`'s
 `LightBlocked`) where the plain one samples the maps; it is used for a material whose program has one in
@@ -379,6 +380,38 @@ take their share of the [geometry budget](#the-geometry-budget) before the finer
 stay allocated for the frames that use them; and each material's pipelines are built twice, as it loads.
 The `*-sun-rays` reference views draw the benches so, each beside the same view by the cascades, and
 `eclipse` a moon's shadow.
+
+#### Soft shadows
+
+The sun is a disc, so a shadow by it is sharp where it starts and widens with the distance to what casts it. Where
+the player asks for it (`render.softShadows`, `--soft-shadows`; off by default) the opaque surfaces take the sun
+so (J49b), on [the path above](#sun-shadows-by-rays) and under
+[temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing), whose motion and jitter it stands on. Under MSAA
+it is off, and says why (`DevicePaths::softShadows`). Its arithmetic is `soft_shadows.glsl`, which the tests
+compile as C++. Five passes, between the ambient occlusion and the opaque pass:
+
+1. **`shadow-rays`**: one ray a pixel, to a place in the disc that is another each frame, in turns of 32, and another
+   in each pixel, so a tile's rays in a frame are over the whole disc. It keeps the light, and from how far off the
+   ray was stopped how wide the shadow's edge is there. It starts where a hard shadow's would
+   ([where the ray starts](#sun-shadows-by-rays)), which the depth prepass works out and leaves in its normals' alpha, floats in a
+   frame that may need it.
+2. **`shadow-change`**: for each tile of 8 by 8 pixels, whether its rays are further from the history than chance has
+   them (`ShadowEvidence`), and how wide the edges there are.
+3. **`shadow-history`**: each pixel's mean light, over up to 32 frames where it is still and 12 where it moves, less
+   where its tile has changed. Each texel holds its surface's depth, and is read for no other surface.
+4. **`shadow-blur-across`**, **`shadow-blur`**: as wide as the shadow's edge while the history is young, and nothing
+   once it is whole: the rays taken are then the edge's own shape.
+
+The lit programs read the mask that leaves in place of tracing (`readsSunMask`). What the mask is not of keeps its
+own hard ray: glass and blended surfaces, particles, and light that comes through a surface; hair and skin in the
+close map keep that. So does every surface in a frame with no history: the first, one after a cut, and one with the clock
+held. An edge is never wider than 32 pixels (`kMostShadowBlur`, either way of its middle).
+
+While a [level of detail](#collecting-and-culling) fades into another whose rays start elsewhere, a shadow that differs
+between the two fades with it, and a few single pixels may show for some six frames more.
+
+At 1440p its images take 59 MiB of the device's memory or so, a quarter of it the prepass's wider normals; none is
+made where the path is off. The `soft-shadows` reference view draws a bench of it, and `view sun-shadow` the mask.
 
 ### Local shadows by rays
 
@@ -2287,10 +2320,10 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   optional paths, each logged with why it is off: meshlets (`meshShader`, `taskShader`,
   `multiDrawIndirect`, `drawIndirectCount`), ray tracing (`accelerationStructure`, `rayQuery`,
   `bufferDeviceAddress`), shadows by rays, [the sun's](#sun-shadows-by-rays) and [the local lights'](#local-shadows-by-rays) (the ray
-  tracing path), [ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) (the same), [opacity micromaps](#opacity-micromaps)
+  tracing path), [ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) (the same), [soft shadows](#soft-shadows) (the sun's by rays, and temporal anti-aliasing), [opacity micromaps](#opacity-micromaps)
   (`VK_EXT_opacity_micromap` of 6 subdivisions, and the ray tracing path) and Mega Geometry (the cluster extension, and that path). The
-  player turns one off with `--no-meshlets`, `--no-ray-tracing`, `--no-ray-shadows`, `--no-ray-occlusion`, `--no-ray-reflections`, `--no-opacity-micromaps` or `--no-mega-geometry`, or with
-  `false` in the settings `render.meshlets`, `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections`,
+  player turns one off with `--no-meshlets`, `--no-ray-tracing`, `--no-ray-shadows`, `--no-ray-occlusion`, `--no-ray-reflections`, `--no-soft-shadows`, `--no-opacity-micromaps` or `--no-mega-geometry`, or with
+  `false` in the settings `render.meshlets`, `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections`, `render.softShadows`,
   `render.opacityMicromaps` or `render.megaGeometry` (`RendererOptions`). Shadows, ambient occlusion and reflections by rays are off on a CPU device unless
   `--ray-shadows`, `--ray-occlusion` or `--ray-reflections` turns them on: a setting's `true` does not, since it may have been kept on a graphics card. Each path off has its
   reason as a `PathOff` too, for a game to word ([display settings](app-shell.md#display-settings)): switched off,
@@ -2397,6 +2430,7 @@ scene; `view <name>` selects one at once. The order and the names are `Render::k
 | `DebugView::Rays` | `view rays` | What a ray through each pixel [hits](#ray-tracing): its material's base colour, brighter the squarer it is seen, all of it fetched through the hit; dark blue for nothing. The shaded scene where the ray-tracing path is off. |
 | `DebugView::ShadowRays` | `view shadow-rays` | How many rays each surface traces for the [local lights' shadows](#local-shadows-by-rays), on the light heat map's colours: dark blue for none, red for the most, and magenta for more, which there never is. |
 | `DebugView::Motion` | `view motion` | How far each pixel moved over the last frame under [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing), right as red and down as green: a half is still, and an eighth is a pixel. The shaded scene under MSAA. |
+| `DebugView::SunShadow` | `view sun-shadow` | The share of the sun that reaches each surface, as grey, whatever shadows it. |
 
 `Render::DebugDraw` collects lines (axes, boxes, spheres, circles) any system adds during the
 frame, in double precision. The renderer makes them camera-relative and draws them into the HDR

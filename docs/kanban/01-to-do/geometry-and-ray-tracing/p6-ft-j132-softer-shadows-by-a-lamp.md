@@ -31,7 +31,7 @@ pass. Its pictures and scenes are in `build/captures-cutouts` of the lane that b
 
 - **A light's size** (`Scene::LightComponent`, a scene file's `light`), none by default, which is today's hard edge.
 - **Its ray to a point of the lamp**, turned by the frame's number, in place of the one to its middle, and the noise taken out on
-  J49a's history as [J49b](p6-ft-j49b-soft-sun-shadows-denoised.md) does the sun's. Not several rays a light: up to four lights
+  J49a's history as [J49b](../../03-done/geometry-and-ray-tracing/p6-ft-j49b-soft-sun-shadows-denoised.md) does the sun's. Not several rays a light: up to four lights
   a fragment have one each, and through hair one is already dear.
 - **To settle first:** up to four lights a fragment share the lit pass, where a denoiser wants each light's shadow apart from its light.
   One mask for the nearest alone, the rest hard, is the least that would do for a portrait.

@@ -235,6 +235,7 @@ and ends the program with failure.
 | `--gpu <name>` | Draws with the GPU whose name contains it ("5060", "llvmpipe"); fails, listing the GPUs, if none |
 | `--no-meshlets`, `--no-ray-tracing`, `--no-opacity-micromaps`, `--no-mega-geometry` | Turns that optional render path off for the run, over the settings `render.meshlets`, `render.rayTracing`, `render.opacityMicromaps` and `render.megaGeometry` (false turns one off for every run) |
 | `--ray-shadows`, `--no-ray-shadows` | The [sun's shadows by rays](rendering.md#sun-shadows-by-rays) or by the cascades, and the [local lights'](rendering.md#local-shadows-by-rays) by rays or none, over the setting `render.rayShadows` and the renderer's choice for the device |
+| `--soft-shadows`, `--no-soft-shadows` | [Soft shadows](rendering.md#soft-shadows) by the sun or hard ones, over the setting `render.softShadows` |
 | `--ray-occlusion`, `--no-ray-occlusion` | [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) or by the screen's depth, where it is on, over the setting `render.rayOcclusion` and the renderer's choice for the device |
 | `--antialiasing <msaa or temporal>` | [Anti-aliasing](rendering-effects.md#temporal-anti-aliasing), over the setting `render.antialiasing` |
 | `--ray-reflections`, `--no-ray-reflections` | [Reflections by rays](rendering.md#reflections-by-rays) or of the environment alone, over the setting `render.rayReflections` and the renderer's choice for the device |
@@ -344,6 +345,7 @@ choices, why this run cannot have one, and whether a change takes a restart, and
 | `render.frameLimit` | 30 to 1000 frames a second, 0 for none | 0 | At once |
 | `render.antialiasing` | `msaa`, `temporal` ([temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing)) | `msaa` | From the next start |
 | `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections` | `true`, `false` | The renderer's choice for the device | At once for a path the run started with; from the next start for one it did not |
+| `render.softShadows` | `true`, `false` ([soft shadows](rendering.md#soft-shadows)), with ray-traced shadows and temporal anti-aliasing | `false` | At once where the run started with it; from the next start where not |
 | `render.cinematicHair` | `true`, `false` ([two qualities of hair](rendering.md#two-qualities-of-hair)) | `false` | At once |
 | `render.meshlets` | `true`, `false` | `true` where the device can | From the next start |
 | `render.geometryBudget` | MiB, 64 to the device's memory | 1024 | From the next start |

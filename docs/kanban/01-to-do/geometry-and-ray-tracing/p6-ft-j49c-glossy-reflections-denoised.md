@@ -21,7 +21,7 @@ Reflections by rays above J47's roughness cut-off, steadied on J49a's history.
 A ray a pixel drawn from the surface's lobe, turned by the frame's number, for roughness past what one sharp ray
 stands for; the history followed by where the reflection is, not where the surface is; and a filter wider
 the rougher the surface. FidelityFX v1.1.4's reflection denoiser is the first candidate, on the terms of
-[J49b](p6-ft-j49b-soft-sun-shadows-denoised.md). The cost at 1440p on both cards decides where the new cut-off is.
+[J49b](../../03-done/geometry-and-ray-tracing/p6-ft-j49b-soft-sun-shadows-denoised.md). The cost at 1440p on both cards decides where the new cut-off is.
 
 ## Exit criterion
 

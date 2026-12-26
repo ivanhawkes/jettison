@@ -1079,6 +1079,15 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   then `render.antialiasing` offers it beside MSAA, the default
   ([J49d](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49d-temporal-aa-the-default-msaa-gone.md)). It lets the visibility buffer and software raster
   (J50) in, since they give one sample a pixel. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)
+- **The sun's soft shadows are filtered in house, not by FidelityFX v1.1.4's denoiser** (2026-12-26, J49b), which was
+  the first candidate. Read in its source: it finds what has come into view by the last frame's kept depth and camera,
+  where the engine has a motion for every surface, those that deform included; it takes one bit a pixel for a ray, so
+  what comes through a cut-out or the fade at the range's end has no share; and it holds the history to half a deviation
+  about the mean of 17 pixels square. From a model of its arithmetic, not from its shaders run: an edge under
+  three pixels wide comes out up to three times as wide, and its images would take 77 MB at 1440p to our 60. Its shaders were compiled and never run on
+  our scenes; should ours be seen to shimmer or trail, that is the next thing to try. [Soft shadows](rendering.md#soft-shadows)
+- **Soft shadows need temporal anti-aliasing** (2026-12-26, J49b). They stand on its motion and its jitter, and one
+  ray a pixel is noise without a history. The setting says so where it is off. [Soft shadows](rendering.md#soft-shadows)
 - **Mega Geometry is checked on Lythir, not by the gate** (2026-11-25, the user's). Lavapipe lacks
   the extension, so `scripts/mega-geometry-check.sh` compares the frames with and without it on the
   RTX 5060 Ti before a push that touches it. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)
