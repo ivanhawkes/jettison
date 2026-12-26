@@ -63,9 +63,23 @@ pixels wide and moving; and a few tiles of the hab are up by a sixth.
 
 Ten scenes with a sun were drawn with it on both cards, offscreen, with nothing from the validation layer.
 
+## What it costs
+
+GPU milliseconds a frame at 2560 x 1440 under temporal anti-aliasing, the mean of 300 frames, Release, effects by rays, the
+lanes' work stopped (2026-12-26); and of the soft frame, the `shadow-change` pass alone, which is half of the whole:
+
+| Scene | 5060 Ti, hard | Soft | `shadow-change` | 5070 Ti, hard | Soft | `shadow-change` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `kit` | 1.47 | 2.02 | 0.39 | 0.81 | 1.13 | 0.21 |
+| `figures` | 1.73 | 2.46 | 0.52 | 0.96 | 1.35 | 0.28 |
+| `interior` | 3.98 | 5.44 | 1.18 | 2.21 | 3.02 | 0.71 |
+| `soft-shadows` | 2.63 | 4.17 | 1.17 | 1.38 | 2.27 | 0.71 |
+| `soft-hair` | 6.89 | 8.64 | 1.19 | 3.52 | 4.55 | 0.73 |
+
 ## What is left
 
-- **Its cost is not measured**, so it stays off by default.
+- **It stays off by default**: 0.6 to 1.7 ms on the 5060 Ti. The pass that looks for change reads each pixel's history
+  as the next pass does again, and is the one to make cheaper.
 - **After a level of detail fades out**, up to a dozen single pixels on the hab stay lit for some six frames,
   where the hard shadow changes at once.
 - **No test holds where the rays start** on a coarse level: a sphere's does not differ enough to show it. The hab
