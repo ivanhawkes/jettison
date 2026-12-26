@@ -286,6 +286,17 @@ TEST_CASE("A film's sound leads its clock, and its pictures keep within 40 ms of
 	constexpr std::size_t kFrameSamples = 1600;
 	constexpr int kFrames = 10 * 60 * 30;
 	std::vector<float> mixed(kFrameSamples * 2);
+
+	// Silence, its clock still, until its first sound is decoded on a thread of its own, which a busy
+	// machine may run late.
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+	while (film.Time() == 0.0 && std::chrono::steady_clock::now() < deadline)
+	{
+		REQUIRE(audio.Mix(mixed) == kFrameSamples);
+		film.Update(0.0);
+		std::this_thread::sleep_for(std::chrono::milliseconds{1});
+	}
+	REQUIRE(film.Time() > 0.0);
 	double loudest = 0.0;
 	double worst = 0.0;
 	std::optional<double> before;
