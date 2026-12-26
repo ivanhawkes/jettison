@@ -18,6 +18,15 @@
 float mirrorRoughness = 0.0;
 float mirrorCavity = 1.0;
 
+#ifdef GLOSSY_RAYS
+// The lobe a ray is one of, set before what it meets is lit: its middle, and its breadth, as GGX's alpha.
+vec3 lobeMiddle = vec3(0.0);
+float lobeBreadth = 0.0;
+
+// The least of a surface's normal the middle is seen along: the rays about it meet what it passes by.
+const float kLeastLobeFacing = 0.02;
+#endif
+
 // How far what a ray meets is, in metres, where it is infinitely far: within a half float, in which the
 // frame's alpha has where it is seen (view.glsl's MirroredBehind).
 const float kMirroredFar = 60000.0;
@@ -83,6 +92,16 @@ void AddHitLights(
 	// Put back for the ray a coat traces after this one.
 	RaySurface drawn = raySurface;
 	raySurface = leaves;
+
+#ifdef GLOSSY_RAYS
+	// A highlight sharper than the lobe is lit as the whole lobe sees it, as broad as that and from its middle: few of
+	// its rays would find it, and each would be a spark. The nearer to as broad, the more it is seen as the ray has it.
+	float sharp = surface.roughness * surface.roughness;
+	float found = min(sharp / max(lobeBreadth, 1e-6), 1.0);
+	surface.roughness = sqrt(max(sharp, lobeBreadth));
+	toViewer = normalize(mix(-lobeMiddle, toViewer, found));
+	toViewer = normalize(toViewer + normal * max(kLeastLobeFacing - dot(normal, toViewer), 0.0));
+#endif
 	vec3 local = vec3(0.0);
 	ShadowedLights shadowed = NoShadowedLights();
 	vec3 horizon = SurfaceHorizon(lobes, normal);

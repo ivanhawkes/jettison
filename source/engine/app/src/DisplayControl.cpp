@@ -445,8 +445,7 @@ std::vector<DisplaySetting> DisplayControl::Settings(const Render::IRenderer &re
 				{
 					const bool off = value == Render::GlossyReflections::Off;
 					setting.choices.push_back(
-					    {std::string{name},
-					     std::format("display.value.{}", name),
+					    {std::string{name}, std::format("display.value.{}", name),
 					     off ? std::string{} : std::string{WhyOff(on.off)},
 					     off ? std::string{} : on.why});
 				}

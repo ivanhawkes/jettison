@@ -89,6 +89,8 @@ void main()
 
 	// The part of the lobe the rays are not spread over, a ray takes in by its breadth, as a sharp one does.
 	float breadth = roughness * roughness * mix(1.0, kLobeRayBreadth, PixelLobeShare(marked));
+	lobeMiddle = reflect(-toViewer, normal);
+	lobeBreadth = lobe * lobe;
 	RayHit hit;
 	vec3 mirrored;
 	float reach = kMirroredFar;

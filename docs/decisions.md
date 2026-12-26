@@ -1118,6 +1118,33 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **They reach twice the roughness one sharp ray does, at either level** (2026-12-26, J49c; a best guess): 0.6 where a material says nothing. A
   lower reach costs a screen full of rough walls nothing less until they are past it, and the station's own are at 0.45: at one and a half times
   they show nothing of the room and at 1.3 they cost nothing. The target was met without. [Glossy reflections](rendering.md#glossy-reflections)
+- **A glossy history is worth what the tiles about say of it, and little once they say it is off** (2026-12-27, J49c). Asked of one
+  tile, a frame at a time, whether its rays were further from the history than chance has them, a thing that keeps moving was never
+  found, for each frame's change is within chance: 0.23 of the display's white was left behind the test's plate at `on` and 0.14 at
+  `high`. The tiles about are pooled, every ray of a tile is counted, and a history is worth the fewer frames the further past
+  chance it is (`GlossyWorth`, steeply and by tuned numbers): 0.07 and 0.04. Not kept: half of what the rays were off by held over to
+  the next frame, which left 0.06 at `on` and, with every other ray, 0.04 at `high`, and took chance for change at the foot of a
+  still wall, a patch of it stepping by 7 to 10 of the display's 255 steps some ten times in a hundred frames; and the rays' spread
+  remembered for as long as the history is (a lamp taken away stays, 0.05 to 0.08 of white after fifteen frames where 0.02 is the
+  bound). Every ray costs `high` 0.7 ms more than every other. What newer work would add, and what it would cost, is in
+  [the card](kanban/02-in-progress/geometry-and-ray-tracing/p6-ft-j49c-glossy-reflections-denoised.md#what-could-come-later). [Glossy reflections](rendering.md#glossy-reflections)
+- **A highlight a glossy ray meets is no sharper than the lobe the ray is of** (2026-12-27, J49c): it is lit as broad as the lobe and from
+  its middle, so that the few rays which would each have been a spark are many dim ones. It is the regularisation of a path (Pharr,
+  Jakob and Humphreys, 2023), by the lobe's own breadth and not a fixed one, and it moves light: nothing says none is lost. Measured
+  against the same passes given 64 rays a pixel each frame, a ray's light unbounded and the highlight as sharp as it is, five places at
+  the foot of the interior bench's wall have 0.99 to 1.02 of the light, where they had 0.98 to 1.00, and five on the reflections
+  bench 0.55 to 1.01, where they had 0.54 to 0.98. [Glossy reflections](rendering.md#glossy-reflections)
+- **A texel with no history reaches as far as anything, and one on an edge at `on` takes its neighbours'** (2026-12-27, J49c). A history
+  that found nothing behind it was given a reach of nothing, and one over that was blended, at no weight, into what is kept: not a number,
+  which the blur and the frames after spread, so that the blur was at its widest along every edge of a glossy surface and all over one
+  under a turning camera. The tests' bounds had been met with it; none was moved to meet them without. At `on` it began at the edges,
+  where a texel's ray is from one surface in one frame and from the other in the next and its own history is another's: mended alone,
+  such texels began afresh each frame and flickered by up to 20 of the display's 255 steps. They take the history of the texels about
+  that are of their own surface, as a moving one does: 3 steps. [Glossy reflections](rendering.md#glossy-reflections)
+- **A glossy program keeps its sharp ray wherever the ray program has one** (2026-12-27, J49c). It was built without for a material
+  rougher than the roughness a lobe begins to spread from, by a test the shader's own did not agree with: at that very roughness, 0.15
+  by default, neither traced and the mirror showed the cube alone, and an anisotropic lobe, which is never spread, lost its sharp ray
+  from there to 0.3. The ray is compiled in where it is never traced, for materials from 0.15 to 0.3. [Glossy reflections](rendering.md#glossy-reflections)
 - **Mega Geometry is checked on Lythir, not by the gate** (2026-11-25, the user's). Lavapipe lacks
   the extension, so `scripts/mega-geometry-check.sh` compares the frames with and without it on the
   RTX 5060 Ti before a push that touches it. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)

@@ -42,6 +42,13 @@ const float kBetweenTexels = 0.6;
 // Over what any surface's alpha is, so the frame keeps its own (BlendMode::Reflected takes the lesser).
 const float kNoMirror = 1000.0;
 
+// How far a history's light reaches, of the way to the farthest: its alpha is the mean of one over its rays', and
+// what is no such mean reaches no further than a ray is told to (ReachBehind divides by what is left of the way).
+float ReachOf(vec4 light)
+{
+	return min(1.0 / max(light.a, 1.0), kMostReachShare);
+}
+
 // How much the reversed depth changes over a pixel that way, on the side it changes less.
 float DepthStep(ivec2 pixel, ivec2 along, float depth)
 {
@@ -68,15 +75,26 @@ void main()
 		discard;
 	vec2 place = kBetween ? (vec2(pixel) + 0.5) / float(side) - 0.5 : vec2(here);
 	ivec2 nearest = kBetween ? pixel / side : here;
-	vec4 light = texelFetch(source, nearest, 0);
 	uint surface = texelFetch(surfaces, nearest, 0).x;
+
+	// Between texels the nearest may be of another pixel of its square, no glossy one: it holds nothing, and the pass
+	// across drew nothing into it. Then it is the first of the four about that holds something, and with none there is
+	// nothing to lay over the frame.
+	for (int index = 0; kBetween && surface == 0u && index < 4; ++index)
+	{
+		nearest = clamp(ivec2(floor(place)) + ivec2(index & 1, index >> 1), ivec2(0), last);
+		surface = texelFetch(surfaces, nearest, 0).x;
+	}
+	if (surface == 0u)
+		discard;
+	vec4 light = texelFetch(source, nearest, 0);
 	float depth = texelFetch(sceneDepth, pixel, 0).r;
 	float lobe = PixelLobe(marked);
 	vec2 tile = (vec2(pixel) + 0.5) / float(kGlossyTile) / vec2(textureSize(glossyTiles, 0));
 	vec4 about = textureLod(glossyTiles, tile, 0.0);
-	float noise = GlossyNoise(about.z, about.y, SurfaceAge(surface));
-	float radius =
-	    GlossyBlurRadius(LobePixels(lobe, 1.0 / max(light.a, 1.0), frame.environment.y), noise) / float(side);
+	float noise =
+	    about.w > 0.0 ? GlossyNoise(about.z / about.w, sqrt(about.y / about.w), SurfaceAge(surface)) : 1.0;
+	float radius = GlossyBlurRadius(LobePixels(lobe, ReachOf(light), frame.environment.y), noise) / float(side);
 	if (kBetween || radius * float(side) >= kLeastBlur)
 	{
 		vec3 normal = PixelNormal(marked);
@@ -144,5 +162,5 @@ void main()
 	bool shown = (marked.x & kGlossyShown) != 0u;
 	outLight = vec4(
 	    light.rgb * UnpackWeight(texelFetch(glossyWeights, pixel, 0).rgb),
-	    shown ? -ReachBehind(1.0 / max(light.a, 1.0), away) * FollowedShare(lobe) : kNoMirror);
+	    shown ? -ReachBehind(ReachOf(light), away) * FollowedShare(lobe) : kNoMirror);
 }

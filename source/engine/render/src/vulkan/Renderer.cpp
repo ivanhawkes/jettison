@@ -1039,13 +1039,12 @@ void Renderer::CreatePassList()
 		     {m_glossyTilesResource, Usage::SampledFragment},
 		     {m_glossyLightResource, Usage::ColorAttachment},
 		     {m_glossySurfacesResource, Usage::ColorAttachment}});
-		const std::vector<PassUse> blurUses{
-		    {m_glossyLightResource, Usage::SampledFragment},
-		    {m_glossySurfacesResource, Usage::SampledFragment},
-		    {m_depthResource, Usage::SampledFragment},
-		    {m_glossyPixelsResource, Usage::SampledFragment},
-		    {m_glossyWeightsResource, Usage::SampledFragment},
-		    {m_glossyTilesResource, Usage::SampledFragment}};
+		const std::vector<PassUse> blurUses{{m_glossyLightResource, Usage::SampledFragment},
+		                                    {m_glossySurfacesResource, Usage::SampledFragment},
+		                                    {m_depthResource, Usage::SampledFragment},
+		                                    {m_glossyPixelsResource, Usage::SampledFragment},
+		                                    {m_glossyWeightsResource, Usage::SampledFragment},
+		                                    {m_glossyTilesResource, Usage::SampledFragment}};
 		std::vector<PassUse> across = blurUses;
 		across.push_back({m_hdrResource, Usage::ColorAttachment});
 		m_glossyBlurAcrossPass =
@@ -2096,8 +2095,7 @@ void Renderer::CreatePipelines()
 	glossy.thirdColorFormat = kGlossyWeightFormat;
 	m_pMaterials->Init(
 	    m_textureSetLayout, m_meshLayout, m_rayMeshLayout, mesh, transparent, refractive, prepass,
-	    shadow, m_meshlets, glossy, m_glossyReflections ? kGlossyReach : 0.0f,
-	    Glsl::kMirroredWhole);
+	    shadow, m_meshlets, glossy, m_glossyReflections ? kGlossyReach : 0.0f);
 	m_pMaterials->SetTextureBudget(m_textureBudget);
 	m_pModels->Init(
 	    m_meshlets, m_meshletPoolSlots, m_geometryBudget,
@@ -3687,6 +3685,8 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	// Glossy reflections are laid over the opaque surfaces before what is drawn over those, which then
 	// has a pass of its own too. A view that shows something else of a surface than its light has none.
 	m_lastGlossy = m_frameGlossy;
+	m_lastGlossyExposure = m_glossyExposure;
+	m_glossyExposure = std::max(m_exposure, kLeastTemporalExposure);
 	m_frameGlossy = m_paths.glossyReflections.enabled && m_frameRayReflections && m_frameHistory &&
 	                (m_debugView == DebugView::Shaded || m_debugView == DebugView::Linear ||
 	                 m_debugView == DebugView::Motion) &&
@@ -6014,7 +6014,7 @@ void Renderer::RecordGlossy(
 	if (!m_frameGlossy)
 		return;
 	const glm::vec2 sample = kPixelCentre - m_jitter;
-	const float exposure = std::max(m_exposure, kLeastTemporalExposure);
+	const float exposure = m_glossyExposure;
 	const float history = m_lastGlossy ? 1.0f : 0.0f;
 	FullscreenPass pass;
 	pass.extent = m_targets.extent;
@@ -6041,7 +6041,7 @@ void Renderer::RecordGlossy(
 		pass.extent = m_targets.glossyTilesExtent;
 		pass.pipeline = m_glossyChangePipeline;
 		pass.set = kPostGlossyChange;
-		pass.first = {exposure, history, 0.0f, 0.0f};
+		pass.first = {exposure, history, exposure / m_lastGlossyExposure, 0.0f};
 	}
 	else if (passIndex == m_glossyHistoryPass)
 	{

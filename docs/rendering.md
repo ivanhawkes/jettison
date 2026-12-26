@@ -575,18 +575,31 @@ there, its reflectance and occlusion. Five passes follow, before anything reads 
 
 1. **`glossy-rays`**: the level's rays, each along the lobe's visible normals (`LobeNormal`), to a place in it that is another each
    frame and another in each pixel, by [the soft shadows'](#soft-shadows) sequence. What it meets is lit as [any reflection's
-   hit](#reflections-by-rays) is. It keeps the light without the weight, so that no texture is blurred, and how far off
-   the thing met is seen to be.
-2. **`glossy-change`**: for each tile of 8 by 8 pixels, whether its rays are further from the history than chance has them, by how
-   much they have differed over the last few frames.
+   hit](#reflections-by-rays) is, but that a highlight there sharper than the lobe is lit as the whole lobe sees it, as broad as
+   the lobe and from its middle: few of the lobe's rays would find it, and each would be a spark (a path made rougher where
+   it is hard to find: Pharr, Jakob and Humphreys, *Physically Based Rendering*, 4th ed., 2023, 13.4.1). It keeps the light
+   without the weight, so that no texture is blurred, and how far off the thing met is seen to be.
+2. **`glossy-change`**: for each tile of 8 by 8 pixels, how far its rays are from the history on the mean, how much one of them
+   differs from it by chance, which is kept from frame to frame, and how many there are: every ray of the frame, in the display's
+   whites, what is kept brought to the frame's exposure.
 3. **`glossy-history`**: each texel's mean, its neighbours' rays among its own where the lobe is wider than a pixel; over up
-   to 32 frames where it is still and 16 where it moves, less where its tile has changed. The last frame's is read from where the
-   reflection was, by how far behind the surface it stands, giving way to where the surface was as the roughness grows
-   (`FollowedShare`); and never for a surface of another depth, normal or roughness.
-4. **`glossy-blur-across`**, **`glossy-blur`**: no wider than half the lobe is on the screen, by the roughness and how far off
-   what is mirrored is, and narrower as the noise goes; never over an edge in the depth, the normal or the roughness. Where a texel is for more than a
+   to 32 frames where it is still and 16 where it moves, and over as few as the tiles about say it is worth (`GlossyWorth`):
+   all of them up to 2.75 times what chance makes of so many rays, then steeply fewer, seven at 2.8 times, one at 3 and none
+   from 3.1. The numbers are tuned by the tests, and the rays are counted as if each were alone, which neighbours' are not
+   quite: it is a measure and no level of confidence. A history is held to what a ray may be at the frame's exposure. The last frame's is read from
+   where the reflection was, by how far behind the surface it stands, giving way to where the surface was as the roughness grows
+   (`FollowedShare`); and never for a surface of another depth, normal or roughness. A texel of `on` that lies on an edge has
+   its ray from one surface in one frame and from the other in the next: it takes the history of the texels about it that are
+   of its own.
+4. **`glossy-blur-across`**, **`glossy-blur`**: as wide as half the lobe is on the screen, by the roughness and how far off
+   what is mirrored is, or as eight pixels where the history is all noise and the lobe narrower (`kNoisyGlossyBlur`), and
+   narrower as the noise goes (`GlossyNoise`: how much the tile's rays differ, against the light and the frames the history
+   has, which the blur is tuned by and is no estimate of the error left); never over an edge in the depth, the normal or the
+   roughness. Where a texel is for more than a
    pixel its few taps are moved a little further on in each pixel and frame, or they would weave the noise into a cloth, and the
-   second (built again with `BETWEEN`) finds each pixel's light among the texels about it of its own surface. The second lays the reflection over the frame by its weight, and leaves in the frame's alpha [how far behind the
+   second (built again with `BETWEEN`) finds each pixel's light among the texels about it of its own surface, and lays nothing
+   over a pixel none of whose four holds anything in that frame: a strip a pixel wide has its reflection at `on` in the frames
+   its own pixel's ray is traced. The second lays the reflection over the frame by its weight, and leaves in the frame's alpha [how far behind the
    surface it stands](rendering-effects.md#temporal-anti-aliasing).
 
 - **A bright small thing** would be sparks, so a ray counts for no more than sixteen times the display's white (`kMostGlossyLight`). What
@@ -597,13 +610,15 @@ there, its reflectance and occlusion. Five passes follow, before anything reads 
   first, one after a cut, and one with the clock held, or that shows a debug view of its own.
 - **What pays**: a material that is never rough enough, or always rougher than the reach (`Geometry::MayMirror`), is drawn as without the
   setting, and a frame that shows no other runs none of the passes and is the same to the byte.
-- **What moves** at once is all but gone from where it was within eight frames, to a thirtieth of its light. **What keeps moving
-  trails**: the change a tile sees from one frame to the next is within chance. Behind a white plate that slides past a mirror of
-  roughness 0.45 at a tenth of a metre a frame up to 0.25 of the display's white is left at `on` and 0.14 at `high`, where 0.65 is
-  the plate ([J49c](kanban/02-in-progress/geometry-and-ray-tracing/p6-ft-j49c-glossy-reflections-denoised.md)).
+- **What moves** at once is all but gone from where it was within eight frames, to a thirtieth of its light. **What keeps moving**
+  leaves little: behind a white plate that slides past a mirror of roughness 0.45 at a tenth of a metre a frame there is 0.07 of
+  the display's white more than once it has stood, on the mean down its edge, at `on` and 0.04 at `high`, and 0.15 and 0.07 at
+  the worst pixel, where 0.65 is the plate. The card asked for 0.08 and 0.05 and the first test put them to every pixel; the
+  tests now hold the mean down the edge to them and a pixel to twice that, so the worst pixel is over the figures first asked
+  ([J49c](kanban/02-in-progress/geometry-and-ray-tracing/p6-ft-j49c-glossy-reflections-denoised.md)).
 - **What is left of the noise**: a lamp's highlight in something polished, seen in something rough, is met by few rays and shows as faint
-  blotches that come and go, up to ten of the display's 255 steps, as at the foot of the bench's wall; and a dark wall lit by a
-  small lamp has streaks of about one. Both are fainter at `high`. Small faces are a little uneven at `on`.
+  blotches that come and go, by three to five of the display's 255 steps at either level, as at the foot of the benches' walls; and
+  a dark wall lit by a small lamp has streaks of about one. Small faces are a little uneven at `on`.
 - **The nearest a thing stands** to a rough mirror, its reflection's edge is a few pixels wide where it should be sharp.
 - **The sky's stars** are squares in a smooth wall with the setting or without: each is a texel of [the environment's](#the-environment) cube.
 

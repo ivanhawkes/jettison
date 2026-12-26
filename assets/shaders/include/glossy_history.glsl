@@ -52,7 +52,8 @@ vec2 DepthGradient(ivec2 pixel, float depth)
 // did.
 GlossyHistory LastGlossy(ivec2 pixel, float depth, uvec2 marked, float reach)
 {
-	GlossyHistory none = GlossyHistory(vec3(0.0), 0.0, 0.0, vec2(0.0));
+	// As far as anything is, for one over its reach is blended, whatever it weighs.
+	GlossyHistory none = GlossyHistory(vec3(0.0), 1.0, 0.0, vec2(0.0));
 	vec4 own = texelFetch(sceneMotion, pixel, 0);
 	if (own.w <= 0.0)
 		return none;
@@ -82,26 +83,31 @@ GlossyHistory LastGlossy(ivec2 pixel, float depth, uvec2 marked, float reach)
 		// What the surface's own plane has there.
 		float there = max(depth + dot(gradient, own.xy - motion), 0.1 * depth);
 		float lastDepth = ViewDepthOfReversed(there, frame.clusterDepth.x) * own.z;
-		GlossyHistory sum = none;
+		GlossyHistory sum = GlossyHistory(vec3(0.0), 0.0, 0.0, vec2(0.0));
 		float weights = 0.0;
-		bool still = motion == vec2(0.0);
-		ivec2 first = still ? texel : ivec2(floor(at - 0.5));
-		for (int index = 0; index < (still ? 1 : 4); ++index)
+
+		// A still surface's texel is its own history, read whole: between texels it would blur a little each frame. Where
+		// that is another surface's, whose pixel the texel's last ray was from, it is those about, as where it moved.
+		for (int about = motion == vec2(0.0) ? 0 : 1; about < 2 && weights == 0.0; ++about)
 		{
-			ivec2 tap = first + ivec2(index & 1, index >> 1);
-			vec2 share = max(1.0 - abs(vec2(tap) + 0.5 - at), 0.0);
-			float weight = still ? 1.0 : share.x * share.y;
-			if (weight <= 0.0 || any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(tap, texels)))
-				continue;
-			uint surface = texelFetch(lastSurfaces, tap, 0).x;
-			if (surface == 0u || !SameSurface(lastDepth, SurfaceDepth(surface), slope) ||
-			    AlikeLobes(lobe, normal, SurfaceLobe(surface), SurfaceNormal(surface)) < kLeastAlike)
-				continue;
-			vec4 light = texelFetch(lastLight, tap, 0);
-			sum.light += light.rgb * weight;
-			sum.reach += light.a * weight;
-			sum.age += SurfaceAge(surface) * weight;
-			weights += weight;
+			ivec2 first = about == 0 ? texel : ivec2(floor(at - 0.5));
+			for (int index = 0; index < (about == 0 ? 1 : 4); ++index)
+			{
+				ivec2 tap = first + ivec2(index & 1, index >> 1);
+				vec2 share = max(1.0 - abs(vec2(tap) + 0.5 - at), 0.0);
+				float weight = about == 0 ? 1.0 : share.x * share.y;
+				if (weight <= 0.0 || any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(tap, texels)))
+					continue;
+				uint surface = texelFetch(lastSurfaces, tap, 0).x;
+				if (surface == 0u || !SameSurface(lastDepth, SurfaceDepth(surface), slope) ||
+				    AlikeLobes(lobe, normal, SurfaceLobe(surface), SurfaceNormal(surface)) < kLeastAlike)
+					continue;
+				vec4 light = texelFetch(lastLight, tap, 0);
+				sum.light += light.rgb * weight;
+				sum.reach += light.a * weight;
+				sum.age += SurfaceAge(surface) * weight;
+				weights += weight;
+			}
 		}
 		if (weights > 0.0)
 		{

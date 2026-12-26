@@ -1257,6 +1257,11 @@ class Renderer : private GradeTables
 	// The same of the glossy reflections, which a frame that draws nothing with one has not either.
 	bool m_frameGlossy{false};
 	bool m_lastGlossy{false};
+
+	// The exposure its passes have in this frame and had in the last: what they keep of a tile's rays
+	// is in the display's whites.
+	float m_glossyExposure{1.0f};
+	float m_lastGlossyExposure{1.0f};
 	std::string m_sunShadowsBy;
 	std::string m_lightShadowsBy;
 	std::string m_occlusionBy;

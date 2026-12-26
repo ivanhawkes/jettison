@@ -198,9 +198,8 @@ TEST_CASE("Device paths: glossy reflections are asked for, on the traced reflect
 	CHECK(ChoosePaths(capabilities, {}).glossyReflections.off == PathOff::Switched);
 	const PathSettings glossy{.glossyReflections = GlossyReflections::High};
 	CHECK(ChoosePaths(capabilities, glossy).glossyReflections.enabled);
-	const DevicePaths without =
-	    ChoosePaths(
-	        capabilities, {.rayReflections = false, .glossyReflections = GlossyReflections::High});
+	const DevicePaths without = ChoosePaths(
+	    capabilities, {.rayReflections = false, .glossyReflections = GlossyReflections::High});
 	CHECK(without.glossyReflections.off == PathOff::RayReflections);
 
 	capabilities.cpu = true;

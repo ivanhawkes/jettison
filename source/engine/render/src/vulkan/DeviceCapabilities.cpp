@@ -327,8 +327,9 @@ DevicePaths ChoosePaths(const DeviceCapabilities &capabilities, const PathSettin
 	    settings.glossyReflections != GlossyReflections::Off,
 	    "--glossy-reflections or render.glossyReflections turns it on",
 	    Lacking({{"the ray-traced reflections' path", paths.rayReflections.enabled}}),
-	    paths.rayReflections.off == PathOff::Cpu ? PathOff::Cpu
-	                                             : OffWith(paths.rayReflections, PathOff::RayReflections));
+	    paths.rayReflections.off == PathOff::Cpu
+	        ? PathOff::Cpu
+	        : OffWith(paths.rayReflections, PathOff::RayReflections));
 	paths.glossyLevel = settings.glossyReflections;
 
 	// Attached to the ray tracing path's structures.

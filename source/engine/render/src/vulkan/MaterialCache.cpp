@@ -164,8 +164,7 @@ void MaterialCache::Init(
     VkDescriptorSetLayout textureLayout, VkPipelineLayout sceneLayout, VkPipelineLayout rayLayout,
     const RenderState &sceneState, const RenderState &transparentState,
     const RenderState &refractiveState, const RenderState &prepassState, const RenderState &shadowState,
-    bool meshlets, const RenderState &glossyState, float glossyReach,
-    float sharpReach)
+    bool meshlets, const RenderState &glossyState, float glossyReach)
 {
 	m_sceneLayout = sceneLayout;
 	m_rayLayout = rayLayout;
@@ -173,7 +172,6 @@ void MaterialCache::Init(
 	m_sceneState = sceneState;
 	m_glossyState = glossyState;
 	m_glossyReach = glossyReach;
-	m_sharpReach = sharpReach;
 	m_transparentState = transparentState;
 	m_refractiveState = refractiveState;
 	m_prepassState = prepassState;
@@ -579,13 +577,14 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	const bool glossy =
 	    program.glossyVariant && Geometry::MayMirror(definition, material, m_glossyReach);
 
-	// It traces only what one sharp ray is right for.
-	const bool sharp = Geometry::MayMirror(definition, material, m_sharpReach);
+	// Its sharp ray stays wherever the ray variant has one: a lobe at the very roughness it begins to
+	// spread from is still one ray's, and an anisotropic one is never spread.
 	if (glossy)
 	{
 		RenderState spread = m_glossyState;
 		spread.cullMode = state.cullMode;
-		binding.glossyPipeline = m_pipelines.Get({glossyName, spread, m_rayLayout, drawn, true, sharp});
+		binding.glossyPipeline =
+		    m_pipelines.Get({glossyName, spread, m_rayLayout, drawn, true, mirrors});
 	}
 	RenderState prepass = m_prepassState;
 	prepass.cullMode = state.cullMode;
@@ -633,7 +632,7 @@ MaterialCache::Binding MaterialCache::Pipelines(
 			spread.cullMode = state.cullMode;
 			spread.vertices = VertexLayout::Meshlets;
 			binding.glossyMeshletPipeline =
-			    m_pipelines.Get({glossyName, spread, m_rayLayout, drawn, true, sharp});
+			    m_pipelines.Get({glossyName, spread, m_rayLayout, drawn, true, mirrors});
 		}
 		if (binding.doubleSided)
 		{

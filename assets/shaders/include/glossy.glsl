@@ -36,10 +36,17 @@ const float kSteadiedLobe = 0.2f;
 // The pixels on a side of a tile that changes are looked for by.
 const int kGlossyTile = 8;
 
-// How many times what chance allows a tile's rays may be from its history before that is worth less, and from how
-// many it is worth nothing.
-const float kGlossyChanceDeviations = 2.0f;
-const float kGlossyChangedDeviations = 4.0f;
+// How many times what chance allows the rays about a pixel may be from its history before that is worth less; and how
+// many frames it is worth one such square past that. Both are tuned, by the trail a moving thing leaves against the
+// noise of a still frame, and it falls steeply: all its frames at 2.75 times, seven at 2.8, one at 3 and none from 3.1.
+const float kGlossyChanceDeviations = 2.75f;
+const float kGlossyOffFrames = 2.0f;
+
+// That is told by four reads between the tiles about, so far apart in tiles that every place has as many rays by them;
+// and how many tiles' rays that is taken to be: by the reads' weights between seven and ten within the frame, and fewer
+// at its edges, where a history is given up the sooner for it.
+const float kGlossyTilesApart = 1.5f;
+const float kGlossyTilesAbout = 8.0f;
 
 // The least a tile's rays are taken to differ by chance, as a share of their light; and how fast what they were seen to
 // is forgotten, as a share a frame.
@@ -329,14 +336,16 @@ float MostGlossyFrames(float lobe, vec2 motion)
 	return most * smoothstep(0.0f, kSteadiedLobe, lobe);
 }
 
-// The share of its age a history keeps, by how far a tile's rays are from it on the mean, how much one of them differs
-// by chance, and how many there are.
-float GlossyKept(float off, float spread, float rays)
+// The most frames a history is worth, by how far the rays about are from it on the mean, how much one of them differs
+// by chance, and how many there are: what is further off than chance has it is taken for an error of the history's, and
+// the history for worth the fewer frames the greater that is. The rays are counted as if each were alone, which those
+// of neighbours that share a sequence and a history's texels are not quite: the deviations are a tuned measure and no
+// level of confidence. No rays say nothing against it.
+float GlossyWorth(float off, float spread, float rays)
 {
-	float deviations = abs(off) * sqrt(rays) / max(spread, 1e-9f);
-	return clamp(
-	    (kGlossyChangedDeviations - deviations) / (kGlossyChangedDeviations - kGlossyChanceDeviations), 0.0f,
-	    1.0f);
+	float chance = max(spread * spread / max(rays, 1e-6f), 1e-18f);
+	float beyond = off * off / chance - kGlossyChanceDeviations * kGlossyChanceDeviations;
+	return beyond > 0.0f ? min(kGlossyOffFrames / beyond, kStillGlossyFrames) : kStillGlossyFrames;
 }
 
 // How wide a lobe is on the screen about its middle, in pixels, given how far what it mirrors is.
@@ -345,15 +354,16 @@ float LobePixels(float lobe, float reach, float pixelAngle)
 	return lobe * lobe * reach * kGlossyBlurBreadth / pixelAngle;
 }
 
-// How noisy a history of so many rays still is, a share: by how much one ray of its tile differs from another, against
-// the light it has.
+// How noisy a history of so many frames is taken to be, a share: by how much one ray of its tile differs from another,
+// against the light it has. It is what the blur is tuned by, and no estimate of the error left. A texel with no history
+// is of the frame's one.
 float GlossyNoise(float light, float spread, float rays)
 {
-	return clamp(spread / (max(light, 1e-6f) * sqrt(rays) * kNoisyGlossy), 0.0f, 1.0f);
+	return clamp(spread / (max(light, 1e-6f) * sqrt(max(rays, 1.0f)) * kNoisyGlossy), 0.0f, 1.0f);
 }
 
-// How wide the blur is, in pixels: as the lobe at most, or somewhat more where it is noisy, for what is met by few of
-// its rays is farther than the most of them reach; and less the less noise there is.
+// How wide the blur is, in pixels: as the lobe, or as kNoisyGlossyBlur where it is all noise and the lobe narrower, for
+// what is met by few of its rays is farther than the most of them reach; and less the less noise there is.
 float GlossyBlurRadius(float breadth, float noise)
 {
 	return max(breadth, noise * kNoisyGlossyBlur) * mix(kSettledGlossyBlur, 1.0f, noise);

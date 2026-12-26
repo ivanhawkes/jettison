@@ -2064,14 +2064,13 @@ void Application::ReportBenchmark() const
 	    stats.glossyReflections ? "by rays, glossy"
 	    : stats.rayReflections  ? "by rays"
 	                            : "of the environment",
-	    passes,
-	    m_benchmarkSeconds * 1000.0 / m_arguments.benchmarkFrames, stats.meshes, stats.frustumCulled,
-	    stats.horizonCulled, stats.detailCulled, stats.viewBatches, stats.viewTriangles,
-	    stats.viewMeshlets, stats.viewHiddenMeshlets, stats.shadowCasters[0], stats.shadowCasters[1],
-	    stats.shadowCasters[2], stats.shadowCasters[3], stats.shadowBatches[0], stats.shadowBatches[1],
-	    stats.shadowBatches[2], stats.shadowBatches[3], stats.shadowCasters[4], stats.shadowBatches[4],
-	    stats.shadowTriangles, stats.shadowMeshlets, stats.lights, stats.listedLights,
-	    stats.castingLights,
+	    passes, m_benchmarkSeconds * 1000.0 / m_arguments.benchmarkFrames, stats.meshes,
+	    stats.frustumCulled, stats.horizonCulled, stats.detailCulled, stats.viewBatches,
+	    stats.viewTriangles, stats.viewMeshlets, stats.viewHiddenMeshlets, stats.shadowCasters[0],
+	    stats.shadowCasters[1], stats.shadowCasters[2], stats.shadowCasters[3], stats.shadowBatches[0],
+	    stats.shadowBatches[1], stats.shadowBatches[2], stats.shadowBatches[3], stats.shadowCasters[4],
+	    stats.shadowBatches[4], stats.shadowTriangles, stats.shadowMeshlets, stats.lights,
+	    stats.listedLights, stats.castingLights,
 	    stats.softLights  ? "traced, soft"
 	    : stats.rayLights ? "traced"
 	                      : "none traced",

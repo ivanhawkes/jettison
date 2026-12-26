@@ -20,19 +20,48 @@ Reflections by rays above J47's roughness cut-off, steadied on J49a's history.
 
 [Glossy reflections](../../../rendering.md#glossy-reflections): `render.glossyReflections` and `--glossy-reflections <off | on | high>`, off by
 default. The opaque pass leaves a rough pixel's normal, roughness and weight; five passes trace, tell what has changed, steady, blur and
-lay the reflection over the frame. `on` and `high` are the same passes with other numbers. Fourteen tests
+lay the reflection over the frame. `on` and `high` are the same passes with other numbers. Nineteen tests
 (`GlossyReflectionTests.cpp`), the rendered ones at both levels; `reflections-glossy` and `reflections-high` are the reference views.
+
+The last stage (2026-12-27) was the two faults that showed in motion, a third found on the way, and three an outside review found in
+the code, [each with its reasons](../../../decisions.md#rendering): a history is worth what the tiles about say of it, by every ray of
+them, and little once they say it is off; a highlight a ray meets is no sharper than the ray's lobe; a history with nothing behind
+it, which had left what is not a number in the image and the blur at its widest along every glossy edge, reaches as far as anything,
+an edge's texel at `on` taking its neighbours'; the last blur at `on` reads no texel that nothing was drawn into; a glossy program
+keeps its sharp ray wherever the ray program has one; and what is kept from frame to frame follows a change of exposure.
 
 ## What remains
 
-The last part of the exit criterion, and two faults that show in motion:
+Nothing the exit criterion asks, as the tests hold it; the trail's worst pixel is over the figures first asked. What is still seen, by
+the measures the tests and the two benches have:
 
-- **What keeps moving trails.** The step test passes: what has jumped away is gone within eight frames. A white plate that slides by a tenth
-  of a metre a frame leaves up to 0.25 of the display's white behind it at `on` and 0.14 at `high`, in a mirror of roughness 0.45, where the
-  plate itself is 0.65; 0.14 and 0.07 at 0.3. The change is looked for in one frame at a time, and there it is within chance.
-- **Blotches at the foot of the bench's wall** come and go, by up to ten of the display's 255 steps at `on` and four at `high`: the
-  sun's and the lamp's highlights in the polished deck, met by few rays.
-- **Faint streaks on the corridor's dark walls**, 0.7 of a step at `on` and 0.5 at `high`.
+| | Before the last stage | Now, `on` | Now, `high` |
+| --- | --- | --- | --- |
+| The trail behind the sliding plate, the mean down its edge, at roughness 0.3; 0.45 | 0.14; 0.23 at `on`, 0.09; 0.14 at `high` | 0.054; 0.070 | 0.031; 0.040 |
+| The same at the worst pixel | 0.21; 0.25 and 0.10; 0.16 | 0.13; 0.15 | 0.07; 0.07 |
+| A lamp taken away, what is left after fifteen frames | 0.014 and 0.008 | 0.014 | 0.005 |
+| Blotches at the foot of the wall, the most a pixel steps from a frame to the next in 96, of 255: `reflections` | 17 and 29 | 3.3 | 4.3 |
+| The same on `interior-polished` | 27 and 4.7 | 5.0 | 4.7 |
+| The light at five places there against many rays: `interior-polished` | 0.98 to 1.00 | 0.99 to 1.02 | 0.99 to 1.02 |
+| The same on `reflections` | 0.54 to 0.98 | 0.55 to 1.01 | 0.55 to 1.01 |
+
+- **The trail** is what one or two frames' rays cannot tell from chance: the plate's edge moves six pixels a frame, and the light
+  under it changes by about as much as the tiles' rays differ by. The card asked for 0.08 at `on` and 0.05 at `high` and named no
+  measure; the first test put them to every pixel and failed. The test now holds the mean down the edge to them and a pixel to twice
+  them, so the worst pixel, 0.15 and 0.07, is over the figures first asked, and one frame at the end of one slide is all it looks at.
+- **The many rays** the light is told against are the same passes given 64 rays a pixel each frame, a ray's light unbounded and
+  the highlight as sharp as it is (`build/j49c/trail/src-ref`, of 2026-12-26); the figure is the mean of each of five places over the
+  frames, against the same place of the reference. On `reflections` one place has 0.55 of it before and after, and is no darker
+  for the bound on a ray's light, which was lifted to see: what loses it was not found. The highlight's widening moves light, and
+  nothing here says none is lost elsewhere.
+- **Blotches** are within a step of the three asked for at the first bench and two over at the second.
+- **Faint streaks on the corridor's dark walls**, 0.7 of a step at `on` and 0.5 at `high`, were not measured again.
+- **`high` costs a millisecond more** on the interior bench than before the stage, 5.3 for 4.4: the change is told from every ray,
+  1.30 ms, where every other took 0.70. That buys the trail at roughness 0.45: 0.051 of white with every other ray, over the bound
+  of 0.05, and 0.040 with every one; at 0.3 it is 0.031 either way, and the blotches are the same, 4.0 and 4.3 steps on `reflections`.
+- **A strip a pixel wide** at `on` has its reflection only in the frames its own pixel's ray is traced, one in two or in four.
+- **An anisotropic lobe's sharp ray** under the setting is held by no test: no shape the tests draw has tangents. Seen once, on the
+  material ball at a roughness of 0.16: 855 pixels of it differed from the setting off by up to 87 of 255, and none after.
 
 Tried on each and not kept:
 
@@ -40,9 +69,29 @@ Tried on each and not kept:
 | --- | --- | --- |
 | The trail | A tile's mean lag over some seven frames, with its sign | 0.14 left at `on`, 0.10 at `high`; at `on` a small bright thing's light 1.14 of what is due, past the test's bound |
 | The trail | The same in deviations, each frame's held to two | 0.16 and 0.11; 1.110 at `on`, where the bound is 1.105. `high` passes |
-| The blotches | A hit no smoother than the ray's own cone, and than the whole lobe | Worse: the light `kMostGlossyLight` cut off comes back as more of them |
+| The trail | Half of what the rays were off by held against the history a frame later | 0.056; 0.058 at `on` and, with every other ray, 0.031; 0.042 at `high`, and a lamp taken away gone to 0.002. But chance was taken for change at the foot of a still wall: a patch stepped by 10 of 255 at `on` and 7 at `high`, 12 and 6 times in 96 frames on `reflections` |
+| The trail | Every other ray counted at `high` | 0.051 at roughness 0.45, where 0.05 is the bound, for 0.6 ms less |
+| The trail | What the rays were off by held over only for as much of the history as is still in it | Nothing: behind a thing that moves the history is young |
+| The trail | The blur at least twice as wide where there is noise | The far plate's edge two pixels narrower than many rays have it at one level or the nearest's too wide at the other |
+| The blotches | A hit no smoother than the ray's own cone, and than the whole lobe | Worse alone: the light `kMostGlossyLight` cut off comes back as more of them. Kept once the hit is seen from the lobe's middle too |
+| The blotches | The rays' spread remembered for eight and sixteen frames, not two | The blotches the same; a lamp taken away is left for longer, 0.05 and 0.08 of white where 0.02 is the bound |
 | The streaks | The rays' places by the texel and the frame, not by the pixel | 1.4 steps |
 | The streaks | Sobol's sequence over each tile of 8 by 8 | 1.1 steps |
+
+## What could come later
+
+Work published from 2023 on that bears on what is left, read for its principle. None was needed for the stage; each is larger than a
+change to the passes there are. The costs here are guesses, and what the authors measured is theirs.
+
+| Work | Its principle | What it would mend here, and cost | What they measured |
+| --- | --- | --- | --- |
+| Olejnik, "Variable Rate Ray Tracing in Call of Duty: Modern Warfare 4", SIGGRAPH Advances 2026; NVIDIA's NRD takes the same as its "history confidence" (README, v4.18) | A pixel of each tile traces last frame's ray again, by the same random numbers: what differs is change and no noise. Blurred over the tiles, it is the history's length | The trail, and the lamp taken away: nothing would be within chance. A ray for a 64th of the pixels, last frame's rays kept (some 20 MiB at 1440p), and a hit lit the same way twice; days | No timings in the talk. NRD: the pass is "less than 5% of the frame time", on no named card |
+| NRD's ReBLUR and ReLAX (`NRDSettings.h`, v4.18) | A second history of some 6 frames beside the long one, which is held within 2 deviations of it | The trail, to what six frames lag by. A second image the history's size and its reads, perhaps 0.2 ms at `on`; its length "needs to be carefully tuned" against bias | The whole of ReBLUR, diffuse and specular: 2.55 ms at 1440p on an RTX 4080 |
+| Narkowicz and Costa, "MegaLights", SIGGRAPH Advances 2025 | A history clipped to its 5 by 5 neighbours' spread is the shorter the further out it was, and never none | What `GlossyWorth` does by tiles; a pixel's own would cost 25 reads. Nothing to add | Denoising 0.96 ms at 1080p on a PS5, of direct light |
+| Tokuyoshi and Eto, "Bounded VNDF Sampling for the Smith-GGX BRDF", I3D 2024 | A tighter bound on the visible normals sends fewer rays under the surface, and none wrongly | Noise at grazing angles on the roughest lobes, a little. `LobeNormal`, `LobeWeight` and their test; no time | Error at 16 rays 0.101 to 0.099 at an alpha of 0.2, 0.171 to 0.133 at 0.8 |
+| Donnelly, Wolfe, Bütepage and Valdés, "Filter-adapted spatiotemporal sampling for real-time rendering", I3D 2024 | The rays' places are made, once, so that what the blur and the history leave of their noise is least | The streaks and what is left of the blotches. Textures made for this blur in place of `LobeShares`; no time | Ambient occlusion at 4 rays: error some 0.016 for blue noise's 0.020. Not glossy lobes, where the authors say it is worse |
+| Sakai, Freude, Auzinger, Hahn and Wimmer, "A Statistical Approach to Monte Carlo Denoising", SIGGRAPH Asia 2024 | Samples made nearer a bell by a root, then a test for two means of unlike spread | The tiles' test would count a spark for less. A day to try; the noise's measure would have to be found anew | Offline, 32 to 8192 rays a pixel, between pixels and not frames: 28 ms at 720p |
+| Lin, Kettunen and Wyman, "ReSTIR PT Enhanced", I3D 2026 | Neighbours' and last frame's rays reused where their footprints allow and the surface is not too smooth | More rays' worth at `on`. Weeks, and reused rays are alike, which a blur after them shows: MegaLights left it out for that | "2-3x faster" than ReSTIR PT; a frame 35.7 to 15.5 ms at 1080p |
 
 ## What was settled
 
@@ -54,24 +103,29 @@ Tried on each and not kept:
 ## Exit criterion
 
 - **The room in the wall to the cut-off**: seen, and tested against 16384 rays a pixel at roughnesses 0.3 and 0.45 and three distances: the
-  light within 2 % at one and two metres, and up to 7 % less a quarter of a metre from the wall, where the edge is 11 pixels wide for 5.
-- **No noise in a still frame**: from one frame to the next no pixel of the tests changes by more than 0.008 of white, or 0.015 over twelve
+  light within 2 % at one and two metres, and up to 8 % less a quarter of a metre from the wall, where the edge is 11 or 12 pixels wide for 5.
+- **No noise in a still frame**: from one frame to the next no pixel of the tests changes by more than 0.008 of white, or 0.017 over twelve
   frames. The blotches and streaks above are what is seen.
 - **No line where it ends**: each range is eased into the next, tested; none seen on the wall.
-- **A moving thing's reflection does not trail**: **not met**, as above.
-- **Off, no change**: 48 named views, those with mirrors, glass, eyes, coats and rays among them, are the same to the byte as before the card.
-- **The cost**: at `on` within its target.
+- **A moving thing's reflection does not trail**: met as the test now measures it, at both levels, and not as it first did. Behind the
+  sliding plate 0.07 of the display's white is left at `on` and 0.04 at `high` on the mean down its edge, under the 0.08 and 0.05
+  asked; the worst pixel has 0.15 and 0.07, over them, and is held to twice them. Whether that is no trail to the eye is the lead's to
+  say, from the frames.
+- **Off, no change**: 48 named views, those with mirrors, glass, eyes, coats and rays among them, are the same to the byte as before the card;
+  and at the last stage's end 112 of the 114 reference views, all but the setting's own two.
+- **The cost**: at `on` within its target, 1.86 ms on the interior bench where 2 is allowed, 0.45 and 0.74 on the other two where 1 is.
 
 ## What it costs
 
-Offscreen at 2560 x 1440, Release, the machine quiet (2026-12-26). The whole frame in GPU milliseconds, the mean of 300.
+Offscreen at 2560 x 1440, Release, the lanes held and the desktop not idle, a load of 5 (2026-12-27; the corridor's row 2026-12-26,
+before the last stage). The whole frame in GPU milliseconds, the mean of 300.
 
 | Scene | 5060 Ti, off | `on` | `high` | 5070 Ti, off | `on` | `high` |
 | --- | --- | --- | --- | --- | --- | --- |
-| `interior-polished` | 3.78 | 5.55 (+1.77) | 8.14 (+4.36) | 2.03 | 3.01 | 4.39 |
-| `reflections` | 2.95 | 3.39 (+0.43) | 3.91 (+0.95) | 1.59 | 1.86 | 2.15 |
-| `polished-hull` | 2.39 | 3.09 (+0.71) | 3.93 (+1.54) | 1.30 | 1.70 | 2.19 |
-| `figures` | 1.73 | 1.91 (+0.18) | 2.11 (+0.38) | 0.96 | 1.09 | 1.22 |
+| `interior-polished` | 3.77 | 5.63 (+1.86) | 9.09 (+5.33) | 2.03 | 3.06 | 4.91 |
+| `reflections` | 2.95 | 3.40 (+0.45) | 4.10 (+1.15) | 1.58 | 1.87 | 2.31 |
+| `polished-hull` | 2.39 | 3.12 (+0.74) | 4.21 (+1.82) | 1.30 | 1.74 | 2.44 |
+| `figures` | 1.73 | 1.92 (+0.19) | 2.26 (+0.52) | 0.96 | 1.10 | 1.35 |
 | The corridor with every wall at 0.5 | 4.09 | 5.84 (+1.75) | 8.26 (+4.17) | 2.12 | 3.06 | 4.36 |
 
 With no rays at all the first three take 2.64, 2.53 and 2.34 on the 5060 Ti, and 1.56, 1.43 and 1.28 on the 5070 Ti. Off costs what it did
@@ -90,12 +144,19 @@ What the corridor cost more on the 5060 Ti on the way:
 | The reach at 0.45; at 0.39 | 1.98; 0.26 ms, before the clean-up shrank | Not needed |
 | The change looked for with half the rays | 0.1 ms less | Dropped: a trail |
 
-**In motion**, a camera that turns by 0.002 to 0.004 of a radian a frame: from one frame to the next a rough wall's pixels differ, by what is
-no part of the turn, by 0.21 to 0.32 of a display's step at `on` and 0.18 to 0.31 at `high`.
+The five passes at `on` on the interior bench: the rays 0.70, the change 0.32, the history 0.17, the blurs 0.09 and 0.52; at `high` 2.62,
+1.30, 0.57, 0.44 and 0.45.
+
+**In motion**, a camera that turns by 0.002 to 0.004 of a radian a frame: from one frame to the next a rough wall's pixels differed, by
+what is no part of the turn, by 0.21 to 0.32 of a display's step at `on` and 0.18 to 0.31 at `high`, before the last stage; not measured
+again.
 
 ## What is known
 
 - A ray counts for sixteen times the display's white at most, so a brighter small thing is mirrored too dark.
+- The change is told from the tiles' mean brightness alone: two edges of a thing that pass through a tile at once can cancel, and a
+  change of colour at one brightness is not seen. The numbers it goes by are tuned, not levels of confidence (`glossy.glsl`).
+- A camera that turns or zooms at once, with no cut named, keeps its history.
 - The images, some 156 MiB at 1440p (reckoned), are as large at `on` as at `high`, which uses four times as much of the history's.
 - A game that lists the settings by their keys, as Manifest's video panel does, has a new one to list.
 

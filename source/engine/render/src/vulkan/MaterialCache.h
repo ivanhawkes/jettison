@@ -252,7 +252,7 @@ class MaterialCache
 	// table in the layout given. The programs' ray variants are built against rayLayout, the scene's
 	// with the rays' set after its own; null where the sun's shadows are never traced. The opaque ones'
 	// glossy variants are built with the glossy state, for what is rough so many times past its limit
-	// (Geometry::MayMirror), 0 for none, and trace themselves for what is smoother than so many.
+	// (Geometry::MayMirror), 0 for none.
 	// Registers the texture and material loaders, so a renderer is made once per resource manager.
 	// Reads the default program, which a missing asset tree fails here.
 	void Init(
@@ -260,7 +260,7 @@ class MaterialCache
 	    const RenderState &sceneState, const RenderState &transparentState,
 	    const RenderState &refractiveState, const RenderState &prepassState,
 	    const RenderState &shadowState, bool meshlets, const RenderState &glossyState = {},
-	    float glossyReach = 0.0f, float sharpReach = 0.0f);
+	    float glossyReach = 0.0f);
 
 	// Registers the texture and material loaders, as Init does, without its device objects or its
 	// programs: for a test of what loads through them, where a material's program does not build and
@@ -609,7 +609,6 @@ class MaterialCache
 	RenderState m_sceneState;
 	RenderState m_glossyState;
 	float m_glossyReach{0.0f};
-	float m_sharpReach{0.0f};
 	RenderState m_transparentState;
 	RenderState m_refractiveState;
 	RenderState m_prepassState;

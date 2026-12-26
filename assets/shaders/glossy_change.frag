@@ -7,44 +7,41 @@
 #include "glossy.glsl"
 #include "glossy_history.glsl"
 
-// Glossy reflections' first pass (docs/rendering.md, "Glossy reflections"): for each tile of the frame's rays, how much
-// of the history there is still what they show (x, a share), and how much one ray differs from it by chance (y), which
-// is kept from frame to frame: a tile whose few rays all miss a small lamp has not lost it; and the light it has on the
-// mean (z), which the noise is told against.
+// Glossy reflections' second pass (docs/rendering.md, "Glossy reflections"): for each tile of the frame's rays, summed
+// over them, so that several tiles' add up: how far they are from the history (x); how much one differs from it by
+// chance, squared (y), which is kept from frame to frame; the light the history has (z), which the noise is told
+// against; and how many rays there are (w). The light is in the display's whites, of which a ray has so many at most
+// (kMostGlossyLight): a half float holds a tile's sum of their squares whatever the exposure.
 
 // What the last frame left here.
 layout(set = 1, binding = 5) uniform sampler2D lastTiles;
 
-// post.parameters, x: the exposure, y: 1 where the last frame left a history.
+// post.parameters, x: the exposure, y: 1 where the last frame left a history, z: the exposure over the last frame's.
 #include "post_pass.glsl"
 
 layout(location = 0) out vec4 outTile;
 
 void main()
 {
-	outTile = vec4(1.0, 0.0, 0.0, 0.0);
+	outTile = vec4(0.0);
 	if (post.parameters.y == 0.0)
 		return;
 	ivec2 tile = ivec2(gl_FragCoord.xy);
 	ivec2 size = ivec2(frame.clusterTile.zw);
 
-	// Those traced in this frame, of every other pixel at most.
-	const int kRays = kGlossyTile * kGlossyTile / 2;
-	int turn = int(frame.glossy.x);
+	// Those traced in this frame, every one: by half of them a thing that moves is told from chance a frame later.
+	const int kRays = kGlossyTile * kGlossyTile;
 	int side = int(frame.glossy.z);
-	ivec2 within = TurnOfRay(turn, side);
+	ivec2 within = TurnOfRay(int(frame.glossy.x), side);
 	int across = kGlossyTile / side;
-	int skipped = side == 1 ? 2 : 1;
 	uvec2 marks[kRays];
 	ivec2 pixels[kRays];
 	uint lights[kRays];
 	int count = 0;
 	float reach = 0.0;
-	for (int index = 0; index < across * across; index += skipped)
+	for (int index = 0; index < across * across; ++index)
 	{
-		int y = index / across;
-		int x = index % across + (skipped == 2 ? (y + turn) & 1 : 0);
-		ivec2 texel = tile * across + ivec2(x, y);
+		ivec2 texel = tile * across + ivec2(index % across, index / across);
 		ivec2 pixel = texel * side + within;
 		if (any(greaterThanEqual(pixel, size)))
 			continue;
@@ -72,8 +69,9 @@ void main()
 		    pixels[index], texelFetch(sceneDepth, pixels[index], 0).r, marks[index], reach);
 		if (last.age <= 0.0)
 			continue;
-		float history = GlossyLuma(last.light);
-		float difference = GlossyLuma(RayLight(lights[index], post.parameters.x)) - history;
+		float history = GlossyLuma(BoundRay(last.light, post.parameters.x)) * post.parameters.x;
+		float difference =
+		    GlossyLuma(RayLight(lights[index], post.parameters.x)) * post.parameters.x - history;
 
 		// A young history is itself of few rays.
 		off += difference;
@@ -84,18 +82,22 @@ void main()
 	}
 	if (held == 0.0)
 		return;
-	float mean = off / held;
-	float seen = sqrt(squares / held);
+	float seen = squares / held;
 
-	// About their own mean: a change all the rays show is no chance, however few they are.
-	float chance = sqrt(max(squares / held - mean * mean, 0.0));
-	ivec2 lastTile = clamp(
-	    tile - ivec2(round(motion / held / float(kGlossyTile))), ivec2(0), textureSize(lastTiles, 0) - 1);
-	float before = texelFetch(lastTiles, lastTile, 0).y;
-	outTile.x = GlossyKept(
-	    mean, max(max(chance, before), kLeastGlossySpread * brightness / held), held);
-	outTile.z = brightness / held;
-	outTile.y = before > 0.0 && outTile.x > 0.0
-	                ? sqrt(mix(before * before, seen * seen, kGlossySpreadKept))
-	                : seen;
+	// What the tiles about have seen too: a small lamp is missed by all of one tile's rays for some frames at a time, and
+	// is not gone.
+	ivec2 lastTile = tile - ivec2(round(motion / held / float(kGlossyTile)));
+	float before = 0.0;
+	float shares = 0.0;
+	for (int index = 0; index < 9; ++index)
+	{
+		ivec2 aside = ivec2(index % 3, index / 3) - 1;
+		ivec2 there = clamp(lastTile + aside, ivec2(0), textureSize(lastTiles, 0) - 1);
+		vec4 last = texelFetch(lastTiles, there, 0) * float((2 - abs(aside.x)) * (2 - abs(aside.y)));
+		before += last.y;
+		shares += last.w;
+	}
+	// What the last frame kept is in its own whites.
+	before = shares > 0.0 ? before / shares * post.parameters.z * post.parameters.z : seen;
+	outTile = vec4(off, held * mix(before, seen, kGlossySpreadKept), brightness, held);
 }
