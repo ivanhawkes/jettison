@@ -246,6 +246,7 @@ How: [rendering](rendering.md), and
 | More than one view | Open | Security screens, previews and split screen ([J146](kanban/01-to-do/rendering/p4-ft-j146-more-than-one-view.md)) |
 | A screen in the world | In | A UI document drawn on a model's surface, for a cabin's instruments and a station's boards ([rendering](rendering.md#a-screen-in-the-world)) |
 | Video playback | In | AV1 and Opus from WebM on a screen in the world, decoded on the CPU ([video](video.md)); on the GPU is open ([J124](kanban/01-to-do/rendering/p5-ft-j124-video-decoded-on-the-gpu.md)) |
+| Video written out | Open | A run recorded at any size, picture and sound in step, encoded by a tool outside the engine ([J159](kanban/01-to-do/rendering/p3-ft-j159-a-run-written-out-as-video.md)) |
 | VR | Out | No consumer asks for it |
 
 ### Effects
@@ -299,6 +300,7 @@ How: [animation and cinematics](animation.md).
 | Transform animation | In | Keyframed position, rotation and scale tracks on any scene entity |
 | Poses, forward kinematics | In | The hierarchy evaluation the sampler already does; not a public system |
 | Cinematics | In | Shots on camera rails, cut or blended, with a fade, letterbox and events, as data a mod replaces ([J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)) |
+| Camera moves | Open | Pans, tilts, dolly zooms, handheld, framing and a camera animated in Blender, beside the rails there are ([J158](kanban/01-to-do/audio-and-animation/p3-ft-j158-every-camera-move-a-film-uses.md)) |
 | ozz-animation | Out | The engine's own sampler, extended to blends and layers, serves its characters; its two-bone IK is its own too ([J60](kanban/03-done/characters/p6-ft-j60-two-bone-ik-and-look-at.md)) |
 | Tag-based animation control | In | Tags on an entity choose clips, layers, shape and wrinkle weights through a control file ([J52d](kanban/03-done/characters/p2-ft-j52d-tag-based-control.md)) |
 | Animation authoring tools | Out | Shapes, rigs, clips and wrinkle weights are made in Blender, lip sync in Unreal first; the engine replays them (decided 2026-12-01 and 2026-12-24) |
