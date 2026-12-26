@@ -14,13 +14,14 @@
 // a coarser level than it is drawn at, or not traced at all, is passed over.
 
 #include "frame.glsl"
+#include "prepass_targets.glsl"
 #include "rays.glsl"
 #include "view.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-layout(set = 0, binding = 23) uniform sampler2DMS sceneDepth;
-layout(set = 2, binding = 3) uniform sampler2DMS sceneObjects;
+layout(set = 0, binding = 23) uniform PrepassTarget sceneDepth;
+layout(set = 2, binding = 3) uniform PrepassTarget sceneObjects;
 
 // Render::GpuRayCheck.
 layout(std430, set = 2, binding = 4) buffer RayCheckResult
@@ -40,7 +41,7 @@ layout(std430, set = 2, binding = 4) buffer RayCheckResult
 } result;
 
 // Render::RayCheckPush: the first pixel checked, how far apart they are, and the first sample's place
-// in a pixel.
+// in a pixel, on the unjittered screen.
 layout(push_constant) uniform RayCheck
 {
 	uvec2 first;

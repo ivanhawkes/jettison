@@ -205,7 +205,8 @@ RayScene::RayScene(
 	view.depthWrite = false;
 	view.colorFormat = kHdrFormat;
 	m_viewPipeline = pipelines.Get({"rays_view", view, m_viewLayout});
-	m_checkPipeline = pipelines.GetCompute("ray_check", m_checkLayout);
+	const bool single = m_pDeviceContext->Targets().samples == VK_SAMPLE_COUNT_1_BIT;
+	m_checkPipeline = pipelines.GetCompute(single ? "ray_check_single" : "ray_check", m_checkLayout);
 }
 
 
@@ -732,7 +733,8 @@ void RayScene::RecordStructures(VkCommandBuffer commandBuffer) const
 
 
 void RayScene::RecordCheck(
-    std::uint32_t slotIndex, VkCommandBuffer commandBuffer, VkDescriptorSet frameSet, VkExtent2D extent)
+    std::uint32_t slotIndex, VkCommandBuffer commandBuffer, VkDescriptorSet frameSet, VkExtent2D extent,
+    const glm::vec2 &sampleAt)
 {
 	Slot &slot = m_slots.at(slotIndex);
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_checkPipeline);
@@ -741,11 +743,7 @@ void RayScene::RecordCheck(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_checkLayout, 0,
 	    static_cast<std::uint32_t>(sets.size()), sets.data(), 0, nullptr);
 	const auto place = static_cast<std::uint32_t>(m_frame % (kCheckStride * kCheckStride));
-	const RayCheckPush push{
-	    {place % kCheckStride, place / kCheckStride},
-	    kCheckStride,
-	    0,
-	    FirstSample(m_pDeviceContext->Targets().samples)};
+	const RayCheckPush push{{place % kCheckStride, place / kCheckStride}, kCheckStride, 0, sampleAt};
 	vkCmdPushConstants(
 	    commandBuffer, m_checkLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
 	constexpr std::uint32_t kGroupPixels = kCheckStride * kCheckGroupSize;

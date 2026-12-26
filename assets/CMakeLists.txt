@@ -114,6 +114,8 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/ssao.frag OUTPUT shaders/ssao_rays_single.frag DEFINES RAY_QUERY SINGLE_SAMPLE)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/depth_pyramid.comp OUTPUT shaders/depth_pyramid_single.comp DEFINES SINGLE_SAMPLE)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/ray_check.comp OUTPUT shaders/ray_check_single.comp DEFINES SINGLE_SAMPLE)
 # The meshlets' mesh stage, under each meshlet program's name with its vertex stage's variant
 # (meshlet.mesh); the task stage, meshlet.task, is every meshlet program's.
 jettison_compile_shader_variant(jettison_assets

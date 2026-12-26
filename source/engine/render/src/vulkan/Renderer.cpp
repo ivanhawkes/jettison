@@ -316,12 +316,6 @@ void Renderer::Init()
 	    m_temporal ? "temporal, of one sample a pixel"
 	               : std::format("MSAA, of {} samples", int{m_pDeviceContext->Targets().samples}));
 
-	// Its rays are held to the prepass's samples, and temporal anti-aliasing has not those, but one
-	// drawn off the pixel's middle.
-	if (m_temporal && std::exchange(m_checkRays, false))
-		Core::Log(
-		    Core::Severity::Info, kRender, "The ray check is not run under temporal anti-aliasing");
-
 	CreateLayouts();
 	CreatePassList();
 	std::vector<std::string> passNames;
@@ -4347,7 +4341,9 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 		else if (planned.pass == m_rayCheckPass)
 		{
 			if (m_frameRays && m_checkRays)
-				m_pRays->RecordCheck(m_currentFrame, commandBuffer, frame.frameSet, m_targets.extent);
+				m_pRays->RecordCheck(
+				    m_currentFrame, commandBuffer, frame.frameSet, m_targets.extent,
+				    FirstSample(m_pDeviceContext->Targets().samples) - m_jitter);
 		}
 		else if (planned.pass == m_raysViewPass)
 		{

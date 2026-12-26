@@ -220,8 +220,10 @@ class RayScene
 
 	void RecordStructures(VkCommandBuffer commandBuffer) const;
 
+	// sampleAt: where in a pixel, on the unjittered screen, the prepass has its first sample.
 	void RecordCheck(
-	    std::uint32_t slot, VkCommandBuffer commandBuffer, VkDescriptorSet frameSet, VkExtent2D extent);
+	    std::uint32_t slot, VkCommandBuffer commandBuffer, VkDescriptorSet frameSet, VkExtent2D extent,
+	    const glm::vec2 &sampleAt);
 
 	void RecordView(
 	    std::uint32_t slot, VkCommandBuffer commandBuffer, VkDescriptorSet frameSet, VkImageView target,
