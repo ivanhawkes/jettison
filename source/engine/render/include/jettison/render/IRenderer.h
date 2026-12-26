@@ -77,12 +77,13 @@ enum class DebugView : std::uint32_t
 	Linear = 6,
 	Rays = 7,
 	ShadowRays = 8,
-	Motion = 9
+	Motion = 9,
+	SunShadow = 10
 };
 
 // The views in the order the shell's debug key steps through them, with the name the console's
 // "view" command takes: the one list both read.
-inline constexpr std::array<std::pair<std::string_view, DebugView>, 10> kDebugViews{
+inline constexpr std::array<std::pair<std::string_view, DebugView>, 11> kDebugViews{
     {{"shaded", DebugView::Shaded},
      {"clusters", DebugView::ClusterHeat},
      {"cascades", DebugView::ShadowCascades},
@@ -92,7 +93,8 @@ inline constexpr std::array<std::pair<std::string_view, DebugView>, 10> kDebugVi
      {"linear", DebugView::Linear},
      {"rays", DebugView::Rays},
      {"shadow-rays", DebugView::ShadowRays},
-     {"motion", DebugView::Motion}}};
+     {"motion", DebugView::Motion},
+     {"sun-shadow", DebugView::SunShadow}}};
 
 // The view after the one given in kDebugViews, and the shaded scene after the last.
 constexpr DebugView NextDebugView(DebugView view)

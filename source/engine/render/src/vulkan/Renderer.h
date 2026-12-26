@@ -113,6 +113,15 @@ class Renderer : private GradeTables
 	static constexpr VkFormat kAccessFormat = VK_FORMAT_R8_UNORM;
 	static constexpr VkFormat kSeedFormat = VK_FORMAT_R16G16_UINT;
 
+	// The soft shadows' (soft_shadows.glsl): each pixel's ray, its light and its shadow's width; the
+	// tiles that say what has changed; and the history, a mean, its frames and what it is of. And the
+	// depth prepass's normals where its alpha holds how far off the surface those rays start, a length
+	// (depth_prepass.frag).
+	static constexpr VkFormat kShadowRayFormat = VK_FORMAT_R8G8_UNORM;
+	static constexpr VkFormat kShadowTileFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+	static constexpr VkFormat kShadowHistoryFormat = VK_FORMAT_R16G16_UINT;
+	static constexpr VkFormat kLiftedNormalFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
+
 	// Ambient occlusion's reach in metres, how dark its corners go, and the view depth past which it
 	// occludes nothing (docs/rendering-effects.md, "Ambient occlusion").
 	static constexpr float kAoRadius = 2.0f;
@@ -540,6 +549,11 @@ class Renderer : private GradeTables
 		kPostFloodFromSecond,
 		kPostOutlines,
 		kPostTemporal,
+		kPostShadowRays,
+		kPostShadowChange,
+		kPostShadowHistory,
+		kPostShadowBlurAcross,
+		kPostShadowBlur,
 		kPostDepthOfField,
 		kPostOutput,
 		kPostSetCount
@@ -593,6 +607,15 @@ class Renderer : private GradeTables
 		// Ambient access, before and after its blur.
 		Target access;
 		Target accessBlurred;
+
+		// The soft shadows': the frame's rays, the tiles about them, what each frame in flight leaves
+		// for the next, as hdr does, and the mask the lit programs read, blurred across and then down.
+		Target shadowRays;
+		Target shadowTiles;
+		VkExtent2D shadowTilesExtent{0, 0};
+		std::array<Target, kFramesInFlight> shadowHistory{};
+		Target sunMaskAcross;
+		Target sunMask;
 		std::array<Target, kBloomLevelCount> bloom{};
 		std::array<VkExtent2D, kBloomLevelCount> bloomExtents{};
 		std::array<Target, 2> flood{};
@@ -897,6 +920,9 @@ class Renderer : private GradeTables
 
 	void RecordAmbientOcclusion(const FrameData &frame, VkCommandBuffer commandBuffer, bool blur) const;
 
+	// One of the soft shadows' five passes, in a frame that has them.
+	void RecordSoftShadows(const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t pass) const;
+
 	void RecordBloom(
 	    const FrameData &frame, VkCommandBuffer commandBuffer, bool down, std::uint32_t level) const;
 
@@ -1033,11 +1059,12 @@ class Renderer : private GradeTables
 	bool m_rayShadows{false};
 	bool m_rayOcclusion{false};
 	bool m_rayReflections{false};
+	bool m_softShadows{false};
 
 	// The post programs and the output: the frame set, a post set, and four vec4s of push constants.
 	Owned<VkPipelineLayout> m_postLayout;
 
-	// The same and the rays' set, for the post program that traces.
+	// The same and the rays' set, for the post programs that trace.
 	Owned<VkPipelineLayout> m_rayPostLayout;
 	Owned<VkPipelineLayout> m_lineLayout;
 	Owned<VkPipelineLayout> m_clusterLayout;
@@ -1073,6 +1100,10 @@ class Renderer : private GradeTables
 	PipelineRef m_outlineFloodPipeline;
 	PipelineRef m_outlinesPipeline;
 	PipelineRef m_temporalPipeline;
+	PipelineRef m_shadowRaysPipeline;
+	PipelineRef m_shadowChangePipeline;
+	PipelineRef m_shadowHistoryPipeline;
+	PipelineRef m_shadowBlurPipeline;
 	PipelineRef m_temporalDepthsPipeline;
 	PipelineRef m_depthOfFieldPipeline;
 	PipelineRef m_skyPipeline;
@@ -1131,6 +1162,11 @@ class Renderer : private GradeTables
 	bool m_frameRayShadows{false};
 	bool m_frameRayOcclusion{false};
 	bool m_frameRayReflections{false};
+
+	// Whether the sun's traced shadows are soft in this frame, which has to have a history: one that
+	// has not is hard; and whether the last frame left theirs.
+	bool m_frameSoftShadows{false};
+	bool m_lastSoftShadows{false};
 	std::string m_sunShadowsBy;
 	std::string m_lightShadowsBy;
 	std::string m_occlusionBy;
@@ -1421,6 +1457,13 @@ class Renderer : private GradeTables
 	// Temporal anti-aliasing's, absent without it, as its passes are.
 	PassResource m_motionResource;
 	PassResource m_lastDepthsResource;
+
+	// The soft shadows', likewise.
+	PassResource m_shadowRaysResource;
+	PassResource m_shadowTilesResource;
+	PassResource m_shadowHistoryResource;
+	PassResource m_sunMaskAcrossResource;
+	PassResource m_sunMaskResource;
 	PassResource m_resolvedDepthResource;
 	PassResource m_resolvedStencilResource;
 	PassResource m_accessResource;
@@ -1465,6 +1508,11 @@ class Renderer : private GradeTables
 	uint32_t m_temporalClearPass{kNoPass};
 	uint32_t m_temporalDepthsPass{kNoPass};
 	uint32_t m_temporalPass{kNoPass};
+	uint32_t m_shadowRaysPass{kNoPass};
+	uint32_t m_shadowChangePass{kNoPass};
+	uint32_t m_shadowHistoryPass{kNoPass};
+	uint32_t m_shadowBlurAcrossPass{kNoPass};
+	uint32_t m_shadowBlurPass{kNoPass};
 	uint32_t m_depthOfFieldPass{0};
 	uint32_t m_outputPass{0};
 	uint32_t m_clusterReadbackPass{0};

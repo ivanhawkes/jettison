@@ -44,7 +44,11 @@ jettison_compile_shaders(jettison_assets
 	shaders/ray_check.comp
 	shaders/rays_view.frag
 	shaders/screen_picture.frag
+	shaders/shadow_blur.frag
+	shaders/shadow_change.frag
 	shaders/shadow_depth_masked.frag
+	shaders/shadow_history.frag
+	shaders/shadow_rays.frag
 	shaders/sky.frag
 	shaders/skin_lut.frag
 	shaders/ssao.frag
@@ -175,7 +179,8 @@ jettison_compile_shader_variant(jettison_assets
 foreach(program IN ITEMS output sky sky_capture atmosphere brdf_lut skin_lut prefilter_specular
 		prefilter_irradiance ssao ssao_rays ssao_blur bloom_down bloom_up outline_seed outline_flood outlines
 		depth_of_field overlay_filter rays_view screen_picture ssao_single ssao_rays_single
-		ssao_blur_single outline_seed_single outlines_single temporal)
+		ssao_blur_single outline_seed_single outlines_single temporal shadow_rays shadow_change
+		shadow_history shadow_blur)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/fullscreen.vert OUTPUT shaders/${program}.vert)
 endforeach()

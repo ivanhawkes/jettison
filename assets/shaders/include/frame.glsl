@@ -23,7 +23,8 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	vec4 sunDirection;
 	vec4 sunColorIntensity;
 	// The sun as the sky draws it: x the cosine of its angular radius, y its angular radius in
-	// radians, z its disc's radiance per unit of sunColorIntensity's colour.
+	// radians, z its disc's radiance per unit of sunColorIntensity's colour; w: 1 in a frame whose sun
+	// shadows the opaque surfaces by the soft shadows' mask (lighting.glsl), 0 otherwise.
 	vec4 sunDisc;
 	// x: the environment's roughest specular level, which roughness 1 samples; y: the angle one
 	// pixel covers at the centre of the view, in radians; z: how far a ray towards a light starts off a

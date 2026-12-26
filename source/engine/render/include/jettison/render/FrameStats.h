@@ -46,6 +46,9 @@ struct FrameStats
 	// The sun's shadows were traced (docs/rendering.md, "Sun shadows"), so the cascades drew nothing.
 	bool raySun{false};
 
+	// And were as wide as the sun's disc makes them (docs/rendering.md, "Soft shadows").
+	bool softSun{false};
+
 	// The active lights, those the light list kept, and those of them that cast shadows; and whether
 	// the lights' shadows were traced, without which they shine unshadowed.
 	std::uint32_t lights{0};

@@ -51,6 +51,7 @@ namespace Glsl
 {
 using namespace glm;
 #include "debug_view.glsl"
+#include "soft_shadows.glsl"
 
 // GLSL's qualifier, which C++ evaluates as written anyway.
 #define precise
@@ -68,6 +69,7 @@ static_assert(Glsl::kDebugViewLinear == static_cast<std::uint32_t>(DebugView::Li
 static_assert(Glsl::kDebugViewRays == static_cast<std::uint32_t>(DebugView::Rays));
 static_assert(Glsl::kDebugViewShadowRays == static_cast<std::uint32_t>(DebugView::ShadowRays));
 static_assert(Glsl::kDebugViewMotion == static_cast<std::uint32_t>(DebugView::Motion));
+static_assert(Glsl::kDebugViewSunShadow == static_cast<std::uint32_t>(DebugView::SunShadow));
 
 namespace
 {
@@ -479,6 +481,7 @@ void Renderer::CreateLayouts()
 	m_rayShadows = m_pDeviceContext->Paths().rayShadows.enabled;
 	m_rayOcclusion = m_pDeviceContext->Paths().rayOcclusion.enabled;
 	m_rayReflections = m_pDeviceContext->Paths().rayReflections.enabled;
+	m_softShadows = m_pDeviceContext->Paths().softShadows.enabled;
 	m_paths = m_pDeviceContext->Paths();
 	std::vector<VkDescriptorSetLayoutBinding> frameBindings{
 	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
@@ -519,6 +522,10 @@ void Renderer::CreateLayouts()
 		frameBindings.push_back(
 		    {27, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr});
 	}
+	// The soft shadows' mask, which every program that traces declares (lighting.glsl).
+	if (m_rayShadows)
+		frameBindings.push_back(
+		    {28, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
 
 	// assets/shaders/include/material.glsl: the texture table, every material texture in one array
@@ -733,6 +740,14 @@ void Renderer::CreatePassList()
 		m_motionResource = m_passes.AddImage("motion");
 		m_lastDepthsResource = m_passes.AddBuffer("last-depths");
 	}
+	if (m_softShadows)
+	{
+		m_shadowRaysResource = m_passes.AddImage("shadow-rays");
+		m_shadowTilesResource = m_passes.AddImage("shadow-tiles");
+		m_shadowHistoryResource = m_passes.AddImage("shadow-history");
+		m_sunMaskAcrossResource = m_passes.AddImage("sun-mask-across");
+		m_sunMaskResource = m_passes.AddImage("sun-mask");
+	}
 	m_resolvedDepthResource = m_passes.AddImage("resolved-depth");
 	m_resolvedStencilResource = m_passes.AddImage("resolved-stencil");
 	m_accessResource = m_passes.AddImage("ambient-access");
@@ -865,6 +880,42 @@ void Renderer::CreatePassList()
 	     {m_accessResource, Usage::SampledFragment},
 	     {m_accessBlurredResource, Usage::ColorAttachment}});
 
+	// Soft shadows (docs/rendering.md, "Soft shadows"): the frame's rays, what has changed of them, the
+	// history and its blur, the mask the opaque pass reads. The last frame's history is the other
+	// slot's, as the last frame's image is under temporal anti-aliasing (below).
+	if (m_softShadows)
+	{
+		m_shadowRaysPass = m_passes.AddPass(
+		    "shadow-rays", PassKind::Graphics,
+		    {{m_depthResource, Usage::SampledFragment},
+		     {m_normalsResource, Usage::SampledFragment},
+		     {m_structuresResource, Usage::StructuresReadFragment},
+		     {m_shadowRaysResource, Usage::ColorAttachment}});
+		m_shadowChangePass = m_passes.AddPass(
+		    "shadow-change", PassKind::Graphics,
+		    {{m_shadowRaysResource, Usage::SampledFragment},
+		     {m_depthResource, Usage::SampledFragment},
+		     {m_motionResource, Usage::SampledFragment},
+		     {m_shadowTilesResource, Usage::ColorAttachment}});
+		m_shadowHistoryPass = m_passes.AddPass(
+		    "shadow-history", PassKind::Graphics,
+		    {{m_shadowRaysResource, Usage::SampledFragment},
+		     {m_depthResource, Usage::SampledFragment},
+		     {m_motionResource, Usage::SampledFragment},
+		     {m_shadowTilesResource, Usage::SampledFragment},
+		     {m_shadowHistoryResource, Usage::ColorAttachment}});
+		std::vector<PassUse> blurUses{
+		    {m_shadowHistoryResource, Usage::SampledFragment},
+		    {m_depthResource, Usage::SampledFragment},
+		    {m_normalsResource, Usage::SampledFragment},
+		    {m_shadowTilesResource, Usage::SampledFragment},
+		    {m_sunMaskAcrossResource, Usage::ColorAttachment}};
+		m_shadowBlurAcrossPass = m_passes.AddPass("shadow-blur-across", PassKind::Graphics, blurUses);
+		blurUses.back() = {m_sunMaskAcrossResource, Usage::SampledFragment};
+		blurUses.push_back({m_sunMaskResource, Usage::ColorAttachment});
+		m_shadowBlurPass = m_passes.AddPass("shadow-blur", PassKind::Graphics, std::move(blurUses));
+	}
+
 	// What a reflection's ray hits is shaded there, from a deformed draw's own vertices where it is
 	// one's.
 	const Usage deformedUse = m_rayReflections ? Usage::StorageReadGraphics : Usage::StorageReadVertex;
@@ -888,6 +939,8 @@ void Renderer::CreatePassList()
 		opaqueUses.push_back({m_pyramidResource, Usage::StorageReadTask});
 	if (m_rayShadows)
 		opaqueUses.push_back({m_structuresResource, Usage::StructuresReadFragment});
+	if (m_softShadows)
+		opaqueUses.push_back({m_sunMaskResource, Usage::SampledFragment});
 	if (!m_temporal)
 	{
 		opaqueUses.push_back({m_hdrResource, Usage::ColorAttachment});
@@ -1130,7 +1183,9 @@ void Renderer::CreateTargets()
 	m_targets.depthSampleView = m_pDeviceContext->CreateImageView(
 	    m_targets.depth.handle, m_depthFormat, VK_IMAGE_ASPECT_DEPTH_BIT, 1);
 	m_pDeviceContext->SetDebugName(m_targets.depthSampleView, "depth-sample-view");
-	m_targets.normals = target(extent, samples, kNormalFormat, kRenderedAndRead, "normals");
+	m_targets.normals = target(
+	    extent, samples, m_softShadows ? kLiftedNormalFormat : kNormalFormat, kRenderedAndRead,
+	    "normals");
 	m_targets.objectIds = target(extent, samples, kObjectIdFormat, kRenderedAndRead, "object-ids");
 
 	for (std::uint32_t slot = 0; slot < (m_temporal ? kFramesInFlight : 1); ++slot)
@@ -1170,6 +1225,25 @@ void Renderer::CreateTargets()
 	    target(extent, VK_SAMPLE_COUNT_1_BIT, kAccessFormat, kRenderedAndRead, "ambient-access");
 	m_targets.accessBlurred = target(
 	    extent, VK_SAMPLE_COUNT_1_BIT, kAccessFormat, kRenderedAndRead, "ambient-access-blurred");
+	if (m_softShadows)
+	{
+		m_targets.shadowTilesExtent = {
+		    Math::DivideUp(extent.width, static_cast<std::uint32_t>(Glsl::kShadowTile)),
+		    Math::DivideUp(extent.height, static_cast<std::uint32_t>(Glsl::kShadowTile))};
+		m_targets.shadowRays =
+		    target(extent, VK_SAMPLE_COUNT_1_BIT, kShadowRayFormat, kRenderedAndRead, "shadow-rays");
+		m_targets.shadowTiles = target(
+		    m_targets.shadowTilesExtent, VK_SAMPLE_COUNT_1_BIT, kShadowTileFormat, kRenderedAndRead,
+		    "shadow-tiles");
+		for (std::uint32_t slot = 0; slot < kFramesInFlight; ++slot)
+			m_targets.shadowHistory[slot] = target(
+			    extent, VK_SAMPLE_COUNT_1_BIT, kShadowHistoryFormat, kRenderedAndRead,
+			    "shadow-history-" + std::to_string(slot));
+		m_targets.sunMaskAcross =
+		    target(extent, VK_SAMPLE_COUNT_1_BIT, kAccessFormat, kRenderedAndRead, "sun-mask-across");
+		m_targets.sunMask =
+		    target(extent, VK_SAMPLE_COUNT_1_BIT, kAccessFormat, kRenderedAndRead, "sun-mask");
+	}
 	const auto bloomExtents = BloomExtents({extent.width, extent.height});
 	for (std::uint32_t level = 0; level < kBloomLevelCount; ++level)
 	{
@@ -1439,6 +1513,10 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	const VkDescriptorBufferInfo lastDepths{m_targets.lastDepths.handle, 0, m_targets.lastDepths.size};
 	const VkDescriptorImageInfo motion{
 	    m_outputSampler, m_targets.motion.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	// Without soft shadows no program reads the mask, and any image does.
+	const VkDescriptorImageInfo sunMask{
+	    m_outputSampler, m_softShadows ? m_targets.sunMask.view : m_targets.accessBlurred.view,
+	    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	std::vector<VkWriteDescriptorSet> writes(24);
 	for (auto &write : writes)
 	{
@@ -1531,6 +1609,13 @@ void Renderer::WriteFrameSet(FrameData &frame)
 		image.pImageInfo = &motion;
 		writes.push_back(image);
 	}
+	if (m_rayShadows)
+	{
+		VkWriteDescriptorSet image = writes[23];
+		image.dstBinding = 28;
+		image.pImageInfo = &sunMask;
+		writes.push_back(image);
+	}
 	vkUpdateDescriptorSets(
 	    m_pDeviceContext->GetLogicalDevice(), static_cast<uint32_t>(writes.size()), writes.data(), 0,
 	    nullptr);
@@ -1593,6 +1678,34 @@ void Renderer::WritePostSets()
 			reads.push_back(
 			    {kPostTemporal, 3, Hdr((slot + kFramesInFlight - 1) % kFramesInFlight).view, true});
 		}
+		if (m_softShadows)
+		{
+			const VkImageView rays = m_targets.shadowRays.view;
+			const VkImageView tiles = m_targets.shadowTiles.view;
+			const VkImageView last =
+			    m_targets.shadowHistory[(slot + kFramesInFlight - 1) % kFramesInFlight].view;
+			reads.push_back({kPostShadowRays, 0, m_targets.depthSampleView, false});
+			reads.push_back({kPostShadowRays, 1, m_targets.normals.view, false});
+			for (const PostSet set : {kPostShadowChange, kPostShadowHistory})
+			{
+				reads.push_back({set, 0, rays, false});
+				reads.push_back({set, 1, m_targets.depthSampleView, false});
+				reads.push_back({set, 2, m_targets.motion.view, false});
+				reads.push_back({set, 3, last, false});
+			}
+			reads.push_back({kPostShadowHistory, 4, tiles, true});
+			const VkImageView history = m_targets.shadowHistory[slot].view;
+			for (const PostSet set : {kPostShadowBlurAcross, kPostShadowBlur})
+			{
+				reads.push_back({set, 0, history, false});
+				reads.push_back({set, 1, m_targets.depthSampleView, false});
+				reads.push_back({set, 2, m_targets.normals.view, false});
+				reads.push_back({set, 3, tiles, false});
+			}
+			// Declared by the program both run, and read by the second alone.
+			reads.push_back({kPostShadowBlurAcross, 4, rays, false});
+			reads.push_back({kPostShadowBlur, 4, m_targets.sunMaskAcross.view, false});
+		}
 		std::vector<VkDescriptorImageInfo> images(reads.size());
 		std::vector<VkWriteDescriptorSet> writes;
 		for (std::size_t index = 0; index < reads.size(); ++index)
@@ -1641,7 +1754,7 @@ void Renderer::CreatePipelines()
 	if (m_rayShadows)
 		m_rayMeshLayout = withRays(
 		    m_textureSetLayout, {m_drawStages, 0, DrawPushBytes()}, "ray-traced-mesh-pipeline-layout");
-	if (m_rayOcclusion)
+	if (m_rayOcclusion || m_softShadows)
 		m_rayPostLayout = withRays(
 		    m_postSetLayout, {VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(PostPushConstants)},
 		    "ray-traced-post-pipeline-layout");
@@ -1736,7 +1849,7 @@ void Renderer::CreatePipelines()
 	// gl_Position), and each surface's normal and object ID; no stencil, which the opaque pass writes.
 	RenderState prepass;
 	prepass.depthCompare = VK_COMPARE_OP_GREATER;
-	prepass.colorFormat = kNormalFormat;
+	prepass.colorFormat = m_softShadows ? kLiftedNormalFormat : kNormalFormat;
 	prepass.secondColorFormat = kObjectIdFormat;
 	prepass.depthFormat = m_depthFormat;
 	prepass.samples = m_pDeviceContext->Targets().samples;
@@ -1817,6 +1930,16 @@ void Renderer::CreatePipelines()
 	if (m_rayOcclusion)
 		m_raySsaoPipeline = m_pPipelines->Get(
 		    {reading(std::string{"ssao"} + kRayVariantSuffix), post, m_rayPostLayout});
+	if (m_softShadows)
+	{
+		m_shadowBlurPipeline = m_pPipelines->Get({"shadow_blur", post, m_postLayout});
+		post.colorFormat = kShadowRayFormat;
+		m_shadowRaysPipeline = m_pPipelines->Get({"shadow_rays", post, m_rayPostLayout});
+		post.colorFormat = kShadowTileFormat;
+		m_shadowChangePipeline = m_pPipelines->Get({"shadow_change", post, m_postLayout});
+		post.colorFormat = kShadowHistoryFormat;
+		m_shadowHistoryPipeline = m_pPipelines->Get({"shadow_history", post, m_postLayout});
+	}
 	post.colorFormat = kHdrFormat;
 	if (m_temporal)
 		m_temporalPipeline = m_pPipelines->Get({"temporal", post, m_postLayout});
@@ -2202,6 +2325,7 @@ void Renderer::WriteFrame(
 		    std::min(static_cast<float>(sun.intensity / solidAngle), kMaxSunRadiance), 0.0f);
 	}
 	ChooseRays(draws, camera);
+	constants.sunDisc.w = m_frameSoftShadows ? 1.0f : 0.0f;
 	if (m_frameRayShadows)
 		constants.environment.z =
 		    pixelAngle * (m_meshlets ? CutLiftPixels(m_lodThreshold) : kRayLiftPixels);
@@ -3625,6 +3749,9 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 	if (m_frameRayShadows)
 		m_frameShadows = sun && CloseMapReaches(draws, camera);
 	m_frameStats.raySun = m_frameRayShadows && sun;
+	m_lastSoftShadows = m_frameSoftShadows;
+	m_frameSoftShadows = m_paths.softShadows.enabled && m_frameStats.raySun && m_frameHistory;
+	m_frameStats.softSun = m_frameSoftShadows;
 	m_frameStats.rayLights = m_frameRayShadows && m_frameLightsCast;
 	m_frameStats.rayOcclusion = m_frameRayOcclusion;
 	m_frameStats.rayReflections = m_frameRayReflections;
@@ -3638,7 +3765,7 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 	if (m_rayShadows && sun)
 		report(
 		    m_sunShadowsBy, "sun's shadows",
-		    m_frameRayShadows             ? "by rays"
+		    m_frameRayShadows             ? m_paths.softShadows.enabled ? "by rays, soft" : "by rays"
 		    : !m_paths.rayShadows.enabled ? "by the cascades: " + m_paths.rayShadows.why
 		                                  : "by the cascades, which their debug view shows");
 	if (m_frameLightsCast)
@@ -4146,6 +4273,16 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 		bound[m_motionResource.index] = {m_targets.motion.image.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 		bound[m_lastDepthsResource.index] = {VK_NULL_HANDLE, 0, m_targets.lastDepths.handle};
 	}
+	if (m_softShadows)
+	{
+		const auto bind = [&](PassResource resource, const Target &target)
+		{ bound[resource.index] = {target.image.handle, VK_IMAGE_ASPECT_COLOR_BIT}; };
+		bind(m_shadowRaysResource, m_targets.shadowRays);
+		bind(m_shadowTilesResource, m_targets.shadowTiles);
+		bind(m_shadowHistoryResource, m_targets.shadowHistory[m_currentFrame]);
+		bind(m_sunMaskAcrossResource, m_targets.sunMaskAcross);
+		bind(m_sunMaskResource, m_targets.sunMask);
+	}
 	bound[m_opaqueCopyResource.index] = {m_targets.opaqueCopy.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_swapchainResource.index] = {m_pSwapchain->GetImage(imageIndex), VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_uiStencilResource.index] = {m_targets.uiStencil.handle, VK_IMAGE_ASPECT_STENCIL_BIT};
@@ -4168,11 +4305,20 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 		    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
 	if (std::exchange(m_historyFresh, false))
-		RecordImageBarrier(
-		    commandBuffer, Hdr((m_currentFrame + 1) % kFramesInFlight).image.handle,
-		    {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}, VK_IMAGE_LAYOUT_UNDEFINED,
-		    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE,
-		    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+	{
+		const auto ready = [&](VkImage image)
+		{
+			RecordImageBarrier(
+			    commandBuffer, image, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
+			    VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+			    VK_PIPELINE_STAGE_2_NONE, VK_ACCESS_2_NONE, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+			    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+		};
+		const std::uint32_t other = (m_currentFrame + 1) % kFramesInFlight;
+		ready(Hdr(other).image.handle);
+		if (m_softShadows)
+			ready(m_targets.shadowHistory[other].image.handle);
+	}
 
 	const Plans &plans = m_frameRays ? m_rayPlans : m_plans;
 	const PassPlan &plan = m_frameRefraction ? plans.refraction
@@ -4244,6 +4390,11 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 			vkCmdFillBuffer(commandBuffer, m_targets.lastDepths.handle, 0, VK_WHOLE_SIZE, 0);
 		else if (planned.pass == m_temporalDepthsPass)
 			RecordTemporalDepths(frame, commandBuffer);
+		else if (
+		    planned.pass == m_shadowRaysPass || planned.pass == m_shadowChangePass ||
+		    planned.pass == m_shadowHistoryPass || planned.pass == m_shadowBlurAcrossPass ||
+		    planned.pass == m_shadowBlurPass)
+			RecordSoftShadows(frame, commandBuffer, planned.pass);
 		else if (planned.pass == m_temporalPass)
 			RecordTemporalResolve(frame, commandBuffer);
 		else if (planned.pass == m_opaqueCopyPass && m_frameRefraction)
@@ -5262,6 +5413,53 @@ void Renderer::RecordAmbientOcclusion(
 	pass.set = blur ? kPostSsaoBlur : kPostSsao;
 	pass.first = {kAoRadius, kAoIntensity, kAoDistance, 0.0f};
 	pass.second = {FirstSample(m_pDeviceContext->Targets().samples) - m_jitter, 0.0f, 0.0f};
+	RecordFullscreen(frame, commandBuffer, pass);
+}
+
+
+void Renderer::RecordSoftShadows(
+    const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t passIndex) const
+{
+	if (!m_frameSoftShadows)
+		return;
+
+	// Where in a pixel its sample is; or whether there is a history, and how far from the pixel's
+	// middle its sample is.
+	const glm::vec2 sample = FirstSample(m_pDeviceContext->Targets().samples) - m_jitter;
+	const glm::vec4 history{m_lastSoftShadows ? 1.0f : 0.0f, sample - 0.5f, 0.0f};
+	FullscreenPass pass;
+	pass.extent = m_targets.extent;
+	if (passIndex == m_shadowRaysPass)
+	{
+		pass.target = m_targets.shadowRays.view;
+		pass.pipeline = m_shadowRaysPipeline;
+		pass.set = kPostShadowRays;
+		pass.first = {sample, static_cast<float>(m_jitterIndex % Glsl::kDiscPlaces), 0.0f};
+		pass.rays = true;
+	}
+	else if (passIndex == m_shadowChangePass)
+	{
+		pass.target = m_targets.shadowTiles.view;
+		pass.extent = m_targets.shadowTilesExtent;
+		pass.pipeline = m_shadowChangePipeline;
+		pass.set = kPostShadowChange;
+		pass.first = history;
+	}
+	else if (passIndex == m_shadowHistoryPass)
+	{
+		pass.target = m_targets.shadowHistory[m_currentFrame].view;
+		pass.pipeline = m_shadowHistoryPipeline;
+		pass.set = kPostShadowHistory;
+		pass.first = history;
+	}
+	else
+	{
+		const bool down = passIndex == m_shadowBlurPass;
+		pass.target = down ? m_targets.sunMask.view : m_targets.sunMaskAcross.view;
+		pass.pipeline = m_shadowBlurPipeline;
+		pass.set = down ? kPostShadowBlur : kPostShadowBlurAcross;
+		pass.first = {sample, down ? 1.0f : 0.0f, 0.0f};
+	}
 	RecordFullscreen(frame, commandBuffer, pass);
 }
 

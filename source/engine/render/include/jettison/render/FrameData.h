@@ -44,7 +44,7 @@ struct FrameUBO
 	alignas(16) glm::vec4 sunColorIntensity{0.0f};
 
 	// x: the cosine of the sun's angular radius, y: the radius in radians, z: the disc's radiance
-	// per unit of the sun's colour.
+	// per unit of the sun's colour, w: 1 in a frame whose sun shadows by the soft shadows' mask.
 	alignas(16) glm::vec4 sunDisc{0.0f};
 
 	// x: the environment's roughest specular level, y: the angle a pixel covers at the view's

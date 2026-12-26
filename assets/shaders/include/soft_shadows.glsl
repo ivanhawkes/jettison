@@ -23,20 +23,25 @@ const float kMovingShadowSpeed = 0.25f;
 // The widest blur's radius, in pixels, which is also the widest penumbra's told apart, and the frames of
 // history from which there is none: the rays taken so far are then the shadow's own shape.
 const float kMostShadowBlur = 16.0f;
-const float kBlurredShadowFrames = 16.0f;
+const float kBlurredShadowFrames = 32.0f;
 
-// The blur's taps, on a spiral, and the golden angle between them.
-const int kShadowBlurTaps = 12;
-const float kGoldenAngle = 2.39996323f;
+// The blur's radius, in pixels, where rays differ most, however near what stops them is.
+const float kNoisyBlur = 3.0f;
+
+// The blur's taps either side of a pixel, across and then down: near enough together that neighbours share most
+// of theirs, as neighbours that do not differ by noise, which temporal anti-aliasing takes for thin things and
+// holds (temporal.glsl's IsThin).
+const int kShadowBlurTaps = 4;
 
 // The pixels on a side of a tile that changes are looked for by: enough rays for their mean to say something,
 // and few enough to be about one edge.
 const int kShadowTile = 8;
 
 // How many times what chance allows a tile's rays may be from its history before that is worth less, and from
-// how many it is worth nothing.
-const float kChanceDeviations = 3.0f;
-const float kChangedDeviations = 5.0f;
+// how many it is worth nothing. As few as this because the rays of a tile are spread over the disc, not cast
+// at random (PixelShares), and are held against the history where they started.
+const float kChanceDeviations = 1.0f;
+const float kChangedDeviations = 2.0f;
 
 // The least variance a tile's mean is taken to have, so that rounding in what is wholly lit is no change.
 const float kLeastTileVariance = 1e-5f;
@@ -47,9 +52,10 @@ const float kLeastHorizon = -0.3f;
 
 const float kSoftTurn = 6.28318531f;
 
-// The place in the unit disc of the frame's ray, evenly by area: Halton's sequence of 2 and 3, turned by the
-// pixel's own share of a turn, so neighbours' rays differ.
-vec2 DiscPlace(int index, float turn)
+// The place in the unit disc of the frame's ray, evenly by area: Halton's sequence of 2 and 3, moved on out from
+// the middle and round it by the pixel's own shares (PixelShares), so a tile's rays in one frame are over the
+// whole disc, as one pixel's in turn are.
+vec2 DiscPlace(int index, vec2 shares)
 {
 	float halves = 0.0f;
 	float share = 0.5f;
@@ -65,16 +71,19 @@ vec2 DiscPlace(int index, float turn)
 		thirds += share * float(left % 3);
 		share /= 3.0f;
 	}
-	float angle = kSoftTurn * (thirds + turn);
-	float radius = sqrt(halves);
+	float angle = kSoftTurn * (thirds + shares.y);
+	float radius = sqrt(fract(halves + shares.x));
 	return vec2(radius * cos(angle), radius * sin(angle));
 }
 
-// A pixel's share of a turn, spread evenly among any few neighbours (Jimenez, "Next Generation Post
-// Processing in Call of Duty: Advanced Warfare", 2014).
-float PixelTurn(int x, int y)
+// A pixel's two shares, each spread evenly among any few neighbours: by the plastic number's sequence (Roberts,
+// "The Unreasonable Effectiveness of Quasirandom Sequences", 2018), and by interleaved gradient noise (Jimenez,
+// "Next Generation Post Processing in Call of Duty: Advanced Warfare", 2014).
+vec2 PixelShares(int x, int y)
 {
-	return fract(52.9829189f * fract(0.06711056f * float(x) + 0.00583715f * float(y)));
+	return vec2(
+	    fract(0.75487767f * float(x) + 0.56984029f * float(y)),
+	    fract(52.9829189f * fract(0.06711056f * float(x) + 0.00583715f * float(y))));
 }
 
 // The way to a place in a light's disc, of an angular radius, about the way to its middle.
@@ -93,15 +102,65 @@ float PenumbraPixels(float reach, float angularRadius, float away, float pixelAn
 	return min(reach * tan(angularRadius) / max(away * pixelAngle, 1e-12f), kMostShadowBlur);
 }
 
+// How much one ray's light varies where a history is that, a quarter at most: of the history with half a lit ray
+// and half a shadowed one more (Jeffreys' rule), since a young one is all of either, which says little of the
+// rays to come.
+float RayVariance(float history, float age)
+{
+	float likely = (history * age + 0.5f) / (age + 1.0f);
+	return likely * (1.0f - likely);
+}
+
 // What one ray says against a history (x, y, z), summed over a tile: how far its light is from the history's;
 // the variance chance gives that; and how much further it is, squared, than chance has it. The first finds an
 // edge that has moved on, by its sign, and the last a thin shadow that has, whose two sides cancel in the first.
 vec3 ShadowEvidence(float light, float history, float age)
 {
-	float variance = history * (1.0f - history);
-	float past = 1.0f / max(age, 1.0f);
+	float variance = RayVariance(history, age) * (1.0f + 1.0f / max(age, 1.0f));
 	float off = light - history;
-	return vec3(off, variance * (1.0f + past), off * off - variance * (1.0f + 2.0f * past));
+
+	// One ray's square says nothing beside one other's, and a pixel's next is chosen to be far from its last.
+	return vec3(off, variance, (off * off - variance) * (1.0f - 1.0f / max(age, 1.0f)));
+}
+
+// The whole of the light in a history's first half, its mean.
+const float kWholeShadowLight = 65535.0f;
+
+// A history's second half: how many frames are in it, of 63 at most, over how far its surface was from the
+// camera's plane, in metres, to a hundredth or so of that; 0 for none. The depths told apart are 2 to the
+// power of kLeastDepthPower and up, and none past where shadows are traced matters.
+const uint kDepthBits = 10u;
+const uint kDepthSteps = (1u << kDepthBits) - 1u;
+const float kLeastDepthPower = -6.0f;
+const float kDepthPowers = 17.0f;
+
+uint PackShadowAge(float age, float viewDepth)
+{
+	float share = clamp((log2(viewDepth) - kLeastDepthPower) / kDepthPowers, 0.0f, 1.0f);
+	return (uint(age) << kDepthBits) | uint(share * float(kDepthSteps) + 0.5f);
+}
+
+float ShadowAge(uint packed)
+{
+	return float(packed >> kDepthBits);
+}
+
+float ShadowAgeDepth(uint packed)
+{
+	return exp2(float(packed & kDepthSteps) / float(kDepthSteps) * kDepthPowers + kLeastDepthPower);
+}
+
+// How unlike in depth, as a share of it, what a history is of may be from a surface and still be that one: a
+// little, and as far as the surface itself goes back over the pixels between, given how much that is in one, as a
+// share too; but never so far that a thing before another is it.
+const float kSameDepthShare = 0.02f;
+const float kPixelsBetween = 2.0f;
+const float kMostSlopeShare = 0.1f;
+
+bool SameSurface(float viewDepth, float historyDepth, float slope)
+{
+	float most = kSameDepthShare + min(slope * kPixelsBetween, kMostSlopeShare);
+	return abs(historyDepth / viewDepth - 1.0f) <= most;
 }
 
 // The share of its age a history keeps, by the mean of a tile's evidence.
@@ -120,18 +179,18 @@ float MostShadowFrames(vec2 motion)
 	    kStillShadowFrames, kMovingShadowFrames, min(length(motion) / kMovingShadowSpeed, 1.0f));
 }
 
-// How wide the blur is, in pixels, of an edge half that wide after so many frames.
-float ShadowBlurRadius(float penumbra, float age)
+// How wide the blur is, in pixels, about a history of so many frames, near an edge half that wide. Where a face
+// all but meets the sun edge on, it is its own caster: its rays differ with no edge about, and are blurred for that.
+float ShadowBlurRadius(float penumbra, float history, float age)
 {
-	return penumbra * clamp(1.0f - (age - 1.0f) / (kBlurredShadowFrames - 1.0f), 0.0f, 1.0f);
+	float noisy = kNoisyBlur * 4.0f * RayVariance(history, age);
+	return max(penumbra, noisy) * clamp(1.0f - (age - 1.0f) / (kBlurredShadowFrames - 1.0f), 0.0f, 1.0f);
 }
 
-// A tap of the blur, in the unit disc.
-vec2 ShadowBlurTap(int tap, float turn)
+// What a tap of the blur weighs, the nearer the more.
+float ShadowBlurWeight(int tap)
 {
-	float angle = kGoldenAngle * float(tap) + kSoftTurn * turn;
-	float radius = sqrt((float(tap) + 0.5f) / float(kShadowBlurTaps));
-	return vec2(radius * cos(angle), radius * sin(angle));
+	return 1.0f - abs(float(tap)) / float(kShadowBlurTaps + 1);
 }
 
 #endif

@@ -84,6 +84,10 @@ layout(location = 1) flat out uint fragObject PER_VERTEX;
 // is, each from the camera then; and how many frames of history its instance may keep.
 layout(location = 3) out vec3 fragMoved PER_VERTEX;
 layout(location = 4) flat out float fragFrames PER_VERTEX;
+// As fragRayLeave below and the lit programs' fragNormal have them, but in view space: for the soft shadows'
+// rays, which start from what the prepass leaves, and where a lit program's own would.
+layout(location = 5) out vec2 fragPrepassLeave PER_VERTEX;
+layout(location = 6) out vec3 fragPrepassNormal PER_VERTEX;
 #endif
 #ifdef PLANET
 // The direction out of the body's centre in its own axes, +Y its spin axis, and the rotation from
@@ -171,9 +175,15 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 	VERTEX_OUT(fragFade) = vec2(instance.fadeFrom, instance.fadeIn);
 #endif
 #ifdef DEPTH_PREPASS
-	VERTEX_OUT(fragViewNormal) =
-	    mat3(frame.view) * (mat3(transpose(inverse(instance.model))) * localNormal);
+	vec3 viewNormal = mat3(frame.view) * (mat3(transpose(inverse(instance.model))) * localNormal);
+	VERTEX_OUT(fragViewNormal) = viewNormal;
 	VERTEX_OUT(fragObject) = instance.skin.w;
+#ifdef MOTION
+	vec3 unitNormal = normalize(viewNormal);
+	VERTEX_OUT(fragPrepassLeave) =
+	    vec2(instance.meshlet.w, dot(mat3(frame.view) * renderPosition.xyz, unitNormal));
+	VERTEX_OUT(fragPrepassNormal) = unitNormal;
+#endif
 #endif
 #ifdef TRIPLANAR
 	vec3 scale = vec3(

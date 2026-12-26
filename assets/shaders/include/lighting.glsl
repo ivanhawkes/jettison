@@ -13,6 +13,7 @@
 #include "clusters.glsl"
 #include "debug_view.glsl"
 #include "post.glsl"
+#include "ray_start.glsl"
 #include "shadows.glsl"
 #ifdef RAY_QUERY
 #include "rays.glsl"
@@ -103,6 +104,14 @@ vec3 HairEnvironment(Surface surface, Lobes lobes, vec3 toViewer, float access)
 	vec3 response = min(HairScattering(sky, front, toViewer, facing) * (2.0 * kPi), vec3(1.0));
 	return textureLod(environmentIrradiance, facing, 0.0).rgb * response * access;
 }
+
+#ifdef RAY_QUERY
+// The share of the sun that reaches the opaque surface in this pixel, as the soft shadows' passes left it
+// (docs/rendering.md, "Soft shadows"), in a frame that has them (frame.sunDisc's w). The image is of the opaque
+// surfaces, so a program says before it lights one (readsSunMask).
+layout(set = 0, binding = 28) uniform sampler2D sunShadowMask;
+bool readsSunMask = false;
+#endif
 
 #ifdef REFLECTIONS
 // Whether the material may mirror the scene, by a ray (PipelineCache.h's kMirrorsConstant): what traces
@@ -200,10 +209,6 @@ struct RaySurface
 };
 RaySurface raySurface = RaySurface(vec3(0.0), vec3(0.0), 0.0, 0.0);
 
-// The sine of a light's height over a triangle from which its ray's start is not moved to the smooth
-// surface (RayStart).
-const float kBulgeSine = 0.25;
-
 // Sets them, before a surface is lit, from what the vertex stage hands on (mesh_stage.glsl's
 // fragRayLeave) with the point and its normal, as they are interpolated. The mean, by the weights of the
 // point in its triangle, of how high the tangent planes at the corners pass over it is the mean of the
@@ -268,9 +273,10 @@ struct LightReach
 vec3 RayStart(vec3 renderPosition, vec3 normal, vec3 toLight, float away, float spread)
 {
 	float side = dot(raySurface.normal, normal) < 0.0 ? -1.0 : 1.0;
-	float sunken = clamp(1.0 - side * dot(raySurface.face, toLight) / kBulgeSine, 0.0, 1.0);
-	float lift = raySurface.stray + max(side * raySurface.bulge, 0.0) * sunken +
-	             away * frame.environment.z + spread;
+	float lift = RayLift(
+	                 raySurface.stray, side * raySurface.bulge, side * dot(raySurface.face, toLight), away,
+	                 frame.environment.z) +
+	             spread;
 	return renderPosition + raySurface.normal * (side * lift);
 }
 
@@ -980,9 +986,16 @@ vec3 ShadeSurfaceSunlit(
 		}
 	}
 	float close = CloseMapShare(lobes, depth);
+	// What lets light through takes it by more than the one ray the mask is of.
+	bool masked = readsSunMask && frame.sunDisc.w != 0.0 && (lobes.mask & kLobesLitThrough) == 0u;
 	TracedLights traced = TraceLights(
-	    surface, lobes, normal, toViewer, renderPosition, shadowNormal, sunShines && close < 1.0,
-	    crossed, shadowed);
+	    surface, lobes, normal, toViewer, renderPosition, shadowNormal,
+	    sunShines && close < 1.0 && !masked, crossed, shadowed);
+	if (masked)
+	{
+		traced.sun.lit = texelFetch(sunShadowMask, ivec2(gl_FragCoord.xy), 0).r;
+		traced.sun.colours = vec3(traced.sun.lit);
+	}
 	local += traced.local;
 #endif
 	if (sunShines)
@@ -999,6 +1012,8 @@ vec3 ShadeSurfaceSunlit(
 #else
 		LightReach sun = SunReachByMaps(lobes, renderPosition, shadowNormal, depth);
 #endif
+		if (frame.counts.y == kDebugViewSunShadow)
+			return vec3(sun.lit);
 		// Hair shadowed by hair still has the light scattered through the strands between
 		// (HairScatteringShadowed).
 		if ((lobes.mask & kLobeHair) != 0u)

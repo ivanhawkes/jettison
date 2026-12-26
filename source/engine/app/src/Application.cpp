@@ -1920,7 +1920,10 @@ void Application::DrawRendererPanel()
 	    stats.shadowCasters[0], stats.shadowCasters[1], stats.shadowCasters[2], stats.shadowCasters[3],
 	    stats.shadowCasters[4], static_cast<unsigned long long>(stats.shadowTriangles),
 	    stats.shadowMeshlets);
-	ImGui::Text("The sun's shadows by %s", stats.raySun ? "rays" : "the cascades");
+	ImGui::Text(
+	    "The sun's shadows by %s", stats.softSun  ? "rays, soft"
+	                               : stats.raySun ? "rays"
+	                                              : "the cascades");
 	ImGui::Text("Reflections %s", stats.rayReflections ? "by rays" : "of the environment");
 	ImGui::Text(
 	    "Lights %u, %u listed, %u casting shadows, %s", stats.lights, stats.listedLights,
@@ -2048,7 +2051,10 @@ void Application::ReportBenchmark() const
 	    !m_benchmarkAmbientOcclusion ? "off"
 	    : stats.rayOcclusion         ? "by rays"
 	                                 : "by the screen's depth",
-	    m_arguments.bloom, stats.raySun ? "by rays" : "by the cascades",
+	    m_arguments.bloom,
+	    stats.softSun  ? "by rays, soft"
+	    : stats.raySun ? "by rays"
+	                   : "by the cascades",
 	    stats.rayReflections ? "by rays" : "of the environment", passes,
 	    m_benchmarkSeconds * 1000.0 / m_arguments.benchmarkFrames, stats.meshes, stats.frustumCulled,
 	    stats.horizonCulled, stats.detailCulled, stats.viewBatches, stats.viewTriangles,

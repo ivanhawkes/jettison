@@ -4,8 +4,8 @@
 // map's weight as red, green and blue, which mesh's WRINKLES variant shows itself; and the exposed
 // scene clamped with no tonemap (output.frag), for comparing with another renderer's frame; what
 // rays are traced against, which rays_view.frag draws over the shaded scene; how many rays each
-// surface traces for the local lights' shadows; and how far each pixel moved over the last frame, which
-// temporal.frag shows.
+// surface traces for the local lights' shadows; how far each pixel moved over the last frame, which
+// temporal.frag shows; and the share of the sun each surface's shadow lets reach it.
 
 #ifndef JETTISON_DEBUG_VIEW_GLSL
 #define JETTISON_DEBUG_VIEW_GLSL
@@ -20,5 +20,6 @@ const uint kDebugViewLinear = 6u;
 const uint kDebugViewRays = 7u;
 const uint kDebugViewShadowRays = 8u;
 const uint kDebugViewMotion = 9u;
+const uint kDebugViewSunShadow = 10u;
 
 #endif
