@@ -46,9 +46,9 @@ const float kGlossyChangedDeviations = 4.0f;
 const float kLeastGlossySpread = 0.02f;
 const float kGlossySpreadKept = 0.5f;
 
-// How far apart the blur's taps are at most, in pixels, each of which has the light of three; the blur's share of the
-// lobe's own breadth on the screen; what of it stays where there is no noise; how wide it is, in pixels, at least where
-// there is nothing but; and how much of its light a history is off by, by chance, for that.
+// How far apart the blur's taps are at most, in the history's texels, each of which has the light of three; the blur's
+// share of the lobe's own breadth on the screen; what of it stays where there is no noise; how wide it is, in pixels,
+// at least where there is nothing but; and how much of its light a history is off by, by chance, for that.
 const float kGlossyTapStride = 3.0f;
 const float kGlossyBlurBreadth = 0.5f;
 const float kSettledGlossyBlur = 0.25f;
@@ -67,6 +67,9 @@ const float kMostReachShare = 0.999f;
 // And the least. Several rays' is one over the mean of one over theirs, the near ones' the most: an edge is as wide as
 // the thing it is of has it, however far what is past it.
 const float kLeastReachShare = 0.01f;
+
+// The least of a lobe's reflection worth a ray: under a step of the display's white, whatever it met.
+const float kLeastGlossyShare = 1.0f / 255.0f;
 
 // How far a surface's rays are spread towards its whole lobe, given the roughness its material traces sharply to: not
 // at all where one sharp ray is right.
@@ -96,9 +99,9 @@ ivec2 TurnOfRay(int turn, int side)
 	return side == 1 ? ivec2(0) : ivec2(turn & 1, ((turn >> 1) ^ turn) & 1);
 }
 
-// A pixel's two shares for DiscPlace: the first PixelShares's, the second spread evenly over each small tile by the golden
-// ratio, half a turn on from one tile to the next: that of interleaved gradient noise runs in slanting lines, which show
-// in the light of a small lamp on a rough wall, where few of any pixel's rays meet it.
+// A pixel's two shares for DiscPlace: the first PixelShares's, the second spread evenly over each small tile by the
+// golden ratio, half a turn on from one tile to the next: that of interleaved gradient noise runs in slanting lines,
+// which show in the light of a small lamp on a rough wall, where few of any pixel's rays meet it.
 const int kShareTile = 8;
 
 vec2 LobeShares(int x, int y)
@@ -277,7 +280,8 @@ float PixelLobe(uvec2 pixel)
 	return PixelRoughness(pixel) * sqrt(PixelLobeShare(pixel));
 }
 
-// What a history's texel is of: its frames and its surface's depth (PackShadowAge), its lobe and its normal; 0 for none.
+// What a history's texel is of: its frames and its surface's depth (PackShadowAge), its lobe and its normal; 0 for
+// none.
 const uint kSurfaceLobeShift = 16u;
 const uint kSurfaceLobeSteps = 63u;
 const uint kSurfaceNormalShift = 22u;
@@ -355,9 +359,10 @@ float GlossyBlurRadius(float breadth, float noise)
 	return max(breadth, noise * kNoisyGlossyBlur) * mix(kSettledGlossyBlur, 1.0f, noise);
 }
 
-float GlossyBlurWeight(int tap, int taps)
+// How much a tap so far off counts, of a blur of a deviation: a Gaussian, whose product across and down is round.
+float GlossyBlurWeight(float off, float deviation)
 {
-	return 1.0f - abs(float(tap)) / float(taps + 1);
+	return exp(-0.5f * off * off / (deviation * deviation));
 }
 
 // The weight a surface multiplies its reflection by, kept as its root, so ten bits do for a dark one's.

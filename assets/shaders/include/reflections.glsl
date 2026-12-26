@@ -326,7 +326,7 @@ void MirrorScene(
 	{
 		share = GlossyShare(roughness, mirrorRoughness, frame.glossy.y) *
 		        (1.0 - ShadowCascadeBlend(away, kShadowRayRange));
-		if (frame.effects.w == 0u || share <= 0.0)
+		if (frame.effects.w == 0u || share < kLeastGlossyShare)
 		{
 			spreadLobe = 0.0;
 			return;

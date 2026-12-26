@@ -231,7 +231,7 @@ Render::PathSettings Asking(Render::PathSettings settings, std::string_view key)
 	else if (key == kSoftShadowsKey)
 		settings.softShadows = true;
 	else if (key == kGlossyReflectionsKey)
-		settings.glossyReflections = Render::GlossyReflections::High;
+		settings.glossyReflections = Render::GlossyReflections::On;
 	return settings;
 }
 

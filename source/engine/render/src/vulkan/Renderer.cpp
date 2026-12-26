@@ -166,21 +166,24 @@ constexpr std::uint32_t kTemporalDepthsGroup = 8;
 // would not come back.
 constexpr float kLeastTemporalExposure = 1e-4f;
 
-// What each level of the glossy reflections spends (docs/rendering.md, "Glossy reflections"): how many
-// times as rough as a sharp ray is right for they reach; the pixels on a side of the square a ray is
-// traced for in a frame, 1 or 2; and the blur's taps either side of a pixel, across and then down.
+// How many times as rough as a sharp ray is right for the glossy reflections reach (docs/rendering.md,
+// "Glossy reflections").
+constexpr float kGlossyReach = 2.0f;
+
+// What each level of them spends: the pixels on a side of the square that a ray, and a texel of the
+// history, is for, 1 or 2; and the blur's taps either side of a pixel, across and then down.
 struct GlossyQuality
 {
-	float reach;
 	int raySide;
 	int blurTaps;
 };
-constexpr GlossyQuality kGlossyHigh{.reach = 2.0f, .raySide = 1, .blurTaps = 6};
+constexpr GlossyQuality kGlossyHigh{.raySide = 1, .blurTaps = 6};
+constexpr GlossyQuality kGlossyOn{.raySide = 2, .blurTaps = 3};
 
 
-GlossyQuality GlossyQualityOf(GlossyReflections /*level*/)
+GlossyQuality GlossyQualityOf(GlossyReflections level)
 {
-	return kGlossyHigh;
+	return level == GlossyReflections::High ? kGlossyHigh : kGlossyOn;
 }
 
 
@@ -447,6 +450,10 @@ void Renderer::SetPaths(const RenderPaths &wanted)
 	      &RenderPaths::rayReflections, &RenderPaths::softShadows, &RenderPaths::glossyReflections})
 		if ((made.*path).enabled)
 			m_paths.*path = wanted.*path;
+
+	// The last frame's reflections are of the other level's size: they are no history of this one's.
+	if (m_paths.glossyLevel != wanted.glossyLevel)
+		m_frameGlossy = false;
 	m_paths.glossyLevel = wanted.glossyLevel;
 }
 
@@ -1877,7 +1884,8 @@ void Renderer::WritePostSets()
 			{
 				reads.push_back(
 				    {set, 0,
-				     set == kPostGlossyBlur ? hdr : VkImageView{m_targets.glossyLight[slot].view}, false});
+				     set == kPostGlossyBlur ? hdr : VkImageView{m_targets.glossyLight[slot].view},
+				     false});
 				reads.push_back({set, 1, m_targets.glossySurfaces[slot].view, false});
 				reads.push_back({set, 2, m_targets.depthSampleView, false});
 				reads.push_back({set, 3, m_targets.glossyPixels.view, false});
@@ -2088,7 +2096,7 @@ void Renderer::CreatePipelines()
 	glossy.thirdColorFormat = kGlossyWeightFormat;
 	m_pMaterials->Init(
 	    m_textureSetLayout, m_meshLayout, m_rayMeshLayout, mesh, transparent, refractive, prepass,
-	    shadow, m_meshlets, glossy, m_glossyReflections ? kGlossyHigh.reach : 0.0f,
+	    shadow, m_meshlets, glossy, m_glossyReflections ? kGlossyReach : 0.0f,
 	    Glsl::kMirroredWhole);
 	m_pMaterials->SetTextureBudget(m_textureBudget);
 	m_pModels->Init(
@@ -2163,6 +2171,7 @@ void Renderer::CreatePipelines()
 		m_glossyBlurAcrossPipeline = m_pPipelines->Get({"glossy_blur", blur, m_postLayout});
 		blur.blend = BlendMode::Reflected;
 		m_glossyBlurPipeline = m_pPipelines->Get({"glossy_blur", blur, m_postLayout});
+		m_glossyBlurBetweenPipeline = m_pPipelines->Get({"glossy_blur_between", blur, m_postLayout});
 	}
 	post.colorFormat = kHdrFormat;
 	m_temporalPipeline = m_pPipelines->Get({"temporal", post, m_postLayout});
@@ -2586,7 +2595,7 @@ void Renderer::WriteFrame(
 	{
 		const GlossyQuality quality = GlossyQualityOf(m_paths.glossyLevel);
 		constants.glossy = {
-		    static_cast<float>(m_jitterIndex % Glsl::kGlossyTurns), quality.reach,
+		    static_cast<float>(m_jitterIndex % Glsl::kGlossyTurns), kGlossyReach,
 		    static_cast<float>(quality.raySide), static_cast<float>(quality.blurTaps)};
 	}
 	WriteRays(frame, draws, pixelAngle);
@@ -6009,13 +6018,18 @@ void Renderer::RecordGlossy(
 	const float history = m_lastGlossy ? 1.0f : 0.0f;
 	FullscreenPass pass;
 	pass.extent = m_targets.extent;
-	if (passIndex == m_glossyRaysPass)
+
+	// All but the last have a texel for each ray.
+	const auto side = static_cast<std::uint32_t>(GlossyQualityOf(m_paths.glossyLevel).raySide);
+	if (passIndex != m_glossyBlurPass)
 	{
-		const auto side = static_cast<std::uint32_t>(GlossyQualityOf(m_paths.glossyLevel).raySide);
-		pass.target = m_targets.glossyRays.view;
 		pass.extent = {
 		    Math::DivideUp(m_targets.extent.width, side),
 		    Math::DivideUp(m_targets.extent.height, side)};
+	}
+	if (passIndex == m_glossyRaysPass)
+	{
+		pass.target = m_targets.glossyRays.view;
 		pass.pipeline = m_glossyRaysPipeline;
 		pass.set = kPostGlossyRays;
 		pass.first = {sample, 0.0f, 0.0f};
@@ -6042,7 +6056,9 @@ void Renderer::RecordGlossy(
 		const bool down = passIndex == m_glossyBlurPass;
 		pass.target =
 		    down ? VkImageView{m_targets.sceneColourView} : VkImageView{Hdr(m_currentFrame).view};
-		pass.pipeline = down ? m_glossyBlurPipeline : m_glossyBlurAcrossPipeline;
+		pass.pipeline = !down      ? m_glossyBlurAcrossPipeline
+		                : side > 1 ? m_glossyBlurBetweenPipeline
+		                           : m_glossyBlurPipeline;
 		pass.set = down ? kPostGlossyBlur : kPostGlossyBlurAcross;
 		pass.first = {sample, down ? 1.0f : 0.0f, 0.0f};
 		pass.load = down;

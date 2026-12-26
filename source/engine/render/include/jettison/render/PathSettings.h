@@ -10,16 +10,19 @@
 namespace Jettison::Render
 {
 // What a rougher surface mirrors by rays, blurred as its roughness says, and how well
-// (docs/rendering.md, "Glossy reflections"): High is the most a good card can draw. In the order a
-// screen lists them, with their names on the command line and in the settings (--glossy-reflections,
-// render.glossyReflections).
+// (docs/rendering.md, "Glossy reflections"): On has a ray for a quarter of the pixels each
+// frame, High one for each, for a good card. In the order a screen lists them, with their names on the
+// command line and in the settings (--glossy-reflections, render.glossyReflections).
 enum class GlossyReflections : std::uint8_t
 {
 	Off,
+	On,
 	High
 };
-inline constexpr std::array<std::pair<std::string_view, GlossyReflections>, 2> kGlossyReflectionsNames{
-    {{"high", GlossyReflections::High}, {"off", GlossyReflections::Off}}};
+inline constexpr std::array<std::pair<std::string_view, GlossyReflections>, 3> kGlossyReflectionsNames{
+    {{"high", GlossyReflections::High},
+     {"on", GlossyReflections::On},
+     {"off", GlossyReflections::Off}}};
 
 // The optional paths the player allows (--no-meshlets, --no-ray-tracing, --no-opacity-micromaps,
 // --no-mega-geometry, and the settings render.meshlets, render.rayTracing, render.opacityMicromaps and

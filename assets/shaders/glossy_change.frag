@@ -84,12 +84,16 @@ void main()
 	}
 	if (held == 0.0)
 		return;
+	float mean = off / held;
 	float seen = sqrt(squares / held);
+
+	// About their own mean: a change all the rays show is no chance, however few they are.
+	float chance = sqrt(max(squares / held - mean * mean, 0.0));
 	ivec2 lastTile = clamp(
 	    tile - ivec2(round(motion / held / float(kGlossyTile))), ivec2(0), textureSize(lastTiles, 0) - 1);
 	float before = texelFetch(lastTiles, lastTile, 0).y;
 	outTile.x = GlossyKept(
-	    off / held, max(max(seen, before), kLeastGlossySpread * brightness / held), held);
+	    mean, max(max(chance, before), kLeastGlossySpread * brightness / held), held);
 	outTile.z = brightness / held;
 	outTile.y = before > 0.0 && outTile.x > 0.0
 	                ? sqrt(mix(before * before, seen * seen, kGlossySpreadKept))

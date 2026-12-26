@@ -228,6 +228,10 @@ TEST_CASE("Display settings: glossy reflections are off, and need ray-traced ref
 	CHECK(run.renderer.drawn.glossyReflections.enabled);
 	CHECK(run.renderer.drawn.glossyLevel == Render::GlossyReflections::High);
 	CHECK(run.Of(kGlossyReflectionsKey).current == "high");
+	CHECK(run.Of(kGlossyReflectionsKey).choices.size() == 3);
+	run.display.Set(kGlossyReflectionsKey, "on", run.renderer);
+	CHECK(run.renderer.drawn.glossyLevel == Render::GlossyReflections::On);
+	CHECK(run.Of(kGlossyReflectionsKey).current == "on");
 	run.display.Set(kRayReflectionsKey, "false", run.renderer);
 	CHECK_FALSE(run.renderer.drawn.glossyReflections.enabled);
 	CHECK(run.Of(kGlossyReflectionsKey).why == kWhyRayReflections);

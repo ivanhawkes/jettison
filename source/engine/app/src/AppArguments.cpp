@@ -108,7 +108,7 @@ void PrintUsage(const char *argv0)
 	             " [--gpu <name>] [--no-meshlets] [--meshlet-pool <slots>] "
 	             "[--geometry-budget <MiB>] [--texture-budget <MiB>] [--no-ray-tracing] "
 	             "[--[no-]ray-shadows] [--[no-]ray-occlusion] [--[no-]ray-reflections] "
-	             "[--[no-]soft-shadows] [--glossy-reflections <off | high>] "
+	             "[--[no-]soft-shadows] [--glossy-reflections <off | on | high>] "
 	             "[--[no-]cinematic-hair] "
 	             "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
 	             " [--no-sound] "

@@ -84,6 +84,7 @@ TEST_CASE("each optional render path has a flag that turns it off")
 	CHECK_FALSE(defaults->glossyReflections);
 	using Jettison::Render::GlossyReflections;
 	CHECK(Parse({"--glossy-reflections", "high"})->glossyReflections == GlossyReflections::High);
+	CHECK(Parse({"--glossy-reflections", "on"})->glossyReflections == GlossyReflections::On);
 	CHECK(Parse({"--glossy-reflections", "off"})->glossyReflections == GlossyReflections::Off);
 	CHECK_FALSE(Parse({"--glossy-reflections", "true"}));
 

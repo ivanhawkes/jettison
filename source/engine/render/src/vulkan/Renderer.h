@@ -1183,6 +1183,7 @@ class Renderer : private GradeTables
 	PipelineRef m_glossyHistoryPipeline;
 	PipelineRef m_glossyBlurAcrossPipeline;
 	PipelineRef m_glossyBlurPipeline;
+	PipelineRef m_glossyBlurBetweenPipeline;
 	PipelineRef m_temporalDepthsPipeline;
 	PipelineRef m_depthOfFieldPipeline;
 	PipelineRef m_skyPipeline;

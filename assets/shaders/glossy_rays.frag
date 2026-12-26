@@ -30,8 +30,8 @@ layout(set = 1, binding = 1) uniform usampler2D glossyPixels;
 // post.parameters, xy: where in a pixel its sample is.
 #include "post_pass.glsl"
 
-// x: the light the ray met (PackLight), of what the surface's own lobe lets by, without its reflectance; y: how far what
-// it met is seen to stand behind the surface (ReachShare), as a float's bits, 0 for no ray.
+// x: the light the ray met (PackLight), of what the surface's own lobe lets by, without its reflectance; y: how far
+// what it met is seen to stand behind the surface (ReachShare), as a float's bits, 0 for no ray.
 layout(location = 0) out uvec2 outRay;
 
 float TurnTo(ivec2 pixel, vec3 normal)

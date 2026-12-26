@@ -328,6 +328,7 @@ hair-cards-occlusion-rays --scene $CONTENT/scene/hair-cards.yaml --run view|occl
 # The canopies, whose far panes show the pods' tops. And the eye close up before a lit window and someone
 # standing, both in its cornea.
 reflections --scene $CONTENT/scene/reflections.yaml --run display|display|face|ui/screen-gauges.rml|1020|360 --ray-shadows --ray-reflections
+reflections-glossy --scene $CONTENT/scene/reflections.yaml --run display|display|face|ui/screen-gauges.rml|1020|360 --ray-shadows --ray-reflections --glossy-reflections on --after-frames 48
 reflections-high --scene $CONTENT/scene/reflections.yaml --run display|display|face|ui/screen-gauges.rml|1020|360 --ray-shadows --ray-reflections --glossy-reflections high --after-frames 48
 reflections-none --scene $CONTENT/scene/reflections.yaml --run display|display|face|ui/screen-gauges.rml|1020|360 --ray-shadows
 polished-hull --scene $CONTENT/scene/polished-hull.yaml --ray-shadows

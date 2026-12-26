@@ -12,8 +12,8 @@ layout(set = 1, binding = 1) uniform sampler2D sceneMotion;
 layout(set = 1, binding = 2) uniform usampler2D glossyPixels;
 layout(set = 1, binding = 6) uniform usampler2D glossyRays;
 
-// The history: its mean light, and in the alpha the mean of one over its rays' reach (kLeastReachShare); and what each texel is of
-// (PackGlossySurface).
+// The history: its mean light, and in the alpha the mean of one over its rays' reach (kLeastReachShare); and what each
+// texel is of (PackGlossySurface).
 layout(set = 1, binding = 3) uniform sampler2D lastLight;
 layout(set = 1, binding = 4) uniform usampler2D lastSurfaces;
 
@@ -47,8 +47,9 @@ vec2 DepthGradient(ivec2 pixel, float depth)
 	return vec2(abs(left) < abs(right) ? left : right, abs(above) < abs(below) ? above : below);
 }
 
-// The history of what a pixel's surface reflects, given what the opaque pass left of it and how far its rays reach on the mean:
-// where the reflection stood last frame, and where that is another surface or another lobe, where the surface did.
+// The history of what a pixel's surface reflects, given what the opaque pass left of it and how far its rays reach on
+// the mean: where the reflection stood last frame, and where that is another surface or another lobe, where the surface
+// did.
 GlossyHistory LastGlossy(ivec2 pixel, float depth, uvec2 marked, float reach)
 {
 	GlossyHistory none = GlossyHistory(vec3(0.0), 0.0, 0.0, vec2(0.0));
@@ -56,6 +57,7 @@ GlossyHistory LastGlossy(ivec2 pixel, float depth, uvec2 marked, float reach)
 	if (own.w <= 0.0)
 		return none;
 	ivec2 size = ivec2(frame.clusterTile.zw);
+	int side = int(frame.glossy.z);
 	vec2 scale = vec2(frame.projection[0][0], frame.projection[1][1]);
 	vec2 place = vec2(pixel) + 0.5 - jitter.xy;
 	float viewDepth = ViewDepthOfReversed(depth, frame.clusterDepth.x);
@@ -67,13 +69,14 @@ GlossyHistory LastGlossy(ivec2 pixel, float depth, uvec2 marked, float reach)
 	    place, depth, own, behind, vec2(size), scale, frame.clusterDepth.x, transpose(mat3(frame.view)),
 	    lastViewProjection);
 	vec2 gradient = DepthGradient(pixel, depth);
-	float slope = (abs(gradient.x) + abs(gradient.y)) / depth;
+	float slope = (abs(gradient.x) + abs(gradient.y)) / depth * float(side);
+	ivec2 texels = (size + side - 1) / side;
 	for (int attempt = mirrored.w > 0.0 ? 0 : 1; attempt < 2; ++attempt)
 	{
 		vec2 motion = attempt == 0 ? mirrored.xy : own.xy;
-		vec2 at = vec2(pixel) + 0.5 - motion;
+		vec2 at = (vec2(pixel) + 0.5 - motion) / float(side);
 		ivec2 texel = ivec2(floor(at));
-		if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, size)))
+		if (any(lessThan(texel, ivec2(0))) || any(greaterThanEqual(texel, texels)))
 			continue;
 
 		// What the surface's own plane has there.
@@ -88,7 +91,7 @@ GlossyHistory LastGlossy(ivec2 pixel, float depth, uvec2 marked, float reach)
 			ivec2 tap = first + ivec2(index & 1, index >> 1);
 			vec2 share = max(1.0 - abs(vec2(tap) + 0.5 - at), 0.0);
 			float weight = still ? 1.0 : share.x * share.y;
-			if (weight <= 0.0 || any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(tap, size)))
+			if (weight <= 0.0 || any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(tap, texels)))
 				continue;
 			uint surface = texelFetch(lastSurfaces, tap, 0).x;
 			if (surface == 0u || !SameSurface(lastDepth, SurfaceDepth(surface), slope) ||

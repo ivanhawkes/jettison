@@ -31,11 +31,27 @@ using namespace Jettison::Render;
 
 namespace
 {
-// How many times as rough as that the high level reaches.
-constexpr float kHighReach = 2.0f;
+// How many times as rough as that they reach.
+constexpr float kReach = 2.0f;
 
 // What a material traces sharply to where it names nothing (reflectionRoughness).
 constexpr float kLimit = 0.3f;
+
+// Both levels, a pass of a test each.
+GlossyReflections EitherLevel()
+{
+	GlossyReflections level = GlossyReflections::Off;
+	SUBCASE("on")
+	{
+		level = GlossyReflections::On;
+	}
+	SUBCASE("high")
+	{
+		level = GlossyReflections::High;
+	}
+	return level;
+}
+
 
 // The rays a reference is the mean of.
 constexpr int kManyRays = 16384;
@@ -78,24 +94,25 @@ class MirrorStage : public Stage
 	static constexpr double kEdge = 3.0;
 	static constexpr glm::dvec3 kPlate{1.0, 1.4, 0.02};
 
-	static PathSettings Paths(bool glossy)
+	static PathSettings Paths(GlossyReflections level)
 	{
 		return {
 		    .rayShadows = true,
 		    .rayOcclusion = false,
 		    .rayReflections = true,
-		    .glossyReflections = glossy ? GlossyReflections::High : GlossyReflections::Off};
+		    .glossyReflections = level};
 	}
 
-	static RendererOptions Options()
+	static RendererOptions Options(GlossyReflections level)
 	{
 		RendererOptions options;
 		options.ambientOcclusion = false;
-		options.paths = Paths(true);
+		options.paths = Paths(level);
 		return options;
 	}
 
-	explicit MirrorStage(float roughness, float glow = 1.0f) : Stage{Options()}
+	explicit MirrorStage(GlossyReflections level, float roughness, float glow = 1.0f) :
+	    Stage{Options(level)}
 	{
 		if (!pRenderer)
 			return;
@@ -294,19 +311,19 @@ TEST_CASE("Glossy reflections: they begin where a sharp ray is whole and end at 
 {
 	CHECK(Glsl::LobeShare(Glsl::kMirroredWhole * kLimit, kLimit) == 0.0f);
 	CHECK(Glsl::LobeShare(Glsl::kLobeWhole * kLimit, kLimit) == 1.0f);
-	CHECK(Glsl::GlossyShare(Glsl::kGlossyWhole * kHighReach * kLimit, kLimit, kHighReach) == 1.0f);
-	CHECK(Glsl::GlossyShare(kHighReach * kLimit, kLimit, kHighReach) == 0.0f);
+	CHECK(Glsl::GlossyShare(Glsl::kGlossyWhole * kReach * kLimit, kLimit, kReach) == 1.0f);
+	CHECK(Glsl::GlossyShare(kReach * kLimit, kLimit, kReach) == 0.0f);
 
 	// A material that refuses the rays.
-	CHECK(Glsl::GlossyShare(0.0f, 0.0f, kHighReach) == 0.0f);
+	CHECK(Glsl::GlossyShare(0.0f, 0.0f, kReach) == 0.0f);
 	for (float roughness = 0.0f; roughness < 0.7f; roughness += 0.001f)
 	{
 		const float next = roughness + 0.001f;
 		CHECK(std::abs(Glsl::LobeShare(next, kLimit) - Glsl::LobeShare(roughness, kLimit)) < 0.03f);
 		CHECK(
 		    std::abs(
-		        Glsl::GlossyShare(next, kLimit, kHighReach) -
-		        Glsl::GlossyShare(roughness, kLimit, kHighReach)) < 0.03f);
+		        Glsl::GlossyShare(next, kLimit, kReach) -
+		        Glsl::GlossyShare(roughness, kLimit, kReach)) < 0.03f);
 	}
 }
 
@@ -379,6 +396,14 @@ TEST_CASE("Glossy reflections: chance costs a history nothing, and a change all 
 	CHECK(Glsl::GlossyBlurRadius(10.0f, 1.0f) == 10.0f);
 	CHECK(Glsl::GlossyBlurRadius(10.0f, 0.0f) == 10.0f * Glsl::kSettledGlossyBlur);
 	CHECK(Glsl::GlossyBlurRadius(1.0f, 0.0f) < 0.5f);
+
+	// Across and then down it is round: as much at a distance along the diagonal as along an axis.
+	for (const float off : {1.0f, 3.0f, 6.0f})
+	{
+		const float aside = off * std::numbers::sqrt2_v<float> * 0.5f;
+		const float diagonal = Glsl::GlossyBlurWeight(aside, 3.0f) * Glsl::GlossyBlurWeight(aside, 3.0f);
+		CHECK(diagonal == doctest::Approx(Glsl::GlossyBlurWeight(off, 3.0f)).epsilon(0.001));
+	}
 	CHECK(Glsl::MostGlossyFrames(0.4f, glm::vec2{0.0f}) == Glsl::kStillGlossyFrames);
 	CHECK(Glsl::MostGlossyFrames(0.4f, glm::vec2{9.0f, 0.0f}) == Glsl::kMovingGlossyFrames);
 }
@@ -386,10 +411,11 @@ TEST_CASE("Glossy reflections: chance costs a history nothing, and a change all 
 
 TEST_CASE("Glossy reflections: a rough mirror shows what many rays do, sharper the nearer it is")
 {
+	const GlossyReflections level = EitherLevel();
 	for (const float roughness : {0.3f, 0.45f})
 	{
 		CAPTURE(roughness);
-		MirrorStage stage{roughness};
+		MirrorStage stage{level, roughness};
 		if (!stage.pRenderer)
 			return;
 		const TextureData frame = stage.Shot();
@@ -434,6 +460,9 @@ TEST_CASE("Glossy reflections: a rough mirror shows what many rays do, sharper t
 			// The nearest's edge is a few pixels wide, less than its blur.
 			CHECK(drawn / reference == doctest::Approx(1.0).epsilon(plate == 0 ? 0.08 : 0.03));
 			CHECK(most < (plate == 0 ? 0.25 : 0.07));
+			MESSAGE(
+			    "light " << drawn / reference << ", most off " << most << ", edge " << widths[plate]
+			             << " for " << wide[plate]);
 			CHECK(widths[plate] >= wide[plate] - 1.0);
 			CHECK(widths[plate] < wide[plate] + 8.0);
 		}
@@ -445,11 +474,12 @@ TEST_CASE("Glossy reflections: a rough mirror shows what many rays do, sharper t
 
 TEST_CASE("Glossy reflections: a small bright thing is no sparks, and its light is not lost")
 {
+	const GlossyReflections level = EitherLevel();
 	// Ten times the display's white, and a tenth as wide and high as the others.
 	constexpr float kGlow = 10.0f;
 	constexpr float kRoughness = 0.45f;
 	constexpr glm::dvec3 kSmall{0.1, 0.1, 0.02};
-	MirrorStage stage{kRoughness, kGlow};
+	MirrorStage stage{level, kRoughness, kGlow};
 	if (!stage.pRenderer)
 		return;
 	const glm::dvec3 at{1.0, 0.0, 2.0};
@@ -513,7 +543,8 @@ TEST_CASE("Glossy reflections: a small bright thing is no sparks, and its light 
 
 TEST_CASE("Glossy reflections: a still scene's are still")
 {
-	MirrorStage stage{0.45f};
+	const GlossyReflections level = EitherLevel();
+	MirrorStage stage{level, 0.45f};
 	if (!stage.pRenderer)
 		return;
 	const TextureData settled = stage.Shot();
@@ -539,7 +570,8 @@ TEST_CASE("Glossy reflections: a still scene's are still")
 
 TEST_CASE("Glossy reflections: what has moved on is gone from the mirror, and is where it is")
 {
-	MirrorStage stage{0.45f};
+	const GlossyReflections level = EitherLevel();
+	MirrorStage stage{level, 0.45f};
 	if (!stage.pRenderer)
 		return;
 	const auto place = [&](double x, double y)
@@ -575,7 +607,8 @@ TEST_CASE("Glossy reflections: what has moved on is gone from the mirror, and is
 
 TEST_CASE("Glossy reflections: a mirror passed by shows what it does to a camera that stays")
 {
-	MirrorStage stage{0.45f};
+	const GlossyReflections level = EitherLevel();
+	MirrorStage stage{level, 0.45f};
 	if (!stage.pRenderer)
 		return;
 	auto &camera = stage.scene.Registry().get<Scene::CameraComponent>(stage.camera);
@@ -605,9 +638,32 @@ TEST_CASE("Glossy reflections: a mirror passed by shows what it does to a camera
 }
 
 
+TEST_CASE("Glossy reflections: a change of level shows the same at once, not the other's history")
+{
+	MirrorStage stage{GlossyReflections::High, 0.45f};
+	if (!stage.pRenderer)
+		return;
+	TextureData before = stage.Shot();
+	for (const GlossyReflections level : {GlossyReflections::On, GlossyReflections::High})
+	{
+		stage.pRenderer->SetPaths(MirrorStage::Paths(level));
+		const TextureData after = stage.Shot();
+		const std::uint32_t row = MirrorStage::Row(after, 0.0);
+		float most = 0.0f;
+		for (std::uint32_t x = 0; x < MirrorStage::Column(after, MirrorStage::kEdge); ++x)
+			most = std::max(
+			    most, std::abs(MirrorStage::LightAt(before, x, row) - MirrorStage::LightAt(after, x, row)));
+		CHECK(most < 0.15f);
+		MESSAGE("most " << most);
+		stage.Frames(Stage::kSettled);
+		before = stage.Shot();
+	}
+}
+
+
 TEST_CASE("Glossy reflections: a frame with no history has none, and so has every frame without them")
 {
-	MirrorStage stage{0.45f};
+	MirrorStage stage{GlossyReflections::High, 0.45f};
 	if (!stage.pRenderer)
 		return;
 
@@ -615,7 +671,7 @@ TEST_CASE("Glossy reflections: a frame with no history has none, and so has ever
 	const TextureData glossy = stage.Shot();
 	const TextureData first = stage.Shot(0.0);
 	CHECK_FALSE(stage.pRenderer->GetFrameStats().glossyReflections);
-	stage.pRenderer->SetPaths(MirrorStage::Paths(false));
+	stage.pRenderer->SetPaths(MirrorStage::Paths(GlossyReflections::Off));
 	CHECK_FALSE(stage.pRenderer->Paths().glossyReflections.enabled);
 	const TextureData sharp = stage.Shot(0.0);
 	CHECK(Difference(first, sharp) == 0);
@@ -629,12 +685,13 @@ TEST_CASE("Glossy reflections: a mirror sharp enough for one ray, and one past t
 	{
 		CAPTURE(roughness);
 		std::array<TextureData, 2> frames;
-		for (const bool glossy : {false, true})
+		for (const GlossyReflections level : {GlossyReflections::Off, GlossyReflections::High})
 		{
-			MirrorStage stage{roughness};
+			const bool glossy = level != GlossyReflections::Off;
+			MirrorStage stage{GlossyReflections::High, roughness};
 			if (!stage.pRenderer)
 				return;
-			stage.pRenderer->SetPaths(MirrorStage::Paths(glossy));
+			stage.pRenderer->SetPaths(MirrorStage::Paths(level));
 			stage.Frames(Stage::kSettled);
 			frames.at(glossy ? 1 : 0) = stage.Shot();
 

@@ -179,6 +179,9 @@ foreach(program IN ITEMS shadow_rays shadow_history shadow_blur)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/${program}.frag OUTPUT shaders/${program}_lamp.frag DEFINES LAMP)
 endforeach()
+# The glossy reflections' last pass where a ray is for more pixels than one.
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/glossy_blur.frag OUTPUT shaders/glossy_blur_between.frag DEFINES BETWEEN)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/particle.frag OUTPUT shaders/particle_soft_rays.frag DEFINES RAY_QUERY SOFT)
 jettison_compile_shader_variant(jettison_assets
@@ -197,7 +200,7 @@ foreach(program IN ITEMS output sky sky_capture atmosphere brdf_lut skin_lut pre
 		prefilter_irradiance ssao ssao_rays ssao_blur bloom_down bloom_up outline_seed outline_flood outlines
 		depth_of_field overlay_filter rays_view screen_picture outlines_motion temporal shadow_rays shadow_change
 		shadow_history shadow_blur shadow_rays_lamp shadow_history_lamp shadow_blur_lamp glossy_change
-		glossy_history glossy_blur glossy_rays)
+		glossy_history glossy_blur glossy_blur_between glossy_rays)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/fullscreen.vert OUTPUT shaders/${program}.vert)
 endforeach()
