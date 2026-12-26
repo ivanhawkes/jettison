@@ -265,7 +265,8 @@ struct GpuEmitter
 	glm::vec4 albedo{0.0f};
 
 	// x: 1 when its slots are drawn sorted, furthest first, y: the metres a particle fades over where
-	// it nears a surface behind it, 0 for none.
+	// it nears a surface behind it, 0 for none, z: 1 where they are passing: so fast for their
+	// size that each is somewhere else by the next frame, as a spark is and a plume is not.
 	glm::vec4 layering{0.0f};
 
 	// x: the first slot in the pool, y: the slots, z: the slot of the first birth this frame, as an

@@ -5,11 +5,16 @@
 // of the pool, six vertices each, two triangles of a quad facing the camera. A slot holding none is
 // every vertex at one point, which draws nothing. A stretched particle is drawn out behind it along
 // its path, by the stretch's seconds of its motion, as a streak or a spark. A sorted emitter's
-// instances are its slots in the order particles_sort.comp put them in, furthest first.
+// instances are its slots in the order particles_sort.comp put them in, furthest first. Built with
+// LIGHT_ALONE as particle_light, for a frame temporally anti-aliased already (particle.frag): without the
+// jitter the scene was drawn with.
 
 #include "draw.glsl"
 #include "frame.glsl"
 #include "particles.glsl"
+#ifdef LIGHT_ALONE
+#include "motion.glsl"
+#endif
 
 layout(std430, set = 0, binding = 13) readonly buffer ParticlePool
 {
@@ -78,6 +83,9 @@ void main()
 	vec3 end = head ? viewCentre + vec3(along * radius, 0.0) : tail - vec3(along * radius, 0.0);
 	vec3 viewPosition = end + vec3(side * (corner.y * radius), 0.0);
 	gl_Position = frame.projection * vec4(viewPosition, 1.0);
+#ifdef LIGHT_ALONE
+	gl_Position.xy -= jitter.xy * 2.0 / frame.clusterTile.zw * gl_Position.w;
+#endif
 	float forward = head ? radius : -radius - streak;
 
 	vec4 color = mix(emitter.colorStart, emitter.colorEnd, life);

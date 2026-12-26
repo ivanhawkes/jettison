@@ -12,6 +12,7 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -1040,6 +1041,31 @@ void Renderer::CreatePassList()
 		     {m_hdrResource, Usage::ColorAttachment}});
 	}
 
+	// The particles that are light alone, over a copy of the frame the resolve made: the next frame's
+	// history is without them, so what they pass over keeps its own. The copy is made where the scene
+	// was drawn, which nothing reads after the resolve, and the passes after read it in the frame's
+	// place (PresentFrom). Recorded in a frame with any.
+	if (m_temporal)
+	{
+		m_lightCopyPass = m_passes.AddPass(
+		    "particle-light-copy", PassKind::Transfer,
+		    {{m_hdrResource, Usage::TransferRead}, {m_sceneColourResource, Usage::TransferWrite}});
+		m_particleLightPass = m_passes.AddPass(
+		    "particle-light", PassKind::Graphics,
+		    {{m_sceneColourResource, Usage::ColorAttachment},
+		     {m_depthResource, Usage::DepthAttachment},
+		     {m_stencilResource, Usage::StencilAttachment},
+		     {m_resolvedDepthResource, Usage::SampledFragment},
+		     {m_particlesResource, Usage::StorageReadVertex},
+		     {m_particleOrderResource, Usage::StorageReadVertex}});
+	}
+	const auto readsFrame = [&](std::vector<PassUse> uses)
+	{
+		if (m_temporal)
+			uses.push_back({m_sceneColourResource, Usage::SampledFragment});
+		return uses;
+	};
+
 	// The debug view of the rays, over the frame it takes the place of. Recorded where it is shown.
 	if (rays)
 		m_raysViewPass = m_passes.AddPass(
@@ -1054,8 +1080,12 @@ void Renderer::CreatePassList()
 	for (std::uint32_t level = 0; level < kBloomLevelCount; ++level)
 		m_bloomDownPasses[level] = m_passes.AddPass(
 		    "bloom-down-" + std::to_string(level + 1), PassKind::Graphics,
-		    {{level == 0 ? m_hdrResource : m_bloomResources[level - 1], Usage::SampledFragment},
-		     {m_bloomResources[level], Usage::ColorAttachment}});
+		    level == 0 ? readsFrame(
+		                     {{m_hdrResource, Usage::SampledFragment},
+		                      {m_bloomResources[0], Usage::ColorAttachment}})
+		               : std::vector<PassUse>{
+		                     {m_bloomResources[level - 1], Usage::SampledFragment},
+		                     {m_bloomResources[level], Usage::ColorAttachment}});
 	for (std::uint32_t level = kBloomLevelCount - 1; level-- > 0;)
 		m_bloomUpPasses[level] = m_passes.AddPass(
 		    "bloom-up-" + std::to_string(level + 1), PassKind::Graphics,
@@ -1071,18 +1101,20 @@ void Renderer::CreatePassList()
 	// frame a sequence shows one in.
 	m_depthOfFieldPass = m_passes.AddPass(
 	    "depth-of-field", PassKind::Graphics,
-	    {{m_hdrResource, Usage::SampledFragment},
-	     {m_resolvedDepthResource, Usage::SampledFragment},
-	     {m_depthOfFieldResource, Usage::ColorAttachment}});
+	    readsFrame(
+	        {{m_hdrResource, Usage::SampledFragment},
+	         {m_resolvedDepthResource, Usage::SampledFragment},
+	         {m_depthOfFieldResource, Usage::ColorAttachment}}));
 	m_outputPass = m_passes.AddPass(
 	    "output", PassKind::Graphics,
-	    {{m_hdrResource, Usage::SampledFragment},
-	     {m_bloomResources[0], Usage::SampledFragment},
-	     {m_resolvedStencilResource, Usage::StencilRead},
-	     {m_depthOfFieldResource, Usage::SampledFragment},
-	     {m_resolvedDepthResource, Usage::SampledFragment},
-	     {m_swapchainResource, Usage::ColorAttachment},
-	     {m_uiStencilResource, Usage::StencilAttachment}});
+	    readsFrame(
+	        {{m_hdrResource, Usage::SampledFragment},
+	         {m_bloomResources[0], Usage::SampledFragment},
+	         {m_resolvedStencilResource, Usage::StencilRead},
+	         {m_depthOfFieldResource, Usage::SampledFragment},
+	         {m_resolvedDepthResource, Usage::SampledFragment},
+	         {m_swapchainResource, Usage::ColorAttachment},
+	         {m_uiStencilResource, Usage::StencilAttachment}}));
 
 	// The cluster check's copy. It is in every frame's plan, checked or not, and records its copies
 	// only when the check is on: the plan the gate's synchronization validation runs is then the
@@ -1167,7 +1199,9 @@ void Renderer::CreateTargets()
 	m_targets.sceneColour = m_pDeviceContext->CreateImage(
 	    extent.width, extent.height, 1, samples, kHdrFormat, VK_IMAGE_TILING_OPTIMAL,
 	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-	        (m_temporal ? VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0),
+	        (m_temporal ? VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+	                          VK_IMAGE_USAGE_TRANSFER_DST_BIT
+	                    : 0),
 	    "scene-colour");
 	m_targets.sceneColourView = m_pDeviceContext->CreateImageView(
 	    m_targets.sceneColour.handle, kHdrFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
@@ -1629,6 +1663,7 @@ void Renderer::WriteFrameSet(FrameData &frame)
 
 void Renderer::WritePostSets()
 {
+	m_slotFromSceneColour = {};
 	// What each post pass reads, by binding: its sampler, its view, and the layout the pass list has
 	// the image in when the pass runs. A binding a pass's program does not read is left unwritten.
 	struct Read
@@ -1729,6 +1764,32 @@ void Renderer::WritePostSets()
 		    m_pDeviceContext->GetLogicalDevice(), static_cast<uint32_t>(writes.size()), writes.data(),
 		    0, nullptr);
 	}
+}
+
+
+void Renderer::PresentFrom(bool sceneColour)
+{
+	if (std::exchange(m_slotFromSceneColour[m_currentFrame], sceneColour) == sceneColour)
+		return;
+	const VkImageView view =
+	    sceneColour ? VkImageView{m_targets.sceneColourView} : VkImageView{Hdr(m_currentFrame).view};
+	const VkDescriptorImageInfo filtered{
+	    m_linearSampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	const VkDescriptorImageInfo whole{m_outputSampler, view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	std::array<VkWriteDescriptorSet, 3> writes{};
+	constexpr std::array<PostSet, 3> kReaders{kPostBloomDown, kPostDepthOfField, kPostOutput};
+	for (std::size_t index = 0; index < writes.size(); ++index)
+	{
+		VkWriteDescriptorSet &write = writes[index];
+		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		write.dstSet = m_postSets[m_currentFrame][kReaders[index]];
+		write.descriptorCount = 1;
+		write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+		write.pImageInfo = kReaders[index] == kPostOutput ? &whole : &filtered;
+	}
+	vkUpdateDescriptorSets(
+	    m_pDeviceContext->GetLogicalDevice(), static_cast<uint32_t>(writes.size()), writes.data(), 0,
+	    nullptr);
 }
 
 
@@ -1908,6 +1969,8 @@ void Renderer::CreatePipelines()
 		m_raySoftParticlePipeline = m_pPipelines->Get(
 		    {std::string{"particle_soft"} + kRayVariantSuffix, particle, m_rayMeshLayout});
 	}
+	if (m_temporal)
+		m_particleLightPipeline = m_pPipelines->Get({"particle_light", particle, m_meshLayout});
 	m_particleStepPipeline = m_pPipelines->GetCompute("particles", m_particleLayout);
 	m_particleSortPipeline = m_pPipelines->GetCompute("particles_sort", m_particleLayout);
 	m_deformPipeline = m_pPipelines->GetCompute("deform", m_deformLayout);
@@ -2471,6 +2534,51 @@ void Renderer::WriteMotions(FrameData &frame, const std::vector<SceneDrawCommand
 	std::ranges::transform(draws, m_lastTransforms.begin(), &SceneDrawCommand::renderTransform);
 	m_lastBounds.resize(draws.size());
 	std::ranges::transform(draws, m_lastBounds.begin(), &SceneDrawCommand::bounds);
+}
+
+
+void Renderer::TakeOutParticleLight(const std::vector<SceneDrawCommand> &draws)
+{
+	m_lightAlone.assign(m_emitterDraws.size(), 0);
+	m_frameParticleLight = false;
+	if (!m_temporal || m_debugView != DebugView::Shaded)
+		return;
+	const glm::vec2 viewport{
+	    static_cast<float>(m_targets.extent.width), static_cast<float>(m_targets.extent.height)};
+	const auto onScreen = [&](const Math::DSphere &bounds)
+	{
+		return ScreenBounds(
+		    m_frameView.camera, m_frameView.projection, bounds.centre, bounds.radius, viewport);
+	};
+	const auto overlap = [](const glm::vec4 &a, const glm::vec4 &b)
+	{ return a.x < b.z && b.x < a.z && a.y < b.w && b.y < a.w; };
+
+	// From the nearest back, so what a thing may be behind is known by then.
+	std::vector<glm::vec4> &nearer = m_nearerScratch;
+	nearer.clear();
+	for (const SortedBatch &sorted : std::views::reverse(m_transparentBatches))
+	{
+		if (!sorted.particles)
+		{
+			for (std::uint32_t index = 0; index < sorted.batch.instanceCount; ++index)
+				nearer.push_back(onScreen(
+				    draws[m_instanceDraws[sorted.batch.firstInstance + index] & ~kOutgoingLevel]
+				        .bounds));
+			continue;
+		}
+		const EmitterDraw &emitter = m_emitterDraws[sorted.emitter];
+		const glm::vec4 bounds = onScreen(emitter.bounds);
+		if (emitter.gpu.layering.z != 0.0f && emitter.gpu.shape.w == 0.0f &&
+		    emitter.gpu.albedo.a == 0.0f &&
+		    std::ranges::none_of(
+		        nearer, [&](const glm::vec4 &other) { return overlap(other, bounds); }))
+		{
+			m_lightAlone[sorted.emitter] = 1;
+			m_frameParticleLight = true;
+		}
+		else
+			nearer.push_back(bounds);
+	}
 }
 
 
@@ -3306,6 +3414,8 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	BuildBackToFront(m_sortedScratch, m_transparentBatches, m_instanceDraws);
 	m_frameStats.transparentBatches = static_cast<std::uint32_t>(m_transparentBatches.size());
 	m_viewInstances = m_instanceDraws.size();
+	TakeOutParticleLight(draws);
+	PresentFrom(m_frameParticleLight);
 	for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
 		join(m_shadowBatches[cascade], m_listInstances[1 + cascade]);
 
@@ -3396,7 +3506,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	m_frameSoft = false;
 	for (const SortedBatch &sorted : m_transparentBatches)
 	{
-		if (!sorted.particles)
+		if (!sorted.particles || m_lightAlone[sorted.emitter] != 0)
 			continue;
 		const GpuEmitter &emitter = m_emitterDraws[sorted.emitter].gpu;
 		if (emitter.layering.x != 0.0f)
@@ -4410,6 +4520,16 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 				    m_currentFrame, commandBuffer, frame.frameSet, m_targets.extent,
 				    FirstSample(m_pDeviceContext->Targets().samples) - m_jitter);
 		}
+		else if (planned.pass == m_lightCopyPass)
+		{
+			if (m_frameParticleLight)
+				RecordFrameCopy(commandBuffer);
+		}
+		else if (planned.pass == m_particleLightPass)
+		{
+			if (m_frameParticleLight)
+				RecordParticleLight(frame, commandBuffer);
+		}
 		else if (planned.pass == m_raysViewPass)
 		{
 			if (m_frameRays && m_debugView == DebugView::Rays)
@@ -5216,7 +5336,7 @@ void Renderer::RecordOverOpaque(
 	if (!m_transparentBatches.empty())
 	{
 		m_pDeviceContext->BeginDebugLabel(commandBuffer, "transparent");
-		RecordTransparent(commandBuffer, particlePipeline);
+		RecordTransparent(commandBuffer, particlePipeline, false);
 		m_pDeviceContext->EndDebugLabel(commandBuffer);
 	}
 
@@ -5329,6 +5449,52 @@ void Renderer::RecordTransparentPass(const FrameData &frame, VkCommandBuffer com
 }
 
 
+void Renderer::RecordFrameCopy(VkCommandBuffer commandBuffer) const
+{
+	VkImageCopy whole{};
+	whole.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+	whole.dstSubresource = whole.srcSubresource;
+	whole.extent = {m_targets.extent.width, m_targets.extent.height, 1};
+	vkCmdCopyImage(
+	    commandBuffer, Hdr(m_currentFrame).image.handle, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+	    m_targets.sceneColour.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &whole);
+}
+
+
+void Renderer::RecordParticleLight(const FrameData &frame, VkCommandBuffer commandBuffer)
+{
+	VkRenderingAttachmentInfo color{};
+	color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+	color.imageView = m_targets.sceneColourView;
+	color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+	color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+	VkRenderingAttachmentInfo depth = color;
+	depth.imageView = m_targets.depthView;
+	depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+	VkRenderingAttachmentInfo stencil = depth;
+	stencil.imageLayout = VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL;
+
+	VkRenderingInfo rendering{};
+	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+	rendering.renderArea = {{0, 0}, m_targets.extent};
+	rendering.layerCount = 1;
+	rendering.colorAttachmentCount = 1;
+	rendering.pColorAttachments = &color;
+	rendering.pDepthAttachment = &depth;
+	rendering.pStencilAttachment = &stencil;
+
+	vkCmdBeginRendering(commandBuffer, &rendering);
+	SetViewport(commandBuffer);
+	const std::array<VkDescriptorSet, 2> sceneSets{frame.frameSet, m_pMaterials->GetTextureSet()};
+	vkCmdBindDescriptorSets(
+	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
+	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
+	RecordTransparent(commandBuffer, m_particleLightPipeline, true);
+	vkCmdEndRendering(commandBuffer);
+}
+
+
 void Renderer::RecordMeshBatch(
     VkCommandBuffer commandBuffer, const DrawBatch &batch, VkPipeline &boundPipeline,
     const Model *&boundModel, bool opaque)
@@ -5389,12 +5555,15 @@ void Renderer::RecordMeshBatch(
 }
 
 
-void Renderer::RecordTransparent(VkCommandBuffer commandBuffer, VkPipeline particlePipeline)
+void Renderer::RecordTransparent(
+    VkCommandBuffer commandBuffer, VkPipeline particlePipeline, bool lightAlone)
 {
 	VkPipeline boundPipeline = VK_NULL_HANDLE;
 	const Model *boundModel = nullptr;
 	for (const SortedBatch &sorted : m_transparentBatches)
 	{
+		if ((sorted.particles && m_lightAlone[sorted.emitter] != 0) != lightAlone)
+			continue;
 		if (!sorted.particles)
 		{
 			RecordMeshBatch(commandBuffer, sorted.batch, boundPipeline, boundModel, false);

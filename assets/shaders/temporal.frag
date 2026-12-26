@@ -202,6 +202,15 @@ void main()
 			painted = HistoryPainted(before.a);
 		}
 
+		// Light laid over a surface does not move as it does, and a particle's was not there before.
+		if (laid && !still)
+			age = min(age, kLaidFrames);
+		if (MostlyPassing(drawn[4].a, drawn[4].rgb))
+		{
+			age = 0.0;
+			hold = 0.0;
+		}
+
 		// Held to the neighbours, but for a thin thing, which some frames miss; and a painted one to all there is
 		// among them, for a texture is no finer than its pixels, and what none of the nine shows has gone.
 		if (hold == 0.0)

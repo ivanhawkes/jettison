@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <numbers>
 #include <set>
 #include <utility>
 #include <vector>
@@ -102,6 +103,25 @@ int CountBright(const TextureData &frame, int least)
 		for (std::uint32_t x = 0; x < frame.width; ++x)
 			count += Channel(frame, x, y, 0) >= least ? 1 : 0;
 	return count;
+}
+
+
+// One spark, four pixels across, that goes ten a frame to the right.
+entt::entity AddSpark(entt::registry &registry)
+{
+	const entt::entity spark = registry.create();
+	registry.emplace<Scene::WorldTransformComponent>(spark).matrix = glm::rotate(
+	    glm::translate(glm::dmat4{1.0}, {-4.0, 0.0, 0.0}), -std::numbers::pi / 2.0, {0.0, 1.0, 0.0});
+	auto &emitter = registry.emplace<Scene::ParticleEmitterComponent>(spark);
+	emitter.rate = 0.0f;
+	emitter.burst = 1;
+	emitter.lifetime = 10.0f;
+	emitter.speed = 8.9f;
+	emitter.size = glm::vec2{0.06f};
+	emitter.color = {1.0f, 1.0f, 1.0f, 20.0f};
+	emitter.colorEnd = emitter.color;
+	emitter.capacity = 1;
+	return spark;
 }
 } // namespace
 
@@ -221,6 +241,10 @@ TEST_CASE(
 	CHECK_FALSE(Glsl::MostlyLaid(1.0f, star));
 	CHECK_FALSE(Glsl::MostlyLaid(1.0f + Glsl::LaidOver(sheen), star + sheen));
 	CHECK(Glsl::MostlyLaid(1.0f + Glsl::LaidOver(glint), star + glint));
+
+	// And a spark's, which no light merely laid comes to.
+	CHECK(Glsl::MostlyPassing(1.0f + Glsl::PassingLight(glint), star + glint));
+	CHECK_FALSE(Glsl::MostlyPassing(1.0f + Glsl::LaidOver(glint), star + glint));
 }
 
 
@@ -487,6 +511,92 @@ TEST_CASE("Temporal: a light far brighter than white keeps all its light, up to 
 	// Its edge is where it is half covered, so what is at least half as bright is as large as the box.
 	const double side = 2.0 * frame.height * 0.5 / Stage::kFaceDistance;
 	CHECK(CountBright(frame, half) == doctest::Approx(side * side).epsilon(0.01));
+}
+
+
+TEST_CASE("Temporal: a spark is as bright as the frame has it, and leaves nothing behind it")
+{
+	Stage stage;
+	if (!stage.pRenderer)
+		return;
+	entt::registry &registry = stage.scene.Registry();
+	auto &transform = registry.get<Scene::WorldTransformComponent>(stage.box);
+	SUBCASE("before the sky")
+	{
+		registry.emplace<Scene::HiddenComponent>(stage.box);
+	}
+	SUBCASE("behind a pane")
+	{
+		// Which what is behind it has to be drawn before, and so before the frame is averaged.
+		stage.Put(
+		    "base/materials/pane.material.yaml", "version: 1\nprogram: mesh\nparameters:\n"
+		                                         "  - {name: baseColor, value: [0, 0, 0, 0.1]}\n"
+		                                         "  - {name: alphaBlend, value: [1, 0, 0, 0]}\n");
+		registry.get<Scene::MeshComponent>(stage.box).material = "materials/pane.material.yaml";
+		transform.matrix =
+		    glm::scale(glm::translate(glm::dmat4{1.0}, {0.0, 0.0, 2.0}), {3.0, 3.0, 0.01});
+	}
+	stage.Frames(Stage::kSettled);
+
+	AddSpark(registry);
+	stage.Frames(20);
+	const TextureData moving = stage.Shot();
+
+	// The clock held, the frame is of this moment alone.
+	const TextureData held = stage.Shot(0.0);
+	const int bright = 128;
+	REQUIRE(CountBright(held, bright) > 4);
+	CHECK(CountBright(moving, bright) >= CountBright(held, bright) * 3 / 4);
+	const auto away = [&](std::uint32_t x, std::uint32_t y)
+	{
+		for (std::uint32_t nearY = std::max(y, 2u) - 2; nearY < std::min(y + 3, held.height); ++nearY)
+			for (std::uint32_t nearX = std::max(x, 2u) - 2; nearX < std::min(x + 3, held.width);
+			     ++nearX)
+				if (Channel(held, nearX, nearY, 0) > 2)
+					return false;
+		return true;
+	};
+	CHECK(Brightest(moving, away) <= 2);
+}
+
+
+TEST_CASE("Temporal: a spark leaves the edges it passes over as smooth as they were")
+{
+	// The same frames with it and without, and the last of them of its own moment alone.
+	const auto draw = [](bool sparks, TextureData &moving, TextureData &held)
+	{
+		Stage stage;
+		if (!stage.pRenderer)
+			return false;
+		entt::registry &registry = stage.scene.Registry();
+		registry.get<Scene::WorldTransformComponent>(stage.box).matrix =
+		    glm::rotate(glm::dmat4{1.0}, 0.2, {0.0, 0.0, 1.0});
+		stage.Frames(Stage::kSettled);
+		if (sparks)
+			AddSpark(registry);
+		stage.Frames(24);
+		moving = stage.Shot();
+		held = stage.Shot(0.0);
+		return true;
+	};
+	TextureData smooth;
+	TextureData bare;
+	TextureData moving;
+	TextureData held;
+	if (!draw(false, smooth, bare) || !draw(true, moving, held))
+		return;
+	int left = 0;
+	for (std::uint32_t y = 2; y < held.height - 2; ++y)
+		for (std::uint32_t x = 2; x < held.width - 2; ++x)
+		{
+			bool lit = false;
+			for (std::uint32_t nearY = y - 2; nearY <= y + 2; ++nearY)
+				for (std::uint32_t nearX = x - 2; nearX <= x + 2; ++nearX)
+					lit = lit || Channel(held, nearX, nearY, 0) > Channel(bare, nearX, nearY, 0) + 1;
+			if (!lit)
+				left = std::max(left, std::abs(Channel(moving, x, y, 0) - Channel(smooth, x, y, 0)));
+		}
+	CHECK(left <= 1);
 }
 
 

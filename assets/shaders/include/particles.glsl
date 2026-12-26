@@ -50,7 +50,8 @@ struct Emitter
 	// rgb: the albedo, a: 1 when it is lit.
 	vec4 albedo;
 	// x: 1 when its slots are drawn in the order particles_sort.comp puts them in, y: the metres over
-	// which a particle fades where it nears a surface behind it, 0 for none; z, w: unused.
+	// which a particle fades where it nears a surface behind it, 0 for none; z: 1 where they are
+	// passing (Render::GpuEmitter); w: unused.
 	vec4 layering;
 	// x: its first slot in the pool, y: its slots, z: the slot of its first birth this frame, as an
 	// index into its own, w: the births this frame.

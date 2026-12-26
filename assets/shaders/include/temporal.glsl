@@ -212,9 +212,19 @@ bool MostlyLaid(float alpha, vec3 light)
 	return alpha - 1.0f > LaidOver(light) * kMostlyLaid;
 }
 
+// How many frames of history such a pixel keeps where what is behind the light moves.
+const float kLaidFrames = 1.0f;
+
 // How far from the neighbourhood's mean the history of what a refractive surface shows is let be besides, as a
 // share of its brightness.
 const float kRefractedSlack = 0.15f;
+
+// Whether most of it is a particle's own (view.glsl's PassingLight): what was there a frame before was not the
+// same thing, nor will it be a frame after.
+bool MostlyPassing(float alpha, vec3 light)
+{
+	return alpha - 1.0f > LaidOver(light) * (kPassingMark * kMostlyLaid);
+}
 
 // Whether the middle of three by three pixels, in rows from the top left, is of something a pixel or less
 // across, a strut or a letter's stroke: a surface wider than that has the middle in at least one two by two

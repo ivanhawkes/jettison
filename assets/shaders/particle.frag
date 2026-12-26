@@ -13,11 +13,17 @@
 // Lambertian sphere (ShadeVolume); and it lets through what it does not hide of what is behind it,
 // the second output, which BlendMode::Transmissive multiplies what is there by. Its SOFT variant
 // (particle_soft), drawn in a transparent pass of its own after the opaque one, fades it where it
-// nears the opaque surface behind it, by the depth that pass resolved.
+// nears the opaque surface behind it, by the depth that pass resolved. Its LIGHT_ALONE variant
+// (particle_light, with SOFT) is for one that adds light and neither hides nor scatters any, drawn over the
+// frame temporal anti-aliasing has resolved (Renderer::RecordParticleLight).
 
 #include "draw.glsl"
 #include "frame.glsl"
+#ifdef LIGHT_ALONE
+#include "view.glsl"
+#else
 #include "lighting.glsl"
+#endif
 #include "particles.glsl"
 
 layout(std430, set = 0, binding = 14) readonly buffer EmitterList
@@ -57,8 +63,15 @@ void main()
 #endif
 	float cover = fragColor.a * falloff;
 	vec3 light = fragColor.rgb * falloff;
+	float laid = emitter.layering.z != 0.0 ? PassingLight(light) : LaidOver(light);
+#ifndef LIGHT_ALONE
 	if (emitter.albedo.a != 0.0)
-		light += emitter.albedo.rgb * ShadeVolume(fragRenderPosition) * cover;
-	outColor = vec4(light, LaidOver(light));
+	{
+		vec3 scattered = emitter.albedo.rgb * ShadeVolume(fragRenderPosition) * cover;
+		light += scattered;
+		laid += LaidOver(scattered);
+	}
+#endif
+	outColor = vec4(light, laid);
 	outThrough = vec4(vec3(1.0 - cover), 1.0);
 }

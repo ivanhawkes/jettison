@@ -41,6 +41,16 @@ JETTISON_VIEW_INLINE float LaidOver(vec3 light)
 	return 0.25f * light.x + 0.5f * light.y + 0.25f * light.z;
 }
 
+// What a passing particle, a spark, writes there of its own light, not of what it scatters: so many times over that
+// light merely laid, though in layer over layer of hair, comes to less. It is somewhere else by the next frame, so
+// averaged it would go faint. The mark is for one with glass or smoke before it, which has to be drawn before those
+// and so before the resolve; any other is drawn after it (Renderer::TakeOutParticleLight).
+const float kPassingMark = 64.0f;
+JETTISON_VIEW_INLINE float PassingLight(vec3 light)
+{
+	return LaidOver(light) * kPassingMark;
+}
+
 // How far behind a surface what it mirrors is seen to stand, away metres from the camera: as far as it is
 // before a flat one, and nearer behind a round one, by the mirror equation. turn is how far the normal
 // turns over the pixel, in radians, and pixelAngle the angle of the pixel.

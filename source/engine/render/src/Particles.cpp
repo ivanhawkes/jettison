@@ -32,6 +32,10 @@ constexpr double kMostSeconds = 0.25;
 // particle dies, so the bounds lose a trail's oldest part within this share of a lifetime of it going.
 constexpr double kRunsALifetime = 8.0;
 
+// How many times its own width a second a particle is sent at to be passing: most of its width a frame,
+// at sixty frames a second.
+constexpr float kPassingWidths = 50.0f;
+
 
 // A frame's turn and move, without its scale: each axis at unit length.
 glm::dmat4 WithoutScale(const glm::dmat4 &matrix)
@@ -267,7 +271,9 @@ void ParticlePool::Update(
 
 		// One that hides what is behind it is drawn furthest first; light alone adds up the same in
 		// any order, so it is not sorted.
-		gpu.layering = glm::vec4{emitter.opacity > 0.0f ? 1.0f : 0.0f, emitter.soft, 0.0f, 0.0f};
+		const bool passing = emitter.speed > kPassingWidths * std::max(emitter.size.x, emitter.size.y);
+		gpu.layering =
+		    glm::vec4{emitter.opacity > 0.0f ? 1.0f : 0.0f, emitter.soft, passing ? 1.0f : 0.0f, 0.0f};
 		gpu.slots = glm::uvec4{state.range.first, state.capacity, state.cursor, born};
 		gpu.spawn = glm::uvec4{
 		    state.serial, emitter.seed, state.fresh ? 1u : 0u,

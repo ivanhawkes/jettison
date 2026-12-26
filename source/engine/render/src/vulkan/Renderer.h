@@ -658,6 +658,16 @@ class Renderer : private GradeTables
 	// hidden, removed, or another model in its place.
 	std::array<glm::vec4, kMostGone> GoneBounds();
 
+	// Which emitters in view are drawn over the frame temporal anti-aliasing has resolved: those that
+	// add light and neither hide nor scatter any, with nothing transparent before them that would tint
+	// or cover it.
+	void TakeOutParticleLight(const std::vector<SceneDrawCommand> &draws);
+
+	// Has the passes after the resolve read the image the scene was drawn into, which the particles'
+	// light is over a copy of the frame in, or the frame itself. Of this frame's sets, which no frame
+	// in flight reads.
+	void PresentFrom(bool sceneColour);
+
 	// Made for the swapchain's size, after what was there is freed.
 	void CreateTargets();
 
@@ -833,6 +843,10 @@ class Renderer : private GradeTables
 
 	void RecordTemporalResolve(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
+	void RecordFrameCopy(VkCommandBuffer commandBuffer) const;
+
+	void RecordParticleLight(const FrameData &frame, VkCommandBuffer commandBuffer);
+
 	// The batches' depth: the shadow cascades and the depth prepass, an indexed batch with the indexed
 	// pipeline and a meshlet batch with the meshlet one, but a primitive whose material has its own
 	// (MaterialBinding's prepassPipeline, meshletPrepassPipeline and shadowPipeline); culled against
@@ -883,7 +897,7 @@ class Renderer : private GradeTables
 	// shadows.
 	void BindRays(VkCommandBuffer commandBuffer) const;
 
-	void RecordTransparent(VkCommandBuffer commandBuffer, VkPipeline particlePipeline);
+	void RecordTransparent(VkCommandBuffer commandBuffer, VkPipeline particlePipeline, bool lightAlone);
 
 	// What is drawn over the opaque surfaces and the sky: the transparent draws, then the lines.
 	void RecordOverOpaque(
@@ -1139,6 +1153,7 @@ class Renderer : private GradeTables
 	PipelineRef m_particleSortPipeline;
 	PipelineRef m_particlePipeline;
 	PipelineRef m_softParticlePipeline;
+	PipelineRef m_particleLightPipeline;
 
 	// Their ray variants, where the sun's shadows may be traced.
 	PipelineRef m_rayParticlePipeline;
@@ -1261,6 +1276,14 @@ class Renderer : private GradeTables
 	std::vector<glm::mat4> m_lastTransforms;
 	std::vector<Math::DSphere> m_lastBounds;
 	std::vector<std::uint8_t> m_goneScratch;
+
+	// Whether each emitter is drawn over the frame the resolve made (TakeOutParticleLight), whether any
+	// is, and whether each frame in flight's sets have the passes after read what they are drawn over
+	// (PresentFrom).
+	std::vector<std::uint8_t> m_lightAlone;
+	std::vector<glm::vec4> m_nearerScratch;
+	bool m_frameParticleLight{false};
+	std::array<bool, kFramesInFlight> m_slotFromSceneColour{};
 	std::vector<DeformRange> m_lastDeforms;
 	std::vector<GpuInstanceMotion> m_motionScratch;
 	bool m_frameHistory{false};
@@ -1527,6 +1550,8 @@ class Renderer : private GradeTables
 	uint32_t m_overlaidMotionPass{kNoPass};
 	uint32_t m_outlineMotionPass{kNoPass};
 	uint32_t m_temporalPass{kNoPass};
+	uint32_t m_lightCopyPass{kNoPass};
+	uint32_t m_particleLightPass{kNoPass};
 	uint32_t m_shadowRaysPass{kNoPass};
 	uint32_t m_shadowChangePass{kNoPass};
 	uint32_t m_shadowHistoryPass{kNoPass};

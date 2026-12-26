@@ -690,6 +690,27 @@ TEST_CASE("Particles: a particle's key is its depth in view space, and an empty 
 }
 
 
+TEST_CASE("Particles: a spark is passing, and a plume and a glow that stays are not")
+{
+	ParticlePool pool{256};
+	ParticleEmitterComponent spark;
+	spark.capacity = 8;
+	spark.burst = 1;
+	spark.speed = 5.0f;
+	spark.size = {0.05f, 0.02f};
+	ParticleEmitterComponent plume = spark;
+	plume.speed = 18.0f;
+	plume.size = {0.15f, 0.6f};
+	ParticleEmitterComponent glow = spark;
+	glow.speed = 0.0f;
+	const auto draws = Step(pool, {At(1, spark, {}), At(2, plume, {}), At(3, glow, {})}, 0.0);
+	REQUIRE(draws.size() == 3);
+	CHECK(draws[0].gpu.layering.z == 1.0f);
+	CHECK(draws[1].gpu.layering.z == 0.0f);
+	CHECK(draws[2].gpu.layering.z == 0.0f);
+}
+
+
 TEST_CASE(
     "Particles: a smoky emitter is sorted and light alone is not, and a soft one fades at a surface")
 {

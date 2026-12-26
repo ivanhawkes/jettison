@@ -146,6 +146,10 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/particle.vert OUTPUT shaders/particle_soft.vert)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/particle.frag OUTPUT shaders/particle_soft.frag DEFINES SOFT)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particle.vert OUTPUT shaders/particle_light.vert DEFINES LIGHT_ALONE)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particle.frag OUTPUT shaders/particle_light.frag DEFINES SOFT LIGHT_ALONE)
 # Each lit program again with RAY_QUERY, under its name with _rays (Render::kRayVariantSuffix): the sun's
 # shadow by a ray, in place of the cascades' (docs/rendering.md, "Sun shadows"). A stage that hands on
 # nothing for the ray is the program's own.
