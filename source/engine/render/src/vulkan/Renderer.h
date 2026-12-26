@@ -827,6 +827,10 @@ class Renderer : private GradeTables
 
 	void RecordTemporalDepths(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
+	// The movement of what lays no depth, over that of the surfaces behind it
+	// (MaterialBinding::overlaidMotionPipeline).
+	void RecordOverlaidMotion(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+
 	void RecordTemporalResolve(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
 	// The batches' depth: the shadow cascades and the depth prepass, an indexed batch with the indexed
@@ -1293,6 +1297,11 @@ class Renderer : private GradeTables
 	std::array<std::vector<std::uint32_t>, kBatchLists> m_listInstances;
 	std::vector<std::uint32_t> m_instanceDraws;
 
+	// How many of them are the view's, its transparent draws' among them, which are the first; and
+	// whether any of those is an opaque material's fringe (MaterialBinding::fringePipeline).
+	std::size_t m_viewInstances{0};
+	bool m_frameFringes{false};
+
 	// The transparent draws and the emitters in view, back to front.
 	std::vector<SortedInput> m_sortedScratch;
 	std::vector<SortedBatch> m_transparentBatches;
@@ -1513,6 +1522,7 @@ class Renderer : private GradeTables
 	uint32_t m_depthCopyPass{kNoPass};
 	uint32_t m_temporalClearPass{kNoPass};
 	uint32_t m_temporalDepthsPass{kNoPass};
+	uint32_t m_overlaidMotionPass{kNoPass};
 	uint32_t m_temporalPass{kNoPass};
 	uint32_t m_shadowRaysPass{kNoPass};
 	uint32_t m_shadowChangePass{kNoPass};

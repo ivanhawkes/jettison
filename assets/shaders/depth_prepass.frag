@@ -29,6 +29,9 @@
 // anti-aliased, at one sample a pixel: the surface's movement too (temporal.glsl's MotionOf), and an
 // alpha-tested one is there where it covers half its pixel, there being no samples to cover a share of.
 // Built with OBJECT_ID as object_id, for an outlined transparent draw: its ID alone, the one target.
+// Built with OVERLAID too as overlaid_motion, for a surface drawn over what is behind it that laid no depth, a
+// refractive one, and with ALPHA_TEST as overlaid_motion_masked, for the fringe of soft coverage
+// (alpha_test.glsl): its movement alone, the one target.
 layout(location = 2) in vec3 fragViewNormal;
 layout(location = 1) flat in uint fragObject;
 #ifdef ALPHA_TEST
@@ -42,6 +45,8 @@ layout(location = 14) flat in vec2 fragFade;
 // integer targets, and lavapipe does not.
 #ifdef OBJECT_ID
 layout(location = 0) out float outObject;
+#elif defined(OVERLAID)
+layout(location = 0) out vec4 outMotion;
 #else
 // A2B10G10R10: the unit normal from [-1, 1] to [0, 1]. In a frame of soft shadows, floats, and in the alpha how
 // far off the surface a ray towards the sun starts, in metres (ShadowLift).
@@ -53,10 +58,15 @@ layout(location = 3) in vec3 fragMoved;
 layout(location = 4) flat in float fragFrames;
 layout(location = 5) in vec2 fragPrepassLeave;
 layout(location = 6) in vec3 fragPrepassNormal;
+#ifndef OVERLAID
 layout(location = 2) out vec4 outMotion;
+#endif
 
 // The least coverage of its pixel an alpha-tested surface is drawn at.
 const float kLeastCoverage = 0.5;
+
+// The least of a pixel a fringe covers for the pixel to be taken to move as it does.
+const float kLeastFringeMoved = 0.1;
 
 // As the lit programs have it of the same surface (lighting.glsl's LeaveSurface and RayStart).
 float ShadowLift()
@@ -77,10 +87,23 @@ float ShadowLift()
 
 void main()
 {
+#ifndef OVERLAID
 	outObject = float(fragObject);
+#endif
 	if (FadedOut(fragFade))
 		discard;
-#ifndef OBJECT_ID
+#ifdef OVERLAID
+#ifdef ALPHA_TEST
+	if (MaterialMaskedCoverage(
+	        MaterialTexture(kAlphaTestBaseColorTexture, MaterialTexCoord(kAlphaTestBaseColorTexture)),
+	        fragColor) < kLeastFringeMoved)
+		discard;
+#endif
+	outMotion = Overlaid(MotionOf(
+	    gl_FragCoord.xy - jitter.xy, gl_FragCoord.z, frame.clusterTile.zw,
+	    vec2(frame.projection[0][0], frame.projection[1][1]), frame.clusterDepth.x,
+	    transpose(mat3(frame.view)), fragMoved, lastViewProjection, fragFrames));
+#elif !defined(OBJECT_ID)
 	vec3 normal = normalize(fragViewNormal);
 	// Facing the camera, as the shading bends it: a back face seen through a gap is still a surface.
 	if (!gl_FrontFacing)

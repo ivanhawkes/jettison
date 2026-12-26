@@ -394,6 +394,52 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Temporal: what is blended over a surface moves as itself, a fringe and a glass")
+{
+	Stage stage;
+	if (!stage.pRenderer)
+		return;
+	stage.pRenderer->SetDebugView(DebugView::Motion);
+	stage.pRenderer->SetFadeInSeconds(0.0f);
+	entt::registry &registry = stage.scene.Registry();
+	auto &transform = registry.get<Scene::WorldTransformComponent>(stage.box);
+	const auto place = [&](double x, double distance, double half)
+	{
+		transform.matrix = glm::scale(
+		    glm::translate(glm::dmat4{1.0}, {x, 0.0, Stage::kCameraDistance - distance}),
+		    glm::dvec3{half});
+	};
+	const auto shownAs = [&](const char *parameters)
+	{
+		stage.Put(
+		    "base/materials/over.material.yaml",
+		    std::string{"version: 1\nprogram: mesh\nparameters:\n"} + parameters);
+		registry.get<Scene::MeshComponent>(stage.box).material = "materials/over.material.yaml";
+		const double half = 0.3;
+		const double face = 1.5;
+		const double across = 0.006;
+		place(0.0, face + half, half);
+		stage.Frames(Stage::kSettled);
+		place(across, face + half, half);
+		const TextureData frame = stage.Shot();
+		const glm::dvec2 shown = MotionShown(frame, frame.width / 2, frame.height / 2);
+		CHECK(std::abs(shown.x - across * frame.height * 0.5 / face) < 0.05);
+		CHECK(std::abs(shown.y) < 0.05);
+	};
+	SUBCASE("a fringe")
+	{
+		// Half covered, by soft coverage, and near enough for a fringe to be drawn (alpha_test.glsl).
+		shownAs(
+		    "  - {name: baseColor, value: [0.5, 0.5, 0.5, 0.5]}\n"
+		    "  - {name: alphaTest, value: [0.33, 1, 0, 0]}\n");
+	}
+	SUBCASE("a glass")
+	{
+		shownAs("  - {name: transmission, value: [1, 0, 0, 0]}\n");
+	}
+}
+
+
 TEST_CASE("Temporal: a light far brighter than white keeps all its light, up to its edge")
 {
 	Stage stage;

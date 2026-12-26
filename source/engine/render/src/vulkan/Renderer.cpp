@@ -1019,6 +1019,12 @@ void Renderer::CreatePassList()
 		    {{m_depthResource, Usage::SampledCompute},
 		     {m_motionResource, Usage::SampledCompute},
 		     {m_lastDepthsResource, Usage::StorageWriteCompute}});
+
+		// What is over a surface, a strand of hair or an outline, moves as itself and not as what is
+		// behind it: after the pass above, which has the surfaces' own movement by their depths.
+		m_overlaidMotionPass = m_passes.AddPass(
+		    "overlaid-motion", PassKind::Graphics,
+		    {{m_depthResource, Usage::DepthAttachment}, {m_motionResource, Usage::ColorAttachment}});
 		m_temporalPass = m_passes.AddPass(
 		    "temporal-resolve", PassKind::Graphics,
 		    {{m_sceneColourResource, Usage::SampledFragment},
@@ -2404,8 +2410,8 @@ void Renderer::PlanHistory(
 
 void Renderer::WriteMotions(FrameData &frame, const std::vector<SceneDrawCommand> &draws)
 {
-	// The view's opaque instances are the first of the frame's (WriteInstances).
-	const std::size_t count = std::min(m_listInstances[0].size(), m_instanceDraws.size());
+	// The view's instances are the first of the frame's (WriteInstances).
+	const std::size_t count = std::min(m_viewInstances, m_instanceDraws.size());
 	m_motionScratch.resize(std::max<std::size_t>(count, 1));
 	m_workers.ParallelFor(
 	    count, kDrawsAChunk,
@@ -2945,6 +2951,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 
 	// The view: what is inside the frustum and not behind a planet. A skinned draw's pose can leave
 	// its model's bounds, so it is always drawn.
+	m_frameFringes = false;
 	m_sortedScratch.clear();
 	m_transparentBatches.clear();
 	m_outlineScratch.clear();
@@ -3179,6 +3186,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			const double distance = passes.transparent == passes.fringes
 			                            ? FringeDistance(draw.bounds, m_emitterDraws)
 			                            : glm::length(draw.bounds.centre);
+			m_frameFringes = m_frameFringes || passes.fringes != 0;
 			if (passes.transparent != 0)
 				m_sortedScratch.push_back(
 				    {{draw.model, lod, material, transparentStencil,
@@ -3264,6 +3272,21 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		m_instanceDraws.insert(m_instanceDraws.end(), instances.begin(), instances.end());
 	};
 	join(m_viewBatches, m_listInstances[0]);
+
+	// The emitters in view, among the transparent draws, by their reach's centre: the emitter's place.
+	for (std::size_t emitter = 0; emitter < m_emitterDraws.size(); ++emitter)
+	{
+		const Math::DSphere &reach = m_emitterDraws[emitter].bounds;
+		if (!Intersects(m_frameFrustum, reach) || std::ranges::any_of(
+		                                              m_occluders, [&](const HorizonOccluder &occluder)
+		                                              { return Occludes(occluder, reach); }))
+			continue;
+		m_sortedScratch.push_back(
+		    {{}, static_cast<std::uint32_t>(emitter), glm::length(reach.centre), true, false});
+	}
+	BuildBackToFront(m_sortedScratch, m_transparentBatches, m_instanceDraws);
+	m_frameStats.transparentBatches = static_cast<std::uint32_t>(m_transparentBatches.size());
+	m_viewInstances = m_instanceDraws.size();
 	for (std::uint32_t cascade = 0; cascade < kShadowMaps; ++cascade)
 		join(m_shadowBatches[cascade], m_listInstances[1 + cascade]);
 
@@ -3285,20 +3308,6 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    static_cast<std::uint32_t>(m_shadowBatches[cascade].size());
 			m_frameStats.shadowTriangles += triangles(m_shadowBatches[cascade]);
 		}
-
-	// The emitters in view, among the transparent draws, by their reach's centre: the emitter's place.
-	for (std::size_t emitter = 0; emitter < m_emitterDraws.size(); ++emitter)
-	{
-		const Math::DSphere &reach = m_emitterDraws[emitter].bounds;
-		if (!Intersects(m_frameFrustum, reach) || std::ranges::any_of(
-		                                              m_occluders, [&](const HorizonOccluder &occluder)
-		                                              { return Occludes(occluder, reach); }))
-			continue;
-		m_sortedScratch.push_back(
-		    {{}, static_cast<std::uint32_t>(emitter), glm::length(reach.centre), true, false});
-	}
-	BuildBackToFront(m_sortedScratch, m_transparentBatches, m_instanceDraws);
-	m_frameStats.transparentBatches = static_cast<std::uint32_t>(m_transparentBatches.size());
 
 	// Every instance is read through one storage binding, which no device need take past
 	// kMinStorageBufferRange: a frame of more (thousands of skinned parts, each drawn in the view
@@ -4427,6 +4436,8 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 		    planned.pass == m_shadowHistoryPass || planned.pass == m_shadowBlurAcrossPass ||
 		    planned.pass == m_shadowBlurPass)
 			RecordSoftShadows(frame, commandBuffer, planned.pass);
+		else if (planned.pass == m_overlaidMotionPass)
+			RecordOverlaidMotion(frame, commandBuffer);
 		else if (planned.pass == m_temporalPass)
 			RecordTemporalResolve(frame, commandBuffer);
 		else if (planned.pass == m_opaqueCopyPass && m_frameRefraction)
@@ -4790,6 +4801,72 @@ void Renderer::RecordTemporalDepths(const FrameData &frame, VkCommandBuffer comm
 	vkCmdDispatch(
 	    commandBuffer, Math::DivideUp(m_targets.extent.width, kTemporalDepthsGroup),
 	    Math::DivideUp(m_targets.extent.height, kTemporalDepthsGroup), 1);
+}
+
+
+void Renderer::RecordOverlaidMotion(const FrameData &frame, VkCommandBuffer commandBuffer) const
+{
+	if (!m_frameHistory || (!m_frameFringes && !m_frameRefraction))
+		return;
+	VkRenderingAttachmentInfo color{};
+	color.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+	color.imageView = m_targets.motion.view;
+	color.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+	color.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+	color.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+	VkRenderingAttachmentInfo depth = color;
+	depth.imageView = m_targets.depthView;
+	depth.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+
+	VkRenderingInfo rendering{};
+	rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+	rendering.renderArea = {{0, 0}, m_targets.extent};
+	rendering.layerCount = 1;
+	rendering.colorAttachmentCount = 1;
+	rendering.pColorAttachments = &color;
+	rendering.pDepthAttachment = &depth;
+
+	vkCmdBeginRendering(commandBuffer, &rendering);
+	SetViewport(commandBuffer);
+	const std::array<VkDescriptorSet, 2> sceneSets{frame.frameSet, m_pMaterials->GetTextureSet()};
+	vkCmdBindDescriptorSets(
+	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
+	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
+
+	// Furthest first, as they are blended, so the nearest's movement stands.
+	for (const SortedBatch &sorted : m_transparentBatches)
+	{
+		if (sorted.particles)
+			continue;
+		const DrawBatch &batch = sorted.batch;
+		const Model &model = *batch.key.model;
+		const ModelLod &lod = model.m_lods[batch.key.lod];
+		const VkDeviceSize offset = 0;
+		for (std::uint32_t index = 0; index < lod.primitiveCount; ++index)
+		{
+			const std::uint32_t primitiveIndex = lod.firstPrimitive + index;
+			const MaterialBinding material =
+			    batch.key.material != nullptr
+			        ? *static_cast<const MaterialBinding *>(batch.key.material)
+			        : m_pMaterials->Ensure(model, model.MaterialPrimitive(primitiveIndex));
+			if (VkPipeline{material.overlaidMotionPipeline} == VK_NULL_HANDLE)
+				continue;
+			vkCmdBindPipeline(
+			    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, material.overlaidMotionPipeline);
+			vkCmdBindVertexBuffers(commandBuffer, 0, 1, &model.m_vertexBuffer.handle, &offset);
+			vkCmdBindIndexBuffer(commandBuffer, model.m_indexBuffer.handle, 0, VK_INDEX_TYPE_UINT32);
+			vkCmdSetFrontFace(commandBuffer, FrontFace(batch.key));
+			const DrawPushConstants pushConstants{material.parameterOffset, 0u, model.m_streamAddress};
+			vkCmdPushConstants(
+			    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(DrawPushConstants),
+			    &pushConstants);
+			const ModelPrimitive &primitive = model.m_primitives[primitiveIndex];
+			vkCmdDrawIndexed(
+			    commandBuffer, primitive.indexCount, batch.instanceCount, primitive.firstIndex, 0,
+			    batch.firstInstance);
+		}
+	}
+	vkCmdEndRendering(commandBuffer);
 }
 
 

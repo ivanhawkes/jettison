@@ -117,6 +117,18 @@ vec4 MirroredMotionOf(
 	return MotionTo(last, pixel, viewport, motion.z, motion.w);
 }
 
+// The motion of what is blended over the surface whose depth its pixel has, a strand of hair: told by a ratio of
+// depths below 0, for no depth of its own is there to be read with it.
+vec4 Overlaid(vec4 motion)
+{
+	return vec4(motion.x, motion.y, -1.0f, motion.w);
+}
+
+bool IsOverlaid(vec4 motion)
+{
+	return motion.z < 0.0f;
+}
+
 // The most frames a history counts as, by how far it moved.
 float MostFrames(vec2 motion)
 {
@@ -199,6 +211,10 @@ bool MostlyLaid(float alpha, vec3 light)
 {
 	return alpha - 1.0f > LaidOver(light) * kMostlyLaid;
 }
+
+// How far from the neighbourhood's mean the history of what a refractive surface shows is let be besides, as a
+// share of its brightness.
+const float kRefractedSlack = 0.15f;
 
 // Whether the middle of three by three pixels, in rows from the top left, is of something a pixel or less
 // across, a strut or a letter's stroke: a surface wider than that has the middle in at least one two by two

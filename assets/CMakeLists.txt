@@ -106,6 +106,16 @@ jettison_compile_shader_variant(jettison_assets
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/depth_prepass.frag OUTPUT shaders/depth_prepass_masked_motion.frag
 	DEFINES ALPHA_TEST MOTION)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/mesh.vert OUTPUT shaders/overlaid_motion.vert DEFINES DEPTH_PREPASS MOTION)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/depth_prepass.frag OUTPUT shaders/overlaid_motion.frag DEFINES MOTION OVERLAID)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/mesh.vert OUTPUT shaders/overlaid_motion_masked.vert
+	DEFINES DEPTH_PREPASS ALPHA_TEST MOTION)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/depth_prepass.frag OUTPUT shaders/overlaid_motion_masked.frag
+	DEFINES ALPHA_TEST MOTION OVERLAID)
 foreach(program IN ITEMS ssao ssao_blur outline_seed outlines)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/${program}.frag OUTPUT shaders/${program}_single.frag DEFINES SINGLE_SAMPLE)

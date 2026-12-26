@@ -105,6 +105,7 @@ void main()
 	                     middle, size, vec2(frame.projection[0][0], frame.projection[1][1]),
 	                     transpose(mat3(frame.view)), lastViewProjection, 0.0)
 	                     .xy;
+	bool overlaid = false;
 	vec2 leastMotion = vec2(1.0e6);
 	vec2 mostMotion = vec2(-1.0e6);
 	for (int index = 0; index < 9; ++index)
@@ -125,26 +126,31 @@ void main()
 		weights += weight;
 		float depth = texelFetch(sceneDepth, at, 0).r;
 		depths[index] = depth;
-		vec2 moved = depth > 0.0 ? texelFetch(sceneMotion, at, 0).xy : skyMotion;
+		vec4 written = texelFetch(sceneMotion, at, 0);
+		bool over = IsOverlaid(written);
+		vec2 moved = depth > 0.0 || over ? written.xy : skyMotion;
 		leastMotion = min(leastMotion, moved);
 		mostMotion = max(mostMotion, moved);
-		if (depth > nearest)
-		{
-			nearest = depth;
+
+		// What is blended over a surface is before it, and the pixel's own before its neighbours'.
+		if (over && (!overlaid || index == 4))
 			nearestPixel = at;
-		}
+		else if (!overlaid && depth > nearest)
+			nearestPixel = at;
+		overlaid = overlaid || over;
+		nearest = max(nearest, depth);
 	}
 	mean /= 9.0;
 	vec3 deviation = sqrt(max(squares / 9.0 - mean * mean, vec3(0.0)));
 	filtered /= weights;
 
-	vec4 motion = nearest > 0.0
+	vec4 motion = nearest > 0.0 || overlaid
 	                  ? texelFetch(sceneMotion, nearestPixel, 0)
 	                  : vec4(skyMotion, 1.0, jitter.z);
 
 	// What covered the surface is found where the surface was, and its history where what it shows was.
 	ivec2 was = clamp(ivec2(floor(middle - motion.xy)), ivec2(0), last);
-	if (mirror && motion.w > 0.0)
+	if (mirror && motion.w > 0.0 && !overlaid)
 		motion = MirroredMotionOf(
 		    vec2(nearestPixel) + 0.5 - jitter.xy, nearest, motion, behind, size,
 		    vec2(frame.projection[0][0], frame.projection[1][1]), frame.clusterDepth.x,
@@ -161,12 +167,14 @@ void main()
 	float frames = jitter.z > 0.0 ? motion.w : 0.0;
 	if (any(lessThan(texel, ivec2(0))) || any(greaterThan(texel, last)))
 		frames = 0.0;
-	else if (WasCovered(
+	else if (
+	    !overlaid && WasCovered(
 	             LastDepth(max(nearest, 0.0), motion.z),
 	             uintBitsToFloat(lastDepths[was.y * int(size.x) + was.x])))
 		frames = 0.0;
 
-	bool laid = MostlyLaid(drawn[4].a, drawn[4].rgb);
+	// Of light laid over a surface, the movement is not its own, unless it was written.
+	bool laid = !overlaid && MostlyLaid(drawn[4].a, drawn[4].rgb);
 	bool together = all(lessThan(mostMotion - leastMotion, vec2(kTogetherMotion)));
 	bool thin = together && !laid && IsThin(
 	                                      lumas[0], lumas[1], lumas[2], lumas[3], lumas[4], lumas[5], lumas[6],
@@ -200,6 +208,13 @@ void main()
 		{
 			vec3 low = max(mean - deviation * kHistoryDeviations, least);
 			vec3 high = min(mean + deviation * kHistoryDeviations, most);
+
+			// What a rough glass shows is of a copy of the frame so small that a jittered edge changes all of it.
+			if (still && overlaid && MostlyLaid(drawn[4].a, drawn[4].rgb))
+			{
+				low = min(low, mean - mean.x * kRefractedSlack);
+				high = max(high, mean + mean.x * kRefractedSlack);
+			}
 			kept = ClipToBox(kept, 0.5 * (low + high), 0.5 * (high - low));
 		}
 		else if (painted)

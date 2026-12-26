@@ -145,6 +145,10 @@ struct MaterialBinding
 	PipelineRef fringePipeline;
 	PipelineRef rayFringePipeline;
 
+	// The movement alone of what is drawn over a surface and lays no depth, a refractive material and a
+	// fringe, under temporal anti-aliasing (Renderer::RecordOverlaidMotion); empty for others.
+	PipelineRef overlaidMotionPipeline;
+
 	// Whether the opaque pass and the cascades, or the transparent pass, draw something of it.
 	bool DrawnIn(bool transparentPass) const
 	{
@@ -511,6 +515,9 @@ class MaterialCache
 	// own fragment stage, so a mod that replaces the one is not drawn with the other; logged where it
 	// has none, and always false where nothing is traced.
 	bool HasRayVariant(const std::string &name);
+
+	// What the programs that write such movement draw with (MaterialBinding::overlaidMotionPipeline).
+	RenderState OverlaidMotionState(VkCullModeFlags cullMode) const;
 
 	// The pipelines of a program built with the variants a material uses, and by whether it may mirror
 	// (Geometry::MayMirror), made the first time they are asked for: what a binding binds but its

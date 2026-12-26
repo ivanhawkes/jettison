@@ -35,6 +35,11 @@ constexpr const char *kDefaultProgram = "mesh";
 // The programs a masked material is drawn by in the depth prepass and the cascades (alpha_test.glsl).
 constexpr const char *kPrepassMaskedProgram = "depth_prepass_masked";
 constexpr const char *kPrepassMaskedMotionProgram = "depth_prepass_masked_motion";
+
+// The programs that write the movement of what is drawn over a surface and lays no depth, a refractive
+// material and a fringe of soft coverage.
+constexpr const char *kOverlaidMotionProgram = "overlaid_motion";
+constexpr const char *kOverlaidMotionMaskedProgram = "overlaid_motion_masked";
 constexpr const char *kShadowMaskedProgram = "shadow_depth_masked";
 
 // How much finer than a pixel the materials' textures are read under temporal anti-aliasing, in levels:
@@ -505,6 +510,18 @@ std::size_t MaterialCache::ReloadChangedPrograms(std::span<const std::string> re
 }
 
 
+RenderState MaterialCache::OverlaidMotionState(VkCullModeFlags cullMode) const
+{
+	RenderState motion = m_prepassState;
+	motion.colorFormat = motion.thirdColorFormat;
+	motion.secondColorFormat = VK_FORMAT_UNDEFINED;
+	motion.thirdColorFormat = VK_FORMAT_UNDEFINED;
+	motion.depthWrite = false;
+	motion.cullMode = cullMode;
+	return motion;
+}
+
+
 MaterialCache::Binding MaterialCache::Pipelines(
     const std::string &name, const Program &program, const Geometry::ResolvedMaterial &material)
 {
@@ -537,6 +554,9 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		    program.rayVariant
 		        ? m_pipelines.Get({rayName, state, m_rayLayout, variants, false, mirrors})
 		        : binding.pipeline;
+		if (m_temporal && blend == Geometry::ProgramBlend::Refractive)
+			binding.overlaidMotionPipeline = m_pipelines.Get(
+			    {kOverlaidMotionProgram, OverlaidMotionState(state.cullMode), m_sceneLayout});
 		return binding;
 	}
 
@@ -580,6 +600,9 @@ MaterialCache::Binding MaterialCache::Pipelines(
 			RenderState over = m_transparentState;
 			over.cullMode = state.cullMode;
 			binding.fringePipeline = m_pipelines.Get({name, over, m_sceneLayout, fringe, true});
+			if (m_temporal)
+				binding.overlaidMotionPipeline = m_pipelines.Get(
+				    {kOverlaidMotionMaskedProgram, OverlaidMotionState(state.cullMode), m_sceneLayout});
 			binding.rayFringePipeline =
 			    program.rayVariant
 			        ? m_pipelines.Get({rayName, over, m_rayLayout, fringe, true, mirrors})
