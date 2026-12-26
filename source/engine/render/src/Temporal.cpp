@@ -14,6 +14,7 @@ using namespace glm;
 namespace
 {
 constexpr std::uint32_t kPhases{Glsl::kTemporalPhases};
+static_assert(kMostGone == Glsl::kMostGone);
 
 
 // An index's digits in the base, mirrored about the point.
@@ -52,5 +53,34 @@ bool CameraJumped(const CameraView &last, const CameraView &now)
 	const double fromOrigin =
 	    glm::length((now.position - now.frameOrigin) - (last.position - last.frameOrigin));
 	return std::min(inSystem, fromOrigin) > kCutDistance;
+}
+
+
+glm::vec4 ScreenBounds(
+    const CameraView &camera, const glm::mat4 &projection, const glm::dvec3 &centre, double radius,
+    const glm::vec2 &viewport)
+{
+	// Of the box about the sphere along the camera's axes, whose corners are the farthest out at its
+	// near or its far side.
+	const glm::dvec3 view = glm::conjugate(camera.orientation) * centre;
+	const glm::dvec2 depths{-view.z - radius, -view.z + radius};
+	if (depths.y <= 0.0)
+		return glm::vec4{0.0f};
+	if (depths.x <= static_cast<double>(camera.nearPlane))
+		return {0.0f, 0.0f, viewport};
+	glm::vec4 bounds{0.0f};
+	for (glm::length_t axis = 0; axis < 2; ++axis)
+	{
+		const double scale = projection[axis][axis];
+		const auto at = [&](double place, double depth)
+		{ return (scale * place / depth * 0.5 + 0.5) * static_cast<double>(viewport[axis]); };
+		const auto [least, most] = std::minmax(
+		    {at(view[axis] - radius, depths.x), at(view[axis] - radius, depths.y),
+		     at(view[axis] + radius, depths.x), at(view[axis] + radius, depths.y)});
+		const auto edge = static_cast<double>(viewport[axis]);
+		bounds[axis] = static_cast<float>(std::clamp(least, 0.0, edge));
+		bounds[axis + 2] = static_cast<float>(std::clamp(most, 0.0, edge));
+	}
+	return bounds;
 }
 } // namespace Jettison::Render

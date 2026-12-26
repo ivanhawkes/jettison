@@ -2437,6 +2437,8 @@ void Renderer::WriteMotions(FrameData &frame, const std::vector<SceneDrawCommand
 	if (m_frameHistory)
 		header.lastViewProjection = m_lastView->projection * RenderViewMatrix(m_lastView->camera);
 	header.jitter = {m_jitter, m_frameHistory ? kWholeHistory : 0.0f, 0.0f};
+	if (m_frameHistory)
+		header.gone = GoneBounds();
 	const VkDeviceSize bytes = m_motionScratch.size() * sizeof(GpuInstanceMotion);
 	EnsureCapacity(
 	    frame, frame.motions, sizeof(header) + bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "motions");
@@ -2449,6 +2451,41 @@ void Renderer::WriteMotions(FrameData &frame, const std::vector<SceneDrawCommand
 	m_lastDeforms = m_deformRanges;
 	m_lastTransforms.resize(draws.size());
 	std::ranges::transform(draws, m_lastTransforms.begin(), &SceneDrawCommand::renderTransform);
+	m_lastBounds.resize(draws.size());
+	std::ranges::transform(draws, m_lastBounds.begin(), &SceneDrawCommand::bounds);
+}
+
+
+std::array<glm::vec4, kMostGone> Renderer::GoneBounds()
+{
+	// A scene whose draws have not changed has every one of them at its place.
+	std::array<glm::vec4, kMostGone> gone{};
+	const auto isDrawn = [](const EntityLod &entry) { return entry.level != kNoLevel; };
+	const auto drawn = std::ranges::count_if(m_lastEntityLods, isDrawn);
+	if (std::ranges::count_if(m_previousLods, isDrawn) == drawn)
+		return gone;
+
+	m_goneScratch.assign(m_lastEntityLods.size(), 1);
+	for (const EntityLod &entry : m_previousLods)
+		if (isDrawn(entry))
+			m_goneScratch[entry.place] = 0;
+	const glm::vec2 viewport{
+	    static_cast<float>(m_targets.extent.width), static_cast<float>(m_targets.extent.height)};
+	const auto area = [](const glm::vec4 &on) { return (on.z - on.x) * (on.w - on.y); };
+	for (std::size_t place = 0; place < m_lastEntityLods.size(); ++place)
+	{
+		if (m_goneScratch[place] == 0 || !isDrawn(m_lastEntityLods[place]))
+			continue;
+		const Math::DSphere &bounds = m_lastBounds[place];
+		const glm::vec4 on = ScreenBounds(
+		    m_lastView->camera, m_lastView->projection, bounds.centre, bounds.radius, viewport);
+
+		// The largest are kept: the rest go as what the samples miss does, over a turn of the jitter.
+		const auto least = std::ranges::min_element(gone, {}, area);
+		if (area(on) > area(*least))
+			*least = on;
+	}
+	return gone;
 }
 
 

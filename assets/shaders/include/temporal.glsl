@@ -12,6 +12,9 @@
 // The places in a pixel the frames in turn sample it at (Render::TemporalJitter), after which they repeat.
 const int kTemporalPhases = 8;
 
+// The most things no longer drawn that a frame is told of (Render::kMostGone).
+const int kMostGone = 8;
+
 // The most frames a pixel's history counts as: of a surface that moves across the screen, whose history
 // blurs a little each time it is read between texels and so has to be renewed; and of one that is still,
 // whose history is read texel for texel, and which has to outlast the phases for their turn not to show.

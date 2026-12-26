@@ -654,6 +654,10 @@ class Renderer : private GradeTables
 	// frame's instances and screens are planned; and this frame's draws kept for the next.
 	void WriteMotions(FrameData &frame, const std::vector<SceneDrawCommand> &draws);
 
+	// Where on its screen the last frame drew what this one does not draw at all (GpuMotions::gone):
+	// hidden, removed, or another model in its place.
+	std::array<glm::vec4, kMostGone> GoneBounds();
+
 	// Made for the swapchain's size, after what was there is freed.
 	void CreateTargets();
 
@@ -1236,9 +1240,9 @@ class Renderer : private GradeTables
 
 	// Temporal anti-aliasing, fixed as the renderer starts: whether it is on; what the last frame was
 	// seen by, its scene's camera and the projection without its jitter, none where there is nothing to
-	// follow on from (a new scene, new targets); each of its draws' transforms and deformed vertices,
-	// by EntityLod::place; whether this frame has a history, and the last one's clock was held; the
-	// frame's place in the jitter's sequence, and the jitter.
+	// follow on from (a new scene, new targets); each of its draws' transforms, bounds and deformed
+	// vertices, by EntityLod::place; whether this frame has a history, and the last one's clock was
+	// held; the frame's place in the jitter's sequence, and the jitter.
 	struct LastView
 	{
 		CameraView camera;
@@ -1249,6 +1253,8 @@ class Renderer : private GradeTables
 	std::optional<LastView> m_lastView;
 	LastView m_frameView;
 	std::vector<glm::mat4> m_lastTransforms;
+	std::vector<Math::DSphere> m_lastBounds;
+	std::vector<std::uint8_t> m_goneScratch;
 	std::vector<DeformRange> m_lastDeforms;
 	std::vector<GpuInstanceMotion> m_motionScratch;
 	bool m_frameHistory{false};

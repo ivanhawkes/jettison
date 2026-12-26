@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <set>
 #include <utility>
@@ -78,6 +79,18 @@ glm::dvec2 MotionShown(const TextureData &frame, std::uint32_t x, std::uint32_t 
 		return (glm::convertSRGBToLinear(glm::vec3{encoded}).x - 0.5) * 8.0;
 	};
 	return {pixels(0), pixels(1)};
+}
+
+
+// The brightest pixel of those a test takes.
+int Brightest(const TextureData &frame, const std::function<bool(std::uint32_t, std::uint32_t)> &taken)
+{
+	int most = 0;
+	for (std::uint32_t y = 0; y < frame.height; ++y)
+		for (std::uint32_t x = 0; x < frame.width; ++x)
+			if (taken(x, y))
+				most = std::max(most, Channel(frame, x, y, 0));
+	return most;
 }
 
 
@@ -303,6 +316,34 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Temporal: where a thing was on the screen holds all of it, and no more than the screen")
+{
+	const CameraView camera{.orientation = OrientationFromAngles(0.2, 0.0, 0.7), .nearPlane = 0.1f};
+	const glm::vec2 viewport{kViewport};
+	const glm::mat4 projection =
+	    ReversedInfinitePerspective(camera.verticalFov, viewport.x / viewport.y, camera.nearPlane);
+	const auto bounds = [&](const glm::dvec3 &view, double radius)
+	{ return ScreenBounds(camera, projection, camera.orientation * view, radius, viewport); };
+	const glm::dvec3 centre{1.0, -0.5, -6.0};
+	const glm::vec4 on = bounds(centre, 0.8);
+	for (const glm::dvec3 way :
+	     {glm::dvec3{1.0, 0.0, 0.0}, glm::dvec3{-0.6, 0.0, 0.8}, glm::dvec3{0.0, -0.8, 0.6},
+	      glm::dvec3{0.0, 1.0, 0.0}})
+	{
+		const glm::dvec2 at = PixelOf(camera, camera.orientation * (centre + way * 0.8));
+		CHECK(at.x >= on.x);
+		CHECK(at.x <= on.z);
+		CHECK(at.y >= on.y);
+		CHECK(at.y <= on.w);
+	}
+	CHECK(on.z - on.x < 500.0f);
+	CHECK(bounds({0.0, 0.0, -0.5}, 1.0) == glm::vec4{0.0f, 0.0f, viewport});
+	CHECK(bounds({0.0, 0.0, 9.0}, 1.0) == glm::vec4{0.0f});
+	const glm::vec4 off = bounds({90.0, 0.0, -6.0}, 1.0);
+	CHECK(off.x == off.z);
+}
+
+
 TEST_CASE("Temporal: a still scene's edges settle into steps between what they divide")
 {
 	Stage stage;
@@ -374,6 +415,49 @@ TEST_CASE("Temporal: a light far brighter than white keeps all its light, up to 
 	// Its edge is where it is half covered, so what is at least half as bright is as large as the box.
 	const double side = 2.0 * frame.height * 0.5 / Stage::kFaceDistance;
 	CHECK(CountBright(frame, half) == doctest::Approx(side * side).epsilon(0.01));
+}
+
+
+TEST_CASE("Temporal: a thin thing no longer drawn is gone at once, and one the samples miss is not")
+{
+	Stage stage;
+	if (!stage.pRenderer)
+		return;
+
+	// Upright bars a third of a pixel wide, which most frames' samples miss, and deep enough to be
+	// drawn (TooSmallToSee). The outer two are hidden, and the one between them stands.
+	entt::registry &registry = stage.scene.Registry();
+	const double pixel = 1.0 / (540.0 / Stage::kCameraDistance);
+	const auto bar = [&](double x)
+	{ return glm::scale(glm::translate(glm::dmat4{1.0}, {x, 0.0, 0.0}), {pixel / 6.0, 0.5, 0.01}); };
+	constexpr double kOut = 2.0;
+	registry.get<Scene::WorldTransformComponent>(stage.box).matrix = bar(-kOut);
+	std::array<entt::entity, 2> others{};
+	for (std::size_t index = 0; index < others.size(); ++index)
+	{
+		others[index] = registry.create();
+		registry.emplace<Scene::MeshComponent>(others[index]) =
+		    registry.get<Scene::MeshComponent>(stage.box);
+		registry.emplace<Scene::WorldTransformComponent>(others[index]).matrix =
+		    bar(static_cast<double>(index) * kOut);
+	}
+	stage.pRenderer->SetFadeInSeconds(0.0f);
+	stage.Frames(Stage::kSettled);
+	const TextureData before = stage.Shot();
+	const auto apart = static_cast<std::uint32_t>(kOut / pixel / 2.0);
+	const std::uint32_t middle = before.width / 2;
+	const auto between = [&](std::uint32_t x, std::uint32_t)
+	{ return x > middle - apart && x < middle + apart; };
+	const auto outside = [&](std::uint32_t x, std::uint32_t y) { return !between(x, y); };
+	REQUIRE(Brightest(before, outside) > 60);
+	registry.emplace<Scene::HiddenComponent>(stage.box);
+	registry.emplace<Scene::HiddenComponent>(others[1]);
+	for (int frame = 0; frame < 4; ++frame)
+	{
+		const TextureData after = stage.Shot();
+		CHECK(Brightest(after, outside) <= 2);
+		CHECK(Brightest(after, between) > Brightest(before, between) * 3 / 4);
+	}
 }
 
 

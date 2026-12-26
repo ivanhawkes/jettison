@@ -2,6 +2,7 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -35,6 +36,13 @@ inline constexpr double kCutDistance = 1000.0;
 // origin, so neither a fast platform it rides nor another platform taken as the origin is a jump.
 bool CameraJumped(const CameraView &last, const CameraView &now);
 
+// Where a sphere is on the screen, or a little more: its least and greatest corners in pixels, within
+// the viewport, the same corner twice where it is not on it. All of the viewport where the camera is in
+// it. centre is in the camera's render space.
+glm::vec4 ScreenBounds(
+    const CameraView &camera, const glm::mat4 &projection, const glm::dvec3 &centre, double radius,
+    const glm::vec2 &viewport);
+
 // An opaque instance of the view as the last frame had it, beside its GpuInstance (motion.glsl's
 // InstanceMotion).
 struct GpuInstanceMotion
@@ -48,12 +56,19 @@ struct GpuInstanceMotion
 static_assert(sizeof(GpuInstanceMotion) == 80);
 static_assert(offsetof(GpuInstanceMotion, firstVertex) == 64);
 
+// The most things no longer drawn that a frame is told of, the largest on the screen: a thin thing
+// among the rest goes as one the samples miss does, over a turn of the jitter (temporal.glsl's
+// kMostGone).
+inline constexpr std::size_t kMostGone = 8;
+
 // What goes before the instances (motion.glsl's Motions).
 struct GpuMotions
 {
 	glm::mat4 lastViewProjection{1.0f};
 	glm::vec4 jitter{0.0f};
+	std::array<glm::vec4, kMostGone> gone{};
 };
-static_assert(sizeof(GpuMotions) == 80);
+static_assert(sizeof(GpuMotions) == 208);
 static_assert(offsetof(GpuMotions, jitter) == 64);
+static_assert(offsetof(GpuMotions, gone) == 80);
 } // namespace Jettison::Render

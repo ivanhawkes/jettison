@@ -179,7 +179,12 @@ void main()
 		vec4 before = texelFetch(history, texel, 0);
 		vec3 kept = still ? LumaChroma(Compressed(before.rgb, exposure)) : HistoryAt(at, size, exposure);
 		age = min(min(HistoryAge(before.a), frames), MostFrames(motion.xy));
+
+		// A thing no longer drawn is not one the samples missed.
 		float held = max(HistoryHold(before.a) - 1.0 / float(kTemporalPhases), 0.0);
+		for (int index = 0; index < kMostGone && held > 0.0; ++index)
+			if (all(greaterThan(at, gone[index].xy)) && all(lessThan(at, gone[index].zw)))
+				held = 0.0;
 
 		// Held to the neighbours, but for a thin feature some frames miss.
 		vec3 low = max(mean - deviation * kHistoryDeviations, least);

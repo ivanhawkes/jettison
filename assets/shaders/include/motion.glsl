@@ -5,6 +5,8 @@
 #ifndef JETTISON_MOTION_GLSL
 #define JETTISON_MOTION_GLSL
 
+#include "temporal.glsl"
+
 struct InstanceMotion
 {
 	// To the last frame's render space.
@@ -25,6 +27,9 @@ layout(std430, set = 0, binding = 24) readonly buffer Motions
 	// xy: how far the frame is drawn off the pixels' middles, in pixels; z: how many frames of history the
 	// sky may keep, and with it whether the frame has any.
 	vec4 jitter;
+	// Where on its screen the last frame drew each thing this one does not: its least and greatest corners, in
+	// pixels, and nothing for the rest.
+	vec4 gone[kMostGone];
 	InstanceMotion motions[];
 };
 
