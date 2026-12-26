@@ -32,6 +32,8 @@ writes that in code today.
   may be broken off.
 - **Presentation only,** as tags are: a rule of the game's never waits on an animation. What a game must know, such as
   that a swing has begun, is the simulation's own.
+- **Never the only way:** a game may drive every layer from its own code, as now, or write a machine of its own over the
+  same players.
 - **To be seen:** which state each layer is in, and why it left the last, in the dev tools.
 
 **Done when** the ground sample's walker stands, runs, jumps, falls and lands by a file with no code choosing; a

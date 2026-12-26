@@ -1582,6 +1582,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   every other genre carrying and switching off a game it does not play. [The app shell and
   tools](app-shell.md)
 
+- **Each job has one way in, open to a game's own kinds** (2026-12-27, the user's). CRYENGINE had three editors and ways to
+  trigger a sound, which did not work together and could not be extended. Here what is so is a tag and what happens is a
+  cue, and sounds, rumble and the rest answer them by one call that a game may use for its own.
+  [Tags and cues](kanban/01-to-do/audio-and-animation/p2-ft-j157-tags-and-cues-anything-answers.md)
 - **The engine builds what makes things happen, not the tools people author with** (2026-12-27, the user's). Levels, sound
   events and the like are made by a game's own editor or by an AI agent that knows the engine, so the engine gives text
   formats, a description of them, checks and a way in, and no editor. Flotsam, the entry point kept for one since

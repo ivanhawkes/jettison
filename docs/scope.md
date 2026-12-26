@@ -21,6 +21,11 @@ use and pay for, so one it leaves off costs it next to nothing. How people make 
 for the game or its editor, and much of it may be better done by an AI agent that knows the engine. So what the
 engine reads is text, plainly described and strictly checked, and code that need not be written is not.
 
+Each job has one way in, light and open to extension: a game adds its own kinds by the calls the engine's own use, and may
+always go past the data to the code beneath. Data is a convenience over the calls and never the only route, and nothing
+dictates how a thing must be authored (the user's, 2026-12-27; [J157](kanban/01-to-do/audio-and-animation/p2-ft-j157-tags-and-cues-anything-answers.md)
+is the first card made by it).
+
 The rows below that are Out only because no game needed them are being judged again
 ([J141](kanban/01-to-do/process/p3-dl-j141-what-scope-leaves-out-revisited.md)).
 
@@ -277,6 +282,7 @@ How: [audio](audio.md).
 | --- | --- | --- |
 | Positional sound, buses, music decoded as it plays | In | miniaudio behind an engine interface, listener-relative in double precision |
 | Doppler, sounds that follow a drive, and occlusion | In | [J21](kanban/03-done/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md): an engine's, a thruster's or a door motor's loop as data; how far sound carries, a vacuum's silence included, is the game's |
+| Tags and cues | Open | One way to say what is so and what happens, which sounds and the rest answer ([J157](kanban/01-to-do/audio-and-animation/p2-ft-j157-tags-and-cues-anything-answers.md)) |
 | Ducking | Open | Music gives way to speech ([J147](kanban/01-to-do/audio-and-animation/p3-ft-j147-music-lowered-under-speech.md)) |
 | Reverb | Open | By the room the listener is in ([J148](kanban/01-to-do/audio-and-animation/p4-ft-j148-the-sound-of-a-room.md)) |
 | Sounds for simulation events | In | A game maps events to sounds as data |

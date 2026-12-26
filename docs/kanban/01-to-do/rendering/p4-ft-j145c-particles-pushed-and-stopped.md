@@ -23,6 +23,8 @@ Particles that a draught carries and a floor stops.
 - **Landing:** against the frame's depth, which is nearly free and knows only what is on the screen; or by a ray each,
   for the few that matter. The first, with the second to be judged.
 - **What a landing does:** bounce, slide, stick or die, with a birth in another emitter, so a spark leaves a wisp.
+- **A burst answers a [cue](../audio-and-animation/p2-ft-j157-tags-and-cues-anything-answers.md)**, so a footstep raises dust by the way it makes a sound. The
+  particles are on the GPU, so a particle's own landing sends none.
 - **For the picture only.** Nothing in the simulation reads a particle, as now.
 
 **Done when** sparks bounce on the corridor's deck and die there, dust in the lounge drifts by the vent, and ten
