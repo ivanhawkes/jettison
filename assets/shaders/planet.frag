@@ -238,7 +238,7 @@ void main()
 
 	Surface surface = Surface(albedo, 0.0, roughness);
 #ifdef RAY_QUERY
-	readsSunMask = true;
+	readsShadowMasks = true;
 #endif
 	vec3 lit = ShadeSurfaceSunlit(
 	    surface, renderNormal, fragRenderPosition, sunlight, SurfaceAmbientAccess());

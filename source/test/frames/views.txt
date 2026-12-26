@@ -348,3 +348,6 @@ ground-ramp --ground --run sequence|steps --after-frames 235
 # The sun's shadows as wide as its disc makes them, on the same history (J49b): sharp where they start, soft where
 # their casters are far, and none of the rays' noise.
 soft-shadows --scene $CONTENT/scene/soft-shadows.yaml --ray-shadows --soft-shadows --after-frames 48
+# A lamp's as wide as the lamp makes them (scene/lamps.yaml, J132), beside lamps-rays: the crate's sharp at the deck and the
+# figure's head's wide on the wall.
+lamps-soft --scene $CONTENT/scene/lamps.yaml --ray-shadows --soft-shadows --after-frames 48

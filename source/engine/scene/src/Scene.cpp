@@ -68,6 +68,7 @@ struct LightRecord
 	std::optional<float> outerConeAngle;
 	bool active{LightComponent{}.active};
 	bool castsShadows{LightComponent{}.castsShadows};
+	float size{LightComponent{}.size};
 	std::optional<LightAnimation> animation;
 };
 
@@ -294,6 +295,7 @@ void RegisterTypes()
 		    .Field<&LightRecord::outerConeAngle>("outerConeAngle", kSaved)
 		    .Field<&LightRecord::active>("active", kSaved)
 		    .Field<&LightRecord::castsShadows>("castsShadows", kSaved)
+		    .Field<&LightRecord::size>("size", kSaved)
 		    .Field<&LightRecord::animation>("animation", kSaved);
 		RegisterType<LightAnimation>("Scene.LightAnimation")
 		    .Field<&LightAnimation::wave>("wave", kSaved)
@@ -435,6 +437,8 @@ void CheckLight(const LightRecord &light, const std::string &id)
 		Refuse("Light intensity cannot be negative: " + id);
 	if (!(*light.range > 0.0f) || !std::isfinite(*light.range))
 		Refuse("Light range must be positive and finite: " + id);
+	if (!(light.size >= 0.0f) || !std::isfinite(light.size))
+		Refuse("Light size cannot be negative, and must be finite: " + id);
 	const bool hasCone = light.innerConeAngle || light.outerConeAngle;
 	CheckLightAnimation(light, id);
 	if (light.type != LightType::Spot)
@@ -739,6 +743,7 @@ LightComponent ToComponent(const LightRecord &record)
 	light.outerConeAngle = record.outerConeAngle.value_or(light.outerConeAngle);
 	light.active = record.active;
 	light.castsShadows = record.castsShadows;
+	light.size = record.size;
 	light.animation = record.animation;
 	return light;
 }
@@ -758,6 +763,7 @@ LightRecord ToRecord(const LightComponent &light)
 	}
 	record.active = light.active;
 	record.castsShadows = light.castsShadows;
+	record.size = light.size;
 	record.animation = light.animation;
 	return record;
 }

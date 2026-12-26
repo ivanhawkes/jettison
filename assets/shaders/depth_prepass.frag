@@ -40,14 +40,15 @@ layout(location = 14) flat in vec2 fragFade;
 
 // A float that holds the ID as a whole number, exact to 2^24.
 #ifdef OBJECT_ID
-layout(location = 0) out float outObject;
+layout(location = 0) out vec2 outObject;
 #elif defined(OVERLAID)
 layout(location = 0) out vec4 outMotion;
 #else
 // A2B10G10R10: the unit normal from [-1, 1] to [0, 1]. In a frame of soft shadows, floats, and in the alpha how
 // far off the surface a ray towards the sun starts, in metres (ShadowLift).
 layout(location = 0) out vec4 outNormal;
-layout(location = 1) out float outObject;
+// Beside the ID, in a frame of a lamp's soft shadows, what a ray to one starts by (PackLeave).
+layout(location = 1) out vec2 outObject;
 #endif
 #ifndef OBJECT_ID
 layout(location = 3) in vec3 fragMoved;
@@ -62,18 +63,28 @@ layout(location = 2) out vec4 outMotion;
 const float kLeastFringeMoved = 0.1;
 
 // As the lit programs have it of the same surface (lighting.glsl's LeaveSurface and RayStart).
-float ShadowLift()
+vec3 ViewPointHere()
 {
-	vec3 at = ViewPointAtDepth(
+	return ViewPointAtDepth(
 	    gl_FragCoord.xy - jitter.xy, frame.clusterTile.zw,
 	    vec2(frame.projection[0][0], frame.projection[1][1]),
 	    ViewDepthOfReversed(gl_FragCoord.z, frame.clusterDepth.x));
+}
+
+// On the side of the surface the camera sees.
+float ShadowBulge(vec3 at)
+{
+	return (gl_FrontFacing ? 1.0 : -1.0) * (fragPrepassLeave.y - dot(at, fragPrepassNormal));
+}
+
+float ShadowLift()
+{
+	vec3 at = ViewPointHere();
 	vec3 face = cross(dFdx(at), dFdy(at));
 	face = normalize(dot(face, fragPrepassNormal) < 0.0 ? -face : face);
-	float bulge = fragPrepassLeave.y - dot(at, fragPrepassNormal);
 	float side = gl_FrontFacing ? 1.0 : -1.0;
 	return RayLift(
-	    fragPrepassLeave.x, side * bulge, side * dot(face, mat3(frame.view) * frame.sunDirection.xyz),
+	    fragPrepassLeave.x, ShadowBulge(at), side * dot(face, mat3(frame.view) * frame.sunDirection.xyz),
 	    length(at), frame.environment.z);
 }
 #endif
@@ -81,7 +92,7 @@ float ShadowLift()
 void main()
 {
 #ifndef OVERLAID
-	outObject = float(fragObject);
+	outObject = vec2(float(fragObject), 0.0);
 #endif
 	if (FadedOut(fragFade))
 		discard;
@@ -102,6 +113,8 @@ void main()
 	if (!gl_FrontFacing)
 		normal = -normal;
 	outNormal = vec4(normal * 0.5 + 0.5, frame.sunDisc.w != 0.0 ? ShadowLift() : 1.0);
+	if (frame.clusterDepth.z != 0.0)
+		outObject.y = PackLeave(fragPrepassLeave.x, ShadowBulge(ViewPointHere()));
 #ifdef ALPHA_TEST
 	if (LaidCoverage(
 	        MaterialMaskedCoverage(

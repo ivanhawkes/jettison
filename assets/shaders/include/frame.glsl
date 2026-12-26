@@ -36,7 +36,8 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	// sun casts shadows this frame, w: the bodies in the body list.
 	uvec4 counts;
 	// The cluster grid (clusters.glsl): x the near plane and y the cluster range, both view depths
-	// in metres.
+	// in metres; z: 1 in a frame with a lamp's soft shadows, whose mask the opaque surfaces take
+	// (lighting.glsl), 0 otherwise.
 	vec4 clusterDepth;
 	// xy: a cluster tile's size in pixels, zw: the viewport's size in pixels.
 	vec4 clusterTile;
@@ -76,6 +77,9 @@ struct Light
 	// x, y: the spot's angular falloff as a scale and offset on the cosine past the outer angle's
 	// (SpotAttenuation), 0 and 1 for a point light; z, w: the outer cone angle's cosine and sine.
 	vec4 cone;
+	// Of a light that casts and has a size, x: its radius in metres, else 0; y: its number, a whole one that is its
+	// own from frame to frame, by which the soft shadows know it.
+	vec4 lamp;
 };
 
 layout(std430, set = 0, binding = 2) readonly buffer LightList
@@ -105,7 +109,8 @@ layout(std430, set = 0, binding = 12) readonly buffer BodyList
 // frame's outlines, which the outline passes declare, and 16 the ambient access the ambient occlusion
 // passes leave, which lighting.glsl declares. Binding 23 is the prepass's depth, which
 // depth_pyramid.comp reads. Bindings 24 to 27 are temporal anti-aliasing's
-// (motion.glsl), the last the frame's motion, which temporal_depths.comp reads.
+// (motion.glsl), the last the frame's motion, which temporal_depths.comp reads. Bindings 28 to 30 are the soft
+// shadows' masks, which lighting.glsl declares.
 
 const uint kDeformedVertexFloats = 10u;
 

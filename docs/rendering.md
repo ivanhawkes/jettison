@@ -141,7 +141,7 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 9. **`ambient-occlusion`**, **`ambient-occlusion-blur`** (graphics). How much ambient light reaches
    each pixel, from the prepass's depth and normals, [by rays](rendering-effects.md#ambient-occlusion-by-rays)
    where the frame traces them. Where [soft shadows](#soft-shadows) are on, **`shadow-rays`** to **`shadow-blur`**
-   (graphics) then leave the sun's.
+   (graphics) then leave the sun's, and **`lamp-shadow-rays`** to **`lamp-shadow-blur`** [a lamp's](#soft-shadows-by-a-lamp).
 10. **`opaque`** (graphics). Into an RGBA16F HDR target: the surfaces front to back, then the sky, then
     the bodies' air and rings, then the transparent draws back to front. **`depth-copy`** (transfer)
     then copies the depth and stencil, for the passes that read them with the targets themselves
@@ -409,10 +409,41 @@ between the two fades with it, and a few single pixels may show for some six fra
 At 1440p its images take 64 MiB of the device's memory or so, a fifth of it the prepass's wider normals; none is
 made where the path is off. The `soft-shadows` reference view draws a bench of it, and `view sun-shadow` the mask.
 
+#### Soft shadows by a lamp
+
+A local light that [casts](#local-shadows-by-rays) and has a `size` (`Scene::LightComponent`, metres across, 0 by default) is a
+ball that wide, so the edge of a shadow by it widens with that and with how near the caster is to it (J132). It
+is by the setting, the history and the passes of [the sun's](#soft-shadows), run again for it after them; three are built
+again with `LAMP`, `shadow_rays_lamp`, `shadow_history_lamp` and `shadow_blur_lamp`. A frame with no such light in view
+runs none of them, and draws as it did to the byte.
+
+- **One lamp a pixel** has a mask, as a denoiser wants each light's shadow by itself: of those with a size, the one that sends the
+  surface most light, by its intensity, distance, cone and the vertices' normal (`FindLamp`). It is chosen by the
+  surface and the lights alone, so the camera moves nothing. Every other light keeps its hard ray.
+- **Where the choice changes there is no line.** As the next lamp's light comes to more than half of the strongest's, the soft
+  shadow gives way to the hard one, which is all there is where the two are equal (`LampSoftness`): there both lamps
+  are hard, on either side. A pixel between pays for the mask and the ray.
+- **No lamp's history is read for another.** Each texel's lamp is kept beside its history by the light's number, which is
+  its entity's (`GpuLight::lamp`), and neither the history nor the blur crosses from one to another.
+- **The ray** goes to a place in the disc the lamp shows the surface, and ends 0.25 m short of it as the hard one does. It starts
+  where the hard one does too: which way the lamp is, the prepass does not know, so it leaves what the start is worked out by
+  beside the object's ID (`PackLeave`), in a frame that may need it.
+- **An edge that is wide on the screen** stays blurred by a quarter of its width once its history is whole (`kSettledBlur`),
+  as 32 places in the lamp show as grain across much of a view.
+- **Skin** facing the lamp takes the mask and its own ray too, whose light round what stops it near by (the fold of a lid) the mask
+  has not; past the terminator, only its ray. **Hair, what transmits light, glass, blended surfaces and
+  particles** keep the hard ray, and so does what a mirror shows.
+- **If the chosen lamp is not among the four** nearest that cast, it is unshadowed there, as [it would be hard](#local-shadows-by-rays).
+
+`FrameStats::softLights`, the Renderer panel and the benchmark's report say when it is on. At 1440p its images take
+another 74 MiB or so, made with the sun's: the lamps' histories, which lamp each is of, its mask, and the wider object IDs. The `lamps-soft` reference view draws
+the `lamps` bench by it.
+
 ### Local shadows by rays
 
 A point or spot light that asks to (`castsShadows` on `Scene::LightComponent`, false by default) is shadowed
-by one ray from each lit fragment to it and no further, hard-edged as [the sun's](#sun-shadows-by-rays), in the
+by one ray from each lit fragment to it and no further, hard-edged as [the sun's](#sun-shadows-by-rays) unless [it has a
+size](#soft-shadows-by-a-lamp), in the
 same programs' `_rays` variants and on the same path and settings (J45). There is no other way to draw them:
 where a frame does not trace, the light shines through everything, as one that does not ask always does.
 
@@ -2313,7 +2344,7 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   optional paths, each logged with why it is off: meshlets (`meshShader`, `taskShader`,
   `multiDrawIndirect`, `drawIndirectCount`), ray tracing (`accelerationStructure`, `rayQuery`,
   `bufferDeviceAddress`), shadows by rays, [the sun's](#sun-shadows-by-rays) and [the local lights'](#local-shadows-by-rays) (the ray
-  tracing path), [ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) (the same), [soft shadows](#soft-shadows) (the sun's by rays), [opacity micromaps](#opacity-micromaps)
+  tracing path), [ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) (the same), [soft shadows](#soft-shadows) (shadows by rays), [opacity micromaps](#opacity-micromaps)
   (`VK_EXT_opacity_micromap` of 6 subdivisions, and the ray tracing path) and Mega Geometry (the cluster extension, and that path). The
   player turns one off with `--no-meshlets`, `--no-ray-tracing`, `--no-ray-shadows`, `--no-ray-occlusion`, `--no-ray-reflections`, `--no-soft-shadows`, `--no-opacity-micromaps` or `--no-mega-geometry`, or with
   `false` in the settings `render.meshlets`, `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections`, `render.softShadows`,
@@ -2486,7 +2517,9 @@ in radians:
 
 A light with `castsShadows: true` (false by default) casts shadows [where the frame traces
 rays](#local-shadows-by-rays), and shines through everything where it does not. What is within
-0.25 m of its position does not shadow it; a larger housing does, so its light stands outside it.
+0.25 m of its position does not shadow it; a larger housing does, so its light stands outside it. Its `size`, the lamp's
+breadth in metres (0 by default), widens the edges of those shadows [where the player asks for soft
+ones](#soft-shadows-by-a-lamp).
 
 ### Sun and sky
 

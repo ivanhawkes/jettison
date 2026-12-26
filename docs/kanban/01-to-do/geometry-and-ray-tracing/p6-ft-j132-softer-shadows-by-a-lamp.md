@@ -13,34 +13,60 @@ params:
         - p6-ft-j59c-alpha-tested-geometry-for-ray-queries
 ---
 
-A lamp's shadow is one ray to a point, so its edge is as sharp a metre from what casts it as beside it.
+A lamp with a size, and its shadow with an edge as wide as that makes it.
 
 <!--more-->
 
-## What exists
+Built 2026-12-26; what remains is its cost, which the lead measures ([below](#what-it-costs)).
 
-One hard ray to each of the four nearest lights that cast ([local shadows by rays](../../../rendering.md#local-shadows-by-rays), J45). A
-light has no size: `kLampRadius` only ends the ray short of the lamp's own glass. It shows most in a portrait by a lamp, where the
-head's outline is cut into the wall behind and the nose's into the cheek.
+## What was built
 
-[J59c](../../03-done/characters/p6-ft-j59c-alpha-tested-geometry-for-ray-queries.md) has that portrait, Betty by a lamp and her hair close
-by one, and what they cost: 2.76 and 6.51 ms a frame on the 5070 Ti at 1920 × 1080 with everyday hair, 1.79 and 5.01 of it in the opaque
-pass. Its pictures and scenes are in `build/captures-cutouts` of the lane that built it, not in the repository.
+[Soft shadows by a lamp](../../../rendering.md#soft-shadows-by-a-lamp): `size` on `Scene::LightComponent` and a scene file's
+`light`, metres across, 0 by default; and J49b's five passes run again for one lamp a pixel, on the setting they had. Their
+programs are shared, three of them built again with `LAMP`, the first of which says which lamp too. Seven tests
+(`SoftShadowTests.cpp`), four of them rendered; `lamps.yaml`'s spot has a size, and `lamps-soft` is its reference view.
 
-## What remains
+## What was settled
 
-- **A light's size** (`Scene::LightComponent`, a scene file's `light`), none by default, which is today's hard edge.
-- **Its ray to a point of the lamp**, turned by the frame's number, in place of the one to its middle, and the noise taken out on
-  J49a's history as [J49b](../../03-done/geometry-and-ray-tracing/p6-ft-j49b-soft-sun-shadows-denoised.md) does the sun's. Not several rays a light: up to four lights
-  a fragment have one each, and through hair one is already dear.
-- **To settle first:** up to four lights a fragment share the lit pass, where a denoiser wants each light's shadow apart from its light.
-  One mask for the nearest alone, the rest hard, is the least that would do for a portrait.
-- **What has no history** (blended strands, glass, particles) keeps the hard ray, unless its noise is seen to pass.
+- **The strongest lamp there, not the nearest**, [and why](../../../decisions.md#rendering): light falls to nothing evenly
+  where a lamp's range or cone ends, and nearness does not.
+- **The choice shows no line**, since the soft shadow goes to the hard one towards where another lamp is as strong. With that left out
+  the light along a shadow's edge jumped by 0.12 from one pixel to the next; with it, by under 0.04. One lamp for the whole
+  view was not needed. The price is a hard edge between two lamps as strong.
+- **Skin keeps its own ray beside the mask.** Without it the fold of a lid is a black line. So a face is no cheaper by it, and hair,
+  dear already, is as it was.
+- **What a ray's start is worked out by is left beside the object's ID**, not one length as for the sun: which lamp it is for is not
+  known until the passes after.
+- **A quarter of a wide edge's blur stays** once the history is whole. Without it the wall behind Betty, by a lamp half a
+  metre across, had a grain of 0.97 of 255 on the mean; with it 0.43.
 
 ## Exit criterion
 
-The shadow on the wall behind Betty by a lamp widens at its edge with the lamp's size and is sharp where it touches; it is still in a
-still scene and trails nothing past a few frames; a light with no size draws as it did to the byte; the cost of J59c's two
-scenes by a lamp is recorded on both cards.
+- **Wider with the lamp's size, sharp where it touches**: tested on a wall for two sizes and three distances of
+  the caster, to two pixels of what the lamp's two sides throw; and seen behind Betty by a lamp 0.2 and 0.5 m across.
+- **Still in a still scene, and trails nothing**: tested, as the sun's are; a caster's shadow is gone by the ninth frame.
+- **No size, no change**: 23 named views, those with lamps among them, and four lamp scenes with the setting on, are the same
+  to the byte as before it.
+- **The cost on both cards**: to be measured.
+
+## What it costs
+
+**The lead's, to fill in.** With the other lanes stopped, `build/j132-timings.sh` in the lane that built it (`warm` first, then `time`)
+prints this table: J59c's two scenes, offscreen at 1920 x 1080, everyday hair, the lamp 0.2 m across. The whole frame in
+GPU milliseconds, and in brackets the opaque pass and the lamp's five.
+
+| Scene | 5060 Ti, hard | Soft | 5070 Ti, hard | Soft |
+| --- | --- | --- | --- | --- |
+| The portrait by a lamp | | | | |
+| Her hair close, by a lamp | | | | |
+
+## What is left
+
+- **The cost above**; then this card is done.
+- Hair is traced from in the lamp's pass though it takes nothing from it (`shortcut:` in `shadow_rays.frag`): the first thing to look
+  at if the second scene is dear.
+- A lamp's highlight is still a point's, whatever its size.
+- No test holds that one lamp's history is not read for another: where the choice changes the shadow is all but hard, so it would
+  not be seen.
 
 **Design:** [dense geometry and ray tracing](../../../dense-geometry-and-ray-tracing.md#j49-temporal-foundation-and-glossy-reflections).

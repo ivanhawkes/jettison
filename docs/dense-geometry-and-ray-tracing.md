@@ -550,7 +550,8 @@ flowchart TD
   ray queries ([as built](rendering.md#sun-shadows-by-rays)).
 - **Local shadows** ([J45](kanban/03-done/geometry-and-ray-tracing/p6-ft-j45-ray-traced-local-shadows.md)): a light's `castsShadows` opts it in, and at most
   `kShadowedLightsPerPixel`, four, of a pixel's lights trace a ray, the nearest first, so the cost is
-  bounded whatever a scene asks; the rest light it unshadowed ([as built](rendering.md#local-shadows-by-rays)).
+  bounded whatever a scene asks; the rest light it unshadowed ([as built](rendering.md#local-shadows-by-rays)). A lamp
+  with a size has [a soft edge](rendering.md#soft-shadows-by-a-lamp).
 - **Ambient occlusion** ([J46](kanban/03-done/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)): four short rays a pixel, from the prepass's depth
   and normals, in the existing pass, through its existing blur ([as built](rendering-effects.md#ambient-occlusion-by-rays)).
 - **Sharp reflections** ([J47](kanban/03-done/geometry-and-ray-tracing/p6-ft-j47-sharp-ray-traced-reflections.md)): one ray a pixel below a roughness cut-off. The hit

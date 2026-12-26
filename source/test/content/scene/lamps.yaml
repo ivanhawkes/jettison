@@ -1,7 +1,8 @@
 # The local lights' shadows' bench (docs/rendering.md, "Local shadows by rays"): no sun, a spot light that
-# casts shadows and a dim point light that does not, over a deck with a figure, a crate, a ball, a thin
-# post and a pane of glass, which casts nothing. The spot stands at the middle of its lamp, a box about it
-# that must not shadow it. The lights are drawn unshadowed where no ray is traced.
+# casts shadows, with a size for the soft ones (docs/rendering.md, "Soft shadows by a lamp"), and a dim point light that
+# does not, over a deck with a figure, a crate, a ball, a thin post and a pane of glass, which casts nothing. The
+# spot stands at the middle of its lamp, a box about it that must not shadow it. The lights are drawn unshadowed
+# where no ray is traced.
 version: 3
 entities:
   - id: spot
@@ -17,6 +18,7 @@ entities:
       outerConeAngle: 0.6
       active: true
       castsShadows: true
+      size: 0.24
   - id: spot-lamp
     transform:
       translation: [1.6, 3.2, 2.2]

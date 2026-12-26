@@ -1927,7 +1927,10 @@ void Application::DrawRendererPanel()
 	ImGui::Text("Reflections %s", stats.rayReflections ? "by rays" : "of the environment");
 	ImGui::Text(
 	    "Lights %u, %u listed, %u casting shadows, %s", stats.lights, stats.listedLights,
-	    stats.castingLights, stats.rayLights ? "traced" : "none traced");
+	    stats.castingLights,
+	    stats.softLights  ? "traced, soft"
+	    : stats.rayLights ? "traced"
+	                      : "none traced");
 	ImGui::Text(
 	    "Transparent: %u draws; %u emitters in %u particle slots", stats.transparentBatches,
 	    stats.emitters, stats.particleSlots);
@@ -2062,13 +2065,16 @@ void Application::ReportBenchmark() const
 	    stats.shadowCasters[2], stats.shadowCasters[3], stats.shadowBatches[0], stats.shadowBatches[1],
 	    stats.shadowBatches[2], stats.shadowBatches[3], stats.shadowCasters[4], stats.shadowBatches[4],
 	    stats.shadowTriangles, stats.shadowMeshlets, stats.lights, stats.listedLights,
-	    stats.castingLights, stats.rayLights ? "traced" : "none traced", stats.transparentBatches,
-	    stats.emitters, stats.particleSlots, stats.outlines, stats.deformedDraws,
-	    stats.deformedVertices, stats.deformedBytes, stats.deformedCoarser, stats.deformedAtRest,
-	    stats.geometryBudget, stats.poolBytes, stats.poolUsedSlots, stats.poolSlots, stats.meshletBytes,
-	    stats.levelBytes, stats.deformedBytes, stats.rayInstances, stats.rayInstancesLeftOut,
-	    stats.rayBuilds, stats.rayRefits, stats.rayModelBytes, stats.rayDeformedBytes,
-	    stats.rayTopBytes, stats.textureBytes, stats.textureBudget);
+	    stats.castingLights,
+	    stats.softLights  ? "traced, soft"
+	    : stats.rayLights ? "traced"
+	                      : "none traced",
+	    stats.transparentBatches, stats.emitters, stats.particleSlots, stats.outlines,
+	    stats.deformedDraws, stats.deformedVertices, stats.deformedBytes, stats.deformedCoarser,
+	    stats.deformedAtRest, stats.geometryBudget, stats.poolBytes, stats.poolUsedSlots,
+	    stats.poolSlots, stats.meshletBytes, stats.levelBytes, stats.deformedBytes, stats.rayInstances,
+	    stats.rayInstancesLeftOut, stats.rayBuilds, stats.rayRefits, stats.rayModelBytes,
+	    stats.rayDeformedBytes, stats.rayTopBytes, stats.textureBytes, stats.textureBudget);
 }
 
 

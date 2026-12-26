@@ -117,8 +117,12 @@ struct GpuLight
 	// x, y: the spot's angular falloff as a scale and offset on the cosine past the outer angle's; z,
 	// w: the outer angle's cosine and sine.
 	glm::vec4 cone{0.0f, 1.0f, -1.0f, 0.0f};
+
+	// Of one that casts and has a size, x: its radius in metres, else 0; y: its number, its own from
+	// frame to frame.
+	glm::vec4 lamp{0.0f};
 };
-static_assert(sizeof(GpuLight) == 64);
+static_assert(sizeof(GpuLight) == 80);
 
 // One entry of the frame's atmospheres, std430: atmosphere.glsl's Atmosphere. Render::PackAtmosphere
 // (render/Atmosphere.h) fills it from an AtmosphereComponent.

@@ -510,9 +510,9 @@ void main()
 		normal = -normal;
 #ifdef RAY_QUERY
 	LeaveSurface(fragRenderPosition, fragNormal, fragRayLeave);
-	readsSunMask = true;
+	readsShadowMasks = true;
 #ifndef TRIPLANAR
-	readsSunMask = (kVariants & (kLobeTransmission | kVariantAlphaBlend)) == 0u;
+	readsShadowMasks = (kVariants & (kLobeTransmission | kVariantAlphaBlend)) == 0u;
 #endif
 #endif
 	Lobes lobes = NoLobes();

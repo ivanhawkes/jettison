@@ -224,6 +224,11 @@ struct LightComponent
 	// What is within 0.25 m of its position shadows nothing of it, so a lamp's own glass does not; a
 	// housing wider than that has the light stand outside it.
 	bool castsShadows{false};
+
+	// How wide the lamp is, in metres across: the edge of a shadow by it widens with that, where the
+	// player asks for soft shadows (docs/rendering.md, "Soft shadows by a lamp"). 0, a point, has a
+	// hard one.
+	float size{0.0f};
 	std::optional<LightAnimation> animation;
 };
 

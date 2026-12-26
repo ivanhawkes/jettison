@@ -235,7 +235,7 @@ and ends the program with failure.
 | `--gpu <name>` | Draws with the GPU whose name contains it ("5060", "llvmpipe"); fails, listing the GPUs, if none |
 | `--no-meshlets`, `--no-ray-tracing`, `--no-opacity-micromaps`, `--no-mega-geometry` | Turns that optional render path off for the run, over the settings `render.meshlets`, `render.rayTracing`, `render.opacityMicromaps` and `render.megaGeometry` (false turns one off for every run) |
 | `--ray-shadows`, `--no-ray-shadows` | The [sun's shadows by rays](rendering.md#sun-shadows-by-rays) or by the cascades, and the [local lights'](rendering.md#local-shadows-by-rays) by rays or none, over the setting `render.rayShadows` and the renderer's choice for the device |
-| `--soft-shadows`, `--no-soft-shadows` | [Soft shadows](rendering.md#soft-shadows) by the sun or hard ones, over the setting `render.softShadows` |
+| `--soft-shadows`, `--no-soft-shadows` | [Soft shadows](rendering.md#soft-shadows) by the sun and by [lamps with a size](rendering.md#soft-shadows-by-a-lamp), or hard ones, over the setting `render.softShadows` |
 | `--ray-occlusion`, `--no-ray-occlusion` | [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) or by the screen's depth, where it is on, over the setting `render.rayOcclusion` and the renderer's choice for the device |
 | `--antialiasing <word>` | Retired with MSAA: ignored, with a warning in the log |
 | `--ray-reflections`, `--no-ray-reflections` | [Reflections by rays](rendering.md#reflections-by-rays) or of the environment alone, over the setting `render.rayReflections` and the renderer's choice for the device |

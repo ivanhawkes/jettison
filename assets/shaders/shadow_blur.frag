@@ -8,6 +8,7 @@
 // Soft shadows' last pass (docs/rendering.md, "Soft shadows"), across and then down: the mask the lit programs
 // shade by. What noise a young history has is blurred, no wider than the shadow's edge is and among pixels of
 // the same surface; an old one is left as it is, so a still shadow is as wide as the light makes it and no wider.
+// Built with LAMP as shadow_blur_lamp, for a lamp's, which is not blurred with another lamp's beside it.
 layout(set = 1, binding = 0) uniform usampler2D shadowHistory;
 layout(set = 1, binding = 1) uniform sampler2D sceneDepth;
 layout(set = 1, binding = 2) uniform sampler2D sceneNormals;
@@ -15,6 +16,9 @@ layout(set = 1, binding = 3) uniform sampler2D shadowTiles;
 
 // What the pass across left, which the pass down blurs.
 layout(set = 1, binding = 4) uniform sampler2D shadowAcross;
+#ifdef LAMP
+layout(set = 1, binding = 5) uniform sampler2D shadowLamps;
+#endif
 
 // post.parameters, xy: where in a pixel its sample is; z: 1 in the pass down, 0 in the one across.
 #include "post_pass.glsl"
@@ -70,9 +74,17 @@ void main()
 	float depth = texelFetch(sceneDepth, pixel, 0).r;
 	if (depth <= 0.0)
 		return;
+#ifdef LAMP
+	uint lamp = LampNumber(texelFetch(shadowLamps, pixel, 0));
+	if (lamp == 0u)
+		return;
+#endif
 	uvec2 history = texelFetch(shadowHistory, pixel, 0).xy;
-	float radius = ShadowBlurRadius(
-	    EdgeAbout(gl_FragCoord.xy), float(history.x) / kWholeShadowLight, ShadowAge(history.y));
+	float edge = EdgeAbout(gl_FragCoord.xy);
+	float radius = ShadowBlurRadius(edge, float(history.x) / kWholeShadowLight, ShadowAge(history.y));
+#ifdef LAMP
+	radius = max(radius, edge * kSettledBlur);
+#endif
 	if (radius < kLeastBlur)
 		return;
 	vec3 point = PointAt(pixel, depth);
@@ -89,6 +101,10 @@ void main()
 		float there = texelFetch(sceneDepth, at, 0).r;
 		if (there <= 0.0)
 			continue;
+#ifdef LAMP
+		if (LampNumber(texelFetch(shadowLamps, at, 0)) != lamp)
+			continue;
+#endif
 		float off = abs(dot(PointAt(at, there) - point, normal)) / reach;
 		float weight = ShadowBlurWeight(tap) * clamp(1.0 - off, 0.0, 1.0) *
 		               smoothstep(kOtherNormal, kSameNormal, dot(NormalAt(at), normal));

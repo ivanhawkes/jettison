@@ -56,6 +56,10 @@ struct FrameStats
 	std::uint32_t castingLights{0};
 	bool rayLights{false};
 
+	// And those of the lamps with a size as wide as it makes them (docs/rendering.md, "Soft shadows by
+	// a lamp").
+	bool softLights{false};
+
 	// Ambient occlusion was traced, not taken from the screen's depth (docs/rendering-effects.md,
 	// "Ambient occlusion by rays"); false too in a frame without it.
 	bool rayOcclusion{false};

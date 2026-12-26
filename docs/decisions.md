@@ -1087,6 +1087,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   about the mean of 17 pixels square. From a model of its arithmetic, not from its shaders run: an edge under
   three pixels wide comes out up to three times as wide, and its images would take 77 MB at 1440p to our 67. Its shaders were compiled and never run on
   our scenes; should ours be seen to shimmer or trail, that is the next thing to try. [Soft shadows](rendering.md#soft-shadows)
+- **One lamp a pixel has a soft shadow, the strongest there, and goes hard towards where another is as strong**
+  (2026-12-26, J132; a best guess). A mask for each of a pixel's four lights would be four times the passes. The nearest, the other
+  choice, leaves a line: where its range or its cone ends its light is nothing and the next lamp's
+  shadow would go from hard to soft at once, while the light sent falls to nothing evenly at both. One lamp for the whole
+  view was not needed. [Soft shadows by a lamp](rendering.md#soft-shadows-by-a-lamp)
+- **A lamp's size is a breadth in metres, on the light** (2026-12-26, J132; a best guess), 0 by default, and it
+  widens shadows alone: its highlight is still a point's. [Soft shadows by a lamp](rendering.md#soft-shadows-by-a-lamp)
 - **Mega Geometry is checked on Lythir, not by the gate** (2026-11-25, the user's). Lavapipe lacks
   the extension, so `scripts/mega-geometry-check.sh` compares the frames with and without it on the
   RTX 5060 Ti before a push that touches it. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)

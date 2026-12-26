@@ -121,6 +121,11 @@ class Renderer : private GradeTables
 	static constexpr VkFormat kShadowHistoryFormat = VK_FORMAT_R16G16_UINT;
 	static constexpr VkFormat kLiftedNormalFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 
+	// The object IDs where what a ray to a lamp starts by is beside them (ray_start.glsl's PackLeave),
+	// and the lamp each pixel's mask is of (soft_shadows.glsl's PackLamp).
+	static constexpr VkFormat kLeavingIdFormat = VK_FORMAT_R32G32_SFLOAT;
+	static constexpr VkFormat kLampFormat = VK_FORMAT_R8G8B8A8_UNORM;
+
 	// Ambient occlusion's reach in metres, how dark its corners go, and the view depth past which it
 	// occludes nothing (docs/rendering-effects.md, "Ambient occlusion").
 	static constexpr float kAoRadius = 2.0f;
@@ -553,6 +558,10 @@ class Renderer : private GradeTables
 		kPostShadowHistory,
 		kPostShadowBlurAcross,
 		kPostShadowBlur,
+		kPostLampRays,
+		kPostLampHistory,
+		kPostLampBlurAcross,
+		kPostLampBlur,
 		kPostDepthOfField,
 		kPostOutput,
 		kPostSetCount
@@ -607,12 +616,19 @@ class Renderer : private GradeTables
 
 		// The soft shadows': the frame's rays, the tiles about them, what each frame in flight leaves
 		// for the next, as hdr does, and the mask the lit programs read, blurred across and then down.
+		// The sun's passes are done with the first two and the mask blurred across before a lamp's take
+		// them.
 		Target shadowRays;
 		Target shadowTiles;
 		VkExtent2D shadowTilesExtent{0, 0};
 		std::array<Target, kFramesInFlight> shadowHistory{};
-		Target sunMaskAcross;
+		Target maskAcross;
 		Target sunMask;
+
+		// The same of a lamp's shadows, and which lamp each pixel's is.
+		std::array<Target, kFramesInFlight> lamps{};
+		std::array<Target, kFramesInFlight> lampHistory{};
+		Target lampMask;
 		std::array<Target, kBloomLevelCount> bloom{};
 		std::array<VkExtent2D, kBloomLevelCount> bloomExtents{};
 		std::array<Target, 2> flood{};
@@ -919,6 +935,7 @@ class Renderer : private GradeTables
 	struct FullscreenPass
 	{
 		VkImageView target{VK_NULL_HANDLE};
+		VkImageView secondTarget{VK_NULL_HANDLE};
 		VkExtent2D extent{0, 0};
 		VkPipeline pipeline{VK_NULL_HANDLE};
 		PostSet set{kPostSsao};
@@ -936,8 +953,9 @@ class Renderer : private GradeTables
 
 	void RecordAmbientOcclusion(const FrameData &frame, VkCommandBuffer commandBuffer, bool blur) const;
 
-	// One of the soft shadows' five passes, in a frame that has them.
-	void RecordSoftShadows(const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t pass) const;
+	// One of the soft shadows' five passes for the sun, or for a lamp, in a frame that has them.
+	void RecordSoftShadows(
+	    const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t passIndex, bool lamp) const;
 
 	void RecordBloom(
 	    const FrameData &frame, VkCommandBuffer commandBuffer, bool down, std::uint32_t level) const;
@@ -1122,6 +1140,9 @@ class Renderer : private GradeTables
 	PipelineRef m_shadowChangePipeline;
 	PipelineRef m_shadowHistoryPipeline;
 	PipelineRef m_shadowBlurPipeline;
+	PipelineRef m_lampRaysPipeline;
+	PipelineRef m_lampHistoryPipeline;
+	PipelineRef m_lampBlurPipeline;
 	PipelineRef m_temporalDepthsPipeline;
 	PipelineRef m_depthOfFieldPipeline;
 	PipelineRef m_skyPipeline;
@@ -1186,6 +1207,11 @@ class Renderer : private GradeTables
 	// has not is hard; and whether the last frame left theirs.
 	bool m_frameSoftShadows{false};
 	bool m_lastSoftShadows{false};
+
+	// The same of the local lights', and whether one that lights the view casts and has a size.
+	bool m_frameLampsSized{false};
+	bool m_frameSoftLamps{false};
+	bool m_lastSoftLamps{false};
 	std::string m_sunShadowsBy;
 	std::string m_lightShadowsBy;
 	std::string m_occlusionBy;
@@ -1495,8 +1521,11 @@ class Renderer : private GradeTables
 	PassResource m_shadowRaysResource;
 	PassResource m_shadowTilesResource;
 	PassResource m_shadowHistoryResource;
-	PassResource m_sunMaskAcrossResource;
+	PassResource m_maskAcrossResource;
 	PassResource m_sunMaskResource;
+	PassResource m_lampsResource;
+	PassResource m_lampHistoryResource;
+	PassResource m_lampMaskResource;
 	PassResource m_depthCopyResource;
 	PassResource m_stencilCopyResource;
 	PassResource m_accessResource;
@@ -1545,11 +1574,24 @@ class Renderer : private GradeTables
 	uint32_t m_temporalPass{kNoPass};
 	uint32_t m_lightCopyPass{kNoPass};
 	uint32_t m_particleLightPass{kNoPass};
-	uint32_t m_shadowRaysPass{kNoPass};
-	uint32_t m_shadowChangePass{kNoPass};
-	uint32_t m_shadowHistoryPass{kNoPass};
-	uint32_t m_shadowBlurAcrossPass{kNoPass};
-	uint32_t m_shadowBlurPass{kNoPass};
+
+	// The soft shadows' five, in turn, for the sun and for a lamp.
+	struct SoftShadowPasses
+	{
+		uint32_t rays{kNoPass};
+		uint32_t change{kNoPass};
+		uint32_t history{kNoPass};
+		uint32_t blurAcross{kNoPass};
+		uint32_t blur{kNoPass};
+
+		bool Has(uint32_t pass) const
+		{
+			return pass == rays || pass == change || pass == history || pass == blurAcross ||
+			       pass == blur;
+		}
+	};
+	SoftShadowPasses m_sunShadowPasses;
+	SoftShadowPasses m_lampShadowPasses;
 	uint32_t m_depthOfFieldPass{0};
 	uint32_t m_outputPass{0};
 	uint32_t m_clusterReadbackPass{0};

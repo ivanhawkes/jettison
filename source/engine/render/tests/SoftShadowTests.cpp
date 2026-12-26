@@ -19,6 +19,7 @@
 namespace Glsl
 {
 using namespace glm;
+#include "ray_start.glsl"
 #include "soft_shadows.glsl"
 } // namespace Glsl
 
@@ -78,18 +79,17 @@ glm::vec3 TileEvidence(const Edge &shadow, const Edge &history, float age, int f
 }
 
 
-// A wall the camera looks at squarely, and the shadows on it, by the debug view of them, of three
-// plates' right hand edges, half a metre, one and two before it. The sun is over the camera's left
-// shoulder, half way round to the wall's plane, and large.
-class SunStage : public Stage
+// A wall the camera looks at squarely, and plates before it, whose shadows' right hand edges are in one
+// column.
+class WallStage : public Stage
 {
   public:
-	static constexpr std::array<double, 3> kHeights{0.5, 1.0, 2.0};
 	static constexpr std::array<double, 3> kRows{-4.0, 0.0, 4.0};
-	static constexpr double kSunTangent = 0.05;
 
 	// Where the edges of the shadows are, in metres right of the middle.
 	static constexpr double kEdge = 1.0;
+
+	static constexpr glm::dvec3 kPlate{1.0, 0.8, 0.005};
 
 	static PathSettings Paths(bool soft)
 	{
@@ -105,7 +105,7 @@ class SunStage : public Stage
 		return options;
 	}
 
-	SunStage() : Stage{Options()}
+	WallStage() : Stage{Options()}
 	{
 		if (!pRenderer)
 			return;
@@ -115,22 +115,55 @@ class SunStage : public Stage
 			pRenderer.reset();
 			return;
 		}
-		pRenderer->SetDebugView(DebugView::SunShadow);
 		pRenderer->SetFadeInSeconds(0.0f);
+		PlaceBox(box, {0.0, 0.0, -0.1}, {15.0, 9.0, 0.1});
+	}
+
+	void PlaceBox(entt::entity entity, const glm::dvec3 &at, const glm::dvec3 &half)
+	{
 		entt::registry &registry = scene.Registry();
-		const auto place = [&](entt::entity entity, const glm::dvec3 &at, const glm::dvec3 &half)
-		{
-			auto &mesh = registry.get_or_emplace<Scene::MeshComponent>(entity);
-			mesh.shape = Scene::Shape::Box;
-			mesh.material.clear();
-			registry.get_or_emplace<Scene::WorldTransformComponent>(entity).matrix =
-			    glm::scale(glm::translate(glm::dmat4{1.0}, at), half);
-		};
-		place(box, {0.0, 0.0, -0.1}, {15.0, 9.0, 0.1});
+		auto &mesh = registry.get_or_emplace<Scene::MeshComponent>(entity);
+		mesh.shape = Scene::Shape::Box;
+		mesh.material.clear();
+		registry.get_or_emplace<Scene::WorldTransformComponent>(entity).matrix =
+		    glm::scale(glm::translate(glm::dmat4{1.0}, at), half);
+	}
+
+	static float LightAt(const TextureData &frame, std::uint32_t x, std::uint32_t y)
+	{
+		const float encoded = static_cast<float>(Channel(frame, x, y, 0)) / 255.0f;
+		return glm::convertSRGBToLinear(glm::vec3{encoded}).x;
+	}
+
+	// The light at a place on the wall, in metres from its middle.
+	static float Light(const TextureData &frame, double x, double y)
+	{
+		const double pixels = frame.height * 0.5 / kCameraDistance;
+		return LightAt(
+		    frame, static_cast<std::uint32_t>(frame.width * 0.5 + x * pixels),
+		    static_cast<std::uint32_t>(frame.height * 0.5 - y * pixels));
+	}
+};
+
+
+// The shadows, by the debug view of them, of three plates half a metre, one and two before the wall.
+// The sun is over the camera's left shoulder, half way round to the wall's plane, and large.
+class SunStage : public WallStage
+{
+  public:
+	static constexpr std::array<double, 3> kHeights{0.5, 1.0, 2.0};
+	static constexpr double kSunTangent = 0.05;
+
+	SunStage()
+	{
+		if (!pRenderer)
+			return;
+		pRenderer->SetDebugView(DebugView::SunShadow);
+		entt::registry &registry = scene.Registry();
 		for (std::size_t plate = 0; plate < plates.size(); ++plate)
 		{
 			plates[plate] = registry.create();
-			place(plates[plate], PlatePlace(plate), {1.0, 0.8, 0.005});
+			PlaceBox(plates[plate], PlatePlace(plate), kPlate);
 		}
 		const entt::entity sun = registry.create();
 		const double distance = 1.0e11;
@@ -148,22 +181,70 @@ class SunStage : public Stage
 		return {kEdge - 1.0 - kHeights[plate], kRows[plate], kHeights[plate]};
 	}
 
-	static float LightAt(const TextureData &frame, std::uint32_t x, std::uint32_t y)
+	std::array<entt::entity, 3> plates{};
+};
+
+
+// The same by a lamp over the camera's left shoulder, the first plate all but against the wall, in the
+// picture itself, which nothing else lights: what a pixel has of what it has with the plates hidden is
+// its share.
+class LampStage : public WallStage
+{
+  public:
+	static constexpr std::array<double, 3> kHeights{0.03, 1.0, 2.0};
+	static constexpr glm::dvec3 kLamp{-5.0, 0.0, 9.0};
+
+	explicit LampStage(float size)
 	{
-		const float encoded = static_cast<float>(Channel(frame, x, y, 0)) / 255.0f;
-		return glm::convertSRGBToLinear(glm::vec3{encoded}).x;
+		if (!pRenderer)
+			return;
+		pRenderer->SetDebugView(DebugView::Linear);
+		for (std::size_t plate = 0; plate < plates.size(); ++plate)
+		{
+			plates[plate] = scene.Registry().create();
+			PlaceBox(plates[plate], PlatePlace(plate), kPlate);
+		}
+		lamp = AddLamp(kLamp, size);
+		Frames(kSettled);
 	}
 
-	// The share of the sun at a place on the wall, in metres from its middle.
-	static float Light(const TextureData &frame, double x, double y)
+	entt::entity AddLamp(const glm::dvec3 &at, float size)
 	{
-		const double pixels = frame.height * 0.5 / kCameraDistance;
-		return LightAt(
-		    frame, static_cast<std::uint32_t>(frame.width * 0.5 + x * pixels),
-		    static_cast<std::uint32_t>(frame.height * 0.5 - y * pixels));
+		const entt::entity entity = scene.Registry().create();
+		auto &light = scene.Registry().emplace<Scene::LightComponent>(entity);
+		light.intensity = 200.0f;
+		light.range = 60.0f;
+		light.castsShadows = true;
+		light.size = size;
+		scene.Registry().emplace<Scene::WorldTransformComponent>(entity).matrix =
+		    glm::translate(glm::dmat4{1.0}, at);
+		return entity;
+	}
+
+	// Where on the wall a place so far before it throws its shadow, by a point of the lamp.
+	static glm::dvec3 Thrown(const glm::dvec3 &place, const glm::dvec3 &from)
+	{
+		return place + (place - from) * (place.z / (from.z - place.z));
+	}
+
+	static glm::dvec3 PlatePlace(std::size_t plate)
+	{
+		const double near = kHeights[plate] / kLamp.z;
+		return glm::dvec3{kEdge, kRows[plate], 0.0} * (1.0 - near) + kLamp * near -
+		       glm::dvec3{kPlate.x, 0.0, 0.0};
+	}
+
+	// The picture with nothing before the wall.
+	TextureData Open()
+	{
+		for (const entt::entity plate : plates)
+			scene.Registry().emplace_or_replace<Scene::HiddenComponent>(plate);
+		Frames(kSettled);
+		return Shot();
 	}
 
 	std::array<entt::entity, 3> plates{};
+	entt::entity lamp{entt::null};
 };
 } // namespace
 
@@ -326,6 +407,54 @@ TEST_CASE("Soft shadows: a history keeps its frames and its surface's depth, and
 }
 
 
+TEST_CASE("Soft shadows: a lamp's edge is wider the nearer the caster is to it, and the wider it is")
+{
+	const auto width = [](float reach, float radius)
+	{
+		const float distance = 4.0f;
+		return Glsl::PenumbraPixels(
+		    Glsl::LampReach(reach, distance, 0.25f), std::atan(radius / distance), 10.0f, 0.001f);
+	};
+	CHECK(width(0.0f, 0.1f) == 0.0f);
+
+	// Half way, as wide as the lamp.
+	CHECK(width(2.0f, 0.1f) == doctest::Approx(10.0f).epsilon(0.001));
+	CHECK(width(1.0f, 0.1f) == doctest::Approx(10.0f / 3.0f).epsilon(0.001));
+	CHECK(width(1.0f, 0.2f) == doctest::Approx(20.0f / 3.0f).epsilon(0.001));
+	CHECK(width(4.0f, 0.1f) == Glsl::kMostShadowBlur);
+}
+
+
+TEST_CASE("Soft shadows: a lamp alone is all soft, and none is where another is as strong")
+{
+	CHECK(Glsl::LampSoftness(3.0f, 0.0f) == 1.0f);
+	CHECK(Glsl::LampSoftness(3.0f, 3.0f * Glsl::kRivalLamp) == doctest::Approx(1.0f));
+	CHECK(Glsl::LampSoftness(3.0f, 3.0f) == 0.0f);
+	CHECK(Glsl::LampSoftness(3.0f, 2.9f) < 0.02f);
+	for (const std::uint32_t number : {0u, 1u, 255u, 256u, 4711u, Glsl::kMostLamps})
+	{
+		// As eight bits a channel keep them.
+		const glm::vec4 kept = glm::round(Glsl::PackLamp(number, 0.6f) * 255.0f) / 255.0f;
+		CHECK(Glsl::LampNumber(kept) == number);
+		CHECK(kept.z == doctest::Approx(0.6f).epsilon(0.01));
+	}
+}
+
+
+TEST_CASE(
+    "Soft shadows: what a ray to a lamp starts by is kept in one float, none of it lost at nothing")
+{
+	for (const float stray : {0.0f, 0.0004f, 0.07f, 12.0f})
+		for (const float bulge : {-1.0f, 0.0f, 0.0004f, 0.3f})
+		{
+			const glm::vec2 kept = Glsl::UnpackLeave(Glsl::PackLeave(stray, bulge));
+			CHECK(kept.x == doctest::Approx(stray).epsilon(0.002));
+			CHECK(kept.y == doctest::Approx(std::max(bulge, Glsl::kLeastPackedBulge)).epsilon(0.002));
+			CHECK(std::fpclassify(Glsl::PackLeave(stray, bulge)) == FP_NORMAL);
+		}
+}
+
+
 TEST_CASE("Soft shadows: on a wall, a shadow's edge is as wide as its caster's distance has it")
 {
 	SunStage stage;
@@ -410,4 +539,150 @@ TEST_CASE(
 	const TextureData hard = stage.Shot(0.0);
 	CHECK(Difference(first, hard) == 0);
 	CHECK(Difference(soft, hard) > 0);
+}
+
+
+TEST_CASE(
+    "Soft shadows by a lamp: an edge widens with the lamp and its caster's distance, and is sharp at "
+    "contact")
+{
+	for (const float size : {1.0f, 2.0f})
+	{
+		CAPTURE(size);
+		LampStage stage{size};
+		if (!stage.pRenderer)
+			return;
+		const TextureData soft = stage.Shot();
+		CHECK(stage.pRenderer->GetFrameStats().softLights);
+		stage.pRenderer->SetPaths(WallStage::Paths(false));
+		const TextureData hard = stage.Shot(0.0);
+		stage.pRenderer->SetPaths(WallStage::Paths(true));
+		const TextureData open = stage.Open();
+		const double pixel = 2.0 * Stage::kCameraDistance / soft.height;
+		for (std::size_t plate = 0; plate < stage.plates.size(); ++plate)
+		{
+			CAPTURE(plate);
+			const auto crossing = [&](const TextureData &frame, float share)
+			{
+				const double row = WallStage::kRows[plate];
+				double x = WallStage::kEdge - 0.5;
+				while (x < WallStage::kEdge + 0.5 &&
+				       WallStage::Light(frame, x, row) < share * WallStage::Light(open, x, row))
+					x += pixel / 4.0;
+				return x / pixel;
+			};
+
+			// The edge by the two sides of the disc, as in the sun's test.
+			const glm::dvec3 edge =
+			    LampStage::PlatePlace(plate) + glm::dvec3{WallStage::kPlate.x, 0.0, 0.0};
+			const glm::dvec3 aside =
+			    glm::normalize(glm::cross(glm::dvec3{0.0, 1.0, 0.0}, LampStage::kLamp - edge)) *
+			    (size * 0.5);
+			const double disc = std::abs(
+			                        LampStage::Thrown(edge, LampStage::kLamp + aside).x -
+			                        LampStage::Thrown(edge, LampStage::kLamp - aside).x) /
+			                    pixel;
+			CHECK(std::abs(crossing(soft, 0.9f) - crossing(soft, 0.1f) - 0.687 * disc) < 2.0);
+			CHECK(std::abs(crossing(soft, 0.5f) - crossing(hard, 0.5f)) < 1.5);
+		}
+	}
+}
+
+
+TEST_CASE(
+    "Soft shadows by a lamp: a still scene's are still, and a caster that has moved on leaves none")
+{
+	LampStage stage{2.0f};
+	if (!stage.pRenderer)
+		return;
+	const TextureData settled = stage.Shot();
+	const TextureData next = stage.Shot();
+	const auto first = static_cast<std::uint32_t>(
+	    settled.width * 0.5 + 0.6 * settled.height * 0.5 / Stage::kCameraDistance);
+	float most = 0.0f;
+	for (std::uint32_t y = 0; y < settled.height; ++y)
+		for (std::uint32_t x = first; x < settled.width; ++x)
+			most = std::max(
+			    most, std::abs(WallStage::LightAt(settled, x, y) - WallStage::LightAt(next, x, y)));
+	CHECK(most < 0.02f);
+
+	for (const entt::entity plate : stage.plates)
+		stage.scene.Registry().get<Scene::WorldTransformComponent>(plate).matrix[3] +=
+		    glm::dvec4{0.0, 2.0, 0.0, 0.0};
+	stage.Frames(8);
+	const TextureData moved = stage.Shot();
+	const TextureData open = stage.Open();
+	for (std::size_t plate = 0; plate < stage.plates.size(); ++plate)
+	{
+		CAPTURE(plate);
+		const double x = WallStage::kEdge - 0.4;
+		const auto share = [&](double y)
+		{ return WallStage::Light(moved, x, y) / WallStage::Light(open, x, y); };
+		CHECK(share(WallStage::kRows[plate] - 0.6) > 0.95f);
+
+		// The first plate is itself where its shadow is.
+		const glm::dvec3 middle = LampStage::PlatePlace(plate) + glm::dvec3{0.0, 2.0, 0.0};
+		if (plate > 0)
+			CHECK(share(LampStage::Thrown(middle, LampStage::kLamp).y) < 0.05f);
+	}
+}
+
+
+TEST_CASE("Soft shadows by a lamp: none for a lamp with no size, nor in a frame with no history")
+{
+	// One renderer at a time.
+	TextureData point;
+	{
+		LampStage stage{0.0f};
+		if (!stage.pRenderer)
+			return;
+		CHECK_FALSE(stage.pRenderer->GetFrameStats().softLights);
+		point = stage.Shot(0.0);
+	}
+	LampStage stage{2.0f};
+	const TextureData soft = stage.Shot();
+	const TextureData first = stage.Shot(0.0);
+	CHECK_FALSE(stage.pRenderer->GetFrameStats().softLights);
+	stage.pRenderer->SetPaths(WallStage::Paths(false));
+	const TextureData hard = stage.Shot(0.0);
+	CHECK(Difference(first, hard) == 0);
+	CHECK(Difference(soft, hard) > 0);
+	CHECK(Difference(hard, point) == 0);
+}
+
+
+TEST_CASE(
+    "Soft shadows by a lamp: where one lamp gives way to another as the strongest there is no line")
+{
+	LampStage stage{1.0f};
+	if (!stage.pRenderer)
+		return;
+
+	// A bar across the wall, a lamp to either side, one over it and one under, so along an edge of its
+	// shadow by one the other comes to be the stronger.
+	entt::registry &registry = stage.scene.Registry();
+	for (std::size_t plate = 1; plate < stage.plates.size(); ++plate)
+		registry.destroy(stage.plates[plate]);
+	stage.PlaceBox(stage.plates[0], {0.0, 0.0, 1.5}, {9.0, 0.4, 0.005});
+	stage.plates = {stage.plates[0], stage.plates[0], stage.plates[0]};
+	const glm::dvec3 above{-5.0, 2.0, 9.0};
+	registry.get<Scene::WorldTransformComponent>(stage.lamp).matrix[3] = glm::dvec4{above, 1.0};
+	stage.AddLamp({5.0, -2.0, 9.0}, 1.0f);
+	stage.Frames(Stage::kSettled);
+	const TextureData soft = stage.Shot();
+	const TextureData open = stage.Open();
+	const double edge = LampStage::Thrown({0.0, -0.4, 1.5}, above).y;
+	const double pixel = 2.0 * Stage::kCameraDistance / soft.height;
+	float most = 0.0f;
+	float least = 1.0f;
+	for (double y = edge - 0.1; y < edge + 0.1; y += pixel)
+		for (double x = -5.0; x < 5.0; x += pixel)
+		{
+			const auto share = [&](double across)
+			{ return WallStage::Light(soft, across, y) / WallStage::Light(open, across, y); };
+			most = std::max(most, std::abs(share(x + pixel) - share(x)));
+			least = std::min(least, share(x));
+		}
+	CHECK(least < 0.6f);
+	CHECK(most < 0.04f);
 }

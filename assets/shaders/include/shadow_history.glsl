@@ -1,7 +1,8 @@
 // What the soft shadows' passes read of the frames before (shadow_rays.frag, shadow_history.frag): the history
 // at a pixel's surface where it was last frame, its mean share of the light and how many frames are in it.
 // A program that includes this includes frame.glsl, soft_shadows.glsl and view.glsl first, and asks only in a
-// frame before which the last left a history.
+// frame before which the last left a history. Built with LAMP for the passes of a lamp's shadow, whose history is
+// of the lamp each pixel had then, and is read for no other.
 
 #ifndef JETTISON_SHADOW_HISTORY_GLSL
 #define JETTISON_SHADOW_HISTORY_GLSL
@@ -11,6 +12,9 @@ layout(set = 1, binding = 1) uniform sampler2D sceneMotion;
 
 // x: the mean, of kWholeShadowLight; y: the frames and the surface's depth (PackShadowAge).
 layout(set = 1, binding = 2) uniform usampler2D shadowHistory;
+#ifdef LAMP
+layout(set = 1, binding = 6) uniform sampler2D lastLamps;
+#endif
 
 // How much a surface's depth changes from a pixel to the next, across and down, as a share of it, on the side it
 // changes less: a plane's reversed depth is a plane on the screen.
@@ -27,8 +31,8 @@ float DepthSlope(ivec2 pixel, float depth)
 // x: the mean, y: the frames, none where there is no history of the surface: it was off the screen or behind
 // something. Each texel says what it was of: beside an edge, the frames' samples fall on either side of it in
 // turn, and one thing's shadow taken for another's would trail after the edge as it moves. offset is how far from
-// the pixel's middle it is asked for.
-vec2 LastShadow(ivec2 pixel, float depth, vec2 offset)
+// the pixel's middle it is asked for, and lamp the number of the lamp whose shadow it is, 0 for the sun's.
+vec2 LastShadow(ivec2 pixel, float depth, vec2 offset, uint lamp)
 {
 	vec4 motion = texelFetch(sceneMotion, pixel, 0);
 	if (motion.w <= 0.0)
@@ -55,6 +59,10 @@ vec2 LastShadow(ivec2 pixel, float depth, vec2 offset)
 			uvec2 history = texelFetch(shadowHistory, tap, 0).xy;
 			if (history.y == 0u || !SameSurface(lastDepth, ShadowAgeDepth(history.y), slope))
 				continue;
+#ifdef LAMP
+			if (LampNumber(texelFetch(lastLamps, tap, 0)) != lamp)
+				continue;
+#endif
 			sum += vec2(float(history.x) / kWholeShadowLight, ShadowAge(history.y)) * weight;
 			weights += weight;
 		}

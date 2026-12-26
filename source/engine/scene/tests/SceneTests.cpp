@@ -95,6 +95,7 @@ entities:
       outerConeAngle: 0.6
       active: true
       castsShadows: true
+      size: 0.4
   - id: sky
     sky:
       seed: 9
@@ -554,12 +555,14 @@ TEST_CASE("Scene: lights are points or spots with a range, and as many as the sc
 			CHECK(light.innerConeAngle == 0.3f);
 			CHECK(light.outerConeAngle == 0.6f);
 			CHECK(light.castsShadows);
+			CHECK(light.size == 0.4f);
 		}
 		else
 		{
 			++points;
 			CHECK(light.range == 12.0f);
 			CHECK_FALSE(light.castsShadows);
+			CHECK(light.size == 0.0f);
 		}
 	}
 	CHECK(points == 1);
@@ -570,6 +573,7 @@ TEST_CASE("Scene: lights are points or spots with a range, and as many as the sc
 	{ CheckRefused(scene, "  - id: l\n    light:\n" + light, reason); };
 	refuses("      intensity: 4\n", "needs a range");
 	refuses("      range: 0\n", "must be positive");
+	refuses("      range: 5\n      size: -0.1\n", "size cannot be negative");
 	refuses("      range: 5\n      outerConeAngle: 0.5\n", "only a spot");
 	refuses(
 	    "      type: spot\n      range: 5\n      innerConeAngle: 0.5\n      outerConeAngle: 0.5\n",

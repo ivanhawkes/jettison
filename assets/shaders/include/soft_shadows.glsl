@@ -28,6 +28,11 @@ const float kBlurredShadowFrames = 32.0f;
 // The blur's radius, in pixels, where rays differ most, however near what stops them is.
 const float kNoisyBlur = 3.0f;
 
+// The blur of a lamp's edge that stays once the history is whole, as a share of how wide the edge is: a few dozen
+// places in a lamp are too few for one that is much of the view across, and show as grain. As little as this makes the
+// edge no wider to speak of.
+const float kSettledBlur = 0.25f;
+
 // The blur's taps either side of a pixel, across and then down: near enough together that neighbours share most
 // of theirs, as neighbours that do not differ by noise, which temporal anti-aliasing takes for thin things and
 // holds (temporal.glsl's IsThin).
@@ -49,6 +54,10 @@ const float kLeastTileVariance = 1e-5f;
 // How far under a surface's horizon a light may stand and a ray still be traced: a normal map leans a surface
 // that far towards it. Below, the surface is in its own way.
 const float kLeastHorizon = -0.3f;
+
+// The share of the strongest lamp's light on a surface that the next one's is from which its shadow is not all
+// soft: nearer to as strong, it goes to the hard one, which it is where the two are equal.
+const float kRivalLamp = 0.5f;
 
 const float kSoftTurn = 6.28318531f;
 
@@ -100,6 +109,34 @@ vec3 TowardsDisc(vec3 toLight, vec2 place, float angularRadius)
 float PenumbraPixels(float reach, float angularRadius, float away, float pixelAngle)
 {
 	return min(reach * tan(angularRadius) / max(away * pixelAngle, 1e-12f), kMostShadowBlur);
+}
+
+// How far a caster is from a surface, for PenumbraPixels, where the light is a lamp so far away and not the sun: the
+// edge widens as the caster nears the lamp. No nearer than nearest.
+float LampReach(float reach, float lampDistance, float nearest)
+{
+	return reach * lampDistance / max(lampDistance - reach, nearest);
+}
+
+// How soft a surface's shadow by its strongest lamp is, given the light that one and the next send it. Only one lamp
+// has a mask at a pixel, so where the choice changes both have their hard shadows, and there is no line.
+float LampSoftness(float strongest, float next)
+{
+	return smoothstep(0.0f, 1.0f - kRivalLamp, 1.0f - next / max(strongest, 1e-30f));
+}
+
+// The lamp a pixel's mask is of, in four bytes' shares: its number in the first two, which is 0 for none, and its
+// softness.
+const uint kMostLamps = 65535u;
+
+vec4 PackLamp(uint number, float softness)
+{
+	return vec4(float(number & 255u) / 255.0f, float(number >> 8) / 255.0f, softness, 0.0f);
+}
+
+uint LampNumber(vec4 packed)
+{
+	return uint(packed.x * 255.0f + 0.5f) | (uint(packed.y * 255.0f + 0.5f) << 8);
 }
 
 // How much one ray's light varies where a history is that, a quarter at most: of the history with half a lit ray

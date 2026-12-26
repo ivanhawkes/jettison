@@ -19,4 +19,18 @@ float RayLift(float stray, float bulge, float height, float away, float perMetre
 	return stray + max(bulge, 0.0f) * sunken + away * perMetre;
 }
 
+// The first two of those in one float, two halves' bits, for a pass that knows the light only later: the bulge in
+// the upper, at least the least half that is a normal float too, so nothing flushes them to 0.
+const float kLeastPackedBulge = 6.2e-5f;
+
+float PackLeave(float stray, float bulge)
+{
+	return uintBitsToFloat(packHalf2x16(vec2(stray, max(bulge, kLeastPackedBulge))));
+}
+
+vec2 UnpackLeave(float packed)
+{
+	return unpackHalf2x16(floatBitsToUint(packed));
+}
+
 #endif

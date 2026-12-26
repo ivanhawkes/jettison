@@ -12,38 +12,14 @@
 #include "brdf.glsl"
 #include "clusters.glsl"
 #include "debug_view.glsl"
+#include "light_list.glsl"
 #include "post.glsl"
 #include "ray_start.glsl"
 #include "shadows.glsl"
+#include "soft_shadows.glsl"
 #ifdef RAY_QUERY
 #include "rays.glsl"
 #endif
-
-// Each cluster's lights, as cluster_lights.comp wrote them: x the offset of its first entry in the
-// index list, y how many it has, or kClusterAllLights (ClusterLightCount, ClusterLight).
-layout(std430, set = 0, binding = 8) readonly buffer ClusterGrid
-{
-	uvec2 clusterLights[];
-};
-
-// The light list's indices, cluster by cluster. The count of entries reserved comes first: the
-// assignment program's allocator, which no fragment reads.
-layout(std430, set = 0, binding = 9) readonly buffer LightIndexList
-{
-	uint lightIndexCount;
-	uint lightIndices[];
-};
-
-// How many lights a cluster's surfaces are shaded with, and which one is at an index of them.
-uint ClusterLightCount(uvec2 entry)
-{
-	return entry.y == kClusterAllLights ? frame.counts.x : entry.y;
-}
-
-uint ClusterLight(uvec2 entry, uint index)
-{
-	return entry.y == kClusterAllLights ? index : lightIndices[entry.x + index];
-}
 
 // The star system's environment (Render::Environment): the sky's radiance prefiltered for GGX at
 // one roughness per level, its cosine-weighted irradiance over pi, and the lookup table by n.v and
@@ -108,9 +84,14 @@ vec3 HairEnvironment(Surface surface, Lobes lobes, vec3 toViewer, float access)
 #ifdef RAY_QUERY
 // The share of the sun that reaches the opaque surface in this pixel, as the soft shadows' passes left it
 // (docs/rendering.md, "Soft shadows"), in a frame that has them (frame.sunDisc's w). The image is of the opaque
-// surfaces, so a program says before it lights one (readsSunMask).
+// surfaces, so a program says before it lights one (readsShadowMasks).
 layout(set = 0, binding = 28) uniform sampler2D sunShadowMask;
-bool readsSunMask = false;
+bool readsShadowMasks = false;
+
+// The same of the one lamp whose shadow is soft there, in a frame that has them (frame.clusterDepth's z), and which
+// lamp that is with how far the mask stands in for its hard ray (soft_shadows.glsl's PackLamp).
+layout(set = 0, binding = 29) uniform sampler2D lampShadowMask;
+layout(set = 0, binding = 30) uniform sampler2D shadowLamps;
 #endif
 
 #ifdef REFLECTIONS
@@ -293,11 +274,6 @@ float SunShadow(vec3 renderPosition, vec3 normal, float depth)
 	float lit = LightReaching(origin, toSun, kNoEnd);
 	return mix(lit, 1.0, ShadowCascadeBlend(away, kShadowRayRange));
 }
-
-// How far short of a local light its ray ends, in metres, so what the light stands in, a lamp's glass or
-// the head of a small floodlight, does not shadow it. A best guess at a lamp's breadth: a wider housing
-// has its light stand outside it, and what comes this near a light casts nothing.
-const float kLampRadius = 0.25;
 
 // A light's ray: where it starts, its way, unit length, and how far it goes.
 struct LightRay
@@ -640,24 +616,6 @@ float SunDepthPastCasters(vec3 renderPosition, float depth)
 	return max(nearest - coordinate.z, 0.0) * metresPerDepth;
 }
 
-// Where a local light reaches a point from, and the share of it that does: inverse square inside its
-// range, windowed to zero at it, and for a spot shaped by its cone.
-struct LightArrival
-{
-	vec3 direction;
-	float attenuation;
-};
-
-LightArrival ArrivalOf(Light light, vec3 renderPosition)
-{
-	vec3 toLight = light.positionRange.xyz - renderPosition;
-	float distanceSquared = dot(toLight, toLight);
-	vec3 direction = toLight * inversesqrt(max(distanceSquared, 1e-12));
-	return LightArrival(
-	    direction, RangeAttenuation(distanceSquared, light.positionRange.w) *
-	                   SpotAttenuation(light.directionType.xyz, -direction, light.cone));
-}
-
 // One local light's share.
 vec3 LocalLighting(
     Surface surface, Lobes lobes, vec3 normal, vec3 toViewer, vec3 renderPosition, Light light)
@@ -805,6 +763,24 @@ const uint kSunTurn = 0u;
 const uint kSunThroughTurn = 1u;
 const uint kSunTurns = 2u;
 
+// The sine of a lamp's height over skin from which its shadow is all by the soft shadows' mask: under nothing, its
+// light comes round from past the flesh, which the mask knows nothing of.
+const float kSoftSkinSine = 0.1;
+
+// How far a local light's shadow on the surface is the soft shadows' mask of it: 0 for any but the one lamp the
+// mask is of there, and for what takes its light by more than one ray, but skin where it faces the light.
+float SoftShare(Lobes lobes, vec3 normal, Light light, vec3 toLight)
+{
+	if (!readsShadowMasks || frame.clusterDepth.z == 0.0 || light.lamp.x <= 0.0 ||
+	    (lobes.mask & (kLobesLitThrough & ~kLobeSkin)) != 0u)
+		return 0.0;
+	vec4 lamp = texelFetch(shadowLamps, ivec2(gl_FragCoord.xy), 0);
+	if (LampNumber(lamp) != uint(light.lamp.y))
+		return 0.0;
+	bool skin = (lobes.mask & kLobeSkin) != 0u;
+	return lamp.z * (skin ? smoothstep(0.0, kSoftSkinSine, dot(normal, toLight)) : 1.0);
+}
+
 // The sun where it is asked for, its light through so many metres of skin unless that is under 0, and
 // each of the local lights, a turn each about one ReachByRays, whose trace is inlined here alone. Skin
 // takes a local light's one ray for all of its light, from past the flesh the light has crossed where it
@@ -864,10 +840,24 @@ TracedLights TraceLights(
 			from += toLight * past;
 			end = distance(light.positionRange.xyz, from) - kLampRadius;
 			casts = LocalRay(renderPosition, shadowNormal, light, past, ray);
+
+			// The mask says all of it. Skin has its ray too, for the light that comes round what stops it.
+			if (!skin && SoftShare(lobes, normal, light, toLight) >= 1.0)
+				casts = false;
 		}
 		LightReach reach = LightReach(1.0, vec3(1.0), 0.0);
 		if (casts)
 			reach = ReachByRays(lobes, from, shadowNormal, toLight, end, ray, away, spreads);
+		if (turn >= kSunTurns)
+		{
+			float soft = SoftShare(lobes, normal, lights[shadowed.light[turn - kSunTurns]], toLight);
+			if (soft > 0.0)
+			{
+				float lit = texelFetch(lampShadowMask, ivec2(gl_FragCoord.xy), 0).r;
+				reach.colours = mix(reach.colours, max(vec3(lit), reach.colours - reach.lit), soft);
+				reach.lit = mix(reach.lit, lit, soft);
+			}
+		}
 		if (turn == kSunTurn)
 			traced.sun = reach;
 		else if (turn == kSunThroughTurn)
@@ -987,7 +977,7 @@ vec3 ShadeSurfaceSunlit(
 	}
 	float close = CloseMapShare(lobes, depth);
 	// What lets light through takes it by more than the one ray the mask is of.
-	bool masked = readsSunMask && frame.sunDisc.w != 0.0 && (lobes.mask & kLobesLitThrough) == 0u;
+	bool masked = readsShadowMasks && frame.sunDisc.w != 0.0 && (lobes.mask & kLobesLitThrough) == 0u;
 	TracedLights traced = TraceLights(
 	    surface, lobes, normal, toViewer, renderPosition, shadowNormal,
 	    sunShines && close < 1.0 && !masked, crossed, shadowed);
