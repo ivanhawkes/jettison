@@ -113,11 +113,11 @@ class Renderer : private GradeTables
 	static constexpr VkFormat kAccessFormat = VK_FORMAT_R8_UNORM;
 	static constexpr VkFormat kSeedFormat = VK_FORMAT_R16G16_UINT;
 
-	// The soft shadows' (soft_shadows.glsl): each pixel's ray, its light and its shadow's width; the
-	// tiles that say what has changed; and the history, a mean, its frames and what it is of. And the
-	// depth prepass's normals where its alpha holds how far off the surface those rays start, a length
-	// (depth_prepass.frag).
-	static constexpr VkFormat kShadowRayFormat = VK_FORMAT_R8G8_UNORM;
+	// The soft shadows' (soft_shadows.glsl): each pixel's ray, its light and its shadow's width, and
+	// the history it is held against; the tiles that say what has changed; and the history, a mean, its
+	// frames and what it is of. And the depth prepass's normals where its alpha holds how far off the
+	// surface those rays start, a length (depth_prepass.frag).
+	static constexpr VkFormat kShadowRayFormat = VK_FORMAT_R8G8B8A8_UNORM;
 	static constexpr VkFormat kShadowTileFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 	static constexpr VkFormat kShadowHistoryFormat = VK_FORMAT_R16G16_UINT;
 	static constexpr VkFormat kLiftedNormalFormat = VK_FORMAT_R16G16B16A16_SFLOAT;

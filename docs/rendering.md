@@ -394,7 +394,7 @@ compile as C++. Five passes, between the ambient occlusion and the opaque pass:
    in each pixel, so a tile's rays in a frame are over the whole disc. It keeps the light, and from how far off the
    ray was stopped how wide the shadow's edge is there. It starts where a hard shadow's would
    ([where the ray starts](#sun-shadows-by-rays)), which the depth prepass works out and leaves in its normals' alpha, floats in a
-   frame that may need it.
+   frame that may need it. Beside the ray it leaves the history there, for the next pass to hold it against.
 2. **`shadow-change`**: for each tile of 8 by 8 pixels, whether its rays are further from the history than chance has
    them (`ShadowEvidence`), and how wide the edges there are.
 3. **`shadow-history`**: each pixel's mean light, over up to 32 frames where it is still and 12 where it moves, less
@@ -410,7 +410,7 @@ held. An edge is never wider than 32 pixels (`kMostShadowBlur`, either way of it
 While a [level of detail](#collecting-and-culling) fades into another whose rays start elsewhere, a shadow that differs
 between the two fades with it, and a few single pixels may show for some six frames more.
 
-At 1440p its images take 59 MiB of the device's memory or so, a quarter of it the prepass's wider normals; none is
+At 1440p its images take 64 MiB of the device's memory or so, a fifth of it the prepass's wider normals; none is
 made where the path is off. The `soft-shadows` reference view draws a bench of it, and `view sun-shadow` the mask.
 
 ### Local shadows by rays

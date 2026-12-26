@@ -889,13 +889,12 @@ void Renderer::CreatePassList()
 		    "shadow-rays", PassKind::Graphics,
 		    {{m_depthResource, Usage::SampledFragment},
 		     {m_normalsResource, Usage::SampledFragment},
+		     {m_motionResource, Usage::SampledFragment},
 		     {m_structuresResource, Usage::StructuresReadFragment},
 		     {m_shadowRaysResource, Usage::ColorAttachment}});
 		m_shadowChangePass = m_passes.AddPass(
 		    "shadow-change", PassKind::Graphics,
 		    {{m_shadowRaysResource, Usage::SampledFragment},
-		     {m_depthResource, Usage::SampledFragment},
-		     {m_motionResource, Usage::SampledFragment},
 		     {m_shadowTilesResource, Usage::ColorAttachment}});
 		m_shadowHistoryPass = m_passes.AddPass(
 		    "shadow-history", PassKind::Graphics,
@@ -1684,15 +1683,15 @@ void Renderer::WritePostSets()
 			const VkImageView tiles = m_targets.shadowTiles.view;
 			const VkImageView last =
 			    m_targets.shadowHistory[(slot + kFramesInFlight - 1) % kFramesInFlight].view;
-			reads.push_back({kPostShadowRays, 0, m_targets.depthSampleView, false});
-			reads.push_back({kPostShadowRays, 1, m_targets.normals.view, false});
-			for (const PostSet set : {kPostShadowChange, kPostShadowHistory})
+			for (const PostSet set : {kPostShadowRays, kPostShadowHistory})
 			{
-				reads.push_back({set, 0, rays, false});
-				reads.push_back({set, 1, m_targets.depthSampleView, false});
-				reads.push_back({set, 2, m_targets.motion.view, false});
-				reads.push_back({set, 3, last, false});
+				reads.push_back({set, 0, m_targets.depthSampleView, false});
+				reads.push_back({set, 1, m_targets.motion.view, false});
+				reads.push_back({set, 2, last, false});
 			}
+			reads.push_back({kPostShadowRays, 3, m_targets.normals.view, false});
+			reads.push_back({kPostShadowChange, 0, rays, false});
+			reads.push_back({kPostShadowHistory, 3, rays, false});
 			reads.push_back({kPostShadowHistory, 4, tiles, true});
 			const VkImageView history = m_targets.shadowHistory[slot].view;
 			for (const PostSet set : {kPostShadowBlurAcross, kPostShadowBlur})
@@ -5423,10 +5422,9 @@ void Renderer::RecordSoftShadows(
 	if (!m_frameSoftShadows)
 		return;
 
-	// Where in a pixel its sample is; or whether there is a history, and how far from the pixel's
-	// middle its sample is.
+	// Where in a pixel its sample is, and whether there is a history.
 	const glm::vec2 sample = FirstSample(m_pDeviceContext->Targets().samples) - m_jitter;
-	const glm::vec4 history{m_lastSoftShadows ? 1.0f : 0.0f, sample - 0.5f, 0.0f};
+	const float history = m_lastSoftShadows ? 1.0f : 0.0f;
 	FullscreenPass pass;
 	pass.extent = m_targets.extent;
 	if (passIndex == m_shadowRaysPass)
@@ -5434,7 +5432,7 @@ void Renderer::RecordSoftShadows(
 		pass.target = m_targets.shadowRays.view;
 		pass.pipeline = m_shadowRaysPipeline;
 		pass.set = kPostShadowRays;
-		pass.first = {sample, static_cast<float>(m_jitterIndex % Glsl::kDiscPlaces), 0.0f};
+		pass.first = {sample, static_cast<float>(m_jitterIndex % Glsl::kDiscPlaces), history};
 		pass.rays = true;
 	}
 	else if (passIndex == m_shadowChangePass)
@@ -5443,14 +5441,13 @@ void Renderer::RecordSoftShadows(
 		pass.extent = m_targets.shadowTilesExtent;
 		pass.pipeline = m_shadowChangePipeline;
 		pass.set = kPostShadowChange;
-		pass.first = history;
 	}
 	else if (passIndex == m_shadowHistoryPass)
 	{
 		pass.target = m_targets.shadowHistory[m_currentFrame].view;
 		pass.pipeline = m_shadowHistoryPipeline;
 		pass.set = kPostShadowHistory;
-		pass.first = history;
+		pass.first = {history, 0.0f, 0.0f, 0.0f};
 	}
 	else
 	{

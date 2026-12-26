@@ -1,17 +1,16 @@
-// What the soft shadows' passes read of the frames before (shadow_change.frag, shadow_history.frag): the history
+// What the soft shadows' passes read of the frames before (shadow_rays.frag, shadow_history.frag): the history
 // at a pixel's surface where it was last frame, its mean share of the light and how many frames are in it.
-// A program that includes this includes frame.glsl, soft_shadows.glsl, view.glsl and post_pass.glsl first, whose
-// parameters' x is 1 where the last frame left a history; yz: how far from a pixel's middle its sample is.
+// A program that includes this includes frame.glsl, soft_shadows.glsl and view.glsl first, and asks only in a
+// frame before which the last left a history.
 
 #ifndef JETTISON_SHADOW_HISTORY_GLSL
 #define JETTISON_SHADOW_HISTORY_GLSL
 
-layout(set = 1, binding = 0) uniform sampler2D shadowRays;
-layout(set = 1, binding = 1) uniform sampler2D sceneDepth;
-layout(set = 1, binding = 2) uniform sampler2D sceneMotion;
+layout(set = 1, binding = 0) uniform sampler2D sceneDepth;
+layout(set = 1, binding = 1) uniform sampler2D sceneMotion;
 
 // x: the mean, of kWholeShadowLight; y: the frames and the surface's depth (PackShadowAge).
-layout(set = 1, binding = 3) uniform usampler2D shadowHistory;
+layout(set = 1, binding = 2) uniform usampler2D shadowHistory;
 
 // How much a surface's depth changes from a pixel to the next, across and down, as a share of it, on the side it
 // changes less: a plane's reversed depth is a plane on the screen.
@@ -32,7 +31,7 @@ float DepthSlope(ivec2 pixel, float depth)
 vec2 LastShadow(ivec2 pixel, float depth, vec2 offset)
 {
 	vec4 motion = texelFetch(sceneMotion, pixel, 0);
-	if (post.parameters.x == 0.0 || motion.w <= 0.0)
+	if (motion.w <= 0.0)
 		return vec2(0.0);
 	ivec2 size = ivec2(frame.clusterTile.zw);
 	vec2 at = vec2(pixel) + 0.5 + offset - motion.xy;

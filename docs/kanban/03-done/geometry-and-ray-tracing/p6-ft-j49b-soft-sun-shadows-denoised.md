@@ -66,7 +66,7 @@ Ten scenes with a sun were drawn with it on both cards, offscreen, with nothing 
 ## What it costs
 
 GPU milliseconds a frame at 2560 x 1440 under temporal anti-aliasing, the mean of 300 frames, Release, effects by rays, the
-lanes' work stopped (2026-12-26); and of the soft frame, the `shadow-change` pass alone, which is half of the whole:
+lanes' work stopped (2026-12-26); and of the soft frame, the `shadow-change` pass alone, which was half of the whole:
 
 | Scene | 5060 Ti, hard | Soft | `shadow-change` | 5070 Ti, hard | Soft | `shadow-change` |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -76,10 +76,14 @@ lanes' work stopped (2026-12-26); and of the soft frame, the `shadow-change` pas
 | `soft-shadows` | 2.63 | 4.17 | 1.17 | 1.38 | 2.27 | 0.71 |
 | `soft-hair` | 6.89 | 8.64 | 1.19 | 3.52 | 4.55 | 0.73 |
 
+Since then `shadow-rays` finds each pixel's history and leaves it beside the ray, and `shadow-change` reads only that. The
+same reads, a tile's 64 pixels in turn, had taken about nine times what they take in `shadow-history` a pixel at a time;
+gathers in place of the loops spared a sixth. It takes 7 MiB more at 1440p, the pictures measure the same, and the table is to be
+taken again.
+
 ## What is left
 
-- **It stays off by default**: 0.6 to 1.7 ms on the 5060 Ti. The pass that looks for change reads each pixel's history
-  as the next pass does again, and is the one to make cheaper.
+- **It stays off by default**, for what it costs.
 - **After a level of detail fades out**, up to a dozen single pixels on the hab stay lit for some six frames,
   where the hard shadow changes at once.
 - **No test holds where the rays start** on a coarse level: a sphere's does not differ enough to show it. The hab

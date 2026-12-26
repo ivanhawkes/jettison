@@ -1084,7 +1084,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   where the engine has a motion for every surface, those that deform included; it takes one bit a pixel for a ray, so
   what comes through a cut-out or the fade at the range's end has no share; and it holds the history to half a deviation
   about the mean of 17 pixels square. From a model of its arithmetic, not from its shaders run: an edge under
-  three pixels wide comes out up to three times as wide, and its images would take 77 MB at 1440p to our 60. Its shaders were compiled and never run on
+  three pixels wide comes out up to three times as wide, and its images would take 77 MB at 1440p to our 67. Its shaders were compiled and never run on
   our scenes; should ours be seen to shimmer or trail, that is the next thing to try. [Soft shadows](rendering.md#soft-shadows)
 - **Soft shadows need temporal anti-aliasing** (2026-12-26, J49b). They stand on its motion and its jitter, and one
   ray a pixel is noise without a history. The setting says so where it is off. [Soft shadows](rendering.md#soft-shadows)
