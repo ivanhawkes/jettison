@@ -148,7 +148,7 @@ and `clang-tsan` have a test preset; for another tree, use `ctest --test-dir bui
 | Option | Default | Effect |
 |---|---|---|
 | `JETTISON_BUILD_TESTS` | ON when Jettison is the top-level project, OFF as a dependency | Builds each module's doctest suite and registers it with CTest. A game's build does not compile the engine's tests. |
-| `JETTISON_PRESENTATION` | ON | Builds the renderer, UI, audio and the shell (`render`, `audio`, `ui`, `devtools`, `app`), the assets and shaders, Flotsam, the ground sample and the render harness, and fetches what only they use (Vulkan and `glslc`, GLFW, FreeType, RmlUi, miniaudio, ImGui, VMA). OFF leaves the CPU modules, the host, their suites, the packer, the collision baker and the cook. |
+| `JETTISON_PRESENTATION` | ON | Builds the renderer, UI, audio and the shell (`render`, `audio`, `ui`, `devtools`, `app`), the assets and shaders, the ground sample and the render harness, and fetches what only they use (Vulkan and `glslc`, GLFW, FreeType, RmlUi, miniaudio, ImGui, VMA). OFF leaves the CPU modules, the host, their suites, the packer, the collision baker and the cook. |
 | `JETTISON_DEPENDENCY_PROBE` | ON | Builds `dependency_probe` ([above](#the-dependency-probe)). |
 | `JETTISON_FUZZ` | OFF | Builds the fuzz targets (`source/test/fuzz`) and registers their corpus replays with CTest ([fuzzing](#fuzzing)); the `clang-fuzz` preset sets it |
 | `JETTISON_SANITIZE` | empty | The sanitisers for the project's own code, a list (`address;undefined`), and their runtime linked into every executable; the dependencies build without them ([sanitisers](#sanitisers)). `clang-asan`, `clang-tsan` and `clang-fuzz` set it |
@@ -170,7 +170,7 @@ and `clang-tsan` have a test preset; for another tree, use `ctest --test-dir bui
   `build/<preset>/source/test`, in every tree that builds `render_test`
   ([the engine's content](dense-geometry-and-ray-tracing.md#the-cook)).
 - **Executables**: `render_test` (the shell with no game, `source/test`), `ground` (the ground
-  sample, `source/samples/ground`), `flotsam`, `jettison_pack` and
+  sample, `source/samples/ground`), `jettison_pack` and
   `jettison_cook` (`source/tools`), and `jettison_test_meshes`, the build's generator of the dense
   test meshes (`source/test`). Their command-line arguments are in [the app shell](app-shell.md).
 

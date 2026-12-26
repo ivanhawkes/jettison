@@ -39,7 +39,7 @@ its limits and the backlog items that would lift them.
 | [Video](video.md) | Films on screens in the world: AV1 and Opus from WebM, the clock, colour and untrusted files (`video`) |
 | [Animation and cinematics](animation.md) | Clips, rigs, clip files and events, and sequences (`animation`, `scene`) |
 | [Runtime: core and platform](runtime.md) | Start-up, logging, assertions, configuration, handles, user directories, the CPU check, crash reports, the I/O worker and profiling (`core`, `platform`, `jobs`, `profile`) |
-| [The app shell and tools](app-shell.md) | The rendered shell a game runs in, its command line and console, the render test, the editor and the packer (`app`) |
+| [The app shell and tools](app-shell.md) | The rendered shell a game runs in, its command line and console, the render test and the packer (`app`) |
 
 ## Working on the engine
 

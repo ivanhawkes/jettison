@@ -227,11 +227,6 @@ whether flight assist is on. With assist on, the thrusters hold a velocity relat
 entity; with it off, a demand is a share of the thrusters' acceleration. Only the one at the
 vehicle's [helm](#helm), or the game's own rules, may set them. See [Physics](physics.md).
 
-### Flotsam
-
-The editor's entry point (`source/tools/flotsam`): the [shell](#shell) with no game composed into
-it, on the shared renderer and assets. See [The app shell and tools](app-shell.md).
-
 ### Format version
 
 The version number every file format carries (`Serialise::FormatVersion`). A reader that meets
@@ -672,7 +667,7 @@ world and scripts, made in start-up phases ([the host session](simulation.md#the
 The engine's windowed application (`RunRenderApplication`, `App::Shell`): the window, renderer,
 input, UI, scene and frame loop. It starts a game's world, its `Host::Game`, through a session, and
 composes the game's `App::Game` over it. With no game it is
-`render_test` or `flotsam`. A game reaches it through the `Shell` interface its hooks are given. See
+`render_test`. A game reaches it through the `Shell` interface its hooks are given. See
 [The app shell and tools](app-shell.md).
 
 ### Simulation

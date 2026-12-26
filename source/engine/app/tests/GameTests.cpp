@@ -471,7 +471,7 @@ App::AppArguments WindowlessArguments(const std::filesystem::path &user)
 
 TEST_CASE("Game: the shell with no game composed into it registers no market, trader, fleet or ship")
 {
-	// The shell as Flotsam makes it, started: its own world, its commands and console's, and no game.
+	// The shell alone, started: its own world, its commands and console's, and no game.
 	// Nothing of the space-trading sample is in this suite's link, so a type of the sample's that
 	// resolved would be the shell's own registering it.
 	const auto user =

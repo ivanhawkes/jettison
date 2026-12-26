@@ -86,7 +86,6 @@ jettison/
     │   ├── collision/          the library that bakes a model's collision file, for the cook
     │   ├── cook/               jettison_cook: a source tree cooked into a game's asset tree, once
     │   │                       or as it changes (--watch)
-    │   ├── flotsam/            the editor's entry point (today the shell with no game)
     │   └── pack/               jettison_pack: a directory into a pack file
     ├── samples/
     │   └── ground/             a rover driven on the ground under gravity: its scene, keys,
@@ -425,4 +424,4 @@ choices in [decisions](decisions.md), one heading per feature.
 | [Audio](audio.md) | miniaudio: sound sources, event sounds, the listener | `audio` |
 | [Animation and cinematics](animation.md) | Rigs, clips and sequences | `animation`, `scene` |
 | [Runtime: core and platform](runtime.md) | Logging, asserts, config, handles, paths, crashes, the I/O worker, profiling | `core`, `platform`, `jobs`, `profile` |
-| [The app shell and tools](app-shell.md) | The shell, `App::Game`, arguments, console commands, the smoke sequence, the editor and packer | `app`, `tools` |
+| [The app shell and tools](app-shell.md) | The shell, `App::Game`, arguments, console commands, the smoke sequence and the packer | `app`, `tools` |

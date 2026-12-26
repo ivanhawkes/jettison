@@ -1,5 +1,5 @@
 # The app shell: argument parsing, the lifecycle and frame loop, and the headless smoke sequence.
-# RunRenderApplication is the entry point flotsam, render_test and the samples call. platform is a
+# RunRenderApplication is the entry point render_test and the samples call. platform is a
 # dependency before the shell calls into it, because linking it is what puts the start-up CPU check
 # (platform/src/CpuBaseline.h) into every executable the shell is in.
 jettison_add_module(app

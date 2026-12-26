@@ -84,14 +84,12 @@ A program with no window starts the same `Host::Game` through `Host::Session` it
 
 | Program | Source | Game | Content mounted as `base` |
 | --- | --- | --- | --- |
-| `flotsam` | `source/tools/flotsam` | None | None: the engine alone, on an empty scene |
 | `render_test` | `source/test/main.cpp` | None | The test content, `source/test/content`, as the build cooks it |
 | `ground` | `source/samples/ground` | `Sample::GroundGame` | `source/samples/ground/assets` |
 | `jettison_pack` | `source/tools/pack` | Not a shell program | Packs a directory into a [pack](glossary.md#pack) |
 | `jettison_cook` | `source/tools/cook` | Not a shell program | `jettison_cook <source> <output>` cooks a source tree into a game's asset tree once, failing on any source it refuses; with `--watch` it cooks again as the tree changes until stopped ([the cook](dense-geometry-and-ray-tracing.md#the-cook)) |
 | `consumer` | `source/test/consumer` | A `Host::Game`, with no shell | Its own `content` |
 
-Flotsam is the editor's entry point; today it is the shell with nothing composed into it.
 render_test is the experimentation harness and the renderer's smoke test, over static scenes. The
 ground sample and the consumer project are the engine's own [consumers](glossary.md#consumer)
 ([samples](sample-game.md), [guide](guide.md#composing-a-game-on-the-engine)). `jettison_pack`
@@ -447,12 +445,8 @@ display, under Xvfb when there is none, or offscreen
 A program is a `main` that calls `RunRenderApplication` with its window title, the engine's assets,
 its world (`Host::Game`), its game (`App::Game`) and its content. The two directories are where the build staged them, relative to the
 executable: `JETTISON_ASSET_SUBDIRECTORY` and `JETTISON_CONTENT_SUBDIRECTORY`, defined by
-`jettison_use_shared_assets` and `jettison_use_content`. Flotsam's is one line
-(`source/tools/flotsam/main.cpp`):
-
-```cpp
-return Jettison::App::RunRenderApplication(argc, argv, "Flotsam", JETTISON_ASSET_SUBDIRECTORY);
-```
+`jettison_use_shared_assets` and `jettison_use_content`. With only the first three arguments and the
+assets it is the shell alone, on an empty scene.
 
 The [guide](guide.md#a-game-in-the-shell-the-ground-sample) walks through the ground sample, from
 its build to its hooks.
@@ -506,7 +500,6 @@ be is in [history](history.md).
 | Module or tool | Key files |
 | --- | --- |
 | `app` (`source/engine/app`) | `app/RenderApplication.h` (the entry point), `app/Game.h` (`Game`, `Shell`, `kLocalPlayer`, `PickSpace`, `OrbitTarget`), `app/AppArguments.h`, `app/Mounts.h`, `app/SmokeSequence.h`; `app/DisplaySettings.h`; private `src/Application.h`, `src/DisplayControl.h`, `src/FramePacer.h`, `src/Settings.h`, `src/Saves.h` |
-| Flotsam | `source/tools/flotsam/main.cpp` |
 | The packer | `source/tools/pack/main.cpp`, `vfs/Pack.h` ([files, packs and mods](files-and-mods.md#packs)) |
 | The render test | `source/test/main.cpp`, `source/test/CMakeLists.txt`, `scripts/smoke-test.sh`, `scripts/capture.sh` |
 | Build functions | `source/CMakeLists.txt`: `jettison_use_shared_assets`, `jettison_add_assets`, `jettison_use_content`, `jettison_add_pack`, `jettison_add_script` |

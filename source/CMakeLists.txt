@@ -216,7 +216,6 @@ add_subdirectory("tools/collision")
 add_subdirectory("tools/cook")
 
 if(JETTISON_PRESENTATION)
-	add_subdirectory("tools/flotsam")
 	# A game of no space, a rover on the ground, which the smoke test runs as well.
 	add_subdirectory("samples/ground")
 	# The render smoke harness, its test content and the dependency probe.

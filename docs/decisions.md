@@ -1582,6 +1582,12 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   every other genre carrying and switching off a game it does not play. [The app shell and
   tools](app-shell.md)
 
+- **The engine builds what makes things happen, not the tools people author with** (2026-12-27, the user's). Levels, sound
+  events and the like are made by a game's own editor or by an AI agent that knows the engine, so the engine gives text
+  formats, a description of them, checks and a way in, and no editor. Flotsam, the entry point kept for one since
+  2026-11-25, was the shell with no game in it, and is gone.
+  [What agents and editors work through](kanban/01-to-do/runtime-and-platform/p3-ft-j153-what-agents-and-editors-work-through.md)
+
 ## Build and platform
 
 - **C++20** (2026-11-10). `std::expected` and `std::print` are not available; [coding

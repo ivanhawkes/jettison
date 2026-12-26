@@ -27,7 +27,7 @@ struct RunCommand
 };
 
 // What the executable was asked to run. argv is read once, here, so the app shell is handed a
-// description of the run instead of a command line: flotsam, render_test and the samples share
+// description of the run instead of a command line: render_test and the samples share
 // the shell, and none of them has to know how the flags are spelled.
 struct AppArguments
 {
@@ -42,7 +42,7 @@ struct AppArguments
 
 	// The game's content over them, its definitions, scenes, models and sounds, mounted as "base"
 	// under the user's mods: found as the assets are, from the program's own subdirectory, and named
-	// with --content. Empty for none, as Flotsam runs: the engine with no game's content.
+	// with --content. Empty for none: the engine with no game's content.
 	std::filesystem::path content;
 
 	// The scene graph file loaded at start-up (--scene), and an optional second file to write it back

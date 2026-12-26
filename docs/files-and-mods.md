@@ -85,7 +85,7 @@ flowchart BT
 2. **`base`**, or the content's `identifier`: the game's content, its definitions, scenes, models and
    sounds, under the name its `mod.yaml` gives, so a mod can require it and a server's session names
    it the same. It is found the same
-   way from the program's own subdirectory, or named with `--content`. Flotsam runs with none.
+   way from the program's own subdirectory, or named with `--content`. The shell alone runs with none.
 3. **`mod:<identifier>`**: each enabled mod, in the player's order (below).
 4. **`user`**: the user's data directory, writable and last.
 
