@@ -1122,12 +1122,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   tile, a frame at a time, whether its rays were further from the history than chance has them, a thing that keeps moving was never
   found, for each frame's change is within chance: 0.23 of the display's white was left behind the test's plate at `on` and 0.14 at
   `high`. The tiles about are pooled, every ray of a tile is counted, and a history is worth the fewer frames the further past
-  chance it is (`GlossyWorth`, steeply and by tuned numbers): 0.07 and 0.04. Not kept: half of what the rays were off by held over to
+  chance it is (`GlossyWorth`, steeply and by tuned numbers): 0.07 and 0.04. At the frame's edge, where the tiles read are the same
+  few over again, they count for no more than they are (`GlossyTilesTold`), or it flickers. Not kept: half of what the rays were off by held over to
   the next frame, which left 0.06 at `on` and, with every other ray, 0.04 at `high`, and took chance for change at the foot of a
   still wall, a patch of it stepping by 7 to 10 of the display's 255 steps some ten times in a hundred frames; and the rays' spread
   remembered for as long as the history is (a lamp taken away stays, 0.05 to 0.08 of white after fifteen frames where 0.02 is the
   bound). Every ray costs `high` 0.7 ms more than every other. What newer work would add, and what it would cost, is in
-  [the card](kanban/02-in-progress/geometry-and-ray-tracing/p6-ft-j49c-glossy-reflections-denoised.md#what-could-come-later). [Glossy reflections](rendering.md#glossy-reflections)
+  [the card](kanban/03-done/geometry-and-ray-tracing/p6-ft-j49c-glossy-reflections-denoised.md#what-could-come-later). [Glossy reflections](rendering.md#glossy-reflections)
 - **A highlight a glossy ray meets is no sharper than the lobe the ray is of** (2026-12-27, J49c): it is lit as broad as the lobe and from
   its middle, so that the few rays which would each have been a spark are many dim ones. It is the regularisation of a path (Pharr,
   Jakob and Humphreys, 2023), by the lobe's own breadth and not a fixed one, and it moves light: nothing says none is lost. Measured

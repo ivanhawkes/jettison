@@ -78,7 +78,7 @@ void main()
 		vec2 aside = (vec2(index & 1, index >> 1) - 0.5) * kGlossyTilesApart;
 		told += 0.25 * textureLod(glossyTiles, (tile + aside) / vec2(textureSize(glossyTiles, 0)), 0.0);
 	}
-	float rays = kGlossyTilesAbout * told.w;
+	float rays = GlossyTilesTold(tile, vec2(textureSize(glossyTiles, 0))) * told.w;
 	told /= max(told.w, 1e-6);
 
 	float age = floor(

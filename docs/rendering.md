@@ -615,7 +615,7 @@ there, its reflectance and occlusion. Five passes follow, before anything reads 
   the display's white more than once it has stood, on the mean down its edge, at `on` and 0.04 at `high`, and 0.15 and 0.07 at
   the worst pixel, where 0.65 is the plate. The card asked for 0.08 and 0.05 and the first test put them to every pixel; the
   tests now hold the mean down the edge to them and a pixel to twice that, so the worst pixel is over the figures first asked
-  ([J49c](kanban/02-in-progress/geometry-and-ray-tracing/p6-ft-j49c-glossy-reflections-denoised.md)).
+  ([J49c](kanban/03-done/geometry-and-ray-tracing/p6-ft-j49c-glossy-reflections-denoised.md)).
 - **What is left of the noise**: a lamp's highlight in something polished, seen in something rough, is met by few rays and shows as faint
   blotches that come and go, by three to five of the display's 255 steps at either level, as at the foot of the benches' walls; and
   a dark wall lit by a small lamp has streaks of about one. Small faces are a little uneven at `on`.

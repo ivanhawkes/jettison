@@ -4,7 +4,7 @@ description: 'Rough reflections on the frame history'
 date: '2026-12-25'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-27'
     due: null
     dependencies:
         - p6-ft-j49a-motion-history-and-temporal-aa
@@ -54,6 +54,10 @@ the measures the tests and the two benches have:
   frames, against the same place of the reference. On `reflections` one place has 0.55 of it before and after, and is no darker
   for the bound on a ray's light, which was lifted to see: what loses it was not found. The highlight's widening moves light, and
   nothing here says none is lost elsewhere.
+- **The frame's edge** at `on` flickered on the interior bench, 1,074 pixels of the outer sixteen by more than 4 steps and up to 22,
+  where 575 had by up to 11: the four reads of the tiles about fall there on the same few over again, and were counted as eight
+  tiles' rays all the same. They are counted for what they are (`GlossyTilesTold`): 3 pixels, 10 at the most. Found in the lead's
+  review; the costs below are from before it, which adds no read.
 - **Blotches** are within a step of the three asked for at the first bench and two over at the second.
 - **Faint streaks on the corridor's dark walls**, 0.7 of a step at `on` and 0.5 at `high`, were not measured again.
 - **`high` costs a millisecond more** on the interior bench than before the stage, 5.3 for 4.4: the change is told from every ray,
@@ -110,8 +114,8 @@ change to the passes there are. The costs here are guesses, and what the authors
 - **No line where it ends**: each range is eased into the next, tested; none seen on the wall.
 - **A moving thing's reflection does not trail**: met as the test now measures it, at both levels, and not as it first did. Behind the
   sliding plate 0.07 of the display's white is left at `on` and 0.04 at `high` on the mean down its edge, under the 0.08 and 0.05
-  asked; the worst pixel has 0.15 and 0.07, over them, and is held to twice them. Whether that is no trail to the eye is the lead's to
-  say, from the frames.
+  asked; the worst pixel has 0.15 and 0.07, over them, and is held to twice them. To the eye, in the frames, it is a faint
+  soft edge and no trail (the lead's, 2026-12-27).
 - **Off, no change**: 48 named views, those with mirrors, glass, eyes, coats and rays among them, are the same to the byte as before the card;
   and at the last stage's end 112 of the 114 reference views, all but the setting's own two.
 - **The cost**: at `on` within its target, 1.86 ms on the interior bench where 2 is allowed, 0.45 and 0.74 on the other two where 1 is.

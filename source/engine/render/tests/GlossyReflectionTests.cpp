@@ -388,6 +388,15 @@ TEST_CASE("Glossy reflections: chance costs a history nothing, and a change all 
 	CHECK(Glsl::GlossyWorth(0.0f, 1.0f, 32.0f) == Glsl::kStillGlossyFrames);
 	CHECK(Glsl::GlossyWorth(0.3f, 1.0f, 32.0f) == Glsl::kStillGlossyFrames);
 	CHECK(Glsl::GlossyWorth(-0.8f, 1.0f, 32.0f) < 1.0f);
+
+	// At the frame's edge the tiles read are the same few over again, and count for no more: at its
+	// corner, by the squares of the reads' weights, fewer than two.
+	const glm::vec2 tiles{240.0f, 135.0f};
+	CHECK(Glsl::GlossyTilesTold(tiles * 0.5f, tiles) == Glsl::kGlossyTilesAbout);
+	CHECK(Glsl::GlossyTilesTold({0.06f, 0.06f}, tiles) == doctest::Approx(1.84f).epsilon(0.05));
+	CHECK(
+	    Glsl::GlossyTilesTold(tiles - 0.06f, tiles) ==
+	    doctest::Approx(Glsl::GlossyTilesTold({0.06f, 0.06f}, tiles)).epsilon(0.001));
 	CHECK(Glsl::GlossyWorth(0.0f, 0.0f, 0.0f) == Glsl::kStillGlossyFrames);
 
 	// The blur gives way as the noise does, to a share of the lobe's own width.

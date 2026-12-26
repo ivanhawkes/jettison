@@ -822,13 +822,13 @@ RTX 5060 Ti at 1920 x 1080, about 4.4 ms more with all of them on. These are tar
 | Local shadows, 8 shadowed lights in view | 0.75 ms | 0.28 ms for 12 lights, and 0.05 for the structures (0.14 and 0.05) |
 | Ambient occlusion | 1.1 ms, 0.75 until it was measured ([decided](decisions.md#rendering)) | 0.02 to 1.03 ms by the scene (0.01 to 0.52) |
 | Sharp reflections | 1.5 ms | 0.01 to 0.37 ms by the scene (0.01 to 0.20) |
-| Glossy reflections, `on`, at 1440p | 2 ms in a room, 1 ms elsewhere | 0.18 to 1.77 ms by the scene (0.13 to 0.98); `high`, with no target, 0.38 to 4.36 (0.26 to 2.36) |
+| Glossy reflections, `on`, at 1440p | 2 ms in a room, 1 ms elsewhere | 0.19 to 1.86 ms by the scene (0.14 to 1.03); `high`, with no target, 0.52 to 5.33 (0.39 to 2.88) |
 
 Measured on 2026-12-24 at f7788e39, in Release on a quiet machine: medians of three rounds of 300 frames, whose
 frame times lie within 0.025 ms. The scenes and the commands are on the cards of [J41](#j41-occlusion-culling),
 [J42](#j42-ray-tracing-foundation), [J44](#j44-ray-traced-sun-shadows), [J45](#j45-ray-traced-local-shadows)
-and [J46](#j46-ray-traced-ambient-occlusion). The reflections were measured on 2026-12-26, the mean of 300 frames, as
-[J49c](kanban/02-in-progress/geometry-and-ray-tracing/p6-ft-j49c-glossy-reflections-denoised.md) has it.
+and [J46](#j46-ray-traced-ambient-occlusion). The sharp reflections were measured on 2026-12-26 and the glossy on 2026-12-27, the mean of 300 frames, as
+[J49c](kanban/03-done/geometry-and-ray-tracing/p6-ft-j49c-glossy-reflections-denoised.md) has it.
 
 The benchmark prints them; the gate does not enforce them, as now.
 

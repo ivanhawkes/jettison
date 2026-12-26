@@ -43,10 +43,14 @@ const float kGlossyChanceDeviations = 2.75f;
 const float kGlossyOffFrames = 2.0f;
 
 // That is told by four reads between the tiles about, so far apart in tiles that every place has as many rays by them;
-// and how many tiles' rays that is taken to be: by the reads' weights between seven and ten within the frame, and fewer
-// at its edges, where a history is given up the sooner for it.
+// and how many tiles' rays that is taken to be: by the reads' weights between seven and ten within the frame.
 const float kGlossyTilesApart = 1.5f;
 const float kGlossyTilesAbout = 8.0f;
+
+// At the frame's edge the reads fall on the same few tiles over again: the share of that there is there along an axis,
+// and how much more there is for each tile further in, a line through what the reads' weights come to.
+const float kGlossyEdgeTiles = 0.46f;
+const float kGlossyTilesInward = 0.4f;
 
 // The least a tile's rays are taken to differ by chance, as a share of their light; and how fast what they were seen to
 // is forgotten, as a share a frame.
@@ -334,6 +338,14 @@ float MostGlossyFrames(float lobe, vec2 motion)
 	float most = mix(
 	    kStillGlossyFrames, kMovingGlossyFrames, min(length(motion) / kMovingShadowSpeed, 1.0f));
 	return most * smoothstep(0.0f, kSteadiedLobe, lobe);
+}
+
+// How many tiles' rays the reads about a place are, given it and the frame's size in tiles.
+float GlossyTilesTold(vec2 place, vec2 tiles)
+{
+	vec2 inward = min(place, tiles - place);
+	vec2 share = min(kGlossyEdgeTiles + kGlossyTilesInward * max(inward, 0.0f), vec2(1.0f));
+	return kGlossyTilesAbout * share.x * share.y;
 }
 
 // The most frames a history is worth, by how far the rays about are from it on the mean, how much one of them differs
