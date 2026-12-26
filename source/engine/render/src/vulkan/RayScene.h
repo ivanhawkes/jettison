@@ -139,10 +139,6 @@ static_assert(offsetof(GpuRayCheck, drawnDepth) == 32);
 static_assert(offsetof(GpuRayCheck, tracedDepth) == 36);
 static_assert(offsetof(GpuRayCheck, rule) == 40);
 
-// Where a pixel's first sample is, of those a frame's targets have: the standard locations, which the
-// specification gives (its rasterisation chapter's table).
-glm::vec2 FirstSample(VkSampleCountFlagBits samples);
-
 // The scene as rays are traced against it (docs/rendering.md, "Ray tracing"), on a device whose
 // ray-tracing path is on, and only in a frame that something traces in: which of the frame's draws are
 // in the structures and at which level, within the ray-tracing range and the geometry budget; the

@@ -31,7 +31,7 @@ scheduled apart from Manifest's queue until the user places it. The settled choi
   one new dependency (meshoptimizer, MIT). Every GPU feature is optional and checked per device;
   a game with no dense content runs today's paths and pays for a small library compiled in.
 - **What stays as it is.** Clustered forward shading, `lighting.glsl` as the one lighting
-  implementation, MSAA, the light grid, the pass list, cascaded shadows and screen-space ambient
+  implementation, the light grid, the pass list, cascaded shadows and screen-space ambient
   occlusion (as the fallback), Linux only.
 
 ## How it was decided
@@ -45,7 +45,7 @@ devices before it was used ([what was checked](#facts-checked)).
 | Ray tracing (scope said Out) | In: ray queries on plain KHR acceleration structures, which lavapipe runs; Mega Geometry an accelerated path on NVIDIA |
 | Windows | Near the end of this development phase ([decisions](decisions.md#build-and-platform)); designed for Linux until then, every dependency chosen portable |
 | What justifies the work | Manifest content: ship and station kits, many instances, dense asteroid meshes (no terrain system) |
-| Anti-aliasing against a visibility buffer | Temporal AA, replacing MSAA in [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md) (decided 2026-11-25); the visibility buffer follows in J50 |
+| Anti-aliasing against a visibility buffer | Temporal AA, in MSAA's place since [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md) (decided 2026-11-25); the visibility buffer follows in J50 |
 | Ray-traced effects | Sun shadows, local light shadows, ambient occlusion; reflections added at the art team's request |
 | Reflections | Sharp first, with no denoiser; glossy with a denoiser a later stage |
 | Devices without ray queries or mesh shaders | Keep today's paths as their fallback, kept under test |
@@ -74,7 +74,7 @@ devices before it was used ([what was checked](#facts-checked)).
 | Culling | CPU, per draw, in double precision: frustum, horizon, `TooSmallToSee`, `CastsInto` per cascade | GPU culling per instance and per meshlet, camera-relative in float, which render space already is |
 | Drawing | `vkCmdDrawIndexed` per batch and primitive, front to back | Task and mesh shaders for meshlet models; the indexed path stays |
 | Occlusion | The horizon test for bodies; meshlets in two passes against a depth pyramid ([occlusion culling](rendering.md#occlusion-culling), J41) | As built |
-| Shading | Clustered forward, one pipeline and descriptor set per material, MSAA up to 4x | Unchanged; ray queries added inside `lighting.glsl` behind a variant |
+| Shading | Clustered forward, one pipeline and descriptor set per material | Unchanged; ray queries added inside `lighting.glsl` behind a variant |
 | Depth prepass | Every frame, the opaque pass drawn where it laid the depth ([decided](decisions.md#rendering)) | Unchanged, so rays are not traced for hidden fragments |
 | Shadows | The sun's by [rays](rendering.md#sun-shadows-by-rays) where the device has ray queries, its four 2048² cascades and a close map otherwise (J44); a point or spot light's that asks for them [by rays](rendering.md#local-shadows-by-rays) alone (J45) | As built |
 | Ambient occlusion | The `ambient-occlusion` pass from the prepass's depth and normals, then a blur | The same pass, inputs and blur, sampling the scene with rays ([J46](kanban/03-done/geometry-and-ray-tracing/p6-ft-j46-ray-traced-ambient-occlusion.md)) |
@@ -572,7 +572,7 @@ flowchart TD
 
 - **Temporal foundation** ([J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md)): motion vectors, a frame history and a temporal
   denoiser ([FidelityFX v1.1.4's](#libraries-samples-and-sdks) first), then glossy reflections and soft shadows on it. Temporal AA stands on the
-  same history and replaces MSAA (decided 2026-11-25), so the engine keeps one anti-aliasing path.
+  same history and has replaced MSAA (2026-12-26), so the engine has one anti-aliasing path.
 - **Visibility buffer and software raster** ([J50](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j50-visibility-buffer-and-software-raster.md)), which temporal AA makes
   possible: a 64-bit visibility buffer written by atomic max, which is order-independent, a
   material resolve, and a compute raster for triangles about a pixel across. A visibility buffer

@@ -686,16 +686,7 @@ TEST_CASE(
 
 TEST_CASE("Materials: what lets light through is cut out where its alpha is under the cutoff")
 {
-	RendererOptions options;
-	SUBCASE("under MSAA")
-	{
-		options.antialiasing = Antialiasing::Msaa;
-	}
-	SUBCASE("under temporal anti-aliasing")
-	{
-		options.antialiasing = Antialiasing::Temporal;
-	}
-	Stage stage{options};
+	Stage stage;
 	if (!stage.pRenderer)
 		return;
 	entt::registry &registry = stage.scene.Registry();

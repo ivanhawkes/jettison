@@ -345,6 +345,8 @@ will tell.
 
 ### What it would take
 
+Written while the engine had MSAA, which [temporal AA](rendering-effects.md#temporal-anti-aliasing) has since replaced.
+
 1. **An exporter**, from Unreal's `UGroomAsset::GetHairDescription`: curves, points, radii and each
    root's triangle and barycentrics. Betty's export has no strands, and her lashes exist only as
    strands. Days.

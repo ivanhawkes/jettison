@@ -60,9 +60,7 @@ class VulkanRenderer final : public IRenderer
 
 		m_pDeviceContext = std::make_shared<DeviceContext>(m_pWindow);
 		m_pDeviceContext->SetRequestedDevice(m_options.gpu);
-		m_options.paths.temporal = m_options.antialiasing == Antialiasing::Temporal;
 		m_pDeviceContext->SetPathSettings(m_options.paths);
-		m_pDeviceContext->SetAntialiasing(m_options.antialiasing);
 		m_pDeviceContext->Init();
 		if (m_options.requireDebugMessenger && !m_pDeviceContext->DebugUtilsActive())
 			throw std::runtime_error("Vulkan debug messenger is required for the smoke test");
@@ -291,10 +289,7 @@ class VulkanRenderer final : public IRenderer
 
 	void SetPaths(const PathSettings &settings) override
 	{
-		// By the anti-aliasing the run has: another waits for the next start.
-		PathSettings now = settings;
-		now.temporal = m_pDeviceContext->GetAntialiasing() == Antialiasing::Temporal;
-		m_pRenderer->SetPaths(PathsFor(now));
+		m_pRenderer->SetPaths(PathsFor(settings));
 	}
 
 
@@ -323,7 +318,6 @@ class VulkanRenderer final : public IRenderer
 		    .vsyncOffered = m_pSwapchain->OfferedVsync(),
 		    .fullscreen = m_pWindow->IsFullscreen(),
 		    .canFullscreen = !m_pWindow->IsOffscreen() && glfwGetPrimaryMonitor() != nullptr,
-		    .antialiasing = m_pDeviceContext->GetAntialiasing(),
 		    .deviceMemory = m_pDeviceContext->LocalMemory(),
 		    .geometryBudget = m_pRenderer->GeometryBudget(),
 		    .textureBudget = m_pRenderer->TextureBudget()};

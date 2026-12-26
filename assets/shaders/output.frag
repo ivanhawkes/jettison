@@ -11,7 +11,7 @@
 // light (post.glsl's ApplyBloom); the stencil, where post-processing leaves a pixel alone; and the
 // colour grade's tables, from the display's encoded colours to the graded ones (render/ColourGrade.h):
 // the scene's grade blended from, and the one it blends to; depth of field's blur, at half size
-// (depth_of_field.frag), and the resolved depth it is mixed in by; and a sequence's own grade.
+// (depth_of_field.frag), and the depth it is mixed in by; and a sequence's own grade.
 layout(set = 1, binding = 0) uniform sampler2D hdrColor;
 layout(set = 1, binding = 1) uniform sampler2D bloom;
 layout(set = 1, binding = 2) uniform usampler2D stencil;

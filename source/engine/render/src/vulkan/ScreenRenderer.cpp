@@ -262,8 +262,7 @@ ScreenRenderer::Target ScreenRenderer::Make(const ScreenSource &source)
 			    *m_pDeviceContext, m_pipelines, kScreenFormat, stencilFormat);
 		const std::uint32_t levels = Levels(source);
 		target.image = m_pDeviceContext->CreateImage(
-		    source.width, source.height, levels, VK_SAMPLE_COUNT_1_BIT, kScreenFormat,
-		    VK_IMAGE_TILING_OPTIMAL,
+		    source.width, source.height, levels, kScreenFormat, VK_IMAGE_TILING_OPTIMAL,
 		    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
 		        VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
 		    name);
@@ -272,8 +271,8 @@ ScreenRenderer::Target ScreenRenderer::Make(const ScreenSource &source)
 		target.firstLevel = m_pDeviceContext->CreateImageView(
 		    target.image.handle, kScreenFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);
 		target.stencil = m_pDeviceContext->CreateImage(
-		    source.width, source.height, 1, VK_SAMPLE_COUNT_1_BIT, stencilFormat,
-		    VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, name + "-stencil");
+		    source.width, source.height, 1, stencilFormat, VK_IMAGE_TILING_OPTIMAL,
+		    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, name + "-stencil");
 		target.stencilView = m_pDeviceContext->CreateImageView(
 		    target.stencil.handle, stencilFormat,
 		    stencilFormat == VK_FORMAT_S8_UINT ? VK_IMAGE_ASPECT_STENCIL_BIT : kDepthStencil, 1);
@@ -453,8 +452,8 @@ std::unique_ptr<ScreenRenderer::Planes> ScreenRenderer::MakePlanes(
 	{
 		const VkExtent2D extent = PlaneExtent(width, height, plane);
 		pPlanes->images[plane] = m_pDeviceContext->CreateImage(
-		    extent.width, extent.height, 1, VK_SAMPLE_COUNT_1_BIT, kPlaneFormat,
-		    VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+		    extent.width, extent.height, 1, kPlaneFormat, VK_IMAGE_TILING_OPTIMAL,
+		    VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
 		    std::format("{}-plane-{}", name, plane));
 		pPlanes->views[plane] = m_pDeviceContext->CreateImageView(
 		    pPlanes->images[plane].handle, kPlaneFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);

@@ -61,8 +61,6 @@ Clustered forward was chosen from the start, for five reasons:
   with no common G-buffer layout imposed on them.
 - **Transparency:** glass and particles are lit by the same lights through the same code, where
   deferred shading would still need a forward path for them.
-- **Anti-aliasing:** MSAA works directly on the HDR target, and thin struts against a dark sky are
-  where aliasing shows most.
 - **Bandwidth:** no fat render targets, which matters on laptops and on
   [lavapipe](glossary.md#lavapipe), the CPU device the gate draws with.
 - **Many small lights:** a structure can carry hundreds, but few reach any one pixel, and clustering
@@ -103,16 +101,17 @@ flowchart TD
     lights["cluster-lights"]
     particles["particles"]
     ao["ambient-occlusion, -blur"]
-    opaque["opaque: surfaces, sky, air,<br/>transparent draws; resolve"]
+    opaque["opaque: surfaces, sky, air,<br/>transparent draws"]
     copy["opaque-copy, transparent<br/>(a refracting frame);<br/>soft-transparent (a soft frame)"]
     bloom["bloom-down, bloom-up"]
     outlines["outline-seeds, -flood, outlines"]
+    temporal["temporal-depths to<br/>temporal-resolve, particle-light"]
     dof["depth-of-field<br/>(a sequence's lens)"]
     output["output: tonemap, grade,<br/>fade, bars, UI"]
     readback["cluster-readback, screenshot"]
     cpu --> screens --> deform --> shadows --> prepass --> pyramid --> reset --> bounds --> lights --> particles --> ao --> opaque
-    opaque --> bloom --> outlines --> dof --> output --> readback
-    opaque -.-> copy -.-> bloom
+    opaque --> outlines --> temporal --> bloom --> dof --> output --> readback
+    opaque -.-> copy -.-> outlines
 ```
 
 The passes, by the names `Renderer::CreatePassList` gives them:
@@ -127,8 +126,8 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 3. **`sun-shadows`** (graphics). Each cascade renders its casters, depth only, into one layer of the
    shadow map ([sun shadows](#sun-shadows)). A scene with no sun only clears them, and a frame that
    traces the sun's shadows draws and clears nothing.
-4. **`depth-prepass`** (graphics). The view's batches lay down depth, view-space normals and object
-   IDs, every frame ([the depth prepass](#the-depth-prepass)). Where the meshlet path is on,
+4. **`depth-prepass`** (graphics). The view's batches lay down depth, view-space normals, object
+   IDs and motion, every frame ([the depth prepass](#the-depth-prepass)). Where the meshlet path is on,
    **`depth-pyramid`** (compute, `depth_pyramid`) then reduces the depth it left, and
    **`depth-prepass-late`** (graphics) draws the meshlets that uncovers
    ([occlusion culling](#occlusion-culling)); a frame with no meshlets in view records neither.
@@ -143,20 +142,20 @@ The passes, by the names `Renderer::CreatePassList` gives them:
    each pixel, from the prepass's depth and normals, [by rays](rendering-effects.md#ambient-occlusion-by-rays)
    where the frame traces them. Where [soft shadows](#soft-shadows) are on, **`shadow-rays`** to **`shadow-blur`**
    (graphics) then leave the sun's.
-10. **`opaque`** (graphics). Into a multisampled RGBA16F HDR target (up to 4x MSAA): the surfaces
-    front to back, then the sky, then the bodies' air and rings, then the transparent draws back to
-    front. As it ends, the colour resolves into a single-sampled HDR target, and the depth and
-    stencil resolve to sample zero. In a frame with a refractive draw, **`opaque-copy`** (transfer)
-    then copies the resolved colour with its mips and **`transparent`** (graphics) draws the
-    transparent draws over the stored targets, resolving again
-    ([refraction](rendering-effects.md#refraction)). In a frame with a soft emitter in view and no
+10. **`opaque`** (graphics). Into an RGBA16F HDR target: the surfaces front to back, then the sky, then
+    the bodies' air and rings, then the transparent draws back to front. **`depth-copy`** (transfer)
+    then copies the depth and stencil, for the passes that read them with the targets themselves
+    attached. In a frame with a refractive draw, **`opaque-copy`** (transfer)
+    copies the colour with its mips and **`transparent`** (graphics) draws the
+    transparent draws over the targets the opaque pass left ([refraction](rendering-effects.md#refraction)). In a frame with a soft emitter in view and no
     refractive draw, **`soft-transparent`** (graphics) does so without the copy, its particles faded
-    by the resolved depth ([particles](rendering-effects.md#particles)).
-11. **`bloom-down-1`** to **`-5`**, **`bloom-up-4`** to **`-1`** (graphics). The bloom chain.
-12. **`outline-seeds`**, **`outline-flood-16`** to **`-1`**, **`outlines`** (graphics). After bloom
-    has read the frame, so outlines do not bloom.
+    by the copied depth ([particles](rendering-effects.md#particles)).
+11. **`outline-seeds`**, **`outline-flood-16`** to **`-1`**, **`outlines`** (graphics), then the passes of
+    [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing), up to **`particle-light`**, which
+    make the frame out of this one's samples and the last frame, the outlines' edges smoothed with the rest.
+12. **`bloom-down-1`** to **`-5`**, **`bloom-up-4`** to **`-1`** (graphics). The bloom chain.
 13. **`depth-of-field`** (graphics). At half the frame's size, a cinematic's blur gathered over each
-    pixel's circle of confusion, from the resolved depth, and a nearer surface's spread over it, its
+    pixel's circle of confusion, from its depth, and a nearer surface's spread over it, its
     cover in the alpha; recorded only while a sequence shows a lens
     ([depth of field](rendering-effects.md#depth-of-field)).
 14. **`output`** (graphics). Exposure, then the tonemap into the sRGB swapchain image, with the depth
@@ -173,8 +172,7 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 
 The sky is not a pass of its own. It is one full-screen triangle at depth 0, the far end of the
 reversed-Z range, drawn inside the opaque pass and tested against the depth, so it shades only
-pixels no surface covered. A separate pass would have to store the multisampled target and load it
-again, which the opaque pass keeps on chip.
+pixels no surface covered. A separate pass would have to load the target again.
 
 The tonemapper is Khronos PBR Neutral (`assets/shaders/include/tonemap.glsl`). A base colour under
 white light of intensity one shows as authored, and highlights compress towards white without
@@ -183,7 +181,7 @@ changing hue.
 <a id="the-depth-prepass"></a>**The depth prepass** runs every frame
 ([decided](decisions.md#rendering)), and the opaque pass draws where it laid the depth: each
 material's pipeline tests its depth for equal and writes none, an alpha-tested one's with its masked
-variant off and no alpha to coverage, cut out by the prepass's depth alone, and with specialisation
+variant off, cut out by the prepass's depth alone, and with specialisation
 constant 1 (`kDepthLaidConstant`) set, so `mesh.frag`, `planet.frag` and `unlit.frag` skip their
 fade's discard, which the prepass made already (`MaterialCache::Pipelines`). With no discard and no
 coverage of its own, the depth and stencil tests run before the fragment stage, and a surface hidden
@@ -323,8 +321,7 @@ frame; `shadows.glsl`, compiled as C++ the same way, selects and samples them.
 #### Sun shadows by rays
 
 One ray towards the sun from each lit fragment, opaque and ended at the first thing it hits, so the
-shadow is hard-edged (J44), unless the player asks for [soft ones](#soft-shadows). A fragment, not a sample, traces one: MSAA smooths silhouettes, not a
-shadow's edge. Each lit program has a variant of its own, built with `RAY_QUERY` and named after it with
+shadow is hard-edged (J44), unless the player asks for [soft ones](#soft-shadows). Each lit program has a variant of its own, built with `RAY_QUERY` and named after it with
 `_rays` (`kRayVariantSuffix`), whose `SunShadow` in `lighting.glsl` traces (`rays.glsl`'s
 `LightBlocked`) where the plain one samples the maps; it is used for a material whose program has one in
 the same mount as its fragment stage, and a program without, as a mod's may be, is lit unshadowed and
@@ -385,9 +382,8 @@ The `*-sun-rays` reference views draw the benches so, each beside the same view 
 
 The sun is a disc, so a shadow by it is sharp where it starts and widens with the distance to what casts it. Where
 the player asks for it (`render.softShadows`, `--soft-shadows`; off by default) the opaque surfaces take the sun
-so (J49b), on [the path above](#sun-shadows-by-rays) and under
-[temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing), whose motion and jitter it stands on. Under MSAA
-it is off, and says why (`DevicePaths::softShadows`). Its arithmetic is `soft_shadows.glsl`, which the tests
+so (J49b), on [the path above](#sun-shadows-by-rays), by the motion and jitter of
+[temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing). Its arithmetic is `soft_shadows.glsl`, which the tests
 compile as C++. Five passes, between the ambient occlusion and the opaque pass:
 
 1. **`shadow-rays`**: one ray a pixel, to a place in the disc that is another each frame, in turns of 32, and another
@@ -683,13 +679,10 @@ coverage by `mesh.frag` itself, and drawn in the refractive pass alone, neither 
 the cascades, as nothing that lets light through casts a shadow): opaque where its base colour's alpha, times the colour set's, reaches
 the cutoff, and absent elsewhere, everywhere for a cutoff past 1, which no alpha reaches (the cook
 keeps glTF's past 1, at most 2, rather than drawing an alpha of 1 at half its coverage). Unless refractive, it is drawn
-with the opaque surfaces by alpha to coverage, its alpha sharpened to the cutoff
-over a pixel's width (`alpha_test.glsl`'s `MaskedCoverage`), so its edge is a cut-out the MSAA
-smooths, not a smear, and an alpha flat across the pixel covered whole where it reaches the cutoff
-and not at all where it does not, as glTF's test is inclusive (an opaque card's alpha of 1 at a
-cutoff of 1 is opaque, not the sharpened edge's middle); under [temporal
-anti-aliasing](rendering-effects.md#temporal-anti-aliasing) the prepass cuts it at the cutoff instead, with no dither, and the jitter smooths the edge
-better than MSAA does ([J59d](kanban/03-done/characters/p6-ft-j59d-the-alpha-dither-with-j49.md)). Where `alphaTest`'s y is above 0, for hair, whose strands are thinner than a pixel, the
+with the opaque surfaces, cut at the cutoff by the prepass (`alpha_test.glsl`'s `MaskedCoverage`; glTF's test is
+inclusive, so an opaque card's alpha of 1 at a cutoff of 1 is opaque), with no dither, and the jitter of
+[temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing) smooths the edge
+([J59d](kanban/03-done/characters/p6-ft-j59d-the-alpha-dither-with-j49.md)). Where `alphaTest`'s y is above 0, for hair, whose strands are thinner than a pixel, the
 coverage is the alpha times it (`SoftCoverageOf`). Where that is all but whole (`kWholeCovered`) the strand is laid with
 the opaque surfaces, with depth; the rest of it, its fringe, is blended over what is behind it among the
 [transparent draws](rendering-effects.md#transparency) (`MaterialBinding::fringePipeline`), so a strand thinner than a
@@ -2320,7 +2313,7 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   optional paths, each logged with why it is off: meshlets (`meshShader`, `taskShader`,
   `multiDrawIndirect`, `drawIndirectCount`), ray tracing (`accelerationStructure`, `rayQuery`,
   `bufferDeviceAddress`), shadows by rays, [the sun's](#sun-shadows-by-rays) and [the local lights'](#local-shadows-by-rays) (the ray
-  tracing path), [ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) (the same), [soft shadows](#soft-shadows) (the sun's by rays, and temporal anti-aliasing), [opacity micromaps](#opacity-micromaps)
+  tracing path), [ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) (the same), [soft shadows](#soft-shadows) (the sun's by rays), [opacity micromaps](#opacity-micromaps)
   (`VK_EXT_opacity_micromap` of 6 subdivisions, and the ray tracing path) and Mega Geometry (the cluster extension, and that path). The
   player turns one off with `--no-meshlets`, `--no-ray-tracing`, `--no-ray-shadows`, `--no-ray-occlusion`, `--no-ray-reflections`, `--no-soft-shadows`, `--no-opacity-micromaps` or `--no-mega-geometry`, or with
   `false` in the settings `render.meshlets`, `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections`, `render.softShadows`,
@@ -2344,7 +2337,7 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
 
 **Choosing the GPU** (`render/src/vulkan/DeviceChoice.h`). A card kept for compute with no monitor
 still claims, on Wayland, that it can present. So the renderer rules devices out for what they
-cannot do, the frame's depth, shadow and multisampled targets included, then prefers the one driving a
+cannot do, the frame's depth, shadow and colour targets included, then prefers the one driving a
 monitor, and logs every device and why it was or was not chosen.
 
 ```mermaid
@@ -2429,7 +2422,7 @@ scene; `view <name>` selects one at once. The order and the names are `Render::k
 | `DebugView::Linear` | `view linear` | The shaded scene exposed and clamped, with no tonemap, for comparing with another renderer's frame. |
 | `DebugView::Rays` | `view rays` | What a ray through each pixel [hits](#ray-tracing): its material's base colour, brighter the squarer it is seen, all of it fetched through the hit; dark blue for nothing. The shaded scene where the ray-tracing path is off. |
 | `DebugView::ShadowRays` | `view shadow-rays` | How many rays each surface traces for the [local lights' shadows](#local-shadows-by-rays), on the light heat map's colours: dark blue for none, red for the most, and magenta for more, which there never is. |
-| `DebugView::Motion` | `view motion` | How far each pixel moved over the last frame under [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing), right as red and down as green: a half is still, and an eighth is a pixel. The shaded scene under MSAA. |
+| `DebugView::Motion` | `view motion` | How far each pixel moved over the last frame, by which [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing) finds it there, right as red and down as green: a half is still, and an eighth is a pixel. |
 | `DebugView::SunShadow` | `view sun-shadow` | The share of the sun that reaches each surface, as grey, whatever shadows it. |
 
 `Render::DebugDraw` collects lines (axes, boxes, spheres, circles) any system adds during the

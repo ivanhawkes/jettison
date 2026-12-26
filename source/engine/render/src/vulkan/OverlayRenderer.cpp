@@ -915,8 +915,7 @@ OverlayRenderer::DeviceTexture OverlayRenderer::MakeTarget(
 {
 	DeviceTexture target;
 	target.image = m_pDeviceContext->CreateImage(
-	    extent.width, extent.height, 1, VK_SAMPLE_COUNT_1_BIT, format, VK_IMAGE_TILING_OPTIMAL, usage,
-	    name);
+	    extent.width, extent.height, 1, format, VK_IMAGE_TILING_OPTIMAL, usage, name);
 	target.view =
 	    m_pDeviceContext->CreateImageView(target.image.handle, format, VK_IMAGE_ASPECT_COLOR_BIT, 1);
 	m_pDeviceContext->SetDebugName(target.view, name + "-view");

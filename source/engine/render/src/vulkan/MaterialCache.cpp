@@ -34,7 +34,6 @@ constexpr const char *kDefaultProgram = "mesh";
 
 // The programs a masked material is drawn by in the depth prepass and the cascades (alpha_test.glsl).
 constexpr const char *kPrepassMaskedProgram = "depth_prepass_masked";
-constexpr const char *kPrepassMaskedMotionProgram = "depth_prepass_masked_motion";
 
 // The programs that write the movement of what is drawn over a surface and lays no depth, a refractive
 // material and a fringe of soft coverage.
@@ -42,8 +41,8 @@ constexpr const char *kOverlaidMotionProgram = "overlaid_motion";
 constexpr const char *kOverlaidMotionMaskedProgram = "overlaid_motion_masked";
 constexpr const char *kShadowMaskedProgram = "shadow_depth_masked";
 
-// How much finer than a pixel the materials' textures are read under temporal anti-aliasing, in levels:
-// its samples, spread over the pixel, are averaged over it, so what is finer than one of them is
+// How much finer than a pixel the materials' textures are read, in levels: temporal anti-aliasing's
+// samples, spread over the pixel, are averaged over it, so what is finer than one of them is
 // smoothed as the levels' own filter would smooth it.
 constexpr float kTemporalMipBias = -0.5f;
 
@@ -174,7 +173,6 @@ void MaterialCache::Init(
 	m_transparentState = transparentState;
 	m_refractiveState = refractiveState;
 	m_prepassState = prepassState;
-	m_temporal = prepassState.thirdColorFormat != VK_FORMAT_UNDEFINED;
 	m_shadowState = shadowState;
 	m_transcodeTarget =
 	    m_pDeviceContext->HasBlockCompression() ? TranscodeTarget::Bc7 : TranscodeTarget::Rgba8;
@@ -201,7 +199,7 @@ void MaterialCache::Init(
 	samplerInfo.compareOp = VK_COMPARE_OP_ALWAYS;
 	samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
 	samplerInfo.maxLod = VK_LOD_CLAMP_NONE;
-	samplerInfo.mipLodBias = m_temporal ? kTemporalMipBias : 0.0f;
+	samplerInfo.mipLodBias = kTemporalMipBias;
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	VkSampler sampler = VK_NULL_HANDLE;
 	if (vkCreateSampler(device, &samplerInfo, nullptr, &sampler) != VK_SUCCESS)
@@ -429,12 +427,12 @@ std::optional<std::string> MaterialCache::UnpairedCoverage(
 	const std::string descriptor = ProgramDescriptorPath(name);
 	const std::string fragment = ProgramFilePath(name, ShaderStage::Fragment);
 	const std::vector<std::byte> code = m_descriptors.Read(name, ShaderStage::Fragment);
-	const char *const prepass = m_temporal ? kPrepassMaskedMotionProgram : kPrepassMaskedProgram;
 	std::vector<std::pair<std::string, std::optional<Vfs::FileInfo>>> files{
 	    {descriptor, m_descriptors.Recorded(descriptor)}, {fragment, m_descriptors.Recorded(fragment)}};
 	for (const std::string &path :
-	     {ProgramFilePath(name, ShaderStage::Vertex), ProgramFilePath(prepass, ShaderStage::Vertex),
-	      ProgramFilePath(prepass, ShaderStage::Fragment),
+	     {ProgramFilePath(name, ShaderStage::Vertex),
+	      ProgramFilePath(kPrepassMaskedProgram, ShaderStage::Vertex),
+	      ProgramFilePath(kPrepassMaskedProgram, ShaderStage::Fragment),
 	      ProgramFilePath(kShadowMaskedProgram, ShaderStage::Vertex),
 	      ProgramFilePath(kShadowMaskedProgram, ShaderStage::Fragment)})
 		files.emplace_back(path, m_descriptors.Locate(name, path));
@@ -546,7 +544,6 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	                                                                : m_sceneState;
 	if (binding.doubleSided)
 		state.cullMode = VK_CULL_MODE_NONE;
-	state.alphaToCoverage = !m_temporal && Geometry::AlphaToCoverage(definition, variants);
 	if (binding.transparent)
 	{
 		binding.pipeline = m_pipelines.Get({name, state, m_sceneLayout, variants});
@@ -554,25 +551,20 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		    program.rayVariant
 		        ? m_pipelines.Get({rayName, state, m_rayLayout, variants, false, mirrors})
 		        : binding.pipeline;
-		if (m_temporal && blend == Geometry::ProgramBlend::Refractive)
+		if (blend == Geometry::ProgramBlend::Refractive)
 			binding.overlaidMotionPipeline = m_pipelines.Get(
 			    {kOverlaidMotionProgram, OverlaidMotionState(state.cullMode), m_sceneLayout});
 		return binding;
 	}
 
 	// Drawn where the depth prepass laid its depth (the scene state tests for equal and writes none),
-	// an alpha-tested one with its masked variant off and no alpha to coverage, cut out by that depth
-	// alone, and given kDepthLaidConstant, so the fragment stage skips its fade's discard, which the
-	// prepass made: the depth and stencil tests run before it, and a surface hidden behind another is
-	// not shaded. A program masked whole keeps its coverage, which no variant turns off.
+	// an alpha-tested one with its masked variant off, cut out by that depth alone, and given
+	// kDepthLaidConstant, so the fragment stage skips its fade's discard, which the prepass made: the
+	// depth and stencil tests run before it, and a surface hidden behind another is not shaded.
 	std::uint32_t drawn = variants;
-	if (definition.blend != Geometry::ProgramBlend::Masked)
-	{
-		for (std::size_t bit = 0; bit < definition.variants.size(); ++bit)
-			if (definition.variants[bit].blend == Geometry::ProgramBlend::Masked)
-				drawn &= ~(1u << bit);
-		state.alphaToCoverage = false;
-	}
+	for (std::size_t bit = 0; bit < definition.variants.size(); ++bit)
+		if (definition.variants[bit].blend == Geometry::ProgramBlend::Masked)
+			drawn &= ~(1u << bit);
 	binding.pipeline = m_pipelines.Get({name, state, m_sceneLayout, drawn, true});
 	binding.rayPipeline = program.rayVariant
 	                          ? m_pipelines.Get({rayName, state, m_rayLayout, drawn, true, mirrors})
@@ -584,9 +576,7 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	// variant of the masked programs would take foliage there (docs/characters.md, J59).
 	if (masked)
 	{
-		prepass.alphaToCoverage = !m_temporal;
-		binding.prepassPipeline = m_pipelines.Get(
-		    {m_temporal ? kPrepassMaskedMotionProgram : kPrepassMaskedProgram, prepass, m_sceneLayout});
+		binding.prepassPipeline = m_pipelines.Get({kPrepassMaskedProgram, prepass, m_sceneLayout});
 		binding.shadowPipeline = m_pipelines.Get({kShadowMaskedProgram, m_shadowState, m_sceneLayout});
 
 		// Soft coverage's fringe is the material blended (mesh.frag's kFringe).
@@ -600,9 +590,8 @@ MaterialCache::Binding MaterialCache::Pipelines(
 			RenderState over = m_transparentState;
 			over.cullMode = state.cullMode;
 			binding.fringePipeline = m_pipelines.Get({name, over, m_sceneLayout, fringe, true});
-			if (m_temporal)
-				binding.overlaidMotionPipeline = m_pipelines.Get(
-				    {kOverlaidMotionMaskedProgram, OverlaidMotionState(state.cullMode), m_sceneLayout});
+			binding.overlaidMotionPipeline = m_pipelines.Get(
+			    {kOverlaidMotionMaskedProgram, OverlaidMotionState(state.cullMode), m_sceneLayout});
 			binding.rayFringePipeline =
 			    program.rayVariant
 			        ? m_pipelines.Get({rayName, over, m_rayLayout, fringe, true, mirrors})
@@ -611,7 +600,7 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		return binding;
 	}
 	if (binding.doubleSided)
-		binding.prepassPipeline = m_pipelines.Get({PrepassProgram(m_temporal), prepass, m_sceneLayout});
+		binding.prepassPipeline = m_pipelines.Get({kPrepassProgram, prepass, m_sceneLayout});
 	if (m_meshlets && m_pipelines.HasMeshStage(name))
 	{
 		RenderState meshlets = state;
@@ -623,8 +612,7 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		if (binding.doubleSided)
 		{
 			prepass.vertices = VertexLayout::Meshlets;
-			binding.meshletPrepassPipeline =
-			    m_pipelines.Get({PrepassProgram(m_temporal), prepass, m_sceneLayout});
+			binding.meshletPrepassPipeline = m_pipelines.Get({kPrepassProgram, prepass, m_sceneLayout});
 		}
 	}
 	return binding;

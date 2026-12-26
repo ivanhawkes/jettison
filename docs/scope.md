@@ -190,7 +190,7 @@ How: [rendering](rendering.md), and
 
 | Item | Verdict | Why |
 | --- | --- | --- |
-| Clustered forward on Vulkan | In | Material variety, lit transparency and MSAA without a G-buffer, on dynamic rendering and a declared pass list |
+| Clustered forward on Vulkan | In | Material variety and lit transparency without a G-buffer, on dynamic rendering and a declared pass list |
 | Deferred shading | Out | Clustered forward serves the same lights without a G-buffer |
 | Physically based materials | In | glTF metallic-roughness, lit by image-based lighting from the sky's capture; the principled BSDF's further lobes (coat, sheen, specular, anisotropy, transmission, and subsurface as skin) as Blender exports them to glTF ([J74](kanban/00-epics/rendering/p6-ep-j74-the-principled-bsdf.md)) |
 | Materials as data | In | Parameters and texture sets in YAML, some animated over time (pulses, blinks) |
@@ -200,7 +200,7 @@ How: [rendering](rendering.md), and
 | Atmospheres and rings | In | Scattering shells and rings seen from orbit |
 | Sky | In | A procedural sky of stars, a band and nebula, per scene |
 | Reflections | In | Image-based lighting, and sharp reflections of the scene by [rays](rendering.md#reflections-by-rays) where the device can; screen-space reflections are out, needing most of a G-buffer |
-| Anti-aliasing | In | MSAA on the HDR target, or [temporal AA](rendering-effects.md#temporal-anti-aliasing), a player's choice today; temporal AA replaces it in [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md) ([decisions](decisions.md#rendering)) |
+| Anti-aliasing | In | [Temporal AA](rendering-effects.md#temporal-anti-aliasing), at one sample a pixel; MSAA was the first and is gone ([decisions](decisions.md#rendering)) |
 | Colour space | In | Linear workflow, HDR targets and an sRGB swapchain; expensive to retrofit |
 | Triplanar mapping | In | Surfaces without authored texture coordinates |
 | Textures | In | KTX 2 with Basis Universal or BC7 for shipping; stb_image for development; cube maps and arrays are [J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md) |

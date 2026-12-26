@@ -58,21 +58,14 @@ TEST_CASE("Material: the shipped materials resolve against the programs they nam
 }
 
 
-TEST_CASE("Material: a flat alpha at its cutoff is covered whole, and an edge sharpened over its pixel")
+TEST_CASE("Material: an alpha at its cutoff covers its pixel, and soft coverage a share of it")
 {
 	// glTF's test is inclusive: an opaque card's alpha of 1 throughout, at a cutoff of 1, is covered
-	// whole in every pass (a cascade draws from a half), not at the sharpened edge's middle; past 1 it
-	// is not covered.
-	CHECK(Glsl::MaskedCoverageOf(1.0f, 0.0f, 1.0f) == 1.0f);
-	CHECK(Glsl::MaskedCoverageOf(1.0f, 0.0f, 1.01f) == 0.0f);
-	CHECK(Glsl::MaskedCoverageOf(0.5f, 0.0f, 0.5f) == 1.0f);
-	CHECK(Glsl::MaskedCoverageOf(0.4999f, 0.0f, 0.5f) == 0.0f);
-
-	// An alpha changing across the pixel is sharpened over its width, the cutoff at the edge's middle.
-	CHECK(Glsl::MaskedCoverageOf(0.5f, 0.2f, 0.5f) == doctest::Approx(0.5));
-	CHECK(Glsl::MaskedCoverageOf(0.45f, 0.2f, 0.5f) == doctest::Approx(0.25));
-	CHECK(Glsl::MaskedCoverageOf(0.6f, 0.2f, 0.5f) == 1.0f);
-	CHECK(Glsl::MaskedCoverageOf(1.0f, 0.2f, 1.01f) == 0.0f);
+	// in every pass; past 1 it is not.
+	CHECK(Glsl::MaskedCoverageOf(1.0f, 1.0f) == 1.0f);
+	CHECK(Glsl::MaskedCoverageOf(1.0f, 1.01f) == 0.0f);
+	CHECK(Glsl::MaskedCoverageOf(0.5f, 0.5f) == 1.0f);
+	CHECK(Glsl::MaskedCoverageOf(0.4999f, 0.5f) == 0.0f);
 
 	// Soft coverage is the alpha times its gain, whatever the pixel; the prepass lays what is all but
 	// whole, and the fringe is blended.
@@ -83,7 +76,6 @@ TEST_CASE("Material: a flat alpha at its cutoff is covered whole, and an edge sh
 	constexpr float kNear = 0.0005f;
 	CHECK(Glsl::LaidCoverage(1.0f, kSoft, kNear) == 1.0f);
 	CHECK(Glsl::LaidCoverage(0.9f, kSoft, kNear) == 0.0f);
-	CHECK(Glsl::LaidCoverage(0.4f, {0.5f, 0.0f}, kNear) == 0.4f);
 	CHECK(Glsl::FringeCoverage(0.9f, 0.0f, kNear) == doctest::Approx(0.9));
 	CHECK(Glsl::FringeCoverage(0.96f, 0.0f, kNear) == 0.0f);
 	CHECK(Glsl::FringeCoverage(0.04f, 0.05f, kNear) == 0.0f);

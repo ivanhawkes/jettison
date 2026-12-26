@@ -13,7 +13,7 @@
 // Lambertian sphere (ShadeVolume); and it lets through what it does not hide of what is behind it,
 // the second output, which BlendMode::Transmissive multiplies what is there by. Its SOFT variant
 // (particle_soft), drawn in a transparent pass of its own after the opaque one, fades it where it
-// nears the opaque surface behind it, by the depth that pass resolved. Its LIGHT_ALONE variant
+// nears the opaque surface behind it, by the depth that pass left. Its LIGHT_ALONE variant
 // (particle_light, with SOFT) is for one that adds light and neither hides nor scatters any, drawn over the
 // frame temporal anti-aliasing has resolved (Renderer::RecordParticleLight).
 
@@ -32,7 +32,7 @@ layout(std430, set = 0, binding = 14) readonly buffer EmitterList
 };
 
 #ifdef SOFT
-// The opaque surfaces' depth, resolved to sample zero by the opaque pass.
+// The opaque surfaces' depth, as the opaque pass left it.
 layout(set = 0, binding = 22) uniform sampler2D sceneDepth;
 #endif
 

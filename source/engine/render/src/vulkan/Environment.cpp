@@ -315,7 +315,7 @@ void Environment::BakeLut(
     Owned<VkImageView> &view)
 {
 	image = m_pDeviceContext->CreateImage(
-	    size, size, 1, VK_SAMPLE_COUNT_1_BIT, kBrdfLutFormat, VK_IMAGE_TILING_OPTIMAL,
+	    size, size, 1, kBrdfLutFormat, VK_IMAGE_TILING_OPTIMAL,
 	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, name);
 	view =
 	    m_pDeviceContext->CreateImageView(image.handle, kBrdfLutFormat, VK_IMAGE_ASPECT_COLOR_BIT, 1);

@@ -1,4 +1,4 @@
-// What temporal anti-aliasing reads of the last frame, in the frame's set where it is on alone: each of the
+// What temporal anti-aliasing reads of the last frame, in the frame's set: each of the
 // view's opaque instances' transform and pose then (binding 24, Render::GpuMotions), the deformed vertices
 // then (25), and where the frame's surfaces were then (26, temporal_depths.comp).
 

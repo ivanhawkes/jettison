@@ -79,8 +79,7 @@ layout(location = 2) out vec3 fragViewNormal PER_VERTEX;
 layout(location = 1) flat out uint fragObject PER_VERTEX;
 #endif
 #ifdef MOTION
-// Built as depth_prepass_motion with MOTION too, and depth_prepass_masked_motion, where the frame is temporally
-// anti-aliased (motion.glsl): how far the vertex moved over the last frame, as where it was less where it
+// The prepass's are built with MOTION too, for temporal anti-aliasing (motion.glsl): how far the vertex moved over the last frame, as where it was less where it
 // is, each from the camera then; and how many frames of history its instance may keep.
 layout(location = 3) out vec3 fragMoved PER_VERTEX;
 layout(location = 4) flat out float fragFrames PER_VERTEX;

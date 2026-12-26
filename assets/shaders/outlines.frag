@@ -4,7 +4,6 @@
 #include "frame.glsl"
 #include "outlines.glsl"
 #include "post.glsl"
-#include "prepass_targets.glsl"
 #ifdef MOTION
 #include "motion.glsl"
 #include "temporal.glsl"
@@ -19,7 +18,7 @@
 // Built with MOTION as outlines_motion, the same pixels' movement (motion.glsl): the shape's, not that of what
 // the outline is over.
 layout(set = 1, binding = 0) uniform usampler2D nearestSeed;
-layout(set = 1, binding = 1) uniform PrepassTarget objectIds;
+layout(set = 1, binding = 1) uniform sampler2D objectIds;
 
 layout(location = 0) in vec2 fragUv;
 #ifdef MOTION

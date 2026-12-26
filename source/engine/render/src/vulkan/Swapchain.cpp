@@ -163,8 +163,7 @@ void Swapchain::CreateOffscreen()
 	{
 		const std::string name = "offscreen-image-" + std::to_string(i);
 		m_offscreenImages.push_back(m_pDeviceContext->CreateImage(
-		    m_extents.width, m_extents.height, 1, VK_SAMPLE_COUNT_1_BIT, m_imageFormat,
-		    VK_IMAGE_TILING_OPTIMAL,
+		    m_extents.width, m_extents.height, 1, m_imageFormat, VK_IMAGE_TILING_OPTIMAL,
 		    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, name));
 		m_images.push_back(m_offscreenImages.back().handle);
 		m_imageViews.push_back(m_pDeviceContext->CreateImageView(

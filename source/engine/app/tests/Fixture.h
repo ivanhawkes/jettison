@@ -272,14 +272,11 @@ class QuietRenderer final : public Render::IRenderer
 
 	void Start(const Render::RendererOptions &options)
 	{
-		Render::PathSettings paths = options.paths;
-		paths.temporal = options.antialiasing == Render::Antialiasing::Temporal;
-		made = PathsFor(paths);
+		made = PathsFor(options.paths);
 		drawn = made;
 		state.vsyncOffered = offered;
 		SetVsync(options.vsync.value_or(Render::Vsync::Mailbox));
 		state.fullscreen = options.fullscreen;
-		state.antialiasing = options.antialiasing;
 		cinematicHair = options.cinematicHair;
 		if (options.geometryBudget != 0)
 			state.geometryBudget = options.geometryBudget;
@@ -314,8 +311,6 @@ class QuietRenderer final : public Render::IRenderer
 		paths.rayReflections =
 		    path(settings.rayReflections, &paths.rayShadows, Render::PathOff::RayShadows);
 		paths.softShadows = path(settings.softShadows, &paths.rayShadows, Render::PathOff::RayShadows);
-		if (paths.softShadows.enabled && !settings.temporal)
-			paths.softShadows = {false, "it needs temporal anti-aliasing", Render::PathOff::Temporal};
 		return paths;
 	}
 
@@ -328,9 +323,7 @@ class QuietRenderer final : public Render::IRenderer
 
 	void SetPaths(const Render::PathSettings &settings) override
 	{
-		Render::PathSettings now = settings;
-		now.temporal = state.antialiasing == Render::Antialiasing::Temporal;
-		const Render::RenderPaths wanted = PathsFor(now);
+		const Render::RenderPaths wanted = PathsFor(settings);
 		for (Render::PathState Render::RenderPaths::*const path :
 		     {&Render::RenderPaths::rayTracing, &Render::RenderPaths::rayShadows,
 		      &Render::RenderPaths::rayOcclusion, &Render::RenderPaths::rayReflections,

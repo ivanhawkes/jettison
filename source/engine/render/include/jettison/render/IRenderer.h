@@ -64,7 +64,7 @@ inline constexpr std::uint32_t kRendererLightIndexCapacity =
 // the shaded scene exposed and clamped with no tonemap, for comparing with another renderer's, the
 // surfaces rays hit, by their materials' base colour lit from the camera, which is the shaded scene
 // where the ray-tracing path is off, how many rays each surface traces for the local lights' shadows,
-// or how far each pixel moved over the last frame, which is the shaded scene under MSAA
+// or how far each pixel moved over the last frame
 // (debug_view.glsl's kDebugView*, which Renderer.cpp holds to these values).
 enum class DebugView : std::uint32_t
 {
@@ -182,9 +182,6 @@ struct RendererOptions
 	// How frames are presented; without a word, mailbox where the surface has it, and vsync where not,
 	// as for a mode asked for that it lacks (docs/rendering.md, "Presenting").
 	std::optional<Vsync> vsync;
-
-	// Fixed for the renderer's life: every target and the pipelines that draw into them follow it.
-	Antialiasing antialiasing{Antialiasing::Temporal};
 
 	// IRenderer::SetCinematicHair, as the renderer starts.
 	bool cinematicHair{false};

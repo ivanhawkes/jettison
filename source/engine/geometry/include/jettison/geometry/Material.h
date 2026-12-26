@@ -71,8 +71,7 @@ struct ProgramTexture
 // back faces, which it culls whatever its material says: it reads what it lets through from a copy of
 // the opaque surfaces taken before them, refracted, and covers what is behind it with its one output.
 // A masked one (glTF's MASK) is opaque where its alpha passes a test and absent elsewhere: drawn with
-// the opaque surfaces, its fragment stage's alpha their coverage of the pixel's samples (alpha to
-// coverage), and drawn in the depth prepass and the cascades by programs of their own that test it
+// the opaque surfaces, and in the depth prepass and the cascades by programs of their own that test it
 // (docs/rendering.md, "Alpha-tested materials"). Those compute mesh.frag's coverage from mesh's
 // layout, so only mesh can be masked (kMaskedProgram), and it lays out its base colour and alphaTest
 // as they read them, or ReadProgram refuses it.
@@ -219,13 +218,9 @@ std::string WriteMaterial(const MaterialDefinition &material);
 // A material's blend: its program's, or that of a variant it uses whose blend is not Opaque,
 // Transparent over Refractive, since a blended surface covers what is behind it with whatever light it
 // sends, refracted or not, and either over Masked, which picks the pass: a masked material that lets
-// light through is drawn refracting, but still cut out (AlphaToCoverage).
+// light through is drawn refracting, but still cut out, as glTF has MASK and
+// transmission together (mesh.frag).
 ProgramBlend BlendOf(const ProgramDefinition &program, std::uint32_t variants);
-
-// Whether a material's alpha is its coverage of a pixel's samples (alpha to coverage): its program, or
-// a variant it uses, is Masked, and its blend is not Transparent, whose alpha blends it instead. A
-// refractive one is cut out as an opaque one is, as glTF has MASK and transmission together.
-bool AlphaToCoverage(const ProgramDefinition &program, std::uint32_t variants);
 
 // The one program a material can be masked by: the masked depth programs compute its fragment stage's
 // coverage (alpha_test.glsl's MaskedCoverage, of the texel they read), which no other's is held to, so

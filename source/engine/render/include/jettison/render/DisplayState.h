@@ -19,18 +19,6 @@ enum class Vsync : std::uint8_t
 	Off
 };
 
-// How the edges of what is drawn are smoothed, chosen as the renderer starts.
-enum class Antialiasing : std::uint8_t
-{
-	// Four samples a pixel of every silhouette, each frame by itself: Vulkan's MSAA.
-	Msaa,
-
-	// One sample a pixel, drawn at another place in it each frame and added to what the frames before
-	// left there, so what is within a surface, a reflection or a texture's detail, is smoothed as its
-	// silhouette is (docs/rendering-effects.md, "Temporal anti-aliasing").
-	Temporal
-};
-
 // How the renderer presents, and what its window, surface and device allow of it.
 struct DisplayState
 {
@@ -40,8 +28,6 @@ struct DisplayState
 
 	bool fullscreen{false};
 	bool canFullscreen{false};
-
-	Antialiasing antialiasing{Antialiasing::Temporal};
 
 	// The largest heap of the device's own memory, and the budgets held within it, in bytes.
 	std::uint64_t deviceMemory{0};

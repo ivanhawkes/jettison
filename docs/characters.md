@@ -832,7 +832,7 @@ What Unreal does for each, and what ours lacks beside it, is in
 - **Eyes** are `mesh`'s `eye` variant, built to MetaHuman's eyeball (J58b): the iris read through the cornea by parallax, its limbal ring, the sclera's skin and the wet specular; the eye occlusion and the tear line over it are glTF `BLEND` materials, drawn blended ([eyes](rendering.md#eyes)).
 - **Hair** is alpha-tested cards; strands stay out. These are the engine's first alpha-tested materials:
   - an alpha-tested variant of the prepass, the opaque pass and the cascades;
-  - alpha to coverage under MSAA, and a cut at the cutoff under temporal AA, with no dither ([J59d](#j59d-the-dither));
+  - a cut at the cutoff, which temporal AA smooths, with no dither ([J59d](#j59d-the-dither));
   - for ray queries, hair's geometry is not flagged opaque, and the query loop [tests each candidate's alpha](rendering.md#rays-through-cut-outs).
 - **Off the meshlet path.** Hair and every other skinned draw stay on the indexed path, as [J40](kanban/03-done/geometry-and-ray-tracing/p2-ft-j40-gpu-culling-and-mesh-shader-drawing.md) has it.
 
@@ -1149,8 +1149,8 @@ Done on 2026-12-01 ([history](kanban/03-done/characters/p2-ft-j58b-the-eye-mater
 
 ### J59. Hair cards and alpha-tested materials
 
-Four steps, planned on 2026-12-03, all done. The approach is decided: alpha-tested cards with
-alpha to coverage while MSAA is on, cut at the cutoff under temporal AA; strands are out.
+Four steps, planned on 2026-12-03, all done. The approach is decided: alpha-tested cards, cut
+at the cutoff and smoothed by temporal AA; strands are out.
 
 #### J59a. Alpha-tested materials and doubleSided
 
@@ -1158,8 +1158,7 @@ Done on 2026-12-03 ([history](kanban/03-done/characters/p2-ft-j59a-alpha-tested-
 
 - **Delivers.** glTF's `MASK` and `alphaCutoff`, and its `doubleSided`, read by the cook into the
   library material as `mesh`'s `alphaTest` and `doubleSided` variants; the alpha test in the
-  opaque pass by alpha to coverage, in the depth prepass covering the same samples, and in the
-  cascades; back faces culled by material for opaque and blended draws alike, a back face's normal
+  depth prepass, by which the opaque pass is cut out, and in the cascades; back faces culled by material for opaque and blended draws alike, a back face's normal
   turned over; a double-sided draw by meshlets, and an alpha-tested one drawn indexed
   ([alpha-tested materials](rendering.md#alpha-tested-materials)). Betty's lashes cut out
   (`scripts/import-metahuman.sh`).
@@ -1457,7 +1456,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 | [J40](kanban/03-done/geometry-and-ray-tracing/p2-ft-j40-gpu-culling-and-mesh-shader-drawing.md) | Skinned, morphed and hair draws stay on the indexed path |
 | [J42](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md) | Now needs J51: it refits from the deform pass, and builds no compute skinning of its own |
 | [J44](kanban/03-done/geometry-and-ray-tracing/p6-ft-j44-ray-traced-sun-shadows.md) | Hair's non-opaque geometry is the shadow rays' first candidate test |
-| [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md) | Hair's alpha to coverage gives way to a cut that temporal AA smooths |
+| [J49](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j49-temporal-foundation-glossy-reflections.md) | Hair is cut at the cutoff, and temporal AA smooths it |
 | [J21](kanban/03-done/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md) | Lip sync's play position from audio came with J52c |
 | [J74](kanban/00-epics/rendering/p6-ep-j74-the-principled-bsdf.md) | Its normal mapping is what wrinkle maps (J52b) and skin (J58) stand on; skin is the principled BSDF's subsurface on faces |
 | [J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md) | A sequence's tag tracks and keyed weights drive faces (J52d) |
@@ -1475,7 +1474,7 @@ are unmeasured ([roadmap](kanban/00-epics/characters/p6-ep-j79-texture-streaming
 | Simplification ignores shapes | A face's shapes coarsen at a distance | A mesh whose shapes move vertices keeps its finest automatic level (2026-12-10); authored levels carry their own shapes. Cost: a deforming mesh far away is drawn whole |
 | Feet slide in blends between speeds | Visible on floors | Speed-matched rate and markers; J60's IK stands a foot on its ground but does not hold its place |
 | Rhubarb is weaker outside English | Mouths looser in French, German, Japanese | Not the engine's since 2026-12-01: Unreal makes the clip first, and an artist corrects it |
-| Alpha-tested cards shimmer | Hair flickers in motion | Strands thinner than a pixel are blended (J59c); hard edges by alpha to coverage, or cut and smoothed by temporal AA (J59d) |
+| Alpha-tested cards shimmer | Hair flickers in motion | Strands thinner than a pixel are blended (J59c); hard edges are cut and smoothed by temporal AA (J59d) |
 | A copy of the vertices per animated instance | Memory grows with characters | Part of the geometry budget's fixed share, with steps of its own in its [overflow order](dense-geometry-and-ray-tracing.md#memory): a coarser level deformed, then the farthest drawn at rest; crowds stay out |
 | Quaternion signs in blends | A limb flips through a blend | Every rotation aligned to the first's hemisphere before summing |
 | A controller on a moving deck | Jitter as the frame turns | Moved in the frame's coordinates, as the simulation's bodies are; the rotating-deck test, in which a passenger stays within 17 µm of where it stood over 3.5 s (J56) |

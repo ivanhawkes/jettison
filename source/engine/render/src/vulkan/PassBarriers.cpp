@@ -6,12 +6,10 @@ namespace Jettison::Render
 {
 namespace
 {
-constexpr VkPipelineStageFlags2 kDepthStencilStages = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-                                                      VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT |
-                                                      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+constexpr VkPipelineStageFlags2 kDepthStencilStages =
+    VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
 constexpr VkAccessFlags2 kDepthStencilAccess =
-    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
-    VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT;
+    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
 } // namespace
 
 
@@ -25,9 +23,6 @@ UsageScope DestinationScope(Usage usage)
 			    VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
 			    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
 
-		// A multisample resolve reads its source and writes its target at the colour-output stage, as
-		// colour accesses, whether the attachments are colour or depth and stencil (the spec's render
-		// pass chapter), so an aspect that is resolved from or into is synchronised there too.
 		case Usage::DepthAttachment:
 			return {kDepthStencilStages, kDepthStencilAccess, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL};
 		case Usage::StencilAttachment:

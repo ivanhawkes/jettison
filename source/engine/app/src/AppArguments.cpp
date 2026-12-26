@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
 #include <jettison/platform/Paths.h>
 #include <jettison/vfs/Pack.h>
@@ -16,6 +17,8 @@ namespace Jettison::App
 {
 namespace
 {
+constexpr Core::Category kArguments{"arguments"};
+
 // The asset tree the build stages beside the executable, or where there is none the pack of it a
 // shipped build has. The executable the platform names wins over argv[0] where it can name one:
 // argv[0] is the name the caller used, so a symlink - a launcher, an installed wrapper - points the
@@ -100,7 +103,7 @@ void PrintUsage(const char *argv0)
 	          << " [--smoke-test] [--assets <directory | pack>] [--content <directory | pack>] "
 	             "[--scene <file>]"
 	             " [--save-scene <file>] [--benchmark <frames>] [--window <width>x<height>]"
-	             " [--antialiasing <msaa | temporal>] [--[no-]ambient-occlusion] [--bloom <strength>]"
+	             " [--[no-]ambient-occlusion] [--bloom <strength>]"
 	             " [--user-dir <directory>]"
 	             " [--gpu <name>] [--no-meshlets] [--meshlet-pool <slots>] "
 	             "[--geometry-budget <MiB>] [--texture-budget <MiB>] [--no-ray-tracing] "
@@ -204,12 +207,12 @@ std::optional<AppArguments> ParseAppArguments(
 			arguments.noMegaGeometry = true;
 		else if (argument == "--antialiasing" && index + 1 < argc)
 		{
-			arguments.antialiasing = argv[++index];
-			if (arguments.antialiasing != "msaa" && arguments.antialiasing != "temporal")
-			{
-				PrintUsage(argv[0]);
-				return std::nullopt;
-			}
+			// Retired with MSAA: a launcher or a script that still gives it starts the program all the
+			// same.
+			++index;
+			Core::Log(
+			    Core::Severity::Warning, kArguments,
+			    "--antialiasing is ignored: anti-aliasing is temporal, and there is no other");
 		}
 		else if (argument == "--ui-stencil" && index + 1 < argc)
 			arguments.uiStencil = argv[++index];

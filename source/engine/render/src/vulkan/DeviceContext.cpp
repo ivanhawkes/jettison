@@ -567,31 +567,12 @@ FrameTargets DeviceContext::FindTargets(VkPhysicalDevice device)
 	if (targets.shadow == VK_FORMAT_UNDEFINED)
 		throw std::runtime_error("it has no depth to filter shadows from");
 
-	// The targets drawn together, as Renderer::CreateTargets makes them.
-	constexpr VkImageUsageFlags kSampledColour =
-	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-	const std::array<std::pair<VkFormat, VkImageUsageFlags>, 4> multisampled{{
-	    {kHdrFormat, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT},
-	    {kNormalFormat, kSampledColour},
-	    {kObjectIdFormat, kSampledColour},
-	    {targets.depth, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT},
-	}};
-	VkSampleCountFlags common = kMaxMsaaSamples | VK_SAMPLE_COUNT_2_BIT;
-	for (const auto &[format, usage] : multisampled)
-	{
-		VkImageFormatProperties properties{};
-		if (const VkResult result = vkGetPhysicalDeviceImageFormatProperties(
-		        device, format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL, usage, 0, &properties);
-		    result != VK_SUCCESS)
+	// The colour targets, as Renderer::CreateTargets makes them.
+	for (const VkFormat format : {kHdrFormat, kNormalFormat, kObjectIdFormat, kMotionFormat})
+		if (!offers(
+		        format, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT))
 			throw std::runtime_error(
-			    std::format(
-			        "it cannot draw into format {} (VkResult {})", static_cast<int>(format),
-			        int{result}));
-		common &= properties.sampleCounts;
-	}
-	if (common == 0)
-		throw std::runtime_error("its frame targets have no multisample count in common");
-	targets.samples = (common & kMaxMsaaSamples) != 0 ? kMaxMsaaSamples : VK_SAMPLE_COUNT_2_BIT;
+			    std::format("it cannot draw into format {}", static_cast<int>(format)));
 	return targets;
 }
 
@@ -658,8 +639,6 @@ void DeviceContext::PickPhysicalDevice()
 	m_physicalDevice = devices[*choice.index];
 	m_queueFamilies = FindQueueFamilies(m_physicalDevice);
 	m_targets = targets[*choice.index];
-	if (m_antialiasing == Antialiasing::Temporal)
-		m_targets.samples = VK_SAMPLE_COUNT_1_BIT;
 
 	m_capabilities = ReadCapabilities(m_physicalDevice);
 	m_paths = ChoosePaths(m_capabilities, m_pathSettings);

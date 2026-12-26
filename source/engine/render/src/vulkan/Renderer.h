@@ -81,14 +81,13 @@ inline constexpr std::uint32_t kMeshletCountWords = 2 * kMeshletViews + 1;
 // The frame, as the declared pass list docs/rendering.md describes ("The frame"): the sun's
 // shadow cascades, each a depth-only rendering of every draw into one layer of the shadow map; the
 // cluster passes (the index list's allocator zeroed, then the clusters' bounds and the lights
-// assigned to them, both in compute); the particles stepped, in compute; an opaque pass into a
-// multisampled HDR target, which draws the sky over what no surface covered, then the transparent
-// draws back to front, and is resolved into a single-sampled target as it ends (in a frame with a
-// refractive draw, the transparent draws are a pass of their own after a copy of what it resolved);
-// the post chain over
-// that (docs/rendering-effects.md, "Post-processing": ambient occlusion before the opaque pass, from
-// the depth prepass, and bloom and the outlines after it); an output pass that tonemaps into the
-// swapchain, with the UI drawn over the result; and the cluster check's copy.
+// assigned to them, both in compute); the particles stepped, in compute; an opaque pass into an
+// HDR target, which draws the sky over what no surface covered, then the transparent draws back to
+// front (in a frame with a refractive draw, they are a pass of their own after a copy of what it
+// drew); the temporal resolve, which makes the frame's image of that and the last frame's; the post
+// chain over it (docs/rendering-effects.md, "Post-processing": ambient occlusion before the opaque
+// pass, from the depth prepass, and bloom and the outlines after it); an output pass that tonemaps into
+// the swapchain, with the UI drawn over the result; and the cluster check's copy.
 //
 // The shadow map and the cluster grid's buffers are one set each, shared by the frames in flight as
 // the render targets are.
@@ -458,9 +457,9 @@ class Renderer : private GradeTables
 		// rewrites a set a frame in flight reads (GpuDeformedVertex).
 		Buffer deformed{};
 
-		// Each of the view's opaque instances as the last frame had it (GpuMotions), under temporal
-		// anti-aliasing; and the other slot's deformed vertices as the set names them, the last
-		// frame's, which that slot's frame grows (WriteMotions).
+		// Each of the view's opaque instances as the last frame had it (GpuMotions); and the other
+		// slot's deformed vertices as the set names them, the last frame's, which that slot's frame
+		// grows (WriteMotions).
 		Buffer motions{};
 		VkBuffer lastDeformed{VK_NULL_HANDLE};
 		Buffer lights{};
@@ -535,7 +534,7 @@ class Renderer : private GradeTables
 
 	// The post passes, each with its own set of the images it reads for each frame in flight
 	// (WritePostSets): a grade table replaced is named in a frame's own set while the frame before
-	// still reads the old one from its set, and under temporal anti-aliasing the frames in turn draw
+	// still reads the old one from its set, and the frames in turn draw
 	// into one image and read the other.
 	enum PostSet : std::uint32_t
 	{
@@ -563,46 +562,44 @@ class Renderer : private GradeTables
 	{
 		VkExtent2D extent{0, 0};
 
-		// What the scene is drawn into: multisampled, and resolved into hdr; or of one sample a pixel
-		// under temporal anti-aliasing, whose resolve reads it.
+		// What the scene is drawn into, which the temporal resolve reads.
 		Image sceneColour{};
 		Owned<VkImageView> sceneColourView;
 
-		// Multisampled depth and stencil: a view of both aspects to render with, and of the depth
+		// Depth and stencil: a view of both aspects to render with, and of the depth
 		// alone for ambient occlusion to read.
 		Image depth{};
 		Owned<VkImageView> depthView;
 		Owned<VkImageView> depthSampleView;
 
-		// The frame's antialiased colour, which the post chain reads: the first alone; or one for each
-		// frame in flight under temporal anti-aliasing, whose resolve writes one and reads the other,
-		// the last frame's (Renderer::Hdr).
+		// The frame's antialiased colour, which the post chain reads, one for each frame in flight: the
+		// temporal resolve writes one and reads the other, the last frame's (Renderer::Hdr).
 		std::array<Target, kFramesInFlight> hdr{};
 
-		// The resolved opaque surfaces with their mips, which the refractive draws read: made the first
+		// The opaque surfaces with their mips, which the refractive draws read: made the first
 		// time a frame has one (EnsureOpaqueCopy), so a scene that never refracts does not hold it, and
 		// freed with the other targets.
 		Image opaqueCopy{};
 		Owned<VkImageView> opaqueCopyView;
 		std::uint32_t opaqueCopyLevels{0};
 
-		// The depth prepass's normals and object IDs, multisampled.
+		// The depth prepass's normals and object IDs.
 		Target normals;
 		Target objectIds;
 
-		// Under temporal anti-aliasing: the prepass's motion, and where the frame's surfaces were last
+		// The prepass's motion, and where the frame's surfaces were last
 		// frame, a reversed depth a pixel (temporal_depths.comp).
 		Target motion;
 		Buffer lastDepths{};
 
-		// The depth and stencil resolved to sample zero as the opaque pass ends, for the post passes
-		// to test against, and a view of the stencil alone for them to read.
-		Image resolved{};
-		Owned<VkImageView> resolvedView;
-		Owned<VkImageView> resolvedStencilView;
+		// The depth and stencil copied once the opaque pass ends, for the post passes to test against,
+		// and a view of the stencil alone for them to read.
+		Image depthCopy{};
+		Owned<VkImageView> depthCopyView;
+		Owned<VkImageView> stencilCopyView;
 
-		// Its depth alone, which depth of field reads.
-		Owned<VkImageView> resolvedDepthView;
+		// Its depth alone, which depth of field and the soft particles read.
+		Owned<VkImageView> depthCopySampleView;
 
 		// Ambient access, before and after its blur.
 		Target access;
@@ -623,7 +620,7 @@ class Renderer : private GradeTables
 		// Depth of field's blur, at half the frame's size.
 		Target depthOfField;
 		VkExtent2D depthOfFieldExtent{0, 0};
-		// The UI's clip mask, single-sampled at the swapchain's size: cleared as the output pass
+		// The UI's clip mask, at the swapchain's size: cleared as the output pass
 		// begins and never stored.
 		Image uiStencil{};
 		Owned<VkImageView> uiStencilView;
@@ -639,7 +636,7 @@ class Renderer : private GradeTables
 	// The image the frame of a slot leaves its antialiased colour in.
 	const Target &Hdr(std::uint32_t slot) const
 	{
-		return m_targets.hdr.at(m_temporal ? slot : 0);
+		return m_targets.hdr.at(slot);
 	}
 
 	// Temporal anti-aliasing's share of the frame's constants: whether the frame has a history, and how
@@ -828,11 +825,7 @@ class Renderer : private GradeTables
 
 	void RecordDepthPyramid(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
-	// The scene's colour resolved into the frame's as its rendering ends, where it has the samples to.
-	void ResolveColour(VkRenderingAttachmentInfo &color) const;
-
-	// Under temporal anti-aliasing, whose targets have nothing to resolve: the scene's depth and
-	// stencil copied where the passes after the opaque one read them.
+	// The scene's depth and stencil copied where the passes after the opaque one read them.
 	void RecordDepthCopy(VkCommandBuffer commandBuffer) const;
 
 	void RecordTemporalDepths(const FrameData &frame, VkCommandBuffer commandBuffer) const;
@@ -891,7 +884,7 @@ class Renderer : private GradeTables
 	    const Model *&boundModel, bool opaque);
 
 	// The transparent draws and the emitters, back to front, in the opaque pass's rendering or the
-	// transparent pass's, the emitters by the particle pipeline given: particle_soft reads the resolved
+	// transparent pass's, the emitters by the particle pipeline given: particle_soft reads the copied
 	// depth, which only a pass after the opaque one can.
 	// The rays' set after the scene's two, for the lit programs of a frame that traces the sun's
 	// shadows.
@@ -903,7 +896,8 @@ class Renderer : private GradeTables
 	void RecordOverOpaque(
 	    const FrameData &frame, VkCommandBuffer commandBuffer, VkPipeline particlePipeline);
 
-	// The resolved colour copied into the opaque copy, and its mips made, in a frame that refracts.
+	// The opaque surfaces' colour copied into the opaque copy, and its mips made, in a frame that
+	// refracts.
 	void RecordOpaqueCopy(VkCommandBuffer commandBuffer) const;
 
 	// The transparent draws and the lines as a rendering of their own, in a frame that refracts or
@@ -919,8 +913,8 @@ class Renderer : private GradeTables
 
 	void RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t imageIndex);
 
-	// A full-screen post pass: one triangle into a single-sampled target, its images in its post set
-	// and its values as push constants; tested against the resolved stencil, read-only, when one is
+	// A full-screen post pass: one triangle into a target, its images in its post set
+	// and its values as push constants; tested against the copied stencil, read-only, when one is
 	// given; loading what is there when it blends over it.
 	struct FullscreenPass
 	{
@@ -952,7 +946,7 @@ class Renderer : private GradeTables
 
 	void RecordFlood(const FrameData &frame, VkCommandBuffer commandBuffer, std::uint32_t step) const;
 
-	// Over the frame; or, under temporal anti-aliasing, their shapes' movement over the motion.
+	// Over the frame; or their shapes' movement over the motion.
 	void RecordOutlines(const FrameData &frame, VkCommandBuffer commandBuffer, bool motion) const;
 
 	void RecordDepthOfField(const FrameData &frame, VkCommandBuffer commandBuffer) const;
@@ -1057,7 +1051,7 @@ class Renderer : private GradeTables
 
 	// Set 0 of the scene and cluster programs (constants, skin palette, lights, material
 	// parameters, the environment, the cluster grid, the shadow map), set 1 of the scene programs
-	// (a material's textures), and set 0 of the output program (the resolved HDR target).
+	// (a material's textures), and set 0 of the output program (the HDR target).
 	Owned<VkDescriptorSetLayout> m_frameSetLayout;
 	Owned<VkDescriptorSetLayout> m_textureSetLayout;
 
@@ -1259,7 +1253,7 @@ class Renderer : private GradeTables
 	std::vector<EntityLod> m_previousLods;
 	std::vector<std::uint8_t> m_lodsMoved;
 
-	// Temporal anti-aliasing, fixed as the renderer starts: whether it is on; what the last frame was
+	// Temporal anti-aliasing: what the last frame was
 	// seen by, its scene's camera and the projection without its jitter, none where there is nothing to
 	// follow on from (a new scene, new targets); each of its draws' transforms, bounds and deformed
 	// vertices, by EntityLod::place; whether this frame has a history, and the last one's clock was
@@ -1270,7 +1264,6 @@ class Renderer : private GradeTables
 		entt::entity entity{entt::null};
 		glm::mat4 projection{1.0f};
 	};
-	bool m_temporal{false};
 	std::optional<LastView> m_lastView;
 	LastView m_frameView;
 	std::vector<glm::mat4> m_lastTransforms;
@@ -1494,7 +1487,7 @@ class Renderer : private GradeTables
 	PassResource m_normalsResource;
 	PassResource m_objectIdsResource;
 
-	// Temporal anti-aliasing's, absent without it, as its passes are.
+	// Temporal anti-aliasing's.
 	PassResource m_motionResource;
 	PassResource m_lastDepthsResource;
 
@@ -1504,8 +1497,8 @@ class Renderer : private GradeTables
 	PassResource m_shadowHistoryResource;
 	PassResource m_sunMaskAcrossResource;
 	PassResource m_sunMaskResource;
-	PassResource m_resolvedDepthResource;
-	PassResource m_resolvedStencilResource;
+	PassResource m_depthCopyResource;
+	PassResource m_stencilCopyResource;
 	PassResource m_accessResource;
 	PassResource m_accessBlurredResource;
 	std::array<PassResource, kBloomLevelCount> m_bloomResources{};

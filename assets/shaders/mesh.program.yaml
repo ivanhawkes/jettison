@@ -266,7 +266,7 @@ variants:
     parameters: [alphaBlend]
     blend: Transparent
 # glTF's MASK, mesh.frag's kVariantAlphaTest: drawn with the opaque surfaces where its alpha passes,
-# by alpha to coverage, and tested in the depth prepass and the cascades (docs/rendering.md,
+# as the depth prepass and the cascades test it (docs/rendering.md,
 # "Alpha-tested materials").
   - name: alphaTest
     parameters: [alphaTest]

@@ -72,17 +72,18 @@ jettison_compile_shader_variant(jettison_assets
 # The sun's shadow pass: the mesh vertex stage alone, into a cascade.
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/shadow_depth.vert DEFINES SHADOW_DEPTH)
-# The opaque depth prepass: the mesh vertex stage into the view, with the normal and the object's ID
-# for depth_prepass.frag.
+# The opaque depth prepass: the mesh vertex stage into the view, with the normal, the object's ID and the
+# surface's movement (docs/rendering-effects.md, "Temporal anti-aliasing") for depth_prepass.frag.
 jettison_compile_shader_variant(jettison_assets
-	SOURCE shaders/mesh.vert OUTPUT shaders/depth_prepass.vert DEFINES DEPTH_PREPASS)
+	SOURCE shaders/mesh.vert OUTPUT shaders/depth_prepass.vert DEFINES DEPTH_PREPASS MOTION)
 # The two for an alpha-tested material, which test its base colour's alpha (docs/rendering.md,
 # "Alpha-tested materials"): the vertex stage with the sets and colour, and the prepass's fragment stage
 # with the test; the cascade's fragment stage is shadow_depth_masked.frag.
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/shadow_depth_masked.vert DEFINES SHADOW_DEPTH ALPHA_TEST)
 jettison_compile_shader_variant(jettison_assets
-	SOURCE shaders/mesh.vert OUTPUT shaders/depth_prepass_masked.vert DEFINES DEPTH_PREPASS ALPHA_TEST)
+	SOURCE shaders/mesh.vert OUTPUT shaders/depth_prepass_masked.vert
+	DEFINES DEPTH_PREPASS ALPHA_TEST MOTION)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/depth_prepass.frag OUTPUT shaders/depth_prepass_masked.frag DEFINES ALPHA_TEST)
 # An outlined transparent draw's object ID alone, laid over the opaque surfaces' after the prepass
@@ -91,43 +92,20 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/object_id.vert DEFINES DEPTH_PREPASS)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/depth_prepass.frag OUTPUT shaders/object_id.frag DEFINES OBJECT_ID)
-# Temporal anti-aliasing's (docs/rendering-effects.md, "Temporal anti-aliasing"): the prepass with each
-# surface's movement, and every program that reads the prepass's targets, of one sample a pixel
-# (prepass_targets.glsl), under its name with _single (Render::kSingleSampleSuffix).
-jettison_compile_shader_variant(jettison_assets
-	SOURCE shaders/mesh.vert OUTPUT shaders/depth_prepass_motion.vert DEFINES DEPTH_PREPASS MOTION)
-jettison_compile_shader_variant(jettison_assets
-	SOURCE shaders/meshlet.mesh OUTPUT shaders/depth_prepass_motion.mesh DEFINES DEPTH_PREPASS MOTION)
-jettison_compile_shader_variant(jettison_assets
-	SOURCE shaders/depth_prepass.frag OUTPUT shaders/depth_prepass_motion.frag DEFINES MOTION)
-jettison_compile_shader_variant(jettison_assets
-	SOURCE shaders/mesh.vert OUTPUT shaders/depth_prepass_masked_motion.vert
-	DEFINES DEPTH_PREPASS ALPHA_TEST MOTION)
-jettison_compile_shader_variant(jettison_assets
-	SOURCE shaders/depth_prepass.frag OUTPUT shaders/depth_prepass_masked_motion.frag
-	DEFINES ALPHA_TEST MOTION)
+# The movement of what is drawn over a surface and lays no depth, a refractive material, a fringe of soft
+# coverage and an outline, over that of what is behind it.
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/overlaid_motion.vert DEFINES DEPTH_PREPASS MOTION)
 jettison_compile_shader_variant(jettison_assets
-	SOURCE shaders/depth_prepass.frag OUTPUT shaders/overlaid_motion.frag DEFINES MOTION OVERLAID)
+	SOURCE shaders/depth_prepass.frag OUTPUT shaders/overlaid_motion.frag DEFINES OVERLAID)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/overlaid_motion_masked.vert
 	DEFINES DEPTH_PREPASS ALPHA_TEST MOTION)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/depth_prepass.frag OUTPUT shaders/overlaid_motion_masked.frag
-	DEFINES ALPHA_TEST MOTION OVERLAID)
+	DEFINES ALPHA_TEST OVERLAID)
 jettison_compile_shader_variant(jettison_assets
-	SOURCE shaders/outlines.frag OUTPUT shaders/outlines_motion.frag DEFINES SINGLE_SAMPLE MOTION)
-foreach(program IN ITEMS ssao ssao_blur outline_seed outlines)
-	jettison_compile_shader_variant(jettison_assets
-		SOURCE shaders/${program}.frag OUTPUT shaders/${program}_single.frag DEFINES SINGLE_SAMPLE)
-endforeach()
-jettison_compile_shader_variant(jettison_assets
-	SOURCE shaders/ssao.frag OUTPUT shaders/ssao_rays_single.frag DEFINES RAY_QUERY SINGLE_SAMPLE)
-jettison_compile_shader_variant(jettison_assets
-	SOURCE shaders/depth_pyramid.comp OUTPUT shaders/depth_pyramid_single.comp DEFINES SINGLE_SAMPLE)
-jettison_compile_shader_variant(jettison_assets
-	SOURCE shaders/ray_check.comp OUTPUT shaders/ray_check_single.comp DEFINES SINGLE_SAMPLE)
+	SOURCE shaders/outlines.frag OUTPUT shaders/outlines_motion.frag DEFINES MOTION)
 # The meshlets' mesh stage, under each meshlet program's name with its vertex stage's variant
 # (meshlet.mesh); the task stage, meshlet.task, is every meshlet program's.
 jettison_compile_shader_variant(jettison_assets
@@ -139,8 +117,8 @@ jettison_compile_shader_variant(jettison_assets
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/meshlet.mesh OUTPUT shaders/shadow_depth.mesh DEFINES SHADOW_DEPTH)
 jettison_compile_shader_variant(jettison_assets
-	SOURCE shaders/meshlet.mesh OUTPUT shaders/depth_prepass.mesh DEFINES DEPTH_PREPASS)
-# The particles drawn in a transparent pass of their own, after the opaque pass has resolved its
+	SOURCE shaders/meshlet.mesh OUTPUT shaders/depth_prepass.mesh DEFINES DEPTH_PREPASS MOTION)
+# The particles drawn in a transparent pass of their own, after the opaque pass has laid its
 # depth: faded where they near the surface behind them.
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/particle.vert OUTPUT shaders/particle_soft.vert)
@@ -196,8 +174,7 @@ jettison_compile_shader_variant(jettison_assets
 # Every full-screen program's vertex stage is the one triangle.
 foreach(program IN ITEMS output sky sky_capture atmosphere brdf_lut skin_lut prefilter_specular
 		prefilter_irradiance ssao ssao_rays ssao_blur bloom_down bloom_up outline_seed outline_flood outlines
-		depth_of_field overlay_filter rays_view screen_picture ssao_single ssao_rays_single
-		ssao_blur_single outline_seed_single outlines_single outlines_motion temporal shadow_rays shadow_change
+		depth_of_field overlay_filter rays_view screen_picture outlines_motion temporal shadow_rays shadow_change
 		shadow_history shadow_blur)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/fullscreen.vert OUTPUT shaders/${program}.vert)

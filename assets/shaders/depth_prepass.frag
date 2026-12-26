@@ -12,7 +12,7 @@
 #include "mesh_tex_coords.glsl"
 #endif
 #include "fade_in.glsl"
-#ifdef MOTION
+#ifndef OBJECT_ID
 #include "frame.glsl"
 #include "motion.glsl"
 #include "ray_start.glsl"
@@ -22,14 +22,11 @@
 // The opaque depth prepass's colour (docs/rendering.md, "The frame"): beside the depth, each
 // surface's view-space normal, which ambient occlusion reads, and its object's ID, which the outlines
 // read. The normal is the mesh's, interpolated, without its material's normal map: occlusion is of the
-// shape. Its multisampled targets are read at sample zero, as the depth is, rather than resolved.
-// Built with ALPHA_TEST as depth_prepass_masked, for an alpha-tested material: its alpha is its
-// coverage of the samples, as the opaque pass's is, so both cover the same ones (alpha_test.glsl).
-// Built with MOTION as depth_prepass_motion and depth_prepass_masked_motion, where the frame is temporally
-// anti-aliased, at one sample a pixel: the surface's movement too (temporal.glsl's MotionOf), and an
-// alpha-tested one is there where it covers half its pixel, there being no samples to cover a share of.
+// shape. And the surface's movement, for temporal anti-aliasing (temporal.glsl's MotionOf).
+// Built with ALPHA_TEST as depth_prepass_masked, for an alpha-tested material, laid where it is
+// (alpha_test.glsl).
 // Built with OBJECT_ID as object_id, for an outlined transparent draw: its ID alone, the one target.
-// Built with OVERLAID too as overlaid_motion, for a surface drawn over what is behind it that laid no depth, a
+// Built with OVERLAID as overlaid_motion, for a surface drawn over what is behind it that laid no depth, a
 // refractive one, and with ALPHA_TEST as overlaid_motion_masked, for the fringe of soft coverage
 // (alpha_test.glsl): its movement alone, the one target.
 layout(location = 2) in vec3 fragViewNormal;
@@ -41,8 +38,7 @@ layout(location = 0) in vec4 fragColor;
 // (fade_in.glsl).
 layout(location = 14) flat in vec2 fragFade;
 
-// A float that holds the ID as a whole number, exact to 2^24: a device need not have multisampled
-// integer targets, and lavapipe does not.
+// A float that holds the ID as a whole number, exact to 2^24.
 #ifdef OBJECT_ID
 layout(location = 0) out float outObject;
 #elif defined(OVERLAID)
@@ -53,7 +49,7 @@ layout(location = 0) out vec4 outMotion;
 layout(location = 0) out vec4 outNormal;
 layout(location = 1) out float outObject;
 #endif
-#ifdef MOTION
+#ifndef OBJECT_ID
 layout(location = 3) in vec3 fragMoved;
 layout(location = 4) flat in float fragFrames;
 layout(location = 5) in vec2 fragPrepassLeave;
@@ -61,9 +57,6 @@ layout(location = 6) in vec3 fragPrepassNormal;
 #ifndef OVERLAID
 layout(location = 2) out vec4 outMotion;
 #endif
-
-// The least coverage of its pixel an alpha-tested surface is drawn at.
-const float kLeastCoverage = 0.5;
 
 // The least of a pixel a fringe covers for the pixel to be taken to move as it does.
 const float kLeastFringeMoved = 0.1;
@@ -108,24 +101,19 @@ void main()
 	// Facing the camera, as the shading bends it: a back face seen through a gap is still a surface.
 	if (!gl_FrontFacing)
 		normal = -normal;
-	float coverage = 1.0;
+	outNormal = vec4(normal * 0.5 + 0.5, frame.sunDisc.w != 0.0 ? ShadowLift() : 1.0);
 #ifdef ALPHA_TEST
-	coverage = LaidCoverage(
-	    MaterialMaskedCoverage(
-	        MaterialTexture(kAlphaTestBaseColorTexture, MaterialTexCoord(kAlphaTestBaseColorTexture)),
-	        fragColor),
-	    MaterialParameter(kAlphaTestCutoff).xy, frame.environment.y / gl_FragCoord.w);
-#endif
-	outNormal = vec4(normal * 0.5 + 0.5, coverage);
-#ifdef MOTION
-	if (frame.sunDisc.w != 0.0)
-		outNormal.a = ShadowLift();
-	if (coverage < kLeastCoverage)
+	if (LaidCoverage(
+	        MaterialMaskedCoverage(
+	            MaterialTexture(
+	                kAlphaTestBaseColorTexture, MaterialTexCoord(kAlphaTestBaseColorTexture)),
+	            fragColor),
+	        MaterialParameter(kAlphaTestCutoff).xy, frame.environment.y / gl_FragCoord.w) == 0.0)
 		discard;
+#endif
 	outMotion = MotionOf(
 	    gl_FragCoord.xy - jitter.xy, gl_FragCoord.z, frame.clusterTile.zw,
 	    vec2(frame.projection[0][0], frame.projection[1][1]), frame.clusterDepth.x,
 	    transpose(mat3(frame.view)), fragMoved, lastViewProjection, fragFrames);
-#endif
 #endif
 }

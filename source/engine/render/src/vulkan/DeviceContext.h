@@ -50,25 +50,22 @@ inline void check_vk_result(VkResult err)
 void RequireSuccess(VkResult result, std::string_view call);
 
 
-// The frame's multisampled colour targets: the scene in HDR; and the depth prepass's view-space
+// The frame's colour targets: the scene in HDR; and the depth prepass's view-space
 // normals, from [-1, 1] to [0, 1], and its object IDs as whole numbers in a float
-// (render/PostProcess.h), read at sample zero.
+// (render/PostProcess.h).
 inline constexpr VkFormat kHdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 inline constexpr VkFormat kNormalFormat = VK_FORMAT_A2B10G10R10_UNORM_PACK32;
 inline constexpr VkFormat kObjectIdFormat = VK_FORMAT_R32_SFLOAT;
 
-// How far each pixel moved over the last frame (temporal.glsl's MotionOf), under temporal
-// anti-aliasing, whose targets have one sample a pixel.
+// How far each pixel moved over the last frame (temporal.glsl's MotionOf).
 inline constexpr VkFormat kMotionFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 
 // What a device draws the frame into: a float depth with a stencil, rendered into and sampled; a depth
-// for the sun's shadow maps, sampled with a filtered comparison; and the samples every multisampled
-// target has, one of each under temporal anti-aliasing.
+// for the sun's shadow maps, sampled with a filtered comparison.
 struct FrameTargets
 {
 	VkFormat depth{VK_FORMAT_UNDEFINED};
 	VkFormat shadow{VK_FORMAT_UNDEFINED};
-	VkSampleCountFlagBits samples{VK_SAMPLE_COUNT_1_BIT};
 };
 
 
@@ -210,11 +207,6 @@ class DeviceContext
 	// lavapipe and the RTX 5060 Ti reach a million.
 	static constexpr uint32_t kTextureTableSize = 4096;
 
-	// The most samples the HDR target is given. Every device supports four for colour and depth
-	// attachments (the spec's required minimum), and a 1080p RGBA16F target at eight costs 66 MB
-	// more than at four, for an edge quality the resolve barely shows.
-	static constexpr VkSampleCountFlagBits kMaxMsaaSamples = VK_SAMPLE_COUNT_4_BIT;
-
 	DeviceContext(std::shared_ptr<Window> pWindow) : m_pWindow{pWindow}
 	{
 	}
@@ -238,17 +230,6 @@ class DeviceContext
 	void SetPathSettings(const PathSettings &settings)
 	{
 		m_pathSettings = settings;
-	}
-
-	// Before Init: under temporal anti-aliasing the frame's targets have one sample a pixel.
-	void SetAntialiasing(Antialiasing antialiasing)
-	{
-		m_antialiasing = antialiasing;
-	}
-
-	Antialiasing GetAntialiasing() const
-	{
-		return m_antialiasing;
 	}
 
 	void Init();
@@ -463,15 +444,15 @@ class DeviceContext
 	// A device-local 2D image. Attachments get memory of their own (VMA's dedicated allocation),
 	// as drivers prefer for render targets.
 	Image CreateImage(
-	    uint32_t width, uint32_t height, uint32_t mipLevels, VkSampleCountFlagBits numSamples,
-	    VkFormat format, VkImageTiling tiling, VkImageUsageFlags usage, const std::string &name);
+	    uint32_t width, uint32_t height, uint32_t mipLevels, VkFormat format, VkImageTiling tiling,
+	    VkImageUsageFlags usage, const std::string &name);
 
 	// A device-local cube map: six square layers, in Vulkan's face order (+X, -X, +Y, -Y, +Z, -Z).
 	Image CreateCubeImage(
 	    uint32_t size, uint32_t mipLevels, VkFormat format, VkImageUsageFlags usage,
 	    const std::string &name);
 
-	// A device-local 2D array image, one level, single-sampled: the sun's shadow cascades.
+	// A device-local 2D array image, one level: the sun's shadow cascades.
 	Image CreateArrayImage(
 	    uint32_t width, uint32_t height, uint32_t layers, VkFormat format, VkImageUsageFlags usage,
 	    const std::string &name);
@@ -573,7 +554,6 @@ class DeviceContext
 	std::string m_deviceName;
 	std::string m_requestedDevice;
 	PathSettings m_pathSettings;
-	Antialiasing m_antialiasing{Antialiasing::Msaa};
 	DeviceCapabilities m_capabilities;
 	DevicePaths m_paths;
 	bool m_blockCompression{false};

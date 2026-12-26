@@ -53,14 +53,10 @@ constexpr std::array kTextureBudgets{1024.0, 2048.0, 4096.0, 8192.0};
 constexpr std::array<std::pair<std::string_view, Render::Vsync>, 3> kVsyncNames{
     {{"on", Render::Vsync::On}, {"mailbox", Render::Vsync::Mailbox}, {"off", Render::Vsync::Off}}};
 
-constexpr std::array<std::pair<std::string_view, Render::Antialiasing>, 2> kAntialiasingNames{
-    {{"msaa", Render::Antialiasing::Msaa}, {"temporal", Render::Antialiasing::Temporal}}};
-
 enum class Kind : std::uint8_t
 {
 	Switch,
 	Vsync,
-	Antialiasing,
 	Number
 };
 
@@ -92,7 +88,6 @@ constexpr std::array kRules{
         .text = "display.value.frames",
         .least = kLeastFrameLimit,
         .most = kMostFrameLimit},
-    Rule{.key = kAntialiasingKey, .name = "display.setting.antialiasing", .kind = Kind::Antialiasing},
     Rule{
         .key = kRayTracingKey,
         .name = "display.setting.ray_tracing",
@@ -179,8 +174,6 @@ std::optional<std::string> Read(const Rule &rule, std::string_view text)
 		}
 		case Kind::Vsync:
 			return Named(kVsyncNames, text) ? std::optional{std::string{text}} : std::nullopt;
-		case Kind::Antialiasing:
-			return Named(kAntialiasingNames, text) ? std::optional{std::string{text}} : std::nullopt;
 		case Kind::Number:
 		{
 			const std::optional<double> number = Core::ParseNumber<double>(text);
@@ -242,7 +235,6 @@ std::string_view WhyOff(Render::PathOff off)
 		case Render::PathOff::Device: return kWhyDevice;
 		case Render::PathOff::RayTracing: return kWhyRayTracing;
 		case Render::PathOff::RayShadows: return kWhyRayShadows;
-		case Render::PathOff::Temporal: return kWhyTemporal;
 	}
 	return {};
 }
@@ -287,8 +279,6 @@ std::optional<std::string> DisplayControl::Held(std::string_view key) const
 	{ return flagged ? std::optional{SwitchText(*flagged)} : std::nullopt; };
 	const auto budget = [](double mebibytes)
 	{ return mebibytes > 0.0 ? std::optional{NumberText(mebibytes)} : std::nullopt; };
-	if (key == kAntialiasingKey && !m_arguments.antialiasing.empty())
-		return m_arguments.antialiasing;
 	if (key == kMeshletsKey)
 		return off(m_arguments.noMeshlets);
 	if (key == kRayTracingKey)
@@ -356,7 +346,6 @@ Render::PathSettings DisplayControl::Paths() const
 	paths.rayOcclusion = part(kRayOcclusionKey);
 	paths.rayReflections = part(kRayReflectionsKey);
 	paths.softShadows = AskedSwitch(kSoftShadowsKey).value_or(false);
-	paths.temporal = Asked(kAntialiasingKey) != NameOf(kAntialiasingNames, Render::Antialiasing::Msaa);
 	paths.uiStencil = m_arguments.uiStencil;
 	return paths;
 }
@@ -371,9 +360,6 @@ void DisplayControl::Fill(Render::RendererOptions &options) const
 	if (const std::optional<std::string> vsync = Asked(kVsyncKey))
 		options.vsync = Named(kVsyncNames, *vsync);
 	options.cinematicHair = AskedSwitch(kCinematicHairKey).value_or(false);
-	if (const std::optional<std::string> antialiasing = Asked(kAntialiasingKey))
-		options.antialiasing =
-		    Named(kAntialiasingNames, *antialiasing).value_or(Render::Antialiasing::Temporal);
 }
 
 
@@ -461,15 +447,6 @@ std::vector<DisplaySetting> DisplayControl::Settings(const Render::IRenderer &re
 				                                      : kWhySurface},
 				     {}});
 			}
-		}
-		else if (rule.key == kAntialiasingKey)
-		{
-			setting.current = NameOf(kAntialiasingNames, state.antialiasing);
-			otherwise = NameOf(kAntialiasingNames, Render::Antialiasing::Temporal);
-			setting.restart = true;
-			for (const auto &[name, antialiasing] : kAntialiasingNames)
-				setting.choices.push_back(
-				    {std::string{name}, std::format("display.value.antialiasing_{}", name), {}, {}});
 		}
 		else
 		{

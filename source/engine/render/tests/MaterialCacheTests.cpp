@@ -105,7 +105,8 @@ std::string MaskedLayout()
 
 // A masked mesh in a mount of its own at root, over what is there: the descriptor, the debug lines'
 // vertex stage and the masked probe's fragment stage (masked_probe.frag), which tests the masked
-// variant at bit 0, and the masked depth programs' stages, the debug lines'.
+// variant at bit 0, and the masked depth programs' stages and those of a refractive draw's movement,
+// the debug lines'.
 void WriteMaskedMesh(const std::filesystem::path &root, const std::string &descriptor)
 {
 	const std::filesystem::path shaders = root / "shaders";
@@ -118,7 +119,7 @@ void WriteMaskedMesh(const std::filesystem::path &root, const std::string &descr
 	std::filesystem::copy_file(
 	    std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "shaders" / "masked_probe.frag.spv",
 	    shaders / "mesh.frag.spv", overwrite);
-	for (const char *program : {"depth_prepass_masked", "shadow_depth_masked"})
+	for (const char *program : {"depth_prepass_masked", "shadow_depth_masked", "overlaid_motion"})
 		for (const char *stage : {"vert", "frag"})
 			std::filesystem::copy_file(
 			    engineShaders / (std::string{"debug_line."} + stage + ".spv"),

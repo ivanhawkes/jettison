@@ -35,14 +35,9 @@ struct PathSettings
 	std::optional<bool> rayReflections{};
 
 	// The sun's shadow by rays as wide at its edge as the sun's disc makes it (--soft-shadows,
-	// --no-soft-shadows, the setting render.softShadows), on the ray-traced shadows' path and under
-	// temporal anti-aliasing, whose motion and history take its noise out (docs/rendering.md, "Soft
-	// shadows").
+	// --no-soft-shadows, the setting render.softShadows), on the ray-traced shadows' path
+	// (docs/rendering.md, "Soft shadows").
 	bool softShadows{false};
-
-	// Whether the anti-aliasing the paths are chosen beside is temporal
-	// (RendererOptions::antialiasing).
-	bool temporal{true};
 
 	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), so a run draws a fallback the
 	// device would not choose; empty for the first the device has. Init fails for one it lacks.
@@ -50,7 +45,7 @@ struct PathSettings
 };
 
 // What keeps a path off: the player; that the device is a CPU and nothing asks for it there; what the
-// device lacks; or that the path it is drawn on, or temporal anti-aliasing, is off.
+// device lacks; or that the path it is drawn on is off.
 enum class PathOff
 {
 	None,
@@ -58,8 +53,7 @@ enum class PathOff
 	Cpu,
 	Device,
 	RayTracing,
-	RayShadows,
-	Temporal
+	RayShadows
 };
 
 // Whether a path runs, and when it does not, why, in the log's words and as a reason a screen can word.

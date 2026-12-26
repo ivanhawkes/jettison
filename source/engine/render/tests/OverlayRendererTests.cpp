@@ -67,10 +67,10 @@ TEST_CASE(
 	    device.context,
 	    std::make_shared<OverlayPrograms>(context, pipelines, kColorFormat, stencilFormat), false, 2};
 	Image color = context.CreateImage(
-	    kExtent.width, kExtent.height, 1, VK_SAMPLE_COUNT_1_BIT, kColorFormat, VK_IMAGE_TILING_OPTIMAL,
+	    kExtent.width, kExtent.height, 1, kColorFormat, VK_IMAGE_TILING_OPTIMAL,
 	    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, "overlay-test-color");
 	Image stencil = context.CreateImage(
-	    kExtent.width, kExtent.height, 1, VK_SAMPLE_COUNT_1_BIT, stencilFormat, VK_IMAGE_TILING_OPTIMAL,
+	    kExtent.width, kExtent.height, 1, stencilFormat, VK_IMAGE_TILING_OPTIMAL,
 	    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
 	    "overlay-test-stencil");
 	const Owned<VkImageView> colorView =

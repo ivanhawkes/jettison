@@ -289,7 +289,7 @@ uint ObjectOutline(float objectId)
 }
 
 // Depth of field (a cinematic's, docs/rendering-effects.md, "Depth of field"): a thin lens's circle of
-// confusion, the disc a point off the focus blurs to, from the resolved depth. A pass at half the
+// confusion, the disc a point off the focus blurs to, from its depth. A pass at half the
 // frame's size gathers the frame over each pixel's circle, and the output pass mixes that over the
 // frame by each pixel's own. The lens is a camera's with a full-frame sensor whose focal length gives
 // the projection's vertical field of view, stopped down to an f-number, as a cinematographer sets it.

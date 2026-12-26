@@ -70,7 +70,7 @@ movement leaves near none; and the mean gradient, for sharpness.
   where MSAA's steps stand and then jump by 138.
 - **Text** is as sharp as MSAA's while the view is still, and softer while it turns: 14-pixel lettering, about
   9 pixels on the screen, is hard to read then. It is what stands against making this the default
-  ([J49d](../../01-to-do/geometry-and-ray-tracing/p6-ft-j49d-temporal-aa-the-default-msaa-gone.md)).
+  ([J49d](p6-ft-j49d-temporal-aa-the-default-msaa-gone.md)).
 - **Specks**, two faults of the first build, are gone: a glint sliding over a canopy, and the lamps of a landing
   field, thinner than a pixel, before a sky that moves apart from them. Both were held as thin things are,
   where the movement was not their own.

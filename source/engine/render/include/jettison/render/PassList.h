@@ -42,9 +42,9 @@ enum class ResourceKind
 // How a pass touches a resource.
 enum class Usage
 {
-	ColorAttachment,   // rendered or resolved into
-	DepthAttachment,   // depth tested and written, or resolved into
-	StencilAttachment, // stencil tested and written, or resolved into
+	ColorAttachment,   // rendered into
+	DepthAttachment,   // depth tested and written
+	StencilAttachment, // stencil tested and written
 	// Stencil tested and not written, sampled, or both, in the one layout that allows each. The
 	// depth target's depth and its stencil are resources of their own, so each has its own layout.
 	StencilRead,

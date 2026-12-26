@@ -219,38 +219,32 @@ TEST_CASE("Display state: a frame that traces draws the close map alone, and onl
 TEST_CASE("Display state: hair goes to its best and back between frames, as a run started so draws it")
 {
 	const PathSettings traced{.rayShadows = true, .rayOcclusion = true};
-	for (const Antialiasing antialiasing : {Antialiasing::Msaa, Antialiasing::Temporal})
+	RendererOptions options = Traced(traced);
+	const auto dress = [](Bench &bench)
 	{
-		RendererOptions options = Traced(traced);
-		options.antialiasing = antialiasing;
-		const auto dress = [](Bench &bench)
-		{
-			// Near enough for a fringe (alpha_test.glsl's kFringeFades).
-			bench.Box({-0.06, 1.9, 5.7}, {0.04, 0.04, 0.04}, "materials/strand.material.yaml");
-			bench.Box({0.06, 1.9, 5.7}, {0.04, 0.04, 0.04}, "materials/wisp.material.yaml");
-		};
-		std::vector<std::byte> best;
-		{
-			Bench bench{options};
-			if (!bench.pRenderer)
-				return;
-			dress(bench);
-			const std::vector<std::byte> everyday = bench.Shot();
-			CHECK_FALSE(bench.pRenderer->GetCinematicHair());
-			bench.pRenderer->SetCinematicHair(true);
-			best = bench.Shot();
-			CHECK(best != everyday);
-			bench.pRenderer->SetCinematicHair(false);
-			if (antialiasing == Antialiasing::Msaa)
-				CHECK(bench.Shot() == everyday);
-			CHECK(bench.warnings.Messages().empty());
-		}
-		options.cinematicHair = true;
+		// Near enough for a fringe (alpha_test.glsl's kFringeFades).
+		bench.Box({-0.06, 1.9, 5.7}, {0.04, 0.04, 0.04}, "materials/strand.material.yaml");
+		bench.Box({0.06, 1.9, 5.7}, {0.04, 0.04, 0.04}, "materials/wisp.material.yaml");
+	};
+	std::vector<std::byte> best;
+	{
 		Bench bench{options};
+		if (!bench.pRenderer)
+			return;
 		dress(bench);
-		if (antialiasing == Antialiasing::Msaa)
-			CHECK(bench.Shot() == best);
+		const std::vector<std::byte> everyday = bench.Shot();
+		CHECK_FALSE(bench.pRenderer->GetCinematicHair());
+		bench.pRenderer->SetCinematicHair(true);
+		best = bench.Shot();
+		CHECK(best != everyday);
+		bench.pRenderer->SetCinematicHair(false);
+		CHECK(bench.Shot() == everyday);
+		CHECK(bench.warnings.Messages().empty());
 	}
+	options.cinematicHair = true;
+	Bench bench{options};
+	dress(bench);
+	CHECK(bench.Shot() == best);
 }
 
 

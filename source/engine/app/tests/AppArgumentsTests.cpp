@@ -9,6 +9,8 @@
 #include <unistd.h>
 #include <vector>
 
+#include <jettison/test/LogCapture.h>
+
 using namespace Jettison::App;
 
 namespace
@@ -80,14 +82,18 @@ TEST_CASE("each optional render path has a flag that turns it off")
 	CHECK(Parse({"--soft-shadows"})->softShadows == true);
 	CHECK(Parse({"--no-soft-shadows"})->softShadows == false);
 
-	// Anti-aliasing is one of two, by name.
 	CHECK_FALSE(defaults->cinematicHair);
 	CHECK(Parse({"--cinematic-hair"})->cinematicHair == true);
 	CHECK(Parse({"--no-cinematic-hair"})->cinematicHair == false);
-	CHECK(defaults->antialiasing.empty());
-	CHECK(Parse({"--antialiasing", "temporal"})->antialiasing == "temporal");
-	CHECK(Parse({"--antialiasing", "msaa"})->antialiasing == "msaa");
-	CHECK_FALSE(Parse({"--antialiasing", "fxaa"}));
+
+	// A retired flag is taken with its word and starts the program.
+	{
+		const Jettison::Test::LogCapture log{"arguments"};
+		const auto retired = Parse({"--antialiasing", "msaa", "--no-meshlets"});
+		REQUIRE(retired);
+		CHECK(retired->noMeshlets);
+		CHECK(log.Contains("--antialiasing is ignored"));
+	}
 
 	// The UI stencil's fallback is forced by name; the renderer checks the name.
 	CHECK(defaults->uiStencil.empty());

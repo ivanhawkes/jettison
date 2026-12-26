@@ -4,7 +4,7 @@ description: 'One anti-aliasing path, once pictures agree'
 date: '2026-12-25'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-26'
     due: null
     dependencies:
         - p6-ft-j49a-motion-history-and-temporal-aa
@@ -17,22 +17,20 @@ its pictures are agreed to be the better.
 
 <!--more-->
 
-## What remains
+## What was built
 
-The default changed and the reference views drawn again; then MSAA, its
-resolves, its shader variants and the setting taken out, which is what lets the visibility buffer
-([J50](p6-ft-j50-visibility-buffer-and-software-raster.md)) in.
+- **The default changed**, and every reference view drawn again; the three drawn under both are one each.
+- **MSAA taken out**: its targets, resolves, alpha to coverage and the sharpening of an alpha over its pixel, the programs
+  built twice for it (`_single`, and the prepass's without motion), the sample count a device was asked for, and the
+  setting with its words in four languages. The frame's targets have one sample a pixel, which is what lets the visibility
+  buffer ([J50](../../01-to-do/geometry-and-ray-tracing/p6-ft-j50-visibility-buffer-and-software-raster.md)) in.
+- **What still names it** does not stop a program: `render.antialiasing` in a settings file is a key nothing reads, and
+  `--antialiasing <word>` is taken and ignored, with a warning.
+- **Taken from the public API**: `App::kAntialiasingKey`, `App::kWhyTemporal`, `AppArguments::antialiasing`,
+  `Render::Antialiasing`, `antialiasing` of `RendererOptions` and `DisplayState`, `PathSettings::temporal`,
+  `PathOff::Temporal` and `Geometry::AlphaToCoverage`.
 
-Of the [alpha-tested materials](../../../rendering.md#alpha-tested-materials) it deletes:
-
-- the program `depth_prepass_masked`, without MOTION, and the coverage it writes as its alpha (`depth_prepass.frag`);
-- `RenderState::alphaToCoverage`, in `MaterialCache` and `PipelineCache`, `Geometry::AlphaToCoverage`, and its checks in `BrdfTests`;
-- the sharpening of the alpha over a pixel (`MaskedCoverageOf`'s width): half of that coverage is the alpha at its cutoff, which is
-  all that the prepass at one sample, the cascades, the rays and `mesh.frag`'s glass with holes ask.
-
-## Where it stands
-
-The default is temporal since 2026-12-26, and every reference view drawn again under it. MSAA is still to go.
+## What was mended first
 
 The reference views, drawn under temporal anti-aliasing on 2026-12-26, showed four things worse than under MSAA that J49a
 had not recorded, and turning the view in every scene two more. Each is mended, with a test that fails without it
@@ -62,7 +60,7 @@ particles with no motion of their own as well. Not tried, for coloured trails be
 
 The user tried it on their own monitor and found it good in all situations (2026-12-26), so the lettering that
 softens as the view turns is accepted, and approved the switch.
-[J59d](../../03-done/characters/p6-ft-j59d-the-alpha-dither-with-j49.md) found that cut-outs lose nothing by it.
+[J59d](../characters/p6-ft-j59d-the-alpha-dither-with-j49.md) found that cut-outs lose nothing by it.
 
 ## The cost
 
@@ -82,3 +80,15 @@ outline's 0.055 (`canopy`) and 0.072 (`post`), and sparks 0.064, of which the co
 0.058 (0.031 on the 5070 Ti).
 
 **Design:** [dense geometry and ray tracing](../../../dense-geometry-and-ray-tracing.md#j49-temporal-foundation-and-glossy-reflections).
+
+## Exit criterion
+
+- **One anti-aliasing path, the picture unchanged but at edges.** Part 1's views were each compared with MSAA's, and every one
+  whose difference was more than its edges looked at: none is worse but as above. With MSAA out, all 111 are the same to the byte.
+- **What had to go on working does:** no validation message at 2560 x 1440 on the 5060 Ti or the 5070 Ti, over eleven scenes
+  with every ray effect on; without ray tracing and without meshlets on both; a first frame, which has no history; and
+  the ray check on lavapipe, 0 of 114,643 rays in disagreement.
+- **The render suite draws twice the frames it did**, 2,139 where it was some 1,100: the six new rendered cases are 1,069 of them,
+  most of it the 48 frames a stage settles for. The default's change added none.
+
+Not checked: a card other than NVIDIA's, and a display (every run was offscreen or on lavapipe).

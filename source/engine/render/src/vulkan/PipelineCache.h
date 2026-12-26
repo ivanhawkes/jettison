@@ -52,16 +52,8 @@ inline constexpr std::uint32_t kMirrorsConstant = 3;
 // of its own, under its name with this.
 inline constexpr const char *kRayVariantSuffix = "_rays";
 
-// A program that reads the depth prepass's targets is, under temporal anti-aliasing, whose targets have
-// one sample a pixel, a program of its own too, under its name with this (prepass_targets.glsl).
-inline constexpr const char *kSingleSampleSuffix = "_single";
-
-// The depth prepass's program, and the one that lays down each surface's motion too, for temporal
-// anti-aliasing.
-inline const char *PrepassProgram(bool motion)
-{
-	return motion ? "depth_prepass_motion" : "depth_prepass";
-}
+// The depth prepass's program, which lays down each surface's motion too.
+inline constexpr const char *kPrepassProgram = "depth_prepass";
 
 // The program whose task stage every meshlet program has: shaders/meshlet.task.spv.
 inline constexpr const char *kMeshletTaskProgram = "meshlet";
@@ -121,18 +113,13 @@ struct RenderState
 	// A second colour target, written as it is, never blended: the depth prepass's object IDs.
 	VkFormat secondColorFormat{VK_FORMAT_UNDEFINED};
 
-	// And a third: its motion, under temporal anti-aliasing.
+	// And a third: its motion.
 	VkFormat thirdColorFormat{VK_FORMAT_UNDEFINED};
 	VkFormat depthFormat{VK_FORMAT_UNDEFINED};
 
 	// The rendering's stencil attachment, which is the depth target's own aspect where both are
 	// attached.
 	VkFormat stencilFormat{VK_FORMAT_UNDEFINED};
-	VkSampleCountFlagBits samples{VK_SAMPLE_COUNT_1_BIT};
-
-	// The fragment stage's first output's alpha is its coverage of the pixel's samples, as an
-	// alpha-tested surface's is (docs/rendering.md, "Alpha-tested materials").
-	bool alphaToCoverage{false};
 
 	friend auto operator<=>(const RenderState &, const RenderState &) = default;
 };

@@ -192,29 +192,19 @@ TEST_CASE("Device paths: reflections are traced by the shadows' programs, by a s
 }
 
 
-TEST_CASE("Device paths: soft shadows are asked for, on the traced shadows and temporal anti-aliasing")
+TEST_CASE("Device paths: soft shadows are asked for, on the traced shadows")
 {
 	DeviceCapabilities capabilities = Lavapipe();
-	CHECK(ChoosePaths(capabilities, {.temporal = true}).softShadows.off == PathOff::Switched);
-	CHECK(ChoosePaths(capabilities, {.softShadows = true, .temporal = true}).softShadows.enabled);
-	const DevicePaths sampled = ChoosePaths(capabilities, {.softShadows = true, .temporal = false});
-	CHECK_FALSE(sampled.softShadows.enabled);
-	CHECK(sampled.softShadows.off == PathOff::Temporal);
-	CHECK(sampled.softShadows.why.find("--antialiasing temporal") != std::string::npos);
-	const DevicePaths without =
-	    ChoosePaths(capabilities, {.rayShadows = false, .softShadows = true, .temporal = true});
+	CHECK(ChoosePaths(capabilities, {}).softShadows.off == PathOff::Switched);
+	CHECK(ChoosePaths(capabilities, {.softShadows = true}).softShadows.enabled);
+	const DevicePaths without = ChoosePaths(capabilities, {.rayShadows = false, .softShadows = true});
 	CHECK(without.softShadows.off == PathOff::RayShadows);
 
 	capabilities.cpu = true;
-	CHECK(
-	    ChoosePaths(capabilities, {.softShadows = true, .temporal = true}).softShadows.off ==
-	    PathOff::Cpu);
-	CHECK(ChoosePaths(capabilities, {.rayShadows = true, .softShadows = true, .temporal = true})
-	          .softShadows.enabled);
+	CHECK(ChoosePaths(capabilities, {.softShadows = true}).softShadows.off == PathOff::Cpu);
+	CHECK(ChoosePaths(capabilities, {.rayShadows = true, .softShadows = true}).softShadows.enabled);
 	capabilities.rayQuery = false;
-	CHECK(
-	    ChoosePaths(capabilities, {.softShadows = true, .temporal = true}).softShadows.off ==
-	    PathOff::Device);
+	CHECK(ChoosePaths(capabilities, {.softShadows = true}).softShadows.off == PathOff::Device);
 }
 
 

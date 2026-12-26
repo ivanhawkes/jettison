@@ -74,7 +74,7 @@ const uint kTransmission = 10u;
 const uint kThickness = 11u;
 const uint kVolume = 12u;
 
-// The opaque surfaces as the opaque pass resolved them, with their mips (Renderer::RecordOpaqueCopy),
+// The opaque surfaces as the opaque pass left them, with their mips (Renderer::RecordOpaqueCopy),
 // which the transmission variant, drawn refractive, reads what it lets through from.
 layout(set = 0, binding = 18) uniform sampler2D opaqueCopy;
 // The masks each wrinkle map reads, as bits, by map: the wrinkleMapMasks parameter.
@@ -528,10 +528,9 @@ void main()
 		lobes.skinNormal = -lobes.skinNormal;
 	}
 
-	// glTF's MASK: the share of the samples the surface covers (alpha to coverage), taken with the
-	// whole quad, as the depth prepass and the cascades take it, from the texel they read: the eye's
-	// refracted coordinates move the colour alone, or its cut-out would cover other samples than its
-	// depth.
+	// glTF's MASK: whether the surface is there, or with soft coverage how much of it, as the depth
+	// prepass and the cascades take it, from the texel they read: the eye's refracted coordinates move
+	// the colour alone, or its cut-out would lie elsewhere than its depth.
 	if ((kVariants & kVariantAlphaTest) != 0u)
 	{
 		vec4 coverageTexel = (kVariants & kVariantEye) != 0u

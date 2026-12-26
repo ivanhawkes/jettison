@@ -3,13 +3,12 @@
 
 #include "frame.glsl"
 #include "post.glsl"
-#include "prepass_targets.glsl"
 
 // The ambient access blurred over the 4 x 4 that its spiral's turns repeat over, which takes the
 // pattern out, each neighbour weighed by how near its depth is to the pixel's so the occlusion keeps
 // to its own surface (post.glsl's AoBlurWeight).
 layout(set = 1, binding = 0) uniform sampler2D rawAccess;
-layout(set = 1, binding = 1) uniform PrepassTarget sceneDepth;
+layout(set = 1, binding = 1) uniform sampler2D sceneDepth;
 
 layout(location = 0) in vec2 fragUv;
 layout(location = 0) out float outAccess;

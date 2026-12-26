@@ -1,21 +1,19 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-#extension GL_ARB_shader_texture_image_samples : require
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 
-// The depth pyramid's levels (depth_pyramid.glsl), one a dispatch: the finest the farthest of every
-// sample of the prepass's depth in each two by two pixels, and each after it the farthest of two by two
+// The depth pyramid's levels (depth_pyramid.glsl), one a dispatch: the finest the farthest of the
+// prepass's depths in each two by two pixels, and each after it the farthest of two by two
 // texels of the one before. A level's size is half the one before's, rounded up, so its texels cover
 // the last row and column of an odd one. The least is the farthest: depth is reversed.
 
 #include "frame.glsl"
-#include "prepass_targets.glsl"
 
 const uint kPyramidGroup = 8u;
 layout(local_size_x = kPyramidGroup, local_size_y = kPyramidGroup) in;
 
-layout(set = 0, binding = 23) uniform PrepassTarget sceneDepth;
+layout(set = 0, binding = 23) uniform sampler2D sceneDepth;
 
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer DepthPyramid
 {
@@ -27,14 +25,6 @@ layout(push_constant) uniform Pyramid
 	uint level;
 } pyramid;
 
-float FarthestSample(ivec2 pixel)
-{
-	float farthest = 1.0;
-	for (int each = 0; each < PrepassSamples(sceneDepth); ++each)
-		farthest = min(farthest, texelFetch(sceneDepth, pixel, each).r);
-	return farthest;
-}
-
 void main()
 {
 	uvec4 level = frame.pyramidLevels[pyramid.level];
@@ -45,10 +35,11 @@ void main()
 	float farthest = 1.0;
 	if (pyramid.level == 0u)
 	{
-		uvec2 last = uvec2(PrepassSize(sceneDepth)) - 1u;
+		uvec2 last = uvec2(textureSize(sceneDepth, 0)) - 1u;
 		for (uint child = 0u; child < 4u; ++child)
 			farthest = min(
-			    farthest, FarthestSample(ivec2(min(at * 2u + uvec2(child & 1u, child >> 1u), last))));
+			    farthest,
+			    texelFetch(sceneDepth, ivec2(min(at * 2u + uvec2(child & 1u, child >> 1u), last)), 0).r);
 	}
 	else
 	{

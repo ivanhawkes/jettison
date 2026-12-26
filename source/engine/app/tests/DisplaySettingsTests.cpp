@@ -90,8 +90,6 @@ TEST_CASE("Display settings: with none kept, a run is as it was before there wer
 		CHECK(setting.value == setting.current);
 		CHECK(setting.why.empty());
 	}
-	CHECK(run.options.antialiasing == Render::Antialiasing::Temporal);
-	CHECK(run.Of(kAntialiasingKey).value == "temporal");
 	CHECK(run.Of(kVsyncKey).value == "mailbox");
 	CHECK(run.Of(kGeometryBudgetKey).value == "1024");
 	CHECK(run.Of(kTextureBudgetKey).value == "2048");
@@ -139,8 +137,7 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 
 	set(kMeshletsKey, "false");
 	set(kGeometryBudgetKey, "512");
-	set(kAntialiasingKey, "msaa");
-	for (const std::string_view key : {kMeshletsKey, kGeometryBudgetKey, kAntialiasingKey})
+	for (const std::string_view key : {kMeshletsKey, kGeometryBudgetKey})
 	{
 		INFO(key);
 		CHECK(run.Of(key).restart);
@@ -153,7 +150,6 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	CHECK(next.options.fullscreen);
 	CHECK(next.display.FrameLimit() == 72.5);
 	CHECK_FALSE(next.options.paths.meshlets);
-	CHECK(next.options.antialiasing == Render::Antialiasing::Msaa);
 	CHECK(next.options.cinematicHair);
 	CHECK(next.options.geometryBudget == std::uint64_t{512} << 20);
 	CHECK(next.options.textureBudget == std::uint64_t{4} << 30);
@@ -190,17 +186,13 @@ TEST_CASE("Display settings: what is drawn on a ray path goes and comes back wit
 }
 
 
-TEST_CASE(
-    "Display settings: soft shadows are off, and need temporal anti-aliasing and ray-traced shadows")
+TEST_CASE("Display settings: soft shadows are off, and need ray-traced shadows")
 {
-	Core::Config kept = Settings({{kAntialiasingKey, "msaa"}});
+	Core::Config kept;
 	Run run{kept};
 	CHECK(run.Of(kSoftShadowsKey).value == "false");
-	CHECK(run.WhyNot(kSoftShadowsKey, "true") == kWhyTemporal);
-	CHECK_THROWS_AS(run.display.Set(kSoftShadowsKey, "true", run.renderer), std::invalid_argument);
 
-	// Chosen after the anti-aliasing, both wait for the next start, which has them.
-	kept.Set(kAntialiasingKey, run.display.Set(kAntialiasingKey, "temporal", run.renderer));
+	// Chosen, they wait for the next start, which has them.
 	kept.Set(kSoftShadowsKey, run.display.Set(kSoftShadowsKey, "true", run.renderer));
 	CHECK(run.Of(kSoftShadowsKey).current == "false");
 	CHECK(run.Of(kSoftShadowsKey).restart);
@@ -218,12 +210,6 @@ TEST_CASE(
 	CHECK_FALSE(next.renderer.drawn.softShadows.enabled);
 	CHECK(next.Of(kSoftShadowsKey).why == kWhyRayShadows);
 	next.display.Set(kRayShadowsKey, "true", next.renderer);
-
-	// Another anti-aliasing is the next start's, so this run keeps them, and says what the next has
-	// not.
-	next.display.Set(kAntialiasingKey, "msaa", next.renderer);
-	CHECK(next.renderer.drawn.softShadows.enabled);
-	CHECK(next.WhyNot(kSoftShadowsKey, "true") == kWhyTemporal);
 
 	AppArguments arguments;
 	arguments.softShadows = false;
@@ -311,7 +297,9 @@ TEST_CASE("Display settings: a value that is none is refused, and one in the fil
 	     {kFullscreenKey, "perhaps"},
 	     {kRayShadowsKey, "maybe"},
 	     {kGeometryBudgetKey, "nan"},
-	     {kTextureBudgetKey, "lots"}})};
+	     {kTextureBudgetKey, "lots"},
+	     // Retired with MSAA: nothing reads it, and it stops nothing.
+	     {"render.antialiasing", "msaa"}})};
 	CHECK_FALSE(run.options.vsync);
 	CHECK(run.display.FrameLimit() == 0.0);
 	CHECK_FALSE(run.options.fullscreen);
@@ -326,8 +314,8 @@ TEST_CASE("Display settings: a value that is none is refused, and one in the fil
 	         {kGeometryBudgetKey, "0"},
 	         {kGeometryBudgetKey, "63"},
 	         {kMeshletsKey, "2"},
-	         {kAntialiasingKey, "fxaa"},
 	         {"render.megaGeometry", "true"},
+	         {"render.antialiasing", "msaa"},
 	         {"ui.palette", "latte"}})
 	{
 		INFO(key, " ", value);
@@ -343,24 +331,17 @@ TEST_CASE("Display settings: the command line holds its own over the player's, f
 {
 	AppArguments arguments;
 	arguments.rayShadows = false;
-	arguments.antialiasing = "msaa";
 	arguments.cinematicHair = true;
 	arguments.textureBudgetMiB = 96.0;
 	arguments.windowWidth = 1280;
 	Run run{
-	    Settings(
-	        {{kRayShadowsKey, "true"},
-	         {kAntialiasingKey, "temporal"},
-	         {kTextureBudgetKey, "1024"},
-	         {kFullscreenKey, "true"}}),
+	    Settings({{kRayShadowsKey, "true"}, {kTextureBudgetKey, "1024"}, {kFullscreenKey, "true"}}),
 	    arguments};
 	CHECK(run.options.paths.rayShadows == false);
-	CHECK(run.options.antialiasing == Render::Antialiasing::Msaa);
 	CHECK(run.options.cinematicHair);
 	CHECK(run.options.textureBudget == std::uint64_t{96} << 20);
 	CHECK_FALSE(run.options.fullscreen);
-	for (const std::string_view key :
-	     {kRayShadowsKey, kAntialiasingKey, kTextureBudgetKey, kFullscreenKey})
+	for (const std::string_view key : {kRayShadowsKey, kTextureBudgetKey, kFullscreenKey})
 	{
 		INFO(key);
 		CHECK(run.Of(key).why == kWhyCommandLine);
@@ -387,7 +368,6 @@ TEST_CASE("Display settings: a run whose frames are held to a reference reads no
 	     {kMeshletsKey, "false"},
 	     {"render.opacityMicromaps", "false"},
 	     {"render.megaGeometry", "false"},
-	     {kAntialiasingKey, "msaa"},
 	     {kGeometryBudgetKey, "64"},
 	     {kTextureBudgetKey, "64"}});
 	std::vector<AppArguments> held(5);
@@ -402,7 +382,6 @@ TEST_CASE("Display settings: a run whose frames are held to a reference reads no
 		const Run run{settings, arguments};
 		CHECK_FALSE(run.options.vsync);
 		CHECK_FALSE(run.options.fullscreen);
-		CHECK(run.options.antialiasing == Render::Antialiasing::Temporal);
 		CHECK(run.display.FrameLimit() == 0.0);
 		CHECK(run.options.paths.rayTracing);
 		CHECK(run.options.paths.meshlets);
@@ -431,7 +410,6 @@ TEST_CASE("Display settings: every word a screen shows of them is in each of the
 	    std::string{kWhyCpu},
 	    std::string{kWhyRayTracing},
 	    std::string{kWhyRayShadows},
-	    std::string{kWhyTemporal},
 	    std::string{kWhySurface},
 	    std::string{kWhyNoDisplay},
 	    std::string{kWhyMemory},

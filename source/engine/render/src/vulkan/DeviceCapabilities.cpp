@@ -322,10 +322,6 @@ DevicePaths ChoosePaths(const DeviceCapabilities &capabilities, const PathSettin
 	    Lacking({{"the ray-traced shadows' path", paths.rayShadows.enabled}}),
 	    paths.rayShadows.off == PathOff::Cpu ? PathOff::Cpu
 	                                         : OffWith(paths.rayShadows, PathOff::RayShadows));
-	if (paths.softShadows.enabled && !settings.temporal)
-		paths.softShadows = {
-		    false, "it needs temporal anti-aliasing (--antialiasing temporal or render.antialiasing)",
-		    PathOff::Temporal};
 
 	// Attached to the ray tracing path's structures.
 	const bool micromaps = capabilities.micromap &&

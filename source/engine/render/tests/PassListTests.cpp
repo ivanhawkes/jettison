@@ -12,12 +12,12 @@ using namespace Jettison::Render;
 
 namespace
 {
-// The renderer's frame: the opaque pass renders into the multisampled target and resolves into
-// the HDR one, the output pass reads that into the swapchain, which is presented.
+// A frame like the renderer's: the opaque pass renders into the scene's colour and the HDR target, the
+// output pass reads that into the swapchain, which is presented.
 struct Frame
 {
 	PassList list;
-	PassResource msaa;
+	PassResource scene;
 	PassResource depth;
 	PassResource hdr;
 	PassResource swapchain;
@@ -27,13 +27,13 @@ struct Frame
 
 	Frame()
 	{
-		msaa = list.AddImage("hdr-msaa");
+		scene = list.AddImage("scene-colour");
 		depth = list.AddImage("depth");
 		hdr = list.AddImage("hdr");
 		swapchain = list.AddImage("swapchain");
 		opaque = list.AddPass(
 		    "opaque", PassKind::Graphics,
-		    {{msaa, Usage::ColorAttachment},
+		    {{scene, Usage::ColorAttachment},
 		     {depth, Usage::DepthAttachment},
 		     {hdr, Usage::ColorAttachment}});
 		output = list.AddPass(
@@ -71,8 +71,8 @@ TEST_CASE("Pass list: the frame's first uses discard, and wait on the last frame
 	const auto &opaque = plan.passes[0].barriers;
 	REQUIRE(opaque.size() == 3);
 
-	// Last frame resolved into the HDR target and its output pass sampled it: this frame's
-	// resolve waits on that read (and the write before it) before it writes, and its contents
+	// Last frame drew into the HDR target and its output pass sampled it: this frame's opaque
+	// pass waits on that read (and the write before it) before it writes, and its contents
 	// are not wanted.
 	const Barrier *hdr = Find(opaque, frame.hdr);
 	REQUIRE(hdr != nullptr);

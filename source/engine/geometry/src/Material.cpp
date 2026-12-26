@@ -408,19 +408,6 @@ ProgramBlend BlendOf(const ProgramDefinition &program, std::uint32_t variants)
 }
 
 
-bool AlphaToCoverage(const ProgramDefinition &program, std::uint32_t variants)
-{
-	if (BlendOf(program, variants) == ProgramBlend::Transparent)
-		return false;
-	if (program.blend == ProgramBlend::Masked)
-		return true;
-	for (std::size_t bit = 0; bit < program.variants.size(); ++bit)
-		if ((variants & (1u << bit)) != 0 && program.variants[bit].blend == ProgramBlend::Masked)
-			return true;
-	return false;
-}
-
-
 bool CanBeMasked(const ProgramDefinition &program)
 {
 	const auto masked = [](ProgramBlend blend) { return blend == ProgramBlend::Masked; };

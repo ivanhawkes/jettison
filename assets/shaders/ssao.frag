@@ -11,25 +11,24 @@
 
 #include "frame.glsl"
 #include "post.glsl"
-#include "prepass_targets.glsl"
 #ifdef RAY_QUERY
 #include "rays.glsl"
 #endif
 
 // Ambient occlusion (docs/rendering-effects.md, "Ambient occlusion"): the share of the ambient light that
-// reaches each pixel's opaque surface, from the depth prepass's depth and normals at sample zero,
+// reaches each pixel's opaque surface, from the depth prepass's depth and normals,
 // before the opaque pass shades. Scalable Ambient Obscurance's estimator (post.glsl) over a spiral of
 // samples a view-space radius across, turned a pixel's own way in a 4 x 4 pattern that the blur after
 // it takes out. Built with RAY_QUERY as ssao_rays, by a few rays as long as the radius in the samples'
 // place, spread over the same pattern.
-layout(set = 1, binding = 0) uniform PrepassTarget sceneDepth;
-layout(set = 1, binding = 1) uniform PrepassTarget sceneNormals;
+layout(set = 1, binding = 0) uniform sampler2D sceneDepth;
+layout(set = 1, binding = 1) uniform sampler2D sceneNormals;
 #ifdef RAY_QUERY
-layout(set = 1, binding = 2) uniform PrepassTarget sceneObjects;
+layout(set = 1, binding = 2) uniform sampler2D sceneObjects;
 #endif
 
 // post.parameters, x: the radius in metres, y: the intensity, z: the view depth past which nothing
-// is occluded. post.more, xy, for the rays: where sample zero is in a pixel.
+// is occluded. post.more, xy, for the rays: where in a pixel the frame samples it.
 #include "post_pass.glsl"
 
 layout(location = 0) in vec2 fragUv;
@@ -40,7 +39,7 @@ layout(location = 0) out float outAccess;
 // triangle's: past it the neighbours are other surfaces, as about a thin strut.
 const float kLeastPlaneCosine = 0.5;
 
-// Where sample zero of a pixel is in view space, exactly, or off the frame's edge or over the sky,
+// Where the sample of a pixel is in view space, exactly, or off the frame's edge or over the sky,
 // straight past the pixel p is in, whose depth is given, so it is no neighbour in its plane.
 vec3 SampleAt(ivec2 pixel, float pastDepth)
 {

@@ -5,7 +5,7 @@
 #include "post.glsl"
 
 // Depth of field's blur (docs/rendering-effects.md, "Depth of field"), at half the frame's size: each
-// pixel gathers the frame over its circle of confusion, from the resolved depth, each tap counted as
+// pixel gathers the frame over its circle of confusion, from its depth, each tap counted as
 // far as its own circle reaches the pixel (post.glsl), and a surface before it whose circle is wider
 // spreads over it beyond its own circle: the near field. The alpha is how much of the pixel the near
 // field covers. The output pass mixes the blur over the frame by each pixel's own circle and that

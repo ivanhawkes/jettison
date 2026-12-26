@@ -6,22 +6,21 @@
 #extension GL_EXT_ray_query : require
 #define HITS_ALONE
 
-// The ray check (RendererOptions::rayCheck; docs/rendering.md, "Ray tracing"): a ray through the depth
-// prepass's first sample of some of the frame's pixels, held against the draw and the depth the prepass
+// The ray check (RendererOptions::rayCheck; docs/rendering.md, "Ray tracing"): a ray through where the
+// depth prepass sampled some of the frame's pixels, held against the draw and the depth the prepass
 // has there. What the two draw from the same triangles (kRayExact) must agree to a pixel: a draw the
 // raster has all about the pixel is hit no further and no nearer than it lies there, and one that is
 // hit in front of what the raster has is drawn within a pixel of it. Everything else, a draw traced at
 // a coarser level than it is drawn at, or not traced at all, is passed over.
 
 #include "frame.glsl"
-#include "prepass_targets.glsl"
 #include "rays.glsl"
 #include "view.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-layout(set = 0, binding = 23) uniform PrepassTarget sceneDepth;
-layout(set = 2, binding = 3) uniform PrepassTarget sceneObjects;
+layout(set = 0, binding = 23) uniform sampler2D sceneDepth;
+layout(set = 2, binding = 3) uniform sampler2D sceneObjects;
 
 // Render::GpuRayCheck.
 layout(std430, set = 2, binding = 4) buffer RayCheckResult

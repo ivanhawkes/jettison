@@ -128,17 +128,6 @@ void WriteRayInstances(
 }
 
 
-glm::vec2 FirstSample(VkSampleCountFlagBits samples)
-{
-	switch (samples)
-	{
-		case VK_SAMPLE_COUNT_2_BIT: return {0.75f, 0.75f};
-		case VK_SAMPLE_COUNT_4_BIT: return {0.375f, 0.125f};
-		default: return {0.5f, 0.5f};
-	}
-}
-
-
 RayScene::RayScene(
     std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines, MaterialCache &materials,
     ModelCache &models, VkDescriptorSetLayout frameLayout, VkDescriptorSetLayout textureLayout,
@@ -205,8 +194,7 @@ RayScene::RayScene(
 	view.depthWrite = false;
 	view.colorFormat = kHdrFormat;
 	m_viewPipeline = pipelines.Get({"rays_view", view, m_viewLayout});
-	const bool single = m_pDeviceContext->Targets().samples == VK_SAMPLE_COUNT_1_BIT;
-	m_checkPipeline = pipelines.GetCompute(single ? "ray_check_single" : "ray_check", m_checkLayout);
+	m_checkPipeline = pipelines.GetCompute("ray_check", m_checkLayout);
 }
 
 

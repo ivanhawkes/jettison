@@ -18,7 +18,7 @@ Every effect is [presentation](glossary.md#presentation): nothing the
 | Particle emitter | An entity that sends out sprites (`Scene::ParticleEmitterComponent`, a scene file's `particles`). |
 | Particle pool | The GPU buffer of particle slots that every emitter shares, and its CPU bookkeeping (`Render::ParticlePool`, `render/Particles.h`). |
 | Particles' frame | The entity whose position and turn the particles are at rest in: by default the emitter itself. |
-| Post chain | The full-screen passes that run on the resolved HDR image after the opaque pass and before the output pass's tonemap. |
+| Post chain | The full-screen passes that run on the frame's HDR image after the temporal resolve and before the output pass's tonemap. |
 | Stencil mask | One byte per pixel in the depth target's stencil, written by every opaque draw: which pixels are the cockpit, outlined, left alone by post-processing, or marked by the game (`Scene::MaskComponent`). |
 | Object ID | A number per pixel, written by the depth prepass, naming the draw and the outline on it (`Render::ObjectId`, `render/PostProcess.h`). |
 | Outline | A line or a glow drawn on the screen round a mesh and everything under it (`Scene::OutlineComponent`). |
@@ -43,15 +43,13 @@ flowchart LR
     transparent["transparent or soft-transparent<br/>(a refracting or soft frame)"]
     bloom["bloom-down-1..5<br/>bloom-up-4..1"]
     outlines["outline-seeds,<br/>outline-flood-16..1,<br/>outlines"]
+    temporal["temporal-depths to<br/>temporal-resolve,<br/>particle-light"]
     dof["depth-of-field<br/>(half size, a shot's lens)"]
     output["output<br/>depth of field and bloom mix,<br/>tonemap, grade, fade, bars, UI"]
-    prepass --> particles --> ao --> opaque --> bloom --> outlines --> dof --> output
-    opaque -.-> copy -.-> transparent -.-> bloom
+    prepass --> particles --> ao --> opaque --> outlines --> temporal --> bloom --> dof --> output
+    opaque -.-> copy -.-> transparent -.-> outlines
     opaque -.-> transparent
 ```
-
-Under [temporal anti-aliasing](#temporal-anti-aliasing) the outlines go before the bloom, and the passes
-that make the frame out of its samples and the last frame between the two.
 
 ### Transparency
 
@@ -72,8 +70,7 @@ second primitive would land over a near one's first. A level of more primitives 
 draw per instance.
 
 The transparent draws are recorded last in the opaque pass's own rendering, after the sky and the
-air, for the reason the sky is ([the frame](rendering.md#the-frame)), so they are multisampled as
-the opaque surfaces are; in a frame with a refractive draw or a soft emitter in view they are a pass
+air, for the reason the sky is ([the frame](rendering.md#the-frame)); in a frame with a refractive draw or a soft emitter in view they are a pass
 of their own after it ([refraction](#refraction), [particles](#particles)). They test the opaque depth and write none. They draw both
 faces, so a canopy is seen from inside. They cast no shadow and are not in the depth prepass, but
 for an outlined one's object ID ([outlines](#outlines)).
@@ -139,22 +136,18 @@ shadow, but with its back faces culled, so a closed shape is seen through its fr
 no blending, since what is behind it is already in what it draws. A frame with one runs a second
 plan of the pass list (`Renderer::CreatePassList`), with two passes the first leaves out:
 
-1. **`opaque`** draws the surfaces, the sky and the air, resolves as ever, and stores its
-   multisampled colour, depth and stencil.
-2. **`opaque-copy`** (transfer) copies the resolved colour into an image of the frame's size with a
+1. **`opaque`** draws the surfaces, the sky and the air.
+2. **`opaque-copy`** (transfer) copies the colour into an image of the frame's size with a
    mip chain down to one texel, each level filtered from the one above.
-3. **`transparent`** loads what `opaque` stored and draws the transparent draws, refractive or
-   not, then the debug lines, and resolves the colour again.
+3. **`transparent`** loads what `opaque` left and draws the transparent draws, refractive or
+   not, then the debug lines.
 
 A frame without a refractive draw runs the plan without the two, recording the opaque pass as
 before, so it costs no GPU time, and a pass left out of a plan keeps its place in it with no barriers
 (`PassList::Compile`). The copy's image, 8 bytes a texel and its mips (21.1 MiB at 1920 × 1080,
 84.4 MiB at 3840 × 2160), is made by the first frame with a refractive draw (`EnsureOpaqueCopy`),
 which the [smoke test](build-and-gates.md#headless-render-test) checks, and kept until the swapchain
-is recreated, each slot's frame set pointed at it after that slot's fence; until then the sets name the split sum's table in its place, which no draw reads. The multisampled
-colour target is stored rather than transient in every frame, which costs nothing on the devices the
-engine runs on: none of the 5060 Ti, the 5070 Ti and lavapipe has lazily allocated memory
-(`vulkaninfo`, 2026-12-01). On the 5060 Ti (`render_test --offscreen --gpu 5060 --benchmark 300`, the
+is recreated, each slot's frame set pointed at it after that slot's fence; until then the sets name the split sum's table in its place, which no draw reads. On the 5060 Ti (`render_test --offscreen --gpu 5060 --benchmark 300`, the
 `transmission` scene, 2026-12-01), the copy and its mips take 0.070 ms at 1920 × 1080 and
 0.028 ms at 640 × 360; the transparent pass's six refractive balls 0.226 ms and 0.047 ms. In the
 `lobes` scene, which has none, the two passes read 0.000 ms.
@@ -259,7 +252,7 @@ surface behind it, by the difference of the two view depths (Lorach, 2007), so s
 or a wall as a haze rather than a seam. That depth is the opaque pass's, which it is still writing
 while the transparent draws are recorded in it; so a frame with a soft emitter in view draws its
 transparent draws in a pass of their own after it, `soft-transparent`, which reads the depth the
-opaque pass resolved to sample zero, as a refracting frame's `transparent` does
+opaque pass left, copied (`depth-copy`), as a refracting frame's `transparent` does
 ([refraction](#refraction)). The particles there are drawn by `particle_soft`, `particle`'s
 `SOFT` variant. A frame with neither runs the plan without the pass, at no cost. The `particles`
 reference view holds both (`scene/particles.yaml`): a smoke column of 1,500 slots from a fire in
@@ -272,18 +265,16 @@ velocity. A snapshot carries it, and a game can light a plume from it; see [Phys
 
 ### Temporal anti-aliasing
 
-The default; `render.antialiasing: msaa` or `--antialiasing msaa` has the other, taken up as a run starts. The scene is drawn with one sample a pixel, at another place
-in the pixel each frame, and each pixel is averaged with where its surface was in the last frame, so what
-MSAA cannot reach is smoothed too: a highlight, a reflection, a texture's detail, a strut thinner than a
-pixel. Off, none of its passes, targets or programs is made. Its arithmetic is
+The one anti-aliasing there is. The scene is drawn with one sample a pixel, at another place
+in the pixel each frame, and each pixel is averaged with where its surface was in the last frame, so a
+highlight, a reflection, a texture's detail and a strut thinner than a pixel are smoothed as a silhouette is. Its arithmetic is
 `assets/shaders/include/temporal.glsl`, which the render suite runs as C++, and what the renderer gives it
 is `render/Temporal.h`.
 
 - **The jitter** is `TemporalJitter`: eight places over the pixel (the Halton sequence of 2 and 3), taken
   into the projection. It goes by how many frames the history has run, never by a clock, so a capture is the
   same to the byte every run.
-- **Motion** is laid down by the depth prepass for every opaque pixel (`depth_prepass_motion`, the target
-  `motion`): how many pixels it moved over the last frame, the ratio of its two depths, and how many frames
+- **Motion** is laid down by the depth prepass for every opaque pixel (the target `motion`): how many pixels it moved over the last frame, the ratio of its two depths, and how many frames
   of history it may keep. The vertex or mesh stage gives how far the point moved in render space, last less
   now, from the instance's last transform and, of a skinned or shape-blended mesh, its last deformed
   vertices; the fragment stage adds the camera's movement from its depth. Both frames' positions are
@@ -319,7 +310,7 @@ is `render/Temporal.h`.
   some of its history past the bounds, since the copy it shows changes with the jitter over a wide patch of it.
 - **Sparks** are drawn after it. A particle sent at fifty of its own widths a second or more is somewhere else by the
   next frame, so averaged it would go thin and faint, and leave what it passed over to be averaged afresh. An
-  emitter of such, that only adds light, is drawn unjittered over a copy of the resolved frame (`particle-light`),
+  emitter of such, that only adds light, is drawn unjittered over a copy of the frame it made (`particle-light`),
   which the passes after read in its place, so the history never sees it. One with glass or smoke before it on the
   screen has to be drawn before that, and so before the resolve: its light is marked (`PassingLight`), and such a
   pixel is this frame's alone. A plume or a glow is averaged as any surface: after the resolve, or marked, a large
@@ -356,8 +347,7 @@ shadows. It scales the diffuse ambient light directly, and the specular by Lagar
 fit (2014), so a smooth surface seen face on still mirrors its surroundings.
 
 The estimator is Scalable Ambient Obscurance (McGuire, Mara and Luebke, 2012). It reads the depth
-prepass's depth and view-space normals at sample zero, which is what a resolve to sample zero would
-give, without the copy.
+prepass's depth and view-space normals.
 
 | Setting | Value (`post.glsl`, `Renderer.h`) |
 | --- | --- |
@@ -379,7 +369,7 @@ where the prepass it needs costs too much
 
 #### Ambient occlusion by rays
 
-Four short rays a pixel, from the prepass's depth and normal at sample zero, through the same blur to the
+Four short rays a pixel, from the prepass's depth and normal, through the same blur to the
 same image (J46). `ssao.frag` is built a second time with `RAY_QUERY`, as `ssao_rays`.
 
 - **The path** is `DevicePaths::rayOcclusion`, on the ray-tracing path: `--ray-occlusion` and
@@ -456,9 +446,8 @@ its own or an ancestor's.
 
 The depth and the stencil are separate resources in the pass list, each with its own layout (the
 device's `separateDepthStencilLayouts`, which the renderer requires). So ambient occlusion can read
-the depth while the post passes test the stencil. The opaque pass resolves both to sample zero as it
-ends, together, since lavapipe cannot resolve one without the other. The post passes test the
-resolved stencil read-only, so the hardware skips masked pixels before shading them.
+the depth while the post passes test the stencil. Both are copied as the opaque pass ends (`depth-copy`), and the post passes test the
+copied stencil read-only, so the hardware skips masked pixels before shading them.
 
 ### Outlines
 
@@ -482,8 +471,7 @@ ID.
 it. The ID packs the draw's index plus one in its low 16 bits and the outline's index plus one in
 the 8 bits above (`Render::ObjectId`). So a frame tells apart up to 65,535 draws (`kMaxObjectIds`)
 and 255 outlines (`kMaxOutlines`); past those, the ID is 0, as the sky's is. The ID is stored as a
-whole number in a float target, because a device need not support multisampled integer targets and
-lavapipe has none.
+whole number in a float target, exact to 2²⁴.
 
 A transparent part of an outlined shape, such as a canopy, is not in the depth, so after the opaque
 surfaces the prepass lays its ID over theirs where it is in front of them, in a rendering of the IDs
@@ -522,7 +510,7 @@ hundredth of a pixel or 10⁻⁴ of it, the focus itself under a hundredth.
 
 The circle is a thin lens's. A point at view depth *d*, with the lens of focal length *f* focused
 at *s* and stopped to *N*, blurs to a circle `f² / (N (s − f)) × |1 − s / d|` across on the sensor
-(`DofLens` and `DofRadius` in `post.glsl`); the resolved depth's reversed z gives *s / d* as
+(`DofLens` and `DofRadius` in `post.glsl`); the depth's reversed z gives *s / d* as
 *s* × depth / near. The lens is kept as three factors, `f² / N`, `1 / (s − f)` and
 `s / (s − f)`, multiplied by the depth's term last. There is none at the focus; behind it
 the circle grows towards the one at infinity, which the sky has, and before it without bound, to a
@@ -780,7 +768,7 @@ canopy in each outline style's shape), which the `canopy` frame holds.
 
 - Temporal anti-aliasing: a blended draw or lit smoke moving over what is behind it may trail, held only
   by the resolve's bounds; an edge that lies along the pixels may blink where a refractive surface magnifies it,
-  and so may two faces in one plane, the jitter choosing between them; far off, a hard cut-out's holes fill and its strands go, as under MSAA
+  and so may two faces in one plane, the jitter choosing between them; far off, a hard cut-out's holes fill and its strands go
   ([J59d](kanban/03-done/characters/p6-ft-j59d-the-alpha-dither-with-j49.md)); a sequence's cut between two shots under a kilometre apart is not known as one, and
   is left to the depths and the bounds.
   Small lettering is softer while the view moves, and a thing that moves past a still mirror is not followed in it

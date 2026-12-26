@@ -27,7 +27,7 @@
 
 namespace Jettison::Render
 {
-// A box a camera looks at squarely, offscreen under temporal anti-aliasing, on the device the suite's
+// A box a camera looks at squarely, offscreen, on the device the suite's
 // others take, with nothing round it.
 class Stage : public Test::Scratch
 {
@@ -35,8 +35,7 @@ class Stage : public Test::Scratch
 	static constexpr double kCameraDistance = 8.0;
 	static constexpr double kFaceDistance = kCameraDistance - 1.0;
 
-	// Whatever the options have of anti-aliasing, it is temporal.
-	explicit Stage(RendererOptions options = {}) : Test::Scratch{"render-stage-tests"}
+	explicit Stage(const RendererOptions &options = {}) : Test::Scratch{"render-stage-tests"}
 	{
 		files.AddMount({"assets", JETTISON_ENGINE_ASSET_DIR, false});
 		std::filesystem::create_directories(Path("base"));
@@ -44,7 +43,6 @@ class Stage : public Test::Scratch
 		Put("base/materials/lit.material.yaml", "version: 1\nprogram: mesh\nparameters:\n"
 		                                        "  - {name: baseColor, value: [0, 0, 0, 1]}\n"
 		                                        "  - {name: emissive, value: [1, 1, 1, 1]}\n");
-		options.antialiasing = Antialiasing::Temporal;
 		pRenderer = OffscreenRenderer(files, resources, workers, options);
 		if (!pRenderer)
 			return;

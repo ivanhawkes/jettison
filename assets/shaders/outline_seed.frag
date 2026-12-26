@@ -4,11 +4,10 @@
 #include "frame.glsl"
 #include "outlines.glsl"
 #include "post.glsl"
-#include "prepass_targets.glsl"
 
 // The jump flood's seeds: each pixel of a targeted shape knows of itself, and every other pixel of no
-// seed (post.glsl's kNoSeed). The IDs are the depth prepass's, at sample zero.
-layout(set = 1, binding = 0) uniform PrepassTarget objectIds;
+// seed (post.glsl's kNoSeed). The IDs are the depth prepass's.
+layout(set = 1, binding = 0) uniform sampler2D objectIds;
 
 layout(location = 0) in vec2 fragUv;
 layout(location = 0) out uvec2 outSeed;

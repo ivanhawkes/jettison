@@ -1076,8 +1076,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   cost. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)
 - **Temporal AA replaces MSAA** (2026-11-25, the user's), in J49, on the frame history the denoisers
   need. One anti-aliasing path is kept, not two. The user found it the better one on their own monitor
-  (2026-12-26), and it is the default since
-  ([J49d](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49d-temporal-aa-the-default-msaa-gone.md)). It lets the visibility buffer and software raster
+  (2026-12-26), and MSAA went that day, its setting with it: a settings file that still names it is read past, and
+  `--antialiasing` is ignored with a warning, so neither stops a program
+  ([J49d](kanban/03-done/geometry-and-ray-tracing/p6-ft-j49d-temporal-aa-the-default-msaa-gone.md)). It lets the visibility buffer and software raster
   (J50) in, since they give one sample a pixel. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)
 - **The sun's soft shadows are filtered in house, not by FidelityFX v1.1.4's denoiser** (2026-12-26, J49b), which was
   the first candidate. Read in its source: it finds what has come into view by the last frame's kept depth and camera,
@@ -1086,8 +1087,6 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   about the mean of 17 pixels square. From a model of its arithmetic, not from its shaders run: an edge under
   three pixels wide comes out up to three times as wide, and its images would take 77 MB at 1440p to our 67. Its shaders were compiled and never run on
   our scenes; should ours be seen to shimmer or trail, that is the next thing to try. [Soft shadows](rendering.md#soft-shadows)
-- **Soft shadows need temporal anti-aliasing** (2026-12-26, J49b). They stand on its motion and its jitter, and one
-  ray a pixel is noise without a history. The setting says so where it is off. [Soft shadows](rendering.md#soft-shadows)
 - **Mega Geometry is checked on Lythir, not by the gate** (2026-11-25, the user's). Lavapipe lacks
   the extension, so `scripts/mega-geometry-check.sh` compares the frames with and without it on the
   RTX 5060 Ti before a push that touches it. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)
@@ -1126,9 +1125,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 
 - **Refraction runs a second plan, in the frames that refract** (2026-12-01, J74d). A frame with a
   refractive draw takes the transparent draws out of the opaque pass into a pass of their own, after
-  a copy of the resolved colour with its mips; a frame without one runs the plan as it was, the two
+  a copy of the colour with its mips; a frame without one runs the plan as it was, the two
   passes left out with their barriers. Taking them out in every frame was rejected: it stores and
-  loads the multisampled targets and moves the resolved colour's layout twice, for a frame that reads
+  loads the targets and moves the colour's layout twice, for a frame that reads
   no copy. The copy is the frame's size, its mips blitted (0.070 ms at 1920 × 1080 on the 5060 Ti),
   where the Sample Viewer renders the opaque surfaces again into a 1024² target. A refractive surface
   covers what is behind it, unblended and with its back faces culled, since what it lets through is
@@ -1142,8 +1141,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   memory (36 dispatches for the largest emitter, not 136). Softness is an emitter's `soft`, 0 by
   default, so the frames without it keep the transparent draws in the opaque pass; one with a soft
   emitter in view runs them in `soft-transparent`, the refracting frame's pass without the copy,
-  reading the depth the opaque pass resolved. Making every particle soft was rejected: every frame
-  with particles would store and load the multisampled targets. [Particles](rendering-effects.md#particles)
+  reading the depth the opaque pass left. Making every particle soft was rejected: every frame
+  with particles would store and load the targets again. [Particles](rendering-effects.md#particles)
 - **glTF's `BLEND` is `mesh`'s `alphaBlend` variant, its alpha coverage** (2026-12-01, J58b). A
   `BLEND` material is shaded as any `mesh` material and drawn among the transparent draws through
   their transmissive blend, its light times its alpha added and what is behind multiplied by one less
@@ -1153,10 +1152,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   would come to none: the eye's two overlays over a frame-wide eye cost 0.626 ms lit and 0.177 ms so
   on the 5060 Ti. [Transparency](rendering-effects.md#transparency)
 
-- **glTF's `MASK` is a masked blend by alpha to coverage; `doubleSided` is glTF's** (2026-12-03,
-  J59a). A masked material is `mesh`'s `alphaTest` variant, drawn with the opaque surfaces by alpha
-  to coverage while MSAA is on (cut at the cutoff under temporal AA, J59d), its alpha sharpened to the
-  cutoff over a pixel; the depth prepass and the cascades draw it by programs of their own that compute
+- **glTF's `MASK` is a masked blend; `doubleSided` is glTF's** (2026-12-03,
+  J59a). A masked material is `mesh`'s `alphaTest` variant, drawn with the opaque surfaces, cut
+  at the cutoff (J59d; by alpha to coverage while the engine had MSAA); the depth prepass and the cascades draw it by programs of their own that compute
   the same coverage, rather than leaving it out of the prepass, so the ambient occlusion and the
   outlines see the cards. Back faces are culled by material, opaque and blended alike, and drawn where
   glTF's `doubleSided` says, as the specification has it, though Blender writes it for every material

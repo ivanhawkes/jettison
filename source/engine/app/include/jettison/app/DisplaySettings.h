@@ -8,12 +8,10 @@ namespace Jettison::App
 {
 // The display settings a player has (Shell::DisplaySettings), by their keys in settings.yaml, for a
 // game that sets one by name, as a preset does. A switch is "true" or "false"; vsync "on", "mailbox"
-// or "off" (Render::Vsync); anti-aliasing "msaa" or "temporal" (Render::Antialiasing); a limit is in
-// frames a second, "0" for none; a budget in MiB.
+// or "off" (Render::Vsync); a limit is in frames a second, "0" for none; a budget in MiB.
 inline constexpr std::string_view kVsyncKey = "render.vsync";
 inline constexpr std::string_view kFrameLimitKey = "render.frameLimit";
 inline constexpr std::string_view kFullscreenKey = "render.fullscreen";
-inline constexpr std::string_view kAntialiasingKey = "render.antialiasing";
 inline constexpr std::string_view kRayTracingKey = "render.rayTracing";
 inline constexpr std::string_view kRayShadowsKey = "render.rayShadows";
 inline constexpr std::string_view kRayOcclusionKey = "render.rayOcclusion";
@@ -27,14 +25,12 @@ inline constexpr std::string_view kTextureBudgetKey = "render.textureBudget";
 // Why a run is not in a value, as the key of its words in the engine's string tables
 // (strings/<language>/display.yaml), which a game may word again: the device lacks what it needs; the
 // device is a CPU, too slow for rays; it is drawn on ray tracing, or on ray-traced shadows, which is
-// off; it needs temporal anti-aliasing; the display has no such mode; the run has no display; it is
-// more memory than the device has; the command line holds the setting for this run; or it takes a
-// restart.
+// off; the display has no such mode; the run has no display; it is more memory than the device has;
+// the command line holds the setting for this run; or it takes a restart.
 inline constexpr std::string_view kWhyDevice = "display.why.device";
 inline constexpr std::string_view kWhyCpu = "display.why.cpu";
 inline constexpr std::string_view kWhyRayTracing = "display.why.ray_tracing";
 inline constexpr std::string_view kWhyRayShadows = "display.why.ray_shadows";
-inline constexpr std::string_view kWhyTemporal = "display.why.temporal";
 inline constexpr std::string_view kWhySurface = "display.why.surface";
 inline constexpr std::string_view kWhyNoDisplay = "display.why.no_display";
 inline constexpr std::string_view kWhyMemory = "display.why.memory";

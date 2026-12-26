@@ -1,13 +1,10 @@
 // An alpha-tested material's coverage (docs/rendering.md, "Alpha-tested materials"): glTF's MASK, its
-// base colour's alpha against its cutoff, as a share of the pixel's samples that alpha to coverage
-// covers. The alpha is sharpened to the cutoff over the width of a pixel, so the edge is as wide as a
-// pixel and no wider, rather than the alpha's own blur across the texture: a cut-out under MSAA
-// rather than a smear. An alpha flat across the pixel has no edge to sharpen, and is covered whole
-// where it reaches the cutoff, as glTF's test has it, or not at all. The opaque pass (mesh.frag) and
-// the depth prepass (depth_prepass.frag) cover the same samples only if they compute the same number,
-// so it is `precise`: no stage may contract or reorder it differently. A cascade, which has one
-// sample, draws where it is at least a half, or a fifth with soft coverage. MaskedCoverageOf is in the subset of GLSL that GLM also
-// accepts, so the render suite runs it.
+// base colour's alpha against its cutoff, all of its pixel or none; or with soft coverage, for strands
+// thinner than a pixel, a share of it. The opaque pass (mesh.frag) draws where the depth prepass
+// (depth_prepass.frag) laid the surface only if they compute the same number, so it is `precise`: no stage
+// may contract or reorder it differently. A cascade, and a ray, draw where it is at least a half, or a fifth
+// with soft coverage. What is not of a pixel is in the subset of GLSL that GLM also accepts, so the render
+// suite runs it.
 
 #ifndef JETTISON_ALPHA_TEST_GLSL
 #define JETTISON_ALPHA_TEST_GLSL
@@ -21,26 +18,12 @@ const uint kAlphaTestCutoff = 18u;
 
 // The C++ that holds a masked program to the layout above (Geometry::ReadProgram) reads it alone.
 #ifndef JETTISON_ALPHA_TEST_LAYOUT
-// The least the alpha is taken to change across a pixel for an edge: less is a texture flat across
-// the pixel, or a surface seen square on with no map, which glTF's test covers whole or not at all.
-const float kMinAlphaWidth = 1.0e-4f;
-
-// The most an alpha is: a cutoff past it covers nothing, however the alpha changes across a pixel,
-// rather than the sharpened edge's share of a pixel whose alpha spans the cutoff's distance.
+// The most an alpha is: a cutoff past it covers nothing.
 const float kMostAlpha = 1.0f;
 
-// The sharpened edge's share at the cutoff: the middle of the pixel's width.
-const float kEdgeMiddle = 0.5f;
-
-// The coverage of an alpha that changes by alphaWidth across the pixel (fwidth).
-float MaskedCoverageOf(float alpha, float alphaWidth, float cutoff)
+float MaskedCoverageOf(float alpha, float cutoff)
 {
-	precise float edge = (alpha - cutoff) / max(alphaWidth, kMinAlphaWidth) + kEdgeMiddle;
-	if (cutoff > kMostAlpha)
-		return 0.0f;
-	if (alphaWidth < kMinAlphaWidth)
-		return alpha >= cutoff ? 1.0f : 0.0f;
-	return clamp(edge, 0.0f, 1.0f);
+	return cutoff <= kMostAlpha && alpha >= cutoff ? 1.0f : 0.0f;
 }
 
 // Soft coverage: the alpha times a gain. Where it reaches kWholeCovered the surface is there, with depth;
@@ -69,7 +52,7 @@ float LeastLaid(float pixelMetres)
 	return kWholeCovered + (kHalfCovered - kWholeCovered) * gone;
 }
 
-// The share of a pixel's samples the depth prepass covers.
+// How much of a surface's pixel the depth prepass lays: all or none.
 float LaidCoverage(float coverage, vec2 test, float pixelMetres)
 {
 	if (test.y <= 0.0f)
@@ -109,20 +92,18 @@ const float kWholeToRay = 0.9f;
 float StoppedShare(float alpha, vec2 test)
 {
 	if (test.y <= 0.0f)
-		return CoversOneSample(MaskedCoverageOf(alpha, 0.0f, test.x), test) ? 1.0f : 0.0f;
+		return CoversOneSample(MaskedCoverageOf(alpha, test.x), test) ? 1.0f : 0.0f;
 	return clamp((alpha * test.y - kFaintCovered) / (kWholeToRay - kFaintCovered), 0.0f, 1.0f);
 }
 
-// fwidth is GLSL's alone. test is the alphaTest parameter: x the cutoff, y soft coverage's gain, or 0.
-// Nor has a program with no draw of its own a pixel to take them over (HITS_ALONE, rays.glsl).
-#if !defined(__cplusplus) && !defined(HITS_ALONE)
+// test is the alphaTest parameter: x the cutoff, y soft coverage's gain, or 0. `precise` is GLSL's.
+#ifndef __cplusplus
 float MaskedCoverage(vec4 texel, vec4 baseColor, vec4 vertexColor, vec2 test)
 {
 	precise float alpha = texel.a * baseColor.a * vertexColor.a;
 	if (test.y > 0.0f)
 		return SoftCoverageOf(alpha, test.y);
-	precise float alphaWidth = fwidth(alpha);
-	return MaskedCoverageOf(alpha, alphaWidth, test.x);
+	return MaskedCoverageOf(alpha, test.x);
 }
 #endif
 #endif

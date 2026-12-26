@@ -16,8 +16,8 @@
 layout(set = 0, binding = 0) uniform FrameConstants
 {
 	mat4 view;
-	// Under temporal anti-aliasing it draws the frame a part of a pixel off (motion.glsl's jitter), by its
-	// third column's x and y, which are 0 otherwise.
+	// It draws the frame a part of a pixel off, for temporal anti-aliasing (motion.glsl's jitter), by its
+	// third column's x and y.
 	mat4 projection;
 	// The system's directional light: xyz towards it, w 1 when there is one.
 	vec4 sunDirection;
@@ -103,8 +103,8 @@ layout(std430, set = 0, binding = 12) readonly buffer BodyList
 // lighting.glsl reads. Binding 10 is the sun's shadow maps, which lighting.glsl declares, shared as
 // the grid is, and 20 the same maps read as depths. Binding 11 is the frame's instances, which mesh_vertex.glsl declares. Binding 15 is the
 // frame's outlines, which the outline passes declare, and 16 the ambient access the ambient occlusion
-// passes leave, which lighting.glsl declares. Binding 23 is the prepass's multisampled depth, which
-// depth_pyramid.comp reads. Bindings 24 to 27 are temporal anti-aliasing's, there where it is on alone
+// passes leave, which lighting.glsl declares. Binding 23 is the prepass's depth, which
+// depth_pyramid.comp reads. Bindings 24 to 27 are temporal anti-aliasing's
 // (motion.glsl), the last the frame's motion, which temporal_depths.comp reads.
 
 const uint kDeformedVertexFloats = 10u;

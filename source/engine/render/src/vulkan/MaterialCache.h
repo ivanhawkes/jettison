@@ -146,7 +146,7 @@ struct MaterialBinding
 	PipelineRef rayFringePipeline;
 
 	// The movement alone of what is drawn over a surface and lays no depth, a refractive material and a
-	// fringe, under temporal anti-aliasing (Renderer::RecordOverlaidMotion); empty for others.
+	// fringe (Renderer::RecordOverlaidMotion); empty for others.
 	PipelineRef overlaidMotionPipeline;
 
 	// Whether the opaque pass and the cascades, or the transparent pass, draw something of it.
@@ -593,9 +593,6 @@ class MaterialCache
 	RenderState m_refractiveState;
 	RenderState m_prepassState;
 
-	// Whether the prepass draws motion, its programs built with it, and nothing covers a share of a
-	// pixel: temporal anti-aliasing.
-	bool m_temporal{false};
 	RenderState m_shadowState;
 	Owned<VkSampler> m_sampler;
 

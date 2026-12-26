@@ -35,7 +35,7 @@ pass. Its pictures and scenes are in `build/captures-cutouts` of the lane that b
   a fragment have one each, and through hair one is already dear.
 - **To settle first:** up to four lights a fragment share the lit pass, where a denoiser wants each light's shadow apart from its light.
   One mask for the nearest alone, the rest hard, is the least that would do for a portrait.
-- **What has no history** (blended strands, glass, particles, a frame under MSAA) keeps the hard ray, unless its noise is seen to pass.
+- **What has no history** (blended strands, glass, particles) keeps the hard ray, unless its noise is seen to pass.
 
 ## Exit criterion
 
