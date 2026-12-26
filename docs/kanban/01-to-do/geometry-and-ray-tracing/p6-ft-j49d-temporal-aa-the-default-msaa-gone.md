@@ -30,6 +30,23 @@ Of the [alpha-tested materials](../../../rendering.md#alpha-tested-materials) it
 - the sharpening of the alpha over a pixel (`MaskedCoverageOf`'s width): half of that coverage is the alpha at its cutoff, which is
   all that the prepass at one sample, the cascades, the rays and `mesh.frag`'s glass with holes ask.
 
+## Where it stands
+
+Stopped on 2026-12-26 with the default not changed: every reference view was drawn under temporal anti-aliasing and compared,
+and four things are worse than under MSAA in ways J49a did not record.
+
+- **Sparks all but go** (`effects`, `effects-sun-rays`): what moves over a still surface has no motion of its own, so a
+  frame's spark is averaged with up to 32 frames without it.
+- **The glow of what is small and very bright shrinks** (`ostra-night`, whose sun's glare is about half as wide;
+  `polished-hull`, `reflections`): with bloom off the sun's disc is the same size, so it is the bloom that has less to
+  spread, most likely because the resolve averages compressed colours.
+- **What vanishes leaves its thin lines** for five to seven frames (`interior-opened`), most likely held as thin things
+  are, with nothing nearer left in the frame to say they were covered.
+- **Specks in a moving shadow** (`elbow`), most likely the same hold.
+
+No other view was seen to be worse: the 32 that differ most were looked at, and the rest measured. The ray check now runs under
+temporal anti-aliasing too, which the smoke test needs once it is the default.
+
 ## Decided
 
 The user tried it on their own monitor and found it good in all situations (2026-12-26), so the lettering that
