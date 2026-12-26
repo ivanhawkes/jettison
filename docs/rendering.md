@@ -193,6 +193,21 @@ ms either way in `main`, and, Betty's face filling the frame, 3.13 to 2.03 ms, h
 longer shaded behind one another
 ([J59b](kanban/03-done/characters/p2-ft-j59b-a-metahumans-card-hair.md)).
 
+### What a new effect keeps to
+
+Three rules (2026-12-27), so that what is planned can be added without taking apart what is built:
+
+1. **Fog lies between the opaque surfaces and the transparent draws.** Light a pass adds to the opaque surfaces, as
+   [J49c](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j49c-glossy-reflections-denoised.md)'s glossy reflections do, is added
+   before the [fog](kanban/00-epics/rendering/p4-ep-j134-fog-and-light-shafts.md), or it would shine through it. The transparent draws
+   and particles come after, each asking for the fog in front of it.
+2. **Indirect light is asked for in one place.** A new program or pass takes it from `lighting.glsl`'s functions and never reads the
+   sky's cubes itself, so that [probes](kanban/00-epics/rendering/p4-ep-j135-bounced-light.md) can stand in for the sky. The direct reads there are
+   today are gathered by [J135a](kanban/01-to-do/rendering/p4-ft-j135a-rooms-lit-by-probes.md).
+3. **What moves a vertex says where it was.** It gives the vertex's place last frame by the same function as this frame's, and moves it alike in every
+   pass that draws it, so that the depth, the shadows and the [motion](rendering-effects.md#temporal-anti-aliasing) agree. The
+   [deform pass](#the-deform-pass) does; [wind](kanban/01-to-do/rendering/p6-ft-j136b-plants-by-the-thousand.md) will have to.
+
 ### Collecting and culling
 
 The CPU decides what to draw before recording (`render/Culling.h`, `render/DrawBatches.h`), in

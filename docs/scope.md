@@ -8,10 +8,19 @@ of reason. How a capability works is in the feature document linked at the head 
 A capability belongs in the engine when its contract is useful without any particular
 [game](glossary.md#game); the game's policy (its rules, prices, content and screens) stays with the
 game. So a different genre can use the simulation, physics, scenes and AI without inventing a
-galaxy. Manifest, the first production [consumer](glossary.md#consumer), drives what is built next
-([game integration](game-integration.md)); the boundary itself is in
-[architecture](architecture.md#responsibility-boundary). Neutrality is a boundary, not a promise to
-build every genre's features now: a capability marked Out is reassessed when a consumer needs it.
+galaxy. The boundary itself is in [architecture](architecture.md#responsibility-boundary).
+
+The aim is a fully fledged, highly capable and performant engine, for more games than one (the user's,
+2026-12-27; the first verdicts were made for a single space game). Manifest, the first production
+[consumer](glossary.md#consumer), still drives what is built next
+([game integration](game-integration.md)), so a capability no game needs yet is built later, not ruled
+out.
+
+The engine provides capabilities and no more (the user's, 2026-12-27). A game decides which to use and pay for, so one it leaves
+off costs it next to nothing, and it adds what tools its own players and artists need to edit with ease.
+
+The rows below that are Out only because no game needed them are being judged again
+([J141](kanban/01-to-do/process/p3-dl-j141-what-scope-leaves-out-revisited.md)).
 
 ## Verdicts
 
@@ -213,12 +222,15 @@ How: [rendering](rendering.md), and
 | Fonts | In | TrueType through FreeType, for the game UI and the dev tools |
 | Collision-only meshes | In | A model's `collision-` nodes, baked into its collision file ([physics](physics.md#a-models-collision-shape)) |
 | Multiple texture coordinate sets | In | Up to eight a mesh, and eight colour sets, named by role and fetched by vertex pulling ([rendering](rendering.md#texture-coordinate-sets)) |
-| Surface types (sounds, decals) | Out | No consumer needs footsteps or decals |
-| Terrain, water | Out | No consumer has a walkable surface |
+| Light units, exposure | Open | Real units, and a camera that adapts; one fixed exposure today ([J133b](kanban/01-to-do/rendering/p2-ft-j133b-exposure-and-light-units.md)) |
+| Light shapes, beam profiles, patterns | Open | Tubes and panels, IES files and gobos ([J133c](kanban/01-to-do/rendering/p2-ft-j133c-light-shapes-profiles-patterns.md)) |
+| Decals | Open | Boxes laid over surfaces, listed by cluster as the lights are ([J133d](kanban/01-to-do/rendering/p4-ft-j133d-decals.md)) |
+| Sounds by surface type | Open | Footsteps first ([J142](kanban/01-to-do/audio-and-animation/p4-ft-j142-footsteps-by-surface.md)) |
+| Terrain, foliage, water | Open | For the games after Manifest ([J136](kanban/00-epics/rendering/p6-ep-j136-ground-plants-and-water.md)); a few pot plants first ([J133e](kanban/01-to-do/rendering/p4-ft-j133e-pot-plants.md)) |
 | Skin and eyes | In | Pre-integrated skin ([skin](rendering.md#skin)); an eye material, for portraits ([J58b](kanban/03-done/characters/p2-ft-j58b-the-eye-material-and-its-overlays.md)) |
 | Hair | Open | Alpha-tested cards, the engine's first alpha-tested materials ([J59](kanban/00-epics/characters/p6-ep-j59-hair-cards-and-alpha-tested-materials.md)); strands out |
 | Cloth | Out | No consumer asks for it |
-| Global illumination | Out | Image-based lighting and a sun serve the consumers' scenes |
+| Bounced light | Open | Probes in rooms, then kept up by rays ([J135](kanban/00-epics/rendering/p4-ep-j135-bounced-light.md)); global illumination for any scene at any scale is out |
 | Ray tracing | Open | Ray queries on plain KHR acceleration structures, which every vendor and lavapipe run: [the structures](rendering.md#ray-tracing) are built, and the sun's shadows trace them; RTX Mega Geometry on NVIDIA where present ([J42](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md), [J48](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j48-mega-geometry.md), [the plan](dense-geometry-and-ray-tracing.md)) |
 | A screen in the world | In | A UI document drawn on a model's surface, for a cabin's instruments and a station's boards ([rendering](rendering.md#a-screen-in-the-world)) |
 | Video playback | In | AV1 and Opus from WebM on a screen in the world, decoded on the CPU ([video](video.md)); on the GPU is open ([J124](kanban/01-to-do/rendering/p5-ft-j124-video-decoded-on-the-gpu.md)) |
@@ -230,6 +242,7 @@ How: [rendering](rendering.md), and
 | --- | --- | --- |
 | Transparency | In | Glass as thin tinted panes and refracting surfaces, sorted back to front; a tinted shadow waits ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)) |
 | Particles | In | Simulated and drawn on the GPU among the transparent draws, a smoky emitter sorted within itself and a soft one faded at the surfaces it meets |
+| Fog and light shafts | Open | Haze over everything, then fog the lights shine through ([J134](kanban/00-epics/rendering/p4-ep-j134-fog-and-light-shafts.md)) |
 | Post-processing | In | HDR, tonemapping and a chain of passes, bloom first; more is [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md) |
 | Ambient occlusion | In | From the depth prepass, darkening the image-based light only |
 | Stencil masks, object IDs, outlines | In | Crisp outlines, and post-processing kept off masked areas |

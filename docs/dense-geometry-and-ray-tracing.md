@@ -580,7 +580,8 @@ flowchart TD
   gives one sample a pixel, which is why it waits on the decision.
 - **Not planned:** virtual shadow maps, which ray-traced sun shadows replace; the partitioned TLAS
   (`VK_NV_partitioned_acceleration_structure`), until a TLAS build measures too dear; global
-  illumination.
+  illumination for any scene at any scale. Bounced light in rooms is
+  [J135](kanban/00-epics/rendering/p4-ep-j135-bounced-light.md).
 
 ## Stages
 

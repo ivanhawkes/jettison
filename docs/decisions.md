@@ -1146,6 +1146,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   rougher than the roughness a lobe begins to spread from, by a test the shader's own did not agree with: at that very roughness, 0.15
   by default, neither traced and the mirror showed the cube alone, and an anisotropic lobe, which is never spread, lost its sharp ray
   from there to 0.3. The ray is compiled in where it is never traced, for materials from 0.15 to 0.3. [Glossy reflections](rendering.md#glossy-reflections)
+- **Decals, fog, light shapes, bounced light, terrain, foliage and water are the engine's to have** (2026-12-27, the user's).
+  Decals, terrain, water and global illumination were out of [scope](scope.md#rendering) because no game needed them, not for a fault in any; more games than
+  Manifest are expected, and the aim is a full engine. They are cards [J133](kanban/00-epics/rendering/p4-ep-j133-decorated-station-interiors.md) to
+  J136, the first shown in two decorated station rooms. [What a new effect keeps to](rendering.md#what-a-new-effect-keeps-to)
 - **Mega Geometry is checked on Lythir, not by the gate** (2026-11-25, the user's). Lavapipe lacks
   the extension, so `scripts/mega-geometry-check.sh` compares the frames with and without it on the
   RTX 5060 Ti before a push that touches it. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)
