@@ -67,7 +67,18 @@ void main()
 	ivec2 pixel = ivec2(gl_FragCoord.xy);
 	vec2 size = frame.clusterTile.zw;
 	ivec2 last = ivec2(size) - 1;
-	float exposure = post.parameters.x;
+
+	// Read first, for what they are compressed by hangs on the brightest.
+	vec4 drawn[9];
+	float brightest = 0.0;
+	for (int index = 0; index < 9; ++index)
+	{
+		ivec2 at = clamp(pixel + ivec2(index % 3, index / 3) - 1, ivec2(0), last);
+		drawn[index] = texelFetch(sceneColour, at, 0);
+		drawn[index].rgb = Sane(drawn[index].rgb);
+		brightest = max(brightest, max(max(drawn[index].r, drawn[index].g), drawn[index].b));
+	}
+	float exposure = CompressionExposure(brightest, post.parameters.x);
 
 	// The neighbourhood: its colours' mean and spread, the pixel's own colour filtered from the samples
 	// about its middle, and the nearest surface in it, whose movement an edge takes, being its.
@@ -86,7 +97,6 @@ void main()
 	// edge of one moves as the surface does.
 	float behind = kNoMirror;
 	bool mirror = true;
-	bool laid = false;
 
 	// Whether all that is here moves together: a thing thinner than a pixel that moves apart from what is behind
 	// it would, in a frame that misses it, be held where that went.
@@ -100,12 +110,9 @@ void main()
 	{
 		ivec2 offset = ivec2(index % 3, index / 3) - 1;
 		ivec2 at = clamp(pixel + offset, ivec2(0), last);
-		vec4 drawn = texelFetch(sceneColour, at, 0);
-		vec3 colour = LumaChroma(Compressed(Sane(drawn.rgb), exposure));
-		mirror = mirror && drawn.a < 0.0;
-		behind = min(behind, abs(drawn.a));
-		if (at == pixel)
-			laid = MostlyLaid(drawn.a, drawn.rgb);
+		vec3 colour = LumaChroma(Compressed(drawn[index].rgb, exposure));
+		mirror = mirror && drawn[index].a < 0.0;
+		behind = min(behind, abs(drawn[index].a));
 		lumas[index] = colour.x;
 		mean += colour;
 		squares += colour * colour;
@@ -142,7 +149,7 @@ void main()
 		    transpose(mat3(frame.view)), lastViewProjection);
 	if (frame.counts.y == kDebugViewMotion)
 	{
-		outColor = vec4(clamp(0.5 + motion.xy * kMotionViewScale, 0.0, 1.0) / exposure, 0.0, 0.0);
+		outColor = vec4(clamp(0.5 + motion.xy * kMotionViewScale, 0.0, 1.0) / post.parameters.x, 0.0, 0.0);
 		return;
 	}
 
@@ -157,6 +164,7 @@ void main()
 	             uintBitsToFloat(lastDepths[was.y * int(size.x) + was.x])))
 		frames = 0.0;
 
+	bool laid = MostlyLaid(drawn[4].a, drawn[4].rgb);
 	bool together = all(lessThan(mostMotion - leastMotion, vec2(kTogetherMotion)));
 	float hold = together && !laid && IsThin(
 	                 lumas[0], lumas[1], lumas[2], lumas[3], lumas[4], lumas[5], lumas[6], lumas[7],

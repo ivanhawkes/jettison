@@ -50,6 +50,9 @@ const float kLeastThinRange = 0.02f;
 // The largest colour a history holds: under a half float's largest, so nothing it adds up is infinite.
 const float kMostRadiance = 30000.0f;
 
+// How many times the display's white a light is from which it is averaged as the light it is, not as shown.
+const float kGlareBrightness = 1000.0f;
+
 // The motion to a pixel from where last, in clip space, was on the unjittered screen (MotionOf).
 vec4 MotionTo(vec4 last, vec2 pixel, vec2 viewport, float depthRatio, float frames)
 {
@@ -138,10 +141,21 @@ vec3 Compressed(vec3 colour, float exposure)
 	return colour * (exposure / (1.0f + brightest));
 }
 
+// What is left under 1 is no less than the largest colour's a history holds, or a sun would come back dimmer.
 vec3 Expanded(vec3 colour, float exposure)
 {
 	float brightest = max(max(colour.x, colour.y), colour.z);
-	return colour * (1.0f / (exposure * max(1.0f - brightest, 1e-4f)));
+	float least = 1.0f / (1.0f + kMostRadiance * exposure);
+	return colour * (1.0f / (exposure * max(1.0f - brightest, least)));
+}
+
+// The exposure to compress a neighbourhood's colours by, by its brightest channel: the display's for what the
+// display shows, and for what is far past its white next to none, so a light's edge keeps the energy its glare
+// is made of. Compressed as the rest is, a tenth of darkness takes nine tenths of a sun.
+float CompressionExposure(float brightest, float exposure)
+{
+	float shown = brightest * exposure;
+	return exposure / (1.0f + shown * min(shown / kGlareBrightness, 1.0f));
 }
 
 // Luma, orange and green: the axes most of a small neighbourhood's colours lie along, in which a box

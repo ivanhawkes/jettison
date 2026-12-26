@@ -66,6 +66,30 @@ glm::vec4 Motion(
 	    ReversedInfinitePerspective(last.verticalFov, aspect, last.nearPlane) * RenderViewMatrix(last),
 	    kWholeHistory);
 }
+
+
+// The movement the motion debug view shows at a pixel, in pixels, by its scale: a half is still, and an
+// eighth is a pixel; the screenshot is encoded sRGB.
+glm::dvec2 MotionShown(const TextureData &frame, std::uint32_t x, std::uint32_t y)
+{
+	const auto pixels = [&](std::size_t channel)
+	{
+		const float encoded = static_cast<float>(Channel(frame, x, y, channel)) / 255.0f;
+		return (glm::convertSRGBToLinear(glm::vec3{encoded}).x - 0.5) * 8.0;
+	};
+	return {pixels(0), pixels(1)};
+}
+
+
+// How many pixels are at least that bright.
+int CountBright(const TextureData &frame, int least)
+{
+	int count = 0;
+	for (std::uint32_t y = 0; y < frame.height; ++y)
+		for (std::uint32_t x = 0; x < frame.width; ++x)
+			count += Channel(frame, x, y, 0) >= least ? 1 : 0;
+	return count;
+}
 } // namespace
 
 
@@ -255,6 +279,27 @@ TEST_CASE("Temporal: a history's age and hold come back from a half float, and i
 	const glm::vec3 colour{12.0f, 0.3f, 2.0f};
 	const glm::vec3 back = Glsl::FromLumaChroma(Glsl::LumaChroma(Glsl::Compressed(colour, 0.8f)));
 	CHECK(glm::length(Glsl::Expanded(back, 0.8f) - colour) < 0.01f);
+	for (const float exposure : {0.1f, 1.0f, 8.0f})
+	{
+		const glm::vec3 sun{Glsl::kMostRadiance};
+		CHECK(
+		    Glsl::Expanded(Glsl::Compressed(sun, exposure), exposure).x ==
+		    doctest::Approx(sun.x).epsilon(0.02));
+	}
+}
+
+
+TEST_CASE(
+    "Temporal: what is brighter than the display shows is averaged as light, and the rest as shown")
+{
+	const auto averaged = [](float bright, float share)
+	{
+		const float exposure = Glsl::CompressionExposure(bright, 1.0f);
+		return Glsl::Expanded(Glsl::Compressed(glm::vec3{bright}, exposure) * share, exposure).x;
+	};
+	CHECK(averaged(30000.0f, 0.9f) > 0.75f * 30000.0f);
+	CHECK(averaged(10.0f, 0.5f) < 1.0f);
+	CHECK(Glsl::CompressionExposure(1.0f, 0.5f) == doctest::Approx(0.5f).epsilon(0.001));
 }
 
 
@@ -284,21 +329,51 @@ TEST_CASE(
 		return;
 	stage.pRenderer->SetDebugView(DebugView::Motion);
 
-	// The debug view's scale: a half is still, and an eighth is a pixel; the screenshot is encoded
-	// sRGB.
-	const auto pixels = [](int value)
-	{ return (glm::convertSRGBToLinear(glm::vec3{static_cast<float>(value) / 255.0f}).x - 0.5) * 8.0; };
 	const double across = 0.04;
 	auto &transform = stage.scene.Registry().get<Scene::WorldTransformComponent>(stage.box);
 	transform.matrix = glm::translate(glm::dmat4{1.0}, {across, across / 2.0, 0.0});
 	const TextureData frame = stage.Shot();
 	const double pixelsPerMetre = frame.height * 0.5 / Stage::kFaceDistance;
-	const std::uint32_t x = frame.width / 2;
-	const std::uint32_t y = frame.height / 2;
-	CHECK(std::abs(pixels(Channel(frame, x, y, 0)) - across * pixelsPerMetre) < 0.05);
-	CHECK(std::abs(pixels(Channel(frame, x, y, 1)) + across / 2.0 * pixelsPerMetre) < 0.05);
-	CHECK(std::abs(pixels(Channel(frame, 2, 2, 0))) < 0.05);
-	CHECK(std::abs(pixels(Channel(frame, 2, 2, 1))) < 0.05);
+	const glm::dvec2 shown = MotionShown(frame, frame.width / 2, frame.height / 2);
+	CHECK(std::abs(shown.x - across * pixelsPerMetre) < 0.05);
+	CHECK(std::abs(shown.y + across / 2.0 * pixelsPerMetre) < 0.05);
+	CHECK(glm::length(MotionShown(frame, 2, 2)) < 0.05);
+}
+
+
+TEST_CASE("Temporal: a light far brighter than white keeps all its light, up to its edge")
+{
+	Stage stage;
+	if (!stage.pRenderer)
+		return;
+
+	// As bright as the sun's disc, by an exposure that shows it as the plain material's is by another.
+	const float radiance = 20000.0f;
+	const float shown = 0.2f;
+	stage.Put(
+	    "base/materials/sun.material.yaml", "version: 1\nprogram: mesh\nparameters:\n"
+	                                        "  - {name: baseColor, value: [0, 0, 0, 1]}\n"
+	                                        "  - {name: emissive, value: [1, 1, 1, 20000]}\n");
+	entt::registry &registry = stage.scene.Registry();
+	registry.get<Scene::WorldTransformComponent>(stage.box).matrix =
+	    glm::rotate(glm::dmat4{1.0}, 0.2, {0.0, 0.0, 1.0});
+	const auto middle = [](const TextureData &frame)
+	{ return Channel(frame, frame.width / 2, frame.height / 2, 0); };
+	stage.pRenderer->SetExposure(shown);
+	const int whole = middle(stage.Shot());
+	stage.pRenderer->SetExposure(shown / 2.0f);
+	const int half = middle(stage.Shot());
+
+	registry.get<Scene::MeshComponent>(stage.box).material = "materials/sun.material.yaml";
+	stage.pRenderer->SetExposure(1.0f);
+	stage.Frames(Stage::kSettled);
+	stage.pRenderer->SetExposure(shown / radiance);
+	const TextureData frame = stage.Shot();
+	CHECK(std::abs(middle(frame) - whole) <= 1);
+
+	// Its edge is where it is half covered, so what is at least half as bright is as large as the box.
+	const double side = 2.0 * frame.height * 0.5 / Stage::kFaceDistance;
+	CHECK(CountBright(frame, half) == doctest::Approx(side * side).epsilon(0.01));
 }
 
 
