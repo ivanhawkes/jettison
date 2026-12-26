@@ -4,7 +4,7 @@ description: 'A lamp with a size, its shadow with an edge'
 date: '2026-12-25'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-26'
     due: null
     dependencies:
         - p6-ft-j49b-soft-sun-shadows-denoised
@@ -16,8 +16,6 @@ params:
 A lamp with a size, and its shadow with an edge as wide as that makes it.
 
 <!--more-->
-
-Built 2026-12-26; what remains is its cost, which the lead measures ([below](#what-it-costs)).
 
 ## What was built
 
@@ -47,24 +45,25 @@ programs are shared, three of them built again with `LAMP`, the first of which s
 - **Still in a still scene, and trails nothing**: tested, as the sun's are; a caster's shadow is gone by the ninth frame.
 - **No size, no change**: 23 named views, those with lamps among them, and four lamp scenes with the setting on, are the same
   to the byte as before it.
-- **The cost on both cards**: to be measured.
+- **The cost on both cards**: [measured](#what-it-costs).
 
 ## What it costs
 
-**The lead's, to fill in.** With the other lanes stopped, `build/j132-timings.sh` in the lane that built it (`warm` first, then `time`)
-prints this table: J59c's two scenes, offscreen at 1920 x 1080, everyday hair, the lamp 0.2 m across. The whole frame in
-GPU milliseconds, and in brackets the opaque pass and the lamp's five.
+J59c's two scenes, offscreen at 1920 x 1080, Release, effects by rays, everyday hair, the lamp 0.2 m across, the lanes' work stopped
+(2026-12-26). The whole frame in GPU milliseconds, the mean of 300, and in brackets the opaque pass and the lamp's five.
 
 | Scene | 5060 Ti, hard | Soft | 5070 Ti, hard | Soft |
 | --- | --- | --- | --- | --- |
-| The portrait by a lamp | | | | |
-| Her hair close, by a lamp | | | | |
+| The portrait by a lamp | 4.99 (3.04; 0) | 5.96 (2.84; 1.12) | 2.74 (1.66; 0) | 3.25 (1.53; 0.62) |
+| Her hair close, by a lamp | 13.24 (10.21; 0) | 15.68 (10.01; 2.50) | 7.07 (5.45; 0) | 8.30 (5.35; 1.28) |
+
+So it adds about a fifth to a frame by a lamp: 0.97 and 2.44 ms on the 5060 Ti, 0.51 and 1.23 on the 5070 Ti.
 
 ## What is left
 
-- **The cost above**; then this card is done.
-- Hair is traced from in the lamp's pass though it takes nothing from it (`shortcut:` in `shadow_rays.frag`): the first thing to look
-  at if the second scene is dear.
+- Hair is traced from in the lamp's pass though it takes nothing from it (`shortcut:` in `shadow_rays.frag`): the first thing to
+  save, since her hair close is where it costs most.
+- The setting's images for a lamp, some 74 MiB at 1440p (reckoned), are there in a scene with no sized lamp too.
 - A lamp's highlight is still a point's, whatever its size.
 - No test holds that one lamp's history is not read for another: where the choice changes the shadow is all but hard, so it would
   not be seen.
