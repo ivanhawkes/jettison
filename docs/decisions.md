@@ -1106,8 +1106,18 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   history to a deviation or so about the mean of nine pixels square; and it looks for the history where the image in a flat, still
   mirror was, not a round or a moving one. Reckoned, not measured: that these would show in our scenes, as it was neither compiled nor
   run. [Glossy reflections](rendering.md#glossy-reflections)
-- **They reach twice the roughness one sharp ray does** (2026-12-26, J49c; a best guess): 0.6 where a material says nothing. By there a lobe is
-  as wide as a room, and the cube, or what is dark indoors, is all that is lost. [Glossy reflections](rendering.md#glossy-reflections)
+- **Glossy reflections have two levels beside off, `on` for most cards and `high` for good ones** (2026-12-26, J49c; the three values
+  are the user's wish, the numbers a best guess). They are the same passes with other numbers, not two effects to keep alike. `on` is to cost at
+  most 2 ms more at 1440p on the 5060 Ti in the worst scene, and `high` what it does. A ray for each four pixels, with the history kept at the
+  rays' size too, looked better than the same rays into a history of every pixel, and cost less: a texel has a ray in each frame. A
+  ray for each two pixels cost 2.9 ms. What others spend, as published: Unreal's Lumen traces under a roughness of 0.4, a ray for one, two or
+  four pixels, and says of full lighting at each hit that it is expensive for games (its guide); Battlefield V took 6.29 ms, 1.98 of it
+  tracing and 2.69 filtering (DICE, GTC 2019); Far Cry 6 traced at half size, its hits lit with no lamps (Ubisoft and AMD,
+  GDC 2022); NVIDIA's NRD filters diffuse and specular in 2.55 ms at 1440p on an RTX 4080. No engine's source was read.
+  [Glossy reflections](rendering.md#glossy-reflections)
+- **They reach twice the roughness one sharp ray does, at either level** (2026-12-26, J49c; a best guess): 0.6 where a material says nothing. A
+  lower reach costs a screen full of rough walls nothing less until they are past it, and the station's own are at 0.45: at one and a half times
+  they show nothing of the room and at 1.3 they cost nothing. The target was met without. [Glossy reflections](rendering.md#glossy-reflections)
 - **Mega Geometry is checked on Lythir, not by the gate** (2026-11-25, the user's). Lavapipe lacks
   the extension, so `scripts/mega-geometry-check.sh` compares the frames with and without it on the
   RTX 5060 Ti before a push that touches it. [Dense geometry and ray tracing](dense-geometry-and-ray-tracing.md)

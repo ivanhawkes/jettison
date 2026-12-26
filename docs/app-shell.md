@@ -239,7 +239,7 @@ and ends the program with failure.
 | `--ray-occlusion`, `--no-ray-occlusion` | [Ambient occlusion by rays](rendering-effects.md#ambient-occlusion-by-rays) or by the screen's depth, where it is on, over the setting `render.rayOcclusion` and the renderer's choice for the device |
 | `--antialiasing <word>` | Retired with MSAA: ignored, with a warning in the log |
 | `--ray-reflections`, `--no-ray-reflections` | [Reflections by rays](rendering.md#reflections-by-rays) or of the environment alone, over the setting `render.rayReflections` and the renderer's choice for the device |
-| `--glossy-reflections <high \| off>` | [Glossy reflections](rendering.md#glossy-reflections), or rough surfaces that mirror the environment alone, over the setting `render.glossyReflections` |
+| `--glossy-reflections <off \| on \| high>` | [Glossy reflections](rendering.md#glossy-reflections), or rough surfaces that mirror the environment alone, over the setting `render.glossyReflections` |
 | `--cinematic-hair`, `--no-cinematic-hair` | [Hair at its best](rendering.md#two-qualities-of-hair) or everyday, over the setting `render.cinematicHair` |
 | `--ui-stencil <s8 \| d24 \| d32>` | Forces the UI stencil's format (`S8_UINT`, `D24_UNORM_S8_UINT`, `D32_SFLOAT_S8_UINT`), so a run draws a fallback the device would not choose; fails if the device lacks it |
 | `--meshlet-pool <slots>` | The meshlet page pool's slots, in place of its share of the geometry budget ([the page pool](rendering.md#the-meshlet-page-pool)): a small pool shows the streaming give way |
@@ -346,7 +346,7 @@ choices, why this run cannot have one, and whether a change takes a restart, and
 | `render.frameLimit` | 30 to 1000 frames a second, 0 for none | 0 | At once |
 | `render.rayTracing`, `render.rayShadows`, `render.rayOcclusion`, `render.rayReflections` | `true`, `false` | The renderer's choice for the device | At once for a path the run started with; from the next start for one it did not |
 | `render.softShadows` | `true`, `false` ([soft shadows](rendering.md#soft-shadows)), with ray-traced shadows | `false` | At once where the run started with it; from the next start where not |
-| `render.glossyReflections` | `off`, `high` ([glossy reflections](rendering.md#glossy-reflections)), with ray-traced reflections | `off` | At once where the run started with it; from the next start where not |
+| `render.glossyReflections` | `off`, `on`, `high` ([glossy reflections](rendering.md#glossy-reflections)), with ray-traced reflections | `off` | At once where the run started with it; from the next start where not |
 | `render.cinematicHair` | `true`, `false` ([two qualities of hair](rendering.md#two-qualities-of-hair)) | `false` | At once |
 | `render.meshlets` | `true`, `false` | `true` where the device can | From the next start |
 | `render.geometryBudget` | MiB, 64 to the device's memory | 1024 | From the next start |

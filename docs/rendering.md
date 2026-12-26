@@ -545,7 +545,7 @@ floor and a mirror ball, and `interior-polished-ball-rays` the ball close by.
 #### Glossy reflections
 
 A rough surface mirrors what is about it blurred, and the less the nearer it is. Where the player asks for it
-(`render.glossyReflections`, `--glossy-reflections`; off by default) the opaque surfaces between the roughness one
+(`render.glossyReflections`, `--glossy-reflections`; `on` or `high`, off by default) the opaque surfaces between the roughness one
 sharp ray is right for and the cube mirror the scene so (J49c), on [the path above](#reflections-by-rays), by the motion and
 jitter of [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing). Its arithmetic is `glossy.glsl`, which the
 tests compile as C++.
@@ -560,24 +560,33 @@ next so that a roughness map crosses them with no line:
 | To three quarters of the reach (`kGlossyWhole`) | 0.45 | Rays over the whole lobe |
 | To the reach | 0.6 | Those, giving way to the cube |
 
+**The two levels** are one set of programs and passes with other numbers (`GlossyQuality`), so what either shows is of the same shape
+and brightness; switching between them starts the history afresh:
+
+| Level | Rays in a frame | The history and its first blur | The blur's taps, either side |
+| --- | --- | --- | --- |
+| `on` | One for each two by two pixels, another of them each frame | A texel for each ray | 3 |
+| `high` | One a pixel | A texel a pixel | 6 |
+
 The opaque pass draws what leaves a glossy reflection first, by a third build of its program (`_glossy`,
 `kGlossyVariantSuffix`), which traces nothing for it: it leaves out the reflection and writes, in two images of the pass's
 own, the shaded normal, the roughness, how far off the surface a ray starts, and the weight the reflection has
 there, its reflectance and occlusion. Five passes follow, before anything reads the frame or is drawn over it:
 
-1. **`glossy-rays`**: one ray a pixel along the lobe's visible normals (`LobeNormal`), to a place in it that is another each
+1. **`glossy-rays`**: the level's rays, each along the lobe's visible normals (`LobeNormal`), to a place in it that is another each
    frame and another in each pixel, by [the soft shadows'](#soft-shadows) sequence. What it meets is lit as [any reflection's
    hit](#reflections-by-rays) is. It keeps the light without the weight, so that no texture is blurred, and how far off
    the thing met is seen to be.
 2. **`glossy-change`**: for each tile of 8 by 8 pixels, whether its rays are further from the history than chance has them, by how
    much they have differed over the last few frames.
-3. **`glossy-history`**: each pixel's mean, its neighbours' rays among its own where the lobe is wider than a pixel; over up
+3. **`glossy-history`**: each texel's mean, its neighbours' rays among its own where the lobe is wider than a pixel; over up
    to 32 frames where it is still and 16 where it moves, less where its tile has changed. The last frame's is read from where the
    reflection was, by how far behind the surface it stands, giving way to where the surface was as the roughness grows
    (`FollowedShare`); and never for a surface of another depth, normal or roughness.
 4. **`glossy-blur-across`**, **`glossy-blur`**: no wider than half the lobe is on the screen, by the roughness and how far off
-   what is mirrored is, and narrower as the noise goes; never over an edge in the depth, the normal or the roughness. The
-   second lays the reflection over the frame by its weight, and leaves in the frame's alpha [how far behind the
+   what is mirrored is, and narrower as the noise goes; never over an edge in the depth, the normal or the roughness. Where a texel is for more than a
+   pixel its few taps are moved a little further on in each pixel and frame, or they would weave the noise into a cloth, and the
+   second (built again with `BETWEEN`) finds each pixel's light among the texels about it of its own surface. The second lays the reflection over the frame by its weight, and leaves in the frame's alpha [how far behind the
    surface it stands](rendering-effects.md#temporal-anti-aliasing).
 
 - **A bright small thing** would be sparks, so a ray counts for no more than sixteen times the display's white (`kMostGlossyLight`). What
@@ -588,14 +597,19 @@ there, its reflectance and occlusion. Five passes follow, before anything reads 
   first, one after a cut, and one with the clock held, or that shows a debug view of its own.
 - **What pays**: a material that is never rough enough, or always rougher than the reach (`Geometry::MayMirror`), is drawn as without the
   setting, and a frame that shows no other runs none of the passes and is the same to the byte.
-- **What moves** is gone from a rough mirror within eight frames. The nearest a thing stands to one, its reflection's edge
-  is a few pixels wide where it should be sharp.
-- **A faint grain** is left where a small lamp lights much of a rough wall and few of a pixel's rays meet it, of a step or so of the
-  display's.
+- **What moves** at once is all but gone from where it was within eight frames, to a thirtieth of its light. **What keeps moving
+  trails**: the change a tile sees from one frame to the next is within chance. Behind a white plate that slides past a mirror of
+  roughness 0.45 at a tenth of a metre a frame up to 0.25 of the display's white is left at `on` and 0.14 at `high`, where 0.65 is
+  the plate ([J49c](kanban/02-in-progress/geometry-and-ray-tracing/p6-ft-j49c-glossy-reflections-denoised.md)).
+- **What is left of the noise**: a lamp's highlight in something polished, seen in something rough, is met by few rays and shows as faint
+  blotches that come and go, up to ten of the display's 255 steps, as at the foot of the bench's wall; and a dark wall lit by a
+  small lamp has streaks of about one. Both are fainter at `high`. Small faces are a little uneven at `on`.
+- **The nearest a thing stands** to a rough mirror, its reflection's edge is a few pixels wide where it should be sharp.
+- **The sky's stars** are squares in a smooth wall with the setting or without: each is a texel of [the environment's](#the-environment) cube.
 
 `FrameStats::glossyReflections`, the Renderer panel and the benchmark's report say when it is on. At 1440p its images take
-some 156 MiB, made only where the path is on. [What it costs](dense-geometry-and-ray-tracing.md#performance-budgets). The
-`reflections-high` reference view is the reflections' bench by it.
+some 156 MiB at either level, made only where the path is on. [What it costs](dense-geometry-and-ray-tracing.md#performance-budgets). The
+`reflections-glossy` and `reflections-high` reference views are the reflections' bench by each.
 
 ### The environment
 
