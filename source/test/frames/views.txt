@@ -345,6 +345,10 @@ interior-polished-ball-rays --scene $CONTENT/scene/interior-polished.yaml --run 
 ground-steps --ground --run sequence|steps --after-frames 100
 ground-ramp --ground --run sequence|steps --after-frames 235
 
+# The sun's shadows as wide as its disc makes them, on the same history (J49b): sharp where they start, soft where
+# their casters are far, and none of the rays' noise.
+soft-shadows --scene $CONTENT/scene/soft-shadows.yaml --ray-shadows --soft-shadows --antialiasing temporal --after-frames 48
+
 # Temporal anti-aliasing (docs/rendering-effects.md, "Temporal anti-aliasing"), its history whole: the
 # station kit, whose struts are thinner than a pixel; the screens' bench, its small text; and the post
 # bench, its outlines smoothed with the frame.
