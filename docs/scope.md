@@ -16,8 +16,10 @@ The aim is a fully fledged, highly capable and performant engine, for more games
 ([game integration](game-integration.md)), so a capability no game needs yet is built later, not ruled
 out.
 
-The engine provides capabilities and no more (the user's, 2026-12-27). A game decides which to use and pay for, so one it leaves
-off costs it next to nothing, and it adds what tools its own players and artists need to edit with ease.
+The engine builds what makes things happen, and no more (the user's, 2026-12-27). A game decides which capabilities to
+use and pay for, so one it leaves off costs it next to nothing. How people make levels, sound events and the like is
+for the game or its editor, and much of it may be better done by an AI agent that knows the engine. So what the
+engine reads is text, plainly described and strictly checked, and code that need not be written is not.
 
 The rows below that are Out only because no game needed them are being judged again
 ([J141](kanban/01-to-do/process/p3-dl-j141-what-scope-leaves-out-revisited.md)).
@@ -59,6 +61,7 @@ How: [scenes](scene.md).
 | Item | Verdict | Why |
 | --- | --- | --- |
 | Scene management | In | One scene loaded at a time, replaced by the game; the simulation persists across scenes |
+| Groups placed as one | Open | A thing of several entities, authored once and placed many times ([J144](kanban/01-to-do/content-and-mods/p2-ft-j144-groups-placed-as-one.md)) |
 | Scene layers | In | Environment, traffic and effects layers, shown and hidden as a whole |
 | Proxies of simulation entities | In | A scene shows the simulation's entities through [proxies](glossary.md#proxy) the game makes |
 | Spatial queries | In | An octree per [frame](glossary.md#frame-coordinates) for in-range and in-volume queries, apart from Jolt's broadphase |
@@ -92,6 +95,8 @@ How: [physics](physics.md).
 | --- | --- | --- |
 | Rigid and static bodies | In | Jolt, in double precision and deterministic across builds |
 | Box, sphere, capsule, cylinder, convex hull, mesh | In | Shapes are definitions that bodies name, so a save holds no geometry; a compound places several, each by an offset and a turn |
+| Joints between bodies | Open | Hinges, sliders, springs and motors ([J143](kanban/01-to-do/simulation/p2-ft-j143-joints-between-bodies.md)) |
+| Wheeled vehicles | Open | The ground sample has its own; one any game may use is [J152](kanban/01-to-do/simulation/p3-ft-j152-wheeled-vehicles.md) |
 | Contacts | In | Began and ended events, in entity order, for the simulation to read |
 | Sensors | In | Bodies that report overlaps and push nothing: zones, doors, gates |
 | Flight model | In | Thrust as accelerations, with an assist that holds a demanded velocity |
@@ -137,7 +142,7 @@ How: [AI](ai.md).
 | Pathfinding | Reframed | A* over graphs, and courses round spheres; not over navigation meshes or grids |
 | Steering | In | Seek, arrive, avoidance and separation, so automated vehicles keep clear; courses round spheres and among a structure's boxes |
 | [Helm](glossary.md#helm) | In | A player takes an entity's controls and its behaviour stands down |
-| Navigation meshes | Out | No consumer walks on meshes |
+| Navigation meshes | Open | For whoever goes on foot ([J156](kanban/01-to-do/simulation/p3-ft-j156-navigation-meshes.md)) |
 | Trader policies, faction strategy | Manifest | A game's rules |
 
 ## Persistence
@@ -162,7 +167,7 @@ How: [files, packs and mods](files-and-mods.md).
 | [Packs](glossary.md#pack) | In | One file per package for shipping, each file its own zstd frame, so one is read alone |
 | [Mods](glossary.md#mod) | In | Mounts over the base that replace files by path and [patch](glossary.md#patch) definitions, scenes and stylesheets; a pack is hot-reloaded in development |
 | Resource manager | In | Typed handles, loads on the I/O worker, reference counts, hot reload in development builds |
-| Streaming | Reframed | Assets load when a scene is entered, behind a transition; not open-world streaming ([J13](kanban/03-done/rendering/p2-ft-j13-a-scenes-models-asked-for-as-it-loads.md)) |
+| Streaming | Reframed | Assets load when a scene is entered, behind a transition; an open world's streaming is being designed ([J154](kanban/01-to-do/process/p2-dl-j154-streaming-a-world-designed.md)) ([J13](kanban/03-done/rendering/p2-ft-j13-a-scenes-models-asked-for-as-it-loads.md)) |
 | Geometry streaming | In | A model's meshlet pages read as the view needs them, within a scene, under one geometry budget ([J43](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j43-geometry-streaming.md)) |
 | Zip archives | Reframed | Packs instead: a mod is a directory or a pack |
 | Signed packs | In | A pack signed as a whole and checked as it mounts, a mod's key pinned in the player's list ([signed packs](files-and-mods.md#signed-packs)) |
@@ -175,6 +180,7 @@ How: [scripts](scripts.md).
 | Item | Verdict | Why |
 | --- | --- | --- |
 | Wasm scripts | In | Sandboxed mod behaviour on WAMR's interpreter, in C or Rust, against bindings generated from reflection: handlers that read the snapshot, and inputs; reloaded as they change. Tree tasks a script answered were removed, unused, on 2026-12-10 |
+| Visual scripting | Out | Whoever extends a game writes Rust or C (the user's, 2026-12-27) |
 | Native C++ plugins | Reframed | Game logic is native C++ in the game's repository; mods get none, being unsandboxed and ABI-fragile |
 | What a script may do | Manifest | The game grants each script its commands and events |
 
@@ -232,6 +238,7 @@ How: [rendering](rendering.md), and
 | Cloth | Out | No consumer asks for it |
 | Bounced light | Open | Probes in rooms, then kept up by rays ([J135](kanban/00-epics/rendering/p4-ep-j135-bounced-light.md)); global illumination for any scene at any scale is out |
 | Ray tracing | Open | Ray queries on plain KHR acceleration structures, which every vendor and lavapipe run: [the structures](rendering.md#ray-tracing) are built, and the sun's shadows trace them; RTX Mega Geometry on NVIDIA where present ([J42](kanban/03-done/geometry-and-ray-tracing/p6-ft-j42-ray-tracing-foundation.md), [J48](kanban/01-to-do/geometry-and-ray-tracing/p6-ft-j48-mega-geometry.md), [the plan](dense-geometry-and-ray-tracing.md)) |
+| More than one view | Open | Security screens, previews and split screen ([J146](kanban/01-to-do/rendering/p4-ft-j146-more-than-one-view.md)) |
 | A screen in the world | In | A UI document drawn on a model's surface, for a cabin's instruments and a station's boards ([rendering](rendering.md#a-screen-in-the-world)) |
 | Video playback | In | AV1 and Opus from WebM on a screen in the world, decoded on the CPU ([video](video.md)); on the GPU is open ([J124](kanban/01-to-do/rendering/p5-ft-j124-video-decoded-on-the-gpu.md)) |
 | VR | Out | No consumer asks for it |
@@ -241,7 +248,7 @@ How: [rendering](rendering.md), and
 | Item | Verdict | Why |
 | --- | --- | --- |
 | Transparency | In | Glass as thin tinted panes and refracting surfaces, sorted back to front; a tinted shadow waits ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)) |
-| Particles | In | Simulated and drawn on the GPU among the transparent draws, a smoky emitter sorted within itself and a soft one faded at the surfaces it meets |
+| Particles | In | Simulated and drawn on the GPU among the transparent draws, a smoky emitter sorted within itself and a soft one faded at the surfaces it meets; pictures, ribbons, debris and wind are open ([J145](kanban/00-epics/rendering/p4-ep-j145-richer-particles.md)) |
 | Fog and light shafts | Open | Haze over everything, then fog the lights shine through ([J134](kanban/00-epics/rendering/p4-ep-j134-fog-and-light-shafts.md)) |
 | Post-processing | In | HDR, tonemapping and a chain of passes, bloom first; more is [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md) |
 | Ambient occlusion | In | From the depth prepass, darkening the image-based light only |
@@ -258,6 +265,7 @@ How: [UI, input and localisation](ui.md).
 | Dev tools and console | In | ImGui, with commands and console variables bound through reflection |
 | Input | In | Actions, stacked contexts, rebinding saved in settings, gamepads and joysticks named by device |
 | Localisation | In | String tables per language through the VFS, with formatting and plurals; more is [J15](kanban/01-to-do/ui-and-localisation/p3-ft-j15-right-to-left-scripts-steams-language.md) |
+| Rumble, subtitles, input methods | Open | [J149](kanban/01-to-do/ui-and-localisation/p3-ft-j149-rumble.md), [J150](kanban/01-to-do/ui-and-localisation/p3-ft-j150-subtitles.md), [J151](kanban/01-to-do/ui-and-localisation/p3-ft-j151-typing-in-japanese-and-chinese.md) |
 | Right-to-left and shaped scripts | Open | With the rest of localisation's open work ([J15](kanban/01-to-do/ui-and-localisation/p3-ft-j15-right-to-left-scripts-steams-language.md)) |
 | Screens, flows, the mod menu | Manifest | A game's |
 
@@ -269,6 +277,8 @@ How: [audio](audio.md).
 | --- | --- | --- |
 | Positional sound, buses, music decoded as it plays | In | miniaudio behind an engine interface, listener-relative in double precision |
 | Doppler, sounds that follow a drive, and occlusion | In | [J21](kanban/03-done/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md): an engine's, a thruster's or a door motor's loop as data; how far sound carries, a vacuum's silence included, is the game's |
+| Ducking | Open | Music gives way to speech ([J147](kanban/01-to-do/audio-and-animation/p3-ft-j147-music-lowered-under-speech.md)) |
+| Reverb | Open | By the room the listener is in ([J148](kanban/01-to-do/audio-and-animation/p4-ft-j148-the-sound-of-a-room.md)) |
 | Sounds for simulation events | In | A game maps events to sounds as data |
 
 ## Animation and cinematics
@@ -290,7 +300,7 @@ How: [animation and cinematics](animation.md).
 | Cross-fades, layers | In | Local poses blended, a changed clip faded from the current pose, and layers by joint mask ([J53](kanban/03-done/characters/p2-ft-j53-poses-cross-fades-and-layers.md)) |
 | Blend spaces | In | 1D and 2D blend spaces of the locomotion velocity, kept in step on sync markers at a rate matched to speed ([J54](kanban/03-done/characters/p2-ft-j54-clip-events-sync-markers-and-speed.md), [J55](kanban/03-done/characters/p2-ft-j55-blend-spaces.md)) |
 | Root motion | Out | Animation never moves the simulation; locomotion plays in place, its rate matched to the controller's speed |
-| Animation state machines and graphs | Out | The game's code chooses what each layer plays |
+| Animation state machines | Open | Beside the rules by tag, in the same file ([J155](kanban/01-to-do/audio-and-animation/p3-ft-j155-animation-state-machines.md)) |
 | Lip sync | In | Made in Unreal first and Blender second, as a clip, replayed in step with the voice ([J52c](kanban/03-done/characters/p0-ft-j52c-lip-sync-replayed-with-the-voice.md)); the export not yet tried on a real line ([J125](kanban/01-to-do/characters/p4-ft-j125-lip-sync-checked-on-a-line-from-unreal.md)) |
 | Correctives driven by the pose | In | A mesh's shapes weighed by a joint's rotation, from poses authored in Blender, so blends and IK keep them ([J78](kanban/03-done/characters/p6-ft-j78-correctives-driven-by-the-pose.md)); a MetaHuman's are its DNA's |
 | Two-bone IK, look-at | In | Feet on the ground physics finds, hands on targets, and a neck, head and eyes that follow, as presentation ([J60](kanban/03-done/characters/p6-ft-j60-two-bone-ik-and-look-at.md)) |
@@ -326,11 +336,11 @@ How: [the app shell and tools](app-shell.md).
 
 | Item | Verdict | Why |
 | --- | --- | --- |
-| The [shell](glossary.md#shell) | In | The `app` library, which the ground sample, the editor and the render test link: a game's hooks composed over the engine, with console commands and arguments |
+| The [shell](glossary.md#shell) | In | The `app` library, which the ground sample and the render test link: a game's hooks composed over the engine, with console commands and arguments |
 | The packer | In | `jettison_pack` writes a directory as a pack |
 | The collision baker | In | The cook bakes a collision file for every model it cooks, through the collision library; the baker's own tool, unused, was removed on 2026-12-10 ([physics](physics.md#a-models-collision-shape)) |
 | The asset cook | In | `jettison_cook` cooks models and textures from a source tree into a game's asset folder, once or watching the tree as the artists' daemon ([the cook](dense-geometry-and-ray-tracing.md#the-cook)) |
-| Editor (Flotsam) | In, minimal | The shell with no game composed; an inspector and scene editing are not built. How much a game needs Flotsam is to be looked at later (the user, 2026-11-25); until then an editor is assumed needed, though each game may better ship its own over common functionality the engine provides |
+| An editor | Reframed | Each game makes its own, or has an agent do the work; the engine gives a description of what may be written, a check, and a way in to a running game ([J153](kanban/01-to-do/runtime-and-platform/p3-ft-j153-what-agents-and-editors-work-through.md)). Flotsam, an empty entry point kept for one, went on 2026-12-27 |
 | Logging in the shell | In | The run's log in the state directory ([runtime](runtime.md#logging)) |
 
 ## Testing and packaging

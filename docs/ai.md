@@ -570,7 +570,7 @@ trees.world.Commands().Push(Ai::LeaveHelm{one, second});
   berth, which only the shape sweep stops it short of ([docks](docks.md#a-covered-berth)).
 - An obstacle is a sphere, found through the spatial index; physics' overlap queries and all-hit
   casts ([physics](physics.md#casts-and-picking)) are there for a game that wants them.
-- Pathfinding is over graphs only, not meshes or grids ([scope](scope.md)).
+- Pathfinding is over graphs only, not meshes or grids; meshes are [J156](kanban/01-to-do/simulation/p3-ft-j156-navigation-meshes.md).
 
 ## Decisions
 
