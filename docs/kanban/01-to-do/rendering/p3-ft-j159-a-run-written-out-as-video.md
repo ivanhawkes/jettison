@@ -32,11 +32,20 @@ screenshot a run or a console line.
   as with films.
 - **It may be slow, never wrong.** The run waits for the encoder; no frame is dropped or written twice, and memory
   does not grow with the length.
+- **Better than real time can be** (the user's, 2026-12-27: nothing here need be real time). One switch turns every
+  costly setting to its best. Then each frame written may be the mean of many drawn, 16 say, at times spread over the
+  part of the frame a camera's shutter is open. That gives true motion blur and smooth edges, and takes the noise out
+  of soft shadows and reflections, by the renderer there is. What works by the frames before, as temporal
+  anti-aliasing and the reflections' clean-up do, is checked for a softness that the mean makes needless, and is
+  turned off where it shows. The levels of detail go to their finest.
+- **The cost is said first**: ten minutes at 60 a second is 36,000 frames, or 576,000 drawn at 16 each, near five
+  hours if each takes 30 ms. So a preview is one drawn for each written, and a run can go on from where it stopped.
 - **4K, checked**: that 3840 x 2160 draws with every costly setting on the 16 GB cards, whatever the monitor.
 - **A larger screen in the world.** [A screen](../../../rendering.md#a-screen-in-the-world) and the film on it are
   2048 pixels wide at most, too soft where one fills a 4K frame. 3840 is wanted: some 44 MB with its levels, so it is
   asked for and never the default.
 
-**Done when** ten minutes at 3840 x 2160 and 60 frames a second comes out with every frame there and its sound within
-a frame of the picture at the end; the same run twice gives the same frames to the byte; and a film of 3840 x 2160
-plays on a screen in it.
+**Done when** a spinning truss written at 16 a frame has an even blur and a soft shadow with no grain in it; ten
+minutes at 3840 x 2160 and 60 frames a second comes out with every frame there and its sound within a frame of the
+picture at the end; the same run twice gives the same frames to the byte; and a film of 3840 x 2160 plays on a screen
+in it.
