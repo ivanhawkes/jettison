@@ -44,10 +44,15 @@ struct GpuOutline
 	// rgb: linear colour, a: intensity.
 	glm::vec4 color{0.0f};
 
-	// x: 0 for the selected's line, 1 for the targeted's glow; y: the glow's width in pixels.
+	// x: 0 for the selected's line, 1 for the targeted's glow; y: the glow's width in pixels; z: how
+	// far before the camera the shape is, in metres; w: how many frames of history it may keep.
 	glm::vec4 style{0.0f};
+
+	// From where the shape is now, in render space, to where it was last frame, in the last frame's.
+	glm::mat4 lastFromNow{1.0f};
 };
-static_assert(sizeof(GpuOutline) == 32);
+static_assert(sizeof(GpuOutline) == 96);
+static_assert(offsetof(GpuOutline, lastFromNow) == 32);
 
 // The bloom chain's levels below the frame, and the jump flood's steps, as post.glsl has them.
 inline constexpr std::uint32_t kBloomLevels = 5;

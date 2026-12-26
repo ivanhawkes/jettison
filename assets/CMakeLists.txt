@@ -116,6 +116,8 @@ jettison_compile_shader_variant(jettison_assets
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/depth_prepass.frag OUTPUT shaders/overlaid_motion_masked.frag
 	DEFINES ALPHA_TEST MOTION OVERLAID)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/outlines.frag OUTPUT shaders/outlines_motion.frag DEFINES SINGLE_SAMPLE MOTION)
 foreach(program IN ITEMS ssao ssao_blur outline_seed outlines)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/${program}.frag OUTPUT shaders/${program}_single.frag DEFINES SINGLE_SAMPLE)
@@ -191,7 +193,7 @@ jettison_compile_shader_variant(jettison_assets
 foreach(program IN ITEMS output sky sky_capture atmosphere brdf_lut skin_lut prefilter_specular
 		prefilter_irradiance ssao ssao_rays ssao_blur bloom_down bloom_up outline_seed outline_flood outlines
 		depth_of_field overlay_filter rays_view screen_picture ssao_single ssao_rays_single
-		ssao_blur_single outline_seed_single outlines_single temporal shadow_rays shadow_change
+		ssao_blur_single outline_seed_single outlines_single outlines_motion temporal shadow_rays shadow_change
 		shadow_history shadow_blur)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/fullscreen.vert OUTPUT shaders/${program}.vert)

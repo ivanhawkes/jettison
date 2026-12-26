@@ -394,7 +394,7 @@ TEST_CASE(
 }
 
 
-TEST_CASE("Temporal: what is blended over a surface moves as itself, a fringe and a glass")
+TEST_CASE("Temporal: what is blended over a surface moves as itself, a fringe, a glass and an outline")
 {
 	Stage stage;
 	if (!stage.pRenderer)
@@ -436,6 +436,20 @@ TEST_CASE("Temporal: what is blended over a surface moves as itself, a fringe an
 	SUBCASE("a glass")
 	{
 		shownAs("  - {name: transmission, value: [1, 0, 0, 0]}\n");
+	}
+	SUBCASE("an outline")
+	{
+		registry.emplace<Scene::OutlineComponent>(
+		    stage.box, Scene::OutlineComponent{.style = Scene::OutlineStyle::Targeted});
+		const double distance = 40.0;
+		const double across = 0.15;
+		place(0.0, distance, 1.0);
+		stage.Frames(Stage::kSettled);
+		place(across, distance, 1.0);
+		const TextureData frame = stage.Shot();
+		const double pixelsPerMetre = frame.height * 0.5 / distance;
+		const auto beside = static_cast<std::uint32_t>(frame.width * 0.5 + 1.15 * pixelsPerMetre + 5.0);
+		CHECK(std::abs(MotionShown(frame, beside, frame.height / 2).x - across * pixelsPerMetre) < 0.1);
 	}
 }
 

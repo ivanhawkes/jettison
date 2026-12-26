@@ -938,7 +938,8 @@ class Renderer : private GradeTables
 
 	void RecordFlood(const FrameData &frame, VkCommandBuffer commandBuffer, std::uint32_t step) const;
 
-	void RecordOutlines(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+	// Over the frame; or, under temporal anti-aliasing, their shapes' movement over the motion.
+	void RecordOutlines(const FrameData &frame, VkCommandBuffer commandBuffer, bool motion) const;
 
 	void RecordDepthOfField(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
@@ -1107,6 +1108,7 @@ class Renderer : private GradeTables
 	PipelineRef m_outlineSeedPipeline;
 	PipelineRef m_outlineFloodPipeline;
 	PipelineRef m_outlinesPipeline;
+	PipelineRef m_outlineMotionPipeline;
 	PipelineRef m_temporalPipeline;
 	PipelineRef m_shadowRaysPipeline;
 	PipelineRef m_shadowChangePipeline;
@@ -1523,6 +1525,7 @@ class Renderer : private GradeTables
 	uint32_t m_temporalClearPass{kNoPass};
 	uint32_t m_temporalDepthsPass{kNoPass};
 	uint32_t m_overlaidMotionPass{kNoPass};
+	uint32_t m_outlineMotionPass{kNoPass};
 	uint32_t m_temporalPass{kNoPass};
 	uint32_t m_shadowRaysPass{kNoPass};
 	uint32_t m_shadowChangePass{kNoPass};

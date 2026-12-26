@@ -1025,6 +1025,12 @@ void Renderer::CreatePassList()
 		m_overlaidMotionPass = m_passes.AddPass(
 		    "overlaid-motion", PassKind::Graphics,
 		    {{m_depthResource, Usage::DepthAttachment}, {m_motionResource, Usage::ColorAttachment}});
+		m_outlineMotionPass = m_passes.AddPass(
+		    "outline-motion", PassKind::Graphics,
+		    {{m_floodResources[kFloodStepCount % 2], Usage::SampledFragment},
+		     {m_objectIdsResource, Usage::SampledFragment},
+		     {m_resolvedStencilResource, Usage::StencilRead},
+		     {m_motionResource, Usage::ColorAttachment}});
 		m_temporalPass = m_passes.AddPass(
 		    "temporal-resolve", PassKind::Graphics,
 		    {{m_sceneColourResource, Usage::SampledFragment},
@@ -1962,6 +1968,12 @@ void Renderer::CreatePipelines()
 	outlines.stencilCompareMask = kStencilEngineBits;
 	outlines.blend = BlendMode::Premultiplied;
 	m_outlinesPipeline = m_pPipelines->Get({reading("outlines"), outlines, m_postLayout});
+	if (m_temporal)
+	{
+		outlines.colorFormat = kMotionFormat;
+		outlines.blend = BlendMode::Opaque;
+		m_outlineMotionPipeline = m_pPipelines->Get({"outlines_motion", outlines, m_postLayout});
+	}
 	post.colorFormat = kHdrFormat;
 	m_depthOfFieldPipeline = m_pPipelines->Get({"depth_of_field", post, m_postLayout});
 
@@ -3138,11 +3150,18 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		m_drawOutlines[drawIndex] = static_cast<std::uint32_t>(m_outlineOwners.size());
 		m_outlineOwners.push_back(draw.outlineOwner);
 		const bool glow = draw.outline->style == Scene::OutlineStyle::Targeted;
+		const EntityLod &last = m_previousLods[drawIndex];
+		const bool followed = m_frameHistory && last.level != kNoLevel;
 		m_outlineScratch.push_back(
 		    {draw.outline->color,
 		     glm::vec4{
 		         glow ? 1.0f : 0.0f, std::clamp(draw.outline->width, 1.0f, Scene::kMaxOutlineWidth),
-		         0.0f, 0.0f}});
+		         std::max(
+		             static_cast<float>(glm::dot(viewForward, draw.bounds.centre)),
+		             m_frameClusterView.nearPlane),
+		         followed ? kWholeHistory : 0.0f},
+		     followed ? m_lastTransforms[last.place] * glm::inverse(draw.renderTransform)
+		              : glm::mat4{1.0f}});
 	};
 
 	// The view's list and each cascade's are made at once, on the workers, each into its own inputs
@@ -4438,6 +4457,8 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 			RecordSoftShadows(frame, commandBuffer, planned.pass);
 		else if (planned.pass == m_overlaidMotionPass)
 			RecordOverlaidMotion(frame, commandBuffer);
+		else if (planned.pass == m_outlineMotionPass)
+			RecordOutlines(frame, commandBuffer, true);
 		else if (planned.pass == m_temporalPass)
 			RecordTemporalResolve(frame, commandBuffer);
 		else if (planned.pass == m_opaqueCopyPass && m_frameRefraction)
@@ -4464,7 +4485,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 			    frame, commandBuffer,
 			    static_cast<std::uint32_t>(std::distance(m_floodPasses.begin(), flood)));
 		else if (planned.pass == m_outlinesPass)
-			RecordOutlines(frame, commandBuffer);
+			RecordOutlines(frame, commandBuffer, false);
 		else if (planned.pass == m_depthOfFieldPass)
 			RecordDepthOfField(frame, commandBuffer);
 		else if (planned.pass == m_outputPass)
@@ -5635,14 +5656,16 @@ void Renderer::RecordDepthOfField(const FrameData &frame, VkCommandBuffer comman
 }
 
 
-void Renderer::RecordOutlines(const FrameData &frame, VkCommandBuffer commandBuffer) const
+void Renderer::RecordOutlines(const FrameData &frame, VkCommandBuffer commandBuffer, bool motion) const
 {
-	if (m_outlineScratch.empty())
+	if (m_outlineScratch.empty() || (motion && !m_frameHistory))
 		return;
 	FullscreenPass pass;
-	pass.target = m_temporal ? m_targets.sceneColourView : Hdr(m_currentFrame).view;
+	pass.target = motion       ? VkImageView{m_targets.motion.view}
+	              : m_temporal ? VkImageView{m_targets.sceneColourView}
+	                           : VkImageView{Hdr(m_currentFrame).view};
 	pass.extent = m_targets.extent;
-	pass.pipeline = m_outlinesPipeline;
+	pass.pipeline = motion ? m_outlineMotionPipeline : m_outlinesPipeline;
 	pass.set = kPostOutlines;
 	pass.load = true;
 	pass.stencil = true;
