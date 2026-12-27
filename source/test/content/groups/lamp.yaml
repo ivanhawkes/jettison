@@ -1,0 +1,12 @@
+# A lamp that casts, placed twelve times in scene/lamps-all.yaml (docs/scene.md, "Groups"): warm, unless its
+# placement changes that.
+version: 3
+entities:
+  - id: bulb
+    light:
+      type: point
+      color: [1, 0.75, 0.5]
+      intensity: 1.6
+      range: 5
+      active: true
+      castsShadows: true
