@@ -1,0 +1,9 @@
+# Blades of grass (scripts/make-plant-models.py), which take most of their colour from the ground they
+# stand on (defs/plants/grass.yaml).
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.105, 0.17, 0.038, 1]
+  - name: metallicRoughness
+    value: [0, 0.95, 0, 0]

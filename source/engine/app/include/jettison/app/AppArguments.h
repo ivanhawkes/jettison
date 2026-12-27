@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <jettison/render/PathSettings.h>
+#include <jettison/render/Plants.h>
 
 namespace Jettison::App
 {
@@ -132,6 +133,10 @@ struct AppArguments
 	// Hair at its best or everyday (--cinematic-hair, --no-cinematic-hair), over the setting
 	// render.cinematicHair; empty for the setting's (Render::IRenderer::SetCinematicHair).
 	std::optional<bool> cinematicHair;
+
+	// How much of a terrain's plants is drawn (--plants off, on or high), over the setting
+	// render.plants; empty for the setting's (Render::IRenderer::SetPlants).
+	std::optional<Render::PlantDetail> plants;
 
 	// The UI stencil's format forced (--ui-stencil s8, d24 or d32), for a run that draws a fallback
 	// the device would not choose (Render::PathSettings::uiStencil); empty for the renderer's

@@ -135,6 +135,16 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	CHECK_FALSE(run.Of(kCinematicHairKey).restart);
 	CHECK(run.Of(kCinematicHairKey).current == "true");
 
+	// Plants grow until the player turns them off, and in three amounts.
+	CHECK(run.renderer.plants == Render::PlantDetail::On);
+	CHECK(run.Of(kPlantsKey).choices.size() == 3);
+	set(kPlantsKey, "high");
+	CHECK(run.renderer.plants == Render::PlantDetail::High);
+	CHECK_FALSE(run.Of(kPlantsKey).restart);
+	CHECK_THROWS_AS(run.display.Set(kPlantsKey, "true", run.renderer), std::invalid_argument);
+	set(kPlantsKey, "off");
+	CHECK(run.renderer.plants == Render::PlantDetail::Off);
+
 	// Flashing is as it is until the player asks, and held down at once.
 	CHECK(run.Of(kReduceFlashingKey).value == "false");
 	CHECK_FALSE(run.renderer.reduceFlashing);
@@ -158,6 +168,7 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	CHECK(next.display.FrameLimit() == 72.5);
 	CHECK_FALSE(next.options.paths.meshlets);
 	CHECK(next.options.cinematicHair);
+	CHECK(next.options.plants == Render::PlantDetail::Off);
 	CHECK(next.options.reduceFlashing);
 	CHECK(next.options.geometryBudget == std::uint64_t{512} << 20);
 	CHECK(next.options.textureBudget == std::uint64_t{4} << 30);

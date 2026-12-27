@@ -25,3 +25,5 @@ materials:
   # The road's (defs/roads/hills), and painted nowhere.
   - material: tarmac
     surface: tarmac
+# What grows on them (defs/plants).
+plants: [grass]

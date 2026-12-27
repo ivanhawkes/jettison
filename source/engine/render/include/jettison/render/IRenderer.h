@@ -20,6 +20,7 @@
 #include <jettison/render/FrameStats.h>
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/PathSettings.h>
+#include <jettison/render/Plants.h>
 #include <jettison/render/RayTracing.h>
 #include <jettison/render/Screen.h>
 #include <jettison/render/Screenshot.h>
@@ -208,6 +209,9 @@ struct RendererOptions
 	// IRenderer::SetCinematicHair, as the renderer starts.
 	bool cinematicHair{false};
 
+	// IRenderer::SetPlants, as the renderer starts.
+	PlantDetail plants{PlantDetail::On};
+
 	// IRenderer::SetReduceFlashing, as the renderer starts.
 	bool reduceFlashing{false};
 
@@ -335,6 +339,12 @@ class IRenderer
 	virtual void SetCinematicHair(bool enabled) = 0;
 
 	virtual bool GetCinematicHair() const = 0;
+
+	// How much of a terrain's plants is drawn (docs/rendering.md, "Plants"), from the next frame: none,
+	// which costs nothing, each kind's own, or more of them and further off.
+	virtual void SetPlants(PlantDetail detail) = 0;
+
+	virtual PlantDetail GetPlants() const = 0;
 
 	// Flashing held down, for a player it would harm: the lights' animations and what glows by a wave
 	// are eased so that none turns from bright to dark and back more than three times a second

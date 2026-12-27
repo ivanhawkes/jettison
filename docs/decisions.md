@@ -1336,6 +1336,14 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **Ground is drawn by a far image of its own from 200 m, by distance** (2026-12-27, J136h; its numbers are best guesses, open to change): from 40 m, with no line where it
   takes over, since the cook makes it by the blend's own source. Rejected: taking over where a texel of it is a pixel, some 700 to 1,100 m off, which leaves the repeats in
   sight until then; and finer texels, four times the memory for each halving. [Terrain](terrain.md#far-off)
+- **Plants are real triangles, placed by the GPU, with nothing kept for one** (2026-12-28, J172). Each is a small opaque model, so the prepass, occlusion and temporal
+  anti-aliasing draw it as they draw anything. Rejected: cards cut out by alpha, which shade many pixels to show few. [Plants](rendering.md#plants)
+- **What grows on a tile hangs from its ground's material** (2026-12-28, J172), so painting it reloads as the ground's paint does, and one place darkens the ground beneath. Rejected: files of its own a tile, with their own streaming.
+- **Plants cast no shadow, and no ray hits them** (2026-12-28, J172, open to change): the ground is darkened by how much grows there, for a read of a texture. A cascade would draw them all
+  again, and a ray structure would hold each. A mirror shows bare ground.
+- **Plants thin by a rank of their own, shrink, and go over to the ground's look** (2026-12-28, J172). Rejected: fading by a dither, which temporal anti-aliasing smears in what moves; and a last level that is a card.
+- **The numbers of plants** (2026-12-28, J172, best guesses, open to change): the costly level has half as many again half as far again; the grass is 36 clumps to a square metre and gone at 70 m; a breeze of
+  3.5 m/s everywhere; a leaf shows 0.3 of what it would mirror alone, the rest being hidden by its neighbours. The budget was set beforehand: 1 ms and 2.5 ms at 1440p on the RTX 5060 Ti.
 - **Its nearer half keeps the materials' fine light and dark** (2026-12-27, J136h, best guesses, open to change), what is finer than its texels alone, gone from 400 to 800 m. Without it the
   ground at 160 m looked out of focus, and all of the materials' light and dark would bring the repeats back.
 - **A cluster's far model gives way at 1 km, and its files come in at 1.25** (2026-12-27, J136g, best guesses, open to change), with 20 m of slack either way: at 50 m/s that is 5 s for what

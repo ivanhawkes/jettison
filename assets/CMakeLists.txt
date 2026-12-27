@@ -47,6 +47,9 @@ jettison_compile_shaders(jettison_assets
 	shaders/overlay.frag
 	shaders/overlay_filter.frag
 	shaders/planet.frag
+	shaders/plant.vert
+	shaders/plant.frag
+	shaders/plant_place.comp
 	shaders/ray_check.comp
 	shaders/rays_view.frag
 	shaders/screen_picture.frag
@@ -97,6 +100,11 @@ jettison_compile_shader_variant(jettison_assets
 	DEFINES DEPTH_PREPASS ALPHA_TEST MOTION)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/depth_prepass.frag OUTPUT shaders/depth_prepass_masked.frag DEFINES ALPHA_TEST)
+# A plant's prepass, whose depth is laid without a test of its pixels.
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/plant.vert OUTPUT shaders/plant_prepass.vert DEFINES DEPTH_PREPASS)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/depth_prepass.frag OUTPUT shaders/plant_prepass.frag DEFINES WHOLE)
 # An outlined transparent draw's object ID alone, laid over the opaque surfaces' after the prepass
 # (Renderer::RecordDepthPrepass): the prepass's vertex stage, and its fragment stage with OBJECT_ID.
 jettison_compile_shader_variant(jettison_assets
@@ -183,7 +191,9 @@ foreach(variant IN ITEMS "mesh_glossy" "mesh_triplanar_glossy TRIPLANAR")
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/mesh.frag OUTPUT shaders/${program}.frag DEFINES RAY_QUERY GLOSSY ${variant})
 endforeach()
-foreach(program IN ITEMS glass planet particle)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/plant.vert OUTPUT shaders/plant_rays.vert DEFINES RAY_QUERY)
+foreach(program IN ITEMS glass planet particle plant)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/${program}.frag OUTPUT shaders/${program}_rays.frag DEFINES RAY_QUERY)
 endforeach()

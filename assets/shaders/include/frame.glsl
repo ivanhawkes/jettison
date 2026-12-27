@@ -45,7 +45,8 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	vec4 clusterTile;
 	// The sun's shadow maps (shadows.glsl): each one's matrix from render space to it, the cascades'
 	// then the close map's; the view depth each cascade ends at, and a texel's size in metres in
-	// each; and the close map's, x its end and y its texel.
+	// each; and the close map's, x its end and y its texel. closeShadow's z is no shadow's: how many times a kind of
+	// plant's own distance it is drawn to in this frame, nought where none is (ground.glsl).
 	mat4 shadowMatrices[5];
 	vec4 shadowSplits;
 	vec4 shadowTexels;

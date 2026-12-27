@@ -12,6 +12,7 @@ display:
     soft_shadows: "ソフトシャドウ"
     glossy_reflections: "光沢のぼけた反射"
     cinematic_hair: "シネマティックな髪"
+    plants: "草木"
     reduce_flashing: "点滅を抑える"
     meshlets: "メッシュレット描画"
     geometry_budget: "ジオメトリ用メモリ"

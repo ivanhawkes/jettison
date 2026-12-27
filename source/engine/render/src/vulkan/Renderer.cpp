@@ -937,6 +937,19 @@ void Renderer::CreatePassList()
 		    m_passes.AddPass("depth-prepass-late", PassKind::Graphics, std::move(prepassUses));
 	}
 
+	// The plants on the ground (docs/rendering.md, "Plants"): the frame's stood where they are, past
+	// what the pyramid hides, and then in the prepass. Each records nothing in a frame that has none.
+	std::vector<PassUse> placeUses;
+	if (m_meshlets)
+		placeUses.push_back({m_pyramidResource, Usage::StorageReadCompute});
+	m_plantPlacePass = m_passes.AddPass("plant-placement", PassKind::Compute, std::move(placeUses));
+	m_plantPrepassPass = m_passes.AddPass(
+	    "plant-prepass", PassKind::Graphics,
+	    {{m_depthResource, Usage::DepthAttachment},
+	     {m_normalsResource, Usage::ColorAttachment},
+	     {m_objectIdsResource, Usage::ColorAttachment},
+	     {m_motionResource, Usage::ColorAttachment}});
+
 	// The ray check, against what the prepass drew: in every ray plan of a run that has it on and in
 	// none of any other's, so the object IDs' last reads are the same in each plan of one run.
 	if (rays)
@@ -2216,6 +2229,13 @@ void Renderer::CreatePipelines()
 	m_pModels->Init(
 	    m_meshlets, m_meshletPoolSlots, m_geometryBudget,
 	    m_pDeviceContext->Paths().opacityMicromaps.enabled);
+	m_pPlants = std::make_unique<PlantRenderer>(
+	    m_pDeviceContext, *m_pPipelines, *m_pModels, *m_pMaterials, kFramesInFlight);
+	RenderState plant = mesh;
+	plant.stencilTest = false;
+	m_pPlants->Init(
+	    {m_frameSetLayout, m_textureSetLayout, m_meshLayout, m_rayMeshLayout, m_drawStages}, prepass,
+	    plant);
 
 	// The particles: their quads generated from the vertex index, on the transparent draws' terms but
 	// for their faces, which turn whichever way.
@@ -2706,6 +2726,7 @@ void Renderer::WriteFrame(
 	if (m_checkMeshlets)
 		std::ranges::copy(constants.meshletViews, frame.meshletCheckViews.begin());
 
+	constants.closeShadow.z = m_pPlants->Distance();
 	WriteDeforms(frame, draws);
 	WriteEmitters(frame, sceneRegistry, camera, seconds);
 	{
@@ -4348,7 +4369,8 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 
 
 void Renderer::WriteMaterials(
-    FrameData &frame, std::vector<SceneDrawCommand> &draws, const CameraView &camera, double time)
+    FrameData &frame, const entt::registry &registry, std::vector<SceneDrawCommand> &draws,
+    const CameraView &camera, double time)
 {
 	// What each draw's streamed textures are wanted by (docs/rendering.md, "Streaming textures").
 	const TexelView texelView = MakeTexelView(
@@ -4437,6 +4459,11 @@ void Renderer::WriteMaterials(
 		m_pMaterials->EnsureModel(*model, time, m_materialParameters, pixels.view, pixels.cast);
 		slot = model;
 	}
+	const VkExtent2D extent = m_pSwapchain->GetExtents();
+	m_pPlants->Collect(
+	    m_currentFrame, m_plantDetail, registry, camera,
+	    double{static_cast<float>(extent.width) / static_cast<float>(std::max(extent.height, 1u))},
+	    time, m_materialParameters);
 	m_pMaterials->PlanTextures();
 	if (m_materialParameters.size() > std::numeric_limits<uint32_t>::max())
 		throw std::runtime_error("The frame's material parameters exceed the Vulkan draw offset range");
@@ -4695,7 +4722,7 @@ bool Renderer::Render(
 		    presentationTime, m_frameShowsWhole ? kShownWhole : presentationTime, m_fadeInSeconds);
 		m_pMaterials->SetCalm(m_reduceFlashing);
 		m_pScreens->Follow(screens, m_frameNumber);
-		WriteMaterials(frame, m_drawCollection.draws, camera, presentationTime);
+		WriteMaterials(frame, scene.Registry(), m_drawCollection.draws, camera, presentationTime);
 	}
 	if (sceneReplaced)
 	{
@@ -5007,6 +5034,13 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 			if (m_frameOcclusion)
 				RecordDepthPrepass(frame, commandBuffer, MeshletOcclusion::Late);
 		}
+		else if (planned.pass == m_plantPlacePass)
+			m_pPlants->RecordPlacement(commandBuffer, frame.frameSet, m_pMaterials->GetTextureSet());
+		else if (planned.pass == m_plantPrepassPass)
+		{
+			if (m_pPlants->Patches() != 0)
+				RecordDepthPrepass(frame, commandBuffer, MeshletOcclusion::Late, true);
+		}
 		else if (planned.pass == m_clusterResetPass)
 			vkCmdFillBuffer(commandBuffer, m_lightIndices.handle, 0, sizeof(uint32_t), 0);
 		else if (planned.pass == m_clusterBoundsPass)
@@ -5267,7 +5301,8 @@ void Renderer::RecordShadows(const FrameData &frame, VkCommandBuffer commandBuff
 
 
 void Renderer::RecordDepthPrepass(
-    const FrameData &frame, VkCommandBuffer commandBuffer, MeshletOcclusion occlusion) const
+    const FrameData &frame, VkCommandBuffer commandBuffer, MeshletOcclusion occlusion,
+    bool plants) const
 {
 	const VkAttachmentLoadOp load =
 	    occlusion == MeshletOcclusion::Late ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR;
@@ -5313,10 +5348,13 @@ void Renderer::RecordDepthPrepass(
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_meshLayout, 0,
 	    static_cast<uint32_t>(sceneSets.size()), sceneSets.data(), 0, nullptr);
-	RecordDepthBatches(
-	    commandBuffer, m_viewBatches, 0, m_prepassPipeline, m_meshletPrepassPipeline, 0, occlusion);
+	if (plants)
+		m_pPlants->RecordPrepass(commandBuffer);
+	else
+		RecordDepthBatches(
+		    commandBuffer, m_viewBatches, 0, m_prepassPipeline, m_meshletPrepassPipeline, 0, occlusion);
 	vkCmdEndRendering(commandBuffer);
-	if (occlusion == MeshletOcclusion::Early)
+	if (occlusion == MeshletOcclusion::Early || plants)
 		return;
 
 	// The outlined transparent parts' IDs over the opaque surfaces', furthest first, so where two
@@ -5808,6 +5846,7 @@ void Renderer::RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffe
 	// Front to back, batch by batch (render/DrawBatches.h).
 	for (const DrawBatch &batch : m_viewBatches)
 		RecordMeshBatch(commandBuffer, batch, boundPipeline, boundModel, true);
+	m_pPlants->RecordOpaque(commandBuffer, m_frameRayShadows);
 
 	m_pDeviceContext->BeginDebugLabel(commandBuffer, "sky");
 

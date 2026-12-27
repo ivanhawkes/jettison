@@ -67,6 +67,8 @@ materials:       # each laid over those before it; the first lies under all
 | `materials/terrain/hills/r<row>-c<column>.material.yaml` | A tile's ground: its materials, of the program `ground` |
 | `textures/terrain/hills/r<row>-c<column>-mask.ktx2`, `-mask-b.ktx2` | A tile's weights, a material a channel; the second for a fifth material and on, and neither for one alone |
 | `textures/terrain/hills/r<row>-c<column>-road-mask.ktx2` | Where the road lies on a tile that has one |
+| `terrain/hills/plants/<kind>/r<row>-c<column>.png`, `defs/plants/<kind>.yaml` | The source: where a kind of [plant](#plants) is painted, as a material is, and the kind |
+| `textures/terrain/hills/r<row>-c<column>-plants.ktx2`, `-plants-b.ktx2`, `-heights.ktx2` | How much of each kind grows on a tile, a kind a channel, and the ground it stands on |
 | `textures/terrain/hills/r<row>-c<column>-far.ktx2` | A tile's [colour from far off](#far-off) |
 | `textures/terrain/hills/far-r<row>-c<column>.ktx2`, `materials/terrain/hills/far-r<row>-c<column>.material.yaml` | A cluster's, 512 texels a side, and the ground it is for the cluster's far model |
 | `models/terrain/hills/r<row>-c<column>.glb`, `.meshlets` | A tile, by its row and column over the whole terrain, from its corner of least X and Z |
@@ -122,6 +124,44 @@ the ground's colour, in which nothing repeats (`source/tools/cook/FarGround.cpp`
 - **A material whose maps are in another mount** than the terrain's cannot be read by the cook. A tile with one has no far image, nor has its cluster, and it is drawn
   by its materials at every distance.
 - **A stroke of paint** makes the tile's image again and its cluster's; a change of height those of the tiles beside it too, for the sky they see.
+
+### Plants
+
+Grass and what grows low among it stands on the ground wherever a kind of it grows (J172). It is drawn only: nothing collides with it and
+a server knows nothing of it. How it is drawn is [rendering's](rendering.md#plants); how it is painted, the [artists' guide's](painting-ground.md).
+
+A terrain names its kinds, eight at most, by `plants: [grass, clover]`. Each is a file:
+
+```yaml
+# defs/plants/grass.yaml
+version: 1
+models: [models/plants/grass-tuft.glb, models/plants/grass-spread.glb]   # as many of each, 4 at most
+levels: [4, 9, 20]     # metres off at which the next of a model's levels of detail is drawn
+material: grass        # grows by itself on this material of the ground, as much as there is of it
+slope: [35, 25]        # degrees: none at the first, whole from the second; height the same, in metres
+density: 36            # plants a square metre, before clumps thin them
+scale: [0.75, 1.35]    # of the model, the least and the most
+lean: 14               # degrees off upright at most
+clumps: [2.5, 0.55]    # metres across, and how much thinner it is between them, 0 to 1
+vary: [9, 0.35]        # metres across a patch of taller, lighter or drier ones, and how much they differ, 0 to 1
+dry: [0.27, 0.22, 0.1, 0.07]   # a dry one's colour, linear, and the share of them
+distance: 70           # metres to the last of them
+sway: 0.05             # metres a plant's top gives for each metre of its height, to a metre a second of wind
+tint: 0.7              # how much of the ground's colour its top takes; its root takes all of it
+through: 0.45          # how much of the sun comes through it from behind
+shade: 0.35            # how much darker the ground is beneath it
+```
+
+- **Where a kind grows** is its paint, `terrain/<name>/plants/<kind>/r0-c0.png`, a grey image as a [material's](#the-paint) is; or the weight of its
+  `material`; or, with both, the one times the other, so paint thins what would grow by itself. A kind with neither grows nowhere. Its slope and height
+  thin it as well, and none stands on a road or its shoulder.
+- **The cook** works that out, two texels a square, into an image a tile (`-plants.ktx2`, a kind a channel, and `-plants-b.ktx2` for a fifth and
+  on), with one of the tile's heights and normals (`-heights.ktx2`), and the tile's ground's material names them. A tile where nothing grows has none.
+  A stroke cooks that tile's paint again and no model, and a running debug game shows it.
+- **Where each plant stands** comes by whole numbers from the kind, the tile and the plant's cell in a grid over the tile (`include/plants.glsl`):
+  the same in every run and on every machine. They stand a little taller on the edge of where they grow. Nothing is kept for a plant, on the CPU or on disk.
+
+`scripts/make-plant-models.py` makes the sample's models, in Blender.
 
 ### Clusters
 
@@ -354,7 +394,7 @@ Tessellation is used sparingly: Far Cry 5 [rejected it for its cost](#s-fc5), an
 | Parallax: high settings on PC, a cheaper bump elsewhere | [V](#s-cry-pom) | An option, wanted |
 | Roads along points, the ground aligned by a button; the texture a decal along the curve | [3](#s-cry-road) | Base, with no button to forget |
 | Objects copied into the ground's mesh, and a soft edge where the ground meets one | [5.4](#s-cry54) | The ground's materials on any model: base. The soft edge: an option |
-| Plants that take the ground's colour | [V](#s-cry-grass) | [J136b](kanban/01-to-do/rendering/p6-ft-j136b-plants-by-the-thousand.md) |
+| Plants that take the ground's colour | [V](#s-cry-grass) | [Built](#plants) |
 | Voxels for caves | Deprecated in [3.5](#s-cry-vox) | Out |
 | Occlusion baked for the ground; later one from a height map, at a quarter of the resolution | The first obsolete in [3.6](#s-cry-ao), the second from [3.8.4](#s-cry-hmao) | Sky seen, baked beside the far colour: base |
 
@@ -494,6 +534,9 @@ kerbs and rings. Tunnels wait for J136i's holes, and a crossing's own lines for 
 | Drivers | The file is text a server reads too. Shared nodes make it a graph for the [path finding there is](ai.md#pathfinding), and the line and width a course to steer by. Walkers have their [navigation mesh](kanban/01-to-do/simulation/p3-ft-j156-navigation-meshes.md) |
 
 ## Plants and clutter
+
+What is drawn only is [built](#plants), for plants (J172); what is solid is
+[J136b](kanban/01-to-do/rendering/p6-ft-j136b-plants-by-the-thousand.md)'s.
 
 **Where a thing stands is worked out from a seed and its square of the ground**, by whole numbers,
 never from the camera or the order of a list. A layer has a density, painted as a grey mask or taken

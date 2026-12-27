@@ -589,11 +589,14 @@ std::pair<Owned<VkPipeline>, bool> PipelineCache::Create(const PipelineBuild &bu
 	    {1, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(OverlayVertex, color)},
 	    {2, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(OverlayVertex, uv)},
 	}};
-	if (state.vertices == VertexLayout::Mesh)
+	if (state.vertices == VertexLayout::Mesh || state.vertices == VertexLayout::Plant)
 	{
+		constexpr std::uint32_t kPlantAttributes = 2;
 		vertexInput.vertexBindingDescriptionCount = 1;
 		vertexInput.pVertexBindingDescriptions = &meshBinding;
-		vertexInput.vertexAttributeDescriptionCount = static_cast<uint32_t>(meshAttributes.size());
+		vertexInput.vertexAttributeDescriptionCount =
+		    state.vertices == VertexLayout::Plant ? kPlantAttributes
+		                                          : static_cast<uint32_t>(meshAttributes.size());
 		vertexInput.pVertexAttributeDescriptions = meshAttributes.data();
 	}
 	else if (state.vertices == VertexLayout::Line)

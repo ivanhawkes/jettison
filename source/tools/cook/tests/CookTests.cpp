@@ -3775,6 +3775,155 @@ TEST_CASE("Paint cooks the ground it is on again, and its neighbour's across a j
 }
 
 
+namespace
+{
+void WritePlant(const Hills &hills, const std::string &name, std::string_view rules)
+{
+	const fs::path model = hills.fixture.source / "models" / "clump.glb";
+	fs::create_directories(model.parent_path());
+	fs::copy_file(
+	    fs::path{JETTISON_COOK_TEST_DATA} / "export-conversion.glb", model,
+	    fs::copy_options::skip_existing);
+	WriteText(
+	    hills.fixture.source / "defs" / "plants" / (name + ".yaml"),
+	    std::format("version: 1\nmodels: [models/clump.glb]\n{}", rules));
+}
+
+
+// How much of a kind grows at a tile's texel, of 255.
+int Grown(
+    const Hills &hills, const std::string &tile, std::size_t kind, std::uint32_t row,
+    std::uint32_t column)
+{
+	const std::vector<Cook::TextureLevel> cover =
+	    Texels(hills.fixture.output / "textures/terrain/hills" / (tile + "-plants.ktx2"));
+	return cover.at(0).pixels.at((((std::size_t{row} * cover[0].width) + column) * 4) + kind);
+}
+
+
+glm::vec4 ParameterOf(const Laid &tile, std::string_view name)
+{
+	const auto found =
+	    std::ranges::find(tile.material.parameters, name, &Geometry::MaterialParameter::name);
+	return found == tile.material.parameters.end() ? glm::vec4{0.0f} : found->value;
+}
+} // namespace
+
+
+TEST_CASE("A terrain's plants grow by its ground, slope, height and paint, and none on a road")
+{
+	const Hills hills{"hills-plants"};
+	Paint(hills);
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	const std::string materials = "materials/terrain/hills/r0-c0.material.yaml";
+	const std::string without = ReadText(hills.fixture.output / materials);
+	CHECK(without.find("plants") == std::string::npos);
+
+	WritePlant(hills, "grass", "material: grass\nshade: 0.4\ndistance: 60\n");
+	WritePlant(hills, "fern", "slope: [90, 80]\n");
+	WritePlant(hills, "reed", "material: grass\nheight: [-7, -8]\n");
+	const std::string source = ReadText(hills.Source());
+	WriteText(hills.Source(), source + "plants: [grass, fern, reed]\n");
+	hills.Paint("plants/fern", 0, {0, 0}, {6, 6});
+	const Cook::CookReport report = hills.fixture.Run();
+	CHECK(report.refusals == std::vector<std::string>{});
+	CHECK(
+	    std::ranges::none_of(
+	        report.cooked,
+	        [](const std::string &path) { return path.starts_with("models/terrain/"); }));
+
+	const Geometry::TerrainIndex index = hills.Index();
+	REQUIRE(index.plants.size() == 3);
+	CHECK(index.plants[0].name == "grass");
+	CHECK(index.plants[0].models == std::vector<std::string>{"models/clump.glb"});
+	CHECK(index.plants[2].material == "grass");
+
+	// Grass as the ground is of it, ferns where they are painted, reeds nowhere, as low as the ground
+	// gets.
+	const Laid tile{hills, "r0-c0"};
+	CHECK(ParameterOf(tile, "plants") == glm::vec4{3.0f, -8.0f, 24.0f, 60.0f});
+	CHECK(ParameterOf(tile, "shade0").x == 0.4f);
+	int apart = 0;
+	int most = 0;
+	const Laid open{hills, "r0-c1"};
+	for (std::uint32_t row = 0; row < 16; ++row)
+		for (std::uint32_t column = 0; column < 16; ++column)
+		{
+			apart = std::max(
+			    apart,
+			    std::abs(Grown(hills, "r0-c0", 0, row, column) - tile.At("grass", 0, row, column)));
+			CHECK(Grown(hills, "r0-c0", 1, row, column) == (row < 6 && column < 6 ? 255 : 0));
+			CHECK(Grown(hills, "r0-c0", 2, row, column) == 0);
+			most = std::max(most, Grown(hills, "r0-c1", 0, row, column));
+			CHECK(
+			    std::abs(Grown(hills, "r0-c1", 0, row, column) - open.At("grass", 0, row, column)) <=
+			    1);
+		}
+	CHECK(apart <= 1);
+	CHECK(most > 100);
+
+	// Its heights, to the sixteen bits they are stored in.
+	const std::vector<Cook::TextureLevel> heights =
+	    Texels(hills.fixture.output / "textures/terrain/hills/r0-c0-heights.ktx2");
+	REQUIRE(heights.size() == 1);
+	REQUIRE(heights[0].width == kTerrainTile + 1);
+	for (const int at : {0, 5, 8})
+	{
+		const std::size_t texel =
+		    ((std::size_t{3} * (kTerrainTile + 1)) + static_cast<std::size_t>(at)) * 4;
+		CHECK((heights[0].pixels[texel] * 256) + heights[0].pixels[texel + 1] == Hills::Height(at, 3));
+	}
+
+	// A stroke cooks the tile it is on and no other, nor any model.
+	CHECK(hills.fixture.Run().cooked.empty());
+	hills.Paint("plants/fern", 0, {0, 0}, {6, 7});
+	CHECK(
+	    Sorted(hills.fixture.Run().cooked) ==
+	    std::vector<std::string>{"materials/terrain/hills/r0-c0.material.yaml"});
+	CHECK(Grown(hills, "r0-c0", 1, 6, 2) == 255);
+
+	// A mask thins what follows a material too.
+	hills.Paint("plants/grass", 0, {16, 0}, {32, 32});
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	CHECK(ParameterOf(Laid{hills, "r0-c0"}, "plants").x == 2.0f);
+	CHECK((static_cast<int>(ParameterOf(Laid{hills, "r0-c1"}, "plants").x) & 1) == 1);
+
+	// With none it is as it was, to the byte.
+	WriteText(hills.Source(), source);
+	fs::remove_all(hills.fixture.source / "terrain" / "hills" / "plants");
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	CHECK(ReadText(hills.fixture.output / materials) == without);
+	CHECK_FALSE(fs::exists(hills.fixture.output / "textures/terrain/hills/r0-c0-plants.ktx2"));
+}
+
+
+TEST_CASE("The cook refuses plants it cannot grow, naming the file")
+{
+	const Hills hills{"hills-plants-refused"};
+	const std::string source = ReadText(hills.Source());
+	const auto says = [&](std::string_view plants, std::string_view what)
+	{
+		WriteText(hills.Source(), std::format("{}plants: {}\n", source, plants));
+		const Cook::CookReport report = hills.fixture.Run();
+		REQUIRE(report.refusals.size() == 1);
+		CHECK_MESSAGE(report.refusals.front().find(what) != std::string::npos, report.refusals.front());
+	};
+	says("[moss]", "defs/plants/moss.yaml");
+	WritePlant(hills, "moss", "material: rock\n");
+	says("[moss]", "defs/plants/moss.yaml: it grows on 'rock', which the terrain does not have");
+	WritePlant(hills, "moss", "density: 0\n");
+	says("[moss]", "defs/plants/moss.yaml");
+	WritePlant(hills, "moss", "levels: [20, 5]\n");
+	says("[moss]", "nearest first");
+	WritePlant(hills, "moss", "material: grass\n");
+	says("[moss, moss]", "terrain/hills.terrain.yaml");
+	WriteText(hills.Source(), source + "plants: [moss]\n");
+	CHECK(hills.fixture.Run().refusals.empty());
+	hills.Paint("plants/heather", 0, {0, 0}, {1, 1});
+	says("[moss]", "plants/heather/r0-c0.png");
+}
+
+
 TEST_CASE("The cook refuses paint and materials the ground cannot be laid of, and warns of no relief")
 {
 	const Hills hills{"hills-paint-refused"};

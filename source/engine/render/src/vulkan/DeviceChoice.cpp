@@ -54,6 +54,14 @@ constexpr std::array kRequiredFeatures{
     // The transparent pass blends what a surface lets through by colour (BlendMode::Transmissive).
     RequiredFeature{.name = "dualSrcBlend", .core = &VkPhysicalDeviceFeatures::dualSrcBlend},
 
+    // A frame's plants are a draw a patch, each of the instances the GPU left in its own share of
+    // theirs
+    // (PlantRenderer).
+    RequiredFeature{.name = "multiDrawIndirect", .core = &VkPhysicalDeviceFeatures::multiDrawIndirect},
+    RequiredFeature{
+        .name = "drawIndirectFirstInstance",
+        .core = &VkPhysicalDeviceFeatures::drawIndirectFirstInstance},
+
     // A material's slot indexes the texture table by a value from the material buffer.
     RequiredFeature{
         .name = "shaderSampledImageArrayDynamicIndexing",

@@ -76,6 +76,7 @@ class VulkanRenderer final : public IRenderer
 		m_pRenderer->SetAmbientOcclusion(
 		    m_options.ambientOcclusion.value_or(!m_pDeviceContext->IsCpu()));
 		m_pRenderer->SetCinematicHair(m_options.cinematicHair);
+		m_pRenderer->SetPlants(m_options.plants);
 		m_pRenderer->SetReduceFlashing(m_options.reduceFlashing);
 		m_pRenderer->SetBloom(m_options.bloom);
 		m_pRenderer->SetDrawEveryFrame(m_options.drawEveryFrame);
@@ -226,6 +227,18 @@ class VulkanRenderer final : public IRenderer
 	bool GetCinematicHair() const override
 	{
 		return m_pRenderer->GetCinematicHair();
+	}
+
+
+	void SetPlants(PlantDetail detail) override
+	{
+		m_pRenderer->SetPlants(detail);
+	}
+
+
+	PlantDetail GetPlants() const override
+	{
+		return m_pRenderer->GetPlants();
 	}
 
 

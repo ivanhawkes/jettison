@@ -25,6 +25,7 @@
 #include "vulkan/GpuProfiler.h"
 #include "vulkan/Owned.h"
 #include "vulkan/PipelineCache.h"
+#include "vulkan/PlantRenderer.h"
 #include "vulkan/RayScene.h"
 #include "vulkan/SceneDraws.h"
 #include "vulkan/Swapchain.h"
@@ -44,6 +45,7 @@
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/Particles.h>
 #include <jettison/render/PassList.h>
+#include <jettison/render/Plants.h>
 #include <jettison/render/PostProcess.h>
 #include <jettison/render/SceneView.h>
 #include <jettison/render/Shadows.h>
@@ -381,6 +383,17 @@ class Renderer : private GradeTables
 	bool GetCinematicHair() const
 	{
 		return m_cinematicHair;
+	}
+
+	// IRenderer::SetPlants.
+	void SetPlants(PlantDetail detail)
+	{
+		m_plantDetail = detail;
+	}
+
+	PlantDetail GetPlants() const
+	{
+		return m_plantDetail;
 	}
 
 	// IRenderer::SetReduceFlashing.
@@ -898,16 +911,18 @@ class Renderer : private GradeTables
 	// Each draw's named material, or null for the model's own, and the frame's parameters into the
 	// slot's material buffer. A draw whose named material is still on the way is taken out of draws.
 	void WriteMaterials(
-	    FrameData &frame, std::vector<SceneDrawCommand> &draws, const CameraView &camera, double time);
+	    FrameData &frame, const entt::registry &registry, std::vector<SceneDrawCommand> &draws,
+	    const CameraView &camera, double time);
 
 	void Record(FrameData &frame, uint32_t imageIndex);
 
 	void RecordShadows(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
 	// The prepass whole with no occlusion culling; with it, its early or its late phase, the late one
-	// loading what the early one left.
+	// loading what the early one left; or the plants over it, which load that too.
 	void RecordDepthPrepass(
-	    const FrameData &frame, VkCommandBuffer commandBuffer, MeshletOcclusion occlusion) const;
+	    const FrameData &frame, VkCommandBuffer commandBuffer, MeshletOcclusion occlusion,
+	    bool plants = false) const;
 
 	void RecordDepthPyramid(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
@@ -1107,6 +1122,7 @@ class Renderer : private GradeTables
 
 	// Null where the ray-tracing path is off.
 	std::unique_ptr<RayScene> m_pRays;
+	std::unique_ptr<PlantRenderer> m_pPlants;
 
 	// The threads the frame's work a draw at a time is shared out to, and the frame's draws, whose
 	// lists are kept from frame to frame.
@@ -1495,6 +1511,7 @@ class Renderer : private GradeTables
 	std::uint64_t m_textureBudget{0};
 	bool m_ambientOcclusion{true};
 	bool m_cinematicHair{false};
+	PlantDetail m_plantDetail{PlantDetail::On};
 	bool m_reduceFlashing{false};
 
 	// Occlusion culling: whether it is asked for; whether this frame does it, having meshlets in its
@@ -1770,6 +1787,8 @@ class Renderer : private GradeTables
 	// Occlusion culling's, absent where the meshlet path is off.
 	uint32_t m_pyramidPass{kNoPass};
 	uint32_t m_latePrepassPass{kNoPass};
+	uint32_t m_plantPlacePass{0};
+	uint32_t m_plantPrepassPass{0};
 
 	// What builds and traces the acceleration structures, absent where the ray-tracing path is off.
 	uint32_t m_structuresPass{kNoPass};

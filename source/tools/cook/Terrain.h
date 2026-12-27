@@ -76,6 +76,9 @@ struct TerrainSource
 
 	// At least one, none named twice.
 	std::vector<TerrainMaterial> materials;
+
+	// The kinds of plant that grow on it (Plants.h), none named twice.
+	std::vector<std::string> plants;
 };
 
 // Throws std::runtime_error naming the path for text that is not one, or a value out of range.
@@ -257,10 +260,24 @@ struct TileStrip
 	std::string image;
 };
 
+// What a tile that plants grow on has besides (Plants.h): which kinds do, the images of their cover and
+// the one of its heights, what those stand for, how dark the ground is under each kind, and how far off
+// the furthest of them is drawn.
+struct TilePlants
+{
+	std::uint32_t kinds{0};
+	std::vector<std::string> cover;
+	std::string heights;
+	glm::vec2 range{0.0f};
+	std::array<float, Geometry::kMostTerrainPlants> shades{};
+	float distance{0.0f};
+};
+
 // The material of a tile of that side, in metres, over the program ground: its layers in order, the
-// textures of their weights, none for a tile of one, its far image, empty for none, and its road's
-// strip. With no layers it is a whole cluster's, seen from far off.
+// textures of their weights, none for a tile of one, its far image, empty for none, its road's
+// strip and its plants. With no layers it is a whole cluster's, seen from far off.
 Geometry::MaterialDefinition TileMaterial(
     std::span<const GroundLayer> layers, std::span<const std::string> weights, double side,
-    const std::string &far, const std::optional<TileStrip> &strip = std::nullopt);
+    const std::string &far, const std::optional<TileStrip> &strip = std::nullopt,
+    const std::optional<TilePlants> &plants = std::nullopt);
 } // namespace Jettison::Cook

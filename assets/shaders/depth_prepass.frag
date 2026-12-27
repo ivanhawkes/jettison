@@ -29,6 +29,7 @@
 // Built with OVERLAID as overlaid_motion, for a surface drawn over what is behind it that laid no depth, a
 // refractive one, and with ALPHA_TEST as overlaid_motion_masked, for the fringe of soft coverage
 // (alpha_test.glsl): its movement alone, the one target.
+// Built with WHOLE as plant_prepass, for what is never faded and so needs no pixel tested (plant.vert).
 layout(location = 2) in vec3 fragViewNormal;
 layout(location = 1) flat in uint fragObject;
 #ifdef ALPHA_TEST
@@ -36,7 +37,9 @@ layout(location = 0) in vec4 fragColor;
 #endif
 // The share of the dither's range the draw draws, which leaves out the pixels the opaque pass will
 // (fade_in.glsl).
+#ifndef WHOLE
 layout(location = 14) flat in vec2 fragFade;
+#endif
 
 // A float that holds the ID as a whole number, exact to 2^24.
 #ifdef OBJECT_ID
@@ -62,6 +65,16 @@ layout(location = 2) out vec4 outMotion;
 // The least of a pixel a fringe covers for the pixel to be taken to move as it does.
 const float kLeastFringeMoved = 0.1;
 
+// A plant's normals are its own whichever side is seen (plant.vert).
+bool Fronts()
+{
+#ifdef WHOLE
+	return true;
+#else
+	return gl_FrontFacing;
+#endif
+}
+
 // As the lit programs have it of the same surface (lighting.glsl's LeaveSurface and RayStart).
 vec3 ViewPointHere()
 {
@@ -74,7 +87,7 @@ vec3 ViewPointHere()
 // On the side of the surface the camera sees.
 float ShadowBulge(vec3 at)
 {
-	return (gl_FrontFacing ? 1.0 : -1.0) * (fragPrepassLeave.y - dot(at, fragPrepassNormal));
+	return (Fronts() ? 1.0 : -1.0) * (fragPrepassLeave.y - dot(at, fragPrepassNormal));
 }
 
 float ShadowLift()
@@ -82,7 +95,7 @@ float ShadowLift()
 	vec3 at = ViewPointHere();
 	vec3 face = cross(dFdx(at), dFdy(at));
 	face = normalize(dot(face, fragPrepassNormal) < 0.0 ? -face : face);
-	float side = gl_FrontFacing ? 1.0 : -1.0;
+	float side = Fronts() ? 1.0 : -1.0;
 	return RayLift(
 	    fragPrepassLeave.x, ShadowBulge(at), side * dot(face, mat3(frame.view) * frame.sunDirection.xyz),
 	    length(at), frame.environment.z);
@@ -94,8 +107,10 @@ void main()
 #ifndef OVERLAID
 	outObject = vec2(float(fragObject), 0.0);
 #endif
+#ifndef WHOLE
 	if (FadedOut(fragFade))
 		discard;
+#endif
 #ifdef OVERLAID
 #ifdef ALPHA_TEST
 	if (MaterialMaskedCoverage(
@@ -110,7 +125,7 @@ void main()
 #elif !defined(OBJECT_ID)
 	vec3 normal = normalize(fragViewNormal);
 	// Facing the camera, as the shading bends it: a back face seen through a gap is still a surface.
-	if (!gl_FrontFacing)
+	if (!Fronts())
 		normal = -normal;
 	outNormal = vec4(normal * 0.5 + 0.5, frame.sunDisc.w != 0.0 ? ShadowLift() : 1.0);
 	if (frame.clusterDepth.z != 0.0)

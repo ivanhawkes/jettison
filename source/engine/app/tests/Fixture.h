@@ -146,6 +146,18 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	void SetPlants(Render::PlantDetail detail) override
+	{
+		plants = detail;
+	}
+
+
+	Render::PlantDetail GetPlants() const override
+	{
+		return plants;
+	}
+
+
 	void SetReduceFlashing(bool enabled) override
 	{
 		reduceFlashing = enabled;
@@ -314,6 +326,7 @@ class QuietRenderer final : public Render::IRenderer
 		SetVsync(options.vsync.value_or(Render::Vsync::Mailbox));
 		state.fullscreen = options.fullscreen;
 		cinematicHair = options.cinematicHair;
+		plants = options.plants;
 		reduceFlashing = options.reduceFlashing;
 		if (options.geometryBudget != 0)
 			state.geometryBudget = options.geometryBudget;
@@ -411,6 +424,7 @@ class QuietRenderer final : public Render::IRenderer
 	Render::RenderPaths made;
 	Render::RenderPaths drawn;
 	bool cinematicHair{false};
+	Render::PlantDetail plants{Render::PlantDetail::Off};
 	bool reduceFlashing{false};
 	float exposure{0.0f};
 	float exposureShare{0.0f};

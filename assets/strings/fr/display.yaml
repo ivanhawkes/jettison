@@ -12,6 +12,7 @@ display:
     soft_shadows: "Ombres douces"
     glossy_reflections: "Reflets satinés"
     cinematic_hair: "Cheveux cinématiques"
+    plants: "Végétation"
     reduce_flashing: "Réduire les clignotements"
     meshlets: "Géométrie par meshlets"
     geometry_budget: "Mémoire pour la géométrie"

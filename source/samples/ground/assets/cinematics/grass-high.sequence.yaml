@@ -1,0 +1,7 @@
+# A still camera in the hills' grass (docs/sample-game.md, "The hills"): the console's sequence grass-high.
+version: 1
+shots:
+  - duration: 600
+    rail: [[0, 30, 50]]
+    lookAt: [35, -3, 100]
+    fov: [55]

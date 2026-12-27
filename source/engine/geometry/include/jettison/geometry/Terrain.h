@@ -2,9 +2,11 @@
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -46,6 +48,65 @@ struct TerrainCluster
 	std::vector<TerrainTile> tiles;
 };
 
+// A kind of plant that grows on a terrain by the thousand, drawn and nothing else (docs/terrain.md,
+// "Plants"): a file of its own, defs/plants/<name>.yaml, which the index holds whole.
+struct TerrainPlant
+{
+	// Its file's, which its place on the ground is drawn from too, so that it stays where it grew
+	// whatever other kinds a terrain has.
+	std::string name;
+
+	// Each stands by its root at its origin, one of them drawn as often as another.
+	std::vector<std::string> models;
+
+	// How far off a model's next level takes over from the one before, in metres; past the last it is
+	// the last still.
+	std::vector<float> levels;
+
+	// The terrain's material it grows on wherever that lies, which its mask then thins; where none is
+	// given it grows where its mask has it.
+	std::string material;
+
+	// Where it grows besides, as a material lies by them (Cook::TerrainMaterial).
+	std::optional<glm::vec2> slope;
+	std::optional<glm::vec2> height;
+
+	// To a square metre, where it is whole.
+	float density{1.0f};
+
+	// The least and the most of its model's own size.
+	glm::vec2 scale{0.8f, 1.2f};
+
+	// How far it leans at most, in degrees.
+	float lean{10.0f};
+
+	// How many metres a clump of it is across, and how much thinner and lower it is between them, from
+	// nought to one.
+	glm::vec2 clumps{3.0f, 0.5f};
+
+	// How many metres a patch of taller, lighter or drier ones is across, and how much they differ,
+	// from nought to one.
+	glm::vec2 vary{10.0f, 0.0f};
+
+	// A dry one's colour, linear, and the share of them, more in one patch than in another.
+	glm::vec4 dry{0.0f};
+
+	// How far off the last of it is drawn, in metres, at the everyday level.
+	float distance{40.0f};
+
+	// How far a metre of it is carried by a wind of a metre a second, in metres.
+	float sway{0.02f};
+
+	// How much of the ground's colour its top takes, from nought to one; its root has all of it.
+	float tint{0.0f};
+
+	// How much of the light behind it comes through it, from nought to one.
+	float through{0.3f};
+
+	// How dark the ground is under it where it is whole, from nought to one.
+	float shade{0.3f};
+};
+
 // Where a terrain's ground is (docs/terrain.md, "The files"): what the cook writes of one beside its
 // tiles, a definition under kTerrainDirectory by the terrain's name, which a server reads as a client
 // does. In metres, in the terrain's own axes.
@@ -63,7 +124,13 @@ struct TerrainIndex
 
 	// By row, then column, as each cluster's tiles are.
 	std::vector<TerrainCluster> clusters;
+
+	// By the channels of its tiles' cover.
+	std::vector<TerrainPlant> plants;
 };
+
+// The most kinds a terrain has: the channels of two images.
+inline constexpr std::size_t kMostTerrainPlants = 8;
 
 inline constexpr std::string_view kTerrainDirectory = "defs/terrain";
 inline constexpr std::uint32_t kTerrainIndexVersion = 1;

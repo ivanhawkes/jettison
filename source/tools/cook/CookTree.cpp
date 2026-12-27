@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <numeric>
 #include <optional>
 #include <set>
 #include <span>
@@ -29,6 +30,7 @@
 #include "FarGround.h"
 #include "MaterialValues.h"
 #include "MetaHuman.h"
+#include "Plants.h"
 #include "Roadside.h"
 #include "Settings.h"
 #include "Terrain.h"
@@ -114,6 +116,11 @@ constexpr std::string_view kMaskBWord = "mask-b";
 
 // What the image of a tile's road adds to the tile's name.
 constexpr std::string_view kRoadMask = "road-mask";
+
+// What the images of where a tile's plants grow add to it, and the one of its heights.
+constexpr std::string_view kPlantsWord = "plants";
+constexpr std::string_view kPlantsBWord = "plants-b";
+constexpr std::string_view kHeightsWord = "heights";
 
 // What a tile's far image adds to the tile's name, and what a cluster's far model, its material and its
 // image put before the cluster's.
@@ -874,6 +881,8 @@ class TreeCook
 					referenced.insert(heights);
 				for (const auto &[place, paint] : images.paint)
 					referenced.insert(paint);
+				for (const auto &[place, mask] : images.plants)
+					referenced.insert(mask);
 			}
 
 		// A library material a model refused this cook binds keeps its last cooked file, so the GLB
@@ -1671,6 +1680,9 @@ class TreeCook
 	{
 		std::map<GridPlace, std::string> heights;
 		std::map<std::pair<std::string, GridPlace>, std::string> paint;
+
+		// By the kind's name, as paint is by the material's.
+		std::map<std::pair<std::string, GridPlace>, std::string> plants;
 	};
 
 
@@ -1685,15 +1697,21 @@ class TreeCook
 			if (!name.ends_with(kTerrainImageExtension))
 				continue;
 			name.remove_suffix(kTerrainImageExtension.size());
+			const bool plants = name.starts_with(kPlantMasks);
+			if (plants)
+				name.remove_prefix(kPlantMasks.size());
 			const std::size_t slash = name.find('/');
 			const std::optional<GridPlace> place =
 			    PlaceNamed(slash == std::string_view::npos ? name : name.substr(slash + 1));
 			if (!place)
 				continue;
+			if (slash == std::string_view::npos && plants)
+				continue;
 			if (slash == std::string_view::npos)
 				images.heights.emplace(*place, *file);
 			else
-				images.paint.emplace(std::pair{std::string{name.substr(0, slash)}, *place}, *file);
+				(plants ? images.plants : images.paint)
+				    .emplace(std::pair{std::string{name.substr(0, slash)}, *place}, *file);
 		}
 		return images;
 	}
@@ -1817,6 +1835,10 @@ class TreeCook
 
 		// Of its samples and those round them.
 		std::uint64_t heights{};
+
+		// The kinds of plant it has any of, a bit each, and their cover's hash.
+		std::uint32_t plants{0};
+		std::uint64_t cover{};
 	};
 
 
@@ -2304,25 +2326,25 @@ class TreeCook
 	}
 
 
+	// The images of paint, or of where plants grow, by the place of what each is of among the names the
+	// terrain has.
 	std::map<TerrainPaint::Place, std::vector<std::uint8_t>> ReadPaints(
-	    const std::string &path, const TerrainSource &terrain, const TerrainImages &images,
-	    ThreadBudget &threads) const
+	    const std::string &path, const TerrainSource &terrain, std::span<const std::string> names,
+	    const std::map<std::pair<std::string, GridPlace>, std::string> &paints,
+	    const std::map<GridPlace, std::string> &heights, ThreadBudget &threads) const
 	{
 		std::vector<std::pair<TerrainPaint::Place, std::string>> files;
-		for (const auto &[key, file] : images.paint)
+		for (const auto &[key, file] : paints)
 		{
-			const auto &[material, place] = key;
-			const auto found =
-			    std::ranges::find(terrain.materials, material, &TerrainMaterial::material);
-			if (found == terrain.materials.end())
+			const auto &[of, place] = key;
+			const auto found = std::ranges::find(names, of);
+			if (found == names.end())
 				throw std::runtime_error(
-				    std::format(
-				        "{}: it is paint of '{}', which {} does not have", file, material, path));
-			if (!images.heights.contains(place))
+				    std::format("{}: it is paint of '{}', which {} does not have", file, of, path));
+			if (!heights.contains(place))
 				throw std::runtime_error(
 				    std::format("{}: it is paint of a cluster that has no heights", file));
-			files.push_back(
-			    {{static_cast<std::size_t>(found - terrain.materials.begin()), place}, file});
+			files.push_back({{static_cast<std::size_t>(found - names.begin()), place}, file});
 		}
 		std::vector<std::vector<std::uint8_t>> read(files.size());
 		threads.ParallelFor(
@@ -2349,9 +2371,30 @@ class TreeCook
 	}
 
 
+	// A terrain's kinds of plant, with their models as they are cooked.
+	std::vector<Geometry::TerrainPlant> PlantsOf(
+	    const std::string &path, const TerrainSource &terrain) const
+	{
+		std::vector<Geometry::TerrainPlant> plants;
+		for (const std::string &name : terrain.plants)
+		{
+			const std::string file = std::format("{}{}{}", kPlantsDirectory, name, kSettingsExtension);
+			if (!m_present.contains(file))
+				throw std::runtime_error(
+				    std::format("{}: it has '{}' growing, and there is no {}", path, name, file));
+			Geometry::TerrainPlant &plant =
+			    plants.emplace_back(ReadPlant(Core::AsText(Core::ReadFile(m_source / file)), file));
+			plant.name = name;
+			for (std::string &model : plant.models)
+				model = RoadModel(file, model, false).first;
+		}
+		return plants;
+	}
+
+
 	static TileGround GroundOf(
 	    const std::string &path, const TerrainSource &terrain, const TerrainField &field,
-	    const TerrainPaint &paint, const Roads &roads, const GridPlace &tile)
+	    const TerrainPaint &paint, const Roads &roads, const PlantCover &plants, const GridPlace &tile)
 	{
 		const TileWeights weights = paint.Tile(tile);
 		TileGround ground{
@@ -2362,6 +2405,12 @@ class TreeCook
 			ground.hash = Core::HashCombine(
 			    ground.hash, Core::Fnv1a64(std::as_bytes(std::span{ground.strip->texels})));
 			ground.strip->texels = {};
+		}
+		if (!plants.Plants().empty())
+		{
+			const TileWeights cover = plants.Tile(tile, weights);
+			ground.plants = KindsOf(cover);
+			ground.cover = Core::Fnv1a64(std::as_bytes(std::span{cover.weights}));
 		}
 		if (ground.materials.size() > kMostTileMaterials)
 		{
@@ -2422,8 +2471,14 @@ class TreeCook
 		warnings = roads->Warnings();
 		field->Meet(*roads);
 
+		std::vector<std::string> names;
+		for (const TerrainMaterial &material : terrain.materials)
+			names.push_back(material.material);
 		const auto paint = std::make_shared<const TerrainPaint>(
-		    terrain, *field, *roads, ReadPaints(path, terrain, images, threads));
+		    terrain, *field, *roads, ReadPaints(path, terrain, names, images.paint, files, threads));
+		const auto plants = std::make_shared<const PlantCover>(
+		    terrain, PlantsOf(path, terrain), *field, *roads,
+		    ReadPaints(path, terrain, terrain.plants, images.plants, files, threads));
 		const auto across = static_cast<std::int32_t>(terrain.tiles);
 		std::vector<GridPlace> tiles;
 		for (const auto &[place, file] : files)
@@ -2433,7 +2488,7 @@ class TreeCook
 		std::vector<TileGround> laid(tiles.size());
 		threads.ParallelFor(
 		    tiles.size(), [&](std::size_t index)
-		    { laid[index] = GroundOf(path, terrain, *field, *paint, *roads, tiles[index]); });
+		    { laid[index] = GroundOf(path, terrain, *field, *paint, *roads, *plants, tiles[index]); });
 		std::map<GridPlace, TileGround> grounds;
 		for (std::size_t index = 0; index < tiles.size(); ++index)
 			grounds.emplace(tiles[index], std::move(laid[index]));
@@ -2476,6 +2531,7 @@ class TreeCook
 		index.spacing = terrain.spacing;
 		index.squares = terrain.squares;
 		index.tiles = terrain.tiles;
+		index.plants = plants->Plants();
 		index.start = {
 		    std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()};
 		for (const auto &[place, file] : files)
@@ -2592,7 +2648,11 @@ class TreeCook
 					    material, std::format("{}{}/{}", kTerrainSourceDirectory, name, NameOf(tile)),
 					    grounds.at(tile), layers, strips, double{terrain.spacing} * terrain.squares,
 					    far, [field, roads, paint, tile] { return paint->Tile(tile); },
-					    [terrain, roads, tile] { return *StripOf(terrain, *roads, tile); }));
+					    [terrain, roads, tile] { return *StripOf(terrain, *roads, tile); }, terrain,
+					    plants->Plants(), [field, roads, paint, plants, tile]
+					    { return plants->Tile(tile, paint->Tile(tile)); },
+					    [field, tile, squares = terrain.squares]
+					    { return HeightImage(*field, tile, squares); }));
 				}
 			if (fars.size() == std::size_t{terrain.tiles} * terrain.tiles)
 				pieces.push_back(ClusterFarPiece(
@@ -2653,7 +2713,9 @@ class TreeCook
 	    const std::string &material, const std::string &tile, const TileGround &ground,
 	    std::span<const GroundLayer> layers, const std::map<std::string, GroundLayer> &strips,
 	    double side, const std::string &far, std::function<TileWeights()> weights,
-	    std::function<StripImage()> strip) const
+	    std::function<StripImage()> strip, const TerrainSource &terrain,
+	    std::span<const Geometry::TerrainPlant> plants, std::function<TileWeights()> cover,
+	    std::function<TextureLevel()> heights) const
 	{
 		std::vector<GroundLayer> own;
 		for (const std::uint8_t layer : ground.materials)
@@ -2675,17 +2737,61 @@ class TreeCook
 			    strips.at(ground.strip->strip), ground.strip->repeat,
 			    std::format(
 			        "{}/{}-{}{}", kTexturesDirectory, tile, kRoadMask, kTextureOutputExtension)};
-		const std::string text = Geometry::WriteMaterial(TileMaterial(own, textures, side, far, laid));
+		std::optional<TilePlants> grown;
+		if (ground.plants != 0)
+		{
+			const auto image = [&](std::string_view word)
+			{
+				return std::format(
+				    "{}/{}-{}{}", kTexturesDirectory, tile, word, kTextureOutputExtension);
+			};
+			grown = {
+			    .kinds = ground.plants,
+			    .cover = {image(kPlantsWord)},
+			    .heights = image(kHeightsWord),
+			    .range = {terrain.lowest, terrain.highest}};
+			if (plants.size() > kWeightChannels)
+				grown->cover.push_back(image(kPlantsBWord));
+			for (std::size_t kind = 0; kind < plants.size(); ++kind)
+			{
+				grown->shades[kind] = plants[kind].shade;
+				if ((ground.plants & 1u << kind) != 0)
+					grown->distance = std::max(grown->distance, plants[kind].distance);
+			}
+		}
+		const std::string text =
+		    Geometry::WriteMaterial(TileMaterial(own, textures, side, far, laid, grown));
 		std::vector<std::string> outputs{material};
 		outputs.insert(outputs.end(), textures.begin(), textures.end());
 		if (laid)
 			outputs.push_back(laid->image);
+		std::uint64_t key = Core::HashCombine(Core::Fnv1a64(text), ground.hash);
+		if (grown)
+		{
+			outputs.insert(outputs.end(), grown->cover.begin(), grown->cover.end());
+			outputs.push_back(grown->heights);
+			key = Core::HashCombine(Core::HashCombine(key, ground.cover), ground.heights);
+		}
 		return {
-		    outputs, Core::HashCombine(Core::Fnv1a64(text), ground.hash),
+		    outputs, key,
 		    [this, material, textures, text, materials = ground.materials,
 		     road = laid ? laid->image : std::string{}, weights = std::move(weights),
-		     strip = std::move(strip)](const std::string & /*key*/)
+		     strip = std::move(strip), grown, cover = std::move(cover),
+		     heights = std::move(heights)](const std::string & /*key*/)
 		    {
+			    if (grown)
+			    {
+				    const TileWeights grows = cover();
+				    std::vector<std::uint8_t> kinds(grows.materials);
+				    std::iota(kinds.begin(), kinds.end(), std::uint8_t{0});
+				    const std::vector<std::vector<TextureLevel>> images = WeightImages(grows, kinds);
+				    for (std::size_t image = 0; image < images.size(); ++image)
+					    Core::WriteFileDurably(
+					        m_output / grown->cover[image],
+					        StoreLevels(images[image], grown->cover[image]));
+				    Core::WriteFileDurably(
+				        m_output / grown->heights, StoreLevels(std::array{heights()}, grown->heights));
+			    }
 			    if (!road.empty())
 			    {
 				    const StripImage image = strip();

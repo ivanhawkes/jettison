@@ -358,12 +358,31 @@ void RegisterTerrainTypes()
 		    .Field<&TerrainCluster::groups>("groups", Attribute::Saved)
 		    .Field<&TerrainCluster::collision>("collision", Attribute::Saved)
 		    .Field<&TerrainCluster::tiles>("tiles", Attribute::Saved);
+		RegisterType<TerrainPlant>("Terrain.Plant")
+		    .Field<&TerrainPlant::name>("name", Attribute::Saved)
+		    .Field<&TerrainPlant::models>("models", Attribute::Saved)
+		    .Field<&TerrainPlant::levels>("levels", Attribute::Saved)
+		    .Field<&TerrainPlant::material>("material", Attribute::Saved)
+		    .Field<&TerrainPlant::slope>("slope", Attribute::Saved)
+		    .Field<&TerrainPlant::height>("height", Attribute::Saved)
+		    .Field<&TerrainPlant::density>("density", Attribute::Saved)
+		    .Field<&TerrainPlant::scale>("scale", Attribute::Saved)
+		    .Field<&TerrainPlant::lean>("lean", Attribute::Saved)
+		    .Field<&TerrainPlant::clumps>("clumps", Attribute::Saved)
+		    .Field<&TerrainPlant::vary>("vary", Attribute::Saved)
+		    .Field<&TerrainPlant::dry>("dry", Attribute::Saved)
+		    .Field<&TerrainPlant::distance>("distance", Attribute::Saved)
+		    .Field<&TerrainPlant::sway>("sway", Attribute::Saved)
+		    .Field<&TerrainPlant::tint>("tint", Attribute::Saved)
+		    .Field<&TerrainPlant::through>("through", Attribute::Saved)
+		    .Field<&TerrainPlant::shade>("shade", Attribute::Saved);
 		RegisterType<TerrainIndex>("Terrain.Index")
 		    .Field<&TerrainIndex::start>("start", Attribute::Saved)
 		    .Field<&TerrainIndex::spacing>("spacing", Attribute::Saved)
 		    .Field<&TerrainIndex::squares>("squares", Attribute::Saved)
 		    .Field<&TerrainIndex::tiles>("tiles", Attribute::Saved)
-		    .Field<&TerrainIndex::clusters>("clusters", Attribute::Saved);
+		    .Field<&TerrainIndex::clusters>("clusters", Attribute::Saved)
+		    .Field<&TerrainIndex::plants>("plants", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;

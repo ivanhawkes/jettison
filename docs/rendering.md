@@ -97,6 +97,7 @@ flowchart TD
     shadows["sun-shadows"]
     prepass["depth-prepass"]
     pyramid["depth-pyramid,<br/>depth-prepass-late<br/>(meshlets)"]
+    plants["plant-placement,<br/>plant-prepass"]
     reset["cluster-reset"]
     bounds["cluster-bounds<br/>(when stale)"]
     lights["cluster-lights"]
@@ -111,7 +112,7 @@ flowchart TD
     output["output: tonemap, grade,<br/>fade, bars, UI"]
     readback["cluster-readback, screenshot"]
     exposure["exposure,<br/>exposure-readback"]
-    cpu --> screens --> exposure --> deform --> shadows --> prepass --> pyramid --> reset --> bounds --> lights --> particles --> ao --> opaque
+    cpu --> screens --> exposure --> deform --> shadows --> prepass --> pyramid --> plants --> reset --> bounds --> lights --> particles --> ao --> opaque
     opaque --> outlines --> temporal --> bloom --> dof --> output --> readback
     opaque -.-> copy -.-> outlines
 ```
@@ -135,6 +136,7 @@ The passes, by the names `Renderer::CreatePassList` gives them:
    **`depth-pyramid`** (compute, `depth_pyramid`) then reduces the depth it left, and
    **`depth-prepass-late`** (graphics) draws the meshlets that uncovers
    ([occlusion culling](#occlusion-culling)); a frame with no meshlets in view records neither.
+   **`plant-placement`** (compute, `plant_place`) and **`plant-prepass`** (graphics) then stand the ground's [plants](#plants) and lay their depth.
 5. **`cluster-reset`** (transfer). Zeroes the light index list's allocator.
 6. **`cluster-bounds`** (compute, `cluster_bounds`). Each cluster's view-space bounds, rebuilt only
    in a frame whose projection, viewport or cluster range changed; the buffer keeps its contents.
@@ -213,7 +215,7 @@ Three rules (2026-12-27), so that what is planned can be added without taking ap
    today are gathered by [J135a](kanban/01-to-do/rendering/p4-ft-j135a-rooms-lit-by-probes.md).
 3. **What moves a vertex says where it was.** It gives the vertex's place last frame by the same function as this frame's, and moves it alike in every
    pass that draws it, so that the depth, the shadows and the [motion](rendering-effects.md#temporal-anti-aliasing) agree. The
-   [deform pass](#the-deform-pass) does; [wind](kanban/01-to-do/rendering/p6-ft-j136b-plants-by-the-thousand.md) will have to.
+   [deform pass](#the-deform-pass) does, and so does [the wind](#plants).
 
 ### Collecting and culling
 
@@ -2521,6 +2523,34 @@ The `cutouts` reference view has a grille and the hair cards before a mirror, un
 `hair-cards-sun-rays` and `hair-cards-occlusion-rays` the generated tuft; `soft-hair` and `soft-hair-cinematic` a dark
 tuft and a fair one of soft coverage, in the two qualities.
 
+### Plants
+
+A [terrain's plants](terrain.md#plants) are placed, culled and drawn by the GPU, from nothing kept for any one of them (J172;
+`src/vulkan/PlantRenderer.h`, `render/Plants.h`).
+
+- **The CPU** chooses the patches of each kind's grid, 8 cells square, that are near enough and in the view, and which of the model's levels of
+  detail each is drawn at (`SeePatches`). It has some hundreds of them, and never a plant.
+- **`plant-placement`** (`plant_place.comp`, a workgroup a patch) works out each cell's plant: whether it is there, by the tile's cover, the
+  clumps and how far off it is; its height, lean, colour and size; and whether it is in the view and not
+  [hidden](#occlusion-culling) by the frame's depth so far. It packs those that are, in the cells' order, into the patch's own 64 places, and
+  writes the patch's indirect draws. So a frame's plants do not depend on the order the groups run in.
+- **`plant-prepass`** and the opaque pass draw them (`plant.vert`, `plant.frag`): real triangles, not cards, so depth, motion and
+  anti-aliasing are as any mesh's.
+- **Thinning.** Each plant has a rank, and goes as the share left at its distance falls to it, shrinking into the ground over
+  the last of it, while those left grow broader. As it goes its colour, normal and shine go over to the ground's from [far off](terrain.md#far-off).
+  So there is no distance at which grass ends.
+- **Light.** Coloured by the ground beneath, all of it at the root; darker at the root; its normals rounded in the model, so a field is not noisy;
+  and lit through where the sun is behind it. It takes the sun's shadow and casts none: the ground beneath is darkened by how much grows there
+  (`ShadeUnderPlants`), which costs one or two reads of a texture. No ray hits a plant, so a mirror shows the ground without them, as dark as beneath them.
+- **Wind** is one field over the scene (`include/wind.glsl`), by place and time alone: gusts 14 m across carried along by it, and a flutter of each plant's own. The
+  vertex stage asks it for this frame and the last, for the motion. A plant under 4 pixels tall does not sway, and asks for none. Every scene has the same breeze
+  until a game wants weather.
+- **Two levels**, and off: `--plants`, or the setting `render.plants`. `on` is what the kinds' files ask for; `high` has half as many again, half as far again. Off, or with
+  nothing planted, no buffer is made and the passes record nothing.
+
+**Measured** at 2560 by 1440 on the RTX 5060 Ti, in Release, standing at the edge of the sample's grass and looking along it (`--benchmark 400 --run 'sequence
+grass-sun'`), placement, prepass and what the opaque pass takes more: 0.7 ms at `on` and 1.9 at `high`. The machine was in use, and runs differ by a tenth.
+
 ### Cameras
 
 The renderer draws from the scene's active camera (`Render::ActiveCameraView`). Its projection is
@@ -2538,7 +2568,7 @@ The backend is private (`source/engine/render/src/vulkan`). `CreateRenderer` mak
   validation in Debug builds), object names and the VMA allocator every buffer and image comes from.
 - **The device** must report Vulkan 1.4 (`DeviceContext::kApiVersion`; a device that reports 1.3 is
   ruled out with "it is Vulkan 1.3, and the engine needs 1.4") and offer anisotropic sampling, depth
-  clamp, dual-source blending, a sample's least level of detail (`shaderResourceMinLod`, which
+  clamp, dual-source blending, indirect draws by the list with a first instance each (`multiDrawIndirect`, `drawIndirectFirstInstance`), a sample's least level of detail (`shaderResourceMinLod`, which
   [the texture fade](#the-texture-fade) clamps by), separate depth and stencil layouts, dynamic
   rendering and synchronization2, and the descriptor indexing the [texture table](#the-texture-table)
   needs:
@@ -2959,7 +2989,7 @@ built and measured is in [history](history.md).
   - `Material.h`, `Texture.h`, `Procedural.h`, `Mesh.h`: materials, texture decoding, shapes.
   - `FrameData.h`, `FrameStats.h`, `DebugDraw.h`, `Screenshot.h`, `Screen.h`.
 - `source/engine/render/src/vulkan`: the private backend: `Renderer`, `DeviceContext`,
-  `DeviceChoice`, `Swapchain`, `Window`, `PipelineCache`, `PipelineCacheFile`, `ProgramFiles`, `MaterialCache`,
+  `DeviceChoice`, `Swapchain`, `Window`, `PipelineCache`, `PipelineCacheFile`, `PlantRenderer`, `ProgramFiles`, `MaterialCache`,
   `ModelCache`, `ScreenRenderer`, `Environment`, `GpuProfiler`, `PassBarriers`, `RayScene`,
   `AccelerationStructures`.
 - `assets/shaders`: the programs and their descriptors; `assets/shaders/include` the shared GLSL

@@ -65,7 +65,8 @@ void RegisterTypes()
 		    .Field<&TerrainSource::squares>("squares", Attribute::Saved)
 		    .Field<&TerrainSource::tiles>("tiles", Attribute::Saved)
 		    .Field<&TerrainSource::error>("error", Attribute::Saved)
-		    .Field<&TerrainSource::materials>("materials", Attribute::Saved);
+		    .Field<&TerrainSource::materials>("materials", Attribute::Saved)
+		    .Field<&TerrainSource::plants>("plants", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
@@ -159,6 +160,14 @@ TerrainSource ReadTerrainSource(std::string_view text, const std::string &path)
 		        path, kMostSquares, kMostTiles));
 	if (const std::string problem = MaterialsProblem(source.materials); !problem.empty())
 		throw std::runtime_error(std::format("{}: {}", path, problem));
+	std::vector<std::string> plants = source.plants;
+	std::ranges::sort(plants);
+	if (plants.size() > Geometry::kMostTerrainPlants ||
+	    std::ranges::adjacent_find(plants) != plants.end())
+		throw std::runtime_error(
+		    std::format(
+		        "{}: a terrain has {} kinds of plant at most, each once", path,
+		        Geometry::kMostTerrainPlants));
 	return source;
 }
 
@@ -789,7 +798,8 @@ GroundLayer ReadGroundLayer(
 
 Geometry::MaterialDefinition TileMaterial(
     std::span<const GroundLayer> layers, std::span<const std::string> weights, double side,
-    const std::string &far, const std::optional<TileStrip> &strip)
+    const std::string &far, const std::optional<TileStrip> &strip,
+    const std::optional<TilePlants> &plants)
 {
 	Geometry::MaterialDefinition material;
 	material.program = "ground";
@@ -827,6 +837,18 @@ Geometry::MaterialDefinition TileMaterial(
 		texture("roadColor", strip->layer.colorMap);
 		texture("roadNormal", strip->layer.normalMap);
 		texture("roadOrm", strip->layer.ormMap);
+	}
+	if (plants)
+	{
+		const std::array<float, Geometry::kMostTerrainPlants> &shades = plants->shades;
+		material.parameters.push_back(
+		    {"plants",
+		     {static_cast<float>(plants->kinds), plants->range.x, plants->range.y, plants->distance}});
+		material.parameters.push_back({"shade0", {shades[0], shades[1], shades[2], shades[3]}});
+		material.parameters.push_back({"shade1", {shades[4], shades[5], shades[6], shades[7]}});
+		for (std::size_t index = 0; index < plants->cover.size(); ++index)
+			texture(std::format("cover{}", index), plants->cover[index]);
+		texture("heights", plants->heights);
 	}
 	return material;
 }

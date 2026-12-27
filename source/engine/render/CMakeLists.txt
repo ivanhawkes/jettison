@@ -35,6 +35,7 @@ jettison_add_module(render
 		include/jettison/render/Overlay.h
 		include/jettison/render/Particles.h
 		include/jettison/render/PassList.h
+		include/jettison/render/Plants.h
 		include/jettison/render/PostProcess.h
 		include/jettison/render/Procedural.h
 		include/jettison/render/RayTracing.h
@@ -63,6 +64,7 @@ jettison_add_module(render
 		src/Overlay.cpp
 		src/Particles.cpp
 		src/PassList.cpp
+		src/Plants.cpp
 		src/PostProcess.cpp
 		src/Procedural.cpp
 		src/RayTracing.cpp
@@ -111,6 +113,8 @@ jettison_add_module(render
 		src/vulkan/PipelineCache.h
 		src/vulkan/PipelineCacheFile.cpp
 		src/vulkan/PipelineCacheFile.h
+		src/vulkan/PlantRenderer.cpp
+		src/vulkan/PlantRenderer.h
 		src/vulkan/ProgramFiles.cpp
 		src/vulkan/ProgramFiles.h
 		src/vulkan/RayScene.cpp
@@ -171,6 +175,7 @@ jettison_add_module(render
 		tests/ParticleTests.cpp
 		tests/PipelineCacheTests.cpp
 		tests/PassListTests.cpp
+		tests/PlantsTests.cpp
 		tests/PostProcessTests.cpp
 		tests/ProceduralTests.cpp
 		tests/ProgramFilesTests.cpp

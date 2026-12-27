@@ -22,6 +22,11 @@ const uint kGroundLayers = 2u;
 // scale, w: its roughness.
 const uint kGroundRoad = kGroundLayers + 2u * kGroundMaterials;
 
+// x: the kinds of plant on it, a bit each, y, z: what its heights go from and to, w: how far off the furthest of the
+// plants is drawn; and then how dark the ground is under each kind, four and four.
+const uint kGroundPlants = kGroundRoad + 1u;
+const uint kGroundShades = kGroundPlants + 1u;
+
 // Eight of each in turn, then the weights, four materials an image.
 const uint kGroundColor = 0u;
 const uint kGroundNormal = kGroundMaterials;
@@ -38,19 +43,26 @@ const uint kGroundRoadOrm = kGroundRoadPlaces + 3u;
 // of the sky the place sees.
 const uint kGroundFar = kGroundRoadOrm + 1u;
 
+// How much of each kind of plant grows, four an image, and the tile's heights.
+const uint kGroundCover = kGroundFar + 1u;
+const uint kGroundHeights = kGroundCover + 2u;
+
 // The roughness of ground of which nothing but its far image is read.
-const float kGroundFarRoughness = 0.9;
+const float kGroundFarRoughness = 0.9f;
 
 #ifdef GROUND
 
 #include "colour.glsl"
 #include "normal_map.glsl"
+#include "plants.glsl"
 
 // The variant that blends the four strongest at a pixel and not three.
 layout(constant_id = 0) const uint kVariants = 0u;
 const uint kVariantFourth = 1u << 0u;
 // The variant with a road.
 const uint kVariantRoad = 1u << 1u;
+// The variant with plants on it.
+const uint kVariantPlants = 1u << 2u;
 const uint kGroundBlended = (kVariants & kVariantFourth) != 0u ? kGroundMost : 3u;
 
 // How far off, in metres, the far image begins to take over from the materials, and has: their textures repeat
@@ -63,6 +75,9 @@ const float kGroundFarWhole = 200.0;
 // in what is coarser, which is left out.
 const float kGroundFineFrom = 400.0;
 const float kGroundFineWhole = 800.0;
+
+// The darkest the ground is under plants, however many kinds there are.
+const float kMostPlantShade = 0.85;
 
 // Past any texture's levels: its mean.
 const float kGroundCoarsest = 16.0;
@@ -310,6 +325,19 @@ float FineLight(
 	return light;
 }
 
+// The light the plants on it keep from the ground, by how much of each kind there is, as far off as they are drawn. No
+// ray and no map has them, so this is all the shadow they cast.
+void ShadeUnderPlants(GroundLookup lookup, float away, inout GroundSurface surface)
+{
+	float distance = MaterialParameter(kGroundPlants).w * frame.closeShadow.z;
+	if (distance <= 0.0)
+		return;
+	float shade =
+	    dot(GroundTexture(kGroundCover, lookup), MaterialParameter(kGroundShades)) +
+	    dot(GroundTexture(kGroundCover + 1u, lookup), MaterialParameter(kGroundShades + 1u));
+	surface.colour *= 1.0 - min(shade, kMostPlantShade) * PlantsLeft(away, distance, 1.0);
+}
+
 // The ground as it is seen from so many metres away, its place as BlendGround has it: near, its materials; far
 // off, its far image, on which nothing repeats; between the two, some of each, which have the same mean. A road's
 // strip is laid over either.
@@ -369,6 +397,8 @@ GroundSurface GroundSeen(vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal, fl
 	}
 	if ((kVariants & kVariantRoad) != 0u)
 		LayRoad(place, placeDx, placeDy, normal, surface);
+	if ((kVariants & kVariantPlants) != 0u)
+		ShadeUnderPlants(lookup, away, surface);
 	return surface;
 }
 

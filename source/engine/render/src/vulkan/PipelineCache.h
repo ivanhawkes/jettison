@@ -30,6 +30,7 @@ enum class VertexLayout
 {
 	None,    // generated from the vertex index: the fullscreen triangle
 	Mesh,    // Render::Vertex
+	Plant,   // The position and normal of one alone, seen from either side
 	Line,    // Render::LineVertex
 	Overlay, // Render::OverlayVertex
 

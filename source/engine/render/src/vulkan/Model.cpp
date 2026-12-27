@@ -672,6 +672,7 @@ void Model::Finish()
 
 	// Around the box's centre, out to the furthest vertex: tighter than the box's own corners.
 	m_bounds.center = (minimum + maximum) * 0.5f;
+	m_top = maximum.y;
 	float radiusSquared = 0.0f;
 	for (const Vertex &vertex : m_vertices)
 	{

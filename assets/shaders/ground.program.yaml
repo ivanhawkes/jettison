@@ -56,6 +56,15 @@ parameters:
   # away, z: its normal map's scale, w: its roughness.
   - name: road
     default: [0, 0, 1, 1]
+  # What grows on a tile (docs/terrain.md, "Plants"), x: which of the terrain's kinds, a bit each, none for none; y
+  # and z: what nought and one of its heights stand for, in metres; w: how far off the furthest of them is drawn.
+  - name: plants
+    default: [0, 0, 0, 0]
+  # How dark the ground is under each kind where it is whole.
+  - name: shade0
+    default: [0, 0, 0, 0]
+  - name: shade1
+    default: [0, 0, 0, 0]
 textures:
   # Its height is in the alpha, white the surface.
   - name: color0
@@ -157,6 +166,17 @@ textures:
   - name: far
     fallback: White
     repeats: ground
+  # How much of each kind of plant grows, one a channel, and the tile's heights and normals, a texel a sample
+  # (HeightImage, source/tools/cook/Plants.h), which plant_place.comp stands them by.
+  - name: cover0
+    fallback: Black
+    repeats: ground
+  - name: cover1
+    fallback: Black
+    repeats: ground
+  - name: heights
+    fallback: Black
+    repeats: ground
 variants:
   - name: fourth
     parameters: [fourth]
@@ -164,3 +184,7 @@ variants:
   - name: road
     parameters: [road]
     textures: [road, roadColor, roadNormal, roadOrm]
+  # A tile with plants, whose ground is dark under them.
+  - name: plants
+    parameters: [plants, shade0, shade1]
+    textures: [cover0, cover1, heights]

@@ -120,6 +120,9 @@ round the grid, rock from 24, and a gravel track from the walker's way behind th
 [made in Blender](terrain.md#ground-made-in-blender) since. Each has a surface of its own, and the walker's steps a sound for each (`defs/sounds`): his
 stroll ends across the gravel. `sequence track` looks at the track's edge.
 
+[Grass grows](terrain.md#plants) wherever the ground is of grass (`defs/plants`); `scripts/make-plant-models.py` makes its models. `sequence grass-eye` stands in it, `grass-sun` looks
+towards the sun along it, `grass-high` looks down on it, and `grass-drive` goes slowly through it for ten seconds. `--plants off` takes it away and `--plants high` thickens it.
+
 The world has a static body a cluster (`src/Ground.cpp`), in a layer steering does not go round
 ([layers](physics.md#layers-and-groups)), and the game draws the tiles as its scene loads. To the hill:
 

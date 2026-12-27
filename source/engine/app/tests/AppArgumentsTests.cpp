@@ -111,6 +111,7 @@ TEST_CASE("a run at its best has every costly part on, but what a flag of its ow
 	CHECK(best->ambientOcclusion == true);
 	CHECK(best->cinematicHair == true);
 	CHECK(best->glossyReflections == Jettison::Render::GlossyReflections::High);
+	CHECK(best->plants == Jettison::Render::PlantDetail::High);
 	CHECK(best->geometryBudgetMiB > 1024.0);
 	CHECK(best->textureBudgetMiB > 2048.0);
 	const auto some =
@@ -158,6 +159,11 @@ TEST_CASE("each optional render path has a flag that turns it off")
 	CHECK(Parse({"--glossy-reflections", "on"})->glossyReflections == GlossyReflections::On);
 	CHECK(Parse({"--glossy-reflections", "off"})->glossyReflections == GlossyReflections::Off);
 	CHECK_FALSE(Parse({"--glossy-reflections", "true"}));
+
+	CHECK_FALSE(defaults->plants);
+	CHECK(Parse({"--plants", "off"})->plants == Jettison::Render::PlantDetail::Off);
+	CHECK(Parse({"--plants", "high"})->plants == Jettison::Render::PlantDetail::High);
+	CHECK_FALSE(Parse({"--plants", "some"}));
 
 	CHECK_FALSE(defaults->cinematicHair);
 	CHECK(Parse({"--cinematic-hair"})->cinematicHair == true);

@@ -36,6 +36,7 @@ constexpr std::string_view kOpacityMicromapsKey = "render.opacityMicromaps";
 constexpr std::string_view kWordsKeys = "ui.";
 
 constexpr std::string_view kOn = "true";
+constexpr std::string_view kPlantsOn = "on";
 constexpr std::string_view kOff = "false";
 constexpr std::string_view kNoLimit = "0";
 
@@ -68,6 +69,7 @@ enum class Kind : std::uint8_t
 	Switch,
 	Vsync,
 	Glossy,
+	Plants,
 	Number
 };
 
@@ -128,6 +130,11 @@ constexpr std::array kRules{
         .kind = Kind::Glossy,
         .path = &Render::RenderPaths::glossyReflections},
     Rule{.key = kCinematicHairKey, .name = "display.setting.cinematic_hair", .standard = kOff},
+    Rule{
+        .key = kPlantsKey,
+        .name = "display.setting.plants",
+        .kind = Kind::Plants,
+        .standard = kPlantsOn},
     Rule{.key = kReduceFlashingKey, .name = "display.setting.reduce_flashing", .standard = kOff},
     Rule{
         .key = kMeshletsKey,
@@ -217,6 +224,9 @@ std::optional<std::string> Read(const Rule &rule, std::string_view text)
 		case Kind::Glossy:
 			return Named(Render::kGlossyReflectionsNames, text) ? std::optional{std::string{text}}
 			                                                    : std::nullopt;
+		case Kind::Plants:
+			return Named(Render::kPlantDetailNames, text) ? std::optional{std::string{text}}
+			                                              : std::nullopt;
 		case Kind::Number:
 		{
 			const std::optional<double> number = Core::ParseNumber<double>(text);
@@ -351,6 +361,10 @@ std::optional<std::string> DisplayControl::Held(std::string_view key) const
 		           : std::nullopt;
 	if (key == kCinematicHairKey)
 		return either(m_arguments.cinematicHair);
+	if (key == kPlantsKey)
+		return m_arguments.plants
+		           ? std::optional{NameOf(Render::kPlantDetailNames, *m_arguments.plants)}
+		           : std::nullopt;
 	if (key == kGeometryBudgetKey)
 		return budget(m_arguments.geometryBudgetMiB);
 	if (key == kTextureBudgetKey)
@@ -420,6 +434,8 @@ void DisplayControl::Fill(Render::RendererOptions &options) const
 	if (const std::optional<std::string> vsync = Asked(kVsyncKey))
 		options.vsync = Named(kVsyncNames, *vsync);
 	options.cinematicHair = AskedSwitch(kCinematicHairKey).value_or(false);
+	options.plants =
+	    *Named(Render::kPlantDetailNames, Asked(kPlantsKey).value_or(std::string{kPlantsOn}));
 	options.reduceFlashing = AskedSwitch(kReduceFlashingKey).value_or(false);
 }
 
@@ -524,6 +540,10 @@ std::vector<DisplaySetting> DisplayControl::Settings(const Render::IRenderer &re
 				setting.choices = {
 				    {std::string{kOn}, "display.value.on", {}, {}},
 				    {std::string{kOff}, "display.value.off", {}, {}}};
+			else if (rule.kind == Kind::Plants)
+				for (const auto &[name, detail] : Render::kPlantDetailNames)
+					setting.choices.push_back(
+					    {std::string{name}, std::format("display.value.{}", name), {}, {}});
 		}
 		else if (rule.key == kVsyncKey)
 		{
@@ -618,6 +638,8 @@ std::string DisplayControl::Set(
 		renderer.SetPaths(Paths());
 	else if (key == kCinematicHairKey)
 		renderer.SetCinematicHair(*AskedSwitch(key));
+	else if (key == kPlantsKey)
+		renderer.SetPlants(*Named(Render::kPlantDetailNames, *read));
 	else if (key == kReduceFlashingKey)
 		renderer.SetReduceFlashing(*AskedSwitch(key));
 	else if (key == kVsyncKey)

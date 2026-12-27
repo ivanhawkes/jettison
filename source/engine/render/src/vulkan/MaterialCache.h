@@ -236,6 +236,9 @@ class MaterialCache
   public:
 	using Binding = MaterialBinding;
 
+	// Where a block's parameters begin in it, after its slots and its sets.
+	static constexpr std::size_t kBlockParameters = 15;
+
 	MaterialCache(
 	    std::shared_ptr<DeviceContext> pDeviceContext, const Vfs::FileSystem &assets,
 	    Resource::ResourceManager &resources, PipelineCache &pipelines, std::uint32_t framesInFlight);

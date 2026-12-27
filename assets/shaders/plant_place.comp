@@ -1,0 +1,211 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_nonuniform_qualifier : require
+
+// Stands a frame's plants on its ground (docs/rendering.md, "Plants"): a workgroup a patch of a kind's grid. Each cell's
+// plant is there by the tile's cover, as near as it is, and drawn where the view has it and the depth pyramid does not
+// hide it. Those of a patch are written one after another in the cells' order, to a place that is the patch's own, so a
+// frame's are the same however its groups run.
+#define HITS_ALONE
+#define PLANTS_PLACED
+#include "frame.glsl"
+#include "ground.glsl"
+#include "material.glsl"
+#include "plant_data.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(push_constant) uniform Place
+{
+	PlantFrame plants;
+} place;
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer DepthPyramid
+{
+	float depths[];
+};
+
+// The uses of a cell's hash (PlantChance).
+const uint kCoverUse = 1u;
+const uint kRankUse = 2u;
+const uint kAcrossUse = 3u;
+const uint kDownUse = 4u;
+const uint kSizeUse = 5u;
+const uint kTurnUse = 6u;
+const uint kLeanUse = 7u;
+const uint kLeanWayUse = 8u;
+const uint kClumpUse = 9u;
+const uint kCoverAcrossUse = 10u;
+const uint kCoverDownUse = 11u;
+const uint kDryUse = 12u;
+
+// How deep a root is set, in metres: past what the ground drawn may be under its heights.
+const float kPlantSunk = 0.02;
+
+// From which share of its distance a plant goes over to the ground's own look, and by which it has.
+const float kPlantBlendFrom = 0.1;
+const float kPlantBlendWhole = 0.65;
+
+// How much of a plant's height the wind may push it over by at most, for its bounds.
+const float kPlantBlown = 0.7;
+
+// How much lighter or darker a patch is by how much it differs, how much drier the driest is than the kind's share, and
+// how far all of it goes over to the dry colour.
+const float kPatchLight = 0.5;
+const float kPatchDry = 2.0;
+const float kPatchYellow = 0.5;
+
+shared uint standing[2];
+
+bool Hidden(vec4 sphere)
+{
+	PyramidView view = frame.pyramids[kPyramidNow];
+	PyramidFootprint footprint = PyramidFootprintOf(sphere, view, frame.clusterTile.zw);
+	if (footprint.nearest == kPyramidNeverHidden)
+		return false;
+	DepthPyramid pyramid = DepthPyramid(view.address.xy);
+	uvec4 level = frame.pyramidLevels[footprint.level];
+	uvec4 at = footprint.texels;
+	return PyramidHides(
+	    footprint, min(
+	                   min(pyramid.depths[PyramidTexel(level, at.x, at.y)],
+	                       pyramid.depths[PyramidTexel(level, at.z, at.y)]),
+	                   min(pyramid.depths[PyramidTexel(level, at.x, at.w)],
+	                       pyramid.depths[PyramidTexel(level, at.z, at.w)])));
+}
+
+uint TextureOf(PlantTile tile, uint slot)
+{
+	return MaterialTextureWordOf(uint(tile.place.z), slot) & kMaterialIndexMask;
+}
+
+vec4 Texel(uint image, ivec2 at)
+{
+	return texelFetch(sampler2D(materialTextures[nonuniformEXT(image)], edgeSampler), at, 0);
+}
+
+float HeightOf(vec4 texel, vec2 range)
+{
+	return mix(range.x, range.y, (texel.r * 255.0 * 256.0 + texel.g * 255.0) / 65535.0);
+}
+
+// The plant of a cell, whether any stands there and is seen.
+bool PlantOf(PlantPatch patchOf, PlantModel model, PlantTile tile, uvec2 cell, out PlantInstance plant)
+{
+	plant = PlantInstance(vec4(0.0), 0u, 0u, 0u, 0u);
+	uint hash = PlantHashOf(
+	    model.grid.x, tile.place.x * int(model.grid.y) + int(cell.y),
+	    tile.place.y * int(model.grid.y) + int(cell.x));
+
+	// How much of it grows there: a texel of the cover, which a little chance picks between.
+	vec2 at = (vec2(cell) + vec2(PlantChance(hash, kAcrossUse), PlantChance(hash, kDownUse))) /
+	          float(model.grid.y);
+	uint cover = TextureOf(tile, kGroundCover + model.grid.w / 4u);
+	ivec2 texels = textureSize(sampler2D(materialTextures[nonuniformEXT(cover)], edgeSampler), 0);
+	vec2 aside = vec2(PlantChance(hash, kCoverAcrossUse), PlantChance(hash, kCoverDownUse)) - 0.5;
+	float grown =
+	    Texel(cover, clamp(ivec2(floor(at * vec2(texels) + aside)), ivec2(0), texels - 1))[model.grid.w % 4u];
+	if (grown <= PlantChance(hash, kCoverUse))
+		return false;
+	float clump = PlantClump(
+	    model.grid.x, tile.place.x * int(model.grid.z), tile.place.y * int(model.grid.z),
+	    at * float(model.grid.z));
+	if (PlantChance(hash, kClumpUse) < model.size.w * (1.0 - clump))
+		return false;
+
+	// The ground there: its height on the triangles it is cut in, as it is collided with, and its normal.
+	vec2 square = at * float(tile.place.w);
+	ivec2 corner = min(ivec2(square), ivec2(tile.place.w - 1));
+	vec2 along = square - vec2(corner);
+	uint heights = TextureOf(tile, kGroundHeights);
+	vec2 range = MaterialParameterOf(uint(tile.place.z), kGroundPlants).yz;
+	vec4 first = Texel(heights, corner);
+	vec4 last = Texel(heights, corner + ivec2(1));
+	vec4 between = Texel(heights, corner + (along.x > along.y ? ivec2(1, 0) : ivec2(0, 1)));
+	float height = HeightOf(first, range) +
+	               max(along.x, along.y) * (HeightOf(between, range) - HeightOf(first, range)) +
+	               min(along.x, along.y) * (HeightOf(last, range) - HeightOf(between, range));
+	vec3 root = tile.corner.xyz + vec3(at.x * tile.corner.w, height - kPlantSunk, at.y * tile.corner.w);
+
+	float away = length(root);
+	float left = PlantsLeft(away, model.reach.x, model.reach.y);
+	float growth = PlantGrowth(PlantChance(hash, kRankUse), left);
+	if (growth <= 0.0)
+		return false;
+	ivec2 fields = tile.place.xy * int(model.field.y);
+	vec2 inFields = at * float(model.field.y);
+	float lush = PlantClump(model.field.x, fields.x, fields.y, inFields) * 2.0 - 1.0;
+	float dry = PlantClump(model.field.x + 1u, fields.x, fields.y, inFields);
+	float size = mix(model.size.x, model.size.y, PlantChance(hash, kSizeUse)) * growth *
+	             mix(1.0 - kPlantBetween * model.size.w, 1.0, clump) * (1.0 + model.vary.x * lush) *
+	             (1.0 + kPlantEdge * 4.0 * grown * (1.0 - grown));
+	float broad = PlantBreadth(left, model.reach.y);
+	float tall = model.look.w * size;
+	float reach = max(model.reach.z * size * broad, tall * kPlantBlown);
+	vec4 sphere = vec4(root + vec3(0.0, tall * 0.5, 0.0), length(vec2(reach, tall * 0.5)));
+	if (!MeshletInView(sphere, frame.meshletViews[0], 0.0) || Hidden(sphere))
+		return false;
+
+	float way = PlantChance(hash, kLeanWayUse) * kWindTurn;
+	vec2 lean = vec2(cos(way), sin(way)) * (model.size.z * PlantChance(hash, kLeanUse));
+	bool coloured = MaterialParameterOf(uint(tile.place.z), kGround).z != 0.0;
+	vec4 far = coloured ? textureLod(
+	                          sampler2D(
+	                              materialTextures[nonuniformEXT(TextureOf(tile, kGroundFar))],
+	                              edgeSampler),
+	                          at, 0.0)
+	                    : vec4(0.0, 0.0, 0.0, 1.0);
+
+	// Its patch's, and its own if it is dry; the ground's alone once it goes over to that.
+	float blend = smoothstep(kPlantBlendFrom, kPlantBlendWhole, away / model.reach.x);
+	float parched = model.dry.a * kPatchDry * dry;
+	bool isDry = PlantChance(hash, kDryUse) < parched;
+	vec3 colour = far.rgb * (1.0 + model.vary.x * kPatchLight * (dry * 2.0 - 1.0));
+	colour = mix(colour, model.dry.rgb, isDry ? 1.0 : parched * kPatchYellow);
+	colour = mix(colour, far.rgb, blend);
+	float taken = coloured || isDry ? mix(1.0, grown, isDry ? 0.0 : 1.0 - blend) : 0.0;
+	plant.root = vec4(root, size);
+	plant.turn = packUnorm2x16(vec2(PlantChance(hash, kTurnUse), far.a));
+	plant.lean = packSnorm2x16(lean);
+	plant.colour = packUnorm4x8(vec4(sqrt(colour), taken));
+	plant.ground = packSnorm4x8(vec4(first.ba * 2.0 - 1.0, broad / kPlantBroadest, blend));
+	return true;
+}
+
+void main()
+{
+	uint group = gl_WorkGroupID.x;
+	uint local = gl_LocalInvocationIndex;
+	PlantPatch patchOf = place.plants.patches.at[group];
+	PlantModel model = place.plants.models.at[patchOf.model];
+	if (local < 2u)
+		standing[local] = 0u;
+	barrier();
+
+	uvec2 cell = uvec2(patchOf.cells & 0xFFFFu, patchOf.cells >> 16u) +
+	             uvec2(local % kPlantPatchCells, local / kPlantPatchCells);
+	PlantInstance plant;
+	bool stands = PlantOf(patchOf, model, place.plants.tiles.at[patchOf.tile], cell, plant);
+	if (stands)
+		atomicOr(standing[local / 32u], 1u << (local % 32u));
+	barrier();
+
+	uint low = standing[0];
+	uint high = standing[1];
+	uint first = group * kPlantPatchPlants;
+	if (stands)
+	{
+		uint before = 1u << (local % 32u);
+		uint index = local < 32u ? bitCount(low & (before - 1u))
+		                         : bitCount(low) + bitCount(high & (before - 1u));
+		place.plants.instances.at[first + index] = plant;
+	}
+	if (local < kPlantParts)
+	{
+		uvec4 part = model.parts[patchOf.level * kPlantParts + local];
+		place.plants.commands.at[group * kPlantParts + local] = PlantCommand(
+		    part.x, part.x == 0u ? 0u : bitCount(low) + bitCount(high), part.y, 0, first);
+	}
+}

@@ -69,6 +69,9 @@ static_assert(Geometry::kMaterialTextureSlots % kSlotSetsPerWord == 0);
 // The words the slots' sets take, and the vectors those take, the last padded.
 constexpr std::size_t kSlotSetWords = Geometry::kMaterialTextureSlots / kSlotSetsPerWord;
 constexpr std::size_t kSlotSetVectors = Math::DivideUp(kSlotSetWords, kSlotsPerVector);
+static_assert(
+    MaterialCache::kBlockParameters ==
+    (Geometry::kMaterialTextureSlots / kSlotsPerVector) + kSlotSetVectors + 1);
 static_assert(Geometry::MaterialSets::kNoSet < (1u << kSetBitsPerSlot));
 
 // A slot's word holds its texture's element of the table in its low bits and, above them, the level

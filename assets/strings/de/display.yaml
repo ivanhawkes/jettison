@@ -12,6 +12,7 @@ display:
     soft_shadows: "Weiche Schatten"
     glossy_reflections: "Matte Spiegelungen"
     cinematic_hair: "Filmreifes Haar"
+    plants: "Pflanzen"
     reduce_flashing: "Flackern verringern"
     meshlets: "Meshlet-Geometrie"
     geometry_budget: "Speicher für Geometrie"

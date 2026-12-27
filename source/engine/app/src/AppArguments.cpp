@@ -98,6 +98,8 @@ void TakeBest(AppArguments &arguments)
 		*pPart = pPart->value_or(true);
 	if (!arguments.glossyReflections)
 		arguments.glossyReflections = Render::GlossyReflections::High;
+	if (!arguments.plants)
+		arguments.plants = Render::PlantDetail::High;
 	if (arguments.geometryBudgetMiB == 0.0)
 		arguments.geometryBudgetMiB = kBestGeometryMiB;
 	if (arguments.textureBudgetMiB == 0.0)
@@ -165,7 +167,7 @@ void PrintUsage(const char *argv0)
 	       "[--geometry-budget <MiB>] [--texture-budget <MiB>] [--no-ray-tracing] "
 	       "[--[no-]ray-shadows] [--[no-]ray-occlusion] [--[no-]ray-reflections] "
 	       "[--[no-]soft-shadows] [--glossy-reflections <off | on | high>] "
-	       "[--[no-]cinematic-hair] "
+	       "[--[no-]cinematic-hair] [--plants <off | on | high>] "
 	       "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
 	       " [--no-sound] "
 	       "[--screenshot <file.png> [--after-frames <n>]]"
@@ -267,6 +269,18 @@ std::optional<AppArguments> ParseAppArguments(
 				return std::nullopt;
 			}
 			arguments.glossyReflections = level->second;
+		}
+		else if (argument == "--plants" && index + 1 < argc)
+		{
+			const auto detail = std::ranges::find(
+			    Render::kPlantDetailNames, std::string_view{argv[++index]},
+			    [](const auto &named) { return named.first; });
+			if (detail == Render::kPlantDetailNames.end())
+			{
+				PrintUsage(argv[0]);
+				return std::nullopt;
+			}
+			arguments.plants = detail->second;
 		}
 		else if (argument == "--cinematic-hair")
 			arguments.cinematicHair = true;
