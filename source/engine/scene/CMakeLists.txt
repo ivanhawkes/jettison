@@ -45,11 +45,13 @@ jettison_add_module(scene
 		EnTT::EnTT
 )
 
-# The scene tests load the test content's scenes and models (source/test/content), and drive a control
+# The scene tests load the test content's scenes and models (source/test/content) and hold the ground
+# sample's camera moves to their numbers (its cinematics/moves.sequence.yaml), and drive a control
 # rig the animation suite's fixture writes with Epic's DNA library.
 if(TARGET jettison_scene_tests)
 	target_compile_definitions(jettison_scene_tests PRIVATE
-		JETTISON_TEST_CONTENT_DIR="${PROJECT_SOURCE_DIR}/source/test/content")
+		JETTISON_TEST_CONTENT_DIR="${PROJECT_SOURCE_DIR}/source/test/content"
+		JETTISON_GROUND_ASSETS_DIR="${PROJECT_SOURCE_DIR}/source/samples/ground/assets")
 	target_include_directories(jettison_scene_tests PRIVATE
 		"${PROJECT_SOURCE_DIR}/source/engine/animation/tests")
 	target_link_libraries(jettison_scene_tests PRIVATE openriglogic_dna)

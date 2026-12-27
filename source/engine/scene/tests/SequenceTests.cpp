@@ -5,10 +5,18 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
 #include <format>
+#include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include <jettison/animation/RigLoader.h>
+#include <jettison/core/Bytes.h>
+#include <jettison/core/File.h>
 #include <jettison/cues/CueQueue.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/resource/ResourceManager.h>
@@ -101,13 +109,16 @@ TEST_CASE("Sequence: a file's shots, roles and timeline are read as written")
 	CHECK(sequence.blendOut == 1.0);
 	CHECK(sequence.letterbox == 0.1f);
 	CHECK(sequence.shots[0].frame == 0);
-	CHECK(sequence.shots[0].look == kNoRole);
-	CHECK(sequence.shots[0].easing == Math::Easing::Linear);
-	CHECK(sequence.shots[0].fovFrom == 60.0f);
-	CHECK(sequence.shots[0].fovTo == 40.0f);
-	CHECK(sequence.shots[1].look == 1);
-	CHECK(sequence.shots[1].easing == Math::Easing::InOutCubic);
-	CHECK(sequence.shots[1].fovFrom == 0.0f);
+	REQUIRE(sequence.shots[0].aim.size() == 1);
+	CHECK(sequence.shots[0].aim[0].value.role == kNoRole);
+	CHECK(sequence.shots[0].travel.back().easing == Math::Easing::Linear);
+	REQUIRE(sequence.shots[0].fov.size() == 2);
+	CHECK(sequence.shots[0].fov[0].value == 60.0f);
+	CHECK(sequence.shots[0].fov[1].value == 40.0f);
+	CHECK(sequence.shots[0].fov[1].time == 2.0);
+	CHECK(sequence.shots[1].aim.at(0).value.role == 1);
+	CHECK(sequence.shots[1].travel.back().easing == Math::Easing::InOutCubic);
+	CHECK(sequence.shots[1].fov.empty());
 
 	// The events in time order.
 	REQUIRE(sequence.events.size() == 2);
@@ -282,10 +293,10 @@ TEST_CASE(
 	const std::string rail = "duration: 2\n    rail: [[0, 0, 10]]";
 	Sequence sequence = ReadSequence(OneShot(rail + "\n    aperture: 2.8\n    focus: [12, 4]"), "lens");
 	CHECK(sequence.shots[0].fNumber == 2.8f);
-	CHECK(sequence.shots[0].focusFrom == 12.0f);
-	CHECK(sequence.shots[0].focusTo == 4.0f);
+	CHECK(sequence.shots[0].focus.front().value.distance == 12.0f);
+	CHECK(sequence.shots[0].focus.back().value.distance == 4.0f);
 	sequence = ReadSequence(OneShot(rail + "\n    aperture: 4"), "lens");
-	CHECK(sequence.shots[0].focusFrom == 0.0f);
+	CHECK(sequence.shots[0].focus.empty());
 	CHECK(ReadSequence(kDock, "dock").shots[0].fNumber == 0.0f);
 
 	CHECK(
@@ -446,8 +457,8 @@ TEST_CASE(
 	const Sequence rolled = ReadSequence(
 	    OneShot("duration: 2\n    rail: [[0, 0, 10]]\n    easing: linear\n    roll: [0, 90]"),
 	    "rolled");
-	CHECK(rolled.shots.front().rollFrom == 0.0f);
-	CHECK(rolled.shots.front().rollTo == 90.0f);
+	CHECK(rolled.shots.front().roll.front().value == 0.0f);
+	CHECK(rolled.shots.front().roll.back().value == 90.0f);
 	CheckNear(up(SampleSequence(rolled, 0.0, {}, game, 45.0f).pose), {0.0, 1.0, 0.0}, 1e-6);
 	const double half = std::sqrt(0.5);
 	CheckNear(up(SampleSequence(rolled, 1.0, {}, game, 45.0f).pose), {-half, half, 0.0}, 1e-6);
@@ -459,9 +470,9 @@ TEST_CASE(
 	const Sequence held =
 	    ReadSequence(OneShot("duration: 2\n    rail: [[0, 0, 10]]\n    roll: [-90]"), "held");
 	CheckNear(up(SampleSequence(held, 1.0, {}, game, 45.0f).pose), {1.0, 0.0, 0.0}, 1e-6);
-	CHECK(
-	    ReadSequence(OneShot("duration: 2\n    rail: [[0, 0, 10]]"), "none").shots.front().rollTo ==
-	    0.0f);
+	CHECK(ReadSequence(OneShot("duration: 2\n    rail: [[0, 0, 10]]"), "none")
+	          .shots.front()
+	          .roll.empty());
 
 	// A shot blended to from a rolled one starts from its roll and turns to its own.
 	const Sequence cut = ReadSequence(
@@ -954,4 +965,672 @@ TEST_CASE("Sequence: a player starts from, shows and hands back the zoom the cam
 		++frames;
 	}
 	CHECK(frames >= 19);
+}
+
+
+namespace
+{
+// A sequence of the ground sample's, whose shots show each of the moves.
+Sequence GroundSequence(const std::string &name)
+{
+	const std::string path = "cinematics/" + name + ".sequence.yaml";
+	const auto bytes = Core::ReadFile(std::filesystem::path{JETTISON_GROUND_ASSETS_DIR} / path);
+	return ReadSequence(Core::AsText(bytes), path);
+}
+
+
+// The transforms of a sequence's roles, each where it is named to be, turned about its up by yaw.
+std::vector<glm::dmat4> Placed(
+    const Sequence &sequence, const std::map<std::string, glm::dvec3> &places, double yaw = 0.0)
+{
+	std::vector<glm::dmat4> roles;
+	for (const std::string &role : sequence.roles)
+		roles.push_back(
+		    glm::rotate(
+		        glm::translate(glm::dmat4{1.0}, places.at(role)), yaw, glm::dvec3{0.0, 1.0, 0.0}));
+	return roles;
+}
+
+
+// Where the roles of the ground sample's moves are, near enough.
+const std::map<std::string, glm::dvec3> kGroundPlaces{
+    {"walker", {3.0, 0.85, 14.0}},
+    {"lander", {-12.0, 1.6, 16.0}},
+    {"landing", {3.0, 0.18, 16.2}},
+    {"pad", {-12.0, 0.1, 16.0}}};
+
+
+// Where a point is in the frame, as shares of its width from the left and its height from the top, with
+// its depth along the view.
+glm::dvec3 InFrame(const SequenceView &view, const glm::dvec3 &point, double aspect = 16.0 / 9.0)
+{
+	const glm::dvec3 seen = glm::conjugate(view.pose.orientation) * (point - view.pose.position);
+	const double half = std::tan(0.5 * glm::radians(static_cast<double>(view.verticalFovDegrees)));
+	return {
+	    0.5 + 0.5 * seen.x / (-seen.z * half * aspect), 0.5 - 0.5 * seen.y / (-seen.z * half), -seen.z};
+}
+
+
+// How far a camera is turned to the left of -Z and up from the level, in degrees.
+glm::dvec2 Turned(const CameraPose &pose)
+{
+	const glm::dvec3 forward = Forward(pose);
+	return {
+	    glm::degrees(std::atan2(-forward.x, -forward.z)),
+	    glm::degrees(std::asin(std::clamp(forward.y, -1.0, 1.0)))};
+}
+
+
+// How level a camera's view is, as the cosine of its elevation: how much of a roll its side shows.
+double Level(const CameraPose &pose)
+{
+	return std::cos(glm::radians(Turned(pose).y));
+}
+
+
+// A resource manager over the ground sample's content and a scratch directory's.
+struct Stage
+{
+	explicit Stage(const std::filesystem::path &directory)
+	{
+		files.AddMount({"ground", JETTISON_GROUND_ASSETS_DIR});
+		files.AddMount({"base", directory});
+		RegisterSequenceLoader(resources);
+		Animation::RegisterRigLoader(resources);
+		camera = registry.create();
+		registry.emplace<CameraComponent>(camera).position = {0.0, 0.0, 50.0};
+	}
+
+
+	void Place(const std::string &id, const glm::dvec3 &place)
+	{
+		const entt::entity entity = registry.create();
+		registry.emplace<SceneEntityId>(entity, id);
+		registry.emplace<WorldTransformComponent>(entity).matrix =
+		    glm::translate(glm::dmat4{1.0}, place);
+	}
+
+
+	// Plays the sequence up to its first frame, once its files are in.
+	SequencePlayerComponent &Play(const std::string &name)
+	{
+		registry.emplace_or_replace<SequencePlayerComponent>(camera).file =
+		    "cinematics/" + name + ".sequence.yaml";
+		for (int load = 0; load < 4; ++load)
+		{
+			system.Update(registry, 0.0, nullptr);
+			worker.WaitIdle();
+			resources.Update();
+		}
+		system.Update(registry, 0.0, nullptr);
+		return registry.get<SequencePlayerComponent>(camera);
+	}
+
+	Vfs::FileSystem files;
+	Jobs::IoWorker worker;
+	Resource::ResourceManager resources{files, worker, {.hotReload = false, .pollInterval = {}}};
+	entt::registry registry;
+	entt::entity camera{entt::null};
+	SequenceSystem system{resources};
+};
+
+const CameraPose kGame{{0.0, 0.0, 50.0}, {1.0, 0.0, 0.0, 0.0}};
+
+// When each of the ground sample's moves starts, in seconds.
+constexpr double kTravel = 0.0;
+constexpr double kPan = 6.0;
+constexpr double kPull = 10.0;
+constexpr double kDollyZoom = 15.0;
+constexpr double kFraming = 19.0;
+constexpr double kHandheld = 23.0;
+constexpr double kDrawn = 27.0;
+} // namespace
+
+
+TEST_CASE("Sequence moves: a rail follows a role's place and not its turn, its lag no matter of frames")
+{
+	const Sequence sequence = GroundSequence("moves");
+	const SequenceShot &shot = sequence.shots.at(0);
+	REQUIRE(shot.lag == 0.3);
+	const glm::dvec3 start = kGroundPlaces.at("walker");
+
+	// Along at 3 m/s and turning as he goes; the camera is where he was 0.3 s ago, once settled.
+	const auto follow = [&](int rate, auto placeAt)
+	{
+		std::vector<SequenceLag> lags;
+		SequenceView view;
+		for (int frame = 0; frame <= 5 * rate; ++frame)
+		{
+			const double time = static_cast<double>(frame) / rate;
+			auto places = kGroundPlaces;
+			places["walker"] = placeAt(time);
+			const std::vector<glm::dmat4> roles = Placed(sequence, places, 0.7 * time);
+			AdvanceLags(sequence, roles, frame == 0 ? 0.0 : 1.0 / rate, lags);
+			view = SampleSequence(
+			    sequence, kTravel + time, roles, kGame, 45.0f, {.lags = lags});
+			if (frame == 0)
+				CheckNear(view.pose.position, start + glm::dvec3{-3.5, 0.6, 1.5});
+		}
+		return view.pose.position;
+	};
+	const auto steady = [&](double time) { return start + glm::dvec3{0.0, 0.0, 3.0 * time}; };
+	const glm::dvec3 settled = follow(60, steady);
+	CheckNear(settled, steady(5.0 - 0.3) + RailPoint(shot, 5.0 / 6.0), 1e-6);
+
+	// Canted by two degrees half way: its right hand up out of the level.
+	const CameraPose canted =
+	    SampleSequence(sequence, 3.0, Placed(sequence, kGroundPlaces), kGame, 45.0f).pose;
+	CHECK(
+	    glm::degrees(std::asin((canted.orientation * glm::dvec3{1.0, 0.0, 0.0}).y / Level(canted))) ==
+	    doctest::Approx(2.0).epsilon(1e-5));
+	for (const int rate : {24, 30, 144, 240})
+		CheckNear(follow(rate, steady), settled, 1e-9);
+
+	// Speeding up all the while, at 2 m/s2, it is within a millimetre at any of them.
+	const auto quickening = [&](double time) { return start + glm::dvec3{0.0, 0.0, time * time}; };
+	for (const int rate : {24, 30, 144})
+		CheckNear(follow(rate, quickening), follow(240, quickening), 1e-3);
+
+	// With no lag it is on him exactly, and in the axes of the frame it names: turned a quarter, his
+	// trail and the rail are in the station's own.
+	const Sequence rigid = ReadSequence(
+	    OneShot("duration: 1\n    frame: station\n    follow: ship\n    rail: [1, 0, 0]"), "rigid");
+	const std::vector<glm::dmat4> roles{
+	    glm::rotate(glm::dmat4{1.0}, glm::half_pi<double>(), glm::dvec3{0.0, 1.0, 0.0}),
+	    glm::translate(glm::dmat4{1.0}, glm::dvec3{1.0e8, 5.0, 0.0})};
+	REQUIRE(rigid.roles == std::vector<std::string>{"station", "ship"});
+	CheckNear(
+	    SampleSequence(rigid, 0.5, roles, kGame, 45.0f).pose.position, {1.0e8, 5.0, -1.0}, 1e-6);
+}
+
+
+TEST_CASE("Sequence moves: a pan and a tilt turn the camera where it stands, evenly, in their own time")
+{
+	const Sequence sequence = GroundSequence("moves");
+	const std::vector<glm::dmat4> roles = Placed(sequence, kGroundPlaces);
+	const auto at = [&](double time)
+	{ return SampleSequence(sequence, kPan + time, roles, kGame, 45.0f).pose; };
+
+	// Held until its first key and after its last, and a hundred degrees in the three seconds between.
+	constexpr double kStep = 0.125;
+	for (double time = 0.0; time < 4.0; time += kStep)
+	{
+		CAPTURE(time);
+		const double share = std::clamp((time - 0.5) / 3.0, 0.0, 1.0);
+		const glm::dvec2 turned = Turned(at(time));
+		CHECK(std::abs(turned.x - (60.0 - 100.0 * share)) < 1e-4);
+		CHECK(std::abs(turned.y - -6.0 * time / 4.0) < 1e-4);
+		CheckNear(at(time).position, {-2.0, 1.7, 22.0});
+
+		// Level all the way: a pan does not roll the horizon.
+		CHECK(std::abs((at(time).orientation * glm::dvec3{1.0, 0.0, 0.0}).y) < 1e-9);
+	}
+
+	// In a role's frame it turns from that frame's -Z about its up, past a whole turn and over the top.
+	const Sequence round = ReadSequence(
+	    OneShot(
+	        "duration: 1\n    frame: pad\n    rail: [0, 0, 0]\n    easing: linear\n    pan: [0, 720]"),
+	    "round");
+	const std::vector<glm::dmat4> pad{
+	    glm::rotate(glm::dmat4{1.0}, glm::half_pi<double>(), glm::dvec3{0.0, 1.0, 0.0})};
+	CheckNear(Forward(SampleSequence(round, 0.0, pad, kGame, 45.0f).pose), {-1.0, 0.0, 0.0});
+	CheckNear(Forward(SampleSequence(round, 0.125, pad, kGame, 45.0f).pose), {0.0, 0.0, 1.0});
+	CheckNear(Forward(SampleSequence(round, 0.5, pad, kGame, 45.0f).pose), {-1.0, 0.0, 0.0});
+	const Sequence over = ReadSequence(
+	    OneShot("duration: 1\n    rail: [0, 0, 0]\n    easing: linear\n    tilt: [0, 180]"), "over");
+	const CameraPose top = SampleSequence(over, 0.5, {}, kGame, 45.0f).pose;
+	CheckNear(Forward(top), {0.0, 1.0, 0.0});
+	CheckNear(top.orientation * glm::dvec3{0.0, 1.0, 0.0}, {0.0, 0.0, 1.0});
+
+	// Blended to, it ends on its own turn.
+	const Sequence blended = ReadSequence(
+	    OneShot("duration: 2\n    blend: 1\n    rail: [0, 0, 0]\n    pan: [90]"), "blended");
+	CheckNear(
+	    Forward(SampleSequence(blended, 1.0 - 1e-9, {}, kGame, 45.0f).pose), {-1.0, 0.0, 0.0}, 1e-6);
+	CheckNear(Forward(SampleSequence(blended, 1.0, {}, kGame, 45.0f).pose), {-1.0, 0.0, 0.0});
+}
+
+
+TEST_CASE("Sequence moves: the rail, the aim, the zoom and the focus each keep their own time")
+{
+	const Sequence sequence = GroundSequence("moves");
+	const std::vector<glm::dmat4> roles = Placed(sequence, kGroundPlaces);
+	const auto at = [&](double time)
+	{ return SampleSequence(sequence, kPull + time, roles, kGame, 45.0f); };
+	const glm::dvec3 lander = kGroundPlaces.at("lander");
+	const glm::dvec3 landing = kGroundPlaces.at("landing");
+
+	// The rail is at each point at its time, and waits at the one its keys name twice.
+	CheckNear(at(0.0).pose.position, {-5.0, 2.2, 24.0});
+	for (const double time : {2.0, 2.4, 3.0})
+		CheckNear(at(time).pose.position, {-4.0, 1.8, 21.0}, 1e-6);
+	CHECK(glm::length(at(3.5).pose.position - glm::dvec3{-4.0, 1.8, 21.0}) > 0.05);
+	CheckNear(at(4.999999).pose.position, {-1.0, 1.6, 20.0}, 1e-6);
+
+	// The aim is on the one, then on the other, and between the two of them half way through the whip.
+	for (const double time : {0.0, 1.0, 2.2})
+		CheckNear(
+		    Forward(at(time).pose),
+		    glm::normalize(lander + glm::dvec3{0.0, 0.3, 0.0} - at(time).pose.position), 1e-9);
+	for (const double time : {2.8, 4.0, 4.9})
+		CheckNear(Forward(at(time).pose), glm::normalize(landing - at(time).pose.position), 1e-9);
+	CheckNear(
+	    Forward(at(2.5).pose),
+	    glm::normalize(
+	        0.5 * (lander + glm::dvec3{0.0, 0.3, 0.0} + landing) - at(2.5).pose.position),
+	    1e-6);
+
+	// The zoom is over by two seconds, and the focus pulled from one's depth to the other's.
+	CHECK(at(0.0).verticalFovDegrees == 35.0f);
+	CHECK(at(2.0).verticalFovDegrees == 28.0f);
+	CHECK(at(4.5).verticalFovDegrees == 28.0f);
+	for (const double time : {0.0, 1.5, 2.2})
+		CHECK(at(time).focus == doctest::Approx(InFrame(at(time), lander).z).epsilon(1e-6));
+	for (const double time : {3.4, 4.5})
+		CHECK(at(time).focus == doctest::Approx(InFrame(at(time), landing).z).epsilon(1e-6));
+
+	// Whichever moves: the lander risen three metres is in focus still.
+	auto risen = kGroundPlaces;
+	risen["lander"].y += 3.0;
+	const SequenceView view =
+	    SampleSequence(sequence, kPull + 1.0, Placed(sequence, risen), kGame, 45.0f);
+	CHECK(view.focus == doctest::Approx(InFrame(view, risen["lander"]).z).epsilon(1e-6));
+	CHECK(view.focus != at(1.0).focus);
+
+	// An aim of three points passes through the middle one at its time.
+	const Sequence through = ReadSequence(
+	    OneShot(
+	        "duration: 4\n    rail: [0, 0, 10]\n    lookAt: [{time: 0, at: [-5, 0, 0]}, {time: 1, at: "
+	        "[0, 4, 0]}, {time: 4, at: [5, 0, 0]}]"),
+	    "through");
+	CheckNear(
+	    Forward(SampleSequence(through, 1.0, {}, kGame, 45.0f).pose),
+	    glm::normalize(glm::dvec3{0.0, 4.0, -10.0}));
+
+	// A key's own easing is how the time to it is spent, in place of the shot's.
+	const Sequence eased = ReadSequence(
+	    OneShot(
+	        "duration: 2\n    rail: [0, 0, 10]\n    fov: [{time: 0, value: 20}, {time: 1, value: 40, "
+	        "easing: linear}, {time: 2, value: 60, easing: inQuad}]"),
+	    "eased");
+	CHECK(SampleSequence(eased, 0.25, {}, kGame, 45.0f).verticalFovDegrees == doctest::Approx(25.0f));
+	CHECK(SampleSequence(eased, 1.5, {}, kGame, 45.0f).verticalFovDegrees == doctest::Approx(45.0f));
+}
+
+
+TEST_CASE("Sequence moves: a dolly zoom keeps its subject the same size to a pixel")
+{
+	// Two metres up the lander, on a frame of 2160 lines that takes in seven.
+	constexpr double kLines = 2160.0;
+	const auto lines = [&](const SequenceView &view, const glm::dvec3 &subject, double aspect)
+	{
+		const glm::dvec3 up = view.pose.orientation * glm::dvec3{0.0, 1.0, 0.0};
+		return kLines *
+		       (InFrame(view, subject - up, aspect).y - InFrame(view, subject + up, aspect).y);
+	};
+	const Sequence sequence = GroundSequence("moves");
+	auto places = kGroundPlaces;
+	float narrowest = 180.0f;
+	float widest = 0.0f;
+	for (double time = 0.0; time < 4.0; time += 0.1)
+	{
+		CAPTURE(time);
+
+		// It moves too, and is held none the less.
+		places["lander"] = kGroundPlaces.at("lander") + glm::dvec3{0.0, 0.3 * time, 0.2 * time};
+		const SequenceView view = SampleSequence(
+		    sequence, kDollyZoom + time, Placed(sequence, places), kGame, 45.0f);
+		CHECK(std::abs(lines(view, places["lander"], 16.0 / 9.0) - kLines * 2.0 / 7.0) < 0.01);
+		narrowest = std::min(narrowest, view.verticalFovDegrees);
+		widest = std::max(widest, view.verticalFovDegrees);
+	}
+	CHECK(widest > 1.8f * narrowest);
+
+	// Held off the centre, it is as large there.
+	const Sequence framed = ReadSequence(
+	    OneShot(
+	        "duration: 1\n    rail: [[0, 1, 20], [0, 1, 5]]\n    lookAt: [0, 2, 0]\n    dollyZoom: 4\n"
+	        "    framing: [0.2, 0.7]"),
+	    "framed");
+	for (double time = 0.0; time < 1.0; time += 0.1)
+	{
+		CAPTURE(time);
+		const SequenceView view =
+		    SampleSequence(framed, time, {}, kGame, 45.0f, {.aspect = 2.39});
+		CHECK(std::abs(lines(view, {0.0, 2.0, 0.0}, 2.39) - kLines / 2.0) < 0.01);
+		CheckNear(
+		    InFrame(view, {0.0, 2.0, 0.0}, 2.39), {0.2, 0.7, InFrame(view, {0.0, 2.0, 0.0}, 2.39).z},
+		    1e-6);
+	}
+
+	// Come up to what it looks at, it opens no wider than a picture.
+	const Sequence reached = ReadSequence(
+	    OneShot("duration: 1\n    rail: [0, 0, 0]\n    lookAt: [0, 0, 0]\n    dollyZoom: 4"),
+	    "reached");
+	CHECK(SampleSequence(reached, 0.5, {}, kGame, 45.0f).verticalFovDegrees == doctest::Approx(150.0f));
+}
+
+
+TEST_CASE("Sequence moves: a subject is held where in the frame it is asked, level, whatever the shape")
+{
+	const Sequence sequence = GroundSequence("moves");
+	const std::vector<glm::dmat4> roles = Placed(sequence, kGroundPlaces);
+	for (const double aspect : {16.0 / 9.0, 4.0 / 3.0, 0.5})
+		for (double time = 0.0; time < 4.0; time += 0.25)
+		{
+			CAPTURE(aspect);
+			CAPTURE(time);
+			const SequenceView view =
+			    SampleSequence(sequence, kFraming + time, roles, kGame, 45.0f, {.aspect = aspect});
+			const glm::dvec3 held = InFrame(view, kGroundPlaces.at("lander"), aspect);
+			CHECK(std::abs(held.x - 0.3) < 1e-6);
+			CHECK(std::abs(held.y - 0.6) < 1e-6);
+			CHECK(std::abs((view.pose.orientation * glm::dvec3{1.0, 0.0, 0.0}).y) < 1e-9);
+		}
+
+	// Its focus is pulled by metres, from the shot's first to its second.
+	const auto focus = [&](double time)
+	{ return SampleSequence(sequence, kFraming + time, roles, kGame, 45.0f).focus; };
+	CHECK(focus(0.0) == 11.3f);
+	CHECK(focus(2.0) == doctest::Approx(8.85f));
+	CHECK(focus(3.999999) == doctest::Approx(6.4f));
+
+	// Rolled, it is held there still.
+	const Sequence rolled = ReadSequence(
+	    OneShot(
+	        "duration: 1\n    rail: [3, 4, 5]\n    lookAt: [0, 0, 0]\n    roll: 30\n    framing: [0.8, "
+	        "0.25]"),
+	    "rolled");
+	const glm::dvec3 held = InFrame(SampleSequence(rolled, 0.5, {}, kGame, 45.0f), glm::dvec3{0.0});
+	CHECK(std::abs(held.x - 0.8) < 1e-6);
+	CHECK(std::abs(held.y - 0.25) < 1e-6);
+}
+
+
+TEST_CASE("Sequence moves: a hand's sway is its seed's, small, and closes on itself")
+{
+	const Sequence sequence = GroundSequence("moves");
+	const std::vector<glm::dmat4> roles = Placed(sequence, kGroundPlaces);
+	Sequence still = sequence;
+	still.shots.at(5).handheld.strength = 0.0f;
+	Sequence other = sequence;
+	other.shots.at(5).handheld.seed = 8;
+	const auto sample = [&](const Sequence &from, double time)
+	{ return SampleSequence(from, kHandheld + time, roles, kGame, 45.0f).pose; };
+	const auto turn = [](const CameraPose &a, const CameraPose &b)
+	{ return glm::degrees(std::acos(std::min(1.0, glm::dot(Forward(a), Forward(b))))); };
+
+	double furthest = 0.0;
+	double drift = 0.0;
+	double apart = 0.0;
+	double quickest = 0.0;
+	constexpr double kFrame = 1.0 / 60.0;
+	for (double time = 0.0; time < 4.0 - kFrame; time += kFrame)
+	{
+		const CameraPose held = sample(sequence, time);
+		CHECK(held.orientation == sample(GroundSequence("moves"), time).orientation);
+		furthest = std::max(furthest, turn(held, sample(still, time)));
+		drift = std::max(drift, glm::length(held.position - sample(still, time).position));
+		apart = std::max(apart, turn(held, sample(other, time)));
+		quickest = std::max(quickest, turn(held, sample(sequence, time + kFrame)));
+	}
+	CHECK(furthest > 0.1);
+	CHECK(furthest < 1.0);
+	CHECK(drift > 0.002);
+	CHECK(drift < 0.03);
+	CHECK(apart > 0.1);
+
+	// A steady hand turns by under three degrees a second.
+	CHECK(quickest / kFrame < 3.0);
+
+	// The shot's end is its start, so played round it goes on with no step.
+	const Sequence alone = ReadSequence(
+	    OneShot("duration: 3.7\n    rail: [0, 0, 5]\n    handheld: {strength: 2, speed: 1.5, seed: 3}"),
+	    "alone");
+	const CameraPose first = SampleSequence(alone, 0.0, {}, kGame, 45.0f, {.ends = false}).pose;
+	const CameraPose last = SampleSequence(alone, 3.7, {}, kGame, 45.0f, {.ends = false}).pose;
+	CheckNear(first.position, last.position, 1e-9);
+	CheckNear(Forward(first), Forward(last), 1e-9);
+	CHECK(turn(first, SampleSequence(alone, 1.0, {}, kGame, 45.0f, {.ends = false}).pose) > 0.05);
+
+	// The strength alone is the short way of it.
+	CHECK(
+	    ReadSequence(OneShot("duration: 1\n    rail: [0, 0, 5]\n    handheld: 0.5"), "short")
+	        .shots[0]
+	        .handheld.strength == 0.5f);
+}
+
+
+TEST_CASE("Sequence moves: a sequence goes there and back with no step, until it is let end")
+{
+	const Scratch scratch;
+	Stage stage{scratch.Directory()};
+	stage.Place("lander", kGroundPlaces.at("lander"));
+	stage.Play("moves-back");
+	std::vector<SequenceEventFired> events;
+	constexpr double kFrame = 0.03;
+	const Sequence sequence = GroundSequence("moves-back");
+	const std::vector<glm::dmat4> roles = Placed(sequence, kGroundPlaces);
+
+	// Four seconds there and four back, twice and a half round: at each frame it is where the file has
+	// it at that time, and it never moves further in one than its rail is flown at.
+	double furthest = 0.0;
+	double clock = 0.0;
+	glm::dvec3 last = stage.registry.get<SequencePlayerComponent>(stage.camera).pose.position;
+	while (clock < 20.0)
+	{
+		stage.system.Update(stage.registry, kFrame, &events);
+		clock += kFrame;
+		CAPTURE(clock);
+		REQUIRE(stage.registry.all_of<SequencePlayerComponent>(stage.camera));
+		const auto &player = stage.registry.get<SequencePlayerComponent>(stage.camera);
+		const double phase = std::fmod(clock, 8.0);
+		const double expected = phase < 4.0 ? phase : 8.0 - phase;
+		CHECK(player.time == doctest::Approx(expected).epsilon(1e-6));
+		CHECK(player.weight == 1.0f);
+		CheckNear(
+		    player.pose.position,
+		    SampleSequence(sequence, expected, roles, kGame, 45.0f, {.ends = false}).pose.position,
+		    1e-5);
+		furthest = std::max(furthest, glm::length(player.pose.position - last));
+		last = player.pose.position;
+	}
+
+	// An easing in and out of a cube is at its quickest three times its mean speed.
+	CHECK(furthest < 1.05 * 3.0 * sequence.shots[0].lengths.back() / 4.0 * kFrame);
+
+	// Its event is heard on the way there alone: at 2, 10 and 18 s.
+	REQUIRE(events.size() == 3);
+	CHECK(events[2].name == "moves.risen");
+
+	// Set to play once, it goes back to its start if it is on its way, there again, and is over.
+	auto &player = stage.registry.get<SequencePlayerComponent>(stage.camera);
+	player.time = 1.0;
+	player.backward = true;
+	player.loop = SequenceLoop::Once;
+	int frames = 0;
+	for (; frames < 400 && stage.registry.all_of<SequencePlayerComponent>(stage.camera); ++frames)
+		stage.system.Update(stage.registry, kFrame, &events);
+	CHECK(frames == static_cast<int>(std::ceil(5.0 / kFrame)));
+	CHECK(events.size() == 4);
+}
+
+
+TEST_CASE("Sequence moves: a sequence played round goes on from its end, its tags held each time")
+{
+	// A ring round the origin that ends where it starts, begun with a blend from the game's camera; and
+	// two shots, whose first is blended to from the last once they have been round.
+	const Scratch scratch;
+	scratch.Put(
+	    "cinematics/ring.sequence.yaml",
+	    OneShot(
+	        "duration: 2\n    blend: 0.5\n    easing: linear\n    handheld: 1\n"
+	        "    rail: [[5, 0, 0], [0, 0, -5], [-5, 0, 0], [0, 0, 5], [5, 0, 0]]",
+	        "loop: round\nblendOut: 1\nevents: [{time: 0, name: start}, {time: 2, name: end}]\n"
+	        "tags: [{role: face, tag: speech, start: 0.5, end: 1}]\n"));
+	scratch.Put(
+	    "cinematics/pair.sequence.yaml",
+	    "version: 1\nloop: round\nshots:\n"
+	    "  - duration: 1\n    blend: 1\n    rail: [0, 0, 5]\n"
+	    "  - duration: 1\n    rail: [0, 0, 9]\n");
+	Stage stage{scratch.Directory()};
+	stage.Place("face", glm::dvec3{0.0});
+	const entt::entity face = FindById(stage.registry, "face");
+	stage.Play("ring");
+	std::vector<SequenceEventFired> events;
+	constexpr double kFrame = 0.02;
+	const Sequence ring = ReadSequence(
+	    OneShot(
+	        "duration: 2\n    rail: [[5, 0, 0], [0, 0, -5], [-5, 0, 0], [0, 0, 5], [5, 0, 0]]"),
+	    "ring");
+	const double evenly = ring.shots[0].lengths.back() / 2.0 * kFrame;
+	int held = 0;
+	bool holding = false;
+	glm::dvec3 last{0.0};
+	for (int frame = 1; frame <= 350; ++frame)
+	{
+		CAPTURE(frame);
+		stage.system.Update(stage.registry, kFrame, &events);
+		const auto &player = stage.registry.get<SequencePlayerComponent>(stage.camera);
+		const auto *pTags = stage.registry.try_get<Cues::TagsComponent>(face);
+		const bool now = pTags != nullptr && !pTags->tags.empty();
+		held += now && !holding ? 1 : 0;
+		holding = now;
+
+		// Once in from the game's camera it is all the sequence's, its last second too. Past the first
+		// shot's blend, which later rounds make from the last shot's end, each frame is one along the
+		// ring; and in it, and where the ring's ends meet, none is a step.
+		if (frame * kFrame >= 2.6 && std::fmod(frame * kFrame, 2.0) > 0.52)
+		{
+			CHECK(player.weight == 1.0f);
+			CHECK(glm::length(player.pose.position - last) == doctest::Approx(evenly).epsilon(0.05));
+		}
+		if (frame * kFrame > 0.5)
+		{
+			CHECK(player.weight == 1.0f);
+			CHECK(glm::length(player.pose.position - last) < 0.7);
+		}
+		last = player.pose.position;
+	}
+
+	// Seven seconds: three ends, and four starts.
+	CHECK(std::ranges::count(events, "start", &SequenceEventFired::name) == 4);
+	CHECK(std::ranges::count(events, "end", &SequenceEventFired::name) == 3);
+	CHECK(held == 4);
+
+	// The first time round the first shot is blended from the game's camera, 50 m off; the next, from
+	// the last shot's end, at 9.
+	stage.Play("pair");
+	const auto z = [&](double time)
+	{
+		auto &player = stage.registry.get<SequencePlayerComponent>(stage.camera);
+		while (player.time + 1e-9 < time)
+			stage.system.Update(stage.registry, 0.05, nullptr);
+		return player.pose.position.z;
+	};
+	CHECK(z(0.5) == doctest::Approx(27.5).epsilon(0.02));
+	CHECK(z(1.5) == doctest::Approx(9.0));
+	while (stage.registry.get<SequencePlayerComponent>(stage.camera).time > 1.0)
+		stage.system.Update(stage.registry, 0.05, nullptr);
+	CHECK(z(0.5) == doctest::Approx(7.0).epsilon(0.02));
+}
+
+
+TEST_CASE("Sequence moves: a camera drawn in Blender is a shot, its place, its aim and its lens")
+{
+	// As scripts/make-test-models.py draws it (DRAWN), about the pad, in the engine's axes.
+	const Scratch scratch;
+	scratch.Put(
+	    "cinematics/two.sequence.yaml",
+	    OneShot("duration: 1\n    camera: cinematics/none.glb"));
+	Stage stage{scratch.Directory()};
+	for (const auto &[id, place] : kGroundPlaces)
+		stage.Place(id, place);
+	auto &player = stage.Play("moves");
+	REQUIRE(player.started);
+	const glm::dvec3 pad = kGroundPlaces.at("pad");
+	const auto fov = [](double lens)
+	{ return 2.0 * glm::degrees(std::atan(36.0 / (16.0 / 9.0) / 2.0 / lens)); };
+	struct Drawn
+	{
+		double time;
+		glm::dvec3 place;
+		double lens;
+	};
+	for (const Drawn &drawn :
+	     {Drawn{0.0, {7.0, 1.2, -5.0}, 35.0}, Drawn{2.0, {8.0, 2.6, 1.0}, 35.0},
+	      Drawn{4.0 - 1e-6, {4.0, 1.6, 6.0}, 70.0}})
+	{
+		CAPTURE(drawn.time);
+		player.time = kDrawn + drawn.time;
+		stage.system.Update(stage.registry, 0.0, nullptr);
+		CheckNear(player.pose.position, pad + drawn.place, 1e-4);
+		CheckNear(
+		    Forward(player.pose), glm::normalize(glm::dvec3{0.0, 1.6, 0.0} - drawn.place), 1e-4);
+		CHECK(player.verticalFovDegrees == doctest::Approx(fov(drawn.lens)).epsilon(1e-4));
+		CHECK(std::abs((player.pose.orientation * glm::dvec3{1.0, 0.0, 0.0}).y) < 1e-4);
+	}
+
+	// Its lens lengthens between its keys.
+	player.time = kDrawn + 3.0;
+	stage.system.Update(stage.registry, 0.0, nullptr);
+	CHECK(player.verticalFovDegrees < fov(35.0) - 3.0);
+	CHECK(player.verticalFovDegrees > fov(70.0) + 3.0);
+
+	// One whose file is not there is reported, and the camera left to its rigs.
+	stage.registry.replace<SequencePlayerComponent>(stage.camera).file = "cinematics/two.sequence.yaml";
+	for (int load = 0; load < 4; ++load)
+	{
+		stage.system.Update(stage.registry, 0.1, nullptr);
+		stage.worker.WaitIdle();
+		stage.resources.Update();
+	}
+	CHECK_FALSE(stage.registry.all_of<SequencePlayerComponent>(stage.camera));
+}
+
+
+TEST_CASE("Sequence moves: what a shot cannot be told together, or by its keys, is refused")
+{
+	const auto refused = [](const std::string &shot, std::string_view why)
+	{
+		CAPTURE(shot);
+		const std::string refusal = Refusal(OneShot("duration: 2\n    " + shot));
+		CAPTURE(refusal);
+		CHECK((why.empty() ? refusal.empty() : refusal.find(why) != std::string::npos));
+	};
+	const std::string at = "rail: [0, 0, 0]\n    ";
+	refused(at + "fov: 40", "");
+	refused(at + "fov: [{time: 0, value: 40}, {time: 2, value: 30}]", "");
+	refused(at + "fov: [{time: 0, value: 40}, {time: 0, value: 30}]", "times rise within it");
+	refused(at + "fov: [{time: 0, value: 40}, {time: 2.1, value: 30}]", "times rise within it");
+	refused(at + "fov: [{time: -1, value: 40}]", "times rise within it");
+	refused(at + "fov: [{time: 0, value: 40}, 30]", "times rise within it");
+	refused(at + "fov: [{value: 40, easing: linear}, 30]", "times rise within it");
+	refused(at + "fov: [{time: 0, value: 190}]", "a field of view of");
+	refused("rail: [{time: 0, at: [0, 0, 0]}, [0, 0, 1]]", "a rail whose keys");
+	refused("rail: [{time: 1, at: [0, 0, 0]}, {time: 0, at: [0, 0, 1]}]", "a rail whose keys");
+	refused("rail: [{time: 0, at: [0, 0, 0]}, {time: 1, at: [0, 0, 0]}]", "");
+	refused(at + "lookAt: [[0, 0, 1], [0, 1, 1]]", "");
+	refused(at + "lookAt: [[0, 0, 1], [0, 1, 1], [0, 2, 1]]", "looks at");
+	refused(at + "pan: [0, .inf]", "a pan of");
+	refused(at + "tilt: [0, 1, 2]", "a tilt of");
+	refused(at + "pan: 10\n    look: ship", "turned by a pan or a tilt and looks");
+	refused(at + "tilt: 10\n    framing: [0.5, 0.5]", "turned by a pan or a tilt and looks");
+	refused(at + "pan: 10\n    aperture: 2", "no point it looks at to be focused on");
+	refused(at + "pan: 10\n    aperture: 2\n    focus: 3", "");
+	refused(at + "dollyZoom: 4\n    fov: 30", "a dolly zoom and a field of view");
+	refused(at + "dollyZoom: 0", "a dolly zoom of other than metres");
+	refused(at + "framing: [0.5, 1.1]", "a framing of other than");
+	refused(at + "framing: [.nan, 0.5]", "a framing of other than");
+	refused(at + "lag: 1", "a lag that is not seconds behind a role");
+	refused(at + "follow: ship\n    lag: -1", "a lag that is not seconds behind a role");
+	refused(at + "handheld: -1", "handheld by a strength");
+	refused(at + "handheld: {speed: 0}", "handheld by a strength");
+	refused(at + "aperture: 2\n    focus: [{role: ship}, {role: pad}]", "");
+	refused(at + "aperture: 2\n    focus: [{value: 3, role: ship}]", "a focus of other");
+	refused(at + "aperture: 2\n    focus: [{time: 1}]", "a focus of other");
+	refused(at + "camera: cinematics/drawn.glb", "a glTF's camera and a rail");
+	refused("camera: cinematics/drawn.glb\n    roll: 3", "a glTF's camera and a rail");
+	refused("camera: cinematics/drawn.glb\n    handheld: 1", "");
+	CHECK(Refusal(OneShot("duration: 2\n    rail: [0, 0, 0]", "loop: sideways\n")) != "");
 }

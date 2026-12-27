@@ -7,6 +7,7 @@
 #include <jettison/animation/RigLoader.h>
 
 #include <doctest/doctest.h>
+#include <fastgltf/base64.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 
@@ -20,6 +21,7 @@
 #include <format>
 #include <limits>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -629,6 +631,86 @@ TEST_CASE(
 	    doctest::Contains(
 	        "has the event 'release:face..mood', whose tag is not dotted names: models/slide.gltf"),
 	    std::runtime_error);
+}
+
+
+namespace
+{
+// A file with no mesh, of a camera a node carries under another a metre up, and a clip, Move, that
+// takes the camera from x = 0 to 1 in a second, by the pointer given of the numbers given it, as
+// Blender writes an animated lens.
+std::vector<std::byte> CameraFile(std::string_view pointer, std::span<const float, 2> numbers)
+{
+	const std::array<float, 10> values{0.0f, 1.0f, 0.0f, 0.0f,       0.0f,
+	                                   1.0f, 0.0f, 0.0f, numbers[0], numbers[1]};
+	const std::string text = std::format(
+	    R"({{"asset": {{"version": "2.0"}}, "extensionsUsed": ["KHR_animation_pointer"],
+		"nodes": [{{"translation": [0, 1, 0], "children": [1]}}, {{"camera": 0}}],
+		"cameras": [{{"type": "perspective", "perspective": {{"yfov": 0.5, "znear": 0.1}}}}],
+		"buffers": [{{"byteLength": 40, "uri": "data:application/octet-stream;base64,{}"}}],
+		"bufferViews": [{{"buffer": 0, "byteLength": 40}}],
+		"accessors": [
+			{{"bufferView": 0, "componentType": 5126, "count": 2, "type": "SCALAR",
+				"min": [0], "max": [1]}},
+			{{"bufferView": 0, "byteOffset": 8, "componentType": 5126, "count": 2, "type": "VEC3"}},
+			{{"bufferView": 0, "byteOffset": 32, "componentType": 5126, "count": 2, "type": "SCALAR"}}],
+		"animations": [{{"name": "Move",
+			"samplers": [{{"input": 0, "output": 2}}, {{"input": 0, "output": 1}}],
+			"channels": [
+				{{"sampler": 0, "target": {{"path": "pointer",
+					"extensions": {{"KHR_animation_pointer": {{"pointer": "{}"}}}}}}}},
+				{{"sampler": 1, "target": {{"node": 1, "path": "translation"}}}}]}}],
+		"scenes": [{{"nodes": [0]}}], "scene": 0}})",
+	    fastgltf::base64::encode(
+	        reinterpret_cast<const std::uint8_t *>(values.data()), sizeof(values)),
+	    pointer);
+	std::vector<std::byte> bytes(text.size());
+	std::memcpy(bytes.data(), text.data(), text.size());
+	return bytes;
+}
+} // namespace
+
+
+TEST_CASE("Rig loader: a camera with no mesh beside it is read with its clip, its lens's too")
+{
+	const auto read = [](std::string_view pointer, float from, float to)
+	{
+		return ReadGltfRig(
+		    *Jettison::Geometry::GltfFile::Parse(
+		        CameraFile(pointer, std::array{from, to}), "cinematics/move.gltf"));
+	};
+	const Rig rig = read("/cameras/0/perspective/yfov", 0.5f, 1.0f);
+	CHECK(rig.meshes.empty());
+	REQUIRE(rig.cameras.size() == 1);
+	CHECK(rig.cameras[0].nodeIndex == 1);
+	CHECK(rig.cameras[0].verticalFov == 0.5f);
+	REQUIRE(rig.clips.size() == 1);
+	CHECK(rig.clips[0].tracks.size() == 1);
+	REQUIRE(rig.clips[0].zooms.size() == 1);
+	const CameraSample half = rig.SampleCamera(0, rig.clips.data(), 0.5f);
+	CHECK(half.position == glm::vec3{0.5f, 1.0f, 0.0f});
+	CHECK(half.verticalFov == doctest::Approx(0.75f));
+	CHECK(rig.SampleCamera(0, rig.clips.data(), 9.0f).verticalFov == 1.0f);
+	CHECK(rig.SampleCamera(0, nullptr, 0.5f).position == glm::vec3{0.0f, 1.0f, 0.0f});
+	CHECK(rig.SampleCamera(0, nullptr, 0.5f).verticalFov == 0.5f);
+
+	// A pointer to anything else moves nothing, a camera the file lacks among them, and the channel
+	// after it is still read as its own.
+	for (const char *pointer :
+	     {"/cameras/0/perspective/znear", "/cameras/1/perspective/yfov", "/cameras/perspective/yfov",
+	      "/cameras//perspective/yfov", "/materials/0/alphaCutoff", ""})
+	{
+		CAPTURE(pointer);
+		const Rig other = read(pointer, 0.5f, 1.0f);
+		CHECK(other.clips.at(0).zooms.empty());
+		CHECK(other.SampleCamera(0, other.clips.data(), 1.0f).position == glm::vec3{1.0f, 1.0f, 0.0f});
+	}
+
+	// A lens of half a turn or none is refused.
+	for (const float angle : {0.0f, 3.2f, std::numeric_limits<float>::quiet_NaN()})
+		CHECK_THROWS_WITH_AS(
+		    read("/cameras/0/perspective/yfov", 0.5f, angle),
+		    doctest::Contains("gives a camera a field of view of other than"), std::runtime_error);
 }
 
 

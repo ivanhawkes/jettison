@@ -5,11 +5,16 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
+#include <numbers>
 #include <optional>
+#include <type_traits>
 
 #include <jettison/animation/ControlFile.h>
+#include <jettison/animation/Rig.h>
+#include <jettison/math/Random.h>
 #include <jettison/math/Spline.h>
 #include <jettison/math/Vector.h>
 #include <jettison/reflect/Reflect.h>
@@ -23,6 +28,35 @@ namespace
 // The widest field of view and the furthest roll either way, in degrees.
 constexpr float kHalfTurnDegrees = 180.0f;
 
+// The widest a dolly zoom opens, in degrees, as the camera comes up to what it holds: past it a
+// perspective's edges are too stretched to be a picture.
+constexpr double kWidestDollyZoom = 150.0;
+
+// How far off a shot that looks at nothing is taken to look, in metres, for a blend to or from it to
+// have a point to move.
+constexpr double kFreeReach = 10.0;
+
+// The most of a handheld camera's strength and its speed: ten times a steady hand's is past any
+// picture that can be watched.
+constexpr float kMostHandheld = 10.0f;
+
+// A hand's sway at a strength of 1, a best guess at a steady operator's: the furthest it turns about
+// each axis (up, across and the view), in degrees, and drifts along each of the frame's, in metres.
+constexpr glm::dvec3 kSwayDegrees{0.6, 0.6, 0.3};
+constexpr double kDriftMetres = 0.015;
+
+// The waves a sway is the sum of, each in turns a second at a speed of 1 and with its share of the
+// whole: a slow drift, a breath, and a tremor.
+struct SwayWave
+{
+	double rate;
+	double share;
+};
+constexpr std::array kSwayWaves{SwayWave{0.25, 0.6}, SwayWave{0.7, 0.3}, SwayWave{1.9, 0.1}};
+
+// How far a seed moves a wave's rate either way, as a share of it, so no two channels keep step.
+constexpr double kSwaySpread = 0.2;
+
 struct FadeKeyRecord
 {
 	double time{};
@@ -35,20 +69,67 @@ struct EventRecord
 	std::string name;
 };
 
+// A key of each of a shot's tracks, its value given alone where it has no time (Attribute::Alone).
+struct NumberKeyRecord
+{
+	std::optional<double> time;
+	float value{};
+	std::optional<Math::Easing> easing;
+};
+
+struct RailKeyRecord
+{
+	std::optional<double> time;
+	glm::dvec3 at{0.0};
+	std::optional<Math::Easing> easing;
+};
+
+struct AimKeyRecord
+{
+	std::optional<double> time;
+	std::string role;
+	glm::dvec3 at{0.0};
+	std::optional<Math::Easing> easing;
+};
+
+struct FocusKeyRecord
+{
+	std::optional<double> time;
+	float value{};
+	std::string role;
+	std::optional<glm::dvec3> at;
+	std::optional<Math::Easing> easing;
+};
+
+struct HandheldRecord
+{
+	float strength{1.0f};
+	float speed{1.0f};
+	std::uint64_t seed{};
+};
+
 struct ShotRecord
 {
 	double duration{};
 	double blend{};
 	std::string frame;
-	std::vector<glm::dvec3> rail;
+	std::string follow;
+	double lag{};
+	std::vector<RailKeyRecord> rail;
 	Math::Easing easing{Math::Easing::InOutCubic};
 	std::string look;
-	glm::dvec3 lookAt{0.0};
+	std::vector<AimKeyRecord> lookAt;
+	std::vector<NumberKeyRecord> pan;
+	std::vector<NumberKeyRecord> tilt;
 	std::string around;
-	std::vector<float> fov;
-	std::vector<float> roll;
+	std::vector<NumberKeyRecord> fov;
+	std::optional<float> dollyZoom;
+	std::optional<glm::vec2> framing;
+	std::vector<NumberKeyRecord> roll;
 	float aperture{};
-	std::vector<float> focus;
+	std::vector<FocusKeyRecord> focus;
+	std::optional<HandheldRecord> handheld;
+	std::string camera;
 	bool cinematicHair{};
 };
 
@@ -71,6 +152,7 @@ struct SequenceRecord
 	float letterbox{};
 	std::optional<GradeRecord> grade;
 	double blendOut{};
+	SequenceLoop loop{SequenceLoop::Once};
 	glm::vec3 fadeColor{0.0f};
 	std::vector<FadeKeyRecord> fade;
 	std::vector<ShotRecord> shots;
@@ -102,19 +184,54 @@ void RegisterTypes()
 		RegisterType<EventRecord>("Scene.SequenceEvent")
 		    .Field<&EventRecord::time>("time", Attribute::Saved)
 		    .Field<&EventRecord::name>("name", Attribute::Saved);
+		RegisterEnum<SequenceLoop>("Scene.SequenceLoop")
+		    .Value<SequenceLoop::Once>("once")
+		    .Value<SequenceLoop::Round>("round")
+		    .Value<SequenceLoop::Back>("back");
+		RegisterType<NumberKeyRecord>("Scene.SequenceKey")
+		    .Field<&NumberKeyRecord::time>("time", Attribute::Saved)
+		    .Field<&NumberKeyRecord::value>("value", Attribute::Saved | Attribute::Alone)
+		    .Field<&NumberKeyRecord::easing>("easing", Attribute::Saved);
+		RegisterType<RailKeyRecord>("Scene.SequenceRailKey")
+		    .Field<&RailKeyRecord::time>("time", Attribute::Saved)
+		    .Field<&RailKeyRecord::at>("at", Attribute::Saved | Attribute::Alone)
+		    .Field<&RailKeyRecord::easing>("easing", Attribute::Saved);
+		RegisterType<AimKeyRecord>("Scene.SequenceAimKey")
+		    .Field<&AimKeyRecord::time>("time", Attribute::Saved)
+		    .Field<&AimKeyRecord::role>("role", Attribute::Saved)
+		    .Field<&AimKeyRecord::at>("at", Attribute::Saved | Attribute::Alone)
+		    .Field<&AimKeyRecord::easing>("easing", Attribute::Saved);
+		RegisterType<FocusKeyRecord>("Scene.SequenceFocusKey")
+		    .Field<&FocusKeyRecord::time>("time", Attribute::Saved)
+		    .Field<&FocusKeyRecord::value>("value", Attribute::Saved | Attribute::Alone)
+		    .Field<&FocusKeyRecord::role>("role", Attribute::Saved)
+		    .Field<&FocusKeyRecord::at>("at", Attribute::Saved)
+		    .Field<&FocusKeyRecord::easing>("easing", Attribute::Saved);
+		RegisterType<HandheldRecord>("Scene.SequenceHandheld")
+		    .Field<&HandheldRecord::strength>("strength", Attribute::Saved | Attribute::Alone)
+		    .Field<&HandheldRecord::speed>("speed", Attribute::Saved)
+		    .Field<&HandheldRecord::seed>("seed", Attribute::Saved);
 		RegisterType<ShotRecord>("Scene.SequenceShot")
 		    .Field<&ShotRecord::duration>("duration", Attribute::Saved)
 		    .Field<&ShotRecord::blend>("blend", Attribute::Saved)
 		    .Field<&ShotRecord::frame>("frame", Attribute::Saved)
+		    .Field<&ShotRecord::follow>("follow", Attribute::Saved)
+		    .Field<&ShotRecord::lag>("lag", Attribute::Saved)
 		    .Field<&ShotRecord::rail>("rail", Attribute::Saved)
 		    .Field<&ShotRecord::easing>("easing", Attribute::Saved)
 		    .Field<&ShotRecord::look>("look", Attribute::Saved)
 		    .Field<&ShotRecord::lookAt>("lookAt", Attribute::Saved)
+		    .Field<&ShotRecord::pan>("pan", Attribute::Saved)
+		    .Field<&ShotRecord::tilt>("tilt", Attribute::Saved)
 		    .Field<&ShotRecord::around>("around", Attribute::Saved)
 		    .Field<&ShotRecord::fov>("fov", Attribute::Saved)
+		    .Field<&ShotRecord::dollyZoom>("dollyZoom", Attribute::Saved)
+		    .Field<&ShotRecord::framing>("framing", Attribute::Saved)
 		    .Field<&ShotRecord::roll>("roll", Attribute::Saved)
 		    .Field<&ShotRecord::aperture>("aperture", Attribute::Saved)
 		    .Field<&ShotRecord::focus>("focus", Attribute::Saved)
+		    .Field<&ShotRecord::handheld>("handheld", Attribute::Saved)
+		    .Field<&ShotRecord::camera>("camera", Attribute::Saved)
 		    .Field<&ShotRecord::cinematicHair>("cinematicHair", Attribute::Saved);
 		RegisterType<TagRecord>("Scene.SequenceTag")
 		    .Field<&TagRecord::role>("role", Attribute::Saved)
@@ -128,6 +245,7 @@ void RegisterTypes()
 		    .Field<&SequenceRecord::letterbox>("letterbox", Attribute::Saved)
 		    .Field<&SequenceRecord::grade>("grade", Attribute::Saved)
 		    .Field<&SequenceRecord::blendOut>("blendOut", Attribute::Saved)
+		    .Field<&SequenceRecord::loop>("loop", Attribute::Saved)
 		    .Field<&SequenceRecord::fadeColor>("fadeColor", Attribute::Saved)
 		    .Field<&SequenceRecord::fade>("fade", Attribute::Saved)
 		    .Field<&SequenceRecord::shots>("shots", Attribute::Saved)
@@ -158,79 +276,72 @@ std::size_t RoleIndex(Sequence &sequence, const std::string &role)
 }
 
 
-SequenceShot ToShot(
-    Sequence &sequence, const ShotRecord &record, std::size_t index, std::string_view file)
+// Whether the keys are timed, their times rising within the shot; nothing for keys that are neither
+// timed nor all values alone.
+template <typename Record>
+std::optional<bool> AreTimed(const std::vector<Record> &records, double duration)
 {
-	const std::string where = std::format("shot {}", index + 1);
-	if (!std::isfinite(record.duration) || !(record.duration > 0.0))
-		Refuse(file, where + " has no duration: it lasts more than no seconds");
-	if (!std::isfinite(record.blend) || record.blend < 0.0 || record.blend > record.duration)
-		Refuse(file, where + " blends in for longer than it lasts, or for less than no time");
-	if (record.rail.empty())
-		Refuse(file, where + " has no rail: a point at least, where the camera is");
-	for (std::size_t point = 0; point < record.rail.size(); ++point)
+	const bool timed = !records.empty() && records.front().time.has_value();
+	double last = -1.0;
+	for (const Record &record : records)
 	{
-		if (!Math::IsFinite(record.rail[point]))
-			Refuse(file, where + " has a rail point that is not finite");
-		if (point > 0 && record.rail[point] == record.rail[point - 1])
-			Refuse(file, std::format("{} has rail point {} twice in a row", where, point + 1));
+		if (record.time.has_value() != timed || (!timed && record.easing))
+			return std::nullopt;
+		if (!timed)
+			continue;
+		if (!(*record.time >= 0.0) || !(*record.time > last) || !(*record.time <= duration))
+			return std::nullopt;
+		last = *record.time;
 	}
-	if (!Math::IsFinite(record.lookAt))
-		Refuse(file, where + " looks at a point that is not finite");
-	if (record.fov.size() > 2 ||
-	    std::ranges::any_of(
-	        record.fov, [](float fov) { return !(fov > 0.0f) || !(fov < kHalfTurnDegrees); }))
-		Refuse(
-		    file, where + " has a field of view of other than one or two angles from 0 to 180 degrees");
-	if (record.roll.size() > 2 ||
-	    std::ranges::any_of(
-	        record.roll, [](float roll) { return !(std::abs(roll) <= kHalfTurnDegrees); }))
-		Refuse(file, where + " has a roll of other than one or two angles from -180 to 180 degrees");
-	// An aperture of 0 is none.
-	if (record.aperture != 0.0f && (std::isnan(record.aperture) || record.aperture < kLeastFNumber ||
-	                                record.aperture > kMostFNumber))
-		Refuse(
-		    file, std::format(
-		              "{} has an aperture that is not a real lens's f-number, from f/{} to f/{}", where,
-		              kLeastFNumber, kMostFNumber));
-	if (record.focus.size() > 2 ||
-	    std::ranges::any_of(
-	        record.focus, [](float focus)
-	        { return std::isnan(focus) || focus < kNearestFocus || focus > kFarthestFocus; }))
-		Refuse(
-		    file,
-		    std::format(
-		        "{} has a focus of other than one or two distances a real lens focuses at, from {} "
-		        "to {} metres",
-		        where, kNearestFocus, kFarthestFocus));
-	if (!record.focus.empty() && record.aperture == 0.0f)
-		Refuse(file, where + " has a focus but no aperture: a depth of field is an f-number's");
+	return timed;
+}
 
-	SequenceShot shot;
-	shot.duration = record.duration;
-	shot.blend = record.blend;
-	shot.frame = RoleIndex(sequence, record.frame);
-	shot.look = RoleIndex(sequence, record.look);
-	shot.around = RoleIndex(sequence, record.around);
-	shot.rail = record.rail;
-	shot.easing = record.easing;
-	shot.lookAt = record.lookAt;
-	if (!record.fov.empty())
+
+// A shot's field as its track: its keys at their times, each eased as the shot is where it says
+// nothing, or one value held, or two from the shot's start to its end. Nothing for any other field, or
+// for a value ValueOf gives nothing for.
+template <typename Record, typename Convert>
+auto ToTrack(const std::vector<Record> &records, const ShotRecord &shot, Convert ValueOf)
+    -> std::optional<SequenceTrack<typename std::invoke_result_t<Convert, const Record &>::value_type>>
+{
+	const std::optional<bool> timed = AreTimed(records, shot.duration);
+	if (!timed || (!*timed && records.size() > 2))
+		return std::nullopt;
+	SequenceTrack<typename std::invoke_result_t<Convert, const Record &>::value_type> track;
+	for (const Record &record : records)
 	{
-		shot.fovFrom = record.fov.front();
-		shot.fovTo = record.fov.back();
+		const auto value = ValueOf(record);
+		if (!value)
+			return std::nullopt;
+		const double time = *timed ? *record.time : track.empty() ? 0.0 : shot.duration;
+		track.push_back({time, *value, record.easing.value_or(shot.easing)});
 	}
-	if (!record.roll.empty())
+	return track;
+}
+
+
+// The rail's points and their lengths, a point its keys wait at once, and how far along it the camera
+// is as they have it: at even speed from its start to its end, where they have no times.
+void LayRail(
+    const ShotRecord &record, const std::string &where, std::string_view file, SequenceShot &shot)
+{
+	const std::optional<bool> timed = AreTimed(record.rail, record.duration);
+	if (!timed)
+		Refuse(
+		    file, where + " has a rail whose keys are neither all points alone nor all at times that "
+		                  "rise within it");
+	std::vector<std::size_t> places;
+	for (std::size_t key = 0; key < record.rail.size(); ++key)
 	{
-		shot.rollFrom = record.roll.front();
-		shot.rollTo = record.roll.back();
-	}
-	shot.cinematicHair = record.cinematicHair;
-	shot.fNumber = record.aperture;
-	if (!record.focus.empty())
-	{
-		shot.focusFrom = record.focus.front();
-		shot.focusTo = record.focus.back();
+		const glm::dvec3 &point = record.rail[key].at;
+		if (!Math::IsFinite(point))
+			Refuse(file, where + " has a rail point that is not finite");
+		const bool again = !shot.rail.empty() && point == shot.rail.back();
+		if (again && !*timed)
+			Refuse(file, std::format("{} has rail point {} twice in a row", where, key + 1));
+		if (!again)
+			shot.rail.push_back(point);
+		places.push_back(shot.rail.size() - 1);
 	}
 
 	// The length along the spline at each sample, which RailPoint walks to fly it evenly.
@@ -246,6 +357,156 @@ SequenceShot ToShot(
 			last = point;
 		}
 	}
+	if (!*timed)
+	{
+		shot.travel = {{0.0, 0.0f, record.easing}, {record.duration, 1.0f, record.easing}};
+		return;
+	}
+	for (std::size_t key = 0; key < places.size(); ++key)
+	{
+		const double length = shot.lengths.back();
+		const double share = length > 0.0 ? shot.lengths[places[key] * kRailSamples] / length : 0.0;
+		shot.travel.push_back(
+		    {*record.rail[key].time, static_cast<float>(share),
+		     record.rail[key].easing.value_or(record.easing)});
+	}
+}
+
+
+SequenceShot ToShot(
+    Sequence &sequence, const ShotRecord &record, std::size_t index, std::string_view file)
+{
+	const std::string where = std::format("shot {}", index + 1);
+	if (!std::isfinite(record.duration) || !(record.duration > 0.0))
+		Refuse(file, where + " has no duration: it lasts more than no seconds");
+	if (!std::isfinite(record.blend) || record.blend < 0.0 || record.blend > record.duration)
+		Refuse(file, where + " blends in for longer than it lasts, or for less than no time");
+	const bool turned = !record.pan.empty() || !record.tilt.empty();
+	const bool drawn = !record.camera.empty();
+	const bool looks = !record.look.empty() || !record.lookAt.empty();
+	if (drawn &&
+	    (turned || looks || !record.rail.empty() || !record.fov.empty() || record.dollyZoom ||
+	     record.framing || !record.roll.empty()))
+		Refuse(file, where + " has a glTF's camera and a rail, an aim, a zoom or a roll of its own");
+	if (turned && (looks || record.dollyZoom || record.framing))
+		Refuse(file, where + " is turned by a pan or a tilt and looks at a point too");
+	if (record.dollyZoom && !record.fov.empty())
+		Refuse(file, where + " has a dolly zoom and a field of view");
+	if (record.dollyZoom && (!std::isfinite(*record.dollyZoom) || !(*record.dollyZoom > 0.0f)))
+		Refuse(file, where + " has a dolly zoom of other than metres above 0");
+	if (record.framing &&
+	    (glm::any(glm::lessThan(*record.framing, glm::vec2{0.0f})) ||
+	     glm::any(glm::greaterThan(*record.framing, glm::vec2{1.0f})) ||
+	     !Math::IsFinite(*record.framing)))
+		Refuse(file, where + " has a framing of other than two shares of the frame from 0 to 1");
+	if (!std::isfinite(record.lag) || record.lag < 0.0 || (record.lag > 0.0 && record.follow.empty()))
+		Refuse(file, where + " has a lag that is not seconds behind a role it follows");
+	if (record.rail.empty() && !drawn)
+		Refuse(file, where + " has no rail: a point at least, where the camera is");
+
+	SequenceShot shot;
+	shot.duration = record.duration;
+	shot.blend = record.blend;
+	shot.frame = RoleIndex(sequence, record.frame);
+	const std::size_t look = RoleIndex(sequence, record.look);
+	shot.around = RoleIndex(sequence, record.around);
+	shot.follow = RoleIndex(sequence, record.follow);
+	shot.lag = record.lag;
+	shot.camera = record.camera;
+	if (!drawn)
+		LayRail(record, where, file, shot);
+
+	if (!turned && !drawn)
+	{
+		auto aim = ToTrack(
+		    record.lookAt, record,
+		    [&](const AimKeyRecord &key) -> std::optional<SequencePoint>
+		    {
+			    if (!Math::IsFinite(key.at))
+				    return std::nullopt;
+			    return SequencePoint{key.role.empty() ? look : RoleIndex(sequence, key.role), key.at};
+		    });
+		if (!aim)
+			Refuse(
+			    file, where + " looks at a point that is not finite, or at other than one or two "
+			                  "points or keys of them whose times rise within it");
+		shot.aim = std::move(*aim);
+		if (shot.aim.empty())
+			shot.aim.push_back({0.0, {look, glm::dvec3{0.0}}, record.easing});
+	}
+
+	const auto numbers =
+	    [&](const std::vector<NumberKeyRecord> &records, std::string_view what, auto taken)
+	{
+		auto track = ToTrack(
+		    records, record, [&](const NumberKeyRecord &key)
+		    { return taken(key.value) ? std::optional{key.value} : std::nullopt; });
+		if (!track)
+			Refuse(
+			    file,
+			    std::format("{} has {}, or keys of them whose times rise within it", where, what));
+		return std::move(*track);
+	};
+	const auto finite = [](float angle) { return std::isfinite(angle); };
+	shot.pan = numbers(record.pan, "a pan of other than one or two angles in degrees", finite);
+	shot.tilt = numbers(record.tilt, "a tilt of other than one or two angles in degrees", finite);
+	shot.fov = numbers(
+	    record.fov, "a field of view of other than one or two angles from 0 to 180 degrees",
+	    [](float fov) { return fov > 0.0f && fov < kHalfTurnDegrees; });
+	shot.roll = numbers(
+	    record.roll, "a roll of other than one or two angles from -180 to 180 degrees",
+	    [](float roll) { return std::abs(roll) <= kHalfTurnDegrees; });
+	shot.dollyZoom = record.dollyZoom.value_or(0.0f);
+	shot.framing = record.framing;
+
+	// An aperture of 0 is none.
+	if (record.aperture != 0.0f && (std::isnan(record.aperture) || record.aperture < kLeastFNumber ||
+	                                record.aperture > kMostFNumber))
+		Refuse(
+		    file, std::format(
+		              "{} has an aperture that is not a real lens's f-number, from f/{} to f/{}", where,
+		              kLeastFNumber, kMostFNumber));
+	auto focus = ToTrack(
+	    record.focus, record,
+	    [&](const FocusKeyRecord &key) -> std::optional<SequenceFocus>
+	    {
+		    if (key.role.empty() && !key.at)
+			    return key.value >= kNearestFocus && key.value <= kFarthestFocus
+			               ? std::optional{SequenceFocus{key.value, {}}}
+			               : std::nullopt;
+		    const glm::dvec3 at = key.at.value_or(glm::dvec3{0.0});
+		    if (key.value != 0.0f || !Math::IsFinite(at))
+			    return std::nullopt;
+		    return SequenceFocus{0.0f, {RoleIndex(sequence, key.role), at}};
+	    });
+	if (!focus)
+		Refuse(
+		    file,
+		    std::format(
+		        "{} has a focus of other than one or two distances a real lens focuses at, from {} "
+		        "to {} metres, or points in place of them, or keys of either whose times rise within "
+		        "it",
+		        where, kNearestFocus, kFarthestFocus));
+	shot.focus = std::move(*focus);
+	if (!shot.focus.empty() && record.aperture == 0.0f)
+		Refuse(file, where + " has a focus but no aperture: a depth of field is an f-number's");
+	if (record.aperture != 0.0f && shot.focus.empty() && shot.aim.empty())
+		Refuse(file, where + " has an aperture, no focus, and no point it looks at to be focused on");
+	shot.fNumber = record.aperture;
+
+	if (record.handheld)
+	{
+		const HandheldRecord &hand = *record.handheld;
+		if (!(hand.strength >= 0.0f) || !(hand.strength <= kMostHandheld) || !(hand.speed > 0.0f) ||
+		    !(hand.speed <= kMostHandheld))
+			Refuse(
+			    file, std::format(
+			              "{} is handheld by a strength other than from 0 to {}, or a speed other than "
+			              "above 0 to {}",
+			              where, kMostHandheld, kMostHandheld));
+		shot.handheld = {hand.strength, hand.speed, hand.seed};
+	}
+	shot.cinematicHair = record.cinematicHair;
 	return shot;
 }
 
@@ -291,36 +552,237 @@ glm::dquat Aimed(const glm::dvec3 &aim, const glm::dquat &otherwise, const glm::
 }
 
 
-ShotPose PoseAt(const SequenceShot &shot, double time, std::span<const glm::dmat4> roles, float gameFov)
+// Where a time is among a track's keys: the keys either side, one key twice before the first and past
+// the last, and the share of the way between them. An easing that goes past its end is held there: past
+// it a zoom can reach no angle, and a rail has no more of itself.
+struct KeySpan
 {
-	// An easing that goes past its end is held there, as the rail is: past it a zoom can reach no
-	// angle.
-	const double share = std::clamp(
-	    Math::Ease(shot.easing, static_cast<float>(std::clamp(time / shot.duration, 0.0, 1.0))), 0.0f,
-	    1.0f);
-	const CameraPose frame = FrameOf(shot.frame, roles);
-	const CameraPose lookFrame = shot.look == kNoRole ? frame : FrameOf(shot.look, roles);
-	const glm::dvec3 position = frame.position + frame.orientation * RailPoint(shot, share);
-	const glm::dvec3 target = lookFrame.position + lookFrame.orientation * shot.lookAt;
-	const glm::dvec3 up = frame.orientation * glm::dvec3{0.0, 1.0, 0.0};
-	const float fov = shot.fovFrom > 0.0f
-	                      ? shot.fovFrom + (shot.fovTo - shot.fovFrom) * static_cast<float>(share)
-	                      : gameFov;
+	std::size_t from;
+	std::size_t to;
+	float share;
+};
 
-	const double roll = glm::radians(
-	    static_cast<double>(shot.rollFrom + (shot.rollTo - shot.rollFrom) * static_cast<float>(share)));
+template <typename Value> KeySpan SpanAt(const SequenceTrack<Value> &track, double time)
+{
+	const auto next = std::ranges::upper_bound(track, time, {}, &SequenceKey<Value>::time);
+	const auto to = static_cast<std::size_t>(next - track.begin());
+	if (to == 0 || to == track.size())
+	{
+		const std::size_t held = to == 0 ? 0 : to - 1;
+		return {held, held, 0.0f};
+	}
+	const double before = track[to - 1].time;
+	const auto passed = static_cast<float>((time - before) / (next->time - before));
+	return {to - 1, to, std::clamp(Math::Ease(next->easing, passed), 0.0f, 1.0f)};
+}
+
+
+// The track's number at a time, or the one given for a track of none. std::lerp ends on the end's own
+// value; from + (to - from) loses a near end after a far one.
+float NumberAt(const SequenceTrack<float> &track, double time, float otherwise)
+{
+	if (track.empty())
+		return otherwise;
+	const KeySpan span = SpanAt(track, time);
+	return std::lerp(track[span.from].value, track[span.to].value, span.share);
+}
+
+
+glm::dvec3 PlaceOf(
+    const SequencePoint &point, const CameraPose &frame, std::span<const glm::dmat4> roles)
+{
+	const CameraPose of = point.role == kNoRole ? frame : FrameOf(point.role, roles);
+	return of.position + of.orientation * point.at;
+}
+
+
+// Where a track of points is at a time: along a spline through all of them where they are then, so it
+// passes each as it is, whatever they ride. Taken from the camera, which they are near.
+glm::dvec3 AimAt(
+    const SequenceTrack<SequencePoint> &track, double time, const CameraPose &frame,
+    const glm::dvec3 &camera, std::span<const glm::dmat4> roles)
+{
+	const KeySpan span = SpanAt(track, time);
+	if (span.from == span.to)
+		return PlaceOf(track[span.from].value, frame, roles);
+	std::vector<glm::dvec3> points;
+	points.reserve(track.size());
+	for (const SequenceKey<SequencePoint> &key : track)
+		points.push_back(PlaceOf(key.value, frame, roles) - camera);
+	return camera + Math::CatmullRomSpan(points, span.from, span.share);
+}
+
+
+// One of a hand's motions at a time in its shot, from -1 to 1. It comes of the seed and the time alone,
+// so it is the same in every run and at every frame rate; and each wave is whole turns of the shot, so
+// a shot played round again goes on from its end with no step.
+double SwayAt(const SequenceHandheld &handheld, std::uint64_t channel, double time, double duration)
+{
+	Math::Random random = Math::Random::FromKeys(handheld.seed, channel);
+	double sway = 0.0;
+	for (const SwayWave &wave : kSwayWaves)
+	{
+		const double spread = 1.0 + kSwaySpread * (2.0 * random.NextDouble() - 1.0);
+		const double turns = std::max(1.0, std::round(wave.rate * spread * handheld.speed * duration));
+		const double phase = random.NextDouble();
+		sway += wave.share * std::sin(2.0 * std::numbers::pi * (turns * time / duration + phase));
+	}
+	return sway * handheld.strength;
+}
+
+
+// A hand's three motions from a channel on.
+glm::dvec3 SwaysAt(const SequenceShot &shot, std::uint64_t channel, double time)
+{
+	return {
+	    SwayAt(shot.handheld, channel, time, shot.duration),
+	    SwayAt(shot.handheld, channel + 1, time, shot.duration),
+	    SwayAt(shot.handheld, channel + 2, time, shot.duration)};
+}
+
+
+// The orientation, level in the axes given, that has the aim along a ray of the camera's: tilted until
+// the ray is as steep as the aim, then panned until it is along it.
+glm::dquat Framed(const glm::dvec3 &aim, const glm::dquat &axes, const glm::dvec3 &ray)
+{
+	const double distance = glm::length(aim);
+	const glm::dvec3 to =
+	    distance > kNoAim ? glm::conjugate(axes) * aim / distance : glm::dvec3{0.0, 0.0, -1.0};
+	const glm::dvec3 from = glm::normalize(ray);
+	const double steepest = std::hypot(from.y, from.z);
+	const double tilt =
+	    std::asin(std::clamp(to.y / steepest, -1.0, 1.0)) - std::atan2(from.y, -from.z);
+	const glm::dquat tilted = glm::angleAxis(tilt, glm::dvec3{1.0, 0.0, 0.0});
+	const glm::dvec3 ahead = tilted * from;
+	const double pan = std::atan2(to.x, to.z) - std::atan2(ahead.x, ahead.z);
+	return axes * glm::angleAxis(pan, glm::dvec3{0.0, 1.0, 0.0}) * tilted;
+}
+
+
+ShotPose PoseAt(
+    const Sequence &sequence, std::size_t index, double time, std::span<const glm::dmat4> roles,
+    float gameFov, const SequencePlay &play)
+{
+	const SequenceShot &shot = sequence.shots[index];
+	const bool swayed = shot.handheld.strength > 0.0f;
+	CameraPose frame = FrameOf(shot.frame, roles);
+	if (shot.follow != kNoRole)
+	{
+		frame.position = FrameOf(shot.follow, roles).position;
+		if (index < play.lags.size())
+			frame.position += frame.orientation * play.lags[index].offset;
+	}
+	const Animation::Rig *const pRig = index < play.cameras.size() ? play.cameras[index] : nullptr;
+	Animation::CameraSample drawn;
+	if (pRig != nullptr)
+		drawn = pRig->SampleCamera(
+		    0, pRig->clips.empty() ? nullptr : &pRig->clips.front(), static_cast<float>(time));
+
+	glm::dvec3 position =
+	    frame.position + frame.orientation * (shot.rail.empty()
+	                                              ? glm::dvec3{drawn.position}
+	                                              : RailPoint(shot, NumberAt(shot.travel, time, 0.0f)));
+	if (swayed)
+		position += frame.orientation * (SwaysAt(shot, 3, time) * kDriftMetres);
+	glm::dvec3 up = frame.orientation * glm::dvec3{0.0, 1.0, 0.0};
+	float fov = pRig != nullptr ? glm::degrees(drawn.verticalFov) : NumberAt(shot.fov, time, gameFov);
+	double roll = glm::radians(static_cast<double>(NumberAt(shot.roll, time, 0.0f)));
+
+	// The orientation before its roll, for a shot that is not only aimed at its point.
+	std::optional<glm::dquat> level;
+	glm::dvec3 target;
+	if (shot.aim.empty())
+	{
+		level = pRig != nullptr
+		            ? frame.orientation * glm::dquat{drawn.orientation}
+		            : frame.orientation *
+		                  glm::angleAxis(
+		                      glm::radians(static_cast<double>(NumberAt(shot.pan, time, 0.0f))),
+		                      glm::dvec3{0.0, 1.0, 0.0}) *
+		                  glm::angleAxis(
+		                      glm::radians(static_cast<double>(NumberAt(shot.tilt, time, 0.0f))),
+		                      glm::dvec3{1.0, 0.0, 0.0});
+		target = position + *level * glm::dvec3{0.0, 0.0, -kFreeReach};
+	}
+	else
+	{
+		target = AimAt(shot.aim, time, frame, position, roles);
+		const glm::dvec3 aim = target - position;
+
+		// Where the aim is framed, as the frame's halves from its centre, right and up, the first by
+		// the height too.
+		const glm::dvec2 framed =
+		    shot.framing ? glm::dvec2{(2.0 * shot.framing->x - 1.0) * play.aspect,
+		                              1.0 - 2.0 * shot.framing->y}
+		                 : glm::dvec2{0.0};
+		if (shot.dollyZoom > 0.0f)
+		{
+			// The frame's half height at the aim's depth is half what it holds. The depth is along the
+			// view, which a framing off the centre turns from the aim by more the wider the zoom; this
+			// is where the two agree.
+			const double slope = 0.5 * shot.dollyZoom / std::max(glm::length(aim), kNoAim);
+			const double left = 1.0 - slope * slope * glm::dot(framed, framed);
+			const double widest = glm::radians(kWidestDollyZoom);
+			fov = static_cast<float>(
+			    glm::degrees(
+			        left > 0.0 ? std::min(2.0 * std::atan(slope / std::sqrt(left)), widest) : widest));
+		}
+		if (shot.framing)
+		{
+			const double half = std::tan(0.5 * glm::radians(static_cast<double>(fov)));
+			level = Framed(
+			    aim, frame.orientation,
+			    glm::angleAxis(roll, glm::dvec3{0.0, 0.0, 1.0}) * glm::dvec3{framed * half, -1.0});
+		}
+		else if (swayed)
+			level = Aimed(aim, frame.orientation, up, 0.0);
+	}
+	const glm::dvec3 subject = target;
+	if (swayed)
+	{
+		const glm::dvec3 sway = glm::radians(SwaysAt(shot, 0, time) * kSwayDegrees);
+		*level = *level * glm::angleAxis(sway.x, glm::dvec3{0.0, 1.0, 0.0}) *
+		         glm::angleAxis(sway.y, glm::dvec3{1.0, 0.0, 0.0});
+		roll += sway.z;
+	}
+	if (level)
+	{
+		up = *level * glm::dvec3{0.0, 1.0, 0.0};
+		target = position + *level * glm::dvec3{0.0, 0.0, -glm::length(subject - position)};
+	}
 	ShotPose pose{
-	    {position, Aimed(target - position, frame.orientation, up, roll)}, target, fov, up, roll};
+	    {position, level ? *level * glm::angleAxis(roll, glm::dvec3{0.0, 0.0, 1.0})
+	                     : Aimed(target - position, frame.orientation, up, roll)},
+	    target,
+	    fov,
+	    up,
+	    roll};
 	pose.cinematicHair = shot.cinematicHair;
 	if (shot.fNumber > 0.0f)
 	{
 		pose.fNumber = shot.fNumber;
 		pose.depthOfField = 1.0f;
 
-		// std::lerp ends on the end's own value; from + (to - from) loses a near end after a far one.
-		pose.focus = shot.focusFrom > 0.0f
-		                 ? std::lerp(shot.focusFrom, shot.focusTo, static_cast<float>(share))
-		                 : static_cast<float>(glm::length(target - position));
+		// A point off the centre is sharp at its depth along the view, not at its distance.
+		const auto depth = [&](const glm::dvec3 &point)
+		{
+			const double along =
+			    glm::dot(point - position, pose.pose.orientation * glm::dvec3{0.0, 0.0, -1.0});
+			return static_cast<float>(std::max(along, static_cast<double>(kNearestFocus)));
+		};
+		const auto distance = [&](const SequenceFocus &focus)
+		{
+			return focus.distance > 0.0f ? focus.distance
+			                             : depth(PlaceOf(focus.point, frame, roles));
+		};
+		if (shot.focus.empty())
+			pose.focus = level ? depth(subject) : static_cast<float>(glm::length(target - position));
+		else
+		{
+			const KeySpan span = SpanAt(shot.focus, time);
+			pose.focus = std::lerp(
+			    distance(shot.focus[span.from].value), distance(shot.focus[span.to].value), span.share);
+		}
 	}
 	return pose;
 }
@@ -410,20 +872,6 @@ double BlendShare(double elapsed, double length)
 }
 
 
-float FadeAt(const Sequence &sequence, double time)
-{
-	const std::vector<SequenceFadeKey> &keys = sequence.fade;
-	if (keys.empty())
-		return 0.0f;
-	const auto next = std::ranges::upper_bound(keys, time, {}, &SequenceFadeKey::time);
-	if (next == keys.begin())
-		return keys.front().amount;
-	if (next == keys.end())
-		return keys.back().amount;
-	const SequenceFadeKey &before = *(next - 1);
-	const auto share = static_cast<float>((time - before.time) / (next->time - before.time));
-	return before.amount + (next->amount - before.amount) * share;
-}
 } // namespace
 
 
@@ -443,6 +891,7 @@ Sequence ReadSequence(std::string_view text, std::string_view name)
 	if (!std::isfinite(record.blendOut) || record.blendOut < 0.0 || record.blendOut > sequence.duration)
 		Refuse(name, "its blend out is longer than it is, or less than no time");
 	sequence.blendOut = record.blendOut;
+	sequence.loop = record.loop;
 	if (!(record.letterbox >= 0.0f) || !(record.letterbox < 0.5f))
 		Refuse(name, "its letterbox's bars are each from none to under half the frame");
 	sequence.letterbox = record.letterbox;
@@ -465,7 +914,7 @@ Sequence ReadSequence(std::string_view text, std::string_view name)
 			Refuse(name, "its fade's times are not rising within it");
 		if (!(fade.amount >= 0.0f) || !(fade.amount <= 1.0f))
 			Refuse(name, "its fade has an amount other than from 0 to 1");
-		sequence.fade.push_back({fade.time, fade.amount});
+		sequence.fade.push_back({fade.time, fade.amount, Math::Easing::Linear});
 	}
 	for (const EventRecord &event : record.events)
 	{
@@ -515,13 +964,41 @@ glm::dvec3 RailPoint(const SequenceShot &shot, double share)
 }
 
 
+void AdvanceLags(
+    const Sequence &sequence, std::span<const glm::dmat4> roles, double deltaTime,
+    std::vector<SequenceLag> &lags)
+{
+	lags.resize(sequence.shots.size());
+	for (std::size_t index = 0; index < lags.size(); ++index)
+	{
+		const SequenceShot &shot = sequence.shots[index];
+		if (!(shot.lag > 0.0))
+			continue;
+		const CameraPose frame = FrameOf(shot.frame, roles);
+		const glm::dvec3 place = glm::conjugate(frame.orientation) *
+		                         (FrameOf(shot.follow, roles).position - frame.position);
+		SequenceLag &lag = lags[index];
+		if (lag.started && deltaTime > 0.0)
+		{
+			// Behind a role at an even speed it settles to the way gone in the lag's own seconds; what
+			// it is off that dies away, whatever the frames.
+			const glm::dvec3 trail = (place - lag.place) * (shot.lag / deltaTime);
+			const double left = 1.0 - SmoothingFactor(1.0 / shot.lag, deltaTime);
+			lag.offset = (lag.offset + trail) * left - trail;
+		}
+		lag.place = place;
+		lag.started = true;
+	}
+}
+
+
 SequenceView SampleSequence(
     const Sequence &sequence, double time, std::span<const glm::dmat4> roles, const CameraPose &game,
-    float gameFovDegrees)
+    float gameFovDegrees, const SequencePlay &play)
 {
 	SequenceView view;
-	view.fade = FadeAt(sequence, time);
-	if (!(time >= 0.0) || !(time < sequence.duration))
+	view.fade = NumberAt(sequence.fade, time, 0.0f);
+	if (!(time >= 0.0) || !(play.ends ? time < sequence.duration : time <= sequence.duration))
 	{
 		view.pose = game;
 		view.verticalFovDegrees = gameFovDegrees;
@@ -533,23 +1010,24 @@ SequenceView SampleSequence(
 		start += sequence.shots[index++].duration;
 	const SequenceShot &shot = sequence.shots[index];
 	const double local = time - start;
-	ShotPose pose = PoseAt(shot, local, roles, gameFovDegrees);
+	ShotPose pose = PoseAt(sequence, index, local, roles, gameFovDegrees, play);
 	double weight = 1.0;
-	if (local < shot.blend)
+	if (local < shot.blend && (index > 0 || play.entry != SequenceEntry::None))
 	{
 		// From the game's camera, or from the shot before, held where it ended.
 		const double share = BlendShare(local, shot.blend);
-		const ShotPose from = index == 0
-		                          ? GamePose(game, gameFovDegrees, pose)
-		                          : PoseAt(
-		                                sequence.shots[index - 1], sequence.shots[index - 1].duration,
-		                                roles, gameFovDegrees);
+		const bool fromGame = index == 0 && play.entry == SequenceEntry::Game;
+		const std::size_t before = (index == 0 ? sequence.shots.size() : index) - 1;
+		const ShotPose from = fromGame ? GamePose(game, gameFovDegrees, pose)
+		                               : PoseAt(
+		                                     sequence, before, sequence.shots[before].duration, roles,
+		                                     gameFovDegrees, play);
 		const glm::dvec3 around = FrameOf(shot.around, roles).position;
 		pose = Blend(from, pose, share, shot.around != kNoRole ? &around : nullptr);
-		if (index == 0)
+		if (fromGame)
 			weight = share;
 	}
-	if (const double left = sequence.duration - time; left < sequence.blendOut)
+	if (const double left = sequence.duration - time; play.ends && left < sequence.blendOut)
 	{
 		const double share = BlendShare(left, sequence.blendOut);
 		pose = Blend(GamePose(game, gameFovDegrees, pose), pose, share);

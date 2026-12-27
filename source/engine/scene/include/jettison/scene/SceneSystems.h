@@ -14,6 +14,7 @@
 #include <jettison/animation/ClipFile.h>
 #include <jettison/animation/ControlFile.h>
 #include <jettison/animation/ControlRig.h>
+#include <jettison/animation/Rig.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Sequence.h>
 
@@ -143,7 +144,9 @@ struct SequenceEventFired
 // transform, the player waits at its time, so a game may bind what it does not show yet. A file that
 // fails, a role the sequence names and the player has no binding for at all, or, once it has
 // started, an entity bound that is gone, is reported once and the player removed, the camera left to
-// its rigs; so is a player whose sequence has ended. While a player's time is within a tag track's
+// its rigs; so is a player whose sequence has ended. One that loops (SequenceLoop) turns at its ends
+// until the player is removed, or the game sets it to play once: its events are heard each time round,
+// on the way there and not on the way back. While a player's time is within a tag track's
 // span, the role's entity holds the tag (Cues::HoldTag), from what the players have on each update, so
 // a player removed by anything lets its tags go on the next; one held on is held before it is let go,
 // so it is taken once and let go once.
@@ -159,13 +162,17 @@ class SequenceSystem
 	SequenceSystem &operator=(const SequenceSystem &) = delete;
 
 	// Appends the events crossed this frame to events, if given, in the order of the cameras and,
-	// for each, the order crossed.
+	// for each, the order crossed. The aspect is the frame's, its width over its height.
 	void Update(
-	    entt::registry &registry, double deltaTime, std::vector<SequenceEventFired> *pEvents = nullptr);
+	    entt::registry &registry, double deltaTime, std::vector<SequenceEventFired> *pEvents = nullptr,
+	    double aspect = SequencePlay{}.aspect);
 
   private:
 	Resource::ResourceManager &m_resources;
 	std::map<std::string, Resource::Held<Sequence>, std::less<>> m_sequences;
+
+	// The glTFs the sequences' shots take a camera from, by their paths.
+	std::map<std::string, Resource::Held<Animation::Rig>, std::less<>> m_cameras;
 
 	// The tags the players held on the last update, and on which entities, let go on the next.
 	std::vector<std::pair<entt::entity, std::string>> m_held;

@@ -1411,6 +1411,21 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   on the game camera's side of what it circles, unless the shot names a role its blend swings round
   (`around`, 2026-12-12, J22): opt-in, since an arc about one point sweeps wide between two shots
   whose subjects are far apart, where a line does not. [Animation and cinematics](animation.md)
+- **One kind of key track moves everything in a shot** (2026-12-27, J158). The rail, the aim, the pan and tilt, the zoom,
+  the roll, the focus and the fade are each times, values and easings, read by one function, and the two values a shot
+  had before are the short way of writing two keys. A key may be written as its value alone, by a mark on that field any
+  reflected class may carry (`Reflect::Attribute::Alone`), rather than by a second name for each field.
+  [Sequences](animation.md#sequences)
+- **A dolly zoom is given as the metres the frame takes in, not as a field of view to start from** (2026-12-27, J158, a best
+  guess, open to change). It is then a matter of where the camera and its subject are now, with nothing to remember of
+  where they were as the shot began, so it holds a subject that moves and a sequence started part-way.
+  [Camera moves](animation.md#camera-moves)
+- **A loop's events are heard on the way there alone, and its tags held both ways** (2026-12-27, J158, a best guess, open to
+  change). An event is a moment, most often a sound's, and a door heard to open as the film runs back is wrong; a tag is a state,
+  as true backwards. [Looping](animation.md#looping)
+- **A camera from Blender is one file of one camera and one clip, under `cinematics/`, which the cook copies** (2026-12-27,
+  J158, a best guess, open to change). Its lens is a `KHR_animation_pointer`, which fastgltf neither reads nor writes: the reader finds it in the
+  file's JSON, and a cooked file would have lost it. [A camera from Blender](animation.md#a-camera-from-blender)
 - **Locomotion plays in place** (2026-11-25, the user's). The simulation moves a character through
   the character controller; a blend space follows its velocity at a rate matched to its speed, and no
   clip moves the simulation, so animation stays presentation. [Characters](characters.md)

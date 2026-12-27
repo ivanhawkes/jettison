@@ -906,7 +906,10 @@ void Application::RegisterFrameSystems()
 	     [this](entt::registry &registry, double deltaTime)
 	     {
 		     m_sequenceEvents.clear();
-		     m_sequences->Update(registry, deltaTime, &m_sequenceEvents);
+		     const std::uint32_t height = std::max(m_pRenderer->FrameHeight(), 1u);
+		     m_sequences->Update(
+		         registry, deltaTime, &m_sequenceEvents,
+		         static_cast<double>(m_pRenderer->FrameWidth()) / height);
 		     ShowSequence(registry);
 	     }});
 

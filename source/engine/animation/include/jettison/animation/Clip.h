@@ -70,6 +70,10 @@ struct Clip
 	std::vector<Track> tracks;
 	std::vector<ClipEvent> events;
 	glm::vec3 velocity{0.0f};
+
+	// A glTF clip's fields of view: each a track of a camera's node, its vertical angle in radians in
+	// x, as a weight's is. Apart from the tracks, since no pose has one (Rig::SampleCamera).
+	std::vector<Track> zooms{};
 };
 
 // The track's value at time seconds: held before its first key and after its last, rotations

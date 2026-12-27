@@ -3,6 +3,7 @@
 #include <fastgltf/core.hpp>
 #include <fastgltf/glm_element_traits.hpp>
 #include <fastgltf/tools.hpp>
+#include <glm/gtc/constants.hpp>
 
 #include <algorithm>
 #include <format>
@@ -63,22 +64,14 @@ RigNode ReadNode(const fastgltf::Node &source)
 }
 
 
-// A weights channel as a track for each of its node's mesh's targets. glTF keys every target's weight
-// at each time, the targets in order, three runs of them a key for a cubic spline: in-tangents, values,
-// out-tangents.
-void ReadWeights(
-    const fastgltf::Asset &asset, const fastgltf::AnimationChannel &channel,
-    const fastgltf::AnimationSampler &sampler, const std::string &label, Clip &clip)
+// The sampler's numbers as a track for each of the targets of a node they are of: a mesh's morph
+// targets' weights, or a camera's one field of view. glTF keys every target's at each time, the targets
+// in order, three runs of them a key for a cubic spline: in-tangents, values, out-tangents.
+void ReadNumbers(
+    const fastgltf::Asset &asset, std::size_t node, std::size_t targets,
+    const fastgltf::AnimationSampler &sampler, const std::string &label, Clip &clip,
+    std::vector<Track> &tracks)
 {
-	const fastgltf::Node &node = asset.nodes[*channel.nodeIndex];
-	const std::size_t targets = node.meshIndex && !asset.meshes[*node.meshIndex].primitives.empty()
-	                                ? asset.meshes[*node.meshIndex].primitives[0].targets.size()
-	                                : 0;
-	if (targets == 0)
-		throw std::runtime_error(
-		    std::format(
-		        "glTF clip '{}' weighs node {}, whose mesh has no morph targets: {}", clip.name,
-		        *channel.nodeIndex, label));
 	const Interpolation interpolation = ReadInterpolation(sampler);
 	std::vector<float> times;
 	fastgltf::iterateAccessor<float>(
@@ -97,7 +90,7 @@ void ReadWeights(
 	for (std::size_t shape = 0; shape < targets; ++shape)
 	{
 		Track track;
-		track.nodeIndex = *channel.nodeIndex;
+		track.nodeIndex = node;
 		track.path = TrackPath::Weight;
 		track.interpolation = interpolation;
 		track.shape = shape;
@@ -107,7 +100,64 @@ void ReadWeights(
 			track.values.emplace_back(weights[(value * targets) + shape], 0.0f, 0.0f, 0.0f);
 		if (!times.empty())
 			clip.duration = std::max(clip.duration, times.back());
-		clip.tracks.push_back(std::move(track));
+		tracks.push_back(std::move(track));
+	}
+}
+
+
+// A weights channel as a track for each of its node's mesh's targets.
+void ReadWeights(
+    const fastgltf::Asset &asset, const fastgltf::AnimationChannel &channel,
+    const fastgltf::AnimationSampler &sampler, const std::string &label, Clip &clip)
+{
+	const fastgltf::Node &node = asset.nodes[*channel.nodeIndex];
+	const std::size_t targets = node.meshIndex && !asset.meshes[*node.meshIndex].primitives.empty()
+	                                ? asset.meshes[*node.meshIndex].primitives[0].targets.size()
+	                                : 0;
+	if (targets == 0)
+		throw std::runtime_error(
+		    std::format(
+		        "glTF clip '{}' weighs node {}, whose mesh has no morph targets: {}", clip.name,
+		        *channel.nodeIndex, label));
+	ReadNumbers(asset, *channel.nodeIndex, targets, sampler, label, clip, clip.tracks);
+}
+
+
+// Whether a vertical field of view, in radians, is one a perspective has.
+bool IsLens(float verticalFov)
+{
+	return verticalFov > 0.0f && verticalFov < glm::pi<float>();
+}
+
+
+// The clip's zooms (Geometry::ZoomChannel), each a track of the first node with its camera: of that one
+// alone, so that many nodes naming one camera do not make a product of them and its keys.
+void ReadZooms(const Geometry::GltfFile &file, std::size_t index, Clip &clip)
+{
+	const fastgltf::Asset &asset = file.Asset();
+	const fastgltf::Animation &animation = asset.animations[index];
+	for (const Geometry::ZoomChannel &zoom : file.Marks(index).zooms)
+	{
+		const auto node = std::ranges::find_if(
+		    asset.nodes, [&](const fastgltf::Node &candidate)
+		    { return candidate.cameraIndex && *candidate.cameraIndex == zoom.camera; });
+		if (node == asset.nodes.end())
+			continue;
+		ReadNumbers(
+		    asset, static_cast<std::size_t>(node - asset.nodes.begin()), 1,
+		    animation.samplers[animation.channels[zoom.channel].samplerIndex], file.Name(), clip,
+		    clip.zooms);
+
+		// A cubic spline's tangents are no angles.
+		const Track &track = clip.zooms.back();
+		const bool cubic = track.interpolation == Interpolation::CubicSpline;
+		for (std::size_t key = cubic ? 1 : 0; key < track.values.size(); key += cubic ? 3 : 1)
+			if (!IsLens(track.values[key].x))
+				throw std::runtime_error(
+				    std::format(
+				        "glTF clip '{}' gives a camera a field of view of other than from 0 to half a "
+				        "turn: {}",
+				        clip.name, file.Name()));
 	}
 }
 
@@ -162,6 +212,8 @@ Clip ReadClip(const Geometry::GltfFile &file, std::size_t index)
 			clip.duration = std::max(clip.duration, track.times.back());
 		clip.tracks.push_back(std::move(track));
 	}
+
+	ReadZooms(file, index, clip);
 
 	// The extras hold the events in time order.
 	const Geometry::ClipMarks &marks = file.Marks(index);
@@ -221,6 +273,11 @@ Rig ReadGltfRig(const Geometry::GltfFile &file)
 		if (const std::string_view name{node.name}; name.starts_with(Geometry::kSocketNodePrefix))
 			rig.sockets.push_back(
 			    {std::string{name.substr(Geometry::kSocketNodePrefix.size())}, nodeIndex});
+		if (node.cameraIndex && drawn[nodeIndex])
+			if (const auto *pLens = std::get_if<fastgltf::Camera::Perspective>(
+			        &asset.cameras[*node.cameraIndex].camera);
+			    pLens != nullptr && IsLens(pLens->yfov))
+				rig.cameras.push_back({nodeIndex, pLens->yfov});
 		// A collision- node's mesh is the collision bake's, never drawn, as the cook strips it.
 		if (!node.meshIndex || !drawn[nodeIndex] ||
 		    std::string_view{node.name}.starts_with(Geometry::kCollisionNodePrefix))
@@ -285,8 +342,8 @@ Rig ReadGltfRig(const Geometry::GltfFile &file)
 			mesh.joints.push_back({skin.joints[index], inverseBindMatrices[index]});
 		}
 	}
-	if (rig.meshes.empty())
-		throw std::runtime_error("glTF model has no mesh node: " + label);
+	if (rig.meshes.empty() && rig.cameras.empty())
+		throw std::runtime_error("glTF model has no mesh node, nor a camera's: " + label);
 
 	for (std::size_t index = 0; index < asset.animations.size(); ++index)
 		rig.clips.push_back(ReadClip(file, index));

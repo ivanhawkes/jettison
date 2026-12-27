@@ -120,13 +120,24 @@ struct ClipMark
 	float time{};
 };
 
+// A clip's channel that moves a camera's vertical field of view, in radians: KHR_animation_pointer's
+// /cameras/<n>/perspective/yfov, as Blender writes an animated lens. fastgltf reads no pointer, so the
+// file's reader finds them itself and leaves each a channel of no node, which glTF has readers ignore.
+// The cook, which writes with fastgltf, keeps none.
+struct ZoomChannel
+{
+	std::size_t channel{};
+	std::size_t camera{};
+};
+
 // A clip's events, in time order, a tie by name, and its ground velocity, in metres a second on the
 // model's axes, when given (docs/animation.md, "Clip events"; docs/characters.md, "Sync markers and
-// clip speed").
+// clip speed"); and its channels that zoom a camera.
 struct ClipMarks
 {
 	std::vector<ClipMark> events;
 	std::optional<std::array<float, 3>> velocity;
+	std::vector<ZoomChannel> zooms{};
 };
 
 // A texture coordinate set as a reader takes it: its role, empty for one nothing names, and how a
@@ -304,8 +315,8 @@ class GltfFile
 		return m_libraryMaterials.at(material);
 	}
 
-	// A clip's events and velocity, as its extras give them (Extras.h); none for a clip whose extras
-	// give none.
+	// A clip's events and velocity, as its extras give them (Extras.h), and its zooms; none for a clip
+	// without them.
 	const ClipMarks &Marks(std::size_t clip) const
 	{
 		return m_clipMarks.at(clip);

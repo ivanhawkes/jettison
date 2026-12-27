@@ -92,7 +92,9 @@ class UnsupportedTypeError : public std::logic_error
 //   glm::quat and glm::dquat, written as x, y, z, w (GLM's storage order);
 //   entt::entity, written as its 32-bit identifier;
 //   an enumeration registered with Reflect, written as the enumerator's name;
-//   a class registered with Reflect, written as its Saved fields;
+//   a class registered with Reflect, written as its Saved fields; YAML may give one with a field
+//   marked Alone as that field's value, and a sequence of one such as the element ([[0, 1, 0]], or
+//   [0, 1, 0], for a class whose Alone field is a vector);
 //   a std::vector, std::deque or std::list of any of these, or a std::array, read only from as many;
 //   a std::map or std::unordered_map of any of these, keyed by a std::string or a registered
 //   enumeration, written as a mapping in the order of its keys' text (an enumerator's name), so the

@@ -658,7 +658,7 @@ script host keeps scripts' stored keys in a section of its own. See [Persistence
 
 A cinematic (`Scene::Sequence`, `cinematics/<name>.sequence.yaml`): camera shots on rails, cut or
 blended, with a fade, letterbox bars and events on one timeline. It is presentation alone and hands
-the camera back to the game's rigs at the end. The console's `sequence` command plays one. See
+the camera back to the game's rigs at the end, or loops until it is stopped. The console's `sequence` command plays one. See
 [Animation and cinematics](animation.md).
 
 ### Session

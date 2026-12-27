@@ -57,6 +57,18 @@ constexpr std::size_t kTriangleCorners = 3;
 // of the exporter's, far below what a level's own mesh is placed to.
 constexpr float kLevelTransformTolerance = 1e-5f;
 
+// The extension by which a clip moves what is not a node's transform or weights, which fastgltf reads
+// nothing of (TakePointers).
+constexpr std::string_view kPointerExtension = "KHR_animation_pointer";
+
+// A .glb file's layout (glTF 2.0, "Binary glTF Layout"): its first bytes, its header, and the header of
+// each chunk, whose first field is the chunk's length.
+constexpr std::string_view kGlbMagic = "glTF";
+
+constexpr std::size_t kGlbHeaderBytes = 12;
+
+constexpr std::size_t kGlbChunkHeaderBytes = 8;
+
 // How far from 1 a pose driver's rotation may be in length: one typed to three decimals passes, an
 // angle or a matrix's row does not.
 constexpr float kUnitTolerance = 0.01f;
@@ -1136,6 +1148,81 @@ void CheckIndices(const fastgltf::Asset &asset, const std::string &name)
 }
 
 
+// The perspective camera of the file's whose field of view a pointer names,
+// /cameras/<n>/perspective/yfov; nothing for any other.
+std::optional<std::size_t> ZoomedCamera(const fastgltf::Asset &asset, std::string_view pointer)
+{
+	constexpr std::string_view kBefore = "/cameras/";
+	constexpr std::string_view kAfter = "/perspective/yfov";
+	if (!pointer.starts_with(kBefore) || !pointer.ends_with(kAfter) ||
+	    pointer.size() < kBefore.size() + kAfter.size())
+		return std::nullopt;
+	pointer.remove_prefix(kBefore.size());
+	pointer.remove_suffix(kAfter.size());
+	const std::optional<std::size_t> camera = Core::ParseNumber<std::size_t>(pointer);
+	if (!camera || *camera >= asset.cameras.size() ||
+	    !std::holds_alternative<fastgltf::Camera::Perspective>(asset.cameras[*camera].camera))
+		return std::nullopt;
+	return camera;
+}
+
+
+// The clips' KHR_animation_pointer channels, read from the file's JSON, since fastgltf keeps only that
+// a channel names no node: one that zooms a camera is given the path whose values are numbers too, and
+// returned with its clip's place; one that moves anything else is left out, as no reader takes it.
+std::vector<std::pair<std::size_t, ZoomChannel>> TakePointers(
+    std::span<const std::byte> bytes, fastgltf::Asset &asset)
+{
+	std::vector<std::pair<std::size_t, ZoomChannel>> zooms;
+	if (std::ranges::find(asset.extensionsUsed, kPointerExtension) == asset.extensionsUsed.end())
+		return zooms;
+
+	// A .glb's JSON is its first chunk; fastgltf has read both, so the chunk lies within the bytes.
+	std::string_view json = Core::AsText(bytes);
+	if (json.starts_with(kGlbMagic))
+	{
+		std::uint32_t length{};
+		std::memcpy(&length, json.data() + kGlbHeaderBytes, sizeof(length));
+		json = json.substr(kGlbHeaderBytes + kGlbChunkHeaderBytes, length);
+	}
+	simdjson::dom::parser parser;
+	simdjson::dom::array animations;
+	if (parser.parse(json.data(), json.size())["animations"].get(animations) != simdjson::SUCCESS)
+		return zooms;
+	std::size_t clip = 0;
+	for (const simdjson::dom::element animation : animations)
+	{
+		auto &channels = asset.animations.at(clip).channels;
+		std::size_t at = 0;
+		for (const simdjson::dom::element source : animation["channels"].get_array())
+		{
+			const simdjson::dom::element target = source["target"];
+			std::string_view path;
+			if (target["path"].get(path) != simdjson::SUCCESS || path != "pointer")
+			{
+				++at;
+				continue;
+			}
+			std::string_view pointer;
+			const std::optional<std::size_t> camera =
+			    target["extensions"][kPointerExtension]["pointer"].get(pointer) == simdjson::SUCCESS
+			        ? ZoomedCamera(asset, pointer)
+			        : std::nullopt;
+			if (!camera)
+			{
+				channels.erase(channels.begin() + static_cast<std::ptrdiff_t>(at));
+				continue;
+			}
+			channels.at(at).path = fastgltf::AnimationPath::Weights;
+			channels.at(at).nodeIndex.reset();
+			zooms.emplace_back(clip, ZoomChannel{at++, *camera});
+		}
+		++clip;
+	}
+	return zooms;
+}
+
+
 // glTF's nodes are trees: a node with two parents, or that is its own ancestor, would send a reader
 // walking the hierarchy round for ever.
 void CheckHierarchy(const fastgltf::Asset &asset, const std::string &name)
@@ -1939,6 +2026,8 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 		        "alone or multiplied together: {}",
 		        *extras.malformedSubsurface, label));
 
+	const auto zooms = TakePointers(bytes, asset);
+
 	// Each check before the bytes it allows a reader to take: no buffer file is read, nor any view
 	// decoded, for a file whose JSON is refused.
 	CheckIndices(asset, label);
@@ -1968,6 +2057,8 @@ std::unique_ptr<GltfFile> GltfFile::Parse(
 	pFile->m_clipMarks.resize(pFile->m_pAsset->animations.size());
 	for (auto &[clip, marks] : extras.clipMarks)
 		pFile->m_clipMarks.at(clip) = std::move(marks);
+	for (const auto &[clip, zoom] : zooms)
+		pFile->m_clipMarks.at(clip).zooms.push_back(zoom);
 	pFile->m_subsurfaces.resize(pFile->m_pAsset->materials.size());
 	for (const auto &[material, subsurface] : extras.subsurfaces)
 	{

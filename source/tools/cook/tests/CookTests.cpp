@@ -840,6 +840,19 @@ TEST_CASE("A font keeps its upstream name and is copied, though its directory fo
 }
 
 
+TEST_CASE("A sequence's camera from Blender is copied, though it is a glTF with no mesh")
+{
+	const Fixture fixture{"camera"};
+	const auto drawn = Core::ReadFile(
+	    fs::path{JETTISON_GROUND_ASSETS_DIR} / "cinematics" / "drawn.glb");
+	Core::WriteFileDurably(fixture.source / "cinematics" / "drawn.glb", drawn);
+	const Cook::CookReport report = fixture.Run();
+	CHECK(report.refusals.empty());
+	CHECK(Core::ReadFile(fixture.output / "cinematics" / "drawn.glb") == drawn);
+	CHECK_FALSE(fs::exists(fixture.output / "collision" / "cinematics" / "drawn.collision"));
+}
+
+
 TEST_CASE("The watch follows sources edited, added, renamed and deleted, and a buffer edited alone")
 {
 	const Fixture fixture{"watch"};

@@ -720,8 +720,57 @@ void UpdatePilotCameras(entt::registry &registry, double deltaTime)
 
 namespace Jettison::Scene
 {
+namespace
+{
+// The player moved on by the seconds, turning at its ends as the loop has it, and each event passed on
+// the way there added. An event is heard as the time moves on from it, and those at the end as the end
+// is reached, as a clip's are (Animation::AdvanceClip): in double precision, the duration's own, so the
+// end is reached.
+void Advance(
+    SequencePlayerComponent &player, const Sequence &sequence, SequenceLoop loop, double seconds,
+    entt::entity camera, std::vector<SequenceEventFired> *pEvents)
+{
+	// Once through a frame at the most, however short the sequence.
+	double left = std::min(seconds, sequence.duration);
+	do
+	{
+		const double from = player.time;
+		if (player.backward)
+		{
+			player.time = std::max(from - left, 0.0);
+			if (player.time > 0.0)
+				return;
+			left -= from;
+			player.backward = false;
+			continue;
+		}
+		player.time = std::min(from + left, sequence.duration);
+		left -= player.time - from;
+		if (pEvents != nullptr && player.time != from)
+			for (auto event = std::ranges::lower_bound(sequence.events, from, {}, &SequenceEvent::time);
+			     event != sequence.events.end() &&
+			     (event->time < player.time || player.time == sequence.duration);
+			     ++event)
+				pEvents->push_back({camera, event->name});
+		if (player.time < sequence.duration || loop == SequenceLoop::Once)
+			return;
+		if (loop == SequenceLoop::Round)
+		{
+			player.time = 0.0;
+			player.entry = SequenceEntry::LastShot;
+		}
+		else
+		{
+			player.backward = true;
+			player.entry = SequenceEntry::None;
+		}
+	} while (left > 0.0);
+}
+} // namespace
+
+
 void SequenceSystem::Update(
-    entt::registry &registry, double deltaTime, std::vector<SequenceEventFired> *pEvents)
+    entt::registry &registry, double deltaTime, std::vector<SequenceEventFired> *pEvents, double aspect)
 {
 	// As the scene's update does, a long frame plays as a tenth of a second rather than jumping.
 	const double frameTime = std::clamp(deltaTime, 0.0, 0.1);
@@ -745,6 +794,46 @@ void SequenceSystem::Update(
 		if (status != Resource::Status::Ready)
 			continue;
 		const Sequence &sequence = *m_resources.TryGet(found->second.Handle());
+
+		// The glTFs' cameras its shots take, all of which are waited for before it starts.
+		std::vector<const Animation::Rig *> cameras;
+		std::string refused;
+		bool waits = false;
+		for (const SequenceShot &shot : sequence.shots)
+		{
+			const Animation::Rig *&pRig = cameras.emplace_back(nullptr);
+			if (shot.camera.empty())
+				continue;
+			auto loaded = m_cameras.find(shot.camera);
+			if (loaded == m_cameras.end())
+				loaded = m_cameras
+				           .emplace(
+				               shot.camera, Resource::Held<Animation::Rig>{m_resources, shot.camera})
+				           .first;
+			if (m_resources.StatusOf(loaded->second.Handle()) == Resource::Status::Failed)
+				refused = m_resources.ErrorOf(loaded->second.Handle());
+			else if (m_resources.StatusOf(loaded->second.Handle()) != Resource::Status::Ready)
+				waits = true;
+			else
+			{
+				pRig = m_resources.TryGet(loaded->second.Handle());
+				if (pRig->cameras.size() != 1 || pRig->clips.size() > 1)
+					refused = std::format(
+					    "'{}' has {} cameras and {} clips, where a shot takes one camera and at most "
+					    "one clip",
+					    shot.camera, pRig->cameras.size(), pRig->clips.size());
+			}
+		}
+		if (!refused.empty())
+		{
+			Core::Log(
+			    Core::Severity::Warning, kScene, "Sequence '{}' is not played: {}", player.file,
+			    refused);
+			ended.push_back(camera);
+			continue;
+		}
+		if (waits)
+			continue;
 
 		// Where each role is this frame, after the world transforms.
 		std::vector<glm::dmat4> frames;
@@ -785,22 +874,18 @@ void SequenceSystem::Update(
 
 		const CameraSetting game = CameraOf(registry, camera);
 
-		// Its first frame shows where it starts, set or not; its time runs from the next. Each event
-		// is heard as the time moves on from it, and those at the end as the end is reached, as a
-		// clip's are (Animation::AdvanceClip): in double precision, the duration's own, so the end
-		// is reached.
-		const double from = std::clamp(player.time, 0.0, sequence.duration);
-		player.time = player.started ? std::min(from + frameTime, sequence.duration) : from;
+		// Its first frame shows where it starts, set or not; its time runs from the next.
+		const SequenceLoop loop = player.loop.value_or(sequence.loop);
+		player.time = std::clamp(player.time, 0.0, sequence.duration);
+		if (player.started)
+			Advance(player, sequence, loop, frameTime, camera, pEvents);
 		player.started = true;
-		if (pEvents != nullptr && player.time != from)
-			for (auto event = std::ranges::lower_bound(sequence.events, from, {}, &SequenceEvent::time);
-			     event != sequence.events.end() &&
-			     (event->time < player.time || player.time == sequence.duration);
-			     ++event)
-				pEvents->push_back({camera, event->name});
+		AdvanceLags(sequence, frames, deltaTime, player.lags);
 
-		const SequenceView view =
-		    SampleSequence(sequence, player.time, frames, game.pose, game.verticalFovDegrees);
+		const bool ends = loop == SequenceLoop::Once && !player.backward;
+		const SequenceView view = SampleSequence(
+		    sequence, player.time, frames, game.pose, game.verticalFovDegrees,
+		    {aspect, player.entry, ends, player.lags, cameras});
 		player.pose = view.pose;
 		player.verticalFovDegrees = view.verticalFovDegrees;
 		player.fadeColor = sequence.fadeColor;
@@ -819,7 +904,7 @@ void SequenceSystem::Update(
 				Cues::HoldTag(registry, entities[tag.role], tag.tag);
 				m_held.emplace_back(entities[tag.role], tag.tag);
 			}
-		if (player.time >= sequence.duration)
+		if (ends && player.time >= sequence.duration)
 			ended.push_back(camera);
 	}
 	for (const auto &[entity, tag] : held)

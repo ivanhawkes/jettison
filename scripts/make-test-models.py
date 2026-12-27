@@ -18,8 +18,10 @@
 # sample's small vehicle with parts of its own (docs/physics.md, "A vehicle's moving parts"): a hull
 # about the origin, four legs that fold into wells under it by a clip, gear, and a hatch in its starboard
 # side, by a clip, hatch, each clip from the part stowed to it out; the parts' definition, whose seconds
-# are the clips' lengths and whose shapes are the legs, is written beside it. Nothing is random: the same
-# script makes the same files.
+# are the clips' lengths and whose shapes are the legs, is written beside it. drawn.glb is no model but a
+# camera and its clip, a move round the lander with a lens that lengthens, for the ground sample's
+# sequence moves (docs/animation.md, "A camera from Blender"). Nothing is random: the same script makes
+# the same files.
 # Cooked, the models draw their library materials (source/test/content/materials), whose textures are
 # these images as files of their own (textures/props/crate, textures/characters/arm): a change to an
 # image here is written there too, as <material>-color.png.
@@ -80,11 +82,11 @@ def arm_paint(u, v):
 	return [0.80, 0.42, 0.06]
 
 
-def export(path, apply=True, **options):
+def export(path, apply=True, cameras=False, **options):
 	# Applying modifiers leaves a mesh's shape keys out.
 	bpy.ops.export_scene.gltf(
 	    filepath=os.path.join(OUT, path), export_format='GLB', export_yup=True, export_apply=apply,
-	    export_cameras=False, export_lights=False, **options)
+	    export_cameras=cameras, export_lights=False, **options)
 
 
 def make_crate():
@@ -779,9 +781,35 @@ def make_lander():
 		f.write(f'  - name: hatch\n    seconds: {HATCH_FRAMES / FPS:g}\n')
 
 
+# The drawn camera's move, in Blender's axes about the lander's pad: seconds, where it is, and its lens in
+# millimetres; it looks at DRAWN_AT throughout.
+DRAWN = ((0, (7, 5, 1.2), 35), (2, (8, -1, 2.6), 35), (4, (4, -6, 1.6), 70))
+DRAWN_AT = (0, 0, 1.6)
+
+
+def make_drawn_camera():
+	clear()
+	lens = bpy.data.cameras.new('Camera')
+	camera = bpy.data.objects.new('Camera', lens)
+	bpy.context.scene.collection.objects.link(camera)
+	camera.rotation_mode = 'QUATERNION'
+	for seconds, place, length in DRAWN:
+		camera.location = place
+		camera.rotation_quaternion = (Vector(DRAWN_AT) - Vector(place)).to_track_quat('-Z', 'Y')
+		lens.lens = length
+		for thing, value in ((camera, 'location'), (camera, 'rotation_quaternion'), (lens, 'lens')):
+			thing.keyframe_insert(value, frame=seconds * FPS)
+	bpy.context.scene.frame_start, bpy.context.scene.frame_end = 0, DRAWN[-1][0] * FPS
+	# The lens is no node's: it is written as KHR_animation_pointer's, which the exporter leaves off.
+	export(
+	    os.path.join(GROUND, '..', 'cinematics', 'drawn.glb'), cameras=True, export_animations=True,
+	    export_animation_mode='ACTIONS', export_pointer_animation=True)
+
+
 make_crate()
 make_arm()
 make_walker()
 make_person()
 make_elbow()
 make_lander()
+make_drawn_camera()

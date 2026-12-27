@@ -87,6 +87,10 @@ constexpr std::string_view kModelsDirectory = "models";
 
 constexpr std::string_view kCollisionDirectory = "collision";
 
+// A glTF under here is a camera a sequence plays (docs/animation.md, "Sequences"), not a model: copied
+// as it is, since it may have no mesh, and the cook would lose its lens's animation.
+constexpr std::string_view kCinematicsDirectory = "cinematics";
+
 // The material library: a glTF material's name binds <name>.material.yaml found under materials/
 // (docs/rendering.md, "The material library").
 constexpr std::string_view kMaterialsDirectory = "materials";
@@ -1004,7 +1008,9 @@ class TreeCook
 				continue;
 			}
 			Source source{path, Kind::Copy, {path}};
-			if (Geometry::IsGltf(path) || IsMetaHuman(path))
+			const bool camera =
+			    Geometry::IsGltf(path) && relative.begin()->string() == kCinematicsDirectory;
+			if (!camera && (Geometry::IsGltf(path) || IsMetaHuman(path)))
 			{
 				const std::string model =
 				    IsMetaHuman(path) ? path.substr(0, path.size() - kMetaHumanExtension.size()) +

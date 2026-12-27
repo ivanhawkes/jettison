@@ -573,6 +573,9 @@ void GroundGame::BindProxy(App::Shell &shell)
 	scene.emplace<Scene::BuiltComponent>(m_walkerProxy);
 	scene.emplace<Scene::TransformComponent>(m_walkerProxy);
 	scene.emplace<Scene::SimProxyComponent>(m_walkerProxy, m_walker);
+
+	// By their ids the walker and the lander are roles of the sample's sequences (cinematics/moves).
+	scene.emplace<Scene::SceneEntityId>(m_walkerProxy, "walker");
 	m_walkerModel = scene.create();
 	scene.emplace<Scene::BuiltComponent>(m_walkerModel);
 	scene.emplace<Scene::TransformComponent>(m_walkerModel, kWalkerModelPlace, kWalkerModelTurn);
@@ -590,6 +593,7 @@ void GroundGame::BindProxy(App::Shell &shell)
 	scene.emplace<Scene::BuiltComponent>(m_landerProxy);
 	scene.emplace<Scene::TransformComponent>(m_landerProxy);
 	scene.emplace<Scene::SimProxyComponent>(m_landerProxy, m_lander);
+	scene.emplace<Scene::SceneEntityId>(m_landerProxy, "lander");
 	Scene::MeshComponent lander;
 	lander.model = kLanderModel;
 	scene.emplace<Scene::RigComponent>(

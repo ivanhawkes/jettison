@@ -63,6 +63,22 @@ struct RigSocket
 	std::size_t nodeIndex{};
 };
 
+// A node with a perspective camera, which looks along its -Z with its +Y up, and its vertical field of
+// view at rest, in radians.
+struct RigCamera
+{
+	std::size_t nodeIndex{};
+	float verticalFov{};
+};
+
+// A camera as a clip has it, in the model's space.
+struct CameraSample
+{
+	glm::vec3 position{0.0f};
+	glm::quat orientation{1.0f, 0.0f, 0.0f, 0.0f};
+	float verticalFov{};
+};
+
 // A mechanical rig: a node hierarchy, its mesh nodes with the joints of each one's skin bound to it,
 // and the clips that move it, apart from the renderer so that sampling a clip needs no device. The
 // model loader fills it in from glTF; nothing in it knows the file format. Its clips are sampled as a
@@ -85,6 +101,10 @@ struct Rig
 
 	// In node order.
 	std::vector<RigSocket> sockets;
+
+	// In node order, those of the file's scene whose lens is one, its field of view from 0 to half a
+	// turn.
+	std::vector<RigCamera> cameras;
 
 	// The version of the model file it was read from (Geometry::GltfFile::Stamp), which each pose
 	// carries.
@@ -129,6 +149,11 @@ struct Rig
 	void EvaluatePose(
 	    std::string_view animationName, float time, std::vector<MeshPose> &poses,
 	    const ShapeWeightsComponent *pShapeWeights = nullptr) const;
+
+	// The camera of that place among cameras as the clip has it at time seconds, held before its first
+	// key and after its last; at rest for no clip. Throws for a hierarchy with a cycle, as EvaluatePose
+	// does.
+	CameraSample SampleCamera(std::size_t camera, const Clip *pClip, float time) const;
 
 	// The named socket's transform in the model's space, at rest; nothing for a name the rig lacks.
 	// Throws for a hierarchy with a cycle, as EvaluatePose does.

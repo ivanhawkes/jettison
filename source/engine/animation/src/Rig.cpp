@@ -304,6 +304,32 @@ void Rig::EvaluatePose(
 }
 
 
+CameraSample Rig::SampleCamera(std::size_t camera, const Clip *pClip, float time) const
+{
+	const auto &[node, restFov] = cameras.at(camera);
+	Pose pose;
+	CameraSample sample;
+	sample.verticalFov = restFov;
+	if (pClip == nullptr)
+		RestPose(pose);
+	else
+	{
+		SampleClip(*pClip, time, pose);
+		for (const Track &zoom : pClip->zooms)
+			if (zoom.nodeIndex == node)
+				sample.verticalFov = Sample(zoom, time).x;
+	}
+	const glm::mat4 world = WorldTransforms(pose.nodes).at(node);
+	sample.position = glm::vec3{world[3]};
+	sample.orientation = glm::normalize(
+	    glm::quat_cast(
+	        glm::mat3{
+	            glm::normalize(glm::vec3{world[0]}), glm::normalize(glm::vec3{world[1]}),
+	            glm::normalize(glm::vec3{world[2]})}));
+	return sample;
+}
+
+
 std::optional<glm::mat4> Rig::SocketTransform(std::string_view name) const
 {
 	const auto socket = std::ranges::find_if(

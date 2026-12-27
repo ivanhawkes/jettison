@@ -71,6 +71,13 @@ What it plays:
 
 - [A proving ground](#the-proving-ground) lies ahead and to the right of the rover's start, to drive on.
 
+<a id="its-sequences"></a>Its sequences are in `assets/cinematics`, each played by the console. `sequence moves` is 31 seconds of [every move a
+film's camera makes](animation.md#camera-moves), a shot each: travelling beside the walker, a pan, a track that waits while the camera whips
+to another subject and the focus follows, a dolly zoom, a subject held off the centre, a camera held in the hand, and one
+drawn in Blender. `sequence moves-back` goes up the lander's side and down again until `sequence stop`. `moves 15`
+starts at the dolly zoom. The scene suite holds each to its numbers. The walker and the lander are roles by the ids their
+proxies have.
+
 Its scene is `scene/main.yaml` in its content (`source/samples/ground/assets`), which the build
 cooks as it does the test content, so the walker's clips carry the foot contacts and speeds the cook
 finds. It is lit by daylight: a sun and a blue sky, a star system's as the engine has them, with no stars. The

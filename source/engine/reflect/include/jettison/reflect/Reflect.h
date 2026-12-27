@@ -15,7 +15,9 @@ namespace Jettison::Reflect
 {
 // Attributes a registered type or field can carry, read by serialisation (Saved), the console
 // (Console) and the script host (Script: a type scripts see, every field of it, as an event a handler
-// is given or a command a script may be granted to send; docs/scripts.md). They are EnTT meta traits
+// is given or a command a script may be granted to send; docs/scripts.md), and one that marks a Saved
+// field as what its class says when YAML gives a value that is not a mapping (Alone: a key track's
+// value, whose time and easing most files leave out; serialise/Archive.h). They are EnTT meta traits
 // under the hood, which leaves the user 15 bits of a 32-bit word: the underlying type is 16 bits so a
 // sixteenth attribute is a compile error, not a wrapped value.
 enum class Attribute : std::uint16_t
@@ -24,6 +26,7 @@ enum class Attribute : std::uint16_t
 	Saved = 1u << 0,
 	Console = 1u << 3,
 	Script = 1u << 4,
+	Alone = 1u << 5,
 };
 
 constexpr Attribute operator|(Attribute left, Attribute right)

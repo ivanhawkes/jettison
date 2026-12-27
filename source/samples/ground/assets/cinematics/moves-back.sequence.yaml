@@ -1,0 +1,11 @@
+# There and back for as long as it is let: a crane up the lander's side and down again, by the console's
+# sequence moves-back, until sequence stop or Escape. Its event is heard once each time round.
+version: 1
+loop: back
+shots:
+  - duration: 4
+    rail: [[-6.5, 0.6, 22], [-5.5, 4, 21]]
+    look: lander
+    fov: [40, 34]
+events:
+  - {time: 2, name: moves.risen}

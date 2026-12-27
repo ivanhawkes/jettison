@@ -19,6 +19,7 @@
 #include <jettison/math/Wave.h>
 #include <jettison/resource/ResourceHandle.h>
 #include <jettison/scene/CameraRigs.h>
+#include <jettison/scene/Sequence.h>
 #include <jettison/scene/Shape.h>
 
 // The presentation scene's components (docs/architecture.md, "Simulation and presentation"): what is
@@ -623,6 +624,10 @@ struct SequencePlayerComponent
 	// Seconds into the sequence: set before the first update to start part-way through.
 	double time{0.0};
 
+	// What it does at its end, the file's for none. A game that sets Once while it loops has it play on
+	// to its end, back to its start first if it is on its way there, and hand the camera back.
+	std::optional<SequenceLoop> loop;
+
 	// What the frame shows of it, which the update writes for the game to draw: the fade's colour and
 	// amount, the letterbox's bars, how much of the camera is the sequence's, and the sequence's own
 	// colour grade (its table's path, empty for none, and its strength) which the same weight blends
@@ -652,5 +657,11 @@ struct SequencePlayerComponent
 
 	// Runtime: whether the update has shown its first frame, from which its time runs.
 	bool started{false};
+
+	// Runtime: whether it is on its way back to its start, what its first shot blends in from, by how
+	// it last came to its start, and its shots' lags.
+	bool backward{false};
+	SequenceEntry entry{SequenceEntry::Game};
+	std::vector<SequenceLag> lags;
 };
 } // namespace Jettison::Scene

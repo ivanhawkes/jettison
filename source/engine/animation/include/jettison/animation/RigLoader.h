@@ -11,7 +11,8 @@ class ResourceManager;
 namespace Jettison::Animation
 {
 // The rig in a parsed glTF file: its node hierarchy, its mesh nodes, each with its skin if it has one,
-// and its clips. Throws for a file with no nodes or no mesh node drawn, naming it. Read on the CPU, so
+// its cameras and its clips. Throws for a file with no nodes, or no mesh node or camera in its scene,
+// naming it. Read on the CPU, so
 // the rig, which the scene's clip players sample, does not wait on the device or depend on the module
 // that has one.
 Rig ReadGltfRig(const Geometry::GltfFile &file);

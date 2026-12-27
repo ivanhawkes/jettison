@@ -537,8 +537,40 @@ class Reader
 	}
 
 
+	// The field a class may be given as alone (Attribute::Alone); none for any other type.
+	static entt::meta_data AloneField(const entt::meta_type &type)
+	{
+		for (const auto &[id, field] : type.data())
+			if (Reflect::HasAll(Reflect::AttributesOf(field), Attribute::Saved | Attribute::Alone))
+				return field;
+		return {};
+	}
+
+
+	// Whether the node is one element of a sequence of that type, rather than a sequence of them: the
+	// value of a field given alone, a number or a vector, or the element's own mapping.
+	bool IsOneElement(const entt::meta_type &type, const YAML::Node &node)
+	{
+		const entt::meta_data alone = AloneField(type);
+		if (!alone)
+			return false;
+		return !node.IsSequence() ||
+		       (Detail::ShapeOf(alone.type(), m_path).count > 1 && node.size() > 0 &&
+		        node[0].IsScalar());
+	}
+
+
 	void Fields(entt::meta_any &value, const YAML::Node &node, bool root)
 	{
+		if (const entt::meta_data alone = AloneField(value.type()); alone && !root && !node.IsMap())
+		{
+			entt::meta_any member = alone.get(value);
+			Value(member, node);
+			if (!alone.set(value, std::move(member)))
+				throw UnsupportedTypeError{
+				    std::format("YamlArchive: {}: the field could not be set", m_path.Text())};
+			return;
+		}
 		if (!node.IsMap())
 			Fail(
 			    node, std::format(
@@ -720,10 +752,19 @@ class Reader
 
 	void Sequence(entt::meta_any &value, const YAML::Node &node)
 	{
-		if (!node.IsSequence())
-			Fail(node, std::format("expected a sequence, found {}", Describe(node)));
 		entt::meta_sequence_container elements = value.as_sequence_container();
 		const entt::meta_type type = elements.value_type();
+		if (IsOneElement(type, node))
+		{
+			entt::meta_any element = type.construct();
+			Value(element, node);
+			if (!elements.clear() || !elements.insert(elements.end(), std::move(element)))
+				throw UnsupportedTypeError{
+				    std::format("YamlArchive: {}: the element could not be inserted", m_path.Text())};
+			return;
+		}
+		if (!node.IsSequence())
+			Fail(node, std::format("expected a sequence, found {}", Describe(node)));
 
 		// A container that cannot be cleared is fixed in size, a std::array: read in place, element
 		// by element, from exactly as many.

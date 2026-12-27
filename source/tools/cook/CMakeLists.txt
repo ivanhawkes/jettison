@@ -34,7 +34,8 @@ if(JETTISON_BUILD_TESTS)
 
 	# Its walk's contacts are found on the test content's walker, which Blender made.
 	target_compile_definitions(jettison_cook_tests PRIVATE
-		JETTISON_TEST_CONTENT_DIR="${PROJECT_SOURCE_DIR}/source/test/content")
+		JETTISON_TEST_CONTENT_DIR="${PROJECT_SOURCE_DIR}/source/test/content"
+		JETTISON_GROUND_ASSETS_DIR="${PROJECT_SOURCE_DIR}/source/samples/ground/assets")
 
 	# The tool's exit codes, run as a process.
 	add_executable(jettison_cook_cli_tests tests/CommandLineTests.cpp)

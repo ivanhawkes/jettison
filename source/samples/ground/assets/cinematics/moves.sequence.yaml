@@ -1,0 +1,63 @@
+# Every move a film's camera makes that a rail and a point do not (docs/animation.md, "Camera moves"), a
+# shot each, about the ground sample's walker, steps and lander: the console's sequence moves. The scene
+# suite holds each to its numbers (source/engine/scene/tests/SequenceTests.cpp), so a change here is one
+# there. The lander's and the walker's are the game's entities of those ids; the rest are the scene's.
+version: 1
+shots:
+  # Travelling: beside the walker over the steps and as he runs on, a third of a second behind him, the
+  # camera not turning as he would turn it, and canted a little by the end.
+  - duration: 6
+    follow: walker
+    lag: 0.3
+    rail: [[-3.5, 0.6, 1.5], [-3, 0.9, 3.5]]
+    easing: linear
+    look: walker
+    lookAt: [0, 0.3, 0]
+    fov: 45
+    roll: [0, 4]
+  # A pan from the lander to the steps, begun after the shot and over before it, tilting down all the way.
+  - duration: 4
+    rail: [-2, 1.7, 22]
+    easing: linear
+    pan: [{time: 0.5, value: 60}, {time: 3.5, value: -40}]
+    tilt: [0, -6]
+    fov: 50
+  # A track that waits while the camera whips from the lander to the steps, the focus pulled after it,
+  # and then goes on; the zoom is over before the whip.
+  - duration: 5
+    rail:
+      - {time: 0, at: [-5, 2.2, 24]}
+      - {time: 2, at: [-4, 1.8, 21]}
+      - {time: 3, at: [-4, 1.8, 21]}
+      - {time: 5, at: [-1, 1.6, 20]}
+    lookAt:
+      - {time: 2.2, role: lander, at: [0, 0.3, 0]}
+      - {time: 2.8, role: landing}
+    fov: [{time: 0, value: 35}, {time: 2, value: 28}]
+    aperture: 1.4
+    focus:
+      - {time: 2.2, role: lander}
+      - {time: 3.4, role: landing}
+  # A dolly zoom: in on the lander, which stays as large while what is behind it falls away.
+  - duration: 4
+    rail: [[-2, 1.6, 28], [-7.5, 1.6, 21]]
+    look: lander
+    dollyZoom: 7
+  # The lander held low on the left of the frame as the camera nears it, the focus pulled by distance.
+  - duration: 4
+    rail: [[-4, 1.7, 24], [-7.5, 1.4, 20.5]]
+    look: lander
+    framing: [0.3, 0.6]
+    fov: 40
+    aperture: 2.8
+    focus: [11.3, 6.4]
+  # Held in the hand.
+  - duration: 4
+    rail: [-1, 1.65, 19]
+    look: landing
+    fov: 35
+    handheld: {strength: 1, speed: 1, seed: 7}
+  # Drawn in Blender (scripts/make-test-models.py, DRAWN): round the lander, its lens lengthening.
+  - duration: 4
+    frame: pad
+    camera: cinematics/drawn.glb

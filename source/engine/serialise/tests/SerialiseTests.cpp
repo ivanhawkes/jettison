@@ -104,6 +104,35 @@ struct Fitting
 	bool operator==(const Fitting &) const = default;
 };
 
+// Two classes that YAML may give by one field alone, a number and a vector.
+struct Dial
+{
+	std::optional<double> time;
+	float value{1.0f};
+
+
+	bool operator==(const Dial &) const = default;
+};
+
+struct Mark
+{
+	std::string role;
+	glm::dvec3 at{0.0};
+
+
+	bool operator==(const Mark &) const = default;
+};
+
+struct Panel
+{
+	Dial main;
+	std::vector<Dial> dials;
+	std::vector<Mark> marks;
+
+
+	bool operator==(const Panel &) const = default;
+};
+
 
 // The containers past std::vector: maps by string and by enumerator, of leaves, classes and
 // sequences, and the fixed and double-ended sequences.
@@ -195,6 +224,16 @@ void RegisterTypes()
 		    .Field<&Fitting::label>("label", Attribute::Saved)
 		    .Field<&Fitting::offset>("offset", Attribute::Saved)
 		    .Field<&Fitting::hold>("hold", Attribute::Saved);
+		RegisterType<Dial>("SerialiseTests.Dial")
+		    .Field<&Dial::time>("time", Attribute::Saved)
+		    .Field<&Dial::value>("value", Attribute::Saved | Attribute::Alone);
+		RegisterType<Mark>("SerialiseTests.Mark")
+		    .Field<&Mark::role>("role", Attribute::Saved)
+		    .Field<&Mark::at>("at", Attribute::Saved | Attribute::Alone);
+		RegisterType<Panel>("SerialiseTests.Panel")
+		    .Field<&Panel::main>("main", Attribute::Saved)
+		    .Field<&Panel::dials>("dials", Attribute::Saved)
+		    .Field<&Panel::marks>("marks", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
@@ -704,4 +743,36 @@ TEST_CASE("Serialise: an optional field is written when it holds a value and lef
 	CHECK_THROWS_WITH_AS(
 	    YamlArchive::Read<Fitting>("version: 1\nrange: far\n", {1}),
 	    doctest::Contains("Fitting.range: expected a number"), FormatError);
+}
+
+
+TEST_CASE("Serialise: a class given by one field alone reads its value, and a list of one its one")
+{
+	RegisterTypes();
+	const auto read = [](const std::string &fields)
+	{ return YamlArchive::Read<Panel>("version: 1\n" + fields, {1}); };
+	CHECK(read("main: 3\n").main == Dial{std::nullopt, 3.0f});
+	CHECK(read("main: {time: 2}\n").main == Dial{2.0, 1.0f});
+
+	const std::vector<Dial> two{{std::nullopt, 40.0f}, {1.5, 30.0f}};
+	CHECK(read("dials: [40, {time: 1.5, value: 30}]\n").dials == two);
+	CHECK(read("dials: 40\n").dials == std::vector<Dial>{two[0]});
+	CHECK(read("dials: {time: 1.5, value: 30}\n").dials == std::vector<Dial>{two[1]});
+	CHECK(read("dials: []\n").dials.empty());
+
+	// A list of numbers is one vector; a list of those is as many.
+	const std::vector<Mark> marks{{"", {1.0, 2.0, 3.0}}, {"pad", {0.0, 0.0, 0.0}}};
+	CHECK(read("marks: [1, 2, 3]\n").marks == std::vector<Mark>{marks[0]});
+	CHECK(read("marks: [[1, 2, 3], {role: pad}]\n").marks == marks);
+
+	// It is written whole, and that reads back in both archives.
+	const Panel panel{{2.0, 5.0f}, two, marks};
+	CHECK(YamlArchive::Read<Panel>(YamlArchive::Write(panel, {1}), {1}) == panel);
+	CHECK(BinaryArchive::Read<Panel>(BinaryArchive::Write(panel, {1}), {1}) == panel);
+
+	CHECK_THROWS_WITH_AS(
+	    read("dials: [40, far]\n"), doctest::Contains("Panel.dials[1]"), FormatError);
+	CHECK_THROWS_WITH_AS(
+	    read("marks: [1, 2]\n"), doctest::Contains("expected a sequence of 3 numbers, found 2"),
+	    FormatError);
 }

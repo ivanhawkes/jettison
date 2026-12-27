@@ -27,6 +27,7 @@ entities, and the sequencer (`scene/Sequence.h`).
 | Rotation animation | A steady turn about an axis (`Animation::RotationAnimationComponent`) |
 | Sequence | `cinematics/<name>.sequence.yaml`: shots of a camera on rails, a fade, letterbox bars and events on one timeline (`Scene::Sequence`) |
 | Shot | A stretch of a sequence: a rail the camera flies along, a point it looks at, a field of view, and a blend from what came before (`Scene::SequenceShot`) |
+| Key track | What a shot's rail, aim, pan, tilt, zoom, roll and focus and a sequence's fade each are: values at times, each with the easing the time to it is spent by (`Scene::SequenceTrack`) |
 | Rail | The points a shot's camera flies through, on a centripetal Catmull-Rom spline, in a role's frame |
 | Role | A name a sequence uses for a scene entity (`pad`, `ship`). The game binds each role to an entity as it plays the sequence; rails ride that entity's [frame](glossary.md#frame-coordinates) |
 
@@ -314,24 +315,59 @@ transform, with its scale taken off, is the frame. So a rail round a moving
 [platform](glossary.md#platform) rides it as it moves, in double precision, as exact far from the
 origin as near it. A shot with no `frame` has its rail in the scene's own coordinates.
 
+**Keys.** A shot's `rail`, `lookAt`, `fov`, `roll`, `focus`, `pan` and `tilt` are each a track of their own, so one may
+start after another and end before it. A key has a `time` from the shot's start, a value (`at` for a point, `value` for a
+number) and perhaps an `easing`: how the time to it from the key before is spent, the shot's own where it says none.
+A track is held before its first key and past its last. The short way stays: a value alone holds, and two go from the
+shot's start to its end by the shot's easing.
+
 **Rails.** A rail is a centripetal Catmull-Rom spline through its points (Barry and Goldman's form,
 the ends' missing neighbours reflected through them). It neither overshoots nor loops where points
 bunch. The camera flies it at an even speed, measured by a table of the spline's length at 32
 samples a span (`kRailSamples`). The shot's easing (`Math::Easing`) spends the shot's time along
-that length. A rail of one point holds the camera still. The camera's up is its frame's +Y, turned
+that length. A rail of one point holds the camera still. A rail of keys has the camera at each point
+at its time, and at an even speed along the curve between them but for the key's easing; the same point in two keys
+running waits there. The camera's up is its frame's +Y, turned
 by the shot's `roll`: degrees anticlockwise about its view, as the camera sees it, from the shot's
 first value to its second, eased as the rail is. With no `roll` it is 0.
 
 **Looking.** The camera looks at `lookAt`, a point in the `look` role's frame, or in the shot's own
 frame when there is no `look`. Its field of view goes from the shot's first value to its second.
-With no `fov` it is the camera's own.
+With no `fov` it is the camera's own. The other ways of moving a camera are [below](#camera-moves).
 
 **Depth of field.** A shot with an `aperture`, an f-number, is drawn as a lens of that field of view
 draws it, sharp at its `focus` and blurred before and behind, if it is a lens a real camera has
 ([depth of field](rendering-effects.md#depth-of-field)). The focus is in metres, from the shot's
 first value to its second, eased as the rail is; with none it is the distance from the camera to the
-point it looks at. A shot with no aperture is sharp throughout. The blur comes in and goes as the
+point it looks at. In place of metres a focus may name a `role` (and a point `at` in its frame), and then follows its
+depth along the view, whichever way it or the camera moves; from one role to another is a pull of focus. A shot with no aperture is sharp throughout. The blur comes in and goes as the
 camera does, and between two shots with a lens their focus and f-number are blended.
+
+<a id="camera-moves"></a>**Camera moves.** What a film crew's camera does, and the shot's field for it. The ground sample's sequence
+[`moves`](sample-game.md#its-sequences) has a shot of each.
+
+| Move | How |
+| --- | --- |
+| Dolly, truck, pedestal, crane, arc | `rail` |
+| Travelling with a subject | `frame: vehicle` turns with it. `follow: vehicle` goes with its place alone, in the axes of `frame` (the scene's for none), and `lag` has it trail by that many seconds |
+| Pan, tilt | `pan` and `tilt`, degrees to the left of the frame's -Z and up from it, in place of a point to look at |
+| The aim from one subject to another, whip or slow | Keys of `lookAt`, each a point `at` in its `role`'s frame (`look`'s where it names none), passed on a curve as a rail's are |
+| Zoom, roll | `fov`, `roll` |
+| Dolly zoom | `dollyZoom`, in place of `fov`: the metres of height the frame takes in at what the shot looks at, whatever the distance, so that stays as large. No wider than 150 degrees, as the camera comes up to it |
+| A subject held off the centre | `framing`: where it is, as shares of the frame's width from the left and its height from the top. Level, exact for any shape of window, and rolled or zoomed no matter |
+| Pull of focus | `focus`, of metres or of roles |
+| Handheld | `handheld`: a `strength` and a `speed`, 1 each if left out, and a `seed`; or the strength alone |
+| There and back, or round again | The sequence's `loop`, `back` or `round` ([looping](#looping)) |
+| Anything easier drawn than written | `camera`, [a glTF's](#a-camera-from-blender) |
+
+A lag is worked out for a role going straight between two frames, for which it is exact, so it does not depend on
+the frame rate: at a steady speed the camera is where the role was `lag` seconds ago. It is measured in the shot's
+frame, so on a platform in orbit give the platform as `frame`. Each shot's lag runs from the sequence's start, so a
+shot cut to is trailing already.
+
+A hand's sway is a sum of three slow waves for each of its six motions, at a strength of 1 up to 0.6 degrees of pan and
+tilt, 0.3 of roll and 15 mm of drift. It comes of the seed and the shot's time alone, so it is the same in every run and
+at any frame rate, and each wave is whole turns of the shot, so a shot played round again has no step in it.
 
 **Hair.** A shot with `cinematicHair: true` has [hair at its best](rendering.md#two-qualities-of-hair), through any blend
 to or from it, and the shell gives back what was before when it ends.
@@ -367,17 +403,26 @@ default 1, refused without a table or out of range) is blended in over the scene
 ([blending two grades](rendering-effects.md#colour-grading)). The fade is an amount keyed by time,
 linear between keys and held past them, in the sequence's `fadeColor`.
 
+<a id="looping"></a>**Looping.** A sequence with `loop: back` runs to its end, back the way it came, and there again; one with
+`loop: round` starts again from its end. A player's `loop` stands over the file's. Either goes on until the player is
+removed (`sequence stop`, Escape), which cuts to the rigs' camera, or until a game sets the player's `loop` to
+`Once`: it then goes back to its start if it is on its way there, plays to its end and blends out. A loop has no
+`blendOut` till then, and blends in from the game's camera the first time alone. Played back, its first shot has no blend;
+played round, that blend is from the last shot's end, as any later shot's is. With no such blend, a loop round is a cut
+unless its rail ends where it starts.
+
 **Events.** A sequence's events (`Sequence::events`) are crossed by the rules a clip's are: one is
 heard as the time moves on from it, and those at the end as the end is reached, each once. The clock
 is the sequence's own, in double precision, so a duration that is not a float's still ends. `SequenceSystem::Update` returns them as `SequenceEventFired`, with
-the camera that played them. The shell sends each as a [cue](cues.md) of its name and no entity, so
+the camera that played them. In a loop each is heard once each time round: on the way there, and not while the sequence
+runs backwards. The shell sends each as a [cue](cues.md) of its name and no entity, so
 an [event sound](audio.md#event-sounds) that answers it is flat.
 
 **Tags.** A sequence's `tags` are tracks, each a tag a role's entity holds while the sequence's time
 is from its `start` until its `end` ([tags and the control file](#tags-and-the-control-file)), so a
 cinematic can turn a face angry and back. The system holds them again each update from what its
 players have then, so a player removed by anything, `sequence stop` included, lets its tags go on the
-next.
+next. A span is a span whichever way it is played, so in a loop a tag is held each time the time is within it, backwards too.
 
 ### Playing a sequence
 
@@ -395,6 +440,7 @@ stateDiagram-v2
     Waiting --> Removed: a role neither bound nor an entity id
     Waiting --> Playing: every role has a world transform
     Playing --> Removed: a bound entity is gone
+    Playing --> Playing: a loop turns
     Playing --> Removed: the sequence ends
     Removed --> [*]
 ```
@@ -663,11 +709,12 @@ shots:
     fov: [40]
 ```
 
-The format's other fields (`grade`, `fadeColor`, `fade` keys, `events`, `tags`, and a shot's `roll`,
-`around`, `aperture`, `focus` and `cinematicHair`) are shown in the example in `scene/Sequence.h`. `ReadSequence` refuses a sequence with no shots, a shot of no duration or with a
+The format's other fields (`grade`, `fadeColor`, `fade` keys, `events`, `tags`, `loop`, and a shot's `roll`,
+`around`, `aperture`, `focus`, `cinematicHair` and [camera moves](#camera-moves)) are shown in the example in `scene/Sequence.h`. `ReadSequence` refuses a sequence with no shots, a shot of no duration or with a
 blend longer than itself, a rail with the same point twice in a row, a field of view outside 0 to
 180 degrees, a roll outside -180 to 180 degrees, an aperture below 0, a focus of other than one or two
-distances above 0 or one with no aperture, bars of half the frame or more, fade keys out of order or outside 0 to 1, and a tag track on no role, of a tag that is not one, or not a span within it.
+distances above 0 or one with no aperture, keys that are not all timed or whose times do not rise within the shot, two ways of aiming,
+zooming or moving one shot (a `pan` and a `look`, a `dollyZoom` and a `fov`, a `camera` and a `rail`), bars of half the frame or more, fade keys out of order or outside 0 to 1, and a tag track on no role, of a tag that is not one, or not a span within it.
 
 In code, a game binds the roles and adds the player to its camera, as the sequence suite does
 (`source/engine/scene/tests/SequenceTests.cpp`):
@@ -690,6 +737,21 @@ From the shell, the `dock-sequence` [reference frame](glossary.md#reference-fram
 scripts/capture.sh build/dock.png --scene source/test/content/scene/orbit.yaml \
     --run "orbit 3.14 0.15 30 ship" --run "sequence dock 1"
 ```
+
+### A camera from Blender
+
+A move easier drawn than written is animated in Blender and is a shot of its own, `camera: cinematics/drawn.glb`, in the
+frame of the shot's `frame` or `follow`. Its place, its turn and its lens are the clip's at the shot's time, held past
+its end; `aperture`, `focus` and `handheld` go with it, and nothing else that would move it.
+
+- Export a `.glb` with **Cameras** on, and, for a lens that is animated, **Export Animation Pointer** (under
+  Animation; off by default): the field of view is no node's, so the exporter writes it as
+  `KHR_animation_pointer` or, left off, drops it without a word (Blender 5.3.1's exporter, read 2026-12-27).
+- One camera, and one clip at most, in the file: a sequence refuses to play another. Export the camera alone.
+- Keep it under `cinematics/`, which the cook copies as it is; a model it cooks loses its pointers, since fastgltf
+  writes none.
+
+`make_drawn_camera` in `scripts/make-test-models.py` makes the ground sample's so.
 
 ### A game's camera under a sequence
 
