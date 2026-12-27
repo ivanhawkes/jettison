@@ -8,6 +8,7 @@
 #
 # Roads are Bezier curves, a file of text each. The heights it reads and saves stay the ground's own: a road is
 # shown by a modifier, from what is worked out here at each point as the cook does it (source/tools/cook/Roads.cpp).
+import atexit
 import colorsys
 import filecmp
 import functools
@@ -188,6 +189,12 @@ class Terrain:
         names = sorted(os.listdir(self.roads)) if os.path.isdir(self.roads) else []
         return [os.path.join(self.roads, name) for name in names if name.endswith('.yaml')]
 
+    def files(self):
+        # All there are: its own, its heights and paint, and its roads.
+        pictures = [os.path.join(folder, name) for folder, _, names in os.walk(self.folder)
+                    for name in names if name.endswith('.png')]
+        return [self.path, *pictures, *self.road_files()]
+
     def heights_file(self, place):
         return os.path.join(self.folder, f'{name_of(place)}.png')
 
@@ -305,26 +312,91 @@ def with_materials(text, names):
     return ''.join(lines)
 
 
-def copy_live(terrain, live, files):
-    # The terrain's files, as they now are, into the tree a running cook watches, where that is not the source.
+def copy_live(terrain, live):
+    # The terrain's files, as they now are, into the tree a running cook watches, where that is not the source. Its
+    # paint and roads that the source has no longer are taken away there.
     if not os.path.exists(os.path.join(live, 'terrain', os.path.basename(terrain.path))):
         raise GroundError(f'the live folder {live} has no terrain/{os.path.basename(terrain.path)}')
     if os.path.samefile(terrain.root, live):
         return
-    paths = [terrain.path, *terrain.road_files()]
-    for folder, _, names in os.walk(terrain.folder):
-        paths += [os.path.join(folder, name) for name in names if name.endswith('.png')]
+    paths = [os.path.relpath(path, terrain.root) for path in terrain.files()]
     for path in paths:
-        copy = os.path.join(live, os.path.relpath(path, terrain.root))
-        if os.path.exists(copy) and filecmp.cmp(path, copy, shallow=False):
+        original, copy = os.path.join(terrain.root, path), os.path.join(live, path)
+        if os.path.exists(copy) and filecmp.cmp(original, copy, shallow=False):
             continue
         os.makedirs(os.path.dirname(copy), exist_ok=True)
-        shutil.copyfile(path, beside(copy))
+        shutil.copyfile(original, beside(copy))
         os.replace(beside(copy), copy)
-    for path, content in files.items():
-        copy = os.path.join(live, os.path.relpath(path, terrain.root))
-        if content is None and os.path.exists(copy):
-            os.remove(copy)
+    shown = Terrain(os.path.join(live, os.path.relpath(terrain.path, terrain.root)))
+    for path in shown.files():
+        if os.path.relpath(path, shown.root) not in paths:
+            os.remove(path)
+
+
+# The game and the cook that Show in Game has started, and what is wrong with the last game there was.
+running = []
+stopped = []
+
+
+def built_game(terrain):
+    # The game the terrain is of, its built program and the source tree its build cooks, by where a build of this
+    # project puts them. The debug build, since no other looks for files that have changed while it runs.
+    assets = terrain.root
+    checkout = os.path.dirname(assets)
+    while not os.path.isdir(os.path.join(checkout, 'build')):
+        checkout, last = os.path.dirname(checkout), checkout
+        if checkout == last:
+            break
+    inside = os.path.relpath(os.path.dirname(assets), checkout)
+    build = os.path.join(checkout, 'build', 'clang-debug')
+    folder = os.path.join(build, inside)
+    game = os.path.join(folder, os.path.basename(inside))
+    cook = os.path.join(build, 'source', 'tools', 'cook', 'jettison_cook')
+    if not all(map(os.path.exists, (game, cook, os.path.join(folder, 'assets-source')))):
+        raise GroundError(f'no game built for debugging was found in {folder}: build clang-debug, or have it built')
+    return checkout, game, cook, folder
+
+
+def show_in_game(terrain):
+    # Cooks the ground as it is saved, then starts the game and a cook that watches for the next save.
+    checkout, game, cook, folder = built_game(terrain)
+    source, cooked = os.path.join(folder, 'assets-source'), os.path.join(folder, 'assets')
+    copy_live(terrain, source)
+    # In the project's own shell, whose libraries the game needs, however Blender was started.
+    direnv = shutil.which('direnv')
+    shell = [direnv, 'exec', checkout] if direnv else []
+    done = subprocess.run([*shell, cook, source, cooked], cwd=checkout, capture_output=True, text=True)
+    if done.returncode != 0:
+        said = [line for line in (done.stdout + done.stderr).splitlines() if '[error]' in line]
+        raise GroundError(f'the ground could not be cooked: {" ".join(said) or f"exit code {done.returncode}"}')
+    stop_game()
+    stopped.clear()
+    running.extend(subprocess.Popen([*shell, *command], cwd=checkout)
+                   for command in ([game], [cook, source, cooked, '--watch']))
+    if not bpy.app.timers.is_registered(follow_game):
+        bpy.app.timers.register(follow_game, first_interval=1.0)
+    return source
+
+
+def stop_game():
+    for process in running:
+        process.terminate()
+    for process in running:
+        try:
+            process.wait(timeout=5.0)
+        except subprocess.TimeoutExpired:
+            process.kill()
+    running.clear()
+
+
+def follow_game():
+    # The cook goes when the game has been closed. Asked for again each second until then.
+    if running and running[0].poll() is None:
+        return 1.0
+    if running and running[0].returncode != 0:
+        stopped.append('the game stopped by itself: the terminal Blender was started from says why')
+    stop_game()
+    return None
 
 
 def material_files(roots):
@@ -1508,7 +1580,7 @@ def save_cluster(obj):
         show_materials(obj, terrain)
     if live := preferences().live:
         try:
-            copy_live(terrain, bpy.path.abspath(live), files)
+            copy_live(terrain, bpy.path.abspath(live))
         except (GroundError, OSError) as error:
             notes.append(f'saved, but not copied for the running game: {error}')
     return files, notes
@@ -1778,6 +1850,21 @@ class GROUND_OT_save(GroundOperator, bpy.types.Operator):
         self.tell(notes)
 
 
+class GROUND_OT_show(GroundOperator, bpy.types.Operator):
+    bl_idname = 'ground.show'
+    bl_label = 'Show in Game'
+    bl_description = 'Starts the game on the ground as it was last saved. Each save then shows there while it runs'
+
+    def run(self, context):
+        if running:
+            stop_game()
+            return
+        obj = ground_object()
+        preferences().live = show_in_game(Terrain(obj.jettison_ground.path))
+        if unsaved := changed_files(obj, []):
+            self.tell([f'not in the game until it is saved: {short(unsaved)}'])
+
+
 def draw_map(layout, ground):
     # The cluster that is open in the middle of those round it, north up.
     there = {(each.jettison_ground.row, each.jettison_ground.column)
@@ -1807,6 +1894,9 @@ class GROUND_PT_ground(bpy.types.Panel):
             return
         ground = obj.jettison_ground
         layout.operator('ground.save', icon='FILE_TICK')
+        layout.operator('ground.show', text='Close the Game' if running else 'Show in Game', icon='PLAY', depress=bool(running))
+        for problem in stopped:
+            layout.label(text=problem, icon='ERROR')
         layout.separator()
         layout.label(text=f'{os.path.basename(ground.path)[:-len(TERRAIN)]}, {name_of((ground.row, ground.column))}')
         draw_map(layout, ground)
@@ -1912,7 +2002,8 @@ def keep_paint(_):
 
 CLASSES = (
     GroundMaterial, Ground, Road, GroundPreferences, GROUND_OT_open, GROUND_OT_sculpt, GROUND_OT_paint,
-    GROUND_OT_add_material, GROUND_OT_new_road, GROUND_OT_road, GROUND_OT_set_down, GROUND_OT_save, GROUND_PT_ground,
+    GROUND_OT_add_material, GROUND_OT_new_road, GROUND_OT_road, GROUND_OT_set_down, GROUND_OT_save, GROUND_OT_show,
+    GROUND_PT_ground,
     GROUND_PT_roads, GROUND_PT_folders)
 
 # What Blender tells of, and what is done then.
@@ -1921,6 +2012,7 @@ HANDLERS = (('save_pre', keep_paint), ('depsgraph_update_post', follow_roads), (
 
 
 def register():
+    atexit.register(stop_game)
     for each in CLASSES:
         bpy.utils.register_class(each)
     bpy.types.Object.jettison_ground = bpy.props.PointerProperty(type=Ground)
@@ -1930,6 +2022,8 @@ def register():
 
 
 def unregister():
+    stop_game()
+    atexit.unregister(stop_game)
     for name, handler in HANDLERS:
         getattr(bpy.app.handlers, name).remove(handler)
     del bpy.types.Object.jettison_ground, bpy.types.Object.jettison_road

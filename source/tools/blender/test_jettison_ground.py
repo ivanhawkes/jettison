@@ -251,6 +251,43 @@ class Layout:
         assert icon in bpy.types.UILayout.bl_rna.functions[function].parameters['icon'].enum_items, icon
 
 
+def blender_shown(content):
+    import time
+    bpy, ground, obj = start(content)
+    said = os.path.join(content, '..', 'said')
+
+    def ran(count):
+        for _ in range(100):
+            lines = open(said).read().split('\n')[:-1] if os.path.exists(said) else []
+            if len(lines) >= count:
+                break
+            time.sleep(0.1)
+        return sorted(lines)
+
+    assert bpy.ops.ground.show() == {'FINISHED'}
+    assert ran(3) == ['cook', 'cook --watch', 'game']
+    assert ground.preferences().live.endswith('build/clang-debug/source/samples/ground/assets-source')
+    assert ground.follow_game() == 1.0 and len(ground.running) == 2
+    # What is saved from now on goes there too.
+    set_texel(mask_of(obj, 'gravel'), 3, 500, 77)
+    assert bpy.ops.ground.save() == {'FINISHED'}
+    # A game closed by hand takes the cook with it.
+    game, cook = ground.running
+    game.terminate()
+    game.wait()
+    assert ground.follow_game() is None and cook.poll() is not None and not ground.running
+    assert 'stopped by itself' in ground.stopped[0]
+    # And the button closes both.
+    bpy.ops.ground.show()
+    game, cook = ground.running
+    assert not ground.stopped
+    assert bpy.ops.ground.show() == {'FINISHED'}
+    assert game.poll() is not None and cook.poll() is not None and not ground.running
+    open(os.path.join(content, '..', 'broken'), 'w').close()
+    refused(bpy.ops.ground.show, 'could not be cooked: [error] no good')
+    assert not ground.running
+
+
 def blender_panel(content):
     import types
     import bpy as before
@@ -263,14 +300,14 @@ def blender_panel(content):
 
     bpy, ground, obj = start(content)
     bpy.ops.ground.paint(material='gravel')
-    assert draw(ground, 'GROUND_PT_ground')[:12] == [
-        ('Open Ground', False), ('Save Ground', False), 'hills, r0-c-1',
+    assert draw(ground, 'GROUND_PT_ground')[:13] == [
+        ('Open Ground', False), ('Save Ground', False), ('Show in Game', False), 'hills, r0-c-1',
         '', ('r-1-c-1', False), ('r-1-c0', False), '', ('r0-c-1', True), ('r0-c0', False), '', '', '']
-    assert drawn[12:20] == [
+    assert drawn[13:21] == [
         ('Sculpt', False), 'Paint, the last over the others', ('grass', False), ('dirt (slope 17 to 24)', False),
         ('rock (slope 24 to 31)', False), ('ground-proving', False), ('gravel', True), ('tarmac', False)]
     # What could not be read is said.
-    assert drawn[20] == ('Add Material', False) and len(drawn) == 28 and 'no-ktx' in drawn[21]
+    assert drawn[21] == ('Add Material', False) and len(drawn) == 29 and 'no-ktx' in drawn[22]
     assert draw(ground, 'GROUND_PT_roads') == [('New Road', False), ('ring', False), 'Show Roads']
     bpy.ops.ground.road(name=ground.road_objects()[0].name)
     assert draw(ground, 'GROUND_PT_roads') == [
@@ -576,6 +613,29 @@ def test_a_save_is_copied_for_the_running_game(content):
     copied = files_of(live)
     copied['hills/gravel/r0-c-1.png'] = files_of(content)['hills/gravel/r0-c-1.png']
     assert copied == files_of(content) and 'hills/dirt/r0-c-1.png' not in copied
+
+
+def test_the_ground_is_shown_in_the_game_and_the_game_closed(content):
+    # A checkout with a build in it, whose programs only say that they ran.
+    checkout = content.with_name('checkout')
+    assets = checkout / 'source/samples/ground/assets'
+    build = checkout / 'build/clang-debug/source'
+    staged = build / 'samples/ground/assets-source'
+    shutil.copytree(content, assets)
+    shutil.copytree(content, staged)
+    (staged / 'defs/roads/hills/gone.yaml').write_bytes((assets / 'defs/roads/hills/ring.yaml').read_bytes())
+    said = assets.parent / 'said'
+    for path, script in (
+            (build / 'samples/ground/ground', f'echo game >> {said}; exec sleep 60'),
+            (build / 'tools/cook/jettison_cook',
+             f'echo "cook $3" | sed "s/ $//" >> {said}; [ -e {assets.parent}/broken ] && echo "[error] no good" && exit 1; '
+             '[ -z "$3" ] || exec sleep 60')):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'#!/bin/sh\n{script}\n')
+        path.chmod(0o755)
+    run('shown', assets)
+    assert pixels(staged, 'gravel/r0-c-1.png')[3, 500] == 77
+    assert files_of(staged) == files_of(assets)
 
 
 def test_the_terrain_and_every_ground_material_are_read_as_yaml_has_them(content, tmp_path):

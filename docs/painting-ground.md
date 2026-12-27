@@ -124,20 +124,12 @@ The sample has one to try, named *ring*. To put it back as it came: `git restore
 Blender's view shows the materials' edges as the game does, but not its light: the game's grass is less bright, and it has the
 sun's shine. Judge colour in the game.
 
-With the ground sample built, open two more terminals in the project. In the first:
+Press **Show in Game** in the Ground tab. Blender stops for a few seconds while the ground is made ready, and the game opens. From then on, each
+**Save Ground** shows in the game a few seconds later, while it runs. Press **Close the Game**, or close its window, when you are done.
 
-```bash
-S=build/clang-debug/source; $S/tools/cook/jettison_cook $S/samples/ground/assets-source $S/samples/ground/assets --watch
-```
-
-In the second:
-
-```bash
-build/clang-debug/source/samples/ground/ground
-```
-
-In Blender's panel, open **Folders** and set **Live** to `build/clang-debug/source/samples/ground/assets-source`. From then on
-each Save Ground shows in the game a few seconds later, while it runs.
+- It shows the ground as it was **last saved**. Blender reminds you if something is not saved yet.
+- It needs the game built for debugging (`build/clang-debug`), which runs slower than the one you play. If it says none was found,
+  ask a programmer, or build it: `cmake --build --preset clang-debug`.
 
 **You still walk and drive on the old shape** until the game is started again. Only the picture changes at once.
 
@@ -200,7 +192,8 @@ A change there shows in Blender after the next Save Ground.
 | Your material is not under Add Material | Its text file has no `ground` line, its program is not `mesh`, or its repeat does not divide the tile |
 | "a road is one Bezier curve" | The road is in two pieces, or has a single node. Undo, or take the odd piece away |
 | "two roads are named" | You copied a road. Give one of them another name in the panel |
-| Nothing changes in the game | Is Live set, and is the first terminal still running? It says there what it refused, and why |
+| Nothing changes in the game | Did you press Save Ground, and start the game by Show in Game? The terminal Blender was started from says what was refused, and why |
+| "the game stopped by itself" | The same terminal says why, in its last lines |
 
 A save that fails changes no file, and your work stays in Blender.
 

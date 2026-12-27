@@ -142,9 +142,11 @@ the game does, and saves it to the files above.
 running game, and making a material. What follows is how it behaves inside.
 
 - Its textures come out of their KTX2 files by the `ktx` tool, on the project's shell alone, and are kept in `~/.cache/jettison-ground`.
-- **Live**, under *Folders*, is where the source a cook watches is a copy, as the sample's build has it: a save is copied there as well. A game
-  whose source is cooked where it stands leaves it empty. Paint showed in the game within 2 seconds of a save and heights within 4 (measured
-  at a picture a second, 2026-12-27).
+- **Show in Game** cooks the ground as it was saved, then starts the game's debug build, the only one that
+  [reloads files](files-and-mods.md) as it runs, and a cook that watches; both through `direnv`, whose shell has the libraries the game needs. The cook
+  goes when the game does, and both when Blender does. It finds them where this project's builds are, and for a game kept elsewhere it says so.
+- **Live**, under *Folders*, is where the source that cook watches is a copy, as the sample's build has it: a save is copied there as well. Show in Game sets it.
+  Paint showed in the game within 2 seconds of a save and heights within 4 (measured at a picture a second, 2026-12-27).
 
 **What a save does.**
 
