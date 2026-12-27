@@ -324,9 +324,10 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 
 
 	// False for a result that was overtaken, or whose slot was released while it was in flight.
+	// Silent for what one read made with its source, whose line tells of it.
 	bool Finish(
 	    std::type_index type, std::uint32_t index, std::uint32_t generation, std::uint64_t ticket,
-	    Result result)
+	    Result result, bool silent = false)
 	{
 		Pool &pool = pools.at(type);
 		if (!IsCurrent(pool.slots[index], generation, ticket))
@@ -357,6 +358,11 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 			slot.status = Status::Ready;
 			slot.error.clear();
 			++slot.revision;
+			const bool again = slot.revision > 1;
+			if (!silent)
+				Core::Log(
+				    again ? Core::Severity::Debug : Core::Severity::Trace, kResource, "'{}' {}",
+				    slot.path, again ? "reloaded" : "loaded");
 			return true;
 		}
 
@@ -392,7 +398,7 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 			else
 				Finish(
 				    dependent.type, dependent.index, dependent.generation, dependent.ticket,
-				    std::move(dependent.result));
+				    std::move(dependent.result), true);
 		}
 
 		// Those asked for while the read was in flight.

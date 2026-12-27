@@ -225,6 +225,9 @@ constexpr std::string_view kLanguageKey = "ui.language";
 // The player's palette (Shell::SetPalette), in the settings.
 constexpr std::string_view kPaletteKey = "ui.palette";
 
+// Core::ParseLogLevels' text, the player's to set by hand.
+constexpr std::string_view kLogLevelKey = "log.level";
+
 std::optional<DevTools::Palette> PaletteNamed(std::string_view name)
 {
 	for (const DevTools::Palette palette : DevTools::PaletteVariants())
@@ -349,6 +352,24 @@ Application::Application(
 	    "kept in the settings: language [tag]",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    { SetLanguage(console, arguments); });
+	m_console.RegisterCommand(
+	    "log",
+	    "Says the log levels, or sets the general one or a category's for this run: log [severity] | "
+	    "log <category> <severity or off>",
+	    [](Console::Console &console, std::span<const std::string> arguments)
+	    {
+		    if (arguments.size() > 2)
+			    throw std::invalid_argument{"takes a severity, or a category and a severity or off"};
+		    if (arguments.size() == 2 && arguments[1] == "off")
+			    Core::ResetLogLevel(arguments[0]);
+		    else if (!arguments.empty())
+			    for (const Core::LogLevel &level : Core::ParseLogLevels(
+			             arguments.size() == 2 ? arguments[0] + "=" + arguments[1] : arguments[0]))
+				    Core::SetLogLevel(level.category, level.minimum);
+		    console.Print(
+		        std::format(
+		            "Logging at {} (levels: {})", Core::DescribeLogLevels(), Core::kSeverityNames));
+	    });
 	m_console.RegisterCommand(
 	    "crash",
 	    "Ends the shell as a defect would, to see the crash report it writes: crash fault | assert | "
@@ -1383,6 +1404,20 @@ void Application::InitUser()
 	Core::CreateDirectoriesDurably(m_userPaths.config, std::filesystem::perms::owner_all);
 	m_settings.emplace(m_userPaths.config / "settings.yaml");
 	m_settings->Load(m_input);
+	if (const std::optional<std::string> levels = m_settings->Values().GetString(kLogLevelKey))
+	{
+		try
+		{
+			for (const Core::LogLevel &level : Core::ParseLogLevels(*levels))
+				Core::SetLogLevel(level.category, level.minimum);
+		}
+		catch (const std::invalid_argument &e)
+		{
+			Core::Log(
+			    Core::Severity::Warning, kShell, "The settings' {} was not taken: {}", kLogLevelKey,
+			    e.what());
+		}
+	}
 	m_display.emplace(m_arguments, m_settings->Values());
 	m_glfwInput.SetJoysticks(&m_settings->Joysticks());
 

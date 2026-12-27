@@ -71,8 +71,8 @@ TEST_CASE("Log: messages below the minimum are dropped before they are formatted
 {
 	InitLogging(Severity::Warning);
 	const Jettison::Test::LogCapture capture;
-	CHECK_FALSE(IsLogEnabled(Severity::Info));
-	CHECK(IsLogEnabled(Severity::Error));
+	CHECK_FALSE(IsLogEnabled(Severity::Info, kTestLog));
+	CHECK(IsLogEnabled(Severity::Error, kTestLog));
 
 	int formatted = 0;
 	Log(Severity::Info, kTestLog, "{}", CountsFormats{&formatted});
@@ -90,9 +90,55 @@ TEST_CASE("Log: messages below the minimum are dropped before they are formatted
 TEST_CASE("Log: the defaults before InitLogging and after ShutdownLogging are Info and above")
 {
 	ShutdownLogging();
-	CHECK_FALSE(IsLogEnabled(Severity::Debug));
-	CHECK(IsLogEnabled(Severity::Info));
+	CHECK_FALSE(IsLogEnabled(Severity::Debug, kTestLog));
+	CHECK(IsLogEnabled(Severity::Info, kTestLog));
 	ShutdownLogging(); // Twice is safe.
+}
+
+
+TEST_CASE("Log: a category's own minimum stands over the general one, until it is given back")
+{
+	constexpr Category kOther{"other"};
+	SetLogLevel("test", Severity::Debug);
+	InitLogging(Severity::Info); // Which leaves the category's.
+	const Jettison::Test::LogCapture capture;
+	CHECK(IsLogEnabled(Severity::Debug, kTestLog));
+	CHECK_FALSE(IsLogEnabled(Severity::Debug, kOther));
+	Log(Severity::Debug, kTestLog, "heard");
+	Log(Severity::Debug, kOther, "not heard");
+	LogMessage(Severity::Debug, kOther, "nor this", std::source_location::current());
+
+	// Above the general one too.
+	SetLogLevel("other", Severity::Error);
+	Log(Severity::Warning, kOther, "not heard");
+	CHECK(DescribeLogLevels() == "info, test=debug, other=error");
+
+	ResetLogLevel("test");
+	Log(Severity::Debug, kTestLog, "not heard");
+	CHECK(capture.Messages() == std::vector<std::string>{"heard"});
+	ShutdownLogging();
+	CHECK(DescribeLogLevels() == "info");
+}
+
+
+TEST_CASE("Log: levels are read from text, and a name that is none is refused with those there are")
+{
+	const std::vector<LogLevel> levels = ParseLogLevels("warning, resource=debug , render = trace");
+	REQUIRE(levels.size() == 3);
+	CHECK(levels[0].category.empty());
+	CHECK(levels[0].minimum == Severity::Warning);
+	CHECK(levels[1].category == "resource");
+	CHECK(levels[1].minimum == Severity::Debug);
+	CHECK(levels[2].category == "render");
+	CHECK(levels[2].minimum == Severity::Trace);
+	CHECK(ParseLogLevels("").empty());
+	CHECK(ParseLogLevels(kSeverityNames).size() == 6);
+	for (const std::string_view bad : {"loud", "resource=loud", "resource=", "=debug", "Debug"})
+	{
+		CAPTURE(bad);
+		CHECK_THROWS_AS(ParseLogLevels(bad), std::invalid_argument);
+	}
+	CHECK_THROWS_WITH(ParseLogLevels("loud"), doctest::Contains(std::string{kSeverityNames}.c_str()));
 }
 
 

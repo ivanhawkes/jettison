@@ -1,7 +1,9 @@
 #include <jettison/resource/ResourceHandle.h>
 #include <jettison/resource/ResourceManager.h>
 
+#include <jettison/core/Log.h>
 #include <jettison/jobs/IoWorker.h>
+#include <jettison/test/LogCapture.h>
 #include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
 #include <jettison/vfs/Pack.h>
@@ -621,6 +623,42 @@ TEST_CASE("Resource: types made from another share its one read, and a changed f
 	CHECK(manager.RevisionOf(length) == 3);
 	CHECK(manager.RevisionOf(shout) == 3);
 	manager.Release(text);
+	manager.Release(length);
+	manager.Release(shout);
+}
+
+
+TEST_CASE("Resource: a reload is one line at debug, however much is made from the file, none at info")
+{
+	const Scratch scratch;
+	scratch.Put("base/greeting.txt", "hello");
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{scratch.Files(), worker, NoHotReload()};
+	RegisterMadeFromText(manager, std::make_shared<std::atomic<int>>(0), false);
+	const Test::LogCapture capture{"resource"};
+	Core::SetLogLevel("resource", Core::Severity::Trace);
+	const auto length = manager.Load<Length>("greeting.txt");
+	const auto shout = manager.Load<Shout>("greeting.txt");
+	Settle(worker, manager);
+	Settle(worker, manager);
+	// The read's, and that of the one asked for while it was in flight, made after.
+	CHECK(
+	    capture.Messages() ==
+	    std::vector<std::string>{"'greeting.txt' loaded", "'greeting.txt' loaded"});
+	CHECK(capture.Records().front().severity == Core::Severity::Trace);
+
+	Core::SetLogLevel("resource", Core::Severity::Debug);
+	Test::LogCapture reloads{"resource"};
+	manager.ReloadAll();
+	Settle(worker, manager);
+	CHECK(reloads.Messages() == std::vector<std::string>{"'greeting.txt' reloaded"});
+	CHECK(reloads.Records().front().severity == Core::Severity::Debug);
+
+	Core::ResetLogLevel("resource");
+	reloads.Clear();
+	manager.ReloadAll();
+	Settle(worker, manager);
+	CHECK(reloads.Records().empty());
 	manager.Release(length);
 	manager.Release(shout);
 }

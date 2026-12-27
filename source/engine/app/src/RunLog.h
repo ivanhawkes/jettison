@@ -13,8 +13,9 @@ namespace Jettison::App
 // crash report's log tail covers the run that crashed.
 inline constexpr const char *kRunLogFile = "jettison.log";
 
-// What the file takes: Info and above, the same as the stderr default it joins, so a log line is
-// in the file whenever a terminal would have shown it.
+// What the file takes unless a level is set (log.level, the console's log): Info and above, the
+// same as the stderr default it joins, so a log line is in the file whenever a terminal would have
+// shown it.
 inline constexpr Core::Severity kRunLogMinimum = Core::Severity::Info;
 
 inline std::filesystem::path RunLogPath(const Platform::Paths &paths)

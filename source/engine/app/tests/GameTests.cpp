@@ -1041,6 +1041,36 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Game: the settings' log.level is the run's from its start, and the console's log changes it")
+{
+	const Test::Scratch scratch{"game-log-level-tests"};
+	scratch.Put("player/config/settings.yaml", "log:\n  level: warning, resource=debug\n");
+	scratch.Put("wrong/config/settings.yaml", "log:\n  level: warning, resource=loud\n");
+	{
+		App::Application shell{WindowlessArguments(scratch.Path("player")), "Log"};
+		App::ApplicationProbe::Start(shell);
+		CHECK(Core::DescribeLogLevels() == "warning, resource=debug");
+
+		App::ApplicationProbe::RunLine(shell, "log error");
+		App::ApplicationProbe::RunLine(shell, "log render trace");
+		CHECK(Core::DescribeLogLevels() == "error, resource=debug, render=trace");
+		App::ApplicationProbe::RunLine(shell, "log resource off");
+		App::ApplicationProbe::RunLine(shell, "log");
+		CHECK(Core::DescribeLogLevels() == "error, render=trace");
+		CHECK_THROWS_AS(App::ApplicationProbe::RunLine(shell, "log render loud"), std::runtime_error);
+	}
+
+	// A bad one is warned of, and none of it taken.
+	{
+		const Test::LogCapture capture{"shell", Core::Severity::Warning};
+		App::Application shell{WindowlessArguments(scratch.Path("wrong")), "Log"};
+		App::ApplicationProbe::Start(shell);
+		CHECK(capture.Contains("log.level was not taken"));
+		CHECK(Core::DescribeLogLevels() == "info");
+	}
+}
+
+
 TEST_CASE("Game: a display setting a game's screen sets is the run's, and kept for later starts")
 {
 	const Test::Scratch scratch{"game-display-tests"};

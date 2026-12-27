@@ -446,7 +446,8 @@ Hot reload is on in development builds. Every 500 ms, `Update()` first calls `Fi
 a pack rewritten on the disk is opened again, then compares each loaded file's
 `FileInfo` (mount, time and size) with what it read; a changed file, or a mod's file that now
 shadows it or no longer does, starts a reload. A reload keeps the handle and raises `RevisionOf`,
-which a cache rebuilds on. A reload that fails keeps the last good value. For a run with
+which a cache rebuilds on. A reload that fails keeps the last good value. To see the reloads,
+`log resource debug` ([logging](runtime.md#logging)). For a run with
 `--frame-step`, the shell turns hot reload off and settles every load within one `Update()`
 (`ResourceOptions::settleLoads`), so its frames are the same every run.
 

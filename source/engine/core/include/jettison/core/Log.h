@@ -11,6 +11,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include <jettison/core/Bytes.h>
 
@@ -67,8 +68,35 @@ template <typename... Args> struct LogFormat
 	std::source_location location;
 };
 
-// Whether a message at this severity would reach any sink; Log checks it before formatting.
-bool IsLogEnabled(Severity severity) noexcept;
+// Whether a message of this severity and category would reach the sinks; Log checks it before
+// formatting. Below every minimum it costs one relaxed atomic load; past that it takes the logging
+// lock to look the category up, so a callback may not call it.
+bool IsLogEnabled(Severity severity, const Category &category) noexcept;
+
+// The least severity of a category's messages that are logged, in place of the general one, which an
+// empty category names and InitLogging also sets. InitLogging leaves the categories' own as they are,
+// so one may be set before or after it; ShutdownLogging drops them.
+void SetLogLevel(std::string_view category, Severity minimum);
+
+// Gives a category back to the general minimum.
+void ResetLogLevel(std::string_view category) noexcept;
+
+// The severities by the names a line has them, and ParseLogLevels takes them.
+inline constexpr std::string_view kSeverityNames = "trace, debug, info, warning, error, fatal";
+
+// A minimum for SetLogLevel.
+struct LogLevel
+{
+	std::string category;
+	Severity minimum;
+};
+
+// "info, resource=debug, render=trace": a name alone is the general minimum. Throws
+// std::invalid_argument, naming the severities there are, for text that is not that.
+std::vector<LogLevel> ParseLogLevels(std::string_view text);
+
+// The minimums in force, as ParseLogLevels reads them.
+std::string DescribeLogLevels();
 
 // Delivers an already formatted message. Log formats and calls this; the assertion report calls
 // it directly. Nothing a sink or a callback does reaches the caller: a file that cannot be written (a
@@ -78,24 +106,24 @@ void LogMessage(
     const std::source_location &location) noexcept;
 
 // Log(Severity::Info, kRender, "swapchain {}x{}", width, height). The arguments are formatted
-// only when the severity is enabled. A runtime string is logged as Log(severity, category, "{}",
-// text): the format must be a constant, which is what lets std::format check it. It throws only what
-// formatting the arguments does.
+// only when the severity is enabled for the category. A runtime string is logged as Log(severity,
+// category, "{}", text): the format must be a constant, which is what lets std::format check it. It
+// throws only what formatting the arguments does.
 template <typename... Args>
 void Log(
     Severity severity, const Category &category, LogFormat<std::type_identity_t<Args>...> format,
     Args &&...args)
 {
-	if (!IsLogEnabled(severity))
+	if (!IsLogEnabled(severity, category))
 		return;
 	LogMessage(
 	    severity, category, std::format(format.format, std::forward<Args>(args)...), format.location);
 }
 
 // Installs the sinks: stderr always, and the file when one is given, truncated, its directory
-// created. Messages below minimum are dropped. Called once by a program before it logs (the shell
-// does, in Application::InitUser), and again to change the sinks. Throws when the file cannot be
-// opened.
+// created. Messages below minimum are dropped, but for a category with its own (SetLogLevel). Called
+// once by a program before it logs (the shell does, in Application::InitUser), and again to change the
+// sinks. Throws when the file cannot be opened.
 void InitLogging(Severity minimum, const std::filesystem::path &file = {});
 
 // Flushes and closes the file sink, and returns to the stderr default above. A file whose last flush
@@ -127,8 +155,8 @@ void WriteLogTail(int fileDescriptor) noexcept;
 inline constexpr int kUsageExitCode = 2;
 
 // A sink the engine provides itself, such as the console's log view. It is called for every
-// message at or above the minimum, on the thread that logged it, with the logging lock held: it
-// must not log, and should return quickly.
+// message at or above its category's minimum, on the thread that logged it, with the logging lock held:
+// it must not log, and should return quickly.
 using LogCallback = std::function<void(const LogRecord &)>;
 using LogCallbackId = std::uint32_t;
 

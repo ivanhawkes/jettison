@@ -319,6 +319,7 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `bodies [on or off]` | Draws the physics bodies as Jolt has their shapes, as the Scene panel's Physics bodies does ([physics](physics.md#seeing-the-bodies)) |
 | `scripts` | Lists the loaded scripts, their calls, traps and fuel ([scripts](scripts.md)) |
 | `script_bindings <directory>` | Writes the C and Rust bindings for this build's types |
+| `log [severity]`, `log <category> <severity or off>` | Says the log levels, or sets the general one or a category's, `off` giving it back to the general one; for the run, not kept ([logging](runtime.md#logging)) |
 | `crash fault, assert or exception` | Ends the run as a defect would, to see the crash report |
 
 The dev tools' theme is bound as console variables under `dev.`, such as `dev.palette`, which the
@@ -331,7 +332,8 @@ The shell's files go to the [user directories](runtime.md#user-directories) unde
 name (`Game::UserDirectoryName`), or under `--user-dir`. The engine's own programs name none and
 share `jettison`, so controls changed in the ground sample or `render_test` never reach a game.
 `settings.yaml` holds the bindings, the joysticks' names, the bus volumes, the language, the
-palette and the [display settings](#display-settings), and whatever the game keeps beside them: `Shell::UserSettings` reads and sets it, under a
+palette, the [log levels](runtime.md#logging) (`log.level`) and the
+[display settings](#display-settings), and whatever the game keeps beside them: `Shell::UserSettings` reads and sets it, under a
 name of the game's own, and `Shell::SaveSettings` writes it ([settings apart from saves](persistence.md#settings-apart-from-saves)); saves are
 written and read as [saving in the shell](persistence.md#saving-in-the-shell) describes.
 

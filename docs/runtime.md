@@ -58,7 +58,8 @@ A call names a severity, a category and a `std::format` string:
 - **The format is checked at compile time.** A runtime string is logged as `Log(severity, category,
   "{}", text)`.
 - **Disabled messages cost almost nothing.** Arguments are formatted only when the severity is at or
-  above the minimum (`IsLogEnabled`).
+  above its category's minimum (`IsLogEnabled`). One below every minimum costs one atomic load; past
+  that the category is looked up under the lock.
 - **The caller's location is captured** with the format string, so the file sink can name it.
 - **A category is not copied.** Its name must outlive the call, so a module declares one constant,
   in a private header when several of its files log (render's `src/RenderLog.h`):
@@ -77,15 +78,22 @@ source location.
 (truncated). Before it is called, and after `ShutdownLogging`, messages at `Info` and above go to
 stderr, because a report that goes nowhere is lost. Every function in `Log.h` is thread-safe.
 
+A category may have a minimum of its own, over the general one: `SetLogLevel`, `ResetLogLevel`.
+`ParseLogLevels` reads them as text, `info, resource=debug, render=trace`, with the severities'
+names as a line has them (`trace`, `debug`, `info`, `warning`, `error`, `fatal`). `ShutdownLogging`
+drops them; `InitLogging` leaves them.
+
 A callback (`AddLogCallback`) sees each `LogRecord` on the thread that logged it, with the lock
 held, so it must not log and should return quickly. The console (`console`) registers one for its log
 view ([the console](ui.md#the-console)).
 
 The shell calls `InitLogging` when it resolves the user directories (`Application::InitUser`), with
-`Info` as the minimum and `jettison.log` in the `state` directory (`app/src/RunLog.h`):
+`Info` as the general minimum and `jettison.log` in the `state` directory (`app/src/RunLog.h`):
 `~/.local/state/<game>/jettison.log`, or `<directory>/state/jettison.log` under `--user-dir`. A run
 truncates it, so it holds the run a report is about, and the player sends it with the report; the
 crash reports are beside it in `crashes/`. A file that cannot be opened costs a warning on stderr, not
+the run. It then reads the settings' `log.level`, that text, before anything loads; a bad one is a
+warning, and the default stands. The console's [`log`](app-shell.md#the-console) changes the levels for
 the run. The failure report, the usage line and teardown stay on `std::cerr` ([coding
 standards](coding-standards.md#errors)). A tool given arguments it does not take reports its usage line
 and exits with `Core::kUsageExitCode`, 2.

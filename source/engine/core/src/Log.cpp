@@ -16,11 +16,13 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include <jettison/core/Descriptor.h>
+#include <jettison/core/Text.h>
 
 namespace Jettison::Core
 {
@@ -170,7 +172,10 @@ struct Callback
 struct State
 {
 	std::mutex mutex;
-	std::atomic<Severity> minimum{kDefaultMinimum};
+	// The lowest of the general minimum and the categories', read without the lock.
+	std::atomic<Severity> lowest{kDefaultMinimum};
+	Severity general{kDefaultMinimum};
+	std::vector<std::pair<std::string, Severity>> categories;
 	std::vector<std::shared_ptr<spdlog::sinks::sink>> sinks{MakeStderrSink()};
 	std::vector<Callback> callbacks;
 	LogCallbackId nextCallbackId{1};
@@ -189,6 +194,25 @@ State &GetState()
 namespace
 {
 constexpr Category kLog{"log"};
+
+
+// The log's lock is held, here and in UpdateLowest.
+Severity MinimumOf(const State &state, std::string_view category) noexcept
+{
+	for (const auto &[name, minimum] : state.categories)
+		if (name == category)
+			return minimum;
+	return state.general;
+}
+
+
+void UpdateLowest(State &state) noexcept
+{
+	Severity lowest = state.general;
+	for (const auto &[name, minimum] : state.categories)
+		lowest = std::min(lowest, minimum);
+	state.lowest.store(lowest, std::memory_order_relaxed);
+}
 
 
 // Calls use on each sink, one that throws costing the others nothing. A file that fails is dropped,
@@ -298,9 +322,77 @@ std::optional<std::string> Flush(State &state) noexcept
 } // namespace
 
 
-bool IsLogEnabled(Severity severity) noexcept
+bool IsLogEnabled(Severity severity, const Category &category) noexcept
 {
-	return severity >= GetState().minimum.load(std::memory_order_relaxed);
+	State &state = GetState();
+	if (severity < state.lowest.load(std::memory_order_relaxed))
+		return false;
+	const std::scoped_lock lock{state.mutex};
+	return severity >= MinimumOf(state, category.name);
+}
+
+
+void SetLogLevel(std::string_view category, Severity minimum)
+{
+	State &state = GetState();
+	const std::scoped_lock lock{state.mutex};
+	const auto found =
+	    std::ranges::find(state.categories, category, &std::pair<std::string, Severity>::first);
+	if (category.empty())
+		state.general = minimum;
+	else if (found != state.categories.end())
+		found->second = minimum;
+	else
+		state.categories.emplace_back(category, minimum);
+	UpdateLowest(state);
+}
+
+
+void ResetLogLevel(std::string_view category) noexcept
+{
+	State &state = GetState();
+	const std::scoped_lock lock{state.mutex};
+	std::erase_if(state.categories, [category](const auto &level) { return level.first == category; });
+	UpdateLowest(state);
+}
+
+
+std::vector<LogLevel> ParseLogLevels(std::string_view text)
+{
+	constexpr std::string_view kSpace = " \t";
+	std::vector<LogLevel> levels;
+	while (!text.empty())
+	{
+		const std::size_t comma = text.find(',');
+		const std::string_view item = Trim(text.substr(0, comma), kSpace);
+		text.remove_prefix(comma == std::string_view::npos ? text.size() : comma + 1);
+		if (item.empty())
+			continue;
+		const std::size_t equals = item.find('=');
+		const bool named = equals != std::string_view::npos;
+		const std::string_view category = named ? Trim(item.substr(0, equals), kSpace) : "";
+		const std::string_view name = named ? Trim(item.substr(equals + 1), kSpace) : item;
+		Severity minimum = Severity::Trace;
+		while (minimum != Severity::Fatal && SeverityName(ToSpdlog(minimum)) != name)
+			minimum = static_cast<Severity>(static_cast<int>(minimum) + 1);
+		if (SeverityName(ToSpdlog(minimum)) != name || (named && category.empty()))
+			throw std::invalid_argument{std::format(
+			    "'{}' is not a log level: a severity ({}), or category=severity", item,
+			    kSeverityNames)};
+		levels.push_back({std::string{category}, minimum});
+	}
+	return levels;
+}
+
+
+std::string DescribeLogLevels()
+{
+	State &state = GetState();
+	const std::scoped_lock lock{state.mutex};
+	std::string text{SeverityName(ToSpdlog(state.general))};
+	for (const auto &[category, minimum] : state.categories)
+		text += std::format(", {}={}", category, SeverityName(ToSpdlog(minimum)));
+	return text;
 }
 
 
@@ -309,10 +401,12 @@ void LogMessage(
     const std::source_location &location) noexcept
 {
 	State &state = GetState();
-	if (severity < state.minimum.load(std::memory_order_relaxed))
+	if (severity < state.lowest.load(std::memory_order_relaxed))
 		return;
 
 	const std::scoped_lock lock{state.mutex};
+	if (severity < MinimumOf(state, category.name))
+		return;
 	try
 	{
 		Report(state, Deliver(state, severity, category, message, location));
@@ -344,7 +438,8 @@ void InitLogging(Severity minimum, const std::filesystem::path &file)
 		throw;
 	}
 	state.sinks = std::move(sinks);
-	state.minimum.store(minimum, std::memory_order_relaxed);
+	state.general = minimum;
+	UpdateLowest(state);
 	Report(state, failure);
 }
 
@@ -355,7 +450,9 @@ void ShutdownLogging() noexcept
 	const std::scoped_lock lock{state.mutex};
 	const std::optional<std::string> failure = Flush(state);
 	state.sinks.resize(1); // The stderr sink is always first.
-	state.minimum.store(kDefaultMinimum, std::memory_order_relaxed);
+	state.general = kDefaultMinimum;
+	state.categories.clear();
+	UpdateLowest(state);
 	Report(state, failure);
 }
 
