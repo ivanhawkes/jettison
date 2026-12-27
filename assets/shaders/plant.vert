@@ -48,6 +48,9 @@ const float kPlantLeave = 0.03;
 const float kSwayFrom = 4.0;
 const float kSwayWhole = 10.0;
 
+// The least of an instance's share of the ground's colour that says all of it, a half being as much as its kind takes.
+const float kTakesAll = 0.75;
+
 void main()
 {
 	PlantFrame plants = PlantFrame(draw.streams);
@@ -107,7 +110,7 @@ void main()
 #else
 	float high = clamp(inPosition.y / max(model.look.w, 0.01), 0.0, 1.0);
 	vec4 colour = unpackUnorm4x8(plant.colour);
-	float tint = colour.a > 0.5 ? 1.0 : 2.0 * colour.a * mix(mix(1.0, model.look.x, high), 1.0, ground.w);
+	float tint = colour.a > kTakesAll ? 1.0 : min(2.0 * colour.a, 1.0) * mix(mix(1.0, model.look.x, high), 1.0, ground.w);
 	fragGround = vec4(colour.rgb * colour.rgb, tint);
 	fragNormal = normal;
 	fragRenderPosition = position;

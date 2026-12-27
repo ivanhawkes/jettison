@@ -47,7 +47,7 @@ player turns it on.
 - [ ] [Far ground under coarser](../../01-to-do/rendering/p6-ft-j136r-far-ground-under-coarser.md)
 - [ ] [The ground's weights and cost](../../01-to-do/rendering/p6-ft-j136s-the-grounds-weights-and-cost.md)
 - [ ] [Ground held by keepers](../../01-to-do/simulation/p3-ft-j162-ground-held-by-keepers.md)
-- [ ] [Grass and ground cover](../../01-to-do/rendering/p6-ft-j172-grass-and-ground-cover.md)
+- [x] [Grass and ground cover](../../03-done/rendering/p6-ft-j172-grass-and-ground-cover.md)
 - [ ] [Plants by the thousand](../../01-to-do/rendering/p6-ft-j136b-plants-by-the-thousand.md)
 - [ ] [Trees from parts](../../01-to-do/rendering/p2-ft-j173-trees-from-parts.md)
 - [ ] [Cut-out leaves by meshlets](../../01-to-do/rendering/p6-ft-j136c-cut-out-leaves-by-meshlets.md)

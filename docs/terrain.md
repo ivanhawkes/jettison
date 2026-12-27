@@ -136,7 +136,7 @@ A terrain names its kinds, eight at most, by `plants: [grass, clover]`. Each is 
 # defs/plants/grass.yaml
 version: 1
 models: [models/plants/grass-tuft.glb, models/plants/grass-spread.glb]   # as many of each, 4 at most
-levels: [4, 9, 20]     # metres off at which the next of a model's levels of detail is drawn
+levels: [6, 14, 30]    # metres off at which the next of a model's levels of detail is drawn
 material: grass        # grows by itself on this material of the ground
 grows: [1, 0]          # how much of it does amid the material, and besides where that gives way to another, 0 to 1
 grouped: false         # true: it stands in groups with none between, on as much of the ground as it grows on

@@ -156,6 +156,10 @@ ground-road --ground --run sequence|road
 # The sample's second road from over the dip (its bridge sequence): the plain crossing where it leaves the first, its bridge over
 # ground left alone and that bridge's shadow, and the barrier, the kerb and the posts round the bend.
 ground-bridge --ground --run sequence|bridge
+# What grows on the hills (docs/terrain.md, "Plants"): shrubs on dirt, poppies and long grass at its edge and short grass past it.
+ground-cover --ground --run sequence|grass-cover
+# And from a camera that moves through it, the wind blowing: whatever leaves a trail is seen here.
+ground-grass --ground --run sequence|grass-drive --after-frames 45
 # The orbit scene with the engine's saves screen shown in German, every word of it from the engine's
 # tables (assets/strings/de): its title, the empty list's line and the footer, which name
 # two keys (docs/build-and-gates.md, "Tests use the defaults").

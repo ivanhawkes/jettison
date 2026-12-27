@@ -2530,7 +2530,8 @@ A [terrain's plants](terrain.md#plants) are placed, culled and drawn by the GPU,
 `src/vulkan/PlantRenderer.h`, `render/Plants.h`).
 
 - **The CPU** chooses the patches of each kind's grid, 8 cells square, that are near enough and in the view, and which of the model's levels of
-  detail each is drawn at (`SeePatches`). It has some hundreds of them, and never a plant.
+  detail each is drawn at (`SeePatches`). It has some hundreds of them, and never a plant. A level is [a mesh of its own](#the-cooked-model) in the model's file, so the patches at
+  each are drawn together (`PlantModelLevels`).
 - **`plant-placement`** (`plant_place.comp`, a workgroup a patch) works out each cell's plant: whether it is there, by the tile's cover, the
   clumps and how far off it is; its height, lean, colour and size; and whether it is in the view and not
   [hidden](#occlusion-culling) by the frame's depth so far. It packs those that are, in the cells' order, into the patch's own 64 places, and
@@ -2549,8 +2550,14 @@ A [terrain's plants](terrain.md#plants) are placed, culled and drawn by the GPU,
 - **Two levels**, and off: `--plants`, or the setting `render.plants`. `on` is what the kinds' files ask for; `high` has half as many again, half as far again. Off, or with
   nothing planted, no buffer is made and the passes record nothing.
 
-**Measured** at 2560 by 1440 on the RTX 5060 Ti, in Release, standing at the edge of the sample's grass and looking along it (`--benchmark 400 --run 'sequence
-grass-sun'`), placement, prepass and what the opaque pass takes more: 0.7 ms at `on` and 1.9 at `high`. The machine was in use, and runs differ by a tenth.
+**Measured** at 2560 by 1440 on the RTX 5060 Ti, in Release (2026-12-28), the whole frame in milliseconds with all seven of the sample's kinds, medians of three runs, the machine
+not quiet (`--plants off --benchmark 400 --run 'sequence grass-eye'`, and the rest):
+
+| Where | `off` | `on` | `high` |
+| --- | --- | --- | --- |
+| In the grass (`grass-eye`) | 4.06 | 4.40 | 4.74 |
+| At its edge, looking along it to the sun (`grass-sun`) | 3.82 | 4.22 | 4.65 |
+| Among the shrubs and the poppies (`grass-cover`) | 4.02 | 4.42 | 4.91 |
 
 ### Cameras
 

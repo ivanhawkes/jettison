@@ -1,7 +1,7 @@
 # Poppies, a few in the grass and more where it gives way to dirt (docs/terrain.md, "Plants").
 version: 1
 models: [models/plants/poppy.glb]
-levels: [3.5, 8, 18]
+levels: [5, 12, 26]
 material: grass
 grows: [0.02, 0.14]
 grouped: true

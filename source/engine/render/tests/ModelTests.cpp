@@ -42,6 +42,7 @@
 #include <system_error>
 #include <vector>
 
+#include "vulkan/PlantRenderer.h"
 #include "vulkan/SceneDraws.h"
 
 using namespace Jettison;
@@ -963,6 +964,34 @@ TEST_CASE(
 		joints.push_back(pose.jointMatrices.size());
 	std::ranges::sort(joints);
 	CHECK(joints == std::vector<std::size_t>{1, 2, 3});
+}
+
+
+TEST_CASE(
+    "Model: a plant is drawn by its file's authored levels, and by its first mesh where it has none")
+{
+	const auto bytes = Core::ReadFile(
+	    std::filesystem::path{JETTISON_COOKED_CONTENT_DIR} / "models/characters/figure-levels.glb");
+	const std::unique_ptr<ModelSet> set =
+	    ModelSet::FromGltf(*Geometry::GltfFile::Parse(bytes, "figure-levels.glb"));
+	const auto levels = PlantModelLevels(*set);
+	REQUIRE(std::ranges::none_of(levels, [](const Model *pModel) { return pModel == nullptr; }));
+	CHECK(levels[0]->m_groupLevel == 0);
+	CHECK(levels[1]->m_groupLevel == 1);
+	CHECK(levels[2]->m_groupLevel == 2);
+	CHECK(levels[3] == levels[2]);
+
+	// Meshes of no group, which all say group 0 and level 0.
+	for (const std::unique_ptr<Model> &pMesh : set->meshes)
+	{
+		if (pMesh == nullptr)
+			continue;
+		pMesh->m_levelGroup = 0;
+		pMesh->m_groupLevel = 0;
+		pMesh->m_groupLods.clear();
+	}
+	for (const Model *pModel : PlantModelLevels(*set))
+		CHECK(pModel == set->Mesh(0));
 }
 
 

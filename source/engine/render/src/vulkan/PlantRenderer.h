@@ -5,6 +5,7 @@
 #include <entt/entity/fwd.hpp>
 #include <glm/glm.hpp>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -23,6 +24,11 @@ namespace Jettison::Render
 class MaterialCache;
 class Model;
 class ModelCache;
+struct ModelSet;
+
+// The model each of a plant's levels is drawn by: its file's first mesh, and the authored levels that
+// is one of (docs/rendering.md, "Authored levels"), a level the file has not being the one before it.
+std::array<const Model *, kPlantLevels> PlantModelLevels(const ModelSet &set);
 
 // A terrain's plants on the device (docs/rendering.md, "Plants"): each frame the patches of their grids
 // near the camera, a compute pass that stands the plants of each on the ground there, culled, and an

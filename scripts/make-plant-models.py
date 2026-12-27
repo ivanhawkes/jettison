@@ -25,8 +25,8 @@ ROUND = 0.75
 class Shape:
     """Triangles of one material, with a normal a corner."""
 
-    def __init__(self):
-        self.places, self.normals, self.faces = [], [], []
+    def __init__(self, round_=ROUND):
+        self.places, self.normals, self.faces, self.round = [], [], [], round_
 
     def corner(self, place, normal, middle):
         out = place - middle
@@ -34,7 +34,7 @@ class Shape:
         if normal.dot(ball) < 0.0:
             normal = -normal
         self.places.append(place)
-        self.normals.append((normal * (1.0 - ROUND) + ball * ROUND).normalized())
+        self.normals.append((normal * (1.0 - self.round) + ball * self.round).normalized())
         return len(self.places) - 1
 
     def ribbon(self, spine, widths, across, middle):
@@ -55,20 +55,27 @@ class Shape:
                     self.faces.append((last[0], last[1], here[0]))
             last = here
 
-    def leaf(self, foot, tip, across, width, middle, fold=0.0, fine=False):
-        """A leaf or a petal: a kite from its foot to its tip, its sides folded up by so much of its width; fine, with a
-        blunt end."""
-        up = across.cross(tip - foot).normalized()
+    def leaf(self, foot, tip, across, width, middle, fold=0.0, sides=((0.6, 0.5),), curl=0.0):
+        """A leaf or a petal in two halves, folded up from its rib by so much of its width, whose tip curls down by so much
+        of its length. sides is its half width at shares of the way along."""
+        along = tip - foot
+        up = across.cross(along).normalized()
         up = up if up.z >= 0.0 else -up
 
-        def side(share, by):
-            return self.corner(foot + (tip - foot) * share + across * width * by + up * width * fold * abs(by), up, middle)
+        def place(share, by):
+            return (foot + along * share - UP * along.length * curl * share * share + across * width * by +
+                    up * width * fold * abs(by))
 
-        first, last = self.corner(foot, up, middle), self.corner(tip, up, middle)
-        for way in (-0.5, 0.5):
-            around = [side(0.6, way), side(0.93, way * 0.55)] if fine else [side(0.6, way)]
-            corners = [first, *around, last]
+        for way in (-1.0, 1.0):
+            normal = (up - across * way * fold).normalized()
+            corners = [self.corner(place(share, way * by), normal, middle)
+                       for share, by in ((0.0, 0.0), *sides, (1.0, 0.0))]
             self.faces += [(corners[0], corners[index], corners[index + 1]) for index in range(1, len(corners) - 1)]
+
+
+# The sides of a leaf with a blunt end, and of one that is broad near its foot and tapers.
+BLUNT = ((0.6, 0.5), (0.93, 0.28))
+TAPERED = ((0.22, 0.5), (0.6, 0.36))
 
 
 def ways(turn):
@@ -189,7 +196,8 @@ def clover(name, seed, count, spread, height, flowers):
                 stem(stalks, way * out * 0.6, top, 0.0025, 1, turn)
             for third in range(3):
                 over, across = ways(first + third * math.tau / 3.0)
-                leaves.leaf(top, top + (over + UP * 0.15) * length, across, length * 0.95, Vector(), 0.25, fine)
+                leaves.leaf(top, top + (over + UP * 0.15) * length, across, length * 0.95, Vector(), 0.25,
+                            BLUNT if fine else BLUNT[:1])
         petals = 6 if fine else 3
         for index in range(flowers):
             way = ways(index * 2.39996 + 1.0)[0]
@@ -206,9 +214,10 @@ def clover(name, seed, count, spread, height, flowers):
 def fern(name, seed, fronds, length, rise):
     """Fronds up and out from one root and over, of leaflets either side; far off, of a leaf each."""
     levels = []
-    for pairs, every, broad in ((13, 1, 1.0), (7, 1, 1.75), (0, 1, 1.0), (0, 2, 1.7)):
+    for pairs, every, broad in ((13, 1, 1.0), (7, 1, 1.75), (4, 1, 3.0), (0, 1, 0.8)):
         rng = random.Random(seed)
-        leaves, stalks = Shape(), Shape()
+        # Its leaflets are few and large, and each is to be seen by itself.
+        leaves, stalks = Shape(0.45), Shape()
         for index in range(fronds):
             way, across = ways(index * math.tau / fronds + rng.uniform(-0.25, 0.25))
             size = rng.uniform(0.75, 1.0)
@@ -228,15 +237,16 @@ def fern(name, seed, fronds, length, rise):
                 widths = (0.6 * half(0.35), 1.5 * half(0.4), 0.0) if every == 1 else (1.2 * half(0.35), 0.0)
                 leaves.ribbon([at(share) for share in shares], [width * broad for width in widths], across, Vector())
                 continue
-            stalks.ribbon([at(step / 4.0) for step in range(5)], [0.006, 0.005, 0.004, 0.003, 0.0], across, Vector())
+            stalks.ribbon([at(step / 4.0) for step in range(5)], [0.010, 0.009, 0.007, 0.005, 0.0], across, Vector())
             for pair in range(pairs):
                 share = 0.16 + 0.80 * pair / pairs
                 foot, on = at(share), (at(share + 0.02) - at(share)).normalized()
                 reach = half(share)
                 for side in (-1.0, 1.0):
                     tip = foot + (across * side + on * 0.45).normalized() * reach - UP * reach * 0.18
-                    leaves.leaf(foot, tip, on, 0.070 * out * broad, Vector())
-        levels.append({'fern-leaf': leaves, 'flower-stem': stalks} if stalks.faces else {'fern-leaf': leaves})
+                    leaves.leaf(foot, tip, on, 0.070 * out * broad, Vector(), 0.7, TAPERED if pairs > 7 else TAPERED[:1],
+                                0.25)
+        levels.append({'fern-leaf': leaves, 'fern-stalk': stalks} if stalks.faces else {'fern-leaf': leaves})
     export(name, levels)
 
 
@@ -244,8 +254,10 @@ def flower(name, seed, stems, spread, height, petals, colour, size, cup, heart):
     """Flowers on stems out of a few leaves: petals of a colour, held up by so much of their length, and a heart of
     another."""
     levels = []
-    for fine, ringed, segments, every, broad in (
-            (True, petals, 3, 1, 1.0), (False, petals, 2, 1, 1.1), (False, 4, 1, 1, 1.3), (False, 3, 1, 2, 2.0)):
+    # Its stems are broader the further off, so as never to be much under a pixel, or the flowers seem to float.
+    for fine, ringed, segments, every, broad, stalk in (
+            (True, petals, 3, 1, 1.0, 0.005), (False, petals, 2, 1, 1.1, 0.008), (False, 4, 1, 1, 1.3, 0.014),
+            (False, 3, 1, 2, 2.0, 0.026)):
         rng = random.Random(seed)
         green, coloured, hearts = Shape(), Shape(), Shape()
 
@@ -255,7 +267,8 @@ def flower(name, seed, stems, spread, height, petals, colour, size, cup, heart):
                 angle = first + index * math.tau / count
                 over = one * math.cos(angle) + two * math.sin(angle)
                 shape.leaf(middle + over * from_[0] + face * from_[1], middle + over * to[0] + face * to[1],
-                           two * math.cos(angle) - one * math.sin(angle), width, middle - face * size, 0.0, fine)
+                           two * math.cos(angle) - one * math.sin(angle), width, middle - face * size,
+                           sides=BLUNT if fine else BLUNT[:1])
 
         for index in range(stems):
             turn = index * 2.39996 + rng.uniform(-0.4, 0.4)
@@ -269,7 +282,7 @@ def flower(name, seed, stems, spread, height, petals, colour, size, cup, heart):
             across, first = size * rng.uniform(0.85, 1.1) * broad, rng.uniform(0.0, math.tau)
             if index % every:
                 continue
-            stem(green, way * out * 0.3, top, 0.004 * broad, segments, turn + 1.2)
+            stem(green, way * out * 0.3, top, stalk, segments, turn + 1.2)
             ring(coloured, top, ringed, first, (0.0, 0.0), (across, across * cup),
                  across * (2.3 * math.tan(math.pi / ringed) if ringed > 4 else 1.5))
             if segments > 1:

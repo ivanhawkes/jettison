@@ -1,7 +1,7 @@
 # The hills' grass, wherever their ground is of it (docs/terrain.md, "Plants").
 version: 1
 models: [models/plants/grass-tuft.glb, models/plants/grass-spread.glb]
-levels: [4, 9, 20]
+levels: [6, 14, 30]
 material: grass
 density: 36
 scale: [0.75, 1.35]

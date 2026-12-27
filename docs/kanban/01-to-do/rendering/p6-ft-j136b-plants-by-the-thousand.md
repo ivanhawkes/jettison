@@ -15,7 +15,7 @@ params:
 ---
 
 What lies on the ground by the thousand and is no plant: boulders, logs, trunks and pebbles, too many to be entities. Grass and what grows low are
-[J172](p6-ft-j172-grass-and-ground-cover.md)'s, and trees are [J173](p2-ft-j173-trees-from-parts.md)'s.
+[J172](../../03-done/rendering/p6-ft-j172-grass-and-ground-cover.md)'s, and trees are [J173](p2-ft-j173-trees-from-parts.md)'s.
 
 <!--more-->
 

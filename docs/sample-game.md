@@ -122,7 +122,7 @@ stroll ends across the gravel. `sequence track` looks at the track's edge.
 
 [Grass grows](terrain.md#plants) wherever the ground is of grass (`defs/plants`), with groups of long grass thicker where it meets dirt, patches of clover, daisies in drifts and poppies at the dirt's edge; low shrubs stand on the dirt of
 the slopes, and ferns and a bed of poppies by the road are painted (`scripts/make-ground-paint.py`). `scripts/make-plant-models.py` makes their models. `sequence grass-eye` stands in it, `grass-sun` looks
-towards the sun along it, `grass-high` looks down on it, and `grass-drive` goes slowly through it for ten seconds. `--plants off` takes it away and `--plants high` thickens it.
+towards the sun along it, `grass-high` looks down on it, `grass-drive` goes slowly through it for ten seconds, and `grass-cover` stands among the shrubs and the poppies. `--plants off` takes it away and `--plants high` thickens it.
 
 The world has a static body a cluster (`src/Ground.cpp`), in a layer steering does not go round
 ([layers](physics.md#layers-and-groups)), and the game draws the tiles as its scene loads. To the hill:

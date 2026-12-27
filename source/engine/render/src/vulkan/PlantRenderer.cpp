@@ -74,6 +74,23 @@ constexpr VkDeviceSize kAlignment = 16;
 } // namespace
 
 
+std::array<const Model *, kPlantLevels> PlantModelLevels(const ModelSet &set)
+{
+	const Model *pModel = set.Mesh(0);
+	std::array<const Model *, kPlantLevels> levels{pModel};
+	if (pModel == nullptr)
+		return levels;
+	if (!pModel->m_groupLods.empty())
+		for (const std::unique_ptr<Model> &pMesh : set.meshes)
+			if (pMesh != nullptr && !pMesh->m_groupLods.empty() &&
+			    pMesh->m_levelGroup == pModel->m_levelGroup && pMesh->m_groupLevel < kPlantLevels)
+				levels[pMesh->m_groupLevel] = pMesh.get();
+	for (std::size_t level = 1; level < levels.size(); ++level)
+		levels[level] = levels[level] != nullptr ? levels[level] : levels[level - 1];
+	return levels;
+}
+
+
 PlantRenderer::PlantRenderer(
     std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines, ModelCache &models,
     MaterialCache &materials, std::uint32_t framesInFlight)
@@ -200,17 +217,20 @@ void PlantRenderer::Collect(
 				mesh.model = plant.models[which];
 				const ModelSet *pSet = m_models.Resolve(mesh);
 				const Model *pModel = pSet != nullptr ? pSet->Mesh(0) : nullptr;
-				if (pModel == nullptr || pModel->LevelsLoaded() == 0)
+				if (pModel == nullptr)
 					continue;
-
-				// None of it until its materials are in, rather than white meanwhile.
+				const std::array<const Model *, kPlantLevels> levels = PlantModelLevels(*pSet);
+				// None of it until it and its materials are in, rather than white meanwhile.
 				bool in = true;
-				for (const ModelPrimitive &primitive : pModel->m_primitives)
-					in = (primitive.material.empty() || m_materials.Prefetch(primitive.material)) && in;
+				for (const Model *pLevel : levels)
+				{
+					in = pLevel->LevelsLoaded() != 0 && in;
+					for (const ModelPrimitive &primitive : pLevel->m_primitives)
+						in = (primitive.material.empty() || m_materials.Prefetch(primitive.material)) &&
+						     in;
+				}
 				if (!in)
 					continue;
-				const auto levels = static_cast<std::uint32_t>(pModel->m_lods.size());
-				m_models.WantLevels(*pModel, levels);
 
 				const float largest = PlantTallest(plant.scale.y, plant.vary.y);
 				const float tall = pModel->m_top * largest;
@@ -258,16 +278,7 @@ void PlantRenderer::Collect(
 						continue;
 				}
 
-				m_materials.EnsureModel(*pModel, seconds, parameters, 0.0);
-				Run run{
-				    pModel, static_cast<std::uint32_t>(m_patches.size()),
-				    static_cast<std::uint32_t>(m_seen.size()),
-				    static_cast<std::uint32_t>(m_gpuModels.size())};
-				run.parts = std::min<std::uint32_t>(
-				    pModel->m_lods.front().primitiveCount, std::uint32_t{kPlantParts});
-				for (std::uint32_t part = 0; part < run.parts; ++part)
-					run.materials[part] = m_materials.Ensure(*pModel, part).parameterOffset;
-
+				const auto modelIndex = static_cast<std::uint32_t>(m_gpuModels.size());
 				GpuModel &model = m_gpuModels.emplace_back();
 				model.size = {plant.scale, std::tan(glm::radians(plant.lean)), plant.clumps.y};
 				model.look = {plant.tint, plant.through, plant.sway, pModel->m_top};
@@ -281,21 +292,36 @@ void PlantRenderer::Collect(
 				    PlantSeed(plant.name, kMostPlantModels),
 				    static_cast<std::uint32_t>(std::max(std::lround(side / double{plant.vary.x}), 1L)),
 				    0, 0};
-				const std::uint32_t coarsest = levels - pModel->LevelsLoaded();
+
+				// The nearest first, and so by level: a run of the patches at each, its buffers its
+				// own.
 				for (std::uint32_t level = 0; level < kPlantLevels; ++level)
 				{
-					const ModelLod &lod = pModel->m_lods[std::clamp(level, coarsest, levels - 1)];
-					for (std::uint32_t part = 0; part < std::min(run.parts, lod.primitiveCount); ++part)
+					const Model &drawn = *levels[level];
+					const auto first = static_cast<std::uint32_t>(m_patches.size());
+					for (const Seen &seen : m_seen)
+						if (seen.patch.level == level)
+							m_patches.push_back({seen.tile, modelIndex, seen.patch.cells, level});
+					const auto patches = static_cast<std::uint32_t>(m_patches.size()) - first;
+					if (patches == 0)
+						continue;
+					m_materials.EnsureModel(drawn, seconds, parameters, 0.0);
+					m_models.WantLevels(drawn, static_cast<std::uint32_t>(drawn.m_lods.size()));
+					const ModelLod &lod = drawn.m_lods[drawn.FinestLoaded()];
+					Run run{&drawn, first, patches, modelIndex};
+					run.parts = std::min<std::uint32_t>(lod.primitiveCount, std::uint32_t{kPlantParts});
+					for (std::uint32_t part = 0; part < run.parts; ++part)
 					{
-						const ModelPrimitive &primitive =
-						    pModel->m_primitives[lod.firstPrimitive + part];
+						const std::uint32_t primitive = lod.firstPrimitive + part;
+						run.materials[part] =
+						    m_materials.Ensure(drawn, drawn.MaterialPrimitive(primitive))
+						        .parameterOffset;
 						model.parts[(level * kPlantParts) + part] = {
-						    primitive.indexCount, primitive.firstIndex, 0, 0};
+						    drawn.m_primitives[primitive].indexCount,
+						    drawn.m_primitives[primitive].firstIndex, 0, 0};
 					}
+					m_runs.push_back(run);
 				}
-				for (const Seen &seen : m_seen)
-					m_patches.push_back({seen.tile, run.model, seen.patch.cells, seen.patch.level});
-				m_runs.push_back(run);
 			}
 		}
 	}
