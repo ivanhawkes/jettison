@@ -23,18 +23,28 @@ plants](../../01-to-do/rendering/p4-ft-j133e-pot-plants.md), and haze is
 [J134a](../../01-to-do/rendering/p4-ft-j134a-haze-over-everything.md)'s.
 
 Terrain comes first. Plants need ground to stand on, and water a shore. Its steps follow [a
-design](../../../terrain.md), and the first is next (the user's, 2026-12-27).
+design](../../../terrain.md), and the first is next (the user's, 2026-12-27). The user has asked for painting, roads
+and the work in Blender, and requires that ground is loaded in clusters; what else costs more is off until a game or a
+player turns it on.
 
 ## Cards
 
 - [ ] [Terrain](../../01-to-do/rendering/p0-ft-j136a-terrain.md)
 - [ ] [Ground painted and blended](../../01-to-do/rendering/p6-ft-j136f-ground-painted-and-blended.md)
-- [ ] [Ground in many tiles](../../01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md)
+- [ ] [Ground in clusters](../../01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md)
 - [ ] [Ground seen from far off](../../01-to-do/rendering/p6-ft-j136h-ground-seen-from-far-off.md)
 - [ ] [Cliffs, holes and caves](../../01-to-do/rendering/p6-ft-j136i-cliffs-holes-and-caves.md)
 - [ ] [Tracks and wet ground](../../01-to-do/rendering/p6-ft-j136j-tracks-and-wet-ground.md)
 - [ ] [Ground close to the camera](../../01-to-do/rendering/p6-ft-j136k-ground-close-to-the-camera.md)
 - [ ] [Shadows of far hills](../../01-to-do/rendering/p6-ft-j136l-shadows-of-far-hills.md)
+- [ ] [Roads along a curve](../../01-to-do/rendering/p6-ft-j136m-roads-along-a-curve.md)
+- [ ] [Objects blended into the ground](../../01-to-do/rendering/p6-ft-j136n-objects-blended-into-the-ground.md)
+- [ ] [Ground relief in triangles](../../01-to-do/rendering/p6-ft-j136o-ground-relief-in-triangles.md)
+- [ ] [A cache of blended ground](../../01-to-do/rendering/p6-ft-j136p-a-cache-of-blended-ground.md)
+- [ ] [Ground made in Blender](../../01-to-do/rendering/p6-ft-j136q-ground-made-in-blender.md)
+- [ ] [Far ground under coarser](../../01-to-do/rendering/p6-ft-j136r-far-ground-under-coarser.md)
+- [ ] [The ground's weights and cost](../../01-to-do/rendering/p6-ft-j136s-the-grounds-weights-and-cost.md)
+- [ ] [Ground held by keepers](../../01-to-do/simulation/p3-ft-j162-ground-held-by-keepers.md)
 - [ ] [Plants by the thousand](../../01-to-do/rendering/p6-ft-j136b-plants-by-the-thousand.md)
 - [ ] [Cut-out leaves by meshlets](../../01-to-do/rendering/p6-ft-j136c-cut-out-leaves-by-meshlets.md)
 - [ ] [Far stand-ins for plants](../../01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md)

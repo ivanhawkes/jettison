@@ -1,6 +1,6 @@
 ---
-title: 'Ground in many tiles'
-description: 'Kilometres of ground, streamed'
+title: 'Ground in clusters'
+description: 'Kilometres of ground, loaded a cluster at a time'
 date: '2026-12-27'
 author: Ivan Hawkes
 params:
@@ -14,17 +14,20 @@ params:
         - p2-ft-j144-groups-placed-as-one
 ---
 
-Ground of some kilometres, each tile a [piece](../../../streaming-a-world.md#what-a-piece-is).
+Ground of 8 km and more, in clusters of 4 by 4 tiles, each a [piece](../../../streaming-a-world.md#what-a-piece-is)
+(required by the user, 2026-12-27).
 
 <!--more-->
 
 ## What remains
 
-- **A tile as a piece,** named by its row and column: its collision in the definition, all held from the start (some
-  45 MB for 4 km square at a sample a metre), and its model in the group.
-- **What is drawn** streams by the camera, by [pages](../../../rendering.md#streaming-meshlets) and [texture
-  levels](../../../rendering.md#streaming-textures). The coarsest meshlets of every tile stay, and are the far view.
-- **Measured:** the triangles and pages that kept edges cost with 256 tiles. Skirts in their place if it shows.
+- **A cluster's group:** its tiles, their weights and far colour, its road images, models and decals, and the
+  density of its plants. Loaded by the camera within 1.25 km, drawn within 1, and let go beyond.
+- **A far model a cluster,** cooked from its heights, 256 KiB at most and always loaded, with a skirt as deep as its
+  error.
+- **The change** between them once all 16 tiles are in, by the dithered fade there is.
+- **Collision** all held, one height field a cluster: 180 MB at 8 km.
+- **Measured:** triangles and pages with 16 clusters in; the slowest cluster from a cold disk.
 
-**Done when** a field 4 km square is crossed at 50 m/s with no gap, no tile missing and no frame late, within the
-geometry and texture budgets.
+**Done when** a field 8 km square is crossed at 50 m/s with no gap, no cluster missing and no frame late, and with
+no more than 48 MiB of geometry always loaded.

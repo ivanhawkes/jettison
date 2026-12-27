@@ -2,28 +2,31 @@
 
 How ground would be drawn, painted, stood on and streamed here
 ([J136a](kanban/01-to-do/rendering/p0-ft-j136a-terrain.md) and the steps after it). It is a design
-from research: none of it is built. Read [rendering](rendering.md), [physics](physics.md) and
-[streaming a world](streaming-a-world.md) first.
+from research, agreed by the user on 2026-12-27; none of it is built. Read
+[rendering](rendering.md), [physics](physics.md) and [streaming a world](streaming-a-world.md)
+first.
 
-A sentence with a link to a [source](#sources) says what that source says. What is worked out here
-is marked *ours*. No figure in it was measured on this engine unless it says so.
+A sentence with a link to a [source](#sources) says what that source says; *ours* marks what is
+worked out here. A figure is an estimate unless it says it was measured.
 
 ## The answers
 
 | Question | Recommended |
 | --- | --- |
 | Shape | The [cook](glossary.md#cook) turns each tile of heights into an ordinary model with meshlets. No new way of drawing |
-| Cracks and popping | The vertices on a tile's edge are kept at every level; the rest is as for any model |
-| Paint | Weights in images, eight materials a tile at most, the three strongest at a pixel, blended by their relief |
+| A large world | Tiles are loaded and let go in clusters of 1 km, each with one far model |
+| Paint | Masks in images, eight materials a tile at most, the three strongest at a pixel, blended by their relief |
 | Cliffs, caves, overhangs | Models set into the ground, drawn with the ground's own materials; a hole where one goes in |
-| Far off | One small colour image a tile, which rays and plants read as well |
-| Collision | A height field in Jolt, from the same heights at the same spacing |
-| Tracks, snow, wetness | A map round the camera, seen and not felt |
-| A cache of blended ground (virtual texture) | Not now. Measure the blend first |
-| Two levels | Everyday: about 1 to 1.5 ms. Costly: about 2.5 to 3.5 ms. Estimates, at 1440p |
+| Collision | A height field in Jolt, one a cluster, from the same heights at the same spacing |
+| Roads | A curve drawn in Blender. The cook raises or cuts the ground to meet it, and paints it |
+| Plants and clutter | Painted as density, or following a material by rule; the same places on every machine |
+| Tracks, snow, wetness | A map round the camera, seen and not felt (the user's) |
+| What else teams ask for | [Options](#options), off until a game or a player turns them on, and free until then |
+| Making it | In Blender, with a view there that is near enough; the running game shows the rest a second or so later |
 
-**Paint stays off the vertices, and the research agrees.** No shipped system read keeps it on the
-vertices of the mesh it draws: each has a map, of its own resolution or the heights'.
+**Paint stays off the vertices.** Crysis gave [each vertex a material](#s-crysis), and drew a
+triangle between three of them up to three times. The later systems read have a map instead, of its
+own resolution or the heights'.
 
 ## What others shipped
 
@@ -37,253 +40,327 @@ vertices of the mesh it draws: each has a map, of its own resolution or the heig
 | Call of Duty ([SIGGRAPH 2023](#s-cod)) | Quadtree of *simplified* meshes, 8 bytes a vertex | Masks a layer, then an index map with 4 materials a pixel at most; cached | 27 MB of meshes on the big map; page work bounded a frame |
 | Unreal 5 ([documentation](#s-nanite)) | Landscape as Nanite geometry; optional displacement | Weights, a component paying for the layers it uses | Both forms of the ground are kept in memory; no times given |
 
-- **Tessellation is used sparingly.** Far Cry 5 built it and [rejected it for its cost](#s-fc5),
-  using small meshes for stones and ruts. Ragnarök has it [only where snow is disturbed](#s-gow).
-- **Large palettes went from a mask a layer to an index map.** Call of Duty's reasons were the limit
-  of 32 layers, their memory and an [unpredictable cost](#s-cod).
-- **Most cache the blend.** Of the games, all but The Witcher 3 do; in Unreal it is an option.
+Tessellation is used sparingly: Far Cry 5 [rejected it for its cost](#s-fc5), and Ragnarök has it
+[only where snow is disturbed](#s-gow). Of these games all but The Witcher 3 cache the blend.
+
+### CRYENGINE, by version
+
+| What | Version, and the source | Here |
+| --- | --- | --- |
+| A low colour image from afar; near, a tiling material that adds only fine detail, by a set distance | [3](#s-cry-paint); since [5.4](#s-cry54) any texture is filtered for it | The far colour tints the near blend: base |
+| Paint by brush within a height and slope, 64 to 2048 texels a tile | [3](#s-cry-paint) | First weights by rule, paint over: base |
+| Parallax: high settings on PC, a cheaper bump elsewhere | [V](#s-cry-pom) | An option, wanted |
+| Roads along points, the ground aligned by a button; the texture a decal along the curve | [3](#s-cry-road) | Base, with no button to forget |
+| Objects copied into the ground's mesh, and a soft edge where the ground meets one | [5.4](#s-cry54) | The ground's materials on any model: base. The soft edge: an option |
+| Plants that take the ground's colour | [V](#s-cry-grass) | [J136b](kanban/01-to-do/rendering/p6-ft-j136b-plants-by-the-thousand.md) |
+| Voxels for caves | Deprecated in [3.5](#s-cry-vox) | Out |
+| Occlusion baked for the ground; later one from a height map, at a quarter of the resolution | The first obsolete in [3.6](#s-cry-ao), the second from [3.8.4](#s-cry-hmao) | Sky seen, baked beside the far colour: base |
+
+Artists praise the [soft edge](#s-cry-art); one misses [imported masks](#s-cry-mask). The user
+praises quick scattering, the blends, parallax and above all roads.
+
+### Red Dead Redemption 2
+
+| From | What it says |
+| --- | --- |
+| Rockstar | The ground's shadows are found by [marching across its height map](#s-rdr-sig) into 128 by 128 texels, which keep how high the shadow reaches and how long the ray was, for softness |
+| A study of one frame on PC | Prints and wheel tracks go into [one map, 2048 square](#s-rdr2), read by parallax |
+| The press | Its highest parallax costs [4 to 5%](#s-pcg) |
+| Nobody found | How its materials blend, and its roads, snow and far ground are made |
+
+*Ours:* the engine's share of that look is tracks, relief and light; the rest is art.
 
 ## Shape
 
-- **Quadtree patches** ([CDLOD](#s-cdlod)): one small grid drawn many times, its vertices sliding to
-  the coarser grid before the change, so nothing pops and nothing needs stitching. The triangles go
-  where the camera is and not where the ground is rough.
-- **Clipmaps** ([Losasso and Hoppe](#s-clip)): rings of grid that move with the camera, as in
-  Godot's [Terrain3D](#s-t3d). The paper packed a 40 GB height map a hundredfold.
-- **Concurrent binary trees** ([Benyoub and Dupuy, 2024](#s-cbt)): triangles split on the GPU until
-  each is small enough, with no cracks by construction. On a Radeon 6800 XT the update takes 0.1 ms
-  and 7 MiB, and drawing a planet 1.7 to 1.9 ms. Unity showed [ground 2 km square](#s-unity) with
-  it, as work in progress.
-- **Virtual geometry:** the ground cooked to clusters, as any dense model. Unreal does it, and warns
-  that seams between its parts [show as tiny holes](#s-nanite) far off, which it hides with skirts.
-  Its 5.8 adds an [experimental ground of meshes](#s-mesh), overhangs included.
+The other ways are [quadtree patches](#s-cdlod), [clipmaps](#s-clip), [triangles split on the
+GPU](#s-cbt) (0.1 ms on a Radeon 6800 XT to update, 1.7 to 1.9 to draw a planet) and ground cooked
+to clusters of triangles as any dense model, which Unreal does. The last needs nothing new here.
+*Ours*, from the code:
 
-### Recommended: a tile is a model
-
-The cook reads the heights and writes, for each tile, a model like any other. *Ours*, from the code:
-
-- **All of it is there:** [culling](rendering.md#culling-meshlets) by view, cone and what is hidden,
-  levels by a pixel of error, [streaming by pages](rendering.md#streaming-meshlets) under the
+- **It is all there:** [culling](rendering.md#culling-meshlets), levels by a pixel of error,
+  [streaming by pages](rendering.md#streaming-meshlets) under the
   [budget](rendering.md#the-geometry-budget), the [ray structures](rendering.md#ray-tracing), motion
   for [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing), and the indexed path
-  for devices without mesh shaders. Every other way needs each of these made again. And its
-  triangles go where the ground is rough.
+  for devices without mesh shaders. And triangles go where the ground is rough.
 - **No cracks.** The cook already locks a vertex where two materials of one model meet
-  (`Meshlets.cpp`). Locking those on a tile's edge is the same step, and the indexed levels already
-  keep their borders. Normals come from the whole field, or light shows each join.
-- **The far view is free.** A tile's coarsest meshlets are always loaded, which is the coarse ground
-  the [streaming design](streaming-a-world.md#the-far-view) asks for.
+  (`Meshlets.cpp`). Locking those on a tile's edge is the same step. Normals come from the whole
+  field, or light shows each join.
+- **A floor of triangles.** A tile keeps its 1,024 edge vertices however far off it is, which is one
+  more reason for far models.
+- **Disk.** A tile 256 m across at a sample a metre is 131,072 triangles. One such tile, rough,
+  cooked today to 3.3 MB of meshlets and 2.1 MB for the indexed path (measured 2026-12-27), so 1.4
+  GB for 4 km square. The cook therefore simplifies the finest level by a set error, 2 cm to begin
+  with. What that saves is the first thing to measure.
 
-What it costs, *ours*:
+*Rejected:* patches made by mesh shaders, a second path through every pass; voxels, which only
+digging needs.
 
-- **Disk.** A tile 256 m across at a sample a metre is 131,072 triangles. At the 33 bytes a triangle
-  our cooked asteroid takes, that is 4.3 MB, or 1.1 GB for 4 km by 4 km, where the heights alone are
-  34 MB. The cook therefore simplifies the finest level by a set error, 2 cm to begin with. How much
-  that saves depends on the ground, and is the first thing to measure.
-- **A floor of triangles.** A tile's 1,024 edge vertices stay however far it is, so 256 tiles are
-  never under about a quarter of a million triangles. Each holds a page of 128 KiB at least, a
-  quarter of the pool. Should either show, skirts come instead of kept edges.
+**Holes, cliffs and overhangs.** As [Far Cry 5](#s-fc5) does: a mask leaves squares out, in the
+model and in Jolt, which has a [value for no collision](#s-jolt), and a model from Blender with its
+own collision goes there, that may use the ground's materials.
 
-*Rejected:* patches from height maps, made by mesh shaders: the second choice, whose small data and
-live relief do not yet repay a second path through every pass. Binary trees, for the same reason,
-until a planet is landed on, which would change the tiles and the collision too. Voxels, which only
-ground dug in play needs.
+## A large world
 
-### Holes, cliffs and overhangs
+**Unreal** cuts a world into [cells, 128 m by default](#s-wp), loaded within 256 m of a streaming
+source, which a player is. Far off, [one merged mesh](#s-hlod) stands for many, and may be merged
+again under a parent; ground has a builder of its own for them.
 
-A height field has one height a place, so it cannot overhang. The shipped answer is a hole and a
-mesh. Far Cry 5 marks [holes of a metre](#s-fc5) and adds cliff meshes that hold only position and
-normal, shaded by the ground's own shader. Call of Duty has a [map of one bit](#s-cod) for the same.
+**Here every tile cannot stay loaded.** Each keeps a page of 128 KiB at least, so 4 km square takes
+32 MiB of a pool of 128, and 16 km would take 512. At three images a tile it would also pass the
+4,096 that the [texture table](rendering.md#the-texture-table) holds. So:
 
-Here a hole is a mask: the cook leaves out those squares, and Jolt has a [value for no
-collision](#s-jolt). A cave or a cliff is a model from Blender, with a collision shape of its own,
-that may use the ground's materials.
+| Part | How |
+| --- | --- |
+| A cluster | 4 by 4 tiles, 1,024 m, and the [piece](streaming-a-world.md#what-a-piece-is). Its models load and go together |
+| Its far model | Cooked from its heights: 256 KiB at most, some 8,000 triangles, about a metre of error, which is a pixel at 1 km. Its colour is one image of 512 |
+| When | Tiles are drawn for clusters within 1 km of the camera, 9 at most, and loaded from 250 m further out, 16 at most. The far model stays until all of a cluster's tiles are in, then gives way by the dithered fade there is, at about a pixel of difference |
+| Edges | Two clusters of tiles share every sample and match. A far model does not match what is beside it, so it has a skirt, a strip down from its edge as deep as its error. A gap there is a pixel or so wide, and the skirt fills it in the same colour |
+| A second level | One far model for 4 by 4 clusters, so that the first are let go past 6 km. Wanted at 16 km and needed beyond: [J136r](kanban/01-to-do/rendering/p6-ft-j136r-far-ground-under-coarser.md) |
+| What goes with a cluster | Its tiles, weights, far colour and road images, its [group](streaming-a-world.md#what-a-piece-is) of models and decals, and the density of its plants, from which the GPU places them anew. Rays meet the tiles that are loaded, and far models from there to 2 km. Materials are shared, and stay while any tile uses them |
+
+**Collision** is one height field a cluster, 2.8 MB, by the rules of [streaming a
+world](streaming-a-world.md#the-simulation): by saved state and keepers, never a camera, and a step
+waits for a file that is late. All held is right to 8 km (180 MB) and not at 16 (730 MB, on a server
+too). A player at a corner needs four clusters, 11 MB. That stage is
+[J162](kanban/01-to-do/simulation/p3-ft-j162-ground-held-by-keepers.md).
+
+| Stage | Largest world | Geometry always loaded, at most | Collision |
+| --- | --- | --- | --- |
+| J136a, all of it loaded | 4 km | 32 MiB | 45 MB |
+| J136g, clusters | 8 km | 48 MiB | 180 MB |
+| J162, keepers | 16 km | 96 MiB of 128: tight | 11 to 25 MB for each group of players |
+| J136r, a second level | 32 km | 84 MiB | The same |
+
+By then the disk decides: 16 km is 22 GB as measured, before it is simplified, and paint some 4
+more. Two metres a sample is a quarter.
 
 ## Materials
 
-An index map says which one material is at each point, and a pixel blends the four points round it.
-It allows any number of materials at a byte a point. It cannot be filtered or shrunk like a picture,
-its blends are a square wide, and Call of Duty had to [hide the squares](#s-cod) with noise and
-transition materials made by hand. It is for tiles of more than eight.
+An index map, one material a point, cannot be filtered like a picture, and Call of Duty had to [hide
+its squares](#s-cod). Weights can. Their fault was cost without a bound. **We bound it twice**
+(*ours*):
 
-Weights are filtered and compressed as pictures are, and blend as softly as they are painted. Their
-fault was cost without a bound. **We bound it twice** (*ours*):
-
-1. **Eight materials a tile at most,** listed by the tile, from as many in the world as wanted.
-   Unreal does much the same: a component [drops the layers it does not use](#s-ue-mat), and four
-   weights are an image.
+1. **Eight materials a tile at most** (the user's), from as many in the world as wanted. Unreal does
+   much the same: a component [drops the layers it does not use](#s-ue-mat).
 2. **The three strongest at a pixel.** The fourth's weight is taken from each before they are scaled
    to one, so a material fades out as it loses its place and never jumps.
 
-This fits what is built. A material may have 48 textures (`kMaterialTextureSlots`): eight materials
-of colour, normal and roughness are 24, and the weights and the far colour 3 more. So a tile's
-ground is one material file for one new program. Its textures stream once the [level
-wanted](rendering.md#streaming-textures) is worked out from metres a repeat, since today a projected
-texture is held whole.
+A material may have 48 textures (`kMaterialTextureSlots`). Eight of colour, normal and roughness are
+24, and the weights and the far colour 3 more. So a tile's ground is one material file for one new
+program, whose textures stream once the [level wanted](rendering.md#streaming-textures) is worked
+out from metres a repeat, since today a projected texture is held whole.
 
-The masks have half a metre a texel to begin with, twice as fine as the heights. **At a join** both
-tiles must agree: the cook makes their edge texels the same at every level, and refuses a material
-that crosses an edge into a tile that does not list it.
-
-### At a pixel
+**An artist paints one grey mask a material,** each laid over those before it, as layers in a paint
+program are. The cook makes the weights, which then always add up to one. Such masks are what an
+erosion tool writes too. They have half a metre a texel to begin with. **At a join** the cook makes
+edge texels the same at every level, and refuses a material that crosses into a tile that does not
+list it.
 
 - **Blended by relief.** Each material's colour has its height in its alpha, and the higher shows
-  through, by [Mishkinis's method](#s-height). It costs no texture more.
-- **Slopes.** A flat projection smears on a cliff. Three projections of four materials took Far Cry
-  5 [48 samples](#s-fc5), and it had to cheat. We use the [two nearest](#s-biplanar) of the three,
-  only where the slope needs them, and one on the flat, as [Wildlands](#s-wild) and [The Witcher
-  3](#s-witcher) did.
-- **No repeats seen from afar.** The far colour tints the near, and by some 200 m has taken over.
-  For close to, [hex tiling](#s-hex) hides a repeat with three samples in place of one, so it is for
-  the costly level.
-- **Decals and roads.** A road is painted and its bed is in the heights. Its lines and patches are
-  [decals](kanban/01-to-do/rendering/p4-ft-j133d-decals.md), which need nothing of the ground.
+  through, by [Mishkinis's method](#s-height), so gravel fills the low places of the grass. Crysis
+  blended [three at most](#s-crysis) too, tinted by a low image, so this should be no worse than
+  what the user liked; it is judged by eye. The cook warns of a material with no relief.
+- **Slopes.** Three projections of four materials took Far Cry 5 [48 samples](#s-fc5), and it had to
+  cheat. We use the [two nearest](#s-biplanar) of the three, only where the slope needs them, as
+  [Wildlands](#s-wild) did.
+- **From afar** the far colour tints the near, and by some 200 m has taken over, so nothing repeats.
+  Its alpha holds how much sky each place sees, so valleys darken for nothing.
 
-So the everyday level reads 12 textures a pixel on the flat, 21 on a slope and one to three far off
-(*ours*: three materials of three maps, two weights and the far colour).
+The everyday level reads 12 textures a pixel on the flat, 21 on a slope, one to three far off.
 
-### Why no virtual texture yet
+## Roads
 
-It pays where pixels are shaded more than once, where decals are many, and where memory is spare.
-Here the [depth prepass](rendering.md#the-depth-prepass) means a pixel is shaded once. Against it:
+The curve is the source, and the ground follows from it, in the cook. CRYENGINE's artists must
+[align the ground again](#s-cry-road) after each change, and repaint. Ours is worked out afresh, as
+Unreal's [layer for splines](#s-ue-spline) is, so moving a node puts the ground back where the road
+was ([J136m](kanban/01-to-do/rendering/p6-ft-j136m-roads-along-a-curve.md)).
 
-- it is worst when driving or turning fast: Far Cry 4 [spread its pages over frames](#s-fc4), and
-  Call of Duty shows [low pages](#s-cod) after a quick turn;
-- compressing the pages is where Call of Duty sees its [greatest loss of quality](#s-cod);
-- it holds 200 MB or more, nothing in it may depend on the camera, and it is a large system.
+| Part | How |
+| --- | --- |
+| A node | A point of a Blender curve: its radius is the width, its tilt the bank, and its weight scales the shoulder |
+| Heights | Across the width the ground is the road's. Between two nodes it climbs evenly by the distance travelled, eased at each, so only the nodes' heights count. Over the shoulder it falls smoothly to the ground there was. The cook warns of too steep a grade or bank, naming the node |
+| Paint | The road's material across the width and another over the shoulder, blended by relief as any |
+| Lines and ruts | A tile with a road has one more image: how far along and across each place is. The ground's program lays the road's own texture by it, at any level of detail, with nothing drawn twice (*ours*, to be tried). A [variant](rendering.md#program-variants), so other tiles pay nothing. Kerbs are models along the curve |
+| Junctions | Roads that share a node agree there, and heights where two overlap are mixed by nearness. The crossing is plain road, its lines [decals](kanban/01-to-do/rendering/p4-ft-j133d-decals.md) |
+| Bridges, tunnels | A stretch may be marked so: the ground is left alone between its two nodes, and a model with its own collision goes there |
+| Drivers | The file is text a server reads too. Shared nodes make it a graph for the [path finding there is](ai.md#pathfinding), and the line and width a course to steer by. Walkers have their [navigation mesh](kanban/01-to-do/simulation/p3-ft-j156-navigation-meshes.md) |
 
-It comes back if the blend costs more than its target, or with hundreds of decals in view.
+## Plants and clutter
 
-## Objects that meet the ground
+**Where a thing stands is worked out from a seed and its square of the ground**, by whole numbers,
+never from the camera or the order of a list. A layer has a density, painted as a grey mask or taken
+from a material's weight, so painting gravel lays pebbles; and spacing, sizes, and limits of slope
+and height.
 
-Far Cry 5 lets any shader ask the ground's [height and colour](#s-fc5), to bend roots and rubble to
-it. The Witcher 3 [tints its grass](#s-witcher) from a picture of the ground. Our far colour gives
-[plants](kanban/01-to-do/rendering/p6-ft-j136b-plants-by-the-thousand.md) that tint.
+| | Drawn only | Solid |
+| --- | --- | --- |
+| Such as | Grass, pebbles, leaves, small bushes | Boulders, logs, tree trunks |
+| Placed by | The GPU, about the camera | The cook, into the cluster's [definition](streaming-a-world.md#what-a-piece-is) |
+| A server | Knows nothing of it | Reads it, as [world content](files-and-mods.md#the-servers-world-content) |
+| A player may thin it out | Yes | No |
+| Named for a [save](kanban/01-to-do/simulation/p1-ft-j160-authored-things-known-by-name.md) | No | By layer, square and number, so repainting one place renames nothing elsewhere |
 
-### Tracks, snow and wet ground
+What a wheel or a foot would strike has to be solid, or it is driven through: as a guide, 10 cm and
+up.
 
-- **Batman: Arkham Origins** drew prints into [height maps of 512 at most](#s-batman), about 2 MB,
-  in under 1 ms on PS3 and Xbox 360. Consoles faked the depth in the pixel shader; PCs tessellated.
-- **Red Dead Redemption 2,** by [another's study of a frame](#s-rdr2), gathers prints and wheel
-  tracks in one map, 2048 square, and shades them with parallax.
-- **God of War Ragnarök** went from parallax to [real displacement](#s-gow), on PS4 too,
-  tessellating only ground that is disturbed.
+## Options
 
-**Recommended:** one map round the camera, into which wheels and feet press. The ground's program
-reads it to darken, flatten and tilt the surface, and with parallax on the costly level. It is
-[presentation](glossary.md#presentation) only: no save holds it, no machine need agree on it, and a
-wheel does not sink. Call of Duty keeps its displacement small for [the same reason](#s-cod):
-collision does not know of it.
+**An option may not make the base slower, or its files larger, for those who leave it off.** So each
+is a variant of the ground's program, a pass that is not recorded, or a file written only when the
+terrain asks. They come in this order; the costs are estimates at 1440p on an RTX 5060 Ti.
 
-Ground that gives way for real changes the simulation's heights. Jolt can [set them in
-play](#s-jolt), but then they are saved, hashed and sent, so a game has to ask.
+| Option | Who switches | On |
+| --- | --- | --- |
+| Tracks and weather ([J136j](kanban/01-to-do/rendering/p6-ft-j136j-tracks-and-wet-ground.md)) | Game, player | 0.1 to 0.2 ms, 8 MB |
+| Parallax ([J136k](kanban/01-to-do/rendering/p6-ft-j136k-ground-close-to-the-camera.md)) | Player | 0.4 to 0.8 ms |
+| A fourth material, and [hex tiling](#s-hex) against repeats (J136k) | Player | 0.8 to 1.2 ms |
+| Objects blended into the ground ([J136n](kanban/01-to-do/rendering/p6-ft-j136n-objects-blended-into-the-ground.md)) | Game, by object | 0.1 to 0.3 ms, 130 KB a tile |
+| Shadows of far hills ([J136l](kanban/01-to-do/rendering/p6-ft-j136l-shadows-of-far-hills.md)) | Game | 0.1 ms |
+| Relief in triangles ([J136o](kanban/01-to-do/rendering/p6-ft-j136o-ground-relief-in-triangles.md)) | Player | 0.5 to 1.5 ms |
+| A cache of blended ground ([J136p](kanban/01-to-do/rendering/p6-ft-j136p-a-cache-of-blended-ground.md)) | Game | 0.1 to 1 ms and 200 MB or more, less what the blend cost |
 
-**Wetness** is one number for the weather, and a mask where water gathers: darker, smoother, and
+*Out:* voxels; ground that gives way (the user's); more than eight materials, as each four add an
+image to every tile.
+
+**Parallax** marches a few steps through the relief of the strongest material and moves where the
+textures are read, fading out by some 15 m. *Ours*, for this renderer:
+
+| It meets | How |
+| --- | --- |
+| The depth prepass | It has laid the flat surface, and parallax leaves it so. Writing the true depth would cost the early test |
+| Wheels | The relief goes down from the surface and never up, so the tops of the stones are where the collision is, and a tyre rests on them. CRYENGINE has a [setting](#s-cry-pom) for that plane |
+| The outline | A rut's edge stays flat, and a stone does not hide the foot behind it. That is its limit |
+| Temporal anti-aliasing | It follows the flat surface, so deep relief would smear. The resolve can already follow [what lies behind a surface](rendering-effects.md#temporal-anti-aliasing), for mirrors; the relief's depth is given the same way |
+
+**Triangles** cure the outline, at more cost. The mesh stages split a tile's near triangles, each
+edge by its own length and distance, so both sides agree and no crack opens, and move the points
+down by the same relief and the tracks, giving [last frame's
+place](rendering.md#what-a-new-effect-keeps-to) too. No file grows. It takes parallax's place where
+it is on, and is measured before it is promised.
+
+**The cache** pays where decals and layers are many. Here the [depth
+prepass](rendering.md#the-depth-prepass) means a pixel is blended once. It is worst when driving
+fast: Far Cry 4 [spread its pages over frames](#s-fc4), and Call of Duty sees its [greatest loss of
+quality](#s-cod) in compressing them. So it is last.
+
+**Objects.** CRYENGINE blends the ground [over an object](#s-cry54) by depth. Ours keeps one opaque
+surface: within a hand's breadth of the ground, the object's own program mixes in the ground's
+colour and normal, as [Far Cry 5](#s-fc5) did.
+
+**Tracks** are one map round the camera, into which wheels and feet press. It darkens, flattens and
+tilts the surface, and deepens the relief. It is [presentation](glossary.md#presentation) only.
+**Weather** is a number for wet and one for snow: darker and smoother, or white on what faces up,
 first in the low places.
 
 ## Light
 
-- **Shadows** near by are the [sun's rays](rendering.md#sun-shadows-by-rays), which end at 2 km. For
-  hills further off, The Witcher 3 kept a map of the [height below which ground is in
-  shadow](#s-witcher), made again as the sun moves, in 10 MB. We take that, as one coarse map of the
-  whole field.
-- **In the ray structures** a tile is a model at its ray-tracing level, which exists. What is new is
-  its colour at a hit: a ray reads the far colour, one texture, and never the blend. Assassin's
-  Creed Shadows does [likewise](#s-acs): coarse ground near the player, with an atlas of its own.
-  [Probes](kanban/00-epics/rendering/p4-ep-j135-bounced-light.md) see the ground by the same hits.
+The [sun's rays](rendering.md#sun-shadows-by-rays) end at 2 km. For hills further off, The Witcher 3
+kept a map of the [height below which ground is in shadow](#s-witcher), and Red Dead Redemption 2 a
+[small one like it](#s-rdr-sig). We take that. A ray that hits the ground reads the far colour and
+never the blend, as Assassin's Creed Shadows [has an atlas](#s-acs) for it.
 
 ## Collision
 
-**The same heights at the same spacing, so what is seen is what is stood on.** A coarser field saves
-memory we do not need yet, and sinks wheels or floats them. *Ours*, from Jolt's source:
+**The same heights at the same spacing, so what is seen is what is stood on.** *Ours*, from Jolt's
+source:
 
 - Jolt cuts each square along one fixed diagonal, from (x, y) to (x + 1, y + 1). The cook must cut
-  the same way, or a wheel is off by centimetres on every bump.
-- The drawn ground then differs only by the simplification, 2 cm, and by a pixel of level of detail.
-- Eight bits a sample are counted within each small block, so the error is millimetres.
-  `CalculateBitsPerSampleForError` says what a wanted error takes, and the cook asks it.
-- It pads the samples to a whole number of blocks, with no collision there. A tile of 256 squares
-  has 257 samples and becomes 258.
-- **Each tile is a body,** so Jolt's check for false bumps, which works [within one
-  shape](#s-jolt-docs), does not see across a join. A wheel that is a ray is not troubled. A crate
-  that slides over a join has to be tried early.
-
-The strongest material of each square goes into the shape, a byte a square, so a
-[footstep](kanban/01-to-do/audio-and-animation/p4-ft-j142-footsteps-by-surface.md) or a
-[wheel](kanban/01-to-do/simulation/p3-ft-j152-wheeled-vehicles.md) learns its surface from the cast
-it makes already, on a server too. Paint therefore counts as the [world's
-content](files-and-mods.md#the-servers-world-content), and a mod that repaints a road changes its
-grip for all.
+  the same way, or a wheel is off by centimetres on every bump. The drawn ground then differs only
+  by the simplification and a pixel of level of detail.
+- Jolt's check for false bumps works [within one shape](#s-jolt-docs). So one shape a cluster has a
+  join each kilometre and not each tile. A crate that slides over one has to be tried early.
+- The strongest material of each square goes into the shape, so a
+  [footstep](kanban/01-to-do/audio-and-animation/p4-ft-j142-footsteps-by-surface.md) or a
+  [wheel](kanban/01-to-do/simulation/p3-ft-j152-wheeled-vehicles.md) learns its surface from the
+  cast it makes already.
 
 ## Making it
 
-**Blender paints and places; the cook does the rest.** A terrain is a small file and some images:
+**Blender paints, sculpts and places; the cook does the rest.** The user prefers a live view, or a
+near-correct one in Blender where that is too slow. Tried on 2026-12-27, on a busy machine:
 
-| Input | Form |
+| Edit | In Blender 5.3 | In the running game, after a save |
+| --- | --- | --- |
+| Paint | At once. Eight materials of three maps, seven masks, the three strongest blended by relief and three projections drew in 0.4 s at 720p | About 1 s with quick settings, 4 to 5 with the usual ones: 0.25 the [watch](dense-geometry-and-ray-tracing.md#the-cook) waits, 0.4 or 3.8 to cook a tile's weights, up to 0.5 until it is looked for |
+| Heights | At once | 1 to 1.6 s: the same waits, and 0.8 to cook a tile |
+| A road's node | Under 0.1 s for 512 m square: 11 ms to work out the heights, 43 to show them | As heights, for each tile it touches |
+| Collision | Not shown | Not until the world starts again: a shape is defined once (`DefineShape`) |
+
+Cook times and Blender's were measured; the sums are estimates. **So the view in Blender is enough
+for most of the work, and is built first**
+([J136q](kanban/01-to-do/rendering/p6-ft-j136q-ground-made-in-blender.md)). The live view needs only
+a cook a tile and quick settings, and is no condition of the rest. Collision in a running world
+comes with J162, which lets a cluster go and holds it again.
+
+**The add-on** opens a cluster as a grid with its masks and roads, makes the material, shows a
+road's effect as a node is dragged, and writes it all back as it was: heights in 16 bits (tried: to
+within one step), masks, and the curves as text, since glTF carries none. Blender's own undo covers
+the rest.
+
+| Where Blender's view differs | Does it matter while painting? |
 | --- | --- |
-| Heights | PNG of 16 bits, with the lowest and highest in the file. The cook reads such images already |
-| Weights, holes | PNG of 8 bits, four materials an image, painted in Blender or written by a tool |
-| Far colour | Made by the cook from the weights and the materials; painted over if wanted |
-| The file | Spacing, size of a tile, the materials of each tile, first weights by slope and height |
+| Light and exposure | For the colour of a material, yes: judge that in the game |
+| Three projections on a slope and not two; no parallax, tracks or wetness | No |
+| The far colour and levels of detail | For a vista, yes: look in the game |
+| Plants | Some: it shows density as a tint, and not the plants |
 
-Sixteen bits over 1,000 m of height are steps of 1.5 cm. Gaea's guide prefers [32-bit
-files](#s-gaea) for fine heights; the cook would need a reader for them, so that waits. Hills may
-come from Blender or from an erosion tool, whose masks of flow and deposit make good first weights.
-Wildlands set most of its materials [by rule](#s-wild), as painting a world by hand was "a terrible
-idea". So should we: slope and height first, then paint over them.
+**A large world.** One cluster is open at a time, a million points, which take 0.16 s to move. Its
+neighbours are shown coarser and cannot be edited, and the samples they share are written to both
+files.
 
-**Mods** replace a tile, or a material for all tiles at once. Of two that paint one tile, the later
-wins.
+**What a team needs of the engine:** views of the weights, the tiles and how many textures a pixel
+reads, and a readout of the ground against its budgets
+([J136s](kanban/01-to-do/rendering/p6-ft-j136s-the-grounds-weights-and-cost.md)).
+
+**What Blender cannot do** is paint in the game's own light, among its plants. If artists need that,
+it is raised with the user before any engine tool is planned.
+
+**Mods** replace a cluster's files or a material; of two that do, the later wins.
 
 ## What it costs
 
-**Estimates, all of them,** for an RTX 5060 Ti at 2560 by 1440 with ground over most of the screen.
-They lean on Far Cry 5's 2 ms and on counting textures read, so either may be out by half.
+At 2560 by 1440 on an RTX 5060 Ti with ground over most of the screen. These may be out by half.
 
-| Work | Everyday | Costly |
+| Work | Everyday | With parallax, hex tiling and a fourth material |
 | --- | --- | --- |
 | Culling, depth and motion | 0.3 ms | 0.4 ms |
 | Materials | 0.6 to 0.9 ms | 1.8 to 2.7 ms |
-| Tracks | 0.1 ms | 0.2 ms |
-| Ray structures, and far shadows as the sun moves | 0.2 ms | 0.2 ms |
+| Ray structures, tracks | 0.2 ms | 0.3 ms |
 | **Target** | **1.5 ms** | **3.5 ms** |
 
-The costly level adds a fourth material, hex tiling, and parallax within some 15 m. It is a setting
-for the player and changes nothing in the simulation. The [whole
-frame's](rendering.md#measuring-the-frame) budget is 4 ms, measured at 1080p, so the costly level is
-for good hardware or for a still.
+The [whole frame's](rendering.md#measuring-the-frame) budget is 4 ms, at 1080p. Sixteen materials of
+three maps, 2048 square, take 270 MB at most of the 2 GiB for textures; the weights and far colour
+of nine clusters, some 150 MB at most.
 
-Memory, for 4 km by 4 km: 45 MB for collision, on the processor ([worked
-out](streaming-a-world.md#the-simulation)); a share of the 128 MiB pool there is, for meshlets; 270
-MB for weights and far colour were every level held, perhaps 50 as streamed; and 270 MB at most for
-sixteen materials of three maps, 2048 square, of the 2 GiB for textures.
+**To measure first:** what 1, 2 and 5 cm of error save on real ground; the blend, flat and steep;
+the join of any two levels; pages arriving at 50 m/s.
 
-## What to measure first
+## Choices to make now
 
-1. **Triangles and megabytes a tile** at 1, 2 and 5 cm of error, on smooth, rough and eroded ground.
-2. **The blend** at 1440p with three materials and with four, on the flat and on a slope. It decides
-   whether a virtual texture is ever wanted. If it is dear, try one material a pixel at random
-   first, as Far Cry 5 did on [cliffs](#s-fc5): temporal anti-aliasing would smooth it.
-3. **The simplifier's edges:** that two tiles meet with no gap at any pair of levels.
-4. **A fast drive:** pages and textures arriving at 50 m/s.
+These cost little in the first two steps and a rewrite later:
+
+| Card | Choice | What it leaves open |
+| --- | --- | --- |
+| J136a | Heights are a file a cluster, named by row and column, sharing their edge row | Clusters, and working on one at a time |
+| J136a | The cook changes the whole field, then cuts it; the source is never written to | Roads; model, collision and paint from one set of heights |
+| J136a | An index beside the tiles: where the terrain starts, its spacing, its clusters and tiles | Objects, plants and tracks that ask where the ground is |
+| J136a | Each tile has its own cook key, from its own samples and those round them | A stroke that cooks one tile |
+| J136a | A vertex stays on its sample: the simplifier drops them and never moves one | Relief in triangles; collision that agrees |
+| J136f | The blend is one function of a place and how fast it changes over the screen, and knows nothing of the camera | The cache, and parallax, which only changes the place given |
+| J136f | Relief has its depth in metres, by material | Blending, parallax and triangles that mean the same |
 
 ## The order to build in
 
-| Step | What it gives |
+| | Cards |
 | --- | --- |
-| [J136a](kanban/01-to-do/rendering/p0-ft-j136a-terrain.md) | Hills in the ground sample, driven on, with the grid over them. No new shader |
-| [J136f](kanban/01-to-do/rendering/p6-ft-j136f-ground-painted-and-blended.md) | Paint: weights, blending by relief, slopes, the surface's name |
-| [J136g](kanban/01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md) | Kilometres of it, streamed |
-| [J136h](kanban/01-to-do/rendering/p6-ft-j136h-ground-seen-from-far-off.md) | The far colour, for distance, rays and plants |
-| [J136i](kanban/01-to-do/rendering/p6-ft-j136i-cliffs-holes-and-caves.md) | Holes, and models in the ground's materials |
-| [J136j](kanban/01-to-do/rendering/p6-ft-j136j-tracks-and-wet-ground.md) | Tracks and wetness |
-| [J136k](kanban/01-to-do/rendering/p6-ft-j136k-ground-close-to-the-camera.md) | The costly level |
-| [J136l](kanban/01-to-do/rendering/p6-ft-j136l-shadows-of-far-hills.md) | Shadows past 2 km |
+| First | [J136a](kanban/01-to-do/rendering/p0-ft-j136a-terrain.md) hills, [J136f](kanban/01-to-do/rendering/p6-ft-j136f-ground-painted-and-blended.md) paint, J136q the add-on, J136m roads, J136s the ground's weights and cost |
+| Then | [J136g](kanban/01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md) clusters, [J136h](kanban/01-to-do/rendering/p6-ft-j136h-ground-seen-from-far-off.md) the far colour, [J136i](kanban/01-to-do/rendering/p6-ft-j136i-cliffs-holes-and-caves.md) cliffs and caves, J136b plants, J162 keepers |
+| Last | The options, in the order above; J136r when a world nears 16 km |
+| Outside this | A planet to land on, which would change the tiles and the collision |
 
 ## Sources
 
-Read on 2026-12-27. The talks and papers were read as slides or text; web pages marked * were read
-through a summary of the page.
+Read on 2026-12-27. The talks and papers were read as slides or text; pages marked * through a summary of the page.
 
 - <a id="s-bf3"></a>Widmark, [Terrain in Battlefield 3](https://media.contentapi.ea.com/content/dam/eacom/frostbite/files/gdc12-terrain-in-battlefield3.pdf), GDC 2012
 - <a id="s-witcher"></a>Gollent, [Landscape creation and rendering in REDengine 3](https://media.gdcvault.com/GDC2014/Presentations/Gollent_Marcin_Landscape_Creation_and.pdf), GDC 2014
@@ -292,9 +369,12 @@ through a summary of the page.
 - <a id="s-fc5"></a>Moore, [Terrain rendering in Far Cry 5](https://media.gdcvault.com/gdc2018/presentations/TerrainRenderingFarCry5.pdf), GDC 2018
 - <a id="s-cod"></a>Etienne, [Large scale terrain rendering](https://advances.realtimerendering.com/s2023/Etienne%28ATVI%29-Large%20Scale%20Terrain%20Rendering%20with%20notes%20%28Advances%202023%29.pdf), SIGGRAPH 2023
 - <a id="s-acs"></a>[Raytracing the world of Assassin's Creed Shadows](https://advances.realtimerendering.com/s2025/content/Advances%202025%20-%20Raytracing%20the%20world%20of%20Assassin's%20Creed%20Shadows.pdf), SIGGRAPH 2025, read in part
-- <a id="s-cbt"></a>Benyoub and Dupuy, [Concurrent binary trees for large-scale game components](https://arxiv.org/pdf/2407.02215), 2024; <a id="s-unity"></a>Deliot and others, [the same for terrain](https://www.advances.realtimerendering.com/s2021/Siggraph21%20Terrain%20Tessellation.pdf), SIGGRAPH 2021
-- <a id="s-cdlod"></a>Strugar, [CDLOD](https://github.com/fstrugar/CDLOD); <a id="s-clip"></a>Losasso and Hoppe, [Geometry clipmaps](https://hhoppe.com/geomclipmap.pdf), SIGGRAPH 2004; <a id="s-t3d"></a>[Terrain3D](https://terrain3d.readthedocs.io/en/latest/docs/system_architecture.html) *
+- <a id="s-cbt"></a>Benyoub and Dupuy, [Concurrent binary trees for large-scale game components](https://arxiv.org/pdf/2407.02215), 2024
+- <a id="s-cdlod"></a>Strugar, [CDLOD](https://github.com/fstrugar/CDLOD); <a id="s-clip"></a>Losasso and Hoppe, [Geometry clipmaps](https://hhoppe.com/geomclipmap.pdf), SIGGRAPH 2004
 - <a id="s-hex"></a>Mikkelsen, [Practical real-time hex-tiling](https://jcgt.org/published/0011/03/05/paper.pdf), JCGT 2022; <a id="s-height"></a>Mishkinis, [Advanced terrain texture splatting](https://www.gamedeveloper.com/programming/advanced-terrain-texture-splatting) *; <a id="s-biplanar"></a>Quilez, [Biplanar mapping](https://iquilezles.org/articles/biplanar/) *
-- Epic: <a id="s-nanite"></a>[Nanite with landscapes](https://dev.epicgames.com/documentation/en-us/unreal-engine/using-nanite-with-landscapes-in-unreal-engine) *, <a id="s-ue-mat"></a>[landscape materials](https://dev.epicgames.com/documentation/en-us/unreal-engine/landscape-materials-in-unreal-engine) *, <a id="s-mesh"></a>[Mesh Terrain](https://forums.unrealengine.com/t/knowledge-base-introduction-to-mesh-terrain/2707493) *
-- Snow and mud: <a id="s-batman"></a>[Batman: Arkham Origins](https://www.slideshare.net/colinbb/gdc2014-deformable-snow-rendering-in-batman-arkham-origins), GDC 2014 *; <a id="s-gow"></a>[God of War Ragnarök](https://80.lv/articles/santa-monica-s-senior-programmer-on-how-god-of-war-ragnar-k-s-snow-system-was-made), an interview *; <a id="s-rdr2"></a>[a frame of Red Dead Redemption 2](https://imgeself.github.io/posts/2020-06-19-graphics-study-rdr2), not Rockstar's *
-- <a id="s-jolt"></a>Jolt's `HeightFieldShape.h` and `.cpp`, at the version we build, and <a id="s-jolt-docs"></a>[its documentation](https://jrouwe.github.io/JoltPhysics/index.html) *; <a id="s-gaea"></a>[Gaea's file formats](https://docs.quadspinner.com/Guide/Using-Gaea/FileFormats.html) *
+- Epic: <a id="s-nanite"></a>[Nanite with landscapes](https://dev.epicgames.com/documentation/en-us/unreal-engine/using-nanite-with-landscapes-in-unreal-engine) *, <a id="s-ue-mat"></a>[landscape materials](https://dev.epicgames.com/documentation/en-us/unreal-engine/landscape-materials-in-unreal-engine) *, <a id="s-wp"></a>[World Partition](https://dev.epicgames.com/documentation/en-us/unreal-engine/world-partition-in-unreal-engine) *, <a id="s-hlod"></a>[hierarchical level of detail](https://dev.epicgames.com/documentation/unreal-engine/world-partition-hierarchical-level-of-detail-in-unreal-engine) *, <a id="s-ue-spline"></a>[landscape splines](https://dev.epicgames.com/documentation/en-us/unreal-engine/landscape-splines-in-unreal-engine) *
+- Snow and mud: <a id="s-gow"></a>[God of War Ragnarök](https://80.lv/articles/santa-monica-s-senior-programmer-on-how-god-of-war-ragnar-k-s-snow-system-was-made), an interview *; <a id="s-rdr2"></a>[a frame of Red Dead Redemption 2](https://imgeself.github.io/posts/2020-06-19-graphics-study-rdr2), not Rockstar's *
+- <a id="s-jolt"></a>Jolt's `HeightFieldShape.h` and `.cpp`, at the version we build, and <a id="s-jolt-docs"></a>[its documentation](https://jrouwe.github.io/JoltPhysics/index.html) *
+- CRYENGINE's documentation, versions 3 and V: <a id="s-cry-paint"></a>[painting terrain](https://www.cryengine.com/docs/static/engines/cryengine-3/categories/1114113/pages/1048843), <a id="s-cry-road"></a>[the road tool](https://www.cryengine.com/docs/static/engines/cryengine-3/categories/1114113/pages/1048855), <a id="s-cry-pom"></a>[parallax](https://www.cryengine.com/docs/static/engines/cryengine-5/categories/23756816/pages/29450125), <a id="s-cry-grass"></a>[grass](https://www.cryengine.com/docs/static/engines/cryengine-5/categories/23756816/pages/24285892), <a id="s-cry-vox"></a>[voxel objects](https://www.cryengine.com/docs/static/engines/cryengine-3/categories/1114113/pages/1048838), <a id="s-cry-ao"></a>[terrain occlusion](https://www.cryengine.com/docs/static/engines/cryengine-3/categories/1114113/pages/1048830), <a id="s-cry-hmao"></a>[height map occlusion](https://www.cryengine.com/docs/static/engines/cryengine-3/categories/1114113/pages/21890652), <a id="s-cry54"></a>[what 5.4 added](https://www.cryengine.com/docs/static/engines/cryengine-5/categories/47316993/pages/44962676). Artists on it: <a id="s-cry-art"></a>[a western scene](https://80.lv/articles/making-wild-west-scene-with-cryengine/), <a id="s-cry-mask"></a>[landscapes](https://80.lv/articles/natural-landscapes-in-cryengine)
+- <a id="s-crysis"></a>Mittring, [Advanced virtual texture topics](https://www.advances.realtimerendering.com/s2008/SIGGRAPH%202008%20-%20Advanced%20virtual%20texture%20topics.pdf), SIGGRAPH 2008, on Crysis
+- <a id="s-rdr-sig"></a>Bauer, [The atmosphere of Red Dead Redemption 2](https://advances.realtimerendering.com/s2019/slides_public_release.pptx), SIGGRAPH 2019; <a id="s-pcg"></a>[PC Gamer on its settings](https://www.pcgamer.com/red-dead-redemption-2-settings-guide-system-requirements-performance-tweaks-benchmarks-and-more/)

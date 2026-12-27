@@ -18,8 +18,8 @@ A mountain that shades the valley, from further off than the sun's rays are trac
 
 ## What remains
 
-- **One coarse map** of the whole field: the height below which the ground is in shadow, made again a part at a time
-  as the sun moves.
+- **One coarse map** of the whole field: the height below which the ground is in shadow, and how far off its hill is,
+  which softens the edge; made again a part at a time as the sun moves.
 - **Whatever stands there** is shaded by it, not the ground alone.
 - **Where rays end,** at 2 km, one gives way to the other over the [fade there
   is](../../../rendering.md#sun-shadows-by-rays).

@@ -1,9 +1,11 @@
 # Streaming a world
 
 How a world too large to load at once would work here
-([J154](kanban/03-done/process/p2-dl-j154-streaming-a-world-designed.md)). It is a design: none of
-it is built, and building it waits for a game. It is written now so that what is built before it
-does not stand in its way. Read [simulation](simulation.md) and [physics](physics.md) first.
+([J154](kanban/03-done/process/p2-dl-j154-streaming-a-world-designed.md)). It is a design, and none
+of it is built. Ground comes first
+([J136g](kanban/01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md)); the rest waits for a game.
+It is written now so that what is built before it does not stand in its way. Read
+[simulation](simulation.md) and [physics](physics.md) first.
 
 A world is streamed twice, by two rules that never meet. The [simulation](glossary.md#simulation)
 holds the ground that the things in it need, by its own state.
@@ -19,13 +21,13 @@ keeping the two apart.
 | Collision before what stands on it | Pieces are held by saved state, settled as the step begins. A step waits for a file that is late |
 | Saves | What play changed, by name. Still parts are always the content's |
 | The network | A client holds the content already, and is told only what changed |
-| The far view | One far model a piece, made by the cook and always loaded |
+| The far view | One far model a piece, made by the cook and always loaded, but for ground past 16 km |
 | Mods | A piece is files, so mods add and patch it as they do any other |
 
 ## What a piece is
 
 **A piece is a place by name, with a box in one [frame](glossary.md#frame-coordinates).** A harbour,
-a farm and a tile of ground are each one. It has two files, because two sides read it:
+a farm and a cluster of ground are each one. It has two files, because two sides read it:
 
 - **Its definition** (`defs/pieces/harbour.yaml`), which a server reads: its frame, where it
   stands, its box, its still parts by their [collision files](physics.md#a-models-collision-shape),
@@ -38,8 +40,9 @@ file, a mod that recolours a lamp would change the
 
 A piece stands still in its frame. A deck that moves is a vehicle, always there.
 
-Open ground is cut into square tiles, each a piece named by its row and column, so a grid is a way
-to name pieces and not a second kind. All the definitions load at the start; they are small.
+Open ground is cut into [clusters](terrain.md#a-large-world) of 4 by 4 tiles, each a piece named by
+its row and column, so a grid is a way to name pieces and not a second kind. All the definitions
+load at the start; they are small.
 
 **Who wants it?** Each side asks for itself, by the box:
 
@@ -89,7 +92,8 @@ eight bits takes about 2.7 bytes a sample:
 | 8 km by 8 km | 180 MB |
 | 16 km by 16 km | 730 MB |
 
-So a game of a few kilometres streams only what it draws, and none of the risk below is taken.
+So up to 8 km a game streams only what it draws, and none of the risk below is taken. Past that it
+needs keepers ([J162](kanban/01-to-do/simulation/p3-ft-j162-ground-held-by-keepers.md)).
 
 *Rejected:* pieces by a camera, which differs by machine; stopping a piece and running it fast when
 somebody comes, which hitches as they arrive and stops a farm nobody visits; a world each for far
@@ -165,14 +169,15 @@ everything, which outgrows a view's 256 KiB and shows a cheat what is behind eac
 
 ## The far view
 
-**Each piece has one far model, and all of them are loaded as the world is entered.** The
-[cook](glossary.md#cook) makes it from the group: the still models as one, simplified to a set size,
-their colours in one small texture. It is drawn until every model of the piece is in, then gives way
-by the fade the levels of detail have, so a piece is never seen half there.
+**Each piece has one far model, and all of them are loaded as the world is entered,** but for ground
+past 16 km. The [cook](glossary.md#cook) makes it from the group: the still models as one,
+simplified to a set size, their colours in one small texture. It is drawn until every model of the
+piece is in, then gives way by the fade the levels of detail have, so a piece is never seen half
+there.
 
 Lamps in a piece that is away light nothing; the far model glows where they are. Ground beyond the
-near tiles is each tile's own coarsest meshlets, always loaded
-([terrain](terrain.md#recommended-a-tile-is-a-model)). Within a piece that is in,
+near clusters is each cluster's far model, cooked from its heights, and past 16 km a coarser one for
+4 by 4 of them ([terrain](terrain.md#a-large-world)). Within a piece that is in,
 [geometry](rendering.md#streaming-meshlets) and [textures](rendering.md#streaming-textures) stream
 as they do now.
 
@@ -231,11 +236,13 @@ of a piece from a cold disk.
 | Card | Priority | What |
 | --- | --- | --- |
 | J160 Authored things known by name | p1 | So a save and a changed level can agree |
+| J136g Ground in clusters | p6 | The first two steps, for ground |
+| J162 Ground held by keepers | p3 | The last two |
 
 Three open cards gain a few lines each:
 [J144](kanban/01-to-do/content-and-mods/p2-ft-j144-groups-placed-as-one.md) (a group comes and goes
 as the scene runs, and gives the simulation nothing),
-[J136a](kanban/01-to-do/rendering/p0-ft-j136a-terrain.md) (a tile is a piece, its collision all held
-at first) and [J156](kanban/01-to-do/simulation/p3-ft-j156-navigation-meshes.md) (a mesh a piece,
-joined at the edges). There is no card for the streaming itself: the game that needs it calls for
-it.
+[J136a](kanban/01-to-do/rendering/p0-ft-j136a-terrain.md) (a cluster is a piece, its collision all
+held at first) and [J156](kanban/01-to-do/simulation/p3-ft-j156-navigation-meshes.md) (a mesh a
+piece, joined at the edges). Streaming other than ground's has no card: the game that needs it calls
+for it.

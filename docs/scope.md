@@ -237,7 +237,7 @@ How: [rendering](rendering.md), and
 | Light shapes, beam profiles, patterns | Open | Tubes and panels, IES files and gobos ([J133c](kanban/01-to-do/rendering/p2-ft-j133c-light-shapes-profiles-patterns.md)) |
 | Decals | Open | Boxes laid over surfaces, listed by cluster as the lights are ([J133d](kanban/01-to-do/rendering/p4-ft-j133d-decals.md)) |
 | Sounds by surface type | Open | Footsteps first ([J142](kanban/01-to-do/audio-and-animation/p4-ft-j142-footsteps-by-surface.md)) |
-| Terrain, foliage, water | Open | For the games after Manifest ([J136](kanban/00-epics/rendering/p6-ep-j136-ground-plants-and-water.md)); a few pot plants first ([J133e](kanban/01-to-do/rendering/p4-ft-j133e-pot-plants.md)) |
+| Terrain, foliage, water | Open | Terrain is [designed](terrain.md) and its first step next; the rest is for the games after Manifest ([J136](kanban/00-epics/rendering/p6-ep-j136-ground-plants-and-water.md)); a few pot plants first ([J133e](kanban/01-to-do/rendering/p4-ft-j133e-pot-plants.md)) |
 | Skin and eyes | In | Pre-integrated skin ([skin](rendering.md#skin)); an eye material, for portraits ([J58b](kanban/03-done/characters/p2-ft-j58b-the-eye-material-and-its-overlays.md)) |
 | Hair | Open | Alpha-tested cards, the engine's first alpha-tested materials ([J59](kanban/00-epics/characters/p6-ep-j59-hair-cards-and-alpha-tested-materials.md)); strands out |
 | Cloth | Out | No consumer asks for it |

@@ -35,7 +35,8 @@ with much in them.
   content](../../../files-and-mods.md#the-servers-world-content). A game's definition of the same name gives the
   simulation its part ([why](../../../streaming-a-world.md#what-a-piece-is)).
 - **Coming and going:** a group is added to a scene that runs, and its whole tree taken away, by one call each. The
-  scene's generation stays as it is, or the renderer would drop every particle and fade.
+  scene's generation stays as it is, or the renderer would drop every particle and fade. A cluster of ground is the
+  first to come and go by the camera ([J136g](../rendering/p6-ft-j136g-ground-in-many-tiles.md)).
 - **What a scene has one of** (the sun, the sky, the grade, the active camera) is refused in a group.
 
 **Done when** the lounge's lamps are one group placed many times; one edit to its file changes them all, by hot reload
