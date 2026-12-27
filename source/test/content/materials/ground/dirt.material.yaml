@@ -1,0 +1,15 @@
+# Dry earth, trodden, with crumbs, clods and a few pebbles (scripts/make-ground-materials.py). One repeat of
+# the texture is 2 m. The colour's alpha is its height: white is the surface and black 0.03 m under it.
+version: 1
+program: mesh
+parameters:
+  # The orm map has the roughness.
+  - name: metallicRoughness
+    value: [0, 1, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/ground/dirt/dirt-color.ktx2
+  - slot: orm
+    path: textures/ground/dirt/dirt-orm.ktx2
+  - slot: normal
+    path: textures/ground/dirt/dirt-normal.ktx2

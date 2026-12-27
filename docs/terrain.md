@@ -229,6 +229,12 @@ list it.
 
 The everyday level reads 12 textures a pixel on the flat, 21 on a slope, one to three far off.
 
+**The first materials are made** ([J164](kanban/03-done/rendering/p2-ft-j164-ground-materials.md)): grass, dirt, gravel,
+rock, concrete and tarmac, and a road strip, in the test content (`materials/ground`, `textures/ground`), which the ground
+sample's build copies them from. `scripts/make-ground-materials.py` makes them, and each material's file states its
+repeat and its depth in metres. They draw with `mesh` until the ground's program is there: `mesh_triplanar` reads their colour
+and orm maps but no normal map.
+
 ## Roads
 
 The curve is the source, and the ground follows from it, in the cook. CRYENGINE's artists must

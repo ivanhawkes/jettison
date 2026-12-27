@@ -1,0 +1,19 @@
+# A two-lane road's strip of tarmac (scripts/make-ground-materials.py): u across it, 8 m, and v along it, a
+# repeat 16 m, with lines at its edges and a dashed one down its middle. The colour's alpha is its height,
+# white the surface and black 0.04 m under it, the ground it was laid on; where its edge has broken away
+# it falls to that, so the one image is also where there is road, which alphaTest cuts out.
+version: 1
+program: mesh
+parameters:
+  # The orm map has the roughness.
+  - name: metallicRoughness
+    value: [0, 1, 0, 0]
+  - name: alphaTest
+    value: [0.25, 0, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/ground/road-strip/road-strip-color.ktx2
+  - slot: orm
+    path: textures/ground/road-strip/road-strip-orm.ktx2
+  - slot: normal
+    path: textures/ground/road-strip/road-strip-normal.ktx2

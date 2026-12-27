@@ -1269,6 +1269,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A terrain's index is a definition** (2026-12-27, J136a, a best guess, open to change), under `defs/terrain`: a server
   reads it, a client's content is checked against it, and a mod patches it, by the ways there are.
   [Terrain](terrain.md#the-files)
+- **A road strip's alpha is its height, and so where there is road** (2026-12-27, J164, a best guess, open to change).
+  White is the surface and black the ground the tarmac was laid on, 4 cm under it, to which its broken edge falls, so a
+  cut-out, a decal and a blend by relief read the one image. Rejected: a height image of its own, which each of them
+  would have to bind. [Terrain](terrain.md#materials)
 
 ## Transparency, particles and post-processing
 

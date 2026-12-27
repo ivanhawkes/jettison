@@ -1,0 +1,15 @@
+# Loose gravel, some 20 mm a stone, grit and dust between (scripts/make-ground-materials.py). One repeat of
+# the texture is 2 m. The colour's alpha is its height: white is the surface and black 0.05 m under it.
+version: 1
+program: mesh
+parameters:
+  # The orm map has the roughness.
+  - name: metallicRoughness
+    value: [0, 1, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/ground/gravel/gravel-color.ktx2
+  - slot: orm
+    path: textures/ground/gravel/gravel-orm.ktx2
+  - slot: normal
+    path: textures/ground/gravel/gravel-normal.ktx2

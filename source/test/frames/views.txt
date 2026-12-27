@@ -353,6 +353,11 @@ interior-polished-ball-rays --scene $CONTENT/scene/interior-polished.yaml --run 
 # each sole tilted to it.
 ground-steps --ground --run sequence|steps --after-frames 100
 ground-ramp --ground --run sequence|steps --after-frames 235
+# The ground materials (scene/ground-materials.yaml, J164): slabs 8 m square, each side of a road, from standing height;
+# then gravel where it meets rock, low and close, for their normals. Lavapipe filters with no anisotropy, so
+# what lies far off is softer here than on a graphics card.
+ground-materials --scene $CONTENT/scene/ground-materials.yaml
+ground-materials-low --scene $CONTENT/scene/ground-materials.yaml --run orbit|0.5|0.3|1.6|join
 
 # The sun's shadows as wide as its disc makes them, on the same history (J49b): sharp where they start, soft where
 # their casters are far, and none of the rays' noise.

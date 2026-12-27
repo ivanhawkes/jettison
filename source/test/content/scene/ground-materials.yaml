@@ -1,0 +1,46 @@
+# The ground materials' bench (models/ground/ground-slabs.glb, scripts/make-ground-materials.py), in the ground
+# sample's daylight and from standing height: slabs 8 m square, grass, gravel and rock on the left, dirt,
+# concrete and tarmac on the right, and between them the road strip over dirt, which its broken edges show.
+version: 3
+entities:
+  - id: camera
+    camera:
+      fov: 60
+      near: 0.1
+      active: true
+      # 1.7 m above the road, looking along it.
+      orbit:
+        target: road
+        distance: 5.75
+        yaw: 0
+        pitch: 0.3
+        minDistance: 0.5
+  # The ground sample's sun and sky (source/samples/ground/assets/scene/main.yaml).
+  - id: sun
+    transform:
+      translation: [-6.0e10, 9.0e10, 5.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      lux: 4000
+  - id: sky
+    sky:
+      seed: 175
+      stars: 0
+      starLux: 0
+      band:
+        normal: [0, 1, 0]
+        width: 0.3
+        color: [450, 450, 400]
+      nebula:
+        color: [200, 360, 650]
+        scale: 0.001
+  - id: road
+    transform:
+      translation: [0, 0, -6]
+  # Where gravel meets rock, for a camera low and close.
+  - id: join
+    transform:
+      translation: [-6, 0, -16]
+  - id: slabs
+    mesh:
+      model: models/ground/ground-slabs.glb

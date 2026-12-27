@@ -1,0 +1,15 @@
+# Concrete laid outdoors, brushed, with a sawn joint every 2 m (scripts/make-ground-materials.py). One repeat of
+# the texture is 4 m. The colour's alpha is its height: white is the surface and black 0.012 m under it.
+version: 1
+program: mesh
+parameters:
+  # The orm map has the roughness.
+  - name: metallicRoughness
+    value: [0, 1, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/ground/concrete/concrete-color.ktx2
+  - slot: orm
+    path: textures/ground/concrete/concrete-orm.ktx2
+  - slot: normal
+    path: textures/ground/concrete/concrete-normal.ktx2

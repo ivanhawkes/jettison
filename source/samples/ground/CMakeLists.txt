@@ -40,6 +40,14 @@ jettison_add_assets(jettison_sample_ground_assets_source
 	CONFIGURED audio models terrain textures
 	FILES mod.yaml
 )
+# The ground materials have one home, the test content, and are staged from there: at configure, after the
+# call above, which clears what the sample's own directories do not hold.
+set(test_content "${PROJECT_SOURCE_DIR}/source/test/content")
+file(GLOB_RECURSE ground_materials CONFIGURE_DEPENDS
+	"${test_content}/textures/ground/*" "${test_content}/materials/ground/*")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ground_materials})
+file(COPY "${test_content}/textures/ground" DESTINATION "${ground_source}/textures")
+file(COPY "${test_content}/materials/ground" DESTINATION "${ground_source}/materials")
 set_property(TARGET jettison_sample_ground_assets_source PROPERTY FOLDER "Samples")
 add_custom_target(jettison_sample_ground_assets
 	COMMAND jettison_cook "${ground_source}" "${ground_cooked}"
