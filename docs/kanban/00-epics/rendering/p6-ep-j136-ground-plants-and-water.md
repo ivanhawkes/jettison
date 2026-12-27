@@ -33,7 +33,7 @@ player turns it on.
 - [x] [Ground painted and blended](../../03-done/rendering/p6-ft-j136f-ground-painted-and-blended.md)
 - [x] [Ground in clusters](../../03-done/rendering/p6-ft-j136g-ground-in-many-tiles.md)
 - [x] [Ground seen from far off](../../03-done/rendering/p6-ft-j136h-ground-seen-from-far-off.md)
-- [ ] [Far ground painted over](../../01-to-do/rendering/p6-ft-j169-far-ground-painted-over.md)
+- [ ] [Maps laid over the ground](../../02-in-progress/rendering/p0-ft-j169-far-ground-painted-over.md)
 - [x] [Cliffs, holes and caves](../../03-done/rendering/p6-ft-j136i-cliffs-holes-and-caves.md)
 - [ ] [Tracks and wet ground](../../01-to-do/rendering/p6-ft-j136j-tracks-and-wet-ground.md)
 - [ ] [Ground close to the camera](../../01-to-do/rendering/p6-ft-j136k-ground-close-to-the-camera.md)

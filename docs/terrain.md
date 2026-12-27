@@ -601,7 +601,7 @@ edge texels the same at every level, and lists what crosses in both tiles ([the 
   [Wildlands](#s-wild) did.
 - **From afar** the [far colour](#far-off) has taken over by 200 m, so nothing repeats.
   Its alpha holds how much sky each place sees, so valleys darken for nothing. Painted over, it would tint the near
-  too: [J169](kanban/01-to-do/rendering/p6-ft-j169-far-ground-painted-over.md).
+  too: [J169](kanban/02-in-progress/rendering/p0-ft-j169-far-ground-painted-over.md).
 
 The everyday level reads 12 textures a pixel on the flat, 21 on a slope, and the far colour and a mean a material over that. Past 200 m two a material take the place of three, and past 800 m none.
 
