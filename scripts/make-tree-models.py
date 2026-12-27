@@ -611,6 +611,64 @@ def make_tree():
     bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(blend), compress=True)
 
 
+# ---- The textures ------------------------------------------------------------------------------------------
+
+def make_textures(out):
+    # The ground's own way of making and encoding an image serves these.
+    spec = importlib.util.spec_from_file_location('ground', os.path.join(ROOT, 'scripts', 'make-ground-materials.py'))
+    ground = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ground)
+    ground.FOLDER = os.path.join(ASSETS, 'textures', 'trees')
+    ground.DEPTH.update({BARK: 0.004, LEAF: 0.0012})
+    ground.ALBEDO.update({BARK: (0.12, 0.26), LEAF: (0.06, 0.16)})
+    rgb, mix, smooth, noise = ground.rgb, ground.mix, ground.smooth, ground.noise
+
+    def finish(name, colour, heights, roughness, metres, reach):
+        size = heights.shape[0]
+        heights = heights - np.percentile(heights, 99.7)
+        normals = ground.halved(ground.normals_of(heights, metres / size))
+        ground.finish(name, ground.halved(colour), ground.halved(heights),
+                      normals / np.linalg.norm(normals, axis=-1, keepdims=True), ground.halved(roughness),
+                      metres * 2 / size, reach, out)
+
+    # Bark, smooth and grey: fine folds round it, dashes of cork in rows, and lichen in pale and dark patches.
+    rng, size, metres = np.random.default_rng(31), 2048, BARK_TILE
+    def field(short, long, slope=1.0, stretch=1.0):
+        # The long way of it round the trunk, which is along the image.
+        return noise(rng, metres, short, long, slope, size, stretch).T
+    folds, broad, fine = field(0.003, 0.03, 1.0, 5.0), field(0.03, 0.4, 1.2, 1.5), field(0.0012, 0.012, 0.7)
+    dash = smooth(2.1, 3.0, field(0.0025, 0.012, 0.4, 4.0))
+    heights = 0.00042 * folds + 0.0007 * broad + 0.00010 * fine + 0.0010 * dash
+    crack = smooth(0.10, 0.0, np.abs(field(0.004, 0.05, 1.0, 3.0))) * smooth(0.6, 1.8, field(0.04, 0.3))
+    heights -= 0.0011 * crack
+    colour = rgb(0.215, 0.205, 0.178) * np.exp(0.13 * broad + 0.07 * folds + 0.08 * fine)[..., None]
+    pale = smooth(0.55, 1.0, field(0.012, 0.16, 1.3) + 0.35 * fine)
+    colour = mix(colour, rgb(0.33, 0.345, 0.29) * np.exp(0.10 * fine)[..., None], 0.75 * pale)
+    dark = smooth(0.8, 1.5, field(0.010, 0.12, 1.2) + 0.30 * fine)
+    colour = mix(colour, rgb(0.088, 0.092, 0.068) * np.exp(0.15 * fine)[..., None], 0.60 * dark)
+    colour = mix(colour, rgb(0.30, 0.25, 0.19), 0.45 * dash)
+    colour = mix(colour, rgb(0.06, 0.055, 0.045), 0.65 * crack)
+    finish(BARK, colour, heights, 0.80 + 0.05 * fine + 0.06 * pale, metres, 0.01)
+
+    # Leaves' surfaces, a cell each and no outline, which is the leaf's triangles': a pale rib, its veins, straight and
+    # side by side as a beech's are, and the blade raised between them.
+    rng, size = np.random.default_rng(32), 1024
+    metres = LEAF_CELLS * LEAF_LONG / 0.84
+    grain, soft = noise(rng, metres, 0.0006, 0.006, 0.6, size), noise(rng, metres, 0.004, 0.05, 1.0, size)
+    at = (np.arange(size, dtype=np.float32) + 0.5) * LEAF_CELLS / size
+    x, y = (at % 1.0)[None, :], np.abs(at % 1.0 - 0.5)[:, None]
+    tone = rng.normal(0.0, 1.0, (LEAF_CELLS, LEAF_CELLS, 2)).astype(np.float32)
+    own = tone[np.floor(at).astype(int)][:, np.floor(at).astype(int)]
+    rib = np.exp(-(y / (0.014 + 0.012 * (1.0 - x))) ** 2)
+    veins = 0.5 + 0.5 * np.cos(2.0 * np.pi * (8.0 * (x - 0.72 * y) + 0.25))
+    vein = smooth(0.90, 1.0, veins) * (1.0 - rib)
+    colour = rgb(0.074, 0.126, 0.018) * np.exp(0.10 * own[..., :1] + 0.06 * soft[..., None] + 0.05 * grain[..., None])
+    colour = mix(colour, rgb(0.120, 0.156, 0.022), np.clip(0.25 + 0.22 * own[..., 1], 0.0, 0.7))
+    colour = mix(colour, rgb(0.15, 0.20, 0.065), np.clip(0.75 * rib + 0.50 * vein, 0.0, 1.0))
+    heights = 0.00045 * (1.0 - veins) - 0.0008 * rib + 0.00003 * grain
+    finish(LEAF, colour, heights, 0.60 + 0.04 * grain + 0.10 * np.maximum(rib, vein), metres, 0.003)
+
+
 if __name__ == '__main__':
     wanted = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ['textures', 'tree']
     if 'textures' in wanted:
