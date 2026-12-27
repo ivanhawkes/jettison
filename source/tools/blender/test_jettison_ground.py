@@ -11,6 +11,7 @@ ASSETS = os.path.join(HERE, '..', '..', 'samples', 'ground', 'assets')
 LIBRARY = os.path.join(HERE, '..', '..', 'test', 'content')
 ROADS = os.path.join(HERE, '..', 'cook', 'tests', 'data', 'road')
 BRIDGE = 'defs/roads/hills/bridge.yaml'
+TUNNEL = 'defs/roads/hills/tunnel.yaml'
 CLUSTERS = ('r-1-c-1', 'r-1-c0', 'r0-c-1', 'r0-c0')
 
 
@@ -227,6 +228,117 @@ def blender_plants(content):
     assert list(files.values()) == [None]
 
 
+def seen_from_above(content, x, z, side):
+    # Which squares of the ground round a place are there to be seen, by rows from the north: a picture straight down,
+    # a pixel a square.
+    import bpy
+    import numpy
+    scene = bpy.context.scene
+    camera = bpy.data.objects.new('above', bpy.data.cameras.new('above'))
+    scene.collection.objects.link(camera)
+    camera.data.type, camera.data.ortho_scale, camera.data.clip_end = 'ORTHO', side, 500.0
+    camera.location = (x, -z, 200.0)
+    scene.camera, scene.render.engine, scene.render.film_transparent = camera, 'CYCLES', True
+    scene.render.resolution_x = scene.render.resolution_y = side
+    scene.render.image_settings.color_mode, scene.render.filepath = 'RGBA', os.path.join(content, '..', 'above.png')
+    scene.cycles.samples, scene.cycles.use_denoising = 1, False
+    scene.cycles.pixel_filter_type, scene.cycles.device = 'BOX', 'CPU'
+    for name in ('Jettison roads', 'Jettison landforms'):
+        bpy.data.collections[name].hide_render = True
+    bpy.ops.render.render(write_still=True)
+    image = bpy.data.images.load(scene.render.filepath)
+    pixels = numpy.array(image.pixels).reshape(side, side, 4)[::-1, :, 3]
+    bpy.data.images.remove(image)
+    bpy.data.objects.remove(camera)
+    return pixels > 0.5
+
+
+def blender_holes(content):
+    import numpy
+    bpy, ground, obj = start(content)
+    data = obj.jettison_ground
+    mask = data.holes.mask
+    marks = ground.paint_of(mask) > 0
+    # The cave's, a mark a square; and the cave itself stands over it, seen and not to be picked.
+    assert tuple(mask.size) == (256, 256) and marks.any() and ground.save_cluster(obj) == ({}, [])
+    row, column = (int(middle) for middle in numpy.argwhere(marks).mean(0))
+    landforms = bpy.data.collections['Jettison landforms'].objects
+    shapes = len(landforms)
+    assert shapes >= 3 and all(each.hide_select for each in landforms)
+    assert not any(each.name.startswith('collision-') for each in bpy.data.objects)
+    assert any(abs(each.matrix_world.translation.x + 165) < 0.01 and abs(each.matrix_world.translation.y + 25) < 0.01
+               for each in landforms)
+
+    # The ground is gone from every square with a corner that has four marks round it, as soon as they are painted.
+    def is_cut():
+        marks = ground.paint_of(mask) > 0
+        corners = numpy.pad(marks[:-1, :-1] & marks[1:, :-1] & marks[:-1, 1:] & marks[1:, 1:], 1)
+        return corners[:-1, :-1] | corners[1:, :-1] | corners[:-1, 1:] | corners[1:, 1:]
+
+    assert bpy.ops.ground.paint_holes() == {'FINISHED'}
+    assert bpy.context.tool_settings.image_paint.canvas == mask and bpy.context.mode == 'PAINT_TEXTURE'
+    top, left = row - 16, column - 16
+    for texel in ((top + 2, left + 2), (top + 2, left + 3), (top + 3, left + 2), (top + 3, left + 3), (top + 8, left + 2)):
+        assert not marks[texel]
+        set_texel(mask, *texel, 255)
+    mask.update()
+    cut = is_cut()[top:top + 32, left:left + 32]
+    assert cut[1:5, 1:5].sum() == 4 and not cut[7:10, 1:4].any() and not cut.all()
+    seen = seen_from_above(content, left + 16 - 256, top + 16, 32)
+    assert (seen == ~cut).all(), numpy.argwhere(seen == cut)
+
+    # Saved it is a file of a texel a square, and with none marked there is no file.
+    (path, saved), = ground.save_cluster(obj)[0].items()
+    assert path.endswith(os.path.join('holes', 'r0-c-1.png')) and saved.shape == (256, 256)
+    assert bpy.ops.ground.open(filepath=data.path, row=0, column=-1) == {'FINISHED'}
+    obj = ground.ground_object()
+    mask = obj.jettison_ground.holes.mask
+    assert (ground.paint_of(mask) == saved).all()
+    assert len(bpy.data.collections['Jettison landforms'].objects) == shapes
+    for texel in numpy.argwhere(saved):
+        set_texel(mask, *texel, 0)
+    assert list(ground.save_cluster(obj)[0].values()) == [None]
+
+
+def blender_tunnel(content):
+    import numpy
+    bpy, ground, obj = start(content)
+    curve, = (each for each in ground.road_objects() if each.jettison_road.file == 'tunnel')
+
+    def marks():
+        return [(node['bridge'], node['tunnel']) for node in ground.road_of(curve)['nodes']]
+
+    was = marks()
+    assert was == [('', ''), ('', 'concrete'), ('', 'concrete'), ('', ''), ('', '')]
+    assert obj.jettison_ground.roads_wrong == '' and ground.save_cluster(obj) == ({}, [])
+    # Over it the hill is as it was, and its mouth, at z 38, is cut open and has its lining and its wall to be seen.
+    over = shown(obj)
+    assert abs(over[2:34, 134:158]).max() == 0.0 and abs(over[40, 146]) > 0.5
+    seen = seen_from_above(content, -110, 32, 32)
+    # The samples in the last square and a half of the mouth's three, z 36, and the squares they are a corner of.
+    assert not seen[19:21, 11:21].any() and seen[21:].all() and seen[:18].all() and seen[:, :8].all()
+    built, = (each for each in bpy.data.collections['Jettison roads'].objects if each.type == 'MESH')
+    points = numpy.array([corner.co for corner in built.data.vertices])
+    lining = points[(points[:, 1] < -5.0) & (points[:, 1] > -20.0) & (points[:, 0] < -100.0)]
+    assert abs(lining[:, 2].max() - (-1.6 + 4.4 + 0.03)) < 0.02
+    assert points[(abs(points[:, 1] + 38.0) < 0.5) & (points[:, 0] < -100.0)][:, 2].max() > 3.3
+
+    # A stretch has a tunnel or a bridge, not both, and is marked with it as with the other.
+    bpy.ops.ground.road(name=curve.name)
+    for index, point in enumerate(curve.data.splines[0].bezier_points):
+        point.select_control_point = point.select_left_handle = point.select_right_handle = index in (1, 2, 3)
+    assert bpy.ops.ground.mark(key='bridge', name='concrete') == {'FINISHED'}
+    assert marks()[:4] == [('', ''), ('concrete', ''), ('concrete', ''), ('', '')]
+    assert bpy.ops.ground.mark(key='tunnel', name='concrete') == {'FINISHED'} and marks() == was
+    assert ground.changed_files(obj, []) == {}
+    assert bpy.ops.ground.mark(key='tunnel', name='concrete') == {'FINISHED'} and marks()[1] == ('', '')
+    # With none the road is in a cutting through the hill.
+    curve.data.update_tag()
+    assert abs(shown(obj)[2:34, 134:158]).max() > 1.0
+    assert bpy.ops.ground.save() == {'FINISHED'}
+    assert 'tunnel:' not in open(os.path.join(content, TUNNEL), encoding='utf-8').read()
+
+
 def blender_blend_file(content):
     # Paint that is not saved to the ground is kept by the .blend file.
     bpy, ground, obj = start(content)
@@ -355,9 +467,11 @@ def blender_panel(content):
     plants = sorted(name[:-len('.yaml')] for name in os.listdir(os.path.join(content, 'defs', 'plants')))
     assert drawn[21:23] == [('Add Material', False), 'Plants']
     after = 23 + len(plants)
-    assert drawn[23:after] == [(name, False) for name in plants]
+    assert drawn[23:after + 1] == [*((name, False) for name in plants), ('Holes', False)]
     # What could not be read is said.
-    assert len(drawn) == after + 7 and 'no-ktx' in drawn[after]
+    assert len(drawn) == after + 8 and 'no-ktx' in drawn[after + 1]
+    bpy.ops.ground.paint_holes()
+    assert draw(ground, 'GROUND_PT_ground')[after] == ('Holes', True)
     bpy.ops.ground.paint_plants(plant='grass')
     grass = 23 + plants.index('grass')
     assert draw(ground, 'GROUND_PT_ground')[grass:grass + 2] == [('grass', True), ('As It Grows', False)]
@@ -366,13 +480,13 @@ def blender_panel(content):
     bpy.ops.ground.road(name=ground.road_objects()[0].name)
     assert draw(ground, 'GROUND_PT_roads') == [
         ('New Road', False), ('ring', True), 'Selected nodes', 'Width', 'Bank', 'Shoulder', ('Set on Ground', False),
-        'Select two nodes for a bridge or posts', 'The whole road', 'Name', 'Material', 'Shoulder', 'Lines', 'Repeat',
+        'Select two nodes for a bridge, a tunnel or posts', 'The whole road', 'Name', 'Material', 'Shoulder', 'Lines', 'Repeat',
         'Steepest', 'Most Bank', 'Ring', 'Show Roads']
     for point in road_points(ground)[:2]:
         point.select_control_point = True
     bpy.ops.ground.mark(key='left', name='posts')
-    assert draw(ground, 'GROUND_PT_roads')[7:15] == [
-        'Between the selected nodes', ('concrete, bridge', False), ('barrier, left', False), ('barrier, right', False),
+    assert draw(ground, 'GROUND_PT_roads')[7:16] == [
+        'Between the selected nodes', ('concrete, bridge', False), ('concrete, tunnel', False), ('barrier, left', False), ('barrier, right', False),
         ('kerb, left', False), ('kerb, right', False), ('posts, left', True), ('posts, right', False)]
     assert draw(ground, 'GROUND_PT_folders') == ['Library', 'Live', 'ktx']
     ground.close_cluster()
@@ -409,20 +523,22 @@ def blender_road_formula(_):
     import numpy
     sys.path.insert(0, os.path.join(HERE, 'addons'))
     import jettison_ground as ground
-    for names, places in ((('bend', 'cross'), 'places.txt'), (('ring',), 'ring-places.txt')):
+    for names, places in ((('bend', 'cross'), 'places.txt'), (('ring',), 'ring-places.txt'),
+                          (('tunnel',), 'tunnel-places.txt')):
         roads = [ground.read_road(os.path.join(ROADS, f'{name}.yaml')) for name in names]
         table = numpy.loadtxt(os.path.join(ROADS, places))
         along_x, along_z = numpy.unique(table[:, 0]), numpy.unique(table[:, 1])
         found = ground.laid_over(roads, along_x, along_z, 2.0)
         at = numpy.searchsorted(along_z, table[:, 1]) * len(along_x) + numpy.searchsorted(along_x, table[:, 0])
-        share, height, _ = found['road'][at].T
+        share, height, cut = found['road'][at].T
         own = table[:, 2]
         strip = found['strip road-strip'][at]
         strip[strip[:, 2] <= 0.0] = (0.0, 0.0, -1.0)
         ours = numpy.column_stack((
             own + (height - own) * share, numpy.clip(found['road tarmac'][at], 0.0, 1.0),
             numpy.clip(found['shoulder gravel'][at], 0.0, 1.0), strip))
-        assert len(table) > 250 and numpy.abs(ours - table[:, 3:]).max() < 0.001
+        assert len(table) > 250 and numpy.abs(ours - table[:, 3:9]).max() < 0.001
+        assert (cut == (table[:, 9] if names == ('tunnel',) else 0.0)).all()
 
 
 def blender_road(content):
@@ -617,10 +733,11 @@ pytestmark = pytest.mark.skipif(shutil.which('blender') is None, reason='no blen
 @pytest.fixture
 def content(tmp_path):
     root = tmp_path / 'content'
-    for folder in ('terrain', 'materials', 'textures', 'defs'):
+    for folder in ('terrain', 'materials', 'textures', 'defs', 'models/landforms'):
         shutil.copytree(os.path.join(ASSETS, folder), root / folder)
     # One road alone, so that what a node of it does is not shared with another there.
     (root / BRIDGE).unlink()
+    (root / TUNNEL).unlink()
     return root
 
 
@@ -651,7 +768,7 @@ def test_ground_opened_and_saved_unchanged_is_the_same_to_the_byte(content):
     before = files_of(content)
     times = {path: path.stat().st_mtime_ns for path in (content / 'terrain').rglob('*')}
     run('untouched', content)
-    assert files_of(content) == before and len(before) == 22
+    assert files_of(content) == before and len(before) == 23
     # Not written at all, so a watch cooks nothing.
     assert {path: path.stat().st_mtime_ns for path in (content / 'terrain').rglob('*')} == times
 
@@ -708,6 +825,19 @@ def test_a_road_has_a_bridge_and_posts_and_is_closed(content):
     before = files_of(content)
     run('bridge', content)
     assert {name for name, saved in files_of(content).items() if saved != before[name]} == {'road bridge.yaml'}
+
+
+def test_a_road_goes_through_a_hill_by_a_tunnel(content):
+    shutil.copyfile(os.path.join(ASSETS, TUNNEL), content / TUNNEL)
+    before = files_of(content)
+    run('tunnel', content)
+    assert {name for name, saved in files_of(content).items() if saved != before[name]} == {'road tunnel.yaml'}
+
+
+def test_holes_are_painted_and_seen_through(content):
+    before = files_of(content)
+    run('holes', content)
+    assert set(before) - set(files_of(content)) == {'hills/holes/r0-c-1.png'}
 
 
 def test_a_road_is_made_and_taken_away(content):

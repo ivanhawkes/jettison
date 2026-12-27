@@ -295,7 +295,7 @@ parapet: 0.6                      # how far the wall at a mouth stands over the 
 - **The hill is its own over a tunnel.** The road's cutting ends at the mouth, and there a wall as wide as the road and 4 m more a side at a metre a square holds the hill back.
 - **The ground goes on into the mouth,** level, for three squares, and the last one and a half of them are cut away, so that no slope from there up to the hill stands in the room. The wall is four and a half
   squares deep, and as high as the ground over it, so it hides both. Nothing need be marked.
-- **The lining** is swept along the road as a deck is, its faces inwards, and is solid. It is dark inside by the [share of the sky](#the-grounds-materials-on-a-model) each corner sees, as a cave is: the cook gives it copies
+- **The lining** is swept along the road as a deck is, its faces inwards, and is solid. It is lit as round where two of its sides turn by less than 30 degrees, and has an edge elsewhere. It is dark inside by the [share of the sky](#the-grounds-materials-on-a-model) each corner sees, as a cave is: the cook gives it copies
   of its two materials that read their colour set so (`skySeen` in `mesh.program.yaml`). Materials of another program than `mesh` are lit by the whole sky.
 - **It is one piece with its road:** the height, the bank and the bends are the road's, and rows beside the road stop at it.
 - **The cook warns** where a tunnel comes out of the ground, with less than 0.3 m over its room. It refuses one no longer than its two mouths, nine squares.
@@ -398,9 +398,14 @@ shown as they will be built, and what stands beside a road as stakes and lines.
 green for more than would grow by itself and red for less, and not by where it would grow, which the cook works out. A kind the terrain's file does not list is added to it by
 the save that has some painted, and paint that is all as it grows is no file.
 
+**Holes** are painted as a mask of a texel a square, and the ground's material lets through each square with a sample that the [rule](#holes-and-what-is-set-into-the-ground) cuts, so the mesh keeps
+all its points. It shows whole squares where the game cuts a corner across, and at a cluster's edge it does not know the neighbour's marks. A save with none marked leaves no file. The ground in a
+[tunnel's](#bridges-tunnels-and-what-stands-beside-a-road) mouth goes the same way, by the cook's formula, and its lining and the walls at its mouths are drawn as a bridge is; the walls are as high as they
+are where the ground behind them is no higher than its room. **Landforms** near the open cluster are shown where their files have them, by their own materials, and cannot be moved there.
+
 **Library**, under *Folders*, is a second content root whose materials may be used: the engine's test content unless it is
-changed. **Not there yet:** [boulders, logs and pebbles](#plants-and-clutter) (J136b), holes and landforms (J136i), new
-clusters, and rules set in the panel. The cook refuses more than eight materials on a tile, and Blender does not warn of it.
+changed. **Not there yet:** [boulders, logs and pebbles](#plants-and-clutter) (J136b), new
+clusters, moving a landform, and rules set in the panel. The cook refuses more than eight materials on a tile, and Blender does not warn of it.
 
 ### Measured
 
@@ -792,7 +797,7 @@ These cost little in the first two steps and a rewrite later:
 | | Cards |
 | --- | --- |
 | First | [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md) hills (done), [J136f](kanban/03-done/rendering/p6-ft-j136f-ground-painted-and-blended.md) paint (done), [J136q](kanban/03-done/rendering/p6-ft-j136q-ground-made-in-blender.md) the add-on (done), [J136m](kanban/03-done/rendering/p6-ft-j136m-roads-along-a-curve.md) roads (done), J136s the ground's weights and cost |
-| Then | [J136g](kanban/03-done/rendering/p6-ft-j136g-ground-in-many-tiles.md) clusters (built), [J136h](kanban/03-done/rendering/p6-ft-j136h-ground-seen-from-far-off.md) the far colour (built), [J136i](kanban/01-to-do/rendering/p6-ft-j136i-cliffs-holes-and-caves.md) cliffs and caves, J136b plants, J162 keepers, [J168](kanban/03-done/rendering/p6-ft-j168-bridges-kerbs-and-rings.md) bridges (built) |
+| Then | [J136g](kanban/03-done/rendering/p6-ft-j136g-ground-in-many-tiles.md) clusters (built), [J136h](kanban/03-done/rendering/p6-ft-j136h-ground-seen-from-far-off.md) the far colour (built), [J136i](kanban/03-done/rendering/p6-ft-j136i-cliffs-holes-and-caves.md) cliffs, caves and tunnels (built), J136b plants, J162 keepers, [J168](kanban/03-done/rendering/p6-ft-j168-bridges-kerbs-and-rings.md) bridges (built) |
 | Last | The options, in the order above; J136r when a world nears 16 km |
 | Outside this | A planet to land on, which would change the tiles and the collision |
 

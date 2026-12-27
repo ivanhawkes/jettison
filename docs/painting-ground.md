@@ -7,7 +7,8 @@ inside, and why, is in [terrain](terrain.md).
 
 - **A terrain** is a stretch of ground, cut into squares called **clusters**. You open and edit one cluster at a time. The
   sample's hills are four clusters, 256 m a side. A large world has clusters of a kilometre.
-- **Heights** give it its shape: one height a metre. The ground cannot overhang, so an arch or a cave is a model of its own.
+- **Heights** give it its shape: one height a metre. The ground cannot overhang, so an arch or a cave is
+  a [model of its own](#holes-caves-and-cliffs), and the ground is cut away for it.
 - **Materials** are what it is made of: grass, dirt, rock, gravel. Each has a **mask**, a grey picture that is white where the
   material lies. Painting is painting that mask; the add-on makes and saves it for you.
 - **Rules** lay a material without paint. In the sample, dirt appears by itself where the ground leans more than 17
@@ -155,16 +156,27 @@ lines are smudged for a metre where the two meet; in the game they are not.
 Choose more nodes in a row for a longer bridge, or one with a bend. Tick it again to take it away. The ground still slopes up to each end, over the end node's *Shoulder*.
 If the ground stands through the bridge, raise the nodes or cut the ground with a brush.
 
-**Posts, kerbs and barriers.** Choose two nodes or more in the same way, and tick what is to stand between them, on the **left** or the **right**, going from the first node to the last. You
-may have several. Blender shows a stake for each post and a line for a kerb or a barrier; the game has the models. They stop at a bridge and where another road joins.
+**A tunnel.** Do as for a bridge, with a node on each side of a hill, and tick **concrete, tunnel**. The hill closes over the road, and at each node there is a wall
+with the tunnel's mouth in it. The holes are made for you: mark none.
 
-**Another kind** of bridge or post is a short text file. Copy one of those in `defs/bridges` or `defs/roadside`, give it a name of its own, and it is in the panel. In it:
+- **Put each node where the hill is higher than the tunnel's roof,** some 5 m over the road. The road goes up to it in a cutting. The game's cook warns where the roof comes out of the ground.
+- **It is as long as nine squares at least,** 9 m in the sample.
+- **It is dark inside.** Lamps go in the game's scene: ask a programmer for the first ones.
+- A stretch has a bridge or a tunnel. Ticking the one takes the other away.
+
+**Posts, kerbs and barriers.** Choose two nodes or more in the same way, and tick what is to stand between them, on the **left** or the **right**, going from the first node to the last. You
+may have several. Blender shows a stake for each post and a line for a kerb or a barrier; the game has the models. They stop at a bridge, at a tunnel and where another road joins.
+
+**Another kind** of bridge, tunnel or post is a short text file. Copy one of those in `defs/bridges`, `defs/tunnels` or `defs/roadside`, give it a name of its own, and it is in the panel. In it:
 
 | Of | Line | Says |
 | --- | --- | --- |
 | A bridge | `material` | What it is made of |
 | | `outline` | Its right side seen from behind, corner by corner: up from the road's edge, over the parapet, down and in under the road. `out` is metres out from the edge, `up` metres above the road |
 | | `model` | Your own model, in place of those two. Its origin is where the bridge begins, and it runs along Blender's +Y |
+| A tunnel | `material` | What its lining is made of |
+| | `outline` | The right side of its room, corner by corner: up the kerb, up the wall and in over the road, and at most 1 m out from the road's edge. The arch is lit as round where it turns by less than 30 degrees |
+| | `parapet` | How far the wall at its mouth stands over the ground behind, in metres |
 | Beside a road | `model` | The model, its origin on the ground. In Blender its +X points away from the road and it runs along Y |
 | | `out`, `every` | Metres from the road's edge, and from one to the next |
 | | `joined` | `true` for lengths set end to end, a kerb's: `every` is then its length. `false` for posts |
@@ -172,7 +184,41 @@ may have several. Blender shows a stake for each post and a line for a kerb or a
 
 A model goes in the game's `models` folder, and the game is built again for it.
 
-The sample has two to try, *ring* and *bridge*. To put them back as they came: `git restore source/samples/ground/assets/defs/roads`.
+The sample has three to try, *ring*, *bridge* and *tunnel*. To put them back as they came: `git restore source/samples/ground/assets/defs/roads`.
+
+## Holes, caves and cliffs
+
+**A hole.** Press **Holes** in the Ground tab and paint. The ground is gone where you paint, at once, and you see through it. Hold **Ctrl** to fill it in again. Undo and Save Ground work
+as for a material.
+
+- **It goes by whole squares,** a metre each in the sample. A soft brush gives no soft edge.
+- **It is a little smaller than your marks.** The ground is gone where four marked squares meet, so a line one square wide cuts nothing: make it two at least. In the game its corners
+  are cut across, where Blender shows them square.
+- **Nothing is under the ground.** What goes into a hole with no model in it falls for ever. The cook warns of one.
+- No plants stand over a hole.
+- **At a cluster's edge,** mark the squares on both sides, each in its own cluster.
+
+**A cave, a cliff or a boulder** is a model of yours, called a **landform**. Blender shows those near the cluster you have open, where they stand, and you cannot move them there.
+
+1. Make the model in a Blender file of its own. Its origin is the spot you will place it by. A cave is a skin seen from inside, with a floor, and its edges run into the ground round the hole.
+2. Name its materials. `ground` is laid as the ground beside it is, paint and rules and all, so that rock runs on from the hill into the cliff with no seam. `ground-rock` is rock all over,
+   and `ground-dirt` dirt. For another of the terrain's, copy one of those in `materials/landforms`. Any other name is a material of its own.
+3. Export it to the game's `models/landforms` as glTF.
+4. Copy one of the files in `defs/landforms/hills`, give it a name, and say in it where it stands:
+
+| Line | Says |
+| --- | --- |
+| `model` | The model |
+| `place` | East, up and south, in metres. In Blender that is X, Z and **minus** Y |
+| `turn` | How far round it is turned, in degrees |
+| `surface` | What it is to drive on: `rock` |
+
+Open the ground again and it is there. In Blender it is plain grey where it is laid of the ground; its rock shows in the game. More is in [terrain](terrain.md#holes-and-what-is-set-into-the-ground).
+
+- **What you drive into** is a second, simpler mesh in the same file, named `collision-mesh-` and a name of your choosing. Blender does not show it here.
+- **Under an overhang and in a cave it is dark by itself.** The cook works out how much sky each spot sees.
+
+The sample's cave is in the cluster r0-c-1, and its cliff in r-1-c-1.
 
 ## Seeing it in the game
 
@@ -257,8 +303,8 @@ A change there shows in Blender after the next Save Ground.
 | "Close without saving?" | You are leaving a cluster with unsaved work. Cancel, and press Save Ground |
 | Your material is not under Add Material | Its text file has no `ground` line, its program is not `mesh`, or its repeat does not divide the tile |
 | "a road is one Bezier curve" | The road is in two pieces, or has a single node. Undo, or take the odd piece away |
-| "a ring cannot be a bridge all the way round" | Take the tick from one stretch of it |
-| "there is no defs/bridges/..." or "defs/roadside/..." | The road has a kind whose file is gone. Put the file back, or untick it where it was |
+| "a ring cannot be a bridge all the way round", or a tunnel | Take the tick from one stretch of it |
+| "there is no defs/bridges/...", "defs/tunnels/..." or "defs/roadside/..." | The road has a kind whose file is gone. Put the file back, or untick it where it was |
 | A post stands in the wrong place at a node you put between two others | Choose the two nodes and tick again what you want there |
 | "two roads are named" | You copied a road. Give one of them another name in the panel |
 | "there is no kind of plant" | Its file is gone from `defs/plants`. Put it back, or take its name out of the terrain's file |
@@ -269,4 +315,4 @@ A save that fails changes no file, and your work stays in Blender.
 
 ## Not there yet
 
-Tunnels, scattering stones and logs, holes for caves, new clusters, and rules set in the panel.
+Scattering stones and logs, moving a cave or a cliff, new clusters, and rules set in the panel.

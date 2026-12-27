@@ -35,6 +35,9 @@ constexpr double kNearest = 0.25;
 // How far under its road a tunnel's walls at its mouths go, in metres, for the ground beside it to meet them.
 constexpr double kMouthFoot = 1.0;
 
+// Between two sides of a lining that turn by more than this many degrees there is an edge to see.
+constexpr float kSharpTurn = 30.0f;
+
 constexpr glm::dvec3 kUp{0.0, 1.0, 0.0};
 
 
@@ -309,6 +312,15 @@ Deck Swept(
 			           materials.restRepeat;
 		    });
 		round += length;
+	}
+	// Round a lining's arch one side's light goes over into the next's, and not where a wall meets a walk.
+	const std::size_t swept = 2 * way.size();
+	for (std::size_t corner = 1; mouths && corner + swept <= rest.normals.size(); corner += 2)
+	{
+		glm::vec3 &here = rest.normals[corner];
+		glm::vec3 &next = rest.normals[corner + swept - 1];
+		if (glm::dot(here, next) > std::cos(glm::radians(kSharpTurn)))
+			here = next = glm::normalize(here + next);
 	}
 
 	// Its two ends, the first seen from behind.

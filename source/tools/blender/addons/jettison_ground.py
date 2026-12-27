@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 import bpy
 import numpy as np
 import OpenImageIO as oiio
-from mathutils import Vector
+from mathutils import Matrix, Vector
 from bpy.app.handlers import persistent
 from bpy_extras.io_utils import ImportHelper
 
@@ -56,6 +56,10 @@ SHOWN = 3
 
 # Where a terrain's paint of plants is, a folder a kind.
 PLANTS = 'plants'
+
+# Where its holes are marked, a texel a square, and what a collection of the models set into it is called.
+HOLES = 'holes'
+LANDFORMS = 'Jettison landforms'
 
 # The grey of the paint of a kind that grows by itself where that is left as it is (kAsItGrows, source/tools/cook/Plants.cpp).
 AS_IT_GROWS = 128
@@ -91,6 +95,14 @@ BUILT = 'Jettison bridges'
 PIECE = 0.5
 VERGE = 1.5
 
+# How the ground goes into a tunnel's mouth (kMouthLevel, kMouthCut and kMostTunnelSide, source/tools/cook/Roads.h): so
+# many squares in it is still the road's, the last of them cut away, and it is so many metres wider than the road at
+# most. And how far under the road the wall over it goes, in metres (kMouthFoot, Roadside.cpp).
+MOUTH_LEVEL = 3.0
+MOUTH_CUT = 1.5
+TUNNEL_SIDE = 1.0
+MOUTH_FOOT = 1.0
+
 # How far past its edge a strip is laid, in squares (kStripVerge).
 STRIP_VERGE = 0.75
 
@@ -100,11 +112,13 @@ CUT_BAND = 0.1
 
 # What a road's file leaves out (RoadSource and RoadNode), and what there is from a node to the next.
 ROAD = {'shoulder': '', 'strip': '', 'repeat': 16.0, 'steepest': 8.0, 'mostBank': 8.0, 'closed': False}
-MARKS = {'bridge': '', 'left': [], 'right': []}
+MARKS = {'bridge': '', 'tunnel': '', 'left': [], 'right': []}
+# Those of which a stretch has one, and one of them.
+ONE = ('bridge', 'tunnel')
 NODE = {'in': [0.0, 0.0], 'out': [0.0, 0.0], 'width': 8.0, 'bank': 0.0, 'shoulder': 8.0, **MARKS}
 
 # The folders of the kinds of them and of plants, a file each (source/tools/cook/Roadside.h and Plants.h).
-KINDS = {'bridge': 'bridges', 'left': 'roadside', 'right': 'roadside', PLANTS: PLANTS}
+KINDS = {'bridge': 'bridges', 'tunnel': 'tunnels', 'left': 'roadside', 'right': 'roadside', PLANTS: PLANTS}
 
 # A point of a curve has no room for the marks of what follows it, but its tilt is the same a whole turn on: how
 # many turns says which of the marks in its road's list are its own. This way Blender's own undo, copying and
@@ -120,6 +134,8 @@ BANK_SLACK = 1.0e-4
 # What is built along the roads as it is shown: the height of a stake for a post, and of a line for a kerb.
 STAKE = 1.0
 KERB = 0.2
+# How far a tunnel's road is over the ground that goes on into its mouth (kDeckLift, Roadside.cpp).
+DECK_LIFT = 0.03
 
 # A road newly made: how long, and of what.
 NEW_LENGTH = 40.0
@@ -229,7 +245,8 @@ class Terrain:
         # All there are: its own, its heights and paint, its roads, and the kinds of what those have.
         pictures = [os.path.join(folder, name) for folder, _, names in os.walk(self.folder)
                     for name in names if name.endswith('.png')]
-        of_roads = [kind_file(self.root, mark, name) for mark in ('bridge', 'left') for name in kinds(self.root, mark)]
+        of_roads = [kind_file(self.root, mark, name) for mark in (*ONE, 'left')
+                    for name in kinds(self.root, mark)]
         return [self.path, *pictures, *self.road_files(), *of_roads]
 
     def heights_file(self, place):
@@ -248,7 +265,7 @@ class Terrain:
 
     def read_paint(self, material, place, unpainted=0):
         path = self.paint_file(material, place)
-        side = self.squares * PAINT_TEXELS
+        side = self.squares * (1 if material == HOLES else PAINT_TEXELS)
         return read_png(path, side, 'uint8') if os.path.exists(path) else np.full((side, side), unpainted, np.uint8)
 
     def unpainted(self, plant):
@@ -587,7 +604,7 @@ def road_text(road):
     lines.append('nodes:')
     for node in road['nodes']:
         values = (f'{key}: [{", ".join(map(number, node[key]))}]' for key in ('place', 'in', 'out'))
-        marks = [f'bridge: {node["bridge"]}'] if node['bridge'] else []
+        marks = [f'{key}: {node[key]}' for key in ONE if node[key]]
         marks += [f'{key}: [{", ".join(node[key])}]' for key in ('left', 'right') if node[key]]
         lines.append('  - {' + ', '.join(
             [*values, *(f'{key}: {number(node[key])}' for key in ('width', 'bank', 'shoulder')), *marks]) + '}')
@@ -597,7 +614,7 @@ def road_text(road):
 def nodes_of(road):
     # What a road's way is worked out from, as something that can be kept by.
     return tuple((*node['place'], *node['in'], *node['out'], node['width'], node['bank'], node['shoulder'],
-                  bool(node['bridge'])) for node in road['nodes']), road['closed']
+                  next((key for key in ONE if node[key]), '')) for node in road['nodes']), road['closed']
 
 
 def runs_of(road, has):
@@ -628,8 +645,8 @@ class Way:
     # A road's way, as the cook works it out (Roads::Roads): straight pieces of its curve, and at each node how far
     # along it is, its height, width, bank and shoulder, and how fast each of those changes there.
     def __init__(self, nodes, closed):
-        bridged = [node[-1] for node in nodes]
-        nodes = np.array(nodes, np.float64)
+        built = [node[-1] for node in nodes]
+        nodes = np.array([node[:-1] for node in nodes], np.float64)
         self.closed, count = closed, len(nodes)
         if closed:
             nodes = np.concatenate((nodes, nodes[:1]))
@@ -669,17 +686,20 @@ class Way:
             before, after = between[-1], between[0]
             same = before * after > 0.0
             self.rates[[0, -1]] = np.where(same, 2.0 * before * after / np.where(same, before + after, 1.0), 0.0)
-        # Where along it each of its bridges begins and ends, past its length for one over a ring's first node.
-        runs = runs_of({'nodes': bridged, 'closed': closed}, bool)
-        if closed and runs and runs[0][1] == count:
-            raise GroundError('a ring cannot be a bridge all the way round')
-        self.bridges = [(self.stops[node], self.stops[node + many] if node + many <= len(self.stops) - 1 else
-                         self.stops[-1] + self.stops[node + many - count]) for node, many in runs]
+        # Where along it each of its bridges and its tunnels begins and ends, past its length for one over a ring's
+        # first node.
+        self.built = {}
+        for kind in ONE:
+            runs = runs_of({'nodes': built, 'closed': closed}, lambda here: here == kind)
+            if closed and runs and runs[0][1] == count:
+                raise GroundError(f'a ring cannot be a {kind} all the way round')
+            self.built[kind] = [(self.stops[node], self.stops[node + many] if node + many <= len(self.stops) - 1 else
+                                 self.stops[-1] + self.stops[node + many - count]) for node, many in runs]
 
-    def on_bridge(self, along):
-        # How far places along it are from the nearer end of the bridge they are on, nought off one.
+    def on(self, kind, along):
+        # How far places along it are from the nearer end of the bridge, or the tunnel, they are on, nought off one.
         found = np.zeros(len(along))
-        for begins, ends in self.bridges:
+        for begins, ends in self.built[kind]:
             for at in (along, along + self.stops[-1]):
                 found = np.maximum(found, np.minimum(at - begins, ends - at))
         return found
@@ -727,7 +747,7 @@ class Over:
         lefts, rights = np.searchsorted(along_x, low[:, 0]), np.searchsorted(along_x, high[:, 0], 'right')
         tops, bottoms = np.searchsorted(along_z, low[:, 1]), np.searchsorted(along_z, high[:, 1], 'right')
         # Out on a bridge the ground is not the road's.
-        out = np.minimum(way.on_bridge(way.along), way.on_bridge(way.along + way.length))
+        out = np.minimum(way.on('bridge', way.along), way.on('bridge', way.along + way.length))
         is_near = out < VERGE * spacing + way.values[:, 3].max()
         for piece in np.flatnonzero((lefts < rights) & (tops < bottoms) & is_near):
             window = slice(tops[piece], bottoms[piece]), slice(lefts[piece], rights[piece])
@@ -748,13 +768,19 @@ class Over:
         self.across = offset[:, 1] * self.heading[:, 0] - offset[:, 0] * self.heading[:, 1]
         height, self.width, bank, self.shoulder = way.at(way.node[piece], along).T
         # For the ground a road ends where a bridge begins.
-        out = way.on_bridge(along)
+        out = way.on('bridge', along)
         self.distance = np.where(out > 0.0, np.maximum(self.distance, self.width / 2.0 + out), self.distance)
         level = self.width / 2.0 + VERGE * spacing
         past = np.maximum(self.distance - level, 0.0)
         with np.errstate(divide='ignore', invalid='ignore'):
             self.share = np.where(past > 0.0, 1.0 - eased(np.minimum(past / self.shoulder, 1.0)), 1.0)
         self.height = height - np.tan(np.radians(bank)) * np.clip(self.across, -level, level)
+        # Into a tunnel it goes on level, is cut away, and is the hill's own.
+        within = way.on('tunnel', along)
+        is_mouth = (within < MOUTH_LEVEL * spacing) & (
+            self.distance <= self.width / 2.0 + TUNNEL_SIDE + MOUTH_CUT * spacing)
+        self.share = np.where(within > 0.0, is_mouth, self.share)
+        self.cut = within >= (MOUTH_LEVEL - MOUTH_CUT) * spacing
         # Past an end, from it.
         is_past = (piece == 0) & (ahead < 0.0) | (piece == len(way.length) - 1) & (ahead > way.length[piece])
         self.along = np.where(is_past & (not way.closed), way.along[piece] + ahead, along)
@@ -782,12 +808,12 @@ def over(nodes, along_x, along_z, spacing):
 
 def laid_over(roads, along_x, along_z, spacing):
     # What the roads make of the points of a grid, by the names of a mesh's attributes, each point's in turn: how
-    # much of the ground there is the roads' and at what height (Roads::Height); how much of each material they lay
+    # much of the ground there is the roads', at what height (Roads::Height), and whether it is cut away; how much of each material they lay
     # (RoadLaid, ShoulderLaid), let fall below nought so that a triangle has its edge where the cook has it; and
     # where each strip lies (Roads::Strip), across, along in repeats and what is left of it, and which way.
     count = len(along_x) * len(along_z)
     found = [(road, over(nodes_of(road), along_x.tobytes(), along_z.tobytes(), spacing)) for road in roads]
-    share, heights, weights = np.zeros((3, count))
+    share, heights, weights, cut = np.zeros((4, count))
     past = np.full((2, count), np.inf)
     attributes = {}
     for road, here in found:
@@ -795,6 +821,7 @@ def laid_over(roads, along_x, along_z, spacing):
         heights[here.points] += here.height * weight
         weights[here.points] += weight
         share[here.points] = np.maximum(share[here.points], here.share)
+        cut[here.points] = np.maximum(cut[here.points], here.cut)
         # The nearest road's edge, and the next's.
         first, second = past[:, here.points]
         past[:, here.points] = np.minimum(first, here.past), np.minimum(np.maximum(first, here.past), second)
@@ -818,7 +845,7 @@ def laid_over(roads, along_x, along_z, spacing):
             strip[points] = np.stack(
                 (here.across[ours] / here.width[ours], here.along[ours] / repeat, np.clip(left, -1.0, 1.0)), -1)
             ahead[points, 0], ahead[points, 1] = here.heading[ours, 0], -here.heading[ours, 1]
-    attributes['road'] = np.stack((share, heights / np.where(weights > 0.0, weights, 1.0), share * 0.0), -1)
+    attributes['road'] = np.stack((share, heights / np.where(weights > 0.0, weights, 1.0), cut), -1)
     attributes['ahead'] = ahead
     return attributes
 
@@ -1058,7 +1085,24 @@ def show_plants(name):
         nodes['unpainted'].outputs[0].default_value = item.unpainted / 255 if item else 0.0
 
 
-def lay_masks(material, group, masks):
+def is_hole(nodes, at, mask):
+    # Whether a square is cut: a corner of it is where all four squares round that are marked (TerrainField::IsHole).
+    # A hole's own corners are cut across in the game, and square here.
+    texel = 1.0 / mask.size[0]
+    marked = {(right, up): nodes.split(nodes.add('ShaderNodeTexImage', (
+        (0, nodes.vector('ADD', at, (right * texel, up * texel, 0.0))),),
+        image=mask, extension='EXTEND', interpolation='Closest').outputs[0])[0] for right in (-1, 0, 1) for up in (-1, 0, 1)}
+    found = 0.0
+    for right in (0, 1):
+        for up in (0, 1):
+            corner = 1.0
+            for beside in ((right - 1, up - 1), (right, up - 1), (right - 1, up), (right, up)):
+                corner = nodes.math('MINIMUM', corner, marked[beside])
+            found = nodes.math('MAXIMUM', found, corner)
+    return nodes.math('GREATER_THAN', found, 0.5)
+
+
+def lay_masks(material, group, masks, holes):
     nodes = Nodes(material.node_tree)
     at = nodes.add('ShaderNodeUVMap', uv_map='UVMap').outputs[0]
     # A mask's red, which is what is saved.
@@ -1069,7 +1113,12 @@ def lay_masks(material, group, masks):
     unpainted = nodes.add('ShaderNodeValue', name='unpainted')
     for index, value in enumerate([*paint, nodes.split(plants.outputs[0])[0], unpainted.outputs[0]]):
         material.node_tree.links.new(value, surface.inputs[index])
-    nodes.add('ShaderNodeOutputMaterial', ((0, surface.outputs[0]),))
+    # A triangle with a corner in a tunnel's mouth is cut too, and has some of that corner's one all over it.
+    in_mouth = nodes.math('GREATER_THAN', nodes.split(nodes.attribute('road')['Vector'])[2], 0.0)
+    shown = nodes.add('ShaderNodeMixShader', (
+        (0, nodes.math('MAXIMUM', is_hole(nodes, at, holes), in_mouth)), (1, surface.outputs[0]),
+        (2, nodes.add('ShaderNodeBsdfTransparent').outputs[0])))
+    nodes.add('ShaderNodeOutputMaterial', ((0, shown.outputs[0]),))
 
 
 class GroundMaterial(bpy.types.PropertyGroup):
@@ -1079,7 +1128,8 @@ class GroundMaterial(bpy.types.PropertyGroup):
 
 
 class GroundPlants(bpy.types.PropertyGroup):
-    # The paint of a kind of plant, made as it is first painted, and what grey of it is no paint at all.
+    # The paint of a kind of plant, made as it is first painted, and what grey of it is no paint at all. Or the marks of
+    # the holes, which are there from the start.
     mask: bpy.props.PointerProperty(type=bpy.types.Image)
     unpainted: bpy.props.IntProperty()
 
@@ -1140,7 +1190,7 @@ def write_bank(road, value):
 
 
 def has_mark(marks, key, name):
-    return marks[key] == name if key == 'bridge' else name in marks[key]
+    return marks[key] == name if key in ONE else name in marks[key]
 
 
 def selected_stretches(obj):
@@ -1231,6 +1281,7 @@ class Ground(bpy.types.PropertyGroup):
     column: bpy.props.IntProperty()
     materials: bpy.props.CollectionProperty(type=GroundMaterial)
     plants: bpy.props.CollectionProperty(type=GroundPlants)
+    holes: bpy.props.PointerProperty(type=GroundPlants)
     # The kind of plant whose paint tints the ground.
     shown_plants: bpy.props.StringProperty()
     # The terrain's shape, the materials as they were laid, and the digests of the files as they were read, in JSON.
@@ -1244,7 +1295,7 @@ class Ground(bpy.types.PropertyGroup):
 
 
 def masks_of(ground):
-    return [*ground.materials, *ground.plants]
+    return [*ground.materials, *ground.plants, ground.holes]
 
 
 def ground_object():
@@ -1393,7 +1444,7 @@ def road_of(obj):
 
 
 def names_in(road, key):
-    return {name for node in road['nodes'] for name in ([node[key]] if key == 'bridge' else node[key]) if name}
+    return {name for node in road['nodes'] for name in ([node[key]] if key in ONE else node[key]) if name}
 
 
 def root_of(ground):
@@ -1457,7 +1508,7 @@ def road_modifier(obj):
 
 
 def built_along(road, root, spacing):
-    # A road's bridges, and stakes and lines for what stands beside it, about where the cook has them (Roadside.cpp):
+    # A road's bridges and tunnels, and stakes and lines for what stands beside it, about where the cook has them (Roadside.cpp):
     # their points, and the edges and faces between those.
     points, edges, faces = [], [], []
     way = way_of(nodes_of(road))
@@ -1481,17 +1532,43 @@ def built_along(road, root, spacing):
         height = height - np.tan(np.radians(bank)) * np.clip(aside, -level, level) + up
         return np.stack((places[:, :1] - heading[:, 1:] * aside, -places[:, 1:] - heading[:, :1] * aside, height), -1)
 
-    for name, kind in kinds_in('bridge'):
+    def block(face, into):
+        # A piece of the wall at a tunnel's mouth, from the four corners of its face.
+        first = len(points)
+        points.extend((corner + back).tolist() for back in (0.0, into) for corner in face)
+        faces.extend([first + index for index in each] for each in (
+            (0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)))
+
+    for key, name, kind in ((key, *found) for key in ONE for found in kinds_in(key)):
         corners = [(0.0, 0.0), *((corner['out'], corner['up']) for corner in kind.get('outline', []))]
-        for run in runs_of(road, lambda node: node['bridge'] == name):
+        for run in runs_of(road, lambda node: node[key] == name):
             rows = np.concatenate((beside(run, 1.0, corners), beside(run, -1.0, corners)[:, ::-1]), 1)
             index = len(points) + np.arange(rows.shape[0] * rows.shape[1]).reshape(rows.shape[:2])
             around = np.roll(index, -1, 1)
             faces += np.stack((index[:-1], index[1:], around[1:], around[:-1]), -1).reshape(-1, 4).tolist()
+            if key == 'tunnel':
+                rows += (0.0, 0.0, DECK_LIFT)
             points += rows.reshape(-1, 3).tolist()
+            if key != 'tunnel':
+                continue
+            # The walls round its mouths, as high as they are where the ground behind is no higher: either side of its
+            # room, over each side of that which goes in over the road, and over its middle.
+            room, crown = np.max(corners, 0)
+            top, aside = crown + kind.get('parapet', 0.6), TUNNEL_SIDE + 2.0 * MOUTH_CUT * spacing
+            _, heading, values = way.run(*run)
+            for end, ahead in ((0, 1.0), (-1, -1.0)):
+                into = np.array((heading[end, 0], -heading[end, 1], 0.0)) * ahead * (MOUTH_LEVEL + MOUTH_CUT) * spacing
+                half = values[end, 1] / 2.0
+                at = lambda across, up: beside(run, 1.0, [(across - half, up)])[end, 0]
+                (last, up), pairs = corners[-1], [each for each in zip(corners, corners[1:]) if each[1][0] < each[0][0]]
+                block([at(half + last, up), at(-half - last, up), at(-half - last, top), at(half + last, top)], into)
+                for side in (1.0, -1.0):
+                    for (first_out, first_up), (out, up) in (((aside, -MOUTH_FOOT), (room, -MOUTH_FOOT)), *pairs):
+                        block([at(side * (half + place), height) for place, height in (
+                            (first_out, first_up), (out, up), (out, top), (first_out, top))], into)
     for key, side in (('right', 1.0), ('left', -1.0)):
         for name, kind in kinds_in(key):
-            for run in runs_of(road, lambda node: name in node[key] and not node['bridge']):
+            for run in runs_of(road, lambda node: name in node[key] and not any(node[one] for one in ONE)):
                 line = beside(run, side, [(kind.get('out', 1.0), 0.0)])[:, 0]
                 along = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(line[:, :2], axis=0), axis=1))))
                 count = max(1, math.floor(along[-1] / kind.get('every', 10.0) + 0.5))
@@ -1620,6 +1697,8 @@ def show_materials(obj, terrain):
         for name in terrain.names:
             if name not in ground.materials:
                 add_mask(ground, terrain, name)
+        if ground.holes.mask is None:
+            ground.holes.name, ground.holes.mask = HOLES, read_mask(ground, terrain, HOLES)
     files = material_files(roots_of(terrain))
     ktx = bpy.path.abspath(preferences().ktx) or shutil.which('ktx')
     problems = []
@@ -1655,7 +1734,8 @@ def show_materials(obj, terrain):
     group = blend_group(terrain, layers[:len(terrain.names)], roads, strips)
     for each in bpy.data.collections[COLLECTION].objects:
         masks = {item.name: item.mask for item in each.jettison_ground.materials}
-        lay_masks(each.data.materials[0], group, [masks[name] for name in terrain.names])
+        lay_masks(
+            each.data.materials[0], group, [masks[name] for name in terrain.names], each.jettison_ground.holes.mask)
     show_plants(obj.jettison_ground.shown_plants)
     if last:
         bpy.data.node_groups.remove(last)
@@ -1723,6 +1803,9 @@ def close_cluster():
     gone = [collection]
     if roads := bpy.data.collections.get(ROADS):
         gone += [roads, *roads.objects, *(obj.data for obj in roads.objects)]
+    if landforms := bpy.data.collections.get(LANDFORMS):
+        meshes = {obj.data for obj in landforms.objects if obj.type == 'MESH'}
+        gone += [landforms, *landforms.objects, *meshes, *{each for mesh in meshes for each in mesh.materials if each}]
     for obj in collection.objects:
         gone += [obj, obj.data, *obj.data.materials]
         gone += [item.mask for item in masks_of(obj.jettison_ground) if item.mask]
@@ -1742,6 +1825,7 @@ def open_cluster(terrain, place):
     for each in around:
         for name in terrain.names:
             terrain.read_paint(name, each)
+        terrain.read_paint(HOLES, each)
     roads = {path: read_road(path) for path in terrain.road_files()}
     for path, road in roads.items():
         if unknown := {road['material'], road['shoulder']} - {'', *terrain.names}:
@@ -1771,6 +1855,7 @@ def open_cluster(terrain, place):
             opened = obj
         else:
             obj.hide_select = True
+    unread = show_landforms(terrain, around)
     for obj in bpy.context.selected_objects:
         obj.select_set(False)
     opened.select_set(True)
@@ -1780,6 +1865,41 @@ def open_cluster(terrain, place):
     show_cluster(opened, terrain)
     problems = show_materials(opened, terrain)
     show_roads()
+    return problems + unread
+
+
+def show_landforms(terrain, around):
+    # The models set into the ground there, where their files have them, to see: they cannot be picked. Returns what
+    # could not be read.
+    folder = os.path.join(terrain.root, 'defs', 'landforms', os.path.basename(terrain.folder))
+    collection = bpy.data.collections.new(LANDFORMS)
+    bpy.data.collections[COLLECTION].children.link(collection)
+    size, problems = terrain.squares * terrain.spacing, []
+    for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if not name.endswith('.yaml'):
+            continue
+        before = set(bpy.data.objects)
+        try:
+            landform = read_yaml(os.path.join(folder, name))
+            x, y, z = landform['place']
+            if (math.floor(z / size), math.floor(x / size)) not in around:
+                continue
+            bpy.ops.import_scene.gltf(filepath=os.path.join(terrain.root, landform['model']))
+        except (GroundError, OSError, RuntimeError, KeyError, ValueError) as error:
+            problems.append(f'{name}: {error}')
+            continue
+        stands = Matrix.Translation((x, -z, y)) @ Matrix.Rotation(math.radians(landform.get('turn', 0.0)), 4, 'Z')
+        for obj in set(bpy.data.objects) - before:
+            # What it collides by is not drawn.
+            if obj.name.startswith('collision-'):
+                bpy.data.objects.remove(obj)
+                continue
+            for other in obj.users_collection:
+                other.objects.unlink(obj)
+            collection.objects.link(obj)
+            obj.hide_select = True
+            if obj.parent is None:
+                obj.matrix_world = stands @ obj.matrix_world
     return problems
 
 
@@ -1869,6 +1989,7 @@ def changed_files(obj, notes):
                 files[terrain.heights_file(other)] = theirs
     painted = [(item, item.name, 0) for item in ground.materials if item.name in terrain.names]
     painted += [(item, f'{PLANTS}/{item.name}', item.unpainted) for item in ground.plants]
+    painted.append((ground.holes, HOLES, 0))
     for item, name, unpainted in painted:
         was = terrain.read_paint(name, place, unpainted)
         if item.mask is None or tuple(item.mask.size) != was.shape:
@@ -2077,6 +2198,16 @@ class GROUND_OT_paint_plants(GroundOperator, bpy.types.Operator):
         paint_mask(context, item.mask, item.unpainted / 255 if self.is_back else 1.0)
 
 
+class GROUND_OT_paint_holes(GroundOperator, bpy.types.Operator):
+    bl_idname = 'ground.paint_holes'
+    bl_label = 'Holes'
+    bl_description = 'Paints the ground away, by the square, for a cave or a cellar to be set there. Hold Ctrl to fill it in'
+
+    def run(self, context):
+        show_plants('')
+        paint_mask(context, ground_object().jettison_ground.holes.mask, 1.0)
+
+
 class GROUND_OT_add_material(GroundOperator, bpy.types.Operator):
     bl_idname = 'ground.add_material'
     bl_label = 'Add Material'
@@ -2237,10 +2368,12 @@ class GROUND_OT_mark(GroundOperator, bpy.types.Operator):
         is_there = all(has_mark(known[index][0], self.key, self.name) for index in stretches)
         for index in stretches:
             marks, bank = known[index]
-            others = [name for name in marks[self.key] if name != self.name] if self.key != 'bridge' else ''
-            if not is_there:
-                others = self.name if self.key == 'bridge' else sorted([*others, self.name])
-            mark(obj.jettison_road, points[index], {**marks, self.key: others}, bank)
+            if self.key in ONE:
+                marks = {**marks, **dict.fromkeys(ONE, ''), self.key: '' if is_there else self.name}
+            else:
+                others = [name for name in marks[self.key] if name != self.name]
+                marks = {**marks, self.key: others if is_there else sorted([*others, self.name])}
+            mark(obj.jettison_road, points[index], marks, bank)
         obj.data.update_tag()
 
 
@@ -2351,6 +2484,7 @@ class GROUND_PT_ground(bpy.types.Panel):
                 depress=canvas is not None and canvas == item.mask).material = item.name
         layout.operator('ground.add_material', icon='ADD')
         draw_plants(layout, ground, canvas)
+        layout.operator('ground.paint_holes', icon='HOLDOUT_ON', depress=canvas is not None and canvas == ground.holes.mask)
         for problem in filter(None, ground.unread.split('\n')):
             layout.label(text=problem, icon='ERROR')
 
@@ -2359,12 +2493,12 @@ def draw_marks(column, obj):
     # What there is between the selected nodes, and may be.
     stretches = selected_stretches(obj)
     if not stretches:
-        column.label(text='Select two nodes for a bridge or posts')
+        column.label(text='Select two nodes for a bridge, a tunnel or posts')
         return
     column.label(text='Between the selected nodes')
     marks = marks_and_banks(obj.jettison_road, points_of(obj))
     root = root_of(ground_object().jettison_ground)
-    for keys in (('bridge',), ('left', 'right')):
+    for keys in (*((key,) for key in ONE), ('left', 'right')):
         for name in kinds(root, keys[0]):
             row = column.row(align=True)
             for key in keys:
@@ -2460,7 +2594,7 @@ def keep_paint(_):
 
 CLASSES = (
     GroundMaterial, GroundPlants, Ground, Road, GroundPreferences, GROUND_OT_open, GROUND_OT_sculpt, GROUND_OT_paint, GROUND_OT_paint_plants,
-    GROUND_OT_add_material, GROUND_OT_new_road, GROUND_OT_road, GROUND_OT_set_down, GROUND_OT_mark, GROUND_OT_save,
+    GROUND_OT_paint_holes, GROUND_OT_add_material, GROUND_OT_new_road, GROUND_OT_road, GROUND_OT_set_down, GROUND_OT_mark, GROUND_OT_save,
     GROUND_OT_show, GROUND_PT_ground, GROUND_PT_roads, GROUND_PT_folders)
 
 # What Blender tells of, and what is done then.

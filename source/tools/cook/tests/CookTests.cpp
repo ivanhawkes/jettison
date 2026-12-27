@@ -4076,6 +4076,12 @@ TEST_CASE("A road is the same to a millimetre in the cook and in the Blender add
 		table = "ring-places.txt";
 		corner.y = -32.0;
 	}
+	SUBCASE("one with a tunnel")
+	{
+		sources = {read("tunnel.yaml")};
+		table = "tunnel-places.txt";
+		corner.y = -32.0;
+	}
 	const Cook::Roads roads{sources, kSpacing};
 	const std::optional<Cook::StripImage> strip = roads.Strip(corner, 50);
 	REQUIRE(strip);
@@ -4098,6 +4104,10 @@ TEST_CASE("A road is the same to a millimetre in the cook and in the Blender add
 		REQUIRE(values);
 		CAPTURE(place.x);
 		CAPTURE(place.y);
+		// In the tunnel's table alone.
+		bool cut = false;
+		values >> cut;
+		CHECK(roads.IsCut(place) == cut);
 		std::array<double, 3> ours{roads.Height(place, own).value_or(own), 0.0, 0.0};
 		for (const Cook::RoadPlace &here : roads.At(place))
 		{
@@ -4729,7 +4739,7 @@ TEST_CASE("A tunnel is built through ground left alone, and nothing is in its wa
 	};
 	const std::string bored = with(road, "bridge: slab", "tunnel: bore");
 	const std::string bore = "version: 1\nmaterial: concrete\noutline:\n  - {out: 0.5, up: 0}\n"
-	                         "  - {out: 0.5, up: 4}\n";
+	                         "  - {out: 0.5, up: 4}\n  - {out: -0.5, up: 4.05}\n";
 	WriteText(hills.Road(), bored);
 	hills.Put("tunnels/bore", bore);
 	const Test::LogCapture log{Cook::kCook.name, Core::Severity::Warning};
@@ -4809,6 +4819,39 @@ TEST_CASE("A tunnel is built through ground left alone, and nothing is in its wa
 			    });
 	CHECK(darkest < 0.05f);
 	CHECK(lightest > 0.3f);
+
+	// Its light goes round the turn of its roof, and has an edge where that meets the wall.
+	std::size_t round = 0;
+	std::size_t edges = 0;
+	for (const fastgltf::Primitive &primitive : model->Asset().meshes.at(0).primitives)
+	{
+		const auto accessor = [&](std::string_view of) -> const fastgltf::Accessor &
+		{ return model->Asset().accessors[primitive.findAttribute(of)->accessorIndex]; };
+		std::vector<glm::vec3> normals;
+		fastgltf::iterateAccessor<glm::vec3>(
+		    model->Asset(), accessor("NORMAL"),
+		    [&](const glm::vec3 &normal) { normals.push_back(normal); });
+		fastgltf::iterateAccessorWithIndex<glm::vec3>(
+		    model->Asset(), accessor("POSITION"),
+		    [&](const glm::vec3 &place, std::size_t index)
+		    {
+			    const glm::vec3 normal = glm::abs(normals[index]);
+			    if (normal.z > 0.5f)
+				    return;
+			    if (std::abs(place.y - 4.05f) < 0.01f)
+			    {
+				    CHECK(normal.x == doctest::Approx(0.025f).epsilon(0.005));
+				    ++round;
+			    }
+			    else if (std::abs(place.y - 4.0f) < 0.01f)
+			    {
+				    CHECK(std::max(normal.x, normal.y) > 0.99f);
+				    ++edges;
+			    }
+		    });
+	}
+	CHECK(round > 0);
+	CHECK(edges > 0);
 	for (const std::string_view of : {"lines", "concrete"})
 		CHECK(
 		    ReadText(
