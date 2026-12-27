@@ -15,6 +15,10 @@ display:
     meshlets: "メッシュレット描画"
     geometry_budget: "ジオメトリ用メモリ"
     texture_budget: "テクスチャ用メモリ"
+    subtitles: "字幕"
+    captions: "効果音の字幕"
+    subtitle_size: "字幕の大きさ"
+    subtitle_backing: "字幕の背景"
   value:
     on: "オン"
     off: "オフ"
@@ -25,6 +29,7 @@ display:
     no_limit: "なし"
     frames: "{0} fps"
     mebibytes: "{0} MiB"
+    percent: "{0}%"
   why:
     device: "このグラフィックカードでは使えません"
     cpu: "このコンピューターはグラフィックカードなしで描画しており、レイには遅すぎます"

@@ -119,6 +119,35 @@ struct AudioCounters
 	std::uint64_t obstructionsAsked{0};
 };
 
+// What a sound says, for whoever reads it (AudioSystem::SetWords), each a key of the string tables.
+struct Words
+{
+	// What it is, "[A door closes]": empty for a line, whose text goes by its file's name, and for a
+	// sound that needs none.
+	std::string caption;
+
+	// Who says it, or their name as it is.
+	std::string speaker;
+};
+
+// A sound with words, as it plays (AudioSystem::Worded): what it refers to is good until the next call
+// that starts, stops or updates a sound.
+struct WordedSound
+{
+	SourceHandle source;
+	std::string_view path;
+	const Words *pWords{nullptr};
+	bool loops{false};
+
+	// How much of it has been heard, how long it is, 0 for not known, and where its file marks it.
+	double at{0.0};
+	double length{0.0};
+	std::span<const double> marks;
+
+	// Where it is, for a positioned sound.
+	std::optional<glm::dvec3> position;
+};
+
 // The most sounds asked about in an Update, whatever the number playing (SetObstruction).
 inline constexpr std::size_t kObstructionsAnUpdate = 4;
 
@@ -277,6 +306,18 @@ class AudioSystem
 	// play position. It stands while nothing mixes, so what follows it keeps with what is heard through
 	// a late start or a stall. 0 for a handle that names nothing.
 	double PlayPosition(SourceHandle source) const;
+
+	// What the sound says. A line needs none: one that plays once on the voice bus is one.
+	void SetWords(SourceHandle source, Words words);
+
+	// The sounds with words playing now, in the order of their slots: those given a caption, and the
+	// lines on the voice bus. Not one too far from the listener, or too quiet of itself, to be heard;
+	// one whose bus the player has turned down is there, as it is for whoever cannot hear it.
+	std::vector<WordedSound> Worded() const;
+
+	// Whether a sound, at its own volume and its distance from the listener, is loud enough to be
+	// heard.
+	bool CanBeHeard(SourceHandle source) const;
 
 	// The volume a sound's fade is at, from 0 to 1, rising as it fades in and falling as it fades out:
 	// 1 with none, 0 for a handle that names nothing. Throws std::logic_error with a device, whose

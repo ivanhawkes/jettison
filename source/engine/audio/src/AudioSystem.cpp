@@ -93,6 +93,17 @@ constexpr std::size_t kChunkIdBytes = 4;
 constexpr std::size_t kChunkHeaderBytes = 8;
 constexpr std::uint32_t kWavFormatBytes = 16;
 
+// Its cue chunk, the marks an editor sets: a u32 count, then 24 bytes each, the last four the frame it
+// is at. The most of them read, far past the phrases of the longest line.
+constexpr std::size_t kWavRateAt = 4;
+constexpr std::size_t kWavCountBytes = 4;
+constexpr std::size_t kWavMarkBytes = 24;
+constexpr std::size_t kWavMarkFrameAt = 20;
+constexpr std::uint64_t kMaxWavMarks = 256;
+
+// The least gain a sound is heard at, 40 dB under itself, past which its words are not shown.
+constexpr float kFaintestHeard = 0.01f;
+
 // FLAC: "fLaC", then metadata blocks of a one-byte header (the last block's top bit set, then its
 // type) and a big-endian 24-bit length, the first the 34-byte stream info.
 constexpr std::size_t kFlacMagicBytes = 4;
@@ -283,8 +294,9 @@ std::uint32_t ByteAt(std::span<const std::byte> bytes, std::size_t at)
 }
 
 
-// The walk asks for each chunk's header alone, so a long data chunk is passed over, not read.
-std::optional<std::string> WavProblem(OpenFile &file)
+// The walk asks for each chunk's header alone, so a long data chunk is passed over, not read. The
+// file's marks, in seconds, rising, go in pMarks where it is given.
+std::optional<std::string> WavProblem(OpenFile &file, std::vector<double> *pMarks = nullptr)
 {
 	const std::uint64_t fileSize = file.Size();
 	if (fileSize < kRiffHeaderBytes)
@@ -298,6 +310,8 @@ std::optional<std::string> WavProblem(OpenFile &file)
 		return std::format("a WAVE that claims {} bytes and has {}", end, fileSize);
 	bool format = false;
 	bool data = false;
+	double rate = 0.0;
+	std::vector<double> marks;
 	std::uint64_t at = kRiffHeaderBytes;
 	while (at < end)
 	{
@@ -308,17 +322,48 @@ std::optional<std::string> WavProblem(OpenFile &file)
 		    Core::LoadLittleEndian(chunk.subspan(kChunkIdBytes), sizeof(std::uint32_t));
 		if (size > end - at - kChunkHeaderBytes)
 			return std::format("a WAVE with a chunk of {} bytes past its end", size);
+
+		// Asked before the file is read again, which moves the chunk's bytes.
+		data = data || HasTag(chunk, 0, "data");
 		if (HasTag(chunk, 0, "fmt "))
 		{
 			if (size < kWavFormatBytes)
 				return "a WAVE whose format chunk is too short";
 			format = true;
+			rate = static_cast<double>(Core::LoadLittleEndian(
+			    file.Bytes(at + kChunkHeaderBytes, kWavFormatBytes).subspan(kWavRateAt),
+			    sizeof(std::uint32_t)));
 		}
-		data = data || HasTag(chunk, 0, "data");
+		else if (HasTag(chunk, 0, "cue "))
+		{
+			const std::uint64_t first = at + kChunkHeaderBytes + kWavCountBytes;
+			const std::uint64_t count =
+			    size < kWavCountBytes
+			        ? 0
+			        : Core::LoadLittleEndian(
+			              file.Bytes(first - kWavCountBytes, kWavCountBytes), kWavCountBytes);
+			if (size < kWavCountBytes || count > (size - kWavCountBytes) / kWavMarkBytes)
+				return "a WAVE with more marks than its cue chunk holds";
+			for (std::uint64_t mark = 0; mark < count && marks.size() < kMaxWavMarks; ++mark)
+				marks.push_back(
+				    static_cast<double>(Core::LoadLittleEndian(
+				        file.Bytes(first + mark * kWavMarkBytes, kWavMarkBytes)
+				            .subspan(kWavMarkFrameAt),
+				        sizeof(std::uint32_t))));
+		}
 		at += kChunkHeaderBytes + size + (size & 1u);
 	}
 	if (!format || !data)
 		return "a WAVE without its format and data chunks";
+	if (pMarks != nullptr && rate > 0.0)
+	{
+		// The first phrase begins with the line, marked or not.
+		std::erase(marks, 0.0);
+		std::ranges::sort(marks);
+		for (double &mark : marks)
+			mark /= rate;
+		*pMarks = std::move(marks);
+	}
 	return std::nullopt;
 }
 
@@ -706,6 +751,13 @@ struct Source
 	// A positioned sound's, between it and its bus.
 	Muffle pMuffle;
 	std::uint32_t generation{1};
+
+	// The file, empty for a sound of none; whether it is a line (AudioSystem::Worded); its marks.
+	std::string path;
+	bool line{false};
+	bool loops{false};
+	std::vector<double> marks;
+	Words words;
 	bool positioned{false};
 	glm::dvec3 position{0.0};
 	std::optional<glm::dvec3> velocity;
@@ -1068,7 +1120,37 @@ class AudioState
 			Refuse(virtualPath, result);
 			return {};
 		}
-		return Keep(std::move(pSound), {}, bus, loop);
+		const SourceHandle handle = Keep(std::move(pSound), {}, bus, loop);
+		Source &source = m_sources[handle.index];
+		source.path = path;
+		source.loops = loop;
+		source.line = bus == Bus::Voice && !loop;
+		if (source.line)
+			source.marks = MarksOf(path);
+		return handle;
+	}
+
+
+	// A line's marks, from a file miniaudio has opened and so found sound.
+	std::vector<double> MarksOf(const std::string &path) const
+	{
+		std::vector<double> marks;
+		try
+		{
+			const std::optional<Vfs::FileInfo> info = m_vfs.pFiles->Find(path);
+			if (info && info->size >= kRiffHeaderBytes)
+			{
+				OpenFile file{*m_vfs.pFiles, path, *info};
+				if (HasTag(file.Bytes(0, kRiffHeaderBytes), 0, "RIFF"))
+					(void)WavProblem(file, &marks);
+			}
+		}
+		catch (const std::exception &error)
+		{
+			// The line plays from what was read of it before; it is timed without them.
+			Core::Log(Core::Severity::Warning, kAudio, "The marks of '{}': {}", path, error.what());
+		}
+		return marks;
 	}
 
 
@@ -1568,6 +1650,63 @@ double AudioSystem::PlayPosition(SourceHandle source) const
 	// The node's clock, not the sound's cursor, which the mix thread writes unguarded.
 	return static_cast<double>(ma_sound_get_time_in_pcm_frames(pSource->pSound.get())) /
 	       ma_engine_get_sample_rate(&m_pState->m_engine);
+}
+
+
+void AudioSystem::SetWords(SourceHandle source, Words words)
+{
+	if (Detail::Source *pSource = m_pState->Find(source))
+		pSource->words = std::move(words);
+}
+
+
+bool AudioSystem::CanBeHeard(SourceHandle source) const
+{
+	const Detail::Source *pSource = m_pState->Find(source);
+	if (pSource == nullptr)
+		return false;
+	const ma_sound *pSound = pSource->pSound.get();
+	float gain = ma_sound_get_volume(pSound);
+	if (pSource->positioned)
+	{
+		// The mixer's own falloff, the inverse model's.
+		const float nearest = ma_sound_get_min_distance(pSound);
+		const auto distance =
+		    static_cast<float>(glm::distance(pSource->position, m_pState->m_listenerPosition));
+		const float past =
+		    std::clamp(distance, nearest, std::max(nearest, ma_sound_get_max_distance(pSound))) -
+		    nearest;
+		if (past > 0.0f)
+			gain *= nearest / (nearest + ma_sound_get_rolloff(pSound) * past);
+	}
+	return gain >= kFaintestHeard;
+}
+
+
+std::vector<WordedSound> AudioSystem::Worded() const
+{
+	std::vector<WordedSound> worded;
+	for (std::uint32_t index = 1; index < m_pState->m_sources.size(); ++index)
+	{
+		const Detail::Source &source = m_pState->m_sources[index];
+		const SourceHandle handle{index, source.generation};
+		if (!source.pSound || (!source.line && source.words.caption.empty()) || !CanBeHeard(handle))
+			continue;
+
+		// Heard at another pitch, it goes at another rate than the clock's.
+		WordedSound &sound = worded.emplace_back();
+		sound.source = handle;
+		sound.path = source.path;
+		sound.pWords = &source.words;
+		sound.loops = source.loops;
+		sound.at = PlayPosition(handle) * static_cast<double>(source.pitch);
+		sound.length = static_cast<double>(Detail::AudioState::LengthOf(source)) /
+		               ma_engine_get_sample_rate(&m_pState->m_engine);
+		sound.marks = source.marks;
+		if (source.positioned)
+			sound.position = source.position;
+	}
+	return worded;
 }
 
 

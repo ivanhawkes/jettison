@@ -1352,6 +1352,19 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   module it was in no build without presentation, so a server and Manifest's terminal console on
   the CPU engine had none. The palette's plain half stays in `devtools` for now.
   [UI, input and localisation](ui.md#the-console)
+- **The engine cuts a subtitle's rows, and by columns, not by the font** (2026-12-27, J150; best guesses, open to change:
+  42 columns, 17 letters a second or 6 of Chinese and Japanese, a second at least). RmlUi breaks at spaces or
+  anywhere, which is wrong for Japanese, and two rows at most needs the rows known before they are drawn. By columns
+  the parts are the same whatever the font, size and window, so a line keeps the same times for every player; the cost is
+  that a document must leave room for a full row. Rejected: ICU or another library's line breaking, a dependency for a
+  table of marks. [Subtitles](ui.md#subtitles)
+- **A line's text is found by its voice's file name** (2026-12-27, J150), as its lip sync is, so nothing pairs the two. What
+  plays once on the voice bus is a line, asked of the mixer, so every way to play one has words with nothing more said.
+- **Subtitles are on until the player turns them off, and captions off until they turn them on** (2026-12-27, J150; the first a best
+  guess, open to change). Whoever needs them cannot always find the setting without them.
+- **A film's subtitles are SubRip files beside it** (2026-12-27, J150). A number, two times and the text: the simplest
+  format that every tool writes. Rejected: WebVTT, whose styles, regions and cue settings a game's document would
+  have to ignore; and a track in the film, which would put every language in every copy and a film's cook behind a translation.
 
 ## Audio
 

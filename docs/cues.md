@@ -99,8 +99,7 @@ or lets it go.
 - Scripts neither send a cue nor hold a tag: a script acts only by the commands it is granted
   ([scripts](scripts.md)), and one of those may raise an event, which is a cue as any event is.
 - A listener stays as long as the queue: there is no way to stop listening.
-- Rumble, subtitles and particles are to answer cues too ([J149](kanban/01-to-do/ui-and-localisation/p3-ft-j149-rumble.md),
-  [J150](kanban/01-to-do/ui-and-localisation/p3-ft-j150-subtitles.md),
+- Rumble and particles are to answer cues too ([J149](kanban/01-to-do/ui-and-localisation/p3-ft-j149-rumble.md),
   [J145c](kanban/01-to-do/rendering/p4-ft-j145c-particles-pushed-and-stopped.md)).
 
 ## Decisions

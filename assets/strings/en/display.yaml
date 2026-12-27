@@ -18,6 +18,10 @@ display:
     meshlets: "Meshlet geometry"
     geometry_budget: "Geometry memory"
     texture_budget: "Texture memory"
+    subtitles: "Subtitles"
+    captions: "Sounds in words"
+    subtitle_size: "Subtitle size"
+    subtitle_backing: "Subtitle backing"
   value:
     on: "On"
     off: "Off"
@@ -28,6 +32,7 @@ display:
     no_limit: "None"
     frames: "{0} fps"
     mebibytes: "{0} MiB"
+    percent: "{0}%"
   why:
     device: "this graphics card cannot do it"
     cpu: "this computer draws without a graphics card, far too slowly for rays"

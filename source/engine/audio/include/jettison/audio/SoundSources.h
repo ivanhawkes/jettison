@@ -27,6 +27,10 @@ struct SoundComponent
 	float doppler{1.0f};
 	float occlusion{1.0f};
 	float muffle{0.0f};
+
+	// Who says a line, for its subtitle (Words). Empty for the scene's entity itself, by its id: guide
+	// is the string tables' speakers.guide.
+	std::string speaker{};
 };
 
 // Plays the presentation world's SoundComponents, each from its entity's world transform

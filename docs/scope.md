@@ -271,7 +271,8 @@ How: [UI, input and localisation](ui.md).
 | Dev tools and console | In | ImGui, with commands and console variables bound through reflection |
 | Input | In | Actions, stacked contexts, rebinding saved in settings, gamepads and joysticks named by device |
 | Localisation | In | String tables per language through the VFS, with formatting and plurals; more is [J15](kanban/01-to-do/ui-and-localisation/p3-ft-j15-right-to-left-scripts-steams-language.md) |
-| Rumble, subtitles, input methods | Open | [J149](kanban/01-to-do/ui-and-localisation/p3-ft-j149-rumble.md), [J150](kanban/01-to-do/ui-and-localisation/p3-ft-j150-subtitles.md), [J151](kanban/01-to-do/ui-and-localisation/p3-ft-j151-typing-in-japanese-and-chinese.md) |
+| Subtitles and captions | In | Speech, sounds and films in words, cut and timed by the engine and drawn by a game's document ([J150](kanban/03-done/ui-and-localisation/p3-ft-j150-subtitles.md)) |
+| Rumble, input methods | Open | [J149](kanban/01-to-do/ui-and-localisation/p3-ft-j149-rumble.md), [J151](kanban/01-to-do/ui-and-localisation/p3-ft-j151-typing-in-japanese-and-chinese.md) |
 | Right-to-left and shaped scripts | Open | With the rest of localisation's open work ([J15](kanban/01-to-do/ui-and-localisation/p3-ft-j15-right-to-left-scripts-steams-language.md)) |
 | Screens, flows, the mod menu | Manifest | A game's |
 

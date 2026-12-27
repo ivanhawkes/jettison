@@ -1,0 +1,5 @@
+version: 1
+voice:
+  hail: "Bonjour. Vous pouvez monter à bord."
+speakers:
+  face-line: "Guide"

@@ -1,0 +1,5 @@
+version: 1
+voice:
+  hail: "Hallo. Sie dürfen an Bord kommen."
+speakers:
+  face-line: "Lotse"

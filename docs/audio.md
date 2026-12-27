@@ -243,6 +243,8 @@ simulation, a clip, a sequence, a tag taken or let go, or a game's own code.
 | `swell` | `{by, least, full}`: the volume follows the value named, from `least` of it at 0 to all of it at `full` and past (defaults 0 and 1). |
 | `minDistance`, `maxDistance` | The falloff, when the sound is placed (defaults 100 and 20 000). |
 | `occlusion` | How muffled it is while something but the entity's own body stands before it (default 0, never asked). |
+| `caption` | Its words for whoever cannot hear it, a key of the string tables ([subtitles](ui.md#subtitles)). |
+| `speaker` | Who says it, for a line on the voice bus: a key of the string tables, or a name. |
 
 Several definitions may name one cue; each plays, in the order of their names, but for this: of those that name the same
 `cue`, one that has a `match` and is met plays in place of those that have none. So a surface nobody recorded
@@ -287,6 +289,10 @@ mixer has mixed: 0 until it starts, and still while the device stalls. That is w
 ([lip sync](characters.md#lip-sync)). It is what was mixed, not what has left the speaker, so the
 mouth leads by the device's buffer. A line on the voice bus has no Doppler shift, whatever its
 component says: shifted, it would play at another rate than the face.
+
+`AudioSystem::Worded` lists the sounds with words as they play, each with how much of it has been heard and the marks in
+its file: the lines on the voice bus and the sounds given a caption (`SetWords`). What is shown of them is the UI's
+([subtitles](ui.md#subtitles)).
 
 ### Driven sounds
 
@@ -390,7 +396,7 @@ miniaudio decodes WAV, FLAC and MP3 itself. Its Vorbis and Opus decoders are off
 system library found on one machine and not another ([build and gates](build-and-gates.md)). A file
 is checked before miniaudio reads it ([what a loader checks](files-and-mods.md#what-a-loader-checks)),
 through the same ranged reads, its size from the file system's `Find`; the WAV check asks for each
-chunk's header alone, so a long data chunk is passed over, not read. One refused is logged, naming
+chunk's header alone, and its marks', so a long data chunk is passed over, not read. One refused is logged, naming
 it, and counted as a sound that could not be played.
 
 ### Problems and counters

@@ -159,7 +159,9 @@ void RegisterTypes()
 		    .Field<&EventSound::swell>("swell", Attribute::Saved)
 		    .Field<&EventSound::minDistance>("minDistance", Attribute::Saved)
 		    .Field<&EventSound::maxDistance>("maxDistance", Attribute::Saved)
-		    .Field<&EventSound::occlusion>("occlusion", Attribute::Saved);
+		    .Field<&EventSound::occlusion>("occlusion", Attribute::Saved)
+		    .Field<&EventSound::caption>("caption", Attribute::Saved)
+		    .Field<&EventSound::speaker>("speaker", Attribute::Saved);
 		RegisterType<DrivenLayer>("Audio.DrivenLayer")
 		    .Field<&DrivenLayer::sound>("sound", Attribute::Saved)
 		    .Field<&DrivenLayer::restVolume>("restVolume", Attribute::Saved)
@@ -228,8 +230,7 @@ const std::string &EventSounds::Take(Answering &answering)
 }
 
 
-std::size_t EventSounds::Answer(
-    std::string_view listened, const Cues::Cue &cue, const Hearing &hearing)
+std::size_t EventSounds::Answer(std::string_view listened, const Cues::Cue &cue, const Hearing &hearing)
 {
 	const auto found = m_byCue.find(listened);
 	if (found == m_byCue.end())
@@ -241,8 +242,7 @@ std::size_t EventSounds::Answer(
 	const auto answers = [&](const Answering &answering)
 	{ return Cues::Holds(answering.when, pTags, pWorld) && Matches(answering.sound, cue); };
 	const bool met = std::ranges::any_of(
-	    found->second,
-	    [&](const Answering &answering)
+	    found->second, [&](const Answering &answering)
 	    { return !answering.sound.match.empty() && answers(answering); });
 
 	std::size_t started = 0;
@@ -276,6 +276,7 @@ std::size_t EventSounds::Answer(
 		    position ? hearing.audio.Play(file, sound.bus, *position, false, FalloffOf(sound), volume)
 		             : hearing.audio.PlayFlat(file, sound.bus, false, volume);
 		hearing.audio.SetOcclusion(source, sound.occlusion, emitter);
+		hearing.audio.SetWords(source, {sound.caption, sound.speaker});
 		started += source != SourceHandle{} ? 1 : 0;
 	}
 	return started;
@@ -301,7 +302,11 @@ void EventSounds::UpdateLoops(const entt::registry &scene, AudioSystem &audio)
 		Answering &loop = m_loops[index];
 		const EventSound &sound = loop.sound;
 		if (Loops(loop.when, scene, entt::null) && !m_looping.contains({index, entt::null}))
-			m_looping[{index, entt::null}] = audio.PlayFlat(Take(loop), sound.bus, true, sound.volume);
+		{
+			const SourceHandle source = audio.PlayFlat(Take(loop), sound.bus, true, sound.volume);
+			audio.SetWords(source, {sound.caption, sound.speaker});
+			m_looping[{index, entt::null}] = source;
+		}
 		for (const entt::entity entity : scene.view<const Cues::TagsComponent>())
 		{
 			if (!Loops(loop.when, scene, entity))
@@ -309,11 +314,13 @@ void EventSounds::UpdateLoops(const entt::registry &scene, AudioSystem &audio)
 			const glm::dmat4 &world = scene.get<Scene::WorldTransformComponent>(entity).matrix;
 			const auto [playing, fresh] = m_looping.try_emplace({index, entity});
 			if (fresh)
+			{
 				playing->second = audio.Play(
 				    Take(loop), sound.bus, glm::dvec3{world[3]}, true, FalloffOf(sound), sound.volume,
 				    kFadeSeconds);
-			Follow(
-			    audio, playing->second, world, Scene::CarriedBy(scene, entity), sound.occlusion);
+				audio.SetWords(playing->second, {sound.caption, sound.speaker});
+			}
+			Follow(audio, playing->second, world, Scene::CarriedBy(scene, entity), sound.occlusion);
 		}
 	}
 }

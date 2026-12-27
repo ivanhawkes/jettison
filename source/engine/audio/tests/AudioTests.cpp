@@ -227,8 +227,7 @@ struct Hall
 		audio.SetListener({0.0, 0.0, 0.0}, glm::dquat{1.0, 0.0, 0.0, 0.0});
 		for (const std::string &name : sounds.CueNames())
 			cues.Listen(
-			    name,
-			    [this, name](const Cues::Cue &cue)
+			    name, [this, name](const Cues::Cue &cue)
 			    { started += sounds.Answer(name, cue, {audio, scene, positionOf}); });
 	}
 
@@ -875,6 +874,7 @@ TEST_CASE("Audio: a sound file whose header or lengths do not fit it is refused 
 	    {"chunk-past.wav", "a WAVE with a chunk of 64 bytes past its end"},
 	    {"no-data.wav", "a WAVE without its format and data chunks"},
 	    {"short-format.wav", "a WAVE whose format chunk is too short"},
+	    {"marks-past.wav", "a WAVE with more marks than its cue chunk holds"},
 	    {"cut-metadata.flac", "a FLAC file cut short in its metadata"},
 	    {"no-stream-info.flac", "a FLAC file whose metadata does not begin with its stream info"},
 	    {"block-past.flac", "a FLAC file with a metadata block of 4096 bytes past its end"},
@@ -890,6 +890,9 @@ TEST_CASE("Audio: a sound file whose header or lengths do not fit it is refused 
 	scratch.Put("chunk-past.wav", wave(format + "data" + le32(64) + "abcd"));
 	scratch.Put("no-data.wav", wave(format));
 	scratch.Put("short-format.wav", wave("fmt "s + le32(2) + "ab" + "data" + le32(0)));
+	scratch.Put(
+	    "marks-past.wav",
+	    wave(format + "cue " + le32(28) + le32(2) + std::string(24, '\0') + "data" + le32(0)));
 	scratch.Put("cut-metadata.flac", "fLaC\0\0"s);
 	scratch.Put("no-stream-info.flac", "fLaC\x81\0\0\x04"s + "abcd");
 	scratch.Put("block-past.flac", "fLaC\0\0\0\x22"s + std::string(34, '\0') + "\x84\0\x10\0"s);
@@ -920,6 +923,92 @@ TEST_CASE("Audio: a sound file whose header or lengths do not fit it is refused 
 	CHECK(audio.PlayFlat("no-format.wav", Bus::Ui) == Audio::SourceHandle{});
 	CHECK(scratch.Files().BytesRead() - before < samples);
 	CHECK(audio.Counters().failed == refused.size() + 1);
+}
+
+
+TEST_CASE(
+    "Audio: the sounds with words are the lines and those given a caption, where and how far they are")
+{
+	Scratch scratch;
+
+	// A second of silence, and a file with marks at half of one, a quarter of one and its start.
+	scratch.Put("voice/plain.wav", LevelWav(0.1f));
+	std::string marked = LevelWav(0.1f);
+	std::string marks = LittleEndian(3, 4);
+	for (const std::uint32_t frame : {12000u, 6000u, 0u})
+		marks += LittleEndian(1, 4) + LittleEndian(0, 4) + "data" + LittleEndian(0, 4) +
+		         LittleEndian(0, 4) + LittleEndian(frame, 4);
+	marked += "cue " + LittleEndian(static_cast<std::uint32_t>(marks.size()), 4) + marks;
+	marked.replace(4, 4, LittleEndian(static_cast<std::uint32_t>(marked.size() - 8), 4));
+	scratch.Put("voice/marked.wav", marked);
+
+	AudioSystem audio(scratch.Files(), NoDevice());
+	const Audio::Falloff near{.minDistance = 1.0f, .maxDistance = 1000.0f, .rolloff = 1.0f};
+	audio.PlayFlat(kDocked, Bus::Effects);
+	audio.PlayFlat("voice/plain.wav", Bus::Voice, true);
+	CHECK(audio.Worded().empty());
+
+	const Audio::SourceHandle line =
+	    audio.Play("voice/marked.wav", Bus::Voice, {0.0, 0.0, -5.0}, false, near);
+	const Audio::SourceHandle hum = audio.PlayFlat(kDocked, Bus::Effects, true);
+	audio.SetWords(hum, {"sounds.hum", {}});
+	audio.SetWords(line, {{}, "speakers.guide"});
+	MixPeaks(audio, 0.2);
+	std::vector<Audio::WordedSound> worded = audio.Worded();
+	REQUIRE(worded.size() == 2);
+	CHECK(worded[0].source == line);
+	CHECK(worded[0].path == "voice/marked.wav");
+	CHECK(worded[0].pWords->speaker == "speakers.guide");
+	CHECK(worded[0].at == doctest::Approx(0.2));
+	CHECK(worded[0].length == doctest::Approx(0.5));
+	CHECK(
+	    std::vector<double>(worded[0].marks.begin(), worded[0].marks.end()) ==
+	    std::vector<double>{0.125, 0.25});
+	CHECK(worded[0].position == glm::dvec3{0.0, 0.0, -5.0});
+	CHECK(worded[1].pWords->caption == "sounds.hum");
+	CHECK(worded[1].loops);
+	CHECK_FALSE(worded[1].position);
+
+	// Muted by the player it is said all the same; too far off to be heard, it is not.
+	audio.SetBusVolume(Bus::Voice, 0.0f);
+	CHECK(audio.CanBeHeard(line));
+	audio.SetPosition(line, {0.0, 0.0, -200.0});
+	CHECK_FALSE(audio.CanBeHeard(line));
+	CHECK(audio.Worded().size() == 1);
+	audio.Stop(hum);
+	CHECK(audio.Worded().empty());
+	CHECK_FALSE(audio.CanBeHeard(hum));
+}
+
+
+TEST_CASE("Audio: an event sound's caption goes with it, and changes nothing of how it sounds")
+{
+	const auto peaks = [](const char *caption)
+	{
+		Scratch scratch;
+		scratch.Put(
+		    "defs/sounds/clamp.yaml",
+		    std::format("version: 1\ncue: clamp.closed\nsounds: [{}]\n{}", kDocked, caption));
+		scratch.Put(
+		    "defs/sounds/hum.yaml",
+		    std::format("version: 1\nloop: true\nall: [room]\nsounds: [{}]\n{}", kDocked, caption));
+		Hall hall{scratch};
+		Cues::HoldTag(hall.scene, entt::null, "room");
+		hall.Hear({.name = "clamp.closed"});
+		hall.sounds.UpdateLoops(hall.scene, hall.audio);
+		const std::vector<Audio::WordedSound> worded = hall.audio.Worded();
+		if (*caption == '\0')
+			CHECK(worded.empty());
+		else
+		{
+			REQUIRE(worded.size() == 2);
+			CHECK(worded[0].pWords->caption == "sounds.clamp");
+			CHECK(worded[0].pWords->speaker == "Tower");
+			CHECK(worded[1].pWords->caption == "sounds.clamp");
+		}
+		return MixHash(hall.audio, 1.0);
+	};
+	CHECK(peaks("caption: sounds.clamp\nspeaker: Tower\n") == peaks(""));
 }
 
 
@@ -1367,13 +1456,13 @@ TEST_CASE("Audio: a cue's sound is the mixer's own to the bit, placed or flat, w
 	const std::uint64_t placed = mixed(
 	    [&](Hall &hall) { hall.audio.Play(kDocked, Bus::Effects, {-10.0, 0.0, 0.0}, false, falloff); });
 	CHECK(
-	    mixed(
-	        [](Hall &hall)
-	        { hall.Hear({.name = "clamp.closed", .entity = hall.Place({-10.0, 0.0, 0.0})}); }) == placed);
+	    mixed([](Hall &hall)
+	          { hall.Hear({.name = "clamp.closed", .entity = hall.Place({-10.0, 0.0, 0.0})}); }) ==
+	    placed);
 	CHECK(
-	    mixed(
-	        [](Hall &hall)
-	        { hall.Hear({.name = "clamp.closed", .place = glm::dvec3{-10.0, 0.0, 0.0}}); }) == placed);
+	    mixed([](Hall &hall)
+	          { hall.Hear({.name = "clamp.closed", .place = glm::dvec3{-10.0, 0.0, 0.0}}); }) ==
+	    placed);
 	CHECK(
 	    mixed([](Hall &hall) { hall.Hear({.name = "clamp.closed"}); }) ==
 	    mixed([](Hall &hall) { hall.audio.PlayFlat(kDocked, Bus::Effects); }));
@@ -1485,7 +1574,8 @@ TEST_CASE("Audio: of a sound's files each is played and none twice running, the 
 	Scratch scratch;
 	for (const float level : {0.1f, 0.2f, 0.3f})
 		scratch.Put(std::format("{}.wav", level), LevelWav(level));
-	scratch.Put("defs/sounds/step.yaml", "version: 1\ncue: foot\nsounds: [0.1.wav, 0.2.wav, 0.3.wav]\n");
+	scratch.Put(
+	    "defs/sounds/step.yaml", "version: 1\ncue: foot\nsounds: [0.1.wav, 0.2.wav, 0.3.wav]\n");
 
 	// A walk of a minute, two steps a second, each heard out.
 	const auto walk = [&]

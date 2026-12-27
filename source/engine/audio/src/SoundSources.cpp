@@ -1,6 +1,8 @@
 #include <jettison/audio/SoundSources.h>
 
 #include <filesystem>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include <jettison/animation/Components.h>
@@ -10,6 +12,13 @@
 
 namespace Jettison::Audio
 {
+namespace
+{
+// The string tables' names for who speaks, by the scene's own for them.
+constexpr std::string_view kSpeakerKeys = "speakers.";
+} // namespace
+
+
 void SoundSources::Update(entt::registry &registry, AudioSystem &audio)
 {
 	using Scene::WorldTransformComponent;
@@ -54,6 +63,12 @@ void SoundSources::Update(entt::registry &registry, AudioSystem &audio)
 		    component.sound, component.bus, glm::dvec3{world.matrix[3]}, component.loop,
 		    component.falloff, component.volume);
 		follow(entity, source, component, world);
+		const auto *pId = registry.try_get<Scene::SceneEntityId>(entity);
+		audio.SetWords(
+		    source,
+		    {{},
+		     component.speaker.empty() && pId != nullptr ? std::string{kSpeakerKeys}.append(pId->value)
+		                                                 : component.speaker});
 
 		// Kept when it would not play too (an empty handle), so a missing file is reported once and
 		// not tried again every frame.

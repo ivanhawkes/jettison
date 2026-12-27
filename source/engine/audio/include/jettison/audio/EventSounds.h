@@ -58,8 +58,8 @@ struct EventSound
 	std::vector<std::string> any;
 	std::vector<std::string> none;
 
-	// The names the cue's values must be (surface: gravel). Of the sounds for one cue, one that asks and
-	// is met is in place of those that ask nothing.
+	// The names the cue's values must be (surface: gravel). Of the sounds for one cue, one that asks
+	// and is met is in place of those that ask nothing.
 	std::map<std::string, std::string> match;
 
 	// The files, one taken each time and never the last again.
@@ -78,6 +78,11 @@ struct EventSound
 	// How muffled while something but the entity's own body stands before it
 	// (AudioSystem::SetOcclusion).
 	float occlusion{0.0f};
+
+	// Its words for whoever cannot hear it, and who says a line of it (Words), each a key of the string
+	// tables. A line's own text goes by its file's name, so one on the voice bus needs no caption.
+	std::string caption;
+	std::string speaker;
 };
 
 // Registers the module's types with Reflect. Idempotent.
@@ -101,9 +106,9 @@ class EventSounds
 {
   public:
 	// Throws std::runtime_error naming the definition for one that names no cue and does not loop, or
-	// both, one of no files, tags or a cue that are no names, a simulation's event Reflect does not know
-	// (a parent of one that it does is a cue as any), a field at that is not one of the event's holding
-	// an entity, and a loop of no tag to hold, or that asks what only a cue has.
+	// both, one of no files, tags or a cue that are no names, a simulation's event Reflect does not
+	// know (a parent of one that it does is a cue as any), a field at that is not one of the event's
+	// holding an entity, and a loop of no tag to hold, or that asks what only a cue has.
 	explicit EventSounds(const Sim::DefinitionRegistry &definitions);
 
 	// The cues answered, each once: what the shell listens for (Cues::CueQueue::Listen).
@@ -112,13 +117,13 @@ class EventSounds
 	// The definitions, loops included.
 	std::size_t Sounds() const;
 
-	// Plays what the cue sounds like, by the definitions that name the one listened for, in the order of
-	// their names; returns how many started.
+	// Plays what the cue sounds like, by the definitions that name the one listened for, in the order
+	// of their names; returns how many started.
 	std::size_t Answer(std::string_view listened, const Cues::Cue &cue, const Hearing &hearing);
 
-	// Once a frame, before AudioSystem::Update: each loop played from every entity that holds one of the
-	// tags it asks for, with a world transform, while its condition holds, following it; and flat while
-	// the world's tags alone hold it. Faded out as it ends.
+	// Once a frame, before AudioSystem::Update: each loop played from every entity that holds one of
+	// the tags it asks for, with a world transform, while its condition holds, following it; and flat
+	// while the world's tags alone hold it. Faded out as it ends.
 	void UpdateLoops(const entt::registry &scene, AudioSystem &audio);
 
   private:

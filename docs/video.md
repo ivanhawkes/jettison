@@ -107,7 +107,9 @@ films.Find(film)->Seek(12.0);
 films.Stop(film);
 ```
 
-The film's sound is heard from the entity given, on the bus `FilmPlay` names, the effects bus by default.
+The film's sound is heard from the entity given, on the bus `FilmPlay` names, the effects bus by default. Its
+[subtitles](ui.md#subtitles) are in `films/briefing.en.srt` beside it, and in the other languages' files. `Films::Followed`
+lists the films whose words are shown: those the player can hear, or see where one has no sound.
 
 ### In the shell
 
@@ -132,7 +134,7 @@ A film is cooked content, kept out of git as the others are:
 
 - Decoding on the GPU: [J124](kanban/01-to-do/rendering/p5-ft-j124-video-decoded-on-the-gpu.md).
 - One or two channels of sound; Opus's surround mappings are refused.
-- No subtitles, no film over the whole screen, no video over the network.
+- No film over the whole screen, no video over the network. A film's subtitles are a file beside it, not a track in it.
 
 ## Decisions
 

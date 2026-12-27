@@ -2,10 +2,13 @@
 
 #include <entt/entity/entity.hpp>
 #include <entt/entity/fwd.hpp>
+#include <glm/vec3.hpp>
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -34,6 +37,17 @@ struct FilmPlay
 	Audio::Bus bus{Audio::Bus::Effects};
 	float volume{1.0f};
 	Audio::Falloff falloff;
+};
+
+// A film the player follows (Films::Followed).
+struct FollowedFilm
+{
+	FilmHandle film;
+	std::string path;
+
+	// Where in it the last Update left it, in seconds, and where it is heard from.
+	double at{0.0};
+	std::optional<glm::dvec3> position;
 };
 
 // The films on screens in the world (docs/video.md): each a Film shown on a screen a game made
@@ -70,6 +84,10 @@ class Films
 	Film *Find(FilmHandle film);
 
 	const Film *Find(FilmHandle film) const;
+
+	// The films playing or paused that the player can hear (Audio::AudioSystem::CanBeHeard), or see for
+	// one with no sound: those whose words are shown.
+	std::vector<FollowedFilm> Followed() const;
 
 	// Every film's sound stopped and the films gone, as a scene is torn down.
 	void Clear();

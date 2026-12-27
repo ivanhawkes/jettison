@@ -24,6 +24,16 @@ struct RendererOptions;
 
 namespace Jettison::App
 {
+// The player's subtitles: which are shown, their size, 1 as the document has it, and how solid what is
+// behind them is, from 0 to 1.
+struct SubtitleSettings
+{
+	bool speech{true};
+	bool captions{false};
+	double size{1.0};
+	double backing{1.0};
+};
+
 // The player's display settings over the renderer (docs/app-shell.md, "Display settings"): what the
 // settings file asks for, what the command line holds over it, and what the renderer made of the two.
 class DisplayControl
@@ -50,6 +60,8 @@ class DisplayControl
 
 	// Frames a second at most, 0 for no limit.
 	double FrameLimit() const;
+
+	SubtitleSettings Subtitles() const;
 
   private:
 	// What the command line holds a setting at, or nothing.

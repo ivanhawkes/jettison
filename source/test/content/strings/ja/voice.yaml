@@ -1,0 +1,5 @@
+version: 1
+voice:
+  hail: "こんにちは。どうぞ、ご乗船ください。"
+speakers:
+  face-line: "案内人"

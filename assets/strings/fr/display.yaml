@@ -15,6 +15,10 @@ display:
     meshlets: "Géométrie par meshlets"
     geometry_budget: "Mémoire pour la géométrie"
     texture_budget: "Mémoire pour les textures"
+    subtitles: "Sous-titres"
+    captions: "Sons décrits"
+    subtitle_size: "Taille des sous-titres"
+    subtitle_backing: "Fond des sous-titres"
   value:
     on: "Activé"
     off: "Désactivé"
@@ -25,6 +29,7 @@ display:
     no_limit: "Aucune"
     frames: "{0} images/s"
     mebibytes: "{0} Mio"
+    percent: "{0} %"
   why:
     device: "cette carte graphique ne le permet pas"
     cpu: "cet ordinateur dessine sans carte graphique, bien trop lentement pour les rayons"

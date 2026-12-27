@@ -50,6 +50,13 @@ constexpr double kLeastBudgetMiB = 64.0;
 constexpr std::array kGeometryBudgets{512.0, 1024.0, 2048.0, 4096.0};
 constexpr std::array kTextureBudgets{1024.0, 2048.0, 4096.0, 8192.0};
 
+// In percent, each of the document's own size and of a solid backing.
+constexpr double kWhole = 100.0;
+constexpr double kLeastSubtitleSize = 50.0;
+constexpr double kMostSubtitleSize = 200.0;
+constexpr std::array kSubtitleSizes{75.0, 100.0, 125.0, 150.0, 200.0};
+constexpr std::array kSubtitleBackings{0.0, 25.0, 50.0, 75.0, 100.0};
+
 constexpr std::array<std::pair<std::string_view, Render::Vsync>, 3> kVsyncNames{
     {{"on", Render::Vsync::On}, {"mailbox", Render::Vsync::Mailbox}, {"off", Render::Vsync::Off}}};
 
@@ -75,6 +82,9 @@ struct Rule
 
 	// A render path's state, and where PathSettings has it.
 	Render::PathState Render::RenderPaths::*path{nullptr};
+
+	// The default of one the run always has as it is asked for.
+	std::string_view standard{};
 };
 
 // In the order a screen lists them: how frames reach the display, what is drawn, what it may hold.
@@ -114,7 +124,7 @@ constexpr std::array kRules{
         .name = "display.setting.glossy_reflections",
         .kind = Kind::Glossy,
         .path = &Render::RenderPaths::glossyReflections},
-    Rule{.key = kCinematicHairKey, .name = "display.setting.cinematic_hair"},
+    Rule{.key = kCinematicHairKey, .name = "display.setting.cinematic_hair", .standard = kOff},
     Rule{
         .key = kMeshletsKey,
         .name = "display.setting.meshlets",
@@ -134,7 +144,27 @@ constexpr std::array kRules{
         .steps = kTextureBudgets,
         .text = "display.value.mebibytes",
         .least = kLeastBudgetMiB,
-        .most = kMaxBudgetMiB}};
+        .most = kMaxBudgetMiB},
+    Rule{.key = kSubtitlesKey, .name = "display.setting.subtitles", .standard = kOn},
+    Rule{.key = kCaptionsKey, .name = "display.setting.captions", .standard = kOff},
+    Rule{
+        .key = kSubtitleSizeKey,
+        .name = "display.setting.subtitle_size",
+        .kind = Kind::Number,
+        .steps = kSubtitleSizes,
+        .text = "display.value.percent",
+        .least = kLeastSubtitleSize,
+        .most = kMostSubtitleSize,
+        .standard = "100"},
+    Rule{
+        .key = kSubtitleBackingKey,
+        .name = "display.setting.subtitle_backing",
+        .kind = Kind::Number,
+        .steps = kSubtitleBackings,
+        .text = "display.value.percent",
+        .least = 0.0,
+        .most = kWhole,
+        .standard = "75"}};
 
 
 std::string NumberText(double value)
@@ -400,6 +430,17 @@ double DisplayControl::FrameLimit() const
 }
 
 
+SubtitleSettings DisplayControl::Subtitles() const
+{
+	const auto asked = [&](std::string_view key)
+	{ return Asked(key).value_or(std::string{std::ranges::find(kRules, key, &Rule::key)->standard}); };
+	return {
+	    asked(kSubtitlesKey) == kOn, asked(kCaptionsKey) == kOn,
+	    *Core::ParseNumber<double>(asked(kSubtitleSizeKey)) / kWhole,
+	    *Core::ParseNumber<double>(asked(kSubtitleBackingKey)) / kWhole};
+}
+
+
 std::vector<DisplaySetting> DisplayControl::Settings(const Render::IRenderer &renderer) const
 {
 	const Render::PathSettings asked = Paths();
@@ -462,14 +503,15 @@ std::vector<DisplaySetting> DisplayControl::Settings(const Render::IRenderer &re
 			     {}},
 			    {std::string{kOff}, "display.value.off", {}, {}}};
 		}
-		else if (rule.key == kCinematicHairKey)
+		else if (!rule.standard.empty())
 		{
-			// What is asked for, which the renderer always has: a shot may have it on for a while.
-			setting.current = SwitchText(AskedSwitch(rule.key).value_or(false));
-			otherwise = kOff;
-			setting.choices = {
-			    {std::string{kOn}, "display.value.on", {}, {}},
-			    {std::string{kOff}, "display.value.off", {}, {}}};
+			// What is asked for, which the run always has: a shot may have the hair on for a while.
+			otherwise = rule.standard;
+			setting.current = Asked(rule.key).value_or(otherwise);
+			if (rule.kind == Kind::Switch)
+				setting.choices = {
+				    {std::string{kOn}, "display.value.on", {}, {}},
+				    {std::string{kOff}, "display.value.off", {}, {}}};
 		}
 		else if (rule.key == kVsyncKey)
 		{
@@ -513,7 +555,9 @@ std::vector<DisplaySetting> DisplayControl::Settings(const Render::IRenderer &re
 			for (const double number : offered)
 				setting.choices.push_back(
 				    {NumberText(number),
-				     std::string{number == 0.0 ? "display.value.no_limit" : rule.text},
+				     std::string{
+				         number == 0.0 && rule.key == kFrameLimitKey ? "display.value.no_limit"
+				                                                     : rule.text},
 				     std::string{number > setting.most ? kWhyMemory : std::string_view{}},
 				     {}});
 		}

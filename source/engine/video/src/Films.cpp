@@ -22,6 +22,8 @@ constexpr std::uint32_t kUnseenFrames = 30;
 struct Films::Playing
 {
 	std::unique_ptr<Film> pFilm;
+	std::string path;
+	std::optional<glm::dvec3> position;
 	Scene::ScreenHandle screen;
 	entt::entity soundFrom{entt::null};
 	Audio::SourceHandle sound;
@@ -70,6 +72,8 @@ FilmHandle Films::Play(
 	if (slot == m_playing.end())
 		slot = m_playing.insert(m_playing.end(), Playing{});
 	slot->pFilm = std::move(pFilm);
+	slot->path = virtualPath;
+	slot->position.reset();
 	slot->screen = screen;
 	slot->soundFrom = soundFrom;
 	slot->sound = sound;
@@ -125,10 +129,12 @@ void Films::Update(
 		playing.unseenFrames = inView ? 0 : playing.unseenFrames + 1;
 		film.SetSeen(playing.unseenFrames < kUnseenFrames);
 		film.Update(seconds);
-		if (m_pAudio != nullptr && registry.valid(playing.soundFrom))
+		if (registry.valid(playing.soundFrom))
 			if (const auto *pWorld =
 			        registry.try_get<Scene::WorldTransformComponent>(playing.soundFrom))
-				m_pAudio->SetPosition(playing.sound, glm::dvec3(pWorld->matrix[3]));
+				playing.position = glm::dvec3(pWorld->matrix[3]);
+		if (m_pAudio != nullptr && playing.position)
+			m_pAudio->SetPosition(playing.sound, *playing.position);
 		if (film.State() == FilmState::Failed && !std::exchange(playing.reported, true))
 		{
 			Core::Log(Core::Severity::Warning, kVideo, "{}", film.Failure());
@@ -136,6 +142,24 @@ void Films::Update(
 				m_pAudio->Stop(playing.sound);
 		}
 	}
+}
+
+
+std::vector<FollowedFilm> Films::Followed() const
+{
+	std::vector<FollowedFilm> followed;
+	for (std::uint32_t index = 1; index < m_playing.size(); ++index)
+	{
+		const Playing &playing = m_playing[index];
+		if (!playing.pFilm || (playing.pFilm->State() != FilmState::Playing &&
+		                       playing.pFilm->State() != FilmState::Paused))
+			continue;
+		const bool heard = m_pAudio != nullptr && !playing.sound.IsNull();
+		if (heard ? m_pAudio->CanBeHeard(playing.sound) : playing.unseenFrames < kUnseenFrames)
+			followed.push_back(
+			    {{index, playing.generation}, playing.path, playing.pFilm->Time(), playing.position});
+	}
+	return followed;
 }
 
 

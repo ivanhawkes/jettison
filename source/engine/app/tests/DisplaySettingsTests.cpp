@@ -162,6 +162,44 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 }
 
 
+TEST_CASE("Display settings: subtitles are on and captions off, and each is kept and the run's at once")
+{
+	Core::Config kept;
+	Run run{kept};
+	CHECK(run.display.Subtitles().speech);
+	CHECK_FALSE(run.display.Subtitles().captions);
+	CHECK(run.display.Subtitles().size == 1.0);
+	CHECK(run.display.Subtitles().backing == 0.75);
+	for (const auto &[key, value] :
+	     {std::pair{kSubtitlesKey, "off"},
+	      {kCaptionsKey, "on"},
+	      {kSubtitleSizeKey, "150"},
+	      {kSubtitleBackingKey, "0"}})
+	{
+		INFO(key);
+		kept.Set(key, run.display.Set(key, value, run.renderer));
+		CHECK_FALSE(run.Of(key).restart);
+		CHECK(run.Of(key).value == run.Of(key).current);
+	}
+	CHECK(run.display.Subtitles().size == 1.5);
+	const SubtitleSettings next = Run{kept}.display.Subtitles();
+	CHECK_FALSE(next.speech);
+	CHECK(next.captions);
+	CHECK(next.size == 1.5);
+	CHECK(next.backing == 0.0);
+
+	// No backing at all is a share of one, not a limit of none.
+	const DisplaySetting backing = run.Of(kSubtitleBackingKey);
+	CHECK(backing.choices.front().text == "display.value.percent");
+	CHECK_THROWS_AS(
+	    (void)run.display.Set(kSubtitleSizeKey, "500", run.renderer), std::invalid_argument);
+
+	AppArguments held;
+	held.frameStep = 1.0 / 60.0;
+	CHECK(Run{kept, held}.display.Subtitles().speech);
+}
+
+
 TEST_CASE("Display settings: what is drawn on a ray path goes and comes back with it")
 {
 	Run run{Core::Config{}};

@@ -739,6 +739,7 @@ Application::Application(
 
 	Sim::RegisterTypes();
 	RegisterSavesScreenTypes();
+	RegisterSubtitlesScreenTypes();
 	m_pGame->Register(*this);
 	m_pGame->AddCommands(m_console, *this);
 	RegisterFrameSystems();
@@ -1021,9 +1022,11 @@ void Application::RegisterFrameSystems()
 	m_frame.Register(
 	    {"ui.update",
 	     TickPhase::Presentation,
-	     {},
+	     Access::Of<
+	         WorldTransformComponent, CameraComponent, Scene::CameraPoseComponent,
+	         Scene::SequencePlayerComponent>(),
 	     {"shell.marks"},
-	     [this](entt::registry &, double) { UpdateGameUi(); }});
+	     [this](entt::registry &registry, double deltaTime) { UpdateGameUi(registry, deltaTime); }});
 
 	m_frame.Register(
 	    {"render",
@@ -1502,6 +1505,15 @@ void Application::InitUi()
 	    });
 	m_savesDocument = m_pUi->LoadDocument("ui/saves.rml");
 
+	// Shown for the whole run, empty while nothing is said: showing one takes the keyboard's focus,
+	// which a line must not take from a text field.
+	m_pSubtitles = std::make_unique<Ui::Subtitles>(m_assets, m_pUi->Strings());
+	m_pSubtitlesModel = &m_pUi->CreateDataModel("subtitles");
+	m_pSubtitlesModel->Bind("screen", &m_subtitlesScreen);
+	m_hasSubtitlesDocument = m_assets.Exists(kSubtitlesDocument);
+	if (m_hasSubtitlesDocument)
+		m_pUi->Show(m_pUi->LoadDocument(kSubtitlesDocument));
+
 	// The headless run shows the screens from its first frame, so the overlay's path is drawn in every
 	// stage the render test walks, and the save stage lists its save on one of them.
 	ShowSaves(m_arguments.smokeTest);
@@ -1707,7 +1719,22 @@ bool Application::ReloadDue(std::chrono::steady_clock::time_point &lastPoll) con
 }
 
 
-void Application::UpdateGameUi()
+void Application::ShowSubtitles(const entt::registry &registry, double deltaTime)
+{
+	const SubtitleSettings settings = m_display ? m_display->Subtitles() : SubtitleSettings{};
+	m_pSubtitles->Show(settings.speech, settings.captions);
+	UpdateSubtitles(
+	    *m_pSubtitles, m_pAudio.get(), m_pFilms.get(), Render::ActiveCameraView(registry),
+	    static_cast<double>(m_pRenderer->FrameWidth()) / m_pRenderer->FrameHeight(), deltaTime);
+	SubtitlesScreen screen = BuildSubtitlesScreen(*m_pSubtitles, settings);
+	if (screen == m_subtitlesScreen)
+		return;
+	m_subtitlesScreen = std::move(screen);
+	m_pSubtitlesModel->Changed("screen");
+}
+
+
+void Application::UpdateGameUi(const entt::registry &registry, double deltaTime)
 {
 	if (!m_pUi)
 		return;
@@ -1728,6 +1755,7 @@ void Application::UpdateGameUi()
 		m_pUi->ReloadChanged();
 	m_pUi->ShowDebugger(m_showUI && m_devTools.showUiDebugger);
 
+	ShowSubtitles(registry, deltaTime);
 	m_pGame->UpdateUi(*this);
 	const double presentationTime = std::chrono::duration<double>(m_frameStart - m_loopStart).count();
 	m_pUi->Update(presentationTime);
@@ -1945,6 +1973,12 @@ void Application::DrawCuesPanel()
 	ImGui::SeparatorText("Listened for, and not sent yet");
 	for (const std::string_view name : m_cues.Unsent())
 		ImGui::TextUnformatted(name.data(), name.data() + name.size());
+
+	// A line said, or a sound's caption, that the tables have no text of.
+	ImGui::SeparatorText("Heard, and without its words");
+	if (m_pSubtitles)
+		for (const std::string &key : m_pSubtitles->Missing())
+			ImGui::TextUnformatted(key.c_str());
 	ImGui::End();
 }
 
@@ -2230,6 +2264,8 @@ void Application::LoadScene()
 	// them.
 	if (m_pFilms)
 		m_pFilms->Clear();
+	if (m_pSubtitles)
+		m_pSubtitles->Clear();
 	m_consoleFilms.clear();
 	for (const auto &[place, screen] : m_consoleScreens)
 		m_pUi->DestroyScreen(screen);
@@ -2946,6 +2982,8 @@ void Application::Shutdown() noexcept
 		m_eventSounds.reset();
 		m_pAudio.reset();
 		m_pSavesModel = nullptr;
+		m_pSubtitlesModel = nullptr;
+		m_pSubtitles.reset();
 		m_pUi.reset();
 		if (m_pRenderer)
 			m_pRenderer->Finish();
@@ -3368,6 +3406,12 @@ Video::Films *Application::Films()
 }
 
 
+const Ui::Subtitles *Application::Subtitles() const
+{
+	return m_pSubtitles.get();
+}
+
+
 Cues::CueQueue &Application::Cues()
 {
 	return m_cues;
@@ -3430,7 +3474,18 @@ void Application::Keep(std::string_view key, std::string value)
 
 std::vector<DisplaySetting> Application::DisplaySettings() const
 {
-	return m_display && m_pRenderer ? m_display->Settings(*m_pRenderer) : std::vector<DisplaySetting>{};
+	if (!m_display || !m_pRenderer)
+		return {};
+	std::vector<DisplaySetting> settings = m_display->Settings(*m_pRenderer);
+	if (!m_hasSubtitlesDocument)
+		std::erase_if(
+		    settings,
+		    [](const DisplaySetting &setting)
+		    {
+			    return setting.key == kSubtitlesKey || setting.key == kCaptionsKey ||
+			           setting.key == kSubtitleSizeKey || setting.key == kSubtitleBackingKey;
+		    });
+	return settings;
 }
 
 

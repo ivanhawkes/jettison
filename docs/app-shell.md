@@ -350,6 +350,12 @@ choices, why this run cannot have one, and whether a change takes a restart, and
 | `render.meshlets` | `true`, `false` | `true` where the device can | From the next start |
 | `render.geometryBudget` | MiB, 64 to the device's memory | 1024 | From the next start |
 | `render.textureBudget` | MiB, 64 to the device's memory | 2048 | At once |
+| `ui.subtitles` | `true`, `false`: speech in words ([subtitles](ui.md#subtitles)) | `true` | At once |
+| `ui.captions` | `true`, `false`: sounds named | `false` | At once |
+| `ui.subtitleSize` | Percent of the document's own, 50 to 200 | 100 | At once |
+| `ui.subtitleBacking` | Percent, 0 for none behind them | 75 | At once |
+
+The subtitles' four are listed only where the content has a `ui/subtitles.rml` to show them.
 
 How each reaches the picture is in [presenting](rendering.md#presenting). Of what is given:
 

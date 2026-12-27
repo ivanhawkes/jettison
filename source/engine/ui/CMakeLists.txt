@@ -15,6 +15,8 @@ jettison_add_module(ui
 		include/jettison/ui/DataModel.h
 		include/jettison/ui/InputNames.h
 		include/jettison/ui/StringTable.h
+		include/jettison/ui/Subtitles.h
+		include/jettison/ui/SubtitleText.h
 		include/jettison/ui/UiSystem.h
 	SOURCES
 		src/DataModel.cpp
@@ -24,6 +26,8 @@ jettison_add_module(ui
 		src/RmlInterfaces.cpp
 		src/RmlInterfaces.h
 		src/StringTable.cpp
+		src/Subtitles.cpp
+		src/SubtitleText.cpp
 		src/UiLog.h
 		src/UiState.h
 		src/UiSystem.cpp
@@ -32,6 +36,7 @@ jettison_add_module(ui
 		tests/InputNamesTests.cpp
 		tests/ScreenTests.cpp
 		tests/StringTableTests.cpp
+		tests/SubtitlesTests.cpp
 		tests/UiTests.cpp
 	PUBLIC_LIBRARIES
 		EnTT::EnTT

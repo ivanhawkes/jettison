@@ -694,8 +694,7 @@ class BellGame final : public App::Game
 			    shell.Cues().Send({.name = "yard.echo"});
 		    });
 		for (const char *name : {"yard", "tag.held"})
-			shell.Cues().Listen(
-			    name, [this](const Cues::Cue &cue) { told.emplace_back(cue.name); });
+			shell.Cues().Listen(name, [this](const Cues::Cue &cue) { told.emplace_back(cue.name); });
 	}
 
 
@@ -1385,6 +1384,32 @@ TEST_CASE("Game: a scene's console displays go with it, their places free for th
 			App::ApplicationProbe::Reload(shell);
 			CHECK(ui.Screens().size() == 1);
 		}
+	}
+	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE("Game: subtitles are offered as settings where the content has a document that shows them")
+{
+	const auto user = std::filesystem::temp_directory_path() /
+	                  ("jettison-subtitles-tests-" + std::to_string(getpid()));
+	std::error_code error;
+	std::filesystem::remove_all(user, error);
+	for (const bool content : {false, true})
+	{
+		App::AppArguments arguments = WindowlessArguments(user);
+		if (content)
+			arguments.content = JETTISON_TEST_CONTENT_DIR;
+		App::Application shell{std::move(arguments), "Subtitles"};
+		App::ApplicationProbe::Start(shell);
+		App::ApplicationProbe::OpenUi(shell, std::make_unique<App::QuietRenderer>());
+		App::Shell &game = App::ApplicationProbe::AsShell(shell);
+		CHECK(game.Subtitles() != nullptr);
+		const std::vector<App::DisplaySetting> settings = game.DisplaySettings();
+		for (const std::string_view key :
+		     {App::kSubtitlesKey, App::kCaptionsKey, App::kSubtitleSizeKey, App::kSubtitleBackingKey})
+			CHECK(std::ranges::count(settings, key, &App::DisplaySetting::key) == (content ? 1 : 0));
+		CHECK(std::ranges::count(settings, App::kVsyncKey, &App::DisplaySetting::key) == 1);
 	}
 	std::filesystem::remove_all(user, error);
 }

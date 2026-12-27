@@ -20,6 +20,7 @@ files through the virtual file system, and the rule that a screen never reads th
 | Overlay | The game UI's drawing as a plain draw list (`Render::Overlay`), which the renderer draws over the tonemapped scene. |
 | String table | The player's text by key, per language, from YAML under `strings/<language>/`. |
 | Base language | English, `en`. It must have every key; every other language falls back to it. |
+| Subtitle, caption | A line of speech in words, and a sound named in words ([subtitles](#subtitles)). |
 | Problem | A warning or error RmlUi logged, a key no table has, a translation refused, a `<key>` of no action, or a character in a document's text that no font loaded has. The [smoke test](glossary.md#smoke-test) holds the count at none. |
 | Console | The developer's command line: the log, commands, and variables bound through reflection. |
 | Dev tools | The ImGui windows F1 opens: the Dev tools window (checkboxes for the console, ImGui's demo and metrics and the game UI's debugger, and the theme's palette, console mono face and scale), and the Renderer and Scene panels. |
@@ -578,6 +579,76 @@ the number format and the engine's reasons (the user's, 2026-11-27, so every gam
 adds its own languages beside them). Japanese draws only with a font that has its characters, which a
 game supplies.
 
+### Subtitles
+
+What is said and heard, in words. The engine finds the text, cuts it and times it, and says who speaks and from which
+way; how it looks and where it goes are a document's, `ui/subtitles.rml` in a game's content. The engine ships
+none, and the test content's is the pattern (`source/test/content/ui/subtitles.rml`).
+
+**A line's text goes by its voice.** A sound that plays once on the voice [bus](audio.md#buses) is a line, whoever plays it: an
+entity's `SoundComponent`, an [event sound](audio.md#event-sounds) a sequence's event sets off, or a game's own call. Its
+key is `voice.` and the file's name with no directory or extension, the name its [lip sync](characters.md#lip-sync) goes
+by too: `audio/voice/hail.wav` says `voice.hail`. So two lines may not share a file name.
+
+```yaml
+# strings/de/voice.yaml
+version: 1
+voice:
+  hail: "Hallo. Sie dürfen an Bord kommen."
+speakers:
+  guide: "Lotse"
+```
+
+A key no table has is shown as nothing, logged once and listed in the dev tools' Cues panel. It is not a
+[problem](#concepts): a voice may have no words.
+
+**Who speaks** is the sound's `speaker`, a key of the tables, or the name itself where no table has it, as a character a
+game named is. An entity's line that says none is by the scene's own name for the entity: `guide` is
+`speakers.guide`, and nobody where no table has that.
+
+**A sound's caption** is the `caption` of its event sound, a key too: `[A door closes]`. The player has them off until
+they are asked for. One heard again while its caption is up is not listed twice, and a loop's is up as it
+begins, for as long as it takes to read.
+
+**Cutting.** `Ui::CutSubtitle` makes parts of two rows at most, 42 columns each, a letter of Chinese, Japanese or Korean
+taking two. RmlUi breaks a text only at spaces, or anywhere, so the rows are the engine's and a document
+sets each unwrapped. A row ends at a space, or between two letters of Chinese or Japanese, never before a mark that may
+not begin a row (`。`, `」`, `ー`, a small kana) or after one that may not end it (`「`). Sentences and clauses are kept
+whole where they fit, then words, a word in Japanese beginning where kana gives way to another letter; and two rows are near
+in length. A newline in the text ends a row.
+
+**Timing.** A line is up for as long as its voice plays and for as long as it takes to read: 17 letters a second, or 6 of
+Chinese and Japanese, and a second at least. A part gives way to the next when the voice gets there and it could be read:
+
+- by the voice's own marks, the cue points an editor writes in a WAV: one for each part after the first where
+  there are as many, else the one nearest the part's share;
+- with no marks, by the share of the text before it.
+
+A line cut short goes no further than the part it had got to. What is too far off to be heard is not shown
+(`AudioSystem::CanBeHeard`: 40 dB under itself, by its distance and its own volume); what the player has muted is.
+
+**Films** ([video](video.md)) have a SubRip file beside them for each language: `films/briefing.de.srt` for
+`films/briefing.webm`, the nearest language there is as a [string's](#string-tables) is, English last. It is the simplest
+format there is, a number, two times and the text, and every subtitle editor and `ffmpeg` write it. Its lines are by the
+film's own time, so a seek, a pause and a loop keep to it, and are cut as any other. `<i>`, `<b>`, `<u>` and
+`<font>` are taken out. A file that is anything else is refused, naming the row, and the film plays without.
+
+**Which way.** A line said from a place off the screen has the direction to it. In the document a line's `way`
+is `left`, `right`, `above`, `below` or `behind`; in code `Ui::Subtitle::towards` is the direction itself in the camera's axes.
+
+**In a document.** The shell's data model `subtitles` has `screen`:
+
+| Variable | What it is |
+| --- | --- |
+| `screen.lines` | A line each, in the order they began: `speaker`, `way`, `caption` (a sound's, not speech) and `rows`, one or two |
+| `screen.size` | The player's size, 1 as the document has it |
+| `screen.backing` | How solid what is behind them is, from 0 to 1 |
+
+The document is shown for the whole run, empty while nothing is said. A game that draws them itself, on a cabin's screen say,
+reads `Shell::Subtitles` in `Game::UpdateUi` instead. Whether they are shown, captions, the size and the backing are the player's
+[display settings](app-shell.md#display-settings), listed where the content has the document. Off, there is nothing in the
+frame, and the mix is the same to the bit either way.
+
 ### Wording a reason
 
 A [reason](glossary.md#reason) is the simulation's explanation of a refusal: a key such as
@@ -848,6 +919,7 @@ The theme's `dev.` variables ([the dev tools' theme](#the-dev-tools-theme)) are 
   [J15](kanban/01-to-do/ui-and-localisation/p3-ft-j15-right-to-left-scripts-steams-language.md).
 - A blur reaches 96 pixels either side at most, three standard deviations of 32: a wider one is cut
   short, where a browser's halves the frame first.
+- A subtitle breaks at spaces alone in a language with neither spaces nor Chinese letters, as Thai, and only a WAV has marks.
 - One `UiSystem` at a time in a process, because RmlUi is one library-wide instance.
 - Two joysticks of one model cannot be told apart, since GLFW gives no device path.
 
@@ -862,10 +934,11 @@ to be is in [history](history.md).
   contexts), `input/InputCode.h` (codes, `Binding`, the text form), `input/Joysticks.h`
   (`JoystickMap`). Tests: `InputTests.cpp`, `JoystickTests.cpp`.
 - Module `ui` (`source/engine/ui`), with RmlUi public through it: `ui/UiSystem.h`,
-  `ui/DataModel.h`, `ui/StringTable.h`, `ui/InputNames.h`; `src/KeyElement.cpp` (the `<key>` element),
+  `ui/DataModel.h`, `ui/StringTable.h`, `ui/InputNames.h`, `ui/Subtitles.h` (which lines are up now),
+  `ui/SubtitleText.h` (cutting a line, reading a film's); `src/KeyElement.cpp` (the `<key>` element),
   `src/RmlInterfaces.cpp` (RmlUi's file, system and
   render interfaces over the VFS, the log and the overlay). Tests: `UiTests.cpp`,
-  `ScreenTests.cpp`, `InputNamesTests.cpp`, `StringTableTests.cpp`, which run RmlUi with no device (a stylesheet and a document changed on
+  `ScreenTests.cpp`, `InputNamesTests.cpp`, `StringTableTests.cpp`, `SubtitlesTests.cpp`, which run RmlUi with no device (a stylesheet and a document changed on
   the disk and read again, and the debugger, among them); `UiTests.cpp` writes a font of its own
   for a game's fallback face, generated, so it carries no one's licence.
 - Module `console` (`source/engine/console`), in the CPU engine: `console/Console.h`. Tests:
@@ -878,6 +951,6 @@ to be is in [history](history.md).
 - Shell side: `source/engine/app/src/GlfwInput.h` (the window's input),
   `source/engine/app/src/Settings.h` (`bind`, `unbind`, the settings file),
   `source/engine/app/src/Saves.h`
-  (the saves screen's data).
+  (the saves screen's data), `source/engine/app/src/SubtitlesScreen.h` (the subtitles').
 - Assets: `assets/ui` (`base.rcss`, `saves.rml`, `saves.rcss`), `assets/strings/en`,
   `assets/strings/de`, `assets/strings/fr`, `assets/strings/ja`.

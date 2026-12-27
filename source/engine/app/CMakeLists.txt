@@ -62,6 +62,8 @@ jettison_add_module(app
 		src/SmokeSequence.cpp
 		src/StepThread.cpp
 		src/StepThread.h
+		src/SubtitlesScreen.cpp
+		src/SubtitlesScreen.h
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/AppArgumentsTests.cpp
@@ -77,6 +79,7 @@ jettison_add_module(app
 		tests/SavesTests.cpp
 		tests/SettingsTests.cpp
 		tests/SmokeSequenceTests.cpp
+		tests/SubtitlesScreenTests.cpp
 	PRIVATE_LIBRARIES
 		glfw
 )

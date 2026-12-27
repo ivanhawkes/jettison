@@ -1,0 +1,61 @@
+<rml>
+<!-- What is said and heard, in words (docs/ui.md, "Subtitles"): the shell's "subtitles" data model, its rows
+     cut and timed by the engine. The letters are a share of the frame's height, so that a full row fits it
+     at the player's largest size. A game styles and places them by shipping its own ui/subtitles.rml.
+     One with a way is said from off the screen, on that side. -->
+<head>
+	<link type="text/rcss" href="base.rcss"/>
+	<style>
+		body { z-index: 1; }
+		#lines {
+			position: absolute;
+			left: 0;
+			right: 0;
+			bottom: 6%;
+			text-align: center;
+		}
+		.line { margin-top: 8dp; line-height: 1.3em; }
+		.plate {
+			display: inline-block;
+			position: relative;
+			padding: 0.2em 0.6em;
+		}
+		.backing {
+			position: absolute;
+			left: 0;
+			right: 0;
+			top: 0;
+			bottom: 0;
+			z-index: -1;
+			border-radius: 4dp;
+			background-color: #11111b;
+		}
+		.row { white-space: nowrap; }
+		.speaker { font-size: 0.8em; color: #f9e2af; }
+		.caption .row { font-style: italic; }
+		.arrow { display: none; color: #f9e2af; }
+		.left .arrow.on-left, .right .arrow.on-right { display: inline; }
+		.above .arrow.on-above, .below .arrow.on-below, .behind .arrow.on-behind { display: inline; }
+	</style>
+</head>
+<body data-model="subtitles">
+	<div id="lines" data-style-font-size="screen.size * 3.2 + 'vh'">
+		<!-- A line's classes are on an element of its own: on the one data-for repeats, RmlUi may read them
+		     of a line that has just gone. -->
+		<div data-for="line : screen.lines">
+			<div class="line" data-class-caption="line.caption"
+			     data-class-left="line.way == 'left'" data-class-right="line.way == 'right'"
+			     data-class-above="line.way == 'above'" data-class-below="line.way == 'below'"
+			     data-class-behind="line.way == 'behind'">
+				<div class="plate">
+					<div class="backing" data-style-opacity="screen.backing"></div>
+					<div class="speaker" data-if="line.speaker != '' || line.way != ''">
+						<span class="arrow on-left">‹ </span><span class="arrow on-above">^ </span><span class="arrow on-below">v </span><span class="arrow on-behind">« </span><span class="name">{{line.speaker}}</span><span class="arrow on-behind"> »</span><span class="arrow on-right"> ›</span>
+					</div>
+					<div class="row" data-for="row : line.rows">{{row}}</div>
+				</div>
+			</div>
+		</div>
+	</div>
+</body>
+</rml>

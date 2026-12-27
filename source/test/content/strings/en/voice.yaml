@@ -1,0 +1,6 @@
+# What the test content says and who says it, by the voice's file (docs/ui.md, "Subtitles").
+version: 1
+voice:
+  hail: "Hello there. You are cleared to come aboard."
+speakers:
+  face-line: "Guide"

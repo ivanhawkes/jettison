@@ -20,9 +20,9 @@
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/audio/DrivenSounds.h>
 #include <jettison/audio/EventSounds.h>
-#include <jettison/cues/CueQueue.h>
 #include <jettison/audio/SoundSources.h>
 #include <jettison/console/Console.h>
+#include <jettison/cues/CueQueue.h>
 #include <jettison/devtools/Theme.h>
 #include <jettison/devtools/Views.h>
 #include <jettison/ecs/Scheduler.h>
@@ -53,6 +53,7 @@
 #include "Saves.h"
 #include "Settings.h"
 #include "StepThread.h"
+#include "SubtitlesScreen.h"
 
 namespace Jettison::Jobs
 {
@@ -283,7 +284,10 @@ class Application final : private Shell
 
 	// The presentation phase: the game's screens made again (Game::UpdateUi), and the game UI laid
 	// out and drawn into its overlay.
-	void UpdateGameUi();
+	void UpdateGameUi(const entt::registry &registry, double deltaTime);
+
+	// The words of what plays this frame, and the document that shows them told where they changed.
+	void ShowSubtitles(const entt::registry &registry, double deltaTime);
 
 	// Whether hot reload is on and the poll interval has passed since the last poll of that kind,
 	// which it then moves to now.
@@ -432,6 +436,8 @@ class Application final : private Shell
 
 	Video::Films *Films() override;
 
+	const Ui::Subtitles *Subtitles() const override;
+
 	Audio::AudioSystem *Audio() override;
 
 	Cues::CueQueue &Cues() override;
@@ -509,7 +515,8 @@ class Application final : private Shell
 	// The scene's update: made with the resource manager, which it reads the rigs from.
 	std::optional<Scene::SceneUpdateSystem> m_sceneUpdateSystem;
 
-	// What happens, for whatever answers: the scene's tags are sent to it too, so it outlives the scene.
+	// What happens, for whatever answers: the scene's tags are sent to it too, so it outlives the
+	// scene.
 	Cues::CueQueue m_cues;
 
 	// The events the scene's update and its sequences crossed this frame, to send as cues.
@@ -718,6 +725,13 @@ class Application final : private Shell
 	// which the headless run holds at none.
 	std::size_t m_audioProblems{0};
 	Ui::DataModel *m_pSavesModel{nullptr};
+
+	// Over the UI's string tables, so released before it; and what its model shows of them, and whether
+	// the content has a document that does.
+	std::unique_ptr<Ui::Subtitles> m_pSubtitles;
+	Ui::DataModel *m_pSubtitlesModel{nullptr};
+	SubtitlesScreen m_subtitlesScreen;
+	bool m_hasSubtitlesDocument{false};
 	Ui::DocumentHandle m_savesDocument;
 	bool m_showSaves{false};
 

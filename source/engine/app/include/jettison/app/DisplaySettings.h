@@ -8,7 +8,8 @@ namespace Jettison::App
 {
 // The display settings a player has (Shell::DisplaySettings), by their keys in settings.yaml, for a
 // game that sets one by name, as a preset does. A switch is "true" or "false"; vsync "on", "mailbox"
-// or "off" (Render::Vsync); a limit is in frames a second, "0" for none; a budget in MiB.
+// or "off" (Render::Vsync); a limit is in frames a second, "0" for none; a budget in MiB; a size or a
+// backing in percent.
 inline constexpr std::string_view kVsyncKey = "render.vsync";
 inline constexpr std::string_view kFrameLimitKey = "render.frameLimit";
 inline constexpr std::string_view kFullscreenKey = "render.fullscreen";
@@ -22,6 +23,13 @@ inline constexpr std::string_view kCinematicHairKey = "render.cinematicHair";
 inline constexpr std::string_view kMeshletsKey = "render.meshlets";
 inline constexpr std::string_view kGeometryBudgetKey = "render.geometryBudget";
 inline constexpr std::string_view kTextureBudgetKey = "render.textureBudget";
+
+// Of the subtitles (docs/ui.md, "Subtitles"): speech in words, sounds named, how large, and how solid
+// what is behind them. Listed for a game whose content has the document that shows them.
+inline constexpr std::string_view kSubtitlesKey = "ui.subtitles";
+inline constexpr std::string_view kCaptionsKey = "ui.captions";
+inline constexpr std::string_view kSubtitleSizeKey = "ui.subtitleSize";
+inline constexpr std::string_view kSubtitleBackingKey = "ui.subtitleBacking";
 
 // Why a run is not in a value, as the key of its words in the engine's string tables
 // (strings/<language>/display.yaml), which a game may word again: the device lacks what it needs; the
