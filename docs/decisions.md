@@ -79,6 +79,12 @@ the game's ([Process](#process)).
   the same index; how the systems are ordered round it is in [the spatial
   index](scene.md#the-spatial-index). [Scenes](scene.md)
 
+- **A world is streamed in pieces, places by name** (2026-12-27, agreed by the user; designed, not
+  built). A piece is a definition for the simulation and a group to draw. What has a state stays in the
+  world always; only still ground comes and goes, by saved state and never by a camera, and a loose body
+  stops at the edge of ground not held. The first form holds all the ground.
+  [Streaming a world](streaming-a-world.md)
+
 ## Coordinate frames and units
 
 What moves a frame's bodies and what pulls in it are under [Physics](#physics).

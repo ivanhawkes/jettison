@@ -172,7 +172,7 @@ How: [files, packs and mods](files-and-mods.md).
 | [Packs](glossary.md#pack) | In | One file per package for shipping, each file its own zstd frame, so one is read alone |
 | [Mods](glossary.md#mod) | In | Mounts over the base that replace files by path and [patch](glossary.md#patch) definitions, scenes and stylesheets; a pack is hot-reloaded in development |
 | Resource manager | In | Typed handles, loads on the I/O worker, reference counts, hot reload in development builds |
-| Streaming | Reframed | Assets load when a scene is entered, behind a transition; an open world's streaming is being designed ([J154](kanban/01-to-do/process/p2-dl-j154-streaming-a-world-designed.md)) ([J13](kanban/03-done/rendering/p2-ft-j13-a-scenes-models-asked-for-as-it-loads.md)) |
+| Streaming | Reframed | Assets load when a scene is entered, behind a transition; an open world's is [designed](streaming-a-world.md) and waits for a game that needs it ([J13](kanban/03-done/rendering/p2-ft-j13-a-scenes-models-asked-for-as-it-loads.md)) |
 | Geometry streaming | In | A model's meshlet pages read as the view needs them, within a scene, under one geometry budget ([J43](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j43-geometry-streaming.md)) |
 | Zip archives | Reframed | Packs instead: a mod is a directory or a pack |
 | Signed packs | In | A pack signed as a whole and checked as it mounts, a mod's key pinned in the player's list ([signed packs](files-and-mods.md#signed-packs)) |
