@@ -34,7 +34,7 @@ What is missing is the surface: the same event always plays the same files.
 
 - **A surface's name**, the game's own word, on a body. A floor of one body and several surfaces needs it by part of
   the shape, and terrain by its masks; the first is to be judged when this is built, the second is
-  [J136a](../rendering/p6-ft-j136a-terrain.md)'s.
+  [J136a](../rendering/p0-ft-j136a-terrain.md)'s.
 - **The surface goes with the step's [cue](p2-ft-j157-tags-and-cues-anything-answers.md)**, and a sound may ask for one; a sound that asks for none is for all the
   rest, so a surface nobody recorded is still heard.
 - **A few files to a sound**, one taken each time and never the last again, or a walk sounds like a machine.

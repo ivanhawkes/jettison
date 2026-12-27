@@ -7,7 +7,7 @@ params:
     completionDate: null
     due: null
     dependencies:
-        - p6-ft-j136a-terrain
+        - p0-ft-j136a-terrain
     references:
         - p6-ep-j136-ground-plants-and-water
         - p4-ep-j134-fog-and-light-shafts

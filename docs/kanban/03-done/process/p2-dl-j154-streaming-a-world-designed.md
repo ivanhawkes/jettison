@@ -8,7 +8,7 @@ params:
     due: null
     dependencies: null
     references:
-        - p6-ft-j136a-terrain
+        - p0-ft-j136a-terrain
 ---
 
 How a world too large to load at once would work here, settled on paper before terrain or anything else stands on the

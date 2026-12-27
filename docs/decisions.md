@@ -1197,6 +1197,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   and decodes its packets, and dav1d spreads a picture over four threads of its own, which is where the
   work is: one film at 30 a second is about a sixth of a core ([video](video.md#reading-and-decoding)).
 
+- **Ground is tiles cooked to models, painted by weights** (2026-12-27, the user's on eight materials a
+  tile and on tracks; designed, not built). A tile of heights becomes a model with meshlets, so
+  culling, levels, streaming and rays are those there are. A tile lists eight materials at most, and
+  the three strongest at a pixel blend by their relief. Tracks and snow are seen and not felt: no save
+  holds them and no wheel sinks. What costs more is the player's to switch on, and off costs nothing.
+  [Terrain](terrain.md)
+
 ## Transparency, particles and post-processing
 
 - **Refraction runs a second plan, in the frames that refract** (2026-12-01, J74d). A frame with a

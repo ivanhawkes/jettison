@@ -9,7 +9,7 @@ params:
     dependencies: null
     references:
         - p2-dl-j154-streaming-a-world-designed
-        - p6-ft-j136a-terrain
+        - p0-ft-j136a-terrain
         - p3-ft-j152-wheeled-vehicles
 ---
 

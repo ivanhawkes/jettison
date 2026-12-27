@@ -16,17 +16,25 @@ What a game set out of doors needs: ground, plants by the thousand, and water.
 
 ## What it is
 
-For the games after Manifest (the user's, 2026-12-27). None is placed: the first game to need one sets its scale and
+For the games after Manifest (the user's, 2026-12-27). Of the rest none is placed: the first game to need one sets its scale and
 look, and these cards hold what is known so that nothing built before then stands in the way ([the
 rules](../../../rendering.md#what-a-new-effect-keeps-to)). The first leaves are the rooms' [pot
 plants](../../01-to-do/rendering/p4-ft-j133e-pot-plants.md), and haze is
 [J134a](../../01-to-do/rendering/p4-ft-j134a-haze-over-everything.md)'s.
 
-Terrain comes first. Plants need ground to stand on, and water a shore.
+Terrain comes first. Plants need ground to stand on, and water a shore. Its steps follow [a
+design](../../../terrain.md), and the first is next (the user's, 2026-12-27).
 
 ## Cards
 
-- [ ] [Terrain](../../01-to-do/rendering/p6-ft-j136a-terrain.md)
+- [ ] [Terrain](../../01-to-do/rendering/p0-ft-j136a-terrain.md)
+- [ ] [Ground painted and blended](../../01-to-do/rendering/p6-ft-j136f-ground-painted-and-blended.md)
+- [ ] [Ground in many tiles](../../01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md)
+- [ ] [Ground seen from far off](../../01-to-do/rendering/p6-ft-j136h-ground-seen-from-far-off.md)
+- [ ] [Cliffs, holes and caves](../../01-to-do/rendering/p6-ft-j136i-cliffs-holes-and-caves.md)
+- [ ] [Tracks and wet ground](../../01-to-do/rendering/p6-ft-j136j-tracks-and-wet-ground.md)
+- [ ] [Ground close to the camera](../../01-to-do/rendering/p6-ft-j136k-ground-close-to-the-camera.md)
+- [ ] [Shadows of far hills](../../01-to-do/rendering/p6-ft-j136l-shadows-of-far-hills.md)
 - [ ] [Plants by the thousand](../../01-to-do/rendering/p6-ft-j136b-plants-by-the-thousand.md)
 - [ ] [Cut-out leaves by meshlets](../../01-to-do/rendering/p6-ft-j136c-cut-out-leaves-by-meshlets.md)
 - [ ] [Far stand-ins for plants](../../01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md)

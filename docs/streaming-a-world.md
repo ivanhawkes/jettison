@@ -171,8 +171,8 @@ their colours in one small texture. It is drawn until every model of the piece i
 by the fade the levels of detail have, so a piece is never seen half there.
 
 Lamps in a piece that is away light nothing; the far model glows where they are. Ground beyond the
-near tiles is the coarse levels of its height field, which
-[J136a](kanban/01-to-do/rendering/p6-ft-j136a-terrain.md) needs anyway. Within a piece that is in,
+near tiles is each tile's own coarsest meshlets, always loaded
+([terrain](terrain.md#recommended-a-tile-is-a-model)). Within a piece that is in,
 [geometry](rendering.md#streaming-meshlets) and [textures](rendering.md#streaming-textures) stream
 as they do now.
 
@@ -235,7 +235,7 @@ of a piece from a cold disk.
 Three open cards gain a few lines each:
 [J144](kanban/01-to-do/content-and-mods/p2-ft-j144-groups-placed-as-one.md) (a group comes and goes
 as the scene runs, and gives the simulation nothing),
-[J136a](kanban/01-to-do/rendering/p6-ft-j136a-terrain.md) (a tile is a piece, its collision all held
+[J136a](kanban/01-to-do/rendering/p0-ft-j136a-terrain.md) (a tile is a piece, its collision all held
 at first) and [J156](kanban/01-to-do/simulation/p3-ft-j156-navigation-meshes.md) (a mesh a piece,
 joined at the edges). There is no card for the streaming itself: the game that needs it calls for
 it.

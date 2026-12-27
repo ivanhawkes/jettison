@@ -8,7 +8,7 @@ params:
     due: null
     dependencies:
         - p4-ft-j133e-pot-plants
-        - p6-ft-j136a-terrain
+        - p0-ft-j136a-terrain
         - p6-ft-j136c-cut-out-leaves-by-meshlets
     references:
         - p6-ep-j136-ground-plants-and-water
