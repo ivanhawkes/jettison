@@ -348,4 +348,11 @@ void EvaluateParameters(
 // mesh with no tangents, which the cook makes for any that has texture coordinates, draws as a plain
 // surface and mirrors the environment alone.
 bool MayMirror(const ProgramDefinition &program, const ResolvedMaterial &material, float reach = 1.0f);
+
+// What the material, on a mesh whose sets it reads so, reads of what the mesh's vertices hand on, as
+// vertex_reads.glsl's bits: a colour the mesh has, sets past the first, the scale on a glow it may
+// have, and the tangents a normal map or a lobe wants. All of them for a surface not laid out as mesh's
+// (ProgramHit).
+std::uint32_t VertexReads(
+    const ProgramDefinition &program, const ResolvedMaterial &material, const MaterialSets &sets);
 } // namespace Jettison::Geometry

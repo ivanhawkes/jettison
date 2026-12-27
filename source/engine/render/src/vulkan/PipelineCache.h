@@ -56,6 +56,10 @@ inline constexpr std::uint32_t kAlphaTestVariantConstant = 2;
 // scene from (Geometry::MayMirror): constant_id 3, a bool (lighting.glsl's kMirrors).
 inline constexpr std::uint32_t kMirrorsConstant = 3;
 
+// The specialisation constant a fragment stage reads what it may take of its vertices from:
+// constant_id 4, a uint (vertex_reads.glsl's kVertexReads).
+inline constexpr std::uint32_t kVertexReadsConstant = 4;
+
 // A lit program's variant that takes shadows by rays (lighting.glsl's RAY_QUERY) is a program
 // of its own, under its name with this.
 inline constexpr const char *kRayVariantSuffix = "_rays";
@@ -135,6 +139,10 @@ struct RenderState
 	// The rendering's stencil attachment, which is the depth target's own aspect where both are
 	// attached.
 	VkFormat stencilFormat{VK_FORMAT_UNDEFINED};
+
+	// What the fragment stage reads of the vertices' outputs, given as specialisation constant
+	// kVertexReadsConstant: all there is, or less where what is drawn is known to need less.
+	std::uint32_t reads{~0u};
 
 	friend auto operator<=>(const RenderState &, const RenderState &) = default;
 };

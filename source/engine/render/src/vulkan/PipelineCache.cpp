@@ -551,12 +551,14 @@ std::pair<Owned<VkPipeline>, bool> PipelineCache::Create(const PipelineBuild &bu
 	const bool depthOnly = state.colorFormat == VK_FORMAT_UNDEFINED;
 	const bool meshlets = state.vertices == VertexLayout::Meshlets;
 	// A stage that declares no such constant ignores it.
-	const std::array<std::uint32_t, 3> constants{
-	    key.variants, key.depthLaid ? VK_TRUE : VK_FALSE, key.mirrors ? VK_TRUE : VK_FALSE};
-	const std::array<VkSpecializationMapEntry, 3> entries{{
+	const std::array<std::uint32_t, 4> constants{
+	    key.variants, key.depthLaid ? VK_TRUE : VK_FALSE, key.mirrors ? VK_TRUE : VK_FALSE,
+	    state.reads};
+	const std::array<VkSpecializationMapEntry, 4> entries{{
 	    {kVariantsConstant, 0, sizeof(std::uint32_t)},
 	    {kDepthLaidConstant, sizeof(std::uint32_t), sizeof(VkBool32)},
 	    {kMirrorsConstant, 2 * sizeof(std::uint32_t), sizeof(VkBool32)},
+	    {kVertexReadsConstant, 3 * sizeof(std::uint32_t), sizeof(std::uint32_t)},
 	}};
 	const VkSpecializationInfo specialisation{
 	    entries.size(), entries.data(), sizeof(constants), constants.data()};

@@ -462,6 +462,13 @@ class MaterialCache
 		// The last frame that placed its block.
 		std::uint64_t parameterFrame{~std::uint64_t{0}};
 		Binding binding;
+
+		// Its material's pipelines for meshlets again, made for what the material reads of these
+		// meshes' vertices alone (Geometry::VertexReads): the same picture for less, drawn with once
+		// they are made.
+		Binding lean;
+		std::vector<PipelineRef> asked;
+		bool leanMade{false};
 	};
 
 	using SetRoles = std::pair<std::vector<std::string>, std::vector<std::string>>;
@@ -481,6 +488,9 @@ class MaterialCache
 		Binding pipelines;
 		std::vector<PipelineRef> asked;
 		bool made{false};
+
+		// The program's name.
+		std::string program;
 
 		// Its program's ProgramDefinition::streams.
 		bool streams{false};
@@ -563,10 +573,11 @@ class MaterialCache
 
 	// The pipelines of a program built with the variants a material uses, and by whether it may mirror
 	// (Geometry::MayMirror), asked for the first time and listed in asked: what a binding binds but its
-	// block, once all of them are made.
+	// block, once all of them are made. Those for meshlets read what is said of their vertices
+	// (RenderState::reads).
 	Binding Pipelines(
 	    const std::string &name, const Program &program, const Geometry::ResolvedMaterial &material,
-	    std::vector<PipelineRef> &asked);
+	    std::vector<PipelineRef> &asked, std::uint32_t meshletReads = ~0u);
 
 	// Whether every one of a material's pipelines is made, waited for where the cache is settled;
 	// throws for one that could not be.

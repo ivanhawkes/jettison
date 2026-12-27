@@ -2160,6 +2160,12 @@ A program with no `.mesh.spv`, such as a game's own, draws indexed.
   position and normal from its page, through the page's stream table, and every output through the
   vertex stage's own code (`mesh_stage.glsl`, which `mesh.vert` includes too), so the two paths
   compute `gl_Position`, invariant, the same way. A model cut into larger meshlets draws indexed.
+- **What the vertices hand on is what a small triangle costs,** drawn or hidden, more than what is worked out at its pixels, so a fragment stage reads only what its material needs. The driver leaves out what
+  no stage reads. A material's pipelines for meshlets are made for what it reads on the meshes it is drawn on (`Geometry::VertexReads`, `include/vertex_reads.glsl`): a colour, sets past the
+  first, a glow's scale, tangents; and the prepass's for whether shadows are soft. The picture is the same, and drawn with the full pipelines until these are made. A vertex colour, a second set or a normal map is
+  thus worth leaving off a mesh seen by the thousand.
+- **Tried and dearer (J173):** leaving out in the mesh stage, by `gl_CullPrimitiveEXT` or by packing what is left, the triangles that cover no sample or that the depth pyramid hides, on the RTX 5060 Ti. What it saves is
+  less than the shared memory and the second look at each vertex take.
 - **The meshlet buffer**, one a model (`PackMeshlets`, `render/vulkan/Model.h`), made with its
   other buffers and read by device address: a header, the cull, group and draw tables of its
   meshlets, and a page table, the address of each of its pages' slot in the

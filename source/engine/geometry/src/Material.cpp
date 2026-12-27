@@ -21,13 +21,14 @@ namespace
 constexpr std::array<std::string_view, 4> kGlows{"emissive", "emissiveStrength", "color", "night"};
 
 // The shaders' own source, as C++: where alpha_test.glsl's masked depth programs read a masked
-// material's base colour and cutoff.
+// material's base colour and cutoff, and what a pipeline reads of its vertices.
 namespace Glsl
 {
 using namespace glm;
 #define JETTISON_ALPHA_TEST_LAYOUT
 #include "alpha_test.glsl"
 #undef JETTISON_ALPHA_TEST_LAYOUT
+#include "vertex_reads.glsl"
 } // namespace Glsl
 
 
@@ -484,6 +485,41 @@ bool MayMirror(const ProgramDefinition &program, const ResolvedMaterial &materia
 		if (animation.parameter == kMetallicRoughness || animation.parameter == limitIndex)
 			return true;
 	return material.parameters[kMetallicRoughness].y < material.parameters[limitIndex].x * reach;
+}
+
+
+std::uint32_t VertexReads(
+    const ProgramDefinition &program, const ResolvedMaterial &material, const MaterialSets &sets)
+{
+	if (program.hit != ProgramHit::Surface && program.hit != ProgramHit::Triplanar)
+		return Glsl::kReadsAll;
+
+	// Where both layouts have them, as mesh.frag's kEmissive and kNormalTexture.
+	constexpr std::size_t kEmissive = 1;
+	constexpr std::size_t kNormalTexture = 3;
+	std::uint32_t reads = Glsl::kReadsAll;
+	if (!sets.color)
+		reads &= ~Glsl::kReadsColour;
+	if (std::ranges::all_of(
+	        sets.slotSets, [](std::uint8_t set) { return set == 0 || set == MaterialSets::kNoSet; }))
+		reads &= ~Glsl::kReadsSets;
+	const glm::vec4 &emissive = material.parameters[kEmissive];
+	if ((emissive.a == 0.0f || glm::vec3{emissive} == glm::vec3{0.0f}) &&
+	    std::ranges::none_of(
+	        material.animations, [](const ResolvedMaterial::Animation &animation)
+	        { return animation.parameter == kEmissive; }))
+		reads &= ~Glsl::kReadsGlow;
+
+	// The variants that read none: any other may.
+	std::uint32_t lobes = material.variants;
+	for (std::size_t bit = 0; bit < program.variants.size(); ++bit)
+		if (const std::string &name = program.variants[bit].name;
+		    name == "doubleSided" || name == "through")
+			lobes &= ~(1u << bit);
+	if (lobes == 0 &&
+	    (program.hit == ProgramHit::Triplanar || material.textures[kNormalTexture].empty()))
+		reads &= ~Glsl::kReadsTangent;
+	return reads;
 }
 
 

@@ -467,7 +467,9 @@ void main()
 	vec3 normal = ground.normal;
 	bool showWrinkles = false;
 #else
-	vec4 emissive = MaterialParameter(kEmissive) * fragEmissiveScale;
+	vec4 emissive = (kVertexReads & kReadsGlow) != 0u
+	                    ? MaterialParameter(kEmissive) * fragEmissiveScale
+	                    : vec4(0.0);
 #ifndef TRIPLANAR
 	emissive.a *= MaterialParameter(kEmissiveStrength).x;
 #endif
@@ -493,7 +495,8 @@ void main()
 	bool showWrinkles = false;
 #ifndef TRIPLANAR
 	// A slot that holds the flat fallback has no map, and its surface keeps the vertex normal as it was.
-	if (MaterialTextureIndex(kNormalTexture) != kFlatNormalTexture)
+	if ((kVertexReads & kReadsTangent) != 0u &&
+	    MaterialTextureIndex(kNormalTexture) != kFlatNormalTexture)
 		normal = MappedNormal(
 		    fragNormal, fragTangent,
 		    MaterialTexture(kNormalTexture, MaterialTexCoord(kNormalTexture)).xyz,
@@ -524,14 +527,16 @@ void main()
 		}
 	}
 #endif
-#ifdef TRIPLANAR
-	vec4 albedo = baseTexel * MaterialParameter(kBaseColor) * fragColor;
-#else
-	bool skySeen = MaterialParameter(kSkySeen).x > 0.0;
-	vec4 albedo = baseTexel * MaterialParameter(kBaseColor) * (skySeen ? vec4(1.0) : fragColor);
-	if (skySeen)
-		surfaceTexel.r *= fragColor.r;
+	vec4 albedo = baseTexel * MaterialParameter(kBaseColor);
+	if ((kVertexReads & kReadsColour) != 0u)
+	{
+#ifndef TRIPLANAR
+		if (MaterialParameter(kSkySeen).x > 0.0)
+			surfaceTexel.r *= fragColor.r;
+		else
 #endif
+			albedo *= fragColor;
+	}
 	Surface surface = Surface(
 	    albedo.rgb, clamp(metallicRoughness.x * surfaceTexel.b, 0.0, 1.0),
 	    clamp(metallicRoughness.y * surfaceTexel.g, 0.0, 1.0));

@@ -17,6 +17,7 @@
 #include "motion.glsl"
 #include "ray_start.glsl"
 #include "temporal.glsl"
+#include "vertex_reads.glsl"
 #endif
 
 // The opaque depth prepass's colour (docs/rendering.md, "The frame"): beside the depth, each
@@ -127,8 +128,9 @@ void main()
 	// Facing the camera, as the shading bends it: a back face seen through a gap is still a surface.
 	if (!Fronts())
 		normal = -normal;
-	outNormal = vec4(normal * 0.5 + 0.5, frame.sunDisc.w != 0.0 ? ShadowLift() : 1.0);
-	if (frame.clusterDepth.z != 0.0)
+	const bool leaves = (kVertexReads & kReadsLeave) != 0u;
+	outNormal = vec4(normal * 0.5 + 0.5, leaves && frame.sunDisc.w != 0.0 ? ShadowLift() : 1.0);
+	if (leaves && frame.clusterDepth.z != 0.0)
 		outObject.y = PackLeave(fragPrepassLeave.x, ShadowBulge(ViewPointHere()));
 #ifdef ALPHA_TEST
 	if (LaidCoverage(

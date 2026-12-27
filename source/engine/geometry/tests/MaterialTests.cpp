@@ -162,6 +162,57 @@ TEST_CASE("Material: a material that can never mirror the scene is known by its 
 }
 
 
+TEST_CASE(
+    "Material: what a material reads of its mesh's vertices is no more than its values and sets need")
+{
+	const std::filesystem::path shaders = std::filesystem::path{JETTISON_ASSET_SOURCE_DIR} / "shaders";
+	const auto read = [&](const char *name)
+	{ return ReadProgram(Jettison::Core::ReadTextFile(shaders / name), name); };
+	const ProgramDefinition mesh = read("mesh.program.yaml");
+	const auto reads =
+	    [](const ProgramDefinition &program, const std::string &values, const MaterialSets &sets = {})
+	{
+		const MaterialDefinition material =
+		    ReadMaterial("version: 1\nprogram: any\n" + values, "any.material.yaml");
+		return VertexReads(program, ResolveMaterial(program, material, "any.material.yaml"), sets);
+	};
+
+	// vertex_reads.glsl's.
+	constexpr std::uint32_t kColour = 1;
+	constexpr std::uint32_t kSets = 2;
+	constexpr std::uint32_t kGlow = 4;
+	constexpr std::uint32_t kTangent = 8;
+	const std::uint32_t least = reads(mesh, "");
+	CHECK((least & (kColour | kSets | kGlow | kTangent)) == 0);
+	MaterialSets sets;
+	sets.slotSets[0] = 0;
+	CHECK(reads(mesh, "", sets) == least);
+	sets.slotSets[2] = 1;
+	CHECK(reads(mesh, "", sets) == (least | kSets));
+	sets = {};
+	sets.color = 0;
+	CHECK(reads(mesh, "", sets) == (least | kColour));
+
+	CHECK(reads(mesh, "parameters:\n  - {name: emissive, value: [1, 1, 1, 5]}\n") == (least | kGlow));
+	CHECK(reads(mesh, "parameters:\n  - {name: emissive, value: [1, 1, 1, 0]}\n") == least);
+	CHECK(
+	    reads(
+	        mesh, "animated:\n  - {name: emissive, wave: Sine, period: 4, from: [0, 0, 0, 0], "
+	              "to: [0, 1, 0, 1]}\n") == (least | kGlow));
+
+	CHECK(
+	    reads(mesh, "textures:\n  - {slot: normal, path: textures/n.linear.png}\n") ==
+	    (least | kTangent));
+	CHECK(
+	    reads(mesh, "parameters:\n  - {name: anisotropy, value: [1, 0, 0, 0]}\n") ==
+	    (least | kTangent));
+	CHECK(reads(mesh, "parameters:\n  - {name: doubleSided, value: [1, 0, 0, 0]}\n") == least);
+
+	// A layout of its own is not known.
+	CHECK(reads(read("glass.program.yaml"), "") == (least | kColour | kSets | kGlow | kTangent));
+}
+
+
 TEST_CASE("Material: what a ray hits is read by the layout the program's descriptor names")
 {
 	// reflections.glsl's kHit* places.
@@ -188,6 +239,7 @@ TEST_CASE("Material: what a ray hits is read by the layout the program's descrip
 	CHECK(mesh.parameters[3].name == "normalScale");
 	CHECK(mesh.parameters[4].name == "emissiveStrength");
 	CHECK(mesh.parameters[25].name == "skySeen");
+	CHECK(mesh.parameters[26].name == "through");
 	CHECK(triplanar.parameters[3].name == "triplanar");
 	CHECK(unlit.parameters[0].name == "color");
 	CHECK(unlit.textures[0].name == "color");

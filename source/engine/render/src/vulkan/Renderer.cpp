@@ -55,6 +55,7 @@ namespace Glsl
 using namespace glm;
 #include "debug_view.glsl"
 #include "soft_shadows.glsl"
+#include "vertex_reads.glsl"
 
 #include "glossy.glsl"
 
@@ -2197,6 +2198,8 @@ void Renderer::CreatePipelines()
 	prepass.secondColorFormat = m_softShadows ? kLeavingIdFormat : kObjectIdFormat;
 	prepass.depthFormat = m_depthFormat;
 	prepass.thirdColorFormat = kMotionFormat;
+	if (!m_softShadows)
+		prepass.reads &= ~Glsl::kReadsLeave;
 	m_prepassPipeline = m_pPipelines->Ask({kPrepassProgram, prepass, m_meshLayout});
 	if (m_meshlets)
 	{

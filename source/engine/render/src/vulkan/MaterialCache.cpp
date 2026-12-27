@@ -569,7 +569,7 @@ RenderState MaterialCache::OverlaidMotionState(VkCullModeFlags cullMode) const
 
 MaterialCache::Binding MaterialCache::Pipelines(
     const std::string &name, const Program &program, const Geometry::ResolvedMaterial &material,
-    std::vector<PipelineRef> &asked)
+    std::vector<PipelineRef> &asked, std::uint32_t meshletReads)
 {
 	const auto ask = [&](const PipelineKey &key) { return asked.emplace_back(m_pipelines.Ask(key)); };
 	const std::uint32_t variants = material.variants;
@@ -663,6 +663,7 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	{
 		RenderState meshlets = state;
 		meshlets.vertices = VertexLayout::Meshlets;
+		meshlets.reads = meshletReads;
 		binding.meshletPipeline = ask({name, meshlets, m_sceneLayout, drawn, true});
 		binding.rayMeshletPipeline = program.rayVariant
 		                                 ? ask({rayName, meshlets, m_rayLayout, drawn, true, mirrors})
@@ -672,6 +673,7 @@ MaterialCache::Binding MaterialCache::Pipelines(
 			RenderState spread = m_glossyState;
 			spread.cullMode = state.cullMode;
 			spread.vertices = VertexLayout::Meshlets;
+			spread.reads = meshletReads;
 			binding.glossyMeshletPipeline =
 			    ask({glossyName, spread, m_rayLayout, drawn, true, mirrors});
 		}
@@ -749,12 +751,20 @@ const MaterialCache::Binding *MaterialCache::Resolve(
 	auto [found, made] =
 	    material.bound.try_emplace(SetRoles{model.m_texCoordRoles, model.m_colorRoles});
 	BoundMaterial &bound = found->second;
-	if (made)
+	if (!bound.leanMade && !bound.failed)
 	{
 		try
 		{
-			bound.sets = Geometry::ResolveSets(
-			    material.resolved, model.m_texCoordRoles, model.m_colorRoles, virtualPath);
+			if (made)
+			{
+				bound.sets = Geometry::ResolveSets(
+				    material.resolved, model.m_texCoordRoles, model.m_colorRoles, virtualPath);
+				const Program &program = GetProgram(material.program);
+				bound.lean = Pipelines(
+				    material.program, program, material.resolved, bound.asked,
+				    Geometry::VertexReads(program.definition, material.resolved, bound.sets));
+			}
+			bound.leanMade = AllMade(bound.asked);
 		}
 		catch (const std::exception &error)
 		{
@@ -771,6 +781,12 @@ const MaterialCache::Binding *MaterialCache::Resolve(
 	if (bound.parameterFrame != m_frame)
 	{
 		bound.binding = material.binding;
+		if (bound.leanMade)
+		{
+			bound.binding.meshletPipeline = bound.lean.meshletPipeline;
+			bound.binding.rayMeshletPipeline = bound.lean.rayMeshletPipeline;
+			bound.binding.glossyMeshletPipeline = bound.lean.glossyMeshletPipeline;
+		}
 		bound.binding.parameterOffset = static_cast<std::uint32_t>(parameters.size());
 		AppendBlock(material.slots, bound.sets, material.resolved, time, parameters);
 		bound.parameterFrame = m_frame;
@@ -833,6 +849,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 				material.resolved = std::move(resolved);
 				material.bound.clear();
 				material.pipelines = pipelines;
+				material.program = definition.program;
 				material.asked = std::move(asked);
 				material.made = made;
 				material.streams = program.definition.streams;
