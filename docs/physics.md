@@ -83,7 +83,9 @@ of that layer would meet, and with none, everything ([casts and picking](#casts-
 snapshot pick is cast as one with `PickOptions::layer`, by the same rule, read from the definitions
 (`PhysicsWorld::Layers`, or the picker's own); `Physics::LayersMeet` is the rule over the
 definitions. Steering leaves out of a vehicle's clearance what it would pass through, a body its
-layer does not meet or one of its group ([AI](ai.md#steering)).
+layer does not meet or one of its group ([AI](ai.md#steering)). A layer with `steeredRound: false`
+is one steering does not go round at all, for a floor or a tile of ground, which the sphere holding
+its shape does not stand for; its bodies collide as any others do.
 
 ### Shapes
 

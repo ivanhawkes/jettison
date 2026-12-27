@@ -22,6 +22,10 @@ struct LayerDefinition
 {
 	// The layers it meets, by name, each one defined.
 	std::vector<std::string> meets;
+
+	// Whether steering goes round the bodies in it, each taken as the sphere that holds its shape:
+	// false for ground, which that sphere does not stand for. It changes nothing in what collides.
+	bool steeredRound{true};
 };
 
 // A game's layers by name, as PhysicsWorld::DefineLayers takes them.

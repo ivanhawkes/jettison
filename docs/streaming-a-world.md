@@ -203,7 +203,6 @@ Paths are under `source/engine/` but for the sample's. *Now* is cheap and preven
 | --- | --- | --- |
 | `scene/src/Scene.cpp` | `Scene::Load` empties the scene first, and every id is in one flat list. No tree can be added or taken away by a file | Now, in J144 |
 | `source/samples/ground/src/Ground.cpp`, `sim/src/SimWorld.cpp` | Still ground is made at the start and saved as anything else is, with nothing to say what content it came from | Now: J160 |
-| `ai/src/Steering.cpp` | A body is a sphere: whatever drives on a wide floor is inside one, and is turned aside. The widest shape defined widens every search | Now: J161 |
 | `physics/src/PhysicsWorld.cpp`, shapes | `DefineShape` is for the start: built on the caller's thread, its definition kept beside Jolt's shape, never let go; a load refuses a name not defined | Later: a maker asked by name, as run-time frames have |
 | `physics/src/PhysicsWorld.cpp`, `Step` and `Save` | Walk and write every body, still ones too | Later: a body or two a piece keeps them few |
 | `physics/include/jettison/physics/Shape.h` | No height field | J136a |
@@ -232,7 +231,6 @@ of a piece from a cold disk.
 | Card | Priority | What |
 | --- | --- | --- |
 | J160 Authored things known by name | p1 | So a save and a changed level can agree |
-| J161 Ground that steering does not go round | p3 | A floor is no ball to be turned aside from |
 
 Three open cards gain a few lines each:
 [J144](kanban/01-to-do/content-and-mods/p2-ft-j144-groups-placed-as-one.md) (a group comes and goes

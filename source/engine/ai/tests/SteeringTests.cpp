@@ -466,6 +466,50 @@ TEST_CASE("Steering: a ship flies straight through what its layer or its group w
 }
 
 
+TEST_CASE("Steering: a ship steered across a wide floor goes round a crate on it to the other side")
+{
+	Fixture fixture;
+	Physics::ShapeDefinition box;
+	box.halfExtents = {200.0f, 0.5f, 200.0f};
+	fixture.physics.DefineShape("floor", box);
+	box.halfExtents = {1.5f, 1.5f, 1.5f};
+	fixture.physics.DefineShape("crate", box);
+	fixture.physics.DefineLayers(
+	    {{"ground", {.meets = {"ship"}, .steeredRound = false}}, {"ship", {}}});
+	entt::registry &registry = fixture.world.Registry();
+	const auto put = [&](const char *shape, const glm::dvec3 &offset)
+	{
+		const entt::entity entity = registry.create();
+		registry.emplace<Sim::Transform>(entity, Sim::Transform{Fixture::StationAt(0.0) + offset});
+		registry.emplace<Sim::InFrame>(entity, kHarbour);
+		registry.emplace<Physics::OnRails>(entity, std::string{kStation}, offset);
+		registry.emplace<Physics::LocalFrame>(entity, std::string{kStation});
+		registry.emplace<Physics::Body>(entity, Physics::Body{Physics::BodyKind::Kinematic, shape});
+		return entity;
+	};
+
+	// The floor's top 2.5 m below the ship's middle, the crate on it in the way.
+	registry.get<Physics::Body>(put("floor", {1000.0, -3.0, 0.0})).layer = "ground";
+	const entt::entity crate = put("crate", {1000.0, -1.0, 0.0});
+	const glm::dvec3 to{1000.0, 0.0, -150.0};
+	const entt::entity ship = fixture.Ship({1000.0, 0.0, 150.0}, Point(to, 20.0f));
+	registry.get<Physics::Body>(ship).layer = "ship";
+	double nearest = std::numeric_limits<double>::infinity();
+	for (int step = 0; step < 60 * 90 && !registry.get<Ai::Destination>(ship).arrived; ++step)
+	{
+		fixture.Step();
+		nearest = std::min(
+		    nearest, glm::distance(fixture.FromStation(ship), fixture.FromStation(crate)));
+	}
+	CHECK(registry.get<Ai::Destination>(ship).arrived);
+	CHECK(glm::distance(fixture.FromStation(ship), to) < 6.0);
+	CHECK(fixture.collisions.empty());
+
+	// The crate's 2.6 m sphere, the ship's 6.7 m and the 20 m clearance.
+	CHECK(nearest > 25.0);
+}
+
+
 TEST_CASE("Steering: a ship kept clear by its shape is not stopped by what it would pass through")
 {
 	// Parked on the way to a point 100 m ahead: in another local frame, or of the ship's group.

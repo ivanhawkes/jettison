@@ -610,6 +610,19 @@ void Steering::Step(Sim::SimWorld &world)
 		return found->second;
 	};
 
+	const Physics::LayerDefinitions &layers = m_physics.Layers();
+
+	// Whether a body is one to go round: not a sensor, nor in a layer steering leaves be.
+	const auto goneRound = [&](const Physics::Body &body)
+	{
+		if (body.sensor)
+			return false;
+		if (!body.layer)
+			return true;
+		const auto found = layers.find(*body.layer);
+		return found == layers.end() || found->second.steeredRound;
+	};
+
 	// The fastest body in each local frame as the step begins, as it is asked for: the most anything
 	// there can close on a vehicle at, its own speed aside.
 	std::map<std::pair<std::uint64_t, std::string>, double> fastest;
@@ -629,8 +642,32 @@ void Steering::Step(Sim::SimWorld &world)
 		return found->second;
 	};
 
+	// How far a shape of what is near can reach beyond its place: the widest shape defined, or, where
+	// a layer is not steered round, the widest body to go round in the local frame, as it is asked
+	// for, so that ground does not widen every search.
 	const double largest = m_physics.LargestShapeRadius();
-	const Physics::LayerDefinitions &layers = m_physics.Layers();
+	const bool someLeft = std::ranges::any_of(
+	    layers, [](const auto &layer) { return !layer.second.steeredRound; });
+	std::map<std::pair<std::uint64_t, std::string>, double> widest;
+	const auto widestIn = [&](std::uint64_t frame, std::string_view localFrame)
+	{
+		if (!someLeft)
+			return largest;
+		std::pair<std::uint64_t, std::string> key{frame, std::string{localFrame}};
+		auto found = widest.find(key);
+		if (found == widest.end())
+		{
+			double most = 0.0;
+			for (const auto [entity, body, inFrame] :
+			     registry.view<const Physics::Body, const Sim::InFrame>().each())
+				if (inFrame.frame == frame && goneRound(body) &&
+				    Physics::LocalFrameOf(registry, entity) == localFrame)
+					most = std::max(most, m_physics.ShapeRadius(body.shape));
+			found = widest.emplace(std::move(key), most).first;
+		}
+		return found->second;
+	};
+
 	std::vector<entt::entity> near;
 	std::vector<Obstacle> obstacles;
 	std::vector<Obstacle> neighbours;
@@ -719,12 +756,13 @@ void Steering::Step(Sim::SimWorld &world)
 			const double reach = std::max(
 			                         {lookahead * 2.0 * maxSpeed, lookahead * closing,
 			                          closing * closing / (2.0 * braking)}) +
-			                     agent.radius + largest + std::max(clearance, separation);
+			                     agent.radius + widestIn(frame, localFrame) +
+			                     std::max(clearance, separation);
 			index->QuerySphere(agent.position, reach, near);
 			for (const entt::entity entity : near)
 			{
 				const auto *body = registry.try_get<Physics::Body>(entity);
-				if (entity == vehicle || !body || body->sensor ||
+				if (entity == vehicle || !body || !goneRound(*body) ||
 				    Physics::LocalFrameOf(registry, entity) != localFrame)
 					continue;
 

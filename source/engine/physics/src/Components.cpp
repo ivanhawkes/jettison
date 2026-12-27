@@ -166,7 +166,8 @@ void RegisterTypes()
 		    .Field<&ShapeDefinition::indices>("indices", kDefined)
 		    .Field<&ShapeDefinition::parts>("parts", kDefined);
 		RegisterType<LayerDefinition>("Physics.Layer")
-		    .Field<&LayerDefinition::meets>("meets", kDefined);
+		    .Field<&LayerDefinition::meets>("meets", kDefined)
+		    .Field<&LayerDefinition::steeredRound>("steeredRound", kDefined);
 
 		RegisterType<PartDefinition>("Physics.PartDefinition")
 		    .Field<&PartDefinition::name>("name", kDefined)

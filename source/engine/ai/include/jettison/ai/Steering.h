@@ -259,11 +259,14 @@ void StopSteering(entt::registry &registry, entt::entity vehicle);
 //      is going and as fast as the fastest body in its local frame is, the further of what they close
 //      in the lookahead and what it takes to brake from that, so neither a slow destination nor fast
 //      traffic hides what it has to brake for; widened by the largest shape
-//      (Physics::PhysicsWorld::LargestShapeRadius) and the larger of its clearance and separation.
-//      Bodies but sensors are obstacles, each the sphere of its shape's ShapeRadius, but for what a
-//      destination kept clear of by its shape leaves out (byShape) and what the vehicle would pass
-//      through: a body its layer does not meet (Physics::LayersMeet), or one of its own group. The
-//      dynamic bodies among them, vehicles, are its neighbours.
+//      (Physics::PhysicsWorld::LargestShapeRadius), or, where a layer is not steered round, the widest
+//      of a body to go round in its local frame, and the larger of its clearance and separation.
+//      Bodies but sensors, and those
+//      of a layer not steered round (Physics::LayerDefinition::steeredRound), are obstacles, each the
+//      sphere of its shape's ShapeRadius, but for what a destination kept clear of by its shape leaves
+//      out (byShape) and what the vehicle would pass through: a body its layer does not meet
+//      (Physics::LayersMeet), or one of its own group. The dynamic bodies among them, vehicles, are
+//      its neighbours.
 //   3. Its velocity: Seek to a waypoint, Arrive at the destination, then Avoid and Separate (but
 //      past its waypoints to a destination kept clear by its shape, which it lands on), braked
 //      for every obstacle together and held to the destination's speed relative to how the place it

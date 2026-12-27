@@ -325,6 +325,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   frame in identifier order, and a sphere's closest approach is arithmetic, where a cast a vehicle a
   step is a query into a Jolt world. What keeps a vehicle off a hull is that it never closes on an
   obstacle faster than it can stop before the clearance, whatever the turn aside does. [AI](ai.md)
+- **Ground is a layer steering does not go round** (2026-12-27, J161; a best guess, open to change).
+  A floor's sphere holds all that stands on it, so `LayerDefinition::steeredRound` false leaves a
+  layer's bodies out of steering's obstacles, and collision is untouched. Where a layer is so, a
+  vehicle's search is widened by the widest body it would go round in its local frame, found from
+  the bodies each step, so it is the same in a world made, loaded or a client's; where none is, by
+  the widest shape defined, with no scan of the bodies, of which a space world has thousands. What
+  keeps a vehicle off a hillside is not this. [AI](ai.md)
 - **The braking limits are met together, by iterated projection** (2026-12-10, the user's, from
   the module review's ai 2). Steering and separation propose a velocity; `Ai::Brake` holds it to
   each obstacle's limit in turn and then to its speed, sixteen passes at most (`kBrakingPasses`:

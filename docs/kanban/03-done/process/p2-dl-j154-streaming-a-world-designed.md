@@ -36,7 +36,7 @@ makes hard, by file. No code changed.
 
 **Met:** the document answers each question, the user agreed it, and the cards it calls for are written:
 [J160](../../01-to-do/simulation/p1-ft-j160-authored-things-known-by-name.md) and
-[J161](../../01-to-do/simulation/p3-ft-j161-ground-that-steering-does-not-go-round.md), with lines in J144, J136a and
+[J161](../simulation/p3-ft-j161-ground-that-steering-does-not-go-round.md), with lines in J144, J136a and
 J156.
 
 **Not checked:** the memory figures come from reading Jolt's allocation and not from a run, and J161's fault from

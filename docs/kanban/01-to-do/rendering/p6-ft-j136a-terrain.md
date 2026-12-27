@@ -36,7 +36,7 @@ Ground from a height field: drawn near and far, streamed, and walked and driven 
 - **Streaming**, by [the design](../../../streaming-a-world.md): a tile is a piece. What is drawn streams by the
   camera. Its collision is all held from the start, some 45 MB for 4 km square at a sample a metre, until a game's
   ground outgrows that.
-- **Steering** leaves the ground out ([J161](../simulation/p3-ft-j161-ground-that-steering-does-not-go-round.md)).
+- **Steering** leaves the ground out ([J161](../../03-done/simulation/p3-ft-j161-ground-that-steering-does-not-go-round.md)).
 - **Rays:** a coarse mesh of it in the ray structures, near the camera.
 - **Planets:** a flat field, or one wrapped on a sphere to land on? The game that asks decides, and it changes the
   most.

@@ -122,8 +122,12 @@ to their own right, so they part.
    [Scenes](scene.md)). Its reach is as far as it and what is near could close in its lookahead, or
    it takes to brake from that, whichever is further: at its speed or as fast as it is going, and
    as fast as the fastest body in its local frame is, so a slow destination does not hide fast
-   traffic. Every body but a sensor within reach is an obstacle, taken as the sphere
-   that holds its shape (`PhysicsWorld::ShapeRadius`), but for what the vehicle would pass
+   traffic, and it is widened by the widest such sphere of any shape defined
+   (`PhysicsWorld::LargestShapeRadius`) or, where a layer is not steered round, among the bodies of
+   its local frame that it would go round. Every body but a sensor within reach is an obstacle, taken as the sphere
+   that holds its shape (`PhysicsWorld::ShapeRadius`), but for the bodies of a layer not
+   [steered round](physics.md#layers-and-groups), ground that a sphere does not stand for (a
+   destination kept clear by its shape still sweeps the shape against it), and what the vehicle would pass
    through: a body its [layer](physics.md#layers-and-groups) does not meet
    (`Physics::LayersMeet`), or one of its own group. The dynamic ones are also neighbours to
    separate from.
