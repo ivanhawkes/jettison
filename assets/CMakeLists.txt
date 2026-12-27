@@ -131,6 +131,9 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/meshlet.mesh OUTPUT shaders/shadow_depth.mesh DEFINES SHADOW_DEPTH)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/meshlet.mesh OUTPUT shaders/depth_prepass.mesh DEFINES DEPTH_PREPASS MOTION)
+# The particles' step for those that land on what the camera sees.
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particles.comp OUTPUT shaders/particles_land.comp DEFINES LANDS)
 # The particles drawn in a transparent pass of their own, after the opaque pass has laid its
 # depth: faded where they near the surface behind them.
 jettison_compile_shader_variant(jettison_assets

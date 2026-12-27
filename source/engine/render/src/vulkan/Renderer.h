@@ -1286,6 +1286,7 @@ class Renderer : private GradeTables
 	PipelineRef m_outlinedTransparentPipeline;
 	PipelineRef m_outlinedBothFacesPipeline;
 	PipelineRef m_particleStepPipeline;
+	PipelineRef m_landingParticleStepPipeline;
 	PipelineRef m_particleSortPipeline;
 	PipelineRef m_particlePipeline;
 	PipelineRef m_softParticlePipeline;
@@ -1626,16 +1627,18 @@ class Renderer : private GradeTables
 	// which a frame with a soft emitter in view runs (m_frameSoft); and the frame with the copy and
 	// the transparent pass, which a frame with a refractive draw runs (m_frameRefraction). Each again
 	// with the passes that build and trace the acceleration structures, for a frame that something
-	// traces in (m_frameRays).
+	// traces in (m_frameRays); and each of all those, the second, with the particles' step waiting for
+	// the prepass, which a frame with one that lands on what it drew runs (m_frameLandings).
 	struct Plans
 	{
 		PassPlan plain;
 		PassPlan soft;
 		PassPlan refraction;
 	};
-	Plans m_plans;
-	Plans m_rayPlans;
+	std::array<Plans, 2> m_plans;
+	std::array<Plans, 2> m_rayPlans;
 	bool m_frameRays{false};
+	bool m_frameLandings{false};
 
 	// What the geometry budget leaves the acceleration structures this frame (WriteDeforms).
 	std::uint64_t m_rayRoom{0};
@@ -1702,6 +1705,7 @@ class Renderer : private GradeTables
 	uint32_t m_clusterBoundsPass{0};
 	uint32_t m_clusterLightsPass{0};
 	uint32_t m_particlePass{0};
+	uint32_t m_landingParticlePass{0};
 	uint32_t m_opaquePass{0};
 	uint32_t m_opaqueCopyPass{0};
 	uint32_t m_transparentPass{0};

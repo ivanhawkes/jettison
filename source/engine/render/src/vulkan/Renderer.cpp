@@ -177,6 +177,9 @@ constexpr VkDeviceSize kExposureReadBytes = offsetof(GpuExposure, metered);
 constexpr std::uint32_t kExposureBinding = 31;
 constexpr std::uint32_t kFinishedFrameBinding = 32;
 
+// The prepass's normals' binding there, which particles.comp reads.
+constexpr std::uint32_t kPrepassNormalsBinding = 33;
+
 // The widest blur of a soft shadow, in pixels, in a sample of a mean that takes no history: what is
 // left of the grain of its rays once that many are summed.
 constexpr float kMeanShadowBlur = 1.0f;
@@ -216,6 +219,13 @@ struct ParticlePushConstants
 	uint32_t width{0};
 	uint32_t stride{0};
 };
+
+
+// Whether an emitter's particles do anything where they meet a surface.
+bool Lands(const EmitterDraw &emitter)
+{
+	return emitter.gpu.layering.w != static_cast<float>(Scene::ParticleLanding::Pass);
+}
 
 
 // The order of a swapchain format's bytes, for one a screenshot can be written from: the 8-bit four
@@ -525,7 +535,7 @@ void Renderer::CreateLayouts()
 	// passes read, and the ambient access, which lighting.glsl reads; the copy of the opaque
 	// surfaces the refractive draws read (mesh.frag); and the sorted emitters' order, which
 	// particles_sort.comp writes, and the copied depth, which particle_soft fades by; and the
-	// prepass's depth, which depth_pyramid.comp reads.
+	// prepass's depth, which depth_pyramid.comp and particles.comp read.
 	constexpr VkShaderStageFlags kFragmentCompute =
 	    VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 	constexpr VkShaderStageFlags kVertexCompute =
@@ -589,6 +599,9 @@ void Renderer::CreateLayouts()
 	    {kExposureBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr});
 	frameBindings.push_back(
 	    {kFinishedFrameBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
+	     VK_SHADER_STAGE_COMPUTE_BIT, nullptr});
+	frameBindings.push_back(
+	    {kPrepassNormalsBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
 	     VK_SHADER_STAGE_COMPUTE_BIT, nullptr});
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
 
@@ -937,11 +950,18 @@ void Renderer::CreatePassList()
 
 	// Every emitter's slots stepped and its births made, in place: the buffer keeps its contents from
 	// frame to frame, and this frame's reads wait on the last frame's draws. Then the sorted emitters
-	// in view put in order, with barriers of the pass's own between its dispatches.
-	m_particlePass = m_passes.AddPass(
-	    "particles", PassKind::Compute,
-	    {{m_particlesResource, Usage::StorageWriteCompute},
-	     {m_particleOrderResource, Usage::StorageWriteCompute}});
+	// in view put in order, with barriers of the pass's own between its dispatches. A frame with an
+	// emitter whose particles land runs the second in the first's place, which reads what the prepass
+	// drew: this frame's surfaces, by this frame's camera, so nothing lands on where one was. The
+	// others do not wait for it.
+	std::vector<PassUse> particleUses{
+	    {m_particlesResource, Usage::StorageWriteCompute},
+	    {m_particleOrderResource, Usage::StorageWriteCompute}};
+	m_particlePass = m_passes.AddPass("particles", PassKind::Compute, particleUses);
+	particleUses.push_back({m_depthResource, Usage::SampledCompute});
+	particleUses.push_back({m_normalsResource, Usage::SampledCompute});
+	m_landingParticlePass =
+	    m_passes.AddPass("particles-landing", PassKind::Compute, std::move(particleUses));
 
 	// Ambient occlusion, before the opaque pass shades: the prepass's depth and normals read, and the
 	// result blurred. Recorded in a frame that has it on. By rays it reads each pixel's
@@ -1287,14 +1307,19 @@ void Renderer::CreatePassList()
 	    m_swapchainResource, m_pSwapchain->IsOffscreen() ? Usage::TransferRead : Usage::Present);
 	const auto compile = [&](std::span<const std::uint32_t> withoutRays)
 	{
-		const auto plan = [&](std::vector<std::uint32_t> without)
+		const auto plans = [&](std::uint32_t otherParticles)
 		{
-			without.insert(without.end(), withoutRays.begin(), withoutRays.end());
-			return m_passes.Compile(without);
+			const auto plan = [&](std::vector<std::uint32_t> without)
+			{
+				without.push_back(otherParticles);
+				without.insert(without.end(), withoutRays.begin(), withoutRays.end());
+				return m_passes.Compile(without);
+			};
+			return Plans{
+			    plan({m_opaqueCopyPass, m_softTransparentPass, m_transparentPass}),
+			    plan({m_opaqueCopyPass, m_transparentPass}), plan({m_softTransparentPass})};
 		};
-		return Plans{
-		    plan({m_opaqueCopyPass, m_softTransparentPass, m_transparentPass}),
-		    plan({m_opaqueCopyPass, m_transparentPass}), plan({m_softTransparentPass})};
+		return std::array{plans(m_landingParticlePass), plans(m_particlePass)};
 	};
 	if (!rays)
 	{
@@ -1710,6 +1735,8 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	    m_outputSampler, m_targets.depthCopySampleView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	const VkDescriptorImageInfo prepassDepth{
 	    m_outputSampler, m_targets.depthSampleView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	const VkDescriptorImageInfo prepassNormals{
+	    m_outputSampler, m_targets.normals.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	// Temporal anti-aliasing's own; the other slot's deformed vertices once that slot has them.
 	const std::uint32_t slot = &frame == &m_frames[0] ? 0 : 1;
 	const FrameData &other = m_frames[1 - slot];
@@ -1824,6 +1851,9 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	writes.push_back(image);
 	image.dstBinding = kFinishedFrameBinding;
 	image.pImageInfo = &finished;
+	writes.push_back(image);
+	image.dstBinding = kPrepassNormalsBinding;
+	image.pImageInfo = &prepassNormals;
 	writes.push_back(image);
 	if (m_rayShadows)
 	{
@@ -2190,6 +2220,7 @@ void Renderer::CreatePipelines()
 	}
 	m_particleLightPipeline = m_pPipelines->Get({"particle_light", particle, m_meshLayout});
 	m_particleStepPipeline = m_pPipelines->GetCompute("particles", m_particleLayout);
+	m_landingParticleStepPipeline = m_pPipelines->GetCompute("particles_land", m_particleLayout);
 	m_particleSortPipeline = m_pPipelines->GetCompute("particles_sort", m_particleLayout);
 	m_deformPipeline = m_pPipelines->GetCompute("deform", m_deformLayout);
 
@@ -3116,8 +3147,12 @@ void Renderer::WriteEmitters(
 	m_frameStats.particleSlots = m_particlePool.UsedSlots();
 
 	m_emitterScratch.clear();
+	m_frameLandings = false;
 	for (const EmitterDraw &draw : m_emitterDraws)
+	{
 		m_emitterScratch.push_back(draw.gpu);
+		m_frameLandings = m_frameLandings || Lands(draw);
+	}
 	const VkDeviceSize bytes = m_emitterScratch.size() * sizeof(GpuEmitter);
 	EnsureCapacity(frame, frame.emitters, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "emitters");
 	if (bytes != 0)
@@ -4845,7 +4880,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 				ready((*images)[other].image.handle);
 	}
 
-	const Plans &plans = m_frameRays ? m_rayPlans : m_plans;
+	const Plans &plans = (m_frameRays ? m_rayPlans : m_plans).at(m_frameLandings ? 1 : 0);
 	const PassPlan &plan = m_frameRefraction ? plans.refraction
 	                       : m_frameSoft     ? plans.soft
 	                                         : plans.plain;
@@ -4913,7 +4948,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 			RecordClusterBounds(frame, commandBuffer);
 		else if (planned.pass == m_clusterLightsPass)
 			RecordClusterLights(frame, commandBuffer);
-		else if (planned.pass == m_particlePass)
+		else if (planned.pass == (m_frameLandings ? m_landingParticlePass : m_particlePass))
 			RecordParticles(frame, commandBuffer);
 		else if (planned.pass == m_ssaoPass)
 			RecordAmbientOcclusion(frame, commandBuffer, false);
@@ -5443,15 +5478,20 @@ void Renderer::RecordParticles(const FrameData &frame, VkCommandBuffer commandBu
 {
 	if (m_emitterDraws.empty())
 		return;
-	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_particleStepPipeline);
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_particleLayout, 0, 1, &frame.frameSet, 0,
 	    nullptr);
 
 	// Every emitter, in view or not: what it made goes on moving while the camera looks away. Each
 	// dispatch touches its own share of the pool alone, so none waits on another.
+	VkPipeline bound = VK_NULL_HANDLE;
 	for (std::size_t emitter = 0; emitter < m_emitterDraws.size(); ++emitter)
 	{
+		const VkPipeline step =
+		    Lands(m_emitterDraws[emitter]) ? m_landingParticleStepPipeline : m_particleStepPipeline;
+		if (bound != step)
+			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, step);
+		bound = step;
 		const ParticlePushConstants pushConstants{static_cast<uint32_t>(emitter)};
 		vkCmdPushConstants(
 		    commandBuffer, m_particleLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pushConstants),

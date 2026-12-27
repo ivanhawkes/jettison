@@ -6,10 +6,15 @@
 // the frame and moved on since (SpawnParticle); any other holding a particle is moved on by the
 // frame's seconds (not the seconds its births are spread through, which a warm emitter's first
 // frame makes a lifetime), and emptied at its lifetime (StepParticle). A new emitter's slots are emptied
-// first, whatever the pool held there. Nothing is read back: the CPU knows each emitter's births,
+// first, whatever the pool held there. Built with LANDS as particles_land, for an emitter whose particles
+// meet what the prepass drew this frame (particle_landing.glsl). Nothing is read back: the CPU knows each emitter's births,
 // and the GPU alone where its particles are.
 
 #include "particles.glsl"
+#ifdef LANDS
+#include "frame.glsl"
+#include "view.glsl"
+#endif
 
 layout(local_size_x = kParticleGroupSize) in;
 
@@ -31,6 +36,34 @@ layout(std430, set = 0, binding = 14) readonly buffer EmitterList
 	Emitter emitters[];
 };
 
+#ifdef LANDS
+// This frame's prepass: its depth, and its normals in view space, a half and a half of each.
+layout(set = 0, binding = 23) uniform sampler2D sceneDepth;
+layout(set = 0, binding = 33) uniform sampler2D sceneNormals;
+
+vec4 SurfaceAt(vec3 at)
+{
+	vec4 clip = frame.projection * vec4(mat3(frame.view) * at, 1.0);
+	vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+	if (clip.w <= 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0))))
+		return vec4(0.0);
+	ivec2 pixel = ivec2(uv * frame.clusterTile.zw);
+	float depth = texelFetch(sceneDepth, pixel, 0).r;
+	// The sky, at the far end of the reversed range.
+	if (depth <= 0.0)
+		return vec4(0.0);
+
+	// The point sampled, at the pixel's middle, where the frame's jitter put it.
+	vec2 ndc = (vec2(pixel) + 0.5) / frame.clusterTile.zw * 2.0 - 1.0 + frame.projection[2].xy;
+	vec3 seen = vec3(ndc / vec2(frame.projection[0][0], frame.projection[1][1]), -1.0) *
+	            ViewDepthOfReversed(depth, frame.clusterDepth.x);
+	vec3 normal = normalize(texelFetch(sceneNormals, pixel, 0).xyz * 2.0 - 1.0);
+	return vec4(transpose(mat3(frame.view)) * normal, -dot(normal, seen));
+}
+
+#include "particle_landing.glsl"
+#endif
+
 void main()
 {
 	Emitter emitter = emitters[dispatch.emitter];
@@ -42,9 +75,21 @@ void main()
 	if (emitter.spawn.z != 0u)
 		particle.velocityLifetime.w = 0.0;
 	uint birth = BirthOf(local, emitter.slots.z, emitter.slots.y);
+#ifdef LANDS
+	uint serial = SerialOf(emitter, local);
+	float seconds = uintBitsToFloat(emitter.spawn.w);
+	if (birth < emitter.slots.w)
+	{
+		particle = BornParticle(emitter, serial, birth, emitter.slots.w);
+		seconds = BirthAge(emitter, birth, emitter.slots.w);
+	}
+	if (particle.velocityLifetime.w > 0.0)
+		particle = StepLandingParticle(emitter, particle, seconds, serial);
+#else
 	if (birth < emitter.slots.w)
 		particle = SpawnParticle(emitter, emitter.spawn.x + birth, birth, emitter.slots.w);
 	else if (particle.velocityLifetime.w > 0.0)
 		particle = StepParticle(particle, uintBitsToFloat(emitter.spawn.w), emitter.motion.z, emitter.pull.xyz);
+#endif
 	particles[slot] = particle;
 }

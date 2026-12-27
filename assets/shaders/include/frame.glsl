@@ -144,8 +144,8 @@ layout(std430, set = 0, binding = 12) readonly buffer BodyList
 // passes leave, which lighting.glsl declares. Binding 23 is the prepass's depth, which
 // depth_pyramid.comp reads. Bindings 24 to 27 are temporal anti-aliasing's
 // (motion.glsl), the last the frame's motion, which temporal_depths.comp reads. Bindings 28 to 30 are the soft
-// shadows' masks, which lighting.glsl declares, 31 is the exposure, above, and 32 the finished frame, which
-// meter.comp reads.
+// shadows' masks, which lighting.glsl declares, 31 is the exposure, above, 32 the finished frame, which
+// meter.comp reads, and 33 the prepass's normals, which particles.comp reads with 23.
 
 const uint kDeformedVertexFloats = 10u;
 

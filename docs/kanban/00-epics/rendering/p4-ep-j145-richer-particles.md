@@ -25,5 +25,5 @@ asks for none of it costs what it did.
 
 - [ ] [Particles with pictures](../../01-to-do/rendering/p4-ft-j145a-particles-with-pictures.md)
 - [ ] [Ribbons and debris](../../01-to-do/rendering/p4-ft-j145b-ribbons-and-debris.md)
-- [ ] [Sparks that bounce](../../01-to-do/rendering/p2-ft-j167-sparks-that-bounce.md)
+- [x] [Sparks that bounce](../../03-done/rendering/p2-ft-j167-sparks-that-bounce.md)
 - [ ] [Particles pushed and stopped](../../01-to-do/rendering/p4-ft-j145c-particles-pushed-and-stopped.md)

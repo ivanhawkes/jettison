@@ -19,7 +19,8 @@
 // A slot of the pool, std430: Render::GpuParticle (render/FrameData.h).
 struct Particle
 {
-	// xyz: where it is in its frame, in metres; w: its age, in seconds.
+	// xyz: where it is in its frame, in metres; w: its age, in seconds, below 0 by as much once it lies
+	// where it landed (particle_landing.glsl).
 	vec4 positionAge;
 	// xyz: its velocity in its frame, in metres a second; w: its lifetime, 0 for a slot holding none.
 	vec4 velocityLifetime;
@@ -51,7 +52,8 @@ struct Emitter
 	vec4 albedo;
 	// x: 1 when its slots are drawn in the order particles_sort.comp puts them in, y: the metres over
 	// which a particle fades where it nears a surface behind it, 0 for none; z: 1 where they are
-	// passing (Render::GpuEmitter); w: unused.
+	// passing (Render::GpuEmitter); w: what one does where it meets a surface, kLandingPasses and those
+	// after it.
 	vec4 layering;
 	// xyz: what pulls on its particles, in metres a second squared, in the frame; w: how long before now
 	// its last birth this frame was, in seconds.
@@ -79,6 +81,11 @@ const uint kParticleSortBlock = 2u * kParticleSortGroupSize;
 const uint kParticleSortBlocks = 0u;
 const uint kParticleSortAcross = 1u;
 const uint kParticleSortWithin = 2u;
+
+// What a particle does where it meets a surface (Scene::ParticleLanding, particle_landing.glsl).
+const uint kLandingPasses = 0u;
+const uint kLandingDies = 1u;
+const uint kLandingBounces = 2u;
 
 // The key of a slot holding none: past any live particle's, so the empty slots come last.
 const float kParticleNoneKey = 3.0e38f;
@@ -156,15 +163,32 @@ Particle StepParticle(Particle particle, float seconds, float drag, vec3 pull)
 	return moved;
 }
 
-// The birth of one of this frame's: the serial number counts every particle the emitter has made, so
-// each has its own draws. The births are spread through the seconds since the last frame, the last
-// at the end of them, each born where the emitter was then and moved on since, so a moving emitter
-// leaves an even trail rather than a clump a frame.
-Particle SpawnParticle(Emitter emitter, uint serial, uint birth, uint births)
+// The births of a frame are spread through the seconds since the last, the last at the end of them: how far
+// through them one is, and how long ago that was.
+float BirthShare(uint birth, uint births)
+{
+	return float(birth + 1u) / float(births);
+}
+
+float BirthAge(Emitter emitter, uint birth, uint births)
+{
+	return emitter.pull.w + (1.0f - BirthShare(birth, births)) * emitter.previous.w;
+}
+
+// The serial number of what an emitter's slot holds, or is born into it this frame: the births go round the ring in
+// their order, so a slot this frame's do not reach was last taken a lap ago.
+uint SerialOf(Emitter emitter, uint slot)
+{
+	uint birth = BirthOf(slot, emitter.slots.z, emitter.slots.y);
+	return emitter.spawn.x + birth - (birth < emitter.slots.w ? 0u : emitter.slots.y);
+}
+
+// One of this frame's as it is born: the serial number counts every particle the emitter has made, so
+// each has its own draws. It is born where the emitter was then.
+Particle BornParticle(Emitter emitter, uint serial, uint birth, uint births)
 {
 	uint seed = emitter.spawn.y;
-	float share = float(birth + 1u) / float(births);
-	float age = emitter.pull.w + (1.0f - share) * emitter.previous.w;
+	float share = BirthShare(birth, births);
 	vec3 at = mix(vec3(emitter.previous), vec3(emitter.origin), share) +
 	          InUnitSphere(
 	              ParticleRandom(seed, serial, 0u), ParticleRandom(seed, serial, 1u),
@@ -180,7 +204,15 @@ Particle SpawnParticle(Emitter emitter, uint serial, uint birth, uint births)
 	born.positionAge = vec4(at, 0.0f);
 	born.velocityLifetime =
 	    vec4(direction * speed + vec3(emitter.inherited), max(lifetime, 1.0e-4f));
-	return StepParticle(born, age, emitter.motion.z, vec3(emitter.pull));
+	return born;
+}
+
+// One of this frame's births, moved on since, so a moving emitter leaves an even trail rather than a clump a frame.
+Particle SpawnParticle(Emitter emitter, uint serial, uint birth, uint births)
+{
+	return StepParticle(
+	    BornParticle(emitter, serial, birth, births), BirthAge(emitter, birth, births), emitter.motion.z,
+	    vec3(emitter.pull));
 }
 
 // A particle's key in its emitter's order: its depth in view space, which is negative ahead and most
@@ -232,7 +264,7 @@ float ParticleSoftFade(float behind, float softness)
 // How far through its life a particle is, from 0 to 1.
 float ParticleLife(Particle particle)
 {
-	return clamp(particle.positionAge.w / max(particle.velocityLifetime.w, 1.0e-6f), 0.0f, 1.0f);
+	return clamp(abs(particle.positionAge.w) / max(particle.velocityLifetime.w, 1.0e-6f), 0.0f, 1.0f);
 }
 
 #endif

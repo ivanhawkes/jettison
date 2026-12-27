@@ -546,6 +546,16 @@ struct RingsComponent
 	friend bool operator==(const RingsComponent &, const RingsComponent &) = default;
 };
 
+// What a particle does where it meets a surface that the camera sees (docs/rendering-effects.md,
+// "Particles that land"): goes on through it, which costs nothing, goes out, or bounces off, scatters
+// and dies on it.
+enum class ParticleLanding : std::uint8_t
+{
+	Pass,
+	Die,
+	Bounce,
+};
+
 // A particle emitter (docs/rendering-effects.md, "Particles"): sprites simulated on the GPU, born about
 // the entity's position and sent along its -Z, as a spot shines, within a cone, then slowed by drag,
 // and drawn in the transparent pass as discs facing the camera that fade towards their edges. Each
@@ -595,6 +605,9 @@ struct ParticleEmitterComponent
 	// What pulls on each, in metres a second squared, along the axes of the frame they are at rest in:
 	// [0, -9.81, 0] for sparks that fall in an upright room's. 0 is no pull.
 	glm::vec3 pull{0.0f};
+
+	// What each does where it meets a surface the camera sees.
+	ParticleLanding landing{ParticleLanding::Pass};
 
 	// Its diameter in metres at birth and at death.
 	glm::vec2 size{0.1f, 0.1f};

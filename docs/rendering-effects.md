@@ -190,7 +190,7 @@ flowchart TD
     scene["Scene: ParticleEmitterComponent<br/>and its entity's transform"]
     pool["CPU: ParticlePool::Update<br/>allocate share, count births"]
     emitters["GPU: per-emitter data<br/>(GpuEmitter)"]
-    step["GPU: particles.comp<br/>births and steps, in place"]
+    step["GPU: particles.comp<br/>births, steps and landings, in place"]
     sort["GPU: particles_sort.comp<br/>a smoky emitter in view, furthest first"]
     draw["GPU: particle.vert / .frag<br/>in the transparent draws"]
     scene --> pool --> emitters --> step --> sort --> draw
@@ -263,6 +263,43 @@ blown along the deck into the wall, the left soft and the right hard.
 A game drives an emitter from its simulation's state. The flight model writes each vehicle's
 `Physics::Thrust` every step (`physics/Flight.h`): the share of each axis's thrust that changed its
 velocity. A snapshot carries it, and a game can light a plume from it; see [Physics](physics.md).
+
+#### Particles that land
+
+What a particle does where it meets a surface is its emitter's `landing`: `pass`, the default, goes through; `die` goes out there;
+`bounce` skips off it, scatters and dies on it. The surfaces are those the camera sees, opaque and as they are drawn, with no
+collision shape of their own.
+
+- **Finding the surface.** The step comes after the depth prepass, so it reads this frame's depth and normals, by this frame's camera and jitter,
+  and a camera that moves puts no surface where one was. The pixel a particle ends the frame in gives a plane; it has met it if it was before that plane
+  and is now behind it, and if what is seen where it crossed is that plane too (`StepLandingParticle`). One behind a pillar was behind the pillar's plane
+  all along, and one falling past a table's edge crosses the table's plane where the table is not: neither is turned.
+- **The bounce** is by shares of its speed into the surface and along it, and a scatter by its own seed and serial number. Each landing takes
+  a share of the life it has left, without a step in its colour. One whose next hop would be over in a twentieth of a second lies where it is, quite still,
+  and glows until it goes out; where nothing pulls it onto the surface, it goes on. The numbers are named in `particle_landing.glsl`
+  ([decided](decisions.md#transparency-particles-and-post-processing)).
+- **What it does not know.** A particle that is off the screen or behind something falls on as if nothing were there. It meets one surface a frame, so one
+  can slip through a corner at speed; and the births a `warm` emitter's first frame makes up for are one step each, so they land once at most. Surfaces are taken to be
+  at rest in the particles' own frame: name the lift as the `frame` for sparks that land on a lift.
+- **The cost.** An emitter that lands is stepped by a program of its own, `particles_land`, in the pass `particles-landing`, which waits for the prepass. A
+  frame with none runs the plan and the program it ran before.
+- **The same each time.** Its draws are by the life it has left and not by when it landed, so a landing seen a hair sooner scatters the same way, and a recording begun
+  later has the same sparks to a few millimetres once its lead is as long as they live, all but the odd one whose last hop is a hair too short at one frame rate and not at
+  another. What is narrower than a spark goes in a frame, 8 cm at 5 m/s, is met or missed by how the frames fall: throw them from clear of the lamp they come from. A frame drawn again with its time standing lands nothing. While a
+  [recording](recording.md) waits for a level of detail, a landing on that very mesh has been by the coarser one.
+
+The `sparks` reference view (`scene/sparks.yaml`) has ten thousand on a deck, a ramp and a block, and a pillar they pass behind; `hall` has the dying tube's.
+To time them, and the same ones passing through, on a quiet machine:
+
+```bash
+content=build/clang-release/source/test/content
+sed '/landing:/d' $content/scene/sparks.yaml > $content/scene/sparks-pass.yaml
+for scene in sparks sparks-pass; do
+    build/clang-release/source/test/render_test --offscreen --gpu 5070 --window 1920x1080 --frame-step 1/60 \
+        --scene $content/scene/$scene.yaml --benchmark 600       # the passes particles-landing and particles
+done
+rm $content/scene/sparks-pass.yaml
+```
 
 ### Temporal anti-aliasing
 
@@ -702,6 +739,7 @@ strikes:
       burstOn: tube.strike   # the light's own cue, as its sound: tube
       frame: hall            # upright, whatever they are thrown from
       pull: [0, -9.81, 0]
+      landing: bounce        # off the deck, and the crates
       stretch: 0.03
       color: [1, 0.75, 0.42, 45000]
       colorEnd: [1, 0.1, 0.01, 60]
@@ -826,5 +864,5 @@ object ID buffer are under [Rendering](decisions.md#rendering).
 | `source/engine/render/include/jettison/render/IRenderer.h` | `SetAmbientOcclusion`, `SetBloom`, `SetDepthOfField`, `RendererOptions` |
 | `source/engine/scene/include/jettison/scene/Components.h` | `ParticleEmitterComponent`, `OutlineComponent`, `MaskComponent`, `ColourGradeComponent` |
 | `source/engine/render/src/vulkan/Renderer.cpp` | The passes, their order and recording |
-| `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `depth_of_field.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl` |
+| `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `depth_of_field.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl`, `include/particle_landing.glsl` |
 | `source/engine/render/tests/` | `DrawBatchTests`, `ParticleTests`, `PostProcessTests`, `ColourGradeTests`, `GradeBlendTests` |

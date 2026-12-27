@@ -22,6 +22,9 @@ static_assert(Glsl::kParticleSortBlock == kParticleSortBlock);
 static_assert(Glsl::kParticleSortBlocks == static_cast<std::uint32_t>(ParticleSortKind::Blocks));
 static_assert(Glsl::kParticleSortAcross == static_cast<std::uint32_t>(ParticleSortKind::Across));
 static_assert(Glsl::kParticleSortWithin == static_cast<std::uint32_t>(ParticleSortKind::Within));
+static_assert(Glsl::kLandingPasses == static_cast<std::uint32_t>(Scene::ParticleLanding::Pass));
+static_assert(Glsl::kLandingDies == static_cast<std::uint32_t>(Scene::ParticleLanding::Die));
+static_assert(Glsl::kLandingBounces == static_cast<std::uint32_t>(Scene::ParticleLanding::Bounce));
 
 namespace
 {
@@ -285,8 +288,9 @@ void ParticlePool::Update(
 		// One that hides what is behind it is drawn furthest first; light alone adds up the same in
 		// any order, so it is not sorted.
 		const bool passing = emitter.speed > kPassingWidths * std::max(emitter.size.x, emitter.size.y);
-		gpu.layering =
-		    glm::vec4{emitter.opacity > 0.0f ? 1.0f : 0.0f, emitter.soft, passing ? 1.0f : 0.0f, 0.0f};
+		gpu.layering = glm::vec4{
+		    emitter.opacity > 0.0f ? 1.0f : 0.0f, emitter.soft, passing ? 1.0f : 0.0f,
+		    static_cast<float>(emitter.landing)};
 		gpu.slots = glm::uvec4{state.range.first, state.capacity, state.cursor, born};
 		gpu.spawn = glm::uvec4{
 		    state.serial, emitter.seed, state.fresh ? 1u : 0u,

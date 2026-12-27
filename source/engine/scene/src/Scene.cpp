@@ -185,6 +185,7 @@ struct ParticlesRecord
 	float radius{ParticleEmitterComponent{}.radius};
 	float drag{ParticleEmitterComponent{}.drag};
 	glm::vec3 pull{ParticleEmitterComponent{}.pull};
+	ParticleLanding landing{ParticleEmitterComponent{}.landing};
 	glm::vec2 size{ParticleEmitterComponent{}.size};
 	float stretch{ParticleEmitterComponent{}.stretch};
 	glm::vec4 color{ParticleEmitterComponent{}.color};
@@ -269,6 +270,10 @@ void RegisterTypes()
 		RegisterEnum<OutlineStyle>("Scene.OutlineStyle")
 		    .Value<OutlineStyle::Selected>("selected")
 		    .Value<OutlineStyle::Targeted>("targeted");
+		RegisterEnum<ParticleLanding>("Scene.ParticleLanding")
+		    .Value<ParticleLanding::Pass>("pass")
+		    .Value<ParticleLanding::Die>("die")
+		    .Value<ParticleLanding::Bounce>("bounce");
 		RegisterType<TransformComponent>("Scene.Transform")
 		    .Field<&TransformComponent::translation>("translation", kSaved)
 		    .Field<&TransformComponent::rotation>("rotation", kSaved)
@@ -373,6 +378,7 @@ void RegisterTypes()
 		    .Field<&ParticlesRecord::radius>("radius", kSaved)
 		    .Field<&ParticlesRecord::drag>("drag", kSaved)
 		    .Field<&ParticlesRecord::pull>("pull", kSaved)
+		    .Field<&ParticlesRecord::landing>("landing", kSaved)
 		    .Field<&ParticlesRecord::size>("size", kSaved)
 		    .Field<&ParticlesRecord::stretch>("stretch", kSaved)
 		    .Field<&ParticlesRecord::color>("color", kSaved)
@@ -921,6 +927,7 @@ ParticleEmitterComponent ToComponent(const ParticlesRecord &record)
 	emitter.radius = record.radius;
 	emitter.drag = record.drag;
 	emitter.pull = record.pull;
+	emitter.landing = record.landing;
 	emitter.size = record.size;
 	emitter.stretch = record.stretch;
 	emitter.color = record.color;
@@ -951,6 +958,7 @@ ParticlesRecord ToRecord(const ParticleEmitterComponent &emitter)
 	record.radius = emitter.radius;
 	record.drag = emitter.drag;
 	record.pull = emitter.pull;
+	record.landing = emitter.landing;
 	record.size = emitter.size;
 	record.stretch = emitter.stretch;
 	record.color = emitter.color;

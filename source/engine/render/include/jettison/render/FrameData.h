@@ -269,7 +269,7 @@ static_assert(offsetof(GpuDeformedVertex, tangent) == 24);
 // in flight, and stepped in place once a frame (docs/rendering-effects.md, "Particles").
 struct GpuParticle
 {
-	// xyz: where it is in its emitter's frame, w: its age in seconds.
+	// xyz: where it is in its emitter's frame, w: its age in seconds, below 0 by as much once it lies.
 	glm::vec4 positionAge{0.0f};
 
 	// xyz: its velocity in the frame, w: its lifetime, 0 for a slot holding none.
@@ -309,7 +309,8 @@ struct GpuEmitter
 
 	// x: 1 when its slots are drawn sorted, furthest first, y: the metres a particle fades over where
 	// it nears a surface behind it, 0 for none, z: 1 where they are passing: so fast for their
-	// size that each is somewhere else by the next frame, as a spark is and a plume is not.
+	// size that each is somewhere else by the next frame, as a spark is and a plume is not, w: what one
+	// does where it meets a surface, a Scene::ParticleLanding.
 	glm::vec4 layering{0.0f};
 
 	// xyz: what pulls on its particles, in metres a second squared, in the frame; w: how long before

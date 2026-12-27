@@ -1364,6 +1364,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   checks. The tonemapper is fixed (Khronos PBR Neutral), so what a display-space table cannot reach
   is little, and the format is the `.cube` that grading tools write. [Transparency, particles and
   post-processing](rendering-effects.md)
+- **A particle lands on what the camera sees, by this frame's own depth and normals** (2026-12-27, J167, the user's sparks). The prepass is
+  before the step, so no surface is a frame old. What decides is the surface's plane, crossed in the step, and not how deep behind the picture the
+  particle is, which says pillar and floor alike and grows without end on a floor seen aslant. A ray for each was not needed: in the hall and in
+  `scene/sparks.yaml` what a screen does not know is not missed. It stays with
+  [J145c](kanban/01-to-do/rendering/p4-ft-j145c-particles-pushed-and-stopped.md) for a view that does miss it. Best guesses, open to change (`particle_landing.glsl`): of its
+  speed into the surface a spark keeps 0.2 to 0.4 and of its speed along it 0.65, is thrown aside by up to 0.35 of the first, keeps 0.6 of the life it had left at each
+  landing, and lies where a hop would last less than 0.05 s. [Particles that land](rendering-effects.md#particles-that-land)
 
 ## UI, input and localisation
 

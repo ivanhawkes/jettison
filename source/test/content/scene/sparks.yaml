@@ -1,0 +1,62 @@
+# Sparks that land (J167): ten thousand thrown up and falling about, each off whatever the camera sees where it comes down.
+#
+#   - The deck, which they skip across, scatter over and die on.
+#   - A ramp on the right, off whose slope they go down it, and a block on the left, whose top and sides they meet.
+#   - A pillar nearer the camera than any of them: they go behind it and come out again, and none is turned by it.
+#
+# The camera orbits it (W, A, S, D, Q, E, or drag with the right mouse button). Timed by --benchmark
+# (docs/rendering-effects.md, "Particles that land").
+version: 3
+entities:
+  - id: exposure
+    exposure: {value: 8}
+  # What the sparks fall in and the camera looks at: upright, whatever they are thrown from.
+  - id: stage
+    transform: {translation: [0, 0.7, 0]}
+  - id: fill
+    transform: {translation: [-3, 5, 4]}
+    light: {type: point, color: [0.6, 0.72, 1], lumens: 90000, range: 40, active: true}
+  - id: deck
+    transform: {translation: [0, -0.1, 0], scale: [9, 0.1, 9]}
+    mesh: {shape: box, color: [0.2, 0.21, 0.23]}
+  - id: ramp
+    transform: {translation: [2.2, 0.2, 0], rotation: [0, 0, 0.6], scale: [1, 0.1, 1.2]}
+    mesh: {shape: box, color: [0.35, 0.3, 0.25]}
+  - id: block
+    transform: {translation: [-1.9, 0.3, -0.3], rotation: [0, 0.5, 0], scale: [0.5, 0.3, 0.5]}
+    mesh: {shape: box, color: [0.25, 0.33, 0.28]}
+  - id: pillar
+    transform: {translation: [-0.55, 1.5, 3.4], scale: [0.12, 1.5, 0.12]}
+    mesh: {shape: box, color: [0.4, 0.4, 0.42]}
+  # Turned a quarter about X, so its -Z is up.
+  - id: fountain
+    transform: {translation: [0, 0.3, 0], rotation: [1.5707963, 0, 0]}
+    particles:
+      rate: 5000
+      frame: stage
+      pull: [0, -9.81, 0]
+      landing: bounce
+      lifetime: 2
+      lifetimeJitter: 0.4
+      speed: 6
+      speedJitter: 0.6
+      spread: 0.9
+      radius: 0.05
+      drag: 0.3
+      size: [0.012, 0.007]
+      stretch: 0.02
+      color: [1, 0.7, 0.35, 9000]
+      colorEnd: [1, 0.1, 0.01, 200]
+      capacity: 10000
+      seed: 3
+  - id: camera
+    camera:
+      fov: 50
+      near: 0.1
+      active: true
+      orbit:
+        target: stage
+        distance: 7
+        yaw: 0
+        pitch: 0.25
+        minDistance: 2

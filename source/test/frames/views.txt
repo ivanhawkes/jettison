@@ -372,3 +372,6 @@ lamps-soft --scene $CONTENT/scene/lamps.yaml --ray-shadows --soft-shadows --afte
 # The dark hall (scene/hall.yaml, J166) as its sequence has it 10 s in: every bank on, by keys and held, and the dying
 # tube in its fourth flash, its glass, its light and its sparks of one function of the seed and the time.
 hall --scene $CONTENT/scene/hall.yaml --run sequence|hall|9.55 --ray-shadows --after-frames 30
+
+# Sparks that land (scene/sparks.yaml, J167): off a deck, a ramp and a block, and none off the pillar they pass behind.
+sparks --scene $CONTENT/scene/sparks.yaml --after-frames 120

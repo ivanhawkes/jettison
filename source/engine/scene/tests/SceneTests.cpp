@@ -881,6 +881,7 @@ entities:
       frame: station
       burstOn: tube.strike
       pull: [0, -9.81, 0]
+      landing: bounce
 )");
 	auto &registry = scene.Registry();
 	const auto nozzle = registry.view<const ParticleEmitterComponent>().front();
@@ -893,6 +894,7 @@ entities:
 	CHECK(emitter.warm);
 	CHECK(emitter.burstOn == "tube.strike");
 	CHECK(emitter.pull == glm::vec3{0.0f, -9.81f, 0.0f});
+	CHECK(emitter.landing == ParticleLanding::Bounce);
 	REQUIRE(registry.valid(emitter.frame));
 	CHECK(registry.get<SceneEntityId>(emitter.frame).value == "station");
 	const std::string saved = scene.SaveText();

@@ -1,5 +1,6 @@
 // The particles' CPU half and the shaders' own source (render/Particles.h): each emitter's share of
-// the pool and its births, and particles.glsl's births, steps, sort and soft edge compiled as C++.
+// the pool and its births, and particles.glsl's births, steps, sort and soft edge, and
+// particle_landing.glsl's landings before a camera and surfaces held here, compiled as C++.
 
 #include <doctest/doctest.h>
 
@@ -16,11 +17,13 @@
 #include <jettison/scene/Components.h>
 
 // particles.glsl compiled as C++, the source particles.comp runs: it is written in the subset of GLSL
-// that GLM accepts.
+// that GLM accepts. SurfaceAt is the frame's depth and normals there, and the surfaces below here.
 namespace Glsl
 {
 using namespace glm;
 #include "particles.glsl"
+vec4 SurfaceAt(vec3 at);
+#include "particle_landing.glsl"
 } // namespace Glsl
 
 using namespace Jettison::Render;
@@ -29,14 +32,38 @@ using Jettison::Scene::ParticleEmitterComponent;
 
 namespace
 {
+// A box the camera may see, in the system frame.
+struct Box
+{
+	glm::dvec3 min;
+	glm::dvec3 max;
+};
+
+// What a landing particle meets: the boxes the camera sees, and the camera, which looks along its
+// view's -Z.
+struct Seen
+{
+	std::vector<Box> boxes;
+	glm::dvec3 camera{0.0};
+	glm::dmat3 view{1.0};
+} g_seen;
+
+// The breadth of the test camera's pixel, a metre off: 960 across a view of 90 degrees.
+constexpr double kPixel = 2.0 / 960.0;
+
+
+Glsl::Emitter ToShader(const GpuEmitter &emitter)
+{
+	return {emitter.frameToRender, emitter.origin, emitter.previous,   emitter.axis,     emitter.motion,
+	        emitter.inherited,     emitter.shape,  emitter.colorStart, emitter.colorEnd, emitter.albedo,
+	        emitter.layering,      emitter.pull,   emitter.slots,      emitter.spawn};
+}
+
+
 GpuParticle SpawnParticle(
     const GpuEmitter &emitter, std::uint32_t serial, std::uint32_t birth, std::uint32_t births)
 {
-	const Glsl::Particle particle = Glsl::SpawnParticle(
-	    {emitter.frameToRender, emitter.origin, emitter.previous, emitter.axis, emitter.motion,
-	     emitter.inherited, emitter.shape, emitter.colorStart, emitter.colorEnd, emitter.albedo,
-	     emitter.layering, emitter.pull, emitter.slots, emitter.spawn},
-	    serial, birth, births);
+	const Glsl::Particle particle = Glsl::SpawnParticle(ToShader(emitter), serial, birth, births);
 	return {particle.positionAge, particle.velocityLifetime};
 }
 
@@ -72,7 +99,22 @@ void Dispatch(std::vector<GpuParticle> &slots, const GpuEmitter &emitter)
 		if (emitter.spawn.z != 0u)
 			particle.velocityLifetime.w = 0.0f;
 		const std::uint32_t birth = Glsl::BirthOf(local, emitter.slots.z, emitter.slots.y);
-		if (birth < emitter.slots.w)
+		if (static_cast<std::uint32_t>(emitter.layering.w) != Glsl::kLandingPasses)
+		{
+			const Glsl::Emitter shader = ToShader(emitter);
+			const std::uint32_t serial = Glsl::SerialOf(shader, local);
+			Glsl::Particle landing{particle.positionAge, particle.velocityLifetime};
+			float seconds = glm::uintBitsToFloat(emitter.spawn.w);
+			if (birth < emitter.slots.w)
+			{
+				landing = Glsl::BornParticle(shader, serial, birth, emitter.slots.w);
+				seconds = Glsl::BirthAge(shader, birth, emitter.slots.w);
+			}
+			if (landing.velocityLifetime.w > 0.0f)
+				landing = Glsl::StepLandingParticle(shader, landing, seconds, serial);
+			particle = {landing.positionAge, landing.velocityLifetime};
+		}
+		else if (birth < emitter.slots.w)
 			particle = SpawnParticle(emitter, emitter.spawn.x + birth, birth, emitter.slots.w);
 		else if (particle.velocityLifetime.w > 0.0f)
 			particle = StepParticle(
@@ -129,7 +171,96 @@ std::vector<EmitterDraw> Step(
 	pool.Update(inputs, glm::dvec3{0.0}, seconds, draws);
 	return draws;
 }
+
+
+// Sparks thrown at a cue from a place upright over a deck, as a dying lamp's are, and seen by a camera
+// that moves: each frame's slots, by frames so many a second. The camera is where `camera` says at a
+// time.
+template <typename Camera>
+std::vector<std::vector<GpuParticle>> Throw(
+    const ParticleEmitterComponent &emitter, const glm::dvec3 &from, int rate, double seconds,
+    const Camera &camera)
+{
+	ParticlePool pool{256};
+	std::vector<GpuParticle> slots(256);
+	ParticleEmitterComponent thrown = emitter;
+	thrown.active = false;
+	thrown.pulses = 0;
+	std::vector<std::vector<GpuParticle>> frames;
+	for (int frame = 0; frame < static_cast<int>(seconds * rate); ++frame)
+	{
+		g_seen.camera = camera(static_cast<double>(frame) / rate);
+		EmitterInput input = At(1, thrown, from);
+		input.frameKey = 2;
+		input.frame = glm::dmat4{1.0};
+		std::vector<EmitterDraw> draws;
+		pool.Update(std::vector{input}, g_seen.camera, 1.0 / rate, draws);
+		for (const EmitterDraw &draw : draws)
+			Dispatch(slots, draw.gpu);
+		frames.push_back(slots);
+		thrown.pulses = 1;
+	}
+	return frames;
+}
+
+
+ParticleEmitterComponent Sparks()
+{
+	ParticleEmitterComponent emitter;
+	emitter.burst = 120;
+	emitter.lifetime = 3.0f;
+	emitter.lifetimeJitter = 0.3f;
+	emitter.speed = 4.0f;
+	emitter.speedJitter = 0.8f;
+	emitter.spread = 1.3f;
+	emitter.drag = 0.5f;
+	emitter.size = {0.01f, 0.004f};
+	emitter.pull = {0.0f, -9.81f, 0.0f};
+	emitter.landing = Jettison::Scene::ParticleLanding::Bounce;
+	emitter.capacity = 128;
+	return emitter;
+}
+
+
+bool Alive(const GpuParticle &particle)
+{
+	return particle.velocityLifetime.w > 0.0f;
+}
+
+
+constexpr Box kDeck{{-20.0, -0.5, -40.0}, {20.0, 0.0, 10.0}};
 } // namespace
+
+
+// What a ray through the middle of the point's pixel meets first, as the prepass draws it.
+glm::vec4 Glsl::SurfaceAt(glm::vec3 at)
+{
+	const glm::dvec3 inView = g_seen.view * glm::dvec3{at};
+	if (inView.z >= 0.0)
+		return glm::vec4{0.0f};
+	const glm::dvec2 across = glm::dvec2{inView} / -inView.z;
+	if (std::abs(across.x) >= 1.0 || std::abs(across.y) >= 1.0)
+		return glm::vec4{0.0f};
+	const glm::dvec2 middle = (glm::floor(across / kPixel) + 0.5) * kPixel;
+	const glm::dvec3 ray = glm::transpose(g_seen.view) * glm::dvec3{middle, -1.0};
+	double nearest = 1.0e9;
+	glm::dvec3 normal{0.0};
+	for (const Box &box : g_seen.boxes)
+	{
+		const glm::dvec3 one = (box.min - g_seen.camera) / ray;
+		const glm::dvec3 two = (box.max - g_seen.camera) / ray;
+		const glm::dvec3 in = glm::min(one, two);
+		const glm::dvec3 out = glm::max(one, two);
+		const double enters = std::max({in.x, in.y, in.z});
+		if (enters <= 0.0 || enters >= nearest || enters > std::min({out.x, out.y, out.z}))
+			continue;
+		nearest = enters;
+		const int axis = enters == in.x ? 0 : enters == in.y ? 1 : 2;
+		normal = glm::dvec3{0.0};
+		normal[axis] = ray[axis] > 0.0 ? -1.0 : 1.0;
+	}
+	return {glm::vec3{normal}, static_cast<float>(-glm::dot(normal, ray * nearest))};
+}
 
 
 TEST_CASE("Particles: an emitter keeps its share of the pool while it is drawn, and gives it up after")
@@ -708,10 +839,7 @@ TEST_CASE("Particles: a particle's key is its depth in view space, and an empty 
 {
 	GpuEmitter emitter;
 	emitter.frameToRender = glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.0f, -10.0f});
-	const Glsl::Emitter shader{
-	    emitter.frameToRender, emitter.origin, emitter.previous,   emitter.axis,     emitter.motion,
-	    emitter.inherited,     emitter.shape,  emitter.colorStart, emitter.colorEnd, emitter.albedo,
-	    emitter.layering,      emitter.pull,   emitter.slots,      emitter.spawn};
+	const Glsl::Emitter shader = ToShader(emitter);
 
 	// A particle 2 m along its frame's +z is 8 m ahead of the camera, which looks along -z; with the
 	// view turned half about y, it is 8 m behind.
@@ -853,4 +981,222 @@ TEST_CASE("Particles: a burst on a cue is of the cue's own moment, the same howe
 		    2e-3f);
 	}
 	CHECK(alive > 20);
+}
+
+
+TEST_CASE("Particles: sparks skip off a deck, lower each time, lie still on it and go out")
+{
+	g_seen = {.boxes = {kDeck}};
+	const ParticleEmitterComponent emitter = Sparks();
+	const auto frames =
+	    Throw(emitter, {0.0, 3.0, -8.0}, 60, 3.5, [](double) { return glm::dvec3{0.0, 1.5, 0.0}; });
+	int skipped = 0;
+	int lain = 0;
+	for (std::size_t slot = 0; slot < emitter.burst; ++slot)
+	{
+		CAPTURE(slot);
+		float highest = 100.0f;
+		float top = 0.0f;
+		int landings = 0;
+		bool lies = false;
+		for (std::size_t frame = 1; frame < frames.size() && Alive(frames[frame][slot]); ++frame)
+		{
+			const GpuParticle &now = frames[frame][slot];
+			const GpuParticle &last = frames[frame - 1][slot];
+			CHECK(now.positionAge.y >= 0.0f);
+
+			// Where it lies it does not move at all.
+			if (last.positionAge.w < 0.0f)
+			{
+				CHECK(glm::vec3{now.positionAge} == glm::vec3{last.positionAge});
+				CHECK(now.positionAge.w < last.positionAge.w);
+				CHECK(now.positionAge.y < 0.006f);
+				lies = true;
+				continue;
+			}
+			top = std::max(top, now.positionAge.y);
+
+			// A landing shortens the life it has left, and the hop after one is lower than what it fell
+			// from.
+			if (now.velocityLifetime.w < last.velocityLifetime.w && Alive(last))
+			{
+				if (landings++ != 0)
+					CHECK(top < highest);
+				highest = top;
+				top = 0.0f;
+				CHECK(
+				    glm::length(glm::vec3{now.velocityLifetime}) <
+				    glm::length(glm::vec3{last.velocityLifetime}));
+			}
+		}
+		skipped += landings > 1 ? 1 : 0;
+		lain += lies ? 1 : 0;
+	}
+	CHECK(skipped > 100);
+	CHECK(lain > 50);
+	CHECK(std::ranges::none_of(frames.back(), Alive));
+}
+
+
+TEST_CASE(
+    "Particles: sparks land the same whether the camera stands or moves, and however often it is asked")
+{
+	g_seen = {.boxes = {kDeck}};
+	const auto still = [](double) { return glm::dvec3{0.0, 1.5, 0.0}; };
+	const auto moving = [](double time)
+	{ return glm::dvec3{1.5 * time, 1.5 + 0.3 * time, -2.0 * time}; };
+	const auto one = Throw(Sparks(), {0.0, 3.0, -8.0}, 60, 2.0, still);
+	const auto other = Throw(Sparks(), {0.0, 3.0, -8.0}, 60, 2.0, moving);
+	int apart = 0;
+	for (std::size_t slot = 0; slot < one[0].size(); ++slot)
+	{
+		float furthest = 0.0f;
+		for (std::size_t frame = 0; frame < one.size(); ++frame)
+			if (Alive(one[frame][slot]) && Alive(other[frame][slot]))
+				furthest = std::max(
+				    furthest, glm::distance(
+				                  glm::vec3{one[frame][slot].positionAge},
+				                  glm::vec3{other[frame][slot].positionAge}));
+		apart += furthest < 2e-3f ? 0 : 1;
+	}
+
+	// The odd one that lies by one camera's pixels has a last short hop by the other's.
+	CHECK(apart <= 2);
+
+	// Twice is the same to the bit, and a frame drawn again with its time standing moves nothing.
+	const auto again = Throw(Sparks(), {0.0, 3.0, -8.0}, 60, 2.0, moving);
+	const Glsl::Emitter emitter = ToShader({});
+	for (std::size_t slot = 0; slot < again.back().size(); ++slot)
+	{
+		const GpuParticle &particle = again.back()[slot];
+		CHECK(particle.positionAge == other.back()[slot].positionAge);
+		if (!Alive(particle))
+			continue;
+		const Glsl::Particle held = Glsl::StepLandingParticle(
+		    emitter, {particle.positionAge, particle.velocityLifetime}, 0.0f, 7);
+		CHECK(held.positionAge == particle.positionAge);
+		CHECK(held.velocityLifetime == particle.velocityLifetime);
+	}
+}
+
+
+TEST_CASE(
+    "Particles: sparks land where they do whatever the frame rate, so a recording's lead leaves them "
+    "where they were")
+{
+	g_seen = {.boxes = {kDeck}};
+	const auto still = [](double) { return glm::dvec3{0.0, 1.5, 0.0}; };
+	ParticleEmitterComponent emitter = Sparks();
+	emitter.burstOn = "tube.strike";
+
+	// The cue is a frame in, which is 1/60 s of the one and 8/480 of the other.
+	constexpr int kFiner = 8;
+	const auto coarse = Throw(emitter, {0.0, 3.0, -8.0}, 60, 2.0, still);
+	const auto fine = Throw(emitter, {0.0, 3.0, -8.0}, 60 * kFiner, 2.0, still);
+	int apart = 0;
+	for (std::size_t slot = 0; slot < emitter.burst; ++slot)
+	{
+		bool same = true;
+		for (std::size_t frame = 1; frame < coarse.size(); ++frame)
+		{
+			const GpuParticle &one = coarse[frame][slot];
+			const GpuParticle &other = fine[(frame - 1) * kFiner + 1][slot];
+			if (Alive(one) && Alive(other))
+				same = same &&
+				       glm::distance(glm::vec3{one.positionAge}, glm::vec3{other.positionAge}) < 5e-3f;
+		}
+		apart += same ? 0 : 1;
+	}
+
+	// The odd one has a last short hop at one rate and lies at the other.
+	CHECK(apart <= 2);
+}
+
+
+TEST_CASE("Particles: a spark that passes behind a pillar, or past a table's edge, meets neither")
+{
+	const auto camera = [](double time) { return glm::dvec3{0.5 * time, 1.5, 0.0}; };
+	ParticleEmitterComponent thrown = Sparks();
+	const auto same = [&](const glm::dvec3 &from, double seconds)
+	{
+		const auto lands = Throw(thrown, from, 60, seconds, camera);
+		ParticleEmitterComponent passing = thrown;
+		passing.landing = Jettison::Scene::ParticleLanding::Pass;
+		const auto free = Throw(passing, from, 60, seconds, camera);
+		for (std::size_t frame = 0; frame < free.size(); ++frame)
+			for (std::size_t slot = 0; slot < free[frame].size(); ++slot)
+				if (free[frame][slot].positionAge != lands[frame][slot].positionAge)
+					return false;
+		return true;
+	};
+
+	// The pillar two metres before them, and no deck: the sparks go behind it and out again.
+	g_seen = {.boxes = {{{-0.4, -5.0, -5.0}, {0.4, 5.0, -4.5}}}};
+	CHECK(same({0.0, 3.0, -8.0}, 1.5));
+	CHECK(same({-1.0, 2.0, -8.0}, 1.5));
+
+	// On a deck they do not go as those that pass, so the check is one.
+	g_seen = {.boxes = {kDeck}};
+	CHECK_FALSE(same({0.0, 3.0, -8.0}, 1.5));
+
+	// Dropped a hand's breadth past the far edge of a table, a floor far below: under its top, the
+	// table is what is seen before them, whose plane they have just come through. A hand's breadth this
+	// side of it they land.
+	g_seen = {
+	    .boxes = {{{-20.0, 0.4, -5.0}, {20.0, 0.5, -1.0}}, {{-90.0, -9.0, -90.0}, {90.0, -8.0, 10.0}}}};
+	thrown.speed = 0.0f;
+	thrown.radius = 0.04f;
+	CHECK(same({0.0, 3.0, -5.1}, 1.2));
+	CHECK_FALSE(same({0.0, 3.0, -4.9}, 1.2));
+}
+
+
+TEST_CASE("Particles: a shower breaks up as it lands, and one that dies there goes no further")
+{
+	g_seen = {.boxes = {kDeck}};
+	const auto camera = [](double) { return glm::dvec3{0.0, 1.5, 0.0}; };
+
+	// All dropped from one place, so all land in one: a line, but for the scatter.
+	ParticleEmitterComponent emitter = Sparks();
+	emitter.speed = 0.0f;
+	const auto frames = Throw(emitter, {0.0, 3.0, -8.0}, 60, 1.4, camera);
+	glm::vec2 least{100.0f};
+	glm::vec2 most{-100.0f};
+	for (const GpuParticle &particle : frames.back())
+		if (Alive(particle))
+		{
+			least = glm::min(least, glm::vec2{particle.positionAge.x, particle.positionAge.z});
+			most = glm::max(most, glm::vec2{particle.positionAge.x, particle.positionAge.z});
+		}
+	CHECK(most.x - least.x > 0.3f);
+	CHECK(most.y - least.y > 0.3f);
+
+	emitter.landing = Jettison::Scene::ParticleLanding::Die;
+	const auto dying = Throw(emitter, {0.0, 3.0, -8.0}, 60, 1.4, camera);
+	CHECK(std::ranges::count_if(dying[30], Alive) == 120);
+	CHECK(std::ranges::none_of(dying.back(), Alive));
+}
+
+
+TEST_CASE("Particles: a slot's serial number is that of its last birth, as its ring goes round")
+{
+	ParticlePool pool{64};
+	ParticleEmitterComponent emitter;
+	emitter.rate = 7.0f;
+	emitter.lifetime = 100.0f;
+	emitter.capacity = 10;
+	std::vector<std::uint32_t> held(10, 0);
+	for (int frame = 0; frame < 9; ++frame)
+	{
+		const auto draws = Step(pool, {At(1, emitter, {})}, 1.0 / 4.0);
+		if (draws.empty())
+			continue;
+		const Glsl::Emitter shader = ToShader(draws[0].gpu);
+		for (std::uint32_t birth = 0; birth < shader.slots.w; ++birth)
+			held[(shader.slots.z + birth) % 10] = shader.spawn.x + birth;
+		for (std::uint32_t slot = 0; slot < 10; ++slot)
+			if (held[slot] != 0)
+				CHECK(Glsl::SerialOf(shader, slot) == held[slot]);
+	}
+	CHECK(held[0] >= 10);
 }

@@ -84,7 +84,8 @@ be read back; `depth-pyramid` and `depth-prepass-late`, only where the meshlet p
 `opaque-copy` and `transparent`, which only a frame with a refractive draw runs, a second plan the list
 compiles ([refraction](rendering-effects.md#refraction)); and
 `soft-transparent`, which only a frame with a soft emitter in view and no refractive draw runs, a
-third ([particles](rendering-effects.md#particles)). A pass a frame does not need records nothing, but its barriers are still recorded, so
+third ([particles](rendering-effects.md#particles)); and `particles-landing`, which takes the place of `particles` in a frame with an emitter whose particles
+[land](rendering-effects.md#particles-that-land), in as many plans again. A pass a frame does not need records nothing, but its barriers are still recorded, so
 the plan the gate's synchronisation validation checks is the plan every run has. The diagram shows
 the passes in order and the main resources between them.
 
@@ -140,7 +141,9 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 7. **`cluster-lights`** (compute, `cluster_lights`). Assigns the lights to the clusters
    ([clustered lights](#clustered-lights)).
 8. **`particles`** (compute). Steps every live emitter's particles in place, then sorts each smoky
-   emitter in view furthest first ([particles](rendering-effects.md#particles)).
+   emitter in view furthest first ([particles](rendering-effects.md#particles)). A frame with an emitter whose particles
+   land runs **`particles-landing`** in its place, which reads the prepass's depth and normals
+   ([particles that land](rendering-effects.md#particles-that-land)).
 9. **`ambient-occlusion`**, **`ambient-occlusion-blur`** (graphics). How much ambient light reaches
    each pixel, from the prepass's depth and normals, [by rays](rendering-effects.md#ambient-occlusion-by-rays)
    where the frame traces them. Where [soft shadows](#soft-shadows) are on, **`shadow-rays`** to **`shadow-blur`**
