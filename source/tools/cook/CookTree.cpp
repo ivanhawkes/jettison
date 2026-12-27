@@ -133,6 +133,9 @@ constexpr std::string_view kRoadWord = "road";
 constexpr std::string_view kRoadsWord = "roads";
 constexpr std::string_view kDeckWord = "deck";
 
+// What the model and the materials of a landform laid of the ground put before its name.
+constexpr std::string_view kLandformWord = "landform";
+
 // The most that stands beside the roads of a cluster: a line each, in a group of a megabyte at most
 // (docs/scene.md, "Groups").
 constexpr std::size_t kMostBeside = 5'000;
@@ -2016,6 +2019,20 @@ class TreeCook
 	}
 
 
+	// A landform laid of the ground's own materials: its source, the model made of it, whose axes are
+	// its tile's, how it is turned and placed in them, where the tile's corner is from the cluster's,
+	// and the library's materials for its parts, in their order.
+	struct LaidLandform
+	{
+		std::string source;
+		std::string model;
+		glm::dmat3 turn{1.0};
+		glm::dvec3 place{0.0};
+		glm::dvec3 corner{0.0};
+		std::vector<Geometry::LibraryMaterial> library;
+	};
+
+
 	// What a cluster has of its terrain's roads besides its ground, from its corner of least X and Z.
 	struct RoadWorks
 	{
@@ -2026,6 +2043,9 @@ class TreeCook
 		// of thousands of parts would take from what Jolt can number.
 		std::vector<Physics::ShapeDefinition> bridges;
 		Physics::ShapeDefinition beside;
+
+		// The landforms laid of the ground, to be made once all that is solid round them is known.
+		std::vector<LaidLandform> landforms;
 	};
 
 
@@ -2312,12 +2332,109 @@ class TreeCook
 	}
 
 
+	// The material of a landform's parts laid of the ground, of one of the terrain's materials or, for
+	// an empty name, of what its tile has: the tile's own layers and weights, and the terrain's rules
+	// by slope over them, those after the one it is laid of. shortcut: past its tile's edge it has the
+	// edge's weights, divide its triangles among the tiles when one has to run over several.
+	Geometry::LibraryMaterial GroundOfLandform(
+	    const std::string &name, const std::string &of, const TerrainSource &terrain,
+	    std::span<const GroundLayer> layers, const GridPlace &tile, const TileGround &ground,
+	    std::span<const std::string> directories, std::vector<TerrainPiece> &pieces) const
+	{
+		std::vector<std::uint8_t> laid = ground.materials;
+		std::size_t after = 0;
+		LandformGround landform{.weighed = laid.size(), .rules = {}};
+		if (!of.empty())
+		{
+			const auto found = std::ranges::find(terrain.materials, of, &TerrainMaterial::material);
+			if (found == terrain.materials.end())
+				throw std::runtime_error(
+				    std::format("{}: it is laid of '{}', which the terrain does not have", name, of));
+			after = static_cast<std::size_t>(found - terrain.materials.begin()) + 1;
+			laid = {static_cast<std::uint8_t>(after - 1)};
+			landform.weighed = 0;
+		}
+		for (std::size_t index = after; index < terrain.materials.size(); ++index)
+			if (const std::optional<glm::vec2> &slope = terrain.materials[index].slope)
+			{
+				const auto found = std::ranges::find(laid, static_cast<std::uint8_t>(index));
+				const auto layer = static_cast<float>(found - laid.begin());
+				if (found == laid.end())
+					laid.push_back(static_cast<std::uint8_t>(index));
+				landform.rules.emplace_back(slope->x, slope->y, layer);
+			}
+		if (laid.size() > kMostTileMaterials || landform.rules.size() > kMostLandformRules)
+			throw std::runtime_error(
+			    std::format(
+			        "{}: it would be laid of {} materials, {} of them by slope, and there is room for "
+			        "{} "
+			        "and {}",
+			        name, laid.size(), landform.rules.size(), kMostTileMaterials, kMostLandformRules));
+		std::vector<GroundLayer> own;
+		for (const std::uint8_t material : laid)
+			own.push_back(layers[material]);
+		std::vector<std::string> weights;
+		for (const std::string_view word : {kMaskWord, kMaskBWord})
+			if (landform.weighed > (word == kMaskWord ? 1 : kWeightChannels))
+				weights.push_back(
+				    std::format(
+				        "{}{}-{}{}", directories[3], NameOf(tile), word, kTextureOutputExtension));
+		const std::string path = std::format(
+		    "{}{}-{}{}{}{}", directories[2], kLandformWord, name, of.empty() ? "" : "-", of,
+		    kMaterialExtension);
+		const std::string text = Geometry::WriteMaterial(TileMaterial(
+		    own, weights, double{terrain.spacing} * terrain.squares, {}, std::nullopt, std::nullopt,
+		    landform));
+		if (std::ranges::none_of(
+		        pieces, [&](const TerrainPiece &piece) { return piece.outputs.front() == path; }))
+			pieces.push_back(
+			    {{path},
+			     Core::Fnv1a64(text),
+			     [this, text, path](const std::string & /*key*/)
+			     { Core::WriteFileDurably(m_output / path, Core::AsBytes(text)); }});
+		return {path, {}, {}, {}};
+	}
+
+
+	// A landform's model with the sky each of its corners sees, among what is solid of its cluster.
+	TerrainPiece LandformPiece(
+	    const LaidLandform &landform, std::shared_ptr<const Physics::ShapeDefinition> pCluster,
+	    std::uint64_t solid, std::uint64_t settled, const Settings &settings) const
+	{
+		Bytes source = Core::ReadFile(m_source / landform.source);
+		std::uint64_t key = Core::HashCombine(Core::HashCombine(settled, solid), Core::Fnv1a64(source));
+		for (const double value :
+		     {landform.place.x, landform.place.y, landform.place.z, landform.turn[0].x,
+		      landform.turn[0].z, landform.corner.x, landform.corner.z})
+			key = Core::HashCombine(key, std::bit_cast<std::uint64_t>(value));
+		for (const Geometry::LibraryMaterial &material : landform.library)
+			key = Core::HashCombine(key, Core::Fnv1a64(material.path));
+		return {
+		    {landform.model, WithExtension(landform.model, kMeshletsOutputExtension)},
+		    key,
+		    [this, landform, pCluster = std::move(pCluster), settings,
+		     source = std::move(source)](const std::string &written)
+		    {
+			    std::vector<Geometry::ModelPart> parts = LandformParts(
+			        *Geometry::GltfFile::Parse(source, landform.source), landform.turn, landform.place);
+			    ShadeBySky(parts, *pCluster, landform.corner);
+			    CookGround(
+			        Geometry::WriteModel(parts, landform.model), landform.model, settings,
+			        landform.library, written, false);
+		    }};
+	}
+
+
 	// What is set into a terrain's ground, by the cluster its origin is on.
 	void SetLandforms(
-	    const std::string &terrain, const TerrainField &field, double size,
-	    std::map<GridPlace, RoadWorks> &works) const
+	    const std::string &terrainName, const TerrainSource &terrain, const TerrainField &field,
+	    std::span<const GroundLayer> layers, const std::map<GridPlace, TileGround> &grounds,
+	    std::span<const std::string> directories, std::map<GridPlace, RoadWorks> &works,
+	    std::vector<TerrainPiece> &pieces) const
 	{
-		const std::string directory = std::format("{}{}/", kLandformsDirectory, terrain);
+		const double side = double{terrain.spacing} * terrain.squares;
+		const double size = side * terrain.tiles;
+		const std::string directory = std::format("{}{}/", kLandformsDirectory, terrainName);
 		for (auto file = m_present.lower_bound(directory);
 		     file != m_present.end() && file->starts_with(directory); ++file)
 		{
@@ -2328,13 +2445,45 @@ class TreeCook
 			const GridPlace cluster = field.ClusterAt({landform.place.x, landform.place.z});
 			if (!field.Has(cluster))
 				throw std::runtime_error(std::format("{}: it is past the edge of the ground", *file));
+			const std::string name = fs::path{*file}.stem().string();
 			const glm::dvec3 corner{cluster.column * size, 0.0, cluster.row * size};
-			SetDown(
-			    *file, landform.model, fs::path{*file}.stem().string(),
-			    {landform.place - corner,
-			     glm::mat3_cast(
-			         glm::angleAxis(glm::radians(landform.turn), glm::dvec3{0.0, 1.0, 0.0}))},
-			    landform.surface, works[cluster]);
+			const Standing stands{
+			    landform.place - corner,
+			    glm::mat3_cast(glm::angleAxis(glm::radians(landform.turn), glm::dvec3{0.0, 1.0, 0.0}))};
+			RoadWorks &here = works[cluster];
+			SetDown(*file, landform.model, name, stands, landform.surface, here);
+
+			// One with a material of the ground's is made again, in its tile's axes and of its
+			// materials.
+			const std::vector<Geometry::ModelPart> parts = LandformParts(
+			    *Geometry::GltfFile::Parse(Core::ReadFile(m_source / landform.model), landform.model),
+			    glm::dmat3{1.0}, glm::dvec3{0.0});
+			if (std::ranges::none_of(
+			        parts, [](const Geometry::ModelPart &part)
+			        { return GroundNamed(part.material).has_value(); }))
+				continue;
+			const glm::dvec2 plan = glm::floor(glm::dvec2{landform.place.x, landform.place.z} / side);
+			const GridPlace tile{static_cast<std::int32_t>(plan.y), static_cast<std::int32_t>(plan.x)};
+			LaidLandform laid{
+			    .source = landform.model,
+			    .model = std::format(
+			        "{}{}-{}{}", directories[0], kLandformWord, name, kModelOutputExtension),
+			    .turn = stands.turn,
+			    .place = landform.place - glm::dvec3{plan.x * side, 0.0, plan.y * side},
+			    .corner = glm::dvec3{plan.x * side, 0.0, plan.y * side} - corner,
+			    .library = {}};
+			for (std::size_t part = 0; part < parts.size(); ++part)
+			{
+				const std::optional<std::string> of = GroundNamed(parts[part].material);
+				laid.library.push_back(
+				    of ? GroundOfLandform(
+				             name, *of, terrain, layers, tile, grounds.at(tile), directories, pieces)
+				       : Bind(landform.model, part, parts[part].material));
+			}
+			here.entities.back() = RoadEntity(
+			    std::format("{}-{}", name, here.entities.size() - 1), laid.model, laid.corner,
+			    glm::dmat3{1.0});
+			here.landforms.push_back(std::move(laid));
 		}
 	}
 
@@ -2652,7 +2801,7 @@ class TreeCook
 		std::vector<TerrainPiece> pieces;
 		std::map<GridPlace, RoadWorks> works =
 		    BuildRoads(terrain, *field, *roads, directories, settled, settings, pieces, warnings);
-		SetLandforms(name, *field, double{terrain.spacing} * terrain.squares * terrain.tiles, works);
+		SetLandforms(name, terrain, *field, layers, grounds, directories, works, pieces);
 		WarnOfOpenHoles(path, terrain, *field, images.holes, works, warnings);
 		Geometry::TerrainIndex index;
 		index.spacing = terrain.spacing;
@@ -2707,32 +2856,34 @@ class TreeCook
 						    surfaceOf[ground.strongest[static_cast<std::size_t>(
 						        ((row % squares) * squares) + square)]]);
 				}
-			std::uint64_t collided =
-			    Core::HashCombine(measures, Core::Fnv1a64(std::as_bytes(std::span{heights.heights})));
-			collided = WithHoles(collided, field->Holes(place));
-			collided =
-			    Core::HashCombine(collided, Core::Fnv1a64(std::as_bytes(std::span{heights.squares})));
-			for (const std::string &surface : surfaces)
-				collided = Core::HashCombine(collided, Core::Fnv1a64(surface));
 			Physics::ShapeDefinition shape;
 			shape.kind = Physics::ShapeKind::Compound;
 			shape.parts = std::move(built.bridges);
+			std::uint64_t solid = WithHoles(
+			    Core::HashCombine(measures, Core::Fnv1a64(std::as_bytes(std::span{heights.heights}))),
+			    field->Holes(place));
 			if (!shape.parts.empty())
-				collided = Core::HashCombine(
-				    collided, Core::Fnv1a64(Physics::WriteCollisionFile(shape, cluster.collision)));
+				solid = Core::HashCombine(
+				    solid, Core::Fnv1a64(Physics::WriteCollisionFile(shape, cluster.collision)));
+			std::uint64_t collided =
+			    Core::HashCombine(solid, Core::Fnv1a64(std::as_bytes(std::span{heights.squares})));
+			for (const std::string &surface : surfaces)
+				collided = Core::HashCombine(collided, Core::Fnv1a64(surface));
+
+			// The ground first.
+			Physics::ShapeDefinition &ground = *shape.parts.emplace(shape.parts.begin());
+			ground.kind = Physics::ShapeKind::HeightField;
+			ground.heightField = std::move(heights);
+			const auto pShape = std::make_shared<const Physics::ShapeDefinition>(std::move(shape));
+			for (const LaidLandform &landform : built.landforms)
+				pieces.push_back(LandformPiece(landform, pShape, solid, settled, settings));
 			pieces.push_back(
 			    {{cluster.collision},
 			     collided,
-			     [this, heights = std::move(heights), shape = std::move(shape),
-			      output = cluster.collision](const std::string & /*key*/)
+			     [this, pShape, output = cluster.collision](const std::string & /*key*/)
 			     {
-				     // The ground first.
-				     Physics::ShapeDefinition whole = shape;
-				     Physics::ShapeDefinition &ground = *whole.parts.emplace(whole.parts.begin());
-				     ground.kind = Physics::ShapeKind::HeightField;
-				     ground.heightField = heights;
 				     Core::WriteFileDurably(
-				         m_output / output, Physics::WriteCollisionFile(whole, output));
+				         m_output / output, Physics::WriteCollisionFile(*pShape, output));
 			     }});
 			const std::string farName = std::format("{}-{}", kFarWord, NameOf(place));
 			const std::string farMaterial =

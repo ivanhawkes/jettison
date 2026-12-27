@@ -369,6 +369,11 @@ a stack. A context higher on the stack claims the inputs it binds, so the ones b
 them; an opaque context, as the console's is, hides everything below. See [UI, input and
 localisation](ui.md).
 
+### Landform
+
+A model set into a [terrain](terrain.md)'s ground by a file of its own, such as a cave over a hole, a cliff or a boulder. It comes and goes with its cluster, and may be laid of the ground's own
+materials. See [terrain](terrain.md#holes-and-what-is-set-into-the-ground).
+
 ### Lavapipe
 
 Mesa's software Vulkan driver, built on llvmpipe. The reference frames and the sanitised runs always

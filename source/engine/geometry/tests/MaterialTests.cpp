@@ -194,7 +194,7 @@ TEST_CASE("Material: what a ray hits is read by the layout the program's descrip
 	// include/ground.glsl's places, eight of each.
 	const ProgramDefinition ground = read("ground.program.yaml");
 	CHECK(ground.hit == ProgramHit::Ground);
-	REQUIRE(ground.parameters.size() == 22);
+	REQUIRE(ground.parameters.size() == 27);
 	REQUIRE(ground.textures.size() == 34);
 	CHECK(ground.parameters[0].name == "ground");
 	for (std::size_t index = 0; index < 8; ++index)
@@ -213,6 +213,9 @@ TEST_CASE("Material: what a ray hits is read by the layout the program's descrip
 	CHECK(ground.parameters[19].name == "plants");
 	CHECK(ground.parameters[20].name == "shade0");
 	CHECK(ground.parameters[21].name == "shade1");
+	CHECK(ground.parameters[22].name == "landform");
+	CHECK(ground.parameters[23].name == "rule0");
+	CHECK(ground.parameters[26].name == "rule3");
 	CHECK(ground.textures[31].name == "cover0");
 	CHECK(ground.textures[32].name == "cover1");
 	CHECK(ground.textures[33].name == "heights");

@@ -65,6 +65,20 @@ parameters:
     default: [0, 0, 0, 0]
   - name: shade1
     default: [0, 0, 0, 0]
+  # A model set into the ground (docs/terrain.md, "The ground's materials on a model"), x: one; y: how many of its
+  # materials the weights have, the first of them; none, and its first material is all there is but for the rules.
+  - name: landform
+    default: [0, 0, 0, 0]
+  # The terrain's rules by slope, which are laid by the model's own, in their order, x and y: the degrees at which
+  # there is none of a material and all; z: which of its materials; w: one for a rule there is.
+  - name: rule0
+    default: [0, 0, 0, 0]
+  - name: rule1
+    default: [0, 0, 0, 0]
+  - name: rule2
+    default: [0, 0, 0, 0]
+  - name: rule3
+    default: [0, 0, 0, 0]
 textures:
   # Its height is in the alpha, white the surface.
   - name: color0
@@ -188,3 +202,6 @@ variants:
   - name: plants
     parameters: [plants, shade0, shade1]
     textures: [cover0, cover1, heights]
+  # A model set into the ground, which is steep where the ground's weights know nothing of it.
+  - name: landform
+    parameters: [landform, rule0, rule1, rule2, rule3]

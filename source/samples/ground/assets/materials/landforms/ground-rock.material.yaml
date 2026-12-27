@@ -1,5 +1,5 @@
-# The rock of what is set into the hills (docs/sample-game.md, "The hills"): the ground's own rock, laid along the
-# model's axes, since it has no texture coordinates. A repeat covers 4 m, as it does on the ground.
+# The ground's rock on a model set into it (docs/terrain.md, "The ground's materials on a model"), as it is by itself, on
+# no terrain.
 version: 1
 program: mesh_triplanar
 parameters:

@@ -4709,6 +4709,91 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "A landform of the ground's materials is laid as its tile is, steep by its own faces, and shaded")
+{
+	const Bridged hills{"hills-laid"};
+	hills.AddMaterial("ground");
+	hills.AddMaterial("ground-rock");
+	hills.AddMaterial("rock");
+	hills.AddMaterial("sand");
+	hills.WriteSource("[{material: grass}, {material: sand}, {material: rock, slope: [30, 40]}]");
+	hills.Paint("sand", 0, {0, 0}, {8, 16});
+
+	// Flat things that face up, the ground's one and the other to stand over it.
+	const auto level = [](std::string material, float side)
+	{
+		return Geometry::ModelPart{
+		    std::move(material),
+		    {{-side, 0.0f, -side}, {0.0f, 0.0f, side}, {side, 0.0f, -side}, {0.0f, -0.5f, 0.0f}},
+		    std::vector<glm::vec3>(4, {0.0f, 1.0f, 0.0f}),
+		    {},
+		    {0, 1, 2, 0, 3, 1, 1, 3, 2, 2, 3, 0}};
+	};
+	const std::array floor{level("ground", 2.0f), level("ground-rock", 1.0f)};
+	const std::array roof{level("grass", 7.0f)};
+	Core::WriteFileDurably(
+	    hills.fixture.source / "models/floor.glb", Geometry::WriteModel(floor, "floor.glb"));
+	Core::WriteFileDurably(
+	    hills.fixture.source / "models/roof.glb", Geometry::WriteModel(roof, "roof.glb"));
+	hills.Put(
+	    "landforms/hills/floor", "version: 1\nmodel: models/floor.glb\nplace: [24, 14, 8]\nturn: 90\n");
+
+	// The least light any of its corners has, all of which are on the second tile, in whose axes it is.
+	const auto light = [&]
+	{
+		const std::vector<std::string> refusals = hills.fixture.Run().refusals;
+		REQUIRE_MESSAGE(refusals.empty(), refusals.front());
+		const auto model = Geometry::GltfFile::Parse(
+		    Core::ReadFile(hills.fixture.output / "models/terrain/hills/landform-floor.glb"),
+		    "floor.glb");
+		const auto &asset = model->Asset();
+		float least = 1.0f;
+		for (const fastgltf::Primitive &primitive : asset.meshes.at(0).primitives)
+		{
+			fastgltf::iterateAccessor<glm::vec3>(
+			    asset, asset.accessors[primitive.findAttribute("POSITION")->accessorIndex],
+			    [&](const glm::vec3 &place)
+			    { CHECK(glm::distance(place, glm::vec3{8.0f, 14.0f, 8.0f}) < 3.0f); });
+			REQUIRE(primitive.findAttribute("COLOR_0") != primitive.attributes.end());
+			fastgltf::iterateAccessor<glm::vec3>(
+			    asset, asset.accessors[primitive.findAttribute("COLOR_0")->accessorIndex],
+			    [&](const glm::vec3 &colour) { least = std::min(least, colour.r); });
+		}
+		return least;
+	};
+	CHECK(light() > 0.8f);
+	hills.Put("landforms/hills/roof", "version: 1\nmodel: models/roof.glb\nplace: [24, 16, 8]\n");
+	const float under = light();
+	CHECK(under > 0.0f);
+	CHECK(under < 0.6f);
+	const std::string group = ReadText(hills.fixture.output / "groups/terrain/hills/roads-r0-c0.yaml");
+	CHECK(group.find("translation: [16.0000, 0.0000, 0.0000]") != std::string::npos);
+	CHECK(group.find("model: models/terrain/hills/landform-floor.glb") != std::string::npos);
+
+	// Of its tile's paint with the rule over it, and of the rock alone.
+	const auto material = [&](std::string_view name)
+	{
+		return ReadText(
+		    hills.fixture.output / std::format("materials/terrain/hills/{}.material.yaml", name));
+	};
+	const std::string laid = material("landform-floor");
+	CHECK(laid.find("program: ground") != std::string::npos);
+	CHECK(laid.find("rule0") != std::string::npos);
+	CHECK(laid.find("rule1") == std::string::npos);
+	CHECK(material("landform-floor-rock").find("rule0") == std::string::npos);
+	CHECK(material("r0-c1").find("landform") == std::string::npos);
+
+	hills.WriteSource("[{material: grass}, {material: sand}]");
+	const std::vector<std::string> none = hills.fixture.Run().refusals;
+	REQUIRE(none.size() == 1);
+	CHECK_MESSAGE(
+	    none[0].find("floor: it is laid of 'rock', which the terrain does not have") !=
+	        std::string::npos,
+	    none[0]);
+}
+
+
 TEST_CASE("The cook refuses a road it cannot lay, and warns of one too steep, naming the node")
 {
 	const Roaded hills{"hills-road-refused"};

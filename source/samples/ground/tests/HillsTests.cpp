@@ -523,7 +523,42 @@ TEST_CASE(
 	CHECK(*drive.Ground(-141.0, 17.0) > 8.0);
 
 	// The same in every build, as below.
-	CHECK(drive.world.StateHash() == 0x12c1b639a3b9bed4ull);
+	CHECK(drive.world.StateHash() == 0x3c79171ce3a42225ull);
+}
+
+
+TEST_CASE("Hills: the rover drives along under the cliff that hangs over their foot")
+{
+	// Between its foot and its lip (scripts/make-landforms.py).
+	constexpr double kUnder = -219.0;
+	Drive drive{-50.0, kUnder, 90.0};
+	std::size_t steps = 0;
+	std::size_t down = 0;
+	std::size_t covered = 0;
+	for (; steps < 3000 && drive.At().position.x > -94.0; ++steps)
+	{
+		const Sim::Transform &at = drive.At();
+		const glm::dvec3 ahead = at.orientation * glm::dvec3{0.0, 0.0, -1.0};
+		const double off = ahead.z + (0.1 * (at.position.z - kUnder));
+		const glm::vec3 moving = drive.world.Registry().get<Physics::Velocity>(drive.rover).linear;
+		drive.Step(
+		    glm::length(moving) < 4.0f ? 0.6f : 0.0f,
+		    static_cast<float>(std::clamp(-2.0 * off, -1.0, 1.0)));
+		down += drive.Contacts().size();
+		const auto roof = drive.physics.CastRay(
+		    Sample::GroundFrame(), at.position, kUp, 20.0, {.ignore = drive.rover});
+		covered += roof && roof->distance > 1.5 ? 1 : 0;
+	}
+	MESSAGE(
+	    steps, " steps, ", covered, " of them under it, wheels down ",
+	    25.0 * static_cast<double>(down) / static_cast<double>(steps), "%");
+	CHECK(drive.At().position.x <= -94.0);
+	CHECK(std::abs(drive.At().position.z - kUnder) < 1.5);
+	CHECK(static_cast<double>(down) > 0.95 * 4.0 * static_cast<double>(steps));
+	CHECK(covered > steps / 3);
+
+	// The same in every build, as below.
+	CHECK(drive.world.StateHash() == 0xb01a7f75a9d6ad2aull);
 }
 
 

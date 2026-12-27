@@ -888,7 +888,7 @@ GroundLayer ReadGroundLayer(
 Geometry::MaterialDefinition TileMaterial(
     std::span<const GroundLayer> layers, std::span<const std::string> weights, double side,
     const std::string &far, const std::optional<TileStrip> &strip,
-    const std::optional<TilePlants> &plants)
+    const std::optional<TilePlants> &plants, const std::optional<LandformGround> &landform)
 {
 	Geometry::MaterialDefinition material;
 	material.program = "ground";
@@ -938,6 +938,14 @@ Geometry::MaterialDefinition TileMaterial(
 		for (std::size_t index = 0; index < plants->cover.size(); ++index)
 			texture(std::format("cover{}", index), plants->cover[index]);
 		texture("heights", plants->heights);
+	}
+	if (landform)
+	{
+		material.parameters.push_back(
+		    {"landform", {1.0f, static_cast<float>(landform->weighed), 0.0f, 0.0f}});
+		for (std::size_t rule = 0; rule < landform->rules.size(); ++rule)
+			material.parameters.push_back(
+			    {std::format("rule{}", rule), glm::vec4{landform->rules[rule], 1.0f}});
 	}
 	return material;
 }

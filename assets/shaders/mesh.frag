@@ -451,7 +451,9 @@ void main()
 	    fragObjectPosition, dFdx(fragObjectPosition), dFdy(fragObjectPosition),
 	    normalize(fragObjectNormal), length(fragRenderPosition));
 	vec4 albedo = vec4(ground.colour, 1.0);
-	vec4 surfaceTexel = vec4(ground.occlusion, ground.roughness, ground.metallic, 1.0);
+	// What is set into the ground has how much of the sky it sees by its corners, where a tile has it in its image.
+	vec4 surfaceTexel =
+	    vec4(ground.occlusion * fragColor.r, ground.roughness, ground.metallic, 1.0);
 	Surface surface = Surface(
 	    ground.colour, clamp(ground.metallic, 0.0, 1.0), clamp(ground.roughness, 0.0, 1.0));
 

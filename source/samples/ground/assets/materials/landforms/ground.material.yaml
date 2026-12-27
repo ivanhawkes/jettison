@@ -1,0 +1,14 @@
+# What a model set into the ground names for the ground's own material where it stands (docs/terrain.md, "The ground's
+# materials on a model"), as it is by itself, on no terrain: rock.
+version: 1
+program: mesh_triplanar
+parameters:
+  - name: metallicRoughness
+    value: [0, 1, 0, 0]
+  - name: triplanar
+    value: [0.25, 6, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/ground/rock/rock-color.ktx2
+  - slot: orm
+    path: textures/ground/rock/rock-orm.ktx2

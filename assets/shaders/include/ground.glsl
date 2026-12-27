@@ -27,6 +27,12 @@ const uint kGroundRoad = kGroundLayers + 2u * kGroundMaterials;
 const uint kGroundPlants = kGroundRoad + 1u;
 const uint kGroundShades = kGroundPlants + 1u;
 
+// Of a model set into the ground, y: how many of its materials the weights have; and then the terrain's rules by
+// slope, x, y: from and to, in degrees, z: of which material, w: one for a rule there is.
+const uint kGroundLandform = kGroundShades + 2u;
+const uint kGroundRules = kGroundLandform + 1u;
+const uint kGroundMostRules = 4u;
+
 // Eight of each in turn, then the weights, four materials an image.
 const uint kGroundColor = 0u;
 const uint kGroundNormal = kGroundMaterials;
@@ -63,6 +69,8 @@ const uint kVariantFourth = 1u << 0u;
 const uint kVariantRoad = 1u << 1u;
 // The variant with plants on it.
 const uint kVariantPlants = 1u << 2u;
+// The variant of a model set into the ground.
+const uint kVariantLandform = 1u << 3u;
 const uint kGroundBlended = (kVariants & kVariantFourth) != 0u ? kGroundMost : 3u;
 
 // How far off, in metres, the far image begins to take over from the materials, and has: their textures repeat
@@ -146,14 +154,36 @@ vec4 GroundWeights(uint image, GroundLookup lookup)
 	    lookup.dx, lookup.dy);
 }
 
+// Lays the terrain's rules by slope over what is there, by how a model set into the ground leans itself: the
+// weights have them by the ground's own slope, under a cliff or over a cave.
+void LayRules(vec3 normal, inout float weights[kGroundMaterials])
+{
+	float lean = degrees(acos(clamp(normal.y, -1.0, 1.0)));
+	for (uint index = 0u; index < kGroundMostRules; ++index)
+	{
+		vec4 rule = MaterialParameter(kGroundRules + index);
+		if (rule.w <= 0.0)
+			return;
+		float over = clamp((lean - rule.x) / (rule.y - rule.x), 0.0, 1.0);
+		for (uint material = 0u; material < kGroundMaterials; ++material)
+			weights[material] *= 1.0 - over;
+		weights[uint(rule.z)] += over;
+	}
+}
+
 // The strongest materials at a place and their shares (KeepStrongest).
 void StrongestMaterials(
-    GroundLookup place, uint count, out uint chosen[kGroundKept], out float shares[kGroundKept])
+    GroundLookup place, vec3 normal, uint count, out uint chosen[kGroundKept],
+    out float shares[kGroundKept])
 {
-	vec4 first = count > 1u ? GroundWeights(0u, place) : vec4(1.0, 0.0, 0.0, 0.0);
-	vec4 second = count > 4u ? GroundWeights(1u, place) : vec4(0.0);
+	bool landform = (kVariants & kVariantLandform) != 0u;
+	uint weighed = landform ? uint(MaterialParameter(kGroundLandform).y) : count;
+	vec4 first = weighed > 1u ? GroundWeights(0u, place) : vec4(1.0, 0.0, 0.0, 0.0);
+	vec4 second = weighed > 4u ? GroundWeights(1u, place) : vec4(0.0);
 	float weights[kGroundMaterials] = float[kGroundMaterials](
 	    first.x, first.y, first.z, first.w, second.x, second.y, second.z, second.w);
+	if (landform)
+		LayRules(normal, weights);
 	KeepStrongest(weights, count, kGroundBlended, chosen, shares);
 }
 
@@ -349,7 +379,7 @@ GroundSurface GroundSeen(vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal, fl
 	    GroundLookup(place.xz * ground.x, placeDx.xz * ground.x, placeDy.xz * ground.x);
 	uint chosen[kGroundKept];
 	float shares[kGroundKept];
-	StrongestMaterials(lookup, count, chosen, shares);
+	StrongestMaterials(lookup, normal, count, chosen, shares);
 	float far =
 	    count == 0u ? 1.0 : ground.z * smoothstep(kGroundFarFrom, kGroundFarWhole, away);
 	GroundSurface surface = GroundSurface(vec3(0.0), normal, 1.0, 1.0, 0.0);

@@ -4,8 +4,9 @@
 #   blender -b --factory-startup --python scripts/make-landforms.py
 #
 # cave.glb is a cave with a bend in it and a chamber at its end, to turn round in, under the hill's west side;
-# boulder-1.glb and boulder-2.glb stand by its mouth. Each is where two solids meet, as distances from their skins on a
-# grid, made rough by noise and drawn round (docs/sample-game.md, "The hills"). Places here are the game's, Y up and in
+# boulder-1.glb and boulder-2.glb stand by its mouth. cliff.glb hangs over the foot of the hills on the north side, and runs
+# out into them. Each is where two solids meet, as distances from their skins on a grid, made rough by noise and drawn
+# round (docs/sample-game.md, "The hills"). Places here are the game's, Y up and in
 # metres, from each model's origin, which defs/landforms/hills has. Nothing is random: the same script makes the same
 # files.
 import os
@@ -22,8 +23,18 @@ OUT = os.path.join(ASSETS, 'models', 'landforms')
 # hills.terrain.yaml's, a cluster's side in metres, a square each.
 LOWEST, HIGHEST, SIDE = -16.0, 49.535, 256
 
-# The grids skins are drawn round on, the cave's and a boulder's.
+# The grids skins are drawn round on, the cave's and the cliff's, and a boulder's.
 STEP, FINE = 0.3, 0.14
+
+# Where the cliff's origin is, at nought and over the line its foot stands on, defs/landforms/hills/cliff.yaml's.
+CLIFF = (-72.0, -224.0)
+
+# Its half-length, its top, the heights it leans out between and how far, and how far off the ground it begins to run
+# into it, all in metres.
+LENGTH, TOP, LEANS, OUT_BY, RUN = 15.0, 12.0, (3.0, 8.5), 6.5, 2.6
+
+# How far the cliff is sunk, for its rim, which lies along the ground, to be under it.
+SUNK = 0.03
 
 # Where the cave's origin is, on the ground at the foot of the hill's west side, defs/landforms/hills/cave.yaml's.
 CAVE = (-165.0, 25.0)
@@ -149,8 +160,13 @@ def tunnel(places, more):
 
 
 def floor(places):
-    """The floor's height: it dips under the ground before the hole, a wheel's way in."""
-    return FLOOR - 0.7 * np.maximum(-0.2 - places[..., 0], 0.0) + 0.04 * noise(places * [1, 0, 1], 1.1, 40)
+    """The floor's height: over the ground's where the hole begins, for nothing to be seen between them, and from there
+    out it dips under it, a wheel's way in."""
+    x, z = places[..., 0], places[..., 2]
+    outside = ground_at(samples, np.minimum(x, 0.0) + corner[0], z + corner[1]) + 0.1 * np.minimum(x + 1.0, 1.0)
+    share = np.clip(x / 3.0, 0.0, 1.0)
+    inside = FLOOR + 0.04 * noise(places * [1, 0, 1], 1.1, 40)
+    return outside + (inside - outside) * share * share * (3.0 - 2.0 * share)
 
 
 def room(places):
@@ -172,6 +188,22 @@ def shell(places):
 
 def cave(places):
     return np.maximum(shell(places), -room(places))
+
+
+def cliff(places):
+    """The cliff by itself: its face hangs out as it rises, and falls back to the hills at its ends."""
+    x, y, z = places[..., 0], places[..., 1], places[..., 2]
+    up = np.clip((y - LEANS[0]) / (LEANS[1] - LEANS[0]), 0.0, 1.0)
+    face = OUT_BY * up * up * (3.0 - 2.0 * up) - 6.0 * np.abs(x / LENGTH) ** 3
+    ledges = noise(places * [0.12, 1.0, 0.12], 1.1, 75)
+    return np.max([(z - face) / 1.5, y - TOP - 0.1 * np.maximum(-z, 0.0), np.abs(x) - LENGTH], axis=0) \
+        + 0.8 * rough(places, 70) + 0.9 * noise(places, 7.0, 73) + 0.3 * ledges
+
+
+def run_into(solid, ground):
+    """The two as one, the corner between them filled in a curve that leaves each along it."""
+    near = np.maximum(RUN - np.abs(solid - ground), 0.0) / RUN
+    return np.minimum(solid, ground) - near * near * RUN / 4.0
 
 
 def heights(row, column):
@@ -202,8 +234,9 @@ def write_grey(path, texels):
                    + chunk(b'IDAT', zlib.compress(rows, 9)) + chunk(b'IEND', b''))
 
 
-def export(name, material, places, normals, faces, solid):
-    """Solid as it is drawn, or else as its hull."""
+def export(name, materials, places, normals, faces, solid):
+    """Laid of the materials, each by its name with which of the faces have it; solid as it is drawn, or else as its
+    hull."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     used, faces = np.unique(faces, return_inverse=True)
     faces = faces.reshape(-1, 4)
@@ -212,7 +245,11 @@ def export(name, material, places, normals, faces, solid):
     mesh.from_pydata([(x, -z, y) for x, y, z in places.tolist()], [], faces.tolist())
     mesh.polygons.foreach_set('use_smooth', [True] * len(mesh.polygons))
     mesh.normals_split_custom_set_from_vertices([(x, -z, y) for x, y, z in normals.tolist()])
-    mesh.materials.append(bpy.data.materials.new(material))
+    of = np.zeros(len(faces), np.int32)
+    for index, (material, has) in enumerate(materials):
+        mesh.materials.append(bpy.data.materials.new(material))
+        of[has] = index
+    mesh.polygons.foreach_set('material_index', of)
     for each in [name, f'collision-mesh-{name}'] if solid else [name]:
         bpy.context.scene.collection.objects.link(bpy.data.objects.new(each, mesh))
     os.makedirs(OUT, exist_ok=True)
@@ -228,20 +265,32 @@ corner = np.array([CAVE[0] + SIDE, CAVE[1]])
 places, normals, faces = skin((-3.0, -1.5, -25.5), (37.5, 10.5, 12.0), cave, STEP)
 buried = places[:, 1] < ground_at(samples, places[:, 0] + corner[0], places[:, 2] + corner[1]) - 0.8
 hidden = buried & (room(places) > 0.3)
-export('cave', 'landform-rock', places, normals, faces[~hidden[faces].all(axis=1)], True)
+faces = faces[~hidden[faces].all(axis=1)]
+middles = places[faces].mean(axis=1)
+inside = (room(middles) < 0.3) & (middles[:, 0] > 1.5)
+export('cave', [('ground', ~inside), ('ground-dirt', inside)], places, normals, faces, True)
 
 # The hole: every square where the ground is in the cave's room, and some way into its rock.
 fine = (np.arange(SIDE * 4) + 0.5) / 4.0
 x, z = np.meshgrid(fine, fine)
 near = np.stack([x - corner[0], ground_at(samples, x, z), z - corner[1]], -1)
-open_ = (tunnel(near, 0.8) < 0.0) & (near[..., 1] > FLOOR) & (near[..., 0] > 0.0)
+open_ = (tunnel(near, 0.8) < 0.0) & (near[..., 1] > floor(near) - 0.1) & (near[..., 0] > 0.0)
 marks = open_.reshape(SIDE, 4, SIDE, 4).any(axis=(1, 3))
 write_grey(os.path.join(HILLS, 'holes', 'r0-c-1.png'), marks * 255)
 rows, columns = np.nonzero(marks)
 print('hole of', len(rows), 'squares, x', columns.min() - SIDE, 'to', columns.max() + 1 - SIDE, 'and z', rows.min(), 'to',
       rows.max() + 1)
 
+# The cliff as one with the ground it stands in, less all of that ground it leaves as it was.
+hills = heights(-1, -1)
+over = lambda places: 0.9 * (places[..., 1] - ground_at(
+    hills, places[..., 0] + CLIFF[0] + SIDE, places[..., 2] + CLIFF[1] + SIDE))
+places, normals, faces = skin((-22.0, -1.0, -28.0), (22.0, 16.0, 12.0), lambda at: run_into(cliff(at), over(at)), STEP)
+own = cliff(places) - over(places) < RUN
+places[:, 1] -= SUNK
+export('cliff', [('ground', slice(None))], places, normals, faces[own[faces].any(axis=1)], True)
+
 for name, sides, seed in (('boulder-1', (1.7, 1.2, 1.35), 50), ('boulder-2', (0.9, 0.75, 1.1), 60)):
     box = np.array(sides) + 0.4
-    export(name, 'landform-rock',
+    export(name, [('ground-rock', slice(None))],
            *skin(-box, box, lambda at: stone(at, 0.0, sides, seed) + 0.12 * rough(at * 1.6, seed), FINE), False)

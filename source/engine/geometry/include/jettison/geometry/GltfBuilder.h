@@ -61,7 +61,7 @@ class GltfBuilder
 };
 
 // The triangles of one material of a model, by its name, with a normal a vertex, and a texture
-// coordinate or none at all.
+// coordinate or none at all, and a colour, each from nought to one, or none.
 struct ModelPart
 {
 	std::string material;
@@ -69,6 +69,7 @@ struct ModelPart
 	std::vector<glm::vec3> normals;
 	std::vector<glm::vec2> uvs;
 	std::vector<std::uint32_t> triangles;
+	std::vector<glm::vec3> colors{};
 };
 
 // A GLB of one node, at the origin, with one mesh of those parts. The same parts give the same bytes.

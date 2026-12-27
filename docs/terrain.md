@@ -305,7 +305,37 @@ surface: rock          # to a foot or a wheel; may be left out, for its model's 
 - **Past a hole with nothing in it there is nothing:** what goes in falls for ever, and the game has to catch it. The cook warns of a hole that no landform or bridge is over, by their
   boxes, and knows nothing of what a game puts there itself.
 - **A change** to the marks cooks the tiles they are on, their cluster's far model and its collision. A terrain with no marks is cooked to the bytes it was before there were any.
-- **A model hides its own join:** the ground ends in the thickness of its rock, a metre or more, since a hole's edge is square by the metre.
+- **A model hides its own join:** the ground ends in the thickness of its rock, a metre or more, since a hole's edge is square by the metre. Where one drives in, its floor lies a little over the
+  ground along the hole's edge and dips under it before that: lower, and the sky shows between them from inside.
+
+#### The ground's materials on a model
+
+So that rock runs on from the hill into the cliff, a landform may be laid of the ground itself (J136i). Name a material of its model:
+
+| Name | What it is laid of |
+| --- | --- |
+| `ground` | What the tile its origin is on has: its paint, and the [rules by slope](#the-paint) |
+| `ground-<material>`, such as `ground-dirt` | One of the terrain's materials, and over it the rules after that one: a cave's floor of dirt, with rock where it is steep |
+| Any other | The library's of that name, as on any model |
+
+- **The library needs one of each such name too,** what the model shows by itself: the sample's are in `materials/landforms`.
+- **It is the ground's own program,** so the projection, the repeats, the relief blend and the distances are the ground's. The one difference is that the rules by slope are laid again by the
+  model's own faces, for the paint knows how the ground leans and not how a cliff over it does.
+- **For no line at its foot,** run the model into the ground in a curve that leaves along it, as the sample's cliff does: where the two lean alike they are laid alike. A sharp corner changes material
+  where the slope does, as in life.
+- **The cook makes the model again** in its tile's axes (`models/terrain/<terrain>/landform-<name>.glb`), with a material a kind.
+- **How much of the sky each corner sees** is worked out as it does, by 256 rays from it among all that is solid of its cluster, each followed on for four turns with 0.4 of its light sent on each time. It
+  dims the light from all round and nothing else, as a tile's [far image](#far-off) does for the ground, so a cave is dark inside and light at its mouth.
+  A model that is not laid of the ground has none and is lit by the whole sky, as before.
+
+**What it does not do.**
+
+- It has its tile's paint only. Past the tile's edge it has the edge's.
+- It has no far image: from afar it is drawn as it is near.
+- A mirror shows it by its strongest paint, without the rules by slope.
+- What goes into a cave, a rover, is still lit by the whole sky there, and so is the ground under an overhang. That needs light worked out by place
+  ([J135a](kanban/01-to-do/rendering/p4-ft-j135a-rooms-lit-by-probes.md)).
+- The light sent on takes no colour from what sends it, and none of the sun's.
 
 ### Ground made in Blender
 

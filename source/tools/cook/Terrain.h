@@ -13,6 +13,7 @@
 #include <vector>
 
 #include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
 #include <jettison/geometry/Material.h>
@@ -303,11 +304,24 @@ struct TilePlants
 	float distance{0.0f};
 };
 
+// The most rules by slope a model set into the ground is laid by, as the ground's program has room for.
+inline constexpr std::size_t kMostLandformRules = 4;
+
+// What the material of a model set into the ground has besides (Landform.h): how many of its layers its
+// tile's weights have, and the terrain's rules by slope in their order, from and to in degrees, and of
+// which of its layers.
+struct LandformGround
+{
+	std::size_t weighed{0};
+	std::vector<glm::vec3> rules;
+};
+
 // The material of a tile of that side, in metres, over the program ground: its layers in order, the
 // textures of their weights, none for a tile of one, its far image, empty for none, its road's
 // strip and its plants. With no layers it is a whole cluster's, seen from far off.
 Geometry::MaterialDefinition TileMaterial(
     std::span<const GroundLayer> layers, std::span<const std::string> weights, double side,
     const std::string &far, const std::optional<TileStrip> &strip = std::nullopt,
-    const std::optional<TilePlants> &plants = std::nullopt);
+    const std::optional<TilePlants> &plants = std::nullopt,
+    const std::optional<LandformGround> &landform = std::nullopt);
 } // namespace Jettison::Cook

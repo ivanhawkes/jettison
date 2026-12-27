@@ -1,0 +1,7 @@
+# A still camera before the cliff that hangs over the north hills' foot, for ten minutes: the console's sequence cliff.
+version: 1
+shots:
+  - duration: 600
+    rail: [[-54, 5.5, -200]]
+    lookAt: [-73, 6.5, -223]
+    fov: [55]

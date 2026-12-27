@@ -1,0 +1,6 @@
+# The cliff that hangs over the foot of the north hills and runs out into them (docs/sample-game.md, "The hills").
+# scripts/make-landforms.py makes it, and has its place too.
+version: 1
+model: models/landforms/cliff.glb
+place: [-72, 0, -224]
+surface: rock

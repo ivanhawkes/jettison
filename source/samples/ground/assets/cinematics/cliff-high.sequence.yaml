@@ -1,0 +1,7 @@
+# A still camera over the cliff, where its top runs out into the hills, for ten minutes: the console's sequence cliff-high.
+version: 1
+shots:
+  - duration: 600
+    rail: [[-50, 26, -212]]
+    lookAt: [-74, 9, -234]
+    fov: [50]

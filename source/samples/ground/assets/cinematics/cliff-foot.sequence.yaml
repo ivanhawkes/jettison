@@ -1,0 +1,7 @@
+# A still camera under the cliff, where it runs into the ground, for ten minutes: the console's sequence cliff-foot.
+version: 1
+shots:
+  - duration: 600
+    rail: [[-60, 4.6, -217]]
+    lookAt: [-76, 5, -224.5]
+    fov: [62]

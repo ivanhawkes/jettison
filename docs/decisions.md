@@ -1337,7 +1337,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   rays agree with nothing worked out twice. Rejected: a hole of exactly the squares marked, which a Jolt height field cannot have.
 - **What is set into the ground is a file by its terrain, a landform** (2026-12-28, J136i, a best guess, open to change), and goes where a bridge does, into its cluster's group and collision file. So the cook
   can say which hole has nothing in it, and a game has a cave to drive into with no code. Rejected: an entity of the game's scene, whose body each game would have to make.
+  Its shape is a part of its cluster's, not a body beside it: a game makes one body a cluster, from the one file the index names, so a second would be work for every game, and would be
+  in every save.
   [Terrain](terrain.md#holes-and-what-is-set-into-the-ground)
+- **A model is laid of the ground by its materials' names, and the cook makes it of its tile's** (2026-12-28, J136i). The ground's program draws it, so nothing of how the ground looks is written twice. Rejected: a
+  program of its own that finds the tile as it draws, which would need every tile's masks at hand in every draw.
+- **How much sky a landform sees is worked out by the cook, for each corner, with light sent on four times at 0.4** (2026-12-28, J136i, best guesses, open to change). Without the light sent on a cave was black a few
+  steps in. Light by place, for what goes in, is left to the probes (J135a). [Terrain](terrain.md#the-grounds-materials-on-a-model)
 - **Ground is drawn by a far image of its own from 200 m, by distance** (2026-12-27, J136h; its numbers are best guesses, open to change): from 40 m, with no line where it
   takes over, since the cook makes it by the blend's own source. Rejected: taking over where a texel of it is a pixel, some 700 to 1,100 m off, which leaves the repeats in
   sight until then; and finer texels, four times the memory for each halving. [Terrain](terrain.md#far-off)
