@@ -75,9 +75,10 @@ h += 12.0 * mound(-141, 12, 62, 28, 48, 48)
 # The dip, 14 degrees all round.
 h -= 8.0 * mound(52, 98, 40, 40, 40, 40)
 
-# The edge of the world rises into hills of uneven height, to steeper than a wheel grips.
-edge = np.maximum(np.maximum(np.abs(x), np.abs(z)) - 200, 0) / (HALF - 200)
-h += (25.0 + 9.0 * noise(45, 4)) * edge**2
+# The edge of the world rises into hills of uneven height, to steeper than a wheel grips, round its corners with no
+# crease.
+east, south = (np.maximum(np.abs(way) - 200, 0) / (HALF - 200) for way in (x, z))
+h += (25.0 + 9.0 * noise(45, 4)) * (1 - (1 - east**2) * (1 - south**2))
 
 samples = np.round((h - LOWEST) / STEP)
 assert samples.min() >= 0 and samples.max() <= 65535
