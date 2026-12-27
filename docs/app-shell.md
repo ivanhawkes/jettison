@@ -156,7 +156,7 @@ flowchart LR
         y1["sim.sync"] --> y2["sim.events"]
     end
     subgraph Presentation
-        p0["scene.reload"] --> p1["scene.update"] --> p2["camera.rig"] --> p3["camera.sequence"] --> pc["cues.deliver"] --> p4["audio.update"]
+        p0["scene.reload"] --> p1["scene.update"] --> p2["camera.rig"] --> p3["camera.sequence"] --> pt["terrain.stream"] --> pc["cues.deliver"] --> p4["audio.update"]
         p4 --> p5["scene.debug"] --> p6["shell.bodies"] --> p7["resource.update"]
         p7 --> p8["scripts.reload"] --> p9["render.reload"] --> p10["shell.ui"] --> p11["shell.marks"]
         p11 --> p12["ui.update"]
@@ -177,6 +177,7 @@ flowchart LR
 | `scene.reload` | Changes the placements of a group whose file changed, where resources hot-reload ([groups](scene.md#groups)) |
 | `scene.update` | World transforms, animation and rigs ([scenes](scene.md), [animation](animation.md)) |
 | `camera.rig`, `camera.sequence` | The orbit and pilot cameras, then a cinematic over them |
+| `terrain.stream` | The ground near the camera brought in, and what it has left let go ([clusters](terrain.md#clusters)) |
 | `cues.deliver` | The listener at the camera, the clips' and sequences' events sent as cues, and every cue sent so far answered ([when](cues.md#when-cues-are-delivered)) |
 | `audio.update` | Loops, sources, driven sounds and the mixer ([audio](audio.md)); a game sets a driven sound's drive before it |
 | `scene.debug` | Each mesh's axes and each light, when F2 shows them |

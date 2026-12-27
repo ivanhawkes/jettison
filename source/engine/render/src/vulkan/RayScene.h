@@ -173,7 +173,7 @@ class RayScene
 	}
 
 	// The frame's draws that could be traced, with the material each is drawn with (null for its
-	// model's own).
+	// model's own): not a stand-in that is giving way (StandIn), whose place what it stands for has.
 	void Gather(
 	    const std::vector<SceneDrawCommand> &draws, std::span<const MaterialBinding *const> materials);
 

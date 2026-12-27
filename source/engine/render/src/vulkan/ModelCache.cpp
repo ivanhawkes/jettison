@@ -6,6 +6,7 @@
 #include <format>
 #include <memory>
 #include <numeric>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -137,9 +138,9 @@ void ModelCache::Upload(ModelSet &models, std::string_view path)
 {
 	// Idle models make room for the set's pinned pages, which would otherwise draw indexed. Not the
 	// file's own: a reload's finish runs while its slot is still held.
+	std::uint32_t pinned = 0;
 	if (m_pStreamer)
 	{
-		std::uint32_t pinned = 0;
 		for (const std::unique_ptr<Model> &pModel : models.meshes)
 			if (pModel)
 				pinned += pModel->PinnedPages();
@@ -150,11 +151,11 @@ void ModelCache::Upload(ModelSet &models, std::string_view path)
 	}
 
 	// Models retired before (evicted, or an earlier reload's) wait out the frames in flight, and their
-	// meshlet slots would leave the new models' pinned pages no room. An upload waits on the queue for
-	// its copies anyway: once the device is idle, all that is retired is free. A reload's own previous
+	// meshlet slots may leave the new models' pinned pages no room. Only then does the upload wait for
+	// them: once the device is idle, all that is retired is free. A reload's own previous
 	// revision is retired after this, as the resource manager publishes before it retires, so a model
 	// that needs its slots waits for them (BeginFrame).
-	if (m_pStreamer &&
+	if (m_pStreamer && m_pStreamer->UsedSlots() + pinned > m_pStreamer->SlotCount() &&
 	    std::ranges::any_of(
 	        m_retired, [](const Retired &retired) { return !retired.meshletSlots.empty(); }))
 	{
@@ -229,6 +230,39 @@ void ModelCache::BeginFrame(std::uint64_t frameNumber, std::uint32_t slot)
 	std::erase_if(
 	    m_waiting,
 	    [&](Model *pModel) { return pModel->PlaceMeshlets(*m_pDeviceContext, m_pStreamer.get()); });
+	ReleaseStoodInFor();
+}
+
+
+void ModelCache::ReleaseStoodInFor()
+{
+	std::set<std::string> materials;
+	const auto eachMaterial = [](const ModelSet &set, const auto &function)
+	{
+		for (const std::unique_ptr<Model> &pModel : set.meshes)
+			if (pModel)
+				for (const ModelPrimitive &primitive : pModel->m_primitives)
+					if (!primitive.material.empty())
+						function(primitive.material);
+	};
+	const std::size_t released = std::erase_if(
+	    m_files,
+	    [&](const auto &entry)
+	    {
+		    const FileModel &file = entry.second;
+		    if (!file.stoodInFor || file.resolvedFrame + 1 >= m_frame)
+			    return false;
+		    if (const ModelSet *pSet = m_resources.TryGet(file.handle.Handle()))
+			    eachMaterial(*pSet, [&](const std::string &path) { materials.insert(path); });
+		    return true;
+	    });
+	if (released == 0)
+		return;
+	for (const auto &[path, file] : m_files)
+		if (const ModelSet *pSet = m_resources.TryGet(file.handle.Handle()))
+			eachMaterial(*pSet, [&](const std::string &material) { materials.erase(material); });
+	for (const std::string &material : materials)
+		m_materials.Release(material);
 }
 
 
@@ -274,19 +308,38 @@ bool ModelCache::MaterialsIn(const ModelSet &set)
 }
 
 
+bool ModelCache::MaterialsFailed(const ModelSet &set) const
+{
+	return std::ranges::any_of(
+	    set.meshes,
+	    [this](const std::unique_ptr<Model> &pModel)
+	    {
+		    return pModel && std::ranges::any_of(
+		                         pModel->m_primitives,
+		                         [this](const ModelPrimitive &primitive)
+		                         {
+			                         return !primitive.material.empty() &&
+			                                m_materials.Failed(primitive.material);
+		                         });
+	    });
+}
+
+
 const ModelSet *ModelCache::Settled(FileModel &file)
 {
 	const ModelSet *pSet = m_resources.TryGet(file.handle.Handle());
-	if (pSet == nullptr || file.materialsSettled)
-		return pSet;
-	file.materialsSettled = MaterialsIn(*pSet);
-	return file.materialsSettled ? pSet : nullptr;
+	if (pSet != nullptr && (!file.materialsSettled || file.broken))
+	{
+		file.materialsSettled = MaterialsIn(*pSet) || file.materialsSettled;
+		file.broken = file.stoodInFor && file.materialsSettled && MaterialsFailed(*pSet);
+	}
+	return file.materialsSettled && !file.broken ? pSet : nullptr;
 }
 
 
 void ModelCache::ResolveAll(
     std::span<const Scene::MeshComponent *const> meshes, std::span<const ModelSet *> sets,
-    Jobs::WorkerPool &workers)
+    Jobs::WorkerPool &workers, std::span<const std::uint8_t> stoodInFor)
 {
 	// The map and the resource manager are only read on the workers: a path's string compares are
 	// the cost, ten thousand a frame. A model met for the first time is resolved after, here.
@@ -305,26 +358,38 @@ void ModelCache::ResolveAll(
 				    if (const auto entry = m_files.find(meshes[index]->model); entry != m_files.end())
 				    {
 					    found[index] = &entry->second;
-					    if (entry->second.materialsSettled)
+					    if (entry->second.materialsSettled && !entry->second.broken)
 						    sets[index] = m_resources.TryGet(entry->second.handle.Handle());
 				    }
 		    }
 	    });
 	for (std::size_t index = 0; index < meshes.size(); ++index)
 	{
+		const bool under = !stoodInFor.empty() && stoodInFor[index] != 0;
 		if (found[index] == nullptr)
 		{
 			sets[index] = Resolve(*meshes[index]);
+			if (under && !meshes[index]->shape)
+				m_files.at(meshes[index]->model).stoodInFor = true;
 			continue;
 		}
 		found[index]->resolvedFrame = m_frame;
+
+		// First known here for one already in, as from the scene's prefetch: its materials looked at
+		// now.
+		if (under && !std::exchange(found[index]->stoodInFor, true) && sets[index] != nullptr)
+		{
+			found[index]->broken = MaterialsFailed(*sets[index]);
+			if (found[index]->broken)
+				sets[index] = nullptr;
+		}
 		if (sets[index] == nullptr)
 			sets[index] = Settled(*found[index]);
 	}
 }
 
 
-bool ModelCache::Prefetch(const Scene::MeshComponent &mesh)
+bool ModelCache::Prefetch(const Scene::MeshComponent &mesh, bool stoodInFor)
 {
 	if (mesh.shape)
 		return true;
@@ -332,6 +397,7 @@ bool ModelCache::Prefetch(const Scene::MeshComponent &mesh)
 	if (found == m_files.end())
 		found = m_files.emplace(mesh.model, FileModel{{m_resources, mesh.model}, m_frame}).first;
 	found->second.resolvedFrame = m_frame;
+	found->second.stoodInFor = found->second.stoodInFor || stoodInFor;
 	const Resource::Status status = m_resources.StatusOf(found->second.handle.Handle());
 	if (status != Resource::Status::Ready)
 		return status == Resource::Status::Failed;
@@ -341,6 +407,7 @@ bool ModelCache::Prefetch(const Scene::MeshComponent &mesh)
 	const ModelSet *pSet = m_resources.TryGet(found->second.handle.Handle());
 	const bool in = pSet != nullptr && MaterialsIn(*pSet);
 	found->second.materialsSettled = found->second.materialsSettled || in;
+	found->second.broken = found->second.stoodInFor && in && MaterialsFailed(*pSet);
 	return in;
 }
 
@@ -523,12 +590,18 @@ void ModelCache::LoadLevels(std::uint64_t otherBytes)
 	const auto shrinks = [&](std::size_t index)
 	{ return plan.loaded[index] < models[index]->LevelsLoaded(); };
 	std::ranges::stable_partition(changes, shrinks);
+	std::uint32_t grown = 0;
 	for (const std::size_t index : changes)
 	{
 		Model &model = *models[index];
 		if (plan.loaded[index] == model.LevelsLoaded())
 			continue;
 		const bool shrinking = shrinks(index);
+		if (!shrinking && ++grown > kModelsGrownAFrame)
+		{
+			m_levelsBusy = true;
+			break;
+		}
 		const std::uint64_t before = model.LevelBytes()[model.LevelsLoaded() - 1];
 		Retired retired{m_frame};
 		try

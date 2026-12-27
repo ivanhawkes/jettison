@@ -3,8 +3,9 @@
 How a world too large to load at once would work here
 ([J154](kanban/03-done/process/p2-dl-j154-streaming-a-world-designed.md)). It is a design, and of it
 only what a [save](#saves) needs is built
-([J160](kanban/03-done/simulation/p1-ft-j160-authored-things-known-by-name.md)). Ground comes first
-([J136g](kanban/01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md)); the rest waits for a game.
+([J160](kanban/03-done/simulation/p1-ft-j160-authored-things-known-by-name.md)). Ground came first: its
+[clusters](terrain.md#clusters) are drawn by it, all their collision held
+([J136g](kanban/03-done/rendering/p6-ft-j136g-ground-in-many-tiles.md)); the rest waits for a game.
 It is written now so that what is built before it does not stand in its way. Read
 [simulation](simulation.md) and [physics](physics.md) first.
 
@@ -236,7 +237,7 @@ of a piece from a cold disk.
 | Card | Priority | What |
 | --- | --- | --- |
 | J160 Authored things known by name | Done | So a save and a changed level can agree |
-| J136g Ground in clusters | p6 | The first two steps, for ground |
+| J136g Ground in clusters | Done | The first two steps, for ground |
 | J162 Ground held by keepers | p3 | The last two |
 
 [J144](kanban/03-done/content-and-mods/p2-ft-j144-groups-placed-as-one.md) (a group comes and goes as

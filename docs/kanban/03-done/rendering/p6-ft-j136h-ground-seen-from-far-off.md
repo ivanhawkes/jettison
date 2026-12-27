@@ -24,7 +24,7 @@ Hills that show no repeats, and one cheap answer to what colour the ground is.
 - **The cook** (`source/tools/cook/FarGround.cpp`) makes an image a tile, by the ground program's own blend
   (`include/ground_blend.glsl`, which both compile), with each material laid in patches from places of its own, so that nothing
   repeats. Its alpha is the materials' occlusion times the share of sky seen. A cluster has one of 512 made from its tiles', and a
-  material for its far model ([J136g](../../01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md)).
+  material for its far model ([J136g](p6-ft-j136g-ground-in-many-tiles.md)).
 - **The ground's program** (`GroundSeen`) goes from the blend to it between 40 and 200 m. The materials' light and dark finer
   than its texels lie over it until 400 to 800 m, for without them the middle distances looked out of focus.
 - **A ray's hit** reads it and nothing else, by way of the `Ground` hit there was.

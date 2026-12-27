@@ -6,7 +6,7 @@ inside, and why, is in [terrain](terrain.md).
 ## What you work with
 
 - **A terrain** is a stretch of ground, cut into squares called **clusters**. You open and edit one cluster at a time. The
-  sample's hills are four clusters, 256 m a side.
+  sample's hills are four clusters, 256 m a side. A large world has clusters of a kilometre.
 - **Heights** give it its shape: one height a metre. The ground cannot overhang, so an arch or a cave is a model of its own.
 - **Materials** are what it is made of: grass, dirt, rock, gravel. Each has a **mask**, a grey picture that is white where the
   material lies. Painting is painting that mask; the add-on makes and saves it for you.
@@ -134,6 +134,13 @@ Press **Show in Game** in the Ground tab. Blender stops for a few seconds while 
 **Far-off ground takes care of itself.** From about 200 m the game shows a picture of the ground that it makes from your paint at each save, in which grass and
 rock do not repeat. Blender does not have it: there, distant rock shows its pattern. So judge a view over the hills in the game.
 Something narrower than a metre is soft, or gone, from far away; a road stays clear.
+
+**In a large world** the game draws the ground in full for a kilometre round you, and beyond that a simpler model of each cluster, made from your heights at
+each save. You need do nothing for it. Bumps smaller than a metre or so are gone from it, and it is meant to be too far off to tell.
+
+**Houses, lamps and other models beside your ground** can come and go with the cluster they stand on. They go in one text file a cluster, a
+[group](scene.md#groups), named after it: `groups/terrain/hills/r0-c0.yaml`. Heights in it are the ground's own, and distances are from the cluster's north-west corner. Ask a
+programmer for the first one.
 
 **You still walk and drive on the old shape** until the game is started again. Only the picture changes at once.
 

@@ -34,8 +34,8 @@ own resolution or the heights'.
 
 **In the engine:** the cook turns `terrain/<name>.terrain.yaml` and the heights beside it into a model
 a tile, a [height field](physics.md#height-fields) a cluster and an index of both. A game reads the
-index, defines and places a static body a cluster (`Geometry::PlaceOf`), and draws the tiles with
-`Scene::AddTerrain`. The [ground sample's hills](sample-game.md#the-hills) are the example.
+index, defines and places a static body a cluster (`Geometry::PlaceOf`), and draws the ground with
+`Scene::AddTerrain`, whose tiles then come and go [by clusters](#clusters). The [ground sample's hills](sample-game.md#the-hills) are the example.
 
 ### The files
 
@@ -66,8 +66,10 @@ materials:       # each laid over those before it; the first lies under all
 | `textures/terrain/hills/r<row>-c<column>-far.ktx2` | A tile's [colour from far off](#far-off) |
 | `textures/terrain/hills/far-r<row>-c<column>.ktx2`, `materials/terrain/hills/far-r<row>-c<column>.material.yaml` | A cluster's, 512 texels a side, and the ground it is for the cluster's far model |
 | `models/terrain/hills/r<row>-c<column>.glb`, `.meshlets` | A tile, by its row and column over the whole terrain, from its corner of least X and Z |
+| `models/terrain/hills/far-r<row>-c<column>.glb`, `.meshlets` | A cluster's [far model](#clusters), from the same corner |
+| `groups/terrain/hills/r<row>-c<column>.yaml` | The source, if there is any: the [group](scene.md#groups) that comes and goes with a cluster, its root at the cluster's corner of least X and Z and at height 0 |
 | `collision/terrain/hills/r<row>-c<column>.collision` | A cluster's height field, a [collision file](physics.md#a-models-collision-shape) |
-| `defs/terrain/hills.yaml` | The index (`Geometry::TerrainIndex`): where the clusters start, the spacing, and each cluster's collision and tiles. A definition, so a server has it, and a mod can add to it |
+| `defs/terrain/hills.yaml` | The index (`Geometry::TerrainIndex`): where the clusters start, the spacing, and each cluster's lowest and highest point, far model, group, collision and tiles. A definition, so a server has it, and a mod can add to it |
 
 Two clusters that meet both hold the samples they share, and the cook refuses a pair that differ, naming
 both files. It reads every cluster into one field, then cuts it, and never writes to the source. Each
@@ -116,6 +118,34 @@ the ground's colour, in which nothing repeats (`source/tools/cook/FarGround.cpp`
 - **A material whose maps are in another mount** than the terrain's cannot be read by the cook. A tile with one has no far image, nor has its cluster, and it is drawn
   by its materials at every distance.
 - **A stroke of paint** makes the tile's image again and its cluster's; a change of height those of the tiles beside it too, for the sky they see.
+
+### Clusters
+
+Ground of kilometres is loaded a cluster at a time, by the camera the frame is seen from, a cinematic's included (`Scene::StreamTerrain`,
+the frame system `terrain.stream`, J136g). 8 km square is the most it is made for.
+
+| Distance to the cluster's box | What there is |
+| --- | --- |
+| Any | Its far model, always loaded |
+| Within 1,250 m | Its tiles and its group are loaded, the nearest cluster's first |
+| Within 1,000 m | They are drawn, once every one of them is in, and the far model is not |
+| 20 m past either | It goes back: the far model is drawn, or the tiles and the group are let go. So a camera on the line does not make and drop them over and over |
+
+- **The far model** (`Geometry::TerrainFarModel`) has 7,000 triangles at most, and 512 of skirt. Its edge keeps few of the
+  ground's samples, the same for the two clusters that share it, so two far models meet. Tiles have every sample there, so the edge is raised until no part of it is under the ground, and a skirt
+  hangs from it to below the ground: beside tiles there is no gap from either side.
+- **The change** is a dither over `fade_in`'s time, in which each pixel has one or the other and never neither
+  ([stand-ins](rendering.md#a-stand-in-and-what-it-stands-for)).
+- **A group** is placed by a file and nothing else: put one where the table above says, and the index names it. It may hold what any group may. It is
+  only seen, so a house in it stops nobody; what does is the game's.
+- **A cluster with a broken file** keeps its far model, and the log says which file. A far model that is missing leaves a hole until the tiles are in.
+- **Its [far colour](#far-off)** is J136h's image. A cluster without one, for a material of another mount, has a far model of one plain colour, which its tiles do not match.
+- **Collision is all held,** from the start: the simulation never asks what a camera has loaded. A collision file that is missing still stops the
+  game as it starts.
+- **Rays** meet the tiles that are loaded, and far models from there to their 2 km.
+
+`scripts/make-wide-ground.py` makes a ground 8 km square to try it on, with two roads from edge to edge and six places of interest
+in their clusters' groups, in the build tree and never committed; its header says how to fly over it.
 
 ### Roads, as built
 
@@ -227,6 +257,24 @@ triangles and 2.4 MB.
   where its default of 8 bits would take 2.7. Physics keeps the shape's definition beside it, 2 bytes a
   sample more, and a client's [picker](physics.md#casts-and-picking) has a shape of its own.
 
+- **Clusters,** on `scripts/make-wide-ground.py`'s 8 km square, flown over from edge to edge, 40 m up, and along its road, 14 m up, at a mean of 50 m/s, from rest to 150 half-way and back (they have kept an even 50 since). An RTX 5070 Ti at 1440p, on a quiet
+  machine, 2026-12-27:
+
+  | | |
+  | --- | --- |
+  | A frame, mean | 1.7 ms over the hills, 2.2 along the road |
+  | The slowest work of the clusters' own in one frame | 8.4 ms, and 13.5 where the flight ends and the camera is 4 km away at once |
+  | The slowest frame | 2.2 s, once: the first plain mesh of a group to be drawn has its pipelines made then (J171). Any late mesh does that to any scene |
+  | The slowest cluster from a cold disk | 0.17 s from asked for to whole, of the 5 s there are at 50 m/s and 1.7 at 150 |
+  | What is always loaded, the far models | 75 pages and 3.5 MB of buffers, some 13 MiB, and 90 MB of far colour |
+  | Pages | 753 of the pool's 1,019 at most, none evicted, with some 190 that are now let go |
+  | Geometry, textures | 555 and 687 MiB at most, the same |
+  | A far model | 0.2 MB, both files |
+  | The change, one view with the tiles and with the far model, from 1,010 m | A mean of 0.006% of full scale. Moving the camera 1 m makes 0.55 |
+  | Cooked | Some 4 minutes on 24 threads, 1.9 GB |
+
+  Not measured: the slowest frame of a flight whose pipelines are all made.
+
 ## What others shipped
 
 | Game or engine, and the source | Shape | Materials | Cost, as stated |
@@ -310,7 +358,7 @@ again under a parent; ground has a builder of its own for them.
 
 | Part | How |
 | --- | --- |
-| A cluster | 4 by 4 tiles, 1,024 m, and the [piece](streaming-a-world.md#what-a-piece-is). Its models load and go together |
+| A cluster ([built](#clusters)) | 4 by 4 tiles, 1,024 m, and the [piece](streaming-a-world.md#what-a-piece-is). Its models load and go together |
 | Its far model | Cooked from its heights: 256 KiB at most, some 8,000 triangles, about a metre of error, which is a pixel at 1 km. Its colour is one image of 512 |
 | When | Tiles are drawn for clusters within 1 km of the camera, 9 at most, and loaded from 250 m further out, 16 at most. The far model stays until all of a cluster's tiles are in, then gives way by the dithered fade there is, at about a pixel of difference |
 | Edges | Two clusters of tiles share every sample and match. A far model does not match what is beside it, so it has a skirt, a strip down from its edge as deep as its error. A gap there is a pixel or so wide, and the skirt fills it in the same colour |
@@ -558,7 +606,7 @@ These cost little in the first two steps and a rewrite later:
 | | Cards |
 | --- | --- |
 | First | [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md) hills (done), [J136f](kanban/03-done/rendering/p6-ft-j136f-ground-painted-and-blended.md) paint (done), [J136q](kanban/03-done/rendering/p6-ft-j136q-ground-made-in-blender.md) the add-on (done), [J136m](kanban/03-done/rendering/p6-ft-j136m-roads-along-a-curve.md) roads (done), J136s the ground's weights and cost |
-| Then | [J136g](kanban/01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md) clusters, [J136h](kanban/03-done/rendering/p6-ft-j136h-ground-seen-from-far-off.md) the far colour (built), [J136i](kanban/01-to-do/rendering/p6-ft-j136i-cliffs-holes-and-caves.md) cliffs and caves, J136b plants, J162 keepers, [J168](kanban/01-to-do/rendering/p6-ft-j168-bridges-kerbs-and-rings.md) bridges |
+| Then | [J136g](kanban/03-done/rendering/p6-ft-j136g-ground-in-many-tiles.md) clusters (built), [J136h](kanban/03-done/rendering/p6-ft-j136h-ground-seen-from-far-off.md) the far colour (built), [J136i](kanban/01-to-do/rendering/p6-ft-j136i-cliffs-holes-and-caves.md) cliffs and caves, J136b plants, J162 keepers, [J168](kanban/01-to-do/rendering/p6-ft-j168-bridges-kerbs-and-rings.md) bridges |
 | Last | The options, in the order above; J136r when a world nears 16 km |
 | Outside this | A planet to land on, which would change the tiles and the collision |
 

@@ -978,7 +978,7 @@ project's own, committed under `regressions/<target>`, which the replay runs.
 
 `render_test --benchmark <frames>` measures the frame. Once nothing is loading, it draws 60 frames to
 warm up (the pipelines a material builds on its first draw, the textures' uploads), then the frames asked for, and prints
-the GPU's mean time in each declared pass and the frame's, the wall time per frame, and the last
+the GPU's mean time in each declared pass and the frame's, the wall time per frame, the mean and the slowest, and the last
 frame's counts, then closes. The counts are the meshes and what culling left out, by reason; the
 draws and their triangles; each cascade's casters; the lights and those listed; the transparent
 draws; the emitters and their particle slots; and the outlines. The options that change what is
@@ -1318,6 +1318,7 @@ gh run watch <id> --interval 30 --exit-status
 | `scripts/make-ground-heights.py` | Rebuilds the ground sample's heights, a 16-bit PNG a cluster ([the hills](sample-game.md#the-hills)) |
 | `scripts/make-ground-paint.py` | Rebuilds the ground sample's paint, a grey PNG a cluster for each material ([the hills](sample-game.md#the-hills)) |
 | `scripts/measure-ground.py` | Times the ground's blend at 1440p, with one, three and four materials, flat and steep ([terrain](terrain.md#measured)) |
+| `scripts/make-wide-ground.py` | Makes a ground 8 km square in the build tree, with roads and places, to fly and drive over by clusters: some 4 minutes and 2 GB ([terrain](terrain.md#clusters)) |
 | `scripts/make-sample-sounds.py` | Synthesises the test content's sounds, so none is anyone else's work |
 | `scripts/make-test-models.py` | Rebuilds the test models in Blender, headless (`blender -b --factory-startup --python ...`) |
 | `scripts/make-principled-balls.py` | Rebuilds the principled BSDF's material balls in Blender, headless, with their library materials and Cycles' render of them; `scripts/compare-principled.py` compares the `principled` reference view with that render, ball by ball ([the comparison with Blender](rendering.md#the-comparison-with-blender)) |

@@ -1301,6 +1301,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   sight until then; and finer texels, four times the memory for each halving. [Terrain](terrain.md#far-off)
 - **Its nearer half keeps the materials' fine light and dark** (2026-12-27, J136h, best guesses, open to change), what is finer than its texels alone, gone from 400 to 800 m. Without it the
   ground at 160 m looked out of focus, and all of the materials' light and dark would bring the repeats back.
+- **A cluster's far model gives way at 1 km, and its files come in at 1.25** (2026-12-27, J136g, best guesses, open to change), with 20 m of slack either way: at 50 m/s that is 5 s for what
+  took 0.17 s from a cold disk. It has 7,000 triangles and 512 of skirt, its edge raised until it is nowhere under the ground. [Terrain](terrain.md#clusters)
+- **A far model and its tiles change places as one draw's two halves** (2026-12-27, J136g): the renderer knows a stand-in by a component, and gives it the dither's values the others do not
+  have. Two fades side by side would leave a quarter of the pixels with neither half-way through. [Rendering](rendering.md#a-stand-in-and-what-it-stands-for)
+- **Four models at most take finer levels in one frame** (2026-12-27, J136g, a best guess, open to change), since each copy waits for the device, and a cluster has sixteen come in at once.
 - **A terrain's index is a definition** (2026-12-27, J136a, a best guess, open to change), under `defs/terrain`: a server
   reads it, a client's content is checked against it, and a mod patches it, by the ways there are.
   [Terrain](terrain.md#the-files)

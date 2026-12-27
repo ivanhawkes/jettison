@@ -21,11 +21,23 @@ struct TerrainTile
 	std::string model;
 };
 
-// A square of tiles whose heights are one file, and whose collision is.
+// A square of tiles whose heights are one file, and whose collision is. What draws it near comes and
+// goes with the camera, all of it together, and its far model stands for it meanwhile
+// (docs/terrain.md, "Clusters").
 struct TerrainCluster
 {
 	std::int32_t row{0};
 	std::int32_t column{0};
+
+	// Its least and greatest height, in metres.
+	float lowest{0.0f};
+	float highest{0.0f};
+
+	// The model that stands for it far off, from the same corner as its collision.
+	std::string far;
+
+	// What else is drawn on it near, a scene's group placed at that corner; empty for nothing.
+	std::string group;
 
 	// Its height field (Physics::ReadCollisionFile), from the cluster's corner of least X and Z.
 	std::string collision;
@@ -68,12 +80,21 @@ struct TerrainPatch
 	std::uint32_t squares{0};
 	float spacing{1.0f};
 
-	// Its samples in metres, with a ring of one more round them for the normals: squares + 3 a side,
-	// row after row along +Z, each along +X. NaN in the ring where the world ends.
+	// Its samples in metres, with a ring of more round them for the normals: row after row along +Z,
+	// each along +X. NaN in the ring where the world ends.
 	std::vector<float> heights;
 
 	// How far the ground drawn may be from its samples, in metres, straight up or down.
 	float error{0.0f};
+
+	// How many samples wide the ring is.
+	std::uint32_t ring{1};
+
+	// Its samples along a side of heights, ring and all.
+	std::size_t Side() const
+	{
+		return std::size_t{squares} + 1 + (std::size_t{2} * ring);
+	}
 };
 
 // The ground's normal at one of a tile's own samples, by its neighbours either side, or by one where
@@ -91,4 +112,16 @@ inline constexpr std::string_view kTerrainMaterial = "ground";
 // texture coordinates. The same patch gives the same bytes. Throws std::runtime_error naming the tile
 // for heights that are not finite, or not as many as its squares ask.
 std::vector<std::byte> TerrainTileModel(const TerrainPatch &patch, std::string_view name);
+
+// The ring a cluster's patch needs for TerrainFarModel.
+std::uint32_t TerrainFarRing(std::uint32_t squares);
+
+// A cluster's ground as a model of few triangles, however rough it is, its corner at the origin, for
+// CookModel. Its edges keep the same few samples whichever of the two clusters there it is made from,
+// so that two far models meet. A tile's edge has every sample, so the edge is raised until it is
+// nowhere under the ground, and has a skirt down to below it: a far model beside tiles leaves no gap
+// from either side. Its normals are the ground's over some metres round, as far off as it is seen.
+// The same patch gives the same bytes. Throws std::runtime_error naming the cluster as
+// TerrainTileModel does.
+std::vector<std::byte> TerrainFarModel(const TerrainPatch &patch, std::string_view name);
 } // namespace Jettison::Geometry

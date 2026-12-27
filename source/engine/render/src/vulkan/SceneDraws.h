@@ -9,6 +9,7 @@
 #include <limits>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <jettison/animation/Components.h>
@@ -102,6 +103,12 @@ struct SceneDrawCommand
 	// Whether its transform mirrors, as a negative scale does (BatchKey::mirrored).
 	bool mirrored{false};
 
+	// The dither's values it draws, from the first to the second (fade_in.glsl): all of them but while
+	// a stand-in and what it stands for change places (StandIn). Either is otherwise whole from its
+	// first frame.
+	bool changesPlaces{false};
+	glm::vec2 dither{0.0f, 1.0f};
+
 	bool Skinned() const
 	{
 		return pose != nullptr && !pose->jointMatrices.empty();
@@ -126,6 +133,18 @@ inline std::uint64_t DrawKey(const SceneDrawCommand &draw)
 // past 1. The model's own radius for no weights.
 float MorphedRadius(const Model &model, std::span<const float> weights);
 
+// How far a stand-in (Scene::StandInComponent) has given way to what is drawn under it, kept from frame
+// to frame: from 0, when it alone is drawn, to 1, when it is not. Between, what is under it draws the
+// dither's values below that and it the rest, so that no pixel is of neither or of both.
+struct StandIn
+{
+	float given{0.0f};
+
+	// The meshes under it this frame, and whether every one of them could be drawn.
+	std::size_t meshes{0};
+	bool in{true};
+};
+
 // What CollectDraws fills, kept from frame to frame, so ten thousand draws a frame are written into
 // memory already in use rather than lists made again: the draws, and the lists it works in.
 struct DrawCollection
@@ -141,6 +160,8 @@ struct DrawCollection
 		const glm::dmat4 *world{nullptr};
 		std::size_t first{0};
 		std::size_t slots{0};
+		bool changesPlaces{false};
+		glm::vec2 dither{0.0f, 1.0f};
 	};
 
 	std::vector<SceneDrawCommand> draws;
@@ -148,6 +169,12 @@ struct DrawCollection
 	std::vector<const Scene::MeshComponent *> meshes;
 	std::vector<const ModelSet *> sets;
 	std::vector<Drawn> drawn;
+
+	// The stand-ins there are, by their entities; and for each mesh the one it is or is under, null for
+	// neither, and whether it is under one.
+	std::unordered_map<entt::entity, StandIn> standIns;
+	std::vector<entt::entity> standInOf;
+	std::vector<std::uint8_t> stoodInFor;
 
 	// Whether each slot of draws was made, before the list is closed up.
 	std::vector<std::uint8_t> made;
@@ -159,10 +186,14 @@ struct DrawCollection
 // until its rig has posed it (Scene::SceneUpdateSystem): the rig is what places each mesh within its
 // file. The models are resolved through the cache (ModelCache::ResolveAll); each mesh's draws are then
 // made on the workers, in the order the meshes are walked, whatever the threads. One that glows with a
-// light does as that shines at the moment given.
+// light does as that shines at the moment given. Of a stand-in and what is under it, the one is drawn
+// or the other, or both by their shares of the dither, which move by at most fadeStep of it.
 void CollectDraws(
     const entt::registry &registry, const glm::dvec3 &camera, const Scene::LightMoment &moment,
-    ModelCache &models, Jobs::WorkerPool &workers, DrawCollection &collection);
+    float fadeStep, ModelCache &models, Jobs::WorkerPool &workers, DrawCollection &collection);
+
+// Whether an entity is under a stand-in (Scene::StandInComponent), and not one itself.
+bool StoodInFor(const entt::registry &registry, entt::entity entity);
 
 // The deform pass's workgroup (deform.glsl).
 inline constexpr std::uint32_t kDeformGroupSize = 64;

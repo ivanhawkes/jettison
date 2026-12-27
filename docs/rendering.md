@@ -1442,6 +1442,14 @@ the same to the byte; the `fade-in` and `fade-in-indexed` views turn it back on,
 prepass, to catch the generated asteroid half faded in by meshlets and indexed (`scene/fade-in.yaml`),
 the indexed one cross-fading its finer levels as they load.
 
+##### A stand-in and what it stands for
+
+A mesh whose entity has a `Scene::StandInComponent` stands for the meshes under it, as a [far model of ground](terrain.md#clusters) does for its tiles. The one is drawn or the
+others are, by the component's `near`, and never before every mesh under it is loaded with its materials (`CollectDraws`, `StandIn`). They change places over `fade_in`'s
+time by the same dither, the stand-in drawing the values above the share it has given and the others those below, so together they leave no hole. While they do, the
+stand-in casts no shadow in the cascades and no ray meets it. What is under a stand-in does not fade in for itself, and its model is let go once no frame
+has asked for it (`ModelCache::ReleaseStoodInFor`), without waiting for memory to be short, with the library materials that it alone had.
+
 A draw on the indexed path whose level changes, by its distance or as a finer level loads,
 cross-fades from the level it drew last frame over the same time (`Renderer::SelectLods`,
 `ChangeLevel`, `LevelRange`): its new level draws the dither's values below the share it has come in, and the
@@ -2228,8 +2236,8 @@ copy that waits for the frames queued before it, and its meshlet buffer is made 
 marked resident as those alone make them. Streamed pages give way to pinned ones, the least recently
 used first, in use or not, their models' group tables copied in before the slots are written, so
 every model draws its coarsest cut (`MeshletResidency::Add`). A model retired gives its slots back
-once no frame in flight reads them, with its buffers, so an upload first frees all that is retired
-once the device is idle, which its copies wait for anyway. A reload uploads the new models before it
+once no frame in flight reads them, with its buffers. An upload that needs those slots, the pool having
+too few others, first waits for the device to be idle and frees all that is retired. A reload uploads the new models before it
 retires the old ones (the resource manager publishes, then retires), so a new model whose pinned pages
 the pool has no room for yet keeps its meshlets and draws indexed until a frame's start finds the slots
 the old revision gave back, and then by meshlets (`Model::PlaceMeshlets`). So does one that came into
@@ -2309,8 +2317,8 @@ run's last line from the model cache gives the most they came to.
   chosen, or to the one it is cross-fading from where that is finer (`ModelCache::WantLevels`). A draw by meshlets wants none: its model's finer levels never
   load.
 - **Loading.** Once the next frame is sure to be recorded, each model wanted finer than it has gets
-  one level more, the fewest loaded first, while the budget holds (`PlanLevels`), and its buffers
-  are made again with them; room is made by giving up the finer levels of models the last frame
+  one level more, the fewest loaded first, while the budget holds (`PlanLevels`) and for
+  `ModelCache::kModelsGrownAFrame` models a frame at most, and its buffers are made again with them; room is made by giving up the finer levels of models the last frame
   did not want, the least recently wanted first, only where that makes room enough, and over the
   budget the same go until it holds. The buffers replaced wait out the frames in flight, uncounted,
   and the deformed vertices are planned for as the last frame had them, so the budget can be passed

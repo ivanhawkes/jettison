@@ -336,12 +336,36 @@ std::vector<std::optional<std::uint16_t>> TerrainField::Tile(
 
 Geometry::TerrainPatch TerrainField::Patch(const GridPlace &tile) const
 {
-	Geometry::TerrainPatch patch{m_source.squares, m_source.spacing, {}, m_source.error};
-	const Physics::HeightField range{0, m_source.spacing, m_source.lowest, m_source.highest, {}};
+	Geometry::TerrainPatch patch{
+	    .squares = m_source.squares,
+	    .spacing = m_source.spacing,
+	    .heights = {},
+	    .error = m_source.error};
 	for (const std::optional<std::uint16_t> &sample : Tile(tile))
-		patch.heights.push_back(
-		    sample ? Physics::HeightOf(range, *sample) : std::numeric_limits<float>::quiet_NaN());
+		patch.heights.push_back(HeightOf(sample));
 	return patch;
+}
+
+
+Geometry::TerrainPatch TerrainField::FarPatch(const GridPlace &cluster) const
+{
+	Geometry::TerrainPatch patch{
+	    .squares = static_cast<std::uint32_t>(m_squares), .spacing = m_source.spacing, .heights = {}};
+	patch.ring = Geometry::TerrainFarRing(patch.squares);
+	patch.heights.reserve(patch.Side() * patch.Side());
+	const std::int64_t ring = patch.ring;
+	for (std::int64_t row = -ring; row <= m_squares + ring; ++row)
+		for (std::int64_t column = -ring; column <= m_squares + ring; ++column)
+			patch.heights.push_back(
+			    HeightOf(At((cluster.row * m_squares) + row, (cluster.column * m_squares) + column)));
+	return patch;
+}
+
+
+float TerrainField::HeightOf(const std::optional<std::uint16_t> &sample) const
+{
+	const Physics::HeightField range{0, m_source.spacing, m_source.lowest, m_source.highest, {}};
+	return sample ? Physics::HeightOf(range, *sample) : std::numeric_limits<float>::quiet_NaN();
 }
 
 

@@ -3163,6 +3163,7 @@ std::vector<std::string> Far(std::vector<std::string> names)
 TEST_CASE("The cook makes a terrain's tiles, its clusters' collision and an index of both")
 {
 	const Hills hills{"hills"};
+	WriteText(hills.fixture.source / "groups/terrain/hills/r0-c0.yaml", "version: 3\nentities: []\n");
 	const fs::path &output = hills.fixture.output;
 	const Cook::CookReport report = hills.fixture.Run();
 	CHECK(report.refusals.empty());
@@ -3178,6 +3179,26 @@ TEST_CASE("The cook makes a terrain's tiles, its clusters' collision and an inde
 	CHECK(index.clusters[0].tiles[1].model == "models/terrain/hills/r-2-c1.glb");
 	CHECK(Geometry::PlaceOf(index, index.clusters[0].tiles[1]) == glm::dvec3{16.0, 0.0, -32.0});
 	CHECK(index.clusters[1].tiles[3].model == "models/terrain/hills/r1-c1.glb");
+
+	// What stands for a cluster far off, its box and the group placed on it.
+	CHECK(index.clusters[0].far == "models/terrain/hills/far-r-1-c0.glb");
+	CHECK(index.clusters[0].group.empty());
+	CHECK(index.clusters[1].group == "groups/terrain/hills/r0-c0.yaml");
+	const Physics::HeightField range{0, 2.0f, -8.0f, 24.0f, {}};
+	CHECK(index.clusters[0].lowest == Physics::HeightOf(range, Hills::Height(0, 0)));
+	CHECK(
+	    index.clusters[0].highest ==
+	    Physics::HeightOf(range, Hills::Height(kTerrainCluster, -kTerrainCluster)));
+	for (const Geometry::TerrainCluster &cluster : index.clusters)
+	{
+		const fs::path path = output / cluster.far;
+		const auto far = Geometry::GltfFile::Parse(Core::ReadFile(path), cluster.far);
+		CHECK(
+		    Geometry::ReadMeshletFile(
+		        Core::ReadFile(fs::path{path}.replace_extension(".meshlets")), cluster.far)
+		        .cookKey == far->CookKey());
+	}
+	CHECK(fs::exists(output / "materials/terrain/hills/far-r-1-c0.material.yaml"));
 
 	// Each tile from its own corner, its vertices the heights that collide.
 	for (const Geometry::TerrainCluster &cluster : index.clusters)
@@ -3256,18 +3277,20 @@ TEST_CASE("A change to a terrain cooks the tiles it touches and their cluster's 
 	    Far(inside) ==
 	    std::vector<std::string>{
 	        "materials/terrain/hills/far-r-1-c0.material.yaml",
-	        "materials/terrain/hills/far-r0-c0.material.yaml", "textures/terrain/hills/r-1-c0-far.ktx2",
-	        "textures/terrain/hills/r-1-c1-far.ktx2", "textures/terrain/hills/r0-c0-far.ktx2",
-	        "textures/terrain/hills/r0-c1-far.ktx2", "textures/terrain/hills/r1-c0-far.ktx2",
-	        "textures/terrain/hills/r1-c1-far.ktx2"});
+	        "materials/terrain/hills/far-r0-c0.material.yaml", "models/terrain/hills/far-r0-c0.glb",
+	        "textures/terrain/hills/r-1-c0-far.ktx2", "textures/terrain/hills/r-1-c1-far.ktx2",
+	        "textures/terrain/hills/r0-c0-far.ktx2", "textures/terrain/hills/r0-c1-far.ktx2",
+	        "textures/terrain/hills/r1-c0-far.ktx2", "textures/terrain/hills/r1-c1-far.ktx2"});
 
-	// Beside another's edge, whose slope there it changes: back to how the first was, too.
+	// Beside another's edge, whose slope there it changes: back to how the first was, too. Higher than
+	// the cluster was, which the index says.
 	hills.Write(7, 12);
 	CHECK(
 	    Near(hills.fixture.Run().cooked) ==
 	    std::vector<std::string>{
-	        "collision/terrain/hills/r0-c0.collision", "models/terrain/hills/r0-c0.glb",
-	        "models/terrain/hills/r1-c0.glb", "models/terrain/hills/r1-c1.glb"});
+	        "collision/terrain/hills/r0-c0.collision", "defs/terrain/hills.yaml",
+	        "models/terrain/hills/r0-c0.glb", "models/terrain/hills/r1-c0.glb",
+	        "models/terrain/hills/r1-c1.glb"});
 
 	// What it is drawn within is the tiles' alone.
 	const fs::path source = hills.Source();
@@ -3282,6 +3305,7 @@ TEST_CASE("A change to a terrain cooks the tiles it touches and their cluster's 
 	CHECK(report.refusals.empty());
 	CHECK_FALSE(fs::exists(hills.fixture.output / "models/terrain/hills/r-1-c0.glb"));
 	CHECK_FALSE(fs::exists(hills.fixture.output / "models/terrain/hills/r-1-c0.meshlets"));
+	CHECK_FALSE(fs::exists(hills.fixture.output / "models/terrain/hills/far-r-1-c0.glb"));
 	CHECK_FALSE(fs::exists(hills.fixture.output / "collision/terrain/hills/r-1-c0.collision"));
 	CHECK_FALSE(fs::exists(hills.fixture.output / "textures/terrain/hills/far-r-1-c0.ktx2"));
 	CHECK(hills.Index().clusters.size() == 1);
@@ -3705,6 +3729,7 @@ TEST_CASE("A terrain's tiles and clusters have far images, but where a colour is
 	CHECK(without.parameters.at(0).value.z == 0.0f);
 	CHECK_FALSE(fs::exists(textures / "r0-c0-far.ktx2"));
 	CHECK_FALSE(fs::exists(textures / "far-r0-c0.ktx2"));
+	CHECK(Laid{hills, "far-r0-c0"}.material.program == "mesh");
 	CHECK(fs::exists(textures / "r-2-c0-far.ktx2"));
 }
 

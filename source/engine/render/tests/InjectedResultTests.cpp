@@ -435,3 +435,51 @@ TEST_CASE("ModelCache: a level that will not upload leaves the model drawn as it
 	CHECK(pModel->LevelsLoaded() == 2);
 	CHECK_FALSE(cache.Streaming());
 }
+
+
+TEST_CASE("ModelCache: many models that want finer levels at once are given them a few a frame")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	constexpr std::uint32_t kFramesInFlight = 2;
+	constexpr std::uint32_t kModels = 2 * ModelCache::kModelsGrownAFrame + 1;
+	Vfs::FileSystem files;
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{files, worker, {.hotReload = false}};
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	ModelCache cache{device.context, files, manager, materials, kFramesInFlight};
+	cache.Init(false);
+	std::uint64_t frame = 0;
+	const auto step = [&](std::uint32_t levels)
+	{
+		++frame;
+		cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
+		std::vector<const Model *> models;
+		for (std::uint32_t index = 0; index < kModels; ++index)
+		{
+			Scene::MeshComponent mesh;
+			mesh.shape = Scene::Shape::Sphere;
+			mesh.color = glm::vec3{static_cast<float>(index) / kModels};
+			models.push_back(cache.Resolve(mesh)->meshes.front().get());
+		}
+		cache.LoadLevels(0);
+		for (const Model *pModel : models)
+			cache.WantLevels(*pModel, levels);
+		return std::ranges::count_if(
+		    models, [](const Model *pModel) { return pModel->LevelsLoaded() == 2; });
+	};
+	for (int settled = 0; settled < 8; ++settled)
+		step(1);
+	REQUIRE(step(2) == 0);
+	CHECK(step(2) == ModelCache::kModelsGrownAFrame);
+	CHECK(cache.Streaming());
+	CHECK(step(2) == 2 * ModelCache::kModelsGrownAFrame);
+	CHECK(step(2) == kModels);
+	step(2);
+	CHECK_FALSE(cache.Streaming());
+}

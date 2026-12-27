@@ -57,7 +57,7 @@ sixty records, each edited by hand.
 
 - A scene file has no field for a sound, so a group has none either: the game puts one on the part it is heard from.
 - `AddGroup` reads and makes the group on the caller's thread. A large piece will want that beside the frame
-  ([J136g](../../01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md)).
+  ([J136g](../rendering/p6-ft-j136g-ground-in-many-tiles.md)).
 - A scene's own file is not hot reloaded, as before.
 
 **Manifest** builds its stations and cabins in code (`MakePart`, `MakeNode`) and keeps one small scene file, which has nothing to

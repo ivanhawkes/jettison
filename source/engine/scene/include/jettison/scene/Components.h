@@ -375,6 +375,17 @@ struct RigComponent
 	std::string checkedClip;
 };
 
+// Runtime: an entity whose model stands, seen from far off, for all that is drawn under it (a cluster
+// of ground's far model for its tiles: docs/terrain.md, "Clusters"). What is under it is loaded though
+// not drawn, so that it is ready, and drawn in its place once near is set and every model of it is in:
+// the one gives way to the other, and back, by the dithered fade there is (docs/rendering.md, "Fading
+// in what loads late"). One that failed to load leaves the far model drawn. What is let go from under
+// it is given up at once and not kept for later, as other models are.
+struct StandInComponent
+{
+	bool near{false};
+};
+
 // A node of a clip file's (animation/ClipFile.h) bound to an entity, which the clip's tracks on that
 // node move. A node may be bound to several entities, which move alike: a berth's four clamps.
 struct ClipBinding

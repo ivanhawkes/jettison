@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <span>
 #include <string>
@@ -32,6 +33,7 @@
 #include "vulkan/Model.h"
 #include "vulkan/ModelCache.h"
 #include "vulkan/PipelineCache.h"
+#include "vulkan/SceneDraws.h"
 
 using namespace Jettison;
 using namespace Jettison::Render;
@@ -1418,4 +1420,196 @@ TEST_CASE(
 	    std::ranges::count_if(
 	        log.Messages(), [](const std::string &message)
 	        { return message.find("has one material") != std::string::npos; }) == 1);
+}
+
+
+TEST_CASE("ModelCache: a model stood in for is drawn whole or not at all, and let go once unused")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	const Test::Scratch scratch{"stood-in-for"};
+	const std::filesystem::path &root = scratch.Directory();
+	WriteProbe(root);
+	const ProbeLayouts layouts{device};
+	constexpr const char *kLibrary = "materials/debug/lobe-plain.material.yaml";
+	const std::filesystem::path content{JETTISON_COOKED_CONTENT_DIR};
+	std::filesystem::create_directories(root / "models/probe");
+	std::array<Scene::MeshComponent, 2> meshes;
+	for (std::size_t mesh = 0; mesh < meshes.size(); ++mesh)
+	{
+		meshes[mesh].model = "models/probe/ball-" + std::to_string(mesh) + ".glb";
+		std::filesystem::copy_file(
+		    content / "models/props/material-ball.glb", root / meshes[mesh].model);
+	}
+	const std::array<const Scene::MeshComponent *, 2> drawn{&meshes[0], &meshes[1]};
+	for (const bool textureIn : {true, false})
+	{
+		CAPTURE(textureIn);
+		WriteText(
+		    root / kLibrary, Material(
+		                         textureIn ? "textures/debug/floor-grid/floor-grid-color.ktx2"
+		                                   : "textures/probe/none.ktx2"));
+		Vfs::FileSystem files;
+		files.AddMount({"base", content, false});
+		files.AddMount({"probe", root, false});
+		Jobs::IoWorker worker;
+		Resource::ResourceManager manager{
+		    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+		Animation::RegisterRigLoader(manager);
+		PipelineCache pipelines{device.context, files};
+		MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+		layouts.Init(materials);
+		const std::uint64_t noTextures = materials.TextureBytes();
+		ModelCache cache{device.context, files, manager, materials, kFramesInFlight};
+		cache.Init(false);
+		Jobs::WorkerPool workers{2};
+		std::uint64_t frame = 0;
+		std::vector<glm::vec4> parameters;
+		std::array<const ModelSet *, 2> sets{};
+		const std::array<std::uint8_t, 2> stoodInFor{0, 1};
+
+		// Frames enough for what is asked for to come, or for what was let go to be freed.
+		const auto run = [&](std::size_t first, std::size_t count)
+		{
+			for (int index = 0; index < 10; ++index)
+			{
+				++frame;
+				materials.BeginFrame(frame, parameters);
+				cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
+				manager.Update();
+				sets = {};
+				cache.ResolveAll(
+				    std::span{drawn}.subspan(first, count), std::span{sets}.subspan(first, count),
+				    workers, std::span{stoodInFor}.subspan(first, count));
+			}
+		};
+		run(0, 2);
+		CHECK(sets[0] != nullptr);
+		CHECK((sets[1] != nullptr) == textureIn);
+		const std::uint64_t both = cache.FixedBytes();
+		CHECK(both != 0);
+
+		// The one goes at once, and leaves the material the other binds too; the other stays, unused or
+		// not, as models do.
+		run(0, 1);
+		CHECK(sets[0] != nullptr);
+		CHECK(cache.FixedBytes() == both / 2);
+		CHECK((materials.TextureBytes() > noTextures) == textureIn);
+		run(0, 0);
+		CHECK(cache.FixedBytes() == both / 2);
+		if (!textureIn)
+			continue;
+
+		// The last to bind a material takes it and its texture along.
+		cache.ReleaseUnresolved();
+		run(1, 1);
+		CHECK(sets[1] != nullptr);
+		run(0, 0);
+		CHECK(cache.FixedBytes() == 0);
+		CHECK(materials.TextureBytes() == noTextures);
+
+		// So does one asked for ahead and let go before it was ever drawn.
+		bool settled = false;
+		for (int index = 0; index < 10; ++index)
+		{
+			++frame;
+			materials.BeginFrame(frame, parameters);
+			cache.BeginFrame(frame, static_cast<std::uint32_t>(frame % kFramesInFlight));
+			manager.Update();
+			settled = cache.Prefetch(meshes[1], true);
+		}
+		CHECK(settled);
+		CHECK(cache.FixedBytes() != 0);
+		run(0, 0);
+		CHECK(cache.FixedBytes() == 0);
+	}
+}
+
+
+TEST_CASE("CollectDraws: a stand-in and what it stands for change places, once all of it is in")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	Vfs::FileSystem files;
+	files.AddMount({"base", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	Animation::RegisterRigLoader(manager);
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	materials.RegisterLoaders();
+	ModelCache cache{device.context, files, manager, materials, kFramesInFlight};
+	cache.Init(false);
+	Jobs::WorkerPool workers{2};
+
+	entt::registry scene;
+	scene.storage<Scene::HiddenComponent>();
+	const auto add = [&](entt::entity parent)
+	{
+		const entt::entity entity = scene.create();
+		scene.emplace<Scene::WorldTransformComponent>(entity);
+		scene.emplace<Scene::MeshComponent>(entity).shape = Scene::Shape::Box;
+		if (parent != entt::null)
+			scene.emplace<Scene::ParentComponent>(entity, parent);
+		return entity;
+	};
+	const entt::entity apart = add(entt::null);
+	const entt::entity standIn = add(entt::null);
+	scene.emplace<Scene::StandInComponent>(standIn);
+	const entt::entity tile = add(standIn);
+	const entt::entity under = add(tile);
+	DrawCollection collection;
+	std::uint64_t frame = 0;
+
+	// The dither's values each entity draws, none for one not drawn.
+	const auto collect = [&](float step)
+	{
+		cache.BeginFrame(++frame, 0);
+		manager.Update();
+		CollectDraws(scene, glm::dvec3{0.0}, {}, step, cache, workers, collection);
+		std::map<entt::entity, glm::vec2> dithers;
+		for (const SceneDrawCommand &draw : collection.draws)
+		{
+			dithers.emplace(draw.entity, draw.dither);
+			CHECK(draw.changesPlaces == (draw.entity != apart));
+		}
+		return dithers;
+	};
+	using Dithers = std::map<entt::entity, glm::vec2>;
+	const glm::vec2 whole{0.0f, 1.0f};
+	CHECK(collect(0.25f) == Dithers{{apart, whole}, {standIn, whole}});
+	scene.get<Scene::StandInComponent>(standIn).near = true;
+	const glm::vec2 quarter{0.0f, 0.25f};
+	CHECK(
+	    collect(0.25f) ==
+	    Dithers{{apart, whole}, {standIn, {0.25f, 1.0f}}, {tile, quarter}, {under, quarter}});
+	(void)collect(0.25f);
+
+	// Back from where it is, and on again, with nothing lost between.
+	scene.get<Scene::StandInComponent>(standIn).near = false;
+	CHECK(collect(0.25f).at(tile) == quarter);
+	scene.get<Scene::StandInComponent>(standIn).near = true;
+	CHECK(collect(1.0f) == Dithers{{apart, whole}, {tile, whole}, {under, whole}});
+
+	// One that cannot be loaded leaves the stand-in, whatever else is in.
+	const entt::entity missing = add(standIn);
+	scene.get<Scene::MeshComponent>(missing).shape.reset();
+	scene.get<Scene::MeshComponent>(missing).model = "models/none.glb";
+	for (int index = 0; index < 3; ++index)
+		(void)collect(1.0f);
+	CHECK(collect(1.0f) == Dithers{{apart, whole}, {standIn, whole}});
+
+	// With nothing under it there is nothing to give way to.
+	for (const entt::entity gone : {under, tile, missing})
+		scene.destroy(gone);
+	CHECK(collect(1.0f) == Dithers{{apart, whole}, {standIn, whole}});
 }

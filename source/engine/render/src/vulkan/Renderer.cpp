@@ -272,6 +272,10 @@ constexpr float kShadowSlopeBias = -2.0f;
 constexpr float kRayLiftPixels = 1.0f;
 constexpr float kCutStrayPerError = 3.0f;
 
+// How far a stand-in may be from what it stands for, in pixels where it is seen, as the two change
+// places (Scene::StandInComponent): a far model's error is about one there.
+constexpr double kStandInStrayPixels = 2.0;
+
 
 float CutLiftPixels(float lodThreshold)
 {
@@ -3033,7 +3037,8 @@ void Renderer::WriteRays(
 		for (std::uint32_t index = 0; index < batch.instanceCount; ++index)
 			if (const std::uint32_t draw = m_instanceDraws[batch.firstInstance + index];
 			    !batch.key.meshlets && (draw & kOutgoingLevel) == 0 &&
-			    m_drawFromLods[draw] == kNoLevel && m_drawFades[draw] >= 1.0f)
+			    m_drawFromLods[draw] == kNoLevel && m_drawFades[draw] >= 1.0f &&
+			    draws[draw].dither == glm::vec2{0.0f, 1.0f})
 				whole[draw] = batch.key.lod;
 
 	// How far off each draw ambient occlusion's rays start, whose pixels know their draw and not which
@@ -3264,7 +3269,9 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			        draw.model->m_lods, draw.scale, draw.bounds, m_frameLods,
 			        last.level != kNoLevel ? std::optional{last.level} : std::nullopt);
 			    entry.level = wanted;
-			    const double shown = std::isnan(last.shown) ? newlyShown : last.shown;
+			    const double shown = draw.changesPlaces       ? kShownWhole
+			                         : std::isnan(last.shown) ? newlyShown
+			                                                  : last.shown;
 			    m_drawFades[drawIndex] = FadeIn(shown, m_presentationTime, m_fadeInSeconds);
 
 			    // Once whole, whole for good: a fade turned on or lengthened later does not take back
@@ -3529,8 +3536,9 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    else
 				    seen[drawIndex] = Seen::Visible;
 
-			    // What lets light through casts no shadow.
-			    if (!m_frameShadows || passes.opaque == 0)
+			    // What lets light through casts no shadow, nor a stand-in once it gives way: what it
+			    // stands for does, which it is not quite the shape of.
+			    if (!m_frameShadows || passes.opaque == 0 || draw.dither.x > 0.0f)
 				    continue;
 			    for (std::uint32_t cascade = m_frameFirstMap; cascade < kShadowMaps; ++cascade)
 				    if (skinned || CastsInto(m_frameCascades.cascades[cascade], draw.bounds))
@@ -3869,8 +3877,10 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    GpuInstance &packed = m_instanceScratch[instance];
 			    packed = PackInstance(
 			        draws[drawIndex], m_deformRanges[drawIndex], m_drawBodies[drawIndex],
-			        ObjectId(drawIndex, m_drawOutlines[drawIndex]), range.to);
-			    packed.fadeFrom = range.from;
+			        ObjectId(drawIndex, m_drawOutlines[drawIndex]),
+			        std::lerp(draws[drawIndex].dither.x, draws[drawIndex].dither.y, range.to));
+			    const glm::vec2 &dither = draws[drawIndex].dither;
+			    packed.fadeFrom = std::lerp(dither.x, dither.y, range.from);
 			    packed.cutFade = m_drawCutFades[drawIndex];
 
 			    // Cones of none cull no meshlet by its cone, so a double-sided material's back faces
@@ -3895,6 +3905,11 @@ float Renderer::DrawStray(const SceneDrawCommand &draw, std::uint32_t drawIndex,
 	std::optional<std::uint32_t> drawnLod;
 	if (!m_drawMeshlets[drawIndex])
 		drawnLod = outgoing ? m_drawFromLods[drawIndex] : m_drawLods[drawIndex];
+
+	// A stand-in that gives way is not traced: rays meet what it stands for, pixels from it.
+	if (draw.dither.x > 0.0f)
+		return static_cast<float>(
+		    kStandInStrayPixels * glm::length(draw.bounds.centre) / m_frameLods.pixelsPerRadian);
 	return m_pRays->Stray(
 	    drawIndex, drawnLod,
 	    m_deformRanges[drawIndex].vertices != 0 ? std::optional{m_drawLods[drawIndex]} : std::nullopt,
@@ -4474,7 +4489,7 @@ bool Renderer::PrefetchScene(const Scene::Scene &scene)
 	bool settled = true;
 	for (const auto [entity, mesh] : registry.view<const Scene::MeshComponent>().each())
 	{
-		settled = m_pModels->Prefetch(mesh) && settled;
+		settled = m_pModels->Prefetch(mesh, StoodInFor(registry, entity)) && settled;
 		const auto *pRig = registry.try_get<Scene::RigComponent>(entity);
 		const bool posed =
 		    mesh.shape || pRig == nullptr ||
@@ -4599,6 +4614,7 @@ bool Renderer::Render(
 		m_particlePool.Clear();
 		m_entityLods.clear();
 		m_groupLevels.clear();
+		m_drawCollection.standIns.clear();
 		m_lastView.reset();
 	}
 	const double seconds =
@@ -4610,8 +4626,11 @@ bool Renderer::Render(
 	{
 		ZoneScopedN("render.collect");
 		CollectDraws(
-		    scene.Registry(), camera.position, {presentationTime, m_reduceFlashing}, *m_pModels,
-		    m_workers, m_drawCollection);
+		    scene.Registry(), camera.position, {presentationTime, m_reduceFlashing},
+		    m_frameShowsWhole || m_fadeInSeconds == 0.0f
+		        ? 1.0f
+		        : static_cast<float>(seconds) / m_fadeInSeconds,
+		    *m_pModels, m_workers, m_drawCollection);
 	}
 
 	// The levels of detail are chosen in the view's pixels; an entity's authored levels first, of

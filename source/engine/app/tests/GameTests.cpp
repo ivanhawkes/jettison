@@ -37,6 +37,7 @@
 #include <jettison/render/IRenderer.h>
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Scene.h>
+#include <jettison/scene/Terrain.h>
 #include <jettison/sim/Events.h>
 #include <jettison/sim/Predictor.h>
 #include <jettison/sim/SaveGame.h>
@@ -181,6 +182,12 @@ struct ApplicationProbe
 	static void DeliverCues(Application &shell)
 	{
 		shell.DeliverCues(shell.m_pScene->Registry());
+	}
+
+
+	static void StreamTerrain(Application &shell)
+	{
+		shell.StreamTerrain();
 	}
 
 
@@ -1421,6 +1428,44 @@ TEST_CASE("Game: the game's fade is back once a sequence's is over, and both giv
 		CHECK(shown() == 0.0f);
 	}
 	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE("Game: the ground comes in about where the frame is seen from, a cinematic's camera too")
+{
+	const Test::Scratch user{"game-terrain-tests"};
+	App::Application shell{WindowlessArguments(user.Directory()), "Ground"};
+	App::ApplicationProbe::Start(shell);
+	Scene::Scene &scene = App::ApplicationProbe::SceneOf(shell);
+	entt::registry &registry = scene.Registry();
+	Geometry::TerrainIndex index;
+	index.squares = 1024;
+	index.tiles = 1;
+	for (const std::int32_t column : {0, 8})
+	{
+		Geometry::TerrainCluster &cluster = index.clusters.emplace_back();
+		cluster.column = column;
+		cluster.far = "models/far.glb";
+		cluster.tiles.push_back({0, column, "models/tile.glb"});
+	}
+	Scene::AddTerrain(scene, index, App::ApplicationProbe::AsShell(shell).Resources());
+	const auto loaded = [&]
+	{
+		App::ApplicationProbe::StreamTerrain(shell);
+		std::vector<std::size_t> clusters;
+		for (const auto [entity, cluster] :
+		     registry.view<const Scene::TerrainClusterComponent>().each())
+			if (cluster.loaded)
+				clusters.push_back(cluster.cluster);
+		return clusters;
+	};
+	const entt::entity camera = registry.create();
+	registry.emplace<Scene::CameraComponent>(camera).active = true;
+	CHECK(loaded() == std::vector<std::size_t>{0});
+	auto &player = registry.emplace<Scene::SequencePlayerComponent>(camera);
+	player.started = true;
+	player.pose.position = {8300.0, 10.0, 0.0};
+	CHECK(loaded() == std::vector<std::size_t>{1});
 }
 
 

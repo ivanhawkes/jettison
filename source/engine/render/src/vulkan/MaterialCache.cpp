@@ -687,6 +687,29 @@ bool MaterialCache::Prefetch(const std::string &virtualPath)
 }
 
 
+bool MaterialCache::Failed(const std::string &virtualPath) const
+{
+	const auto found = m_named.find(virtualPath);
+	if (found == m_named.end())
+		return false;
+	const auto failed = [this](const auto &held)
+	{
+		return !held.Handle().IsNull() &&
+		       m_resources.StatusOf(held.Handle()) == Resource::Status::Failed;
+	};
+	return found->second.failed || failed(found->second.definition) ||
+	       std::ranges::any_of(found->second.textures, failed);
+}
+
+
+void MaterialCache::Release(const std::string &virtualPath)
+{
+	if (const auto found = m_named.find(virtualPath);
+	    found != m_named.end() && found->second.resolvedFrame + 1 < m_frame)
+		m_named.erase(found);
+}
+
+
 const MaterialCache::Binding *MaterialCache::Resolve(
     const std::string &virtualPath, const Model &model, double time, std::vector<glm::vec4> &parameters,
     double pixelsPerUnit, double castPixelsPerUnit)

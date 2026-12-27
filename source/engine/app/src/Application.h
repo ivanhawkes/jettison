@@ -166,6 +166,9 @@ class Application final : private Shell
 	// settings, the event sounds the definitions name, and the music. Needs no window.
 	void InitAudio();
 
+	// The ground near where the frame is seen from brought in, and what it has left let go.
+	void StreamTerrain();
+
 	// The clips' and the sequences' events of the frame sent as cues, and every cue sent since the last
 	// frame's delivered: the listener is put at the camera first, as their sounds start.
 	void DeliverCues(const entt::registry &registry);
@@ -602,6 +605,10 @@ class Application final : private Shell
 	std::uint32_t m_benchmarkFrame{0};
 	Time::RealClock::Clock::time_point m_benchmarkStart{};
 	double m_benchmarkSeconds{0.0};
+
+	// The end of the last frame timed, and the longest from one to the next.
+	Time::RealClock::Clock::time_point m_benchmarkLast{};
+	double m_benchmarkSlowest{0.0};
 
 	// The frame's phases: input, the simulation's steps, the sync of its snapshots into the
 	// scene, animation and UI, then render (docs/architecture.md, "Frame and tick structure").

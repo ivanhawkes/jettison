@@ -99,6 +99,32 @@ std::pair<entt::entity, const typename Storage::value_type *> Nearest(
 }
 
 
+// Which of the frame's meshes are stand-ins or under one, into the collection.
+void FindStandIns(
+    const entt::registry &registry, std::span<const entt::entity> entities, DrawCollection &collection)
+{
+	const auto *pStandIns = registry.storage<Scene::StandInComponent>();
+	collection.standInOf.assign(entities.size(), entt::null);
+	collection.stoodInFor.assign(entities.size(), 0);
+	if (pStandIns == nullptr || pStandIns->empty())
+	{
+		collection.standIns.clear();
+		return;
+	}
+	std::erase_if(
+	    collection.standIns, [&](const auto &entry) { return !pStandIns->contains(entry.first); });
+	for (auto &[entity, standIn] : collection.standIns)
+		standIn = {standIn.given};
+	const auto *pParents = registry.storage<Scene::ParentComponent>();
+	for (std::size_t index = 0; index < entities.size(); ++index)
+	{
+		const entt::entity standIn = Nearest(registry, pStandIns, pParents, entities[index]).first;
+		collection.standInOf[index] = standIn;
+		collection.stoodInFor[index] = standIn != entt::null && standIn != entities[index] ? 1 : 0;
+	}
+}
+
+
 // What a mesh's glow is scaled by for the light it goes with: the light's share, and its colour against
 // the one the scene gives it. As it is, for no light.
 glm::vec4 GlowWith(
@@ -182,9 +208,19 @@ std::optional<SceneDrawCommand> MakeDraw(
 } // namespace
 
 
+bool StoodInFor(const entt::registry &registry, entt::entity entity)
+{
+	const entt::entity standIn = Nearest(
+	                                 registry, registry.storage<Scene::StandInComponent>(),
+	                                 registry.storage<Scene::ParentComponent>(), entity)
+	                                 .first;
+	return standIn != entt::null && standIn != entity;
+}
+
+
 void CollectDraws(
     const entt::registry &registry, const glm::dvec3 &camera, const Scene::LightMoment &moment,
-    ModelCache &models, Jobs::WorkerPool &workers, DrawCollection &collection)
+    float fadeStep, ModelCache &models, Jobs::WorkerPool &workers, DrawCollection &collection)
 {
 	using Scene::MeshComponent;
 	std::vector<SceneDrawCommand> &draws = collection.draws;
@@ -231,13 +267,43 @@ void CollectDraws(
 
 	// A model's file is asked for while its rig is still on the way.
 	collection.sets.resize(entities.size());
-	models.ResolveAll(meshes, collection.sets, workers);
+	FindStandIns(registry, entities, collection);
+	models.ResolveAll(meshes, collection.sets, workers, collection.stoodInFor);
 
 	// Each mesh's slots, counted on the workers and laid out here, in the meshes' order.
 	const DrawStorage storage{
 	    registry.storage<Scene::ParentComponent>(), registry.storage<Scene::OutlineComponent>(),
 	    registry.storage<Scene::MaskComponent>(), registry.storage<Scene::ScreensComponent>()};
 	const auto *pSkeletons = registry.storage<Animation::SkeletonComponent>();
+	const auto posed = [&](std::size_t index)
+	{
+		return collection.sets[index] != nullptr &&
+		       (meshes[index]->shape || Find(pSkeletons, entities[index]) != nullptr);
+	};
+	for (std::size_t index = 0; index < entities.size(); ++index)
+		if (collection.stoodInFor[index] != 0)
+		{
+			StandIn &standIn = collection.standIns[collection.standInOf[index]];
+			++standIn.meshes;
+			standIn.in = standIn.in && posed(index);
+		}
+	for (auto &[entity, standIn] : collection.standIns)
+	{
+		const bool gives =
+		    registry.get<Scene::StandInComponent>(entity).near && standIn.meshes != 0 && standIn.in;
+		standIn.given = std::clamp(standIn.given + (gives ? fadeStep : -fadeStep), 0.0f, 1.0f);
+	}
+
+	// The share of the dither a mesh draws: none of it for one whose stand-in, or what it stands for,
+	// has it all.
+	const auto ditherOf = [&](std::size_t index)
+	{
+		const auto found = collection.standIns.find(collection.standInOf[index]);
+		if (found == collection.standIns.end())
+			return glm::vec2{0.0f, 1.0f};
+		const float given = found->second.given;
+		return collection.stoodInFor[index] != 0 ? glm::vec2{0.0f, given} : glm::vec2{given, 1.0f};
+	};
 	drawn.resize(entities.size());
 	workers.ParallelFor(
 	    entities.size(), kMeshesAChunk,
@@ -249,7 +315,8 @@ void CollectDraws(
 			    const MeshComponent &mesh = *meshes[index];
 			    const ModelSet *set = collection.sets[index];
 			    const auto *skeleton = Find(pSkeletons, entity);
-			    if (set == nullptr || (!mesh.shape && skeleton == nullptr))
+			    const glm::vec2 dither = ditherOf(index);
+			    if (!posed(index) || dither.x == dither.y)
 			    {
 				    drawn[index] = {};
 				    continue;
@@ -261,7 +328,9 @@ void CollectDraws(
 			        skeleton,
 			        &view.get<const Scene::WorldTransformComponent>(entity).matrix,
 			        0,
-			        mesh.shape ? 1 : skeleton->meshes.size()};
+			        mesh.shape ? 1 : skeleton->meshes.size(),
+			        collection.standInOf[index] != entt::null,
+			        dither};
 		    }
 	    });
 	std::size_t slots = 0;
@@ -285,6 +354,15 @@ void CollectDraws(
 		if (draw)
 			draws[slot] = *draw;
 	};
+	const auto changing = [](std::optional<SceneDrawCommand> draw, const DrawCollection::Drawn &item)
+	{
+		if (draw)
+		{
+			draw->changesPlaces = item.changesPlaces;
+			draw->dither = item.dither;
+		}
+		return draw;
+	};
 	workers.ParallelFor(
 	    drawn.size(), kMeshesAChunk,
 	    [&](std::size_t begin, std::size_t end)
@@ -296,9 +374,11 @@ void CollectDraws(
 			    if (item.mesh->shape)
 			    {
 				    place(
-				        item.first, MakeDraw(
-				                        registry, storage, item.entity, 0, *item.mesh,
-				                        *item.set->Mesh(0), nullptr, *item.world, camera, glow));
+				        item.first, changing(
+				                        MakeDraw(
+				                            registry, storage, item.entity, 0, *item.mesh,
+				                            *item.set->Mesh(0), nullptr, *item.world, camera, glow),
+				                        item));
 				    continue;
 			    }
 			    for (std::size_t part = 0; part < item.skeleton->meshes.size(); ++part)
@@ -314,10 +394,12 @@ void CollectDraws(
 				    else
 					    place(
 					        item.first + part,
-					        MakeDraw(
-					            registry, storage, item.entity, static_cast<std::uint32_t>(part),
-					            *item.mesh, *model, &pose, *item.world * glm::dmat4{pose.transform},
-					            camera, glow));
+					        changing(
+					            MakeDraw(
+					                registry, storage, item.entity, static_cast<std::uint32_t>(part),
+					                *item.mesh, *model, &pose, *item.world * glm::dmat4{pose.transform},
+					                camera, glow),
+					            item));
 			    }
 		    }
 	    });

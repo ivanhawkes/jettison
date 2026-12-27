@@ -1,6 +1,7 @@
 #include <jettison/geometry/Terrain.h>
 
 #include <fastgltf/core.hpp>
+#include <glm/ext/vector_int2_sized.hpp>
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
 #include <meshoptimizer.h>
@@ -9,6 +10,8 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <limits>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -31,6 +34,19 @@ constexpr float kLeastAlike = 0.99619f;
 // The same as a length between the two, the sine of it, for the simplifier's weights.
 constexpr float kMostApart = 0.08716f;
 
+// A far model's segments along each of its edges, 16 m each of a cluster of 1,024, and its triangles
+// without its skirt: with that, two pages of meshlets at most (docs/terrain.md, "Clusters").
+constexpr std::uint32_t kFarSegments = 64;
+constexpr std::size_t kFarTriangles = 7'000;
+
+// The error, in metres, at which a normal of a far model as far off as kMostApart weighs as much as its
+// height: a pixel of it at the kilometre from which it is seen.
+constexpr float kFarError = 1.0f;
+
+// How deep a far model's skirt is, in its errors: one for each side of a join, and as much again for
+// the coarser cuts of both.
+constexpr float kSkirtErrors = 4.0f;
+
 
 glm::dvec3 CornerOf(
     const TerrainIndex &index, std::int32_t row, std::int32_t column, std::uint32_t squares)
@@ -40,7 +56,7 @@ glm::dvec3 CornerOf(
 }
 
 
-// The samples of a patch by their row and column, from -1 to one past its last.
+// The samples of a patch by their row and column, its ring's from below nought to past its last.
 class Samples
 {
   public:
@@ -51,26 +67,28 @@ class Samples
 
 	float At(std::int64_t row, std::int64_t column) const
 	{
-		const std::int64_t side = std::int64_t{m_patch.squares} + 3;
-		return m_patch.heights[static_cast<std::size_t>((row + 1) * side + column + 1)];
+		const auto side = static_cast<std::int64_t>(m_patch.Side());
+		const std::int64_t ring = m_patch.ring;
+		return m_patch.heights[static_cast<std::size_t>((row + ring) * side + column + ring)];
 	}
 
 
-	// The slope at a sample, by its neighbours either side, or by one where the world ends.
-	glm::vec3 Normal(std::int64_t row, std::int64_t column) const
+	// The slope at a sample, by those so far either side, or by one where the world ends.
+	glm::vec3 Normal(std::int64_t row, std::int64_t column, std::int64_t reach = 1) const
 	{
 		const float here = At(row, column);
 		const auto rise = [&](float before, float after)
 		{
 			const bool first = std::isnan(before);
 			const bool last = std::isnan(after);
-			const float across = (first || last ? 1.0f : 2.0f) * m_patch.spacing;
+			const float across =
+			    (first || last ? 1.0f : 2.0f) * m_patch.spacing * static_cast<float>(reach);
 			return ((last ? here : after) - (first ? here : before)) / across;
 		};
 		return glm::normalize(
 		    glm::vec3{
-		        -rise(At(row, column - 1), At(row, column + 1)), 1.0f,
-		        -rise(At(row - 1, column), At(row + 1, column))});
+		        -rise(At(row, column - reach), At(row, column + reach)), 1.0f,
+		        -rise(At(row - reach, column), At(row + reach, column))});
 	}
 
   private:
@@ -233,6 +251,137 @@ std::vector<std::uint32_t> Simplify(
 	}
 	return whole;
 }
+
+
+// The one mesh of a tile or a far model, of the one material its cook binds.
+std::vector<std::byte> WriteModel(
+    std::span<const glm::vec3> positions, std::span<const glm::vec3> normals,
+    std::span<const std::uint32_t> triangles, std::string_view name)
+{
+	fastgltf::Asset asset;
+	GltfBuilder builder{asset};
+	const std::size_t position =
+	    builder.Add(positions, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+	SetBoundsOf(asset.accessors[position], {&positions.front().x, positions.size() * 3}, 3);
+	const std::size_t normal =
+	    builder.Add(normals, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+	fastgltf::Primitive primitive{};
+	primitive.type = fastgltf::PrimitiveType::Triangles;
+	primitive.attributes.push_back({"POSITION", position});
+	primitive.attributes.push_back({"NORMAL", normal});
+	primitive.indicesAccessor =
+	    builder.Add(triangles, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::UnsignedInt);
+	primitive.materialIndex = 0;
+	fastgltf::Material material{};
+	material.name = kTerrainMaterial;
+	asset.materials.push_back(std::move(material));
+	fastgltf::Mesh mesh{};
+	mesh.name = name;
+	mesh.primitives.push_back(std::move(primitive));
+	asset.meshes.push_back(std::move(mesh));
+	fastgltf::Node node{};
+	node.name = name;
+	node.meshIndex = 0;
+	asset.nodes.push_back(std::move(node));
+	asset.scenes.push_back({{std::size_t{0}}, std::string{name}});
+	asset.defaultScene = 0;
+	builder.Finish();
+	fastgltf::Exporter exporter;
+	auto written = exporter.writeGltfBinary(asset);
+	if (written.error() != fastgltf::Error::None)
+		throw std::runtime_error(
+		    std::format(
+		        "Terrain {}: fastgltf could not write it ({})", name,
+		        fastgltf::getErrorMessage(written.error())));
+	return std::move(written.get().output);
+}
+
+
+// The positions of a patch's own samples, its corner at the origin.
+std::vector<glm::vec3> PositionsOf(const TerrainPatch &patch, std::string_view name)
+{
+	const std::uint32_t side = patch.squares + 1;
+	if (patch.squares == 0 || patch.heights.size() != patch.Side() * patch.Side())
+		throw std::runtime_error(
+		    std::format(
+		        "Terrain {}: {} heights are not those of {} squares a side", name, patch.heights.size(),
+		        patch.squares));
+	const Samples samples{patch};
+	std::vector<glm::vec3> positions;
+	positions.reserve(std::size_t{side} * side);
+	for (std::uint32_t row = 0; row < side; ++row)
+		for (std::uint32_t column = 0; column < side; ++column)
+		{
+			const float height = samples.At(row, column);
+			if (!std::isfinite(height))
+				throw std::runtime_error(std::format("Terrain {}: a height is not finite", name));
+			positions.emplace_back(
+			    static_cast<float>(column) * patch.spacing, height,
+			    static_cast<float>(row) * patch.spacing);
+		}
+	return positions;
+}
+
+
+// The samples a far model's edge keeps, along one of its sides: the first and the last among them.
+std::vector<std::uint32_t> FarEdge(std::uint32_t squares)
+{
+	const std::uint32_t segments = std::min(squares, kFarSegments);
+	std::vector<std::uint32_t> kept;
+	for (std::uint32_t segment = 0; segment <= segments; ++segment)
+		kept.push_back(segment * squares / segments);
+	return kept;
+}
+
+
+// How far under the ground a straight line between two of its samples goes, at the furthest: nothing
+// where the world ends before the second.
+float Under(const Samples &samples, glm::i64vec2 from, glm::i64vec2 to)
+{
+	const float first = samples.At(from.y, from.x);
+	const float last = samples.At(to.y, to.x);
+	if (std::isnan(first) || std::isnan(last))
+		return 0.0f;
+	const std::int64_t steps = std::max(std::abs(to.x - from.x), std::abs(to.y - from.y));
+	float under = 0.0f;
+	for (std::int64_t step = 1; step < steps; ++step)
+	{
+		const glm::i64vec2 at = from + ((to - from) * step) / steps;
+		const float way = static_cast<float>(step) / static_cast<float>(steps);
+		under = std::max(under, samples.At(at.y, at.x) - std::lerp(first, last, way));
+	}
+	return under;
+}
+
+
+// How far a sample that both edges either side of a join keep is raised, so that neither segment of the
+// edge from it is under the ground: by its whole neighbourhood, a corner's other clusters' segments
+// included, so that all of them raise it alike.
+float Raise(
+    const Samples &samples, std::span<const std::uint32_t> kept, std::size_t row, std::size_t column)
+{
+	const auto last = static_cast<std::int64_t>(kept.size()) - 1;
+	const std::int64_t squares = kept.back();
+
+	// The next cluster keeps the same of its own.
+	const auto placeOf = [&](std::int64_t index)
+	{
+		const std::int64_t cluster = index < 0 ? -1 : (index > last ? 1 : 0);
+		return std::int64_t{kept[static_cast<std::size_t>(index - (cluster * last))]} +
+		       (cluster * squares);
+	};
+	const auto z = static_cast<std::int64_t>(row);
+	const auto x = static_cast<std::int64_t>(column);
+	const glm::i64vec2 at{placeOf(x), placeOf(z)};
+	float raise = 0.0f;
+	if (z == 0 || z == last)
+		for (const std::int64_t next : {x - 1, x + 1})
+			raise = std::max(raise, Under(samples, at, {placeOf(next), at.y}));
+	if (x == 0 || x == last)
+		for (const std::int64_t next : {z - 1, z + 1})
+			raise = std::max(raise, Under(samples, at, {at.x, placeOf(next)}));
+	return raise;
+}
 } // namespace
 
 
@@ -248,6 +397,10 @@ void RegisterTerrainTypes()
 		RegisterType<TerrainCluster>("Terrain.Cluster")
 		    .Field<&TerrainCluster::row>("row", Attribute::Saved)
 		    .Field<&TerrainCluster::column>("column", Attribute::Saved)
+		    .Field<&TerrainCluster::lowest>("lowest", Attribute::Saved)
+		    .Field<&TerrainCluster::highest>("highest", Attribute::Saved)
+		    .Field<&TerrainCluster::far>("far", Attribute::Saved)
+		    .Field<&TerrainCluster::group>("group", Attribute::Saved)
 		    .Field<&TerrainCluster::collision>("collision", Attribute::Saved)
 		    .Field<&TerrainCluster::tiles>("tiles", Attribute::Saved);
 		RegisterType<TerrainIndex>("Terrain.Index")
@@ -283,28 +436,13 @@ glm::vec3 NormalAt(const TerrainPatch &patch, std::int64_t row, std::int64_t col
 std::vector<std::byte> TerrainTileModel(const TerrainPatch &patch, std::string_view name)
 {
 	const std::uint32_t side = patch.squares + 1;
-	const std::size_t ringed = std::size_t{side} + 2;
-	if (patch.squares == 0 || patch.heights.size() != ringed * ringed)
-		throw std::runtime_error(
-		    std::format(
-		        "Terrain tile {}: {} heights are not those of {} squares a side", name,
-		        patch.heights.size(), patch.squares));
 	const Samples samples{patch};
-	std::vector<glm::vec3> positions;
+	const std::vector<glm::vec3> positions = PositionsOf(patch, name);
 	std::vector<glm::vec3> normals;
-	positions.reserve(std::size_t{side} * side);
-	normals.reserve(positions.capacity());
+	normals.reserve(positions.size());
 	for (std::uint32_t row = 0; row < side; ++row)
 		for (std::uint32_t column = 0; column < side; ++column)
-		{
-			const float height = samples.At(row, column);
-			if (!std::isfinite(height))
-				throw std::runtime_error(std::format("Terrain tile {}: a height is not finite", name));
-			positions.emplace_back(
-			    static_cast<float>(column) * patch.spacing, height,
-			    static_cast<float>(row) * patch.spacing);
 			normals.push_back(samples.Normal(row, column));
-		}
 	std::vector<std::uint32_t> triangles;
 	triangles.reserve(std::size_t{patch.squares} * patch.squares * 6);
 	for (std::uint32_t row = 0; row < patch.squares; ++row)
@@ -317,41 +455,152 @@ std::vector<std::byte> TerrainTileModel(const TerrainPatch &patch, std::string_v
 		}
 	triangles = Simplify(patch, positions, normals, triangles);
 
-	fastgltf::Asset asset;
-	GltfBuilder builder{asset};
-	const std::size_t position =
-	    builder.Add(positions, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
-	SetBoundsOf(asset.accessors[position], {&positions.front().x, positions.size() * 3}, 3);
-	const std::size_t normal =
-	    builder.Add(normals, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
-	fastgltf::Primitive primitive{};
-	primitive.type = fastgltf::PrimitiveType::Triangles;
-	primitive.attributes.push_back({"POSITION", position});
-	primitive.attributes.push_back({"NORMAL", normal});
-	primitive.indicesAccessor =
-	    builder.Add(triangles, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::UnsignedInt);
-	primitive.materialIndex = 0;
-	fastgltf::Material material{};
-	material.name = kTerrainMaterial;
-	asset.materials.push_back(std::move(material));
-	fastgltf::Mesh mesh{};
-	mesh.name = name;
-	mesh.primitives.push_back(std::move(primitive));
-	asset.meshes.push_back(std::move(mesh));
-	fastgltf::Node node{};
-	node.name = name;
-	node.meshIndex = 0;
-	asset.nodes.push_back(std::move(node));
-	asset.scenes.push_back({{std::size_t{0}}, std::string{name}});
-	asset.defaultScene = 0;
-	builder.Finish();
-	fastgltf::Exporter exporter;
-	auto written = exporter.writeGltfBinary(asset);
-	if (written.error() != fastgltf::Error::None)
-		throw std::runtime_error(
-		    std::format(
-		        "Terrain tile {}: fastgltf could not write it ({})", name,
-		        fastgltf::getErrorMessage(written.error())));
-	return std::move(written.get().output);
+	return WriteModel(positions, normals, triangles, name);
+}
+
+
+std::uint32_t TerrainFarRing(std::uint32_t squares)
+{
+	const std::uint32_t segments = std::min(squares, kFarSegments);
+	return (squares + segments - 1) / segments;
+}
+
+
+std::vector<std::byte> TerrainFarModel(const TerrainPatch &patch, std::string_view name)
+{
+	const std::uint32_t side = patch.squares + 1;
+	if (patch.squares < 2 || patch.ring != TerrainFarRing(patch.squares))
+		throw std::runtime_error(std::format("Terrain {}: it is no patch for a far model", name));
+	const Samples samples{patch};
+	const std::vector<glm::vec3> ground = PositionsOf(patch, name);
+	std::vector<glm::vec3> positions = ground;
+	std::vector<glm::vec3> normals;
+	normals.reserve(positions.size());
+	const std::int64_t reach = std::max<std::int64_t>(patch.ring / 2, 1);
+	for (std::uint32_t row = 0; row < side; ++row)
+		for (std::uint32_t column = 0; column < side; ++column)
+			normals.push_back(samples.Normal(row, column, reach));
+
+	// The samples kept along the edge, once round it so that the ground is on the left, and a skirt
+	// under each: as deep as it is raised, and as the edge's line between two may be over the ground.
+	const std::vector<std::uint32_t> kept = FarEdge(patch.squares);
+	const std::size_t last = kept.size() - 1;
+	std::vector<glm::u32vec2> round;
+	for (std::size_t index = 0; index < last; ++index)
+		round.emplace_back(0, index);
+	for (std::size_t index = 0; index < last; ++index)
+		round.emplace_back(index, last);
+	for (std::size_t index = last; index > 0; --index)
+		round.emplace_back(last, index);
+	for (std::size_t index = last; index > 0; --index)
+		round.emplace_back(index, 0);
+	const auto vertexOf = [&](const glm::u32vec2 &place)
+	{ return (kept[place.y] * side) + kept[place.x]; };
+	std::vector<std::uint32_t> edge;
+	for (const glm::u32vec2 &place : round)
+	{
+		edge.push_back(vertexOf(place));
+		positions[edge.back()].y += Raise(samples, kept, place.y, place.x);
+	}
+
+	// Every square but those along the edge, whose outer sides are the edge's segments: each a fan from
+	// its two ends to the samples one row in.
+	std::vector<std::uint32_t> whole;
+	const auto at = [&](std::uint32_t row, std::uint32_t column) { return (row * side) + column; };
+	for (std::uint32_t row = 1; row + 1 < patch.squares; ++row)
+		for (std::uint32_t column = 1; column + 1 < patch.squares; ++column)
+			whole.insert(
+			    whole.end(), {at(row, column), at(row + 1, column), at(row + 1, column + 1),
+			                  at(row, column), at(row + 1, column + 1), at(row, column + 1)});
+	const std::uint32_t inner = patch.squares - 1;
+	const auto fan = [&](const auto &place, bool turned)
+	{
+		const auto add = [&](std::uint32_t a, std::uint32_t b, std::uint32_t c)
+		{ whole.insert(whole.end(), {a, turned ? c : b, turned ? b : c}); };
+		for (std::size_t segment = 0; segment < last; ++segment)
+		{
+			const std::uint32_t from = std::clamp(kept[segment], 1u, inner);
+			const std::uint32_t to = std::clamp(kept[segment + 1], 1u, inner);
+			const std::uint32_t middle = std::midpoint(from, to);
+			const std::uint32_t first = place(0, kept[segment]);
+			const std::uint32_t second = place(0, kept[segment + 1]);
+			for (std::uint32_t along = from; along < to; ++along)
+				add(along < middle ? first : second, place(1, along), place(1, along + 1));
+			add(first, place(1, middle), second);
+		}
+	};
+	fan([&](std::uint32_t in, std::uint32_t along) { return at(in, along); }, false);
+	fan([&](std::uint32_t in, std::uint32_t along) { return at(along, in); }, true);
+	fan([&](std::uint32_t in, std::uint32_t along) { return at(patch.squares - in, along); }, true);
+	fan([&](std::uint32_t in, std::uint32_t along) { return at(along, patch.squares - in); }, false);
+
+	const float weight = kFarError / (static_cast<float>(patch.squares) * patch.spacing * kMostApart);
+	const std::array<float, 3> weights{weight, weight, weight};
+	std::vector<std::uint32_t> triangles(whole.size());
+	triangles.resize(meshopt_simplifyWithAttributes(
+	    triangles.data(), whole.data(), whole.size(), &positions.front().x, positions.size(),
+	    sizeof(glm::vec3), &normals.front().x, sizeof(glm::vec3), weights.data(), weights.size(),
+	    nullptr, std::min(kFarTriangles * 3, whole.size()), std::numeric_limits<float>::max(),
+	    meshopt_SimplifyLockBorder | meshopt_SimplifyErrorAbsolute, nullptr));
+
+	// How far it is from every sample under it.
+	float error = 0.0f;
+	for (std::size_t index = 0; index < triangles.size(); index += 3)
+	{
+		const glm::dvec3 a{positions[triangles[index]]};
+		const glm::dvec3 b{positions[triangles[index + 1]]};
+		const glm::dvec3 c{positions[triangles[index + 2]]};
+		const double area = ((b.z - a.z) * (c.x - a.x)) - ((b.x - a.x) * (c.z - a.z));
+		if (!(area > 0.0))
+			continue;
+		const auto columnOf = [&](double x)
+		{ return static_cast<std::uint32_t>(std::lround(x / patch.spacing)); };
+		for (std::uint32_t row = columnOf(std::min({a.z, b.z, c.z}));
+		     row <= columnOf(std::max({a.z, b.z, c.z})); ++row)
+			for (std::uint32_t column = columnOf(std::min({a.x, b.x, c.x}));
+			     column <= columnOf(std::max({a.x, b.x, c.x})); ++column)
+			{
+				const glm::dvec3 sample{ground[at(row, column)]};
+				const double toB =
+				    (((sample.z - a.z) * (c.x - a.x)) - ((sample.x - a.x) * (c.z - a.z))) / area;
+				const double toC =
+				    (((b.z - a.z) * (sample.x - a.x)) - ((b.x - a.x) * (sample.z - a.z))) / area;
+				if (toB < 0.0 || toC < 0.0 || toB + toC > 1.0)
+					continue;
+				const double height = a.y + (toB * (b.y - a.y)) + (toC * (c.y - a.y));
+				error = std::max(error, static_cast<float>(std::abs(height - sample.y)));
+			}
+	}
+
+	// The skirt under the edge, hung last so that it takes nothing from the ground.
+	const auto below = static_cast<std::uint32_t>(positions.size());
+	for (const std::uint32_t vertex : edge)
+	{
+		positions.push_back(positions[vertex]);
+		positions.back().y -= kSkirtErrors * error;
+		normals.push_back(normals[vertex]);
+	}
+	for (std::uint32_t index = 0; index < edge.size(); ++index)
+	{
+		const std::uint32_t next = (index + 1) % static_cast<std::uint32_t>(edge.size());
+		triangles.insert(
+		    triangles.end(),
+		    {edge[index], below + index, edge[next], edge[next], below + index, below + next});
+	}
+
+	// Only the samples kept.
+	std::vector<std::uint32_t> remap(positions.size());
+	const std::size_t used = meshopt_optimizeVertexFetchRemap(
+	    remap.data(), triangles.data(), triangles.size(), positions.size());
+	const auto pack = [&](std::vector<glm::vec3> &values)
+	{
+		meshopt_remapVertexBuffer(
+		    values.data(), values.data(), values.size(), sizeof(glm::vec3), remap.data());
+		values.resize(used);
+	};
+	pack(positions);
+	pack(normals);
+	meshopt_remapIndexBuffer(triangles.data(), triangles.data(), triangles.size(), remap.data());
+	return WriteModel(positions, normals, triangles, name);
 }
 } // namespace Jettison::Geometry

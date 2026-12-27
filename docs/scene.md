@@ -217,7 +217,8 @@ the entity more than 25 m, which a pull would only smear across the screen, is d
 
 The engine does not make proxies. Only the game knows what a vehicle looks like, so the game builds
 each proxy, tags it `BuiltComponent`, and gives it a `SimProxyComponent`. Ground is no proxy, since it never
-moves: `Scene::AddTerrain` makes a built entity for each tile of a [terrain](terrain.md#what-is-built).
+moves: `Scene::AddTerrain` makes a built entity for a [terrain](terrain.md#what-is-built) and one under it for each cluster, whose tiles
+and group come and go under that ([clusters](terrain.md#clusters)).
 
 ### The frame
 

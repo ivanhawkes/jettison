@@ -264,7 +264,7 @@ void RayScene::Gather(
 			    const double distance =
 			        std::max(glm::length(draw.bounds.centre) - draw.bounds.radius, 0.0);
 			    const bool traced = index < kMaxTracedDraws && draw.model != nullptr &&
-			                        !draw.model->m_lods.empty() && !body &&
+			                        !draw.model->m_lods.empty() && !body && draw.dither.x == 0.0f &&
 			                        !(distance > kRayTracingRange) &&
 			                        glm::determinant(glm::mat3{draw.renderTransform}) != 0.0f;
 			    m_reached[index] = {traced ? draw.model : nullptr, distance, draw.Deformed(), body};

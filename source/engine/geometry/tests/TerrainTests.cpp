@@ -386,3 +386,169 @@ TEST_CASE("A terrain tile is refused heights that are not its own number or not 
 	patch.heights[(kSquares + 3) * 2 + 5] = std::numeric_limits<float>::quiet_NaN();
 	CHECK_THROWS_AS((void)Geometry::TerrainTileModel(patch, "tile.glb"), std::runtime_error);
 }
+
+
+namespace
+{
+constexpr std::uint32_t kFarSquares = 256;
+constexpr float kFarSide = static_cast<float>(kFarSquares);
+
+
+// Hills a few metres high with a sharp ridge, rough by the metre.
+float Hills(int x, int z)
+{
+	const auto wave = [](double at, double length)
+	{ return std::sin(at * 6.283185307179586 / length); };
+	const double ridge = std::max(0.0, 9.0 - std::abs(x - (0.4 * z) - 60.0) * 0.5);
+	return static_cast<float>(
+	    (4.0 * wave(x, 170.0) * wave(z + 31, 130.0)) + ridge +
+	    ((x * 7919 + z * 104729) % 97 / 97.0 * 0.1));
+}
+
+
+// The cluster there, its corner so many of itself from the origin, the world ending on the right where
+// last says.
+Mesh Far(int row, int column, int last = 1 << 20)
+{
+	Geometry::TerrainPatch patch{.squares = kFarSquares, .spacing = 1.0f, .heights = {}};
+	patch.ring = Geometry::TerrainFarRing(kFarSquares);
+	const int side = static_cast<int>(kFarSquares);
+	const int ring = static_cast<int>(patch.ring);
+	for (int z = (row * side) - ring; z <= ((row + 1) * side) + ring; ++z)
+		for (int x = (column * side) - ring; x <= ((column + 1) * side) + ring; ++x)
+			patch.heights.push_back(x > last ? std::numeric_limits<float>::quiet_NaN() : Hills(x, z));
+	return Read(*Geometry::GltfFile::Parse(Geometry::TerrainFarModel(patch, "far.glb"), "far.glb"));
+}
+
+
+// Its upright triangles, which its skirt is alone, are not the ground's.
+bool Upright(const Mesh &mesh, std::size_t triangle)
+{
+	const glm::vec3 &a = mesh.positions[mesh.indices[triangle]];
+	const glm::vec3 &b = mesh.positions[mesh.indices[triangle + 1]];
+	const glm::vec3 &c = mesh.positions[mesh.indices[triangle + 2]];
+	return ((b.z - a.z) * (c.x - a.x)) - ((b.x - a.x) * (c.z - a.z)) == 0.0f;
+}
+
+
+// The greatest height at each place along an edge: the ground's and not the skirt's foot.
+std::map<float, float> EdgeOf(const Mesh &mesh, int axis, float at)
+{
+	std::map<float, float> edge;
+	for (const std::uint32_t index : mesh.indices)
+		if (const glm::vec3 &vertex = mesh.positions[index]; vertex[axis] == at)
+		{
+			const auto [found, added] = edge.try_emplace(vertex[2 - axis], vertex.y);
+			found->second = std::max(found->second, vertex.y);
+		}
+	return edge;
+}
+} // namespace
+
+
+TEST_CASE("A far model is few triangles, near its ground, and faces up")
+{
+	const Mesh far = Far(0, 0);
+	std::size_t skirt = 0;
+	Mesh ground = far;
+	ground.indices.clear();
+	for (std::size_t triangle = 0; triangle < far.indices.size(); triangle += 3)
+	{
+		const glm::vec3 &a = far.positions[far.indices[triangle]];
+		const glm::vec3 &b = far.positions[far.indices[triangle + 1]];
+		const glm::vec3 &c = far.positions[far.indices[triangle + 2]];
+		const glm::vec3 faces = glm::cross(b - a, c - a);
+		if (Upright(far, triangle))
+		{
+			// Outwards along an edge, where it is seen from.
+			for (const int axis : {0, 2})
+				for (const float at : {0.0f, kFarSide})
+					if (a[axis] == at && b[axis] == at && c[axis] == at)
+					{
+						++skirt;
+						CHECK((at == 0.0f ? -faces[axis] : faces[axis]) > 0.0f);
+					}
+			continue;
+		}
+		CHECK(faces.y > 0.0f);
+		ground.indices.insert(
+		    ground.indices.end(),
+		    {far.indices[triangle], far.indices[triangle + 1], far.indices[triangle + 2]});
+	}
+	CHECK(skirt == std::size_t{4} * 64 * 2);
+	CHECK(ground.indices.size() / 3 <= 7000);
+	float furthest = 0.0f;
+	for (int z = 0; z <= static_cast<int>(kFarSquares); z += 5)
+		for (int x = 0; x <= static_cast<int>(kFarSquares); x += 5)
+		{
+			const float drawn = HeightAt(ground, {static_cast<float>(x), static_cast<float>(z)});
+			REQUIRE(std::isfinite(drawn));
+			furthest = std::max(furthest, std::abs(drawn - Hills(x, z)));
+		}
+	MESSAGE("triangles ", ground.indices.size() / 3, ", furthest off ", furthest, " m");
+	CHECK(furthest < 1.0f);
+}
+
+
+TEST_CASE("Far models meet along their joins, and nowhere there under the ground or without a skirt")
+{
+	const Mesh here = Far(0, 0);
+	const Mesh right = Far(0, 1);
+	const Mesh below = Far(1, 0);
+	const Mesh across = Far(1, 1);
+	constexpr int kX = 0;
+	constexpr int kZ = 2;
+	const std::map<float, float> join = EdgeOf(here, kX, kFarSide);
+	CHECK(join.size() == 65);
+	CHECK(join == EdgeOf(right, kX, 0.0f));
+	CHECK(EdgeOf(here, kZ, kFarSide) == EdgeOf(below, kZ, 0.0f));
+	CHECK(EdgeOf(across, kX, 0.0f).at(0.0f) == join.at(kFarSide));
+	float raised = 0.0f;
+	for (auto from = join.begin(), to = std::next(from); to != join.end(); ++from, ++to)
+		for (int z = static_cast<int>(from->first); z <= static_cast<int>(to->first); ++z)
+		{
+			const float way = (static_cast<float>(z) - from->first) / (to->first - from->first);
+			const float over =
+			    std::lerp(from->second, to->second, way) - Hills(static_cast<int>(kFarSquares), z);
+			CHECK(over > -1e-4f);
+			raised = std::max(raised, over);
+		}
+	CHECK(raised > 0.0f);
+
+	// The skirt's foot is under the ground's every sample there.
+	std::map<float, float> foot;
+	for (const std::uint32_t index : here.indices)
+		if (const glm::vec3 &vertex = here.positions[index]; vertex.x == kFarSide)
+		{
+			const auto [found, added] = foot.try_emplace(vertex.z, vertex.y);
+			found->second = std::min(found->second, vertex.y);
+		}
+	for (const auto &[z, height] : foot)
+		CHECK(height < join.at(z) - raised);
+
+	// The world's edge is made from the one side there is.
+	const Mesh last = Far(0, 0, static_cast<int>(kFarSquares));
+	for (const glm::vec3 &normal : last.normals)
+		REQUIRE(std::isfinite(normal.x));
+}
+
+
+TEST_CASE("A far model of a cluster of any size has its corners")
+{
+	for (const std::uint32_t squares : {2u, 3u, 16u, 100u})
+	{
+		CAPTURE(squares);
+		Geometry::TerrainPatch patch{.squares = squares, .spacing = 2.0f, .heights = {}};
+		patch.ring = Geometry::TerrainFarRing(squares);
+		patch.heights.assign(patch.Side() * patch.Side(), 5.0f);
+		const Mesh far =
+		    Read(*Geometry::GltfFile::Parse(Geometry::TerrainFarModel(patch, "far.glb"), "far.glb"));
+		const float side = static_cast<float>(squares) * 2.0f;
+		for (const glm::vec2 corner : {glm::vec2{0.0f}, glm::vec2{side, 0.0f}, glm::vec2{side}})
+			CHECK(HeightAt(far, corner) == 5.0f);
+		CHECK(HeightAt(far, glm::vec2{side * 0.3f, side * 0.6f}) == doctest::Approx(5.0f));
+	}
+	Geometry::TerrainPatch narrow = Patch(0, 0);
+	narrow.ring = 0;
+	CHECK_THROWS_AS((void)Geometry::TerrainFarModel(narrow, "far.glb"), std::runtime_error);
+}

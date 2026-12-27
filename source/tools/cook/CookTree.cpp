@@ -106,13 +106,16 @@ constexpr std::string_view kMaterialExtension = ".material.yaml";
 // Where a terrain's weights go, by the map words of the two images a tile's take.
 constexpr std::string_view kTexturesDirectory = "textures";
 constexpr std::string_view kMaskWord = "mask";
+
+// Where the groups placed on a terrain's clusters are (docs/terrain.md, "The files").
+constexpr std::string_view kGroupsDirectory = "groups";
 constexpr std::string_view kMaskBWord = "mask-b";
 
 // What the image of a tile's road adds to the tile's name.
 constexpr std::string_view kRoadMask = "road-mask";
 
-// What a tile's far image adds to the tile's name, and what a cluster's image and its material put
-// before the cluster's.
+// What a tile's far image adds to the tile's name, and what a cluster's far model, its material and its
+// image put before the cluster's.
 constexpr std::string_view kFarWord = "far";
 
 // What joins a model's name and its material's in the library material the cook writes for the two,
@@ -2126,9 +2129,11 @@ class TreeCook
 		std::uint64_t measures = Core::Fnv1a64("terrain");
 		for (const float value : {terrain.lowest, terrain.highest, terrain.spacing})
 			measures = Core::HashCombine(measures, std::bit_cast<std::uint32_t>(value));
-		std::uint64_t drawn = Core::HashCombine(measures, std::bit_cast<std::uint32_t>(terrain.error));
+		std::uint64_t settled = measures;
 		for (const SettingsLayer &layer : given)
-			drawn = Core::HashCombine(drawn, Core::Fnv1a64(layer.text));
+			settled = Core::HashCombine(settled, Core::Fnv1a64(layer.text));
+		const std::uint64_t drawn =
+		    Core::HashCombine(settled, std::bit_cast<std::uint32_t>(terrain.error));
 
 		const std::shared_ptr<std::vector<FarLayer>> maps = FarLayersOf(layers);
 		const auto seenFar = [&](const GridPlace &tile)
@@ -2154,6 +2159,14 @@ class TreeCook
 			const glm::dvec3 corner = Geometry::PlaceOf(index, cluster);
 			index.start = glm::min(index.start, glm::dvec2{corner.x, corner.z});
 			Physics::HeightField heights = field->Cluster(place);
+			const auto [lowest, highest] = std::ranges::minmax(heights.heights);
+			cluster.lowest = Physics::HeightOf(heights, lowest);
+			cluster.highest = Physics::HeightOf(heights, highest);
+			if (const std::string group = std::format(
+			        "{}/{}{}/{}{}", kGroupsDirectory, kTerrainSourceDirectory, name, NameOf(place),
+			        kSettingsExtension);
+			    m_present.contains(group))
+				cluster.group = group;
 			heights.surfaces = surfaces;
 			for (std::int32_t row = 0; row < across * static_cast<std::int32_t>(terrain.squares); ++row)
 				for (std::int32_t column = 0; column < across; ++column)
@@ -2187,6 +2200,13 @@ class TreeCook
 				     Core::WriteFileDurably(
 				         m_output / output, Physics::WriteCollisionFile(shape, output));
 			     }});
+			const std::string farName = std::format("{}-{}", kFarWord, NameOf(place));
+			const std::string farMaterial =
+			    std::format("{}{}{}", materials, farName, kMaterialExtension);
+			pieces.push_back(FarModelPiece(
+			    field, place, std::format("{}{}{}", models, farName, kModelOutputExtension),
+			    farMaterial, settled, settings));
+			cluster.far = pieces.back().outputs.front();
 			std::vector<std::string> fars;
 			std::uint64_t farKeys = 0;
 			for (std::int32_t row = 0; row < across; ++row)
@@ -2214,7 +2234,9 @@ class TreeCook
 					     Core::HashCombine(drawn, grounds.at(tile).heights),
 					     [this, field, tile, model, settings, material](const std::string &key)
 					     {
-						     CookTile(field->Patch(tile), model, settings, {material, {}, {}, {}}, key);
+						     CookGround(
+						         Geometry::TerrainTileModel(field->Patch(tile), model), model, settings,
+						         {material, {}, {}, {}}, key);
 					     }});
 					pieces.push_back(PaintPiece(
 					    material, std::format("{}{}/{}", kTerrainSourceDirectory, name, NameOf(tile)),
@@ -2223,13 +2245,12 @@ class TreeCook
 					    [terrain, roads, tile] { return *StripOf(terrain, *roads, tile); }));
 				}
 			if (fars.size() == std::size_t{terrain.tiles} * terrain.tiles)
-			{
-				const std::string far = std::format("{}-{}", kFarWord, NameOf(place));
 				pieces.push_back(ClusterFarPiece(
-				    std::format("{}{}{}", materials, far, kMaterialExtension),
-				    std::format("{}{}{}", directories[3], far, kTextureOutputExtension),
+				    farMaterial,
+				    std::format("{}{}{}", directories[3], farName, kTextureOutputExtension),
 				    std::move(fars), farKeys, terrain));
-			}
+			else
+				pieces.push_back(PlainFarPiece(farMaterial));
 		}
 		const std::string text = Serialise::YamlArchive::Write(index, {Geometry::kTerrainIndexVersion});
 		const std::string output = TerrainIndexPath(path);
@@ -2239,6 +2260,40 @@ class TreeCook
 		     [this, text, output](const std::string & /*key*/)
 		     { Core::WriteFileDurably(m_output / output, Core::AsBytes(text)); }});
 		return pieces;
+	}
+
+
+	// A cluster's far model, from all its samples and those its edge is raised by, which are read again
+	// when it is written: a world's, all held at once, would be half a gigabyte.
+	TerrainPiece FarModelPiece(
+	    const std::shared_ptr<TerrainField> &pField, const GridPlace &cluster, const std::string &model,
+	    const std::string &material, std::uint64_t settled, const Settings &settings) const
+	{
+		const Geometry::TerrainPatch patch = pField->FarPatch(cluster);
+		return {
+		    {model, WithExtension(model, kMeshletsOutputExtension)},
+		    Core::Fnv1a64(std::as_bytes(std::span{patch.heights}), settled),
+		    [this, pField, cluster, model, settings, material](const std::string &key)
+		    {
+			    CookGround(
+			        Geometry::TerrainFarModel(pField->FarPatch(cluster), model), model, settings,
+			        {material, {}, {}, {}}, key);
+		    }};
+	}
+
+
+	// The material of a far model whose cluster has no far image, for want of a material's maps in this
+	// mount: one plain colour, which its tiles do not match.
+	TerrainPiece PlainFarPiece(const std::string &material) const
+	{
+		const std::string text =
+		    "version: 1\nprogram: mesh\nparameters:\n  - {name: baseColor, value: [0.12, 0.14, 0.05, "
+		    "1]}\n  - {name: metallicRoughness, value: [0, 0.95, 0, 0]}\n";
+		return {
+		    {material},
+		    Core::Fnv1a64(text),
+		    [this, material, text](const std::string & /*key*/)
+		    { Core::WriteFileDurably(m_output / material, Core::AsBytes(text)); }};
 	}
 
 
@@ -2314,12 +2369,12 @@ class TreeCook
 	}
 
 
-	// The tile's meshlet file before its GLB, as a model's are written.
-	void CookTile(
-	    const Geometry::TerrainPatch &patch, const std::string &output, const Settings &settings,
+	// A tile's or a far model's meshlet file before its GLB, as a model's are written.
+	void CookGround(
+	    Bytes ground, const std::string &output, const Settings &settings,
 	    const Geometry::LibraryMaterial &material, const std::string &key) const
 	{
-		const auto pFile = Geometry::GltfFile::Parse(Geometry::TerrainTileModel(patch, output), output);
+		const auto pFile = Geometry::GltfFile::Parse(std::move(ground), output);
 		const Bytes model = Geometry::CookModel(*pFile, settings.lod, key, {}, {}, {&material, 1});
 		const std::string meshlets = WithExtension(output, kMeshletsOutputExtension);
 		Core::WriteFileDurably(

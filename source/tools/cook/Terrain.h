@@ -128,10 +128,16 @@ class TerrainField
 
 	Geometry::TerrainPatch Patch(const GridPlace &tile) const;
 
+	// The whole cluster's samples, with the ring its far model needs.
+	Geometry::TerrainPatch FarPatch(const GridPlace &cluster) const;
+
 	bool Has(const GridPlace &cluster) const;
 
   private:
 	std::optional<std::uint16_t> At(std::int64_t row, std::int64_t column) const;
+
+	// An image's sample in metres, NaN for none.
+	float HeightOf(const std::optional<std::uint16_t> &sample) const;
 
 	TerrainSource m_source;
 

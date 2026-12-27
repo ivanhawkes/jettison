@@ -61,6 +61,7 @@
 #include <jettison/scene/EventCue.h>
 #include <jettison/scene/Scene.h>
 #include <jettison/scene/SimProxies.h>
+#include <jettison/scene/Terrain.h>
 #include <jettison/sim/Controller.h>
 #include <jettison/sim/SaveGame.h>
 #include <jettison/sim/SimWorld.h>
@@ -975,13 +976,22 @@ void Application::RegisterFrameSystems()
 		     ShowSequence(registry);
 	     }});
 
+	// The ground near where the camera is now, whichever of the above placed it. What it adds is placed
+	// by the next frame's update.
+	m_frame.Register(
+	    {"terrain.stream",
+	     TickPhase::Presentation,
+	     {},
+	     {"camera.sequence"},
+	     [this](entt::registry &, double) { StreamTerrain(); }});
+
 	// After the sequences, which light lamps, and before the cues their arcs send are answered.
 	m_frame.Register(
 	    {"light.sounds",
 	     TickPhase::Presentation,
 	     Access::Of<LightComponent, Scene::LightLevelComponent>()
 	         .Writing<Audio::DrivenSoundComponent>(),
-	     {"camera.sequence"},
+	     {"terrain.stream"},
 	     [this](entt::registry &registry, double)
 	     {
 		     const Scene::LightMoment moment = Moment();
@@ -1702,6 +1712,13 @@ float Application::SettingVolume(Audio::Bus bus)
 }
 
 
+void Application::StreamTerrain()
+{
+	Scene::StreamTerrain(
+	    *m_pScene, *m_pResources, Render::ActiveCameraView(m_pScene->Registry()).position);
+}
+
+
 void Application::DeliverCues(const entt::registry &registry)
 {
 	if (m_pAudio)
@@ -2273,15 +2290,19 @@ void Application::AdvanceBenchmark()
 	    (m_pResources->Loading() != 0 || m_pRenderer->Streaming()))
 		return;
 	++m_benchmarkFrame;
+	const auto now = Time::RealClock::Clock::now();
+	if (m_benchmarkFrame > kBenchmarkWarmUp)
+		m_benchmarkSlowest =
+		    std::max(m_benchmarkSlowest, std::chrono::duration<double>(now - m_benchmarkLast).count());
+	m_benchmarkLast = now;
 	if (m_benchmarkFrame == kBenchmarkWarmUp)
 	{
 		m_pRenderer->ResetPassTimings();
-		m_benchmarkStart = Time::RealClock::Clock::now();
+		m_benchmarkStart = now;
 	}
 	else if (m_benchmarkFrame == kBenchmarkWarmUp + m_arguments.benchmarkFrames)
 	{
-		m_benchmarkSeconds =
-		    std::chrono::duration<double>(Time::RealClock::Clock::now() - m_benchmarkStart).count();
+		m_benchmarkSeconds = std::chrono::duration<double>(now - m_benchmarkStart).count();
 		RequestClose();
 	}
 }
@@ -2302,7 +2323,7 @@ void Application::ReportBenchmark() const
 	    "Benchmark: {} on {} at {}x{}, {} frames after {} to warm up, {} GPU frames measured, "
 	    "ambient occlusion {}, bloom {}, the sun's shadows {}, reflections {}\n"
 	    "GPU time per pass (mean):\n{}"
-	    "Wall time per frame: {:.3f} ms\n"
+	    "Wall time per frame: {:.3f} ms, the slowest {:.3f} ms\n"
 	    "Meshes {}: {} outside the view, {} behind a horizon, {} too small to see; {} draws of {} "
 	    "triangles, {} meshlets kept, {} hidden\n"
 	    "Shadow casters {} / {} / {} / {} in {} / {} / {} / {} draws, close {} in {}, {} triangles, {} "
@@ -2330,8 +2351,8 @@ void Application::ReportBenchmark() const
 	    stats.glossyReflections ? "by rays, glossy"
 	    : stats.rayReflections  ? "by rays"
 	                            : "of the environment",
-	    passes, m_benchmarkSeconds * 1000.0 / m_arguments.benchmarkFrames, stats.meshes,
-	    stats.frustumCulled, stats.horizonCulled, stats.detailCulled, stats.viewBatches,
+	    passes, m_benchmarkSeconds * 1000.0 / m_arguments.benchmarkFrames, m_benchmarkSlowest * 1000.0,
+	    stats.meshes, stats.frustumCulled, stats.horizonCulled, stats.detailCulled, stats.viewBatches,
 	    stats.viewTriangles, stats.viewMeshlets, stats.viewHiddenMeshlets, stats.shadowCasters[0],
 	    stats.shadowCasters[1], stats.shadowCasters[2], stats.shadowCasters[3], stats.shadowBatches[0],
 	    stats.shadowBatches[1], stats.shadowBatches[2], stats.shadowBatches[3], stats.shadowCasters[4],

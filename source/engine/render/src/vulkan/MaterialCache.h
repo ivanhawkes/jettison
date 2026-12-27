@@ -313,6 +313,13 @@ class MaterialCache
 	// Such an image and its element, let go once no frame in flight reads them.
 	void ReleaseImage(Image image, Owned<VkImageView> view, std::uint32_t texture);
 
+	// Whether a named material asked for before failed, or a texture of it did.
+	bool Failed(const std::string &virtualPath) const;
+
+	// Releases a named material, and with it the textures no other names, unless the last frame drew
+	// it.
+	void Release(const std::string &virtualPath);
+
 	// Asks for a named material and its textures now, as Resolve does, without drawing it, and says
 	// whether it is settled: loaded with its textures, or failed (logged, or the resource manager's to
 	// report), when a draw of it falls back.

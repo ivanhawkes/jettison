@@ -561,7 +561,7 @@ void GroundGame::BindProxy(App::Shell &shell)
 		return;
 	}
 	Sim::DefinitionRegistry definitions{shell.Assets()};
-	Scene::AddTerrain(scene, ReadHillsIndex(definitions), shell.Resources());
+	Scene::AddTerrain(shell.Scene(), ReadHillsIndex(definitions), shell.Resources());
 	m_cones = DrawCourse(scene);
 	BindCones(scene, m_cones, shell.World().Registry());
 	for (const glm::dvec3 &post : kPosts)

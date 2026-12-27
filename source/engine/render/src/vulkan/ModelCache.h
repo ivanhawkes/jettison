@@ -59,6 +59,10 @@ class ModelCache
 	// seconds at 60 frames a second, so a model drawn a moment ago is never what makes room.
 	static constexpr std::uint64_t kModelIdleFrames = 300;
 
+	// The models given finer levels in one frame, each copied while the frame waits: a cluster of
+	// ground comes in with sixteen models at once, and all of their levels together would make it late.
+	static constexpr std::uint32_t kModelsGrownAFrame = 4;
+
 	// The files are the resource manager's, which the loader reads each model's page file from
 	// beside its GLB (ReadModelMeshlets).
 	ModelCache(
@@ -147,10 +151,13 @@ class ModelCache
 	const ModelSet *Resolve(const Scene::MeshComponent &mesh);
 
 	// Resolve for many meshes, into sets in their order: the files' models already asked for are
-	// found on the workers, and the rest resolved on the calling thread, which may load them.
+	// found on the workers, and the rest resolved on the calling thread, which may load them. A mesh
+	// marked in stoodInFor, which may be empty for none, is drawn whole or not at all: null too for one
+	// a material or a texture of which failed. Its model is let go with its materials as soon as no
+	// frame resolves it (Scene::StandInComponent).
 	void ResolveAll(
 	    std::span<const Scene::MeshComponent *const> meshes, std::span<const ModelSet *> sets,
-	    Jobs::WorkerPool &workers);
+	    Jobs::WorkerPool &workers, std::span<const std::uint8_t> stoodInFor = {});
 
 	// Releases every model this frame did not resolve or prefetch, as after a scene reload, the ones
 	// the new scene does not draw. A file's handle is released (so a load in flight is dropped, and a
@@ -160,8 +167,9 @@ class ModelCache
 	// Asks for the mesh's model file now, as Resolve does, without drawing it, and once it is loaded
 	// for the library materials its primitives bind (MaterialCache::Prefetch), and says whether it is
 	// settled: loaded with them, or failed (which draws nothing, and the resource manager reports). A
-	// shape is made as it is first resolved, so it is settled.
-	bool Prefetch(const Scene::MeshComponent &mesh);
+	// shape is made as it is first resolved, so it is settled. One that is stood in for is let go when
+	// nothing asks for it, drawn by then or not.
+	bool Prefetch(const Scene::MeshComponent &mesh, bool stoodInFor = false);
 
   private:
 	struct FileModel
@@ -172,6 +180,10 @@ class ModelCache
 		// Its library materials and their textures have loaded or failed, once; a reload that names
 		// others draws its model's own for a primitive until they have.
 		bool materialsSettled{false};
+
+		// It comes and goes with a stand-in (ResolveAll), and one of its materials failed.
+		bool stoodInFor{false};
+		bool broken{false};
 	};
 	struct ShapeModel
 	{
@@ -196,6 +208,13 @@ class ModelCache
 	// Whether the library materials the set's primitives bind, and their textures, have loaded or
 	// failed (MaterialCache::Prefetch), asking for them where they have not.
 	bool MaterialsIn(const ModelSet &set);
+
+	// Whether one of those materials, or a texture of one, failed.
+	bool MaterialsFailed(const ModelSet &set) const;
+
+	// Releases the models stood in for that the last frame did not resolve, and the library materials
+	// only they bind.
+	void ReleaseStoodInFor();
 
 	// The models' buffers and own materials into the queues, as of this frame.
 	void Retire(ModelSet &models);
