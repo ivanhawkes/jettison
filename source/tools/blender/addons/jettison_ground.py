@@ -1,5 +1,5 @@
-# A Blender add-on to make ground in (docs/terrain.md, "Ground made in Blender", which says how it is installed
-# and used): it opens a cluster of a terrain as a grid to sculpt, with an image to paint for each material,
+# A Blender add-on to make ground in (docs/painting-ground.md, which says how it is installed and used, and
+# docs/terrain.md, "Ground made in Blender"): it opens a cluster of a terrain as a grid to sculpt, with an image to paint for each material,
 # draws the blend as the engine's ground program does (assets/shaders/include/ground.glsl), and writes back
 # only the files that changed.
 #
