@@ -61,11 +61,13 @@ float Metered(float nits)
 class ExposedStage : public Stage
 {
   public:
-	explicit ExposedStage(const Scene::ExposureComponent &exposure)
+	// Seen at 90 degrees, for what is metered is by its share of the view.
+	explicit ExposedStage(const Scene::ExposureComponent &exposure) : Stage{StageOptions(), kLoaded}
 	{
 		if (!pRenderer)
 			return;
 		entt::registry &registry = scene.Registry();
+		registry.get<Scene::CameraComponent>(camera).verticalFovDegrees = 90.0f;
 		registry.emplace<Scene::ExposureComponent>(registry.create(), exposure);
 	}
 
@@ -194,7 +196,7 @@ TEST_CASE("Exposure: all the light a lamp sends out, over every way it sends it,
 
 TEST_CASE("Exposure: a lamp of known lumens lights a card at a known distance to the lux it should")
 {
-	Stage stage;
+	Stage stage{StageOptions(), Stage::kLoaded};
 	if (!stage.pRenderer)
 		return;
 	stage.pRenderer->SetDebugView(DebugView::Linear);
@@ -246,15 +248,16 @@ TEST_CASE("Exposure: a frame after a hard change of it is the one that always ha
 	// shown dim, at a tenth of white, since the resolve weighs what is bright by how it is shown, and
 	// so what it kept while it was shown brighter it kept by other weights.
 	const float to = ExposureShowing(0.1f);
+	Stage stage{StageOptions(), Stage::kLoaded};
+	if (!stage.pRenderer)
+		return;
+	stage.scene.Registry().get<Scene::WorldTransformComponent>(stage.box).matrix =
+	    glm::rotate(glm::dmat4{1.0}, 0.2, {0.0, 0.0, 1.0});
 	std::vector<TextureData> frames;
 	for (const float from : {to, to - 2.0f, to + 5.0f})
 	{
-		Stage stage;
-		if (!stage.pRenderer)
-			return;
-		stage.scene.Registry().get<Scene::WorldTransformComponent>(stage.box).matrix =
-		    glm::rotate(glm::dmat4{1.0}, 0.2, {0.0, 0.0, 1.0});
 		stage.pRenderer->SetExposure(from, 1.0f);
+		stage.Restart();
 		stage.Frames(Stage::kSettled);
 		stage.pRenderer->SetExposure(to, 1.0f);
 		frames.push_back(stage.Shot());

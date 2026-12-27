@@ -326,7 +326,7 @@ flowchart TD
   test](#headless-render-test)). The reference frames always use lavapipe.
 - **Sanitised runs** (`--asan`, `--tsan`, both in `--weekly`; [sanitisers](#sanitisers)): with `--asan`, the smoke test under ASan and UBSan on lavapipe, then these suites
   (those the change reaches), built in `clang-asan`. `scripts/lib/asan.sh` lists them once, and the stage's title, its build
-  targets and the CTest pattern are made from that list:
+  targets and the CTest pattern are made from that list, a suite's [parts](#unit-tests) with it:
 
 | Sanitised suite | Why it runs under the sanitisers |
 |---|---|
@@ -488,8 +488,9 @@ retry it rather than build around it. Run nothing else beside a build or clang-t
 ### Unit tests
 
 Each engine module has a doctest executable, `jettison_<module>_tests`, built from the files its
-`jettison_add_module(... TESTS ...)` names and registered with CTest under the module's name. CTest
-also has:
+`jettison_add_module(... TESTS ...)` names and registered with CTest under the module's name. A long
+suite is split into parts that run side by side (`TEST_PARTS`): `render.glossy` is the render suite's
+cases of one name, and `render` those no part has. CTest also has:
 
 | Test | What it is |
 |---|---|
@@ -499,12 +500,21 @@ also has:
 
 The gate runs `ctest --test-dir build/<preset> --output-on-failure --no-tests=error -j <nproc>`, so
 a tree that registered nothing fails. Each suite writes only under a temporary directory named for
-its process, so suites run side by side.
+its process, so suites run side by side. CTest prints how long each took.
 
 ```bash
 ctest --test-dir build/clang-debug -R '^physics$' --output-on-failure      # one suite
+ctest --test-dir build/clang-debug -R '^render(\.|$)' --output-on-failure   # one suite in parts, all of them
 build/clang-debug/source/engine/physics/jettison_physics_tests -tc='*contact*'  # one case
 ```
+
+A render case that draws does it on lavapipe, where a frame costs its pixels and a renderer some two seconds, most
+of it compiling. So a case on `Stage` (`render/tests/Stage.h`) has these from it:
+
+- **A frame of 640 by 360**, the middle of one of 1920 by 1080 pixel for pixel, so a bound in pixels means the
+  same. Less where only the middle row is looked at (`MirrorStage::kMiddle`).
+- **One renderer for all its settings**: `Restart` begins the history and the frames' turns again.
+- **`Stage::kLoaded` frames before its own scene is set**, and `kSettled` once it is.
 
 ### Tests use the defaults
 

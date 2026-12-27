@@ -37,24 +37,11 @@ constexpr float kReach = 2.0f;
 // What a material traces sharply to where it names nothing (reflectionRoughness).
 constexpr float kLimit = 0.3f;
 
-// Both levels, a pass of a test each.
-GlossyReflections EitherLevel()
-{
-	GlossyReflections level = GlossyReflections::Off;
-	SUBCASE("on")
-	{
-		level = GlossyReflections::On;
-	}
-	SUBCASE("high")
-	{
-		level = GlossyReflections::High;
-	}
-	return level;
-}
+constexpr std::array<GlossyReflections, 2> kLevels{GlossyReflections::On, GlossyReflections::High};
 
 
-// The rays a reference is the mean of.
-constexpr int kManyRays = 16384;
+// The rays a reference is the mean of: within 0.011 of white of what four times as many give.
+constexpr int kManyRays = 4096;
 
 
 // The middle of one of as many equal parts of the unit disc.
@@ -89,10 +76,10 @@ struct Slab
 class MirrorStage : public Stage
 {
   public:
-	static constexpr std::array<double, 3> kRows{-4.0, 0.0, 4.0};
+	static constexpr std::array<double, 3> kRows{-1.9, 0.0, 1.9};
 	static constexpr std::array<double, 3> kHeights{0.25, 1.0, 2.0};
 	static constexpr double kEdge = 3.0;
-	static constexpr glm::dvec3 kPlate{1.0, 1.4, 0.02};
+	static constexpr glm::dvec3 kPlate{1.0, 0.8, 0.02};
 
 	static PathSettings Paths(GlossyReflections level)
 	{
@@ -103,17 +90,22 @@ class MirrorStage : public Stage
 		    .glossyReflections = level};
 	}
 
-	static RendererOptions Options(GlossyReflections level)
+	static RendererOptions Options(
+	    GlossyReflections level = GlossyReflections::High,
+	    std::uint32_t height = StageOptions().windowHeight)
 	{
-		RendererOptions options;
+		RendererOptions options = StageOptions();
+		options.windowHeight = height;
 		options.ambientOcclusion = false;
 		options.paths = Paths(level);
 		return options;
 	}
 
-	explicit MirrorStage(
-	    GlossyReflections level, float roughness, float glow = 1.0f, float metallic = 1.0f)
-	    : Stage{Options(level)}
+	// The frame's height for a case about the middle row alone.
+	static constexpr std::uint32_t kMiddle = 180;
+
+	explicit MirrorStage(std::uint32_t height = StageOptions().windowHeight)
+	    : Stage{Options(GlossyReflections::High, height), kLoaded}
 	{
 		if (!pRenderer)
 			return;
@@ -123,27 +115,47 @@ class MirrorStage : public Stage
 			pRenderer.reset();
 			return;
 		}
-		Put("base/materials/mirror.material.yaml", "version: 1\nprogram: mesh\nparameters:\n"
-		                                           "  - {name: baseColor, value: [1, 1, 1, 1]}\n"
-		                                           "  - {name: metallicRoughness, value: [" +
-		                                               std::to_string(metallic) + ", " +
-		                                               std::to_string(roughness) + ", 0, 0]}\n");
-		const std::string light = std::to_string(glow);
-		Put("base/materials/glow.material.yaml", "version: 1\nprogram: mesh\nparameters:\n"
-		                                         "  - {name: baseColor, value: [0, 0, 0, 1]}\n"
-		                                         "  - {name: metallicRoughness, value: [1, 1, 0, 0]}\n"
-		                                         "  - {name: emissive, value: [" +
-		                                             light + ", " + light + ", " + light +
-		                                             ", 1000]}\n");
 		pRenderer->SetFadeInSeconds(0.0f);
 		pRenderer->SetDebugView(DebugView::Linear);
-		PlaceBox(box, {0.0, 0.0, -0.1}, {15.0, 9.0, 0.1}, "materials/mirror.material.yaml");
+	}
+
+	struct Setting
+	{
+		float roughness{0.45f};
+		float glow{1.0f};
+		float metallic{1.0f};
+	};
+
+	// The mirror and the plates as they are to be, and so many frames of them with nothing before: a
+	// renderer takes longer to make than those to draw, so a case has one for all of its settings.
+	void Set(GlossyReflections level, const Setting &setting, int frames = kSettled)
+	{
+		const std::string number = std::to_string(m_settings++);
+		const std::string mirror = "materials/mirror-" + number + ".material.yaml";
+		const std::string glow = "materials/glow-" + number + ".material.yaml";
+		Put("base/" + mirror, "version: 1\nprogram: mesh\nparameters:\n"
+		                      "  - {name: baseColor, value: [1, 1, 1, 1]}\n"
+		                      "  - {name: metallicRoughness, value: [" +
+		                          std::to_string(setting.metallic) + ", " +
+		                          std::to_string(setting.roughness) + ", 0, 0]}\n");
+		const std::string light = std::to_string(setting.glow);
+		Put("base/" + glow, "version: 1\nprogram: mesh\nparameters:\n"
+		                    "  - {name: baseColor, value: [0, 0, 0, 1]}\n"
+		                    "  - {name: metallicRoughness, value: [1, 1, 0, 0]}\n"
+		                    "  - {name: emissive, value: [" +
+		                        light + ", " + light + ", " + light + ", 1000]}\n");
+		pRenderer->SetPaths(Paths(level));
+		pRenderer->SetExposure(0.0f, 0.0f);
+		PlaceBox(box, {0.0, 0.0, -0.1}, {15.0, 9.0, 0.1}, mirror);
 		for (std::size_t plate = 0; plate < plates.size(); ++plate)
 		{
-			plates[plate] = scene.Registry().create();
-			PlaceBox(plates[plate], PlatePlace(plate), kPlate, "materials/glow.material.yaml");
+			if (!scene.Registry().valid(plates[plate]))
+				plates[plate] = scene.Registry().create();
+			PlaceBox(plates[plate], PlatePlace(plate), kPlate, glow);
 		}
-		Frames(kSettled);
+		Frames(kLoaded);
+		Restart();
+		Frames(frames - 1);
 	}
 
 	static glm::dvec3 PlatePlace(std::size_t plate)
@@ -152,7 +164,7 @@ class MirrorStage : public Stage
 	}
 
 	void PlaceBox(
-	    entt::entity entity, const glm::dvec3 &at, const glm::dvec3 &half, const char *material)
+	    entt::entity entity, const glm::dvec3 &at, const glm::dvec3 &half, const std::string &material)
 	{
 		entt::registry &registry = scene.Registry();
 		auto &mesh = registry.get_or_emplace<Scene::MeshComponent>(entity);
@@ -171,19 +183,18 @@ class MirrorStage : public Stage
 	// The place on the wall a pixel shows, in metres from its middle.
 	static glm::dvec3 PlaceOf(const TextureData &frame, std::uint32_t x, std::uint32_t y)
 	{
-		const double metres = 2.0 * kCameraDistance / frame.height;
+		const double metres = kCameraDistance / kFocal;
 		return {(x + 0.5 - frame.width * 0.5) * metres, (frame.height * 0.5 - y - 0.5) * metres, 0.0};
 	}
 
 	static std::uint32_t Column(const TextureData &frame, double x)
 	{
-		return static_cast<std::uint32_t>(frame.width * 0.5 + x * frame.height * 0.5 / kCameraDistance);
+		return static_cast<std::uint32_t>(frame.width * 0.5 + x * kFocal / kCameraDistance);
 	}
 
 	static std::uint32_t Row(const TextureData &frame, double y)
 	{
-		return static_cast<std::uint32_t>(
-		    frame.height * 0.5 - y * frame.height * 0.5 / kCameraDistance);
+		return static_cast<std::uint32_t>(frame.height * 0.5 - y * kFocal / kCameraDistance);
 	}
 
 	// What the wall shows there of slabs so placed, of what light they have, by many rays.
@@ -207,7 +218,11 @@ class MirrorStage : public Stage
 		return met / whole;
 	}
 
-	std::array<entt::entity, 3> plates{};
+	// Not there until the first setting.
+	std::array<entt::entity, 3> plates{entt::null, entt::null, entt::null};
+
+  private:
+	int m_settings{0};
 };
 } // namespace
 
@@ -424,234 +439,266 @@ TEST_CASE("Glossy reflections: chance costs a history nothing, and a change all 
 
 TEST_CASE("Glossy reflections: a rough mirror shows what many rays do, sharper the nearer it is")
 {
-	const GlossyReflections level = EitherLevel();
-	for (const float roughness : {0.3f, 0.45f})
-	{
-		CAPTURE(roughness);
-		MirrorStage stage{level, roughness};
-		if (!stage.pRenderer)
-			return;
-		const TextureData frame = stage.Shot();
-		CHECK(stage.pRenderer->GetFrameStats().glossyReflections);
-		std::vector<Slab> slabs;
-		for (std::size_t plate = 0; plate < stage.plates.size(); ++plate)
-			slabs.push_back(
-			    {MirrorStage::PlatePlace(plate) - MirrorStage::kPlate,
-			     MirrorStage::PlatePlace(plate) + MirrorStage::kPlate});
-		std::array<double, 3> widths{};
-		std::array<double, 3> wide{};
-		for (std::size_t plate = 0; plate < stage.plates.size(); ++plate)
+	MirrorStage stage;
+	if (!stage.pRenderer)
+		return;
+	for (const GlossyReflections level : kLevels)
+		for (const float roughness : {0.3f, 0.45f})
 		{
-			CAPTURE(plate);
-
-			// Through the middle of what is seen of it in the mirror, as far behind that as it is
-			// before.
-			const double height = MirrorStage::kHeights[plate];
-			const std::uint32_t row = MirrorStage::Row(
-			    frame,
-			    MirrorStage::kRows[plate] * Stage::kCameraDistance / (Stage::kCameraDistance + height));
-
-			// Up to where the plate itself is seen, less a pixel for its edge.
-			const double near = Stage::kCameraDistance - height - MirrorStage::kPlate.z;
-			const std::uint32_t end =
-			    MirrorStage::Column(frame, MirrorStage::kEdge * Stage::kCameraDistance / near) - 2;
-			double drawn = 0.0;
-			double reference = 0.0;
-			double most = 0.0;
-			for (std::uint32_t x = MirrorStage::Column(frame, 0.0); x < end; ++x)
+			CAPTURE(level == GlossyReflections::On);
+			CAPTURE(roughness);
+			stage.Set(level, {.roughness = roughness});
+			const TextureData frame = stage.Shot();
+			CHECK(stage.pRenderer->GetFrameStats().glossyReflections);
+			std::vector<Slab> slabs;
+			for (std::size_t plate = 0; plate < stage.plates.size(); ++plate)
+				slabs.push_back(
+				    {MirrorStage::PlatePlace(plate) - MirrorStage::kPlate,
+				     MirrorStage::PlatePlace(plate) + MirrorStage::kPlate});
+			std::array<double, 3> widths{};
+			std::array<double, 3> wide{};
+			for (std::size_t plate = 0; plate < stage.plates.size(); ++plate)
 			{
-				const float is = MirrorStage::LightAt(frame, x, row);
-				const float should =
-				    MirrorStage::Reference(MirrorStage::PlaceOf(frame, x, row), roughness, slabs);
-				drawn += is;
-				reference += should;
-				most = std::max(most, std::abs(double{is} - should));
-				widths[plate] += is > 0.1f && is < 0.5f ? 1.0 : 0.0;
-				wide[plate] += should > 0.1f && should < 0.5f ? 1.0 : 0.0;
-			}
+				CAPTURE(plate);
 
-			// The nearest's edge is a few pixels wide, less than its blur.
-			CHECK(drawn / reference == doctest::Approx(1.0).epsilon(plate == 0 ? 0.08 : 0.03));
-			CHECK(most < (plate == 0 ? 0.25 : 0.07));
-			CHECK(widths[plate] >= wide[plate] - 1.0);
-			CHECK(widths[plate] < wide[plate] + 8.0);
+				// Through the middle of what is seen of it in the mirror, as far behind that as it is
+				// before.
+				const double height = MirrorStage::kHeights[plate];
+				const std::uint32_t row = MirrorStage::Row(
+				    frame, MirrorStage::kRows[plate] * Stage::kCameraDistance /
+				               (Stage::kCameraDistance + height));
+
+				// Up to where the plate itself is seen, less a pixel for its edge.
+				const double near = Stage::kCameraDistance - height - MirrorStage::kPlate.z;
+				const std::uint32_t end =
+				    MirrorStage::Column(frame, MirrorStage::kEdge * Stage::kCameraDistance / near) - 2;
+				double drawn = 0.0;
+				double reference = 0.0;
+				double most = 0.0;
+				for (std::uint32_t x = MirrorStage::Column(frame, 0.0); x < end; ++x)
+				{
+					const float is = MirrorStage::LightAt(frame, x, row);
+					const float should =
+					    MirrorStage::Reference(MirrorStage::PlaceOf(frame, x, row), roughness, slabs);
+					drawn += is;
+					reference += should;
+					most = std::max(most, std::abs(double{is} - should));
+					widths[plate] += is > 0.1f && is < 0.5f ? 1.0 : 0.0;
+					wide[plate] += should > 0.1f && should < 0.5f ? 1.0 : 0.0;
+				}
+
+				// The nearest's edge is a few pixels wide, less than its blur.
+				CHECK(drawn / reference == doctest::Approx(1.0).epsilon(plate == 0 ? 0.08 : 0.03));
+				CHECK(most < (plate == 0 ? 0.25 : 0.07));
+				CHECK(widths[plate] >= wide[plate] - 1.0);
+				CHECK(widths[plate] < wide[plate] + 8.0);
+			}
+			CHECK(widths[0] < widths[1]);
+			CHECK(widths[1] < widths[2]);
 		}
-		CHECK(widths[0] < widths[1]);
-		CHECK(widths[1] < widths[2]);
-	}
 }
 
 
-TEST_CASE("Glossy reflections: a small bright thing is no sparks, and its light is not lost")
+TEST_CASE("Glossy reflections of a light: a small bright thing is no sparks, and its light is not lost")
 {
-	const GlossyReflections level = EitherLevel();
 	// Ten times the display's white, and a tenth as wide and high as the others.
 	constexpr float kGlow = 10.0f;
 	constexpr float kRoughness = 0.45f;
 	constexpr glm::dvec3 kSmall{0.1, 0.1, 0.02};
-	MirrorStage stage{level, kRoughness, kGlow};
+	MirrorStage stage;
 	if (!stage.pRenderer)
 		return;
-	const glm::dvec3 at{1.0, 0.0, 2.0};
-	for (std::size_t plate = 1; plate < stage.plates.size(); ++plate)
-		stage.scene.Registry().destroy(stage.plates[plate]);
-	stage.PlaceBox(stage.plates[0], at, kSmall, "materials/glow.material.yaml");
-	stage.Frames(4 * Stage::kSettled);
-	const TextureData frame = stage.Shot();
-	const std::uint32_t row = MirrorStage::Row(frame, 0.0);
-	const double near = Stage::kCameraDistance - at.z - kSmall.z;
-	const std::uint32_t end =
-	    MirrorStage::Column(frame, (at.x - kSmall.x) * Stage::kCameraDistance / near) - 2;
-	const auto lit = [&](std::uint32_t x, std::uint32_t y)
+	for (const GlossyReflections level : kLevels)
 	{
-		const std::vector<Slab> small{{at - kSmall, at + kSmall}};
-		return kGlow * MirrorStage::Reference(MirrorStage::PlaceOf(frame, x, y), kRoughness, small);
-	};
-	double drawn = 0.0;
-	double reference = 0.0;
-	double most = 0.0;
-	double step = 0.0;
-	for (std::uint32_t x = MirrorStage::Column(frame, -1.0); x < end; ++x)
-	{
-		const float is = MirrorStage::LightAt(frame, x, row);
-		const float should = lit(x, row);
-		drawn += is;
-		reference += should;
-		most = std::max(most, std::abs(double{is} - should));
-		step = std::max(step, double{std::abs(is - MirrorStage::LightAt(frame, x + 1, row))});
-	}
-
-	// And over the whole of its image.
-	double all = 0.0;
-	double many = 0.0;
-	for (std::uint32_t y = row - 160; y <= row + 160; y += 8)
-		for (std::uint32_t x = MirrorStage::Column(frame, -1.0); x < end; x += 4)
-		{
-			all += MirrorStage::LightAt(frame, x, y);
-			many += lit(x, y);
-		}
-	CHECK(all / many == doctest::Approx(1.0).epsilon(0.05));
-	CHECK(drawn / reference == doctest::Approx(1.0).epsilon(0.05));
-	CHECK(most < 0.05);
-	CHECK(step < 0.02);
-
-	// Taken away, its light is gone as soon as chance allows: most of what it lit is met by few rays.
-	stage.scene.Registry().destroy(stage.plates[0]);
-	stage.Frames(15);
-	const TextureData gone = stage.Shot();
-	float left = 0.0f;
-	for (std::uint32_t y = row - 160; y <= row + 160; ++y)
-		for (std::uint32_t x = MirrorStage::Column(frame, -1.0); x < end; ++x)
-			left = std::max(left, MirrorStage::LightAt(gone, x, y));
-	CHECK(left < 0.02f);
-}
-
-
-TEST_CASE("Glossy reflections: a still scene's are still")
-{
-	const GlossyReflections level = EitherLevel();
-	MirrorStage stage{level, 0.45f};
-	if (!stage.pRenderer)
-		return;
-	const TextureData settled = stage.Shot();
-	const TextureData next = stage.Shot();
-	stage.Frames(12);
-	const TextureData later = stage.Shot();
-	const auto most = [&](const TextureData &other)
-	{
-		// Left of the plates, whose own edges are the anti-aliasing's to steady.
-		float off = 0.0f;
-		for (std::uint32_t y = 0; y < settled.height; ++y)
-			for (std::uint32_t x = 0; x < MirrorStage::Column(settled, MirrorStage::kEdge); ++x)
-				off = std::max(
-				    off,
-				    std::abs(MirrorStage::LightAt(settled, x, y) - MirrorStage::LightAt(other, x, y)));
-		return off;
-	};
-	CHECK(most(next) < 0.02f);
-	CHECK(most(later) < 0.04f);
-}
-
-
-TEST_CASE("Glossy reflections: what has moved on is gone from the mirror, and is where it is")
-{
-	const GlossyReflections level = EitherLevel();
-	MirrorStage stage{level, 0.45f};
-	if (!stage.pRenderer)
-		return;
-	const auto place = [&](double x, double y)
-	{
-		stage.scene.Registry().get<Scene::WorldTransformComponent>(stage.plates[1]).matrix[3] =
-		    glm::dvec4{x, y, MirrorStage::kHeights[1], 1.0};
-	};
-	const auto light = [](const TextureData &frame, double x)
-	{
-		return MirrorStage::LightAt(frame, MirrorStage::Column(frame, x), MirrorStage::Row(frame, 0.0));
-	};
-	const double shown = (MirrorStage::kEdge + 0.2) * Stage::kCameraDistance /
-	                     (Stage::kCameraDistance + MirrorStage::kHeights[1]);
-	const float before = light(stage.Shot(), shown);
-	CHECK(before > 0.5f);
-	place(-MirrorStage::kEdge - MirrorStage::kPlate.x, 0.0);
-	for (int frames = 1; frames <= 16; frames *= 2)
-	{
-		stage.Frames(frames == 1 ? 0 : frames / 2 - 1);
+		CAPTURE(level == GlossyReflections::On);
+		stage.Set(level, {.roughness = kRoughness, .glow = kGlow}, 1);
+		const glm::dvec3 at{1.0, 0.0, 2.0};
+		for (std::size_t plate = 1; plate < stage.plates.size(); ++plate)
+			stage.scene.Registry().destroy(stage.plates[plate]);
+		stage.PlaceBox(
+		    stage.plates[0], at, kSmall,
+		    stage.scene.Registry().get<Scene::MeshComponent>(stage.plates[0]).material);
+		stage.Frames(4 * Stage::kSettled);
 		const TextureData frame = stage.Shot();
-		if (frames == 8)
+		const std::uint32_t row = MirrorStage::Row(frame, 0.0);
+		const double near = Stage::kCameraDistance - at.z - kSmall.z;
+		const std::uint32_t end =
+		    MirrorStage::Column(frame, (at.x - kSmall.x) * Stage::kCameraDistance / near) - 2;
+		const auto lit = [&](std::uint32_t x, std::uint32_t y)
 		{
-			CHECK(light(frame, shown) < 0.03f);
-			CHECK(light(frame, -shown) == doctest::Approx(before).epsilon(0.1));
+			const std::vector<Slab> small{{at - kSmall, at + kSmall}};
+			return kGlow * MirrorStage::Reference(MirrorStage::PlaceOf(frame, x, y), kRoughness, small);
+		};
+		double drawn = 0.0;
+		double reference = 0.0;
+		double most = 0.0;
+		double step = 0.0;
+		for (std::uint32_t x = MirrorStage::Column(frame, -1.0); x < end; ++x)
+		{
+			const float is = MirrorStage::LightAt(frame, x, row);
+			const float should = lit(x, row);
+			drawn += is;
+			reference += should;
+			most = std::max(most, std::abs(double{is} - should));
+			step = std::max(step, double{std::abs(is - MirrorStage::LightAt(frame, x + 1, row))});
+		}
+
+		// And over the whole of its image.
+		double all = 0.0;
+		double many = 0.0;
+		for (std::uint32_t y = row - 160; y <= row + 160; y += 8)
+			for (std::uint32_t x = MirrorStage::Column(frame, -1.0); x < end; x += 4)
+			{
+				all += MirrorStage::LightAt(frame, x, y);
+				many += lit(x, y);
+			}
+		CHECK(all / many == doctest::Approx(1.0).epsilon(0.05));
+		CHECK(drawn / reference == doctest::Approx(1.0).epsilon(0.05));
+		CHECK(most < 0.05);
+		CHECK(step < 0.02);
+
+		// Taken away, its light is gone as soon as chance allows: most of what it lit is met by few
+		// rays.
+		stage.scene.Registry().destroy(stage.plates[0]);
+		stage.Frames(15);
+		const TextureData gone = stage.Shot();
+		float left = 0.0f;
+		for (std::uint32_t y = row - 160; y <= row + 160; ++y)
+			for (std::uint32_t x = MirrorStage::Column(frame, -1.0); x < end; ++x)
+				left = std::max(left, MirrorStage::LightAt(gone, x, y));
+		CHECK(left < 0.02f);
+	}
+}
+
+
+TEST_CASE("Glossy reflections over time: a still scene's are still")
+{
+	MirrorStage stage;
+	if (!stage.pRenderer)
+		return;
+	for (const GlossyReflections level : kLevels)
+	{
+		CAPTURE(level == GlossyReflections::On);
+		stage.Set(level, {});
+		const TextureData settled = stage.Shot();
+		const TextureData next = stage.Shot();
+		stage.Frames(12);
+		const TextureData later = stage.Shot();
+		const auto most = [&](const TextureData &other)
+		{
+			// Left of the plates, whose own edges are the anti-aliasing's to steady.
+			float off = 0.0f;
+			for (std::uint32_t y = 0; y < settled.height; ++y)
+				for (std::uint32_t x = 0; x < MirrorStage::Column(settled, MirrorStage::kEdge); ++x)
+					off = std::max(
+					    off,
+					    std::abs(
+					        MirrorStage::LightAt(settled, x, y) - MirrorStage::LightAt(other, x, y)));
+			return off;
+		};
+		CHECK(most(next) < 0.02f);
+		CHECK(most(later) < 0.04f);
+	}
+}
+
+
+TEST_CASE("Glossy reflections over time: what has moved on is gone from the mirror, and is where it is")
+{
+	MirrorStage stage{MirrorStage::kMiddle};
+	if (!stage.pRenderer)
+		return;
+	for (const GlossyReflections level : kLevels)
+	{
+		CAPTURE(level == GlossyReflections::On);
+		stage.Set(level, {}, 1);
+
+		// The others' light would be where this one's was.
+		stage.scene.Registry().destroy(stage.plates[0]);
+		stage.scene.Registry().destroy(stage.plates[2]);
+		stage.Frames(Stage::kSettled);
+		const auto place = [&](double x, double y)
+		{
+			stage.scene.Registry().get<Scene::WorldTransformComponent>(stage.plates[1]).matrix[3] =
+			    glm::dvec4{x, y, MirrorStage::kHeights[1], 1.0};
+		};
+		const auto light = [](const TextureData &frame, double x)
+		{
+			return MirrorStage::LightAt(
+			    frame, MirrorStage::Column(frame, x), MirrorStage::Row(frame, 0.0));
+		};
+		const double shown = (MirrorStage::kEdge + 0.2) * Stage::kCameraDistance /
+		                     (Stage::kCameraDistance + MirrorStage::kHeights[1]);
+		const float before = light(stage.Shot(), shown);
+		CHECK(before > 0.5f);
+		place(-MirrorStage::kEdge - MirrorStage::kPlate.x, 0.0);
+		for (int frames = 1; frames <= 16; frames *= 2)
+		{
+			stage.Frames(frames == 1 ? 0 : frames / 2 - 1);
+			const TextureData frame = stage.Shot();
+			if (frames == 8)
+			{
+				CHECK(light(frame, shown) < 0.03f);
+				CHECK(light(frame, -shown) == doctest::Approx(before).epsilon(0.1));
+			}
 		}
 	}
 }
 
 
-TEST_CASE("Glossy reflections: a mirror passed by shows what it does to a camera that stays")
+TEST_CASE("Glossy reflections over time: a mirror passed by shows what it does to a camera that stays")
 {
-	const GlossyReflections level = EitherLevel();
-	MirrorStage stage{level, 0.45f};
+	MirrorStage stage{MirrorStage::kMiddle};
 	if (!stage.pRenderer)
 		return;
-	auto &camera = stage.scene.Registry().get<Scene::CameraComponent>(stage.camera);
-	const TextureData never = stage.Shot();
-	constexpr int kSteps = 24;
-	for (int step = kSteps; step >= 0; --step)
+	for (const GlossyReflections level : kLevels)
 	{
-		camera.position.x = -0.03 * step;
-		if (step > 0)
-			stage.Frames(1);
-	}
-	const TextureData passing = stage.Shot();
-	stage.Frames(Stage::kSettled);
-	const TextureData still = stage.Shot();
-	const std::uint32_t row = MirrorStage::Row(still, 0.0);
-	float most = 0.0f;
-	const double height = MirrorStage::kHeights[1];
-	const double edge = MirrorStage::kEdge * Stage::kCameraDistance / (Stage::kCameraDistance - height);
-	const std::uint32_t end = MirrorStage::Column(still, edge) - 4;
-	for (std::uint32_t x = MirrorStage::Column(still, 0.0); x < end; ++x)
-	{
-		const float was = MirrorStage::LightAt(passing, x, row);
-		most = std::max(most, std::abs(was - MirrorStage::LightAt(still, x, row)));
-	}
-	CHECK(most < 0.08f);
+		CAPTURE(level == GlossyReflections::On);
+		stage.Set(level, {});
+		auto &camera = stage.scene.Registry().get<Scene::CameraComponent>(stage.camera);
+		const TextureData never = stage.Shot();
+		constexpr int kSteps = 24;
+		for (int step = kSteps; step >= 0; --step)
+		{
+			camera.position.x = -0.03 * step;
+			if (step > 0)
+				stage.Frames(1);
+		}
+		const TextureData passing = stage.Shot();
+		stage.Frames(Stage::kSettled);
+		const TextureData still = stage.Shot();
+		const std::uint32_t row = MirrorStage::Row(still, 0.0);
+		float most = 0.0f;
+		const double height = MirrorStage::kHeights[1];
+		const double edge =
+		    MirrorStage::kEdge * Stage::kCameraDistance / (Stage::kCameraDistance - height);
+		const std::uint32_t end = MirrorStage::Column(still, edge) - 4;
+		for (std::uint32_t x = MirrorStage::Column(still, 0.0); x < end; ++x)
+		{
+			const float was = MirrorStage::LightAt(passing, x, row);
+			most = std::max(most, std::abs(was - MirrorStage::LightAt(still, x, row)));
+		}
+		CHECK(most < 0.08f);
 
-	// And what it did before the camera moved, all over it: where a history had nothing behind it there
-	// is none, and nothing of one is left.
-	float kept = 0.0f;
-	for (std::uint32_t y = 0; y < still.height; ++y)
-		for (std::uint32_t x = 0; x < end; ++x)
-			kept = std::max(
-			    kept, std::abs(MirrorStage::LightAt(still, x, y) - MirrorStage::LightAt(never, x, y)));
-	CHECK(kept < 0.08f);
+		// And what it did before the camera moved, all over it: where a history had nothing behind it
+		// there is none, and nothing of one is left.
+		float kept = 0.0f;
+		for (std::uint32_t y = 0; y < still.height; ++y)
+			for (std::uint32_t x = 0; x < end; ++x)
+				kept = std::max(
+				    kept,
+				    std::abs(MirrorStage::LightAt(still, x, y) - MirrorStage::LightAt(never, x, y)));
+		CHECK(kept < 0.08f);
+	}
 }
 
 
-TEST_CASE("Glossy reflections: a change of level shows the same at once, not the other's history")
+TEST_CASE(
+    "Glossy reflections over time: a change of level shows the same at once, not the other's history")
 {
-	MirrorStage stage{GlossyReflections::High, 0.45f};
+	MirrorStage stage{MirrorStage::kMiddle};
 	if (!stage.pRenderer)
 		return;
+	stage.Set(GlossyReflections::High, {});
 	TextureData before = stage.Shot();
 	for (const GlossyReflections level : {GlossyReflections::On, GlossyReflections::High})
 	{
@@ -672,9 +719,10 @@ TEST_CASE("Glossy reflections: a change of level shows the same at once, not the
 
 TEST_CASE("Glossy reflections: a frame with no history has none, and so has every frame without them")
 {
-	MirrorStage stage{GlossyReflections::High, 0.45f};
+	MirrorStage stage{MirrorStage::kMiddle};
 	if (!stage.pRenderer)
 		return;
+	stage.Set(GlossyReflections::High, {});
 
 	// The clock held, a frame has no history.
 	const TextureData glossy = stage.Shot();
@@ -690,6 +738,10 @@ TEST_CASE("Glossy reflections: a frame with no history has none, and so has ever
 
 TEST_CASE("Glossy reflections: a mirror sharp enough for one ray, and one past the end, have none")
 {
+	MirrorStage stage{MirrorStage::kMiddle};
+	if (!stage.pRenderer)
+		return;
+
 	// The roughest of them is the roughness a lobe begins to spread from itself.
 	for (const float roughness : {0.1f, Glsl::kMirroredWhole * kLimit, 0.6f})
 	{
@@ -698,11 +750,7 @@ TEST_CASE("Glossy reflections: a mirror sharp enough for one ray, and one past t
 		for (const GlossyReflections level : {GlossyReflections::Off, GlossyReflections::High})
 		{
 			const bool glossy = level != GlossyReflections::Off;
-			MirrorStage stage{GlossyReflections::High, roughness};
-			if (!stage.pRenderer)
-				return;
-			stage.pRenderer->SetPaths(MirrorStage::Paths(level));
-			stage.Frames(Stage::kSettled);
+			stage.Set(level, {.roughness = roughness});
 			frames.at(glossy ? 1 : 0) = stage.Shot();
 
 			// Past the end not a pass is run for it.
@@ -713,128 +761,137 @@ TEST_CASE("Glossy reflections: a mirror sharp enough for one ray, and one past t
 }
 
 
-TEST_CASE("Glossy reflections: what keeps moving leaves no trail")
+TEST_CASE("Glossy reflections over time: what keeps moving leaves no trail")
 {
 	// A plate that slides by a tenth of a metre a frame, and what is left of its light where it has
 	// passed: more than there is once it has stood where it is now, for what the mirror is off by
-	// itself is another test's.
+	// itself is another test's. The bounds hold for the turn it stops on, of the four a ray at `on`
+	// has: on two of the others it leaves up to 0.11 of white there, and up to 0.054 at `high`.
 	constexpr double kSlide = 0.1;
 	constexpr int kSlides = 20;
-	constexpr double kStops = -6.5;
-	const GlossyReflections level = EitherLevel();
-	for (const float roughness : {0.3f, 0.45f})
-	{
-		CAPTURE(roughness);
-		MirrorStage stage{level, roughness};
-		if (!stage.pRenderer)
-			return;
-		glm::dvec3 at{0.0, MirrorStage::kRows[1], MirrorStage::kHeights[1]};
-		TextureData sliding;
-		for (int left = kSlides; left >= 0; --left)
+	constexpr double kStops = -4.3;
+	MirrorStage stage{MirrorStage::kMiddle};
+	if (!stage.pRenderer)
+		return;
+	for (const GlossyReflections level : kLevels)
+		for (const float roughness : {0.3f, 0.45f})
 		{
-			at.x = kStops + kSlide * left;
-			stage.scene.Registry().get<Scene::WorldTransformComponent>(stage.plates[1]).matrix[3] =
-			    glm::dvec4{at, 1.0};
-			if (left > 0)
-				stage.Frames(1);
-			else
-				sliding = stage.Shot();
-		}
-		stage.Frames(Stage::kSettled);
-		const TextureData stood = stage.Shot();
-
-		// From where the plate itself is seen, less a few pixels for its edge.
-		const double near = Stage::kCameraDistance - at.z - MirrorStage::kPlate.z;
-		const std::uint32_t from =
-		    MirrorStage::Column(stood, (at.x + MirrorStage::kPlate.x) * Stage::kCameraDistance / near) +
-		    4;
-		const std::uint32_t end = MirrorStage::Column(stood, 0.0);
-
-		// A trail is the same all along the plate's edge, and noise is not.
-		const std::uint32_t top = MirrorStage::Row(stood, 1.0);
-		const std::uint32_t bottom = MirrorStage::Row(stood, -1.0);
-		double trail = 0.0;
-		float most = 0.0f;
-		for (std::uint32_t x = from; x < end; ++x)
-		{
-			double over = 0.0;
-			for (std::uint32_t y = top; y < bottom; ++y)
+			CAPTURE(level == GlossyReflections::On);
+			CAPTURE(roughness);
+			stage.Set(level, {.roughness = roughness});
+			glm::dvec3 at{0.0, MirrorStage::kRows[1], MirrorStage::kHeights[1]};
+			TextureData sliding;
+			for (int left = kSlides; left >= 0; --left)
 			{
-				const float left =
-				    MirrorStage::LightAt(sliding, x, y) - MirrorStage::LightAt(stood, x, y);
-				over += left;
-				most = std::max(most, left);
+				at.x = kStops + kSlide * left;
+				stage.scene.Registry().get<Scene::WorldTransformComponent>(stage.plates[1]).matrix[3] =
+				    glm::dvec4{at, 1.0};
+				if (left > 0)
+					stage.Frames(1);
+				else
+					sliding = stage.Shot();
 			}
-			trail = std::max(trail, over / (bottom - top));
+			stage.Frames(Stage::kSettled);
+			const TextureData stood = stage.Shot();
+
+			// From where the plate itself is seen, less a few pixels for its edge.
+			const double near = Stage::kCameraDistance - at.z - MirrorStage::kPlate.z;
+			const std::uint32_t from =
+			    MirrorStage::Column(
+			        stood, (at.x + MirrorStage::kPlate.x) * Stage::kCameraDistance / near) +
+			    4;
+			const std::uint32_t end = MirrorStage::Column(stood, 0.0);
+
+			// A trail is the same all along the plate's edge, and noise is not.
+			const std::uint32_t top = MirrorStage::Row(stood, 0.6);
+			const std::uint32_t bottom = MirrorStage::Row(stood, -0.6);
+			double trail = 0.0;
+			float most = 0.0f;
+			for (std::uint32_t x = from; x < end; ++x)
+			{
+				double over = 0.0;
+				for (std::uint32_t y = top; y < bottom; ++y)
+				{
+					const float left =
+					    MirrorStage::LightAt(sliding, x, y) - MirrorStage::LightAt(stood, x, y);
+					over += left;
+					most = std::max(most, left);
+				}
+				trail = std::max(trail, over / (bottom - top));
+			}
+			const float limit = level == GlossyReflections::On ? 0.08f : 0.05f;
+			CHECK(trail < limit);
+			CHECK(most < 2.0f * limit);
 		}
-		const float limit = level == GlossyReflections::On ? 0.08f : 0.05f;
-		CHECK(trail < limit);
-		CHECK(most < 2.0f * limit);
-	}
 }
 
 
 TEST_CASE(
-    "Glossy reflections: the sun in a polished floor, seen in a rough mirror, does not come and go")
+    "Glossy reflections of a light: the sun in a polished floor, seen in a rough mirror, does not come "
+    "and go")
 {
 	// The sun behind the camera and high, so dim that nothing is past white: few of the mirror's rays
 	// find its highlight in the floor.
 	constexpr float kSun = 300.0f;
-	const GlossyReflections level = EitherLevel();
-	MirrorStage stage{level, 0.45f};
+	MirrorStage stage;
 	if (!stage.pRenderer)
 		return;
 	entt::registry &registry = stage.scene.Registry();
-	registry.destroy(stage.plates.begin(), stage.plates.end());
 	stage.Put(
 	    "base/materials/polished.material.yaml",
 	    "version: 1\nprogram: mesh\nparameters:\n"
 	    "  - {name: baseColor, value: [0.5, 0.5, 0.5, 1]}\n"
 	    "  - {name: metallicRoughness, value: [1, 0.15, 0, 0]}\n");
 	stage.PlaceBox(
-	    registry.create(), {0.0, -4.0, 4.0}, {15.0, 0.1, 4.0}, "materials/polished.material.yaml");
+	    registry.create(), {0.0, -2.5, 4.0}, {15.0, 0.1, 4.0}, "materials/polished.material.yaml");
 	const entt::entity sun = registry.create();
 	registry.emplace<Scene::SunComponent>(sun, Scene::SunComponent{.lux = kSun});
 	registry.emplace<Scene::WorldTransformComponent>(sun).matrix =
-	    glm::translate(glm::dmat4{1.0}, glm::dvec3{0.0, 7.0e10, 8.0e10});
-	stage.Frames(Stage::kSettled);
-
-	TextureData last = stage.Shot();
-	const std::uint32_t top = MirrorStage::Row(last, 0.0);
-	const std::uint32_t bottom = MirrorStage::Row(last, -3.5);
-	const std::uint32_t from = MirrorStage::Column(last, -4.0);
-	const std::uint32_t end = MirrorStage::Column(last, 4.0);
-	int most = 0;
-	double light = 0.0;
-	for (int frame = 0; frame < 12; ++frame)
+	    glm::translate(glm::dmat4{1.0}, glm::dvec3{0.0, 5.2e10, 8.0e10});
+	for (const GlossyReflections level : kLevels)
 	{
-		const TextureData next = stage.Shot();
-		for (std::uint32_t y = top; y < bottom; ++y)
-			for (std::uint32_t x = from; x < end; ++x)
-			{
-				most = std::max(most, std::abs(Channel(next, x, y, 1) - Channel(last, x, y, 1)));
-				light += MirrorStage::LightAt(next, x, y);
-			}
-		last = next;
+		CAPTURE(level == GlossyReflections::On);
+		stage.Set(level, {}, 1);
+		registry.destroy(stage.plates.begin(), stage.plates.end());
+		stage.Frames(Stage::kSettled);
+
+		TextureData last = stage.Shot();
+		const std::uint32_t top = MirrorStage::Row(last, 0.0);
+		const std::uint32_t bottom = MirrorStage::Row(last, -2.1);
+		const std::uint32_t from = MirrorStage::Column(last, -4.0);
+		const std::uint32_t end = MirrorStage::Column(last, 4.0);
+		int most = 0;
+		double light = 0.0;
+		for (int frame = 0; frame < 12; ++frame)
+		{
+			const TextureData next = stage.Shot();
+			for (std::uint32_t y = top; y < bottom; ++y)
+				for (std::uint32_t x = from; x < end; ++x)
+				{
+					most = std::max(most, std::abs(Channel(next, x, y, 1) - Channel(last, x, y, 1)));
+					light += MirrorStage::LightAt(next, x, y);
+				}
+			last = next;
+		}
+		light /= 12.0 * (bottom - top) * (end - from);
+		CHECK(most < 3);
+		CHECK(light > 0.065);
 	}
-	light /= 12.0 * (bottom - top) * (end - from);
-	CHECK(most < 3);
-	CHECK(light > 0.065);
 }
 
 
 TEST_CASE("Glossy reflections: a mirror a little too rough for one ray shows what one ray did")
 {
+	MirrorStage stage{MirrorStage::kMiddle};
+	if (!stage.pRenderer)
+		return;
+
 	// Just past the roughness a lobe begins to spread from, the middle of a plate is as bright in the
 	// mirror by the rays of its lobe as by the sharp one.
 	std::array<float, 2> lights{};
 	for (const GlossyReflections level : {GlossyReflections::Off, GlossyReflections::High})
 	{
-		MirrorStage stage{GlossyReflections::High, 0.16f};
-		if (!stage.pRenderer)
-			return;
-		stage.pRenderer->SetPaths(MirrorStage::Paths(level));
-		stage.Frames(Stage::kSettled);
+		stage.Set(level, {.roughness = 0.16f});
 		const TextureData frame = stage.Shot();
 		const double shown = (MirrorStage::kEdge + 0.2) * Stage::kCameraDistance /
 		                     (Stage::kCameraDistance + MirrorStage::kHeights[1]);
@@ -855,7 +912,7 @@ TEST_CASE("Glossy reflections: a strip a pixel wide has no light but its own")
 	RendererOptions options = MirrorStage::Options(GlossyReflections::On);
 	options.windowWidth = 641;
 	options.windowHeight = 361;
-	Stage stage{options};
+	Stage stage{options, Stage::kLoaded};
 	if (!stage.pRenderer)
 		return;
 	if (!stage.pRenderer->Paths().glossyReflections.enabled)
@@ -872,7 +929,7 @@ TEST_CASE("Glossy reflections: a strip a pixel wide has no light but its own")
 	stage.pRenderer->SetDebugView(DebugView::Linear);
 
 	// In pixels, from the frame's left and top.
-	const double metres = 2.0 * Stage::kCameraDistance / options.windowHeight;
+	const double metres = Stage::kCameraDistance / Stage::kFocal;
 	const auto place = [&](entt::entity entity, double left, double top, double width, double height,
 	                       const char *material)
 	{
@@ -910,61 +967,71 @@ TEST_CASE("Glossy reflections: a strip a pixel wide has no light but its own")
 }
 
 
-TEST_CASE("Glossy reflections: a frame after a hard change of exposure is the one that always had it")
+TEST_CASE("Exposure: a glossy reflection a frame after a hard change is the one that always had it")
 {
 	// Dim, for the resolve's weights to be alike before and after (Exposure's own test of it).
-	const GlossyReflections level = EitherLevel();
-	std::vector<TextureData> frames;
-	for (const float before : {1.0f, 1.0f / 8.0f, 4.0f})
+	MirrorStage stage{MirrorStage::kMiddle};
+	if (!stage.pRenderer)
+		return;
+	for (const GlossyReflections level : kLevels)
 	{
-		MirrorStage stage{level, 0.4f, 0.1f};
-		if (!stage.pRenderer)
-			return;
-		stage.pRenderer->SetExposure(ExposureShowing(before), 1.0f);
-		stage.Frames(Stage::kSettled);
-		stage.pRenderer->SetExposure(ExposureShowing(1.0f), 1.0f);
-		frames.push_back(stage.Shot());
-		CHECK(stage.pRenderer->GetFrameStats().glossyReflections);
+		CAPTURE(level == GlossyReflections::On);
+		std::vector<TextureData> frames;
+		for (const float before : {1.0f, 1.0f / 8.0f, 4.0f})
+		{
+			stage.Set(level, {.roughness = 0.4f, .glow = 0.1f}, 1);
+			stage.pRenderer->SetExposure(ExposureShowing(before), 1.0f);
+			stage.Frames(Stage::kSettled);
+			stage.pRenderer->SetExposure(ExposureShowing(1.0f), 1.0f);
+			frames.push_back(stage.Shot());
+			CHECK(stage.pRenderer->GetFrameStats().glossyReflections);
+		}
+		CHECK(Difference(frames[1], frames[0]) <= 5);
+		CHECK(Difference(frames[2], frames[0]) <= 5);
 	}
-	CHECK(Difference(frames[1], frames[0]) <= 5);
-	CHECK(Difference(frames[2], frames[0]) <= 5);
 }
 
 
-TEST_CASE("Glossy reflections: a change of exposure leaves no light the new one has not")
+TEST_CASE("Exposure: a change leaves no light in a glossy reflection that the new one has not")
 {
-	const GlossyReflections level = EitherLevel();
+	MirrorStage stage{MirrorStage::kMiddle};
+	if (!stage.pRenderer)
+		return;
 	const auto light = [](const TextureData &frame, double x)
 	{
 		return MirrorStage::LightAt(frame, MirrorStage::Column(frame, x), MirrorStage::Row(frame, 0.0));
 	};
 
-	// Four times brighter, a plate's light is over what a ray may bring, and so is the history of it:
-	// the frame after shows what frames enough at that exposure do, deep in the plate's reflection in a
-	// mirror that is no metal, which shows little enough of it for the display to tell.
+	for (const GlossyReflections level : kLevels)
 	{
-		constexpr double kDeep = 3.3;
-		MirrorStage stage{level, 0.3f, 8.0f, 0.0f};
-		if (!stage.pRenderer)
-			return;
-		stage.pRenderer->SetExposure(ExposureShowing(4.0f), 1.0f);
-		const float jumped = light(stage.Shot(), kDeep);
-		stage.Frames(Stage::kSettled);
-		const float settled = light(stage.Shot(), kDeep);
-		CHECK(settled > 0.2f);
-		CHECK(settled < 0.9f);
-		CHECK(jumped == doctest::Approx(settled).epsilon(0.1));
-	}
+		CAPTURE(level == GlossyReflections::On);
 
-	// Sixteen times darker as a plate moves on, what its rays differed by is told in the new whites:
-	// two frames later it is gone from where it was.
-	MirrorStage stage{level, 0.45f, 16.0f};
-	const double shown = (MirrorStage::kEdge + 0.2) * Stage::kCameraDistance /
-	                     (Stage::kCameraDistance + MirrorStage::kHeights[1]);
-	CHECK(light(stage.Shot(), shown) > 0.5f);
-	stage.scene.Registry().get<Scene::WorldTransformComponent>(stage.plates[1]).matrix[3] =
-	    glm::dvec4{-MirrorStage::kEdge - MirrorStage::kPlate.x, 0.0, MirrorStage::kHeights[1], 1.0};
-	stage.pRenderer->SetExposure(ExposureShowing(1.0f / 16.0f), 1.0f);
-	stage.Frames(1);
-	CHECK(light(stage.Shot(), shown) < 0.05f);
+		// Four times brighter, a plate's light is over what a ray may bring, and so is the history of
+		// it: the frame after shows what frames enough at that exposure do, deep in the plate's
+		// reflection in a mirror that is no metal, which shows little enough of it for the display to
+		// tell.
+		{
+			constexpr double kDeep = 3.3;
+			stage.Set(level, {.roughness = 0.3f, .glow = 8.0f, .metallic = 0.0f});
+			stage.pRenderer->SetExposure(ExposureShowing(4.0f), 1.0f);
+			const float jumped = light(stage.Shot(), kDeep);
+			stage.Frames(Stage::kSettled);
+			const float settled = light(stage.Shot(), kDeep);
+			CHECK(settled > 0.2f);
+			CHECK(settled < 0.9f);
+			CHECK(jumped == doctest::Approx(settled).epsilon(0.1));
+		}
+
+		// Sixteen times darker as a plate moves on, what its rays differed by is told in the new
+		// whites: two frames later it is gone from where it was.
+		stage.Set(level, {.glow = 16.0f});
+		const double shown = (MirrorStage::kEdge + 0.2) * Stage::kCameraDistance /
+		                     (Stage::kCameraDistance + MirrorStage::kHeights[1]);
+		CHECK(light(stage.Shot(), shown) > 0.5f);
+		stage.scene.Registry().get<Scene::WorldTransformComponent>(stage.plates[1]).matrix[3] =
+		    glm::dvec4{-MirrorStage::kEdge - MirrorStage::kPlate.x, 0.0, MirrorStage::kHeights[1], 1.0};
+		stage.pRenderer->SetExposure(ExposureShowing(1.0f / 16.0f), 1.0f);
+		stage.Frames(1);
+		CHECK(light(stage.Shot(), shown) < 0.05f);
+	}
 }

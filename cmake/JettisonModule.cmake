@@ -6,6 +6,7 @@
 #     [TESTS <file>...]
 #     [TEST_LIBRARIES <target>...]
 #     [LABELS <label>...]
+#     [TEST_PARTS <name> <test cases>...]
 #     [DEPENDS <module>...]
 #     [PUBLIC_LIBRARIES <target>...]
 #     [PRIVATE_LIBRARIES <target>...])
@@ -23,6 +24,10 @@
 # for one that starts and serves a session, the two kinds the gate's Release and CPU passes run
 # (docs/build-and-gates.md, "The gate").
 #
+# TEST_PARTS splits a long suite into CTest tests that run side by side: each pair is a test called
+# <module>.<name> and the cases it runs, as a doctest filter, and the test called by the module's name
+# runs the rest, so a case no filter has is still run.
+#
 # DEPENDS names engine modules, which become public dependencies, and each one must already exist.
 # CMake links a cycle between static libraries without complaint, so the order modules are added
 # in is the dependency graph's topological order, and an edge that points at a module not yet
@@ -36,7 +41,7 @@ function(jettison_add_module name)
 	cmake_parse_arguments(PARSE_ARGV 1 arg
 		"DETERMINISTIC"
 		"NAMESPACE"
-		"HEADERS;SOURCES;TESTS;TEST_LIBRARIES;LABELS;DEPENDS;PUBLIC_LIBRARIES;PRIVATE_LIBRARIES")
+		"HEADERS;SOURCES;TESTS;TEST_LIBRARIES;LABELS;TEST_PARTS;DEPENDS;PUBLIC_LIBRARIES;PRIVATE_LIBRARIES")
 	if(arg_UNPARSED_ARGUMENTS)
 		message(FATAL_ERROR "jettison_add_module(${name}): unknown arguments: ${arg_UNPARSED_ARGUMENTS}")
 	endif()
@@ -100,9 +105,21 @@ function(jettison_add_module name)
 			target_compile_options(${tests} PRIVATE -ffp-contract=off)
 		endif()
 		set_target_properties(${tests} PROPERTIES FOLDER "Test")
-		add_test(NAME ${name} COMMAND ${tests})
+		set(registered ${name})
+		set(apart)
+		while(arg_TEST_PARTS)
+			list(POP_FRONT arg_TEST_PARTS part cases)
+			add_test(NAME ${name}.${part} COMMAND ${tests} "--test-case=${cases}")
+			list(APPEND registered ${name}.${part})
+			list(APPEND apart "${cases}")
+		endwhile()
+		if(apart)
+			list(JOIN apart "," apart)
+			set(apart "--test-case-exclude=${apart}")
+		endif()
+		add_test(NAME ${name} COMMAND ${tests} ${apart})
 		if(arg_LABELS)
-			set_tests_properties(${name} PROPERTIES LABELS "${arg_LABELS}")
+			set_tests_properties(${registered} PROPERTIES LABELS "${arg_LABELS}")
 		endif()
 	endif()
 endfunction()

@@ -182,6 +182,15 @@ jettison_add_module(render
 		tests/TemporalTests.cpp
 		tests/TextureTests.cpp
 		tests/WindowWaitTests.cpp
+	# The cases that draw whole frames, those of an effect with a history many of them.
+	TEST_PARTS
+		frames "Display state:*,Lights:*,Reflections:*,Screens:*"
+		glossy "Glossy reflections:*"
+		glossy_lights "Glossy reflections of a light:*"
+		glossy_over_time "Glossy reflections over time:*"
+		soft_shadows "Soft shadows*"
+		temporal "Temporal:*"
+		exposure "Exposure:*"
 	PUBLIC_LIBRARIES
 		glm
 		EnTT::EnTT
@@ -226,4 +235,9 @@ if(TARGET jettison_render_tests)
 	# the same case as the backend's implementation (docs/build-and-gates.md, "The libraries a target
 	# links").
 	target_link_libraries(jettison_render_tests PRIVATE Vulkan::Vulkan stb imgui)
+
+	# lavapipe takes a thread a core unless told, and frames as small as the cases' keep four busy: side by
+	# side with the rest, the parts took 105 s with four each, 120 s with 24 and 123 s with two.
+	get_directory_property(tests TESTS)
+	set_tests_properties(${tests} PROPERTIES ENVIRONMENT LP_NUM_THREADS=4)
 endif()

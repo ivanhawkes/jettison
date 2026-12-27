@@ -439,7 +439,7 @@ TEST_CASE(
 	auto &transform = stage.scene.Registry().get<Scene::WorldTransformComponent>(stage.box);
 	transform.matrix = glm::translate(glm::dmat4{1.0}, {across, across / 2.0, 0.0});
 	const TextureData frame = stage.Shot();
-	const double pixelsPerMetre = frame.height * 0.5 / Stage::kFaceDistance;
+	const double pixelsPerMetre = Stage::kFocal / Stage::kFaceDistance;
 	const glm::dvec2 shown = MotionShown(frame, frame.width / 2, frame.height / 2);
 	CHECK(std::abs(shown.x - across * pixelsPerMetre) < 0.05);
 	CHECK(std::abs(shown.y + across / 2.0 * pixelsPerMetre) < 0.05);
@@ -449,7 +449,7 @@ TEST_CASE(
 
 TEST_CASE("Temporal: what is blended over a surface moves as itself, a fringe, a glass and an outline")
 {
-	Stage stage;
+	Stage stage{StageOptions(), Stage::kLoaded};
 	if (!stage.pRenderer)
 		return;
 	stage.pRenderer->SetDebugView(DebugView::Motion);
@@ -476,7 +476,7 @@ TEST_CASE("Temporal: what is blended over a surface moves as itself, a fringe, a
 		place(across, face + half, half);
 		const TextureData frame = stage.Shot();
 		const glm::dvec2 shown = MotionShown(frame, frame.width / 2, frame.height / 2);
-		CHECK(std::abs(shown.x - across * frame.height * 0.5 / face) < 0.05);
+		CHECK(std::abs(shown.x - across * Stage::kFocal / face) < 0.05);
 		CHECK(std::abs(shown.y) < 0.05);
 	};
 	SUBCASE("a fringe")
@@ -500,7 +500,7 @@ TEST_CASE("Temporal: what is blended over a surface moves as itself, a fringe, a
 		stage.Frames(Stage::kSettled);
 		place(across, distance, 1.0);
 		const TextureData frame = stage.Shot();
-		const double pixelsPerMetre = frame.height * 0.5 / distance;
+		const double pixelsPerMetre = Stage::kFocal / distance;
 		const auto beside = static_cast<std::uint32_t>(frame.width * 0.5 + 1.15 * pixelsPerMetre + 5.0);
 		CHECK(std::abs(MotionShown(frame, beside, frame.height / 2).x - across * pixelsPerMetre) < 0.1);
 	}
@@ -539,14 +539,14 @@ TEST_CASE("Temporal: a light far brighter than white keeps all its light, up to 
 	CHECK(std::abs(middle(frame) - whole) <= 1);
 
 	// Its edge is where it is half covered, so what is at least half as bright is as large as the box.
-	const double side = 2.0 * frame.height * 0.5 / Stage::kFaceDistance;
+	const double side = 2.0 * Stage::kFocal / Stage::kFaceDistance;
 	CHECK(CountBright(frame, half) == doctest::Approx(side * side).epsilon(0.01));
 }
 
 
 TEST_CASE("Temporal: a spark is as bright as the frame has it, and leaves nothing behind it")
 {
-	Stage stage;
+	Stage stage{StageOptions(), Stage::kLoaded};
 	if (!stage.pRenderer)
 		return;
 	entt::registry &registry = stage.scene.Registry();
@@ -595,7 +595,7 @@ TEST_CASE("Temporal: a spark leaves the edges it passes over as smooth as they w
 	// The same frames with it and without, and the last of them of its own moment alone.
 	const auto draw = [](bool sparks, TextureData &moving, TextureData &held)
 	{
-		Stage stage;
+		Stage stage{StageOptions(), Stage::kLoaded};
 		if (!stage.pRenderer)
 			return false;
 		entt::registry &registry = stage.scene.Registry();
@@ -632,14 +632,14 @@ TEST_CASE("Temporal: a spark leaves the edges it passes over as smooth as they w
 
 TEST_CASE("Temporal: a thin thing no longer drawn is gone at once, and one the samples miss is not")
 {
-	Stage stage;
+	Stage stage{StageOptions(), Stage::kLoaded};
 	if (!stage.pRenderer)
 		return;
 
 	// Upright bars a third of a pixel wide, which most frames' samples miss, and deep enough to be
 	// drawn (TooSmallToSee). The outer two are hidden, and the one between them stands.
 	entt::registry &registry = stage.scene.Registry();
-	const double pixel = 1.0 / (540.0 / Stage::kCameraDistance);
+	const double pixel = Stage::kCameraDistance / Stage::kFocal;
 	const auto bar = [&](double x)
 	{ return glm::scale(glm::translate(glm::dmat4{1.0}, {x, 0.0, 0.0}), {pixel / 6.0, 0.5, 0.01}); };
 	constexpr double kOut = 2.0;
@@ -675,9 +675,9 @@ TEST_CASE("Temporal: a thin thing no longer drawn is gone at once, and one the s
 
 TEST_CASE("Temporal: a thin shadow that moves over a still wall leaves none where it was")
 {
-	RendererOptions options;
+	RendererOptions options = StageOptions();
 	options.paths = {.rayShadows = true, .softShadows = false};
-	Stage stage{options};
+	Stage stage{options, Stage::kLoaded};
 	if (!stage.pRenderer)
 		return;
 	if (!stage.pRenderer->Paths().rayShadows.enabled)
@@ -704,7 +704,7 @@ TEST_CASE("Temporal: a thin shadow that moves over a still wall leaves none wher
 	// A rod, all but upright, left of what the camera sees, whose shadow, a pixel wide, is about as far
 	// to its right as it is before the wall. It stands, and is moved twelve pixels on.
 	const entt::entity rod = registry.create();
-	const double pixel = 1.0 / (540.0 / Stage::kCameraDistance);
+	const double pixel = Stage::kCameraDistance / Stage::kFocal;
 	const double height = 6.0;
 	const auto stand = [&](double x)
 	{
@@ -778,7 +778,7 @@ TEST_CASE("Temporal: a small thing that moves fast leaves nothing behind it")
 
 	// Under a pixel across, so some frames' samples miss it, and six from where it was a frame before.
 	const double distance = 1500.0;
-	const double pixelsPerMetre = 540.0 / distance;
+	const double pixelsPerMetre = Stage::kFocal / distance;
 	const double step = 6.0 / pixelsPerMetre;
 	auto &transform = stage.scene.Registry().get<Scene::WorldTransformComponent>(stage.box);
 	double across = -20.0 * step;
@@ -795,7 +795,6 @@ TEST_CASE("Temporal: a small thing that moves fast leaves nothing behind it")
 	}
 	move();
 	const TextureData frame = stage.Shot();
-	REQUIRE(frame.height == 1080);
 	const int at = static_cast<int>(std::lround(frame.width / 2.0 + across * pixelsPerMetre));
 	int left = 0;
 	for (std::uint32_t y = 0; y < frame.height; ++y)

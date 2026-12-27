@@ -20,7 +20,10 @@ def suites():
 
 def test_title_targets_and_pattern_name_the_same_suites():
     names = suites()
-    assert re.fullmatch(r"\^\((.*)\)\$", asan("asan_pattern").strip()).group(1).split("|") == names
+    pattern = asan("asan_pattern").strip()
+    assert re.fullmatch(r"\^\((.*)\)\(\\\.\[a-z_\]\+\)\?\$", pattern).group(1).split("|") == names
+    for name, runs in (("render", True), ("render.glossy_lights", True), ("script_read_kept", False)):
+        assert bool(re.search(pattern, name)) == runs, name
     title = asan("asan_title").strip()
     assert title == f"unit tests: clang-asan ({', '.join(names[:-1])} and {names[-1]})"
     targets = asan("asan_build_targets").split()

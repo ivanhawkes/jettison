@@ -46,13 +46,11 @@ std::unique_ptr<IRenderer> OffscreenRenderer(
     const Vfs::FileSystem &assets, Resource::ResourceManager &resources, Jobs::WorkerPool &workers,
     RendererOptions options)
 {
+	static const std::string kNoDevice = TestDevice{}.why;
+	if (!kNoDevice.empty())
 	{
-		const TestDevice device;
-		if (!device.context)
-		{
-			MESSAGE("no Vulkan device, not run: " << device.why);
-			return nullptr;
-		}
+		MESSAGE("no Vulkan device, not run: " << kNoDevice);
+		return nullptr;
 	}
 	options.offscreen = true;
 	options.gpu = "llvmpipe";

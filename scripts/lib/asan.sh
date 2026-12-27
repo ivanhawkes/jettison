@@ -37,9 +37,10 @@ asan_build_targets() {
 	done
 }
 
-# The CTest pattern that selects exactly the suites.
+# The CTest pattern that selects exactly the suites, and the parts of one that has them (TEST_PARTS in
+# cmake/JettisonModule.cmake).
 asan_pattern() {
 	local joined
 	joined="$(printf '%s|' "${asan_suites[@]}")"
-	echo "^(${joined%|})$"
+	echo "^(${joined%|})(\.[a-z_]+)?$"
 }

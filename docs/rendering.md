@@ -697,7 +697,8 @@ there, its reflectance and occlusion. Five passes follow, before anything reads 
 - **What moves** at once is all but gone from where it was within eight frames, to a thirtieth of its light. **What keeps moving**
   leaves little: behind a white plate that slides past a mirror of roughness 0.45 at a tenth of a metre a frame there is 0.07 of
   the display's white more than once it has stood, on the mean down its edge, at `on` and 0.04 at `high`, and 0.15 and 0.07 at
-  the worst pixel, where 0.65 is the plate. The card asked for 0.08 and 0.05 and the first test put them to every pixel; the
+  the worst pixel, where 0.65 is the plate. That is on one of the four turns a ray has at `on`: over seven frames to stop at,
+  a whole 1920 by 1080 frame each, the mean was 0.05 to 0.11 at `on`, and 0.03 to 0.05 at `high` (2026-12-27). The card asked for 0.08 and 0.05 and the first test put them to every pixel; the
   tests now hold the mean down the edge to them and a pixel to twice that, so the worst pixel is over the figures first asked
   ([J49c](kanban/03-done/geometry-and-ray-tracing/p6-ft-j49c-glossy-reflections-denoised.md)).
 - **What is left of the noise**: a lamp's highlight in something polished, seen in something rough, is met by few rays and shows as faint
@@ -2824,7 +2825,8 @@ CHECK_FALSE(seen({0.5, 0.02, 90.0}, 1500.0));
 CHECK(seen({0.5, 0.02, 90.0}, 300.0));
 ```
 
-Run the suite with `ctest --test-dir build/clang-debug -R '^render$' --output-on-failure`.
+Run the suite, in its [parts](build-and-gates.md#unit-tests), with
+`ctest --test-dir build/clang-debug -R '^render' --output-on-failure`.
 
 ### Seeing a frame
 

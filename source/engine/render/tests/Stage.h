@@ -1,11 +1,13 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <numbers>
 
 #include <doctest/doctest.h>
 #include <glm/glm.hpp>
@@ -27,6 +29,17 @@
 
 namespace Jettison::Render
 {
+// The middle of a 1920 x 1080 frame seen at 90 degrees, pixel for pixel: what a case measures in pixels
+// is as large as in the whole of that one, which costs a software device nine times as much.
+inline RendererOptions StageOptions()
+{
+	RendererOptions options;
+	options.windowWidth = 640;
+	options.windowHeight = 360;
+	return options;
+}
+
+
 // A box a camera looks at squarely, offscreen, on the device the suite's
 // others take, with nothing round it.
 class Stage : public Test::Scratch
@@ -35,7 +48,16 @@ class Stage : public Test::Scratch
 	static constexpr double kCameraDistance = 8.0;
 	static constexpr double kFaceDistance = kCameraDistance - 1.0;
 
-	explicit Stage(const RendererOptions &options = {}) : Test::Scratch{"render-stage-tests"}
+	// How many pixels wide a metre is a metre away, whatever the frame's size.
+	static constexpr double kFocal = 540.0;
+
+	// Frames enough for a history to be whole, and for the scene's material alone to be in: a case that
+	// sets its own scene draws the first once it is set, not before as well.
+	static constexpr int kSettled = 48;
+	static constexpr int kLoaded = 4;
+
+	explicit Stage(const RendererOptions &options = StageOptions(), int frames = kSettled)
+	    : Test::Scratch{"render-stage-tests"}
 	{
 		files.AddMount({"assets", JETTISON_ENGINE_ASSET_DIR, false});
 		std::filesystem::create_directories(Path("base"));
@@ -53,16 +75,18 @@ class Stage : public Test::Scratch
 		registry.storage<Scene::HiddenComponent>();
 		camera = registry.create();
 		registry.emplace<Scene::CameraComponent>(
-		    camera, Scene::CameraComponent{
-		                .position = {0.0, 0.0, kCameraDistance},
-		                .rotation = glm::vec3{0.0f},
-		                .verticalFovDegrees = 90.0f});
+		    camera,
+		    Scene::CameraComponent{
+		        .position = {0.0, 0.0, kCameraDistance},
+		        .rotation = glm::vec3{0.0f},
+		        .verticalFovDegrees = static_cast<float>(
+		            2.0 * std::atan(options.windowHeight * 0.5 / kFocal) * 180.0 / std::numbers::pi)});
 		box = registry.create();
 		auto &mesh = registry.emplace<Scene::MeshComponent>(box);
 		mesh.shape = Scene::Shape::Box;
 		mesh.material = "materials/lit.material.yaml";
 		registry.emplace<Scene::WorldTransformComponent>(box);
-		Frames(kSettled);
+		Frames(frames);
 	}
 
 
@@ -81,6 +105,14 @@ class Stage : public Test::Scratch
 	}
 
 
+	// The clock held for a frame, from which a history and the frames' turns begin again, as in a stage
+	// made anew.
+	void Restart()
+	{
+		Frames(1, 0.0);
+	}
+
+
 	TextureData Shot(double step = 1.0 / 60.0)
 	{
 		const std::filesystem::path path = Path("shot.png");
@@ -89,9 +121,6 @@ class Stage : public Test::Scratch
 		pRenderer->Finish();
 		return DecodeImageTopLevel(Core::ReadFile(path), false, "shot.png");
 	}
-
-	// Frames enough for the scene's material to be in and a history whole.
-	static constexpr int kSettled = 48;
 
 	Vfs::FileSystem files;
 	Jobs::IoWorker worker;
