@@ -9,6 +9,7 @@
 #ifdef CAPTURE
 #include "body.glsl"
 #include "cube.glsl"
+#include "exposure.glsl"
 #include "sky.glsl"
 
 // Render::GpuCaptureBody: a body and its surface's albedo (rgb), which the capture draws as a sphere.
@@ -18,8 +19,8 @@ struct CaptureBody
 	vec4 albedo;
 };
 
-// Render::GpuCapture: the sky, the sun (xyz towards it, w 1 when there is one; rgb its irradiance,
-// w its angular radius), and the bodies, furthest first, x of counts of them.
+// Render::GpuCapture: the sky, the sun (xyz towards it, w 1 when there is one; rgb its illuminance in
+// lux, w its angular radius), and the bodies, furthest first, x of counts of them.
 layout(set = 0, binding = 0) uniform CaptureSky
 {
 	Sky sky;
@@ -48,6 +49,8 @@ void main()
 	// The sun is not in the capture: it lights the scene as a directional light, and a disc in the
 	// environment would light it twice. The bodies are, lit by it: the planet a station is over is
 	// half its sky.
+	// The cube holds whites, as the scene that gives no exposure shows them: a half float has no room for a sunlit
+	// planet's nits.
 	vec3 direction = CubeDirection(face.face, fragUv);
 	vec3 radiance = SkyRadiance(capture.sky, direction, face.pixelAngle);
 	if (capture.sunDirection.w != 0.0)
@@ -58,10 +61,10 @@ void main()
 			    capture.sunDirection.xyz, capture.sunLight.rgb, capture.sunLight.w, face.pixelAngle);
 			radiance = light.picked + light.through * radiance;
 		}
-	outColor = vec4(radiance, 1.0);
+	outColor = vec4(radiance / kNitsPerWhite, 1.0);
 #else
 	vec3 direction = ViewDirection(fragUv);
-	vec3 radiance = SkyRadiance(frame.sky, direction, frame.environment.y);
+	vec3 radiance = Exposed(SkyRadiance(frame.sky, direction, frame.environment.y));
 
 	if (frame.sunDirection.w != 0.0)
 	{
@@ -74,7 +77,10 @@ void main()
 		{
 			float r = min(angle / radius, 1.0);
 			float limb = 1.0 - 0.6 * (1.0 - sqrt(1.0 - r * r));
-			radiance += frame.sunColorIntensity.rgb * (frame.sunDisc.z * limb * inside);
+
+			// Bounded before it is darkened and cut, or the most the frame holds would be all there is of its edge.
+			float disc = min(frame.sunDisc.z * exposure.scale, kMostRadiance);
+			radiance += frame.sunColorLux.rgb * (disc * limb * inside);
 		}
 	}
 	outColor = vec4(radiance, 1.0);

@@ -20,6 +20,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/meshlet.task
 	shaders/atmosphere.frag
 	shaders/brdf_lut.frag
+	shaders/exposure.comp
 	shaders/glass.frag
 	shaders/glossy_blur.frag
 	shaders/glossy_change.frag
@@ -30,6 +31,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/particle.frag
 	shaders/particles.comp
 	shaders/particles_sort.comp
+	shaders/meter.comp
 	shaders/bloom_down.frag
 	shaders/bloom_up.frag
 	shaders/cluster_bounds.comp

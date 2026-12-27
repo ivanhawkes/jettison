@@ -629,6 +629,28 @@ Application::Application(
 		    console.Print(std::format("{:.2f}", m_pRenderer->GetFadeInSeconds()));
 	    });
 	m_console.RegisterCommand(
+	    "exposure",
+	    "Holds an exposure value over the scene's and any shot's, lets them have it again, or says "
+	    "what it is: exposure [value|auto]",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    {
+		    if (!arguments.empty())
+		    {
+			    const std::string &text = arguments[0];
+			    const std::optional<float> value = Core::ParseNumber<float>(text);
+			    if (text != "auto" && !(value && *value >= Scene::kLeastExposureValue &&
+			                            *value <= Scene::kMostExposureValue))
+				    throw std::invalid_argument{std::format(
+				        "'{}' is neither auto nor an exposure value from {} to {}", text,
+				        Scene::kLeastExposureValue, Scene::kMostExposureValue)};
+			    m_heldExposure = value;
+			    ShowExposure();
+		    }
+		    console.Print(
+		        m_heldExposure ? std::format("{:.2f}, held", *m_heldExposure)
+		                       : std::format("{:.2f}", m_pRenderer->GetFrameStats().exposureValue));
+	    });
+	m_console.RegisterCommand(
 	    "layer",
 	    "Draws a layer of the scene or stops, as the Scene panel's Layers do, or says whether it is "
 	    "drawn: layer <environment|traffic|effects> [on|off]",
@@ -2070,6 +2092,9 @@ void Application::DrawRendererPanel()
 		m_pRenderer->SetAmbientOcclusion(occlusion);
 	if (occlusion)
 		ImGui::Text("Ambient occlusion by %s", stats.rayOcclusion ? "rays" : "the screen's depth");
+	ImGui::Text(
+	    "Exposure value %.2f%s", static_cast<double>(stats.exposureValue),
+	    m_heldExposure ? ", held (exposure auto lets it go)" : "");
 	float bloom = m_pRenderer->GetBloom();
 	if (ImGui::SliderFloat("Bloom", &bloom, 0.0f, 0.2f, "%.3f"))
 		m_pRenderer->SetBloom(bloom);
@@ -2629,7 +2654,23 @@ void Application::StopSequence()
 	m_pRenderer->SetSequenceGrade({}, 0.0f, 0.0f);
 	m_pRenderer->SetDepthOfField(0.0f, 0.0f, 0.0f);
 	ShowShotsHair(false);
+	ShowExposure();
 	m_sequenceFade = {};
+}
+
+
+void Application::ShowExposure()
+{
+	const auto players = m_pScene->Registry().view<const Scene::SequencePlayerComponent>();
+	if (m_heldExposure)
+		m_pRenderer->SetExposure(*m_heldExposure, 1.0f);
+	else if (!players.empty())
+	{
+		const auto &player = players.get<const Scene::SequencePlayerComponent>(players.front());
+		m_pRenderer->SetExposure(player.exposure, player.exposureHeld);
+	}
+	else
+		m_pRenderer->SetExposure(0.0f, 0.0f);
 }
 
 
@@ -2668,6 +2709,7 @@ void Application::ShowSequence(entt::registry &registry)
 	}
 
 	ShowShotsHair(player != nullptr && player->cinematicHair);
+	ShowExposure();
 	m_sequenceFade = player != nullptr ? Fade{player->fadeColor, player->fade} : Fade{};
 }
 

@@ -271,6 +271,30 @@ TEST_CASE("Sequence: its own grade is read, checked, and blended in and out with
 }
 
 
+TEST_CASE("Sequence: a shot holds its exposure over the scene's, by its share of a blend")
+{
+	const std::string rail = "duration: 4\n    blend: 1\n    rail: [[0, 0, 10]]";
+	const Sequence sequence =
+	    ReadSequence(OneShot(rail + "\n    exposure: 12.5", "blendOut: 1\n"), "bright");
+	REQUIRE(sequence.shots[0].exposure);
+	const CameraPose game{{0.0, 0.0, 50.0}, LookRotation(glm::dvec3{0.0, 0.0, -1.0})};
+	const auto held = [&](double time) { return SampleSequence(sequence, time, {}, game, 45.0f); };
+	CHECK(held(0.0).exposureHeld == doctest::Approx(0.0f));
+	CHECK(held(0.5).exposureHeld > 0.0f);
+	CHECK(held(0.5).exposureHeld < 1.0f);
+	CHECK(held(0.5).exposure == 12.5f);
+	CHECK(held(2.0).exposureHeld == 1.0f);
+	CHECK(held(2.0).exposure == 12.5f);
+	CHECK(held(3.5).exposureHeld < 1.0f);
+
+	CHECK(
+	    SampleSequence(ReadSequence(OneShot(rail), "none"), 2.0, {}, game, 45.0f).exposureHeld == 0.0f);
+	CHECK(
+	    Refusal(OneShot(rail + "\n    exposure: 100")).find("an exposure other than") !=
+	    std::string::npos);
+}
+
+
 TEST_CASE("Sequence: a shot has hair at its best through its blends, and no other does")
 {
 	const Sequence sequence = ReadSequence(

@@ -26,6 +26,7 @@
 #include <jettison/math/Integer.h>
 #include <jettison/profile/Profile.h>
 #include <jettison/render/Atmosphere.h>
+#include <jettison/render/Exposure.h>
 #include <jettison/render/FrameData.h>
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/Screenshot.h>
@@ -162,9 +163,15 @@ constexpr std::uint32_t kPostDepthOfFieldBinding = 5;
 // temporal_depths.comp's workgroup, pixels on a side.
 constexpr std::uint32_t kTemporalDepthsGroup = 8;
 
-// The least exposure temporal anti-aliasing compresses colours by: at 0, a frame shown black, they
-// would not come back.
-constexpr float kLeastTemporalExposure = 1e-4f;
+// meter.comp's workgroup, in the pixels it covers on a side: kMeterGroup of those it reads.
+constexpr std::uint32_t kMeterGroupPixels = 8 * kMeterStride;
+
+// What of GpuExposure is read back for the frame's stats: all but the bins.
+constexpr VkDeviceSize kExposureReadBytes = offsetof(GpuExposure, metered);
+
+// The exposure's binding in the frame set, and the finished frame's that is metered (frame.glsl).
+constexpr std::uint32_t kExposureBinding = 31;
+constexpr std::uint32_t kFinishedFrameBinding = 32;
 
 // How many times as rough as a sharp ray is right for the glossy reflections reach (docs/rendering.md,
 // "Glossy reflections").
@@ -253,19 +260,32 @@ float CutLiftPixels(float lodThreshold)
 	return kRayLiftPixels + kCutStrayPerError * lodThreshold;
 }
 
-// The brightest the sun's disc is drawn. Its true radiance, irradiance over the half-degree disc's
-// solid angle, is tens of thousands of times its intensity and would overflow the half-float HDR
-// target; past this the tonemapper shows white either way.
-constexpr float kMaxSunRadiance = 30000.0f;
+// What was just copied made available to the host, which reads it once the slot's fence is waited on;
+// the fence alone makes device writes visible to the device, not to the host's reads.
+void RecordHostRead(VkCommandBuffer commandBuffer)
+{
+	VkMemoryBarrier2 toHost{};
+	toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+	toHost.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+	toHost.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+	toHost.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+	toHost.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+	VkDependencyInfo dependency{};
+	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	dependency.memoryBarrierCount = 1;
+	dependency.pMemoryBarriers = &toHost;
+	vkCmdPipelineBarrier2(commandBuffer, &dependency);
+}
 
-// The scene's sun as the camera sees it: the direction towards it, its colour and intensity, and its
+
+// The scene's sun as the camera sees it: the direction towards it, its colour and illuminance, and its
 // angular radius. The scene loader allows one sun.
 struct SunView
 {
 	bool present{false};
 	glm::dvec3 direction{0.0};
 	glm::vec3 color{0.0f};
-	float intensity{0.0f};
+	float lux{0.0f};
 	double angularRadius{0.0};
 };
 
@@ -288,7 +308,7 @@ SunView FindSun(const entt::registry &sceneRegistry, const glm::dvec3 &camera)
 		const double radius = placement != nullptr && placement->radius > 0.0
 		                          ? std::asin(std::min(placement->radius / distance, 1.0))
 		                          : kDefaultSunAngularRadius;
-		return {true, towards / distance, sun.color, sun.intensity, radius};
+		return {true, towards / distance, sun.color, sun.lux, radius};
 	}
 	return {};
 }
@@ -417,6 +437,12 @@ void Renderer::ReadSlot(std::uint32_t slot)
 	m_pProfiler->Collect(slot);
 	if (frame.checkPending)
 		CheckClusters(frame);
+	if (std::exchange(frame.exposurePending, false))
+	{
+		std::array<float, kExposureReadBytes / sizeof(float)> read{};
+		m_pDeviceContext->ReadBuffer(frame.exposureReadback, read.data(), kExposureReadBytes);
+		m_exposureShown = read[offsetof(GpuExposure, value) / sizeof(float)];
+	}
 	if (frame.meshletCheckPending)
 		CheckMeshlets(frame);
 	if (frame.meshletCountsPending)
@@ -551,6 +577,11 @@ void Renderer::CreateLayouts()
 			frameBindings.push_back(
 			    {binding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
 			     nullptr});
+	frameBindings.push_back(
+	    {kExposureBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr});
+	frameBindings.push_back(
+	    {kFinishedFrameBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
+	     VK_SHADER_STAGE_COMPUTE_BIT, nullptr});
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
 
 	// assets/shaders/include/material.glsl: the texture table, every material texture in one array
@@ -797,6 +828,7 @@ void Renderer::CreatePassList()
 	m_uiStencilResource = m_passes.AddImage("ui-stencil");
 	m_clusterBoundsResource = m_passes.AddBuffer("cluster-bounds");
 	m_clusterGridResource = m_passes.AddBuffer("cluster-grid");
+	m_exposureResource = m_passes.AddBuffer("exposure");
 	m_lightIndicesResource = m_passes.AddBuffer("light-indices");
 	m_particlesResource = m_passes.AddBuffer("particles");
 	m_particleOrderResource = m_passes.AddBuffer("particle-order");
@@ -810,6 +842,13 @@ void Renderer::CreatePassList()
 	// The screens in the world that changed, before anything samples them. Their images come and go
 	// with the screens, so the pass orders each itself (ScreenRenderer) and declares none.
 	m_screensPass = m_passes.AddPass("screens", PassKind::Graphics, {});
+
+	// The exposure the frame's light is multiplied by as it is shaded, from what the last frame's was
+	// metered at (docs/rendering.md, "Exposure"), and a copy of it for the stats.
+	m_exposurePass = m_passes.AddPass(
+	    "exposure", PassKind::Compute, {{m_exposureResource, Usage::StorageWriteCompute}});
+	m_exposureReadbackPass = m_passes.AddPass(
+	    "exposure-readback", PassKind::Transfer, {{m_exposureResource, Usage::TransferRead}});
 
 	// Each deformed draw's vertices posed into its share of the frame's deformed vertices, before any
 	// pass draws it, so every pass reads one pose.
@@ -990,6 +1029,7 @@ void Renderer::CreatePassList()
 	    {m_shadowMapResource, Usage::SampledFragment},
 	    {m_clusterGridResource, Usage::StorageReadFragment},
 	    {m_lightIndicesResource, Usage::StorageReadFragment},
+	    {m_exposureResource, Usage::StorageReadFragment},
 	    {m_particlesResource, Usage::StorageReadVertex},
 	    {m_particleOrderResource, Usage::StorageReadVertex},
 	    {m_deformedResource, deformedUse}};
@@ -1022,6 +1062,7 @@ void Renderer::CreatePassList()
 		    {{m_glossyPixelsResource, Usage::SampledFragment},
 		     {m_depthResource, Usage::SampledFragment},
 		     {m_structuresResource, Usage::StructuresReadFragment},
+		     {m_exposureResource, Usage::StorageReadFragment},
 		     {m_glossyRaysResource, Usage::ColorAttachment}});
 		m_glossyChangePass = m_passes.AddPass(
 		    "glossy-change", PassKind::Graphics,
@@ -1029,6 +1070,7 @@ void Renderer::CreatePassList()
 		     {m_glossyPixelsResource, Usage::SampledFragment},
 		     {m_depthResource, Usage::SampledFragment},
 		     {m_motionResource, Usage::SampledFragment},
+		     {m_exposureResource, Usage::StorageReadFragment},
 		     {m_glossyTilesResource, Usage::ColorAttachment}});
 		m_glossyHistoryPass = m_passes.AddPass(
 		    "glossy-history", PassKind::Graphics,
@@ -1037,6 +1079,7 @@ void Renderer::CreatePassList()
 		     {m_depthResource, Usage::SampledFragment},
 		     {m_motionResource, Usage::SampledFragment},
 		     {m_glossyTilesResource, Usage::SampledFragment},
+		     {m_exposureResource, Usage::StorageReadFragment},
 		     {m_glossyLightResource, Usage::ColorAttachment},
 		     {m_glossySurfacesResource, Usage::ColorAttachment}});
 		const std::vector<PassUse> blurUses{{m_glossyLightResource, Usage::SampledFragment},
@@ -1080,6 +1123,7 @@ void Renderer::CreatePassList()
 	    {m_shadowMapResource, Usage::SampledFragment},
 	    {m_clusterGridResource, Usage::StorageReadFragment},
 	    {m_lightIndicesResource, Usage::StorageReadFragment},
+	    {m_exposureResource, Usage::StorageReadFragment},
 	    {m_particlesResource, Usage::StorageReadVertex},
 	    {m_particleOrderResource, Usage::StorageReadVertex},
 	    {m_deformedResource, deformedUse}};
@@ -1138,6 +1182,7 @@ void Renderer::CreatePassList()
 	     {m_depthResource, Usage::SampledFragment},
 	     {m_motionResource, Usage::SampledFragment},
 	     {m_lastDepthsResource, Usage::StorageReadFragment},
+	     {m_exposureResource, Usage::StorageReadFragment},
 	     {m_hdrResource, Usage::ColorAttachment}});
 
 	// The particles that are light alone, over a copy of the frame the resolve made: the next frame's
@@ -1154,7 +1199,13 @@ void Renderer::CreatePassList()
 	     {m_stencilResource, Usage::StencilAttachment},
 	     {m_depthCopyResource, Usage::SampledFragment},
 	     {m_particlesResource, Usage::StorageReadVertex},
-	     {m_particleOrderResource, Usage::StorageReadVertex}});
+	     {m_particleOrderResource, Usage::StorageReadVertex},
+	     {m_exposureResource, Usage::StorageReadFragment}});
+
+	// The finished frame metered for the next one's exposure. Recorded where the scene's adapts.
+	m_meterPass = m_passes.AddPass(
+	    "exposure-meter", PassKind::Compute,
+	    {{m_hdrResource, Usage::SampledCompute}, {m_exposureResource, Usage::StorageWriteCompute}});
 	const auto readsFrame = [&](std::vector<PassUse> uses)
 	{
 		uses.push_back({m_sceneColourResource, Usage::SampledFragment});
@@ -1464,6 +1515,9 @@ void Renderer::CreateClusterBuffers()
 	        VK_BUFFER_USAGE_TRANSFER_DST_BIT,
 	    MemoryUse::Device, "light-indices");
 	m_clusterBoundsView.reset();
+	m_exposure = m_pDeviceContext->CreateBuffer(
+	    sizeof(GpuExposure), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+	    MemoryUse::Device, "exposure");
 }
 
 
@@ -1646,13 +1700,17 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	const VkDescriptorImageInfo prepassDepth{
 	    m_outputSampler, m_targets.depthSampleView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	// Temporal anti-aliasing's own; the other slot's deformed vertices once that slot has them.
-	const FrameData &other = m_frames[&frame == &m_frames[0] ? 1 : 0];
+	const std::uint32_t slot = &frame == &m_frames[0] ? 0 : 1;
+	const FrameData &other = m_frames[1 - slot];
 	frame.lastDeformed = other.deformed.handle;
 	const VkDescriptorBufferInfo motions{frame.motions.handle, 0, frame.motions.size};
 	const VkDescriptorBufferInfo lastDeformed{other.deformed.handle, 0, other.deformed.size};
 	const VkDescriptorBufferInfo lastDepths{m_targets.lastDepths.handle, 0, m_targets.lastDepths.size};
 	const VkDescriptorImageInfo motion{
 	    m_outputSampler, m_targets.motion.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	const VkDescriptorBufferInfo exposure{m_exposure.handle, 0, m_exposure.size};
+	const VkDescriptorImageInfo finished{
+	    m_outputSampler, Hdr(slot).view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	// Without soft shadows no program reads the masks, and any image does.
 	const auto softShadow = [&](const Target &target)
 	{
@@ -1662,7 +1720,7 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	};
 	const std::array<VkDescriptorImageInfo, 3> softShadows{
 	    softShadow(m_targets.sunMask), softShadow(m_targets.lampMask),
-	    softShadow(m_targets.lamps[&frame == &m_frames[0] ? 0 : 1])};
+	    softShadow(m_targets.lamps[slot])};
 	std::vector<VkWriteDescriptorSet> writes(24);
 	for (auto &write : writes)
 	{
@@ -1748,9 +1806,13 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	add(24, motions);
 	add(25, lastDeformed);
 	add(26, lastDepths);
+	add(kExposureBinding, exposure);
 	VkWriteDescriptorSet image = writes[23];
 	image.dstBinding = 27;
 	image.pImageInfo = &motion;
+	writes.push_back(image);
+	image.dstBinding = kFinishedFrameBinding;
+	image.pImageInfo = &finished;
 	writes.push_back(image);
 	if (m_rayShadows)
 	{
@@ -2123,6 +2185,8 @@ void Renderer::CreatePipelines()
 	if (m_meshlets)
 		m_pyramidPipeline = m_pPipelines->GetCompute("depth_pyramid", m_pyramidPipelineLayout);
 	m_temporalDepthsPipeline = m_pPipelines->GetCompute("temporal_depths", m_clusterLayout);
+	m_exposurePipeline = m_pPipelines->GetCompute("exposure", m_clusterLayout);
+	m_meterPipeline = m_pPipelines->GetCompute("meter", m_clusterLayout);
 
 	m_clusterBoundsPipeline = m_pPipelines->GetCompute("cluster_bounds", m_clusterLayout);
 	m_clusterLightsPipeline = m_pPipelines->GetCompute("cluster_lights", m_clusterLayout);
@@ -2413,7 +2477,7 @@ void Renderer::UpdateEnvironment(
 	if (sun.present)
 	{
 		light.sunDirection = glm::vec4{sun.direction, 1.0f};
-		light.sunLight = glm::vec4{sun.color * sun.intensity, static_cast<float>(sun.angularRadius)};
+		light.sunLight = glm::vec4{sun.color * sun.lux, static_cast<float>(sun.angularRadius)};
 	}
 	std::vector<std::pair<double, GpuCaptureBody>> bodies;
 	for (const SceneDrawCommand &draw : draws)
@@ -2496,6 +2560,7 @@ void Renderer::WriteFrame(
 	    camera.verticalFov, static_cast<float>(extent.width) / static_cast<float>(extent.height),
 	    camera.nearPlane);
 	PlanHistory(constants, sceneRegistry, camera, seconds);
+	PlanExposure(constants, sceneRegistry, seconds);
 	const float pixelAngle =
 	    2.0f * std::tan(camera.verticalFov * 0.5f) / static_cast<float>(std::max(extent.height, 1u));
 	constants.environment = glm::vec4(
@@ -2527,6 +2592,7 @@ void Renderer::WriteFrame(
 	constants.clusterTile = glm::vec4(ClusterTileSize(viewport), viewport);
 
 	m_frameStats = {};
+	m_frameStats.exposureValue = m_exposureShown;
 	m_pModels->ReportShares(m_frameStats);
 	m_frameStats.textureBytes = m_pMaterials->TextureBytes();
 	m_frameStats.textureBudget = m_pMaterials->TextureBudget();
@@ -2550,11 +2616,11 @@ void Renderer::WriteFrame(
 	if (const SunView sun = FindSun(sceneRegistry, camera.position); sun.present)
 	{
 		constants.sunDirection = glm::vec4(glm::vec3{sun.direction}, 1.0f);
-		constants.sunColorIntensity = glm::vec4(sun.color, sun.intensity);
+		constants.sunColorLux = glm::vec4(sun.color, sun.lux);
 		const double solidAngle = 2.0 * std::numbers::pi * (1.0 - std::cos(sun.angularRadius));
 		constants.sunDisc = glm::vec4(
 		    static_cast<float>(std::cos(sun.angularRadius)), static_cast<float>(sun.angularRadius),
-		    std::min(static_cast<float>(sun.intensity / solidAngle), kMaxSunRadiance), 0.0f);
+		    static_cast<float>(sun.lux / solidAngle), 0.0f);
 	}
 	ChooseRays(draws, camera);
 	constants.sunDisc.w = m_frameSoftShadows ? 1.0f : 0.0f;
@@ -2637,7 +2703,8 @@ void Renderer::PlanHistory(
 	m_frameView = {camera, Scene::ActiveCamera(sceneRegistry), constants.projection};
 	const bool held = seconds <= 0.0;
 	const bool wasHeld = std::exchange(m_lastHeld, held);
-	m_frameHistory = m_lastView && !held && !wasHeld && m_lastView->entity == m_frameView.entity &&
+	m_clockRuns = !held && !wasHeld;
+	m_frameHistory = m_lastView && m_clockRuns && m_lastView->entity == m_frameView.entity &&
 	                 !CameraJumped(m_lastView->camera, camera);
 	m_jitterIndex = m_frameHistory ? m_jitterIndex + 1 : 0;
 
@@ -2647,6 +2714,41 @@ void Renderer::PlanHistory(
 	constants.projection = Jittered(
 	    constants.projection, m_jitter,
 	    {static_cast<float>(extent.width), static_cast<float>(extent.height)});
+}
+
+
+void Renderer::SetExposure(float value, float share)
+{
+	if (!(value >= Scene::kLeastExposureValue && value <= Scene::kMostExposureValue))
+		throw std::invalid_argument(
+		    std::format(
+		        "An exposure value is from {} to {}, not {}", Scene::kLeastExposureValue,
+		        Scene::kMostExposureValue, value));
+	m_heldExposure = value;
+	m_exposureShare = std::clamp(share, 0.0f, 1.0f);
+}
+
+
+void Renderer::PlanExposure(FrameUBO &constants, const entt::registry &sceneRegistry, double seconds)
+{
+	// The scene loader allows one.
+	Scene::ExposureComponent scene;
+	for (const auto [entity, exposure] : sceneRegistry.view<const Scene::ExposureComponent>().each())
+		scene = exposure;
+	const bool changed = m_sceneExposure != scene;
+	m_sceneExposure = scene;
+	const bool adapts = scene.least < scene.most;
+
+	// Nothing adapts over a frame the clock was held in, so a fixed-step run adapts by the same frames
+	// however many it held it for while it loaded.
+	const bool wasMetered = std::exchange(
+	    m_frameMeters,
+	    adapts && (m_debugView == DebugView::Shaded || m_debugView == DebugView::Linear));
+	const bool follows = adapts && !changed && wasMetered && m_clockRuns;
+	constants.exposing = {
+	    adapts ? 0.0f : ExposureOf(std::lerp(scene.value, m_heldExposure, m_exposureShare)),
+	    m_heldExposure, m_exposureShare, follows ? static_cast<float>(seconds) : 0.0f};
+	constants.exposureRange = {scene.value, scene.least, scene.most, adapts && !changed ? 0.0f : 1.0f};
 }
 
 
@@ -3685,8 +3787,6 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	// Glossy reflections are laid over the opaque surfaces before what is drawn over those, which then
 	// has a pass of its own too. A view that shows something else of a surface than its light has none.
 	m_lastGlossy = m_frameGlossy;
-	m_lastGlossyExposure = m_glossyExposure;
-	m_glossyExposure = std::max(m_exposure, kLeastTemporalExposure);
 	m_frameGlossy = m_paths.glossyReflections.enabled && m_frameRayReflections && m_frameHistory &&
 	                (m_debugView == DebugView::Shaded || m_debugView == DebugView::Linear ||
 	                 m_debugView == DebugView::Motion) &&
@@ -3795,7 +3895,7 @@ void Renderer::WriteLights(
 
 		// A light whose intensity moves with time shines as it does at this frame's moment.
 		Scene::LightComponent shining = light;
-		shining.intensity = Scene::LightIntensityAt(light, m_presentationTime);
+		shining.lumens = Scene::LightLumensAt(light, m_presentationTime);
 		GpuLight packed = PackLight(shining, glm::vec3{relative}, glm::vec3{direction});
 		packed.lamp.y = static_cast<float>(1 + entt::to_entity(entity) % Glsl::kMostLamps);
 		if (lightsMirrored)
@@ -4457,6 +4557,7 @@ bool Renderer::Render(
 	}
 	if (sceneReplaced)
 	{
+		m_sceneExposure.reset();
 		m_pModels->ReleaseUnresolved();
 		m_pMaterials->ReleaseUnresolved();
 	}
@@ -4478,6 +4579,10 @@ bool Renderer::Render(
 		    m_lightIndices.size, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Readback,
 		    "light-indices-readback-" + slot);
 	}
+	if (frame.exposureReadback.handle == VK_NULL_HANDLE)
+		frame.exposureReadback = m_pDeviceContext->CreateBuffer(
+		    kExposureReadBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Readback,
+		    "exposure-readback-" + std::to_string(m_currentFrame));
 	m_pOverlay->Prepare(m_currentFrame, overlay, m_targets.extent);
 	if (!m_screenshotRequests.empty())
 	{
@@ -4654,6 +4759,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 	bound[m_uiStencilResource.index] = {m_targets.uiStencil.handle, VK_IMAGE_ASPECT_STENCIL_BIT};
 	bound[m_clusterBoundsResource.index] = {VK_NULL_HANDLE, 0, m_clusterBounds.handle};
 	bound[m_clusterGridResource.index] = {VK_NULL_HANDLE, 0, m_clusterGrid.handle};
+	bound[m_exposureResource.index] = {VK_NULL_HANDLE, 0, m_exposure.handle};
 	bound[m_lightIndicesResource.index] = {VK_NULL_HANDLE, 0, m_lightIndices.handle};
 	bound[m_particlesResource.index] = {VK_NULL_HANDLE, 0, m_particles.handle};
 	bound[m_particleOrderResource.index] = {VK_NULL_HANDLE, 0, m_particleOrder.handle};
@@ -4774,6 +4880,12 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 			vkCmdFillBuffer(commandBuffer, m_targets.lastDepths.handle, 0, VK_WHOLE_SIZE, 0);
 		else if (planned.pass == m_temporalDepthsPass)
 			RecordTemporalDepths(frame, commandBuffer);
+		else if (planned.pass == m_exposurePass)
+			RecordExposure(frame, commandBuffer);
+		else if (planned.pass == m_exposureReadbackPass)
+			RecordExposureReadback(frame, commandBuffer);
+		else if (planned.pass == m_meterPass)
+			RecordMeter(frame, commandBuffer);
 		else if (m_sunShadowPasses.Has(planned.pass))
 			RecordSoftShadows(frame, commandBuffer, planned.pass, false);
 		else if (m_lampShadowPasses.Has(planned.pass))
@@ -5143,6 +5255,39 @@ void Renderer::RecordTemporalDepths(const FrameData &frame, VkCommandBuffer comm
 }
 
 
+void Renderer::RecordExposure(const FrameData &frame, VkCommandBuffer commandBuffer) const
+{
+	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_exposurePipeline);
+	vkCmdBindDescriptorSets(
+	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_clusterLayout, 0, 1, &frame.frameSet, 0,
+	    nullptr);
+	vkCmdDispatch(commandBuffer, 1, 1, 1);
+}
+
+
+void Renderer::RecordExposureReadback(FrameData &frame, VkCommandBuffer commandBuffer) const
+{
+	const VkBufferCopy copy{0, 0, kExposureReadBytes};
+	vkCmdCopyBuffer(commandBuffer, m_exposure.handle, frame.exposureReadback.handle, 1, &copy);
+	RecordHostRead(commandBuffer);
+	frame.exposurePending = true;
+}
+
+
+void Renderer::RecordMeter(const FrameData &frame, VkCommandBuffer commandBuffer) const
+{
+	if (!m_frameMeters)
+		return;
+	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_meterPipeline);
+	vkCmdBindDescriptorSets(
+	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_clusterLayout, 0, 1, &frame.frameSet, 0,
+	    nullptr);
+	vkCmdDispatch(
+	    commandBuffer, Math::DivideUp(m_targets.extent.width, kMeterGroupPixels),
+	    Math::DivideUp(m_targets.extent.height, kMeterGroupPixels), 1);
+}
+
+
 void Renderer::RecordOverlaidMotion(const FrameData &frame, VkCommandBuffer commandBuffer) const
 {
 	if (!m_frameHistory || (!m_frameFringes && !m_frameRefraction))
@@ -5216,7 +5361,6 @@ void Renderer::RecordTemporalResolve(const FrameData &frame, VkCommandBuffer com
 	pass.extent = m_targets.extent;
 	pass.pipeline = m_temporalPipeline;
 	pass.set = kPostTemporal;
-	pass.first = {std::max(m_exposure, kLeastTemporalExposure), 0.0f, 0.0f, 0.0f};
 	RecordFullscreen(frame, commandBuffer, pass);
 }
 
@@ -5331,20 +5475,7 @@ void Renderer::RecordClusterReadback(FrameData &frame, VkCommandBuffer commandBu
 	vkCmdCopyBuffer(commandBuffer, m_clusterGrid.handle, frame.gridReadback.handle, 1, &grid);
 	const VkBufferCopy list{0, 0, m_lightIndices.size};
 	vkCmdCopyBuffer(commandBuffer, m_lightIndices.handle, frame.indexReadback.handle, 1, &list);
-
-	// The copies made available to the host, which reads them once the slot's fence is waited on;
-	// the fence alone makes device writes visible to the device, not to the host's reads.
-	VkMemoryBarrier2 toHost{};
-	toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-	toHost.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-	toHost.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-	toHost.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
-	toHost.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
-	VkDependencyInfo dependency{};
-	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-	dependency.memoryBarrierCount = 1;
-	dependency.pMemoryBarriers = &toHost;
-	vkCmdPipelineBarrier2(commandBuffer, &dependency);
+	RecordHostRead(commandBuffer);
 	frame.checkPending = true;
 }
 
@@ -5377,19 +5508,7 @@ void Renderer::RecordScreenshot(
 	vkCmdCopyImageToBuffer(
 	    commandBuffer, m_pSwapchain->GetImage(imageIndex), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
 	    frame.screenshotReadback.handle, 1, &region);
-
-	// As the cluster check's copies are: made available to the host, which reads them after the fence.
-	VkMemoryBarrier2 toHost{};
-	toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-	toHost.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-	toHost.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-	toHost.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
-	toHost.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
-	VkDependencyInfo dependency{};
-	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-	dependency.memoryBarrierCount = 1;
-	dependency.pMemoryBarriers = &toHost;
-	vkCmdPipelineBarrier2(commandBuffer, &dependency);
+	RecordHostRead(commandBuffer);
 	frame.screenshotPending = true;
 }
 
@@ -5864,7 +5983,7 @@ void Renderer::RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffe
 	    static_cast<uint32_t>(sets.size()), sets.data(), 0, nullptr);
 	const PostPushConstants output{
 	    glm::vec4{m_fadeColor, m_fade},
-	    glm::vec4{m_exposure, m_bloom, m_pSwapchain->EncodesSrgb() ? 0.0f : 1.0f, m_grade.Strength()},
+	    glm::vec4{0.0f, m_bloom, m_pSwapchain->EncodesSrgb() ? 0.0f : 1.0f, m_grade.Strength()},
 	    glm::vec4{m_letterbox, m_grade.FromStrength(), m_grade.Mix(), 0.0f},
 	    glm::vec4{m_focus, m_fNumber, m_depthOfFieldShown, 0.0f},
 	    glm::vec4{m_grade.SequenceStrength(), m_grade.SequenceWeight(), 0.0f, 0.0f}};
@@ -6014,7 +6133,6 @@ void Renderer::RecordGlossy(
 	if (!m_frameGlossy)
 		return;
 	const glm::vec2 sample = kPixelCentre - m_jitter;
-	const float exposure = m_glossyExposure;
 	const float history = m_lastGlossy ? 1.0f : 0.0f;
 	FullscreenPass pass;
 	pass.extent = m_targets.extent;
@@ -6041,7 +6159,7 @@ void Renderer::RecordGlossy(
 		pass.extent = m_targets.glossyTilesExtent;
 		pass.pipeline = m_glossyChangePipeline;
 		pass.set = kPostGlossyChange;
-		pass.first = {exposure, history, exposure / m_lastGlossyExposure, 0.0f};
+		pass.first = {0.0f, history, 0.0f, 0.0f};
 	}
 	else if (passIndex == m_glossyHistoryPass)
 	{
@@ -6049,7 +6167,7 @@ void Renderer::RecordGlossy(
 		pass.secondTarget = m_targets.glossySurfaces[m_currentFrame].view;
 		pass.pipeline = m_glossyHistoryPipeline;
 		pass.set = kPostGlossyHistory;
-		pass.first = {exposure, history, 0.0f, 0.0f};
+		pass.first = {0.0f, history, 0.0f, 0.0f};
 	}
 	else
 	{

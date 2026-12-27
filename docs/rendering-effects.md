@@ -172,7 +172,7 @@ first frame shown. Its first burst is spread with them. That is its first frame 
 pulse drew it before, and the particles such a pulse left are stepped by the frame's seconds, not
 the lifetime; an emitter whose slots all fill is born exactly its `capacity`.
 
-A sprite adds its colour times its intensity (the colour's alpha), in the HDR target's linear units.
+A sprite adds its colour times its luminance (the colour's alpha), in [nits](rendering.md#light-units).
 It hides its `opacity` share of what is behind it. With a non-zero `albedo` it is also lit, as a
 small dusty sphere would be: by the sun through its shadow cascades, the clustered lights and the
 sky (`ShadeVolume` in `lighting.glsl`, by Lambert's phase law for a sphere).
@@ -671,7 +671,7 @@ The entity is turned so its -Z points along +X:
 ```
 
 The same file has lit smoke (`opacity: 0.6`, `albedo: [0.55, 0.55, 0.56]`, no light of its own),
-which its opacity sorts, and sparks (a high intensity in `color`'s alpha, a short `stretch`). A
+which its opacity sorts, and sparks (many nits in `color`'s alpha, a short `stretch`). A
 mist that fades into the deck and the wall it meets adds `soft: 0.5`
 (`source/test/content/scene/particles.yaml`). Every field, its unit and its
 default are in `Scene::ParticleEmitterComponent` (`scene/Components.h`).

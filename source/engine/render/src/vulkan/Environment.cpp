@@ -101,8 +101,8 @@ GpuSky PackSky(const Scene::SkyComponent &sky)
 	GpuSky gpu;
 	const float radius =
 	    sky.stars > 0.0f ? std::sqrt(sky.stars / (2.0f * std::numbers::pi_v<float>)) : 0.0f;
-	const bool stars = radius > 0.0f && sky.starFlux > 0.0f;
-	gpu.stars = glm::vec4(radius, sky.starFlux, stars ? 0.06f / radius : 0.0f, stars ? 1.0f : 0.0f);
+	const bool stars = radius > 0.0f && sky.starLux > 0.0f;
+	gpu.stars = glm::vec4(radius, sky.starLux, stars ? 0.06f / radius : 0.0f, stars ? 1.0f : 0.0f);
 	gpu.band = glm::vec4(glm::normalize(sky.bandNormal), sky.bandWidth);
 	gpu.bandColor = glm::vec4(sky.bandColor, 0.0f);
 	gpu.nebula = glm::vec4(sky.nebulaColor, sky.nebulaScale);

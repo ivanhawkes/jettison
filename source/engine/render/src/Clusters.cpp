@@ -122,7 +122,7 @@ GpuLight PackLight(
 {
 	GpuLight packed;
 	packed.positionRange = glm::vec4{renderPosition, light.range};
-	packed.colorIntensity = glm::vec4{light.color, light.intensity};
+	packed.colorCandelas = glm::vec4{light.color, light.lumens / Scene::LightSolidAngle(light)};
 	const float casts = light.castsShadows ? Glsl::kLightCasts : 0.0f;
 	packed.directionType.w = Glsl::kLightPoint + casts;
 	packed.lamp.x = light.castsShadows ? light.size * 0.5f : 0.0f;

@@ -120,6 +120,10 @@ struct FrameStats
 	std::uint64_t rayDeformedBytes{0};
 	std::uint64_t rayTopBytes{0};
 
+	// The exposure value a frame was shown at (docs/rendering.md, "Exposure"): the last the GPU is
+	// known to have done with, two frames before or so.
+	float exposureValue{0.0f};
+
 	// What the material textures hold on the device as the frame was prepared, every level each has
 	// (docs/rendering.md, "Streaming textures"), and the texture budget ("The texture budget").
 	std::uint64_t textureBytes{0};

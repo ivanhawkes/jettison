@@ -118,7 +118,7 @@ entt::entity AddSpark(entt::registry &registry)
 	emitter.lifetime = 10.0f;
 	emitter.speed = 8.9f;
 	emitter.size = glm::vec2{0.06f};
-	emitter.color = {1.0f, 1.0f, 1.0f, 20.0f};
+	emitter.color = {1.0f, 1.0f, 1.0f, 20'000.0f};
 	emitter.colorEnd = emitter.color;
 	emitter.capacity = 1;
 	return spark;
@@ -318,11 +318,11 @@ TEST_CASE("Temporal: a history's age and hold come back from a half float, and i
 	const glm::vec3 colour{12.0f, 0.3f, 2.0f};
 	const glm::vec3 back = Glsl::FromLumaChroma(Glsl::LumaChroma(Glsl::Compressed(colour, 0.8f)));
 	CHECK(glm::length(Glsl::Expanded(back, 0.8f) - colour) < 0.01f);
-	for (const float exposure : {0.1f, 1.0f, 8.0f})
+	for (const float compressed : {0.1f, 1.0f})
 	{
 		const glm::vec3 sun{Glsl::kMostRadiance};
 		CHECK(
-		    Glsl::Expanded(Glsl::Compressed(sun, exposure), exposure).x ==
+		    Glsl::Expanded(Glsl::Compressed(sun, compressed), compressed).x ==
 		    doctest::Approx(sun.x).epsilon(0.02));
 	}
 }
@@ -333,12 +333,12 @@ TEST_CASE(
 {
 	const auto averaged = [](float bright, float share)
 	{
-		const float exposure = Glsl::CompressionExposure(bright, 1.0f);
-		return Glsl::Expanded(Glsl::Compressed(glm::vec3{bright}, exposure) * share, exposure).x;
+		const float compressed = Glsl::CompressionShare(bright);
+		return Glsl::Expanded(Glsl::Compressed(glm::vec3{bright}, compressed) * share, compressed).x;
 	};
 	CHECK(averaged(30000.0f, 0.9f) > 0.75f * 30000.0f);
 	CHECK(averaged(10.0f, 0.5f) < 1.0f);
-	CHECK(Glsl::CompressionExposure(1.0f, 0.5f) == doctest::Approx(0.5f).epsilon(0.001));
+	CHECK(Glsl::CompressionShare(0.5f) == doctest::Approx(1.0f).epsilon(0.001));
 }
 
 
@@ -484,27 +484,28 @@ TEST_CASE("Temporal: a light far brighter than white keeps all its light, up to 
 	if (!stage.pRenderer)
 		return;
 
-	// As bright as the sun's disc, by an exposure that shows it as the plain material's is by another.
-	const float radiance = 20000.0f;
+	// As bright in the frame as the sun's disc, at an exposure that shows it ten times as bright as the
+	// scene's own does; and then at one that shows it as the plain material's is by another.
+	const float brighter = 2000.0f;
 	const float shown = 0.2f;
 	stage.Put(
 	    "base/materials/sun.material.yaml", "version: 1\nprogram: mesh\nparameters:\n"
 	                                        "  - {name: baseColor, value: [0, 0, 0, 1]}\n"
-	                                        "  - {name: emissive, value: [1, 1, 1, 20000]}\n");
+	                                        "  - {name: emissive, value: [1, 1, 1, 2.0e6]}\n");
 	entt::registry &registry = stage.scene.Registry();
 	registry.get<Scene::WorldTransformComponent>(stage.box).matrix =
 	    glm::rotate(glm::dmat4{1.0}, 0.2, {0.0, 0.0, 1.0});
 	const auto middle = [](const TextureData &frame)
 	{ return Channel(frame, frame.width / 2, frame.height / 2, 0); };
-	stage.pRenderer->SetExposure(shown);
+	stage.pRenderer->SetExposure(ExposureShowing(shown), 1.0f);
 	const int whole = middle(stage.Shot());
-	stage.pRenderer->SetExposure(shown / 2.0f);
+	stage.pRenderer->SetExposure(ExposureShowing(shown / 2.0f), 1.0f);
 	const int half = middle(stage.Shot());
 
 	registry.get<Scene::MeshComponent>(stage.box).material = "materials/sun.material.yaml";
-	stage.pRenderer->SetExposure(1.0f);
+	stage.pRenderer->SetExposure(ExposureShowing(10.0f), 1.0f);
 	stage.Frames(Stage::kSettled);
-	stage.pRenderer->SetExposure(shown / radiance);
+	stage.pRenderer->SetExposure(ExposureShowing(shown / brighter), 1.0f);
 	const TextureData frame = stage.Shot();
 	CHECK(std::abs(middle(frame) - whole) <= 1);
 

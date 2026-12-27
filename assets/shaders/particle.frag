@@ -62,7 +62,7 @@ void main()
 	    emitter.layering.y);
 #endif
 	float cover = fragColor.a * falloff;
-	vec3 light = fragColor.rgb * falloff;
+	vec3 light = Exposed(fragColor.rgb) * falloff;
 	float laid = emitter.layering.z != 0.0 ? PassingLight(light) : LaidOver(light);
 #ifndef LIGHT_ALONE
 	if (emitter.albedo.a != 0.0)

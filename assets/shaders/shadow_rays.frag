@@ -73,7 +73,7 @@ StrongestLamp FindLamp(vec3 position, vec3 normal, float viewDepth)
 		if (light.lamp.x <= 0.0)
 			continue;
 		LightArrival arrival = ArrivalOf(light, position);
-		float sends = light.colorIntensity.a * arrival.attenuation * dot(normal, arrival.direction);
+		float sends = light.colorCandelas.a * arrival.attenuation * dot(normal, arrival.direction);
 		if (sends > strongest.sends)
 			strongest = StrongestLamp(at, sends, strongest.sends);
 		else

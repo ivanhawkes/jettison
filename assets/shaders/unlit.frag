@@ -4,6 +4,7 @@
 
 #include "draw.glsl"
 #include "fade_in.glsl"
+#include "frame.glsl"
 #include "material.glsl"
 #include "mesh_tex_coords.glsl"
 
@@ -12,8 +13,7 @@
 // shown rather than shaded. Its vertex stage is mesh.vert built with UNLIT.
 const uint kColorTexture = 0u;
 
-// rgb: colour, a: intensity in the HDR target's linear units, multiplied by the texture and the
-// vertex colour.
+// rgb: colour, a: luminance in nits, multiplied by the texture and the vertex colour.
 const uint kColor = 0u;
 
 layout(location = 0) in vec4 fragColor;
@@ -31,7 +31,7 @@ void main()
 	// All of it is glow, so the instance's scale on its glow is on the whole colour.
 	vec4 color = MaterialParameter(kColor) * fragEmissiveScale;
 	vec4 texel = MaterialTexture(kColorTexture, MaterialTexCoord(kColorTexture));
-	outColor = vec4(texel.rgb * fragColor.rgb * color.rgb * color.a, texel.a);
+	outColor = vec4(Exposed(texel.rgb * fragColor.rgb * color.rgb * color.a), texel.a);
 	// Last, so every derivative above is taken with the whole quad.
 	if (!kDepthLaid && FadedOut(fragFade))
 		discard;

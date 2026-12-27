@@ -131,9 +131,9 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
-	void SetExposure(float exposure) override
+	void SetExposure(float value, float share) override
 	{
-		m_pRenderer->SetExposure(exposure);
+		m_pRenderer->SetExposure(value, share);
 	}
 
 

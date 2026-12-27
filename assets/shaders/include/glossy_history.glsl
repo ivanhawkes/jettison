@@ -30,9 +30,9 @@ struct GlossyHistory
 // How far apart two pixels' reflections may be, as a share, and still be of one lobe (AlikeLobes).
 const float kLeastAlike = 0.25;
 
-vec3 RayLight(uint light, float exposure)
+vec3 RayLight(uint light)
 {
-	return BoundRay(UnpackLight(light), exposure);
+	return BoundRay(UnpackLight(light));
 }
 
 // How much a surface's reversed depth changes from a pixel to the next, across and down, on the side it changes less: a
@@ -111,7 +111,8 @@ GlossyHistory LastGlossy(ivec2 pixel, float depth, uvec2 marked, float reach)
 		}
 		if (weights > 0.0)
 		{
-			sum.light /= weights;
+			// At this frame's exposure, not the last's.
+			sum.light = sum.light / weights * exposure.change;
 			sum.reach = weights / sum.reach;
 			sum.age = min(sum.age / weights, MostGlossyFrames(lobe, motion));
 			sum.motion = motion;

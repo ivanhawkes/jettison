@@ -9,7 +9,7 @@ entities:
       translation: [-4.0e10, 3.0e10, 6.0e10]
     sun:
       color: [1, 0.95, 0.88]
-      intensity: 3.4
+      lux: 3400
   - id: eye
     transform:
       translation: [0, 1.6, 0]

@@ -55,14 +55,14 @@ const uint kSkinTexture = 31u;
 
 // The parameters, in the descriptor's order.
 const uint kBaseColor = 0u;
-// rgb: colour, a: intensity, multiplied by the emissive texture.
+// rgb: colour, a: luminance in nits, multiplied by the emissive texture.
 const uint kEmissive = 1u;
 // x: metallic, y: perceptual roughness, multiplied by the texture's blue and green.
 const uint kMetallicRoughness = 2u;
 #ifndef TRIPLANAR
 // x: the normal map's scale, glTF's normalTexture.scale.
 const uint kNormalScale = 3u;
-// x: KHR_materials_emissive_strength, which multiplies the emissive's intensity.
+// x: KHR_materials_emissive_strength, which multiplies the emissive's luminance.
 const uint kEmissiveStrength = 4u;
 // The extensions' parameters the lobes read, with their channels as mesh.program.yaml has them.
 const uint kIor = 5u;
@@ -188,14 +188,14 @@ vec4 LobeTexture(uint slot)
 
 // The opaque copy where a render-space point falls on the screen, at the level the glTF Sample Viewer
 // reads for a roughness: the copy's width in levels times the roughness the IOR leaves the light let
-// through (TransmissionRoughness).
+// through (TransmissionRoughness). In nits, as the light it is added to is: the copy is of what is exposed.
 vec3 OpaqueBehind(vec3 renderPosition, float roughness, float ior)
 {
 	vec4 clip = frame.projection * frame.view * vec4(renderPosition, 1.0);
 	vec2 coordinate = clamp(clip.xy / clip.w * 0.5 + 0.5, vec2(0.0), vec2(1.0));
 	float level =
 	    log2(float(textureSize(opaqueCopy, 0).x)) * TransmissionRoughness(roughness, ior);
-	return textureLod(opaqueCopy, coordinate, level).rgb;
+	return textureLod(opaqueCopy, coordinate, level).rgb / exposure.scale;
 }
 
 // The principled lobes this variant is built with, from the material's parameters and maps, over
@@ -579,7 +579,7 @@ void main()
 	if (!showWrinkles && !darkensOnly)
 		lit = ShadeSurfaceSunlit(
 		    surface, lobes, normal, fragRenderPosition, vec3(1.0), access * surfaceTexel.r);
-	vec3 colour = lit + emissiveTexel * emissive.rgb * emissive.a;
+	vec3 colour = lit + Exposed(emissiveTexel * emissive.rgb * emissive.a);
 	// Once the colour is made, so every derivative it took was taken with the whole quad.
 	if ((!kDepthLaid || DrawsFringe()) && FadedOut(fragFade))
 		discard;

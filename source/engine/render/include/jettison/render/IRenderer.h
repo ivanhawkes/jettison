@@ -265,9 +265,11 @@ class IRenderer
 	// resources hot-reload, before the frame is drawn.
 	virtual std::size_t ReloadChangedPrograms() = 0;
 
-	// The linear scale applied to the HDR target on its way to the display, before tonemapping. The
-	// scene's colour grade (Scene::ColourGradeComponent) is applied after it, to the display's colours.
-	virtual void SetExposure(float exposure) = 0;
+	// An exposure value held over the scene's exposure (Scene::ExposureComponent) by a share of it from
+	// 0 (the scene's alone) to 1: a cinematic's shot, or the dev tools' (docs/rendering.md,
+	// "Exposure"). Throws std::invalid_argument for a value outside Scene::kLeastExposureValue to
+	// kMostExposureValue. The one that is shown is FrameStats::exposureValue.
+	virtual void SetExposure(float value, float share) = 0;
 
 	// A colour over the scene, by an amount from 0 (none) to 1 (the whole frame): a game's fade between
 	// two scenes. Mixed in after tonemapping, in display light, and under the UI, so

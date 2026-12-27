@@ -80,7 +80,7 @@ struct LightRecord
 {
 	LightType type{LightType::Point};
 	glm::vec3 color{LightComponent{}.color};
-	float intensity{LightComponent{}.intensity};
+	float lumens{LightComponent{}.lumens};
 	std::optional<float> range;
 	std::optional<float> innerConeAngle;
 	std::optional<float> outerConeAngle;
@@ -115,7 +115,7 @@ struct SkyRecord
 {
 	std::uint32_t seed{SkyComponent{}.seed};
 	float stars{SkyComponent{}.stars};
-	float starFlux{SkyComponent{}.starFlux};
+	float starLux{SkyComponent{}.starLux};
 	BandRecord band;
 	NebulaRecord nebula;
 };
@@ -203,6 +203,7 @@ struct EntityRecord
 	std::optional<SunComponent> sun;
 	std::optional<SkyRecord> sky;
 	std::optional<ColourGradeComponent> grade;
+	std::optional<ExposureComponent> exposure;
 	std::optional<BodyComponent> body;
 	std::optional<AtmosphereComponent> atmosphere;
 	std::optional<RingsComponent> rings;
@@ -280,7 +281,11 @@ void RegisterTypes()
 		    .Field<&CameraRecord::orbit>("orbit", kSaved);
 		RegisterType<SunComponent>("Scene.Sun")
 		    .Field<&SunComponent::color>("color", kSaved)
-		    .Field<&SunComponent::intensity>("intensity", kSaved);
+		    .Field<&SunComponent::lux>("lux", kSaved);
+		RegisterType<ExposureComponent>("Scene.Exposure")
+		    .Field<&ExposureComponent::value>("value", kSaved)
+		    .Field<&ExposureComponent::least>("least", kSaved)
+		    .Field<&ExposureComponent::most>("most", kSaved);
 		RegisterType<ColourGradeComponent>("Scene.ColourGrade")
 		    .Field<&ColourGradeComponent::lut>("lut", kSaved)
 		    .Field<&ColourGradeComponent::strength>("strength", kSaved)
@@ -295,7 +300,7 @@ void RegisterTypes()
 		RegisterType<SkyRecord>("Scene.Sky")
 		    .Field<&SkyRecord::seed>("seed", kSaved)
 		    .Field<&SkyRecord::stars>("stars", kSaved)
-		    .Field<&SkyRecord::starFlux>("starFlux", kSaved)
+		    .Field<&SkyRecord::starLux>("starLux", kSaved)
 		    .Field<&SkyRecord::band>("band", kSaved)
 		    .Field<&SkyRecord::nebula>("nebula", kSaved);
 		RegisterType<BodyComponent>("Scene.Body").Field<&BodyComponent::name>("body", kSaved);
@@ -316,7 +321,7 @@ void RegisterTypes()
 		RegisterType<LightRecord>("Scene.Light")
 		    .Field<&LightRecord::type>("type", kSaved)
 		    .Field<&LightRecord::color>("color", kSaved)
-		    .Field<&LightRecord::intensity>("intensity", kSaved)
+		    .Field<&LightRecord::lumens>("lumens", kSaved)
 		    .Field<&LightRecord::range>("range", kSaved)
 		    .Field<&LightRecord::innerConeAngle>("innerConeAngle", kSaved)
 		    .Field<&LightRecord::outerConeAngle>("outerConeAngle", kSaved)
@@ -394,6 +399,7 @@ void RegisterTypes()
 		    .Field<&EntityRecord::sun>("sun", kSaved)
 		    .Field<&EntityRecord::sky>("sky", kSaved)
 		    .Field<&EntityRecord::grade>("grade", kSaved)
+		    .Field<&EntityRecord::exposure>("exposure", kSaved)
 		    .Field<&EntityRecord::body>("body", kSaved)
 		    .Field<&EntityRecord::atmosphere>("atmosphere", kSaved)
 		    .Field<&EntityRecord::rings>("rings", kSaved)
@@ -442,7 +448,7 @@ void CheckLightAnimation(const LightRecord &light, const std::string &id)
 		Refuse("Light '" + id + "' animates with a period that is not positive and finite");
 	if (!(animation.from >= 0.0f) || !(animation.to >= 0.0f) || !std::isfinite(animation.from) ||
 	    !std::isfinite(animation.to))
-		Refuse("Light '" + id + "' animates its intensity by a share that is negative or not finite");
+		Refuse("Light '" + id + "' animates its lumens by a share that is negative or not finite");
 }
 
 
@@ -462,8 +468,8 @@ void CheckLight(const LightRecord &light, const std::string &id)
 {
 	if (!light.range)
 		Refuse("Light '" + id + "' needs a range: a local light lights nothing past it");
-	if (light.intensity < 0.0f)
-		Refuse("Light intensity cannot be negative: " + id);
+	if (!(light.lumens >= 0.0f) || !std::isfinite(light.lumens))
+		Refuse("Light lumens cannot be negative, and must be finite: " + id);
 	if (!(*light.range > 0.0f) || !std::isfinite(*light.range))
 		Refuse("Light range must be positive and finite: " + id);
 	if (!(light.size >= 0.0f) || !std::isfinite(light.size))
@@ -488,15 +494,31 @@ void CheckLight(const LightRecord &light, const std::string &id)
 }
 
 
+void CheckExposure(const ExposureComponent &exposure, const std::string &id)
+{
+	const auto within = [](float value)
+	{ return value >= kLeastExposureValue && value <= kMostExposureValue; };
+	if (!within(exposure.value) || !within(exposure.least) || !within(exposure.most))
+		Refuse(
+		    std::format(
+		        "Exposure values are from {} to {}: {}", kLeastExposureValue, kMostExposureValue, id));
+	if (exposure.least > exposure.most)
+		Refuse("An exposure adapts from a least value to a most: " + id);
+	if (exposure.least < exposure.most &&
+	    (exposure.value < exposure.least || exposure.value > exposure.most))
+		Refuse("An exposure that adapts starts between its least value and its most: " + id);
+}
+
+
 void CheckSky(const SkyRecord &sky, const std::string &id)
 {
 	const auto negative = [](const glm::vec3 &value)
 	{ return value.x < 0.0f || value.y < 0.0f || value.z < 0.0f; };
-	if (!(sky.stars >= 0.0f) || !(sky.starFlux >= 0.0f) || !(sky.band.width > 0.0f) ||
+	if (!(sky.stars >= 0.0f) || !(sky.starLux >= 0.0f) || !(sky.band.width > 0.0f) ||
 	    !(sky.nebula.scale > 0.0f) || negative(sky.band.color) || negative(sky.nebula.color))
 		Refuse(
-		    "Sky stars, flux and colours cannot be negative, and the band's width and the nebula's "
-		    "scale must be positive: " +
+		    "Sky stars, their lux and colours cannot be negative, and the band's width and the "
+		    "nebula's scale must be positive: " +
 		    id);
 	if (glm::length(sky.band.normal) == 0.0f)
 		Refuse("Sky band normal cannot be zero: " + id);
@@ -641,6 +663,7 @@ void Validate(const SceneDocument &document)
 	std::size_t suns = 0;
 	std::size_t skies = 0;
 	std::size_t grades = 0;
+	std::size_t exposures = 0;
 	for (const EntityRecord &entity : document.entities)
 	{
 		const std::string &id = entity.id;
@@ -674,8 +697,8 @@ void Validate(const SceneDocument &document)
 			        entity.mask->game));
 		if (entity.sun)
 		{
-			if (entity.sun->intensity < 0.0f)
-				Refuse("Sun intensity cannot be negative: " + id);
+			if (!(entity.sun->lux >= 0.0f) || !std::isfinite(entity.sun->lux))
+				Refuse("Sun lux cannot be negative, and must be finite: " + id);
 			if (++suns > 1)
 				Refuse("A scene can have only one sun");
 		}
@@ -684,6 +707,12 @@ void Validate(const SceneDocument &document)
 			CheckSky(*entity.sky, id);
 			if (++skies > 1)
 				Refuse("A scene can have only one sky");
+		}
+		if (entity.exposure)
+		{
+			CheckExposure(*entity.exposure, id);
+			if (++exposures > 1)
+				Refuse("A scene can have only one exposure");
 		}
 		if (entity.grade)
 		{
@@ -766,7 +795,7 @@ LightComponent ToComponent(const LightRecord &record)
 	LightComponent light;
 	light.type = record.type;
 	light.color = record.color;
-	light.intensity = record.intensity;
+	light.lumens = record.lumens;
 	light.range = *record.range;
 	light.innerConeAngle = record.innerConeAngle.value_or(light.innerConeAngle);
 	light.outerConeAngle = record.outerConeAngle.value_or(light.outerConeAngle);
@@ -783,7 +812,7 @@ LightRecord ToRecord(const LightComponent &light)
 	LightRecord record;
 	record.type = light.type;
 	record.color = light.color;
-	record.intensity = light.intensity;
+	record.lumens = light.lumens;
 	record.range = light.range;
 	if (light.type == LightType::Spot)
 	{
@@ -800,7 +829,7 @@ LightRecord ToRecord(const LightComponent &light)
 
 SkyComponent ToComponent(const SkyRecord &record)
 {
-	return {record.seed,       record.stars,      record.starFlux,     record.band.normal,
+	return {record.seed,       record.stars,      record.starLux,      record.band.normal,
 	        record.band.width, record.band.color, record.nebula.color, record.nebula.scale};
 }
 
@@ -810,7 +839,7 @@ SkyRecord ToRecord(const SkyComponent &sky)
 	return {
 	    sky.seed,
 	    sky.stars,
-	    sky.starFlux,
+	    sky.starLux,
 	    {sky.bandNormal, sky.bandWidth, sky.bandColor},
 	    {sky.nebulaColor, sky.nebulaScale}};
 }
@@ -956,6 +985,7 @@ void CheckHasNoneOfTheScenes(const EntityRecord &entity)
 	const char *what = entity.sun                               ? "a sun"
 	                   : entity.sky                             ? "a sky"
 	                   : entity.grade                           ? "a colour grade"
+	                   : entity.exposure                        ? "an exposure"
 	                   : entity.camera && entity.camera->active ? "the active camera"
 	                                                            : nullptr;
 	if (what != nullptr)
@@ -1350,6 +1380,8 @@ void Scene::Make(File &file)
 				m_registry.emplace<SkyComponent>(entity, ToComponent(*record.sky));
 			if (record.grade)
 				m_registry.emplace<ColourGradeComponent>(entity, *record.grade);
+			if (record.exposure)
+				m_registry.emplace<ExposureComponent>(entity, *record.exposure);
 			if (record.body)
 				m_registry.emplace<BodyComponent>(entity, *record.body);
 			if (record.atmosphere)
@@ -1597,6 +1629,8 @@ Scene::File Scene::Records() const
 			record.sky = ToRecord(*sky);
 		if (const auto *grade = m_registry.try_get<ColourGradeComponent>(entity))
 			record.grade = *grade;
+		if (const auto *exposure = m_registry.try_get<ExposureComponent>(entity))
+			record.exposure = *exposure;
 		if (const auto *body = m_registry.try_get<BodyComponent>(entity))
 			record.body = *body;
 		if (const auto *atmosphere = m_registry.try_get<AtmosphereComponent>(entity))

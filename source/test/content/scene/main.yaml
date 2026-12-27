@@ -21,7 +21,7 @@ entities:
     light:
       type: point
       color: [1, 0.92, 0.78]
-      intensity: 40
+      lumens: 502650
       range: 20
       active: true
   # A brighter sky than a real one, so the models' unlit sides are lit by it.
@@ -29,13 +29,13 @@ entities:
     sky:
       seed: 3
       stars: 4000
-      starFlux: 4.0e-5
+      starLux: 0.04
       band:
         normal: [0.2, 0.95, 0.25]
         width: 0.35
-        color: [0.3, 0.27, 0.24]
+        color: [300, 270, 240]
       nebula:
-        color: [0.12, 0.08, 0.16]
+        color: [120, 80, 160]
         scale: 1.5
   # The models stand on a plated deck: two crates, the right one turning, and the arm swinging.
   - id: deck

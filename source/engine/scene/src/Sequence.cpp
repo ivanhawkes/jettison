@@ -19,6 +19,7 @@
 #include <jettison/math/Vector.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
+#include <jettison/scene/Components.h>
 #include <jettison/serialise/Archive.h>
 
 namespace Jettison::Scene
@@ -131,6 +132,7 @@ struct ShotRecord
 	std::optional<HandheldRecord> handheld;
 	std::string camera;
 	bool cinematicHair{};
+	std::optional<float> exposure;
 };
 
 struct TagRecord
@@ -232,7 +234,8 @@ void RegisterTypes()
 		    .Field<&ShotRecord::focus>("focus", Attribute::Saved)
 		    .Field<&ShotRecord::handheld>("handheld", Attribute::Saved)
 		    .Field<&ShotRecord::camera>("camera", Attribute::Saved)
-		    .Field<&ShotRecord::cinematicHair>("cinematicHair", Attribute::Saved);
+		    .Field<&ShotRecord::cinematicHair>("cinematicHair", Attribute::Saved)
+		    .Field<&ShotRecord::exposure>("exposure", Attribute::Saved);
 		RegisterType<TagRecord>("Scene.SequenceTag")
 		    .Field<&TagRecord::role>("role", Attribute::Saved)
 		    .Field<&TagRecord::tag>("tag", Attribute::Saved)
@@ -504,7 +507,14 @@ SequenceShot ToShot(
 			              where, kMostHandheld, kMostHandheld));
 		shot.handheld = {hand.strength, hand.speed, hand.seed};
 	}
+	if (record.exposure &&
+	    !(*record.exposure >= kLeastExposureValue && *record.exposure <= kMostExposureValue))
+		Refuse(
+		    file, std::format(
+		              "{} has an exposure other than a value from {} to {}", where, kLeastExposureValue,
+		              kMostExposureValue));
 	shot.cinematicHair = record.cinematicHair;
+	shot.exposure = record.exposure;
 	return shot;
 }
 
@@ -533,6 +543,10 @@ struct ShotPose
 	float fNumber{0.0f};
 	float depthOfField{0.0f};
 	bool cinematicHair{false};
+
+	// The exposure value held over the scene's, and how much of it is shown.
+	float exposure{0.0f};
+	float exposureHeld{0.0f};
 };
 
 
@@ -754,6 +768,8 @@ ShotPose PoseAt(
 	    up,
 	    roll};
 	pose.cinematicHair = shot.cinematicHair;
+	pose.exposure = shot.exposure.value_or(0.0f);
+	pose.exposureHeld = shot.exposure ? 1.0f : 0.0f;
 	if (shot.fNumber > 0.0f)
 	{
 		pose.fNumber = shot.fNumber;
@@ -855,6 +871,13 @@ ShotPose Blend(
 		blended.focus = lens.focus;
 		blended.fNumber = lens.fNumber;
 	}
+
+	// And an exposure as a lens does.
+	blended.exposureHeld = std::lerp(from.exposureHeld, to.exposureHeld, lensShare);
+	if (from.exposureHeld > 0.0f && to.exposureHeld > 0.0f)
+		blended.exposure = std::lerp(from.exposure, to.exposure, lensShare);
+	else
+		blended.exposure = to.exposureHeld > 0.0f ? to.exposure : from.exposure;
 	return blended;
 }
 
@@ -1034,6 +1057,8 @@ SequenceView SampleSequence(
 	view.fNumber = pose.fNumber;
 	view.depthOfField = pose.depthOfField;
 	view.cinematicHair = pose.cinematicHair;
+	view.exposure = pose.exposure;
+	view.exposureHeld = pose.exposureHeld;
 	return view;
 }
 

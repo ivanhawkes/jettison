@@ -212,7 +212,7 @@ class LampStage : public WallStage
 	{
 		const entt::entity entity = scene.Registry().create();
 		auto &light = scene.Registry().emplace<Scene::LightComponent>(entity);
-		light.intensity = 200.0f;
+		light.lumens = PointLumens(200'000.0f);
 		light.range = 60.0f;
 		light.castsShadows = true;
 		light.size = size;

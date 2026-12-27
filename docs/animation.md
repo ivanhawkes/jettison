@@ -411,6 +411,10 @@ removed (`sequence stop`, Escape), which cuts to the rigs' camera, or until a ga
 played round, that blend is from the last shot's end, as any later shot's is. With no such blend, a loop round is a cut
 unless its rail ends where it starts.
 
+**Exposure.** A shot's `exposure` is the [exposure value](rendering.md#exposure) it holds over the scene's, by the share of a blend that is
+the shot's; between two shots that each have one it is mixed. A scene that adapts goes on adapting to the frame underneath, and shows
+what it has come to once the shot is over.
+
 **Events.** A sequence's events (`Sequence::events`) are crossed by the rules a clip's are: one is
 heard as the time moves on from it, and those at the end as the end is reached, each once. The clock
 is the sequence's own, in double precision, so a duration that is not a float's still ends. `SequenceSystem::Update` returns them as `SequenceEventFired`, with
@@ -454,9 +458,9 @@ authored one). It writes the pose and its field of view into the player, never i
 It also writes the fade, the bars, the weight and its grade into the player for the game to show. A problem
 is logged once and the player removed, which leaves the camera to its rigs.
 
-The shell shows the fade, the bars, the grade and the depth of field of the first player it finds,
-through `IRenderer::SetFade`, `IRenderer::SetLetterbox`, `IRenderer::SetSequenceGrade` and
-`IRenderer::SetDepthOfField`. A game's own fade,
+The shell shows the fade, the bars, the grade, the depth of field and the exposure of the first player it finds,
+through `IRenderer::SetFade`, `IRenderer::SetLetterbox`, `IRenderer::SetSequenceGrade`,
+`IRenderer::SetDepthOfField` and `IRenderer::SetExposure`. A game's own fade,
 set later in the frame, wins over the sequence's. The output pass draws both after the tonemap and the colour grade
 ([effects](rendering-effects.md#post-processing)). The shell starts a sequence three ways:
 
@@ -710,11 +714,11 @@ shots:
 ```
 
 The format's other fields (`grade`, `fadeColor`, `fade` keys, `events`, `tags`, `loop`, and a shot's `roll`,
-`around`, `aperture`, `focus`, `cinematicHair` and [camera moves](#camera-moves)) are shown in the example in `scene/Sequence.h`. `ReadSequence` refuses a sequence with no shots, a shot of no duration or with a
+`around`, `aperture`, `focus`, `cinematicHair`, `exposure` and [camera moves](#camera-moves)) are shown in the example in `scene/Sequence.h`. `ReadSequence` refuses a sequence with no shots, a shot of no duration or with a
 blend longer than itself, a rail with the same point twice in a row, a field of view outside 0 to
 180 degrees, a roll outside -180 to 180 degrees, an aperture below 0, a focus of other than one or two
 distances above 0 or one with no aperture, keys that are not all timed or whose times do not rise within the shot, two ways of aiming,
-zooming or moving one shot (a `pan` and a `look`, a `dollyZoom` and a `fov`, a `camera` and a `rail`), bars of half the frame or more, fade keys out of order or outside 0 to 1, and a tag track on no role, of a tag that is not one, or not a span within it.
+zooming or moving one shot (a `pan` and a `look`, a `dollyZoom` and a `fov`, a `camera` and a `rail`), an exposure outside -10 to 24, bars of half the frame or more, fade keys out of order or outside 0 to 1, and a tag track on no role, of a tag that is not one, or not a span within it.
 
 In code, a game binds the roles and adds the player to its camera, as the sequence suite does
 (`source/engine/scene/tests/SequenceTests.cpp`):

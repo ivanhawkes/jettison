@@ -18,5 +18,5 @@ animated:
   - name: emissive
     wave: Sine
     period: 7
-    from: [1, 0.92, 0.82, 1.2]
-    to: [1, 1, 1, 2.4]
+    from: [1, 0.92, 0.82, 1200]
+    to: [1, 1, 1, 2400]

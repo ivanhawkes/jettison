@@ -34,8 +34,7 @@ const uint kClusterCount = kClusterTilesX * kClusterTilesY * kClusterSlices;
 const uint kClusterGroupSize = 64u;
 
 // A light is treated as a bulb this wide: nearer its centre than this, the inverse square stops
-// climbing. Without it a surface through a light's position divides by zero, and a floodlight of
-// intensity 2000 a millimetre from the hull overflows the half-float HDR target.
+// climbing. Without it a surface through a light's position divides by zero.
 const float kLightBulbRadius = 0.05f;
 
 // The light types, as the light list's directionType.w carries them, and what is added to one's that

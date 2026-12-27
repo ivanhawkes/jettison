@@ -234,7 +234,7 @@ How: [rendering](rendering.md), and
 | Fonts | In | TrueType through FreeType, for the game UI and the dev tools |
 | Collision-only meshes | In | A model's `collision-` nodes, baked into its collision file ([physics](physics.md#a-models-collision-shape)) |
 | Multiple texture coordinate sets | In | Up to eight a mesh, and eight colour sets, named by role and fetched by vertex pulling ([rendering](rendering.md#texture-coordinate-sets)) |
-| Light units, exposure | Open | Real units, and a camera that adapts; one fixed exposure today ([J133b](kanban/01-to-do/rendering/p2-ft-j133b-exposure-and-light-units.md)) |
+| Light units, exposure | In | Lumens, lux and nits, and a scene's exposure value, fixed or adapting ([rendering](rendering.md#light-units)) |
 | Light shapes, beam profiles, patterns | Open | Tubes and panels, IES files and gobos ([J133c](kanban/01-to-do/rendering/p2-ft-j133c-light-shapes-profiles-patterns.md)) |
 | Decals | Open | Boxes laid over surfaces, listed by cluster as the lights are ([J133d](kanban/01-to-do/rendering/p4-ft-j133d-decals.md)) |
 | Sounds by surface type | In | A surface named on a shape or a part of it, and a step's sound by it ([surfaces](physics.md#surfaces), [J142](kanban/03-done/audio-and-animation/p4-ft-j142-footsteps-by-surface.md)) |

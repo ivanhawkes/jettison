@@ -3,9 +3,9 @@
 # sixteen texture slots, each shown in a cell of a grid, so a view sees every one sampled.
 version: 1
 parameters:
-  # rgb: colour, a: intensity in the HDR target's linear units.
+  # rgb: colour, a: luminance in nits.
   - name: color
-    default: [1, 1, 1, 1]
+    default: [1, 1, 1, 1000]
 textures:
   - name: slot0
     fallback: White

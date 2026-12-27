@@ -67,6 +67,9 @@ namespace Jettison::Scene
 //       aperture: 2.8         # the lens's f-number, for a depth of field; none for everything sharp
 //       focus: [12, 4]        # metres the lens is focused at, from the shot's start to its end;
 //                             # none for the distance to what it looks at
+//       exposure: 9           # the exposure value the shot holds (Scene::ExposureComponent); none for
+//                             # the scene's own
+
 //       handheld: {strength: 1, speed: 1, seed: 7}  # held in the hand: a little drift and sway, the
 //                             # same for a seed in every run; handheld: 1 for the strength alone
 //     - duration: 6
@@ -227,6 +230,9 @@ struct SequenceShot
 
 	// Hair at its best while the shot is seen (Render::IRenderer::SetCinematicHair), for a close-up.
 	bool cinematicHair{false};
+
+	// The exposure value held while the shot is seen, none for the scene's.
+	std::optional<float> exposure;
 };
 
 // A tag track (docs/characters.md, "Tag-based control"): the tag a role's entity holds while the
@@ -272,9 +278,9 @@ struct Sequence
 // view from 0 to 180 degrees, a roll of angles from -180 to 180 degrees, an aperture of an f-number
 // from kLeastFNumber to kMostFNumber and a focus of distances from kNearestFocus to kFarthestFocus or
 // of roles with it; each of those one or two values, or keys whose times rise within the shot; no two
-// ways of aiming, zooming or moving one shot; the blend out no longer than
-// the sequence, the bars under half the frame, a grade naming a table and a strength from 0 to 1, the
-// fade's times rising within the sequence and its
+// ways of aiming, zooming or moving one shot; an exposure value from kLeastExposureValue to
+// kMostExposureValue; the blend out no longer than the sequence, the bars under half the frame, a grade
+// naming a table and a strength from 0 to 1, the fade's times rising within the sequence and its
 // amounts from 0 to 1, each event named and in the sequence, each tag track's tag a tag on a role and
 // its span within the sequence. Throws Serialise::FormatError naming the file.
 Sequence ReadSequence(std::string_view text, std::string_view name);
@@ -282,10 +288,10 @@ Sequence ReadSequence(std::string_view text, std::string_view name);
 // Where the sequence has the camera, and what it shows over it, at a time: the game's camera blended
 // in over the first shot's blend and out over the blend out, by weight; each shot from the one before
 // over its own blend; the bars and the sequence's colour grade by the same weight, and a shot's depth
-// of field by the share of it that is that shot's. A blend moves the camera along a line, or on an arc
-// round the role a shot's blend swings round, and the point it looks at along a line, so a shot's
-// subject stays in view: the game camera's point is along its view, as far as the shot's subject is
-// from the shot's camera.
+// of field and its exposure by the share of it that is that shot's. A blend moves the camera along a
+// line, or on an arc round the role a shot's blend swings round, and the point it looks at along a
+// line, so a shot's subject stays in view: the game camera's point is along its view, as far as the
+// shot's subject is from the shot's camera.
 struct SequenceView
 {
 	CameraPose pose;
@@ -307,6 +313,11 @@ struct SequenceView
 
 	// Whether hair is at its best: for a shot that asks, and all of a blend to or from it.
 	bool cinematicHair{false};
+
+	// The exposure value held over the scene's, mixed between two shots with one, and how much of it is
+	// shown, as the depth of field is.
+	float exposure{0.0f};
+	float exposureHeld{0.0f};
 };
 
 // How far a shot's rail trails the role it follows, in the axes of the shot's frame, and where the

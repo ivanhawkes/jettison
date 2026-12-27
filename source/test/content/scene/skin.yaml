@@ -10,7 +10,7 @@ entities:
       translation: [-6.0e10, 2.5e10, 6.0e10]
     sun:
       color: [1, 0.95, 0.88]
-      intensity: 3.4
+      lux: 3400
   # What the camera looks at: the middle face.
   - id: stage
     transform:

@@ -105,11 +105,12 @@ flowchart TD
     copy["opaque-copy, transparent<br/>(a refracting frame);<br/>soft-transparent (a soft frame)"]
     bloom["bloom-down, bloom-up"]
     outlines["outline-seeds, -flood, outlines"]
-    temporal["temporal-depths to<br/>temporal-resolve, particle-light"]
+    temporal["temporal-depths to<br/>temporal-resolve, particle-light,<br/>exposure-meter"]
     dof["depth-of-field<br/>(a sequence's lens)"]
     output["output: tonemap, grade,<br/>fade, bars, UI"]
     readback["cluster-readback, screenshot"]
-    cpu --> screens --> deform --> shadows --> prepass --> pyramid --> reset --> bounds --> lights --> particles --> ao --> opaque
+    exposure["exposure,<br/>exposure-readback"]
+    cpu --> screens --> exposure --> deform --> shadows --> prepass --> pyramid --> reset --> bounds --> lights --> particles --> ao --> opaque
     opaque --> outlines --> temporal --> bloom --> dof --> output --> readback
     opaque -.-> copy -.-> outlines
 ```
@@ -118,7 +119,9 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 
 1. **CPU preparation:** culling, levels of detail, batching, the cascades' fit and the light list
    ([collecting and culling](#collecting-and-culling)).
-2. **`deform`** (compute, `deform`). Each skinned draw's vertices posed by its skin into its share of
+2. **`exposure`** (compute, `exposure`). What the frame's light is multiplied by as it is shaded, and
+   **`exposure-readback`** (transfer), a copy of it for the frame's stats alone ([exposure](#exposure)).
+   **`deform`** (compute, `deform`). Each skinned draw's vertices posed by its skin into its share of
    the frame's deformed vertices, which every pass after it draws ([the deform pass](#the-deform-pass)).
    In a frame that traces rays, as every frame with a sun does where [its shadows are
    traced](#sun-shadows-by-rays), **`acceleration-structures`** (compute) then builds what they are traced against
@@ -155,12 +158,13 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 11. **`outline-seeds`**, **`outline-flood-16`** to **`-1`**, **`outlines`** (graphics), then the passes of
     [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing), up to **`particle-light`**, which
     make the frame out of this one's samples and the last frame, the outlines' edges smoothed with the rest.
+    **`exposure-meter`** (compute, `meter`) then measures it, where the scene's exposure adapts.
 12. **`bloom-down-1`** to **`-5`**, **`bloom-up-4`** to **`-1`** (graphics). The bloom chain.
 13. **`depth-of-field`** (graphics). At half the frame's size, a cinematic's blur gathered over each
     pixel's circle of confusion, from its depth, and a nearer surface's spread over it, its
     cover in the alpha; recorded only while a sequence shows a lens
     ([depth of field](rendering-effects.md#depth-of-field)).
-14. **`output`** (graphics). Exposure, then the tonemap into the sRGB swapchain image, with the depth
+14. **`output`** (graphics). The tonemap into the sRGB swapchain image, with the depth
     of field's blur mixed in and bloom added where the stencil allows; then the colour grade, the
     fade and a cinematic's letterbox; then the game UI's overlay, clipped where RmlUi masks it by a
     stencil of the pass's own ([clipping](ui.md#the-game-ui)), and the dev tools over it. A frame
@@ -176,8 +180,8 @@ The sky is not a pass of its own. It is one full-screen triangle at depth 0, the
 reversed-Z range, drawn inside the opaque pass and tested against the depth, so it shades only
 pixels no surface covered. A separate pass would have to load the target again.
 
-The tonemapper is Khronos PBR Neutral (`assets/shaders/include/tonemap.glsl`). A base colour under
-white light of intensity one shows as authored, and highlights compress towards white without
+The tonemapper is Khronos PBR Neutral (`assets/shaders/include/tonemap.glsl`). A base colour that shows
+one of the display's whites of light shows as authored, and highlights compress towards white without
 changing hue.
 
 <a id="the-depth-prepass"></a>**The depth prepass** runs every frame
@@ -292,6 +296,71 @@ subset, and `render/Clusters.h` is that source compiled as C++. With
 compared, cluster by cluster as a set, with a CPU reference built on it (`CheckClusterAssignment`).
 The tolerance is a hundred-thousandth of the largest distance a test involves, with a floor of
 10⁻⁴ (`Clusters.cpp`).
+
+### Light units
+
+What gives light is written in the units it is sold and measured in, in scenes, materials, sequences and
+components alike:
+
+| What | Field | Unit | To go by |
+| --- | --- | --- | --- |
+| A lamp | `light: lumens` | lumens, all it gives off | a household bulb 800, a shop's panel 4,000, a floodlight 50,000 and up |
+| The sun | `sun: lux` | lux, on what faces it | overcast 1,000 to 10,000, full sun 100,000, in space at the Earth 133,000 |
+| The brightest star | `sky: starLux` | lux | |
+| The sky's band and nebula | `color` | nits (candelas a square metre), by colour | |
+| A glow: `emissive`, an `unlit` program's `color`, a planet's `night` | the parameter's fourth value | nits | a monitor 300, a lit sign 1,000, a fluorescent tube 10,000 |
+| A particle's own light | `color`, `colorEnd`: the fourth value | nits | |
+
+A glTF's emission is nits too, its `emissiveFactor` times its `KHR_materials_emissive_strength` (which multiplies a [library
+file](#the-material-library)'s glow where there is one, so give the nits in one of the two), as the
+extension has it: a model whose emission is left at 1 glows by one nit, which is to say not. What multiplies a light is a plain number and stays so:
+`emissiveScale`, a light's animation, a screen's brightness. So do the outlines' and the debug lines' colours, which are marks on the display and no
+light: 1 is its white, whatever the exposure.
+
+The formulae, for lumens *Φ*, a distance *d* and what faces the light:
+
+- **Candelas** are lumens over the solid angle they are spread through, *I = Φ / Ω* (`Scene::LightSolidAngle`). A point's is the sphere,
+  *4π*. A spot's is what its falloff leaves of its cone. That falloff is the square of how far the way's cosine is from
+  the outer half-angle's to the inner's, and a solid angle's step is a step of cosine, so with
+  inner half-angle *i* and outer *o* it is **Ω = 2π((1 − cos i) + (cos i − cos o) / 3)**. A spot of the same lumens is therefore brighter the
+  narrower it is, as a lamp in a tighter reflector is, and all the light of either adds up to its lumens.
+- **Lux** from a lamp are *E = I / d²*, less the [range's window](#clustered-lights). So a point needs *4π E d²* lumens to give *E* at
+  *d*: 1,000 lux two metres off is 50,000 lumens. A lumen is of white; the light's colour is a filter over it, and takes its share.
+- **Nits** from a matt surface of albedo *ρ* are *L = ρ E / π*, and the sun's disc is its lux over the solid angle it fills,
+  *2π(1 − cos r)*.
+
+The GPU's light list, the frame's constants and the materials' blocks hold these numbers as they are. The sky's cubes alone hold them over
+`kNitsPerWhite` (1,000, `assets/shaders/include/exposure.glsl`), since a half float has no room for a sunlit planet, and
+`lighting.glsl` multiplies it back.
+
+### Exposure
+
+Nothing that is drawn holds nits. Light is multiplied by the exposure **as it is shaded** (`Exposed` in `frame.glsl`), so the frame, its history and the
+passes after are in the display's whites, a frame in full sun fits its half floats, and the output pass only tonemaps. A program or pass that adds
+light does the same, once: the lighting's functions return exposed light, and what a program adds of its own it exposes itself.
+
+An exposure is an **exposure value** (EV at ISO 100), as a camera's is. The display's white is **1.2 × 2^EV nits** and the
+exposure one over that; one more is half as much light. White at 1,000 nits is EV 9.70 (`Scene::kDefaultExposureValue`), what a scene that gives none is
+shown at: the test content's bright interiors and hazy suns. A scene in full sun asks for about 15, a room in the evening 5 to 7.
+
+A scene gives its own (`Scene::ExposureComponent`, one a scene), and what is over it, in order: the console's `exposure <value>`, a
+[sequence's shot](animation.md#sequences) by its share of the blend, the scene's. Where its `least` is under its `most` the scene's **adapts** between
+them, starting from `value`; otherwise it is fixed, and nothing is metered.
+
+Adapting is the GPU's alone; the CPU is told the value a frame or two later, for the stats:
+
+1. `exposure-meter` counts every second pixel each way of the finished frame into 256 bins by the power of two of its nits. A pixel at the middle
+   counts eight times one at a corner. Black, under a thousandth of a nit, is left out: it says nothing of the light.
+2. The next frame's `exposure` leaves out the darkest 70% of what was counted and the brightest 2%, and takes the mean power of the rest. So a view of a
+   bright hull in black space is metered by the hull, and a dark cabin round a bright windscreen by the windscreen. The value a light meter gives for that is **log2(L / 0.125)**, which shows it
+   at about a tenth of white.
+3. The exposure value closes on it, held to the scene's range, by a share **1 − e^(−s t)** of what is left in a frame of *t* seconds: *s* is 3 a second towards
+   brighter light and 1 towards darker (best guesses, open to change). It never passes what it closes on, and by the frame's own time step, so a fixed-step run is
+   the same to the byte. A frame the clock is held in, as a capture's are while it loads, neither counts nor adapts. A new scene, or a changed component, starts at its `value`.
+
+**What outlasts a frame was drawn at another exposure**, so it is brought to this one's by the ratio of the two (`exposure.change`) as it is read: temporal anti-aliasing's
+history, the glossy reflections' history, and their tiles' spread, which is of squares and takes the ratio's square. A ray's bound is in whites and follows by itself. A new pass that keeps light
+from one frame to the next does so too; what keeps a share, a depth or a mask has nothing to do.
 
 ### Sun shadows
 
@@ -727,7 +796,7 @@ nibble each and the vertex stage's in a vec4 after them ([texture coordinate set
 program is therefore data plus GLSL, not a new code path.
 
 <a id="a-draws-own-glow"></a>**A draw's own glow.** A mesh's `emissiveScale`
-(`Scene::MeshComponent`; rgb a tint, a a scale on the intensity, all one by default) multiplies its
+(`Scene::MeshComponent`; rgb a tint, a a scale on the nits, all one by default) multiplies its
 material's `emissive` parameter, channel by channel, so a glow a game moves each frame, a nozzle's
 say, needs no material or model for each value. It travels with the instance, beside its transform
 in the frame's instance buffer (`GpuInstance`), not in the material's block, so draws that differ in
@@ -965,7 +1034,7 @@ naming the file). A factor outside the range glTF's schema gives it is refused t
 (glTF's 0.5 where none is given, 0 giving nothing, as `OPAQUE`; one past 1 is 1), and `doubleSided`
 gives `doubleSided` ([alpha-tested materials](#alpha-tested-materials)). It is skin's
 profile whatever the material, so it suits faces; general subsurface (wax, marble) is not drawn. The normal map and its scale ([normal maps](#normal-maps)) draw as they are, and
-`emissiveStrength` multiplies the emissive's intensity; `ior`, `specular`, `clearcoat`, `sheen`
+`emissiveStrength` multiplies the emissive's nits; `ior`, `specular`, `clearcoat`, `sheen`
 and `anisotropy`, with their slots, are the opaque lobes, and `transmission`, `thickness` and
 `volume` transmission (below). `KHR_materials_diffuse_transmission` is read and given nothing, since
 no shader draws it. `mesh_triplanar` has none of them.
@@ -1198,11 +1267,11 @@ A [screen](glossary.md#screen-in-the-world) is an image drawn as the game runs, 
 
 - **The material** names a place where it would name a texture, `{slot: emissive, screen: face}`
   (`Geometry::MaterialTexture::screen`), in the `emissive` slot alone. The screen's light is that
-  slot's, so it is the `emissive` parameter's colour and intensity times the picture, whatever light
-  falls on the surface; a dark `baseColor` is its glass. The default intensity is 0, so the material
+  slot's, so it is the `emissive` parameter's colour and nits times the picture, whatever light
+  falls on the surface; a dark `baseColor` is its glass. The default is 0 nits, so the material
   sets one (`materials/props/display.material.yaml` in the test content has 2).
 - **The entity** says which screen each place shows and how bright (`Scene::ScreensComponent`), so two
-  entities of one model and material show two screens. The brightness scales the intensity, moves
+  entities of one model and material show two screens. The brightness scales the nits, moves
   with nothing redrawn, and at 0 is off.
 - **The frame's screens** are given to `IRenderer::Render` as `Render::ScreenSource`s
   (`render/Screen.h`): a handle, a size, an overlay to draw, its revision and a picture under it. At
@@ -2559,7 +2628,7 @@ scene; `view <name>` selects one at once. The order and the names are `Render::k
 | `DebugView::SunShadow` | `view sun-shadow` | The share of the sun that reaches each surface, as grey, whatever shadows it. |
 
 `Render::DebugDraw` collects lines (axes, boxes, spheres, circles) any system adds during the
-frame, in double precision. The renderer makes them camera-relative and draws them into the HDR
+frame, in double precision, their colours in the [display's whites](#light-units). The renderer makes them camera-relative and draws them into the HDR
 target, depth-tested or over everything. The dev tools draw the physics bodies' shapes through it
 ([physics](physics.md#seeing-the-bodies)).
 
@@ -2598,7 +2667,7 @@ required:
     light:
       type: point
       color: [1, 0.95, 0.85]
-      intensity: 4000
+      lumens: 50265000
       range: 200
       active: true
 ```
@@ -2610,7 +2679,7 @@ in radians:
     light:
       type: spot
       color: [0.92, 0.95, 1]
-      intensity: 2325.9387
+      lumens: 1497400
       range: 62.09198
       innerConeAngle: 0.35
       outerConeAngle: 0.62
@@ -2634,19 +2703,30 @@ both shows and lights the scene (`source/test/content/scene/main.yaml`):
       translation: [-6.0e10, 9.0e10, 8.0e10]
     sun:
       color: [1, 0.95, 0.88]
-      intensity: 3.4
+      lux: 3400
   - id: sky
     sky:
       seed: 3
       stars: 4000
-      starFlux: 4.0e-5
+      starLux: 0.04
       band:
         normal: [0.2, 0.95, 0.25]
         width: 0.35
-        color: [0.3, 0.27, 0.24]
+        color: [300, 270, 240]
       nebula:
-        color: [0.12, 0.08, 0.16]
+        color: [120, 80, 160]
         scale: 1.5
+```
+
+An exposure that starts for a lit room and adapts between a dark passage and a sunlit window; `value` alone is a fixed one
+([exposure](#exposure)):
+
+```yaml
+  - id: exposure
+    exposure:
+      value: 9
+      least: 5
+      most: 13
 ```
 
 ### A material
@@ -2656,9 +2736,9 @@ A program's descriptor, `assets/shaders/unlit.program.yaml`:
 ```yaml
 version: 1
 parameters:
-  # rgb: colour, a: intensity in the HDR target's linear units.
+  # rgb: colour, a: luminance in nits.
   - name: color
-    default: [1, 1, 1, 1]
+    default: [1, 1, 1, 1000]
 textures:
   - name: color
     fallback: White
@@ -2684,8 +2764,8 @@ animated:
   - name: emissive
     wave: Sine
     period: 7
-    from: [1, 0.92, 0.82, 1.2]
-    to: [1, 1, 1, 2.4]
+    from: [1, 0.92, 0.82, 1200]
+    to: [1, 1, 1, 2400]
 ```
 
 A slot reads a texture coordinate set by its role (`uv`, [texture coordinate
@@ -2775,6 +2855,8 @@ committed images.
   an instance wholly hidden still has its task workgroups run, and shadow casters are not tested.
 - The cluster range, shadow distance and level-of-detail threshold are constants of the backend;
   `IRenderer` has no setter for them.
+- The [metering](#exposure) does not see the particles that are light alone, which are laid over the frame after its history is made, and its shares and
+  speeds are the same for every scene. A cut to another camera adapts as a walk does; a shot that must not holds its own exposure.
 - An acquire that finds the swapchain out of date twice has no test ([J16](kanban/01-to-do/rendering/p3-ts-j16-a-test-of-an-acquire-out-of-date-twice.md)).
 - Transparency and the post chain have their own open work ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md),
   [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md)).
@@ -2794,7 +2876,7 @@ built and measured is in [history](history.md).
   - `PassList.h`: the declared pass list and its barrier plan.
   - `Camera.h`, `SceneView.h`: `CameraView`, the projection, render space, `ScreenRay`.
   - `Culling.h`, `DrawBatches.h`: culling, levels of detail, batching, back-to-front order.
-  - `Clusters.h`, `Shadows.h`, `Atmosphere.h`, `DepthPyramid.h`: the shaders' own GLSL compiled as C++.
+  - `Clusters.h`, `Shadows.h`, `Atmosphere.h`, `DepthPyramid.h`, `Exposure.h`: the shaders' own GLSL compiled as C++.
   - `RayTracing.h`: what gives way of the acceleration structures, and the ray check's totals.
   - `Material.h`, `Texture.h`, `Procedural.h`, `Mesh.h`: materials, texture decoding, shapes.
   - `FrameData.h`, `FrameStats.h`, `DebugDraw.h`, `Screenshot.h`, `Screen.h`.
@@ -2803,7 +2885,7 @@ built and measured is in [history](history.md).
   `ModelCache`, `ScreenRenderer`, `Environment`, `GpuProfiler`, `PassBarriers`, `RayScene`,
   `AccelerationStructures`.
 - `assets/shaders`: the programs and their descriptors; `assets/shaders/include` the shared GLSL
-  (`lighting.glsl`, `brdf.glsl`, `clusters.glsl`, `shadows.glsl`, `sky.glsl`, `tonemap.glsl`).
+  (`lighting.glsl`, `exposure.glsl`, `brdf.glsl`, `clusters.glsl`, `shadows.glsl`, `sky.glsl`, `tonemap.glsl`).
 - `source/engine/render/tests`: the `render` suite, device-free but for the tests that run on a device
   (`DeviceFixture.h`: no window or surface, lavapipe by preference, skipped where no Vulkan device can be
   made, and failed instead where the runner sets `JETTISON_REQUIRE_DEVICE`, as the gate's lavapipe run does): the deform pass against a CPU calculation, and a model set whose upload fails freeing what it made.

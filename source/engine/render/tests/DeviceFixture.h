@@ -1,10 +1,13 @@
 #pragma once
 
+#include <cmath>
 #include <initializer_list>
 #include <memory>
+#include <numbers>
 #include <string>
 
 #include <jettison/render/IRenderer.h>
+#include <jettison/scene/Components.h>
 
 #include "vulkan/DeviceContext.h"
 #include "vulkan/Model.h"
@@ -46,6 +49,18 @@ struct TestDevice
 std::unique_ptr<IRenderer> OffscreenRenderer(
     const Vfs::FileSystem &assets, Resource::ResourceManager &resources, Jobs::WorkerPool &workers,
     RendererOptions options = {});
+
+// The lumens of a point light of so many candelas.
+constexpr float PointLumens(float candelas)
+{
+	return candelas * 4.0f * std::numbers::pi_v<float>;
+}
+
+// The exposure value that shows light so many times as bright as the one a scene has by default does.
+inline float ExposureShowing(float times)
+{
+	return Scene::kDefaultExposureValue - std::log2(times);
+}
 
 // Frees the buffers a model's Upload made, as the model cache does once no frame reads them.
 void ReleaseModel(Model &model);

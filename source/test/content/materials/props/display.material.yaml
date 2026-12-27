@@ -8,7 +8,7 @@ parameters:
   - name: metallicRoughness
     value: [0, 0.35, 0, 0]
   - name: emissive
-    value: [1, 1, 1, 2]
+    value: [1, 1, 1, 2000]
 textures:
   - slot: emissive
     screen: face

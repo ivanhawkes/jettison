@@ -46,10 +46,17 @@ float SurfaceAmbientAccess()
 	return texelFetch(ambientAccessMap, ivec2(gl_FragCoord.xy), 0).r;
 }
 
-// The radiance prefiltered for a lobe of a roughness, along a direction.
+// The radiance prefiltered for a lobe of a roughness, along a direction, in nits, which the cubes hold as whites
+// (sky.frag's CAPTURE).
 vec3 PrefilteredRadiance(vec3 direction, float roughness)
 {
-	return textureLod(environmentSpecular, direction, roughness * frame.environment.x).rgb;
+	return textureLod(environmentSpecular, direction, roughness * frame.environment.x).rgb * kNitsPerWhite;
+}
+
+// The sky's irradiance on a surface that faces a way, over pi, in nits.
+vec3 EnvironmentIrradiance(vec3 normal)
+{
+	return textureLod(environmentIrradiance, normal, 0.0).rgb * kNitsPerWhite;
 }
 
 // The environment's light on a surface: the base's by the split sum (EnvironmentBase), the specular
@@ -78,7 +85,7 @@ vec3 HairEnvironment(Surface surface, Lobes lobes, vec3 toViewer, float access)
 	Lobes front = lobes;
 	front.hairBacklit = 0.0;
 	vec3 response = min(HairScattering(sky, front, toViewer, facing) * (2.0 * kPi), vec3(1.0));
-	return textureLod(environmentIrradiance, facing, 0.0).rgb * response * access;
+	return EnvironmentIrradiance(facing) * response * access;
 }
 
 #ifdef RAY_QUERY
@@ -172,7 +179,7 @@ vec3 EnvironmentLighting(
 #endif
 #endif
 	vec3 radiance = EnvironmentBase(
-	    surface, lobes, textureLod(environmentIrradiance, normal, 0.0).rgb, mirrored, scaleBias, access,
+	    surface, lobes, EnvironmentIrradiance(normal), mirrored, scaleBias, access,
 	    mirroredAccess);
 	if ((lobes.mask & kLobeSheen) != 0u)
 	{
@@ -663,7 +670,7 @@ vec3 LocalLighting(
 		lobes.skinDiffusion = SkinDiffusion(lobes, normal, arrival.direction);
 	return (EvaluatePrincipled(surface, lobes, normal, toViewer, arrival.direction) +
 	        SkinThrough(surface, lobes, toViewer, arrival.direction)) *
-	       light.colorIntensity.rgb * (light.colorIntensity.a * arrival.attenuation);
+	       light.colorCandelas.rgb * (light.colorCandelas.a * arrival.attenuation);
 }
 
 // The normal a light's shadow on a surface is looked up by, where the light is behind the surface but
@@ -697,7 +704,7 @@ uint SortLight(uint index, vec3 renderPosition, vec3 horizon, inout ShadowedLigh
 	if (!LightCastsShadows(light.directionType.w))
 		return index;
 	LightArrival arrival = ArrivalOf(light, renderPosition);
-	if (light.colorIntensity.a * arrival.attenuation <= 0.0 || dot(horizon, arrival.direction) < 0.0)
+	if (light.colorCandelas.a * arrival.attenuation <= 0.0 || dot(horizon, arrival.direction) < 0.0)
 		return kNoLight;
 	vec3 toLight = light.positionRange.xyz - renderPosition;
 	shadowed = KeepNearest(shadowed, index, dot(toLight, toLight));
@@ -908,8 +915,8 @@ TracedLights TraceLights(
 			if ((lobes.mask & kLobeHair) != 0u)
 				traced.local += HairScatteringShadowed(
 				                    surface, lobes, toViewer, arrival.direction, reach.lit, reach.past) *
-				                light.colorIntensity.rgb *
-				                (light.colorIntensity.a * arrival.attenuation);
+				                light.colorCandelas.rgb *
+				                (light.colorCandelas.a * arrival.attenuation);
 			else
 				traced.local +=
 				    LocalLighting(surface, lobes, normal, toViewer, renderPosition, light) *
@@ -1047,11 +1054,11 @@ vec3 ShadeSurfaceSunlit(
 		if ((lobes.mask & kLobeHair) != 0u)
 			radiance += HairScatteringShadowed(
 			                surface, lobes, toViewer, frame.sunDirection.xyz, sun.lit, sun.past) *
-			            frame.sunColorIntensity.rgb * sunlight * frame.sunColorIntensity.a;
+			            frame.sunColorLux.rgb * sunlight * frame.sunColorLux.a;
 		else
 			radiance +=
 			    EvaluatePrincipled(surface, lobes, normal, toViewer, frame.sunDirection.xyz) *
-			    frame.sunColorIntensity.rgb * sunlight * sun.colours * frame.sunColorIntensity.a;
+			    frame.sunColorLux.rgb * sunlight * sun.colours * frame.sunColorLux.a;
 		if (any(greaterThan(through, vec3(0.0))))
 		{
 			float reaches = sun.lit;
@@ -1069,8 +1076,8 @@ vec3 ShadeSurfaceSunlit(
 				reaches = SunShadowThroughSkin(renderPosition, crossed, depth);
 #endif
 			}
-			radiance += through * frame.sunColorIntensity.rgb * sunlight *
-			            (frame.sunColorIntensity.a * reaches);
+			radiance += through * frame.sunColorLux.rgb * sunlight *
+			            (frame.sunColorLux.a * reaches);
 		}
 	}
 	// The cluster's lights: those whose range reaches it, and no others. Past the cluster range
@@ -1093,7 +1100,8 @@ vec3 ShadeSurfaceSunlit(
 	if (frame.counts.y == kDebugViewShadowRays)
 		return HeatColor(shadowRays, kShadowedLightsPerPixel) *
 		       (0.5 + 0.5 * max(dot(normal, toViewer), 0.0));
-	return radiance + EnvironmentLighting(surface, lobes, normal, renderPosition, toViewer, access);
+	return Exposed(
+	    radiance + EnvironmentLighting(surface, lobes, normal, renderPosition, toViewer, access));
 }
 
 // A surface with none of the principled lobes.
@@ -1126,8 +1134,8 @@ vec3 SpecularReflectance(Surface surface, vec3 normal, vec3 renderPosition)
 vec3 VolumeLocalLighting(Light light, vec3 renderPosition, vec3 toViewer)
 {
 	LightArrival arrival = ArrivalOf(light, renderPosition);
-	return light.colorIntensity.rgb *
-	       (light.colorIntensity.a * arrival.attenuation *
+	return light.colorCandelas.rgb *
+	       (light.colorCandelas.a * arrival.attenuation *
 	        LambertSpherePhase(dot(arrival.direction, toViewer)) / kPi);
 }
 
@@ -1145,8 +1153,8 @@ vec3 ShadeVolume(vec3 renderPosition)
 		// Looked up with the sun's own direction as the normal, so the receiver is not moved: a
 		// particle has no surface to keep off.
 		vec3 toSun = frame.sunDirection.xyz;
-		radiance += frame.sunColorIntensity.rgb *
-		            (frame.sunColorIntensity.a * SunShadow(renderPosition, toSun, depth) *
+		radiance += frame.sunColorLux.rgb *
+		            (frame.sunColorLux.a * SunShadow(renderPosition, toSun, depth) *
 		             LambertSpherePhase(dot(toSun, toViewer)) / kPi);
 	}
 	uint cluster = FragmentCluster(depth);
@@ -1176,7 +1184,7 @@ vec3 ShadeVolume(vec3 renderPosition)
 		}
 #endif
 	}
-	return radiance + textureLod(environmentIrradiance, toViewer, 0.0).rgb;
+	return Exposed(radiance + EnvironmentIrradiance(toViewer));
 }
 
 #endif

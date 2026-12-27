@@ -142,7 +142,7 @@ through the `changes` of the one between.
 
 | Refused, naming the group, the placement and the reason | |
 | --- | --- |
-| What a scene has one of | A sun, a sky, a colour grade or an active camera |
+| What a scene has one of | A sun, a sky, a colour grade, an exposure or an active camera |
 | Any number of roots but one | |
 | A group in itself | The chain is named |
 | More than 8 groups deep, 65,536 parts in a scene or an addition, 1 MiB a group's file and patches, or 256 letters a part's id | A group is a mod's to write |
@@ -340,7 +340,7 @@ entities:
     light:
       type: point
       color: [1, 0.95, 0.85]
-      intensity: 4000
+      lumens: 50265000
       range: 200
       active: true
   - id: ground

@@ -211,11 +211,12 @@ enum class LightType
 // entity's position, with a finite range past which it lights nothing, so the cluster passes can
 // assign it to the clusters it reaches and no others. A spot points along the entity's -Z, and its
 // cone angles are half-angles from that axis in radians, full inside the inner and dark outside the
-// outer, as glTF's KHR_lights_punctual has them. Intensity is the irradiance at one metre, in the
-// HDR target's linear units, falling off with the inverse square of the distance and windowed to
-// reach zero at the range. The sun's light is SunComponent's, and the ambient light the sky's.
+// outer, as glTF's KHR_lights_punctual has them. Its light is all it gives off, in lumens, whatever way
+// it is sent: a spot's within its cone, so a narrower one is brighter. It falls off with the inverse
+// square of the distance, windowed to reach zero at the range. The colour is a filter over that light,
+// white as the lumens have it. The sun's light is SunComponent's, and the ambient light the sky's.
 //
-// Its intensity can move with presentation time, as a beacon's blinks: scaled from one share of it
+// Its light can move with presentation time, as a beacon's blinks: scaled from one share of it
 // to another along a wave, as a material's animated parameter moves (geometry/Material.h), so a lamp's
 // light and its glow, given the same wave, period and phase, keep in step.
 struct LightAnimation
@@ -226,7 +227,7 @@ struct LightAnimation
 	double period{1.0};
 	double phase{0.0};
 
-	// The share of the intensity at the wave's 0 and at its 1.
+	// The share of the lumens at the wave's 0 and at its 1.
 	float from{0.0f};
 	float to{1.0f};
 };
@@ -235,7 +236,7 @@ struct LightComponent
 {
 	LightType type{LightType::Point};
 	glm::vec3 color{1.0f};
-	float intensity{6.0f};
+	float lumens{75000.0f};
 	float range{10.0f};
 	float innerConeAngle{0.0f};
 	float outerConeAngle{std::numbers::pi_v<float> / 4};
@@ -254,9 +255,14 @@ struct LightComponent
 	std::optional<LightAnimation> animation;
 };
 
-// The intensity a light shines with at a presentation time, in seconds: its own, or as its animation
-// has it then.
-float LightIntensityAt(const LightComponent &light, double time);
+// The lumens a light shines with at a presentation time, in seconds: its own, or as its animation has
+// them then.
+float LightLumensAt(const LightComponent &light, double time);
+
+// The solid angle, in steradians, a light's lumens are spread over: a point's whole sphere, and of a
+// spot's cone as much as its falloff leaves. Its lumens over this are the candelas along its middle,
+// and so the lux on what faces it a metre away.
+float LightSolidAngle(const LightComponent &light);
 
 // What an entity draws: a model file, or a shape made in code in one colour. Both are by name, and
 // the renderer loads or makes what they name. The model is a virtual path (models/arm.glb), as the
@@ -272,8 +278,8 @@ struct MeshComponent
 	glm::vec3 color{1.0f};
 
 	// The draw's own scale on the glow its material gives it, by channel: it multiplies the emissive
-	// parameter (rgb: colour, a: intensity), or the colour of a program that is all glow (unlit). rgb
-	// is a tint and a a scale on the intensity; the default leaves the material's glow as it is. It
+	// parameter (rgb: colour, a: nits), or the colour of a program that is all glow (unlit). rgb
+	// is a tint and a a scale on the nits; the default leaves the material's glow as it is. It
 	// is carried with the instance, so a game may move it each frame, smoothly, with no material or
 	// model made for each value, and draws that differ in it are still one instanced draw.
 	glm::vec4 emissiveScale{1.0f};
@@ -372,19 +378,41 @@ struct BodyComponent
 
 // The scene's one directional light (docs/rendering.md): it shines
 // from the entity's position, which is normally the sun's, towards whatever the camera sees, and
-// lives in the frame constants rather than the light list. Linear colour times intensity.
+// lives in the frame constants rather than the light list: its linear colour, and its illuminance on
+// what faces it. In space by day at the Earth the Sun's is 133,000 lux, and an overcast sky's a few
+// thousand.
 struct SunComponent
 {
 	glm::vec3 color{1.0f};
-	float intensity{1.0f};
+	float lux{1000.0f};
+};
+
+// The display's white in nits is 1.2 times two to the exposure value (render/Exposure.h), which this
+// makes 1000 of: what a scene that gives no exposure is shown at.
+inline constexpr float kDefaultExposureValue = 9.702750f;
+
+// The exposure values a scene, a shot and the console may give: from starlight to past the sun on snow.
+inline constexpr float kLeastExposureValue = -10.0f;
+inline constexpr float kMostExposureValue = 24.0f;
+
+// The scene's exposure (docs/rendering.md, "Exposure"), as an exposure value at ISO 100: higher is for
+// brighter light, and shows the same light darker by half for each 1. Where the least is under the most
+// it adapts between them to what the frame is metered at, starting from the value; else it stays at the
+// value. A scene has at most one, and without one it is kDefaultExposureValue.
+struct ExposureComponent
+{
+	float value{kDefaultExposureValue};
+	float least{0.0f};
+	float most{0.0f};
+
+	friend bool operator==(const ExposureComponent &, const ExposureComponent &) = default;
 };
 
 // The scene's sky (assets/shaders/include/sky.glsl): a starfield, a band of dense stars and a
 // nebula, made from a seed rather than painted. It is drawn behind the scene, and it is the
 // environment the scene is lit by: the renderer captures it into a cube map and prefilters that
 // for image-based lighting when the scene loads or the sky changes. A scene has at most one;
-// without one the sky is black and lights nothing. Radiance and flux are in the HDR target's linear
-// units, the sun's intensity being irradiance in the same units.
+// without one the sky is black and lights nothing.
 struct SkyComponent
 {
 	std::uint32_t seed{1};
@@ -392,11 +420,11 @@ struct SkyComponent
 	// About how many stars the sky has, over the whole sphere.
 	float stars{6000.0f};
 
-	// The brightest star's flux: the irradiance it delivers, which the faintest are a tiny part of.
-	float starFlux{3.0e-5f};
+	// The brightest star's illuminance, which the faintest's is a tiny part of.
+	float starLux{0.03f};
 
 	// The band's plane, seen edge-on: its normal, its angular half-width in radians, and
-	// its radiance along its centre line.
+	// its luminance along its centre line, in nits by colour; and the nebula's, where it is densest.
 	glm::vec3 bandNormal{0.0f, 1.0f, 0.0f};
 	float bandWidth{0.2f};
 	glm::vec3 bandColor{0.0f};
@@ -470,7 +498,7 @@ struct RingsComponent
 // the entity's position and sent along its -Z, as a spot shines, within a cone, then slowed by drag,
 // and drawn in the transparent pass as discs facing the camera that fade towards their edges. Each
 // is born with the first colour and size and dies with the end ones, mixed linearly over its life.
-// It adds light, its colour times the intensity in the HDR target's linear units, and hides its
+// It adds light, its colour times its nits, and hides its
 // opacity's share of what is behind it; with an albedo it is lit as well, by the sun, the clusters'
 // lights and the sky, as a small dusty sphere would be.
 //
@@ -510,8 +538,8 @@ struct ParticleEmitterComponent
 	// sparks; 0 for a round sprite.
 	float stretch{0.0f};
 
-	// rgb: linear colour, a: intensity, at birth and at death.
-	glm::vec4 color{1.0f};
+	// rgb: linear colour, a: luminance in nits, at birth and at death.
+	glm::vec4 color{1.0f, 1.0f, 1.0f, 1000.0f};
 	glm::vec4 colorEnd{1.0f, 1.0f, 1.0f, 0.0f};
 
 	// The share of what is behind it that it hides, at its middle: 0 adds light alone, as a flame.
@@ -556,7 +584,8 @@ struct OutlineComponent
 {
 	OutlineStyle style{OutlineStyle::Selected};
 
-	// rgb: linear colour, a: intensity, in the HDR target's linear units.
+	// rgb: linear colour, a: intensity, in the display's whites: a mark on the screen and no light in
+	// the scene, so no exposure changes it.
 	glm::vec4 color{1.0f, 0.75f, 0.2f, 1.0f};
 
 	// The glow's width in pixels, from 1 to kMaxOutlineWidth; the selected line is a pixel wide.
@@ -668,6 +697,10 @@ struct SequencePlayerComponent
 
 	// Whether the shot has hair at its best (SequenceView).
 	bool cinematicHair{false};
+
+	// The exposure value the shot holds over the scene's exposure, and by how much, 0 for not at all.
+	float exposure{0.0f};
+	float exposureHeld{0.0f};
 
 	// Where the sequence has the camera, and its field of view, once it has started: the camera's view
 	// while the player is on it (Render::ActiveCameraView). The rigs' pose, CameraPoseComponent, is

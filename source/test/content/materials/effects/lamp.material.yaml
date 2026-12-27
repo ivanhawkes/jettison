@@ -4,4 +4,4 @@ version: 1
 program: unlit
 parameters:
   - name: color
-    value: [1, 1, 1, 5]
+    value: [1, 1, 1, 5000]

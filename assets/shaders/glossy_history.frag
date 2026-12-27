@@ -11,7 +11,7 @@
 // before them, the fewer of those where the tiles about say what is reflected has changed.
 layout(set = 1, binding = 5) uniform sampler2D glossyTiles;
 
-// post.parameters, x: the exposure, y: 1 where the last frame left a history.
+// post.parameters, y: 1 where the last frame left a history.
 #include "post_pass.glsl"
 
 // What a ray of another lobe weighs, which is taken where there is nothing else; and the least that is of its own.
@@ -52,7 +52,7 @@ void main()
 			continue;
 		uvec2 there = texelFetch(glossyPixels, from, 0).xy;
 		float alike = max(AlikeLobes(lobe, normal, PixelLobe(there), PixelNormal(there)), kStrayRay);
-		vec4 met = vec4(RayLight(ray.x, post.parameters.x), 1.0) * alike;
+		vec4 met = vec4(RayLight(ray.x), 1.0) * alike;
 		if (texel == mine)
 			own = met;
 		else
@@ -67,8 +67,8 @@ void main()
 	if (post.parameters.y != 0.0)
 		history = LastGlossy(pixel, depth, marked, reach);
 
-	// No brighter than a ray may be at this exposure, which is how the tiles' rays were told from it.
-	history.light = BoundRay(history.light, post.parameters.x);
+	// No brighter than a ray may be, which is how the tiles' rays were told from it.
+	history.light = BoundRay(history.light);
 
 	// How far off that is, by the rays of the tiles about: one tile's are too few to tell what is behind by a little.
 	vec2 tile = (vec2(pixel) + 0.5) / float(kGlossyTile);

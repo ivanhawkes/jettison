@@ -269,11 +269,8 @@ class Renderer : private GradeTables
 		return m_uiStencilFormat;
 	}
 
-	// The linear scale applied to the HDR target on its way to the display, before tonemapping.
-	void SetExposure(float exposure)
-	{
-		m_exposure = exposure;
-	}
+	// IRenderer::SetExposure.
+	void SetExposure(float value, float share);
 
 	void SetFade(const glm::vec3 &color, float amount)
 	{
@@ -501,6 +498,10 @@ class Renderer : private GradeTables
 		// the slot's fence is next waited on.
 		Buffer gridReadback{};
 		Buffer indexReadback{};
+
+		// The exposure this slot's frame had, for the frame's stats alone.
+		Buffer exposureReadback{};
+		bool exposurePending{false};
 		bool checkPending{false};
 		ClusterView checkView{};
 		glm::mat3 checkViewMatrix{1.0f};
@@ -689,6 +690,10 @@ class Renderer : private GradeTables
 	    FrameUBO &constants, const entt::registry &sceneRegistry, const CameraView &camera,
 	    double seconds);
 
+	// The frame's exposure, or what the GPU is to make it of. After PlanHistory, which knows whether
+	// the clock runs.
+	void PlanExposure(FrameUBO &constants, const entt::registry &sceneRegistry, double seconds);
+
 	// The view's opaque instances as the last frame had them, into the slot's motion buffer, once the
 	// frame's instances and screens are planned; and this frame's draws kept for the next.
 	void WriteMotions(FrameData &frame, const std::vector<SceneDrawCommand> &draws);
@@ -871,6 +876,14 @@ class Renderer : private GradeTables
 	void RecordDepthCopy(VkCommandBuffer commandBuffer) const;
 
 	void RecordTemporalDepths(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+
+	// The exposure made for the frame (docs/rendering.md, "Exposure"), copied out for the stats, and
+	// the finished frame metered for the next one's.
+	void RecordExposure(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+
+	void RecordExposureReadback(FrameData &frame, VkCommandBuffer commandBuffer) const;
+
+	void RecordMeter(const FrameData &frame, VkCommandBuffer commandBuffer) const;
 
 	// The movement of what lays no depth, over that of the surfaces behind it
 	// (MaterialBinding::overlaidMotionPipeline).
@@ -1185,6 +1198,8 @@ class Renderer : private GradeTables
 	PipelineRef m_glossyBlurPipeline;
 	PipelineRef m_glossyBlurBetweenPipeline;
 	PipelineRef m_temporalDepthsPipeline;
+	PipelineRef m_exposurePipeline;
+	PipelineRef m_meterPipeline;
 	PipelineRef m_depthOfFieldPipeline;
 	PipelineRef m_skyPipeline;
 
@@ -1258,10 +1273,6 @@ class Renderer : private GradeTables
 	bool m_frameGlossy{false};
 	bool m_lastGlossy{false};
 
-	// The exposure its passes have in this frame and had in the last: what they keep of a tile's rays
-	// is in the display's whites.
-	float m_glossyExposure{1.0f};
-	float m_lastGlossyExposure{1.0f};
 	std::string m_sunShadowsBy;
 	std::string m_lightShadowsBy;
 	std::string m_occlusionBy;
@@ -1357,6 +1368,9 @@ class Renderer : private GradeTables
 	std::vector<GpuInstanceMotion> m_motionScratch;
 	bool m_frameHistory{false};
 	bool m_lastHeld{true};
+
+	// Whether it ran into both this frame and the last.
+	bool m_clockRuns{false};
 	std::uint32_t m_jitterIndex{0};
 	glm::vec2 m_jitter{0.0f};
 
@@ -1475,6 +1489,9 @@ class Renderer : private GradeTables
 	// and the list, its allocator first. Device-local, shared by the frames in flight.
 	Buffer m_clusterBounds{};
 	Buffer m_clusterGrid{};
+
+	// The exposure and its metering (GpuExposure), which every frame hands on to the next.
+	Buffer m_exposure{};
 	Buffer m_lightIndices{};
 
 	// What the bounds were built for, empty until they are; and this frame's grid.
@@ -1596,6 +1613,7 @@ class Renderer : private GradeTables
 	PassResource m_uiStencilResource;
 	PassResource m_clusterBoundsResource;
 	PassResource m_clusterGridResource;
+	PassResource m_exposureResource;
 	PassResource m_lightIndicesResource;
 	PassResource m_particlesResource;
 	PassResource m_particleOrderResource;
@@ -1627,6 +1645,9 @@ class Renderer : private GradeTables
 	uint32_t m_depthCopyPass{kNoPass};
 	uint32_t m_temporalClearPass{kNoPass};
 	uint32_t m_temporalDepthsPass{kNoPass};
+	uint32_t m_exposurePass{kNoPass};
+	uint32_t m_exposureReadbackPass{kNoPass};
+	uint32_t m_meterPass{kNoPass};
 	uint32_t m_overlaidMotionPass{kNoPass};
 	uint32_t m_outlineMotionPass{kNoPass};
 	uint32_t m_temporalPass{kNoPass};
@@ -1678,7 +1699,15 @@ class Renderer : private GradeTables
 	VkFormat m_depthFormat{VK_FORMAT_UNDEFINED};
 	VkFormat m_uiStencilFormat{VK_FORMAT_UNDEFINED};
 	Targets m_targets;
-	float m_exposure{1.0f};
+
+	// The exposure value held over the scene's, and by how much; the scene's own, as the last frame had
+	// it; whether this frame's light is metered for the next's; and the value the GPU last said it
+	// showed.
+	float m_heldExposure{0.0f};
+	float m_exposureShare{0.0f};
+	std::optional<Scene::ExposureComponent> m_sceneExposure;
+	bool m_frameMeters{false};
+	float m_exposureShown{Scene::kDefaultExposureValue};
 	glm::vec3 m_fadeColor{0.0f};
 	float m_fade{0.0f};
 	float m_letterbox{0.0f};

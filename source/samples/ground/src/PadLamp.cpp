@@ -20,10 +20,10 @@ namespace
 constexpr double kLeftPad = 0.3;
 constexpr double kOnPad = 0.05;
 
-// The lamp as it lights, and how much of its intensity it loses a second.
+// The lamp as it lights, and how much of its light it loses a second, both in lumens.
 constexpr glm::vec3 kLampColour{1.0f, 0.75f, 0.35f};
-constexpr float kLampIntensity = 12.0f;
-constexpr float kLampFade = 8.0f;
+constexpr float kLampLumens = 150'000.0f;
+constexpr float kLampFade = 100'000.0f;
 } // namespace
 
 
@@ -42,7 +42,7 @@ void PadLamp::Listen(App::Shell &shell)
 		    scene.emplace_or_replace<Scene::TransformComponent>(m_lamp).translation = *cue.place;
 		    Scene::LightComponent light;
 		    light.color = kLampColour;
-		    light.intensity = kLampIntensity;
+		    light.lumens = kLampLumens;
 		    scene.emplace_or_replace<Scene::LightComponent>(m_lamp, light);
 	    });
 }
@@ -52,9 +52,9 @@ void PadLamp::Update(entt::registry &scene, App::Shell &shell, entt::entity land
 {
 	if (scene.valid(m_lamp))
 	{
-		float &intensity = scene.get<Scene::LightComponent>(m_lamp).intensity;
-		intensity -= kLampFade * static_cast<float>(deltaTime);
-		if (!(intensity > 0.0f))
+		float &lumens = scene.get<Scene::LightComponent>(m_lamp).lumens;
+		lumens -= kLampFade * static_cast<float>(deltaTime);
+		if (!(lumens > 0.0f))
 			scene.destroy(m_lamp);
 	}
 	const Sim::Transform *pLander = shell.Snapshot().Find(lander);

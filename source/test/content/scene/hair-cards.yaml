@@ -9,7 +9,7 @@ entities:
       translation: [-8.0e10, 5.0e10, 5.0e10]
     sun:
       color: [1, 0.95, 0.88]
-      intensity: 3.4
+      lux: 3400
   - id: deck
     transform:
       translation: [0, -0.46, 0]

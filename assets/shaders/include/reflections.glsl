@@ -142,7 +142,7 @@ void AddHitLights(
 	radiance += local;
 	if (sunLit > 0.0)
 		radiance += EvaluatePrincipled(surface, lobes, normal, toViewer, toSun) *
-		            frame.sunColorIntensity.rgb * (frame.sunColorIntensity.a * sunLit);
+		            frame.sunColorLux.rgb * (frame.sunColorLux.a * sunLit);
 }
 
 // The light the surface a ray hits sends back along it, the pixel's view there so many metres broad. It
@@ -263,7 +263,7 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 	vec3 radiance =
 	    emissive.rgb * emissive.a +
 	    EnvironmentBase(
-	        surface, lobes, textureLod(environmentIrradiance, normal, 0.0).rgb,
+	        surface, lobes, EnvironmentIrradiance(normal),
 	        PrefilteredRadiance(reflect(direction, normal), surface.roughness), scaleBias, orm.r,
 	        SpecularAccess(nDotV, orm.r, surface.roughness));
 

@@ -53,6 +53,7 @@ jettison_add_module(render
 		src/DebugDraw.cpp
 		src/DepthPyramid.cpp
 		src/DrawBatches.cpp
+		src/Exposure.cpp
 		src/FontFile.cpp
 		src/GeometryBudget.cpp
 		src/GradeBlend.cpp
@@ -152,6 +153,7 @@ jettison_add_module(render
 		tests/InjectedResultTests.cpp
 		tests/DrawBatchTests.cpp
 		tests/EnvironmentTests.cpp
+		tests/ExposureTests.cpp
 		tests/LargeWorldTests.cpp
 		tests/MaterialCacheTests.cpp
 		tests/MaterialSampleTests.cpp

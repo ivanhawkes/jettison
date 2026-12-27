@@ -9,9 +9,9 @@ hit: Glow
 # ProgramDefinition::streams).
 streams: true
 parameters:
-  # rgb: colour, a: intensity in the HDR target's linear units.
+  # rgb: colour, a: luminance in nits.
   - name: color
-    default: [1, 1, 1, 1]
+    default: [1, 1, 1, 1000]
 textures:
   - name: color
     fallback: White

@@ -10,6 +10,7 @@
 
 #include "body.glsl"
 #include "depth_pyramid.glsl"
+#include "exposure.glsl"
 #include "meshlet_cull.glsl"
 #include "sky.glsl"
 
@@ -19,11 +20,12 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	// It draws the frame a part of a pixel off, for temporal anti-aliasing (motion.glsl's jitter), by its
 	// third column's x and y.
 	mat4 projection;
-	// The system's directional light: xyz towards it, w 1 when there is one.
+	// The system's directional light: xyz towards it, w 1 when there is one; its linear colour, and a: its
+	// illuminance in lux.
 	vec4 sunDirection;
-	vec4 sunColorIntensity;
+	vec4 sunColorLux;
 	// The sun as the sky draws it: x the cosine of its angular radius, y its angular radius in
-	// radians, z its disc's radiance per unit of sunColorIntensity's colour; w: 1 in a frame whose sun
+	// radians, z its disc's luminance in nits, of sunColorLux's colour; w: 1 in a frame whose sun
 	// shadows the opaque surfaces by the soft shadows' mask (lighting.glsl), 0 otherwise.
 	vec4 sunDisc;
 	// x: the environment's roughest specular level, which roughness 1 samples; y: the angle one
@@ -62,7 +64,35 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	// is right for they reach; z: the pixels on a side of the square a ray is traced for, 1 or 2; w: the blur's taps either side of a
 	// pixel, across and then down.
 	vec4 glossy;
+	// The exposure (exposure.comp), x: what light is multiplied by, where the CPU knows it, else 0; y: an exposure
+	// value held over the scene's, by the share z; w: the seconds to adapt over, 0 for none.
+	vec4 exposing;
+	// The scene's, x: the exposure value it starts from, y and z: the least and the most it adapts between; w: 1 to
+	// start from it in this frame.
+	vec4 exposureRange;
 } frame;
+
+// The exposure, which exposure.comp makes before anything is lit, and meter.comp counts the finished frame's light
+// for: what light is multiplied by, and that over what the last frame's was; the exposure value that is, and the one
+// the scene alone has come to; and the pixels metered, by their light.
+#ifdef WRITES_EXPOSURE
+layout(std430, set = 0, binding = 31) buffer ExposureState
+#else
+layout(std430, set = 0, binding = 31) readonly buffer ExposureState
+#endif
+{
+	float scale;
+	float change;
+	float value;
+	float adapted;
+	uint metered[kMeterBins];
+} exposure;
+
+// Light in nits as the frame holds it: in the display's whites, and no more of them than a half float takes.
+vec3 Exposed(vec3 nits)
+{
+	return min(nits * exposure.scale, vec3(kMostRadiance));
+}
 
 // The frame's local lights, collected on the CPU in render space; the cluster passes assign them to
 // the grid, and a fragment loops over its cluster's share of them (lighting.glsl). After the view's, where
@@ -73,8 +103,8 @@ struct Light
 {
 	// xyz: the position, w: the range in metres, past which the light reaches nothing.
 	vec4 positionRange;
-	// rgb: linear colour, a: intensity, the irradiance at one metre.
-	vec4 colorIntensity;
+	// rgb: linear colour, a: intensity in candelas.
+	vec4 colorCandelas;
 	// xyz: the way a spot points, unit length, w: kLightPoint or kLightSpot, and kLightCasts more for
 	// one that casts shadows (clusters.glsl).
 	vec4 directionType;
@@ -114,7 +144,8 @@ layout(std430, set = 0, binding = 12) readonly buffer BodyList
 // passes leave, which lighting.glsl declares. Binding 23 is the prepass's depth, which
 // depth_pyramid.comp reads. Bindings 24 to 27 are temporal anti-aliasing's
 // (motion.glsl), the last the frame's motion, which temporal_depths.comp reads. Bindings 28 to 30 are the soft
-// shadows' masks, which lighting.glsl declares.
+// shadows' masks, which lighting.glsl declares, 31 is the exposure, above, and 32 the finished frame, which
+// meter.comp reads.
 
 const uint kDeformedVertexFloats = 10u;
 

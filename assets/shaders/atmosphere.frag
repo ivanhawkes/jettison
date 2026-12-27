@@ -23,7 +23,7 @@ void main()
 	}
 	vec3 direction = ViewDirection(fragUv);
 	vec3 toSun = frame.sunDirection.xyz;
-	vec3 sunIrradiance = frame.sunColorIntensity.rgb * frame.sunColorIntensity.a;
+	vec3 sunIrradiance = Exposed(frame.sunColorLux.rgb * frame.sunColorLux.a);
 
 	// Each body's picked up, over the ones before it times what it lets through. The bodies are not
 	// sorted: two whose air or rings overlap on the screen are rare, and then the order is wrong

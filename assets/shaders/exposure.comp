@@ -1,0 +1,45 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// The frame's exposure (docs/rendering.md, "Exposure"), before anything is lit: the scene's own, or on its way to
+// what the last frame's light was metered at (meter.comp), or a shot's or the console's held over it. What the last
+// frame's was multiplied by goes with it, for what is kept from one frame to the next.
+#define WRITES_EXPOSURE
+#include "frame.glsl"
+
+layout(local_size_x = 1) in;
+
+void main()
+{
+	float total = 0.0;
+	for (uint bin = 0u; bin < kMeterBins; ++bin)
+		total += float(exposure.metered[bin]);
+
+	// The mean power of what is neither of the darkest nor of the brightest, and the bins left empty.
+	float darker = 0.0;
+	float taken = 0.0;
+	float powers = 0.0;
+	for (uint bin = 0u; bin < kMeterBins; ++bin)
+	{
+		float held = float(exposure.metered[bin]);
+		float share = MeteredShare(darker, held, total);
+		darker += held;
+		taken += share;
+		powers += share * MeterBinPower(bin);
+		exposure.metered[bin] = 0u;
+	}
+
+	float adapted = frame.exposureRange.w != 0.0 ? frame.exposureRange.x : exposure.adapted;
+	if (frame.exposing.w > 0.0 && taken > 0.0)
+	{
+		float towards =
+		    clamp(MeteredValue(powers / taken), frame.exposureRange.y, frame.exposureRange.z);
+		adapted = AdaptedValue(adapted, towards, frame.exposing.w);
+	}
+	float value = mix(adapted, frame.exposing.y, frame.exposing.z);
+	float scale = frame.exposing.x > 0.0 ? frame.exposing.x : ExposureOf(value);
+	exposure.change = scale / exposure.scale;
+	exposure.scale = scale;
+	exposure.value = value;
+	exposure.adapted = adapted;
+}

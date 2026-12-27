@@ -8,14 +8,14 @@ entities:
       translation: [-6.0e10, 9.0e10, 8.0e10]
     sun:
       color: [1, 0.95, 0.88]
-      intensity: 3
+      lux: 3000
   - id: lamp
     transform:
       translation: [0.6, 2.4, 1.2]
     light:
       type: point
       color: [1, 0.8, 0.55]
-      intensity: 2
+      lumens: 25133
       range: 6
       active: true
       castsShadows: true

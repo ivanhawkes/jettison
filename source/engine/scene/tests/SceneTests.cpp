@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <csignal>
 #include <filesystem>
+#include <numbers>
 #include <string>
 
 #include <jettison/animation/BlendSpace.h>
@@ -79,7 +80,7 @@ entities:
       scale: [1, 1, 1]
     light:
       color: [1, 0.9, 0.8]
-      intensity: 18
+      lumens: 1800
       range: 12
       active: true
   - id: floodlight
@@ -89,7 +90,7 @@ entities:
     light:
       type: spot
       color: [1, 1, 0.9]
-      intensity: 400
+      lumens: 40000
       range: 30
       innerConeAngle: 0.3
       outerConeAngle: 0.6
@@ -100,7 +101,7 @@ entities:
     sky:
       seed: 9
       stars: 2500
-      starFlux: 2.5e-5
+      starLux: 0.025
       band:
         normal: [0, 0.8, 0.6]
         width: 0.3
@@ -327,7 +328,7 @@ entities:
   - id: light
     light:
       color: [1, 1, 1]
-      intensity: 18
+      lumens: 1800
       range: 12
       active: true
   - id: spinner
@@ -341,7 +342,7 @@ entities:
 entities: !merge=id
   - id: light
     light:
-      intensity: 99
+      lumens: 9900
   - id: added
     transform:
       translation: [1, 2, 3]
@@ -357,7 +358,7 @@ entities: !merge=id
 	Scene scene;
 	CHECK(scene.Load(files, "scene/main.yaml"));
 	const std::string saved = scene.SaveText();
-	CHECK(saved.find("intensity: 99") != std::string::npos);
+	CHECK(saved.find("lumens: 9900") != std::string::npos);
 	CHECK(saved.find("id: added") != std::string::npos);
 	CHECK(saved.find("id: spinner") == std::string::npos);
 
@@ -443,7 +444,7 @@ entities:
       body: Sun
     sun:
       color: [1, 0.9, 0.8]
-      intensity: 1.5
+      lux: 1500
   - id: station
     body:
       body: Dock
@@ -571,7 +572,7 @@ TEST_CASE("Scene: lights are points or spots with a range, and as many as the sc
 
 	const auto refuses = [&](const std::string &light, const char *reason)
 	{ CheckRefused(scene, "  - id: l\n    light:\n" + light, reason); };
-	refuses("      intensity: 4\n", "needs a range");
+	refuses("      lumens: 4000\n", "needs a range");
 	refuses("      range: 0\n", "must be positive");
 	refuses("      range: 5\n      size: -0.1\n", "size cannot be negative");
 	refuses("      range: 5\n      outerConeAngle: 0.5\n", "only a spot");
@@ -585,10 +586,10 @@ TEST_CASE("Scene: lights are points or spots with a range, and as many as the sc
 }
 
 
-TEST_CASE("Scene: a light's intensity can move with time, and is saved with its wave")
+TEST_CASE("Scene: a light's lumens can move with time, and is saved with its wave")
 {
 	const std::string text = "version: 3\nentities:\n"
-	                         "  - id: beacon\n    light:\n      intensity: 4\n      range: 6\n"
+	                         "  - id: beacon\n    light:\n      lumens: 4000\n      range: 6\n"
 	                         "      animation:\n        wave: Square\n        period: 1.2\n"
 	                         "        phase: 0.25\n        from: 0.1\n        to: 1\n";
 	Scene scene;
@@ -601,12 +602,12 @@ TEST_CASE("Scene: a light's intensity can move with time, and is saved with its 
 	CHECK(light.animation->period == 1.2);
 
 	// A quarter of a cycle in, the square is low until halfway, then high; a whole cycle on, the same.
-	CHECK(LightIntensityAt(light, 0.0) == doctest::Approx(0.4f));
-	CHECK(LightIntensityAt(light, 0.4) == doctest::Approx(4.0f));
-	CHECK(LightIntensityAt(light, 0.4 + 1.2 * 3.0) == doctest::Approx(4.0f));
+	CHECK(LightLumensAt(light, 0.0) == doctest::Approx(400.0f));
+	CHECK(LightLumensAt(light, 0.4) == doctest::Approx(4000.0f));
+	CHECK(LightLumensAt(light, 0.4 + 1.2 * 3.0) == doctest::Approx(4000.0f));
 
 	// A light without one shines as it is at any time.
-	CHECK(LightIntensityAt(LightComponent{}, 12.5) == LightComponent{}.intensity);
+	CHECK(LightLumensAt(LightComponent{}, 12.5) == LightComponent{}.lumens);
 
 	Scene again;
 	again.LoadText(scene.SaveText());
@@ -682,6 +683,43 @@ TEST_CASE("Scene: a scene has one sky, with a band and a nebula it can draw")
 	CheckRefused(
 	    scene, "  - id: a\n    sky:\n      band:\n        normal: [0, 0, 0]\n", "cannot be zero");
 	CheckRefused(scene, "  - id: a\n    sky:\n      stars: -1\n", "cannot be negative");
+}
+
+
+TEST_CASE("Scene: an exposure is saved and loaded, one a scene, and adapts between values it starts in")
+{
+	Scene scene;
+	const std::string text = "version: 3\nentities:\n  - id: light\n    exposure:\n";
+	scene.LoadText(text + "      value: 11.5\n      least: 8\n      most: 15\n");
+	const std::string saved = scene.SaveText();
+	scene.LoadText(saved);
+	CHECK(scene.SaveText() == saved);
+	const auto exposures = scene.Registry().view<const ExposureComponent>();
+	REQUIRE(exposures.size() == 1);
+	CHECK(
+	    exposures.get<const ExposureComponent>(exposures.front()) ==
+	    ExposureComponent{.value = 11.5f, .least = 8.0f, .most = 15.0f});
+
+	const auto refuses = [&](const std::string &fields, const char *reason)
+	{ CheckRefused(scene, "  - id: a\n    exposure:\n" + fields, reason); };
+	refuses("      value: 40\n", "Exposure values are from");
+	refuses("      value: 5\n      least: 9\n      most: 8\n", "from a least value to a most");
+	refuses("      value: 5\n      least: 8\n      most: 9\n", "starts between");
+	refuses("      value: 5\n  - id: b\n    exposure:\n      value: 5\n", "only one exposure");
+}
+
+
+TEST_CASE("Scene: a spot's light is spread over its cone, as far as its falloff leaves it")
+{
+	const float turn = 2.0f * std::numbers::pi_v<float>;
+	CHECK(LightSolidAngle(LightComponent{}) == doctest::Approx(2.0f * turn));
+	LightComponent spot;
+	spot.type = LightType::Spot;
+	spot.outerConeAngle = turn / 4.0f;
+	spot.innerConeAngle = turn / 4.0f;
+	CHECK(LightSolidAngle(spot) == doctest::Approx(turn));
+	spot.innerConeAngle = 0.0f;
+	CHECK(LightSolidAngle(spot) == doctest::Approx(turn / 3.0f));
 }
 
 

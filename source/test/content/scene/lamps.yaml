@@ -12,7 +12,7 @@ entities:
     light:
       type: spot
       color: [1, 0.93, 0.82]
-      intensity: 60
+      lumens: 41789
       range: 14
       innerConeAngle: 0.4
       outerConeAngle: 0.6
@@ -32,7 +32,7 @@ entities:
     light:
       type: point
       color: [0.45, 0.6, 1]
-      intensity: 1.2
+      lumens: 15080
       range: 9
       active: true
   - id: deck

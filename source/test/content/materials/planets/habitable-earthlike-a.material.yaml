@@ -16,7 +16,7 @@ parameters:
   # Warm sodium-coloured lights, brighter than the sunlit land at their brightest, in clusters forty
   # to the planet's width over a third of the land.
   - name: night
-    value: [1, 0.72, 0.42, 1.2]
+    value: [1, 0.72, 0.42, 1200]
   - name: cities
     value: [40, 0.32, 0, 0]
 # Cloud over two fifths of the sky, its features five to the planet's width, drifting a turn east

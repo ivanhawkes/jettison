@@ -36,7 +36,7 @@ const uint kTintTexture = 0u;
 const uint kTint = 0u;
 // x: perceptual roughness, frosted the rougher.
 const uint kSurface = 1u;
-// rgb: colour, a: intensity: light from within it, a lit display or a frame's glow.
+// rgb: colour, a: luminance in nits: light from within it, a lit display or a frame's glow.
 const uint kEmissive = 2u;
 // x: the roughness its reflections are traced up to (reflections.glsl).
 const uint kReflectionRoughness = 3u;
@@ -73,7 +73,7 @@ void main()
 	vec3 tint = MaterialParameter(kTint).rgb *
 	            MaterialTexture(kTintTexture, MaterialTexCoord(kTintTexture)).rgb;
 	vec4 emissive = MaterialParameter(kEmissive) * fragEmissiveScale;
-	vec3 light = reflected + emissive.rgb * emissive.a;
+	vec3 light = reflected + Exposed(emissive.rgb * emissive.a);
 	outColor = vec4(light, LaidOver(light));
 	outThrough = vec4(tint * (vec3(1.0) - reflectance), 1.0);
 	if (FadedOut(fragFade))

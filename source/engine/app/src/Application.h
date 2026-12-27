@@ -325,6 +325,9 @@ class Application final : private Shell
 	void ShowSequence(entt::registry &registry);
 	void ShowShotsHair(bool cinematic);
 
+	// The exposure value over the scene's: the console's while it holds one, or else the shot's.
+	void ShowExposure();
+
 	// The frame's one fade: a full one while the scene is held for its models (HoldForModels), or else
 	// the stronger of the game's and the sequence's, so neither has to set its own again.
 	void ApplyFade();
@@ -763,6 +766,9 @@ class Application final : private Shell
 
 	// What hair was before the shot that has it at its best, while one has.
 	std::optional<bool> m_hairBeforeShot;
+
+	// The exposure value the console holds, while it does.
+	std::optional<float> m_heldExposure;
 	std::uint64_t m_measuredFrames{0};
 
 	// What the benchmark ran on: the device, and the frame's size in pixels.

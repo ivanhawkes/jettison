@@ -17,18 +17,18 @@ entities:
       translation: [-6.0e10, 9.0e10, 8.0e10]
     sun:
       color: [1, 0.95, 0.88]
-      intensity: 3.4
+      lux: 3400
   - id: sky
     sky:
       seed: 11
       stars: 6000
-      starFlux: 3.0e-5
+      starLux: 0.03
       band:
         normal: [0.3, 0.9, -0.3]
         width: 0.25
-        color: [0.08, 0.07, 0.06]
+        color: [80, 70, 60]
       nebula:
-        color: [0.03, 0.015, 0.04]
+        color: [30, 15, 40]
         scale: 2
   - id: bench
   - id: wall
@@ -98,7 +98,7 @@ entities:
     light:
       type: point
       color: [1, 0.82, 0.6]
-      intensity: 25
+      lumens: 314160
       range: 12
   # The nozzle points along +X: an emitter sends its particles along its -Z, as a spot shines.
   - id: nozzle
@@ -121,7 +121,7 @@ entities:
       drag: 1.5
       size: [0.35, 0.9]
       stretch: 0.03
-      color: [0.55, 0.75, 1, 0.7]
+      color: [0.55, 0.75, 1, 700]
       colorEnd: [0.25, 0.35, 1, 0]
       capacity: 256
       seed: 3
@@ -156,7 +156,7 @@ entities:
     light:
       type: point
       color: [1, 0.55, 0.2]
-      intensity: 3
+      lumens: 37699
       range: 4
     particles:
       rate: 90
@@ -168,7 +168,7 @@ entities:
       drag: 0.8
       size: [0.05, 0.02]
       stretch: 0.04
-      color: [1, 0.62, 0.25, 40]
+      color: [1, 0.62, 0.25, 40000]
       colorEnd: [1, 0.3, 0.05, 0]
       capacity: 128
       seed: 9

@@ -7,16 +7,16 @@ entities:
       translation: [-4.0e10, 3.0e10, 6.0e10]
     sun:
       color: [1, 0.95, 0.88]
-      intensity: 3.4
+      lux: 3400
   - id: sky
     sky:
       seed: 11
       stars: 6000
-      starFlux: 3.0e-5
+      starLux: 0.03
       band:
         normal: [0.2, 0.9, 0.4]
         width: 0.2
-        color: [0.3, 0.32, 0.36]
+        color: [300, 320, 360]
   - id: window
     transform:
       translation: [-0.6, 2.0, 1.6]

@@ -899,6 +899,8 @@ void SequenceSystem::Update(
 		player.fNumber = view.fNumber;
 		player.depthOfField = view.depthOfField;
 		player.cinematicHair = view.cinematicHair;
+		player.exposure = view.exposure;
+		player.exposureHeld = view.exposureHeld;
 		for (const SequenceTag &tag : sequence.tags)
 			if (player.time >= tag.start && player.time < tag.end)
 			{

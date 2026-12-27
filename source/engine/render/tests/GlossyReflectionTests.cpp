@@ -133,7 +133,8 @@ class MirrorStage : public Stage
 		                                         "  - {name: baseColor, value: [0, 0, 0, 1]}\n"
 		                                         "  - {name: metallicRoughness, value: [1, 1, 0, 0]}\n"
 		                                         "  - {name: emissive, value: [" +
-		                                             light + ", " + light + ", " + light + ", 1]}\n");
+		                                             light + ", " + light + ", " + light +
+		                                             ", 1000]}\n");
 		pRenderer->SetFadeInSeconds(0.0f);
 		pRenderer->SetDebugView(DebugView::Linear);
 		PlaceBox(box, {0.0, 0.0, -0.1}, {15.0, 9.0, 0.1}, "materials/mirror.material.yaml");
@@ -778,7 +779,7 @@ TEST_CASE(
 {
 	// The sun behind the camera and high, so dim that nothing is past white: few of the mirror's rays
 	// find its highlight in the floor.
-	constexpr float kSun = 0.3f;
+	constexpr float kSun = 300.0f;
 	const GlossyReflections level = EitherLevel();
 	MirrorStage stage{level, 0.45f};
 	if (!stage.pRenderer)
@@ -793,7 +794,7 @@ TEST_CASE(
 	stage.PlaceBox(
 	    registry.create(), {0.0, -4.0, 4.0}, {15.0, 0.1, 4.0}, "materials/polished.material.yaml");
 	const entt::entity sun = registry.create();
-	registry.emplace<Scene::SunComponent>(sun, Scene::SunComponent{.intensity = kSun});
+	registry.emplace<Scene::SunComponent>(sun, Scene::SunComponent{.lux = kSun});
 	registry.emplace<Scene::WorldTransformComponent>(sun).matrix =
 	    glm::translate(glm::dmat4{1.0}, glm::dvec3{0.0, 7.0e10, 8.0e10});
 	stage.Frames(Stage::kSettled);
@@ -909,6 +910,27 @@ TEST_CASE("Glossy reflections: a strip a pixel wide has no light but its own")
 }
 
 
+TEST_CASE("Glossy reflections: a frame after a hard change of exposure is the one that always had it")
+{
+	// Dim, for the resolve's weights to be alike before and after (Exposure's own test of it).
+	const GlossyReflections level = EitherLevel();
+	std::vector<TextureData> frames;
+	for (const float before : {1.0f, 1.0f / 8.0f, 4.0f})
+	{
+		MirrorStage stage{level, 0.4f, 0.1f};
+		if (!stage.pRenderer)
+			return;
+		stage.pRenderer->SetExposure(ExposureShowing(before), 1.0f);
+		stage.Frames(Stage::kSettled);
+		stage.pRenderer->SetExposure(ExposureShowing(1.0f), 1.0f);
+		frames.push_back(stage.Shot());
+		CHECK(stage.pRenderer->GetFrameStats().glossyReflections);
+	}
+	CHECK(Difference(frames[1], frames[0]) <= 5);
+	CHECK(Difference(frames[2], frames[0]) <= 5);
+}
+
+
 TEST_CASE("Glossy reflections: a change of exposure leaves no light the new one has not")
 {
 	const GlossyReflections level = EitherLevel();
@@ -925,7 +947,7 @@ TEST_CASE("Glossy reflections: a change of exposure leaves no light the new one 
 		MirrorStage stage{level, 0.3f, 8.0f, 0.0f};
 		if (!stage.pRenderer)
 			return;
-		stage.pRenderer->SetExposure(4.0f);
+		stage.pRenderer->SetExposure(ExposureShowing(4.0f), 1.0f);
 		const float jumped = light(stage.Shot(), kDeep);
 		stage.Frames(Stage::kSettled);
 		const float settled = light(stage.Shot(), kDeep);
@@ -942,7 +964,7 @@ TEST_CASE("Glossy reflections: a change of exposure leaves no light the new one 
 	CHECK(light(stage.Shot(), shown) > 0.5f);
 	stage.scene.Registry().get<Scene::WorldTransformComponent>(stage.plates[1]).matrix[3] =
 	    glm::dvec4{-MirrorStage::kEdge - MirrorStage::kPlate.x, 0.0, MirrorStage::kHeights[1], 1.0};
-	stage.pRenderer->SetExposure(1.0f / 16.0f);
+	stage.pRenderer->SetExposure(ExposureShowing(1.0f / 16.0f), 1.0f);
 	stage.Frames(1);
 	CHECK(light(stage.Shot(), shown) < 0.05f);
 }

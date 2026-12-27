@@ -181,9 +181,9 @@ float FollowedShare(float roughness)
 }
 
 // A light no brighter than a ray may be, its hue kept.
-vec3 BoundRay(vec3 light, float exposure)
+vec3 BoundRay(vec3 light)
 {
-	float brightest = max(max(light.x, light.y), light.z) * exposure;
+	float brightest = max(max(light.x, light.y), light.z);
 	return light * min(1.0f, kMostGlossyLight / max(brightest, 1e-6f));
 }
 

@@ -67,7 +67,7 @@ entities:
       translation: [-6.0e10, 9.0e10, 8.0e10]
     sun:
       color: [1, 0.95, 0.88]
-      intensity: 3.4
+      lux: 3400
   - id: metahuman
     mesh:
       model: MODEL
@@ -166,7 +166,7 @@ for view in key back; do
 	esac
 	{
 		printf 'version: 3\nentities:\n  - id: sun\n    transform:\n      translation: %s\n' "$sun"
-		printf '    sun:\n      color: [1, 1, 1]\n      intensity: 8.6\n'
+		printf '    sun:\n      color: [1, 1, 1]\n      lux: 8600\n'
 		printf '  - id: metahuman\n    mesh:\n      model: %s\n' "$model"
 		awk -v x="$eye_x" -v y="$eye_y" -v z="$eye_z" 'BEGIN {
 			printf "  - id: camera\n    camera:\n      position: [%.4f, %.4f, %.4f]\n", x - 0.05, y - 0.02, z + 0.72

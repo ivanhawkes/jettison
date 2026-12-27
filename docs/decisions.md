@@ -1231,6 +1231,22 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   frame, a few pictures ahead of its clock, for as long as it plays. So each film has a thread that reads
   and decodes its packets, and dav1d spreads a picture over four threads of its own, which is where the
   work is: one film at 30 a second is about a sixth of a core ([video](video.md#reading-and-decoding)).
+- **A scene that gives no exposure shows its white at 1,000 nits** (2026-12-27, J133b; a best guess, open to change), an exposure value of 9.70, and it is by that one number that
+  the lights there were became lumens, lux and nits. The test content's suns of 3 to 5 became 3,000 to 5,000 lux, a bright overcast day; its room lamps of 5 or so 60,000 lumens, a workshop's 1,000 lux at two metres; and
+  its glows of 1 to 6 as many thousand nits, a lit sign's. At 100 a sun would be a well-lit office, and at 30,000, where a sun is the real one, a lamp in a corridor would be a stadium's.
+  One number for all, since the scenes share their materials. A scene that wants the real sun gives it 100,000 lux and itself an exposure value of 15. [Light units](rendering.md#light-units)
+- **A light's lumens are all it gives off, a spot's within its cone** (2026-12-27, J133b), its falloff taken in, so that what a card
+  at a distance has is physics and can be tested as such. glTF and Unreal's candelas would leave a spot as bright when its cone is narrowed; that is handier for an artist who tunes a cone by eye, and is not what a lamp in a box says.
+  [Light units](rendering.md#light-units)
+- **The fields have the units' names** (2026-12-27, J133b): `lumens`, `lux` and `starLux`, where they were `intensity` and `starFlux`, so a scene in the old units is refused by name and not drawn a thousandth as bright.
+  A material's glow had no name to change: its fourth value alone says nits now. [Light units](rendering.md#light-units)
+- **Light is exposed as it is shaded, and the exposure is a value on the GPU** (2026-12-27, J133b). In nits the sun on white paint is past half of what a half float holds, and its highlights over it. The output pass multiplying by the exposure, as it did, would need
+  wider targets. The scale is in a buffer of one, not in the frame's constants, since an adapting one is known to the GPU alone: a readback in the loop would make it lag by the frames in flight, and a run's frames would depend on how many
+  there were. [Exposure](rendering.md#exposure)
+- **The exposure is metered by a histogram, the darkest 70% and the brightest 2% left out and the middle counted eight times** (2026-12-27, J133b; the numbers are best guesses, open to change). The mean of everything, which costs less, takes black space round a hull for dimness and burns the hull out.
+  The dark share is large for the two views there will be most of, a hull in space and a windscreen from a dark cabin, in each of which what matters is the brighter part. It adapts by 3 a second
+  towards brighter and 1 towards darker; eyes take minutes for the dark, which no player would wait for. [Exposure](rendering.md#exposure)
+- **An outline's colour and a debug line's stay in the display's whites** (2026-12-27, J133b): they are marks on the screen, as bright in a dark cabin as in the sun. [Light units](rendering.md#light-units)
 
 - **Ground is tiles cooked to models, painted by weights and loaded in clusters** (2026-12-27, the
   user's on eight materials a tile, on tracks and on clusters; designed, not built). A tile of

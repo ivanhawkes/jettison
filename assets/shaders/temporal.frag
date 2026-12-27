@@ -22,9 +22,6 @@ layout(std430, set = 0, binding = 26) readonly buffer LastDepths
 	uint lastDepths[];
 };
 
-// post.parameters, x: the exposure, by which colours are compressed as the display will show them.
-#include "post_pass.glsl"
-
 layout(location = 0) in vec2 fragUv;
 layout(location = 0) out vec4 outColor;
 
@@ -40,9 +37,9 @@ vec3 Sane(vec3 colour)
 	return mix(vec3(0.0), min(colour, vec3(kMostRadiance)), greaterThanEqual(colour, vec3(0.0)));
 }
 
-// The history about a point in pixels, by the cubic's sixteen texels in nine filtered taps, compressed
-// and as luma and chroma.
-vec3 HistoryAt(vec2 at, vec2 size, float exposure)
+// The history about a point in pixels, by the cubic's sixteen texels in nine filtered taps, at this frame's
+// exposure, compressed and as luma and chroma.
+vec3 HistoryAt(vec2 at, vec2 size, float share)
 {
 	vec2 middle = floor(at - 0.5) + 0.5;
 	vec2 past = at - middle;
@@ -57,7 +54,7 @@ vec3 HistoryAt(vec2 at, vec2 size, float exposure)
 		for (int x = 0; x < 3; ++x)
 		{
 			vec3 tap = textureLod(history, vec2(placesX[x], placesY[y]) / size, 0.0).rgb;
-			sum += Compressed(tap, exposure) * (weightsX[x] * weightsY[y]);
+			sum += Compressed(tap * exposure.change, share) * (weightsX[x] * weightsY[y]);
 		}
 	return LumaChroma(clamp(sum, vec3(0.0), vec3(1.0)));
 }
@@ -78,7 +75,7 @@ void main()
 		drawn[index].rgb = Sane(drawn[index].rgb);
 		brightest = max(brightest, max(max(drawn[index].r, drawn[index].g), drawn[index].b));
 	}
-	float exposure = CompressionExposure(brightest, post.parameters.x);
+	float share = CompressionShare(brightest);
 
 	// The neighbourhood: its colours' mean and spread, the pixel's own colour filtered from the samples
 	// about its middle, and the nearest surface in it, whose movement an edge takes, being its.
@@ -112,7 +109,7 @@ void main()
 	{
 		ivec2 offset = ivec2(index % 3, index / 3) - 1;
 		ivec2 at = clamp(pixel + offset, ivec2(0), last);
-		vec3 colour = LumaChroma(Compressed(drawn[index].rgb, exposure));
+		vec3 colour = LumaChroma(Compressed(drawn[index].rgb, share));
 		mirror = mirror && drawn[index].a < 0.0;
 		behind = min(behind, abs(drawn[index].a));
 		lumas[index] = colour.x;
@@ -157,7 +154,7 @@ void main()
 		    transpose(mat3(frame.view)), lastViewProjection);
 	if (frame.counts.y == kDebugViewMotion)
 	{
-		outColor = vec4(clamp(0.5 + motion.xy * kMotionViewScale, 0.0, 1.0) / post.parameters.x, 0.0, 0.0);
+		outColor = vec4(clamp(0.5 + motion.xy * kMotionViewScale, 0.0, 1.0), 0.0, 0.0);
 		return;
 	}
 
@@ -188,7 +185,8 @@ void main()
 	{
 		bool still = motion.xy == vec2(0.0);
 		vec4 before = texelFetch(history, texel, 0);
-		vec3 kept = still ? LumaChroma(Compressed(before.rgb, exposure)) : HistoryAt(at, size, exposure);
+		vec3 kept = still ? LumaChroma(Compressed(before.rgb * exposure.change, share))
+		                  : HistoryAt(at, size, share);
 		age = min(min(HistoryAge(before.a), frames), MostFrames(motion.xy));
 
 		// A thing no longer drawn is not one the samples missed.
@@ -231,6 +229,6 @@ void main()
 		colour = mix(kept, filtered, 1.0 / (age + 1.0));
 	}
 	outColor = vec4(
-	    min(Expanded(max(FromLumaChroma(colour), vec3(0.0)), exposure), vec3(kMostRadiance)),
+	    min(Expanded(max(FromLumaChroma(colour), vec3(0.0)), share), vec3(kMostRadiance)),
 	    PackHistory(age + 1.0, hold, hold > 0.0 && painted));
 }

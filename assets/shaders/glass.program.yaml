@@ -24,7 +24,7 @@ parameters:
     default: [0.04, 0, 0, 0]
     components: 1
     range: [0, 1]
-  # rgb: colour, a: intensity in the HDR target's linear units.
+  # rgb: colour, a: luminance in nits.
   - name: emissive
     default: [0, 0, 0, 0]
   # x: the roughness up to which what its surface mirrors is the scene's, by a ray, where they are traced

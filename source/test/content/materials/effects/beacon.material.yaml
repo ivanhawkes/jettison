@@ -6,5 +6,5 @@ animated:
   - name: color
     wave: Square
     period: 1.2
-    from: [1, 0.15, 0.08, 0.08]
-    to: [1, 0.15, 0.08, 6]
+    from: [1, 0.15, 0.08, 80]
+    to: [1, 0.15, 0.08, 6000]

@@ -1304,6 +1304,42 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Game: a shot's exposure gives way to the console's while it holds one")
+{
+	const auto user =
+	    std::filesystem::temp_directory_path() / std::format("jettison-exposure-tests-{}", getpid());
+	std::error_code error;
+	std::filesystem::remove_all(user, error);
+	{
+		App::Application shell{WindowlessArguments(user), "Exposure"};
+		App::ApplicationProbe::Start(shell);
+		auto owned = std::make_unique<App::QuietRenderer>();
+		App::QuietRenderer &renderer = *owned;
+		App::ApplicationProbe::SetRenderer(shell, std::move(owned));
+		entt::registry &scene = App::ApplicationProbe::SceneOf(shell).Registry();
+		const entt::entity camera = scene.create();
+		auto &player = scene.emplace<Scene::SequencePlayerComponent>(camera);
+		player.exposure = 12.0f;
+		player.exposureHeld = 0.5f;
+		const auto shown = [&](const char *command)
+		{
+			App::ApplicationProbe::RunLine(shell, command);
+			App::ApplicationProbe::ShowSequence(shell);
+			return glm::vec2{renderer.exposure, renderer.exposureShare};
+		};
+		CHECK(shown("exposure") == glm::vec2{12.0f, 0.5f});
+		CHECK(shown("exposure 8") == glm::vec2{8.0f, 1.0f});
+		CHECK_THROWS(shown("exposure bright"));
+		CHECK_THROWS(shown("exposure 99"));
+		CHECK(shown("exposure") == glm::vec2{8.0f, 1.0f});
+		CHECK(shown("exposure auto") == glm::vec2{12.0f, 0.5f});
+		scene.remove<Scene::SequencePlayerComponent>(camera);
+		CHECK(shown("exposure") == glm::vec2{0.0f, 0.0f});
+	}
+	std::filesystem::remove_all(user, error);
+}
+
+
 TEST_CASE("Game: the game's fade is back once a sequence's is over, and both give way to the hold's")
 {
 	const auto user =

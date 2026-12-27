@@ -11,12 +11,12 @@
 // over them, so that several tiles' add up: how far they are from the history (x); how much one differs from it by
 // chance, squared (y), which is kept from frame to frame; the light the history has (z), which the noise is told
 // against; and how many rays there are (w). The light is in the display's whites, of which a ray has so many at most
-// (kMostGlossyLight): a half float holds a tile's sum of their squares whatever the exposure.
+// (kMostGlossyLight): a half float holds a tile's sum of their squares.
 
 // What the last frame left here.
 layout(set = 1, binding = 5) uniform sampler2D lastTiles;
 
-// post.parameters, x: the exposure, y: 1 where the last frame left a history, z: the exposure over the last frame's.
+// post.parameters, y: 1 where the last frame left a history.
 #include "post_pass.glsl"
 
 layout(location = 0) out vec4 outTile;
@@ -69,9 +69,8 @@ void main()
 		    pixels[index], texelFetch(sceneDepth, pixels[index], 0).r, marks[index], reach);
 		if (last.age <= 0.0)
 			continue;
-		float history = GlossyLuma(BoundRay(last.light, post.parameters.x)) * post.parameters.x;
-		float difference =
-		    GlossyLuma(RayLight(lights[index], post.parameters.x)) * post.parameters.x - history;
+		float history = GlossyLuma(BoundRay(last.light));
+		float difference = GlossyLuma(RayLight(lights[index])) - history;
 
 		// A young history is itself of few rays.
 		off += difference;
@@ -98,6 +97,6 @@ void main()
 		shares += last.w;
 	}
 	// What the last frame kept is in its own whites.
-	before = shares > 0.0 ? before / shares * post.parameters.z * post.parameters.z : seen;
+	before = shares > 0.0 ? before / shares * exposure.change * exposure.change : seen;
 	outTile = vec4(off, held * mix(before, seen, kGlossySpreadKept), brightness, held);
 }

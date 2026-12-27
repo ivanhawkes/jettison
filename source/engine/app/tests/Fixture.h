@@ -60,8 +60,10 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
-	void SetExposure(float /*exposure*/) override
+	void SetExposure(float value, float share) override
 	{
+		exposure = value;
+		exposureShare = share;
 	}
 
 
@@ -374,6 +376,8 @@ class QuietRenderer final : public Render::IRenderer
 	Render::RenderPaths made;
 	Render::RenderPaths drawn;
 	bool cinematicHair{false};
+	float exposure{0.0f};
+	float exposureShare{0.0f};
 
 	float fade{-1.0f};
 	// What PrefetchScene answers: whether the scene's models are in.

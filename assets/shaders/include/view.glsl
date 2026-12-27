@@ -16,6 +16,10 @@
 #define JETTISON_VIEW_INLINE
 #endif
 
+// The largest colour the frame and its history hold, in the display's whites: under a half float's largest, so
+// nothing they add up is infinite.
+const float kMostRadiance = 30000.0f;
+
 // The view depth of a reversed, infinite depth.
 JETTISON_VIEW_INLINE float ViewDepthOfReversed(float depth, float nearPlane)
 {

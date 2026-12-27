@@ -103,7 +103,7 @@ void main()
 	else
 		mirrored = PrefilteredRadiance(direction, sqrt(breadth));
 	outRay = uvec2(
-	    PackLight(mirrored * worth),
+	    PackLight(Exposed(mirrored * worth)),
 	    floatBitsToUint(max(
 	        ReachShare(MirroredBehind(reach, away, frame.environment.y, turns), away), kLeastReachShare)));
 }

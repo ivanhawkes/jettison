@@ -41,10 +41,10 @@ struct FrameUBO
 
 	// Towards the sun, normalised, in render space; w is 1 when the scene has one.
 	alignas(16) glm::vec4 sunDirection{0.0f};
-	alignas(16) glm::vec4 sunColorIntensity{0.0f};
+	alignas(16) glm::vec4 sunColorLux{0.0f};
 
-	// x: the cosine of the sun's angular radius, y: the radius in radians, z: the disc's radiance
-	// per unit of the sun's colour, w: 1 in a frame whose sun shadows by the soft shadows' mask.
+	// x: the cosine of the sun's angular radius, y: the radius in radians, z: the disc's luminance in
+	// nits, of the sun's colour, w: 1 in a frame whose sun shadows by the soft shadows' mask.
 	alignas(16) glm::vec4 sunDisc{0.0f};
 
 	// x: the environment's roughest specular level, y: the angle a pixel covers at the view's
@@ -88,11 +88,19 @@ struct FrameUBO
 	// ray is right for they reach, z: the pixels on a side of the square a ray is traced for, w: the
 	// blur's taps either side.
 	alignas(16) glm::vec4 glossy{0.0f};
+
+	// The exposure, x: what light is multiplied by, where it is known here, else 0; y: an exposure
+	// value held over the scene's, by the share z; w: the seconds to adapt over, 0 for none.
+	alignas(16) glm::vec4 exposing{0.0f};
+
+	// The scene's, x: the exposure value it starts from, y and z: the least and the most it adapts
+	// between; w: 1 to start from it in this frame.
+	alignas(16) glm::vec4 exposureRange{0.0f};
 };
-static_assert(sizeof(FrameUBO) == 1712);
+static_assert(sizeof(FrameUBO) == 1744);
 static_assert(offsetof(FrameUBO, projection) == 64);
 static_assert(offsetof(FrameUBO, sunDirection) == 128);
-static_assert(offsetof(FrameUBO, sunColorIntensity) == 144);
+static_assert(offsetof(FrameUBO, sunColorLux) == 144);
 static_assert(offsetof(FrameUBO, sunDisc) == 160);
 static_assert(offsetof(FrameUBO, environment) == 176);
 static_assert(offsetof(FrameUBO, sky) == 192);
@@ -108,6 +116,28 @@ static_assert(offsetof(FrameUBO, meshletViews) == 704);
 static_assert(offsetof(FrameUBO, pyramids) == 1280);
 static_assert(offsetof(FrameUBO, pyramidLevels) == 1472);
 static_assert(offsetof(FrameUBO, glossy) == 1696);
+static_assert(offsetof(FrameUBO, exposing) == 1712);
+static_assert(offsetof(FrameUBO, exposureRange) == 1728);
+
+// exposure.glsl's kMeterBins, and the pixels across and down that one of is metered.
+inline constexpr std::uint32_t kMeterBins = 256;
+inline constexpr std::uint32_t kMeterStride = 2;
+
+// frame.glsl's ExposureState, std430.
+struct GpuExposure
+{
+	// What light is multiplied by, and that over what the last frame's was.
+	float scale{0.0f};
+	float change{0.0f};
+
+	// The exposure value that is, and the one the scene alone has come to.
+	float value{0.0f};
+	float adapted{0.0f};
+	std::array<std::uint32_t, kMeterBins> metered{};
+};
+static_assert(sizeof(GpuExposure) == 1040);
+static_assert(offsetof(GpuExposure, value) == 8);
+static_assert(offsetof(GpuExposure, metered) == 16);
 
 // One entry of the light list, std430: frame.glsl's Light. Render::PackLight (render/Clusters.h)
 // fills it from a LightComponent.
@@ -115,7 +145,9 @@ struct GpuLight
 {
 	// xyz: render-space position, w: range in metres.
 	glm::vec4 positionRange{0.0f};
-	glm::vec4 colorIntensity{0.0f};
+
+	// rgb: linear colour, a: intensity in candelas.
+	glm::vec4 colorCandelas{0.0f};
 
 	// xyz: the way a spot points, w: 0 for a point light, 1 for a spot, and 2 more for one that casts
 	// shadows.

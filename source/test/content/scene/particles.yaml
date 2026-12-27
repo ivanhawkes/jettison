@@ -15,9 +15,10 @@ entities:
       translation: [-6.0e10, 9.0e10, 8.0e10]
     sun:
       color: [1, 0.95, 0.88]
-      intensity: 3.4
+      lux: 3400
   - id: sky
     sky:
+      starLux: 0.03
       seed: 11
       stars: 0
   - id: bench
@@ -54,7 +55,7 @@ entities:
       radius: 0.4
       drag: 0.1
       size: [0.5, 1.8]
-      color: [1, 0.35, 0.08, 1.2]
+      color: [1, 0.35, 0.08, 1200]
       colorEnd: [0, 0, 0, 0]
       opacity: 0.55
       albedo: [0.5, 0.5, 0.52]

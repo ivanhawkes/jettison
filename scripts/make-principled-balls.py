@@ -54,9 +54,12 @@ WALL_BEHIND = 1.6
 WALL_SIZE = (12.0, 8.0)
 
 # Towards the sun from the upper left, in front (Blender's axes); scene/principled.yaml's sun is placed
-# along it in glTF's. Its strength is the engine's intensity: both are the irradiance.
+# along it in glTF's. Blender's light is in the display's whites, an irradiance as the engine's lux is:
+# scene/principled.yaml's sun is this many times the nits of a white (exposure.glsl's kNitsPerWhite),
+# and so is the emission the glTF is given.
 SUN_TOWARDS = (-0.5, -0.8, 0.6)
 SUN_STRENGTH = 3.0
+NITS_PER_WHITE = 1000.0
 
 # Enough samples that the noise left in a ball's mean is well under the comparison's tolerance.
 SAMPLES = 1024
@@ -204,9 +207,14 @@ def export():
 	sys.path.insert(0, ADDONS)
 	import addon_utils
 	addon_utils.enable(ADDON, default_set=True)
+	emission = bpy.data.materials['principled-emission'].node_tree.nodes['Principled BSDF']
+	strength = emission.inputs['Emission Strength']
+	shown = strength.default_value
+	strength.default_value = shown * NITS_PER_WHITE
 	bpy.ops.export_scene.gltf(
 	    filepath=MODEL, export_format='GLB', export_cameras=False, export_lights=False,
 	    export_animations=False, export_extras=False)
+	strength.default_value = shown
 
 
 def discs(camera, balls):

@@ -1331,7 +1331,7 @@ TEST_CASE(
 	WriteText(
 	    root / "shaders" / "mesh.program.yaml",
 	    "version: 1\nparameters:\n  - {name: tint, default: [1, 1, 1, 1]}\n"
-	    "  - {name: emissive, default: [1, 1, 1, 8]}\n"
+	    "  - {name: emissive, default: [1, 1, 1, 8000]}\n"
 	    "textures:\n  - {name: baseColor, fallback: White}\n  - {name: emissive, fallback: White}\n");
 	const std::string body = "version: 1\nprogram: mesh\n";
 	WriteText(root / "materials/plain.material.yaml", body);
@@ -1389,9 +1389,9 @@ TEST_CASE(
 	CHECK(pOwn->parameterOffset != pShared->parameterOffset);
 	CHECK(pOwn->screen == kElement);
 	CHECK(pShared->screen == kNoTexture);
-	CHECK(parameters.back().a == 4.0f);
+	CHECK(parameters.back().a == 4000.0f);
 	const std::size_t blockVectors = pOwn->parameterOffset - pShared->parameterOffset;
-	CHECK(parameters[parameters.size() - 1 - blockVectors].a == 8.0f);
+	CHECK(parameters[parameters.size() - 1 - blockVectors].a == 8000.0f);
 	CHECK(materials.ResolveScreen(&name, two, shown, 0.0, parameters, 1.0) != pOwn);
 
 	// A place the draw does not show, and a material that names none, have no block of their own.

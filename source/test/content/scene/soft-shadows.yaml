@@ -8,7 +8,7 @@ entities:
       translation: [-6.0e10, 9.0e10, 8.0e10]
     sun:
       color: [1, 0.95, 0.88]
-      intensity: 3
+      lux: 3000
   - id: stage
     transform:
       translation: [0.05, 0.05, 0]

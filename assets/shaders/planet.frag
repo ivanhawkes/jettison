@@ -49,7 +49,7 @@ const uint kLand = 3u;
 // largest features fit across the planet, w: how far they have drifted east over the surface, in
 // turns (a Saw wave driven by time keeps them moving).
 const uint kClouds = 4u;
-// rgb: the colour of the night side's lights, a: their radiance at the brightest; none at 0.
+// rgb: the colour of the night side's lights, a: their luminance at the brightest, in nits; none at 0.
 const uint kNight = 5u;
 // x: how many of the cities' clusters fit across the planet, y: the share of the land they cover.
 const uint kCities = 6u;
@@ -266,12 +266,12 @@ void main()
 		    0.35, 0.72, PlanetFbm(direction * cities.x * 6.0 + 5.3, cityFootprint * 6.0 + 1.5));
 		lights += 0.1 * glow;
 		float dark = smoothstep(0.05, -0.15, dot(renderUp, toSun));
-		lit += night.rgb * night.a * lights * onLand * dark * (1.0 - 0.85 * cover);
+		lit += Exposed(night.rgb * night.a) * lights * onLand * dark * (1.0 - 0.85 * cover);
 	}
 
 	if (hasBody && frame.sunDirection.w != 0.0)
 	{
-		vec3 sunIrradiance = frame.sunColorIntensity.rgb * frame.sunColorIntensity.a;
+		vec3 sunIrradiance = Exposed(frame.sunColorLux.rgb * frame.sunColorLux.a);
 		float distance = length(fragRenderPosition);
 		vec3 view = fragRenderPosition / distance;
 		if (body.atmosphere.shell.y != 0.0)

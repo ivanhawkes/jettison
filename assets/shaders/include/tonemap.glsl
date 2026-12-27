@@ -1,4 +1,4 @@
-// Tonemapping: the HDR target's linear light, after exposure, onto the display's 0 to 1.
+// Tonemapping: the HDR target's linear light, exposed as it was drawn, onto the display's 0 to 1.
 //
 // The operator is Khronos PBR Neutral (Khronos 3D Formats Working Group, 2024), from its reference
 // implementation. Below its knee it is the identity, less a small offset that keeps blacks black,

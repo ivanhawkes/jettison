@@ -78,7 +78,7 @@ class Bench : public Test::Scratch
 		    registry.create(),
 		    Scene::CameraComponent{.position = {0.0, 2.0, 6.0}, .rotation = {-0.3f, 0.0f, 0.0f}});
 		const entt::entity sun = registry.create();
-		registry.emplace<Scene::SunComponent>(sun, Scene::SunComponent{.intensity = 3.0f});
+		registry.emplace<Scene::SunComponent>(sun, Scene::SunComponent{.lux = 3000.0f});
 		registry.emplace<Scene::WorldTransformComponent>(sun).matrix =
 		    glm::translate(glm::dmat4{1.0}, {1.0e11, 1.0e11, 1.0e11});
 		Box({0.0, -1.0, 0.0}, {10.0, 0.5, 10.0}, "materials/mirror.material.yaml");

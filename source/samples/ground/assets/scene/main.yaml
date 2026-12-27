@@ -14,18 +14,18 @@ entities:
       translation: [-6.0e10, 9.0e10, 5.0e10]
     sun:
       color: [1, 0.95, 0.88]
-      intensity: 4
+      lux: 4000
   - id: sky
     sky:
       seed: 175
       stars: 0
-      starFlux: 0
+      starLux: 0
       band:
         normal: [0, 1, 0]
         width: 0.3
-        color: [0.45, 0.45, 0.4]
+        color: [450, 450, 400]
       nebula:
-        color: [0.2, 0.36, 0.65]
+        color: [200, 360, 650]
         scale: 0.001
   # The lander's pad, as its physics shape has it (src/Ground.cpp, kPadHalfExtents): a box's scale is its
   # half-extents. The ground's tiles, the rover and the lander are the game's, made as the scene loads
@@ -45,7 +45,7 @@ entities:
     light:
       type: point
       color: [1, 0.95, 0.85]
-      intensity: 45
+      lumens: 565490
       range: 7
       active: true
   # A lamp beside the start, ahead of the chase camera: by day it lights little, and it is there so that
@@ -56,7 +56,7 @@ entities:
     light:
       type: point
       color: [1, 0.95, 0.85]
-      intensity: 1.5
+      lumens: 18850
       range: 7
       active: true
   # The steps, the landing and the ramp the walker crosses, as their physics shapes have them

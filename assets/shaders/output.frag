@@ -7,7 +7,7 @@
 #include "post.glsl"
 #include "tonemap.glsl"
 
-// The resolved HDR target, linear light; the bloom chain's top level, which holds every level's
+// The resolved HDR target, linear light in the display's whites (exposure.glsl); the bloom chain's top level, which holds every level's
 // light (post.glsl's ApplyBloom); the stencil, where post-processing leaves a pixel alone; and the
 // colour grade's tables, from the display's encoded colours to the graded ones (render/ColourGrade.h):
 // the scene's grade blended from, and the one it blends to; depth of field's blur, at half size
@@ -25,7 +25,7 @@ layout(push_constant) uniform Output
 {
 	// A colour over the scene and how much of it, from 0 to 1: a jump's effect.
 	vec4 fade;
-	// x: the exposure, y: the bloom's strength, 0 for none; z: 1 when the swapchain is UNORM and this
+	// x: unused, y: the bloom's strength, 0 for none; z: 1 when the swapchain is UNORM and this
 	// pass has to do the sRGB encoding itself; w: the strength of the grade blended to, 0 for none.
 	vec4 settings;
 	// x: the letterbox's bars, each a share of the frame's height; y: the strength of the grade blended
@@ -62,10 +62,10 @@ void main()
 		if (strength > 0.0)
 			scene = ApplyBloom(scene, texture(bloom, fragUv).rgb, strength);
 	}
-	vec3 exposed = max(scene * outputSettings.settings.x, vec3(0.0));
+	scene = max(scene, vec3(0.0));
 	bool linear = frame.counts.y == kDebugViewLinear || frame.counts.y == kDebugViewMotion ||
 	              frame.counts.y == kDebugViewSunShadow;
-	vec3 display = clamp(linear ? exposed : TonemapPbrNeutral(exposed), 0.0, 1.0);
+	vec3 display = clamp(linear ? scene : TonemapPbrNeutral(scene), 0.0, 1.0);
 	// Graded as the display shows it, encoded, as a grading tool grades a screenshot.
 	float gradeStrength = outputSettings.settings.w;
 	float gradeFromStrength = outputSettings.frame.y;

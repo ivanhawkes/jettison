@@ -47,7 +47,7 @@ constexpr double kCameraDistance = 8.0;
 // A surface that gives no light but its screen's, and one whose screen the whole frame covers.
 constexpr const char *kScreenMaterial = "version: 1\nprogram: mesh\nparameters:\n"
                                         "  - {name: baseColor, value: [0, 0, 0, 1]}\n"
-                                        "  - {name: emissive, value: [1, 1, 1, 1]}\n"
+                                        "  - {name: emissive, value: [1, 1, 1, 1000]}\n"
                                         "textures:\n  - {slot: emissive, screen: face}\n";
 constexpr const char *kMaterialPath = "materials/display.material.yaml";
 
@@ -468,7 +468,7 @@ TEST_CASE("Lights: more than the index list has room for light a surface as thei
 	registry.emplace<Scene::WorldTransformComponent>(box).matrix =
 	    glm::scale(glm::translate(glm::dmat4{1.0}, {0.0, 0.0, -100.0}), glm::dvec3{20.0});
 	std::vector<entt::entity> lights;
-	const auto light = [&](int count, float intensity)
+	const auto light = [&](int count, float candelas)
 	{
 		registry.destroy(lights.begin(), lights.end());
 		lights.resize(static_cast<std::size_t>(count));
@@ -476,7 +476,7 @@ TEST_CASE("Lights: more than the index list has room for light a surface as thei
 		{
 			entity = registry.create();
 			auto &lamp = registry.emplace<Scene::LightComponent>(entity);
-			lamp.intensity = intensity;
+			lamp.lumens = PointLumens(candelas);
 			lamp.range = 10'000.0f;
 			registry.emplace<Scene::WorldTransformComponent>(entity).matrix =
 			    glm::translate(glm::dmat4{1.0}, {0.0, 0.0, -40.0});
@@ -485,7 +485,7 @@ TEST_CASE("Lights: more than the index list has room for light a surface as thei
 
 	// 64 that reach every cluster ask for twice the 32 a cluster the list holds.
 	constexpr int kLights = 64;
-	constexpr float kEach = 20.0f;
+	constexpr float kEach = 20'000.0f;
 	light(1, kLights * kEach);
 	stage.Settle();
 	const glm::ivec3 one = stage.Shot().AtBox(0.0);
@@ -533,7 +533,7 @@ TEST_CASE(
 		{
 			entity = registry.create();
 			auto &lamp = registry.emplace<Scene::LightComponent>(entity);
-			lamp.intensity = 60.0f / static_cast<float>(count);
+			lamp.lumens = PointLumens(60'000.0f) / static_cast<float>(count);
 			lamp.range = 100.0f;
 			lamp.castsShadows = casts;
 			registry.emplace<Scene::WorldTransformComponent>(entity).matrix =
@@ -705,14 +705,15 @@ TEST_CASE("Materials: what lets light through is cut out where its alpha is unde
 	const auto pane = [](const std::string &alpha)
 	{
 		return "mesh\nparameters:\n  - {name: baseColor, value: [0, 0, 0, " + alpha +
-		       "]}\n  - {name: emissive, value: [1, 0, 0, 1]}\n"
+		       "]}\n  - {name: emissive, value: [1, 0, 0, 1000]}\n"
 		       "  - {name: transmission, value: [1, 0, 0, 0]}\n"
 		       "  - {name: alphaTest, value: [0.5, 0, 0, 0]}\n";
 	};
 
 	// Before a green wall, two red panes of glass: one under the cutoff all over, which is all hole,
 	// and one over it.
-	box("wall", {0.0, 0.0, -7.0}, 6.0, "unlit\nparameters:\n  - {name: color, value: [0, 1, 0, 1]}\n");
+	box("wall", {0.0, 0.0, -7.0}, 6.0,
+	    "unlit\nparameters:\n  - {name: color, value: [0, 1, 0, 1000]}\n");
 	box("hole", {-2.0, 0.0, 0.0}, 1.0, pane("0.25"));
 	box("glass", {2.0, 0.0, 0.0}, 1.0, pane("1"));
 	stage.Settle();
@@ -752,7 +753,7 @@ TEST_CASE("Reflections: by rays a mirror shows what stands before it, up to its 
 	const std::string refusing =
 	    metal("refusing", "0", "  - {name: reflectionRoughness, value: [0, 0, 0, 0]}\n");
 	const std::string glow =
-	    material("glow", "unlit\nparameters:\n  - {name: color, value: [0, 1, 0, 0.5]}\n");
+	    material("glow", "unlit\nparameters:\n  - {name: color, value: [0, 1, 0, 500]}\n");
 
 	entt::registry &registry = stage.scene.Registry();
 	const auto shape = [&](Scene::Shape kind, const glm::dvec3 &centre, double half, std::string path)
@@ -841,7 +842,7 @@ TEST_CASE("Reflections: what a mirror shows is lit by the lamps that light it, i
 	{
 		const entt::entity entity = registry.create();
 		auto &light = registry.emplace<Scene::LightComponent>(entity);
-		light.intensity = 6.0f;
+		light.lumens = PointLumens(6000.0f);
 		light.range = 3.0f;
 		registry.emplace<Scene::WorldTransformComponent>(entity).matrix =
 		    glm::translate(glm::dmat4{1.0}, at);
@@ -885,6 +886,7 @@ TEST_CASE("Reflections: what a mirror shows is lit by the lamps that light it, i
 	auto &light = registry.get<Scene::LightComponent>(behind);
 	light.type = Scene::LightType::Spot;
 	light.innerConeAngle = 0.4f;
+	light.lumens = 6000.0f * Scene::LightSolidAngle(light);
 	CHECK(Black(shown()));
 	auto &matrix = registry.get<Scene::WorldTransformComponent>(behind).matrix;
 	matrix = glm::rotate(matrix, glm::radians(180.0 - 39.8), glm::dvec3{0.0, 1.0, 0.0});

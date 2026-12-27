@@ -30,7 +30,7 @@ WIDTH, HEIGHT = 1920, 1080
 # The views, as metahuman-check.sh's compare-key and compare-back give them: in metres from the midpoint
 # of her eyes along her right, up and forward; the camera looking straight back at her, level, its
 # vertical field of view in degrees; the light's direction towards it (right, forward) and its
-# illuminance in lux, which is our sun's intensity.
+# illuminance in lux, which is our sun's over 1000: Unreal's white is a nit here, and ours 1000.
 CAMERA_OFFSET = (0.05, -0.02, 0.72)
 VERTICAL_FOV = 21.62
 LIGHT_LUX = 8.6
@@ -136,7 +136,7 @@ def set_variable(name, value):
 def exposure_bias():
     # Manual exposure, the physical camera off, divides by the white point, which the extended luminance
     # range makes 0.78 over the lens attenuation: the bias that cancels it leaves a pixel its value, as
-    # Jettison's exposure of 1 does.
+    # Jettison's frame, which holds its light in whites, does.
     extended = unreal.SystemLibrary.get_console_variable_int_value(
         'r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange')
     attenuation = unreal.SystemLibrary.get_console_variable_float_value('r.EyeAdaptation.LensAttenuation')

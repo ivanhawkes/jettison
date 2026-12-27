@@ -1,0 +1,26 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// How bright the finished frame is, for the next one's exposure (exposure.comp): a count of its pixels by the light
+// they had before they were exposed, those at the view's middle counted more.
+#define WRITES_EXPOSURE
+#include "colour.glsl"
+#include "frame.glsl"
+
+const uint kMeterGroup = 8u;
+layout(local_size_x = kMeterGroup, local_size_y = kMeterGroup) in;
+
+layout(set = 0, binding = 32) uniform sampler2D finishedFrame;
+
+void main()
+{
+	ivec2 pixel = ivec2(gl_GlobalInvocationID.xy * kMeterStride);
+	vec2 size = frame.clusterTile.zw;
+	if (any(greaterThanEqual(pixel, ivec2(size))))
+		return;
+	float nits = Luminance(texelFetch(finishedFrame, pixel, 0).rgb) / exposure.scale;
+
+	// Written so that what is no number is left out too.
+	if (nits > exp2(kLeastMeteredPower))
+		atomicAdd(exposure.metered[MeterBin(nits)], MeterWeight((vec2(pixel) + 0.5) / size));
+}

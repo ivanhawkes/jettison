@@ -17,7 +17,7 @@ parameters:
   - name: baseColor
     default: [1, 1, 1, 1]
     range: [0, 1]
-  # rgb: colour, a: intensity in the HDR target's linear units.
+  # rgb: colour, a: luminance in nits.
   - name: emissive
     default: [0, 0, 0, 0]
   # x: metallic, y: perceptual roughness, each 0 to 1 and multiplied by the orm texture's
@@ -32,7 +32,7 @@ parameters:
   # The rest are glTF's material extensions (KHR_materials_*), whose defaults are the specification's,
   # so a material that sets none draws as it did. The cook reads them from a model's glTF material
   # into the library material (Geometry::MaterialValues); a material file sets them by these names.
-  # x: KHR_materials_emissive_strength, which multiplies emissive's intensity.
+  # x: KHR_materials_emissive_strength, which multiplies emissive's luminance.
   - name: emissiveStrength
     default: [1, 0, 0, 0]
   # x: KHR_materials_ior, the index of refraction, 1 or more.

@@ -8,12 +8,12 @@ entities:
       translation: [-3.0e10, 5.0e10, -8.0e10]
     sun:
       color: [1, 0.95, 0.88]
-      intensity: 3.4
+      lux: 3400
   - id: sky
     sky:
       seed: 11
       stars: 6000
-      starFlux: 3.0e-5
+      starLux: 0.03
   - id: bench
   - id: pane
     parent: bench

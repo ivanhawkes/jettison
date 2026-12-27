@@ -50,9 +50,6 @@ const float kTogetherMotion = 1.0f / float(kTemporalPhases);
 // The least range of a neighbourhood's brightness, of 1, for a thin feature to be looked for in it.
 const float kLeastThinRange = 0.02f;
 
-// The largest colour a history holds: under a half float's largest, so nothing it adds up is infinite.
-const float kMostRadiance = 30000.0f;
-
 // How many times the display's white a light is from which it is averaged as the light it is, not as shown.
 const float kGlareBrightness = 1000.0f;
 
@@ -150,27 +147,26 @@ bool WasCovered(float lastDepth, float nearest)
 
 // A colour's brightness is taken from no bound to under 1 before colours are mixed, so one very bright
 // sample is not all of its pixel, and brought back after: Reinhard's curve on the brightest channel.
-vec3 Compressed(vec3 colour, float exposure)
+vec3 Compressed(vec3 colour, float share)
 {
-	float brightest = max(max(colour.x, colour.y), colour.z) * exposure;
-	return colour * (exposure / (1.0f + brightest));
+	float brightest = max(max(colour.x, colour.y), colour.z) * share;
+	return colour * (share / (1.0f + brightest));
 }
 
 // What is left under 1 is no less than the largest colour's a history holds, or a sun would come back dimmer.
-vec3 Expanded(vec3 colour, float exposure)
+vec3 Expanded(vec3 colour, float share)
 {
 	float brightest = max(max(colour.x, colour.y), colour.z);
-	float least = 1.0f / (1.0f + kMostRadiance * exposure);
-	return colour * (1.0f / (exposure * max(1.0f - brightest, least)));
+	float least = 1.0f / (1.0f + kMostRadiance * share);
+	return colour * (1.0f / (share * max(1.0f - brightest, least)));
 }
 
-// The exposure to compress a neighbourhood's colours by, by its brightest channel: the display's for what the
-// display shows, and for what is far past its white next to none, so a light's edge keeps the energy its glare
-// is made of. Compressed as the rest is, a tenth of darkness takes nine tenths of a sun.
-float CompressionExposure(float brightest, float exposure)
+// How much of a neighbourhood's colours is compressed, by its brightest channel: all for what the display shows,
+// and for what is far past its white next to none, so a light's edge keeps the energy its glare is made of.
+// Compressed as the rest is, a tenth of darkness takes nine tenths of a sun.
+float CompressionShare(float brightest)
 {
-	float shown = brightest * exposure;
-	return exposure / (1.0f + shown * min(shown / kGlareBrightness, 1.0f));
+	return 1.0f / (1.0f + brightest * min(brightest / kGlareBrightness, 1.0f));
 }
 
 // Luma, orange and green: the axes most of a small neighbourhood's colours lie along, in which a box

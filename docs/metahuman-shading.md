@@ -285,11 +285,11 @@ same views in each engine:
   left eye to her right, level, and forward on the side of the head her eyes are on, so neither assumes
   the other's axes. The camera 0.72 m in front, 5 cm to her right and 2 cm down, looking straight back,
   21.62 degrees high, 1920 × 1080.
-- **One light:** 8.6 lux, white, from her right and front at 45 degrees, level (key), or from straight
+- **One light:** 8.6 lux in Unreal, whose white is a nit here, and 8,600 in ours, whose white is 1,000 ([exposure](rendering.md#exposure)); white, from her right and front at 45 degrees, level (key), or from straight
   behind her (back); no sky, Unreal's in a level of its own (`/Game/JettisonCompare`).
 - **One exposure:** Unreal's manual exposure with the physical camera off divides by its white point,
   1 at the default lens attenuation of 0.78 (`PostProcessEyeAdaptation.cpp`); the bias that cancels it
-  leaves a pixel its value, as our exposure of 1 does. Its tone curve, blue correction, gamut expansion,
+  leaves a pixel its value, as our frame holds it in whites. Its tone curve, blue correction, gamut expansion,
   bloom, local exposure, global illumination and reflections are off, so what differs is the shading;
   ours are drawn with `view linear`, with no tonemap and no bloom.
 - **Her hair as cards, then strands:** `r.HairStrands.UseCardsInsteadOfStrands`, so the cards are

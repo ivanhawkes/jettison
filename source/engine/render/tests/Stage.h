@@ -42,7 +42,7 @@ class Stage : public Test::Scratch
 		files.AddMount({"base", Path("base"), false});
 		Put("base/materials/lit.material.yaml", "version: 1\nprogram: mesh\nparameters:\n"
 		                                        "  - {name: baseColor, value: [0, 0, 0, 1]}\n"
-		                                        "  - {name: emissive, value: [1, 1, 1, 1]}\n");
+		                                        "  - {name: emissive, value: [1, 1, 1, 1000]}\n");
 		pRenderer = OffscreenRenderer(files, resources, workers, options);
 		if (!pRenderer)
 			return;

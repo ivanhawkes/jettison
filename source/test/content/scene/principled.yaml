@@ -10,7 +10,7 @@ entities:
       translation: [-5.0e10, 6.0e10, 8.0e10]
     sun:
       color: [1, 1, 1]
-      intensity: 3
+      lux: 3000
   - id: grid
   - id: balls
     mesh:

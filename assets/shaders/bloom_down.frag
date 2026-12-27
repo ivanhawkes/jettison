@@ -16,9 +16,7 @@ layout(location = 0) out vec4 outColor;
 
 vec3 Tap(float x, float y)
 {
-	// Half-float's largest is 65504; the sun's disc is clamped well under it, and nothing brighter is
-	// let in.
-	return min(texture(source, fragUv + vec2(x, y) * post.parameters.xy).rgb, vec3(30000.0));
+	return min(texture(source, fragUv + vec2(x, y) * post.parameters.xy).rgb, vec3(kMostRadiance));
 }
 
 void main()

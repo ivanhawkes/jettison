@@ -3,6 +3,7 @@
 #extension GL_EXT_nonuniform_qualifier : require
 
 #include "draw.glsl"
+#include "frame.glsl"
 #include "material.glsl"
 #include "mesh_tex_coords.glsl"
 
@@ -30,5 +31,5 @@ void main()
 	    sampler2D(materialTextures[nonuniformEXT(MaterialTextureIndex(slot))], materialSampler),
 	    fract(grid), dFdx(grid), dFdy(grid));
 	vec4 color = MaterialParameter(kColor) * fragEmissiveScale;
-	outColor = vec4(texel.rgb * fragColor.rgb * color.rgb * color.a, 1.0);
+	outColor = vec4(Exposed(texel.rgb * fragColor.rgb * color.rgb * color.a), 1.0);
 }
