@@ -84,7 +84,7 @@ struct ShapeEntry
 	bool mesh{false};
 	double radius{0.0};
 
-	// What it was built from, for a picker that builds its own (SnapshotPicker).
+	// What it was built from (FindShapeDefinition).
 	ShapeDefinition definition;
 };
 
@@ -1727,6 +1727,13 @@ const ShapeDefinition *PhysicsWorld::FindShapeDefinition(std::string_view name) 
 {
 	const ShapeEntry *entry = m_pImpl->FindShape(name);
 	return entry ? &entry->definition : nullptr;
+}
+
+
+const JPH::Shape *PhysicsWorld::BuiltShape(std::string_view name) const
+{
+	const ShapeEntry *entry = m_pImpl->FindShape(name);
+	return entry ? entry->shape.GetPtr() : nullptr;
 }
 
 

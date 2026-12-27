@@ -20,6 +20,11 @@
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 
+namespace JPH
+{
+class Shape;
+}
+
 namespace Jettison::Sim
 {
 class DefinitionRegistry;
@@ -27,6 +32,8 @@ class DefinitionRegistry;
 
 namespace Jettison::Physics
 {
+class SnapshotPicker;
+
 // The capacities a frame's physics is made with unless a game sets its own (J07): four times the
 // most the engine's own scenes used of each, rounded up to a power of two. Those peaks, over the
 // suites, the belt benchmark and Manifest's worlds: 2,000 bodies (the belt benchmark), 8,051 body
@@ -292,8 +299,8 @@ class PhysicsWorld final : public Sim::WorldService
 
 	bool HasShape(std::string_view name) const;
 
-	// The definition a shape was defined by, or null for a name not defined: what a picker over the
-	// snapshots builds its own from (SnapshotPicker), a definition and not the step's state.
+	// The definition a shape was defined by, or null for a name not defined: a definition
+	// and not the step's state.
 	const ShapeDefinition *FindShapeDefinition(std::string_view name) const;
 
 	// The radius of the smallest sphere about the body's origin holding the shape: a box's half
@@ -486,6 +493,12 @@ class PhysicsWorld final : public Sim::WorldService
 
   private:
 	struct Impl;
+
+	// Casts against the shapes built here rather than building its own (BuiltShape).
+	friend class SnapshotPicker;
+
+	// A shape as Jolt has it, never changed once it is defined, or null for a name not defined.
+	const JPH::Shape *BuiltShape(std::string_view name) const;
 
 	explicit PhysicsWorld(const PhysicsSettings &settings);
 

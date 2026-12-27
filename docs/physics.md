@@ -577,7 +577,7 @@ A pick presentation makes for itself, what the cursor is over or what a click se
 the transform between them the frame shows (`Sim::Interpolate` at the alpha drawn), so it is
 answered at once, while the world is paused, and every frame, for a hover. It reads no simulation
 state: the bodies are the snapshots' (`Body`, which the world shows in them) and their shapes are
-definitions, built as Jolt shapes from the physics world's (`PhysicsWorld::FindShapeDefinition`)
+the ones the physics world built, never changed once defined and shared with it,
 or defined on the picker by a client with no world of its own, and each is cast against with
 Jolt's own ray test, so it hits what the step's `CastRay` would. `PickOptions` leaves out the body
 the camera is inside, sensors unless asked for, static bodies when `statics` is false, for a

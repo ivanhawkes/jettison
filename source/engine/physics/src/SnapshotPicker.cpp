@@ -79,14 +79,14 @@ struct SnapshotPicker::Impl
 	// The picker's own, for one with no world.
 	LayerDefinitions layers;
 
-	// Built once a name, from a definition given here or the world's; mutable, as a cache.
+	// Built here from a definition given here, or the world's own; mutable, as a cache.
 	mutable std::map<std::string, Shape, std::less<>> shapes;
 
 	// Made by the first draw, since Jolt builds its round shapes' geometry as it is made.
 	mutable std::unique_ptr<LineRenderer> pRenderer;
 
 
-	static Shape Build(std::string_view name, const ShapeDefinition &shape)
+	static Shape Describe(JPH::RefConst<JPH::Shape> built, const ShapeDefinition &shape)
 	{
 		const std::size_t parts = shape.kind == ShapeKind::Compound ? shape.parts.size() : 1;
 		std::vector<std::vector<std::string>> surfaces(parts);
@@ -97,7 +97,7 @@ struct SnapshotPicker::Impl
 			for (std::uint32_t surface = 0; surface < std::max<std::size_t>(fields, 1); ++surface)
 				surfaces[part].emplace_back(Physics::SurfaceOf(shape, part, surface));
 		}
-		return {Detail::BuildShape(name, shape), std::move(surfaces)};
+		return {std::move(built), std::move(surfaces)};
 	}
 
 
@@ -108,7 +108,8 @@ struct SnapshotPicker::Impl
 		const ShapeDefinition *pDefinition = pWorld ? pWorld->FindShapeDefinition(name) : nullptr;
 		if (pDefinition == nullptr)
 			return nullptr;
-		return &shapes.emplace(std::string{name}, Build(name, *pDefinition)).first->second;
+		return &shapes.emplace(std::string{name}, Describe(pWorld->BuiltShape(name), *pDefinition))
+		            .first->second;
 	}
 
 
@@ -145,7 +146,7 @@ SnapshotPicker::~SnapshotPicker() = default;
 void SnapshotPicker::DefineShape(std::string name, const ShapeDefinition &shape)
 {
 	Detail::CheckNewShape(name, m_pImpl->shapes.contains(name));
-	Impl::Shape built = Impl::Build(name, shape);
+	Impl::Shape built = Impl::Describe(Detail::BuildShape(name, shape), shape);
 	m_pImpl->shapes.emplace(std::move(name), std::move(built));
 }
 
