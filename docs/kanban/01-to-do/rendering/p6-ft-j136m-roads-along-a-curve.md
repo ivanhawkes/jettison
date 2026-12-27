@@ -35,6 +35,9 @@ paint, so what is drawn, stood on and painted agree.
 - **Junctions** at a shared node; heights that overlap mixed by nearness.
 - **Bridges and tunnels:** a stretch that leaves the ground alone.
 - **Warnings** of too steep a grade or bank, naming the node.
+- **In Blender,** in the [add-on there is](../../../terrain.md#ground-made-in-blender): the roads opened as curves and saved
+  as text; width, bank, shoulder and bridge in the panel; a node set down on the ground, and the heights shown as it is
+  dragged, by the same formula as the cook's, held to it within a millimetre by a test. The heights saved are without the road.
 
 A game may read the file as a graph for its drivers. Nothing is built for that until one asks.
 

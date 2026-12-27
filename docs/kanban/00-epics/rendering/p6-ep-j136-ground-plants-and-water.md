@@ -41,7 +41,7 @@ player turns it on.
 - [ ] [Objects blended into the ground](../../01-to-do/rendering/p6-ft-j136n-objects-blended-into-the-ground.md)
 - [ ] [Ground relief in triangles](../../01-to-do/rendering/p6-ft-j136o-ground-relief-in-triangles.md)
 - [ ] [A cache of blended ground](../../01-to-do/rendering/p6-ft-j136p-a-cache-of-blended-ground.md)
-- [ ] [Ground made in Blender](../../01-to-do/rendering/p6-ft-j136q-ground-made-in-blender.md)
+- [x] [Ground made in Blender](../../03-done/rendering/p6-ft-j136q-ground-made-in-blender.md)
 - [ ] [Far ground under coarser](../../01-to-do/rendering/p6-ft-j136r-far-ground-under-coarser.md)
 - [ ] [The ground's weights and cost](../../01-to-do/rendering/p6-ft-j136s-the-grounds-weights-and-cost.md)
 - [ ] [Ground held by keepers](../../01-to-do/simulation/p3-ft-j162-ground-held-by-keepers.md)

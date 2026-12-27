@@ -55,4 +55,4 @@ rules](../../../terrain.md#the-paint).
 **Left:** the cost is to be taken again on a quiet machine (`scripts/measure-ground.py`). The far hills show the rock's
 repeat, 4 m, until [J136h](../../01-to-do/rendering/p6-ft-j136h-ground-seen-from-far-off.md)'s far colour, and grass is one even green from
 afar. The sample's masks are a script's, as its heights are; painting them in Blender waits for
-[J136q](../../01-to-do/rendering/p6-ft-j136q-ground-made-in-blender.md).
+[J136q](p6-ft-j136q-ground-made-in-blender.md).

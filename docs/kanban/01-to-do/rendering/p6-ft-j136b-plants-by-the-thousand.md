@@ -27,7 +27,8 @@ tracing](../../../rendering.md#ray-tracing)). That holds for ten thousand; a mea
 ## What remains
 
 - **Density** painted as a grey mask, as the ground's materials are, or taken from a material's weight, so that
-  painting gravel lays pebbles. A layer names its models, spacing, sizes, and limits of slope and height.
+  painting gravel lays pebbles. A layer names its models, spacing, sizes, and limits of slope and height. The
+  [add-on](../../../terrain.md#ground-made-in-blender) paints it and shows it as a tint.
 - **Placement** worked out by whole numbers from a seed, the layer and the square of ground, never from the camera:
   the same on every machine.
 - **Drawn only** (grass, pebbles, leaves): placed on the GPU about the camera. A server knows nothing of it, and a

@@ -495,6 +495,7 @@ cases of one name, and `render` those no part has. CTest also has:
 | Test | What it is |
 |---|---|
 | `sample-ground` | The ground sample's suite (`source/samples/ground`) |
+| `blender_ground` | The [ground add-on](terrain.md#ground-made-in-blender) in Blender with no window; it skips where there is no Blender |
 | `neutral_words`, `devtools_alone` | [Separation checks](#separation-checks) |
 | `dependency_probe` | [The probe](#the-dependency-probe) |
 

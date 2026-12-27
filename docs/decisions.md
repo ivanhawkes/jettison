@@ -1277,6 +1277,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **The blend's numbers** (2026-12-27, J136f, best guesses, open to change): what lies within a fifth of the relief of the highest shows, and a second projection
   begins at 35 degrees. A share weighs what shows as well as lifting it, or a trace of gravel would show its highest stones whole. The ground mirrors nothing,
   wet ground being J136j's. [Terrain](terrain.md#the-paint)
+- **Blender draws the ground by the game's own blend, as nodes** (2026-12-27, J136q): the rules, the three strongest, the relief and the two
+  projections, a node for a line of `ground.glsl`, so that an edge painted there is the edge seen here. Sixteen materials drew in a quarter of a second.
+  Rejected: Blender's box projection, simpler, which turns a texture a quarter round on the flat. The two are kept alike by hand. [Ground made in Blender](terrain.md#ground-made-in-blender)
+- **A save from Blender writes only what differs, whole or not at all** (2026-12-27, J136q; best guesses, open to change). A point moved sideways keeps its height
+  and one out of range is cut off, each with a warning, since refusing would hold up the rest of the work; points added or taken away are refused, for then no
+  point is known by its place. A mask painted away has its file removed. The terrain's file is only ever added to, by a line, and its rules stay a matter for a text editor.
+  [Ground made in Blender](terrain.md#ground-made-in-blender)
 - **A terrain's index is a definition** (2026-12-27, J136a, a best guess, open to change), under `defs/terrain`: a server
   reads it, a client's content is checked against it, and a mod patches it, by the ways there are.
   [Terrain](terrain.md#the-files)

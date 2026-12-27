@@ -1,9 +1,10 @@
 # Terrain
 
 How ground is drawn and stood on here, and how it would be painted and streamed. It is a design from
-research, agreed by the user on 2026-12-27. Its first two steps are built,
+research, agreed by the user on 2026-12-27. Its first steps are built,
 [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md), hills from heights, drawn, driven on and all
-loaded, and J136f, their paint ([what is built](#what-is-built)). The rest is not. Read
+loaded, J136f, their paint, and J136q, the add-on that makes both in Blender ([what is built](#what-is-built);
+[how to use it](#ground-made-in-blender)). The rest is not. Read
 [rendering](rendering.md), [physics](physics.md) and [streaming a world](streaming-a-world.md)
 first.
 
@@ -91,6 +92,62 @@ the neighbour too. A game sees a tile change as it runs, and its collision when 
   `fourth` blends four.
 
 `scripts/make-ground-paint.py` paints the sample's, and `scripts/measure-ground.py` times the blend.
+
+### Ground made in Blender
+
+`source/tools/blender/addons/jettison_ground.py` opens a cluster in Blender 5.3 to sculpt and paint, draws it nearly as
+the game does, and saves it to the files above.
+
+**To install it, once.** A link, so that it follows the checkout:
+
+```bash
+mkdir -p ~/.config/blender/5.3/scripts/addons
+ln -s "$PWD/source/tools/blender/addons/jettison_ground.py" ~/.config/blender/5.3/scripts/addons/   # from the repository's root
+```
+
+Start Blender **from a terminal in the project**, whose shell has the `ktx` tool that takes the textures out of their KTX2
+files, and turn on "Jettison ground" in Preferences, Add-ons. The textures are kept in `~/.cache/jettison-ground`, so
+Blender started elsewhere has them too, until one changes. Without them a material is a flat colour, and the panel says why.
+
+**To use it.** Everything is on the *Ground* tab of the 3D view's sidebar (N):
+
+1. **Open Ground**, and choose `source/samples/ground/assets/terrain/hills.terrain.yaml`. Row and Column, at the file
+   browser's right, say which cluster. Its neighbours show round it, coarser, and cannot be edited; the map of names in the
+   panel, north up, goes to one.
+2. **Paint**: press a material's button and paint. **Ctrl takes it away**; F sizes the brush and Shift F its strength. A
+   material lies over those above it in the list. One with a slope or a height beside its name also lies there by itself, under
+   all paint. **Add Material** puts another of the library's on the list.
+3. **Sculpt**: any brush that moves points. They go up and down only, and rock comes out by itself where it gets steep.
+4. **Save Ground** writes the files that changed, and those alone. Blender's own save (Ctrl S) writes a `.blend`, which
+   keeps the work but is not the ground.
+
+**To see it in the running game**, in two more terminals in the project, with the sample built:
+
+```bash
+S=build/clang-debug/source; $S/tools/cook/jettison_cook $S/samples/ground/assets-source $S/samples/ground/assets --watch
+build/clang-debug/source/samples/ground/ground
+```
+
+and in the panel, under *Folders*, set **Live** to `build/clang-debug/source/samples/ground/assets-source`. The build cooks
+a copy of the sample's source, and a save is then copied there as well. A game whose source is cooked where it stands leaves
+Live empty. Paint showed in the game within 2 seconds of a save and heights within 4 (measured at a picture a second, 2026-12-27);
+what is stood on follows when the game is started again.
+
+**What a save does.**
+
+- Untouched ground is the same to the byte, for a file that would say the same is not written. A point nobody moved keeps
+  its sample exactly.
+- A sample on a join is written to every file that has it. A stroke still ends at the cluster's edge, so a bump over a join is
+  finished from the other side.
+- Every file is whole on the disk before any is replaced, so a full disk changes nothing, and the work stays in Blender.
+- It asks before writing over a file that something else has changed since, and before closing work that is not saved.
+- It refuses ground with points added or taken away (a remesh, dynamic topology), a modifier or a shape key. A point moved
+  sideways keeps its height alone, and one outside `lowest` to `highest` is cut off there; it says so of both.
+- A rule or an order changed by hand in the terrain's file is shown from the next save on.
+
+**Library**, under *Folders*, is a second content root whose materials may be used: the engine's test content unless it is
+changed. **Not there yet:** [roads](#roads) (J136m), the density of [plants](#plants-and-clutter) (J136b), holes (J136i), new
+clusters, and rules set in the panel. The cook refuses more than eight materials on a tile, and Blender does not warn of it.
 
 ### Measured
 
@@ -390,22 +447,21 @@ near-correct one in Blender where that is too slow. Tried on 2026-12-27, on a bu
 | Collision | Not shown | Not until the world starts again: a shape is defined once (`DefineShape`) |
 
 Cook times and Blender's were measured; the sums are estimates. **So the view in Blender is enough
-for most of the work, and is built first**
-([J136q](kanban/01-to-do/rendering/p6-ft-j136q-ground-made-in-blender.md)). The live view needs only
+for most of the work, and was built first**
+([J136q](kanban/03-done/rendering/p6-ft-j136q-ground-made-in-blender.md)). The live view needs only
 a cook a tile and quick settings, and is no condition of the rest. Collision in a running world
 comes with J162, which lets a cluster go and holds it again.
 
-**The add-on** opens a cluster as a grid with its masks and roads, makes the material, shows a
-road's effect as a node is dragged, and writes it all back as it was: heights in 16 bits (tried: to
-within one step), masks, and the curves as text, since glTF carries none. Blender's own undo covers
-the rest.
+**The add-on** ([as built](#ground-made-in-blender)) opens a cluster as a grid with its masks, makes the
+material and writes it all back. J136m adds the roads: it shows a road's effect as a node is dragged, and
+writes the curves as text, since glTF carries none.
 
 | Where Blender's view differs | Does it matter while painting? |
 | --- | --- |
-| Light and exposure | For the colour of a material, yes: judge that in the game |
-| Three projections on a slope and not two; no parallax, tracks or wetness | No |
+| Light and exposure; no highlight of the sun, no shade in a material's hollows | For the colour of a material, yes: judge that in the game |
+| No parallax, tracks or wetness, and textures at half their size | No |
 | The far colour and levels of detail | For a vista, yes: look in the game |
-| Plants | Some: it shows density as a tint, and not the plants |
+| Plants | Some: it will show density as a tint, and not the plants |
 
 **A large world.** One cluster is open at a time, a million points, which take 0.16 s to move. Its
 neighbours are shown coarser and cannot be edited, and the samples they share are written to both
@@ -455,7 +511,7 @@ These cost little in the first two steps and a rewrite later:
 
 | | Cards |
 | --- | --- |
-| First | [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md) hills (done), [J136f](kanban/03-done/rendering/p6-ft-j136f-ground-painted-and-blended.md) paint (done), J136q the add-on, J136m roads, J136s the ground's weights and cost |
+| First | [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md) hills (done), [J136f](kanban/03-done/rendering/p6-ft-j136f-ground-painted-and-blended.md) paint (done), [J136q](kanban/03-done/rendering/p6-ft-j136q-ground-made-in-blender.md) the add-on (done), J136m roads, J136s the ground's weights and cost |
 | Then | [J136g](kanban/01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md) clusters, [J136h](kanban/01-to-do/rendering/p6-ft-j136h-ground-seen-from-far-off.md) the far colour, [J136i](kanban/01-to-do/rendering/p6-ft-j136i-cliffs-holes-and-caves.md) cliffs and caves, J136b plants, J162 keepers |
 | Last | The options, in the order above; J136r when a world nears 16 km |
 | Outside this | A planet to land on, which would change the tiles and the collision |

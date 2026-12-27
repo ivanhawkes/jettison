@@ -214,6 +214,7 @@ add_subdirectory("engine")
 add_subdirectory("tools/pack")
 add_subdirectory("tools/collision")
 add_subdirectory("tools/cook")
+add_subdirectory("tools/blender")
 
 if(JETTISON_PRESENTATION)
 	# A game of no space, a rover on the ground, which the smoke test runs as well.

@@ -104,7 +104,8 @@ configured, as it does the models and textures:
 
 They are laid of the [test content's materials](terrain.md#materials): grass, bare dirt from 17 degrees, in patches and
 round the grid, rock from 24, and a gravel track from the walker's way behind the start, round the lander's pad, to the top of the hill.
-`scripts/make-ground-paint.py` paints them. Each has a surface of its own, and the walker's steps a sound for each (`defs/sounds`): his
+`scripts/make-ground-paint.py` paints them. The two scripts write over what is
+[made in Blender](terrain.md#ground-made-in-blender) since. Each has a surface of its own, and the walker's steps a sound for each (`defs/sounds`): his
 stroll ends across the gravel. `sequence track` looks at the track's edge.
 
 The world has a static body a cluster (`src/Ground.cpp`), in a layer steering does not go round
