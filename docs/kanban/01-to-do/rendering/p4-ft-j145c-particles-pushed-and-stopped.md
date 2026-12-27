@@ -20,7 +20,7 @@ Particles that a draught carries and a floor stops.
 
 - **Fields:** a wind, a pull towards a point, a whirl and a turbulence, each an entity with a reach, worked out on the
   GPU. The wind is the one [J136b](p6-ft-j136b-plants-by-the-thousand.md)'s leaves bend to.
-- **Landing:** against the frame's depth, which is nearly free and knows only what is on the screen; or by a ray each,
+- **Landing** ([sparks first, J167](p2-ft-j167-sparks-that-bounce.md)): against the frame's depth, which is nearly free and knows only what is on the screen; or by a ray each,
   for the few that matter. The first, with the second to be judged.
 - **What a landing does:** bounce, slide, stick or die, with a birth in another emitter, so a spark leaves a wisp.
 - **A burst answers a [cue](../../03-done/audio-and-animation/p2-ft-j157-tags-and-cues-anything-answers.md)**, so a footstep raises dust by the way it makes a sound. The
