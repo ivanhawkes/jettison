@@ -128,6 +128,7 @@ constexpr std::array kRules{
         .kind = Kind::Glossy,
         .path = &Render::RenderPaths::glossyReflections},
     Rule{.key = kCinematicHairKey, .name = "display.setting.cinematic_hair", .standard = kOff},
+    Rule{.key = kReduceFlashingKey, .name = "display.setting.reduce_flashing", .standard = kOff},
     Rule{
         .key = kMeshletsKey,
         .name = "display.setting.meshlets",
@@ -419,6 +420,7 @@ void DisplayControl::Fill(Render::RendererOptions &options) const
 	if (const std::optional<std::string> vsync = Asked(kVsyncKey))
 		options.vsync = Named(kVsyncNames, *vsync);
 	options.cinematicHair = AskedSwitch(kCinematicHairKey).value_or(false);
+	options.reduceFlashing = AskedSwitch(kReduceFlashingKey).value_or(false);
 }
 
 
@@ -616,6 +618,8 @@ std::string DisplayControl::Set(
 		renderer.SetPaths(Paths());
 	else if (key == kCinematicHairKey)
 		renderer.SetCinematicHair(*AskedSwitch(key));
+	else if (key == kReduceFlashingKey)
+		renderer.SetReduceFlashing(*AskedSwitch(key));
 	else if (key == kVsyncKey)
 		renderer.SetVsync(*Named(kVsyncNames, *read));
 	else if (key == kTextureBudgetKey)

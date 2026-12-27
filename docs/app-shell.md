@@ -352,6 +352,7 @@ choices, why this run cannot have one, and whether a change takes a restart, and
 | `render.softShadows` | `true`, `false` ([soft shadows](rendering.md#soft-shadows)), with ray-traced shadows | `false` | At once where the run started with it; from the next start where not |
 | `render.glossyReflections` | `off`, `on`, `high` ([glossy reflections](rendering.md#glossy-reflections)), with ray-traced reflections | `off` | At once where the run started with it; from the next start where not |
 | `render.cinematicHair` | `true`, `false` ([two qualities of hair](rendering.md#two-qualities-of-hair)) | `false` | At once |
+| `render.reduceFlashing` | `true`, `false` ([flashing held down](rendering.md#flashing-held-down)), for a player whom flashing harms | `false` | At once |
 | `render.meshlets` | `true`, `false` | `true` where the device can | From the next start |
 | `render.geometryBudget` | MiB, 64 to the device's memory | 1024 | From the next start |
 | `render.textureBudget` | MiB, 64 to the device's memory | 2048 | At once |

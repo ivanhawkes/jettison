@@ -170,6 +170,12 @@ class Application final : private Shell
 	// frame's delivered: the listener is put at the camera first, as their sounds start.
 	void DeliverCues(const entt::registry &registry);
 
+	// Has each cue a scene's emitters burst on listened for, from the first frame one names it.
+	void HearForEmitters(const entt::registry &registry);
+
+	// The moment this frame shows its lights at.
+	Scene::LightMoment Moment() const;
+
 	// The scene's sources and the mixer's frame.
 	void UpdateAudio(entt::registry &registry, double deltaTime);
 
@@ -525,6 +531,12 @@ class Application final : private Shell
 	// What happens, for whatever answers: the scene's tags are sent to it too, so it outlives the
 	// scene.
 	Cues::CueQueue m_cues;
+
+	// The cues listened for on the emitters' part: a listener stays as long as the queue.
+	std::set<std::string> m_burstCues;
+
+	// The presentation time up to which the lights' arcs have been sent.
+	double m_lightsHeardTo{0.0};
 
 	// The events the scene's update and its sequences crossed this frame, to send as cues.
 	std::vector<Scene::ClipEventFired> m_clipEvents;

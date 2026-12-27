@@ -1,6 +1,7 @@
 #include <jettison/geometry/Material.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <functional>
@@ -8,6 +9,7 @@
 #include <stdexcept>
 
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/math/Flicker.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Archive.h>
 
@@ -15,6 +17,9 @@ namespace Jettison::Geometry
 {
 namespace
 {
+// The parameters that are light a surface gives of itself, in every program.
+constexpr std::array<std::string_view, 4> kGlows{"emissive", "emissiveStrength", "color", "night"};
+
 // The shaders' own source, as C++: where alpha_test.glsl's masked depth programs read a masked
 // material's base colour and cutoff.
 namespace Glsl
@@ -344,7 +349,8 @@ ResolvedMaterial ResolveMaterial(
 		    !Admits(program.parameters[index], animated.to))
 			refuseOutside(index, "animated parameter");
 		resolved.animations.push_back(
-		    {index, animated.wave, animated.period, animated.phase, animated.from, animated.to});
+		    {index, animated.wave, animated.period, animated.phase, animated.from, animated.to,
+		     std::ranges::find(kGlows, animated.name) != kGlows.end()});
 	}
 	for (const MaterialTexture &texture : material.textures)
 	{
@@ -508,13 +514,16 @@ MaterialSets ResolveSets(
 }
 
 
-void EvaluateParameters(const ResolvedMaterial &material, double time, std::vector<glm::vec4> &out)
+void EvaluateParameters(
+    const ResolvedMaterial &material, double time, std::vector<glm::vec4> &out, bool calm)
 {
 	const std::size_t first = out.size();
 	out.insert(out.end(), material.parameters.begin(), material.parameters.end());
 	for (const ResolvedMaterial::Animation &animation : material.animations)
 	{
-		const float at = Math::EvaluateWave(animation.wave, time / animation.period + animation.phase);
+		const auto waveAt = [&](double when)
+		{ return Math::EvaluateWave(animation.wave, when / animation.period + animation.phase); };
+		const float at = calm && animation.glows ? Math::Calmed(time, waveAt) : waveAt(time);
 		out[first + animation.parameter] = glm::mix(animation.from, animation.to, at);
 	}
 }

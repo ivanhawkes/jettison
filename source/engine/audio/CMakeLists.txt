@@ -17,6 +17,7 @@ jettison_add_module(audio
 		include/jettison/audio/DrivenSounds.h
 		include/jettison/audio/DuckRules.h
 		include/jettison/audio/EventSounds.h
+		include/jettison/audio/LightSounds.h
 		include/jettison/audio/SoundSources.h
 	SOURCES
 		src/AudioSystem.cpp
@@ -26,6 +27,7 @@ jettison_add_module(audio
 		src/DuckRules.cpp
 		src/EventSounds.cpp
 		src/Follow.h
+		src/LightSounds.cpp
 		src/SoundSources.cpp
 	TEST_LIBRARIES jettison_test_support
 	TESTS

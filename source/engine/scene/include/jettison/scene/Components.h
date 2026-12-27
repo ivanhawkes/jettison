@@ -16,6 +16,7 @@
 
 #include <jettison/animation/Rig.h>
 #include <jettison/core/Handle.h>
+#include <jettison/math/Flicker.h>
 #include <jettison/math/Wave.h>
 #include <jettison/resource/ResourceHandle.h>
 #include <jettison/scene/CameraRigs.h>
@@ -217,8 +218,8 @@ enum class LightType
 // white as the lumens have it. The sun's light is SunComponent's, and the ambient light the sky's.
 //
 // Its light can move with presentation time, as a beacon's blinks: scaled from one share of it
-// to another along a wave, as a material's animated parameter moves (geometry/Material.h), so a lamp's
-// light and its glow, given the same wave, period and phase, keep in step.
+// to another along a wave, as a material's animated parameter moves (geometry/Material.h), or as a
+// lamp that flickers does. A mesh glows with it by MeshComponent::glowsWith.
 struct LightAnimation
 {
 	Math::Wave wave{Math::Wave::Square};
@@ -230,6 +231,9 @@ struct LightAnimation
 	// The share of the lumens at the wave's 0 and at its 1.
 	float from{0.0f};
 	float to{1.0f};
+
+	// In place of the wave, its period and its phase: a tube failing, a flame, a bad contact.
+	std::optional<Math::Flicker> flicker;
 };
 
 struct LightComponent
@@ -253,7 +257,50 @@ struct LightComponent
 	// hard one.
 	float size{0.0f};
 	std::optional<LightAnimation> animation;
+
+	// What it sounds like, a dotted name, empty for nothing (docs/audio.md, "A light's sound"): the
+	// driven sound of that name follows its brightness, and each time it arcs as it flickers a cue
+	// goes from it, the name's strike or its crackle.
+	std::string sound;
 };
+
+// A moment a light arced within the last frame: how long ago, in seconds.
+struct LightArc
+{
+	double age{0.0};
+	bool strike{false};
+};
+
+// Runtime: what a sequence has a light at this frame, over what the scene says (Scene::SequenceLight).
+// A light with this shines whether or not it is active, so a scene may be authored dark. The sequence
+// system writes it and takes it away; one it holds is the light's until the scene goes, another
+// sequence lights it, or a game removes this.
+struct LightLevelComponent
+{
+	// The share of the light it would otherwise give, from 0 and past 1.
+	float brightness{1.0f};
+	std::optional<glm::vec3> color;
+	std::vector<LightArc> arcs;
+};
+
+// The moment a frame's lights are at: the presentation time, in seconds, and whether flashing is held
+// down (Math::Calmed), as a player may ask (render.reduceFlashing).
+struct LightMoment
+{
+	double time{0.0};
+	bool calm{false};
+};
+
+// What a light gives at a moment, its animation and its sequence's level together: the share of its
+// lumens, 0 for one that is off, and its colour.
+struct LightOutput
+{
+	float share{0.0f};
+	glm::vec3 color{1.0f};
+};
+
+LightOutput LightOutputAt(
+    const LightComponent &light, const LightLevelComponent *pLevel, const LightMoment &moment);
 
 // The lumens a light shines with at a presentation time, in seconds: its own, or as its animation has
 // them then.
@@ -283,6 +330,11 @@ struct MeshComponent
 	// is carried with the instance, so a game may move it each frame, smoothly, with no material or
 	// model made for each value, and draws that differ in it are still one instanced draw.
 	glm::vec4 emissiveScale{1.0f};
+
+	// The light the glow goes with, over that scale: its share of its lumens, and its colour where a
+	// sequence gives it another; null for a glow of its own. A lamp's fitting and its light so need
+	// one animation between them.
+	entt::entity glowsWith{entt::null};
 
 	// A ring's inner radius, against its outer radius of one.
 	float innerRadius{0.5f};
@@ -514,6 +566,15 @@ struct ParticleEmitterComponent
 	std::uint32_t burst{0};
 	std::uint32_t pulses{0};
 
+	// The cue a burst answers besides, by its name or one above it, empty for none: a cue of no entity,
+	// or of the emitter's own or one it is beneath (Scene::PulseEmitters). An emitter that is not
+	// active bursts for nothing else.
+	std::string burstOn;
+
+	// Runtime: how long before now the last pulse was, in seconds, so its particles are where they
+	// would be by now whatever the frame rate.
+	double pulseAge{0.0};
+
 	// Seconds each lives, and the share by which each is shortened at random, from 0 to 1.
 	float lifetime{1.0f};
 	float lifetimeJitter{0.0f};
@@ -530,6 +591,10 @@ struct ParticleEmitterComponent
 
 	// The share of its speed each loses a second, as an exponential: 1 is about two thirds.
 	float drag{0.0f};
+
+	// What pulls on each, in metres a second squared, along the axes of the frame they are at rest in:
+	// [0, -9.81, 0] for sparks that fall in an upright room's. 0 is no pull.
+	glm::vec3 pull{0.0f};
 
 	// Its diameter in metres at birth and at death.
 	glm::vec2 size{0.1f, 0.1f};

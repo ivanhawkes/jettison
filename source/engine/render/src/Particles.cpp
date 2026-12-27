@@ -195,6 +195,10 @@ void ParticlePool::Update(
 		// lifetime or as much of one as its slots hold at its rate, in which they were never stepped.
 		// Whether its slots are new is another matter: a pulse while inactive may have used them.
 		double spread = step;
+
+		// Whether they are all of one moment, and how long before now the last of them was.
+		bool atOnce = false;
+		double latest = 0.0;
 		std::uint64_t births = 0;
 		if (emitter.active)
 		{
@@ -234,6 +238,13 @@ void ParticlePool::Update(
 			state.carry = 0.0;
 		if (emitter.pulses != state.pulses)
 		{
+			// A cue's burst is all of one moment, so it is the same however the frames fall about it.
+			if (births == 0 && !emitter.burstOn.empty())
+			{
+				atOnce = true;
+				spread = 0.0;
+				latest = std::clamp(emitter.pulseAge, 0.0, kMostSeconds);
+			}
 			births += std::uint64_t{emitter.burst} * (emitter.pulses - state.pulses);
 			state.pulses = emitter.pulses;
 		}
@@ -258,8 +269,10 @@ void ParticlePool::Update(
 		glm::dmat4 toRender = frame;
 		toRender[3] = glm::dvec4{glm::dvec3{frame[3]} - camera, 1.0};
 		gpu.frameToRender = glm::mat4{toRender};
-		gpu.origin = glm::vec4{glm::vec3{at}, emitter.radius};
-		gpu.previous = glm::vec4{glm::vec3{state.previous}, static_cast<float>(spread)};
+		const glm::dvec3 then = at - velocity * latest;
+		gpu.origin = glm::vec4{glm::vec3{then}, emitter.radius};
+		gpu.previous = glm::vec4{glm::vec3{atOnce ? then : state.previous}, static_cast<float>(spread)};
+		gpu.pull = glm::vec4{emitter.pull, static_cast<float>(latest)};
 		gpu.axis = glm::vec4{glm::vec3{axis}, std::cos(emitter.spread)};
 		gpu.motion = glm::vec4{emitter.speed, emitter.speedJitter, emitter.drag, emitter.lifetime};
 		gpu.inherited = glm::vec4{glm::vec3{velocity}, emitter.lifetimeJitter};
@@ -286,8 +299,11 @@ void ParticlePool::Update(
 		std::erase_if(state.births, [this](const Births &run) { return run.until <= m_clock; });
 		if (born != 0)
 		{
-			const double fastest = double{emitter.speed} + glm::length(velocity);
-			const double reach = fastest * double{emitter.lifetime} + double{emitter.radius};
+			// A pull adds to its speed for all its life, and half of that to how far it goes in it.
+			const double pulled = double{glm::length(emitter.pull)} * double{emitter.lifetime};
+			const double fastest = double{emitter.speed} + glm::length(velocity) + pulled;
+			const double reach =
+			    (fastest - 0.5 * pulled) * double{emitter.lifetime} + double{emitter.radius};
 			const Math::DAabb box{
 			    glm::min(state.previous, at) - reach, glm::max(state.previous, at) + reach};
 			const double until = m_clock + double{emitter.lifetime};

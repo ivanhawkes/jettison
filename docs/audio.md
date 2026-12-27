@@ -258,8 +258,8 @@ or with a field only a cue answers to, so a mistake in the data is a start-up er
 
 The shell listens for each cue named (`CueNames`) and hands it to `EventSounds::Answer` as cues are
 [delivered](cues.md#when-cues-are-delivered). A sound whose entity is null, or that presentation cannot place, plays flat rather
-than not at all: the player still hears that it happened. A sequence's event has no entity, so its sound is flat: a cinematic's
-sound belongs to the shot, not to a place in it. Which file is taken comes from a generator of presentation's own with one
+than not at all: the player still hears that it happened. A sequence's event is heard from the role it names, or flat: a sound of the
+shot's, not of a place in it. Which file is taken comes from a generator of presentation's own with one
 seed, so a run at a fixed step is heard the same each time.
 
 A loop is played by `EventSounds::UpdateLoops`, once a frame, from each entity that holds one of the tags in its `all` or `any`
@@ -304,6 +304,7 @@ A vehicle's engine, a thruster and a door's motor are each a loop that follows h
 | `layers` | The loops, one or more. |
 | `layers[].sound` | The sound file's virtual path. |
 | `layers[].restVolume`, `fullVolume` | Its volume at a drive of 0 and of 1, and in proportion between (defaults 0 and 1). |
+| `layers[].midVolume`, `midDrive` | Its volume at a drive on the way (default 0.5), for what is loudest while it labours and settles once it runs. None for in proportion from rest to full. |
 | `layers[].restPitch`, `fullPitch` | Its pitch, likewise (defaults 1 and 1). |
 | `bus`, `minDistance`, `maxDistance` | As an event sound's. |
 | `easeSeconds` | How long what is heard takes to follow the drive from 0 to 1 (default 0.25). |
@@ -320,6 +321,22 @@ click.
 `DrivenSounds` checks each definition as it is made and throws `std::runtime_error`, naming it, for one of
 no layers, a layer of no sound, or a volume, pitch or ease that is no number one can have. A component
 naming no definition is logged once and is silent.
+
+### A light's sound
+
+A light with a `sound` (`Scene::LightComponent`) is heard as it shines, whether its [flicker](rendering.md#lights-that-flicker) is
+the scene's or [a sequence's](animation.md#lights). With `sound: tube`:
+
+- **The [driven sound](#driven-sounds) `tube`** plays from the lamp, its drive the share of its light it gives now: a buzz that swells and chokes
+  with it. A `midVolume` at a `midDrive` of 0.75, the brightest a tube flashes at as it fails (`Math::kTubeFlash`), has the buzz loud
+  then and faint once it holds.
+- **The [cue](cues.md) `tube.strike`** goes from the lamp each time it strikes, and `tube.crackle` as a flash drops or a contact breaks, with
+  how long before the frame as `age`. An event sound for each is the zap and the spit, and [an emitter](rendering-effects.md#particles)
+  that names one throws its sparks. A light of no `sound` sends `light.strike` and `light.crackle`.
+
+`Audio::UpdateLightSounds` does both, as the frame system `light.sounds`. All of it is the flicker's one function of its seed and the time, so
+light, sound and sparks have no clocks to drift apart. Where [flashing is held down](rendering.md#flashing-held-down) the drive follows the
+eased light, and the arcs come when they did.
 
 ### In the frame
 
@@ -623,7 +640,7 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
   shuffles the list it passes). The shell plays its one piece, not a playlist.
 - WAV, FLAC and MP3 only.
 - A loop held by several entities is one sound an entity, with no bound but the mixer's.
-- The test content ships no `defs/sounds`; the ground sample has its walker's steps, and a driven sound.
+- A light's sound is as loud as the share of its light, not as its lumens: how loud a lamp is, is its definition's.
 
 ## Decisions
 
@@ -642,6 +659,7 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
   `SoundSources`.
 - `source/engine/audio/include/jettison/audio/DrivenSounds.h`: `DrivenSound`,
   `DrivenSoundComponent` and `DrivenSounds`.
+- `source/engine/audio/include/jettison/audio/LightSounds.h`: `UpdateLightSounds`.
 - `source/engine/audio/include/jettison/audio/DuckRules.h`: the duck rules' definitions; `src/DuckNode.h`, what
   lowers the buses in the mix.
 - `source/engine/scene/include/jettison/scene/SimProxies.h`: `CarriedBy` and `CameraCarriedBy`.

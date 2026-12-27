@@ -55,8 +55,8 @@ dropped crate or a wheel uses the same two names, and the same sounds answer.
 
 ### When cues are delivered
 
-Once a frame, on the main thread, in the presentation phase: the frame system `cues.deliver`, after `scene.update` and
-`camera.sequence`, and before `audio.update` ([the frame](app-shell.md#the-frame)). In order:
+Once a frame, on the main thread, in the presentation phase: the frame system `cues.deliver`, after `scene.update`,
+`camera.sequence` and `light.sounds` ([a light's](audio.md#a-lights-sound)), and before `audio.update` ([the frame](app-shell.md#the-frame)). In order:
 
 1. `sim.events`, in the sync phase, sends each event the game hears, in the order the steps raised them.
 2. The presentation systems before `cues.deliver` send what they send, tag cues among them, as they run.
@@ -86,7 +86,8 @@ shell.Cues().Send({.name = "lander.landed", .place = pLander->position});
 An answer's cue, its texts included, is good for the call: what is kept is copied. An answer may send; it may
 not listen or deliver.
 
-A sound needs no code: a file in `defs/sounds` names the cue ([event sounds](audio.md#event-sounds)).
+A sound needs no code: a file in `defs/sounds` names the cue ([event sounds](audio.md#event-sounds)). Nor does a burst of particles: an
+emitter names it as its `burstOn` ([particles](rendering-effects.md#particles)).
 
 ## Seeing them
 
@@ -99,8 +100,7 @@ or lets it go.
 - Scripts neither send a cue nor hold a tag: a script acts only by the commands it is granted
   ([scripts](scripts.md)), and one of those may raise an event, which is a cue as any event is.
 - A listener stays as long as the queue: there is no way to stop listening.
-- Rumble and particles are to answer cues too ([J149](kanban/01-to-do/ui-and-localisation/p3-ft-j149-rumble.md),
-  [J145c](kanban/01-to-do/rendering/p4-ft-j145c-particles-pushed-and-stopped.md)).
+- Rumble is to answer cues too ([J149](kanban/01-to-do/ui-and-localisation/p3-ft-j149-rumble.md)).
 
 ## Decisions
 

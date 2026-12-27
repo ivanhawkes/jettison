@@ -53,6 +53,9 @@ struct Emitter
 	// which a particle fades where it nears a surface behind it, 0 for none; z: 1 where they are
 	// passing (Render::GpuEmitter); w: unused.
 	vec4 layering;
+	// xyz: what pulls on its particles, in metres a second squared, in the frame; w: how long before now
+	// its last birth this frame was, in seconds.
+	vec4 pull;
 	// x: its first slot in the pool, y: its slots, z: the slot of its first birth this frame, as an
 	// index into its own, w: the births this frame.
 	uvec4 slots;
@@ -127,18 +130,27 @@ vec3 InUnitSphere(float u, float v, float w)
 	return vec3(ring * cos(phi), ring * sin(phi), z) * pow(w, 0.33333333f);
 }
 
-// A particle moved on by some seconds under drag: its speed falls as e^(-drag t), and it goes the
-// integral of that, so the path is the same however the seconds are cut into frames. One that
-// reaches its lifetime is gone.
-Particle StepParticle(Particle particle, float seconds, float drag)
+// Below this many of drag's own seconds, what a pull adds is taken by its series: the difference it is
+// otherwise would lose its digits as a float.
+const float kLittleDrag = 0.01f;
+
+// A particle moved on by some seconds under drag and a pull: its speed falls as e^(-drag t) to the one
+// the pull holds against the drag, and it goes the integral of that, so the path is the same however the
+// seconds are cut into frames. One that reaches its lifetime is gone.
+Particle StepParticle(Particle particle, float seconds, float drag, vec3 pull)
 {
 	vec3 velocity = vec3(particle.velocityLifetime);
 	float decay = exp(-drag * seconds);
 	float travelled = drag > 0.0f ? (1.0f - decay) / drag : seconds;
+	float dragged = drag * seconds;
+	float fallen = dragged > kLittleDrag ? (seconds - travelled) / drag
+	                                     : seconds * seconds * (0.5f - dragged / 6.0f);
 	Particle moved;
 	moved.positionAge = vec4(
-	    vec3(particle.positionAge) + velocity * travelled, particle.positionAge.w + seconds);
-	moved.velocityLifetime = vec4(velocity * decay, particle.velocityLifetime.w);
+	    vec3(particle.positionAge) + velocity * travelled + pull * fallen,
+	    particle.positionAge.w + seconds);
+	moved.velocityLifetime =
+	    vec4(velocity * decay + pull * travelled, particle.velocityLifetime.w);
 	if (moved.positionAge.w >= moved.velocityLifetime.w)
 		moved.velocityLifetime.w = 0.0f;
 	return moved;
@@ -152,7 +164,7 @@ Particle SpawnParticle(Emitter emitter, uint serial, uint birth, uint births)
 {
 	uint seed = emitter.spawn.y;
 	float share = float(birth + 1u) / float(births);
-	float age = (1.0f - share) * emitter.previous.w;
+	float age = emitter.pull.w + (1.0f - share) * emitter.previous.w;
 	vec3 at = mix(vec3(emitter.previous), vec3(emitter.origin), share) +
 	          InUnitSphere(
 	              ParticleRandom(seed, serial, 0u), ParticleRandom(seed, serial, 1u),
@@ -168,7 +180,7 @@ Particle SpawnParticle(Emitter emitter, uint serial, uint birth, uint births)
 	born.positionAge = vec4(at, 0.0f);
 	born.velocityLifetime =
 	    vec4(direction * speed + vec3(emitter.inherited), max(lifetime, 1.0e-4f));
-	return StepParticle(born, age, emitter.motion.z);
+	return StepParticle(born, age, emitter.motion.z, vec3(emitter.pull));
 }
 
 // A particle's key in its emitter's order: its depth in view space, which is negative ahead and most

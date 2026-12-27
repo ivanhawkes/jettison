@@ -36,6 +36,7 @@ float Ease(Easing easing, float t)
 			constexpr float period = 2.0f * std::numbers::pi_v<float> / 3.0f;
 			return std::pow(2.0f, -10.0f * t) * std::sin((t * 10.0f - 0.75f) * period) + 1.0f;
 		}
+		case Easing::Step: return t < 1.0f ? 0.0f : 1.0f;
 	}
 	JETTISON_VERIFY(false && "unknown Easing");
 	return t;

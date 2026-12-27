@@ -1,0 +1,8 @@
+# The glass of the hall's lamps (scene/hall.yaml): pale when dark, and as bright as its light has it when lit.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [0, 0.35, 0, 0]
+  - name: emissive
+    value: [1, 0.95, 0.85, 14000]

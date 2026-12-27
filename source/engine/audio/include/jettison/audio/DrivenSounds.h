@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,6 +25,11 @@ struct DrivenLayer
 	std::string sound;
 	float restVolume{0.0f};
 	float fullVolume{1.0f};
+
+	// Its volume at a drive on the way, midDrive, which it goes to and from in proportion; none for no
+	// turn: what is loudest while a thing labours, and settles once it runs.
+	std::optional<float> midVolume;
+	float midDrive{0.5f};
 	float restPitch{1.0f};
 	float fullPitch{1.0f};
 };

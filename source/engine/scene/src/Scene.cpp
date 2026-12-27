@@ -1,5 +1,7 @@
 #include <jettison/scene/Scene.h>
 
+#include "FlickerFile.h"
+
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -23,6 +25,7 @@
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
+#include <jettison/cues/Tags.h>
 #include <jettison/geometry/Material.h>
 #include <jettison/math/Vector.h>
 #include <jettison/reflect/Reflect.h>
@@ -88,6 +91,7 @@ struct LightRecord
 	bool castsShadows{LightComponent{}.castsShadows};
 	float size{LightComponent{}.size};
 	std::optional<LightAnimation> animation;
+	std::string sound;
 };
 
 // The game's stencil bits as a number the archive reads, rather than a byte.
@@ -129,6 +133,7 @@ struct MeshRecord
 	std::optional<float> innerRadius;
 	std::optional<std::string> material;
 	std::optional<glm::vec4> emissiveScale;
+	std::optional<std::string> glowsWith;
 };
 
 struct TransformAnimationRecord
@@ -171,6 +176,7 @@ struct ParticlesRecord
 {
 	float rate{ParticleEmitterComponent{}.rate};
 	std::uint32_t burst{ParticleEmitterComponent{}.burst};
+	std::string burstOn;
 	float lifetime{ParticleEmitterComponent{}.lifetime};
 	float lifetimeJitter{ParticleEmitterComponent{}.lifetimeJitter};
 	float speed{ParticleEmitterComponent{}.speed};
@@ -178,6 +184,7 @@ struct ParticlesRecord
 	float spread{ParticleEmitterComponent{}.spread};
 	float radius{ParticleEmitterComponent{}.radius};
 	float drag{ParticleEmitterComponent{}.drag};
+	glm::vec3 pull{ParticleEmitterComponent{}.pull};
 	glm::vec2 size{ParticleEmitterComponent{}.size};
 	float stretch{ParticleEmitterComponent{}.stretch};
 	glm::vec4 color{ParticleEmitterComponent{}.color};
@@ -328,13 +335,16 @@ void RegisterTypes()
 		    .Field<&LightRecord::active>("active", kSaved)
 		    .Field<&LightRecord::castsShadows>("castsShadows", kSaved)
 		    .Field<&LightRecord::size>("size", kSaved)
-		    .Field<&LightRecord::animation>("animation", kSaved);
+		    .Field<&LightRecord::animation>("animation", kSaved)
+		    .Field<&LightRecord::sound>("sound", kSaved);
+		RegisterFlicker();
 		RegisterType<LightAnimation>("Scene.LightAnimation")
 		    .Field<&LightAnimation::wave>("wave", kSaved)
 		    .Field<&LightAnimation::period>("period", kSaved)
 		    .Field<&LightAnimation::phase>("phase", kSaved)
 		    .Field<&LightAnimation::from>("from", kSaved)
-		    .Field<&LightAnimation::to>("to", kSaved);
+		    .Field<&LightAnimation::to>("to", kSaved)
+		    .Field<&LightAnimation::flicker>("flicker", kSaved);
 		RegisterType<OutlineComponent>("Scene.Outline")
 		    .Field<&OutlineComponent::style>("style", kSaved)
 		    .Field<&OutlineComponent::color>("color", kSaved)
@@ -349,10 +359,12 @@ void RegisterTypes()
 		    .Field<&MeshRecord::color>("color", kSaved)
 		    .Field<&MeshRecord::innerRadius>("innerRadius", kSaved)
 		    .Field<&MeshRecord::material>("material", kSaved)
-		    .Field<&MeshRecord::emissiveScale>("emissiveScale", kSaved);
+		    .Field<&MeshRecord::emissiveScale>("emissiveScale", kSaved)
+		    .Field<&MeshRecord::glowsWith>("glowsWith", kSaved);
 		RegisterType<ParticlesRecord>("Scene.Particles")
 		    .Field<&ParticlesRecord::rate>("rate", kSaved)
 		    .Field<&ParticlesRecord::burst>("burst", kSaved)
+		    .Field<&ParticlesRecord::burstOn>("burstOn", kSaved)
 		    .Field<&ParticlesRecord::lifetime>("lifetime", kSaved)
 		    .Field<&ParticlesRecord::lifetimeJitter>("lifetimeJitter", kSaved)
 		    .Field<&ParticlesRecord::speed>("speed", kSaved)
@@ -360,6 +372,7 @@ void RegisterTypes()
 		    .Field<&ParticlesRecord::spread>("spread", kSaved)
 		    .Field<&ParticlesRecord::radius>("radius", kSaved)
 		    .Field<&ParticlesRecord::drag>("drag", kSaved)
+		    .Field<&ParticlesRecord::pull>("pull", kSaved)
 		    .Field<&ParticlesRecord::size>("size", kSaved)
 		    .Field<&ParticlesRecord::stretch>("stretch", kSaved)
 		    .Field<&ParticlesRecord::color>("color", kSaved)
@@ -449,6 +462,8 @@ void CheckLightAnimation(const LightRecord &light, const std::string &id)
 	if (!(animation.from >= 0.0f) || !(animation.to >= 0.0f) || !std::isfinite(animation.from) ||
 	    !std::isfinite(animation.to))
 		Refuse("Light '" + id + "' animates its lumens by a share that is negative or not finite");
+	if (animation.flicker && !IsFlicker(*animation.flicker))
+		Refuse("Light '" + id + "' flickers from no time, or strikes other than 0 to 100 times");
 }
 
 
@@ -474,6 +489,8 @@ void CheckLight(const LightRecord &light, const std::string &id)
 		Refuse("Light range must be positive and finite: " + id);
 	if (!(light.size >= 0.0f) || !std::isfinite(light.size))
 		Refuse("Light size cannot be negative, and must be finite: " + id);
+	if (!light.sound.empty() && !Cues::IsName(light.sound))
+		Refuse("Light '" + id + "' has a sound that is no name (light.tube): '" + light.sound + "'");
 	const bool hasCone = light.innerConeAngle || light.outerConeAngle;
 	CheckLightAnimation(light, id);
 	if (light.type != LightType::Spot)
@@ -593,6 +610,10 @@ void CheckParticles(const ParticlesRecord &particles, const std::string &id)
 		    id);
 	if (!share(particles.lifetimeJitter) || !share(particles.speedJitter) || !share(particles.opacity))
 		Refuse("Particles' lifetimeJitter, speedJitter and opacity are from 0 to 1: " + id);
+	if (!Math::IsFinite(particles.pull))
+		Refuse("Particles' pull is not finite: " + id);
+	if (!particles.burstOn.empty() && !Cues::IsName(particles.burstOn))
+		Refuse("Particles burst on what is no cue's name: " + id);
 	if (!(particles.spread >= 0.0f) || !(particles.spread <= std::numbers::pi_v<float>))
 		Refuse("Particles' spread is a half-angle, from 0 to pi radians: " + id);
 	if (!colour(particles.color) || !colour(particles.colorEnd) ||
@@ -742,7 +763,13 @@ void Validate(const SceneDocument &document)
 				Refuse("Entity body needs a name: " + id);
 		}
 		if (entity.mesh)
+		{
 			CheckMesh(*entity.mesh, id);
+			if (entity.mesh->glowsWith && !ids.contains(*entity.mesh->glowsWith))
+				Refuse(
+				    "Entity '" + id + "' glows with '" + *entity.mesh->glowsWith +
+				    "', which is not an entity of the scene");
+		}
 		if (const auto &particles = entity.particles)
 		{
 			CheckParticles(*particles, id);
@@ -803,6 +830,7 @@ LightComponent ToComponent(const LightRecord &record)
 	light.castsShadows = record.castsShadows;
 	light.size = record.size;
 	light.animation = record.animation;
+	light.sound = record.sound;
 	return light;
 }
 
@@ -823,6 +851,7 @@ LightRecord ToRecord(const LightComponent &light)
 	record.castsShadows = light.castsShadows;
 	record.size = light.size;
 	record.animation = light.animation;
+	record.sound = light.sound;
 	return record;
 }
 
@@ -883,6 +912,7 @@ ParticleEmitterComponent ToComponent(const ParticlesRecord &record)
 	ParticleEmitterComponent emitter;
 	emitter.rate = record.rate;
 	emitter.burst = record.burst;
+	emitter.burstOn = record.burstOn;
 	emitter.lifetime = record.lifetime;
 	emitter.lifetimeJitter = record.lifetimeJitter;
 	emitter.speed = record.speed;
@@ -890,6 +920,7 @@ ParticleEmitterComponent ToComponent(const ParticlesRecord &record)
 	emitter.spread = record.spread;
 	emitter.radius = record.radius;
 	emitter.drag = record.drag;
+	emitter.pull = record.pull;
 	emitter.size = record.size;
 	emitter.stretch = record.stretch;
 	emitter.color = record.color;
@@ -911,6 +942,7 @@ ParticlesRecord ToRecord(const ParticleEmitterComponent &emitter)
 	ParticlesRecord record;
 	record.rate = emitter.rate;
 	record.burst = emitter.burst;
+	record.burstOn = emitter.burstOn;
 	record.lifetime = emitter.lifetime;
 	record.lifetimeJitter = emitter.lifetimeJitter;
 	record.speed = emitter.speed;
@@ -918,6 +950,7 @@ ParticlesRecord ToRecord(const ParticleEmitterComponent &emitter)
 	record.spread = emitter.spread;
 	record.radius = emitter.radius;
 	record.drag = emitter.drag;
+	record.pull = emitter.pull;
 	record.size = emitter.size;
 	record.stretch = emitter.stretch;
 	record.color = emitter.color;
@@ -1021,6 +1054,8 @@ void PutUnder(EntityRecord &part, const EntityRecord &placement)
 		rename(part.camera->orbit->target);
 	if (part.particles && part.particles->frame)
 		rename(*part.particles->frame);
+	if (part.mesh && part.mesh->glowsWith)
+		rename(*part.mesh->glowsWith);
 	if (part.clip)
 		for (ClipNodeRecord &node : part.clip->nodes)
 			rename(node.entity);
@@ -1446,6 +1481,8 @@ void Scene::Make(File &file)
 			if (!record.placement.empty())
 				m_registry.emplace_or_replace<GroupPartComponent>(
 				    entity, entities.at(record.placement));
+			if (record.mesh && record.mesh->glowsWith)
+				m_registry.get<MeshComponent>(entity).glowsWith = entities.at(*record.mesh->glowsWith);
 			if (auto *orbit = m_registry.try_get<OrbitCameraComponent>(entity))
 				orbit->target = entities.at(orbit->targetId);
 			if (auto *emitter = m_registry.try_get<ParticleEmitterComponent>(entity);
@@ -1640,7 +1677,16 @@ Scene::File Scene::Records() const
 		if (const auto *light = m_registry.try_get<LightComponent>(entity))
 			record.light = ToRecord(*light);
 		if (const auto *mesh = m_registry.try_get<MeshComponent>(entity))
+		{
 			record.mesh = ToRecord(*mesh);
+
+			// A light a game built is not the file's, as for a clip's bindings.
+			if (const auto *light = m_registry.valid(mesh->glowsWith)
+			                            ? m_registry.try_get<SceneEntityId>(mesh->glowsWith)
+			                            : nullptr;
+			    light != nullptr && !m_registry.all_of<BuiltComponent>(mesh->glowsWith))
+				record.mesh->glowsWith = light->value;
+		}
 		if (const auto *outline = m_registry.try_get<OutlineComponent>(entity))
 			record.outline = *outline;
 		if (const auto *mask = m_registry.try_get<MaskComponent>(entity))

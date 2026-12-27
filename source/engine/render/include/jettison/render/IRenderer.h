@@ -203,6 +203,9 @@ struct RendererOptions
 	// IRenderer::SetCinematicHair, as the renderer starts.
 	bool cinematicHair{false};
 
+	// IRenderer::SetReduceFlashing, as the renderer starts.
+	bool reduceFlashing{false};
+
 	// Opened over the whole of the primary monitor, at its size, from the first frame.
 	bool fullscreen{false};
 };
@@ -326,6 +329,13 @@ class IRenderer
 	virtual void SetCinematicHair(bool enabled) = 0;
 
 	virtual bool GetCinematicHair() const = 0;
+
+	// Flashing held down, for a player it would harm: the lights' animations and what glows by a wave
+	// are eased so that none turns from bright to dark and back more than three times a second
+	// (docs/rendering.md, "Flashing held down"). From the next frame.
+	virtual void SetReduceFlashing(bool enabled) = 0;
+
+	virtual bool GetReduceFlashing() const = 0;
 
 	// The share of the frame's light bloom spreads, 0 for none (docs/rendering-effects.md, "Bloom").
 	virtual void SetBloom(float strength) = 0;

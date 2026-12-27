@@ -1,5 +1,6 @@
 #include <jettison/scene/Sequence.h>
 
+#include "FlickerFile.h"
 #include "Rail.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -68,6 +69,7 @@ struct EventRecord
 {
 	double time{};
 	std::string name;
+	std::string role;
 };
 
 // A key of each of a shot's tracks, its value given alone where it has no time (Attribute::Alone).
@@ -100,6 +102,23 @@ struct FocusKeyRecord
 	std::string role;
 	std::optional<glm::dvec3> at;
 	std::optional<Math::Easing> easing;
+};
+
+struct ColorKeyRecord
+{
+	std::optional<double> time;
+	glm::vec3 value{0.0f};
+	std::optional<Math::Easing> easing;
+};
+
+struct LightTrackRecord
+{
+	std::vector<std::string> roles;
+	double delay{};
+	std::vector<NumberKeyRecord> brightness;
+	std::vector<ColorKeyRecord> color;
+	std::optional<Math::Flicker> flicker;
+	bool hold{};
 };
 
 struct HandheldRecord
@@ -160,6 +179,7 @@ struct SequenceRecord
 	std::vector<ShotRecord> shots;
 	std::vector<EventRecord> events;
 	std::vector<TagRecord> tags;
+	std::vector<LightTrackRecord> lights;
 };
 
 
@@ -179,13 +199,15 @@ void RegisterTypes()
 		    .Value<Math::Easing::OutCubic>("outCubic")
 		    .Value<Math::Easing::InOutCubic>("inOutCubic")
 		    .Value<Math::Easing::OutBack>("outBack")
-		    .Value<Math::Easing::OutElastic>("outElastic");
+		    .Value<Math::Easing::OutElastic>("outElastic")
+		    .Value<Math::Easing::Step>("step");
 		RegisterType<FadeKeyRecord>("Scene.SequenceFadeKey")
 		    .Field<&FadeKeyRecord::time>("time", Attribute::Saved)
 		    .Field<&FadeKeyRecord::amount>("amount", Attribute::Saved);
 		RegisterType<EventRecord>("Scene.SequenceEvent")
 		    .Field<&EventRecord::time>("time", Attribute::Saved)
-		    .Field<&EventRecord::name>("name", Attribute::Saved);
+		    .Field<&EventRecord::name>("name", Attribute::Saved)
+		    .Field<&EventRecord::role>("role", Attribute::Saved);
 		RegisterEnum<SequenceLoop>("Scene.SequenceLoop")
 		    .Value<SequenceLoop::Once>("once")
 		    .Value<SequenceLoop::Round>("round")
@@ -209,6 +231,18 @@ void RegisterTypes()
 		    .Field<&FocusKeyRecord::role>("role", Attribute::Saved)
 		    .Field<&FocusKeyRecord::at>("at", Attribute::Saved)
 		    .Field<&FocusKeyRecord::easing>("easing", Attribute::Saved);
+		RegisterType<ColorKeyRecord>("Scene.SequenceColorKey")
+		    .Field<&ColorKeyRecord::time>("time", Attribute::Saved)
+		    .Field<&ColorKeyRecord::value>("value", Attribute::Saved | Attribute::Alone)
+		    .Field<&ColorKeyRecord::easing>("easing", Attribute::Saved);
+		RegisterFlicker();
+		RegisterType<LightTrackRecord>("Scene.SequenceLight")
+		    .Field<&LightTrackRecord::roles>("roles", Attribute::Saved)
+		    .Field<&LightTrackRecord::delay>("delay", Attribute::Saved)
+		    .Field<&LightTrackRecord::brightness>("brightness", Attribute::Saved)
+		    .Field<&LightTrackRecord::color>("color", Attribute::Saved)
+		    .Field<&LightTrackRecord::flicker>("flicker", Attribute::Saved)
+		    .Field<&LightTrackRecord::hold>("hold", Attribute::Saved);
 		RegisterType<HandheldRecord>("Scene.SequenceHandheld")
 		    .Field<&HandheldRecord::strength>("strength", Attribute::Saved | Attribute::Alone)
 		    .Field<&HandheldRecord::speed>("speed", Attribute::Saved)
@@ -253,7 +287,8 @@ void RegisterTypes()
 		    .Field<&SequenceRecord::fade>("fade", Attribute::Saved)
 		    .Field<&SequenceRecord::shots>("shots", Attribute::Saved)
 		    .Field<&SequenceRecord::events>("events", Attribute::Saved)
-		    .Field<&SequenceRecord::tags>("tags", Attribute::Saved);
+		    .Field<&SequenceRecord::tags>("tags", Attribute::Saved)
+		    .Field<&SequenceRecord::lights>("lights", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
@@ -300,14 +335,14 @@ std::optional<bool> AreTimed(const std::vector<Record> &records, double duration
 }
 
 
-// A shot's field as its track: its keys at their times, each eased as the shot is where it says
-// nothing, or one value held, or two from the shot's start to its end. Nothing for any other field, or
-// for a value ValueOf gives nothing for.
+// A field as its track: its keys at their times, each eased as given where it says nothing, or one
+// value held, or two from the start to the end of the duration. Nothing for any other field, or for a
+// value ValueOf gives nothing for.
 template <typename Record, typename Convert>
-auto ToTrack(const std::vector<Record> &records, const ShotRecord &shot, Convert ValueOf)
+auto ToTrack(const std::vector<Record> &records, double duration, Math::Easing easing, Convert ValueOf)
     -> std::optional<SequenceTrack<typename std::invoke_result_t<Convert, const Record &>::value_type>>
 {
-	const std::optional<bool> timed = AreTimed(records, shot.duration);
+	const std::optional<bool> timed = AreTimed(records, duration);
 	if (!timed || (!*timed && records.size() > 2))
 		return std::nullopt;
 	SequenceTrack<typename std::invoke_result_t<Convert, const Record &>::value_type> track;
@@ -316,8 +351,8 @@ auto ToTrack(const std::vector<Record> &records, const ShotRecord &shot, Convert
 		const auto value = ValueOf(record);
 		if (!value)
 			return std::nullopt;
-		const double time = *timed ? *record.time : track.empty() ? 0.0 : shot.duration;
-		track.push_back({time, *value, record.easing.value_or(shot.easing)});
+		const double time = *timed ? *record.time : track.empty() ? 0.0 : duration;
+		track.push_back({time, *value, record.easing.value_or(easing)});
 	}
 	return track;
 }
@@ -420,7 +455,7 @@ SequenceShot ToShot(
 	if (!turned && !drawn)
 	{
 		auto aim = ToTrack(
-		    record.lookAt, record,
+		    record.lookAt, record.duration, record.easing,
 		    [&](const AimKeyRecord &key) -> std::optional<SequencePoint>
 		    {
 			    if (!Math::IsFinite(key.at))
@@ -440,7 +475,7 @@ SequenceShot ToShot(
 	    [&](const std::vector<NumberKeyRecord> &records, std::string_view what, auto taken)
 	{
 		auto track = ToTrack(
-		    records, record, [&](const NumberKeyRecord &key)
+		    records, record.duration, record.easing, [&](const NumberKeyRecord &key)
 		    { return taken(key.value) ? std::optional{key.value} : std::nullopt; });
 		if (!track)
 			Refuse(
@@ -468,7 +503,7 @@ SequenceShot ToShot(
 		              "{} has an aperture that is not a real lens's f-number, from f/{} to f/{}", where,
 		              kLeastFNumber, kMostFNumber));
 	auto focus = ToTrack(
-	    record.focus, record,
+	    record.focus, record.duration, record.easing,
 	    [&](const FocusKeyRecord &key) -> std::optional<SequenceFocus>
 	    {
 		    if (key.role.empty() && !key.at)
@@ -516,6 +551,53 @@ SequenceShot ToShot(
 	shot.cinematicHair = record.cinematicHair;
 	shot.exposure = record.exposure;
 	return shot;
+}
+
+SequenceLight ToLight(Sequence &sequence, const LightTrackRecord &record, std::string_view file)
+{
+	if (record.roles.empty() || std::ranges::any_of(record.roles, &std::string::empty))
+		Refuse(file, "it has a light track on no role");
+	SequenceLight light;
+	for (const std::string &role : record.roles)
+	{
+		const std::size_t index = RoleIndex(sequence, role);
+		const auto lights = [index](const SequenceLight &track)
+		{ return std::ranges::find(track.roles, index) != track.roles.end(); };
+		if (lights(light) || std::ranges::any_of(sequence.lights, lights))
+			Refuse(file, std::format("its light '{}' is lit twice", role));
+		light.roles.push_back(index);
+	}
+	const std::string where = std::format("its light track on '{}'", record.roles.front());
+	if (!Math::FiniteNonNegative(record.delay))
+		Refuse(file, where + " has a delay that is not seconds from 0");
+	light.delay = record.delay;
+	auto brightness = ToTrack(
+	    record.brightness, sequence.duration, Math::Easing::Linear, [](const NumberKeyRecord &key)
+	    { return Math::FiniteNonNegative(key.value) ? std::optional{key.value} : std::nullopt; });
+	if (!brightness)
+		Refuse(
+		    file, where + " has a brightness of other than one or two shares from 0, or keys of them "
+		                  "whose times rise within it");
+	light.brightness = std::move(*brightness);
+	auto color = ToTrack(
+	    record.color, sequence.duration, Math::Easing::Linear,
+	    [](const ColorKeyRecord &key)
+	    {
+		    const bool is = Math::FiniteNonNegative(key.value.r) &&
+		                    Math::FiniteNonNegative(key.value.g) &&
+		                    Math::FiniteNonNegative(key.value.b);
+		    return is ? std::optional{key.value} : std::nullopt;
+	    });
+	if (!color)
+		Refuse(
+		    file, where + " has a colour of other than one or two colours, or keys of them whose times "
+		                  "rise within it");
+	light.color = std::move(*color);
+	if (record.flicker && !IsFlicker(*record.flicker))
+		Refuse(file, where + " flickers from no time, or strikes other than 0 to 100 times");
+	light.flicker = record.flicker;
+	light.hold = record.hold;
+	return light;
 }
 
 // A role's frame: its origin and its rotation, without the scale; the scene's origin for no role.
@@ -597,6 +679,15 @@ float NumberAt(const SequenceTrack<float> &track, double time, float otherwise)
 		return otherwise;
 	const KeySpan span = SpanAt(track, time);
 	return std::lerp(track[span.from].value, track[span.to].value, span.share);
+}
+
+
+// A light's flicker of an index in its track, by a seed of its own.
+Math::Flicker FlickerOf(const SequenceLight &light, std::size_t index)
+{
+	Math::Flicker flicker = *light.flicker;
+	flicker.seed += index;
+	return flicker;
 }
 
 
@@ -938,7 +1029,7 @@ Sequence ReadSequence(std::string_view text, std::string_view name)
 			Refuse(name, "it has an event of no name");
 		if (!std::isfinite(event.time) || event.time < 0.0 || event.time > sequence.duration)
 			Refuse(name, std::format("its event '{}' is not within it", event.name));
-		sequence.events.push_back({event.time, event.name});
+		sequence.events.push_back({event.time, event.name, RoleIndex(sequence, event.role)});
 	}
 
 	// In time order, which playback crosses them in; events at one time keep the file's order.
@@ -956,7 +1047,55 @@ Sequence ReadSequence(std::string_view text, std::string_view name)
 			Refuse(name, std::format("its tag track '{}' is not a span within it", tag.tag));
 		sequence.tags.push_back({RoleIndex(sequence, tag.role), tag.tag, tag.start, tag.end});
 	}
+	for (const LightTrackRecord &light : record.lights)
+		sequence.lights.push_back(ToLight(sequence, light, name));
 	return sequence;
+}
+
+
+SequenceLightLevel LightLevelAt(const SequenceLight &light, std::size_t index, double time)
+{
+	const double own = time - light.delay * static_cast<double>(index);
+	SequenceLightLevel level{NumberAt(light.brightness, own, 1.0f), {}};
+	if (light.flicker)
+		level.brightness *= Math::EvaluateFlicker(FlickerOf(light, index), own);
+	if (!light.color.empty())
+	{
+		const KeySpan span = SpanAt(light.color, own);
+		level.color = glm::mix(light.color[span.from].value, light.color[span.to].value, span.share);
+	}
+	return level;
+}
+
+
+SequenceLightLevel HeldLevel(const SequenceLight &light)
+{
+	SequenceLightLevel level;
+	if (!light.brightness.empty())
+		level.brightness = light.brightness.back().value;
+	if (!light.color.empty())
+		level.color = light.color.back().value;
+	return level;
+}
+
+
+std::vector<Math::FlickerArc> LightArcsBetween(
+    const SequenceLight &light, std::size_t index, double after, double until)
+{
+	if (!light.flicker)
+		return {};
+	const double delay = light.delay * static_cast<double>(index);
+	std::vector<Math::FlickerArc> arcs =
+	    Math::ArcsBetween(FlickerOf(light, index), after - delay, until - delay);
+	for (Math::FlickerArc &arc : arcs)
+		arc.time += delay;
+	return arcs;
+}
+
+
+float FadeAt(const Sequence &sequence, double time)
+{
+	return NumberAt(sequence.fade, time, 0.0f);
 }
 
 
@@ -1013,7 +1152,7 @@ SequenceView SampleSequence(
     float gameFovDegrees, const SequencePlay &play)
 {
 	SequenceView view;
-	view.fade = NumberAt(sequence.fade, time, 0.0f);
+	view.fade = FadeAt(sequence, time);
 	if (!(time >= 0.0) || !(play.ends ? time < sequence.duration : time <= sequence.duration))
 	{
 		view.pose = game;

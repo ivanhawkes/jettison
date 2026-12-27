@@ -1,0 +1,8 @@
+# The hall's walls (scene/hall.yaml): the station kit's plates painted, so they take a lamp's light all over.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.36, 0.38, 0.41, 1]
+  - name: metallicRoughness
+    value: [0, 0.6, 0, 0]

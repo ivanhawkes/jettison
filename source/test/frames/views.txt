@@ -365,3 +365,7 @@ soft-shadows --scene $CONTENT/scene/soft-shadows.yaml --ray-shadows --soft-shado
 # A lamp's as wide as the lamp makes them (scene/lamps.yaml, J132), beside lamps-rays: the crate's sharp at the deck and the
 # figure's head's wide on the wall.
 lamps-soft --scene $CONTENT/scene/lamps.yaml --ray-shadows --soft-shadows --after-frames 48
+
+# The dark hall (scene/hall.yaml, J166) as its sequence has it 10 s in: every bank on, by keys and held, and the dying
+# tube in its fourth flash, its glass, its light and its sparks of one function of the seed and the time.
+hall --scene $CONTENT/scene/hall.yaml --run sequence|hall|9.55 --ray-shadows --after-frames 30

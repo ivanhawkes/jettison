@@ -12,6 +12,7 @@ jettison_add_module(math
 		include/jettison/math/Intersect.h
 		include/jettison/math/Spline.h
 		include/jettison/math/Easing.h
+		include/jettison/math/Flicker.h
 		include/jettison/math/Integer.h
 		include/jettison/math/Vector.h
 		include/jettison/math/Random.h
@@ -19,6 +20,7 @@ jettison_add_module(math
 	SOURCES
 		src/Colour.cpp
 		src/Easing.cpp
+		src/Flicker.cpp
 		src/Integer.cpp
 		src/Random.cpp
 		src/Spline.cpp
@@ -27,6 +29,7 @@ jettison_add_module(math
 		tests/BoundsTests.cpp
 		tests/ColourTests.cpp
 		tests/CurveTests.cpp
+		tests/FlickerTests.cpp
 		tests/IntegerTests.cpp
 		tests/VectorTests.cpp
 		tests/IntersectTests.cpp

@@ -2,6 +2,7 @@
 
 #include <jettison/cues/CueQueue.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/scene/Components.h>
 #include <jettison/sim/Events.h>
 
 #include <doctest/doctest.h>
@@ -85,4 +86,37 @@ TEST_CASE("Event cue: an event's cue is named by its type and has its fields as 
 	cues.Deliver();
 	CHECK(answered == 1);
 	CHECK(cues.Unanswered().empty());
+}
+
+
+TEST_CASE("Event cue: an emitter bursts on the cue it names, from its own entity or one it is beneath")
+{
+	entt::registry registry;
+	const entt::entity lamp = registry.create();
+	const entt::entity other = registry.create();
+	const auto emitter = [&](entt::entity parent, const char *pCue)
+	{
+		const entt::entity entity = registry.create();
+		registry.emplace<Scene::ParentComponent>(entity, parent);
+		registry.emplace<Scene::ParticleEmitterComponent>(entity).burstOn = pCue;
+		return entity;
+	};
+	const entt::entity sparks = emitter(lamp, "tube.strike");
+	const entt::entity strays = emitter(lamp, "tube.crackle");
+	const entt::entity others = emitter(other, "tube.strike");
+	const auto pulses = [&](entt::entity entity)
+	{ return registry.get<Scene::ParticleEmitterComponent>(entity).pulses; };
+
+	Cues::Cue cue{.name = "tube.strike", .entity = lamp};
+	cue.Add(Scene::kCueAge, 0.01);
+	Scene::PulseEmitters(registry, "tube.strike", cue);
+	CHECK(pulses(sparks) == 1);
+	CHECK(registry.get<Scene::ParticleEmitterComponent>(sparks).pulseAge == 0.01);
+	CHECK(pulses(strays) == 0);
+	CHECK(pulses(others) == 0);
+
+	// Of no entity, it is every such emitter's.
+	Scene::PulseEmitters(registry, "tube.strike", {.name = "tube.strike"});
+	CHECK(pulses(sparks) == 2);
+	CHECK(pulses(others) == 1);
 }

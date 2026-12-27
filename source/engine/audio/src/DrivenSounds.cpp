@@ -32,8 +32,11 @@ std::string_view ProblemOf(const DrivenSound &sound)
 	{
 		if (layer.sound.empty())
 			return "has a layer that names no sound";
-		if (!FromZero(layer.restVolume) || !FromZero(layer.fullVolume))
+		if (!FromZero(layer.restVolume) || !FromZero(layer.fullVolume) ||
+		    !FromZero(layer.midVolume.value_or(0.0f)))
 			return "has a layer whose volume is not a number from 0";
+		if (!(layer.midDrive > 0.0f) || !(layer.midDrive < 1.0f))
+			return "has a layer whose midDrive is not between 0 and 1";
 		if (!(layer.restPitch > 0.0f) || !(layer.fullPitch > 0.0f) || !std::isfinite(layer.restPitch) ||
 		    !std::isfinite(layer.fullPitch))
 			return "has a layer whose pitch is not a number above 0";
@@ -41,6 +44,18 @@ std::string_view ProblemOf(const DrivenSound &sound)
 	if (!FromZero(sound.easeSeconds))
 		return "has an ease that is not a number of seconds from 0";
 	return {};
+}
+
+
+float VolumeAt(const DrivenLayer &layer, float drive)
+{
+	if (!layer.midVolume)
+		return std::lerp(layer.restVolume, layer.fullVolume, drive);
+	return drive < layer.midDrive
+	           ? std::lerp(layer.restVolume, *layer.midVolume, drive / layer.midDrive)
+	           : std::lerp(
+	                 *layer.midVolume, layer.fullVolume,
+	                 (drive - layer.midDrive) / (1.0f - layer.midDrive));
 }
 
 
@@ -111,8 +126,7 @@ void DrivenSounds::Update(const entt::registry &registry, AudioSystem &audio, do
 		for (std::size_t index = 0; index < sound.layers.size(); ++index)
 		{
 			const DrivenLayer &layer = sound.layers[index];
-			const float volume =
-			    std::lerp(layer.restVolume, layer.fullVolume, playing.drive) * component.volume;
+			const float volume = VolumeAt(layer, playing.drive) * component.volume;
 			if (fresh)
 				playing.sources.push_back(audio.Play(
 				    layer.sound, sound.bus, glm::dvec3{world.matrix[3]}, true,

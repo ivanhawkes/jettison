@@ -1,0 +1,9 @@
+# A fluorescent tube's, driven by how bright it is (docs/audio.md, "A light's sound"): it buzzes loudest at the
+# brightness it flashes at as it fails (Math::kTubeFlash), and hums faintly once it holds.
+version: 1
+minDistance: 10
+maxDistance: 120
+easeSeconds: 0.02
+layers:
+  - {sound: audio/effects/tube-buzz.wav, midVolume: 0.8, midDrive: 0.75, fullVolume: 0.05}
+  - {sound: audio/effects/tube-hum.wav, midVolume: 0.2, midDrive: 0.75, fullVolume: 0.12}

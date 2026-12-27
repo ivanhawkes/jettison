@@ -1,0 +1,42 @@
+# The hall (scene/hall.yaml): its lamps thrown on a bank at a time, each with its clunk, and the tube at the end
+# that strikes, buzzes, spits and at last holds. Roles: the lamps' bulbs and the tube. The lamps warm over a tenth of
+# a second, as a filament does; the tube snaps, by its flicker.
+version: 1
+letterbox: 0.1
+shots:
+  - duration: 22
+    rail: [[-2.5, 2.4, -1], [-1.6, 2.2, -14], [0.4, 2.3, -30.2]]
+    easing: inOutQuad
+    lookAt:
+      - {time: 0, at: [0, 4.4, -30]}
+      - {time: 14, at: [1.1, 2.95, -34.5]}
+    fov: [58, 40]
+    exposure: 7.4
+lights:
+  - roles: [lamp-1-port/bulb, lamp-2-port/bulb, lamp-3-port/bulb, lamp-4-port/bulb]
+    delay: 1.7
+    brightness: &bank
+      - {time: 0, value: 0}
+      - {time: 2, value: 0}
+      - {time: 2.1, value: 1, easing: outQuad}
+    hold: true
+  - roles: [lamp-1-port/spill, lamp-2-port/spill, lamp-3-port/spill, lamp-4-port/spill]
+    delay: 1.7
+    brightness: *bank
+    hold: true
+  - roles: [lamp-1-starboard/bulb, lamp-2-starboard/bulb, lamp-3-starboard/bulb, lamp-4-starboard/bulb]
+    delay: 1.7
+    brightness: *bank
+    hold: true
+  - roles: [lamp-1-starboard/spill, lamp-2-starboard/spill, lamp-3-starboard/spill, lamp-4-starboard/spill]
+    delay: 1.7
+    brightness: *bank
+    hold: true
+  - roles: [tube]
+    flicker: {kind: tube, start: 9, strikes: 14, seed: 4}
+    hold: true
+events:
+  - {time: 2.0, name: hall.lamps, role: lamp-1-port/bulb}
+  - {time: 3.7, name: hall.lamps, role: lamp-2-starboard/bulb}
+  - {time: 5.4, name: hall.lamps, role: lamp-3-port/bulb}
+  - {time: 7.1, name: hall.lamps, role: lamp-4-starboard/bulb}

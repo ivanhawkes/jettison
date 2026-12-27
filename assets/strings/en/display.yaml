@@ -15,6 +15,7 @@ display:
     soft_shadows: "Soft shadows"
     glossy_reflections: "Glossy reflections"
     cinematic_hair: "Cinematic hair"
+    reduce_flashing: "Reduce flashing"
     meshlets: "Meshlet geometry"
     geometry_budget: "Geometry memory"
     texture_budget: "Texture memory"

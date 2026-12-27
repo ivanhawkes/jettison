@@ -45,6 +45,6 @@ void main()
 	if (birth < emitter.slots.w)
 		particle = SpawnParticle(emitter, emitter.spawn.x + birth, birth, emitter.slots.w);
 	else if (particle.velocityLifetime.w > 0.0)
-		particle = StepParticle(particle, uintBitsToFloat(emitter.spawn.w), emitter.motion.z);
+		particle = StepParticle(particle, uintBitsToFloat(emitter.spawn.w), emitter.motion.z, emitter.pull.xyz);
 	particles[slot] = particle;
 }

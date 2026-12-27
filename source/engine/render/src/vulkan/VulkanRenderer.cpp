@@ -76,6 +76,7 @@ class VulkanRenderer final : public IRenderer
 		m_pRenderer->SetAmbientOcclusion(
 		    m_options.ambientOcclusion.value_or(!m_pDeviceContext->IsCpu()));
 		m_pRenderer->SetCinematicHair(m_options.cinematicHair);
+		m_pRenderer->SetReduceFlashing(m_options.reduceFlashing);
 		m_pRenderer->SetBloom(m_options.bloom);
 		m_pRenderer->SetDrawEveryFrame(m_options.drawEveryFrame);
 		m_pRenderer->SetMeshletPoolSlots(m_options.meshletPoolSlots);
@@ -224,6 +225,18 @@ class VulkanRenderer final : public IRenderer
 	bool GetCinematicHair() const override
 	{
 		return m_pRenderer->GetCinematicHair();
+	}
+
+
+	void SetReduceFlashing(bool enabled) override
+	{
+		m_pRenderer->SetReduceFlashing(enabled);
+	}
+
+
+	bool GetReduceFlashing() const override
+	{
+		return m_pRenderer->GetReduceFlashing();
 	}
 
 

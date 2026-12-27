@@ -149,6 +149,10 @@ constexpr std::uint32_t kPostBindings = 8;
 // The first of the three of the soft shadows' in the frame's set (lighting.glsl).
 constexpr std::uint32_t kSoftShadowBinding = 28;
 
+// The share of a light by which it changes in a frame and is taken to have come on or gone out, where a
+// flame's unrest is not.
+constexpr float kLightJump = 0.2f;
+
 // Where in a pixel the raster samples it, before the frame's jitter.
 constexpr glm::vec2 kPixelCentre{0.5f, 0.5f};
 
@@ -2797,7 +2801,7 @@ void Renderer::WriteMotions(FrameData &frame, const std::vector<SceneDrawCommand
 	GpuMotions header;
 	if (m_frameHistory)
 		header.lastViewProjection = m_lastView->projection * RenderViewMatrix(m_lastView->camera);
-	header.jitter = {m_jitter, m_frameHistory ? kWholeHistory : 0.0f, 0.0f};
+	header.jitter = {m_jitter, m_frameHistory ? kWholeHistory : 0.0f, m_frameLightJumped ? 1.0f : 0.0f};
 	if (m_frameHistory)
 		header.gone = GoneBounds();
 	const VkDeviceSize bytes = m_motionScratch.size() * sizeof(GpuInstanceMotion);
@@ -3868,10 +3872,23 @@ void Renderer::WriteLights(
 	m_mirroredLights.clear();
 	m_frameLightsCast = false;
 	m_frameLampsSized = false;
+	m_frameLightJumped = false;
+	m_lastLightGives.swap(m_lightGives);
+	m_lightGives.clear();
+	const Scene::LightMoment moment{m_presentationTime, m_reduceFlashing};
 	for (const auto [entity, light] :
 	     sceneRegistry.view<const Scene::LightComponent>(entt::exclude<Scene::HiddenComponent>).each())
 	{
-		if (!light.active)
+		const auto *pLevel = sceneRegistry.try_get<Scene::LightLevelComponent>(entity);
+		const Scene::LightOutput output = Scene::LightOutputAt(light, pLevel, moment);
+		const float gives =
+		    light.lumens * output.share * std::max({output.color.r, output.color.g, output.color.b});
+		const std::size_t place = m_lightGives.size();
+		m_lightGives.emplace_back(entity, gives);
+		const float gave = place < m_lastLightGives.size() && m_lastLightGives[place].first == entity
+		                       ? m_lastLightGives[place].second
+		                       : gives;
+		if (!light.active && pLevel == nullptr && gave == 0.0f)
 			continue;
 
 		// Collected camera-relative, like every other position the GPU sees. A spot points along its
@@ -3909,10 +3926,17 @@ void Renderer::WriteLights(
 		const bool lightsMirrored = m_paths.rayReflections.enabled && reachesTraced;
 		if (!lightsView && !lightsMirrored)
 			continue;
+		m_frameLightJumped |= std::abs(gives - gave) > kLightJump * std::max(gives, gave);
 
-		// A light whose intensity moves with time shines as it does at this frame's moment.
+		// One that is dark now is not listed, so it takes no other's place among those that cast; the
+		// structures its shadows are traced in stand ready for it (m_frameLightsCast).
+		if (!(output.share > 0.0f))
+			continue;
+
+		// It shines as it does at this frame's moment.
 		Scene::LightComponent shining = light;
-		shining.lumens = Scene::LightLumensAt(light, m_presentationTime);
+		shining.lumens = light.lumens * output.share;
+		shining.color = output.color;
 		GpuLight packed = PackLight(shining, glm::vec3{relative}, glm::vec3{direction});
 		packed.lamp.y = static_cast<float>(1 + entt::to_entity(entity) % Glsl::kMostLamps);
 		if (lightsMirrored)
@@ -4548,7 +4572,9 @@ bool Renderer::Render(
 	const CameraView camera = ActiveCameraView(scene.Registry());
 	{
 		ZoneScopedN("render.collect");
-		CollectDraws(scene.Registry(), camera.position, *m_pModels, m_workers, m_drawCollection);
+		CollectDraws(
+		    scene.Registry(), camera.position, {presentationTime, m_reduceFlashing}, *m_pModels,
+		    m_workers, m_drawCollection);
 	}
 
 	// The levels of detail are chosen in the view's pixels; an entity's authored levels first, of
@@ -4569,6 +4595,7 @@ bool Renderer::Render(
 		ZoneScopedN("render.materials");
 		m_pMaterials->SetFadeClock(
 		    presentationTime, m_frameShowsWhole ? kShownWhole : presentationTime, m_fadeInSeconds);
+		m_pMaterials->SetCalm(m_reduceFlashing);
 		m_pScreens->Follow(screens, m_frameNumber);
 		WriteMaterials(frame, draws, camera, presentationTime);
 	}

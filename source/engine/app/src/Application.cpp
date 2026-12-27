@@ -74,6 +74,7 @@
 #include <jettison/app/Mounts.h>
 #include <jettison/app/Obstruction.h>
 #include <jettison/audio/DuckRules.h>
+#include <jettison/audio/LightSounds.h>
 
 namespace Jettison::App
 {
@@ -939,16 +940,32 @@ void Application::RegisterFrameSystems()
 	     Access::Of<
 	         WorldTransformComponent, CameraComponent, Scene::SimProxyComponent,
 	         Scene::CameraPoseComponent>()
-	         .Writing<Scene::SequencePlayerComponent>(),
+	         .Writing<Scene::SequencePlayerComponent, Scene::LightLevelComponent>(),
 	     {"camera.rig"},
 	     [this](entt::registry &registry, double deltaTime)
 	     {
 		     m_sequenceEvents.clear();
 		     const std::uint32_t height = std::max(m_pRenderer->FrameHeight(), 1u);
+		     const Scene::LightMoment moment = Moment();
 		     m_sequences->Update(
 		         registry, deltaTime, &m_sequenceEvents,
-		         static_cast<double>(m_pRenderer->FrameWidth()) / height);
+		         static_cast<double>(m_pRenderer->FrameWidth()) / height,
+		         moment.calm ? std::optional{moment.time} : std::nullopt);
 		     ShowSequence(registry);
+	     }});
+
+	// After the sequences, which light lamps, and before the cues their arcs send are answered.
+	m_frame.Register(
+	    {"light.sounds",
+	     TickPhase::Presentation,
+	     Access::Of<LightComponent, Scene::LightLevelComponent>()
+	         .Writing<Audio::DrivenSoundComponent>(),
+	     {"camera.sequence"},
+	     [this](entt::registry &registry, double)
+	     {
+		     const Scene::LightMoment moment = Moment();
+		     Audio::UpdateLightSounds(
+		         registry, m_cues, moment, std::exchange(m_lightsHeardTo, moment.time));
 	     }});
 
 	// After all that is sent in the frame: the steps' events in the sync phase, the scene's update's
@@ -959,8 +976,9 @@ void Application::RegisterFrameSystems()
 	     Access::Of<
 	         WorldTransformComponent, Scene::CameraPoseComponent, Scene::SequencePlayerComponent,
 	         Scene::SimProxyComponent, ParentComponent, Animation::LocomotionComponent,
-	         Cues::TagsComponent>(),
-	     {"camera.sequence", "scene.update"},
+	         Cues::TagsComponent>()
+	         .Writing<Scene::ParticleEmitterComponent>(),
+	     {"light.sounds", "scene.update"},
 	     [this](entt::registry &registry, double) { DeliverCues(registry); }});
 
 	// After the world transforms the sources follow.
@@ -1074,7 +1092,8 @@ void Application::RegisterFrameSystems()
 	     TickPhase::Render,
 	     Access::Of<
 	         MeshComponent, WorldTransformComponent, SkeletonComponent, CameraComponent, LightComponent,
-	         Scene::OutlineComponent, Scene::MaskComponent, Scene::ScreensComponent>(),
+	         Scene::LightLevelComponent, Scene::OutlineComponent, Scene::MaskComponent,
+	         Scene::ScreensComponent>(),
 	     {},
 	     [this](entt::registry &registry, double deltaTime)
 	     {
@@ -1666,11 +1685,29 @@ void Application::DeliverCues(const entt::registry &registry)
 	for (const Scene::ClipEventFired &event : m_clipEvents)
 		SendClipEvent(m_cues, registry, event, footing ? &*footing : nullptr);
 
-	// A sequence's of no entity, so its sounds are flat: a cinematic's sound is the shot's, not a
-	// place's.
+	// A sequence's of no role is of no entity, so its sounds are flat: the shot's, not a place's.
 	for (const Scene::SequenceEventFired &event : m_sequenceEvents)
-		m_cues.Send({.name = event.name});
+		m_cues.Send({.name = event.name, .entity = event.entity});
+	HearForEmitters(registry);
 	m_cues.Deliver();
+}
+
+
+void Application::HearForEmitters(const entt::registry &registry)
+{
+	for (const auto [entity, emitter] : registry.view<const Scene::ParticleEmitterComponent>().each())
+		if (!emitter.burstOn.empty() && m_burstCues.insert(emitter.burstOn).second)
+			m_cues.Listen(
+			    emitter.burstOn, [this, name = emitter.burstOn](const Cues::Cue &cue)
+			    { Scene::PulseEmitters(m_pScene->Registry(), name, cue); });
+}
+
+
+Scene::LightMoment Application::Moment() const
+{
+	return {
+	    std::chrono::duration<double>(m_frameStart - m_loopStart).count(),
+	    m_pRenderer->GetReduceFlashing()};
 }
 
 

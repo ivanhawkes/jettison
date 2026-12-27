@@ -636,6 +636,45 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "Soft shadows by a lamp: one that snaps on is whole in its first frame, and off leaves nothing")
+{
+	LampStage stage{2.0f};
+	if (!stage.pRenderer)
+		return;
+	const TextureData settled = stage.Shot();
+	auto &level = stage.scene.Registry().emplace<Scene::LightLevelComponent>(stage.lamp);
+	level.brightness = 0.0f;
+	const TextureData off = stage.Shot();
+	const auto pixels = [](const TextureData &frame, auto call)
+	{
+		for (std::uint32_t y = 0; y < frame.height; ++y)
+			for (std::uint32_t x = 0; x < frame.width; ++x)
+				call(x, y);
+	};
+	float left = 0.0f;
+	pixels(off, [&](auto x, auto y) { left = std::max(left, WallStage::LightAt(off, x, y)); });
+	CHECK(left < 0.002f);
+
+	// Its shadows begin again with it: none of the wall is dimmer than it stays but at their edges,
+	// and all of it together has the light it will.
+	stage.Frames(Stage::kSettled);
+	level.brightness = 1.0f;
+	const TextureData on = stage.Shot();
+	double first = 0.0;
+	double stays = 0.0;
+	pixels(
+	    on,
+	    [&](auto x, auto y)
+	    {
+		    first += WallStage::LightAt(on, x, y);
+		    stays += WallStage::LightAt(settled, x, y);
+	    });
+	CHECK(first / stays == doctest::Approx(1.0).epsilon(0.01));
+	CHECK(WallStage::Light(on, 4.0, 0.0) == doctest::Approx(WallStage::Light(settled, 4.0, 0.0)));
+}
+
+
 TEST_CASE("Soft shadows by a lamp: none for a lamp with no size, nor in a frame with no history")
 {
 	LampStage stage{0.0f};

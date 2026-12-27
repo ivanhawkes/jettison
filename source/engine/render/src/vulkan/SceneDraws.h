@@ -20,6 +20,7 @@
 namespace Jettison::Scene
 {
 struct AtmosphereComponent;
+struct LightMoment;
 struct MeshComponent;
 struct OutlineComponent;
 struct RingsComponent;
@@ -157,10 +158,11 @@ struct DrawCollection
 // and one for a shape. A mesh whose model is still loading is left out, and so is a model file's mesh
 // until its rig has posed it (Scene::SceneUpdateSystem): the rig is what places each mesh within its
 // file. The models are resolved through the cache (ModelCache::ResolveAll); each mesh's draws are then
-// made on the workers, in the order the meshes are walked, whatever the threads.
+// made on the workers, in the order the meshes are walked, whatever the threads. One that glows with a
+// light does as that shines at the moment given.
 void CollectDraws(
-    const entt::registry &registry, const glm::dvec3 &camera, ModelCache &models,
-    Jobs::WorkerPool &workers, DrawCollection &collection);
+    const entt::registry &registry, const glm::dvec3 &camera, const Scene::LightMoment &moment,
+    ModelCache &models, Jobs::WorkerPool &workers, DrawCollection &collection);
 
 // The deform pass's workgroup (deform.glsl).
 inline constexpr std::uint32_t kDeformGroupSize = 64;

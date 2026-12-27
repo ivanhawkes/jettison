@@ -5,6 +5,7 @@
 #include <jettison/audio/DrivenSounds.h>
 #include <jettison/audio/DuckRules.h>
 #include <jettison/audio/EventSounds.h>
+#include <jettison/audio/LightSounds.h>
 #include <jettison/audio/SoundSources.h>
 #include <jettison/core/Bytes.h>
 #include <jettison/cues/CueQueue.h>
@@ -2742,6 +2743,109 @@ layers:
 	sounds.Clear(audio);
 	CHECK(audio.Playing() == 0);
 	CHECK(audio.Problems() == 0);
+}
+
+
+TEST_CASE("Audio: a light's sound follows how bright it is, eased with it, and each arc sends its cue")
+{
+	RegisterTestTypes();
+	Scratch scratch;
+	scratch.Put("buzz.wav", Tones({200.0}, 0.25));
+	scratch.Put("defs/driven-sounds/tube.yaml", R"(version: 1
+minDistance: 1000
+easeSeconds: 0.02
+layers:
+  - {sound: buzz.wav, midVolume: 0.8, midDrive: 0.75, fullVolume: 0.1}
+)");
+	Sim::DefinitionRegistry definitions(scratch.Files());
+	definitions.Load<Audio::DrivenSound>(
+	    Audio::kDrivenSoundDirectory, Serialise::FormatVersion{Audio::kDrivenSoundVersion});
+	Audio::DrivenSounds sounds(definitions);
+	AudioSystem audio(scratch.Files(), NoDevice());
+	entt::registry registry;
+	const entt::entity tube = registry.create();
+	registry.emplace<Scene::WorldTransformComponent>(tube).matrix[3] = {0.0, 0.0, -10.0, 1.0};
+	registry.emplace<Scene::LightComponent>(tube).sound = "tube";
+	const auto show = [&](float share)
+	{ registry.emplace_or_replace<Scene::LightLevelComponent>(tube).brightness = share; };
+	Cues::CueQueue cues;
+	const auto level = [&](float share, bool calm = false)
+	{
+		show(share);
+		const auto frame = [&](int)
+		{
+			Audio::UpdateLightSounds(registry, cues, {1.0, calm}, 1.0);
+			sounds.Update(registry, audio, kFrameSeconds);
+		};
+		Hear(audio, 30, frame);
+		return Level(Hear(audio, 60, frame), 200.0);
+	};
+
+	// Loudest at the brightness it flashes at, half way to it half as loud, and faint once it holds.
+	const double loudest = level(0.75f);
+	CHECK(loudest > 0.05);
+	CHECK(level(0.375f) == doctest::Approx(loudest * 0.5).epsilon(0.02));
+	CHECK(level(1.0f) == doctest::Approx(loudest * 0.125).epsilon(0.02));
+	CHECK(level(0.0f) < loudest * 0.001);
+
+	// Off, by the scene or by its layer, it has none.
+	CHECK(level(0.75f) > 0.0);
+	registry.emplace<Scene::HiddenComponent>(tube);
+	CHECK(level(0.75f) < loudest * 0.001);
+	registry.remove<Scene::HiddenComponent>(tube);
+
+	// A flicker of the scene's own: each arc once, from the lamp, with how long ago, at the frame past
+	// it; the same where flashing is held down, whose drive goes no quicker than the light.
+	registry.remove<Scene::LightLevelComponent>(tube);
+	const Math::Flicker failing{.kind = Math::FlickerKind::Tube, .seed = 5, .start = 1.0, .strikes = 9};
+	registry.get<Scene::LightComponent>(tube).animation.emplace().flicker = failing;
+	std::vector<double> strikes;
+	cues.Listen(
+	    "tube.strike",
+	    [&](const Cues::Cue &cue)
+	    {
+		    CHECK(cue.entity == tube);
+		    const double *const pAge = cue.Get<double>(Scene::kCueAge);
+		    REQUIRE(pAge != nullptr);
+		    strikes.push_back(*pAge);
+	    });
+	for (const bool calm : {false, true})
+	{
+		CAPTURE(calm);
+		strikes.clear();
+		std::vector<double> at;
+		float quickest = 0.0f;
+		float last = 0.0f;
+		for (int frame = 1; frame <= 600; ++frame)
+		{
+			const double now = frame * kFrameSeconds;
+			const std::size_t before = strikes.size();
+			Audio::UpdateLightSounds(registry, cues, {now, calm}, (frame - 1) * kFrameSeconds);
+			cues.Deliver();
+			for (std::size_t strike = before; strike < strikes.size(); ++strike)
+			{
+				CHECK(strikes[strike] < kFrameSeconds + 1e-9);
+				at.push_back(now - strikes[strike]);
+			}
+			const float drive = registry.get<Audio::DrivenSoundComponent>(tube).drive;
+			CHECK(
+			    drive ==
+			    Scene::LightOutputAt(registry.get<Scene::LightComponent>(tube), nullptr, {now, calm})
+			        .share);
+			quickest = std::max(quickest, std::abs(drive - last));
+			last = drive;
+		}
+		std::vector<double> expected;
+		for (const Math::FlickerArc &arc : Math::ArcsBetween(failing, 0.0, 600 * kFrameSeconds))
+			if (arc.strike)
+				expected.push_back(arc.time);
+		REQUIRE(at.size() == expected.size());
+		CHECK(at.size() > 5);
+		for (std::size_t strike = 0; strike < at.size(); ++strike)
+			CHECK(at[strike] == doctest::Approx(expected[strike]).epsilon(1e-6));
+		// Eased, it is at its quickest twice as fast as from one level to another in a turn.
+		CHECK((quickest < 2.01 * Math::kCalmTurns * kFrameSeconds) == calm);
+	}
 }
 
 

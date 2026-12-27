@@ -723,13 +723,18 @@ namespace Jettison::Scene
 {
 namespace
 {
+// Just before a time, for what is of the time itself to be after it.
+constexpr double kBeforeStart = -1.0e-9;
+
+
 // The player moved on by the seconds, turning at its ends as the loop has it, and each event passed on
 // the way there added. An event is heard as the time moves on from it, and those at the end as the end
 // is reached, as a clip's are (Animation::AdvanceClip): in double precision, the duration's own, so the
 // end is reached.
 void Advance(
     SequencePlayerComponent &player, const Sequence &sequence, SequenceLoop loop, double seconds,
-    entt::entity camera, std::vector<SequenceEventFired> *pEvents)
+    entt::entity camera, std::span<const entt::entity> entities,
+    std::vector<SequenceEventFired> *pEvents)
 {
 	// Once through a frame at the most, however short the sequence.
 	double left = std::min(seconds, sequence.duration);
@@ -752,7 +757,8 @@ void Advance(
 			     event != sequence.events.end() &&
 			     (event->time < player.time || player.time == sequence.duration);
 			     ++event)
-				pEvents->push_back({camera, event->name});
+				pEvents->push_back(
+				    {camera, event->name, event->role == kNoRole ? entt::null : entities[event->role]});
 		if (player.time < sequence.duration || loop == SequenceLoop::Once)
 			return;
 		if (loop == SequenceLoop::Round)
@@ -767,15 +773,67 @@ void Advance(
 		}
 	} while (left > 0.0);
 }
+
+
+// The moments a track's light arced in as a player went on from one time to where it is, with how long
+// ago: through its end and round, where it has been; none on its way back.
+std::vector<LightArc> ArcsSince(
+    const SequenceLight &light, std::size_t index, double before, double now, double duration,
+    bool round)
+{
+	std::vector<LightArc> arcs;
+	const auto add = [&](double after, double until, double late)
+	{
+		for (const Math::FlickerArc &arc : LightArcsBetween(light, index, after, until))
+			arcs.push_back({until - arc.time + late, arc.strike});
+	};
+	if (now < before && round)
+	{
+		add(before, duration, now);
+		before = kBeforeStart;
+	}
+	add(before, now, 0.0);
+	return arcs;
+}
+
+
+// The time into its sequence a player is at, at a presentation time beside the frame's: to a
+// microsecond, so a moment that falls on a key is on the same side of it in every frame.
+double TimeAt(const SequencePlayerComponent &player, double now, double time)
+{
+	constexpr double kGrain = 1.0e6;
+	const double from = player.backward ? now - time : time - now;
+	return std::round((player.time + from) * kGrain) / kGrain;
+}
+
+
+// What a sequence has a light at a time into it, or where flashing is held down, at the presentation
+// time given, on its way between what it has it at the moments the frame's other lights turn at.
+SequenceLightLevel ShownLevel(
+    const SequenceLight &light, std::size_t index, const SequencePlayerComponent &player,
+    const std::optional<double> &calmAt)
+{
+	if (!calmAt)
+		return LightLevelAt(light, index, player.time);
+	const auto levelAt = [&](double time)
+	{ return LightLevelAt(light, index, TimeAt(player, *calmAt, time)); };
+	SequenceLightLevel level{
+	    Math::Calmed(*calmAt, [&](double time) { return levelAt(time).brightness; }), {}};
+	if (!light.color.empty())
+		level.color = Math::Calmed(*calmAt, [&](double time) { return *levelAt(time).color; });
+	return level;
+}
 } // namespace
 
 
 void SequenceSystem::Update(
-    entt::registry &registry, double deltaTime, std::vector<SequenceEventFired> *pEvents, double aspect)
+    entt::registry &registry, double deltaTime, std::vector<SequenceEventFired> *pEvents, double aspect,
+    const std::optional<double> &calmAt)
 {
 	// As the scene's update does, a long frame plays as a tenth of a second rather than jumping.
 	const double frameTime = std::clamp(deltaTime, 0.0, 0.1);
 	const auto held = std::exchange(m_held, {});
+	const std::vector<Lit> lit = std::exchange(m_lit, {});
 	std::vector<entt::entity> ended;
 	for (const auto [camera, player] : registry.view<SequencePlayerComponent>().each())
 	{
@@ -878,8 +936,9 @@ void SequenceSystem::Update(
 		// Its first frame shows where it starts, set or not; its time runs from the next.
 		const SequenceLoop loop = player.loop.value_or(sequence.loop);
 		player.time = std::clamp(player.time, 0.0, sequence.duration);
+		const double before = player.started ? player.time : player.time + kBeforeStart;
 		if (player.started)
-			Advance(player, sequence, loop, frameTime, camera, pEvents);
+			Advance(player, sequence, loop, frameTime, camera, entities, pEvents);
 		player.started = true;
 		AdvanceLags(sequence, frames, deltaTime, player.lags);
 
@@ -890,7 +949,10 @@ void SequenceSystem::Update(
 		player.pose = view.pose;
 		player.verticalFovDegrees = view.verticalFovDegrees;
 		player.fadeColor = sequence.fadeColor;
-		player.fade = view.fade;
+		player.fade = calmAt ? Math::Calmed(
+		                           *calmAt, [&](double time)
+		                           { return FadeAt(sequence, TimeAt(player, *calmAt, time)); })
+		                     : view.fade;
 		player.letterbox = view.letterbox;
 		player.weight = view.weight;
 		player.gradeLut = sequence.gradeLut;
@@ -907,11 +969,36 @@ void SequenceSystem::Update(
 				Cues::HoldTag(registry, entities[tag.role], tag.tag);
 				m_held.emplace_back(entities[tag.role], tag.tag);
 			}
+		for (const SequenceLight &light : sequence.lights)
+			for (std::size_t index = 0; index < light.roles.size(); ++index)
+			{
+				const entt::entity entity = entities[light.roles[index]];
+				const SequenceLightLevel level = ShownLevel(light, index, player, calmAt);
+				registry.emplace_or_replace<LightLevelComponent>(
+				    entity, level.brightness, level.color,
+				    ArcsSince(
+				        light, index, before, player.time, sequence.duration,
+				        loop == SequenceLoop::Round));
+				m_lit.push_back({entity, light.hold ? std::optional{HeldLevel(light)} : std::nullopt});
+			}
 		if (ends && player.time >= sequence.duration)
 			ended.push_back(camera);
 	}
 	for (const auto &[entity, tag] : held)
 		Cues::ReleaseTag(registry, entity, tag);
+
+	// What no player lights any more. One whose level has gone is another scene's or a game's by now.
+	for (const Lit &light : lit)
+	{
+		if (std::ranges::find(m_lit, light.entity, &Lit::entity) != m_lit.end() ||
+		    !registry.valid(light.entity) || !registry.all_of<LightLevelComponent>(light.entity))
+			continue;
+		if (light.held)
+			registry.replace<LightLevelComponent>(
+			    light.entity, LightLevelComponent{light.held->brightness, light.held->color, {}});
+		else
+			registry.remove<LightLevelComponent>(light.entity);
+	}
 	for (const entt::entity camera : ended)
 		registry.remove<SequencePlayerComponent>(camera);
 }

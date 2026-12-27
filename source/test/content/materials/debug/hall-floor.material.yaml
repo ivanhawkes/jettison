@@ -1,0 +1,6 @@
+# The hall's floor (scene/hall.yaml), worn to a dull shine, so the lamps show in it.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [0.1, 0.28, 0, 0]

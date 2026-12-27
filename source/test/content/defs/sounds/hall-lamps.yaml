@@ -1,0 +1,11 @@
+# A bank of the hall's lamps thrown on (cinematics/hall.sequence.yaml), from the lamp the event names.
+version: 1
+cue: hall.lamps
+sounds:
+  - audio/effects/lamp-clunk-1.wav
+  - audio/effects/lamp-clunk-2.wav
+  - audio/effects/lamp-clunk-3.wav
+  - audio/effects/lamp-clunk-4.wav
+volume: 1.6
+minDistance: 14
+maxDistance: 200

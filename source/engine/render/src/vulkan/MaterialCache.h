@@ -344,6 +344,12 @@ class MaterialCache
 		m_fadeSeconds = seconds;
 	}
 
+	// Whether what glows by a wave is eased, as flashing is held down (Geometry::EvaluateParameters).
+	void SetCalm(bool calm)
+	{
+		m_calm = calm;
+	}
+
 	// Places each texture fade back in time so it is as far in over a fade of to seconds as it is
 	// over one of from (RetimeFade).
 	void RetimeFades(double now, float from, float to);
@@ -554,9 +560,10 @@ class MaterialCache
 
 	// A material's block: its slots' elements, the sets it reads, then its parameters at a
 	// presentation time.
-	static void AppendBlock(
+	void AppendBlock(
 	    const TextureSlots &slots, const Geometry::MaterialSets &sets,
-	    const Geometry::ResolvedMaterial &material, double time, std::vector<glm::vec4> &parameters);
+	    const Geometry::ResolvedMaterial &material, double time,
+	    std::vector<glm::vec4> &parameters) const;
 
 	static TextureSlots FallbackSlots(const Geometry::ResolvedMaterial &material);
 
@@ -664,5 +671,6 @@ class MaterialCache
 	double m_fadeNow{0.0};
 	double m_fadeBegins{0.0};
 	float m_fadeSeconds{0.0f};
+	bool m_calm{false};
 };
 } // namespace Jettison::Render

@@ -999,7 +999,7 @@ void MaterialCache::ReleaseImage(Image image, Owned<VkImageView> view, std::uint
 
 void MaterialCache::AppendBlock(
     const TextureSlots &slots, const Geometry::MaterialSets &sets,
-    const Geometry::ResolvedMaterial &material, double time, std::vector<glm::vec4> &parameters)
+    const Geometry::ResolvedMaterial &material, double time, std::vector<glm::vec4> &parameters) const
 {
 	// The indices' bits in floats' places, since the buffer is the parameters' vec4s: the shader
 	// reads them back as uints, and nothing on the way does arithmetic on them.
@@ -1024,7 +1024,7 @@ void MaterialCache::AppendBlock(
 	    std::bit_cast<float>(sets.color ? *sets.color + 1 : 0u),
 	    std::bit_cast<float>(sets.thickness ? *sets.thickness + 1 : 0u),
 	    std::bit_cast<float>(static_cast<std::uint32_t>(material.hit)));
-	Geometry::EvaluateParameters(material, time, parameters);
+	Geometry::EvaluateParameters(material, time, parameters, m_calm);
 }
 
 

@@ -419,14 +419,54 @@ what it has come to once the shot is over.
 heard as the time moves on from it, and those at the end as the end is reached, each once. The clock
 is the sequence's own, in double precision, so a duration that is not a float's still ends. `SequenceSystem::Update` returns them as `SequenceEventFired`, with
 the camera that played them. In a loop each is heard once each time round: on the way there, and not while the sequence
-runs backwards. The shell sends each as a [cue](cues.md) of its name and no entity, so
-an [event sound](audio.md#event-sounds) that answers it is flat.
+runs backwards. The shell sends each as a [cue](cues.md) of its name, from the entity of the `role` it names, so
+an [event sound](audio.md#event-sounds) that answers it is placed there; one of no role is flat.
 
 **Tags.** A sequence's `tags` are tracks, each a tag a role's entity holds while the sequence's time
 is from its `start` until its `end` ([tags and the control file](#tags-and-the-control-file)), so a
 cinematic can turn a face angry and back. The system holds them again each update from what its
 players have then, so a player removed by anything, `sequence stop` included, lets its tags go on the
 next. A span is a span whichever way it is played, so in a loop a tag is held each time the time is within it, backwards too.
+
+#### Lights
+
+A sequence's `lights` are tracks of what lamps do while it plays, over what the scene says of them
+(`Scene::SequenceLight`). They are presentation's, saved and hashed nowhere. A scene may have a lamp off (`active: false`):
+a track lights it all the same.
+
+| Field | Meaning |
+| --- | --- |
+| `roles` | The lights, one or more. No two tracks may name the same |
+| `delay` | Seconds each role is behind the one before it, so a line lights a bank or a corridor |
+| `brightness` | Keys: a share of the lamp's own lumens, 0 off, past 1 allowed (default 1) |
+| `color` | Keys: a colour in place of the lamp's own |
+| `flicker` | [A flicker](rendering.md#lights-that-flicker) over the brightness, its `start` a time of the sequence; each role's is of a seed of its own |
+| `hold` | `true`: the lamps stay as the last keys have them, with no flicker, once the sequence ends or is stopped |
+
+The keys are those of any track, linear unless they say otherwise. How a lamp comes on is its easing: a filament warms over about a
+tenth of a second, and a tube is on at once (`step`).
+
+```yaml
+lights:
+  - roles: [lamp-1/bulb, lamp-2/bulb, lamp-3/bulb]   # tungsten, a bank every half second
+    delay: 0.5
+    brightness: [{time: 0, value: 0}, {time: 2, value: 0}, {time: 2.1, value: 1, easing: outQuad}]
+    hold: true
+  - roles: [sign]                                    # a tube that snaps on
+    brightness: [{time: 0, value: 0}, {time: 4, value: 1, easing: step}]
+  - roles: [tube]                                    # one that is dying
+    flicker: {kind: tube, start: 5, strikes: 8, seed: 4}
+events:
+  - {time: 2, name: hall.lamps, role: lamp-1/bulb}   # the clunk, from the lamp
+```
+
+**Afterwards** a lamp goes back to the scene. One that is held is the sequence's until another sequence lights it, the scene is loaded
+again, or a game removes its `Scene::LightLevelComponent`, which is where each frame's level is.
+
+**In step.** A lamp's light is first seen in the first picture at or past its key, and an event at the same time is heard within a picture
+of it. [A light's sound](audio.md#a-lights-sound) and [its sparks](rendering-effects.md#particles) follow the flicker itself, with no keys
+of their own. The test content's dark hall has all of it (`scene/hall.yaml`, `sequence hall`), and the suite `hall` holds its
+pictures to its sound.
 
 ### Playing a sequence
 
@@ -713,12 +753,12 @@ shots:
     fov: [40]
 ```
 
-The format's other fields (`grade`, `fadeColor`, `fade` keys, `events`, `tags`, `loop`, and a shot's `roll`,
+The format's other fields (`grade`, `fadeColor`, `fade` keys, `events`, `tags`, [`lights`](#lights), `loop`, and a shot's `roll`,
 `around`, `aperture`, `focus`, `cinematicHair`, `exposure` and [camera moves](#camera-moves)) are shown in the example in `scene/Sequence.h`. `ReadSequence` refuses a sequence with no shots, a shot of no duration or with a
 blend longer than itself, a rail with the same point twice in a row, a field of view outside 0 to
 180 degrees, a roll outside -180 to 180 degrees, an aperture below 0, a focus of other than one or two
 distances above 0 or one with no aperture, keys that are not all timed or whose times do not rise within the shot, two ways of aiming,
-zooming or moving one shot (a `pan` and a `look`, a `dollyZoom` and a `fov`, a `camera` and a `rail`), an exposure outside -10 to 24, bars of half the frame or more, fade keys out of order or outside 0 to 1, and a tag track on no role, of a tag that is not one, or not a span within it.
+zooming or moving one shot (a `pan` and a `look`, a `dollyZoom` and a `fov`, a `camera` and a `rail`), an exposure outside -10 to 24, bars of half the frame or more, fade keys out of order or outside 0 to 1, and a tag track on no role, of a tag that is not one, or not a span within it, and a light track of no role, of one another track lights, or of a brightness, colour or delay below 0.
 
 In code, a game binds the roles and adds the player to its camera, as the sequence suite does
 (`source/engine/scene/tests/SequenceTests.cpp`):
@@ -767,6 +807,7 @@ A game whose own system places the camera orders it after `camera.rig` and befor
 
 - A blend swings round one role's origin, not round an obstacle's shape, and the blend out is a line:
   [J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md).
+- A light is not keyed in Blender: a glTF's own lights and the `KHR_animation_pointer` that would move them are not read.
 - A limb is three joints: a spine or a tail does not reach. A foot holds no place of its own, so what a
   blend slides it, it slides. A look turns no more than its joints: the body does not turn to follow.
 - Tags are not set by scripts or voices yet; no strafe clips to test a

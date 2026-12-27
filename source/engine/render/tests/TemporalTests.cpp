@@ -739,6 +739,88 @@ TEST_CASE("Temporal: a thin shadow that moves over a still wall leaves none wher
 }
 
 
+TEST_CASE(
+    "Temporal: a lamp that snaps on is whole in its first frame, and off leaves nothing, thin or not")
+{
+	Stage stage{StageOptions(), Stage::kLoaded};
+	if (!stage.pRenderer)
+		return;
+
+	// A wall and before it rods a pixel wide, which are given a hold on their history, and a bulb that
+	// glows with the lamp.
+	entt::registry &registry = stage.scene.Registry();
+	const auto place = [&](entt::entity entity, const glm::dvec3 &at, const glm::dvec3 &half)
+	{
+		auto &mesh = registry.get_or_emplace<Scene::MeshComponent>(entity);
+		mesh.shape = Scene::Shape::Box;
+		mesh.material.clear();
+		registry.get_or_emplace<Scene::WorldTransformComponent>(entity).matrix =
+		    glm::scale(glm::translate(glm::dmat4{1.0}, at), half);
+	};
+	place(stage.box, {0.0, 0.0, -3.0}, {15.0, 9.0, 0.1});
+	const double pixel = Stage::kCameraDistance / Stage::kFocal;
+	for (int rod = 0; rod < 9; ++rod)
+		place(registry.create(), {-2.0 + 0.5 * rod, 0.0, 0.0}, {pixel / 3.0, 3.0, pixel / 3.0});
+	const entt::entity lamp = registry.create();
+	auto &light = registry.emplace<Scene::LightComponent>(lamp);
+	light.lumens = PointLumens(100'000.0f);
+	light.range = 40.0f;
+	light.active = false;
+	registry.emplace<Scene::WorldTransformComponent>(lamp).matrix =
+	    glm::translate(glm::dmat4{1.0}, glm::dvec3{0.0, 0.0, 7.0});
+	const entt::entity bulb = registry.create();
+	place(bulb, {3.0, 0.0, 0.0}, {0.3, 0.3, 0.3});
+	registry.get<Scene::MeshComponent>(bulb).material = "materials/lit.material.yaml";
+	registry.get<Scene::MeshComponent>(bulb).glowsWith = lamp;
+	auto &level = registry.emplace<Scene::LightLevelComponent>(lamp);
+
+	// Held, a frame is of its own moment, with no history.
+	const auto most = [&](float share)
+	{
+		level.brightness = share;
+		const TextureData first = stage.Shot();
+		stage.Frames(Stage::kSettled);
+		return Difference(first, stage.Shot());
+	};
+	stage.Frames(Stage::kSettled);
+	const TextureData lit = stage.Shot();
+	const int bright = Channel(lit, lit.width / 2, lit.height / 4, 0);
+	REQUIRE(bright > 60);
+	level.brightness = 0.0f;
+	const TextureData dark = stage.Shot();
+	const auto brightest = [&](const TextureData &frame)
+	{
+		int value = 0;
+		for (std::uint32_t y = 0; y < frame.height; ++y)
+			for (std::uint32_t x = 0; x < frame.width; ++x)
+				value = std::max(value, Channel(frame, x, y, 0));
+		return value;
+	};
+	CHECK(brightest(dark) <= 1);
+
+	// On again: a wall is as bright at once as it stays, and the edges are of one frame's samples.
+	stage.Frames(Stage::kSettled);
+	level.brightness = 1.0f;
+	const TextureData first = stage.Shot();
+	CHECK(
+	    std::abs(
+	        Channel(first, first.width / 2 + 8, first.height / 4, 0) -
+	        Channel(lit, lit.width / 2 + 8, lit.height / 4, 0)) <= 1);
+	const std::uint32_t across =
+	    lit.width / 2 + static_cast<std::uint32_t>(3.0 * Stage::kFocal / Stage::kCameraDistance);
+	CHECK(Channel(first, across, first.height / 2, 0) == Channel(lit, across, lit.height / 2, 0));
+	CHECK(Channel(first, across, first.height / 2, 0) > 200);
+	CHECK(most(0.0f) <= 1);
+
+	// And by a game's own switch, with no sequence.
+	registry.remove<Scene::LightLevelComponent>(lamp);
+	light.active = true;
+	stage.Frames(Stage::kSettled);
+	light.active = false;
+	CHECK(brightest(stage.Shot()) <= 1);
+}
+
+
 TEST_CASE("Temporal: a cut leaves nothing of the frame before it")
 {
 	Stage stage;

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <jettison/math/Easing.h>
+#include <jettison/math/Flicker.h>
 #include <jettison/scene/CameraRigs.h>
 
 namespace Jettison::Animation
@@ -96,6 +97,16 @@ namespace Jettison::Scene
 //                             # focus and handheld: a glTF's one camera, moved by its one clip
 //   events:                   # names for the game, heard as the timeline crosses them
 //     - {time: 2.5, name: dock.closing}
+//     - {time: 3, name: lamp.on, role: lamp-1}  # from the role's entity, so its sound is placed there
+//   lights:                   # what lamps do, over what the scene says of them (SequenceLight)
+//     - roles: [lamp-1, lamp-2]
+//       delay: 0.5            # seconds each is behind the one before
+//       brightness:           # keys, from the sequence's start: shares of each lamp's own light
+//         - {time: 0, value: 0}
+//         - {time: 3, value: 1, easing: step}  # at once, as a tube; a filament warms over a tenth of
+//       hold: true            # a second: {time: 3, value: 0}, {time: 3.12, value: 1, easing: outQuad}
+//       color: [[1, 0.8, 0.6]]  # as brightness; none for the lamp's own
+//       flicker: {kind: tube, start: 5, strikes: 6, seed: 2}  # over the brightness (Math::Flicker)
 //   tags:                     # a tag the role's entity holds from start until end, seconds
 //     - {role: pilot, tag: face.mood.angry, start: 1, end: 3}
 //
@@ -245,11 +256,33 @@ struct SequenceTag
 	double end{0.0};
 };
 
-// A name for the game, heard as playback reaches its time, in seconds.
+// A name for the game, heard as playback reaches its time, in seconds, and the role it comes from,
+// if it does.
 struct SequenceEvent
 {
 	double time{0.0};
 	std::string name;
+	std::size_t role{kNoRole};
+};
+
+// A light track (docs/animation.md, "Lights"): what the roles' lights do while the sequence plays, and
+// each a delay after the one before.
+struct SequenceLight
+{
+	std::vector<std::size_t> roles;
+	double delay{0.0};
+
+	// A share of the light's own, from 0 and past 1; none for all of it.
+	SequenceTrack<float> brightness;
+
+	// None for the light's own.
+	SequenceTrack<glm::vec3> color;
+
+	// Over the brightness, each role's by a seed of its own; its start is the sequence's time.
+	std::optional<Math::Flicker> flicker;
+
+	// Whether the lights stay at the last keys once the sequence is over or stopped, with no flicker.
+	bool hold{false};
 };
 
 struct Sequence
@@ -271,6 +304,7 @@ struct Sequence
 	// The events in time order, crossed as playback reaches them (SequenceSystem).
 	std::vector<SequenceEvent> events;
 	std::vector<SequenceTag> tags;
+	std::vector<SequenceLight> lights;
 };
 
 // The file's sequence, checked: at least one shot, each of a duration above zero and a blend no
@@ -282,7 +316,8 @@ struct Sequence
 // kMostExposureValue; the blend out no longer than the sequence, the bars under half the frame, a grade
 // naming a table and a strength from 0 to 1, the fade's times rising within the sequence and its
 // amounts from 0 to 1, each event named and in the sequence, each tag track's tag a tag on a role and
-// its span within the sequence. Throws Serialise::FormatError naming the file.
+// its span within the sequence, each light track on roles no other lights, its keys rising within the
+// sequence and nothing of it below 0. Throws Serialise::FormatError naming the file.
 Sequence ReadSequence(std::string_view text, std::string_view name);
 
 // Where the sequence has the camera, and what it shows over it, at a time: the game's camera blended
@@ -372,6 +407,25 @@ struct SequencePlay
 SequenceView SampleSequence(
     const Sequence &sequence, double time, std::span<const glm::dmat4> roles, const CameraPose &game,
     float gameFovDegrees, const SequencePlay &play = {});
+
+// What a light track has its light of an index at, a time into the sequence; and what it holds it at
+// once the sequence is over.
+struct SequenceLightLevel
+{
+	float brightness{1.0f};
+	std::optional<glm::vec3> color;
+};
+
+SequenceLightLevel LightLevelAt(const SequenceLight &light, std::size_t index, double time);
+
+SequenceLightLevel HeldLevel(const SequenceLight &light);
+
+// The arcs of its flicker after one time into the sequence and up to another.
+std::vector<Math::FlickerArc> LightArcsBetween(
+    const SequenceLight &light, std::size_t index, double after, double until);
+
+// The fade's amount at a time.
+float FadeAt(const Sequence &sequence, double time);
 
 // Registers the loader of Scene::Sequence, from its virtual path, with the resource manager: the
 // reflection tables are filled here, on the main thread, and the file is then read and parsed on the

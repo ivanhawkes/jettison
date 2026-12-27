@@ -80,7 +80,7 @@ TEST_CASE("Ease: every curve maps 0 to 0 and 1 to 1, and clamps outside")
 {
 	for (const Easing easing :
 	     {Easing::Linear, Easing::InQuad, Easing::OutQuad, Easing::InOutQuad, Easing::InCubic,
-	      Easing::OutCubic, Easing::InOutCubic, Easing::OutBack, Easing::OutElastic})
+	      Easing::OutCubic, Easing::InOutCubic, Easing::OutBack, Easing::OutElastic, Easing::Step})
 	{
 		CAPTURE(static_cast<int>(easing));
 		CHECK(Ease(easing, 0.0f) == doctest::Approx(0.0f));

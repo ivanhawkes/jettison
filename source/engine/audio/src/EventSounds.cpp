@@ -166,6 +166,8 @@ void RegisterTypes()
 		    .Field<&DrivenLayer::sound>("sound", Attribute::Saved)
 		    .Field<&DrivenLayer::restVolume>("restVolume", Attribute::Saved)
 		    .Field<&DrivenLayer::fullVolume>("fullVolume", Attribute::Saved)
+		    .Field<&DrivenLayer::midVolume>("midVolume", Attribute::Saved)
+		    .Field<&DrivenLayer::midDrive>("midDrive", Attribute::Saved)
 		    .Field<&DrivenLayer::restPitch>("restPitch", Attribute::Saved)
 		    .Field<&DrivenLayer::fullPitch>("fullPitch", Attribute::Saved);
 		RegisterType<DrivenSound>("Audio.DrivenSound")

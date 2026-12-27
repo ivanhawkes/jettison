@@ -312,6 +312,10 @@ struct GpuEmitter
 	// size that each is somewhere else by the next frame, as a spark is and a plume is not.
 	glm::vec4 layering{0.0f};
 
+	// xyz: what pulls on its particles, in metres a second squared, in the frame; w: how long before
+	// now its last birth this frame was, in seconds.
+	glm::vec4 pull{0.0f};
+
 	// x: the first slot in the pool, y: the slots, z: the slot of the first birth this frame, as an
 	// index into its own, w: the births this frame.
 	glm::uvec4 slots{0u};
@@ -320,8 +324,8 @@ struct GpuEmitter
 	// the bits of the float seconds the slots no birth reaches are stepped by.
 	glm::uvec4 spawn{0u};
 };
-static_assert(sizeof(GpuEmitter) == 256);
+static_assert(sizeof(GpuEmitter) == 272);
 static_assert(offsetof(GpuEmitter, origin) == 64);
 static_assert(offsetof(GpuEmitter, layering) == 208);
-static_assert(offsetof(GpuEmitter, slots) == 224);
+static_assert(offsetof(GpuEmitter, slots) == 240);
 } // namespace Jettison::Render

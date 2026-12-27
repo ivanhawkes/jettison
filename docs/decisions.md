@@ -1274,6 +1274,15 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   cut-out, a decal and a blend by relief read the one image. Rejected: a height image of its own, which each of them
   would have to bind. [Terrain](terrain.md#materials)
 
+- **What a lamp does is one function of a seed and the time, and light, sound and sparks all read it** (2026-12-27, J166). A flicker has no state,
+  so a recording's stretches agree and nothing drifts apart; its arcs are found by asking for those between two times. A sequence's
+  keys are the camera's own kind, and a lamp it holds stays its own until the scene is loaded again, another sequence lights it or a game
+  removes the level. How a tube, a flame and a bad contact behave is by best guesses, open to change (`Flicker.cpp`), as is that a light changing by a
+  fifth of itself in a frame has come on or gone out. [Lights](animation.md#lights)
+- **Flashing is held down by sampling every light at one clock's moments, six a second, and easing between** (2026-12-27, J166, a best guess, open to
+  change). Each light on a clock of its own would be calm and their sum not. A light's average is not kept: a flash that falls between two moments is
+  not seen, and one that falls on one is seen for longer. [Flashing held down](rendering.md#flashing-held-down)
+
 ## Transparency, particles and post-processing
 
 - **Refraction runs a second plan, in the frames that refract** (2026-12-01, J74d). A frame with a
@@ -1470,6 +1479,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   had before are the short way of writing two keys. A key may be written as its value alone, by a mark on that field any
   reflected class may carry (`Reflect::Attribute::Alone`), rather than by a second name for each field.
   [Sequences](animation.md#sequences)
+- **A sequence's event may be of a role, and is then heard from it** (2026-12-27, J166). Before it all were flat, which
+  still suits what is the shot's own. [Event sounds](audio.md#event-sounds)
 - **A dolly zoom is given as the metres the frame takes in, not as a field of view to start from** (2026-12-27, J158, a best
   guess, open to change). It is then a matter of where the camera and its subject are now, with nothing to remember of
   where they were as the shot began, so it holds a subject that moves and a sequence started part-way.

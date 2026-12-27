@@ -164,7 +164,8 @@ balls over a striped wall: thin and thick, smooth and rough, clear and tinted.
 An emitter sends sprites along its entity's -Z axis, as a spotlight shines, within a cone
 (`spread`), from anywhere inside a sphere (`radius`). It emits at a `rate` per second while
 `active`, and in a `burst`: once when first drawn active, and again each time the game raises its
-`pulses` count. Each particle lives its `lifetime`, is slowed by `drag`, and mixes its size and
+`pulses` count, or each time the [cue](cues.md) it names as `burstOn` comes, from its own entity, one it is beneath, or none. Each particle lives its `lifetime`, is slowed by `drag` and moved by `pull` (metres a second squared along the axes
+of [its frame](#particles), 0 unless given: `[0, -9.81, 0]` in an upright room's for sparks that fall), and mixes its size and
 colour from its birth values to its death values. A `warm` emitter starts as if it had been
 running: its first frame active is born a lifetime of its rate, or as much as its `capacity` holds,
 spread through that time and moved on as each would have been, so a smoke column is whole in the
@@ -211,7 +212,7 @@ The pool's rules, from `render/Particles.h`:
 **Determinism.** A frame's births are spread through its seconds, each born where the emitter was at
 its moment, then moved on, so a moving emitter leaves an even trail rather than a clump per frame.
 Each particle's random draws are a hash of the emitter's `seed` and the particle's serial number,
-and drag is applied in closed form. So a capture whose clocks advance a fixed step is the same every
+and drag and pull are applied in closed form. A burst on a cue is all born at the cue's own moment (its `age` before the frame), so it is the same however frames fall. So a capture whose clocks advance a fixed step is the same every
 run. The shader arithmetic is `assets/shaders/include/particles.glsl`, written in the subset of GLSL
 that GLM also compiles, and the render suite runs it as C++.
 
@@ -689,6 +690,21 @@ emitter.active = false;
 emitter.pulses = 2;
 auto draws = Step(pool, {At(1, emitter, {})}, 1.0);
 CHECK(draws[0].gpu.slots.w == 10u);
+```
+
+Sparks need no code where a cue has their moment. The dying tube of `source/test/content/scene/hall.yaml` throws a shower each time it
+strikes:
+
+```yaml
+    particles:
+      active: false          # nothing but the bursts
+      burst: 110
+      burstOn: tube.strike   # the light's own cue, as its sound: tube
+      frame: hall            # upright, whatever they are thrown from
+      pull: [0, -9.81, 0]
+      stretch: 0.03
+      color: [1, 0.75, 0.42, 45000]
+      colorEnd: [1, 0.1, 0.01, 60]
 ```
 
 ### Outlines and masks

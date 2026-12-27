@@ -623,6 +623,58 @@ TEST_CASE("Scene: a light's lumens can move with time, and is saved with its wav
 }
 
 
+TEST_CASE(
+    "Scene: a light flickers and has a sound, a mesh glows with it, and each is saved and checked")
+{
+	Scene scene;
+	scene.LoadText(R"(version: 3
+entities:
+  - id: lamp
+    light:
+      lumens: 1000
+      range: 6
+      sound: tube
+      animation: {flicker: {kind: fault, seed: 7, start: 2}}
+  - id: glass
+    mesh: {shape: box, glowsWith: lamp}
+)");
+	auto &registry = scene.Registry();
+	const entt::entity lamp = registry.view<const LightComponent>().front();
+	const LightComponent &light = registry.get<LightComponent>(lamp);
+	CHECK(light.sound == "tube");
+	REQUIRE(light.animation);
+	REQUIRE(light.animation->flicker);
+	CHECK(light.animation->flicker->kind == Jettison::Math::FlickerKind::Fault);
+	CHECK(light.animation->flicker->seed == 7);
+	for (const double time : {0.0, 3.3, 9.1})
+		CHECK(
+		    LightLumensAt(light, time) ==
+		    1000.0f * Jettison::Math::EvaluateFlicker(*light.animation->flicker, time));
+	CHECK(registry.get<MeshComponent>(registry.view<const MeshComponent>().front()).glowsWith == lamp);
+	const std::string saved = scene.SaveText();
+	CHECK(saved.find("glowsWith: lamp") != std::string::npos);
+	Scene again;
+	again.LoadText(saved);
+	CHECK(again.SaveText() == saved);
+
+	// A sequence's level is over the scene's: lit though it is off, by its share, in its colour.
+	const LightLevelComponent level{0.5f, glm::vec3{1.0f, 0.0f, 0.0f}, {}};
+	LightComponent dark;
+	dark.active = false;
+	CHECK(LightOutputAt(dark, nullptr, {}).share == 0.0f);
+	CHECK(LightOutputAt(dark, &level, {}).share == 0.5f);
+	CHECK(LightOutputAt(dark, &level, {}).color == glm::vec3{1.0f, 0.0f, 0.0f});
+
+	CheckRefused(
+	    scene, "  - id: a\n    mesh: {shape: box, glowsWith: b}\n", "Entity 'a' glows with 'b'");
+	CheckRefused(
+	    scene, "  - id: a\n    light: {range: 5, sound: a..b}\n", "has a sound that is no name");
+	CheckRefused(
+	    scene, "  - id: a\n    light: {range: 5, animation: {flicker: {kind: tube, strikes: -1}}}\n",
+	    "strikes");
+}
+
+
 TEST_CASE("Scene: outlines and masks load as given, are saved, and are checked")
 {
 	const std::string text =
@@ -827,6 +879,8 @@ entities:
       capacity: 512
       warm: true
       frame: station
+      burstOn: tube.strike
+      pull: [0, -9.81, 0]
 )");
 	auto &registry = scene.Registry();
 	const auto nozzle = registry.view<const ParticleEmitterComponent>().front();
@@ -837,6 +891,8 @@ entities:
 	CHECK(emitter.capacity == 512u);
 	CHECK(emitter.soft == 0.5f);
 	CHECK(emitter.warm);
+	CHECK(emitter.burstOn == "tube.strike");
+	CHECK(emitter.pull == glm::vec3{0.0f, -9.81f, 0.0f});
 	REQUIRE(registry.valid(emitter.frame));
 	CHECK(registry.get<SceneEntityId>(emitter.frame).value == "station");
 	const std::string saved = scene.SaveText();

@@ -1,19 +1,77 @@
 #include <jettison/scene/Components.h>
 
+#include "FlickerFile.h"
+
 #include <cmath>
 #include <numbers>
 
+#include <jettison/math/Flicker.h>
 #include <jettison/math/Wave.h>
+#include <jettison/reflect/Reflect.h>
 
 namespace Jettison::Scene
 {
+void RegisterFlicker()
+{
+	static const bool registered = []
+	{
+		using namespace Reflect;
+		using Math::Flicker;
+		using Math::FlickerKind;
+		RegisterEnum<FlickerKind>("Math.FlickerKind")
+		    .Value<FlickerKind::Tube>("tube")
+		    .Value<FlickerKind::Flame>("flame")
+		    .Value<FlickerKind::Fault>("fault");
+		RegisterType<Flicker>("Math.Flicker")
+		    .Field<&Flicker::kind>("kind", Attribute::Saved | Attribute::Alone)
+		    .Field<&Flicker::seed>("seed", Attribute::Saved)
+		    .Field<&Flicker::start>("start", Attribute::Saved)
+		    .Field<&Flicker::strikes>("strikes", Attribute::Saved);
+		return true;
+	}();
+	(void)registered;
+}
+
+
+bool IsFlicker(const Math::Flicker &flicker)
+{
+	return std::isfinite(flicker.start) && flicker.strikes >= 0 &&
+	       flicker.strikes <= Math::kMostStrikes;
+}
+
+
+namespace
+{
+float ShareAt(const LightAnimation &animation, double time)
+{
+	const float at =
+	    animation.flicker
+	        ? Math::EvaluateFlicker(*animation.flicker, time)
+	        : Math::EvaluateWave(animation.wave, time / animation.period + animation.phase);
+	return animation.from + (animation.to - animation.from) * at;
+}
+} // namespace
+
+
+LightOutput LightOutputAt(
+    const LightComponent &light, const LightLevelComponent *pLevel, const LightMoment &moment)
+{
+	LightOutput output{0.0f, pLevel != nullptr ? pLevel->color.value_or(light.color) : light.color};
+	if (!light.active && pLevel == nullptr)
+		return output;
+	output.share = pLevel != nullptr ? pLevel->brightness : 1.0f;
+	if (light.animation)
+	{
+		const auto shareAt = [&](double time) { return ShareAt(*light.animation, time); };
+		output.share *= moment.calm ? Math::Calmed(moment.time, shareAt) : shareAt(moment.time);
+	}
+	return output;
+}
+
+
 float LightLumensAt(const LightComponent &light, double time)
 {
-	if (!light.animation)
-		return light.lumens;
-	const LightAnimation &animation = *light.animation;
-	const float at = Math::EvaluateWave(animation.wave, time / animation.period + animation.phase);
-	return light.lumens * (animation.from + (animation.to - animation.from) * at);
+	return light.animation ? light.lumens * ShareAt(*light.animation, time) : light.lumens;
 }
 
 

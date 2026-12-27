@@ -2694,6 +2694,41 @@ rays](#local-shadows-by-rays), and shines through everything where it does not. 
 breadth in metres (0 by default), widens the edges of those shadows [where the player asks for soft
 ones](#soft-shadows-by-a-lamp).
 
+#### Lights that flicker
+
+A light's `animation` moves its lumens by a wave, or by a `flicker` in its place (`Math::Flicker`):
+
+```yaml
+      animation: {flicker: {kind: fault, seed: 7}}
+```
+
+| Kind | What it does |
+| --- | --- |
+| `tube` | Dark until `start`, then strikes, sputters and goes out `strikes` times (0 to 100), the flashes longer each time, and holds |
+| `flame` | Sways and shivers, never out |
+| `fault` | A bad contact: good for seconds, then drops out up to five times in a row |
+
+It is a function of the `seed` and the presentation time, so it is the same in every run, at any frame rate and in a recording's every
+stretch. A [sequence](animation.md#lights) flickers a light the same way, and keys its brightness and its colour. What a light gives at
+a moment is `Scene::LightOutputAt`. [Its sound and its sparks](audio.md#a-lights-sound) come of the same function.
+
+**The lamp's glass** goes with its light by one line on the mesh, `glowsWith: bulb`: its glow is scaled by the light's share, and by its colour
+against the one the scene gives it.
+
+**On and off at once.** A light is at full in the first frame it shines and leaves nothing in the first it does not. Where one in view changes by more than
+a fifth of itself in a frame (`kLightJump`), temporal anti-aliasing keeps no light on thin things, which it otherwise holds to unclipped, and a lamp a sequence has is
+in the ray structures while it is dark. Three things take longer: a glossy reflection's history gives up what is left in a few frames (on the hall's
+floor it is one or two levels of 255 in the first), a soft shadow starts again from a hard one, and an [adapting exposure](#exposure) moves at its own pace, as an eye does; a shot that must not
+move holds its own.
+
+#### Flashing held down
+
+With `render.reduceFlashing` ([settings](app-shell.md#display-settings); `IRenderer::SetReduceFlashing`) nothing the engine moves flashes more than three times a second, the most
+that [WCAG 2.2](https://www.w3.org/TR/WCAG22/#three-flashes-or-below-threshold) holds safe: the lights by a wave, a flicker or a sequence, what glows by a material's wave,
+and a sequence's fade. Each is eased between what it is at moments a sixth of a second apart (`Math::Calmed`). The moments are one clock's, so many lamps
+together flash no more often than one. Zaps and sparks come when they did. What a game changes itself, a cut between two shots, a film and a particle's own light are
+as they were.
+
 ### Sun and sky
 
 The sun shines from its entity's position (`source/test/content/scene/effects.yaml`), and the sky

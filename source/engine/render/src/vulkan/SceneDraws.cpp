@@ -99,12 +99,31 @@ std::pair<entt::entity, const typename Storage::value_type *> Nearest(
 }
 
 
+// What a mesh's glow is scaled by for the light it goes with: the light's share, and its colour against
+// the one the scene gives it. As it is, for no light.
+glm::vec4 GlowWith(
+    const entt::registry &registry, entt::entity entity, const Scene::LightMoment &moment)
+{
+	const auto *pLight =
+	    registry.valid(entity) ? registry.try_get<Scene::LightComponent>(entity) : nullptr;
+	if (pLight == nullptr)
+		return glm::vec4{1.0f};
+	const Scene::LightOutput output =
+	    Scene::LightOutputAt(*pLight, registry.try_get<Scene::LightLevelComponent>(entity), moment);
+	glm::vec4 glow{1.0f, 1.0f, 1.0f, output.share};
+	for (int channel = 0; channel < 3; ++channel)
+		if (pLight->color[channel] > 0.0f)
+			glow[channel] = output.color[channel] / pLight->color[channel];
+	return glow;
+}
+
+
 // One mesh node's draw, or a shape's, placed at world: none for a mesh scaled to nothing. It only
 // reads the registry, so meshes' draws are made on several threads at once.
 std::optional<SceneDrawCommand> MakeDraw(
     const entt::registry &registry, const DrawStorage &storage, entt::entity entity, std::uint32_t part,
     const Scene::MeshComponent &mesh, const Model &model, const Animation::MeshPose *pose,
-    const glm::dmat4 &world, const glm::dvec3 &camera)
+    const glm::dmat4 &world, const glm::dvec3 &camera, const glm::vec4 &glow)
 {
 	using Scene::Shape;
 
@@ -152,7 +171,7 @@ std::optional<SceneDrawCommand> MakeDraw(
 		draw.color = mesh.color;
 	}
 	const auto [owner, outline] = Nearest(registry, storage.pOutlines, storage.pParents, entity);
-	draw.emissiveScale = mesh.emissiveScale;
+	draw.emissiveScale = mesh.emissiveScale * glow;
 	draw.screens = Find(storage.pScreens, entity);
 	draw.outline = outline;
 	draw.outlineOwner = owner;
@@ -164,8 +183,8 @@ std::optional<SceneDrawCommand> MakeDraw(
 
 
 void CollectDraws(
-    const entt::registry &registry, const glm::dvec3 &camera, ModelCache &models,
-    Jobs::WorkerPool &workers, DrawCollection &collection)
+    const entt::registry &registry, const glm::dvec3 &camera, const Scene::LightMoment &moment,
+    ModelCache &models, Jobs::WorkerPool &workers, DrawCollection &collection)
 {
 	using Scene::MeshComponent;
 	std::vector<SceneDrawCommand> &draws = collection.draws;
@@ -273,12 +292,13 @@ void CollectDraws(
 		    for (std::size_t index = begin; index < end; ++index)
 		    {
 			    const DrawCollection::Drawn &item = drawn[index];
+			    const glm::vec4 glow = GlowWith(registry, item.mesh->glowsWith, moment);
 			    if (item.mesh->shape)
 			    {
 				    place(
 				        item.first, MakeDraw(
 				                        registry, storage, item.entity, 0, *item.mesh,
-				                        *item.set->Mesh(0), nullptr, *item.world, camera));
+				                        *item.set->Mesh(0), nullptr, *item.world, camera, glow));
 				    continue;
 			    }
 			    for (std::size_t part = 0; part < item.skeleton->meshes.size(); ++part)
@@ -297,7 +317,7 @@ void CollectDraws(
 					        MakeDraw(
 					            registry, storage, item.entity, static_cast<std::uint32_t>(part),
 					            *item.mesh, *model, &pose, *item.world * glm::dmat4{pose.transform},
-					            camera));
+					            camera, glow));
 			    }
 		    }
 	    });

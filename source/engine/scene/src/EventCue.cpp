@@ -6,6 +6,7 @@
 
 #include <jettison/cues/CueQueue.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/scene/Components.h>
 #include <jettison/sim/Events.h>
 
 namespace Jettison::Scene
@@ -39,5 +40,26 @@ void SendEvent(Cues::CueQueue &cues, const Sim::SimEvent &event)
 			cue.Add(name, value.allow_cast<double>().cast<double>());
 	}
 	cues.Send(cue, kEventCue);
+}
+
+
+void PulseEmitters(entt::registry &registry, std::string_view listened, const Cues::Cue &cue)
+{
+	const double *pAge = cue.Get<double>(kCueAge);
+	for (const auto [entity, emitter] : registry.view<ParticleEmitterComponent>().each())
+	{
+		if (emitter.burstOn != listened)
+			continue;
+		entt::entity at = entity;
+		while (cue.entity != entt::null && at != cue.entity && registry.valid(at))
+		{
+			const auto *pParent = registry.try_get<ParentComponent>(at);
+			at = pParent != nullptr ? pParent->entity : entt::null;
+		}
+		if (cue.entity != entt::null && at != cue.entity)
+			continue;
+		++emitter.pulses;
+		emitter.pulseAge = pAge != nullptr ? *pAge : 0.0;
+	}
 }
 } // namespace Jettison::Scene

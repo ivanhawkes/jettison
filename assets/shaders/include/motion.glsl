@@ -25,7 +25,8 @@ layout(std430, set = 0, binding = 24) readonly buffer Motions
 	// The last frame's render space to its screen, with no jitter.
 	mat4 lastViewProjection;
 	// xy: how far the frame is drawn off the pixels' middles, in pixels; z: how many frames of history the
-	// sky may keep, and with it whether the frame has any.
+	// sky may keep, and with it whether the frame has any; w: 1 where a light has come on or gone out since
+	// the last frame.
 	vec4 jitter;
 	// Where on its screen the last frame drew each thing this one does not: its least and greatest corners, in
 	// pixels, and nothing for the rest.

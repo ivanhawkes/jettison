@@ -2,7 +2,7 @@
 # Rebuilds the test sounds in source/test/content/audio, synthesised here so that nothing in
 # them is anyone else's work: the four sounds the retired space sample played for its events (8c), a
 # station's hum, a music loop and a line of dialogue, of which the test content keeps two of the events'
-# sounds, the loop and the line; and the ground sample's engine and steps. The effects are
+# sounds, the loop and the line, and the sounds of its hall's lamps; and the ground sample's engine and steps. The effects are
 # written as WAV straight into the test content's audio; the music is
 # written as WAV to the current directory and encoded with the reference FLAC encoder, which devenv
 # does not carry:
@@ -237,3 +237,112 @@ for take, turn in enumerate((1.0, 1.12, 0.91), start=1):
                            ('metal', step(0.6, 0.4, 2600 * turn, 0.02, 320.0 * turn))):
         write(os.path.join(GROUND, 'effects', f'step-{surface}-{take}.wav'), 1, sound)
 print('Wrote the rover\'s engine and the walker\'s steps to', os.path.normpath(GROUND))
+
+# The hall of the test content (source/test/content/scene/hall.yaml): its lamps thrown on a bank at a time by
+# a contactor, and the tube of the last that fails. Made larger than life, as a film's are.
+
+def highpass(samples, cutoff):
+    return [s - low for s, low in zip(samples, lowpass(samples, cutoff))]
+
+def reverb(samples, seconds, damp):
+    """A hall's tail: echoes that come round (Schroeder's combs, 1962), duller each time, spread by two allpasses."""
+    out = [0.0] * len(samples)
+    a = 1.0 - math.exp(-2.0 * math.pi * damp / RATE)
+    for delay in (1687, 1913, 2087, 2311, 2593, 2801):
+        gain = 10.0 ** (-3.0 * delay / (seconds * RATE))
+        line, low = [0.0] * delay, 0.0
+        for i, s in enumerate(samples):
+            low += a * (line[i % delay] - low)
+            out[i] += line[i % delay]
+            line[i % delay] = s + low * gain
+    for delay, gain in ((241, 0.7), (83, 0.7)):
+        line = [0.0] * delay
+        for i, s in enumerate(out):
+            kept = line[i % delay]
+            line[i % delay] = s + kept * gain
+            out[i] = kept - line[i % delay] * gain
+    return out
+
+def clunk(turn):
+    """Two blows of a heavy contactor, the armature's and then the frame's, and the hall they ring in."""
+    out = [0.0] * int(3.2 * RATE)
+    for at, weight in ((0.0, 0.6), (0.045, 1.0)):
+        n = int(0.9 * RATE)
+        blow, phase = [], 0.0
+        for i in range(n):
+            phase += 2 * math.pi * turn * (44.0 + 70.0 * math.exp(-i / (0.03 * RATE))) / RATE
+            blow.append(math.sin(phase) * math.exp(-i / (0.2 * RATE)))
+        mix_into(out, blow, at, 1.1 * weight)
+        slap = [s * math.exp(-i / (0.018 * RATE)) for i, s in enumerate(lowpass(noise(0.15), 2400))]
+        mix_into(out, normalise(slap, 1.0), at, 0.7 * weight)
+        tick = [s * math.exp(-i / (0.003 * RATE)) for i, s in enumerate(highpass(noise(0.03), 3000))]
+        mix_into(out, normalise(tick, 1.0), at, 0.5 * weight)
+        mix_into(out, clang(0.9, 172.0 * turn), at, 0.28 * weight)
+        mix_into(out, clang(0.6, 437.0 * turn), at + 0.002, 0.12 * weight)
+    dry = [math.tanh(1.6 * s) for s in out]
+    tail = reverb(dry, 2.6, 2600)
+    return fade_ends(normalise([d + 0.11 * t for d, t in zip(dry, tail)], 0.95), 0.0005)
+
+for take, turn in enumerate((1.0, 0.93, 1.06, 0.88), start=1):
+    write(os.path.join(ROOT, 'effects', f'lamp-clunk-{take}.wav'), 1, clunk(turn))
+
+# The tube's buzz, twice the mains' 50 Hz with every harmonic to the top of hearing's middle, each cycle of
+# another strength so its edge is rough, under a fizz that comes with each cycle; and its steady hum. Loops that
+# seam as the engine's do. What crackles is no part of them: the light's own arcs are heard by the sounds below.
+MAINS = 100
+BUZZ = 2.0
+
+def tube(partials, rough, fizz, peak):
+    n, cycle = int(BUZZ * RATE), RATE // MAINS
+    strengths = [1.0 - rough * random.random() for _ in range(int(BUZZ * MAINS))]
+    hiss = noise(BUZZ)
+    hiss = normalise(highpass(hiss + hiss, 2500)[n:], fizz) if fizz else [0.0] * n
+    wave_of = [sum(level * math.sin(2 * math.pi * k * i / cycle) for k, level in partials) for i in range(cycle)]
+    out = []
+    for i in range(n):
+        at, along = i // cycle, (i % cycle) / cycle
+        strength = strengths[at] + (strengths[(at + 1) % len(strengths)] - strengths[at]) * along
+        out.append(strength * (wave_of[i % cycle] + hiss[i] * math.sin(math.pi * along) ** 6))
+    return normalise(out, peak)
+
+write(os.path.join(ROOT, 'effects', 'tube-buzz.wav'), 1,
+      tube([(k, 1.0 / k ** 0.75) for k in range(1, 60)], 0.6, 2.2, 0.8))
+write(os.path.join(ROOT, 'effects', 'tube-hum.wav'), 1,
+      tube(((1, 1.0), (2, 0.5), (3, 0.3), (4, 0.12), (6, 0.06)), 0.0, 0.0, 0.5))
+
+def arc(seconds, high, low, weight, crackles):
+    """A discharge: a crack, a tone that falls as it dies, and the spits after it."""
+    out = [0.0] * int((seconds + 0.9) * RATE)
+    body, phase = [], 0.0
+    for i in range(int(seconds * RATE)):
+        phase += (low + (high - low) * math.exp(-i / (0.045 * RATE))) / RATE
+        rasp = 1.0 if phase % 1.0 < 0.5 else -1.0
+        body.append(rasp * (0.5 + 0.5 * random.random()) * math.exp(-i / (0.3 * seconds * RATE)))
+    mix_into(out, body, 0.0, 0.5)
+    crack = [s * math.exp(-i / (0.006 * RATE)) for i, s in enumerate(noise(0.05))]
+    mix_into(out, crack, 0.0, 1.0)
+    for _ in range(crackles):
+        spit = [s * math.exp(-i / (0.0015 * RATE)) for i, s in enumerate(highpass(noise(0.012), 2000))]
+        mix_into(out, spit, random.uniform(0.02, seconds * 1.6), random.uniform(0.3, 0.9))
+    thud = [math.sin(2 * math.pi * 74 * i / RATE) * math.exp(-i / (0.05 * RATE)) for i in range(int(0.3 * RATE))]
+    mix_into(out, thud, 0.0, weight)
+    return out
+
+def tink(turn):
+    """The glass of the tube, struck."""
+    n = int(0.5 * RATE)
+    return [sum(level * math.sin(2 * math.pi * hertz * turn * i / RATE) * math.exp(-i / (ring * RATE))
+                for hertz, level, ring in ((2870.0, 1.0, 0.09), (4710.0, 0.6, 0.06), (7650.0, 0.35, 0.03)))
+            for i in range(n)]
+
+for take, turn in enumerate((1.0, 1.17, 0.86), start=1):
+    strike = arc(0.22, 3400.0 * turn, 180.0, 0.9, 9)
+    mix_into(strike, tink(turn), 0.003, 0.35)
+    wet = reverb(strike, 1.1, 5000)
+    write(os.path.join(ROOT, 'effects', f'tube-strike-{take}.wav'), 1,
+          fade_ends(normalise([d + 0.05 * w for d, w in zip(strike, wet)], 0.9), 0.0005))
+    crackle = arc(0.05, 5200.0 * turn, 900.0, 0.0, 5)
+    wet = reverb(crackle, 0.7, 6000)
+    write(os.path.join(ROOT, 'effects', f'tube-crackle-{take}.wav'), 1,
+          fade_ends(normalise([d + 0.04 * w for d, w in zip(crackle, wet)], 0.7), 0.0005))
+print('Wrote the hall\'s lamps and its tube to', os.path.normpath(ROOT))

@@ -1648,3 +1648,173 @@ TEST_CASE("Sequence moves: what a shot cannot be told together, or by its keys, 
 	refused("camera: cinematics/drawn.glb\n    handheld: 1", "");
 	CHECK(Refusal(OneShot("duration: 2\n    rail: [0, 0, 0]", "loop: sideways\n")) != "");
 }
+
+
+namespace
+{
+// Three lamps lit in turn at half a second, and a tube that fails from one second and is not held.
+const std::string kLamps = OneShot("duration: 4\n    rail: [0, 0, 5]", R"(lights:
+  - roles: [lamp-1, lamp-2, lamp-3]
+    delay: 0.25
+    brightness: [{time: 0, value: 0}, {time: 0.5, value: 1, easing: step}, {time: 1, value: 1.5}]
+    color: [[1, 0.5, 0.25]]
+    hold: true
+  - roles: [tube]
+    flicker: {kind: tube, start: 1, strikes: 3, seed: 5}
+events:
+  - {time: 0.5, name: clunk, role: lamp-1}
+)");
+
+
+// The stage with its lamps placed, the sequence of that text playing and in.
+struct LampStage : Stage
+{
+	LampStage(const Scratch &scratch, const std::string &text) : Stage{scratch.Directory()}
+	{
+		scratch.Put("cinematics/lamps.sequence.yaml", text);
+		for (const char *pName : {"lamp-1", "lamp-2", "lamp-3", "tube"})
+		{
+			Place(pName, glm::dvec3{0.0});
+			registry.emplace<LightComponent>(FindById(registry, pName)).active = false;
+		}
+		Play("lamps");
+	}
+
+	const LightLevelComponent *Level(const char *pName)
+	{
+		return registry.try_get<LightLevelComponent>(FindById(registry, pName));
+	}
+
+	double Time()
+	{
+		return registry.get<SequencePlayerComponent>(camera).time;
+	}
+};
+} // namespace
+
+
+TEST_CASE("Sequence lights: a line lights a bank in turn, and holds it or gives it back at the end")
+{
+	const Scratch scratch;
+	LampStage stage{scratch, kLamps};
+	std::vector<SequenceEventFired> events;
+	constexpr double kFrame = 1.0 / 60.0;
+	std::vector<double> arcs;
+	std::array<double, 3> lit{};
+	while (stage.registry.all_of<SequencePlayerComponent>(stage.camera))
+	{
+		stage.system.Update(stage.registry, kFrame, &events);
+		if (!stage.registry.all_of<SequencePlayerComponent>(stage.camera))
+			break;
+		for (std::size_t lamp = 0; lamp < lit.size(); ++lamp)
+			if (lit[lamp] == 0.0 &&
+			    stage.Level(std::format("lamp-{}", lamp + 1).c_str())->brightness > 0.0f)
+				lit[lamp] = stage.Time();
+		for (const LightArc &arc : stage.Level("tube")->arcs)
+			if (arc.strike)
+				arcs.push_back(stage.Time() - arc.age);
+	}
+
+	// Each at its own time, in the first frame at or past it, and its event from the lamp in the next
+	// at the latest.
+	for (std::size_t lamp = 0; lamp < lit.size(); ++lamp)
+	{
+		const double due = 0.5 + 0.25 * static_cast<double>(lamp);
+		CHECK(lit[lamp] >= due - 1e-6);
+		CHECK(lit[lamp] < due + kFrame);
+	}
+	REQUIRE(events.size() == 1);
+	CHECK(events[0].entity == FindById(stage.registry, "lamp-1"));
+
+	// The tube's strikes are its flicker's, one more than it goes out, whatever the frames.
+	std::vector<double> strikes;
+	for (const Math::FlickerArc &arc : Math::ArcsBetween(
+	         {.kind = Math::FlickerKind::Tube, .seed = 5, .start = 1.0, .strikes = 3}, 0, 4))
+		if (arc.strike)
+			strikes.push_back(arc.time);
+	REQUIRE(arcs.size() == 4);
+	REQUIRE(strikes.size() == 4);
+	for (std::size_t strike = 0; strike < arcs.size(); ++strike)
+		CHECK(arcs[strike] == doctest::Approx(strikes[strike]).epsilon(1e-6));
+
+	// Over: the bank is held at its last keys, lit though the scene has it off, and the tube is the
+	// scene's.
+	stage.system.Update(stage.registry, kFrame, &events);
+	const entt::entity last = FindById(stage.registry, "lamp-3");
+	REQUIRE(stage.Level("lamp-3") != nullptr);
+	const LightOutput held =
+	    LightOutputAt(stage.registry.get<LightComponent>(last), stage.Level("lamp-3"), {});
+	CHECK(held.share == doctest::Approx(1.5f));
+	CHECK(held.color == glm::vec3{1.0f, 0.5f, 0.25f});
+	CHECK(stage.Level("tube") == nullptr);
+	const LightComponent &tube = stage.registry.get<LightComponent>(FindById(stage.registry, "tube"));
+	CHECK(LightOutputAt(tube, nullptr, {}).share == 0.0f);
+}
+
+
+TEST_CASE("Sequence lights: stopped on its way, what is not held goes back, and a file is refused")
+{
+	const Scratch scratch;
+	LampStage stage{scratch, kLamps};
+	stage.system.Update(stage.registry, 0.05);
+	REQUIRE(stage.Level("tube") != nullptr);
+	stage.registry.clear<SequencePlayerComponent>();
+	stage.system.Update(stage.registry, 0.05);
+	CHECK(stage.Level("tube") == nullptr);
+	CHECK(stage.Level("lamp-1") != nullptr);
+
+	const auto refused = [](const std::string &light)
+	{ return Refusal(OneShot("duration: 2\n    rail: [0, 0, 5]", "lights: [" + light + "]\n")); };
+	CHECK(refused("{roles: [a], brightness: [{time: 0, value: 0}, {time: 1, value: 1}]}").empty());
+	for (const char *pLight :
+	     {"{roles: []}", "{roles: [a, a]}", "{roles: [a]}, {roles: [a]}", "{roles: [a], delay: -1}",
+	      "{roles: [a], brightness: [-1]}", "{roles: [a], color: [[1, -1, 1]]}",
+	      "{roles: [a], brightness: [{time: 3, value: 1}]}",
+	      "{roles: [a], flicker: {kind: tube, strikes: 101}}"})
+	{
+		CAPTURE(pLight);
+		CHECK_FALSE(refused(pLight).empty());
+	}
+}
+
+
+TEST_CASE("Sequence lights: with flashing held down a tube turns six times a second at most, arcs kept")
+{
+	const Scratch scratch;
+	const std::string failing = OneShot("duration: 8\n    rail: [0, 0, 5]", R"(lights:
+  - roles: [tube]
+    flicker: {kind: tube, start: 0, strikes: 20, seed: 5}
+)");
+	const auto play = [&](bool calm, int &strikes)
+	{
+		LampStage stage{scratch, failing};
+		std::vector<float> shown;
+		constexpr double kFrame = 1.0 / 60.0;
+		double now = 100.0;
+		for (int frame = 0; frame < 300; ++frame)
+		{
+			now += kFrame;
+			stage.system.Update(
+			    stage.registry, kFrame, nullptr, 1.0, calm ? std::optional{now} : std::nullopt);
+			shown.push_back(stage.Level("tube")->brightness);
+			strikes += static_cast<int>(
+			    std::ranges::count(stage.Level("tube")->arcs, true, &LightArc::strike));
+		}
+		int turns = 0;
+		int way = 0;
+		for (std::size_t frame = 1; frame < shown.size(); ++frame)
+		{
+			const float step = shown[frame] - shown[frame - 1];
+			const int next = step > 1e-4f ? 1 : step < -1e-4f ? -1 : way;
+			turns += next != way ? 1 : 0;
+			way = next;
+		}
+		return turns;
+	};
+	int strikes = 0;
+	int calmed = 0;
+	CHECK(play(false, strikes) > 40);
+	CHECK(play(true, calmed) <= 5 * 6 + 1);
+	CHECK(strikes > 5);
+	CHECK(calmed == strikes);
+}

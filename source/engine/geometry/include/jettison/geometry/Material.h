@@ -252,6 +252,9 @@ struct ResolvedMaterial
 		double phase{0.0};
 		glm::vec4 from{0.0f};
 		glm::vec4 to{1.0f};
+
+		// Whether it is of the material's own light, which is eased where flashing is held down.
+		bool glows{false};
 	};
 
 	// The place it shows a screen at (MaterialTexture::screen), the binding the screen's image takes
@@ -322,8 +325,10 @@ ResolvedMaterial ResolveMaterial(
 
 // The material's parameters at a presentation time in seconds, appended to `out`. The time is a
 // double, and the wave is reduced to its cycle in double before anything is a float, so a session
-// hours long moves as smoothly as its first minute.
-void EvaluateParameters(const ResolvedMaterial &material, double time, std::vector<glm::vec4> &out);
+// hours long moves as smoothly as its first minute. Calm, what glows is eased as the lights are where
+// flashing is held down (Math::Calmed).
+void EvaluateParameters(
+    const ResolvedMaterial &material, double time, std::vector<glm::vec4> &out, bool calm = false);
 
 // Whether a material's surface may mirror the scene by a ray (docs/rendering.md, "Reflections by
 // rays"), for the ray programs to leave out what traces and lights it. Hair never does, nor skin but an

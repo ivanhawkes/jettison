@@ -190,6 +190,9 @@ void main()
 	               IsLevel(depths[2], depths[4], depths[6]) && IsLevel(depths[3], depths[4], depths[5]);
 	vec3 colour = filtered;
 	float age = 0.0;
+
+	// What was lit by a lamp that has just gone out, or was dark, is not what a thin thing is now.
+	bool jumped = jitter.w > 0.0;
 	if (frames > 0.0)
 	{
 		bool still = motion.xy == vec2(0.0);
@@ -199,7 +202,7 @@ void main()
 		age = min(min(HistoryAge(before.a), frames), MostFrames(motion.xy));
 
 		// A thing no longer drawn is not one the samples missed.
-		float held = max(HistoryHold(before.a) - 1.0 / float(kTemporalPhases), 0.0);
+		float held = jumped ? 0.0 : max(HistoryHold(before.a) - 1.0 / float(kTemporalPhases), 0.0);
 		for (int index = 0; index < kMostGone && held > 0.0; ++index)
 			if (all(greaterThan(at, gone[index].xy)) && all(lessThan(at, gone[index].zw)))
 				held = 0.0;
@@ -220,7 +223,7 @@ void main()
 
 		// Held to the neighbours, but for a thin thing, which some frames miss; and a painted one to all there is
 		// among them, for a texture is no finer than its pixels, and what none of the nine shows has gone.
-		if (hold == 0.0)
+		if (hold == 0.0 || jumped)
 		{
 			vec3 low = max(mean - deviation * kHistoryDeviations, least);
 			vec3 high = min(mean + deviation * kHistoryDeviations, most);

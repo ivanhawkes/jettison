@@ -28,6 +28,7 @@ jettison_add_module(scene
 	SOURCES
 		src/CameraRigs.cpp
 		src/EventCue.cpp
+		src/FlickerFile.h
 		src/Light.cpp
 		src/Rail.h
 		src/Scene.cpp

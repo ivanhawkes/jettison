@@ -146,6 +146,18 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	void SetReduceFlashing(bool enabled) override
+	{
+		reduceFlashing = enabled;
+	}
+
+
+	bool GetReduceFlashing() const override
+	{
+		return reduceFlashing;
+	}
+
+
 	void SetBloom(float /*strength*/) override
 	{
 	}
@@ -302,6 +314,7 @@ class QuietRenderer final : public Render::IRenderer
 		SetVsync(options.vsync.value_or(Render::Vsync::Mailbox));
 		state.fullscreen = options.fullscreen;
 		cinematicHair = options.cinematicHair;
+		reduceFlashing = options.reduceFlashing;
 		if (options.geometryBudget != 0)
 			state.geometryBudget = options.geometryBudget;
 		if (options.textureBudget != 0)
@@ -398,6 +411,7 @@ class QuietRenderer final : public Render::IRenderer
 	Render::RenderPaths made;
 	Render::RenderPaths drawn;
 	bool cinematicHair{false};
+	bool reduceFlashing{false};
 	float exposure{0.0f};
 	float exposureShare{0.0f};
 

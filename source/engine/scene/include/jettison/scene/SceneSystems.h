@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -129,11 +130,13 @@ void UpdateOrbitCameras(entt::registry &registry, double deltaTime);
 void UpdatePilotCameras(entt::registry &registry, double deltaTime);
 
 // An event of a sequence crossed in a frame: the camera whose SequencePlayerComponent played it, and
-// the event's name, for the game to give a meaning.
+// the event's name, for the game to give a meaning, and the entity of the role it comes from, null for
+// none.
 struct SequenceEventFired
 {
 	entt::entity camera{entt::null};
 	std::string name;
+	entt::entity entity{entt::null};
 };
 
 // After the camera rigs: each SequencePlayerComponent's sequence advanced by the frame's time and
@@ -149,7 +152,8 @@ struct SequenceEventFired
 // on the way there and not on the way back. While a player's time is within a tag track's
 // span, the role's entity holds the tag (Cues::HoldTag), from what the players have on each update, so
 // a player removed by anything lets its tags go on the next; one held on is held before it is let go,
-// so it is taken once and let go once.
+// so it is taken once and let go once. A light track's lights are lit likewise (LightLevelComponent),
+// and given back to the scene on the update after, or left at what the track holds them at.
 class SequenceSystem
 {
   public:
@@ -162,10 +166,12 @@ class SequenceSystem
 	SequenceSystem &operator=(const SequenceSystem &) = delete;
 
 	// Appends the events crossed this frame to events, if given, in the order of the cameras and,
-	// for each, the order crossed. The aspect is the frame's, its width over its height.
+	// for each, the order crossed. The aspect is the frame's, its width over its height. The time is
+	// the frame's presentation time where flashing is held down, none where it is not: the lights and
+	// the fade are then eased (Math::Calmed), and the arcs and the events are as they were.
 	void Update(
 	    entt::registry &registry, double deltaTime, std::vector<SequenceEventFired> *pEvents = nullptr,
-	    double aspect = SequencePlay{}.aspect);
+	    double aspect = SequencePlay{}.aspect, const std::optional<double> &calmAt = std::nullopt);
 
   private:
 	Resource::ResourceManager &m_resources;
@@ -176,5 +182,13 @@ class SequenceSystem
 
 	// The tags the players held on the last update, and on which entities, let go on the next.
 	std::vector<std::pair<entt::entity, std::string>> m_held;
+
+	// The lights the players lit on the last update, each with what it is held at after, if it is.
+	struct Lit
+	{
+		entt::entity entity{entt::null};
+		std::optional<SequenceLightLevel> held;
+	};
+	std::vector<Lit> m_lit;
 };
 } // namespace Jettison::Scene

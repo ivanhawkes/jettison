@@ -35,16 +35,17 @@ GpuParticle SpawnParticle(
 	const Glsl::Particle particle = Glsl::SpawnParticle(
 	    {emitter.frameToRender, emitter.origin, emitter.previous, emitter.axis, emitter.motion,
 	     emitter.inherited, emitter.shape, emitter.colorStart, emitter.colorEnd, emitter.albedo,
-	     emitter.layering, emitter.slots, emitter.spawn},
+	     emitter.layering, emitter.pull, emitter.slots, emitter.spawn},
 	    serial, birth, births);
 	return {particle.positionAge, particle.velocityLifetime};
 }
 
 
-GpuParticle StepParticle(const GpuParticle &particle, float seconds, float drag)
+GpuParticle StepParticle(
+    const GpuParticle &particle, float seconds, float drag, const glm::vec3 &pull = glm::vec3{0.0f})
 {
 	const Glsl::Particle stepped =
-	    Glsl::StepParticle({particle.positionAge, particle.velocityLifetime}, seconds, drag);
+	    Glsl::StepParticle({particle.positionAge, particle.velocityLifetime}, seconds, drag, pull);
 	return {stepped.positionAge, stepped.velocityLifetime};
 }
 
@@ -74,7 +75,9 @@ void Dispatch(std::vector<GpuParticle> &slots, const GpuEmitter &emitter)
 		if (birth < emitter.slots.w)
 			particle = SpawnParticle(emitter, emitter.spawn.x + birth, birth, emitter.slots.w);
 		else if (particle.velocityLifetime.w > 0.0f)
-			particle = StepParticle(particle, glm::uintBitsToFloat(emitter.spawn.w), emitter.motion.z);
+			particle = StepParticle(
+			    particle, glm::uintBitsToFloat(emitter.spawn.w), emitter.motion.z,
+			    glm::vec3{emitter.pull});
 	}
 }
 
@@ -708,7 +711,7 @@ TEST_CASE("Particles: a particle's key is its depth in view space, and an empty 
 	const Glsl::Emitter shader{
 	    emitter.frameToRender, emitter.origin, emitter.previous,   emitter.axis,     emitter.motion,
 	    emitter.inherited,     emitter.shape,  emitter.colorStart, emitter.colorEnd, emitter.albedo,
-	    emitter.layering,      emitter.slots,  emitter.spawn};
+	    emitter.layering,      emitter.pull,   emitter.slots,      emitter.spawn};
 
 	// A particle 2 m along its frame's +z is 8 m ahead of the camera, which looks along -z; with the
 	// view turned half about y, it is 8 m behind.
@@ -767,4 +770,87 @@ TEST_CASE(
 	CHECK(Glsl::ParticleSoftFade(2.0f, 0.5f) == 1.0f);
 	CHECK(Glsl::ParticleSoftFade(-1.0f, 0.5f) == 0.0f);
 	CHECK(Glsl::ParticleSoftFade(0.0f, 0.0f) == 1.0f);
+}
+
+
+TEST_CASE("Particles: a pull moves a particle as the time it has had says, however it was cut")
+{
+	const glm::vec3 pull{0.0f, -9.81f, 0.0f};
+	const GpuParticle born{{0.0f, 3.0f, 0.0f, 0.0f}, {4.0f, 1.0f, 0.0f, 2.0f}};
+	for (const float drag : {0.0f, 0.3f, 0.9f})
+	{
+		CAPTURE(drag);
+		GpuParticle cut = born;
+		for (int step = 0; step < 50; ++step)
+			cut = StepParticle(cut, 0.01f, drag, pull);
+		const GpuParticle whole = StepParticle(born, 0.5f, drag, pull);
+		CHECK(glm::distance(glm::vec3{cut.positionAge}, glm::vec3{whole.positionAge}) < 1e-3f);
+		CHECK(
+		    glm::distance(glm::vec3{cut.velocityLifetime}, glm::vec3{whole.velocityLifetime}) < 1e-3f);
+		if (drag == 0.0f)
+			CHECK(whole.positionAge.y == Approx(3.0f + 0.5f - 0.5f * 9.81f * 0.25f).epsilon(1e-3));
+	}
+
+	// None is no pull, to the bit.
+	const GpuParticle free = StepParticle(born, 0.1f, 0.0f);
+	CHECK(free.positionAge.y == 3.0f + 1.0f * 0.1f);
+}
+
+
+TEST_CASE("Particles: a burst on a cue is of the cue's own moment, the same however frames fall")
+{
+	ParticleEmitterComponent emitter;
+	emitter.active = false;
+	emitter.burst = 40;
+	emitter.burstOn = "tube.strike";
+	emitter.lifetime = 1.0f;
+	emitter.lifetimeJitter = 0.5f;
+	emitter.speed = 5.0f;
+	emitter.speedJitter = 0.8f;
+	emitter.spread = 1.3f;
+	emitter.radius = 0.02f;
+	emitter.pull = {0.0f, -9.81f, 0.0f};
+	emitter.capacity = 64;
+
+	// The moment 0.105 s in, seen half a second in, by frames so many a second.
+	const auto after = [&](int rate)
+	{
+		ParticlePool pool{64};
+		std::vector<GpuParticle> slots(64);
+		ParticleEmitterComponent played = emitter;
+		for (int frame = 1; frame <= rate / 2; ++frame)
+		{
+			const double now = static_cast<double>(frame) / rate;
+			if (played.pulses == 0 && now >= 0.105)
+			{
+				played.pulses = 1;
+				played.pulseAge = now - 0.105;
+			}
+			for (const EmitterDraw &draw : Step(pool, {At(1, played, {})}, 1.0 / rate))
+			{
+				Dispatch(slots, draw.gpu);
+				for (const GpuParticle &particle : slots)
+					if (particle.velocityLifetime.w > 0.0f)
+						CHECK(
+						    glm::length(glm::dvec3{particle.positionAge} - draw.bounds.centre) <=
+						    draw.bounds.radius + 1e-3);
+			}
+		}
+		return slots;
+	};
+	const std::vector<GpuParticle> coarse = after(30);
+	const std::vector<GpuParticle> fine = after(480);
+	int alive = 0;
+	for (std::size_t slot = 0; slot < coarse.size(); ++slot)
+	{
+		CHECK((coarse[slot].velocityLifetime.w > 0.0f) == (fine[slot].velocityLifetime.w > 0.0f));
+		if (!(coarse[slot].velocityLifetime.w > 0.0f))
+			continue;
+		++alive;
+		CHECK(coarse[slot].positionAge.w == Approx(0.395f).epsilon(1e-3));
+		CHECK(
+		    glm::distance(glm::vec3{coarse[slot].positionAge}, glm::vec3{fine[slot].positionAge}) <
+		    2e-3f);
+	}
+	CHECK(alive > 20);
 }

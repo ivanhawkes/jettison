@@ -96,6 +96,13 @@ jettison_use_shared_assets(render_test)
 jettison_use_content(render_test jettison_test_content)
 set_property(TARGET render_test PROPERTY FOLDER "Test")
 target_link_libraries(render_test PRIVATE Jettison::App jettison_warnings)
+if(JETTISON_BUILD_TESTS)
+	# The hall's lights against its sounds and its sparks, in a recording on lavapipe.
+	set(hall_output "${CMAKE_CURRENT_BINARY_DIR}/hall")
+	file(MAKE_DIRECTORY "${hall_output}")
+	add_test(NAME hall COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/check_hall.py" $<TARGET_FILE:render_test>
+		"${content_cooked}" "${hall_output}")
+endif()
 
 # The belt benchmark (J72): the station kit with 10,000 rocks, each a body in the simulation and a
 # proxy in the scene, over the same content.

@@ -376,6 +376,17 @@ class Renderer : private GradeTables
 		return m_cinematicHair;
 	}
 
+	// IRenderer::SetReduceFlashing.
+	void SetReduceFlashing(bool enabled)
+	{
+		m_reduceFlashing = enabled;
+	}
+
+	bool GetReduceFlashing() const
+	{
+		return m_reduceFlashing;
+	}
+
 	// The share of the frame's light bloom spreads, 0 for none (docs/rendering-effects.md, "Bloom").
 	void SetBloom(float strength)
 	{
@@ -1476,6 +1487,7 @@ class Renderer : private GradeTables
 	std::uint64_t m_textureBudget{0};
 	bool m_ambientOcclusion{true};
 	bool m_cinematicHair{false};
+	bool m_reduceFlashing{false};
 
 	// Occlusion culling: whether it is asked for; whether this frame does it, having meshlets in its
 	// view; the pyramids' layout, for the targets' size; and the camera and projection that drew the
@@ -1556,6 +1568,13 @@ class Renderer : private GradeTables
 	// The lights a reflection's hits are lit by, in view or not, which follow the view's in the light
 	// list.
 	std::vector<GpuLight> m_mirroredLights;
+
+	// How much each of the scene's lights gave last frame and gives now, in the order they are walked,
+	// and whether one in view has come on, gone out or changed as sharply since, so that no pixel holds
+	// what it lit (temporal.frag).
+	std::vector<std::pair<entt::entity, float>> m_lastLightGives;
+	std::vector<std::pair<entt::entity, float>> m_lightGives;
+	bool m_frameLightJumped{false};
 	std::vector<GpuBody> m_bodyScratch;
 	std::vector<std::uint32_t> m_drawBodies;
 	float m_clusterRange{kDefaultClusterRange};
