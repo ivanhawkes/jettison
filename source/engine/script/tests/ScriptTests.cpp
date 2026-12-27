@@ -871,11 +871,16 @@ TEST_CASE("Script: a script whose module changes is loaded again, and one that n
 	CHECK(pings() == std::vector<std::int32_t>{1});
 
 	// The module rebuilt, here as the same script in Rust: its handlers start again.
+	Core::SetLogLevel("resource", Core::Severity::Debug);
+	const Test::LogCapture reloads{"resource", Core::Severity::Debug};
 	const Said said;
 	std::filesystem::copy_file(
 	    modules / kEventModules[1], live, std::filesystem::copy_options::overwrite_existing);
 	CHECK(host.ReloadChanged() == 1);
-	CHECK(said.Contains("Script 'events': its module changed, and it was loaded again"));
+	CHECK(reloads.Messages() == std::vector<std::string>{"'live.wasm' reloaded"});
+	// And no second line, of it being loaded.
+	CHECK(said.Records().empty());
+	Core::ResetLogLevel("resource");
 	CHECK(pings() == std::vector<std::int32_t>{0});
 
 	// A module that no longer loads leaves the one before it running, and is not tried again until

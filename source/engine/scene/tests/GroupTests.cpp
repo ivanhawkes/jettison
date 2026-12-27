@@ -452,7 +452,12 @@ TEST_CASE("Groups: a group's file changed is every placement's change, in place"
 		fixture.scratch.Put("base/groups/lamp.yaml", lamp);
 	};
 	change("range: 6, color: [1, 0.5, 0.25]", "range: 5, color: [0, 1, 0]");
+	Core::SetLogLevel("resource", Core::Severity::Debug);
+	const Test::LogCapture said{"resource", Core::Severity::Debug};
 	CHECK(fixture.scene.ReloadChangedGroups() == 3);
+	// One line, though three placements are of it.
+	CHECK(said.Messages() == std::vector<std::string>{"'groups/lamp.yaml' reloaded"});
+	Core::ResetLogLevel("resource");
 	CHECK(fixture.scene.ReloadChangedGroups() == 0);
 	CHECK(fixture.Get<LightComponent>("near/bulb").range == 5.0f);
 	CHECK(fixture.Get<LightComponent>("extra/bulb").range == 5.0f);

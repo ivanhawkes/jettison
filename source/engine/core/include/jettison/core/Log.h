@@ -42,6 +42,10 @@ struct Category
 	std::string_view name;
 };
 
+// The category of every "'<path>' reloaded" line, whichever module read the file again, so one
+// level shows them all.
+inline constexpr Category kResourceLog{"resource"};
+
 // One message, as a callback sees it. The views are valid for the duration of the call only.
 struct LogRecord
 {

@@ -1,4 +1,5 @@
 #include <jettison/core/Bytes.h>
+#include <jettison/test/LogCapture.h>
 #include <jettison/vfs/FileSystem.h>
 #include <jettison/vfs/Pack.h>
 
@@ -11,6 +12,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <future>
 #include <limits>
@@ -552,7 +554,13 @@ TEST_CASE("Pack: a pack replaced on the disk is read as it was mounted until the
 	const auto before = files.Find("note.txt");
 
 	// Refreshed, the new pack is read, and its files' info shows the change.
+	Jettison::Core::SetLogLevel("resource", Jettison::Core::Severity::Debug);
+	const Jettison::Test::LogCapture said{"resource", Jettison::Core::Severity::Debug};
 	files.Refresh();
+	CHECK(
+	    said.Messages() ==
+	    std::vector<std::string>{std::format("'{}' reloaded", scratch.Path("base.pack").string())});
+	Jettison::Core::ResetLogLevel("resource");
 	CHECK(Text(files.Read("note.txt")) == "second, and at another size");
 	CHECK(files.Exists("aaa-first.txt"));
 	CHECK(files.Find("note.txt") != before);
@@ -586,7 +594,9 @@ TEST_CASE("Pack: a reader on another thread is answered while a Refresh opens th
 		                         }};
 		    answered = found.wait_for(std::chrono::seconds{2}) == std::future_status::ready;
 	    });
+	Jettison::Core::SetLogLevel("resource", Jettison::Core::Severity::Debug);
 	files.Refresh();
+	Jettison::Core::ResetLogLevel("resource");
 	Jettison::Core::RemoveLogCallback(id);
 	REQUIRE(reader.joinable());
 	reader.join();

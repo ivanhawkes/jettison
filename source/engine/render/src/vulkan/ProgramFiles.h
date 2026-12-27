@@ -67,13 +67,13 @@ class ProgramFiles
 	bool Has(const std::string &program, ShaderStage stage) const;
 
 	// The programs one of whose files has changed since it was read, or that another mount's file
-	// now shadows or no longer does, by name, each with a file that changed. A change is given once
+	// now shadows or no longer does, by name, each with its files that changed. A change is given once
 	// it has settled: the call before saw the file as it is now, so a file being written (glslc
 	// writes in place) is never read half done, and one that keeps changing waits. Nothing is given
 	// while any file is still changing, so a program's build reads none of its siblings, or the
 	// meshlet programs' shared task stage, half written. Each change is
 	// given once: what the files are now is what the next call compares with. Called once a poll.
-	std::map<std::string, std::string> TakeChanged();
+	std::map<std::string, std::vector<std::string>> TakeChanged();
 
   private:
 	// The file at the path as one of the program's, recorded before it is read.

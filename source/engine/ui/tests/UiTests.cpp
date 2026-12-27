@@ -1,3 +1,4 @@
+#include <jettison/test/LogCapture.h>
 #include <jettison/ui/UiSystem.h>
 
 #include <jettison/core/File.h>
@@ -889,7 +890,11 @@ TEST_CASE("Ui: a stylesheet changed on the disk restyles the document that links
 	scratch.Put(
 	    "base/ui/panel.rcss",
 	    "#panel { display: block; width: 50px; height: 50px; background-color: #336699; }");
+	Core::SetLogLevel("resource", Core::Severity::Debug);
+	const Test::LogCapture said{"resource", Core::Severity::Debug};
 	CHECK(ui.ReloadChanged() == 1);
+	CHECK(said.Messages() == std::vector<std::string>{"'ui/panel.rcss' reloaded"});
+	Core::ResetLogLevel("resource");
 	ui.Update(0.1);
 	CHECK(DrawnWidth(ui.Overlay()) == doctest::Approx(50.0f));
 	CHECK(ui.IsShown(document));

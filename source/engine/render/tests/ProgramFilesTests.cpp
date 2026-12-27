@@ -148,7 +148,7 @@ TEST_CASE("Program files: a changed file names its program alone, once")
 	CHECK(programs.TakeChanged().empty());
 	const auto changed = programs.TakeChanged();
 	REQUIRE(changed.size() == 1);
-	CHECK(changed.at("lamp") == "shaders/lamp.frag.spv");
+	CHECK(changed.at("lamp") == std::vector<std::string>{"shaders/lamp.frag.spv"});
 	CHECK(programs.TakeChanged().empty());
 
 	// A mod's file over the base's is a change, and so is its going.
@@ -177,7 +177,9 @@ TEST_CASE("Program files: a descriptor is recorded as read, and given once it ha
 
 	put("base", "version: 1\nparameters: []\n");
 	CHECK(descriptors.TakeChanged().empty());
-	CHECK(descriptors.TakeChanged().at("lamp") == ProgramDescriptorPath("lamp"));
+	CHECK(
+	    descriptors.TakeChanged().at("lamp") ==
+	    std::vector<std::string>{ProgramDescriptorPath("lamp")});
 	CHECK(descriptors.TakeChanged().empty());
 
 	// A mod's descriptor over the base's counts, and a missing one is refused, once.

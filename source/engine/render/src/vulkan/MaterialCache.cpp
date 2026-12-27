@@ -499,16 +499,21 @@ std::size_t MaterialCache::ReloadChangedPrograms(std::span<const std::string> re
 	std::size_t reloaded = 0;
 	if (!rebuilt.empty())
 		++m_programsRevision;
-	for (const auto &[name, path] : m_descriptors.TakeChanged())
+	for (const auto &[name, paths] : m_descriptors.TakeChanged())
 	{
+		// Less the stage files the pipeline cache reads too, which its ReloadChanged says.
+		const auto sayReloaded = [&]
+		{
+			for (const std::string &path : paths)
+				if (!m_pipelines.Reads(path))
+					Core::Log(Core::Severity::Debug, Core::kResourceLog, "'{}' reloaded", path);
+		};
 		const auto found = m_programs.find(name);
 		if (found == m_programs.end())
 		{
 			++m_programsRevision;
 			++reloaded;
-			Core::Log(
-			    Core::Severity::Info, kRender,
-			    "'{}' changed, and program '{}' is made again where it is next used", path, name);
+			sayReloaded();
 			continue;
 		}
 		try
@@ -520,13 +525,12 @@ std::size_t MaterialCache::ReloadChangedPrograms(std::span<const std::string> re
 			Core::Log(
 			    Core::Severity::Warning, kRender,
 			    "'{}' changed, and program '{}' cannot be read again ({}); it keeps its descriptor",
-			    path, name, error.what());
+			    paths.front(), name, error.what());
 			continue;
 		}
 		++m_programsRevision;
 		++reloaded;
-		Core::Log(
-		    Core::Severity::Info, kRender, "'{}' changed, and program '{}' was read again", path, name);
+		sayReloaded();
 	}
 	return reloaded;
 }

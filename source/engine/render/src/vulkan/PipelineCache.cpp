@@ -44,7 +44,7 @@ std::vector<std::string> PipelineCache::ReloadChanged()
 {
 	std::vector<Owned<VkPipeline>> replaced;
 	std::vector<std::string> reloaded;
-	for (const auto &[program, path] : m_files.TakeChanged())
+	for (const auto &[program, paths] : m_files.TakeChanged())
 	{
 		// Every pipeline of the program built before any is replaced, so one that fails leaves the
 		// program as it was rather than half new.
@@ -64,8 +64,8 @@ std::vector<std::string> PipelineCache::ReloadChanged()
 		{
 			Core::Log(
 			    Core::Severity::Warning, kRender,
-			    "'{}' changed, and program '{}' did not build again ({}); it keeps its pipelines", path,
-			    program, error.what());
+			    "'{}' changed, and program '{}' did not build again ({}); it keeps its pipelines",
+			    paths.front(), program, error.what());
 			continue;
 		}
 		for (auto &[pSlot, pipeline] : built)
@@ -74,10 +74,8 @@ std::vector<std::string> PipelineCache::ReloadChanged()
 			*pSlot = std::move(pipeline);
 		}
 		reloaded.push_back(program);
-		Core::Log(
-		    Core::Severity::Info, kRender,
-		    "'{}' changed, and program '{}' was built again: {} pipelines", path, program,
-		    built.size());
+		for (const std::string &path : paths)
+			Core::Log(Core::Severity::Debug, Core::kResourceLog, "'{}' reloaded", path);
 	}
 
 	// The frames in flight may still be drawing with what was replaced. A reload is a developer's

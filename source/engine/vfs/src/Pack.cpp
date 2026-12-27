@@ -510,9 +510,7 @@ class ReopeningPackSource final : public Detail::Source
 				const std::scoped_lock lock{m_mutex};
 				m_current = std::move(next);
 			}
-			Core::Log(
-			    Core::Severity::Info, kVfs, "the pack {} changed and was opened again",
-			    m_path.string());
+			Core::Log(Core::Severity::Debug, Core::kResourceLog, "'{}' reloaded", m_path.string());
 		}
 		catch (const std::runtime_error &problem)
 		{

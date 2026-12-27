@@ -1072,12 +1072,19 @@ TEST_CASE("MaterialCache: a material whose program could not be made resolves on
 
 	// The stage put back, which no pipeline was built from, and the descriptor corrected, which no
 	// program was made from: each material is drawn, with neither material changed.
+	Core::SetLogLevel("resource", Core::Severity::Debug);
+	const Test::LogCapture said{"resource", Core::Severity::Debug};
+	const auto count = [&](const std::string &line)
+	{ return std::ranges::count(said.Messages(), line); };
 	std::filesystem::rename(root / "kept.frag.spv", fragment);
 	CHECK(reload() > 0);
+	CHECK(count("'shaders/first.frag.spv' reloaded") == 1);
 	CHECK(drawn(first));
 	WriteText(shaders / "second.program.yaml", kProgram);
 	CHECK(reload() > 0);
+	CHECK(count("'shaders/second.program.yaml' reloaded") == 1);
 	CHECK(drawn(second));
+	Core::ResetLogLevel("resource");
 }
 
 

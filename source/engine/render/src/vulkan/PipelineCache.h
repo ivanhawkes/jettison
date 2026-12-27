@@ -211,6 +211,12 @@ class PipelineCache
 	// a file of it changes again. Between frames only: no command buffer may be being recorded.
 	std::vector<std::string> ReloadChanged();
 
+	// Whether a pipeline's build has read the file, so ReloadChanged says when it is taken up again.
+	bool Reads(const std::string &path) const
+	{
+		return m_files.Recorded(path).has_value();
+	}
+
 	std::size_t Size() const
 	{
 		return m_pipelines.size() + m_computePipelines.size();

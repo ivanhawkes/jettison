@@ -19,8 +19,6 @@ namespace Jettison::Resource
 {
 namespace
 {
-constexpr Core::Category kResource{"resource"};
-
 // What a file was when it was read: the mount it was found in, when it was written, and its size
 // (Vfs::FileInfo). A change in any of them is a change worth a reload, so a mod's file appearing
 // over the base's counts as one; nothing is a file that was in no mount.
@@ -361,8 +359,8 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 			const bool again = slot.revision > 1;
 			if (!silent)
 				Core::Log(
-				    again ? Core::Severity::Debug : Core::Severity::Trace, kResource, "'{}' {}",
-				    slot.path, again ? "reloaded" : "loaded");
+				    again ? Core::Severity::Debug : Core::Severity::Trace, Core::kResourceLog,
+				    "'{}' {}", slot.path, again ? "reloaded" : "loaded");
 			return true;
 		}
 
@@ -370,7 +368,7 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 		// file should not take the resource away. A value that is not kept has had a revision.
 		const bool kept = slot.revision > 0;
 		Core::Log(
-		    Core::Severity::Warning, kResource, "'{}' {}: {}", slot.path,
+		    Core::Severity::Warning, Core::kResourceLog, "'{}' {}: {}", slot.path,
 		    kept ? "did not reload, and keeps its last value" : "did not load", result.error);
 		slot.error = std::move(result.error);
 		if (!kept)

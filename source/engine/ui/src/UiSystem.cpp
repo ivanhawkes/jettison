@@ -35,6 +35,13 @@ bool g_live = false;
 constexpr std::array<std::string_view, 2> kFontExtensions{".ttf", ".otf"};
 
 
+bool IsFontPath(std::string_view path)
+{
+	return std::ranges::any_of(
+	    kFontExtensions, [path](std::string_view extension) { return path.ends_with(extension); });
+}
+
+
 // The characters a face maps, read with a FreeType of its own, since RmlUi's font engine answers a
 // character no face has with its replacement and says nothing.
 std::vector<char32_t> Characters(const std::vector<std::byte> &bytes)
@@ -261,9 +268,7 @@ std::size_t UiSystem::LoadFallbackFonts(std::string_view virtualDirectory, std::
 	for (const std::string &path : m_pState->files.Enumerate(virtualDirectory))
 	{
 		const std::optional<Vfs::FileInfo> found = m_pState->files.Find(path);
-		const bool font = std::ranges::any_of(
-		    kFontExtensions, [&path](std::string_view extension) { return path.ends_with(extension); });
-		if (!font || !found || found->mount < firstMount)
+		if (!IsFontPath(path) || !found || found->mount < firstMount)
 			continue;
 		LoadFont(path, true);
 		++loaded;
@@ -492,16 +497,20 @@ std::size_t UiSystem::ReloadChanged()
 	Rml::Factory::ClearTemplateCache();
 	m_pState->MarkAllDirty();
 	std::size_t reloaded = 0;
+	std::vector<std::string> refused;
 	for (Detail::DocumentSlot &slot : m_pState->documents)
 	{
 		if (slot.pDocument == nullptr)
 			continue;
 		if (ReadAgain(*m_pState, slot))
 			++reloaded;
+		else
+			refused.push_back(slot.path);
 	}
-	Core::Log(
-	    Core::Severity::Info, kUi, "'{}' changed, and {} documents were read again", changed.front(),
-	    reloaded);
+	// Not a font: RmlUi keeps the face it loaded.
+	for (const std::string &path : changed)
+		if (!IsFontPath(path) && std::ranges::find(refused, path) == refused.end())
+			Core::Log(Core::Severity::Debug, Core::kResourceLog, "'{}' reloaded", path);
 	return reloaded;
 }
 

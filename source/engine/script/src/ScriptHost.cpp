@@ -480,6 +480,9 @@ struct ScriptHost::Impl
 	std::map<std::string, std::unique_ptr<Script>, std::less<>> scripts;
 	std::map<std::string, Script *, std::less<>> answers;
 
+	// ReloadChanged is loading, and says so itself.
+	bool reloading{false};
+
 	// Every script's keys, loaded or not.
 	ScriptStore store;
 	Bindings bindings;
@@ -1281,11 +1284,14 @@ void ScriptHost::Load(std::string_view name, const ScriptDefinition &definition)
 	Script &loaded = *m_pImpl->scripts.emplace(std::string{name}, std::move(pScript)).first->second;
 	for (const InputFunction &input : loaded.definition.inputs)
 		m_pImpl->answers.emplace(input.input, &loaded);
-	Core::Log(
-	    Core::Severity::Info, kScript, "Script '{}': {} loaded, {} handler(s), {} input(s), granted {}",
-	    loaded.name, loaded.definition.module, loaded.handlers.size(), loaded.definition.inputs.size(),
-	    loaded.definition.capabilities.empty() ? std::string{"nothing"}
-	                                           : Core::Join(loaded.definition.capabilities, ", "));
+	// ReloadChanged says its own.
+	if (!m_pImpl->reloading)
+		Core::Log(
+		    Core::Severity::Info, kScript,
+		    "Script '{}': {} loaded, {} handler(s), {} input(s), granted {}", loaded.name,
+		    loaded.definition.module, loaded.handlers.size(), loaded.definition.inputs.size(),
+		    loaded.definition.capabilities.empty() ? std::string{"nothing"}
+		                                           : Core::Join(loaded.definition.capabilities, ", "));
 }
 
 
@@ -1339,15 +1345,18 @@ std::size_t ScriptHost::ReloadChanged()
 		changed.push_back({name, pScript->definition, info});
 	}
 	std::size_t reloaded = 0;
+	std::set<std::string> said;
 	for (const auto &[name, definition, info] : changed)
 	{
 		try
 		{
+			m_pImpl->reloading = true;
 			Load(name, definition);
 			++reloaded;
-			Core::Log(
-			    Core::Severity::Info, kScript,
-			    "Script '{}': its module changed, and it was loaded again", name);
+			// One line a module, however many scripts are of it.
+			if (said.insert(definition.module).second)
+				Core::Log(
+				    Core::Severity::Debug, Core::kResourceLog, "'{}' reloaded", definition.module);
 		}
 		catch (const std::exception &error)
 		{
@@ -1361,6 +1370,7 @@ std::size_t ScriptHost::ReloadChanged()
 			    error.what());
 		}
 	}
+	m_pImpl->reloading = false;
 	return reloaded;
 }
 

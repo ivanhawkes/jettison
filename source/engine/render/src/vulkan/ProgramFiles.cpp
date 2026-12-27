@@ -215,7 +215,7 @@ bool ProgramFiles::Has(const std::string &program, ShaderStage stage) const
 }
 
 
-std::map<std::string, std::string> ProgramFiles::TakeChanged()
+std::map<std::string, std::vector<std::string>> ProgramFiles::TakeChanged()
 {
 	// A rebuild writes several files: while any is still being written, a program given now could read
 	// a sibling stage half done, or the task stage every meshlet program shares, so none is.
@@ -232,7 +232,7 @@ std::map<std::string, std::string> ProgramFiles::TakeChanged()
 			writing = true;
 		}
 	}
-	std::map<std::string, std::string> changed;
+	std::map<std::string, std::vector<std::string>> changed;
 	if (writing)
 		return changed;
 	for (auto &[path, file] : m_files)
@@ -240,7 +240,7 @@ std::map<std::string, std::string> ProgramFiles::TakeChanged()
 		{
 			file.changing = false;
 			file.info = file.seen;
-			changed.try_emplace(file.program, path);
+			changed[file.program].push_back(path);
 		}
 	return changed;
 }

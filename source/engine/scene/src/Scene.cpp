@@ -1547,15 +1547,15 @@ std::size_t Scene::ReloadChangedGroups()
 
 	// A pack rebuilt on the disk is opened again first, as the resource manager does before it looks.
 	pMounts->Refresh();
-	bool looked = false;
+	std::vector<std::string> looked;
 	for (auto &[path, group] : files)
 		if (std::vector<std::optional<Vfs::FileInfo>> stamps = StampsOf(*pMounts, path);
 		    stamps != group.stamps)
 		{
 			group.stamps = std::move(stamps);
-			looked = true;
+			looked.push_back(path);
 		}
-	if (!looked)
+	if (looked.empty())
 		return 0;
 
 	// Every placement's parts as the files were and as they are, the scene checked whole with the new
@@ -1627,8 +1627,8 @@ std::size_t Scene::ReloadChangedGroups()
 		return 0;
 	}
 	files = std::move(fresh);
-	Core::Log(
-	    Core::Severity::Info, kScene, "A group's file changed, and {} placements with it", changed);
+	for (const std::string &path : looked)
+		Core::Log(Core::Severity::Debug, Core::kResourceLog, "'{}' reloaded", path);
 	return changed;
 }
 
