@@ -29,5 +29,8 @@ A tree far off drawn by something cheaper than its triangles, and a wood further
 - **The change** from the model to the picture by the dithered fade the levels of detail have.
 - Any far model may use one, not plants alone.
 
-**Done when** a wood on a hillside changes from models to pictures with nothing a viewer would notice, and its cost is
+- **The budget,** at 2560x1440 on the RTX 5060 Ti: 2.5 ms from 30 m up at the edge of the sample's wood of a thousand, prepass, opaque and shadows together. It
+  [is 10.3 of the first two](../../../rendering.md#trees), nearly all of it trees far off.
+
+**Done when** a wood on a hillside changes from models to pictures with nothing a viewer would notice, within that budget, and its cost is
 measured both ways.

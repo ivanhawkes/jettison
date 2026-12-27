@@ -7,6 +7,7 @@
 
 #include <jettison/render/DepthPyramid.h>
 #include <jettison/render/MeshletCull.h>
+#include <jettison/render/Plants.h>
 
 namespace Jettison::Render
 {
@@ -96,8 +97,12 @@ struct FrameUBO
 	// The scene's, x: the exposure value it starts from, y and z: the least and the most it adapts
 	// between; w: 1 to start from it in this frame.
 	alignas(16) glm::vec4 exposureRange{0.0f};
+
+	// The scene's wind, and as it was in the last frame, seen from this one's camera.
+	alignas(16) GpuWind wind;
+	alignas(16) GpuWind lastWind;
 };
-static_assert(sizeof(FrameUBO) == 1744);
+static_assert(sizeof(FrameUBO) == 1808);
 static_assert(offsetof(FrameUBO, projection) == 64);
 static_assert(offsetof(FrameUBO, sunDirection) == 128);
 static_assert(offsetof(FrameUBO, sunColorLux) == 144);
@@ -118,6 +123,8 @@ static_assert(offsetof(FrameUBO, pyramidLevels) == 1472);
 static_assert(offsetof(FrameUBO, glossy) == 1696);
 static_assert(offsetof(FrameUBO, exposing) == 1712);
 static_assert(offsetof(FrameUBO, exposureRange) == 1728);
+static_assert(offsetof(FrameUBO, wind) == 1744);
+static_assert(offsetof(FrameUBO, lastWind) == 1776);
 
 // exposure.glsl's kMeterBins, and the pixels across and down that one of is metered.
 inline constexpr std::uint32_t kMeterBins = 256;

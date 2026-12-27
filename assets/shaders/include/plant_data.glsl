@@ -101,8 +101,6 @@ layout(buffer_reference, std430, buffer_reference_align = 4) PLANTS_PLACED buffe
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer PlantFrame
 {
-	Wind wind;
-	Wind lastWind;
 	// How far the camera moved over the last frame, in metres.
 	vec4 moved;
 	PlantModels models;

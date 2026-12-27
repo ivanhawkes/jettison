@@ -61,14 +61,13 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Me
 	uvec2 pages[];
 };
 
-// Where a tree's part stands in its tree (Render::GpuTreePlace): its place and scale, its turn, a
-// quaternion as four snorm16, and its bone.
+// Where a tree's part stands in its tree (Render::GpuTreePlace): its place and scale, and its turn, a
+// quaternion as four snorm16.
 struct TreePlace
 {
 	vec4 at;
 	uvec2 turn;
-	uint bone;
-	uint unused;
+	uvec2 unused;
 };
 
 // How many times the error of another model's cut a tree's parts are cut by: leaves by the thousand hide it, and half
@@ -143,6 +142,38 @@ vec4 TurnOf(TreePlace place)
 vec3 Turned(vec4 turn, vec3 direction)
 {
 	return direction + 2.0 * cross(turn.xyz, cross(turn.xyz, direction) + turn.w * direction);
+}
+
+// How many pixels a metre is at a tree where it begins to sway, and where it sways whole: there the top of one is
+// carried some three of them.
+const float kTreeSwaysFrom = 15.0;
+const float kTreeSwaysWhole = 30.0;
+
+// The wind at the tree the transform puts in render space.
+TreeWind WindAtTree(mat4 model, Wind wind)
+{
+	float pixels = abs(frame.projection[1][1]) * frame.clusterTile.w * 0.5 / max(length(model[3].xyz), 0.01);
+
+	// Its turn about its trunk sets it apart from its neighbours.
+	float own = 3.1 * model[0].x + 2.3 * model[0].z;
+	return TreeWindAt(model[3].xz, own, smoothstep(kTreeSwaysFrom, kTreeSwaysWhole, pixels), wind);
+}
+
+// A way or a distance in render space along the axes of a transform of one scale, and in its metres.
+vec3 WithinTree(mat4 model, vec3 carried)
+{
+	return carried * mat3(model) / dot(model[0].xyz, model[0].xyz);
+}
+
+// How far the wind carries a place in the tree, which is in a part whose root is there, both in the tree's space, as
+// the result is. What stands in it many times is a branch, with leaves.
+vec3 CarriedInTree(mat4 model, vec3 place, vec3 root, TreeWind tree)
+{
+	mat3 axes = mat3(model);
+	vec3 carried = TreeCarried(axes * place, tree);
+	if (draw.places > 1u)
+		carried += LeafFlutter(axes * (place - root), dot(root, vec3(2.1, 3.7, 2.9)), tree);
+	return WithinTree(model, carried);
 }
 
 #endif

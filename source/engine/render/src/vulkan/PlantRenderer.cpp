@@ -39,8 +39,6 @@ static_assert(offsetof(PlantPushConstants, plants) == 8);
 // As plant_data.glsl's PlantFrame.
 struct GpuPlantFrame
 {
-	GpuWind wind;
-	GpuWind lastWind;
 	glm::vec4 moved{0.0f};
 	VkDeviceAddress models{0};
 	VkDeviceAddress tiles{0};
@@ -49,8 +47,8 @@ struct GpuPlantFrame
 	VkDeviceAddress commands{0};
 	VkDeviceAddress unused{0};
 };
-static_assert(sizeof(GpuPlantFrame) == 128);
-static_assert(offsetof(GpuPlantFrame, models) == 80);
+static_assert(sizeof(GpuPlantFrame) == 64);
+static_assert(offsetof(GpuPlantFrame, models) == 16);
 
 // As its PlantInstance and PlantCommand, which the GPU alone writes.
 constexpr VkDeviceSize kInstanceBytes = 32;
@@ -61,10 +59,6 @@ constexpr std::size_t kMostPatches = 16'384;
 
 // What the frame's lists start at, in patches, so that a walk does not make them again each few steps.
 constexpr std::size_t kLeastPatches = 1'024;
-
-// The scene's wind, in metres a second along x and z.
-// shortcut: the same light breeze in every scene, a scene's own once a game asks for weather.
-constexpr glm::dvec2 kBreeze{3.2, 1.4};
 
 constexpr VkBufferUsageFlags kAddressed =
     VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
@@ -148,7 +142,7 @@ void PlantRenderer::Collect(
 	const PlantReach reach = ReachOf(m_detail);
 	if (reach.distance <= 0.0f)
 	{
-		m_last.reset();
+		m_lastCamera.reset();
 		return;
 	}
 	const Frustum frustum = ViewFrustum(camera, aspect);
@@ -326,8 +320,8 @@ void PlantRenderer::Collect(
 		}
 	}
 	if (!m_runs.empty())
-		Upload(m_slots[slot], camera, seconds);
-	m_last = {seconds, camera.position};
+		Upload(m_slots[slot], camera);
+	m_lastCamera = camera.position;
 }
 
 
@@ -344,7 +338,7 @@ void PlantRenderer::Fit(
 }
 
 
-void PlantRenderer::Upload(Slot &slot, const CameraView &camera, double seconds)
+void PlantRenderer::Upload(Slot &slot, const CameraView &camera)
 {
 	const VkDeviceSize patches = std::bit_ceil(std::max(m_patches.size(), kLeastPatches));
 	const VkDeviceSize models = sizeof(GpuPlantFrame);
@@ -359,10 +353,7 @@ void PlantRenderer::Upload(Slot &slot, const CameraView &camera, double seconds)
 
 	const VkDeviceAddress start = m_pDeviceContext->GetBufferAddress(slot.frame);
 	GpuPlantFrame frame;
-	frame.wind = WindAt(kBreeze, camera.position, seconds);
-	const Then last = m_last.value_or(Then{seconds, camera.position});
-	frame.lastWind = WindAt(kBreeze, camera.position, last.seconds);
-	frame.moved = glm::vec4{glm::vec3{camera.position - last.camera}, 0.0f};
+	frame.moved = glm::vec4{glm::vec3{camera.position - m_lastCamera.value_or(camera.position)}, 0.0f};
 	frame.models = start + models;
 	frame.tiles = start + tiles;
 	frame.patches = start + first;

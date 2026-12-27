@@ -11,7 +11,7 @@ A tree's leaves as real triangles are millions, too many to keep a copy of for e
 | Idea | What it is | Here |
 | --- | --- | --- |
 | Parts | A trunk, and a few branches or fronds placed many times on it. Epic says its largest tree went from 3.5 GB to 29 MB | J173 |
-| Bones for the wind | A small skeleton a tree, moved on the GPU, and still once the tree is small on the screen. No collision with players in Epic's | J173 |
+| Bones for the wind | A small skeleton a tree, moved on the GPU, and still once the tree is small on the screen. No collision with players in Epic's | [One rule](rendering.md#trees) of a place in the tree instead, with no bones |
 | Detail by cluster | Triangles thinned out a small cluster at a time | [Built](rendering.md#drawing-meshlets) |
 | Voxels far off | A cluster becomes voxels of about a pixel where those err less than its triangles, each with the spread of its normals: simplified leaves vanish, and these do not | [J136d](kanban/01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md) settles it |
 | No record a tree | The furthest wood is one model of its ground | J136d |
@@ -44,7 +44,7 @@ was not read. They are made for Unreal's editor, and their file formats are not 
 ## The way chosen
 
 1. **One tree made in Blender** by our own script: a trunk, two or three branches placed many times, and a few bones.
-2. **The engine takes parts, places and bones,** and nothing of the tool that made them, so tools can change later. Blender's
+2. **The engine takes parts and places,** and nothing of the tool that made them, so tools can change later. Blender's
    exporter writes one mesh for many places.
 3. **Voxels or pictures** for far off, settled with that tree (J136d).
 4. **Then a tool** to make many: The Grove if its licence allows a game, or Megaplants if they come out of Unreal cleanly.
@@ -55,16 +55,15 @@ One glTF, as Blender's exporter writes a scene of it, with `tree: true` in the s
 
 | In the scene | What it is |
 | --- | --- |
-| The one skin's joints | The tree's bones |
-| The mesh with that skin | The trunk and its limbs |
-| Every other mesh node | A place of a part, hung from the nearest joint above it, of one scale along its axes. Nodes of one mesh are one part |
+| A mesh node | A place of a part, of one scale along its axes. Nodes of one mesh are one part. One that stands there once is the trunk with its limbs, and one of many a branch, whose leaves flutter |
+| A skin and its joints | Left out: a skinned mesh is taken at rest. They stay in the Blender file and the source glTF, for a tree that falls or a bought one's rig |
 | `far-<mesh>` | A coarse mesh that stands for that part far off, and is not itself placed. A part without one is merged as it is |
 
 The cook makes one GLB and its [page file](rendering.md#the-meshlet-page-file) of it (`Geometry::WriteTree`):
 
 - **Its default scene is the tree far off:** all the parts at rest, by their coarse meshes, merged into one mesh. So whatever knows nothing of trees sees a model like any other.
-- **Each part is a mesh of its own, stored once,** in a second scene, `tree-parts`: the bones, and under each a node a part with all its places
-  there (`EXT_mesh_gpu_instancing`). `Geometry::ReadTree` reads it.
+- **Each part is a mesh of its own, stored once,** in a second scene, `tree-parts`: a node a part with all its places
+  (`EXT_mesh_gpu_instancing`). `Geometry::ReadTree` reads it.
 
 A scene places a tree as any model, `mesh: {model: models/trees/beech.glb}`: one entity. How it is drawn is in [rendering](rendering.md#trees).
 
@@ -89,4 +88,4 @@ A beech some 11 m tall and 10 across, made whole by `scripts/make-tree-models.py
 A leaf is ten triangles, folded along its rib, and two far off, where one in six is left and is 2.3 times as large. The finest triangles merged into one mesh would be 30.4 MB before the
 cook. The source is 1.2 MB, and cooked it is 5.5 MB: 1.7 of vertices and 3.8 of meshlets, the most of both the merged mesh's.
 
-**What is wrong with it:** it is still, and a wood of it [costs far more than it may](rendering.md#trees) (J173).
+**What is wrong with it:** a wood of it [costs more than it may](rendering.md#trees) (J173).

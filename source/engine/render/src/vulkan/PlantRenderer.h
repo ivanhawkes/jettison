@@ -139,7 +139,7 @@ class PlantRenderer
 	void Fit(
 	    Buffer &buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, MemoryUse use, const char *name);
 
-	void Upload(Slot &slot, const CameraView &camera, double seconds);
+	void Upload(Slot &slot, const CameraView &camera);
 
 	void RecordRuns(VkCommandBuffer commandBuffer, VkPipeline pipeline, VkPipelineLayout layout) const;
 
@@ -157,13 +157,7 @@ class PlantRenderer
 	// The last frame's.
 	PlantDetail m_detail{PlantDetail::Off};
 
-	// The last frame's moment, for its wind.
-	struct Then
-	{
-		double seconds{0.0};
-		glm::dvec3 camera{0.0};
-	};
-	std::optional<Then> m_last;
+	std::optional<glm::dvec3> m_lastCamera;
 
 	std::vector<Slot> m_slots;
 	std::uint32_t m_slot{0};

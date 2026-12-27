@@ -83,8 +83,8 @@ void main()
 		float give = up * up / max(model.look.w, 0.01) * model.look.z *
 		             smoothstep(kSwayFrom, kSwayWhole, tall);
 		float most = up * 0.7;
-		blown = WindAt(plant.root.xz, own, plants.wind) * give;
-		lastBlown = WindAt(plant.root.xz, own, plants.lastWind) * give;
+		blown = WindAt(plant.root.xz, own, frame.wind) * give;
+		lastBlown = WindAt(plant.root.xz, own, frame.lastWind) * give;
 		blown *= min(1.0, most / max(length(blown), 1.0e-4));
 		lastBlown *= min(1.0, most / max(length(lastBlown), 1.0e-4));
 	}

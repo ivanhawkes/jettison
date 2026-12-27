@@ -13,6 +13,7 @@
 #include "exposure.glsl"
 #include "meshlet_cull.glsl"
 #include "sky.glsl"
+#include "wind.glsl"
 
 layout(set = 0, binding = 0) uniform FrameConstants
 {
@@ -71,6 +72,9 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	// The scene's, x: the exposure value it starts from, y and z: the least and the most it adapts between; w: 1 to
 	// start from it in this frame.
 	vec4 exposureRange;
+	// The scene's wind, and as it was in the last frame, seen from this one's camera.
+	Wind wind;
+	Wind lastWind;
 } frame;
 
 // The exposure, which exposure.comp makes before anything is lit, and meter.comp counts the finished frame's light

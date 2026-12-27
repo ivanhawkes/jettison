@@ -37,7 +37,8 @@ shadows, and its first costs; wind; solid trunks. Built so far:
   - **No `TreeRenderer`, compute pass or indirect draw.** The meshlets' task stage already culls on the GPU, so a tree's part is drawn by a row a place through the stages every model goes
     through, with their occlusion, shadows, streaming and motion.
 - **The wood and its first costs** (2026-12-28): [the sample's wood](../../../sample-game.md#the-wood), away until it is asked for, since with it two of the sample's reference views
-  had not finished on the CPU after seven minutes. No pinned hash moved. It is [some six to fourteen times over the budget](../../../rendering.md#trees), by its triangles.
+  had not finished on the CPU after seven minutes. No pinned hash moved. It was some six to fourteen times over the budget.
+- **Wind** (2026-12-28), and what a vertex hands on cut to what is read, a cut twice as coarse and leaves' tangents found at the pixel.
 - **Solid trunks** (2026-12-28): one capsule a tree, all one static body, and a test in which the rover is stopped by one.
 - **A tree's own rays** start clear of its far mesh by how large that one's leaves are, for ambient occlusion as for shadows. Without it the trunk's foot and many leaves were black.
 
@@ -45,17 +46,16 @@ shadows, and its first costs; wind; solid trunks. Built so far:
 
 - **Rays** meet one merged shape a kind, of some 30,000 triangles and at rest. It serves the sun's shadows, ambient occlusion and mirrors, and does not sway. Where shadows are by
   maps, it goes into the cascades.
-- **Wind:** the trunk's vertices are bent by the tree's bones, and each branch goes with its bone. The CPU poses the bones of the trees drawn by their parts alone.
-- **The budget,** at 2560x1440 on the RTX 5060 Ti: 4 ms standing in the wood of a thousand, prepass, opaque and shadows together, and 2.5 ms from 30 m up at its
-  edge.
+- **Wind** is one rule that every vertex asks, with no bones ([rendering](../../../rendering.md#trees)), settled with the lead on 2026-12-28 in place of bones posed by the CPU.
+- **The budget,** at 2560x1440 on the RTX 5060 Ti: 4 ms standing in the wood of a thousand, prepass, opaque and shadows together, a target that may be missed. The 2.5 ms from 30 m up at its
+  edge is [J136d](p6-ft-j136d-far-stand-ins-for-plants.md)'s.
 - **Where they stand** is the sample's own list for now, by whole numbers from a seed. The terrain's way to say it is
   [J136b](p6-ft-j136b-plants-by-the-thousand.md)'s.
 
 ## What remains
 
-- **The wood within its budget.**
-- **Wind** by the bones, from the one field the grass bends to, with last frame's place for the motion, and still once the tree is
-  small on the screen.
+- **The wood within its budget,** or as near as is sound. It [is 12 ms of prepass and opaque](../../../rendering.md#trees), from 22.6. What is left, by what was tried: the leaves' tint is 0.9 ms as a colour a
+  vertex; 0.4 more is the prepass's object, frames and fade handed on apart; and the rest is the triangles themselves, of which there are more than pixels lit by them.
 
 **Done when** the rover drives through a wood of a thousand such trees and is stopped by a trunk, they sway with no trails, a tree's parts are
-stored once, and the wood is drawn within the budget. Far off is J136d's, whose test tree this is.
+stored once, and the wood within is drawn as near the budget as is sound. Far off is J136d's, whose test tree this is.

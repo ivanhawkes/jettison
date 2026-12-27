@@ -169,13 +169,11 @@ struct GpuTreePlace
 	glm::vec3 at{0.0f};
 	float scale{1.0f};
 	glm::uvec2 turn{0u};
-	std::uint32_t bone{0};
-	std::uint32_t unused{0};
+	glm::uvec2 unused{0u};
 };
 static_assert(sizeof(GpuTreePlace) == 32);
 static_assert(offsetof(GpuTreePlace, scale) == 12);
 static_assert(offsetof(GpuTreePlace, turn) == 16);
-static_assert(offsetof(GpuTreePlace, bone) == 24);
 
 // A meshlet's draw entry, as MeshletDrawEntry: its page, by its index in the page table; its first
 // vertex in the page; its triangles, from the page's stream table; its vertices (low 16 bits) and

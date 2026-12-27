@@ -15,8 +15,15 @@
 
 using namespace Jettison;
 
+namespace Jettison::Render::Tests::Glsl
+{
+using namespace glm;
+#include "wind.glsl"
+} // namespace Jettison::Render::Tests::Glsl
+
 namespace
 {
+namespace Glsl = Render::Tests::Glsl;
 constexpr double kSide = 64.0;
 constexpr float kDensity = 9.0f;
 
@@ -223,4 +230,65 @@ TEST_CASE("The wind is one field: the same at a place from any camera, and a fra
 	CHECK(glm::length(next - one) > 0.0f);
 	CHECK(glm::length(next - one) < 0.3f);
 	CHECK(Render::BlownBy(Render::WindAt({}, here, 5.0), place, 0.3f) == glm::vec2{0.0f});
+}
+
+
+TEST_CASE("A tree in the wind: its foot is still, no two swing alike, and its meshlets' bounds hold it")
+{
+	const auto at = [](double seconds, float own, float still = 1.0f)
+	{
+		const Render::GpuWind wind = Render::WindAt({3.0, 1.5}, {1.0e4, 3.0, -2.0e4}, seconds);
+		return Glsl::TreeWindAt({4.0f, -7.0f}, own, still, Glsl::Wind{wind.moment, wind.way});
+	};
+	const glm::vec3 top{0.0f, 11.0f, 0.0f};
+	const glm::vec3 limb{4.0f, 6.0f, 1.0f};
+	const glm::vec3 across{-4.0f, 6.0f, 1.0f};
+	CHECK(Glsl::TreeCarried(glm::vec3{0.0f}, at(10.0, 0.0f)) == glm::vec3{0.0f});
+	CHECK(Glsl::TreeCarried(limb, at(10.0, 0.0f, 0.0f)) == glm::vec3{0.0f});
+	CHECK(Glsl::LeafFlutter(limb, 0.0f, at(10.0, 0.0f, 0.0f)) == glm::vec3{0.0f});
+
+	float mostApart = 0.0f;
+	float mostAcross = 0.0f;
+	float mostStep = 0.0f;
+	float mostTop = 0.0f;
+	for (int step = 0; step < 2000; ++step)
+	{
+		const double seconds = 0.05 * step;
+		const Glsl::TreeWind tree = at(seconds, 0.4f);
+		const glm::vec3 carried = Glsl::TreeCarried(limb, tree);
+		mostTop = std::max(mostTop, glm::length(Glsl::TreeCarried(top, tree)));
+		mostApart =
+		    std::max(mostApart, glm::distance(carried, Glsl::TreeCarried(limb, at(seconds, 3.1f))));
+		mostAcross = std::max(mostAcross, std::abs(carried.y - Glsl::TreeCarried(across, tree).y));
+
+		// The turns come round with no jump.
+		mostStep = std::max(
+		    mostStep,
+		    glm::distance(carried, Glsl::TreeCarried(limb, at(seconds + (1.0 / 60.0), 0.4f))));
+	}
+	CHECK(mostTop > 0.05f);
+	CHECK(mostTop < 0.4f);
+	CHECK(mostApart > 0.03f);
+	CHECK(mostAcross > 0.03f);
+	CHECK(mostStep < 0.01f);
+
+	// Nothing within a radius of a place is carried further from it than the slack.
+	float mostOut = 0.0f;
+	for (int sample = 0; sample < 20000; ++sample)
+	{
+		const auto chance = [&](int use)
+		{ return Glsl::WindNoise(static_cast<unsigned>(sample), static_cast<unsigned>(use)); };
+		const Glsl::TreeWind tree = at(100.0 * chance(0), 6.0f * chance(1));
+		const glm::vec3 centre{
+		    (10.0f * chance(2)) - 5.0f, 11.0f * chance(3), (10.0f * chance(4)) - 5.0f};
+		const float radius = 0.02f + (1.5f * chance(5));
+		const glm::vec3 way =
+		    glm::normalize(glm::vec3{chance(6), chance(7), chance(8)} - glm::vec3{0.5f, 0.5001f, 0.5f});
+		const glm::vec3 place = centre + (radius * way);
+		const glm::vec3 apart = Glsl::TreeCarried(place, tree) + Glsl::LeafFlutter(way, 1.0f, tree) -
+		                        Glsl::TreeCarried(centre, tree);
+		mostOut = std::max(mostOut, glm::length(apart) / Glsl::TreeSlack(centre, radius, tree));
+	}
+	CHECK(mostOut < 1.0f);
+	CHECK(mostOut > 0.3f);
 }

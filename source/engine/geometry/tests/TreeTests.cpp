@@ -52,8 +52,6 @@ TEST_CASE("A tree keeps each part once with its places, and is merged into one m
 	REQUIRE(parts[1].places.size() == 2);
 	const Geometry::TreePlace &low = parts[1].places[0];
 	const Geometry::TreePlace &high = parts[1].places[1];
-	CHECK(low.bone == 0);
-	CHECK(high.bone == 1);
 	CHECK(glm::distance(low.at, glm::vec3{1.0f, 0.0f, 0.0f}) < 1e-5f);
 	CHECK(glm::distance(high.at, glm::vec3{1.0f, Test::kTreeBoneHeight, 0.0f}) < 1e-5f);
 	CHECK(low.scale == doctest::Approx(1.0f));

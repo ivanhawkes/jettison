@@ -2574,25 +2574,30 @@ A [tree](trees.md#a-trees-file) is one draw on the CPU, of the one mesh it is fa
 - **Near, it is drawn by its parts.** Each part of each such tree is an instance in a batch of the part's model, whose `GpuInstance` is the tree's. The batch is drawn
   by [meshlets](#drawing-meshlets) with a row of workgroups for each time the part stands in each tree. The task stage culls a row's meshlets, and the mesh stage
   puts them, by the place it reads from the part's own meshlet buffer (`TreePlaceAt`). So nothing is kept a branch for each tree, and the order drawn is fixed. Their cut is twice
-  as coarse as other models' (`kTreeCut`), which is not seen among so many leaves, and leaves out near half the triangles.
+  as coarse as other models' (`kTreeCut`), and so is the one mesh's: among so many leaves it is not seen from within, and from far off they are a little larger.
 - **Far off, by its one mesh,** which goes on simplifying as a tree of leaves (`leaves`) down to a few triangles. It takes over where its own leaves are 4 to 3 pixels
   across (`TreePartsShare`), the two dithered into each other as [levels](#fading-in-what-loads-late) are.
 - **Rays and the cascades meet the one mesh** at any distance: one structure a kind, one instance a tree. What rays start from a part is lifted by how large
   the mesh's leaves are (`Model::m_grain`), or the tree would shade itself where the two differ.
-- **Where meshlets are off** a tree is its one mesh at any distance.
+- **Where meshlets are off** a tree is its one mesh at any distance, and still.
+- **The wind** is [the grass's](#plants), field and moment, and one rule of a place in a tree (`TreeCarried`, `include/wind.glsl`) that every vertex of every part asks, so nothing comes apart: the whole leans by
+  its height and comes back slowly, and a limb swings by how far it is from the trunk, by a phase of the side it is on. A branch's own vertices flutter besides (`LeafFlutter`). A tree's turn about its trunk sets it
+  apart from its neighbours. The last frame's place is the same rule with the last frame's wind. A meshlet is culled where the wind has it, its bounds let out by the most it is stretched (`TreeSlack`). It sways from
+  15 pixels a metre and whole from 30, some 80 and 40 m off at 1440p. Rays meet it at rest, so its shadow is still where they trace it.
 - **Light through a leaf.** A material's `through` is the share of the sun's light that comes through it (`include/through.glsl`, which a plant's is by too): seen against the
   sun it is brighter by that, and does not mirror the sun behind it. Lamps do not shine through one yet ([J133e](kanban/01-to-do/rendering/p4-ft-j133e-pot-plants.md)).
 
-**Measured** at 2560 by 1440 on the RTX 5060 Ti, in the sample's [wood](sample-game.md#the-wood) of a thousand, all still, in milliseconds on the GPU, on 2026-12-28. The passes are the whole frame's, ground
+**Measured** at 2560 by 1440 on the RTX 5060 Ti, in the sample's [wood](sample-game.md#the-wood) of a thousand in the wind, in milliseconds on the GPU, on 2026-12-28. The passes are the whole frame's, ground
 and grass included:
 
 | View | Triangles | Prepass, both halves | Opaque | Sun's maps, where not by rays | Ambient occlusion |
 | --- | --- | --- | --- | --- | --- |
-| Standing in it | 7.6 million | 4.8 | 17.7 | 6.0 | 5.1 |
-| From 30 m up at its edge | 11.0 million | 7.2 | 28.6 | 4.8 | 3.2 |
+| Standing in it | 4.6 million | 3.6 | 8.4 | 4.1 | 5.1 |
+| From 30 m up at its edge | 4.3 million | 3.5 | 6.8 | 2.9 | 3.2 |
 
-It goes by the triangles, not the pixels or the rays: at the edge the opaque pass takes 2.6 ns a triangle, and as much at a quarter of the pixels with the same cut. A coarser cut (`lod_threshold`) of 4 pixels leaves 1.9
-million there, and 9.7 ms of the two passes, with leaves seen to be too large; 8 pixels leaves 7.2 ms. The aim is 4 ms standing in it and 2.5 from its edge ([J173](kanban/01-to-do/rendering/p2-ft-j173-trees-from-parts.md)).
+The same views with no trees are 0.4 and 1.6 of the two passes. The wind is 0.4 ms of them. The first of it took 4.8 and 17.8 within, and 7.2 and 28.8 at the edge: what a vertex hands on
+([above](#drawing-meshlets)) was the most of that, then the cut. On the CPU a thousand trees are some 1 ms. The aim within is 4 ms of prepass, opaque and shadows together
+([J173](kanban/01-to-do/rendering/p2-ft-j173-trees-from-parts.md)); the edge's 2.5 is [J136d](kanban/01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md)'s.
 
 ### Cameras
 

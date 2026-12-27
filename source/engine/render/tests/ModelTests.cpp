@@ -1578,12 +1578,11 @@ TEST_CASE(
 	REQUIRE(pSet->meshes.size() == 3);
 	const Model &far = *pSet->meshes.front();
 	REQUIRE(far.m_parts.size() == 2);
-	CHECK(far.m_places.empty());
+	CHECK(far.m_places.size() == 1);
 	const Model &branch = *far.m_parts[1];
 	REQUIRE(branch.m_places.size() == 2);
 	CHECK(branch.m_places[1].at.y == doctest::Approx(Test::kTreeBoneHeight));
 	CHECK(branch.m_places[1].scale == doctest::Approx(2.0f));
-	CHECK(branch.m_places[1].bone == 1);
 
 	// Two triangles of half a square metre and one of two.
 	CHECK(far.m_grain == doctest::Approx(std::sqrt(2.0f)));

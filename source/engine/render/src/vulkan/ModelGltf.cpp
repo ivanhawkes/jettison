@@ -389,6 +389,10 @@ std::unique_ptr<ModelSet> ModelSet::FromGltf(const Geometry::GltfFile &file)
 			pSet->meshes[mesh] = Model::FromGltf(
 			    file, mesh, *skinJoints[mesh],
 			    asset.meshes.size() == 1 ? path : std::format("{}#{}", path, mesh));
+	// The whole is a part that stands there once, so that the wind has it as it has them.
+	if (!tree.empty())
+		pSet->meshes[whole]->m_places.push_back(
+		    {glm::vec3{0.0f}, 1.0f, glm::uvec2{0u, glm::packSnorm2x16({0.0f, 1.0f})}, glm::uvec2{0u}});
 	for (const Geometry::TreePart &part : tree)
 	{
 		Model &model = *pSet->meshes[part.mesh];
@@ -398,7 +402,7 @@ std::unique_ptr<ModelSet> ModelSet::FromGltf(const Geometry::GltfFile &file)
 			     glm::uvec2{
 			         glm::packSnorm2x16({place.turn.x, place.turn.y}),
 			         glm::packSnorm2x16({place.turn.z, place.turn.w})},
-			     place.bone, 0});
+			     glm::uvec2{0u}});
 		pSet->meshes[whole]->m_parts.push_back(&model);
 	}
 	if (!tree.empty())

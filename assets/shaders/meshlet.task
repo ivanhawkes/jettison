@@ -75,11 +75,20 @@ void main()
 		{
 			TreePlace place = TreePlaceAt(placeIndex);
 			vec4 turn = TurnOf(place);
+
+			// What is seen of it is where the wind has it, by every test the same; its cut is as it would be still.
+			TreeWind tree = WindAtTree(instance.model, frame.wind);
+			vec3 centre =
+			    mat3(instance.model) * (place.at.xyz + Turned(turn, entry.sphere.xyz * place.at.w));
+			float scale = instance.meshlet.x * place.at.w;
+			vec3 carried = TreeCarried(centre, tree);
+			entry.sphere.w += TreeSlack(centre, entry.sphere.w * scale, tree) / scale;
 			instance.model *= mat4(
 			    vec4(Turned(turn, vec3(place.at.w, 0.0, 0.0)), 0.0),
 			    vec4(Turned(turn, vec3(0.0, place.at.w, 0.0)), 0.0),
 			    vec4(Turned(turn, vec3(0.0, 0.0, place.at.w)), 0.0), vec4(place.at.xyz, 1.0));
-			instance.meshlet.x *= place.at.w;
+			instance.meshlet.x = scale;
+			entry.sphere.xyz += WithinTree(instance.model, carried);
 		}
 		MeshletView view = frame.meshletViews[draw.view];
 		if (draw.places != 0u)

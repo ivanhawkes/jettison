@@ -22,13 +22,12 @@ inline constexpr std::string_view kTreePartsScene = "tree-parts";
 // by the rest of its name.
 inline constexpr std::string_view kFarNodePrefix = "far-";
 
-// Where a part stands in the tree at rest, and the bone it hangs from.
+// Where a part stands in the tree.
 struct TreePlace
 {
 	glm::vec3 at{0.0f};
 	glm::quat turn{1.0f, 0.0f, 0.0f, 0.0f};
 	float scale{1.0f};
-	std::uint32_t bone{0};
 };
 
 struct TreePart
@@ -38,13 +37,12 @@ struct TreePart
 	std::vector<TreePlace> places;
 };
 
-// The raw GLB of the tree a glTF's scene is, for CookModel: its bones the joints of its one skin, its
-// trunk the mesh with that skin, as it is at rest, and its parts the meshes of its other nodes, each a
-// place of one, hung from the nearest joint above it. The far mesh is all of them merged, by the meshes
-// of the far- nodes where there are any. Throws std::runtime_error naming the source for a tree with no
-// skin or two, a mesh with no normals or an attribute the parts do not keep (all but one set of texture
-// coordinates and one of colours), a place not of one scale, a far- node naming no part, or an image
-// within the file.
+// The raw GLB of the tree a glTF's scene is, for CookModel: its parts the meshes of its nodes, each
+// node a place of one, at rest, whatever bones they hang from. The far mesh is all of them merged, by
+// the meshes of the far- nodes where there are any. Throws std::runtime_error naming the source for a
+// mesh with no normals or an attribute the parts do not keep (all but one set of texture coordinates
+// and one of colours), a place not of one scale, a far- node naming no part, or an image within the
+// file.
 std::vector<std::byte> WriteTree(const GltfFile &source);
 
 // The parts of a cooked tree, in their meshes' order; none for a model that is not one. Throws

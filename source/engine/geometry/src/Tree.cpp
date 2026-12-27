@@ -8,7 +8,6 @@
 #include <cmath>
 #include <format>
 #include <functional>
-#include <limits>
 #include <map>
 #include <optional>
 #include <stdexcept>
@@ -27,8 +26,6 @@ namespace Jettison::Geometry
 {
 namespace
 {
-constexpr std::size_t kNone = std::numeric_limits<std::size_t>::max();
-
 constexpr std::string_view kInstancing = "EXT_mesh_gpu_instancing";
 
 // How far a place's scales along its axes may be from each other, as a share.
@@ -70,23 +67,15 @@ glm::mat4 TransformOf(const fastgltf::Node &node)
 }
 
 
-// Each node's transform in the model's space and the node above it, kNone for a root.
-struct Hierarchy
+// Each node's transform in the model's space.
+std::vector<glm::mat4> PlacedOf(const fastgltf::Asset &asset, std::size_t scene)
 {
-	std::vector<glm::mat4> placed;
-	std::vector<std::size_t> above;
-};
-
-
-Hierarchy HierarchyOf(const fastgltf::Asset &asset, std::size_t scene)
-{
-	Hierarchy nodes{
-	    std::vector<glm::mat4>(asset.nodes.size(), glm::mat4{1.0f}),
-	    std::vector<std::size_t>(asset.nodes.size(), kNone)};
+	std::vector<glm::mat4> placed(asset.nodes.size(), glm::mat4{1.0f});
+	std::vector<bool> met(asset.nodes.size(), false);
 	std::vector<std::size_t> pending;
 	for (const std::size_t root : asset.scenes[scene].nodeIndices)
 	{
-		nodes.placed[root] = TransformOf(asset.nodes[root]);
+		placed[root] = TransformOf(asset.nodes[root]);
 		pending.push_back(root);
 	}
 	while (!pending.empty())
@@ -96,18 +85,18 @@ Hierarchy HierarchyOf(const fastgltf::Asset &asset, std::size_t scene)
 		for (const std::size_t child : asset.nodes[node].children)
 		{
 			// Met once, so a cycle ends.
-			if (nodes.above[child] != kNone)
+			if (met[child])
 				continue;
-			nodes.above[child] = node;
-			nodes.placed[child] = nodes.placed[node] * TransformOf(asset.nodes[child]);
+			met[child] = true;
+			placed[child] = placed[node] * TransformOf(asset.nodes[child]);
 			pending.push_back(child);
 		}
 	}
-	return nodes;
+	return placed;
 }
 
 
-TreePlace PlaceOf(const GltfFile &file, const glm::mat4 &transform, std::uint32_t bone)
+TreePlace PlaceOf(const GltfFile &file, const glm::mat4 &transform)
 {
 	const glm::vec3 scales{
 	    glm::length(glm::vec3{transform[0]}), glm::length(glm::vec3{transform[1]}),
@@ -124,7 +113,7 @@ TreePlace PlaceOf(const GltfFile &file, const glm::mat4 &transform, std::uint32_
 	            glm::mat3{
 	                glm::vec3{transform[0]} / scales.x, glm::vec3{transform[1]} / scales.y,
 	                glm::vec3{transform[2]} / scales.z})),
-	    scale, bone};
+	    scale};
 }
 
 
@@ -239,37 +228,6 @@ std::size_t AddMesh(
 	return out.meshes.size() - 1;
 }
 
-
-// The source's joints, each after the one it hangs from.
-std::vector<std::size_t> JointsOf(const GltfFile &source, const Hierarchy &nodes)
-{
-	const fastgltf::Asset &asset = source.Asset();
-	if (asset.skins.size() != 1 || asset.skins.front().joints.empty())
-		throw Error(source, "a tree has one skin, whose joints are its bones");
-	std::vector<std::pair<std::size_t, std::size_t>> byDepth;
-	for (const std::size_t joint : asset.skins.front().joints)
-	{
-		std::size_t depth = 0;
-		for (std::size_t at = joint; nodes.above[at] != kNone; at = nodes.above[at])
-			++depth;
-		byDepth.emplace_back(depth, joint);
-	}
-	std::ranges::sort(byDepth);
-	std::vector<std::size_t> joints;
-	for (const auto &[depth, joint] : byDepth)
-		joints.push_back(joint);
-	return joints;
-}
-
-
-// The place among the joints of the nearest one above a node, kNone for none.
-std::size_t JointAbove(const Hierarchy &nodes, const std::vector<std::size_t> &joints, std::size_t node)
-{
-	for (std::size_t at = nodes.above[node]; at != kNone; at = nodes.above[at])
-		if (const auto found = std::ranges::find(joints, at); found != joints.end())
-			return static_cast<std::size_t>(found - joints.begin());
-	return kNone;
-}
 } // namespace
 
 
@@ -281,16 +239,7 @@ std::vector<std::byte> WriteTree(const GltfFile &source)
 	for (const fastgltf::Image &image : asset.images)
 		if (!std::holds_alternative<fastgltf::sources::URI>(image.data))
 			throw Error(source, "its images are within it; export them as files");
-	const Hierarchy nodes = HierarchyOf(asset, asset.defaultScene.value_or(0));
-	const std::vector<std::size_t> joints = JointsOf(source, nodes);
-
-	// The bones at rest, with no scale of their own.
-	std::vector<glm::mat4> bones;
-	for (const std::size_t joint : joints)
-	{
-		const TreePlace place = PlaceOf(source, nodes.placed[joint], 0);
-		bones.push_back(TransformOf(place.at, place.turn, glm::vec3{1.0f}));
-	}
+	const std::vector<glm::mat4> placed = PlacedOf(asset, asset.defaultScene.value_or(0));
 
 	std::map<std::size_t, std::vector<TreePlace>> parts;
 	std::map<std::string, std::size_t, std::less<>> far;
@@ -308,10 +257,8 @@ std::vector<std::byte> WriteTree(const GltfFile &source)
 		}
 
 		// A skinned mesh's vertices are in the model's space at rest, wherever its node is.
-		const std::size_t above = JointAbove(nodes, joints, index);
-		const auto bone = static_cast<std::uint32_t>(above == kNone || node.skinIndex ? 0 : above);
 		parts[*node.meshIndex].push_back(
-		    PlaceOf(source, node.skinIndex ? glm::mat4{1.0f} : nodes.placed[index], bone));
+		    PlaceOf(source, node.skinIndex ? glm::mat4{1.0f} : placed[index]));
 	}
 	if (parts.empty())
 		throw Error(source, "it has no part");
@@ -347,58 +294,29 @@ std::vector<std::byte> WriteTree(const GltfFile &source)
 		return out.nodes.size() - 1;
 	};
 	out.nodes[add("tree")].meshIndex = AddMesh(out, builder, "tree", merged);
-	const std::size_t firstBone = out.nodes.size();
 	fastgltf::Scene partsScene{};
 	partsScene.name = kTreePartsScene;
-	for (std::size_t bone = 0; bone < bones.size(); ++bone)
-	{
-		const std::size_t node = add(asset.nodes[joints[bone]].name);
-		const std::size_t parent = JointAbove(nodes, joints, joints[bone]);
-		const TreePlace rest = PlaceOf(
-		    source, parent == kNone ? bones[bone] : glm::inverse(bones[parent]) * bones[bone], 0);
-		fastgltf::TRS local;
-		local.translation = fastgltf::math::fvec3{rest.at.x, rest.at.y, rest.at.z};
-		local.rotation = fastgltf::math::fquat{rest.turn.x, rest.turn.y, rest.turn.z, rest.turn.w};
-		out.nodes[node].transform = local;
-		if (parent == kNone)
-			partsScene.nodeIndices.push_back(node);
-		else
-			out.nodes[firstBone + parent].children.push_back(node);
-	}
 	for (const auto &[mesh, places] : parts)
 	{
 		const std::string name{asset.meshes[mesh].name};
-		const std::size_t cooked = AddMesh(out, builder, name, SurfacesOf(source, mesh));
-		for (std::uint32_t bone = 0; bone < bones.size(); ++bone)
+		std::vector<glm::vec3> at;
+		std::vector<glm::vec4> turns;
+		std::vector<glm::vec3> scales;
+		for (const TreePlace &place : places)
 		{
-			std::vector<glm::vec3> at;
-			std::vector<glm::vec4> turns;
-			std::vector<glm::vec3> scales;
-			for (const TreePlace &place : places)
-			{
-				if (place.bone != bone)
-					continue;
-				const TreePlace local = PlaceOf(
-				    source,
-				    glm::inverse(bones[bone]) *
-				        TransformOf(place.at, place.turn, glm::vec3{place.scale}),
-				    bone);
-				at.push_back(local.at);
-				turns.emplace_back(local.turn.x, local.turn.y, local.turn.z, local.turn.w);
-				scales.emplace_back(local.scale);
-			}
-			if (at.empty())
-				continue;
-			using enum fastgltf::AccessorType;
-			constexpr auto kFloat = fastgltf::ComponentType::Float;
-			const std::size_t node = add(name);
-			out.nodes[node].meshIndex = cooked;
-			auto &attributes = out.nodes[node].instancingAttributes;
-			attributes.push_back({"TRANSLATION", builder.Add(at, Vec3, kFloat)});
-			attributes.push_back({"ROTATION", builder.Add(turns, Vec4, kFloat)});
-			attributes.push_back({"SCALE", builder.Add(scales, Vec3, kFloat)});
-			out.nodes[firstBone + bone].children.push_back(node);
+			at.push_back(place.at);
+			turns.emplace_back(place.turn.x, place.turn.y, place.turn.z, place.turn.w);
+			scales.emplace_back(place.scale);
 		}
+		using enum fastgltf::AccessorType;
+		constexpr auto kFloat = fastgltf::ComponentType::Float;
+		const std::size_t node = add(name);
+		out.nodes[node].meshIndex = AddMesh(out, builder, name, SurfacesOf(source, mesh));
+		auto &attributes = out.nodes[node].instancingAttributes;
+		attributes.push_back({"TRANSLATION", builder.Add(at, Vec3, kFloat)});
+		attributes.push_back({"ROTATION", builder.Add(turns, Vec4, kFloat)});
+		attributes.push_back({"SCALE", builder.Add(scales, Vec3, kFloat)});
+		partsScene.nodeIndices.push_back(node);
 	}
 	out.scenes.push_back({{std::size_t{0}}, "tree"});
 	out.scenes.push_back(std::move(partsScene));
@@ -423,18 +341,10 @@ std::vector<TreePart> ReadTree(const GltfFile &file)
 	std::vector<TreePart> parts;
 	if (scene == asset.scenes.end())
 		return parts;
-	const Hierarchy nodes = HierarchyOf(asset, static_cast<std::size_t>(scene - asset.scenes.begin()));
-
-	// Its bones are the nodes that draw nothing, in the file's order.
-	std::vector<std::uint32_t> bones(asset.nodes.size(), 0);
-	std::uint32_t bone = 0;
-	for (std::size_t node = 0; node < asset.nodes.size(); ++node)
-		if (!asset.nodes[node].meshIndex)
-			bones[node] = bone++;
-	for (std::size_t index = 0; index < asset.nodes.size(); ++index)
+	for (const std::size_t index : scene->nodeIndices)
 	{
 		const fastgltf::Node &node = asset.nodes[index];
-		if (node.instancingAttributes.empty() || !node.meshIndex || nodes.above[index] == kNone)
+		if (node.instancingAttributes.empty() || !node.meshIndex)
 			continue;
 		std::vector<glm::vec3> at;
 		std::vector<glm::vec4> turns;
@@ -452,19 +362,13 @@ std::vector<TreePart> ReadTree(const GltfFile &file)
 		}
 		if (at.empty() || turns.size() != at.size() || scales.size() != at.size())
 			throw Error(file, "its parts are not placed by a translation, a rotation and a scale");
-		auto part = std::ranges::find(parts, *node.meshIndex, &TreePart::mesh);
-		if (part == parts.end())
-		{
-			parts.emplace_back().mesh = *node.meshIndex;
-			part = parts.end() - 1;
-		}
+		TreePart &part = parts.emplace_back();
+		part.mesh = *node.meshIndex;
 		for (std::size_t place = 0; place < at.size(); ++place)
 		{
 			const glm::quat turn = glm::normalize(
 			    glm::quat{turns[place].w, turns[place].x, turns[place].y, turns[place].z});
-			part->places.push_back(PlaceOf(
-			    file, nodes.placed[index] * TransformOf(at[place], turn, scales[place]),
-			    bones[nodes.above[index]]));
+			part.places.push_back(PlaceOf(file, TransformOf(at[place], turn, scales[place])));
 		}
 	}
 	return parts;

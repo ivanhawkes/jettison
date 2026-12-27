@@ -55,13 +55,21 @@ void main()
 	uint triangleCount = entry.counts >> 16u;
 	SetMeshOutputsEXT(vertexCount, triangleCount);
 
-	// A tree's part is put where it stands in the tree, whose instance it is of.
-	TreePlace place = TreePlace(vec4(0.0, 0.0, 0.0, 1.0), uvec2(0u), 0u, 0u);
+	// A tree's part is put where it stands in the tree, whose instance it is of, and carried by the wind.
+	TreePlace place = TreePlace(vec4(0.0, 0.0, 0.0, 1.0), uvec2(0u), uvec2(0u));
 	vec4 turn = vec4(0.0, 0.0, 0.0, 1.0);
+	TreeWind tree;
+#ifdef MOTION
+	TreeWind lastTree;
+#endif
 	if (draw.places != 0u)
 	{
 		place = TreePlaceAt(payload.place);
 		turn = TurnOf(place);
+		tree = WindAtTree(instance.model, frame.wind);
+#ifdef MOTION
+		lastTree = WindAtTree(instance.model, frame.lastWind);
+#endif
 	}
 	for (uint outVertex = gl_LocalInvocationIndex; outVertex < vertexCount;
 	     outVertex += kMeshletMeshGroup)
@@ -77,16 +85,21 @@ void main()
 		vec4 tangent = FetchStream(table, kMeshletTangentStream, vertex);
 		vec3 restPosition = position;
 		vec3 restNormal = normal;
+		vec3 lastPosition = position;
 		if (draw.places != 0u)
 		{
-			position = place.at.xyz + Turned(turn, position * place.at.w);
+			vec3 still = place.at.xyz + Turned(turn, position * place.at.w);
+			position = still + CarriedInTree(instance.model, still, place.at.xyz, tree);
+#ifdef MOTION
+			lastPosition = still + CarriedInTree(instance.model, still, place.at.xyz, lastTree);
+#endif
 			normal = Turned(turn, normal);
 			tangent.xyz = Turned(turn, tangent.xyz);
 		}
 		WriteVertex(
 		    outVertex, instance, position, normal, tangent, restPosition, restNormal, table, vertex);
 #ifdef MOTION
-		WriteMotion(outVertex, instance, payload.instance, position, position);
+		WriteMotion(outVertex, instance, payload.instance, position, lastPosition);
 #endif
 	}
 	for (uint triangle = gl_LocalInvocationIndex; triangle < triangleCount;
