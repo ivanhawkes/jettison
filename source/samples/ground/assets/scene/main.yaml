@@ -27,17 +27,9 @@ entities:
       nebula:
         color: [0.2, 0.36, 0.65]
         scale: 0.001
-  # The ground as its physics shape has it (src/Ground.cpp): a box's scale is its half-extents. The
-  # rover's proxy is the game's, made as the scene loads (GroundGame::BindProxy).
-  - id: ground
-    transform:
-      translation: [0, -0.5, 0]
-      scale: [200, 0.5, 200]
-    mesh:
-      shape: box
-      material: materials/ground-grid.material.yaml
-  # The lander's pad, as its physics shape has it (src/Ground.cpp, kPadHalfExtents). The lander is the
-  # game's, as the rover is.
+  # The lander's pad, as its physics shape has it (src/Ground.cpp, kPadHalfExtents): a box's scale is its
+  # half-extents. The ground's tiles, the rover and the lander are the game's, made as the scene loads
+  # (GroundGame::BindProxy).
   - id: pad
     transform:
       translation: [-12, 0.1, 16]

@@ -241,6 +241,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   their priorities, since the order they were made in is history. A world attaches joints as it does characters,
   so worlds without them save and hash as before. Rejected: a list of joints on a body, which two bodies would
   have to agree on. [Physics](physics.md#joints)
+- **A height field's edges push nothing** (2026-12-27, J136a, a best guess, open to change). Jolt has a field's
+  outermost edges push whatever crosses them, so a crate sliding over the join of two was thrown 19 cm up. A ring of
+  samples with no ground makes them inner edges, and the angle past which an inner edge pushes is set so that
+  none does. Rejected: Jolt's enhanced removal of inner edges, which smooths a ball's way over one field and does
+  nothing for a join between two bodies; and one body for all the ground, which could not be let go a cluster at a time.
+  Heights are kept to a millimetre, 11 bits a sample on the sample's hills, where Jolt's 8 would save a third of
+  the memory and be off by millimetres. [Physics](physics.md#height-fields)
 
 ## Transit
 
@@ -1229,6 +1236,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   sinks. What costs more is an option, for the game or the player to switch on, and free when off,
   in time and in files. Blender is where ground is made, with a view near enough to paint by.
   [Terrain](terrain.md)
+- **A terrain's error is held at every point, by measuring** (2026-12-27, J136a). meshoptimizer's error is a mean, in
+  floats over the whole tile, and strayed 23 cm where 2 were asked. The cook measures what it made against the
+  heights, keeps the samples it strayed from and simplifies again, for a second or so a tile. Rejected: asking
+  for a smaller error, which left the worst places as they were. [Terrain](terrain.md#measured)
+- **A terrain's index is a definition** (2026-12-27, J136a, a best guess, open to change), under `defs/terrain`: a server
+  reads it, a client's content is checked against it, and a mod patches it, by the ways there are.
+  [Terrain](terrain.md#the-files)
 
 ## Transparency, particles and post-processing
 

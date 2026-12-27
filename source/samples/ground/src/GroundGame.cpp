@@ -29,6 +29,7 @@
 #include <jettison/scene/CameraRigs.h>
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Scene.h>
+#include <jettison/scene/Terrain.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/SaveGame.h>
 #include <jettison/sim/SimWorld.h>
@@ -197,10 +198,16 @@ void GroundWorld::RegisterTypes()
 }
 
 
+GroundWorld::GroundWorld() = default;
+
+GroundWorld::~GroundWorld() = default;
+
+
 void GroundWorld::LoadContent(
-    const Vfs::FileSystem & /*files*/, std::span<const Host::Package> /*packages*/,
+    const Vfs::FileSystem &files, std::span<const Host::Package> /*packages*/,
     Sim::DefinitionRegistry &definitions)
 {
+	m_pHills = std::make_unique<const Hills>(ReadHills(files, definitions));
 	definitions.Load<Physics::PartsDefinition>(
 	    Physics::kPartsDirectory, Serialise::FormatVersion{Physics::kPartsVersion});
 }
@@ -215,7 +222,7 @@ void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegis
 	physics.AttachJoints(world);
 	world.RegisterCommand<TowTrailer>([](Sim::SimWorld &target, const TowTrailer &command)
 	                                  { Tow(target.Registry(), command.on); });
-	DefineGround(physics);
+	DefineGround(physics, *m_pHills);
 	Physics::VehicleParts &parts = Physics::VehicleParts::Attach(world, physics);
 	parts.Define(definitions);
 	m_pParts = &parts;
@@ -252,7 +259,7 @@ void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegis
 
 void GroundWorld::CreateInitialState(Sim::SimWorld &world)
 {
-	MakeGround(world, *m_pParts, App::kLocalPlayer);
+	MakeGround(world, *m_pParts, m_pHills->index, App::kLocalPlayer);
 }
 
 
@@ -553,6 +560,8 @@ void GroundGame::BindProxy(App::Shell &shell)
 		KeepTrailer(shell);
 		return;
 	}
+	Sim::DefinitionRegistry definitions{shell.Assets()};
+	Scene::AddTerrain(scene, ReadHillsIndex(definitions), shell.Resources());
 	m_cones = DrawCourse(scene);
 	BindCones(scene, m_cones, shell.World().Registry());
 	for (const glm::dvec3 &post : kPosts)
@@ -767,7 +776,7 @@ std::optional<std::string> GroundGame::Describe(entt::entity entity) const
 		return std::nullopt;
 	if (entity == m_rover)
 		return "the rover";
-	if (entity == m_ground)
+	if (std::ranges::find(m_ground, entity) != m_ground.end())
 		return "the ground";
 	if (entity == m_lander)
 		return "the lander";

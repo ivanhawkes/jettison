@@ -107,7 +107,7 @@ TEST_CASE("Physics: a collision file is written the same twice and reads back as
 }
 
 
-TEST_CASE("Physics: a collision file is a compound of convex hulls and meshes, and nothing else")
+TEST_CASE("Physics: a collision file is a compound of hulls, meshes and height fields, nothing else")
 {
 	ShapeDefinition box;
 	box.kind = ShapeKind::Box;
@@ -118,7 +118,8 @@ TEST_CASE("Physics: a collision file is a compound of convex hulls and meshes, a
 	ShapeDefinition round = Pods(false);
 	round.parts[1].kind = ShapeKind::Sphere;
 	CHECK(
-	    Refusal(round).find("has a part, 1, that is not a convex hull or a mesh") != std::string::npos);
+	    Refusal(round).find("has a part, 1, that is not a convex hull, a mesh or a height field") !=
+	    std::string::npos);
 
 	// Bytes that are not a collision file, and a file of another version, name the path.
 	const std::vector<std::byte> junk(16, std::byte{7});

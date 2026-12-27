@@ -29,7 +29,7 @@ constexpr double kStep = 1.0 / 60.0;
 struct Ground
 {
 	std::unique_ptr<Host::Session> session{std::make_unique<Host::Session>(
-	    Host::Options{{{"base", JETTISON_GROUND_CONTENT}}, kStep, 1},
+	    Host::Options{{{"base", JETTISON_GROUND_COOKED}}, kStep, 1},
 	    std::make_unique<Sample::GroundWorld>())};
 	Sim::SimWorld &world{session->World()};
 	Sim::AuthoredThings &things{

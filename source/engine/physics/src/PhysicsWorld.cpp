@@ -120,6 +120,14 @@ double BoundingRadius(const ShapeDefinition &shape)
 					largest = std::max(largest, BoundingRadius(part));
 				return largest;
 			}
+			case ShapeKind::HeightField:
+			{
+				const HeightField &field = shape.heightField.value();
+				const double side = double{field.spacing} * (field.samples - 1);
+				const double height =
+				    std::max(std::abs(double{field.lowest}), std::abs(double{field.highest}));
+				return glm::length(glm::dvec3{side, height, side});
+			}
 		}
 		return 0.0;
 	};
@@ -127,10 +135,11 @@ double BoundingRadius(const ShapeDefinition &shape)
 }
 
 
-// A mesh, or a compound with one among its parts: what has no inside, all through.
+// A mesh or a height field, or a compound with one among its parts: what has no inside, all through.
 bool HasMesh(const ShapeDefinition &shape)
 {
-	return shape.kind == ShapeKind::Mesh || std::ranges::any_of(shape.parts, HasMesh);
+	return shape.kind == ShapeKind::Mesh || shape.kind == ShapeKind::HeightField ||
+	       std::ranges::any_of(shape.parts, HasMesh);
 }
 
 // Which Jolt world a body is in: its frame, and the body whose local frame it is in, or none for the

@@ -85,7 +85,7 @@ constexpr Sim::Controller kPlayer{Sim::ControllerKind::Player, 0};
 std::unique_ptr<Host::Session> StartGround()
 {
 	return std::make_unique<Host::Session>(
-	    Host::Options{{{"base", JETTISON_GROUND_CONTENT}}, kStep, 1},
+	    Host::Options{{{"base", JETTISON_GROUND_COOKED}}, kStep, 1},
 	    std::make_unique<Sample::GroundWorld>());
 }
 
@@ -280,7 +280,10 @@ TEST_CASE("Ground: the rover holds on a slope, parked and driven across it")
 			const glm::dvec3 axis = across ? glm::dvec3{0.0, 0.0, 1.0} : glm::dvec3{1.0, 0.0, 0.0};
 			const glm::dquat tilt = glm::angleAxis(glm::radians(degrees), axis);
 			Fixture fixture;
-			AddStatic(fixture.world, "ground", {kElsewhere + tilt * glm::dvec3{0.0, -0.5, 0.0}, tilt});
+			Physics::ShapeDefinition slope;
+			slope.halfExtents = {200.0f, 0.5f, 200.0f};
+			PhysicsOf(fixture.world).DefineShape("slope", slope);
+			AddStatic(fixture.world, "slope", {kElsewhere + tilt * glm::dvec3{0.0, -0.5, 0.0}, tilt});
 			fixture.world.Registry().get<Sim::Transform>(fixture.rover) = {
 			    kElsewhere + tilt * glm::dvec3{0.0, Sample::kRoverStands, 0.0}, tilt};
 			fixture.Drive({}, 120);
@@ -626,7 +629,7 @@ class TestShell final : public App::Shell
 
 	Vfs::FileSystem &Assets() override
 	{
-		throw std::logic_error{"not read"};
+		return assets;
 	}
 
 
@@ -770,7 +773,10 @@ TEST_CASE("Ground: the game drives its rover from the keys, through a save held 
 	const entt::entity rover = Sample::FindRover(shell.world.Registry());
 	REQUIRE(rover != entt::null);
 	CHECK(game.Describe(rover) == "the rover");
-	CHECK(game.Describe(Sample::FindGround(shell.world.Registry())) == "the ground");
+	const std::vector<entt::entity> ground = Sample::FindGround(shell.world.Registry());
+	CHECK(ground.size() == 4);
+	for (const entt::entity cluster : ground)
+		CHECK(game.Describe(cluster) == "the ground");
 	const auto controls = [&] { return shell.world.Registry().get<Physics::FlightControls>(rover); };
 
 	// The rover's proxy and the walker's are the game's, built rather than authored, so the scene

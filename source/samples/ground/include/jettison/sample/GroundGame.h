@@ -3,6 +3,7 @@
 #include <entt/entt.hpp>
 #include <glm/vec3.hpp>
 
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -31,12 +32,18 @@ class DataModel;
 
 namespace Jettison::Sample
 {
+struct Hills;
+
 // The ground sample's world (docs/sample-game.md), as the shell starts it through a session: the
-// shell's components and physics, the helm, the ground's and the rover's shapes and gravity, the
+// shell's components and physics, the helm, the hills' and the rover's shapes and gravity, the
 // lander's parts, and the ground with the rover on it, the local player at its helm.
 class GroundWorld final : public Host::Game
 {
   public:
+	GroundWorld();
+
+	~GroundWorld() override;
+
 	void RegisterTypes() override;
 
 	void LoadContent(
@@ -50,6 +57,9 @@ class GroundWorld final : public Host::Game
   private:
 	// The world's, from RegisterWorld on.
 	const Physics::VehicleParts *m_pParts{nullptr};
+
+	// The content's, from LoadContent on.
+	std::unique_ptr<const Hills> m_pHills;
 };
 
 // A display setting (App::DisplaySetting) as the settings screen shows it, in the player's language:
@@ -180,7 +190,7 @@ class GroundGame final : public App::Game
 
 	// The proving ground's cones' proxies (DrawCourse).
 	std::vector<entt::entity> m_cones;
-	entt::entity m_ground{entt::null};
+	std::vector<entt::entity> m_ground;
 	Physics::FlightControls m_sent;
 
 	// The simulation time shown as the steer was last eased, none since a load.

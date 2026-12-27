@@ -99,7 +99,8 @@ axes. Its kind is one of:
 | `Capsule`, `Cylinder` | `radius`, `halfHeight` (along Y; a capsule's excludes its caps) |
 | `ConvexHull` | `points` |
 | `Mesh` | `vertices`, `indices` (counter-clockwise from outside). Static and kinematic bodies only: a mesh has no inside |
-| `Compound` | `parts`: shape definitions of any kind, at least one, each placed in the compound by its own `offset` and `turn`. One with a mesh among its parts is a mesh |
+| `HeightField` | `heightField`: ground from a square of heights ([below](#height-fields)). Static and kinematic bodies only, as a mesh |
+| `Compound` | `parts`: shape definitions of any kind, at least one, each placed in the compound by its own `offset` and `turn`. One with a mesh or a height field among its parts is a mesh |
 
 A shape of any kind sits in its body where its `offset` and `turn` put it, in the body's axes: a
 body's origin need not be its shape's centre, as a door's hinge or a wheel's axle is not. With
@@ -125,6 +126,20 @@ compound; a part that names none has its compound's. It is presentation's to rea
 shape's definition it is in no save, snapshot or hash. A baked collision file has none yet, so a body that needs one
 is of a shape written as data or code; a mesh has one name for all its triangles.
 
+#### Height fields
+
+A `Physics::HeightField` is a square of heights in 16 bits, a `spacing` apart, from its corner of least X
+and Z: `samples` a side, row after row along +Z. A height's 0 is `lowest` and its 65535 `highest`
+(`HeightOf`, which what draws the ground uses too). Each square is cut from its corner of least X and Z to
+the one across. Jolt keeps the heights within a millimetre, relative to each block of four, so ground that is
+level is exactly so, and the same in every build.
+
+Fields laid side by side join without a bump. Jolt has the outermost edges of a field push whatever
+crosses them, as the corner of a table would, so each is built with a ring of samples round it that have no
+ground, and none of its edges pushes, however sharp the ridge: a body on one is pushed by the triangles
+either side. A ball still feels the edges between a flat floor's triangles, as on any mesh: one rolling at 8 m/s
+hops 16 mm, over a join no more than elsewhere.
+
 ### A model's collision shape
 
 A body drawn from a model collides as a shape baked from the model into a file of its own, its
@@ -137,8 +152,8 @@ the client and the server collide with the same bytes. A model's is by conventio
 `collision/rover.collision`); what uses one names its path, as a dock's vehicle does
 ([docks](docks.md)).
 
-The shape is a `Compound` whose parts are each a `ConvexHull` or a `Mesh`, in the model's axes and
-metres, written by the binary archive as a `Physics.Shape` of version 1 (`kCollisionFileVersion`),
+The shape is a `Compound` whose parts are each a `ConvexHull`, a `Mesh` or, for a
+[terrain's](terrain.md#the-files) cluster, a `HeightField`, in the model's axes and metres, written by the binary archive as a `Physics.Shape` of version 1 (`kCollisionFileVersion`),
 so the same shape is the same bytes. `ReadCollisionFile` reads one through the file system and
 refuses one of another kind or version, naming the path, and the game defines it as it defines any
 shape (`DefineShape`). A mesh among its parts makes it a mesh, for static and kinematic bodies only.
@@ -1083,6 +1098,8 @@ scripts/capture.sh --ground bodies.png --run "bodies on"
   may give in another order; the first time, physics logs it.
 - A character in the air is not steered by its controls, and characters meet each other only as
   bodies, through what each stands on or walks into.
+- A height field is one shape whole: it has no holes, nor a surface for each square, and is defined once, so
+  ground that changes is another world's ([terrain](terrain.md)).
 - A joint breaks as one end leaves its local frame, rather than taking the other along. A limit Jolt's
   position solver corrects a joint out of may show no load for that step. A joint to the world is held within
   10 km of its local frame's origin, a float's millimetre: farther out, hold it to a static or kinematic body.
@@ -1113,7 +1130,7 @@ flags stay inside it.
 | `source/engine/physics/include/jettison/physics/Components.h` | `Body`, `BodyKind`, `Velocity`, `OnRails`, `LocalFrame`, `RunTimeFrame`, `RegisterTypes` |
 | `source/engine/physics/include/jettison/physics/Character.h` | `Character`, `CharacterControls`, `SetCharacterControls`, `CharacterControlsRefused`, `GroundState`, `CharacterState` |
 | `source/engine/physics/include/jettison/physics/Joint.h` | `Joint` and its parts, `JointDrive`, `DriveJoint` and its refusal, `JointBroken` |
-| `source/engine/physics/include/jettison/physics/Shape.h` | `ShapeDefinition`, `ShapeKind` |
+| `source/engine/physics/include/jettison/physics/Shape.h` | `ShapeDefinition`, `ShapeKind`, `HeightField` |
 | `source/engine/physics/include/jettison/physics/CollisionFile.h` | A model's collision file: `WriteCollisionFile`, `ReadCollisionFile`, `CheckCollisionShape`; `ConvexHullPoints`, Jolt's convex hull builder |
 | `source/engine/physics/include/jettison/physics/Layer.h` | `LayerDefinition`: a collision layer and what it meets; `LayersMeet`, the rule over them |
 | `source/engine/physics/include/jettison/physics/Parts.h` | `PartsDefinition`, `Parts`, `PartState`, `DrivePart` and its refusal, the parts' events, `VehicleParts` |
@@ -1124,7 +1141,8 @@ layers and groups, capacities, the bodies drawn), `CharacterTests.cpp` (characte
 and a slope and stopped by a steeper one, carried on a turning deck the same every run, saved and
 loaded mid-walk, and refused), `CollisionFileTests.cpp` (collision files written
 and read, refused, simplified convex hulls, and bodies colliding as a file's shape where its box
-would not), `RoomTests.cpp` (a frame model's rails, local frames, gravity and quiet steps),
+would not), `HeightFieldTests.cpp` (rays at each triangle, a crate and a ball over the join of two, a world
+saved among them pinned to a state hash, and fields refused), `RoomTests.cpp` (a frame model's rails, local frames, gravity and quiet steps),
 `JointTests.cpp` (each kind of joint, limits, motors, breaking, sleep, a machine of joints saved mid-swing and
 rewound to the bit, on any number of threads, pinned to a state hash, and saves refused),
 `PartsTests.cpp` (parts driven out, back and half way, two vehicles apart, stood on, saved half way, on

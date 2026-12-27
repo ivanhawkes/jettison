@@ -7,10 +7,12 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
 #include <format>
 #include <functional>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -26,6 +28,7 @@
 #include "MaterialValues.h"
 #include "MetaHuman.h"
 #include "Settings.h"
+#include "Terrain.h"
 #include "Texture.h"
 #include "ThreadBudget.h"
 #include <jettison/animation/ControlRig.h>
@@ -42,6 +45,7 @@
 #include <jettison/geometry/MaterialTextures.h>
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/geometry/Opacity.h>
+#include <jettison/geometry/Terrain.h>
 #include <jettison/geometry/TextureMap.h>
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/math/Integer.h>
@@ -175,6 +179,7 @@ enum class Kind
 	Model,
 	Image,
 	Material,
+	Terrain,
 	Copy
 };
 
@@ -811,6 +816,7 @@ class TreeCook
 		m_defaults = DefaultSettingsLayer();
 		Physics::RegisterTypes();
 		Geometry::RegisterMaterialTypes();
+		Geometry::RegisterTerrainTypes();
 
 		// A model goes first, since the files it references are not sources of their own, so the rest
 		// clash with the models' outputs and each other's once those are known.
@@ -821,6 +827,10 @@ class TreeCook
 				models.push_back(&source);
 		models = WithoutClashes(std::move(models), {});
 		std::set<std::string> referenced;
+		for (const Source &source : sources)
+			if (source.kind == Kind::Terrain)
+				for (const auto &[place, heights] : HeightsOf(source.path))
+					referenced.insert(heights);
 
 		// A library material a model refused this cook binds keeps its last cooked file, so the GLB
 		// the record keeps for the model and the material it names stay of one cook.
@@ -857,7 +867,7 @@ class TreeCook
 		std::vector<const Source *> others;
 		for (const Source &source : sources)
 		{
-			if (source.kind == Kind::Model ||
+			if (source.kind == Kind::Model || source.kind == Kind::Terrain ||
 			    (referenced.contains(source.path) && !materialImages.contains(source.path)))
 				continue;
 			if (const auto found = held.find(source.path);
@@ -875,6 +885,9 @@ class TreeCook
 		}
 		ProcessAll(WithoutClashes(std::move(others), models));
 		CookOpacities();
+		for (const Source &source : sources)
+			if (source.kind == Kind::Terrain)
+				CookTerrain(source);
 
 		DeleteLostOutputs();
 		Core::WriteFileDurably(
@@ -1030,6 +1043,8 @@ class TreeCook
 				source = {path, Kind::Image, {WithExtension(path, kTextureOutputExtension)}};
 			else if (path.ends_with(kMaterialExtension))
 				source = {path, Kind::Material, {path}};
+			else if (path.ends_with(kTerrainExtension))
+				source = {path, Kind::Terrain, {}};
 			sources.push_back(std::move(source));
 		}
 		return sources;
@@ -1218,6 +1233,7 @@ class TreeCook
 				case Kind::Material:
 					Core::WriteFileDurably(m_output / source.outputs.front(), CookedMaterial(bytes));
 					break;
+				case Kind::Terrain: break; // CookTerrain's, piece by piece.
 				case Kind::Copy:
 					Core::WriteFileDurably(m_output / source.outputs.front(), bytes);
 					break;
@@ -1581,6 +1597,268 @@ class TreeCook
 						file.parts.push_back(std::move(*part));
 				}
 			Core::WriteFileDurably(m_output / path, Geometry::WriteOpacityFile(file));
+			outcome.entry.written = WrittenHash(outcome.entry.outputs);
+			outcome.result = Result::Cooked;
+		}
+		catch (const std::exception &error)
+		{
+			outcome.result = Result::Refused;
+			outcome.refusal = error.what();
+		}
+		return outcome;
+	}
+
+
+	// A terrain's name: its source's path within terrain/, without its extension.
+	static std::string TerrainName(const std::string &path)
+	{
+		if (!path.starts_with(kTerrainSourceDirectory))
+			throw std::runtime_error(
+			    std::format("{}: a terrain's source is under {}", path, kTerrainSourceDirectory));
+		return path.substr(
+		    kTerrainSourceDirectory.size(),
+		    path.size() - kTerrainSourceDirectory.size() - kTerrainExtension.size());
+	}
+
+
+	// A terrain's heights, each cluster's image by its place, in the directory of its source's name.
+	std::map<GridPlace, std::string> HeightsOf(const std::string &path) const
+	{
+		const std::string directory = path.substr(0, path.size() - kTerrainExtension.size()) + "/";
+		std::map<GridPlace, std::string> heights;
+		for (auto file = m_present.lower_bound(directory);
+		     file != m_present.end() && file->starts_with(directory); ++file)
+		{
+			std::string_view name = std::string_view{*file}.substr(directory.size());
+			if (!name.ends_with(kHeightsExtension))
+				continue;
+			name.remove_suffix(kHeightsExtension.size());
+			if (const std::optional<GridPlace> place = PlaceNamed(name))
+				heights.emplace(*place, *file);
+		}
+		return heights;
+	}
+
+
+	// One thing a terrain is cooked to, a source of its own in the record by its first output, so that
+	// a change to the ground cooks again only what is made from the samples it changed.
+	struct TerrainPiece
+	{
+		std::vector<std::string> outputs;
+		std::uint64_t key{};
+
+		// Writes them, given the key as the record has it.
+		std::function<void(const std::string &key)> write;
+	};
+
+
+	// Each tile's model from its own samples and those round them, each cluster's collision from its
+	// own, and the index of both (docs/terrain.md, "The files").
+	// shortcut: every image is decoded each time the cook runs, to key each tile; keep the images' own
+	// hashes in the record once a world has hundreds.
+	void CookTerrain(const Source &source)
+	{
+		std::vector<TerrainPiece> pieces;
+		std::vector<std::string> directories;
+		try
+		{
+			const std::string name = TerrainName(source.path);
+			directories = {
+			    std::format("{}/{}{}/", kModelsDirectory, kTerrainSourceDirectory, name),
+			    std::format("{}/{}{}/", kCollisionDirectory, kTerrainSourceDirectory, name)};
+			ThreadBudget threads{Jobs::WorkerPool::DefaultThreads()};
+			pieces = TerrainPieces(source.path, name, directories[0], directories[1], threads);
+			std::vector<Outcome> outcomes(pieces.size());
+			threads.ParallelFor(
+			    pieces.size(), [&](std::size_t index) { outcomes[index] = CookPiece(pieces[index]); });
+			for (std::size_t index = 0; index < pieces.size(); ++index)
+				Take(
+				    {pieces[index].outputs.front(), Kind::Terrain, pieces[index].outputs},
+				    outcomes[index]);
+		}
+		catch (const std::exception &error)
+		{
+			// What it was last cooked to is kept, as any refused source's is.
+			Refuse(source.path, error.what());
+			for (const auto &[path, entry] : m_previous.sources)
+				if (!m_present.contains(path) && (std::ranges::any_of(
+				                                      directories, [&](const std::string &directory)
+				                                      { return path.starts_with(directory); }) ||
+				                                  path == TerrainIndexPath(source.path)))
+					m_next.sources.try_emplace(path, entry);
+		}
+	}
+
+
+	static std::string TerrainIndexPath(const std::string &path)
+	{
+		return path.starts_with(kTerrainSourceDirectory)
+		           ? std::format(
+		                 "{}/{}{}", Geometry::kTerrainDirectory, TerrainName(path), kSettingsExtension)
+		           : std::string{};
+	}
+
+
+	std::vector<TerrainPiece> TerrainPieces(
+	    const std::string &path, const std::string &name, const std::string &models,
+	    const std::string &collisions, ThreadBudget &threads) const
+	{
+		const TerrainSource terrain =
+		    ReadTerrainSource(Core::AsText(Core::ReadFile(m_source / path)), path);
+		const std::vector<SettingsLayer> layers = LayersFor(path);
+		const Settings settings = ReadSettings(layers);
+		const Geometry::LibraryMaterial material = Bind(path, 0, terrain.material);
+		const std::map<GridPlace, std::string> files = HeightsOf(path);
+		if (files.empty())
+			throw std::runtime_error(
+			    std::format(
+			        "{}: it has no heights: no {}{}/r0-c0{}", path, kTerrainSourceDirectory, name,
+			        kHeightsExtension));
+		std::vector<std::pair<GridPlace, std::vector<std::uint16_t>>> read(files.size());
+		threads.ParallelFor(
+		    files.size(),
+		    [&](std::size_t index)
+		    {
+			    const auto &[place, file] =
+			        *std::next(files.begin(), static_cast<std::ptrdiff_t>(index));
+			    read[index] = {
+			        place, ReadHeights(
+			                   Core::ReadFile(m_source / file), file,
+			                   (std::uint64_t{terrain.squares} * terrain.tiles) + 1)};
+		    });
+		const auto field = std::make_shared<const TerrainField>(
+		    terrain,
+		    std::map<GridPlace, std::vector<std::uint16_t>>{
+		        std::make_move_iterator(read.begin()), std::make_move_iterator(read.end())},
+		    std::format("{}{}/", kTerrainSourceDirectory, name));
+
+		// What every piece is made with: a tile also with its material's name and roles, which the cook
+		// checks it against, and its settings.
+		std::uint64_t measures = Core::Fnv1a64("terrain");
+		for (const float value : {terrain.lowest, terrain.highest, terrain.spacing})
+			measures = Core::HashCombine(measures, std::bit_cast<std::uint32_t>(value));
+		std::uint64_t drawn = Core::HashCombine(measures, std::bit_cast<std::uint32_t>(terrain.error));
+		drawn = Core::HashCombine(drawn, Core::Fnv1a64(material.path));
+		drawn = Core::HashCombine(drawn, Core::Fnv1a64(material.colorRole));
+		drawn = Core::HashCombine(drawn, material.thickness ? 1 : 0);
+		for (const std::string &role : material.texCoordRoles)
+			drawn = Core::HashCombine(drawn, Core::Fnv1a64(role));
+		for (const SettingsLayer &layer : layers)
+			drawn = Core::HashCombine(drawn, Core::Fnv1a64(layer.text));
+
+		std::vector<TerrainPiece> pieces;
+		Geometry::TerrainIndex index;
+		index.spacing = terrain.spacing;
+		index.squares = terrain.squares;
+		index.tiles = terrain.tiles;
+		index.start = {
+		    std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity()};
+		for (const auto &[place, file] : files)
+		{
+			Geometry::TerrainCluster &cluster = index.clusters.emplace_back();
+			cluster.row = place.row;
+			cluster.column = place.column;
+			cluster.collision = collisions + NameOf(place) + std::string{kCollisionExtension};
+			const glm::dvec3 corner = Geometry::PlaceOf(index, cluster);
+			index.start = glm::min(index.start, glm::dvec2{corner.x, corner.z});
+			const Physics::HeightField heights = field->Cluster(place);
+			pieces.push_back(
+			    {{cluster.collision},
+			     Core::HashCombine(measures, Core::Fnv1a64(std::as_bytes(std::span{heights.heights}))),
+			     [this, field, place, output = cluster.collision](const std::string & /*key*/)
+			     {
+				     Physics::ShapeDefinition ground;
+				     ground.kind = Physics::ShapeKind::HeightField;
+				     ground.heightField = field->Cluster(place);
+				     Physics::ShapeDefinition shape;
+				     shape.kind = Physics::ShapeKind::Compound;
+				     shape.parts.push_back(std::move(ground));
+				     Core::WriteFileDurably(
+				         m_output / output, Physics::WriteCollisionFile(shape, output));
+			     }});
+			const auto across = static_cast<std::int32_t>(terrain.tiles);
+			for (std::int32_t row = 0; row < across; ++row)
+				for (std::int32_t column = 0; column < across; ++column)
+				{
+					const GridPlace tile{(place.row * across) + row, (place.column * across) + column};
+					const std::string model =
+					    std::format("{}{}{}", models, NameOf(tile), kModelOutputExtension);
+					cluster.tiles.push_back({tile.row, tile.column, model});
+					pieces.push_back(
+					    {{model, WithExtension(model, kMeshletsOutputExtension)},
+					     TileKey(drawn, field->Tile(tile)),
+					     [this, field, tile, model, settings, material](const std::string &key)
+					     { CookTile(field->Patch(tile), model, settings, material, key); }});
+				}
+		}
+		const std::string text = Serialise::YamlArchive::Write(index, {Geometry::kTerrainIndexVersion});
+		const std::string output = TerrainIndexPath(path);
+		pieces.push_back(
+		    {{output},
+		     Core::Fnv1a64(text),
+		     [this, text, output](const std::string & /*key*/)
+		     { Core::WriteFileDurably(m_output / output, Core::AsBytes(text)); }});
+		return pieces;
+	}
+
+
+	static std::uint64_t TileKey(
+	    std::uint64_t drawn, std::span<const std::optional<std::uint16_t>> samples)
+	{
+		// Past any sample's value: where the world ends.
+		constexpr std::uint32_t kNone = 0x10000;
+		std::vector<std::uint32_t> values;
+		values.reserve(samples.size());
+		for (const std::optional<std::uint16_t> &sample : samples)
+			values.push_back(sample ? *sample : kNone);
+		return Core::HashCombine(drawn, Core::Fnv1a64(std::as_bytes(std::span{values})));
+	}
+
+
+	// The tile's meshlet file before its GLB, as a model's are written.
+	void CookTile(
+	    const Geometry::TerrainPatch &patch, const std::string &output, const Settings &settings,
+	    const Geometry::LibraryMaterial &material, const std::string &key) const
+	{
+		const auto pFile = Geometry::GltfFile::Parse(Geometry::TerrainTileModel(patch, output), output);
+		const Bytes model = Geometry::CookModel(*pFile, settings.lod, key, {}, {}, {&material, 1});
+		const std::string meshlets = WithExtension(output, kMeshletsOutputExtension);
+		Core::WriteFileDurably(
+		    m_output / meshlets,
+		    Geometry::WriteMeshletFile(
+		        Geometry::CookMeshlets(
+		            *Geometry::GltfFile::Parse(model, output), settings.meshlets, key, true),
+		        meshlets));
+		Core::WriteFileDurably(m_output / output, model);
+	}
+
+
+	Outcome CookPiece(const TerrainPiece &piece) const
+	{
+		Outcome outcome;
+		const std::string &path = piece.outputs.front();
+		try
+		{
+			outcome.entry.key = std::format("{:016x}", piece.key);
+			outcome.entry.outputs = piece.outputs;
+			if (Unchanged(path, outcome.entry.key))
+			{
+				outcome.result = Result::Skipped;
+				outcome.entry = m_previous.sources.at(path);
+				return outcome;
+			}
+			for (const std::string &output : piece.outputs)
+			{
+				if (m_present.contains(output))
+					throw std::runtime_error(
+					    std::format("{}: the cook makes a file of that name for a terrain", output));
+				if (const auto link = LinkWithin(m_output, output))
+					throw std::runtime_error(
+					    std::format(
+					        "{}: it would be written through {}, a symbolic link in the output", output,
+					        *link));
+			}
+			piece.write(outcome.entry.key);
 			outcome.entry.written = WrittenHash(outcome.entry.outputs);
 			outcome.result = Result::Cooked;
 		}

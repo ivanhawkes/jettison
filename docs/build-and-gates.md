@@ -1303,6 +1303,7 @@ gh run watch <id> --interval 30 --exit-status
 | `scripts/lib/headless.sh` | Sourced by `smoke-test.sh` and `capture.sh`: finds and pins lavapipe (`VK_DRIVER_FILES`, `VK_ICD_FILENAMES`), starts Xvfb on a free display from `:99`, stopping it on exit, and reads a run's validation reports from its log (`headless_validation_issues`, which fails on a log it cannot read) |
 | `scripts/import-planet-textures.sh <source-dir> <name>` | Encodes a planet's TGA maps as KTX 2 (UASTC, zstd, mipmapped) under `source/test/content/textures/planets/<name>/` |
 | `scripts/make-grid.py`, `make-sample-textures.py` | Rebuild the debug floor grid and the panel textures as PNG; the header of each gives the `ktx create` line that encodes them |
+| `scripts/make-ground-heights.py` | Rebuilds the ground sample's heights, a 16-bit PNG a cluster ([the hills](sample-game.md#the-hills)) |
 | `scripts/make-sample-sounds.py` | Synthesises the test content's sounds, so none is anyone else's work |
 | `scripts/make-test-models.py` | Rebuilds the test models in Blender, headless (`blender -b --factory-startup --python ...`) |
 | `scripts/make-principled-balls.py` | Rebuilds the principled BSDF's material balls in Blender, headless, with their library materials and Cycles' render of them; `scripts/compare-principled.py` compares the `principled` reference view with that render, ball by ball ([the comparison with Blender](rendering.md#the-comparison-with-blender)) |

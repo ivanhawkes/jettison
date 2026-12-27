@@ -24,6 +24,7 @@ jettison_add_module(scene
 		include/jettison/scene/Sequence.h
 		include/jettison/scene/Shape.h
 		include/jettison/scene/SimProxies.h
+		include/jettison/scene/Terrain.h
 	SOURCES
 		src/CameraRigs.cpp
 		src/EventCue.cpp
@@ -33,6 +34,7 @@ jettison_add_module(scene
 		src/SceneSystems.cpp
 		src/Sequence.cpp
 		src/SimProxies.cpp
+		src/Terrain.cpp
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/CameraRigTests.cpp
@@ -40,6 +42,7 @@ jettison_add_module(scene
 		tests/SceneTests.cpp
 		tests/SequenceTests.cpp
 		tests/SimProxiesTests.cpp
+		tests/TerrainTests.cpp
 	PUBLIC_LIBRARIES
 		glm
 		EnTT::EnTT

@@ -1,8 +1,9 @@
 # Terrain
 
-How ground would be drawn, painted, stood on and streamed here
-([J136a](kanban/01-to-do/rendering/p0-ft-j136a-terrain.md) and the steps after it). It is a design
-from research, agreed by the user on 2026-12-27; none of it is built. Read
+How ground is drawn and stood on here, and how it would be painted and streamed. It is a design from
+research, agreed by the user on 2026-12-27. Its first step is built,
+[J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md): hills from heights, drawn, driven on and all
+loaded ([what is built](#what-is-built)). The rest is not. Read
 [rendering](rendering.md), [physics](physics.md) and [streaming a world](streaming-a-world.md)
 first.
 
@@ -27,6 +28,61 @@ worked out here. A figure is an estimate unless it says it was measured.
 **Paint stays off the vertices.** Crysis gave [each vertex a material](#s-crysis), and drew a
 triangle between three of them up to three times. The later systems read have a map instead, of its
 own resolution or the heights'.
+
+## What is built
+
+**In the engine:** the cook turns `terrain/<name>.terrain.yaml` and the heights beside it into a model
+a tile, a [height field](physics.md#height-fields) a cluster and an index of both. A game reads the
+index, defines and places a static body a cluster (`Geometry::PlaceOf`), and draws the tiles with
+`Scene::AddTerrain`. The [ground sample's hills](sample-game.md#the-hills) are the example.
+
+### The files
+
+```yaml
+# terrain/hills.terrain.yaml, in metres
+version: 1
+lowest: -16      # what an image's 0 stands for, and its 65535
+highest: 49.535
+spacing: 1       # between two samples
+squares: 256     # along a tile's side
+tiles: 4         # along a cluster's side
+error: 0.02      # how far the ground drawn may be from the heights
+material: ground-grid
+```
+
+| File | What it is |
+| --- | --- |
+| `terrain/hills/r<row>-c<column>.png` | The source: a cluster's heights, a grey PNG of 16 bits with one more sample a side than it has squares. Rows go along +Z and columns along +X from the origin, and may be below nought: `r-1-c0.png` |
+| `models/terrain/hills/r<row>-c<column>.glb`, `.meshlets` | A tile, by its row and column over the whole terrain, from its corner of least X and Z |
+| `collision/terrain/hills/r<row>-c<column>.collision` | A cluster's height field, a [collision file](physics.md#a-models-collision-shape) |
+| `defs/terrain/hills.yaml` | The index (`Geometry::TerrainIndex`): where the clusters start, the spacing, and each cluster's collision and tiles. A definition, so a server has it, and a mod can add to it |
+
+Two clusters that meet both hold the samples they share, and the cook refuses a pair that differ, naming
+both files. It reads every cluster into one field, then cuts it, and never writes to the source. Each
+tile has a key of its own, from its samples, those one round them and its settings, so a change inside a
+tile cooks that tile and its cluster's collision; one beside an edge changes the slope there, and cooks
+the neighbour too. A game sees a tile change as it runs, and its collision when the world next starts.
+
+### Measured
+
+On the sample's hills, tiles 256 m across at a sample a metre, 2026-12-27. Whole, a tile is 131,072
+triangles and 2.4 MB.
+
+| Error | Triangles a tile, smoothest to roughest | GLB and meshlets |
+| --- | --- | --- |
+| 1 cm | 37,244 to 58,558 | 0.82 to 1.27 MB |
+| 2 cm, the default | 24,356 to 45,336 | 0.55 to 0.98 MB |
+| 5 cm | 12,688 to 24,044 | 0.29 to 0.54 MB |
+
+- **The error is a bound,** at every point of the ground and not only at its samples: the simplifier's own
+  is a mean, and worked out in floats over 256 m it was off by up to 23 cm. So the cook measures what it
+  made, locks the samples it strayed from and simplifies again, 10 to 20 times
+  (`Geometry::TerrainTileModel`). Under the rover's wheels the drawn ground was 18 mm off at most.
+- **Cooking a tile** takes some 1.3 s of one core in a release build, on a machine in use: more than the
+  0.8 s first estimated, for that measuring.
+- **Collision** takes 4.1 bytes a sample in Jolt at the millimetre asked of it (11 bits a sample here),
+  where its default of 8 bits would take 2.7. Physics keeps the shape's definition beside it, 2 bytes a
+  sample more, and a client's [picker](physics.md#casts-and-picking) has a shape of its own.
 
 ## What others shipped
 
@@ -82,15 +138,15 @@ to clusters of triangles as any dense model, which Unreal does. The last needs n
   [budget](rendering.md#the-geometry-budget), the [ray structures](rendering.md#ray-tracing), motion
   for [temporal anti-aliasing](rendering-effects.md#temporal-anti-aliasing), and the indexed path
   for devices without mesh shaders. And triangles go where the ground is rough.
-- **No cracks.** The cook already locks a vertex where two materials of one model meet
-  (`Meshlets.cpp`). Locking those on a tile's edge is the same step. Normals come from the whole
+- **No cracks.** The cook locks a vertex where two materials of one model meet, and those on a tile's
+  edge (`Meshlets.cpp`), so tiles meet at any two levels. Normals come from the whole
   field, or light shows each join.
 - **A floor of triangles.** A tile keeps its 1,024 edge vertices however far off it is, which is one
   more reason for far models.
 - **Disk.** A tile 256 m across at a sample a metre is 131,072 triangles. One such tile, rough,
   cooked today to 3.3 MB of meshlets and 2.1 MB for the indexed path (measured 2026-12-27), so 1.4
   GB for 4 km square. The cook therefore simplifies the finest level by a set error, 2 cm to begin
-  with. What that saves is the first thing to measure.
+  with, which leaves [a quarter to two fifths](#measured) of the sample's.
 
 *Rejected:* patches made by mesh shaders, a second path through every pass; voxels, which only
 digging needs.
@@ -118,17 +174,18 @@ again under a parent; ground has a builder of its own for them.
 | A second level | One far model for 4 by 4 clusters, so that the first are let go past 6 km. Wanted at 16 km and needed beyond: [J136r](kanban/01-to-do/rendering/p6-ft-j136r-far-ground-under-coarser.md) |
 | What goes with a cluster | Its tiles, weights, far colour and road images, its [group](streaming-a-world.md#what-a-piece-is) of models and decals, and the density of its plants, from which the GPU places them anew. Rays meet the tiles that are loaded, and far models from there to 2 km. Materials are shared, and stay while any tile uses them |
 
-**Collision** is one height field a cluster, 2.8 MB, by the rules of [streaming a
-world](streaming-a-world.md#the-simulation): by saved state and keepers, never a camera, and a step
-waits for a file that is late. All held is right to 8 km (180 MB) and not at 16 (730 MB, on a server
-too). A player at a corner needs four clusters, 11 MB. That stage is
+**Collision** is one height field a cluster, 6.5 MB by [what was measured](#measured), by the rules of
+[streaming a world](streaming-a-world.md#the-simulation): by saved state and keepers, never a camera, and
+a step waits for a file that is late. All held is right to 8 km (420 MB) and not at 16 (1.7 GB, on a server
+too). A third of it is the definition, which physics could let go once the shape is made, and a looser
+error than a millimetre would take less. A player at a corner needs four clusters, 26 MB. That stage is
 [J162](kanban/01-to-do/simulation/p3-ft-j162-ground-held-by-keepers.md).
 
 | Stage | Largest world | Geometry always loaded, at most | Collision |
 | --- | --- | --- | --- |
-| J136a, all of it loaded | 4 km | 32 MiB | 45 MB |
-| J136g, clusters | 8 km | 48 MiB | 180 MB |
-| J162, keepers | 16 km | 96 MiB of 128: tight | 11 to 25 MB for each group of players |
+| J136a, all of it loaded | 4 km | 32 MiB | 105 MB |
+| J136g, clusters | 8 km | 48 MiB | 420 MB |
+| J162, keepers | 16 km | 96 MiB of 128: tight | 26 to 59 MB for each group of players |
 | J136r, a second level | 32 km | 84 MiB | The same |
 
 By then the disk decides: 16 km is 22 GB as measured, before it is simplified, and paint some 4
@@ -267,8 +324,9 @@ source:
 - Jolt cuts each square along one fixed diagonal, from (x, y) to (x + 1, y + 1). The cook must cut
   the same way, or a wheel is off by centimetres on every bump. The drawn ground then differs only
   by the simplification and a pixel of level of detail.
-- Jolt's check for false bumps works [within one shape](#s-jolt-docs). So one shape a cluster has a
-  join each kilometre and not each tile. A crate that slides over one has to be tried early.
+- Jolt's check for false bumps works [within one shape](#s-jolt-docs), and tried, a crate sliding at 7 m/s
+  over the join of two was thrown 19 cm up. A ring of samples with no ground round each field cures it,
+  with no body the wiser ([height fields](physics.md#height-fields)): the crate crosses without a bump.
 - The strongest material of each square goes into the shape, so a
   [footstep](kanban/03-done/audio-and-animation/p4-ft-j142-footsteps-by-surface.md) or a
   [wheel](kanban/01-to-do/simulation/p3-ft-j152-wheeled-vehicles.md) learns its surface from the
@@ -282,7 +340,7 @@ near-correct one in Blender where that is too slow. Tried on 2026-12-27, on a bu
 | Edit | In Blender 5.3 | In the running game, after a save |
 | --- | --- | --- |
 | Paint | At once. Eight materials of three maps, seven masks, the three strongest blended by relief and three projections drew in 0.4 s at 720p | About 1 s with quick settings, 4 to 5 with the usual ones: 0.25 the [watch](dense-geometry-and-ray-tracing.md#the-cook) waits, 0.4 or 3.8 to cook a tile's weights, up to 0.5 until it is looked for |
-| Heights | At once | 1 to 1.6 s: the same waits, and 0.8 to cook a tile |
+| Heights | At once | 1.5 to 2.1 s: the same waits, and 1.3 to cook a tile |
 | A road's node | Under 0.1 s for 512 m square: 11 ms to work out the heights, 43 to show them | As heights, for each tile it touches |
 | Collision | Not shown | Not until the world starts again: a shape is defined once (`DefineShape`) |
 
@@ -332,8 +390,7 @@ The [whole frame's](rendering.md#measuring-the-frame) budget is 4 ms, at 1080p. 
 three maps, 2048 square, take 270 MB at most of the 2 GiB for textures; the weights and far colour
 of nine clusters, some 150 MB at most.
 
-**To measure first:** what 1, 2 and 5 cm of error save on real ground; the blend, flat and steep;
-the join of any two levels; pages arriving at 50 m/s.
+**To measure first:** the blend, flat and steep; pages arriving at 50 m/s.
 
 ## Choices to make now
 
@@ -353,7 +410,7 @@ These cost little in the first two steps and a rewrite later:
 
 | | Cards |
 | --- | --- |
-| First | [J136a](kanban/01-to-do/rendering/p0-ft-j136a-terrain.md) hills, [J136f](kanban/01-to-do/rendering/p6-ft-j136f-ground-painted-and-blended.md) paint, J136q the add-on, J136m roads, J136s the ground's weights and cost |
+| First | [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md) hills (done), [J136f](kanban/01-to-do/rendering/p6-ft-j136f-ground-painted-and-blended.md) paint, J136q the add-on, J136m roads, J136s the ground's weights and cost |
 | Then | [J136g](kanban/01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md) clusters, [J136h](kanban/01-to-do/rendering/p6-ft-j136h-ground-seen-from-far-off.md) the far colour, [J136i](kanban/01-to-do/rendering/p6-ft-j136i-cliffs-holes-and-caves.md) cliffs and caves, J136b plants, J162 keepers |
 | Last | The options, in the order above; J136r when a world nears 16 km |
 | Outside this | A planet to land on, which would change the tiles and the collision |

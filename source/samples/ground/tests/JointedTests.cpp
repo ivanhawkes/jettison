@@ -56,13 +56,20 @@ struct Ground
 	}
 
 
+	// How far it leans, in degrees.
+	double Lean(entt::entity entity) const
+	{
+		return glm::degrees(std::acos(std::min(glm::dot(At(entity).orientation * kUp, kUp), 1.0)));
+	}
+
+
 	void PutRover(const glm::dvec3 &at)
 	{
 		world.Registry().get<Sim::Transform>(rover) = {at};
 	}
 
 	std::unique_ptr<Host::Session> session{std::make_unique<Host::Session>(
-	    Host::Options{{{"base", JETTISON_GROUND_CONTENT}}, kStep, 1},
+	    Host::Options{{{"base", JETTISON_GROUND_COOKED}}, kStep, 1},
 	    std::make_unique<Sample::GroundWorld>())};
 	Sim::SimWorld &world{session->World()};
 	entt::entity rover{Sample::FindRover(world.Registry())};
@@ -124,15 +131,10 @@ TEST_CASE("Jointed: a trailer follows the rover through turns, over the course, 
 		    Sim::ToWorld(ground.At(ground.rover), {0.0, 0.0, 1.6}),
 		    Sim::ToWorld(ground.At(drawbar), {0.0, 0.0, -double{Sample::kDrawbarHalfExtents.z}}));
 	};
-	const auto lean = [&](entt::entity entity)
-	{
-		return glm::degrees(
-		    std::acos(std::min(glm::dot(ground.At(entity).orientation * kUp, kUp), 1.0)));
-	};
 	for (int step = 0; step < 120; ++step)
 		ground.Step();
 	CHECK(ground.At(trailer).position.y == doctest::Approx(Sample::kRoverStands).epsilon(0.05));
-	CHECK(lean(trailer) < 3.0);
+	CHECK(ground.Lean(trailer) < 3.0);
 
 	double farthest = 0.0;
 	double most = 0.0;
@@ -140,23 +142,36 @@ TEST_CASE("Jointed: a trailer follows the rover through turns, over the course, 
 	{
 		ground.Step(0.5f);
 		farthest = std::max(farthest, apart());
-		most = std::max({most, lean(trailer), lean(ground.rover)});
+		most = std::max({most, ground.Lean(trailer), ground.Lean(ground.rover)});
 	}
 	MESSAGE("over the course: hitch ", farthest, " m apart at most, lean ", most, " degrees");
 	CHECK(ground.At(ground.rover).position.z <= -110.0);
 	CHECK(farthest < 0.05);
 	CHECK(most < 40.0);
 	CHECK(registry.view<Physics::Joint>().size() == 3);
+}
 
-	// Round a full turn at speed, it comes round behind.
+
+TEST_CASE("Jointed: a trailer comes round behind the rover in a full turn at speed, and is let go")
+{
+	Ground ground;
+	entt::registry &registry = ground.world.Registry();
+
+	// Level all the way round, and clear of the course.
+	ground.PutRover({90.0, Sample::kRoverStands, 36.0});
+	ground.world.Commands().Push(Sample::TowTrailer{true});
+	ground.Step();
+	const entt::entity trailer = Sample::FindTrailer(registry);
+	REQUIRE(trailer != entt::null);
 	double widest = 0.0;
+	double most = 0.0;
 	for (int step = 0; step < 600; ++step)
 	{
 		ground.Step(1.0f, step > 120 ? 1.0f : 0.0f);
 		const glm::dvec3 way = ground.At(ground.rover).orientation * kAhead;
 		const glm::dvec3 its = ground.At(trailer).orientation * kAhead;
 		widest = std::max(widest, glm::degrees(std::acos(std::min(glm::dot(way, its), 1.0))));
-		most = std::max(lean(trailer), lean(ground.rover));
+		most = std::max(ground.Lean(trailer), ground.Lean(ground.rover));
 	}
 	MESSAGE("in a turn: ", widest, " degrees between them, lean ", most);
 	CHECK(widest > 3.0);
@@ -173,7 +188,7 @@ TEST_CASE("Jointed: a trailer follows the rover through turns, over the course, 
 TEST_CASE("Jointed: saved anywhere as a trailer is towed and the gate swings, it goes on the same")
 {
 	Ground unbroken;
-	unbroken.PutRover({-60.0, Sample::kRoverStands, 100.0});
+	unbroken.PutRover({90.0, Sample::kRoverStands, 36.0});
 	unbroken.world.Commands().Push(Sample::TowTrailer{true});
 	unbroken.Step();
 	const entt::entity hinge = Sample::FindGateHinge(unbroken.world.Registry());

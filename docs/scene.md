@@ -160,7 +160,8 @@ twentieth left after 100 ms: a correction is drawn as a quick pull rather than a
 the entity more than 25 m, which a pull would only smear across the screen, is drawn there at once.
 
 The engine does not make proxies. Only the game knows what a vehicle looks like, so the game builds
-each proxy, tags it `BuiltComponent`, and gives it a `SimProxyComponent`.
+each proxy, tags it `BuiltComponent`, and gives it a `SimProxyComponent`. Ground is no proxy, since it never
+moves: `Scene::AddTerrain` makes a built entity for each tile of a [terrain](terrain.md#what-is-built).
 
 ### The frame
 
@@ -427,7 +428,7 @@ The settled decisions on the spatial index (the octree, the index made each step
 
 | Module | Key headers |
 | --- | --- |
-| `engine/scene` | `scene/Scene.h` (the scene and its file), `scene/Components.h` (every component), `scene/SceneSystems.h` (the update, the camera systems, the sequence system), `scene/SimProxies.h`, `scene/CameraRigs.h`, `scene/Shape.h`, `scene/Sequence.h` ([animation](animation.md)) |
+| `engine/scene` | `scene/Scene.h` (the scene and its file), `scene/Components.h` (every component), `scene/SceneSystems.h` (the update, the camera systems, the sequence system), `scene/SimProxies.h`, `scene/Terrain.h`, `scene/CameraRigs.h`, `scene/Shape.h`, `scene/Sequence.h` ([animation](animation.md)) |
 | `engine/spatial` | `spatial/Octree.h` (structure and settings), `spatial/Queries.h` (membership and order), `spatial/FrameIndices.h` |
 
 Headers are under `source/engine/<module>/include/jettison/`. The tests are
@@ -435,6 +436,6 @@ Headers are under `source/engine/<module>/include/jettison/`. The tests are
 octree.
 
 `scene` depends on `animation`, `core`, `ecs`, `geometry` (the wave a light moves by is registered there,
-as a material's is), `math`, `reflect`, `resource`, `serialise`, `sim` and
+as a material's is, and a terrain's index), `math`, `reflect`, `resource`, `serialise`, `sim` and
 `vfs`. `spatial` depends on `core`, `math`, `profile` and `sim`, and is `DETERMINISTIC`
 ([coding standards](coding-standards.md#simulation-code)). Neither depends on `render`.

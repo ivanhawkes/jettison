@@ -235,7 +235,7 @@ void Docks::DefineVehicle(std::string name, VehicleDefinition vehicle, const Vfs
 		shape = Physics::ReadCollisionFile(*pFiles, vehicle.collision);
 		if (std::ranges::any_of(
 		        shape.parts, [](const Physics::ShapeDefinition &part)
-		        { return part.kind == Physics::ShapeKind::Mesh; }))
+		        { return part.kind != Physics::ShapeKind::ConvexHull; }))
 			throw Serialise::FormatError{std::format(
 			    "Dock: vehicle '{}' names the collision file '{}', which holds a mesh: a vehicle flies "
 			    "as a dynamic body, and a mesh has no inside",

@@ -18,6 +18,7 @@ jettison_add_module(geometry
 		include/jettison/geometry/Opacity.h
 		include/jettison/geometry/PoseDriver.h
 		include/jettison/geometry/Tangents.h
+		include/jettison/geometry/Terrain.h
 		include/jettison/geometry/TextureMap.h
 	SOURCES
 		src/Cook.cpp
@@ -33,6 +34,7 @@ jettison_add_module(geometry
 		src/Opacity.cpp
 		src/PoseDriver.cpp
 		src/Tangents.cpp
+		src/Terrain.cpp
 		src/TextureMap.cpp
 		src/Thickness.cpp
 		src/Thickness.h
@@ -44,6 +46,7 @@ jettison_add_module(geometry
 		tests/OpacityTests.cpp
 		tests/PoseDriverTests.cpp
 		tests/TangentTests.cpp
+		tests/TerrainTests.cpp
 	PUBLIC_LIBRARIES
 		fastgltf
 	PRIVATE_LIBRARIES

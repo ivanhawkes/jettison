@@ -29,6 +29,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "CookTree.h"
@@ -45,7 +46,10 @@
 #include <jettison/geometry/Material.h>
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/geometry/Opacity.h>
+#include <jettison/geometry/Terrain.h>
 #include <jettison/physics/CollisionFile.h>
+#include <jettison/physics/Shape.h>
+#include <jettison/serialise/Archive.h>
 #include <jettison/test/Checks.h>
 
 using namespace Jettison;
@@ -269,9 +273,9 @@ void EditModel(const Fixture &fixture, const std::string &from, const std::strin
 }
 
 
-// A 16-bit grey PNG of one value, which stb_image_write cannot write: its rows in one of zlib's
-// uncompressed blocks.
-void WriteGreyPng16(const fs::path &path, std::uint16_t value, std::uint32_t side)
+// A 16-bit grey PNG, which stb_image_write cannot write: its rows in one of zlib's uncompressed
+// blocks.
+void WriteGreyPng16(const fs::path &path, std::span<const std::uint16_t> values, std::uint32_t side)
 {
 	const auto crc = [](std::span<const unsigned char> bytes)
 	{
@@ -310,7 +314,7 @@ void WriteGreyPng16(const fs::path &path, std::uint16_t value, std::uint32_t sid
 	for (std::uint32_t y = 0; y < side; ++y)
 	{
 		rows.push_back(0);
-		for (std::uint32_t x = 0; x < side; ++x)
+		for (const std::uint16_t value : values.subspan(std::size_t{y} * side, side))
 			rows.insert(
 			    rows.end(),
 			    {static_cast<unsigned char>(value >> 8), static_cast<unsigned char>(value & 0xFF)});
@@ -337,6 +341,12 @@ void WriteGreyPng16(const fs::path &path, std::uint16_t value, std::uint32_t sid
 	chunk("IDAT", deflated);
 	chunk("IEND", {});
 	Write(path, png.data(), png.size());
+}
+
+
+void WriteGreyPng16(const fs::path &path, std::uint16_t value, std::uint32_t side)
+{
+	WriteGreyPng16(path, std::vector<std::uint16_t>(std::size_t{side} * side, value), side);
 }
 
 
@@ -3009,4 +3019,239 @@ TEST_CASE("The cook's thread budget lends a loop inside another the threads left
 			        throw std::runtime_error{"target 3"};
 	        }),
 	    "target 3", std::runtime_error);
+}
+
+
+namespace
+{
+constexpr int kTerrainTile = 8;
+constexpr int kTerrainCluster = 2 * kTerrainTile;
+
+
+// A terrain of two clusters of two by two tiles that meet along z = 0, one of them behind the origin,
+// its heights a slope with a bump that may be put anywhere.
+struct Hills
+{
+	explicit Hills(const char *name) : fixture{name}
+	{
+		WriteText(
+		    fixture.source / "terrain" / "hills.terrain.yaml",
+		    "version: 1\nlowest: -8\nhighest: 24\nspacing: 2\nsquares: 8\ntiles: 2\nerror: 0.01\n"
+		    "material: panel\n");
+		Write();
+	}
+
+
+	void Write(int bumpX = 1000, int bumpZ = 1000) const
+	{
+		for (const int row : {-1, 0})
+			WriteCluster(row, bumpX, bumpZ);
+	}
+
+
+	void WriteCluster(int row, int bumpX, int bumpZ) const
+	{
+		std::vector<std::uint16_t> heights;
+		for (int z = row * kTerrainCluster; z <= (row + 1) * kTerrainCluster; ++z)
+			for (int x = 0; x <= kTerrainCluster; ++x)
+				heights.push_back(Height(x, z, bumpX, bumpZ));
+		WriteGreyPng16(Image(row), heights, kTerrainCluster + 1);
+	}
+
+
+	static std::uint16_t Height(int x, int z, int bumpX = 1000, int bumpZ = 1000)
+	{
+		return static_cast<std::uint16_t>(
+		    30000 + (x * 40) + (z * z * 9) + (x == bumpX && z == bumpZ ? 2000 : 0));
+	}
+
+
+	fs::path Image(int row) const
+	{
+		return fixture.source / "terrain" / "hills" / std::format("r{}-c0.png", row);
+	}
+
+
+	Geometry::TerrainIndex Index() const
+	{
+		return Serialise::YamlArchive::Read<Geometry::TerrainIndex>(
+		    ReadText(fixture.output / "defs" / "terrain" / "hills.yaml"),
+		    Serialise::FormatVersion{Geometry::kTerrainIndexVersion});
+	}
+
+	Fixture fixture;
+};
+
+
+std::vector<std::string> Sorted(std::vector<std::string> names)
+{
+	std::ranges::sort(names);
+	return names;
+}
+} // namespace
+
+
+TEST_CASE("The cook makes a terrain's tiles, its clusters' collision and an index of both")
+{
+	const Hills hills{"hills"};
+	const fs::path &output = hills.fixture.output;
+	const Cook::CookReport report = hills.fixture.Run();
+	CHECK(report.refusals.empty());
+
+	const Geometry::TerrainIndex index = hills.Index();
+	CHECK(index.start == glm::dvec2{0.0, -32.0});
+	CHECK(index.spacing == 2.0f);
+	REQUIRE(index.clusters.size() == 2);
+	CHECK(index.clusters[0].row == -1);
+	CHECK(index.clusters[0].collision == "collision/terrain/hills/r-1-c0.collision");
+	CHECK(Geometry::PlaceOf(index, index.clusters[0]) == glm::dvec3{0.0, 0.0, -32.0});
+	REQUIRE(index.clusters[0].tiles.size() == 4);
+	CHECK(index.clusters[0].tiles[1].model == "models/terrain/hills/r-2-c1.glb");
+	CHECK(Geometry::PlaceOf(index, index.clusters[0].tiles[1]) == glm::dvec3{16.0, 0.0, -32.0});
+	CHECK(index.clusters[1].tiles[3].model == "models/terrain/hills/r1-c1.glb");
+
+	// Each tile from its own corner, its vertices the heights that collide.
+	for (const Geometry::TerrainCluster &cluster : index.clusters)
+	{
+		const auto shape =
+		    Physics::ReadCollisionFile(Core::ReadFile(output / cluster.collision), cluster.collision);
+		REQUIRE(shape.parts.size() == 1);
+		REQUIRE(shape.parts[0].heightField);
+		const Physics::HeightField &field = *shape.parts[0].heightField;
+		CHECK(field.samples == kTerrainCluster + 1);
+		CHECK(field.spacing == 2.0f);
+		for (const Geometry::TerrainTile &tile : cluster.tiles)
+		{
+			CAPTURE(tile.model);
+			const fs::path path = output / tile.model;
+			const auto model = Geometry::GltfFile::Parse(Core::ReadFile(path), tile.model);
+			const auto meshlets = Geometry::ReadMeshletFile(
+			    Core::ReadFile(fs::path{path}.replace_extension(".meshlets")), tile.model);
+			CHECK(meshlets.cookKey == model->CookKey());
+			const auto &asset = model->Asset();
+			const auto &primitive = asset.meshes.at(0).primitives.at(0);
+			std::size_t vertices = 0;
+			fastgltf::iterateAccessor<glm::vec3>(
+			    asset, asset.accessors[primitive.findAttribute("POSITION")->accessorIndex],
+			    [&](const glm::vec3 &position)
+			    {
+				    const auto x = static_cast<int>(position.x / 2.0f);
+				    const auto z = static_cast<int>(position.z / 2.0f);
+				    const int along = x + (tile.column * kTerrainTile);
+				    const int down = z + (tile.row * kTerrainTile);
+				    const int inCluster = down - (cluster.row * kTerrainCluster);
+				    const std::uint16_t sample = Hills::Height(along, down);
+				    const auto index =
+				        static_cast<std::size_t>((inCluster * (kTerrainCluster + 1)) + along);
+				    CHECK(position.y == Physics::HeightOf(field, sample));
+				    CHECK(sample == field.heights.at(index));
+				    ++vertices;
+			    });
+			CHECK(vertices >= 4 * kTerrainTile);
+		}
+	}
+
+	// Its sources are neither copied nor cooked as images.
+	CHECK_FALSE(fs::exists(output / "terrain"));
+
+	// Nothing again for the same sources, and the same bytes for a new output.
+	CHECK(hills.fixture.Run().cooked.empty());
+	(void)Cook::CookTree(hills.fixture.source, hills.fixture.root / "again");
+	for (const Geometry::TerrainCluster &cluster : index.clusters)
+	{
+		CHECK(
+		    Core::ReadFile(output / cluster.collision) ==
+		    Core::ReadFile(hills.fixture.root / "again" / cluster.collision));
+		CHECK(
+		    Core::ReadFile(output / cluster.tiles[2].model) ==
+		    Core::ReadFile(hills.fixture.root / "again" / cluster.tiles[2].model));
+	}
+}
+
+
+TEST_CASE("A change to a terrain cooks the tiles it touches and their cluster's collision alone")
+{
+	const Hills hills{"hills-change"};
+	REQUIRE(hills.fixture.Run().refusals.empty());
+
+	// Inside one tile.
+	hills.Write(4, 4);
+	CHECK(
+	    Sorted(hills.fixture.Run().cooked) ==
+	    std::vector<std::string>{
+	        "collision/terrain/hills/r0-c0.collision", "models/terrain/hills/r0-c0.glb"});
+
+	// Beside another's edge, whose slope there it changes: back to how the first was, too.
+	hills.Write(7, 12);
+	CHECK(
+	    Sorted(hills.fixture.Run().cooked) ==
+	    std::vector<std::string>{
+	        "collision/terrain/hills/r0-c0.collision", "models/terrain/hills/r0-c0.glb",
+	        "models/terrain/hills/r1-c0.glb", "models/terrain/hills/r1-c1.glb"});
+
+	// What it is drawn within is the tiles' alone.
+	const fs::path source = hills.fixture.source / "terrain" / "hills.terrain.yaml";
+	std::string text = ReadText(source);
+	text.replace(text.find("0.01"), 4, "0.02");
+	WriteText(source, text);
+	CHECK(hills.fixture.Run().cooked.size() == 8);
+
+	// A cluster gone takes what was made of it.
+	fs::remove(hills.Image(-1));
+	const Cook::CookReport report = hills.fixture.Run();
+	CHECK(report.refusals.empty());
+	CHECK_FALSE(fs::exists(hills.fixture.output / "models/terrain/hills/r-1-c0.glb"));
+	CHECK_FALSE(fs::exists(hills.fixture.output / "models/terrain/hills/r-1-c0.meshlets"));
+	CHECK_FALSE(fs::exists(hills.fixture.output / "collision/terrain/hills/r-1-c0.collision"));
+	CHECK(hills.Index().clusters.size() == 1);
+}
+
+
+TEST_CASE("The cook refuses a terrain it cannot make, and keeps what it last made of it")
+{
+	const Hills hills{"hills-refused"};
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	const auto kept = Core::ReadFile(hills.fixture.output / "models/terrain/hills/r0-c0.glb");
+	const auto refusal = [&]
+	{
+		const Cook::CookReport report = hills.fixture.Run();
+		CHECK(report.cooked.empty());
+		CHECK(report.deleted.empty());
+		CHECK(Core::ReadFile(hills.fixture.output / "models/terrain/hills/r0-c0.glb") == kept);
+		REQUIRE(report.refusals.size() == 1);
+		return report.refusals.front();
+	};
+
+	// Clusters that differ on the edge they share, both named.
+	hills.WriteCluster(0, 3, 0);
+	const std::string differ = refusal();
+	CHECK_MESSAGE(
+	    differ.find("terrain/hills/r-1-c0.png and terrain/hills/r0-c0.png meet and differ") !=
+	        std::string::npos,
+	    differ);
+
+	WriteGreyPng16(hills.Image(0), 30000, kTerrainCluster);
+	CHECK(refusal().find("terrain/hills/r0-c0.png: a cluster's heights are") != std::string::npos);
+	WritePng(hills.Image(0), 0, kTerrainCluster + 1);
+	CHECK(refusal().find("terrain/hills/r0-c0.png: a cluster's heights are") != std::string::npos);
+	hills.Write();
+	CHECK(hills.fixture.Run().refusals.empty());
+
+	const fs::path source = hills.fixture.source / "terrain" / "hills.terrain.yaml";
+	const std::string text = ReadText(source);
+	for (const auto &[from, to] :
+	     {std::pair{"lowest: -8", "lowest: 24"}, std::pair{"spacing: 2", "spacing: 0"},
+	      std::pair{"squares: 8", "squares: 1"}, std::pair{"tiles: 2", "tiles: 0"},
+	      std::pair{"error: 0.01", "error: -1"}, std::pair{"material: panel", "material: ''"}})
+	{
+		CAPTURE(to);
+		std::string changed = text;
+		changed.replace(changed.find(from), std::string{from}.size(), to);
+		WriteText(source, changed);
+		CHECK(refusal().find("terrain/hills.terrain.yaml") != std::string::npos);
+	}
+	std::string unknown = text;
+	unknown.replace(unknown.find("panel"), 5, "slate");
+	WriteText(source, unknown);
+	CHECK(refusal().find("slate") != std::string::npos);
 }

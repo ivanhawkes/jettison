@@ -7,7 +7,9 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/geometry/Terrain.h>
 #include <jettison/physics/Flight.h>
+#include <jettison/physics/Shape.h>
 #include <jettison/sim/Authored.h>
 #include <jettison/sim/Controller.h>
 
@@ -18,13 +20,18 @@ class VehicleParts;
 } // namespace Jettison::Physics
 namespace Jettison::Sim
 {
+class DefinitionRegistry;
 class SimWorld;
+} // namespace Jettison::Sim
+namespace Jettison::Vfs
+{
+class FileSystem;
 }
 
 namespace Jettison::Sample
 {
-// The ground sample's world (docs/sample-game.md): one frame under a planet's gravity, a static slab
-// of ground in it, a rover on the slab, on four wheels (Rover.h), a walker, a character, behind it,
+// The ground sample's world (docs/sample-game.md): one frame under a planet's gravity, hills in it with
+// level ground among them, a rover on that, on four wheels (Rover.h), a walker, a character, behind it,
 // before the walker steps up to a landing and a ramp down from it, to one side a lander on its pad, a
 // vehicle with gear and a hatch (Physics::Parts), and ahead a proving ground to drive on (Course.h).
 
@@ -74,15 +81,29 @@ Stroll StrollAt(double seconds);
 // The frame's identifier (Sim::FrameId("ground")).
 std::uint64_t GroundFrame();
 
+// The hills the cook made of terrain/hills.terrain.yaml, and each of their clusters' shape, in the
+// index's order.
+struct Hills
+{
+	Geometry::TerrainIndex index;
+	std::vector<Physics::ShapeDefinition> shapes;
+};
+
+// Throw std::runtime_error for content that has none, or a file of them missing or not one. What draws
+// them reads the index alone.
+Geometry::TerrainIndex ReadHillsIndex(Sim::DefinitionRegistry &definitions);
+Hills ReadHills(const Vfs::FileSystem &files, Sim::DefinitionRegistry &definitions);
+
 // The ground's and the rover's shapes and the frame's gravity, as the world is made: a save names
 // them, and the world it is loaded into has them.
-void DefineGround(Physics::PhysicsWorld &physics);
+void DefineGround(Physics::PhysicsWorld &physics, const Hills &hills);
 
-// The ground, the rover at rest on it, the player at its helm, the walker standing behind it, facing
-// away, to the steps, the lander standing on its gear, its hatch shut, and the proving ground
-// (Course.h) with its gate shut (Jointed.h); returns the rover.
+// The ground, a body a cluster, the rover at rest on it, the player at its helm, the walker standing
+// behind it, facing away, to the steps, the lander standing on its gear, its hatch shut, and the
+// proving ground (Course.h) with its gate shut (Jointed.h); returns the rover.
 entt::entity MakeGround(
-    Sim::SimWorld &world, const Physics::VehicleParts &parts, Sim::Controller player);
+    Sim::SimWorld &world, const Physics::VehicleParts &parts, const Geometry::TerrainIndex &hills,
+    Sim::Controller player);
 
 // The content the sample's things are named in (Sim::Authored): it has the one piece.
 inline constexpr std::string_view kLevel = "ground";
@@ -97,8 +118,8 @@ void MendGround(Sim::SimWorld &world);
 // The rover, the one entity the world has with a Sim::Helm, or null for none.
 entt::entity FindRover(const entt::registry &world);
 
-// The ground, the static body of the ground's shape, or null for none.
-entt::entity FindGround(const entt::registry &world);
+// The ground's bodies, one a cluster.
+std::vector<entt::entity> FindGround(const entt::registry &world);
 
 // The walker, the one character the world has, or null for none.
 entt::entity FindWalker(const entt::registry &world);

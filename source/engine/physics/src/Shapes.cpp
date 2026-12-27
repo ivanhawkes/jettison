@@ -8,6 +8,7 @@
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
+#include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
@@ -17,13 +18,25 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <format>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
 #include "Convert.h"
 
 #include <jettison/math/Vector.h>
+
+namespace Jettison::Physics
+{
+float HeightOf(const HeightField &field, std::uint16_t height)
+{
+	const double lowest = field.lowest;
+	const double share = static_cast<double>(height) / std::numeric_limits<std::uint16_t>::max();
+	return static_cast<float>(lowest + (double{field.highest} - lowest) * share);
+}
+} // namespace Jettison::Physics
 
 namespace Jettison::Physics::Detail
 {
@@ -32,6 +45,19 @@ namespace
 // How much wider than its bounds the sphere a ray is cast within is (SpanNear), so that a cast from its
 // edge, rounded to floats, starts outside the shape.
 constexpr double kSpanMargin = 1.01;
+
+// How far a height field's surface may be from its samples, in metres, which gives how many bits Jolt
+// keeps of each: a millimetre, the step of 16 bits over hills 65 m high. Jolt's own default, 8 bits,
+// is off by 4 mm where a square rises a metre, and not alike either side of a join.
+constexpr float kHeightError = 0.001f;
+
+// The fewest samples along a side: a square's.
+constexpr std::uint32_t kFewestHeightSamples = 2;
+
+// The edges between its triangles that push a body their own way rather than their triangles', by the
+// cosine of the angle they turn: none, however sharp the ridge, since only such an angle takes in the
+// edges round its samples (see the ring below).
+constexpr float kPushingEdgeCosine = 0.0f;
 
 
 [[noreturn]] void Refuse(std::string_view name, std::string_view problem)
@@ -165,6 +191,47 @@ JPH::RefConst<JPH::Shape> BuildCentred(std::string_view name, const ShapeDefinit
 				    ToJolt(part.offset), Turn(partName, part), BuildCentred(partName, part));
 			}
 			return Create(name, compound);
+		}
+		case ShapeKind::HeightField:
+		{
+			if (!shape.heightField)
+				Refuse(name, "is a height field with no heights");
+			const HeightField &field = *shape.heightField;
+			if (field.samples < kFewestHeightSamples ||
+			    field.heights.size() != std::uint64_t{field.samples} * field.samples)
+				Refuse(
+				    name, std::format(
+				              "has {} heights, which is not a square of {} a side",
+				              field.heights.size(), field.samples));
+			RequireSize(name, "spacing", field.spacing);
+			RequireSize(name, "side", field.spacing * static_cast<float>(field.samples));
+			RequirePoint(name, {0.0f, field.lowest, 0.0f});
+			RequirePoint(name, {0.0f, field.highest, 0.0f});
+			RequireSize(name, "range of heights", field.highest - field.lowest);
+			JPH::HeightFieldShapeSettings settings;
+			settings.mScale = {field.spacing, 1.0f, field.spacing};
+
+			// The whole range, so that two fields that meet are rounded to the same steps.
+			settings.mMinHeightValue = field.lowest;
+			settings.mMaxHeightValue = field.highest;
+
+			// A ring of samples with no ground round its own: Jolt has a field's outermost edges push
+			// whatever crosses them, so a crate sliding from one field to the next would be thrown up
+			// at the join.
+			const std::uint32_t side = field.samples + 2;
+			settings.mSampleCount = side;
+			settings.mOffset = {-field.spacing, 0.0f, -field.spacing};
+			settings.mActiveEdgeCosThresholdAngle = kPushingEdgeCosine;
+			settings.mHeightSamples.resize(
+			    std::size_t{side} * side, JPH::HeightFieldShapeConstants::cNoCollisionValue);
+			for (std::size_t index = 0; index < field.heights.size(); ++index)
+			{
+				const std::size_t row = index / field.samples + 1;
+				const std::size_t column = index % field.samples + 1;
+				settings.mHeightSamples[(row * side) + column] = HeightOf(field, field.heights[index]);
+			}
+			settings.mBitsPerSample = settings.CalculateBitsPerSampleForError(kHeightError);
+			return Create(name, settings);
 		}
 	}
 	Refuse(name, "is of no kind physics knows");

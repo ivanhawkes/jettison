@@ -26,7 +26,7 @@ with its content mounted as `base` over the engine's assets. It links the shell 
 
 What it plays:
 
-- A rover of 800 kg stands on four wheels on a static slab in a [frame](glossary.md#frame-coordinates) of
+- A rover of 800 kg stands on four wheels on level ground among [hills](#the-hills) in a [frame](glossary.md#frame-coordinates) of
   its own. The frame's gravity is the game's, a `Physics::FrameModel` (`src/Ground.cpp`).
 - The player is at its [helm](glossary.md#helm). W and S drive it and A and D turn it, through the
   game's input context (`Sample::RoverInput`), and [its wheels](#the-rovers-wheels) answer. A gamepad drives it
@@ -69,7 +69,8 @@ What it plays:
       --run '@2s part gear 0' --run '@6s part gear 1' --run '@10s lander down' --run '@16s part hatch 1'
   ```
 
-- [A proving ground](#the-proving-ground) lies ahead and to the right of the rover's start, to drive on.
+- [A proving ground](#the-proving-ground) lies ahead and to the right of the rover's start, to drive on, and
+  [hills](#the-hills) all round it.
 
 <a id="its-sequences"></a>Its sequences are in `assets/cinematics`, each played by the console. `sequence moves` is 31 seconds of [every move a
 film's camera makes](animation.md#camera-moves), a shot each: travelling beside the walker, a pan, a track that waits while the camera whips
@@ -81,17 +82,31 @@ proxies have.
 Its scene is `scene/main.yaml` in its content (`source/samples/ground/assets`), which the build
 cooks as it does the test content, so the walker's clips carry the foot contacts and speeds the cook
 finds. It is lit by daylight: a sun and a blue sky, a star system's as the engine has them, with no stars. The
-ground there is drawn as its physics shape has it, in the engine's debug floor grid laid in metres
+ground is drawn in the engine's debug floor grid laid in metres
 (`materials/ground-grid.material.yaml`): squares of half a metre, and lines a metre apart, stronger at every 2, 4 and 8.
 
-```yaml
-  - id: ground
-    transform:
-      translation: [0, -0.5, 0]
-      scale: [200, 0.5, 200]
-    mesh:
-      shape: box
-      material: materials/ground-grid.material.yaml
+### The hills
+
+The ground is a [terrain](terrain.md#what-is-built) 512 m square at a sample a metre, in four clusters of one
+tile that meet at the rover's start, so there is a join of tiles and of height fields to drive over either way.
+`scripts/make-ground-heights.py` makes its heights, the same every run, which a build takes up when it is next
+configured, as it does the models and textures:
+
+| Ground | Where, in metres | What it is |
+| --- | --- | --- |
+| Level | x -78 to 110, z -122 to 40, and the straight to z -192 | The proving ground, the walker's steps and the lander's pad |
+| A hill, 12 high | x -141, z 12 | A run-up of 11 to 14 degrees from the start's side, and 28 at its back |
+| A dip, 8 deep | x 52, z 98 | 14 degrees all round |
+| Rolling ground | about x -32, z 128 | Swells 46 apart, across a join |
+| A rough stretch | about x 156, z 10 | Bumps of some 20 cm, a metre and a half to three apart |
+| A bank, 2 high | along z -136, but for the straight | 17 degrees up and down, to cross |
+| The edge | from 200 out | Hills 16 to 34 high, steeper at the last than a wheel grips |
+
+The world has a static body a cluster (`src/Ground.cpp`), in a layer steering does not go round
+([layers](physics.md#layers-and-groups)), and the game draws the tiles as its scene loads. To the hill:
+
+```bash
+build/clang-debug/source/samples/ground/ground --run '@0.25s drive 1 1' --run '@3.8s drive 1 0'   # up the hill
 ```
 
 ### The proving ground
@@ -110,7 +125,7 @@ gate.
 | A ramp of 10 degrees that ends 70 cm up | x 26, z -83 to -87 | A drop onto the wheels |
 | A bank of 18 degrees, 28 long | x 38 to 46, z -26 to -54 | Grip across a slope |
 | Two painted circles, 10 and 20 in radius | about x 75, z -60 | Grip, held at 7 and 10 m/s |
-| Six large blocks | the edges of the slab | Bearings |
+| Six large blocks | some 180 out, each on level ground | Bearings |
 
 The console's `drive <ahead> <left>`, each from -1 to 1, holds the rover's controls in the keys' place, and
 `drive off` gives them back.
@@ -216,6 +231,9 @@ a session over the sample's content, as the shell does, and checks that:
   its line across it; and each piece is drawn where it is met;
 - the gate hangs shut, opens to the rover and to a command and swings shut; a trailer follows through turns and over
   the course; and saved anywhere as it tows and the gate swings, the world goes on to the same bits;
+- it drives over the hill, the rolling ground, the dip, the rough stretch and the bank, and across the joins, its
+  wheels down and within 21 mm of the ground that is drawn, as every place on the hills is; and a world saved
+  there goes on to the same bits, pinned to a state hash;
 - its wheels are drawn rolled by the ground covered, on their springs, and do not roll as it is moved sideways;
 - a save taken anywhere in a drive, turning, braking, with a wheel over a hole or at rest, carries the rover on
   to the same bits;
@@ -254,10 +272,10 @@ a session over the sample's content, as the shell does, and checks that:
 - what stands before a sound is a body between, not the sound's own, the listener's or the ground it is on.
 
 Its look is held by the `ground` [reference frame](build-and-gates.md#reference-frames): the sample
-as it opens, the rover on its slab from the chase camera behind it, the walker out of view behind the
+as it opens, the rover on level ground from the chase camera behind it, the walker out of view behind the
 camera, captured by
 `scripts/capture.sh --ground` as a view of `source/test/frames/views.txt`; by `ground-course`, the
-proving ground as the rover drives onto it; and by the walker's two.
+proving ground as the rover drives onto it; by `ground-hill`, the rover on the hill; and by the walker's two.
 
 The [smoke test](glossary.md#smoke-test) runs `ground` after the render test's scenes
 (`scripts/smoke-test.sh`). Its piloting stages drive the rover ahead, then turning. Each waits
@@ -304,7 +322,8 @@ integration](game-integration.md#checking-manifest-before-a-capability)).
 
 - `source/samples/ground`: `GroundGame.h`, `RoverInput.h`, `src/Ground.cpp`,
   `src/Rover.cpp`, `src/Wheels.cpp`, `src/Course.cpp`, `src/Jointed.cpp`, `tests/GroundTests.cpp`,
-  `tests/CourseTests.cpp`, `tests/JointedTests.cpp`, `tests/AuthoredTests.cpp`.
+  `tests/CourseTests.cpp`, `tests/HillsTests.cpp`, `tests/JointedTests.cpp`,
+  `tests/AuthoredTests.cpp`.
 - `source/test`: `main.cpp` (`render_test`), `content/`, `frames/`, `consumer/`.
 - `source/engine/app/include/jettison/app/Game.h`,
   `source/engine/host/include/jettison/host/Session.h`.

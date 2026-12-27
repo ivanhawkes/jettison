@@ -232,7 +232,9 @@ flowchart LR
   extension. A file the cook has no processor for is copied through, and so is a glTF under `cinematics/`, which is
   [a sequence's camera](animation.md#a-camera-from-blender) and no model. A MetaHuman's source,
   `<name>.metahuman.yaml`, cooks to `<name>.glb` from the DNA it names ([a MetaHuman from its
-  DNA](characters.md#a-metahuman-from-its-dna)).
+  DNA](characters.md#a-metahuman-from-its-dna)). A terrain's, `terrain/<name>.terrain.yaml`, cooks with
+  the heights beside it to a model a tile, a collision file a cluster and an index
+  ([terrain](terrain.md#the-files)), each with a key and an entry of its own in the record.
 - **Settings in layers.** The engine's defaults, then the game's `cook.yaml` at the source root, then
   a source's own settings file (`big-ship.gltf.yaml`), merged as definition patches are
   ([layering definitions](files-and-mods.md#layering-definitions)), so one reader and its error

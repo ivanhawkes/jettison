@@ -19,16 +19,16 @@ namespace Jettison::Physics
 {
 // A model's collision shape in a file of its own (docs/physics.md, "A model's collision shape"),
 // which a tool bakes from the model and the simulation reads, so a server collides as a client does
-// without reading the model: a Compound whose parts are each a ConvexHull or a Mesh, in the model's
-// axes and metres. Written by Serialise::BinaryArchive as a "Physics.Shape" of kCollisionFileVersion,
-// so the same shape is the same bytes. World content (Host::kWorldDirectories), named by the data
-// that uses it: a model's is by convention at its path with "collision/" for "models/" and
-// ".collision" for its extension.
+// without reading the model: a Compound whose parts are each a ConvexHull, a Mesh or, of a terrain's
+// cluster, a HeightField, in the model's axes and metres. Written by Serialise::BinaryArchive as a
+// "Physics.Shape" of kCollisionFileVersion, so the same shape is the same bytes. World content
+// (Host::kWorldDirectories), named by the data that uses it: a model's is by convention at its path
+// with "collision/" for "models/" and ".collision" for its extension.
 inline constexpr std::uint32_t kCollisionFileVersion = 1;
 
 // Throws Serialise::FormatError, naming the file, for a shape that is not a collision file's: not a
-// compound, or one of no parts, or with a part that is not a convex hull or a mesh. The writer and
-// the readers go through it. Jolt's own refusals (too few points, indices past the vertices) are
+// compound, or one of no parts, or with a part that is none of the three. The writer and the
+// readers go through it. Jolt's own refusals (too few points, indices past the vertices) are
 // DefineShape's, as for any shape.
 void CheckCollisionShape(std::string_view path, const ShapeDefinition &shape);
 

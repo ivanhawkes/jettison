@@ -18,7 +18,7 @@ Collision of a large world held a cluster at a time, where something needs it.
 
 <!--more-->
 
-All of it held is 180 MB at 8 km and 730 at 16, on a server too. The rules are
+All of it held is 420 MB at 8 km and 1.7 GB at 16, on a server too, a third of it definitions. The rules are
 [designed](../../../streaming-a-world.md#the-simulation): by the keepers' own state, never a camera, and saved.
 
 ## What remains

@@ -168,7 +168,7 @@ seams:
 - **`Host::Game` in a `Host::Session`**: the CPU engine with no window. A server, a tool or a test
   runs a game so. The consumer project, `source/test/consumer`, is the smallest example.
 - **`App::Game` in the app shell**: the engine with a window, a renderer, UI and sound. The ground
-  sample, `source/samples/ground`, is the example: a rover driven on a slab of ground under
+  sample, `source/samples/ground`, is the example: a rover driven over hills under
   gravity.
 
 Both are the engine's own [consumers](glossary.md#consumer) ([samples](sample-game.md)). The

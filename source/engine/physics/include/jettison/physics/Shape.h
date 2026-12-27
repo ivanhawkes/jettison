@@ -18,8 +18,29 @@ enum class ShapeKind : std::uint8_t
 	Cylinder,
 	ConvexHull,
 	Mesh,
-	Compound
+	Compound,
+	HeightField
 };
+
+// A square of ground by its heights, evenly spaced, from its corner at the origin: row after row along
+// +Z, each along +X. Each square of four samples is two triangles that meet on the line from its corner
+// of least X and Z to the one opposite, as Jolt cuts it, so what draws the ground has to cut it so too.
+struct HeightField
+{
+	// Along each side, one more than its squares.
+	std::uint32_t samples{0};
+
+	// Between two samples, in metres.
+	float spacing{1.0f};
+
+	// What a height of 0 and one of 65535 stand for, in metres (HeightOf).
+	float lowest{0.0f};
+	float highest{1.0f};
+	std::vector<std::uint16_t> heights;
+};
+
+// A height in metres, the same to the bit in every build: what draws the ground asks it too.
+float HeightOf(const HeightField &field, std::uint16_t height);
 
 // A collision shape, in the body's own frame, in metres: a definition the game loads with the
 // definition registry (Sim::DefinitionRegistry, from a directory of its choosing) and defines in
@@ -60,8 +81,12 @@ struct ShapeDefinition
 
 	// Compound: the shapes it is made of, each placed by its own offset and turn, at least one. A hit
 	// on a compound names the part it hit by its index here (CastHit::part). A compound with a mesh
-	// among its parts is a mesh to whatever refuses one.
+	// or a height field among its parts is a mesh to whatever refuses one.
 	std::vector<ShapeDefinition> parts;
+
+	// HeightField: the ground's heights. It has no inside either, as a mesh has none. Optional, as the
+	// surface is.
+	std::optional<HeightField> heightField{};
 
 	// What it is of, in the game's own word (gravel), for what sounds of it
 	// (SnapshotPicker::SurfaceOf): the simulation reads none of it. A part without one is of its

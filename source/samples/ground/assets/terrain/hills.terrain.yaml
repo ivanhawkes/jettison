@@ -1,0 +1,10 @@
+# The sample's hills, whose heights scripts/make-ground-heights.py makes (docs/terrain.md, "The files").
+# One tile a cluster, so that their joins are of both kinds. In metres.
+version: 1
+lowest: -16
+highest: 49.535
+spacing: 1
+squares: 256
+tiles: 1
+error: 0.02
+material: ground-grid

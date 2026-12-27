@@ -4,17 +4,23 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <format>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
 #include <jettison/physics/Character.h>
+#include <jettison/physics/CollisionFile.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/Flight.h>
+#include <jettison/physics/Layer.h>
 #include <jettison/physics/Parts.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/physics/Shape.h>
+#include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 
@@ -26,10 +32,11 @@ namespace Jettison::Sample
 {
 namespace
 {
-constexpr glm::vec3 kGroundHalfExtents{200.0f, 0.5f, 200.0f};
-
-// The ground's shape, by the name its body gives it.
-constexpr std::string_view kGroundShape = "ground";
+// The hills, by their index's name (defs/terrain), what they are of, for a step's sound, and the layer
+// their bodies are in, which steering does not go round.
+constexpr std::string_view kHills = "hills";
+constexpr std::string_view kGroundSurface = "earth";
+constexpr std::string_view kGroundLayer = "ground";
 
 constexpr std::string_view kWalkerShape = "walker";
 
@@ -127,13 +134,38 @@ std::uint64_t GroundFrame()
 }
 
 
-void DefineGround(Physics::PhysicsWorld &physics)
+Geometry::TerrainIndex ReadHillsIndex(Sim::DefinitionRegistry &definitions)
 {
+	Geometry::RegisterTerrainTypes();
+	definitions.Load<Geometry::TerrainIndex>(
+	    Geometry::kTerrainDirectory, Serialise::FormatVersion{Geometry::kTerrainIndexVersion});
+	const auto *pIndex = definitions.Find<Geometry::TerrainIndex>(kHills);
+	if (pIndex == nullptr)
+		throw std::runtime_error(
+		    std::format("no {}/{}.yaml: content not cooked", Geometry::kTerrainDirectory, kHills));
+	return *pIndex;
+}
+
+
+Hills ReadHills(const Vfs::FileSystem &files, Sim::DefinitionRegistry &definitions)
+{
+	Hills hills{ReadHillsIndex(definitions), {}};
+	for (const Geometry::TerrainCluster &cluster : hills.index.clusters)
+		hills.shapes.push_back(Physics::ReadCollisionFile(files, cluster.collision));
+	return hills;
+}
+
+
+void DefineGround(Physics::PhysicsWorld &physics, const Hills &hills)
+{
+	physics.DefineLayers({{std::string{kGroundLayer}, {.meets = {}, .steeredRound = false}}});
+	for (std::size_t cluster = 0; cluster < hills.shapes.size(); ++cluster)
+	{
+		Physics::ShapeDefinition ground = hills.shapes[cluster];
+		ground.surface = kGroundSurface;
+		physics.DefineShape(hills.index.clusters[cluster].collision, ground);
+	}
 	Physics::ShapeDefinition box;
-	box.halfExtents = kGroundHalfExtents;
-	box.surface = "earth";
-	physics.DefineShape(std::string{kGroundShape}, box);
-	box.surface.reset();
 	box.halfExtents = kRoverHalfExtents;
 	physics.DefineShape("rover", box);
 	box.halfExtents = kLanderHalfExtents;
@@ -158,14 +190,19 @@ void DefineGround(Physics::PhysicsWorld &physics)
 
 
 entt::entity MakeGround(
-    Sim::SimWorld &world, const Physics::VehicleParts &parts, Sim::Controller player)
+    Sim::SimWorld &world, const Physics::VehicleParts &parts, const Geometry::TerrainIndex &hills,
+    Sim::Controller player)
 {
 	entt::registry &registry = world.Registry();
-	const entt::entity ground = registry.create();
-	registry.emplace<Sim::Transform>(ground, Sim::Transform{{0.0, -kGroundHalfExtents.y, 0.0}});
-	registry.emplace<Sim::InFrame>(ground, GroundFrame());
-	registry.emplace<Physics::Body>(
-	    ground, Physics::Body{Physics::BodyKind::Static, std::string{kGroundShape}});
+	for (const Geometry::TerrainCluster &cluster : hills.clusters)
+	{
+		const entt::entity ground = registry.create();
+		registry.emplace<Sim::Transform>(ground, Sim::Transform{Geometry::PlaceOf(hills, cluster)});
+		registry.emplace<Sim::InFrame>(ground, GroundFrame());
+		Physics::Body body{Physics::BodyKind::Static, cluster.collision};
+		body.layer = kGroundLayer;
+		registry.emplace<Physics::Body>(ground, body);
+	}
 
 	const entt::entity rover = registry.create();
 	registry.emplace<Sim::Transform>(rover, Sim::Transform{{0.0, kRoverStands, 0.0}});
@@ -288,11 +325,12 @@ entt::entity FindLander(const entt::registry &world)
 }
 
 
-entt::entity FindGround(const entt::registry &world)
+std::vector<entt::entity> FindGround(const entt::registry &world)
 {
+	std::vector<entt::entity> ground;
 	for (const auto [entity, body] : world.view<const Physics::Body>().each())
-		if (body.kind == Physics::BodyKind::Static && body.shape == kGroundShape)
-			return entity;
-	return entt::null;
+		if (body.layer == kGroundLayer)
+			ground.push_back(entity);
+	return ground;
 }
 } // namespace Jettison::Sample

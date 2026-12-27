@@ -210,8 +210,15 @@ void RegisterTypes()
 		    .Value<ShapeKind::Cylinder>("Cylinder")
 		    .Value<ShapeKind::ConvexHull>("ConvexHull")
 		    .Value<ShapeKind::Mesh>("Mesh")
-		    .Value<ShapeKind::Compound>("Compound");
+		    .Value<ShapeKind::Compound>("Compound")
+		    .Value<ShapeKind::HeightField>("HeightField");
 		constexpr Attribute kDefined = Attribute::Saved;
+		RegisterType<HeightField>("Physics.HeightField")
+		    .Field<&HeightField::samples>("samples", kDefined)
+		    .Field<&HeightField::spacing>("spacing", kDefined)
+		    .Field<&HeightField::lowest>("lowest", kDefined)
+		    .Field<&HeightField::highest>("highest", kDefined)
+		    .Field<&HeightField::heights>("heights", kDefined);
 		RegisterType<ShapeDefinition>("Physics.Shape")
 		    .Field<&ShapeDefinition::kind>("kind", kDefined)
 		    .Field<&ShapeDefinition::offset>("offset", kDefined)
@@ -223,6 +230,7 @@ void RegisterTypes()
 		    .Field<&ShapeDefinition::vertices>("vertices", kDefined)
 		    .Field<&ShapeDefinition::indices>("indices", kDefined)
 		    .Field<&ShapeDefinition::parts>("parts", kDefined)
+		    .Field<&ShapeDefinition::heightField>("heightField", kDefined)
 		    .Field<&ShapeDefinition::surface>("surface", kDefined);
 		RegisterType<LayerDefinition>("Physics.Layer")
 		    .Field<&LayerDefinition::meets>("meets", kDefined)

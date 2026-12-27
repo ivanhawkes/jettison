@@ -34,7 +34,7 @@ judges again. Built on 2026-12-27 with [tags and cues](p2-ft-j157-tags-and-cues-
 
 The name is on the shape and not on the body, and a sound that asks takes the place of those that do not:
 [decisions](../../../decisions.md#audio). By part of a shape was judged worth having, since a pick already says which
-part it hit. Terrain's surfaces, by its masks, are [J136a](../../01-to-do/rendering/p0-ft-j136a-terrain.md)'s, and a baked
+part it hit. Terrain's surfaces, by its masks, are [J136a](../rendering/p0-ft-j136a-terrain.md)'s, and a baked
 collision file has none yet.
 
 ## Exit criterion, as met

@@ -135,12 +135,15 @@ field-flight-pool --scene $CONTENT/scene/field.yaml --run @0.25s|orbit|2.4|0.3|1
 # as the budget allows, the fewest loaded first, so the large asteroid is drawn coarser than in
 # field-indexed and every rock is drawn.
 field-budget --scene $CONTENT/scene/field.yaml --no-meshlets --geometry-budget 0.5
-# The ground sample as it opens (--ground: its own program, over its own content): the rover on its
-# slab, from the chase camera behind it.
+# The ground sample as it opens (--ground: its own program, over its own content): the rover on level
+# ground among its hills, from the chase camera behind it.
 ground --ground
 # The ground sample's proving ground as its rover drives onto it, turning right and then ahead: the posts,
 # the cones, the humps, the ramp, the bank and the kerb's end, on the grid.
 ground-course --ground --run @0.25s|drive|0.6|-1 --run @1.9s|drive|0.6|1 --run @3.1s|drive|0.6|0 --after-frames 150
+# The rover come to rest part-way up the hill to the left of its start, the hills at the world's edge behind
+# it: a frame a tenth of a second, since it is ten seconds' drive away.
+ground-hill --ground --frame-step 0.1 --run @0.25s|drive|1|1 --run @3.8s|drive|1|0 --run @8.6s|drive|0|0 --after-frames 110
 # The orbit scene with the engine's saves screen shown in German, every word of it from the engine's
 # tables (assets/strings/de): its title, the empty list's line and the footer, which name
 # two keys (docs/build-and-gates.md, "Tests use the defaults").

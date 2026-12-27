@@ -1902,7 +1902,7 @@ meshlet buffer that does not fit on the device leaves the model drawing indexed,
   after depth, to one group: its defaults for rasterising, but simplifying as the cooked levels do,
   keeping attribute seams, with the sloppy simplifier where that gets stuck. A vertex where another
   of the mesh's primitives' triangles meet this one's is locked, so the primitives stay joined at
-  every cut. Over each depth's groups is a tree of 8 children a node. A group's error is its
+  every cut; so is every vertex on a [terrain](terrain.md) tile's edge, so that tiles do. Over each depth's groups is a tree of 8 children a node. A group's error is its
   simplified meshlets'; a meshlet is drawn at a threshold when its group's error is over it and
   its refined group's (the finer group it was simplified from) is not, or it has none.
 - **Cones.** Each meshlet has the cone its triangles face within, from

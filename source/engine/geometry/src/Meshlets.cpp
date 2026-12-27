@@ -532,6 +532,27 @@ ReadPrimitive Read(const GltfFile &cooked, const fastgltf::Primitive &primitive)
 }
 
 
+// Locks the ends of each edge only one of the triangles has, by the vertices' numbers.
+void LockBorder(std::span<const std::uint32_t> indices, std::vector<std::uint8_t> &locks)
+{
+	std::vector<std::pair<std::uint32_t, std::uint32_t>> edges;
+	edges.reserve(indices.size());
+	for (std::size_t corner = 0; corner < indices.size(); ++corner)
+	{
+		const std::size_t next = corner % kTriangleBytes == 2 ? corner - 2 : corner + 1;
+		edges.emplace_back(std::minmax(indices[corner], indices[next]));
+	}
+	std::ranges::sort(edges);
+	for (auto edge = edges.begin(); edge != edges.end();)
+	{
+		const auto next = std::upper_bound(edge, edges.end(), *edge);
+		if (next - edge == 1)
+			locks[edge->first] = locks[edge->second] = meshopt_SimplifyVertex_Lock;
+		edge = next;
+	}
+}
+
+
 // clusterlod's DAG of the primitive, each group's meshlets in turn, and the trees over its groups.
 void Cut(
     const ReadPrimitive &primitive, std::span<const std::uint8_t> locks,
@@ -730,7 +751,7 @@ bool IsValid(const MeshletSettings &settings)
 
 
 MeshletFile CookMeshlets(
-    const GltfFile &cooked, const MeshletSettings &settings, std::string_view cookKey)
+    const GltfFile &cooked, const MeshletSettings &settings, std::string_view cookKey, bool lockBorder)
 {
 	if (!IsValid(settings))
 		throw Error(cooked.Name(), "its meshlet settings are out of range");
@@ -763,6 +784,8 @@ MeshletFile CookMeshlets(
 					if (other != index &&
 					    std::ranges::binary_search(used[other], BitsOf(read[index].positions[vertex])))
 						locks[vertex] = meshopt_SimplifyVertex_Lock;
+			if (lockBorder)
+				LockBorder(read[index].indices, locks);
 			AddPart(file, read[index], locks, static_cast<std::uint32_t>(mesh), index, cooked.Name());
 		}
 	}

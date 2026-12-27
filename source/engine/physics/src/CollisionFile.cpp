@@ -45,8 +45,11 @@ void CheckCollisionShape(std::string_view path, const ShapeDefinition &shape)
 	for (std::size_t index = 0; index < shape.parts.size(); ++index)
 	{
 		const ShapeKind kind = shape.parts[index].kind;
-		if (kind != ShapeKind::ConvexHull && kind != ShapeKind::Mesh)
-			Refuse(path, std::format("has a part, {}, that is not a convex hull or a mesh", index));
+		if (kind != ShapeKind::ConvexHull && kind != ShapeKind::Mesh && kind != ShapeKind::HeightField)
+			Refuse(
+			    path,
+			    std::format(
+			        "has a part, {}, that is not a convex hull, a mesh or a height field", index));
 	}
 }
 

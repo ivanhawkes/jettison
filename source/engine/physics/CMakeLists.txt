@@ -48,6 +48,7 @@ jettison_add_module(physics
 		tests/AuthoredTests.cpp
 		tests/CharacterTests.cpp
 		tests/CollisionFileTests.cpp
+		tests/HeightFieldTests.cpp
 		tests/JointTests.cpp
 		tests/PartsTests.cpp
 		tests/PhysicsTests.cpp

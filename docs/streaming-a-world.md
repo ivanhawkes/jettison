@@ -83,15 +83,14 @@ the piece has. It has to be, for a second reason: physics gives a body the lowes
 machines must therefore make the same bodies in the same step.
 
 **The first form holds every piece, always.** The far distance is then the whole world, and nothing
-comes or goes. That may do for longer than it sounds. By the sizes Jolt allocates
-(`HeightFieldShape::AllocateBuffers`, read 2026-12-27, not measured), a height field at its default
-eight bits takes about 2.7 bytes a sample:
+comes or goes. That may do for longer than it sounds. A height field takes 4.1 bytes a sample
+([measured](terrain.md#measured)), and its definition, kept beside it, 2 more:
 
 | Ground, a sample a metre | In memory |
 | --- | --- |
-| 4 km by 4 km | 45 MB |
-| 8 km by 8 km | 180 MB |
-| 16 km by 16 km | 730 MB |
+| 4 km by 4 km | 105 MB |
+| 8 km by 8 km | 420 MB |
+| 16 km by 16 km | 1.7 GB |
 
 So up to 8 km a game streams only what it draws, and none of the risk below is taken. Past that it
 needs keepers ([J162](kanban/01-to-do/simulation/p3-ft-j162-ground-held-by-keepers.md)).
@@ -212,7 +211,6 @@ Paths are under `source/engine/` but for the sample's. *Now* is cheap and preven
 | `scene/src/Scene.cpp` | `Scene::Load` empties the scene first, and every id is in one flat list. No tree can be added or taken away by a file | Now, in J144 |
 | `physics/src/PhysicsWorld.cpp`, shapes | `DefineShape` is for the start: built on the caller's thread, its definition kept beside Jolt's shape, never let go; a load refuses a name not defined | Later: a maker asked by name, as run-time frames have |
 | `physics/src/PhysicsWorld.cpp`, `Step` and `Save` | Walk and write every body, still ones too | Later: a body or two a piece keeps them few |
-| `physics/include/jettison/physics/Shape.h` | No height field | J136a |
 | `jobs/include/jettison/jobs/IoWorker.h` | One thread, in the order asked, so ground would queue behind textures | Later: a reader for the simulation alone |
 | `host/src/WorldContent.cpp` | Reads every byte of the world's content to compare it | Later: a digest the packer writes |
 | `sim/src/Snapshot.cpp` | Copies every entity's transform each step, however far | Later, once measured |
@@ -244,7 +242,7 @@ of a piece from a cold disk.
 Three open cards gain a few lines each:
 [J144](kanban/01-to-do/content-and-mods/p2-ft-j144-groups-placed-as-one.md) (a group comes and goes
 as the scene runs, and gives the simulation nothing),
-[J136a](kanban/01-to-do/rendering/p0-ft-j136a-terrain.md) (a cluster is a piece, its collision all
+[J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md) (a cluster is a piece, its collision all
 held at first) and [J156](kanban/01-to-do/simulation/p3-ft-j156-navigation-meshes.md) (a mesh a
 piece, joined at the edges). Streaming other than ground's has no card: the game that needs it calls
 for it.

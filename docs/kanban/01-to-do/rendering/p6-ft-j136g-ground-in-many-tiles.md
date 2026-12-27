@@ -26,7 +26,7 @@ Ground of 8 km and more, in clusters of 4 by 4 tiles, each a [piece](../../../st
 - **A far model a cluster,** cooked from its heights, 256 KiB at most and always loaded, with a skirt as deep as its
   error.
 - **The change** between them once all 16 tiles are in, by the dithered fade there is.
-- **Collision** all held, one height field a cluster: 180 MB at 8 km.
+- **Collision** all held, one height field a cluster: 420 MB at 8 km.
 - **Measured:** triangles and pages with 16 clusters in; the slowest cluster from a cold disk.
 
 **Done when** a field 8 km square is crossed at 50 m/s with no gap, no cluster missing and no frame late, and with
