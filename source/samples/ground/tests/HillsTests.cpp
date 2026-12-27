@@ -281,6 +281,36 @@ TEST_CASE("Hills: what is drawn is what is stood on all over them, and the provi
 }
 
 
+TEST_CASE("Hills: a wheel's cast names what the ground under it is of")
+{
+	struct Place
+	{
+		double x;
+		double z;
+		std::string_view surface;
+	};
+	for (const Place &place :
+	     {Place{0.0, 0.0, "earth"}, Place{-10.0, 24.3, "gravel"}, Place{-100.0, 12.5, "gravel"},
+	      Place{-130.0, 60.0, "grass"}, Place{-250.0, 0.0, "rock"}})
+	{
+		CAPTURE(place.x);
+		CAPTURE(place.z);
+		const Drive drive{place.x, place.z, 0.0};
+		for (const glm::dvec3 &mount : Sample::kWheelMounts)
+		{
+			const auto hit = drive.physics.CastRay(
+			    Sample::GroundFrame(), {place.x + mount.x, 60.0, place.z + mount.z}, -kUp, 120.0,
+			    {.ignore = drive.rover});
+			REQUIRE(hit);
+			const auto &body = drive.world.Registry().get<Physics::Body>(hit->entity);
+			const Physics::ShapeDefinition *pShape = drive.physics.FindShapeDefinition(body.shape);
+			REQUIRE(pShape != nullptr);
+			CHECK(Physics::SurfaceOf(*pShape, hit->part, hit->surface) == place.surface);
+		}
+	}
+}
+
+
 TEST_CASE("Hills: a world saved on them goes on to the same bits, and as every build has it")
 {
 	Drive unbroken{-62.0, 128.0, -90.0};

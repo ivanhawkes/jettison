@@ -1,0 +1,138 @@
+# The ground of a terrain's tile (docs/terrain.md, "Materials"): mesh.frag and mesh.vert built with TRIPLANAR
+# and GROUND, what the surface is from include/ground.glsl. The cook writes a tile's material, by its paint,
+# its slopes and its heights; none is made by hand. Its textures are laid by the metre along the tile's own
+# axes, which are taken to be the world's, since a terrain is never turned (Scene::AddTerrain).
+version: 1
+# Its fragment stage leaves out a fading draw's pixels as the depth prepass does (fade_in.glsl).
+fades: true
+# Each texture's finer levels are read once a draw is near enough to show them, by its repeats below.
+streams: true
+# A ray that hits it reads its strongest material there (Geometry::ProgramHit).
+hit: Ground
+parameters:
+  # x: tiles a metre, one over its side; y: how many materials it has, of which the rest of these are.
+  - name: ground
+    default: [1, 1, 0, 0]
+  # x: above nought, the four strongest materials at a pixel are blended and not three.
+  - name: fourth
+    default: [0, 0, 0, 0]
+  # For each material, x: repeats of its textures a metre, y: how far under the surface its colour's alpha of
+  # nought lies, in metres, z: its normal map's scale, w: its roughness; and rgb: its colour, a: how metallic
+  # it is.
+  - name: layer0
+    default: [1, 0, 1, 1]
+  - name: tint0
+    default: [1, 1, 1, 0]
+  - name: layer1
+    default: [1, 0, 1, 1]
+  - name: tint1
+    default: [1, 1, 1, 0]
+  - name: layer2
+    default: [1, 0, 1, 1]
+  - name: tint2
+    default: [1, 1, 1, 0]
+  - name: layer3
+    default: [1, 0, 1, 1]
+  - name: tint3
+    default: [1, 1, 1, 0]
+  - name: layer4
+    default: [1, 0, 1, 1]
+  - name: tint4
+    default: [1, 1, 1, 0]
+  - name: layer5
+    default: [1, 0, 1, 1]
+  - name: tint5
+    default: [1, 1, 1, 0]
+  - name: layer6
+    default: [1, 0, 1, 1]
+  - name: tint6
+    default: [1, 1, 1, 0]
+  - name: layer7
+    default: [1, 0, 1, 1]
+  - name: tint7
+    default: [1, 1, 1, 0]
+textures:
+  # Its height is in the alpha, white the surface.
+  - name: color0
+    fallback: White
+    repeats: layer0
+  - name: color1
+    fallback: White
+    repeats: layer1
+  - name: color2
+    fallback: White
+    repeats: layer2
+  - name: color3
+    fallback: White
+    repeats: layer3
+  - name: color4
+    fallback: White
+    repeats: layer4
+  - name: color5
+    fallback: White
+    repeats: layer5
+  - name: color6
+    fallback: White
+    repeats: layer6
+  - name: color7
+    fallback: White
+    repeats: layer7
+  - name: normal0
+    fallback: FlatNormal
+    repeats: layer0
+  - name: normal1
+    fallback: FlatNormal
+    repeats: layer1
+  - name: normal2
+    fallback: FlatNormal
+    repeats: layer2
+  - name: normal3
+    fallback: FlatNormal
+    repeats: layer3
+  - name: normal4
+    fallback: FlatNormal
+    repeats: layer4
+  - name: normal5
+    fallback: FlatNormal
+    repeats: layer5
+  - name: normal6
+    fallback: FlatNormal
+    repeats: layer6
+  - name: normal7
+    fallback: FlatNormal
+    repeats: layer7
+  # Occlusion, roughness and metallic in red, green and blue, as mesh's.
+  - name: orm0
+    fallback: White
+    repeats: layer0
+  - name: orm1
+    fallback: White
+    repeats: layer1
+  - name: orm2
+    fallback: White
+    repeats: layer2
+  - name: orm3
+    fallback: White
+    repeats: layer3
+  - name: orm4
+    fallback: White
+    repeats: layer4
+  - name: orm5
+    fallback: White
+    repeats: layer5
+  - name: orm6
+    fallback: White
+    repeats: layer6
+  - name: orm7
+    fallback: White
+    repeats: layer7
+  # How much of each material there is, one a channel.
+  - name: weights0
+    fallback: White
+    repeats: ground
+  - name: weights1
+    fallback: Black
+    repeats: ground
+variants:
+  - name: fourth
+    parameters: [fourth]

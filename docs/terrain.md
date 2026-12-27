@@ -1,9 +1,9 @@
 # Terrain
 
 How ground is drawn and stood on here, and how it would be painted and streamed. It is a design from
-research, agreed by the user on 2026-12-27. Its first step is built,
-[J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md): hills from heights, drawn, driven on and all
-loaded ([what is built](#what-is-built)). The rest is not. Read
+research, agreed by the user on 2026-12-27. Its first two steps are built,
+[J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md), hills from heights, drawn, driven on and all
+loaded, and J136f, their paint ([what is built](#what-is-built)). The rest is not. Read
 [rendering](rendering.md), [physics](physics.md) and [streaming a world](streaming-a-world.md)
 first.
 
@@ -47,12 +47,19 @@ spacing: 1       # between two samples
 squares: 256     # along a tile's side
 tiles: 4         # along a cluster's side
 error: 0.02      # how far the ground drawn may be from the heights
-material: ground-grid
+materials:       # each laid over those before it; the first lies under all
+  - {material: grass, surface: grass}
+  - {material: rock, surface: rock, slope: [24, 31]}      # degrees
+  - {material: snow, height: [40, 55]}                    # metres
+  - {material: gravel, surface: gravel}                   # only where painted
 ```
 
 | File | What it is |
 | --- | --- |
 | `terrain/hills/r<row>-c<column>.png` | The source: a cluster's heights, a grey PNG of 16 bits with one more sample a side than it has squares. Rows go along +Z and columns along +X from the origin, and may be below nought: `r-1-c0.png` |
+| `terrain/hills/<material>/r<row>-c<column>.png` | The source: a cluster's paint of one material, a grey PNG of two texels a square, white where it is whole. A cluster with none has no file |
+| `materials/terrain/hills/r<row>-c<column>.material.yaml` | A tile's ground: its materials, of the program `ground` |
+| `textures/terrain/hills/r<row>-c<column>-mask.ktx2`, `-mask-b.ktx2` | A tile's weights, a material a channel; the second for a fifth material and on, and neither for one alone |
 | `models/terrain/hills/r<row>-c<column>.glb`, `.meshlets` | A tile, by its row and column over the whole terrain, from its corner of least X and Z |
 | `collision/terrain/hills/r<row>-c<column>.collision` | A cluster's height field, a [collision file](physics.md#a-models-collision-shape) |
 | `defs/terrain/hills.yaml` | The index (`Geometry::TerrainIndex`): where the clusters start, the spacing, and each cluster's collision and tiles. A definition, so a server has it, and a mod can add to it |
@@ -62,6 +69,28 @@ both files. It reads every cluster into one field, then cuts it, and never write
 tile has a key of its own, from its samples, those one round them and its settings, so a change inside a
 tile cooks that tile and its cluster's collision; one beside an edge changes the slope there, and cooks
 the neighbour too. A game sees a tile change as it runs, and its collision when the world next starts.
+
+### The paint
+
+- **Where a material lies unpainted** is its `slope` and `height`: nowhere at the first of the two values and whole
+  from the second, whichever is the greater, and where it has both, by both. The rules are laid first, in the list's
+  order, and then all the paint in the same order, so paint always wins.
+- **A material** is any of the [library's](rendering.md#the-material-library) that is of `mesh`, with colour, normal and
+  orm maps, and says how it is laid by one parameter, `ground: [metres a repeat, metres of relief]`. A repeat has to
+  divide the tile's side. The cook warns of relief with no height in the colour's alpha, and of heights with no relief.
+- **A tile lists the materials that lie on it,** worked out from the weights, its edges' texels included. So one that crosses a join is
+  always in both tiles. More than eight is refused, naming the tile and all of them.
+- **An edge's texels are of the line itself,** the mean of the paint either side, and each coarser level's edge is made
+  along the edge alone. So two tiles have the same bytes there at every level.
+- **The weights are not encoded in blocks.** They are RGBA8, 1.4 MB for four materials of a tile 256 m across, where BC7 would take
+  0.35: UASTC put two tiles 67 of 255 apart on their join, where three materials met. On disk they are 1 to 190 KB.
+- **The strongest material of each square** is in the collision, by its `surface`, or its own name if it has none
+  ([surfaces](physics.md#surfaces)).
+- **The blend** is `BlendGround` (`include/ground.glsl`). Each material is lifted by its share of the relief there, and
+  what is within a fifth of that relief of the highest shows. Past 35 degrees a second projection fades in. The variant
+  `fourth` blends four.
+
+`scripts/make-ground-paint.py` paints the sample's, and `scripts/measure-ground.py` times the blend.
 
 ### Measured
 
@@ -84,6 +113,15 @@ triangles and 2.4 MB.
   account of them. It costs no triangles at 2 cm.
 - **Cooking a tile** takes some 1.3 s of one core in a release build, on a machine in use: more than the
   0.8 s first estimated, for that measuring.
+- **Painting** a cluster cooks its tile and those it meets: 0.7 s for four with their collision, on a machine in use, and no model.
+- **The blend** at 1440p on an RTX 5070 Ti, the whole opaque pass with nothing but ground in view, from 5 frames on a machine in
+  use, so to be taken again:
+
+  | | One material | Three blended | Four |
+  | --- | --- | --- | --- |
+  | Flat | 0.36 ms | 0.64 ms | 0.81 ms |
+  | At 45 degrees | 0.53 ms | 0.96 ms | 1.19 ms |
+
 - **Collision** takes 4.1 bytes a sample in Jolt at the millimetre asked of it (11 bits a sample here),
   where its default of 8 bits would take 2.7. Physics keeps the shape's definition beside it, 2 bytes a
   sample more, and a client's [picker](physics.md#casts-and-picking) has a shape of its own.
@@ -208,14 +246,12 @@ its squares](#s-cod). Weights can. Their fault was cost without a bound. **We bo
 
 A material may have 48 textures (`kMaterialTextureSlots`). Eight of colour, normal and roughness are
 24, and the weights and the far colour 3 more. So a tile's ground is one material file for one new
-program, whose textures stream once the [level wanted](rendering.md#streaming-textures) is worked
-out from metres a repeat, since today a projected texture is held whole.
+program, whose textures stream by the [level wanted](rendering.md#streaming-textures) from metres a repeat.
 
 **An artist paints one grey mask a material,** each laid over those before it, as layers in a paint
 program are. The cook makes the weights, which then always add up to one. Such masks are what an
 erosion tool writes too. They have half a metre a texel to begin with. **At a join** the cook makes
-edge texels the same at every level, and refuses a material that crosses into a tile that does not
-list it.
+edge texels the same at every level, and lists what crosses in both tiles ([the paint](#the-paint)).
 
 - **Blended by relief.** Each material's colour has its height in its alpha, and the higher shows
   through, by [Mishkinis's method](#s-height), so gravel fills the low places of the grass. Crysis
@@ -232,8 +268,7 @@ The everyday level reads 12 textures a pixel on the flat, 21 on a slope, one to 
 **The first materials are made** ([J164](kanban/03-done/rendering/p2-ft-j164-ground-materials.md)): grass, dirt, gravel,
 rock, concrete and tarmac, and a road strip, in the test content (`materials/ground`, `textures/ground`), which the ground
 sample's build copies them from. `scripts/make-ground-materials.py` makes them, and each material's file states its
-repeat and its depth in metres. They draw with `mesh` until the ground's program is there: `mesh_triplanar` reads their colour
-and orm maps but no normal map.
+repeat and its depth in metres, in its `ground` parameter. On a model they draw with `mesh`.
 
 ## Roads
 
@@ -400,7 +435,7 @@ The [whole frame's](rendering.md#measuring-the-frame) budget is 4 ms, at 1080p. 
 three maps, 2048 square, take 270 MB at most of the 2 GiB for textures; the weights and far colour
 of nine clusters, some 150 MB at most.
 
-**To measure first:** the blend, flat and steep; pages arriving at 50 m/s.
+**To measure first:** pages arriving at 50 m/s. The blend, flat and steep, [is](#measured).
 
 ## Choices to make now
 
@@ -420,7 +455,7 @@ These cost little in the first two steps and a rewrite later:
 
 | | Cards |
 | --- | --- |
-| First | [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md) hills (done), [J136f](kanban/01-to-do/rendering/p6-ft-j136f-ground-painted-and-blended.md) paint, J136q the add-on, J136m roads, J136s the ground's weights and cost |
+| First | [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md) hills (done), [J136f](kanban/03-done/rendering/p6-ft-j136f-ground-painted-and-blended.md) paint (done), J136q the add-on, J136m roads, J136s the ground's weights and cost |
 | Then | [J136g](kanban/01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md) clusters, [J136h](kanban/01-to-do/rendering/p6-ft-j136h-ground-seen-from-far-off.md) the far colour, [J136i](kanban/01-to-do/rendering/p6-ft-j136i-cliffs-holes-and-caves.md) cliffs and caves, J136b plants, J162 keepers |
 | Last | The options, in the order above; J136r when a world nears 16 km |
 | Outside this | A planet to land on, which would change the tiles and the collision |

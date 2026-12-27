@@ -1,4 +1,4 @@
-# On the ground.
+# On bare earth, and on the proving ground.
 version: 1
 cue: foot
 match: {surface: earth}

@@ -32,8 +32,10 @@
 #include <utility>
 #include <vector>
 
+#include "CookLog.h"
 #include "CookTree.h"
 #include "MetaHuman.h"
+#include "Terrain.h"
 #include "Texture.h"
 #include "ThreadBudget.h"
 #include "Watch.h"
@@ -51,6 +53,7 @@
 #include <jettison/physics/Shape.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/test/Checks.h>
+#include <jettison/test/LogCapture.h>
 
 using namespace Jettison;
 namespace fs = std::filesystem;
@@ -3034,11 +3037,55 @@ struct Hills
 {
 	explicit Hills(const char *name) : fixture{name}
 	{
-		WriteText(
-		    fixture.source / "terrain" / "hills.terrain.yaml",
-		    "version: 1\nlowest: -8\nhighest: 24\nspacing: 2\nsquares: 8\ntiles: 2\nerror: 0.01\n"
-		    "material: panel\n");
+		AddMaterial("grass");
+		WriteSource("[{material: grass}]");
 		Write();
+	}
+
+
+	void AddMaterial(const std::string &name, std::string_view ground = "[4, 0, 0, 0]") const
+	{
+		WriteText(
+		    fixture.source / "materials" / "ground" / (name + ".material.yaml"),
+		    std::format(
+		        "version: 1\nprogram: mesh\nparameters:\n  - {{name: metallicRoughness, value: [0, "
+		        "0.5, 0, "
+		        "0]}}\n  - {{name: ground, value: {}}}\ntextures:\n  - {{slot: baseColor, path: "
+		        "textures/ground/{}-color.png}}\n",
+		        ground, name));
+		WritePng(fixture.source / "textures" / "ground" / (name + "-color.png"), 0);
+	}
+
+
+	void WriteSource(std::string_view materials) const
+	{
+		WriteText(
+		    Source(),
+		    std::format(
+		        "version: 1\nlowest: -8\nhighest: 24\nspacing: 2\nsquares: 8\ntiles: 2\nerror: 0.01\n"
+		        "materials: {}\n",
+		        materials));
+	}
+
+
+	fs::path Source() const
+	{
+		return fixture.source / "terrain" / "hills.terrain.yaml";
+	}
+
+
+	// Paint of a material over the cluster of a row, whole over the texels from and to, theirs over the
+	// whole terrain, and nowhere else.
+	void Paint(const std::string &material, int row, glm::ivec2 from, glm::ivec2 to) const
+	{
+		constexpr int kAcross = kTerrainCluster * 2;
+		std::vector<std::uint16_t> paint;
+		for (int z = row * kAcross; z < (row + 1) * kAcross; ++z)
+			for (int x = 0; x < kAcross; ++x)
+				paint.push_back(x >= from.x && x < to.x && z >= from.y && z < to.y ? 65535 : 0);
+		WriteGreyPng16(
+		    fixture.source / "terrain" / "hills" / material / std::format("r{}-c0.png", row), paint,
+		    kAcross);
 	}
 
 
@@ -3190,7 +3237,7 @@ TEST_CASE("A change to a terrain cooks the tiles it touches and their cluster's 
 	        "models/terrain/hills/r1-c0.glb", "models/terrain/hills/r1-c1.glb"});
 
 	// What it is drawn within is the tiles' alone.
-	const fs::path source = hills.fixture.source / "terrain" / "hills.terrain.yaml";
+	const fs::path source = hills.Source();
 	std::string text = ReadText(source);
 	text.replace(text.find("0.01"), 4, "0.02");
 	WriteText(source, text);
@@ -3204,6 +3251,325 @@ TEST_CASE("A change to a terrain cooks the tiles it touches and their cluster's 
 	CHECK_FALSE(fs::exists(hills.fixture.output / "models/terrain/hills/r-1-c0.meshlets"));
 	CHECK_FALSE(fs::exists(hills.fixture.output / "collision/terrain/hills/r-1-c0.collision"));
 	CHECK(hills.Index().clusters.size() == 1);
+}
+
+
+namespace
+{
+// A KTX 2 file's texels, level by level, of one that is not encoded.
+std::vector<Cook::TextureLevel> Texels(const fs::path &path)
+{
+	const std::vector<std::byte> bytes = Core::ReadFile(path);
+	ktxTexture2 *pTexture = nullptr;
+	REQUIRE(
+	    ktxTexture2_CreateFromMemory(
+	        reinterpret_cast<const ktx_uint8_t *>(bytes.data()), bytes.size(),
+	        KTX_TEXTURE_CREATE_LOAD_IMAGE_DATA_BIT, &pTexture) == KTX_SUCCESS);
+	REQUIRE_FALSE(ktxTexture2_NeedsTranscoding(pTexture));
+	std::vector<Cook::TextureLevel> levels;
+	for (std::uint32_t index = 0; index < pTexture->numLevels; ++index)
+	{
+		const std::uint32_t side = pTexture->baseWidth >> index;
+		ktx_size_t offset = 0;
+		REQUIRE(ktxTexture2_GetImageOffset(pTexture, index, 0, 0, &offset) == KTX_SUCCESS);
+		const ktx_uint8_t *pTexels = ktxTexture_GetData(ktxTexture(pTexture)) + offset;
+		levels.push_back({side, side, {pTexels, pTexels + (std::size_t{side} * side * 4)}});
+	}
+	ktxTexture2_Destroy(pTexture);
+	return levels;
+}
+
+
+// A terrain of five materials: grass under all, rock where it leans, mud where it is low, and gravel
+// and tar painted across the tiles' joins and the clusters'.
+void Paint(const Hills &hills)
+{
+	for (const char *pName : {"rock", "mud", "gravel", "tar"})
+		hills.AddMaterial(pName);
+	hills.WriteSource(
+	    "[{material: grass}, {material: rock, slope: [2, 6]}, {material: mud, surface: earth, height: "
+	    "[7.5, 7]}, {material: gravel}, {material: tar, surface: road}]");
+	hills.Paint("gravel", -1, {3, -20}, {21, 9});
+	hills.Paint("gravel", 0, {3, -20}, {21, 9});
+	hills.Paint("tar", 0, {13, 6}, {18, 30});
+}
+
+
+// What a cooked tile's material says of its layers and weights.
+struct Laid
+{
+	Laid(const Hills &hills, const std::string &tile)
+	    : material{Geometry::ReadMaterial(
+	          ReadText(hills.fixture.output / "materials/terrain/hills" / (tile + ".material.yaml")),
+	          tile)}
+	{
+		for (const Geometry::MaterialTexture &texture : material.textures)
+			if (texture.slot.starts_with("weights"))
+				weights.push_back(Texels(hills.fixture.output / texture.path));
+			else if (texture.slot.starts_with("color"))
+				names.push_back(
+				    texture.path.substr(sizeof "textures/ground/" - 1)
+				        .substr(0, texture.path.find("-color") - sizeof "textures/ground/" + 1));
+	}
+
+
+	// The weight of a material at a texel of a level.
+	int At(const std::string &name, std::size_t level, std::uint32_t row, std::uint32_t column) const
+	{
+		const auto found = std::ranges::find(names, name);
+		if (found == names.end())
+			return 0;
+		const auto index = static_cast<std::size_t>(found - names.begin());
+		const Cook::TextureLevel &read = weights[index / 4][level];
+		return read.pixels[(((std::size_t{row} * read.width) + column) * 4) + (index % 4)];
+	}
+
+	Geometry::MaterialDefinition material;
+	std::vector<std::string> names;
+	std::vector<std::vector<Cook::TextureLevel>> weights;
+};
+} // namespace
+
+
+TEST_CASE("A terrain's tiles have its materials by slope, height and paint, alike where they meet")
+{
+	const Hills hills{"hills-paint"};
+	Paint(hills);
+	const Cook::CookReport report = hills.fixture.Run();
+	REQUIRE(report.refusals.empty());
+
+	std::map<std::pair<int, int>, Laid> tiles;
+	for (int row = -2; row < 2; ++row)
+		for (int column = 0; column < 2; ++column)
+			tiles.emplace(std::pair{row, column}, Laid{hills, std::format("r{}-c{}", row, column)});
+	const Laid &corner = tiles.at({0, 0});
+	CHECK(corner.material.program == "ground");
+	CHECK(
+	    corner.material.parameters.at(0).value ==
+	    glm::vec4{1.0f / 16.0f, corner.names.size(), 0.0f, 0.0f});
+	CHECK(corner.material.parameters.at(1).value == glm::vec4{0.25f, 0.0f, 1.0f, 0.5f});
+	CHECK(std::ranges::find(corner.names, "gravel") != corner.names.end());
+	CHECK(corner.weights.at(0).size() == 3);
+
+	// Painted over all it had, which the paint's middle has none left of.
+	CHECK(corner.At("gravel", 0, 4, 8) > 250);
+	CHECK(tiles.at({1, 0}).At("gravel", 0, 8, 8) < 5);
+
+	// Either side of each join, at every level, as a device reads them.
+	const std::vector<std::string> names{"grass", "rock", "mud", "gravel", "tar"};
+	int apart = 0;
+	std::size_t compared = 0;
+	for (const auto &[place, tile] : tiles)
+		for (const bool below : {true, false})
+		{
+			const auto beside = tiles.find(
+			    below ? std::pair{place.first + 1, place.second}
+			          : std::pair{place.first, place.second + 1});
+			if (beside == tiles.end())
+				continue;
+			for (std::size_t level = 0; level < 3; ++level)
+				for (std::uint32_t along = 0; along < 16u >> level; ++along)
+					for (const std::string &name : names)
+					{
+						const std::uint32_t last = (16u >> level) - 1;
+						const int here = below ? tile.At(name, level, last, along)
+						                       : tile.At(name, level, along, last);
+						const int there = below ? beside->second.At(name, level, 0, along)
+						                        : beside->second.At(name, level, along, 0);
+						apart = std::max(apart, std::abs(here - there));
+						++compared;
+					}
+		}
+	CHECK(compared > 1000);
+	CHECK(apart == 0);
+
+	// What a foot meets, a square of two texels a side: tar over gravel, mud by its other name.
+	const auto shape = Physics::ReadCollisionFile(
+	    Core::ReadFile(hills.fixture.output / "collision/terrain/hills/r0-c0.collision"), "r0-c0");
+	const Physics::HeightField &field = *shape.parts.at(0).heightField;
+	CHECK(field.surfaces == std::vector<std::string>{"grass", "rock", "earth", "gravel", "road"});
+	REQUIRE(field.squares.size() == std::size_t{kTerrainCluster} * kTerrainCluster);
+	const auto surface = [&](int x, int z)
+	{
+		return field.surfaces.at(field.squares.at(static_cast<std::size_t>((z * kTerrainCluster) + x)));
+	};
+	CHECK(surface(4, 2) == "gravel");
+	CHECK(surface(7, 5) == "road");
+	CHECK(surface(12, 1) == "earth");
+}
+
+
+TEST_CASE("Two tiles' weights are the same to the byte on the line they meet on, at every level")
+{
+	Cook::TerrainSource source;
+	source.lowest = -8.0f;
+	source.highest = 24.0f;
+	source.squares = 16;
+	source.tiles = 1;
+	source.materials = {
+	    {"grass", {}, {}, {}},
+	    {"rock", {}, glm::vec2{3.0f, 30.0f}, {}},
+	    {"dirt", {}, {}, glm::vec2{9.0f, 6.0f}},
+	    {"gravel", {}, {}, {}},
+	    {"tar", {}, {}, {}}};
+	constexpr int kSamples = 17;
+	constexpr int kTexels = 32;
+	std::map<Cook::GridPlace, std::vector<std::uint16_t>> clusters;
+	std::map<Cook::TerrainPaint::Place, std::vector<std::uint8_t>> paint;
+	const auto noise = [](int x, int z, int seed)
+	{ return std::sin((x * 0.7) + seed) * std::cos((z * 0.9) + (seed * 2)) * 0.5 + 0.5; };
+	for (int row = -1; row < 1; ++row)
+		for (int column = -1; column < 1; ++column)
+		{
+			std::vector<std::uint16_t> &heights = clusters[{row, column}];
+			for (int z = 0; z < kSamples; ++z)
+				for (int x = 0; x < kSamples; ++x)
+					heights.push_back(
+					    static_cast<std::uint16_t>(
+					        30000 + (6000 * noise(x + (column * 16), z + (row * 16), 1))));
+			for (const std::size_t material : {3u, 4u})
+				for (int texel = 0; texel < kTexels * kTexels; ++texel)
+					paint[{material, {row, column}}].push_back(
+					    static_cast<std::uint8_t>(
+					        255 * noise(
+					                  (texel % kTexels) + (column * kTexels),
+					                  (texel / kTexels) + (row * kTexels),
+					                  static_cast<int>(material))));
+		}
+	const Cook::TerrainField field{source, clusters, "terrain/test/"};
+	const Cook::TerrainPaint terrain{source, field, paint};
+	std::map<Cook::GridPlace, std::vector<std::vector<Cook::TextureLevel>>> tiles;
+	const std::vector<std::uint8_t> all{0, 1, 2, 3, 4};
+	for (int row = -1; row < 1; ++row)
+		for (int column = -1; column < 1; ++column)
+		{
+			const Cook::TileWeights weights = terrain.Tile({row, column});
+			CHECK(Cook::MaterialsOf(weights) == all);
+			tiles[{row, column}] = Cook::WeightImages(weights, all);
+		}
+
+	std::size_t apart = 0;
+	std::size_t uneven = 0;
+	for (std::size_t level = 0; level < tiles[{0, 0}][0].size(); ++level)
+	{
+		const std::uint32_t side = 32u >> level;
+		const auto at =
+		    [&](const Cook::GridPlace &tile, std::size_t image, std::uint32_t z, std::uint32_t x)
+		{
+			const auto *pTexel =
+			    &tiles.at(tile)[image][level].pixels[((std::size_t{z} * side) + x) * 4];
+			return std::array<int, 4>{pTexel[0], pTexel[1], pTexel[2], pTexel[3]};
+		};
+		for (std::uint32_t along = 0; along < side; ++along)
+			for (const std::size_t image : {0u, 1u})
+				for (const int other : {-1, 0})
+				{
+					apart += at({-1, other}, image, side - 1, along) != at({0, other}, image, 0, along);
+					apart += at({other, -1}, image, along, side - 1) != at({other, 0}, image, along, 0);
+				}
+		for (std::uint32_t texel = 0; texel < side * side; ++texel)
+		{
+			const std::array<int, 4> first = at({0, 0}, 0, texel / side, texel % side);
+			const std::array<int, 4> second = at({0, 0}, 1, texel / side, texel % side);
+			uneven += first[0] + first[1] + first[2] + first[3] + second[0] != 255 || second[1] != 0;
+		}
+	}
+	CHECK(tiles[{0, 0}][0].size() == 4);
+	CHECK(apart == 0);
+	CHECK(uneven == 0);
+}
+
+
+TEST_CASE("Paint cooks the ground it is on again, and its neighbour's across a join, and no model")
+{
+	const Hills hills{"hills-repaint"};
+	Paint(hills);
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	CHECK(hills.fixture.Run().cooked.empty());
+
+	hills.Paint("tar", 0, {13, 7}, {18, 30});
+	CHECK(
+	    Sorted(hills.fixture.Run().cooked) == std::vector<std::string>{
+	                                              "collision/terrain/hills/r0-c0.collision",
+	                                              "materials/terrain/hills/r0-c0.material.yaml",
+	                                              "materials/terrain/hills/r0-c1.material.yaml"});
+
+	// On the clusters' own join, whose squares are most of what they were.
+	hills.Paint("tar", 0, {13, 7}, {18, 30});
+	hills.Paint("tar", -1, {4, -1}, {5, 0});
+	const std::vector<std::string> across = hills.fixture.Run().cooked;
+	CHECK(Test::Contains(across, "materials/terrain/hills/r0-c0.material.yaml"));
+	CHECK(Test::Contains(across, "materials/terrain/hills/r-1-c0.material.yaml"));
+	CHECK(std::ranges::none_of(across, [](const std::string &path) { return path.ends_with(".glb"); }));
+
+	// Paint gone, and a tile of one material has no weights.
+	fs::remove_all(hills.fixture.source / "terrain" / "hills" / "tar");
+	fs::remove_all(hills.fixture.source / "terrain" / "hills" / "gravel");
+	hills.WriteSource("[{material: grass}, {material: gravel}, {material: tar}]");
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	CHECK(Laid{hills, "r0-c0"}.weights.empty());
+	CHECK_FALSE(fs::exists(hills.fixture.output / "textures/terrain/hills/r0-c0-mask.ktx2"));
+}
+
+
+TEST_CASE("The cook refuses paint and materials the ground cannot be laid of, and warns of no relief")
+{
+	const Hills hills{"hills-paint-refused"};
+	Paint(hills);
+	const auto refusal = [&]
+	{
+		const Cook::CookReport report = hills.fixture.Run();
+		REQUIRE(report.refusals.size() == 1);
+		return report.refusals.front();
+	};
+	const auto says = [&](std::string_view what)
+	{
+		const std::string said = refusal();
+		CHECK_MESSAGE(said.find(what) != std::string::npos, said);
+	};
+
+	// A ninth in a tile, there for no more than its neighbour's paint on their join.
+	std::string many = "[{material: grass}";
+	for (int index = 1; index < 9; ++index)
+	{
+		const std::string name = std::format("m{}", index);
+		hills.AddMaterial(name);
+		many += std::format(", {{material: {}}}", name);
+		if (index < 8)
+			hills.Paint(name, 0, {index, 2}, {index + 1, 3});
+	}
+	fs::remove_all(hills.fixture.source / "terrain" / "hills" / "tar");
+	fs::remove_all(hills.fixture.source / "terrain" / "hills" / "gravel");
+	hills.WriteSource(many + "]");
+	CHECK(hills.fixture.Run().refusals.empty());
+	hills.Paint("m8", -1, {12, -1}, {13, 0});
+	says("8 materials at most, those that reach over its edges among them, and r0-c0 has 9: grass, m1");
+
+	hills.Paint("m9", 0, {0, 0}, {1, 1});
+	says("terrain/hills/m9/r0-c0.png: it is paint of 'm9'");
+	fs::remove_all(hills.fixture.source / "terrain" / "hills" / "m9");
+	WriteGreyPng16(hills.fixture.source / "terrain" / "hills" / "m8" / "r-1-c0.png", 0, 31);
+	says("terrain/hills/m8/r-1-c0.png: a cluster's paint is a grey image, 32 by 32");
+	fs::remove_all(hills.fixture.source / "terrain" / "hills" / "m8");
+
+	hills.AddMaterial("m1", "[3, 0, 0, 0]");
+	says("materials/ground/m1.material.yaml: ground cannot be laid of it: a repeat of 3 m does not");
+	hills.AddMaterial("m1", "[0, 0, 0, 0]");
+	says("its parameter 'ground' is not the metres");
+	const fs::path file = hills.fixture.source / "materials" / "ground" / "m1.material.yaml";
+	WriteText(file, "version: 1\nprogram: mesh_triplanar\n");
+	says("its program is 'mesh_triplanar'");
+	WriteText(
+	    file, "version: 1\nprogram: mesh\nparameters:\n  - {name: clearcoat, value: [1, 0, 0, 0]}\n");
+	says("the ground's program has no 'clearcoat'");
+
+	// A depth with nothing in the alpha to be that deep.
+	hills.AddMaterial("m1", "[4, 0.05, 0, 0]");
+	const Test::LogCapture log{Cook::kCook.name, Core::Severity::Warning};
+	CHECK(hills.fixture.Run().refusals.empty());
+	const std::vector<Test::CapturedRecord> records = log.Records();
+	REQUIRE(records.size() == 1);
+	CHECK(records[0].message.find("textures/ground/m1-color.ktx2 has no relief") != std::string::npos);
 }
 
 
@@ -3237,12 +3603,16 @@ TEST_CASE("The cook refuses a terrain it cannot make, and keeps what it last mad
 	hills.Write();
 	CHECK(hills.fixture.Run().refusals.empty());
 
-	const fs::path source = hills.fixture.source / "terrain" / "hills.terrain.yaml";
+	const fs::path source = hills.Source();
 	const std::string text = ReadText(source);
 	for (const auto &[from, to] :
 	     {std::pair{"lowest: -8", "lowest: 24"}, std::pair{"spacing: 2", "spacing: 0"},
 	      std::pair{"squares: 8", "squares: 1"}, std::pair{"tiles: 2", "tiles: 0"},
-	      std::pair{"error: 0.01", "error: -1"}, std::pair{"material: panel", "material: ''"}})
+	      std::pair{"error: 0.01", "error: -1"}, std::pair{"material: grass", "material: ''"},
+	      std::pair{"[{material: grass}]", "[]"},
+	      std::pair{"{material: grass}", "{material: grass}, {material: grass}"},
+	      std::pair{"{material: grass}", "{material: grass, slope: [10, 20]}"},
+	      std::pair{"{material: grass}", "{material: grass}, {material: rock, height: [4, 4]}"}})
 	{
 		CAPTURE(to);
 		std::string changed = text;
@@ -3251,7 +3621,7 @@ TEST_CASE("The cook refuses a terrain it cannot make, and keeps what it last mad
 		CHECK(refusal().find("terrain/hills.terrain.yaml") != std::string::npos);
 	}
 	std::string unknown = text;
-	unknown.replace(unknown.find("panel"), 5, "slate");
+	unknown.replace(unknown.find("grass"), 5, "slate");
 	WriteText(source, unknown);
 	CHECK(refusal().find("slate") != std::string::npos);
 }

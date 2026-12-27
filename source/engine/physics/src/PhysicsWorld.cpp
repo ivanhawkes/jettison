@@ -646,9 +646,12 @@ CastHit ShapeHit(
 	const glm::vec3 normal =
 	    axis.LengthSq() > 0.0f ? Detail::ToGlmFloat(-axis.Normalized()) : glm::vec3{-along};
 	return {
-	    EntityOf(lock.GetBody()), static_cast<double>(hit.mFraction) * maxDistance,
-	    frameOrigin + Detail::ToGlm(at + hit.mContactPointOn2), normal,
-	    Detail::PartOf(*lock.GetBody().GetShape(), hit.mSubShapeID2)};
+	    EntityOf(lock.GetBody()),
+	    static_cast<double>(hit.mFraction) * maxDistance,
+	    frameOrigin + Detail::ToGlm(at + hit.mContactPointOn2),
+	    normal,
+	    Detail::PartOf(*lock.GetBody().GetShape(), hit.mSubShapeID2),
+	    Detail::SurfaceIndexOf(*lock.GetBody().GetShape(), hit.mSubShapeID2)};
 }
 
 
@@ -751,7 +754,8 @@ class RayBodies final : public JPH::RayCastBodyCollector
 			m_hits.push_back(
 			    {EntityOf(body), distance, m_frameOrigin + Detail::ToGlm(point),
 			     Detail::ToGlmFloat(body.GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, point)),
-			     Detail::PartOf(*body.GetShape(), hit.mSubShapeID2)});
+			     Detail::PartOf(*body.GetShape(), hit.mSubShapeID2),
+			     Detail::SurfaceIndexOf(*body.GetShape(), hit.mSubShapeID2)});
 
 			// Searched on past it for a body level with it, as NearestHits does.
 			if (m_nearestOnly)
@@ -1934,7 +1938,7 @@ std::optional<CastHit> PhysicsWorld::CastRayOnShape(
 		return std::nullopt;
 	return CastHit{
 	    entt::null, hit->distance, origin + along * hit->distance, glm::normalize(hit->normal),
-	    hit->part};
+	    hit->part,  hit->surface};
 }
 
 

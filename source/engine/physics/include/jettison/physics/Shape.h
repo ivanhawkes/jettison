@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Jettison::Physics
@@ -37,6 +38,12 @@ struct HeightField
 	float lowest{0.0f};
 	float highest{1.0f};
 	std::vector<std::uint16_t> heights;
+
+	// What its squares may be of, in the game's own words, and which of those each is, row after row;
+	// both empty for ground that is of one thing, its part's surface. A cast names the one it met
+	// (CastHit::surface).
+	std::vector<std::string> surfaces{};
+	std::vector<std::uint8_t> squares{};
 };
 
 // A height in metres, the same to the bit in every build: what draws the ground asks it too.
@@ -89,8 +96,13 @@ struct ShapeDefinition
 	std::optional<HeightField> heightField{};
 
 	// What it is of, in the game's own word (gravel), for what sounds of it
-	// (SnapshotPicker::SurfaceOf): the simulation reads none of it. A part without one is of its
+	// or grips it (SurfaceOf): physics itself reads none of it. A part without one is of its
 	// compound's. Optional, so a shape of none is written as one was before there were any.
 	std::optional<std::string> surface{};
 };
+
+// What a cast met of a shape is of, by the hit's part and surface (CastHit): the height field's
+// square's, or the part's, or its compound's; empty for none. It is the shape's for as long as that
+// lives.
+std::string_view SurfaceOf(const ShapeDefinition &shape, std::uint32_t part, std::uint32_t surface);
 } // namespace Jettison::Physics

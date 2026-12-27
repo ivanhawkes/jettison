@@ -67,6 +67,11 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/mesh_triplanar.vert DEFINES TRIPLANAR)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.frag OUTPUT shaders/mesh_triplanar.frag DEFINES TRIPLANAR)
+# The ground of a terrain: the triplanar program's vertices, its own fragment stage.
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/mesh.vert OUTPUT shaders/ground.vert DEFINES TRIPLANAR)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/mesh.frag OUTPUT shaders/ground.frag DEFINES TRIPLANAR GROUND)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/unlit.vert DEFINES UNLIT)
 jettison_compile_shader_variant(jettison_assets
@@ -119,6 +124,8 @@ jettison_compile_shader_variant(jettison_assets
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/meshlet.mesh OUTPUT shaders/mesh_triplanar.mesh DEFINES TRIPLANAR)
 jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/meshlet.mesh OUTPUT shaders/ground.mesh DEFINES TRIPLANAR)
+jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/meshlet.mesh OUTPUT shaders/unlit.mesh DEFINES UNLIT)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/meshlet.mesh OUTPUT shaders/shadow_depth.mesh DEFINES SHADOW_DEPTH)
@@ -137,7 +144,7 @@ jettison_compile_shader_variant(jettison_assets
 # Each lit program again with RAY_QUERY, under its name with _rays (Render::kRayVariantSuffix): the sun's
 # shadow by a ray, in place of the cascades' (docs/rendering.md, "Sun shadows"). A stage that hands on
 # nothing for the ray is the program's own.
-foreach(variant IN ITEMS "mesh_rays" "mesh_triplanar_rays TRIPLANAR" "glass_rays GLASS")
+foreach(variant IN ITEMS "mesh_rays" "mesh_triplanar_rays TRIPLANAR" "ground_rays TRIPLANAR" "glass_rays GLASS")
 	separate_arguments(variant)
 	list(POP_FRONT variant program)
 	jettison_compile_shader_variant(jettison_assets
@@ -148,6 +155,8 @@ jettison_compile_shader_variant(jettison_assets
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/meshlet.mesh OUTPUT shaders/mesh_triplanar_rays.mesh DEFINES RAY_QUERY TRIPLANAR)
 jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/meshlet.mesh OUTPUT shaders/ground_rays.mesh DEFINES RAY_QUERY TRIPLANAR)
+jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.vert OUTPUT shaders/planet_rays.vert DEFINES PLANET)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/particle.vert OUTPUT shaders/particle_rays.vert)
@@ -157,6 +166,8 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.frag OUTPUT shaders/mesh_rays.frag DEFINES RAY_QUERY)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.frag OUTPUT shaders/mesh_triplanar_rays.frag DEFINES RAY_QUERY TRIPLANAR)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/mesh.frag OUTPUT shaders/ground_rays.frag DEFINES RAY_QUERY TRIPLANAR GROUND)
 # And the two whose reflections a surface may have glossy, for its opaque draws (docs/rendering.md, "Glossy
 # reflections"): Render::kGlossyVariantSuffix.
 foreach(variant IN ITEMS "mesh_glossy" "mesh_triplanar_glossy TRIPLANAR")

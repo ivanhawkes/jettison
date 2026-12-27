@@ -32,10 +32,9 @@ namespace Jettison::Sample
 {
 namespace
 {
-// The hills, by their index's name (defs/terrain), what they are of, for a step's sound, and the layer
-// their bodies are in, which steering does not go round.
+// The hills, by their index's name (defs/terrain), and the layer their bodies are in, which steering
+// does not go round.
 constexpr std::string_view kHills = "hills";
-constexpr std::string_view kGroundSurface = "earth";
 constexpr std::string_view kGroundLayer = "ground";
 
 constexpr std::string_view kWalkerShape = "walker";
@@ -160,11 +159,7 @@ void DefineGround(Physics::PhysicsWorld &physics, const Hills &hills)
 {
 	physics.DefineLayers({{std::string{kGroundLayer}, {.meets = {}, .steeredRound = false}}});
 	for (std::size_t cluster = 0; cluster < hills.shapes.size(); ++cluster)
-	{
-		Physics::ShapeDefinition ground = hills.shapes[cluster];
-		ground.surface = kGroundSurface;
-		physics.DefineShape(hills.index.clusters[cluster].collision, ground);
-	}
+		physics.DefineShape(hills.index.clusters[cluster].collision, hills.shapes[cluster]);
 	Physics::ShapeDefinition box;
 	box.halfExtents = kRoverHalfExtents;
 	physics.DefineShape("rover", box);

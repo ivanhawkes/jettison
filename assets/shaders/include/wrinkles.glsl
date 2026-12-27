@@ -24,10 +24,6 @@ const uint kWrinkleMasks = 10u;
 // The masks the maps read together, four regions each: Geometry::kMaxWrinkleRegions / 4.
 const uint kWrinkleMaskReads = 12u;
 
-// The least z a slope is taken over, so a texel at the hemisphere's rim, as filtering and a BC5 map's
-// rebuilt z can leave one, gives a steep slope rather than an infinite one: about 84 degrees.
-const float kMinSlopeZ = 0.1;
-
 // Tokuyoshi and Kaplanyan's geometric specular anti-aliasing (2019): the screen-space variance's scale
 // (1 / 2 pi) and the most it widens alpha squared, their constants.
 const float kSpecularAaVariance = 0.15915494;
@@ -40,13 +36,6 @@ vec2 WrinkleSlope(vec2 texel)
 	vec2 xy = texel * 2.0 - 1.0;
 	float z = sqrt(max(1.0 - dot(xy, xy), kMinSlopeZ * kMinSlopeZ));
 	return xy / z;
-}
-
-// A normal map's texel (0 to 1, z stored) at its scale on x and y, as a slope.
-vec2 NormalSlope(vec3 texel, float scale)
-{
-	vec3 normal = texel * 2.0 - 1.0;
-	return normal.xy * scale / max(normal.z, kMinSlopeZ);
 }
 
 // The wrinkles at a pixel: each map's weight, the normal of the base's slope faded towards theirs,

@@ -10,16 +10,50 @@
 #include <string_view>
 #include <vector>
 
+#include <glm/vec2.hpp>
+#include <glm/vec4.hpp>
+
+#include <jettison/geometry/Material.h>
 #include <jettison/geometry/Terrain.h>
 #include <jettison/physics/Shape.h>
 
+#include "Texture.h"
+
 namespace Jettison::Cook
 {
-// A terrain's source is terrain/<name>.terrain.yaml, and its heights the images beside it in
-// terrain/<name>/, one a cluster by its row and column: r0-c-1.png (docs/terrain.md, "The files").
+// A terrain's source is terrain/<name>.terrain.yaml, its heights the images beside it in
+// terrain/<name>/, one a cluster by its row and column, r0-c-1.png, and its paint one more a cluster
+// for each material that has any, terrain/<name>/<material>/r0-c-1.png (docs/terrain.md, "The files").
 inline constexpr std::string_view kTerrainExtension = ".terrain.yaml";
 inline constexpr std::string_view kTerrainSourceDirectory = "terrain/";
-inline constexpr std::string_view kHeightsExtension = ".png";
+inline constexpr std::string_view kTerrainImageExtension = ".png";
+
+// The texels of paint, and so of a tile's weights, along a square's side: half a metre each where the
+// heights are a metre apart.
+inline constexpr std::uint32_t kPaintTexels = 2;
+
+// The most materials a tile has, and the ground's program reads (assets/shaders/include/ground.glsl).
+inline constexpr std::size_t kMostTileMaterials = 8;
+
+// The channels of an image of weights, a material each.
+inline constexpr int kWeightChannels = 4;
+
+// A material the ground is laid of. The first of a terrain's lies under all of it, and each after it
+// over those before, first where its slope and height have it and then where it is painted.
+struct TerrainMaterial
+{
+	// The library material's name.
+	std::string material;
+
+	// What it is to a foot or a wheel (Physics::HeightField::surfaces), its material's name when empty.
+	std::string surface;
+
+	// Where it lies unpainted, by the ground's lean in degrees and its height in metres: nowhere at the
+	// first of the two, whole from the second on, whichever is the greater; where it has both, by both.
+	// One with neither lies where it is painted.
+	std::optional<glm::vec2> slope;
+	std::optional<glm::vec2> height;
+};
 
 struct TerrainSource
 {
@@ -37,8 +71,8 @@ struct TerrainSource
 	// How far the ground drawn may be from its heights, in metres: TerrainPatch::error.
 	float error{0.02f};
 
-	// The library material's name.
-	std::string material;
+	// At least one, none named twice.
+	std::vector<TerrainMaterial> materials;
 };
 
 // Throws std::runtime_error naming the path for text that is not one, or a value out of range.
@@ -63,6 +97,11 @@ std::optional<GridPlace> PlaceNamed(std::string_view name);
 std::vector<std::uint16_t> ReadHeights(
     std::span<const std::byte> image, const std::string &name, std::uint64_t side);
 
+// A cluster's paint of one material: 255 where it is whole. Throws std::runtime_error naming the image
+// for one that is not grey and of that size.
+std::vector<std::uint8_t> ReadPaint(
+    std::span<const std::byte> image, const std::string &name, std::uint64_t side);
+
 // A terrain's heights whole, which everything of it is made from, so that what changes them is done
 // here once and before any is cut.
 class TerrainField
@@ -82,6 +121,8 @@ class TerrainField
 
 	Geometry::TerrainPatch Patch(const GridPlace &tile) const;
 
+	bool Has(const GridPlace &cluster) const;
+
   private:
 	std::optional<std::uint16_t> At(std::int64_t row, std::int64_t column) const;
 
@@ -91,4 +132,83 @@ class TerrainField
 	std::int64_t m_squares;
 	std::map<GridPlace, std::vector<std::uint16_t>> m_clusters;
 };
+
+// How much of each of the terrain's materials lies at each texel of a tile, row after row along +Z: a
+// byte a material, which add up to 255. An edge's texel is of the line the tiles meet on, so that both
+// have it alike.
+struct TileWeights
+{
+	std::uint32_t side{0};
+	std::size_t materials{0};
+	std::vector<std::uint8_t> weights;
+};
+
+// Where a terrain's materials lie.
+class TerrainPaint
+{
+  public:
+	// Of one material, by its place in the source's list, and one cluster.
+	using Place = std::pair<std::size_t, GridPlace>;
+
+	// The field outlives it.
+	TerrainPaint(
+	    const TerrainSource &source, const TerrainField &field,
+	    std::map<Place, std::vector<std::uint8_t>> paint);
+
+	TileWeights Tile(const GridPlace &tile) const;
+
+  private:
+	// The share painted of a material at a texel counted over the whole terrain, none past its end.
+	std::optional<std::uint8_t> PaintAt(
+	    std::size_t material, std::int64_t row, std::int64_t column) const;
+
+	TerrainSource m_source;
+	const TerrainField &m_field;
+	std::map<Place, std::vector<std::uint8_t>> m_paint;
+};
+
+// The materials a tile has any of, by their places in the terrain's list, in its order.
+std::vector<std::uint8_t> MaterialsOf(const TileWeights &weights);
+
+// Which of the terrain's materials there is most of on each square of a tile, row after row; of two as
+// strong, the first.
+std::vector<std::uint8_t> StrongestOf(const TileWeights &weights);
+
+// A tile's weights of those materials as images of four channels, a material each and nought in one
+// left over, level by level. Each texel of a level is the mean of the four above it, but at an edge of
+// the two along it and at a corner of the one, so that two tiles that meet do at every level; so no
+// level is smaller than four texels a side. Not to be encoded in blocks: UASTC, of blocks where three
+// materials met, put two tiles' weights 67 of 255 apart on their join.
+std::vector<std::vector<TextureLevel>> WeightImages(
+    const TileWeights &weights, std::span<const std::uint8_t> materials);
+
+// A library material as the ground's program lays it.
+struct GroundLayer
+{
+	// The metres a repeat of its textures covers, and how far under the surface its colour's alpha of
+	// nought lies: mesh.program.yaml's ground.
+	float repeat{0.0f};
+	float relief{0.0f};
+	float normalScale{1.0f};
+	glm::vec4 baseColor{1.0f};
+	float metallic{0.0f};
+	float roughness{0.0f};
+
+	// Empty for a slot it leaves to its fallback.
+	std::string colorMap;
+	std::string normalMap;
+	std::string ormMap;
+};
+
+// Throws std::runtime_error naming the material for one ground cannot be laid of: of another program
+// than mesh, with a parameter, a texture or an animation the ground's program has no place for, or
+// whose repeat does not divide a tile's side, in metres, so that it would not run on from one tile to
+// the next.
+GroundLayer ReadGroundLayer(
+    const Geometry::MaterialDefinition &material, const std::string &path, double side);
+
+// The material of a tile of that side, in metres, over the program ground: its layers in order, and the
+// textures of their weights, none for a tile of one.
+Geometry::MaterialDefinition TileMaterial(
+    std::span<const GroundLayer> layers, std::span<const std::string> weights, double side);
 } // namespace Jettison::Cook

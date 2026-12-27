@@ -92,9 +92,9 @@ class SnapshotPicker
 	    const glm::dvec3 &origin, const glm::dvec3 &direction, double maxDistance,
 	    const PickOptions &options = {}) const;
 
-	// What the part of a body's shape that a ray met (CastHit::part) is of (ShapeDefinition::surface),
+	// What a ray met of a body's shape is of, by its CastHit's part and surface (Physics::SurfaceOf),
 	// or nothing for a shape that does not say or is not defined. The picker's, while it lives.
-	std::string_view SurfaceOf(const Body &body, std::uint32_t part) const;
+	std::string_view SurfaceOf(const Body &body, std::uint32_t part, std::uint32_t surface = 0) const;
 
 	// Every body of the frame drawn as Jolt draws its shape (docs/physics.md, "Seeing the bodies"),
 	// in wireframe: each edge of its triangles, compound parts and offsets included, with each body

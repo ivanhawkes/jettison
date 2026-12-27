@@ -1,5 +1,7 @@
 #include "Terrain.h"
 
+#include <glm/trigonometric.hpp>
+#include <glm/vec3.hpp>
 #include <stb_image.h>
 
 #include <algorithm>
@@ -29,12 +31,33 @@ constexpr std::int32_t kFurthestPlace = 10'000;
 constexpr std::uint32_t kMostTiles = 16;
 constexpr std::uint32_t kMostSquares = 1024;
 
+// The most materials a whole terrain has, which a byte a square of its collision can tell apart.
+constexpr std::size_t kMostMaterials = 256;
+
+// The program ground's materials are of, whose parameters and slots ReadGroundLayer knows.
+constexpr std::string_view kLaidProgram = "mesh";
+
+constexpr std::uint8_t kWhole = std::numeric_limits<std::uint8_t>::max();
+
+// The fewest texels along a side of a level of weights: a block of the encoding, and past two, where a
+// texel would be of both of a tile's edges and have to be alike in every tile.
+constexpr std::uint32_t kFewestWeightTexels = 4;
+
+// How far a tile's side may be from whole repeats of a texture, as a share of one: a hair of a pixel of
+// it.
+constexpr double kRepeatSlack = 1.0e-4;
+
 
 void RegisterTypes()
 {
 	static const bool registered = []
 	{
 		using namespace Reflect;
+		RegisterType<TerrainMaterial>("Cook.TerrainMaterial")
+		    .Field<&TerrainMaterial::material>("material", Attribute::Saved)
+		    .Field<&TerrainMaterial::surface>("surface", Attribute::Saved)
+		    .Field<&TerrainMaterial::slope>("slope", Attribute::Saved)
+		    .Field<&TerrainMaterial::height>("height", Attribute::Saved);
 		RegisterType<TerrainSource>("Cook.TerrainSource")
 		    .Field<&TerrainSource::lowest>("lowest", Attribute::Saved)
 		    .Field<&TerrainSource::highest>("highest", Attribute::Saved)
@@ -42,10 +65,60 @@ void RegisterTypes()
 		    .Field<&TerrainSource::squares>("squares", Attribute::Saved)
 		    .Field<&TerrainSource::tiles>("tiles", Attribute::Saved)
 		    .Field<&TerrainSource::error>("error", Attribute::Saved)
-		    .Field<&TerrainSource::material>("material", Attribute::Saved);
+		    .Field<&TerrainSource::materials>("materials", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
+}
+
+
+// Shares that add up to a whole number, rounded so that they still do: each down, and what that leaves
+// given one each to those that lost most, of two alike the first.
+void Round(std::span<const double> shares, std::span<std::uint8_t> rounded)
+{
+	double sum = 0.0;
+	int given = 0;
+	for (std::size_t index = 0; index < shares.size(); ++index)
+	{
+		sum += shares[index];
+		rounded[index] = static_cast<std::uint8_t>(shares[index]);
+		given += rounded[index];
+	}
+	for (long left = std::lround(sum) - given; left > 0; --left)
+	{
+		std::size_t most = 0;
+		for (std::size_t index = 1; index < shares.size(); ++index)
+			if (shares[index] - rounded[index] > shares[most] - rounded[most])
+				most = index;
+		++rounded[most];
+	}
+}
+
+
+// What is wrong with a terrain's materials, or empty.
+std::string MaterialsProblem(const std::vector<TerrainMaterial> &materials)
+{
+	if (materials.empty() || materials.size() > kMostMaterials)
+		return std::format("a terrain has 1 to {} materials", kMostMaterials);
+	if (materials.front().slope || materials.front().height)
+		return std::format(
+		    "'{}', the first of the materials, lies under all the ground, and so by no slope or height",
+		    materials.front().material);
+	for (auto material = materials.begin(); material != materials.end(); ++material)
+	{
+		if (material->material.empty())
+			return "a material has no name";
+		if (std::ranges::find(
+		        materials.begin(), material, material->material, &TerrainMaterial::material) !=
+		    material)
+			return std::format("'{}' is among the materials twice", material->material);
+		for (const std::optional<glm::vec2> &rule : {material->slope, material->height})
+			if (rule && (!std::isfinite(rule->x) || !std::isfinite(rule->y) || rule->x == rule->y))
+				return std::format(
+				    "'{}' lies by a slope or a height that is not two different numbers",
+				    material->material);
+	}
+	return {};
 }
 
 
@@ -78,12 +151,14 @@ TerrainSource ReadTerrainSource(std::string_view text, const std::string &path)
 	                      std::isfinite(source.error) && source.error >= 0.0f;
 	const bool counts = source.squares >= 2 && source.squares <= kMostSquares && source.tiles >= 1 &&
 	                    source.tiles <= kMostTiles;
-	if (!heights || !measures || !counts || source.material.empty())
+	if (!heights || !measures || !counts)
 		throw std::runtime_error(
 		    std::format(
 		        "{}: a terrain needs its lowest under its highest, a spacing above 0, an error of at "
-		        "least 0, 2 to {} squares a tile, 1 to {} tiles a cluster, and a material",
+		        "least 0, 2 to {} squares a tile and 1 to {} tiles a cluster",
 		        path, kMostSquares, kMostTiles));
+	if (const std::string problem = MaterialsProblem(source.materials); !problem.empty())
+		throw std::runtime_error(std::format("{}: {}", path, problem));
 	return source;
 }
 
@@ -136,6 +211,29 @@ std::vector<std::uint16_t> ReadHeights(
 }
 
 
+std::vector<std::uint8_t> ReadPaint(
+    std::span<const std::byte> image, const std::string &name, std::uint64_t side)
+{
+	int width = 0;
+	int height = 0;
+	int channels = 0;
+	const std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pTexels{
+	    stbi_load_from_memory(
+	        reinterpret_cast<const stbi_uc *>(image.data()), static_cast<int>(image.size()), &width,
+	        &height, &channels, 0),
+	    &stbi_image_free};
+	if (!pTexels)
+		throw std::runtime_error(std::format("Cannot decode {}: {}", name, stbi_failure_reason()));
+	if (channels != 1 || static_cast<std::uint64_t>(width) != side ||
+	    static_cast<std::uint64_t>(height) != side)
+		throw std::runtime_error(
+		    std::format(
+		        "{}: a cluster's paint is a grey image, {} by {}, and it is {} by {} of {} channels",
+		        name, side, side, width, height, channels));
+	return {pTexels.get(), pTexels.get() + (side * side)};
+}
+
+
 TerrainField::TerrainField(
     const TerrainSource &source, std::map<GridPlace, std::vector<std::uint16_t>> clusters,
     std::string_view directory)
@@ -164,7 +262,7 @@ TerrainField::TerrainField(
 						    std::format(
 						        "{0}{1}{3} and {0}{2}{3} meet and differ: a sample of theirs is {4} in "
 						        "the first and {5} in the second",
-						        directory, NameOf(place), NameOf(other), kHeightsExtension, here,
+						        directory, NameOf(place), NameOf(other), kTerrainImageExtension, here,
 						        there));
 				}
 		}
@@ -212,12 +310,354 @@ std::vector<std::optional<std::uint16_t>> TerrainField::Tile(const GridPlace &ti
 
 Geometry::TerrainPatch TerrainField::Patch(const GridPlace &tile) const
 {
-	Geometry::TerrainPatch patch{
-	    m_source.squares, m_source.spacing, {}, m_source.material, m_source.error};
+	Geometry::TerrainPatch patch{m_source.squares, m_source.spacing, {}, m_source.error};
 	const Physics::HeightField range{0, m_source.spacing, m_source.lowest, m_source.highest, {}};
 	for (const std::optional<std::uint16_t> &sample : Tile(tile))
 		patch.heights.push_back(
 		    sample ? Physics::HeightOf(range, *sample) : std::numeric_limits<float>::quiet_NaN());
 	return patch;
+}
+
+
+bool TerrainField::Has(const GridPlace &cluster) const
+{
+	return m_clusters.contains(cluster);
+}
+
+
+TerrainPaint::TerrainPaint(
+    const TerrainSource &source, const TerrainField &field,
+    std::map<Place, std::vector<std::uint8_t>> paint)
+    : m_source{source}, m_field{field}, m_paint{std::move(paint)}
+{
+}
+
+
+std::optional<std::uint8_t> TerrainPaint::PaintAt(
+    std::size_t material, std::int64_t row, std::int64_t column) const
+{
+	const std::int64_t across = std::int64_t{m_source.squares} * m_source.tiles * kPaintTexels;
+	const auto [clusterRow, rowIn] = Within(row, across);
+	const auto [clusterColumn, columnIn] = Within(column, across);
+	const GridPlace cluster{clusterRow, clusterColumn};
+	if (!m_field.Has(cluster))
+		return std::nullopt;
+	const auto found = m_paint.find({material, cluster});
+	return found == m_paint.end()
+	           ? std::uint8_t{0}
+	           : found->second[static_cast<std::size_t>((rowIn * across) + columnIn)];
+}
+
+
+TileWeights TerrainPaint::Tile(const GridPlace &tile) const
+{
+	const std::vector<TerrainMaterial> &materials = m_source.materials;
+	const std::int64_t squares = m_source.squares;
+	const std::int64_t side = squares * kPaintTexels;
+	TileWeights tileWeights{static_cast<std::uint32_t>(side), materials.size(), {}};
+	tileWeights.weights.resize(static_cast<std::size_t>(side * side) * materials.size());
+
+	// The ground's height and lean at each sample, which a texel's are worked out between.
+	std::vector<double> heights;
+	std::vector<double> leans;
+	if (std::ranges::any_of(materials, [](const TerrainMaterial &m) { return m.slope || m.height; }))
+	{
+		const Geometry::TerrainPatch patch = m_field.Patch(tile);
+		for (std::int64_t row = 0; row <= squares; ++row)
+			for (std::int64_t column = 0; column <= squares; ++column)
+			{
+				heights.push_back(
+				    patch.heights[static_cast<std::size_t>(((row + 1) * (squares + 3)) + column + 1)]);
+				leans.push_back(
+				    glm::degrees(std::acos(double{Geometry::NormalAt(patch, row, column).y})));
+			}
+	}
+
+	// Where a texel is in squares, an edge's on the edge itself.
+	const auto placeOf = [&](std::int64_t texel)
+	{
+		if (texel == 0 || texel == side - 1)
+			return texel == 0 ? 0.0 : static_cast<double>(squares);
+		return (static_cast<double>(texel) + 0.5) / kPaintTexels;
+	};
+	const auto between = [&](const std::vector<double> &samples, double z, double x)
+	{
+		const auto row = static_cast<std::int64_t>(z);
+		const auto column = static_cast<std::int64_t>(x);
+		const auto along = [&](std::int64_t line)
+		{
+			const auto first = static_cast<std::size_t>((line * (squares + 1)) + column);
+			const double share = x - static_cast<double>(column);
+			return share == 0.0 ? samples[first]
+			                    : samples[first] + (share * (samples[first + 1] - samples[first]));
+		};
+		const double share = z - static_cast<double>(row);
+		return share == 0.0 ? along(row) : along(row) + (share * (along(row + 1) - along(row)));
+	};
+	const auto ruled = [](const std::optional<glm::vec2> &rule, double value)
+	{
+		return rule ? std::clamp(
+		                  (value - double{rule->x}) / (double{rule->y} - double{rule->x}), 0.0, 1.0)
+		            : 1.0;
+	};
+
+	// The paint at a texel, at an edge the mean of what lies either side of it.
+	const GridPlace cluster{
+	    Within(tile.row, m_source.tiles).first, Within(tile.column, m_source.tiles).first};
+	const std::int64_t across = side * m_source.tiles;
+	std::vector<const std::vector<std::uint8_t> *> own(materials.size());
+	for (std::size_t material = 0; material < own.size(); ++material)
+		if (const auto found = m_paint.find({material, cluster}); found != m_paint.end())
+			own[material] = &found->second;
+	const auto painted = [&](std::size_t material, std::int64_t row, std::int64_t column)
+	{
+		if (row != 0 && row != side - 1 && column != 0 && column != side - 1)
+			return own[material] == nullptr
+			           ? 0.0
+			           : static_cast<double>((*own[material])[static_cast<std::size_t>(
+			                 (((Within(tile.row, m_source.tiles).second * side) + row) * across) +
+			                 (Within(tile.column, m_source.tiles).second * side) + column)]) /
+			                 kWhole;
+		int sum = 0;
+		int count = 0;
+		for (const std::int64_t up : {0, 1})
+			for (const std::int64_t left : {0, 1})
+			{
+				if ((up == 1 && row != 0 && row != side - 1) ||
+				    (left == 1 && column != 0 && column != side - 1))
+					continue;
+				if (const std::optional<std::uint8_t> paint = PaintAt(
+				        material, (tile.row * side) + row + (row == 0 ? -up : up),
+				        (tile.column * side) + column + (column == 0 ? -left : left)))
+				{
+					sum += *paint;
+					++count;
+				}
+			}
+		return static_cast<double>(sum) / (count * kWhole);
+	};
+
+	std::vector<bool> hasPaint(materials.size());
+	for (const auto &[place, paint] : m_paint)
+		hasPaint[place.first] = true;
+	std::vector<double> shares(materials.size());
+	const auto lay = [&](std::size_t material, double over)
+	{
+		for (double &share : shares)
+			share *= 1.0 - over;
+		shares[material] += over;
+	};
+	for (std::int64_t row = 0; row < side; ++row)
+		for (std::int64_t column = 0; column < side; ++column)
+		{
+			std::ranges::fill(shares, 0.0);
+			shares[0] = 1.0;
+			for (std::size_t index = 1; index < materials.size(); ++index)
+				if (const TerrainMaterial &material = materials[index];
+				    material.slope || material.height)
+					lay(index,
+					    ruled(material.slope, between(leans, placeOf(row), placeOf(column))) *
+					        ruled(material.height, between(heights, placeOf(row), placeOf(column))));
+			for (std::size_t index = 0; index < materials.size(); ++index)
+				if (hasPaint[index])
+					lay(index, painted(index, row, column));
+			for (double &share : shares)
+				share *= kWhole;
+			Round(
+			    shares, std::span{tileWeights.weights}.subspan(
+			                static_cast<std::size_t>((row * side) + column) * materials.size(),
+			                materials.size()));
+		}
+	return tileWeights;
+}
+
+
+std::vector<std::uint8_t> MaterialsOf(const TileWeights &weights)
+{
+	std::vector<bool> any(weights.materials);
+	for (std::size_t index = 0; index < weights.weights.size(); ++index)
+		if (weights.weights[index] != 0)
+			any[index % weights.materials] = true;
+	std::vector<std::uint8_t> materials;
+	for (std::size_t material = 0; material < any.size(); ++material)
+		if (any[material])
+			materials.push_back(static_cast<std::uint8_t>(material));
+	return materials;
+}
+
+
+std::vector<std::uint8_t> StrongestOf(const TileWeights &weights)
+{
+	const std::size_t squares = weights.side / kPaintTexels;
+	std::vector<std::uint8_t> strongest;
+	strongest.reserve(squares * squares);
+	std::vector<int> sums(weights.materials);
+	for (std::size_t square = 0; square < squares * squares; ++square)
+	{
+		std::ranges::fill(sums, 0);
+		for (std::size_t down = 0; down < kPaintTexels; ++down)
+			for (std::size_t along = 0; along < kPaintTexels; ++along)
+			{
+				const std::size_t row = (square / squares * kPaintTexels) + down;
+				const std::size_t column = (square % squares * kPaintTexels) + along;
+				for (std::size_t material = 0; material < sums.size(); ++material)
+					sums[material] +=
+					    weights.weights[(((row * weights.side) + column) * sums.size()) + material];
+			}
+		strongest.push_back(static_cast<std::uint8_t>(std::ranges::max_element(sums) - sums.begin()));
+	}
+	return strongest;
+}
+
+
+std::vector<std::vector<TextureLevel>> WeightImages(
+    const TileWeights &weights, std::span<const std::uint8_t> materials)
+{
+	const std::size_t count = materials.size();
+	constexpr std::size_t kChannels = kWeightChannels;
+	std::vector<std::vector<TextureLevel>> images((count + kChannels - 1) / kChannels);
+
+	// A level's weights, a byte for each of the tile's materials.
+	std::vector<std::uint8_t> level;
+	level.reserve(std::size_t{weights.side} * weights.side * count);
+	for (std::size_t texel = 0; texel < std::size_t{weights.side} * weights.side; ++texel)
+		for (const std::uint8_t material : materials)
+			level.push_back(weights.weights[(texel * weights.materials) + material]);
+	std::vector<double> means(count);
+	for (std::uint32_t side = weights.side;; side /= 2)
+	{
+		for (std::size_t image = 0; image < images.size(); ++image)
+		{
+			TextureLevel &written = images[image].emplace_back(TextureLevel{side, side, {}});
+			written.pixels.reserve(std::size_t{side} * side * kChannels);
+			for (std::size_t texel = 0; texel < std::size_t{side} * side; ++texel)
+				for (std::size_t channel = 0; channel < kChannels; ++channel)
+				{
+					const std::size_t material = (image * kChannels) + channel;
+					written.pixels.push_back(
+					    material < count ? level[(texel * count) + material] : std::uint8_t{0});
+				}
+		}
+		if (side % 2 != 0 || side / 2 < kFewestWeightTexels)
+			return images;
+
+		// The rows, or the columns, above one of the level below.
+		const std::uint32_t below = side / 2;
+		const auto above = [&](std::uint32_t at) -> std::pair<std::uint32_t, std::uint32_t>
+		{
+			if (at == 0 || at == below - 1)
+				return at == 0 ? std::pair{0u, 0u} : std::pair{side - 1, side - 1};
+			return {2 * at, (2 * at) + 1};
+		};
+		std::vector<std::uint8_t> halved(std::size_t{below} * below * count);
+		for (std::uint32_t row = 0; row < below; ++row)
+			for (std::uint32_t column = 0; column < below; ++column)
+			{
+				const auto [top, bottom] = above(row);
+				const auto [left, right] = above(column);
+				for (std::size_t material = 0; material < count; ++material)
+				{
+					const auto at = [&](std::uint32_t down, std::uint32_t along)
+					{ return int{level[(((std::size_t{down} * side) + along) * count) + material]}; };
+					means[material] =
+					    (at(top, left) + at(top, right) + at(bottom, left) + at(bottom, right)) / 4.0;
+				}
+				Round(
+				    means,
+				    std::span{halved}.subspan(((std::size_t{row} * below) + column) * count, count));
+			}
+		level = std::move(halved);
+	}
+}
+
+
+GroundLayer ReadGroundLayer(
+    const Geometry::MaterialDefinition &material, const std::string &path, double side)
+{
+	const auto refuse = [&](const std::string &problem)
+	{ return std::runtime_error(std::format("{}: ground cannot be laid of it: {}", path, problem)); };
+	if (material.program != kLaidProgram)
+		throw refuse(std::format("its program is '{}' and not '{}'", material.program, kLaidProgram));
+	if (!material.animated.empty())
+		throw refuse("its parameters move, and the ground's do not");
+	GroundLayer layer;
+	bool surfaced = false;
+	for (const Geometry::MaterialParameter &parameter : material.parameters)
+	{
+		if (parameter.name == "ground")
+		{
+			layer.repeat = parameter.value.x;
+			layer.relief = parameter.value.y;
+		}
+		else if (parameter.name == "metallicRoughness")
+		{
+			layer.metallic = parameter.value.x;
+			layer.roughness = parameter.value.y;
+			surfaced = true;
+		}
+		else if (parameter.name == "normalScale")
+			layer.normalScale = parameter.value.x;
+		else if (parameter.name == "baseColor")
+			layer.baseColor = parameter.value;
+		else
+			throw refuse(std::format("the ground's program has no '{}'", parameter.name));
+	}
+	for (const Geometry::MaterialTexture &texture : material.textures)
+	{
+		if (texture.slot == "baseColor")
+			layer.colorMap = texture.path;
+		else if (texture.slot == "normal")
+			layer.normalMap = texture.path;
+		else if (texture.slot == "orm")
+			layer.ormMap = texture.path;
+		else
+			throw refuse(std::format("the ground's program has no texture '{}'", texture.slot));
+	}
+
+	// Mesh's own default is in its program's file, which a game's tree has not.
+	if (!surfaced)
+		throw refuse("it does not say its metallicRoughness");
+	const double repeats = side / double{layer.repeat};
+	if (!(layer.repeat > 0.0f) || !(layer.relief >= 0.0f) || !std::isfinite(repeats))
+		throw refuse(
+		    "its parameter 'ground' is not the metres a repeat of its textures covers, above nought, "
+		    "and "
+		    "then the depth of its relief in metres");
+	if (repeats < 1.0 - kRepeatSlack || std::abs(repeats - std::round(repeats)) > kRepeatSlack)
+		throw refuse(
+		    std::format(
+		        "a repeat of {} m does not divide a tile of {} m, and would break off at its edge",
+		        layer.repeat, side));
+	return layer;
+}
+
+
+Geometry::MaterialDefinition TileMaterial(
+    std::span<const GroundLayer> layers, std::span<const std::string> weights, double side)
+{
+	Geometry::MaterialDefinition material;
+	material.program = "ground";
+	material.parameters.push_back(
+	    {"ground", {static_cast<float>(1.0 / side), static_cast<float>(layers.size()), 0.0f, 0.0f}});
+	const auto texture = [&](std::string slot, const std::string &path)
+	{
+		if (!path.empty())
+			material.textures.push_back({std::move(slot), path, {}, {}});
+	};
+	for (std::size_t index = 0; index < layers.size(); ++index)
+	{
+		const GroundLayer &layer = layers[index];
+		material.parameters.push_back(
+		    {std::format("layer{}", index),
+		     {1.0f / layer.repeat, layer.relief, layer.normalScale, layer.roughness}});
+		material.parameters.push_back(
+		    {std::format("tint{}", index), {glm::vec3{layer.baseColor}, layer.metallic}});
+		texture(std::format("color{}", index), layer.colorMap);
+		texture(std::format("normal{}", index), layer.normalMap);
+		texture(std::format("orm{}", index), layer.ormMap);
+	}
+	for (std::size_t index = 0; index < weights.size(); ++index)
+		texture(std::format("weights{}", index), weights[index]);
+	return material;
 }
 } // namespace Jettison::Cook

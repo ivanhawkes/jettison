@@ -132,6 +132,11 @@ parameters:
     default: [0.3, 0, 0, 0]
     components: 1
     range: [0, 1]
+  # Not read by a mesh: what the cook lays ground of the material by (docs/terrain.md, "Materials"). x: the
+  # metres a repeat of its textures covers; y: how far under the surface its colour's alpha of nought lies,
+  # in metres, white being the surface.
+  - name: ground
+    default: [0, 0, 0, 0]
 textures:
   - name: baseColor
     fallback: White

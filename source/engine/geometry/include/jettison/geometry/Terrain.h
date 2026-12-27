@@ -72,12 +72,17 @@ struct TerrainPatch
 	// row after row along +Z, each along +X. NaN in the ring where the world ends.
 	std::vector<float> heights;
 
-	// The library material's name.
-	std::string material;
-
 	// How far the ground drawn may be from its samples, in metres, straight up or down.
 	float error{0.0f};
 };
+
+// The ground's normal at one of a tile's own samples, by its neighbours either side, or by one where
+// the world ends: what light and what lies by a slope both take, and the same from either tile of a
+// join.
+glm::vec3 NormalAt(const TerrainPatch &patch, std::int64_t row, std::int64_t column);
+
+// The name of the one material a tile's model has, which its cook binds.
+inline constexpr std::string_view kTerrainMaterial = "ground";
 
 // The tile as a glTF model for CookModel, its corner at the origin: its squares cut as a height field's
 // are (Physics::HeightField), then simplified within its error, each vertex kept being one of its

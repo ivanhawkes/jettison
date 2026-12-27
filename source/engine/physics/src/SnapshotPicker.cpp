@@ -11,7 +11,9 @@
 
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <format>
 #include <map>
 #include <stdexcept>
@@ -67,8 +69,9 @@ struct SnapshotPicker::Impl
 	{
 		JPH::RefConst<JPH::Shape> built;
 
-		// The surface of each part, its own or its compound's; one for a shape of no parts.
-		std::vector<std::string> surfaces;
+		// What each part's surfaces are, by CastHit's part and surface: a height field's own, or the
+		// one its part or its compound is of; one part for a shape of none.
+		std::vector<std::vector<std::string>> surfaces;
 	};
 
 	const PhysicsWorld *pWorld{nullptr};
@@ -85,13 +88,15 @@ struct SnapshotPicker::Impl
 
 	static Shape Build(std::string_view name, const ShapeDefinition &shape)
 	{
-		const std::string whole = shape.surface.value_or("");
-		std::vector<std::string> surfaces;
-		if (shape.kind == ShapeKind::Compound)
-			for (const ShapeDefinition &part : shape.parts)
-				surfaces.push_back(part.surface.value_or(whole));
-		else
-			surfaces.push_back(whole);
+		const std::size_t parts = shape.kind == ShapeKind::Compound ? shape.parts.size() : 1;
+		std::vector<std::vector<std::string>> surfaces(parts);
+		for (std::uint32_t part = 0; part < parts; ++part)
+		{
+			const ShapeDefinition &met = shape.kind == ShapeKind::Compound ? shape.parts[part] : shape;
+			const std::size_t fields = met.heightField ? met.heightField->surfaces.size() : 0;
+			for (std::uint32_t surface = 0; surface < std::max<std::size_t>(fields, 1); ++surface)
+				surfaces[part].emplace_back(Physics::SurfaceOf(shape, part, surface));
+		}
 		return {Detail::BuildShape(name, shape), std::move(surfaces)};
 	}
 
@@ -206,19 +211,22 @@ std::optional<CastHit> SnapshotPicker::CastRay(
 		if (!hit || (nearest && nearest->distance <= hit->distance + Detail::kLevelDistance))
 			continue;
 		const glm::vec3 normal = glm::vec3{place->orientation * glm::dvec3{hit->normal}};
-		nearest = CastHit{
-		    entity, hit->distance, origin + along * hit->distance, glm::normalize(normal), hit->part};
+		nearest =
+		    CastHit{entity,    hit->distance, origin + along * hit->distance, glm::normalize(normal),
+		            hit->part, hit->surface};
 	}
 	return nearest;
 }
 
 
-std::string_view SnapshotPicker::SurfaceOf(const Body &body, std::uint32_t part) const
+std::string_view SnapshotPicker::SurfaceOf(
+    const Body &body, std::uint32_t part, std::uint32_t surface) const
 {
 	const Impl::Shape *pShape = m_pImpl->Find(body.shape);
-	return pShape != nullptr && part < pShape->surfaces.size()
-	           ? std::string_view{pShape->surfaces[part]}
-	           : std::string_view{};
+	if (pShape == nullptr || part >= pShape->surfaces.size() ||
+	    surface >= pShape->surfaces[part].size())
+		return {};
+	return pShape->surfaces[part][surface];
 }
 
 

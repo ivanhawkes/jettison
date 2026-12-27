@@ -233,7 +233,7 @@ flowchart LR
   [a sequence's camera](animation.md#a-camera-from-blender) and no model. A MetaHuman's source,
   `<name>.metahuman.yaml`, cooks to `<name>.glb` from the DNA it names ([a MetaHuman from its
   DNA](characters.md#a-metahuman-from-its-dna)). A terrain's, `terrain/<name>.terrain.yaml`, cooks with
-  the heights beside it to a model a tile, a collision file a cluster and an index
+  the heights and the paint beside it to a model a tile, its ground's material and weights, a collision file a cluster and an index
   ([terrain](terrain.md#the-files)), each with a key and an entry of its own in the record.
 - **Settings in layers.** The engine's defaults, then the game's `cook.yaml` at the source root, then
   a source's own settings file (`big-ship.gltf.yaml`), merged as definition patches are

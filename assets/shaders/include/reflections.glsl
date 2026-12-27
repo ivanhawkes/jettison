@@ -10,6 +10,7 @@
 #define JETTISON_REFLECTIONS_GLSL
 
 // glossy.glsl, whose names this shares, comes with lighting.glsl.
+#include "ground.glsl"
 
 // What the program sets of its surface before it is lit (Mirror): the roughness it traces to, 0 for none;
 // the share of the light the material's own occlusion map lets in, which a ray does not see the cavities
@@ -76,6 +77,35 @@ vec4 HitTriplanar(HitPoint point, uint slot, vec3 position, vec3 weights, float 
 	return HitTexel(word, position.zy, breadth) * weights.x +
 	       HitTexel(word, position.xz, breadth) * weights.y +
 	       HitTexel(word, position.xy, breadth) * weights.z;
+}
+
+// The ground's strongest material at a place on its tile, laid flat: its colour, and its occlusion, roughness
+// and metallic (ground.glsl).
+void HitGround(HitPoint point, vec3 position, out vec3 color, out vec3 orm)
+{
+	vec4 ground = MaterialParameterOf(point.material, kGround);
+	uint strongest = 0u;
+	float most = 0.0;
+	for (uint material = 0u; ground.y > 1.0 && material < uint(ground.y); material += 4u)
+	{
+		vec4 weights = HitTexel(
+		    MaterialTextureWordOf(point.material, kGroundWeights + material / 4u), position.xz * ground.x,
+		    point.breadth * ground.x);
+		for (uint channel = 0u; channel < 4u && material + channel < uint(ground.y); ++channel)
+			if (weights[channel] > most)
+			{
+				most = weights[channel];
+				strongest = material + channel;
+			}
+	}
+	vec4 layer = MaterialParameterOf(point.material, kGroundLayers + 2u * strongest);
+	vec4 tint = MaterialParameterOf(point.material, kGroundLayers + 2u * strongest + 1u);
+	vec2 at = position.xz * layer.x;
+	float breadth = point.breadth * layer.x;
+	color = tint.rgb *
+	        HitTexel(MaterialTextureWordOf(point.material, kGroundColor + strongest), at, breadth).rgb;
+	orm = HitTexel(MaterialTextureWordOf(point.material, kGroundOrm + strongest), at, breadth).rgb *
+	      vec3(1.0, layer.w, tint.a);
 }
 
 // Adds what the lights send back from a hit, as a surface seen directly has it (ShadeSurfaceSunlit): every
@@ -192,12 +222,12 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 	vec2 metallicRoughness = vec2(0.0, 1.0);
 	if (sets.w == kHitPlain)
 		color *= HitTexture(point, kHitBaseColor);
-	else
+	else if (sets.w != kHitGround)
 	{
 		emissive = MaterialParameterOf(point.material, kHitEmissive) * point.instance.emissiveScale;
 		metallicRoughness = MaterialParameterOf(point.material, kHitMetallicRoughness).xy;
 	}
-	if (sets.w == kHitTriplanar)
+	if (sets.w == kHitTriplanar || sets.w == kHitGround)
 	{
 		// Along the object's axes at rest, in metres, as mesh_stage.glsl hands it on.
 		RayInstance rest = point.instance;
@@ -209,15 +239,25 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 			position += shares[corner] * HitVertexVector(rest, point.vertices[corner], 0u);
 			leans += shares[corner] * HitVertexNormal(rest, point.vertices[corner]);
 		}
-		vec4 triplanar = MaterialParameterOf(point.material, kHitTriplanarParameter);
-		vec3 weights = pow(abs(normalize(leans)), vec3(max(triplanar.y, 1.0)));
-		weights /= max(weights.x + weights.y + weights.z, 0.0001);
-		position *= vec3(length(hit.toRender[0]), length(hit.toRender[1]), length(hit.toRender[2])) *
-		            triplanar.x;
-		float across = point.breadth * triplanar.x;
-		color *= HitTriplanar(point, kHitBaseColor, position, weights, across);
-		emissive.rgb *= HitTriplanar(point, kHitEmissive, position, weights, across).rgb;
-		orm = HitTriplanar(point, kHitOrmTexture, position, weights, across);
+		position *= vec3(length(hit.toRender[0]), length(hit.toRender[1]), length(hit.toRender[2]));
+		if (sets.w == kHitGround)
+		{
+			vec3 ground = vec3(1.0);
+			HitGround(point, position, color.rgb, ground);
+			orm.rgb = ground;
+			metallicRoughness = vec2(1.0);
+		}
+		else
+		{
+			vec4 triplanar = MaterialParameterOf(point.material, kHitTriplanarParameter);
+			vec3 weights = pow(abs(normalize(leans)), vec3(max(triplanar.y, 1.0)));
+			weights /= max(weights.x + weights.y + weights.z, 0.0001);
+			position *= triplanar.x;
+			float across = point.breadth * triplanar.x;
+			color *= HitTriplanar(point, kHitBaseColor, position, weights, across);
+			emissive.rgb *= HitTriplanar(point, kHitEmissive, position, weights, across).rgb;
+			orm = HitTriplanar(point, kHitOrmTexture, position, weights, across);
+		}
 	}
 	else if (sets.w == kHitSurface)
 	{

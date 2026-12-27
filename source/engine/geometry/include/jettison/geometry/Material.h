@@ -60,6 +60,11 @@ struct ProgramTexture
 {
 	std::string name;
 	TextureFallback fallback{TextureFallback::White};
+
+	// For a texture the program lays by the metre along the model's axes, and not by the mesh's
+	// coordinates, the parameter whose first value is its repeats a metre: what its levels are streamed
+	// by.
+	std::string repeats;
 };
 
 // How a program's surfaces meet what is behind them (docs/rendering-effects.md, "Transparency"). An
@@ -103,14 +108,15 @@ struct ProgramVariant
 // How a ray that hits a surface of a program's reads its material, since it is shaded there by the
 // reflecting surface's program and not its own (assets/shaders/include/reflections.glsl; kHit* in
 // material_block.glsl). By its layout: Surface has mesh's first five parameters and first four slots,
-// Triplanar mesh_triplanar's, Glow unlit's. Any other's is Plain, a matt surface of its first
-// parameter's and first slot's colour.
+// Triplanar mesh_triplanar's, Glow unlit's, Ground ground's. Any other's is Plain, a matt surface of
+// its first parameter's and first slot's colour.
 enum class ProgramHit : std::uint8_t
 {
 	Plain,
 	Surface,
 	Triplanar,
 	Glow,
+	Ground,
 };
 
 // shaders/<program>.program.yaml.
@@ -124,10 +130,11 @@ struct ProgramDefinition
 	bool fades{false};
 
 	// Its fragment stage reads each texture through the mesh's texture coordinate set its slot names,
-	// as they are, so a draw's size says which of a texture's levels it samples, and a texture's finer
-	// levels are read only once a draw is near enough to show them (docs/rendering.md, "Streaming
-	// textures"). A program that does not, one that projects its textures or moves the coordinates
-	// further than a level, has its textures' every level read for any draw.
+	// or by the metre (ProgramTexture::repeats), as they are, so a draw's size says which of a
+	// texture's levels it samples, and a texture's finer levels are read only once a draw is near
+	// enough to show them (docs/rendering.md, "Streaming textures"). A program that does not, one that
+	// projects its textures or moves the coordinates further than a level, has its textures' every
+	// level read for any draw.
 	bool streams{false};
 
 	// Its surfaces' back faces are drawn, as glass's are, so a canopy is seen from inside; otherwise a
@@ -275,6 +282,9 @@ struct ResolvedMaterial
 	std::array<std::string, kMaterialTextureSlots> textures;
 	std::array<TextureFallback, kMaterialTextureSlots> fallbacks{};
 	std::array<std::string, kMaterialTextureSlots> uvRoles;
+
+	// Its repeats a metre where the program lays it so (ProgramTexture::repeats), or 0.
+	std::array<float, kMaterialTextureSlots> repeats{};
 	std::string vertexColorRole;
 
 	// The program's variants it uses, one bit each in the program's order (ProgramVariant).

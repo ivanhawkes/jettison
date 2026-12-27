@@ -31,4 +31,15 @@ vec3 MappedNormal(vec3 normal, vec4 tangent, vec3 texel, float scale)
 	return normalize(FromTangentSpace(tangentSpace, normal, tangent));
 }
 
+// The least z a slope is taken over, so a texel at the hemisphere's rim, as filtering and a BC5 map's
+// rebuilt z can leave one, gives a steep slope rather than an infinite one: about 84 degrees.
+const float kMinSlopeZ = 0.1;
+
+// A normal map's texel (0 to 1, z stored) at its scale on x and y, as a slope.
+vec2 NormalSlope(vec3 texel, float scale)
+{
+	vec3 normal = texel * 2.0 - 1.0;
+	return normal.xy * scale / max(normal.z, kMinSlopeZ);
+}
+
 #endif

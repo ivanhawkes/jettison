@@ -602,7 +602,7 @@ reflections](#glossy-reflections), which the player may ask for, blur it by that
 - **At a hit** the surface is lit as plain metallic roughness, with its textures and normal map, by the sun with a
   shadow ray of its own, the local lights, the environment and its glow, the draw's own `emissiveScale` and
   [screen](#a-screen-in-the-world) included. Its own mirror is the cube, so a mirror seen in a mirror shows no room. The program's descriptor says how it is read (`hit`, `Geometry::ProgramHit`):
-  `Surface` by `mesh`'s layout, `Triplanar`, `Glow` for `unlit`, and `Plain`, the default for a game's own
+  `Surface` by `mesh`'s layout, `Triplanar`, `Glow` for `unlit`, `Ground`, a terrain's strongest material there laid flat and not the blend, and `Plain`, the default for a game's own
   program, by its first colour alone, matt.
 - **The local lights at a hit** are all that reach it (J128), by the functions a surface seen directly is lit by
   (`LocalLighting`, `LocalRay`), so a mirror shows a room as it is lit. None is chosen over another:
@@ -810,7 +810,8 @@ byte.
 
 <a id="the-texture-table"></a>**The texture table** is descriptor set 1, bound with the frame's set:
 one array of `kTextureTableSize` (4096) sampled images, partially bound and updated after bind,
-and the material sampler. A texture takes an element when its upload finishes and gives it back,
+and two samplers, the material sampler, which repeats, and `edgeSampler`, the same held to a texture's edges, which a
+terrain's weights are read by. A texture takes an element when its upload finishes and gives it back,
 with its image, once no frame in flight can read it, so an element is only written while no
 submission reads it; the fallbacks hold elements 0 to 2, by `TextureFallback`. A draw's material
 is one for all its instances, so a slot's index is uniform across the draw and needs no
@@ -822,6 +823,7 @@ program `slots` reads all sixteen slots, one a cell of a grid, its index non-uni
 | --- | --- |
 | `mesh` | The default: glTF's metallic-roughness model, lit by the sun, its cascades, the environment and the cluster's lights; its `orm` map's occlusion multiplies the ambient occlusion passes', its `normal` map tilts the surface ([normal maps](#normal-maps)), and the principled BSDF's lobes go over it, each a variant ([the principled lobes](#the-principled-lobes)). |
 | `mesh_triplanar` | `mesh` built with `TRIPLANAR`: projects textures along the object's axes in metres, for shapes without texture coordinates. |
+| `ground` | A terrain's tile: up to eight materials laid by weights and blended by their relief ([the paint](terrain.md#the-paint)). `mesh` built with `TRIPLANAR` and `GROUND`. The cook writes its materials; none is made by hand. It mirrors nothing. |
 | `unlit` | What is a light rather than lit by one: lamps, beacons. |
 | `planet` | A body's surface, its maps read by longitude and latitude, with air, rings, clouds and city lights over it. |
 | `glass` | A transparent surface ([transparency](rendering-effects.md#transparency)). |
@@ -1546,7 +1548,9 @@ fewest texels; then one level finer than that bound (`kStreamedLevelMargin`,
 whose fragment stage reads a slot through another coordinate, projected (`mesh_triplanar`), by
 longitude and latitude (`planet`) or moved further than a level, has every level wanted for any
 draw; one that reads each slot through its set as it is says so with `streams: true`
-(`ProgramDefinition::streams`), as `mesh`, `unlit` and `glass` do. A texture's want is
+(`ProgramDefinition::streams`), as `mesh`, `unlit` and `glass` do. `ground` lays its textures by the metre along the
+model's axes: a slot's `repeats` names the parameter that has its repeats a metre
+(`ProgramTexture::repeats`), which stand in for the coordinates' density, less what the steepest slope stretches them. A texture's want is
 its draws' finest in the last frame that drew it; what it is given is the
 [texture budget](#the-texture-budget)'s.
 

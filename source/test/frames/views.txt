@@ -144,6 +144,9 @@ ground-course --ground --run @0.25s|drive|0.6|-1 --run @1.9s|drive|0.6|1 --run @
 # The rover come to rest part-way up the hill to the left of its start, the hills at the world's edge behind
 # it: a frame a tenth of a second, since it is ten seconds' drive away.
 ground-hill --ground --frame-step 0.1 --run @0.25s|drive|1|1 --run @3.0s|drive|1|0 --run @8.6s|drive|0|0 --after-frames 110
+# The hills' gravel track where it meets the grass, each stone and tuft over the other's low places
+# (docs/terrain.md, "Materials"), and rock on the steep hills behind.
+ground-track --ground --run sequence|track
 # The orbit scene with the engine's saves screen shown in German, every word of it from the engine's
 # tables (assets/strings/de): its title, the empty list's line and the footer, which name
 # two keys (docs/build-and-gates.md, "Tests use the defaults").

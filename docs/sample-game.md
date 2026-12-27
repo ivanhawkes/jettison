@@ -82,8 +82,8 @@ proxies have.
 Its scene is `scene/main.yaml` in its content (`source/samples/ground/assets`), which the build
 cooks as it does the test content, so the walker's clips carry the foot contacts and speeds the cook
 finds. It is lit by daylight: a sun and a blue sky, a star system's as the engine has them, with no stars. The
-ground is drawn in the engine's debug floor grid laid in metres
-(`materials/ground-grid.material.yaml`): squares of half a metre, and lines a metre apart, stronger at every 2, 4 and 8.
+proving ground is drawn in the engine's debug floor grid laid in metres
+(`materials/ground-proving.material.yaml`): squares of half a metre, and lines a metre apart, stronger at every 2, 4 and 8.
 
 ### The hills
 
@@ -101,6 +101,11 @@ configured, as it does the models and textures:
 | A rough stretch | about x 156, z 10 | Bumps of some 20 cm, a metre and a half to three apart |
 | A bank, 2 high | along z -136, but for the straight | 17 degrees up and down, to cross |
 | The edge | from 200 out | Hills 16 to 34 high, steeper at the last than a wheel grips |
+
+They are laid of the [test content's materials](terrain.md#materials): grass, bare dirt from 17 degrees, in patches and
+round the grid, rock from 24, and a gravel track from the walker's way behind the start, round the lander's pad, to the top of the hill.
+`scripts/make-ground-paint.py` paints them. Each has a surface of its own, and the walker's steps a sound for each (`defs/sounds`): his
+stroll ends across the gravel. `sequence track` looks at the track's edge.
 
 The world has a static body a cluster (`src/Ground.cpp`), in a layer steering does not go round
 ([layers](physics.md#layers-and-groups)), and the game draws the tiles as its scene loads. To the hill:

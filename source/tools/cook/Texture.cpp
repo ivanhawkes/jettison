@@ -36,6 +36,9 @@ constexpr int kGreyAlphaChannels = 2;
 
 constexpr int kRgbaChannels = 4;
 
+// How hard stored levels are packed: a tile's weights, mostly one material's, take 10 ms so.
+constexpr std::uint32_t kStoredZstdLevel = 9;
+
 // A 16-bit sample's largest value, and the byte's, for rounding one to the other.
 constexpr std::uint32_t kWordLargest = 65535;
 
@@ -95,9 +98,9 @@ std::vector<Level<Sample>> Levels(
 
 
 // A 16-bit level rounded to the 8 bits UASTC holds.
-Level<std::uint8_t> Narrow(const Level<std::uint16_t> &level)
+TextureLevel Narrow(const Level<std::uint16_t> &level)
 {
-	Level<std::uint8_t> narrow{level.width, level.height, {}};
+	TextureLevel narrow{level.width, level.height, {}};
 	narrow.pixels.reserve(level.pixels.size());
 	for (const std::uint16_t value : level.pixels)
 		narrow.pixels.push_back(
@@ -121,6 +124,62 @@ void Check(KTX_error_code result, std::string_view name, std::string_view step)
 		throw std::runtime_error(
 		    std::format(
 		        "Cannot encode {} as KTX 2: {} failed ({})", name, step, ktxErrorString(result)));
+}
+
+using TexturePointer = std::unique_ptr<ktxTexture2, TextureDeleter>;
+
+
+// The levels as a KTX 2 file of what they hold, not yet encoded.
+TexturePointer Make(
+    std::span<const TextureLevel> levels, int channels, std::string_view name, ColourSpace colourSpace)
+{
+	ktxTextureCreateInfo info{};
+	info.vkFormat = Format(channels, colourSpace);
+	info.baseWidth = levels[0].width;
+	info.baseHeight = levels[0].height;
+	info.baseDepth = 1;
+	info.numDimensions = 2;
+	info.numLevels = static_cast<ktx_uint32_t>(levels.size());
+	info.numLayers = 1;
+	info.numFaces = 1;
+	info.isArray = KTX_FALSE;
+	info.generateMipmaps = KTX_FALSE;
+	ktxTexture2 *pCreated = nullptr;
+	Check(ktxTexture2_Create(&info, KTX_TEXTURE_CREATE_ALLOC_STORAGE, &pCreated), name, "creating it");
+	TexturePointer pTexture{pCreated};
+
+	// libktx gives every format BT.709; UASTC encoding keeps the primaries set here.
+	if (colourSpace == ColourSpace::Linear)
+		Check(
+		    ktxTexture2_SetPrimaries(pTexture.get(), KHR_DF_PRIMARIES_UNSPECIFIED), name,
+		    "unspecifying its primaries");
+	for (std::size_t index = 0; index < levels.size(); ++index)
+		Check(
+		    ktxTexture_SetImageFromMemory(
+		        ktxTexture(pTexture.get()), static_cast<ktx_uint32_t>(index), 0, 0,
+		        levels[index].pixels.data(), levels[index].pixels.size()),
+		    name, "setting a level");
+	const std::string writer{kWriter};
+	Check(
+	    ktxHashList_AddKVPair(
+	        &pTexture->kvDataHead, KTX_WRITER_KEY, static_cast<ktx_uint32_t>(writer.size() + 1),
+	        writer.c_str()),
+	    name, "naming its writer");
+	return pTexture;
+}
+
+
+// The file's bytes, its levels packed by zstd.
+std::vector<std::byte> Written(ktxTexture2 &texture, std::string_view name, std::uint32_t zstdLevel)
+{
+	Check(ktxTexture2_DeflateZstd(&texture, zstdLevel), name, "zstd");
+
+	ktx_uint8_t *pBytes = nullptr;
+	ktx_size_t size = 0;
+	Check(ktxTexture_WriteToMemory(ktxTexture(&texture), &pBytes, &size), name, "writing it");
+	const std::unique_ptr<ktx_uint8_t, decltype(&std::free)> pOwned{pBytes, &std::free};
+	const auto *pFirst = reinterpret_cast<const std::byte *>(pBytes);
+	return {pFirst, pFirst + size};
 }
 
 // libktx starts Basis Universal's encoder on its first compression behind a static flag with no lock
@@ -166,6 +225,13 @@ void StartEncoder()
 } // namespace
 
 
+std::vector<std::byte> StoreLevels(std::span<const TextureLevel> levels, std::string_view name)
+{
+	const TexturePointer pTexture = Make(levels, kRgbaChannels, name, ColourSpace::Linear);
+	return Written(*pTexture, name, kStoredZstdLevel);
+}
+
+
 std::vector<std::byte> EncodeTexture(
     std::span<const std::byte> image, std::string_view name, ColourSpace colourSpace,
     const TextureSettings &settings)
@@ -188,7 +254,7 @@ std::vector<std::byte> EncodeTexture(
 	// A 16-bit data source (a normal or height map) is mipmapped at 16 bits, each level rounded to 8
 	// once: stb_image's 8-bit read truncates, and a level made from truncated bytes passes the loss on
 	// to every level below it. Colour is read as 8 bits, its mipmaps averaged in linear light.
-	std::vector<Level<std::uint8_t>> levels;
+	std::vector<TextureLevel> levels;
 	if (colourSpace == ColourSpace::Linear && stbi_is_16_bit_from_memory(pImage, length) != 0)
 	{
 		const std::unique_ptr<stbi_us, decltype(&stbi_image_free)> pPixels{
@@ -211,42 +277,12 @@ std::vector<std::byte> EncodeTexture(
 			throw undecoded();
 		if (wanted != 0)
 			channels = wanted;
-		levels = Levels(pPixels.get(), width, height, channels, colourSpace, settings.mipmaps);
+		for (Level<std::uint8_t> &level :
+		     Levels(pPixels.get(), width, height, channels, colourSpace, settings.mipmaps))
+			levels.push_back({level.width, level.height, std::move(level.pixels)});
 	}
 
-	ktxTextureCreateInfo info{};
-	info.vkFormat = Format(channels, colourSpace);
-	info.baseWidth = levels[0].width;
-	info.baseHeight = levels[0].height;
-	info.baseDepth = 1;
-	info.numDimensions = 2;
-	info.numLevels = static_cast<ktx_uint32_t>(levels.size());
-	info.numLayers = 1;
-	info.numFaces = 1;
-	info.isArray = KTX_FALSE;
-	info.generateMipmaps = KTX_FALSE;
-	ktxTexture2 *pCreated = nullptr;
-	Check(ktxTexture2_Create(&info, KTX_TEXTURE_CREATE_ALLOC_STORAGE, &pCreated), name, "creating it");
-	const std::unique_ptr<ktxTexture2, TextureDeleter> pTexture{pCreated};
-
-	// libktx gives every format BT.709; UASTC encoding keeps the primaries set here.
-	if (colourSpace == ColourSpace::Linear)
-		Check(
-		    ktxTexture2_SetPrimaries(pTexture.get(), KHR_DF_PRIMARIES_UNSPECIFIED), name,
-		    "unspecifying its primaries");
-	for (std::size_t index = 0; index < levels.size(); ++index)
-		Check(
-		    ktxTexture_SetImageFromMemory(
-		        ktxTexture(pTexture.get()), static_cast<ktx_uint32_t>(index), 0, 0,
-		        levels[index].pixels.data(), levels[index].pixels.size()),
-		    name, "setting a level");
-	const std::string writer{kWriter};
-	Check(
-	    ktxHashList_AddKVPair(
-	        &pTexture->kvDataHead, KTX_WRITER_KEY, static_cast<ktx_uint32_t>(writer.size() + 1),
-	        writer.c_str()),
-	    name, "naming its writer");
-
+	const TexturePointer pTexture = Make(levels, channels, name, colourSpace);
 	// One thread, and RDO on one too, which libktx documents as what makes the encoding deterministic.
 	ktxBasisParams params{};
 	params.structSize = sizeof params;
@@ -258,14 +294,7 @@ std::vector<std::byte> EncodeTexture(
 
 	StartEncoder();
 	Check(ktxTexture2_CompressBasisEx(pTexture.get(), &params), name, "UASTC encoding");
-	Check(ktxTexture2_DeflateZstd(pTexture.get(), settings.zstdLevel), name, "zstd");
-
-	ktx_uint8_t *pBytes = nullptr;
-	ktx_size_t size = 0;
-	Check(ktxTexture_WriteToMemory(ktxTexture(pTexture.get()), &pBytes, &size), name, "writing it");
-	const std::unique_ptr<ktx_uint8_t, decltype(&std::free)> pOwned{pBytes, &std::free};
-	const auto *pFirst = reinterpret_cast<const std::byte *>(pBytes);
-	return {pFirst, pFirst + size};
+	return Written(*pTexture, name, settings.zstdLevel);
 }
 
 

@@ -153,6 +153,10 @@ TEST_CASE("Material: a material that can never mirror the scene is known by its 
 	CHECK_FALSE(mirrors(mesh, skin));
 	CHECK(mirrors(mesh, skin + "  - {name: iris, value: [0.1, 0.006, 0.002, 0]}\n"));
 
+	// The ground never does, however smooth.
+	CHECK_FALSE(
+	    mirrors(read("ground.program.yaml"), "parameters:\n  - {name: layer0, value: [1, 0, 1, 0]}\n"));
+
 	// Glass, of a layout of its own, is not read.
 	CHECK(mirrors(read("glass.program.yaml"), ""));
 }
@@ -186,6 +190,47 @@ TEST_CASE("Material: what a ray hits is read by the layout the program's descrip
 	CHECK(triplanar.parameters[3].name == "triplanar");
 	CHECK(unlit.parameters[0].name == "color");
 	CHECK(unlit.textures[0].name == "color");
+
+	// include/ground.glsl's places, eight of each.
+	const ProgramDefinition ground = read("ground.program.yaml");
+	CHECK(ground.hit == ProgramHit::Ground);
+	REQUIRE(ground.parameters.size() == 18);
+	REQUIRE(ground.textures.size() == 26);
+	CHECK(ground.parameters[0].name == "ground");
+	for (std::size_t index = 0; index < 8; ++index)
+	{
+		CAPTURE(index);
+		const std::string material = std::to_string(index);
+		CHECK(ground.parameters[2 + 2 * index].name == "layer" + material);
+		CHECK(ground.parameters[3 + 2 * index].name == "tint" + material);
+		CHECK(ground.textures[index].name == "color" + material);
+		CHECK(ground.textures[8 + index].name == "normal" + material);
+		CHECK(ground.textures[16 + index].name == "orm" + material);
+	}
+	CHECK(ground.textures[24].name == "weights0");
+	CHECK(ground.textures[25].name == "weights1");
+}
+
+
+TEST_CASE("Material: a texture laid by the metre has its repeats of the parameter its slot names")
+{
+	const std::string file =
+	    "version: 1\nstreams: true\nparameters:\n  - {name: laid, default: [0.5, 9, 9, 9]}\n"
+	    "textures:\n  - {name: stones, repeats: laid}\n  - {name: trim}\n";
+	const ProgramDefinition program = ReadProgram(file, "laid.program.yaml");
+	CHECK(ResolveDefaults(program).repeats[0] == 0.5f);
+	const MaterialDefinition material = ReadMaterial(
+	    "version: 1\nprogram: laid\nparameters:\n  - {name: laid, value: [0.25, 0, 0, 0]}\n",
+	    "stones.material.yaml");
+	const ResolvedMaterial resolved = ResolveMaterial(program, material, "stones.material.yaml");
+	CHECK(resolved.repeats[0] == 0.25f);
+	CHECK(resolved.repeats[1] == 0.0f);
+
+	std::string misspelt = file;
+	misspelt.replace(misspelt.find("repeats: laid"), 13, "repeats: lain");
+	CHECK_THROWS_WITH_AS(
+	    ReadProgram(misspelt, "laid.program.yaml"), doctest::Contains("repeats by no parameter"),
+	    FormatError);
 }
 
 
@@ -512,7 +557,7 @@ TEST_CASE("Material: a material file sets the glTF extensions' parameters and te
 
 	// A material that sets none has the glTF specification's defaults, as before.
 	const ResolvedMaterial defaults = ResolveDefaults(program);
-	REQUIRE(defaults.parameters.size() == 24);
+	REQUIRE(defaults.parameters.size() == 25);
 	const auto index = [&](std::string_view name)
 	{
 		for (std::size_t at = 0; at < program.parameters.size(); ++at)

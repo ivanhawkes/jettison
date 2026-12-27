@@ -1,5 +1,6 @@
-# The sample's hills, whose heights scripts/make-ground-heights.py makes (docs/terrain.md, "The files").
-# One tile a cluster, so that their joins are of both kinds. In metres.
+# The sample's hills, whose heights scripts/make-ground-heights.py makes and whose paint
+# scripts/make-ground-paint.py does (docs/terrain.md, "The files"). One tile a cluster, so that their joins
+# are of both kinds. In metres.
 version: 1
 lowest: -16
 highest: 49.535
@@ -7,4 +8,17 @@ spacing: 1
 squares: 256
 tiles: 1
 error: 0.02
-material: ground-grid
+materials:
+  - material: grass
+    surface: grass
+  - material: dirt
+    surface: earth
+    slope: [17, 24]
+  - material: rock
+    surface: rock
+    slope: [24, 31]
+  # Kept to judge speed and sliding by.
+  - material: ground-proving
+    surface: earth
+  - material: gravel
+    surface: gravel

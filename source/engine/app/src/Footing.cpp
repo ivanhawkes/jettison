@@ -30,7 +30,7 @@ std::string_view Footing::Under(const glm::dvec3 &feet, const glm::dvec3 &up, en
 	    previous, current, alpha, frame, feet + up * kFootReach, -up, 2.0 * kFootReach,
 	    {.ignore = walker});
 	const auto *pBody = hit ? current.Get<Physics::Body>(hit->entity) : nullptr;
-	return pBody != nullptr ? picker.SurfaceOf(*pBody, hit->part) : std::string_view{};
+	return pBody != nullptr ? picker.SurfaceOf(*pBody, hit->part, hit->surface) : std::string_view{};
 }
 
 

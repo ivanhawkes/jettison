@@ -87,6 +87,12 @@ static_assert(DeviceContext::kTextureTableSize <= (1u << kSlotLodShift));
 constexpr std::uint32_t kMaxTextureReads = 4;
 
 
+// The least squarely a surface faces the axis its texture is laid along by the metre, the cosine of 55
+// degrees (ground.glsl's kGroundLeastFacing): it stretches the texture so much down a slope, which is
+// seen as if it repeated that much less often.
+constexpr float kLeastLaidFacing = 0.57735f;
+
+
 // What a streamed texture takes on the device with its levels from first on (TextureSource::bytes).
 std::uint64_t StreamBytes(const TextureStream &stream, std::uint32_t first)
 {
@@ -208,10 +214,16 @@ void MaterialCache::Init(
 		throw std::runtime_error("failed to create texture sampler");
 	m_sampler = {device, sampler};
 	m_pDeviceContext->SetDebugName(m_sampler, "material-sampler");
+	samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	if (vkCreateSampler(device, &samplerInfo, nullptr, &sampler) != VK_SUCCESS)
+		throw std::runtime_error("failed to create the texture sampler held to its edges");
+	m_edgeSampler = {device, sampler};
+	m_pDeviceContext->SetDebugName(m_edgeSampler, "material-edge-sampler");
 
 	const std::array<VkDescriptorPoolSize, 2> poolSizes{{
 	    {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, DeviceContext::kTextureTableSize},
-	    {VK_DESCRIPTOR_TYPE_SAMPLER, 1},
+	    {VK_DESCRIPTOR_TYPE_SAMPLER, 2},
 	}};
 	VkDescriptorPoolCreateInfo poolInfo{};
 	poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -232,15 +244,23 @@ void MaterialCache::Init(
 	if (vkAllocateDescriptorSets(device, &allocInfo, &m_textureSet) != VK_SUCCESS)
 		throw std::runtime_error("failed to allocate the texture table");
 	m_pDeviceContext->SetDebugName(m_textureSet, "texture-table");
-	const VkDescriptorImageInfo samplerInfoWrite{m_sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
-	VkWriteDescriptorSet write{};
-	write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-	write.dstSet = m_textureSet;
-	write.dstBinding = 1;
-	write.descriptorCount = 1;
-	write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
-	write.pImageInfo = &samplerInfoWrite;
-	vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+	const std::array<VkDescriptorImageInfo, 2> samplers{{
+	    {m_sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
+	    {m_edgeSampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED},
+	}};
+	std::array<VkWriteDescriptorSet, 2> writes{};
+	for (std::uint32_t index = 0; index < writes.size(); ++index)
+	{
+		VkWriteDescriptorSet &write = writes[index];
+		write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+		write.dstSet = m_textureSet;
+		write.dstBinding = index + 1;
+		write.descriptorCount = 1;
+		write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER;
+		write.pImageInfo = &samplers[index];
+	}
+	vkUpdateDescriptorSets(
+	    device, static_cast<std::uint32_t>(writes.size()), writes.data(), 0, nullptr);
 
 	// By TextureFallback, which is their order in the empty table and so their elements: white,
 	// black, and a flat tangent-space normal (0, 0, 1), stored as unsigned bytes and so linear.
@@ -1096,14 +1116,15 @@ void MaterialCache::WantLevels(
 		TextureStream &stream = *pTexture->pStream;
 		const Ktx2Levels &levels = stream.pSource->levels;
 
-		// A program that does not read the set as it is, or a slot that reads none, samples what it
-		// will: every level.
+		// A program that does not read the set as it is, or a slot that reads none and is not laid by
+		// the metre, samples what it will: every level.
 		const std::uint8_t set = sets.slotSets[slot];
 		std::uint32_t wanted = 0;
-		if (material.streams && set < model.m_texCoordDensity.size())
+		const float repeats = material.resolved.repeats[slot];
+		if (material.streams && (repeats > 0.0f || set < model.m_texCoordDensity.size()))
 			wanted = WantedTextureLevel(
-			    pixels / model.m_texCoordDensity[set], levels.width, levels.height,
-			    static_cast<std::uint32_t>(levels.levels.size()));
+			    pixels / (repeats > 0.0f ? repeats * kLeastLaidFacing : model.m_texCoordDensity[set]),
+			    levels.width, levels.height, static_cast<std::uint32_t>(levels.levels.size()));
 		stream.wanted = stream.lastWant == m_frame ? std::min(stream.wanted, wanted) : wanted;
 		stream.lastWant = m_frame;
 	}

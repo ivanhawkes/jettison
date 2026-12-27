@@ -7,6 +7,7 @@
 #include <jettison/physics/CollisionFile.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/PhysicsWorld.h>
+#include <jettison/physics/SnapshotPicker.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
@@ -286,6 +287,70 @@ TEST_CASE("Height field: a collision file holds one, and reads back as written")
 	REQUIRE(hit);
 	REQUIRE(alone);
 	CHECK(hit->distance == alone->distance);
+}
+
+
+TEST_CASE("Height field: a cast names what the square it meets is of, by a world, a picker and a file")
+{
+	// Three of them in a pattern with no symmetry, so that no two ways round agree.
+	HeightField field = Field(0);
+	field.surfaces = {"grass", "gravel", "rock"};
+	const auto surfaceAt = [](int x, int z) { return static_cast<std::uint8_t>((x * 2 + z * z) % 3); };
+	for (int z = 0; z < kSquares; ++z)
+		for (int x = 0; x < kSquares; ++x)
+			field.squares.push_back(surfaceAt(x, z));
+	ShapeDefinition ball;
+	ball.kind = ShapeKind::Sphere;
+	ball.offset = {4.5f, 10.0f, 4.5f};
+	ShapeDefinition file;
+	file.kind = ShapeKind::Compound;
+	file.surface = "earth";
+	file.parts = {ball, Ground(field)};
+	ShapeDefinition painted = file;
+	painted.parts.erase(painted.parts.begin());
+	const ShapeDefinition read = Physics::ReadCollisionFile(
+	    Physics::WriteCollisionFile(painted, "collision/painted.collision"),
+	    "collision/painted.collision");
+	CHECK(read.parts[0].heightField->squares == field.squares);
+
+	Hills hills;
+	hills.physics->DefineShape("painted", file);
+	Physics::SnapshotPicker picker{*hills.physics};
+	const entt::entity ground = hills.Add("painted", {100.0, 0.0, 0.0}, Physics::BodyKind::Static);
+	hills.world.Step();
+	const auto &body = hills.world.Registry().get<Physics::Body>(ground);
+	std::size_t wrong = 0;
+	for (int z = 0; z < kSquares; ++z)
+		for (int x = 0; x < kSquares; ++x)
+		{
+			// Both of the square's triangles.
+			for (const glm::dvec2 &in : {glm::dvec2{0.2, 0.7}, glm::dvec2{0.7, 0.2}})
+			{
+				const auto hit = hills.physics->CastRay(
+				    kHills, {100.0 + x + in.x, 8.0, z + in.y}, {0.0, -1.0, 0.0}, 40.0);
+				REQUIRE(hit);
+				const std::string &expected = field.surfaces[surfaceAt(x, z)];
+				if (hit->part != 1 || Physics::SurfaceOf(file, hit->part, hit->surface) != expected ||
+				    picker.SurfaceOf(body, hit->part, hit->surface) != expected)
+					++wrong;
+			}
+		}
+	CHECK(wrong == 0);
+	const auto above = hills.physics->CastRay(kHills, {104.5, 20.0, 4.5}, {0.0, -1.0, 0.0}, 40.0);
+	REQUIRE(above);
+	CHECK(picker.SurfaceOf(body, above->part, above->surface) == "earth");
+
+	const auto refusal = [&](const HeightField &odd)
+	{
+		return Test::Refusal<std::invalid_argument>(
+		    [&] { hills.physics->DefineShape("odd", Ground(odd)); });
+	};
+	HeightField odd = field;
+	odd.squares.pop_back();
+	CHECK(refusal(odd).find("do not each name one of its 3 surfaces") != std::string::npos);
+	odd = field;
+	odd.squares[5] = 3;
+	CHECK(refusal(odd).find("do not each name one of its 3 surfaces") != std::string::npos);
 }
 
 

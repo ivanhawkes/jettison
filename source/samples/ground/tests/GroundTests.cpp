@@ -1965,6 +1965,14 @@ TEST_CASE("Ground: the walker's steps sound of the ground, the metal steps and, 
 	CHECK(first("rubber") == first(""));
 	CHECK(first("earth") != first(""));
 	CHECK(first("metal") != first(""));
+
+	// Each thing the hills are laid of has steps of its own.
+	for (const std::string_view surface : {"grass", "gravel", "rock"})
+	{
+		CAPTURE(surface);
+		CHECK(first(surface) != first(""));
+		CHECK(first(surface) != first("earth"));
+	}
 	Audio::EventSounds walked{definitions};
 	CHECK(heard(walked, "metal") != heard(walked, "metal"));
 
@@ -2005,7 +2013,7 @@ TEST_CASE("Ground: the walker's steps sound of the ground, the metal steps and, 
 		    [](const Scene::ClipEventFired &event) { return event.name.starts_with("foot."); }));
 		shell.cues.Deliver();
 	}
-	CHECK(on == std::vector<std::string>{"earth", "metal", "rubber", "earth"});
+	CHECK(on == std::vector<std::string>{"earth", "metal", "rubber", "earth", "gravel", "earth"});
 	CHECK(fastest == doctest::Approx(3.5).epsilon(0.05));
 	CHECK(steps > 10);
 	CHECK(started == steps);

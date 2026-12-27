@@ -1266,6 +1266,17 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A terrain keeps to its normals as to its heights** (2026-12-27, a best guess at 5 degrees, open to change). Light beside a
   fold was smeared down flat slopes, which no error in height shows. Other models' levels leave normals out still
   ([J165](kanban/01-to-do/rendering/p3-is-j165-levels-of-detail-ignore-normals.md)): weighing them changes every model's levels. [Terrain](terrain.md#measured)
+- **Terrain weights are kept as they are, not encoded** (2026-12-27, J136f). UASTC and BC7 encode blocks of 16 texels, and a block at a
+  tile's edge holds different texels in each tile, so the same edge came out up to 67 of 255 apart. Four times the memory, 1.4 MB a tile
+  for four materials, buys no seam and a cook of milliseconds, so a watch needs no quick settings either. [Terrain](terrain.md#the-paint)
+- **A tile's materials are worked out, not listed by hand** (2026-12-27, J136f). The design had the cook refuse a material that crossed into a
+  tile that did not list it; since the cook has every tile's weights, both simply list it, and only more than eight is refused. [Terrain](terrain.md#the-paint)
+- **A terrain's rules are laid before all its paint** (2026-12-27, J136f, a best guess, open to change), so that a stroke of grass shows on a steep place that rock has
+  by rule. How a material is laid is its own, in a `mesh` parameter no mesh reads, so a material is one file for a model and for the ground.
+  [Terrain](terrain.md#the-paint)
+- **The blend's numbers** (2026-12-27, J136f, best guesses, open to change): what lies within a fifth of the relief of the highest shows, and a second projection
+  begins at 35 degrees. A share weighs what shows as well as lifting it, or a trace of gravel would show its highest stones whole. The ground mirrors nothing,
+  wet ground being J136j's. [Terrain](terrain.md#the-paint)
 - **A terrain's index is a definition** (2026-12-27, J136a, a best guess, open to change), under `defs/terrain`: a server
   reads it, a client's content is checked against it, and a mod patches it, by the ways there are.
   [Terrain](terrain.md#the-files)

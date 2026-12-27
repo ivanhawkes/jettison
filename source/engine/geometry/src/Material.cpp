@@ -49,7 +49,8 @@ void RegisterTypes()
 		    .Value<ProgramHit::Plain>("Plain")
 		    .Value<ProgramHit::Surface>("Surface")
 		    .Value<ProgramHit::Triplanar>("Triplanar")
-		    .Value<ProgramHit::Glow>("Glow");
+		    .Value<ProgramHit::Glow>("Glow")
+		    .Value<ProgramHit::Ground>("Ground");
 		RegisterWave();
 		RegisterType<ProgramParameter>("Geometry.ProgramParameter")
 		    .Field<&ProgramParameter::name>("name", Attribute::Saved)
@@ -58,7 +59,8 @@ void RegisterTypes()
 		    .Field<&ProgramParameter::range>("range", Attribute::Saved);
 		RegisterType<ProgramTexture>("Geometry.ProgramTexture")
 		    .Field<&ProgramTexture::name>("name", Attribute::Saved)
-		    .Field<&ProgramTexture::fallback>("fallback", Attribute::Saved);
+		    .Field<&ProgramTexture::fallback>("fallback", Attribute::Saved)
+		    .Field<&ProgramTexture::repeats>("repeats", Attribute::Saved);
 		RegisterType<ProgramVariant>("Geometry.ProgramVariant")
 		    .Field<&ProgramVariant::name>("name", Attribute::Saved)
 		    .Field<&ProgramVariant::parameters>("parameters", Attribute::Saved)
@@ -210,6 +212,13 @@ ProgramDefinition ReadProgram(std::string_view text, std::string_view name)
 				    "parameter '" + parameter.name + "' has a default outside its range");
 		}
 	}
+	for (const ProgramTexture &texture : program.textures)
+		if (!texture.repeats.empty() &&
+		    IndexOf(program.parameters, texture.repeats) == program.parameters.size())
+			Refuse(
+			    "Program", name,
+			    "texture slot '" + texture.name + "' repeats by no parameter of it, '" +
+			        texture.repeats + "'");
 	if (program.variants.size() > kMaxProgramVariants)
 		Refuse("Program", name, "has more than " + std::to_string(kMaxProgramVariants) + " variants");
 	RefuseRepeats(
@@ -303,6 +312,17 @@ std::string WriteMaterial(const MaterialDefinition &material)
 }
 
 
+namespace
+{
+void SetRepeats(const ProgramDefinition &program, ResolvedMaterial &resolved)
+{
+	for (std::size_t slot = 0; slot < program.textures.size(); ++slot)
+		if (const std::string &repeats = program.textures[slot].repeats; !repeats.empty())
+			resolved.repeats[slot] = resolved.parameters[IndexOf(program.parameters, repeats)].x;
+}
+} // namespace
+
+
 ResolvedMaterial ResolveDefaults(const ProgramDefinition &program)
 {
 	ResolvedMaterial resolved;
@@ -311,6 +331,7 @@ ResolvedMaterial ResolveDefaults(const ProgramDefinition &program)
 		resolved.parameters.push_back(parameter.defaultValue);
 	for (std::size_t binding = 0; binding < program.textures.size(); ++binding)
 		resolved.fallbacks[binding] = program.textures[binding].fallback;
+	SetRepeats(program, resolved);
 	return resolved;
 }
 
@@ -368,6 +389,7 @@ ResolvedMaterial ResolveMaterial(
 		}
 	}
 	resolved.vertexColorRole = material.vertexColor;
+	SetRepeats(program, resolved);
 
 	// A variant is used where a parameter of it moves from its default or a slot of it is filled.
 	const auto moved = [&](const std::string &parameter)
@@ -443,7 +465,7 @@ bool MayMirror(const ProgramDefinition &program, const ResolvedMaterial &materia
 		return found != program.variants.end() &&
 		       (material.variants & (1u << (found - program.variants.begin()))) != 0;
 	};
-	if (uses("hair") || (uses("skin") && !uses("eye")))
+	if (program.hit == ProgramHit::Ground || uses("hair") || (uses("skin") && !uses("eye")))
 		return false;
 	if (uses("clearcoat") ||
 	    (program.hit != ProgramHit::Surface && program.hit != ProgramHit::Triplanar))

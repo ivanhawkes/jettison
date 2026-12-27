@@ -218,8 +218,9 @@ write(os.path.join(GROUND, 'effects', 'rover-drive.wav'), 1, engine(
     [(110.0 * k, 1.0 / k) for k in range(1, 13)] + [(110.5, 0.4), (331.5, 0.2)], 0.6, 1800, 0.6))
 
 # The ground sample's walker's steps (source/samples/ground/assets/defs/sounds), three of each so that
-# none need follow itself: a dull tap for any surface, a duller, longer one with grit in it for earth, and
-# a ringing one for the steps' metal.
+# none need follow itself: a dull tap for any surface, a duller, longer one with grit in it for earth, a
+# ringing one for the steps' metal, a soft brush for grass, a crunch of stones for gravel and a hard, short
+# one for rock.
 STEP = 0.25
 
 def step(thump, grit, cutoff, decay, ring=None):
@@ -235,6 +236,23 @@ for take, turn in enumerate((1.0, 1.12, 0.91), start=1):
     for surface, sound in (('common', step(1.0, 0.5, 1200 * turn, 0.03)),
                            ('earth', step(0.8, 0.9, 600 * turn, 0.06)),
                            ('metal', step(0.6, 0.4, 2600 * turn, 0.02, 320.0 * turn))):
+        write(os.path.join(GROUND, 'effects', f'step-{surface}-{take}.wav'), 1, sound)
+
+def crunch(turn):
+    """Stones that shift under the sole: a couple of dozen clicks, crowded at its start, over a step's own."""
+    out = step(0.7, 0.7, 2200 * turn, 0.05)
+    for _ in range(24):
+        stone = noise(0.012)
+        low = lowpass(stone, random.uniform(900, 2600) * turn)
+        stone = [(s - l) * math.exp(-i / (0.0025 * RATE)) for i, (s, l) in enumerate(zip(stone, low))]
+        at = 0.14 * random.random() ** 1.6
+        mix_into(out, normalise(stone, 1.0), at, random.uniform(0.1, 0.5) * (1.0 - at / 0.2))
+    return fade_ends(normalise(out, 0.6), 0.002)
+
+for take, turn in enumerate((1.0, 1.12, 0.91), start=1):
+    for surface, sound in (('grass', step(0.5, 1.0, 1500 * turn, 0.09)),
+                           ('gravel', crunch(turn)),
+                           ('rock', step(0.9, 0.6, 3200 * turn, 0.018))):
         write(os.path.join(GROUND, 'effects', f'step-{surface}-{take}.wav'), 1, sound)
 print('Wrote the rover\'s engine and the walker\'s steps to', os.path.normpath(GROUND))
 

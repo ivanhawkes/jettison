@@ -1315,6 +1315,8 @@ gh run watch <id> --interval 30 --exit-status
 | `scripts/make-grid.py`, `make-sample-textures.py` | Rebuild the debug floor grid and the panel textures as PNG; the header of each gives the `ktx create` line that encodes them |
 | `scripts/make-ground-materials.py` | Makes the ground materials' textures, encoded, and the slabs they are seen on, in Blender, headless: some ten minutes for all, or those named ([terrain](terrain.md#materials)) |
 | `scripts/make-ground-heights.py` | Rebuilds the ground sample's heights, a 16-bit PNG a cluster ([the hills](sample-game.md#the-hills)) |
+| `scripts/make-ground-paint.py` | Rebuilds the ground sample's paint, a grey PNG a cluster for each material ([the hills](sample-game.md#the-hills)) |
+| `scripts/measure-ground.py` | Times the ground's blend at 1440p, with one, three and four materials, flat and steep ([terrain](terrain.md#measured)) |
 | `scripts/make-sample-sounds.py` | Synthesises the test content's sounds, so none is anyone else's work |
 | `scripts/make-test-models.py` | Rebuilds the test models in Blender, headless (`blender -b --factory-startup --python ...`) |
 | `scripts/make-principled-balls.py` | Rebuilds the principled BSDF's material balls in Blender, headless, with their library materials and Cycles' render of them; `scripts/compare-principled.py` compares the `principled` reference view with that render, ball by ball ([the comparison with Blender](rendering.md#the-comparison-with-blender)) |

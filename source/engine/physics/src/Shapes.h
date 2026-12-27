@@ -37,6 +37,9 @@ JPH::RefConst<JPH::Shape> BuildShape(std::string_view name, const ShapeDefinitio
 // builds as that part alone.
 std::uint32_t PartOf(const JPH::Shape &shape, const JPH::SubShapeID &id);
 
+// The index in its height field's surfaces of what a hit's square is of, 0 for a hit on anything else.
+std::uint32_t SurfaceIndexOf(const JPH::Shape &shape, const JPH::SubShapeID &id);
+
 // Two bodies a ray meets no further apart than this, in metres, are level, and the lower entity's hit
 // is the nearer: past a float's error over the length of a shape a kilometre across.
 inline constexpr double kLevelDistance = 1.0e-4;
@@ -56,12 +59,13 @@ std::optional<RaySpan> SpanNear(
     const JPH::Shape &shape, const glm::dvec3 &origin, const glm::dvec3 &along, double maxDistance);
 
 // What a ray met on a shape: how far along it in metres, Jolt's surface normal there in the shape's
-// axes, and the part (PartOf).
+// axes, the part (PartOf) and the surface (SurfaceIndexOf).
 struct ShapeHit
 {
 	double distance{0.0};
 	glm::vec3 normal{0.0f};
 	std::uint32_t part{0};
+	std::uint32_t surface{0};
 };
 
 // The first point of a shape BuildShape built that a ray meets, the ray in the shape's own axes from

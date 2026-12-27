@@ -22,9 +22,14 @@
 #include "lighting.glsl"
 #include "mesh_tex_coords.glsl"
 #include "wrinkles.glsl"
+#ifdef GROUND
+#include "ground.glsl"
+#endif
 
-// The texture slots (mesh.program.yaml, and mesh_triplanar.program.yaml, which is this file built
-// with TRIPLANAR defined).
+// Built with TRIPLANAR it is mesh_triplanar, and with GROUND too, ground, which has the triplanar's inputs and
+// of whose own material there is only what ground.glsl gives.
+#ifndef GROUND
+// The texture slots (mesh.program.yaml, and mesh_triplanar.program.yaml).
 const uint kBaseColorTexture = 0u;
 const uint kEmissiveTexture = 1u;
 // The orm map, glTF's packing: occlusion in red, roughness in green, metallic in blue.
@@ -59,6 +64,7 @@ const uint kBaseColor = 0u;
 const uint kEmissive = 1u;
 // x: metallic, y: perceptual roughness, multiplied by the texture's blue and green.
 const uint kMetallicRoughness = 2u;
+#endif
 #ifndef TRIPLANAR
 // x: the normal map's scale, glTF's normalTexture.scale.
 const uint kNormalScale = 3u;
@@ -131,7 +137,7 @@ const uint kVariantsNotLobes =
 #endif
 // Its depth is the prepass's (PipelineCache.h's kDepthLaidConstant), which faded it out already.
 layout(constant_id = 1) const bool kDepthLaid = false;
-#ifdef TRIPLANAR
+#if defined(TRIPLANAR) && !defined(GROUND)
 // x: texture repeats per metre, y: how sharply the three projections blend.
 const uint kTriplanar = 3u;
 // x: the roughness its reflections are traced up to (reflections.glsl).
@@ -170,7 +176,7 @@ layout(location = 2) out vec4 outGlossyWeight;
 layout(location = 0, index = 1) out vec4 outThrough;
 #endif
 
-#ifdef TRIPLANAR
+#if defined(TRIPLANAR) && !defined(GROUND)
 // The texture projected along each object axis, weighted by how squarely the surface faces it.
 vec4 SampleTriplanar(uint slot, vec3 position, vec3 weights)
 {
@@ -440,6 +446,19 @@ void main()
 			discard;
 	}
 #endif
+#ifdef GROUND
+	GroundSurface ground = BlendGround(
+	    fragObjectPosition, dFdx(fragObjectPosition), dFdy(fragObjectPosition),
+	    normalize(fragObjectNormal));
+	vec4 albedo = vec4(ground.colour, 1.0);
+	vec4 surfaceTexel = vec4(ground.occlusion, ground.roughness, ground.metallic, 1.0);
+	Surface surface = Surface(
+	    ground.colour, clamp(ground.metallic, 0.0, 1.0), clamp(ground.roughness, 0.0, 1.0));
+
+	// The tile's axes are the world's.
+	vec3 normal = ground.normal;
+	bool showWrinkles = false;
+#else
 	vec4 emissive = MaterialParameter(kEmissive) * fragEmissiveScale;
 #ifndef TRIPLANAR
 	emissive.a *= MaterialParameter(kEmissiveStrength).x;
@@ -509,6 +528,7 @@ void main()
 		surface.roughness = sqrt(sqrt(min(alpha * alpha + wrinkles.kernel, 1.0)));
 	}
 #endif
+#endif
 	// A back face, drawn where the material is double-sided (glTF's doubleSided), is lit from its own
 	// side: its normals turned over, the mapped one and the lobes' own alike.
 	if (!gl_FrontFacing)
@@ -548,7 +568,7 @@ void main()
 			albedo.a = FringeHere(albedo.a);
 	}
 #endif
-#ifdef RAY_QUERY
+#if defined(RAY_QUERY) && !defined(GROUND)
 	Mirror(
 	    MaterialParameter(kReflectionRoughness).x, surfaceTexel.r, normal, lobes.clearcoatNormal);
 #endif
@@ -579,7 +599,11 @@ void main()
 	if (!showWrinkles && !darkensOnly)
 		lit = ShadeSurfaceSunlit(
 		    surface, lobes, normal, fragRenderPosition, vec3(1.0), access * surfaceTexel.r);
+#ifdef GROUND
+	vec3 colour = lit;
+#else
 	vec3 colour = lit + Exposed(emissiveTexel * emissive.rgb * emissive.a);
+#endif
 	// Once the colour is made, so every derivative it took was taken with the whole quad.
 	if ((!kDepthLaid || DrawsFringe()) && FadedOut(fragFade))
 		discard;

@@ -162,13 +162,15 @@ struct ProbeLayouts
 		frameInfo.bindingCount = 1;
 		frameInfo.pBindings = &frameBinding;
 		REQUIRE(vkCreateDescriptorSetLayout(handle, &frameInfo, nullptr, &frameLayout) == VK_SUCCESS);
-		const std::array<VkDescriptorSetLayoutBinding, 2> textureBindings{{
+		const std::array<VkDescriptorSetLayoutBinding, 3> textureBindings{{
 		    {0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, DeviceContext::kTextureTableSize,
 		     VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 		    {1, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+		    {2, VK_DESCRIPTOR_TYPE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 		}};
-		const std::array<VkDescriptorBindingFlags, 2> textureFlags{
-		    VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT, 0};
+		const std::array<VkDescriptorBindingFlags, 3> textureFlags{
+		    VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT, 0,
+		    0};
 		VkDescriptorSetLayoutBindingFlagsCreateInfo flagsInfo{};
 		flagsInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
 		flagsInfo.bindingCount = static_cast<std::uint32_t>(textureFlags.size());

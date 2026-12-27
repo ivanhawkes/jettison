@@ -48,7 +48,7 @@ encoded, and the slabs they are seen on. It takes ten minutes, and wrote the sam
 - 38.7 MB in all, under the 40 set. The normal maps are 26 of it: Basis Universal's small mode puts them 20 to 28
   degrees out, in squares, so they have the large one. The orm maps, and the strip's normals, are at half the size.
 - They draw with `mesh`. `mesh_triplanar` takes their colour and orm maps, and has no normal map; the ground's own
-  program ([J136f](../../01-to-do/rendering/p6-ft-j136f-ground-painted-and-blended.md)) reads them all.
+  program ([J136f](p6-ft-j136f-ground-painted-and-blended.md)) reads them all.
 
 **Met:** each was looked at from standing height over 24 m and from 45 cm, on a graphics card, and reads as what it is
 with no seam and no repeat that catches the eye. The first grass was one even green and the first dirt showed its repeat; both were made again. The frames

@@ -22,6 +22,9 @@
 layout(set = MATERIAL_TEXTURE_SET, binding = 0) uniform texture2D materialTextures[];
 layout(set = MATERIAL_TEXTURE_SET, binding = 1) uniform sampler materialSampler;
 
+// The same but for its edges, which it holds a coordinate past them to and does not go round.
+layout(set = MATERIAL_TEXTURE_SET, binding = 2) uniform sampler edgeSampler;
+
 // The texture table's element of the flat normal an empty normal-map slot holds (Geometry::TextureFallback::
 // FlatNormal, the third of the fallbacks that fill the table's first elements): a program skips a
 // normal map whose slot holds it, exactly as a surface with none.

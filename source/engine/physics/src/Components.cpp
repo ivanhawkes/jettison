@@ -218,7 +218,9 @@ void RegisterTypes()
 		    .Field<&HeightField::spacing>("spacing", kDefined)
 		    .Field<&HeightField::lowest>("lowest", kDefined)
 		    .Field<&HeightField::highest>("highest", kDefined)
-		    .Field<&HeightField::heights>("heights", kDefined);
+		    .Field<&HeightField::heights>("heights", kDefined)
+		    .Field<&HeightField::surfaces>("surfaces", kDefined)
+		    .Field<&HeightField::squares>("squares", kDefined);
 		RegisterType<ShapeDefinition>("Physics.Shape")
 		    .Field<&ShapeDefinition::kind>("kind", kDefined)
 		    .Field<&ShapeDefinition::offset>("offset", kDefined)

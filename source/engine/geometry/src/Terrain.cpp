@@ -274,6 +274,12 @@ glm::dvec3 PlaceOf(const TerrainIndex &index, const TerrainCluster &cluster)
 }
 
 
+glm::vec3 NormalAt(const TerrainPatch &patch, std::int64_t row, std::int64_t column)
+{
+	return Samples{patch}.Normal(row, column);
+}
+
+
 std::vector<std::byte> TerrainTileModel(const TerrainPatch &patch, std::string_view name)
 {
 	const std::uint32_t side = patch.squares + 1;
@@ -326,7 +332,7 @@ std::vector<std::byte> TerrainTileModel(const TerrainPatch &patch, std::string_v
 	    builder.Add(triangles, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::UnsignedInt);
 	primitive.materialIndex = 0;
 	fastgltf::Material material{};
-	material.name = patch.material;
+	material.name = kTerrainMaterial;
 	asset.materials.push_back(std::move(material));
 	fastgltf::Mesh mesh{};
 	mesh.name = name;

@@ -36,6 +36,20 @@ float HeightOf(const HeightField &field, std::uint16_t height)
 	const double share = static_cast<double>(height) / std::numeric_limits<std::uint16_t>::max();
 	return static_cast<float>(lowest + (double{field.highest} - lowest) * share);
 }
+
+
+std::string_view SurfaceOf(const ShapeDefinition &shape, std::uint32_t part, std::uint32_t surface)
+{
+	const bool compound = shape.kind == ShapeKind::Compound;
+	if (part >= (compound ? shape.parts.size() : 1))
+		return {};
+	const ShapeDefinition &met = compound ? shape.parts[part] : shape;
+	if (met.kind == ShapeKind::HeightField && met.heightField &&
+	    surface < met.heightField->surfaces.size())
+		return met.heightField->surfaces[surface];
+	const std::optional<std::string> &whole = met.surface ? met.surface : shape.surface;
+	return whole ? std::string_view{*whole} : std::string_view{};
+}
 } // namespace Jettison::Physics
 
 namespace Jettison::Physics::Detail
@@ -53,6 +67,9 @@ constexpr float kHeightError = 0.001f;
 
 // The fewest samples along a side: a square's.
 constexpr std::uint32_t kFewestHeightSamples = 2;
+
+// The most surfaces a height field's squares are of, which a byte a square can tell apart.
+constexpr std::size_t kMostSurfaces = 256;
 
 // The edges between its triangles that push a body their own way rather than their triangles', by the
 // cosine of the angle they turn: none, however sharp the ridge, since only such an angle takes in the
@@ -99,6 +116,32 @@ JPH::Quat Turn(std::string_view name, const ShapeDefinition &shape)
 	if (!std::isfinite(length) || length <= 0.0f)
 		Refuse(name, "has a turn that is not a rotation");
 	return JPH::Quat{turn.x, turn.y, turn.z, turn.w}.Normalized();
+}
+
+
+// Which of the field's surfaces each square of the settings' samples, the ring round its own among
+// them, is of: a material each to Jolt, told apart by its place in the list alone (SurfaceIndexOf).
+void SetSurfaces(
+    std::string_view name, const HeightField &field, JPH::HeightFieldShapeSettings &settings)
+{
+	if (field.surfaces.empty() && field.squares.empty())
+		return;
+	const std::size_t across = field.samples - 1;
+	const bool named = std::ranges::all_of(
+	    field.squares, [&](std::uint8_t square) { return square < field.surfaces.size(); });
+	if (field.squares.size() != across * across || field.surfaces.size() > kMostSurfaces || !named)
+		Refuse(
+		    name, std::format(
+		              "is a height field whose {} squares do not each name one of its {} surfaces, at "
+		              "most {}",
+		              across * across, field.surfaces.size(), kMostSurfaces));
+	for (std::size_t surface = 0; surface < field.surfaces.size(); ++surface)
+		settings.mMaterials.push_back(new JPH::PhysicsMaterial);
+	const std::size_t ringed = across + 2;
+	settings.mMaterialIndices.resize(ringed * ringed, 0);
+	for (std::size_t square = 0; square < field.squares.size(); ++square)
+		settings.mMaterialIndices[((square / across + 1) * ringed) + (square % across) + 1] =
+		    field.squares[square];
 }
 
 
@@ -231,6 +274,7 @@ JPH::RefConst<JPH::Shape> BuildCentred(std::string_view name, const ShapeDefinit
 				settings.mHeightSamples[(row * side) + column] = HeightOf(field, field.heights[index]);
 			}
 			settings.mBitsPerSample = settings.CalculateBitsPerSampleForError(kHeightError);
+			SetSurfaces(name, field, settings);
 			return Create(name, settings);
 		}
 	}
@@ -262,6 +306,21 @@ std::uint32_t PartOf(const JPH::Shape &shape, const JPH::SubShapeID &id)
 		return 0;
 	JPH::SubShapeID remainder;
 	return JPH::StaticCast<JPH::CompoundShape>(pShape)->GetSubShapeIndexFromID(id, remainder);
+}
+
+
+std::uint32_t SurfaceIndexOf(const JPH::Shape &shape, const JPH::SubShapeID &id)
+{
+	JPH::SubShapeID remainder;
+	const JPH::Shape *pLeaf = shape.GetLeafShape(id, remainder);
+	if (pLeaf == nullptr || pLeaf->GetSubType() != JPH::EShapeSubType::HeightField)
+		return 0;
+	const auto *pField = JPH::StaticCast<JPH::HeightFieldShape>(pLeaf);
+	const JPH::PhysicsMaterialList &materials = pField->GetMaterialList();
+	const JPH::PhysicsMaterial *pMaterial = pField->GetMaterial(remainder);
+	const auto found = std::ranges::find_if(
+	    materials, [&](const JPH::PhysicsMaterialRefC &material) { return material == pMaterial; });
+	return found == materials.end() ? 0 : static_cast<std::uint32_t>(found - materials.begin());
 }
 
 
@@ -307,6 +366,6 @@ std::optional<ShapeHit> CastRayOnShape(
 	return ShapeHit{
 	    span->from + static_cast<double>(hit.mFraction) * span->length,
 	    ToGlmFloat(shape.GetSurfaceNormal(hit.mSubShapeID2, ray.GetPointOnRay(hit.mFraction))),
-	    PartOf(shape, hit.mSubShapeID2)};
+	    PartOf(shape, hit.mSubShapeID2), SurfaceIndexOf(shape, hit.mSubShapeID2)};
 }
 } // namespace Jettison::Physics::Detail

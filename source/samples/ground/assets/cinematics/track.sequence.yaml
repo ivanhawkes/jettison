@@ -1,0 +1,8 @@
+# A still camera at the edge of the gravel track up the hill (docs/sample-game.md, "The hills"), where it meets
+# the grass, with the far hills' rock behind, for ten minutes: the console's sequence track.
+version: 1
+shots:
+  - duration: 600
+    rail: [[-92, 2.99, 8.8]]
+    lookAt: [-94.5, 1.99, 12.2]
+    fov: [50]

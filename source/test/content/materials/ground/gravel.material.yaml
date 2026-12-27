@@ -6,6 +6,9 @@ parameters:
   # The orm map has the roughness.
   - name: metallicRoughness
     value: [0, 1, 0, 0]
+  # The metres a repeat covers, and the relief's depth in metres (docs/terrain.md, "Materials").
+  - name: ground
+    value: [2, 0.05, 0, 0]
 textures:
   - slot: baseColor
     path: textures/ground/gravel/gravel-color.ktx2

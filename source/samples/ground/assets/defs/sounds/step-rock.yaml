@@ -1,0 +1,12 @@
+# On bare rock.
+version: 1
+cue: foot
+match: {surface: rock}
+sounds:
+  - audio/effects/step-rock-1.wav
+  - audio/effects/step-rock-2.wav
+  - audio/effects/step-rock-3.wav
+volume: 0.8
+swell: {by: speed, least: 0.4, full: 3.5}
+minDistance: 2
+maxDistance: 60

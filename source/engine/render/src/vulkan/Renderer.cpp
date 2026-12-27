@@ -593,17 +593,19 @@ void Renderer::CreateLayouts()
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
 
 	// assets/shaders/include/material.glsl: the texture table, every material texture in one array
-	// (MaterialCache), and the sampler they are read with. Elements are written as textures finish,
-	// with the set bound and a frame in flight reading others, and those no texture holds are unbound.
-	const std::array<VkDescriptorSetLayoutBinding, 2> textureBindings{{
+	// (MaterialCache), and the two samplers they are read with. Elements are written as textures
+	// finish, with the set bound and a frame in flight reading others, and those no texture holds are
+	// unbound.
+	const std::array<VkDescriptorSetLayoutBinding, 3> textureBindings{{
 	    {0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, DeviceContext::kTextureTableSize, kFragmentCompute,
 	     nullptr},
 	    {1, VK_DESCRIPTOR_TYPE_SAMPLER, 1, kFragmentCompute, nullptr},
+	    {2, VK_DESCRIPTOR_TYPE_SAMPLER, 1, kFragmentCompute, nullptr},
 	}};
-	const std::array<VkDescriptorBindingFlags, 2> textureFlags{
+	const std::array<VkDescriptorBindingFlags, 3> textureFlags{
 	    VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
 	        VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT,
-	    0};
+	    0, 0};
 	VkDescriptorSetLayoutBindingFlagsCreateInfo textureFlagsInfo{};
 	textureFlagsInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
 	textureFlagsInfo.bindingCount = static_cast<uint32_t>(textureFlags.size());

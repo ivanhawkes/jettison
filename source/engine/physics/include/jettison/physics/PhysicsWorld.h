@@ -97,7 +97,8 @@ struct ContactEvent
 // What a cast found: the entity, how far along the cast in metres, and where, in the frame,
 // with the surface's normal there, facing back along the cast; and the part of a compound shape it
 // hit, by its index in the definition's parts (ShapeDefinition::parts), which is 0 for a shape that
-// is not one.
+// is not one; and which of a height field's surfaces the square it hit is of (HeightField::surfaces), 0
+// for any other. SurfaceOf (Shape.h) names what those two are of.
 struct CastHit
 {
 	entt::entity entity{entt::null};
@@ -105,6 +106,7 @@ struct CastHit
 	glm::dvec3 point{0.0};
 	glm::vec3 normal{0.0f};
 	std::uint32_t part{0};
+	std::uint32_t surface{0};
 };
 
 // What a cast may hit, and when it is cast.

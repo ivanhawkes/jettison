@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -35,6 +36,18 @@ std::vector<std::byte> EncodeTexture(
 // of an image in a model: Basis Universal (UASTC with no supercompression or zstd, or ETC1S in
 // BasisLZ), with sides that are multiples of 4, and a data image's colour primaries unspecified.
 void CheckModelImage(std::span<const std::byte> ktx2, std::string_view name, ColourSpace colourSpace);
+
+// A level of an image, its samples 8 bits, row after row.
+struct TextureLevel
+{
+	std::uint32_t width{0};
+	std::uint32_t height{0};
+	std::vector<std::uint8_t> pixels;
+};
+
+// Levels already made of four channels of data, each half the one before it but not perforce down to
+// one texel, as a KTX 2 file that holds them to the byte: not encoded, but packed by zstd.
+std::vector<std::byte> StoreLevels(std::span<const TextureLevel> levels, std::string_view name);
 
 // A KTX 2 file's alpha, level by level, as a device reads it but for the format it is transcoded to:
 // 255 throughout for one with none. Throws std::runtime_error naming the image for bytes that do not

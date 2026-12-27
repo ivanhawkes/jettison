@@ -122,9 +122,13 @@ saves name shapes, so a world a save is loaded into has to define the same ones.
 
 A shape may name its `surface`, the game's own word for what it is of (`metal`, `gravel`), and so may each part of a
 compound; a part that names none has its compound's. It is presentation's to read, for what a footstep sounds like
-([cues](cues.md#cues)): `SnapshotPicker::SurfaceOf` gives a body's by the part a pick hit. No step reads it, and being the
+([cues](cues.md#cues)): `SnapshotPicker::SurfaceOf` gives a body's by the part and the square a pick hit. No step reads it, and being the
 shape's definition it is in no save, snapshot or hash. A baked collision file has none yet, so a body that needs one
 is of a shape written as data or code; a mesh has one name for all its triangles.
+
+A height field has a surface a square: `HeightField::surfaces` names them and `squares` has each square's index, a byte, row after row.
+A cast gives the index of the square it met (`CastHit::surface`), and `Physics::SurfaceOf` the name, of the
+square, or the part, or the shape. The [cook](terrain.md#the-paint) writes them.
 
 #### Height fields
 

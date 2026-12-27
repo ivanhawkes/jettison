@@ -53,7 +53,7 @@ float Folded(int x, int z)
 Geometry::TerrainPatch Patch(
     int x, int z, float error = 0.02f, int last = 1 << 20, float (*ground)(int, int) = Ground)
 {
-	Geometry::TerrainPatch patch{kSquares, 1.0f, {}, "ground", error};
+	Geometry::TerrainPatch patch{kSquares, 1.0f, {}, error};
 	const int side = static_cast<int>(kSquares);
 	for (int row = -1; row <= side + 1; ++row)
 		for (int column = -1; column <= side + 1; ++column)

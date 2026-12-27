@@ -217,9 +217,9 @@ struct ShownScreen
 //
 // The texture table is one descriptor set (set 1), bound with the frame's: an array of
 // DeviceContext::kTextureTableSize sampled images, partially bound and updated after bind, and the
-// sampler. A texture takes an element when it finishes uploading, and gives it back once no frame in
-// flight can read it, so an element is written only while no submission reads it. The fallbacks
-// hold the first elements, by TextureFallback.
+// sampler, once as it repeats and once held to a texture's edges. A texture takes an element when it
+// finishes uploading, and gives it back once no frame in flight can read it, so an element is written
+// only while no submission reads it. The fallbacks hold the first elements, by TextureFallback.
 //
 // Two kinds of material. A named one is a material file, loaded through the resource manager with
 // its textures, and rebuilt when either reloads; it is keyed on its path, so a scene reload does
@@ -622,6 +622,7 @@ class MaterialCache
 
 	RenderState m_shadowState;
 	Owned<VkSampler> m_sampler;
+	Owned<VkSampler> m_edgeSampler;
 
 	// The empty-slot textures, by TextureFallback, which is also their element of the table.
 	std::array<Image, 3> m_fallbackImages{};

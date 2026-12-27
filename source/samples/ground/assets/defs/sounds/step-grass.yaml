@@ -1,0 +1,12 @@
+# On grass.
+version: 1
+cue: foot
+match: {surface: grass}
+sounds:
+  - audio/effects/step-grass-1.wav
+  - audio/effects/step-grass-2.wav
+  - audio/effects/step-grass-3.wav
+volume: 0.8
+swell: {by: speed, least: 0.4, full: 3.5}
+minDistance: 2
+maxDistance: 60
