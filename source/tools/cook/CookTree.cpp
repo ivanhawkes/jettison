@@ -15,6 +15,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <span>
@@ -25,6 +26,7 @@
 
 #include "Bake.h"
 #include "CookLog.h"
+#include "FarGround.h"
 #include "MaterialValues.h"
 #include "MetaHuman.h"
 #include "Settings.h"
@@ -108,6 +110,10 @@ constexpr std::string_view kMaskBWord = "mask-b";
 
 // What the image of a tile's road adds to the tile's name.
 constexpr std::string_view kRoadMask = "road-mask";
+
+// What a tile's far image adds to the tile's name, and what a cluster's image and its material put
+// before the cluster's.
+constexpr std::string_view kFarWord = "far";
 
 // What joins a model's name and its material's in the library material the cook writes for the two,
 // <model>--<name>.material.yaml: a double hyphen, which the naming rule allows in no source's name
@@ -1677,6 +1683,9 @@ class TreeCook
 
 		// Writes them, given the key as the record has it.
 		std::function<void(const std::string &key)> write;
+
+		// It is made of what the others write.
+		bool last{false};
 	};
 
 
@@ -1695,14 +1704,21 @@ class TreeCook
 			directories = {
 			    std::format("{}/{}{}/", kModelsDirectory, kTerrainSourceDirectory, name),
 			    std::format("{}/{}{}/", kCollisionDirectory, kTerrainSourceDirectory, name),
-			    std::format("{}/{}{}/", kMaterialsDirectory, kTerrainSourceDirectory, name)};
+			    std::format("{}/{}{}/", kMaterialsDirectory, kTerrainSourceDirectory, name),
+			    std::format("{}/{}{}/", kTexturesDirectory, kTerrainSourceDirectory, name)};
 			ThreadBudget threads{Jobs::WorkerPool::DefaultThreads()};
 			std::vector<GroundLayer> layers;
 			std::vector<std::string> warnings;
 			pieces = TerrainPieces(source.path, name, directories, layers, warnings, threads);
 			std::vector<Outcome> outcomes(pieces.size());
-			threads.ParallelFor(
-			    pieces.size(), [&](std::size_t index) { outcomes[index] = CookPiece(pieces[index]); });
+			for (const bool last : {false, true})
+				threads.ParallelFor(
+				    pieces.size(),
+				    [&](std::size_t index)
+				    {
+					    if (pieces[index].last == last)
+						    outcomes[index] = CookPiece(pieces[index]);
+				    });
 			for (std::size_t index = 0; index < pieces.size(); ++index)
 				Take(
 				    {pieces[index].outputs.front(), Kind::Terrain, pieces[index].outputs},
@@ -1772,7 +1788,135 @@ class TreeCook
 		// Its road's, without the image itself.
 		std::optional<StripImage> strip;
 		std::uint64_t hash{};
+
+		// Of its samples and those round them.
+		std::uint64_t heights{};
 	};
+
+
+	// A material far ground is made of, its maps read when a tile first wants it.
+	struct FarLayer
+	{
+		// Its maps', none where another mount has either.
+		std::optional<std::uint64_t> hash;
+		std::once_flag read;
+		FarMaterial material;
+	};
+
+
+	// By the terrain's materials.
+	std::shared_ptr<std::vector<FarLayer>> FarLayersOf(std::span<const GroundLayer> layers) const
+	{
+		auto far = std::make_shared<std::vector<FarLayer>>(layers.size());
+		for (std::size_t index = 0; index < layers.size(); ++index)
+		{
+			const std::optional<Bytes> color = CookedMap(layers[index].colorMap);
+			const std::optional<Bytes> orm = CookedMap(layers[index].ormMap);
+			if (color && orm)
+				(*far)[index].hash = Core::HashCombine(Core::Fnv1a64(*color), Core::Fnv1a64(*orm));
+		}
+		return far;
+	}
+
+
+	// A map this cook has made, empty for no map, and none for one that another mount has. The output
+	// may still have one whose source is gone.
+	std::optional<Bytes> CookedMap(const std::string &map) const
+	{
+		if (map.empty())
+			return Bytes{};
+		const bool here =
+		    StaysWithin(map) && (m_present.contains(map) ||
+		                         std::ranges::any_of(
+		                             kImageExtensions, [&](std::string_view extension)
+		                             { return m_present.contains(WithExtension(map, extension)); }));
+		return here ? Core::TryReadFile(m_output / map) : std::nullopt;
+	}
+
+
+	// A tile's far image, for a tile all of whose materials' maps are here. It is made again where the
+	// ground round it changes, which may hide the sky from it.
+	TerrainPiece FarPiece(
+	    const std::string &output, const GridPlace &tile, const TerrainSource &terrain,
+	    std::uint64_t measures, const std::map<GridPlace, TileGround> &grounds,
+	    const std::vector<GroundLayer> &layers, std::shared_ptr<std::vector<FarLayer>> maps,
+	    std::shared_ptr<const TerrainField> field, std::shared_ptr<const TerrainPaint> paint) const
+	{
+		const TileGround &ground = grounds.at(tile);
+		std::uint64_t key =
+		    Core::HashCombine(Core::HashCombine(measures, Core::Fnv1a64(kFarWord)), ground.hash);
+		for (const std::int32_t row : {-1, 0, 1})
+			for (const std::int32_t column : {-1, 0, 1})
+			{
+				const auto beside = grounds.find({tile.row + row, tile.column + column});
+				key = Core::HashCombine(key, beside == grounds.end() ? 0 : beside->second.heights);
+			}
+		std::vector<GroundLayer> own(layers.size());
+		for (const std::uint8_t material : ground.materials)
+		{
+			const GroundLayer &layer = own[material] = layers[material];
+			key = Core::HashCombine(Core::HashCombine(key, material), *(*maps)[material].hash);
+			for (const float value :
+			     {layer.repeat, layer.relief, layer.baseColor.r, layer.baseColor.g, layer.baseColor.b})
+				key = Core::HashCombine(key, std::bit_cast<std::uint32_t>(value));
+		}
+		return {
+		    {output},
+		    key,
+		    [this, output, tile, terrain, materials = ground.materials, own = std::move(own),
+		     maps = std::move(maps), field = std::move(field),
+		     paint = std::move(paint)](const std::string & /*key*/)
+		    {
+			    std::vector<const FarMaterial *> made(own.size());
+			    for (const std::uint8_t material : materials)
+			    {
+				    FarLayer &layer = (*maps)[material];
+				    std::call_once(
+				        layer.read,
+				        [&]
+				        {
+					        layer.material = ReadFarMaterial(
+					            own[material], CookedMap(own[material].colorMap).value_or(Bytes{}),
+					            CookedMap(own[material].ormMap).value_or(Bytes{}),
+					            double{terrain.spacing} / kPaintTexels);
+				        });
+				    made[material] = &layer.material;
+			    }
+			    Core::WriteFileDurably(
+			        m_output / output, StoreLevels(
+			                               FarImage(
+			                                   terrain, tile, paint->Tile(tile), materials, made,
+			                                   SkySeen(terrain, *field, tile)),
+			                               output, ColourSpace::Srgb));
+		    }};
+	}
+
+
+	// A cluster's far image, made of its tiles', row after row, whose keys together are given, and the
+	// material that lays it on a model of the whole cluster, its corner of least X and Z at the origin.
+	TerrainPiece ClusterFarPiece(
+	    const std::string &material, const std::string &image, std::vector<std::string> tiles,
+	    std::uint64_t key, const TerrainSource &terrain) const
+	{
+		const std::string text = Geometry::WriteMaterial(
+		    TileMaterial({}, {}, double{terrain.spacing} * terrain.squares * terrain.tiles, image));
+		return {
+		    {material, image},
+		    Core::HashCombine(key, Core::Fnv1a64(text)),
+		    [this, material, image, text, across = terrain.tiles,
+		     tiles = std::move(tiles)](const std::string & /*key*/)
+		    {
+			    std::vector<std::vector<TextureLevel>> read;
+			    read.reserve(tiles.size());
+			    for (const std::string &tile : tiles)
+				    read.push_back(ColourLevels(Core::ReadFile(m_output / tile), tile));
+			    Core::WriteFileDurably(
+			        m_output / image,
+			        StoreLevels(ClusterFarImage(read, across), image, ColourSpace::Srgb));
+			    Core::WriteFileDurably(m_output / material, Core::AsBytes(text));
+		    },
+		    true};
+	}
 
 
 	// The roads of a terrain of that name.
@@ -1877,13 +2021,13 @@ class TreeCook
 
 
 	static TileGround GroundOf(
-	    const std::string &path, const TerrainSource &terrain, const TerrainPaint &paint,
-	    const Roads &roads, const GridPlace &tile)
+	    const std::string &path, const TerrainSource &terrain, const TerrainField &field,
+	    const TerrainPaint &paint, const Roads &roads, const GridPlace &tile)
 	{
 		const TileWeights weights = paint.Tile(tile);
 		TileGround ground{
 		    MaterialsOf(weights), StrongestOf(weights), StripOf(terrain, roads, tile),
-		    Core::Fnv1a64(std::as_bytes(std::span{weights.weights}))};
+		    Core::Fnv1a64(std::as_bytes(std::span{weights.weights})), SamplesHash(field.Tile(tile))};
 		if (ground.strip)
 		{
 			ground.hash = Core::HashCombine(
@@ -1960,7 +2104,7 @@ class TreeCook
 		std::vector<TileGround> laid(tiles.size());
 		threads.ParallelFor(
 		    tiles.size(), [&](std::size_t index)
-		    { laid[index] = GroundOf(path, terrain, *paint, *roads, tiles[index]); });
+		    { laid[index] = GroundOf(path, terrain, *field, *paint, *roads, tiles[index]); });
 		std::map<GridPlace, TileGround> grounds;
 		for (std::size_t index = 0; index < tiles.size(); ++index)
 			grounds.emplace(tiles[index], std::move(laid[index]));
@@ -1985,6 +2129,14 @@ class TreeCook
 		std::uint64_t drawn = Core::HashCombine(measures, std::bit_cast<std::uint32_t>(terrain.error));
 		for (const SettingsLayer &layer : given)
 			drawn = Core::HashCombine(drawn, Core::Fnv1a64(layer.text));
+
+		const std::shared_ptr<std::vector<FarLayer>> maps = FarLayersOf(layers);
+		const auto seenFar = [&](const GridPlace &tile)
+		{
+			return std::ranges::all_of(
+			    grounds.at(tile).materials,
+			    [&](std::uint8_t material) { return (*maps)[material].hash.has_value(); });
+		};
 
 		std::vector<TerrainPiece> pieces;
 		Geometry::TerrainIndex index;
@@ -2035,10 +2187,23 @@ class TreeCook
 				     Core::WriteFileDurably(
 				         m_output / output, Physics::WriteCollisionFile(shape, output));
 			     }});
+			std::vector<std::string> fars;
+			std::uint64_t farKeys = 0;
 			for (std::int32_t row = 0; row < across; ++row)
 				for (std::int32_t column = 0; column < across; ++column)
 				{
 					const GridPlace tile{(place.row * across) + row, (place.column * across) + column};
+					std::string far;
+					if (seenFar(tile))
+					{
+						far = std::format(
+						    "{}{}-{}{}", directories[3], NameOf(tile), kFarWord,
+						    kTextureOutputExtension);
+						pieces.push_back(FarPiece(
+						    far, tile, terrain, measures, grounds, layers, maps, field, paint));
+						farKeys = Core::HashCombine(farKeys, pieces.back().key);
+						fars.push_back(far);
+					}
 					const std::string model =
 					    std::format("{}{}{}", models, NameOf(tile), kModelOutputExtension);
 					cluster.tiles.push_back({tile.row, tile.column, model});
@@ -2046,7 +2211,7 @@ class TreeCook
 					    std::format("{}{}{}", materials, NameOf(tile), kMaterialExtension);
 					pieces.push_back(
 					    {{model, WithExtension(model, kMeshletsOutputExtension)},
-					     TileKey(drawn, field->Tile(tile)),
+					     Core::HashCombine(drawn, grounds.at(tile).heights),
 					     [this, field, tile, model, settings, material](const std::string &key)
 					     {
 						     CookTile(field->Patch(tile), model, settings, {material, {}, {}, {}}, key);
@@ -2054,9 +2219,17 @@ class TreeCook
 					pieces.push_back(PaintPiece(
 					    material, std::format("{}{}/{}", kTerrainSourceDirectory, name, NameOf(tile)),
 					    grounds.at(tile), layers, strips, double{terrain.spacing} * terrain.squares,
-					    [field, roads, paint, tile] { return paint->Tile(tile); },
+					    far, [field, roads, paint, tile] { return paint->Tile(tile); },
 					    [terrain, roads, tile] { return *StripOf(terrain, *roads, tile); }));
 				}
+			if (fars.size() == std::size_t{terrain.tiles} * terrain.tiles)
+			{
+				const std::string far = std::format("{}-{}", kFarWord, NameOf(place));
+				pieces.push_back(ClusterFarPiece(
+				    std::format("{}{}{}", materials, far, kMaterialExtension),
+				    std::format("{}{}{}", directories[3], far, kTextureOutputExtension),
+				    std::move(fars), farKeys, terrain));
+			}
 		}
 		const std::string text = Serialise::YamlArchive::Write(index, {Geometry::kTerrainIndexVersion});
 		const std::string output = TerrainIndexPath(path);
@@ -2074,7 +2247,8 @@ class TreeCook
 	TerrainPiece PaintPiece(
 	    const std::string &material, const std::string &tile, const TileGround &ground,
 	    std::span<const GroundLayer> layers, const std::map<std::string, GroundLayer> &strips,
-	    double side, std::function<TileWeights()> weights, std::function<StripImage()> strip) const
+	    double side, const std::string &far, std::function<TileWeights()> weights,
+	    std::function<StripImage()> strip) const
 	{
 		std::vector<GroundLayer> own;
 		for (const std::uint8_t layer : ground.materials)
@@ -2096,7 +2270,7 @@ class TreeCook
 			    strips.at(ground.strip->strip), ground.strip->repeat,
 			    std::format(
 			        "{}/{}-{}{}", kTexturesDirectory, tile, kRoadMask, kTextureOutputExtension)};
-		const std::string text = Geometry::WriteMaterial(TileMaterial(own, textures, side, laid));
+		const std::string text = Geometry::WriteMaterial(TileMaterial(own, textures, side, far, laid));
 		std::vector<std::string> outputs{material};
 		outputs.insert(outputs.end(), textures.begin(), textures.end());
 		if (laid)
@@ -2128,8 +2302,7 @@ class TreeCook
 	}
 
 
-	static std::uint64_t TileKey(
-	    std::uint64_t drawn, std::span<const std::optional<std::uint16_t>> samples)
+	static std::uint64_t SamplesHash(std::span<const std::optional<std::uint16_t>> samples)
 	{
 		// Past any sample's value: where the world ends.
 		constexpr std::uint32_t kNone = 0x10000;
@@ -2137,7 +2310,7 @@ class TreeCook
 		values.reserve(samples.size());
 		for (const std::optional<std::uint16_t> &sample : samples)
 			values.push_back(sample ? *sample : kNone);
-		return Core::HashCombine(drawn, Core::Fnv1a64(std::as_bytes(std::span{values})));
+		return Core::Fnv1a64(std::as_bytes(std::span{values}));
 	}
 
 

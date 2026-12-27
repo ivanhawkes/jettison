@@ -10,9 +10,10 @@
 #ifndef JETTISON_GROUND_GLSL
 #define JETTISON_GROUND_GLSL
 
-const uint kGroundMaterials = 8u;
+#include "ground_blend.glsl"
 
-// x: tiles a metre, one over a tile's side; y: how many materials it has.
+// x: tiles a metre, one over a tile's side; y: how many materials it has, none for a cluster seen from far off;
+// z: one where it has its far image.
 const uint kGround = 0u;
 // Two for each material: x: repeats of its textures a metre, y: the depth of its relief in metres, z: its
 // normal map's scale, w: its roughness; then rgb: its colour, a: how metallic it is.
@@ -33,8 +34,16 @@ const uint kGroundRoadColor = kGroundRoadPlaces + 1u;
 const uint kGroundRoadNormal = kGroundRoadPlaces + 2u;
 const uint kGroundRoadOrm = kGroundRoadPlaces + 3u;
 
+// The far image: the ground's colour, and in its alpha its occlusion, the mean of its materials' times how much
+// of the sky the place sees.
+const uint kGroundFar = kGroundRoadOrm + 1u;
+
+// The roughness of ground of which nothing but its far image is read.
+const float kGroundFarRoughness = 0.9;
+
 #ifdef GROUND
 
+#include "colour.glsl"
 #include "normal_map.glsl"
 
 // The variant that blends the four strongest at a pixel and not three.
@@ -42,15 +51,24 @@ layout(constant_id = 0) const uint kVariants = 0u;
 const uint kVariantFourth = 1u << 0u;
 // The variant with a road.
 const uint kVariantRoad = 1u << 1u;
-const uint kGroundMost = 4u;
 const uint kGroundBlended = (kVariants & kVariantFourth) != 0u ? kGroundMost : 3u;
 
-// How far under the highest of what lies at a place another still shows, as a share of the relief there: less
-// is a harder line between two materials, and at one they fade into each other.
-const float kGroundBand = 0.2;
+// How far off, in metres, the far image begins to take over from the materials, and has: their textures repeat
+// every few metres, which shows from there on.
+const float kGroundFarFrom = 40.0;
+const float kGroundFarWhole = 200.0;
 
-// The same where nothing there has any relief, in metres: next to none, and then they fade.
-const float kGroundLeastBand = 1.0e-4;
+// How far off, in metres, the materials' light and dark finer than the far image's texels begins to leave it, and
+// has. It lies over the far image's colour until then, for a texel is several pixels broad at 200 m; and a repeat is
+// in what is coarser, which is left out.
+const float kGroundFineFrom = 400.0;
+const float kGroundFineWhole = 800.0;
+
+// Past any texture's levels: its mean.
+const float kGroundCoarsest = 16.0;
+
+// A step of the far image's alpha: no mean occlusion it is divided by is less.
+const float kGroundLeastOcclusion = 1.0 / 255.0;
 
 // How squarely the ground has to face an axis for its textures to be laid along that axis at all, the cosine
 // of the angle at which it faces all three alike: so there are never more than two, and one up to 35 degrees
@@ -113,51 +131,15 @@ vec4 GroundWeights(uint image, GroundLookup lookup)
 	    lookup.dx, lookup.dy);
 }
 
-// The strongest materials at a place, strongest first, and their shares, which add up to one: the next
-// one's weight is taken from each, so that one that loses its place among them has faded out by then.
+// The strongest materials at a place and their shares (KeepStrongest).
 void StrongestMaterials(
-    GroundLookup place, uint count, out uint chosen[kGroundMost + 1u], out float shares[kGroundMost + 1u])
+    GroundLookup place, uint count, out uint chosen[kGroundKept], out float shares[kGroundKept])
 {
-	for (uint index = 0u; index <= kGroundMost; ++index)
-	{
-		chosen[index] = 0u;
-		shares[index] = 0.0;
-	}
-	shares[0] = 1.0;
-	if (count <= 1u)
-		return;
-	shares[0] = 0.0;
-	vec4 weights[2] = vec4[2](GroundWeights(0u, place), vec4(0.0));
-	if (count > 4u)
-		weights[1] = GroundWeights(1u, place);
-	for (uint material = 0u; material < count; ++material)
-	{
-		uint moved = material;
-		float weight = weights[material / 4u][material % 4u];
-		for (uint index = 0u; index <= kGroundBlended; ++index)
-			if (weight > shares[index])
-			{
-				float lesser = shares[index];
-				uint its = chosen[index];
-				shares[index] = weight;
-				chosen[index] = moved;
-				weight = lesser;
-				moved = its;
-			}
-	}
-	float next = shares[kGroundBlended];
-	float whole = 0.0;
-	for (uint index = 0u; index < kGroundBlended; ++index)
-	{
-		shares[index] -= next;
-		whole += shares[index];
-	}
-
-	// All as strong as the next: any of them will do.
-	if (whole <= 0.0)
-		shares[0] = whole = 1.0;
-	for (uint index = 0u; index < kGroundBlended; ++index)
-		shares[index] /= whole;
+	vec4 first = count > 1u ? GroundWeights(0u, place) : vec4(1.0, 0.0, 0.0, 0.0);
+	vec4 second = count > 4u ? GroundWeights(1u, place) : vec4(0.0);
+	float weights[kGroundMaterials] = float[kGroundMaterials](
+	    first.x, first.y, first.z, first.w, second.x, second.y, second.z, second.w);
+	KeepStrongest(weights, count, kGroundBlended, chosen, shares);
 }
 
 // Where the road lies at a texel of its image (StripImage, source/tools/cook/Roads.h), counted from the tile's
@@ -211,37 +193,41 @@ void LayRoad(vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal, inout GroundSu
 	ground.metallic = mix(ground.metallic, 0.0, shows);
 }
 
-// The ground at a place on its tile, in metres from the tile's corner, that changes by so much from one
-// pixel to the next across the screen and down it, where the ground's own normal is that, of unit length.
-GroundSurface BlendGround(vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal)
+// The axis the ground faces most squarely and the next, and how much of what is laid along each shows.
+void AxesLaid(vec3 normal, out uint axes[2], out float laid[2])
 {
-	vec4 ground = MaterialParameter(kGround);
-	uint chosen[kGroundMost + 1u];
-	float shares[kGroundMost + 1u];
-	StrongestMaterials(
-	    GroundLookup(place.xz * ground.x, placeDx.xz * ground.x, placeDy.xz * ground.x), uint(ground.y),
-	    chosen, shares);
-
-	// The axis it faces most squarely, and the next.
 	vec3 facing = abs(normal);
-	uint axes[2];
 	axes[0] = facing.y >= facing.x && facing.y >= facing.z ? 1u : facing.x >= facing.z ? 0u : 2u;
 	uint after = (axes[0] + 1u) % 3u;
 	uint last = (axes[0] + 2u) % 3u;
 	axes[1] = facing[after] >= facing[last] ? after : last;
 	vec2 square = max(vec2(facing[axes[0]], facing[axes[1]]) - kGroundLeastFacing, vec2(0.0));
 	float second = square.y / max(square.x + square.y, 1.0e-6);
-	float laid[2] = float[2](1.0 - second, second);
+	laid = float[2](1.0 - second, second);
+}
+
+// The ground at a place on its tile, in metres from the tile's corner, that changes by so much from one
+// pixel to the next across the screen and down it, where the ground's own normal is that, of unit length, and
+// these are the strongest materials.
+GroundSurface BlendGround(
+    vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal, uint chosen[kGroundKept],
+    float shares[kGroundKept])
+{
+	uint axes[2];
+	float laid[2];
+	AxesLaid(normal, axes, laid);
 
 	vec4 colours[kGroundMost];
 	vec3 tilts[kGroundMost];
 	vec3 orms[kGroundMost];
+	float heights[kGroundMost];
 	float relief = 0.0;
 	for (uint index = 0u; index < kGroundBlended; ++index)
 	{
 		colours[index] = vec4(0.0);
 		tilts[index] = vec3(0.0);
 		orms[index] = vec3(0.0);
+		heights[index] = 0.0;
 		if (shares[index] <= 0.0)
 			continue;
 		vec4 layer = MaterialParameter(kGroundLayers + 2u * chosen[index]);
@@ -265,18 +251,12 @@ GroundSurface BlendGround(vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal)
 		orms[index].gb *= vec2(layer.w, tint.a);
 
 		// Now how high it is there, in metres: its surface at nought.
-		colours[index].a = (colours[index].a - 1.0) * layer.y;
+		heights[index] = (colours[index].a - 1.0) * layer.y;
 		relief += shares[index] * layer.y;
 	}
 
-	// Each is lifted by its share of the relief there is, so the stronger comes to the top, its high places
-	// first (Mishkinis, "Advanced Terrain Texture Splatting"). Its share weighs what shows too, or one of
-	// next to none would have its highest stones stand in full.
-	float top = -1.0e9;
-	for (uint index = 0u; index < kGroundBlended; ++index)
-		if (shares[index] > 0.0)
-			top = max(top, colours[index].a + relief * shares[index]);
-	float band = max(relief * kGroundBand, kGroundLeastBand);
+	float shows[kGroundMost];
+	ShowHighest(heights, shares, relief, kGroundBlended, shows);
 	vec3 colour = vec3(0.0);
 	vec3 tilt = vec3(0.0);
 	vec3 orm = vec3(0.0);
@@ -285,15 +265,108 @@ GroundSurface BlendGround(vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal)
 	{
 		if (shares[index] <= 0.0)
 			continue;
-		float shows = shares[index] * max(colours[index].a + relief * shares[index] - top + band, 0.0);
-		colour += colours[index].rgb * shows;
-		tilt += tilts[index] * shows;
-		orm += orms[index] * shows;
-		shown += shows;
+		colour += colours[index].rgb * shows[index];
+		tilt += tilts[index] * shows[index];
+		orm += orms[index] * shows[index];
+		shown += shows[index];
 	}
 	orm /= shown;
-	GroundSurface surface =
-	    GroundSurface(colour / shown, normalize(normal + tilt / shown), orm.r, orm.g, orm.b);
+	return GroundSurface(colour / shown, normalize(normal + tilt / shown), orm.r, orm.g, orm.b);
+}
+
+// How light the materials are at a place, as BlendGround has it, over their mean across so many metres.
+float FineLight(
+    vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal, uint chosen[kGroundKept],
+    float shares[kGroundKept], float across)
+{
+	vec3 broadDx = placeDx * max(across / max(length(placeDx), 1.0e-6), 1.0);
+	vec3 broadDy = placeDy * max(across / max(length(placeDy), 1.0e-6), 1.0);
+	uint axes[2];
+	float laid[2];
+	AxesLaid(normal, axes, laid);
+	float light = 0.0;
+	for (uint index = 0u; index < kGroundBlended; ++index)
+		for (uint side = 0u; side < 2u; ++side)
+		{
+			float share = shares[index] * laid[side];
+			if (share <= 0.0)
+				continue;
+			float repeats = MaterialParameter(kGroundLayers + 2u * chosen[index]).x;
+			vec2 at = AlongAxis(place, axes[side]) * repeats;
+			vec3 fine = GroundTexture(
+			                kGroundColor + chosen[index],
+			                GroundLookup(
+			                    at, AlongAxis(placeDx, axes[side]) * repeats,
+			                    AlongAxis(placeDy, axes[side]) * repeats))
+			                .rgb;
+			vec3 broad = GroundTexture(
+			                 kGroundColor + chosen[index],
+			                 GroundLookup(
+			                     at, AlongAxis(broadDx, axes[side]) * repeats,
+			                     AlongAxis(broadDy, axes[side]) * repeats))
+			                 .rgb;
+			light += share * Luminance(fine) / max(Luminance(broad), 1.0e-3);
+		}
+	return light;
+}
+
+// The ground as it is seen from so many metres away, its place as BlendGround has it: near, its materials; far
+// off, its far image, on which nothing repeats; between the two, some of each, which have the same mean. A road's
+// strip is laid over either.
+GroundSurface GroundSeen(vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal, float away)
+{
+	vec4 ground = MaterialParameter(kGround);
+	uint count = uint(ground.y);
+	GroundLookup lookup =
+	    GroundLookup(place.xz * ground.x, placeDx.xz * ground.x, placeDy.xz * ground.x);
+	uint chosen[kGroundKept];
+	float shares[kGroundKept];
+	StrongestMaterials(lookup, count, chosen, shares);
+	float far =
+	    count == 0u ? 1.0 : ground.z * smoothstep(kGroundFarFrom, kGroundFarWhole, away);
+	GroundSurface surface = GroundSurface(vec3(0.0), normal, 1.0, 1.0, 0.0);
+	if (far < 1.0)
+		surface = BlendGround(place, placeDx, placeDy, normal, chosen, shares);
+	if (ground.z > 0.0)
+	{
+		uint word = MaterialTextureWord(kGroundFar);
+		vec4 image = textureGradClampARB(
+		    sampler2D(materialTextures[word & kMaterialIndexMask], edgeSampler), lookup.at, lookup.dx,
+		    lookup.dy, MaterialWordMinLod(word));
+
+		// The mean of its materials' occlusion, roughness and metallic.
+		vec3 mean = count == 0u ? vec3(1.0, kGroundFarRoughness, 0.0) : vec3(0.0);
+		for (uint index = 0u; index < min(count, kGroundBlended); ++index)
+			if (shares[index] > 0.0)
+			{
+				uint slot = MaterialTextureIndex(kGroundOrm + chosen[index]);
+				uint layer = kGroundLayers + 2u * chosen[index];
+				mean += textureLod(
+				            sampler2D(materialTextures[nonuniformEXT(slot)], materialSampler), vec2(0.5),
+				            kGroundCoarsest)
+				            .rgb *
+				        vec3(1.0, MaterialParameter(layer).w, MaterialParameter(layer + 1u).a) *
+				        shares[index];
+			}
+		float sky = min(image.a / max(mean.r, kGroundLeastOcclusion), 1.0);
+		float fine = 1.0 - smoothstep(kGroundFineFrom, kGroundFineWhole, away);
+		if (count > 0u && far > 0.0 && fine > 0.0)
+		{
+			float texel = 1.0 / (ground.x * float(textureSize(
+			                                    sampler2D(
+			                                        materialTextures[word & kMaterialIndexMask],
+			                                        edgeSampler),
+			                                    0)
+			                                    .x));
+			image.rgb *= mix(
+			    1.0, FineLight(place, placeDx, placeDy, normal, chosen, shares, texel), fine);
+		}
+		surface.colour = mix(surface.colour, image.rgb, far);
+		surface.normal = normalize(mix(surface.normal, normal, far));
+		surface.occlusion = mix(surface.occlusion * sky, image.a, far);
+		surface.roughness = mix(surface.roughness, mean.g, far);
+		surface.metallic = mix(surface.metallic, mean.b, far);
+	}
 	if ((kVariants & kVariantRoad) != 0u)
 		LayRoad(place, placeDx, placeDy, normal, surface);
 	return surface;

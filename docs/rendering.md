@@ -605,7 +605,7 @@ reflections](#glossy-reflections), which the player may ask for, blur it by that
 - **At a hit** the surface is lit as plain metallic roughness, with its textures and normal map, by the sun with a
   shadow ray of its own, the local lights, the environment and its glow, the draw's own `emissiveScale` and
   [screen](#a-screen-in-the-world) included. Its own mirror is the cube, so a mirror seen in a mirror shows no room. The program's descriptor says how it is read (`hit`, `Geometry::ProgramHit`):
-  `Surface` by `mesh`'s layout, `Triplanar`, `Glow` for `unlit`, `Ground`, a terrain's strongest material there laid flat and not the blend, and `Plain`, the default for a game's own
+  `Surface` by `mesh`'s layout, `Triplanar`, `Glow` for `unlit`, `Ground`, a terrain's [far image](terrain.md#far-off), or without one its strongest material there laid flat, and never the blend, and `Plain`, the default for a game's own
   program, by its first colour alone, matt.
 - **The local lights at a hit** are all that reach it (J128), by the functions a surface seen directly is lit by
   (`LocalLighting`, `LocalRay`), so a mirror shows a room as it is lit. None is chosen over another:

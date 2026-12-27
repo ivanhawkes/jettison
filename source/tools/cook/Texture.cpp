@@ -228,9 +228,10 @@ void StartEncoder()
 } // namespace
 
 
-std::vector<std::byte> StoreLevels(std::span<const TextureLevel> levels, std::string_view name)
+std::vector<std::byte> StoreLevels(
+    std::span<const TextureLevel> levels, std::string_view name, ColourSpace colourSpace)
 {
-	const TexturePointer pTexture = Make(levels, kR8G8B8A8Unorm, name, ColourSpace::Linear);
+	const TexturePointer pTexture = Make(levels, Format(kRgbaChannels, colourSpace), name, colourSpace);
 	return Written(*pTexture, name, kStoredZstdLevel);
 }
 
@@ -359,36 +360,53 @@ void CheckModelImage(std::span<const std::byte> ktx2, std::string_view name, Col
 }
 
 
-std::vector<Geometry::AlphaLevel> AlphaLevels(std::span<const std::byte> ktx2, std::string_view name)
+std::vector<TextureLevel> ColourLevels(std::span<const std::byte> ktx2, std::string_view name)
 {
 	const auto check = [&](KTX_error_code result)
 	{
 		if (result != KTX_SUCCESS)
 			throw std::runtime_error(
-			    std::format("Cannot read the alpha of {}: {}", name, ktxErrorString(result)));
+			    std::format("Cannot read the texels of {}: {}", name, ktxErrorString(result)));
 	};
 	ktxTexture2 *pRead = nullptr;
 	check(ktxTexture2_CreateFromMemory(
 	    reinterpret_cast<const ktx_uint8_t *>(ktx2.data()), ktx2.size(),
 	    KTX_TEXTURE_CREATE_LOAD_IMAGE_DATA_BIT, &pRead));
 	const std::unique_ptr<ktxTexture2, TextureDeleter> texture{pRead};
-	if (!ktxTexture2_NeedsTranscoding(texture.get()))
+	if (ktxTexture2_NeedsTranscoding(texture.get()))
+		check(ktxTexture2_TranscodeBasis(texture.get(), KTX_TTF_RGBA32, 0));
+	else if (texture->vkFormat != kR8G8B8A8Srgb && texture->vkFormat != kR8G8B8A8Unorm)
 		throw std::runtime_error(
-		    std::format("Cannot read the alpha of {}: it is not Basis Universal", name));
-	check(ktxTexture2_TranscodeBasis(texture.get(), KTX_TTF_RGBA32, 0));
-	std::vector<Geometry::AlphaLevel> levels;
+		    std::format(
+		        "Cannot read the texels of {}: it is neither Basis Universal nor of four bytes a texel",
+		        name));
+	std::vector<TextureLevel> levels;
 	for (std::uint32_t index = 0; index < texture->numLevels; ++index)
 	{
-		Geometry::AlphaLevel &level = levels.emplace_back();
+		TextureLevel &level = levels.emplace_back();
 		level.width = std::max(texture->baseWidth >> index, 1u);
 		level.height = std::max(texture->baseHeight >> index, 1u);
 		ktx_size_t offset = 0;
 		check(ktxTexture2_GetImageOffset(texture.get(), index, 0, 0, &offset));
-		const std::size_t texels = std::size_t{level.width} * level.height;
-		level.alpha.reserve(texels);
 		const ktx_uint8_t *pTexels = ktxTexture_GetData(ktxTexture(texture.get())) + offset;
-		for (std::size_t texel = 0; texel < texels; ++texel)
-			level.alpha.push_back(pTexels[(texel * kRgbaChannels) + kRgbaChannels - 1]);
+		level.pixels.assign(
+		    pTexels, pTexels + (std::size_t{level.width} * level.height * kRgbaChannels));
+	}
+	return levels;
+}
+
+
+std::vector<Geometry::AlphaLevel> AlphaLevels(std::span<const std::byte> ktx2, std::string_view name)
+{
+	std::vector<Geometry::AlphaLevel> levels;
+	for (const TextureLevel &read : ColourLevels(ktx2, name))
+	{
+		Geometry::AlphaLevel &level = levels.emplace_back();
+		level.width = read.width;
+		level.height = read.height;
+		level.alpha.reserve(read.pixels.size() / kRgbaChannels);
+		for (std::size_t alpha = kRgbaChannels - 1; alpha < read.pixels.size(); alpha += kRgbaChannels)
+			level.alpha.push_back(read.pixels[alpha]);
 	}
 	return levels;
 }

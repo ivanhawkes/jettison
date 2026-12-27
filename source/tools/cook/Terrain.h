@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <glm/vec2.hpp>
@@ -121,8 +122,9 @@ class TerrainField
 	// The cluster's height field, its corner at the origin.
 	Physics::HeightField Cluster(const GridPlace &cluster) const;
 
-	// The tile's samples with a ring of one round them, for its patch, none where the world ends.
-	std::vector<std::optional<std::uint16_t>> Tile(const GridPlace &tile) const;
+	// The tile's samples with a ring of so many round them, of one for its patch, none where the world
+	// ends.
+	std::vector<std::optional<std::uint16_t>> Tile(const GridPlace &tile, std::int64_t ring = 1) const;
 
 	Geometry::TerrainPatch Patch(const GridPlace &tile) const;
 
@@ -178,6 +180,15 @@ class TerrainPaint
 	std::map<Place, std::vector<std::uint8_t>> m_paint;
 };
 
+// Where a texel of a tile's weights is along its side, in squares: an edge's on the edge itself.
+double PlaceOfTexel(std::int64_t texel, std::int64_t squares);
+
+// Whether an image a tile has one of, that many texels a side, has a level below, and which two of its
+// rows, or its columns, one of that level is the mean of: at an edge the one along it, so that two
+// tiles that meet have the same there at every level.
+bool HasLevelBelow(std::uint32_t side);
+std::pair<std::uint32_t, std::uint32_t> HalvedFrom(std::uint32_t at, std::uint32_t side);
+
 // The materials a tile has any of, by their places in the terrain's list, in its order.
 std::vector<std::uint8_t> MaterialsOf(const TileWeights &weights);
 
@@ -186,10 +197,9 @@ std::vector<std::uint8_t> MaterialsOf(const TileWeights &weights);
 std::vector<std::uint8_t> StrongestOf(const TileWeights &weights);
 
 // A tile's weights of those materials as images of four channels, a material each and nought in one
-// left over, level by level. Each texel of a level is the mean of the four above it, but at an edge of
-// the two along it and at a corner of the one, so that two tiles that meet do at every level; so no
-// level is smaller than four texels a side. Not to be encoded in blocks: UASTC, of blocks where three
-// materials met, put two tiles' weights 67 of 255 apart on their join.
+// left over, level by level (HalvedFrom), none smaller than four texels a side. Not to be encoded in
+// blocks: UASTC, of blocks where three materials met, put two tiles' weights 67 of 255 apart on their
+// join.
 std::vector<std::vector<TextureLevel>> WeightImages(
     const TileWeights &weights, std::span<const std::uint8_t> materials);
 
@@ -235,8 +245,9 @@ struct TileStrip
 };
 
 // The material of a tile of that side, in metres, over the program ground: its layers in order, the
-// textures of their weights, none for a tile of one, and its road's strip.
+// textures of their weights, none for a tile of one, its far image, empty for none, and its road's
+// strip. With no layers it is a whole cluster's, seen from far off.
 Geometry::MaterialDefinition TileMaterial(
     std::span<const GroundLayer> layers, std::span<const std::string> weights, double side,
-    const std::optional<TileStrip> &strip = std::nullopt);
+    const std::string &far, const std::optional<TileStrip> &strip = std::nullopt);
 } // namespace Jettison::Cook

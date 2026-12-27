@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # What the painted ground costs (docs/terrain.md, "Measured"): the ground sample over ground that is one
 # material, or the same four everywhere, of which three or all four are blended at every pixel, flat and at 45
-# degrees, where two projections of each are read, from 1.7 m up with nothing but ground in view. Prints the
+# degrees, where two projections of each are read, from 1.7 m up with nothing but ground in view; and the flat
+# ground from 230 m up, all of it drawn by its far image and its materials' fine light and dark. Prints the
 # benchmark's report of each. Run from the repository's root, on a quiet machine, with a release tree built:
 #
 #   python3 scripts/measure-ground.py [--gpu 5070] [--window 2560x1440] [--frames 600]
@@ -28,8 +29,12 @@ HALF = SQUARES  # the ground's, two clusters by two
 
 # Over grass, in turn: so that they have 0.36, 0.27, 0.21 and 0.16 of the ground.
 PAINT = {"dirt": 0.43, "rock": 0.25, "gravel": 0.16}
-# Where the camera is and what it looks at: 34 degrees down at the ground.
-VIEWS = {"flat": ([0, 1.7, 30], [0, 0.35, 32]), "slope": ([0, 2.4, 40], [2, 2.79, 40])}
+# Where the camera is and what it looks at: 34 degrees down at the ground, and nearly straight down from far off.
+VIEWS = {
+    "flat": ([0, 1.7, 30], [0, 0.35, 32]),
+    "slope": ([0, 2.4, 40], [2, 2.79, 40]),
+    "far": ([0, 230, -10], [0, 0, 10]),
+}
 
 
 def make(shape, materials):

@@ -205,15 +205,20 @@ struct HitPoint
 // A texture at a place, at the level whose texels are as broad as the breadth given in its coordinates: a
 // ray has no neighbours to take derivatives with (Akenine-Moller et al., "Texture Level of Detail
 // Strategies for Real-Time Ray Tracing", Ray Tracing Gems, 2019).
-vec4 HitTexel(uint word, vec2 uv, float breadth)
+float HitLevel(uint word, float breadth)
 {
 	uint index = word & kMaterialIndexMask;
 	vec2 texels =
 	    vec2(textureSize(sampler2D(materialTextures[nonuniformEXT(index)], materialSampler), 0)) * breadth;
 	float level = 0.5 * log2(max(texels.x * texels.y, 1.0));
+	return max(level, MaterialWordMinLod(word));
+}
+
+vec4 HitTexel(uint word, vec2 uv, float breadth)
+{
+	uint index = word & kMaterialIndexMask;
 	return textureLod(
-	    sampler2D(materialTextures[nonuniformEXT(index)], materialSampler), uv,
-	    max(level, MaterialWordMinLod(word)));
+	    sampler2D(materialTextures[nonuniformEXT(index)], materialSampler), uv, HitLevel(word, breadth));
 }
 
 vec4 HitTexture(HitPoint point, uint slot)

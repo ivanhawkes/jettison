@@ -1296,6 +1296,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **The road's numbers** (2026-12-27, J136m, best guesses, open to change): 8 m wide with 8 m of shoulder, a warning past 8 degrees of climb or bank, the ground
   the road's to a square and a half past its edge, gravel thinning out evenly over the shoulder, and a crossing's height by one over one and the square of the distance to
   each middle.
+- **Ground is drawn by a far image of its own from 200 m, by distance** (2026-12-27, J136h; its numbers are best guesses, open to change): from 40 m, with no line where it
+  takes over, since the cook makes it by the blend's own source. Rejected: taking over where a texel of it is a pixel, some 700 to 1,100 m off, which leaves the repeats in
+  sight until then; and finer texels, four times the memory for each halving. [Terrain](terrain.md#far-off)
+- **Its nearer half keeps the materials' fine light and dark** (2026-12-27, J136h, best guesses, open to change), what is finer than its texels alone, gone from 400 to 800 m. Without it the
+  ground at 160 m looked out of focus, and all of the materials' light and dark would bring the repeats back.
 - **A terrain's index is a definition** (2026-12-27, J136a, a best guess, open to change), under `defs/terrain`: a server
   reads it, a client's content is checked against it, and a mod patches it, by the ways there are.
   [Terrain](terrain.md#the-files)

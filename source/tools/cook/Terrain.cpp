@@ -320,13 +320,15 @@ Physics::HeightField TerrainField::Cluster(const GridPlace &cluster) const
 }
 
 
-std::vector<std::optional<std::uint16_t>> TerrainField::Tile(const GridPlace &tile) const
+std::vector<std::optional<std::uint16_t>> TerrainField::Tile(
+    const GridPlace &tile, std::int64_t ring) const
 {
 	const std::int64_t squares = m_source.squares;
+	const std::int64_t side = squares + 1 + (2 * ring);
 	std::vector<std::optional<std::uint16_t>> samples;
-	samples.reserve(static_cast<std::size_t>((squares + 3) * (squares + 3)));
-	for (std::int64_t row = -1; row <= squares + 1; ++row)
-		for (std::int64_t column = -1; column <= squares + 1; ++column)
+	samples.reserve(static_cast<std::size_t>(side * side));
+	for (std::int64_t row = -ring; row <= squares + ring; ++row)
+		for (std::int64_t column = -ring; column <= squares + ring; ++column)
 			samples.push_back(At((tile.row * squares) + row, (tile.column * squares) + column));
 	return samples;
 }
@@ -412,13 +414,7 @@ TileWeights TerrainPaint::Tile(const GridPlace &tile) const
 			}
 	}
 
-	// Where a texel is in squares, an edge's on the edge itself.
-	const auto placeOf = [&](std::int64_t texel)
-	{
-		if (texel == 0 || texel == side - 1)
-			return texel == 0 ? 0.0 : static_cast<double>(squares);
-		return (static_cast<double>(texel) + 0.5) / kPaintTexels;
-	};
+	const auto placeOf = [&](std::int64_t texel) { return PlaceOfTexel(texel, squares); };
 	const auto between = [&](const std::vector<double> &samples, double z, double x)
 	{
 		const auto row = static_cast<std::int64_t>(z);
@@ -533,6 +529,29 @@ TileWeights TerrainPaint::Tile(const GridPlace &tile) const
 }
 
 
+double PlaceOfTexel(std::int64_t texel, std::int64_t squares)
+{
+	const std::int64_t side = squares * kPaintTexels;
+	if (texel == 0 || texel == side - 1)
+		return texel == 0 ? 0.0 : static_cast<double>(squares);
+	return (static_cast<double>(texel) + 0.5) / kPaintTexels;
+}
+
+
+bool HasLevelBelow(std::uint32_t side)
+{
+	return side % 2 == 0 && side / 2 >= kFewestWeightTexels;
+}
+
+
+std::pair<std::uint32_t, std::uint32_t> HalvedFrom(std::uint32_t at, std::uint32_t side)
+{
+	if (at == 0 || at == (side / 2) - 1)
+		return at == 0 ? std::pair{0u, 0u} : std::pair{side - 1, side - 1};
+	return {2 * at, (2 * at) + 1};
+}
+
+
 std::vector<std::uint8_t> MaterialsOf(const TileWeights &weights)
 {
 	std::vector<bool> any(weights.materials);
@@ -599,23 +618,15 @@ std::vector<std::vector<TextureLevel>> WeightImages(
 					    material < count ? level[(texel * count) + material] : std::uint8_t{0});
 				}
 		}
-		if (side % 2 != 0 || side / 2 < kFewestWeightTexels)
+		if (!HasLevelBelow(side))
 			return images;
-
-		// The rows, or the columns, above one of the level below.
 		const std::uint32_t below = side / 2;
-		const auto above = [&](std::uint32_t at) -> std::pair<std::uint32_t, std::uint32_t>
-		{
-			if (at == 0 || at == below - 1)
-				return at == 0 ? std::pair{0u, 0u} : std::pair{side - 1, side - 1};
-			return {2 * at, (2 * at) + 1};
-		};
 		std::vector<std::uint8_t> halved(std::size_t{below} * below * count);
 		for (std::uint32_t row = 0; row < below; ++row)
 			for (std::uint32_t column = 0; column < below; ++column)
 			{
-				const auto [top, bottom] = above(row);
-				const auto [left, right] = above(column);
+				const auto [top, bottom] = HalvedFrom(row, side);
+				const auto [left, right] = HalvedFrom(column, side);
 				for (std::size_t material = 0; material < count; ++material)
 				{
 					const auto at = [&](std::uint32_t down, std::uint32_t along)
@@ -724,12 +735,14 @@ GroundLayer ReadGroundLayer(
 
 Geometry::MaterialDefinition TileMaterial(
     std::span<const GroundLayer> layers, std::span<const std::string> weights, double side,
-    const std::optional<TileStrip> &strip)
+    const std::string &far, const std::optional<TileStrip> &strip)
 {
 	Geometry::MaterialDefinition material;
 	material.program = "ground";
 	material.parameters.push_back(
-	    {"ground", {static_cast<float>(1.0 / side), static_cast<float>(layers.size()), 0.0f, 0.0f}});
+	    {"ground",
+	     {static_cast<float>(1.0 / side), static_cast<float>(layers.size()), far.empty() ? 0.0f : 1.0f,
+	      0.0f}});
 	const auto texture = [&](std::string slot, const std::string &path)
 	{
 		if (!path.empty())
@@ -749,6 +762,7 @@ Geometry::MaterialDefinition TileMaterial(
 	}
 	for (std::size_t index = 0; index < weights.size(); ++index)
 		texture(std::format("weights{}", index), weights[index]);
+	texture("far", far);
 	if (strip)
 	{
 		material.parameters.push_back(

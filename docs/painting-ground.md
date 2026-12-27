@@ -131,6 +131,10 @@ Press **Show in Game** in the Ground tab. Blender stops for a few seconds while 
 - It needs the game built for debugging (`build/clang-debug`), which runs slower than the one you play. If it says none was found,
   ask a programmer, or build it: `cmake --build --preset clang-debug`.
 
+**Far-off ground takes care of itself.** From about 200 m the game shows a picture of the ground that it makes from your paint at each save, in which grass and
+rock do not repeat. Blender does not have it: there, distant rock shows its pattern. So judge a view over the hills in the game.
+Something narrower than a metre is soft, or gone, from far away; a road stays clear.
+
 **You still walk and drive on the old shape** until the game is started again. Only the picture changes at once.
 
 ## Making a material

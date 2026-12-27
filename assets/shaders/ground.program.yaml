@@ -7,10 +7,11 @@ version: 1
 fades: true
 # Each texture's finer levels are read once a draw is near enough to show them, by its repeats below.
 streams: true
-# A ray that hits it reads its strongest material there (Geometry::ProgramHit).
+# A ray that hits it reads its far image, or its strongest material where it has none (Geometry::ProgramHit).
 hit: Ground
 parameters:
-  # x: tiles a metre, one over its side; y: how many materials it has, of which the rest of these are.
+  # x: tiles a metre, one over its side; y: how many materials it has, of which the rest of these are, none for
+  # a cluster seen from far off; z: one where it has its far image.
   - name: ground
     default: [1, 1, 0, 0]
   # x: above nought, the four strongest materials at a pixel are blended and not three.
@@ -151,6 +152,11 @@ textures:
   - name: roadOrm
     fallback: White
     repeats: road
+  # Its colour from far off, which no material's repeats show in, and in its alpha its occlusion, by its
+  # materials and by how much of the sky each place sees.
+  - name: far
+    fallback: White
+    repeats: ground
 variants:
   - name: fourth
     parameters: [fourth]

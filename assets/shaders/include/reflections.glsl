@@ -79,11 +79,21 @@ vec4 HitTriplanar(HitPoint point, uint slot, vec3 position, vec3 weights, float 
 	       HitTexel(word, position.xy, breadth) * weights.z;
 }
 
-// The ground's strongest material at a place on its tile, laid flat: its colour, and its occlusion, roughness
-// and metallic (ground.glsl).
+// The ground at a place on its tile: its colour, and its occlusion, roughness and metallic (ground.glsl). By its
+// far image, or where it has none by its strongest material, laid flat.
 void HitGround(HitPoint point, vec3 position, out vec3 color, out vec3 orm)
 {
 	vec4 ground = MaterialParameterOf(point.material, kGround);
+	if (ground.z > 0.0)
+	{
+		uint word = MaterialTextureWordOf(point.material, kGroundFar);
+		vec4 image = textureLod(
+		    sampler2D(materialTextures[nonuniformEXT(word & kMaterialIndexMask)], edgeSampler),
+		    position.xz * ground.x, HitLevel(word, point.breadth * ground.x));
+		color = image.rgb;
+		orm = vec3(image.a, kGroundFarRoughness, 0.0);
+		return;
+	}
 	uint strongest = 0u;
 	float most = 0.0;
 	for (uint material = 0u; ground.y > 1.0 && material < uint(ground.y); material += 4u)

@@ -195,7 +195,7 @@ TEST_CASE("Material: what a ray hits is read by the layout the program's descrip
 	const ProgramDefinition ground = read("ground.program.yaml");
 	CHECK(ground.hit == ProgramHit::Ground);
 	REQUIRE(ground.parameters.size() == 19);
-	REQUIRE(ground.textures.size() == 30);
+	REQUIRE(ground.textures.size() == 31);
 	CHECK(ground.parameters[0].name == "ground");
 	for (std::size_t index = 0; index < 8; ++index)
 	{
@@ -214,6 +214,7 @@ TEST_CASE("Material: what a ray hits is read by the layout the program's descrip
 	CHECK(ground.textures[27].name == "roadColor");
 	CHECK(ground.textures[28].name == "roadNormal");
 	CHECK(ground.textures[29].name == "roadOrm");
+	CHECK(ground.textures[30].name == "far");
 }
 
 

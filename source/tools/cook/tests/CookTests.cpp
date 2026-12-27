@@ -28,6 +28,7 @@
 #include <map>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <sstream>
 #include <string>
@@ -38,6 +39,7 @@
 
 #include "CookLog.h"
 #include "CookTree.h"
+#include "FarGround.h"
 #include "MetaHuman.h"
 #include "Terrain.h"
 #include "Texture.h"
@@ -53,6 +55,7 @@
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/geometry/Opacity.h>
 #include <jettison/geometry/Terrain.h>
+#include <jettison/math/Colour.h>
 #include <jettison/physics/CollisionFile.h>
 #include <jettison/physics/Shape.h>
 #include <jettison/serialise/Archive.h>
@@ -3139,6 +3142,21 @@ std::vector<std::string> Sorted(std::vector<std::string> names)
 	std::ranges::sort(names);
 	return names;
 }
+
+
+// What was cooked but the far images and their materials, sorted, and those alone.
+std::vector<std::string> Near(std::vector<std::string> names)
+{
+	std::erase_if(names, [](const std::string &name) { return name.find("far") != name.npos; });
+	return Sorted(std::move(names));
+}
+
+
+std::vector<std::string> Far(std::vector<std::string> names)
+{
+	std::erase_if(names, [](const std::string &name) { return name.find("far") == name.npos; });
+	return Sorted(std::move(names));
+}
 } // namespace
 
 
@@ -3227,15 +3245,26 @@ TEST_CASE("A change to a terrain cooks the tiles it touches and their cluster's 
 
 	// Inside one tile.
 	hills.Write(4, 4);
+	const std::vector<std::string> inside = hills.fixture.Run().cooked;
 	CHECK(
-	    Sorted(hills.fixture.Run().cooked) ==
+	    Near(inside) ==
 	    std::vector<std::string>{
 	        "collision/terrain/hills/r0-c0.collision", "models/terrain/hills/r0-c0.glb"});
+
+	// But it may hide the sky from those beside it, and not from the one two rows off.
+	CHECK(
+	    Far(inside) ==
+	    std::vector<std::string>{
+	        "materials/terrain/hills/far-r-1-c0.material.yaml",
+	        "materials/terrain/hills/far-r0-c0.material.yaml", "textures/terrain/hills/r-1-c0-far.ktx2",
+	        "textures/terrain/hills/r-1-c1-far.ktx2", "textures/terrain/hills/r0-c0-far.ktx2",
+	        "textures/terrain/hills/r0-c1-far.ktx2", "textures/terrain/hills/r1-c0-far.ktx2",
+	        "textures/terrain/hills/r1-c1-far.ktx2"});
 
 	// Beside another's edge, whose slope there it changes: back to how the first was, too.
 	hills.Write(7, 12);
 	CHECK(
-	    Sorted(hills.fixture.Run().cooked) ==
+	    Near(hills.fixture.Run().cooked) ==
 	    std::vector<std::string>{
 	        "collision/terrain/hills/r0-c0.collision", "models/terrain/hills/r0-c0.glb",
 	        "models/terrain/hills/r1-c0.glb", "models/terrain/hills/r1-c1.glb"});
@@ -3254,6 +3283,7 @@ TEST_CASE("A change to a terrain cooks the tiles it touches and their cluster's 
 	CHECK_FALSE(fs::exists(hills.fixture.output / "models/terrain/hills/r-1-c0.glb"));
 	CHECK_FALSE(fs::exists(hills.fixture.output / "models/terrain/hills/r-1-c0.meshlets"));
 	CHECK_FALSE(fs::exists(hills.fixture.output / "collision/terrain/hills/r-1-c0.collision"));
+	CHECK_FALSE(fs::exists(hills.fixture.output / "textures/terrain/hills/far-r-1-c0.ktx2"));
 	CHECK(hills.Index().clusters.size() == 1);
 }
 
@@ -3350,7 +3380,7 @@ TEST_CASE("A terrain's tiles have its materials by slope, height and paint, alik
 	CHECK(corner.material.program == "ground");
 	CHECK(
 	    corner.material.parameters.at(0).value ==
-	    glm::vec4{1.0f / 16.0f, corner.names.size(), 0.0f, 0.0f});
+	    glm::vec4{1.0f / 16.0f, corner.names.size(), 1.0f, 0.0f});
 	CHECK(corner.material.parameters.at(1).value == glm::vec4{0.25f, 0.0f, 1.0f, 0.5f});
 	CHECK(std::ranges::find(corner.names, "gravel") != corner.names.end());
 	CHECK(corner.weights.at(0).size() == 3);
@@ -3485,6 +3515,200 @@ TEST_CASE("Two tiles' weights are the same to the byte on the line they meet on,
 }
 
 
+namespace
+{
+// Level ground of tiles of 64 squares of a metre, a tile a cluster, but as heights are given by place.
+struct FarField
+{
+	explicit FarField(const std::function<double(double, double)> &height)
+	{
+		source.lowest = 0.0f;
+		source.highest = 65.535f;
+		source.squares = kSquares;
+		source.tiles = 1;
+		source.materials = {{"grass", {}, {}, {}}, {"rock", {}, {}, {}}};
+		std::map<Cook::GridPlace, std::vector<std::uint16_t>> clusters;
+		for (const int column : {0, 1})
+			for (int z = 0; z <= kSquares; ++z)
+				for (int x = 0; x <= kSquares; ++x)
+					clusters[{0, column}].push_back(
+					    static_cast<std::uint16_t>(
+					        std::lround(1000 * height(x + (column * kSquares), z))));
+		field.emplace(source, std::move(clusters), "terrain/test/");
+	}
+
+	static constexpr int kSquares = 64;
+	Cook::TerrainSource source;
+	std::optional<Cook::TerrainField> field;
+};
+
+
+// A repeat of 4 m of a colour, 32 texels a side, but for one spot of white, a 64th of it.
+Cook::FarMaterial Spotted(const glm::vec3 &colour, float occlusion)
+{
+	Cook::FarMaterial material{4.0, 0.1f, 32, 32, {}, occlusion};
+	for (int texel = 0; texel < 32 * 32; ++texel)
+	{
+		const bool spot = texel % 32 < 4 && texel / 32 < 4;
+		material.texels.emplace_back(spot ? glm::vec3{1.0f} : colour, spot ? 1.0f : 0.5f);
+	}
+	return material;
+}
+} // namespace
+
+
+TEST_CASE("Ground from far off is its materials' mean, repeats nothing, and is alike where tiles meet")
+{
+	const FarField ground{[](double, double) { return 8.0; }};
+	const std::array<Cook::FarMaterial, 2> materials{
+	    Spotted({0.1f, 0.2f, 0.05f}, 0.5f), Spotted({0.3f, 0.1f, 0.2f}, 1.0f)};
+	const std::array<const Cook::FarMaterial *, 2> made{&materials[0], &materials[1]};
+	const std::vector<std::uint8_t> both{0, 1};
+	const std::vector<float> sky(65 * 65, 0.5f);
+	const auto image = [&](int column, const std::function<double(int, int)> &rock)
+	{
+		constexpr int kSide = FarField::kSquares * 2;
+		Cook::TileWeights weights{kSide, 2, {}};
+		for (int row = 0; row < kSide; ++row)
+			for (int at = 0; at < kSide; ++at)
+			{
+				const auto share = static_cast<std::uint8_t>(std::lround(255 * rock(at, row)));
+				weights.weights.push_back(static_cast<std::uint8_t>(255 - share));
+				weights.weights.push_back(share);
+			}
+		return Cook::FarImage(ground.source, {0, column}, weights, both, made, sky);
+	};
+	const auto linear = [](const Cook::TextureLevel &level, std::size_t texel, std::size_t channel)
+	{ return Math::SrgbToLinear(static_cast<float>(level.pixels[(texel * 4) + channel]) / 255.0f); };
+
+	// Grass alone: its mean colour, and its occlusion of a half where half the sky is seen.
+	const std::vector<Cook::TextureLevel> grass = image(0, [](int, int) { return 0.0; });
+	REQUIRE(grass.size() == 6);
+	CHECK(grass.back().width == 4);
+	constexpr float kSpots = 1.0f / 64.0f;
+	const glm::vec3 mean = (glm::vec3{0.1f, 0.2f, 0.05f} * (1.0f - kSpots)) + kSpots;
+	for (glm::length_t channel = 0; channel < 3; ++channel)
+	{
+		double sum = 0.0;
+		for (std::size_t texel = 0; texel < 128 * 128; ++texel)
+			sum += linear(grass[0], texel, static_cast<std::size_t>(channel));
+		CHECK(sum / (128 * 128) == doctest::Approx(mean[channel]).epsilon(0.06));
+	}
+	CHECK(grass[0].pixels[3] == 64);
+
+	// Moved by a repeat, 8 texels, it is no more like itself than chance has it, where the material is
+	// the same.
+	double alike = 0.0;
+	double own = 0.0;
+	for (std::size_t row = 0; row < 120; ++row)
+		for (std::size_t column = 0; column < 120; ++column)
+		{
+			const double here = linear(grass[0], (row * 128) + column, 1) - mean.y;
+			own += here * here;
+			alike += here * (linear(grass[0], (row * 128) + column + 8, 1) - mean.y);
+			alike += here * (linear(grass[0], ((row + 8) * 128) + column, 1) - mean.y);
+		}
+	CHECK(own > 0.0);
+	CHECK(std::abs(alike / 2.0) < 0.2 * own);
+
+	// Where two tiles meet, of paint that is alike there, every level's edge is the same to the byte.
+	const auto rock = [](int, int row) { return 0.5 + (0.5 * std::sin(row * 0.2)); };
+	const std::vector<Cook::TextureLevel> left = image(0, rock);
+	const std::vector<Cook::TextureLevel> right = image(1, rock);
+	int apart = 0;
+	int unlike = 0;
+	for (std::size_t level = 0; level < left.size(); ++level)
+		for (std::size_t row = 0; row < left[level].width; ++row)
+			for (std::size_t channel = 0; channel < 4; ++channel)
+			{
+				const std::size_t first = row * left[level].width * 4;
+				const std::size_t last = first + ((left[level].width - 1) * 4);
+				apart += left[level].pixels[last + channel] != right[level].pixels[first + channel];
+				unlike += left[level].pixels[first + channel] != right[level].pixels[first + channel];
+			}
+	CHECK(apart == 0);
+	CHECK(unlike > 0);
+
+	// Six tiles along a cluster's side, each at the level that comes to 512 texels at most.
+	const std::vector<std::vector<Cook::TextureLevel>> tiles(36, grass);
+	const std::vector<Cook::TextureLevel> cluster = Cook::ClusterFarImage(tiles, 6);
+	CHECK(cluster[0].width == 6 * 64);
+	CHECK(cluster[0].pixels[4 * 65] == grass[1].pixels[4]);
+}
+
+
+TEST_CASE("Ground sees all the sky but what stands above its own slope")
+{
+	const auto seen = [](const std::function<double(double, double)> &height)
+	{
+		const FarField ground{height};
+		return Cook::SkySeen(ground.source, *ground.field, {0, 0});
+	};
+	const auto at = [](const std::vector<float> &sky, int x, int z)
+	{ return sky.at(static_cast<std::size_t>((z * 65) + x)); };
+	CHECK(std::ranges::min(seen([](double, double) { return 8.0; })) == 1.0f);
+
+	// A slope hides none of its own, to the rounding of the heights to a millimetre.
+	CHECK(std::ranges::min(seen([](double x, double) { return x * 0.5; })) > 0.999f);
+
+	// A valley of two slopes of 45 degrees, its bed at 32: half of each side's light, and nothing at
+	// its brim.
+	const std::vector<float> valley =
+	    seen([](double x, double) { return std::min(std::abs(x - 32.0), 24.0); });
+	CHECK(at(valley, 32, 32) < 0.8f);
+	CHECK(at(valley, 32, 32) > 0.5f);
+	CHECK(at(valley, 2, 32) > 0.98f);
+	CHECK(at(valley, 32, 32) < at(valley, 20, 32));
+}
+
+
+TEST_CASE("A terrain's tiles and clusters have far images, but where a colour is another mount's")
+{
+	const Hills hills{"hills-far"};
+	Paint(hills);
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	const fs::path textures = hills.fixture.output / "textures/terrain/hills";
+	const auto far = [](const Geometry::MaterialDefinition &material)
+	{
+		const auto found =
+		    std::ranges::find(material.textures, "far", &Geometry::MaterialTexture::slot);
+		return found == material.textures.end() ? std::string{} : found->path;
+	};
+	CHECK(far(Laid{hills, "r0-c0"}.material) == "textures/terrain/hills/r0-c0-far.ktx2");
+	CHECK(Texels(textures / "r0-c0-far.ktx2").at(0).width == 16);
+
+	// A cluster's is laid by a material of nothing else.
+	const Geometry::MaterialDefinition cluster = Laid{hills, "far-r0-c0"}.material;
+	CHECK(cluster.program == "ground");
+	REQUIRE(cluster.parameters.size() == 1);
+	CHECK(cluster.parameters[0].value == glm::vec4{1.0f / 32.0f, 0.0f, 1.0f, 0.0f});
+	CHECK(cluster.textures.size() == 1);
+	CHECK(far(cluster) == "textures/terrain/hills/far-r0-c0.ktx2");
+	const std::vector<Cook::TextureLevel> image = Texels(textures / "far-r0-c0.ktx2");
+	const std::vector<Cook::TextureLevel> tile = Texels(textures / "r0-c1-far.ktx2");
+	REQUIRE(image.at(0).width == 32);
+	for (std::size_t channel = 0; channel < 4; ++channel)
+		CHECK(image[0].pixels[(16 * 4) + channel] == tile.at(0).pixels[channel]);
+
+	// Another colour for a material makes again those of the tiles that have it.
+	WritePng(hills.fixture.source / "textures" / "ground" / "tar-color.png", 1);
+	const std::vector<std::string> cooked = hills.fixture.Run().cooked;
+	CHECK(Test::Contains(cooked, "textures/terrain/hills/r0-c0-far.ktx2"));
+	CHECK(Test::Contains(cooked, "materials/terrain/hills/far-r0-c0.material.yaml"));
+	CHECK_FALSE(Test::Contains(cooked, "textures/terrain/hills/r-2-c0-far.ktx2"));
+
+	// A colour that is not here: the tiles that have it are drawn by their materials at any distance.
+	fs::remove(hills.fixture.source / "textures" / "ground" / "tar-color.png");
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	const Geometry::MaterialDefinition without = Laid{hills, "r0-c0"}.material;
+	CHECK(far(without).empty());
+	CHECK(without.parameters.at(0).value.z == 0.0f);
+	CHECK_FALSE(fs::exists(textures / "r0-c0-far.ktx2"));
+	CHECK_FALSE(fs::exists(textures / "far-r0-c0.ktx2"));
+	CHECK(fs::exists(textures / "r-2-c0-far.ktx2"));
+}
+
+
 TEST_CASE("Paint cooks the ground it is on again, and its neighbour's across a join, and no model")
 {
 	const Hills hills{"hills-repaint"};
@@ -3493,11 +3717,17 @@ TEST_CASE("Paint cooks the ground it is on again, and its neighbour's across a j
 	CHECK(hills.fixture.Run().cooked.empty());
 
 	hills.Paint("tar", 0, {13, 7}, {18, 30});
+	const std::vector<std::string> painted = hills.fixture.Run().cooked;
 	CHECK(
-	    Sorted(hills.fixture.Run().cooked) == std::vector<std::string>{
-	                                              "collision/terrain/hills/r0-c0.collision",
-	                                              "materials/terrain/hills/r0-c0.material.yaml",
-	                                              "materials/terrain/hills/r0-c1.material.yaml"});
+	    Near(painted) == std::vector<std::string>{
+	                         "collision/terrain/hills/r0-c0.collision",
+	                         "materials/terrain/hills/r0-c0.material.yaml",
+	                         "materials/terrain/hills/r0-c1.material.yaml"});
+	CHECK(
+	    Far(painted) == std::vector<std::string>{
+	                        "materials/terrain/hills/far-r0-c0.material.yaml",
+	                        "textures/terrain/hills/r0-c0-far.ktx2",
+	                        "textures/terrain/hills/r0-c1-far.ktx2"});
 
 	// On the clusters' own join, whose squares are most of what they were.
 	hills.Paint("tar", 0, {13, 7}, {18, 30});

@@ -47,16 +47,20 @@ struct TextureLevel
 	std::vector<std::uint8_t> pixels;
 };
 
-// Levels already made of four channels of data, each half the one before it but not perforce down to
-// one texel, as a KTX 2 file that holds them to the byte: not encoded, but packed by zstd.
-std::vector<std::byte> StoreLevels(std::span<const TextureLevel> levels, std::string_view name);
+// Levels already made of four channels, each half the one before it but not perforce down to one texel,
+// as a KTX 2 file that holds them to the byte: not encoded, but packed by zstd.
+std::vector<std::byte> StoreLevels(
+    std::span<const TextureLevel> levels, std::string_view name,
+    ColourSpace colourSpace = ColourSpace::Linear);
 
 // A square image's four channels as half floats, of one level, packed by zstd.
 std::vector<std::byte> StoreHalfFloats(
     std::span<const glm::vec4> texels, std::uint32_t side, std::string_view name);
 
-// A KTX 2 file's alpha, level by level, as a device reads it but for the format it is transcoded to:
-// 255 throughout for one with none. Throws std::runtime_error naming the image for bytes that do not
-// decode.
+// A KTX 2 file's four channels, level by level, as a device reads them but for the format they are
+// transcoded to, an alpha of 255 throughout for one with none; and its alpha alone. It is Basis
+// Universal, or as StoreLevels writes one. Throws std::runtime_error naming the image for bytes that do
+// not decode.
+std::vector<TextureLevel> ColourLevels(std::span<const std::byte> ktx2, std::string_view name);
 std::vector<Geometry::AlphaLevel> AlphaLevels(std::span<const std::byte> ktx2, std::string_view name);
 } // namespace Jettison::Cook

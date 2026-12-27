@@ -3,7 +3,7 @@
 How ground is drawn and stood on here, and how it would be painted and streamed. It is a design from
 research, agreed by the user on 2026-12-27. Its first steps are built,
 [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md), hills from heights, drawn, driven on and all
-loaded, J136f, their paint, J136q, the add-on that makes both in Blender, and J136m, roads ([what is built](#what-is-built);
+loaded, J136f, their paint, J136q, the add-on that makes both in Blender, J136m, roads, and J136h, their look from far off ([what is built](#what-is-built);
 [how to use it](painting-ground.md)). The rest is not. Read
 [rendering](rendering.md), [physics](physics.md) and [streaming a world](streaming-a-world.md)
 first.
@@ -63,6 +63,8 @@ materials:       # each laid over those before it; the first lies under all
 | `materials/terrain/hills/r<row>-c<column>.material.yaml` | A tile's ground: its materials, of the program `ground` |
 | `textures/terrain/hills/r<row>-c<column>-mask.ktx2`, `-mask-b.ktx2` | A tile's weights, a material a channel; the second for a fifth material and on, and neither for one alone |
 | `textures/terrain/hills/r<row>-c<column>-road-mask.ktx2` | Where the road lies on a tile that has one |
+| `textures/terrain/hills/r<row>-c<column>-far.ktx2` | A tile's [colour from far off](#far-off) |
+| `textures/terrain/hills/far-r<row>-c<column>.ktx2`, `materials/terrain/hills/far-r<row>-c<column>.material.yaml` | A cluster's, 512 texels a side, and the ground it is for the cluster's far model |
 | `models/terrain/hills/r<row>-c<column>.glb`, `.meshlets` | A tile, by its row and column over the whole terrain, from its corner of least X and Z |
 | `collision/terrain/hills/r<row>-c<column>.collision` | A cluster's height field, a [collision file](physics.md#a-models-collision-shape) |
 | `defs/terrain/hills.yaml` | The index (`Geometry::TerrainIndex`): where the clusters start, the spacing, and each cluster's collision and tiles. A definition, so a server has it, and a mod can add to it |
@@ -94,6 +96,26 @@ the neighbour too. A game sees a tile change as it runs, and its collision when 
   `fourth` blends four.
 
 `scripts/make-ground-paint.py` paints the sample's, and `scripts/measure-ground.py` times the blend.
+
+### Far off
+
+A material's texture repeats every few metres, and a hillside of it shows that as a pattern. So the cook makes an image a tile of
+the ground's colour, in which nothing repeats (`source/tools/cook/FarGround.cpp`, J136h).
+
+- **Its colour** is what the blend makes, by the same source (`include/ground_blend.glsl`), of each material laid in patches a repeat
+  across, each from a place of its own in the texture. So its mean is the near ground's, and there is nothing to match by hand. It has two texels a square, as
+  the weights do, and is not encoded for the same reason: 1.4 MB a tile of 256 m, so 22 a cluster of 16, and the cluster's own 1.4. On disk each is some 0.5 MB.
+- **Its alpha** is how much light from all round reaches the place: the mean occlusion of its materials, times the share of the sky seen over the
+  slope it lies on, 16 ways and up to 256 m off, or a tile's side if that is less. It dims the ambient light near and far, so a valley is darker for nothing.
+- **From 40 m to 200 m** it takes over (`GroundSeen`), with the materials' mean roughness and the ground's own normal.
+- **Its texels are several pixels broad there,** so the materials' light and dark finer than a texel stay over it, from 400 m to 800 m going
+  away. A repeat is seen by what is coarser, and that is left out. Past 800 m there is the image alone. The edges between
+  materials are as sharp as its half metre, and look soft from 160 m to some 400.
+- **A road's strip** is laid over it at every distance. The cluster's image has the road's tarmac, without its lines.
+- **A ray's hit** reads it alone, so a mirror shows the ground in its colours.
+- **A material whose maps are in another mount** than the terrain's cannot be read by the cook. A tile with one has no far image, nor has its cluster, and it is drawn
+  by its materials at every distance.
+- **A stroke of paint** makes the tile's image again and its cluster's; a change of height those of the tiles beside it too, for the sky they see.
 
 ### Roads, as built
 
@@ -191,7 +213,8 @@ triangles and 2.4 MB.
   account of them. It costs no triangles at 2 cm.
 - **Cooking a tile** takes some 1.3 s of one core in a release build, on a machine in use: more than the
   0.8 s first estimated, for that measuring.
-- **Painting** a cluster cooks its tile and those it meets: 0.7 s for four with their collision, on a machine in use, and no model.
+- **Painting** a cluster cooks its tile and those it meets: 0.7 s for four with their collision, on a machine in use, and no model. Their far images make a
+  stroke on one tile 1.6 s, and a change of height 2.5.
 - **The blend** at 1440p on an RTX 5070 Ti, the whole opaque pass with nothing but ground in view, from 5 frames on a machine in
   use, so to be taken again:
 
@@ -223,7 +246,7 @@ Tessellation is used sparingly: Far Cry 5 [rejected it for its cost](#s-fc5), an
 
 | What | Version, and the source | Here |
 | --- | --- | --- |
-| A low colour image from afar; near, a tiling material that adds only fine detail, by a set distance | [3](#s-cry-paint); since [5.4](#s-cry54) any texture is filtered for it | The far colour tints the near blend: base |
+| A low colour image from afar; near, a tiling material that adds only fine detail, by a set distance | [3](#s-cry-paint); since [5.4](#s-cry54) any texture is filtered for it | The other way round: near is the blend, and its fine light and dark lie over the [far colour](#far-off): base |
 | Paint by brush within a height and slope, 64 to 2048 texels a tile | [3](#s-cry-paint) | First weights by rule, paint over: base |
 | Parallax: high settings on PC, a cheaper bump elsewhere | [V](#s-cry-pom) | An option, wanted |
 | Roads along points, the ground aligned by a button; the texture a decal along the curve | [3](#s-cry-road) | Base, with no button to forget |
@@ -338,10 +361,11 @@ edge texels the same at every level, and lists what crosses in both tiles ([the 
 - **Slopes.** Three projections of four materials took Far Cry 5 [48 samples](#s-fc5), and it had to
   cheat. We use the [two nearest](#s-biplanar) of the three, only where the slope needs them, as
   [Wildlands](#s-wild) did.
-- **From afar** the far colour tints the near, and by some 200 m has taken over, so nothing repeats.
-  Its alpha holds how much sky each place sees, so valleys darken for nothing.
+- **From afar** the [far colour](#far-off) has taken over by 200 m, so nothing repeats.
+  Its alpha holds how much sky each place sees, so valleys darken for nothing. Painted over, it would tint the near
+  too: [J169](kanban/01-to-do/rendering/p6-ft-j169-far-ground-painted-over.md).
 
-The everyday level reads 12 textures a pixel on the flat, 21 on a slope, one to three far off.
+The everyday level reads 12 textures a pixel on the flat, 21 on a slope, and the far colour and a mean a material over that. Past 200 m two a material take the place of three, and past 800 m none.
 
 **The first materials are made** ([J164](kanban/03-done/rendering/p2-ft-j164-ground-materials.md)): grass, dirt, gravel,
 rock, concrete and tarmac, and a road strip, in the test content (`materials/ground`, `textures/ground`), which the ground
@@ -511,7 +535,7 @@ At 2560 by 1440 on an RTX 5060 Ti with ground over most of the screen. These may
 
 The [whole frame's](rendering.md#measuring-the-frame) budget is 4 ms, at 1080p. Sixteen materials of
 three maps, 2048 square, take 270 MB at most of the 2 GiB for textures; the weights and far colour
-of nine clusters, some 150 MB at most.
+of nine clusters some 400 MB at most, half of it each, if every tile's are wanted whole. BC7 would make that a quarter, and showed joins in the weights.
 
 **To measure first:** pages arriving at 50 m/s. The blend, flat and steep, [is](#measured).
 
@@ -534,7 +558,7 @@ These cost little in the first two steps and a rewrite later:
 | | Cards |
 | --- | --- |
 | First | [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md) hills (done), [J136f](kanban/03-done/rendering/p6-ft-j136f-ground-painted-and-blended.md) paint (done), [J136q](kanban/03-done/rendering/p6-ft-j136q-ground-made-in-blender.md) the add-on (done), [J136m](kanban/03-done/rendering/p6-ft-j136m-roads-along-a-curve.md) roads (done), J136s the ground's weights and cost |
-| Then | [J136g](kanban/01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md) clusters, [J136h](kanban/01-to-do/rendering/p6-ft-j136h-ground-seen-from-far-off.md) the far colour, [J136i](kanban/01-to-do/rendering/p6-ft-j136i-cliffs-holes-and-caves.md) cliffs and caves, J136b plants, J162 keepers, [J168](kanban/01-to-do/rendering/p6-ft-j168-bridges-kerbs-and-rings.md) bridges |
+| Then | [J136g](kanban/01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md) clusters, [J136h](kanban/03-done/rendering/p6-ft-j136h-ground-seen-from-far-off.md) the far colour (built), [J136i](kanban/01-to-do/rendering/p6-ft-j136i-cliffs-holes-and-caves.md) cliffs and caves, J136b plants, J162 keepers, [J168](kanban/01-to-do/rendering/p6-ft-j168-bridges-kerbs-and-rings.md) bridges |
 | Last | The options, in the order above; J136r when a world nears 16 km |
 | Outside this | A planet to land on, which would change the tiles and the collision |
 

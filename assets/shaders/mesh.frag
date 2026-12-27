@@ -447,9 +447,9 @@ void main()
 	}
 #endif
 #ifdef GROUND
-	GroundSurface ground = BlendGround(
+	GroundSurface ground = GroundSeen(
 	    fragObjectPosition, dFdx(fragObjectPosition), dFdy(fragObjectPosition),
-	    normalize(fragObjectNormal));
+	    normalize(fragObjectNormal), length(fragRenderPosition));
 	vec4 albedo = vec4(ground.colour, 1.0);
 	vec4 surfaceTexel = vec4(ground.occlusion, ground.roughness, ground.metallic, 1.0);
 	Surface surface = Surface(
