@@ -160,6 +160,13 @@ ground-bridge --ground --run sequence|bridge
 ground-cover --ground --run sequence|grass-cover
 # And from a camera that moves through it, the wind blowing: whatever leaves a trail is seen here.
 ground-grass --ground --run sequence|grass-drive --after-frames 45
+# Out of the hills' cave from its bend (docs/terrain.md, "Holes, and what is set into the ground"): the rock dark
+# by the sky it does not see, and the exposure opening for it.
+ground-cave --ground --run sequence|cave-inside
+# Under the cliff that overhangs: the ground's own rock on a model, with no line where it meets the ground.
+ground-cliff --ground --run sequence|cliff-foot
+# The north mouth of the hill's tunnel: its wall along the slope, the ground cut for the road, and the lit lining.
+ground-tunnel --ground --run sequence|tunnel
 # The orbit scene with the engine's saves screen shown in German, every word of it from the engine's
 # tables (assets/strings/de): its title, the empty list's line and the footer, which name
 # two keys (docs/build-and-gates.md, "Tests use the defaults").
