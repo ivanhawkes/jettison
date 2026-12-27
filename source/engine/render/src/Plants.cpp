@@ -157,6 +157,12 @@ PlantPlace PlantPlaceOf(std::uint32_t seed, const PlantGrid &grid, glm::ivec2 ti
 }
 
 
+float PlantGroup(float clump, float grown)
+{
+	return Glsl::PlantGroup(clump, grown);
+}
+
+
 float PlantsLeft(float away, float distance, float whole)
 {
 	return Glsl::PlantsLeft(away, distance, whole);

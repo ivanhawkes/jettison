@@ -90,6 +90,40 @@ TEST_CASE("A plant stands where its kind, its tile and its cell put it, and nowh
 }
 
 
+TEST_CASE("A kind in groups stands on as much of the ground as it grows on, and on none of the rest")
+{
+	const Render::PlantGrid grid = Grid();
+	const std::uint32_t seed = Render::PlantSeed("long-grass", 0);
+	double last = -1.0;
+	for (const float grown : {0.0f, 0.1f, 0.3f, 0.6f, 1.0f})
+	{
+		double stands = 0.0;
+		int bare = 0;
+		for (std::uint32_t z = 0; z < grid.cells; ++z)
+			for (std::uint32_t x = 0; x < grid.cells; ++x)
+			{
+				const float thick =
+				    Render::PlantGroup(Render::PlantPlaceOf(seed, grid, {0, 0}, {x, z}).clump, grown);
+				stands += double{thick};
+				bare += thick == 0.0f ? 1 : 0;
+			}
+		const auto cells = static_cast<double>(grid.cells * grid.cells);
+		stands /= cells;
+		CHECK(stands >= last);
+		CHECK(stands <= double{grown} + 0.05);
+		if (grown == 0.0f)
+			CHECK(stands == 0.0);
+		if (grown == 0.3f)
+		{
+			CHECK(stands > 0.08);
+			CHECK(bare / cells > 0.5);
+		}
+		last = stands;
+	}
+	CHECK(last > 0.8);
+}
+
+
 TEST_CASE("Plants thin and shrink with distance a little at a time, to none")
 {
 	constexpr float kDistance = 60.0f;

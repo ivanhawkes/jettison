@@ -101,6 +101,9 @@ struct PlantPlace
 std::uint32_t PlantSeed(std::string_view kind, std::size_t model);
 PlantPlace PlantPlaceOf(std::uint32_t seed, const PlantGrid &grid, glm::ivec2 tile, glm::uvec2 cell);
 
+// How thick a group stands where a clump is so thick and so much of its kind grows.
+float PlantGroup(float clump, float grown);
+
 // The share of a kind left so many metres off, and how much of its size a plant of a rank has there.
 float PlantsLeft(float away, float distance, float whole);
 float PlantGrowth(float rank, float left);

@@ -26,4 +26,4 @@ materials:
   - material: tarmac
     surface: tarmac
 # What grows on them (defs/plants).
-plants: [grass]
+plants: [grass, long-grass]

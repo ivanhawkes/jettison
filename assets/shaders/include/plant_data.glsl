@@ -25,7 +25,7 @@ struct PlantModel
 	uvec4 grid;
 	// A dry one's colour, and the share of them.
 	vec4 dry;
-	// How much patches of it differ.
+	// x: how much patches of it differ, y: 1 where it stands in groups with none between.
 	vec4 vary;
 	// x: the patches' seed, y: how many are along a tile's side.
 	uvec4 field;
@@ -58,7 +58,8 @@ struct PlantInstance
 	uint turn;
 	// How far a metre up it leans along x and z, as two snorm16.
 	uint lean;
-	// The ground's colour there, the root of each, and 1 where the ground has one to give, as unorm8.
+	// The ground's colour there or its own dry one, the root of each, and how much of it the plant takes, as unorm8: up
+	// to a half by its kind's tint, past that all of it.
 	uint colour;
 	// The ground's normal's x and z, how much broader it is than its model over kPlantBroadest, and how far it has gone
 	// over to the ground's look, as snorm8.

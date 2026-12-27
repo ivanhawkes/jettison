@@ -276,7 +276,7 @@ void PlantRenderer::Collect(
 				    PlantSeed(plant.name, which), grid.cells, grid.clumps,
 				    static_cast<std::uint32_t>(kind)};
 				model.dry = plant.dry;
-				model.vary.x = plant.vary.y;
+				model.vary = {plant.vary.y, plant.grouped ? 1.0f : 0.0f, 0.0f, 0.0f};
 				model.field = {
 				    PlantSeed(plant.name, kMostPlantModels),
 				    static_cast<std::uint32_t>(std::max(std::lround(side / double{plant.vary.x}), 1L)),

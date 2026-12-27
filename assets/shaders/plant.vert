@@ -107,8 +107,8 @@ void main()
 #else
 	float high = clamp(inPosition.y / max(model.look.w, 0.01), 0.0, 1.0);
 	vec4 colour = unpackUnorm4x8(plant.colour);
-	float tint = mix(mix(1.0, model.look.x, high), 1.0, ground.w);
-	fragGround = vec4(colour.rgb * colour.rgb, colour.a * tint);
+	float tint = colour.a > 0.5 ? 1.0 : 2.0 * colour.a * mix(mix(1.0, model.look.x, high), 1.0, ground.w);
+	fragGround = vec4(colour.rgb * colour.rgb, tint);
 	fragNormal = normal;
 	fragRenderPosition = position;
 	fragPlant = vec4(high, model.look.y, ground.w, mix(1.0, turned.y, ground.w));

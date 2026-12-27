@@ -23,11 +23,11 @@ Split from [plants by the thousand](p6-ft-j136b-plants-by-the-thousand.md), whic
 ## Built
 
 - **Grass** on the sample's hills, wherever they are of grass: [what it is made from](../../../terrain.md#plants) and [how it is drawn](../../../rendering.md#plants).
+- **Long grass** (the user's: "there should be some groupings of long grass"), a kind of its own: 0.4 to 0.9 m high, its blades arching, some with heads of seeds and
+  some of straw, swaying more than the short. It stands in groups with short grass or bare ground between, here and there by itself and more where grass meets dirt, and by its own paint.
 
 ## What remains
 
-- **Long grass** (the user's): a kind of its own, 0.4 to 0.9 m high, its blades arching, some with seed heads and some of straw, swaying more. In groups with bare ground
-  or short grass between; here and there by itself, thicker where grass meets dirt, and by its own paint.
 - **Ground cover:** clover, a fern, two wildflowers and a low shrub.
 - **The add-on** paints a kind as it does a material, and the [artists' guide](../../../painting-ground.md) says how.
 

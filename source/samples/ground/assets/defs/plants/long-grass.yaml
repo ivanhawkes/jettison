@@ -1,0 +1,18 @@
+# Long grass in groups among the short, thicker where it meets dirt (docs/terrain.md, "Plants").
+version: 1
+models: [models/plants/long-grass.glb, models/plants/long-grass-seeds.glb]
+levels: [4, 9, 20]
+material: grass
+grows: [0.08, 0.4]
+grouped: true
+density: 12
+scale: [0.75, 1.3]
+lean: 16
+clumps: [3.2, 0]
+vary: [14, 0.2]
+dry: [0.27, 0.22, 0.11, 0.25]
+distance: 70
+sway: 0.09
+tint: 0.45
+through: 0.55
+shade: 0.3

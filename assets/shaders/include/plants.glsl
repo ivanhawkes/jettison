@@ -24,6 +24,11 @@ const float kPlantBroadest = 2.5f;
 // How much lower a plant is where its kind is thinnest between clumps, by how strong its clumps are.
 const float kPlantBetween = 0.4f;
 
+// How much a clump's noise is spread for a group, since most of it is near its middle, and how much of it a group's edge
+// goes over.
+const float kPlantClumpSpread = 1.5f;
+const float kPlantGroupEdge = 0.2f;
+
 // How much taller a plant is on the edge of where its kind grows, half of it there.
 const float kPlantEdge = 0.3f;
 
@@ -64,6 +69,14 @@ float PlantClump(uint seed, int row, int column, vec2 from)
 	    mix(PlantChance(PlantHashOf(seed, top + 1, left), 0u),
 	        PlantChance(PlantHashOf(seed, top + 1, left + 1), 0u), across),
 	    down);
+}
+
+// How thick a group stands at a place, from nought to one, where its kind is grouped: on the thickest of its clumps, as
+// much of the ground as it grows on there.
+float PlantGroup(float clump, float grown)
+{
+	float even = clamp(0.5f + (clump - 0.5f) * kPlantClumpSpread, 0.0f, 1.0f);
+	return clamp((even - (1.0f - grown)) / kPlantGroupEdge, 0.0f, 1.0f);
 }
 
 // The share of a kind's plants that stand so many metres off, of one drawn so far, near whom a share of whole do.

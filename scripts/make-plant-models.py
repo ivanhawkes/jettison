@@ -92,12 +92,36 @@ def export(name, levels):
         filepath=os.path.join(OUT, f'{name}.glb'), export_format='GLB', export_yup=True, export_animations=False)
 
 
-def tuft(name, seed, count, spread, height, reach, width):
-    """A clump of grass: each level's blades are the same ones, the last two's fewer of them and broader."""
+def seeded(blades, heads, root, turn, height, reach, segments, broad):
+    """A thin stem that nods, and the head of seeds at its end: two crossed spindles."""
+    way = Vector((math.cos(turn), math.sin(turn), 0.0))
+    across = Vector((-way.y, way.x, 0.0))
+    spine = [root + way * reach * at * at + UP * height * at for at in (index / segments for index in range(segments + 1))]
+    blades.ribbon(spine, [0.006 * broad] * (segments + 1), across, Vector())
+    along = (spine[-1] - spine[-2]).normalized()
+    foot = spine[-1] - along * HEAD * 0.2
+    places = [foot, foot + along * HEAD * 0.35, foot + along * HEAD + way * HEAD * 0.15]
+    for side in (across, across.cross(along).normalized())[:2 if segments > 1 else 1]:
+        heads.ribbon(places, [0.003 * broad, 0.008 * broad, 0.0], side, Vector())
+
+
+# The length of a head of seeds.
+HEAD = 0.14
+
+
+def tuft(name, seed, count, spread, height, reach, width, droop=1.0, heads=0, near=3):
+    """A clump of grass: each level's blades are the same ones, the last two's fewer of them and broader. The first of them
+    are stems with heads of seeds."""
     levels = []
-    for segments, every, broad in ((3, 1, 1.0), (2, 1, 1.15), (1, 2, 2.2), (1, 5, 5.0)):
+    for segments, every, broad in ((near, 1, 1.0), (2, 1, 1.25), (1, 2, 2.4), (1, 5, 5.0)):
         rng = random.Random(seed)
-        shape = Shape()
+        shape, seeds = Shape(), Shape()
+        for index in range(heads):
+            turn = index * 2.39996 + rng.uniform(-0.5, 0.5)
+            root = Vector((math.cos(turn), math.sin(turn), 0.0)) * spread * 0.4
+            tall, over = height * rng.uniform(1.05, 1.3), reach * rng.uniform(0.3, 0.7)
+            if index % min(every, 2) == 0:
+                seeded(shape, seeds, root, turn, tall, over, min(segments, 3), min(broad, 2.0))
         for index in range(count):
             # Turned on by the golden angle, so that no side of it is bare.
             turn = index * 2.39996 + rng.uniform(-0.5, 0.5)
@@ -108,10 +132,12 @@ def tuft(name, seed, count, spread, height, reach, width):
             over = reach * rng.uniform(0.4, 1.0) * (0.4 + 0.6 * out / spread)
             facing = turn + rng.uniform(-0.9, 0.9)
             if index % every == 0:
-                blade(shape, root, facing, tall, over, width * rng.uniform(0.8, 1.2) * broad, segments)
-        levels.append({'grass-blade': shape})
+                blade(shape, root, facing, tall, over, width * rng.uniform(0.8, 1.2) * broad, segments, droop=droop)
+        levels.append({'grass-blade': shape, 'grass-seed': seeds} if heads else {'grass-blade': shape})
     export(name, levels)
 
 
 tuft('grass-tuft', 1, 16, 0.12, 0.26, 0.15, 0.012)
 tuft('grass-spread', 2, 14, 0.16, 0.18, 0.20, 0.013)
+tuft('long-grass', 3, 20, 0.16, 0.62, 0.40, 0.012, droop=2.6, near=5)
+tuft('long-grass-seeds', 4, 14, 0.14, 0.58, 0.36, 0.012, droop=2.4, heads=5, near=5)

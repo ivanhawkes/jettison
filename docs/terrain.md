@@ -137,7 +137,9 @@ A terrain names its kinds, eight at most, by `plants: [grass, clover]`. Each is 
 version: 1
 models: [models/plants/grass-tuft.glb, models/plants/grass-spread.glb]   # as many of each, 4 at most
 levels: [4, 9, 20]     # metres off at which the next of a model's levels of detail is drawn
-material: grass        # grows by itself on this material of the ground, as much as there is of it
+material: grass        # grows by itself on this material of the ground
+grows: [1, 0]          # how much of it does amid the material, and besides where that gives way to another, 0 to 1
+grouped: false         # true: it stands in groups with none between, on as much of the ground as it grows on
 slope: [35, 25]        # degrees: none at the first, whole from the second; height the same, in metres
 density: 36            # plants a square metre, before clumps thin them
 scale: [0.75, 1.35]    # of the model, the least and the most
@@ -152,9 +154,9 @@ through: 0.45          # how much of the sun comes through it from behind
 shade: 0.35            # how much darker the ground is beneath it
 ```
 
-- **Where a kind grows** is its paint, `terrain/<name>/plants/<kind>/r0-c0.png`, a grey image as a [material's](#the-paint) is; or the weight of its
-  `material`; or, with both, the one times the other, so paint thins what would grow by itself. A kind with neither grows nowhere. Its slope and height
-  thin it as well, and none stands on a road or its shoulder.
+- **Where a kind grows** is its paint, `terrain/<name>/plants/<kind>/r0-c0.png`, a grey image as a [material's](#the-paint) is. One with a
+  `material` grows there by itself, and paint is over that: the middle grey, 128 of 255, leaves it as it is, white is all of it and black none. One with
+  neither grows nowhere. Its slope and height limit it whatever is painted, and none stands on a road or its shoulder.
 - **The cook** works that out, two texels a square, into an image a tile (`-plants.ktx2`, a kind a channel, and `-plants-b.ktx2` for a fifth and
   on), with one of the tile's heights and normals (`-heights.ktx2`), and the tile's ground's material names them. A tile where nothing grows has none.
   A stroke cooks that tile's paint again and no model, and a running debug game shows it.

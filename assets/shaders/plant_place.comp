@@ -57,6 +57,9 @@ const float kPatchLight = 0.5;
 const float kPatchDry = 2.0;
 const float kPatchYellow = 0.5;
 
+// How much of the ground's colour a grouped kind's root takes: it stands on what its kind is not the colour of.
+const float kGroupTakes = 0.35;
+
 shared uint standing[2];
 
 bool Hidden(vec4 sphere)
@@ -107,12 +110,14 @@ bool PlantOf(PlantPatch patchOf, PlantModel model, PlantTile tile, uvec2 cell, o
 	vec2 aside = vec2(PlantChance(hash, kCoverAcrossUse), PlantChance(hash, kCoverDownUse)) - 0.5;
 	float grown =
 	    Texel(cover, clamp(ivec2(floor(at * vec2(texels) + aside)), ivec2(0), texels - 1))[model.grid.w % 4u];
-	if (grown <= PlantChance(hash, kCoverUse))
-		return false;
+	bool grouped = model.vary.y != 0.0;
 	float clump = PlantClump(
-	    model.grid.x, tile.place.x * int(model.grid.z), tile.place.y * int(model.grid.z),
-	    at * float(model.grid.z));
-	if (PlantChance(hash, kClumpUse) < model.size.w * (1.0 - clump))
+	    grouped ? model.field.x + 2u : model.grid.x, tile.place.x * int(model.grid.z),
+	    tile.place.y * int(model.grid.z), at * float(model.grid.z));
+	if (grouped)
+		clump = PlantGroup(clump, grown);
+	if ((grouped ? clump : grown) <= PlantChance(hash, kCoverUse) ||
+	    PlantChance(hash, kClumpUse) < model.size.w * (1.0 - clump))
 		return false;
 
 	// The ground there: its height on the triangles it is cut in, as it is collided with, and its normal.
@@ -165,7 +170,7 @@ bool PlantOf(PlantPatch patchOf, PlantModel model, PlantTile tile, uvec2 cell, o
 	vec3 colour = far.rgb * (1.0 + model.vary.x * kPatchLight * (dry * 2.0 - 1.0));
 	colour = mix(colour, model.dry.rgb, isDry ? 1.0 : parched * kPatchYellow);
 	colour = mix(colour, far.rgb, blend);
-	float taken = coloured || isDry ? mix(1.0, grown, isDry ? 0.0 : 1.0 - blend) : 0.0;
+	float taken = isDry ? 1.0 : coloured ? 0.5 * mix(grouped ? kGroupTakes : grown, 1.0, blend) : 0.0;
 	plant.root = vec4(root, size);
 	plant.turn = packUnorm2x16(vec2(PlantChance(hash, kTurnUse), far.a));
 	plant.lean = packSnorm2x16(lean);

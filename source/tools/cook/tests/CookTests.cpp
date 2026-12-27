@@ -3882,11 +3882,31 @@ TEST_CASE("A terrain's plants grow by its ground, slope, height and paint, and n
 	    std::vector<std::string>{"materials/terrain/hills/r0-c0.material.yaml"});
 	CHECK(Grown(hills, "r0-c0", 1, 6, 2) == 255);
 
-	// A mask thins what follows a material too.
+	// Paint over what grows by itself: white is all, black is none and the middle grey leaves it as it
+	// was.
 	hills.Paint("plants/grass", 0, {16, 0}, {32, 32});
 	REQUIRE(hills.fixture.Run().refusals.empty());
 	CHECK(ParameterOf(Laid{hills, "r0-c0"}, "plants").x == 2.0f);
-	CHECK((static_cast<int>(ParameterOf(Laid{hills, "r0-c1"}, "plants").x) & 1) == 1);
+	CHECK(Grown(hills, "r0-c1", 0, 8, 8) == 255);
+	const int alone = open.At("grass", 0, 8, 8);
+	WriteGreyPng16(
+	    hills.fixture.source / "terrain/hills/plants/grass/r0-c0.png",
+	    std::vector<std::uint16_t>(std::size_t{32} * 32, 128 * 257), 32);
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	CHECK(std::abs(Grown(hills, "r0-c1", 0, 8, 8) - alone) <= 1);
+
+	// By itself it is as much as its file says, more where its material gives way to another.
+	WritePlant(hills, "grass", "material: grass\ngrows: [0.2, 0.8]\n");
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	int wrong = 0;
+	for (std::uint32_t row = 0; row < 16; ++row)
+		for (std::uint32_t column = 0; column < 16; ++column)
+		{
+			const double share = open.At("grass", 0, row, column) / 255.0;
+			const double grows = std::min((share * 0.2) + (4.0 * share * (1.0 - share) * 0.8), 1.0);
+			wrong += std::abs(Grown(hills, "r0-c1", 0, row, column) - (grows * 255.0)) > 2.0 ? 1 : 0;
+		}
+	CHECK(wrong == 0);
 
 	// With none it is as it was, to the byte.
 	WriteText(hills.Source(), source);

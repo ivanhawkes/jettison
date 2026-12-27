@@ -30,6 +30,10 @@ constexpr float kFurthestDrawn = 400.0f;
 constexpr std::size_t kMostModels = 4;
 constexpr std::size_t kMostLevels = 4;
 
+// The grey of a kind's paint, of 255, that leaves what grows by itself as it is
+// (jettison_ground.py's AS_IT_GROWS).
+constexpr double kAsItGrows = 128.0;
+
 
 bool Between(float value, float least, float most)
 {
@@ -48,6 +52,15 @@ double Ruled(const std::optional<glm::vec2> &rule, double value)
 {
 	return rule ? std::clamp((value - double{rule->x}) / (double{rule->y} - double{rule->x}), 0.0, 1.0)
 	            : 1.0;
+}
+
+
+// What grows by itself, painted over: as it is under kAsItGrows, none under black and whole under
+// white.
+double Painted(double grown, double paint)
+{
+	return paint <= kAsItGrows ? grown * paint / kAsItGrows
+	                           : grown + ((1.0 - grown) * (paint - kAsItGrows) / (kWhole - kAsItGrows));
 }
 
 
@@ -72,10 +85,11 @@ std::string ProblemOf(const Geometry::TerrainPlant &plant)
 	if (!Between(plant.vary.x, 1.0f, 1000.0f))
 		return "its patches are 1 to 1000 across";
 	for (const float share :
-	     {plant.clumps.y, plant.vary.y, plant.dry.r, plant.dry.g, plant.dry.b, plant.dry.a, plant.tint,
-	      plant.through, plant.shade})
+	     {plant.grows.x, plant.grows.y, plant.clumps.y, plant.vary.y, plant.dry.r, plant.dry.g,
+	      plant.dry.b, plant.dry.a, plant.tint, plant.through, plant.shade})
 		if (!Between(share, 0.0f, 1.0f))
-			return "how much it is thinned between clumps and varies, its dry colour and share, tint, "
+			return "how much of it grows, is thinned between clumps and varies, its dry colour and "
+			       "share, tint, "
 			       "through "
 			       "and shade are 0 to 1";
 	return {};
@@ -175,16 +189,23 @@ TileWeights PlantCover::Tile(const GridPlace &tile, const TileWeights &ground) c
 			const auto texel = static_cast<std::size_t>((row * side) + column);
 			for (const Kind &kind : kinds)
 			{
-				double grown =
-				    clear * Ruled(kind.pPlant->slope, lean) * Ruled(kind.pPlant->height, height);
+				double grown = 0.0;
 				if (kind.material)
-					grown *= ground.weights[(texel * ground.materials) + *kind.material] / kWhole;
+				{
+					const double share =
+					    ground.weights[(texel * ground.materials) + *kind.material] / kWhole;
+					const double edge = 4.0 * share * (1.0 - share);
+					grown = std::min(
+					    (share * double{kind.pPlant->grows.x}) + (edge * double{kind.pPlant->grows.y}),
+					    1.0);
+				}
 				if (kind.pMask != nullptr)
-					grown *= (*kind.pMask)[static_cast<std::size_t>(
-					             ((firstRow + row) * side * tiles) + firstColumn + column)] /
-					         kWhole;
-				else if (!kind.material)
-					grown = 0.0;
+				{
+					const double paint = (*kind.pMask)[static_cast<std::size_t>(
+					    ((firstRow + row) * side * tiles) + firstColumn + column)];
+					grown = kind.material ? Painted(grown, paint) : paint / kWhole;
+				}
+				grown *= clear * Ruled(kind.pPlant->slope, lean) * Ruled(kind.pPlant->height, height);
 				cover.weights.push_back(static_cast<std::uint8_t>(std::lround(grown * kWhole)));
 			}
 		}

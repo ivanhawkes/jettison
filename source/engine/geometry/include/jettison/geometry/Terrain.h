@@ -63,9 +63,16 @@ struct TerrainPlant
 	// the last still.
 	std::vector<float> levels;
 
-	// The terrain's material it grows on wherever that lies, which its mask then thins; where none is
-	// given it grows where its mask has it.
+	// The terrain's material it grows on by itself, and its mask has more or less of it there; where
+	// none is given it grows where its mask has it.
 	std::string material;
+
+	// How much of it grows there by itself amid that material, and how much where it gives way to
+	// another, from nought to one.
+	glm::vec2 grows{1.0f, 0.0f};
+
+	// Whether it stands in groups with none between, on as much of the ground as it grows on.
+	bool grouped{false};
 
 	// Where it grows besides, as a material lies by them (Cook::TerrainMaterial).
 	std::optional<glm::vec2> slope;
