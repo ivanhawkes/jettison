@@ -913,7 +913,8 @@ run draws at a time on the machine: another lane's waits for it, on `references.
 - its program exits non-zero;
 - the validation layer reported anything;
 - there is no reference;
-- any pixel differs from the reference by more than 2% (`magick compare -metric AE -fuzz 2%`). The
+- any pixel differs from the reference by more than ImageMagick's fuzz of 2%, which is 8 of a channel's 255
+  (`magick compare -metric AE -fuzz 2%`; the number it says is a sum of the differences, and not a count). The
   fuzz absorbs another machine's lavapipe rounding a little differently; since a capture does not
   vary with load, a pixel past it is a change.
 

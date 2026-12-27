@@ -186,16 +186,16 @@ for index in "${!names[@]}"; do
 	differing="$(magick compare -metric AE -fuzz 2% "$frames_dir/$name.png" "$out_dir/$name.png" \
 		"$out_dir/$name-diff.png" 2>&1 >/dev/null || true)"
 	differing="${differing%% *}"
-	# ImageMagick can count a pixel that differs in part as a fraction of one ("2.14118"): a count
-	# of pixels, rounded up, is what is allowed.
+	# ImageMagick 7.1.2's AE adds up how far each pixel past the fuzz differs ("2.14118"), and does not
+	# count them: any at all is over none, so it is rounded up. The picture shows how many.
 	if [[ "$differing" =~ ^[0-9]+\.[0-9]+$ ]]; then
 		differing="$(awk -v count="$differing" 'BEGIN { whole = int(count); print (count > whole) ? whole + 1 : whole }')"
 	fi
 	if ! [[ "$differing" =~ ^[0-9]+$ ]] || [ "$differing" -gt "$allowed" ]; then
-		echo "capture: $name: $differing pixels differ from the reference, of $allowed allowed (see $out_dir/$name-diff.png)" >&2
+		echo "capture: $name: differs from the reference by $differing, of $allowed allowed (a sum, and not a count of pixels; see $out_dir/$name-diff.png)" >&2
 		status=1
 	else
-		echo "capture: $name: $differing pixels differ, of $allowed allowed"
+		echo "capture: $name: differs by $differing, of $allowed allowed"
 	fi
 done
 exit "$status"
