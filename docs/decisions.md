@@ -1346,6 +1346,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   interface so audio links no physics, and eased over 250 ms, which hides that a ray says only yes or no. An
   entity's sound is occluded unless it says otherwise; an event's only if it says so, since what is placed at a berth
   is often inside the platform's body. [Audio](audio.md#muffling-and-occlusion)
+- **A bus gives way to what is heard on another after the player's volume** (2026-12-27, J147; a best guess, open to change).
+  Before it, a voice the player has muted would still push the music down, for no reason they could hear. The cost is that
+  a voice turned well down may fall under the rule's threshold in its quiet parts. The rules are given as the
+  audio system starts, so the mix thread reads them with nothing shared. [Audio](audio.md#giving-way)
 
 ## Animation and cinematics
 

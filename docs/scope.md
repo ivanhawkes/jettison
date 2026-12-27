@@ -284,7 +284,7 @@ How: [audio](audio.md).
 | Positional sound, buses, music decoded as it plays | In | miniaudio behind an engine interface, listener-relative in double precision |
 | Doppler, sounds that follow a drive, and occlusion | In | [J21](kanban/03-done/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md): an engine's, a thruster's or a door motor's loop as data; how far sound carries, a vacuum's silence included, is the game's |
 | Tags and cues | Open | One way to say what is so and what happens, which sounds and the rest answer ([J157](kanban/01-to-do/audio-and-animation/p2-ft-j157-tags-and-cues-anything-answers.md)) |
-| Ducking | Open | Music gives way to speech ([J147](kanban/01-to-do/audio-and-animation/p3-ft-j147-music-lowered-under-speech.md)) |
+| Ducking | In | Music gives way to speech, by rules a game writes as data ([J147](kanban/03-done/audio-and-animation/p3-ft-j147-music-lowered-under-speech.md)) |
 | Reverb | Open | By the room the listener is in ([J148](kanban/01-to-do/audio-and-animation/p4-ft-j148-the-sound-of-a-room.md)) |
 | Sounds for simulation events | In | A game maps events to sounds as data |
 

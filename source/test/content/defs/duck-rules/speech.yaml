@@ -1,0 +1,11 @@
+version: 1
+# Music and effects step back while a voice is heard, a film's or a line's: the audio suite's rule.
+listen: voice
+lower: [music, effects]
+decibels: 12
+# Full scale is 0: well under a quiet voice, well over a recording's hiss.
+thresholdDecibels: -40
+attackSeconds: 0.15
+# Longer than the gaps between words, so the music does not rise into them.
+holdSeconds: 0.6
+releaseSeconds: 1

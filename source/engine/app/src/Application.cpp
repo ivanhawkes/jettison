@@ -71,6 +71,7 @@
 #include <jettison/app/Game.h>
 #include <jettison/app/Mounts.h>
 #include <jettison/app/Obstruction.h>
+#include <jettison/audio/DuckRules.h>
 
 namespace Jettison::App
 {
@@ -1372,6 +1373,7 @@ void Application::InitResources()
 	Sim::RegisterSaveTypes();
 	Host::RegisterWorldContentTypes();
 	Audio::RegisterTypes();
+	Audio::RegisterDuckRules();
 	RegisterModTypes();
 	m_registrationClosed.emplace();
 }
@@ -1501,6 +1503,10 @@ void Application::InitAudio()
 	if (m_arguments.smokeTest || m_arguments.noSound)
 		options.output = m_arguments.frameStep > 0.0 ? Audio::Output::None : Audio::Output::Null;
 	m_mixesFrames = options.output == Audio::Output::None;
+	Sim::DefinitionRegistry duckRules(m_assets);
+	duckRules.Load<Audio::DuckRule>(
+	    Audio::kDuckRuleDirectory, Serialise::FormatVersion{Audio::kDuckRuleVersion});
+	options.duckRules = Audio::DuckRules(duckRules);
 	m_pAudio = std::make_unique<Audio::AudioSystem>(m_assets, options);
 	for (const Audio::Bus bus : Audio::kBuses)
 		m_pAudio->SetBusVolume(bus, SettingVolume(bus));

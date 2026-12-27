@@ -76,9 +76,34 @@ enum class Output : std::uint8_t
 	None
 };
 
+// Buses that give way while another is heard: music under speech. A definition (audio/DuckRules.h).
+struct DuckRule
+{
+	Bus listen{Bus::Voice};
+	std::vector<Bus> lower;
+
+	// How far they go down.
+	float decibels{12.0f};
+
+	// How loud the bus listened to is when it counts as heard, a peak in decibels of full scale (0), at
+	// the volume the player has the bus at, whatever master is at.
+	float thresholdDecibels{-40.0f};
+
+	// How long they take to go all the way down; how long they stay there once the bus is quiet, which
+	// is what keeps them down between words; and how long they take to come all the way back.
+	float attackSeconds{0.15f};
+	float holdSeconds{0.6f};
+	float releaseSeconds{1.0f};
+};
+
 struct AudioOptions
 {
 	Output output{Output::Device};
+
+	// For as long as the system lives, as DuckRules reads them. A bus is lowered by the deepest of
+	// those lowering it, apart from its volume, which BusVolume gives as it was set. With none the mix
+	// is left as it is, to the bit.
+	std::vector<DuckRule> duckRules{};
 };
 
 // Counts since the system was made, for the tests and the smoke test.

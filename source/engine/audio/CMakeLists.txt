@@ -13,11 +13,15 @@ jettison_add_module(audio
 	HEADERS
 		include/jettison/audio/AudioSystem.h
 		include/jettison/audio/DrivenSounds.h
+		include/jettison/audio/DuckRules.h
 		include/jettison/audio/EventSounds.h
 		include/jettison/audio/SoundSources.h
 	SOURCES
 		src/AudioSystem.cpp
 		src/DrivenSounds.cpp
+		src/DuckNode.cpp
+		src/DuckNode.h
+		src/DuckRules.cpp
 		src/EventSounds.cpp
 		src/Follow.h
 		src/SoundSources.cpp

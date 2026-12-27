@@ -1,5 +1,6 @@
 #include <jettison/audio/AudioSystem.h>
 
+#include "DuckNode.h"
 #include "MiniaudioAllocator.h"
 
 #include <jettison/audio/EventSounds.h>
@@ -812,16 +813,24 @@ class AudioState
 		for (const Bus bus : kBuses)
 		{
 			Muffle &pMuffle = m_busMuffles[BusIndex(bus)];
-			Check(
-			    MakeMuffle(
-			        bus == Bus::Master ? ma_engine_get_endpoint(&m_engine)
-			                           : &m_buses[BusIndex(Bus::Master)],
-			        pMuffle),
-			    "a bus");
+			ma_node *pInto = bus == Bus::Master ? ma_engine_get_endpoint(&m_engine)
+			                                    : &m_buses[BusIndex(Bus::Master)];
+			ma_uint32 input = 0;
+			if (m_pDuck)
+			{
+				pInto = m_pDuck.get();
+				input = static_cast<ma_uint32>(BusIndex(bus));
+			}
+			Check(MakeMuffle(pInto, pMuffle, input), "a bus");
 			ma_sound_group_config group = ma_sound_group_config_init_2(&m_engine);
 			group.pInitialAttachment = pMuffle.get();
 			Check(ma_sound_group_init_ex(&m_engine, &group, &m_buses[BusIndex(bus)]), "a bus");
 			++m_busesMade;
+			if (bus == Bus::Master && !options.duckRules.empty())
+				Check(
+				    DuckNode::Make(
+				        m_engine, options.duckRules, &m_buses[BusIndex(Bus::Master)], m_pDuck),
+				    "the duck rules");
 		}
 		if (m_device)
 			Core::Log(
@@ -848,6 +857,7 @@ class AudioState
 			ma_sound_group_uninit(&m_buses[bus]);
 		for (Muffle &pMuffle : m_busMuffles)
 			pMuffle.reset();
+		m_pDuck.reset();
 		if (m_engineMade)
 			ma_engine_uninit(&m_engine);
 		if (m_contextMade)
@@ -865,8 +875,8 @@ class AudioState
 	AudioState &operator=(const AudioState &) = delete;
 
 
-	// A muffle, clear, that plays into the node given.
-	ma_result MakeMuffle(ma_node *pInto, Muffle &pMuffle)
+	// A muffle, clear, that plays into the node given, by its input of that index.
+	ma_result MakeMuffle(ma_node *pInto, Muffle &pMuffle, ma_uint32 input = 0)
 	{
 		auto pNode = std::make_unique<MuffleNode>();
 		pNode->pAllocation = &m_engine.allocationCallbacks;
@@ -879,7 +889,7 @@ class AudioState
 		if (result != MA_SUCCESS)
 			return result;
 		pMuffle.reset(pNode.release());
-		return ma_node_attach_output_bus(&pMuffle->base, 0, pInto, 0);
+		return ma_node_attach_output_bus(&pMuffle->base, 0, pInto, input);
 	}
 
 
@@ -1239,6 +1249,9 @@ class AudioState
 
 	// Each bus's, between it and master, or master and the output.
 	std::array<Muffle, kBuses.size()> m_busMuffles;
+
+	// Between the buses under master and master, with rules; null without.
+	DuckNode::Handle m_pDuck;
 	bool m_logMade{false};
 	bool m_resourcesMade{false};
 	bool m_contextMade{false};

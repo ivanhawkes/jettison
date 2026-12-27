@@ -3,6 +3,7 @@
 #include <jettison/animation/RigLoader.h>
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/audio/DrivenSounds.h>
+#include <jettison/audio/DuckRules.h>
 #include <jettison/audio/EventSounds.h>
 #include <jettison/audio/SoundSources.h>
 #include <jettison/core/Bytes.h>
@@ -1006,8 +1007,11 @@ TEST_CASE("Audio: a start-up that fails releases all it made, and can be tried a
 			Audio::MiniaudioAllocator() = {};
 		}
 	} restore;
+	// With a rule, whose node the buses play into.
+	const Audio::AudioOptions options{
+	    .output = Audio::Output::None, .duckRules = {{.lower = {Bus::Music}}}};
 	{
-		const AudioSystem audio(scratch.Files(), NoDevice());
+		const AudioSystem audio(scratch.Files(), options);
 	}
 	const std::size_t made = heap.made;
 	REQUIRE(made > 0);
@@ -1022,7 +1026,7 @@ TEST_CASE("Audio: a start-up that fails releases all it made, and can be tried a
 		heap = {.failFrom = failFrom, .blocks = {}};
 		try
 		{
-			const AudioSystem audio(scratch.Files(), NoDevice());
+			const AudioSystem audio(scratch.Files(), options);
 		}
 		catch (const std::runtime_error &error)
 		{
@@ -2022,6 +2026,220 @@ TEST_CASE("Audio: a muffled sound, or a bus, is quieter and duller, eased in and
 		CHECK(Steepest(easing) < steepest * 1.05);
 		CHECK(Steepest(back) < steepest * 1.05);
 	}
+}
+
+
+namespace
+{
+// Two words of 0.3 s with a gap of 0.4 s between, from a second in, then silence for
+// good, as a film's stream has: each a hump so slow that no edge of its own could pass for a click.
+class WordsFeed : public Audio::StreamFeed
+{
+  public:
+	std::uint32_t Channels() const override
+	{
+		return 1;
+	}
+
+
+	std::uint32_t SampleRate() const override
+	{
+		return 48000;
+	}
+
+
+	void Read(std::span<float> interleaved) override
+	{
+		for (float &sample : interleaved)
+		{
+			const double at = static_cast<double>(m_read++) / kRate;
+			sample = 0.0f;
+			for (const double word : {1.0, 1.7})
+				if (at >= word && at < word + 0.3)
+				{
+					const double wave = std::sin(std::numbers::pi * (at - word) / 0.3);
+					sample = static_cast<float>(0.25 * wave * wave);
+				}
+		}
+	}
+
+  private:
+	std::size_t m_read{0};
+};
+
+
+std::vector<Audio::DuckRule> LoadedRules(const Vfs::FileSystem &files)
+{
+	Audio::RegisterDuckRules();
+	Sim::DefinitionRegistry definitions(files);
+	definitions.Load<Audio::DuckRule>(
+	    Audio::kDuckRuleDirectory, Serialise::FormatVersion{Audio::kDuckRuleVersion});
+	return Audio::DuckRules(definitions);
+}
+
+
+// From one time to another, in seconds.
+std::span<const float> Between(const std::vector<float> &samples, double from, double to)
+{
+	const auto first = static_cast<std::size_t>(std::lround(from * kRate));
+	return std::span{samples}.subspan(first, static_cast<std::size_t>(std::lround(to * kRate)) - first);
+}
+
+
+double Lowered(double decibels)
+{
+	return std::pow(10.0, -decibels / 20.0);
+}
+} // namespace
+
+
+TEST_CASE("Audio: speech lowers the music as the test content's rule says, held between its words")
+{
+	Scratch scratch;
+	scratch.Put("music.wav", Tones({200.0}, 0.2));
+	scratch.Put("effect.wav", Tones({500.0}, 0.2));
+	scratch.Put("ui.wav", Tones({900.0}, 0.2));
+	Vfs::FileSystem content;
+	content.AddMount({"content", JETTISON_TEST_CONTENT_DIR, false});
+	const std::vector<Audio::DuckRule> rules = LoadedRules(content);
+	REQUIRE(rules.size() == 1);
+	const Audio::DuckRule &rule = rules.front();
+	REQUIRE(rule.listen == Bus::Voice);
+	REQUIRE(rule.lower == std::vector{Bus::Music, Bus::Effects});
+
+	const auto render = [&]
+	{
+		AudioSystem audio(scratch.Files(), {.output = Audio::Output::None, .duckRules = rules});
+		audio.SetBusVolume(Bus::Music, 0.5f);
+		audio.PlayMusic("music.wav");
+		audio.PlayFlat("effect.wav", Bus::Effects, true);
+		audio.PlayFlat("ui.wav", Bus::Ui, true);
+		audio.PlayStream(std::make_shared<WordsFeed>(), Bus::Voice, glm::dvec3{0.0}, kNear);
+		return Hear(
+		    audio, 270, [&](int) { CHECK(audio.BusVolume(Bus::Music) == doctest::Approx(0.5f)); });
+	};
+	const std::vector<float> heard = render();
+	const double down = Lowered(rule.decibels);
+
+	// A stream that is silent so far lowers nothing.
+	CHECK(Level(Between(heard, 0.5, 1.0), 200.0) == doctest::Approx(0.1).epsilon(0.01));
+	CHECK(Level(Between(heard, 0.5, 1.0), 500.0) == doctest::Approx(0.2).epsilon(0.01));
+
+	// Down within the attack of the first word being heard, some 0.02 s after it starts, by all the
+	// rule says, and not back up between the words or before the hold is over.
+	const double lowBy = 1.0 + 0.03 + static_cast<double>(rule.attackSeconds);
+	CHECK(Level(Between(heard, 1.08, 1.1), 200.0) > 0.1 * down * 1.2);
+	for (double at = lowBy; at < 1.95 + static_cast<double>(rule.holdSeconds); at += 0.05)
+	{
+		CAPTURE(at);
+		CHECK(Level(Between(heard, at, at + 0.05), 200.0) == doctest::Approx(0.1 * down).epsilon(0.02));
+		CHECK(Level(Between(heard, at, at + 0.05), 500.0) == doctest::Approx(0.2 * down).epsilon(0.02));
+	}
+
+	// Then up over the release, and no sooner.
+	const double back = 2.03 + static_cast<double>(rule.holdSeconds + rule.releaseSeconds);
+	CHECK(Level(Between(heard, back - 0.3, back - 0.25), 200.0) < 0.08);
+	CHECK(Level(Between(heard, back, back + 0.5), 200.0) == doctest::Approx(0.1).epsilon(0.01));
+	CHECK(Level(Between(heard, back, back + 0.5), 500.0) == doctest::Approx(0.2).epsilon(0.01));
+
+	// A bus the rule does not name is as it was, and it is all the same every run.
+	CHECK(Level(Between(heard, lowBy, 2.0), 900.0) == doctest::Approx(0.2).epsilon(0.01));
+	CHECK(render() == heard);
+
+	// Nor is there a click: over a tone so low that a step in its volume is steeper than it ever is.
+	scratch.Put("low.wav", Tones({50.0}, 0.2));
+	AudioSystem audio(scratch.Files(), {.output = Audio::Output::None, .duckRules = rules});
+	audio.PlayMusic("low.wav");
+	audio.PlayStream(std::make_shared<WordsFeed>(), Bus::Voice, glm::dvec3{0.0}, kNear);
+	CHECK(Steepest(Between(Hear(audio, 270), 0.5, 4.5)) < SteepestOf(0.2, 50.0) * 1.2);
+}
+
+
+TEST_CASE("Audio: a voice the player has muted lowers nothing, and one that is over holds nothing down")
+{
+	Scratch scratch;
+	scratch.Put("music.wav", Tones({200.0}, 0.2));
+	const std::vector<Audio::DuckRule> rules{{.lower = {Bus::Music}}};
+
+	// To the bit, what it is with no rule.
+	const auto muted = [&](const std::vector<Audio::DuckRule> &given)
+	{
+		AudioSystem audio(scratch.Files(), {.output = Audio::Output::None, .duckRules = given});
+		audio.SetBusVolume(Bus::Voice, 0.0f);
+		audio.PlayMusic("music.wav");
+		audio.PlayStream(std::make_shared<WordsFeed>(), Bus::Voice, glm::dvec3{0.0}, kNear);
+		return Hear(audio, 150);
+	};
+	CHECK(muted(rules) == muted({}));
+
+	// The rule's time runs on through a silence, so music that starts after it starts at its own level.
+	AudioSystem audio(scratch.Files(), {.output = Audio::Output::None, .duckRules = rules});
+	const Audio::SourceHandle voice =
+	    audio.PlayStream(std::make_shared<ToneFeed>(1), Bus::Voice, glm::dvec3{0.0}, kNear);
+	Hear(audio, 30);
+	audio.Stop(voice);
+	Hear(audio, 120);
+	audio.PlayMusic("music.wav");
+	CHECK(Level(Hear(audio, 6), 200.0) == doctest::Approx(0.2).epsilon(0.01));
+}
+
+
+TEST_CASE("Audio: of the rules that lower a bus the deepest wins, and no rule sets off another")
+{
+	Scratch scratch;
+	scratch.Put("music.wav", Tones({200.0}, 0.2));
+	scratch.Put("ui.wav", Tones({900.0}, 0.2));
+	AudioSystem audio(
+	    scratch.Files(), {.output = Audio::Output::None,
+	                      .duckRules = {
+	                          {.listen = Bus::Voice, .lower = {Bus::Music}, .decibels = 6.0f},
+	                          {.listen = Bus::Effects, .lower = {Bus::Music}, .decibels = 12.0f},
+	                          {.listen = Bus::Music,
+	                           .lower = {Bus::Ui},
+	                           .decibels = 20.0f,
+	                           .thresholdDecibels = -20.0f}}});
+	const auto levels = [&]
+	{
+		Hear(audio, 120);
+		const std::vector<float> heard = Hear(audio, 30);
+		return std::pair{Level(heard, 200.0), Level(heard, 900.0)};
+	};
+	audio.PlayMusic("music.wav");
+	audio.PlayFlat("ui.wav", Bus::Ui, true);
+	CHECK(levels().first == doctest::Approx(0.2).epsilon(0.01));
+	audio.PlayStream(std::make_shared<ToneFeed>(1), Bus::Voice, glm::dvec3{0.0}, kNear);
+	CHECK(levels().first == doctest::Approx(0.2 * Lowered(6.0)).epsilon(0.01));
+	const Audio::SourceHandle effect =
+	    audio.PlayStream(std::make_shared<ToneFeed>(1), Bus::Effects, glm::dvec3{0.0}, kNear);
+
+	// The music is now under the last rule's threshold, which hears it as it was before it was lowered.
+	const auto [music, ui] = levels();
+	CHECK(music == doctest::Approx(0.2 * Lowered(12.0)).epsilon(0.01));
+	CHECK(ui == doctest::Approx(0.2 * Lowered(20.0)).epsilon(0.01));
+	audio.Stop(effect);
+	CHECK(levels().first == doctest::Approx(0.2 * Lowered(6.0)).epsilon(0.01));
+}
+
+
+TEST_CASE("Audio: a duck rule that no mix can follow is refused, naming the definition")
+{
+	const auto refusal = [](const std::string &text)
+	{
+		Scratch scratch;
+		scratch.Put("defs/duck-rules/bad.yaml", "version: 1\n" + text);
+		return Test::Refusal([&] { LoadedRules(scratch.Files()); });
+	};
+	const std::string music = "lower: [music]\n";
+	CHECK(refusal("listen: voice\n") == "defs/duck-rules/bad: lowers no bus");
+	CHECK(refusal("listen: master\n" + music).find("listens to master") != std::string::npos);
+	CHECK(refusal("listen: music\n" + music).find("the bus it listens to") != std::string::npos);
+	CHECK(refusal("lower: [music, master]\n").find("lowers master") != std::string::npos);
+	CHECK(refusal(music + "decibels: 0\n").find("decibels above 0") != std::string::npos);
+	CHECK(refusal(music + "thresholdDecibels: .nan\n").find("threshold") != std::string::npos);
+	CHECK(refusal(music + "attackSeconds: 0\n").find("attack") != std::string::npos);
+	CHECK(refusal(music + "releaseSeconds: 0\n").find("release") != std::string::npos);
+	CHECK(refusal(music + "holdSeconds: -1\n").find("hold") != std::string::npos);
+	CHECK(refusal(music).empty());
 }
 
 

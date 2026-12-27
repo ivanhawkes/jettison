@@ -24,6 +24,7 @@ sees it: it raises events, and presentation decides what the player hears
 | Event sound | A [definition](glossary.md#definition) (`Audio::EventSound`, under `defs/sounds`) mapping a simulation event's type, or a clip's event by name, to a sound. |
 | Sound component | `Audio::SoundComponent`: a looping sound on a presentation [entity](glossary.md#entity), heard from where the entity is. |
 | Driven sound | A definition (`Audio::DrivenSound`, under `defs/driven-sounds`): a loop, or a few layers of one, whose volume and pitch follow a **drive**, a value from 0 to 1 a game sets each frame ([driven sounds](#driven-sounds)). |
+| Duck rule | A definition (`Audio::DuckRule`, under `defs/duck-rules`): buses that give way while another is heard ([giving way](#giving-way)). |
 | Muffled | Quieter and duller, by an amount from 0 to 1: a sound's or a bus's, set by a game, or a sound's while something stands before it ([muffling and occlusion](#muffling-and-occlusion)). |
 | Output | Where the mix goes (`Audio::Output`): the playback device, miniaudio's null backend, or none. |
 
@@ -50,6 +51,44 @@ the next sound to start, and one that has never mixed, as at start-up, takes the
 `effects`, `ui` and `voice` (`BusName`, `BusFromName`) are the ones the settings and the console
 use. A source also has a volume of its own (`SetVolume`), under its bus's, and a pitch (`SetPitch`, 1
 as it was made), which miniaudio takes down to a thousandth.
+
+#### Giving way
+
+A **duck rule** lowers some buses while another is heard: the music and the effects under speech. It says which bus
+is listened to and which give way (`listen`, `lower`), by how many decibels, how loud the first must be to count
+as heard (`thresholdDecibels`, a peak, full scale being 0), and how long the others take to go down, stay there
+once it is quiet, and come back (`attackSeconds`, `holdSeconds`, `releaseSeconds`).
+
+- **By what is heard.** The level is the bus's own samples in the mix, so a film's stream that is silent lowers
+  nothing. It is taken after the player's volume for that bus and its muffle: a voice the player has muted lowers
+  nothing, and one turned well down lowers the others only where it is still over the threshold. Master's volume is
+  not in it, since it changes every bus alike.
+- **No pumping.** The hold is what keeps the music down between words, so it is longer than the gaps between them. The
+  level counts for 20 ms after a peak (`kPeakSeconds`), as a wave passes through nothing twice a cycle.
+- **No click.** What a bus is lowered by moves a step each sample, even in decibels, and a rule quicker than 5 ms is refused.
+- **Apart from the player's volumes.** `BusVolume`, and so a setting, is what was set, whatever a rule is doing.
+- **More than one rule.** A bus is lowered by the deepest of the rules lowering it, not by their sum, and each rule
+  hears its bus as it is before any lowers it, so no rule sets off another.
+
+The rules are given to the system as it starts (`AudioOptions::duckRules`), and stand for as long as it does. With any,
+the four buses meet in one node of the engine's (`DuckNode`) before master, which hears them all over the same
+samples; it allocates and locks nothing as it mixes. With none there is no such node, and the mix is to the bit what
+it was before there were rules. Which rules a game wants is its own: the engine ships none, and the test content
+one, `source/test/content/defs/duck-rules/speech.yaml`:
+
+```yaml
+version: 1
+listen: voice
+lower: [music, effects]
+decibels: 12
+thresholdDecibels: -40
+attackSeconds: 0.15
+holdSeconds: 0.6
+releaseSeconds: 1
+```
+
+`DuckRules` reads them from a definition registry, refusing by name one that no mix could follow: a rule that listens to
+master or lowers it, or lowers the bus it listens to.
 
 ### Sources
 
@@ -510,7 +549,7 @@ scene.emplace_or_replace<Scene::CameraPoseComponent>(
 
 ### In the shell
 
-The shell makes the audio system at start-up, sets each bus from the settings (`audio.master`,
+The shell makes the audio system at start-up with the content's duck rules, sets each bus from the settings (`audio.master`,
 `audio.music`, ... in the config's user layer, 1 when unset), and plays `audio/music/drift.flac`
 if the content has it, as the test content does. Three console commands drive it:
 
@@ -534,6 +573,8 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
 - A sound an event starts keeps the place it started from and has no velocity, so no Doppler. A turning body's
   parts have its centre's velocity, and a camera a sequence has hears no shift.
 - The cost of the muffling nodes in the mix, and of the rays, is not measured, only bounded and counted.
+- A duck rule is fixed as the system starts, and hears a peak, so a pop on the bus it listens to counts as speech for
+  the length of its hold.
 - A playlist is a list given in code: there is no playlist definition, and no shuffle (a game
   shuffles the list it passes). The shell plays its one piece, not a playlist.
 - WAV, FLAC and MP3 only.
@@ -557,6 +598,8 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
   `SoundSources`.
 - `source/engine/audio/include/jettison/audio/DrivenSounds.h`: `DrivenSound`,
   `DrivenSoundComponent` and `DrivenSounds`.
+- `source/engine/audio/include/jettison/audio/DuckRules.h`: the duck rules' definitions; `src/DuckNode.h`, what
+  lowers the buses in the mix.
 - `source/engine/scene/include/jettison/scene/SimProxies.h`: `CarriedBy` and `CameraCarriedBy`.
 - `source/engine/app/include/jettison/app/Obstruction.h`: what stands before a sound, by a ray.
 - `source/engine/audio/tests/AudioTests.cpp`: the suite, mixed with no device.
