@@ -34,6 +34,9 @@ constexpr std::size_t kMostLevels = 4;
 // (jettison_ground.py's AS_IT_GROWS).
 constexpr double kAsItGrows = 128.0;
 
+// How near a hole nothing grows, in squares: as far as a texel's cover reaches when it is drawn.
+constexpr double kClearOfHoles = 0.5;
+
 
 bool Between(float value, float least, float most)
 {
@@ -184,6 +187,14 @@ TileWeights PlantCover::Tile(const GridPlace &tile, const TileWeights &ground) c
 				    clear, 1.0 - std::max(
 				                     RoadLaid(road, double{m_source.spacing} / kPaintTexels),
 				                     ShoulderLaid(road)));
+			for (const double down : {-kClearOfHoles, 0.0, kClearOfHoles})
+				for (const double along : {-kClearOfHoles, 0.0, kClearOfHoles})
+					if (m_field.IsOpen(
+					        glm::dvec2{
+					            (static_cast<double>(m_source.squares) * tile.column) + x + along,
+					            (static_cast<double>(m_source.squares) * tile.row) + z + down} *
+					        double{m_source.spacing}))
+						clear = 0.0;
 			const auto texel = static_cast<std::size_t>((row * side) + column);
 			for (const Kind &kind : kinds)
 			{

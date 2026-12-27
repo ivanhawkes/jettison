@@ -175,10 +175,10 @@ struct Drive
 
 
 	// What the hills are of there, by a ray at them alone.
-	std::string_view Surface(double x, double z) const
+	std::string_view Surface(double x, double z, double from = 60.0) const
 	{
 		const auto hit =
-		    physics.CastRay(Sample::GroundFrame(), {x, 60.0, z}, -kUp, 120.0, {.ignore = rover});
+		    physics.CastRay(Sample::GroundFrame(), {x, from, z}, -kUp, 120.0, {.ignore = rover});
 		REQUIRE(hit);
 		const auto &body = world.Registry().get<Physics::Body>(hit->entity);
 		const Physics::ShapeDefinition *pShape = physics.FindShapeDefinition(body.shape);
@@ -458,6 +458,75 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "Hills: the rover drives into the cave through the hole in the hillside, turns round and drives "
+    "out")
+{
+	// In by its mouth and round its bend, about its chamber, and back (scripts/make-landforms.py).
+	const std::vector<glm::dvec2> way{{-165.0, 25.0}, {-152.0, 24.7}, {-146.0, 22.3}, {-140.0, 16.5},
+	                                  {-134.4, 11.4}, {-136.0, 6.4},  {-140.6, 7.4},  {-141.2, 12.6},
+	                                  {-142.4, 18.2}, {-146.6, 22.6}, {-153.0, 24.7}, {-166.0, 25.0},
+	                                  {-184.0, 25.0}};
+	constexpr std::size_t kInside = 2;
+	constexpr std::size_t kOutside = 11;
+	Drive drive{-184.0, 25.0, -90.0};
+	const Drawn drawn;
+	CHECK(std::isnan(drawn.At(-160.0, 25.0)));
+
+	std::size_t next = 0;
+	std::size_t steps = 0;
+	std::size_t down = 0;
+	std::size_t onRock = 0;
+	std::size_t inside = 0;
+	std::size_t covered = 0;
+	double highest = -1.0;
+	for (; steps < 6000 && next < way.size(); ++steps)
+	{
+		const Sim::Transform &at = drive.At();
+		const glm::dvec2 to = way[next] - glm::dvec2{at.position.x, at.position.z};
+		if (glm::length(to) < 2.0)
+		{
+			++next;
+			continue;
+		}
+		const glm::dvec3 ahead = at.orientation * glm::dvec3{0.0, 0.0, -1.0};
+		const double off =
+		    std::atan2((ahead.z * to.x) - (ahead.x * to.y), (ahead.x * to.x) + (ahead.z * to.y));
+		const glm::vec3 moving = drive.world.Registry().get<Physics::Velocity>(drive.rover).linear;
+		drive.Step(
+		    glm::length(moving) < 3.0f ? 0.6f : 0.0f,
+		    static_cast<float>(std::clamp(2.0 * off, -1.0, 1.0)));
+		const std::vector<glm::dvec3> contacts = drive.Contacts();
+		down += contacts.size();
+		if (next < kInside || next >= kOutside)
+			continue;
+		++inside;
+		for (const glm::dvec3 &contact : contacts)
+			highest = std::max(highest, contact.y);
+		onRock += drive.Surface(at.position.x, at.position.z, at.position.y) == "rock" ? 1 : 0;
+		const auto roof = drive.physics.CastRay(
+		    Sample::GroundFrame(), at.position, kUp, 20.0, {.ignore = drive.rover});
+		covered += roof && roof->distance > 1.5 ? 1 : 0;
+	}
+	MESSAGE(
+	    steps, " steps, ", inside, " of them inside, wheels down ",
+	    25.0 * static_cast<double>(down) / static_cast<double>(steps), "%, up to ", highest,
+	    " m there");
+	CHECK(next == way.size());
+	CHECK(static_cast<double>(down) > 0.95 * 4.0 * static_cast<double>(steps));
+	CHECK(covered == inside);
+	CHECK(onRock == inside);
+
+	// On its floor, under the hill that stands 8 m and more over it.
+	CHECK(highest < 0.7);
+	CHECK(drive.Surface(-141.0, 17.0) != "rock");
+	CHECK(*drive.Ground(-141.0, 17.0) > 8.0);
+
+	// The same in every build, as below.
+	CHECK(drive.world.StateHash() == 0x12c1b639a3b9bed4ull);
+}
+
+
 TEST_CASE("Hills: a world saved on them goes on to the same bits, and as every build has it")
 {
 	Drive unbroken{-62.0, 128.0, -90.0};
@@ -475,5 +544,5 @@ TEST_CASE("Hills: a world saved on them goes on to the same bits, and as every b
 
 	// The same in every build: a change of it is a change of the hills, of the rover's wheels, of what
 	// a world saves, or of Jolt.
-	CHECK(unbroken.world.StateHash() == 0x00f7b4e615401dd9ull);
+	CHECK(unbroken.world.StateHash() == 0x390a5ca9773db16dull);
 }

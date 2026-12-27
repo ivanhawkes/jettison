@@ -28,6 +28,7 @@
 #include "Bake.h"
 #include "CookLog.h"
 #include "FarGround.h"
+#include "Landform.h"
 #include "MaterialValues.h"
 #include "MetaHuman.h"
 #include "Plants.h"
@@ -883,6 +884,8 @@ class TreeCook
 					referenced.insert(paint);
 				for (const auto &[place, mask] : images.plants)
 					referenced.insert(mask);
+				for (const auto &[place, marks] : images.holes)
+					referenced.insert(marks);
 			}
 
 		// A library material a model refused this cook binds keeps its last cooked file, so the GLB
@@ -1683,6 +1686,9 @@ class TreeCook
 
 		// By the kind's name, as paint is by the material's.
 		std::map<std::pair<std::string, GridPlace>, std::string> plants;
+
+		// By its cluster's place.
+		std::map<GridPlace, std::string> holes;
 	};
 
 
@@ -1709,6 +1715,8 @@ class TreeCook
 				continue;
 			if (slash == std::string_view::npos)
 				images.heights.emplace(*place, *file);
+			else if (!plants && name.substr(0, slash) == kHolesDirectory)
+				images.holes.emplace(*place, *file);
 			else
 				(plants ? images.plants : images.paint)
 				    .emplace(std::pair{std::string{name.substr(0, slash)}, *place}, *file);
@@ -2225,18 +2233,9 @@ class TreeCook
 						    settings, cornerOf(cluster), here, pieces);
 						continue;
 					}
-					const Standing stands = Across(way);
-					const glm::dvec3 place = stands.place - cornerOf(cluster);
-					auto [model, solid] = RoadModel(file, bridge.model, true);
-					for (Physics::ShapeDefinition &part : solid.parts)
-					{
-						part.offset = glm::vec3{place + (stands.turn * glm::dvec3{part.offset})};
-						part.turn = glm::quat{glm::quat_cast(stands.turn)} * part.turn;
-						part.surface = laid;
-						here.bridges.push_back(std::move(part));
-					}
-					here.entities.push_back(RoadEntity(
-					    std::format("{}-{}", name, here.entities.size()), model, place, stands.turn));
+					Standing stands = Across(way);
+					stands.place -= cornerOf(cluster);
+					SetDown(file, bridge.model, name, stands, laid, here);
 				}
 			}
 
@@ -2282,6 +2281,111 @@ class TreeCook
 			}
 		}
 		return works;
+	}
+
+
+	// Sets a model down on a cluster, from its corner, with what is solid of it, of that surface or of
+	// its own where that is empty.
+	void SetDown(
+	    const std::string &path, const std::string &model, const std::string &name,
+	    const Standing &stands, const std::string &surface, RoadWorks &works) const
+	{
+		auto [cooked, solid] = RoadModel(path, model, true);
+		for (Physics::ShapeDefinition &part : solid.parts)
+		{
+			// A hull by its skin, as all else here is: Jolt has a compound's origin in the middle of
+			// what of it has a mass, which would round the ground it stands on otherwise than before.
+			if (part.kind == Physics::ShapeKind::ConvexHull)
+			{
+				part.indices = Physics::ConvexHullTriangles(part.points);
+				part.vertices = std::exchange(part.points, {});
+				part.kind = Physics::ShapeKind::Mesh;
+			}
+			part.offset = glm::vec3{stands.place + (stands.turn * glm::dvec3{part.offset})};
+			part.turn = glm::quat{glm::quat_cast(stands.turn)} * part.turn;
+			if (!surface.empty())
+				part.surface = surface;
+			works.bridges.push_back(std::move(part));
+		}
+		works.entities.push_back(RoadEntity(
+		    std::format("{}-{}", name, works.entities.size()), cooked, stands.place, stands.turn));
+	}
+
+
+	// What is set into a terrain's ground, by the cluster its origin is on.
+	void SetLandforms(
+	    const std::string &terrain, const TerrainField &field, double size,
+	    std::map<GridPlace, RoadWorks> &works) const
+	{
+		const std::string directory = std::format("{}{}/", kLandformsDirectory, terrain);
+		for (auto file = m_present.lower_bound(directory);
+		     file != m_present.end() && file->starts_with(directory); ++file)
+		{
+			if (!file->ends_with(kSettingsExtension))
+				continue;
+			const LandformSource landform =
+			    ReadLandform(Core::AsText(Core::ReadFile(m_source / *file)), *file);
+			const GridPlace cluster = field.ClusterAt({landform.place.x, landform.place.z});
+			if (!field.Has(cluster))
+				throw std::runtime_error(std::format("{}: it is past the edge of the ground", *file));
+			const glm::dvec3 corner{cluster.column * size, 0.0, cluster.row * size};
+			SetDown(
+			    *file, landform.model, fs::path{*file}.stem().string(),
+			    {landform.place - corner,
+			     glm::mat3_cast(
+			         glm::angleAxis(glm::radians(landform.turn), glm::dvec3{0.0, 1.0, 0.0}))},
+			    landform.surface, works[cluster]);
+		}
+	}
+
+
+	// What falls into a hole that nothing solid is over or in falls for ever, and is likelier forgotten
+	// than meant. shortcut: a model is as broad as its box here, so one beside a hole may hide it from
+	// this; cast down through the shapes if that is ever missed.
+	static void WarnOfOpenHoles(
+	    const std::string &terrain, const TerrainSource &source, const TerrainField &field,
+	    const std::map<GridPlace, std::string> &holes, const std::map<GridPlace, RoadWorks> &works,
+	    std::vector<std::string> &warnings)
+	{
+		const double size = double{source.spacing} * source.squares * source.tiles;
+		std::vector<std::pair<glm::dvec2, glm::dvec2>> boxes;
+		for (const auto &[cluster, built] : holes.empty() ? std::map<GridPlace, RoadWorks>{} : works)
+			for (const Physics::ShapeDefinition &part : built.bridges)
+			{
+				glm::dvec2 least{std::numeric_limits<double>::infinity()};
+				glm::dvec2 most = -least;
+				for (const std::vector<glm::vec3> &points : {part.points, part.vertices})
+					for (const glm::vec3 &point : points)
+					{
+						const glm::vec3 placed = part.offset + (part.turn * point);
+						least = glm::min(least, glm::dvec2{placed.x, placed.z});
+						most = glm::max(most, glm::dvec2{placed.x, placed.z});
+					}
+				const glm::dvec2 corner{cluster.column * size, cluster.row * size};
+				boxes.emplace_back(corner + least, corner + most);
+			}
+		const std::int64_t side = (std::int64_t{source.squares} * source.tiles) + 1;
+		for (const auto &[cluster, file] : holes)
+			for (const std::uint32_t hole : field.Holes(cluster))
+			{
+				const glm::dvec2 place =
+				    (glm::dvec2{cluster.column, cluster.row} * size) +
+				    (glm::dvec2{hole % side, hole / side} * double{source.spacing});
+				if (std::ranges::any_of(
+				        boxes,
+				        [&](const auto &box)
+				        {
+					        return glm::all(glm::lessThanEqual(box.first, place)) &&
+					               glm::all(glm::lessThanEqual(place, box.second));
+				        }))
+					continue;
+				warnings.push_back(
+				    std::format(
+				        "{}: the hole at x {:.0f} and z {:.0f} of {} has nothing solid in it, and what "
+				        "goes in falls for ever",
+				        file, place.x, place.y, terrain));
+				break;
+			}
 	}
 
 
@@ -2362,6 +2466,25 @@ class TreeCook
 	}
 
 
+	// The clusters' holes, none for a terrain without.
+	std::map<GridPlace, std::vector<std::uint8_t>> ReadHoles(
+	    const TerrainSource &terrain, const TerrainImages &images) const
+	{
+		std::map<GridPlace, std::vector<std::uint8_t>> marks;
+		for (const auto &[place, file] : images.holes)
+		{
+			if (!images.heights.contains(place))
+				throw std::runtime_error(
+				    std::format("{}: it is holes in a cluster that has no heights", file));
+			marks.emplace(
+			    place, ReadPaint(
+			               Core::ReadFile(m_source / file), file,
+			               std::uint64_t{terrain.squares} * terrain.tiles));
+		}
+		return marks;
+	}
+
+
 	static std::optional<StripImage> StripOf(
 	    const TerrainSource &terrain, const Roads &roads, const GridPlace &tile)
 	{
@@ -2399,7 +2522,8 @@ class TreeCook
 		const TileWeights weights = paint.Tile(tile);
 		TileGround ground{
 		    MaterialsOf(weights), StrongestOf(weights), StripOf(terrain, roads, tile),
-		    Core::Fnv1a64(std::as_bytes(std::span{weights.weights})), SamplesHash(field.Tile(tile))};
+		    Core::Fnv1a64(std::as_bytes(std::span{weights.weights})),
+		    WithHoles(SamplesHash(field.Tile(tile)), field.TileHoles(tile))};
 		if (ground.strip)
 		{
 			ground.hash = Core::HashCombine(
@@ -2470,6 +2594,7 @@ class TreeCook
 		const std::map<std::string, GroundLayer> strips = StripsOf(*roads);
 		warnings = roads->Warnings();
 		field->Meet(*roads);
+		field->Open(ReadHoles(terrain, images));
 
 		std::vector<std::string> names;
 		for (const TerrainMaterial &material : terrain.materials)
@@ -2527,6 +2652,8 @@ class TreeCook
 		std::vector<TerrainPiece> pieces;
 		std::map<GridPlace, RoadWorks> works =
 		    BuildRoads(terrain, *field, *roads, directories, settled, settings, pieces, warnings);
+		SetLandforms(name, *field, double{terrain.spacing} * terrain.squares * terrain.tiles, works);
+		WarnOfOpenHoles(path, terrain, *field, images.holes, works, warnings);
 		Geometry::TerrainIndex index;
 		index.spacing = terrain.spacing;
 		index.squares = terrain.squares;
@@ -2582,6 +2709,7 @@ class TreeCook
 				}
 			std::uint64_t collided =
 			    Core::HashCombine(measures, Core::Fnv1a64(std::as_bytes(std::span{heights.heights})));
+			collided = WithHoles(collided, field->Holes(place));
 			collided =
 			    Core::HashCombine(collided, Core::Fnv1a64(std::as_bytes(std::span{heights.squares})));
 			for (const std::string &surface : surfaces)
@@ -2682,7 +2810,9 @@ class TreeCook
 		const Geometry::TerrainPatch patch = pField->FarPatch(cluster);
 		return {
 		    {model, WithExtension(model, kMeshletsOutputExtension)},
-		    Core::Fnv1a64(std::as_bytes(std::span{patch.heights}), settled),
+		    WithHoles(
+		        Core::Fnv1a64(std::as_bytes(std::span{patch.heights}), settled),
+		        pField->Holes(cluster)),
 		    [this, pField, cluster, model, settings, material](const std::string &key)
 		    {
 			    CookGround(
@@ -2810,6 +2940,13 @@ class TreeCook
 			    // After what it names, which a running game reads as soon as it sees it.
 			    Core::WriteFileDurably(m_output / material, Core::AsBytes(text));
 		    }};
+	}
+
+
+	// A key with a tile's or a cluster's holes, itself where there are none.
+	static std::uint64_t WithHoles(std::uint64_t key, std::span<const std::uint32_t> holes)
+	{
+		return holes.empty() ? key : Core::HashCombine(key, Core::Fnv1a64(std::as_bytes(holes)));
 	}
 
 

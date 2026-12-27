@@ -114,6 +114,10 @@ A second road, some 110 m long (`defs/roads/hills/bridge.yaml`), leaves it at x 
 its bottom, with room to drive beneath. It comes round to the grid's south edge at x 10, z 37, with a barrier and a kerb along its bend and posts after that. `sequence bridge` looks at it from
 above. `scripts/make-road-models.py` makes the post, the barrier and the kerb.
 
+<a id="the-cave"></a>**The cave** goes into the hill's west side at x -165, z 25, through a [hole](terrain.md#holes-and-what-is-set-into-the-ground) in the ground, round a bend to a chamber 13 m
+across, where the rover has room to turn round. Two boulders lie before it. `scripts/make-landforms.py` makes the three models and marks the hole, and `defs/landforms/hills` sets them down.
+`sequence cave` looks at its mouth, `cave-inside` out from its bend, `cave-high` down on it, and `cave-drive` goes in and out again in ten seconds.
+
 The hills are laid of the [test content's materials](terrain.md#materials): grass, bare dirt from 17 degrees, in patches and
 round the grid, rock from 24, and a gravel track from the walker's way behind the start, round the lander's pad, to the top of the hill.
 `scripts/make-ground-paint.py` paints them, all but the roads. The two scripts write over what is
@@ -263,13 +267,14 @@ a session over the sample's content, as the shell does, and checks that:
   wheels down and within 21 mm of the ground that is drawn, as every place on the hills is; and a world saved
   there goes on to the same bits, pinned to a state hash;
 - it drives the first road from end to end, and turns off it onto the second, over the bridge and out onto the grid, its wheels down and on tarmac;
+- it drives into the cave through the hole in the hillside, round its chamber and out again, on rock and with a roof over it all the while, to a pinned state hash;
 - its wheels are drawn rolled by the ground covered, on their springs, and do not roll as it is moved sideways;
 - a save taken anywhere in a drive, turning, braking, with a wheel over a hole or at rest, carries the rover on
   to the same bits;
 - the same drive gives the same world, and a save taken part-way carries on to it, but for the lander,
   asleep as it was taken, which the load wakes and which settles within a tenth of a millimetre
   ([sleep](physics.md#sleep));
-- the rover drives five ways to the bit as it did before its wheels were the engine's;
+- the rover drives five ways, each to a pinned hash, on level ground as it did before its wheels were the engine's;
 - the truck, by its data, stands level, is got into by the key, the pad and the console, the rover stopping behind it, and
   drives a course, over the humps and round, its hash the same in every build; and its tyres hold less on grass;
 - W and S drive the rover, and A and D turn it, in the game's context; a gamepad's triggers and stick do by how

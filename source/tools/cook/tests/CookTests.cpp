@@ -3086,16 +3086,17 @@ struct Hills
 
 	// Paint of a material over the cluster of a row, whole over the texels from and to, theirs over the
 	// whole terrain, and nowhere else.
-	void Paint(const std::string &material, int row, glm::ivec2 from, glm::ivec2 to) const
+	void Paint(
+	    const std::string &material, int row, glm::ivec2 from, glm::ivec2 to, int texels = 2) const
 	{
-		constexpr int kAcross = kTerrainCluster * 2;
+		const int across = kTerrainCluster * texels;
 		std::vector<std::uint16_t> paint;
-		for (int z = row * kAcross; z < (row + 1) * kAcross; ++z)
-			for (int x = 0; x < kAcross; ++x)
+		for (int z = row * across; z < (row + 1) * across; ++z)
+			for (int x = 0; x < across; ++x)
 				paint.push_back(x >= from.x && x < to.x && z >= from.y && z < to.y ? 65535 : 0);
 		WriteGreyPng16(
 		    fixture.source / "terrain" / "hills" / material / std::format("r{}-c0.png", row), paint,
-		    kAcross);
+		    static_cast<std::uint32_t>(across));
 	}
 
 
@@ -4564,6 +4565,147 @@ TEST_CASE("The cook refuses a bridge or a row it cannot make, and warns of groun
 	const Test::LogCapture log{Cook::kCook.name, Core::Severity::Warning};
 	CHECK(hills.fixture.Run().refusals.empty());
 	CHECK(log.Contains("main.yaml: the bridge from node 2 has the ground"));
+}
+
+
+TEST_CASE(
+    "A hole is cut from all that is made of the ground alike, over its joins, and nothing grows there")
+{
+	const Bridged hills{"hills-holes"};
+	WritePlant(hills, "grass", "material: grass\n");
+	WriteText(hills.Source(), ReadText(hills.Source()) + "plants: [grass]\n");
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	const auto without = hills.Cooked();
+
+	// Marks that open nothing change nothing, one a square wide among them.
+	const auto mark = [&](glm::ivec2 from, glm::ivec2 to)
+	{
+		for (const int row : {-1, 0})
+			hills.Paint("holes", row, from, to, 1);
+	};
+	mark({5, -4}, {6, 2});
+	const Cook::CookReport same = hills.fixture.Run();
+	REQUIRE_MESSAGE(same.refusals.empty(), same.refusals.front());
+	CHECK(same.cooked.empty());
+
+	// Over the corner where four tiles meet, and so over the clusters' join.
+	mark({5, -4}, {11, 2});
+	const auto isHole = [](int x, int z) { return x >= 6 && x <= 10 && z >= -3 && z <= 1; };
+	const Test::LogCapture log{Cook::kCook.name, Core::Severity::Warning};
+	const Cook::CookReport report = hills.fixture.Run();
+	REQUIRE(report.refusals.empty());
+	CHECK(log.Contains("holes/r-1-c0.png: the hole at x 12 and z -6"));
+	CHECK(std::ranges::count(report.cooked, "models/terrain/hills/r0-c0.glb") == 1);
+	CHECK(std::ranges::count(report.cooked, "models/terrain/hills/r-2-c0.glb") == 0);
+
+	const Geometry::TerrainIndex index = hills.Index();
+	double drawn = 0.0;
+	for (const Geometry::TerrainCluster &cluster : index.clusters)
+	{
+		const auto shape = Physics::ReadCollisionFile(
+		    Core::ReadFile(hills.fixture.output / cluster.collision), cluster.collision);
+		std::vector<std::uint32_t> holes;
+		for (int z = 0; z <= kTerrainCluster; ++z)
+			for (int x = 0; x <= kTerrainCluster; ++x)
+				if (isHole(x, z + (cluster.row * kTerrainCluster)))
+					holes.push_back(static_cast<std::uint32_t>((z * (kTerrainCluster + 1)) + x));
+		CHECK(shape.parts.at(0).heightField->holes == holes);
+
+		// Of what is drawn, near and far: no corner of a triangle on a hole, nor any triangle over one.
+		std::vector<std::pair<std::string, glm::dvec3>> models{
+		    {cluster.far, Geometry::PlaceOf(index, cluster)}};
+		for (const Geometry::TerrainTile &tile : cluster.tiles)
+			models.emplace_back(tile.model, Geometry::PlaceOf(index, tile));
+		for (const auto &[name, place] : models)
+		{
+			CAPTURE(name);
+			const auto model =
+			    Geometry::GltfFile::Parse(Core::ReadFile(hills.fixture.output / name), name);
+			const auto &asset = model->Asset();
+			const auto &primitive = asset.meshes.at(0).primitives.at(0);
+			std::vector<glm::dvec2> plan;
+			fastgltf::iterateAccessor<glm::vec3>(
+			    asset, asset.accessors[primitive.findAttribute("POSITION")->accessorIndex],
+			    [&](const glm::vec3 &position)
+			    { plan.emplace_back(place.x + position.x, place.z + position.z); });
+			std::vector<std::uint32_t> corners;
+			fastgltf::iterateAccessor<std::uint32_t>(
+			    asset, asset.accessors[*primitive.indicesAccessor],
+			    [&](std::uint32_t corner) { corners.push_back(corner); });
+			int over = 0;
+			for (std::size_t corner = 0; corner < corners.size(); corner += 3)
+			{
+				const glm::dvec2 a = plan[corners[corner]];
+				const glm::dvec2 b = plan[corners[corner + 1]];
+				const glm::dvec2 c = plan[corners[corner + 2]];
+				const auto across =
+				    [](const glm::dvec2 &from, const glm::dvec2 &to, const glm::dvec2 &at)
+				{ return ((to.y - from.y) * (at.x - from.x)) - ((to.x - from.x) * (at.y - from.y)); };
+				const double area = across(a, b, c);
+				if (name != cluster.far)
+					drawn += area / 2.0;
+				for (int z = -3; z <= 1 && area > 0.0; ++z)
+					for (int x = 6; x <= 10; ++x)
+					{
+						const glm::dvec2 at{x * 2.0, z * 2.0};
+						over += across(a, b, at) >= 0.0 && across(b, c, at) >= 0.0 &&
+						        across(c, a, at) >= 0.0;
+					}
+			}
+			CHECK(over == 0);
+		}
+	}
+
+	// The squares marked, of four square metres each, but half of two at the corners.
+	CHECK(drawn == doctest::Approx((32.0 * 64.0) - ((36.0 - 1.0) * 4.0)));
+	CHECK(Grown(hills, "r0-c0", 0, 1, 12) == 0);
+	CHECK(Grown(hills, "r0-c0", 0, 4, 12) == 0);
+	CHECK(Grown(hills, "r0-c0", 0, 6, 12) > 0);
+
+	// A model set over it, solid in its cluster, and there is nothing left to warn of.
+	const Geometry::ModelPart floor{
+	    "grass",
+	    {{-12.0f, 0.0f, -12.0f}, {0.0f, 0.0f, 12.0f}, {12.0f, 0.0f, -12.0f}, {0.0f, -3.0f, 0.0f}},
+	    std::vector<glm::vec3>(4, {0.0f, 1.0f, 0.0f}),
+	    {},
+	    {0, 1, 2, 0, 3, 1, 1, 3, 2, 2, 3, 0}};
+	Core::WriteFileDurably(
+	    hills.fixture.source / "models/cave.glb", Geometry::WriteModel({&floor, 1}, "cave.glb"));
+	hills.Put(
+	    "landforms/hills/cave",
+	    "version: 1\nmodel: models/cave.glb\nplace: [16, 11, -2]\nturn: 90\nsurface: rock\n");
+	const Test::LogCapture quiet{Cook::kCook.name, Core::Severity::Warning};
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	const Physics::ShapeDefinition solid = hills.Solid("r-1-c0");
+	REQUIRE(solid.parts.size() == 2);
+	CHECK(solid.parts[1].surface == "rock");
+	CHECK(solid.parts[1].offset.x == doctest::Approx(16.0));
+	CHECK(solid.parts[1].offset.z == doctest::Approx(30.0));
+	const std::string group = ReadText(hills.fixture.output / "groups/terrain/hills/roads-r-1-c0.yaml");
+	CHECK(group.find("translation: [16.0000, 11.0000, 30.0000]") != std::string::npos);
+	CHECK(group.find("model: models/cave.glb") != std::string::npos);
+	CHECK_FALSE(quiet.Contains("nothing solid"));
+
+	// Taken away, it is all what it was.
+	fs::remove(hills.fixture.source / "defs/landforms/hills/cave.yaml");
+	fs::remove(hills.fixture.source / "models/cave.glb");
+	fs::remove_all(hills.fixture.source / "terrain/hills/holes");
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	CHECK(hills.Cooked() == without);
+
+	const auto refusal = [&](std::string_view says)
+	{
+		const std::vector<std::string> refusals = hills.fixture.Run().refusals;
+		REQUIRE(refusals.size() == 1);
+		CHECK_MESSAGE(refusals[0].find(says) != std::string::npos, refusals[0]);
+	};
+	hills.Paint("holes", 3, {0, 0}, {1, 1}, 1);
+	refusal("holes/r3-c0.png: it is holes in a cluster that has no heights");
+	fs::remove_all(hills.fixture.source / "terrain/hills/holes");
+	hills.Put("landforms/hills/cave", "version: 1\nmodel: models/terrain.gltf\nplace: [90, 0, 0]\n");
+	refusal("cave.yaml: it is past the edge of the ground");
+	hills.Put("landforms/hills/cave", "version: 1\nplace: [0, 0, 0]\n");
+	refusal("cave.yaml: a landform needs a model");
 }
 
 

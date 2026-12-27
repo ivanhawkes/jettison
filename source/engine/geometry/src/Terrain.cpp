@@ -95,6 +95,34 @@ class Samples
 };
 
 
+// Leaves out the triangles, their corners the patch's own samples by number, that have one with no
+// ground. Throws std::runtime_error naming the tile where none is left.
+void LeaveOutHoles(
+    const TerrainPatch &patch, std::vector<std::uint32_t> &triangles, std::string_view name)
+{
+	if (patch.holes.empty())
+		return;
+	const std::size_t side = std::size_t{patch.squares} + 1;
+	const auto isHole = [&](std::uint32_t vertex)
+	{
+		return bool{
+		    patch.holes[((vertex / side + patch.ring) * patch.Side()) + (vertex % side) + patch.ring]};
+	};
+	std::size_t kept = 0;
+	for (std::size_t index = 0; index < triangles.size(); index += 3)
+		if (!isHole(triangles[index]) && !isHole(triangles[index + 1]) && !isHole(triangles[index + 2]))
+		{
+			std::copy_n(
+			    triangles.begin() + static_cast<std::ptrdiff_t>(index), 3,
+			    triangles.begin() + static_cast<std::ptrdiff_t>(kept));
+			kept += 3;
+		}
+	triangles.resize(kept);
+	if (triangles.empty())
+		throw std::runtime_error(std::format("Terrain {}: it is all a hole", name));
+}
+
+
 // The height of a patch's ground anywhere on it, its squares cut as they are collided with.
 float GroundAt(std::span<const glm::vec3> samples, std::int64_t side, double x, double z)
 {
@@ -429,6 +457,7 @@ std::vector<std::byte> TerrainTileModel(const TerrainPatch &patch, std::string_v
 			triangles.insert(
 			    triangles.end(), {corner, corner + side, opposite, corner, opposite, corner + 1});
 		}
+	LeaveOutHoles(patch, triangles, name);
 	triangles = Simplify(patch, positions, normals, triangles);
 
 	const ModelPart ground{
@@ -511,6 +540,7 @@ std::vector<std::byte> TerrainFarModel(const TerrainPatch &patch, std::string_vi
 	fan([&](std::uint32_t in, std::uint32_t along) { return at(along, in); }, true);
 	fan([&](std::uint32_t in, std::uint32_t along) { return at(patch.squares - in, along); }, true);
 	fan([&](std::uint32_t in, std::uint32_t along) { return at(along, patch.squares - in); }, false);
+	LeaveOutHoles(patch, whole, name);
 
 	const float weight = kFarError / (static_cast<float>(patch.squares) * patch.spacing * kMostApart);
 	const std::array<float, 3> weights{weight, weight, weight};

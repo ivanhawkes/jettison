@@ -255,6 +255,50 @@ TEST_CASE("A terrain tile's light keeps to its ground beside a fold, simplified 
 }
 
 
+TEST_CASE("A terrain tile's hole is as it was given, at any cut, and the ground round it is as it was")
+{
+	Geometry::TerrainPatch patch = Patch(0, 0);
+	patch.holes.resize(patch.heights.size());
+	const auto isHole = [](int x, int z) { return x >= 10 && x <= 17 && z >= 12 && z <= 15; };
+	const auto side = static_cast<int>(patch.Side());
+	for (int z = 0; z <= static_cast<int>(kSquares); ++z)
+		for (int x = 0; x <= static_cast<int>(kSquares); ++x)
+			patch.holes[static_cast<std::size_t>(((z + 1) * side) + x + 1)] = isHole(x, z);
+
+	// The squares that touch one, but for the half of two whose corner on it is not on the cut.
+	constexpr double kCut = (9.0 * 5.0) - 1.0;
+	const auto areaOf = [](const glm::vec3 &a, const glm::vec3 &b, const glm::vec3 &c)
+	{ return 0.5 * double{((b.z - a.z) * (c.x - a.x)) - ((b.x - a.x) * (c.z - a.z))}; };
+	const auto raw = Geometry::TerrainTileModel(patch, "tile.glb");
+	const auto file = Geometry::GltfFile::Parse(raw, "tile.glb");
+	const Mesh mesh = Read(*file);
+	double area = 0.0;
+	for (std::size_t corner = 0; corner < mesh.indices.size(); corner += 3)
+		area += areaOf(
+		    mesh.positions[mesh.indices[corner]], mesh.positions[mesh.indices[corner + 1]],
+		    mesh.positions[mesh.indices[corner + 2]]);
+	CHECK(area == doctest::Approx((kSquares * kSquares) - kCut));
+	CHECK(std::isnan(HeightAt(mesh, {13.5f, 13.5f})));
+	CHECK(std::isnan(HeightAt(mesh, {9.6f, 13.5f})));
+	CHECK(std::abs(HeightAt(mesh, {8.5f, 13.5f}) - HeightAt(Tile(Patch(0, 0)), {8.5f, 13.5f})) < 0.04f);
+
+	const Geometry::MeshletFile meshlets = Geometry::CookMeshlets(*file, {}, "key", true);
+	for (const float threshold : {0.0f, 0.1f, 1.0f, 100.0f})
+	{
+		CAPTURE(threshold);
+		double drawn = 0.0;
+		for (const auto &[a, b, c] : CutAt(meshlets, threshold))
+			drawn += areaOf(a, b, c);
+		CHECK(drawn == doctest::Approx((kSquares * kSquares) - kCut));
+	}
+
+	patch.holes.assign(patch.heights.size(), true);
+	CHECK_THROWS_WITH_AS(
+	    Geometry::TerrainTileModel(patch, "tile.glb"), "Terrain tile.glb: it is all a hole",
+	    std::runtime_error);
+}
+
+
 TEST_CASE("Two terrain tiles have the same vertices and normals along their join")
 {
 	const Mesh left = Tile(Patch(0, 0));

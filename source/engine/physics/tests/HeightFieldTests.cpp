@@ -354,6 +354,67 @@ TEST_CASE("Height field: a cast names what the square it meets is of, by a world
 }
 
 
+TEST_CASE(
+    "Height field: a hole is there for nothing, a world's cast, a picker's or a body, and all else is")
+{
+	// A block of samples with none, and one by itself against the field's edge.
+	HeightField field = Field(0);
+	std::vector<std::uint32_t> holes;
+	const auto isHole = [](int x, int z)
+	{ return (x >= 5 && x <= 8 && z >= 3 && z <= 6) || (x == 20 && z == 0); };
+	for (int z = 0; z <= kSquares; ++z)
+		for (int x = 0; x <= kSquares; ++x)
+			if (isHole(x, z))
+				holes.push_back(static_cast<std::uint32_t>((z * (kSquares + 1)) + x));
+	const auto bytesOf = [](const HeightField &of)
+	{
+		ShapeDefinition file;
+		file.kind = ShapeKind::Compound;
+		file.parts = {Ground(of)};
+		return Physics::WriteCollisionFile(file, "collision/holed.collision");
+	};
+	const std::vector<std::byte> whole = bytesOf(field);
+	field.holes = holes;
+	const ShapeDefinition read =
+	    Physics::ReadCollisionFile(bytesOf(field), "collision/holed.collision");
+	CHECK(read.parts[0].heightField->holes == field.holes);
+	CHECK(bytesOf(field) != whole);
+
+	Hills hills;
+	hills.physics->DefineShape("holed", read);
+	hills.Add("holed", {100.0, 0.0, 0.0}, Physics::BodyKind::Static);
+	hills.world.Step();
+	std::size_t wrong = 0;
+	for (int z = 0; z < kSquares; ++z)
+		for (int x = 0; x < kSquares; ++x)
+			for (const bool east : {false, true})
+			{
+				const glm::dvec3 from{x + (east ? 0.7 : 0.2), 8.0, z + (east ? 0.2 : 0.7)};
+				const bool open = isHole(x, z) || isHole(x + 1, z + 1) ||
+				                  (east ? isHole(x + 1, z) : isHole(x, z + 1));
+				const auto hit = hills.physics->CastRay(
+				    kHills, from + glm::dvec3{100.0, 0.0, 0.0}, {0.0, -1.0, 0.0}, 40.0);
+				const auto alone = hills.physics->CastRayOnShape("holed", from, {0.0, -1.0, 0.0}, 40.0);
+				if (hit.has_value() == open || alone.has_value() == open)
+					++wrong;
+			}
+	CHECK(wrong == 0);
+	const entt::entity falls = hills.Add("ball", {107.0, 2.0, 5.0});
+	const entt::entity rests = hills.Add("ball", {115.0, 2.0, 5.0});
+	for (int step = 0; step < 120; ++step)
+		hills.world.Step();
+	CHECK(hills.world.Registry().get<Sim::Transform>(falls).position.y < -5.0);
+	CHECK(
+	    hills.world.Registry().get<Sim::Transform>(rests).position.y ==
+	    doctest::Approx(0.5).epsilon(0.05));
+
+	field.holes = {static_cast<std::uint32_t>(field.heights.size())};
+	CHECK(
+	    Test::Refusal<std::invalid_argument>([&] { hills.physics->DefineShape("odd", Ground(field)); })
+	        .find("has a hole at sample 1089 of its 1089") != std::string::npos);
+}
+
+
 TEST_CASE("Height field: heights that are not a square, or of no range, are refused, and a moving one")
 {
 	Hills hills;

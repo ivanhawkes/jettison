@@ -1327,6 +1327,7 @@ gh run watch <id> --interval 30 --exit-status
 | `scripts/make-sample-sounds.py` | Synthesises the test content's sounds, so none is anyone else's work |
 | `scripts/make-test-models.py` | Rebuilds the test models in Blender, headless (`blender -b --factory-startup --python ...`) |
 | `scripts/make-plant-models.py` | Rebuilds the ground sample's [plants](terrain.md#plants) in Blender, headless |
+| `scripts/make-landforms.py` | Rebuilds the ground sample's cave, cliff and boulders and marks the holes in its hills, in Blender, headless |
 | `scripts/make-road-models.py` | Rebuilds the ground sample's roadside post, barrier and kerb in Blender, headless ([bridges, and what stands beside a road](terrain.md#bridges-and-what-stands-beside-a-road)) |
 | `scripts/make-principled-balls.py` | Rebuilds the principled BSDF's material balls in Blender, headless, with their library materials and Cycles' render of them; `scripts/compare-principled.py` compares the `principled` reference view with that render, ball by ball ([the comparison with Blender](rendering.md#the-comparison-with-blender)) |
 | `scripts/make-export-fixtures.py` | Rebuilds the cook suite's fixtures of the Blender add-on's export (subsurface, anisotropy, absorption) in Blender, headless ([authoring in Blender](characters.md#authoring-in-blender)) |

@@ -1,0 +1,6 @@
+# On the right of the cave's mouth.
+version: 1
+model: models/landforms/boulder-2.glb
+place: [-168.6, 0.1, 30.2]
+turn: 100
+surface: rock

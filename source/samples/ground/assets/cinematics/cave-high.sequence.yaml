@@ -1,0 +1,7 @@
+# Down on the cave's mouth and the hole it stands in: the console's sequence cave-high.
+version: 1
+shots:
+  - duration: 600
+    rail: [[-176, 22, 25.5]]
+    lookAt: [-159, 2, 25]
+    fov: [50]

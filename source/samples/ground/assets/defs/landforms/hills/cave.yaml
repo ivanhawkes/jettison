@@ -1,0 +1,6 @@
+# The cave under the hill's west side (docs/sample-game.md, "The hills"), its mouth over the hole marked there.
+# scripts/make-landforms.py makes both, and has its place too.
+version: 1
+model: models/landforms/cave.glb
+place: [-165, 0, 25]
+surface: rock

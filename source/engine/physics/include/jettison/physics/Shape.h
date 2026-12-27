@@ -44,6 +44,11 @@ struct HeightField
 	// (CastHit::surface).
 	std::vector<std::string> surfaces{};
 	std::vector<std::uint8_t> squares{};
+
+	// The samples that have no ground, by their places in heights: a triangle with a corner on one is
+	// not there, to anything, and what draws the ground has to leave it out too. Optional, so that
+	// ground of none is written as it was before there were any.
+	std::optional<std::vector<std::uint32_t>> holes{};
 };
 
 // A height in metres, the same to the bit in every build: what draws the ground asks it too.

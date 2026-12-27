@@ -1333,6 +1333,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   deleting take it along. Rejected: a list beside the curve matched up by place, which undo in the midst of an edit does not bring back.
 - **The numbers of bridges and rows** (2026-12-28, J168, best guesses, open to change): a deck 3 cm over the ground's road, risen in a metre; nothing within half a metre of another
   road's edge; the sample's posts every 12 m at 1 m, its barrier at 0.6 m.
+- **A hole is marked by the square, and the ground's samples amid the marks are what is cut** (2026-12-28, J136i). It is the rule Jolt has, so what is drawn, driven on and hit by
+  rays agree with nothing worked out twice. Rejected: a hole of exactly the squares marked, which a Jolt height field cannot have.
+- **What is set into the ground is a file by its terrain, a landform** (2026-12-28, J136i, a best guess, open to change), and goes where a bridge does, into its cluster's group and collision file. So the cook
+  can say which hole has nothing in it, and a game has a cave to drive into with no code. Rejected: an entity of the game's scene, whose body each game would have to make.
+  [Terrain](terrain.md#holes-and-what-is-set-into-the-ground)
 - **Ground is drawn by a far image of its own from 200 m, by distance** (2026-12-27, J136h; its numbers are best guesses, open to change): from 40 m, with no line where it
   takes over, since the cook makes it by the blend's own source. Rejected: taking over where a texel of it is a pixel, some 700 to 1,100 m off, which leaves the repeats in
   sight until then; and finer texels, four times the memory for each halving. [Terrain](terrain.md#far-off)

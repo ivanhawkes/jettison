@@ -39,6 +39,9 @@ constexpr std::string_view kLaidProgram = "mesh";
 
 constexpr std::uint8_t kWhole = std::numeric_limits<std::uint8_t>::max();
 
+// The grey over which a hole's mark opens its square.
+constexpr std::uint8_t kOpen = kWhole / 2;
+
 // The fewest texels along a side of a level of weights: a block of the encoding, and past two, where a
 // texel would be of both of a tile's edges and have to be alike in every tile.
 constexpr std::uint32_t kFewestWeightTexels = 4;
@@ -109,6 +112,8 @@ std::string MaterialsProblem(const std::vector<TerrainMaterial> &materials)
 	{
 		if (material->material.empty())
 			return "a material has no name";
+		if (material->material == kHolesDirectory)
+			return std::format("'{}' is where its holes are marked, and no material", kHolesDirectory);
 		if (std::ranges::find(
 		        materials.begin(), material, material->material, &TerrainMaterial::material) !=
 		    material)
@@ -321,11 +326,85 @@ std::optional<std::uint16_t> TerrainField::At(std::int64_t row, std::int64_t col
 }
 
 
+void TerrainField::Open(std::map<GridPlace, std::vector<std::uint8_t>> marks)
+{
+	m_marks = std::move(marks);
+}
+
+
+bool TerrainField::IsHole(std::int64_t row, std::int64_t column) const
+{
+	if (m_marks.empty())
+		return false;
+	for (const std::int64_t up : {1, 0})
+		for (const std::int64_t left : {1, 0})
+		{
+			const auto [clusterRow, rowIn] = Within(row - up, m_squares);
+			const auto [clusterColumn, columnIn] = Within(column - left, m_squares);
+			const auto found = m_marks.find({clusterRow, clusterColumn});
+			if (found == m_marks.end() ||
+			    found->second[static_cast<std::size_t>((rowIn * m_squares) + columnIn)] <= kOpen)
+				return false;
+		}
+	return true;
+}
+
+
+bool TerrainField::IsOpen(const glm::dvec2 &place) const
+{
+	return std::ranges::any_of(
+	    TriangleAt(place), [&](const auto &corner) { return IsHole(corner[0], corner[1]); });
+}
+
+
+std::vector<std::uint32_t> TerrainField::HolesFrom(
+    std::int64_t row, std::int64_t column, std::int64_t squares) const
+{
+	std::vector<std::uint32_t> holes;
+	if (!m_marks.empty())
+		for (std::int64_t down = 0; down <= squares; ++down)
+			for (std::int64_t along = 0; along <= squares; ++along)
+				if (IsHole(row + down, column + along))
+					holes.push_back(static_cast<std::uint32_t>((down * (squares + 1)) + along));
+	return holes;
+}
+
+
+std::vector<std::uint32_t> TerrainField::Holes(const GridPlace &cluster) const
+{
+	return HolesFrom(cluster.row * m_squares, cluster.column * m_squares, m_squares);
+}
+
+
+std::vector<std::uint32_t> TerrainField::TileHoles(const GridPlace &tile) const
+{
+	const std::int64_t squares = m_source.squares;
+	return HolesFrom(tile.row * squares, tile.column * squares, squares);
+}
+
+
+std::vector<bool> TerrainField::PatchHoles(
+    std::int64_t row, std::int64_t column, const Geometry::TerrainPatch &patch) const
+{
+	const std::vector<std::uint32_t> holes = HolesFrom(row, column, patch.squares);
+	if (holes.empty())
+		return {};
+	std::vector<bool> open(patch.heights.size());
+	const std::size_t side = std::size_t{patch.squares} + 1;
+	for (const std::uint32_t hole : holes)
+		open[((hole / side + patch.ring) * patch.Side()) + (hole % side) + patch.ring] = true;
+	return open;
+}
+
+
 Physics::HeightField TerrainField::Cluster(const GridPlace &cluster) const
 {
-	return {
+	Physics::HeightField field{
 	    static_cast<std::uint32_t>(m_squares + 1), m_source.spacing, m_source.lowest, m_source.highest,
 	    m_clusters.at(cluster)};
+	if (std::vector<std::uint32_t> holes = Holes(cluster); !holes.empty())
+		field.holes = std::move(holes);
+	return field;
 }
 
 
@@ -352,6 +431,8 @@ Geometry::TerrainPatch TerrainField::Patch(const GridPlace &tile) const
 	    .error = m_source.error};
 	for (const std::optional<std::uint16_t> &sample : Tile(tile))
 		patch.heights.push_back(HeightOf(sample));
+	const std::int64_t squares = m_source.squares;
+	patch.holes = PatchHoles(tile.row * squares, tile.column * squares, patch);
 	return patch;
 }
 
@@ -367,6 +448,7 @@ Geometry::TerrainPatch TerrainField::FarPatch(const GridPlace &cluster) const
 		for (std::int64_t column = -ring; column <= m_squares + ring; ++column)
 			patch.heights.push_back(
 			    HeightOf(At((cluster.row * m_squares) + row, (cluster.column * m_squares) + column)));
+	patch.holes = PatchHoles(cluster.row * m_squares, cluster.column * m_squares, patch);
 	return patch;
 }
 
@@ -384,21 +466,28 @@ bool TerrainField::Has(const GridPlace &cluster) const
 }
 
 
-std::optional<double> TerrainField::Height(const glm::dvec2 &place) const
+std::array<std::array<std::int64_t, 2>, 3> TerrainField::TriangleAt(const glm::dvec2 &place) const
 {
 	const glm::dvec2 at = place / double{m_source.spacing};
 	const glm::dvec2 corner = glm::floor(at);
 	const glm::dvec2 in = at - corner;
 	const auto row = static_cast<std::int64_t>(corner.y);
 	const auto column = static_cast<std::int64_t>(corner.x);
+	const std::int64_t east = in.x > in.y ? 1 : 0;
+	return {{{row, column}, {row + 1 - east, column + east}, {row + 1, column + 1}}};
+}
 
-	// Each square is cut from its corner of least X and Z to the one across (Physics::HeightField).
-	const bool isEast = in.x > in.y;
-	const std::optional<std::uint16_t> first = At(row, column);
-	const std::optional<std::uint16_t> side = isEast ? At(row, column + 1) : At(row + 1, column);
-	const std::optional<std::uint16_t> across = At(row + 1, column + 1);
-	if (!first || !side || !across)
+
+std::optional<double> TerrainField::Height(const glm::dvec2 &place) const
+{
+	const auto corners = TriangleAt(place);
+	const std::optional<std::uint16_t> first = At(corners[0][0], corners[0][1]);
+	const std::optional<std::uint16_t> side = At(corners[1][0], corners[1][1]);
+	const std::optional<std::uint16_t> across = At(corners[2][0], corners[2][1]);
+	if (!first || !side || !across || IsOpen(place))
 		return std::nullopt;
+	const glm::dvec2 at = place / double{m_source.spacing};
+	const glm::dvec2 in = at - glm::floor(at);
 	const auto [much, little] = std::pair{std::max(in.x, in.y), std::min(in.x, in.y)};
 	const double height = HeightOf(first);
 	const double beside = HeightOf(side);

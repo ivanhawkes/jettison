@@ -273,6 +273,16 @@ JPH::RefConst<JPH::Shape> BuildCentred(std::string_view name, const ShapeDefinit
 				const std::size_t column = index % field.samples + 1;
 				settings.mHeightSamples[(row * side) + column] = HeightOf(field, field.heights[index]);
 			}
+			for (const std::uint32_t hole : field.holes.value_or(std::vector<std::uint32_t>{}))
+			{
+				if (hole >= field.heights.size())
+					Refuse(
+					    name,
+					    std::format("has a hole at sample {} of its {}", hole, field.heights.size()));
+				settings.mHeightSamples
+				    [((hole / field.samples + 1) * std::size_t{side}) + (hole % field.samples) + 1] =
+				    JPH::HeightFieldShapeConstants::cNoCollisionValue;
+			}
 			settings.mBitsPerSample = settings.CalculateBitsPerSampleForError(kHeightError);
 			SetSurfaces(name, field, settings);
 			return Create(name, settings);

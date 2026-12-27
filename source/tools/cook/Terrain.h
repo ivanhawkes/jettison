@@ -31,6 +31,10 @@ inline constexpr std::string_view kTerrainExtension = ".terrain.yaml";
 inline constexpr std::string_view kTerrainSourceDirectory = "terrain/";
 inline constexpr std::string_view kTerrainImageExtension = ".png";
 
+// Where a cluster's holes are marked, beside its paint, as a material has its own directory: a grey
+// image of a texel a square, open where it is over half.
+inline constexpr std::string_view kHolesDirectory = "holes";
+
 // The texels of paint, and so of a tile's weights, along a square's side: half a metre each where the
 // heights are a metre apart.
 inline constexpr std::uint32_t kPaintTexels = 2;
@@ -122,6 +126,12 @@ class TerrainField
 	// Raises or cuts the ground to meet its roads, within its lowest and highest.
 	void Meet(const Roads &roads);
 
+	// Opens the holes, by the clusters' marks, a byte a square. A sample has no ground where every one
+	// of the four squares round it is marked, and a triangle with such a corner is not there: so the
+	// edge of a hole is that of its marks, but for a corner of them it may cut across, and is never
+	// past it.
+	void Open(std::map<GridPlace, std::vector<std::uint8_t>> marks);
+
 	// The cluster's height field, its corner at the origin.
 	Physics::HeightField Cluster(const GridPlace &cluster) const;
 
@@ -143,7 +153,26 @@ class TerrainField
 	// The cluster a place is on, there or not.
 	GridPlace ClusterAt(const glm::dvec2 &place) const;
 
+	// Whether a hole is at a place by x and z.
+	bool IsOpen(const glm::dvec2 &place) const;
+
+	// The samples of a cluster or a tile with no ground, by their places in it, row after row.
+	std::vector<std::uint32_t> Holes(const GridPlace &cluster) const;
+	std::vector<std::uint32_t> TileHoles(const GridPlace &tile) const;
+
   private:
+	// The one rule of what a hole takes away, which all that is made of the ground goes by.
+	bool IsHole(std::int64_t row, std::int64_t column) const;
+	std::vector<std::uint32_t> HolesFrom(
+	    std::int64_t row, std::int64_t column, std::int64_t squares) const;
+
+	// Those of a patch from a sample, its ring's too, as TerrainPatch has them.
+	std::vector<bool> PatchHoles(
+	    std::int64_t row, std::int64_t column, const Geometry::TerrainPatch &patch) const;
+
+	// The triangle a place is on, by its corners' rows and columns: the first the square's of least X
+	// and Z, and the last the one across (Physics::HeightField).
+	std::array<std::array<std::int64_t, 2>, 3> TriangleAt(const glm::dvec2 &place) const;
 	std::optional<std::uint16_t> At(std::int64_t row, std::int64_t column) const;
 
 	// An image's sample in metres, NaN for none.
@@ -154,6 +183,7 @@ class TerrainField
 	// Along a cluster's side.
 	std::int64_t m_squares;
 	std::map<GridPlace, std::vector<std::uint16_t>> m_clusters;
+	std::map<GridPlace, std::vector<std::uint8_t>> m_marks;
 };
 
 // How much of each of the terrain's materials lies at each texel of a tile, row after row along +Z: a

@@ -3,7 +3,7 @@
 How ground is drawn and stood on here, and how it would be painted and streamed. It is a design from
 research, agreed by the user on 2026-12-27. Its first steps are built,
 [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md), hills from heights, drawn, driven on and all
-loaded, J136f, their paint, J136q, the add-on that makes both in Blender, J136m, roads, J168, their bridges and what stands beside them, and J136h, their look from far off ([what is built](#what-is-built);
+loaded, J136f, their paint, J136q, the add-on that makes both in Blender, J136m, roads, J168, their bridges and what stands beside them, J136h, their look from far off, and J136i, [holes](#holes-and-what-is-set-into-the-ground) ([what is built](#what-is-built);
 [how to use it](painting-ground.md)). The rest is not. Read
 [rendering](rendering.md), [physics](physics.md) and [streaming a world](streaming-a-world.md)
 first.
@@ -64,6 +64,8 @@ materials:       # each laid over those before it; the first lies under all
 | `models/terrain/hills/road-<road>-<node>.glb`, `.meshlets` | A bridge, by its road and the node it begins at |
 | `materials/terrain/hills/deck-<strip>.material.yaml` | A road's strip for a bridge, whole where the ground's is broken away |
 | `groups/terrain/hills/roads-r<row>-c<column>.yaml` | A cluster's bridges and all that stands beside its roads, as a group |
+| `terrain/hills/holes/r<row>-c<column>.png` | The source: a cluster's [holes](#holes-and-what-is-set-into-the-ground), a grey PNG of a texel a square, open where it is over half |
+| `defs/landforms/hills/<name>.yaml` | The source: a model set into the ground, a cave's, a cliff's or a boulder's |
 | `materials/terrain/hills/r<row>-c<column>.material.yaml` | A tile's ground: its materials, of the program `ground` |
 | `textures/terrain/hills/r<row>-c<column>-mask.ktx2`, `-mask-b.ktx2` | A tile's weights, a material a channel; the second for a fifth material and on, and neither for one alone |
 | `textures/terrain/hills/r<row>-c<column>-road-mask.ktx2` | Where the road lies on a tile that has one |
@@ -275,7 +277,35 @@ solid: true
 - **What is solid of them** is in the cluster's own collision file, after its heights, so a game has it for nothing. A deck's surface is the road's and the rest of it its material's.
 - **A change** cooks the cluster's group and its collision again, and the bridge that changed. Only a bridge put in or taken away changes the ground, at the tiles it reaches.
 - **The cook warns** where the ground stands over a bridge's road. It refuses a bridge past the ground's edge, one all the way round a ring, and an outline that crosses itself.
-- **A tunnel** needs a hole in the ground, which is J136i's. A mark of the same kind may name one then.
+- **A tunnel** needs holes in the ground, which there [are](#holes-and-what-is-set-into-the-ground). A mark of the same kind may name one then (J136i).
+
+### Holes, and what is set into the ground
+
+A height field has one height at a place, so a cave or a cliff that overhangs is a model, set into the ground where a hole is cut for it (J136i).
+
+- **A hole is marked by the square,** in an image beside the heights. **A sample has no ground where all four squares round it are marked,** and a triangle with
+  such a corner is not there. So a hole's edge is the edge of its marks, except that at two of a rectangle's corners it cuts across the square, and it is never past
+  them. Marks one square wide open nothing. The rule is Jolt's own, and is worked out in one place (`TerrainField::IsHole`).
+- **All that is made of the ground has the same holes:** its tiles at every level of detail, its far model, its [height field](physics.md#height-fields), so a cast, a wheel and a picker, and
+  what rays hit. The simplifier keeps every sample of a hole's rim. No plant grows within half a square of one, and a road's strip goes with the ground it is laid on.
+  A row beside a road leaves out what would stand over one. A far model's holes are as coarse as its edge where they reach a cluster's, 16 m.
+- **A landform** is what is set into the ground, each a file:
+
+```yaml
+# defs/landforms/hills/cave.yaml
+version: 1
+model: models/landforms/cave.glb
+place: [-165, 0, 25]   # its origin's, in metres along the world's axes
+turn: 0                # degrees about Y
+surface: rock          # to a foot or a wheel; may be left out, for its model's own
+```
+
+- **It comes and goes with the cluster** its origin is on, in the group the cook makes of what [its roads have](#bridges-and-what-stands-beside-a-road), and what is solid of it is in the cluster's
+  collision file, so a game has it for nothing. Its shape is [its model's](physics.md#a-models-collision-shape): a cave needs a node named `collision-mesh-<name>`, since a hull has no inside.
+- **Past a hole with nothing in it there is nothing:** what goes in falls for ever, and the game has to catch it. The cook warns of a hole that no landform or bridge is over, by their
+  boxes, and knows nothing of what a game puts there itself.
+- **A change** to the marks cooks the tiles they are on, their cluster's far model and its collision. A terrain with no marks is cooked to the bytes it was before there were any.
+- **A model hides its own join:** the ground ends in the thickness of its rock, a metre or more, since a hole's edge is square by the metre.
 
 ### Ground made in Blender
 
@@ -317,7 +347,7 @@ green for more than would grow by itself and red for less, and not by where it w
 the save that has some painted, and paint that is all as it grows is no file.
 
 **Library**, under *Folders*, is a second content root whose materials may be used: the engine's test content unless it is
-changed. **Not there yet:** [boulders, logs and pebbles](#plants-and-clutter) (J136b), holes (J136i), new
+changed. **Not there yet:** [boulders, logs and pebbles](#plants-and-clutter) (J136b), holes and landforms (J136i), new
 clusters, and rules set in the panel. The cook refuses more than eight materials on a tile, and Blender does not warn of it.
 
 ### Measured

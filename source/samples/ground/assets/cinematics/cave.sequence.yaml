@@ -1,0 +1,8 @@
+# A still camera before the cave's mouth in the hill's west side (docs/sample-game.md, "The hills"), for ten minutes:
+# the console's sequence cave.
+version: 1
+shots:
+  - duration: 600
+    rail: [[-184, 3.2, 17]]
+    lookAt: [-160, 3, 25]
+    fov: [55]

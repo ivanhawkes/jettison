@@ -166,6 +166,11 @@ struct TerrainPatch
 	// How many samples wide the ring is.
 	std::uint32_t ring{1};
 
+	// Which of heights have no ground, empty where all have: a triangle with a corner on one is not
+	// drawn, as none is collided with (Physics::HeightField::holes). Its height is still what the light
+	// on the ground beside it goes by.
+	std::vector<bool> holes{};
+
 	// Its samples along a side of heights, ring and all.
 	std::size_t Side() const
 	{

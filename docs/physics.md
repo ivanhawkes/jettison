@@ -139,6 +139,9 @@ and Z: `samples` a side, row after row along +Z. A height's 0 is `lowest` and it
 the one across. Jolt keeps the heights within a millimetre, relative to each block of four, so ground that is
 level is exactly so, and the same in every build.
 
+**Holes** are samples with no ground, by their places in `heights` (`HeightField::holes`): a triangle with a corner on one is not there for a cast, a picker or a body, which falls through. A field
+with none is written as it was before there were any.
+
 Fields laid side by side join without a bump. Jolt has the outermost edges of a field push whatever
 crosses them, as the corner of a table would, so each is built with a ring of samples round it that have no
 ground, and none of its edges pushes, however sharp the ridge: a body on one is pushed by the triangles
@@ -1172,8 +1175,7 @@ scripts/capture.sh --ground bodies.png --run "bodies on"
   may give in another order; the first time, physics logs it.
 - A character in the air is not steered by its controls, and characters meet each other only as
   bodies, through what each stands on or walks into.
-- A height field is one shape whole: it has no holes, nor a surface for each square, and is defined once, so
-  ground that changes is another world's ([terrain](terrain.md)).
+- A height field is one shape whole, defined once, so ground that changes is another world's ([terrain](terrain.md)).
 - A joint breaks as one end leaves its local frame, rather than taking the other along. A limit Jolt's
   position solver corrects a joint out of may show no load for that step. A joint to the world is held within
   10 km of its local frame's origin, a float's millimetre: farther out, hold it to a static or kinematic body.
@@ -1218,7 +1220,7 @@ layers and groups, capacities, the bodies drawn), `CharacterTests.cpp` (characte
 and a slope and stopped by a steeper one, carried on a turning deck the same every run, saved and
 loaded mid-walk, and refused), `CollisionFileTests.cpp` (collision files written
 and read, refused, simplified convex hulls, and bodies colliding as a file's shape where its box
-would not), `HeightFieldTests.cpp` (rays at each triangle, a crate and a ball over the join of two, a world
+would not), `HeightFieldTests.cpp` (rays at each triangle, a crate and a ball over the join of two, holes, a world
 saved among them pinned to a state hash, and fields refused), `RoomTests.cpp` (a frame model's rails, local frames, gravity and quiet steps),
 `JointTests.cpp` (each kind of joint, limits, motors, breaking, sleep, a machine of joints saved mid-swing and
 rewound to the bit, on any number of threads, pinned to a state hash, and saves refused),
