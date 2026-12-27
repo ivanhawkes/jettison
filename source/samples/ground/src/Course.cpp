@@ -96,7 +96,7 @@ struct CourseCircle
 
 constexpr glm::dvec3 kCircles{75.0, 0.0, -60.0};
 
-// Held at 7 and at 10 m/s, each circle takes the 5 m/s² a full turn does.
+// Held at 7 and at 10 m/s, each circle takes 5 m/s², where a full turn takes 6.
 constexpr std::array<CourseCircle, 2> kPainted{{
     {kCircles, 10.0f, kYellow},
     {kCircles, 20.0f, kWhite},

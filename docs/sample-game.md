@@ -139,8 +139,8 @@ rover's `Velocity` by what the wheels that meet ground do:
 - **They carry it** on a spring and a damper each, pushing along the ground's normal and never pulling.
 - **They drive and brake it**, all four, shared by the load on each. Let go, it stops, and it holds still on a
   slope.
-- **They hold it from sliding sideways**, the front pair steering. A turn at speed is held to 5 m/s² sideways, a
-  radius of about 30 m at its 12 m/s.
+- **They hold it from sliding sideways**, the front pair steering. A turn at speed is held to 6 m/s² sideways, a
+  radius of about 24 m at its 12 m/s; slower than 4 m/s the wheels turn 35 degrees, a radius of about 3 m.
 - **Each pulls no more than its grip**, 0.9 of its load, sideways and along together.
 
 A wheel off the ground does nothing, so in the air, on its side or on its roof the keys do nothing. It does not

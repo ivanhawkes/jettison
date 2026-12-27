@@ -25,10 +25,10 @@ namespace
 constexpr double kDrive = 6.0;
 constexpr double kReverse = 3.0;
 
-// The front wheels' furthest, 30 degrees, as a tangent, and what a full turn pulls sideways at speed,
+// The front wheels' furthest, 35 degrees, as a tangent, and what a full turn pulls sideways at speed,
 // in metres a second squared.
-constexpr double kMostSteer = 0.577;
-constexpr double kCornering = 5.0;
+constexpr double kMostSteer = 0.7;
+constexpr double kCornering = 6.0;
 
 // With nothing asked of it and slower than this, in metres and in radians a second, on enough wheels to
 // stand on, the rover stops dead. Touching nothing in Jolt, it is put to sleep for an instant every
