@@ -58,6 +58,7 @@ void RegisterTypes()
 		    .Field<&RoadNode::bank>("bank", Attribute::Saved)
 		    .Field<&RoadNode::shoulder>("shoulder", Attribute::Saved)
 		    .Field<&RoadNode::bridge>("bridge", Attribute::Saved)
+		    .Field<&RoadNode::tunnel>("tunnel", Attribute::Saved)
 		    .Field<&RoadNode::left>("left", Attribute::Saved)
 		    .Field<&RoadNode::right>("right", Attribute::Saved);
 		RegisterType<RoadSource>("Cook.RoadSource")
@@ -133,6 +134,9 @@ RoadSource ReadRoad(std::string_view text, const std::string &path)
 			        "bank "
 			        "of at most {} degrees",
 			        Named(road, index), kWidest, kMostLean));
+		if (!node.bridge.empty() && !node.tunnel.empty())
+			throw std::runtime_error(
+			    std::format("{} has a bridge and a tunnel, and may have one", Named(road, index)));
 	}
 	return road;
 }
@@ -214,18 +218,23 @@ Roads::Roads(std::vector<RoadSource> sources, double spacing)
 		}
 		SetRates(stops, road.closed);
 
-		std::vector<glm::dvec2> &bridges = m_bridges.emplace_back();
-		for (const RoadRun &run :
-		     RunsOf(road, [](const RoadNode &node) { return !node.bridge.empty(); }))
-		{
-			if (road.closed && run.stretches == nodes.size())
-				throw std::runtime_error(
-				    std::format("{}: a ring cannot be a bridge all the way round", road.path));
-			const std::size_t end = run.node + run.stretches;
-			bridges.emplace_back(
-			    stops[run.node].along,
-			    end < stops.size() ? stops[end].along : along + stops[end - nodes.size()].along);
-		}
+		std::vector<Built> &built = m_built.emplace_back();
+		for (const bool tunnel : {false, true})
+			for (const RoadRun &run : RunsOf(
+			         road, [&](const RoadNode &node)
+			         { return !(tunnel ? node.tunnel : node.bridge).empty(); }))
+			{
+				if (road.closed && run.stretches == nodes.size())
+					throw std::runtime_error(
+					    std::format(
+					        "{}: a ring cannot be a {} all the way round", road.path,
+					        tunnel ? "tunnel" : "bridge"));
+				const std::size_t end = run.node + run.stretches;
+				built.push_back(
+				    {stops[run.node].along,
+				     end < stops.size() ? stops[end].along : along + stops[end - nodes.size()].along,
+				     tunnel});
+			}
 
 		const double past =
 		    (kVerge * m_spacing) + std::ranges::max(nodes, {}, &RoadNode::shoulder).shoulder;
@@ -233,9 +242,10 @@ Roads::Roads(std::vector<RoadSource> sources, double spacing)
 		for (std::size_t piece = first; piece < m_pieces.size(); ++piece)
 		{
 			// Out on a bridge the ground is not the road's, and may be another's or its own further on.
-			if (std::min(
-			        OnBridge(index, m_pieces[piece].along),
-			        OnBridge(index, m_pieces[piece].along + m_pieces[piece].length)) >= past)
+			const auto [pFrom, fromEnd] = BuiltAt(index, m_pieces[piece].along);
+			const auto [pTo, toEnd] =
+			    BuiltAt(index, m_pieces[piece].along + m_pieces[piece].length);
+			if (pFrom != nullptr && !pFrom->tunnel && pTo == pFrom && std::min(fromEnd, toEnd) >= past)
 				continue;
 			const glm::dvec2 from = m_pieces[piece].from;
 			const glm::dvec2 to = from + (m_pieces[piece].heading * m_pieces[piece].length);
@@ -289,14 +299,14 @@ glm::dvec4 Roads::Between(std::size_t road, std::size_t node, double along) cons
 }
 
 
-double Roads::OnBridge(std::size_t road, double along) const
+std::pair<const Roads::Built *, double> Roads::BuiltAt(std::size_t road, double along) const
 {
 	// One over a ring's first node ends past the ring's length.
-	for (const glm::dvec2 &bridge : m_bridges[road])
+	for (const Built &built : m_built[road])
 		for (const double at : {along, along + m_stops[road].back().along})
-			if (at > bridge.x && at < bridge.y)
-				return std::min(at - bridge.x, bridge.y - at);
-	return 0.0;
+			if (at > built.from && at < built.to)
+				return {&built, std::min(at - built.from, built.to - at)};
+	return {nullptr, 0.0};
 }
 
 
@@ -311,7 +321,7 @@ std::vector<RoadStation> Roads::Along(std::size_t road, const RoadRun &run) cons
 		const glm::dvec4 values = Between(road, piece.node, piece.along + ahead);
 		stations.push_back(
 		    {piece.from + (piece.heading * ahead), piece.heading, along, values.x, values.y, values.z,
-		     OnBridge(road, piece.along + ahead)});
+		     BuiltAt(road, piece.along + ahead).second});
 	};
 	const Piece *pLast = nullptr;
 	for (std::size_t stretch = 0; stretch < run.stretches; ++stretch)
@@ -386,10 +396,18 @@ std::vector<RoadPlace> Roads::At(const glm::dvec2 &place) const
 		const glm::dvec4 values = Between(road, piece.node, along);
 		here.width = values.y;
 		here.shoulder = values.w;
-		const double onBridge = OnBridge(road, along);
-		here.distance = onBridge > 0.0 ? std::max(nearest, (here.width / 2.0) + onBridge) : nearest;
+		const auto [pBuilt, fromEnd] = BuiltAt(road, along);
+		const bool inTunnel = pBuilt != nullptr && pBuilt->tunnel;
+		if (inTunnel &&
+		    (fromEnd >= kMouthLevel * m_spacing ||
+		     nearest > (here.width / 2.0) + kMostTunnelSide + (kMouthCut * m_spacing)))
+			continue;
+		here.cut = inTunnel && fromEnd >= (kMouthLevel - kMouthCut) * m_spacing;
+		here.distance = pBuilt != nullptr && !inTunnel
+		                    ? std::max(nearest, (here.width / 2.0) + fromEnd)
+		                    : nearest;
 		const double level = (here.width / 2.0) + (kVerge * m_spacing);
-		here.share = here.distance <= level
+		here.share = here.distance <= level || inTunnel
 		                 ? 1.0
 		                 : 1.0 - Eased(std::min((here.distance - level) / here.shoulder, 1.0));
 		if (here.share <= 0.0)
@@ -420,6 +438,12 @@ std::optional<double> Roads::Height(const glm::dvec2 &place, double own) const
 		share = std::max(share, here.share);
 	}
 	return own + (share * ((heights / weights) - own));
+}
+
+
+bool Roads::IsCut(const glm::dvec2 &place) const
+{
+	return std::ranges::any_of(At(place), &RoadPlace::cut);
 }
 
 

@@ -1,4 +1,4 @@
-# A concrete deck with a kerb and a parapet either side (docs/terrain.md, "Bridges, and what stands beside a road"). The
+# A concrete deck with a kerb and a parapet either side (docs/terrain.md, "Bridges, tunnels, and what stands beside a road"). The
 # outline is of its right side, in metres out from the road's edge and up from its surface: up the kerb, over the
 # parapet, down its outside and in under the road. The left is the same.
 version: 1

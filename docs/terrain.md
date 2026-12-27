@@ -60,7 +60,7 @@ materials:       # each laid over those before it; the first lies under all
 | `terrain/hills/r<row>-c<column>.png` | The source: a cluster's heights, a grey PNG of 16 bits with one more sample a side than it has squares. Rows go along +Z and columns along +X from the origin, and may be below nought: `r-1-c0.png` |
 | `terrain/hills/<material>/r<row>-c<column>.png` | The source: a cluster's paint of one material, a grey PNG of two texels a square, white where it is whole. A cluster with none has no file |
 | `defs/roads/hills/<name>.yaml` | The source: [a road](#roads-as-built), text |
-| `defs/bridges/<name>.yaml`, `defs/roadside/<name>.yaml` | The source: a kind of [bridge](#bridges-and-what-stands-beside-a-road), and one of what stands beside a road |
+| `defs/bridges/<name>.yaml`, `defs/tunnels/<name>.yaml`, `defs/roadside/<name>.yaml` | The source: a kind of [bridge or tunnel](#bridges-tunnels-and-what-stands-beside-a-road), and one of what stands beside a road |
 | `models/terrain/hills/road-<road>-<node>.glb`, `.meshlets` | A bridge, by its road and the node it begins at |
 | `materials/terrain/hills/deck-<strip>.material.yaml` | A road's strip for a bridge, whole where the ground's is broken away |
 | `groups/terrain/hills/roads-r<row>-c<column>.yaml` | A cluster's bridges and all that stands beside its roads, as a group |
@@ -235,7 +235,7 @@ nodes:                # two at least
 `tests/data/road` in the cook has two roads and what they make of 291 places, and a ring with a bridge and 354, to which its suite and the add-on's are both held, to a
 millimetre. The sample's two [roads](sample-game.md#the-road) are the example.
 
-### Bridges, and what stands beside a road
+### Bridges, tunnels, and what stands beside a road
 
 A node may say what there is from it to the next, each by the name of a file (`source/tools/cook/Roadside.cpp`, J168):
 
@@ -277,7 +277,29 @@ solid: true
 - **What is solid of them** is in the cluster's own collision file, after its heights, so a game has it for nothing. A deck's surface is the road's and the rest of it its material's.
 - **A change** cooks the cluster's group and its collision again, and the bridge that changed. Only a bridge put in or taken away changes the ground, at the tiles it reaches.
 - **The cook warns** where the ground stands over a bridge's road. It refuses a bridge past the ground's edge, one all the way round a ring, and an outline that crosses itself.
-- **A tunnel** needs holes in the ground, which there [are](#holes-and-what-is-set-into-the-ground). A mark of the same kind may name one then (J136i).
+
+**A tunnel** is a stretch marked with `tunnel: concrete`, of a kind in a file (J136i). A node has a bridge or a tunnel.
+
+```yaml
+# defs/tunnels/concrete.yaml: the outline of the right side of its room, from the road's edge up and in over the road. The
+# left is the same
+version: 1
+material: concrete
+outline:                          # metres out from the edge, at most 1, and up from the road there
+  - {out: 0.8, up: 0.12}
+  - {out: 0.8, up: 2.4}
+  - {out: -2.3, up: 4.4}
+parapet: 0.6                      # how far the wall at a mouth stands over the room, and over the ground behind it
+```
+
+- **The hill is its own over a tunnel.** The road's cutting ends at the mouth, and there a wall as wide as the road and 4 m more a side at a metre a square holds the hill back.
+- **The ground goes on into the mouth,** level, for three squares, and the last one and a half of them are cut away, so that no slope from there up to the hill stands in the room. The wall is four and a half
+  squares deep, and as high as the ground over it, so it hides both. Nothing need be marked.
+- **The lining** is swept along the road as a deck is, its faces inwards, and is solid. It is dark inside by the [share of the sky](#the-grounds-materials-on-a-model) each corner sees, as a cave is: the cook gives it copies
+  of its two materials that read their colour set so (`skySeen` in `mesh.program.yaml`). Materials of another program than `mesh` are lit by the whole sky.
+- **It is one piece with its road:** the height, the bank and the bends are the road's, and rows beside the road stop at it.
+- **The cook warns** where a tunnel comes out of the ground, with less than 0.3 m over its room. It refuses one no longer than its two mouths, nine squares.
+- **Put a mouth where the hill is as high as the room,** or the wall stands up out of it.
 
 ### Holes, and what is set into the ground
 
@@ -300,7 +322,7 @@ turn: 0                # degrees about Y
 surface: rock          # to a foot or a wheel; may be left out, for its model's own
 ```
 
-- **It comes and goes with the cluster** its origin is on, in the group the cook makes of what [its roads have](#bridges-and-what-stands-beside-a-road), and what is solid of it is in the cluster's
+- **It comes and goes with the cluster** its origin is on, in the group the cook makes of what [its roads have](#bridges-tunnels-and-what-stands-beside-a-road), and what is solid of it is in the cluster's
   collision file, so a game has it for nothing. Its shape is [its model's](physics.md#a-models-collision-shape): a cave needs a node named `collision-mesh-<name>`, since a hull has no inside.
 - **Past a hole with nothing in it there is nothing:** what goes in falls for ever, and the game has to catch it. The cook warns of a hole that no landform or bridge is over, by their
   boxes, and knows nothing of what a game puts there itself.
@@ -333,7 +355,7 @@ So that rock runs on from the hill into the cliff, a landform may be laid of the
 - It has its tile's paint only. Past the tile's edge it has the edge's.
 - It has no far image: from afar it is drawn as it is near.
 - A mirror shows it by its strongest paint, without the rules by slope.
-- What goes into a cave, a rover, is still lit by the whole sky there, and so is the ground under an overhang. That needs light worked out by place
+- What goes into a cave or a tunnel, a rover, is still lit by the whole sky there, and so is the ground under an overhang. That needs light worked out by place
   ([J135a](kanban/01-to-do/rendering/p4-ft-j135a-rooms-lit-by-probes.md)).
 - The light sent on takes no colour from what sends it, and none of the sun's.
 
@@ -587,7 +609,7 @@ The curve is the source, and the ground follows from it, in the cook. CRYENGINE'
 [align the ground again](#s-cry-road) after each change, and repaint. Ours is worked out afresh, as
 Unreal's [layer for splines](#s-ue-spline) is, so moving a node puts the ground back where the road
 was. [J136m](kanban/03-done/rendering/p6-ft-j136m-roads-along-a-curve.md) built it ([as built](#roads-as-built)), and [J168](kanban/03-done/rendering/p6-ft-j168-bridges-kerbs-and-rings.md) its bridges,
-kerbs and rings. Tunnels wait for J136i's holes, and a crossing's own lines for [J133d](kanban/01-to-do/rendering/p4-ft-j133d-decals.md)'s decals.
+kerbs and rings. Tunnels came with J136i's holes. A crossing's own lines wait for [J133d](kanban/01-to-do/rendering/p4-ft-j133d-decals.md)'s decals.
 
 | Part | How |
 | --- | --- |

@@ -110,7 +110,7 @@ proving ground's south edge at x 84, z 37, bridges the dip's east side by 3 m of
 in the eastern hills, where it is cut into them, and comes back down to the grid's east edge at x 112, z -56, banked where it
 turns. `sequence road` looks along it.
 
-A second road, some 110 m long (`defs/roads/hills/bridge.yaml`), leaves it at x 77, z 98 and crosses the dip on a [bridge](terrain.md#bridges-and-what-stands-beside-a-road), 7 m over
+A second road, some 110 m long (`defs/roads/hills/bridge.yaml`), leaves it at x 77, z 98 and crosses the dip on a [bridge](terrain.md#bridges-tunnels-and-what-stands-beside-a-road), 7 m over
 its bottom, with room to drive beneath. It comes round to the grid's south edge at x 10, z 37, with a barrier and a kerb along its bend and posts after that. `sequence bridge` looks at it from
 above. `scripts/make-road-models.py` makes the post, the barrier and the kerb.
 
@@ -118,6 +118,10 @@ above. `scripts/make-road-models.py` makes the post, the barrier and the kerb.
 across, where the rover has room to turn round. Two boulders lie before it. `scripts/make-landforms.py` makes the three models and marks the hole, and `defs/landforms/hills` sets them down.
 The scene's exposure [adapts](rendering.md#exposure) from EV 6 to what it is out of doors, so the eye opens inside.
 `sequence cave` looks at its mouth, `cave-inside` out from its bend, `cave-high` down on it, and `cave-drive` goes in and out again in ten seconds.
+
+<a id="the-tunnel"></a>**The tunnel** takes a third road (`defs/roads/hills/tunnel.yaml`) through the same hill from north to south at x -112, 52 m long with a bend in it, under the hill's own ground and the track over it
+([tunnels](terrain.md#bridges-tunnels-and-what-stands-beside-a-road)). `sequence tunnel` looks at its north mouth, `tunnel-inside` out from its bend, and `tunnel-drive` goes through in ten seconds. Three lamps light it, and two
+the cave's chamber, which cast shadows.
 
 <a id="the-cliff"></a>**The cliff** hangs out by 6 m over the foot of the north hills at x -72, z -224, and runs out into them, laid of [the ground's own materials](terrain.md#the-grounds-materials-on-a-model), as the cave
 and its boulders are. The rover can drive along under it. `sequence cliff` looks at it from the grid, `cliff-foot` along its foot, and `cliff-high` down on its top, which is part of the hill.
@@ -272,6 +276,7 @@ a session over the sample's content, as the shell does, and checks that:
   there goes on to the same bits, pinned to a state hash;
 - it drives the first road from end to end, and turns off it onto the second, over the bridge and out onto the grid, its wheels down and on tarmac;
 - it drives into the cave through the hole in the hillside, round its chamber and out again, on rock and with a roof over it all the while, to a pinned state hash;
+- it drives through the hill by the tunnel, on tarmac and with a roof over it, to a pinned state hash;
 - it drives along under the cliff that overhangs, its wheels down, to a pinned state hash;
 - its wheels are drawn rolled by the ground covered, on their springs, and do not roll as it is moved sideways;
 - a save taken anywhere in a drive, turning, braking, with a wheel over a hole or at rest, carries the rover on

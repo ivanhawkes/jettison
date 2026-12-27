@@ -4,6 +4,7 @@
 #include <glm/trigonometric.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -31,6 +32,9 @@ constexpr double kDeckRise = 1.0;
 constexpr double kFurthest = 100.0;
 constexpr double kNearest = 0.25;
 
+// How far under its road a tunnel's walls at its mouths go, in metres, for the ground beside it to meet them.
+constexpr double kMouthFoot = 1.0;
+
 constexpr glm::dvec3 kUp{0.0, 1.0, 0.0};
 
 
@@ -46,6 +50,10 @@ void RegisterTypes()
 		    .Field<&BridgeSource::material>("material", Attribute::Saved)
 		    .Field<&BridgeSource::outline>("outline", Attribute::Saved)
 		    .Field<&BridgeSource::model>("model", Attribute::Saved);
+		RegisterType<TunnelSource>("Cook.TunnelSource")
+		    .Field<&TunnelSource::material>("material", Attribute::Saved)
+		    .Field<&TunnelSource::outline>("outline", Attribute::Saved)
+		    .Field<&TunnelSource::parapet>("parapet", Attribute::Saved);
 		RegisterType<RowSource>("Cook.RowSource")
 		    .Field<&RowSource::model>("model", Attribute::Saved)
 		    .Field<&RowSource::out>("out", Attribute::Saved)
@@ -189,56 +197,37 @@ glm::dmat3 Facing(const glm::dvec3 &along, bool right)
 	const glm::dvec3 across = glm::normalize(glm::cross(ahead, kUp));
 	return {across, glm::cross(across, ahead), -ahead};
 }
-} // namespace
 
 
-BridgeSource ReadBridge(std::string_view text, const std::string &path)
+// The walls at a tunnel's mouths: how far they go into it, how far out from the road's edge, and how high
+// each is over the road.
+struct Mouths
 {
-	BridgeSource bridge = Read<BridgeSource>(text, path, "a bridge");
-	const bool built = !bridge.material.empty() && bridge.outline.size() >= 2;
-	const bool modelled = bridge.material.empty() && bridge.outline.empty();
-	if (bridge.model.empty() ? !built : !modelled)
-		throw std::runtime_error(
-		    std::format(
-		        "{}: a bridge needs a material and an outline of two corners at least, or a model "
-		        "alone",
-		        path));
-	for (const BridgeCorner &corner : bridge.outline)
-		if (!Within(corner.out) || !Within(corner.up))
-			throw std::runtime_error(
-			    std::format("{}: a corner is over {} m from the road's edge", path, kFurthest));
-	return bridge;
-}
+	double depth{0.0};
+	double aside{0.0};
+	std::array<double, 2> tops{};
+};
 
 
-RowSource ReadRow(std::string_view text, const std::string &path)
-{
-	RowSource row = Read<RowSource>(text, path, "what stands beside a road");
-	if (row.model.empty() || !Within(row.out) || !(row.every >= kNearest) || !std::isfinite(row.every))
-		throw std::runtime_error(
-		    std::format(
-		        "{}: what stands beside a road needs a model, an out of at most {} and an every of {} "
-		        "at least",
-		        path, kFurthest, kNearest));
-	return row;
-}
-
-
-Deck DeckOf(
-    std::span<const RoadStation> way, const BridgeSource &bridge, const DeckMaterials &materials)
+// The outline and its mirror drawn along the way, with the road between them, and closed at its two ends:
+// a bridge's by its cross-section, a tunnel's by the walls round its mouths.
+Deck Swept(
+    std::span<const RoadStation> way, const std::string &path, std::span<const BridgeCorner> corners,
+    const DeckMaterials &materials, const std::optional<Mouths> &mouths)
 {
 	const RoadStation &first = way.front();
-	Deck deck{{first.place.x, first.height, first.place.y}, std::vector<Geometry::ModelPart>(2)};
+	Deck deck{{first.place.x, first.height, first.place.y}, std::vector<Geometry::ModelPart>(mouths ? 3 : 2)};
 	deck.parts[0].material = materials.road;
 	deck.parts[1].material = materials.rest;
+	deck.parts.back().material = materials.rest;
 
 	// The cross-section at a place, clockwise as the road goes: across it, and up from its surface.
 	const auto outlineAt = [&](const RoadStation &station)
 	{
 		const double half = station.width / 2.0;
 		std::vector<glm::dvec2> outline{{half, 0.0}};
-		outline.reserve(2 * (bridge.outline.size() + 1));
-		for (const BridgeCorner &corner : bridge.outline)
+		outline.reserve(2 * (corners.size() + 1));
+		for (const BridgeCorner &corner : corners)
 			outline.emplace_back(half + corner.out, corner.up);
 		for (std::size_t corner = outline.size(); corner > 0; --corner)
 			outline.emplace_back(-outline[corner - 1].x, outline[corner - 1].y);
@@ -323,34 +312,176 @@ Deck DeckOf(
 	}
 
 	// Its two ends, the first seen from behind.
+	Geometry::ModelPart &end = deck.parts.back();
 	for (const bool last : {false, true})
 	{
 		const RoadStation &station = last ? way.back() : first;
-		const std::vector<glm::dvec2> corners = outlineAt(station);
-		std::vector<std::uint32_t> triangles = Triangles(corners);
-		if (triangles.empty() || std::ranges::any_of(
-		                             bridge.outline, [&](const BridgeCorner &corner)
-		                             { return corner.out <= -station.width / 2.0; }))
+		std::vector<glm::dvec2> face = outlineAt(station);
+		const double half = station.width / 2.0;
+		const double aside = mouths ? half + mouths->aside : 0.0;
+		const double top = mouths ? mouths->tops[last ? 1 : 0] : 0.0;
+		if (mouths)
+			for (const glm::dvec2 &corner :
+			     {glm::dvec2{-half, -kMouthFoot}, glm::dvec2{-aside, -kMouthFoot}, glm::dvec2{-aside, top},
+			      glm::dvec2{aside, top}, glm::dvec2{aside, -kMouthFoot}, glm::dvec2{half, -kMouthFoot}})
+				face.push_back(corner);
+		std::vector<std::uint32_t> triangles = Triangles(face);
+		if (triangles.empty() ||
+		    std::ranges::any_of(
+		        corners, [&](const BridgeCorner &corner) { return corner.out <= -half; }))
 			throw std::runtime_error(
 			    std::format(
-			        "{}: its outline crosses itself, or goes past the middle of a road {:g} m wide",
-			        bridge.path, station.width));
+			        "{}: its outline crosses itself, or goes past the middle of a road {:g} m wide", path,
+			        station.width));
 		if (!last)
 			std::ranges::reverse(triangles);
-		const auto base = static_cast<std::uint32_t>(rest.positions.size());
+		const auto base = static_cast<std::uint32_t>(end.positions.size());
 		const glm::dvec3 ahead{station.heading.x, 0.0, station.heading.y};
-		for (const glm::dvec2 &corner : corners)
-			add(rest, placeOf(station, corner), last ? ahead : -ahead, corner / materials.restRepeat);
+		const glm::dvec3 out = last ? ahead : -ahead;
+		for (const glm::dvec2 &corner : face)
+			add(end, placeOf(station, corner), out, corner / materials.restRepeat);
 		for (const std::uint32_t corner : triangles)
-			rest.triangles.push_back(base + corner);
+			end.triangles.push_back(base + corner);
+		if (!mouths)
+			continue;
+
+		// The wall's top, its two sides and its back, each from two of its corners.
+		const auto side = [&](const glm::dvec2 &from, const glm::dvec2 &to, const glm::dvec3 &normal)
+		{
+			const auto corner = static_cast<std::uint32_t>(end.positions.size());
+			const double length = glm::distance(from, to);
+			for (const double in : {0.0, mouths->depth})
+			{
+				add(end, placeOf(station, from) - (out * in), normal,
+				    glm::dvec2{0.0, in} / materials.restRepeat);
+				add(end, placeOf(station, to) - (out * in), normal,
+				    glm::dvec2{length, in} / materials.restRepeat);
+			}
+			if (last)
+				end.triangles.insert(
+				    end.triangles.end(),
+				    {corner, corner + 2, corner + 1, corner + 1, corner + 2, corner + 3});
+			else
+				end.triangles.insert(
+				    end.triangles.end(),
+				    {corner, corner + 1, corner + 2, corner + 1, corner + 3, corner + 2});
+		};
+		const glm::dvec2 right = RightOf(station.heading);
+		const glm::dvec3 across{right.x, 0.0, right.y};
+		side({-aside, -kMouthFoot}, {-aside, top}, -across);
+		side({-aside, top}, {aside, top}, kUp);
+		side({aside, top}, {aside, -kMouthFoot}, across);
+		const auto back = static_cast<std::uint32_t>(end.positions.size());
+		for (const glm::dvec2 &corner : face)
+			add(end, placeOf(station, corner) - (out * mouths->depth), -out,
+			    corner / materials.restRepeat);
+		for (std::size_t corner = 0; corner < triangles.size(); corner += 3)
+			end.triangles.insert(
+			    end.triangles.end(),
+			    {back + triangles[corner], back + triangles[corner + 2], back + triangles[corner + 1]});
 	}
 	return deck;
+}
+} // namespace
+
+
+BridgeSource ReadBridge(std::string_view text, const std::string &path)
+{
+	BridgeSource bridge = Read<BridgeSource>(text, path, "a bridge");
+	const bool built = !bridge.material.empty() && bridge.outline.size() >= 2;
+	const bool modelled = bridge.material.empty() && bridge.outline.empty();
+	if (bridge.model.empty() ? !built : !modelled)
+		throw std::runtime_error(
+		    std::format(
+		        "{}: a bridge needs a material and an outline of two corners at least, or a model "
+		        "alone",
+		        path));
+	for (const BridgeCorner &corner : bridge.outline)
+		if (!Within(corner.out) || !Within(corner.up))
+			throw std::runtime_error(
+			    std::format("{}: a corner is over {} m from the road's edge", path, kFurthest));
+	return bridge;
+}
+
+
+TunnelSource ReadTunnel(std::string_view text, const std::string &path)
+{
+	TunnelSource tunnel = Read<TunnelSource>(text, path, "a tunnel");
+	if (tunnel.material.empty() || tunnel.outline.size() < 2 || !(tunnel.parapet >= 0.0) ||
+	    !Within(tunnel.parapet))
+		throw std::runtime_error(
+		    std::format(
+		        "{}: a tunnel needs a material, an outline of two corners at least and a parapet of 0 "
+		        "to {}",
+		        path, kFurthest));
+	for (const BridgeCorner &corner : tunnel.outline)
+		if (!Within(corner.out) || corner.out > kMostTunnelSide || !(corner.up >= 0.0) ||
+		    !Within(corner.up))
+			throw std::runtime_error(
+			    std::format(
+			        "{}: a corner is under the road, over {} m up or over {:g} m past the road's edge", path,
+			        kFurthest, kMostTunnelSide));
+	return tunnel;
+}
+
+
+RowSource ReadRow(std::string_view text, const std::string &path)
+{
+	RowSource row = Read<RowSource>(text, path, "what stands beside a road");
+	if (row.model.empty() || !Within(row.out) || !(row.every >= kNearest) || !std::isfinite(row.every))
+		throw std::runtime_error(
+		    std::format(
+		        "{}: what stands beside a road needs a model, an out of at most {} and an every of {} "
+		        "at least",
+		        path, kFurthest, kNearest));
+	return row;
+}
+
+
+Deck DeckOf(
+    std::span<const RoadStation> way, const BridgeSource &bridge, const DeckMaterials &materials)
+{
+	return Swept(way, bridge.path, bridge.outline, materials, std::nullopt);
+}
+
+
+double MouthDepth(double spacing)
+{
+	return (kMouthLevel + kMouthCut) * spacing;
+}
+
+
+Deck LiningOf(
+    std::span<const RoadStation> way, const TunnelSource &tunnel, const DeckMaterials &materials,
+    double spacing, const GroundHeight &ground)
+{
+	Mouths mouths{MouthDepth(spacing), kMostTunnelSide + (2.0 * kMouthCut * spacing), {}};
+	if (way.back().along - way.front().along <= 2.0 * mouths.depth)
+		throw std::runtime_error(
+		    std::format(
+		        "{}: a tunnel is longer than its two mouths, {:g} m", tunnel.path, 2.0 * mouths.depth));
+	const double crown = std::ranges::max(tunnel.outline, {}, &BridgeCorner::up).up;
+	for (const bool last : {false, true})
+	{
+		const RoadStation &station = last ? way.back() : way.front();
+		const glm::dvec2 in = station.heading * (last ? -1.0 : 1.0);
+		const double half = (station.width / 2.0) + mouths.aside;
+		double top = crown;
+		constexpr double kLooks = 16.0;
+		for (double ahead = 0.0; ahead <= kLooks; ++ahead)
+			for (double across = -kLooks; across <= kLooks; ++across)
+				if (const std::optional<double> height = ground(
+				        station.place + (in * (ahead / kLooks * mouths.depth)) +
+				        (RightOf(station.heading) * (across / kLooks * half))))
+					top = std::max(top, *height - station.height);
+		mouths.tops[last ? 1 : 0] = top + tunnel.parapet;
+	}
+	return Swept(way, tunnel.path, tunnel.outline, materials, mouths);
 }
 
 
 std::vector<Standing> RowOf(
-    std::span<const RoadStation> way, const RowSource &row, bool right,
-    const std::function<std::optional<double>(const glm::dvec2 &)> &ground)
+    std::span<const RoadStation> way, const RowSource &row, bool right, const GroundHeight &ground)
 {
 	std::vector<Standing> standings;
 	const SideWay side{way, row.out, right};

@@ -1,0 +1,15 @@
+# A concrete lining, a kerb and a narrow walk either side of the road (docs/terrain.md, "Bridges, tunnels, and what stands
+# beside a road"). The outline is of the right side of its room, in metres out from the road's edge and up from its
+# surface: up the kerb, across the walk, up the wall and in over the road. The left is the same.
+version: 1
+material: concrete
+outline:
+  - {out: 0, up: 0.12}
+  - {out: 0.8, up: 0.12}
+  - {out: 0.8, up: 2.4}
+  - {out: 0.6, up: 3.05}
+  - {out: 0.15, up: 3.6}
+  - {out: -0.55, up: 4.05}
+  - {out: -1.4, up: 4.3}
+  - {out: -2.3, up: 4.4}
+parapet: 0.6

@@ -1,0 +1,7 @@
+# A still camera before the tunnel's north mouth, for ten minutes: the console's sequence tunnel.
+version: 1
+shots:
+  - duration: 600
+    rail: [[-101, 4.5, -36]]
+    lookAt: [-110, 1.4, -12]
+    fov: [55]

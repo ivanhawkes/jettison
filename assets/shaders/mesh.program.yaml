@@ -137,6 +137,12 @@ parameters:
   # in metres, white being the surface.
   - name: ground
     default: [0, 0, 0, 0]
+  # x: 1 where the colour set's red is the share of the light from all round that reaches each corner, as the
+  # cook gives a tunnel's lining, and no colour.
+  - name: skySeen
+    default: [0, 0, 0, 0]
+    components: 1
+    range: [0, 1]
 textures:
   - name: baseColor
     fallback: White

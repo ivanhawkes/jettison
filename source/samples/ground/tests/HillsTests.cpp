@@ -156,6 +156,21 @@ struct Drive
 	}
 
 
+	// Towards a place by x and z, at up to a speed.
+	void StepTowards(const glm::dvec2 &place, float speed)
+	{
+		const Sim::Transform &at = At();
+		const glm::dvec2 to = place - glm::dvec2{at.position.x, at.position.z};
+		const glm::dvec3 ahead = at.orientation * glm::dvec3{0.0, 0.0, -1.0};
+		const double off =
+		    std::atan2((ahead.z * to.x) - (ahead.x * to.y), (ahead.x * to.x) + (ahead.z * to.y));
+		const glm::vec3 moving = world.Registry().get<Physics::Velocity>(rover).linear;
+		Step(
+		    glm::length(moving) < speed ? 0.6f : 0.0f,
+		    static_cast<float>(std::clamp(2.0 * off, -1.0, 1.0)));
+	}
+
+
 	const Sim::Transform &At() const
 	{
 		return world.Registry().get<Sim::Transform>(rover);
@@ -483,19 +498,12 @@ TEST_CASE(
 	for (; steps < 6000 && next < way.size(); ++steps)
 	{
 		const Sim::Transform &at = drive.At();
-		const glm::dvec2 to = way[next] - glm::dvec2{at.position.x, at.position.z};
-		if (glm::length(to) < 2.0)
+		if (glm::distance(way[next], glm::dvec2{at.position.x, at.position.z}) < 2.0)
 		{
 			++next;
 			continue;
 		}
-		const glm::dvec3 ahead = at.orientation * glm::dvec3{0.0, 0.0, -1.0};
-		const double off =
-		    std::atan2((ahead.z * to.x) - (ahead.x * to.y), (ahead.x * to.x) + (ahead.z * to.y));
-		const glm::vec3 moving = drive.world.Registry().get<Physics::Velocity>(drive.rover).linear;
-		drive.Step(
-		    glm::length(moving) < 3.0f ? 0.6f : 0.0f,
-		    static_cast<float>(std::clamp(2.0 * off, -1.0, 1.0)));
+		drive.StepTowards(way[next], 3.0f);
 		const std::vector<glm::dvec3> contacts = drive.Contacts();
 		down += contacts.size();
 		if (next < kInside || next >= kOutside)
@@ -523,7 +531,59 @@ TEST_CASE(
 	CHECK(*drive.Ground(-141.0, 17.0) > 8.0);
 
 	// The same in every build, as below.
-	CHECK(drive.world.StateHash() == 0x3c79171ce3a42225ull);
+	CHECK(drive.world.StateHash() == 0xba39f383134b78e1ull);
+}
+
+
+TEST_CASE("Hills: the rover drives through the hill by the road's tunnel, under ground as it was")
+{
+	// Along defs/roads/hills/tunnel.yaml, whose tunnel is from z -14 to 38.
+	const std::vector<glm::dvec2> way{{-106.0, -42.0}, {-109.4, -26.0}, {-110.2, -12.0}, {-112.2, 0.0},
+	                                  {-114.0, 12.0},  {-112.2, 25.0},  {-110.2, 36.0},  {-109.0, 50.0},
+	                                  {-105.0, 62.0},  {-101.5, 71.0}};
+	Drive drive{-104.4, -50.0, 172.0};
+	std::size_t next = 0;
+	std::size_t steps = 0;
+	std::size_t down = 0;
+	std::size_t onTarmac = 0;
+	std::size_t inside = 0;
+	std::size_t covered = 0;
+	for (; steps < 6000 && next < way.size(); ++steps)
+	{
+		const Sim::Transform &at = drive.At();
+		if (glm::distance(way[next], glm::dvec2{at.position.x, at.position.z}) < 3.0)
+		{
+			++next;
+			continue;
+		}
+		drive.StepTowards(way[next], 6.0f);
+		for (const glm::dvec3 &contact : drive.Contacts())
+		{
+			++down;
+			onTarmac += drive.Surface(contact.x, contact.z, contact.y + 0.5) == "tarmac" ? 1 : 0;
+		}
+		if (at.position.z < -13.0 || at.position.z > 37.0)
+			continue;
+		++inside;
+		const auto roof = drive.physics.CastRay(
+		    Sample::GroundFrame(), at.position, kUp, 20.0, {.ignore = drive.rover});
+		covered += roof && roof->distance > 2.5 && roof->distance < 5.0 ? 1 : 0;
+	}
+	MESSAGE(
+	    steps, " steps, ", inside, " of them inside, wheels down ",
+	    25.0 * static_cast<double>(down) / static_cast<double>(steps), "%, on tarmac ",
+	    100.0 * static_cast<double>(onTarmac) / static_cast<double>(down), "% of that");
+	CHECK(next == way.size());
+	CHECK(static_cast<double>(down) > 0.95 * 4.0 * static_cast<double>(steps));
+	CHECK(static_cast<double>(onTarmac) > 0.98 * static_cast<double>(down));
+	CHECK(inside > 300);
+	CHECK(covered == inside);
+
+	// The hill over it, which is driven over too.
+	CHECK(*drive.Ground(-114.0, 12.0) > 6.5);
+
+	// The same in every build, as below.
+	CHECK(drive.world.StateHash() == 0x5d8c0282c346177bull);
 }
 
 
@@ -558,7 +618,7 @@ TEST_CASE("Hills: the rover drives along under the cliff that hangs over their f
 	CHECK(covered > steps / 3);
 
 	// The same in every build, as below.
-	CHECK(drive.world.StateHash() == 0xb01a7f75a9d6ad2aull);
+	CHECK(drive.world.StateHash() == 0xa2fb535ad4117c27ull);
 }
 
 
@@ -579,5 +639,5 @@ TEST_CASE("Hills: a world saved on them goes on to the same bits, and as every b
 
 	// The same in every build: a change of it is a change of the hills, of the rover's wheels, of what
 	// a world saves, or of Jolt.
-	CHECK(unbroken.world.StateHash() == 0x390a5ca9773db16dull);
+	CHECK(unbroken.world.StateHash() == 0xed31d6dd5109d0f9ull);
 }

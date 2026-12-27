@@ -1,0 +1,15 @@
+# Along the road, through the hill by its tunnel and out at the other end, ten seconds: the console's sequence tunnel-drive.
+version: 1
+shots:
+  - duration: 10
+    rail: [[-104.5, 1.8, -50], [-109, 0.6, -28], [-110.4, 0.4, -10], [-113.8, 0.4, 10], [-111.6, 0.4, 28], [-109.4, 0.6, 46], [-104, 1.6, 64]]
+    easing: linear
+    lookAt:
+      - {time: 0, at: [-109, 0.4, -26]}
+      - {time: 1.67, at: [-110.3, 0.2, -8]}
+      - {time: 3.33, at: [-113.4, 0.2, 10]}
+      - {time: 5, at: [-112.4, 0.2, 26]}
+      - {time: 6.67, at: [-109.6, 0.4, 46]}
+      - {time: 8.33, at: [-103, 0.8, 66]}
+      - {time: 10, at: [-92, 1.4, 92]}
+    fov: 68

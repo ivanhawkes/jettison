@@ -133,6 +133,14 @@ constexpr std::string_view kRoadWord = "road";
 constexpr std::string_view kRoadsWord = "roads";
 constexpr std::string_view kDeckWord = "deck";
 
+// The same for a tunnel's copies of its materials, and the parameter that has them shaded by the sky
+// seen.
+constexpr std::string_view kTunnelWord = "tunnel";
+constexpr std::string_view kSkyParameter = "skySeen";
+
+// The least ground over a tunnel's room before the cook warns, in metres.
+constexpr double kLeastOverTunnel = 0.3;
+
 // What the model and the materials of a landform laid of the ground put before its name.
 constexpr std::string_view kLandformWord = "landform";
 
@@ -2019,16 +2027,14 @@ class TreeCook
 	}
 
 
-	// A landform laid of the ground's own materials: its source, the model made of it, whose axes are
-	// its tile's, how it is turned and placed in them, where the tile's corner is from the cluster's,
-	// and the library's materials for its parts, in their order.
-	struct LaidLandform
+	// A model whose parts that have colours are to have the sky each of their corners sees for them
+	// (ShadeBySky): where its origin is from its cluster's corner, and the library's materials for its
+	// parts, in their order.
+	struct ShadedModel
 	{
-		std::string source;
 		std::string model;
-		glm::dmat3 turn{1.0};
-		glm::dvec3 place{0.0};
-		glm::dvec3 corner{0.0};
+		std::vector<Geometry::ModelPart> parts;
+		glm::dvec3 origin{0.0};
 		std::vector<Geometry::LibraryMaterial> library;
 	};
 
@@ -2044,8 +2050,8 @@ class TreeCook
 		std::vector<Physics::ShapeDefinition> bridges;
 		Physics::ShapeDefinition beside;
 
-		// The landforms laid of the ground, to be made once all that is solid round them is known.
-		std::vector<LaidLandform> landforms;
+		// To be made once all that is solid round them is known.
+		std::vector<ShadedModel> shaded;
 	};
 
 
@@ -2130,43 +2136,66 @@ class TreeCook
 	}
 
 
-	// A bridge built along a run of a road: its model, a piece, and its shape, the road on it of what
-	// the road is of and the rest of its own material.
-	void BuildBridge(
-	    const std::string &model, const RoadSource &road, double repeat, std::string surface,
-	    std::span<const RoadStation> way, const BridgeSource &bridge,
+	// A library material changed for a deck, as a piece of its own by that name.
+	void ChangeMaterial(
+	    DeckMaterial &material, std::string path, std::vector<TerrainPiece> &pieces) const
+	{
+		material.library.path = std::move(path);
+		const std::string changed = Geometry::WriteMaterial(material.definition);
+		const std::span<const std::byte> bytes = Core::AsBytes(changed);
+		const Bytes text = CookedMaterial({bytes.begin(), bytes.end()});
+		if (std::ranges::none_of(
+		        pieces, [&](const TerrainPiece &piece)
+		        { return piece.outputs.front() == material.library.path; }))
+			pieces.push_back(
+			    {{material.library.path},
+			     Core::Fnv1a64(text),
+			     [this, text, path = material.library.path](const std::string & /*key*/)
+			     { Core::WriteFileDurably(m_output / path, text); }});
+	}
+
+
+	// A bridge or a tunnel built along a run of a road: its model, a piece, and its shape, the road on
+	// it of what the road is of and the rest of its own material. A tunnel is darker the less of the
+	// sky is seen from in it, where its materials are the default program's.
+	void BuildDeck(
+	    const std::string &model, const RoadSource &road, double repeat, const std::string &surface,
+	    const std::string &path, const std::string &material, bool tunnel,
+	    const std::function<Deck(const DeckMaterials &)> &shape,
 	    std::span<const std::string> directories, std::uint64_t settled, const Settings &settings,
 	    const glm::dvec3 &corner, RoadWorks &works, std::vector<TerrainPiece> &pieces) const
 	{
 		const bool strip = !road.strip.empty();
-		DeckMaterial top = DeckMaterialOf(road.path, strip ? road.strip : road.material);
-		const DeckMaterial rest = DeckMaterialOf(bridge.path, bridge.material);
+		const std::string &laid = strip ? road.strip : road.material;
+		DeckMaterial top = DeckMaterialOf(road.path, laid);
+		const DeckMaterial rest = DeckMaterialOf(path, material);
 
 		// The strip whole, with no ground to show where its edge has broken away.
 		if (strip)
-		{
 			std::erase_if(
 			    top.definition.parameters, [](const Geometry::MaterialParameter &parameter)
 			    { return parameter.name == kCutParameter; });
-			top.library.path =
-			    std::format("{}{}-{}{}", directories[2], kDeckWord, road.strip, kMaterialExtension);
-			const std::string whole = Geometry::WriteMaterial(top.definition);
-			const std::span<const std::byte> bytes = Core::AsBytes(whole);
-			const Bytes text = CookedMaterial({bytes.begin(), bytes.end()});
-			if (std::ranges::none_of(
-			        pieces, [&](const TerrainPiece &piece)
-			        { return piece.outputs.front() == top.library.path; }))
-				pieces.push_back(
-				    {{top.library.path},
-				     Core::Fnv1a64(text),
-				     [this, text, path = top.library.path](const std::string & /*key*/)
-				     { Core::WriteFileDurably(m_output / path, text); }});
-		}
+		DeckMaterial inside = rest;
+		const bool shaded =
+		    tunnel && top.definition.program == kMeshProgram && rest.definition.program == kMeshProgram;
+		if (shaded)
+			for (const auto &[pMaterial, name] :
+			     {std::pair{&top, &laid}, std::pair{&inside, &material}})
+			{
+				pMaterial->definition.parameters.push_back(
+				    {std::string{kSkyParameter}, {1.0f, 0.0f, 0.0f, 0.0f}});
+				ChangeMaterial(
+				    *pMaterial,
+				    std::format("{}{}-{}{}", directories[2], kTunnelWord, *name, kMaterialExtension),
+				    pieces);
+			}
+		else if (strip)
+			ChangeMaterial(
+			    top,
+			    std::format("{}{}-{}{}", directories[2], kDeckWord, road.strip, kMaterialExtension),
+			    pieces);
 
-		const Deck deck = DeckOf(
-		    way, bridge,
-		    {strip ? road.strip : road.material, strip ? repeat : top.repeat, strip, bridge.material,
-		     rest.repeat});
+		Deck deck = shape({laid, strip ? repeat : top.repeat, strip, material, rest.repeat});
 		for (const Geometry::ModelPart &part : deck.parts)
 		{
 			Physics::ShapeDefinition &solid = works.bridges.emplace_back();
@@ -2174,11 +2203,25 @@ class TreeCook
 			solid.offset = glm::vec3{deck.origin - corner};
 			solid.vertices = part.positions;
 			solid.indices = part.triangles;
-			solid.surface = &part == &deck.parts.front() ? surface : bridge.material;
+			solid.surface = &part == &deck.parts.front() ? surface : material;
+		}
+		works.entities.push_back(RoadEntity(
+		    std::format("{}-{}", kDeckWord, works.entities.size()), model, deck.origin - corner,
+		    glm::dmat3{1.0}));
+		std::vector<Geometry::LibraryMaterial> library{top.library, inside.library};
+		if (tunnel)
+			library.push_back(rest.library);
+		if (shaded)
+		{
+			// All but the walls at its mouths, which stand in the open.
+			for (Geometry::ModelPart &part : std::span{deck.parts}.first(2))
+				part.colors.resize(part.positions.size());
+			works.shaded.push_back(
+			    {model, std::move(deck.parts), deck.origin - corner, std::move(library)});
+			return;
 		}
 		Bytes raw = Geometry::WriteModel(deck.parts, model);
 		std::uint64_t key = Core::HashCombine(settled, Core::Fnv1a64(raw));
-		const std::vector<Geometry::LibraryMaterial> library{top.library, rest.library};
 		for (const DeckMaterial *pMaterial : {&std::as_const(top), &rest})
 			key = Core::HashCombine(
 			    Core::HashCombine(key, Core::Fnv1a64(pMaterial->library.path)),
@@ -2188,16 +2231,12 @@ class TreeCook
 		     key,
 		     [this, raw = std::move(raw), model, settings, library](const std::string &written)
 		     { CookGround(raw, model, settings, library, written, false); }});
-		works.entities.push_back(RoadEntity(
-		    std::format("{}-{}", kDeckWord, works.entities.size()), model, deck.origin - corner,
-		    glm::dmat3{1.0}));
 	}
 
 
-	// The bridges of the roads, and what stands beside them, by the cluster each is on: a bridge's
-	// middle's.
-	// shortcut: none of them is seen beyond the distance its cluster's group is, give a bridge a part
-	// in the far model when one is to be a landmark.
+	// The bridges and the tunnels of the roads, and what stands beside them, by the cluster each is on:
+	// a bridge's middle's. shortcut: none of them is seen beyond the distance its cluster's group is,
+	// give a bridge a part in the far model when one is to be a landmark.
 	std::map<GridPlace, RoadWorks> BuildRoads(
 	    const TerrainSource &terrain, const TerrainField &field, const Roads &roads,
 	    std::span<const std::string> directories, std::uint64_t settled, const Settings &settings,
@@ -2211,11 +2250,14 @@ class TreeCook
 		{
 			const RoadSource &road = roads.Sources()[index];
 			std::set<std::string> bridges;
+			std::set<std::string> tunnels;
 			std::set<std::pair<std::string, bool>> rows;
 			for (const RoadNode &node : road.nodes)
 			{
 				if (!node.bridge.empty())
 					bridges.insert(node.bridge);
+				if (!node.tunnel.empty())
+					tunnels.insert(node.tunnel);
 				for (const std::string &name : node.left)
 					rows.emplace(name, false);
 				for (const std::string &name : node.right)
@@ -2225,6 +2267,12 @@ class TreeCook
 			const auto surface =
 			    std::ranges::find(terrain.materials, road.material, &TerrainMaterial::material);
 			const std::string &laid = surface->surface.empty() ? road.material : surface->surface;
+			const auto modelOf = [&](const RoadRun &run)
+			{
+				return std::format(
+				    "{}{}-{}-{}{}", directories[0], kRoadWord, fs::path{road.path}.stem().string(),
+				    run.node + 1, kModelOutputExtension);
+			};
 			for (const std::string &name : bridges)
 			{
 				const std::string file = RoadFile(road, kBridgesDirectory, name);
@@ -2244,18 +2292,43 @@ class TreeCook
 					RoadWorks &here = works[cluster];
 					if (bridge.model.empty())
 					{
-						BuildBridge(
-						    std::format(
-						        "{}{}-{}-{}{}", directories[0], kRoadWord,
-						        fs::path{road.path}.stem().string(), run.node + 1,
-						        kModelOutputExtension),
-						    road, roads.RepeatOf(index), laid, way, bridge, directories, settled,
-						    settings, cornerOf(cluster), here, pieces);
+						BuildDeck(
+						    modelOf(run), road, roads.RepeatOf(index), laid, file, bridge.material,
+						    false, [&](const DeckMaterials &materials)
+						    { return DeckOf(way, bridge, materials); }, directories, settled, settings,
+						    cornerOf(cluster), here, pieces);
 						continue;
 					}
 					Standing stands = Across(way);
 					stands.place -= cornerOf(cluster);
 					SetDown(file, bridge.model, name, stands, laid, here);
+				}
+			}
+			for (const std::string &name : tunnels)
+			{
+				const std::string file = RoadFile(road, kTunnelsDirectory, name);
+				const TunnelSource tunnel =
+				    ReadTunnel(Core::AsText(Core::ReadFile(m_source / file)), file);
+				for (const RoadRun &run :
+				     RunsOf(road, [&](const RoadNode &node) { return node.tunnel == name; }))
+				{
+					const std::vector<RoadStation> way = roads.Along(index, run);
+					const std::string where =
+					    std::format("{}: the tunnel from node {}", road.path, run.node + 1);
+					const GridPlace cluster = field.ClusterAt(way[way.size() / 2].place);
+					if (!field.Has(cluster))
+						throw std::runtime_error(
+						    std::format("{} is past the edge of the ground", where));
+					WarnOfThinGround(where, way, tunnel, terrain.spacing, field, warnings);
+					BuildDeck(
+					    modelOf(run), road, roads.RepeatOf(index), laid, file, tunnel.material, true,
+					    [&](const DeckMaterials &materials)
+					    {
+						    return LiningOf(
+						        way, tunnel, materials, terrain.spacing,
+						        [&](const glm::dvec2 &place) { return field.Height(place); });
+					    },
+					    directories, settled, settings, cornerOf(cluster), works[cluster], pieces);
 				}
 			}
 
@@ -2266,9 +2339,10 @@ class TreeCook
 				const auto [model, solid] = RoadModel(file, row.model, row.solid);
 				const auto stands = [&](const RoadNode &node)
 				{
-					// A bridge has sides of its own.
+					// A bridge has sides of its own, and a tunnel.
 					const std::vector<std::string> &names = right ? node.right : node.left;
-					return node.bridge.empty() && std::ranges::find(names, name) != names.end();
+					return node.bridge.empty() && node.tunnel.empty() &&
+					       std::ranges::find(names, name) != names.end();
 				};
 				for (const RoadRun &run : RunsOf(road, stands))
 					for (const Standing &standing : RowOf(
@@ -2396,31 +2470,30 @@ class TreeCook
 	}
 
 
-	// A landform's model with the sky each of its corners sees, among what is solid of its cluster.
-	TerrainPiece LandformPiece(
-	    const LaidLandform &landform, std::shared_ptr<const Physics::ShapeDefinition> pCluster,
+	// A model shaded by the sky, among what is solid of its cluster.
+	TerrainPiece ShadedPiece(
+	    ShadedModel shaded, std::shared_ptr<const Physics::ShapeDefinition> pCluster,
 	    std::uint64_t solid, std::uint64_t settled, const Settings &settings) const
 	{
-		Bytes source = Core::ReadFile(m_source / landform.source);
-		std::uint64_t key = Core::HashCombine(Core::HashCombine(settled, solid), Core::Fnv1a64(source));
-		for (const double value :
-		     {landform.place.x, landform.place.y, landform.place.z, landform.turn[0].x,
-		      landform.turn[0].z, landform.corner.x, landform.corner.z})
+		std::uint64_t key = Core::HashCombine(
+		    Core::HashCombine(settled, solid),
+		    Core::Fnv1a64(Geometry::WriteModel(shaded.parts, shaded.model)));
+		for (const double value : {shaded.origin.x, shaded.origin.y, shaded.origin.z})
 			key = Core::HashCombine(key, std::bit_cast<std::uint64_t>(value));
-		for (const Geometry::LibraryMaterial &material : landform.library)
+		for (const Geometry::LibraryMaterial &material : shaded.library)
 			key = Core::HashCombine(key, Core::Fnv1a64(material.path));
+		std::vector<std::string> outputs{
+		    shaded.model, WithExtension(shaded.model, kMeshletsOutputExtension)};
 		return {
-		    {landform.model, WithExtension(landform.model, kMeshletsOutputExtension)},
-		    key,
-		    [this, landform, pCluster = std::move(pCluster), settings,
-		     source = std::move(source)](const std::string &written)
+		    std::move(outputs), key,
+		    [this, shaded = std::move(shaded), pCluster = std::move(pCluster),
+		     settings](const std::string &written)
 		    {
-			    std::vector<Geometry::ModelPart> parts = LandformParts(
-			        *Geometry::GltfFile::Parse(source, landform.source), landform.turn, landform.place);
-			    ShadeBySky(parts, *pCluster, landform.corner);
+			    std::vector<Geometry::ModelPart> parts = shaded.parts;
+			    ShadeBySky(parts, *pCluster, shaded.origin);
 			    CookGround(
-			        Geometry::WriteModel(parts, landform.model), landform.model, settings,
-			        landform.library, written, false);
+			        Geometry::WriteModel(parts, shaded.model), shaded.model, settings, shaded.library,
+			        written, false);
 		    }};
 	}
 
@@ -2455,35 +2528,37 @@ class TreeCook
 
 			// One with a material of the ground's is made again, in its tile's axes and of its
 			// materials.
-			const std::vector<Geometry::ModelPart> parts = LandformParts(
-			    *Geometry::GltfFile::Parse(Core::ReadFile(m_source / landform.model), landform.model),
-			    glm::dmat3{1.0}, glm::dvec3{0.0});
+			const glm::dvec2 plan = glm::floor(glm::dvec2{landform.place.x, landform.place.z} / side);
+			const GridPlace tile{static_cast<std::int32_t>(plan.y), static_cast<std::int32_t>(plan.x)};
+			const glm::dvec3 tileCorner{plan.x * side, 0.0, plan.y * side};
+			ShadedModel laid{
+			    .model = std::format(
+			        "{}{}-{}{}", directories[0], kLandformWord, name, kModelOutputExtension),
+			    .parts = LandformParts(
+			        *Geometry::GltfFile::Parse(
+			            Core::ReadFile(m_source / landform.model), landform.model),
+			        stands.turn, landform.place - tileCorner),
+			    .origin = tileCorner - corner,
+			    .library = {}};
+			std::vector<Geometry::ModelPart> &parts = laid.parts;
 			if (std::ranges::none_of(
 			        parts, [](const Geometry::ModelPart &part)
 			        { return GroundNamed(part.material).has_value(); }))
 				continue;
-			const glm::dvec2 plan = glm::floor(glm::dvec2{landform.place.x, landform.place.z} / side);
-			const GridPlace tile{static_cast<std::int32_t>(plan.y), static_cast<std::int32_t>(plan.x)};
-			LaidLandform laid{
-			    .source = landform.model,
-			    .model = std::format(
-			        "{}{}-{}{}", directories[0], kLandformWord, name, kModelOutputExtension),
-			    .turn = stands.turn,
-			    .place = landform.place - glm::dvec3{plan.x * side, 0.0, plan.y * side},
-			    .corner = glm::dvec3{plan.x * side, 0.0, plan.y * side} - corner,
-			    .library = {}};
 			for (std::size_t part = 0; part < parts.size(); ++part)
 			{
 				const std::optional<std::string> of = GroundNamed(parts[part].material);
+				if (of)
+					parts[part].colors.resize(parts[part].positions.size());
 				laid.library.push_back(
 				    of ? GroundOfLandform(
 				             name, *of, terrain, layers, tile, grounds.at(tile), directories, pieces)
 				       : Bind(landform.model, part, parts[part].material));
 			}
 			here.entities.back() = RoadEntity(
-			    std::format("{}-{}", name, here.entities.size() - 1), laid.model, laid.corner,
+			    std::format("{}-{}", name, here.entities.size() - 1), laid.model, laid.origin,
 			    glm::dmat3{1.0});
-			here.landforms.push_back(std::move(laid));
+			here.shaded.push_back(std::move(laid));
 		}
 	}
 
@@ -2561,6 +2636,28 @@ class TreeCook
 					return;
 				}
 			}
+	}
+
+
+	// The ground over a tunnel is left alone, and may not cover it.
+	static void WarnOfThinGround(
+	    const std::string &where, std::span<const RoadStation> way, const TunnelSource &tunnel,
+	    double spacing, const TerrainField &field, std::vector<std::string> &warnings)
+	{
+		const double crown = std::ranges::max(tunnel.outline, {}, &BridgeCorner::up).up;
+		for (const RoadStation &station : way)
+		{
+			const std::optional<double> ground = field.Height(station.place);
+			if (station.onBridge <= MouthDepth(spacing) || !ground ||
+			    *ground >= station.height + crown + kLeastOverTunnel)
+				continue;
+			warnings.push_back(
+			    std::format(
+			        "{} comes out of the ground, which is {:.1f} m over its road, at x {:.0f} and z "
+			        "{:.0f}",
+			        where, *ground - station.height, station.place.x, station.place.y));
+			return;
+		}
 	}
 
 
@@ -2875,8 +2972,8 @@ class TreeCook
 			ground.kind = Physics::ShapeKind::HeightField;
 			ground.heightField = std::move(heights);
 			const auto pShape = std::make_shared<const Physics::ShapeDefinition>(std::move(shape));
-			for (const LaidLandform &landform : built.landforms)
-				pieces.push_back(LandformPiece(landform, pShape, solid, settled, settings));
+			for (ShadedModel &shaded : built.shaded)
+				pieces.push_back(ShadedPiece(std::move(shaded), pShape, solid, settled, settings));
 			pieces.push_back(
 			    {{cluster.collision},
 			     collided,

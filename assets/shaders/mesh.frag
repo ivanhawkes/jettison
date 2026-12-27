@@ -101,6 +101,8 @@ const uint kHair = 21u;
 const uint kSkinLobes = 22u;
 // x: the roughness its reflections are traced up to (reflections.glsl).
 const uint kReflectionRoughness = 23u;
+// x: one where the colour's red is the share of the light from all round that is seen from there.
+const uint kSkySeen = 25u;
 
 // Where the iris's centre is in the eyeball's base colour map, as MetaHuman paints it.
 const vec2 kIrisCentre = vec2(0.5);
@@ -518,7 +520,14 @@ void main()
 		}
 	}
 #endif
+#ifdef TRIPLANAR
 	vec4 albedo = baseTexel * MaterialParameter(kBaseColor) * fragColor;
+#else
+	bool skySeen = MaterialParameter(kSkySeen).x > 0.0;
+	vec4 albedo = baseTexel * MaterialParameter(kBaseColor) * (skySeen ? vec4(1.0) : fragColor);
+	if (skySeen)
+		surfaceTexel.r *= fragColor.r;
+#endif
 	Surface surface = Surface(
 	    albedo.rgb, clamp(metallicRoughness.x * surfaceTexel.b, 0.0, 1.0),
 	    clamp(metallicRoughness.y * surfaceTexel.g, 0.0, 1.0));

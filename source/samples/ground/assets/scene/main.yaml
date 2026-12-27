@@ -61,6 +61,51 @@ entities:
       lumens: 18850
       range: 7
       active: true
+  # Two lamps on the wall of the cave's chamber, and three under the tunnel's roof (docs/sample-game.md, "The hills").
+  - id: cave-lamp-1
+    transform:
+      translation: [-133.2, 3.1, 14.2]
+    light:
+      type: point
+      color: [1, 0.72, 0.42]
+      lumens: 45000
+      range: 14
+      castsShadows: true
+      size: 0.15
+  - id: cave-lamp-2
+    transform:
+      translation: [-141.8, 2.8, 5.6]
+    light:
+      type: point
+      color: [1, 0.72, 0.42]
+      lumens: 30000
+      range: 12
+      castsShadows: true
+      size: 0.15
+  - id: tunnel-lamp-1
+    transform:
+      translation: [-112, 2.5, 0]
+    light:
+      type: point
+      color: [1, 0.85, 0.65]
+      lumens: 40000
+      range: 12
+  - id: tunnel-lamp-2
+    transform:
+      translation: [-114, 2.5, 12]
+    light:
+      type: point
+      color: [1, 0.85, 0.65]
+      lumens: 40000
+      range: 12
+  - id: tunnel-lamp-3
+    transform:
+      translation: [-112, 2.5, 25]
+    light:
+      type: point
+      color: [1, 0.85, 0.65]
+      lumens: 40000
+      range: 12
   # The steps, the landing and the ramp the walker crosses, as their physics shapes have them
   # (src/Ground.cpp, kTreads).
   - id: step-1

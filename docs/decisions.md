@@ -1326,7 +1326,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **For the ground a road ends where a bridge begins** (2026-12-28, J168), just as it ends at its side. So a bridge needs no shape of its own in the height field, and has a
   bank to rest on at each end. Rejected: ground cut away under the deck's whole length, which leaves its ends in the air.
 - **A bridge is built by the cook from an outline** (2026-12-28, J168), since a model made for one place is wrong once its road moves. A game's own model may still take
-  its place. [Terrain](terrain.md#bridges-and-what-stands-beside-a-road)
+  its place. [Terrain](terrain.md#bridges-tunnels-and-what-stands-beside-a-road)
 - **What a road has built is in its clusters' groups and collision files** (2026-12-28, J168), so loading, drawing and driving on it are what they were, with nothing for a game to
   add. Rejected: a body for each bridge and post, which every game would have to make, and which each saved world would hold.
 - **What is between two nodes is kept in whole turns of the first one's tilt in Blender** (2026-12-28, J168): a curve's point has no field to spare, and this way undo, copying and
@@ -1342,7 +1342,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   [Terrain](terrain.md#holes-and-what-is-set-into-the-ground)
 - **A model is laid of the ground by its materials' names, and the cook makes it of its tile's** (2026-12-28, J136i). The ground's program draws it, so nothing of how the ground looks is written twice. Rejected: a
   program of its own that finds the tile as it draws, which would need every tile's masks at hand in every draw.
-- **How much sky a landform sees is worked out by the cook, for each corner, with light sent on four times at 0.4** (2026-12-28, J136i, best guesses, open to change). Without the light sent on a cave was black a few
+- **A tunnel is a stretch of a road, and the cook makes its mouths** (2026-12-28, J136i). The ground goes level into the mouth and is cut away before it rises, behind a wall as deep as that, so the artist marks no hole and
+  the hill's heights are not changed. Rejected: a hole marked by hand at each mouth, which has to be marked again whenever the road moves; and the hill sloped down to the road's shoulder over the tunnel, as at a
+  bridge's end, which would bare the lining's outside.
+- **How much sky a landform or a tunnel sees is worked out by the cook, for each corner, with light sent on four times at 0.4** (2026-12-28, J136i, best guesses, open to change). Without the light sent on a cave was black a few
   steps in. Light by place, for what goes in, is left to the probes (J135a). [Terrain](terrain.md#the-grounds-materials-on-a-model)
 - **Ground is drawn by a far image of its own from 200 m, by distance** (2026-12-27, J136h; its numbers are best guesses, open to change): from 40 m, with no line where it
   takes over, since the cook makes it by the blend's own source. Rejected: taking over where a texel of it is a pixel, some 700 to 1,100 m off, which leaves the repeats in

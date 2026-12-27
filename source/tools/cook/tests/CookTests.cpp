@@ -60,8 +60,11 @@
 #include <jettison/geometry/Terrain.h>
 #include <jettison/math/Colour.h>
 #include <jettison/physics/CollisionFile.h>
+#include <jettison/physics/PhysicsWorld.h>
 #include <jettison/physics/Shape.h>
 #include <jettison/serialise/Archive.h>
+#include <jettison/sim/SimWorld.h>
+#include <jettison/sim/Snapshot.h>
 #include <jettison/test/Checks.h>
 #include <jettison/test/LogCapture.h>
 
@@ -4706,6 +4709,133 @@ TEST_CASE(
 	refusal("cave.yaml: it is past the edge of the ground");
 	hills.Put("landforms/hills/cave", "version: 1\nplace: [0, 0, 0]\n");
 	refusal("cave.yaml: a landform needs a model");
+}
+
+
+TEST_CASE("A tunnel is built through ground left alone, and nothing is in its way from end to end")
+{
+	const Bridged hills{"hills-tunnel"};
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	const Physics::ShapeDefinition bare = hills.Solid("r-1-c0");
+
+	// The bridge's road, five metres under the ground, with a tunnel in its place.
+	std::string road = kBridged;
+	for (std::size_t at = road.find(", 12, "); at != std::string::npos; at = road.find(", 12, "))
+		road.replace(at, 6, ", 1, ");
+	const auto with = [](std::string text, std::string_view from, std::string_view to)
+	{
+		REQUIRE(text.find(from) != std::string::npos);
+		return text.replace(text.find(from), from.size(), to);
+	};
+	const std::string bored = with(road, "bridge: slab", "tunnel: bore");
+	const std::string bore = "version: 1\nmaterial: concrete\noutline:\n  - {out: 0.5, up: 0}\n"
+	                         "  - {out: 0.5, up: 4}\n";
+	WriteText(hills.Road(), bored);
+	hills.Put("tunnels/bore", bore);
+	const Test::LogCapture log{Cook::kCook.name, Core::Severity::Warning};
+	const Cook::CookReport report = hills.fixture.Run();
+	REQUIRE_MESSAGE(report.refusals.empty(), report.refusals.front());
+	CHECK_FALSE(log.Contains("tunnel"));
+	const auto cooked = hills.Cooked();
+	const Physics::ShapeDefinition solid = hills.Solid("r-1-c0");
+	REQUIRE(solid.parts.size() == 4);
+	CHECK(solid.parts[1].surface == "tar");
+	CHECK(solid.parts[2].surface == "concrete");
+
+	// The two clusters as a game has them, the tunnel in the first.
+	Sim::RegisterTypes();
+	Sim::SimWorld world{1.0, 0};
+	world.RegisterComponent<Sim::Transform>();
+	world.RegisterComponent<Sim::InFrame>();
+	Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(world);
+	physics.DefineShape("north", solid);
+	physics.DefineShape("south", hills.Solid("r0-c0"));
+	const auto cast = [&](const glm::dvec3 &from, const glm::dvec3 &towards)
+	{
+		const glm::dvec3 way = glm::normalize(towards - from);
+		const double far = glm::distance(from, towards);
+		const auto north = physics.CastRayOnShape("north", from + glm::dvec3{0.0, 0.0, 32.0}, way, far);
+		const auto south = physics.CastRayOnShape("south", from, way, far);
+		return std::min(north ? north->distance : far, south ? south->distance : far);
+	};
+	for (const double x : {5.7, 8.0, 10.3})
+		for (const double up : {0.2, 2.0, 3.8})
+		{
+			CAPTURE(x);
+			CAPTURE(up);
+			CHECK(cast({x, 1.0 + up, -27.0}, {x, 1.0 + up, 12.0}) == 39.0);
+			CHECK(cast({x, 1.0 + up, 12.0}, {x, 1.0 + up, -27.0}) == 39.0);
+		}
+
+	// Road under foot and roof overhead all the way, and over that the ground as it was.
+	for (double z = -19.5; z <= 3.5; z += 0.5)
+	{
+		CAPTURE(z);
+		CHECK(cast({8.0, 3.0, z}, {8.0, -5.0, z}) == doctest::Approx(2.0).epsilon(0.03));
+		CHECK(cast({8.0, 3.0, z}, {8.0, 20.0, z}) == doctest::Approx(2.0).epsilon(0.03));
+	}
+	const Physics::HeightField &field = *solid.parts[0].heightField;
+	REQUIRE(field.holes);
+	for (int z = 0; z <= kTerrainCluster; ++z)
+		for (int x = 0; x <= kTerrainCluster; ++x)
+		{
+			const auto sample =
+			    (static_cast<std::size_t>(z) * (kTerrainCluster + 1)) + static_cast<std::size_t>(x);
+			const bool open = std::ranges::find(*field.holes, sample) != field.holes->end();
+			CAPTURE(x);
+			CAPTURE(z);
+
+			// Of each mouth's three squares, from z -20 and from z 4, the last and a half, over the
+			// road and past its edges.
+			CHECK(open == ((z == 8 || z == 16) && x >= 1 && x <= 7));
+			if (z > 8 && z < 16)
+				CHECK(field.heights[sample] == bare.parts[0].heightField->heights[sample]);
+		}
+
+	// It is dark in its middle, and its materials say what its colours are.
+	const std::string name = "models/terrain/hills/road-main-2.glb";
+	const auto model = Geometry::GltfFile::Parse(Core::ReadFile(hills.fixture.output / name), name);
+	float darkest = 1.0f;
+	float lightest = 0.0f;
+	for (const fastgltf::Primitive &primitive : model->Asset().meshes.at(0).primitives)
+		if (const auto colour = primitive.findAttribute("COLOR_0");
+		    colour != primitive.attributes.end())
+			fastgltf::iterateAccessor<glm::vec3>(
+			    model->Asset(), model->Asset().accessors[colour->accessorIndex],
+			    [&](const glm::vec3 &seen)
+			    {
+				    darkest = std::min(darkest, seen.r);
+				    lightest = std::max(lightest, seen.r);
+			    });
+	CHECK(darkest < 0.05f);
+	CHECK(lightest > 0.3f);
+	for (const std::string_view of : {"lines", "concrete"})
+		CHECK(
+		    ReadText(
+		        hills.fixture.output /
+		        std::format("materials/terrain/hills/tunnel-{}.material.yaml", of))
+		        .find("skySeen") != std::string::npos);
+	CHECK(hills.fixture.Run().cooked.empty());
+	fs::remove_all(hills.fixture.output);
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	CHECK(hills.Cooked() == cooked);
+
+	const auto refusal = [&](std::string_view says)
+	{
+		const std::vector<std::string> refusals = hills.fixture.Run().refusals;
+		REQUIRE(refusals.size() == 1);
+		CHECK_MESSAGE(refusals[0].find(says) != std::string::npos, refusals[0]);
+	};
+	WriteText(hills.Road(), with(bored, "tunnel: bore", "bridge: slab, tunnel: bore"));
+	refusal("has a bridge and a tunnel, and may have one");
+	WriteText(hills.Road(), with(bored, "[8, 1, 4], in: [0, -6]", "[8, 1, -8], in: [0, -2]"));
+	refusal("bore.yaml: a tunnel is longer than its two mouths, 18 m");
+	WriteText(hills.Road(), bored);
+	hills.Put("tunnels/bore", with(bore, "{out: 0.5, up: 4}", "{out: 1.5, up: 4}"));
+	refusal("bore.yaml: a corner is under the road");
+	hills.Put("tunnels/bore", with(bore, "up: 4", "up: 6"));
+	CHECK(hills.fixture.Run().refusals.empty());
+	CHECK(log.Contains("main.yaml: the tunnel from node 2 comes out of the ground"));
 }
 
 

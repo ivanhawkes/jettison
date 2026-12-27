@@ -1,0 +1,7 @@
+# In the tunnel at its bend, looking out by its south mouth, for ten minutes: the console's sequence tunnel-inside.
+version: 1
+shots:
+  - duration: 600
+    rail: [[-113.6, 0.6, 6]]
+    lookAt: [-111, 0.2, 38]
+    fov: [70]

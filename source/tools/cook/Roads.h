@@ -22,6 +22,15 @@ namespace Jettison::Cook
 // formula, and tests/data/road holds the two alike.
 inline constexpr std::string_view kRoadsDirectory = "defs/roads/";
 
+// How the ground goes into a tunnel's mouth, in squares of it: so far in it is still the road's, level from
+// side to side, and the last of that is cut away, since the next square is the hill's own. The wall over
+// the mouth hides both (Roadside.h).
+inline constexpr double kMouthLevel = 3.0;
+inline constexpr double kMouthCut = 1.5;
+
+// The furthest a tunnel is wider than its road on a side, in metres.
+inline constexpr double kMostTunnelSide = 1.0;
+
 // In metres and degrees, along the world's axes.
 struct RoadNode
 {
@@ -41,8 +50,9 @@ struct RoadNode
 	double shoulder{8.0};
 
 	// What there is from it to the next node (Roadside.h), each by its file's name: the bridge the road
-	// goes over, none when empty, and what stands in a row beside it.
+	// goes over or the tunnel it goes through, none when empty, and what stands in a row beside it.
 	std::string bridge;
+	std::string tunnel;
 	std::vector<std::string> left;
 	std::vector<std::string> right;
 };
@@ -99,7 +109,7 @@ struct RoadStation
 	double width{0.0};
 	double bank{0.0};
 
-	// To the nearer end of the bridge it is on, nought off one.
+	// To the nearer end of the bridge or the tunnel it is on, nought off one.
 	double onBridge{0.0};
 };
 
@@ -110,7 +120,7 @@ struct RoadPlace
 
 	// From its middle line, and how much of that is to its right. For the ground a road ends where a
 	// bridge begins, so on one a place is as far past its edge as it is from the bridge's nearer end,
-	// where that is more.
+	// where that is more. In a tunnel past its mouth it is no road's.
 	double distance{0.0};
 	double across{0.0};
 
@@ -125,6 +135,9 @@ struct RoadPlace
 
 	// How far the ground is the road's: one on it, and none where its shoulder ends.
 	double share{0.0};
+
+	// In a tunnel's mouth, where the ground is cut away.
+	bool cut{false};
 };
 
 // Where a tile's strip is laid: a texel every half a square and at the squares' own corners, so that a
@@ -146,7 +159,7 @@ class Roads
   public:
 	// Over ground of a sample so many metres apart. Throws std::runtime_error naming the road and the
 	// node for two nodes at one place, or a way longer than a road may be, and naming the road for a
-	// ring that is a bridge all round.
+	// ring that is a bridge or a tunnel all round.
 	Roads(std::vector<RoadSource> sources, double spacing);
 
 	const std::vector<RoadSource> &Sources() const
@@ -159,6 +172,9 @@ class Roads
 
 	// The height they give a place whose own is that, or none where they leave it.
 	std::optional<double> Height(const glm::dvec2 &place, double own) const;
+
+	// Whether a tunnel's mouth has the ground cut away there.
+	bool IsCut(const glm::dvec2 &place) const;
 
 	// The strip's over a square of the ground from its corner, none where no road there has any. Throws
 	// std::runtime_error naming both roads where two of theirs differ.
@@ -203,8 +219,16 @@ class Roads
 	// The four at a place along the way from a node to the next.
 	glm::dvec4 Between(std::size_t road, std::size_t node, double along) const;
 
-	// How far a place along a road is from the nearer end of the bridge it is on, nought off one.
-	double OnBridge(std::size_t road, double along) const;
+	// A stretch the ground is left alone in, a bridge or a tunnel, from where to where along its road.
+	struct Built
+	{
+		double from{0.0};
+		double to{0.0};
+		bool tunnel{false};
+	};
+
+	// The one a place along a road is on, none off one, and how far it is from its nearer end.
+	std::pair<const Built *, double> BuiltAt(std::size_t road, double along) const;
 
 	std::vector<RoadSource> m_sources;
 	double m_spacing;
@@ -212,8 +236,8 @@ class Roads
 	// By road and node, and a ring's first again as its last.
 	std::vector<std::vector<Stop>> m_stops;
 
-	// By road, where along it each of its bridges begins and ends.
-	std::vector<std::vector<glm::dvec2>> m_bridges;
+	// By road.
+	std::vector<std::vector<Built>> m_built;
 	std::vector<Piece> m_pieces;
 
 	// The pieces that reach into each square of the ground, by its row and column.

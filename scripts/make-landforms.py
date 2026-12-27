@@ -266,9 +266,7 @@ places, normals, faces = skin((-3.0, -1.5, -25.5), (37.5, 10.5, 12.0), cave, STE
 buried = places[:, 1] < ground_at(samples, places[:, 0] + corner[0], places[:, 2] + corner[1]) - 0.8
 hidden = buried & (room(places) > 0.3)
 faces = faces[~hidden[faces].all(axis=1)]
-middles = places[faces].mean(axis=1)
-inside = (room(middles) < 0.3) & (middles[:, 0] > 1.5)
-export('cave', [('ground', ~inside), ('ground-dirt', inside)], places, normals, faces, True)
+export('cave', [('ground-dirt', slice(None))], places, normals, faces, True)
 
 # The hole: every square where the ground is in the cave's room, and some way into its rock.
 fine = (np.arange(SIDE * 4) + 0.5) / 4.0

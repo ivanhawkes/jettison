@@ -17,7 +17,7 @@ Roads that close into a ring, cross a dip on a bridge, and have kerbs, posts and
 
 <!--more-->
 
-What was left of [roads](p6-ft-j136m-roads-along-a-curve.md) when they were first built: [as built](../../../terrain.md#bridges-and-what-stands-beside-a-road), and
+What was left of [roads](p6-ft-j136m-roads-along-a-curve.md) when they were first built: [as built](../../../terrain.md#bridges-tunnels-and-what-stands-beside-a-road), and
 [how an artist does each](../../../painting-ground.md#laying-a-road).
 
 - **Rings:** `closed: true` in a road's file, a tick in the panel or Alt C. The strip's repeat is fitted to whole ones round it.

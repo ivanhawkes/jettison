@@ -296,6 +296,8 @@ void TerrainField::Meet(const Roads &roads)
 				const glm::dvec2 at{(place.column * m_squares) + column, (place.row * m_squares) + row};
 				const std::optional<double> height = roads.Height(
 				    at * double{m_source.spacing}, double{Physics::HeightOf(range, sample)});
+				if (roads.IsCut(at * double{m_source.spacing}))
+					m_cut.emplace(std::llround(at.y), std::llround(at.x));
 				if (height)
 					sample = static_cast<std::uint16_t>(std::lround(
 					    std::clamp(
@@ -334,6 +336,8 @@ void TerrainField::Open(std::map<GridPlace, std::vector<std::uint8_t>> marks)
 
 bool TerrainField::IsHole(std::int64_t row, std::int64_t column) const
 {
+	if (m_cut.contains({row, column}))
+		return true;
 	if (m_marks.empty())
 		return false;
 	for (const std::int64_t up : {1, 0})
@@ -361,7 +365,7 @@ std::vector<std::uint32_t> TerrainField::HolesFrom(
     std::int64_t row, std::int64_t column, std::int64_t squares) const
 {
 	std::vector<std::uint32_t> holes;
-	if (!m_marks.empty())
+	if (!m_marks.empty() || !m_cut.empty())
 		for (std::int64_t down = 0; down <= squares; ++down)
 			for (std::int64_t along = 0; along <= squares; ++along)
 				if (IsHole(row + down, column + along))

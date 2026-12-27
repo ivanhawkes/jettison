@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -124,7 +125,8 @@ class TerrainField
 	    const TerrainSource &source, std::map<GridPlace, std::vector<std::uint16_t>> clusters,
 	    std::string_view directory);
 
-	// Raises or cuts the ground to meet its roads, within its lowest and highest.
+	// Raises or cuts the ground to meet its roads, within its lowest and highest, and opens it in their
+	// tunnels' mouths.
 	void Meet(const Roads &roads);
 
 	// Opens the holes, by the clusters' marks, a byte a square. A sample has no ground where every one
@@ -185,6 +187,9 @@ class TerrainField
 	std::int64_t m_squares;
 	std::map<GridPlace, std::vector<std::uint16_t>> m_clusters;
 	std::map<GridPlace, std::vector<std::uint8_t>> m_marks;
+
+	// The samples a tunnel's mouth has cut away, by row and column over the whole terrain.
+	std::set<std::pair<std::int64_t, std::int64_t>> m_cut;
 };
 
 // How much of each of the terrain's materials lies at each texel of a tile, row after row along +Z: a

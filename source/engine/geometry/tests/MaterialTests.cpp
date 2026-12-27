@@ -187,6 +187,7 @@ TEST_CASE("Material: what a ray hits is read by the layout the program's descrip
 	}
 	CHECK(mesh.parameters[3].name == "normalScale");
 	CHECK(mesh.parameters[4].name == "emissiveStrength");
+	CHECK(mesh.parameters[25].name == "skySeen");
 	CHECK(triplanar.parameters[3].name == "triplanar");
 	CHECK(unlit.parameters[0].name == "color");
 	CHECK(unlit.textures[0].name == "color");
@@ -572,7 +573,7 @@ TEST_CASE("Material: a material file sets the glTF extensions' parameters and te
 
 	// A material that sets none has the glTF specification's defaults, as before.
 	const ResolvedMaterial defaults = ResolveDefaults(program);
-	REQUIRE(defaults.parameters.size() == 25);
+	REQUIRE(defaults.parameters.size() == 26);
 	const auto index = [&](std::string_view name)
 	{
 		for (std::size_t at = 0; at < program.parameters.size(); ++at)

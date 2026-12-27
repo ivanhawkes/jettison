@@ -1,0 +1,15 @@
+# A road in a cutting and through the hill west of the start by a tunnel, which bends a little (docs/sample-game.md,
+# "The hills").
+version: 1
+material: tarmac
+shoulder: gravel
+strip: road-strip
+repeat: 16
+steepest: 8
+mostBank: 8
+nodes:
+  - {place: [-104, 0, -52], in: [0, 0], out: [-2, 8], width: 6, bank: 0, shoulder: 5}
+  - {place: [-110, -1.6, -14], in: [0, -10], out: [0, 8], width: 6, bank: 0, shoulder: 7, tunnel: concrete}
+  - {place: [-114, -1.6, 12], in: [0, -9], out: [0, 9], width: 6, bank: 0, shoulder: 7, tunnel: concrete}
+  - {place: [-110, -1.6, 38], in: [0, -8], out: [0, 8], width: 6, bank: 0, shoulder: 7}
+  - {place: [-100, 0, 74], in: [-3, -9], out: [0, 0], width: 6, bank: 0, shoulder: 5}

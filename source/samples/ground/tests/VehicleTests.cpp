@@ -124,7 +124,7 @@ TEST_CASE("Vehicles: the rover drives to the bit as it did before it had a defin
 		trace.Drive(1.0f, -0.4f, 300);
 		trace.Drive(-0.5f, 0.3f, 240);
 		trace.Drive(0.0f, 0.0f, 120);
-		CHECK(trace.hash == 0x73513ada186cd625ull);
+		CHECK(trace.hash == 0x3fae6a3844b633f8ull);
 	}
 	SUBCASE("up the hill and down its back")
 	{
@@ -132,7 +132,7 @@ TEST_CASE("Vehicles: the rover drives to the bit as it did before it had a defin
 		trace.Drive(1.0f, 0.0f, 700);
 		trace.Drive(1.0f, 1.0f, 200);
 		trace.Drive(0.0f, 0.0f, 200);
-		CHECK(trace.hash == 0xf137ff1c7109c9edull);
+		CHECK(trace.hash == 0x4864d7f82b3ab39cull);
 	}
 }
 

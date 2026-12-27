@@ -194,15 +194,31 @@ void ShadeBySky(
 	physics.DefineShape(name, cluster);
 	for (Geometry::ModelPart &part : parts)
 	{
-		if (!GroundNamed(part.material))
+		if (part.colors.empty())
 			continue;
-		part.colors.reserve(part.positions.size());
-		for (std::size_t corner = 0; corner < part.positions.size(); ++corner)
+
+		// Towards the middle of a triangle each corner is of, since one in the angle of two surfaces
+		// looks out between them.
+		std::vector<glm::dvec3> inwards(part.positions.size());
+		for (std::size_t first = 0; first < part.triangles.size(); first += 3)
+		{
+			const auto corners = std::span{part.triangles}.subspan(first, 3);
+			const glm::dvec3 middle =
+			    (glm::dvec3{part.positions[corners[0]]} + glm::dvec3{part.positions[corners[1]]} +
+			     glm::dvec3{part.positions[corners[2]]}) /
+			    3.0;
+			for (const std::uint32_t corner : corners)
+				inwards[corner] = middle - glm::dvec3{part.positions[corner]};
+		}
+		for (std::size_t corner = 0; corner < part.colors.size(); ++corner)
 		{
 			// Every corner takes the same ways, so that what they miss differs little from one to the
 			// next.
 			const glm::dvec3 up{part.normals[corner]};
-			const glm::dvec3 on = origin + glm::dvec3{part.positions[corner]};
+			const double far = glm::length(inwards[corner]);
+			const glm::dvec3 on =
+			    origin + glm::dvec3{part.positions[corner]} +
+			    (far > 0.0 ? inwards[corner] * std::min(0.5, kSkyLift / far) : glm::dvec3{0.0});
 			double light = 0.0;
 			for (std::size_t first = 0; first < ways.size(); ++first)
 			{
@@ -223,7 +239,7 @@ void ShadeBySky(
 					from += (way * hit->distance) + (normal * kSkyLift);
 				}
 			}
-			part.colors.emplace_back(static_cast<float>(light / kSkyWays));
+			part.colors[corner] = glm::vec3{static_cast<float>(light / kSkyWays)};
 		}
 	}
 }

@@ -47,7 +47,7 @@ std::optional<std::string> GroundNamed(std::string_view material);
 std::vector<Geometry::ModelPart> LandformParts(
     const Geometry::GltfFile &model, const glm::dmat3 &turn, const glm::dvec3 &place);
 
-// Gives each corner of the parts laid of the ground, for its colour, the share of the light from all
+// Gives each corner of the parts that have colours, for its colour, the share of the light from all
 // round that reaches it among what is solid of its cluster, the ground and itself included, from where
 // the parts' origin is in that: what a tile's far image keeps in its alpha (FarGround.h's SkySeen), and
 // besides what is sent on from one surface to another, without which a cave would be black a few steps
