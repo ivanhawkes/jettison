@@ -50,6 +50,7 @@
 #include "DisplayControl.h"
 #include "FramePacer.h"
 #include "GlfwInput.h"
+#include "Recorder.h"
 #include "Saves.h"
 #include "Settings.h"
 #include "StepThread.h"
@@ -205,6 +206,9 @@ class Application final : private Shell
 	// Runs a --run line as typed into the console; a line the console refuses throws, since a frame
 	// captured from the wrong place is worse than none.
 	void RunCommandLine(const std::string &line);
+
+	// The frame drawn, for a recorded run: only what the recording draws, kept once it is whole.
+	void RenderRecorded(std::span<const Render::ScreenSource> screens, double presentationTime);
 
 	// Runs the --run lines that fall due at the start of this frame.
 	void RunDueCommands();
@@ -566,6 +570,9 @@ class Application final : private Shell
 	// The seconds the frames before this one moved the run on, which times the --run lines given
 	// a time. Not a world's clock, which another world's time may replace.
 	double m_runSeconds{0.0};
+
+	// The recording the run is for, which sets its clocks (AppArguments::record); none for no such run.
+	std::optional<Recorder> m_recorder;
 	std::uint64_t m_runSteps{0};
 
 	// Frames in a row begun with nothing loading, and whether the screenshot the run was asked for

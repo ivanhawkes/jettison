@@ -436,6 +436,29 @@ void ModelCache::RecordFeedback(VkCommandBuffer commandBuffer)
 }
 
 
+void ModelCache::ReadFeedback(std::uint32_t slot)
+{
+	if (m_pStreamer)
+		m_pStreamer->ReadFeedback(slot);
+}
+
+
+bool ModelCache::WantsMore() const
+{
+	if (m_pStreamer && m_pStreamer->WantsMore())
+		return true;
+	return std::ranges::any_of(
+	    m_levelUse,
+	    [this](const auto &entry)
+	    {
+		    const auto &[pModel, use] = entry;
+		    return use.lastWant == m_frame &&
+		           std::min<std::size_t>(use.wanted, pModel->LevelBytes().size()) >
+		               pModel->LevelsLoaded();
+	    });
+}
+
+
 bool ModelCache::Streaming() const
 {
 	return m_levelsBusy || (m_pStreamer && m_pStreamer->Busy());

@@ -22,6 +22,7 @@
 #include <jettison/render/PathSettings.h>
 #include <jettison/render/RayTracing.h>
 #include <jettison/render/Screen.h>
+#include <jettison/render/Screenshot.h>
 
 struct GLFWwindow;
 struct ImFont;
@@ -113,6 +114,13 @@ inline constexpr float kDefaultFadeInSeconds = 0.3f;
 // The window's size, in screen coordinates, where nothing asks for another.
 inline constexpr std::uint32_t kDefaultWindowWidth = 1920;
 inline constexpr std::uint32_t kDefaultWindowHeight = 1080;
+
+// A frame of a recording (docs/recording.md).
+struct FrameSample
+{
+	// Read back; one that is not is drawn so that what builds up over frames has settled.
+	bool written{false};
+};
 
 // What a renderer is made with, before its device exists.
 struct RendererOptions
@@ -392,6 +400,22 @@ class IRenderer
 	// were written, or with no frame drawn before Finish. Read after Finish too, which writes the last
 	// frames', so a run's verdict covers every one.
 	virtual std::size_t ScreenshotsFailed() const = 0;
+
+	// The next frames are a recording's (docs/recording.md), read back or not. Their history is kept
+	// through frames held at one time, so a frame drawn again is as whole as the one before it.
+	virtual void SetSample(const FrameSample &sample) = 0;
+
+	// Waits for the frame just drawn, and says whether it had all its view asks for: false for one drawn
+	// coarser than that, or without a history, which is to be drawn again at the same time.
+	virtual bool SampleWhole() = 0;
+
+	// The frame just drawn, once SampleWhole has waited for it, or null for one not to be read back: good
+	// until the next is kept. Throws std::runtime_error where the swapchain cannot be read back.
+	virtual const Screenshot *KeepSample() = 0;
+
+	// In place of Render, for a frame of a recording's run that is before its pictures: moves on what
+	// goes by the frames, so the first picture's particles are those the whole run would have shown.
+	virtual void SkipFrame(const Scene::Scene &scene, double presentationTime) = 0;
 
 	// What the frames are drawn on, and their size in pixels.
 	virtual const std::string &DeviceName() const = 0;

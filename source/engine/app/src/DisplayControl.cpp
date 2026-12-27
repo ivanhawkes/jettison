@@ -32,6 +32,9 @@ constexpr std::string_view kMegaGeometryKey = "render.megaGeometry";
 // The file's alone too: the picture is the same either way, so a player has nothing to choose.
 constexpr std::string_view kOpacityMicromapsKey = "render.opacityMicromaps";
 
+// What the subtitles' and the captions' settings begin with.
+constexpr std::string_view kWordsKeys = "ui.";
+
 constexpr std::string_view kOn = "true";
 constexpr std::string_view kOff = "false";
 constexpr std::string_view kNoLimit = "0";
@@ -294,12 +297,19 @@ bool IsHeldRun(const AppArguments &arguments)
 DisplayControl::DisplayControl(const AppArguments &arguments, const Core::Config &settings)
     : m_arguments{arguments}
 {
-	if (IsHeldRun(arguments))
+	const bool held = IsHeldRun(arguments);
+	if (held && !arguments.record)
 		return;
-	m_opacityMicromaps = settings.GetBool(kOpacityMicromapsKey).value_or(true);
-	m_megaGeometry = settings.GetBool(kMegaGeometryKey).value_or(true);
+	if (!held)
+	{
+		m_opacityMicromaps = settings.GetBool(kOpacityMicromapsKey).value_or(true);
+		m_megaGeometry = settings.GetBool(kMegaGeometryKey).value_or(true);
+	}
 	for (const Rule &rule : kRules)
 	{
+		// A recording has its words as the player has them, and the rest as every held run has it.
+		if (held && !rule.key.starts_with(kWordsKeys))
+			continue;
 		const std::optional<std::string> text = settings.GetString(rule.key);
 		if (!text)
 			continue;

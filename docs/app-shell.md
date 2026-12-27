@@ -252,7 +252,9 @@ and ends the program with failure.
 | `--bloom <strength>` | Bloom's strength, 0.04 by default; 0 for none |
 | `--screenshot <file.png>` | Writes one frame and ends the run (below) |
 | `--after-frames <n>` | The screenshot is taken after this many frames in a row with nothing loading, meshlet pages being streamed included (30) |
-| `--frame-step <seconds>` | Moves both clocks this far each frame, and not at all while anything loads |
+| `--frame-step <seconds or ratio>` | Moves both clocks this far each frame, and not at all while anything loads; a ratio, as `1/60`, is exact |
+| `--record <from> <to>` | Records a stretch of the run, in its own seconds, offscreen and unheard, with `--frame-step` and either or both of the next two ([recording](recording.md#what-the-engine-does)) |
+| `--record-pictures <file>`, `--record-sound <file.wav>` | Where a recording's raw pictures go, a file or a pipe, and its sound |
 | `--run [@<frame> or @<seconds>s] <line>` | Runs a console line before the first frame, at a frame, or at a run time, the seconds the frames before have moved the run on (the frame step each, or the frame's real seconds): not any world's clock, so a world the game shows, which joins at a server's time, does not fire later lines early |
 | `--benchmark <frames>` | Times this many frames after a warm-up, prints each pass's GPU time, and closes |
 | `--smoke-test` | Runs the headless render test's sequence ([below](#the-render-test)) |
@@ -386,7 +388,7 @@ The order they are taken in: the command line's, for the run; the player's; the 
 file that is none of a setting's is logged and its default stands. A run whose frames are not the
 player's to change reads none of the player's: `--smoke-test`, `--benchmark`, `--screenshot`,
 `--frame-step` and `--offscreen`, so no [reference frame](build-and-gates.md#reference-frames) can move by
-them. `render.megaGeometry` is a setting of the file alone, since nothing draws by that path yet, and so is
+them. A [recording](recording.md) reads the subtitles' four, and no other. `render.megaGeometry` is a setting of the file alone, since nothing draws by that path yet, and so is
 `render.opacityMicromaps`, since the picture is the same either way.
 
 **The frame limit** (`src/FramePacer.h`) puts each frame a period after the one before was due and sleeps

@@ -159,6 +159,12 @@ void MeshletStreamer::BeginFrame(std::uint64_t frame, std::uint32_t slot)
 {
 	m_frame = frame;
 	m_slot = slot;
+	ReadFeedback(slot);
+}
+
+
+void MeshletStreamer::ReadFeedback(std::uint32_t slot)
+{
 	FrameSlot &done = m_frames.at(slot);
 	if (done.feedback.empty())
 		return;

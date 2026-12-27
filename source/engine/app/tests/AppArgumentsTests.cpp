@@ -53,6 +53,38 @@ TEST_CASE("a screenshot is asked for with the frames before it, a fixed step and
 }
 
 
+TEST_CASE("a recording is of a stretch of the run, a picture a frame step, offscreen and unheard")
+{
+	const auto arguments = Parse(
+	    {"--frame-step", "1/60", "--record", "2.5", "4", "--record-pictures", "/tmp/a.raw",
+	     "--record-sound", "/tmp/a.wav"});
+	REQUIRE(arguments);
+	REQUIRE(arguments->record);
+	CHECK(arguments->frameStep == 1.0 / 60.0);
+	CHECK(arguments->record->from == 2.5);
+	CHECK(arguments->record->to == 4.0);
+	CHECK(arguments->record->pictures == "/tmp/a.raw");
+	CHECK(arguments->record->sound == "/tmp/a.wav");
+	CHECK(arguments->offscreen);
+	CHECK(arguments->noSound);
+	CHECK(Parse({"--frame-step", "1001/60000"})->frameStep == 1001.0 / 60000.0);
+	CHECK_FALSE(Parse({"--frame-step", "1/0"}));
+	CHECK_FALSE(Parse({"--frame-step", "/60"}));
+	CHECK_FALSE(Parse({})->record);
+
+	// Of nothing, with no step, backwards, of neither, or beside a run of another kind.
+	CHECK(Parse({"--frame-step", "1/60", "--record", "0", "1", "--record-sound", "a.wav"}));
+	CHECK_FALSE(Parse({"--frame-step", "1/60", "--record-sound", "a.wav"}));
+	CHECK_FALSE(Parse({"--record", "0", "1", "--record-sound", "a.wav"}));
+	CHECK_FALSE(Parse({"--frame-step", "1/60", "--record", "1", "1", "--record-sound", "a.wav"}));
+	CHECK_FALSE(Parse({"--frame-step", "1/60", "--record", "-1", "1", "--record-sound", "a.wav"}));
+	CHECK_FALSE(Parse({"--frame-step", "1/60", "--record", "0", "1"}));
+	CHECK_FALSE(Parse(
+	    {"--frame-step", "1/60", "--record", "0", "1", "--record-sound", "a.wav", "--screenshot",
+	     "a.png"}));
+}
+
+
 TEST_CASE("each optional render path has a flag that turns it off")
 {
 	const auto defaults = Parse({});

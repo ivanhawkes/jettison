@@ -106,6 +106,10 @@ class ParticlePool
 	    std::span<const EmitterInput> inputs, const glm::dvec3 &camera, double seconds,
 	    std::vector<EmitterDraw> &draws);
 
+	// That what the last Update gave was not stepped on the device: every emitter's slots are emptied
+	// before its next births, and its count of what it has made goes on.
+	void LeaveUnstepped();
+
 	// Every emitter's slots given up, as a replaced scene's are.
 	void Clear();
 

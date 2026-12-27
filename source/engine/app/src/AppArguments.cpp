@@ -66,6 +66,35 @@ std::optional<double> ParsePositive(std::string_view text)
 }
 
 
+// A positive number, or a ratio of two, as a frame's share of a second is best given: "1/60",
+// "1001/60000".
+std::optional<double> ParseStep(std::string_view text)
+{
+	const std::size_t slash = text.find('/');
+	if (slash == std::string_view::npos)
+		return ParsePositive(text);
+	const std::optional<double> above = ParsePositive(text.substr(0, slash));
+	const std::optional<double> below = ParsePositive(text.substr(slash + 1));
+	return above && below ? std::optional{*above / *below} : std::nullopt;
+}
+
+
+// Why the flags together ask for no recording there can be, or nothing.
+std::string_view RecordingProblem(const AppArguments &arguments)
+{
+	const RecordArguments &record = *arguments.record;
+	if (!(record.to > record.from))
+		return "--record takes two times of the run, in seconds, the second after the first";
+	if (record.pictures.empty() && record.sound.empty())
+		return "--record takes --record-pictures, --record-sound or both";
+	if (arguments.frameStep <= 0.0)
+		return "--record takes --frame-step, a picture's share of a second";
+	if (arguments.smokeTest || arguments.benchmarkFrames != 0 || !arguments.screenshotPath.empty())
+		return "--record is a run of its own, with no test, benchmark or --screenshot";
+	return {};
+}
+
+
 // "@<frame> <line>", "@<seconds>s <line>" or a line to run before the first frame; nothing for a
 // when that is not a positive frame or time followed by a line.
 std::optional<RunCommand> ParseRunCommand(std::string_view text)
@@ -113,7 +142,8 @@ void PrintUsage(const char *argv0)
 	             "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
 	             " [--no-sound] "
 	             "[--screenshot <file.png> [--after-frames <n>]]"
-	             " [--frame-step <seconds>] [--run [@<frame> | @<seconds>s] <console command>]..."
+	             " [--frame-step <seconds | ratio>] [--record <from> <to> [--record-pictures <file>] "
+	             "[--record-sound <file.wav>]] [--run [@<frame> | @<seconds>s] <console command>]..."
 	             " [--offscreen] [--parallel-systems]\n";
 }
 } // namespace
@@ -124,6 +154,7 @@ std::optional<AppArguments> ParseAppArguments(
     const std::filesystem::path &contentSubdirectory)
 {
 	AppArguments arguments;
+	RecordArguments record;
 	arguments.assets = DefaultAssets(argv[0], assetSubdirectory);
 	if (!contentSubdirectory.empty())
 		arguments.content = DefaultAssets(argv[0], contentSubdirectory);
@@ -262,7 +293,7 @@ std::optional<AppArguments> ParseAppArguments(
 		}
 		else if (argument == "--frame-step" && index + 1 < argc)
 		{
-			const auto seconds = ParsePositive(argv[++index]);
+			const auto seconds = ParseStep(argv[++index]);
 			if (!seconds)
 			{
 				PrintUsage(argv[0]);
@@ -270,6 +301,22 @@ std::optional<AppArguments> ParseAppArguments(
 			}
 			arguments.frameStep = *seconds;
 		}
+		else if (argument == "--record" && index + 2 < argc)
+		{
+			const auto from = Core::ParseNumber<double>(argv[++index]);
+			const auto to = ParsePositive(argv[++index]);
+			if (!from || !(*from >= 0.0) || !to)
+			{
+				PrintUsage(argv[0]);
+				return std::nullopt;
+			}
+			record.from = *from;
+			record.to = *to;
+		}
+		else if (argument == "--record-pictures" && index + 1 < argc)
+			record.pictures = std::filesystem::absolute(argv[++index]);
+		else if (argument == "--record-sound" && index + 1 < argc)
+			record.sound = std::filesystem::absolute(argv[++index]);
 		else if (argument == "--benchmark" && index + 1 < argc)
 		{
 			const auto frames = ParseCount(argv[++index]);
@@ -298,6 +345,18 @@ std::optional<AppArguments> ParseAppArguments(
 		}
 		else
 		{
+			PrintUsage(argv[0]);
+			return std::nullopt;
+		}
+	}
+	if (record.to > 0.0 || !record.pictures.empty() || !record.sound.empty())
+	{
+		arguments.record = std::move(record);
+		arguments.offscreen = true;
+		arguments.noSound = true;
+		if (const std::string_view problem = RecordingProblem(arguments); !problem.empty())
+		{
+			std::cerr << problem << '\n';
 			PrintUsage(argv[0]);
 			return std::nullopt;
 		}

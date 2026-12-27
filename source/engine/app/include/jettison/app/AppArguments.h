@@ -26,6 +26,20 @@ struct RunCommand
 	friend bool operator==(const RunCommand &, const RunCommand &) = default;
 };
 
+// A stretch of the run written out as it is drawn (--record and the flags beside it), docs/recording.md.
+struct RecordArguments
+{
+	// In the run's own seconds: the first picture is of the first, and there is none of the second.
+	double from{0.0};
+	double to{0.0};
+
+	// Where the pictures go (--record-pictures), a file or a pipe, each raw and whole after the last:
+	// four bytes a pixel, blue first; and the sound (--record-sound), a WAV file. Empty for neither,
+	// though not both.
+	std::filesystem::path pictures{};
+	std::filesystem::path sound{};
+};
+
 // What the executable was asked to run. argv is read once, here, so the app shell is handed a
 // description of the run instead of a command line: render_test and the samples share
 // the shell, and none of them has to know how the flags are spelled.
@@ -135,6 +149,9 @@ struct AppArguments
 	// took to draw, and none while anything is loading (--frame-step): with a screenshot, the frame
 	// is then the same in every run. Zero for the wall clock.
 	double frameStep{0.0};
+
+	// With a frame step, offscreen and unheard, which a recording is without being told.
+	std::optional<RecordArguments> record;
 
 	// Console lines run as if typed (--run), in the order given among those due on one frame: a
 	// camera placed for a screenshot, say, or a vehicle moved and a screenshot some frames later.

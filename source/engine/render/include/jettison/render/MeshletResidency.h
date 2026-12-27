@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -131,6 +132,13 @@ class MeshletResidency
 	bool Busy() const
 	{
 		return m_reading > 0 || m_unmet || (!m_models.empty() && m_lastFeedback < m_settleFrame);
+	}
+
+	// Whether the last feedback wanted a group that was not resident, whether or not it can be.
+	bool WantsMore() const
+	{
+		return std::ranges::any_of(
+		    m_models, [](const auto &entry) { return !entry.second.wanted.empty(); });
 	}
 
 	// The pages being read: asked for, and not placed or failed yet.

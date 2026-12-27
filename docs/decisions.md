@@ -1719,6 +1719,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   formats, a description of them, checks and a way in, and no editor. Flotsam, the entry point kept for one since
   2026-11-25, was the shell with no game in it, and is gone.
   [What agents and editors work through](kanban/01-to-do/runtime-and-platform/p3-ft-j153-what-agents-and-editors-work-through.md)
+- **A recording draws a picture again until it is whole, and gives what it draws raw to a pipe** (2026-12-27, J159). The
+  run waits for the graphics card after each picture, which is slow and needs no real time; the other way, a wait of so many frames after
+  a change, guesses. The encoder is a program of its own, which the script runs, so the engine holds none. Best guesses, open
+  to change: five seconds drawn and unwritten before a recording's first picture (`kLeadSeconds`), x264 at a quality of
+  16. [Recording](recording.md)
 
 ## Build and platform
 

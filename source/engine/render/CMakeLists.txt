@@ -112,6 +112,7 @@ jettison_add_module(render
 		src/vulkan/RayScene.cpp
 		src/vulkan/RayScene.h
 		src/vulkan/Renderer.cpp
+		src/vulkan/RendererRecording.cpp
 		src/vulkan/Renderer.h
 		src/vulkan/SceneDraws.cpp
 		src/vulkan/SceneDraws.h
@@ -170,6 +171,7 @@ jettison_add_module(render
 		tests/ProgramFilesTests.cpp
 		tests/RayQueryTests.cpp
 		tests/RayTracingTests.cpp
+		tests/RecordingTests.cpp
 		tests/ScreenRendererTests.cpp
 		tests/ScreenshotTests.cpp
 		tests/ShadowTests.cpp

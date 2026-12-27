@@ -1,0 +1,214 @@
+#include "Recorder.h"
+
+#include <doctest/doctest.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <stdexcept>
+#include <string>
+#include <unistd.h>
+#include <vector>
+
+#include <jettison/audio/AudioSystem.h>
+#include <jettison/core/File.h>
+#include <jettison/render/Screenshot.h>
+#include <jettison/test/Scratch.h>
+
+using namespace Jettison;
+using namespace Jettison::App;
+
+namespace
+{
+constexpr double kStep = 1.0 / 60.0;
+
+
+Render::Screenshot Picture(std::uint8_t shade)
+{
+	return {
+	    .width = 2,
+	    .height = 2,
+	    .order = Render::PixelOrder::Bgra,
+	    .pixels = std::vector<std::uint8_t>(16, shade)};
+}
+
+
+std::uint32_t WordAt(const std::vector<std::byte> &bytes, std::size_t at)
+{
+	std::uint32_t word = 0;
+	std::memcpy(&word, bytes.data() + at, sizeof(word));
+	return word;
+}
+
+
+// A run recorded, a picture of each tick's own shade and a tone in the sound, until it ends.
+void Run(Recorder &recorder)
+{
+	std::uint8_t shade = 0;
+	while (!recorder.Tick().last)
+	{
+		recorder.Advance(false);
+		recorder.TakeSound(std::vector<float>(recorder.SoundFrames() * Audio::kMixChannels, 0.5f));
+		if (!recorder.Tick().sample)
+			continue;
+		REQUIRE(recorder.Keep(true, false));
+		if (recorder.Tick().sample->written)
+			recorder.Write(Picture(shade++));
+	}
+}
+} // namespace
+
+
+TEST_CASE("a recording's pictures are of the times asked for, after a lead that is not written")
+{
+	RecordTimeline timeline{{.from = 10.0, .to = 10.5, .pictures = "pictures"}, kStep};
+	CHECK(timeline.Pictures() == 30);
+	int undrawn = 0;
+	int lead = 0;
+	std::vector<double> written;
+	int sounds = 0;
+	for (RecordTick tick; !tick.last;)
+	{
+		const double before = tick.time;
+		tick = timeline.Next();
+		CHECK(tick.time - before < kStep * 1.001);
+		sounds += tick.sounds ? 1 : 0;
+		CHECK(tick.skipped == (tick.time < 299.5 * kStep));
+		if (!tick.sample)
+			++undrawn;
+		else if (!tick.sample->written)
+			++lead;
+		else
+			written.push_back(tick.time);
+	}
+
+	// The run to 5 s, and its last tick, whose sound is the last picture's.
+	CHECK(undrawn == 300 + 1);
+	CHECK(lead == 300);
+	REQUIRE(written.size() == 30);
+	CHECK(written.front() == 600.0 * kStep);
+	CHECK(written.back() == 629.0 * kStep);
+	CHECK(sounds == 30);
+}
+
+
+TEST_CASE("a recording from the run's start has its first moment, and one of the sound alone draws nothing")
+{
+	RecordTimeline timeline{{.from = 0.0, .to = 1.0, .pictures = "pictures"}, kStep};
+	const RecordTick first = timeline.Next();
+	CHECK(first.time == 0.0);
+	REQUIRE(first.sample);
+	CHECK(first.sample->written);
+	CHECK_FALSE(first.sounds);
+
+	RecordTimeline sound{{.from = 0.0, .to = 1.0, .sound = "sound"}, kStep};
+	for (RecordTick tick; !tick.last;)
+	{
+		tick = sound.Next();
+		CHECK_FALSE(tick.sample);
+	}
+}
+
+
+TEST_CASE("the pictures and the sound of a run are as long as each other, at a step no sample divides")
+{
+	const Test::Scratch scratch{"recorder-tests"};
+	const RecordArguments recording{
+	    .from = 1.0,
+	    .to = 11.0,
+	    .pictures = scratch.Path("pictures"),
+	    .sound = scratch.Path("sound.wav")};
+	constexpr double kFilmStep = 1001.0 / 60000.0;
+	Recorder recorder{recording, kFilmStep};
+	Run(recorder);
+	recorder.Finish();
+
+	const std::vector<std::byte> pictures = Core::ReadFile(recording.pictures);
+	CHECK(pictures.size() == 599 * 16);
+	CHECK(std::to_integer<int>(pictures[0]) == 0);
+	CHECK(std::to_integer<int>(pictures[16]) == 1);
+
+	// 599 pictures of 800.8 frames of sound.
+	const std::vector<std::byte> sound = Core::ReadFile(recording.sound);
+	const std::size_t frames = (sound.size() - 44) / 8;
+	CHECK(frames >= 479679);
+	CHECK(frames <= 479680);
+	CHECK(WordAt(sound, 40) == sound.size() - 44);
+	CHECK(WordAt(sound, 4) == sound.size() - 8);
+}
+
+
+TEST_CASE("a picture drawn before it is whole is drawn again, and never twice once it is kept")
+{
+	const Test::Scratch scratch{"recorder-tests"};
+	Recorder recorder{{.from = 0.0, .to = 1.0, .pictures = scratch.Path("pictures")}, kStep};
+
+	// Nothing is drawn while the scene loads, and no time goes by.
+	recorder.Advance(true);
+	CHECK_FALSE(recorder.Tick().sample);
+	recorder.Advance(false);
+	REQUIRE(recorder.Tick().sample);
+	CHECK_FALSE(recorder.Keep(false, false));
+	recorder.Advance(false);
+	CHECK(recorder.Seconds() == 0.0);
+	REQUIRE(recorder.Tick().sample);
+
+	// What it wants is on its way, however long; then in.
+	for (int read = 0; read < 10; ++read)
+		CHECK_FALSE(recorder.Keep(false, true));
+	CHECK(recorder.Keep(true, false));
+
+	// Something loads after: the time stands, and the picture kept is not drawn again.
+	recorder.Advance(true);
+	CHECK(recorder.Seconds() == 0.0);
+	CHECK_FALSE(recorder.Tick().sample);
+	CHECK_FALSE(recorder.Tick().skipped);
+	recorder.Advance(false);
+	CHECK(recorder.Seconds() == kStep);
+
+	// With nothing on its way, what is wanted has no room: the picture is as whole as it will be.
+	CHECK_FALSE(recorder.Keep(false, false));
+	CHECK_FALSE(recorder.Keep(false, false));
+	CHECK(recorder.Keep(false, false));
+}
+
+
+TEST_CASE("a recording that cannot be written ends the run, saying so")
+{
+	const Test::Scratch scratch{"recorder-tests"};
+
+	// Nothing reads it any more.
+	int ends[2]{};
+	REQUIRE(::pipe(ends) == 0);
+	const std::string end = "/dev/fd/" + std::to_string(ends[1]);
+	{
+		Recorder recorder{{.from = 0.0, .to = 1.0, .pictures = end}, kStep};
+		::close(ends[0]);
+		recorder.Advance(false);
+		Render::Screenshot large = Picture(0);
+		large.width = large.height = 256;
+		large.pixels.resize(std::size_t{256} * 256 * 4);
+		CHECK_THROWS_WITH_AS(
+		    recorder.Write(large), doctest::Contains("Broken pipe"), std::runtime_error);
+	}
+	::close(ends[1]);
+
+	// A disk with no room.
+	{
+		Recorder recorder{{.from = 0.0, .to = 0.05, .pictures = "/dev/full"}, kStep};
+		Run(recorder);
+		CHECK_THROWS_WITH_AS(recorder.Finish(), doctest::Contains("No space left"), std::runtime_error);
+	}
+
+	// A run that something closed before its recording was done.
+	{
+		Recorder recorder{{.from = 0.0, .to = 1.0, .pictures = scratch.Path("pictures")}, kStep};
+		recorder.Advance(false);
+		CHECK_THROWS_WITH_AS(
+		    recorder.Finish(), doctest::Contains("before its recording did"), std::runtime_error);
+	}
+	CHECK_THROWS_AS(
+	    (Recorder{{.from = 0.0, .to = 1.0, .pictures = scratch.Path("none/pictures")}, kStep}),
+	    std::runtime_error);
+}

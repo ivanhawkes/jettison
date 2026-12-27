@@ -41,6 +41,9 @@ phase's end starts from a list ([decisions](../../../decisions.md#build-and-plat
 - **The frame limit's sleep** (`app/src/Application.cpp`, `Tick`): portable code that relies on Linux waking
   a thread within a tenth of a millisecond or so. Windows' timer ticks every 15.6 ms unless a program asks for
   finer, which would hold a 144 a second limit to about 64: it wants a high-resolution waitable timer there.
+- **Recording** (`app/src/Recorder.cpp`, `scripts/record-video.py`): `fopen` takes a path as Linux has it, a
+  pipe's closing is `SIGPIPE` ignored and a write that fails, and the script gives the engine its pipe as
+  `/dev/fd/<n>`. Windows wants `_wfopen` and a named pipe. The app suite's recorder cases use `pipe` and `/dev/full`.
 - **Tests:** suites that make FIFOs, set POSIX permissions or name temporary directories by
   `getpid`; `devtools_alone`'s check by `/proc/self/maps`; the log and crash suites' unwritable
   paths under `/proc`; the render suite's refused and shortened Vulkan calls

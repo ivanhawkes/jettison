@@ -266,6 +266,28 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	void SetSample(const Render::FrameSample & /*sample*/) override
+	{
+	}
+
+
+	bool SampleWhole() override
+	{
+		return true;
+	}
+
+
+	const Render::Screenshot *KeepSample() override
+	{
+		return nullptr;
+	}
+
+
+	void SkipFrame(const Scene::Scene & /*scene*/, double /*seconds*/) override
+	{
+	}
+
+
 	std::vector<Scene::ScreenHandle> SeenScreens() const override
 	{
 		return {};

@@ -384,6 +384,30 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	void SetSample(const FrameSample &sample) override
+	{
+		m_pRenderer->SetSample(sample);
+	}
+
+
+	bool SampleWhole() override
+	{
+		return m_pRenderer->SampleWhole();
+	}
+
+
+	const Screenshot *KeepSample() override
+	{
+		return m_pRenderer->KeepSample();
+	}
+
+
+	void SkipFrame(const Scene::Scene &scene, double presentationTime) override
+	{
+		m_pRenderer->SkipFrame(scene, presentationTime);
+	}
+
+
 	const std::string &DeviceName() const override
 	{
 		return m_pDeviceContext->GetDeviceName();

@@ -38,6 +38,7 @@ its limits and the backlog items that would lift them.
 | [Tags and cues](cues.md) | What is so and what has just happened, by name, which sounds, animation and a game's code answer (`cues`) |
 | [Audio](audio.md) | Buses, sources, positioned sounds, and sounds that answer cues (`audio`) |
 | [Video](video.md) | Films on screens in the world: AV1 and Opus from WebM, the clock, colour and untrusted files (`video`) |
+| [Recording a run as video](recording.md) | A run written out as a video file, picture and sound in step, and the script that makes one (`app`, `render`) |
 | [Animation and cinematics](animation.md) | Clips, rigs, clip files and events, and sequences (`animation`, `scene`) |
 | [Runtime: core and platform](runtime.md) | Start-up, logging, assertions, configuration, handles, user directories, the CPU check, crash reports, the I/O worker and profiling (`core`, `platform`, `jobs`, `profile`) |
 | [The app shell and tools](app-shell.md) | The rendered shell a game runs in, its command line and console, the render test and the packer (`app`) |

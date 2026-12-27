@@ -455,6 +455,18 @@ class Renderer : private GradeTables
 		return m_screenshotsFailed;
 	}
 
+	// IRenderer's of the same names (RendererRecording.cpp).
+	void SetSample(const FrameSample &sample)
+	{
+		m_sample = sample;
+	}
+
+	bool SampleWhole();
+
+	const Screenshot *KeepSample();
+
+	void SkipFrame(const Scene::Scene &scene, double presentationTime);
+
   private:
 	struct FrameData
 	{
@@ -538,6 +550,9 @@ class Renderer : private GradeTables
 		// to its files once the slot's fence is next waited on (or as the renderer is destroyed).
 		Buffer screenshotReadback{};
 		std::vector<std::filesystem::path> screenshotPaths;
+
+		// Copied out, for those files or for a recording.
+		bool reads{false};
 		VkExtent2D screenshotExtent{0, 0};
 		bool screenshotPending{false};
 	};
@@ -811,6 +826,9 @@ class Renderer : private GradeTables
 	// the frame's stats, logged where they differ from the last frame's.
 	void ReportGivenWay(const std::vector<SceneDrawCommand> &draws);
 
+	// The scene's emitters, into m_emitterInputs.
+	void CollectEmitters(const entt::registry &sceneRegistry);
+
 	// The scene's emitters, given their share of the particle pool, into the slot's emitter list, with
 	// the seconds since the last frame.
 	void WriteEmitters(
@@ -968,6 +986,19 @@ class Renderer : private GradeTables
 
 	// The slot's screenshot from its readback into its file, now that its fence has been waited on.
 	void SaveScreenshot(FrameData &frame);
+
+	// The copy RecordScreenshot made in the slot's frame, once its fence has been waited on.
+	void ReadScreenshot(const FrameData &frame, Screenshot &shot) const;
+
+	bool ReadsBack() const
+	{
+		return !m_screenshotRequests.empty() || (m_sample && m_sample->written);
+	}
+
+	std::uint32_t LastSlot() const
+	{
+		return (m_currentFrame + kFramesInFlight - 1) % kFramesInFlight;
+	}
 
 	void RecordOpaque(const FrameData &frame, VkCommandBuffer commandBuffer);
 
@@ -1695,6 +1726,10 @@ class Renderer : private GradeTables
 	// The files the next frame is to be written to.
 	std::vector<std::filesystem::path> m_screenshotRequests;
 	std::size_t m_screenshotsFailed{0};
+
+	// What the frame is to a recording, from the first told of on, and the last kept that was read back.
+	std::optional<FrameSample> m_sample;
+	Screenshot m_recorded;
 
 	VkFormat m_depthFormat{VK_FORMAT_UNDEFINED};
 	VkFormat m_uiStencilFormat{VK_FORMAT_UNDEFINED};

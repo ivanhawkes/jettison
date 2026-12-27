@@ -197,6 +197,14 @@ TEST_CASE("Display settings: subtitles are on and captions off, and each is kept
 	AppArguments held;
 	held.frameStep = 1.0 / 60.0;
 	CHECK(Run{kept, held}.display.Subtitles().speech);
+
+	// A recording shows its words as the player has them, and is held in all else.
+	held.record.emplace();
+	kept.Set(kCinematicHairKey, "true");
+	Run recorded{kept, held};
+	CHECK_FALSE(recorded.display.Subtitles().speech);
+	CHECK(recorded.display.Subtitles().captions);
+	CHECK(recorded.Of(kCinematicHairKey).value == "false");
 }
 
 

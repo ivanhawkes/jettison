@@ -326,6 +326,13 @@ void ParticlePool::Update(
 }
 
 
+void ParticlePool::LeaveUnstepped()
+{
+	for (auto &[key, state] : m_emitters)
+		state.fresh = true;
+}
+
+
 double FringeDistance(const Math::DSphere &bounds, std::span<const EmitterDraw> emitters)
 {
 	double furthest = glm::length(bounds.centre);

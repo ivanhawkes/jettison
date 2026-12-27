@@ -1,0 +1,135 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <span>
+
+#include <jettison/app/AppArguments.h>
+#include <jettison/render/IRenderer.h>
+
+namespace Jettison::Render
+{
+struct Screenshot;
+}
+
+namespace Jettison::App
+{
+// A tick of a recorded run.
+struct RecordTick
+{
+	// The run's time, in seconds, which its clocks are moved on to.
+	double time{0.0};
+
+	// The frame drawn, for a tick that draws one.
+	std::optional<Render::FrameSample> sample;
+
+	// Whether it is before anything is drawn, so that the renderer's own clocks alone move on.
+	bool skipped{false};
+
+	// Whether the sound of the time up to it is recorded, and whether the recording ends with it.
+	bool sounds{false};
+	bool last{false};
+};
+
+// The ticks of a recorded run in turn (docs/recording.md): whole frames from the run's start, undrawn
+// until shortly before the recording, whose picture n is of the time from + n steps. The times are counted
+// and not summed, so a run begun anywhere has them the same.
+class RecordTimeline
+{
+  public:
+	// The step in seconds, a frame of the video.
+	RecordTimeline(const RecordArguments &recording, double step);
+
+	RecordTick Next();
+
+	std::uint64_t Pictures() const
+	{
+		return m_end - m_first;
+	}
+
+  private:
+	double m_step;
+	bool m_draws;
+	std::uint64_t m_first;
+	std::uint64_t m_end;
+
+	// The first drawn, before the first recorded.
+	std::uint64_t m_lead;
+	std::uint64_t m_next{0};
+};
+
+// Writes a run's pictures and sound from one time to another, as they are made: the pictures raw, one
+// after another, to a file or a pipe, whose reader the run waits for; the sound to a WAV file of 32-bit
+// floats. Each tick, Advance says where the run is to be; a picture drawn before all it shows was in is drawn
+// again at the same time, so none is written coarse, left out or written twice.
+//
+// Throws std::runtime_error for anything not written, at once: a full disk, a pipe closed. What it wrote
+// until then is no recording, which the run's failure says.
+class Recorder
+{
+  public:
+	Recorder(const RecordArguments &recording, double step);
+
+	// The next tick, or the same again: with nothing drawn while something is loading, or drawn again
+	// where the last picture was not kept.
+	void Advance(bool loading);
+
+	const RecordTick &Tick() const
+	{
+		return m_tick;
+	}
+
+	// The seconds the tick moves the run on.
+	double Seconds() const
+	{
+		return m_seconds;
+	}
+
+	// The frames of sound the tick is of, at the mixer's rate: none lost over the run to rounding.
+	std::size_t SoundFrames() const;
+
+	// The tick's sound, SoundFrames of it, interleaved.
+	void TakeSound(std::span<const float> interleaved);
+
+	// Whether the picture drawn is to be kept: whole, or, with nothing on its way, as whole as it will be.
+	bool Keep(bool whole, bool loading);
+
+	void Write(const Render::Screenshot &picture);
+
+	// The files whole and closed. Throws where the run ended before the recording did.
+	void Finish();
+
+  private:
+	struct Close
+	{
+		void operator()(std::FILE *pFile) const
+		{
+			std::fclose(pFile);
+		}
+	};
+	using File = std::unique_ptr<std::FILE, Close>;
+
+	static File Open(const std::filesystem::path &path);
+
+	static void Put(File &file, const std::filesystem::path &path, const void *pData, std::size_t bytes);
+
+	static void Finish(File &file, const std::filesystem::path &path);
+
+	RecordArguments m_recording;
+	RecordTimeline m_timeline;
+	RecordTick m_tick;
+	double m_seconds{0.0};
+	bool m_kept{true};
+	int m_tries{0};
+	File m_pictures;
+	File m_sound;
+	std::uint64_t m_picturesWritten{0};
+	std::uint64_t m_soundFrames{0};
+	std::uint32_t m_width{0};
+	std::uint32_t m_height{0};
+};
+} // namespace Jettison::App

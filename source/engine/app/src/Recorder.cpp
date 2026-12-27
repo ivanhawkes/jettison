@@ -1,0 +1,232 @@
+#include "Recorder.h"
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cerrno>
+#include <cmath>
+#include <csignal>
+#include <cstring>
+#include <format>
+#include <limits>
+#include <stdexcept>
+#include <system_error>
+#include <utility>
+
+#include <jettison/audio/AudioSystem.h>
+#include <jettison/core/Log.h>
+#include <jettison/render/Screenshot.h>
+#include <jettison/time/FixedStep.h>
+
+namespace Jettison::App
+{
+namespace
+{
+constexpr Core::Category kRecording{"recording"};
+
+// How long before its first picture a recording draws, unwritten: what builds up over frames, a history or
+// a plume of smoke, is then as it would be had the run been drawn from its start.
+constexpr double kLeadSeconds = 5.0;
+
+// How many times a picture is drawn, with nothing loading, for what its view wants and has not: a frame
+// asks, the next reads and the one after draws it; what is still wanted then has no room.
+constexpr int kMostTries = 3;
+
+// A WAV file's header, for samples of 32-bit floats: the form of what follows, its format, and the size of
+// its data, which is written as the file is finished.
+constexpr std::uint16_t kWaveFloat = 3;
+constexpr std::uint32_t kFormatBytes = 16;
+
+struct WaveHeader
+{
+	std::array<char, 4> riff{'R', 'I', 'F', 'F'};
+	std::uint32_t riffBytes{0};
+	std::array<char, 4> wave{'W', 'A', 'V', 'E'};
+	std::array<char, 4> format{'f', 'm', 't', ' '};
+	std::uint32_t formatBytes{kFormatBytes};
+	std::uint16_t kind{kWaveFloat};
+	std::uint16_t channels{Audio::kMixChannels};
+	std::uint32_t rate{Audio::kMixRate};
+	std::uint32_t bytesASecond{Audio::kMixRate * Audio::kMixChannels * sizeof(float)};
+	std::uint16_t frameBytes{Audio::kMixChannels * sizeof(float)};
+	std::uint16_t sampleBits{8 * sizeof(float)};
+	std::array<char, 4> data{'d', 'a', 't', 'a'};
+	std::uint32_t dataBytes{0};
+};
+static_assert(sizeof(WaveHeader) == 44);
+static_assert(std::endian::native == std::endian::little);
+
+
+std::uint64_t FrameAt(double seconds, double step)
+{
+	const auto frame = Time::StepsFor(seconds, step, Time::StepRounding::Nearest);
+	if (!frame)
+		throw std::runtime_error(std::format("a recording cannot reach {} s", seconds));
+	return *frame;
+}
+
+
+std::uint64_t SoundFrameAt(double seconds)
+{
+	return static_cast<std::uint64_t>(std::llround(seconds * Audio::kMixRate));
+}
+} // namespace
+
+
+RecordTimeline::RecordTimeline(const RecordArguments &recording, double step)
+    : m_step{step}, m_draws{!recording.pictures.empty()}, m_first{FrameAt(recording.from, step)},
+      m_end{std::max(FrameAt(recording.to, step), m_first + 1)},
+      m_lead{m_first - std::min(m_first, FrameAt(kLeadSeconds, step))}
+{
+}
+
+
+RecordTick RecordTimeline::Next()
+{
+	const std::uint64_t frame = m_next++;
+	RecordTick tick;
+	tick.time = static_cast<double>(frame) * m_step;
+	tick.sounds = frame > m_first && frame <= m_end;
+	tick.last = frame >= m_end;
+	tick.skipped = !m_draws || frame < m_lead;
+	if (m_draws && frame >= m_lead && frame < m_end)
+		tick.sample = Render::FrameSample{.written = frame >= m_first};
+	return tick;
+}
+
+
+Recorder::Recorder(const RecordArguments &recording, double step)
+    : m_recording{recording}, m_timeline{recording, step}
+{
+#ifdef SIGPIPE
+	// A pipe whose reader has gone is a write that fails, and says so, rather than the end of the program.
+	std::signal(SIGPIPE, SIG_IGN);
+#endif
+	if (!recording.pictures.empty())
+		m_pictures = Open(recording.pictures);
+	if (!recording.sound.empty())
+	{
+		m_sound = Open(recording.sound);
+		const WaveHeader header;
+		Put(m_sound, recording.sound, &header, sizeof(header));
+	}
+}
+
+
+Recorder::File Recorder::Open(const std::filesystem::path &path)
+{
+	File file{std::fopen(path.c_str(), "wb")};
+	if (!file)
+		throw std::runtime_error(
+		    std::format(
+		        "the recording's {} cannot be opened: {}", path.string(),
+		        std::generic_category().message(errno)));
+	return file;
+}
+
+
+void Recorder::Put(
+    File &file, const std::filesystem::path &path, const void *pData, std::size_t bytes)
+{
+	if (std::fwrite(pData, 1, bytes, file.get()) != bytes)
+		throw std::runtime_error(
+		    std::format(
+		        "the recording's {} could not be written: {}", path.string(),
+		        std::generic_category().message(errno)));
+}
+
+
+void Recorder::Finish(File &file, const std::filesystem::path &path)
+{
+	if (std::fclose(file.release()) != 0)
+		throw std::runtime_error(
+		    std::format(
+		        "the recording's {} could not be finished: {}", path.string(),
+		        std::generic_category().message(errno)));
+}
+
+
+void Recorder::Advance(bool loading)
+{
+	const double before = m_tick.time;
+	if (!m_kept)
+	{
+		// The same picture again.
+	}
+	else if (loading)
+		m_tick.sample.reset();
+	else
+	{
+		m_tick = m_timeline.Next();
+		m_kept = !m_tick.sample;
+		m_tries = 0;
+	}
+	m_seconds = m_tick.time - before;
+}
+
+
+std::size_t Recorder::SoundFrames() const
+{
+	return SoundFrameAt(m_tick.time) - SoundFrameAt(m_tick.time - m_seconds);
+}
+
+
+void Recorder::TakeSound(std::span<const float> interleaved)
+{
+	if (!m_sound || !m_tick.sounds || interleaved.empty())
+		return;
+	Put(m_sound, m_recording.sound, interleaved.data(), interleaved.size_bytes());
+	m_soundFrames += interleaved.size() / Audio::kMixChannels;
+}
+
+
+bool Recorder::Keep(bool whole, bool loading)
+{
+	m_tries = loading ? 0 : m_tries + 1;
+	m_kept = whole || m_tries >= kMostTries;
+	return m_kept;
+}
+
+
+void Recorder::Write(const Render::Screenshot &picture)
+{
+	if (m_picturesWritten == 0)
+	{
+		m_width = picture.width;
+		m_height = picture.height;
+	}
+	if (picture.width != m_width || picture.height != m_height ||
+	    picture.order != Render::PixelOrder::Bgra)
+		throw std::runtime_error("the recording's pictures changed their size or their form");
+	Put(m_pictures, m_recording.pictures, picture.pixels.data(), picture.pixels.size());
+	++m_picturesWritten;
+}
+
+
+void Recorder::Finish()
+{
+	if (!m_tick.last || (m_pictures && m_picturesWritten != m_timeline.Pictures()))
+		throw std::runtime_error(
+		    std::format(
+		        "the run ended at {:.3f} s, before its recording did: {} of {} pictures", m_tick.time,
+		        m_picturesWritten, m_timeline.Pictures()));
+	if (m_pictures)
+		Finish(m_pictures, m_recording.pictures);
+	if (m_sound)
+	{
+		const std::uint64_t bytes = m_soundFrames * Audio::kMixChannels * sizeof(float);
+		if (bytes > std::numeric_limits<std::uint32_t>::max() - sizeof(WaveHeader))
+			throw std::runtime_error("the recording's sound is longer than a WAV file holds");
+		WaveHeader header;
+		header.dataBytes = static_cast<std::uint32_t>(bytes);
+		header.riffBytes = static_cast<std::uint32_t>(bytes + sizeof(WaveHeader) - 8);
+		if (std::fseek(m_sound.get(), 0, SEEK_SET) != 0)
+			throw std::runtime_error("the recording's sound is not in a file: its header is written last");
+		Put(m_sound, m_recording.sound, &header, sizeof(header));
+		Finish(m_sound, m_recording.sound);
+	}
+	Core::Log(
+	    Core::Severity::Info, kRecording, "Recorded {} pictures of {} x {}, and {} frames of sound",
+	    m_picturesWritten, m_width, m_height, m_soundFrames);
+}
+} // namespace Jettison::App

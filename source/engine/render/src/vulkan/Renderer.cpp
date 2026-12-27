@@ -455,7 +455,7 @@ void Renderer::ReadSlot(std::uint32_t slot)
 	}
 	if (m_pRays)
 		m_pRays->ReadCheck(slot);
-	if (frame.screenshotPending)
+	if (std::exchange(frame.screenshotPending, false) && !frame.screenshotPaths.empty())
 		SaveScreenshot(frame);
 }
 
@@ -2701,7 +2701,7 @@ void Renderer::PlanHistory(
     FrameUBO &constants, const entt::registry &sceneRegistry, const CameraView &camera, double seconds)
 {
 	m_frameView = {camera, Scene::ActiveCamera(sceneRegistry), constants.projection};
-	const bool held = seconds <= 0.0;
+	const bool held = seconds <= 0.0 && !m_sample;
 	const bool wasHeld = std::exchange(m_lastHeld, held);
 	m_clockRuns = !held && !wasHeld;
 	m_frameHistory = m_lastView && m_clockRuns && m_lastView->entity == m_frameView.entity &&
@@ -3059,8 +3059,7 @@ void Renderer::WriteOutlines(FrameData &frame)
 }
 
 
-void Renderer::WriteEmitters(
-    FrameData &frame, const entt::registry &sceneRegistry, const CameraView &camera, double seconds)
+void Renderer::CollectEmitters(const entt::registry &sceneRegistry)
 {
 	m_emitterInputs.clear();
 	const auto emitters =
@@ -3078,6 +3077,13 @@ void Renderer::WriteEmitters(
 		    {entt::to_integral(entity), &emitter, world.matrix, entt::to_integral(frameEntity),
 		     sceneRegistry.get<Scene::WorldTransformComponent>(frameEntity).matrix});
 	}
+}
+
+
+void Renderer::WriteEmitters(
+    FrameData &frame, const entt::registry &sceneRegistry, const CameraView &camera, double seconds)
+{
+	CollectEmitters(sceneRegistry);
 	m_emitterDraws.clear();
 	m_particlePool.Update(m_emitterInputs, camera.position, seconds, m_emitterDraws);
 	if (m_particlePool.Refused() != 0 && !m_particlesRefused)
@@ -4584,7 +4590,8 @@ bool Renderer::Render(
 		    kExposureReadBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, MemoryUse::Readback,
 		    "exposure-readback-" + std::to_string(m_currentFrame));
 	m_pOverlay->Prepare(m_currentFrame, overlay, m_targets.extent);
-	if (!m_screenshotRequests.empty())
+	frame.reads = ReadsBack();
+	if (frame.reads)
 	{
 		const VkExtent2D extent = m_pSwapchain->GetExtents();
 		const VkDeviceSize bytes = VkDeviceSize{extent.width} * extent.height * 4;
@@ -5500,7 +5507,7 @@ void Renderer::RequestScreenshot(std::filesystem::path path)
 void Renderer::RecordScreenshot(
     FrameData &frame, VkCommandBuffer commandBuffer, uint32_t imageIndex) const
 {
-	if (frame.screenshotPaths.empty() || frame.screenshotPending)
+	if (!frame.reads || frame.screenshotPending)
 		return;
 	VkBufferImageCopy region{};
 	region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
@@ -5516,16 +5523,21 @@ void Renderer::RecordScreenshot(
 void Renderer::SaveScreenshot(FrameData &frame)
 {
 	Screenshot shot;
+	ReadScreenshot(frame, shot);
+	for (const std::filesystem::path &path : frame.screenshotPaths)
+		if (!WriteScreenshot(path, shot))
+			++m_screenshotsFailed;
+	frame.screenshotPaths.clear();
+}
+
+
+void Renderer::ReadScreenshot(const FrameData &frame, Screenshot &shot) const
+{
 	shot.width = frame.screenshotExtent.width;
 	shot.height = frame.screenshotExtent.height;
 	shot.order = ScreenshotOrder(m_pSwapchain->GetImageFormat()).value_or(PixelOrder::Rgba);
 	shot.pixels.resize(std::size_t{shot.width} * shot.height * 4);
 	m_pDeviceContext->ReadBuffer(frame.screenshotReadback, shot.pixels.data(), shot.pixels.size());
-	for (const std::filesystem::path &path : frame.screenshotPaths)
-		if (!WriteScreenshot(path, shot))
-			++m_screenshotsFailed;
-	frame.screenshotPending = false;
-	frame.screenshotPaths.clear();
 }
 
 

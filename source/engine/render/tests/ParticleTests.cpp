@@ -247,6 +247,39 @@ TEST_CASE("Particles: births follow the rate across frames, with a burst first a
 }
 
 
+TEST_CASE("Particles: an emitter's births go on in the same order over frames that were not stepped")
+{
+	ParticleEmitterComponent emitter;
+	emitter.rate = 60.0f;
+	emitter.lifetime = 1.0f;
+	emitter.capacity = 64;
+	ParticlePool stepped{4096};
+	ParticlePool skipped{4096};
+	std::vector<EmitterDraw> draws;
+	const std::vector<EmitterInput> inputs{At(1, emitter, {})};
+	for (int frame = 0; frame < 30; ++frame)
+	{
+		draws.clear();
+		stepped.Update(inputs, {}, 1.0 / 30.0, draws);
+		draws.clear();
+		skipped.Update(inputs, {}, 1.0 / 30.0, draws);
+		skipped.LeaveUnstepped();
+	}
+	std::vector<EmitterDraw> left;
+	stepped.Update(inputs, {}, 1.0 / 30.0, left);
+	draws.clear();
+	skipped.Update(inputs, {}, 1.0 / 30.0, draws);
+	REQUIRE(left.size() == 1);
+	REQUIRE(draws.size() == 1);
+	CHECK(left[0].gpu.slots == draws[0].gpu.slots);
+	CHECK(left[0].gpu.spawn.x == draws[0].gpu.spawn.x);
+
+	// Its slots hold nothing it made meanwhile, and are emptied.
+	CHECK(left[0].gpu.spawn.z == 0u);
+	CHECK(draws[0].gpu.spawn.z == 1u);
+}
+
+
 TEST_CASE("Particles: a pulse after an idle frame inherits the velocity its emitter moved with")
 {
 	ParticlePool pool{kParticleGroupSize};

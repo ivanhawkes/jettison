@@ -55,6 +55,8 @@ jettison_add_module(app
 		src/PoseParts.cpp
 		src/RenderApplication.cpp
 		src/RunLog.h
+		src/Recorder.cpp
+		src/Recorder.h
 		src/Saves.cpp
 		src/Saves.h
 		src/Settings.cpp
@@ -75,6 +77,7 @@ jettison_add_module(app
 		tests/GlfwInputTests.cpp
 		tests/MountsTests.cpp
 		tests/ReasonsTests.cpp
+		tests/RecorderTests.cpp
 		tests/RunLogTests.cpp
 		tests/SavesTests.cpp
 		tests/SettingsTests.cpp

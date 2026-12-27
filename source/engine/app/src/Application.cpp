@@ -1090,6 +1090,11 @@ void Application::RegisterFrameSystems()
 			     m_pFilms->Update(registry, deltaTime, m_pRenderer->SeenScreens());
 			     m_pFilms->Show(screens);
 		     }
+		     if (m_recorder)
+		     {
+			     RenderRecorded(screens, presentationTime);
+			     return;
+		     }
 		     m_frameResized = m_pRenderer->Render(
 		         *m_pScene, m_debugDraw, m_pUi ? m_pUi->Overlay() : kNoOverlay, screens,
 		         presentationTime);
@@ -1261,6 +1266,8 @@ void Application::Init()
 {
 	m_state = State::Initialising;
 	InitUser();
+	if (m_arguments.record)
+		m_recorder.emplace(*m_arguments.record, m_arguments.frameStep);
 	InitResources();
 	InitScene();
 	InitRenderer();
@@ -1472,6 +1479,10 @@ void Application::InitRenderer()
 	m_pRenderer = Render::CreateRenderer(m_assets, *m_pResources, *m_pWorkers, std::move(options));
 	m_pRenderer->Init();
 	m_display->Started(*m_pRenderer);
+
+	// What a recording draws has waited for all that loads, so nothing is seen to come late.
+	if (m_recorder)
+		m_pRenderer->SetFadeInSeconds(0.0f);
 	m_devTools.console.monoFace = m_pRenderer->ConsoleFace();
 	BeginPrefetch();
 }
@@ -1667,9 +1678,13 @@ void Application::UpdateAudio(entt::registry &registry, double deltaTime)
 	m_pAudio->Update();
 	if (m_mixesFrames)
 	{
-		m_mixed.resize(
-		    Audio::kMixChannels * static_cast<std::size_t>(std::llround(deltaTime * Audio::kMixRate)));
+		const std::size_t frames =
+		    m_recorder ? m_recorder->SoundFrames()
+		               : static_cast<std::size_t>(std::llround(deltaTime * Audio::kMixRate));
+		m_mixed.resize(Audio::kMixChannels * frames);
 		m_pAudio->Mix(m_mixed);
+		if (m_recorder)
+			m_recorder->TakeSound(m_mixed);
 	}
 }
 
@@ -1831,6 +1846,8 @@ void Application::FinishRun()
 
 	// The last frames' checks, times and screenshots are in the totals once it has finished.
 	m_pRenderer->Finish();
+	if (m_recorder)
+		m_recorder->Finish();
 	m_screenshotsFailed = m_pRenderer->ScreenshotsFailed();
 	if (!m_arguments.screenshotPath.empty() && !m_screenshotTaken)
 	{
@@ -1863,6 +1880,36 @@ void Application::RunCommandLine(const std::string &line)
 }
 
 
+void Application::RenderRecorded(
+    std::span<const Render::ScreenSource> screens, double presentationTime)
+{
+	// A layer the UI saves is drawn once, in the frame that has it.
+	static const Render::Overlay kNoOverlay;
+	const Render::Overlay &overlay = m_pUi ? m_pUi->Overlay() : kNoOverlay;
+	const std::optional<Render::FrameSample> &sample = m_recorder->Tick().sample;
+	const bool saves =
+	    Render::SavesLayer(overlay) ||
+	    std::ranges::any_of(
+	        screens, [](const Render::ScreenSource &screen)
+	        { return screen.overlay != nullptr && Render::SavesLayer(*screen.overlay); });
+	if (!sample && !saves)
+	{
+		if (m_recorder->Tick().skipped)
+			m_pRenderer->SkipFrame(*m_pScene, presentationTime);
+		return;
+	}
+	m_pRenderer->SetSample(sample.value_or(Render::FrameSample{}));
+	m_frameResized = m_pRenderer->Render(*m_pScene, m_debugDraw, overlay, screens, presentationTime);
+	if (!sample)
+		return;
+	const bool whole = m_pRenderer->SampleWhole();
+	const bool loading = m_prefetching || m_pResources->Loading() != 0 || m_pRenderer->Streaming();
+	if (m_recorder->Keep(whole && !loading, loading))
+		if (const Render::Screenshot *const pPicture = m_pRenderer->KeepSample())
+			m_recorder->Write(*pPicture);
+}
+
+
 void Application::RunDueCommands()
 {
 	// Timed by the run's own seconds: the world shown may be one a game steps itself, which joins at
@@ -1876,7 +1923,10 @@ void Application::RunDueCommands()
 void Application::Tick()
 {
 	ZoneScoped;
-	const bool loading = m_pResources->Loading() != 0 || m_pRenderer->Streaming();
+
+	// What the renderer streams, it reads as it draws: a recording's ticks that draw nothing do not wait.
+	const bool draws = !m_recorder || m_recorder->Tick().sample;
+	const bool loading = m_pResources->Loading() != 0 || (draws && m_pRenderer->Streaming());
 	if (loading && m_arguments.offscreen && m_benchmarkFrame < kBenchmarkWarmUp)
 		std::this_thread::sleep_for(kOffscreenLoadingPause);
 
@@ -1890,12 +1940,21 @@ void Application::Tick()
 	}
 	RunDueCommands();
 	double deltaTime = 0.0;
+	if (m_recorder)
+	{
+		m_recorder->Advance(m_pResources->Loading() != 0 || m_prefetching);
+		deltaTime = m_recorder->Seconds();
+		m_fixedTime = m_runSeconds = m_recorder->Tick().time;
+	}
 	if (m_arguments.frameStep > 0.0)
 	{
 		// The clocks held still while anything streams in, so what a frame shows is a function of how
 		// many frames have been drawn since the scene had all it asked for, however long either took.
-		deltaTime = loading ? 0.0 : m_arguments.frameStep;
-		m_fixedTime += deltaTime;
+		if (!m_recorder)
+		{
+			deltaTime = loading ? 0.0 : m_arguments.frameStep;
+			m_fixedTime += deltaTime;
+		}
 		m_frameStart = m_loopStart + std::chrono::duration_cast<Time::RealClock::Clock::duration>(
 		                                 std::chrono::duration<double>{m_fixedTime});
 	}
@@ -1904,13 +1963,13 @@ void Application::Tick()
 		m_frameStart = Time::RealClock::Clock::now();
 		deltaTime = m_frameClock.Tick(m_frameStart).count();
 	}
-	if (m_arguments.frameStep > 0.0)
+	if (m_arguments.frameStep > 0.0 && !m_recorder)
 	{
 		// Counted rather than summed: a sum of the step drifts under a whole second it should reach.
 		m_runSteps += deltaTime > 0.0 ? 1 : 0;
 		m_runSeconds = static_cast<double>(m_runSteps) * m_arguments.frameStep;
 	}
-	else
+	else if (!m_recorder)
 		m_runSeconds += deltaTime;
 
 	// The screenshot the run was asked for, of the frame after a run of them with nothing loading;
@@ -1922,6 +1981,9 @@ void Application::Tick()
 		m_pRenderer->RequestScreenshot(m_arguments.screenshotPath);
 	for (const Ecs::TickPhase phase : Ecs::kTickPhases)
 		m_frame.Run(phase, m_pScene->Registry(), deltaTime);
+
+	if (m_recorder && m_recorder->Tick().last)
+		RequestClose();
 
 	// Taken once a frame has drawn it; a frame that drew nothing leaves the request for the next.
 	if (shoot && !m_pRenderer->ScreenshotRequested())
