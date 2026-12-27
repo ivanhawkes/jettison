@@ -187,7 +187,8 @@ pixels no surface covered. A separate pass would have to load the target again.
 
 The tonemapper is Khronos PBR Neutral (`assets/shaders/include/tonemap.glsl`). A base colour that shows
 one of the display's whites of light shows as authored, and highlights compress towards white without
-changing hue.
+changing hue. Last of all the colour is moved by under half a step of 8 bits, by a share that differs from pixel to pixel and not with time
+(`Dithered` in `include/colour.glsl`), so that a slow gradient shows no bands. A colour that is a step already stays it, and the linear debug views are left alone.
 
 <a id="the-depth-prepass"></a>**The depth prepass** runs every frame
 ([decided](decisions.md#rendering)), and the opaque pass draws where it laid the depth: each

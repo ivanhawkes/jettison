@@ -135,6 +135,9 @@ void main()
 	float bar = floor(outputSettings.frame.x * height + 0.5);
 	if (gl_FragCoord.y < bar || gl_FragCoord.y > height - bar)
 		display = vec3(0.0);
-	outColor = vec4(outputSettings.settings.z != 0.0 ? LinearToSrgb(display) : display, 1.0);
+	vec3 shown = LinearToSrgb(display);
+	if (!linear)
+		shown = Dithered(shown, pixel);
+	outColor = vec4(outputSettings.settings.z != 0.0 ? shown : SrgbToLinear(shown), 1.0);
 #endif
 }

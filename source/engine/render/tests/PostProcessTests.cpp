@@ -44,6 +44,25 @@ glm::vec3 BloomUpsample(const glm::vec3 (&taps)[9])
 } // namespace
 
 
+TEST_CASE("Post: the last rounding keeps a colour's mean between two steps, and a step as it is")
+{
+	constexpr int kSide = 64;
+	for (const float steps : {0.0f, 1.0f, 100.0f, 100.25f, 100.5f, 254.9f, 255.0f})
+	{
+		double sum = 0.0;
+		for (int y = 0; y < kSide; ++y)
+			for (int x = 0; x < kSide; ++x)
+			{
+				const float shown = Glsl::Dithered(glm::vec3{steps / 255.0f}, {x, y}).x;
+				const double rounded = std::round(double{shown} * 255.0);
+				CHECK(std::abs(rounded - double{steps}) < 1.0);
+				sum += rounded;
+			}
+		CHECK(std::abs((sum / (kSide * kSide)) - double{steps}) < 0.02);
+	}
+}
+
+
 TEST_CASE("Post: a pixel's view position is the point the projection put there")
 {
 	const glm::vec2 viewport{640.0f, 480.0f};

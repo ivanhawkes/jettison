@@ -53,7 +53,8 @@ anti-aliasing and the histories of soft shadows and reflections are left out, by
 
 On a machine with nothing else running, in a release build:
 
-- Ten minutes at 3840 x 2160 and 60 a second, seen and heard through to the end.
+- Ten minutes at 3840 x 2160 and 60 a second, seen and heard through to the end. Made on 2026-12-28 on the RTX 5060 Ti alone, of the 8 km ground, one frame a picture: 36,000 pictures and 600.000 s of
+  sound, 2.2 GB, in 47 minutes beside other work, and it decodes to its end with no error. Nobody has watched it through yet.
 - Two cards against the faster one alone, timed on the same video.
 
 **Done when** a spinning truss written at 16 a frame has an even blur and a soft shadow with no grain in it; ten
