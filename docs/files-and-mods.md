@@ -392,6 +392,7 @@ Other data layers in its own way:
   mod's `scene/main.patch.yaml` changes the base's scene, entity by entity with `!merge=id`,
   `!append` and `!remove=id`, and a whole `scene/main.yaml` replaces it. `--scene` names a file on
   disk and is read as it was.
+- A [group](scene.md#groups) is read so too, and each placement's own `changes` go over the mods' as further patches.
 - A stylesheet is replaced whole by shadowing, or changed by a `<name>.patch.rcss` beside it, which
   is appended after the text below it, the base's whole file first and each patch in mount order,
   so its rules win by the cascade. The same rules apply, a patch with no whole file under it being

@@ -321,6 +321,12 @@ The engine's sample game (`source/samples/ground`): a vehicle driven on the grou
 model's gravity, with no space in it, and a small regression [consumer](#consumer) of the public
 API. See [Samples](sample-game.md#the-ground-sample).
 
+### Group
+
+A thing of a [scene](#scene) made once, in a file of its own under `groups/`, and placed many times: a lamp, a desk, a room.
+It is only seen, and gives the simulation nothing. The groups of [physics](physics.md#layers-and-groups) and of
+[meshlets](#meshlet-hierarchy) are others. See [Scenes](scene.md#groups).
+
 ### Headless
 
 Run with no desktop session: on a virtual X server (Xvfb) from the `clang-headless`

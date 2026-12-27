@@ -32,6 +32,8 @@ enum class Kind : std::uint8_t
 	// A std::optional field: written only when it holds a value, and read as holding one when the
 	// data names it.
 	Optional,
+	// A YamlTree: any YAML, kept as it was given. The binary archive has none.
+	Tree,
 };
 
 // Bool, Signed, Unsigned and Float are leaves of one or more components of one width, stored

@@ -236,6 +236,10 @@ class ResourceManager
 	// as a model's control rigs do.
 	bool Exists(std::string_view virtualPath) const;
 
+	// The file system it loads through, for a file read in another way, as a scene's groups are, whose
+	// layers are merged.
+	const Vfs::FileSystem &Files() const;
+
 	// Resources of every type that are loading for the first time: neither ready nor failed yet. A
 	// reload in flight is not counted, since the resource still has its last value to show. What a
 	// game waits on before a scene it changes to is shown.

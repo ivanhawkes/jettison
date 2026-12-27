@@ -39,6 +39,7 @@ jettison_add_module(scene
 	TESTS
 		tests/CameraRigTests.cpp
 		tests/EventCueTests.cpp
+		tests/GroupTests.cpp
 		tests/SceneTests.cpp
 		tests/SequenceTests.cpp
 		tests/SimProxiesTests.cpp

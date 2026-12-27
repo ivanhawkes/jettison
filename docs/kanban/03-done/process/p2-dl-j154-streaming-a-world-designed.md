@@ -28,7 +28,7 @@ makes hard, by file. No code changed.
 ## Decided
 
 - **A piece is a place by name**, in two files: a definition the simulation reads, and a
-  [group](../../01-to-do/content-and-mods/p2-ft-j144-groups-placed-as-one.md) that is only drawn. So a group gives the
+  [group](../content-and-mods/p2-ft-j144-groups-placed-as-one.md) that is only drawn. So a group gives the
   simulation nothing, which J144 had left open.
 - **What has a state is in the world always.** Still ground alone comes and goes, by saved state and never by a camera.
 - **The first form holds all the ground**, and streams only what is drawn.

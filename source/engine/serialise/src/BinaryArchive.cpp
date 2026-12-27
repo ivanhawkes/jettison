@@ -93,6 +93,13 @@ void StoreBits(std::byte *component, std::uint64_t bits, std::size_t width)
 	}
 }
 
+[[noreturn]] void RefuseTree(const Path &path)
+{
+	throw UnsupportedTypeError{
+	    std::format("BinaryArchive: {}: a YamlTree is for YAML alone", path.Text())};
+}
+
+
 class Writer
 {
   public:
@@ -280,6 +287,7 @@ class Writer
 					    m_path.Text())};
 				Value(shape.optional->value(value));
 				return;
+			case Kind::Tree: RefuseTree(m_path);
 		}
 	}
 
@@ -605,6 +613,7 @@ class Reader
 				Assign(value, shape.optional->make(held));
 				return;
 			}
+			case Kind::Tree: RefuseTree(m_path);
 		}
 	}
 

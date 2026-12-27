@@ -17,7 +17,7 @@ keeping the two apart.
 
 | Question | Recommended |
 | --- | --- |
-| What is a piece? | A place by name, with a box: a definition for the simulation, and a [group](kanban/01-to-do/content-and-mods/p2-ft-j144-groups-placed-as-one.md) to draw |
+| What is a piece? | A place by name, with a box: a definition for the simulation, and a [group](scene.md#groups) to draw |
 | The simulation, with nobody near | Everything with a state stays in the world. Only still ground, and the bodies on it, leave physics |
 | Collision before what stands on it | Pieces are held by saved state, settled as the step begins. A step waits for a file that is late |
 | Saves | What play changed, by name. Still parts are always the content's |
@@ -35,7 +35,7 @@ a farm and a cluster of ground are each one. It has two files, because two sides
   and the things in it that have a state, such as a door or a crate.
 - **Its group** (`groups/harbour.yaml`), which only a client reads: models, lamps, sounds.
 
-This settles what J144 leaves open: a group gives the simulation nothing by itself. Were they one
+A [group](scene.md#groups) gives the simulation nothing by itself. Were they one
 file, a mod that recolours a lamp would change the
 [world content](files-and-mods.md#the-servers-world-content) a client must share with its server.
 
@@ -208,14 +208,14 @@ Paths are under `source/engine/` but for the sample's. *Now* is cheap and preven
 
 | File | What it does today | When |
 | --- | --- | --- |
-| `scene/src/Scene.cpp` | `Scene::Load` empties the scene first, and every id is in one flat list. No tree can be added or taken away by a file | Now, in J144 |
+| `scene/src/Scene.cpp` | `Scene::AddGroup` reads and makes the group on the caller's thread | Done in J144 but for that: later, once a piece is large enough to be felt |
 | `physics/src/PhysicsWorld.cpp`, shapes | `DefineShape` is for the start: built on the caller's thread, its definition kept beside Jolt's shape, never let go; a load refuses a name not defined | Later: a maker asked by name, as run-time frames have |
 | `physics/src/PhysicsWorld.cpp`, `Step` and `Save` | Walk and write every body, still ones too | Later: a body or two a piece keeps them few |
 | `jobs/include/jettison/jobs/IoWorker.h` | One thread, in the order asked, so ground would queue behind textures | Later: a reader for the simulation alone |
 | `host/src/WorldContent.cpp` | Reads every byte of the world's content to compare it | Later: a digest the packer writes |
 | `sim/src/Snapshot.cpp` | Copies every entity's transform each step, however far | Later, once measured |
 | `app/src/Application.cpp` | `LoadScene` holds a full fade until every model is in | Later: kept for the first pieces; the rest have far models |
-| `render/src/vulkan/Renderer.cpp` | A new scene generation drops particles and fades | Nothing, if a piece coming in is not a new generation (J144) |
+| `render/src/vulkan/Renderer.cpp` | A new scene generation drops particles and fades | Nothing: a group coming in is not a new generation |
 
 What is no trouble: positions are doubles, bodies a frame are a setting, a view is the game's, and
 models nothing draws are let go when memory is short (`ModelCache::EvictIdle`).
@@ -239,10 +239,10 @@ of a piece from a cold disk.
 | J136g Ground in clusters | p6 | The first two steps, for ground |
 | J162 Ground held by keepers | p3 | The last two |
 
-Three open cards gain a few lines each:
-[J144](kanban/01-to-do/content-and-mods/p2-ft-j144-groups-placed-as-one.md) (a group comes and goes
-as the scene runs, and gives the simulation nothing),
-[J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md) (a cluster is a piece, its collision all
-held at first) and [J156](kanban/01-to-do/simulation/p3-ft-j156-navigation-meshes.md) (a mesh a
-piece, joined at the edges). Streaming other than ground's has no card: the game that needs it calls
+[J144](kanban/03-done/content-and-mods/p2-ft-j144-groups-placed-as-one.md) (a group comes and goes as
+the scene runs, and gives the simulation nothing) and
+[J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md) (a cluster is a piece, its collision all held
+at first) are done. One open card gains a few lines:
+[J156](kanban/01-to-do/simulation/p3-ft-j156-navigation-meshes.md) (a mesh a piece, joined at the
+edges). Streaming other than ground's has no card: the game that needs it calls
 for it.

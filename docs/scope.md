@@ -66,7 +66,7 @@ How: [scenes](scene.md).
 | Item | Verdict | Why |
 | --- | --- | --- |
 | Scene management | In | One scene loaded at a time, replaced by the game; the simulation persists across scenes |
-| Groups placed as one | Open | A thing of several entities, authored once and placed many times ([J144](kanban/01-to-do/content-and-mods/p2-ft-j144-groups-placed-as-one.md)) |
+| Groups placed as one | In | [A thing of several entities](scene.md#groups), authored once and placed many times |
 | Scene layers | In | Environment, traffic and effects layers, shown and hidden as a whole |
 | Proxies of simulation entities | In | A scene shows the simulation's entities through [proxies](glossary.md#proxy) the game makes |
 | Spatial queries | In | An octree per [frame](glossary.md#frame-coordinates) for in-range and in-volume queries, apart from Jolt's broadphase |

@@ -4,18 +4,25 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <format>
+#include <map>
 #include <numbers>
 #include <optional>
+#include <ranges>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include <jettison/animation/Components.h>
 #include <jettison/core/File.h>
+#include <jettison/core/Log.h>
+#include <jettison/core/Text.h>
 #include <jettison/geometry/Material.h>
 #include <jettison/math/Vector.h>
 #include <jettison/reflect/Reflect.h>
@@ -32,6 +39,17 @@ namespace
 using Animation::AnimationPlayerComponent;
 using Animation::RotationAnimationComponent;
 using Reflect::Attribute;
+
+constexpr Core::Category kScene{"scene"};
+
+// What a group's files may ask of a scene, since they are a mod's to write: how many groups one is in,
+// the parts one scene or one addition is given in all, the bytes of a group's file with its patches,
+// and the letters of a part's whole id. Each is far past a street of rooms, and a scene at all of them
+// still loads.
+constexpr std::size_t kMaxGroupDepth = 8;
+constexpr std::size_t kMaxGroupParts = 65536;
+constexpr std::uintmax_t kMaxGroupBytes = 1024 * 1024;
+constexpr std::size_t kMaxPartId = 256;
 
 // What the file says, field for field, where the scene's components hold it differently: a part an
 // entity may not have is an optional, so the archive leaves it out when it is absent and reads it as
@@ -199,6 +217,15 @@ struct EntityRecord
 
 	// The control file that chooses its model's clips by its tags (Animation::ControlFile).
 	std::optional<std::string> control;
+
+	// The group placed here, and what this placement changes in it (GroupComponent).
+	std::optional<std::string> group;
+	std::optional<std::vector<Serialise::YamlTree>> changes;
+
+	// Not the file's: the placement whose group this is a part of, none for one a scene says itself,
+	// and whether a game placed it.
+	std::string placement;
+	bool built{false};
 };
 
 struct SceneDocument
@@ -378,7 +405,9 @@ void RegisterTypes()
 		    .Field<&EntityRecord::transformAnimation>("transformAnimation", kSaved)
 		    .Field<&EntityRecord::animation>("animation", kSaved)
 		    .Field<&EntityRecord::clip>("clip", kSaved)
-		    .Field<&EntityRecord::control>("control", kSaved);
+		    .Field<&EntityRecord::control>("control", kSaved)
+		    .Field<&EntityRecord::group>("group", kSaved)
+		    .Field<&EntityRecord::changes>("changes", kSaved);
 		RegisterType<SceneDocument>("Scene").Field<&SceneDocument::entities>("entities", kSaved);
 		return true;
 	}();
@@ -876,6 +905,252 @@ ParticlesRecord ToRecord(const ParticleEmitterComponent &emitter)
 	return record;
 }
 
+
+// A group's file and its patches as they were last read, none for a file only looked for, and what they
+// were in each mount when last looked at.
+struct GroupFile
+{
+	std::vector<std::optional<Vfs::FileInfo>> stamps;
+	std::optional<Vfs::PatchedFile> file;
+};
+using GroupFiles = std::map<std::string, GroupFile, std::less<>>;
+
+
+std::vector<std::optional<Vfs::FileInfo>> StampsOf(
+    const Vfs::FileSystem &mounts, const std::string &path)
+{
+	std::vector<std::optional<Vfs::FileInfo>> stamps;
+	for (const std::string &each : {path, Vfs::FileSystem::PatchPath(path)})
+		for (std::size_t mount = 0; mount < mounts.Mounts().size(); ++mount)
+		{
+			// One that cannot be looked up counts as none, and the read says why.
+			try
+			{
+				stamps.push_back(mounts.FindInMount(mount, each));
+			}
+			catch (const std::runtime_error &)
+			{
+				stamps.emplace_back();
+			}
+		}
+	return stamps;
+}
+
+
+// The separator is a placement's, so that no authored id is ever a part's.
+void CheckOwnIds(std::span<const EntityRecord> entities)
+{
+	for (const EntityRecord &entity : entities)
+		if (entity.placement.empty() && entity.id.find(kGroupSeparator) != std::string::npos)
+			Refuse(
+			    std::format(
+			        "'{}' has a '{}' in its id, which only a group's part has: a placement changes its "
+			        "parts by its 'changes'",
+			        entity.id, kGroupSeparator));
+}
+
+
+// What a scene has one of, which a group placed twice would bring twice.
+void CheckHasNoneOfTheScenes(const EntityRecord &entity)
+{
+	const char *what = entity.sun                               ? "a sun"
+	                   : entity.sky                             ? "a sky"
+	                   : entity.grade                           ? "a colour grade"
+	                   : entity.camera && entity.camera->active ? "the active camera"
+	                                                            : nullptr;
+	if (what != nullptr)
+		Refuse(std::format("'{}' has {}, which is the scene's and never a group's", entity.id, what));
+}
+
+
+[[noreturn]] void RefuseDepth()
+{
+	Refuse(std::format("groups are in groups more than {} deep", kMaxGroupDepth));
+}
+
+
+// A part of a group as the placement's: its id and every id it names under the placement's, and the
+// group's root under the placement.
+void PutUnder(EntityRecord &part, const EntityRecord &placement)
+{
+	const auto rename = [&](std::string &id)
+	{ id = std::format("{}{}{}", placement.id, kGroupSeparator, id); };
+	rename(part.id);
+	if (part.id.size() > kMaxPartId)
+		Refuse(
+		    std::format(
+		        "a part's id is over {} letters: {}...", kMaxPartId,
+		        std::string_view{part.id}.substr(0, kMaxPartId)));
+	if (std::ranges::count(part.id, kGroupSeparator) > static_cast<std::ptrdiff_t>(kMaxGroupDepth))
+		RefuseDepth();
+	if (part.parent)
+		rename(*part.parent);
+	else
+		part.parent = placement.id;
+	if (part.camera && part.camera->orbit)
+		rename(part.camera->orbit->target);
+	if (part.particles && part.particles->frame)
+		rename(*part.particles->frame);
+	if (part.clip)
+		for (ClipNodeRecord &node : part.clip->nodes)
+			rename(node.entity);
+	part.placement = placement.id;
+	part.built = placement.built;
+}
+
+
+// Gives the placements of one scene, or one addition, their parts, reading each group's file once: from
+// files where it was read before, or else from the mounts.
+class GroupPlacer
+{
+  public:
+	GroupPlacer(const Vfs::FileSystem *pMounts, GroupFiles &files) : m_pMounts{pMounts}, m_files{files}
+	{
+	}
+
+
+	// Puts each placement's parts after the entities given.
+	void Place(std::vector<EntityRecord> &entities)
+	{
+		std::size_t nested = 0;
+		std::size_t &made = m_open.empty() ? m_made : nested;
+		const std::size_t own = entities.size();
+		for (std::size_t index = 0; index < own; ++index)
+		{
+			if (!entities[index].group)
+			{
+				if (entities[index].changes)
+					Refuse("Entity '" + entities[index].id + "' has changes and no group to change");
+				continue;
+			}
+
+			// A copy, as the parts put after it move it.
+			const EntityRecord placement = entities[index];
+			std::vector<EntityRecord> parts = PartsOf(placement);
+			made += parts.size();
+			if (made > kMaxGroupParts)
+				Refuse(std::format("the groups placed have more than {} parts", kMaxGroupParts));
+			for (EntityRecord &part : parts)
+			{
+				PutUnder(part, placement);
+				entities.push_back(std::move(part));
+			}
+		}
+	}
+
+  private:
+	const Vfs::PatchedFile &FileOf(const std::string &path)
+	{
+		if (const auto known = m_files.find(path); known != m_files.end() && known->second.file)
+			return *known->second.file;
+
+		// Before it is among the files looked at again, as a path no file could have is refused here.
+		std::vector<std::optional<Vfs::FileInfo>> stamps = StampsOf(*m_pMounts, path);
+		GroupFile &file = m_files[path];
+		file.stamps = std::move(stamps);
+		std::uintmax_t bytes = 0;
+		for (const std::optional<Vfs::FileInfo> &stamp : file.stamps)
+			bytes += stamp ? stamp->size : 0;
+		if (bytes > kMaxGroupBytes)
+			Refuse(
+			    std::format(
+			        "its files are {} bytes, over the {} a group may have", bytes, kMaxGroupBytes));
+		file.file = m_pMounts->ReadPatched(path);
+		if (!file.file)
+			Refuse("no mount has it");
+		return *file.file;
+	}
+
+
+	// The parts of a placement's group, its groups' included, by their ids in it: checked as a scene
+	// is, alone, so nothing in a group names an entity outside it.
+	std::vector<EntityRecord> PartsOf(const EntityRecord &placement)
+	{
+		const std::string &path = *placement.group;
+		CheckVirtualPath(path, "a group", placement.id);
+		if (m_pMounts == nullptr)
+			Refuse(
+			    std::format(
+			        "Entity '{}' places group '{}', which is read through a resource manager this "
+			        "scene "
+			        "was not given",
+			        placement.id, path));
+
+		// As its file has it, once: most placements change nothing.
+		if (const auto known = m_parts.find(path); known != m_parts.end() && !placement.changes)
+			return known->second;
+		try
+		{
+			if (std::ranges::find(m_open, path) != m_open.end())
+				Refuse(std::format("it is in itself: {} -> {}", Core::Join(m_open, " -> "), path));
+			if (m_open.size() == kMaxGroupDepth)
+				RefuseDepth();
+			m_open.push_back(path);
+			std::vector<Serialise::YamlLayer> layers = Serialise::LayersOf(FileOf(path));
+			const std::string change = std::format("the changes of '{}'", placement.id);
+			if (placement.changes)
+				for (const Serialise::YamlTree &tree : *placement.changes)
+					layers.push_back({change, {}, tree.pNode.get()});
+			auto group = Serialise::YamlArchive::ReadLayered<SceneDocument>(
+			    layers, Serialise::FormatVersion{Scene::kFormatVersion});
+			CheckOwnIds(group.entities);
+			std::ranges::for_each(group.entities, CheckHasNoneOfTheScenes);
+			const auto roots = std::ranges::count_if(
+			    group.entities, [](const EntityRecord &entity) { return !entity.parent; });
+			if (roots != 1)
+				Refuse(std::format("it has {} entities with no parent, where a group has one", roots));
+			Place(group.entities);
+			Validate(group);
+			m_open.pop_back();
+			if (!placement.changes)
+				m_parts.emplace(path, group.entities);
+			return std::move(group.entities);
+		}
+		catch (const std::exception &error)
+		{
+			throw Serialise::FormatError{
+			    std::format("Group '{}' placed as '{}': {}", path, placement.id, error.what())};
+		}
+	}
+
+	const Vfs::FileSystem *m_pMounts;
+	GroupFiles &m_files;
+
+	// The groups being placed, the outermost first.
+	std::vector<std::string> m_open;
+	std::map<std::string, std::vector<EntityRecord>, std::less<>> m_parts;
+	std::size_t m_made{0};
+};
+
+
+// A document as it was read, given its groups' parts and checked whole.
+void Complete(SceneDocument &document, const Vfs::FileSystem *pMounts, GroupFiles &files)
+{
+	CheckOwnIds(document.entities);
+	GroupPlacer{pMounts, files}.Place(document.entities);
+	Validate(document);
+}
+
+
+// Takes from an entity what a scene file says of it, for its record to be made on it again, and the
+// pose of the model it had.
+void StripAuthored(entt::registry &registry, entt::entity entity)
+{
+	registry.remove<
+	    SceneEntityId, TransformComponent, LayerComponent, CameraComponent, OrbitCameraComponent,
+	    LightComponent, OutlineComponent, MaskComponent, SunComponent, SkyComponent,
+	    ColourGradeComponent, BodyComponent, AtmosphereComponent, RingsComponent, RigComponent,
+	    MeshComponent, ParticleEmitterComponent, RotationAnimationComponent, AnimationPlayerComponent,
+	    Animation::AnimationControlComponent, ClipPlayerComponent, ParentComponent,
+	    Animation::SkeletonComponent, Animation::ControlRigComponent>(entity);
+}
+
+
+// A record as its file would have it, to tell whether two say the same.
+std::string TextOf(const EntityRecord &record)
+{
+	return Serialise::YamlArchive::Write(record, Serialise::FormatVersion{Scene::kFormatVersion});
+}
 } // namespace
 
 
@@ -913,7 +1188,23 @@ CameraSetting CameraOf(const entt::registry &registry, entt::entity camera)
 struct Scene::File
 {
 	SceneDocument document;
+	GroupFiles groups;
+
+	// Every entity the document names, by its id: those Make makes, and any it is given.
+	std::unordered_map<std::string, entt::entity> entities;
 };
+
+
+struct Scene::Groups
+{
+	GroupFiles files;
+};
+
+
+Scene::Scene(Resource::ResourceManager *pResources)
+    : m_pResources{pResources}, m_pGroups{std::make_unique<Groups>()}, m_generation{NextGeneration()}
+{
+}
 
 
 Scene::~Scene()
@@ -948,7 +1239,7 @@ void Scene::LoadText(std::string_view text)
 		RegisterTypes();
 		file.document =
 		    Serialise::YamlArchive::Read<SceneDocument>(text, Serialise::FormatVersion{kFormatVersion});
-		Validate(file.document);
+		Complete(file.document, GroupMounts(), file.groups);
 	}
 	catch (...)
 	{
@@ -970,7 +1261,7 @@ bool Scene::Load(const Vfs::FileSystem &files, std::string_view virtualPath)
 			file.emplace();
 			file->document = Serialise::YamlArchive::ReadLayered<SceneDocument>(
 			    Serialise::LayersOf(*found), Serialise::FormatVersion{kFormatVersion});
-			Validate(file->document);
+			Complete(file->document, &files, file->groups);
 		}
 	}
 	catch (const std::exception &error)
@@ -985,18 +1276,47 @@ bool Scene::Load(const Vfs::FileSystem &files, std::string_view virtualPath)
 }
 
 
-void Scene::Load(const File &file)
+const Vfs::FileSystem *Scene::GroupMounts() const
+{
+	return m_pResources != nullptr ? &m_pResources->Files() : nullptr;
+}
+
+
+void Scene::Load(File &file)
 {
 	Clear();
-	const SceneDocument &document = file.document;
+	Make(file);
+	m_pGroups->files = std::move(file.groups);
+}
 
+
+void Scene::Make(File &file)
+{
+	const SceneDocument &document = file.document;
+	auto &entities = file.entities;
+
+	// Let go once the new ones are loaded, so a model both draw stays in.
+	std::vector<Resource::ResourceHandle<Animation::Rig>> oldRigs;
+	std::vector<entt::entity> made;
 	try
 	{
-		std::unordered_map<std::string, entt::entity> entities;
 		for (const EntityRecord &record : document.entities)
 		{
-			const entt::entity entity = m_registry.create();
-			entities.emplace(record.id, entity);
+			const auto [known, isNew] = entities.try_emplace(record.id, entt::null);
+			if (isNew)
+				made.push_back(known->second = m_registry.create());
+			else
+			{
+				if (const auto *pRig = m_registry.try_get<RigComponent>(known->second))
+					oldRigs.push_back(pRig->rig);
+				StripAuthored(m_registry, known->second);
+			}
+			const entt::entity entity = known->second;
+			if (record.built)
+				m_registry.emplace_or_replace<BuiltComponent>(entity);
+			if (record.group && record.placement.empty())
+				m_registry.emplace<GroupComponent>(
+				    entity, *record.group, record.changes.value_or(std::vector<Serialise::YamlTree>{}));
 			m_registry.emplace<SceneEntityId>(entity, record.id);
 			m_registry.emplace<TransformComponent>(entity, record.transform);
 			if (record.layer)
@@ -1091,6 +1411,9 @@ void Scene::Load(const File &file)
 			}
 			if (record.parent)
 				m_registry.emplace<ParentComponent>(entity, entities.at(*record.parent));
+			if (!record.placement.empty())
+				m_registry.emplace_or_replace<GroupPartComponent>(
+				    entity, entities.at(record.placement));
 			if (auto *orbit = m_registry.try_get<OrbitCameraComponent>(entity))
 				orbit->target = entities.at(orbit->targetId);
 			if (auto *emitter = m_registry.try_get<ParticleEmitterComponent>(entity);
@@ -1100,13 +1423,140 @@ void Scene::Load(const File &file)
 	}
 	catch (...)
 	{
-		Clear();
+		for (const entt::entity entity : made)
+			Destroy(entity);
 		throw;
 	}
+	for (const auto &rig : oldRigs)
+		m_pResources->Release(rig);
 }
 
 
-std::string Scene::SaveText() const
+entt::entity Scene::AddGroup(
+    std::string_view id, std::string_view path, const TransformComponent &transform,
+    entt::entity parent)
+{
+	if (parent != entt::null &&
+	    (!m_registry.valid(parent) || !m_registry.all_of<TransformComponent>(parent)))
+		throw std::invalid_argument(
+		    std::format("Group '{}' is added under an entity not in the scene", id));
+	RegisterTypes();
+	EntityRecord placement;
+	placement.id = id;
+	placement.transform = transform;
+	placement.group = path;
+	placement.built = true;
+	File file;
+	file.document.entities.push_back(std::move(placement));
+	if (id.empty() || FindById(m_registry, id) != entt::null)
+		Refuse(
+		    std::format(
+		        "Group '{}' is added as '{}', an id that is empty or the scene's already", path, id));
+	Complete(file.document, GroupMounts(), m_pGroups->files);
+	Make(file);
+	const entt::entity added = file.entities.at(std::string{id});
+	if (parent != entt::null)
+		m_registry.emplace<ParentComponent>(added, parent);
+	return added;
+}
+
+
+std::size_t Scene::ReloadChangedGroups()
+{
+	GroupFiles &files = m_pGroups->files;
+	const Vfs::FileSystem *pMounts = GroupMounts();
+	if (pMounts == nullptr || files.empty())
+		return 0;
+
+	// A pack rebuilt on the disk is opened again first, as the resource manager does before it looks.
+	pMounts->Refresh();
+	bool looked = false;
+	for (auto &[path, group] : files)
+		if (std::vector<std::optional<Vfs::FileInfo>> stamps = StampsOf(*pMounts, path);
+		    stamps != group.stamps)
+		{
+			group.stamps = std::move(stamps);
+			looked = true;
+		}
+	if (!looked)
+		return 0;
+
+	// Every placement's parts as the files were and as they are, the scene checked whole with the new
+	// ones before anything of it is changed: something else may name a part no longer there.
+	GroupFiles fresh;
+	std::size_t changed = 0;
+	try
+	{
+		File file;
+		std::vector<std::string> gone;
+		for (const auto [entity, id] : m_registry.view<const SceneEntityId>().each())
+			file.entities.emplace(id.value, entity);
+		SceneDocument whole = Records().document;
+		std::erase_if(
+		    whole.entities, [](const EntityRecord &entity) { return !entity.placement.empty(); });
+		GroupPlacer before{pMounts, files};
+		GroupPlacer after{pMounts, fresh};
+		for (const auto [entity, id, group] :
+		     m_registry.view<const SceneEntityId, const GroupComponent>().each())
+		{
+			EntityRecord placement;
+			placement.id = id.value;
+			placement.group = group.file;
+			if (!group.changes.empty())
+				placement.changes = group.changes;
+			placement.built = m_registry.all_of<BuiltComponent>(entity);
+			std::vector<EntityRecord> old{placement};
+			before.Place(old);
+			std::vector<EntityRecord> now{placement};
+			after.Place(now);
+
+			std::unordered_map<std::string, std::string> texts;
+			for (const EntityRecord &part : old | std::views::drop(1))
+				texts.emplace(part.id, TextOf(part));
+			const std::size_t remade = file.document.entities.size();
+			for (EntityRecord &part : now | std::views::drop(1))
+			{
+				if (!placement.built)
+					whole.entities.push_back(part);
+				const auto text = texts.find(part.id);
+
+				// One a game destroyed is made again too, as another part may name it.
+				const bool same = text != texts.end() && file.entities.contains(part.id) &&
+				                  text->second == TextOf(part);
+				if (text != texts.end())
+					texts.erase(text);
+				if (!same)
+					file.document.entities.push_back(std::move(part));
+			}
+			changed += !texts.empty() || file.document.entities.size() != remade ? 1 : 0;
+			for (const auto &[part, text] : texts)
+				gone.push_back(part);
+		}
+		Validate(whole);
+		Make(file);
+		for (const std::string &part : gone)
+			if (const auto found = file.entities.find(part);
+			    found != file.entities.end() && m_registry.valid(found->second))
+				DestroyTree(found->second);
+	}
+	catch (const std::exception &error)
+	{
+		// Looked at again once one of them changes, those only the refused files name included.
+		for (auto &[path, group] : fresh)
+			files[path].stamps = std::move(group.stamps);
+		Core::Log(
+		    Core::Severity::Warning, kScene, "{}; the scene's groups are left as they were",
+		    error.what());
+		return 0;
+	}
+	files = std::move(fresh);
+	Core::Log(
+	    Core::Severity::Info, kScene, "A group's file changed, and {} placements with it", changed);
+	return changed;
+}
+
+
+Scene::File Scene::Records() const
 {
 	RegisterTypes();
 	std::vector<entt::entity> entities;
@@ -1189,9 +1639,29 @@ std::string Scene::SaveText() const
 				    bound != nullptr && !m_registry.all_of<BuiltComponent>(binding.entity))
 					clip.nodes.push_back({binding.node, bound->value});
 		}
+		if (const auto *group = m_registry.try_get<GroupComponent>(entity))
+		{
+			record.group = group->file;
+			if (!group->changes.empty())
+				record.changes = group->changes;
+		}
+		if (const auto *part = m_registry.try_get<GroupPartComponent>(entity))
+			record.placement = m_registry.get<SceneEntityId>(part->placement).value;
 		document.entities.push_back(std::move(record));
 	}
+	File file;
+	file.document = std::move(document);
+	return file;
+}
+
+
+std::string Scene::SaveText() const
+{
+	SceneDocument document = Records().document;
+	CheckOwnIds(document.entities);
 	Validate(document);
+	std::erase_if(
+	    document.entities, [](const EntityRecord &entity) { return !entity.placement.empty(); });
 	return Serialise::YamlArchive::Write(document, Serialise::FormatVersion{kFormatVersion});
 }
 
@@ -1208,6 +1678,24 @@ void Scene::Destroy(entt::entity entity)
 	if (const auto *rig = m_registry.try_get<RigComponent>(entity); rig != nullptr && m_pResources)
 		m_pResources->Release(rig->rig);
 	m_registry.destroy(entity);
+}
+
+
+void Scene::DestroyTree(entt::entity root)
+{
+	std::unordered_multimap<entt::entity, entt::entity> children;
+	for (const auto [entity, parent] : m_registry.view<const ParentComponent>().each())
+		children.emplace(parent.entity, entity);
+	std::vector<entt::entity> tree{root};
+	for (std::size_t index = 0; index < tree.size(); ++index)
+	{
+		const auto [first, last] = children.equal_range(tree[index]);
+		for (const auto &[parent, child] : std::ranges::subrange{first, last})
+			if (child != root)
+				tree.push_back(child);
+	}
+	for (const entt::entity entity : tree)
+		Destroy(entity);
 }
 
 
@@ -1243,5 +1731,6 @@ void Scene::Clear()
 		for (const auto [entity, rig] : m_registry.view<const RigComponent>().each())
 			m_pResources->Release(rig.rig);
 	m_registry.clear();
+	m_pGroups->files.clear();
 }
 } // namespace Jettison::Scene

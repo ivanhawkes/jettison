@@ -859,6 +859,18 @@ void Application::RegisterFrameSystems()
 			     TakeEvents();
 	     }});
 
+	// A group's file changed on the disk is read again as a script is, before the update that places
+	// its parts, so they are drawn whole this frame.
+	m_frame.Register(
+	    {"scene.reload",
+	     TickPhase::Presentation,
+	     {},
+	     {},
+	     [this](entt::registry &, double)
+	     {
+		     if (ReloadDue(m_lastGroupPoll))
+			     m_pScene->ReloadChangedGroups();
+	     }});
 	m_frame.Register(
 	    {"scene.update",
 	     TickPhase::Presentation,
@@ -868,7 +880,7 @@ void Application::RegisterFrameSystems()
 	             Animation::AnimationLayersComponent, Animation::ControlRigComponent, RigComponent,
 	             SkeletonComponent, Scene::ClipPlayerComponent, Scene::NodePoseComponent,
 	             WorldTransformComponent, Animation::SpeechComponent>(),
-	     {},
+	     {"scene.reload"},
 	     [this](entt::registry &registry, double deltaTime)
 	     {
 		     // Where each voice has got to, for the faces posed next.

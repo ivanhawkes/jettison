@@ -79,6 +79,13 @@ the game's ([Process](#process)).
   the same index; how the systems are ordered round it is in [the spatial
   index](scene.md#the-spatial-index). [Scenes](scene.md)
 
+- **A group is a scene's file, and a placement's changes are a mod's patches** (2026-12-27). One format and one way to say a change, so
+  the reader, its checks and the layering serve both. The changes are a list of patches, as a mod's patch of the scene then
+  adds to them by `!append` and keeps their tags. A part's id is its placement's, a `/` and its own, a letter no id had, and
+  authored ids may not have it. The limits (8 deep, 65,536 parts, 1 MiB, 256 letters) are best guesses, open to change.
+  [Scenes](scene.md#groups)
+- **A group added as a scene runs is the game's, and is not saved** (2026-12-27), as anything a game builds is not, so a
+  scene saved is the scene loaded wherever the camera is. [Scenes](scene.md#groups)
 - **A world is streamed in pieces, places by name** (2026-12-27, agreed by the user; designed, not
   built). A piece is a definition for the simulation and a group to draw. What has a state stays in the
   world always; only still ground comes and goes, by saved state and never by a camera, and a loose body

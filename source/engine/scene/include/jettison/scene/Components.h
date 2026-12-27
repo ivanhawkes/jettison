@@ -21,6 +21,7 @@
 #include <jettison/scene/CameraRigs.h>
 #include <jettison/scene/Sequence.h>
 #include <jettison/scene/Shape.h>
+#include <jettison/serialise/Archive.h>
 
 // The presentation scene's components (docs/architecture.md, "Simulation and presentation"): what is
 // drawn, lit and looked through, in the scene's own registry. They name no device: the renderer
@@ -83,6 +84,26 @@ struct HiddenComponent
 // a scene saved from a running engine is the file that was loaded.
 struct BuiltComponent
 {
+};
+
+// A placement of a group (docs/scene.md, "Groups"): the group's file, and what this placement changes
+// in it, each a patch of the file, applied in order over the mods' own. Its parts are made as it is,
+// under it, their ids its own, the separator and theirs.
+struct GroupComponent
+{
+	std::string file;
+	std::vector<Serialise::YamlTree> changes;
+};
+
+// Between a placement's id and a part's: "lamp-2/bulb". An entity authored in a scene or a group may
+// not have it in its id.
+inline constexpr char kGroupSeparator = '/';
+
+// Runtime: an entity made from a group's file, for the placement, the outermost one where groups are in
+// groups. The writer leaves it out, and writes the placement.
+struct GroupPartComponent
+{
+	entt::entity placement{entt::null};
 };
 
 // A presentation entity that shows a simulation entity. Presentation holds the simulation entity's

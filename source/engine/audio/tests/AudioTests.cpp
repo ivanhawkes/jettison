@@ -1701,6 +1701,34 @@ TEST_CASE("Audio: a presentation entity's sound starts again as its bus or its f
 }
 
 
+TEST_CASE("Audio: a group's sounds stop as its tree is taken from the scene, and no others do")
+{
+	Scratch scratch;
+	scratch.Put("groups/lamp.yaml", "version: 3\nentities: [{id: post}, {id: hum, parent: post}]\n");
+	Jobs::IoWorker worker;
+	Resource::ResourceManager resources{
+	    scratch.Files(), worker, {.hotReload = false, .pollInterval = {}}};
+	Scene::Scene scene{&resources};
+	scene.LoadText("version: 3\nentities: [{id: kept, group: groups/lamp.yaml}]\n");
+	const entt::entity lamp = scene.AddGroup("lamp", "groups/lamp.yaml");
+	entt::registry &registry = scene.Registry();
+	Scene::SceneUpdateSystem{}.Update(registry, 0.0f);
+	AudioSystem audio(scratch.Files(), NoDevice());
+	Audio::SoundSources sources;
+	for (const char *id : {"kept/hum", "lamp/hum"})
+	{
+		Audio::SoundComponent hum = SoundOf(kDocked);
+		hum.loop = true;
+		registry.emplace<Audio::SoundComponent>(Scene::FindById(registry, id), std::move(hum));
+	}
+	sources.Update(registry, audio);
+	CHECK(audio.Playing() == 2);
+	scene.DestroyTree(lamp);
+	sources.Update(registry, audio);
+	CHECK(audio.Playing() == 1);
+}
+
+
 namespace
 {
 // A WAV of silence, mono and 16-bit at the mixer's rate.

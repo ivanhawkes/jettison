@@ -21,6 +21,7 @@ The two sit on opposite sides of the engine's split: the scene is
 | Built entity | An entity a game makes rather than the file authors, tagged `BuiltComponent`. The writer leaves it out. |
 | [Layer](glossary.md#layer) | `Scene::Layer`: environment, traffic or effects. Each layer can be hidden. |
 | [Proxy](glossary.md#proxy) | A scene entity that shows a simulation [entity](glossary.md#entity) (`SimProxyComponent`), placed from the simulation's [snapshots](glossary.md#snapshot). |
+| [Group](glossary.md#group) | A thing made once and placed many times: a file in the scene's own format. An entity that names one is a placement, and what it is given are the group's parts. |
 | Camera rig | A piece of code that places a camera: orbit, chase, cockpit or map (`scene/CameraRigs.h`). |
 | Spatial index | `Spatial::Octree`: an octree over points, answering sphere queries. |
 | Frame indices | `Spatial::FrameIndices`: one spatial index for each [frame](glossary.md#frame-coordinates), kept from the simulation's components every [step](glossary.md#step). |
@@ -60,6 +61,7 @@ A file is a list of entities. Each entity is a record with an `id` and any of th
 | `mesh` | `MeshComponent` (a model or a shape, a material, and a scale on its glow, `emissiveScale`), and `RigComponent` for a model | [rendering](rendering.md) |
 | `body`, `atmosphere`, `rings` | `BodyComponent`, `AtmosphereComponent`, `RingsComponent` | [rendering](rendering.md) |
 | `particles`, `outline`, `mask`, `grade` | `ParticleEmitterComponent`, `OutlineComponent`, `MaskComponent`, `ColourGradeComponent` | [effects](rendering-effects.md) |
+| `group`, `changes` | `GroupComponent`: the group placed here, and what this placement changes in it | [Groups](#groups) |
 | `transformAnimation`, `animation`, `clip`, `control` | a rotation, a model's clip player, a clip file's player (`ClipPlayerComponent`), a model's control file (`AnimationControlComponent`) | [animation](animation.md) |
 
 Every entity gets a `TransformComponent`, the identity if the file gives none.
@@ -68,7 +70,7 @@ The loader and the writer share one check of what a file may say (`Validate`, in
 `scene/src/Scene.cpp`), so the writer cannot produce a file the loader refuses. The check refuses,
 among others:
 
-- an empty or repeated id, or a `parent`, orbit `target`, clip binding or particle `frame` that
+- an empty or repeated id, one with a `/`, which is a [group's part](#groups)'s alone, or a `parent`, orbit `target`, clip binding or particle `frame` that
   names no entity, or parents that close into a loop, named;
 - more than one active camera, sun, sky or colour grade; a colour grade with a negative blend;
 - a mesh with both a model and a shape, or neither; a `color` on a model; an `innerRadius` on
@@ -107,10 +109,64 @@ components or fields, which the writer never reads:
 | The composed world transform | `WorldTransformComponent` |
 | A layer's hidden flag | `HiddenComponent` |
 | What a game built | any entity tagged `BuiltComponent` |
+| A group's part | `GroupPartComponent`, which names its placement |
 
-The writer saves only entities with a `SceneEntityId` and without `BuiltComponent`, sorted by id.
+The writer saves only entities with a `SceneEntityId` that are neither built nor a group's part, sorted by id.
 The scene suite's round-trip tests run the update for ten seconds and check that the saved text has
 not changed.
+
+### Groups
+
+A lamp is a stand, a shade, a light and its glow. A group is that lamp made once, in a file of its own under `groups/`,
+and placed as often as wanted ([an example](#a-group-placed)). The file is a scene file: the same version, fields, checks
+and reader, with one entity that has no parent, the group's root.
+
+**A placement** is an entity with a `group`. As the scene loads, each entity of the group is made under it, the root its
+child, so where the placement goes and what layer it is in they do too. A placement may have a mesh or a light of its own.
+
+**Names.** A part's id is its placement's, a `/`, and its own in the group: `lamp-2/bulb`. So two placements never clash.
+An authored id may not have a `/`.
+
+- **From outside** a part is named as any entity is, by its whole id: another entity's `parent`, an orbit's `target`, a
+  clip's node, the particles' `frame`, a [sequence's](animation.md) role, a [speaker's](ui.md) string, a console command.
+- **Inside** a group a name is of that group: its bulb's `parent: stand` is `lamp-2/stand` in one placement and
+  `lamp-3/stand` in the next. A group that names something it does not have is refused, so nothing in it reaches out.
+
+**Changes** are a list of patches of the group's file, by the rules a mod's `.patch.yaml` keeps
+([layering](files-and-mods.md#layering-definitions)), without a `version`. The order is the group's file, the mods'
+patches of it, then the placement's own. So a patch of the group reaches every placement, and what a placement says for itself stands over it. A
+mod adds to a placement's list with `!append`.
+
+**A group may place others**, whose parts' ids go on: `desk-1/lamp/bulb`. A placement changes a part two groups down
+through the `changes` of the one between.
+
+| Refused, naming the group, the placement and the reason | |
+| --- | --- |
+| What a scene has one of | A sun, a sky, a colour grade or an active camera |
+| Any number of roots but one | |
+| A group in itself | The chain is named |
+| More than 8 groups deep, 65,536 parts in a scene or an addition, 1 MiB a group's file and patches, or 256 letters a part's id | A group is a mod's to write |
+
+**Saving** writes the placement and its changes, never a part. So what a game does to an authored part as it runs is not
+in the file, as what it builds is not.
+
+**As the scene runs**, two calls bring a group and take it away. The rest of the scene goes on: its generation, and with
+it the renderer's particles and fades, its sounds and the sequences that play.
+
+- `Scene::AddGroup(id, path, transform, parent)` places one. It is the game's, tagged `BuiltComponent` with its parts,
+  so no file has it. One that cannot be placed throws, and adds nothing.
+- `Scene::DestroyTree(entity)` destroys any entity and all that is under it, what a game hung there included, and
+  releases its rigs. Its sounds stop at the audio's next update.
+
+**Hot reload.** Where resources reload, a group's file changed, or a mod's patch of it added, changed or removed, changes
+every placement in place (`Scene::ReloadChangedGroups`, the frame system `scene.reload`). A part whose record is as it
+was is not touched. A changed one is made again on the entity it was, so what names it and what a game put on it hold,
+while its animation starts again. A part no longer in the file goes, with what is under it. If the scene could not load
+as it would then be, nothing changes and the log says why. A scene's own file is read again only by the shell's reload.
+
+**A group is only seen.** A server reads no scene, so what a group needs in the simulation, its collision for one, the
+game's definition of the same thing gives ([why](streaming-a-world.md#what-a-piece-is)). A scene file has no field for a
+sound: a game puts its `Audio::SoundComponent` on the part it is heard from, found by its id.
 
 ### Layers
 
@@ -329,6 +385,61 @@ the entity `highport`:
         yaw: 0.8
         pitch: -0.1
         minDistance: 840
+```
+
+### A group placed
+
+A lamp in `groups/lamp.yaml`:
+
+```yaml
+version: 3
+entities:
+  - id: stand
+    mesh:
+      model: models/lamp.glb
+  - id: bulb
+    parent: stand
+    transform:
+      translation: [0, 1.4, 0]
+    light:
+      type: point
+      range: 5
+      active: true
+```
+
+A scene with two, the second reaching less far and with something hung on it:
+
+```yaml
+  - id: lamp-1
+    group: groups/lamp.yaml
+  - id: lamp-2
+    transform:
+      translation: [3, 0, 0]
+    group: groups/lamp.yaml
+    changes:
+      - entities: !merge=id
+          - id: bulb
+            light: {range: 3}
+  - id: moths
+    parent: lamp-2/bulb
+    particles: {rate: 4}
+```
+
+A mod that reddens every one, in its `groups/lamp.patch.yaml`:
+
+```yaml
+version: 3
+entities: !merge=id
+  - id: bulb
+    light: {color: [1, 0.3, 0.2]}
+```
+
+A game that shows one while something is near:
+
+```cpp
+const entt::entity stall = shell.Scene().AddGroup("stall", "groups/stall.yaml", place);
+// ... and once it is far off:
+shell.Scene().DestroyTree(stall);
 ```
 
 ### Loading, updating and saving in code

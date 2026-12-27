@@ -21,6 +21,7 @@ Two rooms in the test content, a corridor and a lounge, plainly lit, for the car
   bench's figures stand.
 - **A lounge**: a higher room with a window on space, seats, a table, a planter with nothing in it, and a door to the
   corridor. It tests what a corridor cannot: sunlight through a window, and a wide floor far from any lamp.
+- **Each lamp, seat and table a [group](../../../scene.md#groups)**, placed as often as the rooms need it.
 - **Props authored in Blender** and exported as glTF, neutral and free to be shipped with the engine.
 - Reference views of each, and each in the benchmark's list, so every later card has a before and an after.
 

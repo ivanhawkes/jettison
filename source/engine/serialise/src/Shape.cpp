@@ -42,6 +42,8 @@ Shape ShapeOf(const entt::meta_type &type, const Path &path)
 		shape.optional = optional;
 		return shape;
 	}
+	if (type.info() == entt::type_id<YamlTree>())
+		return {Kind::Tree};
 	if (type.is_enum())
 	{
 		if (!Reflect::RegisteredType(type))

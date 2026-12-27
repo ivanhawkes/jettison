@@ -44,6 +44,13 @@ constexpr std::string_view kMergeTag = "!merge=";
 constexpr std::string_view kRemoveTag = "!remove";
 constexpr std::string_view kRemoveByTag = "!remove=";
 
+// The tag yaml-cpp gives a scalar written in quotes.
+constexpr std::string_view kQuotedTag = "!";
+
+// The most values a document says, and the most entries its patches merge. Under anchors and aliases a
+// file of a megabyte could otherwise say as many as would fill the memory.
+constexpr std::size_t kMaxValues = 4'000'000;
+
 // Numbers are formatted and parsed by Core::FormatShortest and Core::ParseNumber rather than by
 // yaml-cpp, whose stream conversions write a fixed precision and accept what a stream accepts.
 
@@ -207,7 +214,51 @@ class Writer
 					    m_path.Text())};
 				Value(shape.optional->value(value));
 				return;
+			case Kind::Tree:
+			{
+				const auto *pTree = value.try_cast<const YamlTree>();
+				Tree(pTree != nullptr && pTree->pNode ? *pTree->pNode : YAML::Node{});
+				return;
+			}
 		}
+	}
+
+
+	// As it was read: its tags, its order, its quotes, and what was written on one line.
+	void Tree(const YAML::Node &node)
+	{
+		const std::string &tag = node.Tag();
+		if (tag.starts_with('!') && tag != kQuotedTag)
+			m_emitter << YAML::LocalTag(tag.substr(1));
+		if (node.IsMap() || node.IsSequence())
+			m_emitter << (node.Style() == YAML::EmitterStyle::Flow ? YAML::Flow : YAML::Block);
+		if (node.IsMap())
+		{
+			m_emitter << YAML::BeginMap;
+			for (const auto &entry : node)
+			{
+				m_emitter << YAML::Key;
+				Tree(entry.first);
+				m_emitter << YAML::Value;
+				Tree(entry.second);
+			}
+			m_emitter << YAML::EndMap;
+		}
+		else if (node.IsSequence())
+		{
+			m_emitter << YAML::BeginSeq;
+			for (const YAML::Node &element : node)
+				Tree(element);
+			m_emitter << YAML::EndSeq;
+		}
+		else if (node.IsScalar())
+		{
+			if (tag == kQuotedTag)
+				m_emitter << YAML::DoubleQuoted;
+			m_emitter << node.Scalar();
+		}
+		else
+			m_emitter << YAML::Null;
 	}
 
 
@@ -263,7 +314,8 @@ class Writer
 		// Elements that are maps or sequences of their own go one to a line; a list of numbers,
 		// names or vectors goes on one, as the scene format writes a vector.
 		const Kind kind = Detail::ShapeOf(elements.value_type(), m_path).kind;
-		const bool nested = kind == Kind::Class || kind == Kind::Sequence || kind == Kind::Map;
+		const bool nested =
+		    kind == Kind::Class || kind == Kind::Sequence || kind == Kind::Map || kind == Kind::Tree;
 		m_emitter << (nested ? YAML::Block : YAML::Flow) << YAML::BeginSeq;
 		std::size_t index = 0;
 		for (const entt::meta_any element : elements)
@@ -353,6 +405,7 @@ class Reader
 		std::vector<std::string_view> given;
 		for (const auto &entry : patch)
 		{
+			CountValue(entry.first);
 			const std::string &key = entry.first.Scalar();
 			if (std::ranges::find(given, key) != given.end())
 				Fail(entry.first, std::format("the key '{}' is given twice", key));
@@ -515,6 +568,13 @@ class Reader
 	}
 
   private:
+	void CountValue(const YAML::Node &node)
+	{
+		if (++m_values > kMaxValues)
+			Fail(node, std::format("the document says more than {} values", kMaxValues));
+	}
+
+
 	[[noreturn]] void Fail(const YAML::Node &node, std::string_view problem) const
 	{
 		const YAML::Mark mark = node.Mark();
@@ -606,6 +666,7 @@ class Reader
 
 	void Value(entt::meta_any &value, const YAML::Node &node)
 	{
+		CountValue(node);
 		const Shape shape = Detail::ShapeOf(value.type(), m_path);
 		switch (shape.kind)
 		{
@@ -645,6 +706,7 @@ class Reader
 				value = shape.optional->make(held);
 				return;
 			}
+			case Kind::Tree: value = YamlTree{std::make_shared<const YAML::Node>(node)}; return;
 		}
 	}
 
@@ -822,6 +884,7 @@ class Reader
 	}
 
 	Path m_path;
+	std::size_t m_values{0};
 };
 } // namespace
 
@@ -884,9 +947,12 @@ entt::meta_any ReadLayers(
 		const YamlLayer &layer = layers[index];
 		try
 		{
-			YAML::Node document = Load(layer.text, root);
+			const YAML::Node document = layer.pTree != nullptr ? *layer.pTree : Load(layer.text, root);
 			Reader reader{root};
-			YAML::Node current = reader.Current(document, expected, migrations);
+			const bool versioned =
+			    layer.pTree == nullptr || !document.IsMap() || document[std::string{kVersionKey}];
+			const YAML::Node current =
+			    versioned ? reader.Current(document, expected, migrations) : document;
 			if (index == 0)
 				merged.emplace(current);
 			else

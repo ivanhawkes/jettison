@@ -156,7 +156,7 @@ flowchart LR
         y1["sim.sync"] --> y2["sim.events"]
     end
     subgraph Presentation
-        p1["scene.update"] --> p2["camera.rig"] --> p3["camera.sequence"] --> pc["cues.deliver"] --> p4["audio.update"]
+        p0["scene.reload"] --> p1["scene.update"] --> p2["camera.rig"] --> p3["camera.sequence"] --> pc["cues.deliver"] --> p4["audio.update"]
         p4 --> p5["scene.debug"] --> p6["shell.bodies"] --> p7["resource.update"]
         p7 --> p8["scripts.reload"] --> p9["render.reload"] --> p10["shell.ui"] --> p11["shell.marks"]
         p11 --> p12["ui.update"]
@@ -174,6 +174,7 @@ flowchart LR
 | `sim.step` | Advances the stepper by the frame's time: zero or more [fixed steps](glossary.md#fixed-step) |
 | `sim.sync` | Places the proxies between the last two snapshots (`Scene::SyncSimProxies`) |
 | `sim.events` | Gives each event to the scripts, to the [cues](cues.md) if `Game::Hears` it, and to the pick (logged as `Picked … at … m` or `Picked nothing`) |
+| `scene.reload` | Changes the placements of a group whose file changed, where resources hot-reload ([groups](scene.md#groups)) |
 | `scene.update` | World transforms, animation and rigs ([scenes](scene.md), [animation](animation.md)) |
 | `camera.rig`, `camera.sequence` | The orbit and pilot cameras, then a cinematic over them |
 | `cues.deliver` | The listener at the camera, the clips' and sequences' events sent as cues, and every cue sent so far answered ([when](cues.md#when-cues-are-delivered)) |

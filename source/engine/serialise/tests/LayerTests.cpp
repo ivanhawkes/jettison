@@ -66,6 +66,12 @@ struct Shared
 	std::vector<Stock> hold;
 };
 
+// A document that holds patches of another.
+struct Holder
+{
+	std::optional<std::vector<YamlTree>> patches;
+};
+
 // A format with a rename in its history: version 1 called the tonnes "mass".
 struct Cargo
 {
@@ -105,6 +111,7 @@ void RegisterTypes()
 		    .Field<&Shared::store>("store", Attribute::Saved)
 		    .Field<&Shared::shelf>("shelf", Attribute::Saved)
 		    .Field<&Shared::hold>("hold", Attribute::Saved);
+		RegisterType<Holder>("LayerTests.Holder").Field<&Holder::patches>("patches", Attribute::Saved);
 		RegisterType<Cargo>("LayerTests.Cargo")
 		    .Field<&Cargo::label>("label", Attribute::Saved)
 		    .Field<&Cargo::tonnes>("tonnes", Attribute::Saved);
@@ -470,4 +477,66 @@ TEST_CASE("Layers: a document read by name has its refusal preceded by the name"
 	        [] { (void)YamlArchive::ReadNamed<Cargo>("version: 1\nmass: 3\n", {1}, "Cargo 'ore'"); })
 	        .starts_with("Cargo 'ore': "));
 	CHECK(YamlArchive::ReadNamed<Cargo>("version: 1\ntonnes: 3\n", {1}, "Cargo 'ore'").tonnes == 3);
+}
+
+
+TEST_CASE("Layers: a patch held in another document is applied and written back as it was given")
+{
+	RegisterTypes();
+	const std::string text = R"(version: 1
+patches:
+  - goods: !merge=good
+      - {good: beer, stock: 5, grades: ~}
+    note: ~
+  - tags: !append [market]
+    station: "7"
+)";
+	const auto holder = YamlArchive::Read<Holder>(text, {1});
+	REQUIRE(holder.patches);
+	REQUIRE(holder.patches->size() == 2);
+	CHECK(YamlArchive::Write(holder, {1}) == text);
+
+	std::vector<YamlLayer> layers{{"base", kBase}};
+	for (const YamlTree &tree : *holder.patches)
+		layers.push_back({"held", {}, tree.pNode.get()});
+	const auto market = YamlArchive::ReadLayered<Market>(layers, {1});
+	CHECK(market.goods[1].stock == 5);
+	CHECK(market.goods[1].target == 40);
+	CHECK_FALSE(market.note);
+	CHECK(market.tags == std::vector<std::string>{"farming", "hub", "market"});
+	CHECK(market.station == "7");
+
+	// A mod adds to the patches held as to any list, their own tags kept for when they are applied.
+	const std::vector<YamlLayer> modded{
+	    {"base", "version: 1\n"}, {"mod", "version: 1\npatches: !append [{tags: !remove [hub]}]\n"}};
+	const auto added = YamlArchive::ReadLayered<Holder>(modded, {1});
+	REQUIRE(added.patches);
+	layers.push_back({"added", {}, added.patches->front().pNode.get()});
+	CHECK(
+	    YamlArchive::ReadLayered<Market>(layers, {1}).tags ==
+	    std::vector<std::string>{"farming", "market"});
+
+	// One that gives a version is held to it; the binary archive has no trees.
+	const auto old = YamlArchive::Read<Holder>("version: 1\npatches: [{version: 3}]\n", {1});
+	const std::vector<YamlLayer> refused{
+	    {"base", kBase}, {"held", {}, old.patches->front().pNode.get()}};
+	CHECK_THROWS_WITH_AS(
+	    (void)YamlArchive::ReadLayered<Market>(refused, {1}), doctest::Contains("version 3"),
+	    FormatError);
+	CHECK_THROWS_AS((void)BinaryArchive::Write(holder, {1}), UnsupportedTypeError);
+}
+
+
+TEST_CASE("Layers: a document that says far more than it holds, by its aliases, is refused")
+{
+	RegisterTypes();
+	std::string text = "version: 1\nfarm: &farm [";
+	for (int index = 0; index < 3000; ++index)
+		text += "x, ";
+	text += "x]\nshelf:\n  - &shelf {grades: *farm}\n";
+	for (int index = 0; index < 1500; ++index)
+		text += "  - *shelf\n";
+	CHECK_THROWS_WITH_AS(
+	    (void)YamlArchive::Read<Shared>(text, {1}), doctest::Contains("more than 4000000 values"),
+	    FormatError);
 }

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -96,6 +97,7 @@ class UnsupportedTypeError : public std::logic_error
 //   marked Alone as that field's value, and a sequence of one such as the element ([[0, 1, 0]], or
 //   [0, 1, 0], for a class whose Alone field is a vector);
 //   a std::vector, std::deque or std::list of any of these, or a std::array, read only from as many;
+//   a YamlTree, in YAML alone, kept as it was given;
 //   a std::map or std::unordered_map of any of these, keyed by a std::string or a registered
 //   enumeration, written as a mapping in the order of its keys' text (an enumerator's name), so the
 //   same contents write the same text and bytes whatever the container's own order.
@@ -107,12 +109,21 @@ class UnsupportedTypeError : public std::logic_error
 // The version sits beside the root's fields in YAML (version: 1, then the fields, as the scene
 // format already has it), so the root type cannot save a field named "version".
 
+// A field's value kept as the YAML it was given as, for a document that holds a patch of another: its
+// tags, its order and the lines it was read from stay, and it is written back as it was. For
+// YamlArchive alone.
+struct YamlTree
+{
+	std::shared_ptr<const YAML::Node> pNode;
+};
+
 // One layer of a document read in layers (YamlArchive::ReadLayered): its name, which its errors
-// carry, and its text.
+// carry, and its text, or in its place a tree another document held, which needs no version of its own.
 struct YamlLayer
 {
 	std::string_view name;
 	std::string_view text;
+	const YAML::Node *pTree{nullptr};
 };
 
 // The layers of a file the file system found in layers (Vfs::FileSystem::ReadPatched), in its order,

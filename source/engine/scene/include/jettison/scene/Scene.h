@@ -2,6 +2,7 @@
 
 #include <entt/entt.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -50,17 +51,18 @@ CameraSetting CameraOf(const entt::registry &registry, entt::entity camera);
 // loader and the writer share one check of what a file may say (Validate, in Scene.cpp), so the
 // writer cannot produce a file the loader refuses. Every path in it (a model, a material, a
 // clip) is a virtual path, found through the asset mounts, so a mod can shadow any of them.
+//
+// An entity that names a group is made with the group's parts under it (docs/scene.md, "Groups"), read
+// through the asset mounts too, and is saved without them.
 class Scene
 {
   public:
 	static constexpr std::uint32_t kFormatVersion = 3;
 
 	// The resource manager loads each model mesh's rig, and outlives the scene. A scene without one
-	// refuses a file with a model mesh, which the tests that need no assets rely on.
-	explicit Scene(Resource::ResourceManager *pResources = nullptr)
-	    : m_pResources{pResources}, m_generation{NextGeneration()}
-	{
-	}
+	// refuses a file with a model mesh, which the tests that need no assets rely on. Groups are read
+	// through its file system, but for those of a scene loaded from the mounts given to Load.
+	explicit Scene(Resource::ResourceManager *pResources = nullptr);
 
 	~Scene();
 
@@ -95,6 +97,28 @@ class Scene
 	// tree.
 	void Destroy(entt::entity entity);
 
+	// Destroys an entity and everything under it, whoever made it, as Destroy does each. Nothing else
+	// changes, the generation included: a sound of the tree's stops at the audio's next update.
+	void DestroyTree(entt::entity root);
+
+	// Places the group at the virtual path in the scene as it runs, as an entity of that id with the
+	// group's parts under it, and returns it: the game's own (BuiltComponent), so it is never saved,
+	// and DestroyTree takes it away. Nothing else changes, the generation included. Adds nothing where
+	// it throws: std::runtime_error for a group that a scene file could not place either, an id the
+	// scene has already or a scene with no resource manager, and std::invalid_argument for a parent
+	// that is not in the scene.
+	entt::entity AddGroup(
+	    std::string_view id, std::string_view path, const TransformComponent &transform = {},
+	    entt::entity parent = entt::null);
+
+	// Looks whether a file of the groups placed has changed, or a mount's patch of one, and changes
+	// every placement to match: a part whose record is as it was is left alone, a changed one keeps its
+	// entity and what a game put on it, one a game destroyed is made again, and one no longer in the
+	// file goes with everything under it. A change the scene could not load is logged and leaves every
+	// placement as it was. Returns the placements changed. For development: the shell calls it as the
+	// resources are hot reloaded.
+	std::size_t ReloadChangedGroups();
+
 	// Whether a layer is drawn and lights the scene; every layer is, to begin with. Held in the
 	// registry's context (LayerVisibility), so it outlasts a load, and the scene update applies it.
 	void SetLayerVisible(Layer layer, bool visible);
@@ -124,16 +148,31 @@ class Scene
 	// replaced, so a file that is refused does not leave the scene half made.
 	struct File;
 
+	// The files the groups placed were read from.
+	struct Groups;
+
 	// The next generation of any scene's contents.
 	static std::uint64_t NextGeneration();
 
 	// Replaces the scene with a file already read and checked; it fails only where making the
 	// entities does (a model, whose rig this scene has no resource manager to load), and then
 	// leaves the scene empty.
-	void Load(const File &file);
+	void Load(File &file);
+
+	// Makes the file's entities, in its order; one the scene has already is made again in place, what a
+	// file does not say of it left as it is.
+	void Make(File &file);
+
+	// Every authored component of the scene's entities, in the order of their ids, and not what a game
+	// built. A group's parts are among them, each naming its placement.
+	File Records() const;
+
+	// The file system groups are read through, null without a resource manager.
+	const Vfs::FileSystem *GroupMounts() const;
 
 	Resource::ResourceManager *m_pResources;
 	entt::registry m_registry;
+	std::unique_ptr<Groups> m_pGroups;
 	std::uint64_t m_generation;
 };
 } // namespace Jettison::Scene

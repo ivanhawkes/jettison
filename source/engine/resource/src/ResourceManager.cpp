@@ -558,6 +558,12 @@ void ResourceManager::ReleaseRaw(std::type_index type, RawHandle handle)
 }
 
 
+const Vfs::FileSystem &ResourceManager::Files() const
+{
+	return m_pState->fileSystem;
+}
+
+
 Jobs::IoWorker &ResourceManager::Worker() const
 {
 	return m_pState->worker;
