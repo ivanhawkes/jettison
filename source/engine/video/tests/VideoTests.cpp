@@ -36,6 +36,9 @@ namespace
 // key picture each second, each picture flat with luma 16 + 3 x its number; one with a 440 Hz tone.
 constexpr const char *kFilm = "test-pattern.webm";
 constexpr const char *kSilent = "test-pattern-silent.webm";
+
+// 3840 x 2160, five pictures of columns a pixel wide, luma 60 and 200, that change places each picture.
+constexpr const char *kLarge = "test-pattern-3840.webm";
 constexpr double kPictureSeconds = 1.0 / 30.0;
 constexpr int kPictures = 60;
 
@@ -164,6 +167,27 @@ TEST_CASE("A film shows the picture due by the presentation clock, the same ever
 		CHECK(PlayThrough(film) == FilmState::Ended);
 		CHECK(Shown(film) == kPictures - 1);
 	}
+}
+
+
+TEST_CASE("A film as large as a screen may be plays, each of its pixels its own")
+{
+	const Scratch scratch;
+	Film film{scratch.Files(), kLarge, Waiting()};
+	CHECK(film.Width() == Render::kMaxScreenSize);
+	CHECK(film.Height() == 2160);
+	for (std::uint32_t picture = 0; picture < 5; ++picture)
+	{
+		film.Update(picture == 0 ? kPictureSeconds / 2 : kPictureSeconds);
+		REQUIRE(film.Picture() != nullptr);
+		const Render::Picture &shown = *film.Picture();
+		for (const std::uint32_t row : {0u, shown.height - 1})
+			for (const std::uint32_t column : {0u, 1u, 1919u, shown.width - 1})
+				CHECK(
+				    int{shown.planes[0][std::size_t{row} * shown.strides[0] + column]} ==
+				    ((column + picture) % 2 == 0 ? 60 : 200));
+	}
+	CHECK(film.PicturesDropped() == 0);
 }
 
 
@@ -377,7 +401,7 @@ TEST_CASE("A film that is missing, not WebM, of other codecs or past its limits 
 
 	FilmOptions limits;
 	limits.limits.maxWidth = 100;
-	CheckRefused(scratch.Files(), kFilm, limits, "its pictures are 160 x 120, not within 100 x 2048");
+	CheckRefused(scratch.Files(), kFilm, limits, "its pictures are 160 x 120, not within 100 x 3840");
 	limits = {};
 	limits.limits.maxSeconds = 1.0;
 	CheckRefused(scratch.Files(), kFilm, limits, "past the 1 s a film may be");

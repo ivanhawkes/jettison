@@ -1275,7 +1275,8 @@ A [screen](glossary.md#screen-in-the-world) is an image drawn as the game runs, 
   with nothing redrawn, and at 0 is off.
 - **The frame's screens** are given to `IRenderer::Render` as `Render::ScreenSource`s
   (`render/Screen.h`): a handle, a size, an overlay to draw, its revision and a picture under it. At
-  most 16 of up to 2048 pixels a side.
+  most 16 of up to 3840 pixels a side. A screen is as large as whoever makes it asks: 3840 x 2160 is 42 MiB with its
+  levels, for one that fills a 4K frame, as [a recording](recording.md) may have; 2048 x 1152 is 12, and enough for a 1080p one.
 
 A place with no screen, a screen that is gone, or an entity with no component, is off: black, and lit as
 its glass is. A handle is generational, so one to a screen destroyed never shows the next in its

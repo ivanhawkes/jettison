@@ -11,11 +11,11 @@ namespace Jettison::Render
 class Overlay;
 
 // The screens in the world there can be at once, and the most pixels one has a side. Each holds an
-// image and an element of the texture table as long as it lasts, 22 MiB with its levels at the most,
-// and a document laid out of its own: a cockpit has three to six, and 2048 is wider than a 1920-pixel
-// frame shows one filling it.
+// image and an element of the texture table as long as it lasts, 42 MiB with its levels at 3840 x 2160, and a
+// document laid out of its own: a cockpit has three to six. 3840 is as wide as a 4K frame that one fills, and is
+// for that alone: 2048 is wider than a 1920-pixel frame shows one, in under a third of the memory.
 inline constexpr std::size_t kMaxScreens = 16;
-inline constexpr std::uint32_t kMaxScreenSize = 2048;
+inline constexpr std::uint32_t kMaxScreenSize = 3840;
 
 // How a picture's luma and colour differences make red, green and blue (docs/video.md, "Colour").
 enum class ColourMatrix : std::uint8_t

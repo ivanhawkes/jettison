@@ -72,6 +72,8 @@ overlay ([a screen in the world](rendering.md#a-screen-in-the-world)), by our ow
   another layout stops the film at its first picture, saying why.
 - **Fitting:** a picture is as large as it fits on its screen, centred, with black bars where its
   shape differs: a 4:3 film fills a 4:3 screen, and a 16:9 one has bars above and below.
+- **Size:** up to 3840 pixels a side (`Video::kMaxPictureSize`), the largest a screen may be. A film of 3840 x 2160 on a screen of that
+  size that fills a 4K frame shows each of its pixels (`films/test-pattern-3840.webm`, whose columns are a pixel wide).
 
 ### Untrusted files
 

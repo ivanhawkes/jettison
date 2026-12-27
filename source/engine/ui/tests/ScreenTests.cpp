@@ -337,7 +337,7 @@ TEST_CASE("Screens: a size or a count past the bounds is refused, saying which")
 	constexpr int kMaxSide = static_cast<int>(Render::kMaxScreenSize);
 	CHECK_THROWS_WITH_AS(
 	    (void)ui.CreateScreen(0, 10),
-	    "UiSystem: a screen of 0 x 10 pixels has a side that is not 1 to 2048", std::invalid_argument);
+	    "UiSystem: a screen of 0 x 10 pixels has a side that is not 1 to 3840", std::invalid_argument);
 	CHECK_THROWS_AS((void)ui.CreateScreen(10, kMaxSide + 1), std::invalid_argument);
 	for (std::size_t index = 0; index < Render::kMaxScreens; ++index)
 		(void)ui.CreateScreen(1, kMaxSide);

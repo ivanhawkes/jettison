@@ -1736,6 +1736,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   light goes by its time and not by what was drawn before it, so a join does not show. Best guesses, open to change: stretches of 30 s
   that end at a cut within half that, and `--best`'s quarter of a pixel, 4 GiB and 6 GiB. [Recording](recording.md#in-stretches)
 
+- **A screen in the world may be 3840 pixels a side** (2026-12-27, J159; 2048 before). A film on one that fills a 4K frame was soft. No
+  size is a default, so only what asks for it pays its 42 MiB. The same limit holds for a mod's film, whose pictures are then 12 MiB
+  each, four at a time. [A screen in the world](rendering.md#a-screen-in-the-world)
+
 ## Build and platform
 
 - **C++20** (2026-11-10). `std::expected` and `std::print` are not available; [coding

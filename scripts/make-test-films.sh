@@ -25,3 +25,10 @@ ffmpeg -hide_banner -loglevel error -y "${pictures[@]}" \
 # The same pictures with no sound.
 ffmpeg -hide_banner -loglevel error -y "${pictures[@]}" \
 	"${video[@]}" -fflags +bitexact -f webm "$out/test-pattern-silent.webm"
+
+# As large as a screen in the world may be, five pictures of its finest detail: columns a pixel wide, luma 60 and
+# 200, the pair changing places in each picture.
+ffmpeg -hide_banner -loglevel error -y -f lavfi -i "color=c=black:s=3840x2160:r=30:d=0.16666,format=yuv420p,\
+geq=lum='60+140*mod(X+N\,2)':cb=128:cr=128,\
+setparams=colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv" \
+	"${video[@]}" -fflags +bitexact -f webm "$out/test-pattern-3840.webm"
