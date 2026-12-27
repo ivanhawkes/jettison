@@ -36,6 +36,10 @@ shadows, and its first costs; wind; solid trunks. Built so far:
     instances, so there is no format to read, check or keep, and every reader of models takes it.
   - **No `TreeRenderer`, compute pass or indirect draw.** The meshlets' task stage already culls on the GPU, so a tree's part is drawn by a row a place through the stages every model goes
     through, with their occlusion, shadows, streaming and motion.
+- **The wood and its first costs** (2026-12-28): [the sample's wood](../../../sample-game.md#the-wood), away until it is asked for, since with it two of the sample's reference views
+  had not finished on the CPU after seven minutes. No pinned hash moved. It is [some six to fourteen times over the budget](../../../rendering.md#trees), by its triangles.
+- **Solid trunks** (2026-12-28): one capsule a tree, all one static body, and a test in which the rover is stopped by one.
+- **A tree's own rays** start clear of its far mesh by how large that one's leaves are, for ambient occlusion as for shadows. Without it the trunk's foot and many leaves were black.
 
 ## What is settled
 
@@ -44,16 +48,14 @@ shadows, and its first costs; wind; solid trunks. Built so far:
 - **Wind:** the trunk's vertices are bent by the tree's bones, and each branch goes with its bone. The CPU poses the bones of the trees drawn by their parts alone.
 - **The budget,** at 2560x1440 on the RTX 5060 Ti: 4 ms standing in the wood of a thousand, prepass, opaque and shadows together, and 2.5 ms from 30 m up at its
   edge.
-- **Where they stand** is the sample's own list for now, by whole numbers from a seed, away from every pinned drive. The terrain's way to say it is
-  [J136b](p6-ft-j136b-plants-by-the-thousand.md)'s. A trunk is solid by one static shape of a capsule or two.
+- **Where they stand** is the sample's own list for now, by whole numbers from a seed. The terrain's way to say it is
+  [J136b](p6-ft-j136b-plants-by-the-thousand.md)'s.
 
 ## What remains
 
-- **A wood** of a thousand on the sample's hills, its costs by rays and by maps, and within the budget.
+- **The wood within its budget.**
 - **Wind** by the bones, from the one field the grass bends to, with last frame's place for the motion, and still once the tree is
   small on the screen.
-- **A trunk is solid.** How trees are placed and named, on a server too, is [J136b](p6-ft-j136b-plants-by-the-thousand.md)'s, of which this takes what a
-  tree needs.
 
 **Done when** the rover drives through a wood of a thousand such trees and is stopped by a trunk, they sway with no trails, a tree's parts are
 stored once, and the wood is drawn within the budget. Far off is J136d's, whose test tree this is.

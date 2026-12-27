@@ -89,4 +89,4 @@ A beech some 11 m tall and 10 across, made whole by `scripts/make-tree-models.py
 A leaf is ten triangles, folded along its rib, and two far off, where one in six is left and is 2.3 times as large. The finest triangles merged into one mesh would be 30.4 MB before the
 cook. The source is 1.2 MB, and cooked it is 5.5 MB: 1.7 of vertices and 3.8 of meshlets, the most of both the merged mesh's.
 
-**What is wrong with it:** it is still, and nothing collides with it (J173).
+**What is wrong with it:** it is still, and a wood of it [costs far more than it may](rendering.md#trees) (J173).

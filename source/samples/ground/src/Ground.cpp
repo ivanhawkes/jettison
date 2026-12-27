@@ -27,6 +27,7 @@
 #include "Course.h"
 #include "Jointed.h"
 #include "Vehicles.h"
+#include "Wood.h"
 
 namespace Jettison::Sample
 {
@@ -180,6 +181,7 @@ void DefineGround(
 	}
 	DefineCourse(physics);
 	DefineJointed(physics);
+	DefineWood(physics, hills);
 	physics.DefineFrame(GroundFrame(), std::make_unique<GroundModel>());
 }
 

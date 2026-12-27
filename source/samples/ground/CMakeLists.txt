@@ -15,6 +15,8 @@ add_library(jettison_sample_ground STATIC
 	src/RoverInput.cpp
 	src/Vehicles.cpp
 	src/Vehicles.h
+	src/Wood.cpp
+	src/Wood.h
 )
 target_include_directories(jettison_sample_ground
 	PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"

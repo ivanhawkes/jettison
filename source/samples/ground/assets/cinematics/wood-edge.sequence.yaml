@@ -1,0 +1,7 @@
+# The wood from 30 m up at its edge (docs/sample-game.md, "The wood"): the console's sequence wood-edge.
+version: 1
+shots:
+  - duration: 600
+    rail: [[-58, 30, -120]]
+    lookAt: [-140, 4, -130]
+    fov: [60]

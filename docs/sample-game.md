@@ -224,6 +224,17 @@ The engine's consumer of [joints](physics.md#joints) (`src/Jointed.cpp`):
 build/clang-release/source/samples/ground/ground --run 'trailer on'
 ```
 
+### The wood
+
+Some thousand [beeches](trees.md#the-first-tree), 6 m apart or so on the level ground and the first slopes north-west of the start, x -232 to -67 and z -240 to -15
+(`src/Wood.cpp`), which the console's `wood on` has stand and `wood off` takes away. It starts without them, since they cost [more than all the rest](rendering.md#trees).
+Where each is, its turn and its size, of 0.75 to 1.25, come of whole numbers from a seed. Each is solid by a capsule from the ground to its fork, all of them one shape on one static body,
+so a trunk stops a vehicle and its branches do not. `sequence wood` stands in it, and `sequence wood-edge` looks at it from 30 m up.
+
+```bash
+build/clang-release/source/samples/ground/ground --run 'wood on' --run 'sequence wood'
+```
+
 ### The hooks it uses
 
 Its world's hooks are `Host::Game`'s ([the host session](simulation.md#the-host-session)):
@@ -232,7 +243,7 @@ Its world's hooks are `Host::Game`'s ([the host session](simulation.md#the-host-
 | --- | --- |
 | `RegisterTypes` | Physics' types, and the simulation's |
 | `LoadContent` | The definitions of the hills, the lander's parts, and the vehicles, their wheels and their tyres |
-| `RegisterWorld` | The components the shell draws, physics with characters and joints, the helm, the ground's, the vehicles', the walker's and the lander's shapes and gravity, the lander's parts, the proving ground's, the gate's and the trailer's shapes, and the vehicles' wheels, in the order the shell registered its own before |
+| `RegisterWorld` | The components the shell draws, physics with characters and joints, the helm, the ground's, the vehicles', the walker's and the lander's shapes and gravity, the lander's parts, the proving ground's, the gate's, the trailer's and the wood's shapes, and the vehicles' wheels, in the order the shell registered its own before |
 | `CreateInitialState` | The ground and the rover on it, the local player (`App::kLocalPlayer`) at its helm, the walker behind it, the lander on its pad, and the proving ground with its gate, and the truck |
 
 `App::Game` (`source/engine/app/include/jettison/app/Game.h`) is the contract the sample exists to
@@ -241,9 +252,9 @@ exercise. Every hook does nothing by default. These are the ones the ground samp
 | Hook | When the shell calls it | What the ground sample does |
 | --- | --- | --- |
 | `Register` | As the shell is made: the game's input actions, and what it listens for | The rover's keys and pad, and the lamp that answers the lander's landing |
-| `AddCommands` | As the shell is made | `lander` and `part`, which work the lander, `gate` and `trailer`, and `board` and `drive`, the vehicles |
+| `AddCommands` | As the shell is made | `lander` and `part`, which work the lander, `gate`, `trailer` and `wood`, and `board` and `drive`, the vehicles |
 | `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation and the lander's parts, before the scene's update, as the vehicles' wheels are, the lander's landing and its lamp, and the engine of the one driven, before the shell's sound |
-| `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the vehicles', the walker's, the lander's, the cones', the gate's and any trailer's proxies and draws the proving ground, takes the drive context |
+| `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the vehicles', the walker's, the lander's, the cones', the gate's and any trailer's proxies and draws the proving ground and any wood, takes the drive context |
 | `Loaded` | A save loaded into the world | [Mends](persistence.md#a-save-and-a-changed-level) the walker's steps, named content, to what the sample has now; finds the vehicles, the walker and the lander again and takes their saved controls as the last sent |
 | `WriteSave`, `ReadSave` | A save written; a save about to load | Marks its saves with a `ground` detail, and refuses a save without it |
 | `OpenUi` | Once the game UI is made | Its settings screen's data model, the player's palette and [display settings](app-shell.md#display-settings) (`ui/settings.rml`, shown by the console's `document ui/settings.rml`) |

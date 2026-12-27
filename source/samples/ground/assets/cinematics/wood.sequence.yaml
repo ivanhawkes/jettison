@@ -1,0 +1,7 @@
+# Standing in the wood (docs/sample-game.md, "The wood"): the console's sequence wood.
+version: 1
+shots:
+  - duration: 600
+    rail: [[-119.5, 1.7, -121.5]]
+    lookAt: [-185, 6, -160]
+    fov: [60]

@@ -35,6 +35,8 @@
 #include <jettison/sim/Snapshot.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include "Wood.h"
+
 using namespace Jettison;
 
 namespace
@@ -619,6 +621,58 @@ TEST_CASE("Hills: the rover drives along under the cliff that hangs over their f
 
 	// The same in every build, as below.
 	CHECK(drive.world.StateHash() == 0xa2fb535ad4117c27ull);
+}
+
+
+TEST_CASE("Hills: a wood of some thousand trees stands on the ground, with room between any two")
+{
+	Vfs::FileSystem files;
+	files.AddMount({"base", JETTISON_GROUND_COOKED, false});
+	Sim::DefinitionRegistry definitions{files};
+	const std::vector<Sample::WoodTree> trees = Sample::Wood(Sample::ReadHills(files, definitions));
+	CHECK(trees.size() > 1000);
+	const Drawn drawn;
+	double nearest = std::numeric_limits<double>::max();
+	for (std::size_t tree = 0; tree < trees.size(); ++tree)
+	{
+		const glm::dvec3 &foot = trees[tree].foot;
+		CAPTURE(foot.x);
+		CAPTURE(foot.z);
+		CHECK(std::abs(foot.y - drawn.At(foot.x, foot.z)) < 0.05);
+		for (std::size_t other = 0; other < tree; ++other)
+			nearest = std::min(nearest, glm::distance(foot, trees[other].foot));
+	}
+	CHECK(nearest >= 3.0);
+}
+
+
+TEST_CASE(
+    "Hills: the rover is stopped by a tree's trunk while the wood stands, and by none when it is gone")
+{
+	Vfs::FileSystem files;
+	files.AddMount({"base", JETTISON_GROUND_COOKED, false});
+	Sim::DefinitionRegistry definitions{files};
+	const std::vector<Sample::WoodTree> trees = Sample::Wood(Sample::ReadHills(files, definitions));
+
+	// The one furthest east, with nothing before it to its east, driven at from there.
+	const glm::dvec3 foot =
+	    std::ranges::max_element(trees, {}, [](const Sample::WoodTree &tree) { return tree.foot.x; })
+	        ->foot;
+	const auto stopsAt = [&](bool stands, bool taken)
+	{
+		constexpr double kFrom = 10.0;
+		Drive drive{foot.x + kFrom, foot.z, 90.0};
+		if (stands)
+			drive.world.Commands().Push(Sample::GrowWood{true});
+		if (taken)
+			drive.world.Commands().Push(Sample::GrowWood{false});
+		for (int step = 0; step < 240; ++step)
+			drive.Step(0.4f);
+		return drive.At().position.x - foot.x;
+	};
+	CHECK(stopsAt(true, false) > 0.5);
+	CHECK(stopsAt(false, false) < -5.0);
+	CHECK(stopsAt(true, true) < -5.0);
 }
 
 

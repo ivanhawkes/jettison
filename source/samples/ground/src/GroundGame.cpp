@@ -43,6 +43,7 @@
 #include "Ground.h"
 #include "Jointed.h"
 #include "Vehicles.h"
+#include "Wood.h"
 
 namespace Jettison::Sample
 {
@@ -64,6 +65,8 @@ constexpr std::string_view kWalkerControl = "animations/walker.control.yaml";
 
 // The lander's, whose clips gear and hatch show its parts.
 constexpr std::string_view kLanderModel = "models/lander.glb";
+
+constexpr std::string_view kTreeModel = "models/trees/beech.glb";
 
 constexpr glm::vec3 kTyreColour{0.05f, 0.05f, 0.055f};
 constexpr glm::vec3 kStripeColour{0.85f, 0.85f, 0.8f};
@@ -104,6 +107,18 @@ entt::entity Draw(
 	mesh.color = colour;
 	scene.emplace<Scene::MeshComponent>(part, std::move(mesh));
 	return part;
+}
+
+
+entt::entity DrawTree(entt::registry &scene, const WoodTree &tree, Resource::ResourceManager &resources)
+{
+	const entt::entity drawn = scene.create();
+	scene.emplace<Scene::BuiltComponent>(drawn);
+	scene.emplace<Scene::TransformComponent>(
+	    drawn, tree.foot, glm::vec3{0.0f, tree.turn, 0.0f}, glm::vec3{tree.scale});
+	scene.emplace<Scene::RigComponent>(drawn, resources.Load<Animation::Rig>(kTreeModel));
+	scene.emplace<Scene::MeshComponent>(drawn).model = kTreeModel;
+	return drawn;
 }
 
 
@@ -191,6 +206,7 @@ void GroundWorld::RegisterTypes()
 	Physics::RegisterTypes();
 	RegisterJointedTypes();
 	RegisterVehicleTypes();
+	RegisterWoodTypes();
 }
 
 
@@ -220,6 +236,8 @@ void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegis
 	world.RegisterCommand<TowTrailer>([](Sim::SimWorld &target, const TowTrailer &command)
 	                                  { Tow(target.Registry(), command.on); });
 	world.RegisterCommand<Board>(TakeWheel);
+	world.RegisterCommand<GrowWood>([](Sim::SimWorld &target, const GrowWood &command)
+	                                { Grow(target.Registry(), command.on); });
 	m_pDefinitions = &definitions;
 	DefineGround(physics, *m_pHills, definitions);
 	Physics::VehicleParts &parts = Physics::VehicleParts::Attach(world, physics);
@@ -304,6 +322,15 @@ void GroundGame::AddCommands(Console::Console &console, App::Shell &shell)
 		    if (arguments.size() != 1 || (arguments[0] != "on" && arguments[0] != "off"))
 			    throw std::invalid_argument{"takes on or off"};
 		    shell.World().Commands().Push(TowTrailer{arguments[0] == "on"});
+	    });
+	console.RegisterCommand(
+	    "wood",
+	    "Has a wood of a thousand trees stand north-west of the start, or takes it away: wood on|off",
+	    [&shell](Console::Console &, std::span<const std::string> arguments)
+	    {
+		    if (arguments.size() != 1 || (arguments[0] != "on" && arguments[0] != "off"))
+			    throw std::invalid_argument{"takes on or off"};
+		    shell.World().Commands().Push(GrowWood{arguments[0] == "on"});
 	    });
 	console.RegisterCommand(
 	    "board", "Gets into a vehicle, by name: board rover|truck",
@@ -539,6 +566,7 @@ void GroundGame::BindProxy(App::Shell &shell)
 		    FindGate(shell.World().Registry());
 		BindCones(scene, m_cones, shell.World().Registry());
 		KeepTrailer(shell);
+		KeepWood(shell);
 		BindVehicles(shell);
 		return;
 	}
@@ -553,6 +581,8 @@ void GroundGame::BindProxy(App::Shell &shell)
 	m_trailer = entt::null;
 	m_trailerDrawn.clear();
 	KeepTrailer(shell);
+	m_woodDrawn.clear();
+	KeepWood(shell);
 	m_vehicles.clear();
 	BindVehicles(shell);
 
@@ -750,9 +780,27 @@ void GroundGame::KeepTrailer(App::Shell &shell)
 }
 
 
+void GroundGame::KeepWood(App::Shell &shell)
+{
+	const bool stands = FindWood(shell.World().Registry()) != entt::null;
+	if (stands == !m_woodDrawn.empty())
+		return;
+	entt::registry &scene = shell.Scene().Registry();
+	for (const entt::entity drawn : m_woodDrawn)
+		scene.destroy(drawn);
+	m_woodDrawn.clear();
+	if (!stands)
+		return;
+	Sim::DefinitionRegistry definitions{shell.Assets()};
+	for (const WoodTree &tree : Wood(ReadHills(shell.Assets(), definitions)))
+		m_woodDrawn.push_back(DrawTree(scene, tree, shell.Resources()));
+}
+
+
 void GroundGame::PollInput(const Input::InputSystem &input, App::Shell &shell)
 {
 	KeepTrailer(shell);
+	KeepWood(shell);
 	if (m_walker != entt::null)
 	{
 		const Physics::CharacterControls walking{StrollAt(shell.Snapshot().time).velocity};

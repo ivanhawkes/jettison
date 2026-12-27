@@ -108,10 +108,10 @@ class GroundGame final : public App::Game
 	void Register(App::Shell &shell) override;
 
 	// lander, which flies it up to hover or down to its pad, and part, which drives one of its parts:
-	// what works them, as a game's keys and rules would. gate, which opens it and lets it shut, and
-	// trailer, which hitches one behind the rover or takes it away. board, which gets into a vehicle by
-	// name, and drive, which holds the controls of the one driven in the keys' place, for a frame
-	// captured of it driving.
+	// what works them, as a game's keys and rules would. gate, which opens it and lets it shut,
+	// trailer, which hitches one behind the rover or takes it away, and wood, which has the wood stand
+	// or not. board, which gets into a vehicle by name, and drive, which holds the controls of the one
+	// driven in the keys' place, for a frame captured of it driving.
 	void AddCommands(Console::Console &console, App::Shell &shell) override;
 
 	// The camera behind the rover, after the shell's rigs, the walker's animation, before the scene's
@@ -193,6 +193,9 @@ class GroundGame final : public App::Game
 	// The trailer drawn as the world comes to have one, and no longer as it does not.
 	void KeepTrailer(App::Shell &shell);
 
+	// The wood's trees drawn as the world comes to have it, and no longer as it does not.
+	void KeepWood(App::Shell &shell);
+
 	void PlaceCamera(entt::registry &scene, App::Shell &shell, double deltaTime);
 
 	void ShowDisplay(const App::Shell &shell);
@@ -209,6 +212,9 @@ class GroundGame final : public App::Game
 	std::vector<entt::entity> m_trailerDrawn;
 	std::vector<entt::entity> m_trailerWheels;
 	entt::entity m_gateProxy{entt::null};
+
+	// The wood's trees, none while it does not stand.
+	std::vector<entt::entity> m_woodDrawn;
 
 	// The proving ground's cones' proxies (DrawCourse).
 	std::vector<entt::entity> m_cones;

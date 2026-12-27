@@ -2576,6 +2576,17 @@ A [tree](trees.md#a-trees-file) is one draw on the CPU, of the one mesh it is fa
 - **Light through a leaf.** A material's `through` is the share of the sun's light that comes through it (`include/through.glsl`, which a plant's is by too): seen against the
   sun it is brighter by that, and does not mirror the sun behind it. Lamps do not shine through one yet ([J133e](kanban/01-to-do/rendering/p4-ft-j133e-pot-plants.md)).
 
+**Measured** at 2560 by 1440 on the RTX 5060 Ti, in the sample's [wood](sample-game.md#the-wood) of a thousand, all still, in milliseconds on the GPU, on 2026-12-28. The passes are the whole frame's, ground
+and grass included:
+
+| View | Triangles | Prepass, both halves | Opaque | Sun's maps, where not by rays | Ambient occlusion |
+| --- | --- | --- | --- | --- | --- |
+| Standing in it | 7.6 million | 4.8 | 17.7 | 6.0 | 5.1 |
+| From 30 m up at its edge | 11.0 million | 7.2 | 28.6 | 4.8 | 3.2 |
+
+It goes by the triangles, not the pixels or the rays: at the edge the opaque pass takes 2.6 ns a triangle, and as much at a quarter of the pixels with the same cut. A coarser cut (`lod_threshold`) of 4 pixels leaves 1.9
+million there, and 9.7 ms of the two passes, with leaves seen to be too large; 8 pixels leaves 7.2 ms. The aim is 4 ms standing in it and 2.5 from its edge ([J173](kanban/01-to-do/rendering/p2-ft-j173-trees-from-parts.md)).
+
 ### Cameras
 
 The renderer draws from the scene's active camera (`Render::ActiveCameraView`). Its projection is
