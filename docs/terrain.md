@@ -312,8 +312,12 @@ comment at its top, and goes when its curve does. A save refuses a curve in two 
 kept as whole turns of the first one's tilt, which says which of the road's marks are its own: a point has no room for more, and so undo, copying and deleting take them along. Bridges are
 shown as they will be built, and what stands beside a road as stakes and lines.
 
+**Plants** are painted as materials are, by a mask of their own that is made when a kind is first picked. The ground is tinted by the paint of the one kind picked,
+green for more than would grow by itself and red for less, and not by where it would grow, which the cook works out. A kind the terrain's file does not list is added to it by
+the save that has some painted, and paint that is all as it grows is no file.
+
 **Library**, under *Folders*, is a second content root whose materials may be used: the engine's test content unless it is
-changed. **Not there yet:** the density of [plants](#plants-and-clutter) (J136b), holes (J136i), new
+changed. **Not there yet:** [boulders, logs and pebbles](#plants-and-clutter) (J136b), holes (J136i), new
 clusters, and rules set in the panel. The cook refuses more than eight materials on a tile, and Blender does not warn of it.
 
 ### Measured
@@ -655,7 +659,7 @@ curves as text, since glTF carries none.
 | Light and exposure; no highlight of the sun, no shade in a material's hollows | For the colour of a material, yes: judge that in the game |
 | No parallax, tracks or wetness, and textures at half their size | No |
 | The far colour and levels of detail | For a vista, yes: look in the game |
-| Plants | Some: it will show density as a tint, and not the plants |
+| Plants | Some: their paint is a tint, and they are seen in the game |
 
 **A large world.** One cluster is open at a time, a million points, which take 0.16 s to move. Its
 neighbours are shown coarser and cannot be edited, and the samples they share are written to both

@@ -54,6 +54,17 @@ LEAST_FACING = 0.57735027
 # How many materials show at a point, the engine's everyday three.
 SHOWN = 3
 
+# Where a terrain's paint of plants is, a folder a kind.
+PLANTS = 'plants'
+
+# The grey of the paint of a kind that grows by itself where that is left as it is (kAsItGrows, source/tools/cook/Plants.cpp).
+AS_IT_GROWS = 128
+
+# The tint of more of the kind of plant being painted and of less of it, and how much of the ground's colour each takes.
+MORE_PLANTS = (0.35, 0.9, 0.05)
+LESS_PLANTS = (0.9, 0.08, 0.03)
+MOST_TINT = 0.6
+
 # What a material past the strongest keeps of its weight, so that as many alike as there are do not leave a hole,
 # and the share under which one is taken not to be there.
 TRACE = 1.0e-4
@@ -92,8 +103,8 @@ ROAD = {'shoulder': '', 'strip': '', 'repeat': 16.0, 'steepest': 8.0, 'mostBank'
 MARKS = {'bridge': '', 'left': [], 'right': []}
 NODE = {'in': [0.0, 0.0], 'out': [0.0, 0.0], 'width': 8.0, 'bank': 0.0, 'shoulder': 8.0, **MARKS}
 
-# The folders of the kinds of them, a file each (source/tools/cook/Roadside.h).
-KINDS = {'bridge': 'bridges', 'left': 'roadside', 'right': 'roadside'}
+# The folders of the kinds of them and of plants, a file each (source/tools/cook/Roadside.h and Plants.h).
+KINDS = {'bridge': 'bridges', 'left': 'roadside', 'right': 'roadside', PLANTS: PLANTS}
 
 # A point of a curve has no room for the marks of what follows it, but its tilt is the same a whole turn on: how
 # many turns says which of the marks in its road's list are its own. This way Blender's own undo, copying and
@@ -189,6 +200,7 @@ class Terrain:
             self.squares = self.tile * int(source.get('tiles', 4))
             self.materials = source['materials']
             self.names = [material['material'] for material in self.materials]
+            self.plants = source.get('plants', [])
             for material in self.materials:
                 for rule in {'slope', 'height'} & set(material):
                     nought, whole = material[rule]
@@ -234,10 +246,17 @@ class Terrain:
     def read_heights(self, place):
         return read_png(self.heights_file(place), self.squares + 1, 'uint16')
 
-    def read_paint(self, material, place):
+    def read_paint(self, material, place, unpainted=0):
         path = self.paint_file(material, place)
         side = self.squares * PAINT_TEXELS
-        return read_png(path, side, 'uint8') if os.path.exists(path) else np.zeros((side, side), np.uint8)
+        return read_png(path, side, 'uint8') if os.path.exists(path) else np.full((side, side), unpainted, np.uint8)
+
+    def unpainted(self, plant):
+        # The grey of its paint where nothing is painted: one that names a material grows there by itself.
+        try:
+            return AS_IT_GROWS if read_yaml(kind_file(self.root, PLANTS, plant)).get('material') else 0
+        except FileNotFoundError as error:
+            raise GroundError(f'there is no kind of plant {plant}, a file of defs/{PLANTS}') from error
 
 
 def kind_file(root, mark, name):
@@ -245,7 +264,7 @@ def kind_file(root, mark, name):
 
 
 def kinds(root, mark):
-    # The names of the bridges there are, or of what may stand beside a road.
+    # The names of the bridges there are, of what may stand beside a road, or of the plants.
     folder = os.path.dirname(kind_file(root, mark, ''))
     names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
     return [name[:-len('.yaml')] for name in names if name.endswith('.yaml')]
@@ -346,6 +365,15 @@ def with_materials(text, names):
         lines[end] += '\n'
     lines[end + 1:end + 1] = [f'{indent}- material: {name}\n' for name in names]
     return ''.join(lines)
+
+
+def with_plants(text, names):
+    # A terrain's text with kinds of plant added to the end of its list, and nothing else touched.
+    listed = re.search(r'^plants: *\[([^\]]*)\]', text, re.MULTILINE)
+    if listed is None:
+        return f'{text.rstrip()}\nplants: [{", ".join(names)}]\n'
+    every = [name.strip() for name in listed[1].split(',') if name.strip()] + names
+    return f'{text[:listed.start()]}plants: [{", ".join(every)}]{text[listed.end():]}'
 
 
 def copy_live(terrain, live):
@@ -901,6 +929,8 @@ def blend_group(terrain, layers, roads, strips):
     group = bpy.data.node_groups.new(COLLECTION, 'ShaderNodeTree')
     for name in terrain.names:
         group.interface.new_socket(name, in_out='INPUT', socket_type='NodeSocketFloat')
+    for name in ('Plants', 'Unpainted'):
+        group.interface.new_socket(name, in_out='INPUT', socket_type='NodeSocketFloat')
     group.interface.new_socket('Surface', in_out='OUTPUT', socket_type='NodeSocketShader')
     nodes = Nodes(group)
     masks = nodes.add('NodeGroupInput').outputs
@@ -998,6 +1028,7 @@ def blend_group(terrain, layers, roads, strips):
         colour = nodes.mix_vectors(colour, texel[0], shows)
         tilt = nodes.mix_vectors(tilt, along_road, shows)
         roughness = nodes.mix(roughness, nodes.split(surface)[2], shows)
+    colour = tint_plants(nodes, colour, *masks[len(terrain.names):len(terrain.names) + 2])
     surface = nodes.add('ShaderNodeBsdfPrincipled', (
         # The game's ground mirrors no sky, which here would pale it.
         ('Base Color', colour), ('Roughness', roughness), ('Specular IOR Level', 0.0),
@@ -1006,13 +1037,37 @@ def blend_group(terrain, layers, roads, strips):
     return group
 
 
+def tint_plants(nodes, colour, paint, unpainted):
+    # Over the ground's colour, where there is more of the kind of plant being painted than unpainted, and where less.
+    more = nodes.math('DIVIDE', nodes.math('SUBTRACT', paint, unpainted), nodes.math('SUBTRACT', 1.0, unpainted), clamp=True)
+    less = nodes.math(
+        'DIVIDE', nodes.math('SUBTRACT', unpainted, paint), nodes.math('MAXIMUM', unpainted, LEAST_SHARE), clamp=True)
+    for share, tint in ((more, MORE_PLANTS), (less, LESS_PLANTS)):
+        colour = nodes.mix_vectors(colour, tint, nodes.math('MULTIPLY', share, MOST_TINT))
+    return colour
+
+
+def show_plants(name):
+    # The paint of this kind of plant is what tints the ground, or none's.
+    for each in bpy.data.collections[COLLECTION].objects:
+        ground = each.jettison_ground
+        ground.shown_plants = name
+        item = ground.plants.get(name)
+        nodes = each.data.materials[0].node_tree.nodes
+        nodes[PLANTS].image = item.mask if item else None
+        nodes['unpainted'].outputs[0].default_value = item.unpainted / 255 if item else 0.0
+
+
 def lay_masks(material, group, masks):
     nodes = Nodes(material.node_tree)
     at = nodes.add('ShaderNodeUVMap', uv_map='UVMap').outputs[0]
     # A mask's red, which is what is saved.
     paint = [nodes.split(nodes.image(mask, at, 'EXTEND')[0])[0] for mask in masks]
     surface = nodes.add('ShaderNodeGroup', node_tree=group)
-    for index, value in enumerate(paint):
+    # That of plants is an image of none until show_plants, which is black.
+    plants = nodes.add('ShaderNodeTexImage', ((0, at),), name=PLANTS, extension='EXTEND')
+    unpainted = nodes.add('ShaderNodeValue', name='unpainted')
+    for index, value in enumerate([*paint, nodes.split(plants.outputs[0])[0], unpainted.outputs[0]]):
         material.node_tree.links.new(value, surface.inputs[index])
     nodes.add('ShaderNodeOutputMaterial', ((0, surface.outputs[0]),))
 
@@ -1021,6 +1076,12 @@ class GroundMaterial(bpy.types.PropertyGroup):
     mask: bpy.props.PointerProperty(type=bpy.types.Image)
     # Added here, and not in the terrain's file until it is saved.
     is_new: bpy.props.BoolProperty()
+
+
+class GroundPlants(bpy.types.PropertyGroup):
+    # The paint of a kind of plant, made as it is first painted, and what grey of it is no paint at all.
+    mask: bpy.props.PointerProperty(type=bpy.types.Image)
+    unpainted: bpy.props.IntProperty()
 
 
 def split_tilt(point):
@@ -1169,6 +1230,9 @@ class Ground(bpy.types.PropertyGroup):
     row: bpy.props.IntProperty()
     column: bpy.props.IntProperty()
     materials: bpy.props.CollectionProperty(type=GroundMaterial)
+    plants: bpy.props.CollectionProperty(type=GroundPlants)
+    # The kind of plant whose paint tints the ground.
+    shown_plants: bpy.props.StringProperty()
     # The terrain's shape, the materials as they were laid, and the digests of the files as they were read, in JSON.
     shape: bpy.props.StringProperty()
     laid: bpy.props.StringProperty()
@@ -1177,6 +1241,10 @@ class Ground(bpy.types.PropertyGroup):
     # What the roads lay, as the ground was last drawn by, in JSON, and what is wrong with them.
     roads_lay: bpy.props.StringProperty()
     roads_wrong: bpy.props.StringProperty()
+
+
+def masks_of(ground):
+    return [*ground.materials, *ground.plants]
 
 
 def ground_object():
@@ -1588,6 +1656,7 @@ def show_materials(obj, terrain):
     for each in bpy.data.collections[COLLECTION].objects:
         masks = {item.name: item.mask for item in each.jettison_ground.materials}
         lay_masks(each.data.materials[0], group, [masks[name] for name in terrain.names])
+    show_plants(obj.jettison_ground.shown_plants)
     if last:
         bpy.data.node_groups.remove(last)
         group.name = COLLECTION
@@ -1599,15 +1668,27 @@ def show_materials(obj, terrain):
 
 
 def add_mask(ground, terrain, material):
-    place = (ground.row, ground.column)
-    step = 1 if ground.path else neighbour_step(terrain.squares)
     item = ground.materials.add()
     item.name = material
-    item.mask = new_mask(
-        f'{material} {name_of(place)}', terrain.read_paint(material, place)[step // 2::step, step // 2::step])
-    if ground.path:
-        remember(ground, terrain.paint_file(material, place))
+    item.mask = read_mask(ground, terrain, material)
     return item
+
+
+def add_plants(ground, terrain, plant):
+    unpainted = terrain.unpainted(plant)
+    mask = read_mask(ground, terrain, f'{PLANTS}/{plant}', unpainted)
+    item = ground.plants.add()
+    item.name, item.mask, item.unpainted = plant, mask, unpainted
+
+
+def read_mask(ground, terrain, paint, unpainted=0):
+    place = (ground.row, ground.column)
+    step = 1 if ground.path else neighbour_step(terrain.squares)
+    mask = new_mask(
+        f'{paint} {name_of(place)}', terrain.read_paint(paint, place, unpainted)[step // 2::step, step // 2::step])
+    if ground.path:
+        remember(ground, terrain.paint_file(paint, place))
+    return mask
 
 
 # The files as this add-on last read or wrote them, which undoing past a save does not take back as it does what is
@@ -1644,7 +1725,7 @@ def close_cluster():
         gone += [roads, *roads.objects, *(obj.data for obj in roads.objects)]
     for obj in collection.objects:
         gone += [obj, obj.data, *obj.data.materials]
-        gone += [item.mask for item in obj.jettison_ground.materials if item.mask]
+        gone += [item.mask for item in masks_of(obj.jettison_ground) if item.mask]
     bpy.data.batch_remove(gone)
 
 
@@ -1764,9 +1845,13 @@ def changed_files(obj, notes):
     place = (ground.row, ground.column)
     terrain, added = terrain_of(ground)
     files = {}
-    if added:
+    more_plants = [item.name for item in ground.plants
+                   if item.name not in terrain.plants and (paint_of(item.mask) != item.unpainted).any()]
+    if added or more_plants:
         with open(terrain.path, encoding='utf-8', newline='') as file:
-            files[terrain.path] = with_materials(file.read(), added)
+            text = file.read()
+        text = with_materials(text, added) if added else text
+        files[terrain.path] = with_plants(text, more_plants) if more_plants else text
     before = terrain.read_heights(place)
     samples = samples_of(obj, terrain, before, notes)
     if (samples != before).any():
@@ -1782,15 +1867,15 @@ def changed_files(obj, notes):
             if (shared != samples[ours[down], ours[right]]).any():
                 shared[...] = samples[ours[down], ours[right]]
                 files[terrain.heights_file(other)] = theirs
-    for item in ground.materials:
-        if item.name not in terrain.names:
-            continue
-        was = terrain.read_paint(item.name, place)
+    painted = [(item, item.name, 0) for item in ground.materials if item.name in terrain.names]
+    painted += [(item, f'{PLANTS}/{item.name}', item.unpainted) for item in ground.plants]
+    for item, name, unpainted in painted:
+        was = terrain.read_paint(name, place, unpainted)
         if item.mask is None or tuple(item.mask.size) != was.shape:
             raise GroundError(f'the paint of {item.name} is gone or of another size. Undo what changed it')
         paint = paint_of(item.mask)
         if (paint != was).any():
-            files[terrain.paint_file(item.name, place)] = paint if paint.any() else None
+            files[terrain.paint_file(name, place)] = paint if (paint != unpainted).any() else None
     return {**files, **changed_roads(ground, terrain)}
 
 
@@ -1844,7 +1929,7 @@ def save_cluster(obj):
         item.is_new = False
     for path in {*json.loads(ground.digests), *(path for path in files if os.path.dirname(path) == terrain.roads)}:
         remember(ground, path)
-    for item in ground.materials:
+    for item in masks_of(ground):
         if item.mask.is_dirty:
             item.mask.pack()
     for each in bpy.data.collections[COLLECTION].objects:
@@ -1952,15 +2037,44 @@ class GROUND_OT_paint(GroundOperator, bpy.types.Operator):
         item = obj.jettison_ground.materials.get(self.material)
         if item is None:
             raise GroundError(f'the ground has no material {self.material}')
-        context.view_layer.objects.active = obj
-        bpy.ops.object.mode_set(mode='TEXTURE_PAINT')
-        paint = context.tool_settings.image_paint
-        paint.mode = 'IMAGE'
-        paint.canvas = item.mask
-        # A mask is white where its material lies, whatever the brush was last used for.
-        for colours in filter(None, (paint.brush, paint.unified_paint_settings)):
-            colours.color = (1.0, 1.0, 1.0)
-            colours.secondary_color = (0.0, 0.0, 0.0)
+        show_plants('')
+        paint_mask(context, item.mask, 1.0)
+
+
+def paint_mask(context, mask, grey):
+    # A mask is white where there is most of what it is of, whatever the brush was last used for.
+    context.view_layer.objects.active = ground_object()
+    bpy.ops.object.mode_set(mode='TEXTURE_PAINT')
+    paint = context.tool_settings.image_paint
+    paint.mode = 'IMAGE'
+    paint.canvas = mask
+    for colours in filter(None, (paint.brush, paint.unified_paint_settings)):
+        colours.color = (grey, grey, grey)
+        colours.secondary_color = (0.0, 0.0, 0.0)
+
+
+class GROUND_OT_paint_plants(GroundOperator, bpy.types.Operator):
+    bl_idname = 'ground.paint_plants'
+    bl_label = 'Paint Plants'
+    bl_description = 'Paints more of this kind of plant, shown green. Hold Ctrl for none, shown red where it would grow by itself'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    plant: bpy.props.StringProperty()
+    is_back: bpy.props.BoolProperty(options={'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, properties):
+        return 'Paints it back to what grows there by itself' if properties.is_back else cls.bl_description
+
+    def run(self, context):
+        obj = ground_object()
+        terrain, _ = terrain_of(obj.jettison_ground)
+        if self.plant not in obj.jettison_ground.plants:
+            for each in bpy.data.collections[COLLECTION].objects:
+                add_plants(each.jettison_ground, terrain, self.plant)
+        item = obj.jettison_ground.plants[self.plant]
+        show_plants(self.plant)
+        paint_mask(context, item.mask, item.unpainted / 255 if self.is_back else 1.0)
 
 
 class GROUND_OT_add_material(GroundOperator, bpy.types.Operator):
@@ -2188,6 +2302,20 @@ def draw_map(layout, ground):
             button.filepath, button.row, button.column, button.is_move = ground.path, row, column, True
 
 
+def draw_plants(layout, ground, canvas):
+    # Every kind there is; the terrain's file lists one from its first save with some painted.
+    column = layout.column(align=True)
+    column.label(text='Plants')
+    for name in kinds(root_of(ground), PLANTS):
+        row = column.row(align=True)
+        item = ground.plants.get(name)
+        is_shown = item is not None and canvas is not None and canvas == item.mask
+        row.operator('ground.paint_plants', text=name, icon='BRUSH_DATA', depress=is_shown).plant = name
+        if is_shown and item.unpainted:
+            back = row.operator('ground.paint_plants', text='As It Grows', icon='LOOP_BACK')
+            back.plant, back.is_back = name, True
+
+
 class GROUND_PT_ground(bpy.types.Panel):
     bl_label = 'Ground'
     bl_space_type = 'VIEW_3D'
@@ -2222,6 +2350,7 @@ class GROUND_PT_ground(bpy.types.Panel):
                 'ground.paint', text=' '.join([item.name, *(f'({rule})' for rule in rules)]), icon='BRUSH_DATA',
                 depress=canvas is not None and canvas == item.mask).material = item.name
         layout.operator('ground.add_material', icon='ADD')
+        draw_plants(layout, ground, canvas)
         for problem in filter(None, ground.unread.split('\n')):
             layout.label(text=problem, icon='ERROR')
 
@@ -2324,13 +2453,13 @@ class GroundPreferences(bpy.types.AddonPreferences):
 def keep_paint(_):
     # A .blend file saved keeps only the paint that is packed into it.
     obj = ground_object()
-    for item in obj.jettison_ground.materials if obj else ():
+    for item in masks_of(obj.jettison_ground) if obj else ():
         if item.mask and item.mask.is_dirty:
             item.mask.pack()
 
 
 CLASSES = (
-    GroundMaterial, Ground, Road, GroundPreferences, GROUND_OT_open, GROUND_OT_sculpt, GROUND_OT_paint,
+    GroundMaterial, GroundPlants, Ground, Road, GroundPreferences, GROUND_OT_open, GROUND_OT_sculpt, GROUND_OT_paint, GROUND_OT_paint_plants,
     GROUND_OT_add_material, GROUND_OT_new_road, GROUND_OT_road, GROUND_OT_set_down, GROUND_OT_mark, GROUND_OT_save,
     GROUND_OT_show, GROUND_PT_ground, GROUND_PT_roads, GROUND_PT_folders)
 

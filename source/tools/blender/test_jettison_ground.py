@@ -182,6 +182,49 @@ def blender_material(content):
     assert '[20.0, 31.0]' in obj.jettison_ground.laid
 
 
+def blender_plants(content):
+    bpy, ground, obj = start(content)
+    data = obj.jettison_ground
+    picked = lambda: bpy.context.tool_settings.image_paint.canvas
+    tint = lambda: [obj.data.materials[0].node_tree.nodes[ground.PLANTS].image,
+                    round(obj.data.materials[0].node_tree.nodes['unpainted'].outputs[0].default_value * 255)]
+    refused(lambda: bpy.ops.ground.paint_plants(plant='nettle'), 'no kind of plant nettle')
+    assert len(data.plants) == 0
+
+    # Grass grows by itself, so its paint is the grey that leaves it so, and no file until something is painted.
+    assert bpy.ops.ground.paint_plants(plant='grass') == {'FINISHED'}
+    grass = data.plants['grass'].mask
+    assert picked() == grass and tint() == [grass, 128] and (ground.paint_of(grass) == 128).all()
+    assert all(each.jettison_ground.plants['grass'].mask.size[0] < grass.size[0]
+               for each in bpy.data.collections[ground.COLLECTION].objects if each != obj)
+    assert ground.save_cluster(obj) == ({}, [])
+    set_texel(grass, 3, 500, 255)
+    set_texel(grass, 4, 500, 0)
+
+    # Moss does not, and the terrain does not have it yet.
+    assert bpy.ops.ground.paint_plants(plant='moss') == {'FINISHED'}
+    moss = data.plants['moss'].mask
+    assert picked() == moss and tint() == [moss, 0] and not ground.paint_of(moss).any()
+    assert [os.path.basename(path) for path in ground.changed_files(obj, [])] == ['r0-c-1.png']
+    set_texel(moss, 9, 7, 200)
+    files, notes = ground.save_cluster(obj)
+    assert len(files) == 3 and notes == [] and ground.save_cluster(obj) == ({}, [])
+    assert bpy.ops.ground.paint(material='gravel') == {'FINISHED'}
+    assert picked() == mask_of(obj, 'gravel') and tint() == [None, 0]
+
+    # Opened again it is as it was saved, and painted back to what grows by itself it has no file.
+    assert bpy.ops.ground.open(filepath=data.path, row=0, column=-1) == {'FINISHED'}
+    obj = ground.ground_object()
+    assert bpy.ops.ground.paint_plants(plant='grass') == {'FINISHED'}
+    grass = obj.jettison_ground.plants['grass'].mask
+    paint = ground.paint_of(grass)
+    assert (paint[3, 500], paint[4, 500], paint[5, 500]) == (255, 0, 128)
+    for row in (3, 4):
+        set_texel(grass, row, 500, 128)
+    files, _ = ground.save_cluster(obj)
+    assert list(files.values()) == [None]
+
+
 def blender_blend_file(content):
     # Paint that is not saved to the ground is kept by the .blend file.
     bpy, ground, obj = start(content)
@@ -307,8 +350,16 @@ def blender_panel(content):
     assert drawn[13:21] == [
         ('Sculpt', False), 'Paint, the last over the others', ('grass', False), ('dirt (slope 17 to 24)', False),
         ('rock (slope 24 to 31)', False), ('ground-proving', False), ('gravel', True), ('tarmac', False)]
+    plants = sorted(name[:-len('.yaml')] for name in os.listdir(os.path.join(content, 'defs', 'plants')))
+    assert drawn[21:23] == [('Add Material', False), 'Plants']
+    after = 23 + len(plants)
+    assert drawn[23:after] == [(name, False) for name in plants]
     # What could not be read is said.
-    assert drawn[21] == ('Add Material', False) and len(drawn) == 29 and 'no-ktx' in drawn[22]
+    assert len(drawn) == after + 7 and 'no-ktx' in drawn[after]
+    bpy.ops.ground.paint_plants(plant='grass')
+    grass = 23 + plants.index('grass')
+    assert draw(ground, 'GROUND_PT_ground')[grass:grass + 2] == [('grass', True), ('As It Grows', False)]
+    bpy.ops.ground.paint(material='gravel')
     assert draw(ground, 'GROUND_PT_roads') == [('New Road', False), ('ring', False), 'Show Roads']
     bpy.ops.ground.road(name=ground.road_objects()[0].name)
     assert draw(ground, 'GROUND_PT_roads') == [
@@ -673,11 +724,26 @@ def test_a_material_is_added_and_paint_taken_away(content):
     before = (content / 'terrain/hills.terrain.yaml').read_text()
     run('material', content)
     after = (content / 'terrain/hills.terrain.yaml').read_text()
-    assert after == before.replace('[24, 31]', '[20, 31]') + '  - material: concrete\n'
+    assert after == before.replace('[24, 31]', '[20, 31]').replace(
+        '# What grows on them', '  - material: concrete\n# What grows on them')
     assert pixels(content, 'concrete/r0-c-1.png')[100, 50] == 255
     # A cluster with none has no file.
     assert not (content / 'terrain/hills/dirt/r0-c-1.png').exists()
     assert [path.name for path in (content / 'terrain/hills/concrete').iterdir()] == ['r0-c-1.png']
+
+
+def test_plants_are_painted_and_a_kind_the_terrain_lacks_is_added(content):
+    with open(content / 'defs' / 'plants' / 'moss.yaml', 'w') as file:
+        file.write('version: 1\nmodels: [models/plants/grass-tuft.glb]\ndensity: 4\n')
+    was = files_of(content)
+    run('plants', content)
+    now = files_of(content)
+    terrain, moss = 'hills.terrain.yaml', 'hills/plants/moss/r0-c-1.png'
+    assert {path for path in was.keys() | now.keys() if was.get(path) != now.get(path)} == {terrain, moss}
+    changed = [each for each in zip(was[terrain].splitlines(), now[terrain].splitlines()) if each[0] != each[1]]
+    assert changed == [(plants := changed[0][0], plants[:-1] + b', moss]')] and plants.startswith(b'plants: [grass')
+    paint = pixels(content, 'plants/moss/r0-c-1.png')
+    assert paint[9, 7] == 200 and paint.sum() == 200
 
 
 def test_a_blend_file_keeps_the_paint(content):

@@ -62,6 +62,33 @@ You are painting the sample's real hills. To put back the ones the project came 
   warn you yet.
 - **The mask has two dots a metre,** so a line under half a metre wide will not hold. Use a model, or [a road](#laying-a-road).
 
+## Painting plants
+
+Grass, long grass and the rest are under **Plants** in the Ground tab, by their names. Blender does not draw them: it tints the ground, and the game grows them.
+
+1. Press a plant's name and paint where you want more of it. The ground goes **green** there.
+2. Hold **Ctrl** and paint where you want none. The ground goes **red** there, if any would have grown.
+3. Press **Save Ground**, and see them [in the game](#seeing-it-in-the-game).
+
+- **Some plants grow by themselves,** and need no paint. Grass grows wherever the ground is grass; long grass stands here and there on it, and thicker where grass
+  meets dirt. The tint shows only what you have changed.
+- **To change your mind** about a spot, press **As It Grows** beside the plant's name and paint there. The tint goes, and it grows as if you had never been.
+- **Half strength is half as many.** A soft brush makes a patch that thins out at its edge.
+- **None stand on a road** or its shoulder, whatever you paint.
+- Only the kind you have picked is tinted. Pick a material and the tint goes.
+
+**Another kind** is a short text file in the game's `defs/plants`. Copy one of those there, give it a name of its own, and it is in the panel. What its lines say is in
+[terrain](terrain.md#plants). The ones to try first:
+
+| Line | Says |
+| --- | --- |
+| `density` | How many to a square metre where it is thickest |
+| `scale` | The smallest and the largest of them, of the model's own size |
+| `material` | The ground it grows on by itself. Leave the line out for one that grows only where painted |
+| `grouped` | `true` for one that stands in groups, with none between |
+| `distance` | How far off the last is drawn, in metres. Small plants need less |
+| `sway` | How far the wind moves its top |
+
 ## Sculpting
 
 - Any brush that moves points will do: Draw, Smooth, Flatten, Grab. Points only go up and down.
@@ -234,6 +261,7 @@ A change there shows in Blender after the next Save Ground.
 | "there is no defs/bridges/..." or "defs/roadside/..." | The road has a kind whose file is gone. Put the file back, or untick it where it was |
 | A post stands in the wrong place at a node you put between two others | Choose the two nodes and tick again what you want there |
 | "two roads are named" | You copied a road. Give one of them another name in the panel |
+| "there is no kind of plant" | Its file is gone from `defs/plants`. Put it back, or take its name out of the terrain's file |
 | Nothing changes in the game | Did you press Save Ground, and start the game by Show in Game? The terminal Blender was started from says what was refused, and why |
 | "the game stopped by itself" | The same terminal says why, in its last lines |
 
@@ -241,4 +269,4 @@ A save that fails changes no file, and your work stays in Blender.
 
 ## Not there yet
 
-Tunnels, scattering plants and clutter, holes for caves, new clusters, and rules set in the panel.
+Tunnels, scattering stones and logs, holes for caves, new clusters, and rules set in the panel.
