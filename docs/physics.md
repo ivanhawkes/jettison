@@ -739,7 +739,8 @@ reaches Jolt, and refuses a save, naming its entity or frame, with the world lef
   step adds to its bodies' as the frame's speed changes;
 - a body index that is not free, or past the frame's identifiers, and more identifiers than the
   world's capacity;
-- a body that names an undefined shape or layer, Jolt's group for none, a friction, restitution or
+- a body that names an undefined shape, unless its entity is [named content](persistence.md#a-save-and-a-changed-level)
+  or gone, or an undefined layer, Jolt's group for none, a friction, restitution or
   damping that is not a finite amount of none or more, a dynamic mesh or a dynamic body of no finite
   positive mass, or in a world with characters one under a gram (a character's weight is pressed on a
   lighter one past what a float holds), a continuous sensor, a continuous body whose shape has a flat

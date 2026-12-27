@@ -271,7 +271,17 @@ class SimWorld
 			         {reader, &registry, &registry.storage<T>()}, chain, version};
 			     loader.get<T>(input);
 		     },
+		     [](entt::registry &to, entt::entity entity, entt::registry &from, entt::entity made)
+		     {
+			     if (!from.all_of<T>(made))
+				     to.remove<T>(entity);
+			     else if constexpr (entt::component_traits<T>::page_size == 0)
+				     to.emplace_or_replace<T>(entity);
+			     else
+				     to.emplace_or_replace<T>(entity, std::move(from.get<T>(made)));
+		     },
 		     {},
+		     0,
 		     std::move(migrations)});
 	}
 
@@ -387,6 +397,13 @@ class SimWorld
 
 	// A check every Load makes, in the order they were added, before the world takes the save.
 	void AddLoadCheck(LoadCheck check);
+
+	// Gives the entity exactly the saved components another has in a registry of its own: each of those
+	// moved over the entity's, and any other the entity has taken from it. One it has already keeps its
+	// place in its storage, so where nothing differs the world saves the bytes it did. Throws
+	// std::logic_error, changing nothing, where the other has a component the world does not register,
+	// which would be lost.
+	void TakeComponents(entt::entity entity, entt::registry &from, entt::entity made);
 
 	entt::registry &Registry()
 	{
@@ -534,7 +551,9 @@ class SimWorld
 		    entt::snapshot_loader &, entt::registry &, Serialise::BinaryReader &,
 		    const ComponentMigrations &, std::uint32_t)>
 		    load;
+		void (*take)(entt::registry &to, entt::entity entity, entt::registry &from, entt::entity made);
 		std::string name;
+		entt::id_type type{0};
 		ComponentMigrations migrations;
 	};
 	using Applier = std::function<void(SimWorld &, const entt::meta_any &)>;

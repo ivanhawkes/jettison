@@ -143,7 +143,22 @@ void SimWorld::AddComponent(const entt::meta_type &type, Component component)
 		throw std::logic_error{std::format(
 		    "SimWorld: component '{}' is given the migrations of '{}'", component.name,
 		    component.migrations.Format())};
+	component.type = type.info().hash();
 	m_components.push_back(std::move(component));
+}
+
+
+void SimWorld::TakeComponents(entt::entity entity, entt::registry &from, entt::entity made)
+{
+	const auto saves = [this](entt::id_type type)
+	{ return std::ranges::find(m_components, type, &Component::type) != m_components.end(); };
+	for (const auto [id, storage] : from.storage())
+		if (storage.contains(made) && !saves(storage.info().hash()))
+			throw std::logic_error{std::format(
+			    "SimWorld: {} is given a '{}', which the world does not save", Describe(entity),
+			    storage.info().name())};
+	for (const Component &component : m_components)
+		component.take(m_registry, entity, from, made);
 }
 
 

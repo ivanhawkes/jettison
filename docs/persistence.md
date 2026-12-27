@@ -176,6 +176,43 @@ what it read into place once they are committed (`Commit`, `noexcept`). Last, ea
 load check (`SimWorld::AddLoadCheck`) may refuse what the loaded registry names that the game's
 definitions, not the save, must hold, such as a trip's exit ([transit](transit.md#a-portal)).
 
+### A save and a changed level
+
+A save holds every entity, a wall as it does a crate, so a level mended since would load as it was. A game that wants
+the two to agree names what its content makes (`Sim::AuthoredThings`, `sim/Authored.h`; the ground sample's
+`MendGround`):
+
+- `AuthoredThings::Attach(world)` as the world is composed. It registers `Sim::Authored`, the piece of content a thing
+  is from and its name there, and a service. A world without it saves and hashes as before.
+- `Reconcile(piece, content)` as the world is made, and again after each `SimWorld::Load` of a save: in the shell
+  from `Game::Loaded`, on a server after its own load. The content is each thing's name, whether it is still, and a
+  function that gives an entity its components.
+
+| | What the world takes |
+| --- | --- |
+| A still thing | The content's: exactly the components it gives, on the entity the thing was |
+| A thing with a state | The save's, where it stands included |
+| A thing new in the content | Made |
+| A thing destroyed in play | Stays gone, however it was destroyed |
+| A thing the content dropped | Destroyed, and logged by name, unless the game's `keep` says otherwise |
+
+With the same content nothing changes, to the byte. The order is the content's, so one save and one content give one
+world on every machine. Two things of one name are refused by it.
+
+- **The lookup** (`Find`) is made from the entities, at a load too, and is no state. A name whose entity is gone was
+  destroyed, so nothing has to report it; the save keeps those names by piece. Taking `Sim::Authored` off an entity
+  counts as destroying the thing. A name the content drops and has again later is made anew, unless play had
+  destroyed it.
+- **A reference to an entity destroyed here** is what it is to any destroyed in play: an identifier that is no longer
+  valid and names no other. A joint to it breaks at the next step, and a queued command for it is its handler's to
+  refuse. A still thing keeps its entity, so what names it still does.
+- **Physics** acts on it at the next step. A dropped thing may have taken its shape's definition with it, so a load
+  takes a body of a named thing whose shape is not defined; kept all the same, it is refused by the next step.
+- **It is no command**, so a recording or a journal does not have it: a replay starts from a save taken after it.
+  A client that predicts calls it only to make its world as the server did at its start. After that its world is the
+  server's, and `Sim::Predictor`'s loads are of the client's own saves. What the server's world has lost is
+  `Destroyed`, for the game to send.
+
 ### Durable writes
 
 A save reported written must survive a crash or a power cut that follows it. Saves, settings and the
@@ -300,8 +337,8 @@ game's, through `Game::ReadSave`. Once the world is committed the shell gives th
 save's keys, clears the pick and takes the [snapshots](glossary.md#snapshot) again with
 `Stepper::Resync`, since a loaded world's entity identifiers may name other entities than they did,
 so the game's `Game::Loaded` rebuilds its presentation from the loaded world's snapshots, not the
-last world's; what it changes in the world is published once it returns. An exception from
-`Loaded` cannot be undone, since the world before it is gone: it fails every later reach for the
+last world's, and [mends a changed level](#a-save-and-a-changed-level) first; what it changes in the
+world is published once it returns. An exception from `Loaded` cannot be undone, since the world before it is gone: it fails every later reach for the
 world, and so the run, as a failed step does.
 
 ### Reading data of an older version
@@ -476,6 +513,8 @@ CHECK(FileLock::HolderOf(path) == "1234 manifest-server"); // for the message: p
 - **No migration steps exist** until the first build given out (above).
 - **A save holds no definitions**, only their names. A definition's format can change without a
   save's, but a save loaded with other content reads whatever the definitions now say.
+- **A named thing is one entity.** One of several is several names. A thing with a state keeps all the save has of it, so
+  a new mass or shape for a crate reaches only new worlds.
 - **`WriteNewFileDurably` is Linux only** until the Windows port, which has no rename that refuses to
   replace (`MoveFileEx` without its replace flag does the same).
 - **`FileLock` is for a local file system.** Over NFS, Linux emulates `flock` with a lock that does
@@ -495,10 +534,11 @@ The settled choices are in [decisions](decisions.md#persistence); a save naming 
 | | `serialise/Binary.h` | `BinaryWriter`, `BinaryReader`, `BinaryRecord` |
 | | `serialise/Migration.h` | `Migrations`, `BinaryDocument`, `Migrate`, `PeekVersion` |
 | `sim` | `sim/SaveGame.h` | `SaveGame`, `SaveInfo`, `SaveSection`, `ModDifferences` |
+| | `sim/Authored.h` | `Authored`, `AuthoredThing`, `AuthoredThings` |
 | | `sim/SimWorld.h` | `SimWorld::Save`, `Load`, `RegisterComponent`, `ComponentMigrations`, `WorldService` |
 | `core` | `core/File.h`, `core/FileLock.h` | `WriteFileDurably`, `WriteNewFileDurably`, `CreateDirectoriesDurably`, `FileLock` |
 | `app` | `app/Game.h`, `app/src/Saves.h`, `app/src/Settings.h` | The game's save hooks, save paths and the saves screen, settings |
 
 Headers are under `source/engine/<module>/include/jettison/`, and `app/src` under `source/engine/`.
 The suites: `reflect`, `serialise` (`SerialiseTests.cpp`, `MigrationTests.cpp`,
-`LayerTests.cpp`), `sim` (`SaveGameTests.cpp`, `SimTests.cpp`) and `core` (`FileTests.cpp`).
+`LayerTests.cpp`), `sim` (`SaveGameTests.cpp`, `SimTests.cpp`, `AuthoredTests.cpp`) and `core` (`FileTests.cpp`).

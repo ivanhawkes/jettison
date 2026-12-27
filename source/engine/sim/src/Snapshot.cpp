@@ -5,6 +5,7 @@
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Binary.h>
 #include <jettison/serialise/Migration.h>
+#include <jettison/sim/Authored.h>
 #include <jettison/sim/Controller.h>
 #include <jettison/sim/Reason.h>
 #include <jettison/sim/SimWorld.h>
@@ -71,6 +72,9 @@ void RegisterTypes()
 		    .Field<&Transform::position>("position", Attribute::Saved)
 		    .Field<&Transform::orientation>("orientation", Attribute::Saved);
 		Reflect::RegisterType<InFrame>("Sim.InFrame").Field<&InFrame::frame>("frame", Attribute::Saved);
+		Reflect::RegisterType<Authored>("Sim.Authored")
+		    .Field<&Authored::piece>("piece", Attribute::Saved)
+		    .Field<&Authored::name>("name", Attribute::Saved);
 		Reflect::RegisterEnum<ControllerKind>("Sim.ControllerKind")
 		    .Value<ControllerKind::None>("None")
 		    .Value<ControllerKind::Player>("Player")

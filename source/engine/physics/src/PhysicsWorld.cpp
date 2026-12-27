@@ -51,6 +51,7 @@
 #include <jettison/platform/Crash.h>
 #include <jettison/profile/Profile.h>
 #include <jettison/serialise/Binary.h>
+#include <jettison/sim/Authored.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/Order.h>
 #include <jettison/sim/Snapshot.h>
@@ -2201,6 +2202,12 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		{
 			lastShape = impl.FindShape(record.body.shape);
 			lastShapeName = record.body.shape;
+
+			// A load made it so (Prepare).
+			if (lastShape == nullptr)
+				throw std::invalid_argument{std::format(
+				    "Physics: {} cannot be a body: it names shape '{}', which is not defined",
+				    Sim::Describe(entity), lastShapeName)};
 		}
 		const Sim::Transform &transform = transformOf(entity);
 		const bool written = !Detail::SameTransform(transform, record.placed);
@@ -3027,6 +3034,12 @@ std::any PhysicsWorld::Prepare(
 			bool asleep;
 		};
 		std::vector<Made> made;
+
+		// In place of a shape the content no longer has, for a body the save alone still has: of a
+		// thing made from content, which the game takes away once the world is loaded if the content
+		// has dropped it (Sim::AuthoredThings::Reconcile), or of an entity gone since the last step.
+		// The next step removes the body, or refuses it if the game has kept it.
+		std::optional<ShapeEntry> gone;
 		for (std::uint32_t bodyIndex = 0; bodyIndex < bodyCount; ++bodyIndex)
 		{
 			entt::entity entity = entt::null;
@@ -3047,6 +3060,16 @@ std::any PhysicsWorld::Prepare(
 				    std::format(
 				        "{} has body index {}, which is not free", Sim::Describe(entity), index));
 			const ShapeEntry *shape = impl.FindShape(record.body.shape);
+			if (shape == nullptr && (!loaded.valid(entity) || loaded.all_of<Sim::Authored>(entity)))
+			{
+				if (!gone)
+				{
+					ShapeDefinition ball;
+					ball.kind = ShapeKind::Sphere;
+					gone.emplace(Detail::BuildShape("gone", ball), false, BoundingRadius(ball), ball);
+				}
+				shape = &*gone;
+			}
 			std::optional<std::string> problem =
 			    Unmakeable(record.body, shape, key, impl.layerNumbers, impl.characters);
 			if (!problem && asleep && record.body.kind == BodyKind::Character)

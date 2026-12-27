@@ -595,7 +595,7 @@ The settled decisions on stepping, reasons, controllers, quiet steps and predict
 
 | Module | Key headers |
 | --- | --- |
-| `sim` | `source/engine/sim/include/jettison/sim/SimWorld.h` (the world, `Quiet`, `WorldService`), `CommandQueue.h`, `Events.h`, `Reason.h`, `Controller.h`, `Snapshot.h`, `Stepper.h`, `Predictor.h`, `DefinitionRegistry.h`, `SaveGame.h` ([persistence](persistence.md)) |
+| `sim` | `source/engine/sim/include/jettison/sim/SimWorld.h` (the world, `Quiet`, `WorldService`), `CommandQueue.h`, `Events.h`, `Reason.h`, `Controller.h`, `Snapshot.h`, `Stepper.h`, `Predictor.h`, `DefinitionRegistry.h`, `SaveGame.h` and `Authored.h` ([persistence](persistence.md)) |
 | `ecs` | `source/engine/ecs/include/jettison/ecs/Scheduler.h` |
 | `time` | `source/engine/time/include/jettison/time/Clock.h`, `FixedStep.h` |
 | `host` | `source/engine/host/include/jettison/host/Session.h`, `Package.h` |

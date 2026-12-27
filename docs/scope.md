@@ -160,6 +160,7 @@ How: [persistence](persistence.md).
 | Authored content | In | YAML archives, written by reflection |
 | [Saves](glossary.md#save) | In | A versioned binary format with its own [migrations](glossary.md#migration), written durably |
 | Settings and key bindings | In | Layered configuration in the user's settings file, apart from saves |
+| A save and a changed level | In | Things named by the content that made them, so a load takes the level's still parts and keeps the rest ([J160](kanban/03-done/simulation/p1-ft-j160-authored-things-known-by-name.md)) |
 | What a save holds beyond the world | Manifest | The game's state, in a format of the game's, which the save carries unread |
 
 ## Files, packs and mods

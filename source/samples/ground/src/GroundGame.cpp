@@ -220,6 +220,7 @@ void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegis
 	Physics::VehicleParts &parts = Physics::VehicleParts::Attach(world, physics);
 	parts.Define(definitions);
 	m_pParts = &parts;
+	Sim::AuthoredThings::Attach(world);
 	world.ShowInSnapshots<WheelDrops>();
 	Ecs::SystemDescription rover{
 	    "ground.rover",
@@ -421,6 +422,7 @@ void GroundGame::SceneLoaded(App::Shell &shell)
 
 void GroundGame::Loaded(App::Shell &shell)
 {
+	MendGround(shell.World());
 	BindProxy(shell);
 	const entt::registry &world = shell.World().Registry();
 	const auto *controls =

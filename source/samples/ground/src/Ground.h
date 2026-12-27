@@ -5,8 +5,10 @@
 
 #include <cstdint>
 #include <string_view>
+#include <vector>
 
 #include <jettison/physics/Flight.h>
+#include <jettison/sim/Authored.h>
 #include <jettison/sim/Controller.h>
 
 namespace Jettison::Physics
@@ -81,6 +83,16 @@ void DefineGround(Physics::PhysicsWorld &physics);
 // (Course.h) with its gate shut (Jointed.h); returns the rover.
 entt::entity MakeGround(
     Sim::SimWorld &world, const Physics::VehicleParts &parts, Sim::Controller player);
+
+// The content the sample's things are named in (Sim::Authored): it has the one piece.
+inline constexpr std::string_view kLevel = "ground";
+
+// The walker's steps, its landing and its ramp as the content has them now, each still.
+std::vector<Sim::AuthoredThing> WalkerSteps();
+
+// Brings the world's steps to the content's: makes them at its start, and for what loads a save of it,
+// once it has, puts them as they are now.
+void MendGround(Sim::SimWorld &world);
 
 // The rover, the one entity the world has with a Sim::Helm, or null for none.
 entt::entity FindRover(const entt::registry &world);

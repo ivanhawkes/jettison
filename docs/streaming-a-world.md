@@ -1,8 +1,9 @@
 # Streaming a world
 
 How a world too large to load at once would work here
-([J154](kanban/03-done/process/p2-dl-j154-streaming-a-world-designed.md)). It is a design, and none
-of it is built. Ground comes first
+([J154](kanban/03-done/process/p2-dl-j154-streaming-a-world-designed.md)). It is a design, and of it
+only what a [save](#saves) needs is built
+([J160](kanban/03-done/simulation/p1-ft-j160-authored-things-known-by-name.md)). Ground comes first
 ([J136g](kanban/01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md)); the rest waits for a game.
 It is written now so that what is built before it does not stand in its way. Read
 [simulation](simulation.md) and [physics](physics.md) first.
@@ -140,8 +141,10 @@ Each thing made from content carries the piece and the name it has there. After 
 | A still part | The content's, always. A new version of a wall is simply there |
 | A thing with a state | The save's, where it stands included |
 | A thing new in the content | Made, as at the start |
-| A thing play destroyed | Stays gone: the piece's entity lists the names of those |
+| A thing play destroyed | Stays gone: the save lists the names of those by piece |
 | A thing the content dropped | Goes, and the log names it. A game that would keep it says so |
+
+This much [is built](persistence.md#a-save-and-a-changed-level), for a game that says what its content has.
 
 A new wall may stand where a player left a crate. Physics pushes them apart; a player inside one is
 for the game to move.
@@ -207,7 +210,6 @@ Paths are under `source/engine/` but for the sample's. *Now* is cheap and preven
 | File | What it does today | When |
 | --- | --- | --- |
 | `scene/src/Scene.cpp` | `Scene::Load` empties the scene first, and every id is in one flat list. No tree can be added or taken away by a file | Now, in J144 |
-| `source/samples/ground/src/Ground.cpp`, `sim/src/SimWorld.cpp` | Still ground is made at the start and saved as anything else is, with nothing to say what content it came from | Now: J160 |
 | `physics/src/PhysicsWorld.cpp`, shapes | `DefineShape` is for the start: built on the caller's thread, its definition kept beside Jolt's shape, never let go; a load refuses a name not defined | Later: a maker asked by name, as run-time frames have |
 | `physics/src/PhysicsWorld.cpp`, `Step` and `Save` | Walk and write every body, still ones too | Later: a body or two a piece keeps them few |
 | `physics/include/jettison/physics/Shape.h` | No height field | J136a |
@@ -235,7 +237,7 @@ of a piece from a cold disk.
 
 | Card | Priority | What |
 | --- | --- | --- |
-| J160 Authored things known by name | p1 | So a save and a changed level can agree |
+| J160 Authored things known by name | Done | So a save and a changed level can agree |
 | J136g Ground in clusters | p6 | The first two steps, for ground |
 | J162 Ground held by keepers | p3 | The last two |
 

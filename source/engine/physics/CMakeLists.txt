@@ -45,6 +45,7 @@ jettison_add_module(physics
 		src/SnapshotPicker.cpp
 	TEST_LIBRARIES jettison_test_support
 	TESTS
+		tests/AuthoredTests.cpp
 		tests/CharacterTests.cpp
 		tests/CollisionFileTests.cpp
 		tests/JointTests.cpp

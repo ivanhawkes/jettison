@@ -189,7 +189,7 @@ exercise. Every hook does nothing by default. These are the ones the ground samp
 | `AddCommands` | As the shell is made | `lander` and `part`, which work the lander, `gate` and `trailer`, and `drive`, the rover |
 | `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation and the lander's parts, before the scene's update, as the rover's wheels are, the lander's landing and its lamp, and the rover's engine, before the shell's sound |
 | `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the rover's, the walker's, the lander's, the cones', the gate's and any trailer's proxies and draws the proving ground, takes the drive context |
-| `Loaded` | A save loaded into the world | Finds the rover, the walker and the lander again and takes their saved controls as the last sent |
+| `Loaded` | A save loaded into the world | [Mends](persistence.md#a-save-and-a-changed-level) the walker's steps, named content, to what the sample has now; finds the rover, the walker and the lander again and takes their saved controls as the last sent |
 | `WriteSave`, `ReadSave` | A save written; a save about to load | Marks its saves with a `ground` detail, and refuses a save without it |
 | `OpenUi` | Once the game UI is made | Its settings screen's data model, the player's palette and [display settings](app-shell.md#display-settings) (`ui/settings.rml`, shown by the console's `document ui/settings.rml`) |
 | `PollInput` | The input phase | Sends the rover's controls when the keys change, the walker's when its stroll does, and the lander's as its height asks |
@@ -228,6 +228,8 @@ a session over the sample's content, as the shell does, and checks that:
   sends nothing more once it is there;
 - the game drives the rover from the keys, and a save loaded with W held stops it once the keys are
   read again;
+- a save from before the walker's steps were changed loads with the steps as they are now and the rover where it was
+  left, one destroyed stays destroyed, and two loads give one hash;
 - the game loads its own saves, and refuses another game's;
 - its settings screen switches the game UI's palette live: Latte clicked, then Mocha, its buttons'
   grounds are drawn in each, the one in use marked;
@@ -302,7 +304,7 @@ integration](game-integration.md#checking-manifest-before-a-capability)).
 
 - `source/samples/ground`: `GroundGame.h`, `RoverInput.h`, `src/Ground.cpp`,
   `src/Rover.cpp`, `src/Wheels.cpp`, `src/Course.cpp`, `src/Jointed.cpp`, `tests/GroundTests.cpp`,
-  `tests/CourseTests.cpp`, `tests/JointedTests.cpp`.
+  `tests/CourseTests.cpp`, `tests/JointedTests.cpp`, `tests/AuthoredTests.cpp`.
 - `source/test`: `main.cpp` (`render_test`), `content/`, `frames/`, `consumer/`.
 - `source/engine/app/include/jettison/app/Game.h`,
   `source/engine/host/include/jettison/host/Session.h`.

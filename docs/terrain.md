@@ -198,7 +198,7 @@ and height.
 | Placed by | The GPU, about the camera | The cook, into the cluster's [definition](streaming-a-world.md#what-a-piece-is) |
 | A server | Knows nothing of it | Reads it, as [world content](files-and-mods.md#the-servers-world-content) |
 | A player may thin it out | Yes | No |
-| Named for a [save](kanban/01-to-do/simulation/p1-ft-j160-authored-things-known-by-name.md) | No | By layer, square and number, so repainting one place renames nothing elsewhere |
+| Named for a [save](kanban/03-done/simulation/p1-ft-j160-authored-things-known-by-name.md) | No | By layer, square and number, so repainting one place renames nothing elsewhere |
 
 What a wheel or a foot would strike has to be solid, or it is driven through: as a guide, 10 cm and
 up.

@@ -34,7 +34,7 @@ tracing](../../../rendering.md#ray-tracing)). That holds for ten thousand; a mea
   player may thin it out.
 - **Solid** (boulders, logs, trunks; as a guide 10 cm and up): placed by the cook into the cluster's definition, so
   that a server has them, a compound a tile. Named by layer, square and number, so that repainting one place renames
-  nothing elsewhere ([J160](../simulation/p1-ft-j160-authored-things-known-by-name.md)). A felled one becomes an
+  nothing elsewhere ([J160](../../03-done/simulation/p1-ft-j160-authored-things-known-by-name.md)). A felled one becomes an
   entity; how it leaves the compound is to be settled here.
 - **Colour** tinted by the far colour ([J136h](p6-ft-j136h-ground-seen-from-far-off.md)).
 - **Drawing** with no record a plant on the CPU, culled on the GPU as the meshlets are.

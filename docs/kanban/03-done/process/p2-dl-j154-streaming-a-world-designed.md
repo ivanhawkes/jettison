@@ -35,7 +35,7 @@ makes hard, by file. No code changed.
 - **A loose body stops at the edge of ground not held**, and goes on when it is (the user's).
 
 **Met:** the document answers each question, the user agreed it, and the cards it calls for are written:
-[J160](../../01-to-do/simulation/p1-ft-j160-authored-things-known-by-name.md) and
+[J160](../simulation/p1-ft-j160-authored-things-known-by-name.md) and
 [J161](../simulation/p3-ft-j161-ground-that-steering-does-not-go-round.md), with lines in J144, J136a and
 J156.
 

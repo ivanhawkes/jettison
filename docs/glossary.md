@@ -29,6 +29,12 @@ One of the animations an entity plays at once, applied in order: a clip or a ble
 and a joint mask, so a face or an upper body plays over what is below. Not a scene's
 [layer](#layer). Planned: see [characters](characters.md).
 
+### Authored thing
+
+An entity that knows what made it: a piece of the game's content, such as a level, and its name there
+(`Sim::Authored`), so a save and a level changed since can agree. See
+[persistence](persistence.md#a-save-and-a-changed-level).
+
 ### Behaviour tree
 
 A tree of nodes, defined as data (`Ai::BehaviourDefinition`), that runs an entity through a sequence

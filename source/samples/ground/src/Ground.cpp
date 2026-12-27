@@ -189,16 +189,7 @@ entt::entity MakeGround(
 	    walker, Physics::Body{Physics::BodyKind::Character, std::string{kWalkerShape}, kWalkerMass});
 	registry.emplace<Physics::Character>(
 	    walker, Physics::Character{.gridColumns = kWalkerGridColumns, .gridRows = kWalkerGridRows});
-	for (const Tread &tread : kTreads)
-	{
-		const entt::entity entity = registry.create();
-		registry.emplace<Sim::Transform>(
-		    entity,
-		    Sim::Transform{tread.centre, glm::angleAxis(tread.slope, glm::dvec3{1.0, 0.0, 0.0})});
-		registry.emplace<Sim::InFrame>(entity, GroundFrame());
-		registry.emplace<Physics::Body>(
-		    entity, Physics::Body{Physics::BodyKind::Static, std::string{tread.shape}});
-	}
+	MendGround(world);
 
 	const entt::entity pad = registry.create();
 	registry.emplace<Sim::Transform>(pad, Sim::Transform{kPadPlace});
@@ -221,6 +212,32 @@ entt::entity MakeGround(
 	MakeCourse(registry);
 	MakeGate(registry);
 	return rover;
+}
+
+
+std::vector<Sim::AuthoredThing> WalkerSteps()
+{
+	std::vector<Sim::AuthoredThing> steps;
+	for (const Tread &tread : kTreads)
+		steps.push_back(
+		    {std::string{tread.shape}, true,
+		     [&tread](entt::registry &registry, entt::entity entity)
+		     {
+			     registry.emplace<Sim::Transform>(
+			         entity, Sim::Transform{
+			                     tread.centre, glm::angleAxis(tread.slope, glm::dvec3{1.0, 0.0, 0.0})});
+			     registry.emplace<Sim::InFrame>(entity, GroundFrame());
+			     registry.emplace<Physics::Body>(
+			         entity, Physics::Body{Physics::BodyKind::Static, std::string{tread.shape}});
+		     }});
+	return steps;
+}
+
+
+void MendGround(Sim::SimWorld &world)
+{
+	dynamic_cast<Sim::AuthoredThings &>(*world.FindService(Sim::AuthoredThings::kServiceName))
+	    .Reconcile(kLevel, WalkerSteps());
 }
 
 

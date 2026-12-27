@@ -11,6 +11,7 @@ jettison_add_module(sim
 		serialise
 		vfs
 	HEADERS
+		include/jettison/sim/Authored.h
 		include/jettison/sim/CommandQueue.h
 		include/jettison/sim/Controller.h
 		include/jettison/sim/Events.h
@@ -23,6 +24,7 @@ jettison_add_module(sim
 		include/jettison/sim/Snapshot.h
 		include/jettison/sim/Stepper.h
 	SOURCES
+		src/Authored.cpp
 		src/CommandQueue.cpp
 		src/Controller.cpp
 		src/DefinitionRegistry.cpp
@@ -34,6 +36,7 @@ jettison_add_module(sim
 		src/Stepper.cpp
 	TEST_LIBRARIES jettison_test_support
 	TESTS
+		tests/AuthoredTests.cpp
 		tests/DefinitionTests.cpp
 		tests/FastForwardTests.cpp
 		tests/PredictorTests.cpp

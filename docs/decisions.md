@@ -402,6 +402,16 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   are still checked, so a file of another version is refused by name, and a field whose meaning or
   type changes takes a new name. The first build given to anyone outside the two repositories sets
   the baseline: from then on every format change carries a step. [Persistence](persistence.md)
+- **What content made is known by name, and a load is mended by one call of the game's** (2026-12-27,
+  [J160](kanban/03-done/simulation/p1-ft-j160-authored-things-known-by-name.md)). The game gives what its content has
+  now, in the same call that made it at the start, so there is one way to make a thing. A still thing is made again
+  apart and its components moved over its entity's, so its identifier stands, and nothing changes where nothing differs.
+  What play destroyed is each name whose entity is gone, found as a save is written, rather than told by a signal or a
+  call that a game could forget; so the names are a service's and need no entity a piece. A load takes a body of such a
+  thing whose shape the content no longer has, or taking away a step with its shape would lose every save. The
+  engine never calls it, as only the game knows a load of a save from a client's prediction going back.
+  Rejected: the component saying whether a thing is still, which is the content's to change; so `keep` is asked of a
+  dropped wall too. [Persistence](persistence.md#a-save-and-a-changed-level)
 
 ## Files, packs and mods
 

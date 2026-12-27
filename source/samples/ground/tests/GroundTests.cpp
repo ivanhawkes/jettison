@@ -823,13 +823,25 @@ TEST_CASE("Ground: the game drives its rover from the keys, through a save held 
 	CHECK(wheels == 4);
 	CHECK(turned == 2);
 
-	// Saved with W held, then let go, then loaded: the keys, still let go, stop the rover again.
+	// Saved with W held, then let go, then loaded: the keys, still let go, stop the rover again. The
+	// ground under it had a step elsewhere, as a level since changed would have.
+	const auto step = [&world = shell.world]() -> glm::dvec3 &
+	{
+		const auto &things = dynamic_cast<Sim::AuthoredThings &>(
+		    *world.FindService(Sim::AuthoredThings::kServiceName));
+		return world.Registry()
+		    .get<Sim::Transform>(things.Find(Sample::kLevel, "step-1"))
+		    .position;
+	};
+	const glm::dvec3 stepAt = step();
+	step().x += 1.0;
 	const std::vector<std::byte> saved = shell.world.Save();
 	shell.input.SetButton(Character('w'), false);
 	Frame(game, shell);
 	CHECK(controls().linear.z == 0.0f);
 	shell.world.Load(saved);
 	game.Loaded(shell);
+	CHECK(step() == stepAt);
 	REQUIRE(controls().linear.z == -1.0f);
 	Frame(game, shell);
 	CHECK(controls().linear.z == 0.0f);
