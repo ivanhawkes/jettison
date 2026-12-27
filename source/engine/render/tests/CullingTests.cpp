@@ -423,3 +423,18 @@ TEST_CASE("Culling: a draw narrower than a pixel in two of its directions is too
 	// So is anything near the camera, however small.
 	CHECK(seen({0.01, 0.01, 0.01}, 0.0));
 }
+
+
+TEST_CASE(
+    "Culling: a tree goes over to its parts as the leaves of what it is far off grow on the screen")
+{
+	constexpr double kGrain = 0.1;
+	LodSelection selection;
+	selection.pixelsPerRadian = 1000.0;
+	const auto share = [&](double distance)
+	{ return TreePartsShare(kGrain, {glm::dvec3{0.0, 0.0, -distance}, 0.0}, selection); };
+	CHECK(share(kGrain * 1000.0 / kTreePartsFrom + 1.0) == 0.0f);
+	CHECK(share(kGrain * 1000.0 / kTreePartsWhole - 1.0) == 1.0f);
+	const float between = share(kGrain * 1000.0 / ((kTreePartsFrom + kTreePartsWhole) / 2.0));
+	CHECK(between == doctest::Approx(0.5f));
+}

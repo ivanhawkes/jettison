@@ -21,6 +21,7 @@
 #endif
 #include "lighting.glsl"
 #include "mesh_tex_coords.glsl"
+#include "through.glsl"
 #include "wrinkles.glsl"
 #ifdef GROUND
 #include "ground.glsl"
@@ -103,6 +104,8 @@ const uint kSkinLobes = 22u;
 const uint kReflectionRoughness = 23u;
 // x: one where the colour's red is the share of the light from all round that is seen from there.
 const uint kSkySeen = 25u;
+// x: the share of the sun's light that comes through the surface (through.glsl).
+const uint kThrough = 26u;
 
 // Where the iris's centre is in the eyeball's base colour map, as MetaHuman paints it.
 const vec2 kIrisCentre = vec2(0.5);
@@ -134,8 +137,9 @@ const uint kVariantAlphaBlend = 1u << 8u;
 layout(constant_id = 2) const uint kAlphaTestVariant = 9u;
 const uint kVariantAlphaTest = 1u << kAlphaTestVariant;
 const uint kVariantDoubleSided = 1u << 10u;
-const uint kVariantsNotLobes =
-    kVariantWrinkles | kVariantEye | kVariantAlphaBlend | kVariantAlphaTest | kVariantDoubleSided;
+const uint kVariantThrough = 1u << 12u;
+const uint kVariantsNotLobes = kVariantWrinkles | kVariantEye | kVariantAlphaBlend | kVariantAlphaTest |
+                               kVariantDoubleSided | kVariantThrough;
 #endif
 // Its depth is the prepass's (PipelineCache.h's kDepthLaidConstant), which faded it out already.
 layout(constant_id = 1) const bool kDepthLaid = false;
@@ -607,9 +611,20 @@ void main()
 	// Whether it darkens only varies by pixel, and the lighting takes no derivatives (lighting.glsl's
 	// lookups are explicit), so a pixel may skip it on its own; the debug view's choice is the frame's.
 	vec3 lit = vec3(0.0);
+	vec3 sunlight = vec3(1.0);
+#ifndef TRIPLANAR
+	if ((kVariants & kVariantThrough) != 0u)
+	{
+		float front;
+		sunlight *= SunThrough(
+		    normal, fragRenderPosition, frame.sunDirection.xyz, MaterialParameter(kThrough).x, front);
+		lobes.dielectricF0 *= front;
+		lobes.dielectricF90 *= front;
+	}
+#endif
 	if (!showWrinkles && !darkensOnly)
 		lit = ShadeSurfaceSunlit(
-		    surface, lobes, normal, fragRenderPosition, vec3(1.0), access * surfaceTexel.r);
+		    surface, lobes, normal, fragRenderPosition, sunlight, access * surfaceTexel.r);
 #ifdef GROUND
 	vec3 colour = lit;
 #else

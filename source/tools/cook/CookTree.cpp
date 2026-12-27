@@ -53,6 +53,7 @@
 #include <jettison/geometry/Opacity.h>
 #include <jettison/geometry/Terrain.h>
 #include <jettison/geometry/TextureMap.h>
+#include <jettison/geometry/Tree.h>
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/math/Integer.h>
 #include <jettison/physics/CollisionFile.h>
@@ -1365,7 +1366,7 @@ class TreeCook
 		const std::string modelPath =
 		    ownModel ? MetaHumanModelPath(*metaHuman, m_source, source.path) : source.path;
 		const Source reading{modelPath, source.kind, source.outputs};
-		const auto pFile = [&]
+		auto pFile = [&]
 		{
 			if (ownModel)
 				return Geometry::GltfFile::Parse(
@@ -1377,6 +1378,9 @@ class TreeCook
 		}();
 		if (ownModel)
 			CheckMetaHumanModel(*metaHuman, directory, source.path, *pFile);
+		if (settings.tree)
+			pFile = Geometry::GltfFile::Parse(
+			    Geometry::WriteTree(*pFile), source.outputs.front(), directory);
 		const fastgltf::Asset &asset = pFile->Asset();
 		RefuseMaterialExtensions(asset, modelPath);
 		const std::vector<ColourSpace> spaces = ImageColourSpaces(asset, modelPath);

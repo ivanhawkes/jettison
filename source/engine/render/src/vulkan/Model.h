@@ -148,7 +148,9 @@ struct GpuMeshletHeader
 	std::uint32_t pageOffset{};
 	std::uint32_t pageCount{};
 	std::uint32_t feedbackOffset{};
-	std::uint32_t unused{};
+
+	// Where a tree's part's places start (GpuTreePlace), 0 for any other model.
+	std::uint32_t placeOffset{};
 };
 static_assert(sizeof(GpuMeshletHeader) == 32);
 static_assert(offsetof(GpuMeshletHeader, cullOffset) == 0);
@@ -158,6 +160,22 @@ static_assert(offsetof(GpuMeshletHeader, meshletCount) == 12);
 static_assert(offsetof(GpuMeshletHeader, pageOffset) == 16);
 static_assert(offsetof(GpuMeshletHeader, pageCount) == 20);
 static_assert(offsetof(GpuMeshletHeader, feedbackOffset) == 24);
+static_assert(offsetof(GpuMeshletHeader, placeOffset) == 28);
+
+// Where a tree's part stands in the tree (Geometry::TreePlace), as meshlets.glsl's TreePlace: its turn
+// a quaternion as four snorm16.
+struct GpuTreePlace
+{
+	glm::vec3 at{0.0f};
+	float scale{1.0f};
+	glm::uvec2 turn{0u};
+	std::uint32_t bone{0};
+	std::uint32_t unused{0};
+};
+static_assert(sizeof(GpuTreePlace) == 32);
+static_assert(offsetof(GpuTreePlace, scale) == 12);
+static_assert(offsetof(GpuTreePlace, turn) == 16);
+static_assert(offsetof(GpuTreePlace, bone) == 24);
 
 // A meshlet's draw entry, as MeshletDrawEntry: its page, by its index in the page table; its first
 // vertex in the page; its triangles, from the page's stream table; its vertices (low 16 bits) and
@@ -442,6 +460,14 @@ class Model
 	VkDeviceAddress m_meshletAddress{0};
 	std::vector<MeshletRange> m_meshletRanges;
 
+	// A tree far off's parts, which its set owns too and it is drawn by from near (docs/trees.md); and
+	// how large its triangles are, in metres: the side of the square that two of its mean one make.
+	std::vector<const Model *> m_parts;
+	float m_grain{0.0f};
+
+	// Where a tree's part stands in it, once for each time; none for any other model.
+	std::vector<GpuTreePlace> m_places;
+
 	// Its id in the streamer, 0 for none.
 	std::uint64_t m_meshletStream{0};
 
@@ -492,6 +518,11 @@ class Model
 	}
 
   private:
+	friend struct ModelSet;
+
+	// m_grain, from its triangles.
+	void MeasureGrain();
+
 	void ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std::size_t skinJoints);
 
 	// The levels laid out coarsest first, so each count of them is a run of the indices and the
@@ -592,11 +623,11 @@ std::unique_ptr<const ModelMeshlets> ReadModelMeshlets(
 MeshletGeometry PackMeshlets(
     const ModelMeshlets &meshlets, const Geometry::GltfFile &glb, std::size_t mesh);
 
-// A model file's geometry: a Model for each of its meshes that a node draws, by the mesh's index in
-// the file, and null for one no node draws. A rig's mesh nodes (Animation::RigMesh) name their
-// meshes by the same index, and every node drawing one mesh shares its Model. The node hierarchy,
-// skins and clips are the animation module's to read from the same parse (Animation::ReadGltfRig),
-// so the file is read once for both. A procedural shape is a set of one.
+// A model file's geometry: a Model for each of its meshes that a node draws, or that is a part of the
+// tree it is, by the mesh's index in the file, and null for any other. A rig's mesh nodes
+// (Animation::RigMesh) name their meshes by the same index, and every node drawing one mesh shares its
+// Model. The node hierarchy, skins and clips are the animation module's to read from the same parse
+// (Animation::ReadGltfRig), so the file is read once for both. A procedural shape is a set of one.
 struct ModelSet
 {
 	std::vector<std::unique_ptr<Model>> meshes;

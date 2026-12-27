@@ -18,6 +18,7 @@
 #include "rays.glsl"
 #endif
 #include "lighting.glsl"
+#include "through.glsl"
 
 // mesh.program.yaml's.
 const uint kBaseColor = 0u;
@@ -37,14 +38,6 @@ layout(location = 0) out vec4 outColor;
 const float kRootLight = 0.3;
 const float kOpenHeight = 0.8;
 
-// The least a blade faces the sun by: it is lit on whichever of its sides does, and so none is dark all over.
-const float kLeastFacing = 0.15;
-
-// How narrowly the light through a leaf goes on the way it came, and how much brighter that is than what the leaf sends
-// back, being all but its pigment's.
-const float kThroughNarrow = 4.0;
-const float kThroughBright = 2.5;
-
 // How much of what a leaf by itself mirrors is seen, those round it standing in the way of the rest.
 const float kLeafMirrors = 0.3;
 
@@ -58,14 +51,10 @@ void main()
 	readsShadowMasks = true;
 #endif
 
-	// What comes through is lit as the rest is, and shadowed with it, so it is a share more of the sun's.
-	vec3 toSun = frame.sunDirection.xyz;
-	float facing = dot(normal, toSun);
-	normal = normalize(normal + toSun * max(kLeastFacing - facing, 0.0));
-	facing = max(facing, kLeastFacing);
-	float against = pow(max(dot(normalize(fragRenderPosition), toSun), 0.0), kThroughNarrow);
-	vec3 sunlight =
-	    vec3(open) * (1.0 + fragPlant.y * kThroughBright * against * fragPlant.x / max(facing, 0.3));
+	float front;
+	vec3 sunlight = vec3(open) * SunThrough(
+	                                 normal, fragRenderPosition, frame.sunDirection.xyz,
+	                                 fragPlant.y * fragPlant.x, front);
 
 	Surface surface = Surface(colour, 0.0, clamp(MaterialParameter(kMetallicRoughness).y, 0.0, 1.0));
 	Lobes lobes = NoLobes();

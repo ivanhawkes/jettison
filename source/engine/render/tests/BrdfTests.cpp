@@ -411,7 +411,7 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	    Jettison::Core::ReadTextFile(
 	        std::filesystem::path{JETTISON_ASSET_SOURCE_DIR} / "shaders" / "mesh.program.yaml"),
 	    "mesh");
-	REQUIRE(program.variants.size() == 12);
+	REQUIRE(program.variants.size() == 13);
 	const auto bit = [&](std::size_t variant) { return 1u << variant; };
 	CHECK(program.variants[0].name == "specular");
 	CHECK(bit(0) == Glsl::kLobeSpecular);
@@ -494,7 +494,7 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(DoubleSided(program, bit(10) | bit(8) | bit(9)));
 	CHECK_FALSE(DoubleSided(program, bit(10) | Glsl::kLobeTransmission));
 
-	// Last, hair, a lobe again, by mesh.frag's kHair parameter and kHairTangentTexture slot; masked and
+	// Then hair, a lobe again, by mesh.frag's kHair parameter and kHairTangentTexture slot; masked and
 	// double-sided as its cards are, it is still drawn with the opaque surfaces.
 	CHECK(program.variants[11].name == "hair");
 	CHECK(bit(11) == Glsl::kLobeHair);
@@ -506,6 +506,11 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 	CHECK(
 	    Jettison::Geometry::BlendOf(program, Glsl::kLobeHair | bit(9) | bit(10)) ==
 	    ProgramBlend::Masked);
+
+	// Last, a leaf's light through it, mesh.frag's kVariantThrough, by its kThrough parameter.
+	CHECK(program.variants[12].name == "through");
+	CHECK(program.parameters.at(25).name == "through");
+	CHECK(Jettison::Geometry::BlendOf(program, bit(12)) == ProgramBlend::Opaque);
 }
 
 

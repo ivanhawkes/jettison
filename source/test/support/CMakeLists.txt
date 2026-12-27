@@ -1,8 +1,8 @@
 # What the engine's suites share, and a game's suites may link too (Jettison::TestSupport): a scratch
 # directory of a run's own, the log's records captured, a refusal's message and a text check, and an
 # ImGui context with no renderer. Built whatever the configuration, as Manifest's suites link it from
-# a build of the engine with no suites of its own; HeadlessImGui.h needs imgui, which a suite that
-# includes it links itself.
+# a build of the engine with no suites of its own; HeadlessImGui.h needs imgui, and TreeSource.h, a tree of
+# parts' glTF, geometry and fastgltf, which a suite that includes one links itself.
 add_library(jettison_test_support STATIC
 	src/LogCapture.cpp
 	src/Scratch.cpp
@@ -13,6 +13,7 @@ target_sources(jettison_test_support PUBLIC FILE_SET HEADERS BASE_DIRS include F
 	include/jettison/test/HeadlessImGui.h
 	include/jettison/test/LogCapture.h
 	include/jettison/test/Scratch.h
+	include/jettison/test/TreeSource.h
 )
 target_link_libraries(jettison_test_support PUBLIC jettison_core PRIVATE jettison_warnings)
 set_target_properties(jettison_test_support PROPERTIES FOLDER "Test")

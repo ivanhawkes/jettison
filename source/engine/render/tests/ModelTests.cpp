@@ -10,6 +10,7 @@
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Meshlets.h>
+#include <jettison/geometry/Tree.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/render/Culling.h>
 #include <jettison/render/FrameData.h>
@@ -19,6 +20,7 @@
 
 #include <jettison/test/Checks.h>
 #include <jettison/test/Scratch.h>
+#include <jettison/test/TreeSource.h>
 
 #include <doctest/doctest.h>
 #include <fastgltf/core.hpp>
@@ -30,6 +32,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -1562,4 +1565,26 @@ TEST_CASE("a model's meshlets packed for the meshlet stages draw its finest leve
 	ModelMeshlets cut = meshlets;
 	cut.decoded[0].pop_back();
 	CHECK_THROWS_WITH_AS(PackMeshlets(cut, *pGlb, 0), doctest::Contains("page 0"), std::runtime_error);
+}
+
+
+TEST_CASE(
+    "Models: a tree far off has its parts, each once, with its places and how large its triangles are")
+{
+	const auto source = Geometry::GltfFile::Parse(Test::MakeTree("far-branch"), "tree.glb");
+	const auto raw = Geometry::GltfFile::Parse(Geometry::WriteTree(*source), "tree.glb");
+	const auto cooked = Geometry::GltfFile::Parse(Geometry::CookModel(*raw, {}, "key"), "tree.glb");
+	const std::unique_ptr<ModelSet> pSet = ModelSet::FromGltf(*cooked);
+	REQUIRE(pSet->meshes.size() == 3);
+	const Model &far = *pSet->meshes.front();
+	REQUIRE(far.m_parts.size() == 2);
+	CHECK(far.m_places.empty());
+	const Model &branch = *far.m_parts[1];
+	REQUIRE(branch.m_places.size() == 2);
+	CHECK(branch.m_places[1].at.y == doctest::Approx(Test::kTreeBoneHeight));
+	CHECK(branch.m_places[1].scale == doctest::Approx(2.0f));
+	CHECK(branch.m_places[1].bone == 1);
+
+	// Two triangles of half a square metre and one of two.
+	CHECK(far.m_grain == doctest::Approx(std::sqrt(2.0f)));
 }

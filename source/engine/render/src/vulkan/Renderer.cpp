@@ -105,8 +105,11 @@ struct MeshletPushConstants
 	VkDeviceAddress counts{0};
 	uint32_t stamp{0};
 	MeshletOcclusion occlusion{MeshletOcclusion::Off};
+	uint32_t places{0};
+	uint32_t firstRow{0};
 };
-static_assert(sizeof(MeshletPushConstants) == 64);
+static_assert(sizeof(MeshletPushConstants) == 72);
+static_assert(offsetof(MeshletPushConstants, places) == 64);
 static_assert(offsetof(MeshletPushConstants, stamp) == 56);
 static_assert(offsetof(MeshletPushConstants, counts) == 48);
 static_assert(offsetof(MeshletPushConstants, kept) == 40);
@@ -3073,7 +3076,8 @@ void Renderer::WriteRays(
 				whole[draw] = batch.key.lod;
 
 	// How far off each draw ambient occlusion's rays start, whose pixels know their draw and not which
-	// of its instances: while it changes its level, by the further of the two.
+	// of its instances: while it changes its level, or is drawn by its tree's parts, by the further of
+	// the two.
 	std::vector<glm::vec2> lifts(draws.size());
 	if (m_frameRayOcclusion)
 		m_workers.ParallelFor(
@@ -3086,8 +3090,9 @@ void Renderer::WriteRays(
 				    lifts[draw] = {
 				        std::max(
 				            DrawStray(draws[draw], draw, false),
-				            m_drawFromLods[draw] != kNoLevel ? DrawStray(draws[draw], draw, true)
-				                                             : 0.0f),
+				            m_drawFromLods[draw] != kNoLevel || m_drawLevelFades[draw] < 1.0f
+				                ? DrawStray(draws[draw], draw, true)
+				                : 0.0f),
 				        pixelAngle *
 				            (m_drawMeshlets[draw] ? CutLiftPixels(m_lodThreshold) : kRayLiftPixels)};
 			    }
@@ -3485,13 +3490,13 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	// A draw goes by meshlets where the path is on, its model has them, it is at rest, and each of its
 	// finest primitives' materials is opaque with a meshlet variant; it is then of its finest level,
 	// whose meshlets' cut stands for the level of detail.
+	const auto drawable = [](const MaterialBinding &material)
+	{ return !material.transparent && VkPipeline{material.meshletPipeline} != VK_NULL_HANDLE; };
 	const auto byMeshlets = [&](std::size_t drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
 		if (!m_meshlets || draw.Deformed() || !draw.model->HasMeshlets())
 			return false;
-		const auto drawable = [](const MaterialBinding &material)
-		{ return !material.transparent && VkPipeline{material.meshletPipeline} != VK_NULL_HANDLE; };
 		if (const MaterialBinding *material = m_drawMaterials[drawIndex]; material != nullptr)
 			return drawable(*material);
 		const ModelLod &finest = draw.model->m_lods.front();
@@ -3499,6 +3504,26 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			if (!drawable(m_pMaterials->Ensure(*draw.model, draw.model->MaterialPrimitive(index))))
 				return false;
 		return true;
+	};
+
+	// How far a draw has gone over to its tree's parts (TreePartsShare), which go by meshlets alone and
+	// by their own materials.
+	const auto partsShare = [&](std::size_t drawIndex)
+	{
+		const SceneDrawCommand &draw = draws[drawIndex];
+		if (draw.model->m_parts.empty() || m_drawMaterials[drawIndex] != nullptr)
+			return 0.0f;
+		for (const Model *pPart : draw.model->m_parts)
+		{
+			if (!pPart->HasMeshlets())
+				return 0.0f;
+			for (std::uint32_t index = 0; index < pPart->m_lods.front().primitiveCount; ++index)
+				if (!drawable(m_pMaterials->Ensure(*pPart, pPart->MaterialPrimitive(index))))
+					return 0.0f;
+		}
+		const float share =
+		    TreePartsShare(double{draw.model->m_grain} * draw.scale, draw.bounds, m_frameLods);
+		return DrawFades(draws, drawIndex) ? share : std::floor(share);
 	};
 
 	// Whether a draw by meshlets has a double-sided material, whose back faces its meshlets' cones
@@ -3592,8 +3617,11 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		if (meshlets[drawIndex] != 0)
 		{
 			m_drawFromLods[drawIndex] = kNoLevel;
-			m_drawLevelFades[drawIndex] = 1.0f;
 			m_entityLods[drawIndex].change = {m_drawLods[drawIndex]};
+
+			// Its tree's parts are what a level it is changing from is: they draw the rest of the
+			// dither's range.
+			m_drawLevelFades[drawIndex] = 1.0f - partsShare(drawIndex);
 		}
 
 		// The levels a draw drawn indexed wants, once whether the view or a cascade draws it.
@@ -3707,6 +3735,15 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			const auto stencil = m_drawOutlines[drawIndex] < kMaxOutlines
 			                         ? draw.stencil
 			                         : static_cast<std::uint8_t>(draw.stencil & ~kStencilOutlined);
+			const bool inParts = m_drawMeshlets[drawIndex] && m_drawLevelFades[drawIndex] < 1.0f;
+			if (inParts)
+				for (const Model *pPart : draw.model->m_parts)
+					inputs.push_back(
+					    {{pPart, 0, nullptr, stencil, BatchPrimitives::All, true, draw.mirrored},
+					     static_cast<std::uint32_t>(drawIndex) | kOutgoingLevel,
+					     nearest(draw.bounds)});
+			if (inParts && m_drawLevelFades[drawIndex] <= 0.0f)
+				continue;
 			inputs.push_back(
 			    {{draw.model, lodOf(drawIndex), material, stencil,
 			      split(passes, BatchPrimitives::Opaque), m_drawMeshlets[drawIndex], draw.mirrored},
@@ -3933,6 +3970,10 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 
 float Renderer::DrawStray(const SceneDrawCommand &draw, std::uint32_t drawIndex, bool outgoing) const
 {
+	// A tree's parts are not traced: rays meet the one mesh it is far off, whose leaves are as far from
+	// theirs as they are large.
+	if (outgoing && m_drawMeshlets[drawIndex])
+		return draw.model->m_grain * static_cast<float>(draw.scale);
 	std::optional<std::uint32_t> drawnLod;
 	if (!m_drawMeshlets[drawIndex])
 		drawnLod = outgoing ? m_drawFromLods[drawIndex] : m_drawLods[drawIndex];
@@ -4130,7 +4171,7 @@ void Renderer::PlanMeshletCheck(FrameData &frame)
 			{
 				GpuInstance &instance = m_instanceScratch[batch.firstInstance + index];
 				instance.meshlet.z = std::bit_cast<float>(kMeshletUnchecked);
-				if (count > kMeshletCheckMaxBits - bits)
+				if (count > kMeshletCheckMaxBits - bits || !batch.key.model->m_places.empty())
 					continue;
 				instance.meshlet.z = std::bit_cast<float>(bits);
 				frame.meshletCheckInstances.push_back(
@@ -4457,6 +4498,8 @@ void Renderer::WriteMaterials(
 			continue;
 		const TexelPixels &pixels = m_modelPixels[model];
 		m_pMaterials->EnsureModel(*model, time, m_materialParameters, pixels.view, pixels.cast);
+		for (const Model *pPart : model->m_parts)
+			m_pMaterials->EnsureModel(*pPart, time, m_materialParameters, pixels.view, pixels.cast);
 		slot = model;
 	}
 	const VkExtent2D extent = m_pSwapchain->GetExtents();
@@ -5211,22 +5254,27 @@ void Renderer::RecordMeshlets(
 	const VkDeviceAddress kept =
 	    view == 0 && !counted ? m_meshletPrepassKeptAddress : m_meshletKeptAddress;
 
+	// A row an instance, or, of a tree's part, one for each time it stands in each tree.
+	const auto places = static_cast<std::uint32_t>(model.m_places.size());
+
 	// The primitive's meshlets in runs of as many workgroups as every device takes along X, each
 	// run's instances in as many rows as it takes along Y and in all (MeshletDispatches).
-	for (const MeshletDispatch &dispatch :
-	     MeshletDispatches(range.meshletCount, batch.instanceCount, kMeshletTaskGroup))
+	for (const MeshletDispatch &dispatch : MeshletDispatches(
+	         range.meshletCount, batch.instanceCount * std::max(places, 1u), kMeshletTaskGroup))
 	{
 		const MeshletPushConstants pushConstants{
 		    {materialOffset, cascade, model.m_streamAddress},
 		    model.m_meshletAddress,
 		    range.firstMeshlet + dispatch.firstMeshlet,
 		    dispatch.meshletCount,
-		    batch.firstInstance + dispatch.firstInstance,
+		    batch.firstInstance,
 		    view,
 		    kept,
 		    counted ? m_meshletCountsAddress : 0,
 		    MeshletStreamer::Stamp(m_frameNumber),
-		    occlusion};
+		    occlusion,
+		    places,
+		    dispatch.firstInstance};
 		vkCmdPushConstants(
 		    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(MeshletPushConstants), &pushConstants);
 		m_pDeviceContext->DrawMeshTasks(commandBuffer, dispatch.groups, dispatch.rows);

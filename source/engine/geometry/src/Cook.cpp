@@ -1429,6 +1429,9 @@ std::vector<std::byte> CookModel(
 			found->second = CopyAccessor(source, out, writer, index);
 		return found->second;
 	};
+	for (fastgltf::Node &node : out.nodes)
+		for (fastgltf::Attribute &attribute : node.instancingAttributes)
+			attribute.accessorIndex = copy(attribute.accessorIndex);
 	out.skins = asset.skins;
 	for (auto &skin : out.skins)
 		if (skin.inverseBindMatrices)

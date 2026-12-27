@@ -63,6 +63,7 @@ struct FeetSettings
 //   uvSets: [unique, trim]
 //   colorSets: [base]
 //   feet: {left: foot.L, right: foot.R}
+//   tree: false
 struct Settings
 {
 	Geometry::LodSettings lod;
@@ -76,6 +77,9 @@ struct Settings
 	std::vector<std::string> uvSets;
 	std::vector<std::string> colorSets;
 	FeetSettings feet;
+
+	// Whether the model is a tree of parts, cooked as Geometry::WriteTree has it.
+	bool tree{false};
 };
 
 // A layer's name, which its errors and the cook key carry, and its text.

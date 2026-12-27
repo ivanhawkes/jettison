@@ -20,6 +20,7 @@ jettison_add_module(geometry
 		include/jettison/geometry/Tangents.h
 		include/jettison/geometry/Terrain.h
 		include/jettison/geometry/TextureMap.h
+		include/jettison/geometry/Tree.h
 	SOURCES
 		src/Cook.cpp
 		src/Extras.h
@@ -38,6 +39,7 @@ jettison_add_module(geometry
 		src/TextureMap.cpp
 		src/Thickness.cpp
 		src/Thickness.h
+		src/Tree.cpp
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/GeometryTests.cpp
@@ -47,6 +49,7 @@ jettison_add_module(geometry
 		tests/PoseDriverTests.cpp
 		tests/TangentTests.cpp
 		tests/TerrainTests.cpp
+		tests/TreeTests.cpp
 	PUBLIC_LIBRARIES
 		fastgltf
 	PRIVATE_LIBRARIES

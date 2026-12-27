@@ -515,6 +515,18 @@ void Model::SetMeshlets(MeshletGeometry geometry)
 	m_meshletTables = geometry.map.tables;
 	m_meshletMap = std::move(geometry.map);
 	m_meshletSource = std::move(geometry.source);
+	if (m_places.empty() || m_meshletBytes.empty())
+		return;
+
+	// A tree's part's places after the rest.
+	GpuMeshletHeader header;
+	std::memcpy(&header, m_meshletBytes.data(), sizeof header);
+	const std::size_t offset = Math::AlignUp(m_meshletBytes.size(), kStreamTableAlignment);
+	header.placeOffset = static_cast<std::uint32_t>(offset);
+	m_meshletBytes.resize(offset + (m_places.size() * sizeof(GpuTreePlace)));
+	std::memcpy(m_meshletBytes.data(), &header, sizeof header);
+	std::memcpy(
+	    m_meshletBytes.data() + offset, m_places.data(), m_places.size() * sizeof(GpuTreePlace));
 }
 
 

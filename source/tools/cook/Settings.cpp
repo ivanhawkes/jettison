@@ -46,7 +46,8 @@ void RegisterTypes()
 		    .Field<&Settings::textures>("textures", Attribute::Saved)
 		    .Field<&Settings::uvSets>("uvSets", Attribute::Saved)
 		    .Field<&Settings::colorSets>("colorSets", Attribute::Saved)
-		    .Field<&Settings::feet>("feet", Attribute::Saved);
+		    .Field<&Settings::feet>("feet", Attribute::Saved)
+		    .Field<&Settings::tree>("tree", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;

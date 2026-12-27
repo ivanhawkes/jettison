@@ -2,6 +2,7 @@
 
 #include <jettison/core/Log.h>
 #include <jettison/geometry/GltfFile.h>
+#include <jettison/geometry/Tree.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include <fastgltf/core.hpp>
@@ -10,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <format>
 #include <limits>
 #include <optional>
@@ -18,6 +20,8 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+
+#include <glm/gtc/packing.hpp>
 
 #include "RenderLog.h"
 
@@ -367,8 +371,14 @@ std::unique_ptr<ModelSet> ModelSet::FromGltf(const Geometry::GltfFile &file)
 		std::optional<std::size_t> &fewest = skinJoints[*node.meshIndex];
 		fewest = std::min(fewest.value_or(joints), joints);
 	}
-	if (std::ranges::none_of(skinJoints, [](const auto &joints) { return joints.has_value(); }))
+	const auto first =
+	    std::ranges::find_if(skinJoints, [](const auto &joints) { return joints.has_value(); });
+	if (first == skinJoints.end())
 		throw std::runtime_error("glTF model has no mesh node: " + path);
+	const auto whole = static_cast<std::size_t>(first - skinJoints.begin());
+	const std::vector<Geometry::TreePart> tree = Geometry::ReadTree(file);
+	for (const Geometry::TreePart &part : tree)
+		skinJoints.at(part.mesh) = 0;
 
 	// A model is named as its file, with its mesh's index when the file has several.
 	auto pSet = std::make_unique<ModelSet>();
@@ -379,6 +389,20 @@ std::unique_ptr<ModelSet> ModelSet::FromGltf(const Geometry::GltfFile &file)
 			pSet->meshes[mesh] = Model::FromGltf(
 			    file, mesh, *skinJoints[mesh],
 			    asset.meshes.size() == 1 ? path : std::format("{}#{}", path, mesh));
+	for (const Geometry::TreePart &part : tree)
+	{
+		Model &model = *pSet->meshes[part.mesh];
+		for (const Geometry::TreePlace &place : part.places)
+			model.m_places.push_back(
+			    {place.at, place.scale,
+			     glm::uvec2{
+			         glm::packSnorm2x16({place.turn.x, place.turn.y}),
+			         glm::packSnorm2x16({place.turn.z, place.turn.w})},
+			     place.bone, 0});
+		pSet->meshes[whole]->m_parts.push_back(&model);
+	}
+	if (!tree.empty())
+		pSet->meshes[whole]->MeasureGrain();
 
 	// Each authored level knows its group, so a draw of it finds the level its group is drawn at
 	// without the set: every member's mesh is drawn by its node alone (Geometry::FindLevelGroups).
@@ -407,6 +431,22 @@ std::unique_ptr<ModelSet> ModelSet::FromGltf(const Geometry::GltfFile &file)
 		    "images rather than library materials; cook it with jettison_cook",
 		    path);
 	return pSet;
+}
+
+
+void Model::MeasureGrain()
+{
+	double area = 0.0;
+	for (std::size_t corner = 0; corner + 2 < m_indices.size(); corner += 3)
+	{
+		const glm::vec3 &first = m_vertices[m_indices[corner]].pos;
+		area += double{glm::length(
+		    glm::cross(
+		        m_vertices[m_indices[corner + 1]].pos - first,
+		        m_vertices[m_indices[corner + 2]].pos - first))};
+	}
+	if (!m_indices.empty())
+		m_grain = static_cast<float>(std::sqrt(area / (static_cast<double>(m_indices.size()) / 3.0)));
 }
 
 

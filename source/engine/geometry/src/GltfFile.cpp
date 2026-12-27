@@ -1100,6 +1100,8 @@ void CheckIndices(const fastgltf::Asset &asset, const std::string &name)
 			check("node", at, *node.cameraIndex, asset.cameras.size(), "camera");
 		for (const std::size_t child : node.children)
 			check("node", at, child, nodes, "node");
+		for (const fastgltf::Attribute &attribute : node.instancingAttributes)
+			check("node", at, attribute.accessorIndex, accessors, "accessor");
 	}
 	for (std::size_t at = 0; at < asset.skins.size(); ++at)
 	{
@@ -1703,6 +1705,13 @@ void CheckUses(const fastgltf::Asset &asset, const std::string &name)
 			CheckWeights(asset, weights.size(), *asset.nodes[node].meshIndex, "node", name);
 		}
 
+	for (const fastgltf::Node &node : asset.nodes)
+		for (const fastgltf::Attribute &attribute : node.instancingAttributes)
+			if (attribute.name == "ROTATION")
+				CheckUse(asset, attribute.accessorIndex, "its instances' turns", {Vec4}, kFloats, name);
+			else
+				CheckUse(
+				    asset, attribute.accessorIndex, "its instances' places", {Vec3}, kFloats, name);
 	for (const fastgltf::Skin &skin : asset.skins)
 		if (skin.inverseBindMatrices)
 			CheckUse(asset, *skin.inverseBindMatrices, "inverse-bind matrices", {Mat4}, kFloats, name);

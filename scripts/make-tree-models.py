@@ -3,11 +3,11 @@
 #
 #   blender -b --factory-startup --python scripts/make-tree-models.py [-- textures|tree]
 #
-# A trunk with its limbs, and three branches of leaves placed many times on it (PARTS), each a model of its own
-# in source/samples/ground/assets/models/trees with levels of detail, nodes named _lod0 and on. The trunk has a
-# skeleton of few bones. The places are data: groups/trees/beech.yaml, where each branch hangs from an entity at
-# the head of its bone. build/trees/beech.blend is the tree whole, of the same parts as instances, to look at
-# and edit; it is not committed. With a word it makes the textures or the tree alone.
+# A trunk with its limbs on a skeleton of few bones, and three branches of leaves placed many times on it (PARTS),
+# each an object hung from its bone that shares its part's mesh. source/samples/ground/assets/models/trees/beech.glb
+# is that scene as Blender's exporter writes it, with a coarse mesh for each part, on a node named far- and the part's
+# mesh, of which the cook makes the tree far off. build/trees/beech.blend is the scene itself, to look at and edit; it
+# is not committed. With a word it makes the textures or the tree alone.
 #
 # The limbs grow by a rule: at a turn from each other, near level and hanging where they are low and steeper
 # towards the top. What they carry grows by space colonisation, towards points strewn through the crown, each
@@ -56,14 +56,15 @@ LEAF_LONG, LEAF_WIDE, LEAF_FOLD, LEAF_HANG = 0.096, 0.066, 0.30, 0.16
 LEAF_EDGE = ((0.10, 0.27), (0.29, 0.46), (0.55, 0.47), (0.80, 0.27))
 # How much of a leaf's normal is the way out of its branch, which makes light fall softly on a crown.
 ROUND = 0.35
-# For each level: of so many leaves one is kept, and how much larger, so that they cover as much.
-LEAF_LEVELS = ((1, 1.0), (1, 1.0), (2, 1.38), (6, 2.3))
-# For each level: the length of wood a side of a tube is wide at most, its most sides, and which rings are kept.
-WOOD_LEVELS = ((0.055, 24, 1), (0.09, 14, 2), (0.18, 8, 4), (0.4, 5, 8))
+# Near, and as what stands for the tree far off: of so many leaves one is kept, and how much larger, so that they
+# cover as much.
+LEAF_LEVELS = ((1, 1.0), (6, 2.3))
+# The same: the length of wood a side of a tube is wide at most, its most sides, and which rings are kept.
+WOOD_LEVELS = ((0.055, 24, 1), (0.18, 8, 4))
 # Wood thinner than this at its root has a third of the rings, since no one sees it bend.
 FINE_WOOD = 0.005
-# Wood thinner than this at its root is left out of a level.
-WOOD_LEAST = (0.0, 0.0, 0.012, 0.03)
+# The same: wood thinner than this at its root is left out, of the trunk and of a branch.
+TRUNK_LEAST, BRANCH_LEAST = (0.0, 0.012), (0.0, 0.006)
 
 # The bark's repeat, in metres; the leaves' image is LEAF_CELLS square, a leaf's surface a cell.
 BARK_TILE, LEAF_CELLS = 1.0, 4
@@ -208,7 +209,7 @@ def stem(rng, root, way, up, long, step, hang, zigzag):
 
 
 def branch(seed, long, offshoots, reach, hang, lift, rolled):
-    """A branch part at each level: a stem, offshoots to either side of it in turn, offshoots of the longest of
+    """A branch part, near and far: a stem, offshoots to either side of it in turn, offshoots of the longest of
     those, and leaves all along, to either side in turn, in flat layers as a beech holds them."""
     levels = []
     for level, (keep, larger) in enumerate(LEAF_LEVELS):
@@ -256,7 +257,7 @@ def branch(seed, long, offshoots, reach, hang, lift, rolled):
         middle = sum((leaf[0] for leaf in leaves), Vector()) / len(leaves)
         middle.z -= 0.25 * long
         for places, radii in wood:
-            if radii[0] >= (0.0, 0.0, 0.0030, 0.0060)[level]:
+            if radii[0] >= BRANCH_LEAST[level]:
                 shape.tube([p for p in places], radii, level, twig_tint, tip=False)
         for index, (root, way, up, size, tint, cell, curl) in enumerate(leaves):
             if index % keep == 0:
@@ -536,54 +537,18 @@ class Tree:
                 spine = [wood.at[stem_of]] + spine
                 radii = [min(thick * 0.9, radii[0] * 1.55)] + [min(thick * 0.9, radii[0] * 1.18)] + radii[1:]
                 holds = [self.holds[stem_of]] + holds
-            if radii[0] >= WOOD_LEAST[level]:
+            if radii[0] >= TRUNK_LEAST[level]:
                 shape.tube(spine, radii, level, bark_tint, holds, flare if stem_of is None else None)
         return shape
 
 
 # ---- The files ---------------------------------------------------------------------------------------------
 
-def export(name, objects):
-    bpy.ops.object.select_all(action='DESELECT')
-    for each in objects:
-        each.select_set(True)
+def export(name):
     path = os.path.join(ASSETS, 'models', 'trees', f'{name}.glb')
     os.makedirs(os.path.dirname(path), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=path, export_format='GLB', export_yup=True, export_animations=False,
-                              use_selection=True, export_vertex_color='ACTIVE', export_all_influences=False)
-
-
-def engine(matrix):
-    """A place in the engine's axes, its Y up: where, its turn about X, then Y, then Z, and its size."""
-    axes = Matrix(((1, 0, 0, 0), (0, 0, 1, 0), (0, -1, 0, 0), (0, 0, 0, 1)))
-    where, turn, size = (axes @ matrix @ axes.inverted()).decompose()
-    m = turn.to_matrix()
-    return where, (math.atan2(-m[1][2], m[2][2]), math.asin(max(-1.0, min(1.0, m[0][2]))), math.atan2(-m[0][1], m[0][0])), size
-
-
-def numbers(values, places=4):
-    # Adding nought makes a negative nought plain.
-    return '[' + ', '.join(f'{round(v, places) + 0.0:g}' for v in values) + ']'
-
-
-def write_group(tree):
-    """The scene's group: an entity at each bone's head, and each branch under its bone's."""
-    lines = ['# A beech of parts (scripts/make-tree-models.py makes this file; docs/trees.md): its trunk, an entity at the',
-             "# head of each of the trunk's bones, and the branches that hang from it.", 'version: 3', 'entities:',
-             '  - id: beech', '    mesh:', '      model: models/trees/beech-trunk.glb']
-    for name, _, head, _ in tree.bones:
-        lines += [f'  - id: {name}', '    parent: beech', '    transform:',
-                  f'      translation: {numbers(engine(Matrix.Translation(head))[0])}']
-    for index, (part, node, matrix) in enumerate(tree.places):
-        name, _, head, _ = tree.bones[tree.owner[node]]
-        where, turn, size = engine(Matrix.Translation(-head) @ matrix)
-        lines += [f'  - id: branch-{index}', f'    parent: {name}', '    transform:', f'      translation: {numbers(where)}',
-                  f'      rotation: {numbers(turn)}', f'      scale: {numbers(size)}', '    mesh:',
-                  f'      model: models/trees/{PARTS[part][0]}.glb']
-    path = os.path.join(ASSETS, 'groups', 'trees', 'beech.yaml')
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, 'w', encoding='utf-8') as file:
-        file.write('\n'.join(lines) + '\n')
+                              use_visible=True, export_vertex_color='ACTIVE', export_all_influences=False)
 
 
 def make_tree():
@@ -603,120 +568,47 @@ def make_tree():
             bone.parent = bones.edit_bones[tree.bones[parent][0]]
     bpy.ops.object.mode_set(mode='OBJECT')
 
-    counts = {}
-    trunks = []
-    for level in range(len(WOOD_LEVELS)):
-        shape = tree.trunk(level)
-        trunk = object_of(f'beech-trunk_lod{level}', shape)
-        scene.collection.objects.link(trunk)
-        for name, *_ in tree.bones:
-            trunk.vertex_groups.new(name=name)
-        for corner, hold in enumerate(shape.holds):
-            for bone, share in hold:
-                trunk.vertex_groups[bone].add([corner], share, 'REPLACE')
-        trunk.parent = rig
-        trunk.modifiers.new('bones', 'ARMATURE').object = rig
-        trunks.append(trunk)
-    counts['beech-trunk'] = [trunks, 1]
-    parts = bpy.data.collections.new('parts')
-    scene.collection.children.link(parts)
-    for index, (name, how) in enumerate(PARTS):
-        objects = [object_of(f'{name}_lod{level}', shape) for level, shape in enumerate(branch(*how))]
-        for each in objects:
-            parts.objects.link(each)
-        counts[name] = [objects, sum(1 for part, *_ in tree.places if part == index)]
+    counts = [('beech-trunk', [tree.trunk(level) for level in range(len(WOOD_LEVELS))], 1)]
+    counts += [(name, branch(*how), sum(1 for part, *_ in tree.places if part == index))
+               for index, (name, how) in enumerate(PARTS)]
+    whole, far = (sum(len(shapes[level].faces) * times for _, shapes, times in counts) for level in (0, 1))
+    for name, shapes, times in counts:
+        print(f'{name}: {times} placed, triangles {[len(each.faces) for each in shapes]}, {len(shapes[0].places)} vertices')
+    print(f'The tree: {len(tree.places)} places, {len(tree.bones)} bones, {whole} triangles near, {far} far')
+    # What the card asks of it (docs/kanban, J173), before a file is written.
+    assert 150000 <= whole <= 650000 and far <= 30000 and 8 <= len(tree.bones) <= 16
 
-    whole, merged = 0, 0
-    for name, (objects, times) in counts.items():
-        triangles = [len(each.data.polygons) for each in objects]
-        corners = len(objects[0].data.vertices)
-        whole += times * triangles[0]
-        merged += times * corners
-        print(f'{name}: {times} placed, triangles {triangles}, {corners} vertices at the finest')
-        assert all(finer > coarser for finer, coarser in zip(triangles, triangles[1:])), name + ': a level is no coarser'
-    print(f'The tree: {len(tree.places)} places, {len(tree.bones)} bones, {whole} triangles at its finest, {merged} vertices if merged')
-    # What the card asks of it (docs/kanban, J173), before a file is written: the models and the places go together.
-    assert 150000 <= whole <= 650000 and 8 <= len(tree.bones) <= 16
-    for name, (objects, _) in counts.items():
-        export(name, ([rig] if name == 'beech-trunk' else []) + objects)
-    write_group(tree)
-
-    # To look at and edit: the tree whole, each branch an instance hung from its bone.
+    meshes, coarse = {}, []
+    for name, (near, distant), _ in counts:
+        meshes[name] = object_of(name, near)
+        coarse.append(object_of('far-' + name, distant))
+        scene.collection.objects.link(coarse[-1])
+    trunk = meshes['beech-trunk']
+    scene.collection.objects.link(trunk)
+    for name, *_ in tree.bones:
+        trunk.vertex_groups.new(name=name)
+    for corner, hold in enumerate(counts[0][1][0].holds):
+        for bone, share in hold:
+            trunk.vertex_groups[bone].add([corner], share, 'REPLACE')
+    trunk.parent = rig
+    trunk.modifiers.new('bones', 'ARMATURE').object = rig
     placed = bpy.data.collections.new('branches')
     scene.collection.children.link(placed)
     for index, (part, node, matrix) in enumerate(tree.places):
-        mesh = counts[PARTS[part][0]][0][0].data
-        each = bpy.data.objects.new(f'branch-{index}', mesh)
+        each = bpy.data.objects.new(f'branch-{index}', meshes[PARTS[part][0]].data)
         placed.objects.link(each)
         each.parent, each.parent_type, each.parent_bone = rig, 'BONE', tree.bones[tree.owner[node]][0]
         bpy.context.view_layer.update()
         each.matrix_world = matrix
-    for trunk in trunks[1:]:
-        trunk.hide_set(True)
-        trunk.hide_render = True
-    bpy.context.view_layer.layer_collection.children['parts'].exclude = True
+    export('beech')
+
+    for each in coarse:
+        each.hide_set(True)
+        each.hide_render = True
     blend = os.path.join(ROOT, 'build', 'trees', 'beech.blend')
     bpy.context.preferences.filepaths.save_version = 0
     os.makedirs(os.path.dirname(blend), exist_ok=True)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(blend), compress=True)
-
-
-# ---- The textures ------------------------------------------------------------------------------------------
-
-def make_textures(out):
-    # The ground's own way of making and encoding an image serves these.
-    spec = importlib.util.spec_from_file_location('ground', os.path.join(ROOT, 'scripts', 'make-ground-materials.py'))
-    ground = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(ground)
-    ground.FOLDER = os.path.join(ASSETS, 'textures', 'trees')
-    ground.DEPTH.update({BARK: 0.004, LEAF: 0.0012})
-    ground.ALBEDO.update({BARK: (0.12, 0.26), LEAF: (0.06, 0.16)})
-    rgb, mix, smooth, noise = ground.rgb, ground.mix, ground.smooth, ground.noise
-
-    def finish(name, colour, heights, roughness, metres, reach):
-        size = heights.shape[0]
-        heights = heights - np.percentile(heights, 99.7)
-        normals = ground.halved(ground.normals_of(heights, metres / size))
-        ground.finish(name, ground.halved(colour), ground.halved(heights),
-                      normals / np.linalg.norm(normals, axis=-1, keepdims=True), ground.halved(roughness),
-                      metres * 2 / size, reach, out)
-
-    # Bark, smooth and grey: fine folds round it, dashes of cork in rows, and lichen in pale and dark patches.
-    rng, size, metres = np.random.default_rng(31), 2048, BARK_TILE
-    def field(short, long, slope=1.0, stretch=1.0):
-        # The long way of it round the trunk, which is along the image.
-        return noise(rng, metres, short, long, slope, size, stretch).T
-    folds, broad, fine = field(0.003, 0.03, 1.0, 5.0), field(0.03, 0.4, 1.2, 1.5), field(0.0012, 0.012, 0.7)
-    dash = smooth(2.1, 3.0, field(0.0025, 0.012, 0.4, 4.0))
-    heights = 0.00042 * folds + 0.0007 * broad + 0.00010 * fine + 0.0010 * dash
-    crack = smooth(0.10, 0.0, np.abs(field(0.004, 0.05, 1.0, 3.0))) * smooth(0.6, 1.8, field(0.04, 0.3))
-    heights -= 0.0011 * crack
-    colour = rgb(0.215, 0.205, 0.178) * np.exp(0.13 * broad + 0.07 * folds + 0.08 * fine)[..., None]
-    pale = smooth(0.55, 1.0, field(0.012, 0.16, 1.3) + 0.35 * fine)
-    colour = mix(colour, rgb(0.33, 0.345, 0.29) * np.exp(0.10 * fine)[..., None], 0.75 * pale)
-    dark = smooth(0.8, 1.5, field(0.010, 0.12, 1.2) + 0.30 * fine)
-    colour = mix(colour, rgb(0.088, 0.092, 0.068) * np.exp(0.15 * fine)[..., None], 0.60 * dark)
-    colour = mix(colour, rgb(0.30, 0.25, 0.19), 0.45 * dash)
-    colour = mix(colour, rgb(0.06, 0.055, 0.045), 0.65 * crack)
-    finish(BARK, colour, heights, 0.80 + 0.05 * fine + 0.06 * pale, metres, 0.01)
-
-    # Leaves' surfaces, a cell each and no outline, which is the leaf's triangles': a pale rib, its veins, straight and
-    # side by side as a beech's are, and the blade raised between them.
-    rng, size = np.random.default_rng(32), 1024
-    metres = LEAF_CELLS * LEAF_LONG / 0.84
-    grain, soft = noise(rng, metres, 0.0006, 0.006, 0.6, size), noise(rng, metres, 0.004, 0.05, 1.0, size)
-    at = (np.arange(size, dtype=np.float32) + 0.5) * LEAF_CELLS / size
-    x, y = (at % 1.0)[None, :], np.abs(at % 1.0 - 0.5)[:, None]
-    tone = rng.normal(0.0, 1.0, (LEAF_CELLS, LEAF_CELLS, 2)).astype(np.float32)
-    own = tone[np.floor(at).astype(int)][:, np.floor(at).astype(int)]
-    rib = np.exp(-(y / (0.014 + 0.012 * (1.0 - x))) ** 2)
-    veins = 0.5 + 0.5 * np.cos(2.0 * np.pi * (8.0 * (x - 0.72 * y) + 0.25))
-    vein = smooth(0.90, 1.0, veins) * (1.0 - rib)
-    colour = rgb(0.074, 0.126, 0.018) * np.exp(0.10 * own[..., :1] + 0.06 * soft[..., None] + 0.05 * grain[..., None])
-    colour = mix(colour, rgb(0.120, 0.156, 0.022), np.clip(0.25 + 0.22 * own[..., 1], 0.0, 0.7))
-    colour = mix(colour, rgb(0.15, 0.20, 0.065), np.clip(0.75 * rib + 0.50 * vein, 0.0, 1.0))
-    heights = 0.00045 * (1.0 - veins) - 0.0008 * rib + 0.00003 * grain
-    finish(LEAF, colour, heights, 0.60 + 0.04 * grain + 0.10 * np.maximum(rib, vein), metres, 0.003)
 
 
 if __name__ == '__main__':

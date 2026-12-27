@@ -1,0 +1,6 @@
+# The tree is parts placed many times, whose leaves cover as much far off; the far mesh is the one level the script
+# makes (docs/trees.md).
+version: 1
+tree: true
+meshlets: {leaves: true}
+lod: {maxLevels: 1}

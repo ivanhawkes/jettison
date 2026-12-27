@@ -27,8 +27,8 @@ A few potted plants in the rooms: the first leaves the engine draws.
 
 ## What remains
 
-- **A leaf** is thin: lit from behind it glows with its own colour. A lobe for that, by the extension already read, in
-  the shared lighting, so the sun, lamps and ray hits all have it.
+- **A leaf** is thin: lit from behind it glows with its own colour. The sun's light through one is built
+  ([`through`](../../../rendering.md#trees)). Left are lamps' and ray hits', and the extension already read giving a material its share.
 - **Three plants**, authored in Blender: broad leaves, a fern or grass, and a small tree.
 - **Sway** by a small rig and a looping clip, for the air vents: no new engine work, and right in the motion, the
   shadows and the mirrors at once. Wind over fields of plants is

@@ -143,6 +143,12 @@ parameters:
     default: [0, 0, 0, 0]
     components: 1
     range: [0, 1]
+  # The THROUGH variant's, for a leaf: x the share of the sun's light that comes through it (docs/rendering.md,
+  # "Trees"), 0 to 1.
+  - name: through
+    default: [0, 0, 0, 0]
+    components: 1
+    range: [0, 1]
 textures:
   - name: baseColor
     fallback: White
@@ -290,3 +296,6 @@ variants:
   - name: hair
     parameters: [hair]
     textures: [hairTangent]
+# A thin leaf, mesh.frag's kVariantThrough: the sun's light comes through it.
+  - name: through
+    parameters: [through]

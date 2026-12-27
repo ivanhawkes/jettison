@@ -54,6 +54,15 @@ void main()
 	uint vertexCount = entry.counts & 0xffffu;
 	uint triangleCount = entry.counts >> 16u;
 	SetMeshOutputsEXT(vertexCount, triangleCount);
+
+	// A tree's part is put where it stands in the tree, whose instance it is of.
+	TreePlace place = TreePlace(vec4(0.0, 0.0, 0.0, 1.0), uvec2(0u), 0u, 0u);
+	vec4 turn = vec4(0.0, 0.0, 0.0, 1.0);
+	if (draw.places != 0u)
+	{
+		place = TreePlaceAt(payload.place);
+		turn = TurnOf(place);
+	}
 	for (uint outVertex = gl_LocalInvocationIndex; outVertex < vertexCount;
 	     outVertex += kMeshletMeshGroup)
 	{
@@ -66,8 +75,16 @@ void main()
 
 		// The cooked tangent, whose xyz is zero where the page has none, as a mesh without one has.
 		vec4 tangent = FetchStream(table, kMeshletTangentStream, vertex);
+		vec3 restPosition = position;
+		vec3 restNormal = normal;
+		if (draw.places != 0u)
+		{
+			position = place.at.xyz + Turned(turn, position * place.at.w);
+			normal = Turned(turn, normal);
+			tangent.xyz = Turned(turn, tangent.xyz);
+		}
 		WriteVertex(
-		    outVertex, instance, position, normal, tangent, position, normal, table, vertex);
+		    outVertex, instance, position, normal, tangent, restPosition, restNormal, table, vertex);
 #ifdef MOTION
 		WriteMotion(outVertex, instance, payload.instance, position, position);
 #endif

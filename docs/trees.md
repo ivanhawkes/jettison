@@ -1,7 +1,6 @@
 # Trees
 
-How trees are to be made and drawn: what others do, the tools an artist has, and the way chosen. The [first tree](#the-first-tree) is made, and drawn as
-any models are; [J173](kanban/01-to-do/rendering/p2-ft-j173-trees-from-parts.md) goes on to a wood of it. The rest was looked into on 2026-12-28, from the makers' own pages but
+How trees are to be made and drawn: what others do, the tools an artist has, and the way chosen. The [first tree](#the-first-tree) is made and drawn; [J173](kanban/01-to-do/rendering/p2-ft-j173-trees-from-parts.md) goes on to a wood of it. The rest was looked into on 2026-12-28, from the makers' own pages but
 where it says otherwise. Prices and licences change, so read them again before buying.
 
 ## The technique
@@ -50,33 +49,44 @@ was not read. They are made for Unreal's editor, and their file formats are not 
 3. **Voxels or pictures** for far off, settled with that tree (J136d).
 4. **Then a tool** to make many: The Grove if its licence allows a game, or Megaplants if they come out of Unreal cleanly.
 
+## A tree's file
+
+One glTF, as Blender's exporter writes a scene of it, with `tree: true` in the settings file beside it:
+
+| In the scene | What it is |
+| --- | --- |
+| The one skin's joints | The tree's bones |
+| The mesh with that skin | The trunk and its limbs |
+| Every other mesh node | A place of a part, hung from the nearest joint above it, of one scale along its axes. Nodes of one mesh are one part |
+| `far-<mesh>` | A coarse mesh that stands for that part far off, and is not itself placed. A part without one is merged as it is |
+
+The cook makes one GLB and its [page file](rendering.md#the-meshlet-page-file) of it (`Geometry::WriteTree`):
+
+- **Its default scene is the tree far off:** all the parts at rest, by their coarse meshes, merged into one mesh. So whatever knows nothing of trees sees a model like any other.
+- **Each part is a mesh of its own, stored once,** in a second scene, `tree-parts`: the bones, and under each a node a part with all its places
+  there (`EXT_mesh_gpu_instancing`). `Geometry::ReadTree` reads it.
+
+A scene places a tree as any model, `mesh: {model: models/trees/beech.glb}`: one entity. How it is drawn is in [rendering](rendering.md#trees).
+
 ## The first tree
 
 A beech some 11 m tall and 10 across, made whole by `scripts/make-tree-models.py`, the same bytes each run. The script says how it grows.
 
 | File, of the ground sample | What it is |
 | --- | --- |
-| `models/trees/beech-trunk.glb` | The trunk and its limbs, on a skeleton of 12 bones: the trunk's two, its two leaders' and the eight heaviest limbs' |
-| `models/trees/beech-branch.glb`, `-spray`, `-twig` | The branches: fine wood, and leaves of ten triangles near, folded along the rib. The file beside each says that it is leaves (`meshlets: {leaves: true}`). The stem goes along +X from the origin |
-| `groups/trees/beech.yaml` | The places: an entity at each bone's head, and each branch under its bone's |
+| `models/trees/beech.glb` | The tree. Its skeleton is of 12 bones: the trunk's two, its two leaders' and the eight heaviest limbs'. A branch's stem goes along +X from its origin |
 | `materials/trees`, `textures/trees` | Bark, a metre a repeat, and sixteen leaves' surfaces in an image, both at about the ground's texels to a metre |
-| `build/trees/beech.blend`, not committed | The tree whole, its branches as instances hung from the bones, to look at and edit |
+| `build/trees/beech.blend`, not committed | The scene the glTF is of, to look at and edit |
 
-| Part | Placed | Triangles, level by level | Kilobytes before the cook, level by level | Cooked: the model, its meshlets |
-| --- | --- | --- | --- | --- |
-| Trunk | 1 | 16,375, 7,025, 2,744, 456 | 726, 346, 143, 24 | 594, none |
-| Branch | 130 | 2,994, 864, 366, 102 | 145, 60, 27, 8 | 169, 350 |
-| Spray | 95 | 1,714, 518, 242, 64 | 83, 35, 17, 5 | 108, 202 |
-| Twig | 85 | 708, 210, 120, 30 | 35, 15, 8, 2 | 58, 73 |
+| Part | Placed | Triangles | Far off |
+| --- | --- | --- | --- |
+| Trunk | 1 | 16,375 | 2,744 |
+| Branch | 130 | 2,994 | 120 |
+| Spray | 95 | 1,714 | 76 |
+| Twig | 85 | 708 | 36 |
+| The tree | | 628,605 | 28,624 |
 
-The tree whole has 310 places and 628,605 triangles at its finest. Merged into one mesh, that level alone would be 30.4 MB before the cook; the parts'
-finest levels are 1.0 MB, and all their levels 1.7 MB.
+A leaf is ten triangles, folded along its rib, and two far off, where one in six is left and is 2.3 times as large. The finest triangles merged into one mesh would be 30.4 MB before the
+cook. The source is 1.2 MB, and cooked it is 5.5 MB: 1.7 of vertices and 3.8 of meshlets, the most of both the merged mesh's.
 
-Far off its crown stays whole: a part that is leaves is [cut so that they grow](rendering.md#the-meshlet-page-file) as they are thinned out. Before that it was nearly bare at 66 m.
-
-A scene places it with `group: groups/trees/beech.yaml`. Nothing in the sample does yet: each branch is an entity, which is what J173 takes away.
-
-**What is wrong with it:**
-
-- **No light comes through a leaf,** so against the sun the crown is dark, with white glints ([J133e](kanban/01-to-do/rendering/p4-ft-j133e-pot-plants.md)).
-- **It is still,** and nothing collides with it.
+**What is wrong with it:** it is still, and nothing collides with it (J173).

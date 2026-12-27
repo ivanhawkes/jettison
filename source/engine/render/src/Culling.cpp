@@ -147,6 +147,14 @@ double ProjectedError(double error, const Math::DSphere &sphere, const LodSelect
 }
 
 
+float TreePartsShare(double grain, const Math::DSphere &sphere, const LodSelection &selection)
+{
+	const double pixels = ProjectedError(grain, sphere, selection);
+	return static_cast<float>(
+	    std::clamp((pixels - kTreePartsFrom) / (kTreePartsWhole - kTreePartsFrom), 0.0, 1.0));
+}
+
+
 bool TooSmallToSee(
     double breadth, const Math::DSphere &sphere, const LodSelection &selection, double pixels)
 {

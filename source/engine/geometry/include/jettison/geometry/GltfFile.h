@@ -29,12 +29,12 @@ namespace Jettison::Geometry
 // parses the same. The parser fills only these extensions' fields, so one added here whose indices it
 // fills needs them in GltfFile.cpp's CheckIndices.
 inline constexpr auto kGltfExtensions =
-    fastgltf::Extensions::EXT_meshopt_compression | fastgltf::Extensions::KHR_mesh_quantization |
-    fastgltf::Extensions::KHR_texture_basisu | fastgltf::Extensions::KHR_materials_emissive_strength |
-    fastgltf::Extensions::KHR_materials_ior | fastgltf::Extensions::KHR_materials_specular |
-    fastgltf::Extensions::KHR_materials_clearcoat | fastgltf::Extensions::KHR_materials_sheen |
-    fastgltf::Extensions::KHR_materials_anisotropy | fastgltf::Extensions::KHR_materials_transmission |
-    fastgltf::Extensions::KHR_materials_volume |
+    fastgltf::Extensions::EXT_meshopt_compression | fastgltf::Extensions::EXT_mesh_gpu_instancing |
+    fastgltf::Extensions::KHR_mesh_quantization | fastgltf::Extensions::KHR_texture_basisu |
+    fastgltf::Extensions::KHR_materials_emissive_strength | fastgltf::Extensions::KHR_materials_ior |
+    fastgltf::Extensions::KHR_materials_specular | fastgltf::Extensions::KHR_materials_clearcoat |
+    fastgltf::Extensions::KHR_materials_sheen | fastgltf::Extensions::KHR_materials_anisotropy |
+    fastgltf::Extensions::KHR_materials_transmission | fastgltf::Extensions::KHR_materials_volume |
     fastgltf::Extensions::KHR_materials_diffuse_transmission;
 
 // The most vertices, and indices, a file's primitives give its readers together, each primitive

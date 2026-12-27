@@ -2561,6 +2561,21 @@ not quiet (`--plants off --benchmark 400 --run 'sequence grass-eye'`, and the re
 | At its edge, looking along it to the sun (`grass-sun`) | 3.82 | 4.22 | 4.65 |
 | Among the shrubs and the poppies (`grass-cover`) | 4.02 | 4.42 | 4.91 |
 
+### Trees
+
+A [tree](trees.md#a-trees-file) is one draw on the CPU, of the one mesh it is far off, and its parts are placed by the GPU (J173).
+
+- **Near, it is drawn by its parts.** Each part of each such tree is an instance in a batch of the part's model, whose `GpuInstance` is the tree's. The batch is drawn
+  by [meshlets](#drawing-meshlets) with a row of workgroups for each time the part stands in each tree. The task stage culls a row's meshlets, and the mesh stage
+  puts them, by the place it reads from the part's own meshlet buffer (`TreePlaceAt`). So nothing is kept a branch for each tree, and the order drawn is fixed.
+- **Far off, by its one mesh,** which goes on simplifying as a tree of leaves (`leaves`) down to a few triangles. It takes over where its own leaves are 4 to 3 pixels
+  across (`TreePartsShare`), the two dithered into each other as [levels](#fading-in-what-loads-late) are.
+- **Rays and the cascades meet the one mesh** at any distance: one structure a kind, one instance a tree. What rays start from a part is lifted by how large
+  the mesh's leaves are (`Model::m_grain`), or the tree would shade itself where the two differ.
+- **Where meshlets are off** a tree is its one mesh at any distance.
+- **Light through a leaf.** A material's `through` is the share of the sun's light that comes through it (`include/through.glsl`, which a plant's is by too): seen against the
+  sun it is brighter by that, and does not mirror the sun behind it. Lamps do not shine through one yet ([J133e](kanban/01-to-do/rendering/p4-ft-j133e-pot-plants.md)).
+
 ### Cameras
 
 The renderer draws from the scene's active camera (`Render::ActiveCameraView`). Its projection is

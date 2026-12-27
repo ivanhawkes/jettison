@@ -72,6 +72,15 @@ LodSelection MakeLodSelection(const CameraView &camera, double viewportHeight, d
 // the near plane for a camera inside it.
 double ProjectedError(double error, const Math::DSphere &sphere, const LodSelection &selection);
 
+// How large on the screen the leaves of a tree far off are, in pixels, where its parts take over from
+// it whole, and where they begin to.
+inline constexpr double kTreePartsWhole = 4.0;
+inline constexpr double kTreePartsFrom = 3.0;
+
+// How far a tree in the sphere has gone over from the one merged mesh it is far off, 0, to its parts,
+// 1, by the size of that mesh's triangles in metres (docs/trees.md).
+float TreePartsShare(double grain, const Math::DSphere &sphere, const LodSelection &selection);
+
 // What a draw's streamed textures are wanted by (docs/rendering.md, "Streaming textures"): the most
 // pixels a unit of its model covers anywhere in its bounds as the view draws it (TexelPixelsOf), 0
 // outside the view; and as the finest cascade it casts into draws it (CascadeTexelPixels), 0 for none,

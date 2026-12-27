@@ -1,5 +1,5 @@
 # A beech's leaves (scripts/make-tree-models.py): sixteen leaves' surfaces in the texture, a leaf's outline being its
-# triangles'. Each is seen from both sides, and no light comes through it yet (docs/trees.md).
+# triangles'. Each is seen from both sides, and light comes through it.
 version: 1
 program: mesh
 parameters:
@@ -8,6 +8,8 @@ parameters:
     value: [0, 1, 0, 0]
   - name: doubleSided
     value: [1, 0, 0, 0]
+  - name: through
+    value: [0.5, 0, 0, 0]
 textures:
   - slot: baseColor
     path: textures/trees/beech-leaf/beech-leaf-color.ktx2

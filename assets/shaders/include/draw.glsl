@@ -20,7 +20,9 @@ layout(push_constant) uniform Draw
 	// the frame's meshlet counts, which it adds what it keeps to (MeshletCounts), 0 for a draw not
 	// counted; and the stamp the task stage writes to the model's feedback (MeshletFeedback); and which
 	// of the meshlets the view keeps it draws, by what hides them (depth_pyramid.glsl's kOcclusionOff
-	// and the rest). Render's MeshletPushConstants.
+	// and the rest); and for a tree's part, how many times it stands in a tree, 0 for any other model, and
+	// the draw's first of those rows, a place of an instance each (meshlets.glsl's TreePlace). Render's
+	// MeshletPushConstants.
 	uvec2 meshlets;
 	uint firstMeshlet;
 	uint meshletCount;
@@ -30,5 +32,7 @@ layout(push_constant) uniform Draw
 	uvec2 counts;
 	uint stamp;
 	uint occlusion;
+	uint places;
+	uint firstRow;
 #endif
 } draw;

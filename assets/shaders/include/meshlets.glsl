@@ -37,6 +37,7 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Me
 	uint pageOffset;
 	uint pageCount;
 	uint feedbackOffset;
+	uint placeOffset;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer MeshletCulls
@@ -58,6 +59,21 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Me
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer MeshletPages
 {
 	uvec2 pages[];
+};
+
+// Where a tree's part stands in its tree (Render::GpuTreePlace): its place and scale, its turn, a
+// quaternion as four snorm16, and its bone.
+struct TreePlace
+{
+	vec4 at;
+	uvec2 turn;
+	uint bone;
+	uint unused;
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer TreePlaces
+{
+	TreePlace places[];
 };
 
 // The model's feedback, which the streaming reads back (docs/rendering.md, "Streaming meshlets"): a
@@ -87,12 +103,14 @@ layout(buffer_reference, std430, buffer_reference_align = 4) buffer MeshletCount
 	uint words[];
 };
 
-// What a task workgroup hands its mesh workgroups: the instance, by its index in the frame's, and
+// What a task workgroup hands its mesh workgroups: the instance, by its index in the frame's, its
+// place in it for a tree's part, and
 // the meshlets it keeps, by their index in the model's tables, in order, with the cuts each is in
 // (meshlet_cull.glsl's MeshletVisibleCuts).
 struct MeshletPayload
 {
 	uint instance;
+	uint place;
 	uint meshlets[kMeshletTaskGroup];
 	uint cuts[kMeshletTaskGroup];
 };
@@ -104,6 +122,23 @@ uvec2 MeshletAddress(uint offset)
 	uint carry;
 	uint low = uaddCarry(draw.meshlets.x, offset, carry);
 	return uvec2(low, draw.meshlets.y + carry);
+}
+
+// The draw's tree's part's place, by its index in the part's.
+TreePlace TreePlaceAt(uint place)
+{
+	MeshletHeader header = MeshletHeader(draw.meshlets);
+	return TreePlaces(MeshletAddress(header.placeOffset)).places[place];
+}
+
+vec4 TurnOf(TreePlace place)
+{
+	return normalize(vec4(unpackSnorm2x16(place.turn.x), unpackSnorm2x16(place.turn.y)));
+}
+
+vec3 Turned(vec4 turn, vec3 direction)
+{
+	return direction + 2.0 * cross(turn.xyz, cross(turn.xyz, direction) + turn.w * direction);
 }
 
 #endif
