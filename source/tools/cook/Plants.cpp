@@ -89,9 +89,7 @@ std::string ProblemOf(const Geometry::TerrainPlant &plant)
 	      plant.dry.b, plant.dry.a, plant.tint, plant.through, plant.shade})
 		if (!Between(share, 0.0f, 1.0f))
 			return "how much of it grows, is thinned between clumps and varies, its dry colour and "
-			       "share, tint, "
-			       "through "
-			       "and shade are 0 to 1";
+			       "share, tint, through and shade are 0 to 1";
 	return {};
 }
 } // namespace

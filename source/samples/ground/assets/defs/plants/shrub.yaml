@@ -1,0 +1,17 @@
+# Low shrubs on the dirt of the slopes (docs/terrain.md, "Plants").
+version: 1
+models: [models/plants/shrub.glb]
+levels: [6, 14, 32]
+material: dirt
+grows: [0.12, 0.2]
+grouped: true
+density: 0.7
+scale: [0.7, 1.7]
+lean: 6
+clumps: [9, 0]
+slope: [34, 27]
+distance: 110
+sway: 0.012
+tint: 0.1
+through: 0.2
+shade: 0.2

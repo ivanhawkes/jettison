@@ -3810,7 +3810,7 @@ glm::vec4 ParameterOf(const Laid &tile, std::string_view name)
 } // namespace
 
 
-TEST_CASE("A terrain's plants grow by its ground, slope, height and paint, and none on a road")
+TEST_CASE("A terrain's plants grow by its ground, slope, height and paint")
 {
 	const Hills hills{"hills-plants"};
 	Paint(hills);
@@ -4233,6 +4233,34 @@ TEST_CASE("A road raises, paints and marks the ground alike either side of a joi
 
 namespace
 {
+TEST_CASE("No plant grows on a road or its shoulder, whatever is painted")
+{
+	const Roaded hills{"hills-road-plants"};
+	WritePlant(hills, "fern", "");
+	WriteText(hills.Source(), ReadText(hills.Source()) + "plants: [fern]\n");
+	hills.Paint("plants/fern", 0, {0, 0}, {32, 32});
+	WriteText(hills.Road(), kRoad);
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	const Laid tile{hills, "r0-c0"};
+	int laid = 0;
+	int grown = 0;
+	for (std::uint32_t row = 0; row < 16; ++row)
+		for (std::uint32_t column = 0; column < 16; ++column)
+		{
+			const int road =
+			    std::max(tile.At("tar", 0, row, column), tile.At("gravel", 0, row, column));
+			if (road == 255)
+			{
+				++laid;
+				CHECK(Grown(hills, "r0-c0", 0, row, column) == 0);
+			}
+			grown += road == 0 && Grown(hills, "r0-c0", 0, row, column) == 255 ? 1 : 0;
+		}
+	CHECK(laid > 0);
+	CHECK(grown > 0);
+}
+
+
 // A straight road up the clusters' first tiles, on a bridge from its second node to its third and with
 // things beside it after that.
 const std::string kBridged =

@@ -1,0 +1,14 @@
+# Ferns, where they are painted (docs/terrain.md, "Plants").
+version: 1
+models: [models/plants/fern.glb]
+levels: [5, 11, 24]
+density: 2
+scale: [0.7, 1.35]
+lean: 10
+clumps: [3, 0.6]
+slope: [30, 22]
+distance: 70
+sway: 0.03
+tint: 0.15
+through: 0.5
+shade: 0.35

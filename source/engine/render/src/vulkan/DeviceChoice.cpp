@@ -55,8 +55,7 @@ constexpr std::array kRequiredFeatures{
     RequiredFeature{.name = "dualSrcBlend", .core = &VkPhysicalDeviceFeatures::dualSrcBlend},
 
     // A frame's plants are a draw a patch, each of the instances the GPU left in its own share of
-    // theirs
-    // (PlantRenderer).
+    // theirs (PlantRenderer).
     RequiredFeature{.name = "multiDrawIndirect", .core = &VkPhysicalDeviceFeatures::multiDrawIndirect},
     RequiredFeature{
         .name = "drawIndirectFirstInstance",

@@ -55,6 +55,26 @@ class Shape:
                     self.faces.append((last[0], last[1], here[0]))
             last = here
 
+    def leaf(self, foot, tip, across, width, middle, fold=0.0, fine=False):
+        """A leaf or a petal: a kite from its foot to its tip, its sides folded up by so much of its width; fine, with a
+        blunt end."""
+        up = across.cross(tip - foot).normalized()
+        up = up if up.z >= 0.0 else -up
+
+        def side(share, by):
+            return self.corner(foot + (tip - foot) * share + across * width * by + up * width * fold * abs(by), up, middle)
+
+        first, last = self.corner(foot, up, middle), self.corner(tip, up, middle)
+        for way in (-0.5, 0.5):
+            around = [side(0.6, way), side(0.93, way * 0.55)] if fine else [side(0.6, way)]
+            corners = [first, *around, last]
+            self.faces += [(corners[0], corners[index], corners[index + 1]) for index in range(1, len(corners) - 1)]
+
+
+def ways(turn):
+    """The way out at a turn, and the way across it."""
+    return Vector((math.cos(turn), math.sin(turn), 0.0)), Vector((-math.sin(turn), math.cos(turn), 0.0))
+
 
 def blade(shape, root, turn, height, reach, width, segments, middle=Vector(), droop=1.0):
     """A blade of grass or a leaf: up from its root and over, by a parabola."""
@@ -141,3 +161,155 @@ tuft('grass-tuft', 1, 16, 0.12, 0.26, 0.15, 0.012)
 tuft('grass-spread', 2, 14, 0.16, 0.18, 0.20, 0.013)
 tuft('long-grass', 3, 20, 0.16, 0.62, 0.40, 0.012, droop=2.6, near=5)
 tuft('long-grass-seeds', 4, 14, 0.14, 0.58, 0.36, 0.012, droop=2.4, heads=5, near=5)
+
+
+def stem(shape, root, top, width, segments, turn):
+    """A stalk that goes up from its root and leans over to its top."""
+    lean = top - root
+    spine = [root + Vector((lean.x * at * at, lean.y * at * at, lean.z * at))
+             for at in (index / segments for index in range(segments + 1))]
+    shape.ribbon(spine, [width] * (segments + 1), ways(turn)[1], Vector())
+
+
+def clover(name, seed, count, spread, height, flowers):
+    """Leaves of three on stalks, and white heads over them."""
+    levels = []
+    for every, broad, fine in ((1, 1.0, True), (1, 1.05, False), (3, 1.8, False), (6, 2.6, False)):
+        rng = random.Random(seed)
+        leaves, stalks, heads = Shape(), Shape(), Shape()
+        for index in range(count):
+            turn = index * 2.39996 + rng.uniform(-0.4, 0.4)
+            out = spread * math.sqrt((index + 0.5) / count)
+            way = ways(turn)[0]
+            top = way * out + UP * height * rng.uniform(0.6, 1.0) * (1.0 - 0.3 * out / spread)
+            length, first = rng.uniform(0.020, 0.028) * broad, rng.uniform(0.0, 2.0)
+            if index % every:
+                continue
+            if every == 1:
+                stem(stalks, way * out * 0.6, top, 0.0025, 1, turn)
+            for third in range(3):
+                over, across = ways(first + third * math.tau / 3.0)
+                leaves.leaf(top, top + (over + UP * 0.15) * length, across, length * 0.95, Vector(), 0.25, fine)
+        petals = 6 if fine else 3
+        for index in range(flowers):
+            way = ways(index * 2.39996 + 1.0)[0]
+            top = way * spread * (0.3 + 0.4 * index / flowers) + UP * height * rng.uniform(1.15, 1.4)
+            stem(stalks, way * spread * 0.2, top, 0.0025 * broad, 1, index)
+            for petal in range(petals):
+                over, across = ways(petal * math.tau / petals)
+                heads.leaf(top, top + (over * 0.9 + UP * 1.1) * 0.013 * broad, across, 0.016 * broad, top)
+        shapes = {'clover-leaf': leaves, 'flower-stem': stalks, 'flower-white': heads}
+        levels.append({material: shape for material, shape in shapes.items() if shape.faces})
+    export(name, levels)
+
+
+def fern(name, seed, fronds, length, rise):
+    """Fronds up and out from one root and over, of leaflets either side; far off, of a leaf each."""
+    levels = []
+    for pairs, every, broad in ((13, 1, 1.0), (7, 1, 1.75), (0, 1, 1.0), (0, 2, 1.7)):
+        rng = random.Random(seed)
+        leaves, stalks = Shape(), Shape()
+        for index in range(fronds):
+            way, across = ways(index * math.tau / fronds + rng.uniform(-0.25, 0.25))
+            size = rng.uniform(0.75, 1.0)
+            out, tall = length * size, rise * size * rng.uniform(0.85, 1.1)
+
+            def at(share):
+                return way * out * (0.12 * share + 0.88 * share ** 1.6) + UP * tall * share * (2.1 - 1.35 * share ** 1.5)
+
+            def half(share):
+                # How far its leaflets reach, the longest a third of the way along.
+                return 0.30 * out * min(1.0, (share - 0.10) / 0.2) * (1.0 - share) ** 0.75
+
+            if index % every:
+                continue
+            if pairs == 0:
+                shares = (0.15, 0.4, 1.0) if every == 1 else (0.1, 1.0)
+                widths = (0.6 * half(0.35), 1.5 * half(0.4), 0.0) if every == 1 else (1.2 * half(0.35), 0.0)
+                leaves.ribbon([at(share) for share in shares], [width * broad for width in widths], across, Vector())
+                continue
+            stalks.ribbon([at(step / 4.0) for step in range(5)], [0.006, 0.005, 0.004, 0.003, 0.0], across, Vector())
+            for pair in range(pairs):
+                share = 0.16 + 0.80 * pair / pairs
+                foot, on = at(share), (at(share + 0.02) - at(share)).normalized()
+                reach = half(share)
+                for side in (-1.0, 1.0):
+                    tip = foot + (across * side + on * 0.45).normalized() * reach - UP * reach * 0.18
+                    leaves.leaf(foot, tip, on, 0.070 * out * broad, Vector())
+        levels.append({'fern-leaf': leaves, 'flower-stem': stalks} if stalks.faces else {'fern-leaf': leaves})
+    export(name, levels)
+
+
+def flower(name, seed, stems, spread, height, petals, colour, size, cup, heart):
+    """Flowers on stems out of a few leaves: petals of a colour, held up by so much of their length, and a heart of
+    another."""
+    levels = []
+    for fine, ringed, segments, every, broad in (
+            (True, petals, 3, 1, 1.0), (False, petals, 2, 1, 1.1), (False, 4, 1, 1, 1.3), (False, 3, 1, 2, 2.0)):
+        rng = random.Random(seed)
+        green, coloured, hearts = Shape(), Shape(), Shape()
+
+        def ring(shape, middle, count, first, from_, to, width):
+            # Leaves all round a flower's middle; from_ and to are how far out and how far up they begin and end.
+            for index in range(count):
+                angle = first + index * math.tau / count
+                over = one * math.cos(angle) + two * math.sin(angle)
+                shape.leaf(middle + over * from_[0] + face * from_[1], middle + over * to[0] + face * to[1],
+                           two * math.cos(angle) - one * math.sin(angle), width, middle - face * size, 0.0, fine)
+
+        for index in range(stems):
+            turn = index * 2.39996 + rng.uniform(-0.4, 0.4)
+            way = ways(turn)[0]
+            out = spread * math.sqrt((index + 0.5) / stems)
+            top = way * out * 1.5 + UP * height * rng.uniform(0.65, 1.0)
+            # It looks up and a little out.
+            face = (UP + way * rng.uniform(0.2, 0.6)).normalized()
+            one = face.cross(Vector((0.0, 1.0, 0.0))).normalized()
+            two = face.cross(one)
+            across, first = size * rng.uniform(0.85, 1.1) * broad, rng.uniform(0.0, math.tau)
+            if index % every:
+                continue
+            stem(green, way * out * 0.3, top, 0.004 * broad, segments, turn + 1.2)
+            ring(coloured, top, ringed, first, (0.0, 0.0), (across, across * cup),
+                 across * (2.3 * math.tan(math.pi / ringed) if ringed > 4 else 1.5))
+            if segments > 1:
+                ring(hearts, top, 5 if fine else 3, 0.0, (0.0, size * 0.25), (size * 0.33, size * 0.12), size * 0.5)
+        for index in range(0, stems * 3, 1 if segments > 1 else 3):
+            blade(green, Vector(), index * 2.39996, height * rng.uniform(0.2, 0.4), height * rng.uniform(0.2, 0.35),
+                  0.016 * broad, min(segments, 2))
+        shapes = {'flower-stem': green, colour: coloured, heart: hearts}
+        levels.append({material: shape for material, shape in shapes.items() if shape.faces})
+    export(name, levels)
+
+
+def shrub(name, seed, twigs, each, spread, height):
+    """A low dome of twigs with leaves all along them."""
+    levels = []
+    for every, broad, segments in ((1, 1.0, 3), (2, 1.5, 2), (6, 2.7, 1), (18, 5.0, 0)):
+        rng = random.Random(seed)
+        leaves, wood = Shape(), Shape()
+        for index in range(twigs):
+            turn = index * 2.39996 + rng.uniform(-0.3, 0.3)
+            out = math.sqrt((index + 0.5) / twigs)
+            top = (ways(turn)[0] * spread * out * rng.uniform(0.8, 1.05) +
+                   UP * height * (1.0 - 0.6 * out * out) * rng.uniform(0.85, 1.1))
+            if segments:
+                stem(wood, Vector(), top, 0.009, segments, turn)
+            for leaf in range(each):
+                share = 1.0 - 0.75 * (leaf / each) ** 1.2
+                foot = Vector((top.x * share * share, top.y * share * share, top.z * share))
+                over, across = ways(turn + leaf * 2.39996 + rng.uniform(-0.4, 0.4))
+                size, rise = rng.uniform(0.045, 0.065) * broad, rng.uniform(0.1, 0.9)
+                if (index * each + leaf) % every == 0:
+                    leaves.leaf(foot, foot + (over + UP * rise).normalized() * size, across, size * 0.55,
+                                UP * height * 0.35, 0.2)
+        levels.append({'shrub-leaf': leaves, 'shrub-wood': wood} if segments else {'shrub-leaf': leaves})
+    export(name, levels)
+
+
+clover('clover', 5, 18, 0.13, 0.10, 0)
+clover('clover-flowers', 6, 16, 0.13, 0.10, 3)
+fern('fern', 7, 9, 0.55, 0.42)
+flower('poppy', 8, 4, 0.07, 0.42, 5, 'flower-red', 0.036, 0.8, 'flower-dark')
+flower('daisy', 9, 5, 0.09, 0.30, 11, 'flower-white', 0.026, 0.12, 'flower-yellow')
+shrub('shrub', 10, 15, 14, 0.38, 0.50)

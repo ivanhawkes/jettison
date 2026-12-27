@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Rebuilds the ground sample's paint (docs/sample-game.md, "The hills"), over what hills.terrain.yaml lays by
-# slope: a grey PNG a cluster for each material with any there, two texels a metre, white where it is whole,
-# the same bytes every run. Run from the repository's root:
+# slope and what grows by itself: a grey PNG a cluster for each material and kind of plant with any painted there,
+# two texels a metre, white where it is whole, the same bytes every run. Run from the repository's root:
 #
 #   python3 scripts/make-ground-paint.py
 from pathlib import Path
@@ -12,6 +12,9 @@ from PIL import Image
 OUT = Path("source/samples/ground/assets/terrain/hills")
 HALF = 256  # the ground's, and a cluster's side, in metres
 TEXELS = 2  # a metre
+
+# The paint of a plant that grows by itself where that is left as it is (source/tools/cook/Plants.cpp).
+AS_IT_GROWS = 128 / 255
 
 z, x = (np.mgrid[0 : 2 * HALF * TEXELS, 0 : 2 * HALF * TEXELS] + 0.5) / TEXELS - HALF
 
@@ -61,7 +64,17 @@ gravel = within(track + 0.5 * ragged - 1.8, 1.2)
 bare = np.maximum(within(track + 1.2 * ragged + 3 * noise(14, 25) - 2, 2), within(past + 2 * ragged - 4, 4))
 patches = np.clip(1.6 * (0.8 * noise(23, 24) + 0.5 * noise(70, 26) + 0.35 * ragged) - 0.6, 0, 0.9)
 
-for name, paint in [("dirt", np.maximum(bare, patches)), ("ground-proving", proving), ("gravel", gravel)]:
+# Ferns in hollows of the grass, and poppies thick beside the road past the bridge.
+ferns = np.clip(2.2 * (0.7 * noise(29, 31) + 0.5 * noise(7, 32)) - 0.9, 0, 1) * (1 - np.maximum(bare, patches))
+poppies = AS_IT_GROWS + (1 - AS_IT_GROWS) * within(np.hypot(x - 14, z - 82) + 5 * ragged - 9, 6)
+
+for name, paint, unpainted in [
+    ("dirt", np.maximum(bare, patches), 0),
+    ("ground-proving", proving, 0),
+    ("gravel", gravel, 0),
+    ("plants/fern", ferns, 0),
+    ("plants/poppy", poppies, AS_IT_GROWS),
+]:
     texels = np.round(paint * 255).astype(np.uint8)
     (OUT / name).mkdir(parents=True, exist_ok=True)
     side = HALF * TEXELS
@@ -69,7 +82,7 @@ for name, paint in [("dirt", np.maximum(bare, patches)), ("ground-proving", prov
         for column in (-1, 0):
             file = OUT / name / f"r{row}-c{column}.png"
             cluster = texels[(row + 1) * side : (row + 2) * side, (column + 1) * side : (column + 2) * side]
-            if cluster.any():
+            if (cluster != round(unpainted * 255)).any():
                 Image.fromarray(cluster).save(file, optimize=True)
             else:
                 file.unlink(missing_ok=True)

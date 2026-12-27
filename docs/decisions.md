@@ -1342,6 +1342,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **Plants cast no shadow, and no ray hits them** (2026-12-28, J172, open to change): the ground is darkened by how much grows there, for a read of a texture. A cascade would draw them all
   again, and a ray structure would hold each. A mirror shows bare ground.
 - **Plants thin by a rank of their own, shrink, and go over to the ground's look** (2026-12-28, J172). Rejected: fading by a dither, which temporal anti-aliasing smears in what moves; and a last level that is a card.
+- **Long grass is a kind of its own, in groups** (the user asked for groupings; its numbers are best guesses, 2026-12-28, J172). Rejected: a longer setting of the short grass, which could not be
+  painted apart. A kind says how much of it grows amid its material and how much at that material's edge, so it is thicker where grass meets dirt.
+- **A plant's paint is over what grows by itself, the middle grey leaving it** (2026-12-28, J172), so a brush can add and take away. Rejected: paint times what grows, by which a stroke
+  could only thin it, and a mask for each.
 - **The numbers of plants** (2026-12-28, J172, best guesses, open to change): the costly level has half as many again half as far again; the grass is 36 clumps to a square metre and gone at 70 m; a breeze of
   3.5 m/s everywhere; a leaf shows 0.3 of what it would mirror alone, the rest being hidden by its neighbours. The budget was set beforehand: 1 ms and 2.5 ms at 1440p on the RTX 5060 Ti.
 - **Its nearer half keeps the materials' fine light and dark** (2026-12-27, J136h, best guesses, open to change), what is finer than its texels alone, gone from 400 to 800 m. Without it the

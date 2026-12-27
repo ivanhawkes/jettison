@@ -1,0 +1,16 @@
+# Clover in patches among the grass, some of it in flower (docs/terrain.md, "Plants").
+version: 1
+models: [models/plants/clover.glb, models/plants/clover-flowers.glb]
+levels: [2.5, 6, 12]
+material: grass
+grows: [0.12, 0]
+grouped: true
+density: 26
+scale: [0.8, 1.3]
+lean: 8
+clumps: [2.2, 0]
+distance: 30
+sway: 0.01
+tint: 0.35
+through: 0.4
+shade: 0.3

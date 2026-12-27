@@ -50,6 +50,8 @@ def set_texel(image, row, column, value):
 def blender_untouched(content):
     for place in ((0, -1), (-1, -1), (-1, 0), (0, 0)):
         bpy, ground, obj = start(content, place)
+        for plant in ('fern', 'poppy'):
+            assert bpy.ops.ground.paint_plants(plant=plant) == {'FINISHED'}
         assert ground.save_cluster(obj) == ({}, [])
     # What is done and taken back is no change either.
     mask = mask_of(obj, 'gravel')
@@ -649,7 +651,7 @@ def test_ground_opened_and_saved_unchanged_is_the_same_to_the_byte(content):
     before = files_of(content)
     times = {path: path.stat().st_mtime_ns for path in (content / 'terrain').rglob('*')}
     run('untouched', content)
-    assert files_of(content) == before and len(before) == 16
+    assert files_of(content) == before and len(before) == 22
     # Not written at all, so a watch cooks nothing.
     assert {path: path.stat().st_mtime_ns for path in (content / 'terrain').rglob('*')} == times
 
