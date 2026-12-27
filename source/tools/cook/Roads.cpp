@@ -243,8 +243,7 @@ Roads::Roads(std::vector<RoadSource> sources, double spacing)
 		{
 			// Out on a bridge the ground is not the road's, and may be another's or its own further on.
 			const auto [pFrom, fromEnd] = BuiltAt(index, m_pieces[piece].along);
-			const auto [pTo, toEnd] =
-			    BuiltAt(index, m_pieces[piece].along + m_pieces[piece].length);
+			const auto [pTo, toEnd] = BuiltAt(index, m_pieces[piece].along + m_pieces[piece].length);
 			if (pFrom != nullptr && !pFrom->tunnel && pTo == pFrom && std::min(fromEnd, toEnd) >= past)
 				continue;
 			const glm::dvec2 from = m_pieces[piece].from;
@@ -398,14 +397,12 @@ std::vector<RoadPlace> Roads::At(const glm::dvec2 &place) const
 		here.shoulder = values.w;
 		const auto [pBuilt, fromEnd] = BuiltAt(road, along);
 		const bool inTunnel = pBuilt != nullptr && pBuilt->tunnel;
-		if (inTunnel &&
-		    (fromEnd >= kMouthLevel * m_spacing ||
-		     nearest > (here.width / 2.0) + kMostTunnelSide + (kMouthCut * m_spacing)))
+		if (inTunnel && (fromEnd >= kMouthLevel * m_spacing ||
+		                 nearest > (here.width / 2.0) + kMostTunnelSide + (kMouthCut * m_spacing)))
 			continue;
 		here.cut = inTunnel && fromEnd >= (kMouthLevel - kMouthCut) * m_spacing;
-		here.distance = pBuilt != nullptr && !inTunnel
-		                    ? std::max(nearest, (here.width / 2.0) + fromEnd)
-		                    : nearest;
+		here.distance =
+		    pBuilt != nullptr && !inTunnel ? std::max(nearest, (here.width / 2.0) + fromEnd) : nearest;
 		const double level = (here.width / 2.0) + (kVerge * m_spacing);
 		here.share = here.distance <= level || inTunnel
 		                 ? 1.0

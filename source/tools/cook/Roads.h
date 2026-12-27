@@ -22,9 +22,9 @@ namespace Jettison::Cook
 // formula, and tests/data/road holds the two alike.
 inline constexpr std::string_view kRoadsDirectory = "defs/roads/";
 
-// How the ground goes into a tunnel's mouth, in squares of it: so far in it is still the road's, level from
-// side to side, and the last of that is cut away, since the next square is the hill's own. The wall over
-// the mouth hides both (Roadside.h).
+// How the ground goes into a tunnel's mouth, in squares of it: so far in it is still the road's, level
+// from side to side, and the last of that is cut away, since the next square is the hill's own. The
+// wall over the mouth hides both (Roadside.h).
 inline constexpr double kMouthLevel = 3.0;
 inline constexpr double kMouthCut = 1.5;
 

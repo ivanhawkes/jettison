@@ -217,7 +217,8 @@ std::vector<std::byte> WriteModel(std::span<const ModelPart> parts, std::string_
 		if (!part.colors.empty())
 			primitive.attributes.push_back(
 			    {"COLOR_0",
-			     builder.Add(part.colors, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float)});
+			     builder.Add(
+			         part.colors, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float)});
 		primitive.indicesAccessor = builder.Add(
 		    part.triangles, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::UnsignedInt);
 		primitive.materialIndex = asset.materials.size();
