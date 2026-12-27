@@ -292,9 +292,11 @@ outline:                          # metres out from the edge, at most 1, and up 
 parapet: 0.6                      # how far the wall at a mouth stands over the room, and over the ground behind it
 ```
 
-- **The hill is its own over a tunnel.** The road's cutting ends at the mouth, and there a wall as wide as the road and 4 m more a side at a metre a square holds the hill back.
+- **The hill is its own over a tunnel.** The road's cutting ends at the mouth, and there a wall as wide as the road and 4 m more a side at a metre a square, as far as the cut ground can reach, holds the hill back.
+- **The wall's top follows the ground,** a `parapet` over it: a line across from side to side and up the slope behind, so a hill that leans across the road has a wall that leans with it. It bends only over a hump, and is never lower than
+  the room needs. Its foot goes a metre under the lowest ground beside it, and its back is closed round the lining.
 - **The ground goes on into the mouth,** level, for three squares, and the last one and a half of them are cut away, so that no slope from there up to the hill stands in the room. The wall is four and a half
-  squares deep, and as high as the ground over it, so it hides both. Nothing need be marked.
+  squares deep, so it hides both. Nothing need be marked.
 - **The lining** is swept along the road as a deck is, its faces inwards, and is solid. It is lit as round where two of its sides turn by less than 30 degrees, and has an edge elsewhere. It is dark inside by the [share of the sky](#the-grounds-materials-on-a-model) each corner sees, as a cave is: the cook gives it copies
   of its two materials that read their colour set so (`skySeen` in `mesh.program.yaml`). Materials of another program than `mesh` are lit by the whole sky.
 - **It is one piece with its road:** the height, the bank and the bends are the road's, and rows beside the road stop at it.
@@ -400,8 +402,8 @@ the save that has some painted, and paint that is all as it grows is no file.
 
 **Holes** are painted as a mask of a texel a square, and the ground's material lets through each square with a sample that the [rule](#holes-and-what-is-set-into-the-ground) cuts, so the mesh keeps
 all its points. It shows whole squares where the game cuts a corner across, and at a cluster's edge it does not know the neighbour's marks. A save with none marked leaves no file. The ground in a
-[tunnel's](#bridges-tunnels-and-what-stands-beside-a-road) mouth goes the same way, by the cook's formula, and its lining and the walls at its mouths are drawn as a bridge is; the walls are as high as they
-are where the ground behind them is no higher than its room. **Landforms** near the open cluster are shown where their files have them, by their own materials, and cannot be moved there.
+[tunnel's](#bridges-tunnels-and-what-stands-beside-a-road) mouth goes the same way, by the cook's formula, and its lining and the walls at its mouths are drawn as a bridge is; the walls' tops
+follow the ground as it is shown, and are worked out again when a road changes, not as the ground is sculpted. **Landforms** near the open cluster are shown where their files have them, by their own materials, and cannot be moved there.
 
 **Library**, under *Folders*, is a second content root whose materials may be used: the engine's test content unless it is
 changed. **Not there yet:** [boulders, logs and pebbles](#plants-and-clutter) (J136b), new

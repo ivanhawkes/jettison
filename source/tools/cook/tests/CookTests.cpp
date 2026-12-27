@@ -4394,6 +4394,91 @@ TEST_CASE("A bridge's deck is closed, faces outward and has its parapets on the 
 }
 
 
+TEST_CASE(
+    "The wall at a tunnel's mouth follows a hill that leans across the road, and is closed all round")
+{
+	const Cook::TunnelSource tunnel{"bore", "concrete", {{0.5, 0.0}, {0.5, 3.0}, {-1.0, 4.0}}, 0.6};
+	for (const glm::dvec2 heading : {glm::dvec2{0.0, -1.0}, glm::dvec2{0.6, 0.8}})
+	{
+		std::vector<Cook::RoadStation> way;
+		for (int step = 0; step <= 40; ++step)
+			way.push_back({heading * (step * 1.0), heading, step * 1.0, 0.0, 6.0, 0.0, 0.0});
+		const glm::dvec2 right{-heading.y, heading.x};
+
+		// Its lower side on the right, and higher the further in from either mouth.
+		const auto leaning = [&](const glm::dvec2 &place)
+		{
+			const double along = glm::dot(place, heading);
+			return 6.0 - (0.3 * glm::dot(place, right)) + (0.2 * std::min(along, 40.0 - along));
+		};
+		const auto wall = [&](const Cook::GroundHeight &ground)
+		{
+			return Cook::LiningOf(way, tunnel, {"lines", 8.0, true, "concrete", 2.0}, 1.0, ground)
+			    .parts.back();
+		};
+		const Geometry::ModelPart made = wall(leaning);
+
+		// The rows it looks along are a sixteenth of its 4.5 m apart, and its face has those of the
+		// first third.
+		std::map<std::pair<int, int>, float> tops;
+		for (const glm::vec3 &at : made.positions)
+		{
+			const glm::dvec2 place{at.x, at.z};
+			const double along = glm::dot(place, heading);
+			const double across = glm::dot(place, right);
+			CAPTURE(along);
+			CAPTURE(across);
+			if (std::abs(across) < 6.99)
+				continue;
+			CHECK(std::abs(across) == doctest::Approx(7.0));
+			float &top = tops.try_emplace({std::lround(across), std::lround(along * 2.0)}, -100.0f)
+			                 .first->second;
+			top = std::max(top, at.y);
+		}
+		CHECK(tops.size() == 8);
+		for (const auto &[where, top] : tops)
+		{
+			const double in = std::min(where.second, 80 - where.second) / 2.0;
+			const double looked = in == 0.0 ? 4.5 * 5.0 / 16.0 : in;
+			CHECK(
+			    top ==
+			    doctest::Approx(6.0 - (0.3 * where.first) + (0.2 * looked) + 0.6).epsilon(0.001));
+		}
+
+		// Open at its foot alone, which is in the ground, and to the room; and each side faces out.
+		std::map<std::array<float, 6>, int> edges;
+		for (std::size_t corner = 0; corner < made.triangles.size(); ++corner)
+		{
+			const std::size_t first = corner - (corner % 3);
+			const auto at = [&](std::size_t of)
+			{ return made.positions.at(made.triangles.at(first + of)); };
+			const glm::vec3 a = at(corner % 3);
+			const glm::vec3 b = at((corner + 1) % 3);
+			++edges[{a.x, a.y, a.z, b.x, b.y, b.z}];
+			--edges[{b.x, b.y, b.z, a.x, a.y, a.z}];
+			CHECK(
+			    glm::dot(
+			        glm::cross(at(1) - at(0), at(2) - at(0)),
+			        made.normals.at(made.triangles.at(corner))) > 0.0f);
+		}
+		const auto isOpen = [&](float x, float y, float z)
+		{ return y == -1.0f || std::abs(glm::dot(glm::dvec2{x, z}, right)) < 3.61; };
+		for (const auto &[edge, count] : edges)
+			if (count != 0)
+				CHECK((isOpen(edge[0], edge[1], edge[2]) && isOpen(edge[3], edge[4], edge[5])));
+
+		// Over low ground it is as high as the room needs, and comes down to the ground on both sides.
+		for (const glm::vec3 &at : wall([](const glm::dvec2 &) { return 1.0; }).positions)
+		{
+			const double across = std::abs(glm::dot(glm::dvec2{at.x, at.z}, right));
+			CHECK(at.y < (across > 6.9 ? 1.61 : 4.61));
+			if (across > 6.9)
+				CHECK((at.y == -1.0f || at.y > 1.59f));
+		}
+	}
+}
+
+
 TEST_CASE("A row beside a road is of whole ones, faces away from it and is turned as a scene turns it")
 {
 	std::vector<Cook::RoadStation> way;

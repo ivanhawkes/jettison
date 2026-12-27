@@ -102,6 +102,12 @@ MOUTH_LEVEL = 3.0
 MOUTH_CUT = 1.5
 TUNNEL_SIDE = 1.0
 MOUTH_FOOT = 1.0
+# How far round the lining the wall stays clear of it at the back (kMouthGap there).
+MOUTH_GAP = 0.1
+# At how many places into a mouth the ground is looked at for the top of that wall, and how much of a bump in it is
+# straight on, in square metres (kLooks and kStraight there).
+LOOKS = 17
+STRAIGHT = 0.05
 
 # How far past its edge a strip is laid, in squares (kStripVerge).
 STRIP_VERGE = 0.75
@@ -1507,7 +1513,45 @@ def road_modifier(obj):
     return modifier
 
 
-def built_along(road, root, spacing):
+def heights_shown(spacing, squares):
+    # The ground's own height, without its roads, by places' x and z in the game: of the clusters that are shown, as they
+    # are shown, and nan elsewhere.
+    grids = {}
+    for each in bpy.data.collections[COLLECTION].objects:
+        points = np.empty(len(each.data.vertices) * 3, np.float32)
+        each.data.vertices.foreach_get('co', points)
+        side = math.isqrt(len(each.data.vertices))
+        grid = points.reshape(-1, 3)[:side * side].reshape(side, side, 3)
+        grids[each.jettison_ground.row, each.jettison_ground.column] = grid[0, :, 0].copy(), grid[..., 2]
+    size = squares * spacing
+
+    def heights(x, z):
+        found = np.full(len(x), np.nan)
+        for (row, column), (lines, grid) in grids.items():
+            here = np.flatnonzero((np.floor(z / size) == row) & (np.floor(x / size) == column))
+            across, down = x[here] - column * size, z[here] - row * size
+            left, top = (np.clip(np.searchsorted(lines, at, 'right') - 1, 0, len(lines) - 2) for at in (across, down))
+            right = (across - lines[left]) / (lines[left + 1] - lines[left])
+            lower = (down - lines[top]) / (lines[top + 1] - lines[top])
+            north, south = (grid[each, left] * (1.0 - right) + grid[each, left + 1] * right for each in (top, top + 1))
+            found[here] = north * (1.0 - lower) + south * lower
+        return found
+    return heights
+
+
+def line_over(points):
+    # The line over all the points that has no hollow in it, from the left (LineOver, Roadside.cpp).
+    line = []
+    for x, y in sorted(points):
+        while line and (line[-1][0] == x or len(line) > 1 and (
+                (line[-1][0] - line[-2][0]) * (y - line[-1][1]) - (line[-1][1] - line[-2][1]) * (x - line[-1][0])
+                > -STRAIGHT)):
+            line.pop()
+        line.append((x, y))
+    return np.array(line)
+
+
+def built_along(road, root, spacing, ground):
     # A road's bridges and tunnels, and stakes and lines for what stands beside it, about where the cook has them (Roadside.cpp):
     # their points, and the edges and faces between those.
     points, edges, faces = [], [], []
@@ -1532,12 +1576,47 @@ def built_along(road, root, spacing):
         height = height - np.tan(np.radians(bank)) * np.clip(aside, -level, level) + up
         return np.stack((places[:, :1] - heading[:, 1:] * aside, -places[:, 1:] - heading[:, :1] * aside, height), -1)
 
-    def block(face, into):
-        # A piece of the wall at a tunnel's mouth, from the four corners of its face.
-        first = len(points)
-        points.extend((corner + back).tolist() for back in (0.0, into) for corner in face)
-        faces.extend([first + index for index in each] for each in (
-            (0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)))
+    def wall(run, end, outline, parapet, lining):
+        # Round a tunnel's mouth, its top along the ground there (LiningOf, Roadside.cpp), and open at its back where
+        # the lining has got to by there.
+        places, heading, values = way.run(*run)
+        place, (height, width, bank, _) = places[end], values[end]
+        ahead = heading[end] * (-1.0 if end else 1.0)
+        half, depth = width / 2.0, (MOUTH_LEVEL + MOUTH_CUT) * spacing
+        cut = half + TUNNEL_SIDE + MOUTH_CUT * spacing
+        aside = cut + MOUTH_CUT * spacing
+        far, across = (each.ravel() for each in np.meshgrid(
+            np.linspace(0.0, depth, LOOKS), np.linspace(-aside, aside, 2 * LOOKS - 1), indexing='ij'))
+        own = ground(place[0] + ahead[0] * far - heading[end, 1] * across,
+                     place[1] + ahead[1] * far + heading[end, 0] * across)
+        own = own - height + np.tan(np.radians(bank)) * across
+        there = np.isfinite(own) & ((far >= MOUTH_LEVEL * spacing) | (np.abs(across) >= cut))
+        far, across, own = far[there], across[there], own[there]
+        room = [(-aside, 0.0), (aside, 0.0), *((side * (half + out), up) for out, up in outline for side in (-1.0, 1.0))]
+        is_face = far * 3.0 <= depth
+        lines = [line_over([*room, *zip(across[own_part].tolist(), own[own_part].tolist())])
+                 for own_part in (is_face, ~is_face)]
+        along = np.unique(np.concatenate([line[:, 0] for line in lines]))
+        lift = parapet + max(0.0, (own - sum(share * np.interp(across, *line.T) for share, line in zip(
+            (1.0 - far / depth, far / depth), lines))).max(initial=0.0))
+        foot = min(0.0, own.min(initial=0.0)) - MOUTH_FOOT
+        right = [(half + out, up) for out, up in outline]
+        first, into = len(points), np.array((ahead[0], -ahead[1], 0.0)) * depth
+        for line, back in zip(lines, (0.0, into)):
+            face = np.array([*right, *((-out, up) for out, up in right[::-1]), (-half, foot), (-aside, foot),
+                             *zip(along, np.interp(along, *line.T) + lift), (aside, foot), (half, foot)])
+            points.extend((beside(run, 1.0, face - (half, 0.0))[end] + back).tolist())
+        count, step = len(face), -1 if end else 1
+        gone = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(places[::step], axis=0), axis=1))))
+        middle = max(up for _, up in outline) / 2.0
+        for corner in range(2 * len(right)):
+            side, up = (1.0, right[corner][1]) if corner < len(right) else (-1.0, right[2 * len(right) - 1 - corner][1])
+            points[corner - count] = [np.interp(depth, gone, lining[::step, corner, axis]) + clear for axis, clear in enumerate((
+                -heading[end, 1] * side * MOUTH_GAP, -heading[end, 0] * side * MOUTH_GAP, math.copysign(MOUTH_GAP, up - middle)))]
+        faces.extend(([*range(first, first + count)], [*range(first + 2 * count - 1, first + count - 1, -1)]))
+        # Its top and its two sides.
+        faces.extend([index, index + 1, index + count + 1, index + count] for index in range(
+            first + 2 * len(right) + 1, first + count - 2))
 
     for key, name, kind in ((key, *found) for key in ONE for found in kinds_in(key)):
         corners = [(0.0, 0.0), *((corner['out'], corner['up']) for corner in kind.get('outline', []))]
@@ -1551,21 +1630,8 @@ def built_along(road, root, spacing):
             points += rows.reshape(-1, 3).tolist()
             if key != 'tunnel':
                 continue
-            # The walls round its mouths, as high as they are where the ground behind is no higher: either side of its
-            # room, over each side of that which goes in over the road, and over its middle.
-            room, crown = np.max(corners, 0)
-            top, aside = crown + kind.get('parapet', 0.6), TUNNEL_SIDE + 2.0 * MOUTH_CUT * spacing
-            _, heading, values = way.run(*run)
-            for end, ahead in ((0, 1.0), (-1, -1.0)):
-                into = np.array((heading[end, 0], -heading[end, 1], 0.0)) * ahead * (MOUTH_LEVEL + MOUTH_CUT) * spacing
-                half = values[end, 1] / 2.0
-                at = lambda across, up: beside(run, 1.0, [(across - half, up)])[end, 0]
-                (last, up), pairs = corners[-1], [each for each in zip(corners, corners[1:]) if each[1][0] < each[0][0]]
-                block([at(half + last, up), at(-half - last, up), at(-half - last, top), at(half + last, top)], into)
-                for side in (1.0, -1.0):
-                    for (first_out, first_up), (out, up) in (((aside, -MOUTH_FOOT), (room, -MOUTH_FOOT)), *pairs):
-                        block([at(side * (half + place), height) for place, height in (
-                            (first_out, first_up), (out, up), (out, top), (first_out, top))], into)
+            for end in (0, -1):
+                wall(run, end, corners, kind.get('parapet', 0.6), rows)
     for key, side in (('right', 1.0), ('left', -1.0)):
         for name, kind in kinds_in(key):
             for run in runs_of(road, lambda node: name in node[key] and not any(node[one] for one in ONE)):
@@ -1585,15 +1651,16 @@ def built_along(road, root, spacing):
     return points, edges, faces
 
 
-def show_built(roads, root, spacing):
+def show_built(roads, root, spacing, squares):
     # In one mesh for all the roads, which cannot be picked.
     obj = next((each for each in bpy.data.collections[ROADS].objects if each.type == 'MESH'), None)
     if obj is None:
         return
     points, edges, faces = [], [], []
+    ground = heights_shown(spacing, squares)
     for road in roads:
         first = len(points)
-        more = built_along(road, root, spacing)
+        more = built_along(road, root, spacing, ground)
         points += more[0]
         edges += [[first + index for index in edge] for edge in more[1]]
         faces += [[first + index for index in face] for face in more[2]]
@@ -1643,7 +1710,7 @@ def show_roads():
             attribute = mesh.attributes.get(name) or mesh.attributes.new(name, kind, 'POINT')
             attribute.data.foreach_set(field, values.astype(np.float32).ravel())
         mesh.update_tag()
-    show_built(roads, root_of(ground), spacing)
+    show_built(roads, root_of(ground), spacing, squares)
     if ground.roads_lay != json.dumps(laid_by(roads)):
         show_materials(obj, terrain_of(ground)[0])
 

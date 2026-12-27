@@ -18,14 +18,14 @@
 namespace Jettison::Cook
 {
 // What a road has besides its ground (docs/terrain.md, "Bridges, tunnels, and what stands beside a
-// road"): the bridges it goes over, the tunnels it goes through, and the models that stand in rows along
-// it. Each kind is a file of its own, that a road's nodes name.
+// road"): the bridges it goes over, the tunnels it goes through, and the models that stand in rows
+// along it. Each kind is a file of its own, that a road's nodes name.
 inline constexpr std::string_view kBridgesDirectory = "defs/bridges/";
 inline constexpr std::string_view kTunnelsDirectory = "defs/tunnels/";
 inline constexpr std::string_view kRoadsideDirectory = "defs/roadside/";
 
-// A corner of a bridge's or a tunnel's cross-section, in metres: out from the road's edge, below nought under the
-// road, and up from its surface there.
+// A corner of a bridge's or a tunnel's cross-section, in metres: out from the road's edge, below nought
+// under the road, and up from its surface there.
 struct BridgeCorner
 {
 	double out{0.0};
@@ -52,9 +52,9 @@ struct TunnelSource
 {
 	std::string path;
 
-	// The library material of all but the road in it, and the outline of the right side of its room: from
-	// the road's edge, up its side and in over the road. The left is the same, and the two are joined
-	// overhead.
+	// The library material of all but the road in it, and the outline of the right side of its room:
+	// from the road's edge, up its side and in over the road. The left is the same, and the two are
+	// joined overhead.
 	std::string material;
 	std::vector<BridgeCorner> outline;
 
@@ -84,8 +84,8 @@ BridgeSource ReadBridge(std::string_view text, const std::string &path);
 TunnelSource ReadTunnel(std::string_view text, const std::string &path);
 RowSource ReadRow(std::string_view text, const std::string &path);
 
-// What a bridge or a tunnel is laid of, by names in the library, and the metres a repeat of each covers. A strip
-// has its texture once over the road's width.
+// What a bridge or a tunnel is laid of, by names in the library, and the metres a repeat of each
+// covers. A strip has its texture once over the road's width.
 struct DeckMaterials
 {
 	std::string road;
@@ -95,8 +95,8 @@ struct DeckMaterials
 	double restRepeat{1.0};
 };
 
-// A bridge's or a tunnel's shape, from its origin, where the road's middle line comes onto it: the road on
-// it, and then the rest, and last the walls at a tunnel's mouths.
+// A bridge's or a tunnel's shape, from its origin, where the road's middle line comes onto it: the road
+// on it, and then the rest, and last the walls at a tunnel's mouths.
 struct Deck
 {
 	glm::dvec3 origin{0.0};
@@ -116,10 +116,10 @@ using GroundHeight = std::function<std::optional<double>(const glm::dvec2 &)>;
 // How far into a tunnel the walls at its mouths go, over ground of a sample so many metres apart.
 double MouthDepth(double spacing);
 
-// Built along the places of one tunnel of a road, as a bridge is, but that its sides face in. The walls at
-// its mouths hide where the ground is cut away (kMouthLevel, Roads.h), and are as high as the ground there.
-// Throws std::runtime_error naming the tunnel for one shorter than its two mouths, or for an outline that
-// crosses itself, or goes over the middle of the road.
+// Built along the places of one tunnel of a road, as a bridge is, but that its sides face in. The walls
+// at its mouths hide where the ground is cut away (kMouthLevel, Roads.h), and their tops follow the
+// ground there. Throws std::runtime_error naming the tunnel for one shorter than its two mouths, or for
+// an outline that crosses itself, or goes over the middle of the road.
 Deck LiningOf(
     std::span<const RoadStation> way, const TunnelSource &tunnel, const DeckMaterials &materials,
     double spacing, const GroundHeight &ground);

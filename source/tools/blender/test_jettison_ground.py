@@ -321,7 +321,15 @@ def blender_tunnel(content):
     points = numpy.array([corner.co for corner in built.data.vertices])
     lining = points[(points[:, 1] < -5.0) & (points[:, 1] > -20.0) & (points[:, 0] < -100.0)]
     assert abs(lining[:, 2].max() - (-1.6 + 4.4 + 0.03)) < 0.02
-    assert points[(abs(points[:, 1] + 38.0) < 0.5) & (points[:, 0] < -100.0)][:, 2].max() > 3.3
+    # The wall over the mouth follows the hill, which falls to the east: its top is a parapet over it at each corner.
+    top = {}
+    for x, y, z in points[(points[:, 1] < -33.0) & (points[:, 1] > -38.5) & (abs(points[:, 0] + 110.0) > 6.0)]:
+        top[x > -110.0, y > -35.5] = max(top.get((x > -110.0, y > -35.5), (-9.0,)), (z, x, y))
+    assert len(top) == 4
+    for (_, is_back), (z, x, y) in top.items():
+        own = obj.data.vertices[round(-y) * 257 + round(x + 256.0)].co.z
+        assert 0.4 < z - own < (0.9 if is_back else 1.5), (x, y, z, own)
+    assert top[False, True][0] > top[True, True][0] + 2.0
 
     # A stretch has a tunnel or a bridge, not both, and is marked with it as with the other.
     bpy.ops.ground.road(name=curve.name)

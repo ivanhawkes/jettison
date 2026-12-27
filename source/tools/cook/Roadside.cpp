@@ -32,8 +32,13 @@ constexpr double kDeckRise = 1.0;
 constexpr double kFurthest = 100.0;
 constexpr double kNearest = 0.25;
 
-// How far under its road a tunnel's walls at its mouths go, in metres, for the ground beside it to meet them.
+// How far under its road a tunnel's walls at its mouths go, in metres, for the ground beside it to meet
+// them.
 constexpr double kMouthFoot = 1.0;
+
+// How far round a tunnel's lining the wall at its mouth stays clear of it at the back, in the ground,
+// in metres.
+constexpr double kMouthGap = 0.1;
 
 // Between two sides of a lining that turn by more than this many degrees there is an edge to see.
 constexpr float kSharpTurn = 30.0f;
@@ -202,24 +207,63 @@ glm::dmat3 Facing(const glm::dvec3 &along, bool right)
 }
 
 
-// The walls at a tunnel's mouths: how far they go into it, how far out from the road's edge, and how high
-// each is over the road.
+// The wall round a tunnel's mouth, across the road and up from its surface: the line of its top, from
+// the left, at its face and at its back, and how far down it goes.
+struct Mouth
+{
+	std::vector<glm::dvec2> front;
+	std::vector<glm::dvec2> back;
+	double foot{0.0};
+};
+
+// Those at a tunnel's two ends, and how far they go into it.
 struct Mouths
 {
 	double depth{0.0};
-	double aside{0.0};
-	std::array<double, 2> tops{};
+	std::array<Mouth, 2> ends;
 };
 
 
-// The outline and its mirror drawn along the way, with the road between them, and closed at its two ends:
-// a bridge's by its cross-section, a tunnel's by the walls round its mouths.
+// The line that is over all the points given and has no hollow in it, from the left.
+std::vector<glm::dvec2> LineOver(std::vector<glm::dvec2> points)
+{
+	std::ranges::sort(points, {}, [](const glm::dvec2 &point) { return std::pair{point.x, point.y}; });
+	std::vector<glm::dvec2> line;
+	for (const glm::dvec2 &point : points)
+	{
+		// A bump of a few centimetres is straight on.
+		constexpr double kStraight = 0.05;
+		while (!line.empty() &&
+		       (line.back().x == point.x ||
+		        (line.size() > 1 && Turning(line[line.size() - 2], line.back(), point) > -kStraight)))
+			line.pop_back();
+		line.push_back(point);
+	}
+	return line;
+}
+
+
+// How high a line from the left is at a place between its ends.
+double HeightOf(std::span<const glm::dvec2> line, double across)
+{
+	std::size_t next = 1;
+	while (next + 1 < line.size() && line[next].x < across)
+		++next;
+	const glm::dvec2 from = line[next - 1];
+	const glm::dvec2 to = line[next];
+	return from.y + ((to.y - from.y) * (across - from.x) / (to.x - from.x));
+}
+
+
+// The outline and its mirror drawn along the way, with the road between them, and closed at its two
+// ends: a bridge's by its cross-section, a tunnel's by the walls round its mouths.
 Deck Swept(
     std::span<const RoadStation> way, const std::string &path, std::span<const BridgeCorner> corners,
     const DeckMaterials &materials, const std::optional<Mouths> &mouths)
 {
 	const RoadStation &first = way.front();
-	Deck deck{{first.place.x, first.height, first.place.y}, std::vector<Geometry::ModelPart>(mouths ? 3 : 2)};
+	Deck deck{
+	    {first.place.x, first.height, first.place.y}, std::vector<Geometry::ModelPart>(mouths ? 3 : 2)};
 	deck.parts[0].material = materials.road;
 	deck.parts[1].material = materials.rest;
 	deck.parts.back().material = materials.rest;
@@ -313,7 +357,8 @@ Deck Swept(
 		    });
 		round += length;
 	}
-	// Round a lining's arch one side's light goes over into the next's, and not where a wall meets a walk.
+	// Round a lining's arch one side's light goes over into the next's, and not where a wall meets a
+	// walk.
 	const std::size_t swept = 2 * way.size();
 	for (std::size_t corner = 1; mouths && corner + swept <= rest.normals.size(); corner += 2)
 	{
@@ -330,21 +375,55 @@ Deck Swept(
 		const RoadStation &station = last ? way.back() : first;
 		std::vector<glm::dvec2> face = outlineAt(station);
 		const double half = station.width / 2.0;
-		const double aside = mouths ? half + mouths->aside : 0.0;
-		const double top = mouths ? mouths->tops[last ? 1 : 0] : 0.0;
-		if (mouths)
-			for (const glm::dvec2 &corner :
-			     {glm::dvec2{-half, -kMouthFoot}, glm::dvec2{-aside, -kMouthFoot}, glm::dvec2{-aside, top},
-			      glm::dvec2{aside, top}, glm::dvec2{aside, -kMouthFoot}, glm::dvec2{half, -kMouthFoot}})
-				face.push_back(corner);
+		const Mouth *pMouth = mouths ? &mouths->ends[last ? 1 : 0] : nullptr;
+		std::vector<glm::dvec2> behind;
+		if (pMouth != nullptr)
+		{
+			// The room goes through the wall's back where the lining has got to by there, round a bend
+			// too.
+			std::size_t next = 1;
+			const auto stationAt = [&](std::size_t in) -> const RoadStation &
+			{ return way[last ? way.size() - 1 - in : in]; };
+			const auto goneAt = [&](std::size_t in)
+			{ return std::abs(stationAt(in).along - station.along); };
+			while (next + 1 < way.size() && goneAt(next) < mouths->depth)
+				++next;
+			const double share = (mouths->depth - goneAt(next - 1)) / (goneAt(next) - goneAt(next - 1));
+			const std::vector<glm::dvec2> from = outlineAt(stationAt(next - 1));
+			const std::vector<glm::dvec2> to = outlineAt(stationAt(next));
+			const glm::dvec2 right = RightOf(station.heading);
+			const double crown = std::ranges::max(corners, {}, &BridgeCorner::up).up;
+			for (std::size_t corner = 0; corner < from.size(); ++corner)
+			{
+				const glm::dvec3 place = glm::mix(
+				                             placeOf(stationAt(next - 1), from[corner]),
+				                             placeOf(stationAt(next), to[corner]), share) -
+				                         placeOf(station, {0.0, 0.0});
+				const double across = glm::dot(glm::dvec2{place.x, place.z}, right);
+				const double up = place.y + (std::tan(glm::radians(station.bank)) * across);
+				behind.emplace_back(
+				    across + std::copysign(kMouthGap, from[corner].x),
+				    up + std::copysign(kMouthGap, from[corner].y - (crown / 2.0)));
+			}
+			for (const auto &[pFace, pTop] :
+			     {std::pair{&face, &pMouth->front}, std::pair{&behind, &pMouth->back}})
+			{
+				pFace->emplace_back(-half, pMouth->foot);
+				pFace->emplace_back(pTop->front().x, pMouth->foot);
+				pFace->insert(pFace->end(), pTop->begin(), pTop->end());
+				pFace->emplace_back(pTop->back().x, pMouth->foot);
+				pFace->emplace_back(half, pMouth->foot);
+			}
+		}
 		std::vector<std::uint32_t> triangles = Triangles(face);
-		if (triangles.empty() ||
+		std::vector<std::uint32_t> back = Triangles(behind);
+		if (triangles.empty() || (pMouth != nullptr && back.empty()) ||
 		    std::ranges::any_of(
 		        corners, [&](const BridgeCorner &corner) { return corner.out <= -half; }))
 			throw std::runtime_error(
 			    std::format(
-			        "{}: its outline crosses itself, or goes past the middle of a road {:g} m wide", path,
-			        station.width));
+			        "{}: its outline crosses itself, or goes past the middle of a road {:g} m wide",
+			        path, station.width));
 		if (!last)
 			std::ranges::reverse(triangles);
 		const auto base = static_cast<std::uint32_t>(end.positions.size());
@@ -354,43 +433,70 @@ Deck Swept(
 			add(end, placeOf(station, corner), out, corner / materials.restRepeat);
 		for (const std::uint32_t corner : triangles)
 			end.triangles.push_back(base + corner);
-		if (!mouths)
+		if (pMouth == nullptr)
 			continue;
 
-		// The wall's top, its two sides and its back, each from two of its corners.
-		const auto side = [&](const glm::dvec2 &from, const glm::dvec2 &to, const glm::dvec3 &normal)
+		// The wall's back, and its top and its two sides, which go from the face to that: each way
+		// round as seen from outside at the tunnel's last mouth.
+		if (last)
+			std::ranges::reverse(back);
+		const auto backBase = static_cast<std::uint32_t>(end.positions.size());
+		const auto placeAt = [&](const glm::dvec2 &corner, double in)
+		{ return placeOf(station, corner) - (out * in); };
+		for (const glm::dvec2 &corner : behind)
+			add(end, placeAt(corner, mouths->depth), -out, corner / materials.restRepeat);
+		for (const std::uint32_t corner : back)
+			end.triangles.push_back(backBase + corner);
+
+		// Three corners, each across, up and in, and what its image goes along across.
+		const auto fill = [&](std::array<glm::dvec3, 3> corners, bool isTop)
 		{
-			const auto corner = static_cast<std::uint32_t>(end.positions.size());
-			const double length = glm::distance(from, to);
-			for (const double in : {0.0, mouths->depth})
+			if (!last)
+				std::swap(corners[1], corners[2]);
+			std::array<glm::dvec3, 3> places;
+			std::ranges::transform(
+			    corners, places.begin(),
+			    [&](const glm::dvec3 &at) { return placeAt({at.x, at.y}, at.z); });
+			const glm::dvec3 normal =
+			    glm::normalize(glm::cross(places[1] - places[0], places[2] - places[0]));
+			for (std::size_t corner = 0; corner < 3; ++corner)
 			{
-				add(end, placeOf(station, from) - (out * in), normal,
-				    glm::dvec2{0.0, in} / materials.restRepeat);
-				add(end, placeOf(station, to) - (out * in), normal,
-				    glm::dvec2{length, in} / materials.restRepeat);
+				end.triangles.push_back(static_cast<std::uint32_t>(end.positions.size()));
+				const glm::dvec3 &at = corners[corner];
+				add(end, places[corner], normal,
+				    glm::dvec2{isTop ? at.x : at.y, at.z} / materials.restRepeat);
 			}
-			if (last)
-				end.triangles.insert(
-				    end.triangles.end(),
-				    {corner, corner + 2, corner + 1, corner + 1, corner + 2, corner + 3});
-			else
-				end.triangles.insert(
-				    end.triangles.end(),
-				    {corner, corner + 1, corner + 2, corner + 1, corner + 3, corner + 2});
 		};
-		const glm::dvec2 right = RightOf(station.heading);
-		const glm::dvec3 across{right.x, 0.0, right.y};
-		side({-aside, -kMouthFoot}, {-aside, top}, -across);
-		side({-aside, top}, {aside, top}, kUp);
-		side({aside, top}, {aside, -kMouthFoot}, across);
-		const auto back = static_cast<std::uint32_t>(end.positions.size());
-		for (const glm::dvec2 &corner : face)
-			add(end, placeOf(station, corner) - (out * mouths->depth), -out,
-			    corner / materials.restRepeat);
-		for (std::size_t corner = 0; corner < triangles.size(); corner += 3)
-			end.triangles.insert(
-			    end.triangles.end(),
-			    {back + triangles[corner], back + triangles[corner + 2], back + triangles[corner + 1]});
+		const double depth = mouths->depth;
+		const auto side = [&](const glm::dvec2 &front, const glm::dvec2 &rear, bool right)
+		{
+			const glm::dvec3 foot{front.x, pMouth->foot, 0.0};
+			std::array<glm::dvec3, 3> lower{foot, {front.x, pMouth->foot, depth}, {rear, depth}};
+			std::array<glm::dvec3, 3> upper{foot, {rear, depth}, {front, 0.0}};
+			if (right)
+				for (std::array<glm::dvec3, 3> *pHalf : {&lower, &upper})
+					std::swap((*pHalf)[1], (*pHalf)[2]);
+			fill(lower, false);
+			fill(upper, false);
+		};
+		side(pMouth->front.front(), pMouth->back.front(), false);
+		side(pMouth->front.back(), pMouth->back.back(), true);
+
+		// Along the two lines of its top at once, whichever's next corner is the nearer.
+		for (std::size_t at = 0, over = 0;
+		     at + 1 < pMouth->front.size() || over + 1 < pMouth->back.size();)
+		{
+			const glm::dvec3 here{pMouth->front[at], 0.0};
+			const glm::dvec3 there{pMouth->back[over], depth};
+			const bool isFront =
+			    over + 1 == pMouth->back.size() ||
+			    (at + 1 < pMouth->front.size() && pMouth->front[at + 1].x <= pMouth->back[over + 1].x);
+			fill(
+			    {here, there,
+			     isFront ? glm::dvec3{pMouth->front[++at], 0.0}
+			             : glm::dvec3{pMouth->back[++over], depth}},
+			    true);
+		}
 	}
 	return deck;
 }
@@ -431,8 +537,8 @@ TunnelSource ReadTunnel(std::string_view text, const std::string &path)
 		    !Within(corner.up))
 			throw std::runtime_error(
 			    std::format(
-			        "{}: a corner is under the road, over {} m up or over {:g} m past the road's edge", path,
-			        kFurthest, kMostTunnelSide));
+			        "{}: a corner is under the road, over {} m up or over {:g} m past the road's edge",
+			        path, kFurthest, kMostTunnelSide));
 	return tunnel;
 }
 
@@ -467,26 +573,59 @@ Deck LiningOf(
     std::span<const RoadStation> way, const TunnelSource &tunnel, const DeckMaterials &materials,
     double spacing, const GroundHeight &ground)
 {
-	Mouths mouths{MouthDepth(spacing), kMostTunnelSide + (2.0 * kMouthCut * spacing), {}};
+	Mouths mouths{MouthDepth(spacing), {}};
 	if (way.back().along - way.front().along <= 2.0 * mouths.depth)
 		throw std::runtime_error(
 		    std::format(
 		        "{}: a tunnel is longer than its two mouths, {:g} m", tunnel.path, 2.0 * mouths.depth));
-	const double crown = std::ranges::max(tunnel.outline, {}, &BridgeCorner::up).up;
 	for (const bool last : {false, true})
 	{
 		const RoadStation &station = last ? way.back() : way.front();
 		const glm::dvec2 in = station.heading * (last ? -1.0 : 1.0);
-		const double half = (station.width / 2.0) + mouths.aside;
-		double top = crown;
+		const double half = station.width / 2.0;
+
+		// As far out as a triangle of the ground with a corner that is cut can go, and no further.
+		const double cut = half + kMostTunnelSide + (kMouthCut * spacing);
+		const double aside = cut + (kMouthCut * spacing);
+		Mouth &mouth = mouths.ends[last ? 1 : 0];
+		mouth.front = {{-aside, 0.0}, {aside, 0.0}};
+		for (const BridgeCorner &corner : tunnel.outline)
+			for (const double across : {-half - corner.out, half + corner.out})
+				mouth.front.emplace_back(across, corner.up);
+		mouth.back = mouth.front;
+
+		// The ground beside it and over it, the road's own in the mouth left out: that of the first
+		// third for its face, and of the rest for its back.
 		constexpr double kLooks = 16.0;
+		std::vector<glm::dvec3> looks;
 		for (double ahead = 0.0; ahead <= kLooks; ++ahead)
-			for (double across = -kLooks; across <= kLooks; ++across)
-				if (const std::optional<double> height = ground(
-				        station.place + (in * (ahead / kLooks * mouths.depth)) +
-				        (RightOf(station.heading) * (across / kLooks * half))))
-					top = std::max(top, *height - station.height);
-		mouths.tops[last ? 1 : 0] = top + tunnel.parapet;
+			for (double look = -kLooks; look <= kLooks; ++look)
+			{
+				const double far = ahead / kLooks * mouths.depth;
+				const double across = look / kLooks * aside;
+				const std::optional<double> height =
+				    ground(station.place + (in * far) + (RightOf(station.heading) * across));
+				if (!height || (far < kMouthLevel * spacing && std::abs(across) < cut))
+					continue;
+				const double up =
+				    *height - station.height + (std::tan(glm::radians(station.bank)) * across);
+				looks.emplace_back(across, up, far / mouths.depth);
+				(far * 3.0 <= mouths.depth ? mouth.front : mouth.back).emplace_back(across, up);
+				mouth.foot = std::min(mouth.foot, up);
+			}
+		mouth.foot -= kMouthFoot;
+		mouth.front = LineOver(std::move(mouth.front));
+		mouth.back = LineOver(std::move(mouth.back));
+
+		// Between the two it is straight, and goes over a hump there too.
+		double lift = 0.0;
+		for (const glm::dvec3 &look : looks)
+			lift = std::max(
+			    lift,
+			    look.y - glm::mix(HeightOf(mouth.front, look.x), HeightOf(mouth.back, look.x), look.z));
+		for (std::vector<glm::dvec2> *pLine : {&mouth.front, &mouth.back})
+			for (glm::dvec2 &corner : *pLine)
+				corner.y += lift + tunnel.parapet;
 	}
 	return Swept(way, tunnel.path, tunnel.outline, materials, mouths);
 }

@@ -22,7 +22,7 @@ Rock that overhangs and ground that opens, as models set into the field.
 - **A hole** is a mask a cluster, a texel a square, painted in Blender. One rule, Jolt's own, cuts the same squares from the tiles at every level, the far model, the collision, and what rays and pickers hit.
 - **A landform** is a model set into the ground by a file: a cave, a cliff, a boulder. It comes and goes with its cluster, and what is solid of it is in the cluster's collision file.
 - **The ground's materials on a model,** by its materials' names. The cook makes it again in its tile's axes, and the ground's own program draws it.
-- **A tunnel** is a stretch of a road marked with a kind in `defs/tunnels`. The cook sweeps its lining along the road, builds the walls at its mouths and cuts the ground there. The hill over it is as it was.
+- **A tunnel** is a stretch of a road marked with a kind in `defs/tunnels`. The cook sweeps its lining along the road, builds the walls at its mouths, whose tops follow the hill, and cuts the ground there. The hill over it is as it was.
 - **Dark inside, light at the mouth:** the cook works out the share of the sky that each corner of a landform or a lining sees.
 - **In Blender:** a brush for holes, seen through at once; a tunnel ticked between two nodes as a bridge is, and drawn; landforms shown where they stand.
 - **The sample** has a cave with a bend in it, two boulders, a cliff that overhangs and a tunnel ([the hills](../../../sample-game.md#the-hills)). `scripts/make-landforms.py` makes the models.
@@ -47,7 +47,6 @@ Jolt reckons, are elsewhere, and the tunnel's road cuts the heights of two clust
 
 - **Light by place,** for a rover in a cave: [J135a](../../01-to-do/rendering/p4-ft-j135a-rooms-lit-by-probes.md).
 - **A lamp's fitting in a tunnel:** a kind of tunnel names no model, and rows beside a road stop at one, so the sample's lamps are lights alone.
-- **A portal that follows a slope:** the wall at a mouth is level, as high as the highest ground over it, so on a hill that leans across the road it stands out of the lower side.
 - **Moving a landform in Blender:** its place is in its file.
 
 **Not seen:** the brush, the panel and the previews in Blender's window, by hand. Blender without one ran the same operators. What a cave or a tunnel costs a frame is not measured.

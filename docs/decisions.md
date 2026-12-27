@@ -1345,6 +1345,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A tunnel is a stretch of a road, and the cook makes its mouths** (2026-12-28, J136i). The ground goes level into the mouth and is cut away before it rises, behind a wall as deep as that, so the artist marks no hole and
   the hill's heights are not changed. Rejected: a hole marked by hand at each mouth, which has to be marked again whenever the road moves; and the hill sloped down to the road's shoulder over the tunnel, as at a
   bridge's end, which would bare the lining's outside.
+  The wall's top follows the ground from side to side and inwards (2026-12-28, best guess, open to change). Rejected: a level one, which stood metres out of the low side of a hill that leans across the road.
 - **How much sky a landform or a tunnel sees is worked out by the cook, for each corner, with light sent on four times at 0.4** (2026-12-28, J136i, best guesses, open to change). Without the light sent on a cave was black a few
   steps in. Light by place, for what goes in, is left to the probes (J135a). [Terrain](terrain.md#the-grounds-materials-on-a-model)
 - **Ground is drawn by a far image of its own from 200 m, by distance** (2026-12-27, J136h; its numbers are best guesses, open to change): from 40 m, with no line where it
