@@ -44,8 +44,9 @@ TestDevice::TestDevice(std::initializer_list<const char *> requested)
 
 std::unique_ptr<IRenderer> OffscreenRenderer(
     const Vfs::FileSystem &assets, Resource::ResourceManager &resources, Jobs::WorkerPool &workers,
-    RendererOptions options)
+    RendererOptions options, bool settled)
 {
+	options.drawEveryFrame = settled;
 	static const std::string kNoDevice = TestDevice{}.why;
 	if (!kNoDevice.empty())
 	{
@@ -65,6 +66,8 @@ std::unique_ptr<IRenderer> OffscreenRenderer(
 		pRenderer = CreateRenderer(assets, resources, workers, options);
 		pRenderer->Init();
 	}
+	if (settled)
+		pRenderer->SetFadeInSeconds(0.0f);
 	return pRenderer;
 }
 

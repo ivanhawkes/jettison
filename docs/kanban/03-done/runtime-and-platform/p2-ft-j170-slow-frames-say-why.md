@@ -43,7 +43,7 @@ A frame that took too long says what it waited for, so that a freeze need not be
 - An event costs some 60 ns and a quiet frame has some 30: 2 us. The sample at 640 x 360, four runs of 3,000 frames each way in turn, took 0.49 to 0.73 ms a frame before and 0.51 to 0.68 after, on a machine in use:
   the difference is lost in the spread.
 
-**Found:** the first frame of that run took 6.0 s, 5,990 ms of it in `shell.pick`, before anything is shown. It is no pipeline, so [J171](../../01-to-do/rendering/p1-ft-j171-pipelines-made-off-the-frame.md) does not cure it. The pick under the cursor built every
+**Found:** the first frame of that run took 6.0 s, 5,990 ms of it in `shell.pick`, before anything is shown. It is no pipeline, so [J171](../rendering/p1-ft-j171-pipelines-made-off-the-frame.md) does not cure it. The pick under the cursor built every
 cluster's height field again for itself. It casts against the physics world's own since, and that frame takes 56 ms.
 
 **Not checked:** a window on a desktop, so the waits for an image and for the present have been seen in no line.

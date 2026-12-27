@@ -203,8 +203,64 @@ ScreenRenderer::ScreenRenderer(
     std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines, MaterialCache &materials,
     std::uint32_t framesInFlight)
     : m_pDeviceContext{std::move(pDeviceContext)}, m_pipelines{pipelines}, m_materials{materials},
-      m_framesInFlight{framesInFlight}
+      m_framesInFlight{framesInFlight},
+      m_pPrograms{std::make_shared<OverlayPrograms>(
+          *m_pDeviceContext, m_pipelines, kScreenFormat, m_pDeviceContext->Paths().uiStencil)}
 {
+	MakePicturePrograms();
+}
+
+
+void ScreenRenderer::MakePicturePrograms()
+{
+	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+	auto pPrograms = std::make_unique<PicturePrograms>();
+	const VkDescriptorSetLayoutBinding binding{
+	    0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kPlanes, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr};
+	VkDescriptorSetLayoutCreateInfo setInfo{};
+	setInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+	setInfo.bindingCount = 1;
+	setInfo.pBindings = &binding;
+	VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
+	if (vkCreateDescriptorSetLayout(device, &setInfo, nullptr, &setLayout) != VK_SUCCESS)
+		throw std::runtime_error("failed to create the pictures' set layout");
+	pPrograms->setLayout = {device, setLayout};
+
+	const VkPushConstantRange range{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(glm::mat4)};
+	VkPipelineLayoutCreateInfo layoutInfo{};
+	layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+	layoutInfo.setLayoutCount = 1;
+	layoutInfo.pSetLayouts = pPrograms->setLayout.Address();
+	layoutInfo.pushConstantRangeCount = 1;
+	layoutInfo.pPushConstantRanges = &range;
+	VkPipelineLayout layout = VK_NULL_HANDLE;
+	if (vkCreatePipelineLayout(device, &layoutInfo, nullptr, &layout) != VK_SUCCESS)
+		throw std::runtime_error("failed to create the pictures' pipeline layout");
+	pPrograms->layout = {device, layout};
+
+	VkSamplerCreateInfo samplerInfo{};
+	samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+	samplerInfo.magFilter = VK_FILTER_LINEAR;
+	samplerInfo.minFilter = VK_FILTER_LINEAR;
+	samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+	samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	VkSampler sampler = VK_NULL_HANDLE;
+	if (vkCreateSampler(device, &samplerInfo, nullptr, &sampler) != VK_SUCCESS)
+		throw std::runtime_error("failed to create the pictures' sampler");
+	pPrograms->sampler = {device, sampler};
+	m_pDeviceContext->SetDebugName(pPrograms->sampler, "screen-picture-sampler");
+
+	RenderState state;
+	state.vertices = VertexLayout::None;
+	state.cullMode = VK_CULL_MODE_NONE;
+	state.depthTest = false;
+	state.depthWrite = false;
+	state.colorFormat = kScreenFormat;
+	state.stencilFormat = m_pDeviceContext->Paths().uiStencil;
+	pPrograms->pipeline = m_pipelines.Ask({"screen_picture", state, pPrograms->layout});
+	m_pPictures = std::move(pPrograms);
 }
 
 
@@ -257,9 +313,6 @@ ScreenRenderer::Target ScreenRenderer::Make(const ScreenSource &source)
 	try
 	{
 		const VkFormat stencilFormat = m_pDeviceContext->Paths().uiStencil;
-		if (!m_pPrograms)
-			m_pPrograms = std::make_shared<OverlayPrograms>(
-			    *m_pDeviceContext, m_pipelines, kScreenFormat, stencilFormat);
 		const std::uint32_t levels = Levels(source);
 		target.image = m_pDeviceContext->CreateImage(
 		    source.width, source.height, levels, kScreenFormat, VK_IMAGE_TILING_OPTIMAL,
@@ -361,58 +414,6 @@ void ScreenRenderer::PreparePicture(std::uint32_t slot, Target &target)
 		    std::format(
 		        "a picture of {} x {} pixels is not within 1 to {} a side", picture.width,
 		        picture.height, kMaxScreenSize));
-	if (!m_pPictures)
-	{
-		const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-		auto pPrograms = std::make_unique<PicturePrograms>();
-		const VkDescriptorSetLayoutBinding binding{
-		    0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kPlanes, VK_SHADER_STAGE_FRAGMENT_BIT,
-		    nullptr};
-		VkDescriptorSetLayoutCreateInfo setInfo{};
-		setInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-		setInfo.bindingCount = 1;
-		setInfo.pBindings = &binding;
-		VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
-		if (vkCreateDescriptorSetLayout(device, &setInfo, nullptr, &setLayout) != VK_SUCCESS)
-			throw std::runtime_error("failed to create the pictures' set layout");
-		pPrograms->setLayout = {device, setLayout};
-
-		const VkPushConstantRange range{VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(glm::mat4)};
-		VkPipelineLayoutCreateInfo layoutInfo{};
-		layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-		layoutInfo.setLayoutCount = 1;
-		layoutInfo.pSetLayouts = pPrograms->setLayout.Address();
-		layoutInfo.pushConstantRangeCount = 1;
-		layoutInfo.pPushConstantRanges = &range;
-		VkPipelineLayout layout = VK_NULL_HANDLE;
-		if (vkCreatePipelineLayout(device, &layoutInfo, nullptr, &layout) != VK_SUCCESS)
-			throw std::runtime_error("failed to create the pictures' pipeline layout");
-		pPrograms->layout = {device, layout};
-
-		VkSamplerCreateInfo samplerInfo{};
-		samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-		samplerInfo.magFilter = VK_FILTER_LINEAR;
-		samplerInfo.minFilter = VK_FILTER_LINEAR;
-		samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-		samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-		samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-		samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-		VkSampler sampler = VK_NULL_HANDLE;
-		if (vkCreateSampler(device, &samplerInfo, nullptr, &sampler) != VK_SUCCESS)
-			throw std::runtime_error("failed to create the pictures' sampler");
-		pPrograms->sampler = {device, sampler};
-		m_pDeviceContext->SetDebugName(pPrograms->sampler, "screen-picture-sampler");
-
-		RenderState state;
-		state.vertices = VertexLayout::None;
-		state.cullMode = VK_CULL_MODE_NONE;
-		state.depthTest = false;
-		state.depthWrite = false;
-		state.colorFormat = kScreenFormat;
-		state.stencilFormat = m_pDeviceContext->Paths().uiStencil;
-		pPrograms->pipeline = m_pipelines.Get({"screen_picture", state, pPrograms->layout});
-		m_pPictures = std::move(pPrograms);
-	}
 	if (!target.pPlanes || target.pPlanes->width != picture.width ||
 	    target.pPlanes->height != picture.height)
 	{

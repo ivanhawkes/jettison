@@ -385,14 +385,23 @@ void ModelCache::ResolveAll(
 		}
 		if (sets[index] == nullptr)
 			sets[index] = Settled(*found[index]);
+
+		// Its stand-in stays until the mesh's own material is in too.
+		if (under && sets[index] != nullptr && !meshes[index]->material.empty() &&
+		    !m_materials.Prefetch(meshes[index]->material))
+			sets[index] = nullptr;
 	}
 }
 
 
 bool ModelCache::Prefetch(const Scene::MeshComponent &mesh, bool stoodInFor)
 {
+	// A settled run waits for it as it is first drawn, and asked for here it would come a tick sooner,
+	// which moves what the run's frames show.
+	const bool own =
+	    mesh.material.empty() || m_materials.Settled() || m_materials.Prefetch(mesh.material);
 	if (mesh.shape)
-		return true;
+		return own;
 	auto found = m_files.find(mesh.model);
 	if (found == m_files.end())
 		found = m_files.emplace(mesh.model, FileModel{{m_resources, mesh.model}, m_frame}).first;
@@ -400,7 +409,7 @@ bool ModelCache::Prefetch(const Scene::MeshComponent &mesh, bool stoodInFor)
 	found->second.stoodInFor = found->second.stoodInFor || stoodInFor;
 	const Resource::Status status = m_resources.StatusOf(found->second.handle.Handle());
 	if (status != Resource::Status::Ready)
-		return status == Resource::Status::Failed;
+		return status == Resource::Status::Failed && own;
 
 	// The materials its primitives bind now, every time: the hold Settled latches is the first
 	// drawing's, and a scene shown again waits for what has changed since.
@@ -408,7 +417,7 @@ bool ModelCache::Prefetch(const Scene::MeshComponent &mesh, bool stoodInFor)
 	const bool in = pSet != nullptr && MaterialsIn(*pSet);
 	found->second.materialsSettled = found->second.materialsSettled || in;
 	found->second.broken = found->second.stoodInFor && in && MaterialsFailed(*pSet);
-	return in;
+	return in && own;
 }
 
 

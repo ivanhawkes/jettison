@@ -292,14 +292,14 @@ OverlayPrograms::OverlayPrograms(
 	state.blend = BlendMode::Premultiplied;
 	state.colorFormat = colorFormat;
 	state.stencilFormat = stencilFormat;
-	pipeline = pipelines.Get({"overlay", state, layout});
-	gradientPipeline = pipelines.Get({"overlay_gradient", state, layout});
+	pipeline = pipelines.Ask({"overlay", state, layout});
+	gradientPipeline = pipelines.Ask({"overlay_gradient", state, layout});
 
 	RenderState clipped = state;
 	clipped.stencilTest = true;
 	clipped.stencilCompare = VK_COMPARE_OP_EQUAL;
-	clippedPipeline = pipelines.Get({"overlay", clipped, layout});
-	clippedGradientPipeline = pipelines.Get({"overlay_gradient", clipped, layout});
+	clippedPipeline = pipelines.Ask({"overlay", clipped, layout});
+	clippedGradientPipeline = pipelines.Ask({"overlay_gradient", clipped, layout});
 
 	RenderState mask = state;
 	mask.colorWrite = false;
@@ -307,21 +307,21 @@ OverlayPrograms::OverlayPrograms(
 	mask.stencilCompare = VK_COMPARE_OP_ALWAYS;
 	mask.stencilPass = VK_STENCIL_OP_REPLACE;
 	mask.stencilWriteMask = kAllStencilBits;
-	maskSetPipeline = pipelines.Get({"overlay", mask, layout});
+	maskSetPipeline = pipelines.Ask({"overlay", mask, layout});
 
 	// Only what holds the reference is raised, so triangles of one mask that overlap raise a pixel
 	// once; clamped, so an Intersect past 255 deep leaves the deepest where it was.
 	mask.stencilCompare = VK_COMPARE_OP_EQUAL;
 	mask.stencilPass = VK_STENCIL_OP_INCREMENT_AND_CLAMP;
-	maskIntersectPipeline = pipelines.Get({"overlay", mask, layout});
+	maskIntersectPipeline = pipelines.Ask({"overlay", mask, layout});
 
 	RenderState filter = state;
 	filter.vertices = VertexLayout::None;
 	filter.blend = BlendMode::Opaque;
 	filter.stencilFormat = VK_FORMAT_UNDEFINED;
-	filterPipeline = pipelines.Get({"overlay_filter", filter, filterLayout});
+	filterPipeline = pipelines.Ask({"overlay_filter", filter, filterLayout});
 	filter.blend = BlendMode::Premultiplied;
-	filterOverPipeline = pipelines.Get({"overlay_filter", filter, filterLayout});
+	filterOverPipeline = pipelines.Ask({"overlay_filter", filter, filterLayout});
 	filter.stencilFormat = stencilFormat;
 	for (const bool blended : {false, true})
 		for (const bool clip : {false, true})
@@ -329,7 +329,7 @@ OverlayPrograms::OverlayPrograms(
 			filter.blend = blended ? BlendMode::Premultiplied : BlendMode::Opaque;
 			filter.stencilTest = clip;
 			filter.stencilCompare = clip ? VK_COMPARE_OP_EQUAL : VK_COMPARE_OP_ALWAYS;
-			compositePipelines[blended][clip] = pipelines.Get({"overlay_filter", filter, filterLayout});
+			compositePipelines[blended][clip] = pipelines.Ask({"overlay_filter", filter, filterLayout});
 		}
 }
 

@@ -179,12 +179,13 @@ void Environment::Init()
 	m_pDeviceContext->SetDebugName(m_sampler, "environment-sampler");
 
 	CreateLayouts();
-	m_capturePipeline = m_pipelines.Get({kCaptureProgram, BakeState(kCubeFormat), m_captureLayout});
-	m_specularPipeline = m_pipelines.Get({kSpecularProgram, BakeState(kCubeFormat), m_prefilterLayout});
+	m_capturePipeline = m_pipelines.Ask({kCaptureProgram, BakeState(kCubeFormat), m_captureLayout});
+	m_specularPipeline = m_pipelines.Ask({kSpecularProgram, BakeState(kCubeFormat), m_prefilterLayout});
 	m_irradiancePipeline =
-	    m_pipelines.Get({kIrradianceProgram, BakeState(kCubeFormat), m_prefilterLayout});
-	m_brdfLutPipeline = m_pipelines.Get({kBrdfLutProgram, BakeState(kBrdfLutFormat), m_brdfLutLayout});
-	m_skinLutPipeline = m_pipelines.Get({kSkinLutProgram, BakeState(kBrdfLutFormat), m_brdfLutLayout});
+	    m_pipelines.Ask({kIrradianceProgram, BakeState(kCubeFormat), m_prefilterLayout});
+	m_brdfLutPipeline = m_pipelines.Ask({kBrdfLutProgram, BakeState(kBrdfLutFormat), m_brdfLutLayout});
+	m_skinLutPipeline = m_pipelines.Ask({kSkinLutProgram, BakeState(kBrdfLutFormat), m_brdfLutLayout});
+	m_pipelines.Require();
 
 	BakeLut(m_brdfLutPipeline, kBrdfLutSize, kBrdfLutSamples, "brdf-lut", m_brdfLut, m_brdfLutView);
 	BakeLut(m_skinLutPipeline, kSkinLutSize, kSkinLutSamples, "skin-lut", m_skinLut, m_skinLutView);

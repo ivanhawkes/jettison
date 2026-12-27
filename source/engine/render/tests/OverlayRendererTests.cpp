@@ -84,6 +84,7 @@ TEST_CASE(
 	    VkDeviceSize{kExtent.width} * kExtent.height, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
 	    MemoryUse::Readback, "overlay-test-readback");
 	renderer.Init();
+	pipelines.Require();
 
 	// One empty mask clear on a fresh slot, over a stencil cleared to initial as the rendering begins;
 	// with no triangle the slot's first frame has no vertices or indices to upload.

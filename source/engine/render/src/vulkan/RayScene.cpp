@@ -193,8 +193,8 @@ RayScene::RayScene(
 	view.depthTest = false;
 	view.depthWrite = false;
 	view.colorFormat = kHdrFormat;
-	m_viewPipeline = pipelines.Get({"rays_view", view, m_viewLayout});
-	m_checkPipeline = pipelines.GetCompute("ray_check", m_checkLayout);
+	m_viewPipeline = pipelines.Ask({"rays_view", view, m_viewLayout});
+	m_checkPipeline = pipelines.AskCompute("ray_check", m_checkLayout);
 }
 
 

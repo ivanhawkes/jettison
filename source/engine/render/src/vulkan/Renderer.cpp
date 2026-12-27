@@ -367,6 +367,9 @@ Renderer::Renderer(
 // Out of line, where PipelineCache and MaterialCache are complete types.
 Renderer::~Renderer()
 {
+	// The layouts its workers make pipelines with go before the cache does.
+	if (m_pPipelines)
+		m_pPipelines->Stop();
 	if (m_pDeviceContext)
 		check_vk_result(m_pDeviceContext->WaitIdle());
 }
@@ -377,7 +380,9 @@ void Renderer::Init()
 	m_depthFormat = m_pDeviceContext->Targets().depth;
 	m_shadowFormat = m_pDeviceContext->Targets().shadow;
 	m_uiStencilFormat = m_pDeviceContext->Paths().uiStencil;
-	m_pPipelines = std::make_unique<PipelineCache>(m_pDeviceContext, m_assets);
+	m_pPipelines = std::make_unique<PipelineCache>(
+	    m_pDeviceContext, m_assets,
+	    PipelineCache::Options{.settled = m_drawEveryFrame, .directory = m_pipelineDirectory});
 	m_pMaterials = std::make_unique<MaterialCache>(
 	    m_pDeviceContext, m_assets, m_resources, *m_pPipelines, kFramesInFlight);
 	m_pModels = std::make_unique<ModelCache>(
@@ -435,6 +440,9 @@ void Renderer::Init()
 	m_pScreens = std::make_unique<ScreenRenderer>(
 	    m_pDeviceContext, *m_pPipelines, *m_pMaterials, kFramesInFlight);
 	CreateRenderFinishedSemaphores();
+
+	// The passes' own pipelines, which every frame draws with, made side by side meanwhile.
+	m_pPipelines->Require();
 }
 
 
@@ -2125,14 +2133,14 @@ void Renderer::CreatePipelines()
 	sky.cullMode = VK_CULL_MODE_NONE;
 	sky.depthWrite = false;
 	sky.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
-	m_skyPipeline = m_pPipelines->Get({"sky", sky, m_meshLayout});
+	m_skyPipeline = m_pPipelines->Ask({"sky", sky, m_meshLayout});
 
 	// The bodies' air and rings, over the sky where it was drawn and nowhere else: a surface in
 	// front of the limb is not behind the air, and the planet program hazes its own surface. Its
 	// colour is premultiplied by what it lets through of what is behind it, as one minus its alpha.
 	RenderState atmosphere = sky;
 	atmosphere.blend = BlendMode::Premultiplied;
-	m_atmospherePipeline = m_pPipelines->Get({"atmosphere", atmosphere, m_meshLayout});
+	m_atmospherePipeline = m_pPipelines->Ask({"atmosphere", atmosphere, m_meshLayout});
 
 	// Lines are blended over the opaque surfaces and write no depth, so a line through a surface
 	// does not hide the half behind it from the next line; the overlay variant is not tested.
@@ -2143,9 +2151,9 @@ void Renderer::CreatePipelines()
 	line.depthWrite = false;
 	line.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
 	line.blend = BlendMode::Alpha;
-	m_linePipeline = m_pPipelines->Get({"debug_line", line, m_lineLayout});
+	m_linePipeline = m_pPipelines->Ask({"debug_line", line, m_lineLayout});
 	line.depthTest = false;
-	m_lineOverlayPipeline = m_pPipelines->Get({"debug_line", line, m_lineLayout});
+	m_lineOverlayPipeline = m_pPipelines->Ask({"debug_line", line, m_lineLayout});
 
 	// The sun's cascades: depth only, every draw's vertex stage, reversed as the main depth buffer
 	// is. Both faces are drawn, so an open mesh casts too, and depth is clamped rather than clipped,
@@ -2156,12 +2164,12 @@ void Renderer::CreatePipelines()
 	shadow.depthClamp = true;
 	shadow.depthBiasSlope = kShadowSlopeBias;
 	shadow.depthFormat = m_shadowFormat;
-	m_shadowPipeline = m_pPipelines->Get({"shadow_depth", shadow, m_meshLayout});
+	m_shadowPipeline = m_pPipelines->Ask({"shadow_depth", shadow, m_meshLayout});
 	if (m_meshlets)
 	{
 		RenderState meshletShadow = shadow;
 		meshletShadow.vertices = VertexLayout::Meshlets;
-		m_meshletShadowPipeline = m_pPipelines->Get({"shadow_depth", meshletShadow, m_meshLayout});
+		m_meshletShadowPipeline = m_pPipelines->Ask({"shadow_depth", meshletShadow, m_meshLayout});
 	}
 
 	// The depth prepass: the opaque pass's depth, the same positions (mesh.vert's invariant
@@ -2173,12 +2181,12 @@ void Renderer::CreatePipelines()
 	prepass.secondColorFormat = m_softShadows ? kLeavingIdFormat : kObjectIdFormat;
 	prepass.depthFormat = m_depthFormat;
 	prepass.thirdColorFormat = kMotionFormat;
-	m_prepassPipeline = m_pPipelines->Get({kPrepassProgram, prepass, m_meshLayout});
+	m_prepassPipeline = m_pPipelines->Ask({kPrepassProgram, prepass, m_meshLayout});
 	if (m_meshlets)
 	{
 		RenderState meshletPrepass = prepass;
 		meshletPrepass.vertices = VertexLayout::Meshlets;
-		m_meshletPrepassPipeline = m_pPipelines->Get({kPrepassProgram, meshletPrepass, m_meshLayout});
+		m_meshletPrepassPipeline = m_pPipelines->Ask({kPrepassProgram, meshletPrepass, m_meshLayout});
 	}
 
 	// A transparent part of an outlined shape (a canopy), after the opaque surfaces: its object ID
@@ -2191,9 +2199,9 @@ void Renderer::CreatePipelines()
 	outlinedTransparent.thirdColorFormat = VK_FORMAT_UNDEFINED;
 	outlinedTransparent.depthWrite = false;
 	outlinedTransparent.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
-	m_outlinedTransparentPipeline = m_pPipelines->Get({"object_id", outlinedTransparent, m_meshLayout});
+	m_outlinedTransparentPipeline = m_pPipelines->Ask({"object_id", outlinedTransparent, m_meshLayout});
 	outlinedTransparent.cullMode = VK_CULL_MODE_NONE;
-	m_outlinedBothFacesPipeline = m_pPipelines->Get({"object_id", outlinedTransparent, m_meshLayout});
+	m_outlinedBothFacesPipeline = m_pPipelines->Ask({"object_id", outlinedTransparent, m_meshLayout});
 
 	// Every scene program is built against the mesh layout and one of these states, by the material
 	// cache: the default program here, the ones materials name when a material first draws; and an
@@ -2214,29 +2222,29 @@ void Renderer::CreatePipelines()
 	RenderState particle = transparent;
 	particle.vertices = VertexLayout::None;
 	particle.cullMode = VK_CULL_MODE_NONE;
-	m_particlePipeline = m_pPipelines->Get({"particle", particle, m_meshLayout});
-	m_softParticlePipeline = m_pPipelines->Get({"particle_soft", particle, m_meshLayout});
+	m_particlePipeline = m_pPipelines->Ask({"particle", particle, m_meshLayout});
+	m_softParticlePipeline = m_pPipelines->Ask({"particle_soft", particle, m_meshLayout});
 	if (m_rayShadows)
 	{
 		m_rayParticlePipeline =
-		    m_pPipelines->Get({std::string{"particle"} + kRayVariantSuffix, particle, m_rayMeshLayout});
-		m_raySoftParticlePipeline = m_pPipelines->Get(
+		    m_pPipelines->Ask({std::string{"particle"} + kRayVariantSuffix, particle, m_rayMeshLayout});
+		m_raySoftParticlePipeline = m_pPipelines->Ask(
 		    {std::string{"particle_soft"} + kRayVariantSuffix, particle, m_rayMeshLayout});
 	}
-	m_particleLightPipeline = m_pPipelines->Get({"particle_light", particle, m_meshLayout});
-	m_particleStepPipeline = m_pPipelines->GetCompute("particles", m_particleLayout);
-	m_landingParticleStepPipeline = m_pPipelines->GetCompute("particles_land", m_particleLayout);
-	m_particleSortPipeline = m_pPipelines->GetCompute("particles_sort", m_particleLayout);
-	m_deformPipeline = m_pPipelines->GetCompute("deform", m_deformLayout);
+	m_particleLightPipeline = m_pPipelines->Ask({"particle_light", particle, m_meshLayout});
+	m_particleStepPipeline = m_pPipelines->AskCompute("particles", m_particleLayout);
+	m_landingParticleStepPipeline = m_pPipelines->AskCompute("particles_land", m_particleLayout);
+	m_particleSortPipeline = m_pPipelines->AskCompute("particles_sort", m_particleLayout);
+	m_deformPipeline = m_pPipelines->AskCompute("deform", m_deformLayout);
 
 	if (m_meshlets)
-		m_pyramidPipeline = m_pPipelines->GetCompute("depth_pyramid", m_pyramidPipelineLayout);
-	m_temporalDepthsPipeline = m_pPipelines->GetCompute("temporal_depths", m_clusterLayout);
-	m_exposurePipeline = m_pPipelines->GetCompute("exposure", m_clusterLayout);
-	m_meterPipeline = m_pPipelines->GetCompute("meter", m_clusterLayout);
+		m_pyramidPipeline = m_pPipelines->AskCompute("depth_pyramid", m_pyramidPipelineLayout);
+	m_temporalDepthsPipeline = m_pPipelines->AskCompute("temporal_depths", m_clusterLayout);
+	m_exposurePipeline = m_pPipelines->AskCompute("exposure", m_clusterLayout);
+	m_meterPipeline = m_pPipelines->AskCompute("meter", m_clusterLayout);
 
-	m_clusterBoundsPipeline = m_pPipelines->GetCompute("cluster_bounds", m_clusterLayout);
-	m_clusterLightsPipeline = m_pPipelines->GetCompute("cluster_lights", m_clusterLayout);
+	m_clusterBoundsPipeline = m_pPipelines->AskCompute("cluster_bounds", m_clusterLayout);
+	m_clusterLightsPipeline = m_pPipelines->AskCompute("cluster_lights", m_clusterLayout);
 
 	// The post passes: a full-screen triangle into one target, untested.
 	RenderState post;
@@ -2245,54 +2253,54 @@ void Renderer::CreatePipelines()
 	post.depthTest = false;
 	post.depthWrite = false;
 	post.colorFormat = kAccessFormat;
-	m_ssaoPipeline = m_pPipelines->Get({"ssao", post, m_postLayout});
-	m_ssaoBlurPipeline = m_pPipelines->Get({"ssao_blur", post, m_postLayout});
+	m_ssaoPipeline = m_pPipelines->Ask({"ssao", post, m_postLayout});
+	m_ssaoBlurPipeline = m_pPipelines->Ask({"ssao_blur", post, m_postLayout});
 	if (m_rayOcclusion)
 		m_raySsaoPipeline =
-		    m_pPipelines->Get({std::string{"ssao"} + kRayVariantSuffix, post, m_rayPostLayout});
+		    m_pPipelines->Ask({std::string{"ssao"} + kRayVariantSuffix, post, m_rayPostLayout});
 	if (m_softShadows)
 	{
-		m_shadowBlurPipeline = m_pPipelines->Get({"shadow_blur", post, m_postLayout});
-		m_lampBlurPipeline = m_pPipelines->Get({"shadow_blur_lamp", post, m_postLayout});
+		m_shadowBlurPipeline = m_pPipelines->Ask({"shadow_blur", post, m_postLayout});
+		m_lampBlurPipeline = m_pPipelines->Ask({"shadow_blur_lamp", post, m_postLayout});
 		post.colorFormat = kShadowRayFormat;
-		m_shadowRaysPipeline = m_pPipelines->Get({"shadow_rays", post, m_rayPostLayout});
+		m_shadowRaysPipeline = m_pPipelines->Ask({"shadow_rays", post, m_rayPostLayout});
 		RenderState lampRays = post;
 		lampRays.secondColorFormat = kLampFormat;
-		m_lampRaysPipeline = m_pPipelines->Get({"shadow_rays_lamp", lampRays, m_rayPostLayout});
+		m_lampRaysPipeline = m_pPipelines->Ask({"shadow_rays_lamp", lampRays, m_rayPostLayout});
 		post.colorFormat = kShadowTileFormat;
-		m_shadowChangePipeline = m_pPipelines->Get({"shadow_change", post, m_postLayout});
+		m_shadowChangePipeline = m_pPipelines->Ask({"shadow_change", post, m_postLayout});
 		post.colorFormat = kShadowHistoryFormat;
-		m_shadowHistoryPipeline = m_pPipelines->Get({"shadow_history", post, m_postLayout});
-		m_lampHistoryPipeline = m_pPipelines->Get({"shadow_history_lamp", post, m_postLayout});
+		m_shadowHistoryPipeline = m_pPipelines->Ask({"shadow_history", post, m_postLayout});
+		m_lampHistoryPipeline = m_pPipelines->Ask({"shadow_history_lamp", post, m_postLayout});
 	}
 	if (m_glossyReflections)
 	{
 		post.colorFormat = kGlossyRayFormat;
-		m_glossyRaysPipeline = m_pPipelines->Get({"glossy_rays", post, m_rayPostLayout});
+		m_glossyRaysPipeline = m_pPipelines->Ask({"glossy_rays", post, m_rayPostLayout});
 		post.colorFormat = kGlossyTileFormat;
-		m_glossyChangePipeline = m_pPipelines->Get({"glossy_change", post, m_postLayout});
+		m_glossyChangePipeline = m_pPipelines->Ask({"glossy_change", post, m_postLayout});
 		RenderState history = post;
 		history.colorFormat = kGlossyLightFormat;
 		history.secondColorFormat = kGlossySurfaceFormat;
-		m_glossyHistoryPipeline = m_pPipelines->Get({"glossy_history", history, m_postLayout});
+		m_glossyHistoryPipeline = m_pPipelines->Ask({"glossy_history", history, m_postLayout});
 		RenderState blur = post;
 		blur.colorFormat = kHdrFormat;
-		m_glossyBlurAcrossPipeline = m_pPipelines->Get({"glossy_blur", blur, m_postLayout});
+		m_glossyBlurAcrossPipeline = m_pPipelines->Ask({"glossy_blur", blur, m_postLayout});
 		blur.blend = BlendMode::Reflected;
-		m_glossyBlurPipeline = m_pPipelines->Get({"glossy_blur", blur, m_postLayout});
-		m_glossyBlurBetweenPipeline = m_pPipelines->Get({"glossy_blur_between", blur, m_postLayout});
+		m_glossyBlurPipeline = m_pPipelines->Ask({"glossy_blur", blur, m_postLayout});
+		m_glossyBlurBetweenPipeline = m_pPipelines->Ask({"glossy_blur_between", blur, m_postLayout});
 	}
 	post.colorFormat = kHdrFormat;
-	m_temporalPipeline = m_pPipelines->Get({"temporal", post, m_postLayout});
-	m_bloomDownPipeline = m_pPipelines->Get({"bloom_down", post, m_postLayout});
+	m_temporalPipeline = m_pPipelines->Ask({"temporal", post, m_postLayout});
+	m_bloomDownPipeline = m_pPipelines->Ask({"bloom_down", post, m_postLayout});
 
 	// The way up adds to what the way down left in the level.
 	RenderState bloomUp = post;
 	bloomUp.blend = BlendMode::Additive;
-	m_bloomUpPipeline = m_pPipelines->Get({"bloom_up", bloomUp, m_postLayout});
+	m_bloomUpPipeline = m_pPipelines->Ask({"bloom_up", bloomUp, m_postLayout});
 	post.colorFormat = kSeedFormat;
-	m_outlineSeedPipeline = m_pPipelines->Get({"outline_seed", post, m_postLayout});
-	m_outlineFloodPipeline = m_pPipelines->Get({"outline_flood", post, m_postLayout});
+	m_outlineSeedPipeline = m_pPipelines->Ask({"outline_seed", post, m_postLayout});
+	m_outlineFloodPipeline = m_pPipelines->Ask({"outline_flood", post, m_postLayout});
 
 	// Over the frame, premultiplied, wherever the stencil's engine bits are all clear: not on an
 	// outlined shape, the cockpit, or what post-processing leaves alone.
@@ -2303,17 +2311,17 @@ void Renderer::CreatePipelines()
 	outlines.stencilCompare = VK_COMPARE_OP_EQUAL;
 	outlines.stencilCompareMask = kStencilEngineBits;
 	outlines.blend = BlendMode::Premultiplied;
-	m_outlinesPipeline = m_pPipelines->Get({"outlines", outlines, m_postLayout});
+	m_outlinesPipeline = m_pPipelines->Ask({"outlines", outlines, m_postLayout});
 	outlines.colorFormat = kMotionFormat;
 	outlines.blend = BlendMode::Opaque;
-	m_outlineMotionPipeline = m_pPipelines->Get({"outlines_motion", outlines, m_postLayout});
+	m_outlineMotionPipeline = m_pPipelines->Ask({"outlines_motion", outlines, m_postLayout});
 	post.colorFormat = kHdrFormat;
-	m_depthOfFieldPipeline = m_pPipelines->Get({"depth_of_field", post, m_postLayout});
+	m_depthOfFieldPipeline = m_pPipelines->Ask({"depth_of_field", post, m_postLayout});
 
 	RenderState output = post;
 	output.colorFormat = m_pSwapchain->GetImageFormat();
 	output.stencilFormat = m_uiStencilFormat;
-	m_outputPipeline = m_pPipelines->Get({"output", output, m_postLayout});
+	m_outputPipeline = m_pPipelines->Ask({"output", output, m_postLayout});
 	m_outputState = output;
 }
 
@@ -4340,7 +4348,7 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 
 
 void Renderer::WriteMaterials(
-    FrameData &frame, const std::vector<SceneDrawCommand> &draws, const CameraView &camera, double time)
+    FrameData &frame, std::vector<SceneDrawCommand> &draws, const CameraView &camera, double time)
 {
 	// What each draw's streamed textures are wanted by (docs/rendering.md, "Streaming textures").
 	const TexelView texelView = MakeTexelView(
@@ -4348,6 +4356,7 @@ void Renderer::WriteMaterials(
 	    static_cast<double>(m_pSwapchain->GetExtents().height));
 	m_drawMaterials.assign(draws.size(), nullptr);
 	m_modelPixels.clear();
+	std::vector<std::size_t> coming;
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
@@ -4364,6 +4373,16 @@ void Renderer::WriteMaterials(
 		if (draw.material != nullptr && !draw.material->empty())
 			m_drawMaterials[drawIndex] = m_pMaterials->Resolve(
 			    *draw.material, *draw.model, time, m_materialParameters, pixels.view, pixels.cast);
+
+		// Not in a settled run, whose frames hang on no pipeline and so go on as they were recorded:
+		// there it draws with its model's own meanwhile.
+		if (!m_pPipelines->Settled() && m_drawMaterials[drawIndex] == nullptr &&
+		    draw.material != nullptr && !draw.material->empty() &&
+		    !m_pMaterials->Prefetch(*draw.material))
+		{
+			coming.push_back(drawIndex);
+			continue;
+		}
 		if (draw.screens != nullptr)
 		{
 			m_shownScreens.clear();
@@ -4385,8 +4404,24 @@ void Renderer::WriteMaterials(
 		}
 	}
 
-	// A draw with no material of its own to draw, or one not drawable yet, draws its model's, which
-	// are placed once a frame: a draw whose model a draw before it placed, in the slot its address
+	// One whose own material is still on the way is no draw of this frame's, its shadow included, and
+	// fades in once it is in, rather than showing its model's and then another.
+	if (!coming.empty())
+	{
+		std::size_t kept = 0;
+		for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
+		{
+			if (std::ranges::binary_search(coming, drawIndex))
+				continue;
+			draws[kept] = draws[drawIndex];
+			m_drawMaterials[kept++] = m_drawMaterials[drawIndex];
+		}
+		draws.resize(kept);
+		m_drawMaterials.resize(kept);
+	}
+
+	// A draw with no material of its own to draw, or one that failed, draws its model's, which are
+	// placed once a frame: a draw whose model a draw before it placed, in the slot its address
 	// picks, skips the lookup.
 	std::array<const Model *, kPlacedModels> placed{};
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
@@ -4415,7 +4450,7 @@ void Renderer::WriteMaterials(
 
 bool Renderer::Streaming() const
 {
-	return m_pModels->Streaming() || m_pMaterials->Streaming();
+	return m_pModels->Streaming() || m_pMaterials->Streaming() || m_pPipelines->Making();
 }
 
 
@@ -4521,6 +4556,7 @@ bool Renderer::Render(
 	std::erase_if(
 	    m_retired,
 	    [&](const Retired &retired) { return retired.frame + kFramesInFlight <= m_frameNumber; });
+	m_pPipelines->Take();
 	m_pMaterials->BeginFrame(m_frameNumber, m_materialParameters);
 	m_pModels->BeginFrame(m_frameNumber, m_currentFrame);
 	if (m_pRays)
@@ -4659,7 +4695,7 @@ bool Renderer::Render(
 		    presentationTime, m_frameShowsWhole ? kShownWhole : presentationTime, m_fadeInSeconds);
 		m_pMaterials->SetCalm(m_reduceFlashing);
 		m_pScreens->Follow(screens, m_frameNumber);
-		WriteMaterials(frame, draws, camera, presentationTime);
+		WriteMaterials(frame, m_drawCollection.draws, camera, presentationTime);
 	}
 	if (sceneReplaced)
 	{

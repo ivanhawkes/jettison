@@ -22,7 +22,8 @@ namespace Jettison::Render
 // layouts, so a screen in the world that goes takes none of it with it.
 struct OverlayPrograms
 {
-	// A missing program throws here, naming it.
+	// A missing program throws here, naming it. The pipelines are asked for, not waited for
+	// (PipelineCache::Require).
 	OverlayPrograms(
 	    DeviceContext &deviceContext, PipelineCache &pipelines, VkFormat color, VkFormat stencilFormat);
 

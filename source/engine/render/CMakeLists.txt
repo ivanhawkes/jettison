@@ -109,6 +109,8 @@ jettison_add_module(render
 		src/vulkan/PassBarriers.h
 		src/vulkan/PipelineCache.cpp
 		src/vulkan/PipelineCache.h
+		src/vulkan/PipelineCacheFile.cpp
+		src/vulkan/PipelineCacheFile.h
 		src/vulkan/ProgramFiles.cpp
 		src/vulkan/ProgramFiles.h
 		src/vulkan/RayScene.cpp
@@ -167,6 +169,7 @@ jettison_add_module(render
 		tests/OverlayRendererTests.cpp
 		tests/OverlayTests.cpp
 		tests/ParticleTests.cpp
+		tests/PipelineCacheTests.cpp
 		tests/PassListTests.cpp
 		tests/PostProcessTests.cpp
 		tests/ProceduralTests.cpp

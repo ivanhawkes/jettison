@@ -37,6 +37,7 @@ glm::vec4 FitPicture(VkExtent2D screen, std::uint32_t width, std::uint32_t heigh
 class ScreenRenderer
 {
   public:
+	// Asks for its pipelines, which are waited for before a frame draws (PipelineCache::Require).
 	ScreenRenderer(
 	    std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines,
 	    MaterialCache &materials, std::uint32_t framesInFlight);
@@ -82,6 +83,8 @@ class ScreenRenderer
 	struct Planes;
 	struct PicturePrograms;
 
+	void MakePicturePrograms();
+
 	Target Make(const ScreenSource &source);
 
 	// The target's picture copied into its planes' staging for the slot, the planes made at its size
@@ -104,8 +107,8 @@ class ScreenRenderer
 	MaterialCache &m_materials;
 	std::uint32_t m_framesInFlight{0};
 
-	// Made with the first screen, so a game with none builds none of it; and the pictures' with the
-	// first picture.
+	// The overlay's programs in the screens' formats, and the pictures' own: asked for at the start, so
+	// that the first screen's frame waits for none.
 	std::shared_ptr<const OverlayPrograms> m_pPrograms;
 	std::unique_ptr<PicturePrograms> m_pPictures;
 	std::vector<Target> m_targets;

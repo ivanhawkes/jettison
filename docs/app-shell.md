@@ -231,7 +231,7 @@ and ends the program with failure.
 | `--content <directory or pack>` | The game's content; by default the program's own staged content, or its pack |
 | `--scene <file>` | A scene file on disk in place of the game's default |
 | `--save-scene <file>` | Writes the loaded scene back out |
-| `--user-dir <directory>` | Settings in `<dir>/config`, saves and mods in `<dir>/data`, crash reports under `<dir>/state` |
+| `--user-dir <directory>` | Settings in `<dir>/config`, saves and mods in `<dir>/data`, crash reports under `<dir>/state`, the driver's pipelines in `<dir>/cache` |
 | `--no-sound` | Plays to miniaudio's null backend: everything sounds as it would, unheard; with `--frame-step`, each frame mixes its own time ([output](audio.md#output-and-threads)) |
 | `--gpu <name>` | Draws with the GPU whose name contains it ("5060", "llvmpipe"); fails, listing the GPUs, if none |
 | `--no-meshlets`, `--no-ray-tracing`, `--no-opacity-micromaps`, `--no-mega-geometry` | Turns that optional render path off for the run, over the settings `render.meshlets`, `render.rayTracing`, `render.opacityMicromaps` and `render.megaGeometry` (false turns one off for every run) |

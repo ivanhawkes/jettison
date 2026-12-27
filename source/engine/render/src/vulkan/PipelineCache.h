@@ -3,11 +3,18 @@
 #include <vulkan/vulkan.h>
 
 #include <compare>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
+#include <filesystem>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <optional>
+#include <stop_token>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -154,6 +161,18 @@ struct PipelineKey
 	friend auto operator<=>(const PipelineKey &, const PipelineKey &) = default;
 };
 
+// A pipeline being made on a worker (PipelineCache.cpp).
+struct PipelineBuild;
+
+// Where a pipeline of the cache's is, written on the main thread alone: empty while it is first made,
+// under build, and for good, with why, where that failed, until its program reloads.
+struct PipelineSlot
+{
+	Owned<VkPipeline> pipeline;
+	std::shared_ptr<PipelineBuild> pBuild;
+	std::optional<std::string> failure;
+};
+
 // A pipeline of the cache's, read through the cache's slot each time it is bound, so the one a
 // program's reload builds (PipelineCache::ReloadChanged) is what every holder binds from then on.
 // Valid while the cache is.
@@ -167,36 +186,95 @@ class PipelineRef
 	{
 	}
 
-	explicit PipelineRef(const Owned<VkPipeline> &slot) : m_pSlot{&slot}
+	explicit PipelineRef(const PipelineSlot &slot) : m_pSlot{&slot}
 	{
 	}
 
 	operator VkPipeline() const
 	{
-		return m_pSlot != nullptr ? static_cast<VkPipeline>(*m_pSlot) : VK_NULL_HANDLE;
+		return m_pSlot != nullptr ? static_cast<VkPipeline>(m_pSlot->pipeline) : VK_NULL_HANDLE;
 	}
 
+	// Whether there is nothing to wait for: made, or an empty one. Throws std::runtime_error, saying
+	// why, for one that could not be made.
+	bool Made() const;
+
   private:
-	const Owned<VkPipeline> *m_pSlot{nullptr};
+	const PipelineSlot *m_pSlot{nullptr};
 };
 
-// Pipelines by program and render state, made the first time each is asked for and kept while the
-// cache is; it goes once no frame in flight draws with them. The renderer asks for its passes'
-// pipelines at start-up, so a missing or broken program is a start-up error naming its file, not a
-// frame that throws.
+// Pipelines by program and render state, made on workers the first time each is asked for, several at
+// once, and kept while the cache is; it goes once no frame in flight draws with them. A driver takes up
+// to seconds over one, so a frame never waits for it: what needs one is not drawn until it is made
+// (docs/rendering.md, "Pipelines made off the frame"). The renderer waits for its passes' pipelines at
+// start-up, so a missing or broken program is a start-up error naming its file, not a frame that
+// throws. Main thread only but for its own workers.
 class PipelineCache
 {
   public:
+	struct Options
+	{
+		// What asks for a material's pipelines waits for them, for a run whose frames must be the same
+		// every time.
+		bool settled{true};
+
+		// Where what the driver made is kept between runs (PipelineCacheFile.h); empty for nowhere.
+		std::filesystem::path directory;
+	};
+
+	// A file that is not this driver's, or is damaged, is thrown away, and one that cannot be read or
+	// written costs a run nothing but the time to make its pipelines.
+	PipelineCache(
+	    std::shared_ptr<DeviceContext> pDeviceContext, const Vfs::FileSystem &assets,
+	    const Options &options);
+
+	// Settled, and nothing kept.
 	PipelineCache(std::shared_ptr<DeviceContext> pDeviceContext, const Vfs::FileSystem &assets);
+
+	// Stop, and keeps what is new.
+	~PipelineCache();
+
+	// Finishes the pipelines being made and drops those only asked for: before a layout one is made
+	// with is destroyed, and nothing is asked for after.
+	void Stop();
 
 	PipelineCache(const PipelineCache &) = delete;
 
 	PipelineCache &operator=(const PipelineCache &) = delete;
 
-	PipelineRef Get(const PipelineKey &key);
+	// The pipeline, asked for if it was not before and perhaps not yet made (PipelineRef::Made). Its
+	// SPIR-V is read here: throws naming the file where there is none or it is not SPIR-V.
+	PipelineRef Ask(const PipelineKey &key);
 
 	// A compute program is one stage, shaders/<program>.comp.spv, with nothing else to vary.
+	PipelineRef AskCompute(const std::string &program, VkPipelineLayout layout);
+
+	// The same, waited for; throws where it cannot be made.
+	PipelineRef Get(const PipelineKey &key);
+
 	PipelineRef GetCompute(const std::string &program, VkPipelineLayout layout);
+
+	// The pipelines made since the last call put in their slots, once a frame and before anything reads
+	// one, so a draw's are the same in every pass.
+	void Take();
+
+	// Take, once every pipeline asked for is made or has failed.
+	void Wait();
+
+	// Wait, and throws for the first asked for of those that could not be made.
+	void Require();
+
+	bool Settled() const
+	{
+		return m_settled;
+	}
+
+	// Whether a pipeline asked for is still to be taken. Never where settled: what draws with one waits
+	// for it there, and how long one takes that nothing draws with must not move a frame.
+	bool Making() const
+	{
+		return !m_settled && !m_making.empty();
+	}
 
 	// Whether a program has a meshlet variant: a mesh stage (VertexLayout::Meshlets).
 	bool HasMeshStage(const std::string &program) const
@@ -204,8 +282,9 @@ class PipelineCache
 		return m_files.Has(program, ShaderStage::Mesh);
 	}
 
-	// Builds again every pipeline of each program whose SPIR-V changed on the disk, and returns the
-	// programs that were, a program with no pipeline built yet among them. A program's pipelines are
+	// Has every pipeline of each program whose SPIR-V changed on the disk built again, on the workers,
+	// and returns the programs whose are by now, which a later call may say of this one's (this one,
+	// where settled), a program with no pipeline built yet among them. A program's pipelines are
 	// replaced together once all of them build, and the old ones destroyed after the device is idle;
 	// one that does not build keeps those it had, logged once, naming the file, and is tried again when
 	// a file of it changes again. Between frames only: no command buffer may be being recorded.
@@ -223,17 +302,77 @@ class PipelineCache
 	}
 
   private:
-	Owned<VkShaderModule> LoadModule(const std::string &program, ShaderStage stage);
+	// A changed program's pipelines being built again, each for its slot.
+	struct Reload
+	{
+		std::string program;
+		std::vector<std::string> paths;
+		std::vector<std::pair<PipelineSlot *, std::shared_ptr<PipelineBuild>>> builds;
+	};
 
-	Owned<VkPipeline> Create(const PipelineKey &key);
+	// The pipeline's build, its SPIR-V read, put in the queue.
+	std::shared_ptr<PipelineBuild> Start(const PipelineKey &key);
 
-	Owned<VkPipeline> CreateCompute(const std::string &program, VkPipelineLayout layout);
+	std::shared_ptr<PipelineBuild> StartCompute(const std::string &program, VkPipelineLayout layout);
+
+	std::shared_ptr<PipelineBuild> Enqueue(PipelineBuild build);
+
+	void AddStage(PipelineBuild &build, const std::string &program, ShaderStage stage);
+
+	// The slot's pipeline waited for alone.
+	PipelineRef Finish(const PipelineSlot &slot);
+
+	// The reload done, in the order asked for, whether it replaced its program's pipelines: what it
+	// replaced goes into replaced.
+	bool Replace(Reload &reload, std::vector<Owned<VkPipeline>> &replaced);
+
+	// A worker's loop.
+	void Serve(const std::stop_token &stop);
+
+	// The pipeline of the build, and whether the driver had it in m_cache. On a worker.
+	std::pair<Owned<VkPipeline>, bool> Create(const PipelineBuild &build) const;
+
+	std::pair<Owned<VkPipeline>, bool> CreateCompute(const PipelineBuild &build) const;
+
+	// The driver's cache, from the file in the directory where there is a good one.
+	void Open(const std::filesystem::path &directory);
+
+	// The driver's cache written to its file: false where it grew meanwhile, to be tried again. One
+	// that cannot be written is said once and not tried again.
+	bool Save();
 
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
 	ProgramFiles m_files;
+	const bool m_settled;
 
 	// A map's elements stay where they are as others are added, so a PipelineRef can hold one.
-	std::map<PipelineKey, Owned<VkPipeline>> m_pipelines;
-	std::map<std::pair<std::string, VkPipelineLayout>, Owned<VkPipeline>> m_computePipelines;
+	std::map<PipelineKey, PipelineSlot> m_pipelines;
+	std::map<std::pair<std::string, VkPipelineLayout>, PipelineSlot> m_computePipelines;
+
+	// The slots whose first pipeline is being made, and the programs built again, in the order asked
+	// for.
+	std::vector<PipelineSlot *> m_making;
+	std::deque<Reload> m_reloads;
+
+	// The driver's own, which synchronises itself; null, and so unused, where nothing is kept. Its file
+	// is Save's, one worker's at a time.
+	Owned<VkPipelineCache> m_cache;
+	std::filesystem::path m_file;
+
+	// What the workers share, under the mutex, a build's results included.
+	std::mutex m_mutex;
+	std::condition_variable_any m_asked;
+	std::condition_variable_any m_finished;
+	std::deque<std::shared_ptr<PipelineBuild>> m_queue;
+	std::size_t m_busy{0};
+	std::size_t m_made{0};
+	std::size_t m_kept{0};
+
+	// Something was made that the file does not have; and one worker is writing it.
+	bool m_unsaved{false};
+	bool m_saving{false};
+
+	// Last, so they are joined before anything they use goes.
+	std::vector<std::jthread> m_workers;
 };
 } // namespace Jettison::Render

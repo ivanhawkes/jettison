@@ -214,6 +214,7 @@ writes outside its asset tree. It follows the XDG base directory specification (
 | `userData` | `XDG_DATA_HOME` | `~/.local/share/<name>` | Saves, the user's mods |
 | `config` | `XDG_CONFIG_HOME` | `~/.config/<name>` | Settings, keybindings, the mod list |
 | `state` | `XDG_STATE_HOME` | `~/.local/state/<name>` | Logs, console history, crash reports |
+| `cache` | `XDG_CACHE_HOME` | `~/.cache/<name>` | What is made again where it is gone: the [pipelines](rendering.md#pipelines-made-off-the-frame) the driver made |
 
 A variable that is empty or relative is ignored, as the specification says; `HOME` is needed only
 then, and resolving throws without it. The name must be one path component. `ResolvePath(Directory,
@@ -223,7 +224,7 @@ do not depend on the machine's. `ExecutablePath()` reads `/proc/self/exe`.
 
 The shell resolves the paths for the name its game gives
 ([the user's directories](app-shell.md#the-users-directories)), `jettison` with none. With `--user-dir <directory>` it uses `data`,
-`config` and `state` under that directory instead, which keeps a run's settings, saves
+`config`, `state` and `cache` under that directory instead, which keeps a run's settings, saves
 and mods apart, as the smoke test's fresh temporary directory does.
 
 ### The CPU check
@@ -412,7 +413,7 @@ a frame of 2,340 ms at 60.99 s: pipelines 2,326 ms (mesh_rays 2,128, unlit 198),
 
 | Kind | What it is round | Named by |
 | --- | --- | --- |
-| `pipelines` | A pipeline made, its SPIR-V read included (`PipelineCache`) | The program, `/meshlets` if it draws those, and its variants' bits: `mesh_rays/meshlets/0x5` |
+| `pipelines` | A pipeline made, on [its own threads](rendering.md#pipelines-made-off-the-frame), so beside the frame; on the frame's, its SPIR-V read, and any wait for one | The program, `/meshlets` if it draws those, and its variants' bits: `mesh_rays/meshlets/0x5`, with `read` for the first; `waited for` |
 | `textures` | A texture's levels placed on the device | The texture and its size |
 | `models` | A model's buffers placed, its finer levels' and its meshlets' | The model |
 | `ray structures` | The structures rays are traced against, and opacity micromaps, built for models. A deformed draw's are built by the frame's own commands | The first of them, and how many more |
@@ -525,6 +526,7 @@ const Paths paths = ResolvePaths("jettison", Environment({{"HOME", "/home/pilot"
 CHECK(paths.userData == "/home/pilot/.local/share/jettison");
 CHECK(paths.config == "/home/pilot/.config/jettison");
 CHECK(paths.state == "/home/pilot/.local/state/jettison");
+CHECK(paths.cache == "/home/pilot/.cache/jettison");
 ```
 
 ### Installing the crash handler

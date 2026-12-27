@@ -167,8 +167,9 @@ class ModelCache
 	// Asks for the mesh's model file now, as Resolve does, without drawing it, and once it is loaded
 	// for the library materials its primitives bind (MaterialCache::Prefetch), and says whether it is
 	// settled: loaded with them, or failed (which draws nothing, and the resource manager reports). A
-	// shape is made as it is first resolved, so it is settled. One that is stood in for is let go when
-	// nothing asks for it, drawn by then or not.
+	// shape is made as it is first resolved, so it is settled. The mesh's own material is asked for
+	// from the first, and is to settle too, but for a settled run (MaterialCache::Settled). One that is
+	// stood in for is let go when nothing asks for it, drawn by then or not.
 	bool Prefetch(const Scene::MeshComponent &mesh, bool stoodInFor = false);
 
   private:

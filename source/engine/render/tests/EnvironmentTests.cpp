@@ -81,16 +81,18 @@ TEST_CASE(
 	Profile::StartFrame();
 	environment.Init();
 
-	// Each pipeline made is an event of the frame's by its program, and so is the bake.
+	// Each pipeline made is an event beside the frame by its program, the wait for them and the bake
+	// its own.
 	const Profile::Frame frame = Profile::EndFrame();
-	const auto has = [&](std::string_view kind, std::string_view name)
+	const auto has = [&](std::string_view kind, std::string_view name, bool beside = false)
 	{
 		return std::ranges::any_of(
 		    frame.events, [&](const Profile::FrameEvent &event)
-		    { return event.kind == kind && event.name == name && !event.beside; });
+		    { return event.kind == kind && event.name == name && event.beside == beside; });
 	};
-	CHECK(has("pipelines", "brdf_lut"));
-	CHECK(has("pipelines", "sky_capture"));
+	CHECK(has("pipelines", "brdf_lut", true));
+	CHECK(has("pipelines", "sky_capture", true));
+	CHECK(has("pipelines", "waited for"));
 	CHECK(has("sky light", "baked"));
 
 	const VkImageView brdf = environment.GetBrdfLutView();

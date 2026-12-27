@@ -79,6 +79,7 @@ class VulkanRenderer final : public IRenderer
 		m_pRenderer->SetReduceFlashing(m_options.reduceFlashing);
 		m_pRenderer->SetBloom(m_options.bloom);
 		m_pRenderer->SetDrawEveryFrame(m_options.drawEveryFrame);
+		m_pRenderer->SetPipelineDirectory(m_options.pipelineDirectory);
 		m_pRenderer->SetMeshletPoolSlots(m_options.meshletPoolSlots);
 		m_pRenderer->SetGeometryBudget(WithinMemory(m_options.geometryBudget));
 		m_pRenderer->SetTextureBudget(WithinMemory(m_options.textureBudget));

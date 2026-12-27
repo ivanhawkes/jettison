@@ -116,6 +116,11 @@ inline void Free(VkDevice device, VkPipeline handle)
 	vkDestroyPipeline(device, handle, nullptr);
 }
 
+inline void Free(VkDevice device, VkPipelineCache handle)
+{
+	vkDestroyPipelineCache(device, handle, nullptr);
+}
+
 inline void Free(VkDevice device, VkShaderModule handle)
 {
 	vkDestroyShaderModule(device, handle, nullptr);

@@ -854,6 +854,30 @@ A variant is a compile-time define on one source, built under its own name by
 state and set of the program's variants (below), and a compute pipeline per program, finding the
 SPIR-V through the asset VFS.
 
+<a id="pipelines-made-off-the-frame"></a>**Pipelines made off the frame.** A driver takes up to seconds to compile a pipeline, so no
+frame waits for one ([J171](kanban/03-done/rendering/p1-ft-j171-pipelines-made-off-the-frame.md)).
+`PipelineCache::Ask` reads the SPIR-V and hands the pipeline to one of the cache's own threads, half as many as the
+[worker pool](architecture.md#threading) has, and the renderer takes those that are made once a frame, before anything reads one
+(`PipelineCache::Take`), so what needs one is in every pass of a frame or in none.
+
+- **A material** is ready once its textures are in and every one of its pipelines is made, those of the prepass, the cascades and the motion among them
+  (`MaterialCache::AllMade`). They are asked for as its scene, group or cluster loads, with its textures (`MaterialCache::Prefetch`). Until then a draw with
+  it is not drawn, and then [fades in](#fading-in-what-loads-late); a [stand-in](#a-stand-in-and-what-it-stands-for) stays. One that is already drawn, and whose definition
+  changes, is drawn as it was until its new pipelines are made.
+- **The renderer's own passes** are asked for all at once at the start and waited for (`PipelineCache::Require`), so a broken program stops the start with its file's name.
+- **One that cannot be made** fails its material, said once, which then falls back to its model's own as any material that fails does. A repaired program is
+  taken up as [below](#programs-reloaded).
+- **A run by a fixed step** (`RendererOptions::drawEveryFrame`) waits for a material's pipelines as it takes the material up, so its frames are the same every time. A mesh's own material
+  is asked for as the mesh is first drawn there, with its model's own until it is in, so what its frames show did not move when this was built.
+- **They count as loading** (`IRenderer::Streaming`) in any other run, so a benchmark or a screenshot waits for them.
+
+What the driver made is kept between runs in the user's [cache directory](runtime.md#user-directories), a file a device
+(`pipelines-<vendor>-<device>.cache`, `PipelineCacheFile.h`). It is written 2 s after the last new pipeline and at the end, whole and then swapped in,
+and only where something was made anew. One that is damaged, by its checksum, or of another vendor, device or driver build, by Vulkan's own
+header, is not used and is written over. A run with no such directory, or that cannot write to it, makes its pipelines every time. The log's last line of
+them says how many were made, and how many of those the driver found in it: all of them in a second run, and a few in the first, which it tells apart less
+finely than `PipelineKey` does.
+
 <a id="program-variants"></a>**Program variants.** A program's descriptor may list `variants`, parts
 a material pays for only when it uses them, each naming the parameters and texture slots it reads
 (`Geometry::ProgramVariant`, at most 32). A material uses one when it gives any of those parameters a
@@ -862,7 +886,7 @@ the mask of those it uses, one bit a variant in the descriptor's order, and the 
 indexed and meshlet alike, are built with the mask as the stages' specialisation constant 0
 (`kVariantsConstant`). The shader tests its bits against constants, so the driver drops what a
 pipeline's mask leaves off, and a material using none draws the program as it was; a pipeline is
-made for each mask some material uses, the first time one does. A variant's parameters' defaults
+made for each mask some material uses, once one asks for it. A variant's parameters' defaults
 must therefore leave it nothing to do, as glTF's extensions' do. Unlike a define variant, it is one
 SPIR-V and one name, so it needs no build rule and no descriptor of its own, and a program's
 reload rebuilds every mask's pipelines. A variant may name a `blend`, which a material using it takes
@@ -938,8 +962,8 @@ a row, 500 ms apart, find the same size and time, so a file glslc is still writi
 read half done, and one that keeps changing waits; and nothing is given while any file is still
 changing, so a build that writes several stages, or the task stage every meshlet program shares, is
 read once all of it has settled. Every pipeline of a program a changed file
-belongs to is built again, and no other; they are replaced together once all of them build, and the
-old ones destroyed after the device is idle. Holders keep a `PipelineRef`, read through the cache's
+belongs to is built again on the cache's threads, and no other, while the frames go on with the old; they are
+replaced together once all of them build, and the old ones destroyed after the device is idle. Holders keep a `PipelineRef`, read through the cache's
 slot, so the passes, the materials, the overlay and the environment's bakes bind the new pipeline
 from that frame on. Behind that, a file that is not SPIR-V, is cut short in an instruction or has no
 `main` for its stage, or a pipeline that does not build, leaves the program's pipelines as they
@@ -1393,8 +1417,8 @@ do.
 
 A scene's models are asked for as it loads (`IRenderer::PrefetchScene`), not the first frame that
 draws each, and the shell holds the scene behind a full fade until every model file it names, and
-the library materials those bind with their textures ([the material library](#the-material-library)),
-has loaded or failed and every mesh shown is posed by its rig, which a model file's mesh is drawn
+the library materials those bind with their textures ([the material library](#the-material-library)) and
+[pipelines](#pipelines-made-off-the-frame), has loaded or failed and every mesh shown is posed by its rig, which a model file's mesh is drawn
 after, `App::kPrefetchSeconds` (5 s; with `--frame-step`, 5 s of the run's own frames) at most, so the first frame shown draws complete. The first scene
 is held from the frame the renderer is made, which is after it loads, and is not ready
 (`Shell::SceneReady`) from its load, the game's `SceneLoaded` included. Under the hold the frame shows the stronger of the game's fade and a playing
@@ -1405,7 +1429,7 @@ sequence's (`Application::ApplyFade`), each kept as it was asked for. Past the w
 
 A draw first drawn after its scene is shown fades in from nothing to whole over
 `Render::kDefaultFadeInSeconds` (0.3 s), set by `IRenderer::SetFadeInSeconds` and the console's
-`fade_in [seconds]`, 0 for none: a model that loads past the prefetch's wait, an entity a game adds,
+`fade_in [seconds]`, 0 for none: a model that loads past the prefetch's wait, or whose material does, an entity a game adds,
 or one shown again after it was hidden (a layer, `HiddenComponent`). A draw is known by its entity and
 part (`DrawKey`) and the model it draws, as its level of detail's hysteresis is
 (`Renderer::SelectLods`), so a part whose place draws another model starts afresh; a level group's
@@ -1445,7 +1469,7 @@ the indexed one cross-fading its finer levels as they load.
 ##### A stand-in and what it stands for
 
 A mesh whose entity has a `Scene::StandInComponent` stands for the meshes under it, as a [far model of ground](terrain.md#clusters) does for its tiles. The one is drawn or the
-others are, by the component's `near`, and never before every mesh under it is loaded with its materials (`CollectDraws`, `StandIn`). They change places over `fade_in`'s
+others are, by the component's `near`, and never before every mesh under it is loaded with its materials and their pipelines (`CollectDraws`, `StandIn`). They change places over `fade_in`'s
 time by the same dither, the stand-in drawing the values above the share it has given and the others those below, so together they leave no hole. While they do, the
 stand-in casts no shadow in the cascades and no ray meets it. What is under a stand-in does not fade in for itself, and its model is let go once no frame
 has asked for it (`ModelCache::ReleaseStoodInFor`), without waiting for memory to be short, with the library materials that it alone had.
@@ -2935,7 +2959,7 @@ built and measured is in [history](history.md).
   - `Material.h`, `Texture.h`, `Procedural.h`, `Mesh.h`: materials, texture decoding, shapes.
   - `FrameData.h`, `FrameStats.h`, `DebugDraw.h`, `Screenshot.h`, `Screen.h`.
 - `source/engine/render/src/vulkan`: the private backend: `Renderer`, `DeviceContext`,
-  `DeviceChoice`, `Swapchain`, `Window`, `PipelineCache`, `ProgramFiles`, `MaterialCache`,
+  `DeviceChoice`, `Swapchain`, `Window`, `PipelineCache`, `PipelineCacheFile`, `ProgramFiles`, `MaterialCache`,
   `ModelCache`, `ScreenRenderer`, `Environment`, `GpuProfiler`, `PassBarriers`, `RayScene`,
   `AccelerationStructures`.
 - `assets/shaders`: the programs and their descriptors; `assets/shaders/include` the shared GLSL

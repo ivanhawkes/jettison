@@ -1,19 +1,27 @@
 #include "vulkan/PipelineCache.h"
 
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <exception>
 #include <format>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "RenderLog.h"
 #include "vulkan/DeviceContext.h"
 #include "vulkan/Model.h"
+#include "vulkan/PipelineCacheFile.h"
+#include <jettison/core/File.h>
 #include <jettison/core/Log.h>
+#include <jettison/jobs/WorkerPool.h>
+#include <jettison/platform/Cores.h>
+#include <jettison/platform/Crash.h>
 #include <jettison/profile/FrameEvents.h>
 #include <jettison/render/DebugDraw.h>
 #include <jettison/render/Overlay.h>
@@ -32,69 +40,285 @@ std::string EventName(const PipelineKey &key)
 	return key.program + (key.state.vertices == VertexLayout::Meshlets ? "/meshlets" : "") +
 	       (key.variants != 0 ? std::format("/{:#x}", key.variants) : "");
 }
+
+
+// How long after the last pipeline is made what is new is written, so a scene's are written once.
+constexpr std::chrono::seconds kSaveAfter{2};
+
+
+// Half the threads a frame's own work is spread over (Jobs::WorkerPool), so a frame drawn meanwhile
+// keeps most of the cores.
+std::size_t Makers()
+{
+	return std::max<std::size_t>(Jobs::WorkerPool::DefaultThreads() / 2, 1);
+}
 } // namespace
+
+
+struct PipelineBuild
+{
+	struct Stage
+	{
+		VkShaderStageFlagBits stage;
+		std::string path;
+		std::vector<std::byte> code;
+	};
+
+	// Its program and layout alone, for a compute program.
+	PipelineKey key;
+	std::vector<Stage> stages;
+
+	// The worker's until done, which is under the cache's mutex.
+	Owned<VkPipeline> pipeline;
+	std::optional<std::string> failure;
+	bool done{false};
+};
+
+
+namespace
+{
+VkShaderStageFlagBits StageBit(ShaderStage stage)
+{
+	switch (stage)
+	{
+		case ShaderStage::Vertex: return VK_SHADER_STAGE_VERTEX_BIT;
+		case ShaderStage::Fragment: return VK_SHADER_STAGE_FRAGMENT_BIT;
+		case ShaderStage::Compute: return VK_SHADER_STAGE_COMPUTE_BIT;
+		case ShaderStage::Task: return VK_SHADER_STAGE_TASK_BIT_EXT;
+		case ShaderStage::Mesh: return VK_SHADER_STAGE_MESH_BIT_EXT;
+	}
+	return VK_SHADER_STAGE_VERTEX_BIT;
+}
+
+
+Owned<VkShaderModule> MakeModule(DeviceContext &context, const PipelineBuild::Stage &stage)
+{
+	Owned<VkShaderModule> module = context.CreateShaderModule(stage.code, stage.path);
+	context.SetDebugName(module, stage.path);
+	return module;
+}
+
+
+// Asks a pipeline's creation whether it was in the cache it was given.
+struct CacheHit
+{
+	CacheHit() = default;
+
+	CacheHit(const CacheHit &) = delete;
+
+	CacheHit &operator=(const CacheHit &) = delete;
+
+	bool Hit() const
+	{
+		return (feedback.flags & VK_PIPELINE_CREATION_FEEDBACK_VALID_BIT) != 0 &&
+		       (feedback.flags & VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT) != 0;
+	}
+
+	VkPipelineCreationFeedback feedback{};
+	VkPipelineCreationFeedbackCreateInfo info{
+	    VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO, nullptr, &feedback, 0, nullptr};
+};
+
+
+// A program that changed and did not build again.
+void SayKept(const std::string &path, const std::string &program, std::string_view why)
+{
+	Core::Log(
+	    Core::Severity::Warning, kRender,
+	    "'{}' changed, and program '{}' did not build again ({}); it keeps its pipelines", path,
+	    program, why);
+}
+} // namespace
+
+
+bool PipelineRef::Made() const
+{
+	if (m_pSlot == nullptr)
+		return true;
+	if (m_pSlot->failure)
+		throw std::runtime_error(*m_pSlot->failure);
+	return static_cast<VkPipeline>(m_pSlot->pipeline) != VK_NULL_HANDLE;
+}
+
+
+PipelineCache::PipelineCache(
+    std::shared_ptr<DeviceContext> pDeviceContext, const Vfs::FileSystem &assets,
+    const Options &options)
+    : m_pDeviceContext{std::move(pDeviceContext)}, m_files{assets}, m_settled{options.settled}
+{
+	if (!options.directory.empty())
+		Open(options.directory);
+	for (std::size_t index = 0; index < Makers(); ++index)
+		m_workers.emplace_back([this](const std::stop_token &stop) { Serve(stop); });
+}
 
 
 PipelineCache::PipelineCache(
     std::shared_ptr<DeviceContext> pDeviceContext, const Vfs::FileSystem &assets)
-    : m_pDeviceContext{std::move(pDeviceContext)}, m_files{assets}
+    : PipelineCache{std::move(pDeviceContext), assets, Options{}}
 {
+}
+
+
+void PipelineCache::Stop()
+{
+	for (std::jthread &worker : m_workers)
+		worker.request_stop();
+	m_workers.clear();
+}
+
+
+PipelineCache::~PipelineCache()
+{
+	Stop();
+	if (m_unsaved)
+		(void)Save();
+	if (m_cache != VK_NULL_HANDLE)
+		Core::Log(
+		    Core::Severity::Info, kRender, "Pipelines: {} made, {} of them found in the cache", m_made,
+		    m_kept);
+}
+
+
+PipelineRef PipelineCache::Ask(const PipelineKey &key)
+{
+	if (const auto found = m_pipelines.find(key); found != m_pipelines.end())
+		return PipelineRef{found->second};
+	std::shared_ptr<PipelineBuild> pBuild = Start(key);
+	PipelineSlot &slot = m_pipelines[key];
+	slot.pBuild = std::move(pBuild);
+	m_making.push_back(&slot);
+	return PipelineRef{slot};
+}
+
+
+PipelineRef PipelineCache::AskCompute(const std::string &program, VkPipelineLayout layout)
+{
+	const auto key = std::make_pair(program, layout);
+	if (const auto found = m_computePipelines.find(key); found != m_computePipelines.end())
+		return PipelineRef{found->second};
+	std::shared_ptr<PipelineBuild> pBuild = StartCompute(program, layout);
+	PipelineSlot &slot = m_computePipelines[key];
+	slot.pBuild = std::move(pBuild);
+	m_making.push_back(&slot);
+	return PipelineRef{slot};
 }
 
 
 PipelineRef PipelineCache::Get(const PipelineKey &key)
 {
-	if (const auto found = m_pipelines.find(key); found != m_pipelines.end())
-		return PipelineRef{found->second};
-	return PipelineRef{m_pipelines.emplace(key, Create(key)).first->second};
+	(void)Ask(key);
+	return Finish(m_pipelines.at(key));
 }
 
 
 PipelineRef PipelineCache::GetCompute(const std::string &program, VkPipelineLayout layout)
 {
-	const auto key = std::make_pair(program, layout);
-	if (const auto found = m_computePipelines.find(key); found != m_computePipelines.end())
-		return PipelineRef{found->second};
-	return PipelineRef{m_computePipelines.emplace(key, CreateCompute(program, layout)).first->second};
+	(void)AskCompute(program, layout);
+	return Finish(m_computePipelines.at({program, layout}));
+}
+
+
+PipelineRef PipelineCache::Finish(const PipelineSlot &slot)
+{
+	if (slot.pBuild)
+	{
+		{
+			const Profile::ScopedEvent event{kPipelineEvents, "waited for"};
+			std::unique_lock lock{m_mutex};
+			m_finished.wait(lock, [&] { return slot.pBuild->done; });
+		}
+		Take();
+	}
+	const PipelineRef made{slot};
+	(void)made.Made();
+	return made;
+}
+
+
+void PipelineCache::Take()
+{
+	if (m_making.empty())
+		return;
+	const std::scoped_lock lock{m_mutex};
+	std::erase_if(
+	    m_making,
+	    [](PipelineSlot *pSlot)
+	    {
+		    // A reload of its program made it first.
+		    if (!pSlot->pBuild)
+			    return true;
+		    if (!pSlot->pBuild->done)
+			    return false;
+		    pSlot->pipeline = std::move(pSlot->pBuild->pipeline);
+		    pSlot->failure = std::move(pSlot->pBuild->failure);
+		    pSlot->pBuild.reset();
+		    return true;
+	    });
+}
+
+
+void PipelineCache::Wait()
+{
+	{
+		const Profile::ScopedEvent event{kPipelineEvents, "waited for"};
+		std::unique_lock lock{m_mutex};
+		m_finished.wait(lock, [this] { return m_queue.empty() && m_busy == 0; });
+	}
+	Take();
+}
+
+
+void PipelineCache::Require()
+{
+	const std::vector<PipelineSlot *> asked = m_making;
+	Wait();
+	for (const PipelineSlot *pSlot : asked)
+		(void)PipelineRef{*pSlot}.Made();
 }
 
 
 std::vector<std::string> PipelineCache::ReloadChanged()
 {
-	std::vector<Owned<VkPipeline>> replaced;
-	std::vector<std::string> reloaded;
-	for (const auto &[program, paths] : m_files.TakeChanged())
+	for (auto &[program, paths] : m_files.TakeChanged())
 	{
-		// Every pipeline of the program built before any is replaced, so one that fails leaves the
-		// program as it was rather than half new.
-		std::vector<std::pair<Owned<VkPipeline> *, Owned<VkPipeline>>> built;
+		Reload reload{program, std::move(paths), {}};
 		try
 		{
 			// The task stage is every meshlet program's.
-			for (auto &[key, pipeline] : m_pipelines)
+			for (auto &[key, slot] : m_pipelines)
 				if (key.program == program ||
 				    (program == kMeshletTaskProgram && key.state.vertices == VertexLayout::Meshlets))
-					built.emplace_back(&pipeline, Create(key));
-			for (auto &[key, pipeline] : m_computePipelines)
+					reload.builds.emplace_back(&slot, Start(key));
+			for (auto &[key, slot] : m_computePipelines)
 				if (key.first == program)
-					built.emplace_back(&pipeline, CreateCompute(key.first, key.second));
+					reload.builds.emplace_back(&slot, StartCompute(key.first, key.second));
 		}
 		catch (const std::exception &error)
 		{
-			Core::Log(
-			    Core::Severity::Warning, kRender,
-			    "'{}' changed, and program '{}' did not build again ({}); it keeps its pipelines",
-			    paths.front(), program, error.what());
+			SayKept(reload.paths.front(), program, error.what());
 			continue;
 		}
-		for (auto &[pSlot, pipeline] : built)
+		m_reloads.push_back(std::move(reload));
+	}
+	if (m_settled)
+		Wait();
+
+	// In the order asked for, so of two that share a pipeline the later has the last word.
+	std::vector<Owned<VkPipeline>> replaced;
+	std::vector<std::string> reloaded;
+	while (!m_reloads.empty())
+	{
+		Reload &reload = m_reloads.front();
 		{
-			replaced.push_back(std::move(*pSlot));
-			*pSlot = std::move(pipeline);
+			const std::scoped_lock lock{m_mutex};
+			if (!std::ranges::all_of(
+			        reload.builds, [](const auto &build) { return build.second->done; }))
+				break;
 		}
-		reloaded.push_back(program);
-		for (const std::string &path : paths)
-			Core::Log(Core::Severity::Debug, Core::kResourceLog, "'{}' reloaded", path);
+		if (Replace(reload, replaced))
+			reloaded.push_back(reload.program);
+		m_reloads.pop_front();
 	}
 
 	// The frames in flight may still be drawing with what was replaced. A reload is a developer's
@@ -106,41 +330,226 @@ std::vector<std::string> PipelineCache::ReloadChanged()
 }
 
 
-Owned<VkShaderModule> PipelineCache::LoadModule(const std::string &program, ShaderStage stage)
+bool PipelineCache::Replace(Reload &reload, std::vector<Owned<VkPipeline>> &replaced)
 {
-	const auto code = m_files.Read(program, stage);
-	const std::string path = ProgramFilePath(program, stage);
-	Owned<VkShaderModule> module = m_pDeviceContext->CreateShaderModule(code, path);
-	m_pDeviceContext->SetDebugName(module, path);
-	return module;
+	// Every pipeline of the program built before any is replaced, so one that fails leaves the
+	// program as it was rather than half new.
+	for (const auto &[pSlot, pBuild] : reload.builds)
+		if (pBuild->failure)
+		{
+			SayKept(reload.paths.front(), reload.program, *pBuild->failure);
+			return false;
+		}
+	for (const auto &[pSlot, pBuild] : reload.builds)
+	{
+		if (pSlot->pipeline != VK_NULL_HANDLE)
+			replaced.push_back(std::move(pSlot->pipeline));
+		pSlot->pipeline = std::move(pBuild->pipeline);
+		pSlot->failure.reset();
+
+		// Its first, still being made from the files before, is not wanted.
+		pSlot->pBuild.reset();
+	}
+	for (const std::string &path : reload.paths)
+		Core::Log(Core::Severity::Debug, Core::kResourceLog, "'{}' reloaded", path);
+	return true;
 }
 
 
-Owned<VkPipeline> PipelineCache::Create(const PipelineKey &key)
+void PipelineCache::AddStage(PipelineBuild &build, const std::string &program, ShaderStage stage)
 {
-	const std::string name = EventName(key);
+	build.stages.push_back(
+	    {StageBit(stage), ProgramFilePath(program, stage), m_files.Read(program, stage)});
+}
+
+
+std::shared_ptr<PipelineBuild> PipelineCache::Start(const PipelineKey &key)
+{
+	const std::string name = EventName(key) + " read";
 	const Profile::ScopedEvent event{kPipelineEvents, name};
-	const RenderState &state = key.state;
-	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 
 	// A depth-only pass writes no colour, and a program for it has no fragment stage to load unless it
 	// tests what it draws, as an alpha-tested cascade's does. A meshlet program's task and mesh stages
 	// stand where the vertex stage would.
-	const bool depthOnly = state.colorFormat == VK_FORMAT_UNDEFINED;
-	const bool meshlets = state.vertices == VertexLayout::Meshlets;
-	std::vector<std::pair<VkShaderStageFlagBits, Owned<VkShaderModule>>> modules;
-	const auto load = [&](const std::string &program, ShaderStage stage, VkShaderStageFlagBits bit)
-	{ modules.emplace_back(bit, LoadModule(program, stage)); };
-	if (meshlets)
+	PipelineBuild build;
+	build.key = key;
+	if (key.state.vertices == VertexLayout::Meshlets)
 	{
-		load(kMeshletTaskProgram, ShaderStage::Task, VK_SHADER_STAGE_TASK_BIT_EXT);
-		load(key.program, ShaderStage::Mesh, VK_SHADER_STAGE_MESH_BIT_EXT);
+		AddStage(build, kMeshletTaskProgram, ShaderStage::Task);
+		AddStage(build, key.program, ShaderStage::Mesh);
 	}
 	else
-		load(key.program, ShaderStage::Vertex, VK_SHADER_STAGE_VERTEX_BIT);
-	if (!depthOnly || m_files.Has(key.program, ShaderStage::Fragment))
-		load(key.program, ShaderStage::Fragment, VK_SHADER_STAGE_FRAGMENT_BIT);
+		AddStage(build, key.program, ShaderStage::Vertex);
+	if (key.state.colorFormat != VK_FORMAT_UNDEFINED || m_files.Has(key.program, ShaderStage::Fragment))
+		AddStage(build, key.program, ShaderStage::Fragment);
+	return Enqueue(std::move(build));
+}
 
+
+std::shared_ptr<PipelineBuild> PipelineCache::StartCompute(
+    const std::string &program, VkPipelineLayout layout)
+{
+	PipelineBuild build;
+	build.key.program = program;
+	build.key.layout = layout;
+	AddStage(build, program, ShaderStage::Compute);
+	return Enqueue(std::move(build));
+}
+
+
+std::shared_ptr<PipelineBuild> PipelineCache::Enqueue(PipelineBuild build)
+{
+	auto pBuild = std::make_shared<PipelineBuild>(std::move(build));
+	{
+		const std::scoped_lock lock{m_mutex};
+		m_queue.push_back(pBuild);
+	}
+	m_asked.notify_one();
+	return pBuild;
+}
+
+
+void PipelineCache::Serve(const std::stop_token &stop)
+{
+	const Platform::ThreadCrashStack crashStack;
+	Platform::NameThread("pipelines");
+	const auto asked = [this] { return !m_queue.empty(); };
+	std::unique_lock lock{m_mutex};
+	for (;;)
+	{
+		if (m_unsaved)
+			(void)m_asked.wait_for(lock, stop, kSaveAfter, asked);
+		else
+			(void)m_asked.wait(lock, stop, asked);
+		if (stop.stop_requested())
+			return;
+		if (m_queue.empty())
+		{
+			if (!m_unsaved || m_saving || m_busy != 0)
+				continue;
+			m_unsaved = false;
+			m_saving = true;
+			lock.unlock();
+			const bool saved = Save();
+			lock.lock();
+			m_saving = false;
+			m_unsaved = m_unsaved || !saved;
+			continue;
+		}
+		const std::shared_ptr<PipelineBuild> pBuild = std::move(m_queue.front());
+		m_queue.pop_front();
+		++m_busy;
+		lock.unlock();
+		bool kept = false;
+		try
+		{
+			const std::string name = EventName(pBuild->key);
+			const Profile::ScopedEvent event{kPipelineEvents, name};
+			std::tie(pBuild->pipeline, kept) =
+			    pBuild->stages.front().stage == VK_SHADER_STAGE_COMPUTE_BIT ? CreateCompute(*pBuild)
+			                                                                : Create(*pBuild);
+		}
+		catch (const std::exception &error)
+		{
+			pBuild->failure = error.what();
+		}
+		pBuild->stages = {};
+		lock.lock();
+		--m_busy;
+		pBuild->done = true;
+		if (!pBuild->failure)
+		{
+			++m_made;
+			m_kept += kept ? 1 : 0;
+			m_unsaved = m_unsaved || (!kept && m_cache != VK_NULL_HANDLE);
+		}
+		m_finished.notify_all();
+	}
+}
+
+
+void PipelineCache::Open(const std::filesystem::path &directory)
+{
+	VkPhysicalDeviceProperties properties{};
+	vkGetPhysicalDeviceProperties(m_pDeviceContext->GetPhysicalDevice(), &properties);
+	m_file = directory / PipelineCacheFileName(properties);
+	std::vector<std::byte> kept;
+	try
+	{
+		if (const std::optional<std::vector<std::byte>> file = Core::TryReadFile(m_file))
+			kept = ReadPipelineCacheFile(*file, properties);
+	}
+	catch (const std::exception &error)
+	{
+		Core::Log(
+		    Core::Severity::Info, kRender, "'{}' is not used, and is made anew: {}", m_file.string(),
+		    error.what());
+	}
+	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+	VkPipelineCacheCreateInfo info{};
+	info.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
+	info.initialDataSize = kept.size();
+	info.pInitialData = kept.data();
+	VkPipelineCache cache = VK_NULL_HANDLE;
+	if (vkCreatePipelineCache(device, &info, nullptr, &cache) != VK_SUCCESS)
+	{
+		Core::Log(Core::Severity::Warning, kRender, "No pipeline is kept: the device makes no cache");
+		return;
+	}
+	m_cache = {device, cache};
+}
+
+
+bool PipelineCache::Save()
+{
+	if (m_file.empty())
+		return true;
+	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+	std::size_t size = 0;
+	std::vector<std::byte> data;
+	VkResult result = vkGetPipelineCacheData(device, m_cache, &size, nullptr);
+	if (result == VK_SUCCESS)
+	{
+		data.resize(size);
+		result = vkGetPipelineCacheData(device, m_cache, &size, data.data());
+	}
+	if (result == VK_INCOMPLETE)
+		return false;
+	try
+	{
+		if (result != VK_SUCCESS)
+			throw std::runtime_error(
+			    std::format("the device does not give them (VkResult {})", int{result}));
+		data.resize(size);
+
+		// A driver that keeps nothing, as lavapipe, gives not even its header.
+		if (data.size() < sizeof(VkPipelineCacheHeaderVersionOne))
+		{
+			m_file.clear();
+			return true;
+		}
+		Core::CreateDirectoriesDurably(m_file.parent_path(), std::filesystem::perms::owner_all);
+		Core::WriteFileDurably(m_file, PipelineCacheFile(data));
+	}
+	catch (const std::exception &error)
+	{
+		Core::Log(
+		    Core::Severity::Warning, kRender, "The pipelines made are not kept for the next run: {}",
+		    error.what());
+		m_file.clear();
+	}
+	return true;
+}
+
+
+std::pair<Owned<VkPipeline>, bool> PipelineCache::Create(const PipelineBuild &build) const
+{
+	const PipelineKey &key = build.key;
+	const RenderState &state = key.state;
+	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+
+	const bool depthOnly = state.colorFormat == VK_FORMAT_UNDEFINED;
+	const bool meshlets = state.vertices == VertexLayout::Meshlets;
 	// A stage that declares no such constant ignores it.
 	const std::array<std::uint32_t, 3> constants{
 	    key.variants, key.depthLaid ? VK_TRUE : VK_FALSE, key.mirrors ? VK_TRUE : VK_FALSE};
@@ -151,13 +560,14 @@ Owned<VkPipeline> PipelineCache::Create(const PipelineKey &key)
 	}};
 	const VkSpecializationInfo specialisation{
 	    entries.size(), entries.data(), sizeof(constants), constants.data()};
+	std::vector<Owned<VkShaderModule>> modules;
 	std::vector<VkPipelineShaderStageCreateInfo> stages;
-	for (const auto &[stage, module] : modules)
+	for (const PipelineBuild::Stage &stage : build.stages)
 	{
 		VkPipelineShaderStageCreateInfo &info = stages.emplace_back();
 		info.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-		info.stage = stage;
-		info.module = module;
+		info.stage = stage.stage;
+		info.module = modules.emplace_back(MakeModule(*m_pDeviceContext, stage));
 		info.pName = "main";
 		info.pSpecializationInfo = &specialisation;
 	}
@@ -335,8 +745,10 @@ Owned<VkPipeline> PipelineCache::Create(const PipelineKey &key)
 	dynamicState.dynamicStateCount = static_cast<uint32_t>(dynamicStates.size());
 	dynamicState.pDynamicStates = dynamicStates.data();
 
+	CacheHit hit;
 	VkPipelineRenderingCreateInfo rendering{};
 	rendering.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+	rendering.pNext = &hit.info;
 	rendering.colorAttachmentCount = colorCount;
 	rendering.pColorAttachmentFormats = colorFormats.data();
 	rendering.depthAttachmentFormat = state.depthFormat;
@@ -360,33 +772,33 @@ Owned<VkPipeline> PipelineCache::Create(const PipelineKey &key)
 	pipelineInfo.layout = key.layout;
 
 	VkPipeline pipeline = VK_NULL_HANDLE;
-	if (vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) !=
-	    VK_SUCCESS)
+	if (vkCreateGraphicsPipelines(device, m_cache, 1, &pipelineInfo, nullptr, &pipeline) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the pipeline for program '" + key.program + "'");
 	m_pDeviceContext->SetDebugName(pipeline, "pipeline-" + key.program);
-	return {device, pipeline};
+	return {Owned<VkPipeline>{device, pipeline}, hit.Hit()};
 }
 
 
-Owned<VkPipeline> PipelineCache::CreateCompute(const std::string &program, VkPipelineLayout layout)
+std::pair<Owned<VkPipeline>, bool> PipelineCache::CreateCompute(const PipelineBuild &build) const
 {
-	const Profile::ScopedEvent event{kPipelineEvents, program};
+	const std::string &program = build.key.program;
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	const Owned<VkShaderModule> module = LoadModule(program, ShaderStage::Compute);
+	const Owned<VkShaderModule> module = MakeModule(*m_pDeviceContext, build.stages.front());
 
+	CacheHit hit;
 	VkComputePipelineCreateInfo pipelineInfo{};
 	pipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+	pipelineInfo.pNext = &hit.info;
 	pipelineInfo.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
 	pipelineInfo.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
 	pipelineInfo.stage.module = module;
 	pipelineInfo.stage.pName = "main";
-	pipelineInfo.layout = layout;
+	pipelineInfo.layout = build.key.layout;
 
 	VkPipeline pipeline = VK_NULL_HANDLE;
-	if (vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) !=
-	    VK_SUCCESS)
+	if (vkCreateComputePipelines(device, m_cache, 1, &pipelineInfo, nullptr, &pipeline) != VK_SUCCESS)
 		throw std::runtime_error("failed to create the compute pipeline for program '" + program + "'");
 	m_pDeviceContext->SetDebugName(pipeline, "pipeline-" + program);
-	return {device, pipeline};
+	return {Owned<VkPipeline>{device, pipeline}, hit.Hit()};
 }
 } // namespace Jettison::Render

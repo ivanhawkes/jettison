@@ -274,6 +274,11 @@ void MaterialCache::Init(
 
 	RegisterLoaders();
 	m_pDefaultProgram = &GetProgram(kDefaultProgram);
+	std::vector<PipelineRef> asked;
+	m_pDefaultProgram->pipelines =
+	    Pipelines(kDefaultProgram, *m_pDefaultProgram, m_pDefaultProgram->defaults, asked);
+	if (m_pipelines.Settled())
+		(void)AllMade(asked);
 }
 
 
@@ -383,7 +388,7 @@ void MaterialCache::BeginFrame(std::uint64_t frameNumber, std::vector<glm::vec4>
 }
 
 
-const MaterialCache::Program &MaterialCache::GetProgram(const std::string &name)
+MaterialCache::Program &MaterialCache::GetProgram(const std::string &name)
 {
 	if (const auto found = m_programs.find(name); found != m_programs.end())
 		return found->second;
@@ -422,7 +427,6 @@ MaterialCache::Program MaterialCache::MakeProgram(const std::string &name)
 	program.glossyVariant =
 	    m_glossyReach > 0.0f && program.rayVariant &&
 	    HasVariant(name, kGlossyVariantSuffix, "what is rough mirrors the environment alone");
-	program.pipelines = Pipelines(name, program, program.defaults);
 	return program;
 }
 
@@ -519,7 +523,18 @@ std::size_t MaterialCache::ReloadChangedPrograms(std::span<const std::string> re
 		}
 		try
 		{
-			found->second = MakeProgram(name);
+			Program program = MakeProgram(name);
+
+			// The default program's are drawn with from the next frame, so an edit of it that changes
+			// them is waited for.
+			if (&found->second == m_pDefaultProgram)
+			{
+				std::vector<PipelineRef> asked;
+				program.pipelines = Pipelines(name, program, program.defaults, asked);
+				m_pipelines.Wait();
+				(void)AllMade(asked);
+			}
+			found->second = std::move(program);
 		}
 		catch (const std::exception &error)
 		{
@@ -550,8 +565,10 @@ RenderState MaterialCache::OverlaidMotionState(VkCullModeFlags cullMode) const
 
 
 MaterialCache::Binding MaterialCache::Pipelines(
-    const std::string &name, const Program &program, const Geometry::ResolvedMaterial &material)
+    const std::string &name, const Program &program, const Geometry::ResolvedMaterial &material,
+    std::vector<PipelineRef> &asked)
 {
+	const auto ask = [&](const PipelineKey &key) { return asked.emplace_back(m_pipelines.Ask(key)); };
 	const std::uint32_t variants = material.variants;
 	const bool mirrors = Geometry::MayMirror(program.definition, material);
 	const Geometry::ProgramDefinition &definition = program.definition;
@@ -575,14 +592,13 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		state.cullMode = VK_CULL_MODE_NONE;
 	if (binding.transparent)
 	{
-		binding.pipeline = m_pipelines.Get({name, state, m_sceneLayout, variants});
-		binding.rayPipeline =
-		    program.rayVariant
-		        ? m_pipelines.Get({rayName, state, m_rayLayout, variants, false, mirrors})
-		        : binding.pipeline;
+		binding.pipeline = ask({name, state, m_sceneLayout, variants});
+		binding.rayPipeline = program.rayVariant
+		                          ? ask({rayName, state, m_rayLayout, variants, false, mirrors})
+		                          : binding.pipeline;
 		if (blend == Geometry::ProgramBlend::Refractive)
-			binding.overlaidMotionPipeline = m_pipelines.Get(
-			    {kOverlaidMotionProgram, OverlaidMotionState(state.cullMode), m_sceneLayout});
+			binding.overlaidMotionPipeline =
+			    ask({kOverlaidMotionProgram, OverlaidMotionState(state.cullMode), m_sceneLayout});
 		return binding;
 	}
 
@@ -594,10 +610,9 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	for (std::size_t bit = 0; bit < definition.variants.size(); ++bit)
 		if (definition.variants[bit].blend == Geometry::ProgramBlend::Masked)
 			drawn &= ~(1u << bit);
-	binding.pipeline = m_pipelines.Get({name, state, m_sceneLayout, drawn, true});
-	binding.rayPipeline = program.rayVariant
-	                          ? m_pipelines.Get({rayName, state, m_rayLayout, drawn, true, mirrors})
-	                          : binding.pipeline;
+	binding.pipeline = ask({name, state, m_sceneLayout, drawn, true});
+	binding.rayPipeline = program.rayVariant ? ask({rayName, state, m_rayLayout, drawn, true, mirrors})
+	                                         : binding.pipeline;
 	const std::string glossyName = name + kGlossyVariantSuffix;
 	const bool glossy =
 	    program.glossyVariant && Geometry::MayMirror(definition, material, m_glossyReach);
@@ -608,8 +623,7 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	{
 		RenderState spread = m_glossyState;
 		spread.cullMode = state.cullMode;
-		binding.glossyPipeline =
-		    m_pipelines.Get({glossyName, spread, m_rayLayout, drawn, true, mirrors});
+		binding.glossyPipeline = ask({glossyName, spread, m_rayLayout, drawn, true, mirrors});
 	}
 	RenderState prepass = m_prepassState;
 	prepass.cullMode = state.cullMode;
@@ -618,8 +632,8 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	// variant of the masked programs would take foliage there (docs/characters.md, J59).
 	if (masked)
 	{
-		binding.prepassPipeline = m_pipelines.Get({kPrepassMaskedProgram, prepass, m_sceneLayout});
-		binding.shadowPipeline = m_pipelines.Get({kShadowMaskedProgram, m_shadowState, m_sceneLayout});
+		binding.prepassPipeline = ask({kPrepassMaskedProgram, prepass, m_sceneLayout});
+		binding.shadowPipeline = ask({kShadowMaskedProgram, m_shadowState, m_sceneLayout});
 
 		// Soft coverage's fringe is the material blended (mesh.frag's kFringe).
 		const auto blended = std::ranges::find(
@@ -631,41 +645,51 @@ MaterialCache::Binding MaterialCache::Pipelines(
 			    variants | 1u << std::distance(definition.variants.begin(), blended);
 			RenderState over = m_transparentState;
 			over.cullMode = state.cullMode;
-			binding.fringePipeline = m_pipelines.Get({name, over, m_sceneLayout, fringe, true});
-			binding.overlaidMotionPipeline = m_pipelines.Get(
-			    {kOverlaidMotionMaskedProgram, OverlaidMotionState(state.cullMode), m_sceneLayout});
-			binding.rayFringePipeline =
-			    program.rayVariant
-			        ? m_pipelines.Get({rayName, over, m_rayLayout, fringe, true, mirrors})
-			        : binding.fringePipeline;
+			binding.fringePipeline = ask({name, over, m_sceneLayout, fringe, true});
+			binding.overlaidMotionPipeline =
+			    ask({kOverlaidMotionMaskedProgram, OverlaidMotionState(state.cullMode), m_sceneLayout});
+			binding.rayFringePipeline = program.rayVariant
+			                                ? ask({rayName, over, m_rayLayout, fringe, true, mirrors})
+			                                : binding.fringePipeline;
 		}
 		return binding;
 	}
 	if (binding.doubleSided)
-		binding.prepassPipeline = m_pipelines.Get({kPrepassProgram, prepass, m_sceneLayout});
+		binding.prepassPipeline = ask({kPrepassProgram, prepass, m_sceneLayout});
 	if (m_meshlets && m_pipelines.HasMeshStage(name))
 	{
 		RenderState meshlets = state;
 		meshlets.vertices = VertexLayout::Meshlets;
-		binding.meshletPipeline = m_pipelines.Get({name, meshlets, m_sceneLayout, drawn, true});
-		binding.rayMeshletPipeline =
-		    program.rayVariant ? m_pipelines.Get({rayName, meshlets, m_rayLayout, drawn, true, mirrors})
-		                       : binding.meshletPipeline;
+		binding.meshletPipeline = ask({name, meshlets, m_sceneLayout, drawn, true});
+		binding.rayMeshletPipeline = program.rayVariant
+		                                 ? ask({rayName, meshlets, m_rayLayout, drawn, true, mirrors})
+		                                 : binding.meshletPipeline;
 		if (glossy)
 		{
 			RenderState spread = m_glossyState;
 			spread.cullMode = state.cullMode;
 			spread.vertices = VertexLayout::Meshlets;
 			binding.glossyMeshletPipeline =
-			    m_pipelines.Get({glossyName, spread, m_rayLayout, drawn, true, mirrors});
+			    ask({glossyName, spread, m_rayLayout, drawn, true, mirrors});
 		}
 		if (binding.doubleSided)
 		{
 			prepass.vertices = VertexLayout::Meshlets;
-			binding.meshletPrepassPipeline = m_pipelines.Get({kPrepassProgram, prepass, m_sceneLayout});
+			binding.meshletPrepassPipeline = ask({kPrepassProgram, prepass, m_sceneLayout});
 		}
 	}
 	return binding;
+}
+
+
+bool MaterialCache::AllMade(std::span<const PipelineRef> asked) const
+{
+	if (m_pipelines.Settled())
+		m_pipelines.Wait();
+	bool made = true;
+	for (const PipelineRef &pipeline : asked)
+		made = pipeline.Made() && made;
+	return made;
 }
 
 
@@ -759,11 +783,20 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 		return false;
 
 	const std::uint32_t revision = m_resources.RevisionOf(material.definition.Handle());
-	if (revision != material.definitionRevision || m_programsRevision != material.programsRevision)
+	const bool changed =
+	    revision != material.definitionRevision || m_programsRevision != material.programsRevision;
+	const auto fail = [&](const std::exception &error)
 	{
 		material.definitionRevision = revision;
 		material.programsRevision = m_programsRevision;
-		material.failed = false;
+		material.failed = true;
+		material.made = false;
+		Core::Log(
+		    Core::Severity::Warning, kRender, "material '{}' cannot be drawn, and falls back: {}",
+		    virtualPath, error.what());
+	};
+	if (changed)
+	{
 		try
 		{
 			const Geometry::MaterialDefinition &definition =
@@ -775,38 +808,60 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 			// Every path is checked, and the pipelines built (a variant's for the first time can fail,
 			// its SPIR-V mid-edit), before any texture is loaded or released, so a failure cannot
 			// strand the handles taken before it or leave the material holding ones it gave back.
-			const Binding pipelines = Pipelines(definition.program, program, resolved);
+			std::vector<PipelineRef> asked;
+			const Binding pipelines = Pipelines(definition.program, program, resolved, asked);
+			const bool made = AllMade(asked);
 			for (const std::string &path : resolved.textures)
 				if (!path.empty() && !Vfs::FileSystem::IsValidPath(path))
 					throw std::runtime_error("texture '" + path + "' is not a virtual path");
 
-			// The new textures are loaded before the old ones are released, so one both name keeps
-			// its slot rather than being freed and read again.
-			std::array<Resource::Held<TextureResource>, Geometry::kMaterialTextureSlots> textures{};
-			for (std::size_t binding = 0; binding < Geometry::kMaterialTextureSlots; ++binding)
-				if (!resolved.textures[binding].empty())
-					textures[binding] =
-					    Resource::Held<TextureResource>{m_resources, resolved.textures[binding]};
-			material.textures = std::move(textures);
-			material.resolved = std::move(resolved);
-			material.bound.clear();
-			material.pipelines = pipelines;
-			material.streams = program.definition.streams;
-			material.masked = Geometry::BlendOf(program.definition, material.resolved.variants) ==
-			                  Geometry::ProgramBlend::Masked;
-			const std::optional<Geometry::CutOut> cutOut = Geometry::CutOutOf(definition);
-			material.cutOut = cutOut ? Geometry::HashOf(*cutOut) : 0;
+			// One drawn already is drawn as it was, looked at again each time, until all of the new are
+			// made.
+			if (made || !material.made)
+			{
+				// The new textures are loaded before the old ones are released, so one both name keeps
+				// its slot rather than being freed and read again.
+				std::array<Resource::Held<TextureResource>, Geometry::kMaterialTextureSlots> textures{};
+				for (std::size_t binding = 0; binding < Geometry::kMaterialTextureSlots; ++binding)
+					if (!resolved.textures[binding].empty())
+						textures[binding] =
+						    Resource::Held<TextureResource>{m_resources, resolved.textures[binding]};
+				material.textures = std::move(textures);
+				material.resolved = std::move(resolved);
+				material.bound.clear();
+				material.pipelines = pipelines;
+				material.asked = std::move(asked);
+				material.made = made;
+				material.streams = program.definition.streams;
+				material.masked = Geometry::BlendOf(program.definition, material.resolved.variants) ==
+				                  Geometry::ProgramBlend::Masked;
+				const std::optional<Geometry::CutOut> cutOut = Geometry::CutOutOf(definition);
+				material.cutOut = cutOut ? Geometry::HashOf(*cutOut) : 0;
+				material.definitionRevision = revision;
+				material.programsRevision = m_programsRevision;
+				material.failed = false;
+			}
 		}
 		catch (const std::exception &error)
 		{
-			material.failed = true;
-			Core::Log(
-			    Core::Severity::Warning, kRender, "material '{}' cannot be drawn, and falls back: {}",
-			    virtualPath, error.what());
+			fail(error);
 		}
 	}
 	if (material.failed)
 		return false;
+	if (!material.made)
+	{
+		try
+		{
+			material.made = AllMade(material.asked);
+		}
+		catch (const std::exception &error)
+		{
+			fail(error);
+		}
+		if (!material.made)
+			return false;
+	}
 
 	// A reload's texture replaces its old one's element in the slot, which the old one keeps until no
 	// frame in flight reads it.

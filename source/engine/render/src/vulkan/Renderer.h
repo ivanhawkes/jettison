@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "GradeBlend.h"
@@ -238,6 +239,12 @@ class Renderer : private GradeTables
 	}
 
 	void SetTextureBudget(std::uint64_t bytes);
+
+	// RendererOptions::pipelineDirectory.
+	void SetPipelineDirectory(std::filesystem::path directory)
+	{
+		m_pipelineDirectory = std::move(directory);
+	}
 
 	// The budgets in use, the defaults where none was given.
 	std::uint64_t GeometryBudget() const
@@ -889,10 +896,9 @@ class Renderer : private GradeTables
 	bool CloseMapReaches(const std::vector<SceneDrawCommand> &draws, const CameraView &camera) const;
 
 	// Each draw's named material, or null for the model's own, and the frame's parameters into the
-	// slot's material buffer.
+	// slot's material buffer. A draw whose named material is still on the way is taken out of draws.
 	void WriteMaterials(
-	    FrameData &frame, const std::vector<SceneDrawCommand> &draws, const CameraView &camera,
-	    double time);
+	    FrameData &frame, std::vector<SceneDrawCommand> &draws, const CameraView &camera, double time);
 
 	void Record(FrameData &frame, uint32_t imageIndex);
 
@@ -1483,6 +1489,7 @@ class Renderer : private GradeTables
 	float m_lodThreshold{kDefaultLodThreshold};
 	float m_fadeInSeconds{kDefaultFadeInSeconds};
 	bool m_drawEveryFrame{false};
+	std::filesystem::path m_pipelineDirectory;
 	std::uint32_t m_meshletPoolSlots{0};
 	std::uint64_t m_geometryBudget{0};
 	std::uint64_t m_textureBudget{0};

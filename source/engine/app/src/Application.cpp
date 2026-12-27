@@ -90,9 +90,8 @@ namespace
 constexpr std::uint32_t kSmokeWindowWidth = 640;
 constexpr std::uint32_t kSmokeWindowHeight = 480;
 
-// Frames a benchmark draws before it times any, once nothing is loading: the pipelines a material
-// builds on its first draw, the textures' uploads, and the driver's own warming up are not the frame it
-// is measuring.
+// Frames a benchmark draws before it times any, once nothing is loading: the textures' uploads and the
+// driver's own warming up are not the frame it is measuring.
 constexpr std::uint32_t kBenchmarkWarmUp = 60;
 
 // How long an offscreen frame pauses while content loads (J106). With nothing presenting, the loop
@@ -1381,8 +1380,9 @@ void Application::InitUser()
 		root = scratch;
 		m_scratchUser = root;
 	}
-	m_userPaths = root.empty() ? Platform::ResolvePaths(m_pGame->UserDirectoryName())
-	                           : Platform::Paths{root / "data", root / "config", root / "state"};
+	m_userPaths = root.empty()
+	                  ? Platform::ResolvePaths(m_pGame->UserDirectoryName())
+	                  : Platform::Paths{root / "data", root / "config", root / "state", root / "cache"};
 
 	// The state directory holds the crash reports and the log (Platform::Paths): made first, 0700 as
 	// the XDG directories below are, rather than with the umask's mode by whichever writes to it first.
@@ -1559,6 +1559,7 @@ void Application::InitRenderer()
 
 	m_display->Fill(options);
 	options.drawEveryFrame = m_arguments.frameStep > 0.0;
+	options.pipelineDirectory = m_userPaths.cache;
 	options.meshletPoolSlots = m_arguments.meshletPoolSlots;
 	options.offscreen = m_arguments.offscreen;
 	if (m_arguments.smokeTest)

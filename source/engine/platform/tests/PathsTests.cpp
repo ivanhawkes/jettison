@@ -34,6 +34,7 @@ TEST_CASE("Paths: with only HOME set, each directory is the specification's defa
 	CHECK(paths.userData == "/home/pilot/.local/share/jettison");
 	CHECK(paths.config == "/home/pilot/.config/jettison");
 	CHECK(paths.state == "/home/pilot/.local/state/jettison");
+	CHECK(paths.cache == "/home/pilot/.cache/jettison");
 }
 
 
@@ -44,10 +45,12 @@ TEST_CASE("Paths: an XDG variable overrides its default")
 	                    {{"HOME", "/home/pilot"},
 	                     {"XDG_DATA_HOME", "/data"},
 	                     {"XDG_CONFIG_HOME", "/etc/pilot"},
-	                     {"XDG_STATE_HOME", "/var/pilot"}}));
+	                     {"XDG_STATE_HOME", "/var/pilot"},
+	                     {"XDG_CACHE_HOME", "/tmp/pilot"}}));
 	CHECK(paths.userData == "/data/jettison");
 	CHECK(paths.config == "/etc/pilot/jettison");
 	CHECK(paths.state == "/var/pilot/jettison");
+	CHECK(paths.cache == "/tmp/pilot/jettison");
 }
 
 
@@ -66,8 +69,11 @@ TEST_CASE("Paths: HOME is needed only for a directory with no XDG variable")
 	CHECK_THROWS_AS(ResolvePaths("jettison", Environment({})), std::runtime_error);
 	CHECK_THROWS_AS(ResolvePaths("jettison", Environment({{"HOME", "relative"}})), std::runtime_error);
 	const Paths paths = ResolvePaths(
-	    "jettison",
-	    Environment({{"XDG_DATA_HOME", "/d"}, {"XDG_CONFIG_HOME", "/c"}, {"XDG_STATE_HOME", "/s"}}));
+	    "jettison", Environment(
+	                    {{"XDG_DATA_HOME", "/d"},
+	                     {"XDG_CONFIG_HOME", "/c"},
+	                     {"XDG_STATE_HOME", "/s"},
+	                     {"XDG_CACHE_HOME", "/k"}}));
 	CHECK(paths.config == "/c/jettison");
 }
 
@@ -99,7 +105,7 @@ TEST_CASE("Paths: the application name is one relative path component")
 TEST_CASE("Paths: the process environment resolves to absolute paths under the application name")
 {
 	const Paths paths = ResolvePaths("jettison");
-	for (const std::filesystem::path &path : {paths.userData, paths.config, paths.state})
+	for (const std::filesystem::path &path : {paths.userData, paths.config, paths.state, paths.cache})
 	{
 		CAPTURE(path);
 		CHECK(path.is_absolute());

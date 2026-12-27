@@ -174,8 +174,13 @@ struct RendererOptions
 
 	// A frame whose acquire finds the swapchain out of date is recreated until it draws, rather than
 	// retried once and skipped: for a fixed-step run, whose frames must not follow the display
-	// server's timing. Not for a window a user may be resizing, where it could keep recreating.
+	// server's timing. Not for a window a user may be resizing, where it could keep recreating. A
+	// material's pipelines are waited for too, rather than its draws left out until they are made
+	// (docs/rendering.md, "Pipelines made off the frame").
 	bool drawEveryFrame{false};
+
+	// Where the pipelines the driver makes are kept from run to run; empty for nowhere.
+	std::filesystem::path pipelineDirectory;
 
 	// The meshlet page pool's slots (--meshlet-pool), each a page of kMeshletPageBytes and its table;
 	// 0 for the default. A pool smaller than what the view wants draws coarser where it runs out.
@@ -265,8 +270,9 @@ class IRenderer
 	virtual bool PrefetchScene(const Scene::Scene &scene) = 0;
 
 	// Whether meshlet pages or a texture's finer levels the view wants are being read, or wait to be
-	// asked for (docs/rendering.md, "Streaming meshlets", "Streaming textures"): the shell counts them
-	// as loading, so a fixed-step run's clocks hold and its screenshot waits for them.
+	// asked for (docs/rendering.md, "Streaming meshlets", "Streaming textures"), or, where
+	// drawEveryFrame is off, a material's pipelines are being made: the shell counts them as loading,
+	// so a fixed-step run's clocks hold and a screenshot or a benchmark waits for them.
 	virtual bool Streaming() const = 0;
 
 	// The finest of the entity's authored levels of detail (docs/rendering.md, "Models and textures")

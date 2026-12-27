@@ -45,10 +45,12 @@ struct TestDevice
 };
 
 // The whole renderer offscreen and initialised, on the device a TestDevice takes; null where there is
-// none, with why logged as a message. The options' own device and offscreen are not read.
+// none, with why logged as a message. The options' own device and offscreen are not read. Settled, its
+// materials' pipelines are waited for (RendererOptions::drawEveryFrame) and what comes in late is whole
+// at once, so its frames are the same every time.
 std::unique_ptr<IRenderer> OffscreenRenderer(
     const Vfs::FileSystem &assets, Resource::ResourceManager &resources, Jobs::WorkerPool &workers,
-    RendererOptions options = {});
+    RendererOptions options = {}, bool settled = true);
 
 // The lumens of a point light of so many candelas.
 constexpr float PointLumens(float candelas)

@@ -316,7 +316,7 @@ triangles and 2.4 MB.
   | --- | --- |
   | A frame, mean | 1.7 ms over the hills, 2.2 along the road |
   | The slowest work of the clusters' own in one frame | 8.4 ms, and 13.5 where the flight ends and the camera is 4 km away at once |
-  | The slowest frame | 2.2 s, once: the first plain mesh of a group to be drawn has its pipelines made then (J171). Any late mesh does that to any scene |
+  | The slowest frame | 2.2 s, once: the first plain mesh of a group to be drawn had its pipelines made then. None waits for one [since](rendering.md#pipelines-made-off-the-frame) |
   | The slowest cluster from a cold disk | 0.17 s from asked for to whole, of the 5 s there are at 50 m/s and 1.7 at 150 |
   | What is always loaded, the far models | 75 pages and 3.5 MB of buffers, some 13 MiB, and 90 MB of far colour |
   | Pages | 753 of the pool's 1,019 at most, none evicted, with some 190 that are now let go |
@@ -324,8 +324,6 @@ triangles and 2.4 MB.
   | A far model | 0.2 MB, both files |
   | The change, one view with the tiles and with the far model, from 1,010 m | A mean of 0.006% of full scale. Moving the camera 1 m makes 0.55 |
   | Cooked | Some 4 minutes on 24 threads, 1.9 GB |
-
-  Not measured: the slowest frame of a flight whose pipelines are all made.
 
 ## What others shipped
 

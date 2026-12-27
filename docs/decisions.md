@@ -666,6 +666,16 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   find it the same, since glslc writes in place; then only its words, its magic number and a `main`
   for its stage are checked before a driver sees it, and spirv-val is not carried.
   [Rendering](rendering.md#programs-reloaded)
+- **No frame waits for a pipeline: they are made on the pipeline cache's own threads, and a draw waits instead** (2026-12-28, J171). Rejected:
+  `VK_EXT_pipeline_creation_cache_control`'s fail-if-it-must-compile on the frame, since even one that is in the cache has its shader modules made and
+  hashed there, and a material asked for as its scene loads is made by then; and graphics pipeline libraries, which link in a frame at the price of a slower
+  pipeline until a whole one is made, and of a second way to make each. The threads are the cache's own, as a frame waits on the worker pool. They are half as
+  many as the pool's, a best guess, open to change. [Rendering](rendering.md#pipelines-made-off-the-frame)
+- **The driver's pipelines are kept in the user's cache directory** (2026-12-28, J171), not beside the logs in the state directory: they are made again where they
+  are gone, which is what XDG has a cache for, and a backup leaves out. The driver has a cache of its own, which most players' runs would find, but not after it is cleared or
+  full. [Rendering](rendering.md#pipelines-made-off-the-frame)
+- **A material whose pipeline cannot be made falls back to its model's own** (2026-12-28, J171), as one with a missing texture or program does, and not to
+  nothing: the same mistake by a mod looks the same whichever file it is in. [Rendering](rendering.md#pipelines-made-off-the-frame)
 - **A draw's glow is scaled per instance** (2026-11-28, `Scene::MeshComponent::emissiveScale`). The
   scale multiplies the material's emissive parameter and travels in the instance buffer with the
   draw's transform, so a glow a game moves each frame makes no material, no model and no batch of

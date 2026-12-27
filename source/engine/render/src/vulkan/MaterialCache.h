@@ -320,10 +320,16 @@ class MaterialCache
 	// it.
 	void Release(const std::string &virtualPath);
 
-	// Asks for a named material and its textures now, as Resolve does, without drawing it, and says
-	// whether it is settled: loaded with its textures, or failed (logged, or the resource manager's to
-	// report), when a draw of it falls back.
+	// Asks for a named material, its textures and its pipelines now, as Resolve does, without drawing
+	// it, and says whether it is settled: all of them in, or failed (logged, or the resource manager's
+	// to report), when a draw of it falls back.
 	bool Prefetch(const std::string &virtualPath);
+
+	// PipelineCache::Options::settled.
+	bool Settled() const
+	{
+		return m_pipelines.Settled();
+	}
 
 	// A model's own materials, one a primitive of its levels, made on first use, and their blocks
 	// appended once a frame: for a draw with no named material, before its primitives are recorded. A
@@ -468,8 +474,10 @@ class MaterialCache
 		Geometry::ResolvedMaterial resolved;
 
 		// Its pipelines and what its program and variants make of it (Pipelines), which its binding
-		// takes once its textures are ready.
+		// takes once its textures are ready and all of the pipelines are made.
 		Binding pipelines;
+		std::vector<PipelineRef> asked;
+		bool made{false};
 
 		// Its program's ProgramDefinition::streams.
 		bool streams{false};
@@ -519,16 +527,16 @@ class MaterialCache
 		// (kGlossyVariantSuffix).
 		bool glossyVariant{false};
 
-		// What its materials with none of its variants bind, but their blocks.
+		// What a primitive with no material binds, but its block: the default program's alone.
 		Binding pipelines;
 	};
 
 	// The named material at the path, asked for on first use, marked resolved this frame.
 	NamedMaterial &Named(const std::string &virtualPath);
 
-	// The program's descriptor and pipeline, read and built once (ReloadChangedPrograms reads it
+	// The program's descriptor, read once (ReloadChangedPrograms reads it
 	// again); throws for a program that is not in the asset tree.
-	const Program &GetProgram(const std::string &name);
+	Program &GetProgram(const std::string &name);
 
 	// The program as its descriptor and SPIR-V are now; throws as GetProgram does, and for a
 	// descriptor that is refused.
@@ -551,10 +559,15 @@ class MaterialCache
 	RenderState OverlaidMotionState(VkCullModeFlags cullMode) const;
 
 	// The pipelines of a program built with the variants a material uses, and by whether it may mirror
-	// (Geometry::MayMirror), made the first time they are asked for: what a binding binds but its
-	// block.
+	// (Geometry::MayMirror), asked for the first time and listed in asked: what a binding binds but its
+	// block, once all of them are made.
 	Binding Pipelines(
-	    const std::string &name, const Program &program, const Geometry::ResolvedMaterial &material);
+	    const std::string &name, const Program &program, const Geometry::ResolvedMaterial &material,
+	    std::vector<PipelineRef> &asked);
+
+	// Whether every one of a material's pipelines is made, waited for where the cache is settled;
+	// throws for one that could not be.
+	bool AllMade(std::span<const PipelineRef> asked) const;
 
 	// Resolves a named material again if its definition moved, and takes its textures' elements as
 	// they are now. False while it cannot be drawn yet, or at all.
@@ -639,7 +652,7 @@ class MaterialCache
 	// resolves again.
 	std::uint32_t m_programsRevision{0};
 	std::map<std::string, Program> m_programs;
-	const Program *m_pDefaultProgram{nullptr};
+	Program *m_pDefaultProgram{nullptr};
 	std::unordered_map<std::string, NamedMaterial> m_named;
 	std::unordered_map<const Model *, ModelMaterials> m_models;
 
