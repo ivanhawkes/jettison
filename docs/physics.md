@@ -458,6 +458,35 @@ makes it, rather than from where Jolt's integration left it, so that holds on a 
 world with a character is never [quiet](#quiet-steps). Its velocity, saved or asked for, is held to
 the world's speed limit (`PhysicsSettings::maxLinearVelocity`) as it walks, as Jolt holds a body's.
 
+### Joints
+
+A joint holds two bodies together, or a body to the world (`physics/Joint.h`): a door on its hinge, a trailer
+on its hitch, a lift in its shaft, a load on a rope. A game attaches joints as it does characters
+(`PhysicsWorld::AttachJoints`), and a world that does not saves and hashes as it did.
+
+| Piece | What it is |
+| --- | --- |
+| `Physics::Joint` | The component, on an entity of its own: its kind, its two ends, and its limits, motor and breaking loads. A change to it makes the joint again at the next step |
+| `Physics::JointKind` | `Fixed`, one piece; `Hinge`, turning about the joint's X; `Slider`, sliding along it without turning; `Distance`, two points kept within a least and a most distance |
+| `Physics::JointEnd` | A body, and the point and turn in its own axes where it is held. The first end's body may be none: the world, in the local frame the other body is in |
+| `Physics::JointLimits` | How far a hinge turns or a slider slides from where its ends' points and turns meet, or how far apart a distance joint's points may be; with a spring, it gives past them |
+| `Physics::JointMotor` | What drives a hinge or a slider: the most it pushes, and the spring it goes to a position by |
+| `Physics::DriveJoint` | The command that aims the motor, kept as the joint's `JointDrive`: off, at a velocity, or to a position. Refused, with a `DriveJointRefused`, from a sender who may not command the joint's entity (`Sim::MayCommand`, `reason.physics.not_controller`), for a joint with no motor (`no_motor`) and for a target that is not one (`not_an_aim`) |
+| `Physics::JointBroken` | The event of a joint broken: the joint, its ends, why, and the load of the step it broke in |
+
+**What breaks one.** A joint may name a force and a torque it breaks at. The load is the impulse Jolt's solver
+gave it over the step, divided by the step: a hard blow counts for the one step it takes. It also lives only while
+both its ends are bodies in one local frame of one frame. When one is destroyed, or leaves for another frame or
+local frame without the other, the joint breaks (`JointBreak::EndGone`, `Parted`); it does not take its
+fellow along, so a game that moves a vehicle and its trailer moves both in one step, and then the joint holds. A
+broken joint's `Joint` and `JointDrive` are taken off its entity, which is the game's to destroy.
+
+**What it holds up.** Joined bodies do not meet each other, unless the joint says so (`Joint::collide`); each
+meets everything else. Two that are inside one another as their joint goes are pushed apart. A body hanging from a
+joint may [sleep](#sleep) as one lying on another does. A joint neither of whose ends is dynamic holds nothing
+until one is. The heavier body goes first: Jolt solves the turn from it, and a light body between two heavy ones,
+or a long chain with a heavy end, is held softly.
+
 ### Contacts
 
 Contacts are the simulation's to read, not presentation's. A game rule decides in the step what a
@@ -577,7 +606,9 @@ flowchart TD
    evaluate the body then.
 2. **Bodies.** An entity that changed frame, local frame or `Body` is made again with the velocity
    it had. One that cannot be made or placed (an unknown shape, a frame with no such body, a full
-   world) makes the step throw `std::invalid_argument` naming the entity.
+   world) makes the step throw `std::invalid_argument` naming the entity. A [joint](#joints) that changed,
+   or whose end is made again, is taken from Jolt before the bodies are removed and made again after,
+   in entity order; one that has lost an end breaks.
 3. **What the game wrote.** A static or dynamic body whose `Transform` differs from where physics
    last placed it is put there; a dynamic body whose `Velocity` was written takes it. A kinematic
    body is moved towards its `Transform` over the step, pushing what it meets. In a world with
@@ -587,7 +618,8 @@ flowchart TD
 4. **Jolt steps** each local frame's world, in order of frame and local frame; continuous bodies
    are swept.
 5. **Write-back.** Each moving body's `Velocity`, and each dynamic body's `Transform`, are
-   written from Jolt for [presentation](glossary.md#presentation) to interpolate.
+   written from Jolt for [presentation](glossary.md#presentation) to interpolate. The joints the step
+   loaded past what they bear break.
 6. **Contacts.** What began and ended touching is worked out for `Contacts()`.
 
 If a frame outgrows Jolt's pair or contact capacities, Jolt carries on with what fitted, and
@@ -600,11 +632,17 @@ and no longer steps it. What meets it wakes it. Physics wakes it for the rest:
 
 - the body it rests against is removed, made again, or put elsewhere by the game;
 - a static body is made, or put by the game, where it is;
+- a joint it hangs by is made, driven anew, broken or taken away, or the joint's other end is put elsewhere
+  by the game;
 - its pull changes by more than a hundredth: gravity where it is, less its local frame's change of
   speed.
 
-It sleeps under a pull only while it touches another body, sensors aside, and only under 1 m/s² or
-more. Under less, as beside a platform in orbit, Jolt's test cannot tell a body falling freely from one
+A [jointed](#joints) body is let sleep only once it has kept under half a millimetre a second for half a
+second: by Jolt's measure, 3 cm in that time, a gate or a pendulum swinging slowly would be stopped at the
+end of a swing.
+
+A body sleeps under a pull only while it touches another body, sensors aside, or is joined to one, and only
+under 1 m/s² or more. Under less, as beside a platform in orbit, Jolt's test cannot tell a body falling freely from one
 at rest, so a pulled body is woken every step. The pull a body fell asleep under is not saved, so the
 first step after a load wakes each sleeper that is pulled, and it settles again where it was.
 
@@ -654,7 +692,9 @@ the components and hashed with them ([Persistence](persistence.md)). A save hold
 - each local frame's origin, and its velocity over the last step;
 - each body's record: what it was made from, where it was last placed, its velocity, and whether it
   sleeps;
-- the contacts as the engine sees them: what touches, and what the last step began and ended.
+- the contacts as the engine sees them: what touches, and what the last step began and ended;
+- in a world with joints, each one's record: what it was made from, what its motor was last asked for, and
+  the impulses its last solving ended at.
 
 Physics' save layout is 6. A save of another layout is refused, since formats change in place until
 player testing ([decisions](decisions.md#persistence)).
@@ -677,6 +717,15 @@ world and step on to the same bytes, and a world saved straight after a load sav
 loaded from. A docked vehicle loses nothing, being kinematic on its platform's rails, and a world of
 characters and the static and kinematic bodies they walk on steps on to the same bits as the one
 saved ([characters](#characters)).
+
+**Joints carry on to the bit.** Jolt starts solving a joint from the impulses the last step ended at, so what
+swings depends on them, and a save holds them, as four to seven numbers a joint. They are the engine's own numbers,
+checked to be finite and no more than a joint can carry before they are put in a joint made afresh: Jolt still
+reads nothing a save holds. Three more things make a world loaded mid-swing the world saved
+(`JointTests.cpp`): the order Jolt solves joints in is their entities', not the order they were made in; a jointed
+body is put back each step exactly where its record has it, as a load puts it, rather than a rounding away; and
+Jolt is told how long the last step was. What it shares with other bodies stays as it is for them: one that touches
+something loses that contact's impulses, and one about to fall asleep starts its half second again.
 
 A character adds nothing to the layout: its body's record is a body's, and its `Character`,
 `CharacterControls` and `CharacterState` are components, saved with the registry in a world that
@@ -704,6 +753,10 @@ reaches Jolt, and refuses a save, naming its entity or frame, with the world lef
   under other rails or edited, and the next step would carry its bodies the whole way at once
   (`RoomTests.cpp`);
 - a pair said to touch that is not two bodies of one world, in order;
+- a joint out of order, between what are not two bodies of one world, or holding a dynamic body under a gram;
+  one with an end past 10 km from its body's origin or turned by no rotation, limits, a motor or a breaking load
+  its kind cannot have, or a target that is not finite; and one whose impulses are not as many as its kind
+  has, not finite, or past `kMaxJointLoad`;
 - a character in a world that has none (`AttachCharacters`), whose shape is a mesh, whose mass is not
   of none to 100 tonnes (Jolt presses its weight on its ground in float arithmetic, unbounded), that is a sensor or that sleeps; a `Character` whose slope is not
   from level to a right angle, or whose step or push is not finite and of none or more, the step no
@@ -951,6 +1004,29 @@ for (const Physics::ContactEvent &contact : physics.Contacts())
 The dock suite collects impacts the same way, keeping beginnings that are not sensors
 (`source/engine/dock/tests/Fixture.h`).
 
+### Joining bodies
+
+A door hung on a post, which its motor pulls shut, and opened by a command
+(`source/samples/ground/src/Jointed.cpp` has the ground sample's gate and trailer):
+
+```cpp
+physics.AttachJoints(world);
+
+// A hinge turns about the joint's X: here, up.
+const glm::quat upright = glm::angleAxis(glm::half_pi<float>(), glm::vec3{0.0f, 0.0f, 1.0f});
+const entt::entity hinge = registry.create();
+registry.emplace<Physics::Joint>(
+    hinge, Physics::Joint{
+               .kind = Physics::JointKind::Hinge,
+               .first = {post, {0.1f, 0.0f, 0.0f}, upright},
+               .second = {door, {-0.6f, 0.0f, 0.0f}, upright},
+               .limits = Physics::JointLimits{-1.8f, 1.8f},
+               .motor = Physics::JointMotor{.maxLoad = 150.0f, .spring = {0.3f, 0.4f}}});
+registry.emplace<Physics::JointDrive>(hinge, Physics::JointAim::Position, 0.0f);
+
+world.Commands().Push(Physics::DriveJoint{sender, hinge, {Physics::JointAim::Position, 1.5f}});
+```
+
 ### Picking
 
 The shell picks against the snapshots as the camera it last drew drew them
@@ -1006,6 +1082,11 @@ scripts/capture.sh --ground bodies.png --run "bodies on"
   may give in another order; the first time, physics logs it.
 - A character in the air is not steered by its controls, and characters meet each other only as
   bodies, through what each stands on or walks into.
+- A joint breaks as one end leaves its local frame, rather than taking the other along. A limit Jolt's
+  position solver corrects a joint out of may show no load for that step. A joint to the world is held within
+  10 km of its local frame's origin, a float's millimetre: farther out, hold it to a static or kinematic body.
+- Point, cone and swing-twist joints are not there yet: the last come with ragdolls
+  ([J141](kanban/01-to-do/process/p3-dl-j141-what-scope-leaves-out-revisited.md)).
 - A portal's exits are the game's `Transit::Portals::Locate`, a definition: one at a place added
   while the world runs is located from the game's own state, since the check a load makes of the
   exits runs before physics takes the save's models.
@@ -1014,7 +1095,8 @@ scripts/capture.sh --ground bodies.png --run "bodies on"
 
 The settled choices (Jolt in the simulation, a Jolt world per local frame, gravity from the game's
 frame model, frames defined while the world runs as state, contacts from Jolt's cache, picking as a
-command, saves without Jolt's state, layers as definitions, a model's collision file) are in [decisions](decisions.md#physics). How the
+command, saves without Jolt's state, joints on entities of their own, layers as definitions, a model's collision
+file) are in [decisions](decisions.md#physics). How the
 module was built is in [history](history.md).
 
 ## Source
@@ -1029,6 +1111,7 @@ flags stay inside it.
 | `source/engine/physics/include/jettison/physics/SnapshotPicker.h` | `SnapshotPicker`, `PickOptions`: picks against the snapshots, and draws their bodies as Jolt has their shapes (`DrawBodies`, `BodyLine`) |
 | `source/engine/physics/include/jettison/physics/Components.h` | `Body`, `BodyKind`, `Velocity`, `OnRails`, `LocalFrame`, `RunTimeFrame`, `RegisterTypes` |
 | `source/engine/physics/include/jettison/physics/Character.h` | `Character`, `CharacterControls`, `SetCharacterControls`, `CharacterControlsRefused`, `GroundState`, `CharacterState` |
+| `source/engine/physics/include/jettison/physics/Joint.h` | `Joint` and its parts, `JointDrive`, `DriveJoint` and its refusal, `JointBroken` |
 | `source/engine/physics/include/jettison/physics/Shape.h` | `ShapeDefinition`, `ShapeKind` |
 | `source/engine/physics/include/jettison/physics/CollisionFile.h` | A model's collision file: `WriteCollisionFile`, `ReadCollisionFile`, `CheckCollisionShape`; `ConvexHullPoints`, Jolt's convex hull builder |
 | `source/engine/physics/include/jettison/physics/Layer.h` | `LayerDefinition`: a collision layer and what it meets; `LayersMeet`, the rule over them |
@@ -1041,6 +1124,8 @@ and a slope and stopped by a steeper one, carried on a turning deck the same eve
 loaded mid-walk, and refused), `CollisionFileTests.cpp` (collision files written
 and read, refused, simplified convex hulls, and bodies colliding as a file's shape where its box
 would not), `RoomTests.cpp` (a frame model's rails, local frames, gravity and quiet steps),
+`JointTests.cpp` (each kind of joint, limits, motors, breaking, sleep, a machine of joints saved mid-swing and
+rewound to the bit, on any number of threads, pinned to a state hash, and saves refused),
 `PartsTests.cpp` (parts driven out, back and half way, two vehicles apart, stood on, saved half way, on
 any number of threads, and refused),
 `RunTimeFrameTests.cpp` (a frame defined while the world runs, a place added, saved, loaded and

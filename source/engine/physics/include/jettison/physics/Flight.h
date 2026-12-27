@@ -86,7 +86,11 @@ enum class Reason : std::uint8_t
 
 	// For a vehicle's moving parts (Parts.h).
 	NoSuchPart,
-	NotAPosition
+	NotAPosition,
+
+	// For a joint's motor (Joint.h).
+	NoMotor,
+	NotAnAim
 };
 
 // Raised as flight controls are refused, saying why. Registered with Reflect, every field Saved, by

@@ -21,6 +21,7 @@
 #include <jettison/cues/Tags.h>
 #include <jettison/ecs/Scheduler.h>
 #include <jettison/physics/Components.h>
+#include <jettison/physics/Joint.h>
 #include <jettison/physics/Parts.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/reflect/Reflect.h>
@@ -38,7 +39,9 @@
 
 #include "Course.h"
 #include "Ground.h"
+#include "Jointed.h"
 #include "Rover.h"
+#include "Wheels.h"
 
 namespace Jettison::Sample
 {
@@ -67,6 +70,9 @@ constexpr std::string_view kRoverEngine = "rover";
 constexpr glm::vec3 kHullColour{0.8f, 0.45f, 0.15f};
 constexpr glm::vec3 kTyreColour{0.05f, 0.05f, 0.055f};
 constexpr glm::vec3 kStripeColour{0.85f, 0.85f, 0.8f};
+constexpr glm::vec3 kGateColour{0.85f, 0.2f, 0.15f};
+constexpr glm::vec3 kPostColour{0.8f, 0.8f, 0.8f};
+constexpr glm::vec3 kTrailerColour{0.25f, 0.4f, 0.55f};
 
 // Where an axle is below its wheel's mount as the rover stands, before a step has said, and what lays a
 // cylinder, which stands along Y, along it: its own Y then to the rover's left.
@@ -88,6 +94,96 @@ constexpr glm::vec3 kWalkerModelTurn{0.0f, glm::pi<float>(), 0.0f};
 constexpr glm::dvec3 kWalkerModelPlace{0.0, -(kWalkerHalfHeight + kWalkerRadius), 0.0};
 
 
+// A shape drawn on a parent, or on none, built rather than authored, so the scene writer leaves it out.
+entt::entity Draw(
+    entt::registry &scene, entt::entity parent, Scene::Shape shape, const glm::vec3 &colour,
+    const Scene::TransformComponent &transform)
+{
+	const entt::entity part = scene.create();
+	scene.emplace<Scene::BuiltComponent>(part);
+	scene.emplace<Scene::TransformComponent>(part, transform);
+	if (parent != entt::null)
+		scene.emplace<Scene::ParentComponent>(part, parent);
+	Scene::MeshComponent mesh;
+	mesh.shape = shape;
+	mesh.color = colour;
+	scene.emplace<Scene::MeshComponent>(part, std::move(mesh));
+	return part;
+}
+
+
+entt::entity MakeProxy(entt::registry &scene, entt::entity simEntity)
+{
+	const entt::entity proxy = scene.create();
+	scene.emplace<Scene::BuiltComponent>(proxy);
+	scene.emplace<Scene::TransformComponent>(proxy);
+	scene.emplace<Scene::SimProxyComponent>(proxy, simEntity);
+	return proxy;
+}
+
+
+// A vehicle's proxy, its hull and its wheels on children, the proxy unscaled, or the hull's scale would
+// skew a wheel turned.
+entt::entity DrawVehicle(
+    entt::registry &scene, entt::entity vehicle, const glm::vec3 &colour, const glm::vec3 &halfExtents,
+    std::span<const glm::dvec3> mounts, RollingWheels &wheels)
+{
+	const entt::entity proxy = MakeProxy(scene, vehicle);
+	Draw(scene, proxy, Scene::Shape::Box, colour, {{}, {}, halfExtents});
+	wheels = {};
+	for (const glm::dvec3 &mount : mounts)
+	{
+		const entt::entity wheel = Draw(
+		    scene, proxy, Scene::Shape::Cylinder, kTyreColour,
+		    {mount + kAxleDrop, kWheelTurn, {kWheelRadius, kWheelHalfWidth, kWheelRadius}});
+		scene.emplace<Animation::RotationAnimationComponent>(wheel).rotationSpeed = 0.0f;
+		Draw(scene, wheel, Scene::Shape::Box, kStripeColour, {{}, {}, kStripe});
+		wheels.drawn.push_back(wheel);
+	}
+	return proxy;
+}
+
+
+// The vehicle's wheels put where its springs have them and rolled by the ground each has covered along
+// its way since they last were, those ahead of its middle turned by an angle.
+void RollWheels(
+    entt::registry &scene, const App::Shell &shell, entt::entity vehicle,
+    std::span<const glm::dvec3> mounts, double turned, RollingWheels &wheels)
+{
+	const std::optional<Sim::Transform> drawn =
+	    Sim::Interpolate(shell.Previous(), shell.Snapshot(), vehicle, shell.Alpha());
+	const auto *hung = shell.Snapshot().Get<WheelDrops>(vehicle);
+	const auto *before = shell.Previous().Get<WheelDrops>(vehicle);
+	std::vector<glm::dvec3> at;
+	for (std::size_t wheel = 0; wheel < wheels.drawn.size(); ++wheel)
+	{
+		auto &transform = scene.get<Scene::TransformComponent>(wheels.drawn[wheel]);
+		const bool steers = mounts[wheel].z < 0.0;
+		if (steers)
+			transform.rotation.y = static_cast<float>(turned);
+		if (hung != nullptr)
+			transform.translation.y = -std::lerp(
+			    double{(before != nullptr ? before : hung)->drops[wheel]}, double{hung->drops[wheel]},
+			    shell.Alpha());
+		if (!drawn)
+			continue;
+		at.push_back(drawn->position + drawn->orientation * mounts[wheel]);
+		const glm::dvec3 ahead =
+		    drawn->orientation * glm::angleAxis(steers ? turned : 0.0, glm::dvec3{0.0, 1.0, 0.0}) *
+		    glm::dvec3{0.0, 0.0, -1.0};
+		if (wheels.at.empty())
+			continue;
+		float &angle = scene.get<Animation::RotationAnimationComponent>(wheels.drawn[wheel]).angle;
+		angle = static_cast<float>(
+		    std::remainder(
+		        double{angle} + glm::dot(at[wheel] - wheels.at[wheel], ahead) / double{kWheelRadius},
+		        glm::two_pi<double>()));
+	}
+	if (drawn)
+		wheels.at = std::move(at);
+}
+
+
 glm::dmat4 Matrix(const Sim::Transform &transform)
 {
 	return glm::translate(glm::dmat4{1.0}, transform.position) * glm::mat4_cast(transform.orientation);
@@ -98,6 +194,7 @@ glm::dmat4 Matrix(const Sim::Transform &transform)
 void GroundWorld::RegisterTypes()
 {
 	Physics::RegisterTypes();
+	RegisterJointedTypes();
 }
 
 
@@ -116,11 +213,14 @@ void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegis
 	Physics::PhysicsWorld &physics = Physics::ComposePhysicalWorld(world);
 	world.RegisterComponent<Sim::Helm>();
 	physics.AttachCharacters(world);
+	physics.AttachJoints(world);
+	world.RegisterCommand<TowTrailer>([](Sim::SimWorld &target, const TowTrailer &command)
+	                                  { Tow(target.Registry(), command.on); });
 	DefineGround(physics);
 	Physics::VehicleParts &parts = Physics::VehicleParts::Attach(world, physics);
 	parts.Define(definitions);
 	m_pParts = &parts;
-	world.ShowInSnapshots<RoverWheels>();
+	world.ShowInSnapshots<WheelDrops>();
 	Ecs::SystemDescription rover{
 	    "ground.rover",
 	    Ecs::TickPhase::Simulation,
@@ -128,16 +228,25 @@ void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegis
 	        .Writing<Sim::Transform, Physics::Velocity>(),
 	    {std::string{Physics::kFlightSystemName}},
 	    [&physics, &world](entt::registry &registry, double fixedStep)
-	    { StepRover(registry, physics, world.Clock().Now(), fixedStep); }};
+	    {
+		    StepRover(registry, physics, world.Clock().Now(), fixedStep);
+		    StepTrailer(registry, physics, world.Clock().Now(), fixedStep);
+	    }};
 	rover.before = {std::string{Physics::PhysicsWorld::kSystemName}};
 	world.RegisterSystem(std::move(rover));
 	world.RegisterSystem(
-	    {"ground.rover-wheels",
+	    {"ground.wheel-drops",
 	     Ecs::TickPhase::Simulation,
-	     Ecs::Access::Of<Sim::InFrame, Sim::Helm, Sim::Transform>().Writing<RoverWheels>(),
+	     Ecs::Access::Of<Sim::InFrame, Sim::Helm, Sim::Transform, Physics::Body>()
+	         .Writing<WheelDrops>(),
 	     {std::string{Physics::PhysicsWorld::kSystemName}},
 	     [&physics](entt::registry &registry, double /*fixedStep*/)
-	     { HangWheels(registry, physics); }});
+	     {
+		     if (const entt::entity rover = FindRover(registry); rover != entt::null)
+			     HangWheels(registry, physics, rover, kWheelMounts);
+		     if (const entt::entity trailer = FindTrailer(registry); trailer != entt::null)
+			     HangWheels(registry, physics, trailer, kTrailerMounts);
+	     }});
 }
 
 
@@ -194,6 +303,26 @@ void GroundGame::AddCommands(Console::Console &console, App::Shell &shell)
 		    if (!position)
 			    throw std::invalid_argument{"takes gear or hatch, and a position from 0 to 1"};
 		    shell.World().Commands().Push(Physics::DrivePart{{}, m_lander, arguments[0], *position});
+	    });
+	console.RegisterCommand(
+	    "gate", "Opens the gate, or lets its motor pull it shut: gate open|shut",
+	    [&shell](Console::Console &, std::span<const std::string> arguments)
+	    {
+		    if (arguments.size() != 1 || (arguments[0] != "open" && arguments[0] != "shut"))
+			    throw std::invalid_argument{"takes open or shut"};
+		    const float target = arguments[0] == "open" ? kGateOpen : 0.0f;
+		    shell.World().Commands().Push(
+		        Physics::DriveJoint{
+		            shell.Player(), FindGateHinge(shell.World().Registry()),
+		            {Physics::JointAim::Position, target}});
+	    });
+	console.RegisterCommand(
+	    "trailer", "Hitches a trailer behind the rover, or takes it away: trailer on|off",
+	    [&shell](Console::Console &, std::span<const std::string> arguments)
+	    {
+		    if (arguments.size() != 1 || (arguments[0] != "on" && arguments[0] != "off"))
+			    throw std::invalid_argument{"takes on or off"};
+		    shell.World().Commands().Push(TowTrailer{arguments[0] == "on"});
 	    });
 	console.RegisterCommand(
 	    "drive",
@@ -298,7 +427,8 @@ void GroundGame::Loaded(App::Shell &shell)
 	    m_rover != entt::null ? world.try_get<Physics::FlightControls>(m_rover) : nullptr;
 	m_sent = controls != nullptr ? *controls : Physics::FlightControls{};
 	m_steeredAt.reset();
-	m_wheelsAt.reset();
+	m_wheels.at.clear();
+	m_trailerWheels.at.clear();
 	const auto *walking =
 	    m_walker != entt::null ? world.try_get<Physics::CharacterControls>(m_walker) : nullptr;
 	m_walkerSent = walking != nullptr ? *walking : Physics::CharacterControls{};
@@ -416,49 +546,27 @@ void GroundGame::BindProxy(App::Shell &shell)
 		proxies.get<Scene::SimProxyComponent>(m_roverProxy).simEntity = m_rover;
 		proxies.get<Scene::SimProxyComponent>(m_walkerProxy).simEntity = m_walker;
 		proxies.get<Scene::SimProxyComponent>(m_landerProxy).simEntity = m_lander;
+		proxies.get<Scene::SimProxyComponent>(m_gateProxy).simEntity =
+		    FindGate(shell.World().Registry());
 		BindCones(scene, m_cones, shell.World().Registry());
+		KeepTrailer(shell);
 		return;
 	}
 	m_cones = DrawCourse(scene);
 	BindCones(scene, m_cones, shell.World().Registry());
+	for (const glm::dvec3 &post : kPosts)
+		Draw(scene, entt::null, Scene::Shape::Box, kPostColour, {post, {}, kPostHalfExtents});
+	m_gateProxy = MakeProxy(scene, FindGate(shell.World().Registry()));
+	Draw(scene, m_gateProxy, Scene::Shape::Box, kGateColour, {{}, {}, kGateHalfExtents});
+	m_trailer = entt::null;
+	m_trailerDrawn.clear();
+	KeepTrailer(shell);
 
 	// Built, not authored: the proxy's transform is the rover's, which the scene writer leaves out, so
 	// a scene saved while the rover drives is the file that was loaded.
-	const entt::entity proxy = scene.create();
-	m_roverProxy = proxy;
-	scene.emplace<Scene::BuiltComponent>(proxy);
-	scene.emplace<Scene::TransformComponent>(proxy);
-	scene.emplace<Scene::SimProxyComponent>(proxy, m_rover);
-	scene.emplace<Audio::DrivenSoundComponent>(proxy).sound = kRoverEngine;
-
-	// Its hull and wheels on children, the proxy unscaled, or the hull's scale would skew a wheel
-	// turned.
-	const auto draw = [&scene](
-	                      entt::entity parent, Scene::Shape shape, const glm::vec3 &colour,
-	                      const Scene::TransformComponent &transform)
-	{
-		const entt::entity part = scene.create();
-		scene.emplace<Scene::BuiltComponent>(part);
-		scene.emplace<Scene::TransformComponent>(part, transform);
-		scene.emplace<Scene::ParentComponent>(part, parent);
-		Scene::MeshComponent mesh;
-		mesh.shape = shape;
-		mesh.color = colour;
-		scene.emplace<Scene::MeshComponent>(part, std::move(mesh));
-		return part;
-	};
-	draw(proxy, Scene::Shape::Box, kHullColour, {{}, {}, kRoverHalfExtents});
-	for (std::size_t wheel = 0; wheel < m_wheels.size(); ++wheel)
-	{
-		m_wheels[wheel] = draw(
-		    proxy, Scene::Shape::Cylinder, kTyreColour,
-		    {kWheelMounts[wheel] + kAxleDrop,
-		     kWheelTurn,
-		     {kWheelRadius, kWheelHalfWidth, kWheelRadius}});
-		scene.emplace<Animation::RotationAnimationComponent>(m_wheels[wheel]).rotationSpeed = 0.0f;
-		draw(m_wheels[wheel], Scene::Shape::Box, kStripeColour, {{}, {}, kStripe});
-	}
-	m_wheelsAt.reset();
+	m_roverProxy =
+	    DrawVehicle(scene, m_rover, kHullColour, kRoverHalfExtents, kWheelMounts, m_wheels);
+	scene.emplace<Audio::DrivenSoundComponent>(m_roverProxy).sound = kRoverEngine;
 
 	// The walker's likewise, its model on a child, from its feet, turned to face its way.
 	m_walkerProxy = scene.create();
@@ -548,45 +656,42 @@ void GroundGame::TurnWheels(entt::registry &scene, const App::Shell &shell)
 	const std::optional<glm::dvec3> &velocity =
 	    scene.get<Scene::SimProxyComponent>(m_roverProxy).velocity;
 	const double steer = SteerOf(double{m_sent.angular.y}, velocity ? glm::length(*velocity) : 0.0);
-	const double turned = std::atan(steer);
-	const std::optional<Sim::Transform> drawn =
-	    Sim::Interpolate(shell.Previous(), shell.Snapshot(), m_rover, shell.Alpha());
-	const auto *hung = shell.Snapshot().Get<RoverWheels>(m_rover);
-	const auto *before = shell.Previous().Get<RoverWheels>(m_rover);
-	std::array<glm::dvec3, 4> at{};
-	for (std::size_t wheel = 0; wheel < m_wheels.size(); ++wheel)
-	{
-		auto &transform = scene.get<Scene::TransformComponent>(m_wheels[wheel]);
-		const bool front = kWheelMounts[wheel].z < 0.0;
-		if (front)
-			transform.rotation.y = static_cast<float>(turned);
-		if (hung != nullptr)
-			transform.translation.y = -std::lerp(
-			    double{(before != nullptr ? before : hung)->drops[wheel]}, double{hung->drops[wheel]},
-			    shell.Alpha());
-		if (!drawn)
-			continue;
-		at[wheel] = drawn->position + drawn->orientation * kWheelMounts[wheel];
-		const glm::dvec3 ahead =
-		    drawn->orientation * glm::angleAxis(front ? turned : 0.0, glm::dvec3{0.0, 1.0, 0.0}) *
-		    glm::dvec3{0.0, 0.0, -1.0};
-		if (m_wheelsAt)
-		{
-			float &angle = scene.get<Animation::RotationAnimationComponent>(m_wheels[wheel]).angle;
-			angle = static_cast<float>(
-			    std::remainder(
-			        double{angle} +
-			            glm::dot(at[wheel] - (*m_wheelsAt)[wheel], ahead) / double{kWheelRadius},
-			        glm::two_pi<double>()));
-		}
-	}
-	if (drawn)
-		m_wheelsAt = at;
+	RollWheels(scene, shell, m_rover, kWheelMounts, std::atan(steer), m_wheels);
+	if (m_trailer != entt::null)
+		RollWheels(scene, shell, m_trailer, kTrailerMounts, 0.0, m_trailerWheels);
+}
+
+
+void GroundGame::KeepTrailer(App::Shell &shell)
+{
+	const entt::registry &world = shell.World().Registry();
+	const entt::entity trailer = FindTrailer(world);
+	if (trailer == m_trailer)
+		return;
+	entt::registry &scene = shell.Scene().Registry();
+	for (const entt::entity drawn : m_trailerDrawn)
+		scene.destroy(drawn);
+	m_trailerDrawn.clear();
+	m_trailer = trailer;
+	if (trailer == entt::null)
+		return;
+	const entt::entity proxy = DrawVehicle(
+	    scene, trailer, kTrailerColour, kTrailerHalfExtents, kTrailerMounts, m_trailerWheels);
+	const entt::entity drawbar = MakeProxy(scene, FindDrawbar(world));
+	Draw(scene, drawbar, Scene::Shape::Box, kPostColour, {{}, {}, kDrawbarHalfExtents});
+
+	// The proxies and all that is drawn on them, for when it goes.
+	m_trailerDrawn = {proxy, drawbar};
+	for (std::size_t parent = 0; parent < m_trailerDrawn.size(); ++parent)
+		for (const auto [part, on] : scene.view<const Scene::ParentComponent>().each())
+			if (on.entity == m_trailerDrawn[parent])
+				m_trailerDrawn.push_back(part);
 }
 
 
 void GroundGame::PollInput(const Input::InputSystem &input, App::Shell &shell)
 {
+	KeepTrailer(shell);
 	if (m_walker != entt::null)
 	{
 		const Physics::CharacterControls walking{StrollAt(shell.Snapshot().time).velocity};

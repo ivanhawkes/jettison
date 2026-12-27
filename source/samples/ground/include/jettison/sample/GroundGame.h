@@ -3,7 +3,6 @@
 #include <entt/entt.hpp>
 #include <glm/vec3.hpp>
 
-#include <array>
 #include <optional>
 #include <span>
 #include <string>
@@ -71,6 +70,13 @@ struct SettingRow
 	std::vector<ChoiceRow> choices;
 };
 
+// A vehicle's wheels as drawn, and where each one's mount was as it was last rolled, none since a load.
+struct RollingWheels
+{
+	std::vector<entt::entity> drawn;
+	std::vector<glm::dvec3> at;
+};
+
 // The ground sample's presentation (docs/sample-game.md): a game of no space composed into the shell,
 // which links no space module, over its world (GroundWorld). The rover driven by the player's keys
 // on its wheels, and a camera of the game's behind it; the walker on its stroll, drawn by
@@ -84,8 +90,9 @@ class GroundGame final : public App::Game
 	void Register(App::Shell &shell) override;
 
 	// lander, which flies it up to hover or down to its pad, and part, which drives one of its parts:
-	// what works them, as a game's keys and rules would. And drive, which holds the rover's controls in
-	// the keys' place, for a frame captured of it driving.
+	// what works them, as a game's keys and rules would. gate, which opens it and lets it shut, and
+	// trailer, which hitches one behind the rover or takes it away. And drive, which holds the rover's
+	// controls in the keys' place, for a frame captured of it driving.
 	void AddCommands(Console::Console &console, App::Shell &shell) override;
 
 	// The camera behind the rover, after the shell's rigs, the walker's animation, before the scene's
@@ -132,11 +139,11 @@ class GroundGame final : public App::Game
 	// kRoverTopSpeed: the sample's own rule. The frame system ground.engine.
 	void DriveEngine(entt::registry &scene) const;
 
-	// The rover's wheels where their springs have them (RoverWheels), rolled by the ground each has
-	// covered along its way since the last frame, the front pair turned as its controls steer them
-	// (SteerOf). The wheels the simulation has are rays with no spin of their own, so one never spins
-	// or locks: one that slides shows it by crossing the ground's grid sideways. The frame system
-	// ground.wheels.
+	// The rover's wheels and its trailer's where their springs have them (WheelDrops), rolled by the
+	// ground each has covered along its way since the last frame, the front pair turned as its controls
+	// steer them (SteerOf). The wheels the simulation has are rays with no spin of their own, so one
+	// never spins or locks: one that slides shows it by crossing the ground's grid sideways. The frame
+	// system ground.wheels.
 	void TurnWheels(entt::registry &scene, const App::Shell &shell);
 
 	// The events about the rover: physics', which name it as their vehicle.
@@ -153,6 +160,9 @@ class GroundGame final : public App::Game
   private:
 	void BindProxy(App::Shell &shell);
 
+	// The trailer drawn as the world comes to have one, and no longer as it does not.
+	void KeepTrailer(App::Shell &shell);
+
 	void PlaceCamera(entt::registry &scene, App::Shell &shell, double deltaTime);
 
 	void ShowDisplay(const App::Shell &shell);
@@ -160,10 +170,13 @@ class GroundGame final : public App::Game
 	std::optional<RoverInput> m_input;
 	entt::entity m_rover{entt::null};
 	entt::entity m_roverProxy{entt::null};
-	std::array<entt::entity, 4> m_wheels{entt::null, entt::null, entt::null, entt::null};
+	RollingWheels m_wheels;
 
-	// Where each wheel's mount was as it was last rolled, none since a load.
-	std::optional<std::array<glm::dvec3, 4>> m_wheelsAt;
+	// The trailer, while the rover has one: all that draws it, and its wheels. And the gate's proxy.
+	entt::entity m_trailer{entt::null};
+	std::vector<entt::entity> m_trailerDrawn;
+	RollingWheels m_trailerWheels;
+	entt::entity m_gateProxy{entt::null};
 
 	// The proving ground's cones' proxies (DrawCourse).
 	std::vector<entt::entity> m_cones;

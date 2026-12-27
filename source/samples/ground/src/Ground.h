@@ -78,7 +78,7 @@ void DefineGround(Physics::PhysicsWorld &physics);
 
 // The ground, the rover at rest on it, the player at its helm, the walker standing behind it, facing
 // away, to the steps, the lander standing on its gear, its hatch shut, and the proving ground
-// (Course.h); returns the rover.
+// (Course.h) with its gate shut (Jointed.h); returns the rover.
 entt::entity MakeGround(
     Sim::SimWorld &world, const Physics::VehicleParts &parts, Sim::Controller player);
 

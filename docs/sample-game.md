@@ -90,12 +90,14 @@ ground there is drawn as its physics shape has it, in the engine's debug floor g
 ### The proving ground
 
 A course to judge the rover's driving by, in one table (`src/Course.cpp`), from which both what the rover
-meets and what is drawn are made. All of it is static but the cones.
+meets and what is drawn are made. All of it is static but the cones and the
+gate.
 
 | Piece | Where, in metres | What it shows |
 | --- | --- | --- |
 | Posts, orange and white in turn, one every 10 m | 5 to the right of the straight ahead, to 180 out | Speed and distance |
 | Seven cones, 12 apart, which can be knocked over | x 14, from z -20 | A slalom at 6 m/s |
+| A [gate](#the-gate-and-the-trailer), hung on its post | x 24 to 28, z -8 | A joint, pushed open and swung shut |
 | A kerb 12 cm high, under the left wheels alone | x 25, z -20 to -32 | The springs, and the hull's lean |
 | Six humps 10 cm high, 3 apart | x 26, z -50 to -65 | The springs |
 | A ramp of 10 degrees that ends 70 cm up | x 26, z -83 to -87 | A drop onto the wheels |
@@ -108,7 +110,7 @@ The console's `drive <ahead> <left>`, each from -1 to 1, holds the rover's contr
 
 ### The rover's wheels
 
-The rover's wheels are the sample's own (`src/Rover.cpp`), a system, `ground.rover`, between `flight` and
+The rover's wheels are the sample's own (`src/Rover.cpp`, `src/Wheels.cpp`), a system, `ground.rover`, between `flight` and
 `physics`. Each step casts a ray down from the hull at each wheel (`PhysicsWorld::CastRay`), and changes the
 rover's `Velocity` by what the wheels that meet ground do:
 
@@ -133,7 +135,7 @@ engine and warm-start state, which a save here may not hold
 
 A hull and four wheels are drawn, the proxy's children, the front pair turned by the controls sent
 (`GroundGame::TurnWheels`). Each is drawn on its spring, by the ground under it as the snapshot says
-(`Sample::RoverWheels`, neither saved nor hashed), and rolls by the ground it has covered along its way, a
+(`Sample::WheelDrops`, neither saved nor hashed), and rolls by the ground it has covered along its way, a
 stripe across its sides and tread to see it by. A wheel here is a ray with no spin of its own, so it is never
 seen to lock or to spin: one that slides crosses the grid sideways, or keeps rolling as it is braked. The chase camera leans with the rover, by about a degree in a full turn.
 
@@ -143,6 +145,23 @@ What is left out:
 - A ray drops off an edge at once where a tyre would roll.
 - Nothing rights a rover on its roof.
 
+### The gate and the trailer
+
+The engine's consumer of [joints](physics.md#joints) (`src/Jointed.cpp`):
+
+- **The gate** hangs on a post by a hinge, at the head of the line of the kerb and the humps. A motor pulls it
+  shut on a soft spring, so the rover pushes through and it swings to behind it. The console's `gate open` holds
+  it open and `gate shut` lets it go. A blow of 60 kN takes it off its hinge.
+- **The trailer**, 400 kg on two wheels, is hitched behind the rover by the console's `trailer on`, wherever the
+  rover is and however it moves, and taken away by `trailer off`. It starts without one, so the rover can be
+  judged alone. Its drawbar turns from side to side on the rover's hitch, and up and down on the trailer's nose,
+  which rests on it. Its wheels are the rover's (`src/Wheels.cpp`): rays on springs, that hold it from sliding
+  sideways and drag a little. It does not brake, and it has no lean of its own: rover and trailer roll as one.
+
+```bash
+build/clang-release/source/samples/ground/ground --run 'trailer on'
+```
+
 ### The hooks it uses
 
 Its world's hooks are `Host::Game`'s ([the host session](simulation.md#the-host-session)):
@@ -151,8 +170,8 @@ Its world's hooks are `Host::Game`'s ([the host session](simulation.md#the-host-
 | --- | --- |
 | `RegisterTypes` | Physics' types, and the simulation's |
 | `LoadContent` | The definition of the lander's parts |
-| `RegisterWorld` | The components the shell draws, physics with characters, the helm, the ground's, the rover's, the walker's and the lander's shapes and gravity, the lander's parts, the proving ground's shapes, and the rover's wheels, in the order the shell registered its own before |
-| `CreateInitialState` | The ground and the rover on it, the local player (`App::kLocalPlayer`) at its helm, the walker behind it, the lander on its pad, and the proving ground |
+| `RegisterWorld` | The components the shell draws, physics with characters and joints, the helm, the ground's, the rover's, the walker's and the lander's shapes and gravity, the lander's parts, the proving ground's, the gate's and the trailer's shapes, and the wheels of the rover and its trailer, in the order the shell registered its own before |
+| `CreateInitialState` | The ground and the rover on it, the local player (`App::kLocalPlayer`) at its helm, the walker behind it, the lander on its pad, and the proving ground with its gate |
 
 `App::Game` (`source/engine/app/include/jettison/app/Game.h`) is the contract the sample exists to
 exercise. Every hook does nothing by default. These are the ones the ground sample overrides:
@@ -160,9 +179,9 @@ exercise. Every hook does nothing by default. These are the ones the ground samp
 | Hook | When the shell calls it | What the ground sample does |
 | --- | --- | --- |
 | `Register` | As the shell is made: the game's input actions, and what it listens for | The rover's keys and pad, and the lamp that answers the lander's landing |
-| `AddCommands` | As the shell is made | `lander` and `part`, which work the lander, and `drive`, the rover |
+| `AddCommands` | As the shell is made | `lander` and `part`, which work the lander, `gate` and `trailer`, and `drive`, the rover |
 | `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation and the lander's parts, before the scene's update, as the rover's wheels are, the lander's landing and its lamp, and the rover's engine, before the shell's sound |
-| `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the rover's, the walker's, the lander's and the cones' proxies and draws the proving ground, takes the drive context |
+| `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the rover's, the walker's, the lander's, the cones', the gate's and any trailer's proxies and draws the proving ground, takes the drive context |
 | `Loaded` | A save loaded into the world | Finds the rover, the walker and the lander again and takes their saved controls as the last sent |
 | `WriteSave`, `ReadSave` | A save written; a save about to load | Marks its saves with a `ground` detail, and refuses a save without it |
 | `OpenUi` | Once the game UI is made | Its settings screen's data model, the player's palette and [display settings](app-shell.md#display-settings) (`ui/settings.rml`, shown by the console's `document ui/settings.rml`) |
@@ -188,6 +207,8 @@ a session over the sample's content, as the shell does, and checks that:
   nothing; and it drives round a planet of 200 m radius, upright to the ground;
 - it goes over the proving ground's kerb, humps and ramp and lands on its wheels, climbs onto the bank and holds
   its line across it; and each piece is drawn where it is met;
+- the gate hangs shut, opens to the rover and to a command and swings shut; a trailer follows through turns and over
+  the course; and saved anywhere as it tows and the gate swings, the world goes on to the same bits;
 - its wheels are drawn rolled by the ground covered, on their springs, and do not roll as it is moved sideways;
 - a save taken anywhere in a drive, turning, braking, with a wheel over a hole or at rest, carries the rover on
   to the same bits;
@@ -273,7 +294,8 @@ integration](game-integration.md#checking-manifest-before-a-capability)).
 ## Source
 
 - `source/samples/ground`: `GroundGame.h`, `RoverInput.h`, `src/Ground.cpp`,
-  `src/Rover.cpp`, `src/Course.cpp`, `tests/GroundTests.cpp`, `tests/CourseTests.cpp`.
+  `src/Rover.cpp`, `src/Wheels.cpp`, `src/Course.cpp`, `src/Jointed.cpp`, `tests/GroundTests.cpp`,
+  `tests/CourseTests.cpp`, `tests/JointedTests.cpp`.
 - `source/test`: `main.cpp` (`render_test`), `content/`, `frames/`, `consumer/`.
 - `source/engine/app/include/jettison/app/Game.h`,
   `source/engine/host/include/jettison/host/Session.h`.

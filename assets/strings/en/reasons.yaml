@@ -36,3 +36,5 @@ reason:
     not_a_velocity: it asks the character to walk at a velocity that is not one
     no_such_part: the vehicle has no such part
     not_a_position: a part is driven to a position from 0 to 1
+    no_motor: the joint has no motor
+    not_an_aim: the joint is asked for a velocity or a position that is not one

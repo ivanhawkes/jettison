@@ -1,4 +1,5 @@
 #include "Ground.h"
+#include "Jointed.h"
 #include "Rover.h"
 
 #include <doctest/doctest.h>
@@ -892,6 +893,50 @@ TEST_CASE("Ground: the rover's wheels are drawn rolling over the ground they cov
 	game.TurnWheels(scene, shell);
 	for (std::size_t wheel = 0; wheel < wheels.size(); ++wheel)
 		CHECK(angle(wheels[wheel]) == doctest::Approx(before[wheel]).epsilon(0.01));
+}
+
+
+TEST_CASE("Ground: the trailer and the gate are worked by the console, and drawn while they are there")
+{
+	TestShell shell;
+	Sample::GroundGame game;
+	game.Register(shell);
+	game.SceneLoaded(shell);
+	Console::Console console;
+	game.AddCommands(console, shell);
+	entt::registry &scene = shell.scene.Registry();
+	const auto count = [&]
+	{
+		return std::pair{
+		    scene.storage<entt::entity>().free_list(), scene.view<Scene::SimProxyComponent>().size()};
+	};
+	const auto before = count();
+	const std::string authored = shell.scene.SaveText();
+	console.Execute("trailer on");
+	console.Execute("gate open");
+	for (int frame = 0; frame < 60; ++frame)
+	{
+		Frame(game, shell);
+		game.TurnWheels(scene, shell);
+	}
+	CHECK(count().second == before.second + 2);
+	CHECK(shell.scene.SaveText() == authored);
+	const entt::entity gate = Sample::FindGate(shell.world.Registry());
+	CHECK(shell.world.Registry().get<Sim::Transform>(gate).orientation.w < 0.99);
+
+	// Kept through a load, and gone with the trailer.
+	const std::vector<std::byte> saved = shell.world.Save();
+	console.Execute("trailer off");
+	Frame(game, shell);
+	Frame(game, shell);
+	CHECK(count() == before);
+	shell.world.Load(saved);
+	game.Loaded(shell);
+	CHECK(count().second == before.second + 2);
+	CHECK(console.ErrorsPrinted() == 0);
+	console.Execute("trailer sideways");
+	console.Execute("gate ajar");
+	CHECK(console.ErrorsPrinted() == 2);
 }
 
 

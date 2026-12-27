@@ -111,6 +111,11 @@ add_executable(control_rig_benchmark control_rig_benchmark.cpp)
 set_property(TARGET control_rig_benchmark PROPERTY FOLDER "Test")
 target_link_libraries(control_rig_benchmark PRIVATE Jettison::Animation Jettison::Jobs jettison_warnings)
 
+# The joint benchmark (J143): a step of a hundred bodies free, hung by a joint each and in one chain.
+add_executable(joint_benchmark joint_benchmark.cpp)
+set_property(TARGET joint_benchmark PROPERTY FOLDER "Test")
+target_link_libraries(joint_benchmark PRIVATE Jettison::Physics Jettison::Sim jettison_warnings)
+
 # What the engine's RigLogic evaluates for a MetaHuman's face, for its check against Unreal's (J81d).
 add_executable(control_rig_dump control_rig_dump.cpp)
 set_property(TARGET control_rig_dump PROPERTY FOLDER "Test")

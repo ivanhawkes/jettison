@@ -230,6 +230,17 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   lock until it has room. The feet are the definition's and not baked from the model, as a server reads no
   model and a box or two is all a foot needs. In `physics`, beside the flight model: a module of its own
   would hold one component. [Physics](physics.md#a-vehicles-moving-parts)
+- **A joint is a component on an entity of its own, and breaks when its ends part** (2026-12-27,
+  [J143](kanban/03-done/simulation/p2-ft-j143-joints-between-bodies.md)). A body may be in any number of
+  joints, so a joint is no body's; as an entity it is commanded, saved and named in events as anything else is.
+  One whose ends come to be in two local frames breaks, with its reason, rather than carrying its fellows into a
+  frame no rule put them in: a game that moves a train of vehicles moves them all in one step. Jolt starts a
+  joint's solving from its last impulses, without which a swing would go on differently after a load, so a save
+  holds them; they are the engine's own few numbers, checked before they are put in a joint made afresh, and so
+  saves still hold nothing Jolt reads unchecked. Jolt solves joints in the order of their entities, given as
+  their priorities, since the order they were made in is history. A world attaches joints as it does characters,
+  so worlds without them save and hash as before. Rejected: a list of joints on a body, which two bodies would
+  have to agree on. [Physics](physics.md#joints)
 
 ## Transit
 

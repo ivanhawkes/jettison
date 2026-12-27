@@ -2,6 +2,7 @@
 
 #include <jettison/physics/Character.h>
 #include <jettison/physics/Flight.h>
+#include <jettison/physics/Joint.h>
 #include <jettison/physics/Layer.h>
 #include <jettison/physics/Parts.h>
 #include <jettison/physics/PhysicsWorld.h>
@@ -82,7 +83,9 @@ void RegisterTypes()
 		    .Value<Reason::NotController>("not_controller")
 		    .Value<Reason::NotAVelocity>("not_a_velocity")
 		    .Value<Reason::NoSuchPart>("no_such_part")
-		    .Value<Reason::NotAPosition>("not_a_position");
+		    .Value<Reason::NotAPosition>("not_a_position")
+		    .Value<Reason::NoMotor>("no_motor")
+		    .Value<Reason::NotAnAim>("not_an_aim");
 		RegisterType<FlightControlsRefused>("Physics.FlightControlsRefused")
 		    .Field<&FlightControlsRefused::sender>("sender", Attribute::Saved)
 		    .Field<&FlightControlsRefused::vehicle>("vehicle", Attribute::Saved)
@@ -116,6 +119,61 @@ void RegisterTypes()
 		    .Field<&CharacterState::groundNormal>("groundNormal", Attribute::Saved)
 		    .Field<&CharacterState::groundVelocity>("groundVelocity", Attribute::Saved)
 		    .Field<&CharacterState::locomotion>("locomotion", Attribute::Saved);
+
+		RegisterEnum<JointKind>("Physics.JointKind")
+		    .Value<JointKind::Fixed>("Fixed")
+		    .Value<JointKind::Hinge>("Hinge")
+		    .Value<JointKind::Slider>("Slider")
+		    .Value<JointKind::Distance>("Distance");
+		RegisterType<JointEnd>("Physics.JointEnd")
+		    .Field<&JointEnd::body>("body", Attribute::Saved)
+		    .Field<&JointEnd::at>("at", Attribute::Saved)
+		    .Field<&JointEnd::turn>("turn", Attribute::Saved);
+		RegisterType<JointSpring>("Physics.JointSpring")
+		    .Field<&JointSpring::frequency>("frequency", Attribute::Saved)
+		    .Field<&JointSpring::damping>("damping", Attribute::Saved);
+		RegisterType<JointLimits>("Physics.JointLimits")
+		    .Field<&JointLimits::min>("min", Attribute::Saved)
+		    .Field<&JointLimits::max>("max", Attribute::Saved)
+		    .Field<&JointLimits::spring>("spring", Attribute::Saved);
+		RegisterType<JointMotor>("Physics.JointMotor")
+		    .Field<&JointMotor::maxLoad>("maxLoad", Attribute::Saved)
+		    .Field<&JointMotor::spring>("spring", Attribute::Saved);
+		RegisterType<Joint>("Physics.Joint")
+		    .Field<&Joint::kind>("kind", Attribute::Saved)
+		    .Field<&Joint::first>("first", Attribute::Saved)
+		    .Field<&Joint::second>("second", Attribute::Saved)
+		    .Field<&Joint::limits>("limits", Attribute::Saved)
+		    .Field<&Joint::motor>("motor", Attribute::Saved)
+		    .Field<&Joint::breakForce>("breakForce", Attribute::Saved)
+		    .Field<&Joint::breakTorque>("breakTorque", Attribute::Saved)
+		    .Field<&Joint::collide>("collide", Attribute::Saved);
+		RegisterEnum<JointAim>("Physics.JointAim")
+		    .Value<JointAim::Off>("Off")
+		    .Value<JointAim::Velocity>("Velocity")
+		    .Value<JointAim::Position>("Position");
+		RegisterType<JointDrive>("Physics.JointDrive")
+		    .Field<&JointDrive::aim>("aim", Attribute::Saved)
+		    .Field<&JointDrive::target>("target", Attribute::Saved);
+		RegisterType<DriveJoint>("Physics.DriveJoint")
+		    .Field<&DriveJoint::sender>("sender", Attribute::Saved)
+		    .Field<&DriveJoint::joint>("joint", Attribute::Saved)
+		    .Field<&DriveJoint::drive>("drive", Attribute::Saved);
+		RegisterType<DriveJointRefused>("Physics.DriveJointRefused")
+		    .Field<&DriveJointRefused::sender>("sender", Attribute::Saved)
+		    .Field<&DriveJointRefused::joint>("joint", Attribute::Saved)
+		    .Field<&DriveJointRefused::reason>("reason", Attribute::Saved);
+		RegisterEnum<JointBreak>("Physics.JointBreak")
+		    .Value<JointBreak::Load>("Load")
+		    .Value<JointBreak::EndGone>("EndGone")
+		    .Value<JointBreak::Parted>("Parted");
+		RegisterType<JointBroken>("Physics.JointBroken")
+		    .Field<&JointBroken::joint>("joint", Attribute::Saved)
+		    .Field<&JointBroken::first>("first", Attribute::Saved)
+		    .Field<&JointBroken::second>("second", Attribute::Saved)
+		    .Field<&JointBroken::reason>("reason", Attribute::Saved)
+		    .Field<&JointBroken::force>("force", Attribute::Saved)
+		    .Field<&JointBroken::torque>("torque", Attribute::Saved);
 
 		RegisterEnum<ContactPhase>("Physics.ContactPhase")
 		    .Value<ContactPhase::Began>("Began")

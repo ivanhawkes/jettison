@@ -33,3 +33,5 @@ reason:
     not_a_velocity: "la vitesse demandée au personnage n’en est pas une"
     no_such_part: "le véhicule n’a pas cette pièce mobile"
     not_a_position: "une pièce mobile se commande à une position de 0 à 1"
+    no_motor: "l’articulation n’a pas de moteur"
+    not_an_aim: "la vitesse ou la position demandée à l’articulation n’en est pas une"

@@ -993,6 +993,8 @@ build/clang-release/source/test/render_test --offscreen --gpu 5060 \
 # a proxy, a step a frame; at a small size with no ambient occlusion, its wall time is the CPU's.
 build/clang-release/source/test/belt_benchmark --offscreen --gpu 5060 --window 480x270 \
     --no-ambient-occlusion --frame-step 0.016666666666666666 --benchmark 300
+# The joint benchmark (J143): a step of a hundred bodies free, each on a joint, and in one chain.
+build/clang-release/source/test/joint_benchmark
 ```
 
 A frame of the benchmark scene takes the CPU about 10 ms, so the GPU idles most of it, and the

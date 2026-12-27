@@ -13,13 +13,13 @@
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
-#include <Jolt/Physics/Collision/GroupFilterTable.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Collision/ObjectLayer.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/Shape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
 #include <Jolt/Physics/Collision/ShapeCast.h>
+#include <Jolt/Physics/Constraints/TwoBodyConstraint.h>
 #include <Jolt/Physics/EPhysicsUpdateError.h>
 
 #include <glm/geometric.hpp>
@@ -47,6 +47,7 @@
 #include <jettison/math/Vector.h>
 #include <jettison/physics/Character.h>
 #include <jettison/physics/Flight.h>
+#include <jettison/physics/Joint.h>
 #include <jettison/platform/Crash.h>
 #include <jettison/profile/Profile.h>
 #include <jettison/serialise/Binary.h>
@@ -57,6 +58,7 @@
 #include "Characters.h"
 #include "Convert.h"
 #include "FrameWorld.h"
+#include "Joints.h"
 #include "JoltRuntime.h"
 #include "PhysicsLog.h"
 #include "Shapes.h"
@@ -165,9 +167,26 @@ struct Record
 	// load leaves none, so the first step after it wakes a sleeper that is pulled.
 	glm::dvec3 pull{0.0};
 
+	// The steps in a row a jointed body has ended still (kStillSpeed). Not saved, as Jolt's own time at
+	// rest is not: a load starts both again.
+	std::uint32_t still{0};
+
 	// A character's walker, made by the first step that walks it, a load's included: not state
 	// (Detail::Walker).
 	std::unique_ptr<Detail::Walker> walker;
+};
+
+// A joint as physics made it. Saved, but for its world, which is its ends'.
+struct JointRecord
+{
+	// What it was made from, so a change to the entity's Joint is seen, and what its motor was last
+	// asked for.
+	Joint joint;
+	JointDrive drive;
+	Detail::FrameWorld *world{nullptr};
+
+	// Null while neither end is dynamic, with nothing to hold.
+	JPH::Ref<JPH::TwoBodyConstraint> constraint;
 };
 
 // The weakest pull a body may sleep under, in metres a second squared. Under this much, one that
@@ -178,6 +197,19 @@ constexpr double kSleepingPull = 1.0;
 
 // How far the pull on a sleeper may change, as a share of it, before it is woken: half a degree's turn.
 constexpr double kSamePull = 0.01;
+
+
+// How slowly a jointed body moves that is at rest, in metres and in radians a second, and for how many
+// steps before Jolt may put it to sleep. By Jolt's own measure, 3 cm in half a second, whatever swings
+// slowly would be stopped at the end of a swing, with its weight or its spring still to bring it back.
+constexpr float kStillSpeed = 0.0005f;
+constexpr std::uint32_t kStillSteps = 30;
+
+
+bool IsStill(const Velocity &velocity)
+{
+	return glm::length(velocity.linear) <= kStillSpeed && glm::length(velocity.angular) <= kStillSpeed;
+}
 
 
 // Whether a sleeper at rest on another body stays asleep under the velocity a step would add to it,
@@ -199,7 +231,8 @@ using LayerNumbers = std::map<std::string, std::uint32_t, std::less<>>;
 // The lightest a dynamic body may be in a world characters walk in, in kilograms: a gram. A
 // character's weight is pressed on what it stands on as an impulse (Detail::kMaxCharacterMass), which
 // moves a body by itself over the body's mass, and a lighter body could be moved past what a float
-// holds. Nothing else presses a body so, so a world without characters takes any positive mass.
+// holds. A joint's impulse does the same (kMaxJointLoad), so a joint asks it of its ends. Nothing else
+// presses a body so, so a world without characters takes any positive mass.
 constexpr float kMinDynamicMass = 1.0e-3f;
 
 
@@ -336,7 +369,7 @@ std::optional<std::string> Unplaceable(
 JPH::BodyCreationSettings MakeSettings(
     entt::entity entity, const Body &body, const ShapeEntry &shape, const Sim::Transform &transform,
     const glm::dvec3 &origin, const PhysicsSettings &settings, std::uint32_t layer,
-    const JPH::GroupFilter &groups)
+    const JPH::CollisionGroup &group)
 {
 	// A static sensor is kinematic to Jolt, never moved but by placing it: a static sensor sees only
 	// bodies that are awake, and a vehicle come to rest in a docking zone would leave it as it slept.
@@ -351,8 +384,7 @@ JPH::BodyCreationSettings MakeSettings(
 	    body.sensor && body.kind == BodyKind::Static ? JPH::EMotionType::Kinematic
 	                                                 : kMotion[static_cast<std::size_t>(body.kind)],
 	    joltStatic ? Detail::Layers::Static(layer) : Detail::Layers::Moving(layer)};
-	if (body.group)
-		creation.mCollisionGroup = JPH::CollisionGroup{&groups, *body.group, 0};
+	creation.mCollisionGroup = group;
 	creation.mIsSensor = body.sensor;
 	creation.mAllowSleeping = !body.sensor && body.kind != BodyKind::Character;
 	creation.mFriction = body.friction;
@@ -805,6 +837,7 @@ struct Pending
 	std::map<entt::entity, Record> records;
 	std::map<Pair, bool> touching;
 	std::vector<ContactEvent> contacts;
+	std::map<entt::entity, JointRecord> joints;
 };
 } // namespace
 
@@ -1153,7 +1186,7 @@ struct PhysicsWorld::Impl
 	{
 		const JPH::BodyCreationSettings creation = MakeSettings(
 		    entity, record.body, shape, record.placed, world.frameOrigin, settings,
-		    LayerNumber(record.body.layer), *groups);
+		    LayerNumber(record.body.layer), GroupOf(entity, record.body));
 		JPH::Body *made = world.System().GetBodyInterfaceNoLock().CreateBodyWithID(id, creation);
 
 		// Capacity was checked, and the identifier is one the world holds free for it.
@@ -1171,6 +1204,107 @@ struct PhysicsWorld::Impl
 		    id, asleep || (record.body.kind == BodyKind::Static && !record.body.sensor)
 		            ? JPH::EActivation::DontActivate
 		            : JPH::EActivation::Activate);
+	}
+
+
+	// What the body is kept apart from others by (Detail::Apart), where anything can keep it so.
+	JPH::CollisionGroup GroupOf(entt::entity entity, const Body &body) const
+	{
+		if (!body.group && !jointed)
+			return {};
+		return {
+		    apart.GetPtr(), body.group.value_or(JPH::CollisionGroup::cInvalidGroup),
+		    entt::to_integral(entity)};
+	}
+
+
+	static JPH::Body &BodyOf(const Record &record)
+	{
+		const JPH::BodyLockWrite lock{record.world->System().GetBodyLockInterfaceNoLock(), record.id};
+		JETTISON_VERIFY(lock.Succeeded());
+		return lock.GetBody();
+	}
+
+
+	// Makes the joint between its ends' bodies, those given, in the world they are in, driven as its
+	// record says; its record is the caller's to keep. A joint neither of whose ends is dynamic is made
+	// without a constraint.
+	static void MakeJoint(
+	    entt::entity entity, JointRecord &joint, const std::map<entt::entity, Record> &bodies)
+	{
+		const auto first = bodies.find(joint.joint.first.body);
+		const Record &second = bodies.at(joint.joint.second.body);
+		joint.world = second.world;
+		if (second.body.kind != BodyKind::Dynamic &&
+		    (first == bodies.end() || first->second.body.kind != BodyKind::Dynamic))
+			return;
+		joint.constraint = Detail::MakeConstraint(
+		    joint.joint, first == bodies.end() ? JPH::Body::sFixedToWorld : BodyOf(first->second),
+		    BodyOf(second), entt::to_integral(entity));
+		Detail::Drive(*joint.constraint, joint.joint, joint.drive);
+		joint.world->System().AddConstraint(joint.constraint);
+	}
+
+
+	// Wakes the joint's dynamic ends that still have bodies: Jolt solves a joint only as one of them is
+	// awake.
+	void WakeEnds(const Joint &joint) const
+	{
+		for (const entt::entity end : {joint.first.body, joint.second.body})
+			if (const auto found = records.find(end);
+			    found != records.end() && found->second.body.kind == BodyKind::Dynamic)
+				found->second.world->System().GetBodyInterfaceNoLock().ActivateBody(found->second.id);
+	}
+
+
+	// Takes the joint from Jolt, before either of its ends' bodies is, and forgets it.
+	void Unmake(entt::entity entity)
+	{
+		const auto found = joints.find(entity);
+		if (found == joints.end())
+			return;
+		if (found->second.constraint)
+			found->second.world->System().RemoveConstraint(found->second.constraint);
+		WakeEnds(found->second.joint);
+		for (const entt::entity end : {found->second.joint.first.body, found->second.joint.second.body})
+			if (const auto record = records.find(end); record != records.end())
+				LetSleep(record->second, true);
+		joints.erase(found);
+	}
+
+
+	// Whether Jolt may put the body to sleep, which it decides for one that is not jointed.
+	static void LetSleep(Record &record, bool may)
+	{
+		if (record.body.kind != BodyKind::Dynamic || record.body.sensor)
+			return;
+		JPH::Body &body = BodyOf(record);
+		if (body.GetAllowSleeping() != may)
+			body.SetAllowSleeping(may);
+	}
+
+
+	// Which bodies the joints keep apart, once any is made or gone.
+	void KeepApart() const
+	{
+		std::vector<std::pair<entt::entity, entt::entity>> pairs;
+		for (const auto &[entity, joint] : joints)
+			if (!joint.joint.collide && joint.joint.first.body != entt::null)
+				pairs.emplace_back(joint.joint.first.body, joint.joint.second.body);
+		apart->Keep(std::move(pairs));
+	}
+
+
+	// Breaks a joint made or not: off its entity, and told as the step ends.
+	void Break(
+	    entt::registry &registry, entt::entity entity, JointBreak reason,
+	    const Detail::JointLoad &load = {})
+	{
+		const Joint &joint = registry.get<Joint>(entity);
+		broken.push_back(
+		    {entity, joint.first.body, joint.second.body, reason, load.force, load.torque});
+		Unmake(entity);
+		registry.remove<Joint, JointDrive>(entity);
 	}
 
 
@@ -1202,9 +1336,8 @@ struct PhysicsWorld::Impl
 	// (LayersMeet): definitions, not state.
 	LayerDefinitions layerDefinitions;
 
-	// What keeps a group's bodies apart (Body::group): Jolt's table, under which bodies of one group
-	// and one subgroup never meet, every grouped body being in subgroup 0.
-	JPH::Ref<JPH::GroupFilterTable> groups{new JPH::GroupFilterTable};
+	// What keeps a group's bodies apart (Body::group), and a joint's (Joint::collide).
+	JPH::Ref<Detail::Apart> apart{new Detail::Apart};
 
 	JPH::TempAllocatorImplWithMallocFallback scratch{kTempAllocatorBytes};
 
@@ -1222,6 +1355,13 @@ struct PhysicsWorld::Impl
 
 	// Ordered by entity, which is the order every step visits bodies in.
 	std::map<entt::entity, Record> records;
+
+	// The joints made, in entity order, which is the order they are made, solved and broken in.
+	// State, saved.
+	std::map<entt::entity, JointRecord> joints;
+
+	// Those the last step broke, for the system to tell.
+	std::vector<JointBroken> broken;
 
 	// The steps in a row that ended with nothing dynamic or awake and no body made or removed. Not
 	// state: it only says when a step may be passed over, to the same state, and a load starts it
@@ -1269,6 +1409,9 @@ struct PhysicsWorld::Impl
 
 	// Whether the world saves characters (AttachCharacters), so a character can be made.
 	bool characters{false};
+
+	// Whether it saves joints (AttachJoints).
+	bool jointed{false};
 
 
 	// The ray's hits, the nearest and those as near or every one, from every local frame searched: each
@@ -1428,12 +1571,15 @@ PhysicsWorld &PhysicsWorld::Attach(Sim::SimWorld &world, const PhysicsSettings &
 	     Ecs::TickPhase::Simulation,
 	     Ecs::Access::Of<
 	         Body, Sim::InFrame, OnRails, LocalFrame, Character, CharacterControls, RunTimeFrame>()
-	         .Writing<Sim::Transform, Velocity, CharacterState, CharacterGround>(),
+	         .Writing<
+	             Sim::Transform, Velocity, CharacterState, CharacterGround, Joint, JointDrive>(),
 	     {std::string{kFlightSystemName}},
 	     [&physics, &world](entt::registry &registry, double fixedStep)
 	     {
 		     const Time::SimClock &clock = world.Clock();
 		     physics.Step(registry, clock.Now(), clock.TimeAt(clock.Step() + 1), fixedStep);
+		     for (const JointBroken &broken : physics.m_pImpl->broken)
+			     world.Events().Emit(broken);
 	     }},
 	    {.next = [&physics](const Sim::SimWorld &target)
 	     { return physics.QuietFrom(target.Registry(), target.Clock().Step(), target.Clock().Now()); },
@@ -1472,6 +1618,40 @@ void PhysicsWorld::AttachCharacters(Sim::SimWorld &world)
 			    registry.emplace_or_replace<CharacterControls>(command.character, command.controls);
 	    });
 	m_pImpl->characters = true;
+}
+
+
+void PhysicsWorld::AttachJoints(Sim::SimWorld &world)
+{
+	if (m_pImpl->jointed)
+		throw std::logic_error{"Physics: joints are already attached"};
+	if (!m_pImpl->worlds.empty())
+		throw std::logic_error{"Physics: joints are attached before any body is made"};
+	world.RegisterComponent<Joint>();
+	world.RegisterComponent<JointDrive>();
+	world.RegisterCommand<DriveJoint>(
+	    [](Sim::SimWorld &target, const DriveJoint &command)
+	    {
+		    entt::registry &registry = target.Registry();
+		    const Joint *joint =
+		        registry.valid(command.joint) ? registry.try_get<Joint>(command.joint) : nullptr;
+		    if (joint == nullptr)
+			    return;
+		    const auto refuse = [&](Reason reason)
+		    {
+			    target.Events().Emit(
+			        DriveJointRefused{command.sender, command.joint, Sim::MakeReason(reason)});
+		    };
+		    if (!Sim::MayCommand(registry, command.joint, command.sender))
+			    refuse(Reason::NotController);
+		    else if (!joint->motor)
+			    refuse(Reason::NoMotor);
+		    else if (!Detail::IsAim(command.drive))
+			    refuse(Reason::NotAnAim);
+		    else
+			    registry.emplace_or_replace<JointDrive>(command.joint, command.drive);
+	    });
+	m_pImpl->jointed = true;
 }
 
 
@@ -2045,6 +2225,77 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 			refuseUnusable(creation.entity, body, *creation.shape, &transform, motion.end, false);
 	}
 
+	// The joints: which are made, made again and gone, by where their ends will be. A joint is checked
+	// as it changes, as a body is.
+	std::vector<entt::entity> unjoined;
+	std::vector<entt::entity> joined;
+	std::vector<std::pair<entt::entity, JointBreak>> breaks;
+	if (impl.jointed)
+	{
+		struct End
+		{
+			const WorldKey *key;
+			const Body *body;
+		};
+		const auto endOf = [&](entt::entity entity) -> std::optional<End>
+		{
+			if (std::ranges::binary_search(kept, entity))
+			{
+				const Record &record = impl.records.at(entity);
+				return End{&record.key, &record.body};
+			}
+			const auto made =
+			    std::ranges::lower_bound(creations, entity, std::less{}, &Creation::entity);
+			if (made == creations.end() || made->entity != entity)
+				return std::nullopt;
+			return End{&made->key, &bodyStorage.get(entity)};
+		};
+		const auto refuse = [](entt::entity entity, const std::string &problem)
+		{
+			throw std::invalid_argument{
+			    std::format("Physics: {} cannot be a joint: it {}", Sim::Describe(entity), problem)};
+		};
+		for (const auto &[entity, joint] : impl.joints)
+			if (!registry.valid(entity) || !registry.all_of<Joint>(entity))
+				unjoined.push_back(entity);
+		for (const entt::entity entity : Sim::InEntityOrder<Joint>(registry))
+		{
+			const Joint &joint = registry.get<Joint>(entity);
+			if (const auto *drive = registry.try_get<JointDrive>(entity);
+			    drive != nullptr && !Detail::IsAim(*drive))
+				refuse(entity, std::format("is driven to {}, which is not a target", drive->target));
+			const auto was = impl.joints.find(entity);
+			const bool same = was != impl.joints.end() && was->second.joint == joint;
+			if (!same)
+				if (const std::optional<std::string> problem = Detail::Unjoinable(joint))
+					refuse(entity, *problem);
+			const bool toWorld = joint.first.body == entt::null;
+			const std::optional<End> second = endOf(joint.second.body);
+			const std::optional<End> first = toWorld ? second : endOf(joint.first.body);
+			if (!first || !second)
+			{
+				breaks.emplace_back(entity, JointBreak::EndGone);
+				continue;
+			}
+			if (*first->key != *second->key)
+			{
+				breaks.emplace_back(entity, JointBreak::Parted);
+				continue;
+			}
+			for (const End &end : {*first, *second})
+				if (end.body->kind == BodyKind::Dynamic && end.body->mass < kMinDynamicMass)
+					refuse(
+					    entity, std::format(
+					                "holds a body of {} kg, and needs {} kg or more", end.body->mass,
+					                kMinDynamicMass));
+			if (same && !std::ranges::binary_search(removals, joint.first.body) &&
+			    !std::ranges::binary_search(removals, joint.second.body))
+				continue;
+			unjoined.push_back(entity);
+			joined.push_back(entity);
+		}
+	}
+
 	// Nothing is refused from here on.
 	impl.worldsRevision = impl.framesRevision;
 	for (const Placement &placement : placements)
@@ -2052,6 +2303,18 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	impl.contacts.clear();
 	std::ranges::sort(disturbed);
 	impl.WakeAgainst(disturbed);
+
+	// A joint is taken from Jolt before the bodies it holds are, and one whose end the game has put
+	// elsewhere wakes what hangs from it.
+	impl.broken.clear();
+	for (const entt::entity entity : unjoined)
+		impl.Unmake(entity);
+	for (const auto &[entity, reason] : breaks)
+		impl.Break(registry, entity, reason);
+	for (const auto &[entity, joint] : impl.joints)
+		if (std::ranges::binary_search(disturbed, joint.joint.first.body) ||
+		    std::ranges::binary_search(disturbed, joint.joint.second.body))
+			impl.WakeEnds(joint.joint);
 
 	// Whether anything dynamic in the world slept as the step began, found once a static body is put
 	// somewhere: a game's start-up makes thousands, with nothing yet to wake.
@@ -2109,6 +2372,28 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		impl.records.emplace(creation.entity, std::move(record));
 	}
 	std::erase_if(impl.worlds, [](const auto &entry) { return entry.second->BodyCount() == 0; });
+	for (const entt::entity entity : joined)
+	{
+		JointRecord &joint = impl.joints[entity];
+		joint.joint = registry.get<Joint>(entity);
+		if (const auto *drive = registry.try_get<JointDrive>(entity))
+			joint.drive = *drive;
+		Impl::MakeJoint(entity, joint, impl.records);
+		impl.WakeEnds(joint.joint);
+	}
+	for (auto &[entity, joint] : impl.joints)
+	{
+		const auto *drive = registry.try_get<JointDrive>(entity);
+		const JointDrive asked = drive != nullptr ? *drive : JointDrive{};
+		if (asked == joint.drive)
+			continue;
+		joint.drive = asked;
+		if (joint.constraint)
+			Detail::Drive(*joint.constraint, joint.joint, asked);
+		impl.WakeEnds(joint.joint);
+	}
+	if (!unjoined.empty() || !joined.empty() || !breaks.empty())
+		impl.KeepApart();
 	for (const auto &[key, world] : impl.worlds)
 		motionIn(key, *world);
 
@@ -2141,7 +2426,8 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		return found->second;
 	};
 
-	// What touches another body, which a sleeper rests on: found once there is a sleeper to ask about.
+	// What touches another body, or is joined to one, which a sleeper rests on or hangs from: found
+	// once there is a sleeper to ask about.
 	std::optional<std::vector<entt::entity>> held;
 	const auto isHeld = [&](entt::entity entity)
 	{
@@ -2151,6 +2437,9 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 			for (const auto &[pair, sensor] : impl.touching)
 				if (!sensor)
 					held->insert(held->end(), {pair.first, pair.second});
+			for (const auto &[joint, record] : impl.joints)
+				held->insert(
+				    held->end(), {record.joint.first.body, record.joint.second.body});
 			std::ranges::sort(*held);
 		}
 		return std::ranges::binary_search(*held, entity);
@@ -2278,9 +2567,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 			record.walker = std::make_unique<Detail::Walker>(
 			    *record.world, *impl.FindShape(record.body.shape)->shape, entity, record.id,
 			    impl.layers->pairs, Detail::Layers::Moving(impl.LayerNumber(record.body.layer)),
-			    record.body.group ? JPH::CollisionGroup{impl.groups.GetPtr(), *record.body.group, 0}
-			                      : JPH::CollisionGroup{},
-			    step, impl.scratch);
+			    impl.GroupOf(entity, record.body), step, impl.scratch);
 		const GravityField &field = fieldOf(record.key.frame);
 		const glm::dvec3 gravity = field ? field(record.placed.position) : glm::dvec3{0.0};
 		const auto *character = registry.try_get<Character>(entity);
@@ -2330,6 +2617,8 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	{
 		if (world->restingSteps >= kRestingUpdates && resting(*world))
 			continue;
+		if (impl.jointed)
+			Detail::PrimeStep(world->System(), step);
 		impl.recorder.Begin(world->frameOrigin);
 		const JPH::EPhysicsUpdateError errors =
 		    world->System().Update(step, 1, &impl.scratch, impl.jobs.get());
@@ -2371,6 +2660,40 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		    Detail::ToGlm(body.GetRotation())};
 		transforms.get(entity) = record.placed;
 	}
+
+	// A jointed body is put back exactly where it was written to be, as a load makes it there: Jolt
+	// holds it by its centre of mass, a rounding away, and a swinging one never settles to lose the
+	// difference. Then the joints the step loaded past what they bear break, in entity order.
+	std::set<entt::entity> hung;
+	std::vector<std::pair<entt::entity, Detail::JointLoad>> overloaded;
+	for (const auto &[entity, joint] : impl.joints)
+	{
+		if (!joint.constraint)
+			continue;
+		hung.insert({joint.joint.first.body, joint.joint.second.body});
+		const Detail::JointLoad load = Detail::LoadOf(
+		    Detail::ImpulsesOf(*joint.constraint, joint.joint.kind), joint.joint.kind, step);
+		if (!(load.force <= joint.joint.breakForce.value_or(kMaxJointLoad)) ||
+		    !(load.torque <= joint.joint.breakTorque.value_or(kMaxJointLoad)))
+			overloaded.emplace_back(entity, load);
+	}
+	for (const entt::entity entity : hung)
+	{
+		const auto found = impl.records.find(entity);
+		if (found == impl.records.end() || found->second.body.kind != BodyKind::Dynamic)
+			continue;
+		Record &record = found->second;
+		Detail::Settle(
+		    record.world->System(), Impl::BodyOf(record),
+		    Detail::ToJolt(record.placed.position - record.world->frameOrigin),
+		    Detail::ToJolt(record.placed.orientation).Normalized());
+		record.still = IsStill(record.velocity) ? std::min(record.still + 1, kStillSteps) : 0;
+		Impl::LetSleep(record, record.still == kStillSteps);
+	}
+	for (const auto &[entity, load] : overloaded)
+		impl.Break(registry, entity, JointBreak::Load, load);
+	if (!overloaded.empty())
+		impl.KeepApart();
 
 	// 6. What began and ended touching. A pair still touches while Jolt's cache holds a contact
 	// between them, or a contact was added this step (a continuous body's, met as it was swept, is
@@ -2418,6 +2741,10 @@ std::uint64_t PhysicsWorld::QuietFrom(
 	// Two: the first step with nothing awake still empties the contacts Jolt cached in the one before.
 	if (impl.restingSteps < 2 || !impl.FramesMade(registry) ||
 	    impl.worldsRevision != impl.framesRevision)
+		return step;
+
+	// One made this step, or whose ends have changed, is the next step's to see.
+	if (!impl.joints.empty() || !registry.view<const Joint>().empty())
 		return step;
 	std::size_t bodies = 0;
 	for (const auto [entity, body, transform] :
@@ -2591,6 +2918,18 @@ void PhysicsWorld::Save(Serialise::BinaryWriter &writer) const
 		writer.Write(sensor);
 	}
 	writer.Write(impl.contacts);
+	if (!impl.jointed)
+		return;
+	writer.WriteUnsigned(impl.joints.size(), 4);
+	for (const auto &[entity, joint] : impl.joints)
+	{
+		writer.Write(entity);
+		writer.Write(joint.joint);
+		writer.Write(joint.drive);
+		writer.Write(
+		    joint.constraint ? Detail::ImpulsesOf(*joint.constraint, joint.joint.kind)
+		                     : std::vector<float>{});
+	}
 }
 
 
@@ -2755,6 +3094,63 @@ std::any PhysicsWorld::Prepare(
 	}
 	reader.Read(pending->contacts);
 
+	// Each joint is made as it was between the bodies just made, and its impulses put back.
+	const auto jointCount =
+	    impl.jointed ? static_cast<std::uint32_t>(reader.ReadUnsigned(4)) : std::uint32_t{0};
+	for (std::uint32_t jointIndex = 0; jointIndex < jointCount; ++jointIndex)
+	{
+		entt::entity entity = entt::null;
+		JointRecord joint;
+		std::vector<float> impulses;
+		reader.Read(entity);
+		reader.Read(joint.joint);
+		reader.Read(joint.drive);
+		reader.Read(impulses);
+		if (!pending->joints.empty() && entity <= pending->joints.rbegin()->first)
+			reader.Fail(std::format("{} is a joint out of order", Sim::Describe(entity)));
+		std::optional<std::string> problem = Detail::Unjoinable(joint.joint);
+		if (!problem && !Detail::IsAim(joint.drive))
+			problem = "is driven to a target that is not one";
+		if (!problem)
+		{
+			const auto first = pending->records.find(joint.joint.first.body);
+			const auto second = pending->records.find(joint.joint.second.body);
+			const auto light = [](const Record &end)
+			{ return end.body.kind == BodyKind::Dynamic && end.body.mass < kMinDynamicMass; };
+			if (second == pending->records.end() ||
+			    (joint.joint.first.body != entt::null &&
+			     (first == pending->records.end() || first->second.world != second->second.world)))
+				problem = "does not hold two bodies of one world";
+			else if (light(second->second) || (first != pending->records.end() && light(first->second)))
+				problem = std::format("holds a body lighter than {} kg", kMinDynamicMass);
+		}
+		if (!problem)
+		{
+			Impl::MakeJoint(entity, joint, pending->records);
+			if (joint.constraint)
+				problem = Detail::Impossible(impulses, joint.joint.kind);
+			else if (!impulses.empty())
+				problem = "carries impulses, and holds nothing";
+		}
+		if (problem)
+			reader.Fail(std::format("{} cannot be a joint: it {}", Sim::Describe(entity), *problem));
+		if (joint.constraint)
+			Detail::Restore(*joint.constraint, impulses);
+		pending->joints.emplace(entity, std::move(joint));
+	}
+	if (const auto *joints = loaded.storage<Joint>())
+		for (const auto [entity, joint] : joints->each())
+			if (const std::optional<std::string> problem = Detail::Unjoinable(joint))
+				reader.Fail(
+				    std::format("{} cannot be a joint: it {}", Sim::Describe(entity), *problem));
+	if (const auto *drives = loaded.storage<JointDrive>())
+		for (const auto [entity, drive] : drives->each())
+			if (!Detail::IsAim(drive))
+				reader.Fail(
+				    std::format(
+				        "{} is driven to {}, which is not a target", Sim::Describe(entity),
+				        drive.target));
+
 	// The characters' components are the registry's, which physics reads as it walks them. A state's
 	// ground is what the step saw, as a body's record is, and may have gone since: physics reads none
 	// of it, and the next step finds the ground again.
@@ -2785,11 +3181,16 @@ void PhysicsWorld::Commit(std::any &prepared) noexcept
 	m_pImpl->madeFrames = std::move(pending.made);
 	++m_pImpl->framesRevision;
 	m_pImpl->records = std::move(pending.records);
+
+	// Before the worlds they are in, whose bodies the old ones hold.
+	m_pImpl->joints = std::move(pending.joints);
+	m_pImpl->broken.clear();
 	m_pImpl->worlds = std::move(pending.worlds);
 	m_pImpl->touching = std::move(pending.touching);
 	m_pImpl->contacts = std::move(pending.contacts);
 	m_pImpl->restingSteps = 0;
 	m_pImpl->placedAt.reset();
+	m_pImpl->KeepApart();
 }
 
 

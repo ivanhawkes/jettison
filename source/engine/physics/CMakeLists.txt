@@ -17,6 +17,7 @@ jettison_add_module(physics
 		include/jettison/physics/CollisionFile.h
 		include/jettison/physics/Components.h
 		include/jettison/physics/Flight.h
+		include/jettison/physics/Joint.h
 		include/jettison/physics/Layer.h
 		include/jettison/physics/Parts.h
 		include/jettison/physics/PhysicsWorld.h
@@ -31,6 +32,8 @@ jettison_add_module(physics
 		src/Flight.cpp
 		src/FrameWorld.cpp
 		src/FrameWorld.h
+		src/Joints.cpp
+		src/Joints.h
 		src/JoltRuntime.cpp
 		src/JoltRuntime.h
 		src/Layer.cpp
@@ -44,6 +47,7 @@ jettison_add_module(physics
 	TESTS
 		tests/CharacterTests.cpp
 		tests/CollisionFileTests.cpp
+		tests/JointTests.cpp
 		tests/PartsTests.cpp
 		tests/PhysicsTests.cpp
 		tests/ReplayTests.cpp

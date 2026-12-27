@@ -27,7 +27,7 @@ thing out, only to build it later. The rendering rows were changed that day
 
 | Row | Recommended | Why |
 | --- | --- | --- |
-| Ragdoll | In, after [joints](../simulation/p2-ft-j143-joints-between-bodies.md) | Jolt has the constraints; a fall need not be the same on every machine if only the picture has it |
+| Ragdoll | In, after [joints](../../03-done/simulation/p2-ft-j143-joints-between-bodies.md) | Jolt has the constraints; a fall need not be the same on every machine if only the picture has it |
 | Cloth | In | Flags, coats and curtains, for the picture alone |
 | Crowds of animated characters | In | A few dozen at most today; a station's concourse wants hundreds |
 | Wind and water as forces | In, with [water](../rendering/p6-ft-j136e-water.md) | They act on the simulation, so they have to be the same on every machine |

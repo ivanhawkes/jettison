@@ -273,6 +273,13 @@ class PhysicsWorld final : public Sim::WorldService
 	// second time, and as SimWorld's registrations do.
 	void AttachCharacters(Sim::SimWorld &world);
 
+	// Lets the world have joints (Joint.h): registers Joint and JointDrive as components, and the
+	// DriveJoint command, on the world this physics is attached to, and saves what Jolt keeps of each
+	// from step to step. A world that does not saves and hashes as it did before joints existed, and no
+	// Joint in it is read. Throws std::logic_error the second time, once a body is made, and as
+	// SimWorld's registrations do.
+	void AttachJoints(Sim::SimWorld &world);
+
 	// A shape bodies can name. Built here, so a shape Jolt refuses throws std::invalid_argument
 	// naming it, as does a name already defined. Definitions are the game's start-up, the same
 	// every run: a save names shapes, and a world it is loaded into has to define them.

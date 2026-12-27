@@ -58,9 +58,9 @@ struct Drive
 	}
 
 
-	const Sample::RoverWheels &Wheels() const
+	const Sample::WheelDrops &Wheels() const
 	{
-		return world.Registry().get<Sample::RoverWheels>(rover);
+		return world.Registry().get<Sample::WheelDrops>(rover);
 	}
 
 	std::unique_ptr<Host::Session> session{std::make_unique<Host::Session>(

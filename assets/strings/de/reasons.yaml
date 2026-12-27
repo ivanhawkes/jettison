@@ -33,3 +33,5 @@ reason:
     not_a_velocity: die Geschwindigkeit, mit der die Figur gehen soll, ist keine
     no_such_part: das Fahrzeug hat kein solches Teil
     not_a_position: ein Teil wird in eine Stellung von 0 bis 1 gefahren
+    no_motor: das Gelenk hat keinen Motor
+    not_an_aim: vom Gelenk wird eine Geschwindigkeit oder Stellung verlangt, die keine ist

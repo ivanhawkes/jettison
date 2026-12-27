@@ -19,6 +19,7 @@
 #include <jettison/sim/Snapshot.h>
 
 #include "Course.h"
+#include "Jointed.h"
 #include "Rover.h"
 
 namespace Jettison::Sample
@@ -151,6 +152,7 @@ void DefineGround(Physics::PhysicsWorld &physics)
 		physics.DefineShape(std::string{tread.shape}, box);
 	}
 	DefineCourse(physics);
+	DefineJointed(physics);
 	physics.DefineFrame(GroundFrame(), std::make_unique<GroundModel>());
 }
 
@@ -217,6 +219,7 @@ entt::entity MakeGround(
 		if (part.name == kGear)
 			part.position = part.target = 1.0;
 	MakeCourse(registry);
+	MakeGate(registry);
 	return rover;
 }
 
