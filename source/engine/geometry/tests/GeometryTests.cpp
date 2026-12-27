@@ -54,52 +54,11 @@ template <typename T> void Append(std::vector<std::byte> &bytes, const std::vect
 }
 
 
-// A rock: an icosphere subdivided four times (5120 triangles), its radius displaced so the simplifier
-// has detail to take away, with texture coordinates, each scaled by texCoordScale, and no normals, so
-// the cook makes both.
-std::vector<std::byte> MakeRock(bool withScene = true, glm::vec2 texCoordScale = glm::vec2{1.0f})
+// A model of one mesh, its indices of 32 bits, on a node of its default scene where it has one.
+std::vector<std::byte> MeshGlb(
+    const std::vector<glm::vec3> &positions, const std::vector<glm::vec2> &texCoords,
+    const std::vector<std::uint32_t> &indices, bool withScene = true)
 {
-	const float t = (1.0f + std::sqrt(5.0f)) / 2.0f;
-	std::vector<glm::vec3> positions{{-1, t, 0}, {1, t, 0}, {-1, -t, 0}, {1, -t, 0},
-	                                 {0, -1, t}, {0, 1, t}, {0, -1, -t}, {0, 1, -t},
-	                                 {t, 0, -1}, {t, 0, 1}, {-t, 0, -1}, {-t, 0, 1}};
-	std::vector<std::uint32_t> indices{0, 11, 5, 0, 5,  1,  0,  1,  7,  0,  7, 10, 0, 10, 11,
-	                                   1, 5,  9, 5, 11, 4,  11, 10, 2,  10, 7, 6,  7, 1,  8,
-	                                   3, 9,  4, 3, 4,  2,  3,  2,  6,  3,  6, 8,  3, 8,  9,
-	                                   4, 9,  5, 2, 4,  11, 6,  2,  10, 8,  6, 7,  9, 8,  1};
-	for (int subdivision = 0; subdivision < 4; ++subdivision)
-	{
-		std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> midpoints;
-		const auto midpoint = [&](std::uint32_t a, std::uint32_t b)
-		{
-			const auto key = std::minmax(a, b);
-			const auto [found, inserted] =
-			    midpoints.try_emplace(key, static_cast<std::uint32_t>(positions.size()));
-			if (inserted)
-				positions.push_back((positions[a] + positions[b]) * 0.5f);
-			return found->second;
-		};
-		std::vector<std::uint32_t> finer;
-		for (std::size_t index = 0; index < indices.size(); index += 3)
-		{
-			const std::uint32_t a = indices[index], b = indices[index + 1], c = indices[index + 2];
-			const std::uint32_t ab = midpoint(a, b), bc = midpoint(b, c), ca = midpoint(c, a);
-			finer.insert(finer.end(), {a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca});
-		}
-		indices = std::move(finer);
-	}
-	std::vector<glm::vec2> texCoords;
-	for (glm::vec3 &position : positions)
-	{
-		const glm::vec3 direction = glm::normalize(position);
-		position = direction * (1.0f + 0.1f * std::sin(5.0f * direction.x) *
-		                                   std::sin(7.0f * direction.y) * std::sin(3.0f * direction.z));
-		texCoords.push_back(
-		    texCoordScale * glm::vec2{
-		                        0.5f + std::atan2(direction.z, direction.x) / 6.2831853f,
-		                        std::acos(std::clamp(direction.y, -1.0f, 1.0f)) / 3.1415927f});
-	}
-
 	fastgltf::Asset asset;
 	std::vector<std::byte> bytes;
 	Append(bytes, positions);
@@ -171,6 +130,56 @@ std::vector<std::byte> MakeRock(bool withScene = true, glm::vec2 texCoordScale =
 	auto written = exporter.writeGltfBinary(asset);
 	REQUIRE(written.error() == fastgltf::Error::None);
 	return std::move(written.get().output);
+}
+
+
+// A rock: an icosphere subdivided four times (5120 triangles), its radius displaced so the simplifier
+// has detail to take away, with texture coordinates, each scaled by texCoordScale, and no normals, so
+// the cook makes both.
+std::vector<std::byte> MakeRock(bool withScene = true, glm::vec2 texCoordScale = glm::vec2{1.0f})
+{
+	const float t = (1.0f + std::sqrt(5.0f)) / 2.0f;
+	std::vector<glm::vec3> positions{{-1, t, 0}, {1, t, 0}, {-1, -t, 0}, {1, -t, 0},
+	                                 {0, -1, t}, {0, 1, t}, {0, -1, -t}, {0, 1, -t},
+	                                 {t, 0, -1}, {t, 0, 1}, {-t, 0, -1}, {-t, 0, 1}};
+	std::vector<std::uint32_t> indices{0, 11, 5, 0, 5,  1,  0,  1,  7,  0,  7, 10, 0, 10, 11,
+	                                   1, 5,  9, 5, 11, 4,  11, 10, 2,  10, 7, 6,  7, 1,  8,
+	                                   3, 9,  4, 3, 4,  2,  3,  2,  6,  3,  6, 8,  3, 8,  9,
+	                                   4, 9,  5, 2, 4,  11, 6,  2,  10, 8,  6, 7,  9, 8,  1};
+	for (int subdivision = 0; subdivision < 4; ++subdivision)
+	{
+		std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint32_t> midpoints;
+		const auto midpoint = [&](std::uint32_t a, std::uint32_t b)
+		{
+			const auto key = std::minmax(a, b);
+			const auto [found, inserted] =
+			    midpoints.try_emplace(key, static_cast<std::uint32_t>(positions.size()));
+			if (inserted)
+				positions.push_back((positions[a] + positions[b]) * 0.5f);
+			return found->second;
+		};
+		std::vector<std::uint32_t> finer;
+		for (std::size_t index = 0; index < indices.size(); index += 3)
+		{
+			const std::uint32_t a = indices[index], b = indices[index + 1], c = indices[index + 2];
+			const std::uint32_t ab = midpoint(a, b), bc = midpoint(b, c), ca = midpoint(c, a);
+			finer.insert(finer.end(), {a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca});
+		}
+		indices = std::move(finer);
+	}
+	std::vector<glm::vec2> texCoords;
+	for (glm::vec3 &position : positions)
+	{
+		const glm::vec3 direction = glm::normalize(position);
+		position = direction * (1.0f + 0.1f * std::sin(5.0f * direction.x) *
+		                                   std::sin(7.0f * direction.y) * std::sin(3.0f * direction.z));
+		texCoords.push_back(
+		    texCoordScale * glm::vec2{
+		                        0.5f + std::atan2(direction.z, direction.x) / 6.2831853f,
+		                        std::acos(std::clamp(direction.y, -1.0f, 1.0f)) / 3.1415927f});
+	}
+
+	return MeshGlb(positions, texCoords, indices, withScene);
 }
 
 
@@ -2241,6 +2250,47 @@ TEST_CASE("A meshlet file round-trips, the same bytes every time")
 }
 
 
+namespace
+{
+// A crown of leaves a tenth of a metre long, each two folded triangles by itself, turned every way.
+std::vector<std::byte> MakeLeaves()
+{
+	std::vector<glm::vec3> positions;
+	std::vector<glm::vec2> texCoords;
+	std::vector<std::uint32_t> indices;
+	for (std::uint32_t leaf = 0; leaf < 4000; ++leaf)
+	{
+		const float turn = static_cast<float>(leaf) * 2.39996f;
+		const float height = 1.0f - (2.0f * (static_cast<float>(leaf) + 0.5f) / 4000.0f);
+		const float out = std::sqrt(1.0f - (height * height));
+		const glm::vec3 way{out * std::cos(turn), height, out * std::sin(turn)};
+		const glm::vec3 along = glm::normalize(glm::cross(way, glm::vec3{0.3f, 0.2f, 0.9f}));
+		const glm::vec3 across = glm::cross(way, along);
+		const glm::vec3 root = way * (1.0f + (0.5f * std::sin(static_cast<float>(leaf))));
+		const auto first = static_cast<std::uint32_t>(positions.size());
+		for (const glm::vec3 &corner :
+		     {root, root + (along * 0.04f) + (across * 0.03f) + (way * 0.01f), root + (along * 0.1f),
+		      root + (along * 0.04f) - (across * 0.03f) + (way * 0.01f)})
+			positions.push_back(corner);
+		for (const glm::vec2 &corner : {glm::vec2{0, 0.5f}, {0.4f, 1}, {1, 0.5f}, {0.4f, 0}})
+			texCoords.push_back(corner);
+		for (const std::uint32_t corner : {0u, 1u, 2u, 0u, 2u, 3u})
+			indices.push_back(first + corner);
+	}
+	return MeshGlb(positions, texCoords, indices);
+}
+
+
+float AreaOf(const std::vector<Triangle> &triangles)
+{
+	float area = 0.0f;
+	for (const Triangle &triangle : triangles)
+		area += glm::length(glm::cross(triangle[1] - triangle[0], triangle[2] - triangle[0])) / 2.0f;
+	return area;
+}
+} // namespace
+
+
 TEST_CASE("Each meshlet size gives a hierarchy within its bounds")
 {
 	for (const auto &[vertices, triangles] :
@@ -2255,6 +2305,38 @@ TEST_CASE("Each meshlet size gives a hierarchy within its bounds")
 		}
 		CHECK(TrianglesAt(cut, cut.file.parts.front(), 0.0f).size() == 5120);
 	}
+}
+
+
+TEST_CASE("Leaves cover as much at every cut, where a surface simplified so goes bare")
+{
+	const std::vector<std::byte> bytes = MakeLeaves();
+	const Cut leaves = CookCut(bytes, "leaves.glb", {128, 128, true});
+	const Geometry::MeshletPart &part = leaves.file.parts.front();
+	const std::vector<Triangle> finest = TrianglesAt(leaves, part, 0.0f);
+	REQUIRE(finest.size() == 8000);
+	std::size_t coarsest = finest.size();
+	for (const float threshold : Thresholds(leaves.file, part))
+	{
+		const std::vector<Triangle> triangles = TrianglesAt(leaves, part, threshold);
+		coarsest = std::min(coarsest, triangles.size());
+		CHECK(AreaOf(triangles) > 0.95f * AreaOf(finest));
+	}
+	CHECK(coarsest < finest.size() / 30);
+
+	// What has moved out is within the sphere it is culled by.
+	for (const Geometry::Meshlet &meshlet : leaves.file.meshlets)
+		for (const Triangle &triangle : MeshletTriangles(leaves, part, meshlet))
+			for (const glm::vec3 &corner : triangle)
+				REQUIRE(
+				    glm::distance(corner, meshlet.bounds.centre) <=
+				    meshlet.bounds.radius * 1.0001f + 1e-5f);
+
+	const Cut surface = CookCut(bytes, "leaves.glb");
+	const Geometry::MeshletPart &bare = surface.file.parts.front();
+	CHECK(
+	    AreaOf(TrianglesAt(surface, bare, Thresholds(surface.file, bare).back())) <
+	    0.1f * AreaOf(finest));
 }
 
 

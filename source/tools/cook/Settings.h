@@ -58,7 +58,7 @@ struct FeetSettings
 //
 //   version: 1
 //   lod: {maxLevels: 3, reduction: 0.5, maxError: 0.02, rayTracingError: 0.01}
-//   meshlets: {maxVertices: 128, maxTriangles: 128}
+//   meshlets: {maxVertices: 128, maxTriangles: 128, leaves: false}
 //   textures: {quality: 2, rdo: true, zstdLevel: 19, mipmaps: true}
 //   uvSets: [unique, trim]
 //   colorSets: [base]

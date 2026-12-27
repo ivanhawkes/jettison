@@ -2018,7 +2018,9 @@ meshlet buffer that does not fit on the device leaves the model drawing indexed,
   of the mesh's primitives' triangles meet this one's is locked, so the primitives stay joined at
   every cut; so is every vertex on a [terrain](terrain.md) tile's edge, so that tiles do. Over each depth's groups is a tree of 8 children a node. A group's error is its
   simplified meshlets'; a meshlet is drawn at a threshold when its group's error is over it and
-  its refined group's (the finer group it was simplified from) is not, or it has none.
+  its refined group's (the finer group it was simplified from) is not, or it has none. A model whose settings say that
+  it is `leaves` has its borders pushed out as it is simplified (clusterlod's `simplify_dilate_borders`), so fewer leaves
+  cover as much; those meshlets' vertices are moved ones.
 - **Cones.** Each meshlet has the cone its triangles face within, from
   `meshopt_computeMeshletBounds`: a unit axis and a cutoff, the sine of the widest angle between a
   triangle's normal and the axis (0 for a flat meshlet, 1 for one facing too widely to cull). A

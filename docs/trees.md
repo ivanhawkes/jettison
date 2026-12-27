@@ -57,26 +57,26 @@ A beech some 11 m tall and 10 across, made whole by `scripts/make-tree-models.py
 | File, of the ground sample | What it is |
 | --- | --- |
 | `models/trees/beech-trunk.glb` | The trunk and its limbs, on a skeleton of 12 bones: the trunk's two, its two leaders' and the eight heaviest limbs' |
-| `models/trees/beech-branch.glb`, `-spray`, `-twig` | The branches: fine wood, and leaves of six triangles, folded along the rib. The stem goes along +X from the origin |
+| `models/trees/beech-branch.glb`, `-spray`, `-twig` | The branches: fine wood, and leaves of ten triangles near, folded along the rib. The file beside each says that it is leaves (`meshlets: {leaves: true}`). The stem goes along +X from the origin |
 | `groups/trees/beech.yaml` | The places: an entity at each bone's head, and each branch under its bone's |
 | `materials/trees`, `textures/trees` | Bark, a metre a repeat, and sixteen leaves' surfaces in an image, both at about the ground's texels to a metre |
 | `build/trees/beech.blend`, not committed | The tree whole, its branches as instances hung from the bones, to look at and edit |
 
 | Part | Placed | Triangles, level by level | Kilobytes before the cook, level by level | Cooked: the model, its meshlets |
 | --- | --- | --- | --- | --- |
-| Trunk | 1 | 14,197, 5,843, 2,550, 432 | 624, 286, 136, 23 | 519, none |
-| Branch | 104 | 2,058, 864, 366, 102 | 102, 60, 27, 8 | 144, 283 |
-| Spray | 74 | 1,182, 518, 242, 64 | 59, 35, 17, 5 | 94, 161 |
-| Twig | 115 | 492, 210, 120, 30 | 25, 15, 8, 2 | 52, 60 |
+| Trunk | 1 | 16,375, 7,025, 2,744, 456 | 726, 346, 143, 24 | 594, none |
+| Branch | 130 | 2,994, 864, 366, 102 | 145, 60, 27, 8 | 169, 350 |
+| Spray | 95 | 1,714, 518, 242, 64 | 83, 35, 17, 5 | 108, 202 |
+| Twig | 85 | 708, 210, 120, 30 | 35, 15, 8, 2 | 58, 73 |
 
-The tree whole has 293 places and 372,277 triangles at its finest. Merged into one mesh, that level alone would be 18.4 MB before the cook; the parts'
-finest levels are 0.8 MB, and all their levels 1.5 MB.
+The tree whole has 310 places and 628,605 triangles at its finest. Merged into one mesh, that level alone would be 30.4 MB before the cook; the parts'
+finest levels are 1.0 MB, and all their levels 1.7 MB.
+
+Far off its crown stays whole: a part that is leaves is [cut so that they grow](rendering.md#the-meshlet-page-file) as they are thinned out. Before that it was nearly bare at 66 m.
 
 A scene places it with `group: groups/trees/beech.yaml`. Nothing in the sample does yet: each branch is an entity, which is what J173 takes away.
 
 **What is wrong with it:**
 
-- **Far off, by meshlets, it loses its leaves.** At 66 m the crown is nearly bare, while with `--no-meshlets` the script's own levels keep it whole: they
-  leave leaves out and make the rest larger. The meshlets' cut thins the leaves and makes up for none.
 - **No light comes through a leaf,** so against the sun the crown is dark, with white glints ([J133e](kanban/01-to-do/rendering/p4-ft-j133e-pot-plants.md)).
 - **It is still,** and nothing collides with it.

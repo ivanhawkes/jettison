@@ -32,17 +32,17 @@ GOLDEN = 2.39996
 
 # The crown: its lowest and highest wood, how far out its wood reaches, and how far up it is broadest. The
 # branches go on for a metre or so past it.
-CROWN_LOW, CROWN_HIGH, CROWN_REACH, CROWN_BROADEST = 2.1, 10.2, 3.75, 0.38
+CROWN_LOW, CROWN_HIGH, CROWN_REACH, CROWN_BROADEST = 2.1, 10.1, 3.9, 0.50
 # The trunk: its foot is under the ground, for a slope to stand on, and it forks into two.
 FOOT, FORK = -0.45, 4.4
 STEP = 0.18
 # How much further a point counts that lies behind a piece of wood, and one that lies above or below it: a beech
 # reaches out more than up.
-TURNING, LEVEL = 1.6, 1.6
+TURNING, LEVEL = 1.6, 1.2
 # The points the crown's wood grows to, and no two nearer than this.
-POINTS, APART = 158, 0.92
+POINTS, APART = 205, 0.81
 # Short twigs along the thin wood, so that it is not bare up to its end.
-TWIGS, TWIGS_APART = 115, 0.42
+TWIGS, TWIGS_APART = 85, 0.46
 
 # How thick wood is by the share it carries of all there is: the trunk's radius, and a power near the half that
 # would keep the area of the wood the same past every fork, but thinner at the ends.
@@ -52,6 +52,8 @@ BRANCH_LOAD = 1.6
 
 # A leaf, a beech's: longer than broad, broadest before its middle, folded along its rib and hanging at its tip.
 LEAF_LONG, LEAF_WIDE, LEAF_FOLD, LEAF_HANG = 0.096, 0.066, 0.30, 0.16
+# The points of its edge between its foot and its tip, as shares of its length and its breadth.
+LEAF_EDGE = ((0.10, 0.27), (0.29, 0.46), (0.55, 0.47), (0.80, 0.27))
 # How much of a leaf's normal is the way out of its branch, which makes light fall softly on a crown.
 ROUND = 0.35
 # For each level: of so many leaves one is kept, and how much larger, so that they cover as much.
@@ -131,7 +133,7 @@ class Shape:
                 self.face(BARK, last[a], last[a + 1], end)
 
     def leaf(self, root, along, up, size, level, tint, middle, cell, curl):
-        """One leaf: six triangles near, and two."""
+        """One leaf: ten triangles near, and two."""
         along = unit(along)
         up = unit(up - along * up.dot(along))
         across = up.cross(along)
@@ -152,8 +154,9 @@ class Shape:
         base, tip = at(0.0, 0.0), at(1.0, 0.0)
         for sign in (1, -1):
             if level == 0:
-                rib, first, second = at(0.48, 0.0) if sign == 1 else rib, at(0.19, 0.37 * sign), at(0.52, 0.48 * sign)
-                parts = ((base, first, rib), (first, second, rib), (second, tip, rib))
+                rib = at(0.48, 0.0) if sign == 1 else rib
+                edge = (base, *(at(x, y * sign) for x, y in LEAF_EDGE), tip)
+                parts = tuple((*pair, rib) for pair in zip(edge, edge[1:]))
             else:
                 parts = ((base, at(0.42, 0.5 * sign), tip),)
             for part in parts:
@@ -292,7 +295,7 @@ def reach_of(z, turn):
     if t < CROWN_BROADEST:
         share = 0.55 + 0.45 * math.sqrt(1.0 - ((CROWN_BROADEST - t) / CROWN_BROADEST) ** 2)
     else:
-        share = (1.0 - ((t - CROWN_BROADEST) / (1.0 - CROWN_BROADEST)) ** 2.5) ** 0.56
+        share = (1.0 - ((t - CROWN_BROADEST) / (1.0 - CROWN_BROADEST)) ** 2.4) ** 0.45
     lumps = 1.0 + 0.13 * math.sin(2.0 * turn + 0.9 + 0.5 * z) + 0.12 * math.sin(3.0 * turn - 1.1 * z) + 0.06 * math.sin(
         5.0 * turn + 1.7 * z)
     return CROWN_REACH * share * lumps
@@ -371,8 +374,7 @@ def grow_wood():
             1.35 * place.z + 0.8 * place.x - 0.5 * place.y)
         if hollow < -1.15:
             continue
-        # Layers: they may be nearer to each other in height.
-        if all(math.hypot(place.x - p.x, place.y - p.y, 1.35 * (place.z - p.z)) > APART for p in points):
+        if all((place - p).length > APART for p in points):
             points.append(place)
 
     ends = {limb[-1]: None for limb in limbs + leaders}
@@ -412,7 +414,9 @@ def places_on(wood, ends, load, axis, rng):
         place = wood.at[node]
         out = place - axis(place.z)
         out = unit(Vector((out.x, out.y, 0.0)))
-        up = unit(UP + out * 0.30 + Vector((rng.gauss(0, 0.16), rng.gauss(0, 0.16), 0.0)))
+        # Leaves face the way the light comes to them: up at the top, and more outwards down the sides.
+        up = unit(UP * (0.45 + 0.55 * max(0.0, (place.z - CROWN_LOW) / (CROWN_HIGH - CROWN_LOW))) + out * 0.60
+                  + Vector((rng.gauss(0, 0.26), rng.gauss(0, 0.26), 0.0)))
         along = unit(way)
         if abs(along.dot(up)) > 0.80:
             up = unit(up - out * 0.9)
@@ -632,7 +636,7 @@ def make_tree():
         assert all(finer > coarser for finer, coarser in zip(triangles, triangles[1:])), name + ': a level is no coarser'
     print(f'The tree: {len(tree.places)} places, {len(tree.bones)} bones, {whole} triangles at its finest, {merged} vertices if merged')
     # What the card asks of it (docs/kanban, J173), before a file is written: the models and the places go together.
-    assert 150000 <= whole <= 400000 and 8 <= len(tree.bones) <= 16
+    assert 150000 <= whole <= 650000 and 8 <= len(tree.bones) <= 16
     for name, (objects, _) in counts.items():
         export(name, ([rig] if name == 'beech-trunk' else []) + objects)
     write_group(tree)

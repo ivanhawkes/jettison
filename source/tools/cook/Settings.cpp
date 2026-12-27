@@ -30,7 +30,8 @@ void RegisterTypes()
 		    .Field<&Geometry::LodSettings::rayTracingError>("rayTracingError", Attribute::Saved);
 		RegisterType<Geometry::MeshletSettings>("Cook.MeshletSettings")
 		    .Field<&Geometry::MeshletSettings::maxVertices>("maxVertices", Attribute::Saved)
-		    .Field<&Geometry::MeshletSettings::maxTriangles>("maxTriangles", Attribute::Saved);
+		    .Field<&Geometry::MeshletSettings::maxTriangles>("maxTriangles", Attribute::Saved)
+		    .Field<&Geometry::MeshletSettings::leaves>("leaves", Attribute::Saved);
 		RegisterType<TextureSettings>("Cook.TextureSettings")
 		    .Field<&TextureSettings::quality>("quality", Attribute::Saved)
 		    .Field<&TextureSettings::rdo>("rdo", Attribute::Saved)

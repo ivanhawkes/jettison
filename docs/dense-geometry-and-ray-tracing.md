@@ -317,7 +317,8 @@ at build time below. As built:
   is copied, but for a texture's `path` naming an image the cook encodes, which names its `.ktx2`, so
   a material names its textures as the source tree has them.
 - **Settings.** `Cook::Settings` (`Settings.h`): `lod` (`maxLevels`, `reduction`, `maxError`, `rayTracingError`,
-  `Geometry::LodSettings`) and `textures` (`quality`, `rdo`, `zstdLevel`, `mipmaps`: UASTC level
+  `Geometry::LodSettings`), `meshlets` (`maxVertices`, `maxTriangles`, and `leaves`, for a model that is
+  [leaves](rendering.md#the-meshlet-page-file)) and `textures` (`quality`, `rdo`, `zstdLevel`, `mipmaps`: UASTC level
   2, rate-distortion optimised, zstd 19, mipmapped, the import script's `ktx create` line), and
   `uvSets` and `colorSets`, the roles of a model's sets in their order, at most eight each and none
   twice ([texture coordinate sets](rendering.md#texture-coordinate-sets)), and `feet` (`left`,

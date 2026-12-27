@@ -35,6 +35,11 @@ struct MeshletSettings
 
 	std::uint32_t maxTriangles{kDefaultMaxTriangles};
 
+	// Whether the model is leaves, thin and apart from each other, whose coarser meshlets grow to cover
+	// what those they came from did: simplified as a surface is, a crown goes bare far off. It says how
+	// the file is cut and not how it is read, so a file does not hold it.
+	bool leaves{false};
+
 	bool operator==(const MeshletSettings &) const = default;
 };
 

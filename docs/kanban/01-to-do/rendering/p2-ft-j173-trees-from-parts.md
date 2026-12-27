@@ -22,15 +22,19 @@ Asked for by the user, to follow the holes and tunnels (J136i). What others do a
 
 ## What is built
 
-**Step 1, the tree** (2026-12-28): a beech of a trunk on 12 bones and three branches placed 293 times, made by `scripts/make-tree-models.py`. Its parts, its counts
+**Step 1, the tree** (2026-12-28): a beech of a trunk on 12 bones and three branches placed 310 times, made by `scripts/make-tree-models.py`. Its parts, its counts
 and what is wrong with it are in [trees](../../../trees.md#the-first-tree). It is drawn by what the engine had, an entity a branch, from a scene group.
 
-## Proposed for step 2
+**Step 2, its leaves far off** (2026-12-28): a model may say in the file beside it that it is leaves, and its meshlets then keep a crown whole
+([the page file](../../../rendering.md#the-meshlet-page-file)). The crown is fuller and domed, and a leaf has ten triangles.
 
-Not agreed yet: the lead reads it first.
+## Settled for step 2
+
+Agreed with the lead on 2026-12-28, and built in this order: leaves far off; the file, the cook and still trees; a wood of a thousand with rays and shadows,
+and its first costs; wind; solid trunks.
 
 **The file.** The source is one glTF of a tree, `trees/<name>.glb`, as Blender's exporter writes the script's `.blend`: tried, it writes each branch's mesh
-once and the 293 places as nodes under the joints that name it (some 960 KB, the finest levels alone). The cook makes of it:
+once and the places as nodes under the joints that name it (some 960 KB, the finest levels alone). The cook makes of it:
 
 - `trees/<name>/<part>.glb` and `.meshlets`: each part once, cooked as any model.
 - `trees/<name>.tree`, binary, read by `Geometry::ReadTree` and checked as a model file is, with its cook key:
@@ -55,10 +59,15 @@ bounds: {centre: [0, 5.4, 0], radius: 7.1} # with the sway's reach
   `vkCmdDrawMeshTasksIndirectEXT` beside `DeviceContext::DrawMeshTasks`; `meshlet.task` and `meshlet.mesh` get a variant that reads that buffer. `RecordShadows` does the same a cascade.
 - **The trunk** has no meshlets today, being skinned, and a thousand of them through `deform.comp` is nine million vertices a frame. So `CookMeshlets` keeps
   the joints and weights of a tree's trunk as streams, `mesh_stage.glsl` bends it by the tree's bones, and its spheres grow by the bones' reach.
-- **Leaves far off** come first, or a wood is bare from 60 m. meshoptimizer's `clodConfig::simplify_dilate_borders`, which its header gives for foliage, is off in `CookMeshlets`; it
-  was not tried. If it does not serve, a leafy part is drawn by the script's levels, each cut into meshlets and not simplified.
-- **To settle:** rays. `RayScene::Gather` makes an instance a draw on the CPU, and 293,000 are too many. Near trees alone, their instances written by
-  `tree-placement`, or maps for all: measured first.
+- **Rays:** the cook merges a tree's coarse levels, at rest, into one shape a kind, some 30,000 triangles. A thousand trees are a thousand instances of it. It
+  does not sway, and it serves the sun's shadows, ambient occlusion and mirrors. Where shadows are by maps, it goes into the cascades.
+- **A leaf's light** is the grass's (`plant.frag`), shared and not written again.
+
+**The budget,** at 2560x1440 on the RTX 5060 Ti: 4 ms standing in the wood of a thousand, prepass, opaque and shadows together, and 2.5 ms from 30 m up at its
+edge.
+
+**Where they stand** is the sample's own list for now, by whole numbers from a seed, away from every pinned drive. The terrain's way to say it is
+[J136b](p6-ft-j136b-plants-by-the-thousand.md)'s. A trunk is solid by one static shape of a capsule or two.
 
 ## What remains
 

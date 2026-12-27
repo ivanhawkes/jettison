@@ -457,6 +457,10 @@ struct CutMeshlet
 	std::uint32_t group{};
 	std::vector<std::uint32_t> vertices;
 	std::vector<std::uint8_t> triangles;
+
+	// Where its vertices are, for leaves', which a coarser meshlet has moved out; else as the primitive
+	// has them.
+	std::vector<glm::vec3> positions;
 };
 
 
@@ -571,11 +575,15 @@ void Cut(
 	// the permissive kind, which would need the seams marked; sloppy where that gets stuck.
 	config.simplify_permissive = false;
 
+	// clusterlod moves the positions it is given out from what it has just simplified.
+	std::vector<glm::vec3> positions = primitive.positions;
+	config.simplify_dilate_borders = settings.leaves;
+
 	clodMesh mesh{};
 	mesh.indices = primitive.indices.data();
 	mesh.index_count = primitive.indices.size();
 	mesh.vertex_count = primitive.positions.size();
-	mesh.vertex_positions = &primitive.positions.front().x;
+	mesh.vertex_positions = &positions.front().x;
 	mesh.vertex_positions_stride = sizeof(glm::vec3);
 	mesh.vertex_lock = locks.data();
 	constexpr std::array<float, 3> kNormalWeights{kNormalWeight, kNormalWeight, kNormalWeight};
@@ -596,14 +604,17 @@ void Cut(
 		    groups.push_back(group);
 		    for (const clodCluster &cluster : std::span{pClusters, count})
 		    {
-			    CutMeshlet cut{cluster.bounds, {}, cluster.refined, index, {}, {}};
+			    CutMeshlet cut{cluster.bounds, {}, cluster.refined, index, {}, {}, {}};
 			    cut.vertices.resize(cluster.vertex_count);
 			    cut.triangles.resize(cluster.index_count);
 			    clodLocalIndices(
 			        cut.vertices.data(), cut.triangles.data(), cluster.indices, cluster.index_count);
 			    cut.cone = meshopt_computeMeshletBounds(
 			        cut.vertices.data(), cut.triangles.data(), cluster.index_count / kTriangleBytes,
-			        &primitive.positions.front().x, primitive.positions.size(), sizeof(glm::vec3));
+			        &positions.front().x, positions.size(), sizeof(glm::vec3));
+			    if (settings.leaves)
+				    for (const std::uint32_t vertex : cut.vertices)
+					    cut.positions.push_back(positions[vertex]);
 			    meshlets.push_back(std::move(cut));
 		    }
 		    return static_cast<int>(index);
@@ -625,13 +636,13 @@ MeshletBounds Bounds(const clodBounds &bounds)
 
 void AddPart(
     MeshletFile &file, const ReadPrimitive &primitive, std::span<const glm::vec3> normals,
-    std::span<const std::uint8_t> locks, std::uint32_t mesh, std::uint32_t primitiveIndex,
-    std::string_view name)
+    std::span<const std::uint8_t> locks, const MeshletSettings &settings, std::uint32_t mesh,
+    std::uint32_t primitiveIndex, std::string_view name)
 {
 	std::vector<CutMeshlet> cut;
 	std::vector<clodGroup> groups;
 	std::vector<clodNode> nodes;
-	Cut(primitive, normals, locks, file.settings, cut, groups, nodes);
+	Cut(primitive, normals, locks, settings, cut, groups, nodes);
 
 	MeshletPart part;
 	part.mesh = mesh;
@@ -737,6 +748,13 @@ void AddPart(
 		     pageTriangleCount,
 		     triangleCount});
 		for (std::size_t stream = 0; stream < streams.size(); ++stream)
+		{
+			if (!meshlet.positions.empty() && streams[stream].name == "POSITION")
+			{
+				const auto moved = std::as_bytes(std::span{meshlet.positions});
+				pageStreams[stream].insert(pageStreams[stream].end(), moved.begin(), moved.end());
+				continue;
+			}
 			for (const std::uint32_t vertex : meshlet.vertices)
 			{
 				const auto *pValue =
@@ -744,6 +762,7 @@ void AddPart(
 				pageStreams[stream].insert(
 				    pageStreams[stream].end(), pValue, pValue + streams[stream].stride);
 			}
+		}
 		const auto *pTriangles = reinterpret_cast<const std::byte *>(meshlet.triangles.data());
 		pageTriangles.insert(pageTriangles.end(), pTriangles, pTriangles + meshlet.triangles.size());
 		page.vertexCount += vertexCount;
@@ -773,7 +792,7 @@ MeshletFile CookMeshlets(
 		throw Error(cooked.Name(), "its meshlet settings are out of range");
 	MeshletFile file;
 	file.cookKey = cookKey;
-	file.settings = settings;
+	file.settings = {settings.maxVertices, settings.maxTriangles};
 	const fastgltf::Asset &asset = cooked.Asset();
 	for (std::size_t mesh = 0; mesh < asset.meshes.size(); ++mesh)
 	{
@@ -810,7 +829,7 @@ MeshletFile CookMeshlets(
 				fastgltf::copyFromAccessor<glm::vec3>(asset, accessor, normals.data());
 			}
 			AddPart(
-			    file, read[index], normals, locks, static_cast<std::uint32_t>(mesh), index,
+			    file, read[index], normals, locks, settings, static_cast<std::uint32_t>(mesh), index,
 			    cooked.Name());
 		}
 	}

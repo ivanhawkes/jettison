@@ -1,0 +1,3 @@
+# A branch of leaves, which must cover as much from far off as from near (docs/rendering.md, "The meshlet page file").
+version: 1
+meshlets: {leaves: true}
