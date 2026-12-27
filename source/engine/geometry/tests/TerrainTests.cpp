@@ -41,8 +41,17 @@ float Ground(int x, int z)
 }
 
 
+// Two flat sides that meet in a fold across the tile, which a triangle down either is right about but
+// for its light.
+float Folded(int x, int z)
+{
+	return 0.9f * static_cast<float>(std::max(x, z));
+}
+
+
 // The tile whose corner is there, the world ending where last says on its right.
-Geometry::TerrainPatch Patch(int x, int z, float error = 0.02f, int last = 1 << 20)
+Geometry::TerrainPatch Patch(
+    int x, int z, float error = 0.02f, int last = 1 << 20, float (*ground)(int, int) = Ground)
 {
 	Geometry::TerrainPatch patch{kSquares, 1.0f, {}, "ground", error};
 	const int side = static_cast<int>(kSquares);
@@ -50,7 +59,7 @@ Geometry::TerrainPatch Patch(int x, int z, float error = 0.02f, int last = 1 << 
 		for (int column = -1; column <= side + 1; ++column)
 			patch.heights.push_back(
 			    x + column > last ? std::numeric_limits<float>::quiet_NaN()
-			                      : Ground(x + column, z + row));
+			                      : ground(x + column, z + row));
 	return patch;
 }
 
@@ -106,6 +115,89 @@ float HeightAt(const Mesh &mesh, glm::vec2 at)
 	}
 	return std::numeric_limits<float>::quiet_NaN();
 }
+
+
+using Triangle = std::array<glm::vec3, 3>;
+
+
+// The triangles a meshlet file draws where an error up to the threshold is let be.
+std::vector<Triangle> CutAt(const Geometry::MeshletFile &file, float threshold)
+{
+	const auto &part = file.parts.front();
+	std::size_t stride = 0;
+	for (const auto &stream : std::span{file.streams}.subspan(part.firstStream, part.streamCount))
+		stride += stream.stride;
+	std::vector<std::vector<std::byte>> pages;
+	for (std::size_t page = 0; page < file.pages.size(); ++page)
+		pages.push_back(Geometry::DecodeMeshletPage(file, page, "tile.meshlets"));
+	std::vector<Triangle> cut;
+	for (const auto &meshlet : file.meshlets)
+	{
+		const bool coarseEnough =
+		    meshlet.refined == -1 ||
+		    file.groups[static_cast<std::size_t>(meshlet.refined)].bounds.error <= threshold;
+		if (file.groups[meshlet.group].bounds.error <= threshold || !coarseEnough)
+			continue;
+		const auto &page = pages[meshlet.page];
+		const std::size_t triangles =
+		    (stride * file.pages[meshlet.page].vertexCount) + (std::size_t{meshlet.firstTriangle} * 3);
+		for (std::size_t triangle = 0; triangle < meshlet.triangleCount; ++triangle)
+			for (std::size_t corner = 0; corner < 3; ++corner)
+			{
+				if (corner == 0)
+					cut.emplace_back();
+				const auto local =
+				    std::to_integer<std::uint8_t>(page[triangles + (triangle * 3) + corner]);
+				std::memcpy(
+				    &cut.back()[corner],
+				    page.data() + (std::size_t{meshlet.firstVertex + local} * sizeof(glm::vec3)),
+				    sizeof(glm::vec3));
+			}
+	}
+	return cut;
+}
+
+
+// The normal of the folded ground at a sample, by its neighbours either side.
+glm::vec3 FoldedNormal(int x, int z)
+{
+	return glm::normalize(
+	    glm::vec3{
+	        (Folded(x - 1, z) - Folded(x + 1, z)) / 2.0f, 1.0f,
+	        (Folded(x, z - 1) - Folded(x, z + 1)) / 2.0f});
+}
+
+
+// How many of the folded tile's samples are drawn with a normal more than the degrees from their own.
+int Leaning(std::span<const Triangle> triangles, float degrees)
+{
+	std::set<std::pair<int, int>> leaning;
+	const auto normalAt = [](const glm::vec3 &vertex)
+	{ return FoldedNormal(static_cast<int>(vertex.x), static_cast<int>(vertex.z)); };
+	for (const auto &[a, b, c] : triangles)
+	{
+		const float area = ((b.z - a.z) * (c.x - a.x)) - ((b.x - a.x) * (c.z - a.z));
+		if (area <= 0.0f)
+			continue;
+		const auto [left, east] = std::minmax({a.x, b.x, c.x});
+		const auto [top, south] = std::minmax({a.z, b.z, c.z});
+		for (int z = static_cast<int>(top); z <= static_cast<int>(south); ++z)
+			for (int x = static_cast<int>(left); x <= static_cast<int>(east); ++x)
+			{
+				const auto right = static_cast<float>(x) - a.x;
+				const auto below = static_cast<float>(z) - a.z;
+				const float toB = ((below * (c.x - a.x)) - (right * (c.z - a.z))) / area;
+				const float toC = (((b.z - a.z) * right) - ((b.x - a.x) * below)) / area;
+				if (toB < 0.0f || toC < 0.0f || toB + toC > 1.0f)
+					continue;
+				const glm::vec3 drawn = glm::normalize(
+				    normalAt(a) * (1.0f - toB - toC) + normalAt(b) * toB + normalAt(c) * toC);
+				if (glm::dot(drawn, FoldedNormal(x, z)) < std::cos(glm::radians(degrees)))
+					leaning.emplace(x, z);
+			}
+	}
+	return static_cast<int>(leaning.size());
+}
 } // namespace
 
 
@@ -133,6 +225,33 @@ TEST_CASE("A terrain tile keeps to its heights within its error, its vertices on
 		}
 	CHECK(furthest <= 0.0201f);
 	CHECK(furthest > 0.001f);
+}
+
+
+// The triangles down a flat side drew the fold's light out over it in fingers metres long (2026-12-27).
+TEST_CASE("A terrain tile's light keeps to its ground beside a fold, simplified and at any cut")
+{
+	const auto source = Geometry::GltfFile::Parse(
+	    Geometry::TerrainTileModel(Patch(0, 0, 0.02f, 1 << 20, Folded), "tile.glb"), "tile.glb");
+	const Mesh tile = Read(*source);
+	std::vector<Triangle> triangles;
+	for (std::size_t corner = 0; corner < tile.indices.size(); corner += 3)
+		triangles.push_back(
+		    {tile.positions[tile.indices[corner]], tile.positions[tile.indices[corner + 1]],
+		     tile.positions[tile.indices[corner + 2]]});
+	MESSAGE("triangles ", triangles.size());
+	CHECK(triangles.size() < std::size_t{kSquares} * kSquares);
+	CHECK(Leaning(triangles, 5.1f) == 0);
+
+	const auto cooked =
+	    Geometry::GltfFile::Parse(Geometry::CookModel(*source, {}, "key", {}, {}), "tile.glb");
+	const auto file = Geometry::CookMeshlets(*cooked, {}, "key", true);
+	for (const float error : {0.0f, 0.02f, 0.1f, 0.5f})
+	{
+		const std::vector<Triangle> cut = CutAt(file, error);
+		MESSAGE("within ", error, " m, ", cut.size(), " triangles, leaning ", Leaning(cut, 10.0f));
+		CHECK(Leaning(cut, 10.0f) == 0);
+	}
 }
 
 
@@ -227,47 +346,16 @@ TEST_CASE("Two terrain tiles meet with no gap at every pair of cuts and of level
 		}
 
 		const auto file = Geometry::CookMeshlets(*cooked, {}, "key", true);
-		const auto &part = file.parts.front();
 		std::set<float> thresholds{0.0f};
 		for (const auto &group : file.groups)
 			if (group.bounds.error < FLT_MAX)
 				thresholds.insert(group.bounds.error);
 		thresholds.insert(*thresholds.rbegin() * 2.0f + 1.0f);
-		std::vector<std::vector<std::byte>> pages;
-		for (std::size_t page = 0; page < file.pages.size(); ++page)
-			pages.push_back(Geometry::DecodeMeshletPage(file, page, "tile.meshlets"));
-		std::size_t stride = 0;
-		for (const auto &stream : std::span{file.streams}.subspan(part.firstStream, part.streamCount))
-			stride += stream.stride;
 		for (const float threshold : thresholds)
 		{
 			Edges edges;
-			for (const auto &meshlet : file.meshlets)
-			{
-				const bool coarseEnough =
-				    meshlet.refined == -1 ||
-				    file.groups[static_cast<std::size_t>(meshlet.refined)].bounds.error <= threshold;
-				if (file.groups[meshlet.group].bounds.error <= threshold || !coarseEnough)
-					continue;
-				const auto &page = pages[meshlet.page];
-				const std::size_t triangles = (stride * file.pages[meshlet.page].vertexCount) +
-				                              (std::size_t{meshlet.firstTriangle} * 3);
-				for (std::size_t triangle = 0; triangle < meshlet.triangleCount; ++triangle)
-				{
-					std::array<glm::vec3, 3> corners;
-					for (std::size_t corner = 0; corner < 3; ++corner)
-					{
-						const auto local =
-						    std::to_integer<std::uint8_t>(page[triangles + (triangle * 3) + corner]);
-						std::memcpy(
-						    &corners[corner],
-						    page.data() +
-						        (std::size_t{meshlet.firstVertex + local} * sizeof(glm::vec3)),
-						    sizeof(glm::vec3));
-					}
-					add(edges, corners, right);
-				}
-			}
+			for (const Triangle &corners : CutAt(file, threshold))
+				add(edges, corners, right);
 			REQUIRE_FALSE(edges.empty());
 			cuts[tile].push_back(std::move(edges));
 		}

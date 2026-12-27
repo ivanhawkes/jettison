@@ -51,6 +51,10 @@ constexpr std::uint32_t kTriangleBytes = 3;
 
 constexpr std::uint32_t kLeastMaxVertices = 3;
 
+// What a level that changes a normal by its whole length loses, as a share of the size of what is
+// simplified together.
+constexpr float kNormalWeight = 0.5f;
+
 // What meshopt_decodeMeshlet writes a vertex reference as, though the pages store none.
 constexpr std::size_t kVertexReferenceBytes = 4;
 
@@ -553,11 +557,12 @@ void LockBorder(std::span<const std::uint32_t> indices, std::vector<std::uint8_t
 }
 
 
-// clusterlod's DAG of the primitive, each group's meshlets in turn, and the trees over its groups.
+// clusterlod's DAG of the primitive, each group's meshlets in turn, and the trees over its groups. The
+// normals, where there are any, count in what each level gives up.
 void Cut(
-    const ReadPrimitive &primitive, std::span<const std::uint8_t> locks,
-    const MeshletSettings &settings, std::vector<CutMeshlet> &meshlets, std::vector<clodGroup> &groups,
-    std::vector<clodNode> &nodes)
+    const ReadPrimitive &primitive, std::span<const glm::vec3> normals,
+    std::span<const std::uint8_t> locks, const MeshletSettings &settings,
+    std::vector<CutMeshlet> &meshlets, std::vector<clodGroup> &groups, std::vector<clodNode> &nodes)
 {
 	clodConfig config = clodDefaultConfig(settings.maxTriangles);
 	config.max_vertices = settings.maxVertices;
@@ -573,6 +578,16 @@ void Cut(
 	mesh.vertex_positions = &primitive.positions.front().x;
 	mesh.vertex_positions_stride = sizeof(glm::vec3);
 	mesh.vertex_lock = locks.data();
+	constexpr std::array<float, 3> kNormalWeights{kNormalWeight, kNormalWeight, kNormalWeight};
+	if (!normals.empty())
+	{
+		// The sloppy kind takes no account of them, and gets nowhere past a locked border either.
+		config.simplify_fallback_sloppy = false;
+		mesh.vertex_attributes = &normals.front().x;
+		mesh.vertex_attributes_stride = sizeof(glm::vec3);
+		mesh.attribute_weights = kNormalWeights.data();
+		mesh.attribute_count = kNormalWeights.size();
+	}
 	clodBuild(
 	    config, mesh,
 	    [&](clodGroup group, const clodCluster *pClusters, std::size_t count)
@@ -609,13 +624,14 @@ MeshletBounds Bounds(const clodBounds &bounds)
 
 
 void AddPart(
-    MeshletFile &file, const ReadPrimitive &primitive, std::span<const std::uint8_t> locks,
-    std::uint32_t mesh, std::uint32_t primitiveIndex, std::string_view name)
+    MeshletFile &file, const ReadPrimitive &primitive, std::span<const glm::vec3> normals,
+    std::span<const std::uint8_t> locks, std::uint32_t mesh, std::uint32_t primitiveIndex,
+    std::string_view name)
 {
 	std::vector<CutMeshlet> cut;
 	std::vector<clodGroup> groups;
 	std::vector<clodNode> nodes;
-	Cut(primitive, locks, file.settings, cut, groups, nodes);
+	Cut(primitive, normals, locks, file.settings, cut, groups, nodes);
 
 	MeshletPart part;
 	part.mesh = mesh;
@@ -751,7 +767,7 @@ bool IsValid(const MeshletSettings &settings)
 
 
 MeshletFile CookMeshlets(
-    const GltfFile &cooked, const MeshletSettings &settings, std::string_view cookKey, bool lockBorder)
+    const GltfFile &cooked, const MeshletSettings &settings, std::string_view cookKey, bool terrainTile)
 {
 	if (!IsValid(settings))
 		throw Error(cooked.Name(), "its meshlet settings are out of range");
@@ -784,9 +800,18 @@ MeshletFile CookMeshlets(
 					if (other != index &&
 					    std::ranges::binary_search(used[other], BitsOf(read[index].positions[vertex])))
 						locks[vertex] = meshopt_SimplifyVertex_Lock;
-			if (lockBorder)
+			std::vector<glm::vec3> normals;
+			if (terrainTile)
+			{
 				LockBorder(read[index].indices, locks);
-			AddPart(file, read[index], locks, static_cast<std::uint32_t>(mesh), index, cooked.Name());
+				const auto &accessor =
+				    asset.accessors.at(primitives[index].findAttribute("NORMAL")->accessorIndex);
+				normals.resize(accessor.count);
+				fastgltf::copyFromAccessor<glm::vec3>(asset, accessor, normals.data());
+			}
+			AddPart(
+			    file, read[index], normals, locks, static_cast<std::uint32_t>(mesh), index,
+			    cooked.Name());
 		}
 	}
 	Check(file, file.pageData.size(), cooked.Name());

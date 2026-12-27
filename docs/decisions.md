@@ -1263,6 +1263,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   floats over the whole tile, and strayed 23 cm where 2 were asked. The cook measures what it made against the
   heights, keeps the samples it strayed from and simplifies again, for a second or so a tile. Rejected: asking
   for a smaller error, which left the worst places as they were. [Terrain](terrain.md#measured)
+- **A terrain keeps to its normals as to its heights** (2026-12-27, a best guess at 5 degrees, open to change). Light beside a
+  fold was smeared down flat slopes, which no error in height shows. Other models' levels leave normals out still
+  ([J165](kanban/01-to-do/rendering/p3-is-j165-levels-of-detail-ignore-normals.md)): weighing them changes every model's levels. [Terrain](terrain.md#measured)
 - **A terrain's index is a definition** (2026-12-27, J136a, a best guess, open to change), under `defs/terrain`: a server
   reads it, a client's content is checked against it, and a mod patches it, by the ways there are.
   [Terrain](terrain.md#the-files)

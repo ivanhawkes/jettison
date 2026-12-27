@@ -70,14 +70,18 @@ triangles and 2.4 MB.
 
 | Error | Triangles a tile, smoothest to roughest | GLB and meshlets |
 | --- | --- | --- |
-| 1 cm | 37,244 to 58,558 | 0.82 to 1.27 MB |
-| 2 cm, the default | 24,356 to 45,336 | 0.55 to 0.98 MB |
-| 5 cm | 12,688 to 24,044 | 0.29 to 0.54 MB |
+| 1 cm | 37,400 to 58,394 | 0.82 to 1.27 MB |
+| 2 cm, the default | 23,872 to 41,994 | 0.54 to 0.92 MB |
+| 5 cm | 14,662 to 24,658 | 0.33 to 0.55 MB |
 
 - **The error is a bound,** at every point of the ground and not only at its samples: the simplifier's own
   is a mean, and worked out in floats over 256 m it was off by up to 23 cm. So the cook measures what it
   made, locks the samples it strayed from and simplifies again, 10 to 20 times
   (`Geometry::TerrainTileModel`). Under the rover's wheels the drawn ground was 18 mm off at most.
+- **So are its normals,** to 5 degrees at every sample. By the heights alone a flat slope beside a fold is two or three long
+  triangles, right in shape, down which the fold's normal is drawn out in fingers of light metres long. The levels cut from a tile weigh
+  its normals too (`CookMeshlets`, `kNormalWeight`), and do without the simplifier's sloppy kind, which takes no
+  account of them. It costs no triangles at 2 cm.
 - **Cooking a tile** takes some 1.3 s of one core in a release build, on a machine in use: more than the
   0.8 s first estimated, for that measuring.
 - **Collision** takes 4.1 bytes a sample in Jolt at the millimetre asked of it (11 bits a sample here),

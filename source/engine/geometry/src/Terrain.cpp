@@ -23,6 +23,14 @@ namespace
 // How often a tile is simplified, at most, before it is left whole: the sample's take 10 to 20.
 constexpr int kTries = 64;
 
+// The most a drawn normal may lean from the ground's own at a sample, as the cosine of 5 degrees: the
+// heights alone let a flat side keep one triangle from a fold to far off, down which the fold's light
+// was smeared.
+constexpr float kLeastAlike = 0.99619f;
+
+// The same as a length between the two, the sine of it, for the simplifier's weights.
+constexpr float kMostApart = 0.08716f;
+
 
 glm::dvec3 CornerOf(
     const TerrainIndex &index, std::int32_t row, std::int32_t column, std::uint32_t squares)
@@ -89,10 +97,11 @@ float GroundAt(std::span<const glm::vec3> samples, std::int64_t side, double x, 
 
 // Whether the triangles, their corners the patch's samples by number, keep to its ground within its
 // error everywhere, straight up or down: two such surfaces are furthest apart over a sample, or where
-// an edge of one crosses an edge of the other. Locks the sample nearest where each triangle that does
-// not is furthest off, and all that one turned under itself covers.
+// an edge of one crosses an edge of the other. And whether their normals keep to the samples' over each
+// (kLeastAlike). Locks the sample nearest where each triangle that does not is furthest off, every one
+// its normal strays at, and all that one turned under itself covers.
 bool KeepsTo(
-    const TerrainPatch &patch, std::span<const glm::vec3> samples,
+    const TerrainPatch &patch, std::span<const glm::vec3> samples, std::span<const glm::vec3> normals,
     std::span<const std::uint32_t> triangles, std::vector<std::uint8_t> &locks)
 {
 	const std::int64_t side = std::int64_t{patch.squares} + 1;
@@ -106,7 +115,7 @@ bool KeepsTo(
 	{ return Corner{vertex % side, vertex / side, double{samples[vertex].y}}; };
 
 	// The square of samples that far about one, each way.
-	const auto lock = [&](std::int64_t x, std::int64_t z, std::int64_t reach)
+	const auto lockRound = [&](std::int64_t x, std::int64_t z, std::int64_t reach)
 	{
 		for (std::int64_t row = std::max(z - reach, std::int64_t{0});
 		     row <= std::min(z + reach, side - 1); ++row)
@@ -114,6 +123,10 @@ bool KeepsTo(
 			     column <= std::min(x + reach, side - 1); ++column)
 				locks[static_cast<std::size_t>((row * side) + column)] = meshopt_SimplifyVertex_Lock;
 	};
+
+	// Where one is locked already, those round it are, which leaves its own triangles to it.
+	const auto lock = [&](std::int64_t x, std::int64_t z)
+	{ lockRound(x, z, locks[static_cast<std::size_t>((z * side) + x)] == 0 ? 0 : 1); };
 	bool keeps = true;
 	for (std::size_t index = 0; index < triangles.size(); index += 3)
 	{
@@ -125,7 +138,7 @@ bool KeepsTo(
 		const auto [top, bottom] = std::minmax({a.z, b.z, c.z});
 		if (area < 0)
 		{
-			lock(left, top, std::max(right - left, bottom - top));
+			lockRound(left, top, std::max(right - left, bottom - top));
 			keeps = false;
 			continue;
 		}
@@ -148,12 +161,23 @@ bool KeepsTo(
 				{
 					const std::int64_t toB = ((z - a.z) * (c.x - a.x)) - ((x - a.x) * (c.z - a.z));
 					const std::int64_t toC = ((b.z - a.z) * (x - a.x)) - ((b.x - a.x) * (z - a.z));
-					if (toB >= 0 && toC >= 0 && toB + toC <= area)
-						measure(
-						    static_cast<double>(x), static_cast<double>(z),
-						    a.height + (((b.height - a.height) * static_cast<double>(toB)) +
-						                ((c.height - a.height) * static_cast<double>(toC))) /
-						                   static_cast<double>(area));
+					if (toB < 0 || toC < 0 || toB + toC > area)
+						continue;
+					measure(
+					    static_cast<double>(x), static_cast<double>(z),
+					    a.height + (((b.height - a.height) * static_cast<double>(toB)) +
+					                ((c.height - a.height) * static_cast<double>(toC))) /
+					                   static_cast<double>(area));
+					const glm::vec3 drawn = glm::normalize(
+					    normals[triangles[index]] * static_cast<float>(area - toB - toC) +
+					    normals[triangles[index + 1]] * static_cast<float>(toB) +
+					    normals[triangles[index + 2]] * static_cast<float>(toC));
+					const auto sample = static_cast<std::size_t>((z * side) + x);
+					if (glm::dot(drawn, normals[sample]) < kLeastAlike)
+					{
+						lock(x, z);
+						keeps = false;
+					}
 				}
 		for (std::size_t corner = 0; corner < corners.size(); ++corner)
 		{
@@ -177,10 +201,7 @@ bool KeepsTo(
 			continue;
 		keeps = false;
 
-		// Where one is locked already, those round it are, which leaves its own triangles to it.
-		const std::int64_t x = std::llround(strayed->x);
-		const std::int64_t z = std::llround(strayed->y);
-		lock(x, z, locks[static_cast<std::size_t>((z * side) + x)] == 0 ? 0 : 1);
+		lock(std::llround(strayed->x), std::llround(strayed->y));
 	}
 	return keeps;
 }
@@ -190,18 +211,24 @@ bool KeepsTo(
 // tile, which at 256 m are off by centimetres: so what it makes is measured, and made again with the
 // samples it strayed from kept, until it strays from none.
 std::vector<std::uint32_t> Simplify(
-    const TerrainPatch &patch, std::span<const glm::vec3> samples,
+    const TerrainPatch &patch, std::span<const glm::vec3> samples, std::span<const glm::vec3> normals,
     const std::vector<std::uint32_t> &whole)
 {
 	std::vector<std::uint8_t> locks(samples.size());
+
+	// A normal as far off as it may be weighs as much as a height that is: the simplifier takes the
+	// error as a share of the tile's side.
+	const float weight = patch.error / (static_cast<float>(patch.squares) * patch.spacing * kMostApart);
+	const std::array<float, 3> weights{weight, weight, weight};
 	for (int attempt = 0; attempt < kTries; ++attempt)
 	{
 		std::vector<std::uint32_t> kept(whole.size());
 		kept.resize(meshopt_simplifyWithAttributes(
 		    kept.data(), whole.data(), whole.size(), &samples.front().x, samples.size(),
-		    sizeof(glm::vec3), nullptr, 0, nullptr, 0, locks.data(), 0, patch.error,
-		    meshopt_SimplifyLockBorder | meshopt_SimplifyErrorAbsolute, nullptr));
-		if (KeepsTo(patch, samples, kept, locks))
+		    sizeof(glm::vec3), &normals.front().x, sizeof(glm::vec3), weights.data(), weights.size(),
+		    locks.data(), 0, patch.error, meshopt_SimplifyLockBorder | meshopt_SimplifyErrorAbsolute,
+		    nullptr));
+		if (KeepsTo(patch, samples, normals, kept, locks))
 			return kept;
 	}
 	return whole;
@@ -282,7 +309,7 @@ std::vector<std::byte> TerrainTileModel(const TerrainPatch &patch, std::string_v
 			triangles.insert(
 			    triangles.end(), {corner, corner + side, opposite, corner, opposite, corner + 1});
 		}
-	triangles = Simplify(patch, positions, triangles);
+	triangles = Simplify(patch, positions, normals, triangles);
 
 	fastgltf::Asset asset;
 	GltfBuilder builder{asset};
