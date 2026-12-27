@@ -171,8 +171,8 @@ void PlantRenderer::Collect(
 				const auto *pBinding = pGround == nullptr || pGround->m_primitives.empty()
 				                           ? nullptr
 				                           : m_materials.Resolve(
-				                                 pGround->m_primitives.front().material, *pGround, seconds,
-				                                 parameters, 0.0);
+				                                 pGround->m_primitives.front().material, *pGround,
+				                                 seconds, parameters, 0.0);
 				if (pBinding == nullptr)
 					continue;
 				const std::uint32_t material = pBinding->parameterOffset;
