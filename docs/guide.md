@@ -440,7 +440,7 @@ CHECK(fixture.Rover().position.y == doctest::Approx(Sample::kRoverStands).epsilo
 
 ```bash
 cmake --build --preset clang-debug --target ground
-build/clang-debug/source/samples/ground/ground          # W and S drive, A and D steer
+build/clang-debug/source/samples/ground/ground          # W and S drive, A and D steer, or a gamepad
 ctest --test-dir build/clang-debug -R '^sample-ground$' --output-on-failure
 ./scripts/smoke-test.sh                                 # the render test, then the ground sample
 ```

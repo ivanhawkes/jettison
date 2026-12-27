@@ -516,6 +516,36 @@ TEST_CASE("Ground: W and S drive the rover, and A and D turn it, in the game's c
 	CHECK(controls.angular.y == -1.0f);
 }
 
+
+TEST_CASE("Ground: a gamepad drives the rover by how far its triggers and its stick are moved")
+{
+	Input::InputSystem input;
+	const Sample::RoverInput rover{input};
+	input.PushContext(Sample::RoverInput::kContext);
+	const auto read = [&](float stick, float left, float right)
+	{
+		input.SetAxis(Input::Gamepad::LeftX, stick);
+		input.SetAxis(Input::Gamepad::LeftTrigger, left);
+		input.SetAxis(Input::Gamepad::RightTrigger, right);
+		input.Poll();
+		return rover.Read(input);
+	};
+
+	// At rest, its stick a little off centre as a worn one is, it asks for nothing.
+	CHECK(read(0.0f, 0.0f, 0.0f) == Physics::FlightControls{});
+	CHECK(read(-0.08f, 0.05f, 0.05f) == Physics::FlightControls{});
+
+	// A trigger alone drives: the right ahead, the left astern.
+	CHECK(read(0.0f, 0.0f, 1.0f).linear.z == -1.0f);
+	CHECK(read(0.0f, 1.0f, 0.0f).linear.z == 1.0f);
+	CHECK(read(0.0f, 0.0f, 0.55f).linear.z == doctest::Approx(-0.5));
+
+	// Half of the stick's way past its dead zone is half the lock.
+	CHECK(read(-0.55f, 0.0f, 0.0f).angular.y == doctest::Approx(0.5));
+	CHECK(read(0.55f, 0.0f, 0.0f).angular.y == doctest::Approx(-0.5));
+	CHECK(read(-1.0f, 0.0f, 0.0f).angular.y == 1.0f);
+}
+
 namespace
 {
 // The shell as the ground game reads it, without a window: the sample's world started through a
@@ -767,10 +797,12 @@ TEST_CASE("Ground: the game drives its rover from the keys, through a save held 
 	CHECK(scene.get<Scene::SimProxyComponent>(proxy).position.z < -1.0);
 	CHECK(shell.scene.SaveText() == authored);
 
-	// Its hull and four wheels are the proxy's children, and A turns the front pair left, to the angle
-	// its wheels steer it by.
+	// Its hull and four wheels are the proxy's children, and A held turns the front pair left, to the
+	// angle its wheels steer it by.
 	shell.input.SetButton(Character('a'), true);
-	Frame(game, shell);
+	for (int frame = 0; frame < 30; ++frame)
+		Frame(game, shell);
+	CHECK(controls().angular.y == 1.0f);
 	game.TurnWheels(scene);
 	shell.input.SetButton(Character('a'), false);
 	const double steer = std::atan(
@@ -807,6 +839,71 @@ TEST_CASE("Ground: the game drives its rover from the keys, through a save held 
 	const entt::entity other = shell.world.Registry().create();
 	CHECK(game.Hears({0, entt::meta_any{Physics::FlightControlsRefused{kPlayer, rover, {}}}}));
 	CHECK_FALSE(game.Hears({0, entt::meta_any{Physics::FlightControlsRefused{kPlayer, other, {}}}}));
+}
+
+
+TEST_CASE("Ground: the steer eases to what the keys or the stick ask, and on from a save's")
+{
+	using Input::Keys::Character;
+	TestShell shell;
+	Sample::GroundGame game;
+	game.Register(shell);
+	game.SceneLoaded(shell);
+	const entt::entity rover = Sample::FindRover(shell.world.Registry());
+	const auto steer = [&]
+	{ return shell.world.Registry().get<Physics::FlightControls>(rover).angular.y; };
+
+	// The frames until the steer is what is asked, each moving it by no more than a frame at the faster
+	// rate does.
+	const auto framesTo = [&](float asked)
+	{
+		int frames = 0;
+		for (; steer() != asked && frames < 120; ++frames)
+		{
+			const float was = steer();
+			Frame(game, shell);
+			CHECK(std::abs(steer() - was) <= kStep / Sample::kCentringSeconds + 1e-6);
+		}
+		return frames;
+	};
+	Frame(game, shell);
+	shell.input.SetButton(Character('a'), true);
+	CHECK(framesTo(1.0f) * kStep == doctest::Approx(Sample::kFullLockSeconds).epsilon(0.1));
+
+	// Mid-turn, loaded with the key let go of: on from the save's, not from nothing.
+	shell.input.SetButton(Character('a'), false);
+	for (int frame = 0; frame < 5; ++frame)
+		Frame(game, shell);
+	const float turning = steer();
+	CHECK(turning > 0.5f);
+	CHECK(turning < 1.0f);
+	const std::vector<std::byte> saved = shell.world.Save();
+	CHECK(framesTo(0.0f) > 5);
+	shell.world.Load(saved);
+	game.Loaded(shell);
+	Frame(game, shell);
+	CHECK(steer() == turning);
+	CHECK(framesTo(0.0f) * kStep == doctest::Approx(turning * Sample::kCentringSeconds).epsilon(0.2));
+
+	// There, nothing more is sent: a value written into the world stands.
+	shell.world.Registry().get<Physics::FlightControls>(rover).angular.y = 0.25f;
+	Frame(game, shell);
+	CHECK(steer() == 0.25f);
+	shell.world.Registry().get<Physics::FlightControls>(rover).angular.y = 0.0f;
+
+	// From one side to the other through centre, and a stick held half over to half.
+	shell.input.SetButton(Character('d'), true);
+	framesTo(-1.0f);
+	shell.input.SetButton(Character('d'), false);
+	shell.input.SetButton(Character('a'), true);
+	CHECK(
+	    framesTo(1.0f) * kStep ==
+	    doctest::Approx(Sample::kCentringSeconds + Sample::kFullLockSeconds).epsilon(0.1));
+	shell.input.SetButton(Character('a'), false);
+	shell.input.SetAxis(Input::Gamepad::LeftX, 0.55f);
+	for (int frame = 0; frame < 60; ++frame)
+		Frame(game, shell);
+	CHECK(steer() == doctest::Approx(-0.5));
 }
 
 

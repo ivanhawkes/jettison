@@ -79,7 +79,7 @@ class GroundGame final : public App::Game
   public:
 	GroundGame();
 
-	// The drive keys (RoverInput), and the lander's landing answered (PadLamp).
+	// The rover's keys and pad (RoverInput), and the lander's landing answered (PadLamp).
 	void Register(App::Shell &shell) override;
 
 	// lander, which flies it up to hover or down to its pad, and part, which drives one of its parts:
@@ -113,7 +113,8 @@ class GroundGame final : public App::Game
 	// The display settings worded again where the language has changed.
 	void UpdateUi(App::Shell &shell) override;
 
-	// The keys, as the rover's controls when they change, and the walker's stroll (StrollAt) at the
+	// The keys and the pad, as the rover's controls when they change, their steer eased by the time
+	// shown (EaseSteer), and the walker's stroll (StrollAt) at the
 	// snapshot's time, as its controls when they change, and the lander's by its height
 	// (LanderControls): the game's own rules, sent by no one in particular.
 	void PollInput(const Input::InputSystem &input, App::Shell &shell) override;
@@ -157,6 +158,9 @@ class GroundGame final : public App::Game
 	std::array<entt::entity, 2> m_steered{entt::null, entt::null};
 	entt::entity m_ground{entt::null};
 	Physics::FlightControls m_sent;
+
+	// The simulation time shown as the steer was last eased, none since a load.
+	std::optional<double> m_steeredAt;
 
 	// The walker, its proxy and the proxy's child that draws its model, its controls last sent, and
 	// whether the game holds body.seated on the model.

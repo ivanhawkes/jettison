@@ -29,7 +29,10 @@ What it plays:
 - A rover of 800 kg stands on four wheels on a static slab in a [frame](glossary.md#frame-coordinates) of
   its own. The frame's gravity is the game's, a `Physics::FrameModel` (`src/Ground.cpp`).
 - The player is at its [helm](glossary.md#helm). W and S drive it and A and D turn it, through the
-  game's input context (`Sample::RoverInput`), and [its wheels](#the-rovers-wheels) answer.
+  game's input context (`Sample::RoverInput`), and [its wheels](#the-rovers-wheels) answer. A gamepad drives it
+  too, by how far each is moved: the right trigger ahead, the left to brake and reverse, the left stick to steer.
+  Keys and stick alike, the steer eases to what is asked, 0.4 s from centre to full lock and 0.25 s back
+  (`Sample::EaseSteer`, best guesses), before the command is sent, so the simulation holds nothing of it.
 - Its engine is a [driven sound](audio.md#driven-sounds), an idle that gives way to the drive as it
   gathers speed (`defs/driven-sounds/rover.yaml`, its loops made by `scripts/make-sample-sounds.py`): the engine's
   independent consumer of one.
@@ -163,7 +166,10 @@ a session over the sample's content, as the shell does, and checks that:
 - the same drive gives the same world, and a save taken part-way carries on to it, but for the lander,
   asleep as it was taken, which the load wakes and which settles within a tenth of a millimetre
   ([sleep](physics.md#sleep));
-- W and S drive the rover, and A and D turn it, in the game's context;
+- W and S drive the rover, and A and D turn it, in the game's context; a gamepad's triggers and stick do by how
+  far they are moved, and at rest ask for nothing;
+- the steer takes its time to full lock and back, through centre to the other side, goes on from a save's, and
+  sends nothing more once it is there;
 - the game drives the rover from the keys, and a save loaded with W held stops it once the keys are
   read again;
 - the game loads its own saves, and refuses another game's;

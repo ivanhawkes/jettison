@@ -3,6 +3,7 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <format>
 #include <map>
@@ -261,6 +262,7 @@ void GroundGame::Loaded(App::Shell &shell)
 	const auto *controls =
 	    m_rover != entt::null ? world.try_get<Physics::FlightControls>(m_rover) : nullptr;
 	m_sent = controls != nullptr ? *controls : Physics::FlightControls{};
+	m_steeredAt.reset();
 	const auto *walking =
 	    m_walker != entt::null ? world.try_get<Physics::CharacterControls>(m_walker) : nullptr;
 	m_walkerSent = walking != nullptr ? *walking : Physics::CharacterControls{};
@@ -537,11 +539,18 @@ void GroundGame::PollInput(const Input::InputSystem &input, App::Shell &shell)
 	}
 	if (m_rover == entt::null)
 		return;
+	const double shown = std::lerp(shell.Previous().time, shell.Snapshot().time, shell.Alpha());
+	const double passed = std::max(shown - m_steeredAt.value_or(shown), 0.0);
+	m_steeredAt = shown;
 	Physics::FlightControls controls;
 	if (m_smokeControls)
 		controls = *m_smokeControls;
 	else
+	{
 		controls = m_input->Read(input);
+		controls.angular.y =
+		    EaseSteer(m_sent.angular.y, controls.angular.y, static_cast<float>(passed));
+	}
 	if (controls == m_sent)
 		return;
 	m_sent = controls;
