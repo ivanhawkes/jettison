@@ -65,6 +65,6 @@ light's animation are shares and stay. The baked environment cubes hold radiance
 
 - A view whose only light is particles that are light alone is not metered by them.
 - There is no compensation, to hold a scene brighter or darker than metered, and a cut to a brighter room adapts as a walk there would.
-- The passes' cost on a graphics card has not been timed.
+- Metering costs 0.16 ms at 1440p on an RTX 5060 Ti (`hall`, 2026-12-28), and a fixed exposure nothing.
 
 **Feature doc:** [exposure](../../../rendering.md#exposure).

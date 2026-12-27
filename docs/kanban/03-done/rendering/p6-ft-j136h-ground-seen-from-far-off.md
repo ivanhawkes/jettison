@@ -39,8 +39,8 @@ materials; not encoded, for the joins.
 - Lit ground far off keeps the colour it had within some 3% of linear light in what was measured, but for dirt's blue, 5% off at worst. Shaded rock is 6 to 8% darker than before, by the sky it does not see.
 - Tiles' images are the same to the byte on their joins, and nothing in one repeats (`cook`).
 
-**Not met yet, for it was not timed:** that far ground costs less than near. `scripts/measure-ground.py` has a view for it, `far`,
-to be run on a quiet machine.
+**Far ground costs less than near**, timed on 2026-12-28: 1.14 ms of the opaque pass against 1.83 with three materials blended, and
+0.78 against 0.92 with one ([measured](../../../terrain.md#measured)).
 
 **Left out:** painting the far image over, and the tint of near ground that only that needs, went to
 [J169](../../01-to-do/rendering/p6-ft-j169-far-ground-painted-over.md). Plants take their tint from the image in J136b.

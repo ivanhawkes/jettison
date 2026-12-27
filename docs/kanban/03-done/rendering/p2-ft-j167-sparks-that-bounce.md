@@ -49,7 +49,7 @@ Nothing in the simulation changed: no save, snapshot or hash, no cue and no soun
 | None bounces off what it passes behind | Behind a pillar, and a hand's breadth past a table's edge, the sparks' paths are to the bit those of sparks that pass, by a camera that moves |
 | Two recordings the same | To the byte, by `scripts/record-video.py hall.mp4 --to 22 --size 1920x1080 --best --samples 8 --gpu 5070 -- build/clang-release/source/test/render_test --scene build/clang-release/source/test/content/scene/hall.yaml --run "volume music 0" --run "sequence hall"`. Begun later, a recording has the sparks where they were, but for the odd one; at 60 and at 480 frames a second they are within 5 mm |
 | One that does not bounce costs what it did | It has the same plan, pass and program; the views `particles`, `effects` and `orbit` are the same to the pixel |
-| Ten thousand timed | Not yet: it wants a quiet machine. The command is in [particles that land](../../../rendering-effects.md#particles-that-land) |
+| Ten thousand timed | On 2026-12-28, on a quiet machine: 0.003 ms of an RTX 5060 Ti in `particles-landing`, and the frame at 1080p 1.155 ms against 1.153 for the same sparks passing through ([particles that land](../../../rendering-effects.md#particles-that-land)) |
 
 ## What it does not do
 

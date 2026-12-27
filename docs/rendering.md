@@ -2922,7 +2922,7 @@ committed images.
   distance (400 m by the cascades, 2 km by rays); a program's descriptor read again as it changes (its SPIR-V is,
   [programs reloaded](#programs-reloaded)); cube maps and texture arrays from files; air over a mesh; the capture's planets and a gas giant's bands.
 - A spot or point light has no shadow where no ray is traced ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)); by rays, a pixel's lights past the four nearest that cast shine through, so a
-  shadow can end along a line where its light stops being one of them. What the shadows cost is unmeasured
+  shadow can end along a line where its light stops being one of them. A lamp that casts over the whole view costs 0.15 ms at 1440p on an RTX 5060 Ti (2026-12-28), and four of them at one pixel are not measured
   ([J45](kanban/03-done/geometry-and-ray-tracing/p6-ft-j45-ray-traced-local-shadows.md)).
 - The sun's and the local lights' shadows are the only effects that trace rays; the rest are planned in [dense geometry and ray
   tracing](dense-geometry-and-ray-tracing.md). The frame a model is first traced in waits for its

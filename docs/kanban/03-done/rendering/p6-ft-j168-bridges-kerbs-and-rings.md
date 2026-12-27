@@ -54,4 +54,4 @@ are simplified afresh, and the far images know the sky it hides. Without the roa
 - **Piers** under a long bridge: a game's own model may have them.
 - **From beyond a kilometre** a bridge is not seen, for a cluster's far model is of the ground alone.
 
-**Not seen:** the panel and the bridge's preview in Blender's window, by hand. Blender without one ran the same operators. What bridges and posts cost a frame was not timed.
+**Not seen:** the panel and the bridge's preview in Blender's window, by hand. Blender without one ran the same operators. What a bridge costs a frame is [measured](../../../terrain.md#measured) since.

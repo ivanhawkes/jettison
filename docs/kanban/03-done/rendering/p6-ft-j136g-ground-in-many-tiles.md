@@ -43,7 +43,7 @@ Ground of 8 km and more, in clusters of 4 by 4 tiles, each a [piece](../../../st
 **Met but for one thing: no frame late.** The clusters' own work took 8.4 ms at most in a frame while under way. But the first plain mesh of a group to be drawn, a house or the tower, made its pipelines there and then, which
 took 2.2 s, once a run. Any mesh does so that comes late to a scene, and the start's own pipelines take 0.5 to 0.8 s each. The cure is [J171](p1-ft-j171-pipelines-made-off-the-frame.md).
 
-**Not measured:** the slowest frame of a flight whose pipelines are all made, since the card with the figures was taken out of use that night; and any time on another card.
+**Measured since,** on 2026-12-28 on a quiet machine, an RTX 5060 Ti at 1440p, with J171 and every cache empty: no frame of the flight from edge to edge was over 31 ms. The commit before J171 froze for 3.0, 2.4 and 2.2 s in it.
 
 **Not checked in the running game:** a cluster with a missing or a broken tile. The suites hold it, with a model and a group that fail. A collision file that is missing still stops the game as it starts.
 

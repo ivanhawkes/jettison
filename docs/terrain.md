@@ -297,13 +297,18 @@ triangles and 2.4 MB.
   0.8 s first estimated, for that measuring.
 - **Painting** a cluster cooks its tile and those it meets: 0.7 s for four with their collision, on a machine in use, and no model. Their far images make a
   stroke on one tile 1.6 s, and a change of height 2.5.
-- **The blend** at 1440p on an RTX 5070 Ti, the whole opaque pass with nothing but ground in view, from 5 frames on a machine in
-  use, so to be taken again:
+- **The blend** at 1440p on an RTX 5060 Ti, the whole opaque pass with nothing but ground in view, by `scripts/measure-ground.py` on a
+  quiet machine, 2026-12-28, three runs of 600 frames within 0.01 ms of each other. The frame has 2.1 to 2.9 ms besides, most of it ambient occlusion by
+  rays and temporal anti-aliasing:
 
   | | One material | Three blended | Four |
   | --- | --- | --- | --- |
-  | Flat | 0.36 ms | 0.64 ms | 0.81 ms |
-  | At 45 degrees | 0.53 ms | 0.96 ms | 1.19 ms |
+  | Flat, from 1.7 m | 0.92 ms | 1.83 ms | 2.36 ms |
+  | At 45 degrees | 1.33 ms | 2.64 ms | 3.32 ms |
+  | Flat, from 230 m, by its far image | 0.78 ms | 1.14 ms | 1.31 ms |
+
+- **A road** that fills much of the view costs 0.4 ms of the opaque pass and 0.5 of the frame, measured the same way in the sample with its roads and without. The
+  bridge, with its rails, posts and kerbs, costs 0.1 to 0.15 more. Where neither is near, the difference is under 0.15 either way.
 
 - **Collision** takes 4.1 bytes a sample in Jolt at the millimetre asked of it (11 bits a sample here),
   where its default of 8 bits would take 2.7. Physics keeps the shape's definition beside it, 2 bytes a

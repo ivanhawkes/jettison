@@ -44,6 +44,7 @@ def make(shape, materials):
     shutil.copytree(SAMPLE / "assets-source", source)
     hills = source / "terrain/hills"
     shutil.rmtree(hills)
+    shutil.rmtree(source / "defs/roads")  # laid over the hills, of a material this ground has not
     names = ["grass", *PAINT] if materials > 1 else ["grass"]
     listed = "".join(f"  - {{material: {name}}}\n" for name in names)
     (source / "terrain/hills.terrain.yaml").write_text(
@@ -77,9 +78,9 @@ for shape in VIEWS:
     for materials in (1, 3, 4):
         content = make(shape, materials)
         print(f"== {shape}, {materials} blended", flush=True)
-        subprocess.run(
-            [SAMPLE / "ground", "--offscreen", "--gpu", options.gpu, "--window", options.window, "--no-sound",
-             "--content", content, "--user-dir", WORK / "user", "--run", "sequence cost",
-             "--screenshot", WORK / f"{shape}-{materials}.png", "--benchmark", options.frames],
-            check=True,
-        )
+        run = [SAMPLE / "ground", "--offscreen", "--gpu", options.gpu, "--window", options.window, "--no-sound",
+               "--content", content, "--user-dir", WORK / "user", "--run", "sequence cost"]
+        # The picture first, to see what is timed, and by itself: a run ends once its picture is taken.
+        picture = [*run, "--screenshot", WORK / f"{shape}-{materials}.png"]
+        subprocess.run(picture, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([*run, "--benchmark", options.frames], check=True)

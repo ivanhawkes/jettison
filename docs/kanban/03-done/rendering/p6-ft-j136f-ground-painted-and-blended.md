@@ -52,7 +52,7 @@ rules](../../../terrain.md#the-paint).
 - The cost at 1440p with one material, three and four, on the flat and at 45 degrees, is
   [measured](../../../terrain.md#measured), roughly.
 
-**Left:** the cost is to be taken again on a quiet machine (`scripts/measure-ground.py`). The far hills show the rock's
+**Left:** the cost was [taken again](../../../terrain.md#measured) on a quiet machine on 2026-12-28; the first figures were too low, for the script's picture cut each run short. The far hills show the rock's
 repeat, 4 m, until [J136h](p6-ft-j136h-ground-seen-from-far-off.md)'s far colour, and grass is one even green from
 afar. The sample's masks are a script's, as its heights are; painting them in Blender waits for
 [J136q](p6-ft-j136q-ground-made-in-blender.md).

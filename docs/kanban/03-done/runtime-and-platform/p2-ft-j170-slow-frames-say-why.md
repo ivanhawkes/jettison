@@ -41,7 +41,7 @@ A frame that took too long says what it waited for, so that a freeze need not be
 - Placing textures and models was 62 and 131 ms in the two slowest frames without a pipeline. Reading them, on the worker, held up none.
 - 6,000 timed frames after that had none over 24 ms, and the log said nothing of them.
 - An event costs some 60 ns and a quiet frame has some 30: 2 us. The sample at 640 x 360, four runs of 3,000 frames each way in turn, took 0.49 to 0.73 ms a frame before and 0.51 to 0.68 after, on a machine in use:
-  the difference is lost in the spread.
+  the difference is lost in the spread. Again on a quiet machine on 2026-12-28, an RTX 5060 Ti, six runs each way: 0.488 ms both before and after.
 
 **Found:** the first frame of that run took 6.0 s, 5,990 ms of it in `shell.pick`, before anything is shown. It is no pipeline, so [J171](../rendering/p1-ft-j171-pipelines-made-off-the-frame.md) does not cure it. The pick under the cursor built every
 cluster's height field again for itself. It casts against the physics world's own since, and that frame takes 56 ms.

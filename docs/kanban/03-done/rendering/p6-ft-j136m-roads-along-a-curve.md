@@ -48,4 +48,4 @@ curve's own handles in the file; the strip in the ground's program and not a dec
 **Left out:** bridges and tunnels, kerbs, a road that closes on itself, and a crossing's own lines, with a junction and a bridge in the sample, went to
 [J168](p6-ft-j168-bridges-kerbs-and-rings.md). Roads that cross are mixed and plain there, and tested, but the sample has none.
 
-**Not seen:** the road tools in a window, by hand. Blender without one ran the same operators, and moved the nodes itself. What the strip costs a frame was not timed.
+**Not seen:** the road tools in a window, by hand. Blender without one ran the same operators, and moved the nodes itself. What a road costs a frame is [measured](../../../terrain.md#measured) since.
