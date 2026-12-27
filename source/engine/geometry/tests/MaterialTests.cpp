@@ -208,6 +208,12 @@ TEST_CASE(
 	    (least | kTangent));
 	CHECK(reads(mesh, "parameters:\n  - {name: doubleSided, value: [1, 0, 0, 0]}\n") == least);
 
+	// But for a leaf's, which is found at the pixel.
+	CHECK(
+	    reads(
+	        mesh, "parameters:\n  - {name: through, value: [0.5, 0, 0, 0]}\n"
+	              "textures:\n  - {slot: normal, path: textures/n.linear.png}\n") == least);
+
 	// A layout of its own is not known.
 	CHECK(reads(read("glass.program.yaml"), "") == (least | kColour | kSets | kGlow | kTangent));
 }
@@ -625,7 +631,7 @@ TEST_CASE("Material: a material file sets the glTF extensions' parameters and te
 
 	// A material that sets none has the glTF specification's defaults, as before.
 	const ResolvedMaterial defaults = ResolveDefaults(program);
-	REQUIRE(defaults.parameters.size() == 26);
+	REQUIRE(defaults.parameters.size() == 27);
 	const auto index = [&](std::string_view name)
 	{
 		for (std::size_t at = 0; at < program.parameters.size(); ++at)

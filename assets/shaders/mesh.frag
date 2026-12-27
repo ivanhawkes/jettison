@@ -495,12 +495,20 @@ void main()
 	bool showWrinkles = false;
 #ifndef TRIPLANAR
 	// A slot that holds the flat fallback has no map, and its surface keeps the vertex normal as it was.
-	if ((kVertexReads & kReadsTangent) != 0u &&
+	// A leaf's tangent is found here, since its triangles are so small that handing one on costs more.
+	const bool leaf = (kVariants & kVariantThrough) != 0u;
+	if (((kVertexReads & kReadsTangent) != 0u || leaf) &&
 	    MaterialTextureIndex(kNormalTexture) != kFlatNormalTexture)
+	{
+		vec2 at = MaterialTexCoord(kNormalTexture);
+		vec4 tangent = leaf ? GradientTangent(
+		                          fragNormal, dFdxFine(fragRenderPosition),
+		                          dFdyFine(fragRenderPosition), dFdxFine(at), dFdyFine(at))
+		                    : fragTangent;
 		normal = MappedNormal(
-		    fragNormal, fragTangent,
-		    MaterialTexture(kNormalTexture, MaterialTexCoord(kNormalTexture)).xyz,
+		    fragNormal, tangent, MaterialTexture(kNormalTexture, at).xyz,
 		    MaterialParameter(kNormalScale).x);
+	}
 
 	// The wrinkles of an instance that weighs any of its regions, their slopes and colours over the
 	// base maps'. They are read, derivatives and all, wherever the draw has them, before the

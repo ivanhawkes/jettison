@@ -71,6 +71,10 @@ struct TreePlace
 	uint unused;
 };
 
+// How many times the error of another model's cut a tree's parts are cut by: leaves by the thousand hide it, and half
+// the triangles go.
+const float kTreeCut = 2.0;
+
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer TreePlaces
 {
 	TreePlace places[];

@@ -751,20 +751,22 @@ const MaterialCache::Binding *MaterialCache::Resolve(
 	auto [found, made] =
 	    material.bound.try_emplace(SetRoles{model.m_texCoordRoles, model.m_colorRoles});
 	BoundMaterial &bound = found->second;
-	if (!bound.leanMade && !bound.failed)
+	if (made || (!bound.leanMade && !bound.failed && model.HasMeshlets()))
 	{
 		try
 		{
 			if (made)
-			{
 				bound.sets = Geometry::ResolveSets(
 				    material.resolved, model.m_texCoordRoles, model.m_colorRoles, virtualPath);
+			if (model.HasMeshlets())
+			{
 				const Program &program = GetProgram(material.program);
-				bound.lean = Pipelines(
-				    material.program, program, material.resolved, bound.asked,
-				    Geometry::VertexReads(program.definition, material.resolved, bound.sets));
+				if (bound.asked.empty())
+					bound.lean = Pipelines(
+					    material.program, program, material.resolved, bound.asked,
+					    Geometry::VertexReads(program.definition, material.resolved, bound.sets));
+				bound.leanMade = AllMade(bound.asked);
 			}
-			bound.leanMade = AllMade(bound.asked);
 		}
 		catch (const std::exception &error)
 		{

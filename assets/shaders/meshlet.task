@@ -82,6 +82,8 @@ void main()
 			instance.meshlet.x *= place.at.w;
 		}
 		MeshletView view = frame.meshletViews[draw.view];
+		if (draw.places != 0u)
+			view.threshold *= kTreeCut;
 
 		// The camera's view, which the prepass and the opaque pass draw, dithers from the cut before
 		// the model's last pages came to the one now; a cascade's draws the one now, and so does a

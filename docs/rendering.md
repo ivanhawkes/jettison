@@ -2163,7 +2163,7 @@ A program with no `.mesh.spv`, such as a game's own, draws indexed.
 - **What the vertices hand on is what a small triangle costs,** drawn or hidden, more than what is worked out at its pixels, so a fragment stage reads only what its material needs. The driver leaves out what
   no stage reads. A material's pipelines for meshlets are made for what it reads on the meshes it is drawn on (`Geometry::VertexReads`, `include/vertex_reads.glsl`): a colour, sets past the
   first, a glow's scale, tangents; and the prepass's for whether shadows are soft. The picture is the same, and drawn with the full pipelines until these are made. A vertex colour, a second set or a normal map is
-  thus worth leaving off a mesh seen by the thousand.
+  thus worth leaving off a mesh seen by the thousand. A leaf (a material with `through`) keeps its normal map, and finds its tangent at the pixel from how its place and coordinates change there (`GradientTangent`).
 - **Tried and dearer (J173):** leaving out in the mesh stage, by `gl_CullPrimitiveEXT` or by packing what is left, the triangles that cover no sample or that the depth pyramid hides, on the RTX 5060 Ti. What it saves is
   less than the shared memory and the second look at each vertex take.
 - **The meshlet buffer**, one a model (`PackMeshlets`, `render/vulkan/Model.h`), made with its
@@ -2573,7 +2573,8 @@ A [tree](trees.md#a-trees-file) is one draw on the CPU, of the one mesh it is fa
 
 - **Near, it is drawn by its parts.** Each part of each such tree is an instance in a batch of the part's model, whose `GpuInstance` is the tree's. The batch is drawn
   by [meshlets](#drawing-meshlets) with a row of workgroups for each time the part stands in each tree. The task stage culls a row's meshlets, and the mesh stage
-  puts them, by the place it reads from the part's own meshlet buffer (`TreePlaceAt`). So nothing is kept a branch for each tree, and the order drawn is fixed.
+  puts them, by the place it reads from the part's own meshlet buffer (`TreePlaceAt`). So nothing is kept a branch for each tree, and the order drawn is fixed. Their cut is twice
+  as coarse as other models' (`kTreeCut`), which is not seen among so many leaves, and leaves out near half the triangles.
 - **Far off, by its one mesh,** which goes on simplifying as a tree of leaves (`leaves`) down to a few triangles. It takes over where its own leaves are 4 to 3 pixels
   across (`TreePartsShare`), the two dithered into each other as [levels](#fading-in-what-loads-late) are.
 - **Rays and the cascades meet the one mesh** at any distance: one structure a kind, one instance a tree. What rays start from a part is lifted by how large

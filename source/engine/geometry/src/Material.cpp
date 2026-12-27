@@ -510,14 +510,19 @@ std::uint32_t VertexReads(
 	        { return animation.parameter == kEmissive; }))
 		reads &= ~Glsl::kReadsGlow;
 
-	// The variants that read none: any other may.
+	// The variants that read none: any other may. A leaf's normal map finds its own.
 	std::uint32_t lobes = material.variants;
+	bool leaf = false;
 	for (std::size_t bit = 0; bit < program.variants.size(); ++bit)
-		if (const std::string &name = program.variants[bit].name;
-		    name == "doubleSided" || name == "through")
+	{
+		const std::string &name = program.variants[bit].name;
+		const bool through = name == "through";
+		leaf = leaf || (through && (material.variants & (1u << bit)) != 0);
+		if (through || name == "doubleSided")
 			lobes &= ~(1u << bit);
+	}
 	if (lobes == 0 &&
-	    (program.hit == ProgramHit::Triplanar || material.textures[kNormalTexture].empty()))
+	    (program.hit == ProgramHit::Triplanar || leaf || material.textures[kNormalTexture].empty()))
 		reads &= ~Glsl::kReadsTangent;
 	return reads;
 }

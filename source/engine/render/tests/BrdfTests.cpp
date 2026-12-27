@@ -509,7 +509,7 @@ TEST_CASE("BRDF: the default program's variants are the lobes, in brdf.glsl's bi
 
 	// Last, a leaf's light through it, mesh.frag's kVariantThrough, by its kThrough parameter.
 	CHECK(program.variants[12].name == "through");
-	CHECK(program.parameters.at(25).name == "through");
+	CHECK(program.parameters.at(26).name == "through");
 	CHECK(Jettison::Geometry::BlendOf(program, bit(12)) == ProgramBlend::Opaque);
 }
 
