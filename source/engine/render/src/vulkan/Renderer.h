@@ -20,6 +20,7 @@
 #include "GradeBlend.h"
 #include "vulkan/DeviceContext.h"
 #include "vulkan/Environment.h"
+#include "vulkan/FrameMean.h"
 #include "vulkan/GpuProfiler.h"
 #include "vulkan/Owned.h"
 #include "vulkan/PipelineCache.h"
@@ -77,6 +78,9 @@ struct ShownScreen;
 // The frame's meshlet counts (meshlets.glsl's MeshletCounts): two words a view, its triangles drawn
 // and then its meshlets, and one for the camera's meshlets left out as hidden.
 inline constexpr std::uint32_t kMeshletCountWords = 2 * kMeshletViews + 1;
+
+// The least samples of a recorded frame whose mean is smooth with none of the frames' histories.
+inline constexpr std::uint32_t kSamplesWithoutHistory = 8;
 
 // The frame, as the declared pass list docs/rendering.md describes ("The frame"): the sun's
 // shadow cascades, each a depth-only rendering of every draw into one layer of the shadow map; the
@@ -1004,6 +1008,24 @@ class Renderer : private GradeTables
 
 	void RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t imageIndex);
 
+	// Whether the frame is one of several whose mean is shown.
+	bool MeansSamples() const
+	{
+		return m_sample && m_sample->count > 1;
+	}
+
+	// Whether so many are summed that each is drawn by itself: temporal anti-aliasing and the histories of
+	// soft shadows and glossy reflections smooth a frame by those before it, which is softer than the mean,
+	// and slower to follow what moves (docs/recording.md, "Many drawn for each written").
+	bool MeansWithoutHistory() const
+	{
+		return m_sample && m_sample->count >= kSamplesWithoutHistory;
+	}
+
+	// The mean the frame is a sample of, made ready: begun again at its first, and where the camera was cut
+	// to another view within it, so that no picture is of two.
+	void PlanMean(const CameraView &camera, double seconds);
+
 	// A full-screen post pass: one triangle into a target, its images in its post set
 	// and its values as push constants; tested against the copied stencil, read-only, when one is
 	// given; loading what is there when it blends over it.
@@ -1203,6 +1225,7 @@ class Renderer : private GradeTables
 	// Filtered between levels too, and with every level: the opaque copy.
 	Owned<VkSampler> m_opaqueCopySampler;
 	PipelineRef m_outputPipeline;
+	RenderState m_outputState;
 	PipelineRef m_ssaoPipeline;
 	PipelineRef m_ssaoBlurPipeline;
 
@@ -1729,6 +1752,7 @@ class Renderer : private GradeTables
 
 	// What the frame is to a recording, from the first told of on, and the last kept that was read back.
 	std::optional<FrameSample> m_sample;
+	std::unique_ptr<FrameMean> m_pMean;
 	Screenshot m_recorded;
 
 	VkFormat m_depthFormat{VK_FORMAT_UNDEFINED};

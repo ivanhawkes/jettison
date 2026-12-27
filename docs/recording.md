@@ -19,7 +19,21 @@ settings.
 | `--from`, `--to` | The run's times it begins and ends at, in seconds: 0, and the end is asked for |
 | `--size` | 3840x2160, whatever the monitor |
 | `--rate` | 60 pictures a second; a ratio too, as 60000/1001 |
+| `--samples`, `--shutter` | Frames drawn for each picture, which is [their mean](#many-drawn-for-each-written), over this share of its time: 1 and 0.5 |
+| `--best` | [Every costly setting at its best](#at-its-best) |
+| `--gpu` | A graphics card to draw on, by part of its name; again for each |
+| `--stretch`, `--lead` | The seconds each engine makes at a time, 30, and draws unwritten before them, 5 |
 | `--quality`, `--preset` | x264's `-crf`, 16, and its preset, `medium` |
+
+A preview is one frame a picture. The video itself is `--best --samples 16`, on every card there is:
+
+```bash
+scripts/record-video.py film.mp4 --to 600 --best --samples 16 --gpu 5070 --gpu 5060 -- \
+    build/clang-release/source/samples/ground/ground --run "sequence moves"
+```
+
+It says first what it will draw: ten minutes at 60 a second is 36,000 pictures, or 576,000 frames at 16 each, near five hours on
+one card if each takes 30 ms.
 
 The encoder is `ffmpeg`, a program of its own: the engine neither holds nor links one. The settings are those YouTube
 recommends for an upload ([its help](https://support.google.com/youtube/answer/1722171), read 2026-12-27): H.264 High
@@ -28,8 +42,25 @@ its index first and no edit list. It sets no limit on the bit rate, so the quali
 to say that AAC's first 1,024 samples are the encoder's own, as many are taken from the sound's start, and what follows is in
 step.
 
-The video is written under another name and takes its own once it is whole: the engine and the encoder ended well, and it
+The video is written under another name and takes its own once it is whole: the engines and the encoders ended well, and it
 has every picture asked for. A run that failed leaves none.
+
+### In stretches
+
+The sound is mixed first, in one run for the whole video that draws nothing. Then the pictures are made in stretches,
+each by a run of its own, and each card takes the next as it finishes one, so a faster card does more and no picture
+is shared between two. A stretch ends at a cut where there is one within half its length: the run that mixes the sound logs those the
+camera makes. The stretches are joined as they are, with the sound.
+
+They are kept in `<out>.parts` until the video is made. A video that was stopped, or failed, goes on with those it lacks
+when the same command is given again. The folder is bound to the command and to the program's file, and another's are
+refused rather than mixed in or thrown away; content that has changed is not noticed, so delete the folder then.
+
+Each run goes from the world's start, undrawn until its lead, so a stretch far into a long video takes the time its simulation
+does first. A run's frames are numbered by their time, so its samples are where they would have been. Measured on the ground
+sample at 640 x 360, a picture on either side of a join and the same picture of a run in one piece differ by at most 2 levels of 255 at sixteen
+samples and 4 at one. Smoke that lives longer than the lead is thinner after a join: give it a longer one.
+The RTX 5070 Ti and the RTX 5060 Ti drew the same pictures to the byte; a card of another make rounds otherwise.
 
 ## What the engine does
 
@@ -46,7 +77,7 @@ A recording is offscreen and unheard. It draws as every run with a fixed step do
 
 **Time.** The first picture is of the time `from`, and there is none of `to`. The run goes from its own start
 always, since a world cannot be jumped into: until five seconds before `from` it draws nothing, which is quick, and
-from there it draws without writing, so that what builds up over frames has settled. The particles' births go on in their
+from there (`--record-lead`) it draws without writing, so that what builds up over frames has settled. The particles' births go on in their
 order meanwhile. Times are counted in pictures and not summed, so neither the picture nor the sound drifts.
 
 **Whole pictures.** After each picture the run waits for the graphics card and asks whether it had all its view
@@ -54,8 +85,45 @@ wanted: a level of detail or a texture not in yet, or a view with no history, as
 is drawn again, its history kept, until it has, or until nothing more is on its way. So no picture shows a thing
 sharpening, and nothing is faded in for having come late.
 
+### Many drawn for each written
+
+`--record-samples <n>` draws `n` frames for each picture, which is their mean: motion blurs as it does on film, edges are
+smooth, and the grain of what is traced by few rays goes. Each is of a time of its own, spread evenly over the open part
+of the shutter, which is half the picture's step from its start, or the share `--record-shutter` gives. The simulation, the sequences
+and the films are shown at those times and otherwise do what they do. A console line runs, and a shot is cut, on
+a picture's own time: a tick there draws nothing and comes before the samples. Where the camera is cut within them, by a shot whose length is
+no whole number of pictures, the picture is of the view cut to alone.
+
+- **The mean is of linear light, before the tonemap** (`FrameMean`), as light falls on film while a shutter is open:
+  a lamp that streaks across the frame leaves its light along the streak, where a mean after the tonemap, which has already
+  cut the lamp to white, would leave a grey smear. The lens and the bloom are in it, for each is of the moment. The exposure is the last sample's
+  for all of them, as a camera has one for a picture, so one that moves on within the shutter weighs no sample more; the grade, the
+  letterbox, a fade and the UI are laid over the mean once. It stays on the graphics card, in two images of 32-bit floats (253 MiB
+  at 3840 x 2160), and only the picture written is read back.
+- **From eight samples, no frame is smoothed by those before it.** Temporal anti-aliasing, and the histories of soft shadows and
+  glossy reflections, are for one frame a picture. In a mean they are softer than it and trail what moves. Measured on a truss turning
+  once a second over a deck, 960 x 540, against 1,024 samples with no history at all, in 8-bit levels (the root of the mean square):
+
+  | Samples | With the histories | Without |
+  | --- | --- | --- |
+  | 1 | 20.3 | |
+  | 16 | 12.8 | 4.9 |
+
+  A soft shadow keeps a blur of one pixel (`kMeanShadowBlur`), which takes out the grain that sixteen rays a pixel leave in a wide edge: its
+  error there is 2.6 with it and 1.9 without, but as a softness and not as grain.
+  Fewer samples than eight keep all three, as a preview should look like what is played.
+
 **Failure.** A closed pipe, a full disk or a run that something ends early ends the program in failure, saying which.
 What was written until then may look whole and is not: the exit status says so, and the script goes by it.
+
+## At its best
+
+`--best` turns on, in any run, what is otherwise chosen for a frame rate: shadows, ambient occlusion and reflections by rays,
+soft shadows, glossy reflections at `high`, cinematic hair, a level of detail's error held to a quarter of a pixel
+(`kBestLodThreshold`), and 4 GiB for geometry and 6 GiB for textures. What a flag of its own says stands over it.
+
+At 3840 x 2160 on a card of 16 GB the test content's station kit, its polished interior and the ground sample each draw so, at 2.4 GiB with sixteen
+samples a picture (2026-12-27): the budgets are limits, taken only as content needs them.
 
 ## Source
 

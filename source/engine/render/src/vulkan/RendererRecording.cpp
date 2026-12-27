@@ -27,6 +27,8 @@ bool Renderer::SampleWhole()
 const Screenshot *Renderer::KeepSample()
 {
 	FrameData &frame = m_frames[LastSlot()];
+	if (MeansSamples())
+		m_pMean->Keep();
 	if (!m_sample || !m_sample->written)
 		return nullptr;
 	if (!frame.screenshotPending)

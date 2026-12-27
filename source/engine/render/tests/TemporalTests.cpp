@@ -271,6 +271,35 @@ TEST_CASE("Temporal: the camera jumps where it is put, not where what it rides c
 }
 
 
+TEST_CASE("Temporal: a camera is cut to another view, and not turned to it, by how fast it is")
+{
+	constexpr double kSampleSeconds = 1.0 / 60.0 / 32.0;
+	CameraView last;
+	last.position = {1.0e9, 0.0, 0.0};
+	const auto turned = [&](double radians)
+	{
+		CameraView now = last;
+		now.orientation = glm::angleAxis(radians, glm::dvec3{0.0, 1.0, 0.0}) * last.orientation;
+		return CameraCut(last, now, kSampleSeconds);
+	};
+	CHECK_FALSE(turned(0.0));
+
+	// A whip pan of a quarter turn in a seventh of a second, and a cut to the side or right round.
+	CHECK_FALSE(turned(11.0 * kSampleSeconds));
+	CHECK(turned(0.05));
+	CHECK(turned(-1.5));
+	CHECK(turned(3.1));
+
+	// The same view told of by the opposite quaternion.
+	CameraView opposite = last;
+	opposite.orientation = -last.orientation;
+	CHECK_FALSE(CameraCut(last, opposite, kSampleSeconds));
+	CameraView far = last;
+	far.position.x += 2.0 * kCutDistance;
+	CHECK(CameraCut(last, far, kSampleSeconds));
+}
+
+
 TEST_CASE("Temporal: a line a pixel wide is thin, and the edge or the middle of a surface is not")
 {
 	const auto thin = [](const char (&rows)[10])

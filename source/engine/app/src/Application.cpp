@@ -97,6 +97,10 @@ constexpr std::uint32_t kBenchmarkWarmUp = 60;
 // ms a frame let it in every time. Nothing loading is shown, and a benchmark's timed frames are not
 // paused.
 constexpr std::chrono::milliseconds kOffscreenLoadingPause{2};
+
+// The pixels a level of detail's error may cover in a run at its best (--best): with a picture of many samples,
+// each off by a part of a pixel, a quarter is past what any of them shows.
+constexpr float kBestLodThreshold = 0.25f;
 constexpr Core::Category kShell{"shell"};
 
 
@@ -1483,6 +1487,8 @@ void Application::InitRenderer()
 	// What a recording draws has waited for all that loads, so nothing is seen to come late.
 	if (m_recorder)
 		m_pRenderer->SetFadeInSeconds(0.0f);
+	if (m_arguments.best)
+		m_pRenderer->SetLodThreshold(kBestLodThreshold);
 	m_devTools.console.monoFace = m_pRenderer->ConsoleFace();
 	BeginPrefetch();
 }
@@ -1883,6 +1889,8 @@ void Application::RunCommandLine(const std::string &line)
 void Application::RenderRecorded(
     std::span<const Render::ScreenSource> screens, double presentationTime)
 {
+	m_recorder->See(Render::ActiveCameraView(m_pScene->Registry()));
+
 	// A layer the UI saves is drawn once, in the frame that has it.
 	static const Render::Overlay kNoOverlay;
 	const Render::Overlay &overlay = m_pUi ? m_pUi->Overlay() : kNoOverlay;
@@ -1938,7 +1946,8 @@ void Application::Tick()
 		std::this_thread::sleep_until(
 		    m_pacer.Due(FramePacer::Clock::now(), m_display ? m_display->FrameLimit() : 0.0));
 	}
-	RunDueCommands();
+	if (!m_recorder || m_recorder->TakesLines())
+		RunDueCommands();
 	double deltaTime = 0.0;
 	if (m_recorder)
 	{

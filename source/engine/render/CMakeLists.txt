@@ -85,6 +85,8 @@ jettison_add_module(render
 		src/vulkan/Enumerate.h
 		src/vulkan/Environment.cpp
 		src/vulkan/Environment.h
+		src/vulkan/FrameMean.cpp
+		src/vulkan/FrameMean.h
 		src/vulkan/GpuProfiler.cpp
 		src/vulkan/GpuProfiler.h
 		src/vulkan/MaterialCache.cpp

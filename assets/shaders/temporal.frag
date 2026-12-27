@@ -22,6 +22,10 @@ layout(std430, set = 0, binding = 26) readonly buffer LastDepths
 	uint lastDepths[];
 };
 
+// post.parameters, x: 1 for each pixel's own sample as it is, with nothing of its neighbours or of the frames
+// before.
+#include "post_pass.glsl"
+
 layout(location = 0) in vec2 fragUv;
 layout(location = 0) out vec4 outColor;
 
@@ -74,6 +78,11 @@ void main()
 		drawn[index] = texelFetch(sceneColour, at, 0);
 		drawn[index].rgb = Sane(drawn[index].rgb);
 		brightest = max(brightest, max(max(drawn[index].r, drawn[index].g), drawn[index].b));
+	}
+	if (post.parameters.x != 0.0)
+	{
+		outColor = vec4(drawn[4].rgb, PackHistory(1.0, 0.0, false));
+		return;
 	}
 	float share = CompressionShare(brightest);
 

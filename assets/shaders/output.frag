@@ -21,6 +21,12 @@ layout(set = 1, binding = 5) uniform sampler2D depthOfField;
 layout(set = 1, binding = 6) uniform sampler2D sceneDepth;
 layout(set = 1, binding = 7) uniform sampler3D sequenceGrade;
 
+#if defined(ADDS_SAMPLE) || defined(SHOWS_MEAN)
+// A recorded frame's samples, their light summed as it was before any exposure, and how many they are in alpha
+// (FrameMean).
+layout(set = 2, binding = 0) uniform sampler2D samples;
+#endif
+
 layout(push_constant) uniform Output
 {
 	// A colour over the scene and how much of it, from 0 to 1: a jump's effect.
@@ -29,7 +35,8 @@ layout(push_constant) uniform Output
 	// pass has to do the sRGB encoding itself; w: the strength of the grade blended to, 0 for none.
 	vec4 settings;
 	// x: the letterbox's bars, each a share of the frame's height; y: the strength of the grade blended
-	// from, 0 for none; z: the share of the grade blended to in the mix, 1 for all of it.
+	// from, 0 for none; z: the share of the grade blended to in the mix, 1 for all of it; w: 1 where a
+	// sample is the first of its mean.
 	vec4 frame;
 	// Depth of field: x the focus in metres, y the f-number, z how much of it is shown, 0 for none.
 	vec4 lens;
@@ -40,10 +47,10 @@ layout(push_constant) uniform Output
 layout(location = 0) in vec2 fragUv;
 layout(location = 0) out vec4 outColor;
 
-void main()
+// The scene's light through the lens and with its bloom, in the display's whites.
+vec3 SceneLight(ivec2 pixel)
 {
 	vec3 scene = texture(hdrColor, fragUv).rgb;
-	ivec2 pixel = ivec2(gl_FragCoord.xy);
 	float strength = outputSettings.settings.y;
 	float lensShown = outputSettings.lens.z;
 	if ((strength > 0.0 || lensShown > 0.0) &&
@@ -62,7 +69,23 @@ void main()
 		if (strength > 0.0)
 			scene = ApplyBloom(scene, texture(bloom, fragUv).rgb, strength);
 	}
-	scene = max(scene, vec3(0.0));
+	return max(scene, vec3(0.0));
+}
+
+void main()
+{
+	ivec2 pixel = ivec2(gl_FragCoord.xy);
+#ifdef ADDS_SAMPLE
+	vec4 before = outputSettings.frame.w != 0.0 ? vec4(0.0) : texelFetch(samples, pixel, 0);
+	outColor = before + vec4(SceneLight(pixel) / exposure.scale, 1.0);
+#else
+#ifdef SHOWS_MEAN
+	// All by the last sample's exposure, as a camera has one for the whole of a picture.
+	vec4 sum = texelFetch(samples, pixel, 0);
+	vec3 scene = sum.rgb / sum.a * exposure.scale;
+#else
+	vec3 scene = SceneLight(pixel);
+#endif
 	bool linear = frame.counts.y == kDebugViewLinear || frame.counts.y == kDebugViewMotion ||
 	              frame.counts.y == kDebugViewSunShadow;
 	vec3 display = clamp(linear ? scene : TonemapPbrNeutral(scene), 0.0, 1.0);
@@ -113,4 +136,5 @@ void main()
 	if (gl_FragCoord.y < bar || gl_FragCoord.y > height - bar)
 		display = vec3(0.0);
 	outColor = vec4(outputSettings.settings.z != 0.0 ? LinearToSrgb(display) : display, 1.0);
+#endif
 }

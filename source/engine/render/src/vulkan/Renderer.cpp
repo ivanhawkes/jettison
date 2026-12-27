@@ -173,6 +173,10 @@ constexpr VkDeviceSize kExposureReadBytes = offsetof(GpuExposure, metered);
 constexpr std::uint32_t kExposureBinding = 31;
 constexpr std::uint32_t kFinishedFrameBinding = 32;
 
+// The widest blur of a soft shadow, in pixels, in a sample of a mean that takes no history: what is left of the
+// grain of its rays once that many are summed.
+constexpr float kMeanShadowBlur = 1.0f;
+
 // How many times as rough as a sharp ray is right for the glossy reflections reach (docs/rendering.md,
 // "Glossy reflections").
 constexpr float kGlossyReach = 2.0f;
@@ -1255,6 +1259,7 @@ void Renderer::CreatePassList()
 	         {m_stencilCopyResource, Usage::StencilRead},
 	         {m_depthOfFieldResource, Usage::SampledFragment},
 	         {m_depthCopyResource, Usage::SampledFragment},
+	         {m_exposureResource, Usage::StorageReadFragment},
 	         {m_swapchainResource, Usage::ColorAttachment},
 	         {m_uiStencilResource, Usage::StencilAttachment}}));
 
@@ -2267,6 +2272,7 @@ void Renderer::CreatePipelines()
 	output.colorFormat = m_pSwapchain->GetImageFormat();
 	output.stencilFormat = m_uiStencilFormat;
 	m_outputPipeline = m_pPipelines->Get({"output", output, m_postLayout});
+	m_outputState = output;
 }
 
 
@@ -2302,6 +2308,7 @@ bool Renderer::RecreateSwapchain()
 	if (m_pSwapchain->GetImageFormat() != format)
 		throw std::runtime_error("the swapchain's format changed when it was recreated");
 	m_targets = {};
+	m_pMean.reset();
 	m_pOverlay->ReleaseTargets();
 	CreateTargets();
 	WritePostSets();
@@ -2706,10 +2713,14 @@ void Renderer::PlanHistory(
 	m_clockRuns = !held && !wasHeld;
 	m_frameHistory = m_lastView && m_clockRuns && m_lastView->entity == m_frameView.entity &&
 	                 !CameraJumped(m_lastView->camera, camera);
-	m_jitterIndex = m_frameHistory ? m_jitterIndex + 1 : 0;
+	m_jitterIndex = m_sample ? m_sample->turn : m_frameHistory ? m_jitterIndex + 1 : 0;
 
 	// The rays' debug view is drawn over the frame, with nothing to smooth it.
-	m_jitter = m_debugView == DebugView::Rays ? glm::vec2{0.0f} : TemporalJitter(m_jitterIndex);
+	m_jitter = m_debugView == DebugView::Rays ? glm::vec2{0.0f}
+	           : MeansSamples()               ? SampleJitter(m_sample->index)
+	                                          : TemporalJitter(m_jitterIndex);
+	if (MeansSamples())
+		PlanMean(camera, seconds);
 	const VkExtent2D extent = m_targets.extent;
 	constants.projection = Jittered(
 	    constants.projection, m_jitter,
@@ -5368,6 +5379,7 @@ void Renderer::RecordTemporalResolve(const FrameData &frame, VkCommandBuffer com
 	pass.extent = m_targets.extent;
 	pass.pipeline = m_temporalPipeline;
 	pass.set = kPostTemporal;
+	pass.first.x = MeansWithoutHistory() ? 1.0f : 0.0f;
 	RecordFullscreen(frame, commandBuffer, pass);
 }
 
@@ -5953,6 +5965,21 @@ void Renderer::RecordTransparent(
 }
 
 
+void Renderer::PlanMean(const CameraView &camera, double seconds)
+{
+	if (!m_pMean)
+		m_pMean = std::make_unique<FrameMean>(
+		    m_pDeviceContext, *m_pPipelines, m_targets.extent,
+		    FrameMean::Output{
+		        .sets = {m_frameSetLayout, m_postSetLayout},
+		        .pushBytes = sizeof(PostPushConstants),
+		        .state = m_outputState,
+		        .sampler = m_outputSampler});
+	if (m_sample->index == 0 || (m_lastView && CameraCut(m_lastView->camera, camera, seconds)))
+		m_pMean->Restart();
+}
+
+
 void Renderer::RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffer, uint32_t imageIndex)
 {
 	VkRenderingAttachmentInfo color{};
@@ -5981,6 +6008,21 @@ void Renderer::RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffe
 	rendering.pColorAttachments = &color;
 	rendering.pStencilAttachment = &stencil;
 
+	const std::array<VkDescriptorSet, 2> sets{frame.frameSet, m_postSets[m_currentFrame][kPostOutput]};
+	const bool mean = MeansSamples();
+	const PostPushConstants output{
+	    glm::vec4{m_fadeColor, m_fade},
+	    glm::vec4{0.0f, m_bloom, m_pSwapchain->EncodesSrgb() ? 0.0f : 1.0f, m_grade.Strength()},
+	    glm::vec4{
+	        m_letterbox, m_grade.FromStrength(), m_grade.Mix(), mean && m_pMean->Restarts() ? 1.0f : 0.0f},
+	    glm::vec4{m_focus, m_fNumber, m_depthOfFieldShown, 0.0f},
+	    glm::vec4{m_grade.SequenceStrength(), m_grade.SequenceWeight(), 0.0f, 0.0f}};
+	if (mean)
+	{
+		SetViewport(commandBuffer);
+		m_pMean->Record(commandBuffer, sets, &output);
+	}
+
 	// A frame whose UI has layers draws the scene into the overlay's base layer, which the overlay
 	// copies into the swapchain image once its layers are composited (OverlayRenderer::Record).
 	if (m_pOverlay->Layered(m_currentFrame))
@@ -5989,16 +6031,11 @@ void Renderer::RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffe
 		vkCmdBeginRendering(commandBuffer, &rendering);
 	SetViewport(commandBuffer);
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_outputPipeline);
-	const std::array<VkDescriptorSet, 2> sets{frame.frameSet, m_postSets[m_currentFrame][kPostOutput]};
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_postLayout, 0,
 	    static_cast<uint32_t>(sets.size()), sets.data(), 0, nullptr);
-	const PostPushConstants output{
-	    glm::vec4{m_fadeColor, m_fade},
-	    glm::vec4{0.0f, m_bloom, m_pSwapchain->EncodesSrgb() ? 0.0f : 1.0f, m_grade.Strength()},
-	    glm::vec4{m_letterbox, m_grade.FromStrength(), m_grade.Mix(), 0.0f},
-	    glm::vec4{m_focus, m_fNumber, m_depthOfFieldShown, 0.0f},
-	    glm::vec4{m_grade.SequenceStrength(), m_grade.SequenceWeight(), 0.0f, 0.0f}};
+	if (mean)
+		m_pMean->BindOutput(commandBuffer);
 	vkCmdPushConstants(
 	    commandBuffer, m_postLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(output), &output);
 	vkCmdDraw(commandBuffer, 3, 1, 0, 0);
@@ -6096,7 +6133,8 @@ void Renderer::RecordSoftShadows(
 
 	// Where in a pixel its sample is, and whether there is a history.
 	const glm::vec2 sample = kPixelCentre - m_jitter;
-	const float history = (lamp ? m_lastSoftLamps : m_lastSoftShadows) ? 1.0f : 0.0f;
+	const float history =
+	    (lamp ? m_lastSoftLamps : m_lastSoftShadows) && !MeansWithoutHistory() ? 1.0f : 0.0f;
 	FullscreenPass pass;
 	pass.extent = m_targets.extent;
 	if (passIndex == passes.rays)
@@ -6133,7 +6171,7 @@ void Renderer::RecordSoftShadows(
 			pass.set = down ? kPostLampBlur : kPostLampBlurAcross;
 		else
 			pass.set = down ? kPostShadowBlur : kPostShadowBlurAcross;
-		pass.first = {sample, down ? 1.0f : 0.0f, 0.0f};
+		pass.first = {sample, down ? 1.0f : 0.0f, MeansWithoutHistory() ? kMeanShadowBlur : 0.0f};
 	}
 	RecordFullscreen(frame, commandBuffer, pass);
 }
@@ -6145,7 +6183,7 @@ void Renderer::RecordGlossy(
 	if (!m_frameGlossy)
 		return;
 	const glm::vec2 sample = kPixelCentre - m_jitter;
-	const float history = m_lastGlossy ? 1.0f : 0.0f;
+	const float history = m_lastGlossy && !MeansWithoutHistory() ? 1.0f : 0.0f;
 	FullscreenPass pass;
 	pass.extent = m_targets.extent;
 

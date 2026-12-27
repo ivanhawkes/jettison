@@ -66,6 +66,10 @@ std::optional<double> ParsePositive(std::string_view text)
 }
 
 
+// The most frames drawn for one picture: past any that show.
+constexpr std::uint32_t kMostRecordSamples = 1024;
+
+
 // A positive number, or a ratio of two, as a frame's share of a second is best given: "1/60",
 // "1001/60000".
 std::optional<double> ParseStep(std::string_view text)
@@ -76,6 +80,28 @@ std::optional<double> ParseStep(std::string_view text)
 	const std::optional<double> above = ParsePositive(text.substr(0, slash));
 	const std::optional<double> below = ParsePositive(text.substr(slash + 1));
 	return above && below ? std::optional{*above / *below} : std::nullopt;
+}
+
+
+// The budgets of a run at its best, in MiB: with the rest of what the renderer holds at 3840 x 2160, within a card of
+// 16 GiB.
+constexpr double kBestGeometryMiB = 4096.0;
+constexpr double kBestTextureMiB = 6144.0;
+
+
+// What --best turns on of what no flag of its own has said.
+void TakeBest(AppArguments &arguments)
+{
+	for (std::optional<bool> *pPart :
+	     {&arguments.ambientOcclusion, &arguments.rayShadows, &arguments.rayOcclusion,
+	      &arguments.rayReflections, &arguments.softShadows, &arguments.cinematicHair})
+		*pPart = pPart->value_or(true);
+	if (!arguments.glossyReflections)
+		arguments.glossyReflections = Render::GlossyReflections::High;
+	if (arguments.geometryBudgetMiB == 0.0)
+		arguments.geometryBudgetMiB = kBestGeometryMiB;
+	if (arguments.textureBudgetMiB == 0.0)
+		arguments.textureBudgetMiB = kBestTextureMiB;
 }
 
 
@@ -143,7 +169,7 @@ void PrintUsage(const char *argv0)
 	             " [--no-sound] "
 	             "[--screenshot <file.png> [--after-frames <n>]]"
 	             " [--frame-step <seconds | ratio>] [--record <from> <to> [--record-pictures <file>] "
-	             "[--record-sound <file.wav>]] [--run [@<frame> | @<seconds>s] <console command>]..."
+	             "[--record-sound <file.wav>] [--record-samples <n>] [--record-shutter <share>] [--record-lead <seconds>]] [--best] [--run [@<frame> | @<seconds>s] <console command>]..."
 	             " [--offscreen] [--parallel-systems]\n";
 }
 } // namespace
@@ -313,6 +339,38 @@ std::optional<AppArguments> ParseAppArguments(
 			record.from = *from;
 			record.to = *to;
 		}
+		else if (argument == "--record-samples" && index + 1 < argc)
+		{
+			const auto samples = Core::ParseNumber<std::uint32_t>(argv[++index]);
+			if (!samples || *samples == 0 || *samples > kMostRecordSamples)
+			{
+				PrintUsage(argv[0]);
+				return std::nullopt;
+			}
+			record.samples = *samples;
+		}
+		else if (argument == "--record-shutter" && index + 1 < argc)
+		{
+			const auto shutter = ParsePositive(argv[++index]);
+			if (!shutter || *shutter > 1.0)
+			{
+				PrintUsage(argv[0]);
+				return std::nullopt;
+			}
+			record.shutter = *shutter;
+		}
+		else if (argument == "--record-lead" && index + 1 < argc)
+		{
+			const auto lead = Core::ParseNumber<double>(argv[++index]);
+			if (!lead || !(*lead >= 0.0))
+			{
+				PrintUsage(argv[0]);
+				return std::nullopt;
+			}
+			record.lead = *lead;
+		}
+		else if (argument == "--best")
+			arguments.best = true;
 		else if (argument == "--record-pictures" && index + 1 < argc)
 			record.pictures = std::filesystem::absolute(argv[++index]);
 		else if (argument == "--record-sound" && index + 1 < argc)
@@ -349,6 +407,8 @@ std::optional<AppArguments> ParseAppArguments(
 			return std::nullopt;
 		}
 	}
+	if (arguments.best)
+		TakeBest(arguments);
 	if (record.to > 0.0 || !record.pictures.empty() || !record.sound.empty())
 	{
 		arguments.record = std::move(record);

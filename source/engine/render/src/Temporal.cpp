@@ -1,5 +1,8 @@
 #include <jettison/render/Temporal.h>
 
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/quaternion.hpp>
+
 #include <algorithm>
 
 namespace Jettison::Render
@@ -15,6 +18,9 @@ namespace
 {
 constexpr std::uint32_t kPhases{Glsl::kTemporalPhases};
 static_assert(kMostGone == Glsl::kMostGone);
+
+// No two samples are taken as nearer in time than this: two at one time turn by a rounding.
+constexpr double kLeastCutSeconds = 1.0e-4;
 
 
 // An index's digits in the base, mirrored about the point.
@@ -32,8 +38,14 @@ float RadicalInverse(std::uint32_t index, std::uint32_t base)
 
 glm::vec2 TemporalJitter(std::uint32_t index)
 {
+	return SampleJitter(index % kPhases);
+}
+
+
+glm::vec2 SampleJitter(std::uint32_t index)
+{
 	// From 1: the sequence's first is the corner in both.
-	const std::uint32_t phase = index % kPhases + 1;
+	const std::uint32_t phase = index + 1;
 	return glm::vec2{RadicalInverse(phase, 2), RadicalInverse(phase, 3)} - 0.5f;
 }
 
@@ -44,6 +56,20 @@ glm::mat4 Jittered(glm::mat4 projection, const glm::vec2 &jitter, const glm::vec
 	projection[2][0] -= 2.0f * jitter.x / viewport.x;
 	projection[2][1] -= 2.0f * jitter.y / viewport.y;
 	return projection;
+}
+
+
+double TurnBetween(const CameraView &last, const CameraView &now)
+{
+	const double turned = glm::angle(glm::normalize(glm::conjugate(last.orientation) * now.orientation));
+	return std::min(turned, glm::two_pi<double>() - turned);
+}
+
+
+bool CameraCut(const CameraView &last, const CameraView &now, double seconds)
+{
+	return CameraJumped(last, now) ||
+	       TurnBetween(last, now) > kCutTurn * std::max(seconds, kLeastCutSeconds);
 }
 
 

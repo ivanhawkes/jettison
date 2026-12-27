@@ -1725,6 +1725,17 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   to change: five seconds drawn and unwritten before a recording's first picture (`kLeadSeconds`), x264 at a quality of
   16. [Recording](recording.md)
 
+- **A picture that is the mean of many is a mean of light, before the tonemap, and takes no history from eight samples** (2026-12-27,
+  J159). A shutter gathers light, so a lamp's streak is as bright as the lamp was; after the tonemap it is a grey smear. The
+  histories are softer than the mean and trail what moves: the measurements are in
+  [recording](recording.md#many-drawn-for-each-written). Best guesses, open to change: a shutter open for half of each picture's step, eight samples
+  (`kSamplesWithoutHistory`), one pixel of blur in a soft shadow's (`kMeanShadowBlur`), and a cut where the camera turns faster than 50 radians a second
+  (`kCutTurn`).
+- **A video is made in stretches, by an engine a card, and joined without being encoded again** (2026-12-27, J159). No frame is shared, so
+  the cards need not be alike, and a run that stopped has lost a stretch and not the video. A frame's place in a pixel and in a
+  light goes by its time and not by what was drawn before it, so a join does not show. Best guesses, open to change: stretches of 30 s
+  that end at a cut within half that, and `--best`'s quarter of a pixel, 4 GiB and 6 GiB. [Recording](recording.md#in-stretches)
+
 ## Build and platform
 
 - **C++20** (2026-11-10). `std::expected` and `std::print` are not available; [coding

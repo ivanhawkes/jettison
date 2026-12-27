@@ -16,6 +16,7 @@
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/core/Log.h>
 #include <jettison/render/Screenshot.h>
+#include <jettison/render/Temporal.h>
 #include <jettison/time/FixedStep.h>
 
 namespace Jettison::App
@@ -24,9 +25,10 @@ namespace
 {
 constexpr Core::Category kRecording{"recording"};
 
-// How long before its first picture a recording draws, unwritten: what builds up over frames, a history or
-// a plume of smoke, is then as it would be had the run been drawn from its start.
-constexpr double kLeadSeconds = 5.0;
+// A camera that turns further than this between two pictures, in radians, or moves further, in metres, than any does
+// that follows something on foot, may have been cut.
+constexpr double kSeenTurn = 0.2;
+constexpr double kSeenMove = 5.0;
 
 // How many times a picture is drawn, with nothing loading, for what its view wants and has not: a frame
 // asks, the next reads and the one after draws it; what is still wanted then has no room.
@@ -74,23 +76,42 @@ std::uint64_t SoundFrameAt(double seconds)
 
 
 RecordTimeline::RecordTimeline(const RecordArguments &recording, double step)
-    : m_step{step}, m_draws{!recording.pictures.empty()}, m_first{FrameAt(recording.from, step)},
+    : m_step{step}, m_shutter{recording.shutter}, m_samples{std::max(recording.samples, 1u)},
+      m_draws{!recording.pictures.empty()}, m_first{FrameAt(recording.from, step)},
       m_end{std::max(FrameAt(recording.to, step), m_first + 1)},
-      m_lead{m_first - std::min(m_first, FrameAt(kLeadSeconds, step))}
+      m_lead{m_first - std::min(m_first, FrameAt(recording.lead, step))}, m_sample{m_samples}
 {
 }
 
 
 RecordTick RecordTimeline::Next()
 {
-	const std::uint64_t frame = m_next++;
 	RecordTick tick;
+	if (m_sample < m_samples)
+	{
+		// Each sample is of the middle of its share of the time the shutter is open.
+		const double along = (static_cast<double>(m_sample) + 0.5) / static_cast<double>(m_samples);
+		tick.time = (static_cast<double>(m_next - 1) + along * m_shutter) * m_step;
+		tick.sounds = true;
+		tick.whole = false;
+		tick.sample = Render::FrameSample{
+		    .written = m_sample + 1 == m_samples, .index = m_sample, .count = m_samples,
+		    .turn = static_cast<std::uint32_t>((m_next - 1) * m_samples + m_sample)};
+		++m_sample;
+		return tick;
+	}
+	const std::uint64_t frame = m_next++;
 	tick.time = static_cast<double>(frame) * m_step;
 	tick.sounds = frame > m_first && frame <= m_end;
 	tick.last = frame >= m_end;
 	tick.skipped = !m_draws || frame < m_lead;
-	if (m_draws && frame >= m_lead && frame < m_end)
-		tick.sample = Render::FrameSample{.written = frame >= m_first};
+	if (!m_draws || frame < m_lead || frame >= m_end)
+		return tick;
+	if (frame >= m_first && m_samples > 1)
+		m_sample = 0;
+	else
+		tick.sample = Render::FrameSample{
+		    .written = frame >= m_first, .turn = static_cast<std::uint32_t>(frame)};
 	return tick;
 }
 
@@ -177,6 +198,22 @@ void Recorder::TakeSound(std::span<const float> interleaved)
 		return;
 	Put(m_sound, m_recording.sound, interleaved.data(), interleaved.size_bytes());
 	m_soundFrames += interleaved.size() / Audio::kMixChannels;
+}
+
+
+bool Recorder::See(const Render::CameraView &view)
+{
+	if (!m_tick.whole || m_seconds == 0.0)
+		return false;
+	const std::optional<Render::CameraView> last = std::exchange(m_seen, view);
+	if (!last || !m_tick.sounds || m_tick.last)
+		return false;
+	const double moved =
+	    glm::length((view.position - view.frameOrigin) - (last->position - last->frameOrigin));
+	if (Render::TurnBetween(*last, view) <= kSeenTurn && moved <= kSeenMove)
+		return false;
+	Core::Log(Core::Severity::Info, kRecording, "Cut at {:.6f} s", m_tick.time);
+	return true;
 }
 
 

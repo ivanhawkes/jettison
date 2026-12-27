@@ -118,8 +118,17 @@ inline constexpr std::uint32_t kDefaultWindowHeight = 1080;
 // A frame of a recording (docs/recording.md).
 struct FrameSample
 {
-	// Read back; one that is not is drawn so that what builds up over frames has settled.
+	// Read back; one that is not is drawn so that what builds up over frames has settled, or is one of
+	// several whose mean the last of them shows.
 	bool written{false};
+
+	// Which it is of how many the frame shown is the mean of, each of its own time.
+	std::uint32_t index{0};
+	std::uint32_t count{1};
+
+	// Its number among the run's frames, by its time and not by what was drawn before it, so that where it is
+	// in a pixel, and its rays in a light, are the same wherever a recording begins.
+	std::uint32_t turn{0};
 };
 
 // What a renderer is made with, before its device exists.

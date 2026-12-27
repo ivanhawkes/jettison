@@ -71,6 +71,20 @@ TEST_CASE("a recording is of a stretch of the run, a picture a frame step, offsc
 	CHECK_FALSE(Parse({"--frame-step", "1/0"}));
 	CHECK_FALSE(Parse({"--frame-step", "/60"}));
 	CHECK_FALSE(Parse({})->record);
+	CHECK(arguments->record->samples == 1);
+	const auto with = [](const std::string &samples, const std::string &shutter)
+	{
+		return Parse(
+		    {"--frame-step", "1/60", "--record", "0", "1", "--record-pictures", "a", "--record-samples",
+		     samples, "--record-shutter", shutter});
+	};
+	REQUIRE(with("16", "0.25"));
+	CHECK(with("16", "0.25")->record->samples == 16);
+	CHECK(with("16", "0.25")->record->shutter == 0.25);
+	CHECK_FALSE(with("0", "0.5"));
+	CHECK_FALSE(with("4000", "0.5"));
+	CHECK_FALSE(with("16", "0"));
+	CHECK_FALSE(with("16", "1.5"));
 
 	// Of nothing, with no step, backwards, of neither, or beside a run of another kind.
 	CHECK(Parse({"--frame-step", "1/60", "--record", "0", "1", "--record-sound", "a.wav"}));
@@ -82,6 +96,31 @@ TEST_CASE("a recording is of a stretch of the run, a picture a frame step, offsc
 	CHECK_FALSE(Parse(
 	    {"--frame-step", "1/60", "--record", "0", "1", "--record-sound", "a.wav", "--screenshot",
 	     "a.png"}));
+}
+
+
+TEST_CASE("a run at its best has every costly part on, but what a flag of its own says")
+{
+	const auto best = Parse({"--best"});
+	REQUIRE(best);
+	CHECK(best->best);
+	CHECK(best->rayShadows == true);
+	CHECK(best->rayOcclusion == true);
+	CHECK(best->rayReflections == true);
+	CHECK(best->softShadows == true);
+	CHECK(best->ambientOcclusion == true);
+	CHECK(best->cinematicHair == true);
+	CHECK(best->glossyReflections == Jettison::Render::GlossyReflections::High);
+	CHECK(best->geometryBudgetMiB > 1024.0);
+	CHECK(best->textureBudgetMiB > 2048.0);
+	const auto some = Parse(
+	    {"--no-soft-shadows", "--best", "--glossy-reflections", "on", "--texture-budget", "512"});
+	REQUIRE(some);
+	CHECK(some->softShadows == false);
+	CHECK(some->glossyReflections == Jettison::Render::GlossyReflections::On);
+	CHECK(some->textureBudgetMiB == 512.0);
+	CHECK(some->rayShadows == true);
+	CHECK_FALSE(Parse({})->rayShadows);
 }
 
 

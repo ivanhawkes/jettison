@@ -20,7 +20,8 @@ layout(set = 1, binding = 4) uniform sampler2D shadowAcross;
 layout(set = 1, binding = 5) uniform sampler2D shadowLamps;
 #endif
 
-// post.parameters, xy: where in a pixel its sample is; z: 1 in the pass down, 0 in the one across.
+// post.parameters, xy: where in a pixel its sample is; z: 1 in the pass down, 0 in the one across; w: the widest
+// radius, in pixels, 0 for as wide as the edge asks.
 #include "post_pass.glsl"
 
 layout(location = 0) out float outLight;
@@ -85,6 +86,8 @@ void main()
 #ifdef LAMP
 	radius = max(radius, edge * kSettledBlur);
 #endif
+	if (post.parameters.w > 0.0)
+		radius = min(radius, post.parameters.w);
 	if (radius < kLeastBlur)
 		return;
 	vec3 point = PointAt(pixel, depth);

@@ -13,6 +13,7 @@
 
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/core/File.h>
+#include <jettison/render/Camera.h>
 #include <jettison/render/Screenshot.h>
 #include <jettison/test/Scratch.h>
 
@@ -111,6 +112,52 @@ TEST_CASE("a recording from the run's start has its first moment, and one of the
 }
 
 
+TEST_CASE("a picture that is the mean of many is of times spread over the shutter, from its own")
+{
+	RecordTimeline timeline{
+	    {.from = 6.0, .to = 6.05, .pictures = "pictures", .samples = 4, .shutter = 0.5}, kStep};
+	std::vector<RecordTick> drawn;
+	double before = 0.0;
+	double sounded = 0.0;
+	int within = 0;
+	for (RecordTick tick; !tick.last;)
+	{
+		tick = timeline.Next();
+		REQUIRE(tick.time >= before);
+		if (tick.sounds)
+			sounded += tick.time - before;
+		before = tick.time;
+
+		// What falls on a frame does so in a tick of its own, before the first sample.
+		if (!tick.whole)
+			++within;
+		else if (!tick.skipped && tick.time > 5.99)
+			CHECK_FALSE(tick.sample);
+		if (tick.sample)
+			drawn.push_back(tick);
+	}
+	CHECK(within == 3 * 4);
+	CHECK(sounded == doctest::Approx(0.05));
+
+	// Five seconds of one a frame, unwritten, and then three pictures of four.
+	REQUIRE(drawn.size() == 300 + 12);
+	CHECK(drawn[299].sample->count == 1);
+	CHECK_FALSE(drawn[299].sample->written);
+	CHECK(drawn[299].sample->turn == 359);
+	for (std::size_t picture = 0; picture < 3; ++picture)
+		for (std::uint32_t sample = 0; sample < 4; ++sample)
+		{
+			const RecordTick &tick = drawn[300 + picture * 4 + sample];
+			CHECK(tick.sample->index == sample);
+			CHECK(tick.sample->count == 4);
+			CHECK(tick.sample->written == (sample == 3));
+			CHECK(tick.sample->turn == (360 + picture) * 4 + sample);
+			const double along = (tick.time / kStep) - 360.0 - static_cast<double>(picture);
+			CHECK(along == doctest::Approx((sample + 0.5) / 8.0));
+		}
+}
+
+
 TEST_CASE("the pictures and the sound of a run are as long as each other, at a step no sample divides")
 {
 	const Test::Scratch scratch{"recorder-tests"};
@@ -171,6 +218,30 @@ TEST_CASE("a picture drawn before it is whole is drawn again, and never twice on
 	CHECK_FALSE(recorder.Keep(false, false));
 	CHECK_FALSE(recorder.Keep(false, false));
 	CHECK(recorder.Keep(false, false));
+}
+
+
+TEST_CASE("a cut within a recording is told of at the picture it falls on, and nothing before or after is")
+{
+	const Test::Scratch scratch{"recorder-tests"};
+	Recorder recorder{
+	    {.from = 1.0, .to = 2.0, .sound = scratch.Path("sound.wav"), .samples = 4}, kStep};
+	std::vector<double> cuts;
+	while (!recorder.Tick().last)
+	{
+		recorder.Advance(false);
+
+		// Turned right round at 0.5 s and 1.5 s, and carried at a kilometre a second all the while.
+		Render::CameraView view;
+		const double time = recorder.Tick().time;
+		view.frameOrigin.x = view.position.x = time * 1000.0;
+		if (time > 0.5 - kStep / 2.0 && time < 1.5 - kStep / 2.0)
+			view.orientation = {0.0, 0.0, 1.0, 0.0};
+		if (recorder.See(view))
+			cuts.push_back(time);
+	}
+	REQUIRE(cuts.size() == 1);
+	CHECK(cuts[0] == doctest::Approx(1.5));
 }
 
 

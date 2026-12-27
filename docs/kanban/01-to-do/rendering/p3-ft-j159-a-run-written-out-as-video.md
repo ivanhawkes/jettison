@@ -18,37 +18,43 @@ report.
 
 The user's (2026-12-27), for Manifest's developer videos (its L134), which go to YouTube at 4K.
 
-## What exists
+## What was built
 
-[Drawing with no display](../../../app-shell.md#the-command-line) at the size asked for, a fixed step a frame that
-waits for loads and for [films](../../../video.md#the-clock), sound mixed by the frame with no device, and one
-screenshot a run or a console line.
+On 2026-12-27, in [recording a run as video](../../../recording.md):
+
+- **`--record <from> <to>`**, with `--record-pictures` and `--record-sound`: a stretch of a fixed-step run, each picture raw to a file or a
+  pipe and the mix to a WAV file. A picture is drawn again at the same time until it has all its view wants. What cannot be written
+  ends the run in failure.
+- **`--record-samples` and `--record-shutter`**: each picture the mean of many frames' light, before the tonemap, on the
+  graphics card.
+- **`--best`**: every costly setting on, with the finest levels of detail.
+- **`scripts/record-video.py`**: ffmpeg on the two, by YouTube's settings; stretches on every card named, ended at the camera's cuts where
+  near, kept until the video is whole and gone on with after a stop; the sound mixed once; the cost said first.
+- **A screen of 3840 pixels a side**, and a film of that size on it.
+
+## What was decided
+
+Best guesses, open to change, are in [decisions](../../../decisions.md#the-app-shell-and-tools). From eight samples a picture, temporal
+anti-aliasing and the histories of soft shadows and reflections are left out, by [measurement](../../../recording.md#many-drawn-for-each-written).
+
+## What was seen
+
+- A truss turning once a second over a deck, at sixteen samples: an even blur, and a shadow with no grain, a quarter as far from 1,024 samples as one
+  frame is. In a wide soft edge likewise.
+- The same run twice gave the same bytes on lavapipe and on the RTX 5070 Ti, at one sample and at eight; and the RTX 5060 Ti gave the 5070 Ti's.
+- A picture on either side of a join is within 2 levels of 255 of a run in one piece at sixteen samples, 4 at one.
+- Ten minutes of the ground sample at 320 x 180 and 60 a second, in five stretches, came out with its 36,000 pictures and
+  28,800,000 frames of sound, 600.000 s of each.
+- 3840 x 2160 with `--best` and sixteen samples holds 2.4 GiB on the RTX 5070 Ti, over the station kit, the polished interior and the
+  ground sample.
+- A film of 3840 x 2160 on a screen that fills a frame of that size shows each of its columns, a pixel wide.
 
 ## What remains
 
-- **A flag that records** from one time to another. The frames go out raw, down a pipe, as they are drawn, and the mix
-  goes to a WAV file. A frame drawn while something loads is not written, as the clocks stand still for it.
-- **The encoder is outside**: a script runs `ffmpeg` on the two and joins them. The engine neither holds nor links it,
-  as with films.
-- **It may be slow, never wrong.** The run waits for the encoder; no frame is dropped or written twice, and memory
-  does not grow with the length.
-- **Better than real time can be** (the user's, 2026-12-27: nothing here need be real time). One switch turns every
-  costly setting to its best. Then each frame written may be the mean of many drawn, 16 say, at times spread over the
-  part of the frame a camera's shutter is open. That gives true motion blur and smooth edges, and takes the noise out
-  of soft shadows and reflections, by the renderer there is. What works by the frames before, as temporal
-  anti-aliasing and the reflections' clean-up do, is checked for a softness that the mean makes needless, and is
-  turned off where it shows. The levels of detail go to their finest.
-- **The cost is said first**: ten minutes at 60 a second is 36,000 frames, or 576,000 drawn at 16 each, near five
-  hours if each takes 30 ms. So a preview is one drawn for each written.
-- **Every graphics card in the machine** (the user's, 2026-12-27). The script cuts the video into short stretches, at
-  the shots' cuts where it can, and runs one engine a card (`--gpu`), each taking the next stretch as it finishes one,
-  so a faster card does more. The stretches are joined at the end. No frame is shared between cards. A stretch starts
-  a little early, unwritten, so that what is built up over frames has settled. The sound is mixed once, for the whole
-  run. A run that was stopped goes on with the stretches it lacks.
-- **4K, checked**: that 3840 x 2160 draws with every costly setting on the 16 GB cards, whatever the monitor.
-- **A larger screen in the world.** [A screen](../../../rendering.md#a-screen-in-the-world) and the film on it are
-  2048 pixels wide at most, too soft where one fills a 4K frame. 3840 is wanted: some 44 MB with its levels, so it is
-  asked for and never the default.
+On a machine with nothing else running, in a release build:
+
+- Ten minutes at 3840 x 2160 and 60 a second, seen and heard through to the end.
+- Two cards against the faster one alone, timed on the same video.
 
 **Done when** a spinning truss written at 16 a frame has an even blur and a soft shadow with no grain in it; ten
 minutes at 3840 x 2160 and 60 frames a second comes out with every frame there and its sound within a frame of the

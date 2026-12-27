@@ -197,8 +197,14 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/prefilter.frag OUTPUT shaders/prefilter_specular.frag DEFINES SPECULAR)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/prefilter.frag OUTPUT shaders/prefilter_irradiance.frag)
+# The output pass over many samples of one recorded frame (docs/recording.md): one adds a sample's light to
+# the rest's, and one shows their mean.
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/output.frag OUTPUT shaders/frame_mean.frag DEFINES ADDS_SAMPLE)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/output.frag OUTPUT shaders/output_mean.frag DEFINES SHOWS_MEAN)
 # Every full-screen program's vertex stage is the one triangle.
-foreach(program IN ITEMS output sky sky_capture atmosphere brdf_lut skin_lut prefilter_specular
+foreach(program IN ITEMS output output_mean frame_mean sky sky_capture atmosphere brdf_lut skin_lut prefilter_specular
 		prefilter_irradiance ssao ssao_rays ssao_blur bloom_down bloom_up outline_seed outline_flood outlines
 		depth_of_field overlay_filter rays_view screen_picture outlines_motion temporal shadow_rays shadow_change
 		shadow_history shadow_blur shadow_rays_lamp shadow_history_lamp shadow_blur_lamp glossy_change

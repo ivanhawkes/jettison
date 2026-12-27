@@ -9,6 +9,7 @@
 #include <span>
 
 #include <jettison/app/AppArguments.h>
+#include <jettison/render/Camera.h>
 #include <jettison/render/IRenderer.h>
 
 namespace Jettison::Render
@@ -30,14 +31,19 @@ struct RecordTick
 	// Whether it is before anything is drawn, so that the renderer's own clocks alone move on.
 	bool skipped{false};
 
+	// Whether its time is a whole number of steps: a sample within the shutter's is not.
+	bool whole{true};
+
 	// Whether the sound of the time up to it is recorded, and whether the recording ends with it.
 	bool sounds{false};
 	bool last{false};
 };
 
 // The ticks of a recorded run in turn (docs/recording.md): whole frames from the run's start, undrawn
-// until shortly before the recording, whose picture n is of the time from + n steps. The times are counted
-// and not summed, so a run begun anywhere has them the same.
+// until shortly before the recording, whose picture n is of the time from + n steps. One that is the mean of
+// many samples has a tick at that time that draws nothing, and then one a sample, so that what falls on a
+// frame, a console line or a cut, is never between two samples of one picture. The times are counted and not
+// summed, so a run begun anywhere has them the same.
 class RecordTimeline
 {
   public:
@@ -53,6 +59,8 @@ class RecordTimeline
 
   private:
 	double m_step;
+	double m_shutter;
+	std::uint32_t m_samples;
 	bool m_draws;
 	std::uint64_t m_first;
 	std::uint64_t m_end;
@@ -60,6 +68,9 @@ class RecordTimeline
 	// The first drawn, before the first recorded.
 	std::uint64_t m_lead;
 	std::uint64_t m_next{0};
+
+	// The picture whose samples are being drawn, m_next's before, and the next of them; none past the last.
+	std::uint32_t m_sample{0};
 };
 
 // Writes a run's pictures and sound from one time to another, as they are made: the pictures raw, one
@@ -83,6 +94,13 @@ class Recorder
 		return m_tick;
 	}
 
+	// Whether a console line due may run before the next tick: none does while a picture's time stands or
+	// between its samples.
+	bool TakesLines() const
+	{
+		return m_kept && m_tick.whole;
+	}
+
 	// The seconds the tick moves the run on.
 	double Seconds() const
 	{
@@ -94,6 +112,11 @@ class Recorder
 
 	// The tick's sound, SoundFrames of it, interleaved.
 	void TakeSound(std::span<const float> interleaved);
+
+	// The view of the tick, whose cuts within the recording are logged, "Cut at <seconds> s", for a script to
+	// join its stretches at (docs/recording.md, "In stretches"). One may be told of that is a fast turn.
+	// Returns whether one was.
+	bool See(const Render::CameraView &view);
 
 	// Whether the picture drawn is to be kept: whole, or, with nothing on its way, as whole as it will be.
 	bool Keep(bool whole, bool loading);
@@ -129,6 +152,7 @@ class Recorder
 	File m_sound;
 	std::uint64_t m_picturesWritten{0};
 	std::uint64_t m_soundFrames{0};
+	std::optional<Render::CameraView> m_seen;
 	std::uint32_t m_width{0};
 	std::uint32_t m_height{0};
 };
