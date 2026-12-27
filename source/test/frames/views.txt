@@ -167,6 +167,9 @@ ground-cave --ground --run sequence|cave-inside
 ground-cliff --ground --run sequence|cliff-foot
 # The north mouth of the hill's tunnel: its wall along the slope, the ground cut for the road, and the lit lining.
 ground-tunnel --ground --run sequence|tunnel
+# The wood's corner (docs/trees.md): beeches of parts by meshlets, light through their leaves, and the wind. Few are in
+# sight, since the software renderer takes minutes over the wood whole.
+ground-wood --ground --run wood|on --run sequence|wood-corner
 # The orbit scene with the engine's saves screen shown in German, every word of it from the engine's
 # tables (assets/strings/de): its title, the empty list's line and the footer, which name
 # two keys (docs/build-and-gates.md, "Tests use the defaults").

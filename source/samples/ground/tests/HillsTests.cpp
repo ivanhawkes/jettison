@@ -658,7 +658,7 @@ TEST_CASE(
 	const glm::dvec3 foot =
 	    std::ranges::max_element(trees, {}, [](const Sample::WoodTree &tree) { return tree.foot.x; })
 	        ->foot;
-	const auto stopsAt = [&](bool stands, bool taken)
+	const auto stopsAt = [&](bool stands, bool taken, bool loaded = false)
 	{
 		constexpr double kFrom = 10.0;
 		Drive drive{foot.x + kFrom, foot.z, 90.0};
@@ -667,10 +667,15 @@ TEST_CASE(
 		if (taken)
 			drive.world.Commands().Push(Sample::GrowWood{false});
 		for (int step = 0; step < 240; ++step)
+		{
 			drive.Step(0.4f);
+			if (loaded && step == 0)
+				drive.world.Load(drive.world.Save());
+		}
 		return drive.At().position.x - foot.x;
 	};
 	CHECK(stopsAt(true, false) > 0.5);
+	CHECK(stopsAt(true, false, true) == stopsAt(true, false));
 	CHECK(stopsAt(false, false) < -5.0);
 	CHECK(stopsAt(true, true) < -5.0);
 }

@@ -1,0 +1,8 @@
+# Out of the wood by its last corner, a few beeches in sight and the rest behind, for ten minutes: the console's sequence
+# wood-corner.
+version: 1
+shots:
+  - duration: 600
+    rail: [[-80, 2.6, -28]]
+    lookAt: [-68, 4.5, -16]
+    fov: [70]
