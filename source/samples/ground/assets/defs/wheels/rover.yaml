@@ -1,0 +1,21 @@
+# How the rover drives, 800 kg on four wheels (docs/physics.md, "Vehicles on wheels").
+version: 1
+hull: [0.8, 0.25, 1.5]
+topSpeed: 12
+# 6 m/s² ahead and in braking, which leaves its wheels the grip to hold a full turn, and 3 astern.
+drive:
+  - {speed: 0, force: 4800}
+reverse: 2400
+brake: 4800
+handbrake: 7200
+steering:
+  # The tangent of 35 degrees: its tightest circle is 2.2 / 0.7, 3.1 m in radius. More is tighter.
+  lock: 0.7
+  cornering: 6
+  lockSeconds: 0.4
+  centreSeconds: 0.25
+wheels:
+  - {mount: [-0.95, 0, -1.1], radius: 0.3, width: 0.26, stands: 0.55, frequency: 2, damping: 0.5, tyre: all-terrain, steer: 1, drive: 1}
+  - {mount: [0.95, 0, -1.1], radius: 0.3, width: 0.26, stands: 0.55, frequency: 2, damping: 0.5, tyre: all-terrain, steer: 1, drive: 1}
+  - {mount: [-0.95, 0, 1.1], radius: 0.3, width: 0.26, stands: 0.55, frequency: 2, damping: 0.5, tyre: all-terrain, drive: 1, handbrake: 1}
+  - {mount: [0.95, 0, 1.1], radius: 0.3, width: 0.26, stands: 0.55, frequency: 2, damping: 0.5, tyre: all-terrain, drive: 1, handbrake: 1}

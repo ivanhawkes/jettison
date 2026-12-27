@@ -31,16 +31,10 @@ class FileSystem;
 namespace Jettison::Sample
 {
 // The ground sample's world (docs/sample-game.md): one frame under a planet's gravity, hills in it with
-// level ground among them, a rover on that, on four wheels (Rover.h), a walker, a character, behind it,
-// before the walker steps up to a landing and a ramp down from it, to one side a lander on its pad, a
-// vehicle with gear and a hatch (Physics::Parts), and ahead a proving ground to drive on (Course.h).
-
-// Half of each side of the rover's hull, its shape's and its drawn one's: 1.6 m wide between its
-// wheels, 0.5 m high and 3 m long.
-inline constexpr glm::vec3 kRoverHalfExtents{0.8f, 0.25f, 1.5f};
-
-// The most its wheels drive it at, in metres a second, at which its engine is at full.
-inline constexpr float kRoverTopSpeed = 12.0f;
+// level ground among them, a rover and a truck on that (Vehicles.h), a walker, a character, behind
+// them, before the walker steps up to a landing and a ramp down from it, to one side a lander on its
+// pad, a vehicle with gear and a hatch (Physics::Parts), and ahead a proving ground to drive on
+// (Course.h).
 
 // The walker's capsule, 1.7 m tall as its model is (models/person.glb): its radius, and half its
 // cylinder's length; its centre stands 85 cm up.
@@ -94,16 +88,17 @@ struct Hills
 Geometry::TerrainIndex ReadHillsIndex(Sim::DefinitionRegistry &definitions);
 Hills ReadHills(const Vfs::FileSystem &files, Sim::DefinitionRegistry &definitions);
 
-// The ground's and the rover's shapes and the frame's gravity, as the world is made: a save names
+// The ground's and the vehicles' shapes and the frame's gravity, as the world is made: a save names
 // them, and the world it is loaded into has them.
-void DefineGround(Physics::PhysicsWorld &physics, const Hills &hills);
+void DefineGround(
+    Physics::PhysicsWorld &physics, const Hills &hills, const Sim::DefinitionRegistry &definitions);
 
 // The ground, a body a cluster, the rover at rest on it, the player at its helm, the walker standing
-// behind it, facing away, to the steps, the lander standing on its gear, its hatch shut, and the
-// proving ground (Course.h) with its gate shut (Jointed.h); returns the rover.
-entt::entity MakeGround(
+// behind it, facing away, to the steps, the lander standing on its gear, its hatch shut, the proving
+// ground (Course.h) with its gate shut (Jointed.h), and every other vehicle defined (Vehicles.h).
+void MakeGround(
     Sim::SimWorld &world, const Physics::VehicleParts &parts, const Geometry::TerrainIndex &hills,
-    Sim::Controller player);
+    const Sim::DefinitionRegistry &definitions, Sim::Controller player);
 
 // The content the sample's things are named in (Sim::Authored): it has the one piece.
 inline constexpr std::string_view kLevel = "ground";
@@ -114,9 +109,6 @@ std::vector<Sim::AuthoredThing> WalkerSteps();
 // Brings the world's steps to the content's: makes them at its start, and for what loads a save of it,
 // once it has, puts them as they are now.
 void MendGround(Sim::SimWorld &world);
-
-// The rover, the one entity the world has with a Sim::Helm, or null for none.
-entt::entity FindRover(const entt::registry &world);
 
 // The ground's bodies, one a cluster.
 std::vector<entt::entity> FindGround(const entt::registry &world);

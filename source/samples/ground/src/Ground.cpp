@@ -26,7 +26,7 @@
 
 #include "Course.h"
 #include "Jointed.h"
-#include "Rover.h"
+#include "Vehicles.h"
 
 namespace Jettison::Sample
 {
@@ -155,14 +155,14 @@ Hills ReadHills(const Vfs::FileSystem &files, Sim::DefinitionRegistry &definitio
 }
 
 
-void DefineGround(Physics::PhysicsWorld &physics, const Hills &hills)
+void DefineGround(
+    Physics::PhysicsWorld &physics, const Hills &hills, const Sim::DefinitionRegistry &definitions)
 {
 	physics.DefineLayers({{std::string{kGroundLayer}, {.meets = {}, .steeredRound = false}}});
 	for (std::size_t cluster = 0; cluster < hills.shapes.size(); ++cluster)
 		physics.DefineShape(hills.index.clusters[cluster].collision, hills.shapes[cluster]);
+	DefineVehicles(physics, definitions);
 	Physics::ShapeDefinition box;
-	box.halfExtents = kRoverHalfExtents;
-	physics.DefineShape("rover", box);
 	box.halfExtents = kLanderHalfExtents;
 	physics.DefineShape(std::string{kLander}, box);
 	box.halfExtents = kPadHalfExtents;
@@ -184,9 +184,9 @@ void DefineGround(Physics::PhysicsWorld &physics, const Hills &hills)
 }
 
 
-entt::entity MakeGround(
+void MakeGround(
     Sim::SimWorld &world, const Physics::VehicleParts &parts, const Geometry::TerrainIndex &hills,
-    Sim::Controller player)
+    const Sim::DefinitionRegistry &definitions, Sim::Controller player)
 {
 	entt::registry &registry = world.Registry();
 	for (const Geometry::TerrainCluster &cluster : hills.clusters)
@@ -199,17 +199,7 @@ entt::entity MakeGround(
 		registry.emplace<Physics::Body>(ground, body);
 	}
 
-	const entt::entity rover = registry.create();
-	registry.emplace<Sim::Transform>(rover, Sim::Transform{{0.0, kRoverStands, 0.0}});
-	registry.emplace<Sim::InFrame>(rover, GroundFrame());
-	Physics::Body body{Physics::BodyKind::Dynamic, "rover"};
-	body.mass = 800.0f;
-	registry.emplace<Physics::Body>(rover, body);
-	registry.emplace<Physics::Velocity>(rover);
-
-	// No Handling, so the flight model leaves it to its wheels (StepRover).
-	registry.emplace<Physics::FlightControls>(rover);
-	registry.emplace<Sim::Helm>(rover, player);
+	registry.emplace<Sim::Helm>(MakeVehicle(registry, definitions, std::string{kRover}), player);
 
 	// Turned about, so its forward, its -Z, is the world's +Z, away from the rover.
 	const entt::entity walker = registry.create();
@@ -243,7 +233,9 @@ entt::entity MakeGround(
 			part.position = part.target = 1.0;
 	MakeCourse(registry);
 	MakeGate(registry);
-	return rover;
+	for (const std::string &name : definitions.Names<VehicleDefinition>())
+		if (name != kRover)
+			MakeVehicle(registry, definitions, name);
 }
 
 
@@ -294,13 +286,6 @@ Stroll StrollAt(double seconds)
 	if (seconds < kStrollStops)
 		return {{0.0f, 0.0f, -kRunSpeed}, false};
 	return {{}, seconds >= kStrollSits};
-}
-
-
-entt::entity FindRover(const entt::registry &world)
-{
-	const auto rovers = world.view<const Sim::Helm>();
-	return rovers.empty() ? entt::entity{entt::null} : rovers.front();
 }
 
 

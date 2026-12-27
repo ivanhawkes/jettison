@@ -2,6 +2,7 @@
 #include "Ground.h"
 #include "Jointed.h"
 #include "Rover.h"
+#include "Vehicles.h"
 
 #include <doctest/doctest.h>
 #include <glm/gtc/quaternion.hpp>

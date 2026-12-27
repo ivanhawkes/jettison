@@ -525,7 +525,7 @@ source:
   with no body the wiser ([height fields](physics.md#height-fields)): the crate crosses without a bump.
 - The strongest material of each square goes into the shape, so a
   [footstep](kanban/03-done/audio-and-animation/p4-ft-j142-footsteps-by-surface.md) or a
-  [wheel](kanban/01-to-do/simulation/p3-ft-j152-wheeled-vehicles.md) learns its surface from the
+  [wheel](physics.md#vehicles-on-wheels) learns its surface from the
   cast it makes already.
 
 ## Making it

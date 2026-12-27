@@ -443,7 +443,7 @@ actions.pilot = [this](bool turning)
 	controls.linear.z = -1.0f;
 	controls.angular.y = turning ? 1.0f : 0.0f;
 	m_smokeControls = controls;
-	return m_rover != entt::null;
+	return m_driven != entt::null;
 };
 ```
 

@@ -1,0 +1,8 @@
+# A still camera before the truck where it stands (defs/vehicles/truck.yaml), for the ground-truck reference
+# view: the console's sequence truck.
+version: 1
+shots:
+  - duration: 20
+    rail: [[4.2, 2.2, -1.2]]
+    lookAt: [9.3, 1.15, 5.6]
+    fov: [42]

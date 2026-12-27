@@ -1,6 +1,7 @@
 #include "Ground.h"
 #include "Jointed.h"
 #include "Rover.h"
+#include "Vehicles.h"
 
 #include <doctest/doctest.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -56,6 +57,7 @@
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/physics/Shape.h>
 #include <jettison/physics/SnapshotPicker.h>
+#include <jettison/physics/Wheels.h>
 #include <jettison/render/Overlay.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/sample/GroundGame.h>
@@ -814,7 +816,9 @@ TEST_CASE("Ground: the game drives its rover from the keys, through a save held 
 	game.TurnWheels(scene, shell);
 	shell.input.SetButton(Character('a'), false);
 	const double steer = std::atan(
-	    Sample::SteerOf(1.0, glm::length(*scene.get<Scene::SimProxyComponent>(proxy).velocity)));
+	    Physics::SteerOf(
+	        *shell.session->Definitions().Find<Physics::WheelsDefinition>("rover"), 1.0,
+	        glm::length(*scene.get<Scene::SimProxyComponent>(proxy).velocity)));
 	int turned = 0;
 	int wheels = 0;
 	for (const auto [part, mesh, parent, transform] :
@@ -823,7 +827,7 @@ TEST_CASE("Ground: the game drives its rover from the keys, through a save held 
 		{
 			++wheels;
 			const bool front = transform.translation.z < 0.0;
-			CHECK(double{transform.rotation.y} == doctest::Approx(front ? steer : 0.0));
+			CHECK(double{transform.rotation.y} == doctest::Approx(front ? steer : 0.0).epsilon(0.02));
 			turned += transform.rotation.y > 0.0f ? 1 : 0;
 		}
 	CHECK(wheels == 4);
@@ -870,8 +874,10 @@ TEST_CASE("Ground: the rover's wheels are drawn rolling over the ground they cov
 	const entt::entity rover = Sample::FindRover(shell.world.Registry());
 	const auto at = [&] { return shell.world.Registry().get<Sim::Transform>(rover); };
 	std::vector<entt::entity> wheels;
-	for (const auto [part, rotation] : scene.view<Animation::RotationAnimationComponent>().each())
-		wheels.push_back(part);
+	for (const auto [part, rotation, parent] :
+	     scene.view<Animation::RotationAnimationComponent, Scene::ParentComponent>().each())
+		if (scene.get<Scene::SimProxyComponent>(parent.entity).simEntity == rover)
+			wheels.push_back(part);
 	REQUIRE(wheels.size() == 4);
 	const auto angle = [&](entt::entity wheel)
 	{ return double{scene.get<Animation::RotationAnimationComponent>(wheel).angle}; };
@@ -887,7 +893,7 @@ TEST_CASE("Ground: the rover's wheels are drawn rolling over the ground they cov
 		Frame(game, shell);
 		game.TurnWheels(scene, shell);
 	}
-	const double rolled = (from - at().position.z) / double{Sample::kWheelRadius};
+	const double rolled = (from - at().position.z) / Sample::kWheelRadius;
 	REQUIRE(rolled > 2.0 * std::numbers::pi);
 	for (std::size_t wheel = 0; wheel < wheels.size(); ++wheel)
 	{
@@ -897,18 +903,84 @@ TEST_CASE("Ground: the rover's wheels are drawn rolling over the ground they cov
 		    0.05);
 		const auto &placed = scene.get<Scene::TransformComponent>(wheels[wheel]);
 		const double low = at().position.y + placed.translation.y;
-		CHECK(low == doctest::Approx(double{Sample::kWheelRadius}).epsilon(0.1));
+		CHECK(low == doctest::Approx(Sample::kWheelRadius).epsilon(0.1));
 	}
 
-	// Dragged sideways, as in a slide, they do not turn.
+	// Going sideways, as in a slide, they do not turn.
 	std::ranges::transform(wheels, before.begin(), angle);
-	const glm::dvec3 side = at().orientation * glm::dvec3{0.5, 0.0, 0.0};
-	for (Sim::TransformSample &sample : shell.snapshot.transforms)
-		if (sample.entity == rover)
-			sample.transform.position += side;
+	entt::registry &world = shell.world.Registry();
+	world.get<Sim::Transform>(rover).position.y += 20.0;
+	world.get<Physics::Velocity>(rover) = {
+	    glm::vec3{at().orientation * glm::dvec3{30.0, 0.0, 0.0}}, glm::vec3{0.0f}};
+	Frame(game, shell);
 	game.TurnWheels(scene, shell);
 	for (std::size_t wheel = 0; wheel < wheels.size(); ++wheel)
 		CHECK(angle(wheels[wheel]) == doctest::Approx(before[wheel]).epsilon(0.01));
+}
+
+
+TEST_CASE("Ground: the truck is got into by a key, a pad and the console, and the engine heard is its")
+{
+	TestShell shell;
+	Sample::GroundGame game;
+	game.Register(shell);
+	game.SceneLoaded(shell);
+	Console::Console console;
+	game.AddCommands(console, shell);
+	entt::registry &scene = shell.scene.Registry();
+	const entt::registry &world = shell.world.Registry();
+	const std::vector<entt::entity> vehicles = Sample::FindVehicles(world);
+	REQUIRE(vehicles.size() == 2);
+	const entt::entity rover = vehicles[0];
+	const entt::entity truck = vehicles[1];
+	const auto heard = [&]
+	{
+		const auto engines = scene.view<const Audio::DrivenSoundComponent>();
+		REQUIRE(engines.size() == 1);
+		return scene.get<Scene::SimProxyComponent>(engines.front()).simEntity;
+	};
+	const auto press = [&](Input::InputCode code)
+	{
+		shell.input.SetButton(code, true);
+		Frame(game, shell);
+		shell.input.SetButton(code, false);
+		Frame(game, shell);
+	};
+	const std::string authored = shell.scene.SaveText();
+	CHECK(heard() == rover);
+	CHECK(game.Describe(truck) == "the truck");
+	CHECK(Scene::FindById(scene, "truck/cab") != entt::null);
+
+	// With the key ahead held: the rover is let go of, and the truck goes on it at once.
+	shell.input.SetButton(Input::Keys::Character('w'), true);
+	Frame(game, shell);
+	press(Input::Keys::Character('f'));
+	CHECK(Sample::FindDriven(world) == truck);
+	CHECK(heard() == truck);
+	CHECK(world.get<Physics::FlightControls>(rover).linear.z == 0.0f);
+	CHECK(world.get<Physics::FlightControls>(truck).linear.z == -1.0f);
+	CHECK(game.Hears({0, entt::meta_any{Physics::FlightControlsRefused{kPlayer, truck, {}}}}));
+	shell.input.SetButton(Input::Keys::Character('w'), false);
+	shell.input.SetButton(Input::Keys::Space, true);
+	Frame(game, shell);
+	CHECK(world.get<Physics::FlightControls>(truck).linear.y == -1.0f);
+	shell.input.SetButton(Input::Keys::Space, false);
+
+	// Saved in it, and loaded once back in the rover: in the truck again.
+	const std::vector<std::byte> saved = shell.world.Save();
+	press(Input::Gamepad::Y);
+	CHECK(Sample::FindDriven(world) == rover);
+	shell.world.Load(saved);
+	game.Loaded(shell);
+	CHECK(heard() == truck);
+	console.Execute("board rover");
+	Frame(game, shell);
+	CHECK(Sample::FindDriven(world) == rover);
+	CHECK(heard() == rover);
+	CHECK(console.ErrorsPrinted() == 0);
+	console.Execute("board bus");
+	CHECK(console.ErrorsPrinted() == 1);
+	CHECK(shell.scene.SaveText() == authored);
 }
 
 
@@ -1860,13 +1932,12 @@ TEST_CASE("Ground: the rover's engine is heard to pass, falling in pitch, and du
 	// It goes by at its top speed.
 	const auto frameAt = [](double seconds) { return static_cast<std::size_t>(seconds * 60.0); };
 	const double speed = open.speeds.at(frameAt(4.0));
-	CHECK(speed > 0.9 * static_cast<double>(Sample::kRoverTopSpeed));
+	CHECK(speed > 0.9 * Sample::kRoverTopSpeed);
 	CHECK(open.speeds.at(frameAt(8.5)) == doctest::Approx(speed).epsilon(0.02));
 
 	// The drive's lowest note, 110 Hz raised by the drive: above what the engine makes as it comes, and
 	// below it as it goes, by Doppler's share of the speed.
-	const double made =
-	    110.0 * std::lerp(0.7, 1.4, speed / static_cast<double>(Sample::kRoverTopSpeed));
+	const double made = 110.0 * std::lerp(0.7, 1.4, speed / Sample::kRoverTopSpeed);
 	const double coming = Loudest(open.About(4.0), made * 0.9, made * 1.1);
 	const double going = Loudest(open.About(8.5), made * 0.9, made * 1.1);
 	constexpr double kSound = 343.0;

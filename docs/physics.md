@@ -10,7 +10,7 @@ sees bodies as [entities](glossary.md#entity) with components. It never sees a J
 
 The module also holds the flight model, which turns a pilot's demands into velocity before each
 physics step. It suits anything driven by thrust-like accelerations: the ground sample flies a
-lander with it. Its rover goes on [wheels of the sample's own](sample-game.md#the-rovers-wheels).
+lander with it. Its rover and its truck are [vehicles on wheels](#vehicles-on-wheels), the module's too.
 
 ## Concepts
 
@@ -122,7 +122,8 @@ saves name shapes, so a world a save is loaded into has to define the same ones.
 
 A shape may name its `surface`, the game's own word for what it is of (`metal`, `gravel`), and so may each part of a
 compound; a part that names none has its compound's. It is presentation's to read, for what a footstep sounds like
-([cues](cues.md#cues)): `SnapshotPicker::SurfaceOf` gives a body's by the part and the square a pick hit. No step reads it, and being the
+([cues](cues.md#cues)): `SnapshotPicker::SurfaceOf` gives a body's by the part and the square a pick hit. Of the step, a
+[tyre's grip](#vehicles-on-wheels) alone reads it, and being the
 shape's definition it is in no save, snapshot or hash. A baked collision file has none yet, so a body that needs one
 is of a shape written as data or code; a mesh has one name for all its triangles.
 
@@ -402,6 +403,68 @@ world.Commands().Push(Physics::DrivePart{player, lander, "gear", 1.0});
 const Physics::Part *gear = Physics::FindPart(registry.get<Physics::Parts>(lander), "gear");
 const bool mayLand = gear != nullptr && Physics::StateOf(*gear) == Physics::PartState::Out;
 ```
+
+### Vehicles on wheels
+
+A car, a truck or a trailer is data (`physics/Wheels.h`): where its wheels are, how each is sprung, what
+drives, steers and brakes it and what its tyres grip. Each step casts a ray down from the hull at each wheel
+(`CastRay`) and changes the body's `Velocity` by what the wheels that meet ground do:
+
+- **They carry it** on a spring and a damper each, pushing along the ground's normal and never pulling.
+- **They drive and brake it**, by the load on each. A demand asks for a share of its top speed: short of it the
+  drive pushes, and past it, or let go, or asked the other way, it brakes. Let go it stops, and holds still on a slope.
+- **They hold it from sliding sideways**, those that steer turned. The faster it goes the less they turn, so a full
+  turn never asks for more than its `cornering`.
+- **Each pulls no more than its grip**, a share of its load, sideways and along together. So a wheel that brakes with
+  all of it holds nothing sideways, which is how a handbrake swings the tail out.
+
+Nothing is kept from step to step, and the hull touches nothing in Jolt while its wheels hold it up, so a save holds
+only the name of what a vehicle goes on, and a load carries on to the same bits. Two things keep it so: it stops dead once it
+is all but still, on three wheels or more, and its rotation is written at unit length each step. "Down" is its own and the ground's lean is its normal, so it drives on a
+slope, a kerb or a small planet alike.
+
+| Piece | What it is |
+| --- | --- |
+| `Physics::WheelsDefinition` | A kind of vehicle, `defs/wheels/<name>.yaml`, below |
+| `Physics::TyreDefinition` | A tyre, `defs/tyres/<name>.yaml`: its grip along its way and across it, shares of its load, and what each [surface](#surfaces) that is worse leaves of them. One it does not name leaves all |
+| `Physics::Wheels` | The component: its kind's name. On a dynamic body with a `Velocity`, and no `Handling`, or the flight model flies it too |
+| `Physics::FlightControls` | What drives it, by `SetFlightControls` from its [helm](glossary.md#helm): `linear.z` ahead (less than 0) and astern, `angular.y` to the left, `linear.y` less than 0 the handbrake. A trailer has none |
+| `Physics::WheelsShown` | For its model and its sound, in [snapshots](glossary.md#snapshot), neither saved nor hashed: each wheel's axle below its mount, its steer, and how fast it rolls; the speed along its way; and its engine's effort, 0 to 1 |
+| `Physics::WheeledVehicles` | The service that steps them: the system `wheels`, between `flight` and `physics`, and `wheels.shown` after. A world that does not attach it saves and hashes as it did |
+
+A kind's fields, in metres, newtons and seconds. One that no vehicle could go on is refused as the world is made, naming the
+kind, the wheel and what is wrong:
+
+| Field | What it is |
+| --- | --- |
+| `hull` | Half the sides of the box its mass is spread over, for how it turns as it is pushed. The mass is its `Body`'s |
+| `carries` | The share of the mass on its wheels: less than 1 for a trailer, whose hitch has the rest |
+| `topSpeed`, `drive`, `reverse` | What a full demand asks for; the force ahead by speed, straight between those given; and the force astern |
+| `brake`, `handbrake` | Forces |
+| `steering.lock` | The tangent of the furthest a wheel turns: the distance between the axles over it is the tightest circle's radius. More is tighter |
+| `steering.cornering` | The most a full turn pulls sideways, in m/s² |
+| `steering.lockSeconds`, `centreSeconds` | How long the steer takes to full lock and back. For what sends the controls (`Physics::EaseSteer`): the step holds nothing of it |
+| `wheels`: `mount`, `radius`, `width` | Where it meets the hull, from its middle, and its size |
+| `stands`, `frequency`, `damping` | How high its mount stands at rest under 9.81 m/s²; how often a second its spring bounces, to 6; and its damper, a share of what stops it bouncing, to 1. Its travel follows |
+| `tyre` | A tyre's name |
+| `steer` | Its share of the lock, less than 0 the other way, as a rear wheel does |
+| `drive`, `brake`, `handbrake` | Its shares of each, against the other wheels': 0, 1 and 0 unless given |
+
+Its axles lie so that it stands level: every wheel bears alike as it does, so the `mount`s' distances ahead of the
+middle and behind it add up to nothing.
+
+**The parts singly.** A game with its own idea of an engine or of tyres steps its own vehicles with those it keeps:
+
+| Function | Part |
+| --- | --- |
+| `MeetGround` | One wheel's ray and spring, and its tyre's grip on what it met: a `WheelContact` or nothing |
+| `ShareOut` | An impulse given out among the wheels on the ground, by load and by share |
+| `Grip` | Has the contacts push a `HullMotion` along by what each is asked and hold it from sliding |
+| `ForceAt`, `SteerOf`, `EaseSteer` | The drive's force at a speed, the steer at a speed, and the steer over time |
+
+What is left out: gears, an engine that turns over, and a wheel's own spin, so none locks or spins up;
+the ground pushed back, or taken as moving (`shortcut:`); a tyre's roundness, so a ray drops off an edge at once; a bump stop, the hull
+meeting the ground instead; and tracks.
 
 ### Characters
 
@@ -908,21 +971,20 @@ gravity: a frame model is how a game gets gravity even with nothing on rails.
 
 ### Bodies and a vehicle
 
-The ground sample makes a static ground, a dynamic rover its own wheels drive and a lander the flight
-model flies (`source/samples/ground/src/Ground.cpp`, shortened):
+The ground sample makes a static ground, a dynamic rover on wheels and a lander the flight
+model flies (`source/samples/ground/src/Ground.cpp` and `Vehicles.cpp`, shortened):
 
 ```cpp
 registry.emplace<Sim::Transform>(ground, Sim::Transform{{0.0, -kGroundHalfExtents.y, 0.0}});
 registry.emplace<Sim::InFrame>(ground, GroundFrame());
 registry.emplace<Physics::Body>(ground, Physics::Body{Physics::BodyKind::Static, "ground"});
 
-registry.emplace<Sim::Transform>(rover, Sim::Transform{{0.0, kRoverStands, 0.0}});
+registry.emplace<Sim::Transform>(rover, Sim::Transform{{0.0, wheel.stands, 0.0}});
 registry.emplace<Sim::InFrame>(rover, GroundFrame());
-Physics::Body body{Physics::BodyKind::Dynamic, "rover"};
-body.mass = 800.0f;
-registry.emplace<Physics::Body>(rover, body);
+registry.emplace<Physics::Body>(rover, Physics::Body{Physics::BodyKind::Dynamic, "rover", 800.0f});
 registry.emplace<Physics::Velocity>(rover);
 registry.emplace<Physics::FlightControls>(rover);
+registry.emplace<Physics::Wheels>(rover, "rover"); // defs/wheels/rover.yaml
 registry.emplace<Sim::Helm>(rover, player);
 
 // The lander's body and place are made as the rover's, and then:
@@ -931,8 +993,16 @@ registry.emplace<Physics::Handling>(
 registry.emplace<Physics::FlightControls>(lander, LanderControls(false, kLanderStands, true));
 ```
 
-The bodies appear in Jolt at the next step. The rover has no `Handling`, so the flight model leaves it be:
-its controls are read by a system of the sample's, before `physics`, which changes its `Velocity`.
+The bodies appear in Jolt at the next step. The rover has no `Handling`, so the flight model leaves it to its
+[wheels](#vehicles-on-wheels), whose service the world has from its start-up:
+
+```cpp
+definitions.Load<Physics::TyreDefinition>(
+    Physics::kTyresDirectory, Serialise::FormatVersion{Physics::kTyresVersion});
+definitions.Load<Physics::WheelsDefinition>(
+    Physics::kWheelsDirectory, Serialise::FormatVersion{Physics::kWheelsVersion});
+Physics::WheeledVehicles::Attach(world, physics).Define(definitions);
+```
 
 ### Rails and a local frame
 
@@ -1003,7 +1073,7 @@ Physics::FlightControls controls = m_input->Read(input);
 if (controls == m_sent)
 	return;
 m_sent = controls;
-shell.World().Commands().Push(Physics::SetFlightControls{shell.Player(), m_rover, controls});
+shell.World().Commands().Push(Physics::SetFlightControls{shell.Player(), m_driven, controls});
 ```
 
 ### Reading contacts
@@ -1107,6 +1177,8 @@ scripts/capture.sh --ground bodies.png --run "bodies on"
 - A joint breaks as one end leaves its local frame, rather than taking the other along. A limit Jolt's
   position solver corrects a joint out of may show no load for that step. A joint to the world is held within
   10 km of its local frame's origin, a float's millimetre: farther out, hold it to a static or kinematic body.
+- A vehicle on wheels takes what it drives on for still and pushes nothing back
+  ([what else is left out](#vehicles-on-wheels)).
 - Point, cone and swing-twist joints are not there yet: the last come with ragdolls
   ([J141](kanban/01-to-do/process/p3-dl-j141-what-scope-leaves-out-revisited.md)).
 - A portal's exits are the game's `Transit::Portals::Locate`, a definition: one at a place added
@@ -1117,7 +1189,7 @@ scripts/capture.sh --ground bodies.png --run "bodies on"
 
 The settled choices (Jolt in the simulation, a Jolt world per local frame, gravity from the game's
 frame model, frames defined while the world runs as state, contacts from Jolt's cache, picking as a
-command, saves without Jolt's state, joints on entities of their own, layers as definitions, a model's collision
+command, saves without Jolt's state, joints on entities of their own, wheels that keep nothing, layers as definitions, a model's collision
 file) are in [decisions](decisions.md#physics). How the
 module was built is in [history](history.md).
 
@@ -1138,6 +1210,7 @@ flags stay inside it.
 | `source/engine/physics/include/jettison/physics/CollisionFile.h` | A model's collision file: `WriteCollisionFile`, `ReadCollisionFile`, `CheckCollisionShape`; `ConvexHullPoints`, Jolt's convex hull builder |
 | `source/engine/physics/include/jettison/physics/Layer.h` | `LayerDefinition`: a collision layer and what it meets; `LayersMeet`, the rule over them |
 | `source/engine/physics/include/jettison/physics/Parts.h` | `PartsDefinition`, `Parts`, `PartState`, `DrivePart` and its refusal, the parts' events, `VehicleParts` |
+| `source/engine/physics/include/jettison/physics/Wheels.h` | `WheelsDefinition`, `TyreDefinition` and their parts, `Wheels`, `WheelsShown`, `WheeledVehicles`, and one wheel's functions |
 | `source/engine/physics/include/jettison/physics/Flight.h` | `Handling`, `FlightControls`, `SetFlightControls`, `Thrust`, `Reason`, `StepFlight` |
 
 Tests: `source/engine/physics/tests/PhysicsTests.cpp` (bodies, shapes, offsets and compounds,
@@ -1151,6 +1224,9 @@ saved among them pinned to a state hash, and fields refused), `RoomTests.cpp` (a
 rewound to the bit, on any number of threads, pinned to a state hash, and saves refused),
 `PartsTests.cpp` (parts driven out, back and half way, two vehicles apart, stood on, saved half way, on
 any number of threads, and refused),
+`WheelsTests.cpp` (a wheel's ray and spring, its grip, by surface too, and the power shared out, each alone; a cart
+driven, braked, slid by its handbrake and on ice, saved mid-turn to the bit, pinned to a state hash; and a
+definition refused for each thing wrong with it),
 `RunTimeFrameTests.cpp` (a frame defined while the world runs, a place added, saved, loaded and
 refused, [J115](kanban/03-done/simulation/p2-ft-j115-frames-and-places-added-while-running.md)) and
 `ReplayTests.cpp` (a recorded run pinned to a state hash, saves, and the rebuild across Jolt

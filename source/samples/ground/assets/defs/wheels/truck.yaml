@@ -1,0 +1,24 @@
+# How the truck drives, 6 t on six wheels: slow to gather speed and to stop, and wide in its turns. Its
+# axles lie so that it stands level: what is ahead of its middle and behind it add up to nothing.
+version: 1
+hull: [1.1, 0.7, 3]
+topSpeed: 14
+drive:
+  - {speed: 0, force: 18000}
+  - {speed: 5, force: 15000}
+  - {speed: 14, force: 5000}
+reverse: 9000
+brake: 27000
+handbrake: 36000
+steering:
+  lock: 0.6
+  cornering: 3.5
+  lockSeconds: 0.8
+  centreSeconds: 0.5
+wheels:
+  - {mount: [-1, -0.4, -2], radius: 0.5, width: 0.35, stands: 0.85, frequency: 1.6, damping: 0.6, tyre: road, steer: 1, drive: 1}
+  - {mount: [1, -0.4, -2], radius: 0.5, width: 0.35, stands: 0.85, frequency: 1.6, damping: 0.6, tyre: road, steer: 1, drive: 1}
+  - {mount: [-1, -0.4, 0.45], radius: 0.5, width: 0.35, stands: 0.85, frequency: 1.6, damping: 0.6, tyre: road, drive: 1, handbrake: 1}
+  - {mount: [1, -0.4, 0.45], radius: 0.5, width: 0.35, stands: 0.85, frequency: 1.6, damping: 0.6, tyre: road, drive: 1, handbrake: 1}
+  - {mount: [-1, -0.4, 1.55], radius: 0.5, width: 0.35, stands: 0.85, frequency: 1.6, damping: 0.6, tyre: road, drive: 1, handbrake: 1}
+  - {mount: [1, -0.4, 1.55], radius: 0.5, width: 0.35, stands: 0.85, frequency: 1.6, damping: 0.6, tyre: road, drive: 1, handbrake: 1}

@@ -1,6 +1,6 @@
 #include "Ground.h"
 #include "Rover.h"
-#include "Wheels.h"
+#include "Vehicles.h"
 
 #include <doctest/doctest.h>
 #include <fastgltf/core.hpp>
@@ -28,6 +28,7 @@
 #include <jettison/physics/Components.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/PhysicsWorld.h>
+#include <jettison/physics/Wheels.h>
 #include <jettison/sample/GroundGame.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/SimWorld.h>
@@ -190,15 +191,15 @@ struct Drive
 	std::vector<glm::dvec3> Contacts() const
 	{
 		const Sim::Transform &at = At();
-		std::vector<Sample::Wheel> wheels;
-		for (const glm::dvec3 &mount : Sample::kWheelMounts)
-			wheels.push_back({mount, at.orientation * glm::dvec3{0.0, 0.0, -1.0}});
-		const Sample::Motion still{1.0, glm::dvec3{1.0}, at.orientation, {}, {}};
+		const Physics::HullMotion still{1.0, glm::dvec3{1.0}, at.orientation, {}, {}};
+		const glm::dvec3 ahead = at.orientation * glm::dvec3{0.0, 0.0, -1.0};
+		const auto &kind = *session->Definitions().Find<Physics::WheelsDefinition>("rover");
 		std::vector<glm::dvec3> places;
-		for (const Sample::Contact &contact : Sample::MeetGround(
-		         physics, Sample::GroundFrame(), rover, at.position, at.orientation, wheels, 1.0, still,
-		         kStep))
-			places.push_back(at.position + contact.arm);
+		for (const Physics::WheelDefinition &wheel : kind.wheels)
+			if (const auto contact = Physics::MeetGround(
+			        world.Registry(), physics, rover, at.orientation, wheel, {}, 1.0, ahead, still,
+			        kStep))
+				places.push_back(at.position + contact->arm);
 		return places;
 	}
 
@@ -398,5 +399,5 @@ TEST_CASE("Hills: a world saved on them goes on to the same bits, and as every b
 
 	// The same in every build: a change of it is a change of the hills, of the rover's wheels, of what
 	// a world saves, or of Jolt.
-	CHECK(unbroken.world.StateHash() == 0x4f5707ea8ad6b2e8ull);
+	CHECK(unbroken.world.StateHash() == 0x20bddaaea4043ae9ull);
 }

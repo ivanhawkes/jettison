@@ -778,12 +778,14 @@ actions in a context of the game's own, and bind W/S and A/D as key pairs:
 ```cpp
 RoverInput::RoverInput(Input::InputSystem &input)
     : m_drive{input.DefineAction("drive", Input::ActionType::Axis)},
-      m_steer{input.DefineAction("steer", Input::ActionType::Axis)}
+      m_steer{input.DefineAction("steer", Input::ActionType::Axis)},
+      m_handbrake{input.DefineAction("handbrake", Input::ActionType::Button)}
 {
 	using Input::Keys::Character;
 	input.DefineContext(std::string{kContext}); // "rover"
 	input.Bind(kContext, m_drive, {Character('w'), Character('s')});
 	input.Bind(kContext, m_steer, {Character('a'), Character('d')});
+	input.Bind(kContext, m_handbrake, {Input::Keys::Space});
 }
 ```
 
@@ -797,7 +799,7 @@ controls = m_input->Read(input); // drive and steer into Physics::FlightControls
 if (controls == m_sent)
 	return;
 m_sent = controls;
-shell.World().Commands().Push(Physics::SetFlightControls{shell.Player(), m_rover, controls});
+shell.World().Commands().Push(Physics::SetFlightControls{shell.Player(), m_driven, controls});
 ```
 
 ### Rebinding from the console

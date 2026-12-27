@@ -95,8 +95,8 @@ struct ShapeDefinition
 	// surface is.
 	std::optional<HeightField> heightField{};
 
-	// What it is of, in the game's own word (gravel), for what sounds of it
-	// or grips it (SurfaceOf): physics itself reads none of it. A part without one is of its
+	// What it is of, in the game's own word (gravel), for what sounds of it or grips it (SurfaceOf): of
+	// physics, a tyre alone reads it (Wheels.h). A part without one is of its
 	// compound's. Optional, so a shape of none is written as one was before there were any.
 	std::optional<std::string> surface{};
 };

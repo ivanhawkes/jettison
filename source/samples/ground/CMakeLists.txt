@@ -12,31 +12,29 @@ add_library(jettison_sample_ground STATIC
 	src/Jointed.cpp
 	src/Jointed.h
 	src/PadLamp.cpp
-	src/Rover.cpp
-	src/Rover.h
 	src/RoverInput.cpp
-	src/Wheels.cpp
-	src/Wheels.h
+	src/Vehicles.cpp
+	src/Vehicles.h
 )
 target_include_directories(jettison_sample_ground
 	PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
 	PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(jettison_sample_ground PUBLIC Jettison::App PRIVATE jettison_warnings)
-# The rover's wheels are stepped with the simulation (docs/coding-standards.md, "Simulation code").
+# Its world's rules are stepped with the simulation (docs/coding-standards.md, "Simulation code").
 target_compile_options(jettison_sample_ground PRIVATE -ffp-contract=off)
 set_property(TARGET jettison_sample_ground PROPERTY FOLDER "Samples")
 
 # Its content, mounted as "base" over the engine's assets: its scene, its package description, the
 # walker's model, made in Blender, with its materials, control file and blend space, the sequence its
-# steps are seen in, the ground's heights and grid, the rover's engine and its sounds, and its settings
-# screen. Staged, then cooked, as the test content is (source/test/CMakeLists.txt), since the walker's blend keeps its clips in step on the
+# steps are seen in, the ground's heights and grid, the vehicles and what draws them, their engine and its sounds, and its
+# settings screen. Staged, then cooked, as the test content is (source/test/CMakeLists.txt), since the walker's blend keeps its clips in step on the
 # foot contacts and plays them at the speeds the cook finds.
 set(ground_source "${CMAKE_CURRENT_BINARY_DIR}/assets-source")
 set(ground_cooked "${CMAKE_CURRENT_BINARY_DIR}/assets")
 jettison_add_assets(jettison_sample_ground_assets_source
 	SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/assets"
 	OUTPUT "${ground_source}"
-	DIRECTORIES animations cinematics defs materials scene ui
+	DIRECTORIES animations cinematics defs groups materials scene ui
 	CONFIGURED audio models terrain textures
 	FILES mod.yaml
 )
@@ -67,7 +65,7 @@ target_link_libraries(ground PRIVATE jettison_sample_ground jettison_warnings)
 if(JETTISON_BUILD_TESTS)
 	add_executable(jettison_sample_ground_tests
 		tests/AuthoredTests.cpp tests/CourseTests.cpp tests/GroundTests.cpp tests/HillsTests.cpp
-		tests/JointedTests.cpp)
+		tests/JointedTests.cpp tests/VehicleTests.cpp)
 	target_include_directories(jettison_sample_ground_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 	# The prediction cases play their network on the net module's DelayLine.
 	target_link_libraries(jettison_sample_ground_tests PRIVATE

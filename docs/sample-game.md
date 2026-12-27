@@ -6,7 +6,7 @@ is a second economy to grow beside Manifest's.
 
 | Consumer | What it is | Where |
 | --- | --- | --- |
-| The ground sample | A small game drawn on screen: a rover driven on the ground | `source/samples/ground` |
+| The ground sample | A small game drawn on screen: a rover and a truck driven on the ground | `source/samples/ground` |
 | The test content | Static scenes and assets that `render_test`, the shell with no game, draws | `source/test/content` |
 | The consumer project | A CPU-only race, composed into `Host::Session` and served over loopback | `source/test/consumer` |
 
@@ -26,13 +26,16 @@ with its content mounted as `base` over the engine's assets. It links the shell 
 
 What it plays:
 
-- A rover of 800 kg stands on four wheels on level ground among [hills](#the-hills) in a [frame](glossary.md#frame-coordinates) of
-  its own. The frame's gravity is the game's, a `Physics::FrameModel` (`src/Ground.cpp`).
+- A rover of 800 kg stands on four wheels, and [a truck](#the-vehicles) on six beside it, on level ground among
+  [hills](#the-hills) in a [frame](glossary.md#frame-coordinates) of its own. The frame's gravity is the game's, a `Physics::FrameModel` (`src/Ground.cpp`).
 - The player is at its [helm](glossary.md#helm). W and S drive it and A and D turn it, through the
   game's input context (`Sample::RoverInput`), and [its wheels](#the-rovers-wheels) answer. A gamepad drives it
   too, by how far each is moved: the right trigger ahead, the left to brake and reverse, the left stick to steer.
-  Keys and stick alike, the steer eases to what is asked, 0.4 s from centre to full lock and 0.25 s back
-  (`Sample::EaseSteer`, best guesses), before the command is sent, so the simulation holds nothing of it.
+  Space, or the pad's A (a PS5's cross), is the handbrake.
+  Keys and stick alike, the steer eases to what is asked, the rover's 0.4 s from centre to full lock and 0.25 s back
+  (`Physics::EaseSteer`, best guesses), before the command is sent, so the simulation holds nothing of it.
+- F, or the pad's Y (triangle), gets into the next vehicle, and the console's `board truck` and `board rover` into one
+  by name. The one left stops.
 - Its engine is a [driven sound](audio.md#driven-sounds), an idle that gives way to the drive as it
   gathers speed (`defs/driven-sounds/rover.yaml`, its loops made by `scripts/make-sample-sounds.py`): the engine's
   independent consumer of one.
@@ -137,46 +140,52 @@ gate.
 | A bank of 18 degrees, 28 long | x 38 to 46, z -26 to -54 | Grip across a slope |
 | Two painted circles, 10 and 20 in radius | about x 75, z -60 | Grip, held at 7 and 10 m/s |
 | Six large blocks | some 180 out, each on level ground | Bearings |
+| [The truck](#the-vehicles) | x 9.5, z 6, beside the start and behind the camera | Six wheels |
 
-The console's `drive <ahead> <left>`, each from -1 to 1, holds the rover's controls in the keys' place, and
+The console's `drive <ahead> <left>`, each from -1 to 1, holds the controls of the vehicle driven in the keys' place, and
 `drive off` gives them back.
+
+### The vehicles
+
+Each is data alone, in files of one name, so another is made by adding its files (`src/Vehicles.cpp` makes and draws
+whatever there are):
+
+| File | What it says |
+| --- | --- |
+| `defs/vehicles/<name>.yaml` | Its mass, where it stands, its group and its engine's sound |
+| `defs/wheels/<name>.yaml` | How it drives, a [kind of vehicle on wheels](physics.md#vehicles-on-wheels), whose hull is its shape in physics |
+| `defs/tyres/<tyre>.yaml` | What its tyres grip |
+| `groups/<name>.yaml` | What is drawn on its body, a [scene group](scene.md#groups). Its wheels are drawn from their definition |
+
+The truck weighs 6 t on six wheels, the front pair steering and all six driven. It gathers speed at half the rover's rate
+or less, turns in a circle of some 6 m in radius where the rover's is 3, and its tyres hold less on grass and gravel.
+`sequence truck` looks at it.
+
+```bash
+build/clang-debug/source/samples/ground/ground --run 'board truck'
+```
+
+The definitions are read as the world is made, as every one the simulation reads is, so a number changed (`steering.lock`
+for the turning circle, say) is felt at the next start, once built. The drawn group reloads while it runs.
 
 ### The rover's wheels
 
-The rover's wheels are the sample's own (`src/Rover.cpp`, `src/Wheels.cpp`), a system, `ground.rover`, between `flight` and
-`physics`. Each step casts a ray down from the hull at each wheel (`PhysicsWorld::CastRay`), and changes the
-rover's `Velocity` by what the wheels that meet ground do:
+The rover goes on the engine's wheels, and how is data (`assets/defs/wheels/rover.yaml`):
 
-- **They carry it** on a spring and a damper each, pushing along the ground's normal and never pulling.
-- **They drive and brake it**, all four, shared by the load on each. Let go, it stops, and it holds still on a
-  slope.
-- **They hold it from sliding sideways**, the front pair steering. A turn at speed is held to 6 m/s² sideways, a
-  radius of about 24 m at its 12 m/s; slower than 4 m/s the wheels turn 35 degrees, a radius of about 3 m.
-- **Each pulls no more than its grip**, 0.9 of its load, sideways and along together.
+- **All four drive and brake it**, at up to 6 m/s², and 3 astern. Let go, it stops, and it holds still on a slope.
+- **The front pair steers.** A turn at speed is held to 6 m/s² sideways, a radius of about 24 m at its 12 m/s; slower
+  than 4 m/s the wheels turn 35 degrees, a radius of about 3 m.
+- **Each pulls no more than its grip**, 0.9 of its load, on any surface.
 
-A wheel off the ground does nothing, so in the air, on its side or on its roof the keys do nothing. It does not
-turn on the spot, and in reverse it steers as a car does. "Down" is the rover's own and the ground's lean is its
-normal, so it drives on a slope, a kerb or a small planet alike.
+They were the sample's own until J152, and it drives to the bit as it did on those: the suite holds five drives of it,
+recorded before, one of them towing.
 
-The wheels keep nothing from step to step, and the rover touches nothing in Jolt while they hold it up, so a save
-holds nothing more for them and a load carries on to the same bits. Two things keep it so (`src/Rover.cpp`): it
-stops dead once it is all but still, and its rotation is written at unit length each step.
+Each wheel is drawn from what the snapshot shows (`Physics::WheelsShown`): on its spring, turned as it is steered and
+rolled at the rate it goes, a stripe across its sides and tread to see it by. A wheel here is a ray with no spin of its
+own, so it is never seen to lock or to spin: one that slides crosses the grid sideways, or keeps rolling as it is braked.
+The chase camera leans with the rover, by about a degree in a full turn.
 
-They are not the engine's because no other game has wheels yet. Jolt's own vehicle constraint keeps wheel,
-engine and warm-start state, which a save here may not hold
-([decided](decisions.md#physics)).
-
-A hull and four wheels are drawn, the proxy's children, the front pair turned by the controls sent
-(`GroundGame::TurnWheels`). Each is drawn on its spring, by the ground under it as the snapshot says
-(`Sample::WheelDrops`, neither saved nor hashed), and rolls by the ground it has covered along its way, a
-stripe across its sides and tread to see it by. A wheel here is a ray with no spin of its own, so it is never
-seen to lock or to spin: one that slides crosses the grid sideways, or keeps rolling as it is braked. The chase camera leans with the rover, by about a degree in a full turn.
-
-What is left out:
-
-- It takes the ground for still and does not push it back (`shortcut:`).
-- A ray drops off an edge at once where a tyre would roll.
-- Nothing rights a rover on its roof.
+Nothing rights a rover on its roof. The rest that is left out is [the engine's](physics.md#vehicles-on-wheels).
 
 ### The gate and the trailer
 
@@ -188,8 +197,8 @@ The engine's consumer of [joints](physics.md#joints) (`src/Jointed.cpp`):
 - **The trailer**, 400 kg on two wheels, is hitched behind the rover by the console's `trailer on`, wherever the
   rover is and however it moves, and taken away by `trailer off`. It starts without one, so the rover can be
   judged alone. Its drawbar turns from side to side on the rover's hitch, and up and down on the trailer's nose,
-  which rests on it. Its wheels are the rover's (`src/Wheels.cpp`): rays on springs, that hold it from sliding
-  sideways and drag a little. It does not brake, and it has no lean of its own: rover and trailer roll as one.
+  which rests on it. Its wheels are data too (`defs/wheels/trailer.yaml`): they hold it from
+  sliding sideways and drag a little. The truck does not take it. It does not brake, and it has no lean of its own: rover and trailer roll as one.
 
 ```bash
 build/clang-release/source/samples/ground/ground --run 'trailer on'
@@ -202,9 +211,9 @@ Its world's hooks are `Host::Game`'s ([the host session](simulation.md#the-host-
 | Hook | What `GroundWorld` does |
 | --- | --- |
 | `RegisterTypes` | Physics' types, and the simulation's |
-| `LoadContent` | The definition of the lander's parts |
-| `RegisterWorld` | The components the shell draws, physics with characters and joints, the helm, the ground's, the rover's, the walker's and the lander's shapes and gravity, the lander's parts, the proving ground's, the gate's and the trailer's shapes, and the wheels of the rover and its trailer, in the order the shell registered its own before |
-| `CreateInitialState` | The ground and the rover on it, the local player (`App::kLocalPlayer`) at its helm, the walker behind it, the lander on its pad, and the proving ground with its gate |
+| `LoadContent` | The definitions of the hills, the lander's parts, and the vehicles, their wheels and their tyres |
+| `RegisterWorld` | The components the shell draws, physics with characters and joints, the helm, the ground's, the vehicles', the walker's and the lander's shapes and gravity, the lander's parts, the proving ground's, the gate's and the trailer's shapes, and the vehicles' wheels, in the order the shell registered its own before |
+| `CreateInitialState` | The ground and the rover on it, the local player (`App::kLocalPlayer`) at its helm, the walker behind it, the lander on its pad, and the proving ground with its gate, and the truck |
 
 `App::Game` (`source/engine/app/include/jettison/app/Game.h`) is the contract the sample exists to
 exercise. Every hook does nothing by default. These are the ones the ground sample overrides:
@@ -212,15 +221,15 @@ exercise. Every hook does nothing by default. These are the ones the ground samp
 | Hook | When the shell calls it | What the ground sample does |
 | --- | --- | --- |
 | `Register` | As the shell is made: the game's input actions, and what it listens for | The rover's keys and pad, and the lamp that answers the lander's landing |
-| `AddCommands` | As the shell is made | `lander` and `part`, which work the lander, `gate` and `trailer`, and `drive`, the rover |
-| `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation and the lander's parts, before the scene's update, as the rover's wheels are, the lander's landing and its lamp, and the rover's engine, before the shell's sound |
-| `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the rover's, the walker's, the lander's, the cones', the gate's and any trailer's proxies and draws the proving ground, takes the drive context |
-| `Loaded` | A save loaded into the world | [Mends](persistence.md#a-save-and-a-changed-level) the walker's steps, named content, to what the sample has now; finds the rover, the walker and the lander again and takes their saved controls as the last sent |
+| `AddCommands` | As the shell is made | `lander` and `part`, which work the lander, `gate` and `trailer`, and `board` and `drive`, the vehicles |
+| `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation and the lander's parts, before the scene's update, as the vehicles' wheels are, the lander's landing and its lamp, and the engine of the one driven, before the shell's sound |
+| `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the vehicles', the walker's, the lander's, the cones', the gate's and any trailer's proxies and draws the proving ground, takes the drive context |
+| `Loaded` | A save loaded into the world | [Mends](persistence.md#a-save-and-a-changed-level) the walker's steps, named content, to what the sample has now; finds the vehicles, the walker and the lander again and takes their saved controls as the last sent |
 | `WriteSave`, `ReadSave` | A save written; a save about to load | Marks its saves with a `ground` detail, and refuses a save without it |
 | `OpenUi` | Once the game UI is made | Its settings screen's data model, the player's palette and [display settings](app-shell.md#display-settings) (`ui/settings.rml`, shown by the console's `document ui/settings.rml`) |
-| `PollInput` | The input phase | Sends the rover's controls when the keys change, the walker's when its stroll does, and the lander's as its height asks |
-| `Hears` | Each event: whether the player hears it | The physics events that name the rover; no sound of the sample's answers them |
-| `Describe` | An entity named in the log | Names the rover, the ground and the lander |
+| `PollInput` | The input phase | Sends the driven vehicle's controls when the keys change, or gets into the next, the walker's when its stroll does, and the lander's as its height asks |
+| `Hears` | Each event: whether the player hears it | The physics events that name the vehicle driven; no sound of the sample's answers them |
+| `Describe` | An entity named in the log | Names the vehicles, the ground and the lander |
 | `PickIn` | Where a click picks | In the ground's frame |
 | `DriveSmoke` | The render test's stages | Drives the rover ahead, then turning |
 
@@ -251,6 +260,9 @@ a session over the sample's content, as the shell does, and checks that:
 - the same drive gives the same world, and a save taken part-way carries on to it, but for the lander,
   asleep as it was taken, which the load wakes and which settles within a tenth of a millimetre
   ([sleep](physics.md#sleep));
+- the rover drives five ways to the bit as it did before its wheels were the engine's;
+- the truck, by its data, stands level, is got into by the key, the pad and the console, the rover stopping behind it, and
+  drives a course, over the humps and round, its hash the same in every build; and its tyres hold less on grass;
 - W and S drive the rover, and A and D turn it, in the game's context; a gamepad's triggers and stick do by how
   far they are moved, and at rest ask for nothing;
 - the steer takes its time to full lock and back, through centre to the other side, goes on from a save's, and
@@ -286,7 +298,7 @@ Its look is held by the `ground` [reference frame](build-and-gates.md#reference-
 as it opens, the rover on level ground from the chase camera behind it, the walker out of view behind the
 camera, captured by
 `scripts/capture.sh --ground` as a view of `source/test/frames/views.txt`; by `ground-course`, the
-proving ground as the rover drives onto it; by `ground-hill`, the rover on the hill; and by the walker's two.
+proving ground as the rover drives onto it; by `ground-hill`, the rover on the hill; by `ground-truck`, the truck where it stands; and by the walker's two.
 
 The [smoke test](glossary.md#smoke-test) runs `ground` after the render test's scenes
 (`scripts/smoke-test.sh`). Its piloting stages drive the rover ahead, then turning. Each waits
@@ -332,9 +344,9 @@ integration](game-integration.md#checking-manifest-before-a-capability)).
 ## Source
 
 - `source/samples/ground`: `GroundGame.h`, `RoverInput.h`, `src/Ground.cpp`,
-  `src/Rover.cpp`, `src/Wheels.cpp`, `src/Course.cpp`, `src/Jointed.cpp`, `tests/GroundTests.cpp`,
+  `src/Vehicles.cpp`, `src/Course.cpp`, `src/Jointed.cpp`, `tests/GroundTests.cpp`,
   `tests/CourseTests.cpp`, `tests/HillsTests.cpp`, `tests/JointedTests.cpp`,
-  `tests/AuthoredTests.cpp`.
+  `tests/VehicleTests.cpp`, `tests/AuthoredTests.cpp`.
 - `source/test`: `main.cpp` (`render_test`), `content/`, `frames/`, `consumer/`.
 - `source/engine/app/include/jettison/app/Game.h`,
   `source/engine/host/include/jettison/host/Session.h`.

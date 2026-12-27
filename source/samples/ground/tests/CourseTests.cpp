@@ -1,6 +1,7 @@
 #include "Course.h"
 #include "Ground.h"
 #include "Rover.h"
+#include "Vehicles.h"
 
 #include <doctest/doctest.h>
 #include <glm/gtc/quaternion.hpp>
@@ -8,11 +9,13 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <vector>
 
 #include <jettison/host/Session.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/PhysicsWorld.h>
+#include <jettison/physics/Wheels.h>
 #include <jettison/sample/GroundGame.h>
 #include <jettison/scene/Components.h>
 #include <jettison/scene/SceneSystems.h>
@@ -58,9 +61,9 @@ struct Drive
 	}
 
 
-	const Sample::WheelDrops &Wheels() const
+	const std::vector<Physics::WheelShown> &Wheels() const
 	{
-		return world.Registry().get<Sample::WheelDrops>(rover);
+		return world.Registry().get<Physics::WheelsShown>(rover).wheels;
 	}
 
 	std::unique_ptr<Host::Session> session{std::make_unique<Host::Session>(
@@ -84,11 +87,11 @@ TEST_CASE("Course: the rover goes over the kerb, the humps and the ramp on its w
 	{
 		drive.Step(0.5f);
 		const double along = drive.At().position.z;
-		const auto &drops = drive.Wheels().drops;
+		const std::vector<Physics::WheelShown> &wheels = drive.Wheels();
 		if (along < -22.0 && along > -30.0)
 			overKerb = std::max(overKerb, drive.Lean());
 		if (along < -48.0 && along > -67.0)
-			overHumps = std::max(overHumps, double{std::abs(drops[0] - drops[2])});
+			overHumps = std::max(overHumps, double{std::abs(wheels[0].drop - wheels[2].drop)});
 		lean = std::max(lean, drive.Lean());
 		highest = std::max(highest, drive.At().position.y);
 	}

@@ -174,7 +174,7 @@ std::uint64_t GroundFrame()
 physics.DefineFrame(GroundFrame(), std::make_unique<GroundModel>());
 
 // Each entity names its frame beside its transform:
-registry.emplace<Sim::Transform>(rover, Sim::Transform{{0.0, kRoverHalfExtents.y, 0.0}});
+registry.emplace<Sim::Transform>(rover, Sim::Transform{{0.0, wheel.stands, 0.0}});
 registry.emplace<Sim::InFrame>(rover, GroundFrame());
 ```
 

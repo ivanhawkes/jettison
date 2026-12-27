@@ -90,7 +90,7 @@ jettison/
     │   │                       or as it changes (--watch)
     │   └── pack/               jettison_pack: a directory into a pack file
     ├── samples/
-    │   └── ground/             a rover driven on the ground under gravity: its scene, keys,
+    │   └── ground/             a rover and a truck driven under gravity: its scene, keys,
     │                           chase camera and entry point (namespace Sample)
     └── test/
         ├── main.cpp            render_test, the shell with no game, which the smoke test runs

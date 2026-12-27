@@ -1,0 +1,10 @@
+# The rover's hull, its body's box: a box's scale is its half-extents. Its wheels are drawn from its
+# definition.
+version: 3
+entities:
+  - id: hull
+    transform:
+      scale: [0.8, 0.25, 1.5]
+    mesh:
+      shape: box
+      color: [0.8, 0.45, 0.15]

@@ -4,7 +4,6 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-#include <algorithm>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -14,12 +13,12 @@
 #include <jettison/physics/Joint.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/physics/Shape.h>
+#include <jettison/physics/Wheels.h>
 #include <jettison/reflect/Reflect.h>
-#include <jettison/sim/Order.h>
 #include <jettison/sim/Snapshot.h>
 
 #include "Ground.h"
-#include "Rover.h"
+#include "Vehicles.h"
 
 namespace Jettison::Sample
 {
@@ -27,7 +26,6 @@ namespace
 {
 constexpr std::string_view kPostShape = "gate-post";
 constexpr std::string_view kGateShape = "gate";
-constexpr std::string_view kTrailerShape = "trailer";
 constexpr std::string_view kDrawbarShape = "drawbar";
 
 // In kilograms.
@@ -51,23 +49,8 @@ constexpr float kNose = 1.0f;
 constexpr float kJackknife = 1.3f;
 constexpr float kPitch = 0.6f;
 
-// The share of the trailer its wheels carry, the rest being the drawbar's, by where each is.
-constexpr double kCarried = double{kNose} / (double{kNose} + kTrailerMounts[0].z);
-
-// What the trailer's wheels drag it by, in metres a second squared.
-constexpr double kDrag = 0.2;
-
 // Turns a joint's X, which a hinge turns about, up.
 const glm::quat kUpright = glm::angleAxis(glm::half_pi<float>(), glm::vec3{0.0f, 0.0f, 1.0f});
-
-
-entt::entity FindShaped(const entt::registry &world, std::string_view shape)
-{
-	for (const auto [entity, body] : world.view<const Physics::Body>().each())
-		if (body.shape == shape)
-			return entity;
-	return entt::null;
-}
 
 
 entt::entity MakeBody(
@@ -104,7 +87,7 @@ void DefineJointed(Physics::PhysicsWorld &physics)
 {
 	for (const auto &[name, halfExtents] :
 	     {std::pair{kPostShape, kPostHalfExtents}, std::pair{kGateShape, kGateHalfExtents},
-	      std::pair{kTrailerShape, kTrailerHalfExtents}, std::pair{kDrawbarShape, kDrawbarHalfExtents}})
+	      std::pair{kDrawbarShape, kDrawbarHalfExtents}})
 	{
 		Physics::ShapeDefinition box;
 		box.halfExtents = halfExtents;
@@ -163,7 +146,8 @@ void Tow(entt::registry &world, bool on)
 	};
 	const float bar = kDrawbarHalfExtents.z;
 	const entt::entity drawbar = behind(kDrawbarShape, kHitch + bar, kDrawbarMass);
-	const entt::entity trailer = behind(kTrailerShape, kHitch + 2.0f * bar + kNose, kTrailerMass);
+	const entt::entity trailer = behind(kTrailer, kHitch + 2.0f * bar + kNose, kTrailerMass);
+	world.emplace<Physics::Wheels>(trailer, std::string{kTrailer});
 	world.emplace<Physics::Joint>(
 	    world.create(), Physics::Joint{
 	                        .kind = Physics::JointKind::Hinge,
@@ -197,53 +181,12 @@ entt::entity FindGateHinge(const entt::registry &world)
 
 entt::entity FindTrailer(const entt::registry &world)
 {
-	return FindShaped(world, kTrailerShape);
+	return FindShaped(world, kTrailer);
 }
 
 
 entt::entity FindDrawbar(const entt::registry &world)
 {
 	return FindShaped(world, kDrawbarShape);
-}
-
-
-void StepTrailer(
-    entt::registry &world, const Physics::PhysicsWorld &physics, double simSeconds, double fixedStep)
-{
-	const entt::entity trailer = FindTrailer(world);
-	if (trailer == entt::null)
-		return;
-	auto &transform = world.get<Sim::Transform>(trailer);
-	auto &velocity = world.get<Physics::Velocity>(trailer);
-	const std::uint64_t frame = world.get<Sim::InFrame>(trailer).frame;
-	const double mass = double{kTrailerMass};
-	const glm::dvec3 hull{kTrailerHalfExtents};
-	const glm::dquat orientation = glm::normalize(transform.orientation);
-	transform.orientation = orientation;
-	const glm::dvec3 forward = orientation * glm::dvec3{0.0, 0.0, -1.0};
-	const Motion before{
-	    mass, hull, orientation, glm::dvec3{velocity.linear}, glm::dvec3{velocity.angular}};
-	std::array<Wheel, kTrailerMounts.size()> wheels{};
-	for (std::size_t wheel = 0; wheel < wheels.size(); ++wheel)
-		wheels[wheel] = {kTrailerMounts[wheel], forward};
-	std::vector<Contact> contacts = MeetGround(
-	    physics, frame, trailer, transform.position, orientation, wheels, mass * kCarried, before,
-	    fixedStep);
-	if (contacts.empty())
-		return;
-	const glm::dvec3 fall = physics.Gravity(frame, transform.position, simSeconds) * fixedStep;
-	Motion motion{
-	    mass, hull, orientation, glm::dvec3{velocity.linear} + fall, glm::dvec3{velocity.angular}};
-	double load = 0.0;
-	for (const Contact &contact : contacts)
-	{
-		motion.Push(contact.arm, contact.normal * contact.load);
-		load += contact.load;
-	}
-	const double most = kDrag * fixedStep;
-	const double slowed = std::clamp(-glm::dot(motion.Linear(), forward), -most, most);
-	Grip(motion, contacts, load > 0.0 ? slowed * mass / load : 0.0);
-	velocity.linear = glm::vec3{motion.Linear() - fall};
-	velocity.angular = glm::vec3{motion.Angular()};
 }
 } // namespace Jettison::Sample

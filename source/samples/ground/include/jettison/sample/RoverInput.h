@@ -7,19 +7,10 @@
 
 namespace Jettison::Sample
 {
-// How long the steer takes from centre to full lock, and back to centre, in seconds: a wheel turned by
-// hand, let go of faster than it is wound on. Best guesses, for driving to settle.
-inline constexpr float kFullLockSeconds = 0.4f;
-inline constexpr float kCentringSeconds = 0.25f;
-
-// The steer after the seconds given, from where it is towards what is asked, each from -1 to 1: away
-// from centre and back to it at the rates above, whatever asks. It comes to exactly what is asked, and
-// asked for the other side it stops at centre on the way.
-float EaseSteer(float from, float asked, float seconds);
-
-// What drives the ground sample's rover, in the game's input context (kContext), which the game takes
-// as its scene loads: W and S ahead and astern and A and D to either side, or a gamepad's right and
-// left triggers and its left stick, each by how far it is moved.
+// What drives the ground sample's vehicles, in the game's input context (kContext), which the game
+// takes as its scene loads: W and S ahead and astern and A and D to either side, or a gamepad's right
+// and left triggers and its left stick, each by how far it is moved. Space, or the pad's A (a PS5's
+// cross), is the handbrake, and F, or its Y (triangle), gets into the next vehicle.
 class RoverInput
 {
   public:
@@ -29,12 +20,17 @@ class RoverInput
 	// the input system's setup does, for actions already defined.
 	explicit RoverInput(Input::InputSystem &input);
 
-	// The rover's controls asked for this frame, its steer not yet eased (EaseSteer). Ahead is the
-	// rover's -Z, and turning left a turn about +Y.
+	// The controls asked for this frame, as Physics::Wheels has them, the steer not yet eased
+	// (Physics::EaseSteer).
 	Physics::FlightControls Read(const Input::InputSystem &input) const;
+
+	// Whether the next vehicle was asked for this frame.
+	bool Boards(const Input::InputSystem &input) const;
 
   private:
 	Input::ActionId m_drive;
 	Input::ActionId m_steer;
+	Input::ActionId m_handbrake;
+	Input::ActionId m_board;
 };
 } // namespace Jettison::Sample

@@ -591,14 +591,17 @@ layers:
   - {sound: audio/effects/rover-drive.wav, fullVolume: 0.7, restPitch: 0.7, fullPitch: 1.4}
 ```
 
-The game puts it on the rover's proxy as the scene loads, and sets its drive in a frame system before
-`audio.update` (`GroundGame::DriveEngine`):
+The game puts it on the proxy of the vehicle driven as the scene loads, or as the player gets into one, and sets its
+drive in a frame system before `audio.update` (`GroundGame::DriveEngine`):
 
 ```cpp
-scene.emplace<Audio::DrivenSoundComponent>(proxy).sound = "rover";
+scene.emplace<Audio::DrivenSoundComponent>(proxy).sound = "rover"; // as defs/vehicles/rover.yaml names it
 // Each frame: the sample's own rule is its speed, a share of the most it is driven at.
-scene.get<Audio::DrivenSoundComponent>(proxy).drive = speed / kRoverTopSpeed;
+scene.get<Audio::DrivenSoundComponent>(proxy).drive = speed / topSpeed;
 ```
+
+A vehicle [on wheels](physics.md#vehicles-on-wheels) shows its speed and its engine's effort in the snapshot
+(`Physics::WheelsShown`), for a sound that tells a climb from a coast.
 
 Its own camera rig names the proxy as what carries it, so the player hears their own engine unshifted and
 through no body of their own:

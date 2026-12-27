@@ -1,0 +1,6 @@
+# What the player starts in. Its wheels are defs/wheels/rover.yaml's.
+version: 1
+mass: 800
+at: [0, 0, 0]
+model: groups/rover.yaml
+sound: rover

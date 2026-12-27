@@ -248,6 +248,23 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   their priorities, since the order they were made in is history. A world attaches joints as it does characters,
   so worlds without them save and hash as before. Rejected: a list of joints on a body, which two bodies would
   have to agree on. [Physics](physics.md#joints)
+- **A vehicle's wheels are rays that keep nothing, and not Jolt's** (2026-12-28,
+  [J152](kanban/03-done/simulation/p3-ft-j152-wheeled-vehicles.md)). They are the ground sample's rover's, driven and
+  found good, moved into the engine with their numbers a definition. Worked out afresh each step from where the
+  vehicle is, they add its kind's name to a save and nothing else, so a client's prediction and a load go on to the same
+  bits. Jolt's vehicle constraint has an engine, gears, differentials, tracks and anti-roll bars, and keeps each wheel's
+  spin, the engine's and what it warm-starts from, all of which would have to be saved, hashed and rewound as the
+  engine's own numbers, as a joint's are. **A game wants Jolt's** when its driving is about those: wheels that lock and spin
+  up, gears to change, a tank's tracks. It would be a second service beside this one, and not this one grown.
+  [Physics](physics.md#vehicles-on-wheels)
+- **A vehicle on wheels is driven by the flight model's controls** (2026-12-28, J152, a best guess, open to change).
+  `FlightControls` has its axes already, a command, a helm's check and a refusal, so what drives, and what drives a
+  vehicle for a player, is one thing on the ground and off it. Its handbrake is the demand down, `linear.y` less than 0, which
+  no wheels could answer otherwise. Rejected: a `WheelControls` of its own, which is the same again and changes every save.
+- **A tyre is a definition apart, and names only the surfaces it is worse on** (2026-12-28, J152, a best guess, open to
+  change). Several vehicles share one, and a surface a mod adds is good to every tyre until one says otherwise. The sample's
+  rover's grip as they always did, on everything, so it drives as it did; its truck's hold less on grass and gravel.
+  [Physics](physics.md#vehicles-on-wheels)
 - **A height field's edges push nothing** (2026-12-27, J136a, a best guess, open to change). Jolt has a field's
   outermost edges push whatever crosses them, so a crate sliding over the join of two was thrown 19 cm up. A ring of
   samples with no ground makes them inner edges, and the angle past which an inner edge pushes is set so that

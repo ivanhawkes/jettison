@@ -1,0 +1,169 @@
+# The truck, of the engine's own shapes: a frame between its wheels, a cab ahead and a bed with a load
+# behind, within its body's box but for the lamps and the exhaust.
+version: 3
+entities:
+  - id: frame
+  - id: rails
+    parent: frame
+    transform:
+      translation: [0, -0.38, 0]
+      scale: [0.45, 0.16, 2.95]
+    mesh:
+      shape: box
+      color: [0.12, 0.12, 0.13]
+  - id: bumper
+    parent: frame
+    transform:
+      translation: [0, -0.35, -2.95]
+      scale: [1.08, 0.14, 0.08]
+    mesh:
+      shape: box
+      color: [0.7, 0.7, 0.72]
+  - id: cab
+    parent: frame
+    transform:
+      translation: [0, 0.24, -2.15]
+      scale: [1.05, 0.46, 0.75]
+    mesh:
+      shape: box
+      color: [0.13, 0.3, 0.42]
+  - id: windscreen
+    parent: frame
+    transform:
+      translation: [0, 0.36, -2.9]
+      scale: [0.92, 0.24, 0.02]
+    mesh:
+      shape: box
+      color: [0.03, 0.05, 0.07]
+  - id: window-left
+    parent: frame
+    transform:
+      translation: [-1.05, 0.36, -2.2]
+      scale: [0.02, 0.24, 0.45]
+    mesh:
+      shape: box
+      color: [0.03, 0.05, 0.07]
+  - id: window-right
+    parent: frame
+    transform:
+      translation: [1.05, 0.36, -2.2]
+      scale: [0.02, 0.24, 0.45]
+    mesh:
+      shape: box
+      color: [0.03, 0.05, 0.07]
+  - id: grille
+    parent: frame
+    transform:
+      translation: [0, -0.06, -2.91]
+      scale: [0.6, 0.12, 0.02]
+    mesh:
+      shape: box
+      color: [0.5, 0.5, 0.52]
+  - id: lamp-left
+    parent: frame
+    transform:
+      translation: [-0.82, -0.06, -2.91]
+      scale: [0.12, 0.09, 0.03]
+    mesh:
+      shape: box
+      color: [0.9, 0.88, 0.75]
+  - id: lamp-right
+    parent: frame
+    transform:
+      translation: [0.82, -0.06, -2.91]
+      scale: [0.12, 0.09, 0.03]
+    mesh:
+      shape: box
+      color: [0.9, 0.88, 0.75]
+  - id: exhaust
+    parent: frame
+    transform:
+      translation: [0.98, 0.35, -1.3]
+      rotation: [0, 0, 0]
+      scale: [0.06, 0.55, 0.06]
+    mesh:
+      shape: cylinder
+      color: [0.55, 0.55, 0.57]
+  - id: bed
+    parent: frame
+    transform:
+      translation: [0, 0.2, 0.85]
+      scale: [1.1, 0.06, 2.1]
+    mesh:
+      shape: box
+      color: [0.35, 0.3, 0.24]
+  - id: board-left
+    parent: frame
+    transform:
+      translation: [-1.06, 0.42, 0.85]
+      scale: [0.04, 0.17, 2.1]
+    mesh:
+      shape: box
+      color: [0.13, 0.3, 0.42]
+  - id: board-right
+    parent: frame
+    transform:
+      translation: [1.06, 0.42, 0.85]
+      scale: [0.04, 0.17, 2.1]
+    mesh:
+      shape: box
+      color: [0.13, 0.3, 0.42]
+  - id: board-front
+    parent: frame
+    transform:
+      translation: [0, 0.48, -1.21]
+      scale: [1.1, 0.23, 0.04]
+    mesh:
+      shape: box
+      color: [0.13, 0.3, 0.42]
+  - id: board-back
+    parent: frame
+    transform:
+      translation: [0, 0.42, 2.91]
+      scale: [1.02, 0.17, 0.04]
+    mesh:
+      shape: box
+      color: [0.13, 0.3, 0.42]
+  - id: crate-1
+    parent: frame
+    transform:
+      translation: [-0.45, 0.55, 0.1]
+      scale: [0.45, 0.29, 0.6]
+    mesh:
+      shape: box
+      color: [0.55, 0.42, 0.25]
+  - id: crate-2
+    parent: frame
+    transform:
+      translation: [0.5, 0.48, 0.3]
+      scale: [0.4, 0.22, 0.75]
+    mesh:
+      shape: box
+      color: [0.42, 0.45, 0.32]
+  - id: drum-1
+    parent: frame
+    transform:
+      translation: [-0.5, 0.52, 1.5]
+      rotation: [0, 0, 0]
+      scale: [0.3, 0.26, 0.3]
+    mesh:
+      shape: cylinder
+      color: [0.75, 0.3, 0.1]
+  - id: drum-2
+    parent: frame
+    transform:
+      translation: [0.2, 0.52, 1.6]
+      rotation: [0, 0, 0]
+      scale: [0.3, 0.26, 0.3]
+    mesh:
+      shape: cylinder
+      color: [0.75, 0.3, 0.1]
+  - id: drum-3
+    parent: frame
+    transform:
+      translation: [-0.1, 0.52, 2.3]
+      rotation: [0, 0, 0]
+      scale: [0.3, 0.26, 0.3]
+    mesh:
+      shape: cylinder
+      color: [0.2, 0.4, 0.3]

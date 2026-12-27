@@ -322,7 +322,7 @@ and one packet in twenty lost, the client 12 steps ahead
 nothing. The client joins with a snap, snaps until it has kept steps to go back to, and then goes
 back for every snapshot. With every input in time its predictions, made from a load with the
 server's rover written over its own, are the server's to the bit since the rover went on
-[wheels](sample-game.md#the-rovers-wheels): it touches nothing in Jolt, so it has no warm start for a load
+[wheels](physics.md#vehicles-on-wheels): it touches nothing in Jolt, so it has no warm start for a load
 to lose ([physics](physics.md#determinism-and-saves)). A shove of the server's that
 the client could not predict puts them 1.8 m apart until its snapshot arrives, and the rover is then
 the server's again.

@@ -23,6 +23,7 @@ jettison_add_module(physics
 		include/jettison/physics/PhysicsWorld.h
 		include/jettison/physics/Shape.h
 		include/jettison/physics/SnapshotPicker.h
+		include/jettison/physics/Wheels.h
 	SOURCES
 		src/Characters.cpp
 		src/Characters.h
@@ -43,6 +44,7 @@ jettison_add_module(physics
 		src/Shapes.cpp
 		src/Shapes.h
 		src/SnapshotPicker.cpp
+		src/Wheels.cpp
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/AuthoredTests.cpp
@@ -55,6 +57,7 @@ jettison_add_module(physics
 		tests/ReplayTests.cpp
 		tests/RoomTests.cpp
 		tests/RunTimeFrameTests.cpp
+		tests/WheelsTests.cpp
 	PUBLIC_LIBRARIES
 		glm
 		EnTT::EnTT

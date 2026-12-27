@@ -1,0 +1,8 @@
+# The truck's tyres: as good as the rover's on tarmac, rock, bare earth and the paved proving ground, and
+# worse on what gives way under them.
+version: 1
+along: 0.9
+across: 0.9
+surfaces:
+  - {surface: grass, grip: 0.7}
+  - {surface: gravel, grip: 0.6}

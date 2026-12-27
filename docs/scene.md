@@ -461,33 +461,33 @@ CHECK(scene.SaveText() == first);
 
 ### A game's proxy
 
-The ground sample builds the rover's proxy when a scene loads (`GroundGame::BindProxy`, in
-`source/samples/ground/src/GroundGame.cpp`). It is built, so the writer leaves it out:
+The ground sample builds its vehicles' proxies when a scene loads (`GroundGame::BindVehicles`, in
+`source/samples/ground/src/GroundGame.cpp`). Each is a [group](#groups) placed, so the vehicle's look is a file, and
+built, so the writer leaves it out:
 
 ```cpp
-const entt::entity proxy = scene.create();
-scene.emplace<Scene::BuiltComponent>(proxy);
-scene.emplace<Scene::TransformComponent>(proxy);
-scene.emplace<Scene::SimProxyComponent>(proxy, m_rover);
+const entt::entity proxy = shell.Scene().AddGroup("truck", "groups/truck.yaml");
+scene.emplace<Scene::SimProxyComponent>(proxy, truck);
 
-const entt::entity hull = scene.create();
-scene.emplace<Scene::BuiltComponent>(hull);
-scene.emplace<Scene::TransformComponent>(hull, glm::dvec3{0.0}, glm::vec3{0.0f}, kRoverHalfExtents);
-scene.emplace<Scene::ParentComponent>(hull, proxy);
+// And a wheel, one for each its definition has:
+const entt::entity wheel = scene.create();
+scene.emplace<Scene::BuiltComponent>(wheel);
+scene.emplace<Scene::TransformComponent>(wheel, axle, kWheelTurn, size);
+scene.emplace<Scene::ParentComponent>(wheel, proxy);
 Scene::MeshComponent mesh;
-mesh.shape = Scene::Shape::Box;
-mesh.color = {0.8f, 0.45f, 0.15f};
-scene.emplace<Scene::MeshComponent>(hull, std::move(mesh));
+mesh.shape = Scene::Shape::Cylinder;
+mesh.color = kTyreColour;
+scene.emplace<Scene::MeshComponent>(wheel, std::move(mesh));
 ```
 
-The shell's `SyncSimProxies` then places the proxy every frame, and its children, the hull and four
-wheels made the same way, go with it. The proxy is not scaled, or the hull's scale would skew them.
+The shell's `SyncSimProxies` then places the proxy every frame, and its children, the hull and the wheels, go with it.
+The proxy is not scaled, or its scale would skew a wheel turned.
 
 ### A game's camera
 
 The ground sample drives its own `ChaseCamera` in a presentation system ordered after `camera.rig`
 and before `camera.sequence` (`GroundGame::RegisterFrame`; the registration is shown in [the app
-shell](app-shell.md#the-frame)). Its `PlaceCamera` sets the rig's target to the rover's interpolated
+shell](app-shell.md#the-frame)). Its `PlaceCamera` sets the rig's target to the driven vehicle's interpolated
 transform, calls `m_camera.Update(deltaTime)`, and writes the pose into the active camera's
 `CameraPoseComponent`.
 

@@ -101,7 +101,7 @@ How: [physics](physics.md).
 | Rigid and static bodies | In | Jolt, in double precision and deterministic across builds |
 | Box, sphere, capsule, cylinder, convex hull, mesh | In | Shapes are definitions that bodies name, so a save holds no geometry; a compound places several, each by an offset and a turn |
 | Joints between bodies | In | Fixed, hinge, slider and distance joints, with limits, springs, motors and breaking; swing-twist comes with ragdolls |
-| Wheeled vehicles | Open | The ground sample has its own; one any game may use is [J152](kanban/01-to-do/simulation/p3-ft-j152-wheeled-vehicles.md) |
+| Wheeled vehicles | In | A vehicle by data, on rays and springs that keep no state, in parts a game takes singly ([physics](physics.md#vehicles-on-wheels)). Jolt's own, with gears and tracks, waits for a game about driving |
 | Contacts | In | Began and ended events, in entity order, for the simulation to read |
 | Sensors | In | Bodies that report overlaps and push nothing: zones, doors, gates |
 | Flight model | In | Thrust as accelerations, with an assist that holds a demanded velocity |

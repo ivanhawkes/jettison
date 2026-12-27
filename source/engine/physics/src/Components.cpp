@@ -7,6 +7,7 @@
 #include <jettison/physics/Parts.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/physics/Shape.h>
+#include <jettison/physics/Wheels.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/serialise/Binary.h>
 #include <jettison/sim/Snapshot.h>
@@ -276,6 +277,46 @@ void RegisterTypes()
 		    .Field<&PartStopped::vehicle>("vehicle", Attribute::Saved)
 		    .Field<&PartStopped::part>("part", Attribute::Saved)
 		    .Field<&PartStopped::position>("position", Attribute::Saved);
+
+		RegisterType<SurfaceGrip>("Physics.SurfaceGrip")
+		    .Field<&SurfaceGrip::surface>("surface", kDefined)
+		    .Field<&SurfaceGrip::grip>("grip", kDefined);
+		RegisterType<TyreDefinition>("Physics.TyreDefinition")
+		    .Field<&TyreDefinition::along>("along", kDefined)
+		    .Field<&TyreDefinition::across>("across", kDefined)
+		    .Field<&TyreDefinition::surfaces>("surfaces", kDefined);
+		RegisterType<WheelDefinition>("Physics.WheelDefinition")
+		    .Field<&WheelDefinition::mount>("mount", kDefined)
+		    .Field<&WheelDefinition::radius>("radius", kDefined)
+		    .Field<&WheelDefinition::width>("width", kDefined)
+		    .Field<&WheelDefinition::stands>("stands", kDefined)
+		    .Field<&WheelDefinition::frequency>("frequency", kDefined)
+		    .Field<&WheelDefinition::damping>("damping", kDefined)
+		    .Field<&WheelDefinition::tyre>("tyre", kDefined)
+		    .Field<&WheelDefinition::steer>("steer", kDefined)
+		    .Field<&WheelDefinition::drive>("drive", kDefined)
+		    .Field<&WheelDefinition::brake>("brake", kDefined)
+		    .Field<&WheelDefinition::handbrake>("handbrake", kDefined);
+		RegisterType<DriveForce>("Physics.DriveForce")
+		    .Field<&DriveForce::speed>("speed", kDefined)
+		    .Field<&DriveForce::force>("force", kDefined);
+		RegisterType<SteeringDefinition>("Physics.SteeringDefinition")
+		    .Field<&SteeringDefinition::lock>("lock", kDefined)
+		    .Field<&SteeringDefinition::cornering>("cornering", kDefined)
+		    .Field<&SteeringDefinition::lockSeconds>("lockSeconds", kDefined)
+		    .Field<&SteeringDefinition::centreSeconds>("centreSeconds", kDefined);
+		RegisterType<WheelsDefinition>("Physics.WheelsDefinition")
+		    .Field<&WheelsDefinition::hull>("hull", kDefined)
+		    .Field<&WheelsDefinition::carries>("carries", kDefined)
+		    .Field<&WheelsDefinition::topSpeed>("topSpeed", kDefined)
+		    .Field<&WheelsDefinition::drive>("drive", kDefined)
+		    .Field<&WheelsDefinition::reverse>("reverse", kDefined)
+		    .Field<&WheelsDefinition::brake>("brake", kDefined)
+		    .Field<&WheelsDefinition::handbrake>("handbrake", kDefined)
+		    .Field<&WheelsDefinition::steering>("steering", kDefined)
+		    .Field<&WheelsDefinition::wheels>("wheels", kDefined);
+		RegisterType<Wheels>("Physics.Wheels")
+		    .Field<&Wheels::definition>("definition", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;

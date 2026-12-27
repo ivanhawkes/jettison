@@ -1,0 +1,7 @@
+# Beside the start, clear of the posts, the slalom and the walker's way. Its wheels are
+# defs/wheels/truck.yaml's.
+version: 1
+mass: 6000
+at: [9.5, 0, 6]
+model: groups/truck.yaml
+sound: rover

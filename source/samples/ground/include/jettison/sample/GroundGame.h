@@ -13,6 +13,7 @@
 #include <jettison/host/Session.h>
 #include <jettison/physics/Character.h>
 #include <jettison/physics/Flight.h>
+#include <jettison/physics/Wheels.h>
 #include <jettison/sample/PadLamp.h>
 #include <jettison/sample/RoverInput.h>
 #include <jettison/scene/CameraRigs.h>
@@ -35,8 +36,8 @@ namespace Jettison::Sample
 struct Hills;
 
 // The ground sample's world (docs/sample-game.md), as the shell starts it through a session: the
-// shell's components and physics, the helm, the hills' and the rover's shapes and gravity, the
-// lander's parts, and the ground with the rover on it, the local player at its helm.
+// shell's components and physics, the helm, the hills' and the vehicles' shapes and gravity, their
+// wheels, the lander's parts, and the ground with the rover on it, the local player at its helm.
 class GroundWorld final : public Host::Game
 {
   public:
@@ -57,6 +58,7 @@ class GroundWorld final : public Host::Game
   private:
 	// The world's, from RegisterWorld on.
 	const Physics::VehicleParts *m_pParts{nullptr};
+	const Sim::DefinitionRegistry *m_pDefinitions{nullptr};
 
 	// The content's, from LoadContent on.
 	std::unique_ptr<const Hills> m_pHills;
@@ -80,16 +82,22 @@ struct SettingRow
 	std::vector<ChoiceRow> choices;
 };
 
-// A vehicle's wheels as drawn, and where each one's mount was as it was last rolled, none since a load.
-struct RollingWheels
+// A vehicle to drive as it is drawn: its kind's name, the group its hull is placed as, which is its
+// proxy too, its wheels, and what the game reads of its kind.
+struct DrawnVehicle
 {
-	std::vector<entt::entity> drawn;
-	std::vector<glm::dvec3> at;
+	std::string kind;
+	entt::entity vehicle{entt::null};
+	entt::entity proxy{entt::null};
+	std::vector<entt::entity> wheels;
+	std::string sound;
+	double topSpeed{0.0};
+	Physics::SteeringDefinition steering;
 };
 
 // The ground sample's presentation (docs/sample-game.md): a game of no space composed into the shell,
-// which links no space module, over its world (GroundWorld). The rover driven by the player's keys
-// on its wheels, and a camera of the game's behind it; the walker on its stroll, drawn by
+// which links no space module, over its world (GroundWorld). The rover, or the truck, driven by the
+// player's keys on its wheels, and a camera of the game's behind it; the walker on its stroll, drawn by
 // a control file from its speed and whether it sits. Its scene is scene/main.yaml in its content.
 class GroundGame final : public App::Game
 {
@@ -101,22 +109,23 @@ class GroundGame final : public App::Game
 
 	// lander, which flies it up to hover or down to its pad, and part, which drives one of its parts:
 	// what works them, as a game's keys and rules would. gate, which opens it and lets it shut, and
-	// trailer, which hitches one behind the rover or takes it away. And drive, which holds the rover's
-	// controls in the keys' place, for a frame captured of it driving.
+	// trailer, which hitches one behind the rover or takes it away. board, which gets into a vehicle by
+	// name, and drive, which holds the controls of the one driven in the keys' place, for a frame
+	// captured of it driving.
 	void AddCommands(Console::Console &console, App::Shell &shell) override;
 
 	// The camera behind the rover, after the shell's rigs, the walker's animation, before the scene's
-	// update (AnimateWalker), as the lander's parts are (App::PoseParts), and the rover's engine,
+	// update (AnimateWalker), as the lander's parts are (App::PoseParts), and the vehicle's engine,
 	// before the shell's sound (DriveEngine).
 	void RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell) override;
 
-	// The rover's, the walker's, the lander's and the cones' proxies made in the scene, with the
+	// The vehicles', the walker's, the lander's and the cones' proxies made in the scene, with the
 	// proving ground (BindProxy), and the drive context taken.
 	void SceneLoaded(App::Shell &shell) override;
 
-	// The rover, the walker and the lander found again, and their controls as the save has them taken
-	// as the ones last sent, so the keys' and the stroll's next changes are sent whatever was held as
-	// the game saved.
+	// The vehicles, the walker and the lander found again, and their controls as the save has them
+	// taken as the ones last sent, so the keys' and the stroll's next changes are sent whatever was
+	// held as the game saved.
 	void Loaded(App::Shell &shell) override;
 
 	// The game's detail in its saves, and a save without it, another game's, refused.
@@ -132,9 +141,9 @@ class GroundGame final : public App::Game
 	// The display settings worded again where the language has changed.
 	void UpdateUi(App::Shell &shell) override;
 
-	// The keys and the pad, as the rover's controls when they change, their steer eased by the time
-	// shown (EaseSteer), and the walker's stroll (StrollAt) at the
-	// snapshot's time, as its controls when they change, and the lander's by its height
+	// The keys and the pad, as the driven vehicle's controls when they change, their steer eased by the
+	// time shown (Physics::EaseSteer), or the next vehicle got into; and the walker's stroll (StrollAt)
+	// at the snapshot's time, as its controls when they change, and the lander's by its height
 	// (LanderControls): the game's own rules, sent by no one in particular.
 	void PollInput(const Input::InputSystem &input, App::Shell &shell) override;
 
@@ -145,30 +154,41 @@ class GroundGame final : public App::Game
 	// system ground.walker.
 	void AnimateWalker(entt::registry &scene, const App::Shell &shell);
 
-	// The rover's engine sound (defs/driven-sounds/rover.yaml) driven by how fast it goes, a share of
-	// kRoverTopSpeed: the sample's own rule. The frame system ground.engine.
+	// The driven vehicle's engine sound (defs/driven-sounds) driven by how fast it goes, a share of its
+	// top speed, and the others' silent: the sample's own rule. The frame system ground.engine.
 	void DriveEngine(entt::registry &scene) const;
 
-	// The rover's wheels and its trailer's where their springs have them (WheelDrops), rolled by the
-	// ground each has covered along its way since the last frame, the front pair turned as its controls
-	// steer them (SteerOf). The wheels the simulation has are rays with no spin of their own, so one
-	// never spins or locks: one that slides shows it by crossing the ground's grid sideways. The frame
-	// system ground.wheels.
-	void TurnWheels(entt::registry &scene, const App::Shell &shell);
+	// The vehicles' wheels and the trailer's as the snapshots show them (Physics::WheelsShown): where
+	// their springs have them, turned as they are steered, and rolled at the rate each is for the time
+	// shown since the last frame. The frame system ground.wheels.
+	void TurnWheels(entt::registry &scene, App::Shell &shell);
 
-	// The events about the rover: physics', which name it as their vehicle.
+	// The events about the vehicle driven: physics', which name it as their vehicle.
 	bool Hears(const Sim::SimEvent &event) const override;
 
 	std::optional<std::string> Describe(entt::entity entity) const override;
 
 	std::optional<App::PickSpace> PickIn(const App::Shell &shell) const override;
 
-	// The render test's piloting stages drive the rover ahead, then turning, each until it shows it:
+	// The render test's piloting stages drive the vehicle ahead, then turning, each until it shows it:
 	// past 1 m/s, then 10 degrees from where it faced, which the game logs and the smoke test reads.
 	void DriveSmoke(App::SmokeActions &actions, App::Shell &shell) override;
 
   private:
 	void BindProxy(App::Shell &shell);
+
+	// The vehicles drawn as the world has them: bound to those it has, or drawn again where those are
+	// of other kinds than the ones drawn. And the driven one found.
+	void BindVehicles(App::Shell &shell);
+
+	// The driven vehicle's engine heard, and no other's.
+	void StartEngine(entt::registry &scene);
+
+	// The vehicle driven as it is drawn, or null for none.
+	const DrawnVehicle *Driven() const;
+
+	// Gets into a vehicle: the keys are its from this frame, as the world has it from its next step.
+	void GetInto(App::Shell &shell, entt::entity vehicle);
 
 	// The trailer drawn as the world comes to have one, and no longer as it does not.
 	void KeepTrailer(App::Shell &shell);
@@ -178,14 +198,16 @@ class GroundGame final : public App::Game
 	void ShowDisplay(const App::Shell &shell);
 
 	std::optional<RoverInput> m_input;
-	entt::entity m_rover{entt::null};
-	entt::entity m_roverProxy{entt::null};
-	RollingWheels m_wheels;
+	std::vector<DrawnVehicle> m_vehicles;
+	entt::entity m_driven{entt::null};
+
+	// The simulation time shown as the wheels were last rolled, none since a load.
+	std::optional<double> m_rolledAt;
 
 	// The trailer, while the rover has one: all that draws it, and its wheels. And the gate's proxy.
 	entt::entity m_trailer{entt::null};
 	std::vector<entt::entity> m_trailerDrawn;
-	RollingWheels m_trailerWheels;
+	std::vector<entt::entity> m_trailerWheels;
 	entt::entity m_gateProxy{entt::null};
 
 	// The proving ground's cones' proxies (DrawCourse).

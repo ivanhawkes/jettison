@@ -336,10 +336,10 @@ the game outlives the run, so it lives in `main`. Every hook of `App::Game` is l
 
 `GroundWorld` registers the components the shell draws, attaches physics, and registers the
 [helm](glossary.md#helm), the shapes and the gravity (`source/samples/ground/src/Ground.cpp`); its
-initial state is the ground with the rover on it, the local player at the helm:
+initial state is the ground with the rover on it, the local player at the helm (shortened):
 
 ```cpp
-void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegistry & /*definitions*/)
+void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegistry &definitions)
 {
 	world.RegisterComponent<Sim::Transform>();
 	world.RegisterComponent<Sim::InFrame>();
@@ -347,6 +347,7 @@ void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegis
 	world.RegisterComponent<Sim::ControlledBy>();
 	world.RegisterComponent<Sim::Helm>();
 	DefineGround(physics);
+	Physics::WheeledVehicles::Attach(world, physics).Define(definitions);
 }
 
 
@@ -381,7 +382,7 @@ sequenceDiagram
     end
 ```
 
-**`Register`** defines the keys: `RoverInput` defines two axes in the game's context, `rover`
+**`Register`** defines the keys: `RoverInput` defines two axes and two buttons in the game's context, `rover`
 (`source/samples/ground/src/RoverInput.cpp`).
 
 **`SceneLoaded`** binds a [proxy](glossary.md#proxy) to the rover each time a scene loads, and
@@ -407,7 +408,7 @@ Physics::FlightControls controls = m_input->Read(input);  // or the render test'
 if (controls == m_sent)
 	return;
 m_sent = controls;
-shell.World().Commands().Push(Physics::SetFlightControls{shell.Player(), m_rover, controls});
+shell.World().Commands().Push(Physics::SetFlightControls{shell.Player(), m_driven, controls});
 ```
 
 **`RegisterFrame`** adds the camera behind the rover between the shell's camera rigs and its
