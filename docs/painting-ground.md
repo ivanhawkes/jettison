@@ -60,7 +60,7 @@ You are painting the sample's real hills. To put back the ones the project came 
   materials on top of each other are wasted work.
 - **Eight materials at most on one tile** (256 m square). The game's cook refuses a ninth and names the tile. Blender does not
   warn you yet.
-- **The mask has two dots a metre,** so a line under half a metre wide will not hold. Use a model or, later, a road.
+- **The mask has two dots a metre,** so a line under half a metre wide will not hold. Use a model, or [a road](#laying-a-road).
 
 ## Sculpting
 
@@ -69,6 +69,55 @@ You are painting the sample's real hills. To put back the ones the project came 
 - Ground has a lowest and a highest height, set in the terrain's file. What is past them is cut off, with a warning.
 - **At a cluster's edge** your stroke stops. Save, go to the neighbour by the map, and finish the hill from its side. The edge
   itself is always shared, so there is never a crack.
+
+## Laying a road
+
+You lay a road by its **nodes**, the points it goes through. Between them the ground is raised or cut to meet it, evenly, and
+painted, while you drag. The ground's own shape is never lost: move the road and the ground goes back to what it was.
+
+**Your first road:**
+
+1. Turn the view to look straight down (**7** on the number pad, or click the blue Z at the view's corner), over the place the road
+   is to start.
+2. Press **New Road**, under *Roads* in the Ground tab. A short piece of road appears, with its far node already chosen.
+3. Press **E**, move the mouse to where the road goes next, and click. Do it again for each bend. A node every 30 to 50 m is plenty: fewer
+   nodes make a smoother road.
+4. Press **A** to choose every node, and then **Set on Ground**. Each goes to the height of the ground under it.
+5. Now look from the side, and give the road its shape. Click a node, press **G** and then **Z**, and move it up or down. Lift the node in
+   a dip and the ground rises to bridge it; lower the one on a hill and the hill is cut.
+6. Press **Save Ground**.
+
+**Changing it.** Press the road's name in the panel, and then:
+
+| To | Do |
+| --- | --- |
+| Move a node | Click it, press G, move and click. From straight above it keeps its height; **Set on Ground** gives it the ground's |
+| Move it up or down only | G, then Z |
+| Put a node between two others | Click one, Shift-click the other, then right-click and choose Subdivide |
+| Take a node out | Click it, press X, and choose Vertices |
+| Go on from an end | Click the end node and press E |
+| Take the whole road away | Tab, to stop moving its nodes; then X |
+| Go back to painting or sculpting | Press the material, or **Sculpt** |
+
+**Each node has three numbers,** in the panel, for all the nodes you have chosen:
+
+- **Width**, in metres. The road goes evenly from one node's to the next.
+- **Bank**: how far it leans, in degrees. **Above nought it is lower on the right**, going from the first node to the last. So a bend to the right
+  wants a number above nought, and a bend to the left one below. 5 is a good bank.
+- **Shoulder**: how far out from the road's edge the ground is its own again. Give a road high above the ground, or cut deep, more of
+  it: some three metres for each metre up or down, or its sides are so steep that they turn to rock.
+
+**The whole road** has a name, which its file is called by; what it is laid of, and its shoulder; and **Lines**, the picture with the white lines and
+the broken edge that runs along it. Empty that for a dirt track. *Steepest* and *Most Bank* are only for a warning: the panel says which
+nodes are past them, and the road is laid all the same.
+
+- **Roads may cross or meet.** Bring them to the same height there. The lines stop at the crossing.
+- **A road goes over as many clusters as you like.** You see and change the whole of it from any of them.
+- **Sculpt and paint under a road** as anywhere. The road stays on top, and what you did shows if it is moved. *Show Roads* hides them all.
+- **A road is one line with two ends.** A ring that closes on itself, a bridge and a tunnel are not there yet.
+- **What you drive on** changes when the game is started again, as after sculpting.
+
+The sample has one to try, named *ring*. To put it back as it came: `git restore source/samples/ground/assets/defs/roads`.
 
 ## Seeing it in the game
 
@@ -149,10 +198,12 @@ A change there shows in Blender after the next Save Ground.
 | "Changed since they were opened" | Someone, or a script, has written those files since. Overwrite keeps yours; to keep theirs, cancel and open the cluster again |
 | "Close without saving?" | You are leaving a cluster with unsaved work. Cancel, and press Save Ground |
 | Your material is not under Add Material | Its text file has no `ground` line, its program is not `mesh`, or its repeat does not divide the tile |
+| "a road is one Bezier curve" | The road is in two pieces, or has a single node. Undo, or take the odd piece away |
+| "two roads are named" | You copied a road. Give one of them another name in the panel |
 | Nothing changes in the game | Is Live set, and is the first terminal still running? It says there what it refused, and why |
 
 A save that fails changes no file, and your work stays in Blender.
 
 ## Not there yet
 
-Roads that the ground rises to meet, scattering plants and clutter, holes for caves, new clusters, and rules set in the panel.
+Bridges, tunnels and roads that close into a ring, scattering plants and clutter, holes for caves, new clusters, and rules set in the panel.

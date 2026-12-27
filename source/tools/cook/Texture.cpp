@@ -2,6 +2,7 @@
 
 #include <ktx.h>
 #define STB_IMAGE_IMPLEMENTATION
+#include <glm/gtc/packing.hpp>
 #include <stb_image.h>
 
 #include <algorithm>
@@ -31,6 +32,7 @@ constexpr std::uint32_t kR8G8B8Unorm = 23;
 constexpr std::uint32_t kR8G8B8Srgb = 29;
 constexpr std::uint32_t kR8G8B8A8Unorm = 37;
 constexpr std::uint32_t kR8G8B8A8Srgb = 43;
+constexpr std::uint32_t kR16G16B16A16Sfloat = 97;
 
 constexpr int kGreyAlphaChannels = 2;
 
@@ -131,10 +133,11 @@ using TexturePointer = std::unique_ptr<ktxTexture2, TextureDeleter>;
 
 // The levels as a KTX 2 file of what they hold, not yet encoded.
 TexturePointer Make(
-    std::span<const TextureLevel> levels, int channels, std::string_view name, ColourSpace colourSpace)
+    std::span<const TextureLevel> levels, std::uint32_t format, std::string_view name,
+    ColourSpace colourSpace)
 {
 	ktxTextureCreateInfo info{};
-	info.vkFormat = Format(channels, colourSpace);
+	info.vkFormat = format;
 	info.baseWidth = levels[0].width;
 	info.baseHeight = levels[0].height;
 	info.baseDepth = 1;
@@ -227,7 +230,24 @@ void StartEncoder()
 
 std::vector<std::byte> StoreLevels(std::span<const TextureLevel> levels, std::string_view name)
 {
-	const TexturePointer pTexture = Make(levels, kRgbaChannels, name, ColourSpace::Linear);
+	const TexturePointer pTexture = Make(levels, kR8G8B8A8Unorm, name, ColourSpace::Linear);
+	return Written(*pTexture, name, kStoredZstdLevel);
+}
+
+
+std::vector<std::byte> StoreHalfFloats(
+    std::span<const glm::vec4> texels, std::uint32_t side, std::string_view name)
+{
+	TextureLevel level{side, side, {}};
+	level.pixels.reserve(texels.size() * sizeof(std::uint64_t));
+	for (const glm::vec4 &texel : texels)
+	{
+		const std::uint64_t packed = glm::packHalf4x16(texel);
+		const auto *pPacked = reinterpret_cast<const std::uint8_t *>(&packed);
+		level.pixels.insert(level.pixels.end(), pPacked, pPacked + sizeof packed);
+	}
+	const TexturePointer pTexture =
+	    Make(std::span{&level, 1}, kR16G16B16A16Sfloat, name, ColourSpace::Linear);
 	return Written(*pTexture, name, kStoredZstdLevel);
 }
 
@@ -282,7 +302,7 @@ std::vector<std::byte> EncodeTexture(
 			levels.push_back({level.width, level.height, std::move(level.pixels)});
 	}
 
-	const TexturePointer pTexture = Make(levels, channels, name, colourSpace);
+	const TexturePointer pTexture = Make(levels, Format(channels, colourSpace), name, colourSpace);
 	// One thread, and RDO on one too, which libktx documents as what makes the encoding deterministic.
 	ktxBasisParams params{};
 	params.structSize = sizeof params;

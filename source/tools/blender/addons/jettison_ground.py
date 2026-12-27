@@ -6,8 +6,8 @@
 # The engine's axes are Y up and Z south, Blender's Z up and Y north, so (x, y, z) there is (x, -z, y) here. A
 # cluster stands where it does in the game, and an image's first row is its northern edge.
 #
-# Roads (J136m) have a place here and are not built: their curves would be opened in open_cluster, beside the
-# neighbours, and join the files changed_files returns, as text. The heights it reads stay the ground's own.
+# Roads are Bezier curves, a file of text each. The heights it reads and saves stay the ground's own: a road is
+# shown by a modifier, from what is worked out here at each point as the cook does it (source/tools/cook/Roads.cpp).
 import colorsys
 import filecmp
 import functools
@@ -25,6 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 import bpy
 import numpy as np
 import OpenImageIO as oiio
+from mathutils import Vector
 from bpy.app.handlers import persistent
 from bpy_extras.io_utils import ImportHelper
 
@@ -66,6 +67,38 @@ MOST_SLOPE = 2.0
 
 # About how many squares a neighbour is shown in along its side, however many it has.
 NEIGHBOUR_SQUARES = 128
+
+# The curves' own collection, within the ground's, and the modifier that shows them.
+ROADS = 'Jettison roads'
+
+# As the cook has them (kPiece and kVerge, source/tools/cook/Roads.cpp): the pieces a way is cut into in metres,
+# and how far past its edge the ground is still the road's, in squares.
+PIECE = 0.5
+VERGE = 1.5
+
+# How far past its edge a strip is laid, in squares (kStripVerge).
+STRIP_VERGE = 0.75
+
+# ground.glsl's kRoadEndFade and kRoadCutBand.
+END_FADE = 0.25
+CUT_BAND = 0.1
+
+# What a road's file leaves out (RoadSource and RoadNode).
+ROAD = {'shoulder': '', 'strip': '', 'repeat': 16.0, 'steepest': 8.0, 'mostBank': 8.0}
+NODE = {'in': [0.0, 0.0], 'out': [0.0, 0.0], 'width': 8.0, 'bank': 0.0, 'shoulder': 8.0}
+
+# A road newly made: how long, and of what.
+NEW_LENGTH = 40.0
+NEW_ROAD = {'material': 'tarmac', 'shoulder': 'gravel', 'strip': 'road-strip'}
+
+# The least a curve's point keeps of a shoulder (its Goal Weight), which stands for none.
+LEAST_SHOULDER = 0.01
+
+# How near a node's handles are to what Blender would give it to be left to Blender, in metres.
+HANDLE_SLACK = 2.0e-3
+
+# How a mesh's points are told that there is no road there.
+NOWHERE = -1.0e3
 
 # How far a point may be from its place on the grid, as a share of a square, and count as on it.
 STRAY = 1.0e-3
@@ -121,6 +154,7 @@ class Terrain:
         self.folder = self.path[:-len(TERRAIN)]
         # The content's root, which the terrain folder is in.
         self.root = os.path.dirname(os.path.dirname(self.path))
+        self.roads = os.path.join(self.root, 'defs', 'roads', os.path.basename(self.folder))
         source = read_yaml(self.path)
         try:
             self.lowest, self.highest = source['lowest'], source['highest']
@@ -149,6 +183,10 @@ class Terrain:
         names = os.listdir(self.folder) if os.path.isdir(self.folder) else []
         matches = (re.fullmatch(r'r(-?\d+)-c(-?\d+)\.png', name) for name in names)
         return sorted((int(match[1]), int(match[2])) for match in matches if match)
+
+    def road_files(self):
+        names = sorted(os.listdir(self.roads)) if os.path.isdir(self.roads) else []
+        return [os.path.join(self.roads, name) for name in names if name.endswith('.yaml')]
 
     def heights_file(self, place):
         return os.path.join(self.folder, f'{name_of(place)}.png')
@@ -269,24 +307,22 @@ def with_materials(text, names):
 
 def copy_live(terrain, live, files):
     # The terrain's files, as they now are, into the tree a running cook watches, where that is not the source.
-    target = os.path.join(live, 'terrain')
-    if not os.path.exists(os.path.join(target, os.path.basename(terrain.path))):
+    if not os.path.exists(os.path.join(live, 'terrain', os.path.basename(terrain.path))):
         raise GroundError(f'the live folder {live} has no terrain/{os.path.basename(terrain.path)}')
-    source = os.path.dirname(terrain.path)
-    if os.path.samefile(source, target):
+    if os.path.samefile(terrain.root, live):
         return
-    paths = [terrain.path]
+    paths = [terrain.path, *terrain.road_files()]
     for folder, _, names in os.walk(terrain.folder):
         paths += [os.path.join(folder, name) for name in names if name.endswith('.png')]
     for path in paths:
-        copy = os.path.join(target, os.path.relpath(path, source))
+        copy = os.path.join(live, os.path.relpath(path, terrain.root))
         if os.path.exists(copy) and filecmp.cmp(path, copy, shallow=False):
             continue
         os.makedirs(os.path.dirname(copy), exist_ok=True)
         shutil.copyfile(path, beside(copy))
         os.replace(beside(copy), copy)
     for path, content in files.items():
-        copy = os.path.join(target, os.path.relpath(path, source))
+        copy = os.path.join(live, os.path.relpath(path, terrain.root))
         if content is None and os.path.exists(copy):
             os.remove(copy)
 
@@ -313,6 +349,7 @@ class Layer:
         self.tint = values.get('baseColor', [1.0, 1.0, 1.0])[:3]
         self.maps = {each['slot']: os.path.join(root, each['path'])
                      for each in source.get('textures', []) if 'path' in each}
+        self.cut = values.get('alphaTest', [0.0])[0]
         self.can_be_laid = source.get('program') == 'mesh' and self.repeat > 0.0
 
     def files(self, ktx):
@@ -386,6 +423,202 @@ def prepared(path, ktx):
     return image
 
 
+def read_road(path):
+    # A road's file, whole.
+    road = {**ROAD, **read_yaml(path)}
+    try:
+        road['nodes'] = [{**NODE, **node} for node in road['nodes']]
+        if len(road['nodes']) < 2 or not road['material']:
+            raise ValueError('two nodes')
+        for node in road['nodes']:
+            _, _, _, _ = *node['place'], float(node['width'])
+    except (KeyError, TypeError, ValueError) as error:
+        raise GroundError(f'{path}: a road needs {error}') from error
+    return road
+
+
+def number(value):
+    # To a millimetre.
+    text = f'{value:.3f}'.rstrip('0').rstrip('.')
+    return '0' if text == '-0' else text
+
+
+def road_text(road):
+    lines = ['version: 1', f"material: {road['material']}"]
+    lines += [f'{key}: {road[key]}' for key in ('shoulder', 'strip') if road[key]]
+    lines += [f'{key}: {number(road[key])}' for key in ('repeat', 'steepest', 'mostBank')]
+    lines.append('nodes:')
+    for node in road['nodes']:
+        values = (f'{key}: [{", ".join(map(number, node[key]))}]' for key in ('place', 'in', 'out'))
+        lines.append('  - {' + ', '.join(
+            [*values, *(f'{key}: {number(node[key])}' for key in ('width', 'bank', 'shoulder'))]) + '}')
+    return '\n'.join(lines) + '\n'
+
+
+def nodes_of(road):
+    # What a road's way is worked out from, as something that can be kept by.
+    return tuple((*node['place'], *node['in'], *node['out'], node['width'], node['bank'], node['shoulder'])
+                 for node in road['nodes'])
+
+
+def eased(share):
+    return share * share * (3.0 - 2.0 * share)
+
+
+class Way:
+    # A road's way, as the cook works it out (Roads::Roads): straight pieces of its curve, and at each node how far
+    # along it is, its height, width, bank and shoulder, and how fast each of those changes there.
+    def __init__(self, nodes):
+        nodes = np.array(nodes, np.float64)
+        plan = nodes[:, [0, 2]]
+        points, owners = [plan[:1]], []
+        for node in range(len(nodes) - 1):
+            a, d = plan[node], plan[node + 1]
+            b, c = a + nodes[node, 5:7], d + nodes[node + 1, 3:5]
+            most = np.linalg.norm(b - a) + np.linalg.norm(c - b) + np.linalg.norm(d - c)
+            pieces = max(1, math.ceil(most / PIECE))
+            t = np.arange(1, pieces + 1)[:, None] / pieces
+            u = 1.0 - t
+            points.append(a * (u * u * u) + b * (3.0 * u * u * t) + c * (3.0 * u * t * t) + d * (t * t * t))
+            owners.append(np.full(pieces, node))
+        points = np.concatenate(points)
+        steps = np.diff(points, axis=0)
+        lengths = np.linalg.norm(steps, axis=1)
+        keep = lengths > 0.0
+        self.node = np.concatenate(owners)[keep]
+        self.start, self.length = points[:-1][keep], lengths[keep]
+        self.heading = steps[keep] / self.length[:, None]
+        ends = np.cumsum(self.length)
+        self.along = np.concatenate(([0.0], ends[:-1]))
+        self.stops = np.zeros(len(nodes))
+        for node in range(1, len(nodes)):
+            here = np.flatnonzero(self.node == node - 1)
+            if not len(here):
+                raise GroundError(f'its nodes {node} and {node + 1} are at one place')
+            self.stops[node] = ends[here[-1]]
+        self.values = nodes[:, [1, 7, 8, 9]]
+        between = np.diff(self.values, axis=0) / np.diff(self.stops)[:, None]
+        before, after = between[:-1], between[1:]
+        same = before * after > 0.0
+        inner = np.where(same, 2.0 * before * after / np.where(same, before + after, 1.0), 0.0)
+        self.rates = np.concatenate((between[:1], inner, between[-1:]))
+
+    def at(self, node, along):
+        length = self.stops[node + 1] - self.stops[node]
+        share = (along - self.stops[node]) / length
+        left = share - 1.0
+        share, left, length = share[:, None], left[:, None], length[:, None]
+        first, last = self.values[node], self.values[node + 1]
+        return first + (last - first) * eased(share) + (
+            self.rates[node] * left + self.rates[node + 1] * share) * (length * share * left)
+
+    def climbs(self):
+        # The steepest between each node and the next, in degrees.
+        rise = self.at(self.node, self.along + self.length)[:, 0] - self.at(self.node, self.along)[:, 0]
+        steep = np.degrees(np.arctan(np.abs(rise) / self.length))
+        return [steep[self.node == node].max() for node in range(len(self.stops) - 1)]
+
+
+class Over:
+    # What a road is at the points of a grid it reaches (Roads::At), by their places in it, row after row: how far
+    # from its middle and to the right of that, how far along, how wide, its height, and how much of the ground
+    # there is its own.
+    def __init__(self, way, along_x, along_z, spacing):
+        reach = way.values[:, 1].max() / 2.0 + VERGE * spacing + way.values[:, 3].max()
+        nearest = np.full((len(along_z), len(along_x)), np.inf)
+        which = np.full(nearest.shape, -1, np.int32)
+        ends = way.start + way.heading * way.length[:, None]
+        low, high = np.minimum(way.start, ends) - reach, np.maximum(way.start, ends) + reach
+        lefts, rights = np.searchsorted(along_x, low[:, 0]), np.searchsorted(along_x, high[:, 0], 'right')
+        tops, bottoms = np.searchsorted(along_z, low[:, 1]), np.searchsorted(along_z, high[:, 1], 'right')
+        for piece in np.flatnonzero((lefts < rights) & (tops < bottoms)):
+            window = slice(tops[piece], bottoms[piece]), slice(lefts[piece], rights[piece])
+            (start_x, start_z), (east, south) = way.start[piece], way.heading[piece]
+            x, z = along_x[window[1]] - start_x, along_z[window[0]][:, None] - start_z
+            ahead = np.clip(x * east + z * south, 0.0, way.length[piece])
+            distance = np.hypot(x - east * ahead, z - south * ahead)
+            closer = distance < nearest[window]
+            nearest[window][closer] = distance[closer]
+            which[window][closer] = piece
+
+        points = np.flatnonzero(which >= 0)
+        piece, self.distance = which.ravel()[points], nearest.ravel()[points]
+        offset = np.stack((along_x[points % len(along_x)], along_z[points // len(along_x)]), -1) - way.start[piece]
+        self.heading = way.heading[piece]
+        ahead = (offset * self.heading).sum(1)
+        along = way.along[piece] + np.clip(ahead, 0.0, way.length[piece])
+        self.across = offset[:, 1] * self.heading[:, 0] - offset[:, 0] * self.heading[:, 1]
+        height, self.width, bank, self.shoulder = way.at(way.node[piece], along).T
+        level = self.width / 2.0 + VERGE * spacing
+        past = np.maximum(self.distance - level, 0.0)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            self.share = np.where(past > 0.0, 1.0 - eased(np.minimum(past / self.shoulder, 1.0)), 1.0)
+        self.height = height - np.tan(np.radians(bank)) * np.clip(self.across, -level, level)
+        # Past an end, from it.
+        is_past = (piece == 0) & (ahead < 0.0) | (piece == len(way.length) - 1) & (ahead > way.length[piece])
+        self.along = np.where(is_past, way.along[piece] + ahead, along)
+        self.left = np.minimum(self.along, way.stops[-1] - self.along)
+        self.points = points
+        keep = self.share > 0.0
+        for name, values in vars(self).items():
+            setattr(self, name, values[keep])
+
+    @property
+    def past(self):
+        return self.distance - self.width / 2.0
+
+
+@functools.lru_cache(maxsize=32)
+def way_of(nodes):
+    return Way(nodes)
+
+
+@functools.lru_cache(maxsize=32)
+def over(nodes, along_x, along_z, spacing):
+    # Kept, so that of several roads only the one that moves is worked out again.
+    return Over(way_of(nodes), np.frombuffer(along_x), np.frombuffer(along_z), spacing)
+
+
+def laid_over(roads, along_x, along_z, spacing):
+    # What the roads make of the points of a grid, by the names of a mesh's attributes, each point's in turn: how
+    # much of the ground there is the roads' and at what height (Roads::Height); how much of each material they lay
+    # (RoadLaid, ShoulderLaid), let fall below nought so that a triangle has its edge where the cook has it; and
+    # where each strip lies (Roads::Strip), across, along in repeats and what is left of it, and which way.
+    count = len(along_x) * len(along_z)
+    found = [(road, over(nodes_of(road), along_x.tobytes(), along_z.tobytes(), spacing)) for road in roads]
+    share, heights, weights = np.zeros((3, count))
+    past = np.full((2, count), np.inf)
+    attributes = {}
+    for road, here in found:
+        weight = here.share / (1.0 + here.distance ** 2)
+        heights[here.points] += here.height * weight
+        weights[here.points] += weight
+        share[here.points] = np.maximum(share[here.points], here.share)
+        # The nearest road's edge, and the next's.
+        first, second = past[:, here.points]
+        past[:, here.points] = np.minimum(first, here.past), np.minimum(np.maximum(first, here.past), second)
+        with np.errstate(divide='ignore', invalid='ignore'):
+            of_shoulder = np.where(here.past > 0.0, 1.0 - here.past / here.shoulder, 1.0)
+        for kind, name, amount in (('road', road['material'], -here.past / (spacing / PAINT_TEXELS)),
+                                   ('shoulder', road['shoulder'], of_shoulder)):
+            if name:
+                laid = attributes.setdefault(f'{kind} {name}', np.full(count, NOWHERE))
+                laid[here.points] = np.maximum(laid[here.points], np.maximum(amount, NOWHERE))
+    ahead = np.zeros((count, 3))
+    for road, here in found:
+        if road['strip']:
+            strip = attributes.setdefault(f"strip {road['strip']}", np.tile((0.0, 0.0, -1.0), (count, 1)))
+            ours = here.past == past[0, here.points]
+            points = here.points[ours]
+            left = np.minimum(np.minimum(here.left[ours], past[1, points]), STRIP_VERGE * spacing - here.past[ours])
+            strip[points] = np.stack(
+                (here.across[ours] / here.width[ours], here.along[ours] / road['repeat'], np.clip(left, -1.0, 1.0)), -1)
+            ahead[points, 0], ahead[points, 1] = here.heading[ours, 0], -here.heading[ours, 1]
+    attributes['road'] = np.stack((share, heights / np.where(weights > 0.0, weights, 1.0), share * 0.0), -1)
+    attributes['ahead'] = ahead
+    return attributes
+
+
 class Nodes:
     # A tree's nodes, made by what they work out.
     def __init__(self, tree):
@@ -402,6 +635,9 @@ class Nodes:
             else:
                 node.inputs[index].default_value = value
         return node
+
+    def attribute(self, name):
+        return self.add('ShaderNodeAttribute', attribute_name=name).outputs
 
     def math(self, operation, *values, clamp=False):
         return self.add('ShaderNodeMath', enumerate(values), operation=operation, use_clamp=clamp).outputs[0]
@@ -431,9 +667,9 @@ class Nodes:
         return self.add('ShaderNodeTexImage', ((0, vector),), image=image, extension=extension).outputs
 
 
-def weights_of(nodes, terrain, masks, height, lean):
+def weights_of(nodes, terrain, masks, height, lean, roads):
     # Each material's share of a place, as the cook has it (TerrainPaint::Tile): the rules in the list's order over
-    # the first material, then all the paint in the same order. Worked out from the last laid to the first, so that
+    # the first material, then all the paint in the same order, then the roads' shoulders and the roads. Worked out from the last laid to the first, so that
     # each takes its part of what those over it leave.
     left = 1.0
     weights = [0.0] * len(terrain.materials)
@@ -443,6 +679,11 @@ def weights_of(nodes, terrain, masks, height, lean):
         weights[index] = nodes.math('MULTIPLY_ADD', over, left, weights[index])
         left = nodes.math('MULTIPLY', left, nodes.math('SUBTRACT', 1.0, over))
 
+    for kind in ('road', 'shoulder'):
+        for index in reversed(range(len(terrain.materials))):
+            if terrain.names[index] in roads[kind]:
+                amount = nodes.attribute(f'{kind} {terrain.names[index]}')['Fac']
+                lay(index, nodes.math('MULTIPLY', amount, 1.0, clamp=True))
     for index in reversed(range(len(terrain.materials))):
         lay(index, masks[index])
     for index in reversed(range(1, len(terrain.materials))):
@@ -476,10 +717,11 @@ def strongest(nodes, weights):
     return [nodes.math('DIVIDE', share, whole) for share in shares]
 
 
-def blend_group(terrain, layers):
+def blend_group(terrain, layers, roads, strips):
     # BlendGround (assets/shaders/include/ground.glsl), a node for a line of it: a group from the masks to a surface,
     # one for the clusters there are. A layer is its Layer and two images, or None where it could not be read, which
-    # is drawn as a flat colour of its own.
+    # is drawn as a flat colour of its own. The roads are what they lay (laid_by), and the strips a Layer and two
+    # images each, by name.
     group = bpy.data.node_groups.new(COLLECTION, 'ShaderNodeTree')
     for name in terrain.names:
         group.interface.new_socket(name, in_out='INPUT', socket_type='NodeSocketFloat')
@@ -491,7 +733,7 @@ def blend_group(terrain, layers):
     east, north, height = nodes.split(geometry['Position'])
     facing = nodes.split(nodes.vector('ABSOLUTE', normal))
     lean = nodes.math('DEGREES', nodes.math('ARCCOSINE', nodes.split(normal)[2]))
-    shares = strongest(nodes, weights_of(nodes, terrain, masks, height, lean))
+    shares = strongest(nodes, weights_of(nodes, terrain, masks, height, lean, roads))
 
     # Laid from above, and where it is steep from the side it faces more squarely.
     faces_east = nodes.math('GREATER_THAN', facing[0], facing[1])
@@ -557,9 +799,32 @@ def blend_group(terrain, layers):
     tilt = nodes.combine(
         nodes.math('ADD', above[0], along_east), nodes.math('SUBTRACT', above[1], along_north), side[1])
     roughness = nodes.mix(nodes.split(sums[1])[2], nodes.split(sums[2])[2], steep)
+    colour = sums[0]
+
+    # The roads' strips over it (LayRoad).
+    for name, (lay, colour_image, surface_image) in strips.items():
+        across, along, left = nodes.split(nodes.attribute(f'strip {name}')['Vector'])
+        at = nodes.combine(nodes.math('ADD', across, 0.5), along, 0.0)
+        ahead = nodes.attribute('ahead')['Vector']
+        ahead_east, ahead_north, _ = nodes.split(ahead)
+        right = nodes.combine(ahead_north, nodes.math('MULTIPLY', ahead_east, -1.0), 0.0)
+        texel = nodes.image(colour_image, at)
+        cover = nodes.math('MULTIPLY_ADD', texel[1], 0.5 / CUT_BAND, 0.5 - lay.cut * 0.5 / CUT_BAND, clamp=True)
+        smooth = nodes.math(
+            'MULTIPLY', nodes.math('MULTIPLY', cover, cover), nodes.math('MULTIPLY_ADD', cover, -2.0, 3.0))
+        inside = nodes.math('LESS_THAN', nodes.math('ABSOLUTE', across), 0.5)
+        shows = nodes.math('MULTIPLY', nodes.math('MULTIPLY', smooth, inside), nodes.math(
+            'MULTIPLY', left, 1.0 / END_FADE, clamp=True))
+        surface = nodes.image(surface_image, at)[0]
+        slope = slopes(surface, 1.0)
+        along_road = nodes.vector(
+            'ADD', nodes.scale(right, slope[0]), nodes.scale(ahead, slope[1]))
+        colour = nodes.mix_vectors(colour, texel[0], shows)
+        tilt = nodes.mix_vectors(tilt, along_road, shows)
+        roughness = nodes.mix(roughness, nodes.split(surface)[2], shows)
     surface = nodes.add('ShaderNodeBsdfPrincipled', (
         # The game's ground mirrors no sky, which here would pale it.
-        ('Base Color', sums[0]), ('Roughness', roughness), ('Specular IOR Level', 0.0),
+        ('Base Color', colour), ('Roughness', roughness), ('Specular IOR Level', 0.0),
         ('Normal', nodes.vector('NORMALIZE', nodes.vector('ADD', normal, tilt)))))
     nodes.add('NodeGroupOutput', ((0, surface.outputs[0]),))
     return group
@@ -582,6 +847,65 @@ class GroundMaterial(bpy.types.PropertyGroup):
     is_new: bpy.props.BoolProperty()
 
 
+def of_nodes(name, text, field, scale, least, most, **settings):
+    # A value of a road's nodes, which Blender keeps with each point of a curve: the first selected one's, or its
+    # first's, and set to every selected one.
+    def points(road):
+        found = [point for spline in road.id_data.data.splines for point in spline.bezier_points]
+        return [point for point in found if point.select_control_point] or found[:1]
+
+    def read(road):
+        return next((getattr(point, field) * scale for point in points(road)), 0.0)
+
+    def write(road, value):
+        for point in points(road):
+            setattr(point, field, min(max(value, least), most) / scale)
+
+    return bpy.props.FloatProperty(
+        name=name, description=text, get=read, set=write, soft_min=least, soft_max=most, precision=2, **settings)
+
+
+def lay_again(self, _):
+    # Which materials the roads are laid of has changed, and with it what the ground is drawn by. One not yet among
+    # the roads is still being made.
+    obj = ground_object()
+    if obj and self.id_data in road_objects():
+        ground = obj.jettison_ground
+        terrain, _ = terrain_of(ground)
+        for name in (self.material, self.shoulder):
+            if name and name not in ground.materials:
+                add_mask(ground, terrain, name).is_new = True
+        show_materials(obj, terrain_of(ground)[0])
+        show_roads()
+
+
+class Road(bpy.types.PropertyGroup):
+    # On a road's curve. Its file's name is this one's.
+    file: bpy.props.StringProperty(name='Name', description='What its file is called: small letters, digits and -')
+    material: bpy.props.StringProperty(
+        name='Material', description='What the road is laid of, across its width', update=lay_again)
+    shoulder: bpy.props.StringProperty(
+        name='Shoulder', description='What lies beside it, thinning out to where the ground is its own',
+        update=lay_again)
+    strip: bpy.props.StringProperty(
+        name='Lines', description='The material with its lines and ruts, laid along it. Empty for none', update=lay_again)
+    repeat: bpy.props.FloatProperty(
+        name='Repeat', description='The metres of road a repeat of the lines covers', min=1.0, default=ROAD['repeat'])
+    steepest: bpy.props.FloatProperty(
+        name='Steepest', description='The degrees it may climb, past which it is said here and by the cook',
+        min=0.0, max=45.0, default=ROAD['steepest'])
+    most_bank: bpy.props.FloatProperty(
+        name='Most Bank', description='The degrees it may be banked, past which it is said here and by the cook',
+        min=0.0, max=45.0, default=ROAD['mostBank'])
+    width: of_nodes('Width', 'How wide the road is at the selected nodes, in metres', 'radius', 2.0, 0.5, 100.0)
+    bank: of_nodes(
+        'Bank', 'How it leans at the selected nodes, in degrees: above nought down to the right, as the road goes',
+        'tilt', math.degrees(1.0), -45.0, 45.0)
+    slope: of_nodes(
+        'Shoulder', 'How far from its edge the ground is its own again at the selected nodes, in metres',
+        'weight_softbody', 1.0, LEAST_SHOULDER, 100.0)
+
+
 class Ground(bpy.types.PropertyGroup):
     # On the cluster's object, so that undo and a .blend file keep it with its paint. A material's name is its item's.
     path: bpy.props.StringProperty()
@@ -593,6 +917,9 @@ class Ground(bpy.types.PropertyGroup):
     laid: bpy.props.StringProperty()
     digests: bpy.props.StringProperty()
     unread: bpy.props.StringProperty()
+    # What the roads lay, as the ground was last drawn by, in JSON, and what is wrong with them.
+    roads_lay: bpy.props.StringProperty()
+    roads_wrong: bpy.props.StringProperty()
 
 
 def ground_object():
@@ -666,6 +993,207 @@ def new_grid(name, terrain, place, samples, lines):
     return obj
 
 
+def road_objects():
+    collection = bpy.data.collections.get(ROADS)
+    return sorted((obj for obj in collection.objects if obj.type == 'CURVE'), key=lambda obj: obj.name) if collection else []
+
+
+def new_road(road, file):
+    # A curve for a road, its nodes' width, bank and shoulder kept as its points' radius, tilt and goal weight, which
+    # Blender's own tools change and go between. A node whose handles are None has them where Blender puts them.
+    curve = bpy.data.curves.new(f'road {file}', 'CURVE')
+    curve.dimensions = '3D'
+    curve.twist_mode = 'Z_UP'
+    spline = curve.splines.new('BEZIER')
+    spline.bezier_points.add(len(road['nodes']) - 1)
+    points = spline.bezier_points
+    for point, node in zip(points, road['nodes']):
+        x, y, z = node['place']
+        point.co = (x, -z, y)
+        point.radius = node['width'] / 2.0
+        point.tilt = math.radians(node['bank'])
+        point.weight_softbody = max(node['shoulder'], LEAST_SHOULDER)
+    for point in points:
+        point.handle_left_type = point.handle_right_type = 'AUTO'
+    # A handle that is not where Blender would have it was put there, and stays. Those past the road's ends are of
+    # no matter.
+    wanted = [(point, side, point.co + Vector((handle[0], -handle[1], 0.0)))
+              for point, node in zip(points, road['nodes'])
+              for side, handle in (('left', node['in']), ('right', node['out'])) if handle is not None][1:-1]
+    placed = [each for each in wanted if (getattr(each[0], f'handle_{each[1]}') - each[2]).xy.length > HANDLE_SLACK]
+    for point, side, place in placed:
+        for each in ('left', 'right'):
+            setattr(point, f'handle_{each}_type', 'FREE')
+        setattr(point, f'handle_{side}', place)
+    obj = bpy.data.objects.new(curve.name, curve)
+    obj.lock_rotation = obj.lock_scale = (True, True, True)
+    # Seen through the ground it is cut into.
+    obj.show_in_front = True
+    data = obj.jettison_road
+    data.file, data.material, data.shoulder, data.strip = file, road['material'], road['shoulder'], road['strip']
+    data.repeat, data.steepest, data.most_bank = road['repeat'], road['steepest'], road['mostBank']
+    bpy.data.collections[ROADS].objects.link(obj)
+    return obj
+
+
+def road_of(obj):
+    # A road as its file has it, from its curve.
+    data, splines = obj.jettison_road, obj.data.splines
+    if len(splines) != 1 or splines[0].type != 'BEZIER' or len(splines[0].bezier_points) < 2:
+        raise GroundError(f'{obj.name}: a road is one Bezier curve of two nodes at least, and it is '
+                          f'{len(splines)} of them. Make another road of the rest, or undo that')
+    if splines[0].use_cyclic_u:
+        raise GroundError(f'{obj.name}: a road has two ends, and cannot be closed (Alt C opens it)')
+    nodes = []
+    for point in splines[0].bezier_points:
+        place, *handles = (obj.matrix_world @ each for each in (point.co, point.handle_left, point.handle_right))
+        nodes.append({
+            'place': [place.x, place.z, -place.y],
+            **{key: [handle.x - place.x, place.y - handle.y] for key, handle in zip(('in', 'out'), handles)},
+            'width': point.radius * 2.0, 'bank': math.degrees(point.tilt),
+            'shoulder': point.weight_softbody if point.weight_softbody > LEAST_SHOULDER else 0.0})
+    # What lies past its ends is of no road.
+    nodes[0]['in'] = nodes[-1]['out'] = [0.0, 0.0]
+    # To the millimetre its file keeps, so that what is shown is what will be cooked.
+    for node in nodes:
+        for key, value in node.items():
+            node[key] = [round(each, 3) for each in value] if isinstance(value, list) else round(value, 3)
+    return {'material': data.material, 'shoulder': data.shoulder, 'strip': data.strip, 'repeat': data.repeat,
+            'steepest': data.steepest, 'mostBank': data.most_bank, 'nodes': nodes}
+
+
+def roads_there(problems):
+    roads = []
+    for obj in road_objects():
+        try:
+            road = road_of(obj)
+            way = way_of(nodes_of(road))
+            roads.append(road)
+        except GroundError as error:
+            problems.append(str(error))
+            continue
+        for index, climb in enumerate(way.climbs(), 1):
+            if climb > road['steepest']:
+                problems.append(f'{obj.name}: {climb:.1f} degrees between nodes {index} and {index + 1}')
+        for index, node in enumerate(road['nodes'], 1):
+            if abs(node['bank']) > road['mostBank']:
+                problems.append(f"{obj.name}: node {index} is banked {abs(node['bank']):g} degrees")
+    return roads
+
+
+def laid_by(roads):
+    return {kind: sorted({road[key] for road in roads} - {''})
+            for kind, key in (('road', 'material'), ('shoulder', 'shoulder'), ('strip', 'strip'))}
+
+
+def road_modifier(obj):
+    # Raises or cuts the ground that is drawn and leaves the mesh, which is sculpted and saved, as it is.
+    if modifier := obj.modifiers.get(ROADS):
+        return modifier
+    group = bpy.data.node_groups.get(ROADS)
+    if group is None:
+        group = bpy.data.node_groups.new(ROADS, 'GeometryNodeTree')
+        for way in ('INPUT', 'OUTPUT'):
+            group.interface.new_socket('Geometry', in_out=way, socket_type='NodeSocketGeometry')
+        nodes = Nodes(group)
+        x, y, own = nodes.split(nodes.add('GeometryNodeInputPosition').outputs[0])
+        road = nodes.add('GeometryNodeInputNamedAttribute', (('Name', 'road'),), data_type='FLOAT_VECTOR').outputs[0]
+        share, height, _ = nodes.split(road)
+        moved = nodes.add('GeometryNodeSetPosition', (
+            ('Geometry', nodes.add('NodeGroupInput').outputs[0]),
+            ('Position', nodes.combine(x, y, nodes.mix(own, height, share)))))
+        nodes.add('NodeGroupOutput', ((0, moved.outputs[0]),))
+    modifier = obj.modifiers.new(ROADS, 'NODES')
+    modifier.node_group = group
+    return modifier
+
+
+# The roads and the clusters as they were last shown, so that they are worked out only when a road has changed.
+last_shown = None
+
+
+def show_roads():
+    # The roads on the ground that is drawn, as they now are.
+    global last_shown
+    obj = ground_object()
+    if obj is None or obj.mode == 'EDIT':
+        return
+    problems = []
+    roads = roads_there(problems)
+    key = obj.name, obj.jettison_ground.path, json.dumps(roads), problems
+    if key == last_shown:
+        return
+    last_shown = key
+    ground = obj.jettison_ground
+    if ground.roads_wrong != (wrong := '\n'.join(problems)):
+        ground.roads_wrong = wrong
+    _, _, spacing, _, squares = json.loads(ground.shape)
+    squares = int(squares)
+    for each in bpy.data.collections[COLLECTION].objects:
+        mesh = each.data
+        if not roads and ROADS not in each.modifiers:
+            continue
+        lines = np.arange(squares + 1) if each == obj else neighbour_lines(squares)
+        if len(mesh.vertices) != len(lines) ** 2:
+            continue
+        road_modifier(each)
+        place = each.jettison_ground
+        attributes = laid_over(
+            roads, (place.column * squares + lines) * spacing, (place.row * squares + lines) * spacing, spacing)
+        gone = [name for name in mesh.attributes.keys()
+                if name.startswith(('road ', 'shoulder ', 'strip ')) and name not in attributes]
+        for name in gone:
+            mesh.attributes.remove(mesh.attributes[name])
+        for name, values in attributes.items():
+            kind, field = ('FLOAT', 'value') if values.ndim == 1 else ('FLOAT_VECTOR', 'vector')
+            attribute = mesh.attributes.get(name) or mesh.attributes.new(name, kind, 'POINT')
+            attribute.data.foreach_set(field, values.astype(np.float32).ravel())
+        mesh.update_tag()
+    if ground.roads_lay != json.dumps(laid_by(roads)):
+        show_materials(obj, terrain_of(ground)[0])
+
+
+@persistent
+def follow_roads(*_):
+    # Whatever Blender has changed: a node dragged, a road taken away, a step undone.
+    if bpy.data.collections.get(ROADS):
+        try:
+            show_roads()
+        except (GroundError, OSError) as error:
+            print(f'Jettison ground: {error}')
+
+
+@persistent
+def show_again(*_):
+    # What was shown may be gone with a step undone, or another file.
+    global last_shown
+    last_shown = None
+    follow_roads()
+
+
+def own_height(obj, x, y):
+    # The ground's own height at a place, without its roads: as it is sculpted where it is open, and by its file
+    # elsewhere. None where there is no ground.
+    ground = obj.jettison_ground
+    terrain = Terrain(ground.path)
+    size = terrain.squares * terrain.spacing
+    place = math.floor(-y / size), math.floor(x / size)
+    column, row = x / terrain.spacing - place[1] * terrain.squares, -y / terrain.spacing - place[0] * terrain.squares
+    left, top = min(int(column), terrain.squares - 1), min(int(row), terrain.squares - 1)
+    if place == (ground.row, ground.column):
+        if obj.mode == 'EDIT':
+            obj.update_from_editmode()
+        across = terrain.squares + 1
+        corners = [[obj.data.vertices[(top + down) * across + left + right].co.z for right in (0, 1)] for down in (0, 1)]
+    elif place in terrain.clusters():
+        corners = terrain.metres(terrain.read_heights(place)[top:top + 2, left:left + 2]).tolist()
+    else:
+        return None
+    right, down = column - left, row - top
+    north, south = (first + right * (last - first) for first, last in corners)
+    return north + down * (south - north)
+
+
 def show_materials(obj, terrain):
     # The materials that draw a cluster and its neighbours, made again: which materials there are, or how they lie,
     # has changed. Returns what could not be read.
@@ -678,20 +1206,21 @@ def show_materials(obj, terrain):
     ktx = bpy.path.abspath(preferences().ktx) or shutil.which('ktx')
     problems = []
 
-    def read(name):
+    def read(name, is_strip=False):
         try:
             if name not in files:
                 raise GroundError(f'no {name}{MATERIAL} in the content or the library')
             layer = Layer(*files[name])
-            if not layer.can_be_laid or 'baseColor' not in layer.maps:
+            if 'baseColor' not in layer.maps or not (layer.can_be_laid or is_strip):
                 raise GroundError('ground cannot be laid of it: it needs the program mesh, a colour and "ground"')
             return (layer, *layer.files(ktx))
         except (GroundError, OSError) as error:
             problems.append(f'{name}: {error}')
         return None
 
+    roads = laid_by(roads_there([]))
     with ThreadPoolExecutor() as pool:
-        found = list(pool.map(read, terrain.names))
+        found = [*pool.map(read, terrain.names), *pool.map(functools.partial(read, is_strip=True), roads['strip'])]
     layers = []
     for layer in found:
         if layer is not None:
@@ -704,7 +1233,8 @@ def show_materials(obj, terrain):
             layer = (layer[0], *images)
         layers.append(layer)
     last = bpy.data.node_groups.get(COLLECTION)
-    group = blend_group(terrain, layers)
+    strips = {name: layer for name, layer in zip(roads['strip'], layers[len(terrain.names):]) if layer}
+    group = blend_group(terrain, layers[:len(terrain.names)], roads, strips)
     for each in bpy.data.collections[COLLECTION].objects:
         masks = {item.name: item.mask for item in each.jettison_ground.materials}
         lay_masks(each.data.materials[0], group, [masks[name] for name in terrain.names])
@@ -713,13 +1243,14 @@ def show_materials(obj, terrain):
         group.name = COLLECTION
     ground = obj.jettison_ground
     ground.laid = json.dumps(terrain.materials)
+    ground.roads_lay = json.dumps(roads)
     ground.unread = '\n'.join(problems)
     return problems
 
 
 def add_mask(ground, terrain, material):
     place = (ground.row, ground.column)
-    step = 1 if ground.path else neighbour_step(terrain)
+    step = 1 if ground.path else neighbour_step(terrain.squares)
     item = ground.materials.add()
     item.name = material
     item.mask = new_mask(
@@ -740,23 +1271,27 @@ def remember(ground, path):
     ground.digests = json.dumps({**json.loads(ground.digests or '{}'), path: last_known[path]})
 
 
-def neighbour_step(terrain):
-    return max(1, terrain.squares // NEIGHBOUR_SQUARES)
+def neighbour_step(squares):
+    return max(1, squares // NEIGHBOUR_SQUARES)
 
 
-def neighbour_lines(terrain):
+def neighbour_lines(squares):
     # Those of a neighbour's samples that are shown, its last among them.
-    return np.unique(np.append(np.arange(0, terrain.squares, neighbour_step(terrain)), terrain.squares))
+    return np.unique(np.append(np.arange(0, squares, neighbour_step(squares)), squares))
 
 
 def close_cluster():
     # What was open here goes; no file is touched.
+    global last_shown
+    last_shown = None
     collection = bpy.data.collections.get(COLLECTION)
     if collection is None:
         return
     if bpy.context.mode != 'OBJECT':
         bpy.ops.object.mode_set(mode='OBJECT')
     gone = [collection]
+    if roads := bpy.data.collections.get(ROADS):
+        gone += [roads, *roads.objects, *(obj.data for obj in roads.objects)]
     for obj in collection.objects:
         gone += [obj, obj.data, *obj.data.materials]
         gone += [item.mask for item in obj.jettison_ground.materials if item.mask]
@@ -776,12 +1311,17 @@ def open_cluster(terrain, place):
     for each in around:
         for name in terrain.names:
             terrain.read_paint(name, each)
+    roads = {path: read_road(path) for path in terrain.road_files()}
+    for path, road in roads.items():
+        if unknown := {road['material'], road['shoulder']} - {'', *terrain.names}:
+            raise GroundError(f'{path}: it is laid of {", ".join(unknown)}, which the terrain does not have')
     close_cluster()
     collection = bpy.data.collections.new(COLLECTION)
     bpy.context.scene.collection.children.link(collection)
+    collection.children.link(bpy.data.collections.new(ROADS))
     for each in around:
         is_open = each == place
-        lines = np.arange(terrain.squares + 1) if is_open else neighbour_lines(terrain)
+        lines = np.arange(terrain.squares + 1) if is_open else neighbour_lines(terrain.squares)
         obj = new_grid(f'ground {name_of(each)}', terrain, each, heights[each], lines)
         collection.objects.link(obj)
         obj.data.materials.append(bpy.data.materials.new(obj.name))
@@ -791,6 +1331,9 @@ def open_cluster(terrain, place):
             ground.path = terrain.path
             ground.shape = json.dumps(terrain.shape)
             remember(ground, terrain.heights_file(place))
+            for path, road in roads.items():
+                remember(ground, path)
+                new_road(road, os.path.basename(path)[:-len('.yaml')])
             opened = obj
         else:
             obj.hide_select = True
@@ -801,7 +1344,9 @@ def open_cluster(terrain, place):
     # The engine's tonemap, so that a colour is not far from the game's.
     bpy.context.scene.view_settings.view_transform = 'Khronos PBR Neutral'
     show_cluster(opened, terrain)
-    return show_materials(opened, terrain)
+    problems = show_materials(opened, terrain)
+    show_roads()
+    return problems
 
 
 def show_cluster(obj, terrain):
@@ -828,7 +1373,7 @@ def samples_of(obj, terrain, before, notes):
         raise GroundError(
             f'the ground has {len(mesh.vertices)} points and not {side * side}: points were added or taken away '
             '(by a remesh, dynamic topology or in Edit Mode), and heights are one a square. Undo that')
-    if obj.modifiers or mesh.shape_keys:
+    if any(modifier.name != ROADS for modifier in obj.modifiers) or mesh.shape_keys:
         raise GroundError('the ground has modifiers or shape keys, which are not saved: apply or remove them')
     points = np.empty(side * side * 3, np.float32)
     mesh.vertices.foreach_get('co', points)
@@ -893,7 +1438,37 @@ def changed_files(obj, notes):
         paint = paint_of(item.mask)
         if (paint != was).any():
             files[terrain.paint_file(item.name, place)] = paint if paint.any() else None
-    return files
+    return {**files, **changed_roads(ground, terrain)}
+
+
+def changed_roads(ground, terrain):
+    # Those that are not as their files have them, and None for one taken away that was opened here.
+    files, known = {}, json.loads(ground.digests)
+    for obj in road_objects():
+        name = obj.jettison_road.file
+        if not re.fullmatch(r'[a-z0-9]+(-[a-z0-9]+)*', name):
+            raise GroundError(f'{obj.name}: its name is "{name}", and a file\'s is small letters, digits and hyphens')
+        path = os.path.join(terrain.roads, f'{name}.yaml')
+        if path in files:
+            raise GroundError(f'two roads are named {name}: give one another name')
+        if os.path.exists(path) and path not in known:
+            raise GroundError(f'{path} is there already, and was not opened here: name the road otherwise')
+        road = road_of(obj)
+        way_of(nodes_of(road))
+        if not road['material']:
+            raise GroundError(f'{obj.name}: it has no material')
+        files[path] = road_text(road)
+    kept = {}
+    for path, text in files.items():
+        if not os.path.exists(path):
+            kept[path] = text
+        elif road_text(read_road(path)) != text:
+            # What is said of it at its top stays.
+            with open(path, encoding='utf-8') as file:
+                kept[path] = re.match(r'(#.*\n)*', file.read())[0] + text
+    gone = {path: None for path in known
+            if os.path.dirname(path) == terrain.roads and path not in files and os.path.exists(path)}
+    return {**kept, **gone}
 
 
 def changed_on_disk(ground):
@@ -914,7 +1489,7 @@ def save_cluster(obj):
     terrain, _ = terrain_of(ground)
     for item in ground.materials:
         item.is_new = False
-    for path in json.loads(ground.digests):
+    for path in {*json.loads(ground.digests), *(path for path in files if os.path.dirname(path) == terrain.roads)}:
         remember(ground, path)
     for item in ground.materials:
         if item.mask.is_dirty:
@@ -923,7 +1498,7 @@ def save_cluster(obj):
         place = (each.jettison_ground.row, each.jettison_ground.column)
         if each == obj or terrain.heights_file(place) not in files:
             continue
-        lines = neighbour_lines(terrain)
+        lines = neighbour_lines(terrain.squares)
         points = np.empty(len(lines) ** 2 * 3, np.float32)
         each.data.vertices.foreach_get('co', points)
         points[2::3] = terrain.metres(terrain.read_heights(place)[np.ix_(lines, lines)]).ravel()
@@ -1090,6 +1665,91 @@ def can_be_laid(path, root, terrain):
     return repeats >= 1.0 and abs(repeats - round(repeats)) < 1.0e-4
 
 
+def edit_road(context, obj):
+    if context.mode != 'OBJECT':
+        bpy.ops.object.mode_set(mode='OBJECT')
+    for each in context.selected_objects:
+        each.select_set(False)
+    obj.select_set(True)
+    context.view_layer.objects.active = obj
+    bpy.ops.object.mode_set(mode='EDIT')
+
+
+class GROUND_OT_new_road(GroundOperator, bpy.types.Operator):
+    bl_idname = 'ground.new_road'
+    bl_label = 'New Road'
+    bl_description = 'Lays a short road in the middle of the view, to be drawn on from its end with E'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    def run(self, context):
+        obj = ground_object()
+        ground = obj.jettison_ground
+        terrain, _ = terrain_of(ground)
+        library = material_files(roots_of(terrain))
+        road = {**ROAD, **{key: name if name in library else '' for key, name in NEW_ROAD.items()}}
+        road['material'] = road['material'] or terrain.names[0]
+        size = terrain.squares * terrain.spacing
+        view = getattr(context.space_data, 'region_3d', None)
+        middle = view.view_location if view else obj.location + Vector((size / 2.0, -size / 2.0, 0.0))
+        # The whole of it on the cluster that is open.
+        x = min(max(middle.x, obj.location.x + NEW_LENGTH / 2.0), obj.location.x + size - NEW_LENGTH / 2.0)
+        y = min(max(middle.y, obj.location.y - size), obj.location.y)
+        road['nodes'] = [{**NODE, 'in': None, 'out': None, 'place': [at, own_height(obj, at, y), -y]}
+                         for at in (x - NEW_LENGTH / 2.0, x + NEW_LENGTH / 2.0)]
+        names = {each.jettison_road.file for each in road_objects()}
+        name = next(name for name in ('road', *(f'road-{number}' for number in range(2, len(names) + 3)))
+                    if name not in names and not os.path.exists(os.path.join(terrain.roads, f'{name}.yaml')))
+        curve = new_road(road, name)
+        for each in curve.data.splines[0].bezier_points:
+            each.select_control_point = each.select_left_handle = each.select_right_handle = False
+        last = curve.data.splines[0].bezier_points[-1]
+        last.select_control_point = last.select_left_handle = last.select_right_handle = True
+        # Has its materials among the ground's, and the ground drawn with them.
+        lay_again(curve.jettison_road, context)
+        edit_road(context, curve)
+
+
+class GROUND_OT_road(GroundOperator, bpy.types.Operator):
+    bl_idname = 'ground.road'
+    bl_label = 'Road'
+    bl_description = 'Moves this road\'s nodes: click one, then G to drag it, or E at the end to go on'
+
+    name: bpy.props.StringProperty()
+
+    def run(self, context):
+        obj = bpy.data.objects.get(self.name)
+        if obj not in road_objects():
+            raise GroundError(f'there is no road {self.name}')
+        edit_road(context, obj)
+
+
+class GROUND_OT_set_down(GroundOperator, bpy.types.Operator):
+    bl_idname = 'ground.set_down'
+    bl_label = 'Set on Ground'
+    bl_description = 'Puts the selected nodes at the height the ground has there without the road'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return super().poll(context) and context.active_object in road_objects()
+
+    def run(self, context):
+        obj = context.active_object
+        points = [point for spline in obj.data.splines for point in spline.bezier_points if point.select_control_point]
+        if not points:
+            raise GroundError('no node is selected')
+        for point in points:
+            place = obj.matrix_world @ point.co
+            height = own_height(ground_object(), place.x, place.y)
+            if height is None:
+                raise GroundError('a node is past the edge of the ground')
+            by = Vector((0.0, 0.0, height - place.z))
+            left, right = point.handle_left + by, point.handle_right + by
+            point.co += by
+            point.handle_left, point.handle_right = left, right
+        obj.data.update_tag()
+
+
 class GROUND_OT_save(GroundOperator, bpy.types.Operator):
     bl_idname = 'ground.save'
     bl_label = 'Save Ground'
@@ -1168,6 +1828,48 @@ class GROUND_PT_ground(bpy.types.Panel):
             layout.label(text=problem, icon='ERROR')
 
 
+class GROUND_PT_roads(bpy.types.Panel):
+    bl_label = 'Roads'
+    bl_parent_id = 'GROUND_PT_ground'
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+
+    @classmethod
+    def poll(cls, context):
+        return ground_object() is not None
+
+    def draw(self, context):
+        layout = self.layout
+        ground = ground_object().jettison_ground
+        active = context.active_object
+        layout.operator('ground.new_road', icon='ADD')
+        for problem in filter(None, ground.roads_wrong.split('\n')):
+            layout.label(text=problem, icon='ERROR')
+        roads = road_objects()
+        column = layout.column(align=True)
+        for obj in roads:
+            column.operator(
+                'ground.road', text=obj.jettison_road.file, icon='CURVE_BEZCURVE', depress=obj == active).name = obj.name
+        if active in roads:
+            road = active.jettison_road
+            if context.mode == 'EDIT_CURVE':
+                column = layout.column(align=True)
+                column.label(text='Selected nodes')
+                for name in ('width', 'bank', 'slope'):
+                    column.prop(road, name)
+                column.operator('ground.set_down', icon='TRIA_DOWN_BAR')
+            column = layout.column()
+            column.label(text='The whole road')
+            column.prop(road, 'file')
+            for name in ('material', 'shoulder'):
+                column.prop_search(road, name, ground, 'materials')
+            for name in ('strip', 'repeat', 'steepest', 'most_bank'):
+                column.prop(road, name)
+        modifier = ground_object().modifiers.get(ROADS)
+        if modifier:
+            layout.prop(modifier, 'show_viewport', text='Show Roads')
+
+
 class GROUND_PT_folders(bpy.types.Panel):
     bl_label = 'Folders'
     bl_parent_id = 'GROUND_PT_ground'
@@ -1209,19 +1911,27 @@ def keep_paint(_):
 
 
 CLASSES = (
-    GroundMaterial, Ground, GroundPreferences, GROUND_OT_open, GROUND_OT_sculpt, GROUND_OT_paint,
-    GROUND_OT_add_material, GROUND_OT_save, GROUND_PT_ground, GROUND_PT_folders)
+    GroundMaterial, Ground, Road, GroundPreferences, GROUND_OT_open, GROUND_OT_sculpt, GROUND_OT_paint,
+    GROUND_OT_add_material, GROUND_OT_new_road, GROUND_OT_road, GROUND_OT_set_down, GROUND_OT_save, GROUND_PT_ground,
+    GROUND_PT_roads, GROUND_PT_folders)
+
+# What Blender tells of, and what is done then.
+HANDLERS = (('save_pre', keep_paint), ('depsgraph_update_post', follow_roads), ('undo_post', show_again),
+            ('redo_post', show_again), ('load_post', show_again))
 
 
 def register():
     for each in CLASSES:
         bpy.utils.register_class(each)
     bpy.types.Object.jettison_ground = bpy.props.PointerProperty(type=Ground)
-    bpy.app.handlers.save_pre.append(keep_paint)
+    bpy.types.Object.jettison_road = bpy.props.PointerProperty(type=Road)
+    for name, handler in HANDLERS:
+        getattr(bpy.app.handlers, name).append(handler)
 
 
 def unregister():
-    bpy.app.handlers.save_pre.remove(keep_paint)
-    del bpy.types.Object.jettison_ground
+    for name, handler in HANDLERS:
+        getattr(bpy.app.handlers, name).remove(handler)
+    del bpy.types.Object.jettison_ground, bpy.types.Object.jettison_road
     for each in reversed(CLASSES):
         bpy.utils.unregister_class(each)

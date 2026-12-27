@@ -5,6 +5,8 @@
 #include <fastgltf/glm_element_traits.hpp>
 #include <fastgltf/tools.hpp>
 #include <glm/glm.hpp>
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/packing.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <ktx.h>
 #include <unistd.h>
@@ -27,8 +29,10 @@
 #include <memory>
 #include <numeric>
 #include <span>
+#include <sstream>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -3437,7 +3441,8 @@ TEST_CASE("Two tiles' weights are the same to the byte on the line they meet on,
 					                  static_cast<int>(material))));
 		}
 	const Cook::TerrainField field{source, clusters, "terrain/test/"};
-	const Cook::TerrainPaint terrain{source, field, paint};
+	const Cook::Roads none{{}, 1.0};
+	const Cook::TerrainPaint terrain{source, field, none, paint};
 	std::map<Cook::GridPlace, std::vector<std::vector<Cook::TextureLevel>>> tiles;
 	const std::vector<std::uint8_t> all{0, 1, 2, 3, 4};
 	for (int row = -1; row < 1; ++row)
@@ -3570,6 +3575,279 @@ TEST_CASE("The cook refuses paint and materials the ground cannot be laid of, an
 	const std::vector<Test::CapturedRecord> records = log.Records();
 	REQUIRE(records.size() == 1);
 	CHECK(records[0].message.find("textures/ground/m1-color.ktx2 has no relief") != std::string::npos);
+}
+
+
+namespace
+{
+// A road of tar over gravel across the two clusters' join, on the tiles of the first column alone.
+const std::string kRoad =
+    "version: 1\nmaterial: tar\nshoulder: gravel\nstrip: lines\nrepeat: 8\nsteepest: 20\nnodes:\n"
+    "  - {place: [4, 10, -10], out: [0, 6], width: 4, shoulder: 1}\n"
+    "  - {place: [7, 11, 9], in: [-3, -5], width: 4, bank: 6, shoulder: 1}\n";
+
+
+struct Roaded : Hills
+{
+	explicit Roaded(const char *name) : Hills{name}
+	{
+		AddMaterial("gravel");
+		AddMaterial("tar");
+		WriteSource("[{material: grass}, {material: gravel}, {material: tar}]");
+		WriteText(
+		    fixture.source / "materials" / "ground" / "lines.material.yaml",
+		    "version: 1\nprogram: mesh\nparameters:\n  - {name: metallicRoughness, value: [0, 1, 0, "
+		    "0]}\n"
+		    "  - {name: alphaTest, value: [0.25, 0, 0, 0]}\ntextures:\n"
+		    "  - {slot: baseColor, path: textures/ground/lines-color.png}\n");
+		WritePng(fixture.source / "textures" / "ground" / "lines-color.png", 0);
+	}
+
+
+	fs::path Road(const std::string &name = "main") const
+	{
+		return fixture.source / "defs" / "roads" / "hills" / (name + ".yaml");
+	}
+
+
+	// Every file cooked but the record, by its path.
+	std::map<std::string, std::vector<std::byte>> Cooked() const
+	{
+		std::map<std::string, std::vector<std::byte>> files;
+		for (const auto &entry : fs::recursive_directory_iterator{fixture.output})
+			if (entry.is_regular_file() && entry.path().filename() != "cook-record.yaml")
+				files.emplace(
+				    entry.path().lexically_relative(fixture.output).generic_string(),
+				    Core::ReadFile(entry.path()));
+		return files;
+	}
+};
+} // namespace
+
+
+TEST_CASE("A road is the same to a millimetre in the cook and in the Blender add-on")
+{
+	const fs::path data = fs::path{JETTISON_COOK_TEST_DATA} / "road";
+	const auto read = [&](const char *name)
+	{ return Cook::ReadRoad(ReadText(data / name), (data / name).string()); };
+	constexpr double kSpacing = 2.0;
+	const Cook::Roads roads{{read("bend.yaml"), read("cross.yaml")}, kSpacing};
+	const glm::dvec2 corner{-40.0, -24.0};
+	const std::optional<Cook::StripImage> strip = roads.Strip(corner, 50);
+	REQUIRE(strip);
+
+	std::istringstream places{ReadText(data / "places.txt")};
+	double apart = 0.0;
+	std::size_t compared = 0;
+	std::size_t onStrip = 0;
+	for (std::string line; std::getline(places, line);)
+	{
+		if (line.starts_with('#'))
+			continue;
+		std::istringstream values{line};
+		glm::dvec2 place;
+		double own = 0.0;
+		std::array<double, 3> laid{};
+		glm::dvec3 lies;
+		values >> place.x >> place.y >> own >> laid[0] >> laid[1] >> laid[2] >> lies.x >> lies.y >>
+		    lies.z;
+		REQUIRE(values);
+		CAPTURE(place.x);
+		CAPTURE(place.y);
+		std::array<double, 3> ours{roads.Height(place, own).value_or(own), 0.0, 0.0};
+		for (const Cook::RoadPlace &here : roads.At(place))
+		{
+			ours[1] = std::max(ours[1], Cook::RoadLaid(here, kSpacing / Cook::kPaintTexels));
+			ours[2] = std::max(ours[2], Cook::ShoulderLaid(here));
+		}
+		for (std::size_t value = 0; value < laid.size(); ++value)
+			apart = std::max(apart, std::abs(ours[value] - laid[value]));
+
+		// A texel a metre.
+		const glm::dvec2 texel = place - corner;
+		const glm::vec4 image = strip->texels.at(
+		    (static_cast<std::size_t>(texel.y) * strip->side) + static_cast<std::size_t>(texel.x));
+		CHECK((image.w > 0.0f) == (lies.z > 0.0));
+		if (lies.z > 0.0)
+		{
+			const double turn = lies.y * 2.0 * glm::pi<double>();
+			apart = std::max(
+			    {apart, std::abs(image.x - lies.x), std::abs(image.y - std::cos(turn)),
+			     std::abs(image.z - std::sin(turn)), std::abs(image.w - lies.z)});
+			++onStrip;
+		}
+		++compared;
+	}
+	CHECK(compared > 250);
+	CHECK(onStrip > 80);
+	CHECK(apart < 0.001);
+}
+
+
+TEST_CASE("A road raises, paints and marks the ground alike either side of a join, and leaves the rest")
+{
+	const Roaded hills{"hills-road"};
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	const auto without = hills.Cooked();
+	CHECK(
+	    ReadText(hills.fixture.output / "materials/terrain/hills/r0-c0.material.yaml").find("road") ==
+	    std::string::npos);
+
+	WriteText(hills.Road(), kRoad);
+	const Cook::CookReport report = hills.fixture.Run();
+	REQUIRE(report.refusals.empty());
+	const auto with = hills.Cooked();
+
+	// Untouched tiles to the byte.
+	for (const char *pTile : {"r-2-c1", "r-1-c1", "r0-c1", "r1-c1"})
+		for (const std::string &file :
+		     {std::format("models/terrain/hills/{}.glb", pTile),
+		      std::format("models/terrain/hills/{}.meshlets", pTile),
+		      std::format("materials/terrain/hills/{}.material.yaml", pTile)})
+		{
+			CAPTURE(file);
+			CHECK(with.at(file) == without.at(file));
+		}
+	CHECK(with.at("models/terrain/hills/r0-c0.glb") != without.at("models/terrain/hills/r0-c0.glb"));
+
+	// The heights: on its middle line at each end, and the samples both clusters have.
+	std::map<int, Physics::HeightField> fields;
+	for (const int row : {-1, 0})
+	{
+		const std::string name = std::format("collision/terrain/hills/r{}-c0.collision", row);
+		fields.emplace(row, *Physics::ReadCollisionFile(with.at(name), name).parts.at(0).heightField);
+	}
+	const std::size_t side = kTerrainCluster + 1;
+	const auto height = [&](int row, int x, int z)
+	{
+		const Physics::HeightField &field = fields.at(row);
+		return Physics::HeightOf(
+		    field, field.heights.at(
+		               (static_cast<std::size_t>(z - (row * kTerrainCluster)) * side) +
+		               static_cast<std::size_t>(x)));
+	};
+	CHECK(height(-1, 2, -5) == doctest::Approx(10.0).epsilon(0.0005));
+	int raised = 0;
+	for (int x = 0; x <= kTerrainCluster; ++x)
+	{
+		CHECK(height(-1, x, 0) == height(0, x, 0));
+		raised += height(0, x, 0) != Physics::HeightOf(fields.at(0), Hills::Height(x, 0)) ? 1 : 0;
+	}
+	CHECK(raised >= 4);
+
+	// The paint, and where the strip lies, on the join and at every level.
+	const Laid north{hills, "r-1-c0"};
+	const Laid south{hills, "r0-c0"};
+	int most = 0;
+	for (const std::string name : {"grass", "gravel", "tar"})
+		for (std::size_t level = 0; level < 3; ++level)
+			for (std::uint32_t along = 0; along < 16u >> level; ++along)
+			{
+				const int here = south.At(name, level, 0, along);
+				CHECK(north.At(name, level, (16u >> level) - 1, along) == here);
+				most = std::max(most, name == "tar" ? here : 0);
+			}
+	CHECK(most == 255);
+	const auto halves = [&](const char *pTile)
+	{
+		const std::vector<std::byte> bytes =
+		    with.at(std::format("textures/terrain/hills/{}-road-mask.ktx2", pTile));
+		ktxTexture2 *pTexture = nullptr;
+		REQUIRE(
+		    ktxTexture2_CreateFromMemory(
+		        reinterpret_cast<const ktx_uint8_t *>(bytes.data()), bytes.size(),
+		        KTX_TEXTURE_CREATE_LOAD_IMAGE_DATA_BIT, &pTexture) == KTX_SUCCESS);
+		CHECK(pTexture->vkFormat == 97);
+		CHECK(pTexture->baseWidth == 17);
+		CHECK(pTexture->numLevels == 1);
+		std::vector<std::uint64_t> texels(std::size_t{17} * 17);
+		std::memcpy(
+		    texels.data(), ktxTexture_GetData(ktxTexture(pTexture)),
+		    texels.size() * sizeof(std::uint64_t));
+		ktxTexture2_Destroy(pTexture);
+		return texels;
+	};
+	const std::vector<std::uint64_t> above = halves("r-1-c0");
+	const std::vector<std::uint64_t> below = halves("r0-c0");
+	CHECK(std::equal(above.end() - 17, above.end(), below.begin()));
+	CHECK(
+	    std::ranges::any_of(
+	        std::span{below}.first(17),
+	        [](std::uint64_t texel) { return glm::unpackHalf4x16(texel).w > 0.0f; }));
+	const auto road =
+	    std::ranges::find(south.material.parameters, "road", &Geometry::MaterialParameter::name);
+	REQUIRE(road != south.material.parameters.end());
+	CHECK(road->value == glm::vec4{0.125f, 0.25f, 1.0f, 1.0f});
+
+	// What a wheel meets there.
+	const Physics::HeightField &field = fields.at(0);
+	CHECK(field.surfaces.at(field.squares.at(2)) == "tar");
+
+	// Taken away, the ground is what it was.
+	CHECK(hills.fixture.Run().cooked.empty());
+	fs::remove(hills.Road());
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	CHECK(hills.Cooked() == without);
+}
+
+
+TEST_CASE("The cook refuses a road it cannot lay, and warns of one too steep, naming the node")
+{
+	const Roaded hills{"hills-road-refused"};
+	const std::string &road = kRoad;
+	const auto with = [&](std::string_view from, std::string_view to)
+	{
+		std::string text = road;
+		REQUIRE(text.find(from) != std::string::npos);
+		WriteText(hills.Road(), text.replace(text.find(from), from.size(), to));
+		return hills.fixture.Run().refusals;
+	};
+	for (const auto &[from, to, says] :
+	     {std::tuple{
+	          "material: tar", "material: mud", "defs/roads/hills/main.yaml: it is laid of 'mud'"},
+	      std::tuple{"strip: lines", "strip: none", "has no library material: no none.material.yaml"},
+	      std::tuple{"repeat: 8", "repeat: 0", "a repeat above 0"},
+	      std::tuple{
+	          "width: 4, bank", "width: 0, bank", "node 2, at x 7 and z 9, needs a width above 0"},
+	      std::tuple{"bank: 6", "bank: 60", "node 2, at x 7 and z 9, needs a width"},
+	      std::tuple{"[4, 10, -10]", "[.nan, 10, -10]", "node 1 is nowhere"},
+	      std::tuple{"nodes:", "stops:", "it is not a road"}})
+	{
+		CAPTURE(to);
+		const std::vector<std::string> refusals = with(from, to);
+		REQUIRE(refusals.size() == 1);
+		CHECK_MESSAGE(refusals[0].find(says) != std::string::npos, refusals[0]);
+	}
+
+	// Two nodes at one place.
+	WriteText(
+	    hills.Road(),
+	    "version: 1\nmaterial: tar\nnodes:\n  - {place: [4, 10, -10]}\n  - {place: [4, 11, -10]}\n");
+	const std::vector<std::string> alike = hills.fixture.Run().refusals;
+	REQUIRE(alike.size() == 1);
+	CHECK_MESSAGE(
+	    alike[0].find("node 2, at x 4 and z -10, is where the one before it is") != std::string::npos,
+	    alike[0]);
+
+	// Two strips on one tile.
+	WriteText(hills.Road(), road);
+	std::string other = road;
+	for (const auto &[from, to] :
+	     {std::pair{"repeat: 8", "repeat: 9"}, std::pair{"[4, 10, -10]", "[13, 10, -10]"},
+	      std::pair{"[7, 11, 9]", "[13, 11, 9]"}})
+		other.replace(other.find(from), std::string_view{from}.size(), to);
+	WriteText(hills.Road("other"), other);
+	const std::vector<std::string> refusals = hills.fixture.Run().refusals;
+	REQUIRE(refusals.size() == 1);
+	CHECK_MESSAGE(refusals[0].find("has room for one strip") != std::string::npos, refusals[0]);
+	fs::remove(hills.Road("other"));
+
+	const Test::LogCapture log{Cook::kCook.name, Core::Severity::Warning};
+	CHECK(with("steepest: 20", "steepest: 2\nmostBank: 5").empty());
+	const std::vector<Test::CapturedRecord> records = log.Records();
+	REQUIRE(records.size() == 2);
+	CHECK(records[0].message.find("node 1, at x 4 and z -10, climbs or falls") != std::string::npos);
+	CHECK(records[1].message.find("node 2, at x 7 and z 9, is banked 6 degrees") != std::string::npos);
 }
 
 

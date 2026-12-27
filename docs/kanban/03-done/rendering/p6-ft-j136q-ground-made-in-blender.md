@@ -33,7 +33,7 @@ used](../../../terrain.md#ground-made-in-blender).
 - **The suite**, `blender_ground` in CTest, runs Blender with no window over a copy of the sample's hills.
 
 **Decided** ([rendering](../../../decisions.md#rendering)): the blend is the game's own, line for line, and not Blender's box projection; what a
-save refuses and what it only warns of. Roads and their formula went to [J136m](../../01-to-do/rendering/p6-ft-j136m-roads-along-a-curve.md) and the
+save refuses and what it only warns of. Roads and their formula went to [J136m](p6-ft-j136m-roads-along-a-curve.md) and the
 tint of density to [J136b](../../01-to-do/rendering/p6-ft-j136b-plants-by-the-thousand.md), whose data they show.
 
 **Met:**

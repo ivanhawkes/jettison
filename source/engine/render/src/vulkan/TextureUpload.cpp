@@ -58,6 +58,7 @@ VkFormat ToVkFormat(TextureFormat format)
 		case TextureFormat::Rgba8Srgb: return VK_FORMAT_R8G8B8A8_SRGB;
 		case TextureFormat::Bc7Unorm: return VK_FORMAT_BC7_UNORM_BLOCK;
 		case TextureFormat::Bc7Srgb: return VK_FORMAT_BC7_SRGB_BLOCK;
+		case TextureFormat::Rgba16Float: return VK_FORMAT_R16G16B16A16_SFLOAT;
 	}
 	return VK_FORMAT_UNDEFINED;
 }

@@ -17,12 +17,21 @@ const uint kGround = 0u;
 // Two for each material: x: repeats of its textures a metre, y: the depth of its relief in metres, z: its
 // normal map's scale, w: its roughness; then rgb: its colour, a: how metallic it is.
 const uint kGroundLayers = 2u;
+// x: the road's strip's repeats a metre along it, y: under which alpha it is broken away, z: its normal map's
+// scale, w: its roughness.
+const uint kGroundRoad = kGroundLayers + 2u * kGroundMaterials;
 
 // Eight of each in turn, then the weights, four materials an image.
 const uint kGroundColor = 0u;
 const uint kGroundNormal = kGroundMaterials;
 const uint kGroundOrm = 2u * kGroundMaterials;
 const uint kGroundWeights = 3u * kGroundMaterials;
+
+// Where the road lies, and its strip's colour, normal map and orm map.
+const uint kGroundRoadPlaces = kGroundWeights + 2u;
+const uint kGroundRoadColor = kGroundRoadPlaces + 1u;
+const uint kGroundRoadNormal = kGroundRoadPlaces + 2u;
+const uint kGroundRoadOrm = kGroundRoadPlaces + 3u;
 
 #ifdef GROUND
 
@@ -31,6 +40,8 @@ const uint kGroundWeights = 3u * kGroundMaterials;
 // The variant that blends the four strongest at a pixel and not three.
 layout(constant_id = 0) const uint kVariants = 0u;
 const uint kVariantFourth = 1u << 0u;
+// The variant with a road.
+const uint kVariantRoad = 1u << 1u;
 const uint kGroundMost = 4u;
 const uint kGroundBlended = (kVariants & kVariantFourth) != 0u ? kGroundMost : 3u;
 
@@ -45,6 +56,13 @@ const float kGroundLeastBand = 1.0e-4;
 // of the angle at which it faces all three alike: so there are never more than two, and one up to 35 degrees
 // from level (Quilez, "Biplanar mapping").
 const float kGroundLeastFacing = 0.57735027;
+
+// The metres over which a road's strip fades at its end and where it meets another road, and how far either
+// side of its cut its alpha does.
+const float kRoadEndFade = 0.25;
+const float kRoadCutBand = 0.1;
+
+const float kRoadTurn = 6.28318531;
 
 struct GroundSurface
 {
@@ -142,6 +160,57 @@ void StrongestMaterials(
 		shares[index] /= whole;
 }
 
+// Where the road lies at a texel of its image (StripImage, source/tools/cook/Roads.h), counted from the tile's
+// corner, on which the first one's middle is. The image has one level, being smooth, and its edge is the
+// next tile's.
+vec4 RoadAt(vec2 texel, vec2 size)
+{
+	return textureLod(
+	    sampler2D(materialTextures[MaterialTextureIndex(kGroundRoadPlaces)], edgeSampler),
+	    (texel + 0.5) / size, 0.0);
+}
+
+// Lays the road's strip, its lines and ruts, over what is there. How far across the road a place is says
+// which way the road runs too, by how it changes over the ground.
+void LayRoad(vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal, inout GroundSurface ground)
+{
+	vec2 size = vec2(textureSize(
+	    sampler2D(materialTextures[MaterialTextureIndex(kGroundRoadPlaces)], edgeSampler), 0));
+	float texels = MaterialParameter(kGround).x * (size.x - 1.0);
+	vec2 at = place.xz * texels;
+	vec4 here = RoadAt(at, size);
+	if (here.w <= 0.0 || abs(here.x) >= 0.5)
+		return;
+
+	// To the texel beside it that is on the tile.
+	vec2 beside = vec2(at.x * 2.0 > size.x ? -1.0 : 1.0, at.y * 2.0 > size.y ? -1.0 : 1.0);
+	vec2 across = vec2(
+	                  RoadAt(at + vec2(beside.x, 0.0), size).x - here.x,
+	                  RoadAt(at + vec2(0.0, beside.y), size).x - here.x) *
+	              beside * texels;
+	vec2 right = across / max(length(across), 1.0e-6);
+	vec2 ahead = vec2(right.y, -right.x);
+
+	// Its image's top is ahead.
+	vec4 road = MaterialParameter(kGroundRoad);
+	GroundLookup lookup = GroundLookup(
+	    vec2(here.x + 0.5, -atan(here.z, here.y) / kRoadTurn),
+	    vec2(dot(placeDx.xz, across), -dot(placeDx.xz, ahead) * road.x),
+	    vec2(dot(placeDy.xz, across), -dot(placeDy.xz, ahead) * road.x));
+	vec4 colour = GroundTexture(kGroundRoadColor, lookup);
+	float shows = smoothstep(road.y - kRoadCutBand, road.y + kRoadCutBand, colour.a) *
+	              min(here.w / kRoadEndFade, 1.0);
+	vec2 slope = NormalSlope(GroundTexture(kGroundRoadNormal, lookup).xyz, road.z);
+	vec3 orm = GroundTexture(kGroundRoadOrm, lookup).rgb;
+	vec2 tilt = right * slope.x + ahead * slope.y;
+	ground.colour = mix(ground.colour, colour.rgb, shows);
+	ground.normal =
+	    normalize(mix(ground.normal, normalize(normal + vec3(tilt.x, 0.0, tilt.y)), shows));
+	ground.occlusion = mix(ground.occlusion, orm.r, shows);
+	ground.roughness = mix(ground.roughness, orm.g * road.w, shows);
+	ground.metallic = mix(ground.metallic, 0.0, shows);
+}
+
 // The ground at a place on its tile, in metres from the tile's corner, that changes by so much from one
 // pixel to the next across the screen and down it, where the ground's own normal is that, of unit length.
 GroundSurface BlendGround(vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal)
@@ -223,7 +292,11 @@ GroundSurface BlendGround(vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal)
 		shown += shows;
 	}
 	orm /= shown;
-	return GroundSurface(colour / shown, normalize(normal + tilt / shown), orm.r, orm.g, orm.b);
+	GroundSurface surface =
+	    GroundSurface(colour / shown, normalize(normal + tilt / shown), orm.r, orm.g, orm.b);
+	if ((kVariants & kVariantRoad) != 0u)
+		LayRoad(place, placeDx, placeDy, normal, surface);
+	return surface;
 }
 
 #endif

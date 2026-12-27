@@ -29,6 +29,7 @@ namespace
 // file; these are the values of VkFormat, which KTX 2 stores as they are.
 constexpr ktx_uint32_t kVkR8G8B8A8Unorm = 37;
 constexpr ktx_uint32_t kVkR8G8B8A8Srgb = 43;
+constexpr ktx_uint32_t kVkR16G16B16A16Sfloat = 97;
 constexpr ktx_uint32_t kVkBc7Unorm = 145;
 constexpr ktx_uint32_t kVkBc7Srgb = 146;
 
@@ -44,8 +45,9 @@ constexpr std::uint32_t kMaxTextureDimension = 16384;
 // KiB of a fuzzed file, took the image fuzz target over ten seconds to build the chain of (2026-11-28).
 constexpr std::uint32_t kMaxImageDimension = 4096;
 
-// RGBA8's, the widest texel a texture is read as.
+// RGBA8's, and RGBA16F's.
 constexpr std::uint64_t kTexelBytes = 4;
+constexpr std::uint64_t kHalfFloatTexelBytes = 8;
 
 // A BC7 block: 4 x 4 texels in 16 bytes.
 constexpr std::uint32_t kBc7BlockTexels = 4;
@@ -174,7 +176,8 @@ bool IsBlockCompressed(TextureFormat format)
 std::uint64_t TextureLevelBytes(TextureFormat format, std::uint32_t width, std::uint32_t height)
 {
 	if (!IsBlockCompressed(format))
-		return std::uint64_t{width} * height * kTexelBytes;
+		return std::uint64_t{width} * height *
+		       (format == TextureFormat::Rgba16Float ? kHalfFloatTexelBytes : kTexelBytes);
 	const auto blocks = [](std::uint32_t texels)
 	{ return std::uint64_t{Math::DivideUp<std::uint32_t>(texels, kBc7BlockTexels)}; };
 	return blocks(width) * blocks(height) * kBc7BlockBytes;
@@ -232,10 +235,11 @@ TextureData ReadKtx2(
 		case kVkR8G8B8A8Srgb: texture.format = TextureFormat::Rgba8Srgb; break;
 		case kVkBc7Unorm: texture.format = TextureFormat::Bc7Unorm; break;
 		case kVkBc7Srgb: texture.format = TextureFormat::Bc7Srgb; break;
+		case kVkR16G16B16A16Sfloat: texture.format = TextureFormat::Rgba16Float; break;
 		default:
 			Refuse(
 			    name, "texel format " + std::to_string(pTexture->vkFormat) +
-			              " is not Basis Universal, RGBA8 or BC7");
+			              " is not Basis Universal, RGBA8, RGBA16F or BC7");
 	}
 
 	texture.width = pTexture->baseWidth;
@@ -261,7 +265,8 @@ TextureData ReadKtx2(
 		texture.bytes.insert(texture.bytes.end(), pLevel, pLevel + size);
 		texture.levels.push_back(entry);
 	}
-	if (completeChain && texture.levels.size() == 1 && !IsBlockCompressed(texture.format))
+	if (completeChain && texture.levels.size() == 1 && !IsBlockCompressed(texture.format) &&
+	    texture.format != TextureFormat::Rgba16Float)
 		BuildMipChain(texture);
 	return texture;
 }

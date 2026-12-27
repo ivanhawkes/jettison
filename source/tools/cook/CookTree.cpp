@@ -106,6 +106,9 @@ constexpr std::string_view kTexturesDirectory = "textures";
 constexpr std::string_view kMaskWord = "mask";
 constexpr std::string_view kMaskBWord = "mask-b";
 
+// What the image of a tile's road adds to the tile's name.
+constexpr std::string_view kRoadMask = "road-mask";
+
 // What joins a model's name and its material's in the library material the cook writes for the two,
 // <model>--<name>.material.yaml: a double hyphen, which the naming rule allows in no source's name
 // and neither name holds, so no source and no other model's material has that path.
@@ -1695,7 +1698,8 @@ class TreeCook
 			    std::format("{}/{}{}/", kMaterialsDirectory, kTerrainSourceDirectory, name)};
 			ThreadBudget threads{Jobs::WorkerPool::DefaultThreads()};
 			std::vector<GroundLayer> layers;
-			pieces = TerrainPieces(source.path, name, directories, layers, threads);
+			std::vector<std::string> warnings;
+			pieces = TerrainPieces(source.path, name, directories, layers, warnings, threads);
 			std::vector<Outcome> outcomes(pieces.size());
 			threads.ParallelFor(
 			    pieces.size(), [&](std::size_t index) { outcomes[index] = CookPiece(pieces[index]); });
@@ -1705,7 +1709,11 @@ class TreeCook
 				    outcomes[index]);
 			if (std::ranges::any_of(
 			        outcomes, [](const Outcome &outcome) { return outcome.result == Result::Cooked; }))
+			{
 				WarnOfRelief(source.path, layers);
+				for (const std::string &warning : warnings)
+					Core::Log(Core::Severity::Warning, kCook, "{}", warning);
+			}
 		}
 		catch (const std::exception &error)
 		{
@@ -1760,23 +1768,64 @@ class TreeCook
 	{
 		std::vector<std::uint8_t> materials;
 		std::vector<std::uint8_t> strongest;
+
+		// Its road's, without the image itself.
+		std::optional<StripImage> strip;
 		std::uint64_t hash{};
 	};
 
 
-	// The terrain's materials from the library, each texture where the cook puts it.
+	// The roads of a terrain of that name.
+	Roads RoadsOf(const std::string &name, double spacing) const
+	{
+		const std::string directory = std::format("{}{}/", kRoadsDirectory, name);
+		std::vector<RoadSource> roads;
+		for (auto file = m_present.lower_bound(directory);
+		     file != m_present.end() && file->starts_with(directory); ++file)
+			if (file->ends_with(kSettingsExtension) && file->find('/', directory.size()) == file->npos)
+				roads.push_back(ReadRoad(Core::AsText(Core::ReadFile(m_source / *file)), *file));
+		return {std::move(roads), spacing};
+	}
+
+
+	// A library material's textures, each where the cook puts it.
+	static GroundLayer WithCookedMaps(GroundLayer layer)
+	{
+		for (std::string *pMap : {&layer.colorMap, &layer.normalMap, &layer.ormMap})
+			if (HasExtension(*pMap, kImageExtensions))
+				*pMap = WithExtension(*pMap, kTextureOutputExtension);
+		return layer;
+	}
+
+
+	// The roads' strips, by their materials' names.
+	std::map<std::string, GroundLayer> StripsOf(const Roads &roads) const
+	{
+		std::map<std::string, GroundLayer> strips;
+		for (const RoadSource &road : roads.Sources())
+			if (!road.strip.empty() && !strips.contains(road.strip))
+			{
+				const std::string file = Bind(road.path, 0, road.strip).path;
+				strips.emplace(
+				    road.strip,
+				    WithCookedMaps(ReadRoadStrip(
+				        Geometry::ReadMaterial(Core::AsText(Core::ReadFile(m_source / file)), file),
+				        file)));
+			}
+		return strips;
+	}
+
+
+	// The terrain's materials from the library.
 	std::vector<GroundLayer> LayersOf(const std::string &path, const TerrainSource &terrain) const
 	{
 		std::vector<GroundLayer> layers;
 		for (std::size_t index = 0; index < terrain.materials.size(); ++index)
 		{
 			const std::string file = Bind(path, index, terrain.materials[index].material).path;
-			GroundLayer &layer = layers.emplace_back(ReadGroundLayer(
+			layers.push_back(WithCookedMaps(ReadGroundLayer(
 			    Geometry::ReadMaterial(Core::AsText(Core::ReadFile(m_source / file)), file), file,
-			    double{terrain.spacing} * terrain.squares));
-			for (std::string *pMap : {&layer.colorMap, &layer.normalMap, &layer.ormMap})
-				if (HasExtension(*pMap, kImageExtensions))
-					*pMap = WithExtension(*pMap, kTextureOutputExtension);
+			    double{terrain.spacing} * terrain.squares)));
 		}
 		return layers;
 	}
@@ -1818,14 +1867,29 @@ class TreeCook
 	}
 
 
+	static std::optional<StripImage> StripOf(
+	    const TerrainSource &terrain, const Roads &roads, const GridPlace &tile)
+	{
+		return roads.Strip(
+		    glm::dvec2{tile.column, tile.row} * (double{terrain.spacing} * terrain.squares),
+		    terrain.squares);
+	}
+
+
 	static TileGround GroundOf(
 	    const std::string &path, const TerrainSource &terrain, const TerrainPaint &paint,
-	    const GridPlace &tile)
+	    const Roads &roads, const GridPlace &tile)
 	{
 		const TileWeights weights = paint.Tile(tile);
 		TileGround ground{
-		    MaterialsOf(weights), StrongestOf(weights),
+		    MaterialsOf(weights), StrongestOf(weights), StripOf(terrain, roads, tile),
 		    Core::Fnv1a64(std::as_bytes(std::span{weights.weights}))};
+		if (ground.strip)
+		{
+			ground.hash = Core::HashCombine(
+			    ground.hash, Core::Fnv1a64(std::as_bytes(std::span{ground.strip->texels})));
+			ground.strip->texels = {};
+		}
 		if (ground.materials.size() > kMostTileMaterials)
 		{
 			std::vector<std::string> names;
@@ -1844,7 +1908,8 @@ class TreeCook
 
 	std::vector<TerrainPiece> TerrainPieces(
 	    const std::string &path, const std::string &name, std::span<const std::string> directories,
-	    std::vector<GroundLayer> &layers, ThreadBudget &threads) const
+	    std::vector<GroundLayer> &layers, std::vector<std::string> &warnings,
+	    ThreadBudget &threads) const
 	{
 		const std::string &models = directories[0];
 		const std::string &collisions = directories[1];
@@ -1873,14 +1938,19 @@ class TreeCook
 			                   Core::ReadFile(m_source / file), file,
 			                   (std::uint64_t{terrain.squares} * terrain.tiles) + 1)};
 		    });
-		const auto field = std::make_shared<const TerrainField>(
+		const auto field = std::make_shared<TerrainField>(
 		    terrain,
 		    std::map<GridPlace, std::vector<std::uint16_t>>{
 		        std::make_move_iterator(read.begin()), std::make_move_iterator(read.end())},
 		    std::format("{}{}/", kTerrainSourceDirectory, name));
 
+		const auto roads = std::make_shared<const Roads>(RoadsOf(name, double{terrain.spacing}));
+		const std::map<std::string, GroundLayer> strips = StripsOf(*roads);
+		warnings = roads->Warnings();
+		field->Meet(*roads);
+
 		const auto paint = std::make_shared<const TerrainPaint>(
-		    terrain, *field, ReadPaints(path, terrain, images, threads));
+		    terrain, *field, *roads, ReadPaints(path, terrain, images, threads));
 		const auto across = static_cast<std::int32_t>(terrain.tiles);
 		std::vector<GridPlace> tiles;
 		for (const auto &[place, file] : files)
@@ -1889,8 +1959,8 @@ class TreeCook
 					tiles.push_back({(place.row * across) + row, (place.column * across) + column});
 		std::vector<TileGround> laid(tiles.size());
 		threads.ParallelFor(
-		    tiles.size(),
-		    [&](std::size_t index) { laid[index] = GroundOf(path, terrain, *paint, tiles[index]); });
+		    tiles.size(), [&](std::size_t index)
+		    { laid[index] = GroundOf(path, terrain, *paint, *roads, tiles[index]); });
 		std::map<GridPlace, TileGround> grounds;
 		for (std::size_t index = 0; index < tiles.size(); ++index)
 			grounds.emplace(tiles[index], std::move(laid[index]));
@@ -1983,8 +2053,9 @@ class TreeCook
 					     }});
 					pieces.push_back(PaintPiece(
 					    material, std::format("{}{}/{}", kTerrainSourceDirectory, name, NameOf(tile)),
-					    grounds.at(tile), layers, double{terrain.spacing} * terrain.squares,
-					    [field, paint, tile] { return paint->Tile(tile); }));
+					    grounds.at(tile), layers, strips, double{terrain.spacing} * terrain.squares,
+					    [field, roads, paint, tile] { return paint->Tile(tile); },
+					    [terrain, roads, tile] { return *StripOf(terrain, *roads, tile); }));
 				}
 		}
 		const std::string text = Serialise::YamlArchive::Write(index, {Geometry::kTerrainIndexVersion});
@@ -2002,7 +2073,8 @@ class TreeCook
 	// written: a world's, all held at once, would be half a gigabyte.
 	TerrainPiece PaintPiece(
 	    const std::string &material, const std::string &tile, const TileGround &ground,
-	    std::span<const GroundLayer> layers, double side, std::function<TileWeights()> weights) const
+	    std::span<const GroundLayer> layers, const std::map<std::string, GroundLayer> &strips,
+	    double side, std::function<TileWeights()> weights, std::function<StripImage()> strip) const
 	{
 		std::vector<GroundLayer> own;
 		for (const std::uint8_t layer : ground.materials)
@@ -2018,14 +2090,29 @@ class TreeCook
 			textures.push_back(
 			    std::format(
 			        "{}/{}-{}{}", kTexturesDirectory, tile, kMaskBWord, kTextureOutputExtension));
-		const std::string text = Geometry::WriteMaterial(TileMaterial(own, textures, side));
+		std::optional<TileStrip> laid;
+		if (ground.strip)
+			laid = {
+			    strips.at(ground.strip->strip), ground.strip->repeat,
+			    std::format(
+			        "{}/{}-{}{}", kTexturesDirectory, tile, kRoadMask, kTextureOutputExtension)};
+		const std::string text = Geometry::WriteMaterial(TileMaterial(own, textures, side, laid));
 		std::vector<std::string> outputs{material};
 		outputs.insert(outputs.end(), textures.begin(), textures.end());
+		if (laid)
+			outputs.push_back(laid->image);
 		return {
 		    outputs, Core::HashCombine(Core::Fnv1a64(text), ground.hash),
 		    [this, material, textures, text, materials = ground.materials,
-		     weights = std::move(weights)](const std::string & /*key*/)
+		     road = laid ? laid->image : std::string{}, weights = std::move(weights),
+		     strip = std::move(strip)](const std::string & /*key*/)
 		    {
+			    if (!road.empty())
+			    {
+				    const StripImage image = strip();
+				    Core::WriteFileDurably(
+				        m_output / road, StoreHalfFloats(image.texels, image.side, road));
+			    }
 			    if (!textures.empty())
 			    {
 				    const std::vector<std::vector<TextureLevel>> images =

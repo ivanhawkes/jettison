@@ -1491,7 +1491,8 @@ while it streams. A texture's finer levels fade in as they stream ([the texture 
 Textures decode on the I/O worker with no device (`render/Texture.h`):
 
 - **KTX 2** files transcode from Basis Universal to BC7, or to RGBA8 on a device without block
-  compression, keeping the file's colour space.
+  compression, keeping the file's colour space. One of half floats (RGBA16F) is data 8 bits are too coarse for, as [where a road
+  lies](terrain.md#roads-as-built), and is read as it is, with no levels made for it.
 - **PNG and JPEG**, through stb_image, are for development. They get a mip chain built on the CPU by
   the cook's own box filter (`Geometry::HalveImage`), averaged in linear light for sRGB data. The name's map word sets the colour space, as it does in
   the cook (`Geometry::MapWord`): `color` and `emissive` sRGB, the rest linear (`panels-normal.png`),

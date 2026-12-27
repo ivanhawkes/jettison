@@ -9,6 +9,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, '..', '..', 'samples', 'ground', 'assets')
 LIBRARY = os.path.join(HERE, '..', '..', 'test', 'content')
+ROADS = os.path.join(HERE, '..', 'cook', 'tests', 'data', 'road')
 CLUSTERS = ('r-1-c-1', 'r-1-c0', 'r0-c-1', 'r0-c0')
 
 
@@ -164,9 +165,9 @@ def blender_refused(content):
 def blender_material(content):
     bpy, ground, obj = start(content)
     refused(lambda: bpy.ops.ground.add_material(material='gravel'), 'not found')
-    assert bpy.ops.ground.add_material(material='tarmac') == {'FINISHED'}
+    assert bpy.ops.ground.add_material(material='concrete') == {'FINISHED'}
     # A road is painted in it, and the dirt here taken away.
-    set_texel(mask_of(obj, 'tarmac'), 100, 50, 255)
+    set_texel(mask_of(obj, 'concrete'), 100, 50, 255)
     dirt = mask_of(obj, 'dirt')
     dirt.pixels.foreach_set([0.0, 0.0, 0.0, 1.0] * (len(dirt.pixels) // 4))
     assert bpy.ops.ground.save() == {'FINISHED'}
@@ -224,8 +225,12 @@ class Layout:
         self.known('label', icon)
         self.drawn.append(text)
 
-    def prop(self, data, name):
-        self.drawn.append(data.bl_rna.properties[name].name)
+    def prop(self, data, name, text=None):
+        self.drawn.append(text or data.bl_rna.properties[name].name)
+
+    def prop_search(self, data, name, where, choices):
+        assert choices in where.bl_rna.properties
+        self.prop(data, name)
 
     def operator(self, name, text=None, icon='NONE', depress=False):
         import bpy
@@ -261,11 +266,16 @@ def blender_panel(content):
     assert draw(ground, 'GROUND_PT_ground')[:12] == [
         ('Open Ground', False), ('Save Ground', False), 'hills, r0-c-1',
         '', ('r-1-c-1', False), ('r-1-c0', False), '', ('r0-c-1', True), ('r0-c0', False), '', '', '']
-    assert drawn[12:19] == [
+    assert drawn[12:20] == [
         ('Sculpt', False), 'Paint, the last over the others', ('grass', False), ('dirt (slope 17 to 24)', False),
-        ('rock (slope 24 to 31)', False), ('ground-proving', False), ('gravel', True)]
+        ('rock (slope 24 to 31)', False), ('ground-proving', False), ('gravel', True), ('tarmac', False)]
     # What could not be read is said.
-    assert drawn[19] == ('Add Material', False) and len(drawn) == 25 and 'no-ktx' in drawn[20]
+    assert drawn[20] == ('Add Material', False) and len(drawn) == 28 and 'no-ktx' in drawn[21]
+    assert draw(ground, 'GROUND_PT_roads') == [('New Road', False), ('ring', False), 'Show Roads']
+    bpy.ops.ground.road(name=ground.road_objects()[0].name)
+    assert draw(ground, 'GROUND_PT_roads') == [
+        ('New Road', False), ('ring', True), 'Selected nodes', 'Width', 'Bank', 'Shoulder', ('Set on Ground', False),
+        'The whole road', 'Name', 'Material', 'Shoulder', 'Lines', 'Repeat', 'Steepest', 'Most Bank', 'Show Roads']
     assert draw(ground, 'GROUND_PT_folders') == ['Library', 'Live', 'ktx']
     ground.close_cluster()
     assert draw(ground, 'GROUND_PT_ground') == [('Open Ground', False)]
@@ -277,6 +287,133 @@ def blender_panel(content):
     assert bpy.ops.ground.save('INVOKE_DEFAULT') == {'FINISHED'}
     asked = bpy.types.WindowManager.bl_rna.functions['invoke_confirm'].parameters
     assert {'title', 'message', 'confirm_text', 'icon'} <= set(asked.keys())
+
+
+def shown(obj):
+    # The ground as it is drawn, roads and all, less its own height, in metres, by its rows.
+    import bpy
+    import numpy
+    bpy.context.view_layer.update()
+    heights = []
+    for mesh in (obj.evaluated_get(bpy.context.evaluated_depsgraph_get()).data, obj.data):
+        points = numpy.empty(len(mesh.vertices) * 3, numpy.float32)
+        mesh.vertices.foreach_get('co', points)
+        heights.append(points[2::3].reshape(257, 257))
+    return heights[0] - heights[1]
+
+
+def road_points(ground):
+    return ground.road_objects()[0].data.splines[0].bezier_points
+
+
+def blender_road_formula(_):
+    # Of the roads the cook's suite has, the same numbers.
+    import numpy
+    sys.path.insert(0, os.path.join(HERE, 'addons'))
+    import jettison_ground as ground
+    roads = [ground.read_road(os.path.join(ROADS, f'{name}.yaml')) for name in ('bend', 'cross')]
+    table = numpy.loadtxt(os.path.join(ROADS, 'places.txt'))
+    along_x, along_z = numpy.unique(table[:, 0]), numpy.unique(table[:, 1])
+    found = ground.laid_over(roads, along_x, along_z, 2.0)
+    at = numpy.searchsorted(along_z, table[:, 1]) * len(along_x) + numpy.searchsorted(along_x, table[:, 0])
+    share, height, _ = found['road'][at].T
+    own = table[:, 2]
+    strip = found['strip road-strip'][at]
+    strip[strip[:, 2] <= 0.0] = (0.0, 0.0, -1.0)
+    ours = numpy.column_stack((
+        own + (height - own) * share, numpy.clip(found['road tarmac'][at], 0.0, 1.0),
+        numpy.clip(found['shoulder gravel'][at], 0.0, 1.0), strip))
+    assert len(table) > 250 and numpy.abs(ours - table[:, 3:]).max() < 0.001
+
+
+def blender_road(content):
+    bpy, ground, obj = start(content, (0, 0))
+    path = os.path.join(content, 'defs', 'roads', 'hills', 'ring.yaml')
+    assert obj.jettison_ground.roads_wrong == ''
+    # The node over the dip: the road is at its height, and the ground is left as it was a way off.
+    raised = shown(obj)
+    points = road_points(ground)
+    x, y, z = points[2].co
+    row, column = round(-y), round(x)
+    own = obj.data.vertices[row * 257 + column].co.z
+    assert abs(raised[row, column] - (z - own)) < 0.002 and raised[row, column] > 3.0
+    assert abs(raised[200, 30]) == 0.0
+    # Dragged as a hand drags it, it is shown at once, and put back it is what it was.
+    bpy.ops.ground.road(name=ground.road_objects()[0].name)
+    assert bpy.context.mode == 'EDIT_CURVE'
+    points = road_points(ground)
+    for point in points:
+        point.select_control_point = False
+    points[2].select_control_point = True
+    road = bpy.context.active_object.jettison_road
+    assert (road.width, road.slope) == (8.0, 12.0)
+    points[2].co.z += 2.0
+    bpy.context.active_object.data.update_tag()
+    assert abs(shown(obj)[row, column] - raised[row, column] - 2.0) < 0.002
+    points[2].co.z -= 2.0
+    bpy.context.active_object.data.update_tag()
+    assert (abs(shown(obj) - raised) < 1.0e-5).all()
+    assert ground.changed_files(obj, []) == {}
+    # Its values by the panel, of the selected node alone, and down on the ground.
+    road.width, road.bank, road.slope = 10.0, -4.0, 6.0
+    assert [round(point.radius * 2) for point in points][1:4] == [8, 10, 8]
+    assert bpy.ops.ground.set_down() == {'FINISHED'}
+    assert abs(points[2].co.z - own) < 0.01 and abs(shown(obj)[row, column]) < 0.02
+    points[7].co.z += 9.0
+    bpy.context.active_object.data.update_tag()
+    shown(obj)
+    assert 'degrees between nodes 7 and 8' in obj.jettison_ground.roads_wrong
+    points[7].co.z -= 9.0
+    (changed, text), = ground.changed_files(obj, []).items()
+    assert changed == path and 'width: 10, bank: -4, shoulder: 6' in text and text.startswith('# The sample')
+    assert bpy.ops.ground.save() == {'FINISHED'}
+    assert ground.save_cluster(obj) == ({}, [])
+    # Opened again it is the same road, its handles Blender's own to place.
+    assert bpy.ops.ground.open(filepath=obj.jettison_ground.path, row=-1, column=0) == {'FINISHED'}
+    assert ground.changed_files(ground.ground_object(), []) == {}
+    assert {point.handle_left_type for point in road_points(ground)} == {'AUTO'}
+    # A neighbour that is only seen has it too.
+    south = next(each for each in bpy.data.objects if each.name.startswith('ground r0-c0'))
+    assert south.modifiers and south.data.attributes['road'].data[(row // 2) * 129 + column // 2].vector[0] == 1.0
+
+
+def blender_road_made(content):
+    bpy, ground, obj = start(content)
+    folder = os.path.join(content, 'defs', 'roads', 'hills')
+    assert bpy.ops.ground.new_road() == {'FINISHED'} and bpy.context.mode == 'EDIT_CURVE'
+    curve = bpy.context.active_object
+    points = curve.data.splines[0].bezier_points
+    assert [point.select_control_point for point in points] == [False, True]
+    assert curve.jettison_road.file == 'road' and shown(obj).any()
+    # Two of one name, a closed one and one in two parts are refused, and nothing is written.
+    curve.jettison_road.file = 'ring'
+    refused(bpy.ops.ground.save, 'two roads are named ring')
+    curve.jettison_road.file = 'The Road'
+    refused(bpy.ops.ground.save, 'small letters')
+    curve.jettison_road.file = 'spur'
+    curve.data.splines[0].use_cyclic_u = True
+    refused(bpy.ops.ground.save, 'cannot be closed')
+    curve.data.splines[0].use_cyclic_u = False
+    bpy.ops.object.mode_set(mode='OBJECT')
+    more = curve.data.splines.new('BEZIER')
+    refused(bpy.ops.ground.save, 'one Bezier curve')
+    curve.data.splines.remove(more)
+    with open(os.path.join(folder, 'other.yaml'), 'w') as file:
+        file.write('version: 1\n')
+    curve.jettison_road.file = 'other'
+    refused(bpy.ops.ground.save, 'is there already')
+    os.remove(os.path.join(folder, 'other.yaml'))
+    curve.jettison_road.file = 'spur'
+    # Of a material the terrain has not, which then joins its list.
+    curve.jettison_road.shoulder = 'concrete'
+    assert bpy.ops.ground.save() == {'FINISHED'}
+    assert sorted(os.listdir(folder)) == ['ring.yaml', 'spur.yaml']
+    assert 'shoulder: concrete' in open(os.path.join(folder, 'spur.yaml'), encoding='utf-8').read()
+    # One taken away takes its file.
+    bpy.data.objects.remove(ground.road_objects()[0])
+    assert not shown(obj)[:, 250:].any()
+    assert bpy.ops.ground.save() == {'FINISHED'}
+    assert os.listdir(folder) == ['spur.yaml'] and ground.save_cluster(obj) == ({}, [])
 
 
 def blender_yaml(content):
@@ -291,8 +428,8 @@ def blender_textures(content):
     assert obj.jettison_ground.unread == ''
     blend = next(node.node_tree for node in obj.data.materials[0].node_tree.nodes if node.type == 'GROUP')
     textures = {node.image for node in blend.nodes if node.type == 'TEX_IMAGE'}
-    # Five materials, of a colour and a surface each.
-    assert len(textures) == 10 and all(len(image.pixels) > 0 for image in textures)
+    # Six materials and the road's lines, of a colour and a surface each.
+    assert len(textures) == 14 and all(len(image.pixels) > 0 for image in textures)
     grass = next(node.image for node in blend.nodes
                  if node.type == 'TEX_IMAGE' and node.image.colorspace_settings.name == 'sRGB')
     assert tuple(grass.size) == (1024, 1024) and grass.alpha_mode == 'CHANNEL_PACKED'
@@ -314,7 +451,7 @@ pytestmark = pytest.mark.skipif(shutil.which('blender') is None, reason='no blen
 @pytest.fixture
 def content(tmp_path):
     root = tmp_path / 'content'
-    for folder in ('terrain', 'materials', 'textures'):
+    for folder in ('terrain', 'materials', 'textures', 'defs'):
         shutil.copytree(os.path.join(ASSETS, folder), root / folder)
     return root
 
@@ -333,7 +470,9 @@ def run(case, content, **environment):
 
 def files_of(content):
     terrain = content / 'terrain'
-    return {str(path.relative_to(terrain)): path.read_bytes() for path in terrain.rglob('*') if path.is_file()}
+    files = {str(path.relative_to(terrain)): path.read_bytes() for path in terrain.rglob('*') if path.is_file()}
+    roads = content / 'defs/roads/hills'
+    return files | {f'road {path.name}': path.read_bytes() for path in roads.iterdir()}
 
 
 def pixels(content, name):
@@ -344,7 +483,7 @@ def test_ground_opened_and_saved_unchanged_is_the_same_to_the_byte(content):
     before = files_of(content)
     times = {path: path.stat().st_mtime_ns for path in (content / 'terrain').rglob('*')}
     run('untouched', content)
-    assert files_of(content) == before and len(before) == 15
+    assert files_of(content) == before and len(before) == 16
     # Not written at all, so a watch cooks nothing.
     assert {path: path.stat().st_mtime_ns for path in (content / 'terrain').rglob('*')} == times
 
@@ -386,6 +525,24 @@ def test_what_would_lose_work_is_refused(content):
     run('refused', content)
 
 
+def test_a_road_is_the_cooks_to_a_millimetre(content):
+    run('road_formula', content)
+
+
+def test_a_road_is_shown_as_its_nodes_are_moved_and_the_ground_stays_its_own(content):
+    before = files_of(content)
+    run('road', content)
+    assert {name for name, saved in files_of(content).items() if saved != before[name]} == {'road ring.yaml'}
+
+
+def test_a_road_is_made_and_taken_away(content):
+    before = files_of(content)
+    run('road_made', content)
+    after = files_of(content)
+    assert {name for name in {*before, *after} if before.get(name) != after.get(name)} == {
+        'road ring.yaml', 'road spur.yaml', 'hills.terrain.yaml'}
+
+
 def test_the_panel_offers_what_there_is(content):
     run('panel', content)
 
@@ -394,11 +551,11 @@ def test_a_material_is_added_and_paint_taken_away(content):
     before = (content / 'terrain/hills.terrain.yaml').read_text()
     run('material', content)
     after = (content / 'terrain/hills.terrain.yaml').read_text()
-    assert after == before.replace('[24, 31]', '[20, 31]') + '  - material: tarmac\n'
-    assert pixels(content, 'tarmac/r0-c-1.png')[100, 50] == 255
+    assert after == before.replace('[24, 31]', '[20, 31]') + '  - material: concrete\n'
+    assert pixels(content, 'concrete/r0-c-1.png')[100, 50] == 255
     # A cluster with none has no file.
     assert not (content / 'terrain/hills/dirt/r0-c-1.png').exists()
-    assert [path.name for path in (content / 'terrain/hills/tarmac').iterdir()] == ['r0-c-1.png']
+    assert [path.name for path in (content / 'terrain/hills/concrete').iterdir()] == ['r0-c-1.png']
 
 
 def test_a_blend_file_keeps_the_paint(content):
@@ -412,8 +569,10 @@ def test_a_save_is_copied_for_the_running_game(content):
     shutil.copytree(content, live)
     # Behind the source, as a build's copy is once a file has been edited.
     (live / 'terrain/hills/r0-c0.png').write_bytes(b'old')
+    (live / 'defs/roads/hills/ring.yaml').write_bytes(b'old')
     run('live', content)
     assert pixels(live, 'gravel/r0-c-1.png')[3, 500] == 77
+    assert (live / 'defs/roads/hills/ring.yaml').read_bytes() == files_of(content)['road ring.yaml']
     copied = files_of(live)
     copied['hills/gravel/r0-c-1.png'] = files_of(content)['hills/gravel/r0-c-1.png']
     assert copied == files_of(content) and 'hills/dirt/r0-c-1.png' not in copied

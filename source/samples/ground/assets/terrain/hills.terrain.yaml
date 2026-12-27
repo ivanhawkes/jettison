@@ -22,3 +22,6 @@ materials:
     surface: earth
   - material: gravel
     surface: gravel
+  # The road's (defs/roads/hills), and painted nowhere.
+  - material: tarmac
+    surface: tarmac

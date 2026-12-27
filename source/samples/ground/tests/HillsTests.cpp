@@ -144,10 +144,11 @@ struct Drive
 	}
 
 
-	void Step(float ahead)
+	void Step(float ahead, float left = 0.0f)
 	{
 		Physics::FlightControls controls;
 		controls.linear.z = -ahead;
+		controls.angular.y = left;
 		world.Commands().Push(
 		    Physics::SetFlightControls{{Sim::ControllerKind::Player, 0}, rover, controls});
 		world.Step();
@@ -169,6 +170,19 @@ struct Drive
 		const auto hit =
 		    physics.CastRay(Sample::GroundFrame(), {x, kFrom, z}, -kUp, 2.0 * kFrom, options);
 		return hit ? std::optional{kFrom - hit->distance} : std::nullopt;
+	}
+
+
+	// What the hills are of there, by a ray at them alone.
+	std::string_view Surface(double x, double z) const
+	{
+		const auto hit =
+		    physics.CastRay(Sample::GroundFrame(), {x, 60.0, z}, -kUp, 120.0, {.ignore = rover});
+		REQUIRE(hit);
+		const auto &body = world.Registry().get<Physics::Body>(hit->entity);
+		const Physics::ShapeDefinition *pShape = physics.FindShapeDefinition(body.shape);
+		REQUIRE(pShape != nullptr);
+		return Physics::SurfaceOf(*pShape, hit->part, hit->surface);
 	}
 
 
@@ -291,23 +305,79 @@ TEST_CASE("Hills: a wheel's cast names what the ground under it is of")
 	};
 	for (const Place &place :
 	     {Place{0.0, 0.0, "earth"}, Place{-10.0, 24.3, "gravel"}, Place{-100.0, 12.5, "gravel"},
-	      Place{-130.0, 60.0, "grass"}, Place{-250.0, 0.0, "rock"}})
+	      Place{-130.0, 60.0, "grass"}, Place{-250.0, 0.0, "rock"}, Place{77.3, 100.4, "tarmac"},
+	      Place{86.0, 98.0, "gravel"}})
 	{
 		CAPTURE(place.x);
 		CAPTURE(place.z);
 		const Drive drive{place.x, place.z, 0.0};
 		for (const glm::dvec3 &mount : Sample::kWheelMounts)
 		{
-			const auto hit = drive.physics.CastRay(
-			    Sample::GroundFrame(), {place.x + mount.x, 60.0, place.z + mount.z}, -kUp, 120.0,
-			    {.ignore = drive.rover});
-			REQUIRE(hit);
-			const auto &body = drive.world.Registry().get<Physics::Body>(hit->entity);
-			const Physics::ShapeDefinition *pShape = drive.physics.FindShapeDefinition(body.shape);
-			REQUIRE(pShape != nullptr);
-			CHECK(Physics::SurfaceOf(*pShape, hit->part, hit->surface) == place.surface);
+			CHECK(drive.Surface(place.x + mount.x, place.z + mount.z) == place.surface);
 		}
 	}
+}
+
+
+TEST_CASE("Hills: the rover drives the road from end to end, and its wheels are on tarmac")
+{
+	// Its middle, every 16 m from the proving ground's south edge to its east one
+	// (defs/roads/hills/ring.yaml).
+	const std::vector<glm::dvec2> way{
+	    {84.0, 37.0},   {81.7, 52.8},   {79.3, 68.7},   {76.8, 84.5},   {77.3, 100.4},  {79.3, 116.3},
+	    {84.9, 131.2},  {95.4, 143.2},  {109.4, 150.5}, {125.3, 151.8}, {140.1, 146.2}, {153.9, 138.2},
+	    {169.4, 134.5}, {185.4, 134.6}, {201.1, 131.8}, {215.1, 124.3}, {226.5, 113.2}, {234.1, 99.2},
+	    {237.4, 83.6},  {236.6, 67.6},  {234.1, 51.8},  {228.4, 36.9},  {222.6, 22.0},  {219.1, 6.4},
+	    {215.8, -9.3},  {208.8, -23.6}, {199.2, -36.3}, {186.3, -45.8}, {171.3, -51.0}, {155.4, -52.4},
+	    {139.5, -54.2}, {123.5, -55.2}};
+	const Drawn drawn;
+	Drive drive{way[0].x, way[0].y + 3.0, 172.0};
+
+	// The dip is bridged: its own ground is 3 m down there.
+	CHECK(*drive.Ground(77.0, 98.0) == doctest::Approx(0.3).epsilon(0.01));
+
+	std::size_t next = 1;
+	std::size_t steps = 0;
+	std::size_t down = 0;
+	std::size_t onTarmac = 0;
+	double gap = 0.0;
+	double highest = 0.0;
+	double fastest = 0.0;
+	for (; steps < 6000 && next < way.size(); ++steps)
+	{
+		const Sim::Transform &at = drive.At();
+		const glm::dvec2 to = way[next] - glm::dvec2{at.position.x, at.position.z};
+		if (glm::length(to) < 9.0)
+		{
+			++next;
+			continue;
+		}
+		const glm::dvec3 ahead = at.orientation * glm::dvec3{0.0, 0.0, -1.0};
+		const double off =
+		    std::atan2((ahead.z * to.x) - (ahead.x * to.y), (ahead.x * to.x) + (ahead.z * to.y));
+		const glm::vec3 moving = drive.world.Registry().get<Physics::Velocity>(drive.rover).linear;
+		fastest = std::max(fastest, double{glm::length(moving)});
+		drive.Step(
+		    glm::length(moving) < 10.0f ? 0.8f : 0.0f,
+		    static_cast<float>(std::clamp(2.0 * off, -1.0, 1.0)));
+		for (const glm::dvec3 &contact : drive.Contacts())
+		{
+			++down;
+			onTarmac += drive.Surface(contact.x, contact.z) == "tarmac" ? 1 : 0;
+			gap = std::max(gap, std::abs(drawn.At(contact.x, contact.z) - contact.y));
+		}
+		highest = std::max(highest, drive.At().position.y);
+	}
+	MESSAGE(
+	    steps, " steps, wheels down ", 25.0 * static_cast<double>(down) / static_cast<double>(steps),
+	    "%, on tarmac ", 100.0 * static_cast<double>(onTarmac) / static_cast<double>(down),
+	    "% of that, up to ", highest, " m and ", fastest, " m/s, a wheel ", gap * 1000.0,
+	    " mm from what is drawn at most");
+	CHECK(next == way.size());
+	CHECK(static_cast<double>(down) > 0.95 * 4.0 * static_cast<double>(steps));
+	CHECK(static_cast<double>(onTarmac) > 0.99 * static_cast<double>(down));
+	CHECK(highest > 7.0);
+	CHECK(gap < 0.0211);
 }
 
 

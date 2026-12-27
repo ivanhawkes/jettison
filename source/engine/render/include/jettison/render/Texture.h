@@ -17,6 +17,10 @@ enum class TextureFormat : std::uint8_t
 	Rgba8Srgb,
 	Bc7Unorm,
 	Bc7Srgb,
+
+	// Data an 8-bit channel is too coarse for, such as where a road lies: read as it is, with no levels
+	// made for it.
+	Rgba16Float,
 };
 
 // What a Basis Universal texture is transcoded to. Chosen once, from what the device samples:
@@ -58,8 +62,8 @@ bool IsBlockCompressed(TextureFormat format);
 std::uint64_t TextureLevelBytes(TextureFormat format, std::uint32_t width, std::uint32_t height);
 
 // A KTX 2 file: Basis Universal (ETC1S or UASTC, either supercompression) is transcoded to the
-// target; an uncompressed RGBA8 or a BC7 file is taken as it is. The colour space is the file's,
-// from its data format descriptor. A file of one RGBA8 level gets its mip chain built here; a
+// target; an uncompressed RGBA8 or RGBA16F or a BC7 file is taken as it is. The colour space is the
+// file's, from its data format descriptor. A file of one RGBA8 level gets its mip chain built here; a
 // block-compressed one keeps the levels it has, since this module does not encode BC7. Cube maps,
 // arrays and 3D textures are refused until something draws one. Throws std::runtime_error naming
 // the file.

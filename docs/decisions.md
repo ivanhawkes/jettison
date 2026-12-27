@@ -1286,6 +1286,16 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   and one out of range is cut off, each with a warning, since refusing would hold up the rest of the work; points added or taken away are refused, for then no
   point is known by its place. A mask painted away has its file removed. The terrain's file is only ever added to, by a line, and its rules stay a matter for a text editor.
   [Ground made in Blender](terrain.md#ground-made-in-blender)
+- **A road's ground is worked out by the cook, and by Blender for its view, from one formula written twice** (2026-12-27, J136m). A table of places
+  holds the two to a millimetre. Rejected: the add-on running the cook, a second or more behind the hand. [Terrain](terrain.md#roads-as-built)
+- **A road goes evenly between its nodes and never past them** (2026-12-27, J136m, a best guess, open to change): a monotone cubic by the distance
+  travelled, for height, width, bank and shoulder alike. Rejected: an ease at every node, which would make a long climb a flight of steps.
+- **A road's file keeps its curve's handles** (2026-12-27, J136m), so the way is Blender's curve as it is drawn, and not a second kind that has to agree with it.
+- **A road's lines are the ground's own, by an image of where it lies, and not decals** (2026-12-27, J136m). Nothing is drawn twice, and they are sharp at any
+  distance and unbroken over a join. The image is of half floats: 8 bits would put the lines out by 1.5 cm.
+- **The road's numbers** (2026-12-27, J136m, best guesses, open to change): 8 m wide with 8 m of shoulder, a warning past 8 degrees of climb or bank, the ground
+  the road's to a square and a half past its edge, gravel thinning out evenly over the shoulder, and a crossing's height by one over one and the square of the distance to
+  each middle.
 - **A terrain's index is a definition** (2026-12-27, J136a, a best guess, open to change), under `defs/terrain`: a server
   reads it, a client's content is checked against it, and a mod patches it, by the ways there are.
   [Terrain](terrain.md#the-files)

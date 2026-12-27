@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -17,6 +18,7 @@
 #include <jettison/geometry/Terrain.h>
 #include <jettison/physics/Shape.h>
 
+#include "Roads.h"
 #include "Texture.h"
 
 namespace Jettison::Cook
@@ -113,6 +115,9 @@ class TerrainField
 	    const TerrainSource &source, std::map<GridPlace, std::vector<std::uint16_t>> clusters,
 	    std::string_view directory);
 
+	// Raises or cuts the ground to meet its roads, within its lowest and highest.
+	void Meet(const Roads &roads);
+
 	// The cluster's height field, its corner at the origin.
 	Physics::HeightField Cluster(const GridPlace &cluster) const;
 
@@ -150,9 +155,10 @@ class TerrainPaint
 	// Of one material, by its place in the source's list, and one cluster.
 	using Place = std::pair<std::size_t, GridPlace>;
 
-	// The field outlives it.
+	// The field and the roads outlive it. Throws std::runtime_error naming a road of a material the
+	// terrain does not have.
 	TerrainPaint(
-	    const TerrainSource &source, const TerrainField &field,
+	    const TerrainSource &source, const TerrainField &field, const Roads &roads,
 	    std::map<Place, std::vector<std::uint8_t>> paint);
 
 	TileWeights Tile(const GridPlace &tile) const;
@@ -164,6 +170,11 @@ class TerrainPaint
 
 	TerrainSource m_source;
 	const TerrainField &m_field;
+	const Roads &m_roads;
+
+	// By road, its own material and its shoulder's, by their places in the source's list; none past its
+	// end.
+	std::vector<std::array<std::size_t, 2>> m_roadMaterials;
 	std::map<Place, std::vector<std::uint8_t>> m_paint;
 };
 
@@ -194,6 +205,9 @@ struct GroundLayer
 	float metallic{0.0f};
 	float roughness{0.0f};
 
+	// Of a road's strip: under which of its colour's alpha it is broken away, and the ground shows.
+	float cut{0.0f};
+
 	// Empty for a slot it leaves to its fallback.
 	std::string colorMap;
 	std::string normalMap;
@@ -207,8 +221,22 @@ struct GroundLayer
 GroundLayer ReadGroundLayer(
     const Geometry::MaterialDefinition &material, const std::string &path, double side);
 
-// The material of a tile of that side, in metres, over the program ground: its layers in order, and the
-// textures of their weights, none for a tile of one.
+// A library material as the ground's program lays it along a road. Throws as ReadGroundLayer does, but
+// asks for no repeat, which is the road's to say.
+GroundLayer ReadRoadStrip(const Geometry::MaterialDefinition &material, const std::string &path);
+
+// What a tile with a road has besides: its strip, the metres a repeat of it covers, and the image of
+// where it is laid.
+struct TileStrip
+{
+	GroundLayer layer;
+	double repeat{0.0};
+	std::string image;
+};
+
+// The material of a tile of that side, in metres, over the program ground: its layers in order, the
+// textures of their weights, none for a tile of one, and its road's strip.
 Geometry::MaterialDefinition TileMaterial(
-    std::span<const GroundLayer> layers, std::span<const std::string> weights, double side);
+    std::span<const GroundLayer> layers, std::span<const std::string> weights, double side,
+    const std::optional<TileStrip> &strip = std::nullopt);
 } // namespace Jettison::Cook

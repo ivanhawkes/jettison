@@ -102,9 +102,14 @@ configured, as it does the models and textures:
 | A bank, 2 high | along z -136, but for the straight | 17 degrees up and down, to cross |
 | The edge | from 200 out | Hills 16 to 34 high, steeper at the last than a wheel grips |
 
-They are laid of the [test content's materials](terrain.md#materials): grass, bare dirt from 17 degrees, in patches and
+<a id="the-road"></a>**The road**, 500 m of [tarmac](terrain.md#roads-as-built) 8 m wide, was laid in Blender (`defs/roads/hills/ring.yaml`). It leaves the
+proving ground's south edge at x 84, z 37, bridges the dip's east side by 3 m of fill, bends left and right as it climbs to 8 m
+in the eastern hills, where it is cut into them, and comes back down to the grid's east edge at x 112, z -56, banked where it
+turns. `sequence road` looks along it.
+
+The hills are laid of the [test content's materials](terrain.md#materials): grass, bare dirt from 17 degrees, in patches and
 round the grid, rock from 24, and a gravel track from the walker's way behind the start, round the lander's pad, to the top of the hill.
-`scripts/make-ground-paint.py` paints them. The two scripts write over what is
+`scripts/make-ground-paint.py` paints them, all but the road. The two scripts write over what is
 [made in Blender](terrain.md#ground-made-in-blender) since. Each has a surface of its own, and the walker's steps a sound for each (`defs/sounds`): his
 stroll ends across the gravel. `sequence track` looks at the track's edge.
 

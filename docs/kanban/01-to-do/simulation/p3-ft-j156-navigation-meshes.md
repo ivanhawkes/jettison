@@ -31,7 +31,7 @@ A* over [graphs a game gives](../../../ai.md#pathfinding), courses round spheres
 - **The simulation's**, so the same world gives the same way on every machine, and a save holds none of it.
 - **A mesh for each piece** of a [world in pieces](../../../streaming-a-world.md#what-a-piece-is), joined to its
   neighbours at the edges, so that one can come and go without the rest being made again. On ground that is a cluster,
-  where a [road](../rendering/p6-ft-j136m-roads-along-a-curve.md) may be made cheaper to walk.
+  where a [road](../../03-done/rendering/p6-ft-j136m-roads-along-a-curve.md) may be made cheaper to walk.
 - **To be seen** in the debug draw.
 
 **Done when** twenty walkers cross the corridor and the lounge round the furniture, a door shut turns them round, the

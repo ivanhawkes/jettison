@@ -51,6 +51,10 @@ parameters:
     default: [1, 0, 1, 1]
   - name: tint7
     default: [1, 1, 1, 0]
+  # A road's strip, x: its repeats a metre along the road, y: under which of its colour's alpha it is broken
+  # away, z: its normal map's scale, w: its roughness.
+  - name: road
+    default: [0, 0, 1, 1]
 textures:
   # Its height is in the alpha, white the surface.
   - name: color0
@@ -133,6 +137,24 @@ textures:
   - name: weights1
     fallback: Black
     repeats: ground
+  # Where the road lies: StripImage (source/tools/cook/Roads.h).
+  - name: road
+    fallback: Black
+    repeats: ground
+  # The strip laid by it, whose height is in its colour's alpha.
+  - name: roadColor
+    fallback: White
+    repeats: road
+  - name: roadNormal
+    fallback: FlatNormal
+    repeats: road
+  - name: roadOrm
+    fallback: White
+    repeats: road
 variants:
   - name: fourth
     parameters: [fourth]
+  # A tile with a road, whose strip is laid over the rest.
+  - name: road
+    parameters: [road]
+    textures: [road, roadColor, roadNormal, roadOrm]

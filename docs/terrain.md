@@ -3,8 +3,8 @@
 How ground is drawn and stood on here, and how it would be painted and streamed. It is a design from
 research, agreed by the user on 2026-12-27. Its first steps are built,
 [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md), hills from heights, drawn, driven on and all
-loaded, J136f, their paint, and J136q, the add-on that makes both in Blender ([what is built](#what-is-built);
-[how to use it](#ground-made-in-blender)). The rest is not. Read
+loaded, J136f, their paint, J136q, the add-on that makes both in Blender, and J136m, roads ([what is built](#what-is-built);
+[how to use it](painting-ground.md)). The rest is not. Read
 [rendering](rendering.md), [physics](physics.md) and [streaming a world](streaming-a-world.md)
 first.
 
@@ -59,8 +59,10 @@ materials:       # each laid over those before it; the first lies under all
 | --- | --- |
 | `terrain/hills/r<row>-c<column>.png` | The source: a cluster's heights, a grey PNG of 16 bits with one more sample a side than it has squares. Rows go along +Z and columns along +X from the origin, and may be below nought: `r-1-c0.png` |
 | `terrain/hills/<material>/r<row>-c<column>.png` | The source: a cluster's paint of one material, a grey PNG of two texels a square, white where it is whole. A cluster with none has no file |
+| `defs/roads/hills/<name>.yaml` | The source: [a road](#roads-as-built), text |
 | `materials/terrain/hills/r<row>-c<column>.material.yaml` | A tile's ground: its materials, of the program `ground` |
 | `textures/terrain/hills/r<row>-c<column>-mask.ktx2`, `-mask-b.ktx2` | A tile's weights, a material a channel; the second for a fifth material and on, and neither for one alone |
+| `textures/terrain/hills/r<row>-c<column>-road-mask.ktx2` | Where the road lies on a tile that has one |
 | `models/terrain/hills/r<row>-c<column>.glb`, `.meshlets` | A tile, by its row and column over the whole terrain, from its corner of least X and Z |
 | `collision/terrain/hills/r<row>-c<column>.collision` | A cluster's height field, a [collision file](physics.md#a-models-collision-shape) |
 | `defs/terrain/hills.yaml` | The index (`Geometry::TerrainIndex`): where the clusters start, the spacing, and each cluster's collision and tiles. A definition, so a server has it, and a mod can add to it |
@@ -93,6 +95,44 @@ the neighbour too. A game sees a tile change as it runs, and its collision when 
 
 `scripts/make-ground-paint.py` paints the sample's, and `scripts/measure-ground.py` times the blend.
 
+### Roads, as built
+
+A road is a file of text, which a server has too. A game may read it as a line to steer by; nothing in the engine does.
+
+```yaml
+# defs/roads/hills/ring.yaml: a road of the terrain hills. Metres and degrees, along the world's axes
+version: 1
+material: tarmac      # of the terrain's own, across the width
+shoulder: gravel      # and beside it, thinning out over the shoulder; may be left out
+strip: road-strip     # a library material laid along it, with its lines; may be left out
+repeat: 16            # the metres a repeat of the strip covers
+steepest: 8           # past these the cook warns, naming the node
+mostBank: 8
+nodes:                # two at least
+  - {place: [84, 0, 37], out: [-1.2, 8.2], width: 8, bank: 0, shoulder: 8}
+  - {place: [81, 0, 58], in: [1, -8.2], width: 8, bank: 5, shoulder: 12}
+```
+
+- **Its way** is a Bezier curve by x and z, `in` and `out` being its handles, from the node; without them it is straight. It is cut into pieces
+  of half a metre, and everything goes by the nearest.
+- **Between two nodes** its height, width, bank and shoulder each go evenly by the distance travelled, eased where that rate
+  changes, and never pass the nodes' own (a monotone cubic).
+- **The ground** is the road's, bank and all, as far as a square and a half past its edge, so that every triangle that touches it has all its corners
+  on it. Over the shoulder it falls smoothly to its own. A `bank` above nought is lower on the right as the nodes go.
+- **Where two roads overlap** the height is of both, each by how near its middle is, so they should agree there. Neither's strip is laid on the
+  other, which leaves the crossing plain.
+- **All of it is done once, over the whole terrain and before it is cut** (`Roads`, `TerrainField::Meet`), so clusters and tiles have the same heights,
+  paint and strip on their joins, to the byte. A terrain without a road cooks to the bytes it did before there were any.
+- **The paint** goes over all other: the shoulders, and then the roads.
+- **The strip** is laid by an image of half floats, a texel every half a square at the squares' own corners: how far across, the turn along
+  its repeat as a cosine and a sine, and how much is left before it ends. `LayRoad` (`include/ground.glsl`) reads the strip's
+  textures by it, at any level of detail, and which way the road runs from how the first of those changes. It is a variant of the program, so other tiles
+  pay nothing. A tile has room for one strip and one repeat of it, or the cook refuses the two roads. The image is 2.1 MB for a tile 256 m
+  across, and 0.1 to 0.26 on disk. A ray does not read it: in a reflection a road is its own material, without its lines.
+
+`tests/data/road` in the cook has two roads and what they make of 291 places, to which its suite and the add-on's are both held, to a
+millimetre. The sample's [road](sample-game.md#the-road) is the example.
+
 ### Ground made in Blender
 
 `source/tools/blender/addons/jettison_ground.py` opens a cluster in Blender 5.3 to sculpt and paint, draws it nearly as
@@ -118,8 +158,14 @@ running game, and making a material. What follows is how it behaves inside.
   sideways keeps its height alone, and one outside `lowest` to `highest` is cut off there; it says so of both.
 - A rule or an order changed by hand in the terrain's file is shown from the next save on.
 
+**Roads** are curves, whose points keep a node's width, bank and shoulder as their radius, tilt and goal weight, so Blender's own tools
+change them and go between them. A modifier raises the ground that is seen by what is worked out at each point, and the mesh
+that is sculpted and saved is never touched. It is worked out again whenever a node has moved: some 50 ms for the sample's road of 500 m, and
+110 over a cluster of a million points, before Blender draws it (on a machine in use). A road's file is written only when it says something else, keeps the
+comment at its top, and goes when its curve does. A save refuses a curve that is closed or in two parts, and two roads of one name.
+
 **Library**, under *Folders*, is a second content root whose materials may be used: the engine's test content unless it is
-changed. **Not there yet:** [roads](#roads) (J136m), the density of [plants](#plants-and-clutter) (J136b), holes (J136i), new
+changed. **Not there yet:** the density of [plants](#plants-and-clutter) (J136b), holes (J136i), new
 clusters, and rules set in the panel. The cook refuses more than eight materials on a tile, and Blender does not warn of it.
 
 ### Measured
@@ -305,14 +351,15 @@ repeat and its depth in metres, in its `ground` parameter. On a model they draw 
 The curve is the source, and the ground follows from it, in the cook. CRYENGINE's artists must
 [align the ground again](#s-cry-road) after each change, and repaint. Ours is worked out afresh, as
 Unreal's [layer for splines](#s-ue-spline) is, so moving a node puts the ground back where the road
-was ([J136m](kanban/01-to-do/rendering/p6-ft-j136m-roads-along-a-curve.md)).
+was. [J136m](kanban/03-done/rendering/p6-ft-j136m-roads-along-a-curve.md) built it ([as built](#roads-as-built)) but for
+bridges, tunnels, kerbs, rings and a crossing's own lines, which are [J168](kanban/01-to-do/rendering/p6-ft-j168-bridges-kerbs-and-rings.md).
 
 | Part | How |
 | --- | --- |
 | A node | A point of a Blender curve: its radius is the width, its tilt the bank, and its weight scales the shoulder |
 | Heights | Across the width the ground is the road's. Between two nodes it climbs evenly by the distance travelled, eased at each, so only the nodes' heights count. Over the shoulder it falls smoothly to the ground there was. The cook warns of too steep a grade or bank, naming the node |
 | Paint | The road's material across the width and another over the shoulder, blended by relief as any |
-| Lines and ruts | A tile with a road has one more image: how far along and across each place is. The ground's program lays the road's own texture by it, at any level of detail, with nothing drawn twice (*ours*, to be tried). A [variant](rendering.md#program-variants), so other tiles pay nothing. Kerbs are models along the curve |
+| Lines and ruts | A tile with a road has one more image: how far along and across each place is. The ground's program lays the road's own texture by it, at any level of detail, with nothing drawn twice (*ours*). A [variant](rendering.md#program-variants), so other tiles pay nothing. Kerbs are models along the curve |
 | Junctions | Roads that share a node agree there, and heights where two overlap are mixed by nearness. The crossing is plain road, its lines [decals](kanban/01-to-do/rendering/p4-ft-j133d-decals.md) |
 | Bridges, tunnels | A stretch may be marked so: the ground is left alone between its two nodes, and a model with its own collision goes there |
 | Drivers | The file is text a server reads too. Shared nodes make it a graph for the [path finding there is](ai.md#pathfinding), and the line and width a course to steer by. Walkers have their [navigation mesh](kanban/01-to-do/simulation/p3-ft-j156-navigation-meshes.md) |
@@ -426,8 +473,8 @@ a cook a tile and quick settings, and is no condition of the rest. Collision in 
 comes with J162, which lets a cluster go and holds it again.
 
 **The add-on** ([as built](#ground-made-in-blender)) opens a cluster as a grid with its masks, makes the
-material and writes it all back. J136m adds the roads: it shows a road's effect as a node is dragged, and
-writes the curves as text, since glTF carries none.
+material and writes it all back. It shows a road's effect as a node is dragged, and writes the
+curves as text, since glTF carries none.
 
 | Where Blender's view differs | Does it matter while painting? |
 | --- | --- |
@@ -484,8 +531,8 @@ These cost little in the first two steps and a rewrite later:
 
 | | Cards |
 | --- | --- |
-| First | [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md) hills (done), [J136f](kanban/03-done/rendering/p6-ft-j136f-ground-painted-and-blended.md) paint (done), [J136q](kanban/03-done/rendering/p6-ft-j136q-ground-made-in-blender.md) the add-on (done), J136m roads, J136s the ground's weights and cost |
-| Then | [J136g](kanban/01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md) clusters, [J136h](kanban/01-to-do/rendering/p6-ft-j136h-ground-seen-from-far-off.md) the far colour, [J136i](kanban/01-to-do/rendering/p6-ft-j136i-cliffs-holes-and-caves.md) cliffs and caves, J136b plants, J162 keepers |
+| First | [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md) hills (done), [J136f](kanban/03-done/rendering/p6-ft-j136f-ground-painted-and-blended.md) paint (done), [J136q](kanban/03-done/rendering/p6-ft-j136q-ground-made-in-blender.md) the add-on (done), [J136m](kanban/03-done/rendering/p6-ft-j136m-roads-along-a-curve.md) roads (done), J136s the ground's weights and cost |
+| Then | [J136g](kanban/01-to-do/rendering/p6-ft-j136g-ground-in-many-tiles.md) clusters, [J136h](kanban/01-to-do/rendering/p6-ft-j136h-ground-seen-from-far-off.md) the far colour, [J136i](kanban/01-to-do/rendering/p6-ft-j136i-cliffs-holes-and-caves.md) cliffs and caves, J136b plants, J162 keepers, [J168](kanban/01-to-do/rendering/p6-ft-j168-bridges-kerbs-and-rings.md) bridges |
 | Last | The options, in the order above; J136r when a world nears 16 km |
 | Outside this | A planet to land on, which would change the tiles and the collision |
 

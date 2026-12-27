@@ -147,6 +147,9 @@ ground-hill --ground --frame-step 0.1 --run @0.25s|drive|1|1 --run @3.0s|drive|1
 # The hills' gravel track where it meets the grass, each stone and tuft over the other's low places
 # (docs/terrain.md, "Materials"), and rock on the steep hills behind.
 ground-track --ground --run sequence|track
+# The hills' road where it starts to climb (docs/terrain.md, "Roads"): its lines and its broken edge along the
+# curve, the ground raised to it on the right and cut for it ahead, over gravel that thins out into the grass.
+ground-road --ground --run sequence|road
 # The orbit scene with the engine's saves screen shown in German, every word of it from the engine's
 # tables (assets/strings/de): its title, the empty list's line and the footer, which name
 # two keys (docs/build-and-gates.md, "Tests use the defaults").

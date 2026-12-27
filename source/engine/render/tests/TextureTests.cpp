@@ -72,17 +72,19 @@ void CheckChain(const TextureData &texture, std::size_t bytesPerTexel, std::uint
 }
 
 
-// A KTX 2 file of RGBA8 texels, uncompressed, of one level whose data is the four bytes of one texel
-// whatever the size its header gives: identifier, header, index, level index, the basic data format
-// descriptor (KDF 1.3's RGBSDA, four 8-bit channels), then the texel.
-std::vector<std::byte> Rgba8Ktx2(std::uint32_t width, std::uint32_t height)
+// A KTX 2 file of RGBA8 texels, or of RGBA16F, uncompressed, of one level whose data is the bytes of
+// one texel whatever the size its header gives: identifier, header, index, level index, the basic data
+// format descriptor (KDF 1.3's RGBSDA, four channels), then the texel.
+std::vector<std::byte> OneTexelKtx2(std::uint32_t width, std::uint32_t height, bool halfFloats = false)
 {
+	const std::uint32_t channelBytes = halfFloats ? 2 : 1;
 	std::vector<std::byte> bytes;
 	const auto put = [&bytes](std::uint64_t value, std::size_t width)
 	{ Core::AppendLittleEndian(bytes, value, width); };
 	for (const int value : {0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a})
 		bytes.push_back(static_cast<std::byte>(value));
-	for (const std::uint32_t value : {37u, 1u, width, height, 0u, 0u, 1u, 1u, 0u})
+	for (const std::uint32_t value :
+	     {halfFloats ? 97u : 37u, channelBytes, width, height, 0u, 0u, 1u, 1u, 0u})
 		put(value, 4);
 	put(104, 4);
 	put(92, 4);
@@ -90,25 +92,33 @@ std::vector<std::byte> Rgba8Ktx2(std::uint32_t width, std::uint32_t height)
 	put(0, 4);
 	put(0, 8);
 	put(0, 8);
-	put(196, 8);
-	put(4, 8);
-	put(4, 8);
+	put(196 + (halfFloats ? 4 : 0), 8);
+	put(4 * channelBytes, 8);
+	put(4 * channelBytes, 8);
 	put(92, 4);
 	put(0, 4);
 	put(2 | (88u << 16), 4);
 	put(1 | (1u << 8) | (1u << 16), 4);
 	put(0, 4);
-	put(4, 4);
+	put(4 * channelBytes, 4);
 	put(0, 4);
 	for (const std::uint32_t channel : {0u, 1u, 2u, 15u})
 	{
-		const std::uint32_t offset = (channel == 15u ? 3u : channel) * 8;
-		put(offset | (7u << 16) | (channel << 24), 4);
+		const std::uint32_t offset = (channel == 15u ? 3u : channel) * 8 * channelBytes;
+		const std::uint32_t isFloat = halfFloats ? 0xc0000000u : 0u;
+		put(offset | (((8 * channelBytes) - 1) << 16) | (channel << 24) | isFloat, 4);
 		put(0, 4);
-		put(0, 4);
-		put(255, 4);
+		put(halfFloats ? 0xbf800000u : 0, 4);
+		put(halfFloats ? 0x3f800000u : 255, 4);
 	}
-	put(0xff302010, 4);
+	if (halfFloats)
+	{
+		// To the eighth byte, a level's alignment; and 1, -2, 0.5 and 0.
+		put(0, 4);
+		put(0x00003800c0003c00, 8);
+	}
+	else
+		put(0xff302010, 4);
 	return bytes;
 }
 
@@ -264,7 +274,7 @@ TEST_CASE("Texture: a KTX 2 file of BasisLZ, or no larger than its loaded levels
 	    std::span<const std::byte>{emissive}.first(Ktx2HeadBytes(
 	        std::span<const std::byte>{emissive}.first(kKtx2HeaderBytes), emissive.size(), "e")),
 	    emissive.size(), "e"));
-	const std::vector<std::byte> small = Rgba8Ktx2(kStreamedLevelTexels, kStreamedLevelTexels);
+	const std::vector<std::byte> small = OneTexelKtx2(kStreamedLevelTexels, kStreamedLevelTexels);
 	CHECK_FALSE(ReadKtx2Levels(small, small.size(), "small"));
 
 	// A header naming data past the file's end is refused before anything past it is read.
@@ -272,6 +282,18 @@ TEST_CASE("Texture: a KTX 2 file of BasisLZ, or no larger than its loaded levels
 	CHECK_THROWS_WITH_AS(
 	    Ktx2HeadBytes(std::span<const std::byte>{panels}.first(kKtx2HeaderBytes), 200, "cut.ktx2"),
 	    doctest::Contains("cut.ktx2"), std::runtime_error);
+}
+
+
+TEST_CASE("Texture: a KTX 2 file of half floats is read as it is, with no levels made for it")
+{
+	const std::vector<std::byte> bytes = OneTexelKtx2(1, 1, true);
+	const TextureData texture = DecodeKtx2(bytes, TranscodeTarget::Bc7, "road-mask.ktx2");
+	CHECK(texture.format == TextureFormat::Rgba16Float);
+	CHECK(texture.levels.size() == 1);
+	CHECK(TextureLevelBytes(texture.format, 3, 2) == 48);
+	REQUIRE(texture.bytes.size() == 8);
+	CHECK(Core::LoadLittleEndian(texture.bytes, 8) == 0x00003800c0003c00);
 }
 
 
@@ -381,9 +403,9 @@ TEST_CASE("Texture: a file claiming more than it holds is refused before its cla
 	    doctest::Contains("long.ktx2"), std::runtime_error);
 
 	// One texel's data, under a header that says one and under one that says four by four.
-	CHECK(DecodeKtx2(Rgba8Ktx2(1, 1), TranscodeTarget::Rgba8, "texel.ktx2").bytes.size() == 4);
+	CHECK(DecodeKtx2(OneTexelKtx2(1, 1), TranscodeTarget::Rgba8, "texel.ktx2").bytes.size() == 4);
 	CHECK_THROWS_WITH_AS(
-	    DecodeKtx2(Rgba8Ktx2(4, 4), TranscodeTarget::Rgba8, "short.ktx2"),
+	    DecodeKtx2(OneTexelKtx2(4, 4), TranscodeTarget::Rgba8, "short.ktx2"),
 	    doctest::Contains("level 0 is larger than the data it is given"), std::runtime_error);
 
 	// Twice the width its levels' data was made for, which the transcoder refuses.

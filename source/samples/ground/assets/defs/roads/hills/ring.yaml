@@ -1,0 +1,24 @@
+# The sample's road, laid in Blender (docs/sample-game.md, "The road"): from the proving ground's south edge over
+# the dip and up into the eastern hills, and back to its east edge.
+version: 1
+material: tarmac
+shoulder: gravel
+strip: road-strip
+repeat: 16
+steepest: 8
+mostBank: 8
+nodes:
+  - {place: [84, 0, 37], in: [0, 0], out: [-1.171, 8.199], width: 8, bank: 0, shoulder: 8}
+  - {place: [81, 0, 58], in: [0.998, -8.221], out: [-1.891, 15.58], width: 8, bank: 0, shoulder: 12}
+  - {place: [77, 0.3, 98], in: [-1.68, -15.603], out: [1.758, 16.327], width: 8, bank: 0, shoulder: 12}
+  - {place: [90, 1, 138], in: [-11.027, -12.166], out: [9.157, 10.104], width: 8, bank: -5, shoulder: 8}
+  - {place: [122, 1.6, 152], in: [-13.635, -0.095], out: [16.097, 0.112], width: 8, bank: -5, shoulder: 8}
+  - {place: [160, 2.6, 136], in: [-15.566, 4.094], out: [16.347, -4.299], width: 8, bank: 5, shoulder: 8}
+  - {place: [203, 4, 131], in: [-15.327, 7.072], out: [14.067, -6.49], width: 8, bank: 0, shoulder: 8}
+  - {place: [232, 7.2, 104], in: [-6.846, 13.908], out: [7.266, -14.762], width: 8, bank: -6, shoulder: 8}
+  - {place: [236, 7.6, 62], in: [1.855, 16.353], out: [-1.955, -17.229], width: 8, bank: -3, shoulder: 8}
+  - {place: [222, 3.6, 20], in: [4.94, 16.585], out: [-4.375, -14.688], width: 8, bank: 0, shoulder: 8}
+  - {place: [212, 1.2, -18], in: [7.401, 13.45], out: [-7.187, -13.061], width: 8, bank: -5, shoulder: 8}
+  - {place: [186, 0, -46], in: [13.045, 7.248], out: [-12.514, -6.953], width: 8, bank: -5, shoulder: 8}
+  - {place: [150, 0, -53], in: [14.187, 1.933], out: [-14.746, -2.009], width: 8, bank: 0, shoulder: 8}
+  - {place: [112, 0, -56], in: [14.836, 1.171], out: [0, 0], width: 8, bank: 0, shoulder: 8}

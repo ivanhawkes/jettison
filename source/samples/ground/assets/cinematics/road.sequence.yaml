@@ -1,0 +1,8 @@
+# A still camera on the road where it starts to climb (docs/sample-game.md, "The road"), at a driver's height, its
+# lines running on round the bend ahead, for ten minutes: the console's sequence road.
+version: 1
+shots:
+  - duration: 600
+    rail: [[159, 4.2, 137]]
+    lookAt: [200, 4.5, 131]
+    fov: [65]

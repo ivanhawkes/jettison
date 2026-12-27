@@ -269,6 +269,30 @@ TerrainField::TerrainField(
 }
 
 
+void TerrainField::Meet(const Roads &roads)
+{
+	const Physics::HeightField range{0, m_source.spacing, m_source.lowest, m_source.highest, {}};
+	constexpr double kSteps = std::numeric_limits<std::uint16_t>::max();
+	for (auto &[place, samples] : m_clusters)
+		for (std::int64_t row = 0; row <= m_squares; ++row)
+			for (std::int64_t column = 0; column <= m_squares; ++column)
+			{
+				std::uint16_t &sample =
+				    samples[static_cast<std::size_t>((row * (m_squares + 1)) + column)];
+				const glm::dvec2 at{(place.column * m_squares) + column, (place.row * m_squares) + row};
+				const std::optional<double> height = roads.Height(
+				    at * double{m_source.spacing}, double{Physics::HeightOf(range, sample)});
+				if (height)
+					sample = static_cast<std::uint16_t>(std::lround(
+					    std::clamp(
+					        (*height - double{m_source.lowest}) /
+					            (double{m_source.highest} - double{m_source.lowest}),
+					        0.0, 1.0) *
+					    kSteps));
+			}
+}
+
+
 std::optional<std::uint16_t> TerrainField::At(std::int64_t row, std::int64_t column) const
 {
 	// A sample on a join is in the clusters either side of it, one of which may not be there.
@@ -326,10 +350,25 @@ bool TerrainField::Has(const GridPlace &cluster) const
 
 
 TerrainPaint::TerrainPaint(
-    const TerrainSource &source, const TerrainField &field,
+    const TerrainSource &source, const TerrainField &field, const Roads &roads,
     std::map<Place, std::vector<std::uint8_t>> paint)
-    : m_source{source}, m_field{field}, m_paint{std::move(paint)}
+    : m_source{source}, m_field{field}, m_roads{roads}, m_paint{std::move(paint)}
 {
+	for (const RoadSource &road : roads.Sources())
+	{
+		std::array<std::size_t, 2> &places = m_roadMaterials.emplace_back();
+		for (std::size_t which = 0; which < places.size(); ++which)
+		{
+			const std::string &name = which == 0 ? road.material : road.shoulder;
+			const auto found = std::ranges::find(source.materials, name, &TerrainMaterial::material);
+			places[which] = static_cast<std::size_t>(found - source.materials.begin());
+			if (found == source.materials.end() && !name.empty())
+				throw std::runtime_error(
+				    std::format(
+				        "{}: it is laid of '{}', which is not among its terrain's materials", road.path,
+				        name));
+		}
+	}
 }
 
 
@@ -441,6 +480,7 @@ TileWeights TerrainPaint::Tile(const GridPlace &tile) const
 	for (const auto &[place, paint] : m_paint)
 		hasPaint[place.first] = true;
 	std::vector<double> shares(materials.size());
+	std::vector<double> ofRoads(materials.size());
 	const auto lay = [&](std::size_t material, double over)
 	{
 		for (double &share : shares)
@@ -461,6 +501,27 @@ TileWeights TerrainPaint::Tile(const GridPlace &tile) const
 			for (std::size_t index = 0; index < materials.size(); ++index)
 				if (hasPaint[index])
 					lay(index, painted(index, row, column));
+
+			// The roads' shoulders, and then the roads.
+			const std::vector<RoadPlace> roads = m_roads.At(
+			    (glm::dvec2{tile.column * squares, tile.row * squares} +
+			     glm::dvec2{placeOf(column), placeOf(row)}) *
+			    double{m_source.spacing});
+			if (!roads.empty())
+				for (const std::size_t which : {1u, 0u})
+				{
+					std::ranges::fill(ofRoads, 0.0);
+					for (const RoadPlace &road : roads)
+						if (const std::size_t material = m_roadMaterials[road.road][which];
+						    material < materials.size())
+							ofRoads[material] = std::max(
+							    ofRoads[material],
+							    which == 0 ? RoadLaid(road, double{m_source.spacing} / kPaintTexels)
+							               : ShoulderLaid(road));
+					for (std::size_t index = 0; index < materials.size(); ++index)
+						if (ofRoads[index] > 0.0)
+							lay(index, ofRoads[index]);
+				}
 			for (double &share : shares)
 				share *= kWhole;
 			Round(
@@ -571,11 +632,17 @@ std::vector<std::vector<TextureLevel>> WeightImages(
 }
 
 
-GroundLayer ReadGroundLayer(
-    const Geometry::MaterialDefinition &material, const std::string &path, double side)
+namespace
 {
-	const auto refuse = [&](const std::string &problem)
-	{ return std::runtime_error(std::format("{}: ground cannot be laid of it: {}", path, problem)); };
+std::runtime_error NotLaid(const std::string &path, const std::string &problem)
+{
+	return std::runtime_error(std::format("{}: ground cannot be laid of it: {}", path, problem));
+}
+
+
+GroundLayer ReadLayer(const Geometry::MaterialDefinition &material, const std::string &path)
+{
+	const auto refuse = [&](const std::string &problem) { return NotLaid(path, problem); };
 	if (material.program != kLaidProgram)
 		throw refuse(std::format("its program is '{}' and not '{}'", material.program, kLaidProgram));
 	if (!material.animated.empty())
@@ -599,6 +666,8 @@ GroundLayer ReadGroundLayer(
 			layer.normalScale = parameter.value.x;
 		else if (parameter.name == "baseColor")
 			layer.baseColor = parameter.value;
+		else if (parameter.name == "alphaTest")
+			layer.cut = parameter.value.x;
 		else
 			throw refuse(std::format("the ground's program has no '{}'", parameter.name));
 	}
@@ -617,6 +686,27 @@ GroundLayer ReadGroundLayer(
 	// Mesh's own default is in its program's file, which a game's tree has not.
 	if (!surfaced)
 		throw refuse("it does not say its metallicRoughness");
+	return layer;
+}
+} // namespace
+
+
+GroundLayer ReadRoadStrip(const Geometry::MaterialDefinition &material, const std::string &path)
+{
+	const GroundLayer layer = ReadLayer(material, path);
+	if (layer.metallic != 0.0f || layer.baseColor != glm::vec4{1.0f})
+		throw NotLaid(path, "a road's strip has no metallic or baseColor of its own");
+	return layer;
+}
+
+
+GroundLayer ReadGroundLayer(
+    const Geometry::MaterialDefinition &material, const std::string &path, double side)
+{
+	const auto refuse = [&](const std::string &problem) { return NotLaid(path, problem); };
+	const GroundLayer layer = ReadLayer(material, path);
+	if (layer.cut != 0.0f)
+		throw refuse("the ground's program has no 'alphaTest' but for a road's strip");
 	const double repeats = side / double{layer.repeat};
 	if (!(layer.repeat > 0.0f) || !(layer.relief >= 0.0f) || !std::isfinite(repeats))
 		throw refuse(
@@ -633,7 +723,8 @@ GroundLayer ReadGroundLayer(
 
 
 Geometry::MaterialDefinition TileMaterial(
-    std::span<const GroundLayer> layers, std::span<const std::string> weights, double side)
+    std::span<const GroundLayer> layers, std::span<const std::string> weights, double side,
+    const std::optional<TileStrip> &strip)
 {
 	Geometry::MaterialDefinition material;
 	material.program = "ground";
@@ -658,6 +749,17 @@ Geometry::MaterialDefinition TileMaterial(
 	}
 	for (std::size_t index = 0; index < weights.size(); ++index)
 		texture(std::format("weights{}", index), weights[index]);
+	if (strip)
+	{
+		material.parameters.push_back(
+		    {"road",
+		     {static_cast<float>(1.0 / strip->repeat), strip->layer.cut, strip->layer.normalScale,
+		      strip->layer.roughness}});
+		texture("road", strip->image);
+		texture("roadColor", strip->layer.colorMap);
+		texture("roadNormal", strip->layer.normalMap);
+		texture("roadOrm", strip->layer.ormMap);
+	}
 	return material;
 }
 } // namespace Jettison::Cook

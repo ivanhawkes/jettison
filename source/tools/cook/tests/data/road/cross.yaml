@@ -1,0 +1,8 @@
+version: 1
+material: tarmac
+shoulder: gravel
+strip: road-strip
+nodes:
+  - {place: [4, 7, -20], width: 6, shoulder: 3}
+  - {place: [2, 5, 4], width: 6, shoulder: 3}
+  - {place: [0, 2, 34], width: 4, shoulder: 0}
