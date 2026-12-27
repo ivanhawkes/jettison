@@ -191,7 +191,7 @@ struct Drive
 	std::vector<glm::dvec3> Contacts() const
 	{
 		const Sim::Transform &at = At();
-		const Physics::HullMotion still{1.0, glm::dvec3{1.0}, at.orientation, {}, {}};
+		const Physics::ChassisMotion still{1.0, glm::dvec3{1.0}, at.orientation, {}, {}};
 		const glm::dvec3 ahead = at.orientation * glm::dvec3{0.0, 0.0, -1.0};
 		const auto &kind = *session->Definitions().Find<Physics::WheelsDefinition>("rover");
 		std::vector<glm::dvec3> places;

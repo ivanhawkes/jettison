@@ -26,10 +26,10 @@ namespace Jettison::Physics
 {
 class PhysicsWorld;
 
-// Vehicles on wheels (docs/physics.md, "Vehicles on wheels"): a ray down from the hull at each wheel, a
-// spring that carries the hull and a grip on the ground, worked out from nothing each step. A vehicle
-// is a definition; WheeledVehicles steps those a world has. The free functions are its parts, for a
-// game that steps its own.
+// Vehicles on wheels (docs/physics.md, "Vehicles on wheels"): a ray down from the chassis at each
+// wheel, a spring that carries the chassis and a grip on the ground, worked out from nothing each step.
+// A vehicle is a definition; WheeledVehicles steps those a world has. The free functions are its parts,
+// for a game that steps its own.
 
 // What a tyre is worth on one surface, by the name a shape gives it (ShapeDefinition::surface): the
 // share of the tyre's grip it has there.
@@ -52,7 +52,7 @@ struct TyreDefinition
 
 struct WheelDefinition
 {
-	// Where it meets the hull, from the hull's middle in its axes, in metres: ahead is -Z.
+	// Where it meets the chassis, from the chassis's middle in its axes, in metres: ahead is -Z.
 	glm::dvec3 mount{0.0};
 
 	// In metres.
@@ -63,7 +63,7 @@ struct WheelDefinition
 	// then reaches as far below that as such a load sinks it.
 	double stands{0.0};
 
-	// Its spring: how often a second it bounces its share of the hull, and its damper, as a share of
+	// Its spring: how often a second it bounces its share of the chassis, and its damper, as a share of
 	// what would stop it bouncing at all.
 	double frequency{0.0};
 	double damping{0.0};
@@ -109,7 +109,7 @@ struct SteeringDefinition
 struct WheelsDefinition
 {
 	// Half the sides of the box its mass is spread over, in metres, about the body's origin.
-	glm::vec3 hull{0.0f};
+	glm::vec3 chassis{0.0f};
 
 	// The share of its mass its wheels carry: less than all of a trailer's, whose hitch has the rest.
 	double carries{1.0};
@@ -148,8 +148,8 @@ struct Wheels
 };
 
 // What one wheel shows: how far its axle is below its mount, in metres, by its spring; its angle about
-// the hull's up, left positive; and how fast it turns to roll over the ground it covers, in radians a
-// second, ahead positive. A wheel here is a ray with no spin of its own, so it never locks or spins.
+// the chassis's up, left positive; and how fast it turns to roll over the ground it covers, in radians
+// a second, ahead positive. A wheel here is a ray with no spin of its own, so it never locks or spins.
 struct WheelShown
 {
 	float drop{0.0f};
@@ -172,12 +172,12 @@ struct WheelsShown
 	bool operator==(const WheelsShown &) const = default;
 };
 
-// A hull's motion as its wheels push it: its inertia is a box's of uniform density, as physics has a
+// A chassis's motion as its wheels push it: its inertia is a box's of uniform density, as physics has a
 // box shape's. In doubles, about its middle.
-class HullMotion
+class ChassisMotion
 {
   public:
-	HullMotion(
+	ChassisMotion(
 	    double mass, const glm::dvec3 &halfExtents, const glm::dquat &orientation,
 	    const glm::dvec3 &linear, const glm::dvec3 &angular);
 
@@ -216,7 +216,7 @@ struct WheelContact
 	// Which of the vehicle's.
 	std::size_t wheel{0};
 
-	// From the hull's middle.
+	// From the chassis's middle.
 	glm::dvec3 arm{0.0};
 	glm::dvec3 normal{0.0};
 
@@ -238,12 +238,12 @@ double ReachOf(const WheelDefinition &wheel);
 
 // One wheel's ray and spring: where the wheel, pointing along the heading, meets the ground, or nothing
 // for one over none or against what leans past 60 degrees from the vehicle's up. Its spring carries
-// that many kilograms of the hull, which moves as the motion says, over the step. The ray meets what
+// that many kilograms of the chassis, which moves as the motion says, over the step. The ray meets what
 // the vehicle's Body would. What it stands on is taken for still, and is not pushed back.
 std::optional<WheelContact> MeetGround(
     const entt::registry &registry, const PhysicsWorld &physics, entt::entity vehicle,
     const glm::dquat &orientation, const WheelDefinition &wheel, const TyreDefinition &tyre,
-    double carries, const glm::dvec3 &heading, const HullMotion &motion, double fixedStep);
+    double carries, const glm::dvec3 &heading, const ChassisMotion &motion, double fixedStep);
 
 // The drive that shares power out: gives the impulse out among the wheels on the ground, by each one's
 // load and its share (WheelDefinition::drive, brake or handbrake), in place of what they were asked. A
@@ -252,9 +252,9 @@ void ShareOut(
     std::span<WheelContact> contacts, std::span<const WheelDefinition> wheels,
     double WheelDefinition::*share, double impulse);
 
-// The grip: has each wheel push the hull along its way by what is asked of it, and hold it from sliding
-// sideways with what its grip has left.
-void Grip(HullMotion &motion, std::span<const WheelContact> contacts);
+// The grip: has each wheel push the chassis along its way by what is asked of it, and hold it from
+// sliding sideways with what its grip has left.
+void Grip(ChassisMotion &motion, std::span<const WheelContact> contacts);
 
 // The drive's force ahead at a speed.
 double ForceAt(std::span<const DriveForce> drive, double speed);

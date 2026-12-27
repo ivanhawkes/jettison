@@ -306,7 +306,7 @@ void RegisterTypes()
 		    .Field<&SteeringDefinition::lockSeconds>("lockSeconds", kDefined)
 		    .Field<&SteeringDefinition::centreSeconds>("centreSeconds", kDefined);
 		RegisterType<WheelsDefinition>("Physics.WheelsDefinition")
-		    .Field<&WheelsDefinition::hull>("hull", kDefined)
+		    .Field<&WheelsDefinition::chassis>("chassis", kDefined)
 		    .Field<&WheelsDefinition::carries>("carries", kDefined)
 		    .Field<&WheelsDefinition::topSpeed>("topSpeed", kDefined)
 		    .Field<&WheelsDefinition::drive>("drive", kDefined)

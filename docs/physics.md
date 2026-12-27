@@ -407,7 +407,7 @@ const bool mayLand = gear != nullptr && Physics::StateOf(*gear) == Physics::Part
 ### Vehicles on wheels
 
 A car, a truck or a trailer is data (`physics/Wheels.h`): where its wheels are, how each is sprung, what
-drives, steers and brakes it and what its tyres grip. Each step casts a ray down from the hull at each wheel
+drives, steers and brakes it and what its tyres grip. Each step casts a ray down from the chassis at each wheel
 (`CastRay`) and changes the body's `Velocity` by what the wheels that meet ground do:
 
 - **They carry it** on a spring and a damper each, pushing along the ground's normal and never pulling.
@@ -418,7 +418,7 @@ drives, steers and brakes it and what its tyres grip. Each step casts a ray down
 - **Each pulls no more than its grip**, a share of its load, sideways and along together. So a wheel that brakes with
   all of it holds nothing sideways, which is how a handbrake swings the tail out.
 
-Nothing is kept from step to step, and the hull touches nothing in Jolt while its wheels hold it up, so a save holds
+Nothing is kept from step to step, and the chassis touches nothing in Jolt while its wheels hold it up, so a save holds
 only the name of what a vehicle goes on, and a load carries on to the same bits. Two things keep it so: it stops dead once it
 is all but still, on three wheels or more, and its rotation is written at unit length each step. "Down" is its own and the ground's lean is its normal, so it drives on a
 slope, a kerb or a small planet alike.
@@ -437,14 +437,14 @@ kind, the wheel and what is wrong:
 
 | Field | What it is |
 | --- | --- |
-| `hull` | Half the sides of the box its mass is spread over, for how it turns as it is pushed. The mass is its `Body`'s |
+| `chassis` | Half the sides of the box its mass is spread over, for how it turns as it is pushed. The mass is its `Body`'s |
 | `carries` | The share of the mass on its wheels: less than 1 for a trailer, whose hitch has the rest |
 | `topSpeed`, `drive`, `reverse` | What a full demand asks for; the force ahead by speed, straight between those given; and the force astern |
 | `brake`, `handbrake` | Forces |
 | `steering.lock` | The tangent of the furthest a wheel turns: the distance between the axles over it is the tightest circle's radius. More is tighter |
 | `steering.cornering` | The most a full turn pulls sideways, in m/s² |
 | `steering.lockSeconds`, `centreSeconds` | How long the steer takes to full lock and back. For what sends the controls (`Physics::EaseSteer`): the step holds nothing of it |
-| `wheels`: `mount`, `radius`, `width` | Where it meets the hull, from its middle, and its size |
+| `wheels`: `mount`, `radius`, `width` | Where it meets the chassis, from its middle, and its size |
 | `stands`, `frequency`, `damping` | How high its mount stands at rest under 9.81 m/s²; how often a second its spring bounces, to 6; and its damper, a share of what stops it bouncing, to 1. Its travel follows |
 | `tyre` | A tyre's name |
 | `steer` | Its share of the lock, less than 0 the other way, as a rear wheel does |
@@ -459,11 +459,11 @@ middle and behind it add up to nothing.
 | --- | --- |
 | `MeetGround` | One wheel's ray and spring, and its tyre's grip on what it met: a `WheelContact` or nothing |
 | `ShareOut` | An impulse given out among the wheels on the ground, by load and by share |
-| `Grip` | Has the contacts push a `HullMotion` along by what each is asked and hold it from sliding |
+| `Grip` | Has the contacts push a `ChassisMotion` along by what each is asked and hold it from sliding |
 | `ForceAt`, `SteerOf`, `EaseSteer` | The drive's force at a speed, the steer at a speed, and the steer over time |
 
 What is left out: gears, an engine that turns over, and a wheel's own spin, so none locks or spins up;
-the ground pushed back, or taken as moving (`shortcut:`); a tyre's roundness, so a ray drops off an edge at once; a bump stop, the hull
+the ground pushed back, or taken as moving (`shortcut:`); a tyre's roundness, so a ray drops off an edge at once; a bump stop, the chassis
 meeting the ground instead; and tracks.
 
 ### Characters

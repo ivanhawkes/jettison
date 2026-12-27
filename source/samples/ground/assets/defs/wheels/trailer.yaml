@@ -1,6 +1,6 @@
 # The rover's trailer, 400 kg on two wheels: nothing drives it, and its brake is only their drag.
 version: 1
-hull: [0.7, 0.2, 0.9]
+chassis: [0.7, 0.2, 0.9]
 # The rest is on the drawbar: 1 / 1.15, by how far ahead of its middle and behind it each is.
 carries: 0.8695652173913044
 brake: 80

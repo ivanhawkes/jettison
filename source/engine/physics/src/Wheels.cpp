@@ -136,8 +136,9 @@ std::string_view Problem(const WheelDefinition &wheel)
 // And with the rest of a vehicle.
 std::string_view Problem(const WheelsDefinition &definition)
 {
-	if (!Positive(definition.hull.x) || !Positive(definition.hull.y) || !Positive(definition.hull.z))
-		return "its hull has a side that is not more than 0";
+	if (!Positive(definition.chassis.x) || !Positive(definition.chassis.y) ||
+	    !Positive(definition.chassis.z))
+		return "its chassis has a side that is not more than 0";
 	if (!Positive(definition.carries) || definition.carries > 1.0)
 		return "its wheels carry no share of it, or more than all";
 	if (!AtLeast(definition.topSpeed, 0.0))
@@ -166,7 +167,7 @@ std::string_view Problem(const WheelsDefinition &definition)
 } // namespace
 
 
-HullMotion::HullMotion(
+ChassisMotion::ChassisMotion(
     double mass, const glm::dvec3 &halfExtents, const glm::dquat &orientation, const glm::dvec3 &linear,
     const glm::dvec3 &angular)
     : m_mass{mass}, m_orientation{orientation}, m_linear{linear}, m_angular{angular}
@@ -176,27 +177,27 @@ HullMotion::HullMotion(
 }
 
 
-glm::dvec3 HullMotion::At(const glm::dvec3 &arm) const
+glm::dvec3 ChassisMotion::At(const glm::dvec3 &arm) const
 {
 	return m_linear + glm::cross(m_angular, arm);
 }
 
 
-void HullMotion::Push(const glm::dvec3 &arm, const glm::dvec3 &impulse)
+void ChassisMotion::Push(const glm::dvec3 &arm, const glm::dvec3 &impulse)
 {
 	m_linear += impulse / m_mass;
 	m_angular += Turned(glm::cross(arm, impulse));
 }
 
 
-double HullMotion::Heft(const glm::dvec3 &arm, const glm::dvec3 &direction) const
+double ChassisMotion::Heft(const glm::dvec3 &arm, const glm::dvec3 &direction) const
 {
 	const glm::dvec3 lever = glm::cross(arm, direction);
 	return 1.0 / (1.0 / m_mass + glm::dot(lever, Turned(lever)));
 }
 
 
-glm::dvec3 HullMotion::Turned(const glm::dvec3 &moment) const
+glm::dvec3 ChassisMotion::Turned(const glm::dvec3 &moment) const
 {
 	return m_orientation * (glm::conjugate(m_orientation) * moment / m_inertia);
 }
@@ -212,7 +213,7 @@ double ReachOf(const WheelDefinition &wheel)
 std::optional<WheelContact> MeetGround(
     const entt::registry &registry, const PhysicsWorld &physics, entt::entity vehicle,
     const glm::dquat &orientation, const WheelDefinition &wheel, const TyreDefinition &tyre,
-    double carries, const glm::dvec3 &heading, const HullMotion &motion, double fixedStep)
+    double carries, const glm::dvec3 &heading, const ChassisMotion &motion, double fixedStep)
 {
 	const glm::dvec3 up = orientation * glm::dvec3{0.0, 1.0, 0.0};
 	const glm::dvec3 &position = registry.get<Sim::Transform>(vehicle).position;
@@ -255,7 +256,7 @@ void ShareOut(
 }
 
 
-void Grip(HullMotion &motion, std::span<const WheelContact> contacts)
+void Grip(ChassisMotion &motion, std::span<const WheelContact> contacts)
 {
 	struct Hold
 	{
@@ -463,7 +464,7 @@ void WheeledVehicles::StepVehicle(
 	const auto *flown = registry.try_get<FlightControls>(vehicle);
 	const FlightControls controls = flown != nullptr ? *flown : FlightControls{};
 	const double mass = double{registry.get<Body>(vehicle).mass};
-	const glm::dvec3 hull{kind.hull};
+	const glm::dvec3 chassis{kind.chassis};
 	const glm::dquat orientation = glm::normalize(transform.orientation);
 
 	// Physics makes a loaded body's rotation of unit length again, which may move its last bit from the
@@ -473,8 +474,8 @@ void WheeledVehicles::StepVehicle(
 	const glm::dvec3 right = orientation * glm::dvec3{1.0, 0.0, 0.0};
 	const double speed = glm::dot(glm::dvec3{velocity.linear}, forward);
 	const double turned = SteerOf(kind, Demand(controls.angular.y), speed);
-	const HullMotion before{
-	    mass, hull, orientation, glm::dvec3{velocity.linear}, glm::dvec3{velocity.angular}};
+	const ChassisMotion before{
+	    mass, chassis, orientation, glm::dvec3{velocity.linear}, glm::dvec3{velocity.angular}};
 	const double carries = mass * kind.carries / static_cast<double>(kind.wheels.size());
 	std::vector<WheelContact> contacts;
 	contacts.reserve(kind.wheels.size());
@@ -497,8 +498,8 @@ void WheeledVehicles::StepVehicle(
 	// step's fall every step.
 	const glm::dvec3 fall =
 	    m_physics.Gravity(Sim::FrameOf(registry, vehicle), transform.position, simSeconds) * fixedStep;
-	HullMotion motion{
-	    mass, hull, orientation, glm::dvec3{velocity.linear} + fall, glm::dvec3{velocity.angular}};
+	ChassisMotion motion{
+	    mass, chassis, orientation, glm::dvec3{velocity.linear} + fall, glm::dvec3{velocity.angular}};
 	for (const WheelContact &contact : contacts)
 		motion.Push(contact.arm, contact.normal * contact.load);
 

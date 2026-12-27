@@ -87,7 +87,7 @@ WheelDefinition Wheel(double x, double z)
 WheelsDefinition Cart()
 {
 	WheelsDefinition cart;
-	cart.hull = {0.8f, 0.3f, 1.5f};
+	cart.chassis = {0.8f, 0.3f, 1.5f};
 	cart.topSpeed = 10.0;
 	cart.drive = {{0.0, 4000.0}, {8.0, 1000.0}};
 	cart.reverse = 2000.0;
@@ -174,7 +174,7 @@ struct Yard
 	}
 
 
-	// One wheel at the hull's middle, on its own, as a game that steps its own vehicle casts it.
+	// One wheel at the chassis's middle, on its own, as a game that steps its own vehicle casts it.
 	std::optional<WheelContact> Meet(const glm::dvec3 &at, const glm::dvec3 &falling = {})
 	{
 		world.Registry().get<Sim::Transform>(cart).position = at;
@@ -193,8 +193,8 @@ struct Yard
 
 
 TEST_CASE(
-    "Wheels: one wheel's ray and spring bear its share of the hull where it stands, and nothing over "
-    "none")
+    "Wheels: one wheel's ray and spring bear its share of the chassis where it stands, and "
+    "nothing over none")
 {
 	Yard yard;
 	yard.world.Step();
@@ -278,7 +278,7 @@ TEST_CASE("Wheels: a wheel pulls no more than its grip, and holds sideways with 
 	const auto after = [&](double asked, double sliding)
 	{
 		contact.asked = asked;
-		Physics::HullMotion motion{
+		Physics::ChassisMotion motion{
 		    10.0, glm::dvec3{1.0}, {1.0, 0.0, 0.0, 0.0}, {sliding, 0.0, 0.0}, {}};
 		Physics::Grip(motion, std::span{&contact, 1});
 		return motion.Linear();
@@ -408,7 +408,7 @@ TEST_CASE("Wheels: a kind of vehicle is refused for each thing wrong with it, an
 		    std::invalid_argument);
 	};
 	constexpr double kNan = std::numeric_limits<double>::quiet_NaN();
-	refused([](WheelsDefinition &kind) { kind.hull.y = 0.0f; });
+	refused([](WheelsDefinition &kind) { kind.chassis.y = 0.0f; });
 	refused([](WheelsDefinition &kind) { kind.carries = 0.0; });
 	refused([](WheelsDefinition &kind) { kind.carries = 1.1; });
 	refused([](WheelsDefinition &kind) { kind.topSpeed = kNan; });
@@ -479,7 +479,7 @@ TEST_CASE("Wheels: a kind and its tyre are read from files, a mod's patch of one
 	content.Put(
 	    "defs/tyres/rubber.yaml", "version: 1\nalong: 0.8\nsurfaces: [{surface: mud, grip: 0.5}]\n");
 	content.Put("defs/wheels/barrow.yaml", R"(version: 1
-hull: [0.3, 0.2, 0.5]
+chassis: [0.3, 0.2, 0.5]
 topSpeed: 2
 drive: [{speed: 0, force: 50}]
 steering: {lock: 0.5}

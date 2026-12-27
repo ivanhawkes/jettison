@@ -736,7 +736,7 @@ void GroundGame::KeepTrailer(App::Shell &shell)
 		return;
 	const Physics::WheelsDefinition &kind = KindOf(shell, kTrailer);
 	const entt::entity proxy = MakeProxy(scene, trailer);
-	Draw(scene, proxy, Scene::Shape::Box, kTrailerColour, {{}, {}, kind.hull});
+	Draw(scene, proxy, Scene::Shape::Box, kTrailerColour, {{}, {}, kind.chassis});
 	m_trailerWheels = DrawWheels(scene, proxy, kind);
 	const entt::entity drawbar = MakeProxy(scene, FindDrawbar(world));
 	Draw(scene, drawbar, Scene::Shape::Box, kPostColour, {{}, {}, kDrawbarHalfExtents});

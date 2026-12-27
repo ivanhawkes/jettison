@@ -1,7 +1,7 @@
 # How the truck drives, 6 t on six wheels: slow to gather speed and to stop, and wide in its turns. Its
 # axles lie so that it stands level: what is ahead of its middle and behind it add up to nothing.
 version: 1
-hull: [1.1, 0.7, 3]
+chassis: [1.1, 0.7, 3]
 topSpeed: 14
 drive:
   - {speed: 0, force: 18000}

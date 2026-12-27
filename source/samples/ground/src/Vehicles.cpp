@@ -63,7 +63,7 @@ void DefineVehicles(Physics::PhysicsWorld &physics, const Sim::DefinitionRegistr
 	for (const std::string &name : definitions.Names<Physics::WheelsDefinition>())
 	{
 		Physics::ShapeDefinition hull;
-		hull.halfExtents = definitions.Find<Physics::WheelsDefinition>(name)->hull;
+		hull.halfExtents = definitions.Find<Physics::WheelsDefinition>(name)->chassis;
 		physics.DefineShape(name, hull);
 	}
 }

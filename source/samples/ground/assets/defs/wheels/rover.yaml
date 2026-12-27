@@ -1,6 +1,6 @@
 # How the rover drives, 800 kg on four wheels (docs/physics.md, "Vehicles on wheels").
 version: 1
-hull: [0.8, 0.25, 1.5]
+chassis: [0.8, 0.25, 1.5]
 topSpeed: 12
 # 6 m/s² ahead and in braking, which leaves its wheels the grip to hold a full turn, and 3 astern.
 drive:

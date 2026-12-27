@@ -157,7 +157,7 @@ whatever there are):
 | File | What it says |
 | --- | --- |
 | `defs/vehicles/<name>.yaml` | Its mass, where it stands, its group and its engine's sound |
-| `defs/wheels/<name>.yaml` | How it drives, a [kind of vehicle on wheels](physics.md#vehicles-on-wheels), whose hull is its shape in physics |
+| `defs/wheels/<name>.yaml` | How it drives, a [kind of vehicle on wheels](physics.md#vehicles-on-wheels), whose chassis is its shape in physics |
 | `defs/tyres/<tyre>.yaml` | What its tyres grip |
 | `groups/<name>.yaml` | What is drawn on its body, a [scene group](scene.md#groups). Its wheels are drawn from their definition |
 
