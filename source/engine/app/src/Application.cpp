@@ -98,8 +98,8 @@ constexpr std::uint32_t kBenchmarkWarmUp = 60;
 // paused.
 constexpr std::chrono::milliseconds kOffscreenLoadingPause{2};
 
-// The pixels a level of detail's error may cover in a run at its best (--best): with a picture of many samples,
-// each off by a part of a pixel, a quarter is past what any of them shows.
+// The pixels a level of detail's error may cover in a run at its best (--best): with a picture of many
+// samples, each off by a part of a pixel, a quarter is past what any of them shows.
 constexpr float kBestLodThreshold = 0.25f;
 constexpr Core::Category kShell{"shell"};
 
@@ -1886,8 +1886,7 @@ void Application::RunCommandLine(const std::string &line)
 }
 
 
-void Application::RenderRecorded(
-    std::span<const Render::ScreenSource> screens, double presentationTime)
+void Application::RenderRecorded(std::span<const Render::ScreenSource> screens, double presentationTime)
 {
 	m_recorder->See(Render::ActiveCameraView(m_pScene->Registry()));
 
@@ -1932,7 +1931,8 @@ void Application::Tick()
 {
 	ZoneScoped;
 
-	// What the renderer streams, it reads as it draws: a recording's ticks that draw nothing do not wait.
+	// What the renderer streams, it reads as it draws: a recording's ticks that draw nothing do not
+	// wait.
 	const bool draws = !m_recorder || m_recorder->Tick().sample;
 	const bool loading = m_pResources->Loading() != 0 || (draws && m_pRenderer->Streaming());
 	if (loading && m_arguments.offscreen && m_benchmarkFrame < kBenchmarkWarmUp)

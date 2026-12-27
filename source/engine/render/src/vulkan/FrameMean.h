@@ -12,11 +12,11 @@
 
 namespace Jettison::Render
 {
-// The light of a recorded frame that is the mean of many drawn at times of their own (docs/recording.md,
-// "Many drawn for each written"): linear, after the lens and the bloom and before its exposure and the tonemap. Two
-// images, the sum so far and the sum with the sample drawn, so a sample that is not kept is drawn again as
-// though it had not been. Made for the first such frame, and held in none of the pass list's: the output
-// pass is what fills it and what reads it.
+// The light of a recorded frame that is the mean of many drawn at times of their own
+// (docs/recording.md, "Many drawn for each written"): linear, after the lens and the bloom and before
+// its exposure and the tonemap. Two images, the sum so far and the sum with the sample drawn, so a
+// sample that is not kept is drawn again as though it had not been. Made for the first such frame, and
+// held in none of the pass list's: the output pass is what fills it and what reads it.
 class FrameMean
 {
   public:
@@ -47,8 +47,8 @@ class FrameMean
 	// The sum so far is with the sample last drawn.
 	void Keep();
 
-	// Adds what the output pass reads to a sum: recorded before that pass's rendering, by its sets and its
-	// push constants, the viewport set.
+	// Adds what the output pass reads to a sum: recorded before that pass's rendering, by its sets and
+	// its push constants, the viewport set.
 	void Record(
 	    VkCommandBuffer commandBuffer, const std::array<VkDescriptorSet, 2> &sets, const void *pPush);
 

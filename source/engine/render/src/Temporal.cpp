@@ -61,7 +61,8 @@ glm::mat4 Jittered(glm::mat4 projection, const glm::vec2 &jitter, const glm::vec
 
 double TurnBetween(const CameraView &last, const CameraView &now)
 {
-	const double turned = glm::angle(glm::normalize(glm::conjugate(last.orientation) * now.orientation));
+	const double turned =
+	    glm::angle(glm::normalize(glm::conjugate(last.orientation) * now.orientation));
 	return std::min(turned, glm::two_pi<double>() - turned);
 }
 

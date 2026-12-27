@@ -86,14 +86,15 @@ TEST_CASE("Recording: a frame drawn again at one time keeps the history it had")
 }
 
 
-TEST_CASE("Recording: a picture is the mean of its samples' light, each counted once however often drawn")
+TEST_CASE(
+    "Recording: a picture is the mean of its samples' light, each counted once however often drawn")
 {
 	Stage stage;
 	if (!stage.pRenderer)
 		return;
 
-	// The box is a light of one before nothing, so the light of a pixel within it is the exposure, by as many
-	// of the samples as have it there. Enough of them that none takes a history.
+	// The box is a light of one before nothing, so the light of a pixel within it is the exposure, by
+	// as many of the samples as have it there. Enough of them that none takes a history.
 	const auto middle = [&](const Screenshot &frame)
 	{ return int{frame.pixels[(std::size_t{frame.height / 2} * frame.width + frame.width / 2) * 4]}; };
 	const auto sample = [&](std::uint32_t index, std::uint32_t count, bool there, bool kept)
@@ -146,10 +147,10 @@ TEST_CASE("Recording: a picture that a cut falls in is of the view cut to alone"
 		stage.Frames(1, kStep / 16.0);
 		CHECK(stage.pRenderer->SampleWhole());
 		const Screenshot *const pFrame = stage.pRenderer->KeepSample();
-		return pFrame != nullptr ? pFrame->pixels[(std::size_t{pFrame->height / 2} * pFrame->width +
-		                                           pFrame->width / 2) *
-		                                          4]
-		                         : std::uint8_t{0};
+		return pFrame != nullptr
+		           ? pFrame->pixels
+		                 [(std::size_t{pFrame->height / 2} * pFrame->width + pFrame->width / 2) * 4]
+		           : std::uint8_t{0};
 	};
 	const auto picture = [&](float turned)
 	{
@@ -159,7 +160,8 @@ TEST_CASE("Recording: a picture that a cut falls in is of the view cut to alone"
 		return sample(3, turned);
 	};
 
-	// The box fills the middle until the camera is turned from it; a turn as fast as a whip pan is a blur.
+	// The box fills the middle until the camera is turned from it; a turn as fast as a whip pan is a
+	// blur.
 	CHECK(picture(0.0f) > 200);
 	CHECK(picture(1.0f) < 10);
 	CHECK(picture(0.005f) > 200);

@@ -25,8 +25,8 @@ namespace
 {
 constexpr Core::Category kRecording{"recording"};
 
-// A camera that turns further than this between two pictures, in radians, or moves further, in metres, than any does
-// that follows something on foot, may have been cut.
+// A camera that turns further than this between two pictures, in radians, or moves further, in metres,
+// than any does that follows something on foot, may have been cut.
 constexpr double kSeenTurn = 0.2;
 constexpr double kSeenMove = 5.0;
 
@@ -34,8 +34,8 @@ constexpr double kSeenMove = 5.0;
 // asks, the next reads and the one after draws it; what is still wanted then has no room.
 constexpr int kMostTries = 3;
 
-// A WAV file's header, for samples of 32-bit floats: the form of what follows, its format, and the size of
-// its data, which is written as the file is finished.
+// A WAV file's header, for samples of 32-bit floats: the form of what follows, its format, and the size
+// of its data, which is written as the file is finished.
 constexpr std::uint16_t kWaveFloat = 3;
 constexpr std::uint32_t kFormatBytes = 16;
 
@@ -95,7 +95,9 @@ RecordTick RecordTimeline::Next()
 		tick.sounds = true;
 		tick.whole = false;
 		tick.sample = Render::FrameSample{
-		    .written = m_sample + 1 == m_samples, .index = m_sample, .count = m_samples,
+		    .written = m_sample + 1 == m_samples,
+		    .index = m_sample,
+		    .count = m_samples,
 		    .turn = static_cast<std::uint32_t>((m_next - 1) * m_samples + m_sample)};
 		++m_sample;
 		return tick;
@@ -110,8 +112,8 @@ RecordTick RecordTimeline::Next()
 	if (frame >= m_first && m_samples > 1)
 		m_sample = 0;
 	else
-		tick.sample = Render::FrameSample{
-		    .written = frame >= m_first, .turn = static_cast<std::uint32_t>(frame)};
+		tick.sample =
+		    Render::FrameSample{.written = frame >= m_first, .turn = static_cast<std::uint32_t>(frame)};
 	return tick;
 }
 
@@ -120,7 +122,8 @@ Recorder::Recorder(const RecordArguments &recording, double step)
     : m_recording{recording}, m_timeline{recording, step}
 {
 #ifdef SIGPIPE
-	// A pipe whose reader has gone is a write that fails, and says so, rather than the end of the program.
+	// A pipe whose reader has gone is a write that fails, and says so, rather than the end of the
+	// program.
 	std::signal(SIGPIPE, SIG_IGN);
 #endif
 	if (!recording.pictures.empty())
@@ -146,8 +149,7 @@ Recorder::File Recorder::Open(const std::filesystem::path &path)
 }
 
 
-void Recorder::Put(
-    File &file, const std::filesystem::path &path, const void *pData, std::size_t bytes)
+void Recorder::Put(File &file, const std::filesystem::path &path, const void *pData, std::size_t bytes)
 {
 	if (std::fwrite(pData, 1, bytes, file.get()) != bytes)
 		throw std::runtime_error(
@@ -258,7 +260,8 @@ void Recorder::Finish()
 		header.dataBytes = static_cast<std::uint32_t>(bytes);
 		header.riffBytes = static_cast<std::uint32_t>(bytes + sizeof(WaveHeader) - 8);
 		if (std::fseek(m_sound.get(), 0, SEEK_SET) != 0)
-			throw std::runtime_error("the recording's sound is not in a file: its header is written last");
+			throw std::runtime_error(
+			    "the recording's sound is not in a file: its header is written last");
 		Put(m_sound, m_recording.sound, &header, sizeof(header));
 		Finish(m_sound, m_recording.sound);
 	}

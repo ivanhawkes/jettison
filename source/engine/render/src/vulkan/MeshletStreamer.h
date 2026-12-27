@@ -82,8 +82,8 @@ class MeshletStreamer
 	// The frame's start, after its slot's fence: reads the feedback the slot's last frame copied out.
 	void BeginFrame(std::uint64_t frame, std::uint32_t slot);
 
-	// The feedback the slot's last frame copied out read, once: by BeginFrame, or sooner for a frame that
-	// has been waited for.
+	// The feedback the slot's last frame copied out read, once: by BeginFrame, or sooner for a frame
+	// that has been waited for.
 	void ReadFeedback(std::uint32_t slot);
 
 	// Reads, places and marks for the frame, which is then recorded, at now in seconds of presentation

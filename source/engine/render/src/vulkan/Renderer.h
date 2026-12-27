@@ -1014,16 +1014,16 @@ class Renderer : private GradeTables
 		return m_sample && m_sample->count > 1;
 	}
 
-	// Whether so many are summed that each is drawn by itself: temporal anti-aliasing and the histories of
-	// soft shadows and glossy reflections smooth a frame by those before it, which is softer than the mean,
-	// and slower to follow what moves (docs/recording.md, "Many drawn for each written").
+	// Whether so many are summed that each is drawn by itself: temporal anti-aliasing and the histories
+	// of soft shadows and glossy reflections smooth a frame by those before it, which is softer than
+	// the mean, and slower to follow what moves (docs/recording.md, "Many drawn for each written").
 	bool MeansWithoutHistory() const
 	{
 		return m_sample && m_sample->count >= kSamplesWithoutHistory;
 	}
 
-	// The mean the frame is a sample of, made ready: begun again at its first, and where the camera was cut
-	// to another view within it, so that no picture is of two.
+	// The mean the frame is a sample of, made ready: begun again at its first, and where the camera was
+	// cut to another view within it, so that no picture is of two.
 	void PlanMean(const CameraView &camera, double seconds);
 
 	// A full-screen post pass: one triangle into a target, its images in its post set
@@ -1750,7 +1750,8 @@ class Renderer : private GradeTables
 	std::vector<std::filesystem::path> m_screenshotRequests;
 	std::size_t m_screenshotsFailed{0};
 
-	// What the frame is to a recording, from the first told of on, and the last kept that was read back.
+	// What the frame is to a recording, from the first told of on, and the last kept that was read
+	// back.
 	std::optional<FrameSample> m_sample;
 	std::unique_ptr<FrameMean> m_pMean;
 	Screenshot m_recorded;

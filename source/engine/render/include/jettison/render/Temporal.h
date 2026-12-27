@@ -39,12 +39,13 @@ inline constexpr double kCutDistance = 1000.0;
 // How far one camera is turned from another, in radians.
 double TurnBetween(const CameraView &last, const CameraView &now);
 
-// Turning faster than this between two samples of one frame, in radians a second, the camera did not turn
-// but was cut to another view: a whip pan is a fifth as fast.
+// Turning faster than this between two samples of one frame, in radians a second, the camera did not
+// turn but was cut to another view: a whip pan is a fifth as fast.
 inline constexpr double kCutTurn = 50.0;
 
-// Whether one camera was cut to another over the seconds between two samples of a frame, whose mean would
-// show both. A cut along the camera's own line, which turns nothing, is one only past kCutDistance.
+// Whether one camera was cut to another over the seconds between two samples of a frame, whose mean
+// would show both. A cut along the camera's own line, which turns nothing, is one only past
+// kCutDistance.
 bool CameraCut(const CameraView &last, const CameraView &now, double seconds);
 
 // Whether the camera jumped between two frames, measured both in the system and from the frame's

@@ -94,7 +94,8 @@ TEST_CASE("a recording's pictures are of the times asked for, after a lead that 
 }
 
 
-TEST_CASE("a recording from the run's start has its first moment, and one of the sound alone draws nothing")
+TEST_CASE(
+    "a recording from the run's start has its first moment, and one of the sound alone draws nothing")
 {
 	RecordTimeline timeline{{.from = 0.0, .to = 1.0, .pictures = "pictures"}, kStep};
 	const RecordTick first = timeline.Next();
@@ -221,7 +222,8 @@ TEST_CASE("a picture drawn before it is whole is drawn again, and never twice on
 }
 
 
-TEST_CASE("a cut within a recording is told of at the picture it falls on, and nothing before or after is")
+TEST_CASE(
+    "a cut within a recording is told of at the picture it falls on, and nothing before or after is")
 {
 	const Test::Scratch scratch{"recorder-tests"};
 	Recorder recorder{

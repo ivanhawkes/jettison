@@ -173,8 +173,8 @@ constexpr VkDeviceSize kExposureReadBytes = offsetof(GpuExposure, metered);
 constexpr std::uint32_t kExposureBinding = 31;
 constexpr std::uint32_t kFinishedFrameBinding = 32;
 
-// The widest blur of a soft shadow, in pixels, in a sample of a mean that takes no history: what is left of the
-// grain of its rays once that many are summed.
+// The widest blur of a soft shadow, in pixels, in a sample of a mean that takes no history: what is
+// left of the grain of its rays once that many are summed.
 constexpr float kMeanShadowBlur = 1.0f;
 
 // How many times as rough as a sharp ray is right for the glossy reflections reach (docs/rendering.md,
@@ -6014,7 +6014,8 @@ void Renderer::RecordOutput(const FrameData &frame, VkCommandBuffer commandBuffe
 	    glm::vec4{m_fadeColor, m_fade},
 	    glm::vec4{0.0f, m_bloom, m_pSwapchain->EncodesSrgb() ? 0.0f : 1.0f, m_grade.Strength()},
 	    glm::vec4{
-	        m_letterbox, m_grade.FromStrength(), m_grade.Mix(), mean && m_pMean->Restarts() ? 1.0f : 0.0f},
+	        m_letterbox, m_grade.FromStrength(), m_grade.Mix(),
+	        mean && m_pMean->Restarts() ? 1.0f : 0.0f},
 	    glm::vec4{m_focus, m_fNumber, m_depthOfFieldShown, 0.0f},
 	    glm::vec4{m_grade.SequenceStrength(), m_grade.SequenceWeight(), 0.0f, 0.0f}};
 	if (mean)

@@ -23,8 +23,8 @@ void MakeReadable(
 {
 	RecordImageBarrier(
 	    commandBuffer, image, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}, from,
-	    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, access, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-	    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+	    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, stage, access,
+	    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }
 } // namespace
 
@@ -153,8 +153,7 @@ void FrameMean::Record(
 	vkCmdBindDescriptorSets(
 	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, 0,
 	    static_cast<std::uint32_t>(read.size()), read.data(), 0, nullptr);
-	vkCmdPushConstants(
-	    commandBuffer, m_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, m_pushBytes, pPush);
+	vkCmdPushConstants(commandBuffer, m_layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, m_pushBytes, pPush);
 	vkCmdDraw(commandBuffer, 3, 1, 0, 0);
 	vkCmdEndRendering(commandBuffer);
 
@@ -168,7 +167,7 @@ void FrameMean::BindOutput(VkCommandBuffer commandBuffer) const
 {
 	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_show);
 	vkCmdBindDescriptorSets(
-	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, kSumSet, 1, &m_sums[1 - m_kept].set, 0,
-	    nullptr);
+	    commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m_layout, kSumSet, 1, &m_sums[1 - m_kept].set,
+	    0, nullptr);
 }
 } // namespace Jettison::Render

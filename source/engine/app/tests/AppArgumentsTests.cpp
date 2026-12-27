@@ -113,8 +113,8 @@ TEST_CASE("a run at its best has every costly part on, but what a flag of its ow
 	CHECK(best->glossyReflections == Jettison::Render::GlossyReflections::High);
 	CHECK(best->geometryBudgetMiB > 1024.0);
 	CHECK(best->textureBudgetMiB > 2048.0);
-	const auto some = Parse(
-	    {"--no-soft-shadows", "--best", "--glossy-reflections", "on", "--texture-budget", "512"});
+	const auto some =
+	    Parse({"--no-soft-shadows", "--best", "--glossy-reflections", "on", "--texture-budget", "512"});
 	REQUIRE(some);
 	CHECK(some->softShadows == false);
 	CHECK(some->glossyReflections == Jettison::Render::GlossyReflections::On);

@@ -126,8 +126,8 @@ struct FrameSample
 	std::uint32_t index{0};
 	std::uint32_t count{1};
 
-	// Its number among the run's frames, by its time and not by what was drawn before it, so that where it is
-	// in a pixel, and its rays in a light, are the same wherever a recording begins.
+	// Its number among the run's frames, by its time and not by what was drawn before it, so that where
+	// it is in a pixel, and its rays in a light, are the same wherever a recording begins.
 	std::uint32_t turn{0};
 };
 
@@ -414,12 +414,12 @@ class IRenderer
 	// through frames held at one time, so a frame drawn again is as whole as the one before it.
 	virtual void SetSample(const FrameSample &sample) = 0;
 
-	// Waits for the frame just drawn, and says whether it had all its view asks for: false for one drawn
-	// coarser than that, or without a history, which is to be drawn again at the same time.
+	// Waits for the frame just drawn, and says whether it had all its view asks for: false for one
+	// drawn coarser than that, or without a history, which is to be drawn again at the same time.
 	virtual bool SampleWhole() = 0;
 
-	// The frame just drawn, once SampleWhole has waited for it, or null for one not to be read back: good
-	// until the next is kept. Throws std::runtime_error where the swapchain cannot be read back.
+	// The frame just drawn, once SampleWhole has waited for it, or null for one not to be read back:
+	// good until the next is kept. Throws std::runtime_error where the swapchain cannot be read back.
 	virtual const Screenshot *KeepSample() = 0;
 
 	// In place of Render, for a frame of a recording's run that is before its pictures: moves on what

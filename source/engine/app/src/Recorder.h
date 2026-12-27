@@ -40,10 +40,10 @@ struct RecordTick
 };
 
 // The ticks of a recorded run in turn (docs/recording.md): whole frames from the run's start, undrawn
-// until shortly before the recording, whose picture n is of the time from + n steps. One that is the mean of
-// many samples has a tick at that time that draws nothing, and then one a sample, so that what falls on a
-// frame, a console line or a cut, is never between two samples of one picture. The times are counted and not
-// summed, so a run begun anywhere has them the same.
+// until shortly before the recording, whose picture n is of the time from + n steps. One that is the
+// mean of many samples has a tick at that time that draws nothing, and then one a sample, so that what
+// falls on a frame, a console line or a cut, is never between two samples of one picture. The times are
+// counted and not summed, so a run begun anywhere has them the same.
 class RecordTimeline
 {
   public:
@@ -69,17 +69,18 @@ class RecordTimeline
 	std::uint64_t m_lead;
 	std::uint64_t m_next{0};
 
-	// The picture whose samples are being drawn, m_next's before, and the next of them; none past the last.
+	// The picture whose samples are being drawn, m_next's before, and the next of them; none past the
+	// last.
 	std::uint32_t m_sample{0};
 };
 
 // Writes a run's pictures and sound from one time to another, as they are made: the pictures raw, one
 // after another, to a file or a pipe, whose reader the run waits for; the sound to a WAV file of 32-bit
-// floats. Each tick, Advance says where the run is to be; a picture drawn before all it shows was in is drawn
-// again at the same time, so none is written coarse, left out or written twice.
+// floats. Each tick, Advance says where the run is to be; a picture drawn before all it shows was in is
+// drawn again at the same time, so none is written coarse, left out or written twice.
 //
-// Throws std::runtime_error for anything not written, at once: a full disk, a pipe closed. What it wrote
-// until then is no recording, which the run's failure says.
+// Throws std::runtime_error for anything not written, at once: a full disk, a pipe closed. What it
+// wrote until then is no recording, which the run's failure says.
 class Recorder
 {
   public:
@@ -94,8 +95,8 @@ class Recorder
 		return m_tick;
 	}
 
-	// Whether a console line due may run before the next tick: none does while a picture's time stands or
-	// between its samples.
+	// Whether a console line due may run before the next tick: none does while a picture's time stands
+	// or between its samples.
 	bool TakesLines() const
 	{
 		return m_kept && m_tick.whole;
@@ -113,12 +114,13 @@ class Recorder
 	// The tick's sound, SoundFrames of it, interleaved.
 	void TakeSound(std::span<const float> interleaved);
 
-	// The view of the tick, whose cuts within the recording are logged, "Cut at <seconds> s", for a script to
-	// join its stretches at (docs/recording.md, "In stretches"). One may be told of that is a fast turn.
-	// Returns whether one was.
+	// The view of the tick, whose cuts within the recording are logged, "Cut at <seconds> s", for a
+	// script to join its stretches at (docs/recording.md, "In stretches"). One may be told of that is a
+	// fast turn. Returns whether one was.
 	bool See(const Render::CameraView &view);
 
-	// Whether the picture drawn is to be kept: whole, or, with nothing on its way, as whole as it will be.
+	// Whether the picture drawn is to be kept: whole, or, with nothing on its way, as whole as it will
+	// be.
 	bool Keep(bool whole, bool loading);
 
 	void Write(const Render::Screenshot &picture);
@@ -138,7 +140,8 @@ class Recorder
 
 	static File Open(const std::filesystem::path &path);
 
-	static void Put(File &file, const std::filesystem::path &path, const void *pData, std::size_t bytes);
+	static void Put(
+	    File &file, const std::filesystem::path &path, const void *pData, std::size_t bytes);
 
 	static void Finish(File &file, const std::filesystem::path &path);
 

@@ -83,8 +83,8 @@ std::optional<double> ParseStep(std::string_view text)
 }
 
 
-// The budgets of a run at its best, in MiB: with the rest of what the renderer holds at 3840 x 2160, within a card of
-// 16 GiB.
+// The budgets of a run at its best, in MiB: with the rest of what the renderer holds at 3840 x 2160,
+// within a card of 16 GiB.
 constexpr double kBestGeometryMiB = 4096.0;
 constexpr double kBestTextureMiB = 6144.0;
 
@@ -154,23 +154,25 @@ std::optional<RunCommand> ParseRunCommand(std::string_view text)
 // uses, so the two halves of one exit path arrive together.
 void PrintUsage(const char *argv0)
 {
-	std::cerr << "Usage: " << argv0
-	          << " [--smoke-test] [--assets <directory | pack>] [--content <directory | pack>] "
-	             "[--scene <file>]"
-	             " [--save-scene <file>] [--benchmark <frames>] [--window <width>x<height>]"
-	             " [--[no-]ambient-occlusion] [--bloom <strength>]"
-	             " [--user-dir <directory>]"
-	             " [--gpu <name>] [--no-meshlets] [--meshlet-pool <slots>] "
-	             "[--geometry-budget <MiB>] [--texture-budget <MiB>] [--no-ray-tracing] "
-	             "[--[no-]ray-shadows] [--[no-]ray-occlusion] [--[no-]ray-reflections] "
-	             "[--[no-]soft-shadows] [--glossy-reflections <off | on | high>] "
-	             "[--[no-]cinematic-hair] "
-	             "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
-	             " [--no-sound] "
-	             "[--screenshot <file.png> [--after-frames <n>]]"
-	             " [--frame-step <seconds | ratio>] [--record <from> <to> [--record-pictures <file>] "
-	             "[--record-sound <file.wav>] [--record-samples <n>] [--record-shutter <share>] [--record-lead <seconds>]] [--best] [--run [@<frame> | @<seconds>s] <console command>]..."
-	             " [--offscreen] [--parallel-systems]\n";
+	std::cerr
+	    << "Usage: " << argv0
+	    << " [--smoke-test] [--assets <directory | pack>] [--content <directory | pack>] "
+	       "[--scene <file>]"
+	       " [--save-scene <file>] [--benchmark <frames>] [--window <width>x<height>]"
+	       " [--[no-]ambient-occlusion] [--bloom <strength>]"
+	       " [--user-dir <directory>]"
+	       " [--gpu <name>] [--no-meshlets] [--meshlet-pool <slots>] "
+	       "[--geometry-budget <MiB>] [--texture-budget <MiB>] [--no-ray-tracing] "
+	       "[--[no-]ray-shadows] [--[no-]ray-occlusion] [--[no-]ray-reflections] "
+	       "[--[no-]soft-shadows] [--glossy-reflections <off | on | high>] "
+	       "[--[no-]cinematic-hair] "
+	       "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
+	       " [--no-sound] "
+	       "[--screenshot <file.png> [--after-frames <n>]]"
+	       " [--frame-step <seconds | ratio>] [--record <from> <to> [--record-pictures <file>] "
+	       "[--record-sound <file.wav>] [--record-samples <n>] [--record-shutter <share>] "
+	       "[--record-lead <seconds>]] [--best] [--run [@<frame> | @<seconds>s] <console command>]..."
+	       " [--offscreen] [--parallel-systems]\n";
 }
 } // namespace
 

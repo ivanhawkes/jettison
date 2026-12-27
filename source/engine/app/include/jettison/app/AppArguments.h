@@ -26,7 +26,8 @@ struct RunCommand
 	friend bool operator==(const RunCommand &, const RunCommand &) = default;
 };
 
-// A stretch of the run written out as it is drawn (--record and the flags beside it), docs/recording.md.
+// A stretch of the run written out as it is drawn (--record and the flags beside it),
+// docs/recording.md.
 struct RecordArguments
 {
 	// In the run's own seconds: the first picture is of the first, and there is none of the second.
@@ -39,13 +40,15 @@ struct RecordArguments
 	std::filesystem::path pictures{};
 	std::filesystem::path sound{};
 
-	// How many frames are drawn for each picture, which is their mean (--record-samples), at times spread
-	// over this share of its step from its start (--record-shutter): a camera's shutter at 180 degrees.
+	// How many frames are drawn for each picture, which is their mean (--record-samples), at times
+	// spread over this share of its step from its start (--record-shutter): a camera's shutter at 180
+	// degrees.
 	std::uint32_t samples{1};
 	double shutter{0.5};
 
-	// The seconds before the first picture that are drawn and not written (--record-lead), for what builds up
-	// over frames to have settled: a history, or a plume of smoke, which takes as long as its particles live.
+	// The seconds before the first picture that are drawn and not written (--record-lead), for what
+	// builds up over frames to have settled: a history, or a plume of smoke, which takes as long as its
+	// particles live.
 	double lead{5.0};
 };
 
@@ -162,9 +165,9 @@ struct AppArguments
 	// With a frame step, offscreen and unheard, which a recording is without being told.
 	std::optional<RecordArguments> record;
 
-	// Every costly part of the picture at its best (--best), each but where a flag of its own says otherwise:
-	// the ray-traced ones too on a CPU, soft shadows, glossy reflections, hair, the finest levels of detail
-	// and the largest budgets. For a recording, or a card with time to spare.
+	// Every costly part of the picture at its best (--best), each but where a flag of its own says
+	// otherwise: the ray-traced ones too on a CPU, soft shadows, glossy reflections, hair, the finest
+	// levels of detail and the largest budgets. For a recording, or a card with time to spare.
 	bool best{false};
 
 	// Console lines run as if typed (--run), in the order given among those due on one frame: a
