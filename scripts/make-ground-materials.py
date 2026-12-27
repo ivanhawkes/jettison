@@ -26,6 +26,7 @@ import numpy as np
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 CONTENT = os.path.join(ROOT, 'source', 'test', 'content')
+FOLDER = os.path.join(CONTENT, 'textures', 'ground')
 SIZE = 2048
 # The heights are built at twice the size and averaged down, which is their anti-aliasing.
 FINE = 2 * SIZE
@@ -244,7 +245,7 @@ def write(name, map_word, pixels, out):
 		file.write(b'\x89PNG\r\n\x1a\n')
 		file.write(chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 6 if channels == 4 else 2, 0, 0, 0)))
 		file.write(chunk(b'IDAT', zlib.compress(rows.tobytes(), 1)) + chunk(b'IEND', b''))
-	folder = os.path.join(CONTENT, 'textures', 'ground', name)
+	folder = os.path.join(FOLDER, name)
 	os.makedirs(folder, exist_ok=True)
 	texels = 'R8G8B8A8' if channels == 4 else 'R8G8B8'
 	kind = 'SRGB' if map_word == 'color' else 'UNORM'

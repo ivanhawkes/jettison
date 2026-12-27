@@ -1,0 +1,2399 @@
+# A beech of parts (scripts/make-tree-models.py makes this file; docs/trees.md): its trunk, an entity at the
+# head of each of the trunk's bones, and the branches that hang from it.
+version: 3
+entities:
+  - id: beech
+    mesh:
+      model: models/trees/beech-trunk.glb
+  - id: trunk
+    parent: beech
+    transform:
+      translation: [0, -0.45, 0]
+  - id: trunk-top
+    parent: beech
+    transform:
+      translation: [0.2136, 2.0544, -0.0825]
+  - id: leader-a
+    parent: beech
+    transform:
+      translation: [0.0137, 4.5545, 0.0933]
+  - id: leader-b
+    parent: beech
+    transform:
+      translation: [0.0137, 4.5545, 0.0933]
+  - id: limb-1
+    parent: beech
+    transform:
+      translation: [0.2169, 2.5922, -0.0391]
+  - id: limb-2
+    parent: beech
+    transform:
+      translation: [0.2082, 2.7711, -0.0221]
+  - id: limb-3
+    parent: beech
+    transform:
+      translation: [0.1149, 3.6621, 0.0599]
+  - id: limb-4
+    parent: beech
+    transform:
+      translation: [0.0721, 4.0188, 0.0829]
+  - id: limb-5
+    parent: beech
+    transform:
+      translation: [-0.0376, 4.9095, 0.0759]
+  - id: limb-6
+    parent: beech
+    transform:
+      translation: [-0.1079, 5.985, 0.0466]
+  - id: limb-7
+    parent: beech
+    transform:
+      translation: [-0.0745, 6.5231, 0.0562]
+  - id: limb-8
+    parent: beech
+    transform:
+      translation: [0.184, 5.0654, 0.1188]
+  - id: branch-0
+    parent: trunk
+    transform:
+      translation: [-2.3661, 2.1393, 0.7258]
+      rotation: [2.9537, -0.4316, 2.9094]
+      scale: [0.9544, 0.9544, 0.9544]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-1
+    parent: limb-1
+    transform:
+      translation: [2.1955, -0.9441, 2.5497]
+      rotation: [-0.3678, -1.1778, -0.8653]
+      scale: [1.001, 1.001, 1.001]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-2
+    parent: limb-2
+    transform:
+      translation: [0.1991, -0.2243, -3.2788]
+      rotation: [0.545, 1.3596, -0.737]
+      scale: [1.042, 1.042, 1.042]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-3
+    parent: trunk-top
+    transform:
+      translation: [-1.6178, 1.0549, 2.1879]
+      rotation: [-3.1047, -0.9962, 2.8853]
+      scale: [0.9827, 0.9827, 0.9827]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-4
+    parent: limb-3
+    transform:
+      translation: [3.4494, 0.1009, 0.8069]
+      rotation: [0.1031, -0.2761, -0.2405]
+      scale: [0.8599, 0.8599, 0.8599]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-5
+    parent: limb-4
+    transform:
+      translation: [-1.9488, -0.0417, -1.951]
+      rotation: [-3.0124, 0.896, 2.8609]
+      scale: [1.0987, 1.0987, 1.0987]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-6
+    parent: limb-5
+    transform:
+      translation: [0.3205, 0.4034, 2.1411]
+      rotation: [0.6044, -1.0851, 0.6367]
+      scale: [0.9248, 0.9248, 0.9248]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-7
+    parent: leader-a
+    transform:
+      translation: [2.2238, 1.9818, 0.1599]
+      rotation: [-0.2275, -0.47, 0.2356]
+      scale: [0.8516, 0.8516, 0.8516]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-8
+    parent: limb-6
+    transform:
+      translation: [-2.4388, 1.1996, -1.363]
+      rotation: [2.7554, 0.3072, -2.5999]
+      scale: [1.1114, 1.1114, 1.1114]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-9
+    parent: limb-7
+    transform:
+      translation: [-0.8832, 1.6602, 1.8827]
+      rotation: [2.9309, -0.9605, -2.5341]
+      scale: [0.8397, 0.8397, 0.8397]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-10
+    parent: leader-a
+    transform:
+      translation: [1.0212, 3.9007, -0.8035]
+      rotation: [0.2525, 1.0113, 0.5646]
+      scale: [0.9729, 0.9729, 0.9729]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-11
+    parent: leader-a
+    transform:
+      translation: [1.4998, 4.6628, -0.311]
+      rotation: [-0.1602, 0.6473, 1.067]
+      scale: [0.8636, 0.8636, 0.8636]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-12
+    parent: leader-a
+    transform:
+      translation: [1.4829, 5.1223, 0.9776]
+      rotation: [0.0052, -0.1877, 0.9862]
+      scale: [0.823, 0.823, 0.823]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-13
+    parent: limb-8
+    transform:
+      translation: [-0.7404, 1.2174, -2.6453]
+      rotation: [-1.4425, 1.1597, 1.8092]
+      scale: [0.8505, 0.8505, 0.8505]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-14
+    parent: leader-b
+    transform:
+      translation: [0.5148, 2.9126, 2.0614]
+      rotation: [0.3101, -0.9022, 0.7546]
+      scale: [0.9633, 0.9633, 0.9633]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-15
+    parent: leader-b
+    transform:
+      translation: [1.6251, 3.6945, -1.1793]
+      rotation: [-0.0863, 0.7919, 0.9118]
+      scale: [0.8821, 0.8821, 0.8821]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-16
+    parent: leader-b
+    transform:
+      translation: [-0.4463, 4.5065, -1.6464]
+      rotation: [3.1016, 1.3159, -2.1101]
+      scale: [1.0198, 1.0198, 1.0198]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-17
+    parent: leader-b
+    transform:
+      translation: [-0.0529, 4.8397, -2.2199]
+      rotation: [2.2838, 1.3801, -1.425]
+      scale: [1.1782, 1.1782, 1.1782]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-18
+    parent: leader-a
+    transform:
+      translation: [0.9782, 5.044, 1.3416]
+      rotation: [-0.0825, -1.0928, 0.9828]
+      scale: [1.1623, 1.1623, 1.1623]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-19
+    parent: leader-b
+    transform:
+      translation: [-0.2299, 4.2602, -1.0917]
+      rotation: [-2.8282, 1.2359, -2.4788]
+      scale: [0.9517, 0.9517, 0.9517]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-20
+    parent: leader-b
+    transform:
+      translation: [1.0865, 2.6314, -0.6841]
+      rotation: [-0.3577, 0.536, 0.5858]
+      scale: [0.8512, 0.8512, 0.8512]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-21
+    parent: leader-a
+    transform:
+      translation: [2.0704, 1.861, 0.109]
+      rotation: [-0.2003, -0.4788, -0.0176]
+      scale: [0.9825, 0.9825, 0.9825]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-22
+    parent: leader-a
+    transform:
+      translation: [1.002, 5.2022, 1.4191]
+      rotation: [0.106, -1.0447, 1.1729]
+      scale: [0.8266, 0.8266, 0.8266]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-23
+    parent: leader-b
+    transform:
+      translation: [0.4096, 3.0009, 2.0224]
+      rotation: [0.3522, -1.338, 1.2408]
+      scale: [0.8968, 0.8968, 0.8968]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-24
+    parent: leader-a
+    transform:
+      translation: [0.2233, 2.9115, 0.1932]
+      rotation: [-0.4129, -0.7534, 0.2617]
+      scale: [1.0466, 1.0466, 1.0466]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-25
+    parent: leader-b
+    transform:
+      translation: [0.0126, 2.1751, -0.4622]
+      rotation: [2.4165, 1.3762, -1.9023]
+      scale: [1.1011, 1.1011, 1.1011]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-26
+    parent: limb-8
+    transform:
+      translation: [-0.7936, 1.2491, -2.395]
+      rotation: [-2.9642, 1.3083, -2.784]
+      scale: [0.9094, 0.9094, 0.9094]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-27
+    parent: limb-2
+    transform:
+      translation: [0.2143, -0.0931, -2.6678]
+      rotation: [-0.5451, 1.0928, 0.3665]
+      scale: [1.1671, 1.1671, 1.1671]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-28
+    parent: leader-a
+    transform:
+      translation: [0.8331, 4.0567, 1.0046]
+      rotation: [0.1631, -0.8208, 0.5201]
+      scale: [0.953, 0.953, 0.953]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-29
+    parent: leader-a
+    transform:
+      translation: [1.554, 4.9859, -0.4336]
+      rotation: [0.4608, 1.3398, 0.6881]
+      scale: [0.9132, 0.9132, 0.9132]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-30
+    parent: leader-a
+    transform:
+      translation: [1.7642, 4.5815, -0.3805]
+      rotation: [0.2773, 0.6181, 0.3691]
+      scale: [1.1607, 1.1607, 1.1607]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-31
+    parent: leader-a
+    transform:
+      translation: [1.2464, 3.8478, -0.8576]
+      rotation: [-0.2779, 0.4623, 0.5867]
+      scale: [0.8419, 0.8419, 0.8419]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-32
+    parent: limb-1
+    transform:
+      translation: [2.3021, -0.3208, 1.797]
+      rotation: [-0.0411, -0.6971, -0.305]
+      scale: [1.1679, 1.1679, 1.1679]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-33
+    parent: leader-b
+    transform:
+      translation: [0.5696, 0.637, 0.0901]
+      rotation: [-0.1595, -0.2452, 0.2479]
+      scale: [0.8694, 0.8694, 0.8694]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-34
+    parent: limb-4
+    transform:
+      translation: [-2.2257, -0.3255, -2.0557]
+      rotation: [-3.0716, 0.6427, 2.6331]
+      scale: [0.8436, 0.8436, 0.8436]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-35
+    parent: limb-4
+    transform:
+      translation: [-0.9115, 0.591, -0.7137]
+      rotation: [3.0614, 0.29, -2.7212]
+      scale: [0.9579, 0.9579, 0.9579]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-36
+    parent: limb-3
+    transform:
+      translation: [2.1213, 0.6541, 0.76]
+      rotation: [-0.1365, -0.7068, -0.1433]
+      scale: [1.0978, 1.0978, 1.0978]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-37
+    parent: leader-b
+    transform:
+      translation: [-0.7934, 4.0932, -1.5549]
+      rotation: [3.1066, 0.6858, -2.5872]
+      scale: [0.8374, 0.8374, 0.8374]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-38
+    parent: limb-4
+    transform:
+      translation: [-1.297, 0.3106, -1.5701]
+      rotation: [-2.9005, 1.1306, 2.949]
+      scale: [0.8503, 0.8503, 0.8503]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-39
+    parent: limb-6
+    transform:
+      translation: [-2.0424, 1.3811, -1.2909]
+      rotation: [3.0796, 0.7532, -2.2886]
+      scale: [0.8833, 0.8833, 0.8833]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-40
+    parent: limb-6
+    transform:
+      translation: [-1.6598, 0.7894, -1.2529]
+      rotation: [-2.4807, 0.8979, 2.7587]
+      scale: [0.8823, 0.8823, 0.8823]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-41
+    parent: leader-b
+    transform:
+      translation: [1.7946, 3.3291, -0.9906]
+      rotation: [0.3112, 0.4758, 0.3306]
+      scale: [1.1589, 1.1589, 1.1589]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-42
+    parent: leader-a
+    transform:
+      translation: [1.1851, 4.2673, -1.1475]
+      rotation: [-0.2776, 1.1106, 1.0642]
+      scale: [1.016, 1.016, 1.016]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-43
+    parent: leader-b
+    transform:
+      translation: [0.1451, 2.9788, -0.9975]
+      rotation: [-0.3929, 1.1826, 0.8121]
+      scale: [0.8436, 0.8436, 0.8436]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-44
+    parent: limb-8
+    transform:
+      translation: [-0.7017, 1.7201, -3.1156]
+      rotation: [2.17, 1.5025, -1.3827]
+      scale: [1.081, 1.081, 1.081]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-45
+    parent: leader-a
+    transform:
+      translation: [1.8975, 2.28, -0.1517]
+      rotation: [-0.0346, -0.057, 0.7611]
+      scale: [0.9833, 0.9833, 0.9833]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-46
+    parent: limb-7
+    transform:
+      translation: [-0.5494, 1.9704, 1.6156]
+      rotation: [3.1011, -1.2465, -1.8183]
+      scale: [1.0371, 1.0371, 1.0371]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-47
+    parent: trunk-top
+    transform:
+      translation: [-1.619, 1.5099, 2.5362]
+      rotation: [-3.1139, -1.1754, -2.7313]
+      scale: [1.1163, 1.1163, 1.1163]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-48
+    parent: limb-3
+    transform:
+      translation: [3.0642, 0.1067, 1.2933]
+      rotation: [0.0376, -1.1357, -0.2147]
+      scale: [0.833, 0.833, 0.833]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-49
+    parent: leader-b
+    transform:
+      translation: [0.413, 3.517, 2.1639]
+      rotation: [-1.8695, -1.5373, -0.7714]
+      scale: [0.9664, 0.9664, 0.9664]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-50
+    parent: leader-b
+    transform:
+      translation: [0.1246, 3.9733, -0.4668]
+      rotation: [2.5573, 1.2649, -0.8973]
+      scale: [0.8853, 0.8853, 0.8853]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-51
+    parent: leader-b
+    transform:
+      translation: [0.6095, 1.9895, 0.811]
+      rotation: [-0.1953, -0.6935, 0.1462]
+      scale: [1.0128, 1.0128, 1.0128]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-52
+    parent: trunk-top
+    transform:
+      translation: [-1.6269, 0.5987, 1.8742]
+      rotation: [-2.6474, -0.9721, 2.8516]
+      scale: [1.1018, 1.1018, 1.1018]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-53
+    parent: leader-a
+    transform:
+      translation: [-0.6526, 1.0733, -0.214]
+      rotation: [3.0857, 0.2578, -2.8903]
+      scale: [1.1715, 1.1715, 1.1715]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-54
+    parent: limb-8
+    transform:
+      translation: [-0.2224, 0.8259, -2.0986]
+      rotation: [-0.4442, 1.1682, 0.4204]
+      scale: [0.9456, 0.9456, 0.9456]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-55
+    parent: leader-b
+    transform:
+      translation: [-0.665, 2.7624, -1.2826]
+      rotation: [2.9559, 1.0131, -2.818]
+      scale: [0.8996, 0.8996, 0.8996]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-56
+    parent: limb-2
+    transform:
+      translation: [-0.3989, -0.1456, -2.6544]
+      rotation: [3.0719, 1.0789, 2.8592]
+      scale: [1.1714, 1.1714, 1.1714]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-57
+    parent: leader-a
+    transform:
+      translation: [1.9861, 5.1353, 0.4029]
+      rotation: [-0.1971, 0.6558, 0.5681]
+      scale: [1.0079, 1.0079, 1.0079]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-58
+    parent: limb-8
+    transform:
+      translation: [-1.3717, 0.9614, -2.8972]
+      rotation: [3.1173, 0.8458, 3.1066]
+      scale: [0.9123, 0.9123, 0.9123]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-59
+    parent: trunk-top
+    transform:
+      translation: [-1.6029, 1.3484, 1.09]
+      rotation: [-3.0301, -0.23, 2.8973]
+      scale: [1.1598, 1.1598, 1.1598]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-60
+    parent: trunk
+    transform:
+      translation: [-2.543, 2.7191, 1.3119]
+      rotation: [2.5963, -0.9357, 2.8787]
+      scale: [0.8408, 0.8408, 0.8408]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-61
+    parent: leader-b
+    transform:
+      translation: [0.0183, 4.7033, -0.7898]
+      rotation: [1.6459, 1.2498, -0.2173]
+      scale: [0.8995, 0.8995, 0.8995]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-62
+    parent: limb-3
+    transform:
+      translation: [1.5378, 1.2825, 0.4631]
+      rotation: [0.0039, -0.3495, 0.6798]
+      scale: [1.1081, 1.1081, 1.1081]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-63
+    parent: limb-2
+    transform:
+      translation: [0.4882, -0.565, -2.0892]
+      rotation: [0.191, 0.6001, -0.8271]
+      scale: [1.155, 1.155, 1.155]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-64
+    parent: leader-b
+    transform:
+      translation: [1.7857, 4.2744, -1.8197]
+      rotation: [-0.4047, 1.159, 1.1058]
+      scale: [0.854, 0.854, 0.854]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-65
+    parent: limb-2
+    transform:
+      translation: [0.0993, -0.1009, -1.2837]
+      rotation: [-1.1127, 1.3592, 0.5451]
+      scale: [0.997, 0.997, 0.997]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-66
+    parent: limb-7
+    transform:
+      translation: [-1.5255, 1.5303, 2.5503]
+      rotation: [2.7569, -1.0929, 2.9708]
+      scale: [0.8952, 0.8952, 0.8952]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-67
+    parent: limb-4
+    transform:
+      translation: [-1.2672, 0.1512, -0.1478]
+      rotation: [2.9913, -0.206, 2.9651]
+      scale: [1.0246, 1.0246, 1.0246]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-68
+    parent: limb-8
+    transform:
+      translation: [-0.7533, 1.3369, -3.52]
+      rotation: [2.2848, 1.4531, -2.1961]
+      scale: [0.937, 0.937, 0.937]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-69
+    parent: leader-a
+    transform:
+      translation: [1.0373, 4.8681, 2.1179]
+      rotation: [0.1192, -1.4062, 0.6918]
+      scale: [1.0762, 1.0762, 1.0762]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-70
+    parent: leader-a
+    transform:
+      translation: [2.5405, 1.6524, 0.9673]
+      rotation: [-0.0609, -0.9317, -0.1561]
+      scale: [0.9416, 0.9416, 0.9416]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-71
+    parent: trunk
+    transform:
+      translation: [-0.708, 2.8091, 0.9564]
+      rotation: [-3.0956, -0.9496, 3.0719]
+      scale: [1.1381, 1.1381, 1.1381]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-72
+    parent: limb-8
+    transform:
+      translation: [-0.8087, 0.3371, -2.2029]
+      rotation: [2.4986, 1.2292, -2.8447]
+      scale: [0.9407, 0.9407, 0.9407]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-73
+    parent: limb-1
+    transform:
+      translation: [1.6103, 0.8583, 0.9931]
+      rotation: [-0.1928, -0.4793, 0.1257]
+      scale: [1.1321, 1.1321, 1.1321]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-74
+    parent: trunk
+    transform:
+      translation: [-2.1963, 2.5179, -0.0756]
+      rotation: [-2.9847, 0.0957, 2.9561]
+      scale: [0.8557, 0.8557, 0.8557]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-75
+    parent: limb-3
+    transform:
+      translation: [2.3117, 0.8598, -0.0754]
+      rotation: [0.118, 0.2276, 0.242]
+      scale: [0.8457, 0.8457, 0.8457]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-76
+    parent: trunk
+    transform:
+      translation: [-1.1948, 2.8173, -0.3912]
+      rotation: [-3.0887, 0.6342, 2.8902]
+      scale: [0.8737, 0.8737, 0.8737]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-77
+    parent: leader-a
+    transform:
+      translation: [0.1889, 4.9946, 0.9511]
+      rotation: [3.0476, 0.3187, -2.0171]
+      scale: [1.1783, 1.1783, 1.1783]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-78
+    parent: leader-a
+    transform:
+      translation: [2.1609, 1.435, -0.9462]
+      rotation: [0.1065, 0.734, -0.1199]
+      scale: [1.0022, 1.0022, 1.0022]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-79
+    parent: limb-2
+    transform:
+      translation: [0.6014, 0.5363, -1.6275]
+      rotation: [-0.3375, 0.9453, 0.294]
+      scale: [0.9172, 0.9172, 0.9172]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-80
+    parent: limb-5
+    transform:
+      translation: [0.5454, -0.5202, 2.1738]
+      rotation: [0.0782, -1.0595, -0.497]
+      scale: [1.0405, 1.0405, 1.0405]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-81
+    parent: trunk-top
+    transform:
+      translation: [-0.5785, 1.6988, 1.828]
+      rotation: [-0.8828, -1.4605, -0.912]
+      scale: [1.0663, 1.0663, 1.0663]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-82
+    parent: limb-5
+    transform:
+      translation: [1.3519, -0.0172, 2.2192]
+      rotation: [0.2125, -0.4536, -0.1333]
+      scale: [1.0638, 1.0638, 1.0638]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-83
+    parent: limb-3
+    transform:
+      translation: [1.364, 0.5936, -0.6148]
+      rotation: [-0.1583, 0.612, 0.134]
+      scale: [0.8717, 0.8717, 0.8717]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-84
+    parent: limb-6
+    transform:
+      translation: [-1.2745, 0.1478, 0.434]
+      rotation: [-3.1311, -0.6876, -3.1147]
+      scale: [0.9392, 0.9392, 0.9392]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-85
+    parent: limb-1
+    transform:
+      translation: [2.045, 0.4828, 2.1664]
+      rotation: [-0.2042, -1.0504, -0.1236]
+      scale: [1.0163, 1.0163, 1.0163]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-86
+    parent: leader-a
+    transform:
+      translation: [2.1445, 1.2495, -0.4003]
+      rotation: [0.0213, 0.0133, -0.3984]
+      scale: [1.1003, 1.1003, 1.1003]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-87
+    parent: limb-4
+    transform:
+      translation: [-0.7331, -0.1243, -2.0204]
+      rotation: [-1.9302, 1.1608, 1.5463]
+      scale: [0.8959, 0.8959, 0.8959]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-88
+    parent: limb-4
+    transform:
+      translation: [-2.3982, -0.023, -2.881]
+      rotation: [-2.9089, 0.8654, 2.989]
+      scale: [0.893, 0.893, 0.893]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-89
+    parent: limb-4
+    transform:
+      translation: [-2.7802, 0.1114, -1.749]
+      rotation: [3.084, 0.1152, 2.9366]
+      scale: [1.1796, 1.1796, 1.1796]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-90
+    parent: leader-b
+    transform:
+      translation: [-1.2436, 2.7506, -0.1121]
+      rotation: [-3.0716, -0.2025, -2.9431]
+      scale: [0.8419, 0.8419, 0.8419]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-91
+    parent: limb-5
+    transform:
+      translation: [-0.5707, 1.1686, 1.6353]
+      rotation: [-2.6955, -0.8825, -2.256]
+      scale: [1.0476, 1.0476, 1.0476]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-92
+    parent: limb-8
+    transform:
+      translation: [-1.765, 1.2724, -2.4536]
+      rotation: [2.8385, 0.4682, -2.6646]
+      scale: [1.1671, 1.1671, 1.1671]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-93
+    parent: leader-a
+    transform:
+      translation: [2.3955, 4.4928, 1.4986]
+      rotation: [-0.0003, -0.3409, 0.2376]
+      scale: [1.0963, 1.0963, 1.0963]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-94
+    parent: limb-8
+    transform:
+      translation: [-0.5011, 2.3429, -3.4054]
+      rotation: [0.0897, 1.324, 0.7765]
+      scale: [1.1558, 1.1558, 1.1558]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-95
+    parent: limb-4
+    transform:
+      translation: [-2.2113, 0.7034, -2.121]
+      rotation: [2.7678, 0.7043, -2.6792]
+      scale: [0.8824, 0.8824, 0.8824]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-96
+    parent: limb-3
+    transform:
+      translation: [1.1606, 1.3142, 1.2867]
+      rotation: [-0.3003, -1.1408, 0.0757]
+      scale: [0.8921, 0.8921, 0.8921]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-97
+    parent: trunk
+    transform:
+      translation: [-1.615, 3.2437, -0.3075]
+      rotation: [3.0574, 0.0067, -2.9273]
+      scale: [0.9272, 0.9272, 0.9272]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-98
+    parent: trunk-top
+    transform:
+      translation: [-0.2971, 0.6348, 2.2309]
+      rotation: [0.2774, -1.0867, -0.2083]
+      scale: [0.9835, 0.9835, 0.9835]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-99
+    parent: trunk-top
+    transform:
+      translation: [-1.7744, 2.177, 2.7038]
+      rotation: [2.9674, -0.914, -2.6592]
+      scale: [0.8718, 0.8718, 0.8718]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-100
+    parent: limb-6
+    transform:
+      translation: [-1.9752, 0.1054, -1.5888]
+      rotation: [-2.7468, 0.69, 2.6317]
+      scale: [1.0084, 1.0084, 1.0084]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-101
+    parent: leader-a
+    transform:
+      translation: [1.3094, 2.9607, 0.7595]
+      rotation: [-0.1836, -0.5209, 0.0429]
+      scale: [1.152, 1.152, 1.152]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-102
+    parent: leader-a
+    transform:
+      translation: [-0.2282, 4.8848, 1.464]
+      rotation: [2.7964, -0.844, -2.8924]
+      scale: [0.9629, 0.9629, 0.9629]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-103
+    parent: limb-7
+    transform:
+      translation: [-1.7564, 2.3921, 2.257]
+      rotation: [-3.0491, -0.6643, -2.3461]
+      scale: [1.1254, 1.1254, 1.1254]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-104
+    parent: limb-8
+    transform:
+      translation: [0.2331, 0.8882, -2.9303]
+      rotation: [-0.403, 1.0576, 0.3291]
+      scale: [1.0073, 1.0073, 1.0073]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-105
+    parent: limb-5
+    transform:
+      translation: [-1.0857, 0.013, 1.2806]
+      rotation: [-3.0367, -0.9169, 3.0333]
+      scale: [0.9449, 0.9449, 0.9449]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-106
+    parent: leader-b
+    transform:
+      translation: [-0.4065, 4.9926, -0.2086]
+      rotation: [2.3655, -0.8054, -2.8311]
+      scale: [1.0103, 1.0103, 1.0103]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-107
+    parent: leader-a
+    transform:
+      translation: [1.5057, 3.918, 1.8319]
+      rotation: [0.0935, -0.8426, 0.3264]
+      scale: [0.8254, 0.8254, 0.8254]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-108
+    parent: limb-1
+    transform:
+      translation: [1.1862, 0.0487, 2.0968]
+      rotation: [-0.7593, -1.2365, -1.2843]
+      scale: [0.9012, 0.9012, 0.9012]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-109
+    parent: leader-a
+    transform:
+      translation: [0.5103, 4.5101, 2.4995]
+      rotation: [2.6029, -1.4537, 2.9988]
+      scale: [0.9532, 0.9532, 0.9532]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-110
+    parent: limb-3
+    transform:
+      translation: [3.6731, 1.0813, 0.0354]
+      rotation: [0.0479, 0.1659, 0.2554]
+      scale: [1.019, 1.019, 1.019]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-111
+    parent: limb-3
+    transform:
+      translation: [2.538, 0.6916, -0.7928]
+      rotation: [0.4725, 0.7642, -0.5087]
+      scale: [0.8369, 0.8369, 0.8369]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-112
+    parent: leader-a
+    transform:
+      translation: [1.8583, 3.5903, 0.7995]
+      rotation: [0.1494, -0.5542, 0.425]
+      scale: [0.9489, 0.9489, 0.9489]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-113
+    parent: trunk-top
+    transform:
+      translation: [-2.3797, 1.9154, 1.3354]
+      rotation: [-2.7402, -0.2169, -2.8675]
+      scale: [1.0741, 1.0741, 1.0741]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-114
+    parent: limb-4
+    transform:
+      translation: [-3.1674, 0.5142, -1.9656]
+      rotation: [-2.9073, 0.5828, -2.9437]
+      scale: [1.0261, 1.0261, 1.0261]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-115
+    parent: limb-1
+    transform:
+      translation: [3.1592, 0.3483, 1.5476]
+      rotation: [0.0007, -0.5084, 0.1189]
+      scale: [1.0585, 1.0585, 1.0585]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-116
+    parent: limb-3
+    transform:
+      translation: [3.2681, -0.3015, -0.2896]
+      rotation: [0.1611, 0.3629, -0.7546]
+      scale: [1.1417, 1.1417, 1.1417]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-117
+    parent: limb-7
+    transform:
+      translation: [-1.1525, 0.4131, 2.3038]
+      rotation: [2.7708, -1.0381, 2.7881]
+      scale: [0.9846, 0.9846, 0.9846]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-118
+    parent: limb-7
+    transform:
+      translation: [-0.617, 0.9965, 2.937]
+      rotation: [-1.8891, -1.3745, -1.7902]
+      scale: [1.0892, 1.0892, 1.0892]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-119
+    parent: limb-1
+    transform:
+      translation: [3.0043, -0.1366, 1.1097]
+      rotation: [0.0273, 0.1538, -0.4604]
+      scale: [1.0649, 1.0649, 1.0649]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-120
+    parent: limb-7
+    transform:
+      translation: [-2.1325, 2.2444, 1.7407]
+      rotation: [-2.9321, 0.4024, -2.9155]
+      scale: [0.8434, 0.8434, 0.8434]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-121
+    parent: limb-6
+    transform:
+      translation: [-2.6908, 0.1468, -0.6965]
+      rotation: [-2.9919, -0.012, 2.9416]
+      scale: [0.8859, 0.8859, 0.8859]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-122
+    parent: leader-a
+    transform:
+      translation: [2.6743, 4.1686, 0.2527]
+      rotation: [-0.1049, -0.0792, 0.2792]
+      scale: [0.9723, 0.9723, 0.9723]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-123
+    parent: limb-4
+    transform:
+      translation: [-1.2289, 0.3064, -2.6282]
+      rotation: [1.9364, 1.2658, -2.1316]
+      scale: [1.1602, 1.1602, 1.1602]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-124
+    parent: leader-b
+    transform:
+      translation: [0.8639, 3.2821, 3.1046]
+      rotation: [-2.2389, -1.2568, -1.7238]
+      scale: [0.8808, 0.8808, 0.8808]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-125
+    parent: limb-4
+    transform:
+      translation: [-1.8992, -0.5856, -3.1098]
+      rotation: [-2.4996, 1.2462, 1.7489]
+      scale: [0.8628, 0.8628, 0.8628]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-126
+    parent: leader-b
+    transform:
+      translation: [1.2469, 4.0285, -2.4554]
+      rotation: [-1.3513, 1.3187, 1.8655]
+      scale: [0.957, 0.957, 0.957]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-127
+    parent: trunk
+    transform:
+      translation: [-0.209, 2.73, 1.2632]
+      rotation: [1.3556, -1.2368, 1.0463]
+      scale: [1.1377, 1.1377, 1.1377]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-128
+    parent: limb-7
+    transform:
+      translation: [-2.1299, 1.5142, 2.5523]
+      rotation: [-2.9147, -0.2657, -2.8097]
+      scale: [1.0882, 1.0882, 1.0882]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-129
+    parent: limb-3
+    transform:
+      translation: [3.6398, 0.0789, -0.5611]
+      rotation: [-0.0701, 0.4586, 0.1373]
+      scale: [1.0552, 1.0552, 1.0552]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-130
+    parent: limb-5
+    transform:
+      translation: [-0.1047, 0.8062, 3.3419]
+      rotation: [-2.9936, -1.2729, -2.7215]
+      scale: [0.933, 0.933, 0.933]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-131
+    parent: limb-4
+    transform:
+      translation: [-1.6875, -0.4054, -3.5534]
+      rotation: [-1.297, 1.3045, 1.1418]
+      scale: [1.0325, 1.0325, 1.0325]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-132
+    parent: trunk
+    transform:
+      translation: [-2.4904, 3.1155, 0.4468]
+      rotation: [-2.8968, -0.2133, -3.1094]
+      scale: [0.9668, 0.9668, 0.9668]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-133
+    parent: limb-5
+    transform:
+      translation: [0.0435, -0.6018, 3.1724]
+      rotation: [2.2868, -1.4042, 1.9055]
+      scale: [0.9921, 0.9921, 0.9921]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-134
+    parent: limb-4
+    transform:
+      translation: [0.9605, 0.6819, -1.4622]
+      rotation: [0.0872, 0.9269, 0.0414]
+      scale: [1.0528, 1.0528, 1.0528]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-135
+    parent: limb-3
+    transform:
+      translation: [2.5342, 0.1306, 2.2216]
+      rotation: [-1.2441, -1.2304, -1.3376]
+      scale: [1.0279, 1.0279, 1.0279]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-136
+    parent: limb-2
+    transform:
+      translation: [-1.2476, -0.3911, -1.8087]
+      rotation: [2.836, 1.0023, 2.7518]
+      scale: [0.8487, 0.8487, 0.8487]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-137
+    parent: limb-5
+    transform:
+      translation: [1.4134, 1.34, 2.7195]
+      rotation: [-0.5686, -0.7119, 0.5155]
+      scale: [0.8812, 0.8812, 0.8812]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-138
+    parent: limb-3
+    transform:
+      translation: [3.4119, 1.4577, 0.9249]
+      rotation: [0.1025, -0.2476, 0.4174]
+      scale: [0.9791, 0.9791, 0.9791]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-139
+    parent: limb-5
+    transform:
+      translation: [1.5561, 1.0194, 2.751]
+      rotation: [-0.2283, -0.2749, -0.1137]
+      scale: [1.0982, 1.0982, 1.0982]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-140
+    parent: limb-5
+    transform:
+      translation: [2.0343, -0.0256, 2.0459]
+      rotation: [0.1845, -0.1599, 0.0922]
+      scale: [0.9347, 0.9347, 0.9347]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-141
+    parent: leader-a
+    transform:
+      translation: [2.8059, 2.7477, 1.7893]
+      rotation: [0.1165, -0.7736, 0.8288]
+      scale: [1.0717, 1.0717, 1.0717]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-142
+    parent: limb-1
+    transform:
+      translation: [1.2821, 0.9774, 2.4196]
+      rotation: [0.5531, -1.1209, 0.8921]
+      scale: [1.1061, 1.1061, 1.1061]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-143
+    parent: limb-6
+    transform:
+      translation: [-1.5869, 0.2351, 1.059]
+      rotation: [2.521, -0.8822, 2.9179]
+      scale: [0.9687, 0.9687, 0.9687]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-144
+    parent: leader-b
+    transform:
+      translation: [1.6523, 1.1203, 0.8716]
+      rotation: [-0.4185, -0.6677, -0.0301]
+      scale: [0.8351, 0.8351, 0.8351]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-145
+    parent: limb-5
+    transform:
+      translation: [-1.1679, 0.2064, 2.8053]
+      rotation: [-2.7476, -1.0978, -2.8623]
+      scale: [1.0266, 1.0266, 1.0266]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-146
+    parent: limb-5
+    transform:
+      translation: [1.1854, 0.6708, 3.6497]
+      rotation: [0.3648, -1.2218, 0.3907]
+      scale: [0.9234, 0.9234, 0.9234]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-147
+    parent: limb-6
+    transform:
+      translation: [-1.8984, 0.0126, 0.0444]
+      rotation: [-3.134, 0.2111, 3.0726]
+      scale: [1.0842, 1.0842, 1.0842]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-148
+    parent: limb-4
+    transform:
+      translation: [-0.0632, 0.7696, -2.1603]
+      rotation: [0.5805, 1.5339, -0.4094]
+      scale: [0.8547, 0.8547, 0.8547]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-149
+    parent: leader-a
+    transform:
+      translation: [2.2637, 3.5032, 0.3829]
+      rotation: [-0.153, 0.2172, 0.2591]
+      scale: [0.954, 0.954, 0.954]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-150
+    parent: leader-b
+    transform:
+      translation: [0.0068, 2.5229, 3.6973]
+      rotation: [1.4282, -1.3654, 1.5944]
+      scale: [1.0878, 1.0878, 1.0878]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-151
+    parent: limb-3
+    transform:
+      translation: [2.5019, 0.798, -1.2994]
+      rotation: [0.3362, 1.153, -0.1698]
+      scale: [1.0772, 1.0772, 1.0772]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-152
+    parent: leader-a
+    transform:
+      translation: [2.8611, 1.1812, -1.4041]
+      rotation: [0.117, 0.3959, -0.1728]
+      scale: [0.9118, 0.9118, 0.9118]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-153
+    parent: leader-b
+    transform:
+      translation: [1.9927, 2.5119, -2.394]
+      rotation: [0.0449, 1.0718, 0.0258]
+      scale: [0.8277, 0.8277, 0.8277]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-154
+    parent: limb-6
+    transform:
+      translation: [-2.4492, 1.1013, 0.6297]
+      rotation: [2.397, -1.2965, 2.52]
+      scale: [1.0361, 1.0361, 1.0361]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-155
+    parent: limb-2
+    transform:
+      translation: [-1.8236, -0.2921, -1.6838]
+      rotation: [2.8709, 0.2727, 3.0629]
+      scale: [1.1132, 1.1132, 1.1132]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-156
+    parent: trunk-top
+    transform:
+      translation: [-2.7572, 2.2779, 1.3358]
+      rotation: [-3.0258, -0.1727, -2.6921]
+      scale: [0.9489, 0.9489, 0.9489]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-157
+    parent: leader-b
+    transform:
+      translation: [0.8251, 3.2506, -2.7402]
+      rotation: [-0.4964, 1.1644, 0.6953]
+      scale: [0.9507, 0.9507, 0.9507]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-158
+    parent: leader-a
+    transform:
+      translation: [3.0089, 4.1459, 1.5208]
+      rotation: [0.2768, -0.0946, 0.0237]
+      scale: [0.9812, 0.9812, 0.9812]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-159
+    parent: limb-7
+    transform:
+      translation: [-2.068, 1.4783, 0.3415]
+      rotation: [-2.4609, 0.9969, -3.1311]
+      scale: [0.9124, 0.9124, 0.9124]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-160
+    parent: limb-2
+    transform:
+      translation: [-0.4341, 0.6458, -3.4222]
+      rotation: [3.0049, 1.4146, 3.0032]
+      scale: [1.1062, 1.1062, 1.1062]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-161
+    parent: limb-1
+    transform:
+      translation: [1.7455, -0.294, -1.005]
+      rotation: [0.0552, 0.8222, -0.6206]
+      scale: [0.8641, 0.8641, 0.8641]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-162
+    parent: limb-5
+    transform:
+      translation: [-2.2434, 0.5503, 0.6413]
+      rotation: [3.1333, -0.1539, -3.0058]
+      scale: [1.0654, 1.0654, 1.0654]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-163
+    parent: limb-2
+    transform:
+      translation: [-0.4613, 0.9479, -3.6948]
+      rotation: [-2.4413, 1.4541, 2.6759]
+      scale: [0.8662, 0.8662, 0.8662]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-164
+    parent: limb-7
+    transform:
+      translation: [-2.3702, 1.2905, 0.9388]
+      rotation: [2.9942, -0.3863, -2.9796]
+      scale: [0.9924, 0.9924, 0.9924]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-165
+    parent: limb-8
+    transform:
+      translation: [-2.152, 0.7182, -3.7681]
+      rotation: [-2.6931, 1.2103, 2.7219]
+      scale: [0.8742, 0.8742, 0.8742]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-166
+    parent: limb-5
+    transform:
+      translation: [0.528, 1.1046, 3.7866]
+      rotation: [0.4806, -0.6081, 0.9091]
+      scale: [1.1407, 1.1407, 1.1407]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-167
+    parent: leader-a
+    transform:
+      translation: [1.7026, 1.2154, -2.0198]
+      rotation: [0.4202, 0.8687, -0.3261]
+      scale: [0.8205, 0.8205, 0.8205]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-168
+    parent: limb-6
+    transform:
+      translation: [-3.1697, -0.0857, -0.2796]
+      rotation: [-2.9028, -0.5249, -3.0856]
+      scale: [1.008, 1.008, 1.008]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-169
+    parent: limb-6
+    transform:
+      translation: [-3.1895, 1.3064, 0.1534]
+      rotation: [3.1053, -0.0567, -2.8276]
+      scale: [0.8791, 0.8791, 0.8791]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-170
+    parent: limb-1
+    transform:
+      translation: [2.234, 0.0572, -0.7281]
+      rotation: [-0.0246, 0.1691, -0.1186]
+      scale: [0.8497, 0.8497, 0.8497]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-171
+    parent: leader-b
+    transform:
+      translation: [2.3798, 2.8769, 3.1697]
+      rotation: [0.2734, -0.4489, 0.1952]
+      scale: [0.9931, 0.9931, 0.9931]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-172
+    parent: limb-2
+    transform:
+      translation: [2.1616, 0.5297, -1.2996]
+      rotation: [-0.2316, 0.4636, 0.073]
+      scale: [1.0821, 1.0821, 1.0821]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-173
+    parent: leader-a
+    transform:
+      translation: [2.7461, 2.1166, 2.4551]
+      rotation: [0.5072, -1.1846, 0.4152]
+      scale: [1.0159, 1.0159, 1.0159]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-174
+    parent: limb-5
+    transform:
+      translation: [0.3033, 0.5208, 4.1799]
+      rotation: [-0.2713, -1.4839, -0.5621]
+      scale: [1.1435, 1.1435, 1.1435]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-175
+    parent: limb-4
+    transform:
+      translation: [1.2474, 0.8284, -2.2831]
+      rotation: [0.3474, 1.1875, -0.3052]
+      scale: [0.8334, 0.8334, 0.8334]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-176
+    parent: leader-b
+    transform:
+      translation: [2.0748, 2.2319, -3.0363]
+      rotation: [-0.4436, 1.3057, 0.3251]
+      scale: [0.9188, 0.9188, 0.9188]
+    mesh:
+      model: models/trees/beech-spray.glb
+  - id: branch-177
+    parent: limb-8
+    transform:
+      translation: [-3.2497, 0.5736, -3.4195]
+      rotation: [3.0483, 0.1964, -3.138]
+      scale: [0.9162, 0.9162, 0.9162]
+    mesh:
+      model: models/trees/beech-branch.glb
+  - id: branch-178
+    parent: leader-a
+    transform:
+      translation: [2.0919, 1.9273, 0.0632]
+      rotation: [-1.5259, -1.24, -1.3601]
+      scale: [0.9218, 0.9218, 0.9218]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-179
+    parent: limb-6
+    transform:
+      translation: [-1.4026, 0.1382, 0.1877]
+      rotation: [2.8243, -1.0243, 2.9182]
+      scale: [0.9259, 0.9259, 0.9259]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-180
+    parent: leader-b
+    transform:
+      translation: [0.6125, 3.2943, -2.2488]
+      rotation: [-0.1023, 0.0001, 0.0715]
+      scale: [1.1514, 1.1514, 1.1514]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-181
+    parent: trunk-top
+    transform:
+      translation: [-1.1065, 1.3833, 1.0475]
+      rotation: [-2.926, 0.5127, 3.1052]
+      scale: [1.1668, 1.1668, 1.1668]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-182
+    parent: limb-1
+    transform:
+      translation: [1.6409, -0.098, -0.7381]
+      rotation: [-0.0384, -0.0379, 0.0473]
+      scale: [0.8894, 0.8894, 0.8894]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-183
+    parent: leader-a
+    transform:
+      translation: [2.0731, 4.5881, 1.3828]
+      rotation: [-0.1828, -1.423, -0.1986]
+      scale: [1.0976, 1.0976, 1.0976]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-184
+    parent: trunk-top
+    transform:
+      translation: [-1.3045, 1.1551, 1.551]
+      rotation: [3.0369, -0.03, 2.9912]
+      scale: [1.2473, 1.2473, 1.2473]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-185
+    parent: trunk
+    transform:
+      translation: [-1.0057, 2.5812, 0.1113]
+      rotation: [-2.6665, 0.9092, 2.8211]
+      scale: [0.9046, 0.9046, 0.9046]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-186
+    parent: limb-7
+    transform:
+      translation: [-0.7767, 0.9931, 1.2514]
+      rotation: [-2.8107, 1.0815, 3.0027]
+      scale: [0.8527, 0.8527, 0.8527]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-187
+    parent: leader-a
+    transform:
+      translation: [0.8714, 3.9257, 0.1278]
+      rotation: [-0.6868, -0.7613, -0.0688]
+      scale: [0.964, 0.964, 0.964]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-188
+    parent: limb-2
+    transform:
+      translation: [0.0911, -0.1257, -2.5453]
+      rotation: [2.664, 1.1929, -2.4296]
+      scale: [1.1882, 1.1882, 1.1882]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-189
+    parent: limb-5
+    transform:
+      translation: [0.9133, 0.6445, 2.987]
+      rotation: [-2.5685, -0.8564, -2.4844]
+      scale: [1.2281, 1.2281, 1.2281]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-190
+    parent: trunk
+    transform:
+      translation: [-0.1184, 2.617, -0.0187]
+      rotation: [1.7434, -1.1259, 2.2417]
+      scale: [0.8132, 0.8132, 0.8132]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-191
+    parent: leader-b
+    transform:
+      translation: [0.0158, 2.842, -0.7026]
+      rotation: [3.1126, 0.7974, -2.644]
+      scale: [1.0138, 1.0138, 1.0138]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-192
+    parent: leader-a
+    transform:
+      translation: [2.5561, 4.4276, 1.5293]
+      rotation: [0.4977, 0.8338, -0.3085]
+      scale: [0.9535, 0.9535, 0.9535]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-193
+    parent: limb-4
+    transform:
+      translation: [-0.0824, 0.6418, -1.8246]
+      rotation: [-0.272, 0.3918, 0.2829]
+      scale: [0.9494, 0.9494, 0.9494]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-194
+    parent: limb-1
+    transform:
+      translation: [1.2944, 0.687, 2.2085]
+      rotation: [0.0663, -0.3584, 0.5301]
+      scale: [1.0565, 1.0565, 1.0565]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-195
+    parent: leader-b
+    transform:
+      translation: [1.629, 3.2783, -0.9596]
+      rotation: [0.2598, 1.352, -0.1111]
+      scale: [0.9826, 0.9826, 0.9826]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-196
+    parent: leader-a
+    transform:
+      translation: [2.5491, 1.2921, -1.266]
+      rotation: [1.6095, 1.2389, -1.5736]
+      scale: [1.0924, 1.0924, 1.0924]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-197
+    parent: limb-2
+    transform:
+      translation: [-0.3257, 0.6028, -2.908]
+      rotation: [-0.1402, 0.6805, 0.4271]
+      scale: [0.8317, 0.8317, 0.8317]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-198
+    parent: limb-8
+    transform:
+      translation: [0.1182, 0.9188, -2.7958]
+      rotation: [-0.1721, -0.147, -0.1071]
+      scale: [1.0938, 1.0938, 1.0938]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-199
+    parent: limb-3
+    transform:
+      translation: [2.7178, 0.2371, 0.3947]
+      rotation: [1.6191, 1.211, -1.8239]
+      scale: [0.8845, 0.8845, 0.8845]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-200
+    parent: leader-b
+    transform:
+      translation: [1.5265, 1.0659, 0.7556]
+      rotation: [0.4411, 0.4087, 0.159]
+      scale: [1.0096, 1.0096, 1.0096]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-201
+    parent: leader-b
+    transform:
+      translation: [-0.3528, 3.1326, -0.7991]
+      rotation: [-0.0387, 0.7064, 0.6844]
+      scale: [0.8141, 0.8141, 0.8141]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-202
+    parent: limb-4
+    transform:
+      translation: [-1.9218, 0.0122, -1.7232]
+      rotation: [-1.8212, 1.2215, 2.1312]
+      scale: [0.8713, 0.8713, 0.8713]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-203
+    parent: leader-a
+    transform:
+      translation: [2.7063, 2.4893, 1.5675]
+      rotation: [0.1941, 0.0333, 0.3136]
+      scale: [0.9041, 0.9041, 0.9041]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-204
+    parent: leader-b
+    transform:
+      translation: [-0.1201, 4.8019, -0.6016]
+      rotation: [2.7529, -0.3629, -2.7566]
+      scale: [1.129, 1.129, 1.129]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-205
+    parent: limb-8
+    transform:
+      translation: [-1.1032, 1.0868, -2.2516]
+      rotation: [-1.971, 1.3076, 2.0043]
+      scale: [0.8074, 0.8074, 0.8074]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-206
+    parent: limb-2
+    transform:
+      translation: [-1.0056, -0.1768, -1.6817]
+      rotation: [2.7407, -0.6396, 2.6451]
+      scale: [0.8908, 0.8908, 0.8908]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-207
+    parent: limb-6
+    transform:
+      translation: [-1.6884, 0.9177, -0.8481]
+      rotation: [2.3024, -1.0405, 2.6179]
+      scale: [0.9261, 0.9261, 0.9261]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-208
+    parent: leader-a
+    transform:
+      translation: [2.0181, 1.3749, -0.4141]
+      rotation: [-0.0172, 1.1571, -0.4043]
+      scale: [0.9787, 0.9787, 0.9787]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-209
+    parent: leader-a
+    transform:
+      translation: [0.6574, 4.1543, 0.8361]
+      rotation: [0.144, 0.2217, 0.3782]
+      scale: [1.0204, 1.0204, 1.0204]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-210
+    parent: limb-2
+    transform:
+      translation: [-0.1848, 0.2164, -1.9182]
+      rotation: [0.1034, 0.6492, 0.3137]
+      scale: [1.1689, 1.1689, 1.1689]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-211
+    parent: limb-5
+    transform:
+      translation: [-0.8966, 0.2652, 2.3443]
+      rotation: [-2.8183, 0.1225, -3.0102]
+      scale: [1.0545, 1.0545, 1.0545]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-212
+    parent: limb-8
+    transform:
+      translation: [-1.5141, 0.9183, -2.9976]
+      rotation: [-3.1034, -0.4305, 3.11]
+      scale: [1.136, 1.136, 1.136]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-213
+    parent: limb-5
+    transform:
+      translation: [-1.3661, 0.4109, 0.5388]
+      rotation: [-2.9225, 0.9003, -3.0325]
+      scale: [0.9594, 0.9594, 0.9594]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-214
+    parent: limb-6
+    transform:
+      translation: [-2.4278, 1.1688, -0.1765]
+      rotation: [0.2019, -1.086, 0.3479]
+      scale: [1.0828, 1.0828, 1.0828]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-215
+    parent: limb-3
+    transform:
+      translation: [3.2378, 0.7985, 0.1805]
+      rotation: [1.6566, 1.1236, -1.274]
+      scale: [1.0886, 1.0886, 1.0886]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-216
+    parent: limb-2
+    transform:
+      translation: [-0.2408, 0.4403, -2.4036]
+      rotation: [3.0457, 0.3327, -2.6559]
+      scale: [0.9716, 0.9716, 0.9716]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-217
+    parent: leader-a
+    transform:
+      translation: [0.3884, 3.4283, 0.2995]
+      rotation: [1.59, 1.0557, -1.099]
+      scale: [1.0742, 1.0742, 1.0742]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-218
+    parent: limb-1
+    transform:
+      translation: [2.2316, -0.6058, 1.9301]
+      rotation: [-2.6124, -0.7056, -2.8066]
+      scale: [1.1792, 1.1792, 1.1792]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-219
+    parent: leader-b
+    transform:
+      translation: [0.8668, 0.7736, 0.2237]
+      rotation: [0.6482, 0.6394, -0.0645]
+      scale: [0.8134, 0.8134, 0.8134]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-220
+    parent: limb-3
+    transform:
+      translation: [1.1097, 1.1036, 1.0032]
+      rotation: [-2.7079, -0.4549, -2.3467]
+      scale: [1.162, 1.162, 1.162]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-221
+    parent: trunk
+    transform:
+      translation: [-1.519, 2.722, 0.1957]
+      rotation: [2.7177, -1.2763, 3.066]
+      scale: [0.8743, 0.8743, 0.8743]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-222
+    parent: leader-a
+    transform:
+      translation: [2.1018, 3.5268, 0.4566]
+      rotation: [1.0504, 1.1882, -1.0587]
+      scale: [0.8704, 0.8704, 0.8704]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-223
+    parent: limb-5
+    transform:
+      translation: [-0.413, 0.9296, 1.418]
+      rotation: [-3.0007, 0.2346, -2.7315]
+      scale: [0.8055, 0.8055, 0.8055]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-224
+    parent: limb-2
+    transform:
+      translation: [1.8408, 0.4428, -1.1636]
+      rotation: [-0.2941, -0.6467, 0.0378]
+      scale: [1.2106, 1.2106, 1.2106]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-225
+    parent: limb-2
+    transform:
+      translation: [0.2258, -0.324, -2.0912]
+      rotation: [-0.4522, 1.4221, 0.0388]
+      scale: [0.8715, 0.8715, 0.8715]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-226
+    parent: limb-3
+    transform:
+      translation: [1.9204, 0.6327, 0.4918]
+      rotation: [-0.0402, 0.4667, 0.1849]
+      scale: [0.8096, 0.8096, 0.8096]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-227
+    parent: trunk
+    transform:
+      translation: [-1.8534, 2.4523, 0.0104]
+      rotation: [3.032, -0.779, 3.1128]
+      scale: [0.9359, 0.9359, 0.9359]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-228
+    parent: limb-5
+    transform:
+      translation: [-2.0682, 0.5162, 0.6341]
+      rotation: [-2.972, 0.9622, -3.0621]
+      scale: [0.9756, 0.9756, 0.9756]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-229
+    parent: limb-4
+    transform:
+      translation: [-1.2863, 0.3595, -1.9191]
+      rotation: [-0.5707, 0.4027, 0.2285]
+      scale: [0.9681, 0.9681, 0.9681]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-230
+    parent: limb-4
+    transform:
+      translation: [-0.9009, 0.1907, -1.4093]
+      rotation: [2.9652, 0.466, 3.0274]
+      scale: [0.8407, 0.8407, 0.8407]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-231
+    parent: leader-a
+    transform:
+      translation: [0.1571, 4.7723, 1.1489]
+      rotation: [-2.2269, -0.9163, -1.7302]
+      scale: [1.0088, 1.0088, 1.0088]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-232
+    parent: trunk-top
+    transform:
+      translation: [-1.5958, 1.5172, 1.1879]
+      rotation: [-2.5151, 0.9245, 3.0296]
+      scale: [0.9431, 0.9431, 0.9431]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-233
+    parent: limb-6
+    transform:
+      translation: [-2.3796, 0.3121, -0.7346]
+      rotation: [3.1235, 1.0183, 3.1133]
+      scale: [1.2378, 1.2378, 1.2378]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-234
+    parent: limb-7
+    transform:
+      translation: [-0.6333, 1.037, 2.7627]
+      rotation: [0.2866, -0.4517, 0.0733]
+      scale: [1.0576, 1.0576, 1.0576]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-235
+    parent: limb-6
+    transform:
+      translation: [-2.9599, 0.0023, -0.548]
+      rotation: [-3.0234, 0.4271, 3.1243]
+      scale: [0.9582, 0.9582, 0.9582]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-236
+    parent: limb-3
+    transform:
+      translation: [1.2061, 0.682, 0.3323]
+      rotation: [-0.2916, -1.3851, 0.1632]
+      scale: [1.1133, 1.1133, 1.1133]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-237
+    parent: leader-b
+    transform:
+      translation: [0.7281, 3.0198, 2.3247]
+      rotation: [-2.3677, -0.926, -2.2518]
+      scale: [1.1236, 1.1236, 1.1236]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-238
+    parent: leader-a
+    transform:
+      translation: [1.5014, 5.0566, 0.8846]
+      rotation: [-0.4314, -0.7375, -0.0735]
+      scale: [1.0968, 1.0968, 1.0968]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-239
+    parent: limb-1
+    transform:
+      translation: [1.2423, 0.2021, 0.9613]
+      rotation: [0.094, -0.0522, 0.3114]
+      scale: [1.2298, 1.2298, 1.2298]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-240
+    parent: leader-b
+    transform:
+      translation: [0.0725, 2.3923, 1.2621]
+      rotation: [-2.6024, -0.214, -2.5234]
+      scale: [1.1384, 1.1384, 1.1384]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-241
+    parent: leader-b
+    transform:
+      translation: [-0.1226, 4.3444, -1.7053]
+      rotation: [-0.0734, 0.3705, 0.5788]
+      scale: [0.8567, 0.8567, 0.8567]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-242
+    parent: limb-4
+    transform:
+      translation: [-0.7866, 0.1853, -0.3828]
+      rotation: [2.2084, -1.1776, 2.4087]
+      scale: [1.1519, 1.1519, 1.1519]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-243
+    parent: limb-8
+    transform:
+      translation: [-0.6463, 0.6238, -1.778]
+      rotation: [2.9785, 0.1862, -3.0517]
+      scale: [1.166, 1.166, 1.166]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-244
+    parent: limb-1
+    transform:
+      translation: [1.7793, 0.1096, 1.4025]
+      rotation: [-2.6697, -1.0307, -2.6301]
+      scale: [1.1494, 1.1494, 1.1494]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-245
+    parent: limb-7
+    transform:
+      translation: [-1.0705, 0.4736, 2.1557]
+      rotation: [-2.8358, -0.0329, 2.975]
+      scale: [0.9277, 0.9277, 0.9277]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-246
+    parent: leader-b
+    transform:
+      translation: [-0.7459, 2.7651, -0.3163]
+      rotation: [1.9022, -1.2681, 2.2716]
+      scale: [0.9213, 0.9213, 0.9213]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-247
+    parent: limb-6
+    transform:
+      translation: [-1.8951, 0.5468, -0.7617]
+      rotation: [2.7967, -1.0584, 2.6333]
+      scale: [0.886, 0.886, 0.886]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-248
+    parent: trunk-top
+    transform:
+      translation: [-0.6402, 1.667, 1.663]
+      rotation: [0.2563, -0.1315, 0.1754]
+      scale: [0.8815, 0.8815, 0.8815]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-249
+    parent: limb-5
+    transform:
+      translation: [-0.6237, 0.1994, 0.7704]
+      rotation: [1.2545, -1.0686, 1.2065]
+      scale: [0.8179, 0.8179, 0.8179]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-250
+    parent: leader-b
+    transform:
+      translation: [2.2102, 2.9244, 3.1343]
+      rotation: [-0.2375, -1.2504, -0.04]
+      scale: [0.9416, 0.9416, 0.9416]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-251
+    parent: leader-b
+    transform:
+      translation: [0.0946, 3.3246, -1.3104]
+      rotation: [3.1097, 0.916, -2.9881]
+      scale: [0.9174, 0.9174, 0.9174]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-252
+    parent: limb-6
+    transform:
+      translation: [-1.9849, 1.0254, -1.1283]
+      rotation: [2.6171, -0.6041, 3.0437]
+      scale: [0.9843, 0.9843, 0.9843]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-253
+    parent: limb-6
+    transform:
+      translation: [-1.4544, 0.5507, -1.0139]
+      rotation: [2.8786, -0.2948, 3.0628]
+      scale: [1.0254, 1.0254, 1.0254]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-254
+    parent: leader-b
+    transform:
+      translation: [1.7719, 4.1754, -1.6703]
+      rotation: [2.6672, 0.385, -2.6112]
+      scale: [0.8595, 0.8595, 0.8595]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-255
+    parent: leader-b
+    transform:
+      translation: [-0.2545, 2.6332, -0.4579]
+      rotation: [2.6738, 0.6586, -2.3702]
+      scale: [1.1912, 1.1912, 1.1912]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-256
+    parent: limb-3
+    transform:
+      translation: [1.4861, 1.1151, 0.4319]
+      rotation: [0.8946, 0.9853, -0.1655]
+      scale: [1.055, 1.055, 1.055]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-257
+    parent: limb-4
+    transform:
+      translation: [0.1659, 0.2764, -0.5822]
+      rotation: [2.9984, 1.0957, -2.7243]
+      scale: [1.1434, 1.1434, 1.1434]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-258
+    parent: leader-b
+    transform:
+      translation: [1.6917, 3.0109, 3.0227]
+      rotation: [0.3937, 0.7364, -0.2473]
+      scale: [0.8533, 0.8533, 0.8533]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-259
+    parent: leader-b
+    transform:
+      translation: [1.2487, 2.9859, -0.7766]
+      rotation: [-0.2558, -0.6197, 0.4563]
+      scale: [0.9494, 0.9494, 0.9494]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-260
+    parent: limb-6
+    transform:
+      translation: [-0.9062, 0.2144, 0.0655]
+      rotation: [-3.006, 0.4698, 3.0578]
+      scale: [0.937, 0.937, 0.937]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-261
+    parent: limb-3
+    transform:
+      translation: [3.2813, 1.342, 0.8812]
+      rotation: [-1.6829, -1.0429, -1.3763]
+      scale: [0.9341, 0.9341, 0.9341]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-262
+    parent: leader-b
+    transform:
+      translation: [0.0867, 2.6187, 2.4465]
+      rotation: [-3.0722, -0.4141, -2.9514]
+      scale: [0.9109, 0.9109, 0.9109]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-263
+    parent: limb-3
+    transform:
+      translation: [3.2844, -0.0506, -0.2123]
+      rotation: [0.0423, -0.2095, 0.1294]
+      scale: [1.1314, 1.1314, 1.1314]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-264
+    parent: leader-a
+    transform:
+      translation: [1.0038, 4.7902, 1.7694]
+      rotation: [0.2803, -0.2564, 0.4272]
+      scale: [1.1028, 1.1028, 1.1028]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-265
+    parent: limb-7
+    transform:
+      translation: [-2.2069, 1.3065, 0.8682]
+      rotation: [3.003, 0.6757, -2.9566]
+      scale: [1.1102, 1.1102, 1.1102]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-266
+    parent: leader-a
+    transform:
+      translation: [0.924, 3.7809, -0.7148]
+      rotation: [-0.6766, -0.7278, 0.1518]
+      scale: [0.8392, 0.8392, 0.8392]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-267
+    parent: limb-2
+    transform:
+      translation: [0.4815, 0.4758, -1.5091]
+      rotation: [3.0838, 1.3294, -2.8426]
+      scale: [0.8192, 0.8192, 0.8192]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-268
+    parent: trunk
+    transform:
+      translation: [-2.5555, 2.4586, 1.0691]
+      rotation: [0.4572, -0.4509, 0.5488]
+      scale: [1.0364, 1.0364, 1.0364]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-269
+    parent: limb-7
+    transform:
+      translation: [-1.3225, 1.5889, 2.2605]
+      rotation: [0.7542, -1.2119, 0.9569]
+      scale: [1.2026, 1.2026, 1.2026]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-270
+    parent: limb-4
+    transform:
+      translation: [-0.7899, -0.0433, -1.8704]
+      rotation: [-0.0073, 0.1573, 0.0607]
+      scale: [1.1778, 1.1778, 1.1778]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-271
+    parent: limb-7
+    transform:
+      translation: [-1.2703, 1.07, 1.0812]
+      rotation: [-1.8891, 1.3542, 1.9081]
+      scale: [1.0174, 1.0174, 1.0174]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-272
+    parent: limb-5
+    transform:
+      translation: [1.8657, -0.051, 2.1006]
+      rotation: [1.0814, 1.1679, -0.885]
+      scale: [0.9228, 0.9228, 0.9228]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-273
+    parent: limb-5
+    transform:
+      translation: [0.4119, 0.9855, 3.7297]
+      rotation: [-2.4334, -1.2233, -2.0673]
+      scale: [1.0331, 1.0331, 1.0331]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-274
+    parent: limb-5
+    transform:
+      translation: [0.4198, 0.4382, 2.2859]
+      rotation: [-2.6595, -1.0574, -2.6011]
+      scale: [1.2398, 1.2398, 1.2398]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-275
+    parent: limb-5
+    transform:
+      translation: [-0.223, 0.5562, 1.0825]
+      rotation: [-2.7805, 0.0575, -2.6879]
+      scale: [1.2009, 1.2009, 1.2009]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-276
+    parent: leader-a
+    transform:
+      translation: [1.429, 4.52, -0.2408]
+      rotation: [-0.0435, -0.5255, 0.574]
+      scale: [1.0204, 1.0204, 1.0204]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-277
+    parent: leader-a
+    transform:
+      translation: [1.5787, 1.8537, -0.1704]
+      rotation: [1.3569, 1.0911, -0.7814]
+      scale: [1.1058, 1.1058, 1.1058]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-278
+    parent: limb-2
+    transform:
+      translation: [0.1562, -0.2305, -3.1045]
+      rotation: [2.8646, 0.7496, -2.8201]
+      scale: [1.1599, 1.1599, 1.1599]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-279
+    parent: limb-3
+    transform:
+      translation: [2.4429, 0.7526, 0.5601]
+      rotation: [0.4257, 0.7725, -0.0219]
+      scale: [1.0903, 1.0903, 1.0903]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-280
+    parent: limb-3
+    transform:
+      translation: [2.2718, 0.777, -0.1585]
+      rotation: [2.7742, 1.1471, -2.6238]
+      scale: [1.1065, 1.1065, 1.1065]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-281
+    parent: leader-b
+    transform:
+      translation: [2.0392, 2.4556, -2.5537]
+      rotation: [2.9511, 0.7743, -2.8868]
+      scale: [1.0994, 1.0994, 1.0994]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-282
+    parent: leader-b
+    transform:
+      translation: [1.3765, 3.8863, -1.9523]
+      rotation: [2.7927, 0.1416, -2.6863]
+      scale: [1.0291, 1.0291, 1.0291]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-283
+    parent: leader-a
+    transform:
+      translation: [0.8047, 1.2541, -0.6775]
+      rotation: [2.2942, 0.906, -2.1483]
+      scale: [0.8439, 0.8439, 0.8439]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-284
+    parent: leader-b
+    transform:
+      translation: [1.7743, 2.5979, -1.9139]
+      rotation: [-0.2363, 0.037, 0.0655]
+      scale: [1.0155, 1.0155, 1.0155]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-285
+    parent: limb-4
+    transform:
+      translation: [-2.0651, -0.2306, -2.7945]
+      rotation: [-0.5157, 0.3216, 0.276]
+      scale: [1.0472, 1.0472, 1.0472]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-286
+    parent: leader-a
+    transform:
+      translation: [1.1499, 4.1454, -1.0221]
+      rotation: [-0.2344, -0.1228, 0.4265]
+      scale: [1.0939, 1.0939, 1.0939]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-287
+    parent: leader-b
+    transform:
+      translation: [-0.1588, 3.7485, -0.9345]
+      rotation: [3.0371, -0.2425, -2.6419]
+      scale: [0.8002, 0.8002, 0.8002]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-288
+    parent: leader-b
+    transform:
+      translation: [1.4757, 2.663, -1.2656]
+      rotation: [0.1628, 0.0948, -0.0726]
+      scale: [0.8093, 0.8093, 0.8093]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-289
+    parent: limb-8
+    transform:
+      translation: [-0.7451, 1.3423, -3.1625]
+      rotation: [2.7137, 0.3838, -2.7171]
+      scale: [0.8731, 0.8731, 0.8731]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-290
+    parent: limb-4
+    transform:
+      translation: [1.2061, 0.8126, -2.1087]
+      rotation: [-0.2983, 0.2804, 0.1285]
+      scale: [1.2235, 1.2235, 1.2235]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-291
+    parent: limb-2
+    transform:
+      translation: [-0.1508, 0.1584, -1.3973]
+      rotation: [3.0926, 0.4815, -3.0688]
+      scale: [1.0478, 1.0478, 1.0478]
+    mesh:
+      model: models/trees/beech-twig.glb
+  - id: branch-292
+    parent: leader-a
+    transform:
+      translation: [-0.204, 0.8368, -0.0811]
+      rotation: [2.9205, -0.8627, -2.9843]
+      scale: [1.2449, 1.2449, 1.2449]
+    mesh:
+      model: models/trees/beech-twig.glb

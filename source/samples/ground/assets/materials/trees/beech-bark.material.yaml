@@ -1,0 +1,15 @@
+# A beech's bark, smooth and grey, with lichen (scripts/make-tree-models.py). One repeat of the texture is a metre
+# on a trunk, and as much less on thinner wood as brings it round whole.
+version: 1
+program: mesh
+parameters:
+  # The orm map has the roughness.
+  - name: metallicRoughness
+    value: [0, 1, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/trees/beech-bark/beech-bark-color.ktx2
+  - slot: orm
+    path: textures/trees/beech-bark/beech-bark-orm.ktx2
+  - slot: normal
+    path: textures/trees/beech-bark/beech-bark-normal.ktx2

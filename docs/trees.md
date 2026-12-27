@@ -1,7 +1,7 @@
 # Trees
 
-How trees are to be made and drawn: what others do, the tools an artist has, and the way chosen. Nothing of it is built yet;
-[J173](kanban/01-to-do/rendering/p2-ft-j173-trees-from-parts.md) builds the first tree. Looked into on 2026-12-28, from the makers' own pages but
+How trees are to be made and drawn: what others do, the tools an artist has, and the way chosen. The [first tree](#the-first-tree) is made, and drawn as
+any models are; [J173](kanban/01-to-do/rendering/p2-ft-j173-trees-from-parts.md) goes on to a wood of it. The rest was looked into on 2026-12-28, from the makers' own pages but
 where it says otherwise. Prices and licences change, so read them again before buying.
 
 ## The technique
@@ -49,3 +49,34 @@ was not read. They are made for Unreal's editor, and their file formats are not 
    exporter writes one mesh for many places.
 3. **Voxels or pictures** for far off, settled with that tree (J136d).
 4. **Then a tool** to make many: The Grove if its licence allows a game, or Megaplants if they come out of Unreal cleanly.
+
+## The first tree
+
+A beech some 11 m tall and 10 across, made whole by `scripts/make-tree-models.py`, the same bytes each run. The script says how it grows.
+
+| File, of the ground sample | What it is |
+| --- | --- |
+| `models/trees/beech-trunk.glb` | The trunk and its limbs, on a skeleton of 12 bones: the trunk's two, its two leaders' and the eight heaviest limbs' |
+| `models/trees/beech-branch.glb`, `-spray`, `-twig` | The branches: fine wood, and leaves of six triangles, folded along the rib. The stem goes along +X from the origin |
+| `groups/trees/beech.yaml` | The places: an entity at each bone's head, and each branch under its bone's |
+| `materials/trees`, `textures/trees` | Bark, a metre a repeat, and sixteen leaves' surfaces in an image, both at about the ground's texels to a metre |
+| `build/trees/beech.blend`, not committed | The tree whole, its branches as instances hung from the bones, to look at and edit |
+
+| Part | Placed | Triangles, level by level | Kilobytes before the cook, level by level | Cooked: the model, its meshlets |
+| --- | --- | --- | --- | --- |
+| Trunk | 1 | 14,197, 5,843, 2,550, 432 | 624, 286, 136, 23 | 519, none |
+| Branch | 104 | 2,058, 864, 366, 102 | 102, 60, 27, 8 | 144, 283 |
+| Spray | 74 | 1,182, 518, 242, 64 | 59, 35, 17, 5 | 94, 161 |
+| Twig | 115 | 492, 210, 120, 30 | 25, 15, 8, 2 | 52, 60 |
+
+The tree whole has 293 places and 372,277 triangles at its finest. Merged into one mesh, that level alone would be 18.4 MB before the cook; the parts'
+finest levels are 0.8 MB, and all their levels 1.5 MB.
+
+A scene places it with `group: groups/trees/beech.yaml`. Nothing in the sample does yet: each branch is an entity, which is what J173 takes away.
+
+**What is wrong with it:**
+
+- **Far off, by meshlets, it loses its leaves.** At 66 m the crown is nearly bare, while with `--no-meshlets` the script's own levels keep it whole: they
+  leave leaves out and make the rest larger. The meshlets' cut thins the leaves and makes up for none.
+- **No light comes through a leaf,** so against the sun the crown is dark, with white glints ([J133e](kanban/01-to-do/rendering/p4-ft-j133e-pot-plants.md)).
+- **It is still,** and nothing collides with it.
