@@ -41,35 +41,6 @@ void Draw(
 }
 
 
-// Its tiles and its group, under it: none of them where one could not be placed.
-void Load(
-    Scene &scene, Resource::ResourceManager &resources, entt::entity entity,
-    const Geometry::TerrainIndex &index, const Geometry::TerrainCluster &cluster)
-{
-	entt::registry &registry = scene.Registry();
-	if (!cluster.group.empty())
-		try
-		{
-			// An id has no slash (docs/scene.md, "Groups").
-			std::string id = cluster.group;
-			std::ranges::replace(id, '/', '-');
-			scene.AddGroup(id, cluster.group, {}, entity);
-		}
-		catch (const std::exception &error)
-		{
-			Core::Log(
-			    Core::Severity::Error, kTerrain, "{}: its cluster is left as its far model: {}",
-			    cluster.group, error.what());
-			return;
-		}
-	const glm::dvec3 corner = Geometry::PlaceOf(index, cluster);
-	for (const Geometry::TerrainTile &tile : cluster.tiles)
-		Draw(
-		    registry, Build(registry, entity, Geometry::PlaceOf(index, tile) - corner), tile.model,
-		    resources);
-}
-
-
 // All that is under it and not the far model itself.
 void LetGo(Scene &scene, entt::entity entity)
 {
@@ -79,6 +50,36 @@ void LetGo(Scene &scene, entt::entity entity)
 			under.push_back(child);
 	for (const entt::entity child : under)
 		scene.DestroyTree(child);
+}
+
+
+// Its tiles and its groups, under it: none of them where one could not be placed.
+void Load(
+    Scene &scene, Resource::ResourceManager &resources, entt::entity entity,
+    const Geometry::TerrainIndex &index, const Geometry::TerrainCluster &cluster)
+{
+	entt::registry &registry = scene.Registry();
+	for (const std::string &group : cluster.groups)
+		try
+		{
+			// An id has no slash (docs/scene.md, "Groups").
+			std::string id = group;
+			std::ranges::replace(id, '/', '-');
+			scene.AddGroup(id, group, {}, entity);
+		}
+		catch (const std::exception &error)
+		{
+			Core::Log(
+			    Core::Severity::Error, kTerrain, "{}: its cluster is left as its far model: {}", group,
+			    error.what());
+			LetGo(scene, entity);
+			return;
+		}
+	const glm::dvec3 corner = Geometry::PlaceOf(index, cluster);
+	for (const Geometry::TerrainTile &tile : cluster.tiles)
+		Draw(
+		    registry, Build(registry, entity, Geometry::PlaceOf(index, tile) - corner), tile.model,
+		    resources);
 }
 } // namespace
 

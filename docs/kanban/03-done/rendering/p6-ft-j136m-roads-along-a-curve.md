@@ -46,6 +46,6 @@ curve's own handles in the file; the strip in the ground's program and not a dec
 - A node dragged shows on the ground at once, and dragged back leaves it as it was, the heights saved untouched.
 
 **Left out:** bridges and tunnels, kerbs, a road that closes on itself, and a crossing's own lines, with a junction and a bridge in the sample, went to
-[J168](../../01-to-do/rendering/p6-ft-j168-bridges-kerbs-and-rings.md). Roads that cross are mixed and plain there, and tested, but the sample has none.
+[J168](p6-ft-j168-bridges-kerbs-and-rings.md). Roads that cross are mixed and plain there, and tested, but the sample has none.
 
 **Not seen:** the road tools in a window, by hand. Blender without one ran the same operators, and moved the nodes itself. What the strip costs a frame was not timed.

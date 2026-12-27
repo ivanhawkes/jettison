@@ -110,9 +110,13 @@ proving ground's south edge at x 84, z 37, bridges the dip's east side by 3 m of
 in the eastern hills, where it is cut into them, and comes back down to the grid's east edge at x 112, z -56, banked where it
 turns. `sequence road` looks along it.
 
+A second road, some 110 m long (`defs/roads/hills/bridge.yaml`), leaves it at x 77, z 98 and crosses the dip on a [bridge](terrain.md#bridges-and-what-stands-beside-a-road), 7 m over
+its bottom, with room to drive beneath. It comes round to the grid's south edge at x 10, z 37, with a barrier and a kerb along its bend and posts after that. `sequence bridge` looks at it from
+above. `scripts/make-road-models.py` makes the post, the barrier and the kerb.
+
 The hills are laid of the [test content's materials](terrain.md#materials): grass, bare dirt from 17 degrees, in patches and
 round the grid, rock from 24, and a gravel track from the walker's way behind the start, round the lander's pad, to the top of the hill.
-`scripts/make-ground-paint.py` paints them, all but the road. The two scripts write over what is
+`scripts/make-ground-paint.py` paints them, all but the roads. The two scripts write over what is
 [made in Blender](terrain.md#ground-made-in-blender) since. Each has a surface of its own, and the walker's steps a sound for each (`defs/sounds`): his
 stroll ends across the gravel. `sequence track` looks at the track's edge.
 
@@ -254,6 +258,7 @@ a session over the sample's content, as the shell does, and checks that:
 - it drives over the hill, the rolling ground, the dip, the rough stretch and the bank, and across the joins, its
   wheels down and within 21 mm of the ground that is drawn, as every place on the hills is; and a world saved
   there goes on to the same bits, pinned to a state hash;
+- it drives the first road from end to end, and turns off it onto the second, over the bridge and out onto the grid, its wheels down and on tarmac;
 - its wheels are drawn rolled by the ground covered, on their springs, and do not roll as it is moved sideways;
 - a save taken anywhere in a drive, turning, braking, with a wheel over a hole or at rest, carries the rover on
   to the same bits;

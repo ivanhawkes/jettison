@@ -1,0 +1,13 @@
+# A concrete deck with a kerb and a parapet either side (docs/terrain.md, "Bridges, and what stands beside a road"). The
+# outline is of its right side, in metres out from the road's edge and up from its surface: up the kerb, over the
+# parapet, down its outside and in under the road. The left is the same.
+version: 1
+material: concrete
+outline:
+  - {out: 0, up: 0.12}
+  - {out: 0.3, up: 0.12}
+  - {out: 0.35, up: 0.9}
+  - {out: 0.6, up: 0.9}
+  - {out: 0.65, up: -0.35}
+  - {out: -0.6, up: -0.55}
+  - {out: -1, up: -1.1}

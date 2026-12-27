@@ -10,6 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, '..', '..', 'samples', 'ground', 'assets')
 LIBRARY = os.path.join(HERE, '..', '..', 'test', 'content')
 ROADS = os.path.join(HERE, '..', 'cook', 'tests', 'data', 'road')
+BRIDGE = 'defs/roads/hills/bridge.yaml'
 CLUSTERS = ('r-1-c-1', 'r-1-c0', 'r0-c-1', 'r0-c0')
 
 
@@ -216,7 +217,7 @@ class Layout:
     def nested(self, **_):
         return self
 
-    column = grid_flow = nested
+    column = row = grid_flow = nested
 
     def separator(self):
         pass
@@ -312,7 +313,14 @@ def blender_panel(content):
     bpy.ops.ground.road(name=ground.road_objects()[0].name)
     assert draw(ground, 'GROUND_PT_roads') == [
         ('New Road', False), ('ring', True), 'Selected nodes', 'Width', 'Bank', 'Shoulder', ('Set on Ground', False),
-        'The whole road', 'Name', 'Material', 'Shoulder', 'Lines', 'Repeat', 'Steepest', 'Most Bank', 'Show Roads']
+        'Select two nodes for a bridge or posts', 'The whole road', 'Name', 'Material', 'Shoulder', 'Lines', 'Repeat',
+        'Steepest', 'Most Bank', 'Ring', 'Show Roads']
+    for point in road_points(ground)[:2]:
+        point.select_control_point = True
+    bpy.ops.ground.mark(key='left', name='posts')
+    assert draw(ground, 'GROUND_PT_roads')[7:15] == [
+        'Between the selected nodes', ('concrete, bridge', False), ('barrier, left', False), ('barrier, right', False),
+        ('kerb, left', False), ('kerb, right', False), ('posts, left', True), ('posts, right', False)]
     assert draw(ground, 'GROUND_PT_folders') == ['Library', 'Live', 'ktx']
     ground.close_cluster()
     assert draw(ground, 'GROUND_PT_ground') == [('Open Ground', False)]
@@ -348,19 +356,20 @@ def blender_road_formula(_):
     import numpy
     sys.path.insert(0, os.path.join(HERE, 'addons'))
     import jettison_ground as ground
-    roads = [ground.read_road(os.path.join(ROADS, f'{name}.yaml')) for name in ('bend', 'cross')]
-    table = numpy.loadtxt(os.path.join(ROADS, 'places.txt'))
-    along_x, along_z = numpy.unique(table[:, 0]), numpy.unique(table[:, 1])
-    found = ground.laid_over(roads, along_x, along_z, 2.0)
-    at = numpy.searchsorted(along_z, table[:, 1]) * len(along_x) + numpy.searchsorted(along_x, table[:, 0])
-    share, height, _ = found['road'][at].T
-    own = table[:, 2]
-    strip = found['strip road-strip'][at]
-    strip[strip[:, 2] <= 0.0] = (0.0, 0.0, -1.0)
-    ours = numpy.column_stack((
-        own + (height - own) * share, numpy.clip(found['road tarmac'][at], 0.0, 1.0),
-        numpy.clip(found['shoulder gravel'][at], 0.0, 1.0), strip))
-    assert len(table) > 250 and numpy.abs(ours - table[:, 3:]).max() < 0.001
+    for names, places in ((('bend', 'cross'), 'places.txt'), (('ring',), 'ring-places.txt')):
+        roads = [ground.read_road(os.path.join(ROADS, f'{name}.yaml')) for name in names]
+        table = numpy.loadtxt(os.path.join(ROADS, places))
+        along_x, along_z = numpy.unique(table[:, 0]), numpy.unique(table[:, 1])
+        found = ground.laid_over(roads, along_x, along_z, 2.0)
+        at = numpy.searchsorted(along_z, table[:, 1]) * len(along_x) + numpy.searchsorted(along_x, table[:, 0])
+        share, height, _ = found['road'][at].T
+        own = table[:, 2]
+        strip = found['strip road-strip'][at]
+        strip[strip[:, 2] <= 0.0] = (0.0, 0.0, -1.0)
+        ours = numpy.column_stack((
+            own + (height - own) * share, numpy.clip(found['road tarmac'][at], 0.0, 1.0),
+            numpy.clip(found['shoulder gravel'][at], 0.0, 1.0), strip))
+        assert len(table) > 250 and numpy.abs(ours - table[:, 3:]).max() < 0.001
 
 
 def blender_road(content):
@@ -422,15 +431,12 @@ def blender_road_made(content):
     points = curve.data.splines[0].bezier_points
     assert [point.select_control_point for point in points] == [False, True]
     assert curve.jettison_road.file == 'road' and shown(obj).any()
-    # Two of one name, a closed one and one in two parts are refused, and nothing is written.
+    # Two of one name and one in two parts are refused, and nothing is written.
     curve.jettison_road.file = 'ring'
     refused(bpy.ops.ground.save, 'two roads are named ring')
     curve.jettison_road.file = 'The Road'
     refused(bpy.ops.ground.save, 'small letters')
     curve.jettison_road.file = 'spur'
-    curve.data.splines[0].use_cyclic_u = True
-    refused(bpy.ops.ground.save, 'cannot be closed')
-    curve.data.splines[0].use_cyclic_u = False
     bpy.ops.object.mode_set(mode='OBJECT')
     more = curve.data.splines.new('BEZIER')
     refused(bpy.ops.ground.save, 'one Bezier curve')
@@ -451,6 +457,76 @@ def blender_road_made(content):
     assert not shown(obj)[:, 250:].any()
     assert bpy.ops.ground.save() == {'FINISHED'}
     assert os.listdir(folder) == ['spur.yaml'] and ground.save_cluster(obj) == ({}, [])
+
+
+def blender_bridge(content):
+    bpy, ground, obj = start(content, (0, 0))
+    curve, = (each for each in ground.road_objects() if each.jettison_road.file == 'bridge')
+    points = curve.data.splines[0].bezier_points
+    path = os.path.join(content, BRIDGE)
+
+    def marks():
+        return [(node['bridge'], node['left'], node['right']) for node in ground.road_of(curve)['nodes']]
+
+    def select(*wanted):
+        for index, point in enumerate(curve.data.splines[0].bezier_points):
+            point.select_control_point = point.select_left_handle = point.select_right_handle = index in wanted
+
+    # As its file has it, and the ground under it left alone, with the bridge and the posts to be seen.
+    assert obj.jettison_ground.roads_wrong == '' and ground.changed_files(obj, []) == {}
+    was = marks()
+    assert was[:4] == [('', [], []), ('concrete', [], []), ('concrete', [], []), ('', ['barrier'], ['kerb', 'posts'])]
+    assert abs(shown(obj)[80:110, 47]).max() == 0.0 and shown(obj)[98, 74] > 3.0
+    built, = (each for each in bpy.data.collections['Jettison roads'].objects if each.type == 'MESH')
+    deck = [corner.co for corner in built.data.vertices if abs(corner.co.x - 47.0) < 0.3]
+    assert len(built.data.polygons) > 1000 and len(built.data.edges) > 1000
+    assert abs(max(point.z for point in deck) - 2.1) < 0.02 and min(point.z for point in deck) < 0.2
+    # A mark is of the stretches between the nodes selected, and goes as it came.
+    bpy.ops.ground.road(name=curve.name)
+    select(4, 5, 6)
+    assert bpy.ops.ground.mark(key='bridge', name='concrete') == {'FINISHED'}
+    assert [mark[0] for mark in marks()] == ['', 'concrete', 'concrete', '', 'concrete', 'concrete', '']
+    assert marks()[4][1:] == was[4][1:] and abs(curve.jettison_road.bank - 4.0) < 1.0e-4
+    curve.jettison_road.bank = 2.0
+    assert marks()[4][0] == 'concrete' and [round(node['bank'], 3) for node in ground.road_of(curve)['nodes']][4:] == [2, 2, 2]
+    curve.jettison_road.bank = 0.0
+    points = curve.data.splines[0].bezier_points
+    select(4)
+    curve.jettison_road.bank = 4.0
+    refused(lambda: bpy.ops.ground.mark(key='bridge', name='concrete'), 'two nodes')
+    select(4, 5, 6)
+    refused(lambda: bpy.ops.ground.mark(key='bridge', name='none'), 'there is no bridge none')
+    assert bpy.ops.ground.mark(key='bridge', name='concrete') == {'FINISHED'}
+    assert marks() == was and ground.changed_files(obj, []) == {}
+    # A node put between two has the marks of the one before it, and one taken away takes its own along.
+    select(3, 4)
+    assert bpy.ops.curve.subdivide() == {'FINISHED'}
+    assert marks() == [*was[:4], was[3], *was[4:]]
+    assert max(abs(node['bank']) for node in ground.road_of(curve)['nodes']) <= 4.0
+    select(4)
+    assert bpy.ops.curve.delete(type='VERT') == {'FINISHED'} and marks() == was
+    # What it is marked with and is not there is said.
+    os.remove(os.path.join(content, 'defs', 'roadside', 'kerb.yaml'))
+    ground.show_again()
+    assert 'road bridge: there is no defs/roadside/kerb.yaml' in obj.jettison_ground.roads_wrong
+    # Closed, it is a ring in its file and when it is opened again.
+    curve.jettison_road.closed = True
+    assert curve.data.splines[0].use_cyclic_u
+    bpy.context.active_object.data.update_tag()
+    assert shown(obj)[60, 40:44].any()
+    assert bpy.ops.ground.save() == {'FINISHED'} and 'closed: true' in open(path, encoding='utf-8').read()
+    assert ground.save_cluster(obj) == ({}, [])
+    assert bpy.ops.ground.open(filepath=obj.jettison_ground.path, row=0, column=0) == {'FINISHED'}
+    curve, = (each for each in ground.road_objects() if each.jettison_road.file == 'bridge')
+    assert curve.jettison_road.closed and ground.changed_files(ground.ground_object(), []) == {}
+    assert {point.handle_left_type for point in curve.data.splines[0].bezier_points} == {'AUTO'}
+    # A bridge from its last node to its first, but not all the way round.
+    bpy.ops.ground.road(name=curve.name)
+    select(0, 6)
+    assert bpy.ops.ground.mark(key='bridge', name='concrete') == {'FINISHED'} and marks()[6][0] == 'concrete'
+    select(*range(7))
+    assert bpy.ops.ground.mark(key='bridge', name='concrete') == {'FINISHED'}
+    refused(bpy.ops.ground.save, 'cannot be a bridge all the way round')
 
 
 def blender_yaml(content):
@@ -490,6 +566,8 @@ def content(tmp_path):
     root = tmp_path / 'content'
     for folder in ('terrain', 'materials', 'textures', 'defs'):
         shutil.copytree(os.path.join(ASSETS, folder), root / folder)
+    # One road alone, so that what a node of it does is not shared with another there.
+    (root / BRIDGE).unlink()
     return root
 
 
@@ -570,6 +648,13 @@ def test_a_road_is_shown_as_its_nodes_are_moved_and_the_ground_stays_its_own(con
     before = files_of(content)
     run('road', content)
     assert {name for name, saved in files_of(content).items() if saved != before[name]} == {'road ring.yaml'}
+
+
+def test_a_road_has_a_bridge_and_posts_and_is_closed(content):
+    shutil.copyfile(os.path.join(ASSETS, BRIDGE), content / BRIDGE)
+    before = files_of(content)
+    run('bridge', content)
+    assert {name for name, saved in files_of(content).items() if saved != before[name]} == {'road bridge.yaml'}
 
 
 def test_a_road_is_made_and_taken_away(content):

@@ -1,0 +1,7 @@
+# A steel barrier, its lengths of 4 m end to end.
+version: 1
+model: models/road/barrier.glb
+out: 0.6
+every: 4
+joined: true
+solid: true

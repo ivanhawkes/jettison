@@ -1,6 +1,5 @@
 #include <jettison/geometry/Terrain.h>
 
-#include <fastgltf/core.hpp>
 #include <glm/ext/vector_int2_sized.hpp>
 #include <glm/geometric.hpp>
 #include <glm/vec2.hpp>
@@ -253,50 +252,6 @@ std::vector<std::uint32_t> Simplify(
 }
 
 
-// The one mesh of a tile or a far model, of the one material its cook binds.
-std::vector<std::byte> WriteModel(
-    std::span<const glm::vec3> positions, std::span<const glm::vec3> normals,
-    std::span<const std::uint32_t> triangles, std::string_view name)
-{
-	fastgltf::Asset asset;
-	GltfBuilder builder{asset};
-	const std::size_t position =
-	    builder.Add(positions, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
-	SetBoundsOf(asset.accessors[position], {&positions.front().x, positions.size() * 3}, 3);
-	const std::size_t normal =
-	    builder.Add(normals, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
-	fastgltf::Primitive primitive{};
-	primitive.type = fastgltf::PrimitiveType::Triangles;
-	primitive.attributes.push_back({"POSITION", position});
-	primitive.attributes.push_back({"NORMAL", normal});
-	primitive.indicesAccessor =
-	    builder.Add(triangles, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::UnsignedInt);
-	primitive.materialIndex = 0;
-	fastgltf::Material material{};
-	material.name = kTerrainMaterial;
-	asset.materials.push_back(std::move(material));
-	fastgltf::Mesh mesh{};
-	mesh.name = name;
-	mesh.primitives.push_back(std::move(primitive));
-	asset.meshes.push_back(std::move(mesh));
-	fastgltf::Node node{};
-	node.name = name;
-	node.meshIndex = 0;
-	asset.nodes.push_back(std::move(node));
-	asset.scenes.push_back({{std::size_t{0}}, std::string{name}});
-	asset.defaultScene = 0;
-	builder.Finish();
-	fastgltf::Exporter exporter;
-	auto written = exporter.writeGltfBinary(asset);
-	if (written.error() != fastgltf::Error::None)
-		throw std::runtime_error(
-		    std::format(
-		        "Terrain {}: fastgltf could not write it ({})", name,
-		        fastgltf::getErrorMessage(written.error())));
-	return std::move(written.get().output);
-}
-
-
 // The positions of a patch's own samples, its corner at the origin.
 std::vector<glm::vec3> PositionsOf(const TerrainPatch &patch, std::string_view name)
 {
@@ -400,7 +355,7 @@ void RegisterTerrainTypes()
 		    .Field<&TerrainCluster::lowest>("lowest", Attribute::Saved)
 		    .Field<&TerrainCluster::highest>("highest", Attribute::Saved)
 		    .Field<&TerrainCluster::far>("far", Attribute::Saved)
-		    .Field<&TerrainCluster::group>("group", Attribute::Saved)
+		    .Field<&TerrainCluster::groups>("groups", Attribute::Saved)
 		    .Field<&TerrainCluster::collision>("collision", Attribute::Saved)
 		    .Field<&TerrainCluster::tiles>("tiles", Attribute::Saved);
 		RegisterType<TerrainIndex>("Terrain.Index")
@@ -455,7 +410,9 @@ std::vector<std::byte> TerrainTileModel(const TerrainPatch &patch, std::string_v
 		}
 	triangles = Simplify(patch, positions, normals, triangles);
 
-	return WriteModel(positions, normals, triangles, name);
+	const ModelPart ground{
+	    std::string{kTerrainMaterial}, positions, std::move(normals), {}, std::move(triangles)};
+	return WriteModel({&ground, 1}, name);
 }
 
 
@@ -601,6 +558,12 @@ std::vector<std::byte> TerrainFarModel(const TerrainPatch &patch, std::string_vi
 	pack(positions);
 	pack(normals);
 	meshopt_remapIndexBuffer(triangles.data(), triangles.data(), triangles.size(), remap.data());
-	return WriteModel(positions, normals, triangles, name);
+	const ModelPart far{
+	    std::string{kTerrainMaterial},
+	    std::move(positions),
+	    std::move(normals),
+	    {},
+	    std::move(triangles)};
+	return WriteModel({&far, 1}, name);
 }
 } // namespace Jettison::Geometry

@@ -11,6 +11,9 @@
 #include <string_view>
 #include <vector>
 
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
+
 #include <jettison/geometry/GltfFile.h>
 
 namespace Jettison::Geometry
@@ -56,6 +59,21 @@ class GltfBuilder
 	std::vector<std::byte> m_bin;
 	std::size_t m_fallbackLength{0};
 };
+
+// The triangles of one material of a model, by its name, with a normal a vertex, and a texture
+// coordinate or none at all.
+struct ModelPart
+{
+	std::string material;
+	std::vector<glm::vec3> positions;
+	std::vector<glm::vec3> normals;
+	std::vector<glm::vec2> uvs;
+	std::vector<std::uint32_t> triangles;
+};
+
+// A GLB of one node, at the origin, with one mesh of those parts. The same parts give the same bytes.
+// Throws std::runtime_error naming the model for one fastgltf cannot write.
+std::vector<std::byte> WriteModel(std::span<const ModelPart> parts, std::string_view name);
 
 // An accessor's least and greatest value of each component, which glTF requires of a POSITION, a morph
 // target's included, and of a clip's times.

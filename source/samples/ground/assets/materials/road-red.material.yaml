@@ -1,0 +1,8 @@
+# The roadside post's band (scripts/make-road-models.py names its material so), bound by name in the cook.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.55, 0.03, 0.02, 1]
+  - name: metallicRoughness
+    value: [0, 0.5, 0, 0]

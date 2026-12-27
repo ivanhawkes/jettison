@@ -133,6 +133,13 @@ class TerrainField
 
 	bool Has(const GridPlace &cluster) const;
 
+	// The ground's height at a place by x and z, on the triangles it is stood on by, none where there
+	// is none.
+	std::optional<double> Height(const glm::dvec2 &place) const;
+
+	// The cluster a place is on, there or not.
+	GridPlace ClusterAt(const glm::dvec2 &place) const;
+
   private:
 	std::optional<std::uint16_t> At(std::int64_t row, std::int64_t column) const;
 

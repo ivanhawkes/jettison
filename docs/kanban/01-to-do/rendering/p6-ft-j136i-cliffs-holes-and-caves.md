@@ -22,6 +22,8 @@ Rock that overhangs and ground that opens, as models set into the field.
 - **The ground's materials on any model,** by its place in the tile, so that a cliff or a boulder matches the ground
   it stands in.
 - **A cave** is a model from Blender with its own collision, its mouth over the hole.
+- **A tunnel** under a road is the same with two mouths. A stretch of road could be marked with it as with a [bridge](../../../terrain.md#bridges-and-what-stands-beside-a-road), and the holes
+  be made by the cook.
 
 **Done when** the rover drives into a cave through a hole in a hillside and out again, and a cliff that overhangs
 shows no change of material where it meets the ground.

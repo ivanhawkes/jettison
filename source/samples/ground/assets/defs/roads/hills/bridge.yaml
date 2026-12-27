@@ -1,0 +1,17 @@
+# The sample's second road, laid in Blender (docs/sample-game.md, "The road"): from the first one, where that runs over
+# the dip's side, across the dip on a bridge and round to the proving ground's south edge.
+version: 1
+material: tarmac
+shoulder: gravel
+strip: road-strip
+repeat: 16
+steepest: 8
+mostBank: 8
+nodes:
+  - {place: [77, 0.3, 98], in: [0, 0], out: [-1.952, 0], width: 8, bank: 0, shoulder: 10}
+  - {place: [72, 0.35, 98], in: [1.948, 0.116], out: [-9.741, -0.582], width: 8, bank: 0, shoulder: 10, bridge: concrete}
+  - {place: [47, 1.2, 95], in: [9.61, 2.094], out: [-10.019, -2.183], width: 8, bank: 0, shoulder: 8, bridge: concrete}
+  - {place: [22, 0.3, 87], in: [7.841, 6.603], out: [-7.745, -6.522], width: 8, bank: 0, shoulder: 8, left: [barrier], right: [kerb, posts]}
+  - {place: [10, 0, 64], in: [2.412, 9.837], out: [-1.487, -6.067], width: 8, bank: 4, shoulder: 6, left: [posts], right: [posts]}
+  - {place: [10, 0, 48], in: [0, 6.247], out: [0, -4.295], width: 8, bank: 0, shoulder: 6, left: [posts], right: [posts]}
+  - {place: [10, 0, 37], in: [0, 4.295], out: [0, 0], width: 8, bank: 0, shoulder: 6}

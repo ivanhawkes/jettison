@@ -232,7 +232,12 @@ TEST_CASE("A cluster's group comes and goes with it, and one that is broken leav
 	                                       "{translation: [3, 4, 5]}\n    mesh: {shape: box, "
 	                                       "color: [1, 1, 1]}\n");
 	Geometry::TerrainIndex index = Wide(1);
-	index.clusters[0].group = "groups/terrain/hills/r0-c0.yaml";
+	fixture.scratch.Put(
+	    "groups/terrain/hills/roads-r0-c0.yaml",
+	    "version: 3\nentities:\n  - {id: roads}\n  - {id: post-0, parent: roads, mesh: {shape: box, "
+	    "color: [1, 1, 1]}}\n");
+	index.clusters[0].groups = {
+	    "groups/terrain/hills/r0-c0.yaml", "groups/terrain/hills/roads-r0-c0.yaml"};
 	const entt::entity terrain = Scene::AddTerrain(fixture.scene, index, fixture.resources);
 	const auto shapes = [&]
 	{
@@ -243,17 +248,20 @@ TEST_CASE("A cluster's group comes and goes with it, and one that is broken leav
 	for (int visit = 0; visit < 2; ++visit)
 	{
 		Scene::StreamTerrain(fixture.scene, fixture.resources, {0.0, 0.0, 0.0});
-		CHECK(shapes() == 1);
+		CHECK(shapes() == 2);
 		Scene::StreamTerrain(fixture.scene, fixture.resources, {-3000.0, 0.0, 0.0});
 		CHECK(shapes() == 0);
 	}
 	fixture.scene.DestroyTree(terrain);
 
 	const Test::LogCapture log{"terrain", Core::Severity::Error};
-	index.clusters[0].group = "groups/none.yaml";
+	index.clusters[0].groups = {"groups/terrain/hills/r0-c0.yaml", "groups/none.yaml"};
 	Scene::AddTerrain(fixture.scene, index, fixture.resources);
 	for (int frame = 0; frame < 3; ++frame)
 		Scene::StreamTerrain(fixture.scene, fixture.resources, {0.0, 0.0, 0.0});
 	CHECK(log.Contains("groups/none.yaml: its cluster is left as its far model"));
 	CHECK(fixture.Loaded().empty());
+
+	// Nor is the group that could be placed left there by itself.
+	CHECK(shapes() == 0);
 }

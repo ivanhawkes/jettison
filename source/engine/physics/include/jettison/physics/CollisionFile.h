@@ -48,4 +48,9 @@ ShapeDefinition ReadCollisionFile(const Vfs::FileSystem &files, std::string_view
 // hull of their outline. Throws std::invalid_argument for fewer than 4 points, a bound under 4, or
 // points that span no area (all on a line).
 std::vector<glm::vec3> ConvexHullPoints(std::span<const glm::vec3> points, std::size_t maxPoints);
+
+// The triangles of the convex hull of those points, three indices each into them, counter-clockwise
+// seen from outside: a convex hull as part of a Mesh, for many that never move. Throws as
+// ConvexHullPoints does.
+std::vector<std::uint32_t> ConvexHullTriangles(std::span<const glm::vec3> points);
 } // namespace Jettison::Physics

@@ -114,10 +114,38 @@ nodes are past them, and the road is laid all the same.
 - **Roads may cross or meet.** Bring them to the same height there. The lines stop at the crossing.
 - **A road goes over as many clusters as you like.** You see and change the whole of it from any of them.
 - **Sculpt and paint under a road** as anywhere. The road stays on top, and what you did shows if it is moved. *Show Roads* hides them all.
-- **A road is one line with two ends.** A ring that closes on itself, a bridge and a tunnel are not there yet.
 - **What you drive on** changes when the game is started again, as after sculpting.
 
-The sample has one to try, named *ring*. To put it back as it came: `git restore source/samples/ground/assets/defs/roads`.
+**A ring.** Tick **Ring**, under *The whole road*, and the road goes on from its last node to its first. Tick it again to open it. In Blender the
+lines are smudged for a metre where the two meet; in the game they are not.
+
+**A bridge.**
+
+1. Put one node at each side of the dip, where the bridge is to begin and end.
+2. Press the road's name, click the first of the two, and Shift-click the other.
+3. Tick **concrete, bridge** in the panel. The ground goes back to its own shape between them, and the bridge is there over it.
+
+Choose more nodes in a row for a longer bridge, or one with a bend. Tick it again to take it away. The ground still slopes up to each end, over the end node's *Shoulder*.
+If the ground stands through the bridge, raise the nodes or cut the ground with a brush.
+
+**Posts, kerbs and barriers.** Choose two nodes or more in the same way, and tick what is to stand between them, on the **left** or the **right**, going from the first node to the last. You
+may have several. Blender shows a stake for each post and a line for a kerb or a barrier; the game has the models. They stop at a bridge and where another road joins.
+
+**Another kind** of bridge or post is a short text file. Copy one of those in `defs/bridges` or `defs/roadside`, give it a name of its own, and it is in the panel. In it:
+
+| Of | Line | Says |
+| --- | --- | --- |
+| A bridge | `material` | What it is made of |
+| | `outline` | Its right side seen from behind, corner by corner: up from the road's edge, over the parapet, down and in under the road. `out` is metres out from the edge, `up` metres above the road |
+| | `model` | Your own model, in place of those two. Its origin is where the bridge begins, and it runs along Blender's +Y |
+| Beside a road | `model` | The model, its origin on the ground. In Blender its +X points away from the road and it runs along Y |
+| | `out`, `every` | Metres from the road's edge, and from one to the next |
+| | `joined` | `true` for lengths set end to end, a kerb's: `every` is then its length. `false` for posts |
+| | `solid` | `false` for what you may drive through |
+
+A model goes in the game's `models` folder, and the game is built again for it.
+
+The sample has two to try, *ring* and *bridge*. To put them back as they came: `git restore source/samples/ground/assets/defs/roads`.
 
 ## Seeing it in the game
 
@@ -202,6 +230,9 @@ A change there shows in Blender after the next Save Ground.
 | "Close without saving?" | You are leaving a cluster with unsaved work. Cancel, and press Save Ground |
 | Your material is not under Add Material | Its text file has no `ground` line, its program is not `mesh`, or its repeat does not divide the tile |
 | "a road is one Bezier curve" | The road is in two pieces, or has a single node. Undo, or take the odd piece away |
+| "a ring cannot be a bridge all the way round" | Take the tick from one stretch of it |
+| "there is no defs/bridges/..." or "defs/roadside/..." | The road has a kind whose file is gone. Put the file back, or untick it where it was |
+| A post stands in the wrong place at a node you put between two others | Choose the two nodes and tick again what you want there |
 | "two roads are named" | You copied a road. Give one of them another name in the panel |
 | Nothing changes in the game | Did you press Save Ground, and start the game by Show in Game? The terminal Blender was started from says what was refused, and why |
 | "the game stopped by itself" | The same terminal says why, in its last lines |
@@ -210,4 +241,4 @@ A save that fails changes no file, and your work stays in Blender.
 
 ## Not there yet
 
-Bridges, tunnels and roads that close into a ring, scattering plants and clutter, holes for caves, new clusters, and rules set in the panel.
+Tunnels, scattering plants and clutter, holes for caves, new clusters, and rules set in the panel.

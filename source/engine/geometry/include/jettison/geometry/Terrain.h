@@ -36,10 +36,12 @@ struct TerrainCluster
 	// The model that stands for it far off, from the same corner as its collision.
 	std::string far;
 
-	// What else is drawn on it near, a scene's group placed at that corner; empty for nothing.
-	std::string group;
+	// What else is drawn on it near, a scene's groups placed at that corner: what was made for it by
+	// hand, and then what its roads have.
+	std::vector<std::string> groups;
 
-	// Its height field (Physics::ReadCollisionFile), from the cluster's corner of least X and Z.
+	// Its height field and what is solid of its roads' bridges and of what stands beside them
+	// (Physics::ReadCollisionFile), from the cluster's corner of least X and Z.
 	std::string collision;
 	std::vector<TerrainTile> tiles;
 };

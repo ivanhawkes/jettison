@@ -33,6 +33,44 @@ constexpr std::size_t kFewestConvexHullPoints = 4;
 {
 	throw Serialise::FormatError{std::format("Physics: collision file '{}' {}", path, problem)};
 }
+
+
+// Each face of the convex hull of the points Jolt's builder keeps, at most maxPoints of them, by the
+// points' indices, counter-clockwise seen from outside.
+std::vector<std::vector<int>> ConvexHullFaces(std::span<const glm::vec3> points, std::size_t maxPoints)
+{
+	if (points.size() < kFewestConvexHullPoints || maxPoints < kFewestConvexHullPoints)
+		throw std::invalid_argument{std::format(
+		    "Physics: a convex hull of {} points at most {} is not one: it needs at least {}",
+		    points.size(), maxPoints, kFewestConvexHullPoints)};
+	Detail::EnsureJolt();
+	JPH::ConvexHullBuilder::Positions positions;
+	positions.reserve(points.size());
+	for (const glm::vec3 &point : points)
+		positions.push_back(Detail::ToJolt(point));
+	JPH::ConvexHullBuilder builder{positions};
+	const char *pError = nullptr;
+	const JPH::ConvexHullBuilder::EResult result =
+	    builder.Initialize(static_cast<int>(maxPoints), kConvexHullTolerance, pError);
+	if (result != JPH::ConvexHullBuilder::EResult::Success &&
+	    result != JPH::ConvexHullBuilder::EResult::MaxVerticesReached)
+		throw std::invalid_argument{std::format(
+		    "Physics: {} points make no convex hull: {}", points.size(), pError ? pError : "")};
+	std::vector<std::vector<int>> faces;
+	for (const JPH::ConvexHullBuilder::Face *pFace : builder.GetFaces())
+	{
+		if (pFace->mRemoved)
+			continue;
+		std::vector<int> &face = faces.emplace_back();
+		const JPH::ConvexHullBuilder::Edge *pEdge = pFace->mFirstEdge;
+		do
+		{
+			face.push_back(pEdge->mStartIdx);
+			pEdge = pEdge->mNextEdge;
+		} while (pEdge != pFace->mFirstEdge);
+	}
+	return faces;
+}
 } // namespace
 
 
@@ -90,41 +128,25 @@ ShapeDefinition ReadCollisionFile(const Vfs::FileSystem &files, std::string_view
 
 std::vector<glm::vec3> ConvexHullPoints(std::span<const glm::vec3> points, std::size_t maxPoints)
 {
-	if (points.size() < kFewestConvexHullPoints || maxPoints < kFewestConvexHullPoints)
-		throw std::invalid_argument{std::format(
-		    "Physics: a convex hull of {} points at most {} is not one: it needs at least {}",
-		    points.size(), maxPoints, kFewestConvexHullPoints)};
-	Detail::EnsureJolt();
-	JPH::ConvexHullBuilder::Positions positions;
-	positions.reserve(points.size());
-	for (const glm::vec3 &point : points)
-		positions.push_back(Detail::ToJolt(point));
-	JPH::ConvexHullBuilder builder{positions};
-	const char *pError = nullptr;
-	const JPH::ConvexHullBuilder::EResult result =
-	    builder.Initialize(static_cast<int>(maxPoints), kConvexHullTolerance, pError);
-	if (result != JPH::ConvexHullBuilder::EResult::Success &&
-	    result != JPH::ConvexHullBuilder::EResult::MaxVerticesReached)
-		throw std::invalid_argument{std::format(
-		    "Physics: {} points make no convex hull: {}", points.size(), pError ? pError : "")};
-
 	// By index, so the points keep the order they were given in, whatever order the faces are in.
 	std::set<int> kept;
-	for (const JPH::ConvexHullBuilder::Face *pFace : builder.GetFaces())
-	{
-		if (pFace->mRemoved)
-			continue;
-		const JPH::ConvexHullBuilder::Edge *pEdge = pFace->mFirstEdge;
-		do
-		{
-			kept.insert(pEdge->mStartIdx);
-			pEdge = pEdge->mNextEdge;
-		} while (pEdge != pFace->mFirstEdge);
-	}
+	for (const std::vector<int> &face : ConvexHullFaces(points, maxPoints))
+		kept.insert(face.begin(), face.end());
 	std::vector<glm::vec3> shaping;
 	shaping.reserve(kept.size());
 	for (const int index : kept)
 		shaping.push_back(points[static_cast<std::size_t>(index)]);
 	return shaping;
+}
+
+
+std::vector<std::uint32_t> ConvexHullTriangles(std::span<const glm::vec3> points)
+{
+	std::vector<std::uint32_t> triangles;
+	for (const std::vector<int> &face : ConvexHullFaces(points, points.size()))
+		for (std::size_t corner = 2; corner < face.size(); ++corner)
+			for (const int index : {face[0], face[corner - 1], face[corner]})
+				triangles.push_back(static_cast<std::uint32_t>(index));
+	return triangles;
 }
 } // namespace Jettison::Physics

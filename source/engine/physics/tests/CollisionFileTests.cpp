@@ -147,6 +147,16 @@ TEST_CASE("Physics: a convex hull's points are those that shape it, at most as m
 	std::vector<glm::vec3> corners = Cube(glm::vec3{0.0f}, glm::vec3{1.0f});
 	CHECK(Physics::ConvexHullPoints(points, 32) == corners);
 
+	// Its triangles hold its 8 cubic metres, so all face outward.
+	const std::vector<std::uint32_t> triangles = Physics::ConvexHullTriangles(points);
+	float volume = 0.0f;
+	for (std::size_t corner = 0; corner + 2 < triangles.size(); corner += 3)
+		volume += glm::dot(
+		              points.at(triangles[corner]),
+		              glm::cross(points.at(triangles[corner + 1]), points.at(triangles[corner + 2]))) /
+		          6.0f;
+	CHECK(volume == doctest::Approx(8.0f));
+
 	// A sphere of 500 points is simplified to the bound, every point kept one of those given.
 	std::vector<glm::vec3> sphere;
 	for (int index = 0; index < 500; ++index)

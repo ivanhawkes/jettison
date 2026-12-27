@@ -1325,6 +1325,7 @@ gh run watch <id> --interval 30 --exit-status
 | `scripts/make-wide-ground.py` | Makes a ground 8 km square in the build tree, with roads and places, to fly and drive over by clusters: some 4 minutes and 2 GB ([terrain](terrain.md#clusters)) |
 | `scripts/make-sample-sounds.py` | Synthesises the test content's sounds, so none is anyone else's work |
 | `scripts/make-test-models.py` | Rebuilds the test models in Blender, headless (`blender -b --factory-startup --python ...`) |
+| `scripts/make-road-models.py` | Rebuilds the ground sample's roadside post, barrier and kerb in Blender, headless ([bridges, and what stands beside a road](terrain.md#bridges-and-what-stands-beside-a-road)) |
 | `scripts/make-principled-balls.py` | Rebuilds the principled BSDF's material balls in Blender, headless, with their library materials and Cycles' render of them; `scripts/compare-principled.py` compares the `principled` reference view with that render, ball by ball ([the comparison with Blender](rendering.md#the-comparison-with-blender)) |
 | `scripts/make-export-fixtures.py` | Rebuilds the cook suite's fixtures of the Blender add-on's export (subsurface, anisotropy, absorption) in Blender, headless ([authoring in Blender](characters.md#authoring-in-blender)) |
 | `scripts/make-light-budget-scene.py` | Writes the light-budget scene ([benchmark](#benchmark)) |

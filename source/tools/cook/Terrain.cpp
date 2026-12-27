@@ -375,6 +375,36 @@ bool TerrainField::Has(const GridPlace &cluster) const
 }
 
 
+std::optional<double> TerrainField::Height(const glm::dvec2 &place) const
+{
+	const glm::dvec2 at = place / double{m_source.spacing};
+	const glm::dvec2 corner = glm::floor(at);
+	const glm::dvec2 in = at - corner;
+	const auto row = static_cast<std::int64_t>(corner.y);
+	const auto column = static_cast<std::int64_t>(corner.x);
+
+	// Each square is cut from its corner of least X and Z to the one across (Physics::HeightField).
+	const bool isEast = in.x > in.y;
+	const std::optional<std::uint16_t> first = At(row, column);
+	const std::optional<std::uint16_t> side = isEast ? At(row, column + 1) : At(row + 1, column);
+	const std::optional<std::uint16_t> across = At(row + 1, column + 1);
+	if (!first || !side || !across)
+		return std::nullopt;
+	const auto [much, little] = std::pair{std::max(in.x, in.y), std::min(in.x, in.y)};
+	const double height = HeightOf(first);
+	const double beside = HeightOf(side);
+	return height + (much * (beside - height)) + (little * (double{HeightOf(across)} - beside));
+}
+
+
+GridPlace TerrainField::ClusterAt(const glm::dvec2 &place) const
+{
+	const glm::dvec2 cluster =
+	    glm::floor(place / (double{m_source.spacing} * static_cast<double>(m_squares)));
+	return {static_cast<std::int32_t>(cluster.y), static_cast<std::int32_t>(cluster.x)};
+}
+
+
 TerrainPaint::TerrainPaint(
     const TerrainSource &source, const TerrainField &field, const Roads &roads,
     std::map<Place, std::vector<std::uint8_t>> paint)

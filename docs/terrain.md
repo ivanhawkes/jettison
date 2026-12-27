@@ -3,7 +3,7 @@
 How ground is drawn and stood on here, and how it would be painted and streamed. It is a design from
 research, agreed by the user on 2026-12-27. Its first steps are built,
 [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md), hills from heights, drawn, driven on and all
-loaded, J136f, their paint, J136q, the add-on that makes both in Blender, J136m, roads, and J136h, their look from far off ([what is built](#what-is-built);
+loaded, J136f, their paint, J136q, the add-on that makes both in Blender, J136m, roads, J168, their bridges and what stands beside them, and J136h, their look from far off ([what is built](#what-is-built);
 [how to use it](painting-ground.md)). The rest is not. Read
 [rendering](rendering.md), [physics](physics.md) and [streaming a world](streaming-a-world.md)
 first.
@@ -60,6 +60,10 @@ materials:       # each laid over those before it; the first lies under all
 | `terrain/hills/r<row>-c<column>.png` | The source: a cluster's heights, a grey PNG of 16 bits with one more sample a side than it has squares. Rows go along +Z and columns along +X from the origin, and may be below nought: `r-1-c0.png` |
 | `terrain/hills/<material>/r<row>-c<column>.png` | The source: a cluster's paint of one material, a grey PNG of two texels a square, white where it is whole. A cluster with none has no file |
 | `defs/roads/hills/<name>.yaml` | The source: [a road](#roads-as-built), text |
+| `defs/bridges/<name>.yaml`, `defs/roadside/<name>.yaml` | The source: a kind of [bridge](#bridges-and-what-stands-beside-a-road), and one of what stands beside a road |
+| `models/terrain/hills/road-<road>-<node>.glb`, `.meshlets` | A bridge, by its road and the node it begins at |
+| `materials/terrain/hills/deck-<strip>.material.yaml` | A road's strip for a bridge, whole where the ground's is broken away |
+| `groups/terrain/hills/roads-r<row>-c<column>.yaml` | A cluster's bridges and all that stands beside its roads, as a group |
 | `materials/terrain/hills/r<row>-c<column>.material.yaml` | A tile's ground: its materials, of the program `ground` |
 | `textures/terrain/hills/r<row>-c<column>-mask.ktx2`, `-mask-b.ktx2` | A tile's weights, a material a channel; the second for a fifth material and on, and neither for one alone |
 | `textures/terrain/hills/r<row>-c<column>-road-mask.ktx2` | Where the road lies on a tile that has one |
@@ -68,8 +72,8 @@ materials:       # each laid over those before it; the first lies under all
 | `models/terrain/hills/r<row>-c<column>.glb`, `.meshlets` | A tile, by its row and column over the whole terrain, from its corner of least X and Z |
 | `models/terrain/hills/far-r<row>-c<column>.glb`, `.meshlets` | A cluster's [far model](#clusters), from the same corner |
 | `groups/terrain/hills/r<row>-c<column>.yaml` | The source, if there is any: the [group](scene.md#groups) that comes and goes with a cluster, its root at the cluster's corner of least X and Z and at height 0 |
-| `collision/terrain/hills/r<row>-c<column>.collision` | A cluster's height field, a [collision file](physics.md#a-models-collision-shape) |
-| `defs/terrain/hills.yaml` | The index (`Geometry::TerrainIndex`): where the clusters start, the spacing, and each cluster's lowest and highest point, far model, group, collision and tiles. A definition, so a server has it, and a mod can add to it |
+| `collision/terrain/hills/r<row>-c<column>.collision` | A cluster's height field, a [collision file](physics.md#a-models-collision-shape), and what is solid of its bridges and beside its roads |
+| `defs/terrain/hills.yaml` | The index (`Geometry::TerrainIndex`): where the clusters start, the spacing, and each cluster's lowest and highest point, far model, groups, collision and tiles. A definition, so a server has it, and a mod can add to it |
 
 Two clusters that meet both hold the samples they share, and the cook refuses a pair that differ, naming
 both files. It reads every cluster into one field, then cuts it, and never writes to the source. Each
@@ -127,16 +131,16 @@ the frame system `terrain.stream`, J136g). 8 km square is the most it is made fo
 | Distance to the cluster's box | What there is |
 | --- | --- |
 | Any | Its far model, always loaded |
-| Within 1,250 m | Its tiles and its group are loaded, the nearest cluster's first |
+| Within 1,250 m | Its tiles and its groups are loaded, the nearest cluster's first |
 | Within 1,000 m | They are drawn, once every one of them is in, and the far model is not |
-| 20 m past either | It goes back: the far model is drawn, or the tiles and the group are let go. So a camera on the line does not make and drop them over and over |
+| 20 m past either | It goes back: the far model is drawn, or the tiles and the groups are let go. So a camera on the line does not make and drop them over and over |
 
 - **The far model** (`Geometry::TerrainFarModel`) has 7,000 triangles at most, and 512 of skirt. Its edge keeps few of the
   ground's samples, the same for the two clusters that share it, so two far models meet. Tiles have every sample there, so the edge is raised until no part of it is under the ground, and a skirt
   hangs from it to below the ground: beside tiles there is no gap from either side.
 - **The change** is a dither over `fade_in`'s time, in which each pixel has one or the other and never neither
   ([stand-ins](rendering.md#a-stand-in-and-what-it-stands-for)).
-- **A group** is placed by a file and nothing else: put one where the table above says, and the index names it. It may hold what any group may. It is
+- **A group** is placed by a file and nothing else: put one where the table above says, and the index names it, before the one the cook makes of the cluster's roads. It may hold what any group may. It is
   only seen, so a house in it stops nobody; what does is the game's.
 - **A cluster with a broken file** keeps its far model, and the log says which file. A far model that is missing leaves a hole until the tiles are in.
 - **Its [far colour](#far-off)** is J136h's image. A cluster without one, for a material of another mount, has a far model of one plain colour, which its tiles do not match.
@@ -160,6 +164,7 @@ strip: road-strip     # a library material laid along it, with its lines; may be
 repeat: 16            # the metres a repeat of the strip covers
 steepest: 8           # past these the cook warns, naming the node
 mostBank: 8
+closed: false         # true for a ring: from its last node it goes on to its first
 nodes:                # two at least
   - {place: [84, 0, 37], out: [-1.2, 8.2], width: 8, bank: 0, shoulder: 8}
   - {place: [81, 0, 58], in: [1, -8.2], width: 8, bank: 5, shoulder: 12}
@@ -173,6 +178,7 @@ nodes:                # two at least
   on it. Over the shoulder it falls smoothly to its own. A `bank` above nought is lower on the right as the nodes go.
 - **Where two roads overlap** the height is of both, each by how near its middle is, so they should agree there. Neither's strip is laid on the
   other, which leaves the crossing plain.
+- **A ring** has no ends: its last node's way, height and lean go into its first's as into any other. Its strip's repeat is fitted, so that a whole number of them goes round.
 - **All of it is done once, over the whole terrain and before it is cut** (`Roads`, `TerrainField::Meet`), so clusters and tiles have the same heights,
   paint and strip on their joins, to the byte. A terrain without a road cooks to the bytes it did before there were any.
 - **The paint** goes over all other: the shoulders, and then the roads.
@@ -182,8 +188,52 @@ nodes:                # two at least
   pay nothing. A tile has room for one strip and one repeat of it, or the cook refuses the two roads. The image is 2.1 MB for a tile 256 m
   across, and 0.1 to 0.26 on disk. A ray does not read it: in a reflection a road is its own material, without its lines.
 
-`tests/data/road` in the cook has two roads and what they make of 291 places, to which its suite and the add-on's are both held, to a
-millimetre. The sample's [road](sample-game.md#the-road) is the example.
+`tests/data/road` in the cook has two roads and what they make of 291 places, and a ring with a bridge and 354, to which its suite and the add-on's are both held, to a
+millimetre. The sample's two [roads](sample-game.md#the-road) are the example.
+
+### Bridges, and what stands beside a road
+
+A node may say what there is from it to the next, each by the name of a file (`source/tools/cook/Roadside.cpp`, J168):
+
+```yaml
+  - {place: [22, 0.3, 87], width: 8, bridge: concrete}
+  - {place: [10, 0, 64], width: 8, left: [barrier], right: [kerb, posts]}
+```
+
+```yaml
+# defs/bridges/concrete.yaml: the outline of the right side, clockwise from the road's edge. The left is the same
+version: 1
+material: concrete                # of the library, for all but the road on it
+outline:                          # metres out from the edge, and up from the road there
+  - {out: 0.3, up: 0.9}
+  - {out: 0.6, up: -0.35}
+  - {out: -1, up: -1.1}
+```
+
+```yaml
+# defs/roadside/posts.yaml
+version: 1
+model: models/road/post.glb       # its +X away from the road, and its -Z along it on the right
+out: 1                            # metres from the edge to its origin
+every: 12                         # metres from one to the next, fitted to whole ones
+joined: false                     # true for lengths set end to end, that climb with the ground
+solid: true
+```
+
+- **Under a bridge the ground is its own.** For the ground a road ends where a bridge begins, as it ends at its side: level for a square and a half, then falling over
+  the shoulder. So there is a bank at each end for the deck to rest on. Stretches that follow on, of one kind, are one bridge.
+- **The deck** has the road's height, width and bank at every half metre, and its strip. It is 3 cm above the ground's road, a rise made within its first metre, since the two lie over each other there.
+  Upright sides stay upright where it is banked.
+- **A model of the game's own** takes a deck's place where the file has `model` and nothing else: its origin at the bridge's first end and its -Z towards the
+  other, level, with its own [collision](physics.md#a-models-collision-shape). It has to fit the road; nothing bends it.
+- **A row** goes along its side of the road over all the stretches in turn that name it, on the ground there. It stops at a bridge, which has sides of its own, and leaves out what would
+  stand on another road.
+- **They come and go with their cluster,** by a group the cook makes, a bridge with the cluster its middle is on. So beyond a kilometre neither is seen (`shortcut:` a far model
+  of a bridge, for a world where one is a landmark). Alike models are [drawn together](rendering.md), as any are. A cluster holds 5,000 of them at most.
+- **What is solid of them** is in the cluster's own collision file, after its heights, so a game has it for nothing. A deck's surface is the road's and the rest of it its material's.
+- **A change** cooks the cluster's group and its collision again, and the bridge that changed. Only a bridge put in or taken away changes the ground, at the tiles it reaches.
+- **The cook warns** where the ground stands over a bridge's road. It refuses a bridge past the ground's edge, one all the way round a ring, and an outline that crosses itself.
+- **A tunnel** needs a hole in the ground, which is J136i's. A mark of the same kind may name one then.
 
 ### Ground made in Blender
 
@@ -216,7 +266,9 @@ running game, and making a material. What follows is how it behaves inside.
 change them and go between them. A modifier raises the ground that is seen by what is worked out at each point, and the mesh
 that is sculpted and saved is never touched. It is worked out again whenever a node has moved: some 50 ms for the sample's road of 500 m, and
 110 over a cluster of a million points, before Blender draws it (on a machine in use). A road's file is written only when it says something else, keeps the
-comment at its top, and goes when its curve does. A save refuses a curve that is closed or in two parts, and two roads of one name.
+comment at its top, and goes when its curve does. A save refuses a curve in two parts, and two roads of one name. A closed curve is a ring. What there is between two nodes is
+kept as whole turns of the first one's tilt, which says which of the road's marks are its own: a point has no room for more, and so undo, copying and deleting take them along. Bridges are
+shown as they will be built, and what stands beside a road as stakes and lines.
 
 **Library**, under *Folders*, is a second content root whose materials may be used: the engine's test content unless it is
 changed. **Not there yet:** the density of [plants](#plants-and-clutter) (J136b), holes (J136i), new
@@ -425,8 +477,8 @@ repeat and its depth in metres, in its `ground` parameter. On a model they draw 
 The curve is the source, and the ground follows from it, in the cook. CRYENGINE's artists must
 [align the ground again](#s-cry-road) after each change, and repaint. Ours is worked out afresh, as
 Unreal's [layer for splines](#s-ue-spline) is, so moving a node puts the ground back where the road
-was. [J136m](kanban/03-done/rendering/p6-ft-j136m-roads-along-a-curve.md) built it ([as built](#roads-as-built)) but for
-bridges, tunnels, kerbs, rings and a crossing's own lines, which are [J168](kanban/01-to-do/rendering/p6-ft-j168-bridges-kerbs-and-rings.md).
+was. [J136m](kanban/03-done/rendering/p6-ft-j136m-roads-along-a-curve.md) built it ([as built](#roads-as-built)), and [J168](kanban/03-done/rendering/p6-ft-j168-bridges-kerbs-and-rings.md) its bridges,
+kerbs and rings. Tunnels wait for J136i's holes, and a crossing's own lines for [J133d](kanban/01-to-do/rendering/p4-ft-j133d-decals.md)'s decals.
 
 | Part | How |
 | --- | --- |
@@ -606,7 +658,7 @@ These cost little in the first two steps and a rewrite later:
 | | Cards |
 | --- | --- |
 | First | [J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md) hills (done), [J136f](kanban/03-done/rendering/p6-ft-j136f-ground-painted-and-blended.md) paint (done), [J136q](kanban/03-done/rendering/p6-ft-j136q-ground-made-in-blender.md) the add-on (done), [J136m](kanban/03-done/rendering/p6-ft-j136m-roads-along-a-curve.md) roads (done), J136s the ground's weights and cost |
-| Then | [J136g](kanban/03-done/rendering/p6-ft-j136g-ground-in-many-tiles.md) clusters (built), [J136h](kanban/03-done/rendering/p6-ft-j136h-ground-seen-from-far-off.md) the far colour (built), [J136i](kanban/01-to-do/rendering/p6-ft-j136i-cliffs-holes-and-caves.md) cliffs and caves, J136b plants, J162 keepers, [J168](kanban/01-to-do/rendering/p6-ft-j168-bridges-kerbs-and-rings.md) bridges |
+| Then | [J136g](kanban/03-done/rendering/p6-ft-j136g-ground-in-many-tiles.md) clusters (built), [J136h](kanban/03-done/rendering/p6-ft-j136h-ground-seen-from-far-off.md) the far colour (built), [J136i](kanban/01-to-do/rendering/p6-ft-j136i-cliffs-holes-and-caves.md) cliffs and caves, J136b plants, J162 keepers, [J168](kanban/03-done/rendering/p6-ft-j168-bridges-kerbs-and-rings.md) bridges (built) |
 | Last | The options, in the order above; J136r when a world nears 16 km |
 | Outside this | A planet to land on, which would change the tiles and the collision |
 

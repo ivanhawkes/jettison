@@ -1,0 +1,8 @@
+# A still camera over the dip, on the bridge across it and the road it is of (docs/sample-game.md, "The road"), from
+# where that leaves the first road to the grid's edge, for ten minutes: the console's sequence bridge.
+version: 1
+shots:
+  - duration: 600
+    rail: [[45, 18, 128]]
+    lookAt: [45, -2, 85]
+    fov: [65]

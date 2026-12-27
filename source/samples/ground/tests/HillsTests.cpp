@@ -281,7 +281,9 @@ TEST_CASE("Hills: what is drawn is what is stood on all over them, and the provi
 		{
 			const auto hit = drive.physics.CastRay(Sample::GroundFrame(), {x, 60.0, z}, -kUp, 120.0);
 			REQUIRE(hit);
-			if (drive.world.Registry().get<Physics::Body>(hit->entity).layer != "ground")
+			// Nor what is built on them, whose own parts come after their heights.
+			if (drive.world.Registry().get<Physics::Body>(hit->entity).layer != "ground" ||
+			    hit->part != 0)
 				continue;
 			const double stood = 60.0 - hit->distance;
 			const double height = drawn.At(x, z);
@@ -382,6 +384,80 @@ TEST_CASE("Hills: the rover drives the road from end to end, and its wheels are 
 }
 
 
+TEST_CASE(
+    "Hills: the rover turns off the road onto another, over the dip on a bridge, and drives it out")
+{
+	// From the first road south to where the second leaves it, and along that to its end
+	// (defs/roads/hills/bridge.yaml).
+	const std::vector<glm::dvec2> way{{80.6, 60.0}, {79.3, 68.7}, {77.6, 82.0}, {76.0, 92.0},
+	                                  {68.0, 97.8}, {58.0, 96.9}, {47.0, 95.0}, {34.0, 91.8},
+	                                  {22.0, 87.0}, {14.5, 77.5}, {10.0, 64.0}, {10.0, 48.0},
+	                                  {10.0, 37.0}};
+	constexpr std::size_t kFirstOnBridge = 4;
+	constexpr std::size_t kLastOnBridge = 8;
+	Drive drive{way[0].x, way[0].y - 6.0, 170.0};
+
+	// The dip is as deep under it as it was, with room to drive through.
+	const std::optional<Physics::CastHit> under =
+	    drive.physics.CastRay(Sample::GroundFrame(), {47.0, -1.0, 95.0}, -kUp, 20.0);
+	REQUIRE(under);
+	CHECK(under->distance > 6.0);
+	CHECK(under->part == 0);
+	CHECK(*drive.Ground(47.0, 95.0) == doctest::Approx(1.23).epsilon(0.01));
+	CHECK(drive.Surface(47.0, 95.0) == "tarmac");
+
+	// Its parapet, and the barrier beyond it, are met from the road.
+	for (const auto &[from, towards] :
+	     {std::pair{glm::dvec3{47.0, 1.8, 95.0}, glm::dvec3{0.21, 0.0, -0.98}},
+	      std::pair{glm::dvec3{16.5, 0.7, 81.0}, glm::dvec3{-0.75, 0.0, 0.66}}})
+	{
+		const auto side = drive.physics.CastRay(
+		    Sample::GroundFrame(), from, glm::normalize(towards), 8.0, {.ignore = drive.rover});
+		REQUIRE(side);
+		CHECK(side->distance > 4.0);
+		CHECK(side->distance < 5.5);
+	}
+
+	std::size_t next = 1;
+	std::size_t steps = 0;
+	std::size_t down = 0;
+	std::size_t onTarmac = 0;
+	double lowestOver = std::numeric_limits<double>::infinity();
+	for (; steps < 6000 && next < way.size(); ++steps)
+	{
+		const Sim::Transform &at = drive.At();
+		const glm::dvec2 to = way[next] - glm::dvec2{at.position.x, at.position.z};
+		if (glm::length(to) < 4.0)
+		{
+			++next;
+			continue;
+		}
+		const glm::dvec3 ahead = at.orientation * glm::dvec3{0.0, 0.0, -1.0};
+		const double off =
+		    std::atan2((ahead.z * to.x) - (ahead.x * to.y), (ahead.x * to.x) + (ahead.z * to.y));
+		const glm::vec3 moving = drive.world.Registry().get<Physics::Velocity>(drive.rover).linear;
+		drive.Step(
+		    glm::length(moving) < 6.0f ? 0.6f : 0.0f,
+		    static_cast<float>(std::clamp(2.0 * off, -1.0, 1.0)));
+		for (const glm::dvec3 &contact : drive.Contacts())
+		{
+			++down;
+			onTarmac += drive.Surface(contact.x, contact.z) == "tarmac" ? 1 : 0;
+			if (next > kFirstOnBridge && next <= kLastOnBridge)
+				lowestOver = std::min(lowestOver, contact.y);
+		}
+	}
+	MESSAGE(
+	    steps, " steps, wheels down ", 25.0 * static_cast<double>(down) / static_cast<double>(steps),
+	    "%, on tarmac ", 100.0 * static_cast<double>(onTarmac) / static_cast<double>(down),
+	    "% of that, never under ", lowestOver, " m on the bridge");
+	CHECK(next == way.size());
+	CHECK(static_cast<double>(down) > 0.95 * 4.0 * static_cast<double>(steps));
+	CHECK(static_cast<double>(onTarmac) > 0.98 * static_cast<double>(down));
+	CHECK(lowestOver > 0.25);
+}
+
+
 TEST_CASE("Hills: a world saved on them goes on to the same bits, and as every build has it")
 {
 	Drive unbroken{-62.0, 128.0, -90.0};
@@ -399,5 +475,5 @@ TEST_CASE("Hills: a world saved on them goes on to the same bits, and as every b
 
 	// The same in every build: a change of it is a change of the hills, of the rover's wheels, of what
 	// a world saves, or of Jolt.
-	CHECK(unbroken.world.StateHash() == 0x20bddaaea4043ae9ull);
+	CHECK(unbroken.world.StateHash() == 0x00f7b4e615401dd9ull);
 }

@@ -1,8 +1,11 @@
 #include <jettison/geometry/GltfBuilder.h>
 
+#include <fastgltf/core.hpp>
+
 #include <algorithm>
 #include <format>
 #include <limits>
+#include <stdexcept>
 #include <utility>
 
 #include "Extras.h"
@@ -186,5 +189,54 @@ std::string MeshExtras(
 		json += "]";
 	}
 	return json.empty() ? json : "{" + json + "}";
+}
+
+
+std::vector<std::byte> WriteModel(std::span<const ModelPart> parts, std::string_view name)
+{
+	fastgltf::Asset asset;
+	GltfBuilder builder{asset};
+	fastgltf::Mesh mesh{};
+	mesh.name = name;
+	for (const ModelPart &part : parts)
+	{
+		const std::size_t position =
+		    builder.Add(part.positions, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+		SetBoundsOf(
+		    asset.accessors[position], {&part.positions.front().x, part.positions.size() * 3}, 3);
+		const std::size_t normal =
+		    builder.Add(part.normals, fastgltf::AccessorType::Vec3, fastgltf::ComponentType::Float);
+		fastgltf::Primitive primitive{};
+		primitive.type = fastgltf::PrimitiveType::Triangles;
+		primitive.attributes.push_back({"POSITION", position});
+		primitive.attributes.push_back({"NORMAL", normal});
+		if (!part.uvs.empty())
+			primitive.attributes.push_back(
+			    {"TEXCOORD_0",
+			     builder.Add(part.uvs, fastgltf::AccessorType::Vec2, fastgltf::ComponentType::Float)});
+		primitive.indicesAccessor = builder.Add(
+		    part.triangles, fastgltf::AccessorType::Scalar, fastgltf::ComponentType::UnsignedInt);
+		primitive.materialIndex = asset.materials.size();
+		fastgltf::Material material{};
+		material.name = part.material;
+		asset.materials.push_back(std::move(material));
+		mesh.primitives.push_back(std::move(primitive));
+	}
+	asset.meshes.push_back(std::move(mesh));
+	fastgltf::Node node{};
+	node.name = name;
+	node.meshIndex = 0;
+	asset.nodes.push_back(std::move(node));
+	asset.scenes.push_back({{std::size_t{0}}, std::string{name}});
+	asset.defaultScene = 0;
+	builder.Finish();
+	fastgltf::Exporter exporter;
+	auto written = exporter.writeGltfBinary(asset);
+	if (written.error() != fastgltf::Error::None)
+		throw std::runtime_error(
+		    std::format(
+		        "Model {}: fastgltf could not write it ({})", name,
+		        fastgltf::getErrorMessage(written.error())));
+	return std::move(written.get().output);
 }
 } // namespace Jettison::Geometry

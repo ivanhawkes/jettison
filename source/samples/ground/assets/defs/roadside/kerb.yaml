@@ -1,0 +1,7 @@
+# A concrete kerb along the road's very edge, its stones of 2 m end to end.
+version: 1
+model: models/road/kerb.glb
+out: 0
+every: 2
+joined: true
+solid: true

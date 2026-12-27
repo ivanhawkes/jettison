@@ -1,0 +1,11 @@
+version: 1
+material: tarmac
+shoulder: gravel
+strip: road-strip
+repeat: 9
+closed: true
+nodes:
+  - {place: [30, 4, 0], in: [2, 12], out: [-2, -12], width: 7, bank: 3, shoulder: 5, bridge: concrete, right: [posts]}
+  - {place: [0, 6.5, -20], in: [14, 1], out: [-14, -1], width: 8, bank: -6, shoulder: 6.5}
+  - {place: [-28, 5, 2], in: [0, -12], out: [0, 12], width: 9, bank: 4, shoulder: 4, left: [posts]}
+  - {place: [2, 3.2, 22], in: [-13, 2], out: [13, -2], width: 7.5, bank: 1, shoulder: 5, bridge: concrete}

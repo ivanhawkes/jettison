@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -38,6 +39,12 @@ struct RoadNode
 
 	// How far from its edge the ground is its own again.
 	double shoulder{8.0};
+
+	// What there is from it to the next node (Roadside.h), each by its file's name: the bridge the road
+	// goes over, none when empty, and what stands in a row beside it.
+	std::string bridge;
+	std::vector<std::string> left;
+	std::vector<std::string> right;
 };
 
 struct RoadSource
@@ -58,6 +65,9 @@ struct RoadSource
 	double steepest{8.0};
 	double mostBank{8.0};
 
+	// A ring: from its last node it goes on to its first.
+	bool closed{false};
+
 	// Two at least.
 	std::vector<RoadNode> nodes;
 };
@@ -66,12 +76,41 @@ struct RoadSource
 // range.
 RoadSource ReadRoad(std::string_view text, const std::string &path);
 
+// Stretches of a road, each from a node to the next, that follow on: from which node, and how many.
+struct RoadRun
+{
+	std::size_t node{0};
+	std::size_t stretches{0};
+};
+
+// The longest runs of a road's stretches whose first nodes all have what is asked. One over a ring's
+// first node is whole, and one all round it starts there.
+std::vector<RoadRun> RunsOf(const RoadSource &road, const std::function<bool(const RoadNode &)> &has);
+
+// A place on a road's middle line, by x and z.
+struct RoadStation
+{
+	glm::dvec2 place{0.0};
+	glm::dvec2 heading{0.0};
+
+	// From the road's first node, on past its length where a run goes over a ring's first.
+	double along{0.0};
+	double height{0.0};
+	double width{0.0};
+	double bank{0.0};
+
+	// To the nearer end of the bridge it is on, nought off one.
+	double onBridge{0.0};
+};
+
 // What a road is at a place near it.
 struct RoadPlace
 {
 	std::size_t road{0};
 
-	// From its middle line, and how much of that is to its right.
+	// From its middle line, and how much of that is to its right. For the ground a road ends where a
+	// bridge begins, so on one a place is as far past its edge as it is from the bridge's nearer end,
+	// where that is more.
 	double distance{0.0};
 	double across{0.0};
 
@@ -106,7 +145,8 @@ class Roads
 {
   public:
 	// Over ground of a sample so many metres apart. Throws std::runtime_error naming the road and the
-	// node for two nodes at one place, or a way longer than a road may be.
+	// node for two nodes at one place, or a way longer than a road may be, and naming the road for a
+	// ring that is a bridge all round.
 	Roads(std::vector<RoadSource> sources, double spacing);
 
 	const std::vector<RoadSource> &Sources() const
@@ -126,6 +166,12 @@ class Roads
 
 	// Where they climb or lean more than they may, naming the road and the node.
 	std::vector<std::string> Warnings() const;
+
+	// The places along a run of a road, some half a metre apart, its two ends among them.
+	std::vector<RoadStation> Along(std::size_t road, const RoadRun &run) const;
+
+	// The metres a repeat of a road's strip covers: its own, or a ring's fitted to whole ones round it.
+	double RepeatOf(std::size_t road) const;
 
   private:
 	// A straight piece of a road's way, some half a metre.
@@ -152,16 +198,22 @@ class Roads
 		glm::dvec4 rates{0.0};
 	};
 
-	static void SetRates(std::vector<Stop> &stops);
+	static void SetRates(std::vector<Stop> &stops, bool closed);
 
 	// The four at a place along the way from a node to the next.
 	glm::dvec4 Between(std::size_t road, std::size_t node, double along) const;
 
+	// How far a place along a road is from the nearer end of the bridge it is on, nought off one.
+	double OnBridge(std::size_t road, double along) const;
+
 	std::vector<RoadSource> m_sources;
 	double m_spacing;
 
-	// By road and node.
+	// By road and node, and a ring's first again as its last.
 	std::vector<std::vector<Stop>> m_stops;
+
+	// By road, where along it each of its bridges begins and ends.
+	std::vector<std::vector<glm::dvec2>> m_bridges;
 	std::vector<Piece> m_pieces;
 
 	// The pieces that reach into each square of the ground, by its row and column.

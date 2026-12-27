@@ -72,6 +72,9 @@ NEIGHBOUR_SQUARES = 128
 # The curves' own collection, within the ground's, and the modifier that shows them.
 ROADS = 'Jettison roads'
 
+# The object of the bridges, and of what stands beside the roads.
+BUILT = 'Jettison bridges'
+
 # As the cook has them (kPiece and kVerge, source/tools/cook/Roads.cpp): the pieces a way is cut into in metres,
 # and how far past its edge the ground is still the road's, in squares.
 PIECE = 0.5
@@ -84,9 +87,28 @@ STRIP_VERGE = 0.75
 END_FADE = 0.25
 CUT_BAND = 0.1
 
-# What a road's file leaves out (RoadSource and RoadNode).
-ROAD = {'shoulder': '', 'strip': '', 'repeat': 16.0, 'steepest': 8.0, 'mostBank': 8.0}
-NODE = {'in': [0.0, 0.0], 'out': [0.0, 0.0], 'width': 8.0, 'bank': 0.0, 'shoulder': 8.0}
+# What a road's file leaves out (RoadSource and RoadNode), and what there is from a node to the next.
+ROAD = {'shoulder': '', 'strip': '', 'repeat': 16.0, 'steepest': 8.0, 'mostBank': 8.0, 'closed': False}
+MARKS = {'bridge': '', 'left': [], 'right': []}
+NODE = {'in': [0.0, 0.0], 'out': [0.0, 0.0], 'width': 8.0, 'bank': 0.0, 'shoulder': 8.0, **MARKS}
+
+# The folders of the kinds of them, a file each (source/tools/cook/Roadside.h).
+KINDS = {'bridge': 'bridges', 'left': 'roadside', 'right': 'roadside'}
+
+# A point of a curve has no room for the marks of what follows it, but its tilt is the same a whole turn on: how
+# many turns says which of the marks in its road's list are its own. This way Blender's own undo, copying and
+# deleting of points take them along. So many turns either way leave the bank its thousandth of a degree.
+# shortcut: a node Blender puts between two whose turns differ by an even number has the marks half-way between
+# them in the list, to be ticked again. Give points a field of their own when Blender's curves have one.
+MOST_TURNS = 16
+MOST_BANK = math.radians(45.0)
+
+# What single precision may make of a bank with those turns, and more.
+BANK_SLACK = 1.0e-4
+
+# What is built along the roads as it is shown: the height of a stake for a post, and of a line for a kerb.
+STAKE = 1.0
+KERB = 0.2
 
 # A road newly made: how long, and of what.
 NEW_LENGTH = 40.0
@@ -112,7 +134,9 @@ class GroundError(Exception):
 def scalar(text):
     text = text.strip()
     if text.startswith('['):
-        return [scalar(value) for value in text[1:-1].split(',')]
+        return [scalar(value) for value in text[1:-1].split(',') if value.strip()]
+    if text in ('true', 'false'):
+        return text == 'true'
     try:
         return float(text)
     except ValueError:
@@ -190,10 +214,11 @@ class Terrain:
         return [os.path.join(self.roads, name) for name in names if name.endswith('.yaml')]
 
     def files(self):
-        # All there are: its own, its heights and paint, and its roads.
+        # All there are: its own, its heights and paint, its roads, and the kinds of what those have.
         pictures = [os.path.join(folder, name) for folder, _, names in os.walk(self.folder)
                     for name in names if name.endswith('.png')]
-        return [self.path, *pictures, *self.road_files()]
+        of_roads = [kind_file(self.root, mark, name) for mark in ('bridge', 'left') for name in kinds(self.root, mark)]
+        return [self.path, *pictures, *self.road_files(), *of_roads]
 
     def heights_file(self, place):
         return os.path.join(self.folder, f'{name_of(place)}.png')
@@ -213,6 +238,17 @@ class Terrain:
         path = self.paint_file(material, place)
         side = self.squares * PAINT_TEXELS
         return read_png(path, side, 'uint8') if os.path.exists(path) else np.zeros((side, side), np.uint8)
+
+
+def kind_file(root, mark, name):
+    return os.path.join(root, 'defs', KINDS[mark], f'{name}.yaml')
+
+
+def kinds(root, mark):
+    # The names of the bridges there are, or of what may stand beside a road.
+    folder = os.path.dirname(kind_file(root, mark, ''))
+    names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+    return [name[:-len('.yaml')] for name in names if name.endswith('.yaml')]
 
 
 def name_of(place):
@@ -519,18 +555,41 @@ def road_text(road):
     lines = ['version: 1', f"material: {road['material']}"]
     lines += [f'{key}: {road[key]}' for key in ('shoulder', 'strip') if road[key]]
     lines += [f'{key}: {number(road[key])}' for key in ('repeat', 'steepest', 'mostBank')]
+    lines += ['closed: true'] if road['closed'] else []
     lines.append('nodes:')
     for node in road['nodes']:
         values = (f'{key}: [{", ".join(map(number, node[key]))}]' for key in ('place', 'in', 'out'))
+        marks = [f'bridge: {node["bridge"]}'] if node['bridge'] else []
+        marks += [f'{key}: [{", ".join(node[key])}]' for key in ('left', 'right') if node[key]]
         lines.append('  - {' + ', '.join(
-            [*values, *(f'{key}: {number(node[key])}' for key in ('width', 'bank', 'shoulder'))]) + '}')
+            [*values, *(f'{key}: {number(node[key])}' for key in ('width', 'bank', 'shoulder')), *marks]) + '}')
     return '\n'.join(lines) + '\n'
 
 
 def nodes_of(road):
     # What a road's way is worked out from, as something that can be kept by.
-    return tuple((*node['place'], *node['in'], *node['out'], node['width'], node['bank'], node['shoulder'])
-                 for node in road['nodes'])
+    return tuple((*node['place'], *node['in'], *node['out'], node['width'], node['bank'], node['shoulder'],
+                  bool(node['bridge'])) for node in road['nodes']), road['closed']
+
+
+def runs_of(road, has):
+    # The longest runs of stretches whose first nodes have what is asked, each by its first node and how many it is
+    # (RunsOf).
+    nodes, closed = road['nodes'], road['closed']
+    count = len(nodes) - (not closed)
+    start = next((node for node in range(count) if not has(nodes[node])), None) if closed else 0
+    if start is None:
+        return [(0, count)]
+    runs, goes_on = [], False
+    for index in range(count):
+        node = (start + index) % count
+        here = has(nodes[node])
+        if here and goes_on:
+            runs[-1] = runs[-1][0], runs[-1][1] + 1
+        elif here:
+            runs.append((node, 1))
+        goes_on = here
+    return runs
 
 
 def eased(share):
@@ -540,8 +599,12 @@ def eased(share):
 class Way:
     # A road's way, as the cook works it out (Roads::Roads): straight pieces of its curve, and at each node how far
     # along it is, its height, width, bank and shoulder, and how fast each of those changes there.
-    def __init__(self, nodes):
+    def __init__(self, nodes, closed):
+        bridged = [node[-1] for node in nodes]
         nodes = np.array(nodes, np.float64)
+        self.closed, count = closed, len(nodes)
+        if closed:
+            nodes = np.concatenate((nodes, nodes[:1]))
         plan = nodes[:, [0, 2]]
         points, owners = [plan[:1]], []
         for node in range(len(nodes) - 1):
@@ -566,7 +629,7 @@ class Way:
         for node in range(1, len(nodes)):
             here = np.flatnonzero(self.node == node - 1)
             if not len(here):
-                raise GroundError(f'its nodes {node} and {node + 1} are at one place')
+                raise GroundError(f'its nodes {node} and {node % count + 1} are at one place')
             self.stops[node] = ends[here[-1]]
         self.values = nodes[:, [1, 7, 8, 9]]
         between = np.diff(self.values, axis=0) / np.diff(self.stops)[:, None]
@@ -574,6 +637,38 @@ class Way:
         same = before * after > 0.0
         inner = np.where(same, 2.0 * before * after / np.where(same, before + after, 1.0), 0.0)
         self.rates = np.concatenate((between[:1], inner, between[-1:]))
+        if closed:
+            before, after = between[-1], between[0]
+            same = before * after > 0.0
+            self.rates[[0, -1]] = np.where(same, 2.0 * before * after / np.where(same, before + after, 1.0), 0.0)
+        # Where along it each of its bridges begins and ends, past its length for one over a ring's first node.
+        runs = runs_of({'nodes': bridged, 'closed': closed}, bool)
+        if closed and runs and runs[0][1] == count:
+            raise GroundError('a ring cannot be a bridge all the way round')
+        self.bridges = [(self.stops[node], self.stops[node + many] if node + many <= len(self.stops) - 1 else
+                         self.stops[-1] + self.stops[node + many - count]) for node, many in runs]
+
+    def on_bridge(self, along):
+        # How far places along it are from the nearer end of the bridge they are on, nought off one.
+        found = np.zeros(len(along))
+        for begins, ends in self.bridges:
+            for at in (along, along + self.stops[-1]):
+                found = np.maximum(found, np.minimum(at - begins, ends - at))
+        return found
+
+    def run(self, node, many):
+        # The places along a run of its stretches, its two ends among them (Roads::Along): by x and z, which way it
+        # goes there, and its height, width and bank.
+        count = len(self.stops) - 1
+        pieces = np.concatenate([np.flatnonzero(self.node == (node + index) % count) for index in range(many)])
+        heading = self.heading[pieces]
+        turning = heading[:-1] + heading[1:]
+        turning /= np.linalg.norm(turning, axis=1)[:, None]
+        last = pieces[-1:]
+        ends = self.start[last] + heading[-1:] * self.length[last][:, None]
+        values = self.at(self.node[pieces], self.along[pieces]), self.at(self.node[last], self.along[last] + self.length[last])
+        return (np.concatenate((self.start[pieces], ends)), np.concatenate((heading[:1], turning, heading[-1:])),
+                np.concatenate(values))
 
     def at(self, node, along):
         length = self.stops[node + 1] - self.stops[node]
@@ -603,7 +698,10 @@ class Over:
         low, high = np.minimum(way.start, ends) - reach, np.maximum(way.start, ends) + reach
         lefts, rights = np.searchsorted(along_x, low[:, 0]), np.searchsorted(along_x, high[:, 0], 'right')
         tops, bottoms = np.searchsorted(along_z, low[:, 1]), np.searchsorted(along_z, high[:, 1], 'right')
-        for piece in np.flatnonzero((lefts < rights) & (tops < bottoms)):
+        # Out on a bridge the ground is not the road's.
+        out = np.minimum(way.on_bridge(way.along), way.on_bridge(way.along + way.length))
+        is_near = out < VERGE * spacing + way.values[:, 3].max()
+        for piece in np.flatnonzero((lefts < rights) & (tops < bottoms) & is_near):
             window = slice(tops[piece], bottoms[piece]), slice(lefts[piece], rights[piece])
             (start_x, start_z), (east, south) = way.start[piece], way.heading[piece]
             x, z = along_x[window[1]] - start_x, along_z[window[0]][:, None] - start_z
@@ -621,6 +719,9 @@ class Over:
         along = way.along[piece] + np.clip(ahead, 0.0, way.length[piece])
         self.across = offset[:, 1] * self.heading[:, 0] - offset[:, 0] * self.heading[:, 1]
         height, self.width, bank, self.shoulder = way.at(way.node[piece], along).T
+        # For the ground a road ends where a bridge begins.
+        out = way.on_bridge(along)
+        self.distance = np.where(out > 0.0, np.maximum(self.distance, self.width / 2.0 + out), self.distance)
         level = self.width / 2.0 + VERGE * spacing
         past = np.maximum(self.distance - level, 0.0)
         with np.errstate(divide='ignore', invalid='ignore'):
@@ -628,8 +729,8 @@ class Over:
         self.height = height - np.tan(np.radians(bank)) * np.clip(self.across, -level, level)
         # Past an end, from it.
         is_past = (piece == 0) & (ahead < 0.0) | (piece == len(way.length) - 1) & (ahead > way.length[piece])
-        self.along = np.where(is_past, way.along[piece] + ahead, along)
-        self.left = np.minimum(self.along, way.stops[-1] - self.along)
+        self.along = np.where(is_past & (not way.closed), way.along[piece] + ahead, along)
+        self.left = np.minimum(self.along, way.stops[-1] - self.along) if not way.closed else np.full(len(along), np.inf)
         self.points = points
         keep = self.share > 0.0
         for name, values in vars(self).items():
@@ -642,7 +743,7 @@ class Over:
 
 @functools.lru_cache(maxsize=32)
 def way_of(nodes):
-    return Way(nodes)
+    return Way(*nodes)
 
 
 @functools.lru_cache(maxsize=32)
@@ -679,12 +780,15 @@ def laid_over(roads, along_x, along_z, spacing):
     ahead = np.zeros((count, 3))
     for road, here in found:
         if road['strip']:
+            # A ring's repeat is fitted to whole ones round it.
+            length = way_of(nodes_of(road)).stops[-1]
+            repeat = length / max(1.0, math.floor(length / road['repeat'] + 0.5)) if road['closed'] else road['repeat']
             strip = attributes.setdefault(f"strip {road['strip']}", np.tile((0.0, 0.0, -1.0), (count, 1)))
             ours = here.past == past[0, here.points]
             points = here.points[ours]
             left = np.minimum(np.minimum(here.left[ours], past[1, points]), STRIP_VERGE * spacing - here.past[ours])
             strip[points] = np.stack(
-                (here.across[ours] / here.width[ours], here.along[ours] / road['repeat'], np.clip(left, -1.0, 1.0)), -1)
+                (here.across[ours] / here.width[ours], here.along[ours] / repeat, np.clip(left, -1.0, 1.0)), -1)
             ahead[points, 0], ahead[points, 1] = here.heading[ours, 0], -here.heading[ours, 1]
     attributes['road'] = np.stack((share, heights / np.where(weights > 0.0, weights, 1.0), share * 0.0), -1)
     attributes['ahead'] = ahead
@@ -919,12 +1023,79 @@ class GroundMaterial(bpy.types.PropertyGroup):
     is_new: bpy.props.BoolProperty()
 
 
+def split_tilt(point):
+    # The whole turns of a point's tilt, which say what marks it has, and the bank left of it.
+    turns = round(point.tilt / math.tau)
+    return turns, point.tilt - turns * math.tau
+
+
+def marks_and_banks(road, points):
+    # What there is from each of a road's nodes to the next, by its name for a file, and how each is banked.
+    known = json.loads(road.marks or '[{}]')
+    found = []
+    for point in points:
+        turns, bank = split_tilt(point)
+        index = 2 * turns - 1 if turns > 0 else -2 * turns
+        if abs(bank) <= MOST_BANK + BANK_SLACK and index < len(known):
+            found.append(({**MARKS, **known[index]}, bank))
+        else:
+            # One that Blender has put between two others, of no whole number of turns: it is as the one before.
+            found.append(found[-1] if found else (MARKS, 0.0))
+    return found
+
+
+def mark(road, point, marks, bank):
+    # Its list only grows, so that a point whose tilt is taken back by undo finds what it had.
+    known = json.loads(road.marks or '[{}]')
+    marks = {key: value for key, value in marks.items() if value}
+    if marks not in known:
+        known.append(marks)
+        road.marks = json.dumps(known)
+    index = known.index(marks)
+    turns = (index + 1) // 2 if index % 2 else -(index // 2)
+    if abs(turns) > MOST_TURNS:
+        raise GroundError(f'{road.id_data.name}: it has been marked in too many ways. Save, and open the ground again')
+    point.tilt = bank + turns * math.tau
+
+
+def points_of(obj):
+    return [point for spline in obj.data.splines for point in spline.bezier_points]
+
+
+def selected(points):
+    return [index for index, point in enumerate(points) if point.select_control_point]
+
+
+def read_bank(road):
+    points = points_of(road.id_data)
+    return math.degrees(marks_and_banks(road, points)[(selected(points) or [0])[0]][1]) if points else 0.0
+
+
+def write_bank(road, value):
+    points = points_of(road.id_data)
+    known = marks_and_banks(road, points)
+    for index in selected(points) or range(len(points[:1])):
+        mark(road, points[index], known[index][0], min(max(math.radians(value), -MOST_BANK), MOST_BANK))
+
+
+def has_mark(marks, key, name):
+    return marks[key] == name if key == 'bridge' else name in marks[key]
+
+
+def selected_stretches(obj):
+    # The nodes whose next one is selected with them.
+    points = points_of(obj)
+    chosen = set(selected(points))
+    last = len(points) - (not obj.jettison_road.closed)
+    return [index for index in sorted(chosen) if index < last and (index + 1) % len(points) in chosen]
+
+
 def of_nodes(name, text, field, scale, least, most, **settings):
     # A value of a road's nodes, which Blender keeps with each point of a curve: the first selected one's, or its
     # first's, and set to every selected one.
     def points(road):
-        found = [point for spline in road.id_data.data.splines for point in spline.bezier_points]
-        return [point for point in found if point.select_control_point] or found[:1]
+        found = points_of(road.id_data)
+        return [found[index] for index in selected(found) or range(len(found[:1]))]
 
     def read(road):
         return next((getattr(point, field) * scale for point in points(road)), 0.0)
@@ -951,8 +1122,22 @@ def lay_again(self, _):
         show_roads()
 
 
+def is_closed(road):
+    return any(spline.use_cyclic_u for spline in road.id_data.data.splines)
+
+
+def close(road, closed):
+    # As Alt C does.
+    for spline in road.id_data.data.splines:
+        spline.use_cyclic_u = closed
+
+
 class Road(bpy.types.PropertyGroup):
     # On a road's curve. Its file's name is this one's.
+    marks: bpy.props.StringProperty()
+    closed: bpy.props.BoolProperty(
+        name='Ring', description='The road goes on from its last node to its first (Alt C does the same)',
+        get=is_closed, set=close)
     file: bpy.props.StringProperty(name='Name', description='What its file is called: small letters, digits and -')
     material: bpy.props.StringProperty(
         name='Material', description='What the road is laid of, across its width', update=lay_again)
@@ -970,9 +1155,9 @@ class Road(bpy.types.PropertyGroup):
         name='Most Bank', description='The degrees it may be banked, past which it is said here and by the cook',
         min=0.0, max=45.0, default=ROAD['mostBank'])
     width: of_nodes('Width', 'How wide the road is at the selected nodes, in metres', 'radius', 2.0, 0.5, 100.0)
-    bank: of_nodes(
-        'Bank', 'How it leans at the selected nodes, in degrees: above nought down to the right, as the road goes',
-        'tilt', math.degrees(1.0), -45.0, 45.0)
+    bank: bpy.props.FloatProperty(
+        name='Bank', get=read_bank, set=write_bank, soft_min=-45.0, soft_max=45.0, precision=2,
+        description='How it leans at the selected nodes, in degrees: above nought down to the right, as the road goes')
     slope: of_nodes(
         'Shoulder', 'How far from its edge the ground is its own again at the selected nodes, in metres',
         'weight_softbody', 1.0, LEAST_SHOULDER, 100.0)
@@ -1078,12 +1263,12 @@ def new_road(road, file):
     curve.twist_mode = 'Z_UP'
     spline = curve.splines.new('BEZIER')
     spline.bezier_points.add(len(road['nodes']) - 1)
+    spline.use_cyclic_u = road['closed']
     points = spline.bezier_points
     for point, node in zip(points, road['nodes']):
         x, y, z = node['place']
         point.co = (x, -z, y)
         point.radius = node['width'] / 2.0
-        point.tilt = math.radians(node['bank'])
         point.weight_softbody = max(node['shoulder'], LEAST_SHOULDER)
     for point in points:
         point.handle_left_type = point.handle_right_type = 'AUTO'
@@ -1091,7 +1276,8 @@ def new_road(road, file):
     # no matter.
     wanted = [(point, side, point.co + Vector((handle[0], -handle[1], 0.0)))
               for point, node in zip(points, road['nodes'])
-              for side, handle in (('left', node['in']), ('right', node['out'])) if handle is not None][1:-1]
+              for side, handle in (('left', node['in']), ('right', node['out'])) if handle is not None]
+    wanted = wanted if road['closed'] else wanted[1:-1]
     placed = [each for each in wanted if (getattr(each[0], f'handle_{each[1]}') - each[2]).xy.length > HANDLE_SLACK]
     for point, side, place in placed:
         for each in ('left', 'right'):
@@ -1104,6 +1290,8 @@ def new_road(road, file):
     data = obj.jettison_road
     data.file, data.material, data.shoulder, data.strip = file, road['material'], road['shoulder'], road['strip']
     data.repeat, data.steepest, data.most_bank = road['repeat'], road['steepest'], road['mostBank']
+    for point, node in zip(points, road['nodes']):
+        mark(data, point, {key: node[key] for key in MARKS}, math.radians(node['bank']))
     bpy.data.collections[ROADS].objects.link(obj)
     return obj
 
@@ -1114,27 +1302,37 @@ def road_of(obj):
     if len(splines) != 1 or splines[0].type != 'BEZIER' or len(splines[0].bezier_points) < 2:
         raise GroundError(f'{obj.name}: a road is one Bezier curve of two nodes at least, and it is '
                           f'{len(splines)} of them. Make another road of the rest, or undo that')
-    if splines[0].use_cyclic_u:
-        raise GroundError(f'{obj.name}: a road has two ends, and cannot be closed (Alt C opens it)')
+    closed = splines[0].use_cyclic_u
     nodes = []
-    for point in splines[0].bezier_points:
+    for point, (marks, bank) in zip(splines[0].bezier_points, marks_and_banks(data, splines[0].bezier_points)):
         place, *handles = (obj.matrix_world @ each for each in (point.co, point.handle_left, point.handle_right))
         nodes.append({
             'place': [place.x, place.z, -place.y],
             **{key: [handle.x - place.x, place.y - handle.y] for key, handle in zip(('in', 'out'), handles)},
-            'width': point.radius * 2.0, 'bank': math.degrees(point.tilt),
-            'shoulder': point.weight_softbody if point.weight_softbody > LEAST_SHOULDER else 0.0})
+            'width': point.radius * 2.0, 'bank': math.degrees(bank),
+            'shoulder': point.weight_softbody if point.weight_softbody > LEAST_SHOULDER else 0.0, **marks})
     # What lies past its ends is of no road.
-    nodes[0]['in'] = nodes[-1]['out'] = [0.0, 0.0]
+    if not closed:
+        nodes[0]['in'] = nodes[-1]['out'] = [0.0, 0.0]
+        nodes[-1].update(MARKS)
     # To the millimetre its file keeps, so that what is shown is what will be cooked.
     for node in nodes:
-        for key, value in node.items():
+        for key in NODE.keys() - MARKS.keys() | {'place'}:
+            value = node[key]
             node[key] = [round(each, 3) for each in value] if isinstance(value, list) else round(value, 3)
     return {'material': data.material, 'shoulder': data.shoulder, 'strip': data.strip, 'repeat': data.repeat,
-            'steepest': data.steepest, 'mostBank': data.most_bank, 'nodes': nodes}
+            'steepest': data.steepest, 'mostBank': data.most_bank, 'closed': closed, 'nodes': nodes}
 
 
-def roads_there(problems):
+def names_in(road, key):
+    return {name for node in road['nodes'] for name in ([node[key]] if key == 'bridge' else node[key]) if name}
+
+
+def root_of(ground):
+    return os.path.dirname(os.path.dirname(ground.path))
+
+
+def roads_there(problems, root):
     roads = []
     for obj in road_objects():
         try:
@@ -1144,9 +1342,19 @@ def roads_there(problems):
         except GroundError as error:
             problems.append(str(error))
             continue
+        for key in MARKS:
+            for name in sorted(names_in(road, key)):
+                path = kind_file(root, key, name)
+                try:
+                    read_yaml(path)
+                except OSError:
+                    problems.append(f'{obj.name}: there is no {os.path.relpath(path, root)}')
+                except GroundError as error:
+                    problems.append(str(error))
         for index, climb in enumerate(way.climbs(), 1):
             if climb > road['steepest']:
-                problems.append(f'{obj.name}: {climb:.1f} degrees between nodes {index} and {index + 1}')
+                problems.append(f'{obj.name}: {climb:.1f} degrees between nodes {index} and '
+                                f'{index % len(road["nodes"]) + 1}')
         for index, node in enumerate(road['nodes'], 1):
             if abs(node['bank']) > road['mostBank']:
                 problems.append(f"{obj.name}: node {index} is banked {abs(node['bank']):g} degrees")
@@ -1180,6 +1388,75 @@ def road_modifier(obj):
     return modifier
 
 
+def built_along(road, root, spacing):
+    # A road's bridges, and stakes and lines for what stands beside it, about where the cook has them (Roadside.cpp):
+    # their points, and the edges and faces between those.
+    points, edges, faces = [], [], []
+    way = way_of(nodes_of(road))
+
+    def kinds_in(key):
+        for name in sorted(names_in(road, key)):
+            try:
+                yield name, read_yaml(kind_file(root, key, name))
+            except (GroundError, OSError):
+                # Said among what is wrong with the roads.
+                continue
+
+    def beside(run, side, corners):
+        # The points so far out from the road's edge, on the right or the left, and over its surface there, a row of
+        # them for each place along a run.
+        places, heading, values = way.run(*run)
+        height, width, bank, _ = values.T[..., None]
+        out, up = np.array(corners, np.float64).T
+        aside = side * (width / 2.0 + out)
+        level = width / 2.0 + VERGE * spacing
+        height = height - np.tan(np.radians(bank)) * np.clip(aside, -level, level) + up
+        return np.stack((places[:, :1] - heading[:, 1:] * aside, -places[:, 1:] - heading[:, :1] * aside, height), -1)
+
+    for name, kind in kinds_in('bridge'):
+        corners = [(0.0, 0.0), *((corner['out'], corner['up']) for corner in kind.get('outline', []))]
+        for run in runs_of(road, lambda node: node['bridge'] == name):
+            rows = np.concatenate((beside(run, 1.0, corners), beside(run, -1.0, corners)[:, ::-1]), 1)
+            index = len(points) + np.arange(rows.shape[0] * rows.shape[1]).reshape(rows.shape[:2])
+            around = np.roll(index, -1, 1)
+            faces += np.stack((index[:-1], index[1:], around[1:], around[:-1]), -1).reshape(-1, 4).tolist()
+            points += rows.reshape(-1, 3).tolist()
+    for key, side in (('right', 1.0), ('left', -1.0)):
+        for name, kind in kinds_in(key):
+            for run in runs_of(road, lambda node: name in node[key] and not node['bridge']):
+                line = beside(run, side, [(kind.get('out', 1.0), 0.0)])[:, 0]
+                along = np.concatenate(([0.0], np.cumsum(np.linalg.norm(np.diff(line[:, :2], axis=0), axis=1))))
+                count = max(1, math.floor(along[-1] / kind.get('every', 10.0) + 0.5))
+                is_joined = kind.get('joined', False)
+                at = np.arange(count + 1) if is_joined else np.arange(count) + 0.5
+                foot = np.stack([np.interp(at * along[-1] / count, along, line[:, axis]) for axis in range(3)], -1)
+                first = len(points)
+                if is_joined:
+                    points += (foot + (0.0, 0.0, KERB)).tolist()
+                    edges += [(first + index, first + index + 1) for index in range(count)]
+                else:
+                    points += np.concatenate((foot, foot + (0.0, 0.0, STAKE))).tolist()
+                    edges += [(first + index, first + index + count) for index in range(count)]
+    return points, edges, faces
+
+
+def show_built(roads, root, spacing):
+    # In one mesh for all the roads, which cannot be picked.
+    obj = next((each for each in bpy.data.collections[ROADS].objects if each.type == 'MESH'), None)
+    if obj is None:
+        return
+    points, edges, faces = [], [], []
+    for road in roads:
+        first = len(points)
+        more = built_along(road, root, spacing)
+        points += more[0]
+        edges += [[first + index for index in edge] for edge in more[1]]
+        faces += [[first + index for index in face] for face in more[2]]
+    obj.data.clear_geometry()
+    obj.data.from_pydata(points, edges, faces)
+    obj.data.update()
+
+
 # The roads and the clusters as they were last shown, so that they are worked out only when a road has changed.
 last_shown = None
 
@@ -1191,7 +1468,7 @@ def show_roads():
     if obj is None or obj.mode == 'EDIT':
         return
     problems = []
-    roads = roads_there(problems)
+    roads = roads_there(problems, root_of(obj.jettison_ground))
     key = obj.name, obj.jettison_ground.path, json.dumps(roads), problems
     if key == last_shown:
         return
@@ -1221,6 +1498,7 @@ def show_roads():
             attribute = mesh.attributes.get(name) or mesh.attributes.new(name, kind, 'POINT')
             attribute.data.foreach_set(field, values.astype(np.float32).ravel())
         mesh.update_tag()
+    show_built(roads, root_of(ground), spacing)
     if ground.roads_lay != json.dumps(laid_by(roads)):
         show_materials(obj, terrain_of(ground)[0])
 
@@ -1290,7 +1568,7 @@ def show_materials(obj, terrain):
             problems.append(f'{name}: {error}')
         return None
 
-    roads = laid_by(roads_there([]))
+    roads = laid_by(roads_there([], root_of(ground)))
     with ThreadPoolExecutor() as pool:
         found = [*pool.map(read, terrain.names), *pool.map(functools.partial(read, is_strip=True), roads['strip'])]
     layers = []
@@ -1391,6 +1669,9 @@ def open_cluster(terrain, place):
     collection = bpy.data.collections.new(COLLECTION)
     bpy.context.scene.collection.children.link(collection)
     collection.children.link(bpy.data.collections.new(ROADS))
+    built = bpy.data.objects.new(BUILT, bpy.data.meshes.new(BUILT))
+    built.hide_select = True
+    bpy.data.collections[ROADS].objects.link(built)
     for each in around:
         is_open = each == place
         lines = np.arange(terrain.squares + 1) if is_open else neighbour_lines(terrain.squares)
@@ -1822,6 +2103,33 @@ class GROUND_OT_set_down(GroundOperator, bpy.types.Operator):
         obj.data.update_tag()
 
 
+class GROUND_OT_mark(GroundOperator, bpy.types.Operator):
+    bl_idname = 'ground.mark'
+    bl_label = 'Between Nodes'
+    bl_description = 'Puts this between the selected nodes, or takes it away'
+    bl_options = {'REGISTER', 'UNDO'}
+
+    key: bpy.props.StringProperty()
+    name: bpy.props.StringProperty()
+
+    def run(self, context):
+        obj = context.active_object
+        if obj not in road_objects() or not (stretches := selected_stretches(obj)):
+            raise GroundError('two nodes that follow each other have to be selected')
+        if self.key not in MARKS or self.name not in kinds(root_of(ground_object().jettison_ground), self.key):
+            raise GroundError(f'there is no {self.key} {self.name}')
+        points = points_of(obj)
+        known = marks_and_banks(obj.jettison_road, points)
+        is_there = all(has_mark(known[index][0], self.key, self.name) for index in stretches)
+        for index in stretches:
+            marks, bank = known[index]
+            others = [name for name in marks[self.key] if name != self.name] if self.key != 'bridge' else ''
+            if not is_there:
+                others = self.name if self.key == 'bridge' else sorted([*others, self.name])
+            mark(obj.jettison_road, points[index], {**marks, self.key: others}, bank)
+        obj.data.update_tag()
+
+
 class GROUND_OT_save(GroundOperator, bpy.types.Operator):
     bl_idname = 'ground.save'
     bl_label = 'Save Ground'
@@ -1918,6 +2226,26 @@ class GROUND_PT_ground(bpy.types.Panel):
             layout.label(text=problem, icon='ERROR')
 
 
+def draw_marks(column, obj):
+    # What there is between the selected nodes, and may be.
+    stretches = selected_stretches(obj)
+    if not stretches:
+        column.label(text='Select two nodes for a bridge or posts')
+        return
+    column.label(text='Between the selected nodes')
+    marks = marks_and_banks(obj.jettison_road, points_of(obj))
+    root = root_of(ground_object().jettison_ground)
+    for keys in (('bridge',), ('left', 'right')):
+        for name in kinds(root, keys[0]):
+            row = column.row(align=True)
+            for key in keys:
+                is_there = all(has_mark(marks[index][0], key, name) for index in stretches)
+                button = row.operator(
+                    'ground.mark', text=f'{name}, {key}', icon='CHECKBOX_HLT' if is_there else 'CHECKBOX_DEHLT',
+                    depress=is_there)
+                button.key, button.name = key, name
+
+
 class GROUND_PT_roads(bpy.types.Panel):
     bl_label = 'Roads'
     bl_parent_id = 'GROUND_PT_ground'
@@ -1948,12 +2276,13 @@ class GROUND_PT_roads(bpy.types.Panel):
                 for name in ('width', 'bank', 'slope'):
                     column.prop(road, name)
                 column.operator('ground.set_down', icon='TRIA_DOWN_BAR')
+                draw_marks(layout.column(align=True), active)
             column = layout.column()
             column.label(text='The whole road')
             column.prop(road, 'file')
             for name in ('material', 'shoulder'):
                 column.prop_search(road, name, ground, 'materials')
-            for name in ('strip', 'repeat', 'steepest', 'most_bank'):
+            for name in ('strip', 'repeat', 'steepest', 'most_bank', 'closed'):
                 column.prop(road, name)
         modifier = ground_object().modifiers.get(ROADS)
         if modifier:
@@ -2002,9 +2331,8 @@ def keep_paint(_):
 
 CLASSES = (
     GroundMaterial, Ground, Road, GroundPreferences, GROUND_OT_open, GROUND_OT_sculpt, GROUND_OT_paint,
-    GROUND_OT_add_material, GROUND_OT_new_road, GROUND_OT_road, GROUND_OT_set_down, GROUND_OT_save, GROUND_OT_show,
-    GROUND_PT_ground,
-    GROUND_PT_roads, GROUND_PT_folders)
+    GROUND_OT_add_material, GROUND_OT_new_road, GROUND_OT_road, GROUND_OT_set_down, GROUND_OT_mark, GROUND_OT_save,
+    GROUND_OT_show, GROUND_PT_ground, GROUND_PT_roads, GROUND_PT_folders)
 
 # What Blender tells of, and what is done then.
 HANDLERS = (('save_pre', keep_paint), ('depsgraph_update_post', follow_roads), ('undo_post', show_again),

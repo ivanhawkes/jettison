@@ -6,6 +6,7 @@
 #include <fastgltf/tools.hpp>
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/packing.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <ktx.h>
@@ -15,6 +16,7 @@
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -41,6 +43,7 @@
 #include "CookTree.h"
 #include "FarGround.h"
 #include "MetaHuman.h"
+#include "Roadside.h"
 #include "Terrain.h"
 #include "Texture.h"
 #include "ThreadBudget.h"
@@ -3182,8 +3185,8 @@ TEST_CASE("The cook makes a terrain's tiles, its clusters' collision and an inde
 
 	// What stands for a cluster far off, its box and the group placed on it.
 	CHECK(index.clusters[0].far == "models/terrain/hills/far-r-1-c0.glb");
-	CHECK(index.clusters[0].group.empty());
-	CHECK(index.clusters[1].group == "groups/terrain/hills/r0-c0.yaml");
+	CHECK(index.clusters[0].groups.empty());
+	CHECK(index.clusters[1].groups == std::vector<std::string>{"groups/terrain/hills/r0-c0.yaml"});
 	const Physics::HeightField range{0, 2.0f, -8.0f, 24.0f, {}};
 	CHECK(index.clusters[0].lowest == Physics::HeightOf(range, Hills::Height(0, 0)));
 	CHECK(
@@ -3886,12 +3889,25 @@ TEST_CASE("A road is the same to a millimetre in the cook and in the Blender add
 	const auto read = [&](const char *name)
 	{ return Cook::ReadRoad(ReadText(data / name), (data / name).string()); };
 	constexpr double kSpacing = 2.0;
-	const Cook::Roads roads{{read("bend.yaml"), read("cross.yaml")}, kSpacing};
-	const glm::dvec2 corner{-40.0, -24.0};
+	std::vector<Cook::RoadSource> sources;
+	std::string table;
+	glm::dvec2 corner{-40.0, -24.0};
+	SUBCASE("two that meet")
+	{
+		sources = {read("bend.yaml"), read("cross.yaml")};
+		table = "places.txt";
+	}
+	SUBCASE("a ring with a bridge")
+	{
+		sources = {read("ring.yaml")};
+		table = "ring-places.txt";
+		corner.y = -32.0;
+	}
+	const Cook::Roads roads{sources, kSpacing};
 	const std::optional<Cook::StripImage> strip = roads.Strip(corner, 50);
 	REQUIRE(strip);
 
-	std::istringstream places{ReadText(data / "places.txt")};
+	std::istringstream places{ReadText(data / table)};
 	double apart = 0.0;
 	std::size_t compared = 0;
 	std::size_t onStrip = 0;
@@ -4046,6 +4062,314 @@ TEST_CASE("A road raises, paints and marks the ground alike either side of a joi
 }
 
 
+namespace
+{
+// A straight road up the clusters' first tiles, on a bridge from its second node to its third and with
+// things beside it after that.
+const std::string kBridged =
+    "version: 1\nmaterial: tar\nshoulder: gravel\nstrip: lines\nrepeat: 8\nnodes:\n"
+    "  - {place: [8, 12, -28], out: [0, 4], width: 4, shoulder: 1}\n"
+    "  - {place: [8, 12, -20], in: [0, -4], out: [0, 6], width: 4, shoulder: 1, bridge: slab}\n"
+    "  - {place: [8, 12, 4], in: [0, -6], out: [0, 6], width: 4, shoulder: 1, right: [posts], "
+    "left: [kerb]}\n"
+    "  - {place: [8, 12, 28], in: [0, -6], width: 4, shoulder: 1}\n";
+
+const std::string kSlab =
+    "version: 1\nmaterial: concrete\noutline:\n  - {out: 0.5, up: 0}\n  - {out: 0.5, up: -1}\n";
+
+
+struct Bridged : Roaded
+{
+	explicit Bridged(const char *name) : Roaded{name}
+	{
+		AddMaterial("concrete", "[2, 0, 0, 0]");
+		Put("bridges/slab", kSlab);
+		Put("roadside/posts", "version: 1\nmodel: models/terrain.gltf\nout: 1\nevery: 5\n");
+		Put("roadside/kerb",
+		    "version: 1\nmodel: models/terrain.gltf\nout: 0\nevery: 2\njoined: true\nsolid: "
+		    "false\n");
+	}
+
+
+	void Put(const std::string &name, const std::string &text) const
+	{
+		WriteText(fixture.source / "defs" / (name + ".yaml"), text);
+	}
+
+
+	Physics::ShapeDefinition Solid(const std::string &cluster) const
+	{
+		const std::string name = "collision/terrain/hills/" + cluster + ".collision";
+		return Physics::ReadCollisionFile(Core::ReadFile(fixture.output / name), name);
+	}
+};
+
+
+// What the triangles of a closed mesh hold, above nought when all face outward.
+double Volume(std::span<const Geometry::ModelPart> parts)
+{
+	double volume = 0.0;
+	for (const Geometry::ModelPart &part : parts)
+		for (std::size_t corner = 0; corner < part.triangles.size(); corner += 3)
+		{
+			const auto at = [&](std::size_t index)
+			{ return glm::dvec3{part.positions.at(part.triangles.at(corner + index))}; };
+			volume += glm::dot(at(0), glm::cross(at(1), at(2))) / 6.0;
+		}
+	return volume;
+}
+} // namespace
+
+
+TEST_CASE("A bridge's deck is closed, faces outward and has its parapets on the road's own sides")
+{
+	const Cook::BridgeSource bridge{
+	    "slab", "concrete", {{0.0, 0.5}, {0.4, 0.5}, {0.5, -1.0}, {-0.5, -1.5}}, {}};
+	const auto deck = [&](const glm::dvec2 &heading, double bank)
+	{
+		std::vector<Cook::RoadStation> way;
+		for (int step = 0; step <= 40; ++step)
+			way.push_back(
+			    {glm::dvec2{100.0, 50.0} + (heading * (step * 0.5)), heading, 7.0 + (step * 0.5), 3.0,
+			     6.0, bank, 0.0});
+		return Cook::DeckOf(way, bridge, {"lines", 8.0, true, "concrete", 2.0});
+	};
+
+	// Of its cross-section, in square metres.
+	constexpr double kArea = 10.350;
+	for (const glm::dvec2 heading :
+	     {glm::dvec2{0.0, -1.0}, glm::dvec2{0.6, 0.8}, glm::dvec2{-1.0, 0.0}})
+		for (const double bank : {0.0, 8.0})
+		{
+			const Cook::Deck made = deck(heading, bank);
+			CHECK(made.origin == glm::dvec3{100.0, 3.0, 50.0});
+			CHECK(Volume(made.parts) == doctest::Approx(kArea * 20.0).epsilon(0.001));
+
+			// Each edge is gone along both ways as often.
+			std::map<std::array<float, 6>, int> edges;
+			for (const Geometry::ModelPart &part : made.parts)
+				for (std::size_t corner = 0; corner < part.triangles.size(); ++corner)
+				{
+					const std::size_t next = corner % 3 == 2 ? corner - 2 : corner + 1;
+					const glm::vec3 a = part.positions.at(part.triangles.at(corner));
+					const glm::vec3 b = part.positions.at(part.triangles.at(next));
+					++edges[{a.x, a.y, a.z, b.x, b.y, b.z}];
+					--edges[{b.x, b.y, b.z, a.x, a.y, a.z}];
+				}
+			CHECK(std::ranges::all_of(edges, [](const auto &edge) { return edge.second == 0; }));
+
+			// The strip once over the road, its left at nought, and up it less a repeat every 8 m.
+			const Geometry::ModelPart &road = made.parts.front();
+			const glm::dvec2 right{-heading.y, heading.x};
+			for (std::size_t point = 0; point < road.positions.size(); ++point)
+			{
+				const glm::vec3 place = road.positions[point];
+				CHECK(road.normals[point].y > 0.9f);
+				CHECK(
+				    glm::dot(right, glm::dvec2{place.x, place.z}) ==
+				    doctest::Approx(road.uvs[point].x == 0.0f ? -3.0 : 3.0));
+				CHECK(
+				    road.uvs[point].y ==
+				    doctest::Approx(-(7.0 + glm::dot(heading, glm::dvec2{place.x, place.z})) / 8.0));
+			}
+		}
+
+	Cook::BridgeSource crossed = bridge;
+	crossed.outline = {{0.5, -1.0}, {0.5, 1.0}, {0.0, -1.0}};
+	const std::vector<Cook::RoadStation> way{
+	    {{0.0, 0.0}, {1.0, 0.0}, 0.0, 0.0, 6.0, 0.0, 0.0},
+	    {{9.0, 0.0}, {1.0, 0.0}, 9.0, 0.0, 6.0, 0.0, 0.0}};
+	CHECK_THROWS_AS(Cook::DeckOf(way, crossed, {}), std::runtime_error);
+}
+
+
+TEST_CASE("A row beside a road is of whole ones, faces away from it and is turned as a scene turns it")
+{
+	std::vector<Cook::RoadStation> way;
+	for (int step = 0; step <= 60; ++step)
+	{
+		const double angle = step * 0.02;
+		way.push_back(
+		    {{50.0 * std::sin(angle), 50.0 * std::cos(angle)},
+		     {std::cos(angle), -std::sin(angle)},
+		     step * 1.0,
+		     0.0,
+		     6.0,
+		     0.0,
+		     0.0});
+	}
+	const auto slope = [](const glm::dvec2 &place) -> std::optional<double> { return place.x * 0.2; };
+	for (const bool joined : {false, true})
+		for (const bool right : {false, true})
+		{
+			CAPTURE(joined);
+			CAPTURE(right);
+			const Cook::RowSource row{"row", "post", 1.0, 7.0, joined, true};
+			const std::vector<Cook::Standing> standings = Cook::RowOf(way, row, right, slope);
+
+			// Round a circle to the left, of 54 m on the right and 46 m on the left.
+			const double radius = right ? 54.0 : 46.0;
+			CHECK(standings.size() == static_cast<std::size_t>(std::round(radius * 1.2 / 7.0)));
+			for (const Cook::Standing &standing : standings)
+			{
+				const glm::dvec2 plan{standing.place.x, standing.place.z};
+				CHECK(glm::length(plan) == doctest::Approx(radius).epsilon(joined ? 0.01 : 0.001));
+				CHECK(standing.place.y == doctest::Approx(plan.x * 0.2));
+				const glm::dvec3 away = standing.turn[0];
+				CHECK(
+				    glm::dot(glm::dvec2{away.x, away.z}, plan) * (right ? 1.0 : -1.0) > 0.99 * radius);
+				CHECK(glm::determinant(standing.turn) == doctest::Approx(1.0));
+				if (!joined)
+					CHECK(standing.turn[1].y == doctest::Approx(1.0));
+				else
+					CHECK(std::abs(standing.turn[2].y) > 0.05);
+
+				// As Scene::TransformComponent::rotation is taken.
+				const glm::dvec3 angles = Cook::AnglesOf(standing.turn);
+				glm::dmat4 turned{1.0};
+				turned = glm::rotate(turned, angles.x, {1.0, 0.0, 0.0});
+				turned = glm::rotate(turned, angles.y, {0.0, 1.0, 0.0});
+				turned = glm::rotate(turned, angles.z, {0.0, 0.0, 1.0});
+				for (int axis = 0; axis < 3; ++axis)
+					CHECK(glm::distance(glm::dvec3{turned[axis]}, standing.turn[axis]) < 1.0e-9);
+			}
+		}
+}
+
+
+TEST_CASE("A bridge is built over ground left alone, and what stands beside a road is in its clusters")
+{
+	const Bridged hills{"hills-bridge"};
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	const Physics::ShapeDefinition bare = hills.Solid("r-1-c0");
+	CHECK(bare.parts.size() == 1);
+	WriteText(hills.Road(), kBridged);
+	const Cook::CookReport report = hills.fixture.Run();
+	REQUIRE_MESSAGE(report.refusals.empty(), report.refusals.front());
+	const auto cooked = hills.Cooked();
+
+	// The bridge is its middle's cluster's, and drawn and solid there.
+	const Geometry::TerrainIndex index = hills.Index();
+	REQUIRE(index.clusters.size() == 2);
+	CHECK(
+	    index.clusters[0].groups == std::vector<std::string>{"groups/terrain/hills/roads-r-1-c0.yaml"});
+	CHECK(
+	    index.clusters[1].groups == std::vector<std::string>{"groups/terrain/hills/roads-r0-c0.yaml"});
+	const std::string model = "models/terrain/hills/road-main-2.glb";
+	CHECK(cooked.contains("models/terrain/hills/road-main-2.meshlets"));
+	CHECK(
+	    ReadText(hills.fixture.output / index.clusters[0].groups[0]).find(model) != std::string::npos);
+	const Physics::ShapeDefinition solid = hills.Solid("r-1-c0");
+	REQUIRE(solid.parts.size() == 3);
+	CHECK(solid.parts[1].surface == "tar");
+	CHECK(solid.parts[2].surface == "concrete");
+
+	// Its strip is whole, where the ground's is broken away.
+	const std::string strip =
+	    ReadText(hills.fixture.output / "materials/terrain/hills/deck-lines.material.yaml");
+	CHECK(strip.find("alphaTest") == std::string::npos);
+	CHECK(strip.find("lines-color.ktx2") != std::string::npos);
+
+	// Half-way over it the ground is its own; the road has it to its end and a little further.
+	const Physics::HeightField &field = *solid.parts[0].heightField;
+	const Physics::HeightField &own = *bare.parts[0].heightField;
+	const auto height = [](const Physics::HeightField &of, int x, int z)
+	{
+		return Physics::HeightOf(
+		    of, of.heights.at(
+		            (static_cast<std::size_t>(z + kTerrainCluster) * (kTerrainCluster + 1)) +
+		            static_cast<std::size_t>(x)));
+	};
+	for (const int x : {3, 4, 5})
+	{
+		CHECK(height(field, x, -4) == height(own, x, -4));
+		CHECK(height(field, x, -11) == doctest::Approx(12.0).epsilon(0.001));
+		CHECK(height(field, x, -9) == doctest::Approx(12.0).epsilon(0.001));
+	}
+
+	// Five posts on the right, twelve lengths of kerb on the left, and the posts alone are solid.
+	const std::string beside = ReadText(hills.fixture.output / index.clusters[1].groups[0]);
+	const auto count = [&](std::string_view word)
+	{
+		std::size_t found = 0;
+		for (std::size_t at = beside.find(word); at != std::string::npos;
+		     at = beside.find(word, at + 1))
+			++found;
+		return found;
+	};
+	CHECK(count("id: posts-") == 5);
+	CHECK(count("id: kerb-") == 12);
+	const Physics::ShapeDefinition row = hills.Solid("r0-c0");
+	REQUIRE(row.parts.size() == 2);
+	CHECK(row.parts[1].kind == Physics::ShapeKind::Mesh);
+	CHECK(row.parts[1].indices.size() % (3 * 5) == 0);
+	for (const glm::vec3 &vertex : row.parts[1].vertices)
+		CHECK(vertex.x < 8.0f);
+
+	// Again it is the same, and what has not changed is not made again.
+	CHECK(hills.fixture.Run().cooked.empty());
+	hills.Put("roadside/posts", "version: 1\nmodel: models/terrain.gltf\nout: 1\nevery: 8\n");
+	CHECK(
+	    Near(hills.fixture.Run().cooked) == std::vector<std::string>{
+	                                            "collision/terrain/hills/r0-c0.collision",
+	                                            "defs/roadside/posts.yaml",
+	                                            "groups/terrain/hills/roads-r0-c0.yaml"});
+	hills.Put("roadside/posts", "version: 1\nmodel: models/terrain.gltf\nout: 1\nevery: 5\n");
+	fs::remove_all(hills.fixture.output);
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	CHECK(hills.Cooked() == cooked);
+
+	// A model of the game's own in its place.
+	hills.Put("bridges/slab", "version: 1\nmodel: models/terrain.gltf\n");
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	CHECK_FALSE(hills.Cooked().contains(model));
+	CHECK(
+	    ReadText(hills.fixture.output / index.clusters[0].groups[0]).find("models/terrain.glb") !=
+	    std::string::npos);
+	CHECK(hills.Solid("r-1-c0").parts.at(1).surface == "tar");
+}
+
+
+TEST_CASE("The cook refuses a bridge or a row it cannot make, and warns of ground in a bridge's way")
+{
+	const Bridged hills{"hills-bridge-refused"};
+	const auto refusal = [&](std::string_view says)
+	{
+		const std::vector<std::string> refusals = hills.fixture.Run().refusals;
+		REQUIRE(refusals.size() == 1);
+		CHECK_MESSAGE(refusals[0].find(says) != std::string::npos, refusals[0]);
+	};
+	const auto with = [](std::string text, std::string_view from, std::string_view to)
+	{
+		REQUIRE(text.find(from) != std::string::npos);
+		return text.replace(text.find(from), from.size(), to);
+	};
+	WriteText(hills.Road(), with(kBridged, "bridge: slab", "bridge: arch"));
+	refusal("main.yaml: it has 'arch', and there is no defs/bridges/arch.yaml");
+	WriteText(hills.Road(), with(kBridged, "[8, 12, 4]", "[90, 12, -10]"));
+	refusal("the bridge from node 2 is past the edge of the ground");
+	WriteText(hills.Road(), kBridged);
+	hills.Put("bridges/slab", "version: 1\nmaterial: concrete\n");
+	refusal("slab.yaml: a bridge needs a material and an outline");
+	hills.Put("bridges/slab", with(kSlab, "{out: 0.5, up: -1}", "{out: 0.2, up: 1}"));
+	refusal("slab.yaml: its outline crosses itself");
+	hills.Put("bridges/slab", kSlab);
+	hills.Put("roadside/posts", "version: 1\nmodel: models/none.glb\n");
+	refusal("posts.yaml: there is no model models/none.glb");
+	hills.Put("roadside/posts", "version: 1\nmodel: models/terrain.gltf\nevery: 0\n");
+	refusal("posts.yaml: what stands beside a road needs a model");
+
+	hills.Put("roadside/posts", "version: 1\nmodel: models/terrain.gltf\n");
+	std::string low = kBridged;
+	for (std::size_t at = low.find(", 12, "); at != std::string::npos; at = low.find(", 12, "))
+		low.replace(at, 6, ", 5, ");
+	WriteText(hills.Road(), low);
+	const Test::LogCapture log{Cook::kCook.name, Core::Severity::Warning};
+	CHECK(hills.fixture.Run().refusals.empty());
+	CHECK(log.Contains("main.yaml: the bridge from node 2 has the ground"));
+}
+
+
 TEST_CASE("The cook refuses a road it cannot lay, and warns of one too steep, naming the node")
 {
 	const Roaded hills{"hills-road-refused"};
@@ -4096,6 +4420,17 @@ TEST_CASE("The cook refuses a road it cannot lay, and warns of one too steep, na
 	REQUIRE(refusals.size() == 1);
 	CHECK_MESSAGE(refusals[0].find("has room for one strip") != std::string::npos, refusals[0]);
 	fs::remove(hills.Road("other"));
+
+	// A bridge with no end.
+	WriteText(
+	    hills.Road(),
+	    "version: 1\nmaterial: tar\nclosed: true\nnodes:\n  - {place: [4, 10, -10], bridge: slab}\n"
+	    "  - {place: [8, 10, 8], bridge: slab}\n  - {place: [12, 10, -10], bridge: slab}\n");
+	const std::vector<std::string> endless = hills.fixture.Run().refusals;
+	REQUIRE(endless.size() == 1);
+	CHECK_MESSAGE(
+	    endless[0].find("a ring cannot be a bridge all the way round") != std::string::npos,
+	    endless[0]);
 
 	const Test::LogCapture log{Cook::kCook.name, Core::Severity::Warning};
 	CHECK(with("steepest: 20", "steepest: 2\nmostBank: 5").empty());

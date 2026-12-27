@@ -1,0 +1,7 @@
+# Marker posts, upright, a metre from the road's edge.
+version: 1
+model: models/road/post.glb
+out: 1
+every: 12
+joined: false
+solid: true

@@ -1313,6 +1313,16 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **The road's numbers** (2026-12-27, J136m, best guesses, open to change): 8 m wide with 8 m of shoulder, a warning past 8 degrees of climb or bank, the ground
   the road's to a square and a half past its edge, gravel thinning out evenly over the shoulder, and a crossing's height by one over one and the square of the distance to
   each middle.
+- **For the ground a road ends where a bridge begins** (2026-12-28, J168), just as it ends at its side. So a bridge needs no shape of its own in the height field, and has a
+  bank to rest on at each end. Rejected: ground cut away under the deck's whole length, which leaves its ends in the air.
+- **A bridge is built by the cook from an outline** (2026-12-28, J168), since a model made for one place is wrong once its road moves. A game's own model may still take
+  its place. [Terrain](terrain.md#bridges-and-what-stands-beside-a-road)
+- **What a road has built is in its clusters' groups and collision files** (2026-12-28, J168), so loading, drawing and driving on it are what they were, with nothing for a game to
+  add. Rejected: a body for each bridge and post, which every game would have to make, and which each saved world would hold.
+- **What is between two nodes is kept in whole turns of the first one's tilt in Blender** (2026-12-28, J168): a curve's point has no field to spare, and this way undo, copying and
+  deleting take it along. Rejected: a list beside the curve matched up by place, which undo in the midst of an edit does not bring back.
+- **The numbers of bridges and rows** (2026-12-28, J168, best guesses, open to change): a deck 3 cm over the ground's road, risen in a metre; nothing within half a metre of another
+  road's edge; the sample's posts every 12 m at 1 m, its barrier at 0.6 m.
 - **Ground is drawn by a far image of its own from 200 m, by distance** (2026-12-27, J136h; its numbers are best guesses, open to change): from 40 m, with no line where it
   takes over, since the cook makes it by the blend's own source. Rejected: taking over where a texel of it is a pixel, some 700 to 1,100 m off, which leaves the repeats in
   sight until then; and finer texels, four times the memory for each halving. [Terrain](terrain.md#far-off)
