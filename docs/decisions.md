@@ -1274,6 +1274,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A terrain's rules are laid before all its paint** (2026-12-27, J136f, a best guess, open to change), so that a stroke of grass shows on a steep place that rock has
   by rule. How a material is laid is its own, in a `mesh` parameter no mesh reads, so a material is one file for a model and for the ground.
   [Terrain](terrain.md#the-paint)
+- **Grass is greener, and rougher than a blade is** (the user's for the colour, 2026-12-27; its numbers are best guesses, open to change). A field as smooth as one
+  blade had a pale shine towards the sun, since a pixel of it holds many, leaning every way: roughness 0.95, where a blade's is near 0.7. [Terrain](terrain.md#materials)
 - **The blend's numbers** (2026-12-27, J136f, best guesses, open to change): what lies within a fifth of the relief of the highest shows, and a second projection
   begins at 35 degrees. A share weighs what shows as well as lifting it, or a trace of gravel would show its highest stones whole. The ground mirrors nothing,
   wet ground being J136j's. [Terrain](terrain.md#the-paint)

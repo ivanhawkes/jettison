@@ -565,14 +565,14 @@ def grass(out):
 	def straw(roots):
 		count = len(roots)
 		tone = np.exp(rng.normal(0, 0.3, (count, 1)))
-		return rgb(0.15, 0.118, 0.068) * tone, rgb(0.20, 0.162, 0.095) * tone
+		return rgb(0.105, 0.088, 0.042) * tone, rgb(0.15, 0.13, 0.062) * tone
 	def green(roots):
 		count, dry = len(roots), patch(roots)
 		tone = np.exp(rng.normal(0, 0.26, (count, 1)) + 0.10 * dry)
 		hue = rng.random((count, 1))
-		tip = rgb(0.060, 0.088, 0.031) + (rgb(0.122, 0.136, 0.054) - rgb(0.060, 0.088, 0.031)) * hue ** 1.5
-		tip = np.where(rng.random((count, 1)) < 0.16 + 0.09 * dry, rgb(0.205, 0.168, 0.095), tip) * tone
-		return rgb(0.095, 0.10, 0.048) * tone, tip
+		tip = rgb(0.036, 0.088, 0.013) + (rgb(0.090, 0.146, 0.026) - rgb(0.036, 0.088, 0.013)) * hue ** 1.5
+		tip = np.where(rng.random((count, 1)) < 0.07 + 0.05 * dry, rgb(0.18, 0.16, 0.07), tip) * tone
+		return rgb(0.052, 0.080, 0.021) * tone, tip
 	parts = [blades(rng, metres, 45000, (0.03, 0.07), (0.0014, 0.003), (1.2, 1.5), (0.0, 0.3), (0.001, 0.012), straw, 400),
 	         blades(rng, metres, 95000, (0.03, 0.075), (0.002, 0.0042), (0.1, 0.8), (0.3, 1.5), (0.0, 0.004), green, 700)]
 	vertices, tints, faces, start = [], [], [], 0
@@ -661,7 +661,9 @@ def grass(out):
 	normals[..., :2] *= 0.6
 	normals /= np.maximum(np.linalg.norm(normals, axis=-1, keepdims=True), 1e-4)
 	heights = heights - np.percentile(heights, 99.7)
-	finish('grass', colour, heights, normals, np.full_like(heights, 0.72), metres / SIZE, 0.03, out)
+	# Rougher than a blade is: from standing height a pixel holds many, leaning every way, and light off them
+	# goes as wide. As smooth as one, a field has a pale shine towards the sun.
+	finish('grass', colour, heights, normals, np.full_like(heights, 0.95), metres / SIZE, 0.03, out)
 
 
 # The bench: a slab of each, its repeats laid from its corner, three each side of the strip, which is on dirt.
