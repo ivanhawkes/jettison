@@ -5,10 +5,13 @@ jettison_add_module(profile
 	DEPENDS
 		core
 	HEADERS
+		include/jettison/profile/FrameEvents.h
 		include/jettison/profile/Profile.h
 	SOURCES
+		src/FrameEvents.cpp
 		src/Profile.cpp
 	TESTS
+		tests/FrameEventsTests.cpp
 		tests/ProfileTests.cpp
 	PUBLIC_LIBRARIES
 		Tracy::TracyClient

@@ -1,11 +1,16 @@
 #include "vulkan/TextureUpload.h"
 
 #include <cstdint>
+#include <format>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include <glm/gtc/packing.hpp>
+
+#include <jettison/core/Bytes.h>
+#include <jettison/profile/FrameEvents.h>
 
 #include "vulkan/PassBarriers.h"
 
@@ -74,6 +79,10 @@ void UploadTexture(
 	const auto levels = static_cast<uint32_t>(data.levels.size());
 	if (levels == 0 || data.bytes.empty())
 		throw std::runtime_error("Texture '" + name + "' has no texels to upload");
+	const std::string what = std::format(
+	    "{} [{:.1f} MiB]", name,
+	    static_cast<double>(data.bytes.size()) / static_cast<double>(Core::kMebibyte));
+	const Profile::ScopedEvent event{"textures", what};
 
 	Buffer staging = deviceContext.CreateBuffer(
 	    data.bytes.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MemoryUse::Upload, name + "-staging");

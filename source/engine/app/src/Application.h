@@ -320,6 +320,10 @@ class Application final : private Shell
 	// The cues sent that nothing answers, and those listened for and never sent (docs/cues.md).
 	void DrawCuesPanel();
 
+	// The frame's end: what took it is said if it took too long, and kept if it is among a benchmark's
+	// slowest.
+	void FinishFrame();
+
 	void AdvanceBenchmark();
 
 	void ReportBenchmark() const;
@@ -606,9 +610,13 @@ class Application final : private Shell
 	Time::RealClock::Clock::time_point m_benchmarkStart{};
 	double m_benchmarkSeconds{0.0};
 
-	// The end of the last frame timed, and the longest from one to the next.
-	Time::RealClock::Clock::time_point m_benchmarkLast{};
-	double m_benchmarkSlowest{0.0};
+	// Its slowest frames, each frame's seconds and what took them, the slowest first.
+	std::vector<std::pair<double, std::string>> m_slowestFrames;
+
+	// Past this a frame says what took it (the console's slow_frame): three refreshes of a 60 Hz
+	// monitor, which is seen as a hitch, where a device that draws 30 frames a second all the time says
+	// nothing.
+	double m_slowFrameMilliseconds{50.0};
 
 	// The frame's phases: input, the simulation's steps, the sync of its snapshots into the
 	// scene, animation and UI, then render (docs/architecture.md, "Frame and tick structure").

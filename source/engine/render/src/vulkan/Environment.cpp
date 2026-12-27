@@ -12,6 +12,7 @@
 
 #include "vulkan/PassBarriers.h"
 #include "vulkan/PipelineCache.h"
+#include <jettison/profile/FrameEvents.h>
 #include <jettison/scene/Components.h>
 
 namespace Jettison::Render
@@ -335,6 +336,7 @@ void Environment::BakeLut(
 
 void Environment::Bake(const Scene::SkyComponent *pSky, const CaptureLight &light)
 {
+	const Profile::ScopedEvent event{"sky light", "baked"};
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	constexpr VkImageUsageFlags kTargetUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
 	                                           VK_IMAGE_USAGE_SAMPLED_BIT |

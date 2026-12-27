@@ -6,6 +6,7 @@
 
 #include <jettison/core/Log.h>
 #include <jettison/geometry/Opacity.h>
+#include <jettison/profile/FrameEvents.h>
 
 #include "RenderLog.h"
 
@@ -94,6 +95,7 @@ std::vector<std::shared_ptr<const Micromap>> BuildMicromaps(
 	std::vector<std::shared_ptr<const Micromap>> built;
 	if (parts.empty())
 		return built;
+	const Profile::ScopedEvent event{"ray structures", "opacity micromaps"};
 	const MicromapCommands &commands = context.Micromaps();
 	const VkDevice device = context.GetLogicalDevice();
 	constexpr VkBufferUsageFlags kInput = VK_BUFFER_USAGE_MICROMAP_BUILD_INPUT_READ_ONLY_BIT_EXT |

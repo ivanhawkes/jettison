@@ -28,6 +28,7 @@
 #include <jettison/cues/Tags.h>
 #include <jettison/geometry/Material.h>
 #include <jettison/math/Vector.h>
+#include <jettison/profile/FrameEvents.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
@@ -44,6 +45,10 @@ using Animation::RotationAnimationComponent;
 using Reflect::Attribute;
 
 constexpr Core::Category kScene{"scene"};
+
+// The kinds of the events round a load (Profile::ScopedEvent).
+constexpr std::string_view kSceneEvents{"scenes"};
+constexpr std::string_view kGroupEvents{"groups"};
 
 // What a group's files may ask of a scene, since they are a mod's to write: how many groups one is in,
 // the parts one scene or one addition is given in all, the bytes of a group's file with its patches,
@@ -1288,6 +1293,7 @@ Scene::~Scene()
 
 void Scene::Load(const std::filesystem::path &path)
 {
+	const Profile::ScopedEvent event{kSceneEvents, path.native()};
 	std::optional<std::string> text;
 	try
 	{
@@ -1325,6 +1331,7 @@ void Scene::LoadText(std::string_view text)
 
 bool Scene::Load(const Vfs::FileSystem &files, std::string_view virtualPath)
 {
+	const Profile::ScopedEvent event{kSceneEvents, virtualPath};
 	std::optional<File> file;
 	try
 	{
@@ -1513,6 +1520,7 @@ entt::entity Scene::AddGroup(
     std::string_view id, std::string_view path, const TransformComponent &transform,
     entt::entity parent)
 {
+	const Profile::ScopedEvent event{kGroupEvents, path};
 	if (parent != entt::null &&
 	    (!m_registry.valid(parent) || !m_registry.all_of<TransformComponent>(parent)))
 		throw std::invalid_argument(
@@ -1557,6 +1565,7 @@ std::size_t Scene::ReloadChangedGroups()
 		}
 	if (looked.empty())
 		return 0;
+	const Profile::ScopedEvent event{kGroupEvents, looked.front()};
 
 	// Every placement's parts as the files were and as they are, the scene checked whole with the new
 	// ones before anything of it is changed: something else may name a part no longer there.

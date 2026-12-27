@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <memory>
@@ -51,6 +52,7 @@
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/physics/SnapshotPicker.h>
 #include <jettison/platform/Crash.h>
+#include <jettison/profile/FrameEvents.h>
 #include <jettison/profile/Profile.h>
 #include <jettison/render/Camera.h>
 #include <jettison/render/IRenderer.h>
@@ -104,6 +106,13 @@ constexpr std::chrono::milliseconds kOffscreenLoadingPause{2};
 // samples, each off by a part of a pixel, a quarter is past what any of them shows.
 constexpr float kBestLodThreshold = 0.25f;
 constexpr Core::Category kShell{"shell"};
+
+// The lines of the frames that took too long, at debug.
+constexpr Core::Category kFrames{"frames"};
+constexpr double kMillisecondsASecond = 1000.0;
+
+// The slowest frames a benchmark says: the worst, and enough beside it to tell one freeze from many.
+constexpr std::size_t kSlowestFramesSaid = 3;
 
 
 // The locale the messages are in, by the variables in POSIX's order; empty for none.
@@ -609,6 +618,24 @@ Application::Application(
 			    m_pRenderer->SetLodThreshold(*pixels);
 		    }
 		    console.Print(std::format("{:.2f}", m_pRenderer->GetLodThreshold()));
+	    });
+	m_console.RegisterCommand(
+	    "slow_frame",
+	    "Sets the milliseconds past which a frame says in the log, at debug in frames, what took it, "
+	    "or "
+	    "says what they are: slow_frame [milliseconds]",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    {
+		    if (!arguments.empty())
+		    {
+			    const std::string &text = arguments[0];
+			    const std::optional<double> milliseconds = Core::ParseNumber<double>(text);
+			    if (!milliseconds || !(*milliseconds >= 0.0))
+				    throw std::invalid_argument{
+				        std::format("'{}' is not a number of milliseconds", text)};
+			    m_slowFrameMilliseconds = *milliseconds;
+		    }
+		    console.Print(std::format("{}", m_slowFrameMilliseconds));
 	    });
 	m_console.RegisterCommand(
 	    "occlusion_culling",
@@ -1968,6 +1995,7 @@ void Application::FinishRun()
 
 void Application::RunCommandLine(const std::string &line)
 {
+	const Profile::ScopedEvent event{"commands", line};
 	const std::uint64_t errors = m_console.ErrorsPrinted();
 	m_console.Execute(line);
 	if (m_console.ErrorsPrinted() != errors)
@@ -2035,6 +2063,9 @@ void Application::Tick()
 		std::this_thread::sleep_until(
 		    m_pacer.Due(FramePacer::Clock::now(), m_display ? m_display->FrameLimit() : 0.0));
 	}
+
+	// After what a frame waits for by choice, which is no slowness of its own.
+	Profile::StartFrame();
 	if (!m_recorder || m_recorder->TakesLines())
 		RunDueCommands();
 	double deltaTime = 0.0;
@@ -2099,7 +2130,31 @@ void Application::Tick()
 		    Core::Severity::Info, kShell, "Screenshot at frame {}, fixed time {:.6f} s{}", m_frameIndex,
 		    m_fixedTime, sequences);
 	}
+	FinishFrame();
 	FrameMark;
+}
+
+
+void Application::FinishFrame()
+{
+	const Profile::Frame frame = Profile::EndFrame();
+	const bool amongSlowest =
+	    m_arguments.benchmarkFrames != 0 && m_benchmarkFrame > kBenchmarkWarmUp &&
+	    (m_slowestFrames.size() < kSlowestFramesSaid || frame.seconds > m_slowestFrames.back().first);
+	const bool logged = frame.seconds * kMillisecondsASecond > m_slowFrameMilliseconds &&
+	                    Core::IsLogEnabled(Core::Severity::Debug, kFrames);
+	if (!amongSlowest && !logged)
+		return;
+	std::string text = Profile::Describe(frame, m_runSeconds);
+	if (logged)
+		Core::Log(Core::Severity::Debug, kFrames, "{}", text);
+	if (!amongSlowest)
+		return;
+	if (m_slowestFrames.size() == kSlowestFramesSaid)
+		m_slowestFrames.pop_back();
+	m_slowestFrames.emplace_back(frame.seconds, std::move(text));
+	std::ranges::sort(
+	    m_slowestFrames, std::ranges::greater{}, [](const auto &slow) { return slow.first; });
 }
 
 
@@ -2291,10 +2346,6 @@ void Application::AdvanceBenchmark()
 		return;
 	++m_benchmarkFrame;
 	const auto now = Time::RealClock::Clock::now();
-	if (m_benchmarkFrame > kBenchmarkWarmUp)
-		m_benchmarkSlowest =
-		    std::max(m_benchmarkSlowest, std::chrono::duration<double>(now - m_benchmarkLast).count());
-	m_benchmarkLast = now;
 	if (m_benchmarkFrame == kBenchmarkWarmUp)
 	{
 		m_pRenderer->ResetPassTimings();
@@ -2317,13 +2368,17 @@ void Application::ReportBenchmark() const
 	else
 		for (const Render::PassTiming &timing : m_passTimings)
 			passes += std::format("  {:<24} {:8.3f} ms\n", timing.name, timing.meanMs);
+	std::string slowest;
+	for (const auto &[seconds, text] : m_slowestFrames)
+		slowest += "  " + text + "\n";
 	const Render::FrameStats &stats = m_frameStats;
 	Core::Log(
 	    Core::Severity::Info, kShell,
 	    "Benchmark: {} on {} at {}x{}, {} frames after {} to warm up, {} GPU frames measured, "
 	    "ambient occlusion {}, bloom {}, the sun's shadows {}, reflections {}\n"
 	    "GPU time per pass (mean):\n{}"
-	    "Wall time per frame: {:.3f} ms, the slowest {:.3f} ms\n"
+	    "Wall time per frame: {:.3f} ms\n"
+	    "The slowest frames:\n{}"
 	    "Meshes {}: {} outside the view, {} behind a horizon, {} too small to see; {} draws of {} "
 	    "triangles, {} meshlets kept, {} hidden\n"
 	    "Shadow casters {} / {} / {} / {} in {} / {} / {} / {} draws, close {} in {}, {} triangles, {} "
@@ -2351,8 +2406,8 @@ void Application::ReportBenchmark() const
 	    stats.glossyReflections ? "by rays, glossy"
 	    : stats.rayReflections  ? "by rays"
 	                            : "of the environment",
-	    passes, m_benchmarkSeconds * 1000.0 / m_arguments.benchmarkFrames, m_benchmarkSlowest * 1000.0,
-	    stats.meshes, stats.frustumCulled, stats.horizonCulled, stats.detailCulled, stats.viewBatches,
+	    passes, m_benchmarkSeconds * 1000.0 / m_arguments.benchmarkFrames, slowest, stats.meshes,
+	    stats.frustumCulled, stats.horizonCulled, stats.detailCulled, stats.viewBatches,
 	    stats.viewTriangles, stats.viewMeshlets, stats.viewHiddenMeshlets, stats.shadowCasters[0],
 	    stats.shadowCasters[1], stats.shadowCasters[2], stats.shadowCasters[3], stats.shadowBatches[0],
 	    stats.shadowBatches[1], stats.shadowBatches[2], stats.shadowBatches[3], stats.shadowCasters[4],
@@ -3027,6 +3082,7 @@ bool Application::SaveTo(std::string_view name)
 
 void Application::Save(std::string_view name)
 {
+	const Profile::ScopedEvent event{"saves", name};
 	const std::string path = SavePath(name);
 	Sim::SaveGame save = Sim::SaveGame::Of(World(), std::string{name});
 	save.info.writtenAt = std::chrono::duration_cast<std::chrono::seconds>(
@@ -3062,6 +3118,7 @@ bool Application::LoadFrom(std::string_view name)
 
 void Application::Load(std::string_view name)
 {
+	const Profile::ScopedEvent event{"saves", name};
 	const std::string path = SavePath(name);
 	const auto bytes = m_assets.Read(path);
 	if (!bytes)

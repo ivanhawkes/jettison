@@ -978,7 +978,7 @@ project's own, committed under `regressions/<target>`, which the replay runs.
 
 `render_test --benchmark <frames>` measures the frame. Once nothing is loading, it draws 60 frames to
 warm up (the pipelines a material builds on its first draw, the textures' uploads), then the frames asked for, and prints
-the GPU's mean time in each declared pass and the frame's, the wall time per frame, the mean and the slowest, and the last
+the GPU's mean time in each declared pass and the frame's, the mean wall time per frame, the three slowest frames with [what each waited for](runtime.md#slow-frames), and the last
 frame's counts, then closes. The counts are the meshes and what culling left out, by reason; the
 draws and their triangles; each cascade's casters; the lights and those listed; the transparent
 draws; the emitters and their particle slots; and the outlines. The options that change what is
@@ -1028,6 +1028,10 @@ build/clang-release/source/engine/spatial/jettison_spatial_tests --no-skip -tc='
 ```
 
 ## Profiling
+
+A hitch, a frame now and then that takes far longer than the rest, is found without a profiler and in any build: `log frames debug` in the
+console, or `--run 'log frames debug'`, has every slow frame say what it waited for ([slow frames](runtime.md#slow-frames)). A frame
+that is slow all the time is for the tools below.
 
 `JETTISON_PROFILE=ON` compiles the Tracy client in (`TRACY_ENABLE`); what it costs, on and off, and
 the macros are in [runtime](runtime.md#profiling). Tracy is fetched in every tree, because `profile`

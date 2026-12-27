@@ -1,11 +1,13 @@
 #include "vulkan/AccelerationStructures.h"
 
 #include <algorithm>
+#include <format>
 #include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
+#include <jettison/profile/FrameEvents.h>
 #include <jettison/render/FrameData.h>
 #include <jettison/render/Mesh.h>
 
@@ -336,6 +338,10 @@ void AccelerationStructures::BuildShared(std::span<const Unbuilt> sources)
 {
 	if (sources.empty())
 		return;
+	std::string name = sources.front().source->model->Name();
+	if (sources.size() > 1)
+		name += std::format(" and {} more", sources.size() - 1);
+	const Profile::ScopedEvent event{"ray structures", name};
 	const StructureCommands &commands = m_pDeviceContext->Structures();
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	const auto count = static_cast<std::uint32_t>(sources.size());

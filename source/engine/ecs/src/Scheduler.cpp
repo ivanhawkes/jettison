@@ -6,13 +6,15 @@
 #include <utility>
 
 #include <jettison/jobs/WorkerPool.h>
-#include <jettison/profile/Profile.h>
+#include <jettison/profile/FrameEvents.h>
 
 namespace Jettison::Ecs
 {
 namespace
 {
 constexpr std::size_t kPhaseCount = kTickPhases.size();
+
+constexpr std::string_view kSystemEvents{"systems"};
 
 // Run indexes its orders by a phase's value, and the frame walks kTickPhases, so the two must agree.
 static_assert(
@@ -238,10 +240,8 @@ void Scheduler::Run(TickPhase phase, entt::registry &registry, double deltaTime)
 		return;
 	for (const std::size_t index : m_order[Index(phase)])
 	{
-		// A zone a system, named by it: transient, since the name is not a literal, so Tracy copies it
-		// at each run, which is a few copies a frame.
 		const SystemDescription &system = m_systems[index];
-		ZoneTransientN(systemZone, system.name.c_str(), true);
+		const Profile::ScopedEvent event{kSystemEvents, system.name};
 		system.run(registry, deltaTime);
 	}
 }
@@ -256,7 +256,7 @@ void Scheduler::Run(
 	const auto run = [&](std::size_t index)
 	{
 		const SystemDescription &system = m_systems[index];
-		ZoneTransientN(systemZone, system.name.c_str(), true);
+		const Profile::ScopedEvent event{kSystemEvents, system.name};
 		system.run(registry, deltaTime);
 	};
 	for (const std::vector<std::size_t> &batch : m_batches[Index(phase)])

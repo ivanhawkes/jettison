@@ -24,6 +24,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/core/Sorted.h>
 #include <jettison/math/Integer.h>
+#include <jettison/profile/FrameEvents.h>
 #include <jettison/profile/Profile.h>
 #include <jettison/render/Atmosphere.h>
 #include <jettison/render/Exposure.h>
@@ -2338,6 +2339,7 @@ void Renderer::CreateRenderFinishedSemaphores()
 
 bool Renderer::RecreateSwapchain()
 {
+	const Profile::ScopedEvent event{"swapchain", "made again"};
 	const VkFormat format = m_pSwapchain->GetImageFormat();
 
 	// The device is idle once it returns (DeviceContext::WaitOnWindowResized).
@@ -4508,7 +4510,7 @@ bool Renderer::Render(
 	FrameData &frame = m_frames[m_currentFrame];
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	{
-		ZoneScopedN("render.wait");
+		const Profile::ScopedEvent event{kDeviceWaits, "the frame before"};
 		RequireSuccess(
 		    vkWaitForFences(device, 1, frame.inFlight.Address(), VK_TRUE, UINT64_MAX),
 		    std::format("waiting for the last frame of slot {}", m_currentFrame));
@@ -4534,6 +4536,7 @@ bool Renderer::Render(
 			imageIndex = m_pSwapchain->NextOffscreenImage();
 			return VK_SUCCESS;
 		}
+		const Profile::ScopedEvent event{kDeviceWaits, "an image to draw to"};
 		return vkAcquireNextImageKHR(
 		    device, m_pSwapchain->GetVkSwapchainHandle(), UINT64_MAX, frame.imageAvailable,
 		    VK_NULL_HANDLE, &imageIndex);
@@ -4576,9 +4579,12 @@ bool Renderer::Render(
 	// behind it, and the next acquire replaces it before the next present looks at it.
 	m_presentImageIndex = imageIndex;
 	if (m_imagesInFlight[imageIndex] != VK_NULL_HANDLE)
+	{
+		const Profile::ScopedEvent event{kDeviceWaits, "the image's last frame"};
 		RequireSuccess(
 		    vkWaitForFences(device, 1, &m_imagesInFlight[imageIndex], VK_TRUE, UINT64_MAX),
 		    std::format("waiting for the frame that last drew swapchain image {}", imageIndex));
+	}
 	m_imagesInFlight[imageIndex] = frame.inFlight;
 
 	// The frame is recorded from here, so the pages it places are copied in by it, and the levels it
@@ -4760,9 +4766,13 @@ bool Renderer::Present()
 	presentInfo.pSwapchains = &swapchain;
 	presentInfo.pImageIndices = &imageIndex;
 
-	const VkResult result = m_pSwapchain->IsOffscreen()
-	                            ? VK_SUCCESS
-	                            : vkQueuePresentKHR(m_pDeviceContext->GetPresentQueue(), &presentInfo);
+	const VkResult result = [&]
+	{
+		if (m_pSwapchain->IsOffscreen())
+			return VK_SUCCESS;
+		const Profile::ScopedEvent event{kDeviceWaits, "the present"};
+		return vkQueuePresentKHR(m_pDeviceContext->GetPresentQueue(), &presentInfo);
+	}();
 
 	// Out of date is not one answer either side of a submit. Render's acquire recreates and tries
 	// again with the frame slot untouched, because nothing was queued; the frame has been queued here,

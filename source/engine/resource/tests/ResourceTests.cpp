@@ -3,6 +3,7 @@
 
 #include <jettison/core/Log.h>
 #include <jettison/jobs/IoWorker.h>
+#include <jettison/profile/FrameEvents.h>
 #include <jettison/test/LogCapture.h>
 #include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
@@ -362,9 +363,17 @@ TEST_CASE("Resource: decode runs on the worker and finish on the main thread, an
 	        },
 	        {}});
 
+	// Each is an event of the frame's, the reads told apart as they do not hold it up.
+	Profile::StartFrame();
 	const auto greeting = manager.Load<Text>("greeting.txt");
 	const auto refused = manager.Load<Text>("refused.txt");
 	Settle(worker, manager);
+	std::string events;
+	for (const Profile::FrameEvent &event : Profile::EndFrame().events)
+		events += std::format("{} {}{}; ", event.kind, event.name, event.beside ? " beside" : "");
+	CHECK(
+	    events == "loads greeting.txt beside; loads refused.txt beside; resources greeting.txt; "
+	              "resources refused.txt; ");
 	CHECK(decodedOffMain);
 	CHECK(finishedOnMain);
 	CHECK(manager.TryGet(greeting)->contents == "hello, finished");

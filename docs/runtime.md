@@ -4,7 +4,7 @@ The rest of the engine stands on four small modules. `core` is the common vocabu
 assertions, layered configuration, hashes, string IDs, typed handles and the engine's version.
 `platform` is the contact with the operating system: where user files live, the start-up CPU check,
 the crash handler, the directory watcher and the cores' order for pinning threads. `jobs` holds the one worker thread that reads and decodes files, and the worker pool ([threading](architecture.md#threading)). `profile`
-puts Tracy behind macros that cost nothing when profiling is compiled out. They are the bottom of
+says what a slow frame waited for, and puts Tracy behind macros that cost nothing when profiling is compiled out. They are the bottom of
 the [module graph](architecture.md#module-dependencies) and know nothing of the simulation, the
 renderer or a game.
 
@@ -24,6 +24,7 @@ renderer or a game.
 | Crash report | A text file written on a fatal signal: the signal, the stack, the build and the log tail. |
 | I/O worker | One thread that runs file reads and decodes, and hands their results back on the main thread. |
 | Zone | A named span on the profiler's timeline. |
+| Frame event | What something a frame may wait for took, by its kind and its name, kept for that frame in every build. |
 
 The durable file writes and the directory lock are also in `core` (`core/File.h`,
 `core/FileLock.h`); [persistence](persistence.md#durable-writes) describes them.
@@ -383,6 +384,63 @@ listed in [architecture](architecture.md#threading). Loops a frame runs item by 
 to `Jobs::WorkerPool`, the second type beside this one, which the shell also makes and gives to the
 scene's update and the renderer.
 
+### Slow frames
+
+A frame that takes too long says why, with no profiler and in any build. In the console, or by `--run`:
+
+```text
+log frames debug
+slow_frame 20
+```
+
+The first shows the lines, in the category `frames` ([logging](#logging)); the second sets the limit in milliseconds, for the run. It is
+50 unless set: three refreshes of a 60 Hz monitor, which is seen as a hitch, while a device that draws 30 frames a second all the time
+says nothing. A line, whole:
+
+```text
+a frame of 2,340 ms at 60.99 s: pipelines 2,326 ms (mesh_rays 2,128, unlit 198), textures 6 ms (3), other 8 ms
+```
+
+- **When** is in the run's own seconds, those `--run @60.99s` takes.
+- **The kinds** come longest first. The frame's four longest names are said, where each took a twentieth of it or more; the rest of a kind is
+  a count. One name that comes several times, a system over several steps, is one.
+- **An event's time is its own,** less what the events inside it took. A texture placed as a resource is finished is the texture's time,
+  so the kinds add up to no more than the frame.
+- **Other** is what no event covers, with any kind that took less than a thousandth of the frame, or than 0.1 ms.
+- **Beside it, on other threads,** is what ended there while the frame ran. It did not hold the frame up, and may be longer than it.
+- **The frame** is from after the frame limit's wait to the end of its last system. Between two frames nothing is timed.
+
+| Kind | What it is round | Named by |
+| --- | --- | --- |
+| `pipelines` | A pipeline made, its SPIR-V read included (`PipelineCache`) | The program, `/meshlets` if it draws those, and its variants' bits: `mesh_rays/meshlets/0x5` |
+| `textures` | A texture's levels placed on the device | The texture and its size |
+| `models` | A model's buffers placed, its finer levels' and its meshlets' | The model |
+| `ray structures` | The structures rays are traced against, and opacity micromaps, built for models. A deformed draw's are built by the frame's own commands | The first of them, and how many more |
+| `sky light` | The sky's light baked again | |
+| `device waits` | The frame before, an image to draw to, the present, the device idle, a window with no size | Which |
+| `swapchain` | The swapchain and its targets made again | |
+| `resources` | A resource finished on the main thread, or a look for changed files | Its path |
+| `load waits` | A run by a fixed step waiting for all it loads | |
+| `scenes`, `groups`, `documents` | One loaded, or read again | Its path |
+| `saves`, `commands`, `screenshots` | A game saved or loaded, a console line of `--run`, a picture written | The name, the line, the file |
+| `systems` | A system the [scheduler](simulation.md#the-scheduler) runs, the frame's or a world's, less all of the above | The system |
+| `loads` | A file read and decoded, on the I/O worker | Its path |
+
+A wait for a copy or a build that is submitted by itself counts to what asked for it, a texture or a model, not to the device. The benchmark
+says its three slowest frames by the same text, whether or not the log shows them ([benchmark](build-and-gates.md#benchmark)).
+
+Code opens one round whatever a frame may stall in, to the end of the block (`profile/FrameEvents.h`). It is Tracy's zone too where the
+client is compiled in, so a place needs only the one:
+
+```cpp
+const Profile::ScopedEvent event{"documents", path};
+```
+
+The kind is a literal, and the name outlives the event. Any thread may, and which one it is tells whose time it was.
+
+An event costs some 60 ns, two reads of the clock at 23 ns each among them (a release build on a Ryzen 9 3900X, 2026-12-28), and copies its name
+into room kept from the frames before. The ground sample's quiet frame has some 30, nearly all of them systems: 2 us of the frame, shown or not.
+
 ### Profiling
 
 Code calls Tracy's own macros, which `profile/Profile.h` brings in:
@@ -398,7 +456,7 @@ The plot is the one macro of ours: it settles which of Tracy's three plot overlo
 and, compiled out, keeps a value only a plot reads from being an unused variable.
 
 Names are string literals, since Tracy keeps the pointer and identifies a zone by it; a name that is
-not one, a system's, takes Tracy's `ZoneTransientN`, which copies it each time. The CMake
+not one is a [frame event](#slow-frames)'s, whose zone Tracy copies it for each time. The CMake
 option `JETTISON_PROFILE` (off by default) compiles the client in. Off, the macros expand to nothing.
 On, the client listens on localhost only, and on demand: a zone records nothing until a profiler
 connects. The client's threads run all the same, and sample the process where the system allows it, so
@@ -511,7 +569,7 @@ CHECK(finished == std::vector<std::string>{"before", "after"});
 
 ### Profiling a system
 
-`Ecs::Scheduler::Run` opens a zone for each system it runs, named by the system, so a system
+`Ecs::Scheduler::Run` opens a [frame event](#slow-frames), and so a zone, for each system it runs, named by the system, so a system
 needs no zone of its own; one inside it names a part of its work (`render.collect`). The shell's
 simulation system, in `source/engine/app/src/Application.cpp`, plots the steps a frame ran:
 
@@ -549,7 +607,7 @@ is under [build and platform](decisions.md#build-and-platform). The modules' his
 | `core` | `source/engine/core/include/jettison/core/Log.h`, `Assert.h`, `Config.h`, `Hash.h`, `StringId.h`, `Handle.h`, `Version.h`, `Descriptor.h` (and `File.h`, `FileLock.h`: [persistence](persistence.md)) | `source/engine/core/tests` |
 | `platform` | `source/engine/platform/include/jettison/platform/Paths.h`, `Cpu.h`, `Crash.h`, `DirectoryWatcher.h` | `source/engine/platform/tests` |
 | `jobs` | `source/engine/jobs/include/jettison/jobs/IoWorker.h`, `WorkerPool.h` | `source/engine/jobs/tests` |
-| `profile` | `source/engine/profile/include/jettison/profile/Profile.h` | `source/engine/profile/tests` |
+| `profile` | `source/engine/profile/include/jettison/profile/FrameEvents.h`, `Profile.h` | `source/engine/profile/tests` |
 
 `core` links spdlog and yaml-cpp privately; `platform`, `jobs` and `profile` depend on `core`, and
 `jobs` on `platform`, `math` and `profile` too. The

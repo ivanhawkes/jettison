@@ -7,6 +7,7 @@
 #include <system_error>
 
 #include <jettison/core/Log.h>
+#include <jettison/profile/FrameEvents.h>
 
 #include "RenderLog.h"
 
@@ -14,6 +15,7 @@ namespace Jettison::Render
 {
 bool WriteScreenshot(const std::filesystem::path &path, const Screenshot &frame)
 {
+	const Profile::ScopedEvent event{"screenshots", path.native()};
 	const std::size_t pixelCount = std::size_t{frame.width} * frame.height;
 	if (pixelCount == 0 || frame.pixels.size() != pixelCount * 4)
 	{

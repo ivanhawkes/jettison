@@ -7,10 +7,13 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include <jettison/profile/FrameEvents.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include "DeviceFixture.h"
@@ -75,7 +78,20 @@ TEST_CASE(
 	assets.AddMount({"base", JETTISON_ENGINE_ASSET_DIR, false});
 	PipelineCache pipelines{device.context, assets};
 	Environment environment{device.context, pipelines};
+	Profile::StartFrame();
 	environment.Init();
+
+	// Each pipeline made is an event of the frame's by its program, and so is the bake.
+	const Profile::Frame frame = Profile::EndFrame();
+	const auto has = [&](std::string_view kind, std::string_view name)
+	{
+		return std::ranges::any_of(
+		    frame.events, [&](const Profile::FrameEvent &event)
+		    { return event.kind == kind && event.name == name && !event.beside; });
+	};
+	CHECK(has("pipelines", "brdf_lut"));
+	CHECK(has("pipelines", "sky_capture"));
+	CHECK(has("sky light", "baked"));
 
 	const VkImageView brdf = environment.GetBrdfLutView();
 	const VkImageView skin = environment.GetSkinLutView();

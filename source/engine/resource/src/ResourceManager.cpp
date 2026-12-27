@@ -2,6 +2,7 @@
 
 #include <jettison/core/Log.h>
 #include <jettison/jobs/IoWorker.h>
+#include <jettison/profile/FrameEvents.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include <cstddef>
@@ -10,6 +11,7 @@
 #include <format>
 #include <optional>
 #include <stdexcept>
+#include <string_view>
 #include <system_error>
 #include <unordered_map>
 #include <utility>
@@ -29,6 +31,11 @@ Stamp StampOf(const Vfs::FileSystem &fileSystem, const std::string &virtualPath)
 {
 	return fileSystem.Stamp(virtualPath);
 }
+
+// The kinds of the events (Profile::ScopedEvent) round what the worker does of a load, and round what
+// the main thread does.
+constexpr std::string_view kLoadEvents{"loads"};
+constexpr std::string_view kResourceEvents{"resources"};
 } // namespace
 
 struct ResourceManager::State : std::enable_shared_from_this<State>
@@ -202,6 +209,7 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 	static Result ReadFile(
 	    const Vfs::FileSystem &files, const RawLoader &loader, const std::string &path)
 	{
+		const Profile::ScopedEvent event{kLoadEvents, path};
 		Result result;
 
 		// Stamped before the read, so a write that lands during it shows as a change at the next
@@ -233,6 +241,7 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 
 	static Result Derive(const RawLoader &loader, const void *source, const std::string &path)
 	{
+		const Profile::ScopedEvent event{kLoadEvents, path};
 		Result result;
 		try
 		{
@@ -338,6 +347,7 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 			// The path copied and the slot found again after: a finish that loads another resource
 			// of this type can grow the pool, which moves its slots.
 			const std::string path = pool.slots[index].path;
+			const Profile::ScopedEvent event{kResourceEvents, path};
 			try
 			{
 				pool.loader->finish(result.value.get(), path);
@@ -592,7 +602,10 @@ void ResourceManager::Update()
 		// however fast the worker decodes it.
 		do
 		{
-			m_pState->worker.WaitIdle();
+			{
+				const Profile::ScopedEvent event{"load waits", "all in flight"};
+				m_pState->worker.WaitIdle();
+			}
 			m_pState->worker.Drain();
 		} while (Loading() != 0);
 	}
@@ -629,6 +642,7 @@ std::uint64_t ResourceManager::ChangeChecks() const
 
 void ResourceManager::CheckForChanges()
 {
+	const Profile::ScopedEvent event{kResourceEvents, "a look for changed files"};
 	++m_pState->changeChecks;
 	// A pack rewritten on the disk is opened again first, so the stamps below are the new one's.
 	m_pState->fileSystem.Refresh();

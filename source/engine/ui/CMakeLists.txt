@@ -6,6 +6,7 @@ jettison_add_module(ui
 	DEPENDS
 		core
 		input
+		profile
 		reflect
 		render
 		resource

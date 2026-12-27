@@ -321,6 +321,7 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `scripts` | Lists the loaded scripts, their calls, traps and fuel ([scripts](scripts.md)) |
 | `script_bindings <directory>` | Writes the C and Rust bindings for this build's types |
 | `log [severity]`, `log <category> <severity or off>` | Says the log levels, or sets the general one or a category's, `off` giving it back to the general one; for the run, not kept ([logging](runtime.md#logging)) |
+| `slow_frame [milliseconds]` | Sets how long a frame takes before it says in the log what took it, or says it; for the run, 50 by default. The lines are at debug in `frames` ([slow frames](runtime.md#slow-frames)) |
 | `crash fault, assert or exception` | Ends the run as a defect would, to see the crash report |
 
 The dev tools' theme is bound as console variables under `dev.`, such as `dev.palette`, which the

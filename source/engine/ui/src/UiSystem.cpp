@@ -17,6 +17,7 @@
 #include <vector>
 
 #include <jettison/core/Log.h>
+#include <jettison/profile/FrameEvents.h>
 #include <jettison/render/FontFile.h>
 #include <jettison/render/Overlay.h>
 #include <jettison/vfs/FileSystem.h>
@@ -78,6 +79,7 @@ struct Loaded
 // would otherwise be shown.
 Loaded LoadHidden(Detail::UiState &state, Rml::Context &context, const std::string &path)
 {
+	const Profile::ScopedEvent event{"documents", path};
 	state.fileInterface.TakeMissing();
 	Loaded loaded;
 	loaded.pDocument = context.LoadDocument(path);

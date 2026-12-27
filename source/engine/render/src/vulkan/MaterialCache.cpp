@@ -21,6 +21,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/math/Integer.h>
+#include <jettison/profile/FrameEvents.h>
 #include <jettison/render/GeometryBudget.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/vfs/FileSystem.h>
@@ -1329,6 +1330,7 @@ void MaterialCache::StreamTextures()
 		m_resources.Worker().Enqueue(
 		    [pSource = pStream->pSource, pResult]
 		    {
+			    const Profile::ScopedEvent event{"loads", pSource->path};
 			    try
 			    {
 				    const auto [offset, size] = Ktx2LevelRange(pSource->levels, pResult->first);

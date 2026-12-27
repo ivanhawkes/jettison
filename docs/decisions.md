@@ -1725,6 +1725,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   frame's loops need none, and a pool for each model, which puts more threads than cores on a cold
   cook. Betty's model cooked in 87.2 s before and 19.5 s after, Release, to the same bytes.
   [The cook](dense-geometry-and-ray-tracing.md#the-cook)
+- **A slow frame is told by events of the engine's own, in every build** (2026-12-28, J170). A hitch comes once a run and on another's machine, where no
+  profiler is attached, so each place a frame can stall is timed always, at some 60 ns, and only a frame over the limit writes a line. An event's time is
+  its own, less those inside it, so the kinds add up to the frame; and a wait for a copy or a build submitted by itself counts to the texture or the model
+  that asked, since "the device" would hide the cause. Rejected: Tracy alone, which must be compiled in and connected beforehand. Best guesses, open to
+  change: 50 ms, four names a line, a twentieth of the frame to be named. [Slow frames](runtime.md#slow-frames)
 - **spdlog for logging, on `std::format`** (2026-11-10). spdlog is built with
   `SPDLOG_USE_STD_FORMAT`, so the engine carries one formatting library, checked at compile time,
   not spdlog's bundled fmt as well. Engine code logs through `Core::Log`, never spdlog directly, so

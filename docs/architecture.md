@@ -50,7 +50,8 @@ jettison/
     │   │                       splines, easing, random numbers
     │   ├── platform/           OS layer: paths, crash handling, CPU queries, core topology,
     │   │                       directory watching
-    │   ├── profile/            Tracy, and its plot (compiled out unless JETTISON_PROFILE is on)
+    │   ├── profile/            what a slow frame waited for; Tracy, and its plot (compiled out unless
+    │   │                       JETTISON_PROFILE is on)
     │   ├── time/               clocks, fixed-step accumulator
     │   ├── jobs/               the I/O worker thread and the worker pool
     │   ├── reflect/            EnTT meta registration helpers
@@ -134,10 +135,13 @@ jettison_add_module(profile
 	DEPENDS
 		core
 	HEADERS
+		include/jettison/profile/FrameEvents.h
 		include/jettison/profile/Profile.h
 	SOURCES
+		src/FrameEvents.cpp
 		src/Profile.cpp
 	TESTS
+		tests/FrameEventsTests.cpp
 		tests/ProfileTests.cpp
 	PUBLIC_LIBRARIES
 		Tracy::TracyClient

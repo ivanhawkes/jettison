@@ -13,6 +13,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -21,6 +22,7 @@
 #include <jettison/geometry/Cook.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/math/Integer.h>
+#include <jettison/profile/FrameEvents.h>
 
 #include "RenderLog.h"
 #include "vulkan/MeshletStreamer.h"
@@ -32,6 +34,8 @@ namespace
 // A stream's values and the table's entries are read a 32-bit word at a time (mesh_vertex.glsl), so
 // every offset and stride is whole words; a stream starts on kStreamTableAlignment, a vec4's.
 constexpr std::size_t kStreamWord = 4;
+
+constexpr std::string_view kModelEvents{"models"};
 
 
 // A triangle's area against its edges' squared lengths below which it is a sliver of no width, whose
@@ -334,6 +338,7 @@ std::unique_ptr<Model> Model::FromMeshes(
 
 void Model::MakeLevelBuffers(DeviceContext &deviceContext, std::uint32_t levels)
 {
+	const Profile::ScopedEvent event{kModelEvents, m_bufferName};
 	const LevelExtent &extent = m_levelExtents.at(levels - 1);
 	std::vector<std::byte> streams =
 	    PackStreams(m_texCoordSets, m_colorSets, extent.vertices, m_bufferName);
@@ -434,6 +439,7 @@ void Model::Upload(DeviceContext &deviceContext, const std::string &name, Meshle
 bool Model::PlaceMeshlets(DeviceContext &deviceContext, MeshletStreamer *pStreamer)
 {
 	const std::string &name = m_bufferName;
+	const Profile::ScopedEvent event{kModelEvents, name};
 
 	// The meshlets are a second way to draw what the buffers above already draw: one that does
 	// not fit on the device leaves the model drawing indexed.

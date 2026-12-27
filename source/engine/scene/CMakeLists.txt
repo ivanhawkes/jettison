@@ -10,6 +10,7 @@ jettison_add_module(scene
 		geometry
 		jobs
 		math
+		profile
 		reflect
 		resource
 		serialise

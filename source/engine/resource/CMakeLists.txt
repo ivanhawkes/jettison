@@ -2,6 +2,7 @@ jettison_add_module(resource
 	DEPENDS
 		core
 		jobs
+		profile
 		vfs
 	HEADERS
 		include/jettison/resource/ResourceHandle.h

@@ -14,6 +14,7 @@ namespace Jettison::Render
 bool Renderer::SampleWhole()
 {
 	const std::uint32_t slot = LastSlot();
+	const Profile::ScopedEvent event{kDeviceWaits, "the recorded frame"};
 	RequireSuccess(
 	    vkWaitForFences(
 	        m_pDeviceContext->GetLogicalDevice(), 1, m_frames[slot].inFlight.Address(), VK_TRUE,

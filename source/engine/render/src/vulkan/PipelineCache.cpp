@@ -3,7 +3,10 @@
 #include <array>
 #include <cstddef>
 #include <exception>
+#include <format>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -11,11 +14,27 @@
 #include "vulkan/DeviceContext.h"
 #include "vulkan/Model.h"
 #include <jettison/core/Log.h>
+#include <jettison/profile/FrameEvents.h>
 #include <jettison/render/DebugDraw.h>
 #include <jettison/render/Overlay.h>
 
 namespace Jettison::Render
 {
+namespace
+{
+constexpr std::string_view kPipelineEvents{"pipelines"};
+
+
+// "mesh_rays/meshlets/0x5": the program, and what of its key tells its pipelines apart in a slow
+// frame's line, the variants by their bits.
+std::string EventName(const PipelineKey &key)
+{
+	return key.program + (key.state.vertices == VertexLayout::Meshlets ? "/meshlets" : "") +
+	       (key.variants != 0 ? std::format("/{:#x}", key.variants) : "");
+}
+} // namespace
+
+
 PipelineCache::PipelineCache(
     std::shared_ptr<DeviceContext> pDeviceContext, const Vfs::FileSystem &assets)
     : m_pDeviceContext{std::move(pDeviceContext)}, m_files{assets}
@@ -99,6 +118,8 @@ Owned<VkShaderModule> PipelineCache::LoadModule(const std::string &program, Shad
 
 Owned<VkPipeline> PipelineCache::Create(const PipelineKey &key)
 {
+	const std::string name = EventName(key);
+	const Profile::ScopedEvent event{kPipelineEvents, name};
 	const RenderState &state = key.state;
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 
@@ -349,6 +370,7 @@ Owned<VkPipeline> PipelineCache::Create(const PipelineKey &key)
 
 Owned<VkPipeline> PipelineCache::CreateCompute(const std::string &program, VkPipelineLayout layout)
 {
+	const Profile::ScopedEvent event{kPipelineEvents, program};
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
 	const Owned<VkShaderModule> module = LoadModule(program, ShaderStage::Compute);
 

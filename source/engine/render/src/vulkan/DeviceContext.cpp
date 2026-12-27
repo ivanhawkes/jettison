@@ -800,6 +800,7 @@ void DeviceContext::CreateLogicalDevice()
 
 bool DeviceContext::WaitOnWindowResized() const
 {
+	const Profile::ScopedEvent event{kDeviceWaits, "the window's size"};
 	int width{0};
 	int height{0};
 
@@ -933,8 +934,10 @@ void DeviceContext::EndSingleTimeCommands(Owned<VkCommandBuffer> commandBuffer)
 	    result != VK_SUCCESS)
 		refuse("submit", result);
 
-	// Submitted, the work may still be running where the wait fails, so nothing it uses can be freed
-	// and the run stops (check_vk_result). Once the queue is idle, the command buffer goes.
+	// The wait is a slow frame's by its cause: every caller's own event is round it
+	// (Profile::ScopedEvent). Submitted, the work may still be running where the wait fails, so nothing
+	// it uses can be freed and the run stops (check_vk_result). Once the queue is idle, the command
+	// buffer goes.
 	check_vk_result(vkQueueWaitIdle(m_graphicsQueue));
 }
 

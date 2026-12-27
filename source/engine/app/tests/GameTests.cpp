@@ -8,7 +8,9 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -19,6 +21,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -33,6 +36,7 @@
 #include <jettison/host/Session.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/PhysicsWorld.h>
+#include <jettison/profile/FrameEvents.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/render/IRenderer.h>
 #include <jettison/scene/Components.h>
@@ -176,6 +180,22 @@ struct ApplicationProbe
 		shell.FinishStep();
 		shell.m_frame.Run(Ecs::TickPhase::Simulation, shell.m_pScene->Registry(), seconds);
 		shell.m_frame.Run(Ecs::TickPhase::Sync, shell.m_pScene->Registry(), seconds);
+	}
+
+
+	// A frame that does nothing but wait this long under an event, ended as Tick ends one: the last of
+	// so many of a benchmark's.
+	static void FinishFrameOf(
+	    Application &shell, std::string_view name, std::chrono::milliseconds wait,
+	    std::uint32_t benchmarkFrame = 0)
+	{
+		shell.m_benchmarkFrame = benchmarkFrame;
+		Profile::StartFrame();
+		{
+			const Profile::ScopedEvent event{"pipelines", name};
+			std::this_thread::sleep_for(wait);
+		}
+		shell.FinishFrame();
 	}
 
 
@@ -614,6 +634,61 @@ TEST_CASE("Game: what the shell reports after its teardown is in the run's log f
 	const std::string text = Core::ReadTextFile(user / "state" / App::kRunLogFile);
 	CHECK(text.find("Reported after the teardown") != std::string::npos);
 	std::filesystem::remove_all(user, error);
+}
+
+
+TEST_CASE("Game: a slow frame says what took it at debug, and one under the limit says nothing")
+{
+	using namespace std::chrono_literals;
+	const Test::Scratch user{"game-slow-frame-tests"};
+	App::Application shell{WindowlessArguments(user.Directory()), "Slow frames"};
+	App::ApplicationProbe::Start(shell);
+	const Test::LogCapture frames{"frames"};
+	App::ApplicationProbe::RunLine(shell, "slow_frame 5");
+	App::ApplicationProbe::FinishFrameOf(shell, "unsaid", 10ms);
+	App::ApplicationProbe::RunLine(shell, "log frames debug");
+	App::ApplicationProbe::FinishFrameOf(shell, "mesh_rays", 10ms);
+	App::ApplicationProbe::RunLine(shell, "slow_frame 60000");
+	App::ApplicationProbe::FinishFrameOf(shell, "quick", 10ms);
+	App::ApplicationProbe::RunLine(shell, "log frames off");
+	const std::vector<Test::CapturedRecord> records = frames.Records();
+	REQUIRE(records.size() == 1);
+	CHECK(records[0].severity == Core::Severity::Debug);
+	CHECK(records[0].message.starts_with("a frame of "));
+	CHECK(records[0].message.find(" at 0.00 s: pipelines ") != std::string::npos);
+	CHECK(records[0].message.find("(mesh_rays ") != std::string::npos);
+	CHECK_THROWS(App::ApplicationProbe::RunLine(shell, "slow_frame soon"));
+	CHECK_THROWS(App::ApplicationProbe::RunLine(shell, "slow_frame -1"));
+}
+
+
+TEST_CASE("Game: a benchmark says its three slowest frames, the log on or not, and none of its warm-up")
+{
+	using namespace std::chrono_literals;
+	constexpr std::uint32_t kTimed = 61;
+	const Test::Scratch user{"game-benchmark-tests"};
+	App::AppArguments arguments = WindowlessArguments(user.Directory());
+	arguments.benchmarkFrames = 5;
+	App::Application shell{arguments, "Benchmark"};
+	App::ApplicationProbe::Start(shell);
+	App::ApplicationProbe::FinishFrameOf(shell, "warm-up", 80ms, kTimed - 1);
+	App::ApplicationProbe::FinishFrameOf(shell, "second", 40ms, kTimed);
+	App::ApplicationProbe::FinishFrameOf(shell, "fourth", 1ms, kTimed + 1);
+	App::ApplicationProbe::FinishFrameOf(shell, "first", 60ms, kTimed + 2);
+	App::ApplicationProbe::FinishFrameOf(shell, "third", 20ms, kTimed + 3);
+	const Test::LogCapture report{"shell"};
+	App::ApplicationProbe::Judge(shell);
+	const std::vector<std::string> messages = report.Messages();
+	REQUIRE(messages.size() == 1);
+	const std::size_t first = messages[0].find("(first ");
+	const std::size_t second = messages[0].find("(second ");
+	const std::size_t third = messages[0].find("(third ");
+	CHECK(messages[0].find("The slowest frames:\n  a frame of ") < first);
+	CHECK(first < second);
+	CHECK(second < third);
+	CHECK(third != std::string::npos);
+	CHECK(messages[0].find("fourth") == std::string::npos);
+	CHECK(messages[0].find("warm-up") == std::string::npos);
 }
 
 
