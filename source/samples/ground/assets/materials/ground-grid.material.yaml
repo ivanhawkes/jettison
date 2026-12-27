@@ -1,0 +1,12 @@
+# The ground of the sample: the engine's debug floor grid (scripts/make-grid.py) laid along each surface
+# in metres, a tile to 16 m, so its lines are a metre apart, stronger at every 2, 4 and 8.
+version: 1
+program: mesh_triplanar
+parameters:
+  - name: metallicRoughness
+    value: [0, 0.9, 0, 0]
+  - name: triplanar
+    value: [0.0625, 8, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/debug/floor-grid/floor-grid-color.ktx2

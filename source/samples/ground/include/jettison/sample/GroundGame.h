@@ -1,6 +1,7 @@
 #pragma once
 
 #include <entt/entt.hpp>
+#include <glm/vec3.hpp>
 
 #include <array>
 #include <optional>
@@ -83,7 +84,8 @@ class GroundGame final : public App::Game
 	void Register(App::Shell &shell) override;
 
 	// lander, which flies it up to hover or down to its pad, and part, which drives one of its parts:
-	// what works them, as a game's keys and rules would.
+	// what works them, as a game's keys and rules would. And drive, which holds the rover's controls in
+	// the keys' place, for a frame captured of it driving.
 	void AddCommands(Console::Console &console, App::Shell &shell) override;
 
 	// The camera behind the rover, after the shell's rigs, the walker's animation, before the scene's
@@ -91,8 +93,8 @@ class GroundGame final : public App::Game
 	// before the shell's sound (DriveEngine).
 	void RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell) override;
 
-	// The rover's, the walker's and the lander's proxies made in the scene (BindProxy), and the drive
-	// context taken.
+	// The rover's, the walker's, the lander's and the cones' proxies made in the scene, with the
+	// proving ground (BindProxy), and the drive context taken.
 	void SceneLoaded(App::Shell &shell) override;
 
 	// The rover, the walker and the lander found again, and their controls as the save has them taken
@@ -130,9 +132,12 @@ class GroundGame final : public App::Game
 	// kRoverTopSpeed: the sample's own rule. The frame system ground.engine.
 	void DriveEngine(entt::registry &scene) const;
 
-	// The rover's front wheels turned as its controls steer them (SteerOf). The frame system
+	// The rover's wheels where their springs have them (RoverWheels), rolled by the ground each has
+	// covered along its way since the last frame, the front pair turned as its controls steer them
+	// (SteerOf). The wheels the simulation has are rays with no spin of their own, so one never spins
+	// or locks: one that slides shows it by crossing the ground's grid sideways. The frame system
 	// ground.wheels.
-	void TurnWheels(entt::registry &scene) const;
+	void TurnWheels(entt::registry &scene, const App::Shell &shell);
 
 	// The events about the rover: physics', which name it as their vehicle.
 	bool Hears(const Sim::SimEvent &event) const override;
@@ -155,7 +160,13 @@ class GroundGame final : public App::Game
 	std::optional<RoverInput> m_input;
 	entt::entity m_rover{entt::null};
 	entt::entity m_roverProxy{entt::null};
-	std::array<entt::entity, 2> m_steered{entt::null, entt::null};
+	std::array<entt::entity, 4> m_wheels{entt::null, entt::null, entt::null, entt::null};
+
+	// Where each wheel's mount was as it was last rolled, none since a load.
+	std::optional<std::array<glm::dvec3, 4>> m_wheelsAt;
+
+	// The proving ground's cones' proxies (DrawCourse).
+	std::vector<entt::entity> m_cones;
 	entt::entity m_ground{entt::null};
 	Physics::FlightControls m_sent;
 
@@ -187,7 +198,8 @@ class GroundGame final : public App::Game
 	const Ui::UiSystem *m_pUi{nullptr};
 	Ui::DataModel *m_pSettings{nullptr};
 
-	// What the render test drives with, over the keys: none until its piloting stage.
+	// What the render test, or the console's drive, drives with, over the keys: none until its piloting
+	// stage.
 	std::optional<Physics::FlightControls> m_smokeControls;
 };
 } // namespace Jettison::Sample

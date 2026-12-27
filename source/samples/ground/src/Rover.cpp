@@ -150,6 +150,41 @@ double SteerOf(double demand, double speed)
 }
 
 
+namespace
+{
+// What the wheel at a mount stands on, if it stands on anything.
+std::optional<Physics::CastHit> Under(
+    const Physics::PhysicsWorld &physics, std::uint64_t frame, entt::entity rover,
+    const glm::dvec3 &mount, const glm::dvec3 &up)
+{
+	const std::optional<Physics::CastHit> hit =
+	    physics.CastRay(frame, mount, -up, kReach, {.ignore = rover});
+	if (!hit || glm::dot(glm::dvec3{hit->normal}, up) < kLeastUpright)
+		return std::nullopt;
+	return hit;
+}
+} // namespace
+
+
+void HangWheels(entt::registry &world, const Physics::PhysicsWorld &physics)
+{
+	const entt::entity rover = FindRover(world);
+	if (rover == entt::null)
+		return;
+	const auto &transform = world.get<Sim::Transform>(rover);
+	const glm::dvec3 up = transform.orientation * glm::dvec3{0.0, 1.0, 0.0};
+	RoverWheels wheels;
+	for (std::size_t wheel = 0; wheel < kWheelMounts.size(); ++wheel)
+	{
+		const std::optional<Physics::CastHit> hit =
+		    Under(physics, world.get<Sim::InFrame>(rover).frame, rover,
+		          transform.position + transform.orientation * kWheelMounts[wheel], up);
+		wheels.drops[wheel] = static_cast<float>(hit ? hit->distance : kReach) - kWheelRadius;
+	}
+	world.emplace_or_replace<RoverWheels>(rover, wheels);
+}
+
+
 // shortcut: what a wheel stands on is taken as still and is not pushed back; give a contact its body's
 // velocity, and the body the opposite push, when a game drives over what moves.
 void StepRover(
@@ -180,10 +215,9 @@ void StepRover(
 	std::vector<Contact> contacts;
 	for (const glm::dvec3 &mount : kWheelMounts)
 	{
-		const glm::dvec3 from = transform.position + orientation * mount;
 		const std::optional<Physics::CastHit> hit =
-		    physics.CastRay(frame, from, -up, kReach, {.ignore = rover});
-		if (!hit || glm::dot(glm::dvec3{hit->normal}, up) < kLeastUpright)
+		    Under(physics, frame, rover, transform.position + orientation * mount, up);
+		if (!hit)
 			continue;
 		Contact contact;
 		contact.arm = hit->point - transform.position;

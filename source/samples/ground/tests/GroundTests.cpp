@@ -776,7 +776,8 @@ TEST_CASE("Ground: the game drives its rover from the keys, through a save held 
 	// written while the rover drives is the scene loaded.
 	entt::registry &scene = shell.scene.Registry();
 	const auto proxies = scene.view<const Scene::SimProxyComponent>();
-	REQUIRE(proxies.size() == 3);
+	const std::size_t placed = proxies.size();
+	REQUIRE(placed > 3);
 	const auto proxyOf = [&](entt::entity simEntity)
 	{
 		for (const auto [proxy, component] : proxies.each())
@@ -803,7 +804,7 @@ TEST_CASE("Ground: the game drives its rover from the keys, through a save held 
 	for (int frame = 0; frame < 30; ++frame)
 		Frame(game, shell);
 	CHECK(controls().angular.y == 1.0f);
-	game.TurnWheels(scene);
+	game.TurnWheels(scene, shell);
 	shell.input.SetButton(Character('a'), false);
 	const double steer = std::atan(
 	    Sample::SteerOf(1.0, glm::length(*scene.get<Scene::SimProxyComponent>(proxy).velocity)));
@@ -831,7 +832,7 @@ TEST_CASE("Ground: the game drives its rover from the keys, through a save held 
 	REQUIRE(controls().linear.z == -1.0f);
 	Frame(game, shell);
 	CHECK(controls().linear.z == 0.0f);
-	CHECK(proxies.size() == 3);
+	CHECK(proxies.size() == placed);
 	CHECK(proxyOf(rover) == proxy);
 	CHECK(proxyOf(Sample::FindLander(shell.world.Registry())) != entt::null);
 
@@ -839,6 +840,58 @@ TEST_CASE("Ground: the game drives its rover from the keys, through a save held 
 	const entt::entity other = shell.world.Registry().create();
 	CHECK(game.Hears({0, entt::meta_any{Physics::FlightControlsRefused{kPlayer, rover, {}}}}));
 	CHECK_FALSE(game.Hears({0, entt::meta_any{Physics::FlightControlsRefused{kPlayer, other, {}}}}));
+}
+
+
+TEST_CASE("Ground: the rover's wheels are drawn rolling over the ground they cover, on their springs")
+{
+	TestShell shell;
+	Sample::GroundGame game;
+	game.Register(shell);
+	game.SceneLoaded(shell);
+	entt::registry &scene = shell.scene.Registry();
+	const entt::entity rover = Sample::FindRover(shell.world.Registry());
+	const auto at = [&] { return shell.world.Registry().get<Sim::Transform>(rover); };
+	std::vector<entt::entity> wheels;
+	for (const auto [part, rotation] : scene.view<Animation::RotationAnimationComponent>().each())
+		wheels.push_back(part);
+	REQUIRE(wheels.size() == 4);
+	const auto angle = [&](entt::entity wheel)
+	{ return double{scene.get<Animation::RotationAnimationComponent>(wheel).angle}; };
+
+	Frame(game, shell);
+	game.TurnWheels(scene, shell);
+	const double from = at().position.z;
+	std::array<double, 4> before{};
+	std::ranges::transform(wheels, before.begin(), angle);
+	shell.input.SetButton(Input::Keys::Character('w'), true);
+	for (int frame = 0; frame < 90; ++frame)
+	{
+		Frame(game, shell);
+		game.TurnWheels(scene, shell);
+	}
+	const double rolled = (from - at().position.z) / double{Sample::kWheelRadius};
+	REQUIRE(rolled > 2.0 * std::numbers::pi);
+	for (std::size_t wheel = 0; wheel < wheels.size(); ++wheel)
+	{
+		CHECK(
+		    std::abs(
+		        std::remainder(
+		            angle(wheels[wheel]) - before[wheel] - rolled, 2.0 * std::numbers::pi)) < 0.05);
+		const auto &placed = scene.get<Scene::TransformComponent>(wheels[wheel]);
+		const double low = at().position.y + placed.translation.y;
+		CHECK(low == doctest::Approx(double{Sample::kWheelRadius}).epsilon(0.1));
+	}
+
+	// Dragged sideways, as in a slide, they do not turn.
+	std::ranges::transform(wheels, before.begin(), angle);
+	const glm::dvec3 side = at().orientation * glm::dvec3{0.5, 0.0, 0.0};
+	for (Sim::TransformSample &sample : shell.snapshot.transforms)
+		if (sample.entity == rover)
+			sample.transform.position += side;
+	game.TurnWheels(scene, shell);
+	for (std::size_t wheel = 0; wheel < wheels.size(); ++wheel)
+		CHECK(angle(wheels[wheel]) == doctest::Approx(before[wheel]).epsilon(0.01));
 }
 
 

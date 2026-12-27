@@ -69,9 +69,13 @@ What it plays:
       --run '@2s part gear 0' --run '@6s part gear 1' --run '@10s lander down' --run '@16s part hatch 1'
   ```
 
+- [A proving ground](#the-proving-ground) lies ahead and to the right of the rover's start, to drive on.
+
 Its scene is `scene/main.yaml` in its content (`source/samples/ground/assets`), which the build
 cooks as it does the test content, so the walker's clips carry the foot contacts and speeds the cook
-finds. The ground there is drawn as its physics shape has it:
+finds. It is lit by daylight: a sun and a blue sky, a star system's as the engine has them, with no stars. The
+ground there is drawn as its physics shape has it, in the engine's debug floor grid laid in metres
+(`materials/ground-grid.material.yaml`): squares of half a metre, and lines a metre apart, stronger at every 2, 4 and 8.
 
 ```yaml
   - id: ground
@@ -80,8 +84,27 @@ finds. The ground there is drawn as its physics shape has it:
       scale: [200, 0.5, 200]
     mesh:
       shape: box
-      color: [0.35, 0.45, 0.3]
+      material: materials/ground-grid.material.yaml
 ```
+
+### The proving ground
+
+A course to judge the rover's driving by, in one table (`src/Course.cpp`), from which both what the rover
+meets and what is drawn are made. All of it is static but the cones.
+
+| Piece | Where, in metres | What it shows |
+| --- | --- | --- |
+| Posts, orange and white in turn, one every 10 m | 5 to the right of the straight ahead, to 180 out | Speed and distance |
+| Seven cones, 12 apart, which can be knocked over | x 14, from z -20 | A slalom at 6 m/s |
+| A kerb 12 cm high, under the left wheels alone | x 25, z -20 to -32 | The springs, and the hull's lean |
+| Six humps 10 cm high, 3 apart | x 26, z -50 to -65 | The springs |
+| A ramp of 10 degrees that ends 70 cm up | x 26, z -83 to -87 | A drop onto the wheels |
+| A bank of 18 degrees, 28 long | x 38 to 46, z -26 to -54 | Grip across a slope |
+| Two painted circles, 10 and 20 in radius | about x 75, z -60 | Grip, held at 7 and 10 m/s |
+| Six large blocks | the edges of the slab | Bearings |
+
+The console's `drive <ahead> <left>`, each from -1 to 1, holds the rover's controls in the keys' place, and
+`drive off` gives them back.
 
 ### The rover's wheels
 
@@ -109,11 +132,13 @@ engine and warm-start state, which a save here may not hold
 ([decided](decisions.md#physics)).
 
 A hull and four wheels are drawn, the proxy's children, the front pair turned by the controls sent
-(`GroundGame::TurnWheels`). The chase camera leans with the rover, by about a degree in a full turn.
+(`GroundGame::TurnWheels`). Each is drawn on its spring, by the ground under it as the snapshot says
+(`Sample::RoverWheels`, neither saved nor hashed), and rolls by the ground it has covered along its way, a
+stripe across its sides and tread to see it by. A wheel here is a ray with no spin of its own, so it is never
+seen to lock or to spin: one that slides crosses the grid sideways, or keeps rolling as it is braked. The chase camera leans with the rover, by about a degree in a full turn.
 
 What is left out:
 
-- A wheel is drawn as the rover stands, neither spinning nor moving on its spring (`shortcut:`).
 - It takes the ground for still and does not push it back (`shortcut:`).
 - A ray drops off an edge at once where a tyre would roll.
 - Nothing rights a rover on its roof.
@@ -126,18 +151,18 @@ Its world's hooks are `Host::Game`'s ([the host session](simulation.md#the-host-
 | --- | --- |
 | `RegisterTypes` | Physics' types, and the simulation's |
 | `LoadContent` | The definition of the lander's parts |
-| `RegisterWorld` | The components the shell draws, physics with characters, the helm, the ground's, the rover's, the walker's and the lander's shapes and gravity, the lander's parts, and the rover's wheels, in the order the shell registered its own before |
-| `CreateInitialState` | The ground and the rover on it, the local player (`App::kLocalPlayer`) at its helm, the walker behind it, and the lander on its pad |
+| `RegisterWorld` | The components the shell draws, physics with characters, the helm, the ground's, the rover's, the walker's and the lander's shapes and gravity, the lander's parts, the proving ground's shapes, and the rover's wheels, in the order the shell registered its own before |
+| `CreateInitialState` | The ground and the rover on it, the local player (`App::kLocalPlayer`) at its helm, the walker behind it, the lander on its pad, and the proving ground |
 
 `App::Game` (`source/engine/app/include/jettison/app/Game.h`) is the contract the sample exists to
 exercise. Every hook does nothing by default. These are the ones the ground sample overrides:
 
 | Hook | When the shell calls it | What the ground sample does |
 | --- | --- | --- |
-| `Register` | As the shell is made: the game's input actions, and what it listens for | The drive keys, and the lamp that answers the lander's landing |
-| `AddCommands` | As the shell is made | `lander` and `part`, which work the lander |
-| `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation and the lander's parts, before the scene's update, as the rover's front wheels are, the lander's landing and its lamp, and the rover's engine, before the shell's sound |
-| `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the rover's, the walker's and the lander's proxies, takes the drive context |
+| `Register` | As the shell is made: the game's input actions, and what it listens for | The rover's keys and pad, and the lamp that answers the lander's landing |
+| `AddCommands` | As the shell is made | `lander` and `part`, which work the lander, and `drive`, the rover |
+| `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation and the lander's parts, before the scene's update, as the rover's wheels are, the lander's landing and its lamp, and the rover's engine, before the shell's sound |
+| `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the rover's, the walker's, the lander's and the cones' proxies and draws the proving ground, takes the drive context |
 | `Loaded` | A save loaded into the world | Finds the rover, the walker and the lander again and takes their saved controls as the last sent |
 | `WriteSave`, `ReadSave` | A save written; a save about to load | Marks its saves with a `ground` detail, and refuses a save without it |
 | `OpenUi` | Once the game UI is made | Its settings screen's data model, the player's palette and [display settings](app-shell.md#display-settings) (`ui/settings.rml`, shown by the console's `document ui/settings.rml`) |
@@ -152,7 +177,7 @@ game, shutdown) are described in [the app shell](app-shell.md).
 
 ### Its tests
 
-Its suite, `sample-ground` (`source/samples/ground/tests/GroundTests.cpp`), starts the world through
+Its suite, `sample-ground` (`source/samples/ground/tests`), starts the world through
 a session over the sample's content, as the shell does, and checks that:
 
 - the rover drives ahead and turns on the ground, under gravity, at its helm;
@@ -161,6 +186,9 @@ a session over the sample's content, as the shell does, and checks that:
   30 degrees, across and up, and drives across them;
 - a wheel over a hole does nothing and the others keep the rover level; in the air and on its roof the keys do
   nothing; and it drives round a planet of 200 m radius, upright to the ground;
+- it goes over the proving ground's kerb, humps and ramp and lands on its wheels, climbs onto the bank and holds
+  its line across it; and each piece is drawn where it is met;
+- its wheels are drawn rolled by the ground covered, on their springs, and do not roll as it is moved sideways;
 - a save taken anywhere in a drive, turning, braking, with a wheel over a hole or at rest, carries the rover on
   to the same bits;
 - the same drive gives the same world, and a save taken part-way carries on to it, but for the lander,
@@ -198,7 +226,8 @@ a session over the sample's content, as the shell does, and checks that:
 Its look is held by the `ground` [reference frame](build-and-gates.md#reference-frames): the sample
 as it opens, the rover on its slab from the chase camera behind it, the walker out of view behind the
 camera, captured by
-`scripts/capture.sh --ground` as a view of `source/test/frames/views.txt`.
+`scripts/capture.sh --ground` as a view of `source/test/frames/views.txt`; by `ground-course`, the
+proving ground as the rover drives onto it; and by the walker's two.
 
 The [smoke test](glossary.md#smoke-test) runs `ground` after the render test's scenes
 (`scripts/smoke-test.sh`). Its piloting stages drive the rover ahead, then turning. Each waits
@@ -244,7 +273,7 @@ integration](game-integration.md#checking-manifest-before-a-capability)).
 ## Source
 
 - `source/samples/ground`: `GroundGame.h`, `RoverInput.h`, `src/Ground.cpp`,
-  `src/Rover.cpp`, `tests/GroundTests.cpp`.
+  `src/Rover.cpp`, `src/Course.cpp`, `tests/GroundTests.cpp`, `tests/CourseTests.cpp`.
 - `source/test`: `main.cpp` (`render_test`), `content/`, `frames/`, `consumer/`.
 - `source/engine/app/include/jettison/app/Game.h`,
   `source/engine/host/include/jettison/host/Session.h`.

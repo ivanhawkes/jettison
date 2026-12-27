@@ -7,15 +7,26 @@ entities:
       fov: 60
       near: 0.1
       active: true
-  - id: lamp
+  # Daylight: the sun high behind the rover's left as it starts, and a blue sky, paler at the horizon: a
+  # nebula so large that one point of it, dense for this seed, is the whole sky, and a band for the haze.
+  - id: sun
     transform:
-      translation: [0, 30, 10]
-    light:
-      type: point
-      color: [1, 0.95, 0.85]
-      intensity: 4000
-      range: 200
-      active: true
+      translation: [-6.0e10, 9.0e10, 5.0e10]
+    sun:
+      color: [1, 0.95, 0.88]
+      intensity: 4
+  - id: sky
+    sky:
+      seed: 175
+      stars: 0
+      starFlux: 0
+      band:
+        normal: [0, 1, 0]
+        width: 0.3
+        color: [0.45, 0.45, 0.4]
+      nebula:
+        color: [0.2, 0.36, 0.65]
+        scale: 0.001
   # The ground as its physics shape has it (src/Ground.cpp): a box's scale is its half-extents. The
   # rover's proxy is the game's, made as the scene loads (GroundGame::BindProxy).
   - id: ground
@@ -24,7 +35,7 @@ entities:
       scale: [200, 0.5, 200]
     mesh:
       shape: box
-      color: [0.35, 0.45, 0.3]
+      material: materials/ground-grid.material.yaml
   # The lander's pad, as its physics shape has it (src/Ground.cpp, kPadHalfExtents). The lander is the
   # game's, as the rover is.
   - id: pad

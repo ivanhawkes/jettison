@@ -138,6 +138,9 @@ field-budget --scene $CONTENT/scene/field.yaml --no-meshlets --geometry-budget 0
 # The ground sample as it opens (--ground: its own program, over its own content): the rover on its
 # slab, from the chase camera behind it.
 ground --ground
+# The ground sample's proving ground as its rover drives onto it, turning right and then ahead: the posts,
+# the cones, the humps, the ramp, the bank and the kerb's end, on the grid.
+ground-course --ground --run @0.25s|drive|0.6|-1 --run @1.9s|drive|0.6|1 --run @3.1s|drive|0.6|0 --after-frames 150
 # The orbit scene with the engine's saves screen shown in German, every word of it from the engine's
 # tables (assets/strings/de): its title, the empty list's line and the footer, which name
 # two keys (docs/build-and-gates.md, "Tests use the defaults").

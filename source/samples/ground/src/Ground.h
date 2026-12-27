@@ -23,8 +23,8 @@ namespace Jettison::Sample
 {
 // The ground sample's world (docs/sample-game.md): one frame under a planet's gravity, a static slab
 // of ground in it, a rover on the slab, on four wheels (Rover.h), a walker, a character, behind it,
-// before the walker steps up to a landing and a ramp down from it, and to one side a lander on its pad,
-// a vehicle with gear and a hatch (Physics::Parts).
+// before the walker steps up to a landing and a ramp down from it, to one side a lander on its pad, a
+// vehicle with gear and a hatch (Physics::Parts), and ahead a proving ground to drive on (Course.h).
 
 // Half of each side of the rover's hull, its shape's and its drawn one's: 1.6 m wide between its
 // wheels, 0.5 m high and 3 m long.
@@ -77,7 +77,8 @@ std::uint64_t GroundFrame();
 void DefineGround(Physics::PhysicsWorld &physics);
 
 // The ground, the rover at rest on it, the player at its helm, the walker standing behind it, facing
-// away, to the steps, and the lander standing on its gear, its hatch shut; returns the rover.
+// away, to the steps, the lander standing on its gear, its hatch shut, and the proving ground
+// (Course.h); returns the rover.
 entt::entity MakeGround(
     Sim::SimWorld &world, const Physics::VehicleParts &parts, Sim::Controller player);
 

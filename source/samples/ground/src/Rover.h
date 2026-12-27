@@ -38,6 +38,19 @@ inline constexpr std::array<glm::dvec3, 4> kWheelMounts{{
 // a second: less as it goes faster, so a full turn asks for no more than the wheels can hold.
 double SteerOf(double demand, double speed);
 
+// How far below its mount each wheel's axle is, by its spring, in metres (kWheelMounts), for
+// presentation to draw it there. Not state: made again each step from where the rover is, and neither
+// saved nor hashed. Shown in snapshots.
+struct RoverWheels
+{
+	std::array<float, 4> drops{};
+
+	bool operator==(const RoverWheels &) const = default;
+};
+
+// Writes the rover's RoverWheels from the ground under it, after physics has stepped it.
+void HangWheels(entt::registry &world, const Physics::PhysicsWorld &physics);
+
 // Changes the rover's Velocity, and its Transform's rounding, by what its wheels do over the step that
 // begins at simSeconds, from its FlightControls: ahead and astern (linear.z) and to either side
 // (angular.y). Before physics steps it, which adds gravity. It keeps nothing from step to step, so a

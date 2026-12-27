@@ -9,6 +9,9 @@
 #   ktx create --format R8G8B8_SRGB --assign-tf srgb --encode uastc --uastc-quality 2 \
 #       --uastc-rdo --zstd 19 --generate-mipmap floor-grid-color.png \
 #       source/test/content/textures/debug/floor-grid/floor-grid-color.ktx2
+#
+# The ground sample, which may not use the test content, has a copy of that file for its ground, at the
+# same path under source/samples/ground/assets.
 import numpy as np
 from PIL import Image
 
