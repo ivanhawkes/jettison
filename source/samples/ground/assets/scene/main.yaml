@@ -56,6 +56,17 @@ entities:
       intensity: 45
       range: 7
       active: true
+  # A lamp beside the start, ahead of the chase camera: by day it lights little, and it is there so that
+  # the smoke test's check of which clusters list a light has one to find.
+  - id: start-lamp
+    transform:
+      translation: [-4, 0.8, 0]
+    light:
+      type: point
+      color: [1, 0.95, 0.85]
+      intensity: 45
+      range: 7
+      active: true
   # The steps, the landing and the ramp the walker crosses, as their physics shapes have them
   # (src/Ground.cpp, kTreads).
   - id: step-1
