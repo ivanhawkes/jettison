@@ -41,7 +41,7 @@ Ground of 8 km and more, in clusters of 4 by 4 tiles, each a [piece](../../../st
 - The sample's own hills go on as they were.
 
 **Met but for one thing: no frame late.** The clusters' own work took 8.4 ms at most in a frame while under way. But the first plain mesh of a group to be drawn, a house or the tower, made its pipelines there and then, which
-took 2.2 s, once a run. Any mesh does so that comes late to a scene, and the start's own pipelines take 0.5 to 0.8 s each. The cure is J171.
+took 2.2 s, once a run. Any mesh does so that comes late to a scene, and the start's own pipelines take 0.5 to 0.8 s each. The cure is [J171](../../01-to-do/rendering/p1-ft-j171-pipelines-made-off-the-frame.md).
 
 **Not measured:** the slowest frame of a flight whose pipelines are all made, since the card with the figures was taken out of use that night; and any time on another card.
 

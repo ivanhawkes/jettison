@@ -44,5 +44,5 @@ tint of density to [J136b](../../01-to-do/rendering/p6-ft-j136b-plants-by-the-th
 - The hills from four places, in Blender and in the game, have the same edges between materials.
 - Tarmac painted and a mound raised in Blender showed in the running game within 2 and 4 seconds of their saves.
 
-**Left:** the user's word on whether the view is near enough to paint by. No brush has been used by hand: Blender without a window cannot run
-one, so the tests change the paint and the points themselves.
+**Used by hand** by the user on 2026-12-27: they painted with the brushes, and laid a road and saved it. They could not find the live view, so **Show in Game** starts it with one
+button. The tests cannot run a brush, since Blender without a window has none, and change the paint and the points themselves.
