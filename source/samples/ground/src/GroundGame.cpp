@@ -168,16 +168,15 @@ void RollWheels(
 		if (!drawn)
 			continue;
 		at.push_back(drawn->position + drawn->orientation * mounts[wheel]);
-		const glm::dvec3 ahead =
-		    drawn->orientation * glm::angleAxis(steers ? turned : 0.0, glm::dvec3{0.0, 1.0, 0.0}) *
-		    glm::dvec3{0.0, 0.0, -1.0};
+		const glm::dvec3 ahead = drawn->orientation *
+		                         glm::angleAxis(steers ? turned : 0.0, glm::dvec3{0.0, 1.0, 0.0}) *
+		                         glm::dvec3{0.0, 0.0, -1.0};
 		if (wheels.at.empty())
 			continue;
 		float &angle = scene.get<Animation::RotationAnimationComponent>(wheels.drawn[wheel]).angle;
-		angle = static_cast<float>(
-		    std::remainder(
-		        double{angle} + glm::dot(at[wheel] - wheels.at[wheel], ahead) / double{kWheelRadius},
-		        glm::two_pi<double>()));
+		angle = static_cast<float>(std::remainder(
+		    double{angle} + glm::dot(at[wheel] - wheels.at[wheel], ahead) / double{kWheelRadius},
+		    glm::two_pi<double>()));
 	}
 	if (drawn)
 		wheels.at = std::move(at);
@@ -314,7 +313,8 @@ void GroundGame::AddCommands(Console::Console &console, App::Shell &shell)
 		    const float target = arguments[0] == "open" ? kGateOpen : 0.0f;
 		    shell.World().Commands().Push(
 		        Physics::DriveJoint{
-		            shell.Player(), FindGateHinge(shell.World().Registry()),
+		            shell.Player(),
+		            FindGateHinge(shell.World().Registry()),
 		            {Physics::JointAim::Position, target}});
 	    });
 	console.RegisterCommand(
@@ -365,8 +365,7 @@ void GroundGame::RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell)
 	    Ecs::TickPhase::Presentation,
 	    Ecs::Access::Of<>()
 	        .Writing<
-	            Animation::LocomotionComponent, Cues::TagsComponent,
-	            Animation::PoseTargetsComponent>(),
+	            Animation::LocomotionComponent, Cues::TagsComponent, Animation::PoseTargetsComponent>(),
 	    {},
 	    [this, &shell](entt::registry &scene, double /*deltaTime*/) { AnimateWalker(scene, shell); }};
 	walker.before = {"scene.update"};
@@ -566,8 +565,7 @@ void GroundGame::BindProxy(App::Shell &shell)
 
 	// Built, not authored: the proxy's transform is the rover's, which the scene writer leaves out, so
 	// a scene saved while the rover drives is the file that was loaded.
-	m_roverProxy =
-	    DrawVehicle(scene, m_rover, kHullColour, kRoverHalfExtents, kWheelMounts, m_wheels);
+	m_roverProxy = DrawVehicle(scene, m_rover, kHullColour, kRoverHalfExtents, kWheelMounts, m_wheels);
 	scene.emplace<Audio::DrivenSoundComponent>(m_roverProxy).sound = kRoverEngine;
 
 	// The walker's likewise, its model on a child, from its feet, turned to face its way.

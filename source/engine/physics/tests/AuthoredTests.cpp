@@ -102,8 +102,7 @@ TEST_CASE("Authored: a save loads whose still body the content has dropped, shap
 {
 	Hall before{{"near", "far", "crate"}};
 	before.things->Reconcile(
-	    kHall,
-	    std::vector{Slab("near", {0.0, -0.5, 0.0}), Slab("far", {10.0, -0.5, 0.0})});
+	    kHall, std::vector{Slab("near", {0.0, -0.5, 0.0}), Slab("far", {10.0, -0.5, 0.0})});
 	entt::registry &registry = before.world.Registry();
 	const entt::entity left = registry.create();
 	Give(registry, left, "crate", {0.0, 0.5, 0.0}, Physics::BodyKind::Dynamic);

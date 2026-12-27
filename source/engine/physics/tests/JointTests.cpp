@@ -79,8 +79,7 @@ class RoomModel final : public Physics::FrameModel
 
 struct Room
 {
-	explicit Room(
-	    const glm::dvec3 &gravity = kGravity, bool joints = true, std::uint32_t threads = 0)
+	explicit Room(const glm::dvec3 &gravity = kGravity, bool joints = true, std::uint32_t threads = 0)
 	{
 		Prepare(world);
 		Physics::PhysicsSettings settings;
@@ -384,9 +383,9 @@ TEST_CASE("Joints: a motor is driven by who commands the joint, to what is a tar
 		if (const auto *refused = event.event.try_cast<const Physics::DriveJointRefused>())
 			refusals.push_back(refused->reason.key);
 	CHECK(
-	    refusals == std::vector<std::string>{
-	                    "reason.physics.not_controller", "reason.physics.no_motor",
-	                    "reason.physics.not_an_aim"});
+	    refusals ==
+	    std::vector<std::string>{
+	        "reason.physics.not_controller", "reason.physics.no_motor", "reason.physics.not_an_aim"});
 	CHECK(room.world.Registry().get<JointDrive>(driven) == asked);
 	CHECK_FALSE(room.world.Registry().all_of<JointDrive>(plain));
 }
@@ -513,8 +512,7 @@ TEST_CASE("Joints: joined bodies meet each other only where the joint says so")
 TEST_CASE("Joints: a hanging body rests, and wakes as what it hangs from goes")
 {
 	Room room;
-	const entt::entity beam =
-	    room.Body("block", {0.0, 5.0, 0.0}, 0.0f, Physics::BodyKind::Static);
+	const entt::entity beam = room.Body("block", {0.0, 5.0, 0.0}, 0.0f, Physics::BodyKind::Static);
 	const entt::entity box = room.Body("block", {0.0, 4.0, 0.0});
 	room.Join(
 	    {.kind = JointKind::Distance,
@@ -606,9 +604,8 @@ TEST_CASE("Joints: joints made and broken in any order go on alike in a world lo
 			registry.remove<Joint>(joint);
 		else
 		{
-			const std::size_t link =
-			    static_cast<std::size_t>(
-			        std::ranges::find(machine.joints, joint) - machine.joints.begin());
+			const std::size_t link = static_cast<std::size_t>(
+			    std::ranges::find(machine.joints, joint) - machine.joints.begin());
 			registry.emplace<Joint>(
 			    joint, Joint{
 			               .kind = JointKind::Distance,
@@ -709,8 +706,7 @@ TEST_CASE("Joints: one that cannot be is refused before the step changes anythin
 	{
 		refused(
 		    [&](entt::registry &registry, entt::entity joint, entt::entity box)
-		    { edit(registry.get<Joint>(joint), box); },
-		    why);
+		    { edit(registry.get<Joint>(joint), box); }, why);
 	};
 	const float nan = std::numeric_limits<float>::quiet_NaN();
 	with([](Joint &joint, entt::entity) { joint.second.body = entt::null; }, "no second body");

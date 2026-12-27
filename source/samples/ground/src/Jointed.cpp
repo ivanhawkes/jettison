@@ -78,10 +78,9 @@ entt::entity MakeBody(
 	world.emplace<Sim::Transform>(entity, transform);
 	world.emplace<Sim::InFrame>(entity, GroundFrame());
 	world.emplace<Physics::Body>(
-	    entity,
-	    Physics::Body{
-	        mass > 0.0f ? Physics::BodyKind::Dynamic : Physics::BodyKind::Static, std::string{shape},
-	        mass});
+	    entity, Physics::Body{
+	                mass > 0.0f ? Physics::BodyKind::Dynamic : Physics::BodyKind::Static,
+	                std::string{shape}, mass});
 	if (mass > 0.0f)
 		world.emplace<Physics::Velocity>(entity, velocity);
 	return entity;
@@ -124,14 +123,14 @@ void MakeGate(entt::registry &world)
 	    {{kPosts[0].x + double{edge} + double{kGateReach}, kGateHeight, kPosts[0].z}}, kGateMass);
 	const entt::entity hinge = world.create();
 	world.emplace<Physics::Joint>(
-	    hinge, Physics::Joint{
-	               .kind = Physics::JointKind::Hinge,
-	               .first =
-	                   {post, {edge, static_cast<float>(kGateHeight - kPosts[0].y), 0.0f}, kUpright},
-	               .second = {gate, {-kGateReach, 0.0f, 0.0f}, kUpright},
-	               .limits = Physics::JointLimits{-kGateSwings, kGateSwings},
-	               .motor = kGateMotor,
-	               .breakForce = kGateBreaks});
+	    hinge,
+	    Physics::Joint{
+	        .kind = Physics::JointKind::Hinge,
+	        .first = {post, {edge, static_cast<float>(kGateHeight - kPosts[0].y), 0.0f}, kUpright},
+	        .second = {gate, {-kGateReach, 0.0f, 0.0f}, kUpright},
+	        .limits = Physics::JointLimits{-kGateSwings, kGateSwings},
+	        .motor = kGateMotor,
+	        .breakForce = kGateBreaks});
 	world.emplace<Physics::JointDrive>(hinge, Physics::JointAim::Position, 0.0f);
 }
 

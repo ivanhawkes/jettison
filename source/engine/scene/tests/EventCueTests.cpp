@@ -72,10 +72,9 @@ TEST_CASE("Event cue: an event's cue is named by its type and has its fields as 
 	    });
 	{
 		const Sim::SimEvent event{
-		    1,
-		    entt::meta_any{Dropped{
-		        entt::entity{4}, -2, 1.5f, true, Grade::Heavy, "a deck plate of steel",
-		        glm::vec3{1.0f}}}};
+		    1, entt::meta_any{Dropped{
+		           entt::entity{4}, -2, 1.5f, true, Grade::Heavy, "a deck plate of steel",
+		           glm::vec3{1.0f}}}};
 		Scene::SendEvent(cues, event);
 	}
 	cues.Deliver();

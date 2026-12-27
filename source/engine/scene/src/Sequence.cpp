@@ -384,9 +384,8 @@ SequenceShot ToShot(
 	const bool turned = !record.pan.empty() || !record.tilt.empty();
 	const bool drawn = !record.camera.empty();
 	const bool looks = !record.look.empty() || !record.lookAt.empty();
-	if (drawn &&
-	    (turned || looks || !record.rail.empty() || !record.fov.empty() || record.dollyZoom ||
-	     record.framing || !record.roll.empty()))
+	if (drawn && (turned || looks || !record.rail.empty() || !record.fov.empty() || record.dollyZoom ||
+	              record.framing || !record.roll.empty()))
 		Refuse(file, where + " has a glTF's camera and a rail, an aim, a zoom or a roll of its own");
 	if (turned && (looks || record.dollyZoom || record.framing))
 		Refuse(file, where + " is turned by a pan or a tilt and looks at a point too");
@@ -394,10 +393,9 @@ SequenceShot ToShot(
 		Refuse(file, where + " has a dolly zoom and a field of view");
 	if (record.dollyZoom && (!std::isfinite(*record.dollyZoom) || !(*record.dollyZoom > 0.0f)))
 		Refuse(file, where + " has a dolly zoom of other than metres above 0");
-	if (record.framing &&
-	    (glm::any(glm::lessThan(*record.framing, glm::vec2{0.0f})) ||
-	     glm::any(glm::greaterThan(*record.framing, glm::vec2{1.0f})) ||
-	     !Math::IsFinite(*record.framing)))
+	if (record.framing && (glm::any(glm::lessThan(*record.framing, glm::vec2{0.0f})) ||
+	                       glm::any(glm::greaterThan(*record.framing, glm::vec2{1.0f})) ||
+	                       !Math::IsFinite(*record.framing)))
 		Refuse(file, where + " has a framing of other than two shares of the frame from 0 to 1");
 	if (!std::isfinite(record.lag) || record.lag < 0.0 || (record.lag > 0.0 && record.follow.empty()))
 		Refuse(file, where + " has a lag that is not seconds behind a role it follows");
@@ -650,8 +648,7 @@ glm::dquat Framed(const glm::dvec3 &aim, const glm::dquat &axes, const glm::dvec
 	    distance > kNoAim ? glm::conjugate(axes) * aim / distance : glm::dvec3{0.0, 0.0, -1.0};
 	const glm::dvec3 from = glm::normalize(ray);
 	const double steepest = std::hypot(from.y, from.z);
-	const double tilt =
-	    std::asin(std::clamp(to.y / steepest, -1.0, 1.0)) - std::atan2(from.y, -from.z);
+	const double tilt = std::asin(std::clamp(to.y / steepest, -1.0, 1.0)) - std::atan2(from.y, -from.z);
 	const glm::dquat tilted = glm::angleAxis(tilt, glm::dvec3{1.0, 0.0, 0.0});
 	const glm::dvec3 ahead = tilted * from;
 	const double pan = std::atan2(to.x, to.z) - std::atan2(ahead.x, ahead.z);
@@ -712,9 +709,9 @@ ShotPose PoseAt(
 		// Where the aim is framed, as the frame's halves from its centre, right and up, the first by
 		// the height too.
 		const glm::dvec2 framed =
-		    shot.framing ? glm::dvec2{(2.0 * shot.framing->x - 1.0) * play.aspect,
-		                              1.0 - 2.0 * shot.framing->y}
-		                 : glm::dvec2{0.0};
+		    shot.framing
+		        ? glm::dvec2{(2.0 * shot.framing->x - 1.0) * play.aspect, 1.0 - 2.0 * shot.framing->y}
+		        : glm::dvec2{0.0};
 		if (shot.dollyZoom > 0.0f)
 		{
 			// The frame's half height at the aim's depth is half what it holds. The depth is along the
@@ -723,9 +720,8 @@ ShotPose PoseAt(
 			const double slope = 0.5 * shot.dollyZoom / std::max(glm::length(aim), kNoAim);
 			const double left = 1.0 - slope * slope * glm::dot(framed, framed);
 			const double widest = glm::radians(kWidestDollyZoom);
-			fov = static_cast<float>(
-			    glm::degrees(
-			        left > 0.0 ? std::min(2.0 * std::atan(slope / std::sqrt(left)), widest) : widest));
+			fov = static_cast<float>(glm::degrees(
+			    left > 0.0 ? std::min(2.0 * std::atan(slope / std::sqrt(left)), widest) : widest));
 		}
 		if (shot.framing)
 		{
@@ -771,10 +767,7 @@ ShotPose PoseAt(
 			return static_cast<float>(std::max(along, static_cast<double>(kNearestFocus)));
 		};
 		const auto distance = [&](const SequenceFocus &focus)
-		{
-			return focus.distance > 0.0f ? focus.distance
-			                             : depth(PlaceOf(focus.point, frame, roles));
-		};
+		{ return focus.distance > 0.0f ? focus.distance : depth(PlaceOf(focus.point, frame, roles)); };
 		if (shot.focus.empty())
 			pose.focus = level ? depth(subject) : static_cast<float>(glm::length(target - position));
 		else
@@ -975,8 +968,8 @@ void AdvanceLags(
 		if (!(shot.lag > 0.0))
 			continue;
 		const CameraPose frame = FrameOf(shot.frame, roles);
-		const glm::dvec3 place = glm::conjugate(frame.orientation) *
-		                         (FrameOf(shot.follow, roles).position - frame.position);
+		const glm::dvec3 place =
+		    glm::conjugate(frame.orientation) * (FrameOf(shot.follow, roles).position - frame.position);
 		SequenceLag &lag = lags[index];
 		if (lag.started && deltaTime > 0.0)
 		{

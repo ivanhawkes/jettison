@@ -827,11 +827,9 @@ TEST_CASE("Ground: the game drives its rover from the keys, through a save held 
 	// ground under it had a step elsewhere, as a level since changed would have.
 	const auto step = [&world = shell.world]() -> glm::dvec3 &
 	{
-		const auto &things = dynamic_cast<Sim::AuthoredThings &>(
-		    *world.FindService(Sim::AuthoredThings::kServiceName));
-		return world.Registry()
-		    .get<Sim::Transform>(things.Find(Sample::kLevel, "step-1"))
-		    .position;
+		const auto &things =
+		    dynamic_cast<Sim::AuthoredThings &>(*world.FindService(Sim::AuthoredThings::kServiceName));
+		return world.Registry().get<Sim::Transform>(things.Find(Sample::kLevel, "step-1")).position;
 	};
 	const glm::dvec3 stepAt = step();
 	step().x += 1.0;
@@ -889,8 +887,8 @@ TEST_CASE("Ground: the rover's wheels are drawn rolling over the ground they cov
 	{
 		CHECK(
 		    std::abs(
-		        std::remainder(
-		            angle(wheels[wheel]) - before[wheel] - rolled, 2.0 * std::numbers::pi)) < 0.05);
+		        std::remainder(angle(wheels[wheel]) - before[wheel] - rolled, 2.0 * std::numbers::pi)) <
+		    0.05);
 		const auto &placed = scene.get<Scene::TransformComponent>(wheels[wheel]);
 		const double low = at().position.y + placed.translation.y;
 		CHECK(low == doctest::Approx(double{Sample::kWheelRadius}).epsilon(0.1));
@@ -1185,8 +1183,7 @@ TEST_CASE("Ground: the walker stands, walks, runs and sits, from its speed and i
 	until(8.0);
 	CHECK(player().clipName == "Sit");
 	CHECK(player().blendSpace.empty());
-	CHECK(
-	    Cues::HasTag(scene.get<Cues::TagsComponent>(model), Core::StringId{"body.seated"}));
+	CHECK(Cues::HasTag(scene.get<Cues::TagsComponent>(model), Core::StringId{"body.seated"}));
 	CHECK(glm::length(velocity()) < 0.01f);
 
 	// It went away from the rover, along the world's +Z, the stroll's 14 m.
@@ -1998,7 +1995,8 @@ TEST_CASE("Ground: the walker's steps sound of the ground, the metal steps and, 
 		for (const Scene::ClipEventFired &event : events)
 			App::SendClipEvent(shell.cues, scene, event, &footing);
 		steps += static_cast<std::size_t>(std::ranges::count_if(
-		    events, [](const Scene::ClipEventFired &event) { return event.name.starts_with("foot."); }));
+		    events,
+		    [](const Scene::ClipEventFired &event) { return event.name.starts_with("foot."); }));
 		shell.cues.Deliver();
 	}
 	CHECK(on == std::vector<std::string>{"earth", "metal", "rubber", "earth"});
@@ -2037,7 +2035,8 @@ TEST_CASE("Ground: the lander's landing is the sample's own cue, and lights the 
 			for (const entt::entity light : lights())
 			{
 				CHECK(
-				    scene.get<Scene::TransformComponent>(light).translation.x == doctest::Approx(-12.0));
+				    scene.get<Scene::TransformComponent>(light).translation.x ==
+				    doctest::Approx(-12.0));
 				++lit;
 			}
 		}

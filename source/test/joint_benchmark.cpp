@@ -95,8 +95,7 @@ void Make(Sim::SimWorld &world, int count, Hung hung)
 		registry.emplace<Sim::Transform>(
 		    body, Sim::Transform{end + glm::dvec3{double{kHalf}, 0.0, 0.0}});
 		registry.emplace<Sim::InFrame>(body, Sim::FrameId("bench"));
-		registry.emplace<Physics::Body>(
-		    body, Physics::Body{Physics::BodyKind::Dynamic, "link", kMass});
+		registry.emplace<Physics::Body>(body, Physics::Body{Physics::BodyKind::Dynamic, "link", kMass});
 		if (hung == Hung::Not)
 			continue;
 		Physics::JointEnd from{entt::null, glm::vec3{end}, aboutZ};

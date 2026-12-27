@@ -646,8 +646,8 @@ void Steering::Step(Sim::SimWorld &world)
 	// a layer is not steered round, the widest body to go round in the local frame, as it is asked
 	// for, so that ground does not widen every search.
 	const double largest = m_physics.LargestShapeRadius();
-	const bool someLeft = std::ranges::any_of(
-	    layers, [](const auto &layer) { return !layer.second.steeredRound; });
+	const bool someLeft =
+	    std::ranges::any_of(layers, [](const auto &layer) { return !layer.second.steeredRound; });
 	std::map<std::pair<std::uint64_t, std::string>, double> widest;
 	const auto widestIn = [&](std::uint64_t frame, std::string_view localFrame)
 	{

@@ -554,9 +554,8 @@ class Reader
 		const entt::meta_data alone = AloneField(type);
 		if (!alone)
 			return false;
-		return !node.IsSequence() ||
-		       (Detail::ShapeOf(alone.type(), m_path).count > 1 && node.size() > 0 &&
-		        node[0].IsScalar());
+		return !node.IsSequence() || (Detail::ShapeOf(alone.type(), m_path).count > 1 &&
+		                              node.size() > 0 && node[0].IsScalar());
 	}
 
 

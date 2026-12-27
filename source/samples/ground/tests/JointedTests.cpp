@@ -50,8 +50,8 @@ struct Ground
 	// How far the gate is open, in degrees.
 	double Open() const
 	{
-		const glm::dvec3 along = At(Sample::FindGate(world.Registry())).orientation *
-		                         glm::dvec3{1.0, 0.0, 0.0};
+		const glm::dvec3 along =
+		    At(Sample::FindGate(world.Registry())).orientation * glm::dvec3{1.0, 0.0, 0.0};
 		return glm::degrees(std::atan2(-along.z, along.x));
 	}
 

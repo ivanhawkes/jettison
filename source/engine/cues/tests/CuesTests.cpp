@@ -27,8 +27,7 @@ struct Heard
 	void Listen(const std::string &name)
 	{
 		queue.Listen(
-		    name,
-		    [this, name](const Cue &cue) { cues.push_back(name + "<" + std::string{cue.name}); });
+		    name, [this, name](const Cue &cue) { cues.push_back(name + "<" + std::string{cue.name}); });
 	}
 
 
@@ -59,7 +58,8 @@ TEST_CASE("Tags: a tag is held with its parents, counted, and let go only where 
 	Cues::HoldTag(registry, face, "face.mood.angry");
 	for (const std::string_view held : {"face", "face.mood", "face.mood.angry"})
 		CHECK(Holds(registry, face, held));
-	for (const std::string_view missing : {"face.mood.ang", "face.calm", "mood", "face.mood.angry.very"})
+	for (const std::string_view missing :
+	     {"face.mood.ang", "face.calm", "mood", "face.mood.angry.very"})
 		CHECK_FALSE(Holds(registry, face, missing));
 
 	// Held twice, and a parent through two children.
@@ -256,7 +256,8 @@ TEST_CASE("Cues: what is sent with no answer and what is listened for and never 
 
 
 // What cues cost a frame, on one thread: a frame of none, and one of ten that nothing answers. Skipped
-// by default: a timing needs a release build and an idle machine (docs/build-and-gates.md, "Profiling").
+// by default: a timing needs a release build and an idle machine (docs/build-and-gates.md,
+// "Profiling").
 //
 //   build/clang-release/source/engine/cues/jettison_cues_tests --no-skip -tc='Cues benchmark*'
 TEST_CASE("Cues benchmark: a frame with no cue, and with ten" * doctest::skip())

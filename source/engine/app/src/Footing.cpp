@@ -24,8 +24,7 @@ constexpr double kFootReach = 0.5;
 } // namespace
 
 
-std::string_view Footing::Under(
-    const glm::dvec3 &feet, const glm::dvec3 &up, entt::entity walker) const
+std::string_view Footing::Under(const glm::dvec3 &feet, const glm::dvec3 &up, entt::entity walker) const
 {
 	const std::optional<Physics::CastHit> hit = picker.CastRay(
 	    previous, current, alpha, frame, feet + up * kFootReach, -up, 2.0 * kFootReach,

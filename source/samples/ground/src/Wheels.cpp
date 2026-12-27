@@ -58,9 +58,9 @@ void HangWheels(
 	WheelDrops drops;
 	for (std::size_t wheel = 0; wheel < mounts.size(); ++wheel)
 	{
-		const std::optional<Physics::CastHit> hit =
-		    Under(physics, world.get<Sim::InFrame>(vehicle).frame, vehicle,
-		          transform.position + transform.orientation * mounts[wheel], up);
+		const std::optional<Physics::CastHit> hit = Under(
+		    physics, world.get<Sim::InFrame>(vehicle).frame, vehicle,
+		    transform.position + transform.orientation * mounts[wheel], up);
 		drops.drops.at(wheel) = static_cast<float>(hit ? hit->distance : kReach) - kWheelRadius;
 	}
 	world.emplace_or_replace<WheelDrops>(vehicle, drops);
@@ -68,13 +68,12 @@ void HangWheels(
 
 
 Motion::Motion(
-    double mass, const glm::dvec3 &halfExtents, const glm::dquat &orientation,
-    const glm::dvec3 &linear, const glm::dvec3 &angular)
+    double mass, const glm::dvec3 &halfExtents, const glm::dquat &orientation, const glm::dvec3 &linear,
+    const glm::dvec3 &angular)
     : m_mass{mass}, m_orientation{orientation}, m_linear{linear}, m_angular{angular}
 {
 	const glm::dvec3 square = halfExtents * halfExtents;
-	m_inertia =
-	    mass / 3.0 * glm::dvec3{square.y + square.z, square.x + square.z, square.x + square.y};
+	m_inertia = mass / 3.0 * glm::dvec3{square.y + square.z, square.x + square.z, square.x + square.y};
 }
 
 

@@ -39,8 +39,9 @@ struct TagsComponent
 void HoldTag(entt::registry &registry, entt::entity entity, std::string_view tag);
 
 // Lets one hold on the tag go; false, and nothing changed, for a tag not held there (one only a child
-// of it holds included) or an entity that is gone. Its last hold there is the cue kTagReleasedCue followed
-// by the tag. Tags that go with their entity or their component are not let go: nothing is sent.
+// of it holds included) or an entity that is gone. Its last hold there is the cue kTagReleasedCue
+// followed by the tag. Tags that go with their entity or their component are not let go: nothing is
+// sent.
 bool ReleaseTag(entt::registry &registry, entt::entity entity, std::string_view tag);
 
 // Whether the tag, or a child of it, is held.

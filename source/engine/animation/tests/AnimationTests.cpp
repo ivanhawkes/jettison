@@ -661,8 +661,7 @@ std::vector<std::byte> CameraFile(std::string_view pointer, std::span<const floa
 					"extensions": {{"KHR_animation_pointer": {{"pointer": "{}"}}}}}}}},
 				{{"sampler": 1, "target": {{"node": 1, "path": "translation"}}}}]}}],
 		"scenes": [{{"nodes": [0]}}], "scene": 0}})",
-	    fastgltf::base64::encode(
-	        reinterpret_cast<const std::uint8_t *>(values.data()), sizeof(values)),
+	    fastgltf::base64::encode(reinterpret_cast<const std::uint8_t *>(values.data()), sizeof(values)),
 	    pointer);
 	std::vector<std::byte> bytes(text.size());
 	std::memcpy(bytes.data(), text.data(), text.size());
@@ -675,9 +674,8 @@ TEST_CASE("Rig loader: a camera with no mesh beside it is read with its clip, it
 {
 	const auto read = [](std::string_view pointer, float from, float to)
 	{
-		return ReadGltfRig(
-		    *Jettison::Geometry::GltfFile::Parse(
-		        CameraFile(pointer, std::array{from, to}), "cinematics/move.gltf"));
+		return ReadGltfRig(*Jettison::Geometry::GltfFile::Parse(
+		    CameraFile(pointer, std::array{from, to}), "cinematics/move.gltf"));
 	};
 	const Rig rig = read("/cameras/0/perspective/yfov", 0.5f, 1.0f);
 	CHECK(rig.meshes.empty());

@@ -498,8 +498,8 @@ TEST_CASE("Steering: a ship steered across a wide floor goes round a crate on it
 	for (int step = 0; step < 60 * 90 && !registry.get<Ai::Destination>(ship).arrived; ++step)
 	{
 		fixture.Step();
-		nearest = std::min(
-		    nearest, glm::distance(fixture.FromStation(ship), fixture.FromStation(crate)));
+		nearest =
+		    std::min(nearest, glm::distance(fixture.FromStation(ship), fixture.FromStation(crate)));
 	}
 	CHECK(registry.get<Ai::Destination>(ship).arrived);
 	CHECK(glm::distance(fixture.FromStation(ship), to) < 6.0);

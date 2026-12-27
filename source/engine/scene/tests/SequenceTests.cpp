@@ -754,8 +754,7 @@ TEST_CASE("Sequence: a player plays its file over the camera's rig, hears its ev
 		CHECK(events[0].name == "early");
 
 		// 1.5 s in, within its tag track's span, the ship holds the track's tag.
-		const Cues::TagsComponent *pTags =
-		    registry.try_get<Cues::TagsComponent>(ship);
+		const Cues::TagsComponent *pTags = registry.try_get<Cues::TagsComponent>(ship);
 		REQUIRE(pTags != nullptr);
 		CHECK(Cues::HasTag(*pTags, Core::StringId{"face.mood.angry"}));
 
@@ -1106,8 +1105,7 @@ TEST_CASE("Sequence moves: a rail follows a role's place and not its turn, its l
 			places["walker"] = placeAt(time);
 			const std::vector<glm::dmat4> roles = Placed(sequence, places, 0.7 * time);
 			AdvanceLags(sequence, roles, frame == 0 ? 0.0 : 1.0 / rate, lags);
-			view = SampleSequence(
-			    sequence, kTravel + time, roles, kGame, 45.0f, {.lags = lags});
+			view = SampleSequence(sequence, kTravel + time, roles, kGame, 45.0f, {.lags = lags});
 			if (frame == 0)
 				CheckNear(view.pose.position, start + glm::dvec3{-3.5, 0.6, 1.5});
 		}
@@ -1139,8 +1137,7 @@ TEST_CASE("Sequence moves: a rail follows a role's place and not its turn, its l
 	    glm::rotate(glm::dmat4{1.0}, glm::half_pi<double>(), glm::dvec3{0.0, 1.0, 0.0}),
 	    glm::translate(glm::dmat4{1.0}, glm::dvec3{1.0e8, 5.0, 0.0})};
 	REQUIRE(rigid.roles == std::vector<std::string>{"station", "ship"});
-	CheckNear(
-	    SampleSequence(rigid, 0.5, roles, kGame, 45.0f).pose.position, {1.0e8, 5.0, -1.0}, 1e-6);
+	CheckNear(SampleSequence(rigid, 0.5, roles, kGame, 45.0f).pose.position, {1.0e8, 5.0, -1.0}, 1e-6);
 }
 
 
@@ -1216,8 +1213,7 @@ TEST_CASE("Sequence moves: the rail, the aim, the zoom and the focus each keep t
 		CheckNear(Forward(at(time).pose), glm::normalize(landing - at(time).pose.position), 1e-9);
 	CheckNear(
 	    Forward(at(2.5).pose),
-	    glm::normalize(
-	        0.5 * (lander + glm::dvec3{0.0, 0.3, 0.0} + landing) - at(2.5).pose.position),
+	    glm::normalize(0.5 * (lander + glm::dvec3{0.0, 0.3, 0.0} + landing) - at(2.5).pose.position),
 	    1e-6);
 
 	// The zoom is over by two seconds, and the focus pulled from one's depth to the other's.
@@ -1265,8 +1261,7 @@ TEST_CASE("Sequence moves: a dolly zoom keeps its subject the same size to a pix
 	const auto lines = [&](const SequenceView &view, const glm::dvec3 &subject, double aspect)
 	{
 		const glm::dvec3 up = view.pose.orientation * glm::dvec3{0.0, 1.0, 0.0};
-		return kLines *
-		       (InFrame(view, subject - up, aspect).y - InFrame(view, subject + up, aspect).y);
+		return kLines * (InFrame(view, subject - up, aspect).y - InFrame(view, subject + up, aspect).y);
 	};
 	const Sequence sequence = GroundSequence("moves");
 	auto places = kGroundPlaces;
@@ -1278,8 +1273,8 @@ TEST_CASE("Sequence moves: a dolly zoom keeps its subject the same size to a pix
 
 		// It moves too, and is held none the less.
 		places["lander"] = kGroundPlaces.at("lander") + glm::dvec3{0.0, 0.3 * time, 0.2 * time};
-		const SequenceView view = SampleSequence(
-		    sequence, kDollyZoom + time, Placed(sequence, places), kGame, 45.0f);
+		const SequenceView view =
+		    SampleSequence(sequence, kDollyZoom + time, Placed(sequence, places), kGame, 45.0f);
 		CHECK(std::abs(lines(view, places["lander"], 16.0 / 9.0) - kLines * 2.0 / 7.0) < 0.01);
 		narrowest = std::min(narrowest, view.verticalFovDegrees);
 		widest = std::max(widest, view.verticalFovDegrees);
@@ -1295,8 +1290,7 @@ TEST_CASE("Sequence moves: a dolly zoom keeps its subject the same size to a pix
 	for (double time = 0.0; time < 1.0; time += 0.1)
 	{
 		CAPTURE(time);
-		const SequenceView view =
-		    SampleSequence(framed, time, {}, kGame, 45.0f, {.aspect = 2.39});
+		const SequenceView view = SampleSequence(framed, time, {}, kGame, 45.0f, {.aspect = 2.39});
 		CHECK(std::abs(lines(view, {0.0, 2.0, 0.0}, 2.39) - kLines / 2.0) < 0.01);
 		CheckNear(
 		    InFrame(view, {0.0, 2.0, 0.0}, 2.39), {0.2, 0.7, InFrame(view, {0.0, 2.0, 0.0}, 2.39).z},
@@ -1469,10 +1463,9 @@ TEST_CASE("Sequence moves: a sequence played round goes on from its end, its tag
 	        "loop: round\nblendOut: 1\nevents: [{time: 0, name: start}, {time: 2, name: end}]\n"
 	        "tags: [{role: face, tag: speech, start: 0.5, end: 1}]\n"));
 	scratch.Put(
-	    "cinematics/pair.sequence.yaml",
-	    "version: 1\nloop: round\nshots:\n"
-	    "  - duration: 1\n    blend: 1\n    rail: [0, 0, 5]\n"
-	    "  - duration: 1\n    rail: [0, 0, 9]\n");
+	    "cinematics/pair.sequence.yaml", "version: 1\nloop: round\nshots:\n"
+	                                     "  - duration: 1\n    blend: 1\n    rail: [0, 0, 5]\n"
+	                                     "  - duration: 1\n    rail: [0, 0, 9]\n");
 	Stage stage{scratch.Directory()};
 	stage.Place("face", glm::dvec3{0.0});
 	const entt::entity face = FindById(stage.registry, "face");
@@ -1480,8 +1473,7 @@ TEST_CASE("Sequence moves: a sequence played round goes on from its end, its tag
 	std::vector<SequenceEventFired> events;
 	constexpr double kFrame = 0.02;
 	const Sequence ring = ReadSequence(
-	    OneShot(
-	        "duration: 2\n    rail: [[5, 0, 0], [0, 0, -5], [-5, 0, 0], [0, 0, 5], [5, 0, 0]]"),
+	    OneShot("duration: 2\n    rail: [[5, 0, 0], [0, 0, -5], [-5, 0, 0], [0, 0, 5], [5, 0, 0]]"),
 	    "ring");
 	const double evenly = ring.shots[0].lengths.back() / 2.0 * kFrame;
 	int held = 0;
@@ -1541,8 +1533,7 @@ TEST_CASE("Sequence moves: a camera drawn in Blender is a shot, its place, its a
 	// As scripts/make-test-models.py draws it (DRAWN), about the pad, in the engine's axes.
 	const Scratch scratch;
 	scratch.Put(
-	    "cinematics/two.sequence.yaml",
-	    OneShot("duration: 1\n    camera: cinematics/none.glb"));
+	    "cinematics/two.sequence.yaml", OneShot("duration: 1\n    camera: cinematics/none.glb"));
 	Stage stage{scratch.Directory()};
 	for (const auto &[id, place] : kGroundPlaces)
 		stage.Place(id, place);
@@ -1565,8 +1556,7 @@ TEST_CASE("Sequence moves: a camera drawn in Blender is a shot, its place, its a
 		player.time = kDrawn + drawn.time;
 		stage.system.Update(stage.registry, 0.0, nullptr);
 		CheckNear(player.pose.position, pad + drawn.place, 1e-4);
-		CheckNear(
-		    Forward(player.pose), glm::normalize(glm::dvec3{0.0, 1.6, 0.0} - drawn.place), 1e-4);
+		CheckNear(Forward(player.pose), glm::normalize(glm::dvec3{0.0, 1.6, 0.0} - drawn.place), 1e-4);
 		CHECK(player.verticalFovDegrees == doctest::Approx(fov(drawn.lens)).epsilon(1e-4));
 		CHECK(std::abs((player.pose.orientation * glm::dvec3{1.0, 0.0, 0.0}).y) < 1e-4);
 	}

@@ -153,16 +153,14 @@ struct Held
 
 Held HeldAt(const JointEnd &end, const JPH::Body &body)
 {
-	const JPH::Quat turn =
-	    JPH::Quat{end.turn.x, end.turn.y, end.turn.z, end.turn.w}.Normalized();
+	const JPH::Quat turn = JPH::Quat{end.turn.x, end.turn.y, end.turn.z, end.turn.w}.Normalized();
 	return {
 	    JPH::RVec3{Detail::ToJolt(end.at) - body.GetShape()->GetCenterOfMass()}, turn.RotateAxisX(),
 	    turn.RotateAxisY()};
 }
 
 
-template <typename Constraint>
-void DriveAs(Constraint &constraint, const JointDrive &drive)
+template <typename Constraint> void DriveAs(Constraint &constraint, const JointDrive &drive)
 {
 	switch (drive.aim)
 	{

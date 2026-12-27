@@ -538,7 +538,8 @@ void SceneUpdateSystem::Update(
 				if (event.starts_with(Animation::kHoldTagEvent))
 					Cues::HoldTag(registry, entity, event.substr(Animation::kHoldTagEvent.size()));
 				else if (event.starts_with(Animation::kReleaseTagEvent))
-					Cues::ReleaseTag(registry, entity, event.substr(Animation::kReleaseTagEvent.size()));
+					Cues::ReleaseTag(
+					    registry, entity, event.substr(Animation::kReleaseTagEvent.size()));
 			}
 			events.clear();
 		}
@@ -806,10 +807,10 @@ void SequenceSystem::Update(
 				continue;
 			auto loaded = m_cameras.find(shot.camera);
 			if (loaded == m_cameras.end())
-				loaded = m_cameras
-				           .emplace(
-				               shot.camera, Resource::Held<Animation::Rig>{m_resources, shot.camera})
-				           .first;
+				loaded =
+				    m_cameras
+				        .emplace(shot.camera, Resource::Held<Animation::Rig>{m_resources, shot.camera})
+				        .first;
 			if (m_resources.StatusOf(loaded->second.Handle()) == Resource::Status::Failed)
 				refused = m_resources.ErrorOf(loaded->second.Handle());
 			else if (m_resources.StatusOf(loaded->second.Handle()) != Resource::Status::Ready)

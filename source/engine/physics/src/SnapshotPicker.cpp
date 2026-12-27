@@ -216,8 +216,9 @@ std::optional<CastHit> SnapshotPicker::CastRay(
 std::string_view SnapshotPicker::SurfaceOf(const Body &body, std::uint32_t part) const
 {
 	const Impl::Shape *pShape = m_pImpl->Find(body.shape);
-	return pShape != nullptr && part < pShape->surfaces.size() ? std::string_view{pShape->surfaces[part]}
-	                                                           : std::string_view{};
+	return pShape != nullptr && part < pShape->surfaces.size()
+	           ? std::string_view{pShape->surfaces[part]}
+	           : std::string_view{};
 }
 
 

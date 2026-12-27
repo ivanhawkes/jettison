@@ -103,8 +103,9 @@ Sim::AuthoredThing Thing(std::string name, bool still, std::int64_t x)
 
 Content Yard()
 {
-	return {Thing("wall", true, 10), Thing("step", true, 20), Thing("crate", false, 30),
-	        Thing("barrel", false, 40)};
+	return {
+	    Thing("wall", true, 10), Thing("step", true, 20), Thing("crate", false, 30),
+	    Thing("barrel", false, 40)};
 }
 } // namespace
 
@@ -255,21 +256,24 @@ TEST_CASE("Authored: a thing may name one before it, and is one entity of what a
 	World yard;
 	Content tied = Yard();
 	tied.push_back(
-	    {"rope", true,
-	     [&yard](entt::registry &registry, entt::entity entity)
+	    {"rope", true, [&yard](entt::registry &registry, entt::entity entity)
 	     { registry.emplace<Tied>(entity, yard.Find("wall")); }});
 	yard.things->Reconcile(kYard, tied);
 	CHECK(yard.world.Registry().get<Tied>(yard.Find("rope")).to == yard.Find("wall"));
 
 	CHECK_THROWS_WITH_AS(
 	    yard.things->Reconcile(
-	        "pair", Content{{"pair", true, [](entt::registry &registry, entt::entity /*entity*/)
-	                         { (void)registry.create(); }}}),
+	        "pair",
+	        Content{
+	            {"pair", true,
+	             [](entt::registry &registry, entt::entity /*entity*/) { (void)registry.create(); }}}),
 	    doctest::Contains("makes more than its entity"), std::logic_error);
 	CHECK_THROWS_WITH_AS(
 	    yard.things->Reconcile(
-	        "lost", Content{{"lost", true, [](entt::registry &registry, entt::entity entity)
-	                         { registry.emplace<Unsaved>(entity); }}}),
+	        "lost",
+	        Content{
+	            {"lost", true, [](entt::registry &registry, entt::entity entity)
+	             { registry.emplace<Unsaved>(entity); }}}),
 	    doctest::Contains("which the world does not save"), std::logic_error);
 }
 

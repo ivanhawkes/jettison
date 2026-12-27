@@ -770,8 +770,7 @@ TEST_CASE("Serialise: a class given by one field alone reads its value, and a li
 	CHECK(YamlArchive::Read<Panel>(YamlArchive::Write(panel, {1}), {1}) == panel);
 	CHECK(BinaryArchive::Read<Panel>(BinaryArchive::Write(panel, {1}), {1}) == panel);
 
-	CHECK_THROWS_WITH_AS(
-	    read("dials: [40, far]\n"), doctest::Contains("Panel.dials[1]"), FormatError);
+	CHECK_THROWS_WITH_AS(read("dials: [40, far]\n"), doctest::Contains("Panel.dials[1]"), FormatError);
 	CHECK_THROWS_WITH_AS(
 	    read("marks: [1, 2]\n"), doctest::Contains("expected a sequence of 3 numbers, found 2"),
 	    FormatError);

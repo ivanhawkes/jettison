@@ -1572,8 +1572,7 @@ PhysicsWorld &PhysicsWorld::Attach(Sim::SimWorld &world, const PhysicsSettings &
 	     Ecs::TickPhase::Simulation,
 	     Ecs::Access::Of<
 	         Body, Sim::InFrame, OnRails, LocalFrame, Character, CharacterControls, RunTimeFrame>()
-	         .Writing<
-	             Sim::Transform, Velocity, CharacterState, CharacterGround, Joint, JointDrive>(),
+	         .Writing<Sim::Transform, Velocity, CharacterState, CharacterGround, Joint, JointDrive>(),
 	     {std::string{kFlightSystemName}},
 	     [&physics, &world](entt::registry &registry, double fixedStep)
 	     {
@@ -2445,8 +2444,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 				if (!sensor)
 					held->insert(held->end(), {pair.first, pair.second});
 			for (const auto &[joint, record] : impl.joints)
-				held->insert(
-				    held->end(), {record.joint.first.body, record.joint.second.body});
+				held->insert(held->end(), {record.joint.first.body, record.joint.second.body});
 			std::ranges::sort(*held);
 		}
 		return std::ranges::binary_search(*held, entity);
