@@ -41,22 +41,24 @@ constexpr std::uint32_t kWalkerGridColumns = 4;
 constexpr std::uint32_t kWalkerGridRows = 13;
 
 // A box the walker walks over, static, as the scene draws it (assets/scene/main.yaml): its shape's
-// name, half its sides, its middle, and its turn about X, in radians.
+// name, half its sides, its middle, its turn about X, in radians, and what it is of, for a step's sound
+// (assets/defs/sounds): the ramp's has none of its own.
 struct Tread
 {
 	std::string_view shape;
 	glm::vec3 halfExtents;
 	glm::dvec3 centre;
 	double slope;
+	std::string_view surface;
 };
 
 // Two steps of 12 cm and a landing a third up, across the walker's way from a metre before it, and a
 // ramp 1.5 m long down from the landing.
 constexpr std::array<Tread, 4> kTreads{{
-    {"step-1", {0.8f, 0.06f, 0.175f}, {3.0, 0.06, 15.175}, 0.0},
-    {"step-2", {0.8f, 0.12f, 0.175f}, {3.0, 0.12, 15.525}, 0.0},
-    {"landing", {0.8f, 0.18f, 0.5f}, {3.0, 0.18, 16.2}, 0.0},
-    {"ramp", {0.8f, 0.05f, 0.7713f}, {3.0, 0.13138, 17.43833}, 0.235545},
+    {"step-1", {0.8f, 0.06f, 0.175f}, {3.0, 0.06, 15.175}, 0.0, "metal"},
+    {"step-2", {0.8f, 0.12f, 0.175f}, {3.0, 0.12, 15.525}, 0.0, "metal"},
+    {"landing", {0.8f, 0.18f, 0.5f}, {3.0, 0.18, 16.2}, 0.0, "metal"},
+    {"ramp", {0.8f, 0.05f, 0.7713f}, {3.0, 0.13138, 17.43833}, 0.235545, "rubber"},
 }};
 
 // The lander's shape and its parts' definition, by the one name, and its pad, beside the walker's steps
@@ -127,7 +129,9 @@ void DefineGround(Physics::PhysicsWorld &physics)
 {
 	Physics::ShapeDefinition box;
 	box.halfExtents = kGroundHalfExtents;
+	box.surface = "earth";
 	physics.DefineShape(std::string{kGroundShape}, box);
+	box.surface.reset();
 	box.halfExtents = kRoverHalfExtents;
 	physics.DefineShape("rover", box);
 	box.halfExtents = kLanderHalfExtents;
@@ -142,6 +146,7 @@ void DefineGround(Physics::PhysicsWorld &physics)
 	for (const Tread &tread : kTreads)
 	{
 		box.halfExtents = tread.halfExtents;
+		box.surface = tread.surface;
 		physics.DefineShape(std::string{tread.shape}, box);
 	}
 	physics.DefineFrame(GroundFrame(), std::make_unique<GroundModel>());

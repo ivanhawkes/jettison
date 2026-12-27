@@ -4,7 +4,7 @@ The audio module plays a game's sound: music, the UI's sounds, and sounds placed
 fall off with distance from the listener. It is [miniaudio](https://miniaud.io) behind an engine
 interface, `Audio::AudioSystem`, that names no miniaudio type. Sounds are files read through the
 virtual file system, so a [mod](glossary.md#mod) replaces a sound by shipping a file at the same
-path. What a simulation [event](glossary.md#event) sounds like is data, not code.
+path. What a [cue](cues.md) sounds like, a simulation [event](glossary.md#event) or a footstep, is data, not code.
 
 Audio is [presentation](glossary.md#presentation). The [simulation](glossary.md#simulation) never
 sees it: it raises events, and presentation decides what the player hears
@@ -21,7 +21,7 @@ sees it: it raises events, and presentation decides what the player hears
 | Music | A streamed piece on the music bus, one at a time (`PlayMusic`), or a playlist's pieces in turn (`PlayPlaylist`), each fading into the next. |
 | Listener | Where the player hears from: the active camera. |
 | Falloff | How a positioned sound fades with distance (`Audio::Falloff`: `minDistance`, `maxDistance`, `rolloff`, in metres). |
-| Event sound | A [definition](glossary.md#definition) (`Audio::EventSound`, under `defs/sounds`) mapping a simulation event's type, or a clip's event by name, to a sound. |
+| Event sound | A [definition](glossary.md#definition) (`Audio::EventSound`, under `defs/sounds`) that says what a [cue](cues.md) sounds like, or a tag while it is held. |
 | Sound component | `Audio::SoundComponent`: a looping sound on a presentation [entity](glossary.md#entity), heard from where the entity is. |
 | Driven sound | A definition (`Audio::DrivenSound`, under `defs/driven-sounds`): a loop, or a few layers of one, whose volume and pitch follow a **drive**, a value from 0 to 1 a game sets each frame ([driven sounds](#driven-sounds)). |
 | Duck rule | A definition (`Audio::DuckRule`, under `defs/duck-rules`): buses that give way while another is heard ([giving way](#giving-way)). |
@@ -226,41 +226,46 @@ default), so the move does not click.
 
 ### Event sounds
 
-What a simulation event sounds like is an `Audio::EventSound` definition under `defs/sounds`,
-loaded through the [definition registry](glossary.md#definition-registry). Each definition names
-one of a simulation event, a clip's event and a sequence's event:
+What a [cue](cues.md) sounds like is an `Audio::EventSound` definition under `defs/sounds`,
+loaded through the [definition registry](glossary.md#definition-registry). One field says what it answers, whoever sent it: the
+simulation, a clip, a sequence, a tag taken or let go, or a game's own code.
 
 | Field | Meaning |
 | --- | --- |
-| `event` | The event's type, as Reflect names it (`AudioTests.Docked`). |
-| `clip` | Instead of `event`: a clip's event by name (`clamp.closed`). |
-| `sequence` | Instead of `event`: a [sequence](animation.md#sequences)'s event by name (`dock.closing`). |
-| `sound` | The sound file's virtual path. |
+| `cue` | The cue answered, and every cue beneath it ([names](cues.md#names)): `clamp.closed`, `foot`, `event.AudioTests.Docked`, `tag.held.room.hangar`. |
+| `loop` | `true`, in place of a cue: played round while its tags hold. |
+| `all`, `any`, `none` | The tags that must be held, by the cue's entity or the world: every one of `all`, one of `any`, none of `none`. |
+| `match` | The names the cue's values must be: `{surface: earth}`. |
+| `sounds` | The sound files' virtual paths, one or more. One is taken each time, never the last again. |
 | `bus` | `master`, `music`, `effects` (the default), `ui` or `voice`: the names the settings and the console use. |
-| `at` | For a simulation event: the event's field holding the entity the sound is placed at. Empty: flat. |
+| `at` | The cue's value holding the simulation's entity the sound is placed at: an event's field. Empty: at the cue's own place, else its entity's, else flat. |
 | `volume` | The sound's own gain (default 1). |
+| `swell` | `{by, least, full}`: the volume follows the value named, from `least` of it at 0 to all of it at `full` and past (defaults 0 and 1). |
 | `minDistance`, `maxDistance` | The falloff, when the sound is placed (defaults 100 and 20 000). |
 | `occlusion` | How muffled it is while something but the entity's own body stands before it (default 0, never asked). |
 
-`Audio::EventSounds` is built from every loaded definition and checks each against the types Reflect
-knows. It throws `std::runtime_error`, naming the definition, for an unregistered event type, an
-`at` that is not one of the event's fields holding an entity, other than one of `event`, `clip`
-and `sequence`, and a clip's or a sequence's event placed `at` a field, so a mistake in the data is
-a start-up error. Several
-definitions may name one event; each plays, in the order of their names.
+Several definitions may name one cue; each plays, in the order of their names, but for this: of those that name the same
+`cue`, one that has a `match` and is met plays in place of those that have none. So a surface nobody recorded
+has the common step, and one that was recorded has its own alone. A sound for every step whatever the surface
+names another level of the name, as `foot.left`.
 
-`EventSounds::Play` plays what an event's type maps to. It reads the `at` field from the event
-and asks the caller where presentation shows that entity (`Audio::PositionOf`). A sound whose
-entity is null, or that presentation cannot place, plays flat rather than not at all: the player
-still hears that the event happened. `PlayClipEvent` plays what a clip's event maps to, from the
-position of the entity whose clip crossed it, or flat when there is none
-([animation](animation.md)). `PlaySequenceEvent` plays what a sequence's event maps to, flat: a
-cinematic's sound belongs to the shot, not to a place in it.
+`Audio::EventSounds` is built from every loaded definition. It throws `std::runtime_error`, naming the
+definition, for one of no file, of both a cue and a loop or neither, a cue or a tag that is no name, an `event.` type
+Reflect does not know, an `at` that is not one of that event's fields holding an entity, and a loop with no tag to hold
+or with a field only a cue answers to, so a mistake in the data is a start-up error.
 
-The [game](glossary.md#game) chooses which simulation events the player hears. The
-[shell](glossary.md#shell) asks `Game::Hears` for each event it takes, and plays its sounds only
-when the game says yes: the player's own trades, say, and not every trader's. The default answers
-no. Clip and sequence events do not go through `Hears`.
+The shell listens for each cue named (`CueNames`) and hands it to `EventSounds::Answer` as cues are
+[delivered](cues.md#when-cues-are-delivered). A sound whose entity is null, or that presentation cannot place, plays flat rather
+than not at all: the player still hears that it happened. A sequence's event has no entity, so its sound is flat: a cinematic's
+sound belongs to the shot, not to a place in it. Which file is taken comes from a generator of presentation's own with one
+seed, so a run at a fixed step is heard the same each time.
+
+A loop is played by `EventSounds::UpdateLoops`, once a frame, from each entity that holds one of the tags in its `all` or `any`
+while the condition holds, following it, and flat while the world's tags alone hold it. It fades in and out over 50 ms.
+
+The [game](glossary.md#game) chooses which simulation events the player hears. The [shell](glossary.md#shell) asks
+`Game::Hears` for each event it takes, and sends it as a cue only when the game says yes: the player's own trades,
+say, and not every trader's. The default answers no. Nothing else goes through `Hears`.
 
 ### Sounds on entities
 
@@ -312,25 +317,27 @@ naming no definition is logged once and is silent.
 
 ### In the frame
 
-The diagram shows where the shell turns events and entities into sound in one frame. Simulation
-events are taken in the sync phase. Everything else runs in the presentation phase as the
-`audio.update` system, after the scene's update (the world transforms and the clips' events) and
-after the camera's sequence, so the listener is where this frame's camera is
+The diagram shows where the shell turns cues and entities into sound in one frame. Simulation
+events are taken in the sync phase. Everything else runs in the presentation phase, as the systems `cues.deliver`
+([when](cues.md#when-cues-are-delivered)) and `audio.update`, after the scene's update (the world transforms and
+the clips' events) and after the camera's sequence, so the listener is where this frame's camera is
 ([scene](scene.md#the-frame)).
 
 ```mermaid
 flowchart TD
     subgraph Sync["Sync phase: sim.events"]
         Take["Take the step's events"] --> Hears{"Game::Hears(event)?"}
-        Hears -- yes --> Play["EventSounds::Play, placed by Sim::Interpolate"]
+        Hears -- yes --> Send["Scene::SendEvent: a cue"]
+    end
+    subgraph Deliver["Presentation phase: cues.deliver"]
+        Listener["SetListener(active camera, its carrier's velocity)"] --> Clips["The clips' and the sequences' events sent"]
+        Clips --> Answers["CueQueue::Deliver: EventSounds::Answer, among the answers"]
     end
     subgraph Presentation["Presentation phase: audio.update"]
-        Listener["SetListener(active camera, its carrier's velocity)"] --> Clips["PlayClipEvent for each clip event"]
-        Clips --> Sequences["PlaySequenceEvent for each sequence event"]
-        Sequences --> Sources["SoundSources::Update, DrivenSounds::Update"]
+        Loops["EventSounds::UpdateLoops"] --> Sources["SoundSources::Update, DrivenSounds::Update"]
         Sources --> Update["AudioSystem::Update: place and shift sources, ask what stands before them, release ended"]
     end
-    Sync --> Presentation
+    Sync --> Deliver --> Presentation
 ```
 
 An event's entity is placed where presentation shows it this frame: interpolated between the last
@@ -442,8 +449,8 @@ minDistance: 10
 
 ```yaml
 version: 1
-event: AudioTests.Docked
-sound: ui/trade-filled.wav
+cue: event.AudioTests.Docked
+sounds: [ui/trade-filled.wav]
 bus: ui
 volume: 0.5
 ```
@@ -455,7 +462,7 @@ definitions are loaded, then played:
 Audio::RegisterTypes();
 Sim::DefinitionRegistry definitions(scratch.Files());
 definitions.Load<Audio::EventSound>(Audio::kEventSoundDirectory, {Audio::kEventSoundVersion});
-const Audio::EventSounds sounds(definitions);  // throws on a definition that names nothing
+Audio::EventSounds sounds(definitions);  // throws on a definition that names nothing
 
 // Where presentation shows an entity; none plays the sound flat.
 const Audio::PositionOf positionOf = [&](entt::entity entity) -> std::optional<glm::dvec3>
@@ -464,22 +471,53 @@ const Audio::PositionOf positionOf = [&](entt::entity entity) -> std::optional<g
         return glm::dvec3{10.0, 0.0, 0.0};
     return std::nullopt;
 };
-sounds.Play(Sim::SimEvent{1, entt::meta_any{TestDocked{ship, station, 1}}}, audio, positionOf);
+// The shell's part: what answers the cues, and an event sent as one.
+for (const std::string &name : sounds.CueNames())
+    cues.Listen(name, [&, name](const Cues::Cue &cue) { sounds.Answer(name, cue, {audio, scene, positionOf}); });
+Scene::SendEvent(cues, Sim::SimEvent{1, entt::meta_any{TestDocked{ship, station, 1}}});
+cues.Deliver();
 ```
 
-A clip's event names the clip's event in place of `event`, and has no `at`:
+A clip's event is a cue of its own name, heard from the entity that plays the clip:
 
 ```yaml
 version: 1
-clip: clamp.closed
-sound: effects/docked.wav
+cue: clamp.closed
+sounds: [effects/docked.wav]
 bus: effects
 minDistance: 10
 ```
 
+The ground sample's walker's step on earth, louder the faster it goes, in place of the common `step.yaml`
+(`source/samples/ground/assets/defs/sounds/step-earth.yaml`):
+
+```yaml
+version: 1
+cue: foot
+match: {surface: earth}
+sounds:
+  - audio/effects/step-earth-1.wav
+  - audio/effects/step-earth-2.wav
+  - audio/effects/step-earth-3.wav
+volume: 0.8
+swell: {by: speed, least: 0.4, full: 3.5}
+minDistance: 2
+maxDistance: 60
+```
+
+A room's hum, heard while the world holds the tag, but not with the power out:
+
+```yaml
+version: 1
+loop: true
+all: [room.hangar]
+none: [ship.power.low]
+sounds: [effects/hum.wav]
+```
+
 In the shell, a game says which events the player hears by overriding this `App::Game` member
-(`source/engine/app/include/jettison/app/Game.h`); the shell loads the definitions and plays the
-rest:
+(`source/engine/app/include/jettison/app/Game.h`); the shell loads the definitions and answers the
+cues:
 
 ```cpp
 virtual bool Hears(const Sim::SimEvent &event) const;
@@ -578,8 +616,8 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
 - A playlist is a list given in code: there is no playlist definition, and no shuffle (a game
   shuffles the list it passes). The shell plays its one piece, not a playlist.
 - WAV, FLAC and MP3 only.
-- The test content and the ground sample ship no `defs/sounds`; only the suites exercise event
-  sounds. The ground sample has a driven sound.
+- A loop held by several entities is one sound an entity, with no bound but the mixer's.
+- The test content ships no `defs/sounds`; the ground sample has its walker's steps, and a driven sound.
 
 ## Decisions
 
@@ -587,8 +625,8 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 
 ## Source
 
-- `source/engine/audio`: the module. Its dependencies are `core`, `reflect`, `vfs`, `sim` (it
-  reads events and definitions, and nothing in `sim` sees it), `scene` (world transforms) and
+- `source/engine/audio`: the module. Its dependencies are `core`, `math`, `reflect`, `vfs`, `cues`, `sim` (it
+  reads definitions, and nothing in `sim` sees it), `scene` (world transforms) and
   `animation` (`SpeechComponent`).
   miniaudio is a private library.
 - `source/engine/audio/include/jettison/audio/AudioSystem.h`: buses, sources, music and
@@ -603,8 +641,8 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 - `source/engine/scene/include/jettison/scene/SimProxies.h`: `CarriedBy` and `CameraCarriedBy`.
 - `source/engine/app/include/jettison/app/Obstruction.h`: what stands before a sound, by a ray.
 - `source/engine/audio/tests/AudioTests.cpp`: the suite, mixed with no device.
-- `source/engine/app/src/Application.cpp`: the shell's use (`InitAudio`, `UpdateAudio`,
-  `PlayEventSound`, the `volume` and `music` commands).
+- `source/engine/app/src/Application.cpp`: the shell's use (`InitAudio`, `DeliverCues`,
+  `UpdateAudio`, the `volume` and `music` commands).
 - `source/external/CMakeLists.txt`: miniaudio's version and build options.
 - `source/test/content/audio`: the test content's three sounds, synthesised by
   `scripts/make-sample-sounds.py` (which also writes ones the test content no longer keeps).

@@ -296,7 +296,7 @@ void SceneUpdateSystem::Update(
 		auto &layers = registry.storage<Animation::AnimationLayersComponent>();
 		const auto &shapeWeights = registry.storage<Animation::ShapeWeightsComponent>();
 		auto &controls = registry.storage<Animation::AnimationControlComponent>();
-		const auto &tags = registry.storage<Animation::AnimationTagsComponent>();
+		const auto &tags = registry.storage<Cues::TagsComponent>();
 		const auto &speech = registry.storage<Animation::SpeechComponent>();
 		const auto &locomotion = registry.storage<Animation::LocomotionComponent>();
 		auto &targets = registry.storage<Animation::PoseTargetsComponent>();
@@ -536,12 +536,9 @@ void SceneUpdateSystem::Update(
 					pEvents->push_back({entity, name});
 				const std::string_view event = name;
 				if (event.starts_with(Animation::kHoldTagEvent))
-					Animation::HoldTag(
-					    registry.get_or_emplace<Animation::AnimationTagsComponent>(entity),
-					    event.substr(Animation::kHoldTagEvent.size()));
-				else if (auto *pTags = registry.try_get<Animation::AnimationTagsComponent>(entity);
-				         pTags != nullptr && event.starts_with(Animation::kReleaseTagEvent))
-					Animation::ReleaseTag(*pTags, event.substr(Animation::kReleaseTagEvent.size()));
+					Cues::HoldTag(registry, entity, event.substr(Animation::kHoldTagEvent.size()));
+				else if (event.starts_with(Animation::kReleaseTagEvent))
+					Cues::ReleaseTag(registry, entity, event.substr(Animation::kReleaseTagEvent.size()));
 			}
 			events.clear();
 		}
@@ -728,12 +725,7 @@ void SequenceSystem::Update(
 {
 	// As the scene's update does, a long frame plays as a tenth of a second rather than jumping.
 	const double frameTime = std::clamp(deltaTime, 0.0, 0.1);
-	for (const auto &[entity, tag] : m_held)
-		if (auto *pTags = registry.valid(entity)
-		                      ? registry.try_get<Animation::AnimationTagsComponent>(entity)
-		                      : nullptr)
-			Animation::ReleaseTag(*pTags, tag);
-	m_held.clear();
+	const auto held = std::exchange(m_held, {});
 	std::vector<entt::entity> ended;
 	for (const auto [camera, player] : registry.view<SequencePlayerComponent>().each())
 	{
@@ -824,14 +816,14 @@ void SequenceSystem::Update(
 		for (const SequenceTag &tag : sequence.tags)
 			if (player.time >= tag.start && player.time < tag.end)
 			{
-				const entt::entity entity = entities[tag.role];
-				Animation::HoldTag(
-				    registry.get_or_emplace<Animation::AnimationTagsComponent>(entity), tag.tag);
-				m_held.emplace_back(entity, tag.tag);
+				Cues::HoldTag(registry, entities[tag.role], tag.tag);
+				m_held.emplace_back(entities[tag.role], tag.tag);
 			}
 		if (player.time >= sequence.duration)
 			ended.push_back(camera);
 	}
+	for (const auto &[entity, tag] : held)
+		Cues::ReleaseTag(registry, entity, tag);
 	for (const entt::entity camera : ended)
 		registry.remove<SequencePlayerComponent>(camera);
 }

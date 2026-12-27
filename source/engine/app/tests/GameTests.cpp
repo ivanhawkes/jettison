@@ -27,6 +27,8 @@
 #include <jettison/core/Config.h>
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
+#include <jettison/cues/CueQueue.h>
+#include <jettison/cues/Tags.h>
 #include <jettison/ecs/Scheduler.h>
 #include <jettison/host/Session.h>
 #include <jettison/physics/Components.h>
@@ -173,6 +175,12 @@ struct ApplicationProbe
 		shell.FinishStep();
 		shell.m_frame.Run(Ecs::TickPhase::Simulation, shell.m_pScene->Registry(), seconds);
 		shell.m_frame.Run(Ecs::TickPhase::Sync, shell.m_pScene->Registry(), seconds);
+	}
+
+
+	static void DeliverCues(Application &shell)
+	{
+		shell.DeliverCues(shell.m_pScene->Registry());
 	}
 
 
@@ -659,6 +667,77 @@ TEST_CASE("Game: a game's frame system, save section and scene hooks run on the 
 		CHECK(world.StateHash() == stepped);
 	}
 	std::filesystem::remove_all(user, error);
+}
+
+
+namespace
+{
+// A yard's bell rung, as a simulation would raise it.
+struct Rung
+{
+	entt::entity bell{entt::null};
+	int strokes{0};
+};
+
+
+// A game that hears what is rung twice or more, and answers by cues of its own.
+class BellGame final : public App::Game
+{
+  public:
+	void Register(App::Shell &shell) override
+	{
+		shell.Cues().Listen(
+		    "event.GameTests.Rung",
+		    [this, &shell](const Cues::Cue &cue)
+		    {
+			    told.push_back(std::format("rung {}", *cue.Get<double>("strokes")));
+			    shell.Cues().Send({.name = "yard.echo"});
+		    });
+		for (const char *name : {"yard", "tag.held"})
+			shell.Cues().Listen(
+			    name, [this](const Cues::Cue &cue) { told.emplace_back(cue.name); });
+	}
+
+
+	bool Hears(const Sim::SimEvent &event) const override
+	{
+		const Rung *pRung = event.event.try_cast<Rung>();
+		return pRung != nullptr && pRung->strokes > 1;
+	}
+
+	std::vector<std::string> told;
+};
+} // namespace
+
+
+TEST_CASE("Game: what the player hears and what the scene holds are cues the game answers that frame")
+{
+	Reflect::RegisterType<Rung>("GameTests.Rung")
+	    .Field<&Rung::bell>("bell")
+	    .Field<&Rung::strokes>("strokes");
+	const Test::Scratch user{"game-cues-tests"};
+	BellGame game;
+	App::Application shell{WindowlessArguments(user.Directory()), "Cues", &game};
+	const std::vector<std::string> order =
+	    App::ApplicationProbe::Order(shell, Ecs::TickPhase::Presentation);
+	const auto delivered = std::ranges::find(order, "cues.deliver");
+	REQUIRE(delivered != order.end());
+	CHECK(std::ranges::find(order, "camera.sequence") < delivered);
+	CHECK(delivered < std::ranges::find(order, "audio.update"));
+
+	App::ApplicationProbe::Start(shell);
+	Sim::EventQueue &events = App::ApplicationProbe::World(shell).Events();
+	events.Emit(Rung{entt::null, 1});
+	events.Emit(Rung{entt::null, 3});
+	App::ApplicationProbe::SimulationFrame(shell, 1.0 / 30.0);
+	CHECK(game.told.empty());
+
+	// In the order sent, and what an answer sent after them.
+	entt::registry &scene = App::ApplicationProbe::SceneOf(shell).Registry();
+	Cues::HoldTag(scene, scene.create(), "body.seated");
+	App::ApplicationProbe::DeliverCues(shell);
+	CHECK(game.told == std::vector<std::string>{"rung 3", "tag.held.body.seated", "yard.echo"});
+	App::ApplicationProbe::Shutdown(shell);
 }
 
 

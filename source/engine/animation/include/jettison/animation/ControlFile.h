@@ -13,7 +13,7 @@
 #include <vector>
 
 #include <jettison/animation/Components.h>
-#include <jettison/core/StringId.h>
+#include <jettison/cues/Tags.h>
 
 namespace Jettison::Resource
 {
@@ -79,15 +79,13 @@ struct ControlFileLayer
 	std::vector<std::string> shapes;
 };
 
-// A rule: its condition, as tags' string ids; the layer it plays on, an index into the file's
+// A rule: its condition, by the entity's tags; the layer it plays on, an index into the file's
 // layers, or kNoLayer for a rule that only sets shapes, and its clip or its blend space's virtual path
 // there, neither for a layer it holds at rest; and the shapes it sets, by index into the file's shapes,
 // rising.
 struct ControlRule
 {
-	std::vector<Core::StringId> all;
-	std::vector<Core::StringId> any;
-	std::vector<Core::StringId> none;
+	Cues::TagCondition when;
 	std::size_t layer{kNoLayer};
 	std::string clip;
 	std::string blend;
@@ -148,9 +146,6 @@ struct ControlFile
 	// Every shape a rule sets, in the order first named.
 	std::vector<std::string> shapes;
 };
-
-// Whether the text is a tag: dotted names, none of them empty (face.mood.angry).
-bool IsTag(std::string_view text);
 
 // The file's layers and rules, checked: each layer named once, each rule's tags tags, its layer one
 // the file names, one at most of a clip, a blend space (a virtual path) and the voice, and only with a

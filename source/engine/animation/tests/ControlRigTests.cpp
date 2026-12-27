@@ -341,28 +341,31 @@ TEST_CASE("A tag moves a control through its control file's rule, and the pose w
 	Animation::ControlFile file;
 	file.shapes = {"ctrl.CTRL_neck.turn", "ctrl.neck.qw"};
 	Animation::ControlRule turn;
-	turn.all = {Core::StringId{"head.turn"}};
+	turn.when.all = {Core::StringId{"head.turn"}};
 	turn.shapes = {{0, 1.0f}};
 	turn.fade = 0.0f;
 	Animation::ControlRule channel;
-	channel.all = {Core::StringId{"head.still"}};
+	channel.when.all = {Core::StringId{"head.still"}};
 	channel.shapes = {{1, 0.0f}};
 	channel.fade = 0.0f;
 	file.rules = {turn, channel};
-	Animation::AnimationTagsComponent tags;
+	entt::registry scene;
+	const entt::entity entity = scene.create();
 	Animation::AnimationControlComponent control;
+	const auto run = [&]
+	{ Animation::RunControl(file, 1, scene.try_get<Cues::TagsComponent>(entity), control, 0.0f); };
 	Animation::SkeletonComponent skeleton;
 
 	// No tag held, the neck at its neutral; the tag held, the rule's control turns it.
-	Animation::RunControl(file, 1, &tags, control, 0.0f);
+	run();
 	CHECK(neck.Pose(nullptr, &control, skeleton) == doctest::Approx(0.0f).epsilon(0.01));
-	Animation::HoldTag(tags, "head.turn");
-	Animation::RunControl(file, 1, &tags, control, 0.0f);
+	Cues::HoldTag(scene, entity, "head.turn");
+	run();
 	CHECK(neck.Pose(nullptr, &control, skeleton) == doctest::Approx(1.0f).epsilon(0.01));
 	CheckNear(skeleton.pose.nodes[kNeckNode].rotation, Turn(30, {0, 1, 0}) * Turn(40, {1, 0, 0}));
 
 	// A rule's channel of the quaternion, as a clip's would be, is not the joint drawn: the pose wins.
-	Animation::HoldTag(tags, "head.still");
-	Animation::RunControl(file, 1, &tags, control, 0.0f);
+	Cues::HoldTag(scene, entity, "head.still");
+	run();
 	CHECK(neck.Pose(nullptr, &control, skeleton) == doctest::Approx(1.0f).epsilon(0.01));
 }

@@ -279,15 +279,6 @@ void PlayBlend(
 }
 
 
-// Calls visit with the tag's parents, shortest first, then the tag.
-template <typename Visit> void ForEachLevel(std::string_view tag, Visit &&visit)
-{
-	for (std::size_t dot = tag.find('.'); dot != std::string_view::npos; dot = tag.find('.', dot + 1))
-		visit(tag.substr(0, dot));
-	visit(tag);
-}
-
-
 float Value(const ControlFade &fade)
 {
 	return fade.left > 0.0f ? glm::mix(fade.to, fade.from, fade.left / fade.length) : fade.to;
@@ -614,44 +605,8 @@ bool AtRest(const AnimationPlayerComponent &player)
 }
 
 
-void HoldTag(AnimationTagsComponent &tags, std::string_view tag)
-{
-	JETTISON_ASSERT(IsTag(tag));
-	if (const auto held = tags.tags.find(tag); held != tags.tags.end())
-		++held->second;
-	else
-		tags.tags.emplace(tag, 1);
-	ForEachLevel(tag, [&](std::string_view level) { ++tags.held[Core::StringId{level}.Hash()]; });
-}
-
-
-bool ReleaseTag(AnimationTagsComponent &tags, std::string_view tag)
-{
-	const auto held = tags.tags.find(tag);
-	if (held == tags.tags.end())
-		return false;
-	if (--held->second == 0)
-		tags.tags.erase(held);
-	ForEachLevel(
-	    tag,
-	    [&](std::string_view level)
-	    {
-		    const auto count = tags.held.find(Core::StringId{level}.Hash());
-		    if (--count->second == 0)
-			    tags.held.erase(count);
-	    });
-	return true;
-}
-
-
-bool HasTag(const AnimationTagsComponent &tags, Core::StringId query)
-{
-	return tags.held.contains(query.Hash());
-}
-
-
 void RunControl(
-    const ControlFile &file, std::uint32_t revision, const AnimationTagsComponent *pTags,
+    const ControlFile &file, std::uint32_t revision, const Cues::TagsComponent *pTags,
     AnimationControlComponent &control, float frameTime, const SpeechComponent *pSpeech)
 {
 	if (control.file != control.builtFile || revision != control.revision ||
@@ -673,14 +628,11 @@ void RunControl(
 	const bool cut = !control.started;
 	control.started = true;
 
-	const auto has = [&](Core::StringId tag) { return pTags != nullptr && HasTag(*pTags, tag); };
 	std::vector<std::uint8_t> holds(file.rules.size());
 	for (std::size_t index = 0; index < file.rules.size(); ++index)
 	{
 		const ControlRule &rule = file.rules[index];
-		holds[index] = (!rule.voice || pSpeech != nullptr) && std::ranges::all_of(rule.all, has) &&
-		               (rule.any.empty() || std::ranges::any_of(rule.any, has)) &&
-		               std::ranges::none_of(rule.none, has);
+		holds[index] = (!rule.voice || pSpeech != nullptr) && Cues::Holds(rule.when, pTags);
 	}
 
 	// The fade into the rule that wins, or out of the one that held, which is there when none wins.

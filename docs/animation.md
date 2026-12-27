@@ -21,7 +21,7 @@ entities, and the sequencer (`scene/Sequence.h`).
 | Clip file | `animations/<name>.clip.yaml`: clips of tracks on named nodes, which a player binds to scene entities (`Animation::ClipFile`) |
 | Binding | One of a clip file's node names tied to one scene entity (`Scene::ClipBinding`). A node may be bound to several entities, which then move alike |
 | Clip event | A named moment in a clip, heard as playback crosses it (`Animation::ClipEvent`). The game gives the name its meaning. Not a simulation [event](glossary.md#event) |
-| Tag | A dotted name an entity holds that says what it is doing or feeling (`face.mood.angry`, `speech`), a query for a parent matching it (`Animation::AnimationTagsComponent`) |
+| Tag | A dotted name an entity holds that says what it is doing or feeling (`face.mood.angry`, `speech`), a query for a parent matching it ([tags](cues.md#tags), `Cues::TagsComponent`) |
 | Control file | `animations/<name>.control.yaml`: layers and rules that choose, by an entity's tags, the clips its model's layers play and the shapes set, and name the limbs and the look sent to targets (`Animation::ControlFile`) |
 | Blend space | `animations/<name>.blendspace.yaml`: clips at points of a character's locomotion velocity, which a player plays blended by where the velocity falls, kept in step on their sync markers (`Animation::BlendSpace`) |
 | Rotation animation | A steady turn about an axis (`Animation::RotationAnimationComponent`) |
@@ -54,7 +54,7 @@ flowchart LR
     pose --> world["WorldTransformComponent<br/>composed in double"]
     skel --> render["Renderer"]
     world --> render
-    clipfile --> events["ClipEventFired"] --> sounds["the shell's event sounds"]
+    clipfile --> events["ClipEventFired"] --> sounds["cues, and who answers them"]
     gltf --> events
 ```
 
@@ -158,10 +158,10 @@ two of a clip, a blend space and the voice on one rule, a blend space that is no
 or a shape of no name or a weight that is not finite.
 
 Each frame, before the rig is posed, `Animation::RunControl` takes the entity's
-`AnimationTagsComponent` and its `AnimationControlComponent`, which holds the control's layers and
+`Cues::TagsComponent` and its `AnimationControlComponent`, which holds the control's layers and
 shapes as they play, and `PoseRig` lays the control's layers over the player and under the game's,
 on the worker pool as before. A new revision of the file builds the control again, so an edit is
-seen at once. The game holds a tag with `Animation::HoldTag` and lets it go with `ReleaseTag`; the
+seen at once. The game holds a tag with `Cues::HoldTag` and lets it go with `ReleaseTag` ([tags](cues.md#tags)); the
 console's `tag <entity> <tag> [off]` does either on the scene's entity of that id, and a sequence's
 tag track holds one over a span ([sequences](#sequences)).
 
@@ -296,9 +296,10 @@ frame. A hold lasts until an event or the game lets it go, whatever plays meanwh
 between the two leaves its tag held. A tag that is not dotted names is refused as the rig is read,
 naming the file and the clip.
 
-The shell plays sounds for them by data. An event sound [definition](glossary.md#definition) in
-`defs/sounds/` names a clip event with `clip:`, in place of a simulation event's type. The sound is
-heard from where the player's entity is ([audio](audio.md)).
+The shell sends each as a [cue](cues.md) of its name from the player's entity, but for the two that hold and
+release a tag, which are the tag's own cues. An [event sound](audio.md#event-sounds) that names it is
+heard from where that entity is, and a game's code may answer it too. A step's cue, `foot.left` or `foot.right`, says
+what it lands on and how fast ([cues](cues.md#cues)).
 
 ### Sequences
 
@@ -369,8 +370,8 @@ linear between keys and held past them, in the sequence's `fadeColor`.
 **Events.** A sequence's events (`Sequence::events`) are crossed by the rules a clip's are: one is
 heard as the time moves on from it, and those at the end as the end is reached, each once. The clock
 is the sequence's own, in double precision, so a duration that is not a float's still ends. `SequenceSystem::Update` returns them as `SequenceEventFired`, with
-the camera that played them. The shell plays the sounds an event sound under `defs/sounds/` names
-for one with `sequence:`, flat ([event sounds](audio.md#event-sounds)).
+the camera that played them. The shell sends each as a [cue](cues.md) of its name and no entity, so
+an [event sound](audio.md#event-sounds) that answers it is flat.
 
 **Tags.** A sequence's `tags` are tracks, each a tag a role's entity holds while the sequence's time
 is from its `start` until its `end` ([tags and the control file](#tags-and-the-control-file)), so a

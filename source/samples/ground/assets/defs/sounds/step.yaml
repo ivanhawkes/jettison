@@ -1,0 +1,11 @@
+# The walker's step on whatever has no sound of its own, louder the faster it goes, to its run's speed.
+version: 1
+cue: foot
+sounds:
+  - audio/effects/step-common-1.wav
+  - audio/effects/step-common-2.wav
+  - audio/effects/step-common-3.wav
+volume: 0.8
+swell: {by: speed, least: 0.4, full: 3.5}
+minDistance: 2
+maxDistance: 60

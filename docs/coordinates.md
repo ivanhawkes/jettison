@@ -206,7 +206,7 @@ than a hundred pixels out.
 - The engine does not convert positions or velocities between frames or local frames; a flight
   reference in another frame is the game's mistake (`Physics::FlightControls`).
 - Some comments still say "system frame" for the frame: `render/Shadows.h`, `render/Particles.h`,
-  `render/DebugDraw.h`, `audio/AudioSystem.h` (twice), `audio/EventSounds.h`,
+  `render/DebugDraw.h`, `audio/AudioSystem.h` (twice),
   `scene/src/CameraRigs.cpp` and `render/tests/LargeWorldTests.cpp`. The term is the frame.
 
 ## Decisions

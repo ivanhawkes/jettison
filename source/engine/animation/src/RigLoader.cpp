@@ -169,7 +169,7 @@ Clip ReadClip(const Geometry::GltfFile &file, std::size_t index)
 	{
 		for (const std::string_view prefix : {kHoldTagEvent, kReleaseTagEvent})
 			if (mark.name.starts_with(prefix) &&
-			    !IsTag(std::string_view{mark.name}.substr(prefix.size())))
+			    !Cues::IsName(std::string_view{mark.name}.substr(prefix.size())))
 				throw std::runtime_error(
 				    std::format(
 				        "glTF clip '{}' has the event '{}', whose tag is not dotted names: {}",

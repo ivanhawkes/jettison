@@ -29,7 +29,7 @@ an engine, gears, differentials, tracks and roll bars, which we do not use.
 - **A definition:** where each wheel is, its size and travel, which drive and which steer, its grip and its brakes.
 - **In parts a game can take singly:** the ray and spring of one wheel, its grip, and the drive that shares power out. A
   game with its own idea of an engine or of tyres replaces that part and keeps the rest.
-- **On different ground**, a grip by [surface](../audio-and-animation/p4-ft-j142-footsteps-by-surface.md).
+- **On different ground**, a grip by [surface](../../03-done/audio-and-animation/p4-ft-j142-footsteps-by-surface.md).
 - **What is seen and heard:** each wheel's height and turn in the snapshot, for the model and its engine's
   [sound](../../../audio.md#driven-sounds).
 

@@ -1345,8 +1345,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 ## Audio
 
 - **A mechanism sounds as its clip's events** (2026-11-13). An event sound (`Audio::EventSound`)
-  names a simulation event's type or a clip's event (`clamp.closed`), and a clip's is heard from
-  where the entity playing the clip is. A part is then heard as it is seen to move, and for every
+  answers a clip's event (`clamp.closed`), and is heard from where the entity playing the clip is. A part is then heard as it is seen to move, and for every
   entity that plays the clip, not only the player's. [Audio](audio.md)
 - **A film's sound is decoded by libopus directly, not through miniaudio** (2026-12-21, J123).
   miniaudio's Opus decoder reads Ogg Opus files through libopusfile, which needs libogg and libopus
@@ -1369,6 +1368,14 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   Before it, a voice the player has muted would still push the music down, for no reason they could hear. The cost is that
   a voice turned well down may fall under the rule's threshold in its quiet parts. The rules are given as the
   audio system starts, so the mix thread reads them with nothing shared. [Audio](audio.md#giving-way)
+- **A sound that asks for a value takes the place of those that ask for none** (2026-12-27, J142, a best guess, open to
+  change). Of the sounds for one cue, one whose `match` is met plays instead of the common ones, so a surface nobody recorded
+  is heard and a recorded one is not heard twice. The alternative, a list of what the common one leaves out, would be edited
+  for every surface added. [Event sounds](audio.md#event-sounds)
+- **A surface is named on the shape, not on the body** (2026-12-27, J142, a best guess, open to change). A shape is a definition,
+  so the name is in no save or hash with nothing done to keep it out, and a compound's parts each have one at no more cost,
+  since a pick already says which part it hit. What is underfoot is found by a ray as the step is heard, not kept by the
+  character, so physics gained no state. Two bodies of one shape and different surfaces need two shapes. [Surfaces](physics.md#surfaces)
 
 ## Animation and cinematics
 
@@ -1614,7 +1621,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **Each job has one way in, open to a game's own kinds** (2026-12-27, the user's). CRYENGINE had three editors and ways to
   trigger a sound, which did not work together and could not be extended. Here what is so is a tag and what happens is a
   cue, and sounds, rumble and the rest answer them by one call that a game may use for its own.
-  [Tags and cues](kanban/01-to-do/audio-and-animation/p2-ft-j157-tags-and-cues-anything-answers.md)
+  [Tags and cues](cues.md)
+- **Cues are answered once a frame, before the sound, and are presentation's alone** (2026-12-27, J157, best guesses, open to
+  change). One place in the frame, after everything that sends and the camera, so what answers sees this frame's
+  scene and no answer runs in the middle of a sender. A tag's cue has its name after `tag.held.` or `tag.released.`, and
+  an event's its type after `event.`, so no clip's event is taken for either. Answers may send within the frame, up to
+  1,024 cues. Scripts send none: a grant for presentation would be a second kind of grant, for a script that can already
+  raise an event by a command. [Tags and cues](cues.md#when-cues-are-delivered)
 - **The engine builds what makes things happen, not the tools people author with** (2026-12-27, the user's). Levels, sound
   events and the like are made by a game's own editor or by an AI agent that knows the engine, so the engine gives text
   formats, a description of them, checks and a way in, and no editor. Flotsam, the entry point kept for one since

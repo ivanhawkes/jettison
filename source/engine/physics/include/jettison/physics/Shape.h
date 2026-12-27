@@ -4,6 +4,8 @@
 #include <glm/vec3.hpp>
 
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <vector>
 
 namespace Jettison::Physics
@@ -60,5 +62,10 @@ struct ShapeDefinition
 	// on a compound names the part it hit by its index here (CastHit::part). A compound with a mesh
 	// among its parts is a mesh to whatever refuses one.
 	std::vector<ShapeDefinition> parts;
+
+	// What it is of, in the game's own word (gravel), for what sounds of it (SnapshotPicker::SurfaceOf):
+	// the simulation reads none of it. A part without one is of its compound's. Optional, so a shape of
+	// none is written as one was before there were any.
+	std::optional<std::string> surface{};
 };
 } // namespace Jettison::Physics

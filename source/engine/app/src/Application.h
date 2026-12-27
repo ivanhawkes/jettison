@@ -20,6 +20,7 @@
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/audio/DrivenSounds.h>
 #include <jettison/audio/EventSounds.h>
+#include <jettison/cues/CueQueue.h>
 #include <jettison/audio/SoundSources.h>
 #include <jettison/console/Console.h>
 #include <jettison/devtools/Theme.h>
@@ -163,7 +164,11 @@ class Application final : private Shell
 	// settings, the event sounds the definitions name, and the music. Needs no window.
 	void InitAudio();
 
-	// The listener at the camera, the clips' events, the scene's sources and the mixer's frame.
+	// The clips' and the sequences' events of the frame sent as cues, and every cue sent since the last
+	// frame's delivered: the listener is put at the camera first, as their sounds start.
+	void DeliverCues(const entt::registry &registry);
+
+	// The scene's sources and the mixer's frame.
 	void UpdateAudio(entt::registry &registry, double deltaTime);
 
 	// Whether something stands before a sound (Obstruction), in the frame the game picks in: nothing
@@ -174,8 +179,9 @@ class Application final : private Shell
 	// The bus's volume from the settings, or 1 when they name none.
 	float SettingVolume(Audio::Bus bus);
 
-	// Plays what the data maps the event to, when the game says the player hears it (Game::Hears).
-	void PlayEventSound(const Sim::SimEvent &event);
+	// Where presentation shows a simulation's entity this frame: between the last two steps, as the
+	// scene does.
+	std::optional<glm::dvec3> ShownAt(entt::entity entity) const;
 
 	// The frame's systems, one or two to a phase; registered in the constructor, so a mistake in
 	// the order is a start-up error, before a window opens.
@@ -243,7 +249,7 @@ class Application final : private Shell
 	entt::entity SceneEntity(std::string_view id) const;
 
 	// The console's tag command: a tag held once more on the scene's entity of that id
-	// (Animation::AnimationTagsComponent), or one hold on it let go by off. Throws, saying why, for an
+	// (Cues::HoldTag), or one hold on it let go by off. Throws, saying why, for an
 	// entity the scene lacks, a tag that is not one, or one it does not hold.
 	void SetTag(std::span<const std::string> arguments);
 
@@ -293,6 +299,9 @@ class Application final : private Shell
 	void DrawRendererPanel();
 
 	void DrawScenePanel();
+
+	// The cues sent that nothing answers, and those listened for and never sent (docs/cues.md).
+	void DrawCuesPanel();
 
 	void AdvanceBenchmark();
 
@@ -425,6 +434,8 @@ class Application final : private Shell
 
 	Audio::AudioSystem *Audio() override;
 
+	Cues::CueQueue &Cues() override;
+
 	void SetGameContext(std::string_view context) override;
 
 	Sim::Controller Player() const override;
@@ -498,7 +509,10 @@ class Application final : private Shell
 	// The scene's update: made with the resource manager, which it reads the rigs from.
 	std::optional<Scene::SceneUpdateSystem> m_sceneUpdateSystem;
 
-	// The clips' events the scene's update crossed this frame, for the audio's update to play.
+	// What happens, for whatever answers: the scene's tags are sent to it too, so it outlives the scene.
+	Cues::CueQueue m_cues;
+
+	// The events the scene's update and its sequences crossed this frame, to send as cues.
 	std::vector<Scene::ClipEventFired> m_clipEvents;
 	std::vector<Scene::SequenceEventFired> m_sequenceEvents;
 

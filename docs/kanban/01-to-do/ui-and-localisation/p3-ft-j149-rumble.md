@@ -27,7 +27,7 @@ Pads are read through GLFW, whose header at the version we pin (3.5.1) has no ca
 - **Or a library for all input**, SDL for one, which has rumble, gyros and touchpads on every platform. A larger
   change; to weigh against the first.
 - **A shake as data:** how strong, how low and how it fades, as an answer to a
-  [cue](../audio-and-animation/p2-ft-j157-tags-and-cues-anything-answers.md).
+  [cue](../../03-done/audio-and-animation/p2-ft-j157-tags-and-cues-anything-answers.md).
 - **The player's choice:** a strength, down to none.
 
 **Done when** the user's PS5 pad shakes on a landing by wire and by Bluetooth, stops when the game stops however it

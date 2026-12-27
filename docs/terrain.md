@@ -270,7 +270,7 @@ source:
 - Jolt's check for false bumps works [within one shape](#s-jolt-docs). So one shape a cluster has a
   join each kilometre and not each tile. A crate that slides over one has to be tried early.
 - The strongest material of each square goes into the shape, so a
-  [footstep](kanban/01-to-do/audio-and-animation/p4-ft-j142-footsteps-by-surface.md) or a
+  [footstep](kanban/03-done/audio-and-animation/p4-ft-j142-footsteps-by-surface.md) or a
   [wheel](kanban/01-to-do/simulation/p3-ft-j152-wheeled-vehicles.md) learns its surface from the
   cast it makes already.
 

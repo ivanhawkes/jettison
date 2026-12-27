@@ -34,7 +34,6 @@
 #include <jettison/animation/Components.h>
 #include <jettison/animation/ControlFile.h>
 #include <jettison/animation/ControlRig.h>
-#include <jettison/animation/Playback.h>
 #include <jettison/animation/RigLoader.h>
 #include <jettison/core/Assert.h>
 #include <jettison/core/Bytes.h>
@@ -42,6 +41,7 @@
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
 #include <jettison/core/Version.h>
+#include <jettison/cues/Tags.h>
 #include <jettison/geometry/Material.h>
 #include <jettison/host/WorldContent.h>
 #include <jettison/jobs/IoWorker.h>
@@ -58,6 +58,7 @@
 #include <jettison/render/SceneView.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
+#include <jettison/scene/EventCue.h>
 #include <jettison/scene/Scene.h>
 #include <jettison/scene/SimProxies.h>
 #include <jettison/sim/Controller.h>
@@ -68,6 +69,7 @@
 #include "RunLog.h"
 #include "Saves.h"
 #include <jettison/app/Fonts.h>
+#include <jettison/app/Footing.h>
 #include <jettison/app/Game.h>
 #include <jettison/app/Mounts.h>
 #include <jettison/app/Obstruction.h>
@@ -701,7 +703,7 @@ Application::Application(
 	    { SetShapeWeight(arguments); });
 	m_console.RegisterCommand(
 	    "tag",
-	    "Holds an animation tag on the scene's entity of that id, which its control file reads, or "
+	    "Holds a tag on the scene's entity of that id, which its control file and sounds read, or "
 	    "lets "
 	    "one hold on it go: tag <entity> <tag> [off]",
 	    [this](Console::Console &, std::span<const std::string> arguments) { SetTag(arguments); });
@@ -907,17 +909,28 @@ void Application::RegisterFrameSystems()
 		     ShowSequence(registry);
 	     }});
 
-	// After the cameras, so the listener is where this frame's camera is, and after the world
-	// transforms the sources follow.
+	// After all that is sent in the frame: the steps' events in the sync phase, the scene's update's
+	// and the sequences'. After the cameras too, so the listener is where this frame's camera is.
+	m_frame.Register(
+	    {"cues.deliver",
+	     TickPhase::Presentation,
+	     Access::Of<
+	         WorldTransformComponent, Scene::CameraPoseComponent, Scene::SequencePlayerComponent,
+	         Scene::SimProxyComponent, ParentComponent, Animation::LocomotionComponent,
+	         Cues::TagsComponent>(),
+	     {"camera.sequence", "scene.update"},
+	     [this](entt::registry &registry, double) { DeliverCues(registry); }});
+
+	// After the world transforms the sources follow.
 	m_frame.Register(
 	    {"audio.update",
 	     TickPhase::Presentation,
 	     Access::Of<
 	         WorldTransformComponent, Scene::CameraPoseComponent, Scene::SequencePlayerComponent,
 	         Scene::SimProxyComponent, ParentComponent, Scene::PlacementComponent,
-	         Audio::DrivenSoundComponent>()
+	         Audio::DrivenSoundComponent, Cues::TagsComponent>()
 	         .Writing<Audio::SoundComponent>(),
-	     {"camera.sequence", "scene.update"},
+	     {"cues.deliver"},
 	     [this](entt::registry &registry, double deltaTime) { UpdateAudio(registry, deltaTime); }});
 	m_frame.Register(
 	    {"scene.debug",
@@ -1382,6 +1395,7 @@ void Application::InitResources()
 void Application::InitScene()
 {
 	m_pScene = std::make_unique<Scene::Scene>(m_pResources.get());
+	Cues::SendTagsTo(m_pScene->Registry(), &m_cues);
 	LoadScene();
 	if (!m_arguments.saveScenePath.empty())
 		m_pScene->Save(m_arguments.saveScenePath);
@@ -1518,6 +1532,16 @@ void Application::InitAudio()
 	m_soundDefinitions->Load<Audio::EventSound>(
 	    Audio::kEventSoundDirectory, Serialise::FormatVersion{Audio::kEventSoundVersion});
 	m_eventSounds.emplace(*m_soundDefinitions);
+	for (const std::string &name : m_eventSounds->CueNames())
+		m_cues.Listen(
+		    name,
+		    [this, name](const Cues::Cue &cue)
+		    {
+			    m_eventSounds->Answer(
+			        name, cue,
+			        {*m_pAudio, m_pScene->Registry(),
+			         [this](entt::entity entity) { return ShownAt(entity); }});
+		    });
 	m_soundDefinitions->Load<Audio::DrivenSound>(
 	    Audio::kDrivenSoundDirectory, Serialise::FormatVersion{Audio::kDrivenSoundVersion});
 	m_drivenSounds.emplace(*m_soundDefinitions);
@@ -1525,8 +1549,8 @@ void Application::InitAudio()
 	    [this](const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter)
 	    { return SoundObstructed(listener, sound, emitter); });
 	Core::Log(
-	    Core::Severity::Info, kShell, "{} event sounds for {} events", m_eventSounds->Sounds(),
-	    m_eventSounds->Events());
+	    Core::Severity::Info, kShell, "{} event sounds for {} cues", m_eventSounds->Sounds(),
+	    m_eventSounds->CueNames().size());
 
 	// Content with no music, as the engine with none runs, starts in silence and says nothing.
 	if (m_assets.Find(kMusic))
@@ -1558,32 +1582,37 @@ float Application::SettingVolume(Audio::Bus bus)
 }
 
 
+void Application::DeliverCues(const entt::registry &registry)
+{
+	if (m_pAudio)
+	{
+		const Render::CameraView view = Render::ActiveCameraView(registry);
+		const Scene::Carried carried = Scene::CameraCarriedBy(registry, Scene::ActiveCamera(registry));
+		m_listenerBody = carried.simEntity;
+		m_pAudio->SetListener(view.position, view.orientation, carried.velocity);
+	}
+	std::optional<Footing> footing;
+	if (!m_clipEvents.empty() && m_pPicker)
+		if (const std::optional<PickSpace> space = m_pGame->PickIn(*this))
+			footing.emplace(
+			    *m_pPicker, m_simStepper->Previous(), m_simStepper->Current(), m_simStepper->Alpha(),
+			    space->frame);
+	for (const Scene::ClipEventFired &event : m_clipEvents)
+		SendClipEvent(m_cues, registry, event, footing ? &*footing : nullptr);
+
+	// A sequence's of no entity, so its sounds are flat: a cinematic's sound is the shot's, not a
+	// place's.
+	for (const Scene::SequenceEventFired &event : m_sequenceEvents)
+		m_cues.Send({.name = event.name});
+	m_cues.Deliver();
+}
+
+
 void Application::UpdateAudio(entt::registry &registry, double deltaTime)
 {
 	if (!m_pAudio)
 		return;
-	const Render::CameraView view = Render::ActiveCameraView(registry);
-	const Scene::Carried carried = Scene::CameraCarriedBy(registry, Scene::ActiveCamera(registry));
-	m_listenerBody = carried.simEntity;
-	m_pAudio->SetListener(view.position, view.orientation, carried.velocity);
-
-	// The clips' events this frame, each heard from its player: a berth's clamps closing on a vehicle
-	// and letting it go, wherever the vehicle is from.
-	if (m_eventSounds)
-		for (const Scene::ClipEventFired &event : m_clipEvents)
-		{
-			const auto *world = registry.valid(event.player)
-			                        ? registry.try_get<Scene::WorldTransformComponent>(event.player)
-			                        : nullptr;
-			m_eventSounds->PlayClipEvent(
-			    event.name, world ? std::optional{glm::dvec3{world->matrix[3]}} : std::nullopt,
-			    *m_pAudio);
-		}
-
-	// The sequences' events, flat: a cinematic's sound is the shot's, not a place's.
-	if (m_eventSounds)
-		for (const Scene::SequenceEventFired &event : m_sequenceEvents)
-			m_eventSounds->PlaySequenceEvent(event.name, *m_pAudio);
+	m_eventSounds->UpdateLoops(registry, *m_pAudio);
 	m_soundSources.Update(registry, *m_pAudio);
 	m_drivenSounds->Update(registry, *m_pAudio, deltaTime);
 	m_pAudio->Update();
@@ -1596,22 +1625,11 @@ void Application::UpdateAudio(entt::registry &registry, double deltaTime)
 }
 
 
-void Application::PlayEventSound(const Sim::SimEvent &event)
+std::optional<glm::dvec3> Application::ShownAt(entt::entity entity) const
 {
-	if (!m_pAudio || !m_eventSounds)
-		return;
-	if (!m_pGame->Hears(event))
-		return;
-
-	// Where presentation shows the entity this frame: between the last two steps, as the scene does.
-	m_eventSounds->Play(
-	    event, *m_pAudio,
-	    [this](entt::entity entity) -> std::optional<glm::dvec3>
-	    {
-		    const std::optional<Sim::Transform> at = Sim::Interpolate(
-		        m_simStepper->Previous(), m_simStepper->Current(), entity, m_simStepper->Alpha());
-		    return at ? std::optional{at->position} : std::nullopt;
-	    });
+	const std::optional<Sim::Transform> at = Sim::Interpolate(
+	    m_simStepper->Previous(), m_simStepper->Current(), entity, m_simStepper->Alpha());
+	return at ? std::optional{at->position} : std::nullopt;
 }
 
 
@@ -1875,6 +1893,7 @@ void Application::DrawUI()
 		DevTools::DrawDevTools(m_console, m_devTools, m_theme, &m_showUI);
 		DrawRendererPanel();
 		DrawScenePanel();
+		DrawCuesPanel();
 	}
 	else if (m_devTools.showConsole)
 		DevTools::DrawConsole(m_console, m_devTools.console, m_theme, &m_devTools.showConsole);
@@ -1902,6 +1921,30 @@ void Application::DrawScenePanel()
 			m_pScene->SetLayerVisible(layer, visible);
 	}
 	ImGui::Checkbox("Physics bodies", &m_showBodies);
+	ImGui::End();
+}
+
+
+void Application::DrawCuesPanel()
+{
+	// Beside the panels there, until the player moves it.
+	constexpr ImVec2 kPlace{790.0f, 24.0f};
+	constexpr ImVec2 kSize{320.0f, 320.0f};
+	ImGui::SetNextWindowPos(kPlace, ImGuiCond_FirstUseEver);
+	ImGui::SetNextWindowSize(kSize, ImGuiCond_FirstUseEver);
+	if (!ImGui::Begin("Cues"))
+	{
+		ImGui::End();
+		return;
+	}
+
+	// A wrong letter on either side is a silence, and shows here on both.
+	ImGui::SeparatorText("Sent, and nothing answers");
+	for (const auto &[name, sent] : m_cues.Unanswered())
+		ImGui::Text("%s, %llu sent", name.c_str(), static_cast<unsigned long long>(sent));
+	ImGui::SeparatorText("Listened for, and not sent yet");
+	for (const std::string_view name : m_cues.Unsent())
+		ImGui::TextUnformatted(name.data(), name.data() + name.size());
 	ImGui::End();
 }
 
@@ -2373,13 +2416,12 @@ void Application::SetTag(std::span<const std::string> arguments)
 		throw std::invalid_argument{"takes an entity and a tag, and off to let it go"};
 	entt::registry &registry = m_pScene->Registry();
 	const entt::entity entity = SceneEntity(arguments[0]);
-	if (!Animation::IsTag(arguments[1]))
+	if (!Cues::IsName(arguments[1]))
 		throw std::invalid_argument{
 		    std::format("'{}' is not a tag: dotted names, as face.mood.angry", arguments[1])};
-	auto &tags = registry.get_or_emplace<Animation::AnimationTagsComponent>(entity);
 	if (arguments.size() == 2)
-		Animation::HoldTag(tags, arguments[1]);
-	else if (!Animation::ReleaseTag(tags, arguments[1]))
+		Cues::HoldTag(registry, entity, arguments[1]);
+	else if (!Cues::ReleaseTag(registry, entity, arguments[1]))
 		throw std::invalid_argument{std::format("'{}' holds no tag '{}'", arguments[0], arguments[1])};
 }
 
@@ -3008,7 +3050,8 @@ void Application::TakeEvents()
 	{
 		if (m_pShown == nullptr)
 			Scripts().Dispatch(event);
-		PlayEventSound(event);
+		if (m_pGame->Hears(event))
+			Scene::SendEvent(m_cues, event);
 	}
 }
 
@@ -3322,6 +3365,12 @@ Input::InputSystem &Application::Input()
 Video::Films *Application::Films()
 {
 	return m_pFilms.get();
+}
+
+
+Cues::CueQueue &Application::Cues()
+{
+	return m_cues;
 }
 
 

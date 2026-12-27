@@ -41,7 +41,7 @@ thing out, only to build it later. The rendering rows were changed that day
 
 ## Taken
 
-- Footsteps by surface, by the user on 2026-12-27: [J142](../audio-and-animation/p4-ft-j142-footsteps-by-surface.md).
+- Footsteps by surface, by the user on 2026-12-27: [J142](../../03-done/audio-and-animation/p4-ft-j142-footsteps-by-surface.md).
 - Animation state machines ([J155](../audio-and-animation/p3-ft-j155-animation-state-machines.md)) and navigation
   meshes ([J156](../simulation/p3-ft-j156-navigation-meshes.md)), the same day; and streaming an open world, as a
   [design](../../03-done/process/p2-dl-j154-streaming-a-world-designed.md) first.

@@ -417,7 +417,7 @@ snapshots with `Sim::Interpolate`, so the camera moves smoothly however frames f
 **`WriteSave`, `ReadSave` and `Loaded`** make the game's saves its own
 ([a game's save hooks](persistence.md#a-games-save-hooks)); `Loaded` finds the rover again and
 takes the saved controls as the ones last sent. **`Hears`** picks out physics' events that name the
-rover as their `vehicle` (`App::EventEntity`), though the sample maps no sounds to them yet.
+rover as their `vehicle` (`App::EventEntity`), though no sound of the sample's answers them.
 **`DriveSmoke`** drives the render test's piloting stages
 ([the render test](app-shell.md#the-render-test)).
 

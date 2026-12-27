@@ -1237,8 +1237,7 @@ entities:
 			update.Update(registry, 0.1f);
 			const std::vector<glm::mat4> rest =
 			    registry.get<Animation::SkeletonComponent>(arm).meshes[0].jointMatrices;
-			Animation::HoldTag(
-			    registry.get_or_emplace<Animation::AnimationTagsComponent>(arm), "arm.swinging");
+			Jettison::Cues::HoldTag(registry, arm, "arm.swinging");
 			for (int frame = 0; frame < 4; ++frame)
 				update.Update(registry, 0.1f);
 			const auto &skeleton = registry.get<Animation::SkeletonComponent>(arm);
@@ -1306,9 +1305,9 @@ entities:
 		};
 		const auto held = [&]
 		{
-			const auto *pTags = registry.try_get<Animation::AnimationTagsComponent>(walker);
+			const auto *pTags = registry.try_get<Jettison::Cues::TagsComponent>(walker);
 			return pTags != nullptr &&
-			       Animation::HasTag(*pTags, Jettison::Core::StringId{"body.stride"});
+			       Jettison::Cues::HasTag(*pTags, Jettison::Core::StringId{"body.stride"});
 		};
 		const auto rule = [&]
 		{ return registry.get<Animation::AnimationControlComponent>(walker).layers[0].rule; };
@@ -1329,7 +1328,7 @@ entities:
 		CHECK(rule() == Animation::kNoRule);
 		play(10);
 		CHECK(held());
-		CHECK(registry.get<Animation::AnimationTagsComponent>(walker).tags.at("body.stride") == 1);
+		CHECK(registry.get<Jettison::Cues::TagsComponent>(walker).tags.at("body.stride") == 1);
 		CHECK(rule() == 0);
 	}
 }
@@ -1541,8 +1540,7 @@ entities:
 		const float phase = player.phase;
 		update.Update(registry, 0.1f);
 		CHECK(player.phase != phase);
-		Animation::HoldTag(
-		    registry.get_or_emplace<Animation::AnimationTagsComponent>(walker), "body.seated");
+		Jettison::Cues::HoldTag(registry, walker, "body.seated");
 		update.Update(registry, 0.1f);
 		CHECK(player.clipName == "Sit");
 		CHECK(player.blendSpace.empty());

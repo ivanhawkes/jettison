@@ -7,6 +7,8 @@
 #include <jettison/audio/EventSounds.h>
 #include <jettison/audio/SoundSources.h>
 #include <jettison/core/Bytes.h>
+#include <jettison/cues/CueQueue.h>
+#include <jettison/cues/Tags.h>
 
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
@@ -14,6 +16,7 @@
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
+#include <jettison/scene/EventCue.h>
 #include <jettison/scene/Scene.h>
 #include <jettison/scene/SceneSystems.h>
 #include <jettison/sim/DefinitionRegistry.h>
@@ -198,6 +201,84 @@ std::string LittleEndian(std::uint32_t value, std::size_t bytes)
 	Core::AppendLittleEndian(out, value, bytes);
 	return std::string{Core::AsText(out)};
 }
+
+
+// A mono WAV of the mixer's rate, one level throughout, for half a second, so a mix's peak says which
+// of several played.
+std::string LevelWav(float level)
+{
+	const auto sample = static_cast<std::uint32_t>(level * 32767.0f);
+	std::string data;
+	for (int frame = 0; frame < 24000; ++frame)
+		data += LittleEndian(sample, 2);
+	return "RIFF" + LittleEndian(static_cast<std::uint32_t>(36 + data.size()), 4) + "WAVEfmt " +
+	       LittleEndian(16, 4) + LittleEndian(1, 2) + LittleEndian(1, 2) + LittleEndian(48000, 4) +
+	       LittleEndian(96000, 4) + LittleEndian(2, 2) + LittleEndian(16, 2) + "data" +
+	       LittleEndian(static_cast<std::uint32_t>(data.size()), 4) + data;
+}
+
+
+// The event sounds a scratch mount's definitions are, heard as the shell hears them: from cues, in a
+// scene of its own, the simulation's entities where the test says.
+struct Hall
+{
+	explicit Hall(const Scratch &scratch) : audio{scratch.Files(), NoDevice()}, sounds{Load(scratch)}
+	{
+		audio.SetListener({0.0, 0.0, 0.0}, glm::dquat{1.0, 0.0, 0.0, 0.0});
+		for (const std::string &name : sounds.CueNames())
+			cues.Listen(
+			    name,
+			    [this, name](const Cues::Cue &cue)
+			    { started += sounds.Answer(name, cue, {audio, scene, positionOf}); });
+	}
+
+
+	static Audio::EventSounds Load(const Scratch &scratch)
+	{
+		RegisterTestTypes();
+		Sim::DefinitionRegistry definitions(scratch.Files());
+		definitions.Load<Audio::EventSound>(Audio::kEventSoundDirectory, {Audio::kEventSoundVersion});
+		return Audio::EventSounds{definitions};
+	}
+
+
+	// How many sounds the cue starts.
+	std::size_t Hear(const Cues::Cue &cue)
+	{
+		cues.Send(cue);
+		return Deliver();
+	}
+
+
+	std::size_t Hear(const Sim::SimEvent &event)
+	{
+		Scene::SendEvent(cues, event);
+		return Deliver();
+	}
+
+
+	std::size_t Deliver()
+	{
+		started = 0;
+		cues.Deliver();
+		return started;
+	}
+
+
+	entt::entity Place(const glm::dvec3 &at)
+	{
+		const entt::entity entity = scene.create();
+		scene.emplace<Scene::WorldTransformComponent>(entity).matrix[3] = glm::dvec4{at, 1.0};
+		return entity;
+	}
+
+	AudioSystem audio;
+	Audio::EventSounds sounds;
+	Cues::CueQueue cues;
+	entt::registry scene;
+	Audio::PositionOf positionOf;
+	std::size_t started{0};
+};
 
 
 // miniaudio's allocations, counted, each held by its address until released, and every one from
@@ -1208,27 +1289,22 @@ TEST_CASE("Audio: the listener moves and rolls as the device mixes, which never 
 
 TEST_CASE("Audio: an event plays the sounds its definitions map it to, placed at the entity named")
 {
-	RegisterTestTypes();
 	Scratch scratch;
 	scratch.Put(
-	    "defs/sounds/docked.yaml", "version: 1\nevent: AudioTests.Docked\nsound: effects/docked.wav\n"
-	                               "bus: effects\nat: station\nminDistance: 10\n");
+	    "defs/sounds/docked.yaml",
+	    "version: 1\ncue: event.AudioTests.Docked\nsounds: [effects/docked.wav]\n"
+	    "bus: effects\nat: station\nminDistance: 10\n");
 	scratch.Put(
-	    "defs/sounds/docked-chime.yaml", "version: 1\nevent: AudioTests.Docked\nsound: "
-	                                     "ui/trade-filled.wav\nbus: ui\nvolume: 0.5\n");
-	Sim::DefinitionRegistry definitions(scratch.Files());
-	definitions.Load<Audio::EventSound>(Audio::kEventSoundDirectory, {Audio::kEventSoundVersion});
-	const Audio::EventSounds sounds(definitions);
-	CHECK(sounds.Events() == 1);
-	CHECK(sounds.Sounds() == 2);
-
-	AudioSystem audio(scratch.Files(), NoDevice());
-	audio.SetListener({0.0, 0.0, 0.0}, glm::dquat{1.0, 0.0, 0.0, 0.0});
+	    "defs/sounds/docked-chime.yaml", "version: 1\ncue: event.AudioTests.Docked\nsounds: "
+	                                     "[ui/trade-filled.wav]\nbus: ui\nvolume: 0.5\n");
+	Hall hall{scratch};
+	CHECK(hall.sounds.CueNames() == std::vector<std::string>{"event.AudioTests.Docked"});
+	CHECK(hall.sounds.Sounds() == 2);
 	entt::registry world;
 	const entt::entity ship = world.create();
 	const entt::entity station = world.create();
 	std::vector<entt::entity> asked;
-	const Audio::PositionOf positionOf = [&](entt::entity entity) -> std::optional<glm::dvec3>
+	hall.positionOf = [&](entt::entity entity) -> std::optional<glm::dvec3>
 	{
 		asked.push_back(entity);
 		if (entity == station)
@@ -1236,124 +1312,256 @@ TEST_CASE("Audio: an event plays the sounds its definitions map it to, placed at
 		return std::nullopt;
 	};
 
-	CHECK(sounds.Play(EventOf(TestDocked{ship, station, 1}), audio, positionOf) == 2);
+	CHECK(hall.Hear(EventOf(TestDocked{ship, station, 1})) == 2);
 	CHECK(asked == std::vector{station});
-	CHECK(audio.Counters().started[static_cast<std::size_t>(Bus::Effects)] == 1);
-	CHECK(audio.Counters().started[static_cast<std::size_t>(Bus::Ui)] == 1);
+	CHECK(hall.audio.Counters().started[static_cast<std::size_t>(Bus::Effects)] == 1);
+	CHECK(hall.audio.Counters().started[static_cast<std::size_t>(Bus::Ui)] == 1);
 
 	// The docked sound is at the station, on the listener's right; the chime is flat, in both ears.
-	const Peaks heard = MixPeaks(audio, 1.2);
+	const Peaks heard = MixPeaks(hall.audio, 1.2);
 	CHECK(heard.right > 1.5f * heard.left);
 
 	// An event no definition names plays nothing; one whose entity presentation cannot place plays
 	// flat, in both ears alike.
-	CHECK(sounds.Play(EventOf(TestUnheard{}), audio, positionOf) == 0);
-	CHECK(sounds.Play(EventOf(TestDocked{ship, ship, 2}), audio, positionOf) == 2);
-	const Peaks flat = MixPeaks(audio, 1.2);
+	CHECK(hall.Hear(EventOf(TestUnheard{})) == 0);
+	CHECK(hall.Hear(EventOf(TestDocked{ship, ship, 2})) == 2);
+	const Peaks flat = MixPeaks(hall.audio, 1.2);
 	CHECK(flat.left == doctest::Approx(flat.right).epsilon(0.01));
-	CHECK(audio.Problems() == 0);
+	CHECK(hall.audio.Problems() == 0);
+}
+
+
+TEST_CASE("Audio: a cue's sound is the mixer's own to the bit, placed or flat, whoever sent it")
+{
+	Scratch scratch;
+	scratch.Put(
+	    "defs/sounds/docked.yaml",
+	    "version: 1\ncue: event.AudioTests.Docked\nsounds: [effects/docked.wav]\n"
+	    "at: station\nminDistance: 10\n");
+	scratch.Put(
+	    "defs/sounds/docked-chime.yaml",
+	    "version: 1\ncue: event.AudioTests.Docked\nsounds: [ui/trade-filled.wav]\n"
+	    "bus: ui\nvolume: 0.5\n");
+	scratch.Put(
+	    "defs/sounds/clamp.yaml",
+	    "version: 1\ncue: clamp.closed\nsounds: [effects/docked.wav]\nminDistance: 10\n");
+	const Audio::Falloff falloff{.minDistance = 10.0f};
+	const auto mixed = [&](auto &&play)
+	{
+		Hall hall{scratch};
+		hall.positionOf = [](entt::entity) { return glm::dvec3{10.0, 0.0, 0.0}; };
+		play(hall);
+		return MixHash(hall.audio, 1.2);
+	};
+	CHECK(
+	    mixed([&](Hall &hall)
+	          { hall.Hear(EventOf(TestDocked{entt::entity{1}, entt::entity{2}, 1})); }) ==
+	    mixed(
+	        [&](Hall &hall)
+	        {
+		        hall.audio.Play(kDocked, Bus::Effects, {10.0, 0.0, 0.0}, false, falloff);
+		        hall.audio.PlayFlat(kFilled, Bus::Ui, false, 0.5f);
+	        }));
+
+	// From the entity whose clip it is, from a place given, and from neither, as a sequence's.
+	const std::uint64_t placed = mixed(
+	    [&](Hall &hall) { hall.audio.Play(kDocked, Bus::Effects, {-10.0, 0.0, 0.0}, false, falloff); });
+	CHECK(
+	    mixed(
+	        [](Hall &hall)
+	        { hall.Hear({.name = "clamp.closed", .entity = hall.Place({-10.0, 0.0, 0.0})}); }) == placed);
+	CHECK(
+	    mixed(
+	        [](Hall &hall)
+	        { hall.Hear({.name = "clamp.closed", .place = glm::dvec3{-10.0, 0.0, 0.0}}); }) == placed);
+	CHECK(
+	    mixed([](Hall &hall) { hall.Hear({.name = "clamp.closed"}); }) ==
+	    mixed([](Hall &hall) { hall.audio.PlayFlat(kDocked, Bus::Effects); }));
 }
 
 
 TEST_CASE("Audio: an event sound naming what does not exist is refused, naming the definition")
 {
-	RegisterTestTypes();
 	const auto refusal = [](const std::string &contents)
 	{
 		Scratch scratch;
-		scratch.Put("defs/sounds/bad.yaml", contents);
-		Sim::DefinitionRegistry definitions(scratch.Files());
-		definitions.Load<Audio::EventSound>(Audio::kEventSoundDirectory, {Audio::kEventSoundVersion});
+		scratch.Put("defs/sounds/bad.yaml", "version: 1\n" + contents);
 		try
 		{
-			const Audio::EventSounds sounds(definitions);
+			Hall::Load(scratch);
 		}
 		catch (const std::runtime_error &error)
 		{
+			CHECK(std::string_view{error.what()}.starts_with("defs/sounds/bad: "));
 			return std::string(error.what());
 		}
 		return std::string();
 	};
-	const std::string event = refusal("version: 1\nevent: AudioTests.Dockd\nsound: a.wav\nbus: ui\n");
-	CHECK(event.find("defs/sounds/bad") != std::string::npos);
-	CHECK(event.find("AudioTests.Dockd") != std::string::npos);
+	const std::vector<std::pair<std::string, std::string>> cases{
+	    {"cue: event.AudioTests.Dockd\nsounds: [a.wav]", "no event type AudioTests.Dockd"},
+	    {"cue: event.AudioTest\nsounds: [a.wav]", "no event type AudioTest is"},
+	    {"cue: event.AudioTests\nsounds: [a.wav]\nat: station", "no event type AudioTests is"},
+	    {"cue: event.AudioTests.Docked\nsounds: [a.wav]\nat: port", "no entity field port"},
+	    {"cue: event.AudioTests.Docked\nsounds: [a.wav]\nat: count", "no entity field count"},
+	    {"sounds: [a.wav]", "is one of them"},
+	    {"cue: foot\nloop: true\nall: [body]\nsounds: [a.wav]", "is one of them"},
+	    {"cue: foot", "names no sound file"},
+	    {"cue: foot\nsounds: [a.wav, '']", "names no sound file"},
+	    {"cue: foot.\nsounds: [a.wav]", "'foot.' is not a cue's name"},
+	    {"cue: foot\nnone: [room..hangar]\nsounds: [a.wav]", "'room..hangar' is not a tag"},
+	    {"cue: foot\nswell: {full: 2}\nsounds: [a.wav]", "swells"},
+	    {"cue: foot\nswell: {by: speed, full: 0}\nsounds: [a.wav]", "swells"},
+	    {"cue: foot\nswell: {by: speed, least: 2}\nsounds: [a.wav]", "swells"},
+	    {"loop: true\nnone: [body]\nsounds: [a.wav]", "no tag to hold"},
+	    {"loop: true\nall: [body]\nmatch: {surface: mud}\nsounds: [a.wav]", "only a cue has"}};
+	for (const auto &[contents, expected] : cases)
+	{
+		CAPTURE(contents);
+		CHECK(refusal(contents).find(expected) != std::string::npos);
+	}
 
-	// Not a field, and a field that holds no entity.
-	CHECK(
-	    refusal("version: 1\nevent: AudioTests.Docked\nsound: a.wav\nbus: ui\nat: port\n")
-	        .find("no entity field port") != std::string::npos);
-	CHECK(
-	    refusal("version: 1\nevent: AudioTests.Docked\nsound: a.wav\nbus: ui\nat: count\n")
-	        .find("no entity field count") != std::string::npos);
-
-	// A clip's event and a simulation event both, a clip's and a sequence's both, neither, and a clip's
-	// or a sequence's placed at a field.
-	CHECK(
-	    refusal("version: 1\nevent: AudioTests.Docked\nclip: clamp.closed\nsound: a.wav\n")
-	        .find("names one of them") != std::string::npos);
-	CHECK(
-	    refusal("version: 1\nclip: clamp.closed\nsequence: dock.closing\nsound: a.wav\n")
-	        .find("names one of them") != std::string::npos);
-	CHECK(refusal("version: 1\nsound: a.wav\n").find("names one of them") != std::string::npos);
-	CHECK(
-	    refusal("version: 1\nclip: clamp.closed\nsound: a.wav\nat: station\n")
-	        .find("placed at no field") != std::string::npos);
-	CHECK(
-	    refusal("version: 1\nsequence: dock.closing\nsound: a.wav\nat: station\n")
-	        .find("placed at no field") != std::string::npos);
+	// Every event of a module, by the name above them.
+	CHECK(refusal("cue: event.AudioTests\nsounds: [a.wav]").empty());
 }
 
 
-TEST_CASE("Audio: a sequence's event plays its sounds flat, and a clip's of the same name does not")
+TEST_CASE("Audio: a cue sounds one way or another by the tags its entity and the world hold")
 {
-	RegisterTestTypes();
 	Scratch scratch;
+	for (const float level : {0.2f, 0.4f})
+		scratch.Put(std::format("{}.wav", level), LevelWav(level));
 	scratch.Put(
-	    "defs/sounds/closing.yaml",
-	    "version: 1\nsequence: dock.closing\nsound: effects/docked.wav\nbus: effects\n");
-	Sim::DefinitionRegistry definitions(scratch.Files());
-	definitions.Load<Audio::EventSound>(Audio::kEventSoundDirectory, {Audio::kEventSoundVersion});
-	const Audio::EventSounds sounds(definitions);
-	CHECK(sounds.Events() == 1);
-	CHECK(sounds.Sounds() == 1);
-
-	AudioSystem audio(scratch.Files(), NoDevice());
-	audio.SetListener({0.0, 0.0, 0.0}, glm::dquat{1.0, 0.0, 0.0, 0.0});
-	CHECK(sounds.PlayClipEvent("dock.closing", glm::dvec3{-10.0, 0.0, 0.0}, audio) == 0);
-	CHECK(sounds.PlaySequenceEvent("dock.opening", audio) == 0);
-	CHECK(sounds.PlaySequenceEvent("dock.closing", audio) == 1);
-	const Peaks flat = MixPeaks(audio, 1.2);
-	CHECK(flat.left > 0.0f);
-	CHECK(flat.left == doctest::Approx(flat.right).epsilon(0.01));
-	CHECK(audio.Counters().started[static_cast<std::size_t>(Bus::Effects)] == 1);
-	CHECK(audio.Problems() == 0);
+	    "defs/sounds/landed-hangar.yaml",
+	    "version: 1\ncue: dock.landed\nall: [room.hangar]\nnone: [ship.silent]\nsounds: [0.4.wav]\n");
+	scratch.Put(
+	    "defs/sounds/landed.yaml",
+	    "version: 1\ncue: dock.landed\nnone: [room.hangar]\nsounds: [0.2.wav]\n");
+	Hall hall{scratch};
+	const entt::entity ship = hall.scene.create();
+	const auto level = [&]
+	{
+		hall.Hear({.name = "dock.landed", .entity = ship});
+		return MixPeaks(hall.audio, 0.6).left;
+	};
+	CHECK(level() == doctest::Approx(0.2).epsilon(0.01));
+	Cues::HoldTag(hall.scene, entt::null, "room.hangar");
+	CHECK(level() == doctest::Approx(0.4).epsilon(0.01));
+	Cues::HoldTag(hall.scene, ship, "ship.silent");
+	CHECK(level() == 0.0f);
 }
 
 
-TEST_CASE("Audio: a clip's event plays its sounds from where its player is, or flat for nowhere")
+TEST_CASE("Audio: a sound that asks for a value is in place of the common one, and swells by another")
 {
-	RegisterTestTypes();
 	Scratch scratch;
+	for (const float level : {0.2f, 0.4f})
+		scratch.Put(std::format("{}.wav", level), LevelWav(level));
+	scratch.Put("defs/sounds/step.yaml", "version: 1\ncue: foot\nsounds: [0.2.wav]\n");
 	scratch.Put(
-	    "defs/sounds/clamp.yaml",
-	    "version: 1\nclip: clamp.closed\nsound: effects/docked.wav\nbus: effects\nminDistance: 10\n");
-	Sim::DefinitionRegistry definitions(scratch.Files());
-	definitions.Load<Audio::EventSound>(Audio::kEventSoundDirectory, {Audio::kEventSoundVersion});
-	const Audio::EventSounds sounds(definitions);
-	CHECK(sounds.Events() == 1);
-	CHECK(sounds.Sounds() == 1);
+	    "defs/sounds/step-gravel.yaml",
+	    "version: 1\ncue: foot\nmatch: {surface: gravel}\nsounds: [0.4.wav]\n"
+	    "swell: {by: speed, least: 0.5, full: 4}\n");
+	Hall hall{scratch};
+	const auto level = [&](std::string_view surface, std::optional<double> speed = {})
+	{
+		Cues::Cue cue{.name = "foot.left"};
+		cue.Add("surface", surface);
+		if (speed)
+			cue.Add("speed", *speed);
+		CHECK(hall.Hear(cue) == 1);
+		return MixPeaks(hall.audio, 0.6).left;
+	};
+	CHECK(level("gravel") == doctest::Approx(0.4).epsilon(0.01));
+	CHECK(level("mud") == doctest::Approx(0.2).epsilon(0.01));
+	CHECK(level("gravel", 0.0) == doctest::Approx(0.2).epsilon(0.01));
+	CHECK(level("gravel", 2.0) == doctest::Approx(0.3).epsilon(0.01));
+	CHECK(level("gravel", 9.0) == doctest::Approx(0.4).epsilon(0.01));
+	CHECK(level("mud", 0.0) == doctest::Approx(0.2).epsilon(0.01));
+}
 
-	AudioSystem audio(scratch.Files(), NoDevice());
-	audio.SetListener({0.0, 0.0, 0.0}, glm::dquat{1.0, 0.0, 0.0, 0.0});
-	CHECK(sounds.PlayClipEvent("clamp.closed", glm::dvec3{-10.0, 0.0, 0.0}, audio) == 1);
-	const Peaks heard = MixPeaks(audio, 1.2);
-	CHECK(heard.left > 1.5f * heard.right);
-	CHECK(sounds.PlayClipEvent("clamp.released", glm::dvec3{-10.0, 0.0, 0.0}, audio) == 0);
-	CHECK(sounds.PlayClipEvent("clamp.closed", std::nullopt, audio) == 1);
-	const Peaks flat = MixPeaks(audio, 1.2);
-	CHECK(flat.left == doctest::Approx(flat.right).epsilon(0.01));
-	CHECK(audio.Counters().started[static_cast<std::size_t>(Bus::Effects)] == 2);
-	CHECK(audio.Problems() == 0);
+
+TEST_CASE("Audio: of a sound's files each is played and none twice running, the same every run")
+{
+	Scratch scratch;
+	for (const float level : {0.1f, 0.2f, 0.3f})
+		scratch.Put(std::format("{}.wav", level), LevelWav(level));
+	scratch.Put("defs/sounds/step.yaml", "version: 1\ncue: foot\nsounds: [0.1.wav, 0.2.wav, 0.3.wav]\n");
+
+	// A walk of a minute, two steps a second, each heard out.
+	const auto walk = [&]
+	{
+		Hall hall{scratch};
+		std::vector<long> taken;
+		for (int step = 0; step < 120; ++step)
+		{
+			hall.Hear({.name = step % 2 == 0 ? "foot.left" : "foot.right"});
+			taken.push_back(std::lround(MixPeaks(hall.audio, 0.6).left * 10.0f));
+		}
+		return taken;
+	};
+	const std::vector<long> first = walk();
+	CHECK(std::ranges::adjacent_find(first) == first.end());
+	for (const long level : {1L, 2L, 3L})
+		CHECK(std::ranges::count(first, level) > 20);
+	CHECK(walk() == first);
+}
+
+
+TEST_CASE("Audio: a loop plays from what holds its tag while it is held, and flat for the world's")
+{
+	Scratch scratch;
+	scratch.Put("hum.wav", LevelWav(0.4f));
+	scratch.Put(
+	    "defs/sounds/engine.yaml",
+	    "version: 1\nloop: true\nall: [engine]\nnone: [world.paused]\nsounds: [hum.wav]\n"
+	    "minDistance: 10\n");
+	Hall hall{scratch};
+	CHECK(hall.sounds.CueNames().empty());
+	CHECK(hall.sounds.Sounds() == 1);
+	const auto heard = [&]
+	{
+		hall.sounds.UpdateLoops(hall.scene, hall.audio);
+		hall.audio.Update();
+		return MixPeaks(hall.audio, 1.2);
+	};
+	CHECK(heard().Both() == 0.0f);
+
+	// Longer than its half second, on the ship's side, and following it to the other.
+	const entt::entity ship = hall.Place({10.0, 0.0, 0.0});
+	hall.Place({0.0, 0.0, 0.0});
+	Cues::HoldTag(hall.scene, ship, "engine.idle");
+	Peaks peaks = heard();
+	CHECK(peaks.right > 1.5f * peaks.left);
+	CHECK(hall.audio.Playing() == 1);
+	hall.scene.get<Scene::WorldTransformComponent>(ship).matrix[3].x = -10.0;
+	heard();
+	peaks = heard();
+	CHECK(peaks.left > 1.5f * peaks.right);
+
+	// Stopped by the world's tag, started again without it, and stopped as its own is let go.
+	Cues::HoldTag(hall.scene, entt::null, "world.paused");
+	heard();
+	CHECK(hall.audio.Playing() == 0);
+	Cues::ReleaseTag(hall.scene, entt::null, "world.paused");
+	CHECK(heard().left > 0.0f);
+	Cues::ReleaseTag(hall.scene, ship, "engine.idle");
+	heard();
+	CHECK(heard().Both() == 0.0f);
+	CHECK(hall.audio.Playing() == 0);
+
+	// And with its entity; the world's own is heard alike in both ears.
+	Cues::HoldTag(hall.scene, ship, "engine");
+	heard();
+	hall.scene.destroy(ship);
+	heard();
+	CHECK(hall.audio.Playing() == 0);
+	Cues::HoldTag(hall.scene, entt::null, "engine");
+	peaks = heard();
+	CHECK(peaks.left > 0.0f);
+	CHECK(peaks.left == doctest::Approx(peaks.right).epsilon(0.01));
+	CHECK(hall.audio.Playing() == 1);
+	CHECK(hall.audio.Counters().started[static_cast<std::size_t>(Bus::Effects)] == 4);
+	CHECK(hall.audio.Problems() == 0);
 }
 
 

@@ -144,8 +144,9 @@ struct SequenceEventFired
 // fails, a role the sequence names and the player has no binding for at all, or, once it has
 // started, an entity bound that is gone, is reported once and the player removed, the camera left to
 // its rigs; so is a player whose sequence has ended. While a player's time is within a tag track's
-// span, the role's entity holds the tag (Animation::HoldTag), held again each frame from what the
-// players have then, so a player removed by anything lets its tags go on the next update.
+// span, the role's entity holds the tag (Cues::HoldTag), from what the players have on each update, so
+// a player removed by anything lets its tags go on the next; one held on is held before it is let go,
+// so it is taken once and let go once.
 class SequenceSystem
 {
   public:

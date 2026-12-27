@@ -502,6 +502,38 @@ TEST_CASE("Physics: the bodies are drawn as Jolt draws their shapes, each part w
 }
 
 
+TEST_CASE("Physics: a part's surface is its own or its compound's, and a file of none has none")
+{
+	Fixture fixture;
+	ShapeDefinition floor;
+	floor.kind = ShapeKind::Compound;
+	floor.surface = "concrete";
+	floor.parts = {Sphere(1.0f), Sphere(1.0f)};
+	floor.parts[1].surface = "gravel";
+	fixture.physics.DefineShape("floor", floor);
+	fixture.physics.DefineShape("bare", Sphere(1.0f));
+	Physics::SnapshotPicker own;
+	own.DefineShape("floor", floor);
+	const Physics::SnapshotPicker worlds{fixture.physics};
+	const std::array<const Physics::SnapshotPicker *, 2> pickers{&own, &worlds};
+	for (const Physics::SnapshotPicker *pPicker : pickers)
+	{
+		CHECK(pPicker->SurfaceOf({.shape = "floor"}, 0) == "concrete");
+		CHECK(pPicker->SurfaceOf({.shape = "floor"}, 1) == "gravel");
+		CHECK(pPicker->SurfaceOf({.shape = "floor"}, 2).empty());
+		CHECK(pPicker->SurfaceOf({.shape = "missing"}, 0).empty());
+	}
+	CHECK(worlds.SurfaceOf({.shape = "bare"}, 0).empty());
+
+	// Written only where one is named, so a file from before there were any is the same bytes.
+	const auto bytes = [](const ShapeDefinition &shape)
+	{ return Serialise::BinaryArchive::Write(shape, {1}).size(); };
+	ShapeDefinition named = Sphere(1.0f);
+	named.surface = "gravel";
+	CHECK(bytes(named) > bytes(Sphere(1.0f)));
+}
+
+
 TEST_CASE("Physics: a compound of nothing is refused, a part by its index, and a mesh in one is a mesh")
 {
 	Fixture fixture;

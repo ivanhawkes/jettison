@@ -477,8 +477,8 @@ makes one event sound louder and adds another, over content shipped as a pack:
 user/mods/louder/defs/sounds/closed.patch.yaml   version: 1
                                                  volume: 0.9
 user/mods/louder/defs/sounds/held.yaml           version: 1
-                                                 clip: clamp.held
-                                                 sound: b.wav
+                                                 cue: clamp.held
+                                                 sounds: [b.wav]
 ```
 
 ```cpp
@@ -489,7 +489,7 @@ Sim::DefinitionRegistry definitions{files};
 definitions.Load<Audio::EventSound>(
     Audio::kEventSoundDirectory, Serialise::FormatVersion{Audio::kEventSoundVersion});
 const auto *closed = definitions.Find<Audio::EventSound>("closed");
-// closed->volume is the patch's 0.9; closed->sound is still the pack's "effects/closed.wav".
+// closed->volume is the patch's 0.9; closed->sounds is still the pack's {"effects/closed.wav"}.
 ```
 
 ### Taking elements out of a list

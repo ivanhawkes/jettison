@@ -2,7 +2,7 @@
 # Rebuilds the test sounds in source/test/content/audio, synthesised here so that nothing in
 # them is anyone else's work: the four sounds the retired space sample played for its events (8c), a
 # station's hum, a music loop and a line of dialogue, of which the test content keeps two of the events'
-# sounds, the loop and the line; and the ground sample's engine. The effects are
+# sounds, the loop and the line; and the ground sample's engine and steps. The effects are
 # written as WAV straight into the test content's audio; the music is
 # written as WAV to the current directory and encoded with the reference FLAC encoder, which devenv
 # does not carry:
@@ -216,4 +216,24 @@ write(os.path.join(GROUND, 'effects', 'rover-idle.wav'), 1, engine(
     ((36.0, 1.0), (36.5, 0.5), (72.0, 0.6), (108.0, 0.35), (145.0, 0.2)), 0.5, 250, 0.6))
 write(os.path.join(GROUND, 'effects', 'rover-drive.wav'), 1, engine(
     [(110.0 * k, 1.0 / k) for k in range(1, 13)] + [(110.5, 0.4), (331.5, 0.2)], 0.6, 1800, 0.6))
-print('Wrote the rover\'s engine to', os.path.normpath(GROUND))
+
+# The ground sample's walker's steps (source/samples/ground/assets/defs/sounds), three of each so that
+# none need follow itself: a dull tap for any surface, a duller, longer one with grit in it for earth, and
+# a ringing one for the steps' metal.
+STEP = 0.25
+
+def step(thump, grit, cutoff, decay, ring=None):
+    n = int(STEP * RATE)
+    heel = [thump * math.sin(2 * math.pi * 95 * i / RATE) * math.exp(-i / (0.02 * RATE)) for i in range(n)]
+    sole = normalise(lowpass(noise(STEP), cutoff), grit)
+    out = [h + s * math.exp(-i / (decay * RATE)) for i, (h, s) in enumerate(zip(heel, sole))]
+    if ring:
+        mix_into(out, clang(STEP, ring), 0.004, 0.35)
+    return fade_ends(normalise(out, 0.6), 0.002)
+
+for take, turn in enumerate((1.0, 1.12, 0.91), start=1):
+    for surface, sound in (('common', step(1.0, 0.5, 1200 * turn, 0.03)),
+                           ('earth', step(0.8, 0.9, 600 * turn, 0.06)),
+                           ('metal', step(0.6, 0.4, 2600 * turn, 0.02, 320.0 * turn))):
+        write(os.path.join(GROUND, 'effects', f'step-{surface}-{take}.wav'), 1, sound)
+print('Wrote the rover\'s engine and the walker\'s steps to', os.path.normpath(GROUND))

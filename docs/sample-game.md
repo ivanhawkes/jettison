@@ -48,14 +48,18 @@ What it plays:
   `body.seated` ([a walker's gaits and its seat](animation.md#a-walkers-gaits-and-its-seat)). Its
   frame system gives the model its locomotion and the ground about it from the snapshot, so its feet stand
   on the steps ([feet, hands and gaze](animation.md#feet-hands-and-gaze)), and holds the tag while the
-  stroll sits it.
+  stroll sits it. Its steps sound of what they land on, by a [surface](physics.md#surfaces) on each shape and
+  data alone (`assets/defs/sounds`): the ground is `earth`, the steps and the landing `metal`, and the ramp `rubber`,
+  which has no sound of its own and so has the common one.
 
 - A lander, a vehicle of 4 t with four legs that fold under it and a hatch, stands on a pad 15 m to the
   walker's side, out of the reference frames' views: the engine's consumer of [a vehicle's moving
   parts](physics.md#a-vehicles-moving-parts) (`defs/parts/lander.yaml` and `models/lander.glb`, both made
   by `scripts/make-test-models.py`). The console works it: `sequence lander` looks at it, `lander up` and
   `lander down` fly it to hover and back to its pad (`Sample::LanderControls`, by its height), and
-  `part gear 0` and `part hatch 1` drive its parts:
+  `part gear 0` and `part hatch 1` drive its parts. Coming down onto its pad it sends the sample's own
+  [cue](cues.md#sending-and-answering), `lander.landed`, and the sample's own answer lights a lamp there that fades in a
+  second and a half (`src/PadLamp.cpp`):
 
   ```bash
   build/clang-debug/source/samples/ground/ground --run 'sequence lander' --run '@1s lander up' \
@@ -127,15 +131,15 @@ exercise. Every hook does nothing by default. These are the ones the ground samp
 
 | Hook | When the shell calls it | What the ground sample does |
 | --- | --- | --- |
-| `Register` | As the shell is made: the game's input actions | The drive keys |
+| `Register` | As the shell is made: the game's input actions, and what it listens for | The drive keys, and the lamp that answers the lander's landing |
 | `AddCommands` | As the shell is made | `lander` and `part`, which work the lander |
-| `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation and the lander's parts, before the scene's update, as the rover's front wheels are, and the rover's engine, before the shell's sound |
+| `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation and the lander's parts, before the scene's update, as the rover's front wheels are, the lander's landing and its lamp, and the rover's engine, before the shell's sound |
 | `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the rover's, the walker's and the lander's proxies, takes the drive context |
 | `Loaded` | A save loaded into the world | Finds the rover, the walker and the lander again and takes their saved controls as the last sent |
 | `WriteSave`, `ReadSave` | A save written; a save about to load | Marks its saves with a `ground` detail, and refuses a save without it |
 | `OpenUi` | Once the game UI is made | Its settings screen's data model, the player's palette and [display settings](app-shell.md#display-settings) (`ui/settings.rml`, shown by the console's `document ui/settings.rml`) |
 | `PollInput` | The input phase | Sends the rover's controls when the keys change, the walker's when its stroll does, and the lander's as its height asks |
-| `Hears` | Each event: whether the player hears it | The physics events that name the rover; the sample maps no sounds to them yet (it has no `defs/sounds`) |
+| `Hears` | Each event: whether the player hears it | The physics events that name the rover; no sound of the sample's answers them |
 | `Describe` | An entity named in the log | Names the rover, the ground and the lander |
 | `PickIn` | Where a click picks | In the ground's frame |
 | `DriveSmoke` | The render test's stages | Drives the rover ahead, then turning |
@@ -180,6 +184,9 @@ a session over the sample's content, as the shell does, and checks that:
 - the rover's engine, mixed with no device for someone at the roadside, comes higher and goes lower by
   Doppler's share of its speed, and is quieter and duller where it passes behind a wall put there; with
   `JETTISON_PASS_BY_DIR` naming a directory, both passes are written there as WAVs to listen to;
+- the walker's stroll, over its cooked clips, steps on earth, metal, rubber and earth again, each step heard: earth's
+  and metal's sounds differ from each other and from the common one, which the rubber has;
+- the lander's landing is one cue, and lights the lamp over its pad, which goes out;
 - what stands before a sound is a body between, not the sound's own, the listener's or the ground it is on.
 
 Its look is held by the `ground` [reference frame](build-and-gates.md#reference-frames): the sample

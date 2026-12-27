@@ -158,19 +158,6 @@ struct AnimationLayersComponent
 	std::vector<AnimationLayer> layers;
 };
 
-// An entity's animation tags (docs/characters.md, "Tag-based control"): dotted names that say what
-// the character is doing or feeling (face.mood.angry, speech), which its control file reads, each
-// held as many times as it was held and not let go (Animation::HoldTag), so the game and a sequence
-// may hold one tag apart. Kept as counts, the same whatever order the tags were held in: each tag by
-// its text, and each tag and each of its parents (face.mood and face for face.mood.angry) by its
-// Core::StringId's hash, with the holds under it, so a query for a parent is one lookup.
-// Presentation's, held each run: no scene file holds it.
-struct AnimationTagsComponent
-{
-	std::map<std::string, std::uint32_t, std::less<>> tags;
-	std::map<std::uint64_t, std::uint32_t> held;
-};
-
 // What an entity is saying: its line's name, which its lip-sync clip has too, and how far the voice has
 // played, in seconds, where the clip is shown by a control file's voice rule (ControlFile.h). Audio's,
 // made each frame (Audio::SoundSources::UpdateSpeech): no scene file holds it.

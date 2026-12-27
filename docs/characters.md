@@ -273,7 +273,7 @@ a sequence says what the character is doing or feeling, and the character's cont
 that looks like. It selects among the players and layers below (J53); it is not a graph, and the
 game's code can still drive a layer directly.
 
-- **Tags.** An `AnimationTagsComponent` holds an entity's tags, dotted names held as string ids
+- **Tags.** The engine's one kind of [tag](cues.md#tags): a `Cues::TagsComponent` holds an entity's tags, dotted names held as string ids
   (`face.mood.angry`, `speech`, `body.seated`); a query for `face.mood` matches every tag under
   it. Game code sets them through the component, scripts through the script API, a sequence by a
   track that holds a tag over a span ([J22](kanban/01-to-do/rendering/p4-ft-j22-cinematics-and-grading-leftovers.md)), a clip event for a time it names, and a
@@ -291,7 +291,8 @@ game's code can still drive a layer directly.
   changes the simulation; a tag that matters to gameplay is the game's own state, mirrored into the
   component.
 - **As built (J52d).**
-  - *Tags* are held, counted: `Animation::HoldTag` and `ReleaseTag`, so the game and a sequence may
+  - *Tags* are held, counted: `Cues::HoldTag` and `ReleaseTag` ([tags](cues.md#tags), out of `animation` since
+    [J157](kanban/03-done/audio-and-animation/p2-ft-j157-tags-and-cues-anything-answers.md)), so the game and a sequence may
     hold one tag apart. The component keeps each tag by its text and each tag and each of its parents
     by its `Core::StringId`'s hash with the holds under it, so `HasTag(face.mood)` is one lookup and
     the same whatever order the tags were held in.
@@ -1058,7 +1059,7 @@ built is in [lip sync](#lip-sync).
 Done on 2026-12-01 ([history](kanban/03-done/characters/p2-ft-j52d-tag-based-control.md)), but for the tags scripts and voices set, which
 are open ([roadmap](kanban/00-epics/characters/p0-ep-j52-blend-shapes-in-four-steps.md)); the ground sample's walker sits by its tag since J55.
 
-- **Delivers.** The design in [tag-based control](#tag-based-control): `AnimationTagsComponent` with hierarchical queries; tags set by code, scripts, sequence tracks, clip events and voices; the control file, its rules, layers and fades, hot-reloaded.
+- **Delivers.** The design in [tag-based control](#tag-based-control): a tags component with hierarchical queries; tags set by code, scripts, sequence tracks, clip events and voices; the control file, its rules, layers and fades, hot-reloaded.
 - **Exit criterion.**
   - The animation suite picks the same rule for a tag set every run, ties by order, matches a parent tag, and cross-fades when the winner changes.
   - A sequence's tag track turns a face from neutral to angry and back in a reference sequence.

@@ -2,15 +2,133 @@
 
 #include <jettison/audio/DrivenSounds.h>
 
+#include <algorithm>
+#include <cmath>
 #include <format>
 #include <stdexcept>
 
 #include <jettison/reflect/Reflect.h>
+#include <jettison/scene/Components.h>
+#include <jettison/scene/EventCue.h>
+#include <jettison/scene/SimProxies.h>
 #include <jettison/sim/DefinitionRegistry.h>
-#include <jettison/sim/Events.h>
+
+#include "Follow.h"
 
 namespace Jettison::Audio
 {
+namespace
+{
+// Whether a registered type is beneath the name: Physics.Picked is beneath Physics.
+bool IsTypeParent(std::string_view name)
+{
+	return std::ranges::any_of(
+	    entt::resolve(), [&](const auto &item) { return Cues::IsUnder(item.second.name(), name); });
+}
+
+
+// What is wrong with a simulation's event's sound, or nothing.
+std::string ProblemOfEvent(const EventSound &sound)
+{
+	const std::string_view event = std::string_view{sound.cue}.substr(Scene::kEventCue.size());
+	const entt::meta_type type = Reflect::Resolve(event);
+	if (!type && (!sound.at.empty() || !IsTypeParent(event)))
+		return std::format("no event type {} is registered with Reflect", event);
+	if (sound.at.empty())
+		return {};
+	const entt::meta_data at = Reflect::FindField(type, sound.at);
+	if (!at || at.type() != entt::resolve<entt::entity>())
+		return std::format("{} has no entity field {} to place the sound at", event, sound.at);
+	return {};
+}
+
+
+std::string ProblemOf(const EventSound &sound)
+{
+	if (sound.cue.empty() != sound.loop)
+		return "a sound answers a cue or loops while its tags hold, and is one of them";
+	if (sound.sounds.empty() || std::ranges::any_of(sound.sounds, &std::string::empty))
+		return "names no sound file, or an empty one";
+	for (const std::vector<std::string> *pTags : {&sound.all, &sound.any, &sound.none})
+		for (const std::string &tag : *pTags)
+			if (!Cues::IsName(tag))
+				return std::format("'{}' is not a tag", tag);
+	if (sound.swell && (sound.swell->by.empty() || !(sound.swell->full > 0.0f) ||
+	                    !(sound.swell->least >= 0.0f) || !(sound.swell->least <= 1.0f)))
+		return "swells by no value, from a share that is not from 0 to 1, or to one that is not over 0";
+	if (sound.loop)
+	{
+		if (sound.all.empty() && sound.any.empty())
+			return "loops with no tag to hold";
+		if (!sound.match.empty() || !sound.at.empty() || sound.swell)
+			return "loops, and asks what only a cue has: match, at or swell";
+		return {};
+	}
+	if (!Cues::IsName(sound.cue))
+		return std::format("'{}' is not a cue's name", sound.cue);
+	return sound.cue.starts_with(Scene::kEventCue) ? ProblemOfEvent(sound) : std::string{};
+}
+
+
+std::vector<Core::StringId> Ids(const std::vector<std::string> &tags)
+{
+	std::vector<Core::StringId> ids;
+	for (const std::string &tag : tags)
+		ids.emplace_back(tag);
+	return ids;
+}
+
+
+bool Matches(const EventSound &sound, const Cues::Cue &cue)
+{
+	return std::ranges::all_of(
+	    sound.match,
+	    [&](const auto &asked)
+	    {
+		    const auto *pName = cue.Get<std::string_view>(asked.first);
+		    return pName != nullptr && *pName == asked.second;
+	    });
+}
+
+
+float VolumeOf(const EventSound &sound, const Cues::Cue &cue)
+{
+	const double *pBy = sound.swell ? cue.Get<double>(sound.swell->by) : nullptr;
+	if (pBy == nullptr)
+		return sound.volume;
+	const auto share = static_cast<float>(std::clamp(*pBy / double{sound.swell->full}, 0.0, 1.0));
+	return sound.volume * std::lerp(sound.swell->least, 1.0f, share);
+}
+
+
+Falloff FalloffOf(const EventSound &sound)
+{
+	return {sound.minDistance, sound.maxDistance, Falloff{}.rolloff};
+}
+
+
+const Scene::WorldTransformComponent *PlaceOf(const entt::registry &scene, entt::entity entity)
+{
+	return scene.valid(entity) ? scene.try_get<Scene::WorldTransformComponent>(entity) : nullptr;
+}
+
+
+// Whether an entity, or the world for a null one, plays a loop: its condition holds, by a tag the
+// entity has itself, or by the world's alone.
+bool Loops(const Cues::TagCondition &when, const entt::registry &scene, entt::entity entity)
+{
+	const Cues::TagsComponent *pWorld = Cues::WorldTags(scene);
+	if (entity == entt::null)
+		return Cues::Holds(when, nullptr, pWorld);
+	const auto *pTags = scene.valid(entity) ? scene.try_get<Cues::TagsComponent>(entity) : nullptr;
+	const auto has = [&](Core::StringId tag) { return Cues::HasTag(*pTags, tag); };
+	return pTags != nullptr && scene.all_of<Scene::WorldTransformComponent>(entity) &&
+	       (std::ranges::any_of(when.all, has) || std::ranges::any_of(when.any, has)) &&
+	       Cues::Holds(when, pTags, pWorld);
+}
+} // namespace
+
+
 void RegisterTypes()
 {
 	static const bool registered = []
@@ -23,14 +141,22 @@ void RegisterTypes()
 		    .Value<Bus::Effects>("effects")
 		    .Value<Bus::Ui>("ui")
 		    .Value<Bus::Voice>("voice");
+		RegisterType<Swell>("Audio.Swell")
+		    .Field<&Swell::by>("by", Attribute::Saved)
+		    .Field<&Swell::least>("least", Attribute::Saved)
+		    .Field<&Swell::full>("full", Attribute::Saved);
 		RegisterType<EventSound>("Audio.EventSound")
-		    .Field<&EventSound::event>("event", Attribute::Saved)
-		    .Field<&EventSound::clip>("clip", Attribute::Saved)
-		    .Field<&EventSound::sequence>("sequence", Attribute::Saved)
-		    .Field<&EventSound::sound>("sound", Attribute::Saved)
+		    .Field<&EventSound::cue>("cue", Attribute::Saved)
+		    .Field<&EventSound::loop>("loop", Attribute::Saved)
+		    .Field<&EventSound::all>("all", Attribute::Saved)
+		    .Field<&EventSound::any>("any", Attribute::Saved)
+		    .Field<&EventSound::none>("none", Attribute::Saved)
+		    .Field<&EventSound::match>("match", Attribute::Saved)
+		    .Field<&EventSound::sounds>("sounds", Attribute::Saved)
 		    .Field<&EventSound::bus>("bus", Attribute::Saved)
 		    .Field<&EventSound::at>("at", Attribute::Saved)
 		    .Field<&EventSound::volume>("volume", Attribute::Saved)
+		    .Field<&EventSound::swell>("swell", Attribute::Saved)
 		    .Field<&EventSound::minDistance>("minDistance", Attribute::Saved)
 		    .Field<&EventSound::maxDistance>("maxDistance", Attribute::Saved)
 		    .Field<&EventSound::occlusion>("occlusion", Attribute::Saved);
@@ -59,133 +185,136 @@ EventSounds::EventSounds(const Sim::DefinitionRegistry &definitions)
 	for (const std::string &name : definitions.Names<EventSound>())
 	{
 		const EventSound &sound = *definitions.Find<EventSound>(name);
-		const int named = (sound.event.empty() ? 0 : 1) + (sound.clip.empty() ? 0 : 1) +
-		                  (sound.sequence.empty() ? 0 : 1);
-		if (named != 1)
-			throw std::runtime_error(
-			    std::format(
-			        "{}/{}: a sound is for a simulation event, a clip's or a sequence's, and names one "
-			        "of them",
-			        kEventSoundDirectory, name));
-		if (sound.event.empty())
-		{
-			if (!sound.at.empty())
-				throw std::runtime_error(
-				    std::format(
-				        "{}/{}: a clip's event is heard from its player and a sequence's flat, and is "
-				        "placed at no field",
-				        kEventSoundDirectory, name));
-			if (sound.clip.empty())
-				m_sequenceSounds[sound.sequence].push_back(sound);
-			else
-				m_clipSounds[sound.clip].push_back(sound);
-			continue;
-		}
-		const entt::meta_type type = Reflect::Resolve(sound.event);
-		if (!type)
-			throw std::runtime_error(
-			    std::format(
-			        "{}/{}: no event type {} is registered with Reflect", kEventSoundDirectory, name,
-			        sound.event));
-		entt::meta_data at;
-		if (!sound.at.empty())
-		{
-			at = Reflect::FindField(type, sound.at);
-			if (!at || at.type() != entt::resolve<entt::entity>())
-				throw std::runtime_error(
-				    std::format(
-				        "{}/{}: {} has no entity field {} to place the sound at", kEventSoundDirectory,
-				        name, sound.event, sound.at));
-		}
-		m_sounds[type.info().hash()].push_back({sound, at});
+		if (const std::string problem = ProblemOf(sound); !problem.empty())
+			throw std::runtime_error(std::format("{}/{}: {}", kEventSoundDirectory, name, problem));
+		(sound.loop ? m_loops : m_byCue[sound.cue])
+		    .push_back({sound, {Ids(sound.all), Ids(sound.any), Ids(sound.none)}});
 	}
 }
 
 
-std::size_t EventSounds::Play(
-    const Sim::SimEvent &event, AudioSystem &audio, const PositionOf &positionOf) const
+std::vector<std::string> EventSounds::CueNames() const
 {
-	const auto found = m_sounds.find(event.event.type().info().hash());
-	if (found == m_sounds.end())
-		return 0;
-	std::size_t started = 0;
-	for (const Mapped &mapped : found->second)
-	{
-		const EventSound &sound = mapped.sound;
-		std::optional<glm::dvec3> position;
-		entt::entity emitter = entt::null;
-		if (mapped.at)
-		{
-			const entt::meta_any value = mapped.at.get(event.event);
-			const auto *pEntity = value.try_cast<entt::entity>();
-			if (pEntity != nullptr && *pEntity != entt::null && positionOf)
-			{
-				emitter = *pEntity;
-				position = positionOf(emitter);
-			}
-		}
-		started += Start(sound, position, audio, emitter) ? 1 : 0;
-	}
-	return started;
-}
-
-
-std::size_t EventSounds::PlayClipEvent(
-    std::string_view name, const std::optional<glm::dvec3> &position, AudioSystem &audio) const
-{
-	return PlayNamed(m_clipSounds, name, position, audio);
-}
-
-
-std::size_t EventSounds::PlaySequenceEvent(std::string_view name, AudioSystem &audio) const
-{
-	return PlayNamed(m_sequenceSounds, name, std::nullopt, audio);
-}
-
-
-std::size_t EventSounds::PlayNamed(
-    const ByName &sounds, std::string_view name, const std::optional<glm::dvec3> &position,
-    AudioSystem &audio)
-{
-	const auto found = sounds.find(name);
-	if (found == sounds.end())
-		return 0;
-	std::size_t started = 0;
-	for (const EventSound &sound : found->second)
-		started += Start(sound, position, audio) ? 1 : 0;
-	return started;
-}
-
-
-std::size_t EventSounds::Events() const
-{
-	return m_sounds.size() + m_clipSounds.size() + m_sequenceSounds.size();
+	std::vector<std::string> names;
+	for (const auto &[cue, sounds] : m_byCue)
+		names.push_back(cue);
+	return names;
 }
 
 
 std::size_t EventSounds::Sounds() const
 {
-	std::size_t count = 0;
-	for (const auto &[type, sounds] : m_sounds)
-		count += sounds.size();
-	for (const auto &[clip, sounds] : m_clipSounds)
-		count += sounds.size();
-	for (const auto &[sequence, sounds] : m_sequenceSounds)
+	std::size_t count = m_loops.size();
+	for (const auto &[cue, sounds] : m_byCue)
 		count += sounds.size();
 	return count;
 }
 
 
-bool EventSounds::Start(
-    const EventSound &sound, const std::optional<glm::dvec3> &position, AudioSystem &audio,
-    entt::entity emitter)
+const std::string &EventSounds::Take(Answering &answering)
 {
-	const SourceHandle source =
-	    position ? audio.Play(
-	                   sound.sound, sound.bus, *position, false,
-	                   Falloff{sound.minDistance, sound.maxDistance, Falloff{}.rolloff}, sound.volume)
-	             : audio.PlayFlat(sound.sound, sound.bus, false, sound.volume);
-	audio.SetOcclusion(source, sound.occlusion, emitter);
-	return source != SourceHandle{};
+	const std::vector<std::string> &files = answering.sound.sounds;
+	if (files.size() == 1)
+		return files.front();
+
+	// Any but the last: drawn from one fewer, and past the last moved up by one.
+	const bool first = answering.last == kNoFile;
+	auto taken = static_cast<std::size_t>(
+	    m_random.Range(std::int32_t{0}, static_cast<std::int32_t>(files.size()) - (first ? 1 : 2)));
+	if (!first && taken >= answering.last)
+		++taken;
+	answering.last = taken;
+	return files[taken];
+}
+
+
+std::size_t EventSounds::Answer(
+    std::string_view listened, const Cues::Cue &cue, const Hearing &hearing)
+{
+	const auto found = m_byCue.find(listened);
+	if (found == m_byCue.end())
+		return 0;
+	const auto *pTags = hearing.scene.valid(cue.entity)
+	                        ? hearing.scene.try_get<Cues::TagsComponent>(cue.entity)
+	                        : nullptr;
+	const Cues::TagsComponent *pWorld = Cues::WorldTags(hearing.scene);
+	const auto answers = [&](const Answering &answering)
+	{ return Cues::Holds(answering.when, pTags, pWorld) && Matches(answering.sound, cue); };
+	const bool met = std::ranges::any_of(
+	    found->second,
+	    [&](const Answering &answering)
+	    { return !answering.sound.match.empty() && answers(answering); });
+
+	std::size_t started = 0;
+	for (Answering &answering : found->second)
+	{
+		const EventSound &sound = answering.sound;
+		if (sound.match.empty() == met || !answers(answering))
+			continue;
+		std::optional<glm::dvec3> position;
+		entt::entity emitter = entt::null;
+		if (!sound.at.empty())
+		{
+			const auto *pEntity = cue.Get<entt::entity>(sound.at);
+			if (pEntity != nullptr && *pEntity != entt::null && hearing.positionOf)
+			{
+				emitter = *pEntity;
+				position = hearing.positionOf(emitter);
+			}
+		}
+		else
+		{
+			const Scene::WorldTransformComponent *pPlace = PlaceOf(hearing.scene, cue.entity);
+			if (pPlace != nullptr)
+				emitter = Scene::CarriedBy(hearing.scene, cue.entity).simEntity;
+			if (cue.place || pPlace != nullptr)
+				position = cue.place ? *cue.place : glm::dvec3{pPlace->matrix[3]};
+		}
+		const std::string &file = Take(answering);
+		const float volume = VolumeOf(sound, cue);
+		const SourceHandle source =
+		    position ? hearing.audio.Play(file, sound.bus, *position, false, FalloffOf(sound), volume)
+		             : hearing.audio.PlayFlat(file, sound.bus, false, volume);
+		hearing.audio.SetOcclusion(source, sound.occlusion, emitter);
+		started += source != SourceHandle{} ? 1 : 0;
+	}
+	return started;
+}
+
+
+void EventSounds::UpdateLoops(const entt::registry &scene, AudioSystem &audio)
+{
+	if (m_loops.empty())
+		return;
+	std::erase_if(
+	    m_looping,
+	    [&](const auto &item)
+	    {
+		    const auto &[key, source] = item;
+		    if (Loops(m_loops[key.first].when, scene, key.second))
+			    return false;
+		    audio.Stop(source, kFadeSeconds);
+		    return true;
+	    });
+	for (std::size_t index = 0; index < m_loops.size(); ++index)
+	{
+		Answering &loop = m_loops[index];
+		const EventSound &sound = loop.sound;
+		if (Loops(loop.when, scene, entt::null) && !m_looping.contains({index, entt::null}))
+			m_looping[{index, entt::null}] = audio.PlayFlat(Take(loop), sound.bus, true, sound.volume);
+		for (const entt::entity entity : scene.view<const Cues::TagsComponent>())
+		{
+			if (!Loops(loop.when, scene, entity))
+				continue;
+			const glm::dmat4 &world = scene.get<Scene::WorldTransformComponent>(entity).matrix;
+			const auto [playing, fresh] = m_looping.try_emplace({index, entity});
+			if (fresh)
+				playing->second = audio.Play(
+				    Take(loop), sound.bus, glm::dvec3{world[3]}, true, FalloffOf(sound), sound.volume,
+				    kFadeSeconds);
+			Follow(
+			    audio, playing->second, world, Scene::CarriedBy(scene, entity), sound.occlusion);
+		}
+	}
 }
 } // namespace Jettison::Audio

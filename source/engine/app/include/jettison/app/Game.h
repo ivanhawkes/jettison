@@ -26,6 +26,10 @@ namespace Jettison::Core
 {
 class Config;
 }
+namespace Jettison::Cues
+{
+class CueQueue;
+}
 namespace Jettison::Ecs
 {
 class Scheduler;
@@ -193,6 +197,12 @@ class Shell
 		return nullptr;
 	}
 
+	// What happens, for presentation to answer (docs/cues.md): the shell sends the events the player
+	// hears, the clips' and the sequences' and the scene's tags', and delivers them all in the
+	// presentation phase (the system cues.deliver); the game sends its own, and listens (Game::Register)
+	// for any.
+	virtual Cues::CueQueue &Cues() = 0;
+
 	// An input context of the game's, which the shell keeps over its own and under the console's; an
 	// empty name for none.
 	virtual void SetGameContext(std::string_view context) = 0;
@@ -324,8 +334,9 @@ class Game
 	// The presentation phase, before the game UI lays out.
 	virtual void UpdateUi(Shell &shell);
 
-	// Whether the player hears an event, whose sound the shell then plays (audio/EventSounds.h): one
-	// about what they follow, as the game names it (EventEntity). None, the default.
+	// Whether the player hears an event, which the shell then sends as a cue (Scene::SendEvent), for its
+	// sound (audio/EventSounds.h) and whatever else answers it: one about what they follow, as the game
+	// names it (EventEntity). None, the default.
 	virtual bool Hears(const Sim::SimEvent &event) const;
 
 	// An entity as the log names it, where the game names it; none leaves it to the shell, which

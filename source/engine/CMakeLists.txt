@@ -12,6 +12,8 @@ add_subdirectory(time)
 add_subdirectory(jobs)
 add_subdirectory(reflect)
 add_subdirectory(vfs)
+# Presentation's tags and cues, down here for animation, whose control files read the tags.
+add_subdirectory(cues)
 
 # Data. geometry is the cook's and the model loaders' reading of a glTF file, and the material files
 # both read through serialise.

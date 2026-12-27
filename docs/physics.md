@@ -117,6 +117,14 @@ with a size, point or offset that is not finite or reaches past 10^7 m, before J
 float shape is held to a metre out there, and Jolt's convex builder overflows past it. Bodies and
 saves name shapes, so a world a save is loaded into has to define the same ones.
 
+#### Surfaces
+
+A shape may name its `surface`, the game's own word for what it is of (`metal`, `gravel`), and so may each part of a
+compound; a part that names none has its compound's. It is presentation's to read, for what a footstep sounds like
+([cues](cues.md#cues)): `SnapshotPicker::SurfaceOf` gives a body's by the part a pick hit. No step reads it, and being the
+shape's definition it is in no save, snapshot or hash. A baked collision file has none yet, so a body that needs one
+is of a shape written as data or code; a mesh has one name for all its triangles.
+
 ### A model's collision shape
 
 A body drawn from a model collides as a shape baked from the model into a file of its own, its

@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-#include <jettison/animation/Playback.h>
+#include <jettison/cues/CueQueue.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
@@ -713,6 +713,12 @@ TEST_CASE("Sequence: a player plays its file over the camera's rig, hears its ev
 		SequenceSystem system{resources};
 		std::vector<SequenceEventFired> events;
 
+		// The tag its track holds, taken once and let go once over the frames.
+		Cues::CueQueue cues;
+		Cues::SendTagsTo(registry, &cues);
+		std::vector<std::string> told;
+		cues.Listen("tag", [&](const Cues::Cue &cue) { told.emplace_back(cue.name); });
+
 		// Until it is in, the player waits, and the camera is the rig's.
 		rig();
 		system.Update(registry, 0.1, &events);
@@ -737,10 +743,10 @@ TEST_CASE("Sequence: a player plays its file over the camera's rig, hears its ev
 		CHECK(events[0].name == "early");
 
 		// 1.5 s in, within its tag track's span, the ship holds the track's tag.
-		const Animation::AnimationTagsComponent *pTags =
-		    registry.try_get<Animation::AnimationTagsComponent>(ship);
+		const Cues::TagsComponent *pTags =
+		    registry.try_get<Cues::TagsComponent>(ship);
 		REQUIRE(pTags != nullptr);
-		CHECK(Animation::HasTag(*pTags, Core::StringId{"face.mood.angry"}));
+		CHECK(Cues::HasTag(*pTags, Core::StringId{"face.mood.angry"}));
 
 		// To its end: the cut heard once, the camera the rig's again with its own field of view, and
 		// the player gone.
@@ -754,7 +760,12 @@ TEST_CASE("Sequence: a player plays its file over the camera's rig, hears its ev
 		CHECK(events[1].name == "cut");
 		CHECK(registry.get<CameraPoseComponent>(camera).position == game.position);
 		CHECK(registry.get<CameraPoseComponent>(camera).verticalFovDegrees == 0.0f);
-		CHECK(registry.get<Animation::AnimationTagsComponent>(ship).tags.empty());
+		CHECK(registry.get<Cues::TagsComponent>(ship).tags.empty());
+		cues.Deliver();
+		CHECK(
+		    told ==
+		    std::vector<std::string>{"tag.held.face.mood.angry", "tag.released.face.mood.angry"});
+		Cues::SendTagsTo(registry, nullptr);
 
 		// A role bound to no entity yet is waited for before the start, and stops it once it is gone.
 		auto &waiting = registry.emplace<SequencePlayerComponent>(camera);

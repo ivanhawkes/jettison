@@ -22,7 +22,7 @@ Speech in words on the screen, and sounds that matter named, for whoever cannot 
   as long as it takes to read.
 - **Long lines** in parts, timed by the voice, two rows at most.
 - **Who speaks**, by name, and by which way when they are out of sight.
-- **Sounds with words**: a line may answer a [cue](../audio-and-animation/p2-ft-j157-tags-and-cues-anything-answers.md) as a
+- **Sounds with words**: a line may answer a [cue](../../03-done/audio-and-animation/p2-ft-j157-tags-and-cues-anything-answers.md) as a
   sound does, off by default.
 - **For films and shots** too: a film has no subtitles today ([video](../../../video.md)).
 - **The engine gives** the timing and the text; the game styles it and decides where it goes. A size and a backing are

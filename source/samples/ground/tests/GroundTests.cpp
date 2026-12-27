@@ -32,6 +32,7 @@
 #include <jettison/animation/ControlFile.h>
 #include <jettison/animation/Playback.h>
 #include <jettison/animation/RigLoader.h>
+#include <jettison/app/Footing.h>
 #include <jettison/app/Game.h>
 #include <jettison/app/Obstruction.h>
 #include <jettison/app/PoseParts.h>
@@ -41,6 +42,8 @@
 #include <jettison/console/Console.h>
 #include <jettison/core/Bytes.h>
 #include <jettison/core/File.h>
+#include <jettison/cues/CueQueue.h>
+#include <jettison/cues/Tags.h>
 #include <jettison/host/Session.h>
 #include <jettison/input/Actions.h>
 #include <jettison/jobs/IoWorker.h>
@@ -608,6 +611,12 @@ class TestShell final : public App::Shell
 	}
 
 
+	Cues::CueQueue &Cues() override
+	{
+		return cues;
+	}
+
+
 	void SetGameContext(std::string_view context) override
 	{
 		input.PushContext(context);
@@ -675,6 +684,7 @@ class TestShell final : public App::Shell
 	Resource::ResourceManager resources{assets, worker, {.hotReload = false, .pollInterval = {}}};
 	Scene::Scene scene{&resources};
 	Input::InputSystem input;
+	Cues::CueQueue cues;
 	Sim::Snapshot snapshot;
 	std::string palette{"mocha"};
 
@@ -969,8 +979,7 @@ TEST_CASE("Ground: the walker stands, walks, runs and sits, from its speed and i
 	CHECK(player().clipName == "Sit");
 	CHECK(player().blendSpace.empty());
 	CHECK(
-	    Animation::HasTag(
-	        scene.get<Animation::AnimationTagsComponent>(model), Core::StringId{"body.seated"}));
+	    Cues::HasTag(scene.get<Cues::TagsComponent>(model), Core::StringId{"body.seated"}));
 	CHECK(glm::length(velocity()) < 0.01f);
 
 	// It went away from the rover, along the world's +Z, the stroll's 14 m.
@@ -1701,4 +1710,138 @@ TEST_CASE(
 	CHECK_FALSE(between({5.0, 0.0, 10.0}, entt::null, entt::null));
 	CHECK(between({5.0, -0.5, 10.0}, entt::null, entt::null));
 	CHECK_FALSE(between({5.0, 0.4, 0.0}, entt::null, entt::null));
+}
+
+
+TEST_CASE("Ground: the walker's steps sound of the ground, the metal steps and, on neither, of any")
+{
+	TestShell shell;
+	shell.world.ShowInSnapshots<Physics::Body>();
+	Sample::GroundGame game;
+	game.Register(shell);
+	game.SceneLoaded(shell);
+	const Scene::SceneUpdateSystem update{&shell.resources};
+	entt::registry &scene = shell.scene.Registry();
+	for (int load = 0; load < 3; ++load)
+	{
+		update.Update(scene, 0.0f);
+		shell.worker.WaitIdle();
+		shell.resources.Update();
+	}
+	Audio::RegisterTypes();
+	Sim::DefinitionRegistry definitions{shell.assets};
+	definitions.Load<Audio::EventSound>(
+	    Audio::kEventSoundDirectory, Serialise::FormatVersion{Audio::kEventSoundVersion});
+
+	// What a cue of a step on a surface sounds like, a named one's first or, given one, its next.
+	const auto heard = [&](Audio::EventSounds &sounds, std::string_view surface)
+	{
+		Audio::AudioSystem audio{shell.assets, {.output = Audio::Output::None}};
+		Cues::Cue step{.name = "foot.left"};
+		if (!surface.empty())
+			step.Add(App::kSurfaceValue, surface);
+		CHECK(sounds.Answer("foot", step, {audio, scene, {}}) == 1);
+		CHECK(audio.Problems() == 0);
+		std::vector<float> mixed(std::size_t{Audio::kMixChannels} * Audio::kMixRate / 4);
+		audio.Mix(mixed);
+		return mixed;
+	};
+	const auto first = [&](std::string_view surface)
+	{
+		Audio::EventSounds sounds{definitions};
+		return heard(sounds, surface);
+	};
+	CHECK(first("earth") != first("metal"));
+	CHECK(first("rubber") == first(""));
+	CHECK(first("earth") != first(""));
+	CHECK(first("metal") != first(""));
+	Audio::EventSounds walked{definitions};
+	CHECK(heard(walked, "metal") != heard(walked, "metal"));
+
+	// The stroll, its steps answered as the shell answers them.
+	Audio::EventSounds sounds{definitions};
+	Audio::AudioSystem audio{shell.assets, {.output = Audio::Output::None}};
+	auto &physics = dynamic_cast<Physics::PhysicsWorld &>(
+	    *shell.world.FindService(Physics::PhysicsWorld::kServiceName));
+	const Physics::SnapshotPicker picker{physics};
+	std::vector<std::string> on;
+	double fastest = 0.0;
+	std::size_t started = 0;
+	REQUIRE(sounds.CueNames() == std::vector<std::string>{"foot"});
+	shell.cues.Listen(
+	    "foot",
+	    [&](const Cues::Cue &cue)
+	    {
+		    const auto *pSurface = cue.Get<std::string_view>(App::kSurfaceValue);
+		    REQUIRE(pSurface != nullptr);
+		    if (on.empty() || on.back() != *pSurface)
+			    on.emplace_back(*pSurface);
+		    fastest = std::max(fastest, *cue.Get<double>(App::kSpeedValue));
+		    started += sounds.Answer("foot", cue, {audio, scene, {}});
+	    });
+	std::vector<Scene::ClipEventFired> events;
+	std::size_t steps = 0;
+	while (shell.snapshot.time < 8.0)
+	{
+		Frame(game, shell);
+		game.AnimateWalker(scene, shell);
+		events.clear();
+		update.Update(scene, static_cast<float>(kStep), &events);
+		const App::Footing footing{picker, shell.snapshot, shell.snapshot, 1.0, Sample::GroundFrame()};
+		for (const Scene::ClipEventFired &event : events)
+			App::SendClipEvent(shell.cues, scene, event, &footing);
+		steps += static_cast<std::size_t>(std::ranges::count_if(
+		    events, [](const Scene::ClipEventFired &event) { return event.name.starts_with("foot."); }));
+		shell.cues.Deliver();
+	}
+	CHECK(on == std::vector<std::string>{"earth", "metal", "rubber", "earth"});
+	CHECK(fastest == doctest::Approx(3.5).epsilon(0.05));
+	CHECK(steps > 10);
+	CHECK(started == steps);
+	CHECK(audio.Problems() == 0);
+}
+
+
+TEST_CASE("Ground: the lander's landing is the sample's own cue, and lights the sample's own lamp")
+{
+	TestShell shell;
+	Sample::GroundGame game;
+	game.Register(shell);
+	game.SceneLoaded(shell);
+	Console::Console console;
+	game.AddCommands(console, shell);
+	Ecs::Scheduler frame;
+	for (const char *name : {"camera.rig", "camera.sequence", "scene.update", "audio.update"})
+		frame.Register({name, Ecs::TickPhase::Presentation, {}, {}, [](entt::registry &, double) {}});
+	game.RegisterFrame(frame, shell);
+	int landings = 0;
+	shell.cues.Listen("lander", [&](const Cues::Cue &) { ++landings; });
+	entt::registry &scene = shell.scene.Registry();
+	const auto lights = [&]
+	{ return scene.view<const Scene::LightComponent, const Scene::BuiltComponent>(); };
+	const auto run = [&](double seconds)
+	{
+		std::size_t lit = 0;
+		for (int step = 0; step < static_cast<int>(seconds / kStep); ++step)
+		{
+			Frame(game, shell);
+			frame.Run(Ecs::TickPhase::Presentation, scene, kStep);
+			shell.cues.Deliver();
+			for (const entt::entity light : lights())
+			{
+				CHECK(
+				    scene.get<Scene::TransformComponent>(light).translation.x == doctest::Approx(-12.0));
+				++lit;
+			}
+		}
+		return lit;
+	};
+	CHECK(run(1.0) == 0);
+	console.Execute("lander up");
+	CHECK(run(4.0) == 0);
+	CHECK(landings == 0);
+	console.Execute("lander down");
+	CHECK(run(8.0) > 60);
+	CHECK(landings == 1);
+	CHECK(lights().begin() == lights().end());
 }

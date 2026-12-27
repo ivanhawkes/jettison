@@ -2,10 +2,12 @@
 # a stroll, a game of no space composed into the shell (App::Game). It links the shell alone, and the smoke test runs it.
 add_library(jettison_sample_ground STATIC
 	include/jettison/sample/GroundGame.h
+	include/jettison/sample/PadLamp.h
 	include/jettison/sample/RoverInput.h
 	src/Ground.cpp
 	src/Ground.h
 	src/GroundGame.cpp
+	src/PadLamp.cpp
 	src/Rover.cpp
 	src/Rover.h
 	src/RoverInput.cpp

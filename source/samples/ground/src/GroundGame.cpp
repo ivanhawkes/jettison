@@ -17,6 +17,7 @@
 #include <jettison/console/Console.h>
 #include <jettison/core/Log.h>
 #include <jettison/core/Text.h>
+#include <jettison/cues/Tags.h>
 #include <jettison/ecs/Scheduler.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/Parts.h>
@@ -155,6 +156,7 @@ GroundGame::GroundGame()
 void GroundGame::Register(App::Shell &shell)
 {
 	m_input.emplace(shell.Input());
+	m_padLamp.Listen(shell);
 }
 
 
@@ -198,7 +200,7 @@ void GroundGame::RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell)
 	    Ecs::TickPhase::Presentation,
 	    Ecs::Access::Of<>()
 	        .Writing<
-	            Animation::LocomotionComponent, Animation::AnimationTagsComponent,
+	            Animation::LocomotionComponent, Cues::TagsComponent,
 	            Animation::PoseTargetsComponent>(),
 	    {},
 	    [this, &shell](entt::registry &scene, double /*deltaTime*/) { AnimateWalker(scene, shell); }};
@@ -217,6 +219,15 @@ void GroundGame::RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell)
 	    }};
 	lander.before = {"scene.update"};
 	frame.Register(std::move(lander));
+	Ecs::SystemDescription landing{
+	    "ground.landing",
+	    Ecs::TickPhase::Presentation,
+	    Ecs::Access::Of<>().Writing<Scene::LightComponent, Scene::TransformComponent>(),
+	    {},
+	    [this, &shell](entt::registry &scene, double deltaTime)
+	    { m_padLamp.Update(scene, shell, m_lander, deltaTime); }};
+	landing.before = {"scene.update"};
+	frame.Register(std::move(landing));
 	Ecs::SystemDescription engine{
 	    "ground.engine",
 	    Ecs::TickPhase::Presentation,
@@ -468,11 +479,10 @@ void GroundGame::AnimateWalker(entt::registry &scene, const App::Shell &shell)
 	const bool seated = StrollAt(snapshot.time).seated;
 	if (seated == m_seated)
 		return;
-	auto &tags = scene.get_or_emplace<Animation::AnimationTagsComponent>(m_walkerModel);
 	if (seated)
-		Animation::HoldTag(tags, kSeatedTag);
+		Cues::HoldTag(scene, m_walkerModel, kSeatedTag);
 	else
-		Animation::ReleaseTag(tags, kSeatedTag);
+		Cues::ReleaseTag(scene, m_walkerModel, kSeatedTag);
 	m_seated = seated;
 }
 

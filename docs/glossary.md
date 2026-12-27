@@ -144,6 +144,11 @@ Each finding is answered with a fix or with evidence, in up to three rounds, the
 open. See [build and
 gates](build-and-gates.md#cross-review).
 
+### Cue
+
+A moment in presentation, by a dotted name, that whoever listens for the name answers (`Cues::Cue`): a footfall, a
+tag taken, a simulation [event](#event) the player hears. See [Tags and cues](cues.md).
+
 ### Data model
 
 A UI document's view of the game's data (`Ui::DataModel`): named variables the document reads, as in
@@ -748,6 +753,11 @@ A named function run once per phase of a frame, or once per step for the simulat
 (`Ecs::SystemDescription`). It declares the components it reads and writes, and its order by `after`
 and `before`; otherwise registration order decides. Simulation systems are registered with the world
 and may declare a [quiet](#quiet-step). See [Simulation](simulation.md).
+
+### Tag
+
+A dotted name that says what is so of an entity or the world in presentation, for as long as it is held
+(`Cues::HoldTag`): `body.seated`. See [Tags and cues](cues.md).
 
 ### Test content
 

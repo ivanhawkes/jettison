@@ -320,14 +320,14 @@ TEST_CASE("Mounts: a data mod in the user's directory changes the content's defi
 	scratch.Put("content/mod.yaml", "version: 1\nname: Content\nrelease: 1.0.0\nengine: 0.1.0\n");
 	scratch.Put(
 	    "content/defs/sounds/closed.yaml",
-	    "version: 1\nclip: clamp.closed\nsound: effects/closed.wav\nvolume: 0.5\n");
-	scratch.Put("content/defs/sounds/opened.yaml", "version: 1\nclip: clamp.opened\nsound: a.wav\n");
+	    "version: 1\ncue: clamp.closed\nsounds: [effects/closed.wav]\nvolume: 0.5\n");
+	scratch.Put("content/defs/sounds/opened.yaml", "version: 1\ncue: clamp.opened\nsounds: [a.wav]\n");
 	Vfs::WritePack(scratch.Path("content"), scratch.Path("content.pack"));
 
 	// A mod that makes one louder and adds another.
 	scratch.Put("user/mods/louder/defs/sounds/closed.patch.yaml", "version: 1\nvolume: 0.9\n");
 	scratch.Put(
-	    "user/mods/louder/defs/sounds/held.yaml", "version: 1\nclip: clamp.held\nsound: b.wav\n");
+	    "user/mods/louder/defs/sounds/held.yaml", "version: 1\ncue: clamp.held\nsounds: [b.wav]\n");
 
 	Vfs::FileSystem files;
 	App::MountAssets(files, scratch.Path("engine"), scratch.Path("content.pack"), scratch.Path("user"));
@@ -340,7 +340,7 @@ TEST_CASE("Mounts: a data mod in the user's directory changes the content's defi
 	const auto *closed = definitions.Find<Audio::EventSound>("closed");
 	REQUIRE(closed != nullptr);
 	CHECK(closed->volume == 0.9f);
-	CHECK(closed->sound == "effects/closed.wav");
+	CHECK(closed->sounds == std::vector<std::string>{"effects/closed.wav"});
 
 	// The other is the pack's.
 	CHECK(definitions.Find<Audio::EventSound>("opened")->volume == 1.0f);

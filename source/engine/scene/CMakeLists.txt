@@ -6,6 +6,7 @@ jettison_add_module(scene
 	DEPENDS
 		animation
 		core
+		cues
 		geometry
 		jobs
 		math
@@ -17,6 +18,7 @@ jettison_add_module(scene
 	HEADERS
 		include/jettison/scene/CameraRigs.h
 		include/jettison/scene/Components.h
+		include/jettison/scene/EventCue.h
 		include/jettison/scene/Scene.h
 		include/jettison/scene/SceneSystems.h
 		include/jettison/scene/Sequence.h
@@ -24,6 +26,7 @@ jettison_add_module(scene
 		include/jettison/scene/SimProxies.h
 	SOURCES
 		src/CameraRigs.cpp
+		src/EventCue.cpp
 		src/Light.cpp
 		src/Rail.h
 		src/Scene.cpp
@@ -33,6 +36,7 @@ jettison_add_module(scene
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/CameraRigTests.cpp
+		tests/EventCueTests.cpp
 		tests/SceneTests.cpp
 		tests/SequenceTests.cpp
 		tests/SimProxiesTests.cpp

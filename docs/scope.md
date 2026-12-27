@@ -23,7 +23,7 @@ engine reads is text, plainly described and strictly checked, and code that need
 
 Each job has one way in, light and open to extension: a game adds its own kinds by the calls the engine's own use, and may
 always go past the data to the code beneath. Data is a convenience over the calls and never the only route, and nothing
-dictates how a thing must be authored (the user's, 2026-12-27; [J157](kanban/01-to-do/audio-and-animation/p2-ft-j157-tags-and-cues-anything-answers.md)
+dictates how a thing must be authored (the user's, 2026-12-27; [J157](kanban/03-done/audio-and-animation/p2-ft-j157-tags-and-cues-anything-answers.md)
 is the first card made by it).
 
 The rows below that are Out only because no game needed them are being judged again
@@ -236,7 +236,7 @@ How: [rendering](rendering.md), and
 | Light units, exposure | Open | Real units, and a camera that adapts; one fixed exposure today ([J133b](kanban/01-to-do/rendering/p2-ft-j133b-exposure-and-light-units.md)) |
 | Light shapes, beam profiles, patterns | Open | Tubes and panels, IES files and gobos ([J133c](kanban/01-to-do/rendering/p2-ft-j133c-light-shapes-profiles-patterns.md)) |
 | Decals | Open | Boxes laid over surfaces, listed by cluster as the lights are ([J133d](kanban/01-to-do/rendering/p4-ft-j133d-decals.md)) |
-| Sounds by surface type | Open | Footsteps first ([J142](kanban/01-to-do/audio-and-animation/p4-ft-j142-footsteps-by-surface.md)) |
+| Sounds by surface type | In | A surface named on a shape or a part of it, and a step's sound by it ([surfaces](physics.md#surfaces), [J142](kanban/03-done/audio-and-animation/p4-ft-j142-footsteps-by-surface.md)) |
 | Terrain, foliage, water | Open | Terrain is [designed](terrain.md) and its first step next; the rest is for the games after Manifest ([J136](kanban/00-epics/rendering/p6-ep-j136-ground-plants-and-water.md)); a few pot plants first ([J133e](kanban/01-to-do/rendering/p4-ft-j133e-pot-plants.md)) |
 | Skin and eyes | In | Pre-integrated skin ([skin](rendering.md#skin)); an eye material, for portraits ([J58b](kanban/03-done/characters/p2-ft-j58b-the-eye-material-and-its-overlays.md)) |
 | Hair | Open | Alpha-tested cards, the engine's first alpha-tested materials ([J59](kanban/00-epics/characters/p6-ep-j59-hair-cards-and-alpha-tested-materials.md)); strands out |
@@ -283,10 +283,10 @@ How: [audio](audio.md).
 | --- | --- | --- |
 | Positional sound, buses, music decoded as it plays | In | miniaudio behind an engine interface, listener-relative in double precision |
 | Doppler, sounds that follow a drive, and occlusion | In | [J21](kanban/03-done/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md): an engine's, a thruster's or a door motor's loop as data; how far sound carries, a vacuum's silence included, is the game's |
-| Tags and cues | Open | One way to say what is so and what happens, which sounds and the rest answer ([J157](kanban/01-to-do/audio-and-animation/p2-ft-j157-tags-and-cues-anything-answers.md)) |
+| Tags and cues | In | One way to say what is so and what happens, which sounds and the rest answer ([J157](kanban/03-done/audio-and-animation/p2-ft-j157-tags-and-cues-anything-answers.md)) |
 | Ducking | In | Music gives way to speech, by rules a game writes as data ([J147](kanban/03-done/audio-and-animation/p3-ft-j147-music-lowered-under-speech.md)) |
 | Reverb | Open | By the room the listener is in ([J148](kanban/01-to-do/audio-and-animation/p4-ft-j148-the-sound-of-a-room.md)) |
-| Sounds for simulation events | In | A game maps events to sounds as data |
+| Sounds for cues | In | A game maps events, clips' events and any cue of its own to sounds as data |
 
 ## Animation and cinematics
 

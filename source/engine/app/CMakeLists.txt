@@ -8,6 +8,7 @@ jettison_add_module(app
 		audio
 		console
 		core
+		cues
 		devtools
 		ecs
 		host
@@ -30,6 +31,7 @@ jettison_add_module(app
 		include/jettison/app/AppArguments.h
 		include/jettison/app/DisplaySettings.h
 		include/jettison/app/Fonts.h
+		include/jettison/app/Footing.h
 		include/jettison/app/Game.h
 		include/jettison/app/Mounts.h
 		include/jettison/app/Obstruction.h
@@ -43,6 +45,7 @@ jettison_add_module(app
 		src/DisplayControl.cpp
 		src/DisplayControl.h
 		src/Fonts.cpp
+		src/Footing.cpp
 		src/FramePacer.h
 		src/Game.cpp
 		src/GlfwInput.cpp
@@ -65,6 +68,7 @@ jettison_add_module(app
 		tests/DisplaySettingsTests.cpp
 		tests/Fixture.h
 		tests/FontsTests.cpp
+		tests/FootingTests.cpp
 		tests/GameTests.cpp
 		tests/GlfwInputTests.cpp
 		tests/MountsTests.cpp

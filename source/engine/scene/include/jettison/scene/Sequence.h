@@ -132,7 +132,7 @@ struct SequenceFadeKey
 };
 
 // A tag track (docs/characters.md, "Tag-based control"): the tag a role's entity holds while the
-// sequence's time is from start until end (Animation::AnimationTagsComponent).
+// sequence's time is from start until end (Cues::HoldTag).
 struct SequenceTag
 {
 	std::size_t role{kNoRole};

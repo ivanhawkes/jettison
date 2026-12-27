@@ -38,7 +38,7 @@ Several materials on one ground, painted, each running into the next (asked for 
 - **Streaming its textures:** the level wanted worked out from metres a repeat. Today a program that projects has
   every level held.
 - **The surface's name:** the strongest material of each square, in the collision shape, for
-  [footsteps](../audio-and-animation/p4-ft-j142-footsteps-by-surface.md) and
+  [footsteps](../../03-done/audio-and-animation/p4-ft-j142-footsteps-by-surface.md) and
   [wheels](../simulation/p3-ft-j152-wheeled-vehicles.md).
 
 **Done when** the sample has grass, gravel, rock and a track painted in Blender, no seam at a join, a cast that names

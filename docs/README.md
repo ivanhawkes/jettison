@@ -35,7 +35,8 @@ its limits and the backlog items that would lift them.
 | [Rendering](rendering.md) | The frame, clustered lights, sun shadows, the environment, atmospheres, materials, models, cameras and the Vulkan backend (`render`) |
 | [Transparency, particles and post-processing](rendering-effects.md) | Glass, particles, ambient occlusion, bloom, masks, outlines and colour grading (`render`) |
 | [UI, input and localisation](ui.md) | Input actions and bindings, the game UI (RmlUi), the console and dev tools (ImGui), string tables and languages (`ui`, `console`, `devtools`, `input`) |
-| [Audio](audio.md) | Buses, sources, positioned and event sounds (`audio`) |
+| [Tags and cues](cues.md) | What is so and what has just happened, by name, which sounds, animation and a game's code answer (`cues`) |
+| [Audio](audio.md) | Buses, sources, positioned sounds, and sounds that answer cues (`audio`) |
 | [Video](video.md) | Films on screens in the world: AV1 and Opus from WebM, the clock, colour and untrusted files (`video`) |
 | [Animation and cinematics](animation.md) | Clips, rigs, clip files and events, and sequences (`animation`, `scene`) |
 | [Runtime: core and platform](runtime.md) | Start-up, logging, assertions, configuration, handles, user directories, the CPU check, crash reports, the I/O worker and profiling (`core`, `platform`, `jobs`, `profile`) |

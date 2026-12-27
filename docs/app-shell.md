@@ -59,7 +59,7 @@ nothing by default, so a game overrides only those it needs. It reads and drives
 | `OpenUi` | Once the game UI exists | Adds its data models and documents ([UI](ui.md)) |
 | `PollInput`, `Back` | Each frame's input phase; on Escape | Reads its actions and sends commands; closes what it has open |
 | `UpdateUi` | Each frame's presentation phase | Refreshes its screens |
-| `Hears` | Each event of the steps | Says whether the player hears its sound |
+| `Hears` | Each event of the steps | Says whether it is a [cue](cues.md), so whether its sound is heard |
 | `Describe` | When the log names an entity | Gives the name; none leaves it to the shell |
 | `PickIn` | On a click | Says which physics frame a click picks in; none means the shell does not pick |
 | `WriteSave`, `ReadSave`, `Loaded` | Saving; before a load replaces the world; after it has | Adds its sections and details; refuses a save not its own; applies what it read |
@@ -156,7 +156,7 @@ flowchart LR
         y1["sim.sync"] --> y2["sim.events"]
     end
     subgraph Presentation
-        p1["scene.update"] --> p2["camera.rig"] --> p3["camera.sequence"] --> p4["audio.update"]
+        p1["scene.update"] --> p2["camera.rig"] --> p3["camera.sequence"] --> pc["cues.deliver"] --> p4["audio.update"]
         p4 --> p5["scene.debug"] --> p6["shell.bodies"] --> p7["resource.update"]
         p7 --> p8["scripts.reload"] --> p9["render.reload"] --> p10["shell.ui"] --> p11["shell.marks"]
         p11 --> p12["ui.update"]
@@ -173,10 +173,11 @@ flowchart LR
 | `shell.pick` | Picks a click, and what the cursor is over for its outline, against the snapshots, reaching 50 km ([picking](physics.md#picking)) |
 | `sim.step` | Advances the stepper by the frame's time: zero or more [fixed steps](glossary.md#fixed-step) |
 | `sim.sync` | Places the proxies between the last two snapshots (`Scene::SyncSimProxies`) |
-| `sim.events` | Gives each event to the scripts, the event sounds and the pick (logged as `Picked … at … m` or `Picked nothing`) |
+| `sim.events` | Gives each event to the scripts, to the [cues](cues.md) if `Game::Hears` it, and to the pick (logged as `Picked … at … m` or `Picked nothing`) |
 | `scene.update` | World transforms, animation and rigs ([scenes](scene.md), [animation](animation.md)) |
 | `camera.rig`, `camera.sequence` | The orbit and pilot cameras, then a cinematic over them |
-| `audio.update` | The listener at the camera, clip events, sources, driven sounds and the mixer ([audio](audio.md)); a game sets a driven sound's drive before it |
+| `cues.deliver` | The listener at the camera, the clips' and sequences' events sent as cues, and every cue sent so far answered ([when](cues.md#when-cues-are-delivered)) |
+| `audio.update` | Loops, sources, driven sounds and the mixer ([audio](audio.md)); a game sets a driven sound's drive before it |
 | `scene.debug` | Each mesh's axes and each light, when F2 shows them |
 | `shell.bodies` | The bodies of the frame the game picks in, as Jolt has their shapes, when the Scene panel's Physics bodies or `bodies on` shows them ([seeing the bodies](physics.md#seeing-the-bodies)) |
 | `resource.update` | Finishes loads and hot reloads, so a reloaded file draws this frame |

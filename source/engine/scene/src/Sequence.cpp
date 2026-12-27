@@ -480,7 +480,7 @@ Sequence ReadSequence(std::string_view text, std::string_view name)
 	std::ranges::stable_sort(sequence.events, {}, &SequenceEvent::time);
 	for (const TagRecord &tag : record.tags)
 	{
-		if (tag.role.empty() || !Animation::IsTag(tag.tag))
+		if (tag.role.empty() || !Cues::IsName(tag.tag))
 			Refuse(
 			    name, std::format(
 			              "its tag track '{}' on role '{}' has no role or is not a tag (dotted names: "

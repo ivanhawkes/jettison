@@ -1487,7 +1487,8 @@ struct Character
 	ControlFile file = ReadControlFile(kControl, "test.control.yaml");
 	AnimationPlayerComponent player;
 	AnimationControlComponent control;
-	AnimationTagsComponent tags;
+	entt::registry scene;
+	entt::entity entity{scene.create()};
 	SkeletonComponent skeleton;
 
 
@@ -1499,7 +1500,8 @@ struct Character
 
 	void Frame(float frameTime, std::uint32_t revision = 1)
 	{
-		RunControl(file, revision, &tags, control, frameTime);
+		RunControl(
+		    file, revision, scene.try_get<Jettison::Cues::TagsComponent>(entity), control, frameTime);
 		PoseRig(rig, &player, &control, nullptr, nullptr, frameTime, skeleton);
 	}
 
@@ -1512,34 +1514,6 @@ struct Character
 } // namespace
 
 
-TEST_CASE("Tags: a tag is held with its parents, counted, and let go only where it is held")
-{
-	AnimationTagsComponent tags;
-	HoldTag(tags, "face.mood.angry");
-	for (const std::string_view held : {"face", "face.mood", "face.mood.angry"})
-		CHECK(HasTag(tags, Jettison::Core::StringId{held}));
-	for (const std::string_view missing : {"face.mood.an", "mood", "face.mood.angry.very"})
-		CHECK_FALSE(HasTag(tags, Jettison::Core::StringId{missing}));
-
-	// Held twice, let go once, still held; a parent held only through its child cannot be let go.
-	HoldTag(tags, "face.mood.angry");
-	HoldTag(tags, "face.calm");
-	CHECK(ReleaseTag(tags, "face.mood.angry"));
-	CHECK(HasTag(tags, Jettison::Core::StringId{"face.mood.angry"}));
-	CHECK_FALSE(ReleaseTag(tags, "face.mood"));
-	CHECK(ReleaseTag(tags, "face.mood.angry"));
-	CHECK_FALSE(HasTag(tags, Jettison::Core::StringId{"face.mood"}));
-	CHECK(HasTag(tags, Jettison::Core::StringId{"face"}));
-	CHECK(ReleaseTag(tags, "face.calm"));
-	CHECK(tags.tags.empty());
-	CHECK(tags.held.empty());
-
-	CHECK(IsTag("speech"));
-	for (const std::string_view bad : {"", ".face", "face.", "face..mood"})
-		CHECK_FALSE(IsTag(bad));
-}
-
-
 TEST_CASE("Control file: layers, rules by their tags, and the shapes they set")
 {
 	const ControlFile file = ReadControlFile(kControl, "test.control.yaml");
@@ -1549,8 +1523,8 @@ TEST_CASE("Control file: layers, rules by their tags, and the shapes they set")
 	REQUIRE(file.rules.size() == 4);
 	CHECK(file.rules[1].layer == 1);
 	CHECK(file.rules[1].clip == "angry");
-	CHECK(file.rules[1].all == std::vector{Jettison::Core::StringId{"face.mood.angry"}});
-	CHECK(file.rules[1].none == std::vector{Jettison::Core::StringId{"face.calm"}});
+	CHECK(file.rules[1].when.all == std::vector{Jettison::Core::StringId{"face.mood.angry"}});
+	CHECK(file.rules[1].when.none == std::vector{Jettison::Core::StringId{"face.calm"}});
 	CHECK(file.rules[0].weight == 0.5f);
 	CHECK(file.rules[2].fade == 0.5f);
 	CHECK(file.rules[2].loop);
@@ -1615,7 +1589,7 @@ TEST_CASE("Control: a tag chooses its rule's clip, layer and weights, and the ch
 
 	// Angry: the face layer plays angry, fading in over its second from where it was, and the rule's
 	// blink and frown are faded in with it, the region the sum of its driver's and the set value.
-	HoldTag(character.tags, "face.mood.angry");
+	Jettison::Cues::HoldTag(character.scene, character.entity, "face.mood.angry");
 	character.Frame(0.0f);
 	CHECK(character.control.layers[1].rule == 1);
 	CHECK(character.control.layers[1].layer.player.clipName == "angry");
@@ -1633,7 +1607,7 @@ TEST_CASE("Control: a tag chooses its rule's clip, layer and weights, and the ch
 	// angry, and the face cross-fades to talk over talk's half second, the blink given back to the
 	// layers over angry's second.
 	CHECK(character.control.layers[1].rule == 1);
-	HoldTag(character.tags, "face.calm");
+	Jettison::Cues::HoldTag(character.scene, character.entity, "face.calm");
 	character.Frame(0.25f);
 	CHECK(character.control.layers[1].rule == 2);
 	CHECK(character.control.layers[1].layer.player.clipName == "talk");
@@ -1649,7 +1623,7 @@ TEST_CASE("Control: a tag chooses its rule's clip, layer and weights, and the ch
 	// Waving: the arm alone, at the rule's half weight, the wave fading in over its second.
 	const glm::vec3 y{0.0f, 1.0f, 0.0f};
 	const glm::quat wave = glm::angleAxis(-1.0f, y);
-	HoldTag(character.tags, "body.waving");
+	Jettison::Cues::HoldTag(character.scene, character.entity, "body.waving");
 	character.Frame(0.5f);
 	CHECK(character.control.layers[0].layer.weight == 0.5f);
 	CHECK(
@@ -1666,19 +1640,19 @@ TEST_CASE("Control: a tag chooses its rule's clip, layer and weights, and the ch
 	CHECK(Same(character.skeleton.pose.nodes[4], character.rig.nodes[4]));
 
 	// Speech: its layer is masked to jawOpen, so talk's blink stays the face layer's, and it cuts.
-	ReleaseTag(character.tags, "face.calm");
-	ReleaseTag(character.tags, "face.mood.angry");
+	Jettison::Cues::ReleaseTag(character.scene, character.entity, "face.calm");
+	Jettison::Cues::ReleaseTag(character.scene, character.entity, "face.mood.angry");
 	character.Frame(2.0f);
 	CHECK(character.control.layers[1].rule == kNoRule);
 	CHECK(character.Shape(0) == 0.0f);
-	HoldTag(character.tags, "speech");
+	Jettison::Cues::HoldTag(character.scene, character.entity, "speech");
 	character.Frame(0.0f);
 	CHECK(character.Shape(1) == 1.0f);
 	CHECK(character.Shape(0) == 0.0f);
 
 	// A new revision of the file builds the control again, and its first choice cuts.
-	ReleaseTag(character.tags, "speech");
-	HoldTag(character.tags, "face.mood.angry");
+	Jettison::Cues::ReleaseTag(character.scene, character.entity, "speech");
+	Jettison::Cues::HoldTag(character.scene, character.entity, "face.mood.angry");
 	character.Frame(0.0f, 2);
 	CHECK(character.control.revision == 2);
 	CHECK(character.Shape(2) == 1.0f);
@@ -1780,18 +1754,18 @@ rules:
 	    "test.control.yaml");
 	const auto turned = [&] { return glm::angle(character.skeleton.pose.nodes[2].rotation); };
 	character.Frame(0.0f);
-	HoldTag(character.tags, "a");
+	Jettison::Cues::HoldTag(character.scene, character.entity, "a");
 	character.Frame(1.0f);
 	CHECK(character.Shape(0) == 1.0f);
 	CHECK(turned() == doctest::Approx(1.0f));
 
 	// Let go, then another rule a tenth of the way out: no time passed, nothing moves.
-	ReleaseTag(character.tags, "a");
+	Jettison::Cues::ReleaseTag(character.scene, character.entity, "a");
 	character.Frame(0.1f);
 	const float blink = character.Shape(0);
 	const float turn = turned();
 	CHECK(blink == doctest::Approx(0.9f));
-	HoldTag(character.tags, "b");
+	Jettison::Cues::HoldTag(character.scene, character.entity, "b");
 	character.Frame(0.0f);
 	CHECK(character.Shape(0) == doctest::Approx(blink));
 	CHECK(turned() == doctest::Approx(turn));
@@ -1800,9 +1774,9 @@ rules:
 	CHECK(turned() == doctest::Approx(0.5f));
 
 	// Faded out altogether, the next rule's values are set at once and only faded in.
-	ReleaseTag(character.tags, "b");
+	Jettison::Cues::ReleaseTag(character.scene, character.entity, "b");
 	character.Frame(1.0f);
-	HoldTag(character.tags, "a");
+	Jettison::Cues::HoldTag(character.scene, character.entity, "a");
 	character.Frame(0.5f);
 	CHECK(character.Shape(0) == doctest::Approx(0.5f));
 	CHECK(character.control.layers[0].layer.weight == 1.0f);
@@ -1818,7 +1792,7 @@ TEST_CASE("Control: the pose is the same to the bit whatever order a frame's tag
 		Character character;
 		character.Frame(0.1f);
 		for (const std::string_view tag : order)
-			HoldTag(character.tags, tag);
+			Jettison::Cues::HoldTag(character.scene, character.entity, tag);
 		for (int frame = 0; frame < 3; ++frame)
 			character.Frame(0.3f);
 		if (!first)

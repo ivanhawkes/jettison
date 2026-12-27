@@ -18,10 +18,6 @@ namespace
 {
 constexpr Core::Category kAudio{"audio"};
 
-// A loop's start and stop, wherever in its wave it is: long enough not to click.
-constexpr float kFadeSeconds = 0.05f;
-
-
 bool FromZero(float value)
 {
 	return value >= 0.0f && std::isfinite(value);

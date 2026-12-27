@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace Jettison::Sim
 {
@@ -90,6 +91,10 @@ class SnapshotPicker
 	    const Sim::Snapshot &previous, const Sim::Snapshot &current, double alpha, std::uint64_t frame,
 	    const glm::dvec3 &origin, const glm::dvec3 &direction, double maxDistance,
 	    const PickOptions &options = {}) const;
+
+	// What the part of a body's shape that a ray met (CastHit::part) is of (ShapeDefinition::surface),
+	// or nothing for a shape that does not say or is not defined. The picker's, while it lives.
+	std::string_view SurfaceOf(const Body &body, std::uint32_t part) const;
 
 	// Every body of the frame drawn as Jolt draws its shape (docs/physics.md, "Seeing the bodies"),
 	// in wireframe: each edge of its triangles, compound parts and offsets included, with each body

@@ -55,6 +55,7 @@ jettison/
     │   ├── jobs/               the I/O worker thread and the worker pool
     │   ├── reflect/            EnTT meta registration helpers
     │   ├── vfs/                virtual file system, mounts, packs
+    │   ├── cues/               tags held and cues sent and answered, by name, for presentation
     │   ├── geometry/           glTF models read, cooked or not; a model cooked: levels of detail,
     │   │                       quantised and compressed; tangents; material and program files
     │   ├── serialise/          YAML and binary archives over reflection, migrations
@@ -177,7 +178,7 @@ flowchart TB
         geometry; serialise; resource; ecs
     end
     subgraph services["Services"]
-        platform; profile; time; jobs; reflect; vfs
+        platform; profile; time; jobs; reflect; vfs; cues
     end
     subgraph foundation["Foundation"]
         core; math
@@ -210,6 +211,7 @@ flowchart TB
     script --> sim
     script --> platform
     script --> math
+    animation --> cues
     animation --> geometry
     animation --> resource
     animation --> serialise
@@ -234,6 +236,7 @@ flowchart TB
     platform --> core
     profile --> core
     time --> core
+    cues --> core
     jobs --> core
     jobs --> platform
     jobs --> profile
@@ -346,7 +349,7 @@ sequenceDiagram
 | Commands | Actions and UI turned into simulation commands |
 | Simulation | Zero or more fixed steps, as the accumulator allows (at most eight a frame by default); beside the frame, on a thread of their own until the next frame's start, where the game asks (`Game::StepsBesideFrame`) |
 | Sync | Snapshots copied into the scene's proxies and interpolated; then the steps' events handled |
-| Presentation | Animation, cameras, cinematics, audio, debug draw, finished loads, the UI |
+| Presentation | Animation, cameras, cinematics, [cues](cues.md) answered, audio, debug draw, finished loads, the UI |
 | Render | The frame drawn and presented; then the smoke sequence and the benchmark judge it |
 
 A game adds its own systems in `Game::RegisterFrame`, placed by name among the shell's
@@ -421,6 +424,7 @@ choices in [decisions](decisions.md), one heading per feature.
 | [Rendering](rendering.md) | The Vulkan frame: clustered forward lighting, shadows, environment, atmospheres, the budget | `render` |
 | [Transparency, particles and post-processing](rendering-effects.md) | Glass, particles, ambient occlusion, bloom, masks, outlines, grading | `render` |
 | [UI, input and localisation](ui.md) | RmlUi screens, the dev tools and console, input actions, string tables | `ui`, `console`, `devtools`, `input` |
+| [Tags and cues](cues.md) | What is so and what happens, by name, and who answers | `cues` |
 | [Audio](audio.md) | miniaudio: sound sources, event sounds, the listener | `audio` |
 | [Animation and cinematics](animation.md) | Rigs, clips and sequences | `animation`, `scene` |
 | [Runtime: core and platform](runtime.md) | Logging, asserts, config, handles, paths, crashes, the I/O worker, profiling | `core`, `platform`, `jobs`, `profile` |

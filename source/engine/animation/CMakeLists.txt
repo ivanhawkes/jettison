@@ -4,6 +4,7 @@
 # events. Nothing here knows the device, so the scene's systems sample clips without the renderer.
 jettison_add_module(animation
 	DEPENDS
+		cues
 		geometry
 		math
 		reflect

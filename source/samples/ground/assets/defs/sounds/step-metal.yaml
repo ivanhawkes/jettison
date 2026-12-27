@@ -1,0 +1,12 @@
+# On the two steps and their landing.
+version: 1
+cue: foot
+match: {surface: metal}
+sounds:
+  - audio/effects/step-metal-1.wav
+  - audio/effects/step-metal-2.wav
+  - audio/effects/step-metal-3.wav
+volume: 0.8
+swell: {by: speed, least: 0.4, full: 3.5}
+minDistance: 2
+maxDistance: 60

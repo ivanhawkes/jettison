@@ -155,7 +155,7 @@ std::vector<Core::StringId> Tags(
 	ids.reserve(tags.size());
 	for (const std::string &tag : tags)
 	{
-		if (!IsTag(tag))
+		if (!Cues::IsName(tag))
 			Refuse(
 			    file,
 			    std::format("{} names '{}', which is not a tag (dotted names: face.mood)", where, tag));
@@ -235,13 +235,6 @@ ControlLook ReadLook(LookRecord &&record, std::string_view file)
 } // namespace
 
 
-bool IsTag(std::string_view text)
-{
-	return !text.empty() && !text.starts_with('.') && !text.ends_with('.') &&
-	       text.find("..") == std::string_view::npos;
-}
-
-
 ControlFile ReadControlFile(std::string_view text, std::string_view name)
 {
 	RegisterTypes();
@@ -261,9 +254,9 @@ ControlFile ReadControlFile(std::string_view text, std::string_view name)
 		const RuleRecord &ruleRecord = record.rules[index];
 		const std::string where = std::format("rule {}", index + 1);
 		ControlRule rule;
-		rule.all = Tags(ruleRecord.all, name, where);
-		rule.any = Tags(ruleRecord.any, name, where);
-		rule.none = Tags(ruleRecord.none, name, where);
+		rule.when.all = Tags(ruleRecord.all, name, where);
+		rule.when.any = Tags(ruleRecord.any, name, where);
+		rule.when.none = Tags(ruleRecord.none, name, where);
 		if (!ruleRecord.layer.empty())
 		{
 			const auto layer =

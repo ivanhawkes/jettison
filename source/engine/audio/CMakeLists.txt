@@ -1,10 +1,12 @@
 # The game's sound: miniaudio behind AudioSystem.h, which names no miniaudio type, so miniaudio is a
-# private library. It reads sounds through the VFS, the simulation's events through sim (an edge
-# down a tier: it reads events and definitions, and nothing in sim sees it), and the presentation
+# private library. It reads sounds through the VFS, what happens as cues, its definitions through sim (an edge
+# down a tier: nothing in sim sees it), and the presentation
 # world's transforms through scene, and tells its faces what they say (Animation::SpeechComponent). The tests run miniaudio with no device and mix its output.
 jettison_add_module(audio
 	DEPENDS
 		core
+		cues
+		math
 		reflect
 		vfs
 		animation

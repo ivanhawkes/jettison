@@ -7,6 +7,9 @@
 
 namespace Jettison::Audio
 {
+// A loop's start and stop, wherever in its wave it is: long enough not to click.
+inline constexpr float kFadeSeconds = 0.05f;
+
 // A sound put where the entity it is heard from is this frame, going as fast as what carries it, whose
 // own body does not stand before it.
 inline void Follow(

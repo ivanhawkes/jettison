@@ -12,6 +12,7 @@
 #include <jettison/host/Session.h>
 #include <jettison/physics/Character.h>
 #include <jettison/physics/Flight.h>
+#include <jettison/sample/PadLamp.h>
 #include <jettison/sample/RoverInput.h>
 #include <jettison/scene/CameraRigs.h>
 
@@ -78,7 +79,7 @@ class GroundGame final : public App::Game
   public:
 	GroundGame();
 
-	// The drive keys (RoverInput).
+	// The drive keys (RoverInput), and the lander's landing answered (PadLamp).
 	void Register(App::Shell &shell) override;
 
 	// lander, which flies it up to hover or down to its pad, and part, which drives one of its parts:
@@ -170,6 +171,7 @@ class GroundGame final : public App::Game
 	entt::entity m_landerProxy{entt::null};
 	bool m_landerFlies{false};
 	Physics::FlightControls m_landerSent;
+	PadLamp m_padLamp;
 	Scene::ChaseCamera m_camera{{.offset = {0.0, 3.0, 9.0}, .lookAhead = 6.0, .smoothing = 4.0}};
 
 	// The palette's name, as the settings screen shows it.

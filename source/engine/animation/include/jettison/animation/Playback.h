@@ -15,7 +15,7 @@
 #include <jettison/animation/Components.h>
 #include <jettison/animation/ControlFile.h>
 #include <jettison/animation/Rig.h>
-#include <jettison/core/StringId.h>
+#include <jettison/cues/Tags.h>
 
 namespace Jettison::Animation
 {
@@ -78,16 +78,6 @@ void PosePlayer(
 // and no fade.
 bool AtRest(const AnimationPlayerComponent &player);
 
-// Holds a tag once more, a tag by IsTag: it and each of its parents.
-void HoldTag(AnimationTagsComponent &tags, std::string_view tag);
-
-// Lets one hold on the tag go; false, and nothing changed, for a tag not held (one only a child of
-// it holds included).
-bool ReleaseTag(AnimationTagsComponent &tags, std::string_view tag);
-
-// Whether the tag, or a child of it, is held.
-bool HasTag(const AnimationTagsComponent &tags, Core::StringId query);
-
 // The control file's choice this frame (docs/characters.md, "Tag-based control"), by the tags held,
 // none for no tags: on each of its layers the first rule that holds and plays there, and for each
 // shape it sets the first that holds and sets it. A layer whose rule changes is given the rule's clip,
@@ -104,7 +94,7 @@ bool HasTag(const AnimationTagsComponent &tags, Core::StringId query);
 // its layer's player is held at that clip and the voice's time, not advanced, so it fires no events,
 // and another line's clip cross-fades in over the rule's fade.
 void RunControl(
-    const ControlFile &file, std::uint32_t revision, const AnimationTagsComponent *pTags,
+    const ControlFile &file, std::uint32_t revision, const Cues::TagsComponent *pTags,
     AnimationControlComponent &control, float frameTime, const SpeechComponent *pSpeech = nullptr);
 
 // What a character's pose is sent to (PoseRig): its targets, and the control file that names its limbs

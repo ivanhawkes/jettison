@@ -16,6 +16,8 @@
 #include <map>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "Convert.h"
 #include "FrameWorld.h"
@@ -61,27 +63,55 @@ class LineRenderer final : public JPH::DebugRendererSimple
 
 struct SnapshotPicker::Impl
 {
+	struct Shape
+	{
+		JPH::RefConst<JPH::Shape> built;
+
+		// The surface of each part, its own or its compound's; one for a shape of no parts.
+		std::vector<std::string> surfaces;
+	};
+
 	const PhysicsWorld *pWorld{nullptr};
 
 	// The picker's own, for one with no world.
 	LayerDefinitions layers;
 
 	// Built once a name, from a definition given here or the world's; mutable, as a cache.
-	mutable std::map<std::string, JPH::RefConst<JPH::Shape>, std::less<>> shapes;
+	mutable std::map<std::string, Shape, std::less<>> shapes;
 
 	// Made by the first draw, since Jolt builds its round shapes' geometry as it is made.
 	mutable std::unique_ptr<LineRenderer> pRenderer;
 
 
-	const JPH::Shape *Find(std::string_view name) const
+	static Shape Build(std::string_view name, const ShapeDefinition &shape)
+	{
+		const std::string whole = shape.surface.value_or("");
+		std::vector<std::string> surfaces;
+		if (shape.kind == ShapeKind::Compound)
+			for (const ShapeDefinition &part : shape.parts)
+				surfaces.push_back(part.surface.value_or(whole));
+		else
+			surfaces.push_back(whole);
+		return {Detail::BuildShape(name, shape), std::move(surfaces)};
+	}
+
+
+	const Shape *Find(std::string_view name) const
 	{
 		if (const auto found = shapes.find(name); found != shapes.end())
-			return found->second.GetPtr();
+			return &found->second;
 		const ShapeDefinition *pDefinition = pWorld ? pWorld->FindShapeDefinition(name) : nullptr;
 		if (pDefinition == nullptr)
 			return nullptr;
-		return shapes.emplace(std::string{name}, Detail::BuildShape(name, *pDefinition))
-		    .first->second.GetPtr();
+		return &shapes.emplace(std::string{name}, Build(name, *pDefinition)).first->second;
+	}
+
+
+	// The shape as Jolt has it, or null.
+	const JPH::Shape *Built(std::string_view name) const
+	{
+		const Shape *pShape = Find(name);
+		return pShape != nullptr ? pShape->built.GetPtr() : nullptr;
 	}
 
 
@@ -110,7 +140,7 @@ SnapshotPicker::~SnapshotPicker() = default;
 void SnapshotPicker::DefineShape(std::string name, const ShapeDefinition &shape)
 {
 	Detail::CheckNewShape(name, m_pImpl->shapes.contains(name));
-	JPH::RefConst<JPH::Shape> built = Detail::BuildShape(name, shape);
+	Impl::Shape built = Impl::Build(name, shape);
 	m_pImpl->shapes.emplace(std::move(name), std::move(built));
 }
 
@@ -163,7 +193,7 @@ std::optional<CastHit> SnapshotPicker::CastRay(
 		const Sim::TransformSample *pSample = current.FindSample(entity);
 		if (pSample == nullptr || pSample->frame != frame)
 			continue;
-		const JPH::Shape *pShape = m_pImpl->Find(body.shape);
+		const JPH::Shape *pShape = m_pImpl->Built(body.shape);
 		const std::optional<Sim::Transform> place = Sim::Interpolate(previous, current, entity, alpha);
 		if (pShape == nullptr || !place)
 			continue;
@@ -183,6 +213,14 @@ std::optional<CastHit> SnapshotPicker::CastRay(
 }
 
 
+std::string_view SnapshotPicker::SurfaceOf(const Body &body, std::uint32_t part) const
+{
+	const Impl::Shape *pShape = m_pImpl->Find(body.shape);
+	return pShape != nullptr && part < pShape->surfaces.size() ? std::string_view{pShape->surfaces[part]}
+	                                                           : std::string_view{};
+}
+
+
 void SnapshotPicker::DrawBodies(
     const Sim::Snapshot &previous, const Sim::Snapshot &current, double alpha, std::uint64_t frame,
     const glm::dvec3 &camera, const BodyLine &line) const
@@ -196,7 +234,7 @@ void SnapshotPicker::DrawBodies(
 		const Sim::TransformSample *pSample = current.FindSample(entity);
 		if (pSample == nullptr || pSample->frame != frame)
 			continue;
-		const JPH::Shape *pShape = m_pImpl->Find(body.shape);
+		const JPH::Shape *pShape = m_pImpl->Built(body.shape);
 		const std::optional<Sim::Transform> place = Sim::Interpolate(previous, current, entity, alpha);
 		if (pShape == nullptr || !place)
 			continue;
