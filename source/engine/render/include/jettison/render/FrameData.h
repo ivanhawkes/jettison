@@ -394,11 +394,17 @@ struct GpuEmitter
 	// its foot by a metre a second of it, as a share of its height.
 	glm::vec4 wind{0.0f};
 	std::array<GpuParticlePoint, kGpuParticlePoints> points{};
+
+	// x: the first of the frame's fields that reach its particles (render/Fields.h), y: how many do, z:
+	// one more than which of the frame's emitters they leave particles in, 0 for none, w: where they
+	// do, a Scene::ParticleLeaving.
+	glm::uvec4 pushed{0u};
 };
-static_assert(sizeof(GpuEmitter) == 496);
+static_assert(sizeof(GpuEmitter) == 512);
 static_assert(offsetof(GpuEmitter, origin) == 64);
 static_assert(offsetof(GpuEmitter, layering) == 208);
 static_assert(offsetof(GpuEmitter, slots) == 240);
 static_assert(offsetof(GpuEmitter, picture) == 272);
 static_assert(offsetof(GpuEmitter, points) == 304);
+static_assert(offsetof(GpuEmitter, pushed) == 496);
 } // namespace Jettison::Render

@@ -568,8 +568,9 @@ class Renderer : private GradeTables
 		// The bodies with an atmosphere or rings (GpuBody).
 		Buffer bodies{};
 
-		// The particle emitters (GpuEmitter).
+		// The particle emitters (GpuEmitter), and the fields that reach them (GpuField).
 		Buffer emitters{};
+		Buffer fields{};
 
 		// The outlines drawn this frame (GpuOutline).
 		Buffer outlines{};
@@ -1400,6 +1401,8 @@ class Renderer : private GradeTables
 	PipelineRef m_outlinedBothFacesPipeline;
 	PipelineRef m_particleStepPipeline;
 	PipelineRef m_landingParticleStepPipeline;
+	PipelineRef m_pushedParticleStepPipeline;
+	PipelineRef m_pushedLandingParticleStepPipeline;
 	PipelineRef m_particleSortPipeline;
 	PipelineRef m_particlePipeline;
 	PipelineRef m_softParticlePipeline;
@@ -1658,6 +1661,7 @@ class Renderer : private GradeTables
 	Buffer m_particleOrder{};
 	std::vector<std::uint32_t> m_sortedEmitters;
 	std::vector<EmitterInput> m_emitterInputs;
+	std::vector<FieldInput> m_fieldInputs;
 	std::vector<EmitterDraw> m_emitterDraws;
 	std::vector<GpuEmitter> m_emitterScratch;
 	std::optional<double> m_lastPresentationTime;

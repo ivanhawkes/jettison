@@ -18,6 +18,7 @@ Every effect is [presentation](glossary.md#presentation): nothing the
 | Particle emitter | An entity that sends out sprites (`Scene::ParticleEmitterComponent`, a scene file's `particles`). |
 | Particle pool | The GPU buffer of particle slots that every emitter shares, and its CPU bookkeeping (`Render::ParticlePool`, `render/Particles.h`). |
 | Particles' frame | The entity whose position and turn the particles are at rest in: by default the emitter itself. |
+| Field | An entity that pushes light things about it, within a reach (`Scene::ForceFieldComponent`, a scene file's `forceField`; the shaders' `fields.glsl`): a wind, a pull, a whirl or a turbulence ([fields](#fields)). |
 | Post chain | The full-screen passes that run on the frame's HDR image after the temporal resolve and before the output pass's tonemap. |
 | Stencil mask | One byte per pixel in the depth target's stencil, written by every opaque draw: which pixels are the cockpit, outlined, left alone by post-processing, or marked by the game (`Scene::MaskComponent`). |
 | Object ID | A number per pixel, written by the depth prepass, naming the draw and the outline on it (`Render::ObjectId`, `render/PostProcess.h`). |
@@ -221,7 +222,7 @@ wind where they are and not to rest, so one with no drag is not carried. (`pull`
 smoke leans as the grass under it lies down. Drag towards a wind is drag towards rest with a pull beside it, so the step stays closed;
 a gust is taken as it is at each frame's moment, so a capture is the same every run, and between frame rates a path differs by as much as the gust changes in a frame.
 A flame's bed holds it, so a [picture](#particles-with-pictures) that stands leans instead: `windLean` is how far its top goes over its foot by a metre a second of the wind, as a share of its height.
-The draught of a fan, a thruster or a vehicle does not reach them, and in a `frame` that moves the wind blows as if it stood.
+The draught of a fan or a vent is a [field](#fields). In a `frame` that moves the wind blows as if it stood.
 
 **The particles' frame.** Particles are at rest in one entity's frame: its position and turn,
 without its scale (`EmitterInput::frame`, `render/Particles.h`). By default that is the
@@ -271,10 +272,40 @@ A game drives an emitter from its simulation's state. The flight model writes ea
 `Physics::Thrust` every step (`physics/Flight.h`): the share of each axis's thrust that changed its
 velocity. A snapshot carries it, and a game can light a plume from it; see [Physics](physics.md).
 
+#### Fields
+
+An entity with a `forceField` pushes the particles within its `reach`, whatever emitter they are of, less and less to nothing at the edge. Fields that overlap add up.
+
+| `kind` | What it is | `strength` |
+| --- | --- | --- |
+| `wind` | Air along the entity's -Z, as a vent blows: fastest at the entity, half that halfway out, and back round the sides at a quarter of it or so | Its speed at the entity, metres a second |
+| `whirl` | Air round that axis, as a right hand's fingers go about its thumb; fastest a quarter of the reach off | Its speed there, whole within half the reach; below 0, the other way round |
+| `turbulence` | Air in eddies, the largest `size` metres across, that change as they stand | The most its speed comes to; some two fifths of that is usual |
+| `pull` | Towards the entity, whatever a thing weighs | Metres a second squared; below 0, away |
+
+```yaml
+- id: vent
+  transform: {translation: [3.1, 1.1, -0.9], rotation: [0, 1.5707963, 0]}
+  forceField: {kind: wind, reach: 1.7, strength: 1.1}
+```
+
+- **Air carries what has `drag`,** as the scene's [wind](#particles) does, and nothing without: dust with a drag of 4 a second is at its speed in half a
+  second, a spark at 0.8 hardly turns. An emitter's `wind` is its share of the scene's wind alone. A whirl throws out what it carries, as air does: a pull in the same place holds it in.
+- **How it is worked out.** Particles are stepped on the GPU, each frame's step in closed form: drag, the emitter's own `pull` and what else holds for the frame. A field goes by place, so no
+  closed form holds past a step: it is taken where the particle is halfway through one, as an air to drag towards and a pull (`StepPushedParticle`), so an orbit neither winds in nor out by the
+  frame rate. A step is a twentieth of a second at the longest, which matters to a `warm` emitter's first frame alone.
+- **Air goes round.** A wind that only faded would heap dust up where it ends, as the first one built did. So it comes back round its sides, as a jet's air does in a room; a whirl turns about its axis
+  and ends nowhere. A pull does gather.
+- **A turbulence** is six waves of air, each turning about its own way (`EddiesAt`), so it neither gathers dust nor thins it, needs no texture and is the same every run.
+- **What it costs what it does not reach: nothing.** The CPU tells an emitter of the fields that reach where its particles can be (`ParticlePool::Push`), and lets its bounds out by how far
+  each can push them. One that none reaches is stepped by the program it always was, to the byte.
+- **Where it lives.** A field knows nothing of particles: `include/fields.glsl` and `render/Fields.h` answer what the air does at a place, from whatever frame the
+  reader keeps its places in. Particles are the one reader there is. [Grass and leaves](rendering.md#plants) bend to the scene's wind alone, and are to add `PushAt` to it when they read fields.
+
 #### Particles that land
 
 What a particle does where it meets a surface is its emitter's `landing`: `pass`, the default, goes through; `die` goes out there;
-`bounce` skips off it, scatters and dies on it. The surfaces are those the camera sees, opaque and as they are drawn, with no
+`bounce` skips off it, scatters and dies on it; `slide` goes on along it; `stick` lies where it touched for the rest of its life. The surfaces are those the camera sees, opaque and as they are drawn, with no
 collision shape of their own.
 
 - **Finding the surface.** The step comes after the depth prepass, so it reads this frame's depth and normals, by this frame's camera and jitter,
@@ -285,10 +316,13 @@ collision shape of their own.
   a share of the life it has left, without a step in its colour. One whose next hop would be over in a twentieth of a second lies where it is, quite still,
   and glows until it goes out; where nothing pulls it onto the surface, it goes on. The numbers are named in `particle_landing.glsl`
   ([decided](decisions.md#transparency-particles-and-post-processing)).
-- **What it does not know.** A particle that is off the screen or behind something falls on as if nothing were there. It meets one surface a frame, so one
+- **The slide** loses 0.4 of what presses it to the surface, as a thing with that friction does: it stops on the level and on a slope of less than 22 degrees, and
+  lies there; down a steeper one it goes on, and falls off the edge. It slows by the time it slides, not by the frames.
+- **What it does not know.** A particle that is off the screen or behind something falls on as if nothing were there: a heap that slides down a chute falls through it while the camera looks away. So does one that comes down
+  close to the edge of a thing seen nearly edge on, where what is seen of the place it ends the frame in is the thing's side: let it fall from no height, or look from higher. It meets one surface a frame, so one
   can slip through a corner at speed; and the births a `warm` emitter's first frame makes up for are one step each, so they land once at most. Surfaces are taken to be
   at rest in the particles' own frame: name the lift as the `frame` for sparks that land on a lift.
-- **The cost.** An emitter that lands is stepped by a program of its own, `particles_land`, in the pass `particles-landing`, which waits for the prepass. A
+- **The cost.** An emitter that lands is stepped by a program of its own, `particles_land`, in the pass `particles-landing`, which waits for the prepass. One that a field reaches, or that leaves particles, is stepped by `particles_pushed` or `particles_pushed_land`. A
   frame with none runs the plan and the program it ran before.
 - **The same each time.** Its draws are by the life it has left and not by when it landed, so a landing seen a hair sooner scatters the same way, and a recording begun
   later has the same sparks to a few millimetres once its lead is as long as they live, all but the odd one whose last hop is a hair too short at one frame rate and not at
@@ -307,6 +341,41 @@ for scene in sparks sparks-pass; do
 done
 rm $content/scene/sparks-pass.yaml
 ```
+
+#### What a particle leaves
+
+An emitter that names another as `leavesIn` leaves one of that emitter's particles where each of its own lands, or goes out with `leavesAt: death`: a spark, a wisp of smoke.
+
+```yaml
+- id: sparks
+  particles: {landing: bounce, leavesIn: wisps, capacity: 1000, ...}
+- id: wisps
+  transform: {rotation: [1.5707963, 0, 0]}      # sent up
+  particles: {rate: 0, capacity: 250, ...}      # one spark in four leaves one
+```
+
+- **A slot each.** The births are the GPU's, which alone knows where one landed, and the CPU reads nothing back. So each of the first emitter's slots has a slot of the other's for its own
+  (`LeftSlot`), and nothing is counted or waited for between them: the same are left every run. Where the other has fewer, they are shared out evenly.
+- **A wisp is left to itself** until it is gone: a spark that lands again before that leaves none. Its slot's spark may by then be another.
+- **It is born as that emitter's own are,** in its `speed`, `spread` and `radius`, along its entity's -Z, and at rest whatever left it; up to a frame older than it is.
+- **What is left into** is stepped after all the rest, behind a barrier. It sends none of its own, leaves none itself, and is left into by one emitter: a scene file that says otherwise is refused.
+
+#### What fields and landings cost
+
+Milliseconds of an RTX 5060 Ti at 2560 x 1440 for all of the step (2026-12-29), the median of three runs, and of two for the larger number; other work ran on the
+machine. Ten thousand cost too little to tell apart, so twelve times as many are beside them.
+
+| Particles | 10,000 | 120,000 |
+| --- | --- | --- |
+| No field, no landing | 0.003 | 0.016 |
+| In a wind, a pull, a whirl or a turbulence, each | 0.003 | 0.018 |
+| In all four at once | 0.003 | 0.019 |
+| That die, bounce, slide or stick, each | 0.003 | 0.016 |
+| That bounce in all four | 0.001 | 0.020 |
+| That bounce, each with a wisp of its own: as many wisps again | 0.008 | |
+| The same, 60,000 and 60,000 wisps | | 0.018 |
+
+To time them again, add a `forceField` to `scene/sparks.yaml`, or change its `landing`, and run it as [above](#particles-that-land).
 
 #### Particles with pictures
 

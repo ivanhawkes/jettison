@@ -1582,6 +1582,14 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   [J145c](kanban/01-to-do/rendering/p4-ft-j145c-particles-pushed-and-stopped.md) for a view that does miss it. Best guesses, open to change (`particle_landing.glsl`): of its
   speed into the surface a spark keeps 0.2 to 0.4 and of its speed along it 0.65, is thrown aside by up to 0.35 of the first, keeps 0.6 of the life it had left at each
   landing, and lies where a hop would last less than 0.05 s. [Particles that land](rendering-effects.md#particles-that-land)
+- **What pushes particles is a field of its own, that knows nothing of them** (2026-12-29, J145c). `fields.glsl` says what the air does at a place and what pulls there,
+  from whatever frame a reader keeps its places in, so leaves can bend to the vent that blows dust, by the same function. A field of air is a speed to be dragged to and
+  not a push, as the scene's wind is, so nothing outruns it and heavy things stay by it. It is taken at the middle of each frame's step, the rest of which stays in closed form: taken at its
+  start, a whirl threw dust out by the frame rate. The scene's own breeze stays apart (`wind.glsl`): it has no place, and every plant asks it. A wind comes back
+  round its sides, so that dust does not heap up where it ends. Best guesses, open to change: the others whole within half the reach, a whirl fastest a quarter of it off, six waves in a turbulence, each 0.7 as long as the last. [Fields](rendering-effects.md#fields)
+- **What a particle leaves is born in a slot that is its own** (2026-12-29, J145c). Births on the GPU are counted as a rule by an atomic, and which comes first is
+  then chance: another order, and another picture, each run. A slot for a slot needs no count, no indirect draw and nothing read back, at the price of one wisp
+  at a time for each slot, and of slots that stand empty. [What a particle leaves](rendering-effects.md#what-a-particle-leaves)
 
 ## UI, input and localisation
 

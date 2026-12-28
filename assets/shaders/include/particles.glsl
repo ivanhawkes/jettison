@@ -26,6 +26,13 @@ struct Particle
 	vec4 velocityLifetime;
 };
 
+// A particle stepped, and xyz: where it came down on a surface on its way, in its frame, w: 1 if it did, 0 if not.
+struct Landing
+{
+	Particle particle;
+	vec4 met;
+};
+
 // The most points a particle's look goes through (Scene::kMostParticlePoints).
 const uint kMostParticlePoints = 6u;
 
@@ -86,6 +93,9 @@ struct Emitter
 	// metre a second of it, as a share of its height.
 	vec4 wind;
 	ParticlePoint points[kMostParticlePoints];
+	// x: the first of the frame's fields that reach its particles (fields.glsl), y: how many do; z: one more than which
+	// of the frame's emitters its own leave particles in, 0 for none; w: where they do, kLeavesLanding or kLeavesDeath.
+	uvec4 pushed;
 };
 
 // The workgroup particles.comp steps an emitter's slots in.
@@ -107,6 +117,12 @@ const uint kParticleSortWithin = 2u;
 const uint kLandingPasses = 0u;
 const uint kLandingDies = 1u;
 const uint kLandingBounces = 2u;
+const uint kLandingSlides = 3u;
+const uint kLandingSticks = 4u;
+
+// Where a particle leaves another (Scene::ParticleLeaving, particle_pushed.glsl).
+const uint kLeavesLanding = 0u;
+const uint kLeavesDeath = 1u;
 
 // The key of a slot holding none: past any live particle's, so the empty slots come last.
 const float kParticleNoneKey = 3.0e38f;

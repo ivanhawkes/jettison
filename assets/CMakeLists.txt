@@ -153,6 +153,11 @@ jettison_compile_shader_variant(jettison_assets
 # The particles' step for those that land on what the camera sees.
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/particles.comp OUTPUT shaders/particles_land.comp DEFINES LANDS)
+# And for those that a field reaches, or that leave particles in another emitter.
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particles.comp OUTPUT shaders/particles_pushed.comp DEFINES PUSHED)
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particles.comp OUTPUT shaders/particles_pushed_land.comp DEFINES PUSHED LANDS)
 # The particles drawn in a transparent pass of their own, after the opaque pass has laid its
 # depth: faded where they near the surface behind them.
 jettison_compile_shader_variant(jettison_assets

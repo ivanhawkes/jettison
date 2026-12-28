@@ -10,9 +10,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
+#include <jettison/render/Fields.h>
 #include <jettison/render/Particles.h>
 #include <jettison/render/Plants.h>
 #include <jettison/scene/Components.h>
@@ -24,7 +27,12 @@ namespace Glsl
 using namespace glm;
 #include "particles.glsl"
 vec4 SurfaceAt(vec3 at);
+#include "fields.glsl"
 #include "particle_landing.glsl"
+Field FieldOf(uint index);
+#define LANDS
+#include "particle_pushed.glsl"
+#undef LANDS
 #include "particle_sheet.glsl"
 #include "particle_volume.glsl"
 } // namespace Glsl
@@ -74,7 +82,8 @@ Glsl::Emitter ToShader(const GpuEmitter &emitter)
 	    emitter.spawn,
 	    emitter.picture,
 	    emitter.wind,
-	    {}};
+	    {},
+	    emitter.pushed};
 	for (std::size_t point = 0; point < emitter.points.size(); ++point)
 		shader.points[point] = {emitter.points[point].color, emitter.points[point].look};
 	return shader;
@@ -132,7 +141,7 @@ void Dispatch(std::vector<GpuParticle> &slots, const GpuEmitter &emitter)
 				seconds = Glsl::BirthAge(shader, birth, emitter.slots.w);
 			}
 			if (landing.velocityLifetime.w > 0.0f)
-				landing = Glsl::StepLandingParticle(shader, landing, seconds, serial);
+				landing = Glsl::StepLandingParticle(shader, landing, seconds, serial).particle;
 			particle = {landing.positionAge, landing.velocityLifetime};
 		}
 		else if (birth < emitter.slots.w)
@@ -141,6 +150,51 @@ void Dispatch(std::vector<GpuParticle> &slots, const GpuEmitter &emitter)
 			particle = StepParticle(
 			    particle, glm::uintBitsToFloat(emitter.spawn.w), emitter.motion.z,
 			    glm::vec3{emitter.pull});
+	}
+}
+
+
+// The frame's fields, as the shader has them.
+std::span<const GpuField> g_fields;
+
+
+// particles.comp's main built with PUSHED and LANDS over a pool held here, for each of the frame's
+// emitters in their order.
+void DispatchPushed(std::vector<GpuParticle> &slots, const std::vector<EmitterDraw> &draws)
+{
+	for (const EmitterDraw &draw : draws)
+	{
+		const Glsl::Emitter shader = ToShader(draw.gpu);
+		for (std::uint32_t local = 0; local < shader.slots.y; ++local)
+		{
+			GpuParticle &held = slots[shader.slots.x + local];
+			if (shader.spawn.z != 0u)
+				held.velocityLifetime.w = 0.0f;
+			const std::uint32_t birth = Glsl::BirthOf(local, shader.slots.z, shader.slots.y);
+			const std::uint32_t serial = Glsl::SerialOf(shader, local);
+			Glsl::Particle particle{held.positionAge, held.velocityLifetime};
+			float seconds = glm::uintBitsToFloat(shader.spawn.w);
+			if (birth < shader.slots.w)
+			{
+				particle = Glsl::BornParticle(shader, serial, birth, shader.slots.w);
+				seconds = Glsl::BirthAge(shader, birth, shader.slots.w);
+			}
+			if (particle.velocityLifetime.w <= 0.0f)
+				continue;
+			const Glsl::Landing landing = Glsl::StepPushedParticle(shader, particle, seconds, serial);
+			held = {landing.particle.positionAge, landing.particle.velocityLifetime};
+			const glm::vec4 where = Glsl::LeavesAt(shader, landing);
+			if (shader.pushed.z == 0u || where.w == 0.0f)
+				continue;
+			const Glsl::Emitter left = ToShader(draws[shader.pushed.z - 1].gpu);
+			const std::uint32_t into = Glsl::LeftSlot(local, shader.slots.y, left.slots.y);
+			if (into == Glsl::kNoSlot || left.spawn.z != 0u ||
+			    slots[left.slots.x + into].velocityLifetime.w > 0.0f)
+				continue;
+			const Glsl::Particle wisp = Glsl::LeftParticle(
+			    left, serial, glm::vec3{shader.frameToRender * glm::vec4{glm::vec3{where}, 1.0f}});
+			slots[left.slots.x + into] = {wisp.positionAge, wisp.velocityLifetime};
+		}
 	}
 }
 
@@ -251,6 +305,13 @@ bool Alive(const GpuParticle &particle)
 
 constexpr Box kDeck{{-20.0, -0.5, -40.0}, {20.0, 0.0, 10.0}};
 } // namespace
+
+
+Glsl::Field Glsl::FieldOf(glm::uint index)
+{
+	const GpuField &field = g_fields[index];
+	return {field.toOwn, field.shape, field.moment};
+}
 
 
 // What a ray through the middle of the point's pixel meets first, as the prepass draws it.
@@ -1130,8 +1191,10 @@ TEST_CASE(
 		CHECK(particle.positionAge == other.back()[slot].positionAge);
 		if (!Alive(particle))
 			continue;
-		const Glsl::Particle held = Glsl::StepLandingParticle(
-		    emitter, {particle.positionAge, particle.velocityLifetime}, 0.0f, 7);
+		const Glsl::Particle held =
+		    Glsl::StepLandingParticle(
+		        emitter, {particle.positionAge, particle.velocityLifetime}, 0.0f, 7)
+		        .particle;
 		CHECK(held.positionAge == particle.positionAge);
 		CHECK(held.velocityLifetime == particle.velocityLifetime);
 	}
@@ -1436,4 +1499,491 @@ TEST_CASE("Particles: no texel of a sheet's frame is read from its neighbour, at
 	CHECK(Glsl::ParticleNearFade(-1.0f, 2.0f) == 0.0f);
 	CHECK(Glsl::ParticleNearFade(1.0f, 2.0f) == 0.5f);
 	CHECK(Glsl::ParticleNearFade(3.0f, 2.0f) == 1.0f);
+}
+
+
+namespace
+{
+using Jettison::Scene::ForceFieldComponent;
+using Jettison::Scene::ForceFieldKind;
+using Jettison::Scene::ParticleLanding;
+using Jettison::Scene::ParticleLeaving;
+
+
+// What a field does at a place of the system frame, asked from a frame of a reader's own.
+Glsl::Push PushAt(
+    const ForceFieldComponent &field, const glm::dmat4 &world, const glm::dvec3 &place,
+    const glm::dmat4 &reader = glm::dmat4{1.0}, double seconds = 0.0)
+{
+	const GpuField from = FieldFrom(FieldAt(field, world, seconds), reader);
+	const Glsl::Push push = Glsl::PushAt(
+	    {from.toOwn, from.shape, from.moment},
+	    glm::vec3{glm::inverse(reader) * glm::dvec4{place, 1.0}});
+	const glm::mat3 back{reader};
+	return {back * push.air, back * push.pull};
+}
+
+
+// The frames of a pool's emitters under fields, from a camera at a place, each handed over once
+// stepped.
+template <typename Emitters, typename Each>
+void Run(
+    const Emitters &emitters, const std::vector<FieldInput> &fields, int rate, double seconds,
+    const Each &each)
+{
+	ParticlePool pool{4096};
+	std::vector<GpuParticle> slots(4096);
+	for (int frame = 0; frame < static_cast<int>(seconds * rate); ++frame)
+	{
+		std::vector<EmitterDraw> draws;
+		pool.Update(emitters(frame), g_seen.camera, 1.0 / rate, draws, fields);
+		g_fields = pool.Fields();
+		DispatchPushed(slots, draws);
+		each(draws, slots);
+	}
+}
+
+
+// Dust that hangs in the air, and goes with it.
+ParticleEmitterComponent Dust()
+{
+	ParticleEmitterComponent dust;
+	dust.rate = 60.0f;
+	dust.lifetime = 4.0f;
+	dust.speed = 0.1f;
+	dust.spread = 3.0f;
+	dust.radius = 0.5f;
+	dust.drag = 3.0f;
+	dust.capacity = 256;
+	return dust;
+}
+
+
+FieldInput Placed(ForceFieldKind kind, float reach, float strength, const glm::dvec3 &where)
+{
+	ForceFieldComponent field;
+	field.kind = kind;
+	field.reach = reach;
+	field.strength = strength;
+	return FieldAt(field, glm::translate(glm::dmat4{1.0}, where), 0.0);
+}
+} // namespace
+
+
+TEST_CASE("Fields: a wind, a pull and a whirl go their ways, and none does anything past its reach")
+{
+	// The entity turned to point up, and scaled, which its reach does not go by.
+	const glm::dmat4 up = glm::translate(glm::dmat4{1.0}, glm::dvec3{10.0, 0.0, 0.0}) *
+	                      glm::rotate(glm::dmat4{1.0}, glm::radians(90.0), glm::dvec3{1.0, 0.0, 0.0}) *
+	                      glm::scale(glm::dmat4{1.0}, glm::dvec3{3.0});
+	const auto near = [](const glm::vec3 &one, const glm::vec3 &other)
+	{ return glm::distance(one, other) < 1e-4f; };
+	ForceFieldComponent field;
+	field.reach = 2.0f;
+	field.strength = 3.0f;
+	CHECK(near(PushAt(field, up, {10.0, 0.0, 0.0}).air, {0.0f, 3.0f, 0.0f}));
+	CHECK(near(PushAt(field, up, {10.0, 1.0, 0.0}).air, {0.0f, 1.5f, 0.0f}));
+	CHECK(near(PushAt(field, up, {10.0, 0.0, 1.5}).air, {0.0f, -0.796875f, 0.0f}));
+	CHECK(PushAt(field, up, {10.0, 2.0, 0.0}).air == glm::vec3{0.0f});
+	CHECK(PushAt(field, up, {10.0, 1.0, 0.0}).pull == glm::vec3{0.0f});
+
+	field.kind = ForceFieldKind::Pull;
+	CHECK(near(PushAt(field, up, {10.8, 0.0, 0.0}).pull, {-3.0f, 0.0f, 0.0f}));
+	CHECK(near(PushAt(field, up, {10.0, 0.0, 0.1}).pull, {0.0f, 0.0f, -1.5f}));
+	CHECK(PushAt(field, up, {10.8, 0.0, 0.0}).air == glm::vec3{0.0f});
+
+	// About the way up as a right hand's fingers: from x towards -z.
+	field.kind = ForceFieldKind::Whirl;
+	CHECK(near(PushAt(field, up, {10.5, 0.3, 0.0}).air, {0.0f, 0.0f, -3.0f}));
+	CHECK(near(PushAt(field, up, {10.0, 0.7, 0.0}).air, {0.0f, 0.0f, 0.0f}));
+	CHECK(PushAt(field, up, {10.25, 0.0, 0.0}).air.z == Approx(-3.0f * 0.8f));
+}
+
+
+TEST_CASE(
+    "Fields: a turbulence never outruns its strength, gathers nothing, and comes round without a jump")
+{
+	ForceFieldComponent field;
+	field.kind = ForceFieldKind::Turbulence;
+	field.reach = 100.0f;
+	field.strength = 2.0f;
+	field.size = 0.8f;
+	const glm::dmat4 at{1.0};
+	double squares = 0.0;
+	float fastest = 0.0f;
+	constexpr int kPlaces = 400;
+	for (int place = 0; place < kPlaces; ++place)
+	{
+		const glm::dvec3 where{0.043 * place - 8.0, 0.11 * (place % 37), 0.23 * (place % 53)};
+		const double seconds = 0.1 * place;
+		const glm::vec3 air = PushAt(field, at, where, at, seconds).air;
+		fastest = std::max(fastest, glm::length(air));
+		squares += double{glm::dot(air, air)};
+		constexpr double kApart = 0.002;
+		float gathers = 0.0f;
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			glm::dvec3 step{0.0};
+			step[axis] = kApart;
+			gathers += (PushAt(field, at, where + step, at, seconds).air[axis] -
+			            PushAt(field, at, where - step, at, seconds).air[axis]) /
+			           static_cast<float>(2.0 * kApart);
+		}
+		CHECK(std::abs(gathers) < 0.05f);
+	}
+	CHECK(fastest <= 2.0f * 1.001f);
+	CHECK(std::sqrt(squares / kPlaces) > 0.5);
+
+	// The turn ends after size x 3 / 0.25 seconds.
+	const double turn = 0.8 * 3.0 / 0.25;
+	const glm::vec3 before = PushAt(field, at, {1.0, 2.0, 3.0}, at, turn - 1e-3).air;
+	const glm::vec3 after = PushAt(field, at, {1.0, 2.0, 3.0}, at, turn + 1e-3).air;
+	CHECK(glm::distance(before, after) < 0.05f);
+}
+
+
+TEST_CASE("Fields: a wind and a whirl take in as much air as they give out, to their very edge")
+{
+	for (const ForceFieldKind kind : {ForceFieldKind::Wind, ForceFieldKind::Whirl})
+	{
+		ForceFieldComponent field;
+		field.kind = kind;
+		field.reach = 2.0f;
+		for (int place = 0; place < 200; ++place)
+		{
+			const glm::dvec3 where{
+			    0.019 * place - 1.9, 0.08 * (place % 17) - 0.6, 0.07 * (place % 23) - 0.8};
+			constexpr double kApart = 0.01;
+			float gathers = 0.0f;
+			for (int axis = 0; axis < 3; ++axis)
+			{
+				glm::dvec3 step{0.0};
+				step[axis] = kApart;
+				gathers += (PushAt(field, glm::dmat4{1.0}, where + step).air[axis] -
+				            PushAt(field, glm::dmat4{1.0}, where - step).air[axis]) /
+				           static_cast<float>(2.0 * kApart);
+			}
+			CHECK(std::abs(gathers) < 0.02f);
+			CHECK(glm::length(PushAt(field, glm::dmat4{1.0}, where).air) <= 1.0f);
+		}
+	}
+}
+
+
+TEST_CASE("Fields: one place is told the same whatever frame it is asked from")
+{
+	const glm::dmat4 world =
+	    glm::translate(glm::dmat4{1.0}, glm::dvec3{5.0, 1.0, -2.0}) *
+	    glm::rotate(glm::dmat4{1.0}, 0.8, glm::normalize(glm::dvec3{1.0, 2.0, 0.5}));
+	const glm::dmat4 reader =
+	    glm::translate(glm::dmat4{1.0}, glm::dvec3{3.0, 0.0, 1.0}) *
+	    glm::rotate(glm::dmat4{1.0}, -1.9, glm::normalize(glm::dvec3{0.2, 1.0, 0.7}));
+	for (const ForceFieldKind kind :
+	     {ForceFieldKind::Wind, ForceFieldKind::Pull, ForceFieldKind::Whirl,
+	      ForceFieldKind::Turbulence})
+	{
+		ForceFieldComponent field;
+		field.kind = kind;
+		const glm::dvec3 place{4.7, 1.3, -1.6};
+		const Glsl::Push one = PushAt(field, world, place);
+		const Glsl::Push other = PushAt(field, world, place, reader);
+		CHECK(glm::length(one.air) + glm::length(one.pull) > 0.05f);
+		CHECK(glm::distance(one.air, other.air) < 1e-4f);
+		CHECK(glm::distance(one.pull, other.pull) < 1e-4f);
+	}
+}
+
+
+TEST_CASE("Fields: an emitter is told of those that reach it alone, and of air only where it has drag")
+{
+	const std::vector<FieldInput> fields{
+	    Placed(ForceFieldKind::Wind, 2.0f, 1.0f, {0.0, 0.0, 0.0}),
+	    Placed(ForceFieldKind::Pull, 2.0f, 1.0f, {1.0, 0.0, 0.0}),
+	    Placed(ForceFieldKind::Whirl, 2.0f, 1.0f, {50.0, 0.0, 0.0})};
+	const ParticleEmitterComponent dust = Dust();
+	ParticleEmitterComponent heavy = Dust();
+	heavy.drag = 0.0f;
+	ParticlePool pool{4096};
+	std::vector<EmitterDraw> draws;
+	pool.Update(
+	    std::vector{
+	        At(1, dust, {}), At(2, heavy, {}), At(3, dust, {20.0, 0.0, 0.0}),
+	        At(4, dust, {50.0, 0.0, 0.0})},
+	    {}, 0.1, draws, fields);
+	REQUIRE(draws.size() == 4);
+	CHECK(draws[0].gpu.pushed == glm::uvec4{0, 2, 0, 0});
+	CHECK(draws[1].gpu.pushed == glm::uvec4{2, 1, 0, 0});
+	CHECK(draws[2].gpu.pushed.y == 0);
+	CHECK(draws[3].gpu.pushed == glm::uvec4{3, 1, 0, 0});
+	REQUIRE(pool.Fields().size() == 4);
+	CHECK(pool.Fields()[2].shape.x == static_cast<float>(ForceFieldKind::Pull));
+
+	// With no field about it an emitter's bounds are what they were.
+	std::vector<EmitterDraw> free;
+	ParticlePool other{4096};
+	other.Update(std::vector{At(3, dust, {20.0, 0.0, 0.0})}, {}, 0.1, free);
+	REQUIRE(free.size() == 1);
+	CHECK(free[0].bounds.radius == draws[2].bounds.radius);
+	CHECK(free[0].bounds.centre == draws[2].bounds.centre);
+}
+
+
+TEST_CASE(
+    "Particles: a field carries them within the bounds they are culled by, and a warm start is no "
+    "other")
+{
+	g_seen = {};
+	const std::vector<FieldInput> fields{
+	    Placed(ForceFieldKind::Wind, 3.0f, 4.0f, {1.0, 0.0, 0.0}),
+	    Placed(ForceFieldKind::Pull, 4.0f, 3.0f, {0.0, 1.0, -3.0}),
+	    Placed(ForceFieldKind::Whirl, 5.0f, 3.0f, {0.0, 0.0, -2.0}),
+	    Placed(ForceFieldKind::Turbulence, 6.0f, 1.0f, {0.0, 0.0, 0.0})};
+	for (const bool warm : {false, true})
+	{
+		ParticleEmitterComponent dust = Dust();
+		dust.warm = warm;
+		int alive = 0;
+		float furthest = 0.0f;
+		Run([&](int) { return std::vector{At(1, dust, {})}; }, fields, 60, warm ? 0.05 : 5.0,
+		    [&](const std::vector<EmitterDraw> &draws, const std::vector<GpuParticle> &slots)
+		    {
+			    for (const EmitterDraw &draw : draws)
+				    for (std::uint32_t slot = 0; slot < draw.gpu.slots.y; ++slot)
+				    {
+					    const GpuParticle &particle = slots[draw.gpu.slots.x + slot];
+					    if (!Alive(particle))
+						    continue;
+					    ++alive;
+					    const glm::dvec3 where{particle.positionAge};
+					    furthest = std::max(furthest, static_cast<float>(glm::length(where)));
+					    REQUIRE(glm::distance(where, draw.bounds.centre) <= draw.bounds.radius);
+				    }
+		    });
+		CHECK(alive > 200);
+
+		// Further than any goes by itself.
+		CHECK(furthest > 1.5f);
+	}
+}
+
+
+TEST_CASE("Particles: a whirl and a pull turn one about the same whatever the frame rate")
+{
+	g_seen = {};
+	ParticleEmitterComponent mote = Dust();
+	mote.rate = 0.0f;
+	mote.burst = 1;
+	mote.speed = 0.0f;
+	mote.radius = 0.0f;
+	mote.lifetime = 6.0f;
+	const auto after = [&](const std::vector<FieldInput> &fields, int rate)
+	{
+		glm::vec3 where{0.0f};
+		Run([&](int) { return std::vector{At(1, mote, {0.6, 0.0, 0.0})}; }, fields, rate, 5.0,
+		    [&](const std::vector<EmitterDraw> &draws, const std::vector<GpuParticle> &slots)
+		    {
+			    where = glm::vec3{
+			        draws[0].gpu.frameToRender * glm::vec4{glm::vec3{slots[0].positionAge}, 1.0f}};
+		    });
+		return where;
+	};
+	const std::vector<FieldInput> whirl{
+	    Placed(ForceFieldKind::Whirl, 3.0f, 1.5f, {}), Placed(ForceFieldKind::Pull, 3.0f, 3.0f, {})};
+	const glm::vec3 coarse = after(whirl, 30);
+	CHECK(glm::distance(coarse, after(whirl, 480)) < 0.05f);
+	CHECK(glm::length(coarse) > 0.1f);
+	CHECK(glm::length(coarse) < 1.0f);
+
+	// With no drag it swings through the middle for ever, and gains nothing by it.
+	mote.drag = 0.0f;
+	const std::vector<FieldInput> pull{Placed(ForceFieldKind::Pull, 3.0f, 2.0f, {})};
+	float most = 0.0f;
+	Run([&](int) { return std::vector{At(1, mote, {0.6, 0.0, 0.0})}; }, pull, 30, 5.9,
+	    [&](const std::vector<EmitterDraw> &, const std::vector<GpuParticle> &slots)
+	    { most = std::max(most, std::abs(slots[0].positionAge.x + 0.6f)); });
+	CHECK(most < 0.63f);
+	CHECK(most > 0.55f);
+}
+
+
+TEST_CASE("Particles: one that slides is held by the surface and stops, and goes on down a steeper one")
+{
+	g_seen = {.boxes = {kDeck}, .camera = {0.0, 1.5, 0.0}};
+	const auto slid = [](const glm::vec3 &pull, int rate, double seconds)
+	{
+		ParticleEmitterComponent chip = Sparks();
+		chip.landing = ParticleLanding::Slide;
+		chip.speed = 3.0f;
+		chip.speedJitter = 0.0f;
+		chip.spread = 0.0f;
+		chip.drag = 0.0f;
+		chip.lifetime = 10.0f;
+		chip.lifetimeJitter = 0.0f;
+		chip.pull = pull;
+
+		// Let go just over the deck, along it.
+		const auto frames = Throw(
+		    chip, {0.0, 0.05, -3.0}, rate, seconds, [](double) { return glm::dvec3{0.0, 1.5, 0.0}; });
+		for (const GpuParticle &particle : frames.back())
+			CHECK((!Alive(particle) || std::abs(particle.positionAge.y - 0.005f) < 0.002f));
+		return frames.back()[0];
+	};
+	const GpuParticle still = slid({0.0f, -9.81f, 0.0f}, 60, 2.0);
+	CHECK(still.positionAge.w < 0.0f);
+
+	// v squared over twice what holds it back, less what the first touch takes, and it had fallen 5 cm.
+	CHECK(-3.0f - still.positionAge.z == Approx(1.15f).epsilon(0.15));
+	CHECK(std::abs(slid({0.0f, -9.81f, 0.0f}, 240, 2.0).positionAge.z - still.positionAge.z) < 0.05f);
+
+	// The deck as a slope of 11 degrees to the side, and of 31.
+	CHECK(slid({2.0f, -9.81f, 0.0f}, 60, 2.0).positionAge.w < 0.0f);
+	const GpuParticle going = slid({6.0f, -9.81f, 0.0f}, 60, 1.4);
+	CHECK(going.positionAge.w > 0.0f);
+	CHECK(going.velocityLifetime.x > 2.0f);
+}
+
+
+TEST_CASE("Particles: one that sticks stays where it touched for all the life it has")
+{
+	g_seen = {.boxes = {kDeck}};
+	ParticleEmitterComponent emitter = Sparks();
+	emitter.landing = ParticleLanding::Stick;
+	emitter.lifetimeJitter = 0.0f;
+	const auto frames =
+	    Throw(emitter, {0.0, 3.0, -8.0}, 60, 2.9, [](double) { return glm::dvec3{0.0, 1.5, 0.0}; });
+	int stuck = 0;
+	for (std::size_t slot = 0; slot < emitter.burst; ++slot)
+	{
+		CHECK(frames.back()[slot].velocityLifetime.w == emitter.lifetime);
+		for (std::size_t frame = 1; frame < frames.size(); ++frame)
+			if (frames[frame - 1][slot].positionAge.w < 0.0f)
+				CHECK(
+				    glm::vec3{frames[frame][slot].positionAge} ==
+				    glm::vec3{frames[frame - 1][slot].positionAge});
+		stuck += frames.back()[slot].positionAge.w < 0.0f ? 1 : 0;
+	}
+	CHECK(stuck == 120);
+}
+
+
+TEST_CASE(
+    "Particles: what leaves another has a slot of its own there, shared out evenly where there are "
+    "fewer")
+{
+	for (const auto [slots, left] :
+	     {std::pair{10000u, 2500u},
+	      {100u, 100u},
+	      {64u, 200u},
+	      {1000u, 7u},
+	      {65536u, 65536u},
+	      {65536u, 1u}})
+	{
+		CAPTURE(slots);
+		CAPTURE(left);
+		std::vector<std::uint32_t> from(left, 0);
+		std::uint32_t last = 0;
+		std::uint32_t widest = 0;
+		for (std::uint32_t local = 0; local < slots; ++local)
+		{
+			const std::uint32_t into = Glsl::LeftSlot(local, slots, left);
+			if (into == Glsl::kNoSlot)
+				continue;
+			REQUIRE(into < left);
+			++from[into];
+			widest = std::max(widest, local - last);
+			last = local;
+		}
+		CHECK(std::ranges::max(from) == 1);
+		CHECK(std::ranges::count(from, 1u) == std::min(slots, left));
+		if (left > 1)
+			CHECK(widest <= slots / std::min(slots, left) + 1);
+	}
+}
+
+
+TEST_CASE("Particles: a spark leaves a wisp where it lands, or where it goes out, and one at a time")
+{
+	g_seen = {.boxes = {kDeck}, .camera = {0.0, 1.5, 0.0}};
+	ParticleEmitterComponent spark = Sparks();
+	spark.burst = 0;
+	spark.rate = 60.0f;
+	spark.lifetime = 1.6f;
+	spark.lifetimeJitter = 0.8f;
+	spark.speed = 1.0f;
+	ParticleEmitterComponent wisp;
+	wisp.rate = 0.0f;
+	wisp.speed = 0.2f;
+	wisp.lifetime = 1.2f;
+	wisp.radius = 0.02f;
+	wisp.capacity = 64;
+	for (const ParticleLeaving at : {ParticleLeaving::Landing, ParticleLeaving::Death})
+	{
+		CAPTURE(static_cast<int>(at));
+		spark.leavesAt = at;
+
+		// The wisps' emitter listed first, some way off and turned to send them up.
+		const auto emitters = [&](int frame)
+		{
+			spark.active = frame < 120;
+			EmitterInput wisps = At(1, wisp, {4.0, 0.0, 0.0});
+			wisps.world = glm::rotate(wisps.world, glm::radians(90.0), glm::dvec3{1.0, 0.0, 0.0});
+			wisps.frame = wisps.world;
+			EmitterInput sparks = At(2, spark, {0.0, 1.0, -6.0});
+			sparks.frameKey = 3;
+			sparks.frame = glm::dmat4{1.0};
+			sparks.leavesIn = 0;
+			return std::vector{wisps, sparks};
+		};
+		int left = 0;
+		int high = 0;
+		std::vector<std::vector<GpuParticle>> runs[2];
+		for (auto &run : runs)
+			Run(emitters, {}, 60, 5.0,
+			    [&](const std::vector<EmitterDraw> &draws, const std::vector<GpuParticle> &slots)
+			    {
+				    if (draws.empty())
+				    {
+					    run.emplace_back();
+					    return;
+				    }
+				    const EmitterDraw &into = draws.back();
+				    CHECK(into.emitter == &wisp);
+				    if (draws.size() == 2)
+					    CHECK(draws[0].gpu.pushed.z == 2);
+				    std::vector<GpuParticle> held(
+				        slots.begin() + into.gpu.slots.x,
+				        slots.begin() + into.gpu.slots.x + into.gpu.slots.y);
+				    for (std::size_t slot = 0; slot < held.size(); ++slot)
+				    {
+					    const GpuParticle &now = held[slot];
+					    if (!Alive(now))
+						    continue;
+					    const glm::dvec3 where{
+					        into.gpu.frameToRender * glm::vec4{glm::vec3{now.positionAge}, 1.0f}};
+					    REQUIRE(glm::distance(where, into.bounds.centre) <= into.bounds.radius);
+					    const double height = where.y + g_seen.camera.y;
+					    high += height > 0.2 && now.positionAge.w < 0.1f ? 1 : 0;
+
+					    // A wisp is left to itself until it is gone.
+					    if (run.empty() || run.back().empty() || !Alive(run.back()[slot]))
+						    ++left;
+					    else
+						    CHECK(now.positionAge.w > run.back()[slot].positionAge.w);
+				    }
+				    run.push_back(std::move(held));
+			    });
+		CHECK(left > 30);
+
+		// One that goes out may do so in the air; none lands there.
+		CHECK((high == 0) == (at == ParticleLeaving::Landing));
+
+		// Every run the same, and at the last nothing is stepped.
+		CHECK(runs[0].back().empty());
+		REQUIRE(runs[0].size() == runs[1].size());
+		for (std::size_t frame = 0; frame < runs[0].size(); ++frame)
+			REQUIRE(
+			    std::ranges::equal(
+			        runs[0][frame], runs[1][frame], [](const GpuParticle &one, const GpuParticle &other)
+			        { return one.positionAge == other.positionAge; }));
+	}
 }

@@ -7,13 +7,18 @@
 // frame's seconds (not the seconds its births are spread through, which a warm emitter's first
 // frame makes a lifetime), and emptied at its lifetime (StepParticle). A new emitter's slots are emptied
 // first, whatever the pool held there. Built with LANDS as particles_land, for an emitter whose particles
-// meet what the prepass drew this frame (particle_landing.glsl). Nothing is read back: the CPU knows each emitter's births,
+// meet what the prepass drew this frame (particle_landing.glsl), and with PUSHED as particles_pushed and, both, as
+// particles_pushed_land, for one that a field reaches or that leaves particles in another emitter's slots
+// (particle_pushed.glsl), which are stepped after it. Nothing is read back: the CPU knows each emitter's births,
 // and the GPU alone where its particles are.
 
 #include "particles.glsl"
 #include "frame.glsl"
 #ifdef LANDS
 #include "view.glsl"
+#endif
+#ifdef PUSHED
+#include "fields.glsl"
 #endif
 
 layout(local_size_x = kParticleGroupSize) in;
@@ -64,6 +69,36 @@ vec4 SurfaceAt(vec3 at)
 #include "particle_landing.glsl"
 #endif
 
+#ifdef PUSHED
+// The fields that reach each emitter's particles, each from that emitter's frame.
+layout(std430, set = 0, binding = 38) readonly buffer FieldList
+{
+	Field fields[];
+};
+
+Field FieldOf(uint index)
+{
+	return fields[index];
+}
+
+#include "particle_pushed.glsl"
+
+// What the particle leaves in the other emitter's slot that is its own, unless what was left there last is
+// still there, or the slot is yet to be emptied.
+void Leave(Emitter emitter, Landing landing, uint local, uint serial)
+{
+	vec4 where = LeavesAt(emitter, landing);
+	if (emitter.pushed.z == 0u || where.w == 0.0)
+		return;
+	Emitter left = emitters[emitter.pushed.z - 1u];
+	uint into = LeftSlot(local, emitter.slots.y, left.slots.y);
+	if (into == kNoSlot || left.spawn.z != 0u || particles[left.slots.x + into].velocityLifetime.w > 0.0)
+		return;
+	particles[left.slots.x + into] =
+	    LeftParticle(left, serial, (emitter.frameToRender * vec4(where.xyz, 1.0)).xyz);
+}
+#endif
+
 void main()
 {
 	Emitter emitter = emitters[dispatch.emitter];
@@ -81,7 +116,7 @@ void main()
 		vec2 place = (emitter.frameToRender * vec4(at, 1.0)).xz;
 		emitter.pull.xyz = BlownPull(emitter, WindAt(place, 0.0, frame.wind));
 	}
-#ifdef LANDS
+#if defined(LANDS) || defined(PUSHED)
 	uint serial = SerialOf(emitter, local);
 	float seconds = uintBitsToFloat(emitter.spawn.w);
 	if (birth < emitter.slots.w)
@@ -90,7 +125,15 @@ void main()
 		seconds = BirthAge(emitter, birth, emitter.slots.w);
 	}
 	if (particle.velocityLifetime.w > 0.0)
-		particle = StepLandingParticle(emitter, particle, seconds, serial);
+	{
+#ifdef PUSHED
+		Landing landing = StepPushedParticle(emitter, particle, seconds, serial);
+		Leave(emitter, landing, local, serial);
+		particle = landing.particle;
+#else
+		particle = StepLandingParticle(emitter, particle, seconds, serial).particle;
+#endif
+	}
 #else
 	if (birth < emitter.slots.w)
 		particle = SpawnParticle(emitter, emitter.spawn.x + birth, birth, emitter.slots.w);

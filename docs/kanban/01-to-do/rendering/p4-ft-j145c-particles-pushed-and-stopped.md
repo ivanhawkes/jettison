@@ -18,18 +18,23 @@ Particles that a draught carries and a floor stops.
 
 ## What remains
 
-- **Fields:** a wind, a pull towards a point (a constant pull on one emitter's own particles is [done](#done)), a whirl and a turbulence, each an entity with a reach, worked out on the
-  GPU. The wind is the one [J136b](p6-ft-j136b-plants-by-the-thousand.md)'s leaves bend to.
-- **Landing by a ray each**, for the few that matter, where a view misses what the [screen's depth](#done) does not know: to be judged.
-- **What a landing does** besides bounce and die: slide or stick, with a birth in another emitter, so a spark leaves a wisp.
-- **For the picture only.** Nothing in the simulation reads a particle, as now.
+- **The bar's rooms:** sparks on the corridor's deck and dust by the lounge's vent, once the two rooms are made. All they need is [built](#done), and stands in `scene/pushed.yaml`.
+- **A ray each, left** (judged 2026-12-29, for a view that does miss it). The ray is not what it costs: ten thousand would be some 0.001 to 0.005 ms of an RTX 5060 Ti, reckoned from the 0.4 ms
+  that a lamp's shadow by rays adds to a frame of 2560 x 1440, and not tried. It would need the rays' structures in every frame that has such an emitter, and a second picture for what has
+  no rays. What it would mend, counted with the suite's camera for sparks as the workshop's, among boxes much as its things are: from the front 2 to 4 in a hundred go through something, from 30 degrees round 24,
+  and two thirds from where the grinder is in the way. What hides the deck there hides them as they go through it, by reasoning and not by a count. What does show is a heap that has fallen through its chute when the camera
+  [comes back to it](../../../rendering-effects.md#particles-that-land).
 
-A particle's own landing sends no cue: the particles are on the GPU.
-
-**Done when** sparks bounce on the corridor's deck and die there, dust in the lounge drifts by the vent, and ten
-thousand of each are measured.
+**Done when** sparks bounce on the corridor's deck and die there, and dust in the lounge drifts by the vent. (Ten thousand of each are [measured](../../../rendering-effects.md#what-fields-and-landings-cost).)
 
 ## Done
+
+On 2026-12-29:
+
+- **[Fields](../../../rendering-effects.md#fields):** `forceField` on an entity, a wind, a pull, a whirl or a turbulence with a reach. An emitter that none reaches is stepped by the program it was. They know nothing of
+  particles, so that the leaves of [J136b](p6-ft-j136b-plants-by-the-thousand.md) and the grass can bend to the same wind; only particles read them yet.
+- **`landing: slide` and `stick`,** and **[what a particle leaves](../../../rendering-effects.md#what-a-particle-leaves)** in another emitter where it lands or goes out, the same every run.
+- **`scene/pushed.yaml`** and its reference view `pushed`: a grinder's sparks and their wisps, filings on a chute, embers in a whirl, dust by a vent.
 
 In J166 (2026-12-27), for a dying tube's sparks ([particles](../../../rendering-effects.md#particles)):
 

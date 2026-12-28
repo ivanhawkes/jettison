@@ -711,13 +711,23 @@ struct RingsComponent
 };
 
 // What a particle does where it meets a surface that the camera sees (docs/rendering-effects.md,
-// "Particles that land"): goes on through it, which costs nothing, goes out, or bounces off, scatters
-// and dies on it.
+// "Particles that land"): goes on through it, which costs nothing, goes out, bounces off, scatters and
+// dies on it, slides along it until it is held, or stays where it touched it until it goes out.
 enum class ParticleLanding : std::uint8_t
 {
 	Pass,
 	Die,
 	Bounce,
+	Slide,
+	Stick,
+};
+
+// Where a particle leaves another in the emitter its own names: each time it comes down on a surface,
+// or where it goes out, of its age or its landing.
+enum class ParticleLeaving : std::uint8_t
+{
+	Landing,
+	Death,
 };
 
 // How an emitter's particles look so far through their life, from 0 to 1.
@@ -801,6 +811,14 @@ struct ParticleEmitterComponent
 	// What each does where it meets a surface the camera sees.
 	ParticleLanding landing{ParticleLanding::Pass};
 
+	// The emitter each leaves a particle in where it lands or goes out, null for none, and the file's
+	// id for it (docs/rendering-effects.md, "What a particle leaves"): a spark, a wisp of smoke. What
+	// is left there is sent as that emitter's own are, along its entity's -Z; it sends none itself, so
+	// its rate is 0, and its capacity against this one's is the share of these that leave one.
+	std::string leavesInId;
+	entt::entity leavesIn{entt::null};
+	ParticleLeaving leavesAt{ParticleLeaving::Landing};
+
 	// Its diameter in metres at birth and at death.
 	glm::vec2 size{0.1f, 0.1f};
 
@@ -850,6 +868,44 @@ struct ParticleEmitterComponent
 	// null for none: a fire's flames and the lamp that is its light swell as one.
 	std::string glowsWithId;
 	entt::entity glowsWith{entt::null};
+};
+
+// What a field does to the light things within its reach.
+enum class ForceFieldKind : std::uint8_t
+{
+	// Air along the entity's -Z, as a vent or a fan blows.
+	Wind,
+
+	// Towards the entity, or away from it by a strength below 0, whatever they weigh.
+	Pull,
+
+	// Air round the entity's -Z, as a right hand's fingers go about its thumb, or the other way by a
+	// strength below 0.
+	Whirl,
+
+	// Air in eddies, each way by turns.
+	Turbulence,
+};
+
+// A field that pushes light things about an entity (docs/rendering-effects.md, "Fields"), whole within
+// half its reach and faded to nothing at its edge. What it is of air carries what has drag, by that
+// drag; a pull moves all alike. Presentation's alone, as a particle is: nothing the simulation decides
+// waits on one. Particles are what reads it.
+struct ForceFieldComponent
+{
+	ForceFieldKind kind{ForceFieldKind::Wind};
+
+	// Metres from the entity, whatever its scale.
+	float reach{2.0f};
+
+	// Metres a second, the most its air comes to; of a pull, metres a second squared.
+	float strength{1.0f};
+
+	// How far across a turbulence's largest eddies are, in metres.
+	float size{0.5f};
+	bool active{true};
+
+	friend bool operator==(const ForceFieldComponent &, const ForceFieldComponent &) = default;
 };
 
 // A mesh outlined on the screen, and every mesh under it, as one shape (docs/rendering-effects.md,

@@ -109,7 +109,7 @@ How: [physics](physics.md).
 | Ray queries and picking | In | Jolt ray casts; picks against the snapshots, paused or not, and under the cursor each frame |
 | Character controller | In | Walking, steps, slopes and moving decks over Jolt's `CharacterVirtual`, in the simulation ([physics](physics.md#characters), [J56](kanban/03-done/characters/p2-ft-j56-the-character-controller.md)) |
 | Ragdoll | Out | No consumer asks for characters that fall limp |
-| Water, wind | Out | No consumer has them as forces; a game can apply its own. [Plants sway](rendering.md#plants) in a breeze that is drawn only |
+| Water, wind | Out | No consumer has them as forces; a game can apply its own. [Plants sway](rendering.md#plants) in a breeze that is drawn only, and [fields](rendering-effects.md#fields) push particles alone |
 | Physical particles | Out | Particles are a render effect |
 
 ## Transit
@@ -256,7 +256,7 @@ How: [rendering](rendering.md), and
 | Item | Verdict | Why |
 | --- | --- | --- |
 | Transparency | In | Glass as thin tinted panes and refracting surfaces, sorted back to front; a tinted shadow waits ([J27](kanban/01-to-do/rendering/p4-ft-j27-rendering-not-yet-placed.md)) |
-| Particles | In | Simulated and drawn on the GPU among the transparent draws, a smoky emitter sorted within itself and a soft one faded at the surfaces it meets, each a dot or a picture from a sheet that plays, and carried by the wind; ribbons, debris and forces of its own are open ([J145](kanban/00-epics/rendering/p4-ep-j145-richer-particles.md)) |
+| Particles | In | Simulated and drawn on the GPU among the transparent draws, a smoky emitter sorted within itself and a soft one faded at the surfaces it meets, each a dot or a picture from a sheet that plays, carried by the wind and by fields that push them, and stopped by what the camera sees; ribbons and debris are open ([J145](kanban/00-epics/rendering/p4-ep-j145-richer-particles.md)) |
 | Fog and light shafts | Open | Haze over everything, then fog the lights shine through ([J134](kanban/00-epics/rendering/p4-ep-j134-fog-and-light-shafts.md)) |
 | Post-processing | In | HDR, tonemapping and a chain of passes, bloom first; more is [J25](kanban/01-to-do/rendering/p4-ft-j25-the-post-chains-leftovers.md) |
 | Ambient occlusion | In | From the depth prepass, darkening the image-based light only |

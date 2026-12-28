@@ -207,6 +207,8 @@ struct ParticlesRecord
 	float wind{ParticleEmitterComponent{}.wind};
 	float windLean{ParticleEmitterComponent{}.windLean};
 	ParticleLanding landing{ParticleEmitterComponent{}.landing};
+	std::optional<std::string> leavesIn;
+	ParticleLeaving leavesAt{ParticleEmitterComponent{}.leavesAt};
 	glm::vec2 size{ParticleEmitterComponent{}.size};
 	float stretch{ParticleEmitterComponent{}.stretch};
 	glm::vec4 color{ParticleEmitterComponent{}.color};
@@ -248,6 +250,7 @@ struct EntityRecord
 	std::optional<OutlineComponent> outline;
 	std::optional<MaskRecord> mask;
 	std::optional<ParticlesRecord> particles;
+	std::optional<ForceFieldComponent> forceField;
 	std::optional<TransformAnimationRecord> transformAnimation;
 	std::optional<AnimationRecord> animation;
 	std::optional<ClipRecord> clip;
@@ -305,7 +308,17 @@ void RegisterTypes()
 		RegisterEnum<ParticleLanding>("Scene.ParticleLanding")
 		    .Value<ParticleLanding::Pass>("pass")
 		    .Value<ParticleLanding::Die>("die")
-		    .Value<ParticleLanding::Bounce>("bounce");
+		    .Value<ParticleLanding::Bounce>("bounce")
+		    .Value<ParticleLanding::Slide>("slide")
+		    .Value<ParticleLanding::Stick>("stick");
+		RegisterEnum<ParticleLeaving>("Scene.ParticleLeaving")
+		    .Value<ParticleLeaving::Landing>("landing")
+		    .Value<ParticleLeaving::Death>("death");
+		RegisterEnum<ForceFieldKind>("Scene.ForceFieldKind")
+		    .Value<ForceFieldKind::Wind>("wind")
+		    .Value<ForceFieldKind::Pull>("pull")
+		    .Value<ForceFieldKind::Whirl>("whirl")
+		    .Value<ForceFieldKind::Turbulence>("turbulence");
 		RegisterType<TransformComponent>("Scene.Transform")
 		    .Field<&TransformComponent::translation>("translation", kSaved)
 		    .Field<&TransformComponent::rotation>("rotation", kSaved)
@@ -418,6 +431,12 @@ void RegisterTypes()
 		    .Field<&ParticlePoint::size>("size", kSaved)
 		    .Field<&ParticlePoint::color>("color", kSaved)
 		    .Field<&ParticlePoint::opacity>("opacity", kSaved);
+		RegisterType<ForceFieldComponent>("Scene.ForceField")
+		    .Field<&ForceFieldComponent::kind>("kind", kSaved)
+		    .Field<&ForceFieldComponent::reach>("reach", kSaved)
+		    .Field<&ForceFieldComponent::strength>("strength", kSaved)
+		    .Field<&ForceFieldComponent::size>("size", kSaved)
+		    .Field<&ForceFieldComponent::active>("active", kSaved);
 		RegisterType<ParticlesRecord>("Scene.Particles")
 		    .Field<&ParticlesRecord::rate>("rate", kSaved)
 		    .Field<&ParticlesRecord::burst>("burst", kSaved)
@@ -433,6 +452,8 @@ void RegisterTypes()
 		    .Field<&ParticlesRecord::wind>("wind", kSaved)
 		    .Field<&ParticlesRecord::windLean>("windLean", kSaved)
 		    .Field<&ParticlesRecord::landing>("landing", kSaved)
+		    .Field<&ParticlesRecord::leavesIn>("leavesIn", kSaved)
+		    .Field<&ParticlesRecord::leavesAt>("leavesAt", kSaved)
 		    .Field<&ParticlesRecord::size>("size", kSaved)
 		    .Field<&ParticlesRecord::stretch>("stretch", kSaved)
 		    .Field<&ParticlesRecord::color>("color", kSaved)
@@ -488,6 +509,7 @@ void RegisterTypes()
 		    .Field<&EntityRecord::outline>("outline", kSaved)
 		    .Field<&EntityRecord::mask>("mask", kSaved)
 		    .Field<&EntityRecord::particles>("particles", kSaved)
+		    .Field<&EntityRecord::forceField>("forceField", kSaved)
 		    .Field<&EntityRecord::transformAnimation>("transformAnimation", kSaved)
 		    .Field<&EntityRecord::animation>("animation", kSaved)
 		    .Field<&EntityRecord::clip>("clip", kSaved)
@@ -816,6 +838,41 @@ void CheckParticles(const ParticlesRecord &particles, const std::string &id)
 }
 
 
+// That what each emitter leaves particles in is an emitter, one that sends none itself, leaves none and
+// is left into by no other: each of its slots is one of the leaver's.
+void CheckLeaving(
+    const SceneDocument &document, const std::unordered_map<std::string, std::size_t> &ids)
+{
+	std::unordered_set<std::string_view> left;
+	for (const EntityRecord &entity : document.entities)
+	{
+		if (!entity.particles || !entity.particles->leavesIn)
+			continue;
+		const std::string &name = *entity.particles->leavesIn;
+		const auto found = ids.find(name);
+		if (found == ids.end() || !document.entities[found->second].particles)
+			Refuse("'" + entity.id + "' leaves particles in '" + name + "', which is no emitter");
+		const ParticlesRecord &into = *document.entities[found->second].particles;
+		if (into.leavesIn || into.rate != 0.0f || into.burst != 0)
+			Refuse(
+			    "'" + entity.id + "' leaves particles in '" + name +
+			    "', which must have a rate of 0, no burst and nothing it leaves them in itself");
+		if (!left.insert(name).second)
+			Refuse("Only one emitter can leave particles in '" + name + "'");
+	}
+}
+
+
+void CheckForceField(const ForceFieldComponent &field, const std::string &id)
+{
+	if (!(field.reach > 0.0f) || !std::isfinite(field.reach) || !(field.size > 0.0f) ||
+	    !std::isfinite(field.size) || !std::isfinite(field.strength))
+		Refuse(
+		    "A force field's reach and size must be positive and finite, and its strength finite: " +
+		    id);
+}
+
+
 // Each entity's parents followed up to a root, so a hierarchy closed into a loop (by a patch, or a
 // game's parent set at run time) is refused before it replaces a scene, naming the entities in it.
 // A parent that names no entity is refused before this.
@@ -989,6 +1046,9 @@ void Validate(const SceneDocument &document)
 				    "', which is not an entity of the scene");
 		}
 
+		if (entity.forceField)
+			CheckForceField(*entity.forceField, id);
+
 		// A mesh is not part of what a rotation animation runs on: the update system walks the
 		// transform, so an entity with nothing to draw can still spin. The clip player is the one
 		// that needs a model, for a rig to sample.
@@ -1025,6 +1085,7 @@ void Validate(const SceneDocument &document)
 					        id, node.node, node.entity));
 		}
 	}
+	CheckLeaving(document, ids);
 	CheckHierarchy(document, ids);
 }
 
@@ -1169,6 +1230,8 @@ ParticleEmitterComponent ToComponent(const ParticlesRecord &record)
 	emitter.wind = record.wind;
 	emitter.windLean = record.windLean;
 	emitter.landing = record.landing;
+	emitter.leavesInId = record.leavesIn.value_or("");
+	emitter.leavesAt = record.leavesAt;
 	emitter.size = record.size;
 	emitter.stretch = record.stretch;
 	emitter.color = record.color;
@@ -1205,6 +1268,9 @@ ParticlesRecord ToRecord(const ParticleEmitterComponent &emitter)
 	record.wind = emitter.wind;
 	record.windLean = emitter.windLean;
 	record.landing = emitter.landing;
+	if (!emitter.leavesInId.empty())
+		record.leavesIn = emitter.leavesInId;
+	record.leavesAt = emitter.leavesAt;
 	record.size = emitter.size;
 	record.stretch = emitter.stretch;
 	record.color = emitter.color;
@@ -1301,6 +1367,8 @@ template <typename Record, typename Visit> void ForEachNamed(Record &record, Vis
 		visit(*record.particles->frame);
 	if (record.particles && record.particles->glowsWith)
 		visit(*record.particles->glowsWith);
+	if (record.particles && record.particles->leavesIn)
+		visit(*record.particles->leavesIn);
 	if (record.mesh && record.mesh->glowsWith)
 		visit(*record.mesh->glowsWith);
 	if (record.clip)
@@ -1505,8 +1573,8 @@ bool IsPlain(const EntityRecord &record)
 	       !record.sky && !record.grade && !record.exposure && !record.body && !record.atmosphere &&
 	       !record.rings && !record.light && !record.room && !record.door && !record.air &&
 	       !record.soundRanks && !record.outline && !record.mask && !record.particles &&
-	       !record.transformAnimation && !record.animation && !record.clip && !record.control &&
-	       !record.group && !record.changes;
+	       !record.forceField && !record.transformAnimation && !record.animation && !record.clip &&
+	       !record.control && !record.group && !record.changes;
 }
 
 
@@ -1572,9 +1640,9 @@ void StripAuthored(entt::registry &registry, entt::entity entity)
 	    LightComponent, RoomComponent, DoorComponent, AirComponent, SoundRanksComponent,
 	    OutlineComponent, MaskComponent, SunComponent, SkyComponent, ColourGradeComponent,
 	    BodyComponent, AtmosphereComponent, RingsComponent, RigComponent, MeshComponent,
-	    ParticleEmitterComponent, RotationAnimationComponent, AnimationPlayerComponent,
-	    Animation::AnimationControlComponent, ClipPlayerComponent, ParentComponent,
-	    Animation::SkeletonComponent, Animation::ControlRigComponent>(entity);
+	    ParticleEmitterComponent, ForceFieldComponent, RotationAnimationComponent,
+	    AnimationPlayerComponent, Animation::AnimationControlComponent, ClipPlayerComponent,
+	    ParentComponent, Animation::SkeletonComponent, Animation::ControlRigComponent>(entity);
 }
 
 
@@ -1880,6 +1948,8 @@ bool Scene::Make(File &file, std::size_t &steps)
 			}
 			if (record.particles)
 				m_registry.emplace<ParticleEmitterComponent>(entity, ToComponent(*record.particles));
+			if (record.forceField)
+				m_registry.emplace<ForceFieldComponent>(entity, *record.forceField);
 			if (const auto &animation = record.transformAnimation)
 			{
 				RotationAnimationComponent rotation;
@@ -1923,6 +1993,8 @@ bool Scene::Make(File &file, std::size_t &steps)
 					emitter->frame = entities.at(emitter->frameId);
 				if (!emitter->glowsWithId.empty())
 					emitter->glowsWith = entities.at(emitter->glowsWithId);
+				if (!emitter->leavesInId.empty())
+					emitter->leavesIn = entities.at(emitter->leavesInId);
 			}
 		}
 		for (; file.held < file.still.size() && steps > 0; ++file.held, --steps)
@@ -2314,6 +2386,8 @@ Scene::File Scene::Records() const
 			record.mask = MaskRecord{mask->cockpit, mask->unprocessed, mask->game};
 		if (const auto *emitter = m_registry.try_get<ParticleEmitterComponent>(entity))
 			record.particles = ToRecord(*emitter);
+		if (const auto *field = m_registry.try_get<ForceFieldComponent>(entity))
+			record.forceField = *field;
 		if (const auto *rotation = m_registry.try_get<RotationAnimationComponent>(entity))
 			record.transformAnimation =
 			    TransformAnimationRecord{rotation->rotationAxis, rotation->rotationSpeed};

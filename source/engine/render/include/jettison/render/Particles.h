@@ -4,11 +4,13 @@
 
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <span>
 #include <vector>
 
 #include <jettison/math/Bounds.h>
 #include <jettison/render/Culling.h>
+#include <jettison/render/Fields.h>
 #include <jettison/render/FrameData.h>
 
 namespace Jettison::Scene
@@ -72,6 +74,9 @@ struct EmitterInput
 	glm::dmat4 world{1.0};
 	std::uint64_t frameKey{0};
 	glm::dmat4 frame{1.0};
+
+	// Which of the frame's emitters its particles leave others in, by its place among them.
+	std::optional<std::size_t> leavesIn;
 };
 
 // One emitter that has slots this frame: what the GPU is told, and how far its particles can reach in
@@ -102,10 +107,18 @@ class ParticlePool
 	// that does not fit is left out, and counted. `draws` gets one for each emitter with slots and
 	// something alive in them, or born this frame, in the inputs' order, its positions taken off the
 	// camera's in double precision; one with nothing alive keeps its slots, unstepped, and has them
-	// emptied before it is born into again.
+	// emptied before it is born into again. `draws` comes empty. Those that others leave particles in
+	// (GpuEmitter::pushed) come after all the rest, to be stepped once those are. A field reaches the
+	// emitters whose particles can be within it.
 	void Update(
 	    std::span<const EmitterInput> inputs, const glm::dvec3 &camera, double seconds,
-	    std::vector<EmitterDraw> &draws);
+	    std::vector<EmitterDraw> &draws, std::span<const FieldInput> fields = {});
+
+	// The last Update's fields, each once for each emitter it reaches, from that emitter's frame.
+	std::span<const GpuField> Fields() const
+	{
+		return m_fields;
+	}
 
 	// That what the last Update gave was not stepped on the device: every emitter's slots are emptied
 	// before its next births, and its count of what it has made goes on.
@@ -147,6 +160,12 @@ class ParticlePool
 
 		// The fastest any was sent, with the emitter's own speed.
 		double fastest{0.0};
+
+		// The most the fields that have reached them add to that, by their air and by their pull, and
+		// how far they can have been pushed out of the box.
+		double blown{0.0};
+		double pulled{0.0};
+		double pushed{0.0};
 	};
 
 	struct State
@@ -185,6 +204,12 @@ class ParticlePool
 
 	void Free(const Range &range);
 
+	// Gives the emitter the fields that reach where its particles can be, and lets that out by how far
+	// each can push them in the seconds.
+	void Push(
+	    std::span<const FieldInput> fields, const glm::dmat4 &frame, double seconds, State &state,
+	    GpuEmitter &gpu);
+
 	std::uint32_t m_slots{0};
 	std::uint32_t m_used{0};
 	std::uint32_t m_refused{0};
@@ -198,5 +223,12 @@ class ParticlePool
 
 	// The free ranges, by their first slot, none touching another.
 	std::vector<Range> m_free;
+
+	std::vector<GpuField> m_fields;
+
+	// The frame's emitters in the order they are given slots in, and which of them leaves particles in
+	// each.
+	std::vector<std::size_t> m_order;
+	std::vector<std::optional<std::size_t>> m_leavers;
 };
 } // namespace Jettison::Render

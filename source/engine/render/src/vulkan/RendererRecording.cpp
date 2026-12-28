@@ -86,7 +86,7 @@ void Renderer::SkipFrame(const Scene::Scene &scene, double presentationTime)
 	m_lastPresentationTime = presentationTime;
 	CollectEmitters(scene.Registry());
 	m_emitterDraws.clear();
-	m_particlePool.Update(m_emitterInputs, glm::dvec3{0.0}, seconds, m_emitterDraws);
+	m_particlePool.Update(m_emitterInputs, glm::dvec3{0.0}, seconds, m_emitterDraws, m_fieldInputs);
 	m_particlePool.LeaveUnstepped();
 }
 } // namespace Jettison::Render

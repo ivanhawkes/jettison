@@ -194,6 +194,7 @@ constexpr std::uint32_t kPrepassObjectsBinding = 34;
 constexpr std::uint32_t kCanopyBinding = 35;
 constexpr std::uint32_t kStillLiftsBinding = 36;
 constexpr std::uint32_t kLightLobesBinding = 37;
+constexpr std::uint32_t kFieldsBinding = 38;
 
 // The instances and their motions, which the still things' pass writes by address (StillRenderer).
 constexpr VkBufferUsageFlags kInstanceUsage =
@@ -247,6 +248,13 @@ struct ParticlePushConstants
 	uint32_t width{0};
 	uint32_t stride{0};
 };
+
+
+// Whether a field reaches an emitter's particles, or they leave others in another's slots.
+bool Pushed(const EmitterDraw &emitter)
+{
+	return emitter.gpu.pushed.y != 0u || emitter.gpu.pushed.z != 0u;
+}
 
 
 // Whether an emitter's particles do anything where they meet a surface.
@@ -670,6 +678,8 @@ void Renderer::CreateLayouts()
 	frameBindings.push_back(
 	    {kLightLobesBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
 	     nullptr});
+	frameBindings.push_back(
+	    {kFieldsBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr});
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
 
 	// assets/shaders/include/material.glsl: the texture table, every material texture in one array
@@ -1805,6 +1815,8 @@ void Renderer::CreateFrames()
 		frame.emitters = m_pDeviceContext->CreateBuffer(
 		    sizeof(GpuEmitter), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload,
 		    "emitters-" + slot);
+		frame.fields = m_pDeviceContext->CreateBuffer(
+		    sizeof(GpuField), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload, "fields-" + slot);
 		frame.outlines = m_pDeviceContext->CreateBuffer(
 		    sizeof(GpuOutline), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload,
 		    "outlines-" + slot);
@@ -1975,6 +1987,8 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	add(kExposureBinding, exposure);
 	const VkDescriptorBufferInfo stillLifts{frame.stillLifts.handle, 0, frame.stillLifts.size};
 	add(kStillLiftsBinding, stillLifts);
+	const VkDescriptorBufferInfo fields{frame.fields.handle, 0, frame.fields.size};
+	add(kFieldsBinding, fields);
 	VkWriteDescriptorSet image = writes[23];
 	image.dstBinding = 27;
 	image.pImageInfo = &motion;
@@ -2382,6 +2396,9 @@ void Renderer::CreatePipelines()
 		    {std::string{"particle_picture"} + kRayVariantSuffix, particle, m_rayMeshLayout});
 	m_particleStepPipeline = m_pPipelines->AskCompute("particles", m_particleLayout);
 	m_landingParticleStepPipeline = m_pPipelines->AskCompute("particles_land", m_particleLayout);
+	m_pushedParticleStepPipeline = m_pPipelines->AskCompute("particles_pushed", m_particleLayout);
+	m_pushedLandingParticleStepPipeline =
+	    m_pPipelines->AskCompute("particles_pushed_land", m_particleLayout);
 	m_particleSortPipeline = m_pPipelines->AskCompute("particles_sort", m_particleLayout);
 	m_deformPipeline = m_pPipelines->AskCompute("deform", m_deformLayout);
 
@@ -3355,6 +3372,15 @@ void Renderer::WriteOutlines(FrameData &frame)
 
 void Renderer::CollectEmitters(const entt::registry &sceneRegistry)
 {
+	m_fieldInputs.clear();
+	for (const auto [entity, field, world] :
+	     sceneRegistry
+	         .view<const Scene::ForceFieldComponent, const Scene::WorldTransformComponent>(
+	             entt::exclude<Scene::HiddenComponent>)
+	         .each())
+		if (field.active)
+			m_fieldInputs.push_back(FieldAt(field, world.matrix, m_presentationTime));
+
 	m_emitterInputs.clear();
 	const auto emitters =
 	    sceneRegistry.view<const Scene::ParticleEmitterComponent, const Scene::WorldTransformComponent>(
@@ -3369,8 +3395,14 @@ void Renderer::CollectEmitters(const entt::registry &sceneRegistry)
 			frameEntity = emitter.frame;
 		m_emitterInputs.push_back(
 		    {entt::to_integral(entity), &emitter, world.matrix, entt::to_integral(frameEntity),
-		     sceneRegistry.get<Scene::WorldTransformComponent>(frameEntity).matrix});
+		     sceneRegistry.get<Scene::WorldTransformComponent>(frameEntity).matrix, std::nullopt});
 	}
+	for (EmitterInput &input : m_emitterInputs)
+		if (input.emitter->leavesIn != entt::null)
+			if (const auto into = std::ranges::find(
+			        m_emitterInputs, entt::to_integral(input.emitter->leavesIn), &EmitterInput::key);
+			    into != m_emitterInputs.end())
+				input.leavesIn = static_cast<std::size_t>(into - m_emitterInputs.begin());
 }
 
 
@@ -3379,7 +3411,7 @@ void Renderer::WriteEmitters(
 {
 	CollectEmitters(sceneRegistry);
 	m_emitterDraws.clear();
-	m_particlePool.Update(m_emitterInputs, camera.position, seconds, m_emitterDraws);
+	m_particlePool.Update(m_emitterInputs, camera.position, seconds, m_emitterDraws, m_fieldInputs);
 	if (m_particlePool.Refused() != 0 && !m_particlesRefused)
 	{
 		// Once a run: a scene that does not fit does not fit every frame.
@@ -3420,6 +3452,11 @@ void Renderer::WriteEmitters(
 	EnsureCapacity(frame, frame.emitters, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "emitters");
 	if (bytes != 0)
 		m_pDeviceContext->WriteBuffer(frame.emitters, m_emitterScratch.data(), bytes);
+	const std::span<const GpuField> fields = m_particlePool.Fields();
+	EnsureCapacity(
+	    frame, frame.fields, fields.size_bytes(), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "fields");
+	if (!fields.empty())
+		m_pDeviceContext->WriteBuffer(frame.fields, fields.data(), fields.size_bytes());
 }
 
 
@@ -6123,13 +6160,34 @@ void Renderer::RecordParticles(const FrameData &frame, VkCommandBuffer commandBu
 	    commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_particleLayout, 0, 1, &frame.frameSet, 0,
 	    nullptr);
 
+	VkMemoryBarrier2 written{};
+	written.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+	written.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+	written.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+	written.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+	written.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+	VkDependencyInfo dependency{};
+	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	dependency.memoryBarrierCount = 1;
+	dependency.pMemoryBarriers = &written;
+
 	// Every emitter, in view or not: what it made goes on moving while the camera looks away. Each
-	// dispatch touches its own share of the pool alone, so none waits on another.
+	// dispatch touches its own share of the pool alone, so none waits on another, but for those that
+	// others leave particles in, which are the last and wait on all the rest.
+	std::size_t left = m_emitterDraws.size();
+	for (const EmitterDraw &draw : m_emitterDraws)
+		if (draw.gpu.pushed.z != 0u)
+			left = std::min(left, std::size_t{draw.gpu.pushed.z} - 1);
 	VkPipeline bound = VK_NULL_HANDLE;
 	for (std::size_t emitter = 0; emitter < m_emitterDraws.size(); ++emitter)
 	{
-		const VkPipeline step =
-		    Lands(m_emitterDraws[emitter]) ? m_landingParticleStepPipeline : m_particleStepPipeline;
+		if (emitter == left)
+			vkCmdPipelineBarrier2(commandBuffer, &dependency);
+		const EmitterDraw &draw = m_emitterDraws[emitter];
+		const VkPipeline step = Pushed(draw)  ? Lands(draw) ? m_pushedLandingParticleStepPipeline
+		                                                    : m_pushedParticleStepPipeline
+		                        : Lands(draw) ? m_landingParticleStepPipeline
+		                                      : m_particleStepPipeline;
 		if (bound != step)
 			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, step);
 		bound = step;
@@ -6143,20 +6201,9 @@ void Renderer::RecordParticles(const FrameData &frame, VkCommandBuffer commandBu
 	if (m_sortedEmitters.empty())
 		return;
 
-	// Each dispatch of a sort reads what the one before wrote, the first what the step wrote.
-	VkMemoryBarrier2 written{};
-	written.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-	written.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-	written.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-	written.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-	written.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-	VkDependencyInfo dependency{};
-	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-	dependency.memoryBarrierCount = 1;
-	dependency.pMemoryBarriers = &written;
-
-	// The emitters' sorts side by side, a pass of each at a time: a longer list starts with a
-	// shorter one's steps (ParticleSortPasses).
+	// Each dispatch of a sort reads what the one before wrote, the first what the step wrote. The
+	// emitters' sorts side by side, a pass of each at a time: a longer list starts with a shorter one's
+	// steps (ParticleSortPasses).
 	std::vector<std::vector<ParticleSortPass>> sorts;
 	std::size_t longest = 0;
 	for (const std::uint32_t emitter : m_sortedEmitters)

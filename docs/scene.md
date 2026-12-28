@@ -64,7 +64,7 @@ A file is a list of entities. Each entity is a record with an `id` and any of th
 | `sun`, `sky` | `SunComponent`, `SkyComponent`: the scene's one directional light and its environment | [rendering](rendering.md) |
 | `mesh` | `MeshComponent` (a model or a shape, a material, and a scale on its glow, `emissiveScale`), and `RigComponent` for a model | [rendering](rendering.md) |
 | `body`, `atmosphere`, `rings` | `BodyComponent`, `AtmosphereComponent`, `RingsComponent` | [rendering](rendering.md) |
-| `particles`, `outline`, `mask`, `grade` | `ParticleEmitterComponent`, `OutlineComponent`, `MaskComponent`, `ColourGradeComponent` | [effects](rendering-effects.md) |
+| `particles`, `forceField`, `outline`, `mask`, `grade` | `ParticleEmitterComponent`, `ForceFieldComponent`, `OutlineComponent`, `MaskComponent`, `ColourGradeComponent` | [effects](rendering-effects.md) |
 | `group`, `changes` | `GroupComponent`: the group placed here, and what this placement changes in it | [Groups](#groups) |
 | `transformAnimation`, `animation`, `clip`, `control` | a rotation, a model's clip player, a clip file's player (`ClipPlayerComponent`), a model's control file (`AnimationControlComponent`) | [animation](animation.md) |
 
@@ -74,7 +74,7 @@ The loader and the writer share one check of what a file may say (`Validate`, in
 `scene/src/Scene.cpp`), so the writer cannot produce a file the loader refuses. The check refuses,
 among others:
 
-- an empty or repeated id, one with a `/`, which is a [group's part](#groups)'s alone, or a `parent`, orbit `target`, clip binding or particle `frame` that
+- an empty or repeated id, one with a `/`, which is a [group's part](#groups)'s alone, or a `parent`, orbit `target`, clip binding, particle `frame` or `leavesIn` that
   names no entity, or parents that close into a loop, named;
 - more than one active camera, sun, sky, air, set of sound ranks or colour grade, or an empty name for a set; a colour grade with a negative blend;
 - a mesh with both a model and a shape, or neither; a `color` on a model; an `innerRadius` on

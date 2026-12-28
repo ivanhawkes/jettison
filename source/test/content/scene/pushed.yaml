@@ -1,0 +1,193 @@
+# Particles pushed and stopped (docs/rendering-effects.md, "Fields" and "Particles that land", J145c), in a workshop at night:
+#
+#   - A grinder's sparks skip off the deck, and one in six leaves a wisp of smoke where it first comes down.
+#   - Its filings, let go over a chute, slide down that and out over the deck until it holds them.
+#   - Embers over a brazier go round and up in a whirl, drawn in to its middle, and ones that come down lie where they fell.
+#   - Dust hangs in the shaft of a lamp, stirred by a turbulence, and the vent on the right blows it across.
+#
+# The camera orbits it (W, A, S, D, Q, E, or drag with the right mouse button).
+version: 3
+entities:
+  - id: exposure
+    exposure: {value: 6}
+  # Upright, for what falls, and what the camera looks at.
+  - id: room
+  - id: middle
+    transform: {translation: [0.1, 0.95, -0.4]}
+  - id: deck
+    transform: {translation: [0, -0.1, 0], scale: [6, 0.1, 5]}
+    mesh: {shape: box, color: [0.2, 0.21, 0.23], material: materials/debug/hall-floor.material.yaml}
+  - id: wall
+    transform: {translation: [0, 2.5, -2.6], scale: [6, 2.5, 0.1]}
+    mesh: {shape: box, color: [0.22, 0.23, 0.25]}
+  - id: fill
+    transform: {translation: [-2.5, 3, 3]}
+    light: {type: point, color: [0.55, 0.68, 1], lumens: 14000, range: 14, castsShadows: true, size: 0.4}
+
+  # The grinder.
+  - id: pedestal
+    transform: {translation: [-1.75, 0.4, -0.7], scale: [0.13, 0.4, 0.13]}
+    mesh: {shape: box, color: [0.16, 0.2, 0.17]}
+  - id: wheel
+    transform: {translation: [-1.75, 0.98, -0.7], rotation: [1.5707963, 0, 0], scale: [0.2, 0.03, 0.2]}
+    mesh: {shape: cylinder, color: [0.3, 0.28, 0.27]}
+  - id: thrown
+    transform: {translation: [-1.62, 0.83, -0.7], rotation: [0, -1.7, 0]}
+  - id: sparks
+    parent: thrown
+    transform: {rotation: [0.12, 0, 0]}
+    particles:
+      rate: 700
+      frame: room
+      pull: [0, -9.81, 0]
+      landing: bounce
+      leavesIn: wisps
+      lifetime: 1.4
+      lifetimeJitter: 0.5
+      speed: 5.5
+      speedJitter: 0.6
+      spread: 0.2
+      radius: 0.01
+      drag: 0.8
+      size: [0.007, 0.004]
+      stretch: 0.02
+      color: [1, 0.68, 0.32, 30000]
+      colorEnd: [1, 0.12, 0.01, 500]
+      capacity: 1000
+      seed: 3
+      warm: true
+  - id: sparklight
+    parent: thrown
+    transform: {translation: [0, 0, -0.15]}
+    light: {type: point, color: [1, 0.55, 0.22], lumens: 700, range: 5, castsShadows: true, size: 0.1, animation: {flicker: {kind: flame, seed: 4}}}
+  # Turned a quarter about X, so its -Z is up.
+  - id: wisps
+    transform: {rotation: [1.5707963, 0, 0]}
+    particles:
+      rate: 0
+      frame: room
+      pull: [0, 0.4, 0]
+      lifetime: 2.4
+      lifetimeJitter: 0.4
+      speed: 0.1
+      speedJitter: 0.5
+      spread: 0.5
+      drag: 1
+      overLife:
+        # Lit by its spark at first.
+        - {at: 0, size: 0.02, color: [1, 0.55, 0.25, 60], opacity: 0}
+        - {at: 0.1, size: 0.05, color: [1, 0.7, 0.45, 14], opacity: 0.2}
+        - {at: 0.45, size: 0.16, color: [0.75, 0.82, 1, 4], opacity: 0.12}
+        - {at: 1, size: 0.34, color: [0.75, 0.82, 1, 0], opacity: 0}
+      albedo: [0.9, 0.9, 0.92]
+      # Drawn out along its rise, as a thread of smoke is.
+      stretch: 0.5
+      soft: 0.05
+      capacity: 170
+      seed: 9
+
+  # The chute.
+  - id: chute
+    transform: {translation: [-1.75, 0.3, 0.75], rotation: [0, 0, -0.62], scale: [0.5, 0.03, 0.26]}
+    mesh: {shape: box, color: [0.42, 0.42, 0.44]}
+  - id: filings
+    transform: {translation: [-2.05, 0.66, 0.7], rotation: [-1.5707963, 0, 0]}
+    particles:
+      rate: 220
+      frame: room
+      pull: [0, -9.81, 0]
+      landing: slide
+      lifetime: 5
+      lifetimeJitter: 0.3
+      speed: 0.2
+      speedJitter: 0.9
+      spread: 0.9
+      radius: 0.04
+      size: [0.018, 0.018]
+      color: [1, 1, 1, 0]
+      opacity: 1
+      albedo: [0.75, 0.72, 0.66]
+      capacity: 1200
+      seed: 5
+      warm: true
+
+  # The brazier.
+  - id: brazier
+    transform: {translation: [0.35, 0.2, -1.4], scale: [0.26, 0.2, 0.26]}
+    mesh: {shape: cylinder, color: [0.1, 0.09, 0.09]}
+  - id: coals
+    transform: {translation: [0.35, 0.4, -1.4], scale: [0.23, 0.05, 0.23]}
+    mesh: {shape: icosphere, color: [0.9, 0.25, 0.06], material: materials/effects/fitting.material.yaml, emissiveScale: [1, 0.25, 0.04, 160], glowsWith: coal-light}
+  - id: coal-light
+    transform: {translation: [0.35, 0.65, -1.4]}
+    light: {type: point, color: [1, 0.42, 0.13], lumens: 900, range: 7, castsShadows: true, size: 0.3, animation: {flicker: {kind: flame, seed: 7}}}
+  - id: embers
+    transform: {translation: [0.35, 0.45, -1.4], rotation: [1.5707963, 0, 0]}
+    particles:
+      rate: 110
+      frame: room
+      # What is left of its weight once the hot air has lifted it.
+      pull: [0, 3, 0]
+      landing: stick
+      lifetime: 5
+      lifetimeJitter: 0.6
+      speed: 0.6
+      speedJitter: 0.8
+      spread: 0.9
+      radius: 0.18
+      drag: 3
+      size: [0.013, 0.007]
+      stretch: 0.015
+      color: [1, 0.5, 0.14, 9000]
+      colorEnd: [1, 0.08, 0.01, 60]
+      capacity: 512
+      seed: 12
+      warm: true
+  - id: whirl
+    transform: {translation: [0.35, 1.2, -1.4], rotation: [1.5707963, 0, 0]}
+    forceField: {kind: whirl, reach: 1.7, strength: 2}
+  - id: draw-in
+    transform: {translation: [0.35, 1.9, -1.4]}
+    forceField: {kind: pull, reach: 1.8, strength: 5}
+  - id: gusts
+    transform: {translation: [0.35, 1.3, -1.4]}
+    forceField: {kind: turbulence, reach: 1.5, strength: 1.4, size: 0.9}
+
+  # The dust.
+  - id: shaft
+    transform: {translation: [2.2, 3.3, -0.9], rotation: [-1.5707963, 0, 0]}
+    light: {type: spot, color: [1, 0.93, 0.8], lumens: 5000, range: 6, innerConeAngle: 0.2, outerConeAngle: 0.26, castsShadows: true}
+  - id: dust
+    transform: {translation: [2.2, 1.3, -0.9]}
+    particles:
+      rate: 660
+      frame: room
+      lifetime: 9
+      lifetimeJitter: 0.4
+      speed: 0.02
+      spread: 3.1415
+      radius: 1
+      drag: 4
+      size: [0.012, 0.012]
+      color: [1, 1, 1, 0]
+      opacity: 1
+      albedo: [0.9, 0.88, 0.84]
+      soft: 0.05
+      capacity: 6000
+      seed: 21
+      warm: true
+  - id: stir
+    transform: {translation: [2.2, 1.3, -0.9]}
+    forceField: {kind: turbulence, reach: 2.4, strength: 0.35, size: 0.7}
+  - id: vent
+    transform: {translation: [3.2, 1.1, -0.9], rotation: [0, 1.5707963, 0]}
+    forceField: {kind: wind, reach: 1.7, strength: 1.1}
+  - id: grille
+    transform: {translation: [3.3, 1.1, -0.9], scale: [0.04, 0.3, 0.3]}
+    mesh: {shape: box, color: [0.34, 0.35, 0.37]}
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.1
+      active: true
+      orbit: {target: middle, distance: 5.2, yaw: 0, pitch: 0.22, minDistance: 1}

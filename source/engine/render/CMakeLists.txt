@@ -25,6 +25,7 @@ jettison_add_module(render
 		include/jettison/render/DepthPyramid.h
 		include/jettison/render/DisplayState.h
 		include/jettison/render/DrawBatches.h
+		include/jettison/render/Fields.h
 		include/jettison/render/FontFile.h
 		include/jettison/render/FrameData.h
 		include/jettison/render/FrameStats.h
@@ -57,6 +58,7 @@ jettison_add_module(render
 		src/DepthPyramid.cpp
 		src/DrawBatches.cpp
 		src/Exposure.cpp
+		src/Fields.cpp
 		src/FontFile.cpp
 		src/GeometryBudget.cpp
 		src/GradeBlend.cpp

@@ -1026,6 +1026,57 @@ entities:
 }
 
 
+TEST_CASE("Scene: a force field and what an emitter's particles leave load, and are saved as given")
+{
+	Scene scene;
+	scene.LoadText(R"(version: 3
+entities:
+  - id: vent
+    forceField: {kind: whirl, reach: 3, strength: -2, size: 0.25, active: false}
+  - id: wheel
+    particles: {landing: slide, leavesIn: wisps, leavesAt: death}
+  - id: wisps
+    particles: {rate: 0, landing: stick}
+)");
+	const auto &registry = scene.Registry();
+	const auto fields = registry.view<const ForceFieldComponent>();
+	REQUIRE(fields.size() == 1);
+	CHECK(
+	    registry.get<ForceFieldComponent>(fields.front()) ==
+	    ForceFieldComponent{ForceFieldKind::Whirl, 3.0f, -2.0f, 0.25f, false});
+	const std::string saved = scene.SaveText();
+	int leaving = 0;
+	for (const auto [entity, emitter] : registry.view<const ParticleEmitterComponent>().each())
+	{
+		if (emitter.leavesIn == entt::null)
+		{
+			CHECK(emitter.landing == ParticleLanding::Stick);
+			continue;
+		}
+		++leaving;
+		CHECK(emitter.landing == ParticleLanding::Slide);
+		CHECK(emitter.leavesAt == ParticleLeaving::Death);
+		CHECK(registry.get<SceneEntityId>(emitter.leavesIn).value == "wisps");
+	}
+	CHECK(leaving == 1);
+	Scene again;
+	again.LoadText(saved);
+	CHECK(again.SaveText() == saved);
+
+	CheckRefused(scene, "  - id: a\n    forceField: {reach: 0}\n", "reach and size must be positive");
+	CheckRefused(scene, "  - id: a\n    forceField: {strength: .inf}\n", "its strength finite");
+	CheckRefused(scene, "  - id: a\n    particles: {leavesIn: b}\n  - id: b\n", "which is no emitter");
+	CheckRefused(
+	    scene, "  - id: a\n    particles: {leavesIn: b}\n  - id: b\n    particles: {}\n",
+	    "must have a rate of 0");
+	CheckRefused(
+	    scene,
+	    "  - id: a\n    particles: {leavesIn: c}\n  - id: b\n    particles: {leavesIn: c}\n"
+	    "  - id: c\n    particles: {rate: 0}\n",
+	    "Only one emitter");
+}
+
+
 TEST_CASE("Scene: an emitter loads with its frame found, and is saved as it was given")
 {
 	Scene scene;

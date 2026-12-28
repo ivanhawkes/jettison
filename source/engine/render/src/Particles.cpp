@@ -28,6 +28,10 @@ static_assert(kGpuParticlePoints == Scene::kMostParticlePoints);
 static_assert(Glsl::kLandingPasses == static_cast<std::uint32_t>(Scene::ParticleLanding::Pass));
 static_assert(Glsl::kLandingDies == static_cast<std::uint32_t>(Scene::ParticleLanding::Die));
 static_assert(Glsl::kLandingBounces == static_cast<std::uint32_t>(Scene::ParticleLanding::Bounce));
+static_assert(Glsl::kLandingSlides == static_cast<std::uint32_t>(Scene::ParticleLanding::Slide));
+static_assert(Glsl::kLandingSticks == static_cast<std::uint32_t>(Scene::ParticleLanding::Stick));
+static_assert(Glsl::kLeavesLanding == static_cast<std::uint32_t>(Scene::ParticleLeaving::Landing));
+static_assert(Glsl::kLeavesDeath == static_cast<std::uint32_t>(Scene::ParticleLeaving::Death));
 
 namespace
 {
@@ -57,21 +61,6 @@ float MostOpaque(const Scene::ParticleEmitterComponent &emitter)
 	if (emitter.overLife.empty())
 		return emitter.opacity;
 	return std::ranges::max(emitter.overLife, {}, &Scene::ParticlePoint::opacity).opacity;
-}
-
-
-// A frame's turn and move, without its scale: each axis at unit length.
-glm::dmat4 WithoutScale(const glm::dmat4 &matrix)
-{
-	glm::dmat4 rigid{1.0};
-	for (int axis = 0; axis < 3; ++axis)
-	{
-		const glm::dvec3 column{matrix[axis]};
-		const double length = glm::length(column);
-		rigid[axis] = glm::dvec4{length > 0.0 ? column / length : glm::dvec3{0.0}, 0.0};
-	}
-	rigid[3] = matrix[3];
-	return rigid;
 }
 } // namespace
 
@@ -151,12 +140,50 @@ void ParticlePool::Free(const Range &range)
 }
 
 
+void ParticlePool::Push(
+    std::span<const FieldInput> fields, const glm::dmat4 &frame, double seconds, State &state,
+    GpuEmitter &gpu)
+{
+	gpu.pushed.x = static_cast<std::uint32_t>(m_fields.size());
+	const glm::dmat3 fromWorld = glm::transpose(glm::dmat3{frame});
+	const auto pulls = [](const FieldInput &field)
+	{ return field.field.shape.x == static_cast<float>(Scene::ForceFieldKind::Pull); };
+	const auto reaches = [&](const FieldInput &field, const Births &run)
+	{
+		// Air carries nothing that has no drag.
+		if (!pulls(field) && gpu.motion.z == 0.0f)
+			return false;
+		const glm::dvec3 middle = fromWorld * (glm::dvec3{field.placed[3]} - glm::dvec3{frame[3]});
+		const glm::dvec3 nearest =
+		    glm::clamp(middle, run.box.min - run.pushed, run.box.max + run.pushed);
+		return glm::distance(middle, nearest) < double{field.field.shape.y};
+	};
+	for (const FieldInput &field : fields)
+		if (std::ranges::any_of(state.births, [&](const Births &run) { return reaches(field, run); }))
+			m_fields.push_back(FieldFrom(field, frame));
+	gpu.pushed.y = static_cast<std::uint32_t>(m_fields.size()) - gpu.pushed.x;
+	if (gpu.pushed.y == 0)
+		return;
+	for (Births &run : state.births)
+	{
+		double air = 0.0;
+		double pull = 0.0;
+		for (const FieldInput &field : fields)
+			if (reaches(field, run))
+				(pulls(field) ? pull : air) += std::abs(double{field.field.shape.z});
+		run.blown = std::max(run.blown, air);
+		run.pulled += pull * seconds;
+	}
+}
+
+
 void ParticlePool::Update(
     std::span<const EmitterInput> inputs, const glm::dvec3 &camera, double seconds,
-    std::vector<EmitterDraw> &draws)
+    std::vector<EmitterDraw> &draws, std::span<const FieldInput> fields)
 {
 	++m_frame;
 	m_refused = 0;
+	m_fields.clear();
 	const double step = std::clamp(seconds, 0.0, kMostSeconds);
 	m_clock += step;
 
@@ -181,9 +208,29 @@ void ParticlePool::Update(
 		else
 			++state;
 
-	for (const EmitterInput &input : inputs)
+	// Those that others leave particles in after the rest. One leaves in one that leaves none itself
+	// and that no other does, as a scene file is held to.
+	m_leavers.assign(inputs.size(), std::nullopt);
+	for (std::size_t at = 0; at < inputs.size(); ++at)
+		if (const auto into = inputs[at].leavesIn;
+		    into && *into < inputs.size() && !inputs[*into].leavesIn && !m_leavers[*into])
+			m_leavers[*into] = at;
+	m_order.clear();
+	for (const bool left : {false, true})
+		for (std::size_t at = 0; at < inputs.size(); ++at)
+			if (m_leavers[at].has_value() == left)
+				m_order.push_back(at);
+
+	std::vector<std::optional<std::size_t>> drawnAs(inputs.size());
+	for (const std::size_t place : m_order)
 	{
+		const EmitterInput &input = inputs[place];
 		const Scene::ParticleEmitterComponent &emitter = *input.emitter;
+
+		// Where the particles can be that may leave some in it this frame, in render space.
+		std::optional<Math::DSphere> leaver;
+		if (m_leavers[place] && drawnAs[*m_leavers[place]])
+			leaver = draws[*drawnAs[*m_leavers[place]]].bounds;
 		auto found = m_emitters.find(input.key);
 		if (found == m_emitters.end())
 		{
@@ -277,9 +324,9 @@ void ParticlePool::Update(
 		// What it made dies within the longest lifetime it was born with, which the jitter only
 		// shortens. The step that would end the last of them is not dispatched, so its slots are
 		// emptied when it is born into again.
-		if (born != 0)
+		if (born != 0 || leaver)
 			state.liveUntil = std::max(state.liveUntil, m_clock + double{emitter.lifetime});
-		if (born == 0 && m_clock >= state.liveUntil)
+		if (born == 0 && !leaver && m_clock >= state.liveUntil)
 		{
 			state.previous = at;
 			state.fresh = true;
@@ -312,6 +359,7 @@ void ParticlePool::Update(
 			gpu.points.at(point) = {look.color, {look.at, look.size, look.opacity, 0.0f}};
 		}
 		gpu.wind = {emitter.wind, emitter.windLean, 0.0f, 0.0f};
+		gpu.pushed.w = static_cast<std::uint32_t>(emitter.leavesAt);
 		const bool lit = emitter.albedo.x > 0.0f || emitter.albedo.y > 0.0f || emitter.albedo.z > 0.0f;
 		gpu.albedo = glm::vec4{emitter.albedo, lit ? 1.0f : 0.0f};
 
@@ -331,7 +379,7 @@ void ParticlePool::Update(
 		// through the frame, which they keep or are left behind by, for their longest life. They join
 		// the latest run unless it is a share of a lifetime old; runs whose particles are all dead go.
 		std::erase_if(state.births, [this](const Births &run) { return run.until <= m_clock; });
-		if (born != 0)
+		if (born != 0 || leaver)
 		{
 			// A pull adds to its speed for all its life, and half of that to how far it goes in it.
 			const double pulled = double{glm::length(emitter.pull)} * double{emitter.lifetime};
@@ -342,8 +390,14 @@ void ParticlePool::Update(
 			const double reach = (fastest - 0.5 * pulled) * double{emitter.lifetime} +
 			                     double{emitter.radius} +
 			                     gust * double{emitter.windLean} * double{Widest(emitter)};
-			const Math::DAabb box{
-			    glm::min(state.previous, at) - reach, glm::max(state.previous, at) + reach};
+			Math::DAabb box{glm::min(state.previous, at) - reach, glm::max(state.previous, at) + reach};
+			if (leaver)
+			{
+				const glm::dvec3 middle = fromWorld * (leaver->centre + camera - glm::dvec3{frame[3]});
+				box = {
+				    glm::min(box.min, middle - leaver->radius - reach),
+				    glm::max(box.max, middle + leaver->radius + reach)};
+			}
 			const double until = m_clock + double{emitter.lifetime};
 			if (state.births.empty() ||
 			    m_clock - state.births.back().opened >= double{emitter.lifetime} / kRunsALifetime)
@@ -357,18 +411,30 @@ void ParticlePool::Update(
 			}
 		}
 
+		// The fields, for as long as the longest lived of what is stepped this frame has been.
+		const double lived = std::max({step, born != 0 ? spread : 0.0, latest});
+		if (!fields.empty())
+			Push(fields, frame, lived, state, gpu);
+
 		// Every run's place, in render space, with each particle drawn its widest and longest now.
 		Math::DAabb box = state.births.front().box;
 		double fastest = 0.0;
-		for (const Births &run : state.births)
+		for (Births &run : state.births)
 		{
-			box = {glm::min(box.min, run.box.min), glm::max(box.max, run.box.max)};
-			fastest = std::max(fastest, run.fastest);
+			run.pushed += (run.blown + run.pulled) * lived;
+			box = {
+			    glm::min(box.min, run.box.min - run.pushed),
+			    glm::max(box.max, run.box.max + run.pushed)};
+			fastest = std::max(fastest, run.fastest + run.blown + run.pulled);
 		}
 		const double drawn = 0.5 * double{Widest(emitter)} + fastest * double{emitter.stretch};
 		draw.bounds = {
 		    glm::dvec3{toRender * glm::dvec4{0.5 * (box.min + box.max), 1.0}},
 		    0.5 * glm::distance(box.min, box.max) + drawn};
+		drawnAs[place] = draws.size();
+		if (leaver)
+			draws[*drawnAs[*m_leavers[place]]].gpu.pushed.z =
+			    static_cast<std::uint32_t>(draws.size()) + 1;
 		draws.push_back(draw);
 
 		state.cursor = (state.cursor + born) % state.capacity;

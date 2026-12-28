@@ -1,5 +1,5 @@
 // What a particle does where it meets a surface (docs/rendering-effects.md, "Particles that land"): it
-// passes through, as without this, dies there or bounces off, by its emitter's own setting. The surfaces are those the
+// passes through, as without this, dies there, bounces off, slides along it or sticks, by its emitter's own setting. The surfaces are those the
 // camera sees this frame, by the prepass's depth and normals, so one that is off the screen or behind something meets
 // nothing.
 //
@@ -29,6 +29,13 @@ const float kLandedLife = 0.6f;
 // The hop, in seconds, too short to be seen as one: a particle that would make a shorter lies where it is.
 const float kShortestHop = 0.05f;
 
+// The share of its speed into a surface that one which slides loses of its speed along it: what holds it on a slope of
+// less than some 22 degrees.
+const float kSlideGrip = 0.4f;
+
+// How far over a surface one was, in metres, that comes down on it: nearer, it was on it already.
+const float kTouching = 0.001f;
+
 // The surface seen where a point of an emitter's frame is, in that frame.
 vec4 SurfaceInFrame(Emitter emitter, vec3 at)
 {
@@ -52,6 +59,29 @@ Particle OnSurface(Particle particle, vec4 surface, float height)
 	return particle;
 }
 
+// A particle that stays where it is until it goes out: its age below 0 says so.
+Particle LyingParticle(Particle particle)
+{
+	particle.positionAge.w = -particle.positionAge.w;
+	particle.velocityLifetime = vec4(0.0f, 0.0f, 0.0f, particle.velocityLifetime.w);
+	return particle;
+}
+
+// One that has met a surface sent along it, less what the surface holds back by how hard it is pressed: each frame's pull
+// presses it anew, so it slows by the time it slides and not by the frames.
+Particle SlidingParticle(Particle particle, vec3 normal)
+{
+	vec3 velocity = vec3(particle.velocityLifetime);
+	float into = -dot(velocity, normal);
+	vec3 along = velocity + normal * into;
+	float speed = length(along);
+	float kept = speed - kSlideGrip * into;
+	if (kept <= 0.0f)
+		return LyingParticle(particle);
+	particle.velocityLifetime = vec4(along * (kept / speed), particle.velocityLifetime.w);
+	return particle;
+}
+
 // A particle that has met a surface sent off it. Its draws are by the life it has, which each landing shortens, so each
 // scatters it another way, and the same one however the frames fell about it.
 Particle BounceParticle(Emitter emitter, Particle particle, uint serial, vec3 normal)
@@ -70,14 +100,11 @@ Particle BounceParticle(Emitter emitter, Particle particle, uint serial, vec3 no
 	particle.positionAge.w *= kLandedLife;
 	float lifetime = particle.velocityLifetime.w * kLandedLife;
 
-	// One that what pulls on it would have back at once lies there: its age below 0 says so.
+	particle.velocityLifetime = vec4(along + normal * up, lifetime);
+
+	// One that what pulls on it would have back at once lies there.
 	if (2.0f * up < -dot(vec3(emitter.pull), normal) * kShortestHop)
-	{
-		particle.positionAge.w = -particle.positionAge.w;
-		particle.velocityLifetime = vec4(0.0f, 0.0f, 0.0f, lifetime);
-	}
-	else
-		particle.velocityLifetime = vec4(along + normal * up, lifetime);
+		return LyingParticle(particle);
 	return particle;
 }
 
@@ -87,7 +114,7 @@ Particle BounceParticle(Emitter emitter, Particle particle, uint serial, vec3 no
 //
 // shortcut: it meets one surface a frame, and one hidden by something nearer the camera not at all; a ray for each, where
 // a view needs those (J145c).
-Particle StepLandingParticle(Emitter emitter, Particle particle, float seconds, uint serial)
+Landing StepLandingParticle(Emitter emitter, Particle particle, float seconds, uint serial)
 {
 	float drag = emitter.motion.z;
 	vec3 pull = vec3(emitter.pull);
@@ -96,38 +123,44 @@ Particle StepLandingParticle(Emitter emitter, Particle particle, float seconds, 
 		particle.positionAge.w -= seconds;
 		if (-particle.positionAge.w >= particle.velocityLifetime.w)
 			particle.velocityLifetime.w = 0.0f;
-		return particle;
+		return Landing(particle, vec4(0.0f));
 	}
 	Particle moved = StepParticle(particle, seconds, drag, pull);
+	Landing none = Landing(moved, vec4(0.0f));
 
 	// A frame drawn again, its time standing, lands nothing: how often it is depends on what had yet to load.
 	if (moved.velocityLifetime.w <= 0.0f || seconds <= 0.0f)
-		return moved;
+		return none;
 	vec4 surface = SurfaceInFrame(emitter, vec3(moved.positionAge));
 	float before = HeightOver(surface, particle, emitter);
 	float after = HeightOver(surface, moved, emitter);
 	if (vec3(surface) == vec3(0.0f) || after >= 0.0f || before < -kLandingSlack)
-		return moved;
+		return none;
 	float share = before > 0.0f ? before / (before - after) : 0.0f;
 	Particle landed = StepParticle(particle, seconds * share, drag, pull);
 	surface = SurfaceInFrame(emitter, vec3(landed.positionAge));
 	float height = HeightOver(surface, landed, emitter);
 	if (vec3(surface) == vec3(0.0f) || abs(height) > kLandingSlack ||
 	    dot(vec3(landed.velocityLifetime), vec3(surface)) >= 0.0f)
-		return moved;
-	if (uint(emitter.layering.w) == kLandingDies)
+		return none;
+	vec4 met = vec4(vec3(landed.positionAge), before > kTouching ? 1.0f : 0.0f);
+	uint does = uint(emitter.layering.w);
+	if (does == kLandingDies)
 	{
 		landed.velocityLifetime.w = 0.0f;
-		return landed;
+		return Landing(landed, met);
 	}
-	landed = BounceParticle(
-	    emitter, OnSurface(landed, surface, height), serial, vec3(surface));
+	landed = OnSurface(landed, surface, height);
+	if (does == kLandingBounces)
+		landed = BounceParticle(emitter, landed, serial, vec3(surface));
+	else
+		landed = does == kLandingSlides ? SlidingParticle(landed, vec3(surface)) : LyingParticle(landed);
 
 	// The rest of the frame, in which a low hop may be over: it is then at the surface, and lands in the next.
 	if (landed.positionAge.w < 0.0f)
-		return landed;
+		return Landing(landed, met);
 	landed = StepParticle(landed, seconds * (1.0f - share), drag, pull);
-	return OnSurface(landed, surface, min(HeightOver(surface, landed, emitter), 0.0f));
+	return Landing(OnSurface(landed, surface, min(HeightOver(surface, landed, emitter), 0.0f)), met);
 }
 
 #endif
