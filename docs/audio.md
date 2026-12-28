@@ -113,12 +113,23 @@ A source handle is an index into a table of slots and the slot's generation. Whe
 stopped, the generation moves on, so calls on the old handle do nothing. `AudioSystem::Update`
 releases the sounds that have reached their end or faded out; a looping sound otherwise never does,
 and plays until `Stop`, which cuts it, or fades it out over the seconds it is given.
-
-A loop left at a volume of 0 rests: once the ease is over, and as long again for a buffer that was being
-mixed, it is stopped where it is and costs the mix nothing. Given a volume it plays on from there in
-the next buffer, already decoded, eased up from silence. Its `PlayPosition` stands meanwhile. Music and
-what plays once do not rest.
 Index 0 is the empty handle, which `Play` returns when a sound cannot be played.
+
+#### Sounds nobody hears
+
+A sound that cannot be heard **rests**: it is left out of the mix and costs it nothing. `Update` finds which by the
+sound's volume, its bus's and master's, its distance, and the loudest there is still to come in its file (known by the
+tenth of a second, of the whole lap for a loop): where that is more than 60 dB under full scale (`kFaintestMixed`), it is eased to silence and,
+100 ms later, taken out. So a sound that has decayed rests for the rest of its file, and one that swells again later does not.
+
+- **It is back where it would have been**, eased up from silence, in the first `Update` in which it can be heard: where it is in its
+  file is kept by the mixer's clock and its pitch. With a device that is to within a buffer of the device's.
+- **What a game waits for comes at its time.** `PlayPosition` goes on, so a line's marks and words do, and what plays once
+  ends when it would have.
+- **It rings in no room, lowers no bus** by a duck rule, and nothing is asked of what stands before it.
+- **Music and what is fed** (`PlayStream`) never rest, having no place to go back to.
+
+Each sound is judged by itself: a crowd of them just under the mark could be heard together, and is not.
 
 ### Music
 
@@ -143,8 +154,9 @@ from the list when the first `Update` after its opening finds it so, before the 
 faded, so the two pieces that do play fade over the same crossfade. `PlayMusic` or `StopMusic` ends the playlist.
 
 A positioned sound falls off with the inverse model. It is at full volume within `minDistance`,
-then its gain is `minDistance / (minDistance + rolloff × (distance − minDistance))`, held from
-`maxDistance` out. The defaults are 100 m, 20 000 m and 1. A positioned sound should be mono:
+then its gain is `minDistance / (minDistance + rolloff × (distance − minDistance))` as far as
+`maxDistance`, and from there it goes smoothly to nothing over a quarter as far again. The defaults are 100 m, 20 000 m and 1.
+One to be heard everywhere is played flat, or given a `maxDistance` past the edge of the world. A positioned sound should be mono:
 miniaudio places a stereo sound's two channels about the point.
 
 ### Doppler
@@ -377,7 +389,7 @@ A game puts an `Audio::DrivenSoundComponent` on a presentation entity: the defin
 the `drive` it sets each frame, held to 0 to 1, and a `volume` and a `muffle` of its own.
 `Audio::DrivenSounds` plays them from the entity's world transform, as `SoundSources` does its own. The loops
 start as the component comes, faded in over 50 ms at the drive it comes with, and fade out over the same as it goes.
-A layer at no volume rests ([sources](#sources)), so an engine that is off costs nothing and starts again
+A layer at no volume [rests](#sounds-nobody-hears), so an engine that is off costs nothing and starts again
 without a gap. The volumes ease in the mixer and the pitch by the drive's ease, so a drive that steps does not
 click.
 
@@ -491,8 +503,8 @@ not played when the play call that opened it returns. A log sink that throws ins
 callbacks loses the line, never the count or the mix.
 The smoke test fails
 when it is not zero, since each is a sound the player would not hear.
-`AudioCounters` (`Counters`) counts the sounds started on each bus, the sounds that failed and the
-times what stands before a sound was asked.
+`AudioCounters` (`Counters`) counts the sounds started on each bus, the sounds that failed, the
+times what stands before a sound was asked, and how many sounds [rest](#sounds-nobody-hears) now.
 
 ## Using it
 
@@ -647,7 +659,7 @@ to the drive as it gathers speed.
 ```yaml
 version: 1
 minDistance: 5
-maxDistance: 300
+maxDistance: 800
 easeSeconds: 0.4
 layers:
   - {sound: audio/effects/rover-idle.wav, restVolume: 0.5, fullVolume: 0.1, fullPitch: 1.5}

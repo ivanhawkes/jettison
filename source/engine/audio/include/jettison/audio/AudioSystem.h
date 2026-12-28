@@ -46,7 +46,8 @@ std::optional<Bus> BusFromName(std::string_view name);
 using SourceHandle = Core::Handle<struct SourceTag>;
 
 // How a positioned sound falls off with distance, in metres: full volume within minDistance, then
-// as minDistance / (minDistance + rolloff * (distance - minDistance)), held from maxDistance out.
+// as minDistance / (minDistance + rolloff * (distance - minDistance)) to maxDistance, and from there
+// smoothly to nothing over a quarter as far again.
 struct Falloff
 {
 	float minDistance{100.0f};
@@ -147,6 +148,9 @@ struct AudioCounters
 
 	// Sounds that ring in a room now (SetRooms).
 	std::size_t ringing{0};
+
+	// Sounds playing that cannot be heard, and so are left out of the mix (Update).
+	std::size_t resting{0};
 };
 
 // What a sound says, for whoever reads it (AudioSystem::SetWords), each a key of the string tables.
@@ -298,8 +302,7 @@ class AudioSystem
 	void SetPosition(SourceHandle source, const glm::dvec3 &position);
 
 	// Linear gain on the sound itself, under its bus's; from 0. Eased as a bus's is, so a change does
-	// not click. A looping sound left at 0 is stopped where it is once it is silent, and costs the mix
-	// nothing until it is given a volume again, from which it plays on at once.
+	// not click. One left at 0 rests (Update), and plays on at once when it is given a volume again.
 	void SetVolume(SourceHandle source, float volume);
 
 	// How fast it plays, and so its pitch: 1 as it was made, 2 an octave up; held to an eighth to
@@ -343,9 +346,10 @@ class AudioSystem
 
 	bool IsPlaying(SourceHandle source) const;
 
-	// How much of the sound has been mixed, in seconds of output, a looping one's laps counted on: its
-	// play position. It stands while nothing mixes, so what follows it keeps with what is heard through
-	// a late start or a stall. 0 for a handle that names nothing.
+	// How much of the sound has been mixed, in seconds of output, a looping one's laps counted on, or
+	// would have been but that it could not be heard (Update): its play position. It stands while
+	// nothing mixes, so what follows it keeps with what is heard through a late start or a stall. 0 for
+	// a handle that names nothing.
 	double PlayPosition(SourceHandle source) const;
 
 	// What the sound says. A line needs none: one that plays once on the voice bus is one.
@@ -379,7 +383,10 @@ class AudioSystem
 	// Once a frame, after the presentation phase has moved the sources and the listener: places the
 	// positioned sources relative to the listener, asks what stands before them (SetObstruction), lets
 	// go of the ones that ended or faded out, and starts a playlist's next piece when the one playing
-	// nears its end.
+	// nears its end. A sound that cannot be heard, whether for its volume, its bus's, its distance or
+	// how little is left in its file, rests: it is left out of the mix and costs it nothing, ends when
+	// it would have, and is back where it would have been in the first Update in which it can be heard.
+	// Music and what is fed (PlayStream) are always mixed.
 	void Update();
 
 	// With no device, mixes the next frames of output into the buffer, interleaved stereo float, and

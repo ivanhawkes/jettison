@@ -22,11 +22,7 @@ With headphones on, a voice behind is behind.
 
 **Done when** forty sounds take under 0.6 ms, and off changes no bit of the mix. By ear: the user points to a voice behind.
 
-## Waiting on the user
-
-- Do they, or their players, use headphones enough for this to come sooner?
-
 ## Why
 
-It costs over three times what the forty sounds themselves do, and the user listens on monitors.
+It costs over three times what the forty sounds themselves do, and is for whoever wears them: the user does at times, and wants it (2026-12-28).
 The research, with its sources and what was tried: [environmental audio](../../../environmental-audio.md#hull-helmet-and-headphones). How to judge by ear is [there too](../../../environmental-audio.md#how-to-judge).

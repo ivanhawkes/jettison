@@ -15,10 +15,14 @@ A sound too far off to be heard costs next to nothing, and is where it would hav
 
 <!--more-->
 
+## Built
+
+- **[Sounds nobody hears](../../../audio.md#sounds-nobody-hears)**: one more than 60 dB under full scale, at its loudest from there on, is eased to silence and taken out of the mix, its place in the file kept by the clock. That holds for
+  one far off, muted, or decayed. A one-shot's end and a line's marks and words come at their time.
+- **Past its `maxDistance` a sound goes to nothing** over a quarter as far again. It was held there for ever, which left nearly everything to be heard anywhere. The rover's and the truck's engine is now heard to 800 m, not 300, a best guess.
+
 ## What remains
 
-- **A sound under the faintest heard is stopped**, and its place in the file kept by the clock.
-- **What a game waits for still comes at its time:** a one-shot's end, a line's marks and words.
 - **What else of a heard sound's cost is waste**, taken where it changes nothing that can be heard and saves 10 µs or more, the user's bar for a saving worth taking (2026-12-28).
 
 **Done when** 1,000 sounds with 40 heard mix within 1.5 times 40's time, and one that comes back is where it would have been, to 10 ms. By ear: nothing is heard to change.

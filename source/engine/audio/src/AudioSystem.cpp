@@ -24,6 +24,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -44,9 +45,20 @@ constexpr std::uint32_t kVolumeEaseMilliseconds = 50;
 constexpr std::uint32_t kMillisecondsPerSecond = 1000;
 constexpr std::uint32_t kVolumeEaseFrames = kMixRate * kVolumeEaseMilliseconds / kMillisecondsPerSecond;
 
-// How long a loop set to no volume is mixed on before it is stopped: the ease, and as long again for a
-// buffer that was being mixed as it was set.
-constexpr ma_uint64 kSilentFrames = ma_uint64{2} * kVolumeEaseFrames;
+// How long a sound that cannot be heard is mixed on before it rests: its ease to silence, and as long
+// again for a buffer that was being mixed as that began.
+constexpr ma_uint64 kUnheardFrames = ma_uint64{2} * kVolumeEaseFrames;
+
+// The least a sound may add to the mix, at its loudest from here on, before it rests: 60 dB under full,
+// which a quiet room's own noise covers where kFaintestHeard, 20 dB over it, is still there to be
+// heard.
+constexpr float kFaintestMixed = 0.001f;
+
+// How finely it is known how loud the rest of a file is: a tenth of a second.
+constexpr std::size_t kLoudnessFrames = kMixRate / 10;
+
+// How far past its falloff's maxDistance a sound is gone, as a share of that distance.
+constexpr float kGonePast = 0.25f;
 
 // The pitches a sound may be set to: miniaudio's resampler interpolates between samples and filters
 // nothing, so further than this there is little of the sound left to hear.
@@ -815,7 +827,9 @@ struct Source
 	Words words;
 	bool positioned{false};
 	glm::dvec3 position{0.0};
+	Falloff falloff;
 	std::optional<glm::dvec3> velocity;
+	float volume{1.0f};
 	float pitch{1.0f};
 	float doppler{1.0f};
 
@@ -831,12 +845,23 @@ struct Source
 	float roomShare{1.0f};
 	bool rings{false};
 
-	// Whether it is a loop that is stopped while silent (SetVolume), whether it is set to no volume and
-	// since when on its own clock, and whether it is stopped for it.
+	// Whether it can rest: out of the mix while it cannot be heard, and back where it would have been.
+	// What is streamed cannot, having no place to go back to. Whether it does, and when it will on the
+	// mixer's clock, if it is still not heard.
 	bool rests{false};
-	bool silent{false};
 	bool resting{false};
-	ma_uint64 silentSince{0};
+	std::optional<ma_uint64> restsAt;
+
+	// Its file's frames, and the loudest sample from each kLoudnessFrames of them to the end.
+	ma_uint64 length{0};
+	std::shared_ptr<const std::vector<float>> pLoudest;
+
+	// The frame of its file it is at, laps counted on, by the mixer's clock as it was last asked, when
+	// it began by that clock, and by how much its own clock has been behind since it last rested.
+	double cursor{0.0};
+	ma_uint64 countedTo{0};
+	ma_uint64 startedAt{0};
+	std::int64_t behind{0};
 
 
 	void ApplyMuffle() const
@@ -1334,6 +1359,8 @@ class AudioState
 			m_music = {};
 		if (std::exchange(source.rings, false))
 			--m_counters.ringing;
+		if (std::exchange(source.resting, false))
+			--m_counters.resting;
 		ma_sound_uninit(source.pSound.get());
 		source.pSound.reset();
 		source.pStream.reset();
@@ -1351,27 +1378,249 @@ class AudioState
 		const glm::dvec3 from = source.position - m_listenerPosition;
 		const glm::vec3 relative(m_listenerInverse * from);
 		ma_sound_set_position(source.pSound.get(), relative.x, relative.y, relative.z);
-		float pitch = source.pitch;
-		if (source.velocity && m_listenerVelocity)
-			pitch *= DopplerPitch(
-			    from, *source.velocity - *m_listenerVelocity,
-			    static_cast<double>(source.doppler) * static_cast<double>(m_dopplerFactor));
-		ma_sound_set_pitch(source.pSound.get(), pitch);
+		ApplyVolume(source);
+		ma_sound_set_pitch(source.pSound.get(), PitchOf(source));
 		SendToRooms(source);
 	}
 
 
+	// The pitch a sound is heard at, Doppler's shift in it.
+	float PitchOf(const Source &source) const
+	{
+		if (!source.positioned || !source.velocity || !m_listenerVelocity)
+			return source.pitch;
+		return source.pitch *
+		       DopplerPitch(
+		           source.position - m_listenerPosition, *source.velocity - *m_listenerVelocity,
+		           static_cast<double>(source.doppler) * static_cast<double>(m_dopplerFactor));
+	}
+
+
 	// How much of itself a positioned sound has kept at its distance: the mixer's own falloff, the
-	// inverse model's.
+	// inverse model's, and what is over it past the farthest.
 	float FallOf(const Source &source) const
 	{
-		const ma_sound *pSound = source.pSound.get();
-		const float nearest = ma_sound_get_min_distance(pSound);
-		const auto distance = static_cast<float>(glm::distance(source.position, m_listenerPosition));
-		const float past =
-		    std::clamp(distance, nearest, std::max(nearest, ma_sound_get_max_distance(pSound))) -
-		    nearest;
-		return past > 0.0f ? nearest / (nearest + ma_sound_get_rolloff(pSound) * past) : 1.0f;
+		const float distance = DistanceOf(source);
+		const float nearest = source.falloff.minDistance;
+		const float past = std::clamp(distance, nearest, FarthestOf(source)) - nearest;
+		return TaperAt(source, distance) *
+		       (past > 0.0f ? nearest / (nearest + source.falloff.rolloff * past) : 1.0f);
+	}
+
+
+	// Past the farthest the mixer holds what a sound has fallen to however far off it is: over the next
+	// kGonePast of that distance it goes smoothly to none.
+	static float TaperAt(const Source &source, float distance)
+	{
+		const float farthest = FarthestOf(source);
+		if (distance <= farthest)
+			return 1.0f;
+		const float past = std::min((distance - farthest) / (farthest * kGonePast), 1.0f);
+		return 1.0f - past * past * (3.0f - 2.0f * past);
+	}
+
+
+	// Gives the mixer a sound's volume, and for one with a position what it does not fall by itself.
+	// One about to rest is silenced itself, not by its bus alone: what the bus's nodes held of it would
+	// be let out when they next mix.
+	void ApplyVolume(Source &source) const
+	{
+		float volume = source.resting || source.restsAt ? 0.0f : source.volume;
+		if (source.positioned)
+			volume *= TaperAt(source, DistanceOf(source));
+		ma_sound_set_volume(source.pSound.get(), volume);
+	}
+
+
+	float DistanceOf(const Source &source) const
+	{
+		return static_cast<float>(glm::distance(source.position, m_listenerPosition));
+	}
+
+
+	static float FarthestOf(const Source &source)
+	{
+		return std::max(source.falloff.minDistance, source.falloff.maxDistance);
+	}
+
+
+	// The loudest sample from each kLoudnessFrames of a sound's file to its end, shared by every play
+	// of it as its decoded frames are, and let go with them. Null for a file not decoded in one piece,
+	// one whose length its decoder does not know.
+	std::shared_ptr<const std::vector<float>> LoudestOf(const Source &source)
+	{
+		std::weak_ptr<const std::vector<float>> &shared = m_loudest[source.path];
+		if (auto pLoudest = shared.lock())
+			return pLoudest;
+		const ma_resource_manager_data_supply &data =
+		    source.pSound->pResourceManagerDataSource->backend.buffer.pNode->data;
+		if (data.type != ma_resource_manager_data_supply_type_decoded ||
+		    data.backend.decoded.format != ma_format_f32)
+			return nullptr;
+		const std::span samples{
+		    static_cast<const float *>(data.backend.decoded.pData),
+		    data.backend.decoded.decodedFrameCount * data.backend.decoded.channels};
+		const std::size_t block = kLoudnessFrames * data.backend.decoded.channels;
+		std::vector<float> loudest((samples.size() + block - 1) / block);
+		float after = 0.0f;
+		for (std::size_t index = loudest.size(); index-- > 0;)
+		{
+			for (const float sample :
+			     samples.subspan(index * block, std::min(block, samples.size() - index * block)))
+				after = std::max(after, std::abs(sample));
+			loudest[index] = after;
+		}
+		auto pLoudest = std::make_shared<const std::vector<float>>(std::move(loudest));
+		shared = pLoudest;
+		return pLoudest;
+	}
+
+
+	// Starts a sound made and placed, or puts it at rest where it cannot be heard as it starts.
+	void Begin(Source &source)
+	{
+		source.length = LengthOf(source);
+		source.rests = !source.pFeed && source.length > 0;
+		if (source.rests)
+		{
+			source.pLoudest = LoudestOf(source);
+			source.startedAt = source.countedTo = ma_engine_get_time_in_pcm_frames(&m_engine);
+			if (Unheard(source))
+				Rest(source);
+		}
+		ma_sound_start(source.pSound.get());
+	}
+
+
+	// Whether nothing of a sound from here to its end, or in its lap, can be heard at the volumes it,
+	// its bus and master are set to: one that is quiet now and swells later is not. What it sends to
+	// the rooms, which can be more than is heard of it at once, counts as itself.
+	bool Unheard(const Source &source) const
+	{
+		float gain = source.volume * VolumeOf(Bus::Master);
+		if (source.bus != Bus::Master)
+			gain *= VolumeOf(source.bus);
+		if (source.positioned)
+			gain *=
+			    FallOf(source) * std::max(source.pMuffle->send.load(std::memory_order_relaxed), 1.0f);
+		if (source.pLoudest)
+		{
+			// From the block before, since the clock may be a buffer ahead of what has been mixed.
+			const auto block = static_cast<std::size_t>(source.cursor) / kLoudnessFrames;
+			const std::size_t from = source.loops || block == 0 ? 0 : block - 1;
+			gain *= from < source.pLoudest->size() ? (*source.pLoudest)[from] : 0.0f;
+		}
+		return gain < kFaintestMixed;
+	}
+
+
+	float VolumeOf(Bus bus) const
+	{
+		return ma_sound_group_get_volume(&m_buses[BusIndex(bus)]);
+	}
+
+
+	// Carries where a sound is in its file on to now, playing or at rest.
+	void CountOn(Source &source)
+	{
+		const ma_uint64 now = ma_engine_get_time_in_pcm_frames(&m_engine);
+		const ma_uint64 frames = now - std::exchange(source.countedTo, now);
+		source.cursor += static_cast<double>(frames) * static_cast<double>(PitchOf(source));
+	}
+
+
+	// Whether a sound at rest would have ended by now.
+	static bool Over(const Source &source)
+	{
+		return !source.loops && source.cursor >= static_cast<double>(source.length);
+	}
+
+
+	// Where a sound leaves for its bus.
+	static ma_node *LastOf(const Source &source)
+	{
+		return source.pMuffle ? static_cast<ma_node *>(source.pMuffle.get()) : source.pSound.get();
+	}
+
+
+	// Takes a sound out of the mix, which it then costs nothing: detached, it is not so much as passed
+	// over. The mix reads nothing of it once that returns, so where it had got to can be asked.
+	void Rest(Source &source)
+	{
+		// Fails for no node and bus there are.
+		const ma_result result = ma_node_detach_output_bus(LastOf(source), 0);
+		JETTISON_ASSERT(result == MA_SUCCESS);
+		if (result != MA_SUCCESS)
+			return;
+		source.resting = true;
+		source.restsAt.reset();
+		++m_counters.resting;
+		if (source.positioned)
+			SendToRooms(source);
+
+		// Less what the mixer had read of the file and not yet played, which may have been a lap's end.
+		ma_uint64 cursor = 0;
+		ma_sound_get_cursor_in_pcm_frames(source.pSound.get(), &cursor);
+		const ma_uint64 ahead = source.pSound->processingCacheFramesRemaining;
+		source.cursor =
+		    static_cast<double>(cursor < ahead ? cursor + source.length - ahead : cursor - ahead);
+
+		// Asked again, as the mix may have gone on until it was detached.
+		source.countedTo = ma_engine_get_time_in_pcm_frames(&m_engine);
+	}
+
+
+	// Puts a sound back in the mix where it would have been.
+	void Wake(Source &source)
+	{
+		ma_sound *pSound = source.pSound.get();
+		const auto from =
+		    static_cast<ma_uint64>(std::fmod(source.cursor, static_cast<double>(source.length)));
+
+		// One mixed before eases up from silence. One that never was takes its gain at once, which from
+		// the middle of the sound would click.
+		if (from > 0 && ma_sound_get_time_in_pcm_frames(pSound) == 0)
+			ma_sound_set_fade_in_pcm_frames(pSound, 0.0f, 1.0f, kVolumeEaseFrames);
+
+		// What the mixer had read ahead is of where it was. The mix sets the sound's clock to where it
+		// seeks to: set here too, so it is right until then.
+		pSound->processingCacheFramesRemaining = 0;
+		ma_sound_seek_to_pcm_frame(pSound, from);
+		ma_node_set_time(pSound, from);
+		source.behind = static_cast<std::int64_t>(source.countedTo - source.startedAt) -
+		                static_cast<std::int64_t>(from);
+		source.resting = false;
+		--m_counters.resting;
+		if (source.positioned)
+			Place(source);
+		else
+			ApplyVolume(source);
+		const ma_result result =
+		    ma_node_attach_output_bus(LastOf(source), 0, &m_buses[BusIndex(source.bus)], 0);
+		JETTISON_ASSERT(result == MA_SUCCESS);
+	}
+
+
+	// Silences a sound that cannot be heard, puts it at rest once it is silent, and brings one back
+	// that can be heard again.
+	void RestOrWake(Source &source)
+	{
+		CountOn(source);
+		const bool unheard = Unheard(source);
+		if (source.resting)
+		{
+			if (!unheard && !Over(source))
+				Wake(source);
+			return;
+		}
+		if (unheard == source.restsAt.has_value())
+		{
+			if (unheard && source.countedTo >= *source.restsAt)
+				Rest(source);
+			return;
+		}
+		source.restsAt = unheard ? std::optional{source.countedTo + kUnheardFrames} : std::nullopt;
+		ApplyVolume(source);
 	}
 
 
@@ -1382,17 +1631,17 @@ class AudioState
 	void SendToRooms(Source &source)
 	{
 		float send = 0.0f;
-		if (m_roomsHeard && source.roomShare > 0.0f)
+		if (m_roomsHeard && source.roomShare > 0.0f && !source.resting)
 		{
 			const float fall = FallOf(source);
-			const float heard = ma_sound_get_volume(source.pSound.get()) * fall;
+			const float heard = source.volume * fall;
 			if (heard > kFaintestHeard)
 				send = source.roomShare * Share(heard / kFaintestHeard - 1.0f) / std::sqrt(fall);
 		}
 		MuffleNode &muffle = *source.pMuffle;
 		muffle.send.store(send, std::memory_order_relaxed);
-		const bool rings =
-		    send > 0.0f || (source.rings && !muffle.sendsNothing.load(std::memory_order_relaxed));
+		const bool rings = send > 0.0f || (source.rings && !source.resting &&
+		                                   !muffle.sendsNothing.load(std::memory_order_relaxed));
 		if (rings == source.rings)
 			return;
 		const ma_result result =
@@ -1509,6 +1758,9 @@ class AudioState
 
 	std::vector<Source> m_sources;
 	std::vector<std::uint32_t> m_free;
+
+	// LoudestOf's, by path, for as long as a sound that plays it holds them.
+	std::unordered_map<std::string, std::weak_ptr<const std::vector<float>>> m_loudest;
 	SourceHandle m_music;
 
 	// Pieces fading out under a stop time, no longer the music: a cut must reach them too.
@@ -1596,12 +1848,9 @@ SourceHandle AudioSystem::Play(
     std::string_view virtualPath, Bus bus, const glm::dvec3 &position, bool loop,
     const Falloff &falloff, float volume, float fadeSeconds)
 {
-	const SourceHandle handle = StartPlaced(
+	return StartPlaced(
 	    m_pState->Start(virtualPath, bus, MA_SOUND_FLAG_DECODE, loop), bus, position, falloff, volume,
 	    fadeSeconds);
-	if (Detail::Source *pSource = m_pState->Find(handle))
-		pSource->rests = loop;
-	return handle;
 }
 
 
@@ -1633,6 +1882,7 @@ SourceHandle AudioSystem::StartPlaced(
 	}
 	ma_sound_set_positioning(pSound, ma_positioning_relative);
 	ma_sound_set_attenuation_model(pSound, ma_attenuation_model_inverse);
+	pSource->falloff = falloff;
 	ma_sound_set_min_distance(pSound, falloff.minDistance);
 	ma_sound_set_max_distance(pSound, falloff.maxDistance);
 	ma_sound_set_rolloff(pSound, falloff.rolloff);
@@ -1644,7 +1894,7 @@ SourceHandle AudioSystem::StartPlaced(
 	m_pState->Place(*pSource);
 	if (const ma_uint64 fade = m_pState->Frames(fadeSeconds); fade > 0)
 		ma_sound_set_fade_in_pcm_frames(pSound, 0.0f, 1.0f, fade);
-	ma_sound_start(pSound);
+	m_pState->Begin(*pSource);
 	return handle;
 }
 
@@ -1655,10 +1905,7 @@ SourceHandle AudioSystem::PlayFlat(std::string_view virtualPath, Bus bus, bool l
 	    m_pState->Start(virtualPath, bus, MA_SOUND_FLAG_DECODE | MA_SOUND_FLAG_NO_SPATIALIZATION, loop);
 	SetVolume(handle, volume);
 	if (Detail::Source *pSource = m_pState->Find(handle))
-	{
-		pSource->rests = loop;
-		ma_sound_start(pSource->pSound.get());
-	}
+		m_pState->Begin(*pSource);
 	return handle;
 }
 
@@ -1725,18 +1972,10 @@ void AudioSystem::SetVolume(SourceHandle source, float volume)
 	Detail::Source *pSource = m_pState->Find(source);
 	if (pSource == nullptr)
 		return;
-	ma_sound *pSound = pSource->pSound.get();
-	const bool silent = !(volume > 0.0f);
-	ma_sound_set_volume(pSound, silent ? 0.0f : volume);
-	if (silent && !pSource->silent)
-		pSource->silentSince = ma_sound_get_time_in_pcm_frames(pSound);
-	pSource->silent = silent;
-	if (!silent && std::exchange(pSource->resting, false))
-	{
-		if (pSource->positioned)
-			m_pState->Place(*pSource);
-		ma_sound_start(pSound);
-	}
+	pSource->volume = volume > 0.0f ? volume : 0.0f;
+	m_pState->ApplyVolume(*pSource);
+	if (pSource->rests)
+		m_pState->RestOrWake(*pSource);
 }
 
 
@@ -1745,6 +1984,7 @@ void AudioSystem::SetPitch(SourceHandle source, float pitch)
 	Detail::Source *pSource = m_pState->Find(source);
 	if (pSource == nullptr || std::isnan(pitch))
 		return;
+	m_pState->CountOn(*pSource);
 	pSource->pitch = std::clamp(pitch, kMinPitch, kMaxPitch);
 	if (!pSource->positioned)
 		ma_sound_set_pitch(pSource->pSound.get(), pSource->pitch);
@@ -1833,9 +2073,15 @@ double AudioSystem::PlayPosition(SourceHandle source) const
 	if (pSource == nullptr)
 		return 0.0;
 
-	// The node's clock, not the sound's cursor, which the mix thread writes unguarded.
-	return static_cast<double>(ma_sound_get_time_in_pcm_frames(pSource->pSound.get())) /
-	       ma_engine_get_sample_rate(&m_pState->m_engine);
+	// The node's clock, not the sound's cursor, which the mix thread writes unguarded. At rest that
+	// stands, and the mixer's goes on.
+	const std::int64_t played =
+	    pSource->resting
+	        ? static_cast<std::int64_t>(
+	              ma_engine_get_time_in_pcm_frames(&m_pState->m_engine) - pSource->startedAt)
+	        : static_cast<std::int64_t>(ma_sound_get_time_in_pcm_frames(pSource->pSound.get())) +
+	              pSource->behind;
+	return static_cast<double>(played) / ma_engine_get_sample_rate(&m_pState->m_engine);
 }
 
 
@@ -1851,8 +2097,7 @@ bool AudioSystem::CanBeHeard(SourceHandle source) const
 	const Detail::Source *pSource = m_pState->Find(source);
 	if (pSource == nullptr)
 		return false;
-	return ma_sound_get_volume(pSource->pSound.get()) *
-	           (pSource->positioned ? m_pState->FallOf(*pSource) : 1.0f) >=
+	return pSource->volume * (pSource->positioned ? m_pState->FallOf(*pSource) : 1.0f) >=
 	       kFaintestHeard;
 }
 
@@ -1917,27 +2162,21 @@ void AudioSystem::Update()
 	for (std::uint32_t index = 1; index < sources.size(); ++index)
 	{
 		Detail::Source &source = sources[index];
-		if (!source.pSound || source.resting)
+		if (!source.pSound)
 			continue;
+		if (source.rests)
+			m_pState->RestOrWake(source);
 
-		// A loop set to no volume, and silent since: stopped where it is until it has one again.
-		if (source.rests && source.silent &&
-		    ma_sound_get_time_in_pcm_frames(source.pSound.get()) - source.silentSince >= kSilentFrames)
-		{
-			ma_sound_stop(source.pSound.get());
-			source.resting = true;
-			continue;
-		}
-
-		// A looping sound is never at its end; one that ended, or that faded out and stopped, is let
-		// go, so its handle names nothing.
-		if (ma_sound_at_end(source.pSound.get()) != MA_FALSE ||
-		    ma_sound_is_playing(source.pSound.get()) == MA_FALSE)
+		// A looping sound is never at its end; one that ended, or would have by now at rest, or that
+		// faded out and stopped, is let go, so its handle names nothing.
+		if (source.resting ? Detail::AudioState::Over(source)
+		                   : ma_sound_at_end(source.pSound.get()) != MA_FALSE ||
+		                         ma_sound_is_playing(source.pSound.get()) == MA_FALSE)
 		{
 			m_pState->Release(index);
 			continue;
 		}
-		if (source.positioned)
+		if (source.positioned && !source.resting)
 			m_pState->Place(source);
 	}
 	m_pState->AskObstructions();

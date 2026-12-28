@@ -21,13 +21,14 @@ A clap in a cave is heard to be in a cave by whoever stands outside it.
 - **A door**: an entity with a box, and how far open it is, which a game drives. Another room's ring comes from its door, lowered by the door's size and distance.
 - **Three or four rings at once**, where there are two.
 - **A strength for the whole ring**, so that how true it is can be set by ear.
+- **A duck rule may lower the ring**, by what is said, over what any bus is lowered by.
 
 **Done when** a clap in the tunnel, heard 10 m outside it, rings within 2 dB of the sum by area and distance; shutting the door takes it away with no step; and three rooms take under 150 µs for 10 ms of mix. By ear: the cave is heard to be a cave before one goes in.
 
-## Waiting on the user
+## Decided
 
-- **How true?** One studio found the true ring too much and tamed it. As physics has it, or less, so that speech stays clear?
-- **Doors by hand?** Is an empty on each doorway, in Blender, work the user would do?
+- **The ring gives way to speech**, as music does (the user, 2026-12-28): less than physics has it while somebody speaks, so that speech stays clear. If it does not please, it becomes a choice.
+- **Doors are placed by hand**, as empties on the doorways in Blender (the user, 2026-12-28).
 
 ## Why
 

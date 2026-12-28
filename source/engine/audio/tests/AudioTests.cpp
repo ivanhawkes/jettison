@@ -2240,7 +2240,7 @@ TEST_CASE("Audio: a jump of the origin, a teleport and a cut are heard as no spe
 }
 
 
-TEST_CASE("Audio: a loop at no volume is stopped where it is, and plays on at once when it has one")
+TEST_CASE("Audio: a loop at no volume rests, and plays on at once when it has one")
 {
 	Scratch scratch;
 	scratch.Put("tone.wav", Tones({200.0}, 0.25));
@@ -2264,17 +2264,19 @@ TEST_CASE("Audio: a loop at no volume is stopped where it is, and plays on at on
 
 		audio.SetVolume(source, 0.0f);
 		hear(20);
+		CHECK(audio.Counters().resting == 1);
 		const double rested = audio.PlayPosition(source);
 		const std::vector<float> silence = hear(30);
 		CHECK(std::ranges::all_of(silence, [](float sample) { return sample == 0.0f; }));
-		CHECK(audio.PlayPosition(source) == rested);
+		CHECK(audio.PlayPosition(source) == doctest::Approx(rested + 0.5));
 		CHECK(audio.IsPlaying(source));
 
 		// From the first of the next frame's samples, and as loud as it was when the ease is over.
 		audio.SetVolume(source, 1.0f);
 		const std::vector<float> back = hear(30);
 		CHECK(Steepest(std::span{back}.first(100)) > 0.0f);
-		CHECK(audio.PlayPosition(source) > rested);
+		CHECK(audio.Counters().resting == 0);
+		CHECK(audio.PlayPosition(source) == doctest::Approx(rested + 1.0));
 		CHECK(Level(std::span{back}.last(4800), 200.0) == doctest::Approx(loud).epsilon(0.01));
 
 		// Nothing of it clicked after its start, which had no fade: no step past what the wave itself
@@ -2286,7 +2288,238 @@ TEST_CASE("Audio: a loop at no volume is stopped where it is, and plays on at on
 		hear(20);
 		audio.Stop(source, 0.05f);
 		CHECK_FALSE(audio.IsPlaying(source));
+		CHECK(audio.Counters().resting == 0);
 	}
+}
+
+
+TEST_CASE("Audio: a sound past the farthest it falls off to goes smoothly to nothing")
+{
+	Scratch scratch;
+	scratch.Put("tone.wav", Tones({200.0}, 0.25));
+	constexpr Audio::Falloff kStep{.minDistance = 10.0f, .maxDistance = 100.0f, .rolloff = 1.0f};
+	AudioSystem audio(scratch.Files(), NoDevice());
+	const Audio::SourceHandle source =
+	    audio.Play("tone.wav", Bus::Effects, {0.0, 0.0, -10.0}, true, kStep);
+	const auto levelAt = [&](double distance)
+	{
+		audio.SetPosition(source, {0.0, 0.0, -distance});
+		Hear(audio, 12);
+		return Level(Hear(audio, 30), 200.0);
+	};
+	const double near = levelAt(10.0);
+
+	// To the farthest, 10 / distance; half of what is left half way over the quarter past it; then
+	// none.
+	CHECK(levelAt(50.0) == doctest::Approx(near / 5.0).epsilon(0.001));
+	CHECK(levelAt(100.0) == doctest::Approx(near / 10.0).epsilon(0.001));
+	CHECK(levelAt(112.5) == doctest::Approx(near / 20.0).epsilon(0.001));
+	CHECK(audio.CanBeHeard(source));
+	CHECK(levelAt(125.0) == 0.0);
+	CHECK_FALSE(audio.CanBeHeard(source));
+	CHECK(audio.Counters().resting == 1);
+	CHECK(levelAt(1.0e9) == 0.0);
+	CHECK(levelAt(10.0) == doctest::Approx(near).epsilon(0.001));
+}
+
+
+TEST_CASE("Audio: a sound that comes back to be heard is where it would have been, and never clicks")
+{
+	// A wave of 10 Hz, whose place in it a sample tells to well under 10 ms, twice over: one heard
+	// throughout, and one the listener leaves and comes back to.
+	constexpr double kTone = 10.0;
+	Scratch scratch;
+	scratch.Put("wave.wav", Tones({kTone}, 0.5));
+	constexpr Audio::Falloff kStep{.minDistance = 10.0f, .maxDistance = 100.0f, .rolloff = 1.0f};
+	const auto heard = [&](bool leaves, bool passes, float pitch, std::size_t &rested)
+	{
+		AudioSystem audio(scratch.Files(), NoDevice());
+		const Audio::SourceHandle source =
+		    audio.Play("wave.wav", Bus::Effects, {0.0, 0.0, -10.0}, true, kStep);
+		audio.SetPitch(source, pitch);
+		return Hear(
+		    audio, 240,
+		    [&](int frame)
+		    {
+			    // Gone from the first second to the third, at once or at 600 m/s by way of the sound;
+			    // its pitch is changed while it is.
+			    const double away = !leaves || frame < 60 || frame >= 180 ? 0.0
+			                        : passes ? 10.0 * std::min(frame - 60, 180 - frame)
+			                                 : 1000.0;
+			    audio.SetListener({0.0, 0.0, -away}, kLevel);
+			    if (frame == 110)
+				    audio.SetPitch(source, pitch * 1.25f);
+			    rested = std::max(rested, audio.Counters().resting);
+		    });
+	};
+	for (const float pitch : {1.0f, 0.9f})
+		for (const bool passes : {false, true})
+		{
+			CAPTURE(pitch);
+			CAPTURE(passes);
+			std::size_t rested = 0;
+			const std::vector<float> stayed = heard(false, passes, pitch, rested);
+			CHECK(rested == 0);
+			const std::vector<float> left = heard(true, passes, pitch, rested);
+			CHECK(rested == 1);
+
+			// Once its gain is what the other's is, the two are the same wave to a thousandth of a
+			// second.
+			const float loudest = std::ranges::max(stayed);
+			const double pace = static_cast<double>(pitch) * 1.25;
+			for (std::size_t at = 190 * 800; at < stayed.size(); ++at)
+				if (std::abs(stayed[at] - left[at]) >
+				    0.001 * kRate * SteepestOf(static_cast<double>(loudest), kTone * pace))
+					FAIL(at, ": ", stayed[at], " and ", left[at]);
+
+			// What eases in and out adds no step to the wave.
+			CHECK(Steepest(std::span{left}.subspan(800)) < 0.01f * loudest);
+		}
+}
+
+
+TEST_CASE("Audio: a sound that cannot be heard as it starts rests, and ends when it would have")
+{
+	Scratch scratch;
+	scratch.Put("second.wav", Tones({200.0}, 0.25));
+	AudioSystem audio(scratch.Files(), NoDevice());
+	const Audio::SourceHandle far =
+	    audio.Play("second.wav", Bus::Voice, {0.0, 0.0, -5000.0}, false, {1.0f, 100.0f, 1.0f});
+	const Audio::SourceHandle loop = audio.PlayFlat("second.wav", Bus::Effects, true, 0.0f);
+	CHECK(audio.Counters().resting == 2);
+	std::vector<float> heard = Hear(audio, 30);
+	CHECK(std::ranges::all_of(heard, [](float sample) { return sample == 0.0f; }));
+	CHECK(audio.IsPlaying(far));
+	CHECK(audio.PlayPosition(far) == doctest::Approx(0.5));
+
+	// Come upon half way, never having been mixed, it does not click.
+	audio.SetPosition(far, {0.0, 0.0, 0.0});
+	heard = Hear(audio, 20);
+	CHECK(audio.Counters().resting == 1);
+	CHECK(Level(std::span{heard}.last(4800), 200.0) > 0.1);
+	CHECK(Steepest(heard) < SteepestOf(0.25, 200.0) * 1.05);
+	audio.SetPosition(far, {0.0, 0.0, -5000.0});
+	Hear(audio, 9);
+	CHECK(audio.IsPlaying(far));
+	Hear(audio, 3);
+	CHECK_FALSE(audio.IsPlaying(far));
+	CHECK(audio.IsPlaying(loop));
+	CHECK(audio.Counters().resting == 1);
+
+	// Muted by its bus, or by them all, a sound rests, and is back as they are.
+	audio.SetVolume(loop, 1.0f);
+	for (const Bus bus : {Bus::Effects, Bus::Master})
+	{
+		audio.SetBusVolume(bus, 0.0f);
+		Hear(audio, 12);
+		CHECK(audio.Counters().resting == 1);
+		audio.SetBusVolume(bus, 1.0f);
+		CHECK(Level(Hear(audio, 12), 200.0) > 0.1);
+		CHECK(audio.Counters().resting == 0);
+	}
+	CHECK(audio.Problems() == 0);
+}
+
+
+TEST_CASE("Audio: a sound back in the mix as its bus is part of the way up does not click")
+{
+	Scratch scratch;
+	scratch.Put("tone.wav", Tones({200.0}, 0.25));
+	scratch.Put("silence.wav", Tones({200.0}, 0.0));
+	AudioSystem audio(scratch.Files(), NoDevice());
+	audio.PlayMusic("silence.wav");
+	audio.PlayFlat("tone.wav", Bus::Effects, true);
+	Hear(audio, 12);
+	audio.SetBusVolume(Bus::Master, 0.0f);
+	Hear(audio, 12);
+	CHECK(audio.Counters().resting == 1);
+
+	// A device mixes on between the volume and the next update.
+	audio.SetBusVolume(Bus::Master, 1.0f);
+	std::vector<float> buffer(std::size_t{2} * 800);
+	audio.Mix(buffer);
+	const std::vector<float> heard = Hear(audio, 20);
+	CHECK(audio.Counters().resting == 0);
+	CHECK(Level(std::span{heard}.last(9600), 200.0) == doctest::Approx(0.25).epsilon(0.01));
+	CHECK(std::abs(heard[0]) < 0.001f);
+	CHECK(Steepest(heard) < SteepestOf(0.25, 200.0) * 1.05);
+}
+
+
+TEST_CASE(
+    "Audio: a sound that has decayed rests for the rest of it, and one that swells again does not")
+{
+	Scratch scratch;
+
+	// A second loud, two at 70 dB under full, and then as loud again, or no louder than before.
+	const auto put = [&](const char *path, double last)
+	{
+		std::string wav = "RIFF" + LittleEndian(36 + 4 * 96000, 4) + "WAVEfmt " + LittleEndian(16, 4) +
+		                  LittleEndian(1, 2) + LittleEndian(1, 2) + LittleEndian(48000, 4) +
+		                  LittleEndian(96000, 4) + LittleEndian(2, 2) + LittleEndian(16, 2) + "data" +
+		                  LittleEndian(4 * 96000, 4);
+		for (int second = 0; second < 4; ++second)
+		{
+			const double amplitude = second == 0 ? 0.25 : second == 3 ? last : 0.0003;
+			for (int frame = 0; frame < 48000; ++frame)
+				wav += LittleEndian(
+				    static_cast<std::uint16_t>(static_cast<std::int16_t>(
+				        std::lround(32767.0 * amplitude * std::sin(std::numbers::pi * frame / 120.0)))),
+				    2);
+		}
+		scratch.Put(path, wav);
+	};
+	put("decays.wav", 0.0003);
+	put("swells.wav", 0.25);
+	for (const bool loops : {false, true})
+	{
+		CAPTURE(loops);
+		AudioSystem audio(scratch.Files(), NoDevice());
+		const Audio::SourceHandle decays = audio.PlayFlat("decays.wav", Bus::Effects, loops);
+		Hear(audio, 50);
+		CHECK(audio.Counters().resting == 0);
+		Hear(audio, 40);
+
+		// Not a loop, whose next lap is loud.
+		CHECK(audio.Counters().resting == (loops ? 0 : 1));
+		Hear(audio, 140);
+		CHECK(audio.IsPlaying(decays));
+		Hear(audio, 15);
+		CHECK(audio.IsPlaying(decays) == loops);
+	}
+	AudioSystem audio(scratch.Files(), NoDevice());
+	audio.PlayFlat("swells.wav", Bus::Effects);
+	std::size_t rested = 0;
+	const std::vector<float> heard =
+	    Hear(audio, 239, [&](int) { rested = std::max(rested, audio.Counters().resting); });
+	CHECK(rested == 0);
+	CHECK(Level(std::span{heard}.last(40000), 200.0) > 0.1);
+}
+
+
+TEST_CASE("Audio: sounds go out of the mix and come back as the device mixes")
+{
+	// As the listener's test has it: run under ThreadSanitizer.
+	Scratch scratch;
+	scratch.Put("tone.wav", Tones({200.0}, 0.25));
+	AudioSystem audio(scratch.Files(), {.output = Audio::Output::Null});
+	std::vector<Audio::SourceHandle> sounds;
+	for (int index = 0; index < 20; ++index)
+		sounds.push_back(audio.Play(
+		    "tone.wav", Bus::Effects, {static_cast<double>(index) * 100.0, 0.0, 0.0}, index % 2 == 0,
+		    {1.0f, 100.0f, 1.0f}));
+	std::size_t rested = 0;
+	for (int frame = 0; frame < 300; ++frame)
+	{
+		audio.SetListener({7.0 * frame, 0.0, 0.0}, kLevel);
+		if (frame % 40 == 0)
+			audio.SetVolume(sounds[0], frame % 80 == 0 ? 0.0f : 1.0f);
+		audio.Update();
+		rested = std::max(rested, audio.Counters().resting);
+		std::this_thread::sleep_for(std::chrono::milliseconds(2));
+	}
+	CHECK(rested > 10);
+	CHECK(audio.Problems() == 0);
 }
 
 
