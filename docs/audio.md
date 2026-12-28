@@ -744,6 +744,7 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 - `source/engine/audio/include/jettison/audio/LightSounds.h`: `UpdateLightSounds`.
 - `source/engine/audio/include/jettison/audio/DuckRules.h`: the duck rules' definitions; `src/DuckNode.h`, what
   lowers the buses in the mix.
+- `source/engine/audio/src/PitchResampler.h`: what the mixer pitches a sound with, miniaudio's own sums in less time.
 - `source/engine/audio/include/jettison/audio/Rooms.h`: the rooms' definitions and where the listener is in them;
   `src/RoomNode.h`, the two heard in the mix, and `src/Reverb.h`, how one rings.
 - `source/engine/scene/include/jettison/scene/SimProxies.h`: `CarriedBy` and `CameraCarriedBy`.

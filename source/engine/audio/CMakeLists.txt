@@ -29,6 +29,8 @@ jettison_add_module(audio
 		src/EventSounds.cpp
 		src/Follow.h
 		src/LightSounds.cpp
+		src/PitchResampler.cpp
+		src/PitchResampler.h
 		src/Reverb.cpp
 		src/Reverb.h
 		src/RoomNode.cpp

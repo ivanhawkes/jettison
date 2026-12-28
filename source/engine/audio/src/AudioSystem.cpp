@@ -2,6 +2,7 @@
 
 #include "DuckNode.h"
 #include "MiniaudioAllocator.h"
+#include "PitchResampler.h"
 #include "RoomNode.h"
 
 #include <jettison/audio/EventSounds.h>
@@ -920,6 +921,7 @@ class AudioState
 		engine.listenerCount = 1;
 		engine.noDevice = device ? MA_FALSE : MA_TRUE;
 		engine.defaultVolumeSmoothTimeInPCMFrames = kVolumeEaseFrames;
+		engine.pitchResampling = PitchResampler();
 		const ma_backend null = ma_backend_null;
 		if (options.output == Output::Null)
 		{

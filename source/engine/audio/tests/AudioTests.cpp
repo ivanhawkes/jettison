@@ -15,6 +15,7 @@
 #include <jettison/core/File.h>
 #include <jettison/core/Log.h>
 #include <jettison/jobs/IoWorker.h>
+#include <jettison/math/Random.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
@@ -31,6 +32,7 @@
 
 #include "ControlRigFixture.h"
 #include "MiniaudioAllocator.h"
+#include "PitchResampler.h"
 
 #include <doctest/doctest.h>
 
@@ -2191,6 +2193,61 @@ TEST_CASE("Audio: a sound's pitch shifts by how fast it and the listener close, 
 		audio.SetListener({}, kLevel);
 		CHECK(heard() == doctest::Approx(500.0).epsilon(kPitchStep));
 		CHECK(audio.Problems() == 0);
+	}
+}
+
+
+TEST_CASE("Audio: a sound is pitched as miniaudio's own resampler does it, to the bit")
+{
+	Math::Random random{182};
+	for (const ma_uint32 channels : {1u, 2u})
+	{
+		std::array<ma_resampler, 2> resamplers{};
+		std::array configs{
+		    ma_resampler_config_init(
+		        ma_format_f32, channels, 48000, 48000, ma_resample_algorithm_linear),
+		    Audio::PitchResampler()};
+		configs[0].linear.lpfOrder = 0;
+		configs[1].channels = channels;
+		configs[1].sampleRateIn = configs[1].sampleRateOut = 48000;
+		for (std::size_t which = 0; which < 2; ++which)
+			REQUIRE(ma_resampler_init(&configs[which], nullptr, &resamplers[which]) == MA_SUCCESS);
+
+		// Given so many frames and asked for so many, none and one among them, at pitches that change
+		// and come back to 1.
+		for (int block = 0; block < 4000; ++block)
+		{
+			CAPTURE(block);
+			if (block % 7 == 0)
+			{
+				const float pitch =
+				    block % 3 == 0 ? 1.0f : 0.125f * std::exp2(random.NextFloat() * 6.0f);
+				for (ma_resampler &resampler : resamplers)
+					ma_resampler_set_rate_ratio(&resampler, pitch);
+			}
+			const auto given = static_cast<ma_uint64>(random.NextFloat() * random.NextFloat() * 40.0f);
+			const auto asked = static_cast<ma_uint64>(random.NextFloat() * random.NextFloat() * 40.0f);
+			std::vector<float> in(std::size_t{40} * channels);
+			for (float &sample : in)
+				sample = random.NextFloat() - 0.5f;
+			std::array<std::vector<float>, 2> out;
+			std::array<ma_uint64, 2> took{given, given};
+			std::array<ma_uint64, 2> made{asked, asked};
+			std::array<ma_uint64, 2> wants{};
+			for (std::size_t which = 0; which < 2; ++which)
+			{
+				out[which].resize(std::size_t{40} * channels);
+				ma_resampler_process_pcm_frames(
+				    &resamplers[which], in.data(), &took[which], out[which].data(), &made[which]);
+				ma_resampler_get_required_input_frame_count(&resamplers[which], 100, &wants[which]);
+			}
+			REQUIRE(took[0] == took[1]);
+			REQUIRE(made[0] == made[1]);
+			REQUIRE(wants[0] == wants[1]);
+			REQUIRE(out[0] == out[1]);
+		}
+		for (ma_resampler &resampler : resamplers)
+			ma_resampler_uninit(&resampler, nullptr);
 	}
 }
 
