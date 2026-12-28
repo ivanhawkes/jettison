@@ -249,11 +249,19 @@ def crunch(turn):
         mix_into(out, normalise(stone, 1.0), at, random.uniform(0.1, 0.5) * (1.0 - at / 0.2))
     return fade_ends(normalise(out, 0.6), 0.002)
 
-for take, turn in enumerate((1.0, 1.12, 0.91), start=1):
-    for surface, sound in (('grass', step(0.5, 1.0, 1500 * turn, 0.09)),
-                           ('gravel', crunch(turn)),
-                           ('rock', step(0.9, 0.6, 3200 * turn, 0.018))):
-        write(os.path.join(GROUND, 'effects', f'step-{surface}-{take}.wav'), 1, sound)
+def terrain_steps():
+    return [(f'step-{surface}-{take}.wav', sound)
+            for take, turn in enumerate((1.0, 1.12, 0.91), start=1)
+            for surface, sound in (('grass', step(0.5, 1.0, 1500 * turn, 0.09)),
+                                   ('gravel', crunch(turn)),
+                                   ('rock', step(0.9, 0.6, 3200 * turn, 0.018)))]
+
+# The grass, gravel and rock steps and the hall's lamps below were each made from the seed as it stands
+# here, so the generator is wound back for the hall; the clap was made after the draws of both.
+before_terrain = random.getstate()
+for name, sound in terrain_steps():
+    write(os.path.join(GROUND, 'effects', name), 1, sound)
+random.setstate(before_terrain)
 print('Wrote the rover\'s engine and the walker\'s steps to', os.path.normpath(GROUND))
 
 # The hall of the test content (source/test/content/scene/hall.yaml): its lamps thrown on a bank at a time by
@@ -364,6 +372,7 @@ for take, turn in enumerate((1.0, 1.17, 0.86), start=1):
     write(os.path.join(ROOT, 'effects', f'tube-crackle-{take}.wav'), 1,
           fade_ends(normalise([d + 0.04 * w for d, w in zip(crackle, wet)], 0.7), 0.0005))
 print('Wrote the hall\'s lamps and its tube to', os.path.normpath(ROOT))
+terrain_steps()  # for its draws alone, which the clap's noise follows
 
 # A clap of the hands (source/samples/ground/assets/defs/sounds/clap.yaml), to hear a room by: two palms that
 # do not quite meet at once, dry, with some body under the crack.
