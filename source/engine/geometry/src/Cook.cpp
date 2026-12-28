@@ -583,11 +583,13 @@ std::vector<Level> BuildLevels(
 			    static_cast<std::size_t>(static_cast<double>(finestTriangles) * share) * 3;
 			std::vector<std::uint32_t> simplified(primitive.indices.size());
 			float error = 0.0f;
-			simplified.resize(meshopt_simplify(
+			const Stream &normals = *std::ranges::find(primitive.streams, "NORMAL", &Stream::name);
+			simplified.resize(meshopt_simplifyWithAttributes(
 			    simplified.data(), primitive.indices.data(), primitive.indices.size(),
 			    primitive.streams.front().values.data(), primitive.vertexCount, sizeof(float) * 3,
-			    target, targetError, meshopt_SimplifyLockBorder | meshopt_SimplifyErrorAbsolute,
-			    &error));
+			    normals.values.data(), sizeof(kNormalWeights), kNormalWeights.data(),
+			    kNormalWeights.size(), nullptr, target, targetError,
+			    meshopt_SimplifyLockBorder | meshopt_SimplifyErrorAbsolute, &error));
 
 			// A primitive simplified away would leave its material with no triangles, so it keeps the
 			// last level's.

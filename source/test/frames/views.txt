@@ -118,11 +118,11 @@ field --scene $CONTENT/scene/field.yaml
 field-indexed --scene $CONTENT/scene/field.yaml --no-meshlets
 # Down a run of the kit's corridors (scene/interior.yaml), the station's habs, trusses and rocks round
 # them in the view and hidden by the walls, which occlusion culling leaves out (docs/rendering.md,
-# "Occlusion culling"); then with the bulkhead across the corridor gone in the very frame shot (53, the
+# "Occlusion culling"); then with the bulkhead across the corridor gone in the very frame shot (50, the
 # run's "Screenshot at frame"), so what it hid is drawn in the first frame it is seen. Both references
 # were drawn with occlusion_culling off, which draws the same.
 interior --scene $CONTENT/scene/interior.yaml
-interior-opened --scene $CONTENT/scene/interior.yaml --run @53|layer|effects|off
+interior-opened --scene $CONTENT/scene/interior.yaml --run @50|layer|effects|off
 # A flight through the field, its meshlet pages streamed in as each stop wants them (docs/rendering.md,
 # "Streaming meshlets"): out to 160 m, in to 70 m off the large asteroid, and back to 110 m, where it
 # ends. Then the same flight in a pool of 20 slots, fewer than the 33 the flight uses, so pages are
@@ -140,7 +140,7 @@ field-budget --scene $CONTENT/scene/field.yaml --no-meshlets --geometry-budget 0
 ground --ground
 # The ground sample's proving ground as its rover drives onto it, turning right and then ahead: the posts,
 # the cones, the humps, the ramp, the bank and the kerb's end, on the grid.
-ground-course --ground --run @0.25s|drive|0.6|-1 --run @1.9s|drive|0.6|1 --run @3.1s|drive|0.6|0 --after-frames 150
+ground-course --ground --run @0.25s|drive|0.6|-1 --run @1.9s|drive|0.6|1 --run @3.1s|drive|0.6|0 --after-frames 120
 # The rover come to rest part-way up the hill to the left of its start, the hills at the world's edge behind
 # it: a frame a tenth of a second, since it is ten seconds' drive away.
 ground-hill --ground --frame-step 0.1 --run @0.25s|drive|1|1 --run @3.0s|drive|1|0 --run @8.6s|drive|0|0 --after-frames 110

@@ -267,7 +267,7 @@ flowchart LR
   meshoptimizer is pinned; the tool sorts whatever it walks.
 - **Models.** fastgltf reads the source. Per mesh: tangents by mikktspace where the source has
   none; meshoptimizer's vertex cache and fetch optimisation; levels of detail by
-  `meshopt_simplify` with locked borders, each with its error; the meshlet hierarchy by
+  `meshopt_simplifyWithAttributes` with locked borders and its normals weighed, each with its error; the meshlet hierarchy by
   `clusterlod.h`; attributes quantised. The cooked GLB keeps the nodes, skins, clips and extras the
   rig and docks read, and is written by fastgltf.
 - **Textures.** The images a model's materials name, and loose images, become KTX 2 with the import

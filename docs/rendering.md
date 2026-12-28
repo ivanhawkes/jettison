@@ -2054,8 +2054,8 @@ may meet and what a file it returns guarantees.
 - **Levels.** A mesh's primitives are its levels in turn, finest first, each holding every source
   primitive in its order with its material: level `k`'s primitive `p` is primitive `k × P + p`.
   Each level's indices are a view of their own in the codec's triangle mode, 16-bit up to 65,535
-  vertices (glTF forbids the index 65535) and 32-bit past them. A level is simplified from the finest (`meshopt_simplify`, borders
-  locked so primitives that meet stay joined) to `reduction` of the level before it's triangles
+  vertices (glTF forbids the index 65535) and 32-bit past them. A level is simplified from the finest (`meshopt_simplifyWithAttributes`, borders
+  locked so primitives that meet stay joined, and [normals weighed](#light-on-the-levels) with the shape) to `reduction` of the level before it's triangles
   (`LodSettings`, a half by default), within `maxError` of the mesh's extent (5%), at most
   `maxLevels` (5); one that keeps more than 90% of the last level's ends them. A mesh whose morph
   targets move any vertex keeps its finest level alone, since the simplifier and the error measure
@@ -2065,7 +2065,7 @@ may meet and what a file it returns guarantees.
   is chosen by; its `stray` is measured, as an authored level's error is, the furthest any vertex of it or the finest lies from the
   other's triangles: two or three times the error in the test content, eight at worst. [Shadow rays](#sun-shadows-by-rays)
   start that far off, since an error taken for a bound left patches of a surface in its own shadow. The mesh's extras say so:
-  `{"jettison": {"levels": [{"primitives": 2, "error": 0, "stray": 0}, {"primitives": 2, "error": 0.0037, "stray": 0.0061}]}}`,
+  `{"jettison": {"levels": [{"primitives": 2, "error": 0, "stray": 0}, {"primitives": 2, "error": 0.0039, "stray": 0.0051}]}}`,
   a level with no `stray` read as straying by its error;
   levels that are empty, a finest level's error that is not 0, or an error past a float's range or
   less than the finer level's, are refused as malformed. Beside them, `rayTracingLevel` is the level
@@ -2129,10 +2129,34 @@ may meet and what a file it returns guarantees.
   MIME type, and one in a file of its own is refused.
 
 The same source, settings and key give the same bytes. The geometry suite cooks a rock of 5,120
-triangles into five levels of 5,120, 2,560, 1,280, 640 and 320 with errors 0, 0.0037, 0.0078,
-0.0145 and 0.0279 on its 2 m, 113 KB into 84 KB; the arm with its skin, clip and image as they were;
+triangles into five levels of 5,120, 2,560, 1,280, 640 and 320 with errors 0, 0.0039, 0.0079,
+0.0158 and 0.0300 on its 2 m, 113 KB into 84 KB; the arm with its skin, clip and image as they were;
 the crate's two primitives into every level; and a face of two targets, one sparse, whose cooked
 vertices morph as the source's at weights below 0 and above 1.
+
+### Light on the levels
+
+Every level the cook makes, of a mesh or of its meshlets, is simplified by its normals as well as its shape: a normal turned by its whole length counts as a tenth of the size of what is simplified
+together (`kNormalWeight`). By shape alone a flat plate with rounded edges is two triangles, right in shape, over which the edges' light is drawn out, and at no error, so that it was drawn from close by.
+
+How far each weight's picture is from that of the finest triangles, in the mean of a pixel's 255, and what it costs, at 2560 x 1440 on an RTX 5060 Ti on 2026-12-29, by the cards' own times on a machine in use:
+
+| Weight | Station kit | Polished plates | Rocks from close by | Triangles in view, kit and 10,000 rocks | Frame, that scene | Frame, a wood |
+| --- | --- | --- | --- | --- | --- | --- |
+| None | 1.15 | 2.55 | 1.61 | 741,000 | 3.28 ms | 6.44 ms |
+| 0.02 | 0.96 | 1.59 | 1.54 | | | |
+| 0.05 | 0.58 | 0.52 | 1.29 | | | |
+| 0.1 | 0.20 | 0.30 | 1.12 | 827,000 | 3.28 ms | 6.49 ms |
+| 0.25 | 0.10 | 0.14 | 0.86 | 1,178,000 | 3.38 ms | 6.63 ms |
+| 0.5 | 0.06 | 0.11 | 0.44 | 2,067,000 | 3.61 ms | 6.87 ms |
+
+- **What it takes from the shape:** a level of as many triangles strays further, by a tenth to a quarter on rocks and up to two thirds on the station's hab, and its error says so, so a finer one is drawn. The kit has half as many triangles
+  again in view, for 0.02 ms. Rays, whose level is chosen by the same error, take the hab, the truss, the panel and the corridor one level finer: 1.9 MB more of structures and 6.4 MB of levels.
+- **Where the simplifier is stuck,** at edges between normals, which it keeps, it may give up the edge for what that does to the light (clusterlod's permissive fallback). The seams of the
+  texture coordinates it still keeps. The test content's crate, hab and truss and the ground sample's lander need it; without it the hab's coarsest cut is 5,800 triangles, and with it 62. The sloppy kind that did this before never sees a normal, and its
+  error is of shape alone: from 150 m the hab had shards and black plates, and ground had a fold's light all down one side.
+- **Texture coordinates are not weighed.** At 95 places in 100 they slip no further than the shape strays: at the hab's coarsest level by 0.13% of their range, where it strays by 0.14% of its size.
+- **Far off** the truss's thinnest struts go from some 300 m, sooner than before, and the hab's plates by 600 m.
 
 ### The meshlet page file
 
@@ -2171,7 +2195,7 @@ meshlet buffer that does not fit on the device leaves the model drawing indexed,
 - **The hierarchy.** clusterlod (`demo/clusterlod.h` of meshoptimizer v1.3, by its author, MIT)
   cuts the primitive into meshlets, groups them, simplifies each group and cuts it again, depth
   after depth, to one group: its defaults for rasterising, but simplifying as the cooked levels do,
-  keeping attribute seams, with the sloppy simplifier where that gets stuck. A vertex where another
+  keeping attribute seams and [weighing normals](#light-on-the-levels), with the permissive simplifier where that gets stuck. A vertex where another
   of the mesh's primitives' triangles meet this one's is locked, so the primitives stay joined at
   every cut; so is every vertex on a [terrain](terrain.md) tile's edge, so that tiles do. Over each depth's groups is a tree of 8 children a node. A group's error is its
   simplified meshlets'; a meshlet is drawn at a threshold when its group's error is over it and

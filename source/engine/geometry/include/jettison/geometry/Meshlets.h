@@ -196,11 +196,11 @@ struct MeshletFile
 
 // The page file of a model the cook wrote (CookModel), read back: each primitive of each mesh's finest
 // level with no JOINTS_0, cut into meshlets by clusterlod with the primitive's vertices where they
-// meet another primitive's triangles locked, so the mesh's primitives stay joined at every cut. A
+// meet another primitive's triangles locked, so the mesh's primitives stay joined at every cut, and
+// its normals weighed with its shape, so a fold's light is not drawn out over what is flat beside it. A
 // meshlet's vertices hold every attribute the primitive has, stored as the GLB stores it. A
 // terrain's tile has the vertices of every edge only one triangle has locked too, so it meets the
-// tiles beside it whatever cut each is at, and its normals weighed as its shape is, so a fold's light
-// is not drawn out over the flat ground beside it. The same file, settings and key
+// tiles beside it whatever cut each is at. The same file, settings and key
 // give the same bytes. Throws std::runtime_error naming the file for settings out of range, and for a
 // meshlet or page past what the format holds.
 MeshletFile CookMeshlets(

@@ -1,5 +1,7 @@
 #include <jettison/geometry/Meshlets.h>
 
+#include "LevelError.h"
+
 #include <fastgltf/core.hpp>
 #include <fastgltf/glm_element_traits.hpp>
 #include <fastgltf/tools.hpp>
@@ -50,10 +52,6 @@ constexpr std::uint32_t kMaxStride = 256;
 constexpr std::uint32_t kTriangleBytes = 3;
 
 constexpr std::uint32_t kLeastMaxVertices = 3;
-
-// What a level that changes a normal by its whole length loses, as a share of the size of what is
-// simplified together.
-constexpr float kNormalWeight = 0.5f;
 
 // What meshopt_decodeMeshlet writes a vertex reference as, though the pages store none.
 constexpr std::size_t kVertexReferenceBytes = 4;
@@ -494,6 +492,11 @@ std::vector<PositionBits> UsedPositions(
 struct ReadPrimitive
 {
 	std::vector<glm::vec3> positions;
+
+	// Each vertex's normal, which the simplifier weighs, and then its texture coordinates, for where
+	// their seams are.
+	std::vector<float> attributes;
+	std::size_t attributeCount{};
 	std::vector<std::uint32_t> indices;
 	std::vector<MeshletStream> streams;
 
@@ -509,6 +512,28 @@ ReadPrimitive Read(const GltfFile &cooked, const fastgltf::Primitive &primitive)
 	const auto &positions = asset.accessors.at(primitive.findAttribute("POSITION")->accessorIndex);
 	read.positions.resize(positions.count);
 	fastgltf::copyFromAccessor<glm::vec3>(asset, positions, read.positions.data());
+	const auto isTexCoord = [](const fastgltf::Attribute &attribute)
+	{ return attribute.name.starts_with("TEXCOORD_"); };
+	read.attributeCount =
+	    kNormalWeights.size() +
+	    (2 * static_cast<std::size_t>(std::ranges::count_if(primitive.attributes, isTexCoord)));
+	read.attributes.resize(positions.count * read.attributeCount);
+	std::size_t first = 0;
+	const auto add = [&]<typename Vector>(const fastgltf::Attribute &attribute, Vector)
+	{
+		fastgltf::iterateAccessorWithIndex<Vector>(
+		    asset, asset.accessors.at(attribute.accessorIndex),
+		    [&](const Vector &value, std::size_t vertex)
+		    {
+			    std::memcpy(
+			        &read.attributes[(vertex * read.attributeCount) + first], &value, sizeof value);
+		    });
+		first += sizeof(Vector) / sizeof(float);
+	};
+	add(*primitive.findAttribute("NORMAL"), glm::vec3{});
+	for (const fastgltf::Attribute &attribute : primitive.attributes)
+		if (isTexCoord(attribute))
+			add(attribute, glm::vec2{});
 	if (primitive.indicesAccessor)
 	{
 		const auto &indices = asset.accessors.at(*primitive.indicesAccessor);
@@ -561,19 +586,22 @@ void LockBorder(std::span<const std::uint32_t> indices, std::vector<std::uint8_t
 }
 
 
-// clusterlod's DAG of the primitive, each group's meshlets in turn, and the trees over its groups. The
-// normals, where there are any, count in what each level gives up.
+// clusterlod's DAG of the primitive, each group's meshlets in turn, and the trees over its groups.
 void Cut(
-    const ReadPrimitive &primitive, std::span<const glm::vec3> normals,
-    std::span<const std::uint8_t> locks, const MeshletSettings &settings,
-    std::vector<CutMeshlet> &meshlets, std::vector<clodGroup> &groups, std::vector<clodNode> &nodes)
+    const ReadPrimitive &primitive, std::span<const std::uint8_t> locks,
+    const MeshletSettings &settings, std::vector<CutMeshlet> &meshlets, std::vector<clodGroup> &groups,
+    std::vector<clodNode> &nodes)
 {
 	clodConfig config = clodDefaultConfig(settings.maxTriangles);
 	config.max_vertices = settings.maxVertices;
 
-	// Simplification that keeps the mesh's attribute seams, as the cooked levels' does, rather than
-	// the permissive kind, which would need the seams marked; sloppy where that gets stuck.
+	// Simplification that keeps the mesh's attribute seams, as the cooked levels' does; where that gets
+	// stuck, the permissive kind, which gives up an edge between normals for what it does to the light
+	// and still keeps the textures'. Not the sloppy kind, which never sees the light: it drew a fold's
+	// out over flat ground, and plates round a drum as shards, at next to no error.
 	config.simplify_permissive = false;
+	config.simplify_fallback_permissive = true;
+	config.simplify_fallback_sloppy = false;
 
 	// clusterlod moves the positions it is given out from what it has just simplified.
 	std::vector<glm::vec3> positions = primitive.positions;
@@ -586,16 +614,13 @@ void Cut(
 	mesh.vertex_positions = &positions.front().x;
 	mesh.vertex_positions_stride = sizeof(glm::vec3);
 	mesh.vertex_lock = locks.data();
-	constexpr std::array<float, 3> kNormalWeights{kNormalWeight, kNormalWeight, kNormalWeight};
-	if (!normals.empty())
-	{
-		// The sloppy kind takes no account of them, and gets nowhere past a locked border either.
-		config.simplify_fallback_sloppy = false;
-		mesh.vertex_attributes = &normals.front().x;
-		mesh.vertex_attributes_stride = sizeof(glm::vec3);
-		mesh.attribute_weights = kNormalWeights.data();
-		mesh.attribute_count = kNormalWeights.size();
-	}
+	std::vector<float> weights(primitive.attributeCount);
+	std::ranges::copy(kNormalWeights, weights.begin());
+	mesh.vertex_attributes = primitive.attributes.data();
+	mesh.vertex_attributes_stride = primitive.attributeCount * sizeof(float);
+	mesh.attribute_weights = weights.data();
+	mesh.attribute_count = weights.size();
+	mesh.attribute_protect_mask = (1u << weights.size()) - (1u << kNormalWeights.size());
 	clodBuild(
 	    config, mesh,
 	    [&](clodGroup group, const clodCluster *pClusters, std::size_t count)
@@ -635,14 +660,14 @@ MeshletBounds Bounds(const clodBounds &bounds)
 
 
 void AddPart(
-    MeshletFile &file, const ReadPrimitive &primitive, std::span<const glm::vec3> normals,
-    std::span<const std::uint8_t> locks, const MeshletSettings &settings, std::uint32_t mesh,
-    std::uint32_t primitiveIndex, std::string_view name)
+    MeshletFile &file, const ReadPrimitive &primitive, std::span<const std::uint8_t> locks,
+    const MeshletSettings &settings, std::uint32_t mesh, std::uint32_t primitiveIndex,
+    std::string_view name)
 {
 	std::vector<CutMeshlet> cut;
 	std::vector<clodGroup> groups;
 	std::vector<clodNode> nodes;
-	Cut(primitive, normals, locks, settings, cut, groups, nodes);
+	Cut(primitive, locks, settings, cut, groups, nodes);
 
 	MeshletPart part;
 	part.mesh = mesh;
@@ -819,17 +844,10 @@ MeshletFile CookMeshlets(
 					if (other != index &&
 					    std::ranges::binary_search(used[other], BitsOf(read[index].positions[vertex])))
 						locks[vertex] = meshopt_SimplifyVertex_Lock;
-			std::vector<glm::vec3> normals;
 			if (terrainTile)
-			{
 				LockBorder(read[index].indices, locks);
-				const auto &accessor =
-				    asset.accessors.at(primitives[index].findAttribute("NORMAL")->accessorIndex);
-				normals.resize(accessor.count);
-				fastgltf::copyFromAccessor<glm::vec3>(asset, accessor, normals.data());
-			}
 			AddPart(
-			    file, read[index], normals, locks, settings, static_cast<std::uint32_t>(mesh), index,
+			    file, read[index], locks, settings, static_cast<std::uint32_t>(mesh), index,
 			    cooked.Name());
 		}
 	}

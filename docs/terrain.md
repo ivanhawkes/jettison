@@ -473,8 +473,7 @@ triangles and 2.4 MB.
   (`Geometry::TerrainTileModel`). Under the rover's wheels the drawn ground was 18 mm off at most.
 - **So are its normals,** to 5 degrees at every sample. By the heights alone a flat slope beside a fold is two or three long
   triangles, right in shape, down which the fold's normal is drawn out in fingers of light metres long. The levels cut from a tile weigh
-  its normals too (`CookMeshlets`, `kNormalWeight`), and do without the simplifier's sloppy kind, which takes no
-  account of them. It costs no triangles at 2 cm.
+  its normals too, [as every model's do](rendering.md#light-on-the-levels). It costs no triangles at 2 cm.
 - **Cooking a tile** takes some 1.3 s of one core in a release build, on a machine in use: more than the
   0.8 s first estimated, for that measuring.
 - **Painting** a cluster cooks its tile and those it meets: 0.7 s for four with their collision, on a machine in use, and no model. Their far images make a

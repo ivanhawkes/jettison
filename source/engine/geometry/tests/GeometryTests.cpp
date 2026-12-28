@@ -2088,6 +2088,85 @@ TEST_CASE(
 }
 
 
+// Right in shape however far its triangles reach, so by shape alone the light of the fold ran out over
+// the flat sides (J165).
+TEST_CASE("A fold's light stays beside it, at every cooked level and every cut")
+{
+	constexpr std::uint32_t kSide = 65;
+	constexpr float kFold = 32.0f;
+	std::vector<glm::vec3> positions;
+	std::vector<std::uint32_t> indices;
+	for (std::uint32_t row = 0; row < kSide; ++row)
+		for (std::uint32_t column = 0; column < kSide; ++column)
+		{
+			const auto x = static_cast<float>(column);
+			positions.emplace_back(x, 0.9f * std::max(0.0f, x - kFold), static_cast<float>(row));
+			if (row + 1 == kSide || column + 1 == kSide)
+				continue;
+			const std::uint32_t corner = (row * kSide) + column;
+			indices.insert(
+			    indices.end(),
+			    {corner, corner + kSide, corner + 1, corner + 1, corner + kSide, corner + kSide + 1});
+		}
+
+	// How far a triangle with a corner on the fold, whose normal is neither side's, reaches from it.
+	const auto reach = [](const std::vector<Triangle> &triangles)
+	{
+		float furthest = 0.0f;
+		for (const Triangle &triangle : triangles)
+			if (std::ranges::any_of(triangle, [](const glm::vec3 &at) { return at.x == kFold; }))
+				for (const glm::vec3 &at : triangle)
+					furthest = std::max(furthest, std::abs(at.x - kFold));
+		return furthest;
+	};
+
+	const std::vector<std::byte> folded = MakeMesh(positions, indices);
+	const auto file = Cook(folded, "fold.glb");
+	const fastgltf::Asset &asset = file->Asset();
+	REQUIRE(file->Levels(0).size() > 3);
+	for (const Geometry::MeshLevel &level : file->Levels(0))
+	{
+		const fastgltf::Primitive &primitive = asset.meshes[0].primitives[level.firstPrimitive];
+		const std::vector<glm::vec3> corners = Positions(asset, primitive);
+		std::vector<glm::vec3> used;
+		fastgltf::iterateAccessor<std::uint32_t>(
+		    asset, asset.accessors[*primitive.indicesAccessor],
+		    [&](std::uint32_t at) { used.push_back(corners[at]); });
+		std::vector<Triangle> triangles;
+		for (std::size_t first = 0; first < used.size(); first += 3)
+			triangles.push_back({used[first], used[first + 1], used[first + 2]});
+		CAPTURE(triangles.size());
+		CHECK(reach(triangles) <= 2.0f);
+	}
+
+	const Cut cut = CookCut(folded, "fold.glb");
+	const auto &part = cut.file.parts.front();
+	std::size_t last = 0;
+	for (const float threshold : Thresholds(cut.file, part))
+	{
+		CAPTURE(threshold);
+		const std::vector<Triangle> triangles = TrianglesAt(cut, part, threshold);
+		CHECK(reach(triangles) <= 2.0f);
+		last = triangles.size();
+	}
+	CHECK(last < indices.size() / 3 / 16);
+}
+
+
+TEST_CASE("A crate of hard edges, which keep the simplifier from it, still has a coarser cut")
+{
+	const Cut cut = CookCut(ReadContent("models/crate.glb"), "crate.glb");
+	std::size_t finest = 0;
+	std::size_t coarsest = 0;
+	for (const Geometry::MeshletPart &part : cut.file.parts)
+	{
+		finest += TrianglesAt(cut, part, 0.0f).size();
+		coarsest += TrianglesAt(cut, part, Thresholds(cut.file, part).back()).size();
+	}
+	CHECK(coarsest < finest / 2);
+}
+
+
 TEST_CASE("Primitives that meet stay joined at every cut")
 {
 	// The halves meet at x zero, each with vertices of its own there; the right's are at negative zero,

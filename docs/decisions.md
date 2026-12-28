@@ -738,6 +738,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   a vec4, a tint with the scale, since the instance is padded to 16 bytes anyway; and authored,
   written only when it is not one, so a scene file without it reads and saves as before.
   [Rendering](rendering.md#a-draws-own-glow)
+- **Every level of detail weighs its normals, by one weight, a tenth** (2026-12-29, J165, a best guess from measurements, open to change). By shape alone flat plates had their edges' light drawn out over them, at no error. A quarter is nearer
+  the finest still, for 0.1 ms and half as many triangles again; a twentieth leaves plates shaded. Terrain had a half of its own, and is as good by a tenth. Rejected: a setting for each model, which none has needed; weighing texture coordinates,
+  which slip no further than the shape; and the sloppy simplifier for a mesh that is stuck, whose error never counts the light: the permissive one takes its place, told where the textures' seams are.
+  [Rendering](rendering.md#light-on-the-levels)
 - **A meshlet's vertices in its page, as the GLB stores them** (2026-11-29, J39). A page holds each
   of its meshlets' vertices in every attribute of the primitive's, at the GLB's component types, so
   a streamed page is drawn without the GLB's streams resident and one fetch, by stream, serves both
@@ -1365,8 +1369,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   heights, keeps the samples it strayed from and simplifies again, for a second or so a tile. Rejected: asking
   for a smaller error, which left the worst places as they were. [Terrain](terrain.md#measured)
 - **A terrain keeps to its normals as to its heights** (2026-12-27, a best guess at 5 degrees, open to change). Light beside a
-  fold was smeared down flat slopes, which no error in height shows. Other models' levels leave normals out still
-  ([J165](kanban/01-to-do/rendering/p3-is-j165-levels-of-detail-ignore-normals.md)): weighing them changes every model's levels. [Terrain](terrain.md#measured)
+  fold was smeared down flat slopes, which no error in height shows. [Terrain](terrain.md#measured)
 - **Terrain weights are kept as they are, not encoded** (2026-12-27, J136f). UASTC and BC7 encode blocks of 16 texels, and a block at a
   tile's edge holds different texels in each tile, so the same edge came out up to 67 of 255 apart. Four times the memory, 1.4 MB a tile
   for four materials, buys no seam and a cook of milliseconds, so a watch needs no quick settings either. [Terrain](terrain.md#the-paint)

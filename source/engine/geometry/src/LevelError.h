@@ -11,6 +11,15 @@ namespace Jettison::Geometry
 {
 class GltfFile;
 
+// What a level that turns a normal by its whole length strays by, as a share of the size of what is
+// simplified together, for every simplifier that makes one. By shape alone a level of flat plates has
+// their bevels' light drawn out over them at no error at all. Of the weights tried, from 0.02 to 1, the
+// least at which a panel's plates stay flat in the light; more costs rocks and ground triangles
+// for normals nobody sees move (docs/rendering.md, "Light on the levels").
+inline constexpr float kNormalWeight = 0.1f;
+
+inline constexpr std::array<float, 3> kNormalWeights{kNormalWeight, kNormalWeight, kNormalWeight};
+
 // A mesh's triangles at rest, its primitives' together, and the vertices they use.
 struct Surface
 {
