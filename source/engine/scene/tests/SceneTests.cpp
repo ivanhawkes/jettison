@@ -588,6 +588,46 @@ TEST_CASE("Scene: lights are points or spots with a range, and as many as the sc
 
 
 TEST_CASE(
+    "Scene: a light's shape, profile and pattern are saved as they were read, with a fitting's own "
+    "sides")
+{
+	Scene scene;
+	scene.LoadText(
+	    "version: 3\nentities:\n"
+	    "  - id: tube\n    light: {shape: tube, range: 5}\n"
+	    "  - id: panel\n    light: {shape: panel, length: 0.6, width: 0.6, range: 5}\n"
+	    "  - id: ball\n    light: {shape: ball, size: 0.3, range: 5, profile: textures/a.ktx2}\n"
+	    "  - id: spot\n    light: {type: spot, range: 5, pattern: textures/b-mask.ktx2}\n");
+	const std::string saved = scene.SaveText();
+	scene.LoadText(saved);
+	CHECK(scene.SaveText() == saved);
+	const auto light = [&](const char *id) -> const LightComponent &
+	{ return scene.Registry().get<LightComponent>(FindById(scene.Registry(), id)); };
+	CHECK(light("tube").shape == LightShape::Tube);
+	CHECK(light("tube").size == kTubeSize);
+	CHECK(light("tube").length == kFittingLength);
+	CHECK(light("panel").shape == LightShape::Panel);
+	CHECK(light("panel").width == 0.6f);
+	CHECK(light("ball").size == 0.3f);
+	CHECK(light("ball").profile == "textures/a.ktx2");
+	CHECK_FALSE(light("spot").shape);
+	CHECK(light("spot").pattern == "textures/b-mask.ktx2");
+
+	const auto refuses = [&](const std::string &light, const char *reason)
+	{ CheckRefused(scene, "  - id: l\n    light: {range: 5, " + light + "}\n", reason); };
+	refuses("length: 1", "a side its shape has not");
+	refuses("shape: tube, width: 1", "a side its shape has not");
+	refuses("shape: panel, size: 1", "a side its shape has not");
+	refuses("shape: panel, width: 0", "must be positive");
+	refuses("shape: tube, type: spot", "no tube or panel");
+	refuses("shape: tube, profile: textures/a.ktx2", "has a profile");
+	refuses("pattern: textures/b.ktx2", "only a spot throws");
+	refuses("type: spot, pattern: textures/b.ktx2, outerConeAngle: 1.5", "at most");
+	refuses("profile: /a.ktx2", "not a virtual path");
+}
+
+
+TEST_CASE(
     "Scene: a room is a box and the name of its sound, a door a box, and each is saved as it was read")
 {
 	Scene scene;

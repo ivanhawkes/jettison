@@ -169,8 +169,8 @@ struct GpuLight
 	// rgb: linear colour, a: intensity in candelas.
 	glm::vec4 colorCandelas{0.0f};
 
-	// xyz: the way a spot points, w: 0 for a point light, 1 for a spot, and 2 more for one that casts
-	// shadows.
+	// xyz: the way a spot, a panel or a profile points, w: 0 for a point light, 1 for a spot, 2 more
+	// for one that casts shadows, and 4, 8 or 12 more for a ball, a tube or a panel.
 	glm::vec4 directionType{0.0f};
 
 	// x, y: the spot's angular falloff as a scale and offset on the cosine past the outer angle's; z,
@@ -178,10 +178,16 @@ struct GpuLight
 	glm::vec4 cone{0.0f, 1.0f, -1.0f, 0.0f};
 
 	// Of one that casts and has a size, x: its radius in metres, else 0; y: its number, its own from
-	// frame to frame.
+	// frame to frame. z: of one with a shape, half its breadth in metres; w: the texture table's
+	// element of its profile or its pattern, 0 for neither.
 	glm::vec4 lamp{0.0f};
+
+	// Of a light with a shape or a picture, xyz: the way its X axis lies; w: half its length along
+	// that.
+	glm::vec4 along{0.0f};
 };
-static_assert(sizeof(GpuLight) == 80);
+static_assert(sizeof(GpuLight) == 96);
+static_assert(offsetof(GpuLight, along) == 80);
 
 // One entry of the frame's atmospheres, std430: atmosphere.glsl's Atmosphere. Render::PackAtmosphere
 // (render/Atmosphere.h) fills it from an AtmosphereComponent.

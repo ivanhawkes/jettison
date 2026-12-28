@@ -34,6 +34,7 @@
 #include "MetaHuman.h"
 #include "Pictures.h"
 #include "Plants.h"
+#include "Profile.h"
 #include "Roadside.h"
 #include "Settings.h"
 #include "Terrain.h"
@@ -220,6 +221,9 @@ constexpr std::array kImageExtensions{
     std::string_view{".png"}, std::string_view{".jpg"}, std::string_view{".jpeg"},
     std::string_view{".tga"}};
 
+// How bright a light's fitting is each way, as its maker measured it (Profile.h).
+constexpr std::string_view kProfileExtension = ".ies";
+
 // Fonts keep their upstream names (docs/coding-standards.md, "Content files").
 constexpr std::array kFontExtensions{std::string_view{".ttf"}, std::string_view{".otf"}};
 
@@ -261,6 +265,7 @@ enum class Kind
 {
 	Model,
 	Image,
+	Profile,
 	Material,
 	Terrain,
 	Copy
@@ -1140,6 +1145,8 @@ class TreeCook
 			}
 			else if (HasExtension(path, kImageExtensions))
 				source = {path, Kind::Image, {WithExtension(path, kTextureOutputExtension)}};
+			else if (path.ends_with(kProfileExtension))
+				source = {path, Kind::Profile, {WithExtension(path, kTextureOutputExtension)}};
 			else if (path.ends_with(kMaterialExtension))
 				source = {path, Kind::Material, {path}};
 			else if (path.ends_with(kTerrainExtension))
@@ -1328,6 +1335,12 @@ class TreeCook
 					    EncodeTexture(
 					        bytes, source.path, LooseColourSpace(source.path),
 					        ReadSettings(layers).textures));
+					break;
+				case Kind::Profile:
+					Core::WriteFileDurably(
+					    m_output / source.outputs.front(),
+					    StoreHalfFloats(
+					        ReadProfile(Core::AsText(bytes), source.path), kProfileSide, source.path));
 					break;
 				case Kind::Material:
 					Core::WriteFileDurably(m_output / source.outputs.front(), CookedMaterial(bytes));

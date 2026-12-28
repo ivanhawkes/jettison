@@ -353,6 +353,7 @@ MaterialCache::~MaterialCache()
 	// The named materials first: their textures' release retires them into the queue, which goes
 	// before them.
 	m_named.clear();
+	m_lightPictures.clear();
 }
 
 
@@ -367,9 +368,33 @@ void MaterialCache::Forget(const Model &model)
 }
 
 
+std::uint32_t MaterialCache::LightPicture(const std::string &virtualPath)
+{
+	HeldPicture &picture = m_lightPictures[virtualPath];
+	if (picture.texture.Handle().IsNull())
+		picture.texture = Resource::Held<TextureResource>{m_resources, virtualPath};
+	picture.askedFrame = m_frame;
+	const Resource::Status status = m_resources.StatusOf(picture.texture.Handle());
+	if (status == Resource::Status::Loading)
+		return kNoTexture;
+	const TextureResource *pTexture =
+	    status == Resource::Status::Ready ? m_resources.TryGet(picture.texture.Handle()) : nullptr;
+	if (pTexture == nullptr)
+		return 0;
+	if (pTexture->pStream)
+	{
+		pTexture->pStream->wanted = 0;
+		pTexture->pStream->lastWant = m_frame;
+	}
+	return pTexture->Element();
+}
+
+
 void MaterialCache::ReleaseUnresolved()
 {
 	std::erase_if(m_named, [this](const auto &entry) { return entry.second.resolvedFrame != m_frame; });
+	std::erase_if(
+	    m_lightPictures, [this](const auto &entry) { return entry.second.askedFrame != m_frame; });
 }
 
 

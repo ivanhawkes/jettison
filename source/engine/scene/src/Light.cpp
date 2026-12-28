@@ -78,6 +78,13 @@ float LightLumensAt(const LightComponent &light, double time)
 float LightSolidAngle(const LightComponent &light)
 {
 	constexpr double kTurn = 2.0 * std::numbers::pi;
+
+	// Of one brightness from wherever it is seen, a panel is as bright as the cosine to its middle, and
+	// a tube, its ends left out, as the sine to its length.
+	if (light.shape == LightShape::Panel)
+		return std::numbers::pi_v<float>;
+	if (light.shape == LightShape::Tube)
+		return std::numbers::pi_v<float> * std::numbers::pi_v<float>;
 	if (light.type != LightType::Spot)
 		return static_cast<float>(2.0 * kTurn);
 

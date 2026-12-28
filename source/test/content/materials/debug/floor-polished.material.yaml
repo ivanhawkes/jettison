@@ -1,0 +1,6 @@
+# The polished half of a floor (scene/light-shapes.yaml), dark, so a lamp shows in it in its own shape.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [0, 0.12, 0, 0]

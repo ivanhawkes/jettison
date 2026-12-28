@@ -150,8 +150,21 @@ void main()
 	float angularRadius = frame.sunDisc.y;
 	float end = kNoEnd;
 #endif
-	vec3 way = TowardsDisc(
-	    toLight, DiscPlace(int(post.parameters.z), PixelShares(pixel.x, pixel.y)), angularRadius);
+	vec2 place = DiscPlace(int(post.parameters.z), PixelShares(pixel.x, pixel.y));
+	vec3 way = TowardsDisc(toLight, place, angularRadius);
+#ifdef LAMP
+	// A tube or a panel by the places on it.
+	if (ShapeOf(light) >= kShapeTube)
+	{
+		LightOutline outline = OutlineSeen(light, origin);
+		vec2 square = SquarePlace(place);
+		way = outline.middle + outline.across * square.x + outline.up * square.y;
+		end = length(way) - kLampRadius;
+		if (end <= 0.0)
+			return;
+		way /= end + kLampRadius;
+	}
+#endif
 
 	// A body is far beyond where the widest blur begins.
 	RayHit hit;

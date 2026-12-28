@@ -40,8 +40,18 @@ void AddLocalLight(inout PuffLight puff, Light light, vec3 at, float radius, flo
 	vec3 toLight = light.positionRange.xyz - at;
 	float away = length(toLight);
 	vec3 direction = toLight / max(away, 1.0e-6);
-	float attenuation = RangeAttenuation(max(away * away, radius * radius / 3.0), light.positionRange.w) *
-	                    SpotAttenuation(light.directionType.xyz, -direction, light.cone);
+	float attenuation;
+	if (ShapeOf(light) != kShapeNone)
+	{
+		// As bright as itself at the most, however near.
+		LightArrival arrival = ArrivalOf(light, at);
+		direction = arrival.direction;
+		attenuation = arrival.attenuation;
+	}
+	else
+		attenuation = RangeAttenuation(max(away * away, radius * radius / 3.0), light.positionRange.w) *
+		              SpotAttenuation(light.directionType.xyz, -direction, light.cone) *
+		              LightPicture(light, -direction, at);
 	AddPuffLight(
 	    puff, light.colorCandelas.rgb * (light.colorCandelas.a * attenuation * lit),
 	    direction * min(away / max(radius, 1.0e-6), 1.0));

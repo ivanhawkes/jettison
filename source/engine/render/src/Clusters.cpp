@@ -15,6 +15,7 @@ namespace Glsl
 {
 using namespace glm;
 #include "clusters.glsl"
+#include "light_shapes.glsl"
 } // namespace Glsl
 
 static_assert(Glsl::kClusterTilesX == kClusterTilesX);
@@ -117,8 +118,37 @@ float SpotAttenuation(const GpuLight &light, const glm::vec3 &lightToSurface)
 }
 
 
+namespace
+{
+// The shape's sides, for a light that has one.
+void PackShape(const Scene::LightComponent &light, GpuLight &packed)
+{
+	std::uint32_t shape = Glsl::kShapeBall;
+	glm::vec2 half{0.0f, light.size * 0.5f};
+	if (light.shape == Scene::LightShape::Tube)
+	{
+		shape = Glsl::kShapeTube;
+		half.x = light.length * 0.5f;
+	}
+	else if (light.shape == Scene::LightShape::Panel)
+	{
+		shape = Glsl::kShapePanel;
+		half = glm::vec2{light.length, light.width} * 0.5f;
+	}
+	packed.directionType.w += static_cast<float>(shape) * Glsl::kLightShapeStep;
+	packed.along.w = half.x;
+	packed.lamp.z = half.y;
+
+	// A shadow's edge is blurred alike all round, so by the disc nearly as large as the shape.
+	if (light.castsShadows && shape != Glsl::kShapeBall)
+		packed.lamp.x = std::sqrt(half.x * half.y);
+}
+} // namespace
+
+
 GpuLight PackLight(
-    const Scene::LightComponent &light, const glm::vec3 &renderPosition, const glm::vec3 &direction)
+    const Scene::LightComponent &light, const glm::vec3 &renderPosition, const glm::vec3 &direction,
+    const glm::vec3 &along)
 {
 	GpuLight packed;
 	packed.positionRange = glm::vec4{renderPosition, light.range};
@@ -126,6 +156,13 @@ GpuLight PackLight(
 	const float casts = light.castsShadows ? Glsl::kLightCasts : 0.0f;
 	packed.directionType.w = Glsl::kLightPoint + casts;
 	packed.lamp.x = light.castsShadows ? light.size * 0.5f : 0.0f;
+	if (light.shape || !light.profile.empty() || !light.pattern.empty())
+	{
+		packed.directionType = glm::vec4{direction, packed.directionType.w};
+		packed.along = glm::vec4{along, 0.0f};
+	}
+	if (light.shape)
+		PackShape(light, packed);
 	if (light.type != Scene::LightType::Spot)
 		return packed;
 
@@ -134,7 +171,7 @@ GpuLight PackLight(
 	// cosines round to one are a hard edge, full at that cosine and dark a rounding short of it.
 	const float cosOuter = std::cos(light.outerConeAngle);
 	const float falloff = std::cos(light.innerConeAngle) - cosOuter;
-	packed.directionType = glm::vec4{direction, Glsl::kLightSpot + casts};
+	packed.directionType = glm::vec4{direction, packed.directionType.w + Glsl::kLightSpot};
 	packed.cone = glm::vec4{
 	    1.0f / (falloff > 0.0f ? falloff : kCosineStep), falloff > 0.0f ? 0.0f : 1.0f, cosOuter,
 	    std::sin(light.outerConeAngle)};

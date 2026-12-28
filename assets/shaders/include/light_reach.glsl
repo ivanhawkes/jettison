@@ -182,7 +182,9 @@ uint SortLight(uint index, vec3 renderPosition, vec3 horizon, inout ShadowedLigh
 	if (!LightCastsShadows(light.directionType.w))
 		return index;
 	LightArrival arrival = ArrivalOf(light, renderPosition);
-	if (light.colorCandelas.a * arrival.attenuation <= 0.0 || dot(horizon, arrival.direction) < 0.0)
+	// Of a light with a shape, a part may be over the horizon that its middle is under.
+	bool dark = ShapeOf(light) == kShapeNone && dot(horizon, arrival.direction) < 0.0;
+	if (light.colorCandelas.a * arrival.attenuation <= 0.0 || dark)
 		return kNoLight;
 	vec3 toLight = light.positionRange.xyz - renderPosition;
 	shadowed = KeepNearest(shadowed, index, dot(toLight, toLight));

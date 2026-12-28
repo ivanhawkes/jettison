@@ -56,6 +56,10 @@ inline constexpr std::uint32_t kAlphaTestVariantConstant = 2;
 // scene from (Geometry::MayMirror): constant_id 3, a bool (lighting.glsl's kMirrors).
 inline constexpr std::uint32_t kMirrorsConstant = 3;
 
+// The specialisation constant a stage that lights reads whether there are lights with a shape or a
+// picture from (PipelineCache::FitLights): constant_id 5, a uint (light_list.glsl's kFitsLights).
+inline constexpr std::uint32_t kFitsLightsConstant = 5;
+
 // The specialisation constant a fragment stage reads what it may take of its vertices from:
 // constant_id 4, a uint (vertex_reads.glsl's kVertexReads).
 inline constexpr std::uint32_t kVertexReadsConstant = 4;
@@ -286,7 +290,7 @@ class PipelineCache
 	// for it there, and how long one takes that nothing draws with must not move a frame.
 	bool Making() const
 	{
-		return !m_settled && !m_making.empty();
+		return !m_settled && !(m_making.empty() && m_reloads.empty());
 	}
 
 	// Whether a program has a meshlet variant: a mesh stage (VertexLayout::Meshlets).
@@ -294,6 +298,12 @@ class PipelineCache
 	{
 		return m_files.Has(program, ShaderStage::Mesh);
 	}
+
+	// Has every program that lights know of lights with a shape or a picture (kFitsLightsConstant),
+	// from the first call on: called each frame for a scene that has one. Those there are already are
+	// built again on the workers and replaced as ReloadChanged's are, and light such a light as a plain
+	// one until then. Between frames only.
+	void FitLights();
 
 	// Has every pipeline of each program whose SPIR-V changed on the disk built again, on the workers,
 	// and returns the programs whose are by now, which a later call may say of this one's (this one,
@@ -323,8 +333,9 @@ class PipelineCache
 		std::vector<std::pair<PipelineSlot *, std::shared_ptr<PipelineBuild>>> builds;
 	};
 
-	// The pipeline's build, its SPIR-V read, put in the queue.
-	std::shared_ptr<PipelineBuild> Start(const PipelineKey &key);
+	// The pipeline's build, its SPIR-V read, put in the queue; or null, where only one that lights is
+	// asked for and no stage of it does.
+	std::shared_ptr<PipelineBuild> Start(const PipelineKey &key, bool lightingAlone = false);
 
 	std::shared_ptr<PipelineBuild> StartCompute(const std::string &program, VkPipelineLayout layout);
 
@@ -334,6 +345,9 @@ class PipelineCache
 
 	// The slot's pipeline waited for alone.
 	PipelineRef Finish(const PipelineSlot &slot);
+
+	// Those of the reloads that are done, in their programs' place, and the programs.
+	std::vector<std::string> TakeReloads();
 
 	// The reload done, in the order asked for, whether it replaced its program's pipelines: what it
 	// replaced goes into replaced.
@@ -357,6 +371,7 @@ class PipelineCache
 	std::shared_ptr<DeviceContext> m_pDeviceContext;
 	ProgramFiles m_files;
 	const bool m_settled;
+	bool m_fitsLights{false};
 
 	// A map's elements stay where they are as others are added, so a PipelineRef can hold one.
 	std::map<PipelineKey, PipelineSlot> m_pipelines;
@@ -366,6 +381,9 @@ class PipelineCache
 	// for.
 	std::vector<PipelineSlot *> m_making;
 	std::deque<Reload> m_reloads;
+
+	// The programs FitLights replaced for ReloadChanged, which has not said so yet.
+	std::vector<std::string> m_reloaded;
 
 	// The driver's own, which synchronises itself; null, and so unused, where nothing is kept. Its file
 	// is Save's, one worker's at a time.

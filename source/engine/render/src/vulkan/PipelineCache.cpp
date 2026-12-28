@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <exception>
 #include <format>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -66,6 +67,9 @@ struct PipelineBuild
 
 	// Its program and layout alone, for a compute program.
 	PipelineKey key;
+
+	// Specialisation constant kFitsLightsConstant.
+	bool fitsLights{false};
 	std::vector<Stage> stages;
 
 	// The worker's until done, which is under the cache's mutex.
@@ -118,6 +122,10 @@ struct CacheHit
 	VkPipelineCreationFeedbackCreateInfo info{
 	    VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO, nullptr, &feedback, 0, nullptr};
 };
+
+
+// What FitLights has built again, in a program's place.
+constexpr const char *kLitPrograms = "all that light";
 
 
 // A program that changed and did not build again.
@@ -278,6 +286,27 @@ void PipelineCache::Require()
 }
 
 
+void PipelineCache::FitLights()
+{
+	if (!m_fitsLights)
+	{
+		m_fitsLights = true;
+		Reload reload{kLitPrograms, {"a light with a shape"}, {}};
+		for (auto &[key, slot] : m_pipelines)
+		{
+			std::shared_ptr<PipelineBuild> pBuild = Start(key, true);
+			if (pBuild)
+				reload.builds.emplace_back(&slot, std::move(pBuild));
+		}
+		m_reloads.push_back(std::move(reload));
+		if (m_settled)
+			Wait();
+	}
+	if (!m_reloads.empty())
+		std::ranges::move(TakeReloads(), std::back_inserter(m_reloaded));
+}
+
+
 std::vector<std::string> PipelineCache::ReloadChanged()
 {
 	for (auto &[program, paths] : m_files.TakeChanged())
@@ -303,7 +332,14 @@ std::vector<std::string> PipelineCache::ReloadChanged()
 	}
 	if (m_settled)
 		Wait();
+	std::vector<std::string> reloaded = std::exchange(m_reloaded, {});
+	std::ranges::move(TakeReloads(), std::back_inserter(reloaded));
+	return reloaded;
+}
 
+
+std::vector<std::string> PipelineCache::TakeReloads()
+{
 	// In the order asked for, so of two that share a pipeline the later has the last word.
 	std::vector<Owned<VkPipeline>> replaced;
 	std::vector<std::string> reloaded;
@@ -316,7 +352,7 @@ std::vector<std::string> PipelineCache::ReloadChanged()
 			        reload.builds, [](const auto &build) { return build.second->done; }))
 				break;
 		}
-		if (Replace(reload, replaced))
+		if (Replace(reload, replaced) && reload.program != kLitPrograms)
 			reloaded.push_back(reload.program);
 		m_reloads.pop_front();
 	}
@@ -363,7 +399,7 @@ void PipelineCache::AddStage(PipelineBuild &build, const std::string &program, S
 }
 
 
-std::shared_ptr<PipelineBuild> PipelineCache::Start(const PipelineKey &key)
+std::shared_ptr<PipelineBuild> PipelineCache::Start(const PipelineKey &key, bool lightingAlone)
 {
 	const std::string name = EventName(key) + " read";
 	const Profile::ScopedEvent event{kPipelineEvents, name};
@@ -382,6 +418,11 @@ std::shared_ptr<PipelineBuild> PipelineCache::Start(const PipelineKey &key)
 		AddStage(build, key.program, ShaderStage::Vertex);
 	if (key.state.colorFormat != VK_FORMAT_UNDEFINED || m_files.Has(key.program, ShaderStage::Fragment))
 		AddStage(build, key.program, ShaderStage::Fragment);
+	const auto lights = [](const PipelineBuild::Stage &stage)
+	{ return UintConstant(stage.code, kFitsLightsConstant).has_value(); };
+	if (lightingAlone && std::ranges::none_of(build.stages, lights))
+		return nullptr;
+	build.fitsLights = m_fitsLights;
 	return Enqueue(std::move(build));
 }
 
@@ -551,14 +592,15 @@ std::pair<Owned<VkPipeline>, bool> PipelineCache::Create(const PipelineBuild &bu
 	const bool depthOnly = state.colorFormat == VK_FORMAT_UNDEFINED;
 	const bool meshlets = state.vertices == VertexLayout::Meshlets;
 	// A stage that declares no such constant ignores it.
-	const std::array<std::uint32_t, 4> constants{
-	    key.variants, key.depthLaid ? VK_TRUE : VK_FALSE, key.mirrors ? VK_TRUE : VK_FALSE,
-	    state.reads};
-	const std::array<VkSpecializationMapEntry, 4> entries{{
+	const std::array<std::uint32_t, 5> constants{
+	    key.variants, key.depthLaid ? VK_TRUE : VK_FALSE, key.mirrors ? VK_TRUE : VK_FALSE, state.reads,
+	    build.fitsLights ? 1u : 0u};
+	const std::array<VkSpecializationMapEntry, 5> entries{{
 	    {kVariantsConstant, 0, sizeof(std::uint32_t)},
 	    {kDepthLaidConstant, sizeof(std::uint32_t), sizeof(VkBool32)},
 	    {kMirrorsConstant, 2 * sizeof(std::uint32_t), sizeof(VkBool32)},
 	    {kVertexReadsConstant, 3 * sizeof(std::uint32_t), sizeof(std::uint32_t)},
+	    {kFitsLightsConstant, 4 * sizeof(std::uint32_t), sizeof(std::uint32_t)},
 	}};
 	const VkSpecializationInfo specialisation{
 	    entries.size(), entries.data(), sizeof(constants), constants.data()};

@@ -118,15 +118,18 @@ struct Light
 	vec4 positionRange;
 	// rgb: linear colour, a: intensity in candelas.
 	vec4 colorCandelas;
-	// xyz: the way a spot points, unit length, w: kLightPoint or kLightSpot, and kLightCasts more for
-	// one that casts shadows (clusters.glsl).
+	// xyz: the way a spot, a panel or a profile points, unit length, w: kLightPoint or kLightSpot, kLightCasts more
+	// for one that casts shadows, and its shape's steps of kLightShapeStep (clusters.glsl).
 	vec4 directionType;
 	// x, y: the spot's angular falloff as a scale and offset on the cosine past the outer angle's
 	// (SpotAttenuation), 0 and 1 for a point light; z, w: the outer cone angle's cosine and sine.
 	vec4 cone;
 	// Of a light that casts and has a size, x: its radius in metres, else 0; y: its number, a whole one that is its
-	// own from frame to frame, by which the soft shadows know it.
+	// own from frame to frame, by which the soft shadows know it. z: of one with a shape, half its breadth in metres, a
+	// ball's or a tube's radius; w: the texture table's element of its profile or its pattern, 0 for neither.
 	vec4 lamp;
+	// Of a light with a shape or a picture, xyz: the way its X axis lies, unit length; w: half its length along that.
+	vec4 along;
 };
 
 layout(std430, set = 0, binding = 2) readonly buffer LightList

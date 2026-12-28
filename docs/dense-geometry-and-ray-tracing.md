@@ -292,7 +292,8 @@ at build time below. As built:
 
 - **Outputs.** A model (`.gltf`, `.glb`) becomes `.glb` through `Geometry::CookModel`, every one of
   its images KTX 2 inside it; an image (`.png`, `.jpg`, `.jpeg`, `.tga`) no model references
-  becomes `.ktx2`; anything else is copied. Two sources with one output are both refused; a file a
+  becomes `.ktx2`; a light's `.ies` becomes a `.ktx2` of 128 x 128 half floats, how bright the fitting is each way as a share
+  of its mean ([light shapes](rendering.md#light-shapes)); anything else is copied. Two sources with one output are both refused; a file a
   model references has none, and a model keeps its outputs against a source that is not a model.
   A model's collision file is baked by `Bake::CollisionShape` at the path
   [physics](physics.md#a-models-collision-shape) gives it (`models/rover.gltf`'s at

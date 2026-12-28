@@ -443,8 +443,13 @@ class MaterialCache
 	// descriptor since repaired is drawn. Between frames only, before BeginFrame.
 	std::size_t ReloadChangedPrograms(std::span<const std::string> rebuilt = {});
 
-	// Releases every named material this frame did not resolve: after a scene reload, the ones the
-	// new scene does not draw. What they bound waits out the frames in flight.
+	// The texture table's element of a light's profile or pattern (Scene::LightComponent), asked for on
+	// first use, and all of its levels wanted: kNoTexture while it loads, and 0, for none, once it has
+	// failed, which the resource manager says.
+	std::uint32_t LightPicture(const std::string &virtualPath);
+
+	// Releases every named material and light's picture this frame did not resolve: after a scene
+	// reload, the ones the new scene does not draw. What they bound waits out the frames in flight.
 	void ReleaseUnresolved();
 
   private:
@@ -693,6 +698,14 @@ class MaterialCache
 	std::map<std::string, Program> m_programs;
 	Program *m_pDefaultProgram{nullptr};
 	std::unordered_map<std::string, NamedMaterial> m_named;
+
+	// The lights' pictures, by path, each with the last frame that asked for it.
+	struct HeldPicture
+	{
+		Resource::Held<TextureResource> texture;
+		std::uint64_t askedFrame{0};
+	};
+	std::unordered_map<std::string, HeldPicture> m_lightPictures;
 	std::unordered_map<const Model *, ModelMaterials> m_models;
 
 	// The frame's draws that show a screen, each where it stays until the next BeginFrame; and the

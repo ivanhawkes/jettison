@@ -95,6 +95,12 @@ vec2 PixelShares(int x, int y)
 	    fract(52.9829189f * fract(0.06711056f * float(x) + 0.00583715f * float(y))));
 }
 
+// A place in the unit disc as one in the square from -1 to 1, as evenly by area.
+vec2 SquarePlace(vec2 place)
+{
+	return vec2(2.0f * dot(place, place) - 1.0f, 2.0f * fract(atan(place.y, place.x) / kSoftTurn + 1.0f) - 1.0f);
+}
+
 // The way to a place in a light's disc, of an angular radius, about the way to its middle.
 vec3 TowardsDisc(vec3 toLight, vec2 place, float angularRadius)
 {

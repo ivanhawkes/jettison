@@ -157,6 +157,11 @@ class Environment
 		return m_skinLutView;
 	}
 
+	VkImageView GetLightLobesView() const
+	{
+		return m_lightLobesView;
+	}
+
 	// The specular cube's last level, which roughness 1 samples.
 	float GetMaxSpecularLevel() const
 	{
@@ -205,6 +210,10 @@ class Environment
 	Owned<VkImageView> m_brdfLutView;
 	Image m_skinLut{};
 	Owned<VkImageView> m_skinLutView;
+
+	// What a shape's highlight is read from (LightLobes.h).
+	Image m_lightLobes{};
+	Owned<VkImageView> m_lightLobesView;
 	Cube m_specular;
 	Cube m_irradiance;
 };

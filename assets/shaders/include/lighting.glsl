@@ -24,6 +24,9 @@
 layout(set = 0, binding = 4) uniform samplerCube environmentSpecular;
 layout(set = 0, binding = 6) uniform sampler2D brdfLut;
 
+// What bends the outline of a light with a shape into a highlight, by roughness and the view (render/src/LightLobes.h).
+layout(set = 0, binding = 37) uniform sampler2D lightLobes;
+
 // Pre-integrated skin's lookup table (skin_lut.frag): IntegrateSkinDiffusion by n.l across and by the
 // square root of the curvature over kSkinMaxCurvature down.
 layout(set = 0, binding = 19) uniform sampler2D skinLut;
@@ -479,10 +482,42 @@ float SunDepthPastCasters(vec3 renderPosition, float depth)
 	return max(nearest - coordinate.z, 0.0) * metresPerDepth;
 }
 
+// The least a shape's share of a sky is taken for, to be divided by.
+const float kLeastShare = 1e-12;
+
+// The share of a local light with a shape: its light, its brightness and its highlight are the shape's.
+vec3 ShapedLighting(
+    Surface surface, Lobes lobes, vec3 normal, vec3 toViewer, vec3 renderPosition, Light light)
+{
+	LightOutline outline = OutlineSeen(light, renderPosition);
+	float brightness = light.colorCandelas.a * ShapeBrightness(light, outline, renderPosition);
+	if (brightness <= 0.0)
+		return vec3(0.0);
+	vec4 sum = OutlineShare(outline, mat3(1.0), normal);
+	float share = max(length(sum.xyz), kLeastShare);
+	vec3 way = WayAboveHorizon(normal, sum.xyz / share, share, sum.w);
+	if ((lobes.mask & kLobeSkin) != 0u)
+		lobes.skinDiffusion = SkinDiffusion(lobes, normal, way);
+	float roughness = ShapeRoughness(surface, lobes);
+	float nDotV = clamp(dot(ShapeNormal(surface, lobes, normal, toViewer), toViewer), 0.0001, 1.0);
+	vec4 coatLobe = vec4(0.0);
+	if ((lobes.mask & kLobeClearcoat) != 0u)
+		coatLobe = textureLod(
+		    lightLobes, LtcCoordinate(dot(lobes.clearcoatNormal, toViewer), lobes.clearcoatRoughness), 0.0);
+	return (EvaluateShape(
+	            surface, lobes, normal, toViewer, outline, way, share,
+	            textureLod(brdfLut, vec2(nDotV, roughness), 0.0).rg,
+	            textureLod(lightLobes, LtcCoordinate(nDotV, roughness), 0.0), coatLobe) +
+	        SkinThrough(surface, lobes, toViewer, way) * (kPi * share)) *
+	       light.colorCandelas.rgb * brightness;
+}
+
 // One local light's share.
 vec3 LocalLighting(
     Surface surface, Lobes lobes, vec3 normal, vec3 toViewer, vec3 renderPosition, Light light)
 {
+	if (ShapeOf(light) != kShapeNone)
+		return ShapedLighting(surface, lobes, normal, toViewer, renderPosition, light);
 	LightArrival arrival = ArrivalOf(light, renderPosition);
 	if ((lobes.mask & kLobeSkin) != 0u)
 		lobes.skinDiffusion = SkinDiffusion(lobes, normal, arrival.direction);

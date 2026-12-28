@@ -193,6 +193,7 @@ constexpr std::uint32_t kPrepassNormalsBinding = 33;
 constexpr std::uint32_t kPrepassObjectsBinding = 34;
 constexpr std::uint32_t kCanopyBinding = 35;
 constexpr std::uint32_t kStillLiftsBinding = 36;
+constexpr std::uint32_t kLightLobesBinding = 37;
 
 // The instances and their motions, which the still things' pass writes by address (StillRenderer).
 constexpr VkBufferUsageFlags kInstanceUsage =
@@ -665,6 +666,9 @@ void Renderer::CreateLayouts()
 	    {kCanopyBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kDrawStages, nullptr});
 	frameBindings.push_back(
 	    {kStillLiftsBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
+	     nullptr});
+	frameBindings.push_back(
+	    {kLightLobesBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
 	     nullptr});
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
 
@@ -1990,6 +1994,11 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	    m_canopySampler, m_canopyView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	image.dstBinding = kCanopyBinding;
 	image.pImageInfo = &canopy;
+	writes.push_back(image);
+	const VkDescriptorImageInfo lightLobes{
+	    sampler, m_pEnvironment->GetLightLobesView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	image.dstBinding = kLightLobesBinding;
+	image.pImageInfo = &lightLobes;
 	writes.push_back(image);
 	if (m_rayShadows)
 	{
@@ -4361,12 +4370,16 @@ void Renderer::WriteLights(
 		// entity's -Z, the world transform's third column without its scale.
 		glm::dvec3 position{0.0};
 		glm::dvec3 direction{0.0, 0.0, -1.0};
+		glm::dvec3 along{1.0, 0.0, 0.0};
 		if (const auto *worldTransform = sceneRegistry.try_get<Scene::WorldTransformComponent>(entity))
 		{
 			position = glm::dvec3(worldTransform->matrix[3]);
 			const glm::dvec3 axis{worldTransform->matrix[2]};
 			if (glm::length(axis) > 0.0)
 				direction = -glm::normalize(axis);
+			const glm::dvec3 across{worldTransform->matrix[0]};
+			if (glm::length(across) > 0.0)
+				along = glm::normalize(across);
 		}
 		else if (const auto *transform = sceneRegistry.try_get<Scene::TransformComponent>(entity))
 			position = transform->translation;
@@ -4399,11 +4412,19 @@ void Renderer::WriteLights(
 		if (!(output.share > 0.0f))
 			continue;
 
+		// Nor is one whose picture is still loading, which would shine whole until then.
+		const std::string &picture = light.profile.empty() ? light.pattern : light.profile;
+		const std::uint32_t element = picture.empty() ? 0 : m_pMaterials->LightPicture(picture);
+		if (element == kNoTexture)
+			continue;
+
 		// It shines as it does at this frame's moment.
 		Scene::LightComponent shining = light;
 		shining.lumens = light.lumens * output.share;
 		shining.color = output.color;
-		GpuLight packed = PackLight(shining, glm::vec3{relative}, glm::vec3{direction});
+		GpuLight packed =
+		    PackLight(shining, glm::vec3{relative}, glm::vec3{direction}, glm::vec3{along});
+		packed.lamp.w = static_cast<float>(element);
 		packed.lamp.y = static_cast<float>(1 + entt::to_entity(entity) % Glsl::kMostLamps);
 		if (lightsMirrored)
 			m_mirroredLights.push_back(packed);
@@ -5024,6 +5045,12 @@ bool Renderer::Render(
 	    m_retired,
 	    [&](const Retired &retired) { return retired.frame + kFramesInFlight <= m_frameNumber; });
 	m_pPipelines->Take();
+	for (const auto [entity, light] : scene.Registry().view<const Scene::LightComponent>().each())
+		if (light.shape || !light.profile.empty() || !light.pattern.empty())
+		{
+			m_pPipelines->FitLights();
+			break;
+		}
 	m_pMaterials->BeginFrame(m_frameNumber, m_materialParameters);
 	m_pModels->BeginFrame(m_frameNumber, m_currentFrame);
 	if (m_pRays)

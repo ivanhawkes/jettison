@@ -1222,7 +1222,23 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   shadow would go from hard to soft at once, while the light sent falls to nothing evenly at both. One lamp for the whole
   view was not needed. [Soft shadows by a lamp](rendering.md#soft-shadows-by-a-lamp)
 - **A lamp's size is a breadth in metres, on the light** (2026-12-26, J132; a best guess), 0 by default, and it
-  widens shadows alone: its highlight is still a point's. [Soft shadows by a lamp](rendering.md#soft-shadows-by-a-lamp)
+  widens shadows alone: its highlight is still a point's, unless it has a [shape](rendering.md#light-shapes). [Soft shadows by a lamp](rendering.md#soft-shadows-by-a-lamp)
+- **A light's shape is a key of its own, `shape`, not what a `size` means** (2026-12-29, J133c), so the lamps that had a size for their shadows draw as
+  they did. A tube and a panel are point lights that spread their light by how they are turned; a spot is a point's or a ball's,
+  since a cone is a reflector's and a panel has none. [Light shapes](rendering.md#light-shapes)
+- **A profile and a pattern take nothing from the light's lumens and add none** (2026-12-29, J133c). A maker's file has its own lumens, but one number, in one
+  place, says how bright a lamp is, and a profile can be changed for another without the room's light changing. A pattern
+  stops light, as a grille does, so the lumens are those before it. [Light shapes](rendering.md#light-shapes)
+- **All three shapes are lit by linearly transformed cosines** (2026-12-29, J133c), the authors' table taken with their licence into `LightLobes.h`. The representative
+  point is cheaper for a ball and a tube, but is a second way to light, wrong at an edge and at a wall's horizon. The table is data in the program and not
+  a shader's constant array or a file: a fragment shader that indexed an array of 4,096 hung an RTX 5070 Ti, and a file could be missing. [Light shapes](rendering.md#light-shapes)
+- **The shapes' code is compiled in only once a scene has such a light** (2026-12-29, J133c). A branch round it, and a second loop for those lights, were both
+  measured on an RTX 5060 Ti: a plain lamp's pixel still cost 34% and 14% more. With the constant it costs what it did. The programs are not built back when the scene goes,
+  as a game that has such lights has them again in the next one. [Light shapes](rendering.md#light-shapes)
+- **A shape has one level, not a costly one and an everyday one** (2026-12-29, J133c; open to change). At 0.31 ms a panel over a whole 1440p view on an RTX 5060 Ti, a room of a few is
+  within a frame. What a cheaper level would do is light by a representative point, which gets wrong what the shape is there for. [Light shapes](rendering.md#light-shapes)
+- **A light whose picture is loading is dark, and one whose picture failed shines without it** (2026-12-29, J133c). A blind that shone through whole for its first
+  frames would flash; a lamp that never came on for a file's sake would be a dark room. [Light shapes](rendering.md#light-shapes)
 - **Glossy reflections are traced in a pass of their own, not in the lit programs** (2026-12-26, J49c). The forward opaque pass is
   where a pixel's roughness and mapped normal are known, so they were first traced there. The tracing's code cost every
   pixel of a glossy material some 2.9 ms at 1440p on the 5060 Ti whether it traced or not: with a ray for a quarter of the pixels

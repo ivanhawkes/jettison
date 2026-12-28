@@ -466,6 +466,19 @@ TEST_CASE("Pipeline cache: a reload waits for nothing, and replaces all of a pro
 	CHECK(second.Made());
 	CHECK(cache.ReloadChanged().empty());
 
+	// One taken as the lights are seen to is still said.
+	const VkPipeline firstReloaded = first;
+	lines.Rebuild();
+	CHECK(cache.ReloadChanged().empty());
+	CHECK(cache.ReloadChanged().empty());
+	REQUIRE(Within(
+	    [&]
+	    {
+		    cache.FitLights();
+		    return VkPipeline{first} != firstReloaded;
+	    }));
+	CHECK(cache.ReloadChanged() == line);
+
 	// One that fails leaves both as they are.
 	const VkPipeline firstAfter = first;
 	const VkPipeline secondAfter = second;
@@ -601,6 +614,31 @@ TEST_CASE("Pipelines made off the frame: a draw waits for all of its own, in no 
 		    Count(
 		        warnings.Messages(),
 		        "'materials/coat.material.yaml' cannot be drawn, and falls back") == 1);
+	}
+	SUBCASE("made again for a light with a shape, drawn as it was until they are")
+	{
+		REQUIRE(Within(
+		    [&]
+		    {
+			    (void)frame();
+			    return !pRenderer->Streaming();
+		    }));
+		const entt::entity lamp = registry.create();
+		registry.emplace<Scene::LightComponent>(lamp).shape = Scene::LightShape::Tube;
+		registry.emplace<Scene::WorldTransformComponent>(lamp);
+		{
+			const Hold hold;
+			for (int drawn = 0; drawn < 8; ++drawn)
+				CHECK(frame());
+			CHECK(pRenderer->Streaming());
+			REQUIRE(Within([] { return Hold::Waiting() > 0; }));
+		}
+		REQUIRE(Within(
+		    [&]
+		    {
+			    CHECK(frame());
+			    return !pRenderer->Streaming();
+		    }));
 	}
 	SUBCASE("edited, drawn as it was until the new are made")
 	{

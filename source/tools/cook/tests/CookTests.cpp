@@ -45,6 +45,7 @@
 #include "GroundMaps.h"
 #include "MetaHuman.h"
 #include "Pictures.h"
+#include "Profile.h"
 #include "Roadside.h"
 #include "Terrain.h"
 #include "Texture.h"
@@ -925,6 +926,58 @@ TEST_CASE("A sequence's camera from Blender is copied, though it is a glTF with 
 	CHECK(report.refusals.empty());
 	CHECK(Core::ReadFile(fixture.output / "cinematics" / "drawn.glb") == drawn);
 	CHECK_FALSE(fs::exists(fixture.output / "collision" / "cinematics" / "drawn.collision"));
+}
+
+
+TEST_CASE(
+    "A maker's profile is cooked to shares of a light alike all round, and a bad one refused by its "
+    "line")
+{
+	// Alike over the lower half and nothing over the upper: twice as bright there as one alike all
+	// round.
+	const std::string head{"IESNA:LM-63-1995\r\n[TEST] none\r\nTILT=NONE\r\n"};
+	const auto texel = [](const std::vector<glm::vec4> &image, std::uint32_t across, std::uint32_t down)
+	{ return image[down * Cook::kProfileSide + across].x; };
+	const auto half = Cook::ReadProfile(
+	    head + "1 1000 2.5 2 1 1 2 0 0 0\r\n1 1 10\r\n0, 90\r\n0\r\n100 100\r\n", "half.ies");
+	REQUIRE(half.size() == std::size_t{Cook::kProfileSide} * Cook::kProfileSide);
+	CHECK(texel(half, 0, 0) == doctest::Approx(2.0).epsilon(0.01));
+	CHECK(texel(half, 77, 60) == texel(half, 0, 0));
+	CHECK(texel(half, 0, 70) == 0.0f);
+
+	// By a quarter: bright along its width, 0 and 180 degrees, and dark across it.
+	const auto quarter = Cook::ReadProfile(
+	    head + "1 1000 1 2 3 1 2 0 0 0\n1 1 10\n0 180\n0 45 90\n200 200\n100 100\n0 0\n",
+	    "quarter.ies");
+	const std::uint32_t turn = Cook::kProfileSide;
+	CHECK(texel(quarter, 0, 64) == doctest::Approx(2.0).epsilon(0.01));
+	CHECK(texel(quarter, turn / 4, 64) == 0.0f);
+	CHECK(texel(quarter, turn / 2, 64) == doctest::Approx(2.0).epsilon(0.01));
+	CHECK(texel(quarter, turn * 3 / 8, 64) == doctest::Approx(1.0).epsilon(0.01));
+	CHECK(texel(quarter, turn * 5 / 8, 64) == doctest::Approx(1.0).epsilon(0.01));
+
+	const auto refuses = [&](const std::string &text, const char *reason)
+	{
+		CAPTURE(text);
+		CHECK_THROWS_WITH_AS(
+		    Cook::ReadProfile(text, "bad.ies"), doctest::Contains(reason), std::runtime_error);
+	};
+	refuses("IESNA91\n", "bad.ies, line 2: it has no TILT= line");
+	refuses("IESNA91\nTILT=INCLUDE\n1\n", "line 2: its lamp is measured tilted");
+	refuses(
+	    head + "1 1000 1 2 1 2 2 0 0 0\n1 1 10\n0 90\n0\n1 1\n", "line 4: its photometric type is 2");
+	refuses(head + "1 1000 1 2 1 1 2 0 0 0\n1 1 10\n0 lots\n", "line 6: 'lots' is no number");
+	refuses(
+	    head + "1 1000 1 3 1 1 2 0 0 0\n1 1 10\n0 90 80\n0\n1 1 1\n",
+	    "line 6: the vertical angles do not rise");
+	refuses(head + "1 1000 1 2 1 1 2 0 0 0\n1 1 10\n0 60\n0\n1 1\n", "vertical angles are 0 to 60");
+	refuses(
+	    head + "1 1000 1 2 2 1 2 0 0 0\n1 1 10\n0 90\n0 30\n1 1 1 1\n",
+	    "horizontal angles are 0 to 30");
+	refuses(head + "1 1000 1 2 1 1 2 0 0 0\n1 1 10\n0 90\n0\n1\n", "it ends before the candelas");
+	refuses(head + "1 1000 1 1e9 1 1 2 0 0 0\n1 1 10\n", "line 4: the number of vertical angles");
+	refuses(head + "1 1000 1 2 1 1 2 0 0 0\n1 1 10\n0 90\n0\n0 0\n", "it shines no way");
+	refuses(head + "1 1000 1 2 1 1 2 0 0 0\n1 1 10\n0 90\n0\n5 -5\n", "line 8: it shines -5 candelas");
 }
 
 

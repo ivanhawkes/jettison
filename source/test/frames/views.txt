@@ -406,3 +406,6 @@ fire-fine-rays --scene $CONTENT/scene/fire.yaml --after-frames 90 --fine-smoke -
 # Fires of other colours (scene/fires.yaml, J194): a torch, a gas jet, a wok's burner and a green fire, the wok's
 # standing in its flame (J196), and each lamp its flame's colour on the wall.
 fires --scene $CONTENT/scene/fires.yaml --after-frames 100
+# Lights with a shape, a profile and a pattern (scene/light-shapes.yaml, J133c), over a floor that is polished on the left and
+# rough on the right: the panel, the tube and the ball mirrored as what they are, the downlight's scallop and the blind.
+light-shapes --scene $CONTENT/scene/light-shapes.yaml --ray-shadows --ray-reflections --soft-shadows --after-frames 48

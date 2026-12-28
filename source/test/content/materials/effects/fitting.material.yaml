@@ -1,0 +1,7 @@
+# A light's fitting (scene/light-shapes.yaml), of a nit, so that a mesh's emissiveScale is how many it glows by: what
+# its light is as bright as (docs/rendering.md, "Light shapes").
+version: 1
+program: unlit
+parameters:
+  - name: color
+    value: [1, 1, 1, 1]

@@ -210,6 +210,23 @@ enum class LightType
 	Spot
 };
 
+// What a light's fitting is, for one whose light and highlight are its shape's (docs/rendering.md,
+// "Light shapes"). A tube lies along the entity's X; a panel lies in its X and Y, and shines along its
+// -Z alone.
+enum class LightShape
+{
+	Ball,
+	Tube,
+	Panel
+};
+
+// How wide a tube and a ball are across, and how long and how wide a tube and a panel, for a scene that
+// does not say, in metres: a T8 tube of 36 watts, a large bulb, and a ceiling's panel of 120 by 30.
+inline constexpr float kTubeSize = 0.026f;
+inline constexpr float kBallSize = 0.1f;
+inline constexpr float kFittingLength = 1.2f;
+inline constexpr float kPanelWidth = 0.3f;
+
 // A local light (docs/rendering.md): a point or a spot, shining from the
 // entity's position, with a finite range past which it lights nothing, so the cluster passes can
 // assign it to the clusters it reaches and no others. A spot points along the entity's -Z, and its
@@ -260,8 +277,24 @@ struct LightComponent
 
 	// How wide the lamp is, in metres across: the edge of a shadow by it widens with that, where the
 	// player asks for soft shadows (docs/rendering.md, "Soft shadows by a lamp"). 0, a point, has a
-	// hard one.
+	// hard one. A ball's or a tube's is as wide as its light is too, and is above 0.
 	float size{0.0f};
+
+	// None for a point, whose highlight is a point's. A tube's and a panel's are a point light's only,
+	// and their lengths across their X, and a panel's width down its Y, are in metres.
+	std::optional<LightShape> shape;
+	float length{kFittingLength};
+	float width{kPanelWidth};
+
+	// How bright a fitting is each way, a virtual path to what the cook made of its maker's IES file,
+	// empty for alike all round: a point light's, of no shape or a ball's, its axis along the entity's
+	// -Z. It says how the lumens are spread and not how many there are.
+	std::string profile;
+
+	// A picture thrown through a spot's cone, a virtual path to a texture whose red is what comes
+	// through, empty for none: a blind, a grille. Its top is towards the entity's Y. The lumens are
+	// those before it.
+	std::string pattern;
 	std::optional<LightAnimation> animation;
 
 	// What it sounds like, a dotted name, empty for nothing (docs/audio.md, "A light's sound"): the
@@ -363,8 +396,8 @@ LightOutput LightOutputAt(
 float LightLumensAt(const LightComponent &light, double time);
 
 // The solid angle, in steradians, a light's lumens are spread over: a point's whole sphere, and of a
-// spot's cone as much as its falloff leaves. Its lumens over this are the candelas along its middle,
-// and so the lux on what faces it a metre away.
+// spot's cone as much as its falloff leaves, a tube's and a panel's by how they are turned. Its lumens
+// over this are the candelas along its middle, and so the lux on what faces it a metre away.
 float LightSolidAngle(const LightComponent &light);
 
 // What an entity draws: a model file, or a shape made in code in one colour. Both are by name, and

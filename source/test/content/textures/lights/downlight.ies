@@ -1,0 +1,11 @@
+IESNA:LM-63-2002
+[TEST] a downlight of the engine's own making: a bright middle, and a ring round it
+[MANUFAC] Jettison
+TILT=NONE
+1 1000 1 19 1 1 2 0.1 0.1 0
+1 1 10
+0 5 10 15 20 25 30 35 40 45
+50 55 60 65 70 75 80 85 90
+0
+940 931.3 812 454.3 117 66 201.4 285.6 126.3 37.3
+25.9 22.9 20 16.9 13.7 10.4 6.9 3.5 0

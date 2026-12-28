@@ -13,17 +13,7 @@
 #extension GL_ARB_sparse_texture_clamp : require
 
 #include "material_block.glsl"
-
-// The texture table: every material texture, at the index its resource took when it finished, and
-// the one sampler they are read with. Elements no texture holds are unbound.
-#ifndef MATERIAL_TEXTURE_SET
-#define MATERIAL_TEXTURE_SET 1
-#endif
-layout(set = MATERIAL_TEXTURE_SET, binding = 0) uniform texture2D materialTextures[];
-layout(set = MATERIAL_TEXTURE_SET, binding = 1) uniform sampler materialSampler;
-
-// The same but for its edges, which it holds a coordinate past them to and does not go round.
-layout(set = MATERIAL_TEXTURE_SET, binding = 2) uniform sampler edgeSampler;
+#include "texture_table.glsl"
 
 // The texture table's element of the flat normal an empty normal-map slot holds (Geometry::TextureFallback::
 // FlatNormal, the third of the fallbacks that fill the table's first elements): a program skips a

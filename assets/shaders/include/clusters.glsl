@@ -38,19 +38,26 @@ const uint kClusterGroupSize = 64u;
 const float kLightBulbRadius = 0.05f;
 
 // The light types, as the light list's directionType.w carries them, and what is added to one's that
-// casts shadows (Scene::LightComponent::castsShadows).
+// casts shadows (Scene::LightComponent::castsShadows), and for each step of its shape (light_shapes.glsl's
+// kShape*).
 const float kLightPoint = 0.0f;
 const float kLightSpot = 1.0f;
 const float kLightCasts = 2.0f;
+const float kLightShapeStep = 4.0f;
 
 bool LightIsSpot(float type)
 {
-	return type == kLightSpot || type == kLightSpot + kLightCasts;
+	return (uint(type) & uint(kLightSpot)) != 0u;
 }
 
 bool LightCastsShadows(float type)
 {
-	return type >= kLightCasts;
+	return (uint(type) & uint(kLightCasts)) != 0u;
+}
+
+uint LightShape(float type)
+{
+	return uint(type / kLightShapeStep);
 }
 
 // The count of a cluster whose lights did not fit in the index list: its surfaces are lit by every light
@@ -178,11 +185,16 @@ bool LightReachesCluster(
 // (Karis, "Real Shading in Unreal Engine 4", 2013): (1 - (d/r)^4)^2 / d^2. Near the light the
 // window is one and the light is physical; it is zero at and past the range, so a cluster the range
 // does not reach is one the light does not light.
-float RangeAttenuation(float distanceSquared, float range)
+float RangeWindow(float distanceSquared, float range)
 {
 	float ratio = distanceSquared / (range * range);
 	float window = clamp(1.0f - ratio * ratio, 0.0f, 1.0f);
-	return window * window / max(distanceSquared, kLightBulbRadius * kLightBulbRadius);
+	return window * window;
+}
+
+float RangeAttenuation(float distanceSquared, float range)
+{
+	return RangeWindow(distanceSquared, range) / max(distanceSquared, kLightBulbRadius * kLightBulbRadius);
 }
 
 // A spot's falloff across its cone, as glTF's KHR_lights_punctual has it: one inside the inner

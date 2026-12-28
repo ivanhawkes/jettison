@@ -56,7 +56,7 @@ A file is a list of entities. Each entity is a record with an `id` and any of th
 | `layer` | `LayerComponent` | [Layers](#layers) |
 | `transform` | `TransformComponent`: translation (double), rotation (Euler radians), scale | [coordinates](coordinates.md) |
 | `camera` | `CameraComponent`, and `OrbitCameraComponent` if it has an `orbit` | [Camera rigs](#camera-rigs) |
-| `light` | `LightComponent`: a point or spot light with a range, optionally animated; its colour its own, or a [flame's](rendering-effects.md#the-colour-of-fire) | [rendering](rendering.md) |
+| `light` | `LightComponent`: a point or spot light with a range, optionally animated, of a [shape](rendering.md#light-shapes), with a maker's profile or a pattern; its colour its own, or a [flame's](rendering-effects.md#the-colour-of-fire) | [rendering](rendering.md) |
 | `room` | `RoomComponent`: the box of the entity's transform, in which what is heard rings, and its sides that stand open | [audio](audio.md#rooms) |
 | `door` | `DoorComponent`: the box of the entity's transform, through which a room is heard from outside it, and how far open it is | [audio](audio.md#doors) |
 | `air` | `AirComponent`: how warm, damp and dense the scene's air is, by which far sounds are dulled; none is a vacuum | [audio](audio.md#outdoors) |
@@ -82,6 +82,7 @@ among others:
 - a path that is not a virtual path (`../models/arm.glb`);
 - an atmosphere or rings without a mesh of a shape, or a body without a name;
 - a light with no positive range, cone angles on a point light, or both a `color` and a `flame`; a flame that is in no mount or gives no light;
+- a light with a side its [shape](rendering.md#light-shapes) has not, a tube or a panel that is a spot, a profile on any but a point or a ball, or a pattern on any but a spot;
 - a room with no size, no sound named, an edge that is no number of metres, or a mouth that is no side of it; a door with no size, or not open by 0 to 1;
 - air that is not from -100 to 100 degrees, with a humidity that is not from 0 to 1, or a pressure that is not above 0 and to 1000 kilopascals.
 

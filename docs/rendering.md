@@ -371,12 +371,87 @@ The formulae, for lumens *Φ*, a distance *d* and what faces the light:
   narrower it is, as a lamp in a tighter reflector is, and all the light of either adds up to its lumens.
 - **Lux** from a lamp are *E = I / d²*, less the [range's window](#clustered-lights). So a point needs *4π E d²* lumens to give *E* at
   *d*: 1,000 lux two metres off is 50,000 lumens. A lumen is of white; the light's colour is a filter over it, and takes its share.
+- **A shape** spreads its lumens as a matt lamp of one brightness does. A panel is as bright as the cosine to its middle, *Ω = π*; a tube
+  as the sine to its length, its ends left out, *Ω = π²*; a ball alike all round, *4π*. Its nits are its candelas over
+  the area it shows, and those are what [the fitting's own glow](#light-shapes) is to be.
 - **Nits** from a matt surface of albedo *ρ* are *L = ρ E / π*, and the sun's disc is its lux over the solid angle it fills,
   *2π(1 − cos r)*.
 
 The GPU's light list, the frame's constants and the materials' blocks hold these numbers as they are. The sky's cubes alone hold them over
 `kNitsPerWhite` (1,000, `assets/shaders/include/exposure.glsl`), since a half float has no room for a sunlit planet, and
 `lighting.glsl` multiplies it back.
+
+### Light shapes
+
+A `light` may have the shape of its fitting, a maker's beam profile, or a picture in front of it (J133c). Without them it is
+a point, whose highlight is a point's, and is drawn as it always was.
+
+```yaml
+    light: {type: point, shape: tube, length: 1.2, lumens: 3400, range: 9}
+    light: {type: point, shape: panel, length: 0.6, width: 0.6, lumens: 4000, range: 9}
+    light: {type: point, profile: textures/lights/downlight.ktx2, lumens: 1200, range: 8}
+    light: {type: spot, pattern: textures/lights/blind/blind-mask.ktx2, lumens: 3000, range: 9, outerConeAngle: 0.5}
+```
+
+| Field | Of | What it is |
+| --- | --- | --- |
+| `shape` | a point light; `ball` a spot's too | `ball`, `tube` or `panel`. A tube lies along the entity's X. A panel lies in its X and Y and shines along its -Z alone |
+| `size` | `ball`, `tube` | metres across: 0.1 and 0.026 where it is left out. With no shape it is [the shadow's breadth](#soft-shadows-by-a-lamp) alone |
+| `length` | `tube`, `panel` | metres along X, 1.2 where it is left out |
+| `width` | `panel` | metres along Y, 0.3 where it is left out |
+| `profile` | a point light with no shape or a `ball` | how bright it is each way: [the cook's texture](dense-geometry-and-ray-tracing.md#the-cook) of an `.ies` file. Its axis is the entity's -Z, its 0° along X and 90° along Y |
+| `pattern` | a spot, its outer half-angle 1.4 at the most | a texture across the cone, its top towards Y. Its red is what comes through |
+
+- **The lumens are always the light's own.** A shape spreads them over itself, a profile says only which way they go (the cook
+  scales it to a mean of 1 over the sphere, so the file's candelas and lumens are not used), and a pattern stops some
+  of them: a spot's are those before it.
+- **The range** is still from the light's middle, for [the clusters](#clustered-lights), so give a long tube one that
+  passes its ends.
+- **A light whose picture is loading is dark**; one whose picture failed shines without it, and the log says so.
+- **The fitting is not drawn.** What glows is a mesh with an emissive material, as for any lamp, its nits the light's.
+
+**How it is lit** (`light_shapes.glsl`). A point sees a shape as an outline: a panel's four corners; a tube's rectangle, turned to face the point;
+a ball's disc as a figure of eight sides, or of sixteen from near by. The light on a matt surface is Lambert's sum over the
+outline's edges, cut exactly at the surface's horizon. A highlight is the same sum with the outline bent by the matrix
+that turns a cosine into the material's lobe: linearly transformed cosines (Heitz et al., 2016), read from their table
+(`LightLobes.h`), times the split sum's scale and bias. One way for all three shapes, and no noise. Karis' representative point (2013) costs less
+for a ball and a tube, but its highlight is not theirs at an edge or beside a wall.
+
+**Who reads it.** Every reader of a lamp goes through `light_list.glsl`: surfaces, skin, hair, a coat, particles, fire and smoke, and what a ray hits.
+The base's highlight, an anisotropic one and a coat's are the shape's. Sheen, what is transmitted, hair and skin's diffusion
+take the shape's light as from one way, the one it comes from on the whole, so their highlight is a point's. [Soft shadows](#soft-shadows-by-a-lamp)
+draw their rays to places all over the shape, and their blur goes by a disc nearly as large; a hard shadow's ray goes to the middle.
+
+**Limits.**
+
+- Against 180,000 points summed (`LightShapeTests.cpp`), light on a matt surface is within 3% and a highlight within 6%, seen up to 45° or so from
+  the normal. Seen along a floor (75°) a dielectric's is up to a third off, and a panel half under a rough metal's horizon is up to 1.9 times
+  as bright as it should be: the fit's own error, not the sum's.
+- A tube's ends send nothing.
+- Where a fitting glows and rays trace reflections, a smooth floor shows both the light's highlight and the mesh mirrored, as with [any
+  lamp](#reflections-by-rays).
+- A profile is a type C file's, with `TILT=NONE`. A pattern has no colour.
+
+**What it costs.** By light, for a whole view of 2560 x 1440 lit by it, rough figures of the opaque pass taken beside other work (2026-12-29, eight
+lights before a wall):
+
+| | RTX 5060 Ti | RTX 5070 Ti |
+| --- | --- | --- |
+| a plain point or spot | 0.04 ms | 0.02 ms |
+| a point with a profile | 0.10 ms | 0.05 ms |
+| a spot with a pattern | 0.08 ms | 0.04 ms |
+| a tube, a panel | 0.31 ms | 0.15 ms |
+| a ball; one near by | 0.51 ms; 0.87 ms | 0.24 ms; 0.40 ms |
+
+So give a range no longer than a fitting needs, and a shape to those whose mirror image or near light is seen.
+
+**A scene with none pays nothing.** The code for shapes and pictures takes registers from every pixel, whichever way it branches: with it in, a plain light
+costs a third more. So it is behind a specialisation constant (`kFitsLights`), off until a scene has a light that needs it. Then
+the programs that light are built again on the workers (`PipelineCache::FitLights`), and until they are, such a light shines as a plain one. They stay so
+for the rest of the run.
+
+The `light-shapes` reference view has all of it, over a floor polished on one side and rough on the other
+(`source/test/content/scene/light-shapes.yaml`).
 
 ### Exposure
 
@@ -2952,7 +3027,8 @@ A light with `castsShadows: true` (false by default) casts shadows [where the fr
 rays](#local-shadows-by-rays), and shines through everything where it does not. What is within
 0.25 m of its position does not shadow it; a larger housing does, so its light stands outside it. Its `size`, the lamp's
 breadth in metres (0 by default), widens the edges of those shadows [where the player asks for soft
-ones](#soft-shadows-by-a-lamp).
+ones](#soft-shadows-by-a-lamp). A tube, a panel, a ball, a maker's profile and a picture thrown by a spot are in [light
+shapes](#light-shapes).
 
 #### Lights that flicker
 

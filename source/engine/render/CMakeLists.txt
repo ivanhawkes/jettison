@@ -65,6 +65,7 @@ jettison_add_module(render
 		src/MeshletResidency.cpp
 		src/Overlay.cpp
 		src/Particles.cpp
+		src/LightLobes.h
 		src/PassList.cpp
 		src/Plants.cpp
 		src/PostProcess.cpp
@@ -165,6 +166,7 @@ jettison_add_module(render
 		tests/GpuProfilerTests.cpp
 		tests/GradeBlendTests.cpp
 		tests/InjectedResultTests.cpp
+		tests/LightShapeTests.cpp
 		tests/DrawBatchTests.cpp
 		tests/EnvironmentTests.cpp
 		tests/ExposureTests.cpp

@@ -10,8 +10,12 @@
 #include <string>
 #include <vector>
 
+#include <glm/gtc/packing.hpp>
+
+#include "LightLobes.h"
 #include "vulkan/PassBarriers.h"
 #include "vulkan/PipelineCache.h"
+#include "vulkan/TextureUpload.h"
 #include <jettison/profile/FrameEvents.h>
 #include <jettison/scene/Components.h>
 
@@ -193,6 +197,19 @@ void Environment::Init()
 
 	BakeLut(m_brdfLutPipeline, kBrdfLutSize, kBrdfLutSamples, "brdf-lut", m_brdfLut, m_brdfLutView);
 	BakeLut(m_skinLutPipeline, kSkinLutSize, kSkinLutSamples, "skin-lut", m_skinLut, m_skinLutView);
+
+	TextureData lobes;
+	lobes.width = kLightLobesSide;
+	lobes.height = kLightLobesSide;
+	lobes.format = TextureFormat::Rgba16Float;
+	std::vector<std::uint64_t> texels;
+	texels.reserve(kLightLobes.size());
+	for (const glm::vec4 &lobe : kLightLobes)
+		texels.push_back(glm::packHalf4x16(lobe));
+	const std::span bytes = std::as_bytes(std::span{texels});
+	lobes.bytes.assign(bytes.begin(), bytes.end());
+	lobes.levels.push_back({kLightLobesSide, kLightLobesSide, 0, lobes.bytes.size()});
+	UploadTexture(*m_pDeviceContext, lobes, "light-lobes", m_lightLobes, m_lightLobesView);
 	Bake(nullptr);
 }
 

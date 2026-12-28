@@ -104,6 +104,11 @@ struct LightRecord
 	bool active{LightComponent{}.active};
 	bool castsShadows{LightComponent{}.castsShadows};
 	float size{LightComponent{}.size};
+	std::optional<LightShape> shape;
+	std::optional<float> length;
+	std::optional<float> width;
+	std::string profile;
+	std::string pattern;
 	std::optional<LightAnimation> animation;
 	std::string sound;
 };
@@ -289,6 +294,10 @@ void RegisterTypes()
 		RegisterEnum<LightType>("Scene.LightType")
 		    .Value<LightType::Point>("point")
 		    .Value<LightType::Spot>("spot");
+		RegisterEnum<LightShape>("Scene.LightShape")
+		    .Value<LightShape::Ball>("ball")
+		    .Value<LightShape::Tube>("tube")
+		    .Value<LightShape::Panel>("panel");
 		Geometry::RegisterWave();
 		RegisterEnum<OutlineStyle>("Scene.OutlineStyle")
 		    .Value<OutlineStyle::Selected>("selected")
@@ -364,6 +373,11 @@ void RegisterTypes()
 		    .Field<&LightRecord::active>("active", kSaved)
 		    .Field<&LightRecord::castsShadows>("castsShadows", kSaved)
 		    .Field<&LightRecord::size>("size", kSaved)
+		    .Field<&LightRecord::shape>("shape", kSaved)
+		    .Field<&LightRecord::length>("length", kSaved)
+		    .Field<&LightRecord::width>("width", kSaved)
+		    .Field<&LightRecord::profile>("profile", kSaved)
+		    .Field<&LightRecord::pattern>("pattern", kSaved)
 		    .Field<&LightRecord::animation>("animation", kSaved)
 		    .Field<&LightRecord::sound>("sound", kSaved);
 		RegisterType<RoomComponent>("Scene.Room")
@@ -532,6 +546,49 @@ void CheckOutline(const OutlineComponent &outline, const std::string &id)
 }
 
 
+// The most a spot with a pattern opens, in radians from its axis: the picture is flat across the cone,
+// and one of a wider cone is stretched to nothing at its edge.
+constexpr float kMostPatternAngle = 1.4f;
+
+
+void CheckLightShape(const LightRecord &light, const std::string &id)
+{
+	const bool flat = light.shape == LightShape::Panel;
+	const bool isLong = flat || light.shape == LightShape::Tube;
+	const auto isSide = [](const std::optional<float> &side)
+	{ return !side || (*side > 0.0f && std::isfinite(*side)); };
+	if ((light.length && !isLong) || (light.width && !flat) || (flat && light.size != 0.0f))
+		Refuse(
+		    "Light '" + id +
+		    "' has a side its shape has not: a tube has a length and a size, a panel a length and a "
+		    "width, "
+		    "and any other a size");
+	if (!isSide(light.length) || !isSide(light.width))
+		Refuse("Light length and width must be positive and finite: " + id);
+	if (isLong && light.type != LightType::Point)
+		Refuse("Light '" + id + "' is a spot, which is no tube or panel");
+	if (!light.profile.empty())
+	{
+		CheckVirtualPath(light.profile, "a light's profile", id);
+		if (isLong || light.type != LightType::Point)
+			Refuse(
+			    "Light '" + id +
+			    "' has a profile, which only a point light with no shape or a ball's has");
+	}
+	if (!light.pattern.empty())
+	{
+		CheckVirtualPath(light.pattern, "a light's pattern", id);
+		if (light.type != LightType::Spot)
+			Refuse("Light '" + id + "' has a pattern, which only a spot throws");
+		if (light.outerConeAngle.value_or(LightComponent{}.outerConeAngle) > kMostPatternAngle)
+			Refuse(
+			    std::format(
+			        "Spot '{}' throws a pattern, so its outerConeAngle is {} at most", id,
+			        kMostPatternAngle));
+	}
+}
+
+
 void CheckLight(const LightRecord &light, const std::string &id)
 {
 	if (!light.range)
@@ -552,6 +609,7 @@ void CheckLight(const LightRecord &light, const std::string &id)
 	}
 	const bool hasCone = light.innerConeAngle || light.outerConeAngle;
 	CheckLightAnimation(light, id);
+	CheckLightShape(light, id);
 	if (light.type != LightType::Spot)
 	{
 		if (hasCone)
@@ -998,6 +1056,15 @@ LightComponent ToComponent(const LightRecord &record)
 	light.active = record.active;
 	light.castsShadows = record.castsShadows;
 	light.size = record.size;
+	light.shape = record.shape;
+	if (light.size == 0.0f && light.shape == LightShape::Tube)
+		light.size = kTubeSize;
+	if (light.size == 0.0f && light.shape == LightShape::Ball)
+		light.size = kBallSize;
+	light.length = record.length.value_or(light.length);
+	light.width = record.width.value_or(light.width);
+	light.profile = record.profile;
+	light.pattern = record.pattern;
 	light.animation = record.animation;
 	light.sound = record.sound;
 	return light;
@@ -1021,6 +1088,13 @@ LightRecord ToRecord(const LightComponent &light)
 	record.active = light.active;
 	record.castsShadows = light.castsShadows;
 	record.size = light.size;
+	record.shape = light.shape;
+	if (light.shape == LightShape::Tube || light.shape == LightShape::Panel)
+		record.length = light.length;
+	if (light.shape == LightShape::Panel)
+		record.width = light.width;
+	record.profile = light.profile;
+	record.pattern = light.pattern;
 	record.animation = light.animation;
 	record.sound = light.sound;
 	return record;
