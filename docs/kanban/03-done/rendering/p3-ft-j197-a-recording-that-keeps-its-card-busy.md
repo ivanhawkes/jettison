@@ -98,7 +98,7 @@ picture is written. A sample found wanting then ends the run, and `record-video.
 
 ### With the still things the GPU chooses
 
-The pass that chooses the wood's trees for the view ([J192](../../02-in-progress/rendering/p2-ft-j192-placed-objects-that-cost-nothing-at-rest.md)) keeps those just out of it by the same margin. The textures its things want are the CPU's own answer, no thing of it has indexed levels,
+The pass that chooses the wood's trees for the view ([J192](p2-ft-j192-placed-objects-that-cost-nothing-at-rest.md)) keeps those just out of it by the same margin. The textures its things want are the CPU's own answer, no thing of it has indexed levels,
 and how many it chose is not read back but for the stats, so all but the pages is known as the sample is recorded, as before.
 
 - **One was found late at first,** in a camera that turned among the trees, 1 in 780 pictures, with the pass or without. A tile of terrain 25 m out of the view was asked for ahead, and a coarse meshlet of it, whose sphere is larger than the tile's, reached into the

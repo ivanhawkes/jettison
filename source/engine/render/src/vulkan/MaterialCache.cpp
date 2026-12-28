@@ -784,8 +784,12 @@ const MaterialCache::Binding *MaterialCache::Resolve(
 	if (!Refresh(virtualPath, material))
 		return nullptr;
 
-	auto [found, made] =
-	    material.bound.try_emplace(SetRoles{model.m_texCoordRoles, model.m_colorRoles});
+	// By reference, so that one bound already copies no names.
+	const auto roles = std::tie(model.m_texCoordRoles, model.m_colorRoles);
+	auto found = material.bound.find(roles);
+	const bool made = found == material.bound.end();
+	if (made)
+		found = material.bound.try_emplace(SetRoles{roles}).first;
 	BoundMaterial &bound = found->second;
 	if (made || (!bound.leanMade && !bound.failed && model.HasMeshlets()))
 	{
@@ -882,6 +886,9 @@ bool MaterialCache::HoldsFrames(
 
 bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &material)
 {
+	if (m_frame != 0 && material.readyFrame == m_frame)
+		return true;
+
 	// A reload in flight keeps the last value Ready, so Loading and Failed are a first load's.
 	if (m_resources.StatusOf(material.definition.Handle()) != Resource::Status::Ready)
 		return false;
@@ -1010,6 +1017,7 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 	    material.textures[Glsl::kAlphaTestBaseColorTexture].Handle();
 	if (material.cutOut != 0 && m_resources.RevisionOf(cutBy) == 1)
 		material.binding.cutOut = CutOutIn(material.cutOut, m_resources.TryGet(cutBy)->mount);
+	material.readyFrame = m_frame;
 	return true;
 }
 
@@ -1172,7 +1180,7 @@ bool MaterialCache::DrawnByMeshlets(const Model &model)
 			if (in)
 			{
 				const auto bound =
-				    material.bound.find(SetRoles{model.m_texCoordRoles, model.m_colorRoles});
+				    material.bound.find(std::tie(model.m_texCoordRoles, model.m_colorRoles));
 				if (bound == material.bound.end())
 					return false;
 				if (!bound->second.failed)

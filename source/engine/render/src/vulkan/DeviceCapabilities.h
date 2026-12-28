@@ -39,6 +39,9 @@ struct DeviceCapabilities
 	bool descriptorIndexing{false};
 	bool samplerFilterMinmax{false};
 
+	// The bytes one storage buffer binding reaches.
+	std::uint64_t maxStorageBufferRange{0};
+
 	// 64-bit atomics: the storage buffer form (1.2), and the image form
 	// (VK_EXT_shader_image_atomic_int64).
 	bool shaderBufferInt64Atomics{false};

@@ -172,6 +172,7 @@ void StillRenderer::Clear()
 	m_held.clear();
 	m_lastHeld.clear();
 	m_runs.clear();
+	m_byModel.clear();
 	m_stood.clear();
 }
 
@@ -189,6 +190,7 @@ bool StillRenderer::Takes(const DrawCollection::Drawn &item)
 	const auto [found, added] = m_arrays.try_emplace(places.get());
 	Array &array = found->second;
 	array.frame = m_frame;
+	m_arrived = m_arrived || added;
 	if (added)
 	{
 		array.places = places;
@@ -223,6 +225,7 @@ bool StillRenderer::Takes(const DrawCollection::Drawn &item)
 			    kAlignment);
 			m_pDeviceContext->WriteBuffer(
 			    array.buffer, array.gathered.data(), things * sizeof(Scene::StillPlace));
+			array.address = m_pDeviceContext->GetBufferAddress(array.buffer);
 		}
 	}
 	if (array.mirrors || array.gathered.empty())
@@ -232,20 +235,62 @@ bool StillRenderer::Takes(const DrawCollection::Drawn &item)
 }
 
 
+bool StillRenderer::Stays(std::span<const DrawCollection::Drawn> things) const
+{
+	if (m_arrived || things.size() != m_held.size())
+		return false;
+	std::size_t run = 0;
+	for (std::size_t index = 0; index < things.size(); ++index)
+	{
+		const DrawCollection::Drawn &item = things[index];
+		const Held &held = m_held[index];
+		if (held.holder != item.entity || held.firstThing != item.still.firstThing ||
+		    held.places != item.still.model->places || held.byGpu != item.byGpu ||
+		    held.world != *item.world || held.dither != item.dither || held.shown != kShownWhole)
+			return false;
+		if (!held.byGpu)
+			continue;
+		for (const Animation::MeshPose &pose : item.skeleton->meshes)
+		{
+			if (run == m_runs.size() || m_runs[run].held != index ||
+			    m_runs[run].serial != item.set->Mesh(pose.mesh)->m_serial ||
+			    m_runs[run].node != pose.transform)
+				return false;
+			++run;
+		}
+	}
+	return run == m_runs.size();
+}
+
+
 void StillRenderer::Collect(
     std::span<const DrawCollection::Drawn> things, const glm::dvec3 &camera, double now,
     double newlyShown, float fadeSeconds)
 {
 	ZoneScopedN("render.stills");
 	m_lastCamera = std::exchange(m_camera, camera);
-	m_lastHeld.swap(m_held);
-	m_held.clear();
-	m_runs.clear();
-	m_reaches.clear();
 	m_ways.clear();
 	for (Laid &laid : m_plans)
 		laid.Clear();
 	m_traced = false;
+	// shortcut: one holder that moves or fades has the runs of all made again, as every frame did; kept
+	// by holder once a scene has many at rest beside one that moves.
+	m_stays = Stays(things);
+	m_arrived = false;
+	if (m_stays)
+	{
+		for (Held &held : m_held)
+			held.last = held.world;
+		for (Run &run : m_runs)
+			run.fade = 1.0f;
+		for (Reach &reach : m_reaches)
+			reach.sphere.centre = reach.middle - m_camera;
+		return;
+	}
+	m_lastHeld.swap(m_held);
+	m_held.clear();
+	m_runs.clear();
+	m_reaches.clear();
 	m_things = 0;
 	std::map<std::pair<entt::entity, std::size_t>, std::size_t> lastBy;
 	const auto lastOf = [&](const Held &held) -> const Held *
@@ -288,21 +333,35 @@ void StillRenderer::Collect(
 		if (item.changesPlaces || FadeIn(held.shown, now, fadeSeconds) >= 1.0f)
 			held.shown = kShownWhole;
 		if (held.byGpu)
+		{
+			held.pArray = &m_arrays.at(held.places.get());
 			for (const Animation::MeshPose &pose : item.skeleton->meshes)
 			{
 				const Model *pModel = item.set->Mesh(pose.mesh);
 				held.bounds.push_back(TransformBounds(pModel->m_bounds, glm::dmat4{pose.transform}));
 				m_runs.push_back(
 				    {.model = pModel,
-				     .pose = &pose,
+				     .node = pose.transform,
 				     .held = m_held.size(),
 				     .look = {},
-				     .fade = FadeIn(held.shown, now, fadeSeconds)});
+				     .fade = FadeIn(held.shown, now, fadeSeconds),
+				     .serial = pModel->m_serial});
 				AddReaches(m_runs.back(), held);
 				m_things += Standing(held);
 			}
+		}
 		m_held.push_back(std::move(held));
 	}
+
+	// A batch is of a model, whichever holders its things are of.
+	std::unordered_map<const Model *, std::size_t> met;
+	m_byModel.clear();
+	for (const Run &run : m_runs)
+	{
+		met.try_emplace(run.model, met.size());
+		m_byModel.push_back(&run);
+	}
+	std::ranges::stable_sort(m_byModel, {}, [&](const Run *pRun) { return met.at(pRun->model); });
 }
 
 
@@ -338,22 +397,22 @@ bool StillRenderer::Holds(entt::entity holder) const
 
 glm::dmat4 StillRenderer::Relative(const Run &run, const Scene::StillPlace &place) const
 {
-	glm::dmat4 relative = m_held[run.held].world * PlaceOf(place) * glm::dmat4{run.pose->transform};
+	glm::dmat4 relative = m_held[run.held].world * PlaceOf(place) * glm::dmat4{run.node};
 	relative[3] = glm::dvec4{glm::dvec3{relative[3]} - m_camera, 1.0};
 	return relative;
 }
 
 
-std::uint32_t StillRenderer::Standing(const Held &held) const
+std::uint32_t StillRenderer::Standing(const Held &held)
 {
-	return static_cast<std::uint32_t>(m_arrays.at(held.places.get()).gathered.size());
+	return static_cast<std::uint32_t>(held.pArray->gathered.size());
 }
 
 
 void StillRenderer::AddReaches(Run &run, const Held &held)
 {
-	const Array &array = m_arrays.at(held.places.get());
-	const glm::dmat4 node{run.pose->transform};
+	const Array &array = *held.pArray;
+	const glm::dmat4 node{run.node};
 	const double holderScale = MaxScale(held.world);
 	const bool even = array.even && MeshletCones(held.world) != 0.0f && MeshletCones(node) != 0.0f;
 
@@ -371,9 +430,10 @@ void StillRenderer::AddReaches(Run &run, const Held &held)
 		    (((holderScale * group.scale * fromThing) + (double{run.model->m_bounds.radius} * scale)) *
 		     (1.0 + kReachShare)) +
 		    kReachSlack;
+		const glm::dvec3 middle{held.world * glm::dvec4{group.middle, 1.0}};
 		m_reaches.push_back(
-		    {{glm::dvec3{held.world * glm::dvec4{group.middle, 1.0}} - m_camera,
-		      (holderScale * group.radius * (1.0 + kReachShare)) + thing},
+		    {{middle - m_camera, (holderScale * group.radius * (1.0 + kReachShare)) + thing},
+		     middle,
 		     scale,
 		     thing});
 	}
@@ -430,9 +490,8 @@ void StillRenderer::Trace(std::span<const PlacedInstances> placed)
 }
 
 
-double StillRenderer::TexelPixels(const Run &run, const TexelView &view) const
+double StillRenderer::TexelPixels(const Run &run, const TexelView &view, double atLeast) const
 {
-	ZoneScopedN("render.stills");
 	// The things of the group that may cover the most first, and of the next, until none may cover
 	// more.
 	const std::span<const Reach> reaches = Reaches(run);
@@ -448,9 +507,9 @@ double StillRenderer::TexelPixels(const Run &run, const TexelView &view) const
 			    mostOf(aheadOf(reach.sphere.centre), reach.sphere.radius, reach.scale), group);
 	}
 	std::ranges::sort(most, std::greater{});
-	double pixels = 0.0;
+	double pixels = atLeast;
 	const Held &held = m_held[run.held];
-	const std::span<const Scene::StillPlace> places = m_arrays.at(held.places.get()).gathered;
+	const std::span<const Scene::StillPlace> places = held.pArray->gathered;
 	const glm::dvec4 ahead{
 	    aheadOf(glm::dvec3{held.world[0]}), aheadOf(glm::dvec3{held.world[1]}),
 	    aheadOf(glm::dvec3{held.world[2]}), aheadOf(glm::dvec3{held.world[3]} - m_camera)};
@@ -484,15 +543,14 @@ double StillRenderer::TexelPixels(const Run &run, const TexelView &view) const
 void StillRenderer::Dress(const std::function<Look(const Model &)> &look)
 {
 	ZoneScopedN("render.stills");
-	std::unordered_map<const Model *, Look> looks;
-	for (Run &run : m_runs)
+	const Run *pLast = nullptr;
+	for (const Run *pRun : m_byModel)
 	{
-		const auto [found, added] = looks.try_emplace(run.model);
-		if (added)
-			found->second = look(*run.model);
-		run.look = found->second;
+		Run &run = m_runs[static_cast<std::size_t>(pRun - m_runs.data())];
+		run.look = pLast != nullptr && pLast->model == run.model ? pLast->look : look(*run.model);
 		if (!run.look.fades)
 			run.fade = 1.0f;
+		pLast = pRun;
 	}
 }
 
@@ -541,6 +599,8 @@ std::vector<Math::DSphere> StillRenderer::Gone() const
 {
 	ZoneScopedN("render.stills");
 	std::vector<Math::DSphere> gone;
+	if (m_stays)
+		return gone;
 	for (std::size_t index = 0; index < m_lastHeld.size(); ++index)
 	{
 		const Held &last = m_lastHeld[index];
@@ -584,15 +644,7 @@ std::uint32_t StillRenderer::Plan(
 	const std::size_t firstBatch = batches.size();
 	const bool casts = view.which != 0;
 
-	// A batch for each model, whichever holders its things are of: by model, in the order they are met.
-	std::unordered_map<const Model *, std::size_t> met;
-	for (const Run &run : m_runs)
-		met.try_emplace(run.model, met.size());
-	std::vector<const Run *> runs;
-	for (const Run &run : m_runs)
-		runs.push_back(&run);
-	std::ranges::stable_sort(runs, {}, [&](const Run *pRun) { return met.at(pRun->model); });
-
+	const std::span<const Run *const> runs{m_byModel};
 	std::uint32_t next = firstInstance;
 	for (std::size_t begin = 0; begin < runs.size();)
 	{
@@ -641,7 +693,7 @@ std::uint32_t StillRenderer::Plan(
 				continue;
 			const auto runIndex = static_cast<std::uint32_t>(laid.runs.size());
 			GpuRun &gpu = laid.runs.emplace_back();
-			gpu.node = RowsOf(glm::dmat4{run.pose->transform});
+			gpu.node = RowsOf(glm::dmat4{run.node});
 			const HolderRows holder = RowsFrom(m_camera, held.world);
 			gpu.holder = holder.rows;
 			gpu.low = holder.low;
@@ -656,7 +708,7 @@ std::uint32_t StillRenderer::Plan(
 			    model.m_grain, stray, look.fades ? model.m_meshletFade : 1.0f,
 			    look.fades ? 1.0f : 0.0f};
 			gpu.fade = {held.dither, run.fade, held.last ? kWholeHistory : 0.0f};
-			gpu.places = m_pDeviceContext->GetBufferAddress(m_arrays.at(held.places.get()).buffer);
+			gpu.places = held.pArray->address;
 			gpu.firstParts = firstParts;
 			gpu.firstWhole = firstWhole;
 			gpu.firstGroup = firstGroup;

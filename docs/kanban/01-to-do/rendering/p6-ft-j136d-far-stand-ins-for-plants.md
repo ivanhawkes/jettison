@@ -66,7 +66,7 @@ Culling by the triangle in the mesh stage is dearer ([J173](../../03-done/render
 
 ## Trees chosen by the GPU
 
-With every other still thing, by [J192's design](../../02-in-progress/rendering/p2-ft-j192-placed-objects-that-cost-nothing-at-rest.md#still-things-one-design), whose first two steps, the sample's wood as arrays and the view's trees chosen by the GPU, are built, and whose last is the trees thinned out.
+With every other still thing, by [J192's design](../../03-done/rendering/p2-ft-j192-placed-objects-that-cost-nothing-at-rest.md#still-things-one-design), all built but its last step, the trees thinned out, which is this card's.
 
 **Done when** a wood on a hillside changes from models to pictures with nothing a viewer would notice, within that budget, and its cost is
 measured with pictures and with the far mesh.

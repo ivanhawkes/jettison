@@ -903,6 +903,9 @@ class Renderer : private GradeTables
 	// The frame's still things' share of its instances, and their batches among the view's.
 	void PlanStills(FrameData &frame);
 
+	// The most instances a frame's buffer holds: what the device takes in one storage binding.
+	std::size_t MostFrameInstances() const;
+
 	// What a tree's draw is drawn by once it is not drawn by its parts (docs/trees.md); null for any
 	// other draw, and for one drawn by its own triangles.
 	const MaterialBinding *PicturesOf(const SceneDrawCommand &draw, std::size_t drawIndex) const;
@@ -1215,6 +1218,9 @@ class Renderer : private GradeTables
 	std::uint32_t m_stillInstances{0};
 	std::uint32_t m_stillCasters{0};
 	bool m_stillsByGpu{true};
+
+	// By run, the pixels its textures are wanted by.
+	std::vector<double> m_stillPixels;
 
 	// The threads the frame's work a draw at a time is shared out to, and the frame's draws, whose
 	// lists are kept from frame to frame.
@@ -1728,8 +1734,10 @@ class Renderer : private GradeTables
 	// a meshlet one pass dropped and the other kept is not hidden by the other's bit.
 	VkDeviceAddress m_meshletPrepassKeptAddress{0};
 
-	// Whether a frame has had more instances than its buffer holds (kMaxFrameInstances), said once.
+	// Whether a frame has had more instances than its buffer holds (MostFrameInstances), and more
+	// things than object IDs (kMaxObjectIds), each said once.
 	bool m_instancesCapped{false};
+	bool m_objectsCapped{false};
 	std::vector<std::uint32_t> m_meshletKeptScratch;
 
 	// The frame's meshlet counts' address, which the opaque and shadow passes' meshlet draws push, and

@@ -133,9 +133,6 @@ constexpr uint32_t kWordBits = 32;
 constexpr std::string_view kPictureSquare = "picture-square";
 constexpr std::size_t kPictureCorners = 4;
 
-// The most instances a frame's instance buffer holds: what one storage binding holds on every device.
-constexpr std::size_t kMaxFrameInstances = kMinStorageBufferRange / sizeof(GpuInstance);
-
 // Every post program's push constants, and the output's: five vec4s, which each program reads as its
 // own (ssao.frag's parameters, output.frag's fade, settings, frame, lens and sequence grade, and so
 // on).
@@ -288,6 +285,9 @@ constexpr VkDeviceSize kInitialMaterialParameters = 64;
 
 // And for this many instances, the view's and the cascades' together.
 constexpr VkDeviceSize kInitialInstances = 256;
+
+// The still things' runs a worker takes at a time, each some half a microsecond's work.
+constexpr std::size_t kRunsAChunk = 64;
 
 // What the sky draws the sun as when the scene does not say how large it is: the Sun from 1 AU.
 constexpr double kDefaultSunAngularRadius = 0.004652;
@@ -3309,15 +3309,20 @@ void Renderer::WriteRays(
 	// The still things' as DrawStray has a draw's.
 	glm::vec2 stillLift{0.0f};
 	if (m_frameRayOcclusion)
-		for (const StillRenderer::Run &run : m_pStills->Runs())
+	{
+		const Model *pModel = nullptr;
+		float stray = 0.0f;
+		for (const StillRenderer::Run *pRun : m_pStills->Runs())
 		{
-			const float stray = run.look.pPictures != nullptr || run.look.parts
-			                        ? std::max(run.model->m_grain, m_pRays->StrayOf(*run.model))
-			                        : m_pRays->StrayOf(*run.model);
+			if (std::exchange(pModel, pRun->model) != pRun->model)
+				stray = pRun->look.pPictures != nullptr || pRun->look.parts
+				            ? std::max(pModel->m_grain, m_pRays->StrayOf(*pModel))
+				            : m_pRays->StrayOf(*pModel);
 			stillLift = glm::max(
-			    stillLift, {stray * static_cast<float>(m_pStills->LargestScale(run)),
+			    stillLift, {stray * static_cast<float>(m_pStills->LargestScale(*pRun)),
 			                pixelAngle * CutLiftPixels(m_lodThreshold)});
 		}
+	}
 	m_pRays->SetObjects(m_outputSampler, m_targets.objectIds.view);
 	m_pRays->Write(
 	    m_currentFrame, draws, m_drawLods, whole, lifts, stillLift, m_deformRanges, frame.deformed,
@@ -4131,10 +4136,10 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			m_frameStats.shadowTriangles += triangles(m_shadowBatches[cascade]);
 		}
 
-	// Every instance is read through one storage binding, which no device need take past
-	// kMinStorageBufferRange: a frame of more (thousands of skinned parts, each drawn in the view
-	// and every cascade, none culled) draws the batches whose instances fit, and says so once.
-	const std::size_t most = kMaxFrameInstances - m_pStills->MostInstances();
+	// Every instance is read through one storage binding, whose reach is the device's: a frame of more
+	// (thousands of skinned parts, each drawn in the view and every cascade, none culled) draws the
+	// batches whose instances fit, and says so once.
+	const std::size_t most = MostFrameInstances() - m_pStills->MostInstances();
 	if (m_instanceDraws.size() > most)
 	{
 		const auto past = [&](const DrawBatch &batch)
@@ -4168,7 +4173,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		if (!std::exchange(m_instancesCapped, true))
 			Core::Log(
 			    Core::Severity::Warning, kRender,
-			    "a frame drew {} instances, past the {} one storage binding holds on every device: "
+			    "a frame drew {} instances, past the {} one storage binding holds on this device: "
 			    "the batches past them are not drawn",
 			    m_instanceDraws.size(), most);
 		m_instanceDraws.resize(most);
@@ -4299,10 +4304,16 @@ StillRenderer::Look Renderer::StillLook(const Model &model)
 	};
 	const auto drawable = [](const MaterialBinding &material)
 	{ return !material.transparent && VkPipeline{material.meshletPipeline} != VK_NULL_HANDLE; };
-	StillRenderer::Look look;
-	look.drawable = all(model, drawable);
-	look.fades = all(model, [](const MaterialBinding &material) { return material.fades; });
-	look.bothFaces = !all(model, [](const MaterialBinding &material) { return !material.doubleSided; });
+	StillRenderer::Look look{.drawable = true, .fades = true};
+	all(model,
+	    [&](const MaterialBinding &material)
+	    {
+		    look.drawable = look.drawable && drawable(material);
+		    look.fades = look.fades && material.fades;
+		    look.bothFaces = look.bothFaces || material.doubleSided;
+		    look.closeShadowed = look.closeShadowed || material.closeShadowed;
+		    return true;
+	    });
 	look.parts =
 	    !model.m_parts.empty() && std::ranges::all_of(
 	                                  model.m_parts, [&](const Model *pPart)
@@ -4313,6 +4324,13 @@ StillRenderer::Look Renderer::StillLook(const Model &model)
 		look.pPictureSquare = m_pPictureSquare.get();
 	}
 	return look;
+}
+
+
+std::size_t Renderer::MostFrameInstances() const
+{
+	return static_cast<std::size_t>(
+	    m_pDeviceContext->Capabilities().maxStorageBufferRange / sizeof(GpuInstance));
 }
 
 
@@ -4346,6 +4364,14 @@ void Renderer::PlanStills(FrameData &frame)
 		m_frameStats.horizonCulled += m_pStills->LeftOut()[1];
 		m_frameStats.detailCulled += m_pStills->LeftOut()[2];
 	}
+	if (const std::size_t objects = m_drawCollection.draws.size() + m_pStills->Drawn(0);
+	    objects > kMaxObjectIds && !std::exchange(m_objectsCapped, true))
+		Core::Log(
+		    Core::Severity::Warning, kRender,
+		    "{} things to draw, past the {} that object IDs tell apart: those past them have no "
+		    "outline, start their ambient occlusion's rays with no lift, and show through one another "
+		    "where they are pictures",
+		    objects, kMaxObjectIds);
 
 	// What casts into each map, whole, of any size and whatever hides it from the camera: after the
 	// view's, in the room those leave.
@@ -4360,7 +4386,8 @@ void Renderer::PlanStills(FrameData &frame)
 		    MakeCascadeMeshletView(m_frameCascades.cascades[cascade], m_frameLods).planes,
 		    view.frustum.planes.begin());
 		const std::uint32_t from = first + m_stillInstances + m_stillCasters;
-		const std::size_t room = kMaxFrameInstances - std::min<std::size_t>(from, kMaxFrameInstances);
+		const std::size_t room =
+		    MostFrameInstances() - std::min<std::size_t>(from, MostFrameInstances());
 		const std::uint32_t casters =
 		    m_pStills->Plan(view, from, m_shadowBatches[cascade], static_cast<std::uint32_t>(room));
 		if (casters > room)
@@ -4369,7 +4396,7 @@ void Renderer::PlanStills(FrameData &frame)
 				Core::Log(
 				    Core::Severity::Warning, kRender,
 				    "{} still things may cast into shadow map {}, where one storage "
-				    "binding has room for {} more instances on every device: they cast nothing there",
+				    "binding has room for {} more instances on this device: they cast nothing there",
 				    casters, cascade, room);
 			continue;
 		}
@@ -4377,7 +4404,7 @@ void Renderer::PlanStills(FrameData &frame)
 			continue;
 		m_stillCasters += casters;
 		m_stillViews.push_back(view);
-		m_frameStats.shadowCasters[cascade] += m_pStills->Casters(view.which);
+		m_frameStats.shadowCasters[cascade] += m_pStills->Drawn(view.which);
 		m_frameStats.shadowBatches[cascade] =
 		    static_cast<std::uint32_t>(m_shadowBatches[cascade].size());
 	}
@@ -4777,8 +4804,8 @@ bool Renderer::CloseMapReaches(
 	};
 
 	// Of what the GPU chooses, wherever it stands.
-	for (const StillRenderer::Run &run : m_pStills->Runs())
-		if (closeShadowed(*run.model))
+	for (const StillRenderer::Run *pRun : m_pStills->Runs())
+		if (pRun->look.closeShadowed)
 			return true;
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
@@ -4961,16 +4988,35 @@ void Renderer::WriteMaterials(
 	};
 
 	// None of what the GPU chooses is masked, whose shadow alone would sample a texture.
-	for (const StillRenderer::Run &run : m_pStills->Runs())
 	{
-		TexelPixels &most = m_modelPixels[run.model];
-		most.view = std::max(most.view, m_pStills->TexelPixels(run, texelView));
+		ZoneScopedN("render.stills");
+		const std::span<const StillRenderer::Run *const> runs = m_pStills->Runs();
+		m_stillPixels.resize(runs.size());
+		m_workers.ParallelFor(
+		    runs.size(), kRunsAChunk,
+		    [&](std::size_t begin, std::size_t end)
+		    {
+			    for (std::size_t run = begin; run < end; ++run)
+			    {
+				    // A model has the most of its runs, so one after another of it starts from there.
+				    const bool follows = run != begin && runs[run]->model == runs[run - 1]->model;
+				    m_stillPixels[run] = m_pStills->TexelPixels(
+				        *runs[run], texelView, follows ? m_stillPixels[run - 1] : 0.0);
+			    }
+		    });
+		TexelPixels *pMost = nullptr;
+		for (std::size_t run = 0; run < runs.size(); ++run)
+		{
+			if (run == 0 || runs[run]->model != runs[run - 1]->model)
+				pMost = &m_modelPixels[runs[run]->model];
+			pMost->view = std::max(pMost->view, m_stillPixels[run]);
+		}
 	}
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 		if (draws[drawIndex].model != nullptr && m_drawMaterials[drawIndex] == nullptr)
 			place(draws[drawIndex].model);
-	for (const StillRenderer::Run &run : m_pStills->Runs())
-		place(run.model);
+	for (const StillRenderer::Run *pRun : m_pStills->Runs())
+		place(pRun->model);
 	m_pStills->Dress([this](const Model &model) { return StillLook(model); });
 
 	// The particles' pictures, each placed once a frame, whether or not anything is alive to show it,

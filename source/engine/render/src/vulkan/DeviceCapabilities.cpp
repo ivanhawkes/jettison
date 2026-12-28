@@ -229,6 +229,7 @@ DeviceCapabilities ReadCapabilities(VkPhysicalDevice device)
 	DeviceCapabilities capabilities;
 	capabilities.apiVersion = properties.properties.apiVersion;
 	capabilities.cpu = properties.properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU;
+	capabilities.maxStorageBufferRange = properties.properties.limits.maxStorageBufferRange;
 	capabilities.pushDescriptor = features14.pushDescriptor == VK_TRUE;
 	capabilities.maintenance5 = features14.maintenance5 == VK_TRUE;
 	capabilities.maintenance6 = features14.maintenance6 == VK_TRUE;

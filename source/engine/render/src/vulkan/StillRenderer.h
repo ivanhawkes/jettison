@@ -55,6 +55,9 @@ class StillRenderer
 		bool fades{false};
 		bool bothFaces{false};
 
+		// The close map shadows one of them (MaterialBinding::closeShadowed).
+		bool closeShadowed{false};
+
 		// What it is drawn by as pictures, null for its own meshlets.
 		const MaterialBinding *pPictures{nullptr};
 		const Model *pPictureSquare{nullptr};
@@ -102,12 +105,15 @@ class StillRenderer
 	struct Run
 	{
 		const Model *model{nullptr};
-		const Animation::MeshPose *pose{nullptr};
+		glm::mat4 node{1.0f};
 
 		// Its holder's things, in m_held.
 		std::size_t held{0};
 		Look look;
 		float fade{1.0f};
+
+		// The model's (Model::m_serial): another may come to stand at its address.
+		std::uint64_t serial{0};
 
 		// Its groups as the camera has them, in m_reaches.
 		std::size_t firstReach{0};
@@ -140,17 +146,19 @@ class StillRenderer
 
 	void RetimeFades(double now, float from, float to);
 
-	std::span<const Run> Runs() const
+	// By model, each model's together, in the order the models are met.
+	std::span<const Run *const> Runs() const
 	{
-		return m_runs;
+		return m_byModel;
 	}
 
 	// Whether the GPU draws the things of a holder that a draw of the CPU's last frame may have been
 	// of.
 	bool Holds(entt::entity holder) const;
 
-	// The most pixels a unit of texture covers on any of the run's things in the view (TexelPixelsOf).
-	double TexelPixels(const Run &run, const TexelView &view) const;
+	// The most pixels a unit of texture covers on any of the run's things in the view (TexelPixelsOf),
+	// or atLeast, by which it need not look at the things that cannot cover more.
+	double TexelPixels(const Run &run, const TexelView &view, double atLeast = 0.0) const;
 
 	// How each model's things look, once its materials are placed.
 	void Dress(const std::function<Look(const Model &)> &look);
@@ -213,8 +221,8 @@ class StillRenderer
 		return m_plans.front().leftOut;
 	}
 
-	// How many things the slot's last frame drew into a shadow map, by its view.
-	std::uint32_t Casters(std::size_t which) const
+	// How many things the slot's last frame drew in a view.
+	std::uint32_t Drawn(std::size_t which) const
 	{
 		return m_plans.at(which).drawn;
 	}
@@ -316,6 +324,7 @@ class StillRenderer
 		// what groups are of.
 		std::vector<Scene::StillPlace> gathered;
 		Buffer buffer;
+		VkDeviceAddress address{0};
 		std::vector<Group> groups;
 		bool mirrors{false};
 
@@ -338,6 +347,9 @@ class StillRenderer
 
 		// The holder last frame, where it was drawn then.
 		std::optional<glm::dmat4> last;
+
+		// Where the GPU's stand.
+		const Array *pArray{nullptr};
 
 		// The bounds its nodes' meshes have in a thing, for what is gone.
 		std::vector<Math::DSphere> bounds;
@@ -379,6 +391,9 @@ class StillRenderer
 	struct Reach
 	{
 		Math::DSphere sphere;
+
+		// Its middle in the world.
+		glm::dvec3 middle{0.0};
 		double scale{0.0};
 
 		// How far from where it stands a thing of it reaches.
@@ -392,7 +407,11 @@ class StillRenderer
 	void AddReaches(Run &run, const Held &held);
 
 	// How many of a holder's things the GPU chooses among: those not taken out.
-	std::uint32_t Standing(const Held &held) const;
+	static std::uint32_t Standing(const Held &held);
+
+	// Whether these are the things of the last frame, whole then and where they were, so that its runs
+	// and what goes with them are this one's.
+	bool Stays(std::span<const DrawCollection::Drawn> things) const;
 
 	// A thing's mesh from the camera.
 	glm::dmat4 Relative(const Run &run, const Scene::StillPlace &place) const;
@@ -412,6 +431,13 @@ class StillRenderer
 	std::vector<Held> m_lastHeld;
 	std::vector<Run> m_runs;
 	std::vector<Reach> m_reaches;
+
+	// The runs by model, each model's in their order, in the order the models are met.
+	std::vector<const Run *> m_byModel;
+
+	// Whether this frame has the last one's runs; and whether an array has come since they were made.
+	bool m_stays{false};
+	bool m_arrived{false};
 	bool m_traced{false};
 	glm::dvec3 m_camera{0.0};
 	glm::dvec3 m_lastCamera{0.0};

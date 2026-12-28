@@ -4,7 +4,7 @@ description: 'Tens of thousands, loaded off the main thread'
 date: '2026-12-28'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-29'
     due: null
     dependencies:
         - p6-ft-j136g-ground-in-many-tiles
@@ -23,22 +23,20 @@ The user's, 2026-12-28: a real level has "perhaps 10s of thousands or more of th
 cluster's [group](../../../scene.md#groups) on the thread that asks, and each object is an entity that a frame walks, places, culls, batches
 and uploads, moved or not.
 
-## What remains
+## What it came to
 
-- **At rest, nothing:** a frame in which nothing of a still object changes costs the main thread nothing for it.
-- **As now:** a broken file is logged and the far model stays; a group is read again as its file changes; who needs a group whole at once gets it
-  (`LoadScene`, tests, a sequence's cut); and one let go while it is read, or asked for again, is right.
-- **Whatever else a cluster's arrival does at once** on the main thread, where it is 10 microseconds a frame or more.
-- **As a cluster goes,** all under it that is an entity is destroyed in one frame, after a walk of every parent in the scene for each of its tiles and groups. What stands still no longer is one, which leaves some 10 ms at 100,000 objects (roughly), not looked into.
-- **A cut** to a place whose clusters are not loaded still reads and places their groups in its one frame, since whoever cuts there is to get them whole. That and the 5 ms
-  below cannot both hold, so a sequence, which knows its next shot, is to have the clusters of where it cuts to loaded ahead, a share a frame as a traveller's are.
+Closed on 2026-12-29 **with its bar not met**: 50,000 objects at rest take some 3 to 5 ms of the main thread, and not 0.1, where they took over 50. What they cost goes by their 100 models and no longer by the things, and [where it ended](#what-goes-by-the-models)
+says why it was left there. No world hash moved. One capture did: [`ground-hill`](../../../../source/test/frames/views.txt)'s reference has its still things where their rows put them.
+
+What is left is on other cards: a cluster's coming, its going and a cut, with the 5 ms of the crossing, on [J199](../../01-to-do/rendering/p3-ft-j199-clusters-come-and-go-in-short-frames.md), and the sixth step of the design, trees thinned out far off, on
+[J136d](../../01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md).
 
 ## Measured by
 
 Levels (`scripts/make-placed-objects.py`) of 10,000, 50,000 and 100,000 objects of 100 models in the clusters loaded about the camera, 40 in a hundred of them in one cluster:
 what they cost at rest, the worst frame as the dense cluster comes and as it goes, and how long it takes to come.
 
-**Done when** 50,000 at rest take under 0.1 ms of the main thread a frame, no frame is over 1 ms longer as a cluster comes in or goes, both by those
+**It was to be done when** 50,000 at rest take under 0.1 ms of the main thread a frame, no frame is over 1 ms longer as a cluster comes in or goes, both by those
 levels, and every capture and world hash is as it was.
 
 The crossing of the 8 km ground is held to 5 ms of CPU a frame at the worst, its start and the cut back to it included.
@@ -171,12 +169,51 @@ to the bit; in the moving wood's 144 pictures they differ in 6,888 pixels, as be
 
 By the cascades at 50,000 (`--no-ray-shadows`), `render` went from 28.4 to 12.1 by step 4 alone, on a busier machine, and `still-things` from 0.16 to 0.43, for five maps more; the maps themselves take what they took, 2.8 to 3.0.
 
-**The bar at rest is not met:** the 50,000 cost the main thread some 5 ms still.
+**On a quiet machine,** the RTX 5070 Ti at 1440p, 50,000 at rest, the lanes stopped, in ms at the median:
 
-- **It goes by the models:** a hundred models under each of four holders, with some 3.4 mesh nodes each, are 1,346 runs, each a run's groups looked through twice (`TexelPixels`, `Plan`) and a batch: `render.stills` is some 2.6 ms where the
-  wood's few are 0.06. To be brought down by keeping a run's reaches from the one to the other, by giving the runs to the workers, and by one batch for a model across its holders' nodes.
+| | Empty level | Step 3 | Steps 4 and 5 |
+| --- | --- | --- | --- |
+| `render` | 2.57 | 21.3 | 7.69 |
+| `render.collect` | 0.17 | 3.01 | 0.61 |
+| `render.materials` | 1.12 | 2.90 | 2.92 |
+| `render.write` | 0.56 | 12.0 | 2.16 |
+| `render.instances`, in it | 0.06 | 2.26 | 0.80 |
+| `render.record` | 0.46 | 1.12 | 0.84 |
+| `render.stills`, part of the others | 0 | 2.40 | 2.60 |
+| Choosing, on the device | | | 0.15 |
+| The rays' structures, on the device | 0.13 | 0.28 | 0.27 |
+| The prepass, on the device | 0.08 | 0.37 | 0.32 |
+| The opaque pass, on the device | 0.85 | 2.65 | 2.47 |
 
-**Step 6 of the one design is not built.** The trees chosen by the GPU (J136d) take the same store and the same pass.
+### What goes by the models
+
+A hundred models under each of four holders, with some 3.4 mesh nodes each, are 1,346 runs of 340 meshes. **What does not change is kept** from frame to frame: the runs, their groups' bounds and their order by model, while every holder is whole and where it was. What the materials and the rays look up goes by the mesh
+and not by the run, and is looked up once a frame. How many texels are wanted, which the camera changes, is worked out on the workers.
+
+Before and after, one after the other on the RTX 5070 Ti at 1440p, in ms at the median. **Roughly:** other work was on the machine, so they compare with one another and not with the table above, and are to be taken again on a quiet one:
+
+| At rest, by rays | none | 10,000 | 50,000, before and after | 100,000 |
+| --- | --- | --- | --- | --- |
+| `render` | 2.8 | 5.7 | 8.9 to 7.5 | 8.3 |
+| `render.collect` | 0.17 | 0.81 | 1.0 to 1.2 | 0.72 |
+| `render.materials` | 1.2 | 1.7 | 3.0 to 2.4 | 3.3 |
+| `render.write` | 0.60 | 1.5 | 2.4 to 1.6 | 2.0 |
+| `render.instances`, in it | 0.06 | 0.23 | 0.83 to 0.26 | 0.34 |
+| `render.record` | 0.50 | 0.93 | 0.89 to 0.93 | 0.97 |
+| `render.stills`, part of the others | 0.00 | 0.53 | 2.9 to 1.1 | 1.4 |
+
+**It ends here, and 0.1 ms is not in reach of this design.** The first 10,000 cost 2.9 ms and the next 90,000 only 2.5: it is the meshes that cost. By a profile of the main thread the 50,000 add some 2.7 ms, and no part of it is large: the draws' collecting 0.6, the write 0.6 (the rays' surfaces 0.2 and which are
+chosen 0.15, the views' plans 0.14), the materials 0.5 (the texels wanted 0.3), the recording 0.5 (a call a mesh, a primitive and a pass), and the rest in loading, streaming and levels by the model. That is some 8 microseconds a mesh, spread over what every
+model goes through, still or not. To bring it under 0.1 each of those would have to keep its own answer and know when it no longer holds, and the recording would need one draw for all meshes, their materials read by the device: another renderer, and not a step of this one. A real
+level's models would be shared by more things than these.
+
+**Room and limits:**
+
+- **A shadow map with more things than the instances' room** drew none of them, and never got the room: the buffer now grows for the next frame, as for the view, up to what one storage binding holds on the device and not on the least one.
+- **At 100,000 some 77,000 may be in the view, past the 65,535 that object IDs tell apart,** whichever way they are chosen. Those past them have no outline, start their ambient occlusion's rays with no lift, and show through one another where they are pictures. It goes by the
+  order of the models and not by distance, so it may be near ones. The ground keeps its lift, being a draw of the CPU's, which come first. The log says it once. More bits would take the outline's from the ID, so it stays.
+
+On the RTX 5060 Ti and the RTX 5070 Ti the level of 10,000 at rest is the same to the bit at 1440p whichever way it is chosen. On the 5060 Ti at 50,000 the choosing is 0.13 on the device and the structures 0.33.
 
 **The crossing,** on the 5060 Ti at 1440p, three runs: CPU 2.9 to 3.2 ms at the median, 6.8 to 7.1 at the 99th of a hundred, 10 to 15 at the worst.
 What its long frames are:
@@ -205,7 +242,7 @@ Steps 2 to 4 are [below](#still-things-one-design), one design with the trees'.
 
 ## Still things, one design
 
-For any still thing with a model, the [trees](../../01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md) among them. Settled on 2026-12-28 from the code; **its first five steps are built**, and not the sixth. What building them changed is said where it is.
+For any still thing with a model, the [trees](../../01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md) among them. Settled on 2026-12-28 from the code; **its first five steps are built**, and not the sixth, which is [J136d](../../01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md)'s. What building them changed is said where it is.
 
 **What it is for.** 10,163 trees cost the CPU some 13 ms a frame and the GPU 5.5. Afterwards the CPU's cost goes by models and clusters, and not by things.
 

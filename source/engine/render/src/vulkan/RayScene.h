@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -350,6 +351,7 @@ class RayScene
 	VkDescriptorImageInfo m_objects{};
 	std::uint64_t m_frame{0};
 	std::vector<Surface> m_surfaces;
+	std::map<std::pair<const Model *, const MaterialBinding *>, std::uint32_t> m_known;
 	std::vector<Candidate> m_candidates;
 	std::vector<Reached> m_reached;
 
@@ -377,7 +379,7 @@ class RayScene
 	    std::tuple<
 	        std::uint64_t, std::uint32_t, bool, std::vector<std::uint32_t>, std::uint32_t,
 	        std::vector<std::uint64_t>>,
-	    StructureBytes>
+	    StructureBytes, std::less<>>
 	    m_measured;
 
 	// What gave way to the budget, by the model's name: the last frame's, and this one's levels until

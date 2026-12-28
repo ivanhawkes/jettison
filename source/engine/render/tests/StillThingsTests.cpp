@@ -193,6 +193,15 @@ TEST_CASE("Still things: the GPU keeps those the CPU's tests do, the nearest fir
 		    .strays = true,
 		    .strayOf = [](const Model &) { return kStray; }};
 		std::vector<DrawBatch> batches;
+
+		// Into a shadow map all go or, without the room, none.
+		StillRenderer::View casting = view;
+		casting.which = 1;
+		const std::uint32_t casters = stills.Plan(casting, 0, batches);
+		CHECK(batches.size() == 2);
+		batches.clear();
+		CHECK(stills.Plan(casting, 0, batches, casters - 1) == casters);
+		CHECK(batches.empty());
 		const std::uint32_t taken = stills.Plan(view, kFirstInstance, batches);
 		REQUIRE(taken == (2 * 3'130) + 1'017);
 		REQUIRE(batches.size() == 4);
@@ -432,6 +441,9 @@ TEST_CASE("Still things: the GPU keeps those the CPU's tests do, the nearest fir
 
 	// And from there again, with those just out of the view, as a recording asks for their pages.
 	CHECK(check({3.5, 1.7, 59.0}, {3.5, 1.7, 59.0}, worlds, true, 0.1f) > inView);
+
+	// The camera alone gone on.
+	check({5.0, 1.7, 55.0}, {3.5, 1.7, 59.0}, worlds, true);
 }
 
 
@@ -482,7 +494,9 @@ TEST_CASE(
 			              view, TransformBounds(rock.meshes.front()->m_bounds, relative),
 			              glm::dmat4{glm::mat4{relative}}));
 		}
-		CHECK(stills.TexelPixels(stills.Runs().front(), view) == most);
+		CHECK(stills.TexelPixels(*stills.Runs().front(), view) == most);
+		CHECK(stills.TexelPixels(*stills.Runs().front(), view, most / 2.0) == most);
+		CHECK(stills.TexelPixels(*stills.Runs().front(), view, most * 2.0) == most * 2.0);
 	}
 }
 

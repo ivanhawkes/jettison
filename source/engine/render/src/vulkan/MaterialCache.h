@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
@@ -493,7 +494,7 @@ class MaterialCache
 		bool leanMade{false};
 	};
 
-	using SetRoles = std::pair<std::vector<std::string>, std::vector<std::string>>;
+	using SetRoles = std::tuple<std::vector<std::string>, std::vector<std::string>>;
 
 	struct NamedMaterial
 	{
@@ -538,11 +539,14 @@ class MaterialCache
 		// The last frame that resolved it.
 		std::uint64_t resolvedFrame{0};
 
+		// The frame Refresh last had it ready in, all of which it stays so.
+		std::uint64_t readyFrame{0};
+
 		// What every binding of it binds but its block.
 		Binding binding;
 
 		// By the texture coordinate and colour roles of the meshes it is drawn on.
-		std::map<SetRoles, BoundMaterial> bound;
+		std::map<SetRoles, BoundMaterial, std::less<>> bound;
 	};
 
 	// What waits for the frames in flight to be done with it: drawn last by frame, so freed by the

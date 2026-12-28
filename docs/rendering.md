@@ -278,7 +278,7 @@ the holder, as three rows of a transform in 48 bytes (`Scene::StillPlaceOf`). Th
 - **An entity it stays** if it is animated, has a child, a material, a glow, a screen or an outline of its own, or rooms or doors in its model. [Which of a group's parts](scene.md#groups) are still things is the scene's to say.
 - **One taken out** keeps its row, as `Scene::kTakenOut`, in a new array: the others keep their places in it, and so what is remembered of them. The GPU's copy is made again without it, before that frame is drawn.
 
-The sample's [wood](sample-game.md#the-wood) is one, and a [cluster's](terrain.md#clusters) groups are the others. What is still to come is on [J192's card](kanban/02-in-progress/rendering/p2-ft-j192-placed-objects-that-cost-nothing-at-rest.md#still-things-one-design).
+The sample's [wood](sample-game.md#the-wood) is one, and a [cluster's](terrain.md#clusters) groups are the others. What they cost, and why, is on [J192's card](kanban/03-done/rendering/p2-ft-j192-placed-objects-that-cost-nothing-at-rest.md#what-goes-by-the-models).
 
 #### Still things chosen by the GPU
 
@@ -293,14 +293,16 @@ picture is the same but for a few pixels in a hundred million: both place a thin
   shell gives each its place, by its distance among those of its group in its shell. No atomic decides one, so a frame is the same every run.
 - **It writes what the CPU would,** after the CPU's in the same buffers: instances, motions and indirect draws, so no program that draws knows of it. Where a batch starts is the CPU's to know, and only its count is the device's. How far the things
   [stray](rendering-effects.md#ambient-occlusion-by-rays) from what rays hit is in a buffer beside them, by object ID (`StillLifts`).
-- **Object IDs** go on from the CPU's draws; past 65,535 in the view a thing has none.
+- **What is at rest is kept.** While the holders are the last frame's, each whole and where it was, so are the runs (a holder's things of one mesh), their groups' bounds and their order by model, and only where the camera is from them is worked out (`Stays`). One
+  holder that comes, goes, moves or fades has them all made again.
+- **Object IDs** go on from the CPU's draws; past 65,535 in the view a thing has [none](rendering-effects.md#outlines), which is said once in the log. By the order of the IDs it is the last models' things that go without, near or far.
 - **What textures are wanted** is the CPU's own answer, exact, and needs nothing read back: the group that may be nearest is looked through first, and those after it only while they might be nearer (`TexelPixels`).
 - **The canopy** has the trees from the arrays, in their order, and only when they come, go or move, or the camera has gone 16 m.
 - **A fade** is one a holder's model and not one a thing, whichever way they are drawn.
 - **The rays** meet all there are, so the pass writes each thing's instance of the [structure](#ray-tracing) as it looks at it, seen or not, in room `RayScene` leaves after the draws' (`PlacedInstances`): one past their range, or of no volume, has a mask that no ray has. A model's things have one record
   between them, and the budget leaves a holder's things of a model out together.
 - **The cascades,** those that a frame draws, are each a view more to the same pass, after the camera's in the same buffer: a thing is drawn whole, by its meshlets, where it reaches into the map or stands sunwards of it, whatever its size, and has no motion or lift. The CPU lays out only the groups that do, and
-  the views share the steps' barriers. A map with more things than one storage binding has room for on every device has none of them, which is said once.
+  the views share the steps' barriers. A map whose things the instances have no room for has none of them in that frame, and the buffer grows for the next, up to what one storage binding holds on the device; past that it is said once.
 - **In the stats** the things left out are those of the slot's last frame, and the triangles of far trees' pictures are not counted.
 - **Checked.** A test runs the pass and holds what it keeps, its place, last place, dither, scale, stray and draws to the CPU's functions.
 
@@ -1949,9 +1951,9 @@ refits read it too. It is the characters track's
   `opaque`, so the plan puts the barrier between them. It is bound as a storage buffer, not read by
   address, so the smoke test's synchronisation validation sees it. There is one a frame in flight, in
   the device's memory, grown as the instance buffer is, after the slot's fence, so no growth rewrites
-  a set a frame in flight still reads. The instance buffer itself holds at most what one 128 MiB
-  storage binding does (about a million instances, 128 bytes each): a frame of more, skinned parts
-  never being culled, draws the batches that fit, logged once.
+  a set a frame in flight still reads. The instance buffer itself holds at most what one storage
+  binding does on the device (at 128 bytes each, about a million instances in the 128 MiB every device
+  has): a frame of more, skinned parts never being culled, draws the batches that fit, logged once.
 - **Checked.** The render suite runs `deform.comp` on a device and compares every position, normal and
   tangent it writes with a CPU calculation, skinned, morphed and both
   ([characters](characters.md#how-it-is-tested)).

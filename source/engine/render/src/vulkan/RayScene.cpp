@@ -274,10 +274,10 @@ void RayScene::Gather(
 		    }
 	    });
 	m_surfaceOf.assign(draws.size(), kNoSurface);
-	std::map<std::pair<const Model *, const MaterialBinding *>, std::uint32_t> known;
+	m_known.clear();
 	const auto surfaceOf = [&](const Model &model, const MaterialBinding *pMaterial)
 	{
-		const auto [found, added] = known.try_emplace(
+		const auto [found, added] = m_known.try_emplace(
 		    std::pair{&model, pMaterial}, static_cast<std::uint32_t>(m_surfaces.size()));
 		if (added)
 			m_surfaces.push_back(MakeSurface(model, pMaterial));
@@ -328,8 +328,11 @@ float RayScene::Stray(
 
 float RayScene::StrayOf(const Model &model) const
 {
-	const auto found = std::ranges::find(m_surfaces, &model, &Surface::model);
-	return found != m_surfaces.end() ? RayStray(model.m_lods, std::nullopt, found->lod, 1.0f) : 0.0f;
+	// Of the model's own materials, or the first of another's.
+	const auto found = m_known.lower_bound({&model, nullptr});
+	return found != m_known.end() && found->first.first == &model
+	           ? RayStray(model.m_lods, std::nullopt, m_surfaces[found->second].lod, 1.0f)
+	           : 0.0f;
 }
 
 
@@ -364,17 +367,20 @@ std::vector<StructureSource> RayScene::SourcesOf(const Surface &surface, std::ui
 
 StructureBytes RayScene::Measure(const Surface &surface, std::uint32_t lod, bool deformed)
 {
-	const auto [found, added] = m_measured.try_emplace(
-	    {surface.model->m_serial, lod, deformed, surface.places, surface.cutOut, surface.cutOutBy});
-	if (added)
-		for (const StructureSource &source : SourcesOf(surface, lod))
-		{
-			const StructureBytes bytes = m_structures.Measure(source, deformed);
-			found->second.structure += bytes.structure;
-			found->second.scratch += bytes.scratch;
-			found->second.micromaps += bytes.micromaps;
-		}
-	return found->second;
+	// By reference, so that a frame that has them all copies no list.
+	const auto key = std::tie(
+	    surface.model->m_serial, lod, deformed, surface.places, surface.cutOut, surface.cutOutBy);
+	if (const auto found = m_measured.find(key); found != m_measured.end())
+		return found->second;
+	StructureBytes &measured = m_measured[key];
+	for (const StructureSource &source : SourcesOf(surface, lod))
+	{
+		const StructureBytes bytes = m_structures.Measure(source, deformed);
+		measured.structure += bytes.structure;
+		measured.scratch += bytes.scratch;
+		measured.micromaps += bytes.micromaps;
+	}
+	return measured;
 }
 
 
