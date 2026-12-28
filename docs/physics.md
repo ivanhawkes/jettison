@@ -133,6 +133,31 @@ load refuses the save. A piece's `ShapeRadius` and `ShapeBounds` are its box's, 
 as much again as Jolt keeps. A `SnapshotPicker` beside the step picks the pieces that are in memory, and
 nothing of those let go.
 
+#### Keepers
+
+Which pieces are held is the game's to say, or `PhysicsWorld::AttachKeepers` has it done by **keepers**
+(`physics/Keepers.h`): entities with a `Physics::Keeper`, a `near` and a `far` distance in metres. The system `keepers`,
+before the flight model, holds a piece once a keeper's body is within `near` of its box, counting what it
+travels in a step, and lets it go once none is within `far`. A keeper holds in its own frame alone. With no keeper
+nothing is held.
+
+**What would go where no piece is held stops where it is.** A dynamic body or a character that may meet the box of a
+piece not held within a step has `Physics::Stopped` put on it, and physics makes its body a static one: what comes
+against it is stopped by it, and what lies on it lies there. Everything that touches it or is joined to it stops with
+it, so a truck keeps its trailer and its load. A step after every piece they may meet is held they go again
+together, at the velocity each had, linear and angular; one that slept sleeps on. But where something else has come to
+stand against them meanwhile, they go again from rest, or they would strike it at once. A game may write a stopped
+body a `Velocity`, which it then goes again at, and one that puts it elsewhere takes `Stopped` from it. The flight model
+and the wheels pass a stopped vehicle by, and a stopped character walks nowhere.
+
+Never stopped are a keeper itself, what is kinematic, and what is on rails or in a [local
+frame](#frames-and-local-frames). So **whatever is to move in sight of a player but farther off than `near` is a keeper too**:
+traffic on a far road, an AI's vehicle. What one costs is the ground it holds, up to four clusters of 1,024 m where
+they meet, 4.6 MB each, unless another keeper holds them already. Its share of the step is small: 64 keepers
+over 256 pieces take 0.08 ms, and 1,000 moving bodies among them 0.15 ms more (release, a machine in use).
+
+A stopped body still counts as one: to `maxBodies`, to the step's walk over the bodies, and to a save.
+
 #### Surfaces
 
 A shape may name its `surface`, the game's own word for what it is of (`metal`, `gravel`), and so may each part of a

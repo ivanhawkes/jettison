@@ -312,6 +312,12 @@ class PhysicsWorld final : public Sim::WorldService
 	// as shapes are.
 	void DefinePiece(std::string name, const glm::vec3 &least, const glm::vec3 &greatest);
 
+	// Has the pieces held by keepers (Keepers.h), rather than by the game: registers Keeper and Stopped
+	// as components, and the system "keepers", on the world this physics is attached to, after
+	// AttachPieces. A world that does not saves and hashes as it did. Throws std::logic_error the
+	// second time, and as SimWorld's registrations do.
+	void AttachKeepers(Sim::SimWorld &world);
+
 	// A shape bodies can name. Built here, so a shape Jolt refuses throws std::invalid_argument
 	// naming it, as does a name already defined. Definitions are the game's start-up, the same
 	// every run: a save names shapes, and a world it is loaded into has to define them.
@@ -530,6 +536,9 @@ class PhysicsWorld final : public Sim::WorldService
 	std::shared_ptr<const Detail::ShapeEntry> Built(std::string_view name) const;
 
 	bool IsPiece(std::string_view name) const;
+
+	// What touches what, sensors aside, and what is joined to what, whose first may be null, the world.
+	std::vector<std::pair<entt::entity, entt::entity>> Meetings() const;
 
 	explicit PhysicsWorld(const PhysicsSettings &settings);
 

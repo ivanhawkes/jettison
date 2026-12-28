@@ -3,6 +3,7 @@
 #include <jettison/physics/Character.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/Joint.h>
+#include <jettison/physics/Keepers.h>
 #include <jettison/physics/Layer.h>
 #include <jettison/physics/Parts.h>
 #include <jettison/physics/PhysicsWorld.h>
@@ -63,6 +64,14 @@ void RegisterTypes()
 		    .Field<&RunTimeFrame::revision>("revision", Attribute::Saved);
 
 		RegisterType<Piece>("Physics.Piece").Field<&Piece::held>("held", Attribute::Saved);
+		RegisterType<Keeper>("Physics.Keeper")
+		    .Field<&Keeper::near>("near", Attribute::Saved)
+		    .Field<&Keeper::far>("far", Attribute::Saved);
+		RegisterType<Stopped>("Physics.Stopped")
+		    .Field<&Stopped::velocity>("velocity", Attribute::Saved)
+		    .Field<&Stopped::asleep>("asleep", Attribute::Saved)
+		    .Field<&Stopped::with>("with", Attribute::Saved)
+		    .Field<&Stopped::going>("going", Attribute::Saved);
 		RegisterType<Handling>("Physics.Handling")
 		    .Field<&Handling::forward>("forward", Attribute::Saved)
 		    .Field<&Handling::reverse>("reverse", Attribute::Saved)

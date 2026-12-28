@@ -1,4 +1,5 @@
 #include <jettison/physics/Flight.h>
+#include <jettison/physics/Keepers.h>
 
 #include <glm/gtc/quaternion.hpp>
 
@@ -104,7 +105,8 @@ void StepFlight(entt::registry &registry, double fixedStep)
 	ZoneScopedN("Physics::StepFlight");
 	std::vector<Change3> changes;
 	const auto vehicles =
-	    registry.view<const Handling, const FlightControls, const Sim::Transform, const Velocity>();
+	    registry.view<const Handling, const FlightControls, const Sim::Transform, const Velocity>(
+	        entt::exclude<Stopped>);
 	for (const auto [entity, handling, controls, transform, velocity] : vehicles.each())
 		changes.push_back(
 		    ChangeOf(registry, entity, handling, controls, transform, velocity, fixedStep));

@@ -14,6 +14,7 @@
 
 #include <jettison/physics/Components.h>
 #include <jettison/physics/Flight.h>
+#include <jettison/physics/Keepers.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/physics/Shape.h>
 #include <jettison/serialise/Binary.h>
@@ -351,7 +352,7 @@ WheeledVehicles &WheeledVehicles::Attach(Sim::SimWorld &world, PhysicsWorld &phy
 	Ecs::SystemDescription step{
 	    std::string{kSystemName},
 	    Ecs::TickPhase::Simulation,
-	    Ecs::Access::Of<Sim::InFrame, LocalFrame, Wheels, Body, FlightControls>()
+	    Ecs::Access::Of<Sim::InFrame, LocalFrame, Wheels, Body, FlightControls, Stopped>()
 	        .Writing<Sim::Transform, Velocity, WheelsShown>(),
 	    {std::string{kFlightSystemName}},
 	    [&wheels, &world](entt::registry &registry, double fixedStep)
@@ -447,7 +448,7 @@ void WheeledVehicles::Step(entt::registry &registry, double simSeconds, double f
 	for (const entt::entity vehicle : vehicles)
 	{
 		registry.get_or_emplace<WheelsShown>(vehicle).effort = 0.0f;
-		if (Goes(registry, vehicle))
+		if (Goes(registry, vehicle) && !registry.all_of<Stopped>(vehicle))
 			StepVehicle(registry, vehicle, simSeconds, fixedStep);
 	}
 }

@@ -19,7 +19,7 @@ keeping the two apart.
 | Question | Recommended |
 | --- | --- |
 | What is a piece? | A place by name, with a box: a definition for the simulation, and a [group](scene.md#groups) to draw |
-| The simulation, with nobody near | Everything with a state stays in the world. Only still ground, and the bodies on it, leave physics |
+| The simulation, with nobody near | Everything with a state stays in the world. Only still ground leaves physics, and what moves on it stops |
 | Collision before what stands on it | Pieces are held by saved state, settled as the step begins. A step waits for a file that is late |
 | Saves | What play changed, by name. Still parts are always the content's |
 | The network | A client holds the content already, and is told only what changed |
@@ -63,12 +63,17 @@ entities from the first step to the last, near a player or not. What comes and g
 
 - a piece's **still parts**: one static body for each [layer](physics.md#layers-and-groups) they are
   in, a compound of them all;
-- the **bodies of the things that move** in it. The entity keeps its place and all else it has, and
-  its `Physics::Body` is put by, as a [passage](transit.md#passages) puts one by today.
+- the **motion of the things that move** in it. Each stays in physics as a static body where it is, and goes
+  on as it was going once the ground is held ([keepers](physics.md#keepers)).
 
 One rule covers both: *nothing has a moving body where the ground is not held.* A crate that would
-roll into a piece not held stops at its edge, at rest, and goes on when the piece is held (the
+roll into a piece not held stops at its edge and goes on when the piece is held (the
 user's, 2026-12-27).
+
+The design first had such a body taken out of physics, as a [passage](transit.md#passages) takes one out. That was
+wrong at the edge, where the ground beside it is held and things still move: what lay on it would fall, what
+came by would pass through it, and it would be made again inside whatever had come to stand there. A static body
+costs a record in the step and the save, and none of that happens.
 
 **With nobody near, life goes on without bodies.** A trader's journey is a passage. A crop or a
 machine is counted from the clock. A guard's round is where the clock says it is. All are formulas

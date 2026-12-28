@@ -12,6 +12,7 @@
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
+#include <Jolt/Physics/Collision/CollisionDispatch.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/NarrowPhaseQuery.h>
 #include <Jolt/Physics/Collision/ObjectLayer.h>
@@ -48,6 +49,7 @@
 #include <jettison/physics/Character.h>
 #include <jettison/physics/Flight.h>
 #include <jettison/physics/Joint.h>
+#include <jettison/physics/Keepers.h>
 #include <jettison/platform/Crash.h>
 #include <jettison/profile/Profile.h>
 #include <jettison/serialise/Binary.h>
@@ -169,6 +171,24 @@ bool IsLetGo(const entt::registry &registry, entt::entity entity)
 {
 	const auto *piece = registry.try_get<Piece>(entity);
 	return piece != nullptr && !piece->held;
+}
+
+
+// Whether the entity is put by (Stopped), its body a static one.
+bool IsPutBy(const entt::registry &registry, entt::entity entity)
+{
+	const auto *stopped = registry.try_get<Stopped>(entity);
+	return stopped != nullptr && !stopped->going;
+}
+
+
+// What the entity's body is made as: its Body, or where it is put by, that as a static one.
+Body MadeAs(const entt::registry &registry, entt::entity entity, const Body &body)
+{
+	Body made = body;
+	if (IsPutBy(registry, entity))
+		made.kind = BodyKind::Static;
+	return made;
 }
 
 
@@ -1134,6 +1154,43 @@ struct PhysicsWorld::Impl
 	}
 
 
+	// Puts the body, just made, to sleep on what it lies against, which Jolt finds only for what is
+	// awake.
+	void Rest(entt::entity entity)
+	{
+		const Record &record = records.at(entity);
+		const JPH::PhysicsSystem &system = record.world->System();
+		record.world->System().GetBodyInterfaceNoLock().DeactivateBody(record.id);
+		const JPH::Body &body = BodyOf(record);
+		const JPH::RVec3 base = body.GetCenterOfMassPosition();
+		JPH::CollideShapeSettings touch;
+		touch.mMaxSeparationDistance = system.GetPhysicsSettings().mSpeculativeContactDistance;
+		JPH::AABox bounds = body.GetWorldSpaceBounds();
+		bounds.ExpandBy(JPH::Vec3::sReplicate(touch.mMaxSeparationDistance));
+		JPH::AllHitCollisionCollector<JPH::CollideShapeBodyCollector> near;
+		system.GetBroadPhaseQuery().CollideAABox(
+		    bounds, near, {}, system.GetDefaultLayerFilter(body.GetObjectLayer()));
+		std::ranges::sort(near.mHits, std::less{});
+		for (const JPH::BodyID &id : near.mHits)
+		{
+			const JPH::BodyLockRead lock{system.GetBodyLockInterfaceNoLock(), id};
+			JETTISON_VERIFY(lock.Succeeded());
+			const JPH::Body &other = lock.GetBody();
+			if (id == record.id || other.IsSensor() ||
+			    !body.GetCollisionGroup().CanCollide(other.GetCollisionGroup()))
+				continue;
+			JPH::AnyHitCollisionCollector<JPH::CollideShapeCollector> met;
+			JPH::CollisionDispatch::sCollideShapeVsShape(
+			    body.GetShape(), other.GetShape(), JPH::Vec3::sOne(), JPH::Vec3::sOne(),
+			    body.GetCenterOfMassTransform().PostTranslated(-base).ToMat44(),
+			    other.GetCenterOfMassTransform().PostTranslated(-base).ToMat44(), {}, {}, touch, met);
+			const Pair pair = Ordered(entity, EntityOf(other));
+			if (met.HadHit() && touching.emplace(pair, false).second)
+				contacts.push_back({ContactPhase::Began, pair.first, pair.second, false});
+		}
+	}
+
+
 	// Ends every contact the entity's body had, as it is removed.
 	void EndContacts(entt::entity entity)
 	{
@@ -1532,7 +1589,8 @@ PhysicsWorld &PhysicsWorld::Attach(Sim::SimWorld &world, const PhysicsSettings &
 	world.RegisterSystem(
 	    {std::string{kFlightSystemName},
 	     Ecs::TickPhase::Simulation,
-	     Ecs::Access::Of<Handling, FlightControls, Sim::Transform>().Writing<Velocity, Thrust>(),
+	     Ecs::Access::Of<Handling, FlightControls, Sim::Transform, Stopped>()
+	         .Writing<Velocity, Thrust>(),
 	     {},
 	     [](entt::registry &registry, double fixedStep) { StepFlight(registry, fixedStep); }},
 	    {.next = [](const Sim::SimWorld &target)
@@ -1547,7 +1605,9 @@ PhysicsWorld &PhysicsWorld::Attach(Sim::SimWorld &world, const PhysicsSettings &
 	     Ecs::Access::Of<
 	         Body, Sim::InFrame, OnRails, LocalFrame, Piece, Character, CharacterControls,
 	         RunTimeFrame>()
-	         .Writing<Sim::Transform, Velocity, CharacterState, CharacterGround, Joint, JointDrive>(),
+	         .Writing<
+	             Sim::Transform, Velocity, CharacterState, CharacterGround, Joint, JointDrive,
+	             Stopped>(),
 	     {std::string{kFlightSystemName}},
 	     [&physics, &world](entt::registry &registry, double fixedStep)
 	     {
@@ -1703,6 +1763,18 @@ bool PhysicsWorld::HasShape(std::string_view name) const
 bool PhysicsWorld::IsPiece(std::string_view name) const
 {
 	return m_pImpl->FindPiece(name) != nullptr;
+}
+
+
+std::vector<std::pair<entt::entity, entt::entity>> PhysicsWorld::Meetings() const
+{
+	std::vector<std::pair<entt::entity, entt::entity>> meetings;
+	for (const auto &[pair, sensor] : m_pImpl->touching)
+		if (!sensor)
+			meetings.emplace_back(pair.first, pair.second);
+	for (const auto &[entity, joint] : m_pImpl->joints)
+		meetings.emplace_back(joint.joint.first.body, joint.joint.second.body);
+	return meetings;
 }
 
 
@@ -2085,7 +2157,8 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		if (!body || isLetGo(entity) || !transforms.contains(entity) ||
 		    frameOf(entity) != record.key.frame ||
 		    (local ? std::string_view{local->body} : std::string_view{}) != record.key.localFrame ||
-		    *body != record.body)
+		    (IsPutBy(registry, entity) ? MadeAs(registry, entity, *body) != record.body
+		                               : *body != record.body))
 			removals.push_back(entity);
 		else
 		{
@@ -2100,6 +2173,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	{
 		entt::entity entity;
 		WorldKey key;
+		Body body;
 		const ShapeEntry *shape;
 
 		// Where the body is made.
@@ -2111,10 +2185,10 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	{
 		if (std::ranges::binary_search(kept, entity) || isLetGo(entity))
 			continue;
-		const Body &body = candidates.get<const Body>(entity);
 		WorldKey key = KeyOf(registry, entity);
 		if (key.frame == Sim::kNoFrame)
 			continue;
+		Body body = MadeAs(registry, entity, candidates.get<const Body>(entity));
 		const ShapeEntry *shape = impl.FindShape(body.shape);
 		std::optional<std::string> problem =
 		    Unmakeable(body, shape, key, impl.layerNumbers, impl.characters);
@@ -2123,7 +2197,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		if (problem)
 			throw std::invalid_argument{
 			    std::format("Physics: {} cannot be a body: it {}", Sim::Describe(entity), *problem)};
-		creations.push_back({entity, std::move(key), shape, {}});
+		creations.push_back({entity, std::move(key), std::move(body), shape, {}});
 	}
 	std::ranges::sort(creations, std::less{}, &Creation::entity);
 	if (!creations.empty())
@@ -2208,6 +2282,9 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		if (!problem && moved && (body.kind == BodyKind::Dynamic || body.kind == BodyKind::Character) &&
 		    velocity && !VelocityHolds(*velocity))
 			problem = kBadVelocity;
+		if (const auto *stopped = registry.try_get<Stopped>(entity);
+		    !problem && stopped && !VelocityHolds(stopped->velocity))
+			problem = kBadVelocity;
 		if (!problem && body.kind == BodyKind::Character)
 			problem = CannotWalk(registry, entity);
 		if (problem)
@@ -2250,7 +2327,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	for (Creation &creation : creations)
 	{
 		// A kinematic body is made where the step begins and moved from there to where it ends.
-		const Body &body = registry.get<Body>(creation.entity);
+		const Body &body = creation.body;
 		const FrameMotion &motion = motionOf(creation.key);
 		const Sim::Transform &transform = transformOf(creation.entity);
 		const bool kinematic = body.kind == BodyKind::Kinematic;
@@ -2285,7 +2362,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 			    std::ranges::lower_bound(creations, entity, std::less{}, &Creation::entity);
 			if (made == creations.end() || made->entity != entity)
 				return std::nullopt;
-			return End{&made->key, &bodyStorage.get(entity)};
+			return End{&made->key, &made->body};
 		};
 		const auto refuse = [](entt::entity entity, const std::string &problem)
 		{
@@ -2373,6 +2450,9 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	// frame as it moved over the last step: the world it joins takes its own change of speed off
 	// every body in it below.
 	std::map<entt::entity, glm::dvec3> leftFrames;
+
+	// Those that go again asleep, in entity order.
+	std::vector<entt::entity> rested;
 	for (const entt::entity entity : removals)
 	{
 		const auto found = impl.records.find(entity);
@@ -2391,12 +2471,20 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	for (Creation &creation : creations)
 	{
 		Record record;
-		record.body = registry.get<Body>(creation.entity);
+		record.body = std::move(creation.body);
 		record.placed = creation.placed;
 		record.world = &impl.World(creation.key, motionOf(creation.key));
 		if (record.body.kind != BodyKind::Static)
 		{
 			Velocity &velocity = registry.get_or_emplace<Velocity>(creation.entity);
+			if (const auto *stopped = registry.try_get<Stopped>(creation.entity))
+			{
+				if (velocity == Velocity{})
+					velocity = stopped->velocity;
+				if (stopped->asleep && record.body.kind == BodyKind::Dynamic)
+					rested.push_back(creation.entity);
+				registry.remove<Stopped>(creation.entity);
+			}
 			if (const auto left = leftFrames.find(creation.entity); left != leftFrames.end())
 				velocity.linear =
 				    glm::vec3{glm::dvec3{velocity.linear} + left->second - record.world->frameVelocity};
@@ -2437,6 +2525,8 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	}
 	if (!unjoined.empty() || !joined.empty() || !breaks.empty())
 		impl.KeepApart();
+	for (const entt::entity entity : rested)
+		impl.Rest(entity);
 	for (const auto &[key, world] : impl.worlds)
 		motionIn(key, *world);
 
@@ -2572,7 +2662,9 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 			change += field(record.placed.position) * fixedStep;
 
 		// A pull wakes what it is added to, so one at rest on something is left asleep under the pull
-		// it came to rest under.
+		// it came to rest under, which for one that was put by asleep is this one.
+		if (std::ranges::binary_search(rested, entity))
+			record.pull = change;
 		if (!bodies.IsActive(record.id) && StaysAsleep(change, record.pull, fixedStep) &&
 		    isHeld(entity))
 			continue;
@@ -2796,7 +2888,9 @@ std::uint64_t PhysicsWorld::QuietFrom(
 			continue;
 		++bodies;
 		const auto found = impl.records.find(entity);
-		if (found == impl.records.end() || found->second.body != body ||
+		if (found == impl.records.end() ||
+		    (IsPutBy(registry, entity) ? MadeAs(registry, entity, body) != found->second.body
+		                               : body != found->second.body) ||
 		    KeyOf(registry, entity) != found->second.key)
 			return step;
 
