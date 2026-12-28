@@ -1,6 +1,6 @@
 # Trees
 
-How trees are to be made and drawn: what others do, the tools an artist has, and the way chosen. The [first tree](#the-first-tree) is made and drawn; [J173](kanban/01-to-do/rendering/p2-ft-j173-trees-from-parts.md) goes on to a wood of it. The rest was looked into on 2026-12-28, from the makers' own pages but
+How trees are to be made and drawn: what others do, the tools an artist has, and the way chosen. The [first tree](#the-first-tree) is made and drawn; [J173](kanban/03-done/rendering/p2-ft-j173-trees-from-parts.md) goes on to a wood of it. The rest was looked into on 2026-12-28, from the makers' own pages but
 where it says otherwise. Prices and licences change, so read them again before buying.
 
 ## The technique

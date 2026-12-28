@@ -28,7 +28,7 @@ coarsely. They were 6.1 cheaper as first tried, and are 4.7 as built: 5.8 ms of 
 
 2.5 ms of prepass, opaque and shadows over the same view with no trees, for a thousand trees that are all past the swap. **It is not met: they take 3.0.** They took 2.05 as first tried, from pictures of means, which
 drew far trees as a flat dark band. The wood from its edge, 30 m up, is 6.7 over and not within it: the most of that is near trees, which are
-[J173](p2-ft-j173-trees-from-parts.md)'s.
+[J173](../../03-done/rendering/p2-ft-j173-trees-from-parts.md)'s.
 
 ## What remains
 

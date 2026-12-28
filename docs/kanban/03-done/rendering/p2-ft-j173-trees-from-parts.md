@@ -4,7 +4,7 @@ description: 'A tree of a few branches placed many times'
 date: '2026-12-28'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-28'
     due: null
     dependencies:
         - p6-ft-j136i-cliffs-holes-and-caves
@@ -48,14 +48,17 @@ shadows, and its first costs; wind; solid trunks. Built so far:
   maps, it goes into the cascades.
 - **Wind** is one rule that every vertex asks, with no bones ([rendering](../../../rendering.md#trees)), settled with the lead on 2026-12-28 in place of bones posed by the CPU.
 - **The budget,** at 2560x1440 on the RTX 5060 Ti: 4 ms standing in the wood of a thousand, prepass, opaque and shadows together, a target that may be missed. The 2.5 ms from 30 m up at its
-  edge is [J136d](p6-ft-j136d-far-stand-ins-for-plants.md)'s.
+  edge is [J136d](../../01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md)'s.
 - **Where they stand** is the sample's own list for now, by whole numbers from a seed. The terrain's way to say it is
-  [J136b](p6-ft-j136b-plants-by-the-thousand.md)'s.
+  [J136b](../../01-to-do/rendering/p6-ft-j136b-plants-by-the-thousand.md)'s.
 
-## What remains
+## The cost, accepted
 
-- **The wood within its budget,** or as near as is sound. It [is 12 ms of prepass and opaque](../../../rendering.md#trees), from 22.6. What is left, by what was tried: the leaves' tint is 0.9 ms as a colour a
-  vertex; 0.4 more is the prepass's object, frames and fade handed on apart; and the rest is the triangles themselves, of which there are more than pixels lit by them.
+A frame standing in the wood of a thousand takes 13.2 ms, and 4.3 with no trees in view ([light under trees](../../../rendering.md#light-under-trees)), so the wood is well over the 4 ms set for it.
+The user has it as good enough for now (2026-12-28), as the wood and its branches are denser than a game's view of one is likely to be.
+
+If a game asks for more, by what was tried: the leaves' tint is 0.9 ms as a colour a vertex; 0.4 more is the prepass's object, frames and fade handed on apart; and the rest is
+the triangles themselves, of which there are more than pixels lit by them.
 
 **Done when** the rover drives through a wood of a thousand such trees and is stopped by a trunk, they sway with no trails, a tree's parts are
 stored once, and the wood within is drawn as near the budget as is sound. Far off is J136d's, whose test tree this is.

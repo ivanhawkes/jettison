@@ -2617,7 +2617,7 @@ and grass included:
 
 The same views with no trees are 0.4 and 1.6 of the two passes. The wind is 0.4 ms of them. The first of it took 4.8 and 17.8 within, and 7.2 and 28.8 at the edge: what a vertex hands on
 ([above](#drawing-meshlets)) was the most of that, then the cut. On the CPU a thousand trees are some 1 ms. The aim within is 4 ms of prepass, opaque and shadows together
-([J173](kanban/01-to-do/rendering/p2-ft-j173-trees-from-parts.md)); trees past the swap have [a budget of their own](#pictures-of-trees).
+([J173](kanban/03-done/rendering/p2-ft-j173-trees-from-parts.md)); trees past the swap have [a budget of their own](#pictures-of-trees).
 
 #### Pictures of trees
 
