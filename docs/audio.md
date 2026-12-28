@@ -24,6 +24,7 @@ sees it: it raises events, and presentation decides what the player hears
 | Event sound | A [definition](glossary.md#definition) (`Audio::EventSound`, under `defs/sounds`) that says what a [cue](cues.md) sounds like, or a tag while it is held. |
 | Sound component | `Audio::SoundComponent`: a looping sound on a presentation [entity](glossary.md#entity), heard from where the entity is. |
 | Driven sound | A definition (`Audio::DrivenSound`, under `defs/driven-sounds`): a loop, or a few layers of one, whose volume and pitch follow a **drive**, a value from 0 to 1 a game sets each frame ([driven sounds](#driven-sounds)). |
+| Rank | A place in the order of what matters to play: the first ranks' sounds are heard as they are, the next lowered, and past the last a sound is left out ([the sounds that matter](#the-sounds-that-matter-first)). |
 | Duck rule | A definition (`Audio::DuckRule`, under `defs/duck-rules`): buses that give way while another is heard ([giving way](#giving-way)). |
 | Muffled | Quieter and duller, by an amount from 0 to 1: a sound's or a bus's, set by a game, or a sound's while something stands before it ([muffling and occlusion](#muffling-and-occlusion)). |
 | Room | A place that rings: a box in the scene (`Scene::RoomComponent`) or a model's empty, and a definition of how it sounds (`Audio::RoomSound`, under `defs/rooms`) ([rooms](#rooms)). |
@@ -134,7 +135,47 @@ tenth of a second, of the whole lap for a loop): where that is more than 60 dB u
 - **It rings in no room, lowers no bus** by a duck rule, and nothing is asked of what stands before it.
 - **Music and what is fed** (`PlayStream`) never rest, having no place to go back to.
 
-Each sound is judged by itself: a crowd of them just under the mark could be heard together, and is not.
+Each sound is judged by itself: a crowd of them just under the mark could be heard together, and is not, but where there are [ranks](#the-sounds-that-matter-first).
+
+#### The sounds that matter, first
+
+When more sounds at once than a mix can hold, those that matter most to play are heard as they are, the next are lowered, and the rest
+[rest](#sounds-nobody-hears). How many, and how far down, is data, `Audio::SoundRanks`, one definition at most under `defs/sound-ranks`, given to the
+system as it starts (`AudioOptions::soundRanks`). With none every sound is mixed as it is, to the bit. The engine ships none, nor does the test content, whose hall sounds more than four at once; these are the audio suite's:
+
+```yaml
+version: 1
+buses: [effects]
+ranks:
+  - {places: 4}
+  - {places: 8, decibels: 4}
+  - {places: 20, decibels: 10}
+keepDecibels: 3
+easeSeconds: 0.3
+```
+
+`SoundRanksOf` reads them, refusing by name a second definition, one of no buses, with master among them, of no ranks or a rank of no places, or with a number no mix can follow.
+
+**How much a sound matters** is how loud it is where the listener is, as resting works it out, and what the game says over that, in decibels. What stands before it and its ring are left out of it.
+
+- **What it is**: `matters` in an [event sound](#event-sounds) or a [driven one](#driven-sounds), 0 unless it says.
+- **What the game says now**: an `Audio::MattersComponent` on a presentation entity, which holds for all that is heard from it and from what is under it. A loop follows it each frame; a sound that is played once takes it as it starts. In code it is `AudioSystem::SetMatters`.
+- All that can be heard lies within some 72 dB, so one that matters by 80 is before all of which nothing is said. It is held to 120 either way.
+
+**Who has a place** is settled in each `Update`:
+
+- **One with a place counts for `keepDecibels` more** than one that comes for it, in each rank, so two much alike do not take turns. Of two the same, the lower slot has it, which is the same one every run.
+- **None changes more than twice a second.** One that has changed may not rise for a second, and if it falls again within that second it is left out. One that the game raises, or that could not be heard before, is not held to that and has its place at once.
+- **A sound's rank is eased**, over `easeSeconds` from nothing to all of it, its ring and its echoes with it. One left out is out of the mix within that time, to a frame or two, and until then is mixed besides those with places.
+- **One that starts** waits for the `Update` after its `Play`, and is then heard from its first sample, uneased, so a shot keeps its attack. With no `Update` it is not heard. One refused a place ends when it would have, and comes in where it would have been if a place is free before that.
+- **What cannot be heard asks for no place**, whatever the game says. But here those sounds are weighed together: where they add up to more than the mark, only the quietest that together stay under it rest, and the others ask for what places are left.
+  A thousand at 61 dB under fill the 32 places, lowered as those are, some 20 dB under what they all would be: a crowd is better one loop.
+- **What is not ranked**: the buses not named, music and what is fed (`PlayStream`), which cannot rest. What a sound sends to a room or an echo takes no place, and goes with it. A [duck rule](#giving-way) lowers a bus after all this, and changes no order.
+  Each layer of a driven sound has its own place. Captions are as they were.
+
+`ranks` in the console says each sound's rank, how loud it is, how much it matters and how far off it is (`AudioSystem::Ranked`).
+
+The mix costs what the places do. An update's cost, with 1,000 sounds that could all be heard, is a [benchmark](build-and-gates.md#benchmark) of the suite's.
 
 ### Music
 
@@ -371,6 +412,7 @@ simulation, a clip, a sequence, a tag taken or let go, or a game's own code.
 | `minDistance`, `maxDistance` | The falloff, when the sound is placed (defaults 100 and 20 000). |
 | `occlusion` | How muffled it is while something but the entity's own body stands before it (default 0, never asked). |
 | `room` | How much of it rings in the [room](#rooms) (default 1). |
+| `matters` | How much it [matters to play](#the-sounds-that-matter-first), in decibels over how loud it is (default 0). |
 | `caption` | Its words for whoever cannot hear it, a key of the string tables ([subtitles](ui.md#subtitles)). |
 | `speaker` | Who says it, for a line on the voice bus: a key of the string tables, or a name. |
 
@@ -437,6 +479,7 @@ A vehicle's engine, a thruster and a door's motor are each a loop that follows h
 | `bus`, `minDistance`, `maxDistance` | As an event sound's. |
 | `easeSeconds` | How long what is heard takes to follow the drive from 0 to 1 (default 0.25). |
 | `doppler`, `occlusion`, `room` | The factor, the strength and how much of it rings in the [room](#rooms) (default 1 each). |
+| `matters` | As an event sound's. |
 
 A game puts an `Audio::DrivenSoundComponent` on a presentation entity: the definition's name in `sound`,
 the `drive` it sets each frame, held to 0 to 1, and a `volume` and a `muffle` of its own.
@@ -557,7 +600,7 @@ callbacks loses the line, never the count or the mix.
 The smoke test fails
 when it is not zero, since each is a sound the player would not hear.
 `AudioCounters` (`Counters`) counts the sounds started on each bus, the sounds that failed, the
-times what stands before a sound was asked, and how many sounds [rest](#sounds-nobody-hears) now.
+times what stands before a sound was asked, and how many sounds [rest](#sounds-nobody-hears) now, those left out by their [rank](#the-sounds-that-matter-first) among them.
 
 ## Using it
 
@@ -758,6 +801,7 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
 
 ## Limits and open work
 
+- An event's sound placed by `at` has what its definition says it [matters](#the-sounds-that-matter-first) and nothing of its entity's: it names the simulation's, and what matters is said of presentation's.
 - One ray decides whether a sound is occluded, by any body: a crate as a wall, and no sound bends round a
   corner; the ease alone softens it. The layers of a driven sound are asked about apart.
 - A sound that comes from inside a body it is not known to be part of (an authored entity in a building) is
@@ -797,13 +841,14 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 - `source/engine/audio/include/jettison/audio/AudioSystem.h`: buses, sources, music and
   playlists, falloff, the listener, output, `Mix`, counters.
 - `source/engine/audio/include/jettison/audio/EventSounds.h`: `EventSound` and `EventSounds`.
-- `source/engine/audio/include/jettison/audio/SoundSources.h`: `SoundComponent` and
+- `source/engine/audio/include/jettison/audio/SoundSources.h`: `SoundComponent`, `MattersComponent` and
   `SoundSources`.
 - `source/engine/audio/include/jettison/audio/DrivenSounds.h`: `DrivenSound`,
   `DrivenSoundComponent` and `DrivenSounds`.
 - `source/engine/audio/include/jettison/audio/LightSounds.h`: `UpdateLightSounds`.
 - `source/engine/audio/include/jettison/audio/DuckRules.h`: the duck rules' definitions; `src/DuckNode.h`, what
   lowers the buses in the mix.
+- `source/engine/audio/include/jettison/audio/SoundRanks.h`: the ranks' definition; `tests/RankTests.cpp`, their suite.
 - `source/engine/audio/src/PitchResampler.h`: what the mixer pitches a sound with, miniaudio's own sums in less time.
 - `source/engine/audio/include/jettison/audio/Rooms.h`: the rooms' definitions, their doors, and what is heard of them where the listener is;
   `src/RoomNode.h`, the three heard in the mix.

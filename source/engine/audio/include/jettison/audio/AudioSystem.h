@@ -103,6 +103,32 @@ struct DuckRule
 	float releaseSeconds{1.0f};
 };
 
+// A rank of sounds: how many it has places for, and how far they go down, their rings with them.
+struct SoundRank
+{
+	std::uint32_t places{0};
+	float decibels{0.0f};
+};
+
+// Of the sounds on some buses that could be heard at once, what matters most: the first rank's places
+// go to those that matter most, the next's to the next, and what is past the last is left out of the
+// mix (AudioSystem::Update). A definition (audio/SoundRanks.h).
+struct SoundRanks
+{
+	std::vector<Bus> buses;
+	std::vector<SoundRank> ranks;
+
+	// How much louder one with a place counts than one that comes for it.
+	float keepDecibels{3.0f};
+
+	// How long a sound takes to ease from none to all of itself, and within which one left out is gone.
+	float easeSeconds{0.3f};
+};
+
+// The most a sound is said to matter, or not to (AudioSystem::SetMatters), in decibels: past all that
+// can be heard, whatever its volume.
+inline constexpr float kMostMatters = 120.0f;
+
 // How a room sounds: a definition (audio/Rooms.h).
 using RoomSound = Acoustics::RoomSound;
 
@@ -158,6 +184,10 @@ struct AudioOptions
 	// those lowering it, apart from its volume, which BusVolume gives as it was set. With none the mix
 	// is left as it is, to the bit.
 	std::vector<DuckRule> duckRules{};
+
+	// For as long as the system lives, as SoundRanksOf reads them. With no ranks every sound is mixed
+	// as it is, to the bit.
+	SoundRanks soundRanks{};
 };
 
 // Counts since the system was made but where one says otherwise, for the tests and the smoke test.
@@ -178,7 +208,8 @@ struct AudioCounters
 	// Sounds that an echo comes back of now (SetEchoes).
 	std::size_t echoing{0};
 
-	// Sounds playing that cannot be heard, and so are left out of the mix (Update).
+	// Sounds playing that cannot be heard, or that the ranks have no place for, and so are left out of
+	// the mix (Update).
 	std::size_t resting{0};
 };
 
@@ -209,6 +240,24 @@ struct WordedSound
 
 	// Where it is, for a positioned sound.
 	std::optional<glm::dvec3> position;
+};
+
+// A sound that the ranks hold for (AudioSystem::Ranked).
+struct RankedSound
+{
+	SourceHandle source;
+	std::string_view path;
+
+	// Its rank, 0 the first; none for one with no place. And whether it is mixed, which one that has
+	// lost its place is until it has eased out.
+	std::optional<std::size_t> rank;
+	bool mixed{false};
+
+	// How loud it is where the listener is, in decibels of full scale (0), and how much it matters over
+	// that; and how many metres off it is, for a positioned one.
+	float decibels{0.0f};
+	float matters{0.0f};
+	std::optional<float> metres;
 };
 
 // The most sounds asked about in an Update, whatever the number playing (SetObstruction).
@@ -389,6 +438,16 @@ class AudioSystem
 	// by radio, say, or within a helmet. A flat sound rings in none.
 	void SetRoomShare(SourceHandle source, float share);
 
+	// How much a sound matters to play, in decibels over how loud it is, held to kMostMatters either
+	// way: 0, as it starts. Where more sounds than the ranks have places for
+	// (AudioOptions::soundRanks), the loudest and those that matter most have them. One it is raised
+	// for has its place in the next Update, whatever it had before.
+	void SetMatters(SourceHandle source, float decibels);
+
+	// The sounds the ranks hold for, by rank, what matters most first, and those with no place last: as
+	// the last Update had them. None without ranks.
+	std::vector<RankedSound> Ranked() const;
+
 	// What says whether something stands before a sound; none, as the system starts, and nothing does.
 	// Each Update asks it about kObstructionsAnUpdate sounds at most, of those with an occlusion that
 	// are playing: every one in turn, the nearest first. Called on the main thread, from Update alone.
@@ -436,7 +495,8 @@ class AudioSystem
 	// nears its end. A sound that cannot be heard, whether for its volume, its bus's, its distance or
 	// how little is left in its file, rests: it is left out of the mix and costs it nothing, ends when
 	// it would have, and is back where it would have been in the first Update in which it can be heard.
-	// Music and what is fed (PlayStream) are always mixed.
+	// Music and what is fed (PlayStream) are always mixed. With ranks, a sound on their buses has its
+	// place from here, and one that starts is not mixed before the Update after its Play.
 	void Update();
 
 	// With no device, mixes the next frames of output into the buffer, interleaved stereo float, and

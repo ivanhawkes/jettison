@@ -43,6 +43,8 @@ std::string_view ProblemOf(const DrivenSound &sound)
 	}
 	if (!FromZero(sound.easeSeconds))
 		return "has an ease that is not a number of seconds from 0";
+	if (!std::isfinite(sound.matters))
+		return "matters by what is not a number of decibels";
 	return {};
 }
 
@@ -123,6 +125,7 @@ void DrivenSounds::Update(const entt::registry &registry, AudioSystem &audio, do
 		                    : drive;
 
 		const Scene::Carried carried = Scene::CarriedBy(registry, entity);
+		const float matters = sound.matters + MattersOf(registry, entity);
 		for (std::size_t index = 0; index < sound.layers.size(); ++index)
 		{
 			const DrivenLayer &layer = sound.layers[index];
@@ -132,7 +135,7 @@ void DrivenSounds::Update(const entt::registry &registry, AudioSystem &audio, do
 				    layer.sound, sound.bus, glm::dvec3{world.matrix[3]}, true,
 				    {sound.minDistance, sound.maxDistance, Falloff{}.rolloff}, volume, kFadeSeconds));
 			const SourceHandle source = playing.sources[index];
-			Follow(audio, source, world.matrix, carried, sound.occlusion, sound.room);
+			Follow(audio, source, world.matrix, carried, sound.occlusion, sound.room, matters);
 			audio.SetDoppler(source, sound.doppler);
 			audio.SetMuffle(source, component.muffle);
 			audio.SetPitch(source, std::lerp(layer.restPitch, layer.fullPitch, playing.drive));

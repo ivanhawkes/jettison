@@ -1,5 +1,6 @@
 #include <jettison/audio/AudioSystem.h>
 
+#include "Decibels.h"
 #include "DuckNode.h"
 #include "EchoNode.h"
 #include "MiniaudioAllocator.h"
@@ -22,6 +23,7 @@
 #include <format>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -58,6 +60,10 @@ constexpr ma_uint64 kUnheardFrames = ma_uint64{2} * kVolumeEaseFrames;
 // which a quiet room's own noise covers where kFaintestHeard, 20 dB over it, is still there to be
 // heard.
 constexpr float kFaintestMixed = 0.001f;
+
+// How long after it has changed rank a sound may not rise, and is left out if it falls again: so none
+// changes more than twice in a second.
+constexpr ma_uint64 kRankHoldFrames = kMixRate;
 
 // How finely it is known how loud the rest of a file is: a tenth of a second.
 constexpr std::size_t kLoudnessFrames = kMixRate / 10;
@@ -1047,6 +1053,24 @@ struct Source
 	ma_uint64 startedAt{0};
 	std::int64_t behind{0};
 
+	// How much it matters, in decibels and as a gain (AudioSystem::SetMatters).
+	float matters{0.0f};
+	float weight{1.0f};
+
+	// Its rank, none for no place, and the one it is given in this Update; how loud it was found; what
+	// its rank lets through of it now; and when it last changed rank.
+	std::optional<std::size_t> rank;
+	std::optional<std::size_t> given;
+	float loudness{0.0f};
+	float let{1.0f};
+	std::optional<ma_uint64> changedAt;
+
+	// Whether no Update has seen it yet, and whether it may have any place at once, whenever it last
+	// changed: as it starts, is heard again, or is raised.
+	bool fresh{false};
+	bool excused{false};
+	bool unheard{false};
+
 
 	void ApplyMuffle() const
 	{
@@ -1130,6 +1154,10 @@ class AudioState
 		m_engineMade = true;
 		m_device = device;
 		m_sampleRate = ma_engine_get_sample_rate(&m_engine);
+		m_ranks = options.soundRanks;
+		m_keep = static_cast<float>(Amplitude(double{m_ranks.keepDecibels}));
+		for (const SoundRank &rank : m_ranks.ranks)
+			m_lets.push_back(static_cast<float>(Amplitude(-double{rank.decibels})));
 
 		for (const Bus bus : kBuses)
 		{
@@ -1620,7 +1648,7 @@ class AudioState
 	// be let out when they next mix.
 	void ApplyVolume(Source &source) const
 	{
-		float volume = source.resting || source.restsAt ? 0.0f : source.volume;
+		float volume = source.resting || source.restsAt ? 0.0f : source.volume * source.let;
 		if (source.positioned)
 			volume *= TaperAt(source, DistanceOf(source));
 		ma_sound_set_volume(source.pSound.get(), volume);
@@ -1671,7 +1699,8 @@ class AudioState
 	}
 
 
-	// Starts a sound made and placed, or puts it at rest where it cannot be heard as it starts.
+	// Starts a sound made and placed, or puts it at rest where it cannot be heard as it starts, or
+	// until the next Update has given it a place.
 	void Begin(Source &source)
 	{
 		source.length = LengthOf(source);
@@ -1680,17 +1709,26 @@ class AudioState
 		{
 			source.pLoudest = LoudestOf(source);
 			source.startedAt = source.countedTo = ma_engine_get_time_in_pcm_frames(&m_engine);
-			if (Unheard(source))
+			source.fresh = source.excused = HasRanks(source);
+			if (source.fresh || LoudnessOf(source).unheard)
 				Rest(source);
 		}
 		ma_sound_start(source.pSound.get());
 	}
 
 
-	// Whether nothing of a sound from here to its end, or in its lap, can be heard at the volumes it,
-	// its bus and master are set to: one that is quiet now and swells later is not. Its ring, which can
-	// be louder than it is itself, counts as itself.
-	bool Unheard(const Source &source, bool withRing = true) const
+	struct Loudness
+	{
+		float gain{0.0f};
+		bool unheard{false};
+	};
+
+
+	// How loud a sound is where the listener is at its loudest from here to its end, or in its lap, at
+	// the volumes it, its bus and master are set to, so one that is quiet now and swells later is as
+	// loud as it will be; and whether nothing of that can be heard. Its ring, which can be louder than
+	// it is itself, counts for that as itself.
+	Loudness LoudnessOf(const Source &source, bool withRing = true) const
 	{
 		float gain = source.volume * VolumeOf(Bus::Master);
 		if (source.bus != Bus::Master)
@@ -1702,14 +1740,13 @@ class AudioState
 			const std::size_t from = source.loops || block == 0 ? 0 : block - 1;
 			gain *= from < source.pLoudest->size() ? (*source.pLoudest)[from] : 0.0f;
 		}
-		if (!source.positioned || gain < kFaintestMixed)
-			return gain < kFaintestMixed;
-		if (gain * FallOf(source) >= kFaintestMixed)
-			return false;
-		if (!withRing)
-			return true;
+		const float loudness = source.positioned && gain > 0.0f ? gain * FallOf(source) : gain;
+		if (loudness >= kFaintestMixed)
+			return {loudness, false};
+		if (!source.positioned || gain < kFaintestMixed || !withRing)
+			return {loudness, true};
 		const Ringing ringing = RingingOf(source);
-		return gain * ringing.level * ringing.heard < kFaintestMixed;
+		return {loudness, gain * ringing.level * ringing.heard < kFaintestMixed};
 	}
 
 
@@ -1809,14 +1846,177 @@ class AudioState
 	}
 
 
+	// Whether a sound's ring is asked after in this Update: one at rest has its turn.
+	bool RingAsked(const Source &source) const
+	{
+		const auto index = static_cast<std::size_t>(&source - m_sources.data());
+		return !source.resting || m_roomsChanged || index % kRingTurns == m_updates % kRingTurns;
+	}
+
+
+	// Whether the ranks hold for a sound: not one that cannot rest, having no place to come back to,
+	// nor one that fades out as it is stopped.
+	bool HasRanks(const Source &source) const
+	{
+		return source.rests && !m_ranks.ranks.empty() &&
+		       std::ranges::find(m_ranks.buses, source.bus) != m_ranks.buses.end();
+	}
+
+
+	// Gives the ranks' places to what matters most, eases each sound to what its rank lets through of
+	// it, and rests those with no place. What cannot be heard asks for none, unless there is so much of
+	// it that together it can be.
+	void RankSounds()
+	{
+		if (m_ranks.ranks.empty())
+			return;
+		const ma_uint64 now = ma_engine_get_time_in_pcm_frames(&m_engine);
+		const ma_uint64 frames = now - std::exchange(m_rankedTo, now);
+		m_candidates.clear();
+		m_crowd.clear();
+		float crowd = 0.0f;
+		for (Source &source : m_sources)
+		{
+			if (!source.pSound || !HasRanks(source))
+				continue;
+
+			// It begins now and not when it was asked for, so what was mixed since takes nothing of it.
+			if (std::exchange(source.fresh, false))
+			{
+				source.cursor = 0.0;
+				source.startedAt = source.countedTo = now;
+			}
+			else
+				CountOn(source);
+			const bool ringAsked = RingAsked(source);
+			const Loudness loudness = LoudnessOf(source, ringAsked);
+			source.loudness = loudness.gain;
+			source.unheard = loudness.unheard;
+			source.given.reset();
+			Candidate candidate{
+			    source.loudness * source.weight, 0.0f, source.rank.value_or(m_ranks.ranks.size()),
+			    ChangedLately(source, now) && !source.excused, &source};
+			if (!source.unheard)
+			{
+				m_candidates.push_back(candidate);
+				continue;
+			}
+
+			// One silent of itself, as an engine that is off, may be back at once whatever the rest do.
+			source.excused = source.excused || (ringAsked && source.loudness == 0.0f);
+			candidate.order = source.loudness * (source.rank ? m_keep : 1.0f);
+			crowd += source.loudness * source.loudness;
+			m_crowd.push_back(candidate);
+		}
+		if (crowd > kFaintestMixed * kFaintestMixed)
+			AddCrowd();
+		else
+			for (const Candidate &candidate : m_crowd)
+				candidate.pSource->excused =
+				    candidate.pSource->excused || RingAsked(*candidate.pSource);
+		GivePlaces();
+		for (Source &source : m_sources)
+			if (source.pSound && HasRanks(source))
+				TakeRank(source, now, frames);
+		for (const Candidate &candidate : m_candidates)
+			candidate.pSource->excused = false;
+	}
+
+
+	static bool ChangedLately(const Source &source, ma_uint64 now)
+	{
+		return source.changedAt && now - *source.changedAt < kRankHoldFrames;
+	}
+
+
+	// Of the sounds that cannot be heard one by one, lets go of the quietest that together still cannot
+	// be, and has the others ask for places too.
+	void AddCrowd()
+	{
+		std::ranges::sort(m_crowd, Before);
+		float gone = 0.0f;
+		for (const Candidate &candidate : std::views::reverse(m_crowd))
+		{
+			gone += candidate.order * candidate.order;
+			if (gone > kFaintestMixed * kFaintestMixed)
+				m_candidates.push_back(candidate);
+		}
+	}
+
+
+	// Rank by rank, the places to those that matter most of the sounds left. One with a place as good
+	// counts for more, so that two much alike do not take turns.
+	void GivePlaces()
+	{
+		std::span<Candidate> left{m_candidates};
+		for (std::size_t rank = 0; rank < m_ranks.ranks.size() && !left.empty(); ++rank)
+		{
+			for (Candidate &candidate : left)
+			{
+				candidate.order = candidate.importance * (candidate.rank <= rank ? m_keep : 1.0f);
+				if (candidate.held && candidate.rank > rank)
+					candidate.order = kNotYet;
+			}
+			const std::size_t places = std::min<std::size_t>(left.size(), m_ranks.ranks[rank].places);
+			std::ranges::partial_sort(left, left.begin() + static_cast<std::ptrdiff_t>(places), Before);
+			std::size_t taken = 0;
+			for (; taken < places && left[taken].order != kNotYet; ++taken)
+				left[taken].pSource->given = rank;
+			left = left.subspan(taken);
+		}
+	}
+
+
+	// One step of a sound's way to the rank it is given. One that falls twice in kRankHoldFrames goes
+	// all the way, as it could not fall a third time.
+	void TakeRank(Source &source, ma_uint64 now, ma_uint64 frames)
+	{
+		if (source.given != source.rank)
+		{
+			const bool falls = source.rank && (!source.given || *source.given > *source.rank);
+			if (falls && ChangedLately(source, now))
+				source.given.reset();
+			source.changedAt = source.excused && !falls ? std::nullopt : std::optional{now};
+			source.rank = source.given;
+		}
+		const float to = source.rank ? m_lets[*source.rank] : 0.0f;
+		if (source.resting)
+		{
+			if (!source.rank || Over(source))
+				return;
+			source.let = 0.0f;
+			Wake(source);
+		}
+		const float ease = m_ranks.easeSeconds * static_cast<float>(m_sampleRate);
+		if (source.rank)
+		{
+			const float step = static_cast<float>(frames) / ease;
+			source.restsAt.reset();
+			source.let = source.excused ? to : std::clamp(to, source.let - step, source.let + step);
+		}
+		else
+		{
+			// Silent soon enough to be out of the mix by the ease's end.
+			const float step = static_cast<float>(frames) / (ease - static_cast<float>(kUnheardFrames));
+			source.let = source.unheard ? 0.0f : std::max(source.let - step, 0.0f);
+			if (source.let == 0.0f && !source.restsAt)
+				source.restsAt = now + kUnheardFrames;
+			else if (source.restsAt && now >= *source.restsAt)
+			{
+				Rest(source);
+				return;
+			}
+		}
+		ApplyVolume(source);
+	}
+
+
 	// Silences a sound that cannot be heard, puts it at rest once it is silent, and brings one back
 	// that can be heard again.
 	void RestOrWake(Source &source)
 	{
 		CountOn(source);
-		const auto index = static_cast<std::size_t>(&source - m_sources.data());
-		const bool unheard = Unheard(
-		    source, !source.resting || m_roomsChanged || index % kRingTurns == m_updates % kRingTurns);
+		const bool unheard = LoudnessOf(source, RingAsked(source)).unheard;
 		if (source.resting)
 		{
 			if (!unheard && !Over(source))
@@ -2171,7 +2371,38 @@ class AudioState
 	};
 	Obstructed m_obstructed;
 
-	// Kept for its storage.
+	// The ranks, how much more one with a place counts, what each lets through of a sound, and the
+	// mixer's clock as they were last given.
+	SoundRanks m_ranks;
+	float m_keep{1.0f};
+	std::vector<float> m_lets;
+	ma_uint64 m_rankedTo{0};
+
+	// A sound that asks for a place: how loud it is and matters, what it is ordered by, its rank, past
+	// the last for none, and whether it changed too lately to rise.
+	struct Candidate
+	{
+		float importance{0.0f};
+		float order{0.0f};
+		std::size_t rank{0};
+		bool held{false};
+		Source *pSource{nullptr};
+	};
+
+	// The order of one that may not have the place.
+	static constexpr float kNotYet = -1.0f;
+
+
+	// Of two alike the one in the lower slot, which is the same one every run.
+	static bool Before(const Candidate &a, const Candidate &b)
+	{
+		return a.order != b.order ? a.order > b.order : a.pSource < b.pSource;
+	}
+
+
+	// Kept for their storage, as is the next.
+	std::vector<Candidate> m_candidates;
+	std::vector<Candidate> m_crowd;
 	std::vector<Asked> m_asked;
 	AudioCounters m_counters;
 
@@ -2369,7 +2600,7 @@ void AudioSystem::SetVolume(SourceHandle source, float volume)
 		return;
 	pSource->volume = volume > 0.0f ? volume : 0.0f;
 	m_pState->ApplyVolume(*pSource);
-	if (pSource->rests)
+	if (pSource->rests && !m_pState->HasRanks(*pSource))
 		m_pState->RestOrWake(*pSource);
 }
 
@@ -2470,6 +2701,42 @@ void AudioSystem::SetRoomShare(SourceHandle source, float share)
 		return;
 	pSource->roomShare = Share(share);
 	m_pState->SendToRooms(*pSource);
+}
+
+
+void AudioSystem::SetMatters(SourceHandle source, float decibels)
+{
+	Detail::Source *pSource = m_pState->Find(source);
+	if (pSource == nullptr || std::isnan(decibels))
+		return;
+	const float matters = std::clamp(decibels, -kMostMatters, kMostMatters);
+	if (matters == pSource->matters)
+		return;
+	pSource->excused = pSource->excused || matters > pSource->matters;
+	pSource->matters = matters;
+	pSource->weight = static_cast<float>(Amplitude(double{matters}));
+}
+
+
+std::vector<RankedSound> AudioSystem::Ranked() const
+{
+	std::vector<RankedSound> ranked;
+	for (std::uint32_t index = 1; index < m_pState->m_sources.size(); ++index)
+	{
+		const Detail::Source &source = m_pState->m_sources[index];
+		if (!source.pSound || !m_pState->HasRanks(source))
+			continue;
+		RankedSound &sound = ranked.emplace_back(
+		    SourceHandle{index, source.generation}, source.path, source.rank, !source.resting,
+		    static_cast<float>(kDecibelsADecade) * std::log10(source.loudness), source.matters);
+		if (source.positioned)
+			sound.metres = m_pState->DistanceOf(source);
+	}
+	const std::size_t none = m_pState->m_ranks.ranks.size();
+	std::ranges::stable_sort(
+	    ranked, {}, [&](const RankedSound &sound)
+	    { return std::pair{sound.rank.value_or(none), -(sound.decibels + sound.matters)}; });
+	return ranked;
 }
 
 
@@ -2583,13 +2850,14 @@ void AudioSystem::SetListener(
 
 void AudioSystem::Update()
 {
+	m_pState->RankSounds();
 	std::vector<Detail::Source> &sources = m_pState->m_sources;
 	for (std::uint32_t index = 1; index < sources.size(); ++index)
 	{
 		Detail::Source &source = sources[index];
 		if (!source.pSound)
 			continue;
-		if (source.rests)
+		if (source.rests && !m_pState->HasRanks(source))
 			m_pState->RestOrWake(source);
 
 		// A looping sound is never at its end; one that ended, or would have by now at rest, or that

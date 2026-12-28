@@ -60,6 +60,10 @@ struct DrivenSound
 	float doppler{1.0f};
 	float occlusion{1.0f};
 	float room{1.0f};
+
+	// How much it matters to play, in decibels (AudioSystem::SetMatters), under what its entity's
+	// MattersComponent adds.
+	float matters{0.0f};
 };
 
 inline constexpr std::string_view kDrivenSoundDirectory = "defs/driven-sounds";

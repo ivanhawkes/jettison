@@ -1039,6 +1039,13 @@ So has the network's records: a server's turn for 64 sessions that each know 1,0
 build/clang-release/source/engine/net/jettison_net_tests --no-skip -tc='Records benchmark*'
 ```
 
+And the ranks of sounds: an update of 1,000 that could all be heard, and 10 ms of their mix, with ranks and without, each the least of 1,000
+([audio](audio.md#the-sounds-that-matter-first)).
+
+```bash
+build/clang-release/source/engine/audio/jettison_audio_tests --no-skip -tc='Ranks benchmark*'
+```
+
 ## Profiling
 
 A hitch, a frame now and then that takes far longer than the rest, is found without a profiler and in any build: `log frames debug` in the

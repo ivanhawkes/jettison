@@ -82,6 +82,7 @@
 #include <jettison/audio/DuckRules.h>
 #include <jettison/audio/LightSounds.h>
 #include <jettison/audio/Rooms.h>
+#include <jettison/audio/SoundRanks.h>
 
 namespace Jettison::App
 {
@@ -873,6 +874,11 @@ Application::Application(
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    { ShowRooms(console, arguments); });
 	m_console.RegisterCommand(
+	    "ranks",
+	    "Says which sounds the ranks have places for now and which they leave out, what matters most "
+	    "first",
+	    [this](Console::Console &console, std::span<const std::string>) { SayRanks(console); });
+	m_console.RegisterCommand(
 	    "locomotion",
 	    "Sets the velocity, in metres a second on its model's axes (forward +Z), that the blend spaces "
 	    "of the scene's entity of that id play by, or takes it away: locomotion <entity> <x> <y> <z> | "
@@ -1138,7 +1144,7 @@ void Application::RegisterFrameSystems()
 	     Access::Of<
 	         WorldTransformComponent, Scene::CameraPoseComponent, Scene::SequencePlayerComponent,
 	         Scene::SimProxyComponent, ParentComponent, Animation::LocomotionComponent,
-	         Cues::TagsComponent, Scene::RoomComponent>()
+	         Cues::TagsComponent, Scene::RoomComponent, Audio::MattersComponent>()
 	         .Writing<Scene::ParticleEmitterComponent>(),
 	     {"light.sounds", "scene.update"},
 	     [this](entt::registry &registry, double) { DeliverCues(registry); }});
@@ -1150,7 +1156,7 @@ void Application::RegisterFrameSystems()
 	     Access::Of<
 	         WorldTransformComponent, Scene::CameraPoseComponent, Scene::SequencePlayerComponent,
 	         Scene::SimProxyComponent, ParentComponent, Scene::PlacementComponent,
-	         Audio::DrivenSoundComponent, Cues::TagsComponent>()
+	         Audio::DrivenSoundComponent, Audio::MattersComponent, Cues::TagsComponent>()
 	         .Writing<Audio::SoundComponent>(),
 	     {"cues.deliver"},
 	     [this](entt::registry &registry, double deltaTime) { UpdateAudio(registry, deltaTime); }});
@@ -1650,6 +1656,7 @@ void Application::InitResources()
 	Host::RegisterWorldContentTypes();
 	Audio::RegisterTypes();
 	Audio::RegisterDuckRules();
+	Audio::RegisterSoundRanks();
 	Audio::RegisterRooms();
 	RegisterModTypes();
 	m_registrationClosed.emplace();
@@ -1797,10 +1804,13 @@ void Application::InitAudio()
 	if (m_arguments.smokeTest || m_arguments.noSound)
 		options.output = m_arguments.frameStep > 0.0 ? Audio::Output::None : Audio::Output::Null;
 	m_mixesFrames = options.output == Audio::Output::None;
-	Sim::DefinitionRegistry duckRules(m_assets);
-	duckRules.Load<Audio::DuckRule>(
+	Sim::DefinitionRegistry mixRules(m_assets);
+	mixRules.Load<Audio::DuckRule>(
 	    Audio::kDuckRuleDirectory, Serialise::FormatVersion{Audio::kDuckRuleVersion});
-	options.duckRules = Audio::DuckRules(duckRules);
+	mixRules.Load<Audio::SoundRanks>(
+	    Audio::kSoundRanksDirectory, Serialise::FormatVersion{Audio::kSoundRanksVersion});
+	options.duckRules = Audio::DuckRules(mixRules);
+	options.soundRanks = Audio::SoundRanksOf(mixRules);
 	m_pAudio = std::make_unique<Audio::AudioSystem>(m_assets, options);
 	for (const Audio::Bus bus : Audio::kBuses)
 		m_pAudio->SetBusVolume(bus, SettingVolume(Audio::BusName(bus)));
@@ -2966,6 +2976,27 @@ void Application::ShowRooms(Console::Console &console, std::span<const std::stri
 		        room.sound.seconds));
 	if (heard.empty())
 		console.Print("no room");
+}
+
+
+void Application::SayRanks(Console::Console &console) const
+{
+	const std::vector<Audio::RankedSound> ranked =
+	    m_pAudio ? m_pAudio->Ranked() : std::vector<Audio::RankedSound>{};
+	if (ranked.empty())
+		console.Print("no sound that ranks hold for");
+	for (const Audio::RankedSound &sound : ranked)
+	{
+		const std::string place = sound.rank    ? std::format("rank {}", *sound.rank + 1)
+		                          : sound.mixed ? "going"
+		                                        : "left out";
+		const std::string metres =
+		    sound.metres ? std::format(", {:.0f} m off", *sound.metres) : std::string{};
+		console.Print(
+		    std::format(
+		        "{}: {} at {:.0f} dB, matters {:+.0f}{}", place, sound.path, sound.decibels,
+		        sound.matters, metres));
+	}
 }
 
 

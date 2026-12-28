@@ -22,9 +22,11 @@ jettison_add_module(audio
 		include/jettison/audio/EventSounds.h
 		include/jettison/audio/LightSounds.h
 		include/jettison/audio/Rooms.h
+		include/jettison/audio/SoundRanks.h
 		include/jettison/audio/SoundSources.h
 	SOURCES
 		src/AudioSystem.cpp
+		src/Decibels.h
 		src/DrivenSounds.cpp
 		src/DuckNode.cpp
 		src/DuckNode.h
@@ -40,11 +42,13 @@ jettison_add_module(audio
 		src/RoomNode.cpp
 		src/RoomNode.h
 		src/Rooms.cpp
+		src/SoundRanks.cpp
 		src/SoundSources.cpp
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/AudioTests.cpp
 		tests/EchoTests.cpp
+		tests/RankTests.cpp
 		tests/RoomTests.cpp
 	PUBLIC_LIBRARIES
 		EnTT::EnTT

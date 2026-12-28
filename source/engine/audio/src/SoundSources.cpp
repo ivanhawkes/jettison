@@ -40,7 +40,7 @@ void SoundSources::Update(entt::registry &registry, AudioSystem &audio)
 	{
 		Follow(
 		    audio, source, world.matrix, Scene::CarriedBy(registry, entity), component.occlusion,
-		    component.room);
+		    component.room, MattersOf(registry, entity));
 		audio.SetDoppler(source, component.bus == Bus::Voice ? 0.0f : component.doppler);
 		audio.SetMuffle(source, component.muffle);
 	};

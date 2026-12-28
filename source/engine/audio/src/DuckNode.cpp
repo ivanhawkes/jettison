@@ -1,5 +1,7 @@
 #include "DuckNode.h"
 
+#include "Decibels.h"
+
 #include <algorithm>
 #include <cmath>
 #include <type_traits>
@@ -12,16 +14,7 @@ namespace
 // and half a cycle of the lowest voice is well within this.
 constexpr double kPeakSeconds = 0.02;
 
-// A tenfold amplitude.
-constexpr double kDecibelsADecade = 20.0;
-
 constexpr std::size_t kInputs = DuckNode::kRoomsInput + 1;
-
-
-double Amplitude(double decibels)
-{
-	return std::pow(10.0, decibels / kDecibelsADecade);
-}
 } // namespace
 
 

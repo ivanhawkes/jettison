@@ -49,6 +49,8 @@ std::string ProblemOf(const EventSound &sound)
 		return "a sound answers a cue or loops while its tags hold, and is one of them";
 	if (sound.sounds.empty() || std::ranges::any_of(sound.sounds, &std::string::empty))
 		return "names no sound file, or an empty one";
+	if (!std::isfinite(sound.matters))
+		return "matters by what is not a number of decibels";
 	for (const std::vector<std::string> *pTags : {&sound.all, &sound.any, &sound.none})
 		for (const std::string &tag : *pTags)
 			if (!Cues::IsName(tag))
@@ -161,6 +163,7 @@ void RegisterTypes()
 		    .Field<&EventSound::maxDistance>("maxDistance", Attribute::Saved)
 		    .Field<&EventSound::occlusion>("occlusion", Attribute::Saved)
 		    .Field<&EventSound::room>("room", Attribute::Saved)
+		    .Field<&EventSound::matters>("matters", Attribute::Saved)
 		    .Field<&EventSound::caption>("caption", Attribute::Saved)
 		    .Field<&EventSound::speaker>("speaker", Attribute::Saved);
 		RegisterType<DrivenLayer>("Audio.DrivenLayer")
@@ -179,7 +182,8 @@ void RegisterTypes()
 		    .Field<&DrivenSound::easeSeconds>("easeSeconds", Attribute::Saved)
 		    .Field<&DrivenSound::doppler>("doppler", Attribute::Saved)
 		    .Field<&DrivenSound::occlusion>("occlusion", Attribute::Saved)
-		    .Field<&DrivenSound::room>("room", Attribute::Saved);
+		    .Field<&DrivenSound::room>("room", Attribute::Saved)
+		    .Field<&DrivenSound::matters>("matters", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
@@ -281,6 +285,7 @@ std::size_t EventSounds::Answer(std::string_view listened, const Cues::Cue &cue,
 		             : hearing.audio.PlayFlat(file, sound.bus, false, volume);
 		hearing.audio.SetOcclusion(source, sound.occlusion, emitter);
 		hearing.audio.SetRoomShare(source, sound.room);
+		hearing.audio.SetMatters(source, sound.matters + MattersOf(hearing.scene, cue.entity));
 		hearing.audio.SetWords(source, {sound.caption, sound.speaker});
 		started += source != SourceHandle{} ? 1 : 0;
 	}
@@ -310,6 +315,7 @@ void EventSounds::UpdateLoops(const entt::registry &scene, AudioSystem &audio)
 		{
 			const SourceHandle source = audio.PlayFlat(Take(loop), sound.bus, true, sound.volume);
 			audio.SetWords(source, {sound.caption, sound.speaker});
+			audio.SetMatters(source, sound.matters);
 			m_looping[{index, entt::null}] = source;
 		}
 		for (const entt::entity entity : scene.view<const Cues::TagsComponent>())
@@ -327,7 +333,7 @@ void EventSounds::UpdateLoops(const entt::registry &scene, AudioSystem &audio)
 			}
 			Follow(
 			    audio, playing->second, world, Scene::CarriedBy(scene, entity), sound.occlusion,
-			    sound.room);
+			    sound.room, sound.matters + MattersOf(scene, entity));
 		}
 	}
 }

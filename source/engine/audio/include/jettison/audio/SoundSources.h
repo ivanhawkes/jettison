@@ -34,6 +34,14 @@ struct SoundComponent
 	std::string speaker{};
 };
 
+// What a game says of an entity now: how much what is heard from it, and from all under it, matters to
+// play, in decibels over how loud it is (AudioSystem::SetMatters), on top of what each sound's own
+// definition says. One who threatens the player, say. A plain component; the nearest one up counts.
+struct MattersComponent
+{
+	float decibels{0.0f};
+};
+
 // Plays the presentation world's SoundComponents, each from its entity's world transform
 // (Scene::WorldTransformComponent): a source starts when an entity gains the component, follows it
 // each frame, its volume, its muffle and its velocity (Scene::CarriedBy) too, and stops when the entity

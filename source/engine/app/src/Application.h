@@ -287,6 +287,9 @@ class Application final : private Shell
 	// The console's rooms command: the rooms heard at the camera said, or their boxes drawn or not.
 	void ShowRooms(Console::Console &console, std::span<const std::string> arguments);
 
+	// The console's ranks command: every sound the ranks hold for, and its place.
+	void SayRanks(Console::Console &console) const;
+
 	// The console's locomotion command: the velocity, on its model's axes, the blend spaces of the
 	// scene's entity of that id play by (Animation::LocomotionComponent), or none by off. Throws,
 	// saying why, for an entity the scene lacks or a velocity that is not three numbers.
