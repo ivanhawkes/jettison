@@ -785,7 +785,8 @@ session hours long animates as smoothly as its first minute.
 A program's descriptor, `assets/shaders/<program>.program.yaml`, lists its parameters (vec4s, with
 defaults), its texture slots (each with a fallback: white, black or a flat normal), its blend,
 opaque or transparent, whether its back faces are drawn (`doubleSided`, glass's; [alpha-tested
-materials](#alpha-tested-materials)), and how a [reflection's ray](#reflections-by-rays) reads what it hits of it (`hit`). A material is checked against its program when it loads, not when it draws.
+materials](#alpha-tested-materials)), whether what is seen stands behind its geometry, at a depth that a prepass of its own lays (`laysDepth`,
+[pictures of trees](#pictures-of-trees)' `<program>_prepass`), and how a [reflection's ray](#reflections-by-rays) reads what it hits of it (`hit`). A material is checked against its program when it loads, not when it draws.
 A parameter may declare `range: [min, max]`, the least and greatest of each of its first
 `components` (1 to 4, default 4): a material's value, or an animated parameter's `from` or `to`,
 outside it, or any component not finite, is refused naming the material file and the parameter
@@ -2575,11 +2576,11 @@ A [tree](trees.md#a-trees-file) is one draw on the CPU, of the one mesh it is fa
   by [meshlets](#drawing-meshlets) with a row of workgroups for each time the part stands in each tree. The task stage culls a row's meshlets, and the mesh stage
   puts them, by the place it reads from the part's own meshlet buffer (`TreePlaceAt`). So nothing is kept a branch for each tree, and the order drawn is fixed. Their cut is twice
   as coarse as other models' (`kTreeCut`), and so is the one mesh's: among so many leaves it is not seen from within, and from far off they are a little larger.
-- **Far off, by its one mesh,** which goes on simplifying as a tree of leaves (`leaves`) down to a few triangles. It takes over where its own leaves are 4 to 3 pixels
-  across (`TreePartsShare`), the two dithered into each other as [levels](#fading-in-what-loads-late) are.
-- **Rays and the cascades meet the one mesh** at any distance: one structure a kind, one instance a tree. What rays start from a part is lifted by how large
-  the mesh's leaves are (`Model::m_grain`), or the tree would shade itself where the two differ.
-- **Where meshlets are off** a tree is its one mesh at any distance, and still.
+- **Far off, by [its pictures](#pictures-of-trees),** a square a tree. They take over where the one mesh's leaves would be 4 to 3 pixels across (`TreePartsShare`), 36 to 47 m off
+  at 1440p, the two dithered into each other as [levels](#fading-in-what-loads-late) are.
+- **Rays and the cascades meet the one mesh** at any distance: one structure a kind, one instance a tree. It goes on simplifying as a tree of leaves (`leaves`) down to a few triangles.
+  What rays start from a part or a picture is lifted by how large the mesh's leaves are (`Model::m_grain`), or the tree would shade itself where the two differ.
+- **Where meshlets are off** a tree is its one mesh at any distance, and still. So is a tree with an outline once it is far off, as a picture marks no stencil.
 - **The wind** is [the grass's](#plants), field and moment, and one rule of a place in a tree (`TreeCarried`, `include/wind.glsl`) that every vertex of every part asks, so nothing comes apart: the whole leans by
   its height and comes back slowly, and a limb swings by how far it is from the trunk, by a phase of the side it is on. A branch's own vertices flutter besides (`LeafFlutter`). A tree's turn about its trunk sets it
   apart from its neighbours. The last frame's place is the same rule with the last frame's wind. A meshlet is culled where the wind has it, its bounds let out by the most it is stretched (`TreeSlack`). It sways from
@@ -2593,11 +2594,43 @@ and grass included:
 | View | Triangles | Prepass, both halves | Opaque | Sun's maps, where not by rays | Ambient occlusion |
 | --- | --- | --- | --- | --- | --- |
 | Standing in it | 4.6 million | 3.6 | 8.4 | 4.1 | 5.1 |
-| From 30 m up at its edge | 4.3 million | 3.5 | 6.8 | 2.9 | 3.2 |
+| From 30 m up at its edge | 1.6 million | 2.8 | 5.8 | 2.9 | 3.1 |
 
 The same views with no trees are 0.4 and 1.6 of the two passes. The wind is 0.4 ms of them. The first of it took 4.8 and 17.8 within, and 7.2 and 28.8 at the edge: what a vertex hands on
 ([above](#drawing-meshlets)) was the most of that, then the cut. On the CPU a thousand trees are some 1 ms. The aim within is 4 ms of prepass, opaque and shadows together
-([J173](kanban/01-to-do/rendering/p2-ft-j173-trees-from-parts.md)); the edge's 2.5 is [J136d](kanban/01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md)'s.
+([J173](kanban/01-to-do/rendering/p2-ft-j173-trees-from-parts.md)); trees past the swap have [a budget of their own](#pictures-of-trees).
+
+#### Pictures of trees
+
+What the cook drew of a tree from all round it, far off (J136d). `picture.vert` puts one square a tree before the ball the tree stands in, and `include/picture.glsl` finds at each pixel what is seen there.
+
+- **The pictures** are 16 by 16 of 256 texels a side, over the upper half of an octahedron (`include/picture_frames.glsl`, which the cook compiles too). One texture has the colour, and in its alpha whether a leaf is seen,
+  a limb or nothing. The other has the normal, and how high the surface stands towards who looks.
+- **A texel is one sample of the tree and never a mean** (`Pictures.cpp`), at every level, and is read alone (`texelFetch`). The mean of a crown's normals faces whoever looks, and is lit as a wall: far
+  trees made so were a flat dark band. Limbs under 3 cm are left out, as the parts' own cut leaves them out there.
+- **A pixel takes one of the three pictures round its way,** by their shares and by a noise that temporal anti-aliasing changes, so none is blurred by another. It guesses the height twice, from coarser
+  levels, and the wind (`TreeCarried`, with no flutter) has the still tree looked up the other way.
+- **Two passes.** The program [lays its own depth](#materials-and-programs) (`laysDepth`): `picture_prepass.frag` writes depth, normal, object and motion, and `picture.frag` lights a pixel where the object IDs, which the
+  opaque pass samples for this, say that its tree is what is seen.
+- **They stream** as [other textures](#streaming-textures) do: all the wood's textures are some 50 MiB from its edge, 12 from a kilometre off and 5 from two.
+- **Rays** from a picture start 0.25 m further off it than from the one mesh, or the sunlit side is in its own shadow by a tenth.
+
+Mean brightness against the same trees drawn whole by their parts, on 2026-12-28: within 1% from the side at the swap, 2% from the wood's edge, and from 45 m over ten thousand trees within 3.4%,
+but for the furthest strip, a few hundred metres off, which is 6% too bright. The one mesh was up to 26% too bright there.
+
+**Measured** as above, the two passes together; "coarser" is the one mesh cut twice as coarsely, which was the other choice:
+
+| View | No trees | One mesh | Coarser | Pictures |
+| --- | --- | --- | --- | --- |
+| A thousand, from 30 m up at the edge, the near ones by their parts | 1.8 | 10.3 to 10.5 | 6.8 | 8.6 |
+| A thousand, all past the swap | 1.7 | 6.3 | 3.9 | 4.7 |
+| A thousand, 400 m off | 1.5 | | | 1.7 |
+| Ten thousand, from 45 m up | 1.4 | 15.1 | 10.5 | 5.8 |
+
+- **The budget** is 2.5 ms over no trees, for trees that are all past the swap. **They take 3.0.** The edge, 6.7 over, is not within it either, and most of that is trees near enough for their parts.
+- **Where the 3.0 goes:** 1.1 is the prepass, 1.6 the sun's rays, and the rest the light. Each lit pixel traces one ray, at no more cost for the way it starts. Pictures of means took 2.05, being smoother to
+  trace from and to read, and looked wrong.
+- **On the CPU** ten thousand trees are 8 ms a frame however they are drawn, as each is a draw.
 
 ### Cameras
 

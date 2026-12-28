@@ -13,7 +13,7 @@ A tree's leaves as real triangles are millions, too many to keep a copy of for e
 | Parts | A trunk, and a few branches or fronds placed many times on it. Epic says its largest tree went from 3.5 GB to 29 MB | J173 |
 | Bones for the wind | A small skeleton a tree, moved on the GPU, and still once the tree is small on the screen. No collision with players in Epic's | [One rule](rendering.md#trees) of a place in the tree instead, with no bones |
 | Detail by cluster | Triangles thinned out a small cluster at a time | [Built](rendering.md#drawing-meshlets) |
-| Voxels far off | A cluster becomes voxels of about a pixel where those err less than its triangles, each with the spread of its normals: simplified leaves vanish, and these do not | [J136d](kanban/01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md) settles it |
+| Voxels far off | A cluster becomes voxels of about a pixel where those err less than its triangles, each with the spread of its normals: simplified leaves vanish, and these do not | [Pictures](rendering.md#pictures-of-trees) instead ([J136d](kanban/01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md)) |
 | No record a tree | The furthest wood is one model of its ground | J136d |
 
 **The Chlorophyll Engine** is one developer's (Toni Macaroni), hand-written for dense forests, and is said to draw 3 to 10 million
@@ -46,7 +46,7 @@ was not read. They are made for Unreal's editor, and their file formats are not 
 1. **One tree made in Blender** by our own script: a trunk, two or three branches placed many times, and a few bones.
 2. **The engine takes parts and places,** and nothing of the tool that made them, so tools can change later. Blender's
    exporter writes one mesh for many places.
-3. **Voxels or pictures** for far off, settled with that tree (J136d).
+3. **Pictures** for far off, as they were the cheapest over ten thousand trees (J136d). Voxels were an estimate and not built.
 4. **Then a tool** to make many: The Grove if its licence allows a game, or Megaplants if they come out of Unreal cleanly.
 
 ## A tree's file
@@ -59,11 +59,13 @@ One glTF, as Blender's exporter writes a scene of it, with `tree: true` in the s
 | A skin and its joints | Left out: a skinned mesh is taken at rest. They stay in the Blender file and the source glTF, for a tree that falls or a bought one's rig |
 | `far-<mesh>` | A coarse mesh that stands for that part far off, and is not itself placed. A part without one is merged as it is |
 
-The cook makes one GLB and its [page file](rendering.md#the-meshlet-page-file) of it (`Geometry::WriteTree`):
+The cook makes one GLB and its [page file](rendering.md#the-meshlet-page-file) of it (`Geometry::WriteTree`), and [pictures of it](rendering.md#pictures-of-trees):
 
 - **Its default scene is the tree far off:** all the parts at rest, by their coarse meshes, merged into one mesh. So whatever knows nothing of trees sees a model like any other.
 - **Each part is a mesh of its own, stored once,** in a second scene, `tree-parts`: a node a part with all its places
   (`EXT_mesh_gpu_instancing`). `Geometry::ReadTree` reads it.
+- **Its pictures** are `<model>--pictures.material.yaml` beside it (`Geometry::TreePicturesPath`) and the two textures that names, drawn from its parts and their materials (`source/tools/cook/Pictures.cpp`). The beech's
+  are 18 MB, and take some 17 s on 24 threads, most of it the encoding.
 
 A scene places a tree as any model, `mesh: {model: models/trees/beech.glb}`: one entity. How it is drawn is in [rendering](rendering.md#trees).
 
