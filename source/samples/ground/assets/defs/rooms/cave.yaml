@@ -1,5 +1,7 @@
 # The cave under the hill, whose rough rock and mouth let the ring go sooner than the tunnel's concrete.
 version: 1
+walls: rock
+floor: earth
 seconds: 1.2
 bright: 0.6
 low: 1.2

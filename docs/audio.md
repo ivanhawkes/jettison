@@ -310,14 +310,37 @@ ship's [proxy](glossary.md#proxy) goes with the ship. A model may bring its own,
 
 | Field of `defs/rooms/<name>.yaml` | Meaning |
 | --- | --- |
-| `seconds` | How long a sound in it takes to fall by 60 dB: 0.05 to 30 (default 1). |
-| `bright` | What share of that its highs take, at 5 kHz: 0.05 to 1 (default 0.5). Cloth and people make a room dull, tiles bright. |
-| `low` | What share of it its lows take, at 125 Hz: 0.1 to 4 (default 1). Bare stone keeps its lows a little longer than the rest (1.2), and thin panels lose them sooner (0.6). |
+| `walls`, `floor`, `ceiling` | What each is of: a [surface](#what-a-room-is-of), by name. A floor or a ceiling left out is of what the walls are, and walls left out are an ordinary room's. |
+| `seconds` | How long a sound in it takes to fall by 60 dB: 0.05 to 30. |
+| `bright` | What share of that its highs take, at 5 kHz: 0.05 to 1. Cloth and people make a room dull, tiles bright. |
+| `low` | What share of it its lows take, at 125 Hz: 0.1 to 4. Bare stone keeps its lows a little longer than the rest (1.2), and thin panels lose them sooner (0.6). |
 | `amount` | How loud the whole ring is beside the sound that rings it, heard close to: a linear gain, 0 to 4 (default 0.4). |
-| `across` | How far apart its walls are on the whole, in metres: 0.5 to 200 (default 5). The first echo comes by it, which is what tells a cabin from a hangar before either has rung. |
+| `across` | How far apart its walls are on the whole, in metres: 0.5 to 200. The first echo comes by it, which is what tells a cabin from a hangar before either has rung. |
 
-`Audio::Rooms` refuses a definition outside those, naming it, as the scene refuses a room with no size or an `edge` that is no
+Of `seconds`, `bright`, `low` and `across`, each that is left out is [worked out](#what-a-room-is-of), and each that is written is taken as it is.
+`Audio::Rooms` refuses a definition outside those, or of a surface there is not, naming it, as the scene refuses a room with no size or an `edge` that is no
 number of metres. A room whose sound no definition has is logged once and is none.
+
+<a id="what-a-room-is-of"></a>**What a room is of.** A definition need say no more than `walls: concrete`. The rest is worked out for each room of that name, by its own boxes, so one definition does for a small store and a large one:
+
+- **How long it rings** by Eyring's formula, from its volume, its sides and what share of a sound each takes, with what a mild day's air takes besides (`Acoustics::SoundOf`). `bright` and `low` are the same at 5 kHz and 125 Hz, beside 1 kHz.
+- **How far apart its walls are** is four times its volume over its area, the mean of all the ways across it.
+- **Its sides are its boxes'**, the floor and the ceiling by each box's own up. Where one box goes on into another there is no wall, and what two share counts once. A `mouths` side takes all of a sound; a door counts as shut, however far open.
+- **What a surface takes** is `absorbs` in its `defs/surfaces/<name>.yaml`, beside what a wall of it [lets through](#through-the-wall): from 0 to 1 at 125 Hz, 1 kHz and 5 kHz. One that says nothing of it is an ordinary room's on the whole, 0.15, 0.15 and 0.2.
+- **Once**, as a room is first met, and again only as its boxes come to another size together by a hundredth. That is some 50 µs for a room of two or three boxes, in a debug build, and 12 ms for one of a hundred. A definition that writes all four is never worked out.
+
+The ground sample has a dozen surfaces, their numbers ours, rounded, with published tables for sense:
+
+| | 125 Hz | 1 kHz | 5 kHz | | 125 Hz | 1 kHz | 5 kHz |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `concrete` | 0.02 | 0.04 | 0.08 | `metal`, a sheet | 0.2 | 0.08 | 0.05 |
+| `tiles` | 0.01 | 0.02 | 0.03 | `glass`, a large pane | 0.3 | 0.12 | 0.04 |
+| `rock` | 0.04 | 0.06 | 0.1 | `plaster`, board on studs | 0.2 | 0.06 | 0.06 |
+| `tarmac` | 0.04 | 0.05 | 0.15 | `wood`, boards on battens | 0.25 | 0.1 | 0.1 |
+| `earth`, trodden | 0.15 | 0.25 | 0.45 | `carpet`, or hangings | 0.15 | 0.35 | 0.6 |
+| `grass` | 0.1 | 0.5 | 0.8 | `gravel` | 0.25 | 0.6 | 0.8 |
+
+**It is a first value.** When to [write the number](rooms-and-doors.md#when-to-write-a-rooms-numbers) is in the guide, and how near it comes in [environmental audio](environmental-audio.md#rooms-numbers-without-handwork). `rooms` in the console says the four of each room heard, to copy.
 
 **Where the listener stands.** `Rooms::At` says how much of each room is heard, all together 1 at most.
 
@@ -357,6 +380,7 @@ comes straight, as does all of it where no room has a door: the mix is then to t
 version: 1
 wallDecibels: 25   # how much quieter a sound is behind it, 0 to 120
 wallMuffle: 0.8    # and how muffled, 0 to 1
+absorbs: {low: 0.2, middle: 0.08, high: 0.05}   # what a room of it takes of a sound
 ```
 
 **Where a room is**, for this, is its boxes and nothing round them but a hand's breadth, 0.25 m: its `edge` is its ring's alone. The smallest box has the place. **A room with no door has no walls**: it is a place that rings, a wood or a yard, and what sounds in it comes straight.
@@ -880,6 +904,7 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
 - A sound rings in one room, so one in a doorway rings in the louder of the two and not in both.
 - Every box of a scene is held against every other of its sound each frame, and every door against every box: some 5 µs of the main thread for twenty of each and 50 for a hundred. Hundreds want a grid.
 - A model that comes into a scene of thousands is looked at within some frames (512 a frame), and its rooms are heard from then on.
+- What stands in a room is not counted in what is [worked out](#what-a-room-is-of), nor a door that is open.
 - A room has no single early reflections, and its walls are not looked for: a box is where it is put. A box that sticks out through a wall is heard out there.
 - What would better the rooms, in order, is in [environmental audio](environmental-audio.md#in-what-order).
 - An echo is looked for round the listener and not round the sound, so a cliff that a far shot stands under answers only by where the listener is.

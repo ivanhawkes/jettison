@@ -42,6 +42,7 @@
 #include <jettison/audio/DrivenSounds.h>
 #include <jettison/audio/EventSounds.h>
 #include <jettison/audio/Rooms.h>
+#include <jettison/audio/SurfaceSounds.h>
 #include <jettison/console/Console.h>
 #include <jettison/core/Bytes.h>
 #include <jettison/core/File.h>
@@ -74,6 +75,7 @@
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 #include <jettison/test/LogCapture.h>
+#include <jettison/test/Scratch.h>
 #include <jettison/ui/UiSystem.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -2222,11 +2224,14 @@ TEST_CASE("Ground: a clap outside, in the cave and in the tunnel is three sounds
 	Scene::SceneUpdateSystem{}.Update(scene.Registry(), 0.0f);
 	Audio::RegisterTypes();
 	Audio::RegisterRooms();
+	Audio::RegisterSurfaceSounds();
 	Sim::DefinitionRegistry definitions{files};
 	definitions.Load<Audio::EventSound>(
 	    Audio::kEventSoundDirectory, Serialise::FormatVersion{Audio::kEventSoundVersion});
-	definitions.Load<Audio::RoomSound>(
+	definitions.Load<Audio::RoomDefinition>(
 	    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
+	definitions.Load<Audio::SurfaceSound>(
+	    Audio::kSurfaceSoundDirectory, Serialise::FormatVersion{Audio::kSurfaceSoundVersion});
 	Audio::Rooms rooms{definitions};
 
 	// Where each sequence's camera goes, by its rail: in from the open, and in the room all the way.
@@ -2344,6 +2349,49 @@ TEST_CASE("Ground: a clap outside, in the cave and in the tunnel is three sounds
 	const double law = kMouth / (kMouth + 8.0 * std::numbers::pi * 10.0 * 10.0);
 	const double measured = ringFrom(mouth + 10.0 * out) / ringFrom(mouth);
 	CHECK(std::abs(10.0 * std::log10(measured / law)) < 2.0);
+}
+
+
+TEST_CASE("Ground: with its numbers left out, the tunnel is worked out to be what was set by hand")
+{
+	const Test::Scratch scratch{"rooms-worked-out"};
+	for (const char *room : {"tunnel", "cave"})
+		scratch.Put(
+		    std::string{"defs/rooms/"} + room + ".patch.yaml",
+		    "version: 1\nseconds: null\nbright: null\nlow: null\nacross: null\n");
+	Audio::RegisterRooms();
+	Audio::RegisterSurfaceSounds();
+	const auto heard = [&](bool workedOut, const glm::dvec3 &place)
+	{
+		Vfs::FileSystem files;
+		files.AddMount({"base", JETTISON_GROUND_COOKED, false});
+		if (workedOut)
+			files.AddMount({"mod", scratch.Directory(), false});
+		Scene::Scene scene;
+		scene.Load(files, "scene/main.yaml");
+		Scene::SceneUpdateSystem{}.Update(scene.Registry(), 0.0f);
+		Sim::DefinitionRegistry definitions{files};
+		definitions.Load<Audio::RoomDefinition>(
+		    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
+		definitions.Load<Audio::SurfaceSound>(
+		    Audio::kSurfaceSoundDirectory, Serialise::FormatVersion{Audio::kSurfaceSoundVersion});
+		CHECK(definitions.Names<Audio::SurfaceSound>().size() == 12);
+		return Audio::Rooms{definitions}.At(scene.Registry(), place).front().sound;
+	};
+	constexpr glm::dvec3 kTunnel{-113.8, 0.4, 10.0};
+	const Audio::RoomSound byHand = heard(false, kTunnel);
+	CHECK(byHand.seconds == 2.2f);
+	const Audio::RoomSound tunnel = heard(true, kTunnel);
+	MESSAGE("tunnel: ", tunnel.seconds, " ", tunnel.bright, " ", tunnel.low, " ", tunnel.across);
+	CHECK(tunnel.seconds == doctest::Approx(byHand.seconds).epsilon(0.1));
+	CHECK(tunnel.bright == doctest::Approx(byHand.bright).epsilon(0.1));
+	CHECK(tunnel.low == doctest::Approx(byHand.low).epsilon(0.1));
+
+	// Its boxes are a metre wider than it is, and hold a quarter more.
+	CHECK(tunnel.across == doctest::Approx(byHand.across).epsilon(0.15));
+	const Audio::RoomSound cave = heard(true, {-137.5, 1.8, 10.0});
+	MESSAGE("cave: ", cave.seconds, " ", cave.bright, " ", cave.low, " ", cave.across);
+	CHECK(cave.seconds > 1.2f);
 }
 
 

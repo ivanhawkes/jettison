@@ -232,16 +232,23 @@ std::size_t FirstHeard(const std::vector<float> &samples)
 // The rooms of definitions written for a test.
 Audio::Rooms RoomsOf(
     const std::vector<std::pair<std::string, std::string>> &files,
-    const Resource::ResourceManager *pResources = nullptr)
+    const Resource::ResourceManager *pResources = nullptr,
+    const std::vector<std::pair<std::string, std::string>> &surfaces = {})
 {
 	const Test::Scratch scratch{"room-tests"};
 	Vfs::FileSystem mounted;
 	mounted.AddMount({"scratch", scratch.Directory(), false});
 	for (const auto &[name, text] : files)
 		scratch.Put("defs/rooms/" + name + ".yaml", "version: 1\n" + text);
+	for (const auto &[name, text] : surfaces)
+		scratch.Put("defs/surfaces/" + name + ".yaml", "version: 1\n" + text);
 	Audio::RegisterRooms();
+	Audio::RegisterSurfaceSounds();
 	Sim::DefinitionRegistry definitions{mounted};
-	definitions.Load<RoomSound>(Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
+	definitions.Load<Audio::RoomDefinition>(
+	    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
+	definitions.Load<Audio::SurfaceSound>(
+	    Audio::kSurfaceSoundDirectory, Serialise::FormatVersion{Audio::kSurfaceSoundVersion});
 	return Audio::Rooms{definitions, pResources};
 }
 
@@ -666,6 +673,9 @@ TEST_CASE("Rooms: a room no room can be is refused, naming its file, and a box o
 		CHECK(refusal(text).starts_with("defs/rooms/bad: "));
 	}
 	CHECK(refusal("seconds: 1000\n") == "defs/rooms/bad: rings for 1000 seconds, not 0.05 to 30");
+	CHECK(
+	    refusal("walls: stoen\n") ==
+	    "defs/rooms/bad: is lined with 'stoen', which defs/surfaces has not");
 
 	// The longest and the shortest, the dullest and the brightest, are still a ring that ends.
 	for (const RoomSound &room :
@@ -706,6 +716,129 @@ TEST_CASE("Rooms: a room no room can be is refused, naming its file, and a box o
 	Box(scene, "cabin", {0.0, 0.0, 0.0}, {1.0, 1.0, 1.0});
 	CHECK(rooms.At(scene, glm::dvec3{std::nan("")}).empty());
 	CHECK(rooms.At(scene, glm::dvec3{0.0}).size() == 1);
+}
+
+
+TEST_CASE("Rooms: what a definition leaves out is worked out from the boxes and what they are of")
+{
+	const std::vector<std::pair<std::string, std::string>> surfaces{
+	    {"stone", "absorbs: {low: 0.02, middle: 0.04, high: 0.08}\n"},
+	    {"moss", "absorbs: {low: 0.2, middle: 0.3, high: 0.5}\n"},
+	    {"plain", "wallDecibels: 20\n"}};
+	const auto heardIn =
+	    [&](const std::string &text, const std::function<void(entt::registry &)> &place)
+	{
+		Audio::Rooms rooms = RoomsOf({{"hall", text}}, nullptr, surfaces);
+		entt::registry scene;
+		place(scene);
+		const std::span<const HeardRoom> heard = rooms.At(scene, glm::dvec3{0.0});
+		REQUIRE(heard.size() == 1);
+		return heard.front().sound;
+	};
+	const auto box = [](entt::registry &scene) { Box(scene, "hall", {}, {10.0, 3.0, 5.0}); };
+	const auto lined = [](double walls, double floor, double ceiling, double open = 0.0)
+	{
+		constexpr Acoustics::Absorption kStone{0.02f, 0.04f, 0.08f};
+		constexpr Acoustics::Absorption kMoss{0.2f, 0.3f, 0.5f};
+		return Acoustics::SoundOf(
+		    1200.0, std::array{
+		                Acoustics::Lining{360.0 - open, walls > 0.0 ? kMoss : kStone},
+		                Acoustics::Lining{200.0, floor > 0.0 ? kMoss : kStone},
+		                Acoustics::Lining{200.0, ceiling > 0.0 ? kMoss : kStone},
+		                Acoustics::Lining{open, {1.0f, 1.0f, 1.0f}}});
+	};
+	const auto same = [](const RoomSound &a, const RoomSound &b, double within = 1e-5)
+	{
+		CHECK(a.seconds == doctest::Approx(b.seconds).epsilon(within));
+		CHECK(a.bright == doctest::Approx(b.bright).epsilon(within));
+		CHECK(a.low == doctest::Approx(b.low).epsilon(within));
+		CHECK(a.across == doctest::Approx(b.across).epsilon(within));
+	};
+
+	// One word is enough, and none is an ordinary room's. A floor or a ceiling can be of another.
+	const RoomSound stone = heardIn("walls: stone\n", box);
+	same(stone, lined(0, 0, 0));
+	same(heardIn("walls: stone\nfloor: moss\n", box), lined(0, 1, 0));
+	same(heardIn("walls: stone\nceiling: moss\n", box), lined(0, 0, 1));
+	same(heardIn("walls: moss\nfloor: stone\nceiling: stone\n", box), lined(1, 0, 0));
+	const RoomSound ordinary = Acoustics::SoundOf(1200.0, std::array{Acoustics::Lining{760.0, {}}});
+	same(heardIn("amount: 0.4\n", box), ordinary);
+	same(heardIn("walls: plain\n", box), ordinary);
+
+	// What is written wins, to the bit, and the rest goes by what is worked out.
+	const RoomSound written =
+	    heardIn("walls: moss\nseconds: 2.2\nbright: 0.45\nlow: 1.2\namount: 0.5\nacross: 5.3\n", box);
+	CHECK(written.seconds == 2.2f);
+	CHECK(written.bright == 0.45f);
+	CHECK(written.low == 1.2f);
+	CHECK(written.amount == 0.5f);
+	CHECK(written.across == 5.3f);
+	const RoomSound some = heardIn("walls: stone\nseconds: 2.2\n", box);
+	CHECK(some.seconds == 2.2f);
+	CHECK(some.bright == stone.bright);
+	CHECK(some.across == stone.across);
+
+	// A side that stands open lets all of it out.
+	same(
+	    heardIn(
+	        "walls: stone\n",
+	        [](entt::registry &scene)
+	        {
+		        scene.get<Scene::RoomComponent>(Box(scene, "hall", {}, {10.0, 3.0, 5.0})).mouths = {
+		            "-x"};
+	        }),
+	    lined(0, 0, 0, 60.0));
+
+	// Halved, with the halves drawn a little apart or one into the other, in a turned ship far out, it
+	// is the same room: there is no wall between them.
+	const glm::dmat4 ship = glm::rotate(
+	    glm::translate(glm::dmat4{1.0}, glm::dvec3{4e7, -2e7, 1e7}), 0.7,
+	    glm::normalize(glm::dvec3{1.0, 2.0, 3.0}));
+	for (const double apart : {-4.0, 0.0, 0.3})
+	{
+		CAPTURE(apart);
+		Audio::Rooms rooms = RoomsOf({{"hall", "walls: stone\nfloor: moss\n"}}, nullptr, surfaces);
+		entt::registry scene;
+		Box(scene, "hall", {-5.0 - apart / 4.0, 0.0, 0.0}, {5.0 - apart / 4.0, 3.0, 5.0}, 1.0f, ship);
+		Box(scene, "hall", {5.0 + apart / 4.0, 0.0, 0.0}, {5.0 - apart / 4.0, 3.0, 5.0}, 1.0f, ship);
+		const std::span<const HeardRoom> heard = rooms.At(scene, glm::dvec3{ship[3]});
+		REQUIRE(heard.size() == 1);
+		same(heard.front().sound, lined(0, 1, 0), 0.05);
+	}
+}
+
+
+TEST_CASE("Rooms: a room's numbers are worked out again only as its boxes change, each room by its own")
+{
+	Audio::Rooms rooms = RoomsOf({{"hall", "amount: 0.4\n"}});
+	entt::registry scene;
+	const entt::entity small = Box(scene, "hall", {}, {2.0, 1.5, 2.0});
+	Box(scene, "hall", {50.0, 0.0, 0.0}, {10.0, 5.0, 10.0});
+	const auto seconds = [&](double x) { return rooms.At(scene, {x, 0.0, 0.0}).front().sound.seconds; };
+	const float before = seconds(0.0);
+	CHECK(seconds(50.0) > 2.0f * before);
+
+	// Turned as a ship turns it, it is the same to the bit.
+	auto &matrix = scene.get<Scene::WorldTransformComponent>(small).matrix;
+	const glm::dmat4 stood = matrix;
+	for (int step = 0; step < 50; ++step)
+	{
+		matrix = glm::rotate(glm::dmat4{1.0}, 0.1 * step, glm::dvec3{0.0, 1.0, 0.0}) * stood;
+		REQUIRE(seconds(0.0) == before);
+	}
+
+	// Nor is it worked out for so little that nobody would hear it.
+	matrix = glm::scale(stood, glm::dvec3{1.005, 1.0, 1.0});
+	CHECK(seconds(0.0) == before);
+	matrix = glm::scale(stood, glm::dvec3{1.5, 1.0, 1.0});
+	CHECK(seconds(0.0) > 1.1f * before);
+	matrix = stood;
+
+	// Another box that meets it makes it larger, and with that gone it is as it was.
+	const entt::entity more = Box(scene, "hall", {0.0, 0.0, 8.0}, {6.0, 3.0, 6.0});
+	CHECK(seconds(0.0) > 1.2f * before);
+	scene.destroy(more);
+	CHECK(seconds(0.0) == doctest::Approx(before).epsilon(0.02));
 }
 
 
@@ -1461,6 +1594,9 @@ TEST_CASE("Ways: a wall lets by what its surface does, and a crate before the do
 	    "defs/surfaces/glass: a wall of it takes -3 decibels, not 0 to 120", std::runtime_error);
 	CHECK_THROWS_WITH_AS(
 	    loaded("wallMuffle: 2\n"), "defs/surfaces/glass: a wall of it muffles by 2, not 0 to 1",
+	    std::runtime_error);
+	CHECK_THROWS_WITH_AS(
+	    loaded("absorbs: {high: 1.5}\n"), "defs/surfaces/glass: absorbs 1.5, not 0 to 1",
 	    std::runtime_error);
 	const auto surfaces = loaded("wallDecibels: 12\nwallMuffle: 0.25\n");
 

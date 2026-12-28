@@ -1,5 +1,8 @@
 # The road's tunnel, of bare concrete and open at both ends (docs/sample-game.md, "The hills").
+# Its numbers are set by hand; with one taken out, it is worked out from what the tunnel is of.
 version: 1
+walls: concrete
+floor: tarmac
 seconds: 2.2
 bright: 0.45
 low: 1.2

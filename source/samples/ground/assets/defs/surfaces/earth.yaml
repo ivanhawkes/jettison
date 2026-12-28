@@ -1,4 +1,6 @@
-# A bank of earth. How much quieter and how muffled a sound is behind it (docs/audio.md, "Through the wall").
+# A bank of earth, trodden.
+# How much quieter and how muffled a sound is behind it, and what share of one it takes (docs/audio.md, "Through the wall", "What a room is of").
 version: 1
 wallDecibels: 55
 wallMuffle: 1
+absorbs: {low: 0.15, middle: 0.25, high: 0.45}

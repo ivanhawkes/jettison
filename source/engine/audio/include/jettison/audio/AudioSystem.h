@@ -17,6 +17,7 @@
 #include <vector>
 
 #include <jettison/acoustics/Air.h>
+#include <jettison/acoustics/Linings.h>
 #include <jettison/acoustics/Reverb.h>
 #include <jettison/audio/Echoes.h>
 #include <jettison/core/Handle.h>
@@ -204,13 +205,17 @@ struct SoundWay
 // which comes straight.
 using SoundWays = std::function<std::optional<SoundWay>(const glm::dvec3 &sound)>;
 
-// What a wall of a surface lets through (Physics::SurfaceOf names it): a definition
-// (audio/SurfaceSounds.h). As it starts, one no definition is of: a partition of bricks.
+// What a wall of a surface lets through (Physics::SurfaceOf names it), and what it takes of what sounds
+// before it: a definition (audio/SurfaceSounds.h). As it starts, one no definition is of: a partition
+// of bricks.
 struct SurfaceSound
 {
 	// How much quieter a sound is behind it, in decibels, and how muffled, from 0 to 1.
 	float wallDecibels{30.0f};
 	float wallMuffle{1.0f};
+
+	// For a room that is lined with it (RoomDefinition).
+	Acoustics::Absorption absorbs;
 };
 
 // Finds a sound's room from its place and the id of the room it was in before, 0 for none, which it

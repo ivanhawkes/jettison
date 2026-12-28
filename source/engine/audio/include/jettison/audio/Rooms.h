@@ -36,19 +36,33 @@ struct RoomComponent;
 
 namespace Jettison::Audio
 {
-// A RoomSound is a definition (Sim::DefinitionRegistry) under "defs/rooms", so a mod changes one as it
-// does any.
+// How a room sounds: a definition (Sim::DefinitionRegistry) under "defs/rooms", so a mod changes one as
+// it does any. Each number of a RoomSound's that it leaves out is worked out for each room of its name,
+// from the room's boxes and what they are lined with.
 //
 //   version: 1
-//   seconds: 2.2
-//   bright: 0.45
-//   low: 1.2
+//   walls: concrete
+//   floor: tarmac
 //   amount: 0.4
-//   across: 5.3
+//   seconds: 2.2
+struct RoomDefinition
+{
+	std::optional<float> seconds;
+	std::optional<float> bright;
+	std::optional<float> low;
+	std::optional<float> across;
+	float amount{RoomSound{}.amount};
+
+	// Surfaces, by the names of their definitions (SurfaceSounds.h). Walls of none are an ordinary
+	// room's, and a floor or a ceiling of none is what the walls are.
+	std::string walls;
+	std::string floor;
+	std::string ceiling;
+};
 inline constexpr std::string_view kRoomDirectory = "defs/rooms";
 inline constexpr std::uint32_t kRoomVersion = 1;
 
-// Registers RoomSound with Reflect. Safe to call again.
+// Registers RoomDefinition with Reflect. Safe to call again.
 void RegisterRooms();
 
 // A box of a room or a door as it is placed: a scene's component's, or one a model has
@@ -85,8 +99,9 @@ void FindRoomBoxes(
 class Rooms
 {
   public:
-	// Every RoomSound loaded in the registry. Throws std::runtime_error naming the definition for one
-	// with a number no room can have. The manager must outlive the rooms.
+	// Every RoomDefinition loaded in the registry, lined with the SurfaceSounds loaded there. Throws
+	// std::runtime_error naming the definition for one with a number no room can have, or a surface
+	// there is not. The manager must outlive the rooms.
 	explicit Rooms(
 	    const Sim::DefinitionRegistry &definitions,
 	    const Resource::ResourceManager *pResources = nullptr);
@@ -112,7 +127,7 @@ class Rooms
 	std::optional<SoundWay> WayOf(const glm::dvec3 &sound);
 
   private:
-	using Sound = std::map<std::string, RoomSound, std::less<>>::const_iterator;
+	using Sound = std::map<std::string, RoomDefinition, std::less<>>::const_iterator;
 
 	// A box by its middle, its axes and how far it goes along each, and the sphere round it.
 	struct Cuboid
@@ -123,6 +138,7 @@ class Rooms
 		double reach{0.0};
 
 		glm::dvec3 Nearest(const glm::dvec3 &place) const;
+		bool Holds(const glm::dvec3 &place) const;
 
 		// Whether the sphere is within so many metres of a place, as the box can only then be.
 		bool Near(const glm::dvec3 &place, double metres) const;
@@ -138,6 +154,9 @@ class Rooms
 
 		// Its room's place in m_rooms.
 		std::size_t room;
+
+		// Null for a model's.
+		const Scene::RoomComponent *pRoom;
 	};
 
 	struct Room
@@ -145,8 +164,20 @@ class Rooms
 		std::uint64_t id;
 		Sound sound;
 
+		// Its boxes' together.
+		double volume{0.0};
+		RoomSound rings{};
+
 		// Whether it has a door, open or shut, and so walls.
 		bool walled{false};
+	};
+
+	// What was worked out for a room, and what it was of then.
+	struct WorkedOut
+	{
+		Sound sound;
+		double volume{0.0};
+		RoomSound rings{};
 	};
 
 	// The hole a door or a mouth is, flat, in its middle.
@@ -231,6 +262,8 @@ class Rooms
 	void WarnOfDoors(const entt::registry &scene);
 	void LayBoxes(const entt::registry &scene);
 	void JoinRooms();
+	void FindSounds();
+	RoomSound LinedSound(std::size_t room) const;
 	void HangDoors();
 	void HangDoor(const Cuboid &shape, int through, double way, double open, std::size_t from);
 	std::size_t RoomBeyond(const Cuboid &door, const glm::dvec3 &out) const;
@@ -240,7 +273,8 @@ class Rooms
 	void FindLegs();
 	Tried Try(const Leg &leg, const glm::dvec3 &sound) const;
 
-	std::map<std::string, RoomSound, std::less<>> m_sounds;
+	std::map<std::string, RoomDefinition, std::less<>> m_sounds;
+	std::map<std::string, SurfaceSound, std::less<>> m_surfaces;
 	std::set<std::string, std::less<>> m_unknown;
 	std::set<std::string, std::less<>> m_unknownDoors;
 	const Resource::ResourceManager *m_pResources;
@@ -248,6 +282,9 @@ class Rooms
 	// The entities whose models have rooms or doors, as far as they are found, and the next to look at.
 	std::set<entt::entity> m_models;
 	std::size_t m_nextModel{0};
+
+	// By a room's id, for those whose definition leaves a number out.
+	std::map<std::uint64_t, WorkedOut> m_workedOut;
 
 	// As the last call to At had them, for WayFrom: the boxes, the smallest first, the rooms they are,
 	// the doors between, and what is heard, now and the call before.

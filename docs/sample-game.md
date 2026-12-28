@@ -130,7 +130,7 @@ The scene's exposure [adapts](rendering.md#exposure) from EV 4.5 to what it is o
 ([tunnels](terrain.md#bridges-tunnels-and-what-stands-beside-a-road)). `sequence tunnel` looks at its north mouth, `tunnel-inside` out from its bend, and `tunnel-drive` goes through in ten seconds. Three lamps light it, and two
 the cave's chamber, which cast shadows.
 
-<a id="the-rooms"></a>**Both ring**, as [rooms](audio.md#rooms) of three boxes and of two (`defs/rooms`), and what sounds in them is heard out of doors from their mouths, the [rock round them](audio.md#through-the-wall) letting through next to nothing. The console's `cue clap` claps where the camera is, and `sequence rooms` goes through the
+<a id="the-rooms"></a>**Both ring**, as [rooms](audio.md#rooms) of three boxes and of two (`defs/rooms`), by numbers set by hand, though each says [what it is of](audio.md#what-a-room-is-of), and what sounds in them is heard out of doors from their mouths, the [rock round them](audio.md#through-the-wall) letting through next to nothing. The console's `cue clap` claps where the camera is, and `sequence rooms` goes through the
 tunnel, round the hill in the open and into the cave in forty seconds. Out of doors the scene's [air](audio.md#outdoors) is a mild day's, and the hills, the cliff and the wood's edge answer a clap.
 
 <a id="the-cliff"></a>**The cliff** hangs out by 6 m over the foot of the north hills at x -72, z -224, and runs out into them, laid of [the ground's own materials](terrain.md#the-grounds-materials-on-a-model), as the cave
@@ -361,6 +361,7 @@ a session over the sample's content, as the shell does, and checks that:
   and metal's sounds differ from each other and from the common one, which the rubber has;
 - the cave and the tunnel are rooms all the way along their sequences' rails and are heard outside by their mouths alone, which are crossed with
   no step; a clap outside, in the cave and in the tunnel is over in 0.1 s, in some 0.6 s and in 1 s, and one in the tunnel rings 10 m out by its mouth's area and distance;
+- with the numbers taken out of its definition, the tunnel is worked out to within a tenth of them, but for `across`, 12 % over;
 - the cliff answers whoever stands before it, and the wood's edge does while the wood stands;
 - the lander's landing is one cue, and lights the lamp over its pad, which goes out;
 - what stands before a sound is a body between, not the sound's own, the listener's or the ground it is on.

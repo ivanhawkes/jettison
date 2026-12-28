@@ -190,7 +190,7 @@ thread and kept as long: a [navigation mesh's part](ai.md#navigation-meshes) is.
 
 A shape may name its `surface`, the game's own word for what it is of (`metal`, `gravel`), and so may each part of a
 compound; a part that names none has its compound's. It is presentation's to read, for what a footstep sounds like
-([cues](cues.md#cues)) and what a wall lets through of a sound ([audio](audio.md#through-the-wall)): `SnapshotPicker::SurfaceOf` gives a body's by the part and the square a pick hit. Of the step, a
+([cues](cues.md#cues)) and what a wall lets through of a sound ([audio](audio.md#through-the-wall)), which has the same names for what a [room](audio.md#what-a-room-is-of) is of: `SnapshotPicker::SurfaceOf` gives a body's by the part and the square a pick hit. Of the step, a
 [tyre's grip](#vehicles-on-wheels) alone reads it, and being the
 shape's definition it is in no save, snapshot or hash. A baked collision file has none yet, so a body that needs one
 is of a shape written as data or code; a mesh has one name for all its triangles.

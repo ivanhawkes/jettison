@@ -31,6 +31,16 @@ Blender adds `.001` to a second of one name. That is fine: two `room-hangar` are
 **Rooms.** Fill the space from wall to wall, and a little into the walls does no harm. A bend, or an odd shape, is several boxes of one name that touch: they are one
 room. Two boxes of one name that do not touch are two rooms. A small room within a large one, a cabin in a hangar, needs no care: the smaller box wins.
 
+**What a room is of** is a word or two in its own file, `defs/rooms/<name>.yaml`, and the game works out how it rings from that and the size of its boxes:
+
+```yaml
+version: 1
+walls: concrete   # and the floor and the ceiling, but where they say otherwise
+floor: carpet
+```
+
+The names are the files of `defs/surfaces`. The floor is the side below when the empty stands upright, so do not lay one on its side.
+
 **Doors.** Fill the opening, and go right through the wall, a hand's breadth out on each side. The box must be thinner through the wall than it is wide or high, as doors are:
 that is how it is known which way is through. The room must begin within half a metre of the door.
 
@@ -60,7 +70,21 @@ In the running game's console:
 | Clap, in the ground sample | `cue clap` |
 | Turn the ring up, to hear what you are doing | `volume rooms 2`, and `volume rooms 1` to go back |
 
-**Each room is tuned by its own file**, `defs/rooms/<name>.yaml`, which can be changed as you listen: `amount` is how loud it rings, `seconds` how long, `bright` and `low` how dull and how deep ([what each takes](audio.md#rooms)).
+**Each room is tuned by its own file**, `defs/rooms/<name>.yaml`, which can be changed as you listen: `amount` is how loud it rings, `seconds` how long, `bright` and `low` how dull and how deep ([what each takes](audio.md#rooms)). All but `amount` can be left out.
+
+### When to write a room's numbers
+
+What is worked out is a first value. Stand in the room, type `rooms` for the numbers it has, clap, and write in the file those you would have otherwise. What is written is kept as it is, and the others are still worked out.
+
+| Write `seconds` | Why |
+| --- | --- |
+| For a cave, a mine, a ruin: anything of one hard thing with no large opening | How long it rings then hangs on a single guess. Rock that takes 3 % of a sound or 10 % is 4.0 s or 1.8 in one cave |
+| For a small hard room, tiled or steel | It comes out as if it stood empty. A tiled room of 4 by 5 m is worked out to 4 s; with shelves and people in it, it is far less |
+| For a full room, a store or a wood | What stands in it is not counted |
+| Where the box is much larger than the place | A box half as large again each way rings half as long again. Or make the box fit |
+| For a hangar whose great door stands open | A door counts as shut |
+
+The game comes near with rooms that open wide, as a tunnel does, and with those that have something soft in them, a floor of earth or a carpet.
 
 ## What the game does
 
@@ -83,5 +107,7 @@ scene.get_or_emplace<Scene::DoorsComponent>(ship).open["hatch"] = 0.3f;
 | A voice in the next room comes straight through the wall | The room has no door. One with no door is taken to be a place with no walls, such as a wood |
 | A place in the open is as if walled in | It has a door, or a mouth on some of its sides only. Give it none, or `mouths` on every open side |
 | Too much, or too little, comes through a wall | `wallDecibels` in the `defs/surfaces` file of what the wall's collision is of ([what it takes](audio.md#through-the-wall)) |
+| A room rings far too long, or too little | It was worked out from what it is of: [write `seconds`](#when-to-write-a-rooms-numbers) |
+| The game will not start, and names a room's file | A number no room can have, or a surface that `defs/surfaces` has not |
 | A door stays open | The game opens it by another name: the log says so once |
 | A room is heard through a wall | Its box sticks out through the wall |

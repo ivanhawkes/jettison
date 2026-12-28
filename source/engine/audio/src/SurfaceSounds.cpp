@@ -1,6 +1,7 @@
 #include <jettison/audio/SurfaceSounds.h>
 
 #include <format>
+#include <initializer_list>
 #include <stdexcept>
 
 #include <jettison/reflect/Reflect.h>
@@ -20,9 +21,14 @@ void RegisterSurfaceSounds()
 	static const bool registered = []
 	{
 		using namespace Reflect;
+		RegisterType<Acoustics::Absorption>("Acoustics.Absorption")
+		    .Field<&Acoustics::Absorption::low>("low", Attribute::Saved)
+		    .Field<&Acoustics::Absorption::middle>("middle", Attribute::Saved)
+		    .Field<&Acoustics::Absorption::high>("high", Attribute::Saved);
 		RegisterType<SurfaceSound>("Audio.SurfaceSound")
 		    .Field<&SurfaceSound::wallDecibels>("wallDecibels", Attribute::Saved)
-		    .Field<&SurfaceSound::wallMuffle>("wallMuffle", Attribute::Saved);
+		    .Field<&SurfaceSound::wallMuffle>("wallMuffle", Attribute::Saved)
+		    .Field<&SurfaceSound::absorbs>("absorbs", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
@@ -46,6 +52,10 @@ std::map<std::string, SurfaceSound, std::less<>> SurfaceSoundsOf(
 			    std::format(
 			        "{}/{}: a wall of it muffles by {}, not 0 to 1", kSurfaceSoundDirectory, name,
 			        surface.wallMuffle));
+		for (const float share : {surface.absorbs.low, surface.absorbs.middle, surface.absorbs.high})
+			if (!(share >= 0.0f && share <= 1.0f))
+				throw std::runtime_error(
+				    std::format("{}/{}: absorbs {}, not 0 to 1", kSurfaceSoundDirectory, name, share));
 		surfaces.emplace(name, surface);
 	}
 	return surfaces;

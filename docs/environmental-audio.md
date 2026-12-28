@@ -149,6 +149,28 @@ Size, decay and brightness follow from the volume, the walls' area and what they
 So it is a **good first value and no more**: the tunnel came out right, and the cave shows how much hangs on one guess. The values written by hand must win. Published tables are open to read [27]; the largest, PTB's of over 2,000 materials, is offered with
 no support, and its terms could not be read [28]. We would write our own dozen numbers, one a [surface](physics.md#surfaces), in three bands.
 
+[Built](audio.md#what-a-room-is-of) by J187. With the sample's own boxes and surfaces:
+
+| | `seconds` | `bright` | `low` | `across` |
+| --- | --- | --- | --- | --- |
+| Tunnel, by hand | 2.2 | 0.45 | 1.2 | 5.3 |
+| worked out | 2.20 | 0.48 | 1.27 | 5.9 |
+| Cave, by hand | 1.2 | 0.6 | 1.2 | 7 |
+| worked out: `rock`, its floor `earth` | 1.6 | 0.49 | 1.5 | 6.2 |
+
+The tunnel's `across` is 12 % over because its two boxes are a metre wider than it is; by its own outline it is 5.3.
+
+**Why the cave came out anywhere from 1.9 to 4.7 s.** How long a room rings goes as one over what its sides take. A tunnel's open ends take 58 % of what it loses, and nobody has to guess at an opening: concrete of twice the 0.04, or half,
+moves it only from 1.8 to 2.5 s. The cave has one small mouth, so most of what it loses is one guess at the rock. By its boxes:
+
+| What rock takes at 1 kHz | 0.03 | 0.06 | 0.1 | 0.16 |
+| --- | --- | --- | --- | --- |
+| Rock all about, `seconds` | 4.0 | 2.7 | 1.8 | 1.2 |
+| with a floor of `earth` | 1.9 | 1.6 | 1.3 | 1.0 |
+
+Two things bring it to what the ear chose. Its floor is trodden earth and not rock: under a third of its inside, and half of what it loses. And its boxes hold 2,140 m³ where the cave, measured by the script that makes it, holds 1,200: by its own shape,
+with `rock` and `earth`, it comes to 1.3 s against 1.2 by hand. So a room of one hard thing, with no large opening or in boxes much too large, wants its `seconds` [written by hand](rooms-and-doors.md#when-to-write-a-rooms-numbers).
+
 Where no box is placed, rays give a rough size. The Division 2 is said to cast three a frame, smoothed over time, for its outdoor sounds (second-hand [29]).
 
 ### Hull, helmet and headphones
@@ -236,7 +258,7 @@ Each is a card of [its epic](kanban/00-epics/audio-and-animation/p4-ep-j180-envi
 | 4 | [Air and echoes outdoors](kanban/03-done/audio-and-animation/p4-ft-j184-air-and-echoes-outdoors.md) | One number for each sound, and a few delays |
 | 5 | [Sound by the way it takes](kanban/02-in-progress/audio-and-animation/p4-ft-j185-sound-by-the-way-it-takes.md) | Stands on the doors |
 | 6 | [First reflections from the walls](kanban/01-to-do/audio-and-animation/p4-ft-j186-first-reflections-from-the-walls.md) | Subtle, and dearer than the ring |
-| 7 | [Rooms' numbers from their surfaces](kanban/01-to-do/audio-and-animation/p4-ft-j187-rooms-numbers-from-their-surfaces.md) | Saves handwork once there are many rooms |
+| 7 | [Rooms' numbers from their surfaces](kanban/02-in-progress/audio-and-animation/p4-ft-j187-rooms-numbers-from-their-surfaces.md) | Saves handwork once there are many rooms |
 | 8 | [The sound of a place at its best](kanban/01-to-do/audio-and-animation/p6-ft-j188-the-sound-of-a-place-at-its-best.md) | Only if it is heard |
 | 9 | [A hull heard from within, and a helmet](kanban/01-to-do/audio-and-animation/p4-ft-j189-a-hull-heard-from-within-and-a-helmet.md) | As a game needs it |
 | 10 | [Headphones](kanban/01-to-do/audio-and-animation/p4-ft-j190-headphones.md) | A choice, off by default |

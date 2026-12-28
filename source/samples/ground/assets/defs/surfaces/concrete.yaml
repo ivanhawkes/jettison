@@ -1,4 +1,6 @@
-# A wall of concrete, 20 cm of it. How much quieter and how muffled a sound is behind it (docs/audio.md, "Through the wall").
+# A wall of concrete, 20 cm of it, bare.
+# How much quieter and how muffled a sound is behind it, and what share of one it takes (docs/audio.md, "Through the wall", "What a room is of").
 version: 1
 wallDecibels: 45
 wallMuffle: 1
+absorbs: {low: 0.02, middle: 0.04, high: 0.08}

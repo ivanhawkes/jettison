@@ -1,0 +1,6 @@
+# Plasterboard on studs, painted.
+# How much quieter and how muffled a sound is behind it, and what share of one it takes (docs/audio.md, "Through the wall", "What a room is of").
+version: 1
+wallDecibels: 35
+wallMuffle: 1
+absorbs: {low: 0.2, middle: 0.06, high: 0.06}

@@ -1829,10 +1829,11 @@ void Application::InitAudio()
 	    Audio::kDuckRuleDirectory, Serialise::FormatVersion{Audio::kDuckRuleVersion});
 	mixRules.Load<Audio::SoundRanks>(
 	    Audio::kSoundRanksDirectory, Serialise::FormatVersion{Audio::kSoundRanksVersion});
-	mixRules.Load<Audio::SurfaceSound>(
+	m_soundDefinitions.emplace(m_assets);
+	m_soundDefinitions->Load<Audio::SurfaceSound>(
 	    Audio::kSurfaceSoundDirectory, Serialise::FormatVersion{Audio::kSurfaceSoundVersion});
 	options.duckRules = Audio::DuckRules(mixRules);
-	options.surfaces = Audio::SurfaceSoundsOf(mixRules);
+	options.surfaces = Audio::SurfaceSoundsOf(*m_soundDefinitions);
 	options.soundRanks = Audio::SoundRankSetsOf(mixRules);
 	m_pAudio = std::make_unique<Audio::AudioSystem>(m_assets, options);
 	TakeLevelRanks();
@@ -1843,7 +1844,6 @@ void Application::InitAudio()
 	// After the world's session has registered every event type, in the resources stage: a definition
 	// naming an event Reflect does not know is refused here, by name.
 	Audio::RegisterTypes();
-	m_soundDefinitions.emplace(m_assets);
 	m_soundDefinitions->Load<Audio::EventSound>(
 	    Audio::kEventSoundDirectory, Serialise::FormatVersion{Audio::kEventSoundVersion});
 	m_eventSounds.emplace(*m_soundDefinitions);
@@ -1860,7 +1860,7 @@ void Application::InitAudio()
 	m_soundDefinitions->Load<Audio::DrivenSound>(
 	    Audio::kDrivenSoundDirectory, Serialise::FormatVersion{Audio::kDrivenSoundVersion});
 	m_drivenSounds.emplace(*m_soundDefinitions);
-	m_soundDefinitions->Load<Audio::RoomSound>(
+	m_soundDefinitions->Load<Audio::RoomDefinition>(
 	    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
 	m_rooms.emplace(*m_soundDefinitions, m_pResources.get());
 	m_pAudio->SetRoomWays([this](const glm::dvec3 &sound, std::uint64_t before)
@@ -3026,8 +3026,10 @@ void Application::ShowRooms(Console::Console &console, std::span<const std::stri
 	for (const Audio::HeardRoom &room : heard)
 		console.Print(
 		    std::format(
-		        "{} {:.2f}, through a door {:.2f}: {:.2f} s", room.name, room.share, room.through,
-		        room.sound.seconds));
+		        "{} {:.2f}, through a door {:.2f}: seconds {:.2f}, bright {:.2f}, low {:.2f}, across "
+		        "{:.1f}",
+		        room.name, room.share, room.through, room.sound.seconds, room.sound.bright,
+		        room.sound.low, room.sound.across));
 	if (heard.empty())
 		console.Print("no room");
 }

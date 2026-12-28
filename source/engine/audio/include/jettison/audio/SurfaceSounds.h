@@ -20,6 +20,7 @@ namespace Jettison::Audio
 //   version: 1
 //   wallDecibels: 45
 //   wallMuffle: 1
+//   absorbs: {low: 0.02, middle: 0.04, high: 0.08}
 inline constexpr std::string_view kSurfaceSoundDirectory = "defs/surfaces";
 inline constexpr std::uint32_t kSurfaceSoundVersion = 1;
 

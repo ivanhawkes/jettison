@@ -1,6 +1,7 @@
 #include <jettison/audio/Rooms.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <functional>
@@ -13,6 +14,7 @@
 #include <glm/glm.hpp>
 
 #include <jettison/animation/Rig.h>
+#include <jettison/audio/SurfaceSounds.h>
 #include <jettison/core/Log.h>
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
@@ -53,6 +55,13 @@ constexpr std::size_t kModelsLookedAt = 512;
 // The quietest a room's ring is heard through a door, 50 dB under itself.
 constexpr double kFaintestThrough = 0.003;
 
+// How finely a box is gone over for what of it lies in the room's other boxes: a tenth or so of a
+// side, as near as a box is to the room it stands for.
+constexpr int kLooksASide = 8;
+
+// What an opening takes of a sound: all of it.
+constexpr Acoustics::Absorption kOpening{1.0f, 1.0f, 1.0f};
+
 // A room heard, or rung by a sound, is kept until another is this much louder: 3 dB.
 constexpr double kKept = std::numbers::sqrt2;
 
@@ -74,6 +83,18 @@ std::string ProblemOf(const RoomSound &sound)
 		return std::format(
 		    "is {} metres across, not {} to {}", sound.across, kLeastAcross, kMostAcross);
 	return {};
+}
+
+
+// What a definition writes, over what is worked out.
+RoomSound Written(const RoomDefinition &definition, const RoomSound &rest)
+{
+	return {
+	    .seconds = definition.seconds.value_or(rest.seconds),
+	    .bright = definition.bright.value_or(rest.bright),
+	    .low = definition.low.value_or(rest.low),
+	    .amount = definition.amount,
+	    .across = definition.across.value_or(rest.across)};
 }
 
 
@@ -107,12 +128,15 @@ void RegisterRooms()
 	static const bool registered = []
 	{
 		using namespace Reflect;
-		RegisterType<RoomSound>("Audio.RoomSound")
-		    .Field<&RoomSound::seconds>("seconds", Attribute::Saved)
-		    .Field<&RoomSound::bright>("bright", Attribute::Saved)
-		    .Field<&RoomSound::low>("low", Attribute::Saved)
-		    .Field<&RoomSound::amount>("amount", Attribute::Saved)
-		    .Field<&RoomSound::across>("across", Attribute::Saved);
+		RegisterType<RoomDefinition>("Audio.RoomDefinition")
+		    .Field<&RoomDefinition::seconds>("seconds", Attribute::Saved)
+		    .Field<&RoomDefinition::bright>("bright", Attribute::Saved)
+		    .Field<&RoomDefinition::low>("low", Attribute::Saved)
+		    .Field<&RoomDefinition::amount>("amount", Attribute::Saved)
+		    .Field<&RoomDefinition::across>("across", Attribute::Saved)
+		    .Field<&RoomDefinition::walls>("walls", Attribute::Saved)
+		    .Field<&RoomDefinition::floor>("floor", Attribute::Saved)
+		    .Field<&RoomDefinition::ceiling>("ceiling", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
@@ -201,12 +225,17 @@ float Rooms::Hold::Gain() const
 
 
 Rooms::Rooms(const Sim::DefinitionRegistry &definitions, const Resource::ResourceManager *pResources)
-    : m_pResources{pResources}
+    : m_surfaces{SurfaceSoundsOf(definitions)}, m_pResources{pResources}
 {
-	for (const std::string &name : definitions.Names<RoomSound>())
+	for (const std::string &name : definitions.Names<RoomDefinition>())
 	{
-		const RoomSound &sound = *definitions.Find<RoomSound>(name);
-		if (const std::string problem = ProblemOf(sound); !problem.empty())
+		const RoomDefinition &sound = *definitions.Find<RoomDefinition>(name);
+		std::string problem = ProblemOf(Written(sound, {}));
+		for (const std::string &surface : {sound.walls, sound.floor, sound.ceiling})
+			if (problem.empty() && !surface.empty() && !m_surfaces.contains(surface))
+				problem = std::format(
+				    "is lined with '{}', which {} has not", surface, kSurfaceSoundDirectory);
+		if (!problem.empty())
 			throw std::runtime_error(std::format("{}/{}: {}", kRoomDirectory, name, problem));
 		m_sounds.emplace(name, sound);
 	}
@@ -216,6 +245,12 @@ Rooms::Rooms(const Sim::DefinitionRegistry &definitions, const Resource::Resourc
 glm::dvec3 Rooms::Cuboid::Nearest(const glm::dvec3 &place) const
 {
 	return middle + axes * glm::clamp((place - middle) * axes, -half, half);
+}
+
+
+bool Rooms::Cuboid::Holds(const glm::dvec3 &place) const
+{
+	return glm::all(glm::lessThanEqual(glm::abs((place - middle) * axes), half));
 }
 
 
@@ -330,7 +365,7 @@ void Rooms::LayBoxes(const entt::registry &scene)
 		if (!(volume > 0.0) || !std::isfinite(volume))
 			continue;
 		const float edge = found.pRoom != nullptr ? found.pRoom->edge : Scene::RoomComponent{}.edge;
-		m_boxes.push_back({shape, volume, double{edge}, found.id, sound, kOpen});
+		m_boxes.push_back({shape, volume, double{edge}, found.id, sound, kOpen, found.pRoom});
 	}
 	std::ranges::sort(m_boxes, {}, [](const Box &box) { return std::pair{box.volume, box.id}; });
 }
@@ -355,6 +390,7 @@ void Rooms::JoinRooms()
 			const Box &at = m_boxes[m_reached.back()];
 			m_reached.pop_back();
 			room.id = std::min(room.id, at.id);
+			room.volume += at.volume;
 			for (std::size_t other = first + 1; other < m_boxes.size(); ++other)
 				if (Box &box = m_boxes[other];
 				    box.room == kOpen && box.sound == at.sound && Meet(at.shape, box.shape))
@@ -364,6 +400,114 @@ void Rooms::JoinRooms()
 				}
 		}
 	}
+}
+
+
+// As a room is first met, and again only as its boxes come to another size together.
+// shortcut: each box is looked over against every other: 50 us for a tunnel of two, once. A grid of
+// them once a level has rooms of a hundred.
+void Rooms::FindSounds()
+{
+	for (std::size_t index = 0; index < m_rooms.size(); ++index)
+	{
+		Room &room = m_rooms[index];
+		const RoomDefinition &written = room.sound->second;
+		if (written.seconds && written.bright && written.low && written.across)
+		{
+			room.rings = Written(written, {});
+			continue;
+		}
+		WorkedOut &workedOut = m_workedOut.try_emplace(room.id, room.sound).first->second;
+		if (workedOut.sound != room.sound || std::max(workedOut.volume, room.volume) >
+		                                         std::min(workedOut.volume, room.volume) * kSameSize)
+			workedOut = {room.sound, room.volume, Written(written, LinedSound(index))};
+		room.rings = workedOut.rings;
+	}
+	if (m_workedOut.size() > m_rooms.size())
+		std::erase_if(
+		    m_workedOut, [this](const auto &workedOut)
+		    { return std::ranges::find(m_rooms, workedOut.first, &Room::id) == m_rooms.end(); });
+}
+
+
+// What is worked out of a room from its boxes, by going over places in each and on its sides: what of
+// one lies in another is counted once, and where one goes on into another there is no wall. A box's
+// floor and ceiling are by its own up, whichever way what carries it is turned.
+RoomSound Rooms::LinedSound(std::size_t room) const
+{
+	const RoomDefinition &definition = m_rooms[room].sound->second;
+	const auto lining = [this](const std::string &surface)
+	{
+		const auto found = m_surfaces.find(surface);
+		return found != m_surfaces.end() ? found->second.absorbs : Acoustics::Absorption{};
+	};
+	const auto orWalls = [&](const std::string &surface)
+	{ return lining(surface.empty() ? definition.walls : surface); };
+	std::array<Acoustics::Lining, 4> linings{
+	    {{0.0, lining(definition.walls)},
+	     {0.0, orWalls(definition.floor)},
+	     {0.0, orWalls(definition.ceiling)},
+	     {0.0, kOpening}}};
+	auto &[walls, floor, ceiling, open] = linings;
+
+	const auto at = [](int look) { return (2.0 * look + 1.0) / kLooksASide - 1.0; };
+	const auto inAnother = [&](const Box &self, std::size_t boxes, const glm::dvec3 &place)
+	{
+		return std::ranges::any_of(
+		    std::span{m_boxes}.first(boxes), [&](const Box &box)
+		    { return &box != &self && box.room == room && box.shape.Holds(place); });
+	};
+	double volume = 0.0;
+	for (std::size_t index = 0; index < m_boxes.size(); ++index)
+	{
+		const Box &box = m_boxes[index];
+		if (box.room != room)
+			continue;
+		const Cuboid &shape = box.shape;
+		constexpr double kLook = 2.0 / kLooksASide;
+		for (int x = 0; x < kLooksASide; ++x)
+			for (int y = 0; y < kLooksASide; ++y)
+				for (int z = 0; z < kLooksASide; ++z)
+					if (const glm::dvec3 place =
+					        shape.middle + shape.axes * (shape.half * glm::dvec3{at(x), at(y), at(z)});
+					    !inAnother(box, index, place))
+						volume += box.volume * kLook * kLook * kLook;
+		for (int axis = 0; axis < 3; ++axis)
+			for (const double way : {-1.0, 1.0})
+			{
+				const int along = (axis + 1) % 3;
+				const int up = (axis + 2) % 3;
+				const std::string mouth{way < 0.0 ? '-' : '+', static_cast<char>('x' + axis)};
+				Acoustics::Lining &side =
+				    box.pRoom != nullptr && std::ranges::count(box.pRoom->mouths, mouth) > 0 ? open
+				    : axis != 1                                                              ? walls
+				    : way < 0.0                                                              ? floor
+				                                                                             : ceiling;
+				for (int one = 0; one < kLooksASide; ++one)
+					for (int other = 0; other < kLooksASide; ++other)
+					{
+						glm::dvec3 place{0.0};
+						place[along] = at(one) * shape.half[along];
+						place[up] = at(other) * shape.half[up];
+						const auto off = [&](double metres)
+						{
+							place[axis] = way * (shape.half[axis] + metres);
+							return shape.middle + shape.axes * place;
+						};
+
+						// The second is a wall two boxes share, had by the first of them.
+						if (!inAnother(box, m_boxes.size(), off(kMeets)) &&
+						    !inAnother(box, index, off(-kMeets)))
+							side.area += shape.half[along] * shape.half[up] * kLook * kLook;
+					}
+			}
+	}
+	RoomSound sound = Acoustics::SoundOf(volume, linings);
+	sound.seconds = std::clamp(sound.seconds, kLeastSeconds, kMostSeconds);
+	sound.bright = std::clamp(sound.bright, kLeastBright, 1.0f);
+	sound.low = std::clamp(sound.low, kLeastLow, kMostLow);
+	sound.across = std::clamp(sound.across, kLeastAcross, kMostAcross);
+	return sound;
 }
 
 
@@ -536,6 +680,7 @@ std::span<const HeardRoom> Rooms::At(const entt::registry &scene, const glm::dve
 {
 	LayBoxes(scene);
 	JoinRooms();
+	FindSounds();
 	HangDoors();
 	m_place = place;
 	m_placeRoom = WalledRoomAt(place);
@@ -548,8 +693,8 @@ std::span<const HeardRoom> Rooms::At(const entt::registry &scene, const glm::dve
 		const Hold &hold = m_holds[room];
 		if (!(hold.Gain() > 0.0f))
 			continue;
-		const auto &[name, sound] = *m_rooms[room].sound;
-		HeardRoom &heard = m_heard.emplace_back(name, sound, static_cast<float>(hold.share));
+		HeardRoom &heard = m_heard.emplace_back(
+		    m_rooms[room].sound->first, m_rooms[room].rings, static_cast<float>(hold.share));
 		heard.id = m_rooms[room].id;
 		heard.through = static_cast<float>(hold.through);
 		if (hold.pDoor == nullptr)
