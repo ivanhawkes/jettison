@@ -96,6 +96,33 @@ struct DuckRule
 	float releaseSeconds{1.0f};
 };
 
+// How a room sounds: a definition (audio/Rooms.h).
+struct RoomSound
+{
+	// How long a sound in it takes to fall by 60 dB, and what share of that its highs take, at 5 kHz.
+	float seconds{1.0f};
+	float bright{0.5f};
+
+	// How loud the whole of its ring is beside the sound that rings it, heard from within its
+	// Falloff::minDistance: a linear gain.
+	float amount{0.4f};
+
+	// How far apart its walls are, in metres, on the whole: when the first echo comes, by which a
+	// cabin and a hangar are told apart before either has rung.
+	float across{5.0f};
+};
+
+// The most rooms heard at once: the one the listener is in, and the one being left.
+inline constexpr std::size_t kRoomsHeard = 2;
+
+// A room by its definition's name, and how much of it the listener is in, from 0 to 1.
+struct HeardRoom
+{
+	std::string_view name;
+	RoomSound sound;
+	float share{0.0f};
+};
+
 struct AudioOptions
 {
 	Output output{Output::Device};
@@ -106,7 +133,7 @@ struct AudioOptions
 	std::vector<DuckRule> duckRules{};
 };
 
-// Counts since the system was made, for the tests and the smoke test.
+// Counts since the system was made but where one says otherwise, for the tests and the smoke test.
 struct AudioCounters
 {
 	// Sounds started, by bus (indexed by Bus).
@@ -117,6 +144,9 @@ struct AudioCounters
 
 	// Times what stands before a sound was asked (SetObstruction): a ray each, in the shell.
 	std::uint64_t obstructionsAsked{0};
+
+	// Sounds that ring in a room now (SetRooms).
+	std::size_t ringing{0};
 };
 
 // What a sound says, for whoever reads it (AudioSystem::SetWords), each a key of the string tables.
@@ -294,6 +324,17 @@ class AudioSystem
 	// (SetObstruction), from 0, as it starts, never asked about, to 1; and the entity it comes from,
 	// whose own body does not stand before it.
 	void SetOcclusion(SourceHandle source, float strength, entt::entity emitter = entt::null);
+
+	// The rooms the listener is in, the most first (Rooms::At), of which the first kRoomsHeard are
+	// heard: every positioned sound that can be heard rings in them, however it is muffled, on its bus.
+	// Set once a frame. A room's sound is what it was when the room was first heard; it is let go once
+	// it is not, over 50 ms, whatever the listener does, a cut or a teleport included. A third room
+	// waits for that. With none the mix is left as it is, to the bit.
+	void SetRooms(std::span<const HeardRoom> rooms);
+
+	// How much of a positioned sound rings in the room, from 0 to 1, as it starts: 0 for one heard
+	// by radio, say, or within a helmet. A flat sound rings in none.
+	void SetRoomShare(SourceHandle source, float share);
 
 	// What says whether something stands before a sound; none, as the system starts, and nothing does.
 	// Each Update asks it about kObstructionsAnUpdate sounds at most, of those with an occlusion that

@@ -21,6 +21,7 @@
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/audio/DrivenSounds.h>
 #include <jettison/audio/EventSounds.h>
+#include <jettison/audio/Rooms.h>
 #include <jettison/audio/SoundSources.h>
 #include <jettison/console/Console.h>
 #include <jettison/cues/CueQueue.h>
@@ -271,6 +272,13 @@ class Application final : private Shell
 	// The console's say command: a line of dialogue on the scene's entity of that id, in place of any
 	// sound it has (Audio::SoundComponent). Throws, saying why, for an entity the scene lacks.
 	void SayLine(std::span<const std::string> arguments);
+
+	// The console's cue command: a cue of that name from the scene's entity of that id, or from the
+	// listener's place. Throws, saying why, for a name that is not one or an entity the scene lacks.
+	void SendCue(std::span<const std::string> arguments);
+
+	// The console's rooms command: the rooms heard at the camera said, or their boxes drawn or not.
+	void ShowRooms(Console::Console &console, std::span<const std::string> arguments);
 
 	// The console's locomotion command: the velocity, on its model's axes, the blend spaces of the
 	// scene's entity of that id play by (Animation::LocomotionComponent), or none by off. Throws,
@@ -741,6 +749,7 @@ class Application final : private Shell
 	Render::DebugDraw m_debugDraw;
 	bool m_showSceneDebug{false};
 	bool m_showBodies{false};
+	bool m_showRooms{false};
 
 	// Read as the console first shows them.
 	std::optional<Ai::NavigationMeshes> m_navigation;
@@ -766,6 +775,7 @@ class Application final : private Shell
 	std::optional<Audio::EventSounds> m_eventSounds;
 	Audio::SoundSources m_soundSources;
 	std::optional<Audio::DrivenSounds> m_drivenSounds;
+	std::optional<Audio::Rooms> m_rooms;
 
 	// The simulation entity the listener is in or follows (Scene::CameraCarriedBy), or null.
 	entt::entity m_listenerBody{entt::null};

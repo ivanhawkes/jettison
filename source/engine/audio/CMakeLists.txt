@@ -18,6 +18,7 @@ jettison_add_module(audio
 		include/jettison/audio/DuckRules.h
 		include/jettison/audio/EventSounds.h
 		include/jettison/audio/LightSounds.h
+		include/jettison/audio/Rooms.h
 		include/jettison/audio/SoundSources.h
 	SOURCES
 		src/AudioSystem.cpp
@@ -28,10 +29,16 @@ jettison_add_module(audio
 		src/EventSounds.cpp
 		src/Follow.h
 		src/LightSounds.cpp
+		src/Reverb.cpp
+		src/Reverb.h
+		src/RoomNode.cpp
+		src/RoomNode.h
+		src/Rooms.cpp
 		src/SoundSources.cpp
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/AudioTests.cpp
+		tests/RoomTests.cpp
 	PUBLIC_LIBRARIES
 		EnTT::EnTT
 		glm

@@ -41,6 +41,7 @@
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/audio/DrivenSounds.h>
 #include <jettison/audio/EventSounds.h>
+#include <jettison/audio/Rooms.h>
 #include <jettison/console/Console.h>
 #include <jettison/core/Bytes.h>
 #include <jettison/core/File.h>
@@ -2104,7 +2105,7 @@ TEST_CASE("Ground: the walker's steps sound of the ground, the metal steps and, 
 	std::vector<std::string> on;
 	double fastest = 0.0;
 	std::size_t started = 0;
-	REQUIRE(sounds.CueNames() == std::vector<std::string>{"foot"});
+	REQUIRE(sounds.CueNames() == std::vector<std::string>{"clap", "foot"});
 	shell.cues.Listen(
 	    "foot",
 	    [&](const Cues::Cue &cue)
@@ -2137,6 +2138,85 @@ TEST_CASE("Ground: the walker's steps sound of the ground, the metal steps and, 
 	CHECK(steps > 10);
 	CHECK(started == steps);
 	CHECK(audio.Problems() == 0);
+}
+
+
+TEST_CASE("Ground: a clap outside, in the cave and in the tunnel is three sounds, with no step between")
+{
+	Vfs::FileSystem files;
+	files.AddMount({"base", JETTISON_GROUND_COOKED, false});
+	Scene::Scene scene;
+	scene.Load(files, "scene/main.yaml");
+	Scene::SceneUpdateSystem{}.Update(scene.Registry(), 0.0f);
+	Audio::RegisterTypes();
+	Audio::RegisterRooms();
+	Sim::DefinitionRegistry definitions{files};
+	definitions.Load<Audio::EventSound>(
+	    Audio::kEventSoundDirectory, Serialise::FormatVersion{Audio::kEventSoundVersion});
+	definitions.Load<Audio::RoomSound>(
+	    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
+	Audio::Rooms rooms{definitions};
+
+	// Where each sequence's camera goes, by its rail: in from the open, and in the room all the way.
+	using Rail = std::vector<glm::dvec3>;
+	const auto walk = [&](std::string_view name, const Rail &rail)
+	{
+		CAPTURE(name);
+		double last = 0.0;
+		bool inside = false;
+		for (std::size_t leg = 0; leg + 1 < rail.size(); ++leg)
+			for (double along = 0.0; along < 1.0;
+			     along += 0.01 / glm::distance(rail[leg], rail[leg + 1]))
+			{
+				const auto heard =
+				    rooms.At(scene.Registry(), glm::mix(rail[leg], rail[leg + 1], along));
+				const double share = heard.empty() ? 0.0 : double{heard.front().share};
+				REQUIRE(heard.size() <= 1);
+				REQUIRE((heard.empty() || heard.front().name == name));
+				REQUIRE(std::abs(share - last) < 0.02);
+				REQUIRE((!inside || share == doctest::Approx(1.0)));
+				inside = share > 0.999;
+				last = share;
+			}
+		CHECK(inside);
+	};
+	walk(
+	    "cave", {{-178, 1.8, 25.4},
+	             {-166, 2.1, 25},
+	             {-155, 2.1, 24.8},
+	             {-147, 2.1, 22.6},
+	             {-142, 2.1, 18.6},
+	             {-137.5, 1.8, 10}});
+	walk(
+	    "tunnel", {{-104.5, 1.8, -50},
+	               {-109, 0.6, -28},
+	               {-110.4, 0.4, -10},
+	               {-113.8, 0.4, 10},
+	               {-111.6, 0.4, 28}});
+
+	const auto clap = [&](const glm::dvec3 &place)
+	{
+		Audio::AudioSystem audio{files, {.output = Audio::Output::None}};
+		Audio::EventSounds sounds{definitions};
+		audio.SetListener(place, glm::dquat{1.0, 0.0, 0.0, 0.0});
+		audio.SetRooms(rooms.At(scene.Registry(), place));
+		CHECK(
+		    sounds.Answer("clap", {.name = "clap", .place = place}, {audio, scene.Registry(), {}}) ==
+		    1);
+		std::vector<float> heard(std::size_t{Audio::kMixChannels} * Audio::kMixRate * 3);
+		audio.Mix(heard);
+
+		// When the last of it that is over 60 dB under full scale is heard, in seconds.
+		const auto loud = std::ranges::find_if(
+		    heard.rbegin(), heard.rend(), [](float sample) { return std::abs(sample) > 0.001f; });
+		return static_cast<double>(heard.rend() - loud) / Audio::kMixChannels / Audio::kMixRate;
+	};
+	const double outside = clap({0.0, 1.7, 5.0});
+	const double cave = clap({-137.5, 1.8, 10.0});
+	const double tunnel = clap({-113.8, 0.4, 10.0});
+	CHECK(outside < 0.13);
+	CHECK(cave > 0.4);
+	CHECK(tunnel > 1.4 * cave);
 }
 
 

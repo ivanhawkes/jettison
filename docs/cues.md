@@ -86,7 +86,7 @@ shell.Cues().Send({.name = "lander.landed", .place = pLander->position});
 An answer's cue, its texts included, is good for the call: what is kept is copied. An answer may send; it may
 not listen or deliver.
 
-A sound needs no code: a file in `defs/sounds` names the cue ([event sounds](audio.md#event-sounds)). Nor does a burst of particles: an
+The console's `cue <name> [entity]` sends one, to try what answers it. A sound needs no code: a file in `defs/sounds` names the cue ([event sounds](audio.md#event-sounds)). Nor does a burst of particles: an
 emitter names it as its `burstOn` ([particles](rendering-effects.md#particles)).
 
 ## Seeing them

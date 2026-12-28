@@ -22,6 +22,8 @@ Two rooms in the test content, a corridor and a lounge, plainly lit, for the car
 - **A lounge**: a higher room with a window on space, seats, a table, a planter with nothing in it, and a door to the
   corridor. It tests what a corridor cannot: sunlight through a window, and a wide floor far from any lamp.
 - **Each lamp, seat and table a [group](../../../scene.md#groups)**, placed as often as the rooms need it.
+- **Each rings as itself**, a [room](../../../audio.md#rooms) of its own: a clap in the corridor and in the lounge are two sounds, and the door
+  between them is crossed with no step. Left here by [J148](../../02-in-progress/audio-and-animation/p4-ft-j148-the-sound-of-a-room.md), which built the rooms.
 - **Props authored in Blender** and exported as glTF, neutral and free to be shipped with the engine.
 - Reference views of each, and each in the benchmark's list, so every later card has a before and an after.
 

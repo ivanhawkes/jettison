@@ -79,6 +79,9 @@ struct EventSound
 	// (AudioSystem::SetOcclusion).
 	float occlusion{0.0f};
 
+	// How much of it rings in the room (AudioSystem::SetRoomShare).
+	float room{1.0f};
+
 	// Its words for whoever cannot hear it, and who says a line of it (Words), each a key of the string
 	// tables. A line's own text goes by its file's name, so one on the voice bus needs no caption.
 	std::string caption;

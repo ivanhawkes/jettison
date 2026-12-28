@@ -81,6 +81,7 @@
 #include <jettison/app/Obstruction.h>
 #include <jettison/audio/DuckRules.h>
 #include <jettison/audio/LightSounds.h>
+#include <jettison/audio/Rooms.h>
 
 namespace Jettison::App
 {
@@ -297,6 +298,32 @@ constexpr glm::vec4 kKinematicBody{1.0f, 0.65f, 0.15f, 1.0f};
 constexpr glm::vec4 kDynamicBody{0.3f, 1.0f, 0.4f, 1.0f};
 constexpr glm::vec4 kCharacterBody{0.3f, 0.85f, 1.0f, 1.0f};
 constexpr glm::vec4 kSensorBody{0.75f, 0.4f, 1.0f, 1.0f};
+
+// And rooms' boxes, for the console's rooms.
+constexpr glm::vec4 kRoomBox{0.3f, 1.0f, 0.9f, 1.0f};
+
+
+// Each room's box, by the corners of one from -1 to 1 on each axis: from each, the edge along each axis
+// that goes up from it.
+void DrawRooms(Render::DebugDraw &draw, const entt::registry &registry)
+{
+	for (const auto [entity, room, world] :
+	     registry.view<const Scene::RoomComponent, const Scene::WorldTransformComponent>().each())
+		for (unsigned corner = 0; corner < 8; ++corner)
+			for (unsigned axis = 0; axis < 3; ++axis)
+			{
+				if ((corner >> axis & 1u) != 0)
+					continue;
+				const auto at = [&world](unsigned of)
+				{
+					const glm::dvec4 local{
+					    (of & 1u) != 0 ? 1.0 : -1.0, (of & 2u) != 0 ? 1.0 : -1.0,
+					    (of & 4u) != 0 ? 1.0 : -1.0, 1.0};
+					return glm::dvec3{world.matrix * local};
+				};
+				draw.Line(at(corner), at(corner | 1u << axis), kRoomBox, Render::DebugDepth::Overlay);
+			}
+}
 
 
 // A mesh's lines, by their kind (Ai::NavigationMesh::Line), a walker's way, and how far off the ground
@@ -820,6 +847,16 @@ Application::Application(
 	    "moved by its model's clip of the sound file's name: say <entity> <sound>",
 	    [this](Console::Console &, std::span<const std::string> arguments) { SayLine(arguments); });
 	m_console.RegisterCommand(
+	    "cue",
+	    "Sends a cue, which sounds, particles and the game answer, from the scene's entity of that id, "
+	    "or from where the listener is: cue <name> [entity]",
+	    [this](Console::Console &, std::span<const std::string> arguments) { SendCue(arguments); });
+	m_console.RegisterCommand(
+	    "rooms",
+	    "Says how much of each room is heard here, or draws the rooms' boxes, or stops: rooms [on|off]",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    { ShowRooms(console, arguments); });
+	m_console.RegisterCommand(
 	    "locomotion",
 	    "Sets the velocity, in metres a second on its model's axes (forward +Z), that the blend spaces "
 	    "of the scene's entity of that id play by, or takes it away: locomotion <entity> <x> <y> <z> | "
@@ -1085,7 +1122,7 @@ void Application::RegisterFrameSystems()
 	     Access::Of<
 	         WorldTransformComponent, Scene::CameraPoseComponent, Scene::SequencePlayerComponent,
 	         Scene::SimProxyComponent, ParentComponent, Animation::LocomotionComponent,
-	         Cues::TagsComponent>()
+	         Cues::TagsComponent, Scene::RoomComponent>()
 	         .Writing<Scene::ParticleEmitterComponent>(),
 	     {"light.sounds", "scene.update"},
 	     [this](entt::registry &registry, double) { DeliverCues(registry); }});
@@ -1104,10 +1141,12 @@ void Application::RegisterFrameSystems()
 	m_frame.Register(
 	    {"scene.debug",
 	     TickPhase::Presentation,
-	     Access::Of<WorldTransformComponent, MeshComponent, LightComponent>(),
+	     Access::Of<WorldTransformComponent, MeshComponent, LightComponent, Scene::RoomComponent>(),
 	     {"audio.update"},
 	     [this](entt::registry &registry, double)
 	     {
+		     if (m_showRooms)
+			     DrawRooms(m_debugDraw, registry);
 		     if (!m_showSceneDebug)
 			     return;
 		     for (const auto [entity, world] :
@@ -1585,6 +1624,7 @@ void Application::InitResources()
 	Host::RegisterWorldContentTypes();
 	Audio::RegisterTypes();
 	Audio::RegisterDuckRules();
+	Audio::RegisterRooms();
 	RegisterModTypes();
 	m_registrationClosed.emplace();
 }
@@ -1759,6 +1799,9 @@ void Application::InitAudio()
 	m_soundDefinitions->Load<Audio::DrivenSound>(
 	    Audio::kDrivenSoundDirectory, Serialise::FormatVersion{Audio::kDrivenSoundVersion});
 	m_drivenSounds.emplace(*m_soundDefinitions);
+	m_soundDefinitions->Load<Audio::RoomSound>(
+	    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
+	m_rooms.emplace(*m_soundDefinitions);
 	m_pAudio->SetObstruction(
 	    [this](const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter)
 	    { return SoundObstructed(listener, sound, emitter); });
@@ -1811,6 +1854,7 @@ void Application::DeliverCues(const entt::registry &registry)
 		const Scene::Carried carried = Scene::CameraCarriedBy(registry, Scene::ActiveCamera(registry));
 		m_listenerBody = carried.simEntity;
 		m_pAudio->SetListener(view.position, view.orientation, carried.velocity);
+		m_pAudio->SetRooms(m_rooms->At(registry, view.position));
 	}
 	std::optional<Footing> footing;
 	if (!m_clipEvents.empty() && m_pPicker)
@@ -2817,6 +2861,44 @@ void Application::SayLine(std::span<const std::string> arguments)
 	line.bus = Audio::Bus::Voice;
 	line.loop = false;
 	m_pScene->Registry().emplace_or_replace<Audio::SoundComponent>(entity, std::move(line));
+}
+
+
+void Application::SendCue(std::span<const std::string> arguments)
+{
+	if (arguments.empty() || arguments.size() > 2)
+		throw std::invalid_argument{"takes a cue's name, and an entity to send it from"};
+	if (!Cues::IsName(arguments[0]))
+		throw std::invalid_argument{
+		    std::format("'{}' is not a cue: dotted names, as foot.left", arguments[0])};
+	Cues::Cue cue{.name = arguments[0]};
+	if (arguments.size() == 2)
+		cue.entity = SceneEntity(arguments[1]);
+	else
+		cue.place = Render::ActiveCameraView(m_pScene->Registry()).position;
+	m_cues.Send(cue);
+}
+
+
+void Application::ShowRooms(Console::Console &console, std::span<const std::string> arguments)
+{
+	if (!arguments.empty())
+	{
+		const std::optional<bool> on = Core::ParseSwitch(arguments[0]);
+		if (!on || arguments.size() > 1)
+			throw std::invalid_argument{"takes on or off"};
+		m_showRooms = *on;
+		return;
+	}
+	if (!m_rooms)
+		throw std::invalid_argument{"has no sound to say it of"};
+	const entt::registry &registry = m_pScene->Registry();
+	const std::span<const Audio::HeardRoom> heard =
+	    m_rooms->At(registry, Render::ActiveCameraView(registry).position);
+	for (const Audio::HeardRoom &room : heard)
+		console.Print(std::format("{} {:.2f}: {:.2f} s", room.name, room.share, room.sound.seconds));
+	if (heard.empty())
+		console.Print("no room");
 }
 
 

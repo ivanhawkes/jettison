@@ -221,6 +221,7 @@ struct EntityRecord
 	std::optional<AtmosphereComponent> atmosphere;
 	std::optional<RingsComponent> rings;
 	std::optional<LightRecord> light;
+	std::optional<RoomComponent> room;
 	std::optional<MeshRecord> mesh;
 	std::optional<OutlineComponent> outline;
 	std::optional<MaskRecord> mask;
@@ -347,6 +348,9 @@ void RegisterTypes()
 		    .Field<&LightRecord::size>("size", kSaved)
 		    .Field<&LightRecord::animation>("animation", kSaved)
 		    .Field<&LightRecord::sound>("sound", kSaved);
+		RegisterType<RoomComponent>("Scene.Room")
+		    .Field<&RoomComponent::sound>("sound", kSaved)
+		    .Field<&RoomComponent::edge>("edge", kSaved);
 		RegisterFlicker();
 		RegisterType<LightAnimation>("Scene.LightAnimation")
 		    .Field<&LightAnimation::wave>("wave", kSaved)
@@ -428,6 +432,7 @@ void RegisterTypes()
 		    .Field<&EntityRecord::atmosphere>("atmosphere", kSaved)
 		    .Field<&EntityRecord::rings>("rings", kSaved)
 		    .Field<&EntityRecord::light>("light", kSaved)
+		    .Field<&EntityRecord::room>("room", kSaved)
 		    .Field<&EntityRecord::mesh>("mesh", kSaved)
 		    .Field<&EntityRecord::outline>("outline", kSaved)
 		    .Field<&EntityRecord::mask>("mask", kSaved)
@@ -519,6 +524,17 @@ void CheckLight(const LightRecord &light, const std::string &id)
 		Refuse(
 		    "Spot '" + id +
 		    "' needs 0 <= innerConeAngle < outerConeAngle <= pi / 2, in radians from its axis");
+}
+
+
+void CheckRoom(const RoomComponent &room, const glm::vec3 &scale, const std::string &id)
+{
+	if (!Cues::IsName(room.sound))
+		Refuse("Room '" + id + "' names no sound (hangar): '" + room.sound + "'");
+	if (!(room.edge >= 0.0f) || !std::isfinite(room.edge))
+		Refuse("Room '" + id + "' has an edge that is not a number of metres from 0");
+	if (!Math::IsFinite(scale) || glm::any(glm::lessThanEqual(scale, glm::vec3{0.0f})))
+		Refuse("Room '" + id + "' has no size: its box is its transform's scale, each side above 0");
 }
 
 
@@ -720,6 +736,8 @@ void Validate(const SceneDocument &document)
 		}
 		if (entity.light)
 			CheckLight(*entity.light, id);
+		if (entity.room)
+			CheckRoom(*entity.room, entity.transform.scale, id);
 		if (entity.outline)
 			CheckOutline(*entity.outline, id);
 		if (entity.mask && entity.mask->game > 31)
@@ -1216,7 +1234,7 @@ void StripAuthored(entt::registry &registry, entt::entity entity)
 {
 	registry.remove<
 	    SceneEntityId, TransformComponent, LayerComponent, CameraComponent, OrbitCameraComponent,
-	    LightComponent, OutlineComponent, MaskComponent, SunComponent, SkyComponent,
+	    LightComponent, RoomComponent, OutlineComponent, MaskComponent, SunComponent, SkyComponent,
 	    ColourGradeComponent, BodyComponent, AtmosphereComponent, RingsComponent, RigComponent,
 	    MeshComponent, ParticleEmitterComponent, RotationAnimationComponent, AnimationPlayerComponent,
 	    Animation::AnimationControlComponent, ClipPlayerComponent, ParentComponent,
@@ -1419,6 +1437,8 @@ void Scene::Make(File &file)
 			}
 			if (record.light)
 				m_registry.emplace<LightComponent>(entity, ToComponent(*record.light));
+			if (record.room)
+				m_registry.emplace<RoomComponent>(entity, *record.room);
 			if (record.outline)
 				m_registry.emplace<OutlineComponent>(entity, *record.outline);
 			if (const auto &mask = record.mask)
@@ -1693,6 +1713,8 @@ Scene::File Scene::Records() const
 			record.rings = *rings;
 		if (const auto *light = m_registry.try_get<LightComponent>(entity))
 			record.light = ToRecord(*light);
+		if (const auto *room = m_registry.try_get<RoomComponent>(entity))
+			record.room = *room;
 		if (const auto *mesh = m_registry.try_get<MeshComponent>(entity))
 		{
 			record.mesh = ToRecord(*mesh);

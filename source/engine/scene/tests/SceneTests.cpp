@@ -587,6 +587,30 @@ TEST_CASE("Scene: lights are points or spots with a range, and as many as the sc
 }
 
 
+TEST_CASE("Scene: a room is a box and the name of its sound, and is saved as it was read")
+{
+	Scene scene;
+	scene.LoadText(
+	    "version: 3\nentities:\n  - id: hangar\n    transform:\n      scale: [20, 5, 10]\n"
+	    "    room: {sound: station.hangar, edge: 2.5}\n");
+	const std::string saved = scene.SaveText();
+	scene.LoadText(saved);
+	const auto &room = scene.Registry().get<RoomComponent>(FindById(scene.Registry(), "hangar"));
+	CHECK(room.sound == "station.hangar");
+	CHECK(room.edge == 2.5f);
+	CHECK(scene.SaveText() == saved);
+
+	const auto refuses = [&](const std::string &entity, const char *reason)
+	{ CheckRefused(scene, "  - id: r\n" + entity, reason); };
+	refuses("    room: {edge: 1}\n", "names no sound");
+	refuses("    room: {sound: hangar.}\n", "names no sound");
+	refuses("    room: {sound: hangar, edge: -1}\n", "not a number of metres");
+	refuses("    room: {sound: hangar, edge: .nan}\n", "not a number of metres");
+	refuses("    transform: {scale: [1, 0, 1]}\n    room: {sound: hangar}\n", "has no size");
+	refuses("    transform: {scale: [1, .inf, 1]}\n    room: {sound: hangar}\n", "has no size");
+}
+
+
 TEST_CASE("Scene: a light's lumens can move with time, and is saved with its wave")
 {
 	const std::string text = "version: 3\nentities:\n"

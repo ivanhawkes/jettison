@@ -1,0 +1,6 @@
+# The road's tunnel, of bare concrete and open at both ends (docs/sample-game.md, "The hills").
+version: 1
+seconds: 2.2
+bright: 0.45
+amount: 0.5
+across: 5.3

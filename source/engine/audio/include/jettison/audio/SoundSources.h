@@ -22,11 +22,12 @@ struct SoundComponent
 	Falloff falloff;
 	bool loop{true};
 
-	// AudioSystem::SetDoppler, SetOcclusion and SetMuffle. A line of dialogue has no Doppler shift: its
-	// face follows the seconds mixed, which a shift would part from the line's own.
+	// AudioSystem::SetDoppler, SetOcclusion, SetMuffle and SetRoomShare. A line of dialogue has no
+	// Doppler shift: its face follows the seconds mixed, which a shift would part from the line's own.
 	float doppler{1.0f};
 	float occlusion{1.0f};
 	float muffle{0.0f};
+	float room{1.0f};
 
 	// Who says a line, for its subtitle (Words). Empty for the scene's entity itself, by its id: guide
 	// is the string tables' speakers.guide.

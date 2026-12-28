@@ -364,3 +364,12 @@ for take, turn in enumerate((1.0, 1.17, 0.86), start=1):
     write(os.path.join(ROOT, 'effects', f'tube-crackle-{take}.wav'), 1,
           fade_ends(normalise([d + 0.04 * w for d, w in zip(crackle, wet)], 0.7), 0.0005))
 print('Wrote the hall\'s lamps and its tube to', os.path.normpath(ROOT))
+
+# A clap of the hands (source/samples/ground/assets/defs/sounds/clap.yaml), to hear a room by: two palms that
+# do not quite meet at once, dry, with some body under the crack.
+clap = [0.0] * int(0.12 * RATE)
+for at, weight, fall in ((0.0, 0.5, 0.0015), (0.007, 0.6, 0.002), (0.013, 1.0, 0.009)):
+    palm = [s * math.exp(-i / (fall * RATE)) for i, s in enumerate(highpass(lowpass(noise(0.09), 3200), 500))]
+    mix_into(clap, normalise(palm, 1.0), at, weight)
+write(os.path.join(GROUND, 'effects', 'clap.wav'), 1, fade_ends(normalise(clap, 0.9), 0.0005))
+print('Wrote the clap to', os.path.normpath(GROUND))

@@ -160,6 +160,7 @@ void RegisterTypes()
 		    .Field<&EventSound::minDistance>("minDistance", Attribute::Saved)
 		    .Field<&EventSound::maxDistance>("maxDistance", Attribute::Saved)
 		    .Field<&EventSound::occlusion>("occlusion", Attribute::Saved)
+		    .Field<&EventSound::room>("room", Attribute::Saved)
 		    .Field<&EventSound::caption>("caption", Attribute::Saved)
 		    .Field<&EventSound::speaker>("speaker", Attribute::Saved);
 		RegisterType<DrivenLayer>("Audio.DrivenLayer")
@@ -177,7 +178,8 @@ void RegisterTypes()
 		    .Field<&DrivenSound::maxDistance>("maxDistance", Attribute::Saved)
 		    .Field<&DrivenSound::easeSeconds>("easeSeconds", Attribute::Saved)
 		    .Field<&DrivenSound::doppler>("doppler", Attribute::Saved)
-		    .Field<&DrivenSound::occlusion>("occlusion", Attribute::Saved);
+		    .Field<&DrivenSound::occlusion>("occlusion", Attribute::Saved)
+		    .Field<&DrivenSound::room>("room", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
@@ -278,6 +280,7 @@ std::size_t EventSounds::Answer(std::string_view listened, const Cues::Cue &cue,
 		    position ? hearing.audio.Play(file, sound.bus, *position, false, FalloffOf(sound), volume)
 		             : hearing.audio.PlayFlat(file, sound.bus, false, volume);
 		hearing.audio.SetOcclusion(source, sound.occlusion, emitter);
+		hearing.audio.SetRoomShare(source, sound.room);
 		hearing.audio.SetWords(source, {sound.caption, sound.speaker});
 		started += source != SourceHandle{} ? 1 : 0;
 	}
@@ -322,7 +325,9 @@ void EventSounds::UpdateLoops(const entt::registry &scene, AudioSystem &audio)
 				    kFadeSeconds);
 				audio.SetWords(playing->second, {sound.caption, sound.speaker});
 			}
-			Follow(audio, playing->second, world, Scene::CarriedBy(scene, entity), sound.occlusion);
+			Follow(
+			    audio, playing->second, world, Scene::CarriedBy(scene, entity), sound.occlusion,
+			    sound.room);
 		}
 	}
 }

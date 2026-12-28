@@ -2,8 +2,10 @@
 
 #include "DuckNode.h"
 #include "MiniaudioAllocator.h"
+#include "RoomNode.h"
 
 #include <jettison/audio/EventSounds.h>
+#include <jettison/core/Assert.h>
 #include <jettison/core/Bytes.h>
 #include <jettison/core/Log.h>
 #include <jettison/reflect/Reflect.h>
@@ -69,6 +71,13 @@ constexpr float kMuffledGain = 0.4f;
 constexpr std::uint32_t kMuffleEaseMilliseconds = 250;
 constexpr float kMuffleStep =
     static_cast<float>(kMillisecondsPerSecond) / (kMixRate * kMuffleEaseMilliseconds);
+
+// How a sound's share of the room (MuffleNode::send) eases: two thirds of the way in 10 ms, and
+// the least two shares are told apart by.
+constexpr std::uint32_t kSendEaseMilliseconds = 10;
+constexpr float kSendEase =
+    static_cast<float>(kMillisecondsPerSecond) / (kMixRate * kSendEaseMilliseconds);
+constexpr float kLeastSend = 1e-4f;
 
 // The longest fade, in frames: miniaudio's fader holds its length as a 32-bit count and clamps
 // what it is given, so a longer one would fade on a schedule its stop time does not share (about
@@ -679,11 +688,21 @@ struct MuffleNode
 	const ma_allocation_callbacks *pAllocation{nullptr};
 	std::atomic<float> target{0.0f};
 
-	// The mix thread's: how muffled it is now, and the filter's output, by channel. The first mix takes
-	// the target at once.
+	// How much of what it lets through its second output has, for the room, and whether the mix has
+	// eased that to none, so that it can be detached without a click.
+	std::atomic<float> send{0.0f};
+	std::atomic<bool> sendsNothing{true};
+
+	// The mix thread's: how muffled it is now, the filter's output, by channel, and how much it sends.
+	// The first mix takes the targets at once.
 	bool mixed{false};
 	float amount{0.0f};
 	std::array<float, kMixChannels> held{};
+	float sent{0.0f};
+
+	// The second output, as far as it is known to be silent, so that one nobody reads is not written
+	// again and again.
+	std::span<const float> silent;
 
 
 	static void OnProcess(
@@ -693,9 +712,43 @@ struct MuffleNode
 		const ma_uint32 frames = std::min(*pFramesIn, *pFramesOut);
 		*pFramesIn = frames;
 		*pFramesOut = frames;
-		self.Process(
-		    {ppIn[0], std::size_t{frames} * kMixChannels},
-		    {ppOut[0], std::size_t{frames} * kMixChannels});
+		const std::span<float> out{ppOut[0], std::size_t{frames} * kMixChannels};
+		if (!self.mixed)
+			self.sent = self.send.load(std::memory_order_relaxed);
+		self.Process({ppIn[0], out.size()}, out);
+		self.Send(out, {ppOut[1], out.size()});
+	}
+
+
+	void Send(std::span<const float> heard, std::span<float> out)
+	{
+		const float to = send.load(std::memory_order_relaxed);
+		if (sent == 0.0f && to == 0.0f)
+		{
+			if (silent.data() != out.data() || silent.size() < out.size())
+			{
+				std::ranges::fill(out, 0.0f);
+				silent = out;
+			}
+			sendsNothing.store(true, std::memory_order_relaxed);
+			return;
+		}
+		silent = {};
+		sendsNothing.store(false, std::memory_order_relaxed);
+		if (sent == to)
+		{
+			for (std::size_t sample = 0; sample < out.size(); ++sample)
+				out[sample] = heard[sample] * to;
+			return;
+		}
+		for (std::size_t frame = 0; frame < out.size(); frame += kMixChannels)
+		{
+			sent += kSendEase * (to - sent);
+			for (std::size_t channel = 0; channel < kMixChannels; ++channel)
+				out[frame + channel] = heard[frame + channel] * sent;
+		}
+		if (std::abs(to - sent) < kLeastSend)
+			sent = to;
 	}
 
 
@@ -726,7 +779,8 @@ struct MuffleNode
 	}
 };
 
-constexpr ma_node_vtable kMuffleTable{MuffleNode::OnProcess, nullptr, 1, 1, 0};
+// Its second output, what it sends to the room, is attached for a sound that rings in one alone.
+constexpr ma_node_vtable kMuffleTable{MuffleNode::OnProcess, nullptr, 1, 2, 0};
 
 struct MuffleRelease
 {
@@ -751,6 +805,7 @@ struct Source
 	// A positioned sound's, between it and its bus.
 	Muffle pMuffle;
 	std::uint32_t generation{1};
+	Bus bus{Bus::Master};
 
 	// The file, empty for a sound of none; whether it is a line (AudioSystem::Worded); its marks.
 	std::string path;
@@ -771,6 +826,10 @@ struct Source
 	bool occluded{false};
 	std::uint64_t round{0};
 	entt::entity emitter{entt::null};
+
+	// How much of it rings in the room it was set to, and whether it is attached to what rings.
+	float roomShare{1.0f};
+	bool rings{false};
 
 	// Whether it is a loop that is stopped while silent (SetVolume), whether it is set to no volume and
 	// since when on its own clock, and whether it is stopped for it.
@@ -864,24 +923,30 @@ class AudioState
 
 		for (const Bus bus : kBuses)
 		{
-			Muffle &pMuffle = m_busMuffles[BusIndex(bus)];
-			ma_node *pInto = bus == Bus::Master ? ma_engine_get_endpoint(&m_engine)
-			                                    : &m_buses[BusIndex(Bus::Master)];
-			ma_uint32 input = 0;
-			if (m_pDuck)
+			ma_node *pMaster = &m_buses[BusIndex(Bus::Master)];
+			ma_node *pInto = m_pDuck              ? static_cast<ma_node *>(m_pDuck.get())
+			                 : bus == Bus::Master ? ma_engine_get_endpoint(&m_engine)
+			                                      : pMaster;
+			const auto input = static_cast<ma_uint32>(m_pDuck ? BusIndex(bus) : 0);
+			MakeBus(bus, pInto, input, m_busMuffles, m_buses);
+			if (bus != Bus::Master)
 			{
-				pInto = m_pDuck.get();
-				input = static_cast<ma_uint32>(BusIndex(bus));
+				// What the bus's sounds send to the room, under the same volume, muffle and rules.
+				MakeBus(
+				    bus, m_pDuck ? pInto : m_pRooms.get(),
+				    m_pDuck ? input + static_cast<ma_uint32>(kBuses.size()) : 0, m_sendMuffles,
+				    m_sends);
+				ma_node_set_state(m_sendMuffles[BusIndex(bus)].get(), ma_node_state_stopped);
+				continue;
 			}
-			Check(MakeMuffle(pInto, pMuffle, input), "a bus");
-			ma_sound_group_config group = ma_sound_group_config_init_2(&m_engine);
-			group.pInitialAttachment = pMuffle.get();
-			Check(ma_sound_group_init_ex(&m_engine, &group, &m_buses[BusIndex(bus)]), "a bus");
-			++m_busesMade;
-			if (bus == Bus::Master && !options.duckRules.empty())
+
+			// The first to play into master, and so, as miniaudio reads the last attached first, the
+			// last read: a sound's two outputs are then read in one order, and what it sends is of this
+			// buffer and not of the one before.
+			Check(RoomNode::Make(m_engine, pMaster, m_pRooms), "the rooms");
+			if (!options.duckRules.empty())
 				Check(
-				    DuckNode::Make(
-				        m_engine, options.duckRules, &m_buses[BusIndex(Bus::Master)], m_pDuck),
+				    DuckNode::Make(m_engine, options.duckRules, pMaster, m_pRooms.get(), m_pDuck),
 				    "the duck rules");
 		}
 		if (m_device)
@@ -905,11 +970,14 @@ class AudioState
 			source.pMuffle.reset();
 		}
 		m_pNext.reset();
-		for (std::size_t bus = m_busesMade; bus-- > 0;)
-			ma_sound_group_uninit(&m_buses[bus]);
+		for (auto group = m_groups.rbegin(); group != m_groups.rend(); ++group)
+			ma_sound_group_uninit(*group);
 		for (Muffle &pMuffle : m_busMuffles)
 			pMuffle.reset();
+		for (Muffle &pMuffle : m_sendMuffles)
+			pMuffle.reset();
 		m_pDuck.reset();
+		m_pRooms.reset();
 		if (m_engineMade)
 			ma_engine_uninit(&m_engine);
 		if (m_contextMade)
@@ -927,6 +995,22 @@ class AudioState
 	AudioState &operator=(const AudioState &) = delete;
 
 
+	using Groups = std::array<ma_sound_group, kBuses.size()>;
+	using Muffles = std::array<Muffle, kBuses.size()>;
+
+
+	// A bus's group and the muffle after it, playing into the node given, by its input of that index.
+	void MakeBus(Bus bus, ma_node *pInto, ma_uint32 input, Muffles &muffles, Groups &groups)
+	{
+		Muffle &pMuffle = muffles[BusIndex(bus)];
+		Check(MakeMuffle(pInto, pMuffle, input), "a bus");
+		ma_sound_group_config group = ma_sound_group_config_init_2(&m_engine);
+		group.pInitialAttachment = pMuffle.get();
+		Check(ma_sound_group_init_ex(&m_engine, &group, &groups[BusIndex(bus)]), "a bus");
+		m_groups.push_back(&groups[BusIndex(bus)]);
+	}
+
+
 	// A muffle, clear, that plays into the node given, by its input of that index.
 	ma_result MakeMuffle(ma_node *pInto, Muffle &pMuffle, ma_uint32 input = 0)
 	{
@@ -934,8 +1018,9 @@ class AudioState
 		pNode->pAllocation = &m_engine.allocationCallbacks;
 		ma_node_config config = ma_node_config_init();
 		config.vtable = &kMuffleTable;
+		constexpr std::array outputs{kMixChannels, kMixChannels};
 		config.pInputChannels = &kMixChannels;
-		config.pOutputChannels = &kMixChannels;
+		config.pOutputChannels = outputs.data();
 		const ma_result result = ma_node_init(
 		    ma_engine_get_node_graph(&m_engine), &config, pNode->pAllocation, &pNode->base);
 		if (result != MA_SUCCESS)
@@ -1221,6 +1306,7 @@ class AudioState
 		source.generation = generation;
 		source.pSound = std::move(pSound);
 		source.pStream = std::move(pStream);
+		source.bus = bus;
 		++m_counters.started[BusIndex(bus)];
 		return {index, source.generation};
 	}
@@ -1246,6 +1332,8 @@ class AudioState
 		Source &source = m_sources[index];
 		if (m_music == SourceHandle{index, source.generation})
 			m_music = {};
+		if (std::exchange(source.rings, false))
+			--m_counters.ringing;
 		ma_sound_uninit(source.pSound.get());
 		source.pSound.reset();
 		source.pStream.reset();
@@ -1269,6 +1357,71 @@ class AudioState
 			    from, *source.velocity - *m_listenerVelocity,
 			    static_cast<double>(source.doppler) * static_cast<double>(m_dopplerFactor));
 		ma_sound_set_pitch(source.pSound.get(), pitch);
+		SendToRooms(source);
+	}
+
+
+	// How much of itself a positioned sound has kept at its distance: the mixer's own falloff, the
+	// inverse model's.
+	float FallOf(const Source &source) const
+	{
+		const ma_sound *pSound = source.pSound.get();
+		const float nearest = ma_sound_get_min_distance(pSound);
+		const auto distance = static_cast<float>(glm::distance(source.position, m_listenerPosition));
+		const float past =
+		    std::clamp(distance, nearest, std::max(nearest, ma_sound_get_max_distance(pSound))) -
+		    nearest;
+		return past > 0.0f ? nearest / (nearest + ma_sound_get_rolloff(pSound) * past) : 1.0f;
+	}
+
+
+	// How much a positioned sound sends to the rooms, of what is left of it at its distance: the ring
+	// falls by the square root of what the sound itself does, so far off it is mostly ring. One that
+	// can barely be heard sends less, down to none, and is detached, so the rooms are given what is
+	// heard and no more, however many play.
+	void SendToRooms(Source &source)
+	{
+		float send = 0.0f;
+		if (m_roomsHeard && source.roomShare > 0.0f)
+		{
+			const float fall = FallOf(source);
+			const float heard = ma_sound_get_volume(source.pSound.get()) * fall;
+			if (heard > kFaintestHeard)
+				send = source.roomShare * Share(heard / kFaintestHeard - 1.0f) / std::sqrt(fall);
+		}
+		MuffleNode &muffle = *source.pMuffle;
+		muffle.send.store(send, std::memory_order_relaxed);
+		const bool rings =
+		    send > 0.0f || (source.rings && !muffle.sendsNothing.load(std::memory_order_relaxed));
+		if (rings == source.rings)
+			return;
+		const ma_result result =
+		    rings ? ma_node_attach_output_bus(
+		                &muffle.base, 1,
+		                source.bus == Bus::Master ? static_cast<ma_node *>(m_pRooms.get())
+		                                          : &m_sends[BusIndex(source.bus)],
+		                0)
+		          : ma_node_detach_output_bus(&muffle.base, 1);
+
+		// Neither fails for a node and a bus there are.
+		JETTISON_ASSERT(result == MA_SUCCESS);
+		if (result != MA_SUCCESS)
+			return;
+		source.rings = rings;
+		m_counters.ringing = rings ? m_counters.ringing + 1 : m_counters.ringing - 1;
+	}
+
+
+	void SetRooms(std::span<const HeardRoom> rooms)
+	{
+		const bool heard = m_pRooms->Hear(rooms);
+		if (std::exchange(m_roomsHeard, heard) == heard)
+			return;
+		if (m_pDuck)
+			m_pDuck->HearRooms(heard);
+		for (const Muffle &pMuffle : m_sendMuffles)
+			if (pMuffle)
+				ma_node_set_state(pMuffle.get(), heard ? ma_node_state_started : ma_node_state_stopped);
 	}
 
 
@@ -1327,18 +1480,30 @@ class AudioState
 	ma_resource_manager m_resources{};
 	ma_context m_context{};
 	ma_engine m_engine{};
-	std::array<ma_sound_group, kBuses.size()> m_buses{};
+	Groups m_buses{};
 
 	// Each bus's, between it and master, or master and the output.
-	std::array<Muffle, kBuses.size()> m_busMuffles;
+	Muffles m_busMuffles;
+
+	// What the sounds of each bus under master send to the rooms, by the same way as the bus: its
+	// twin's group and muffle, and the rules. Those of a sound on master itself go to the rooms at
+	// once.
+	Groups m_sends{};
+	Muffles m_sendMuffles;
+
+	// Every group made, in the order made.
+	std::vector<ma_sound_group *> m_groups;
 
 	// Between the buses under master and master, with rules; null without.
 	DuckNode::Handle m_pDuck;
+
+	// Into master, stopped while no room is heard, as the sends' muffles are.
+	RoomNode::Handle m_pRooms;
+	bool m_roomsHeard{false};
 	bool m_logMade{false};
 	bool m_resourcesMade{false};
 	bool m_contextMade{false};
 	bool m_engineMade{false};
-	std::size_t m_busesMade{0};
 	bool m_device{false};
 	std::uint32_t m_sampleRate{0};
 
@@ -1406,13 +1571,18 @@ AudioSystem::~AudioSystem() = default;
 
 void AudioSystem::SetBusVolume(Bus bus, float volume)
 {
-	ma_sound_group_set_volume(&m_pState->m_buses[BusIndex(bus)], std::clamp(volume, 0.0f, 4.0f));
+	const float linear = std::clamp(volume, 0.0f, 4.0f);
+	ma_sound_group_set_volume(&m_pState->m_buses[BusIndex(bus)], linear);
+	if (bus != Bus::Master)
+		ma_sound_group_set_volume(&m_pState->m_sends[BusIndex(bus)], linear);
 }
 
 
 void AudioSystem::SetBusMuffle(Bus bus, float amount)
 {
-	m_pState->m_busMuffles[BusIndex(bus)]->target.store(Share(amount), std::memory_order_relaxed);
+	for (Detail::AudioState::Muffles *pMuffles : {&m_pState->m_busMuffles, &m_pState->m_sendMuffles})
+		if (const Detail::Muffle &pMuffle = (*pMuffles)[BusIndex(bus)])
+			pMuffle->target.store(Share(amount), std::memory_order_relaxed);
 }
 
 
@@ -1470,8 +1640,8 @@ SourceHandle AudioSystem::StartPlaced(
 	pSource->position = position;
 
 	// Placed and at its volume before it starts, so its first frames are mixed so.
-	m_pState->Place(*pSource);
 	SetVolume(handle, volume);
+	m_pState->Place(*pSource);
 	if (const ma_uint64 fade = m_pState->Frames(fadeSeconds); fade > 0)
 		ma_sound_set_fade_in_pcm_frames(pSound, 0.0f, 1.0f, fade);
 	ma_sound_start(pSound);
@@ -1622,6 +1792,22 @@ void AudioSystem::SetOcclusion(SourceHandle source, float strength, entt::entity
 }
 
 
+void AudioSystem::SetRooms(std::span<const HeardRoom> rooms)
+{
+	m_pState->SetRooms(rooms);
+}
+
+
+void AudioSystem::SetRoomShare(SourceHandle source, float share)
+{
+	Detail::Source *pSource = m_pState->Find(source);
+	if (pSource == nullptr || !pSource->positioned || pSource->roomShare == Share(share))
+		return;
+	pSource->roomShare = Share(share);
+	m_pState->SendToRooms(*pSource);
+}
+
+
 void AudioSystem::SetObstruction(Obstructed obstructed)
 {
 	m_pState->m_obstructed = std::move(obstructed);
@@ -1665,21 +1851,9 @@ bool AudioSystem::CanBeHeard(SourceHandle source) const
 	const Detail::Source *pSource = m_pState->Find(source);
 	if (pSource == nullptr)
 		return false;
-	const ma_sound *pSound = pSource->pSound.get();
-	float gain = ma_sound_get_volume(pSound);
-	if (pSource->positioned)
-	{
-		// The mixer's own falloff, the inverse model's.
-		const float nearest = ma_sound_get_min_distance(pSound);
-		const auto distance =
-		    static_cast<float>(glm::distance(pSource->position, m_pState->m_listenerPosition));
-		const float past =
-		    std::clamp(distance, nearest, std::max(nearest, ma_sound_get_max_distance(pSound))) -
-		    nearest;
-		if (past > 0.0f)
-			gain *= nearest / (nearest + ma_sound_get_rolloff(pSound) * past);
-	}
-	return gain >= kFaintestHeard;
+	return ma_sound_get_volume(pSource->pSound.get()) *
+	           (pSource->positioned ? m_pState->FallOf(*pSource) : 1.0f) >=
+	       kFaintestHeard;
 }
 
 

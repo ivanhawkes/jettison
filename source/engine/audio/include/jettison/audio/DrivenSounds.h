@@ -56,9 +56,10 @@ struct DrivenSound
 	// which keeps the pitch of a drive that steps, as a key's does, from stepping too.
 	float easeSeconds{0.25f};
 
-	// AudioSystem::SetDoppler's factor and SetOcclusion's strength.
+	// AudioSystem::SetDoppler's factor, SetOcclusion's strength and SetRoomShare's share.
 	float doppler{1.0f};
 	float occlusion{1.0f};
+	float room{1.0f};
 };
 
 inline constexpr std::string_view kDrivenSoundDirectory = "defs/driven-sounds";

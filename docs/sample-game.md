@@ -124,6 +124,9 @@ The scene's exposure [adapts](rendering.md#exposure) from EV 6 to what it is out
 ([tunnels](terrain.md#bridges-tunnels-and-what-stands-beside-a-road)). `sequence tunnel` looks at its north mouth, `tunnel-inside` out from its bend, and `tunnel-drive` goes through in ten seconds. Three lamps light it, and two
 the cave's chamber, which cast shadows.
 
+<a id="the-rooms"></a>**Both ring**, as [rooms](audio.md#rooms) of three boxes and of two (`defs/rooms`). The console's `cue clap` claps where the camera is, and `sequence rooms` goes through the
+tunnel, round the hill in the open and into the cave in forty seconds.
+
 <a id="the-cliff"></a>**The cliff** hangs out by 6 m over the foot of the north hills at x -72, z -224, and runs out into them, laid of [the ground's own materials](terrain.md#the-grounds-materials-on-a-model), as the cave
 and its boulders are. The rover can drive along under it. `sequence cliff` looks at it from the grid, `cliff-foot` along its foot, and `cliff-high` down on its top, which is part of the hill.
 
@@ -347,6 +350,8 @@ a session over the sample's content, as the shell does, and checks that:
   `JETTISON_PASS_BY_DIR` naming a directory, both passes are written there as WAVs to listen to;
 - the walker's stroll, over its cooked clips, steps on earth, metal, rubber and earth again, each step heard: earth's
   and metal's sounds differ from each other and from the common one, which the rubber has;
+- the cave and the tunnel are rooms all the way along their sequences' rails and nothing is outside them, their mouths are crossed with
+  no step, and a clap outside, in the cave and in the tunnel is over in 0.1 s, in some 0.6 s and in 1 s;
 - the lander's landing is one cue, and lights the lamp over its pad, which goes out;
 - what stands before a sound is a body between, not the sound's own, the listener's or the ground it is on.
 

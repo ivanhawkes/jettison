@@ -57,6 +57,7 @@ A file is a list of entities. Each entity is a record with an `id` and any of th
 | `transform` | `TransformComponent`: translation (double), rotation (Euler radians), scale | [coordinates](coordinates.md) |
 | `camera` | `CameraComponent`, and `OrbitCameraComponent` if it has an `orbit` | [Camera rigs](#camera-rigs) |
 | `light` | `LightComponent`: a point or spot light with a range, optionally animated | [rendering](rendering.md) |
+| `room` | `RoomComponent`: the box of the entity's transform, in which what is heard rings | [audio](audio.md#rooms) |
 | `sun`, `sky` | `SunComponent`, `SkyComponent`: the scene's one directional light and its environment | [rendering](rendering.md) |
 | `mesh` | `MeshComponent` (a model or a shape, a material, and a scale on its glow, `emissiveScale`), and `RigComponent` for a model | [rendering](rendering.md) |
 | `body`, `atmosphere`, `rings` | `BodyComponent`, `AtmosphereComponent`, `RingsComponent` | [rendering](rendering.md) |
@@ -77,7 +78,8 @@ among others:
   anything but a ring; a negative `emissiveScale`;
 - a path that is not a virtual path (`../models/arm.glb`);
 - an atmosphere or rings without a mesh of a shape, or a body without a name;
-- a light with no positive range, or cone angles on a point light.
+- a light with no positive range, or cone angles on a point light;
+- a room with no size, no sound named, or an edge that is no number of metres.
 
 Loading replaces the scene. `Scene::Load` and `Scene::LoadText` read and check the whole file
 first, then clear the scene and make its entities, and a file that fails leaves it empty, with the
@@ -166,7 +168,7 @@ as it would then be, nothing changes and the log says why. A scene's own file is
 
 **A group is only seen.** A server reads no scene, so what a group needs in the simulation, its collision for one, the
 game's definition of the same thing gives ([why](streaming-a-world.md#what-a-piece-is)). A scene file has no field for a
-sound: a game puts its `Audio::SoundComponent` on the part it is heard from, found by its id.
+sound, only for the [room](audio.md#rooms) it is heard in: a game puts its `Audio::SoundComponent` on the part it is heard from, found by its id.
 
 ### Layers
 

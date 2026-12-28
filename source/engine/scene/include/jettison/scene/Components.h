@@ -264,6 +264,17 @@ struct LightComponent
 	std::string sound;
 };
 
+// A room, for what is heard in it (docs/audio.md, "Rooms"): the box a shape of box is, by the entity's
+// transform. Several that name one sound are one room, for one with a bend in it.
+struct RoomComponent
+{
+	// How it sounds, by the name of its definition (Audio::RoomSound).
+	std::string sound;
+
+	// How far outside the box, in metres, the last of the room is heard: a doorway's depth.
+	float edge{1.0f};
+};
+
 // A moment a light arced within the last frame: how long ago, in seconds.
 struct LightArc
 {

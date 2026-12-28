@@ -1,0 +1,6 @@
+# A clap, to hear a room by: the console's cue clap, from where the listener is (docs/audio.md, "Rooms").
+version: 1
+cue: clap
+sounds: [audio/effects/clap.wav]
+minDistance: 2
+maxDistance: 200

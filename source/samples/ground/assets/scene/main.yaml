@@ -106,6 +106,36 @@ entities:
       color: [1, 0.85, 0.65]
       lumens: 40000
       range: 12
+  # How the cave and the tunnel sound (defs/rooms): boxes, a scale being a half-extent, laid along each round its bend.
+  # The rock outside them is no place to listen from. The last of each is heard some way out of its mouth.
+  - id: cave-room-mouth
+    transform:
+      translation: [-157.5, 2.6, 25]
+      scale: [8, 2.5, 3.4]
+    room: {sound: cave, edge: 3}
+  - id: cave-room-bend
+    transform:
+      translation: [-146.5, 2.6, 20.7]
+      rotation: [0, 2.169, 0]
+      scale: [3.6, 2.5, 7.5]
+    room: {sound: cave}
+  - id: cave-room-chamber
+    transform:
+      translation: [-137.5, 2.9, 10]
+      scale: [7, 2.9, 7.5]
+    room: {sound: cave}
+  - id: tunnel-room-north
+    transform:
+      translation: [-112, 0.6, -1]
+      rotation: [0, -0.1526, 0]
+      scale: [4.8, 2.4, 13.2]
+    room: {sound: tunnel, edge: 4}
+  - id: tunnel-room-south
+    transform:
+      translation: [-112, 0.6, 25]
+      rotation: [0, 0.1526, 0]
+      scale: [4.8, 2.4, 13.2]
+    room: {sound: tunnel, edge: 4}
   # The steps, the landing and the ramp the walker crosses, as their physics shapes have them
   # (src/Ground.cpp, kTreads).
   - id: step-1
