@@ -810,7 +810,7 @@ const MaterialCache::Binding *MaterialCache::Resolve(
 }
 
 
-std::optional<std::uint32_t> MaterialCache::ResolvePicture(
+std::optional<ParticleMaterial> MaterialCache::ResolvePicture(
     const std::string &virtualPath, double time, std::vector<glm::vec4> &parameters)
 {
 	NamedMaterial &material = Named(virtualPath);
@@ -836,7 +836,7 @@ std::optional<std::uint32_t> MaterialCache::ResolvePicture(
 	const auto offset = static_cast<std::uint32_t>(parameters.size());
 	AppendBlock(material.slots, {}, material.resolved, time, parameters);
 	parameters.insert(parameters.end(), material.resolved.heat.begin(), material.resolved.heat.end());
-	return offset;
+	return ParticleMaterial{offset, material.resolved.parameters.at(Glsl::kParticleVolume).x > 0.0f};
 }
 
 
@@ -848,7 +848,9 @@ bool MaterialCache::HoldsFrames(
 	        ? glm::
 	              uvec2{texture.pStream->pSource->levels.width, texture.pStream->pSource->levels.height}
 	        : glm::uvec2{texture.data.width, texture.data.height};
-	const glm::uvec2 frames{material.parameters.at(Glsl::kParticleSheet)};
+	// Each frame of volumes is as many whole tiles.
+	const glm::uvec2 frames = glm::uvec2{material.parameters.at(Glsl::kParticleSheet)} *
+	                          glm::max(glm::uvec2{material.parameters.at(Glsl::kParticleVolume)}, 1u);
 	return size.x % frames.x == 0 && size.y % frames.y == 0;
 }
 
@@ -966,7 +968,8 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 			const glm::vec4 &sheet = material.resolved.parameters[Glsl::kParticleSheet];
 			fail(
 			    std::runtime_error{std::format(
-			        "its texture '{}' does not hold {} by {} frames of whole texels",
+			        "its texture '{}' does not hold {} by {} frames of whole texels, or of whole tiles "
+			        "of them",
 			        material.resolved.textures[slot], sheet.x, sheet.y)});
 			return false;
 		}

@@ -30,6 +30,8 @@ jettison_compile_shaders(jettison_assets
 	shaders/particle.vert
 	shaders/particle.frag
 	shaders/particle_picture.frag
+	shaders/particle_volume.vert
+	shaders/particle_volume.frag
 	shaders/particles.comp
 	shaders/particles_sort.comp
 	shaders/meter.comp

@@ -335,6 +335,28 @@ or a lamp's glow within one puff.
 
 A picture is drawn after the opaque pass, as a [soft](#particles) particle is. One still loading, or refused, is stepped and not drawn.
 
+#### Flames with depth
+
+A flat picture of a fire is right from one side, and stands wholly before or wholly behind whatever is in it. A sheet whose frames are **volumes** holds the
+[heat](#the-colour-of-fire) of every place in a drum in place of a picture, so a pan stands in its fire: some of it before the iron and some behind, from
+level, from above and all the way round. [How to make one](#a-flame-round-what-it-heats) is below.
+
+- **The sheet.** Each frame is a block of tiles, and each tile four levels of the drum from its foot up, one in each of its channels; a tile's top is the
+  drum's back. The material's `volume` says how many tiles a frame has across and down, how high the drum is, and how deep a flame gives the whole of its heat's
+  light, the last two as shares of how wide it is. The particle's size is the drum's width, and its place the drum's middle.
+  The flame has to be out by the drum's side and top, or they cut it.
+- **What is drawn** (`particle_volume.vert`, `.frag`): the drum's rectangle on the screen, and at each pixel samples along the ray through it, ten texels
+  apart, as far as the opaque surface there. So what stands in the fire cuts it out by its own depth, whatever its shape, and there is no
+  plane to see. Each heat is coloured as it is met, so blue shows through orange. The four pixels of a quad take their samples between one another's and share the light they find, and every other quad
+  takes its own halfway between those: ten texels show thin flames as ladders of stripes else, and samples a fifth as far apart cost four times as much. Beside an edge a pixel takes them all itself, for no fire
+  to be laid over what is before it. The board changes over each frame, which [temporal anti-aliasing](#temporal-anti-aliasing) averages. No ray has more than twelve samples, or 48 beside an edge.
+- **What it costs** goes by the share of the frame it covers: 0.15 ms at a twentieth, 0.3 at an eighth and 0.86 right up against it, on a 5060 Ti at 2560 x 1440, and a sheet is 9 MiB on the card.
+- **At its best** (`--fine-smoke`, `render.fineSmoke`, `--best`) each pixel takes all four's samples: steadier in a still, with the same light, for near three times the cost, until a texel is 16 pixels wide, from where it shares as everyday.
+- **`soft`** fades it over that many metres before a surface: 1 to 2 cm keeps what the texels smear through a thin wall off its other side.
+- **What it does not do.** It gives light and takes none, so it has no `albedo`; `turn`, `heatEnd` and `windLean` are for flat pictures. The flame was burnt round
+  one thing and does not know of another: put in another pan, it is cut out by it and does not part round it. For what moves, see
+  [J145c](kanban/01-to-do/rendering/p4-ft-j145c-particles-pushed-and-stopped.md).
+
 ### Temporal anti-aliasing
 
 The one anti-aliasing there is. The scene is drawn with one sample a pixel, at another place
@@ -366,7 +388,7 @@ is `render/Temporal.h`.
   which is never finer than a pixel, so a shadow that has moved on leaves no specks. Nothing is held where the last
   frame drew what this one does not draw at all, hidden or removed (`GpuMotions::gone`: the bounds on the screen of
   the eight largest, each its own, so that debris going in two corners does not end the hold of a strut between
-  them; the rest go over a turn of the jitter). A screen's surface keeps one frame of history in a frame that draws it again, so
+  them; the rest go over a turn of the jitter), nor where light is now laid over it: the line of a rim seen before a flame came would stay in it as dark dots. A screen's surface keeps one frame of history in a frame that draws it again, so
   a reading changes at once.
 - **What a mirror shows** moves as its image does and not as its surface: where the
   [rays](rendering.md#reflections-by-rays) trace a reflection and the surface shows more of it than of its own
@@ -858,6 +880,47 @@ a ramp edited with the game running colours the lamp at the scene's next load. I
 A stop with neither a colour nor a kelvin, or both, stops that do not rise, a kelvin outside 800 to 40,000, or a light that is no number is
 refused with the file named, and the flame stays as it last was.
 
+### A flame round what it heats
+
+The wok of `source/test/content/scene/fires.yaml` is `models/wok.glb`, and its flame was burnt round that model by `scripts/make-particle-sheets.py`
+(`make_wok_fire`), in Blender. For another thing:
+
+1. **Burn it.** Copy `make_wok_fire` under a new name: the model its `obstacle` takes, the cube's side in metres, where the thing's origin and the burner's ports are in it, and the drum that is
+   kept of the cube, as narrow and low as holds the fire, since all of it is paid for. A thin wall is felt by the simulation at any thickness. No two ports are alike: where two even flames meet they stand as a flat sheet.
+2. **Colour it**, a `heat` ramp as any flame's, with the sheet's `volume`:
+
+```yaml
+# materials/effects/wok-fire.material.yaml, before its texture and its ramp
+parameters:
+  - name: sheet
+    value: [8, 8, 64, 0.35]
+  - name: volume
+    value: [4, 3, 0.7273, 0.09]   # 4 by 3 tiles are 48 levels; the height and the depth are shares of the width
+```
+
+3. **Place it** by the same measures: the emitter is the middle of the drum, turned to send up, its size the drum's width. One particle is the whole fire. Each lives a minute and the next comes in as it goes, so
+   it burns for ever:
+
+```yaml
+  - id: wok-fire
+    transform: {translation: [1.75, 0.92, 0], rotation: [1.5707963, 0, 0]}
+    particles:
+      material: materials/effects/wok-fire.material.yaml
+      rate: 0.0167
+      lifetime: 61
+      lifetimeJitter: 0
+      speed: 0
+      radius: 0
+      overLife:
+        - {at: 0, size: 1.1, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.0164, size: 1.1, color: [1, 1, 1, 1], opacity: 0.93}
+        - {at: 0.9836, size: 1.1, color: [1, 1, 1, 1], opacity: 0.93}
+        - {at: 1, size: 1.1, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.02
+      capacity: 2
+      warm: true
+```
+
 ### Outlines and masks
 
 From `source/test/content/scene/post.yaml`, a selected crate, a targeted pod (its child fin is
@@ -980,5 +1043,5 @@ object ID buffer are under [Rendering](decisions.md#rendering).
 | `source/engine/render/include/jettison/render/IRenderer.h` | `SetAmbientOcclusion`, `SetBloom`, `SetDepthOfField`, `RendererOptions` |
 | `source/engine/scene/include/jettison/scene/Components.h` | `ParticleEmitterComponent`, `OutlineComponent`, `MaskComponent`, `ColourGradeComponent` |
 | `source/engine/render/src/vulkan/Renderer.cpp` | The passes, their order and recording |
-| `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `particle_picture.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `depth_of_field.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl`, `include/particle_landing.glsl`, `include/particle_sheet.glsl`, `include/puff_light.glsl` |
+| `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `particle_picture.frag`, `particle_volume.vert`/`.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `depth_of_field.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl`, `include/particle_landing.glsl`, `include/particle_sheet.glsl`, `include/particle_volume.glsl`, `include/particle_heat.glsl`, `include/puff_light.glsl` |
 | `source/engine/render/tests/` | `DrawBatchTests`, `ParticleTests`, `PostProcessTests`, `ColourGradeTests`, `GradeBlendTests` |

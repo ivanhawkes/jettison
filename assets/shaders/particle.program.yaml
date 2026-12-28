@@ -22,6 +22,12 @@ parameters:
     default: [0, 0, 0, 0]
     components: 1
     range: [0, 1]
+  # Of a sheet whose frames are volumes (docs/rendering-effects.md, "Flames with depth"), x, y: the tiles across and
+  # down a frame, each four levels of heat from the foot up, one a channel; 0 for flat pictures. z: how high it is and
+  # w: how deep a flame gives the whole of its heat's light, both as shares of how wide it is.
+  - name: volume
+    default: [0, 0, 1, 0.1]
+    range: [0, 64]
 textures:
   # Data: rg: the way its surface faces, as a normal map's; b: how much of the emitter's light it gives; a: how much of
   # its opacity it covers. Without one it is round, and gives light and covers by its colour's alpha.

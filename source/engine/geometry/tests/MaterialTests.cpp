@@ -513,6 +513,30 @@ TEST_CASE("Material: a particle's sheet is whole frames that fit in it, and show
 	CHECK_THROWS_WITH_AS(
 	    resolve("[8, 8, 64, 0]", ""), doctest::Contains("neither a mask nor a color"), FormatError);
 
+	// Frames that are volumes have whole tiles, a height, a depth, and heats to hold.
+	const auto deep = [&](const std::string &volume, const std::string &rest)
+	{
+		return ResolveMaterial(
+		    program,
+		    ReadMaterial(
+		        "version: 1\nprogram: particle\nparameters:\n  - {name: volume, value: " + volume +
+		            "}\n" + rest,
+		        "deep.material.yaml"),
+		    "deep.material.yaml");
+	};
+	const std::string held = "textures:\n  - {slot: mask, path: textures/deep-mask.png}\n";
+	const std::string heats = held + "heat:\n  - {at: 1, kelvin: 1900, nits: 9}\n";
+	CHECK(deep("[4, 3, 0.6, 0.1]", heats).parameters[3] == glm::vec4{4.0f, 3.0f, 0.6f, 0.1f});
+	CHECK_NOTHROW(deep("[0, 0, 1, 0.1]", held));
+	for (const char *volume :
+	     {"[4, 0, 1, 0.1]", "[1.5, 2, 1, 0.1]", "[4, 3, 0, 0.1]", "[4, 3, 1.5, 0.1]", "[4, 3, 1, 0]"})
+	{
+		CAPTURE(volume);
+		CHECK_THROWS_WITH_AS(deep(volume, heats), doctest::Contains("deep.material.yaml"), FormatError);
+	}
+	CHECK_THROWS_WITH_AS(
+	    deep("[4, 3, 1, 0.1]", held), doctest::Contains("so it has a heat and a mask"), FormatError);
+
 	// What each heat looks like: between the stops by their light, from none below the first.
 	const auto heated = [&](const std::string &heat)
 	{

@@ -79,8 +79,8 @@ struct Emitter
 	// seconds a slot no birth reaches is stepped by, the frame's, where previous.w is the births'.
 	uvec4 spawn;
 	// x: how many points its particles' look goes through, 0 for the two ends above; y: where its picture's
-	// material is in the frame's (material_block.glsl); z: 1 when it has one; w: 1 when its light is worked out at
-	// each pixel (Render::IRenderer::SetFineSmoke).
+	// material is in the frame's (material_block.glsl); z: not 0 when it has one; w: 1 when its light is worked out at
+	// each pixel, or a volume gone through at each (Render::IRenderer::SetFineSmoke).
 	uvec4 picture;
 	// x: the share of the wind that reaches its particles; y: how far a picture's top is carried over its foot by a
 	// metre a second of it, as a share of its height.

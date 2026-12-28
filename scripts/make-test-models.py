@@ -4,7 +4,8 @@
 #
 # crate.glb is a half-metre cargo crate: one mesh node under an empty (a hierarchy, no skin) with
 # two materials, the sides' painted with a base-colour texture made here, the frame's a plain
-# colour. arm.glb is a cargo arm 1.2 m tall: a lathed column skinned to three bones, with a two-second
+# colour. wok.glb is a wok, which a flame is burnt round as well as drawn (make-particle-sheets.py). arm.glb is a cargo arm
+# 1.2 m tall: a lathed column skinned to three bones, with a two-second
 # clip, Swing, that turns the base and bends the two upper joints and back. Both sit on the ground at
 # the origin, metres, +Y up once exported. walker.glb is a figure's hips and two feet, in place: a
 # one-second clip, Walk, and a shorter Run, whose foot contacts and speeds are known (WALK_*, RUN_*),
@@ -131,6 +132,46 @@ def make_crate():
 		polygon.material_index = 0 if polygon.area > 0.05 else 1
 	body.parent = root
 	export('crate.glb', export_animations=False)
+
+
+# A wok, open and round-bottomed, its lowest place at the origin: how far its rim is from its middle, how deep it is
+# and how thick, and how thick the bead its rim is rolled into, all in metres.
+WOK_RIM, WOK_DEPTH, WOK_THICK, WOK_BEAD = 0.33, 0.17, 0.005, 0.008
+
+
+def make_wok():
+	clear()
+	round_by = (WOK_RIM ** 2 + WOK_DEPTH ** 2) / (2 * WOK_DEPTH)
+	reach = math.asin(WOK_RIM / round_by)
+	rises, turns, sides = 24, 8, 96
+
+	def bowl(radius, share):
+		return radius * math.sin(reach * share), round_by - radius * math.cos(reach * share)
+
+	# Its profile, (radius, height): up its outside, round the bead and down its inside.
+	profile = [bowl(round_by, step / rises) for step in range(rises + 1)]
+	for step in range(turns + 1):
+		angle = math.pi * (1.2 * step / turns - 0.2)
+		profile.append((WOK_RIM + WOK_BEAD * (0.5 + math.cos(angle)), WOK_DEPTH + WOK_BEAD * (0.6 + math.sin(angle))))
+	profile += [bowl(round_by - WOK_THICK, step / rises) for step in range(rises, -1, -1)]
+	mesh = bpy.data.meshes.new('Wok')
+	mesh.from_pydata([(radius * math.cos(angle), radius * math.sin(angle), height)
+	                  for angle in (2 * math.pi * side / sides for side in range(sides)) for radius, height in profile], [],
+	                 [(side * len(profile) + step, (side + 1) % sides * len(profile) + step,
+	                   (side + 1) % sides * len(profile) + step + 1, side * len(profile) + step + 1)
+	                  for side in range(sides) for step in range(len(profile) - 1)])
+	wok = bpy.data.objects.new('Wok', mesh)
+	bpy.context.scene.collection.objects.link(wok)
+	bpy.context.view_layer.objects.active = wok
+	wok.select_set(True)
+	bpy.ops.object.mode_set(mode='EDIT')
+	bpy.ops.mesh.select_all(action='SELECT')
+	bpy.ops.mesh.remove_doubles(threshold=1.0e-5)
+	bpy.ops.mesh.normals_make_consistent(inside=False)
+	bpy.ops.object.mode_set(mode='OBJECT')
+	bpy.ops.object.shade_smooth()
+	mesh.materials.append(bpy.data.materials.new('wok-iron'))
+	export('wok.glb', export_animations=False)
 
 
 def make_arm():
@@ -825,6 +866,7 @@ def make_drawn_camera():
 
 
 make_crate()
+make_wok()
 make_arm()
 make_walker()
 make_person()

@@ -206,7 +206,8 @@ void main()
 		for (int index = 0; index < kMostGone && held > 0.0; ++index)
 			if (all(greaterThan(at, gone[index].xy)) && all(lessThan(at, gone[index].zw)))
 				held = 0.0;
-		if (!thin && held > 0.0)
+		// Nor one that light is laid over now.
+		if (!thin && !laid && held > 0.0)
 		{
 			hold = held;
 			painted = HistoryPainted(before.a);

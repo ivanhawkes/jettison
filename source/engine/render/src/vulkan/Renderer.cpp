@@ -2367,6 +2367,7 @@ void Renderer::CreatePipelines()
 	}
 	m_particleLightPipeline = m_pPipelines->Ask({"particle_light", particle, m_meshLayout});
 	m_particlePicturePipeline = m_pPipelines->Ask({"particle_picture", particle, m_meshLayout});
+	m_particleVolumePipeline = m_pPipelines->Ask({"particle_volume", particle, m_meshLayout});
 	if (m_rayShadows)
 		m_rayParticlePicturePipeline = m_pPipelines->Ask(
 		    {std::string{"particle_picture"} + kRayVariantSuffix, particle, m_rayMeshLayout});
@@ -3370,7 +3371,15 @@ void Renderer::WriteEmitters(
 	{
 		if (const auto picture = m_particlePictures.find(draw.emitter->material);
 		    picture != m_particlePictures.end() && picture->second)
-			draw.gpu.picture = {draw.gpu.picture.x, *picture->second, 1u, m_fineSmoke ? 1u : 0u};
+		{
+			const auto [offset, volume] = *picture->second;
+			draw.gpu.picture = {
+			    draw.gpu.picture.x, offset, volume ? kParticleVolume : kParticlePicture,
+			    m_fineSmoke ? 1u : 0u};
+			// A volume is a box as wide as a picture, whose corners are out of a sphere so wide.
+			if (volume)
+				draw.bounds.radius *= std::numbers::sqrt3;
+		}
 		const glm::vec4 glow =
 		    GlowWith(sceneRegistry, draw.emitter->glowsWith, {m_presentationTime, m_reduceFlashing});
 		draw.gpu.colorStart *= glow;
@@ -6595,7 +6604,10 @@ void Renderer::RecordTransparent(
 			continue;
 		}
 		VkPipeline pipeline = particlePipeline;
-		if (m_emitterDraws[sorted.emitter].gpu.picture.z != 0u)
+		if (const std::uint32_t picture = m_emitterDraws[sorted.emitter].gpu.picture.z;
+		    picture == kParticleVolume)
+			pipeline = m_particleVolumePipeline;
+		else if (picture == kParticlePicture)
 			pipeline = m_frameRayShadows ? m_rayParticlePicturePipeline : m_particlePicturePipeline;
 		if (boundPipeline != pipeline)
 		{

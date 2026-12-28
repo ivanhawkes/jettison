@@ -1487,6 +1487,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   worked out once as the scene is read and saved as the name. The colour is the mean of the ramps over the sixteen even heats, each weighed by how little hot a sheet holds of it,
   taken as the square of how far a heat is below the most: an even mean gave the jet, whose blue is its hottest heats alone, a white light. Weighing by the sheet's own heats would read a texture as the
   scene loads. [The colour of fire](rendering-effects.md#the-colour-of-fire)
+- **A flame round what it heats is a volume, and not layers of pictures** (2026-12-29, J196): a sheet whose frames are drums of heats, gone through at each pixel as far as the
+  opaque surface. Tried beside it from level, from 25 and from 50 degrees up: two pictures, one before the pan and one behind, are right from level alone, and from above the front one lies over the pan's
+  inside; one skirt of mesh loses the fire at the pan's two edges, where it is seen edge on, and four nested ones show as four lines; slices round the axis show as blades. Kept by the
+  user on condition of its cost, so four pixels share their samples everyday, and `render.fineSmoke` gives each all of them until the camera is close.
+  [Flames with depth](rendering-effects.md#flames-with-depth)
 - **A small flame with a shape is dots, and a flame from a nozzle is pinched in the bake** (2026-12-28, J194). A torch's inner cone is a stream of round dots that shrink as they go, so
   no sheet is baked for it; the narrow flame's frames are drawn in towards their foot, which Blender's column leaves as a blunt block.
 - **A smoky emitter is sorted on the GPU, and a soft one puts the transparent draws after the

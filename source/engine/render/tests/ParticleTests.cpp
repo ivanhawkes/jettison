@@ -26,6 +26,7 @@ using namespace glm;
 vec4 SurfaceAt(vec3 at);
 #include "particle_landing.glsl"
 #include "particle_sheet.glsl"
+#include "particle_volume.glsl"
 } // namespace Glsl
 
 using namespace Jettison::Render;
@@ -1332,6 +1333,71 @@ TEST_CASE("Particles: a sheet's frames run one into the next, once over a life o
 	const Glsl::SheetFrames plain = Glsl::SheetFramesAt({1.0f, 1.0f, 1.0f, 0.0f}, 0.5f, 3.0f, 0.9f);
 	CHECK(plain.first == 0);
 	CHECK(plain.second == 0);
+}
+
+
+TEST_CASE("Particles: a volume's heights run through its levels, a channel and then a tile at a time")
+{
+	constexpr std::uint32_t kTiles = 3;
+	const auto at = [](float up)
+	{
+		const Glsl::VolumeLevels levels = Glsl::VolumeLevelsAt(up, kTiles);
+		CHECK(levels.channel < Glsl::kVolumeLevelsATile);
+		// The level above is in a tile there is.
+		const std::uint32_t below = levels.tile * Glsl::kVolumeLevelsATile + levels.channel;
+		CHECK(below + 1 < kTiles * Glsl::kVolumeLevelsATile);
+		CHECK(levels.share >= 0.0f);
+		CHECK(levels.share <= 1.0f);
+		return static_cast<float>(below) + levels.share;
+	};
+	// Each level is at its own middle, and there is nothing past the first's and the last's.
+	CHECK(at(-1.0f) == 0.0f);
+	CHECK(at(0.0f) == 0.0f);
+	CHECK(at(0.5f / 12.0f) == Approx(0.0f));
+	CHECK(at(4.5f / 12.0f) == Approx(4.0f));
+	CHECK(at(0.5f) == Approx(5.5f));
+	CHECK(at(1.0f) == Approx(11.0f));
+	CHECK(at(2.0f) == Approx(11.0f));
+}
+
+
+TEST_CASE("Particles: a volume stands as its emitter sends, and a ray is in it from side to side")
+{
+	// An emitter turned to face up, about its own right, has the volume's right and front as the
+	// world's.
+	const glm::mat3 turned{glm::rotate(glm::mat4{1.0f}, glm::half_pi<float>(), {1.0f, 0.0f, 0.0f})};
+	const glm::mat3 stood = turned * Glsl::VolumeAxes({0.0f, 0.0f, -1.0f});
+	for (int axis = 0; axis < 3; ++axis)
+		CHECK(glm::distance(stood[axis], glm::mat3{1.0f}[axis]) < 1.0e-6f);
+	for (const glm::vec3 up :
+	     {glm::vec3{1.0f, 0.0f, 0.0f}, glm::normalize(glm::vec3{1.0f, -2.0f, 0.5f})})
+	{
+		const glm::mat3 axes = Glsl::VolumeAxes(up);
+		CHECK(glm::distance(axes[1], up) < 1.0e-6f);
+		CHECK(glm::determinant(axes) == Approx(1.0f));
+		CHECK(glm::length(axes[0]) == Approx(1.0f));
+	}
+
+	// Through it, from within it, down it and past it.
+	const glm::vec2 through = Glsl::VolumeSpan({0.5f, 0.5f, 3.0f}, {0.0f, 0.0f, -0.5f});
+	CHECK(through.x == Approx(4.0f));
+	CHECK(through.y == Approx(6.0f));
+	const glm::vec2 within = Glsl::VolumeSpan({0.5f, 0.5f, 0.5f}, {1.0f, 0.0f, 0.0f});
+	CHECK(within.x < 0.0f);
+	CHECK(within.y == Approx(0.5f));
+	const glm::vec2 down = Glsl::VolumeSpan({0.5f, 2.0f, 0.5f}, {0.0f, -1.0f, 0.0f});
+	CHECK(down.x == Approx(1.0f));
+	CHECK(down.y == Approx(2.0f));
+	for (const glm::vec3 from :
+	     {glm::vec3{0.5f, 1.5f, 3.0f}, glm::vec3{0.05f, 0.5f, 3.0f} - glm::vec3{0.1f, 0.0f, 0.0f}})
+	{
+		const glm::vec2 past = Glsl::VolumeSpan(from, {0.0f, 0.0f, -1.0f});
+		CHECK(past.y <= past.x);
+	}
+	// The drum's edge is inside the box's corner.
+	const glm::vec2 corner = Glsl::VolumeSpan({0.05f, 0.5f, 3.0f}, {0.0f, 0.0f, -1.0f});
+	CHECK(corner.x > 2.0f);
+	CHECK(corner.y < 3.0f);
 }
 
 

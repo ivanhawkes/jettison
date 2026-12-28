@@ -1410,6 +1410,7 @@ class Renderer : private GradeTables
 	// The particles with pictures, always after the opaque pass.
 	PipelineRef m_particlePicturePipeline;
 	PipelineRef m_rayParticlePicturePipeline;
+	PipelineRef m_particleVolumePipeline;
 	PipelineRef m_deformPipeline;
 	PipelineRef m_pyramidPipeline;
 
@@ -1743,7 +1744,7 @@ class Renderer : private GradeTables
 
 	// Where the block of each material the frame's emitters name is, by its path: nothing for one still
 	// on the way, or failed.
-	std::unordered_map<std::string_view, std::optional<std::uint32_t>> m_particlePictures;
+	std::unordered_map<std::string_view, std::optional<ParticleMaterial>> m_particlePictures;
 
 	// The screens one draw shows, and the elements of those the frame's view has.
 	std::vector<ShownScreen> m_shownScreens;

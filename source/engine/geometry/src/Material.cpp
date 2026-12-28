@@ -299,13 +299,14 @@ ProgramDefinition ReadProgram(std::string_view text, std::string_view name)
 	if (program.particles && (!at(program.parameters, Glsl::kParticleSheet, "sheet") ||
 	                          !at(program.parameters, Glsl::kParticleTurn, "turn") ||
 	                          !at(program.parameters, Glsl::kParticleHeat, "heatSpread") ||
+	                          !at(program.parameters, Glsl::kParticleVolume, "volume") ||
 	                          !at(program.textures, Glsl::kParticleMaskTexture, "mask") ||
 	                          !at(program.textures, Glsl::kParticleColorTexture, "color")))
 		Refuse(
 		    "Program", name,
-		    "is a particle's picture, so it has the parameters 'sheet', 'turn' and 'heatSpread' and "
-		    "the texture "
-		    "slots 'mask' and 'color' first, in that order (particle_sheet.glsl)");
+		    "is a particle's picture, so it has the parameters 'sheet', 'turn', 'heatSpread' and "
+		    "'volume' and the texture slots 'mask' and 'color' first, in that order "
+		    "(particle_sheet.glsl)");
 
 	// The masked depth programs, depth_prepass_masked and shadow_depth_masked, read a masked material's
 	// base colour and cutoff where mesh lays them out; laid out otherwise, it would be cut out in its
@@ -381,9 +382,11 @@ std::string WriteMaterial(const MaterialDefinition &material)
 
 namespace
 {
-// A particle's sheet is whole frames, as many as it holds or fewer, and shows a picture. Its numbers
-// are finite and in their range already.
-void CheckSheet(const ResolvedMaterial &material, std::string_view name)
+// A particle's sheet is whole frames, as many as it holds or fewer, and shows a picture, or a volume of
+// heats, which has a height and is told what its heats look like. Its numbers are finite and in their
+// range already.
+void CheckSheet(
+    const MaterialDefinition &definition, const ResolvedMaterial &material, std::string_view name)
 {
 	const glm::vec4 &sheet = material.parameters.at(Glsl::kParticleSheet);
 	const auto whole = [](float value) { return value >= 1.0f && value == std::floor(value); };
@@ -399,9 +402,26 @@ void CheckSheet(const ResolvedMaterial &material, std::string_view name)
 		Refuse(
 		    "Material", name, "is a particle's picture and names neither a mask nor a color texture");
 	if (std::ranges::any_of(
-	        material.animations, [](const ResolvedMaterial::Animation &animated)
-	        { return animated.parameter == Glsl::kParticleSheet; }))
+	        material.animations,
+	        [](const ResolvedMaterial::Animation &animated)
+	        {
+		        return animated.parameter == Glsl::kParticleSheet ||
+		               animated.parameter == Glsl::kParticleVolume;
+	        }))
 		Refuse("Material", name, "animates its sheet, which plays by itself");
+	const glm::vec4 &volume = material.parameters.at(Glsl::kParticleVolume);
+	if (volume.x == 0.0f && volume.y == 0.0f)
+		return;
+	if (!whole(volume.x) || !whole(volume.y) || !(volume.z > 0.0f && volume.z <= 1.0f) ||
+	    !(volume.w > 0.0f))
+		Refuse(
+		    "Material", name,
+		    std::format(
+		        "a volume of {} by {} tiles a frame, {} high and {} deep: the tiles are whole numbers "
+		        "from 1, the height above 0 and no more than 1, the depth above 0",
+		        volume.x, volume.y, volume.z, volume.w));
+	if (definition.heat.empty() || material.textures.at(Glsl::kParticleMaskTexture).empty())
+		Refuse("Material", name, "is a volume, so it has a heat and a mask that holds it");
 }
 
 
@@ -574,7 +594,7 @@ ResolvedMaterial ResolveMaterial(
 	SetRepeats(program, resolved);
 	if (program.particles)
 	{
-		CheckSheet(resolved, name);
+		CheckSheet(material, resolved, name);
 		SetHeat(material, name, resolved);
 	}
 	else if (!material.heat.empty() || !material.heatEnd.empty())

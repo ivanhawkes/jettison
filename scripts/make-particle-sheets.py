@@ -1,11 +1,13 @@
 # Makes the test content's particle sheets, source/test/content/textures/effects, with Blender, headless, no window:
 #
-#   blender -b --factory-startup --python scripts/make-particle-sheets.py [-- smoke|camp-fire|narrow-flame]
+#   blender -b --factory-startup --python scripts/make-particle-sheets.py [-- smoke|camp-fire|narrow-flame|wok-fire]
 #
 # smoke-mask.png is a puff of smoke from its beginning until it has thinned away, to be played once over a particle's
 # life. camp-fire-mask.png is a fire on a bed of wood that burns on, its last frames mixed into those before its first, to
 # be played round and round, and holds heat and no colour, which is the material's. Each is 64 frames in rows of eight,
 # from the top left (docs/rendering-effects.md, "Particles with pictures"): Blender's gas simulation, seen from the side.
+# wok-fire-mask.png is a burner's flame round the test content's wok (models/wok.glb), which is in the simulation, and is
+# seen from no side: each frame holds the heat of every place in its box ("Flames with depth").
 # The committed files were made by Blender 5.3.1; another version may make others, and the files are what counts.
 import os
 import shutil
@@ -16,7 +18,8 @@ import bpy
 import mathutils
 import numpy as np
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'source', 'test', 'content', 'textures', 'effects')
+CONTENT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'source', 'test', 'content')
+OUT = os.path.join(CONTENT, 'textures', 'effects')
 
 # The frames across a sheet and down it, and a frame's side in texels.
 ACROSS, CELL = 8, 256
@@ -51,6 +54,21 @@ FAINT = 0.3
 
 # The part of a frame's side its edges fade over, for nothing to be cut by them.
 MARGIN = 0.06
+
+# A volume's levels to a tile, one in each of its channels (particle_volume.glsl).
+LEVELS_A_TILE = 4
+
+# The wok's fire: the side in metres of the cube it burns in, how high the wok's lowest place and the burner's ports
+# are in it, how far from its middle the ports are, how many there are and how thick a flame leaves one.
+WOK_CUBE, WOK_FOOT, PORT_FOOT, PORT_RING, PORTS, PORT = 1.2, 0.21, 0.1, 0.15, 12, 0.018
+# Its volume, a drum in the cube's middle: how wide it is, how high it begins and ends, all in metres; the texels across a
+# tile; and the tiles across and down a frame.
+WOK_WIDE, WOK_FROM, WOK_TO, WOK_TEXELS, WOK_TILES = 1.1, 0.07, 0.87, 96, (4, 3)
+# The part of a volume's half width, and of its height from its top, a flame goes out over, for nothing to be cut by them.
+WOK_MARGIN = 0.15
+# At the ports the least heat there is, for a flame that is fresh from one to have no cool edge, and how high in metres
+# above the wok's lowest place cool heats are all let be.
+FRESH, FRESH_OVER = 0.45, 0.04
 
 
 def simulate(frames, build):
@@ -198,12 +216,12 @@ def make_smoke():
     save('smoke-mask.png', masks)
 
 
-def gusting(flow, frames, fuel, course):
+def gusting(flow, frames, fuel, course, swelling=0.9, least=0.0):
     """A source's fuel over its frames: swelling as the whole fire does, and by gusts of its own."""
     for frame in range(1, frames + 1, 2):
         gust = 3.3 * mathutils.noise.noise((frame * 0.09 + 31.7 * course, 7.1, 0.0))
-        swell = 0.9 * np.sin(2.0 * np.pi * frame / PUFF + 0.3 * course)
-        flow.fuel_amount = max(0.0, fuel * (1.0 + gust + swell))
+        swell = swelling * np.sin(2.0 * np.pi * frame / PUFF + 0.3 * course)
+        flow.fuel_amount = max(least, fuel * (1.0 + gust + swell))
         flow.keyframe_insert('fuel_amount', frame=frame)
 
 
@@ -213,6 +231,24 @@ def pinched(image):
     width = NOZZLE + (1.0 - NOZZLE) * rise * rise * (3.0 - 2.0 * rise)
     across = np.arange(CELL) + 0.5 - 0.5 * CELL
     return np.stack([np.interp(across / share, across, row, left=0.0, right=0.0) for row, share in zip(image, width)])
+
+
+def looped(cells, mixed=lambda last, first, share: last * (1.0 - share) + first * share):
+    """A sheet's frames of what was simulated, its last ones mixed into those before its first."""
+    for frame in range(FRAMES):
+        share = np.clip((frame + 1 - (FRAMES - FLAME_MIXED)) / (FLAME_MIXED + 1), 0.0, 1.0)
+        last = cells[FLAME_BEFORE + frame]
+        yield mixed(last, cells[FLAME_BEFORE + frame - FRAMES], share) if share > 0.0 else last
+
+
+def turbulence(strength, size):
+    """The air about a fire, which tears its tongues off."""
+    bpy.ops.object.effector_add(type='TURBULENCE')
+    air = bpy.context.object
+    air.field.strength, air.field.size, air.field.flow, air.field.seed = strength, size, 0.0, 1
+    for frame in (1, FLAME_BEFORE + FRAMES):
+        air.location = (0.0, 0.0, 3.0 * (frame - 1) / 24.0)
+        air.keyframe_insert('location', frame=frame)
 
 
 def flame_sheet(name, build, shape=lambda image: image):
@@ -225,10 +261,7 @@ def flame_sheet(name, build, shape=lambda image: image):
     # What burns by its sources, whose shape shows, comes in from nothing.
     risen = np.clip((np.arange(CELL) + 0.5) / (CELL * FLAME_FOOT), 0.0, 1.0) ** 2
     masks = []
-    for frame in range(FRAMES):
-        share = np.clip((frame + 1 - (FRAMES - FLAME_MIXED)) / (FLAME_MIXED + 1), 0.0, 1.0)
-        image = framed(cells[FLAME_BEFORE + frame] * (1.0 - share) + cells[FLAME_BEFORE + frame - FRAMES] * share
-                       if share > 0.0 else cells[FLAME_BEFORE + frame])
+    for image in map(framed, looped(cells)):
         heat, cover = (faded(shape(image[..., part])) * risen[:, None] for part in (0, 1))
         # It gives light and takes none, so it faces no way.
         masks.append(np.stack([np.full_like(heat, 0.5), np.full_like(heat, 0.5), heat, cover], -1))
@@ -247,13 +280,7 @@ def make_camp_fire():
             place = away * np.cos(angle), away * np.sin(angle), -0.86
             flow = source(place, 0.07 * (0.7 + 0.6 * bed.random()), 'FIRE', flat=0.45, fuel_amount=1.2)
             gusting(flow, FLAME_BEFORE + FRAMES, 1.2, index)
-        # The air about it, which tears its tongues off.
-        bpy.ops.object.effector_add(type='TURBULENCE')
-        air = bpy.context.object
-        air.field.strength, air.field.size, air.field.flow, air.field.seed = 0.6, 0.3, 0.0, 1
-        for frame in (1, FLAME_BEFORE + FRAMES):
-            air.location = (0.0, 0.0, 3.0 * (frame - 1) / 24.0)
-            air.keyframe_insert('location', frame=frame)
+        turbulence(0.6, 0.3)
 
     flame_sheet('camp-fire-mask.png', build)
 
@@ -269,7 +296,91 @@ def make_narrow_flame():
     flame_sheet('narrow-flame-mask.png', build, pinched)
 
 
+def obstacle(model, place, scale):
+    """A model of the test content's, in the way of what burns."""
+    bpy.ops.import_scene.gltf(filepath=os.path.join(CONTENT, 'models', model))
+    for thing in [each for each in bpy.context.selected_objects if each.type == 'MESH']:
+        thing.location, thing.scale = place, (scale, scale, scale)
+        fluid = thing.modifiers.new('fluid', 'FLUID')
+        fluid.fluid_type = 'EFFECTOR'
+        # It is thinner than a cell, and is felt half of one off.
+        fluid.effector_settings.surface_distance = 0.5
+
+
+def eased(share):
+    share = np.clip(share, 0.0, 1.0)
+    return share * share * (3.0 - 2.0 * share)
+
+
+def resampled(grid, axis, count, begin, end):
+    """A grid from one place to another along an axis, as shares of it, in so many even cells, by straight lines."""
+    size = grid.shape[axis]
+    at = np.clip((begin + (np.arange(count) + 0.5) / count * (end - begin)) * size - 0.5, 0.0, size - 1.0)
+    cell = np.minimum(at.astype(int), size - 2)
+    part = (at - cell).reshape([-1 if other == axis else 1 for other in range(grid.ndim)])
+    return np.take(grid, cell, axis) * (1.0 - part) + np.take(grid, cell + 1, axis) * part
+
+
+def beside_iron(flame, free):
+    """A frame's heats, each evened with those beside it that fire gets to: the cells stand up the iron as steps, and would show
+    on it as rows of dashes."""
+    def even(grid):
+        for axis in range(3):
+            grid = 0.5 * grid + 0.25 * (np.roll(grid, 1, axis) + np.roll(grid, -1, axis))
+        return grid
+    return np.where(free > 0.0, even(flame) / np.maximum(even(free), 1.0e-6), 0.0)
+
+
+def wok_volume(flame):
+    """What a frame of the wok's fire keeps of its cube, by height, depth and width."""
+    levels = LEVELS_A_TILE * WOK_TILES[0] * WOK_TILES[1]
+    side = 0.5 * (1.0 - WOK_WIDE / WOK_CUBE)
+    flame = resampled(flame, 0, levels, WOK_FROM / WOK_CUBE, WOK_TO / WOK_CUBE)
+    for axis in (1, 2):
+        flame = resampled(flame, axis, WOK_TEXELS, side, 1.0 - side)
+    share = (np.arange(levels) + 0.5) / levels
+    height = WOK_FROM + share * (WOK_TO - WOK_FROM)
+    least = FRESH * (1.0 - eased((height - PORT_FOOT) / (WOK_FOOT + FRESH_OVER - PORT_FOOT)))[:, None, None]
+    flame = flame * np.where(least > 0.0, eased(flame / np.maximum(least, 1.0e-6) - 0.5), 1.0)
+    across = (np.arange(WOK_TEXELS) + 0.5) / WOK_TEXELS * 2.0 - 1.0
+    away = np.sqrt(across[:, None] ** 2 + across[None, :] ** 2)
+    return np.clip(flame * eased((1.0 - away) / WOK_MARGIN) * eased((1.0 - share) / WOK_MARGIN)[:, None, None], 0.0, 1.0)
+
+
+def make_wok_fire():
+    unit = 2.0 / WOK_CUBE
+
+    def build(settings):
+        settings.burning_rate, settings.flame_smoke, settings.flame_vorticity = 0.45, 0.3, 0.3
+        settings.flame_ignition, settings.flame_max_temp = 1.0, 1.8
+        settings.vorticity = 0.2
+        obstacle('wok.glb', (0.0, 0.0, WOK_FOOT * unit - 1.0), unit)
+        # No two ports alike, and all a little aslant: where two even flames meet they stand as a flat sheet.
+        uneven = np.random.default_rng(1)
+        for port in range(PORTS):
+            angle = 2.0 * np.pi * (port + 0.5 + uneven.uniform(-0.3, 0.3)) / PORTS
+            way = np.array([np.cos(angle), np.sin(angle), 0.0])
+            ring = PORT_RING * uneven.uniform(0.92, 1.08) * unit
+            sent = 0.6 * way + 0.5 * np.array([-way[1], way[0], 0.0]) + (0.0, 0.0, uneven.uniform(2.0, 3.0))
+            flow = source(ring * way + (0.0, 0.0, PORT_FOOT * unit - 1.0), PORT * unit, 'FIRE', fuel_amount=1.0,
+                          use_initial_velocity=True, velocity_coord=sent, velocity_random=0.3)
+            gusting(flow, FLAME_BEFORE + FRAMES, 1.0, port, swelling=0.0, least=0.05)
+        turbulence(1.0, 0.25)
+
+    flames = [flame for _, flame in simulate(FLAME_BEFORE + FRAMES, build)]
+    free = (np.max(flames, 0) > 0.0).astype(np.float32)
+    volumes = [wok_volume(beside_iron(flame, free)) for flame in flames]
+    # The last frames into those before the first by the hotter of the two, each going out: their mean would be cooler, and red.
+    out = lambda share: np.clip(2.0 * (1.0 - share), 0.0, 1.0)
+    masks = []
+    for volume in looped(volumes, lambda last, first, share: np.maximum(last * out(share), first * out(1.0 - share))):
+        tiles = np.moveaxis(volume.reshape(-1, LEVELS_A_TILE, WOK_TEXELS, WOK_TEXELS), 1, -1)
+        rows = [np.concatenate(tiles[row * WOK_TILES[0]:(row + 1) * WOK_TILES[0]], 1) for row in reversed(range(WOK_TILES[1]))]
+        masks.append(np.concatenate(rows, 0))
+    save('wok-fire-mask.png', masks)
+
+
 os.makedirs(OUT, exist_ok=True)
-SHEETS = {'smoke': make_smoke, 'camp-fire': make_camp_fire, 'narrow-flame': make_narrow_flame}
+SHEETS = {'smoke': make_smoke, 'camp-fire': make_camp_fire, 'narrow-flame': make_narrow_flame, 'wok-fire': make_wok_fire}
 for each in sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else SHEETS:
     SHEETS[each]()

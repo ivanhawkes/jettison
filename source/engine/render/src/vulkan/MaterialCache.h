@@ -24,6 +24,7 @@
 #include "vulkan/PipelineCache.h"
 #include "vulkan/TextureUpload.h"
 #include <jettison/geometry/Material.h>
+#include <jettison/render/FrameData.h>
 #include <jettison/render/Texture.h>
 #include <jettison/resource/ResourceManager.h>
 
@@ -309,7 +310,7 @@ class MaterialCache
 	// Where in the frame's material buffer the block of a particle emitter's material is
 	// (ProgramDefinition::particles), placed once a frame, its textures wanted whole: nothing while it
 	// or one of them is loading for the first time, and after it failed, which is logged once.
-	std::optional<std::uint32_t> ResolvePicture(
+	std::optional<ParticleMaterial> ResolvePicture(
 	    const std::string &virtualPath, double time, std::vector<glm::vec4> &parameters);
 
 	// A draw's own binding, with a block of its own, where the material it draws names one of the

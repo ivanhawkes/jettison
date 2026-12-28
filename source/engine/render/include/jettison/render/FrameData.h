@@ -316,6 +316,20 @@ struct GpuParticlePoint
 };
 static_assert(sizeof(GpuParticlePoint) == 32);
 
+// What an emitter's particles are drawn as (GpuEmitter::picture's z): round dots, flat pictures, or
+// volumes.
+inline constexpr std::uint32_t kParticleDot = 0;
+inline constexpr std::uint32_t kParticlePicture = 1;
+inline constexpr std::uint32_t kParticleVolume = 2;
+
+// Where the block of a particle emitter's material is in the frame's material buffer, and whether its
+// frames are volumes (particle_volume.glsl) and no flat pictures.
+struct ParticleMaterial
+{
+	std::uint32_t offset{0};
+	bool volume{false};
+};
+
 // One emitter this frame, std430: particles.glsl's Emitter. Render::ParticlePool (render/Particles.h)
 // fills it.
 struct GpuEmitter
@@ -366,8 +380,8 @@ struct GpuEmitter
 	glm::uvec4 spawn{0u};
 
 	// x: how many points its look goes through, 0 for the two ends above, y: where its picture's
-	// material is in the frame's, z: 1 when it has one, w: 1 when its light is worked out at each
-	// pixel; the last three the renderer's.
+	// material is in the frame's, z: kParticlePicture or kParticleVolume when it has one, w: 1 when its
+	// light is worked out at each pixel; the last three the renderer's.
 	glm::uvec4 picture{0u};
 
 	// x: the share of the wind that reaches its particles, y: how far a picture's top is carried over

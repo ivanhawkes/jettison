@@ -463,6 +463,17 @@ TEST_CASE(
 	sheet("materials/puff.material.yaml", "2", grid);
 	sheet("materials/uneven.material.yaml", "3", grid);
 	sheet("materials/gone.material.yaml", "2", "textures/none-color.ktx2");
+	const auto volume = [&](const char *path, const std::string &tiles)
+	{
+		WriteText(
+		    root / path,
+		    "version: 1\nprogram: particle\nparameters:\n  - {name: sheet, value: [2, 1, 2, 0]}\n"
+		    "  - {name: volume, value: [" +
+		        tiles + ", 1, 1, 0.1]}\ntextures:\n  - {slot: mask, path: " + grid +
+		        "}\nheat:\n  - {at: 1, kelvin: 1900, nits: 9}\n");
+	};
+	volume("materials/deep.material.yaml", "2");
+	volume("materials/uneven-deep.material.yaml", "3");
 	WriteText(root / kMaterial, Material(grid));
 
 	Vfs::FileSystem files;
@@ -492,14 +503,20 @@ TEST_CASE(
 	REQUIRE(settle("materials/puff.material.yaml"));
 	const auto placed = materials.ResolvePicture("materials/puff.material.yaml", 0.0, parameters);
 	REQUIRE(placed);
-	CHECK(*placed == 3);
+	CHECK(placed->offset == 3);
+	CHECK_FALSE(placed->volume);
 	CHECK(parameters.size() > 3);
+	REQUIRE(settle("materials/deep.material.yaml"));
+	const auto deep = materials.ResolvePicture("materials/deep.material.yaml", 0.0, parameters);
+	REQUIRE(deep);
+	CHECK(deep->volume);
 
-	// A sheet of three across does not divide the texture, one is not there, and a mesh's is no
-	// picture: each is settled, so nothing waits on it, and places nothing.
+	// A sheet of three across does not divide the texture, nor do frames of three tiles, one is not
+	// there, and a mesh's is no picture: each is settled, so nothing waits on it, and places nothing.
 	const std::size_t before = parameters.size();
 	for (const char *path :
-	     {"materials/uneven.material.yaml", "materials/gone.material.yaml", kMaterial})
+	     {"materials/uneven.material.yaml", "materials/uneven-deep.material.yaml",
+	      "materials/gone.material.yaml", kMaterial})
 	{
 		CAPTURE(path);
 		REQUIRE(settle(path));

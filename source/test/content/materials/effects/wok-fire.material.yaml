@@ -1,0 +1,20 @@
+# A burner's flame round a wok (docs/fire-colours.md), a volume: blue at its ports, where it is hottest, and orange where it
+# spreads and climbs. Its sheet was burnt round models/wok.glb.
+version: 1
+program: particle
+parameters:
+  - name: sheet
+    value: [8, 8, 64, 0.35]
+  - name: volume
+    value: [4, 3, 0.7273, 0.09]
+textures:
+  - slot: mask
+    path: textures/effects/wok-fire-mask.png
+heat:
+  - {at: 0.08, kelvin: 1100, nits: 8}
+  - {at: 0.25, color: [1, 0.18, 0.007], nits: 130}
+  - {at: 0.45, color: [1, 0.37, 0.028], nits: 290}
+  - {at: 0.6, color: [1, 0.55, 0.09], nits: 520}
+  - {at: 0.72, color: [0.4, 0.35, 0.6], nits: 240}
+  - {at: 0.85, color: [0.04, 0.18, 1], nits: 450}
+  - {at: 1, color: [0.04, 0.26, 1], nits: 850}

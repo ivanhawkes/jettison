@@ -15,8 +15,9 @@ build/clang-release/source/test/render_test --scene build/clang-release/source/t
 | --- | --- | --- |
 | `camp-fire-mask.png` | A low bed that burns in tongues | Wood fires, licks of burning fat |
 | `narrow-flame-mask.png` | One flame thrown from a nozzle, narrow at its foot and ragged at its end, about one part wide to eight tall | Torches, jets, burners |
+| `wok-fire-mask.png` | A ring of twelve ports under a wok, burnt round it: a volume, which only suits that wok | [A flame round what it heats](rendering-effects.md#a-flame-round-what-it-heats) |
 
-Both are made by `scripts/make-particle-sheets.py`. The narrow one's heats reach about 0.72, so a stop above that colours nothing.
+All are made by `scripts/make-particle-sheets.py`. The narrow one's heats reach about 0.72, so a stop above that colours nothing.
 
 ## The ramps
 
@@ -66,27 +67,22 @@ heat:
 
 ### Wok burner
 
-Sixteen ports, each a flame of this and a short cone of dots (`wok-jet-1`, `wok-cone-1`).
+One [volume](rendering-effects.md#flames-with-depth) for the whole fire, blue at its ports, orange where it spreads under the pan and climbs its sides. It is cut out by the pan wherever it is seen from. The blue
+lamp under the pan has a colour of its own; the lamps over and beside it take the flame's.
 
 ```yaml
-# materials/effects/wok-burner.material.yaml
+# materials/effects/wok-fire.material.yaml
 heat:
-  - {at: 0.05, color: [0.02, 0.03, 0.25], nits: 6}
-  - {at: 0.25, color: [0.02, 0.09, 1], nits: 70}
-  - {at: 0.45, color: [0.03, 0.18, 1], nits: 90}
-  - {at: 0.7, color: [0.06, 0.3, 1], nits: 20}
+  - {at: 0.08, kelvin: 1100, nits: 8}
+  - {at: 0.25, color: [1, 0.18, 0.007], nits: 130}
+  - {at: 0.45, color: [1, 0.37, 0.028], nits: 290}
+  - {at: 0.6, color: [1, 0.55, 0.09], nits: 520}
+  - {at: 0.72, color: [0.4, 0.35, 0.6], nits: 240}
+  - {at: 0.85, color: [0.04, 0.18, 1], nits: 450}
+  - {at: 1, color: [0.04, 0.26, 1], nits: 850}
 ```
 
-The orange that leaps round the pan, on the camp fire's sheet. Six small emitters, a particle living 0.6 s, so they come and go.
-
-```yaml
-# materials/effects/wok-lick.material.yaml
-heat:
-  - {at: 0.12, kelvin: 1100, nits: 8}
-  - {at: 0.35, color: [1, 0.2, 0.008], nits: 100}
-  - {at: 0.65, color: [1, 0.38, 0.03], nits: 260}
-  - {at: 1, color: [1, 0.6, 0.1], nits: 360}
-```
+A volume's light is seen through its own depth, so the yellow at 0.6 shows only where the flame is thick, and pale colours are to be kept dim: a bright body under the pan goes to one flat peach.
 
 ### Copper green
 

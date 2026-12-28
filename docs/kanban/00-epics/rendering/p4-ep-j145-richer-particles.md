@@ -28,7 +28,7 @@ asks for none of it costs what it did.
 - [x] [Sparks that bounce](../../03-done/rendering/p2-ft-j167-sparks-that-bounce.md)
 - [x] [Particles in the wind](../../03-done/rendering/p3-ft-j193-particles-in-the-wind.md)
 - [x] [Fire of any colour](../../03-done/rendering/p3-ft-j194-fire-of-any-colour.md)
-- [ ] [A flame round what it heats](../../01-to-do/rendering/p3-ft-j196-a-flame-round-what-it-heats.md)
+- [x] [A flame round what it heats](../../03-done/rendering/p3-ft-j196-a-flame-round-what-it-heats.md)
 - [ ] [Particles pushed and stopped](../../01-to-do/rendering/p4-ft-j145c-particles-pushed-and-stopped.md)
 
 ## Not built

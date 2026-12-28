@@ -357,8 +357,8 @@ class IRenderer
 	virtual bool GetCinematicHair() const = 0;
 
 	// The light on particles with pictures worked out at each of their pixels, and not once for each of
-	// them, which is much the cheaper (docs/rendering-effects.md, "Particles with pictures"). From the
-	// next frame.
+	// them, which is much the cheaper (docs/rendering-effects.md, "Particles with pictures"), and a
+	// volume gone through at each of its pixels, and not by four together. From the next frame.
 	virtual void SetFineSmoke(bool enabled) = 0;
 
 	virtual bool GetFineSmoke() const = 0;

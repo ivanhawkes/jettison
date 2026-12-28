@@ -1,0 +1,8 @@
+# A wok's iron, black with use (models/wok.glb's material wok-iron), bound by name in the cook.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.06, 0.055, 0.05, 1]
+  - name: metallicRoughness
+    value: [0.6, 0.6, 0, 0]

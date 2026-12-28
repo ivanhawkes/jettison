@@ -11,14 +11,17 @@
 // particle.program.yaml's parameters: x, y: the frames across and down, z: how many there are, w: how many times a
 // second they go round, or 0 for once over the life; and x: how far each is turned at birth at the most, either way,
 // y: how far it goes on turning a second at the most, either way, in radians, z: the share of them that are
-// mirrored; and x: how unlike the particles go towards their heats' light at the end, y: 1 where the material has heats.
+// mirrored; and x: how unlike the particles go towards their heats' light at the end, y: 1 where the material has heats;
+// and x, y: the tiles across and down a frame that is a volume (particle_volume.glsl), or 0, z: its height and w: how
+// deep its flame is where it gives the whole of its light, both as shares of its width.
 const uint kParticleSheet = 0u;
 const uint kParticleTurn = 1u;
 const uint kParticleHeat = 2u;
+const uint kParticleVolume = 3u;
 
 // After them, the light of each of so many even heats, from none to the most, in nits: as a particle begins, and then as it
 // ends (Geometry::ResolvedMaterial::heat).
-const uint kParticleHeats = 3u;
+const uint kParticleHeats = 4u;
 const uint kParticleHeatSteps = 16u;
 
 // Its texture slots: rg the way the surface faces, b the square root of how much it glows, or its heat where the
