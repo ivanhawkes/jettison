@@ -389,6 +389,56 @@ JPH::RefConst<JPH::Shape> BuildShape(std::string_view name, const ShapeDefinitio
 }
 
 
+bool HasMesh(const ShapeDefinition &shape)
+{
+	return shape.kind == ShapeKind::Mesh || shape.kind == ShapeKind::HeightField ||
+	       std::ranges::any_of(shape.parts, HasMesh);
+}
+
+
+double BoundingRadius(const ShapeDefinition &shape)
+{
+	const auto farthest = [](const std::vector<glm::vec3> &points)
+	{
+		double radius = 0.0;
+		for (const glm::vec3 &point : points)
+			radius = std::max(radius, glm::length(glm::dvec3{point}));
+		return radius;
+	};
+	const auto centred = [&]
+	{
+		const double radius = shape.radius;
+		const double halfHeight = shape.halfHeight;
+		switch (shape.kind)
+		{
+			case ShapeKind::Box: return glm::length(glm::dvec3{shape.halfExtents});
+			case ShapeKind::Sphere: return radius;
+			case ShapeKind::Capsule: return halfHeight + radius;
+			case ShapeKind::Cylinder: return std::sqrt(halfHeight * halfHeight + radius * radius);
+			case ShapeKind::ConvexHull: return farthest(shape.points);
+			case ShapeKind::Mesh: return farthest(shape.vertices);
+			case ShapeKind::Compound:
+			{
+				double largest = 0.0;
+				for (const ShapeDefinition &part : shape.parts)
+					largest = std::max(largest, BoundingRadius(part));
+				return largest;
+			}
+			case ShapeKind::HeightField:
+			{
+				const HeightField &field = shape.heightField.value();
+				const double side = double{field.spacing} * (field.samples - 1);
+				const double height =
+				    std::max(std::abs(double{field.lowest}), std::abs(double{field.highest}));
+				return glm::length(glm::dvec3{side, height, side});
+			}
+		}
+		return 0.0;
+	};
+	return centred() + glm::length(glm::dvec3{shape.offset});
+}
+
+
 std::uint32_t PartOf(const JPH::Shape &shape, const JPH::SubShapeID &id)
 {
 	// An offset is Jolt's decoration, which passes a sub-shape's identifier through as it is.

@@ -118,6 +118,21 @@ with a size, point or offset that is not finite or reaches past 10^7 m, before J
 float shape is held to a metre out there, and Jolt's convex builder overflows past it. Bodies and
 saves name shapes, so a world a save is loaded into has to define the same ones.
 
+#### Pieces
+
+A world too large to hold whole has its still ground in pieces ([streaming a world](streaming-a-world.md)). A
+game that calls `PhysicsWorld::AttachPieces` with a reader may then define a shape by its name and its box alone
+(`DefinePiece`), and the reader gives the rest by that name as the first body is made of it. A piece's entity
+has its `Body` from the start and a `Physics::Piece` beside it, and physics makes the body only while that says
+`held`: state, so the same bodies are made in the same step of every run. The shape is let go with its body.
+
+Which shapes are in memory is never state, and nothing answers by it. A step that makes a body of a piece not
+yet read waits for the reader, and one that cannot be read throws naming it before physics changes anything; a
+load refuses the save. A piece's `ShapeRadius` and `ShapeBounds` are its box's, read or not. Its
+`FindShapeDefinition` has its parts and the names of its surfaces, but no points, triangles or heights, which would be
+as much again as Jolt keeps. A `SnapshotPicker` beside the step picks the pieces that are in memory, and
+nothing of those let go.
+
 #### Surfaces
 
 A shape may name its `surface`, the game's own word for what it is of (`metal`, `gravel`), and so may each part of a

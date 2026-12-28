@@ -21,11 +21,6 @@
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 
-namespace JPH
-{
-class Shape;
-}
-
 namespace Jettison::Sim
 {
 class DefinitionRegistry;
@@ -34,6 +29,11 @@ class DefinitionRegistry;
 namespace Jettison::Physics
 {
 class SnapshotPicker;
+
+namespace Detail
+{
+struct ShapeEntry;
+}
 
 // The capacities a frame's physics is made with unless a game sets its own (J07): four times the
 // most the engine's own scenes used of each, rounded up to a power of two. Those peaks, over the
@@ -204,6 +204,11 @@ class FrameModel
 	virtual std::function<glm::dvec3(const glm::dvec3 &)> GravityAt(double simSeconds) const;
 };
 
+// The shape of a piece (PhysicsWorld::DefinePiece), by its name: such as its collision file
+// (ReadCollisionFile). A definition, as a shape is: the same in every run, however late. Throws for one
+// that cannot be read.
+using PieceReader = std::function<ShapeDefinition(const std::string &name)>;
+
 // Jolt in double precision, stepped inside the simulation's fixed step (docs/architecture.md,
 // "Simulation and presentation"). Its state is the simulation's: the world owns it as a service
 // (Sim::WorldService), a save holds its bodies and their contacts, and a world loaded from a save
@@ -290,6 +295,23 @@ class PhysicsWorld final : public Sim::WorldService
 	// SimWorld's registrations do.
 	void AttachJoints(Sim::SimWorld &world);
 
+	// Lets the world have pieces (DefinePiece), of shapes the reader gives: registers Piece as a
+	// component, on the world this physics is attached to. A world that does not saves and hashes as it
+	// did before there were any. Throws std::invalid_argument for no reader, and std::logic_error the
+	// second time and as SimWorld's registrations do.
+	void AttachPieces(Sim::SimWorld &world, PieceReader read);
+
+	// A piece of a world too large to hold whole (docs/streaming-a-world.md): a shape static bodies can
+	// name as any other, by its box in their axes, and read by that name only as a body is made of it.
+	// Its entity has a Body from the start, and a Piece, by which physics makes the body only while it
+	// is held; its shape is let go with its body. A step that makes one waits for the reader, and one
+	// that cannot be read throws std::runtime_error naming it, before physics changes anything. So does
+	// whatever asks after more than its box: a cast against it, or its definition, which is without its
+	// points, triangles and heights. Throws std::invalid_argument for a name already defined and a box
+	// that is not one, and std::logic_error before AttachPieces. Definitions are the game's start-up,
+	// as shapes are.
+	void DefinePiece(std::string name, const glm::vec3 &least, const glm::vec3 &greatest);
+
 	// A shape bodies can name. Built here, so a shape Jolt refuses throws std::invalid_argument
 	// naming it, as does a name already defined. Definitions are the game's start-up, the same
 	// every run: a save names shapes, and a world it is loaded into has to define them.
@@ -307,7 +329,7 @@ class PhysicsWorld final : public Sim::WorldService
 	// The radius of the smallest sphere about the body's origin holding the shape: a box's half
 	// diagonal, a mesh's farthest vertex; for a shape offset in its body, or a compound's parts, the
 	// radius about its own centre plus the offset's length, which holds it if not always closely.
-	// What steering keeps clear of a body. Throws
+	// What steering keeps clear of a body. A piece's is its box's. Throws
 	// std::invalid_argument for a shape that is not defined.
 	double ShapeRadius(std::string_view name) const;
 
@@ -499,11 +521,15 @@ class PhysicsWorld final : public Sim::WorldService
   private:
 	struct Impl;
 
-	// Casts against the shapes built here rather than building its own (BuiltShape).
+	// Casts against the shapes built here rather than building its own (Built).
 	friend class SnapshotPicker;
 
-	// A shape as Jolt has it, never changed once it is defined, or null for a name not defined.
-	const JPH::Shape *BuiltShape(std::string_view name) const;
+	// A shape as it is here, or null for a name not defined and for a piece that is not loaded, which
+	// this does not read. From any thread, once the world has started: a piece may go as the world
+	// steps, and what this gives lives for as long as it is held.
+	std::shared_ptr<const Detail::ShapeEntry> Built(std::string_view name) const;
+
+	bool IsPiece(std::string_view name) const;
 
 	explicit PhysicsWorld(const PhysicsSettings &settings);
 

@@ -32,6 +32,24 @@ inline constexpr float kMaxCoordinate = 1.0e7f;
 // the size it says.
 JPH::RefConst<JPH::Shape> BuildShape(std::string_view name, const ShapeDefinition &shape);
 
+// A mesh or a height field, or a compound with one among its parts: what has no inside, all through.
+bool HasMesh(const ShapeDefinition &shape);
+
+// The smallest sphere about the origin holding the shape as its definition has it, or for one
+// offset, the smallest about its centre widened by its offset, which holds it if not always closely.
+// Jolt's own bounds are a box, whose corner is a ball's radius times √3 from its centre.
+double BoundingRadius(const ShapeDefinition &shape);
+
+struct ShapeEntry
+{
+	JPH::RefConst<JPH::Shape> shape;
+	bool mesh{false};
+	double radius{0.0};
+
+	// What it was built from (FindShapeDefinition).
+	ShapeDefinition definition;
+};
+
 // The index in its definition's parts of the part of a compound that a hit's sub-shape is on, for a
 // shape BuildShape built; 0 for a shape that is not a compound, or one of a single part, which Jolt
 // builds as that part alone.

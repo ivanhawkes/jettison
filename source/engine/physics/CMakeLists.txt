@@ -41,6 +41,8 @@ jettison_add_module(physics
 		src/Parts.cpp
 		src/PhysicsLog.h
 		src/PhysicsWorld.cpp
+		src/Pieces.cpp
+		src/Pieces.h
 		src/Shapes.cpp
 		src/Shapes.h
 		src/SnapshotPicker.cpp
@@ -54,6 +56,7 @@ jettison_add_module(physics
 		tests/JointTests.cpp
 		tests/PartsTests.cpp
 		tests/PhysicsTests.cpp
+		tests/PieceTests.cpp
 		tests/ReplayTests.cpp
 		tests/RoomTests.cpp
 		tests/RunTimeFrameTests.cpp

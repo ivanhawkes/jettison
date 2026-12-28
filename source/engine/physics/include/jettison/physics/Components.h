@@ -165,6 +165,15 @@ struct RunTimeFrame
 	bool operator==(const RunTimeFrame &) const = default;
 };
 
+// On the entity of a piece (PhysicsWorld::DefinePiece): whether physics makes its Body, so what is held
+// is saved and hashed. Registered with Reflect, its field Saved, by RegisterTypes.
+struct Piece
+{
+	bool held{false};
+
+	bool operator==(const Piece &) const = default;
+};
+
 // The body whose local frame the entity is in, empty for the frame's own.
 std::string_view LocalFrameOf(const entt::registry &registry, entt::entity entity);
 

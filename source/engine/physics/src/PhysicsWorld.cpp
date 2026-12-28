@@ -62,6 +62,7 @@
 #include "Joints.h"
 #include "JoltRuntime.h"
 #include "PhysicsLog.h"
+#include "Pieces.h"
 #include "Shapes.h"
 
 namespace Jettison::Physics
@@ -81,69 +82,7 @@ constexpr std::uint64_t kLayout = 6;
 constexpr JPH::uint kTempAllocatorBytes = 8u * 1024u * 1024u;
 
 
-struct ShapeEntry
-{
-	JPH::RefConst<JPH::Shape> shape;
-	bool mesh{false};
-	double radius{0.0};
-
-	// What it was built from (FindShapeDefinition).
-	ShapeDefinition definition;
-};
-
-
-// The smallest sphere about the origin holding the shape as its definition has it, or for one
-// offset, the smallest about its centre widened by its offset, which holds it if not always closely.
-// Jolt's own bounds are a box, whose corner is a ball's radius times √3 from its centre.
-double BoundingRadius(const ShapeDefinition &shape)
-{
-	const auto farthest = [](const std::vector<glm::vec3> &points)
-	{
-		double radius = 0.0;
-		for (const glm::vec3 &point : points)
-			radius = std::max(radius, glm::length(glm::dvec3{point}));
-		return radius;
-	};
-	const auto centred = [&]
-	{
-		const double radius = shape.radius;
-		const double halfHeight = shape.halfHeight;
-		switch (shape.kind)
-		{
-			case ShapeKind::Box: return glm::length(glm::dvec3{shape.halfExtents});
-			case ShapeKind::Sphere: return radius;
-			case ShapeKind::Capsule: return halfHeight + radius;
-			case ShapeKind::Cylinder: return std::sqrt(halfHeight * halfHeight + radius * radius);
-			case ShapeKind::ConvexHull: return farthest(shape.points);
-			case ShapeKind::Mesh: return farthest(shape.vertices);
-			case ShapeKind::Compound:
-			{
-				double largest = 0.0;
-				for (const ShapeDefinition &part : shape.parts)
-					largest = std::max(largest, BoundingRadius(part));
-				return largest;
-			}
-			case ShapeKind::HeightField:
-			{
-				const HeightField &field = shape.heightField.value();
-				const double side = double{field.spacing} * (field.samples - 1);
-				const double height =
-				    std::max(std::abs(double{field.lowest}), std::abs(double{field.highest}));
-				return glm::length(glm::dvec3{side, height, side});
-			}
-		}
-		return 0.0;
-	};
-	return centred() + glm::length(glm::dvec3{shape.offset});
-}
-
-
-// A mesh or a height field, or a compound with one among its parts: what has no inside, all through.
-bool HasMesh(const ShapeDefinition &shape)
-{
-	return shape.kind == ShapeKind::Mesh || shape.kind == ShapeKind::HeightField ||
-	       std::ranges::any_of(shape.parts, HasMesh);
-}
+using Detail::ShapeEntry;
 
 // Which Jolt world a body is in: its frame, and the body whose local frame it is in, or none for the
 // frame's own. Ordered, frame first, which is the order worlds step and save in.
@@ -225,6 +164,14 @@ bool IsStill(const Velocity &velocity)
 }
 
 
+// Whether the entity is a piece's that is not held, so has no body.
+bool IsLetGo(const entt::registry &registry, entt::entity entity)
+{
+	const auto *piece = registry.try_get<Piece>(entity);
+	return piece != nullptr && !piece->held;
+}
+
+
 // Whether a sleeper at rest on another body stays asleep under the velocity a step would add to it,
 // where the last step it was awake for added pull.
 bool StaysAsleep(const glm::dvec3 &change, const glm::dvec3 &pull, double fixedStep)
@@ -234,7 +181,9 @@ bool StaysAsleep(const glm::dvec3 &change, const glm::dvec3 &pull, double fixedS
 }
 
 
+using Detail::BoundingRadius;
 using Detail::FrameMotion;
+using Detail::HasMesh;
 
 
 // The game's layers by name, numbered from 1 in name order (Detail::Layers): definitions, not state.
@@ -866,10 +815,18 @@ struct PhysicsWorld::Impl
 	}
 
 
+	// A piece is read if it is not here, and throws as Detail::Pieces::Need does.
 	const ShapeEntry *FindShape(std::string_view name) const
 	{
-		const auto found = shapes.find(name);
-		return found == shapes.end() ? nullptr : &found->second;
+		if (const auto found = shapes.find(name); found != shapes.end())
+			return found->second.get();
+		return FindPiece(name) != nullptr ? &pieces->Need(name) : nullptr;
+	}
+
+
+	const Detail::Pieces::Piece *FindPiece(std::string_view name) const
+	{
+		return pieces ? pieces->Find(name) : nullptr;
 	}
 
 
@@ -1360,7 +1317,10 @@ struct PhysicsWorld::Impl
 	std::unique_ptr<JPH::JobSystem> jobs;
 
 	// Before the worlds, whose bodies hold the shapes, so it goes after them.
-	std::map<std::string, ShapeEntry, std::less<>> shapes;
+	std::map<std::string, std::shared_ptr<const ShapeEntry>, std::less<>> shapes;
+
+	// None until AttachPieces.
+	std::unique_ptr<Detail::Pieces> pieces;
 
 	// Every world's listener, which Jolt's callbacks write to as a world steps: mutable, since a
 	// world read from a save is given it before the load is committed. Before the worlds, which
@@ -1585,7 +1545,8 @@ PhysicsWorld &PhysicsWorld::Attach(Sim::SimWorld &world, const PhysicsSettings &
 	    {std::string{kSystemName},
 	     Ecs::TickPhase::Simulation,
 	     Ecs::Access::Of<
-	         Body, Sim::InFrame, OnRails, LocalFrame, Character, CharacterControls, RunTimeFrame>()
+	         Body, Sim::InFrame, OnRails, LocalFrame, Piece, Character, CharacterControls,
+	         RunTimeFrame>()
 	         .Writing<Sim::Transform, Velocity, CharacterState, CharacterGround, Joint, JointDrive>(),
 	     {std::string{kFlightSystemName}},
 	     [&physics, &world](entt::registry &registry, double fixedStep)
@@ -1671,9 +1632,30 @@ void PhysicsWorld::AttachJoints(Sim::SimWorld &world)
 
 void PhysicsWorld::DefineShape(std::string name, const ShapeDefinition &shape)
 {
-	Detail::CheckNewShape(name, m_pImpl->shapes.contains(name));
-	ShapeEntry entry{Detail::BuildShape(name, shape), HasMesh(shape), BoundingRadius(shape), shape};
+	Detail::CheckNewShape(name, HasShape(name));
+	auto entry = std::make_shared<const ShapeEntry>(
+	    Detail::BuildShape(name, shape), HasMesh(shape), BoundingRadius(shape), shape);
 	m_pImpl->shapes.emplace(std::move(name), std::move(entry));
+}
+
+
+void PhysicsWorld::AttachPieces(Sim::SimWorld &world, PieceReader read)
+{
+	if (!read)
+		throw std::invalid_argument{"Physics: pieces need a reader"};
+	if (m_pImpl->pieces)
+		throw std::logic_error{"Physics: pieces are already attached"};
+	world.RegisterComponent<Piece>();
+	m_pImpl->pieces = std::make_unique<Detail::Pieces>(std::move(read));
+}
+
+
+void PhysicsWorld::DefinePiece(std::string name, const glm::vec3 &least, const glm::vec3 &greatest)
+{
+	if (!m_pImpl->pieces)
+		throw std::logic_error{"Physics: pieces are attached before one is defined"};
+	Detail::CheckNewShape(name, HasShape(name));
+	m_pImpl->pieces->Define(std::move(name), least, greatest);
 }
 
 
@@ -1714,7 +1696,13 @@ void PhysicsWorld::DefineLayers(const Sim::DefinitionRegistry &definitions)
 
 bool PhysicsWorld::HasShape(std::string_view name) const
 {
-	return m_pImpl->FindShape(name) != nullptr;
+	return m_pImpl->shapes.contains(name) || IsPiece(name);
+}
+
+
+bool PhysicsWorld::IsPiece(std::string_view name) const
+{
+	return m_pImpl->FindPiece(name) != nullptr;
 }
 
 
@@ -1731,15 +1719,18 @@ const ShapeDefinition *PhysicsWorld::FindShapeDefinition(std::string_view name) 
 }
 
 
-const JPH::Shape *PhysicsWorld::BuiltShape(std::string_view name) const
+std::shared_ptr<const ShapeEntry> PhysicsWorld::Built(std::string_view name) const
 {
-	const ShapeEntry *entry = m_pImpl->FindShape(name);
-	return entry ? entry->shape.GetPtr() : nullptr;
+	if (const auto found = m_pImpl->shapes.find(name); found != m_pImpl->shapes.end())
+		return found->second;
+	return m_pImpl->pieces ? m_pImpl->pieces->Loaded(name) : nullptr;
 }
 
 
 double PhysicsWorld::ShapeRadius(std::string_view name) const
 {
+	if (const Detail::Pieces::Piece *piece = m_pImpl->FindPiece(name))
+		return piece->radius;
 	const ShapeEntry *entry = m_pImpl->FindShape(name);
 	if (!entry)
 		throw std::invalid_argument{std::format("Physics: shape '{}' is not defined", name)};
@@ -1749,6 +1740,8 @@ double PhysicsWorld::ShapeRadius(std::string_view name) const
 
 std::pair<glm::vec3, glm::vec3> PhysicsWorld::ShapeBounds(std::string_view name) const
 {
+	if (const Detail::Pieces::Piece *piece = m_pImpl->FindPiece(name))
+		return {piece->least, piece->greatest};
 	const ShapeEntry *entry = m_pImpl->FindShape(name);
 	if (!entry)
 		throw std::invalid_argument{std::format("Physics: shape '{}' is not defined", name)};
@@ -1762,9 +1755,9 @@ std::pair<glm::vec3, glm::vec3> PhysicsWorld::ShapeBounds(std::string_view name)
 
 double PhysicsWorld::LargestShapeRadius() const
 {
-	double largest = 0.0;
+	double largest = m_pImpl->pieces ? m_pImpl->pieces->LargestRadius() : 0.0;
 	for (const auto &[name, entry] : m_pImpl->shapes)
-		largest = std::max(largest, entry.radius);
+		largest = std::max(largest, entry->radius);
 	return largest;
 }
 
@@ -2044,6 +2037,9 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	const auto &bodyStorage = registry.storage<Body>();
 	const auto *inFrames = std::as_const(registry).storage<Sim::InFrame>();
 	const auto *localFrames = std::as_const(registry).storage<LocalFrame>();
+	const auto *pieces = std::as_const(registry).storage<Piece>();
+	const auto isLetGo = [&](entt::entity entity)
+	{ return pieces && pieces->contains(entity) && !pieces->get(entity).held; };
 	const auto frameOf = [&](entt::entity entity)
 	{ return inFrames && inFrames->contains(entity) ? inFrames->get(entity).frame : Sim::kNoFrame; };
 
@@ -2086,7 +2082,8 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	{
 		const Body *body = bodyStorage.contains(entity) ? &bodyStorage.get(entity) : nullptr;
 		const LocalFrame *local = localFrameOf(entity);
-		if (!body || !transforms.contains(entity) || frameOf(entity) != record.key.frame ||
+		if (!body || isLetGo(entity) || !transforms.contains(entity) ||
+		    frameOf(entity) != record.key.frame ||
 		    (local ? std::string_view{local->body} : std::string_view{}) != record.key.localFrame ||
 		    *body != record.body)
 			removals.push_back(entity);
@@ -2112,7 +2109,7 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 	const auto candidates = registry.view<const Body, const Sim::Transform>();
 	for (const entt::entity entity : candidates)
 	{
-		if (std::ranges::binary_search(kept, entity))
+		if (std::ranges::binary_search(kept, entity) || isLetGo(entity))
 			continue;
 		const Body &body = candidates.get<const Body>(entity);
 		WorldKey key = KeyOf(registry, entity);
@@ -2387,6 +2384,8 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		world.System().GetBodyInterfaceNoLock().DestroyBody(found->second.id);
 		world.Release(found->second.id);
 		world.restingSteps = 0;
+		if (impl.pieces)
+			impl.pieces->Leave(found->second.body.shape);
 		impl.records.erase(found);
 	}
 	for (Creation &creation : creations)
@@ -2409,8 +2408,12 @@ void PhysicsWorld::Step(entt::registry &registry, double simSeconds, double step
 		impl.Make(*record.world, record.id, creation.entity, record, *creation.shape);
 		if (record.body.kind == BodyKind::Static && !record.body.sensor && hasSleeper(*record.world))
 			Impl::WakeAround(*record.world, record.id);
+		if (impl.pieces)
+			impl.pieces->Join(record.body.shape);
 		impl.records.emplace(creation.entity, std::move(record));
 	}
+	if (impl.pieces)
+		impl.pieces->Sweep();
 	std::erase_if(impl.worlds, [](const auto &entry) { return entry.second->BodyCount() == 0; });
 	for (const entt::entity entity : joined)
 	{
@@ -2789,7 +2792,7 @@ std::uint64_t PhysicsWorld::QuietFrom(
 	for (const auto [entity, body, transform] :
 	     registry.view<const Body, const Sim::Transform>().each())
 	{
-		if (Sim::FrameOf(registry, entity) == Sim::kNoFrame)
+		if (Sim::FrameOf(registry, entity) == Sim::kNoFrame || IsLetGo(registry, entity))
 			continue;
 		++bodies;
 		const auto found = impl.records.find(entity);
@@ -3091,7 +3094,15 @@ std::any PhysicsWorld::Prepare(
 				reader.Fail(
 				    std::format(
 				        "{} has body index {}, which is not free", Sim::Describe(entity), index));
-			const ShapeEntry *shape = impl.FindShape(record.body.shape);
+			const ShapeEntry *shape = nullptr;
+			try
+			{
+				shape = impl.FindShape(record.body.shape);
+			}
+			catch (const std::runtime_error &unread)
+			{
+				reader.Fail(unread.what());
+			}
 			if (shape == nullptr && (!loaded.valid(entity) || loaded.all_of<Sim::Authored>(entity)))
 			{
 				if (!gone)
@@ -3236,6 +3247,12 @@ void PhysicsWorld::Commit(std::any &prepared) noexcept
 	m_pImpl->madeFrames = std::move(pending.made);
 	++m_pImpl->framesRevision;
 	m_pImpl->records = std::move(pending.records);
+	if (m_pImpl->pieces)
+	{
+		m_pImpl->pieces->LeaveAll();
+		for (const auto &[entity, record] : m_pImpl->records)
+			m_pImpl->pieces->Join(record.body.shape);
+	}
 
 	// Before the worlds they are in, whose bodies the old ones hold.
 	m_pImpl->joints = std::move(pending.joints);

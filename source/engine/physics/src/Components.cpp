@@ -62,6 +62,7 @@ void RegisterTypes()
 		    .Field<&RunTimeFrame::frame>("frame", Attribute::Saved)
 		    .Field<&RunTimeFrame::revision>("revision", Attribute::Saved);
 
+		RegisterType<Piece>("Physics.Piece").Field<&Piece::held>("held", Attribute::Saved);
 		RegisterType<Handling>("Physics.Handling")
 		    .Field<&Handling::forward>("forward", Attribute::Saved)
 		    .Field<&Handling::reverse>("reverse", Attribute::Saved)

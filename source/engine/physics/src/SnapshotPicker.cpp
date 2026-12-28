@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <format>
 #include <map>
+#include <memory>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -103,12 +104,20 @@ struct SnapshotPicker::Impl
 
 	const Shape *Find(std::string_view name) const
 	{
-		if (const auto found = shapes.find(name); found != shapes.end())
+		// A piece comes and goes as the world steps, so its shape is asked for each time.
+		const auto found = shapes.find(name);
+		if (found != shapes.end() && !(pWorld && pWorld->IsPiece(name)))
 			return &found->second;
-		const ShapeDefinition *pDefinition = pWorld ? pWorld->FindShapeDefinition(name) : nullptr;
-		if (pDefinition == nullptr)
+		const std::shared_ptr<const Detail::ShapeEntry> pEntry = pWorld ? pWorld->Built(name) : nullptr;
+		if (pEntry == nullptr)
+		{
+			if (found != shapes.end())
+				shapes.erase(found);
 			return nullptr;
-		return &shapes.emplace(std::string{name}, Describe(pWorld->BuiltShape(name), *pDefinition))
+		}
+		if (found != shapes.end() && found->second.built == pEntry->shape)
+			return &found->second;
+		return &shapes.insert_or_assign(std::string{name}, Describe(pEntry->shape, pEntry->definition))
 		            .first->second;
 	}
 
