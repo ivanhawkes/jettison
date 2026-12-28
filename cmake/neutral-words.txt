@@ -1,2 +1,6 @@
-# The space setting's words allowed in the engine's modules, a file and a word a line: none since
-# the space extraction (docs/history/space-extraction.md); cmake/CheckNeutralWords.cmake checks it.
+# The space setting's words allowed in the engine's modules, a file and a word a line, none of them
+# space's: pad is a player's gamepad (Input::Pad). cmake/CheckNeutralWords.cmake checks it.
+app/src/GlfwInput.cpp pad
+app/src/GlfwInput.h pad
+input/include/jettison/input/Actions.h pad
+input/src/Actions.cpp pad

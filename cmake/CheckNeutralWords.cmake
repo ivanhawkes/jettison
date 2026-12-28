@@ -52,7 +52,7 @@ endforeach()
 
 if(WRITE)
 	list(JOIN found "\n" lines)
-	file(WRITE "${ALLOWED}" "# The space setting's words allowed in the engine's modules, a file and a word a line: none since\n# the space extraction (docs/history/space-extraction.md); cmake/CheckNeutralWords.cmake checks it.\n${lines}\n")
+	file(WRITE "${ALLOWED}" "# The space setting's words allowed in the engine's modules, a file and a word a line, none of them\n# space's: pad is a player's gamepad (Input::Pad). cmake/CheckNeutralWords.cmake checks it.\n${lines}\n")
 	return()
 endif()
 
