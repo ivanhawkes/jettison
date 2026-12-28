@@ -224,6 +224,10 @@ struct GpuBody
 };
 static_assert(sizeof(GpuBody) == 112);
 
+// GpuInstance::meshlet's y for one that a recording's view draws none of, only asking for its pages
+// (instance.glsl's kMeshletsAhead). A cascade draws it as any other.
+inline constexpr float kMeshletsAhead = -1.0f;
+
 // One entry of the frame's instance buffer, std430: mesh_vertex.glsl's Instance. Every draw is an
 // instanced one (render/DrawBatches.h), and reads its transform here by gl_InstanceIndex.
 struct GpuInstance
@@ -240,9 +244,10 @@ struct GpuInstance
 	glm::vec4 emissiveScale{1.0f};
 
 	// What its meshlets are culled with (MeshletInstance): x the transform's largest scale, y whether
-	// its cones cull (MeshletCones); z, as bits, its first of the meshlet check's bits, which the
-	// renderer sets where the check is on (Renderer::PlanMeshletCheck). And w, how far what rays hit of
-	// it may stray from what is drawn of it, in metres (RayStray), where shadows are traced.
+	// its cones cull (MeshletCones), kMeshletsAhead for one just out of the view; z, as bits, its first
+	// of the meshlet check's bits, which the renderer sets where the check is on
+	// (Renderer::PlanMeshletCheck). And w, how far what rays hit of it may stray from what is drawn of
+	// it, in metres (RayStray), where shadows are traced.
 	glm::vec4 meshlet{1.0f, 1.0f, 0.0f, 0.0f};
 
 	// One more than the first of the skin palette's matrices that hold its wrinkle regions' weights,

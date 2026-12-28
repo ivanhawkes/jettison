@@ -48,7 +48,7 @@ anti-aliasing and the histories of soft shadows and reflections are left out, by
 - 3840 x 2160 with `--best` and sixteen samples holds 2.4 GiB on the RTX 5070 Ti, over the station kit, the polished interior and the
   ground sample.
 - **Two cards against one** (2026-12-28, the machine quiet, one run of each): twelve seconds of the ground sample at 3840 x 2160 with `--best` and eight samples, in stretches of three seconds. Both took 72 s, the RTX 5070 Ti alone 112 and
-  the RTX 5060 Ti alone 115, and the three files are the same to the byte. That the two cards are level alone is the recorder's doing ([J197](../../02-in-progress/rendering/p3-ft-j197-a-recording-that-keeps-its-card-busy.md)).
+  the RTX 5060 Ti alone 115, and the three files are the same to the byte. That the two cards are level alone is the recorder's doing ([J197](../../03-done/rendering/p3-ft-j197-a-recording-that-keeps-its-card-busy.md)).
 - A film of 3840 x 2160 on a screen that fills a frame of that size shows each of its columns, a pixel wide.
 
 ## What remains

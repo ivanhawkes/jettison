@@ -136,9 +136,9 @@ StillRenderer::StillRenderer(
 	static_assert(offsetof(GpuRun, places) == 224);
 	static_assert(sizeof(GpuGroup) == 16);
 	static_assert(sizeof(GpuDraw) == 48);
-	static_assert(sizeof(GpuFrame) == 480);
-	static_assert(offsetof(GpuFrame, occluderCount) == 368);
-	static_assert(offsetof(GpuFrame, runs) == 384);
+	static_assert(sizeof(GpuFrame) == 496);
+	static_assert(offsetof(GpuFrame, occluderCount) == 384);
+	static_assert(offsetof(GpuFrame, runs) == 400);
 	const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushConstants)};
 	VkPipelineLayoutCreateInfo info{};
 	info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -568,10 +568,15 @@ std::uint32_t StillRenderer::Plan(
 				const std::uint32_t here = std::min(kGroupThings, count - first);
 				m_groups.push_back({runIndex, first, here});
 				first += here;
-				if (!look.drawable || !Math::Intersects(view.frustum, reach.sphere))
+				const double far = glm::length(reach.sphere.centre);
+
+				// No thing of it is further off than its far side.
+				const Math::DSphere kept{
+				    reach.sphere.centre,
+				    reach.sphere.radius + (double{view.ahead} * (far + reach.sphere.radius))};
+				if (!look.drawable || !Math::Intersects(view.frustum, kept))
 					continue;
-				const double away =
-				    std::max(glm::length(reach.sphere.centre) - reach.sphere.radius, 0.0);
+				const double away = std::max(far - reach.sphere.radius, 0.0);
 
 				// Its pictures begin where the last tree is not whole its parts, and so are drawn after
 				// those.
@@ -709,6 +714,7 @@ void StillRenderer::Write(const View &view, const Target &target)
 	frame.view = {
 	    static_cast<float>(view.lods.pixelsPerRadian), static_cast<float>(view.lods.nearPlane),
 	    view.detailPixels, static_cast<float>(kRayTracingRange)};
+	frame.margin.x = view.ahead;
 	frame.trees = {
 	    static_cast<float>(kTreePartsFrom), static_cast<float>(kTreePartsWhole), view.standInStray,
 	    view.strays ? 1.0f : 0.0f};

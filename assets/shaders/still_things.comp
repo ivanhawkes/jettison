@@ -148,6 +148,8 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer St
 	vec4 occluders[2u * kMostStillOccluders];
 	// x: pixels a radian, y: the least distance, z: the pixels under which a thing is not seen, w: how far rays go.
 	vec4 view;
+	// x: by what share of its distance a thing may be out of the view and still be kept.
+	vec4 margin;
 	// xy: the pixels a tree's leaves are across from which and past which it is all drawn by its parts, z: how far a
 	// stand-in that gives way strays, a metre off, w: 1 where an instance says how far it strays.
 	vec4 trees;
@@ -281,14 +283,23 @@ bool Hidden(Thing thing)
 	return false;
 }
 
+// Whether it is in the view, or out of it by no more than this share of its distance.
+bool InView(Thing thing, float margin)
+{
+	float reach = thing.radius + margin * length(thing.middle);
+	for (int plane = 0; plane < 5; ++plane)
+		if (dot(push.frame.planes[plane].xyz, thing.middle) + push.frame.planes[plane].w < -reach)
+			return false;
+	return true;
+}
+
 const uint kSeen = 3u;
 
 // What becomes of it: which of the reasons it is left out for, or kSeen.
 uint SeenAs(StillRun run, Thing thing)
 {
-	for (int plane = 0; plane < 5; ++plane)
-		if (dot(push.frame.planes[plane].xyz, thing.middle) + push.frame.planes[plane].w < -thing.radius)
-			return 0u;
+	if (!InView(thing, push.frame.margin.x))
+		return 0u;
 	if (Hidden(thing))
 		return 1u;
 	if (Pixels(2.0 * run.bounds.w * MiddleScale(thing.axes), thing) < push.frame.view.z)
@@ -449,7 +460,8 @@ void Write()
 	instance.skin = uvec4(0u, 0u, 0u, object > kMostObjects ? 0u : object);
 	instance.emissiveScale = vec4(1.0);
 	instance.meshlet = vec4(
-	    thing.scale, (run.flags & kStillCones) != 0u ? Cones(thing.axes) : 0.0,
+	    thing.scale,
+	    !InView(thing, 0.0) ? kMeshletsAhead : (run.flags & kStillCones) != 0u ? Cones(thing.axes) : 0.0,
 	    uintBitsToFloat(kMeshletUnchecked), 0.0);
 	instance.wrinkles = 0u;
 	instance.cutFade = run.look.z;

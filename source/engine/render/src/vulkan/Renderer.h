@@ -1483,8 +1483,9 @@ class Renderer : private GradeTables
 	std::vector<bool> m_drawMeshlets;
 
 	// Each draw by meshlets with a double-sided material, which culls none of its meshlets by their
-	// cones.
+	// cones; and each just out of the view, which only asks for its pages (PagesAhead).
 	std::vector<bool> m_drawBothFaces;
+	std::vector<bool> m_drawAhead;
 
 	// Each draw's key (its entity and part, DrawKey), the level it wanted and when it was first drawn,
 	// this frame and last, by the draw's place, kNoLevel for a draw that is not drawn, so a draw keeps

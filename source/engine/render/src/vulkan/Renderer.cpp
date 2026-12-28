@@ -3741,6 +3741,9 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	{
 		NotDrawn,
 		Visible,
+
+		// Just out of the view, to ask for its meshlets' pages (PagesAhead).
+		Ahead,
 		OutsideView,
 		BehindHorizon,
 		TooSmall,
@@ -3778,15 +3781,15 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 
 			    // One by meshlets near the view asks for its pages before it is in it, where a frame
 			    // asks ahead: the task stage draws none of it.
-			    Math::DSphere bounds = draw.bounds;
+			    Math::DSphere ahead = draw.bounds;
 			    if (meshlets[drawIndex] != 0)
-				    bounds.radius += double{PagesAhead()} * glm::length(bounds.centre);
+				    ahead.radius += double{PagesAhead()} * glm::length(ahead.centre);
 
 			    // A skinned draw's pose can leave its model's bounds, so it is always drawn.
 			    const bool skinned = draw.Skinned();
 			    if (chosen)
 				    seen[drawIndex] = Seen::NotDrawn;
-			    else if (!skinned && !Intersects(m_frameFrustum, bounds))
+			    else if (!skinned && !Intersects(m_frameFrustum, ahead))
 				    seen[drawIndex] = Seen::OutsideView;
 			    else if (
 			        !skinned && std::ranges::any_of(
@@ -3797,7 +3800,8 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			        !skinned && TooSmallToSee(draw.breadth, draw.bounds, m_frameLods, kDetailPixels))
 				    seen[drawIndex] = Seen::TooSmall;
 			    else
-				    seen[drawIndex] = Seen::Visible;
+				    seen[drawIndex] = skinned || Intersects(m_frameFrustum, draw.bounds) ? Seen::Visible
+				                                                                         : Seen::Ahead;
 
 			    // What lets light through casts no shadow, nor a stand-in once it gives way: what it
 			    // stands for does, which it is not quite the shape of.
@@ -3810,11 +3814,13 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	    });
 	m_drawMeshlets.assign(draws.size(), false);
 	m_drawBothFaces.assign(draws.size(), false);
+	m_drawAhead.assign(draws.size(), false);
 	m_drawCutFades.assign(draws.size(), 1.0f);
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
 		m_drawMeshlets[drawIndex] = meshlets[drawIndex] != 0;
 		m_drawBothFaces[drawIndex] = twoSided[drawIndex] != 0;
+		m_drawAhead[drawIndex] = seen[drawIndex] == Seen::Ahead;
 
 		// A draw by meshlets cross-fades its model's cut as pages come, where its materials dither.
 		// Its indexed levels' cross-fade, which a model drawn both ways may have under way, is not its.
@@ -3907,8 +3913,11 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			// the prepass lays down its object ID (RecordDepthPrepass), so it is part of the shape.
 			const MaterialBinding *material = m_drawMaterials[drawIndex];
 			const std::uint32_t lod = m_drawLods[drawIndex];
-			const Passes passes = drawPasses[drawIndex];
-			keepOutline(drawIndex);
+			Passes passes = drawPasses[drawIndex];
+			if (m_drawAhead[drawIndex])
+				passes.transparent = passes.fringes = 0;
+			else
+				keepOutline(drawIndex);
 			const std::uint8_t transparentStencil =
 			    m_drawOutlines[drawIndex] < kMaxOutlines ? kStencilOutlined : std::uint8_t{0};
 			const double distance = passes.transparent == passes.fringes
@@ -4177,6 +4186,8 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    // are drawn.
 			    if (m_drawBothFaces[drawIndex])
 				    packed.meshlet.y = 0.0f;
+			    if (m_drawAhead[drawIndex])
+				    packed.meshlet.y = kMeshletsAhead;
 			    if (m_frameRayShadows)
 				    packed.meshlet.w = DrawStray(
 				        draws[drawIndex], drawIndex, (m_instanceDraws[instance] & kOutgoingLevel) != 0);
@@ -4249,6 +4260,7 @@ void Renderer::PlanStills(FrameData &frame)
 	    .frustum = m_frameFrustum,
 	    .occluders = m_occluders,
 	    .lods = m_frameLods,
+	    .ahead = PagesAhead(),
 	    .detailPixels = static_cast<float>(kDetailPixels),
 	    .standInStray = static_cast<float>(kStandInStrayPixels / m_frameLods.pixelsPerRadian),
 	    .strays = m_frameRayShadows,
@@ -4492,7 +4504,8 @@ void Renderer::PlanMeshletCheck(FrameData &frame)
 			{
 				GpuInstance &instance = m_instanceScratch[batch.firstInstance + index];
 				instance.meshlet.z = std::bit_cast<float>(kMeshletUnchecked);
-				if (count > kMeshletCheckMaxBits - bits || !batch.key.model->m_places.empty())
+				if (count > kMeshletCheckMaxBits - bits || !batch.key.model->m_places.empty() ||
+				    (view == 0 && instance.meshlet.y == kMeshletsAhead))
 					continue;
 				instance.meshlet.z = std::bit_cast<float>(bits);
 				frame.meshletCheckInstances.push_back(

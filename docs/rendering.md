@@ -286,7 +286,7 @@ For the view a compute pass chooses them (`StillRenderer`, `still_things.comp`),
 - **Which:** a holder's things of one model, all or none. The CPU keeps those with an outline or a mask, one that mirrors, a model of which any mesh has no meshlets, authored levels or a skin, one whose materials are still loading or are drawn some other way than
   by meshlets, and what is past some 262,000 things a frame.
 - **On the device once:** the array as it is, but with things near one another together, so that a group is a small box (`Gather`). It is known by the pointer to the scene's array.
-- **Each thing is tested as `WriteInstances` tests a draw:** the view, what hides it over the horizon, its size, then whether it is drawn by its tree's parts, by its pictures or meshlets, or by both. The horizon is that of eight bodies.
+- **Each thing is tested as `WriteInstances` tests a draw:** the view, what hides it over the horizon, its size, then whether it is drawn by its tree's parts, by its pictures or meshlets, or by both. The horizon is that of eight bodies. A recording keeps those just out of the view too, by the same margin as the CPU's draws ([asking ahead](#streaming-meshlets)).
 - **What is nearest comes first,** or the prepass draws what is then hidden: in the arrays' order ten thousand trees took it 1.6 ms more of 6. So each group counts its things in 64 shells of distance, ten to a doubling from 8 m, and a running sum over a model's groups shell by
   shell gives each its place, by its distance among those of its group in its shell. No atomic decides one, so a frame is the same every run.
 - **It writes what the CPU would,** after the CPU's in the same buffers: instances, motions and indirect draws, so no program that draws knows of it. Where a batch starts is the CPU's to know, and only its count is the device's. How far the things
@@ -2361,8 +2361,8 @@ frame to the one its distance takes.
 - **Asking ahead.** A recording draws nothing its view wants more of, so its frames ask before they want: in the same pass
   each meshlet and its groups are tested again with their spheres grown by a tenth of their distance
   (`kRecordedPagesAhead`, `MeshletAheadSphere`), which is as near, and as far into the view, as they may soon be, and what
-  only that would use or want has the stamp with a bit of its own (`kMeshletAhead`). A draw by meshlets just outside the view
-  is dispatched too, and draws nothing. These pages are asked for after all that the view wants, take
+  only that would use or want has the stamp with a bit of its own (`kMeshletAhead`). A draw by meshlets just outside the view, a still thing the GPU chooses among them,
+  is dispatched too, and draws nothing: all it asks for is ahead, even where a coarse meshlet's sphere, larger than the whole of the draw, reaches into the view. These pages are asked for after all that the view wants, take
   only slots that neither uses, and give way to the view's; nothing waits for one, and the pool is not said to be
   full for them. The cut drawn is the same. No other frame asks ahead.
 - **Reading.** A wanted group's pages are asked for together with those of every coarser group its

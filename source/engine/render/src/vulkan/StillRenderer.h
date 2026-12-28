@@ -64,6 +64,10 @@ class StillRenderer
 		std::span<const HorizonOccluder> occluders;
 		LodSelection lods;
 
+		// By what share of its distance a thing may be out of the view and still be kept, to ask for
+		// its meshlets' pages (Renderer::PagesAhead).
+		float ahead{0.0f};
+
 		// The pixels under which a thing is not seen (TooSmallToSee).
 		float detailPixels{1.0f};
 
@@ -240,6 +244,7 @@ class StillRenderer
 		std::array<glm::vec4, 5> planes{};
 		std::array<glm::vec4, 2 * kMostOccluders> occluders{};
 		glm::vec4 view{0.0f};
+		glm::vec4 margin{0.0f};
 		glm::vec4 trees{0.0f};
 		std::uint32_t occluderCount{0};
 		std::uint32_t groupCount{0};

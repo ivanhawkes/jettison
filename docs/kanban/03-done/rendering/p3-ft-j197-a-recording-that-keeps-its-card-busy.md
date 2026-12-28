@@ -4,7 +4,7 @@ description: 'The card draws on while a picture is written'
 date: '2026-12-28'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-29'
     due: null
     dependencies: null
     references:
@@ -15,11 +15,6 @@ A graphics card goes on drawing the next picture of a video while the last is re
 
 <!--more-->
 
-## What remains
-
-The RTX 5070 Ti's share of the time at work with no waits, to be measured with the machine quiet (`--stretch 12`): the RTX 5060 Ti's is 94 %. If it is under nine tenths, what stops it goes here. The engine alone took the RTX 5070 Ti 65 ms a
-picture of eight samples before the waits went, and ffmpeg 35 with its change of colour on eight threads, so the engine should still be what is waited for, and more so at sixteen.
-
 ## What it came to
 
 [Recording](../../../recording.md) `moves`, 0 to 12 s at 3840 x 2160, `--best`, eight samples, in one stretch with a lead of 1 s, through ffmpeg, 2026-12-29. The bytes are the same in every run of a card:
@@ -27,7 +22,11 @@ picture of eight samples before the waits went, and ffmpeg 35 with its change of
 | | Before | Written on a thread, pages asked for ahead | No waits, and the colour on eight threads |
 | --- | --- | --- | --- |
 | RTX 5060 Ti, other lanes building, one run | 97.3 s, at work 64 % | 83.8 s, 73 % | 65.4 s, 94 % |
-| RTX 5070 Ti, quiet, two runs | 73.5 and 73.2 s, 48 % | 59.6 and 59.9 s, 60 % | not yet |
+| RTX 5070 Ti, quiet, two runs or three | 73.5 and 73.2 s, 48 % | 59.6 and 59.9 s, 60 % | 43.8 (a first start), 42.1 and 42.1 s, 80, 83 and 84 % |
+| The same, 0 to 6 s at sixteen samples | 62.1 and 62.2 s, 55 % | | 40.6 and 40.7 s, 85 % |
+
+The shares are of the whole run, by `nvidia-smi` every 200 ms. **From the first frame drawn to the last the RTX 5070 Ti is at work 97.8 % of the time** at eight samples, 36.2 s, and 99.3 % at sixteen, 34.8 s. The rest is the run's two ends: some 4 s
+before anything is drawn, in which the sound is mixed and the engine starts and loads, and 2 s after, in which the encoder ends and the stretch is checked and joined. A longer video has them once a stretch.
 
 In stretches of 3 s, one run each, the RTX 5070 Ti took 90.3 s before and 100.9 with the second. That was a program's first start and not a stretch's: the card was idle for some 28 s before the first picture where the one before was for some 4, its
 files and its pipelines not yet cached, and it was then at work for less time in each of the four stretches. On the RTX 5060 Ti the first three stretches took 28.9, 30.5 and 35.6 s before and 24.7, 25.0 and 29.6 after. The pipelines waited for at a run's
@@ -97,6 +96,19 @@ picture is written. A sample found wanting then ends the run, and `record-video.
 - **With one sample** the video is the one the pages asked for ahead gave, and the same twice.
 - **The way back tried:** a program that asks for nothing ahead found one late in each of two stretches of `along`. Both were made again, and the video was the same to the byte as the right one's.
 
+### With the still things the GPU chooses
+
+The pass that chooses the wood's trees for the view ([J192](../../02-in-progress/rendering/p2-ft-j192-placed-objects-that-cost-nothing-at-rest.md)) keeps those just out of it by the same margin. The textures its things want are the CPU's own answer, no thing of it has indexed levels,
+and how many it chose is not read back but for the stats, so all but the pages is known as the sample is recorded, as before.
+
+- **One was found late at first,** in a camera that turned among the trees, 1 in 780 pictures, with the pass or without. A tile of terrain 25 m out of the view was asked for ahead, and a coarse meshlet of it, whose sphere is larger than the tile's, reached into the
+  view and wanted its page at once. What is out of the view now only asks ahead, and draws nothing (`kMeshletsAhead`).
+- **Counted again, none was found late:** 0 of 31,200 samples, in 0 of 3,900 pictures. The wood at 10 m/s, turning at 50 degrees a second, and from above, with a cut between each, with `gpu_stills` on and off, 1 to 14 s; `wood-edge`; `moves` 5 to 30 s;
+  `along` 60 to 72 s. The first sample after a cut was still waited for, and drawn again where it lacked something. `moves` and `along` are the bytes they were.
+- **The margin changes no picture:** 30 raw pictures of the wood at 3840 x 2160 are the same to the byte with it and with none, each sample then waited for.
+- **`gpu_stills` on and off are alike and not the same,** as [it says](../../../rendering.md#still-things-chosen-by-the-gpu), with the margin or without: over 51 pictures of the wood at eight samples 71 to 96 dB, 0.03 % of the pixels or fewer
+  differing, and 8 in a million or fewer by more than 8 levels of 255.
+
 ## Going back one picture
 
 What a frame moves on, and whether it can be put back. From reading the code, not tried:
@@ -115,4 +127,4 @@ What a frame moves on, and whether it can be put back. From reading the code, no
 A general "go back one picture" is therefore a copy of the presentation registry, a save of the world, a copy of the exposure, and a pair of calls every game answers. **Not recommended for this card:** the last row makes it a contract on
 every game, and asking for pages ahead takes away most of the need.
 
-**Done when** the RTX 5070 Ti is at work nine tenths of the time of such a recording, or what stops it is written here, and the video is the same to the byte.
+**Done when** the RTX 5070 Ti is at work nine tenths of the time of such a recording, or what stops it is written here, and the video is the same to the byte. Met: 97.8 and 99.3 % between the first frame drawn and the last, and the same bytes from eight samples.

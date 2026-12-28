@@ -158,7 +158,8 @@ TEST_CASE("Still things: the GPU keeps those the CPU's tests do, the nearest fir
 	// A frame from a place, and the holders where they are now: what it wrote, against what the CPU
 	// makes of each thing. Before is where the camera was the frame before.
 	const auto check = [&](const glm::dvec3 &from, const glm::dvec3 &before,
-	                       const std::array<glm::dmat4, 2> &lastWorlds, bool history)
+	                       const std::array<glm::dmat4, 2> &lastWorlds, bool history,
+	                       float ahead = 0.0f)
 	{
 		camera.position = from;
 		stills.BeginFrame(++frame, 0);
@@ -185,6 +186,7 @@ TEST_CASE("Still things: the GPU keeps those the CPU's tests do, the nearest fir
 		    .frustum = ViewFrustum(camera, kAspect),
 		    .occluders = hills,
 		    .lods = MakeLodSelection(camera, 480.0, 1.0),
+		    .ahead = ahead,
 		    .detailPixels = 4.0f,
 		    .strays = true,
 		    .strayOf = [](const Model &) { return kStray; }};
@@ -252,13 +254,14 @@ TEST_CASE("Still things: the GPU keeps those the CPU's tests do, the nearest fir
 			return found ? at : first;
 		};
 		const auto checkOne = [&](std::uint32_t at, const glm::dmat4 &relative, const glm::dmat4 &last,
-		                          glm::vec2 dither, float stray)
+		                          glm::vec2 dither, float stray, bool inView)
 		{
 			const GpuInstance &one = got.at(at);
 			const float scale = static_cast<float>(MaxScale(relative));
 			const bool same =
 			    std::abs(one.meshlet.x - scale) < 1.0e-5f * scale &&
-			    one.meshlet.y == MeshletCones(relative) && std::abs(one.meshlet.w - stray) < 1.0e-4f &&
+			    one.meshlet.y == (inView ? MeshletCones(relative) : kMeshletsAhead) &&
+			    std::abs(one.meshlet.w - stray) < 1.0e-4f &&
 			    std::abs(one.fadeFrom - dither.x) < 1.0e-3f &&
 			    std::abs(one.fadeIn - dither.y) < 1.0e-3f && one.cutFade == 1.0f &&
 			    moved.at(at).frames == (history ? kWholeHistory : 0.0f) &&
@@ -291,7 +294,10 @@ TEST_CASE("Still things: the GPU keeps those the CPU's tests do, the nearest fir
 					if (!(MaxScale(relative) > 0.0))
 						continue;
 					const Math::DSphere bounds = TransformBounds(model.m_bounds, relative);
-					if (!Math::Intersects(view.frustum, bounds))
+					const bool inView = Math::Intersects(view.frustum, bounds);
+					const double margin = double{ahead} * glm::length(bounds.centre);
+					if (!Math::Intersects(
+					        view.frustum, Math::DSphere{bounds.centre, bounds.radius + margin}))
 					{
 						++leftOut[0];
 						continue;
@@ -320,14 +326,14 @@ TEST_CASE("Still things: the GPU keeps those the CPU's tests do, the nearest fir
 					{
 						id = checkOne(
 						    slotOf(firstParts, relative), relative, last,
-						    glm::vec2{1.0f - share, 1.0f} * reach, grain);
+						    glm::vec2{1.0f - share, 1.0f} * reach, grain, inView);
 						++parts;
 					}
 					if (share < 1.0f)
 					{
 						const std::uint32_t own = checkOne(
 						    slotOf(firstWhole, relative), relative, last,
-						    {0.0f, (1.0f - share) * reach}, stray);
+						    {0.0f, (1.0f - share) * reach}, stray, inView);
 						differ += id == 0 || id == own ? 0 : 1;
 						id = own;
 						++whole;
@@ -416,7 +422,10 @@ TEST_CASE("Still things: the GPU keeps those the CPU's tests do, the nearest fir
 	CHECK(near > 100);
 	worlds[0] = glm::translate(worlds[0], {0.3, 0.1, 0.0});
 	worlds[1] = glm::rotate(worlds[1], 0.01, {0.0, 1.0, 0.0});
-	check({3.5, 1.7, 59.0}, {3.0, 1.7, 60.0}, first, true);
+	const std::uint32_t inView = check({3.5, 1.7, 59.0}, {3.0, 1.7, 60.0}, first, true);
+
+	// And from there again, with those just out of the view, as a recording asks for their pages.
+	CHECK(check({3.5, 1.7, 59.0}, {3.5, 1.7, 59.0}, worlds, true, 0.1f) > inView);
 }
 
 
