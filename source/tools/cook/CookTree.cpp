@@ -130,8 +130,9 @@ constexpr std::string_view kHeightsWord = "heights";
 // image put before the cluster's.
 constexpr std::string_view kFarWord = "far";
 
-// What the texture of a tile's tints, by the maps laid over it, adds to the tile's name.
+// What the textures of what is laid over a tile add to the tile's name.
 constexpr std::string_view kOverColorWord = "over-color";
+constexpr std::string_view kOverNormalWord = "over-normal";
 
 // How many tiles' maps are laid at once, each on many threads: one of 4096 texels a side takes a
 // gigabyte.
@@ -915,8 +916,9 @@ class TreeCook
 					referenced.insert(mask);
 				for (const auto &[place, marks] : images.holes)
 					referenced.insert(marks);
-				for (const auto &[place, map] : images.over)
-					referenced.insert(map);
+				for (const auto &[kind, maps] : images.over)
+					for (const auto &[place, map] : maps)
+						referenced.insert(map);
 				referenced.insert(images.strays.begin(), images.strays.end());
 			}
 
@@ -1727,7 +1729,7 @@ class TreeCook
 		std::map<GridPlace, std::string> holes;
 
 		// The maps laid over it, and what is among them by a name that is none of theirs.
-		GroundMaps::Files over;
+		std::map<MapKind, GroundMaps::Files> over;
 		std::vector<std::string> strays;
 	};
 
@@ -1746,7 +1748,7 @@ class TreeCook
 			if (name.starts_with(kMapsDirectory) && name.substr(kMapsDirectory.size()).starts_with('/'))
 			{
 				if (const auto map = MapNamed(name.substr(kMapsDirectory.size() + 1)))
-					images.over.emplace(*map, *file);
+					images.over[map->first].emplace(map->second, *file);
 				else
 					images.strays.push_back(*file);
 				continue;
@@ -1771,6 +1773,13 @@ class TreeCook
 		}
 		return images;
 	}
+
+
+	struct OverMaps
+	{
+		std::shared_ptr<const GroundMaps> color;
+		std::shared_ptr<const GroundMaps> normal;
+	};
 
 
 	// When a piece of a terrain is written: first most of them, then those that maps are laid in, a few
@@ -1953,7 +1962,7 @@ class TreeCook
 			ThreadBudget threads{Jobs::WorkerPool::DefaultThreads()};
 			std::vector<GroundLayer> layers;
 			std::vector<std::string> warnings;
-			std::shared_ptr<const GroundMaps> over;
+			OverMaps over;
 			pieces = TerrainPieces(source.path, name, directories, layers, warnings, over, threads);
 			std::vector<Outcome> outcomes(pieces.size());
 			ThreadBudget few{kMapsAtOnce - 1};
@@ -1974,8 +1983,9 @@ class TreeCook
 			        outcomes, [](const Outcome &outcome) { return outcome.result == Result::Cooked; }))
 			{
 				WarnOfRelief(source.path, layers);
-				for (std::string &warning : over->Warnings())
-					warnings.push_back(std::move(warning));
+				for (const auto &pMaps : {over.color, over.normal})
+					for (std::string &warning : pMaps->Warnings())
+						warnings.push_back(std::move(warning));
 				for (const std::string &warning : warnings)
 					Core::Log(Core::Severity::Warning, kCook, "{}", warning);
 			}
@@ -2141,9 +2151,16 @@ class TreeCook
 	}
 
 
-	// What the maps laid over a tile have, which are judged by what they are over.
+	static std::uint32_t MapThreads()
+	{
+		return static_cast<std::uint32_t>(
+		    std::max<std::size_t>(Jobs::WorkerPool::DefaultThreads() / kMapsAtOnce, 1));
+	}
+
+
+	// What the maps of a kind laid over a tile have, which are judged by what they are over.
 	TerrainPiece OverPiece(
-	    const std::string &output, const GridPlace &tile,
+	    const std::string &output, ColourSpace space, const GridPlace &tile,
 	    std::function<std::vector<const FarMaterial *>()> made,
 	    std::shared_ptr<const TerrainField> field, std::shared_ptr<const TerrainPaint> paint,
 	    std::shared_ptr<const GroundMaps> over, ThreadBudget &threads) const
@@ -2152,19 +2169,18 @@ class TreeCook
 		return {
 		    {output},
 		    laid.key,
-		    [this, output, tile, side = laid.side, made = std::move(made), field = std::move(field),
-		     paint = std::move(paint), over = std::move(over), &threads](const std::string & /*key*/)
+		    [this, output, space, tile, side = laid.side, made = std::move(made),
+		     field = std::move(field), paint = std::move(paint), over = std::move(over),
+		     &threads](const std::string & /*key*/)
 		    {
 			    std::vector<glm::vec3> means;
 			    for (const FarMaterial *pMaterial : made())
 				    means.push_back(pMaterial == nullptr ? glm::vec3{0.0f} : pMaterial->mean);
 			    over->Judge(tile, field->Patch(tile), paint->Tile(tile), means);
 			    Core::WriteFileDurably(
-			        m_output / output,
-			        EncodeLevels(
-			            LevelsOf(LaidOver(*over, tile, side, threads), side), output, ColourSpace::Srgb,
-			            static_cast<std::uint32_t>(std::max<std::size_t>(
-			                Jobs::WorkerPool::DefaultThreads() / kMapsAtOnce, 1))));
+			        m_output / output, EncodeLevels(
+			                               LevelsOf(LaidOver(*over, tile, side, threads), side, space),
+			                               output, space, MapThreads()));
 		    },
 		    Pass::Maps};
 	}
@@ -2210,14 +2226,55 @@ class TreeCook
 	}
 
 
+	// What the normal maps laid over a cluster's tiles have, as an image for its far model.
+	TerrainPiece ClusterOverPiece(
+	    const std::string &output, const std::vector<GridPlace> &tiles, const TerrainSource &terrain,
+	    std::shared_ptr<const GroundMaps> over, ThreadBudget &threads) const
+	{
+		std::uint64_t key = Core::Fnv1a64(kOverNormalWord);
+		for (const GridPlace &tile : tiles)
+			key = Core::HashCombine(key, over->On(tile).key);
+		std::uint32_t side = terrain.squares * kPaintTexels;
+		while (side * terrain.tiles > kClusterFarTexels && side % 2 == 0)
+			side /= 2;
+		return {
+		    {output},
+		    key,
+		    [this, output, tiles, side, across = terrain.tiles, over = std::move(over),
+		     &threads](const std::string & /*key*/)
+		    {
+			    const std::uint32_t whole = side * across;
+			    std::vector<glm::vec4> texels(std::size_t{whole} * whole);
+			    for (std::size_t index = 0; index < tiles.size(); ++index)
+			    {
+				    if (over->On(tiles[index]).side == 0)
+					    continue;
+				    const std::vector<glm::vec4> laid = LaidOver(*over, tiles[index], side, threads);
+				    const std::size_t corner =
+				        (((index / across) * whole) + (index % across)) * std::size_t{side};
+				    for (std::size_t row = 0; row < side; ++row)
+					    std::copy_n(
+					        laid.begin() + static_cast<std::ptrdiff_t>(row * side), side,
+					        texels.begin() + static_cast<std::ptrdiff_t>(corner + (row * whole)));
+			    }
+			    Core::WriteFileDurably(
+			        m_output / output, EncodeLevels(
+			                               LevelsOf(std::move(texels), whole, ColourSpace::Linear),
+			                               output, ColourSpace::Linear, MapThreads()));
+		    },
+		    Pass::Maps};
+	}
+
+
 	// A cluster's far image, made of its tiles', row after row, whose keys together are given, and the
 	// material that lays it on a model of the whole cluster, its corner of least X and Z at the origin.
 	TerrainPiece ClusterFarPiece(
 	    const std::string &material, const std::string &image, std::vector<std::string> tiles,
-	    std::uint64_t key, const TerrainSource &terrain) const
+	    std::uint64_t key, const TerrainSource &terrain, const std::optional<TileOver> &over) const
 	{
-		const std::string text = Geometry::WriteMaterial(
-		    TileMaterial({}, {}, double{terrain.spacing} * terrain.squares * terrain.tiles, image));
+		const std::string text = Geometry::WriteMaterial(TileMaterial(
+		    {}, {}, double{terrain.spacing} * terrain.squares * terrain.tiles, image, std::nullopt,
+		    std::nullopt, std::nullopt, over));
 		return {
 		    {material, image},
 		    Core::HashCombine(key, Core::Fnv1a64(text)),
@@ -2705,12 +2762,17 @@ class TreeCook
 				weights.push_back(
 				    std::format(
 				        "{}{}-{}{}", directories[3], NameOf(tile), word, kTextureOutputExtension));
+		std::optional<TileOver> tinted = over;
+		if (tinted && tinted->color.empty())
+			tinted.reset();
+		else if (tinted)
+			tinted->normal.clear();
 		const std::string path = std::format(
 		    "{}{}-{}{}{}{}", directories[2], kLandformWord, name, of.empty() ? "" : "-", of,
 		    kMaterialExtension);
 		const std::string text = Geometry::WriteMaterial(TileMaterial(
 		    own, weights, double{terrain.spacing} * terrain.squares, {}, std::nullopt, std::nullopt,
-		    landform, over));
+		    landform, tinted));
 		if (std::ranges::none_of(
 		        pieces, [&](const TerrainPiece &piece) { return piece.outputs.front() == path; }))
 			pieces.push_back(
@@ -3055,8 +3117,8 @@ class TreeCook
 
 	std::vector<TerrainPiece> TerrainPieces(
 	    const std::string &path, const std::string &name, std::span<const std::string> directories,
-	    std::vector<GroundLayer> &layers, std::vector<std::string> &warnings,
-	    std::shared_ptr<const GroundMaps> &over, ThreadBudget &threads) const
+	    std::vector<GroundLayer> &layers, std::vector<std::string> &warnings, OverMaps &over,
+	    ThreadBudget &threads) const
 	{
 		const std::string &models = directories[0];
 		const std::string &collisions = directories[1];
@@ -3070,8 +3132,8 @@ class TreeCook
 		if (!images.strays.empty())
 			throw std::runtime_error(
 			    std::format(
-			        "{}: a map laid over the ground is named whole-color, clusters/r0-c0-color or "
-			        "tiles/r0-c0-color",
+			        "{}: a map laid over the ground is named whole, clusters/r0-c0 or tiles/r0-c0, and "
+			        "then -color or -normal",
 			        images.strays.front()));
 		const std::map<GridPlace, std::string> &files = images.heights;
 		if (files.empty())
@@ -3125,10 +3187,16 @@ class TreeCook
 		for (std::size_t index = 0; index < tiles.size(); ++index)
 			grounds.emplace(tiles[index], std::move(laid[index]));
 
-		over = std::make_shared<const GroundMaps>(
-		    terrain, tiles, *roads, images.over,
-		    [this](const std::string &file) { return Core::ReadFile(m_source / file); },
-		    std::bind_front(&ThreadBudget::ParallelFor, &threads));
+		const auto mapsOf = [&](MapKind kind)
+		{
+			const auto given = images.over.find(kind);
+			return std::make_shared<const GroundMaps>(
+			    kind, terrain, tiles, *roads,
+			    given == images.over.end() ? GroundMaps::Files{} : given->second,
+			    [this](const std::string &file) { return Core::ReadFile(m_source / file); },
+			    std::bind_front(&ThreadBudget::ParallelFor, &threads));
+		};
+		over = {mapsOf(MapKind::Color), mapsOf(MapKind::Normal)};
 
 		// What each of the materials is to a foot, by its place among what the ground's squares are of.
 		std::vector<std::string> surfaces;
@@ -3163,10 +3231,18 @@ class TreeCook
 
 		const auto overOf = [&](const GridPlace &tile) -> std::optional<TileOver>
 		{
-			if (over->On(tile).side == 0 || !seenFar(tile))
+			const auto texture = [&](const GroundMaps &maps, std::string_view word)
+			{
+				return maps.On(tile).side == 0 ? std::string{}
+				                               : std::format(
+				                                     "{}{}-{}{}", directories[3], NameOf(tile), word,
+				                                     kTextureOutputExtension);
+			};
+			TileOver given{
+			    texture(*over.color, kOverColorWord), texture(*over.normal, kOverNormalWord)};
+			if ((given.color.empty() && given.normal.empty()) || !seenFar(tile))
 				return std::nullopt;
-			return TileOver{std::format(
-			    "{}{}-{}{}", directories[3], NameOf(tile), kOverColorWord, kTextureOutputExtension)};
+			return given;
 		};
 
 		std::vector<TerrainPiece> pieces;
@@ -3264,6 +3340,8 @@ class TreeCook
 			    farMaterial, settled, settings));
 			cluster.far = pieces.back().outputs.front();
 			std::vector<std::string> fars;
+			std::vector<GridPlace> within;
+			bool leans = false;
 			std::uint64_t farKeys = 0;
 			for (std::int32_t row = 0; row < across; ++row)
 				for (std::int32_t column = 0; column < across; ++column)
@@ -3271,18 +3349,23 @@ class TreeCook
 					const GridPlace tile{(place.row * across) + row, (place.column * across) + column};
 					std::string far;
 					const std::optional<TileOver> laidOver = overOf(tile);
-					if (laidOver)
-						pieces.push_back(OverPiece(
-						    laidOver->color, tile,
-						    ColourOf(terrain, measures, grounds.at(tile), layers, maps).made, field,
-						    paint, over, threads));
-					else if (over->On(tile).side != 0)
-						warnings.push_back(
-						    std::format(
-						        "{}: the maps over {} are not laid: one of its materials' colours is "
-						        "in another "
-						        "mount",
-						        path, NameOf(tile)));
+					within.push_back(tile);
+					leans = leans || (laidOver && !laidOver->normal.empty());
+					for (const auto &[pMaps, space, texture] :
+					     {std::tuple{over.color, ColourSpace::Srgb, &TileOver::color},
+					      std::tuple{over.normal, ColourSpace::Linear, &TileOver::normal}})
+						if (pMaps->On(tile).side != 0 && laidOver)
+							pieces.push_back(OverPiece(
+							    (*laidOver).*texture, space, tile,
+							    ColourOf(terrain, measures, grounds.at(tile), layers, maps).made, field,
+							    paint, pMaps, threads));
+						else if (pMaps->On(tile).side != 0)
+							warnings.push_back(
+							    std::format(
+							        "{}: a map over {} is not laid: the colour of one of its materials "
+							        "is "
+							        "in another mount",
+							        path, NameOf(tile)));
 					if (seenFar(tile))
 					{
 						far = std::format(
@@ -3291,7 +3374,7 @@ class TreeCook
 						pieces.push_back(FarPiece(
 						    far, tile, terrain, grounds,
 						    ColourOf(terrain, measures, grounds.at(tile), layers, maps), field, paint,
-						    over, threads));
+						    over.color, threads));
 						farKeys = Core::HashCombine(farKeys, pieces.back().key);
 						fars.push_back(far);
 					}
@@ -3319,11 +3402,24 @@ class TreeCook
 					    [field, tile, squares = terrain.squares]
 					    { return HeightImage(*field, tile, squares); }));
 				}
-			if (fars.size() == std::size_t{terrain.tiles} * terrain.tiles)
+			if (fars.size() == within.size())
+			{
+				std::optional<TileOver> farOver;
+				if (leans)
+				{
+					farOver = TileOver{
+					    {},
+					    std::format(
+					        "{}{}-{}{}", directories[3], farName, kOverNormalWord,
+					        kTextureOutputExtension)};
+					pieces.push_back(
+					    ClusterOverPiece(farOver->normal, within, terrain, over.normal, threads));
+				}
 				pieces.push_back(ClusterFarPiece(
 				    farMaterial,
 				    std::format("{}{}{}", directories[3], farName, kTextureOutputExtension),
-				    std::move(fars), farKeys, terrain));
+				    std::move(fars), farKeys, terrain, farOver));
+			}
 			else
 				pieces.push_back(PlainFarPiece(farMaterial));
 		}

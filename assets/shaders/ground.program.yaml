@@ -79,7 +79,8 @@ parameters:
     default: [0, 0, 0, 0]
   - name: rule3
     default: [0, 0, 0, 0]
-  # The maps laid over it (docs/terrain.md, "Maps laid over it"), x: one where it has their colour.
+  # The maps laid over it (docs/terrain.md, "Maps laid over it"), one where it has them: x their colour, y
+  # their normal.
   - name: over
     default: [0, 0, 0, 0]
 textures:
@@ -199,6 +200,11 @@ textures:
   - name: overColor
     fallback: White
     repeats: ground
+  # The mean of the maps' normals by the tile's axes, times how much they cover, each part from -1 to 1 about byte
+  # 128, and in its alpha that. It is what the ground is lit by, near and far.
+  - name: overNormal
+    fallback: Black
+    repeats: ground
 variants:
   - name: fourth
     parameters: [fourth]
@@ -216,4 +222,4 @@ variants:
   # A tile, or a model set into it, that maps are laid over.
   - name: over
     parameters: [over]
-    textures: [overColor]
+    textures: [overColor, overNormal]

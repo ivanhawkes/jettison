@@ -299,9 +299,11 @@ void EditModel(const Fixture &fixture, const std::string &from, const std::strin
 }
 
 
-// A 16-bit grey PNG, which stb_image_write cannot write: its rows in one of zlib's uncompressed
-// blocks.
-void WriteGreyPng16(const fs::path &path, std::span<const std::uint16_t> values, std::uint32_t side)
+// A 16-bit PNG, grey or of three colours, which stb_image_write cannot write: its rows in one of zlib's
+// uncompressed blocks.
+void WritePng16(
+    const fs::path &path, std::span<const std::uint16_t> values, std::uint32_t side,
+    std::uint32_t channels = 1)
 {
 	const auto crc = [](std::span<const unsigned char> bytes)
 	{
@@ -329,18 +331,19 @@ void WriteGreyPng16(const fs::path &path, std::span<const std::uint16_t> values,
 		big(png, crc(typed));
 	};
 
-	// Width, height, 16 bits, grey, deflate, adaptive filtering, no interlace.
+	// Width, height, 16 bits, grey or colour, deflate, adaptive filtering, no interlace.
 	std::vector<unsigned char> header;
 	big(header, side);
 	big(header, side);
-	header.insert(header.end(), {16, 0, 0, 0, 0});
+	header.insert(header.end(), {16, static_cast<unsigned char>(channels == 1 ? 0 : 2), 0, 0, 0});
 	chunk("IHDR", header);
 
 	std::vector<unsigned char> rows;
 	for (std::uint32_t y = 0; y < side; ++y)
 	{
 		rows.push_back(0);
-		for (const std::uint16_t value : values.subspan(std::size_t{y} * side, side))
+		for (const std::uint16_t value :
+		     values.subspan(std::size_t{y} * side * channels, std::size_t{side} * channels))
 			rows.insert(
 			    rows.end(),
 			    {static_cast<unsigned char>(value >> 8), static_cast<unsigned char>(value & 0xFF)});
@@ -370,9 +373,9 @@ void WriteGreyPng16(const fs::path &path, std::span<const std::uint16_t> values,
 }
 
 
-void WriteGreyPng16(const fs::path &path, std::uint16_t value, std::uint32_t side)
+void WritePng16(const fs::path &path, std::uint16_t value, std::uint32_t side)
 {
-	WriteGreyPng16(path, std::vector<std::uint16_t>(std::size_t{side} * side, value), side);
+	WritePng16(path, std::vector<std::uint16_t>(std::size_t{side} * side, value), side);
 }
 
 
@@ -1457,7 +1460,7 @@ TEST_CASE("A 16-bit data image is rounded to the 8 bits it is encoded in, not tr
 	const Fixture fixture{"wide"};
 
 	// 0x10F0 is 16.88 in 8 bits: rounded, 17, where stb_image's 8-bit read truncates it to 16.
-	WriteGreyPng16(fixture.source / "textures" / "plate-height.png", 0x10F0, 4);
+	WritePng16(fixture.source / "textures" / "plate-height.png", 0x10F0, 4);
 	REQUIRE(fixture.Run().refusals.empty());
 	CHECK(FirstRed(Core::ReadFile(fixture.output / "textures" / "plate-height.ktx2")) == 17);
 }
@@ -3107,7 +3110,7 @@ struct Hills
 		for (int z = row * across; z < (row + 1) * across; ++z)
 			for (int x = 0; x < across; ++x)
 				paint.push_back(x >= from.x && x < to.x && z >= from.y && z < to.y ? 65535 : 0);
-		WriteGreyPng16(
+		WritePng16(
 		    fixture.source / "terrain" / "hills" / material / std::format("r{}-c0.png", row), paint,
 		    static_cast<std::uint32_t>(across));
 	}
@@ -3126,7 +3129,7 @@ struct Hills
 		for (int z = row * kTerrainCluster; z <= (row + 1) * kTerrainCluster; ++z)
 			for (int x = 0; x <= kTerrainCluster; ++x)
 				heights.push_back(Height(x, z, bumpX, bumpZ));
-		WriteGreyPng16(Image(row), heights, kTerrainCluster + 1);
+		WritePng16(Image(row), heights, kTerrainCluster + 1);
 	}
 
 
@@ -3800,11 +3803,16 @@ struct Mapped
 		source.materials = {{"grey", {}, {}, {}}};
 		source.over = over;
 		Cook::GroundMaps::Files files;
+		Cook::MapKind kind{};
 		for (const auto &[name, picture] : pictures)
-			files.emplace(Cook::MapNamed(name).value(), name);
+		{
+			const auto named = Cook::MapNamed(name).value();
+			kind = named.first;
+			files.emplace(named.second, name);
+		}
 		maps.emplace(
-		    source, tiles, roads, files, [this](const std::string &file) { return pictures.at(file); },
-		    OneByOne);
+		    kind, source, tiles, roads, files,
+		    [this](const std::string &file) { return pictures.at(file); }, OneByOne);
 		weights = {
 		    kSquares * 2, 1, std::vector<std::uint8_t>(std::size_t{4} * kSquares * kSquares, 255)};
 	}
@@ -3831,23 +3839,45 @@ struct Mapped
 };
 
 
-// Texel by texel along the lines that four tiles of so many texels a side meet on, how far their tints
-// are apart at most.
+// Texel by texel along the lines that four tiles of so many texels a side meet on, how far what is laid
+// on them is apart at most.
 float ApartOnJoins(const Mapped &mapped, std::uint32_t side)
 {
-	std::vector<std::vector<glm::vec3>> tints;
+	std::vector<std::vector<glm::vec4>> laid;
 	for (const Cook::GridPlace &tile : mapped.tiles)
-		tints.push_back(mapped.Tint(tile, side));
+		laid.push_back(mapped.maps->Lay(tile, side, OneByOne));
 	const auto at = [&](std::size_t tile, std::size_t row, std::size_t column)
-	{ return tints[tile][(row * side) + column]; };
+	{ return laid[tile][(row * side) + column]; };
 	float apart = 0.0f;
 	for (std::size_t along = 0; along < side; ++along)
 		for (const std::size_t half : {0u, 1u})
-			for (const glm::vec3 &off :
+			for (const glm::vec4 &off :
 			     {at(half * 2, along, side - 1) - at((half * 2) + 1, along, 0),
 			      at(half, side - 1, along) - at(half + 2, 0, along)})
-				apart = std::max({apart, std::abs(off.r), std::abs(off.g), std::abs(off.b)});
+				apart = std::max(apart, glm::length(off));
 	return apart;
+}
+
+
+// What the cook says of a map over ground that rolls along x and z, given the mean colour of what lies
+// there.
+std::vector<std::string> WarningsOf(
+    const std::string &name, const Drawn &drawn, float mean = Mapped::kMean, bool isAlongZ = false)
+{
+	const Mapped mapped{{{name, MapBytes(64, drawn)}}};
+	std::map<Cook::GridPlace, std::vector<std::uint16_t>> clusters;
+	for (const Cook::GridPlace &tile : mapped.tiles)
+		for (int z = 0; z <= Mapped::kSquares; ++z)
+			for (int x = 0; x <= Mapped::kSquares; ++x)
+				clusters[tile].push_back(
+				    static_cast<std::uint16_t>(std::lround(
+				        20000 + (4000 * std::sin((x + (tile.column * Mapped::kSquares)) * 0.2)) +
+				        (isAlongZ ? 4000 * std::sin((z + (tile.row * Mapped::kSquares)) * 0.2)
+				                  : 0.0))));
+	const Cook::TerrainField field{mapped.source, std::move(clusters), "terrain/test/"};
+	for (const Cook::GridPlace &tile : mapped.tiles)
+		mapped.maps->Judge(tile, field.Patch(tile), mapped.weights, std::array{glm::vec3{mean}});
+	return mapped.maps->Warnings();
 }
 } // namespace
 
@@ -4016,20 +4046,7 @@ TEST_CASE("The maps over the ground leave its roads as they are")
 TEST_CASE("The cook says what looks wrong with a map over the ground")
 {
 	const auto warnings = [](const Drawn &drawn, float mean = Mapped::kMean)
-	{
-		const Mapped mapped{{{"whole-color", MapBytes(64, drawn)}}};
-		std::map<Cook::GridPlace, std::vector<std::uint16_t>> clusters;
-		for (const Cook::GridPlace &tile : mapped.tiles)
-			for (int z = 0; z <= Mapped::kSquares; ++z)
-				for (int x = 0; x <= Mapped::kSquares; ++x)
-					clusters[tile].push_back(
-					    static_cast<std::uint16_t>(std::lround(
-					        20000 + (4000 * std::sin((x + (tile.column * Mapped::kSquares)) * 0.2)))));
-		const Cook::TerrainField field{mapped.source, std::move(clusters), "terrain/test/"};
-		for (const Cook::GridPlace &tile : mapped.tiles)
-			mapped.maps->Judge(tile, field.Patch(tile), mapped.weights, std::array{glm::vec3{mean}});
-		return mapped.maps->Warnings();
-	};
+	{ return WarningsOf("whole-color", drawn, mean); };
 	CHECK(warnings(Plain(120, 110, 80)).empty());
 
 	// A tint is 8 at most, and 0.2 times that is past any colour, but not over a dark material.
@@ -4054,8 +4071,114 @@ TEST_CASE("The cook says what looks wrong with a map over the ground")
 }
 
 
-TEST_CASE(
-    "The levels of a map are encoded to the same bytes on one thread and many, and nothing stays so")
+TEST_CASE("A normal map over the ground faces as its image does, green up or down, of 8 bits or 16")
+{
+	// Three of five along the red, four up.
+	const Mapped right{{{"whole-normal", MapBytes(64, Plain(204, 128, 230))}}};
+	const glm::vec4 way = right.maps->Lay({0, 0}, 64, OneByOne)[70];
+	CHECK(way.x == doctest::Approx(0.6f).epsilon(0.01));
+	CHECK(way.y == doctest::Approx(0.8f).epsilon(0.01));
+	CHECK(way.z == 0.0f);
+	CHECK(way.a == 1.0f);
+
+	// The top of the image is towards -Z.
+	const Mapped up{{{"whole-normal", MapBytes(64, Plain(128, 204, 230))}}};
+	CHECK(up.maps->Lay({0, 0}, 64, OneByOne)[70].z == doctest::Approx(-0.6f).epsilon(0.01));
+	const Mapped down{
+	    {{"whole-normal", MapBytes(64, Plain(128, 204, 230))}}, {}, {.green = Cook::MapGreen::Down}};
+	CHECK(down.maps->Lay({0, 0}, 64, OneByOne)[70].z == doctest::Approx(0.6f).epsilon(0.01));
+
+	// Half of it covers a half, and texels that face apart have a shorter mean.
+	const Mapped half{{{"whole-normal", MapBytes(64, Plain(204, 128, 230))}}, {}, {.normal = 0.5f}};
+	CHECK(half.maps->Lay({0, 0}, 64, OneByOne)[70].y == doctest::Approx(0.4f).epsilon(0.01));
+	const Mapped rough{
+	    {{"tiles/r0-c0-normal",
+	      MapBytes(
+	          256, [](double x, double)
+	          { return std::array{int(x * 256) % 2 == 0 ? 204 : 52, 128, 230, 255}; })}}};
+	const glm::vec4 mean = rough.maps->Lay({0, 0}, 64, OneByOne)[70];
+	CHECK(std::abs(mean.x) < 0.01f);
+	CHECK(mean.y == doctest::Approx(0.8f).epsilon(0.01));
+
+	// A lean that 8 bits have no step for.
+	const Fixture fixture{"normal16"};
+	std::vector<std::uint16_t> fine;
+	for (int texel = 0; texel < 16 * 16; ++texel)
+		fine.insert(fine.end(), {32768 + 50, 32768, 65535});
+	WritePng16(fixture.source / "fine.png", fine, 16, 3);
+	const Mapped faint{{{"whole-normal", Core::ReadFile(fixture.source / "fine.png")}}};
+	CHECK(
+	    faint.maps->Lay({0, 0}, 64, OneByOne)[70].x ==
+	    doctest::Approx(50.0f / 32767.0f).epsilon(0.001));
+
+	WritePng16(fixture.source / "grey.png", 0x1000, 16);
+	CHECK_THROWS_WITH_AS(
+	    (Mapped{{{"whole-normal", Core::ReadFile(fixture.source / "grey.png")}}}),
+	    "whole-normal: it is grey, and no normal map", std::runtime_error);
+}
+
+
+TEST_CASE("Normal maps cut from one picture meet with no line, and end softly beside ground with none")
+{
+	std::map<std::string, std::vector<std::byte>> maps;
+	for (const int row : {0, 1})
+		for (const int column : {0, 1})
+			maps.emplace(
+			    std::format("tiles/r{}-c{}-normal", row, column),
+			    MapBytes(
+			        128,
+			        [=](double x, double z)
+			        {
+				        return std::array{
+				            static_cast<int>(
+				                128 + (60 * std::sin(((x + column) * 9) + ((z + row) * 4)))),
+				            static_cast<int>(128 + (60 * std::cos((z + row) * 11))), 220, 255};
+			        }));
+	const Mapped mapped{maps};
+	CHECK(ApartOnJoins(mapped, 128) == 0.0f);
+	CHECK(mapped.maps->Warnings().empty());
+
+	maps.erase("tiles/r0-c1-normal");
+	const Mapped fewer{maps};
+	const std::vector<glm::vec4> laid = fewer.maps->Lay({0, 0}, 128, OneByOne);
+	CHECK(laid[(40 * 128) + 127] == glm::vec4{0.0f});
+	CHECK(laid[(40 * 128) + 60].a == 1.0f);
+}
+
+
+TEST_CASE("The cook says which way a normal map is wrong by the ground it is over")
+{
+	// The ground's own normals, over its 64 m, but for how much they turn along x and along z.
+	const auto turned = [](double byX, double byZ)
+	{
+		return [=](double x, double z)
+		{
+			const double slope = 0.001 * 4000 * 0.2;
+			const glm::dvec3 way = glm::normalize(
+			    glm::dvec3{
+			        -slope * std::cos(x * 64 * 0.2) * byX, 1.0, -slope * std::cos(z * 64 * 0.2) * byZ});
+			const auto byte = [](double part)
+			{ return static_cast<int>(std::lround(128 + (part * 127))); };
+			return std::array{byte(way.x), byte(-way.z), byte(way.y), 255};
+		};
+	};
+	const auto warnings = [](const Drawn &drawn)
+	{ return WarningsOf("whole-normal", drawn, Mapped::kMean, true); };
+	CHECK(warnings(turned(1, 1)).empty());
+	const auto one = [&](const Drawn &drawn, const std::string &words)
+	{
+		const std::vector<std::string> said = warnings(drawn);
+		REQUIRE(said.size() == 1);
+		CHECK_MESSAGE(said[0].find(words) != std::string::npos, said[0]);
+	};
+	one(turned(1, -1), "say 'over: {green: down}'");
+	one(turned(-1, 1), "it is mirrored");
+	one(turned(0, 0), "not of its detail alone");
+	one(Plain(128, 128, 20), "would face down");
+}
+
+
+TEST_CASE("The levels of a map are encoded to the same bytes on one thread and on many")
 {
 	std::vector<glm::vec4> laid;
 	for (int texel = 0; texel < 256 * 256; ++texel)
@@ -4151,6 +4274,48 @@ TEST_CASE("A terrain's maps are cooked into the tiles they are over, near and fa
 	refused(
 	    "tiles/r9-c0-color.png", 4, "r9-c0-color.png: it is a map of a tile the terrain does not have");
 	refused("whole-color.png", 1, "whole-color.png: it is 1 by 1, and a map is 2 to 8192 a side");
+}
+
+
+TEST_CASE("A normal map is cooked into the tiles it is over and into their cluster's for its far model")
+{
+	const Hills hills{"hills-leant"};
+	Paint(hills);
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	const fs::path output = hills.fixture.output;
+	const std::vector<std::byte> map = MapBytes(64, Plain(204, 128, 230));
+	Write(hills.fixture.source / "terrain/hills/over/tiles/r0-c0-normal.png", map.data(), map.size());
+	const std::vector<std::string> cooked = Sorted(hills.fixture.Run().cooked);
+	CHECK(
+	    cooked == std::vector<std::string>{
+	                  "materials/terrain/hills/far-r0-c0.material.yaml",
+	                  "materials/terrain/hills/r0-c0.material.yaml",
+	                  "textures/terrain/hills/far-r0-c0-over-normal.ktx2",
+	                  "textures/terrain/hills/r0-c0-over-normal.ktx2"});
+	const Geometry::MaterialDefinition far = Geometry::ReadMaterial(
+	    ReadText(output / "materials/terrain/hills/far-r0-c0.material.yaml"), "far-r0-c0");
+	CHECK(far.parameters.back().name == "over");
+	CHECK(far.parameters.back().value == glm::vec4{0.0f, 1.0f, 0.0f, 0.0f});
+	CHECK(far.textures.back().path == "textures/terrain/hills/far-r0-c0-over-normal.ktx2");
+
+	// The middle of its tile in the cluster's faces as the tile's does, fading a little already, and
+	// the rest has nothing.
+	const fs::path textures = output / "textures/terrain/hills";
+	const std::vector<Cook::TextureLevel> near =
+	    Cook::ColourLevels(Core::ReadFile(textures / "r0-c0-over-normal.ktx2"), "r0-c0");
+	const std::vector<Cook::TextureLevel> whole =
+	    Cook::ColourLevels(Core::ReadFile(textures / "far-r0-c0-over-normal.ktx2"), "far-r0-c0");
+	const auto texel = [](const Cook::TextureLevel &level, std::size_t row, std::size_t column)
+	{
+		const std::uint8_t *pTexel = &level.pixels[((row * level.width) + column) * 4];
+		return glm::ivec4{pTexel[0], pTexel[1], pTexel[2], pTexel[3]};
+	};
+	for (const glm::ivec4 &off :
+	     {texel(near[0], near[0].width / 2, near[0].width / 2) - glm::ivec4{204, 230, 128, 255},
+	      texel(whole[0], whole[0].width / 4, whole[0].width / 4) - glm::ivec4{204, 230, 128, 255}})
+		CHECK(glm::all(glm::lessThanEqual(glm::abs(off), glm::ivec4{8})));
+	const std::size_t last = whole[0].width - 1;
+	CHECK(texel(whole[0], last, last) == glm::ivec4{128, 128, 128, 0});
 }
 
 
@@ -4306,7 +4471,7 @@ TEST_CASE("A terrain's plants grow by its ground, slope, height and paint")
 	CHECK(ParameterOf(Laid{hills, "r0-c0"}, "plants").x == 2.0f);
 	CHECK(Grown(hills, "r0-c1", 0, 8, 8) == 255);
 	const int alone = open.At("grass", 0, 8, 8);
-	WriteGreyPng16(
+	WritePng16(
 	    hills.fixture.source / "terrain/hills/plants/grass/r0-c0.png",
 	    std::vector<std::uint16_t>(std::size_t{32} * 32, 128 * 257), 32);
 	REQUIRE(hills.fixture.Run().refusals.empty());
@@ -4397,7 +4562,7 @@ TEST_CASE("The cook refuses paint and materials the ground cannot be laid of, an
 	hills.Paint("m9", 0, {0, 0}, {1, 1});
 	says("terrain/hills/m9/r0-c0.png: it is paint of 'm9'");
 	fs::remove_all(hills.fixture.source / "terrain" / "hills" / "m9");
-	WriteGreyPng16(hills.fixture.source / "terrain" / "hills" / "m8" / "r-1-c0.png", 0, 31);
+	WritePng16(hills.fixture.source / "terrain" / "hills" / "m8" / "r-1-c0.png", 0, 31);
 	says("terrain/hills/m8/r-1-c0.png: a cluster's paint is a grey image, 32 by 32");
 	fs::remove_all(hills.fixture.source / "terrain" / "hills" / "m8");
 
@@ -5559,7 +5724,7 @@ TEST_CASE("The cook refuses a terrain it cannot make, and keeps what it last mad
 	        std::string::npos,
 	    differ);
 
-	WriteGreyPng16(hills.Image(0), 30000, kTerrainCluster);
+	WritePng16(hills.Image(0), 30000, kTerrainCluster);
 	CHECK(refusal().find("terrain/hills/r0-c0.png: a cluster's heights are") != std::string::npos);
 	WritePng(hills.Image(0), 0, kTerrainCluster + 1);
 	CHECK(refusal().find("terrain/hills/r0-c0.png: a cluster's heights are") != std::string::npos);

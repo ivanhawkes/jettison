@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <limits>
 #include <mutex>
@@ -23,7 +24,9 @@ namespace Jettison::Cook
 {
 namespace
 {
-constexpr std::string_view kColorMap = "-color";
+constexpr std::array kMapWords{
+    std::pair{std::string_view{"-color"}, MapKind::Color},
+    std::pair{std::string_view{"-normal"}, MapKind::Normal}};
 constexpr std::string_view kWholeMap = "whole";
 constexpr std::string_view kClusterMaps = "clusters/";
 constexpr std::string_view kTileMaps = "tiles/";
@@ -51,14 +54,21 @@ constexpr double kStrayShare = 0.1;
 constexpr double kBakedShare = 0.5;
 constexpr double kLeastLean = 1.0e-3;
 
+// The least length a normal is divided by.
+constexpr double kLeastLength = 1.0e-6;
+
 // The least its light and dark have to vary for the same, as a variance over its mean's square: by 3%.
 constexpr double kLeastVaried = 1.0e-3;
 
 // Added to how much it leans either way, which may be not at all.
 constexpr double kLeanSlack = 1.0e-6;
 
+// How much of the way the ground faces a normal map has to follow, as the slope of the one against the
+// other, not to flatten its hills; and as much the other way is a map upside down.
+constexpr double kFollowed = 0.3;
+
 // How far two maps may be from each other along the line they meet on, as a share of how light they are
-// there, and still be cut from one picture.
+// there or of a normal's length, and still be cut from one picture.
 constexpr double kMeetingShare = 0.15;
 
 // The share of a map that may be lighter than it can be shown with nothing said.
@@ -79,19 +89,46 @@ const std::array<double, 256> &LinearBytes()
 }
 
 
+// The way the ground faces by the world's axes: red is along its image's rows, +X, green up or down its
+// columns, which run along +Z, and blue up from the ground. Nought is the middle one of a channel's
+// steps, 128 of 256.
+template <typename Channel> glm::dvec4 NormalOf(const Channel *pTexel, bool isGreenDown)
+{
+	constexpr double kMost = std::numeric_limits<Channel>::max();
+	constexpr double kNought = (kMost + 1.0) / 2.0;
+	const glm::dvec3 way = (glm::dvec3{pTexel[0], pTexel[2], pTexel[1]} - kNought) / (kNought - 1.0);
+	const double alpha = pTexel[3] / kMost;
+	const double length = std::max(glm::length(way), kLeastLength);
+	return {glm::dvec3{way.x, way.y, isGreenDown ? way.z : -way.z} * (alpha / length), alpha};
+}
+
+
 struct Picture
 {
 	std::int64_t width{0};
 	std::int64_t height{0};
+	MapKind kind{MapKind::Color};
+	bool isGreenDown{false};
+
+	// Of 16 bits for a normal map that has them, and else of 8.
+	std::int64_t texel{kChannels};
 	std::vector<std::uint8_t> texels;
 
-	// Held to its edges: its colour in linear light times its alpha, and that.
+	// Held to its edges: its colour in linear light, or its normal, times its alpha, and that.
 	glm::dvec4 At(std::int64_t row, std::int64_t column) const
 	{
 		row = std::clamp<std::int64_t>(row, 0, height - 1);
 		column = std::clamp<std::int64_t>(column, 0, width - 1);
 		const std::uint8_t *pTexel =
-		    &texels[static_cast<std::size_t>(((row * width) + column) * kChannels)];
+		    &texels[static_cast<std::size_t>(((row * width) + column) * texel)];
+		if (texel != kChannels)
+		{
+			std::array<std::uint16_t, kChannels> fine{};
+			std::memcpy(fine.data(), pTexel, sizeof fine);
+			return NormalOf(fine.data(), isGreenDown);
+		}
+		if (kind == MapKind::Normal)
+			return NormalOf(pTexel, isGreenDown);
 		const std::array<double, 256> &linear = LinearBytes();
 		const double alpha = pTexel[3] / kByteMost;
 		return {linear[pTexel[0]] * alpha, linear[pTexel[1]] * alpha, linear[pTexel[2]] * alpha, alpha};
@@ -99,7 +136,8 @@ struct Picture
 };
 
 
-Picture ReadPicture(std::span<const std::byte> image, const std::string &name)
+Picture ReadPicture(
+    std::span<const std::byte> image, const std::string &name, MapKind kind, bool isGreenDown)
 {
 	const auto *pImage = reinterpret_cast<const stbi_uc *>(image.data());
 	const int length = static_cast<int>(image.size());
@@ -115,17 +153,22 @@ Picture ReadPicture(std::span<const std::byte> image, const std::string &name)
 	if (std::min(width, height) < 2 || std::max(width, height) > static_cast<int>(kMostMapTexels) + 1)
 		throw std::runtime_error(
 		    std::format(
-		        "{}: it is {} by {}, and a map is 2 to {} a side: a larger one is cut into its "
-		        "clusters' "
-		        "or its tiles'",
+		        "{}: it is {} by {}, and a map is 2 to {} a side: cut a larger one into its clusters'",
 		        name, width, height, kMostMapTexels));
-	const std::unique_ptr<stbi_uc, decltype(&stbi_image_free)> pTexels{
-	    stbi_load_from_memory(pImage, length, &width, &height, &channels, kChannels), &stbi_image_free};
+	if (kind == MapKind::Normal && channels < 3)
+		throw std::runtime_error(std::format("{}: it is grey, and no normal map", name));
+	const bool isFine = kind == MapKind::Normal && stbi_is_16_bit_from_memory(pImage, length) != 0;
+	const std::unique_ptr<void, decltype(&stbi_image_free)> pTexels{
+	    isFine ? static_cast<void *>(
+	                 stbi_load_16_from_memory(pImage, length, &width, &height, &channels, kChannels))
+	           : stbi_load_from_memory(pImage, length, &width, &height, &channels, kChannels),
+	    &stbi_image_free};
 	if (!pTexels)
 		throw undecoded();
-	const std::size_t size =
-	    static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * kChannels;
-	return {width, height, {pTexels.get(), pTexels.get() + size}};
+	const std::int64_t texel = kChannels * (isFine ? 2 : 1);
+	const auto *pBytes = static_cast<const std::uint8_t *>(pTexels.get());
+	return {width,       height, kind,
+	        isGreenDown, texel,  {pBytes, pBytes + (std::int64_t{width} * height * texel)}};
 }
 
 
@@ -181,18 +224,20 @@ double PlaceAlong(std::size_t texel, std::uint32_t side, std::uint32_t squares)
 } // namespace
 
 
-std::optional<MapPlace> MapNamed(std::string_view name)
+std::optional<std::pair<MapKind, MapPlace>> MapNamed(std::string_view name)
 {
-	if (!name.ends_with(kColorMap))
+	const auto *const pWord = std::ranges::find_if(
+	    kMapWords, [name](const auto &word) { return name.ends_with(word.first); });
+	if (pWord == kMapWords.end())
 		return std::nullopt;
-	name.remove_suffix(kColorMap.size());
+	name.remove_suffix(pWord->first.size());
 	if (name == kWholeMap)
-		return MapPlace{};
+		return std::pair{pWord->second, MapPlace{}};
 	for (const auto &[directory, reach] :
 	     {std::pair{kClusterMaps, MapReach::Cluster}, std::pair{kTileMaps, MapReach::Tile}})
 		if (name.starts_with(directory))
 			if (const std::optional<GridPlace> place = PlaceNamed(name.substr(directory.size())))
-				return MapPlace{reach, *place};
+				return std::pair{pWord->second, MapPlace{reach, *place}};
 	return std::nullopt;
 }
 
@@ -200,6 +245,8 @@ std::optional<MapPlace> MapNamed(std::string_view name)
 struct GroundMaps::Map
 {
 	std::string file;
+	MapKind kind{MapKind::Color};
+	bool isGreenDown{false};
 	MapReach reach{MapReach::Whole};
 	GridPlace place;
 
@@ -223,8 +270,8 @@ struct GroundMaps::Map
 	std::shared_ptr<const Picture> kept;
 
 	// Of the places judged, over how many what lies there cannot be made as light as it is, and at how
-	// many it is of no ground's colour; and the sums of one, the normal's x and z, the luminance, and
-	// their products.
+	// many it is of no ground's colour, or faces down; and sums, of one, the normal's x and z, the
+	// luminance and their products, or of one, the ground's x and z, the map's, and their products.
 	mutable double cut{0.0};
 	mutable double stray{0.0};
 	mutable std::array<double, 10> sums{};
@@ -235,7 +282,8 @@ struct GroundMaps::Map
 		const std::lock_guard lock{mutex};
 		std::shared_ptr<const Picture> pPicture = picture.lock();
 		if (!pPicture)
-			picture = pPicture = std::make_shared<const Picture>(ReadPicture(read(file), file));
+			picture = pPicture =
+			    std::make_shared<const Picture>(ReadPicture(read(file), file, kind, isGreenDown));
 		return pPicture;
 	}
 
@@ -327,12 +375,12 @@ struct GroundMaps::Map
 			for (std::int64_t row = first.y; row <= end.y; ++row)
 			{
 				const std::span<const std::uint8_t> bytes = std::span{read.texels}.subspan(
-				    static_cast<std::size_t>(((row * read.width) + first.x) * kChannels),
-				    static_cast<std::size_t>((end.x - first.x + 1) * kChannels));
+				    static_cast<std::size_t>(((row * read.width) + first.x) * read.texel),
+				    static_cast<std::size_t>((end.x - first.x + 1) * read.texel));
 				hash = Core::HashCombine(hash, Core::Fnv1a64(std::as_bytes(bytes)));
-				for (std::size_t alpha = kChannels - 1; bare && alpha < bytes.size();
-				     alpha += kChannels)
-					bare = bytes[alpha] == 0;
+				const auto stride = static_cast<std::size_t>(read.texel);
+				for (std::size_t alpha = stride - 1; bare && alpha < bytes.size(); alpha += stride)
+					bare = bytes[alpha] == 0 && (stride == kChannels || bytes[alpha - 1] == 0);
 			}
 			if (!bare)
 				hashes.emplace(tile, hash);
@@ -349,9 +397,10 @@ struct GroundMaps::Pictures
 
 
 GroundMaps::GroundMaps(
-    const TerrainSource &source, std::span<const GridPlace> tiles, const Roads &roads,
+    MapKind kind, const TerrainSource &source, std::span<const GridPlace> tiles, const Roads &roads,
     const Files &files, Reader read, const Loop &loop)
-    : m_source{source}, m_read{std::move(read)}
+    : m_kind{kind}, m_source{source},
+      m_shows{kind == MapKind::Color ? source.over.color : source.over.normal}, m_read{std::move(read)}
 {
 	if (files.empty())
 		return;
@@ -379,6 +428,8 @@ GroundMaps::GroundMaps(
 			        place.reach == MapReach::Tile ? "tile" : "cluster"));
 		auto pMap = std::make_unique<Map>();
 		pMap->file = file;
+		pMap->kind = kind;
+		pMap->isGreenDown = source.over.green == MapGreen::Down;
 		pMap->reach = place.reach;
 		pMap->place = place.place;
 		const double side = place.reach == MapReach::Tile ? squares : across;
@@ -418,7 +469,7 @@ GroundMaps::GroundMaps(
 				    texels = std::max(texels, squares / std::min(pMap->texel.x, pMap->texel.y));
 				    key = Core::HashCombine(key, KeyOf(*pMap, tile));
 			    }
-		    if (texels == 0.0 || source.over.color == 0.0f)
+		    if (texels == 0.0 || m_shows == 0.0)
 			    return;
 
 		    // As fine as the finest of them, and no coarser than the paint, whose edges it has to
@@ -485,9 +536,10 @@ const GroundMaps::Map *GroundMaps::At(MapReach reach, const GridPlace &tile) con
 std::uint64_t GroundMaps::KeyOf(const Map &map, const GridPlace &tile) const
 {
 	std::uint64_t key = map.hashes.at(tile);
-	for (const double value :
-	     {map.from.x, map.from.y, map.texel.x, map.texel.y, double{m_source.over.color}})
+	for (const double value : {map.from.x, map.from.y, map.texel.x, map.texel.y, m_shows})
 		key = Core::HashCombine(key, std::bit_cast<std::uint64_t>(value));
+	if (m_kind == MapKind::Normal)
+		key = Core::HashCombine(key, map.isGreenDown ? 1 : 0);
 	if (map.reach == MapReach::Whole)
 		return key;
 
@@ -577,7 +629,7 @@ GroundMaps::Sample GroundMaps::LaidAt(
 					}
 			here /= count;
 		}
-		here *= double{m_source.over.color};
+		here *= m_shows;
 		if (pMap->reach != MapReach::Whole)
 			here *= Fade(*pMap, place);
 		sample.value = (sample.value * (1.0 - here.a)) + here;
@@ -630,6 +682,27 @@ void GroundMaps::Judge(
 			    static_cast<double>(kJudgedEvery));
 			if (laid.value.a <= 0.0)
 				continue;
+			const glm::dvec3 normal{Geometry::NormalAt(patch, row, column)};
+			if (m_kind == MapKind::Normal)
+			{
+				const glm::dvec3 way = glm::dvec3{laid.value} / laid.value.a;
+				const std::array<double, 9> add{
+				    1.0,
+				    normal.x,
+				    normal.z,
+				    way.x,
+				    way.z,
+				    normal.x * normal.x,
+				    normal.z * normal.z,
+				    normal.x * way.x,
+				    normal.z * way.z};
+				const std::lock_guard lock{laid.pMap->mutex};
+				for (std::size_t sum = 0; sum < add.size(); ++sum)
+					laid.pMap->sums[sum] += add[sum];
+				if (way.y <= 0.0)
+					++laid.pMap->stray;
+				continue;
+			}
 			const glm::dvec3 colour = glm::dvec3{laid.value} / laid.value.a;
 			const double light = Luminance(colour);
 
@@ -644,7 +717,6 @@ void GroundMaps::Judge(
 					             weights.materials) +
 					            material] /
 					       kByteMost;
-			const glm::dvec3 normal{Geometry::NormalAt(patch, row, column)};
 			const std::array<double, 10> add{
 			    1.0,
 			    normal.x,
@@ -669,8 +741,53 @@ void GroundMaps::Judge(
 std::vector<std::string> GroundMaps::Warnings() const
 {
 	std::vector<std::string> warnings;
+	const auto vary = [](double product, double first, double second, double count)
+	{ return (product - (first * second / count)) / count; };
 	for (const auto &[place, pMap] : m_maps)
 	{
+		if (pMap->sums[0] == 0.0)
+			continue;
+		if (m_kind == MapKind::Normal)
+		{
+			const auto &[count, x, z, wayX, wayZ, xx, zz, xWay, zWay, none] = pMap->sums;
+			if (pMap->stray > kStrayShare * count)
+			{
+				warnings.push_back(
+				    std::format(
+				        "{}: over {:.0f}% of it the ground would face down, so it may be no normal map",
+				        pMap->file, 100.0 * pMap->stray / count));
+				continue;
+			}
+
+			// How much the map turns as the ground does, along the axes the ground leans enough along.
+			const double leansX = vary(xx, x, x, count);
+			const double leansZ = vary(zz, z, z, count);
+			const double byX = leansX < kLeastLean ? 0.0 : vary(xWay, x, wayX, count) / leansX;
+			const double byZ = leansZ < kLeastLean ? 0.0 : vary(zWay, z, wayZ, count) / leansZ;
+			if (byX < -kFollowed)
+				warnings.push_back(
+				    std::format(
+				        "{}: it faces -X where the ground faces +X, so it is mirrored, or its red runs "
+				        "the "
+				        "other way",
+				        pMap->file));
+			if (byZ < -kFollowed)
+				warnings.push_back(
+				    std::format(
+				        "{}: its green runs the other way from the ground's slopes: say 'over: "
+				        "{{green: "
+				        "{}}}' in the terrain's file",
+				        pMap->file, pMap->isGreenDown ? "up" : "down"));
+			if ((leansX >= kLeastLean || leansZ >= kLeastLean) && std::abs(byX) < kFollowed &&
+			    std::abs(byZ) < kFollowed)
+				warnings.push_back(
+				    std::format(
+				        "{}: it does not follow the ground's slopes, which will be lit as if they were "
+				        "flat: it has to be the normals of the whole ground, and not of its detail "
+				        "alone",
+				        pMap->file));
+			continue;
+		}
 		if (pMap->cut > kCutShare * pMap->sums[0])
 			warnings.push_back(
 			    std::format(
@@ -683,20 +800,17 @@ std::vector<std::string> GroundMaps::Warnings() const
 			warnings.push_back(
 			    std::format(
 			        "{}: {:.0f}% of it is darker or lighter than ground is, so it may have light in "
-			        "it, "
-			        "or not be sRGB",
+			        "it, or not be sRGB",
 			        pMap->file, 100.0 * pMap->stray / count));
 
 		// The light that goes by how the ground leans, by least squares.
-		const auto vary = [n = std::max(count, 1.0)](double product, double first, double second)
-		{ return (product - (first * second / n)) / n; };
-		const double ofX = vary(xx, x, x) + kLeanSlack;
-		const double ofZ = vary(zz, z, z) + kLeanSlack;
-		const double both = vary(xz, x, z);
-		const double alongX = vary(xLight, x, light);
-		const double alongZ = vary(zLight, z, light);
+		const double ofX = vary(xx, x, x, count) + kLeanSlack;
+		const double ofZ = vary(zz, z, z, count) + kLeanSlack;
+		const double both = vary(xz, x, z, count);
+		const double alongX = vary(xLight, x, light, count);
+		const double alongZ = vary(zLight, z, light, count);
 		const double whole = (ofX * ofZ) - (both * both);
-		const double varies = vary(lights, light, light);
+		const double varies = vary(lights, light, light, count);
 		if (ofX + ofZ < kLeastLean || varies < kLeastVaried * light * light / (count * count))
 			continue;
 		const double byX = ((alongX * ofZ) - (alongZ * both)) / whole;
@@ -722,10 +836,12 @@ std::vector<std::string> GroundMaps::Warnings() const
 			{
 				const glm::dvec2 at = below ? glm::dvec2{pMap->from.x + along, pMap->to.y}
 				                            : glm::dvec2{pMap->to.x, pMap->from.y + along};
-				const glm::dvec3 here{pMap->EdgeMean(at, 1.0)};
-				const glm::dvec3 there{beside->second->EdgeMean(at, 1.0)};
-				apart += Luminance(glm::abs(here - there));
-				light += Luminance(here + there) / 2.0;
+				const glm::dvec4 here{pMap->EdgeMean(at, 1.0)};
+				const glm::dvec4 there{beside->second->EdgeMean(at, 1.0)};
+				const glm::dvec3 off{here - there};
+				const glm::dvec3 both{here + there};
+				apart += m_kind == MapKind::Normal ? glm::length(off) : Luminance(glm::abs(off));
+				light += (m_kind == MapKind::Normal ? here.a + there.a : Luminance(both)) / 2.0;
 			}
 			if (apart > kMeetingShare * light)
 				warnings.push_back(

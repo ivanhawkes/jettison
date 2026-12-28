@@ -5,7 +5,7 @@
 # ground from 230 m up, all of it drawn by its far image and its materials' fine light and dark. Prints the
 # benchmark's report of each. Run from the repository's root, on a quiet machine, with a release tree built:
 #
-#   python3 scripts/measure-ground.py [--gpu 5070] [--window 2560x1440] [--frames 600]
+#   python3 scripts/measure-ground.py [--gpu 5070] [--window 2560x1440] [--frames 600] [--maps]
 import argparse
 import shutil
 import subprocess
@@ -19,6 +19,7 @@ parser.add_argument("--preset", default="clang-release")
 parser.add_argument("--gpu", default="5070")
 parser.add_argument("--window", default="2560x1440")
 parser.add_argument("--frames", default="600")
+parser.add_argument("--maps", action="store_true", help="with a colour and a normal map of 4096 laid over it all")
 options = parser.parse_args()
 
 BUILD = Path("build") / options.preset / "source"
@@ -44,7 +45,8 @@ def make(shape, materials):
     shutil.copytree(SAMPLE / "assets-source", source)
     hills = source / "terrain/hills"
     shutil.rmtree(hills)
-    shutil.rmtree(source / "defs/roads")  # laid over the hills, of a material this ground has not
+    for laid in ("roads", "landforms"):  # laid over the hills, of materials this ground has not
+        shutil.rmtree(source / "defs" / laid)
     names = ["grass", *PAINT] if materials > 1 else ["grass"]
     listed = "".join(f"  - {{material: {name}}}\n" for name in names)
     (source / "terrain/hills.terrain.yaml").write_text(
@@ -60,6 +62,12 @@ def make(shape, materials):
                 grey = np.full((2 * SQUARES, 2 * SQUARES), round(PAINT[name] * 255), np.uint8)
                 (hills / name).mkdir(exist_ok=True)
                 Image.fromarray(grey).save(hills / name / f"r{row}-c{column}.png")
+    if options.maps:
+        (hills / "over").mkdir()
+        random = np.random.Generator(np.random.PCG64(1))
+        for name, middle in (("color", [120, 105, 80]), ("normal", [128, 128, 240])):
+            coarse = Image.fromarray((middle + random.integers(-15, 15, (512, 512, 3))).astype(np.uint8))
+            coarse.resize((4096, 4096), Image.BICUBIC).save(hills / f"over/whole-{name}.png")
     subprocess.run([BUILD / "tools/cook/jettison_cook", source, cooked], check=True, stdout=subprocess.DEVNULL)
     if materials == 4:
         for material in (cooked / "materials/terrain/hills").glob("*.yaml"):

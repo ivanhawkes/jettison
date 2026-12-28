@@ -64,8 +64,11 @@ void RegisterTypes()
 		RegisterEnum<MapEdges>("Cook.MapEdges")
 		    .Value<MapEdges::Apart>("apart")
 		    .Value<MapEdges::Shared>("shared");
+		RegisterEnum<MapGreen>("Cook.MapGreen").Value<MapGreen::Up>("up").Value<MapGreen::Down>("down");
 		RegisterType<MapSettings>("Cook.MapSettings")
 		    .Field<&MapSettings::color>("color", Attribute::Saved)
+		    .Field<&MapSettings::normal>("normal", Attribute::Saved)
+		    .Field<&MapSettings::green>("green", Attribute::Saved)
 		    .Field<&MapSettings::edges>("edges", Attribute::Saved);
 		RegisterType<TerrainSource>("Cook.TerrainSource")
 		    .Field<&TerrainSource::lowest>("lowest", Attribute::Saved)
@@ -174,9 +177,10 @@ TerrainSource ReadTerrainSource(std::string_view text, const std::string &path)
 		        path, kMostSquares, kMostTiles));
 	if (const std::string problem = MaterialsProblem(source.materials); !problem.empty())
 		throw std::runtime_error(std::format("{}: {}", path, problem));
-	if (!(source.over.color >= 0.0f && source.over.color <= 1.0f))
-		throw std::runtime_error(
-		    std::format("{}: how much of the maps over it shows is from 0 to 1", path));
+	for (const float shows : {source.over.color, source.over.normal})
+		if (!(shows >= 0.0f && shows <= 1.0f))
+			throw std::runtime_error(
+			    std::format("{}: how much of the maps over it shows is from 0 to 1", path));
 	std::vector<std::string> plants = source.plants;
 	std::ranges::sort(plants);
 	if (plants.size() > Geometry::kMostTerrainPlants ||
@@ -966,8 +970,13 @@ Geometry::MaterialDefinition TileMaterial(
 	}
 	if (over)
 	{
-		material.parameters.push_back({"over", {1.0f, 0.0f, 0.0f, 0.0f}});
-		texture("overColor", over->color);
+		material.parameters.push_back(
+		    {"over",
+		     {over->color.empty() ? 0.0f : 1.0f, over->normal.empty() ? 0.0f : 1.0f, 0.0f, 0.0f}});
+		if (!over->color.empty())
+			texture("overColor", over->color);
+		if (!over->normal.empty())
+			texture("overNormal", over->normal);
 	}
 	return material;
 }

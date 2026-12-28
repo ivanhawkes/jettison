@@ -53,14 +53,14 @@ materials:       # each laid over those before it; the first lies under all
   - {material: rock, surface: rock, slope: [24, 31]}      # degrees
   - {material: snow, height: [40, 55]}                    # metres
   - {material: gravel, surface: gravel}                   # only where painted
-over: {color: 1, edges: apart}   # the maps laid over it, if there are any
+over: {color: 1, normal: 1, green: up, edges: apart}   # the maps laid over it, if there are any
 ```
 
 | File | What it is |
 | --- | --- |
 | `terrain/hills/r<row>-c<column>.png` | The source: a cluster's heights, a grey PNG of 16 bits with one more sample a side than it has squares. Rows go along +Z and columns along +X from the origin, and may be below nought: `r-1-c0.png` |
 | `terrain/hills/<material>/r<row>-c<column>.png` | The source: a cluster's paint of one material, a grey PNG of two texels a square, white where it is whole. A cluster with none has no file |
-| `terrain/hills/over/whole-color.png`, `over/clusters/r<row>-c<column>-color.png`, `over/tiles/r<row>-c<column>-color.png` | The source: [a map laid over](#maps-laid-over-it) all of it, a cluster, or a tile by its row and column over the whole terrain |
+| `terrain/hills/over/whole-color.png`, `over/clusters/r<row>-c<column>-color.png`, `over/tiles/r<row>-c<column>-color.png`, and each with `-normal` | The source: [a map laid over](#maps-laid-over-it) all of it, a cluster, or a tile by its row and column over the whole terrain |
 | `defs/roads/hills/<name>.yaml` | The source: [a road](#roads-as-built), text |
 | `defs/bridges/<name>.yaml`, `defs/tunnels/<name>.yaml`, `defs/roadside/<name>.yaml` | The source: a kind of [bridge or tunnel](#bridges-tunnels-and-what-stands-beside-a-road), and one of what stands beside a road |
 | `models/terrain/hills/road-<road>-<node>.glb`, `.meshlets` | A bridge, by its road and the node it begins at |
@@ -74,7 +74,8 @@ over: {color: 1, edges: apart}   # the maps laid over it, if there are any
 | `terrain/hills/plants/<kind>/r<row>-c<column>.png`, `defs/plants/<kind>.yaml` | The source: where a kind of [plant](#plants) is painted, as a material is, and the kind |
 | `textures/terrain/hills/r<row>-c<column>-plants.ktx2`, `-plants-b.ktx2`, `-heights.ktx2` | How much of each kind grows on a tile, a kind a channel, and the ground it stands on |
 | `textures/terrain/hills/r<row>-c<column>-far.ktx2` | A tile's [colour from far off](#far-off) |
-| `textures/terrain/hills/r<row>-c<column>-over-color.ktx2` | What of the maps lies over a tile |
+| `textures/terrain/hills/r<row>-c<column>-over-color.ktx2`, `-over-normal.ktx2` | What of the maps lies over a tile |
+| `textures/terrain/hills/far-r<row>-c<column>-over-normal.ktx2` | The normal maps over a cluster, 512 texels a side, for its far model |
 | `textures/terrain/hills/far-r<row>-c<column>.ktx2`, `materials/terrain/hills/far-r<row>-c<column>.material.yaml` | A cluster's, 512 texels a side, and the ground it is for the cluster's far model |
 | `models/terrain/hills/r<row>-c<column>.glb`, `.meshlets` | A tile, by its row and column over the whole terrain, from its corner of least X and Z |
 | `models/terrain/hills/far-r<row>-c<column>.glb`, `.meshlets` | A cluster's [far model](#clusters), from the same corner |
@@ -132,26 +133,33 @@ the ground's colour, in which nothing repeats (`source/tools/cook/FarGround.cpp`
 
 ### Maps laid over it
 
-A picture of the ground's colour, made in World Machine, Gaea or the like, or painted: for the whole terrain, for a cluster of it, for a tile, or any of them
-together, each finer one over the coarser (`source/tools/cook/GroundMaps.cpp`, J169). It is a PNG, 2 to 8192 texels a side and sRGB, its rows along +Z and its columns along +X.
+Pictures of the ground's colour and of its normal, made in World Machine, Gaea or the like, or painted: for the whole terrain, for a cluster of it, for a tile, or any of
+them together, each finer one over the coarser (`source/tools/cook/GroundMaps.cpp`, J169). Each is a PNG, 2 to 8192 texels a side, its rows along +Z and its columns along +X.
 Its alpha says how much it covers, and without one it covers all.
 
-- **It lies over the materials and does not replace them.** Each material there is multiplied until its mean is the map's colour (`LaidTint`,
+- **Colour**, sRGB, lies over the materials and does not replace them. Each material there is multiplied until its mean is the map's colour (`LaidTint`,
   `include/ground_blend.glsl`), so near by its grain and its stones are seen in that colour. The cook does the same to the far image, by the same source, so near and
   far agree. A material is made at most 8 times as light, or its grain would be all that is seen: the cook says when more than a little of a map is cut by that.
-- **A tile has one image of all that lies over it,** as fine as the finest of them, up to 4096 texels a side, in BC7: 5.6 MB for 2048 a side
-  and 22 for 4096, loaded by levels as any texture is. A tile with none has neither the image nor the variant, and is cooked and drawn as if there were no such thing.
-- **Detail finer than the far image's half metre** goes from 40 m to 200 m. A crack 18 cm wide is sharp at 100 m on a screen of 1440 lines, and faint at 150.
+- **Normal**, of 8 bits a channel or better 16, is the way the whole ground faces, hills and all, and not detail to add to them: it takes the place of the ground's own normal, and
+  the materials' lie on it. So ground of plain slopes is lit as if its gullies were there, near and from any distance; its outline and its shadows are the heights' still. Which
+  material lies where it is steep goes by the heights too. Red is along +X, and green up the image, towards -Z, as World Machine, Blender and OpenGL have it; `green: down` is for DirectX's.
+  The cook compares it with the heights and says when its green runs the other way, when it is mirrored, and when it is of the detail alone, which would light the hills as flat.
+- **A texel that is the mean of normals far apart** is shorter for it, at every level, and the ground is made the rougher (Toksvig's). So a hill of gullies does not glint as it gets smaller.
+- **A tile has one image of each,** as fine as the finest map over it, up to 4096 texels a side, in BC7: 5.6 MB for 2048 a side
+  and 22 for 4096, loaded by levels as any texture is. A cluster with normals has one of them for its far model too, 1.4 MB. A tile with none has neither the images nor the variant, and is
+  cooked and drawn as if there were no such thing.
+- **Detail of colour finer than the far image's half metre** goes from 40 m to 200 m. A crack 18 cm wide is sharp at 100 m on a screen of 1440 lines, and faint at 150.
 - **Joins.** The texels along the line two tiles meet on are of the line itself, the mean of every map that has it, at every level. So maps cut from one picture
   have no line between them, whether each has texels of its own up to the edge (`edges: apart`), or its outermost are the next one's too (`edges: shared`, and always for an odd
   side such as 1025). Two that differ there are both named by the cook, and laid.
 - **Beside ground that has none** a cluster's or a tile's map fades out over its last 8 m. The terrain's own edge is no such line.
-- **Roads** and their shoulders are left as they are, and fade back into the map as the shoulder does. So are the insides of caves: a model set into the
-  ground takes the map by how much sky it sees.
-- **The cook warns** of a map darker or lighter than ground is, and of one whose light and dark go by which way the ground faces, which has the sun in it.
+- **Roads** and their shoulders are left as they are, and the map fades in again as the shoulder ends. A model set into the ground takes the colour by how much sky it sees, so
+  a cliff does and the inside of a cave does not, and never the normal, having its own.
+- **The cook warns** also of a colour darker or lighter than ground is, and of one whose light and dark go by which way the ground faces, which has the sun in it.
 - **A tile whose materials are in another mount** has no maps, as it has no far image, and the cook says so.
+- **A ray's hit** has the colour, and is lit by the heights' normal.
 
-`color` is how much of the maps is laid, from nought to one.
+`color` and `normal` are how much of each is laid, from nought to one.
 
 ### Plants
 
@@ -468,6 +476,8 @@ triangles and 2.4 MB.
   | At 45 degrees | 1.33 ms | 2.64 ms | 3.32 ms |
   | Flat, from 230 m, by its far image | 0.78 ms | 1.14 ms | 1.31 ms |
 
+- **Maps laid over it**, a colour and a normal both, cost the opaque pass 0.13 ms more over one material, 0.32 over three and 0.31 over four from 1.7 m, and
+  0.1 from 230 m, measured the same way with `--maps`. At 45 degrees it is 0.05 at most.
 - **A road** that fills much of the view costs 0.4 ms of the opaque pass and 0.5 of the frame, measured the same way in the sample with its roads and without. The
   bridge, with its rails, posts and kerbs, costs 0.1 to 0.15 more. Where neither is near, the difference is under 0.15 either way.
 

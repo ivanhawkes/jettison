@@ -75,11 +75,21 @@ enum class MapEdges : std::uint8_t
 	Shared
 };
 
+// Which way the ground leans where a normal map's green is more than a half: up its image, as OpenGL's,
+// Blender's and World Machine's do, or down it, as DirectX's do.
+enum class MapGreen : std::uint8_t
+{
+	Up,
+	Down
+};
+
 // How a terrain's maps are laid over its materials.
 struct MapSettings
 {
-	// How much of the colour's shows, from nought to one.
+	// How much of the colour's and of the normal's shows, from nought to one.
 	float color{1.0f};
+	float normal{1.0f};
+	MapGreen green{MapGreen::Up};
 	MapEdges edges{MapEdges::Apart};
 };
 
@@ -330,10 +340,11 @@ struct TilePlants
 	float distance{0.0f};
 };
 
-// What a tile that maps are laid over has besides (GroundMaps.h): the texture of its tints.
+// The textures of what is laid over a tile (GroundMaps.h), empty for none of the kind.
 struct TileOver
 {
 	std::string color;
+	std::string normal;
 };
 
 // The most rules by slope a model set into the ground is laid by, as the ground's program has room for.

@@ -62,9 +62,10 @@ std::vector<TextureLevel> FarImage(
     std::span<const std::uint8_t> materials, std::span<const FarMaterial *const> made,
     std::span<const float> sky, std::span<const glm::vec4> laid = {});
 
-// Every level of a square image of linear light, as sRGB with a linear alpha, each texel of one the
-// mean of what HalvedFrom has above it.
-std::vector<TextureLevel> LevelsOf(std::vector<glm::vec4> texels, std::uint32_t side);
+// Every level of a square image of linear light, as sRGB with a linear alpha, or of vectors, each part
+// from -1 to 1 about byte 128, each texel of one the mean of what HalvedFrom has above it.
+std::vector<TextureLevel> LevelsOf(
+    std::vector<glm::vec4> texels, std::uint32_t side, ColourSpace space = ColourSpace::Srgb);
 
 // A cluster's, from its tiles', row after row, each at the finest level at which they come to
 // kClusterFarTexels at most. Throws std::runtime_error for tiles that are not all of a size.

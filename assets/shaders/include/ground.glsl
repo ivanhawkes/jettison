@@ -33,7 +33,7 @@ const uint kGroundLandform = kGroundShades + 2u;
 const uint kGroundRules = kGroundLandform + 1u;
 const uint kGroundMostRules = 4u;
 
-// Of the maps laid over the ground, x: one where the tile has their colour.
+// Of the maps laid over the ground: x one where it has their colour, y one where it has their normal.
 const uint kGroundOver = kGroundRules + kGroundMostRules;
 
 // Eight of each in turn, then the weights, four materials an image.
@@ -58,6 +58,10 @@ const uint kGroundHeights = kGroundCover + 2u;
 
 // The colour of the maps laid over the tile times how much they cover, and in its alpha that.
 const uint kGroundOverColor = kGroundHeights + 1u;
+
+// The mean of the normals of the maps laid over the tile, by its own axes and times how much they cover, each part
+// from -1 to 1 about byte 128, and in its alpha that.
+const uint kGroundOverNormal = kGroundOverColor + 1u;
 
 // The roughness of ground of which nothing but its far image is read.
 const float kGroundFarRoughness = 0.9f;
@@ -94,6 +98,10 @@ const float kGroundFineWhole = 800.0;
 
 // The darkest the ground is under plants, however many kinds there are.
 const float kMostPlantShade = 0.85;
+
+// The most that what normals a texel of a map is the mean of widens the square of the ground's roughness squared
+// (kSpecularAaMaxKernel, include/wrinkles.glsl).
+const float kGroundMostSpread = 0.18;
 
 // Past any texture's levels: its mean.
 const float kGroundCoarsest = 16.0;
@@ -264,10 +272,10 @@ void AxesLaid(vec3 normal, out uint axes[2], out float laid[2])
 }
 
 // The ground at a place on its tile, in metres from the tile's corner, that changes by so much from one
-// pixel to the next across the screen and down it, where the ground's own normal is that, of unit length, the
-// maps over it have that (LaidTint), and these are the strongest materials.
+// pixel to the next across the screen and down it, where the ground's own normal is that and the one it is lit by
+// that, each of unit length, the maps over it have that colour (LaidTint), and these are the strongest materials.
 GroundSurface BlendGround(
-    vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal, vec4 over, uint chosen[kGroundKept],
+    vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal, vec3 lit, vec4 over, uint chosen[kGroundKept],
     float shares[kGroundKept])
 {
 	uint axes[2];
@@ -339,7 +347,7 @@ GroundSurface BlendGround(
 		shown += shows[index];
 	}
 	orm /= shown;
-	return GroundSurface(colour / shown, normalize(normal + tilt / shown), orm.r, orm.g, orm.b);
+	return GroundSurface(colour / shown, normalize(lit + tilt / shown), orm.r, orm.g, orm.b);
 }
 
 // How light the materials are at a place, as BlendGround has it, over their mean across so many metres.
@@ -391,14 +399,28 @@ void ShadeUnderPlants(GroundLookup lookup, float away, inout GroundSurface surfa
 	surface.colour *= 1.0 - min(shade, kMostPlantShade) * PlantsLeft(away, distance, 1.0);
 }
 
-// What the maps have at a place that sees so much of the sky (LaidTint).
-vec4 GroundLaid(GroundLookup lookup, float sky)
+// What an image of the maps has at a place on its tile.
+vec4 GroundLaid(uint image, GroundLookup lookup)
 {
-	uint word = MaterialTextureWord(kGroundOverColor);
-	vec4 laid = textureGradClampARB(
+	uint word = MaterialTextureWord(image);
+	return textureGradClampARB(
 	    sampler2D(materialTextures[word & kMaterialIndexMask], edgeSampler), lookup.at, lookup.dx,
 	    lookup.dy, MaterialWordMinLod(word));
-	return (kVariants & kVariantLandform) != 0u ? laid * min(sky / kGroundTintedSky, 1.0) : laid;
+}
+
+// The normal the ground is lit by under the maps' normals, and in w how much their spread within a texel widens the
+// square of its roughness squared: a mean of many is the shorter the further apart they are (Toksvig, "Mipmapping
+// Normal Maps").
+vec4 GroundLeant(GroundLookup lookup, vec3 normal)
+{
+	vec4 texel = GroundLaid(kGroundOverNormal, lookup);
+	vec3 laid = (texel.xyz * 255.0 - 128.0) / 127.0;
+	if (texel.a <= 0.0)
+		return vec4(normal, 0.0);
+	float share = clamp(length(laid) / texel.a, 0.01, 1.0);
+	return vec4(
+	    normalize(normal * (1.0 - texel.a) + laid),
+	    texel.a * min(2.0 * (1.0 - share) / share, kGroundMostSpread));
 }
 
 // The ground as it is seen from so many metres away, its place as BlendGround has it and how much of the sky a
@@ -416,11 +438,15 @@ GroundSurface GroundSeen(
 	StrongestMaterials(lookup, normal, count, chosen, shares);
 	float far =
 	    count == 0u ? 1.0 : ground.z * smoothstep(kGroundFarFrom, kGroundFarWhole, away);
-	GroundSurface surface = GroundSurface(vec3(0.0), normal, 1.0, 1.0, 0.0);
+	vec4 over = (kVariants & kVariantOver) != 0u ? MaterialParameter(kGroundOver) : vec4(0.0);
+	vec4 lit = over.y > 0.0 ? GroundLeant(lookup, normal) : vec4(normal, 0.0);
+	GroundSurface surface = GroundSurface(vec3(0.0), lit.xyz, 1.0, 1.0, 0.0);
 	if (far < 1.0)
 	{
-		vec4 laid = (kVariants & kVariantOver) != 0u ? GroundLaid(lookup, sky) : vec4(0.0);
-		surface = BlendGround(place, placeDx, placeDy, normal, laid, chosen, shares);
+		vec4 laid = over.x > 0.0 ? GroundLaid(kGroundOverColor, lookup) : vec4(0.0);
+		if ((kVariants & kVariantLandform) != 0u)
+			laid *= min(sky / kGroundTintedSky, 1.0);
+		surface = BlendGround(place, placeDx, placeDy, normal, lit.xyz, laid, chosen, shares);
 	}
 	if (ground.z > 0.0)
 	{
@@ -457,11 +483,13 @@ GroundSurface GroundSeen(
 			    1.0, FineLight(place, placeDx, placeDy, normal, chosen, shares, texel), fine);
 		}
 		surface.colour = mix(surface.colour, image.rgb, far);
-		surface.normal = normalize(mix(surface.normal, normal, far));
+		surface.normal = normalize(mix(surface.normal, lit.xyz, far));
 		surface.occlusion = mix(surface.occlusion * seen, image.a, far);
 		surface.roughness = mix(surface.roughness, mean.g, far);
 		surface.metallic = mix(surface.metallic, mean.b, far);
 	}
+	if (lit.w > 0.0)
+		surface.roughness = pow(min(pow(surface.roughness, 4.0) + lit.w, 1.0), 0.25);
 	if ((kVariants & kVariantRoad) != 0u)
 		LayRoad(place, placeDx, placeDy, normal, surface);
 	if ((kVariants & kVariantPlants) != 0u)

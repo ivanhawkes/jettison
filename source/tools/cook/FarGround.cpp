@@ -44,6 +44,9 @@ constexpr double kLeastTexels = 2.0;
 
 constexpr float kByteMost = 255.0f;
 
+// The byte of nought in a vector's part.
+constexpr float kNoVector = 128.0f;
+
 // A material is laid in patches, each from another place of its texture, or its repeats would be in the
 // image too: hexagons whose middles are this many repeats apart (after Mikkelsen, "Practical Real-Time
 // Hex-Tiling"). They are cut and not faded into each other, which would leave less contrast along the
@@ -259,7 +262,7 @@ std::vector<float> SkySeen(
 }
 
 
-std::vector<TextureLevel> LevelsOf(std::vector<glm::vec4> texels, std::uint32_t side)
+std::vector<TextureLevel> LevelsOf(std::vector<glm::vec4> texels, std::uint32_t side, ColourSpace space)
 {
 	std::vector<TextureLevel> levels;
 	for (;;)
@@ -269,7 +272,12 @@ std::vector<TextureLevel> LevelsOf(std::vector<glm::vec4> texels, std::uint32_t 
 		for (const glm::vec4 &texel : texels)
 		{
 			for (int channel = 0; channel < 3; ++channel)
-				level.pixels.push_back(Math::UnitToByte(Math::LinearToSrgb(texel[channel])));
+				level.pixels.push_back(
+				    space == ColourSpace::Srgb
+				        ? Math::UnitToByte(Math::LinearToSrgb(texel[channel]))
+				        : static_cast<std::uint8_t>(std::lround(
+				              kNoVector +
+				              (std::clamp(texel[channel], -1.0f, 1.0f) * (kNoVector - 1.0f)))));
 			level.pixels.push_back(Math::UnitToByte(texel.a));
 		}
 		if (!HasLevelBelow(side))
