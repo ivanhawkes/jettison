@@ -1,0 +1,18 @@
+# A camp fire's flames (docs/rendering-effects.md, "The colour of fire"): the sheet says how hot each place in them is, and
+# this how a heat looks, from a dull red where they part from the air to a pale yellow at the wood. Its frames go round 22 a
+# second, which is two swells of the fire.
+version: 1
+program: particle
+parameters:
+  - name: sheet
+    value: [8, 8, 64, 0.344]
+  - name: turn
+    value: [0.06, 0, 0.5, 0]
+textures:
+  - slot: mask
+    path: textures/effects/camp-fire-mask.png
+heat:
+  - {at: 0.1, kelvin: 1000, nits: 5}
+  - {at: 0.35, kelvin: 1500, nits: 90}
+  - {at: 0.65, color: [1, 0.38, 0.045], nits: 260}
+  - {at: 1, color: [1, 0.62, 0.12], nits: 380}

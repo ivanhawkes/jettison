@@ -398,3 +398,8 @@ hall --scene $CONTENT/scene/hall.yaml --run sequence|hall|9.55 --ray-shadows --a
 
 # Sparks that land (scene/sparks.yaml, J167): off a deck, a ramp and a block, and none off the pillar they pass behind.
 sparks --scene $CONTENT/scene/sparks.yaml --after-frames 120
+# A fire and its smoke from sheets of pictures (scene/fire.yaml, J145a) a second and a half in: the flames lit by nothing,
+# the smoke's puffs by the flickering lamp below them, the low sun and the sky, and fading where they meet the wall.
+fire --scene $CONTENT/scene/fire.yaml --after-frames 90
+# The same with the light on the smoke worked out at each pixel and its shadows by rays.
+fire-fine-rays --scene $CONTENT/scene/fire.yaml --after-frames 90 --fine-smoke --ray-shadows

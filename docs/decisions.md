@@ -1448,7 +1448,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   [Refraction](rendering-effects.md#refraction)
 - **A particle's picture is a material, lit once a puff** (2026-12-28, J145a). A material file, as any surface has, so a sheet is named,
   cooked, loaded and streamed as other textures are, and the emitter gains one line. Its light is a mean and a slope at the
-  puff's middle, worked out in the vertex stage: 3.35 ms for twenty large puffs at 2560 × 1440 on the 5060 Ti, against 8.14
+  puff's middle, worked out in the vertex stage: 3.63 ms for twenty large puffs at 2560 × 1440 on the 5060 Ti, against 8.39
   at each pixel, which is kept for `--best` and good hardware. The four corners' light, interpolated, was tried and left: a lamp in a
   large puff fell between them, and one beside it showed the quad's diagonal. The slope is read as a square and
   not a line, which goes below nothing on the side away from a lamp and was cut off at an edge where the compressed normals' blocks

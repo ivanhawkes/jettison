@@ -1,0 +1,144 @@
+# A fire and its smoke drawn from sheets (docs/rendering-effects.md, "Particles with pictures"), in a yard at dusk. The
+# camera orbits the fire (W, A, S, D, Q, E, or drag with the right mouse button).
+#
+#   - A fire on four logs in a ring of stones: one or two large flames that stand where they are, each playing the same
+#     sheet from a frame of its own, half of them mirrored, and small ones that come up here and there on the wood.
+#   - Its light, an ordinary lamp that flickers, and the flames glow with it, so the two swell as one.
+#   - Its smoke: puffs that billow, thin away and grow as they rise out of the flames' tips, lit from below by the lamp, from
+#     the side by the last of the sun, and shadowed by the wall. The wall keeps most of the breeze off.
+version: 3
+entities:
+  - id: exposure
+    exposure: {value: 7}
+  - id: sun
+    transform: {translation: [-1.2e11, 3.0e10, 5.0e10]}
+    sun: {color: [1, 0.62, 0.4], lux: 320}
+  - id: sky
+    sky: {starLux: 0.02, seed: 11, stars: 3000}
+  - id: yard
+    transform: {translation: [0, 1.6, 0]}
+  - id: ground
+    transform: {translation: [0, -0.25, 0], scale: [14, 0.25, 14]}
+    mesh: {shape: box, color: [0.3, 0.27, 0.23]}
+  - id: wall
+    transform: {translation: [0, 1.5, -3.2], scale: [5, 1.5, 0.2]}
+    mesh: {shape: box, color: [0.42, 0.36, 0.3]}
+  - id: post
+    transform: {translation: [1.9, 1.2, -0.6], scale: [0.14, 1.2, 0.14]}
+    mesh: {shape: box, color: [0.35, 0.25, 0.17]}
+  - id: stone-1
+    transform: {translation: [0.780, 0.08, 0.000], rotation: [0, 0.000, 0], scale: [0.16, 0.15, 0.24]}
+    mesh: {shape: icosphere, color: [0.24, 0.23, 0.22]}
+  - id: stone-2
+    transform: {translation: [0.598, 0.08, 0.501], rotation: [0, -0.698, 0], scale: [0.16, 0.15, 0.24]}
+    mesh: {shape: icosphere, color: [0.24, 0.23, 0.22]}
+  - id: stone-3
+    transform: {translation: [0.135, 0.08, 0.768], rotation: [0, -1.396, 0], scale: [0.16, 0.15, 0.24]}
+    mesh: {shape: icosphere, color: [0.24, 0.23, 0.22]}
+  - id: stone-4
+    transform: {translation: [-0.390, 0.08, 0.675], rotation: [0, -2.094, 0], scale: [0.16, 0.15, 0.24]}
+    mesh: {shape: icosphere, color: [0.24, 0.23, 0.22]}
+  - id: stone-5
+    transform: {translation: [-0.733, 0.08, 0.267], rotation: [0, -2.793, 0], scale: [0.16, 0.15, 0.24]}
+    mesh: {shape: icosphere, color: [0.24, 0.23, 0.22]}
+  - id: stone-6
+    transform: {translation: [-0.733, 0.08, -0.267], rotation: [0, -3.491, 0], scale: [0.16, 0.15, 0.24]}
+    mesh: {shape: icosphere, color: [0.24, 0.23, 0.22]}
+  - id: stone-7
+    transform: {translation: [-0.390, 0.08, -0.675], rotation: [0, -4.189, 0], scale: [0.16, 0.15, 0.24]}
+    mesh: {shape: icosphere, color: [0.24, 0.23, 0.22]}
+  - id: stone-8
+    transform: {translation: [0.135, 0.08, -0.768], rotation: [0, -4.887, 0], scale: [0.16, 0.15, 0.24]}
+    mesh: {shape: icosphere, color: [0.24, 0.23, 0.22]}
+  - id: stone-9
+    transform: {translation: [0.598, 0.08, -0.501], rotation: [0, -5.585, 0], scale: [0.16, 0.15, 0.24]}
+    mesh: {shape: icosphere, color: [0.24, 0.23, 0.22]}
+  - id: log-1
+    transform: {translation: [0.05, 0.07, 0.16], rotation: [0, 0.35, 0], scale: [0.42, 0.06, 0.06]}
+    mesh: {shape: box, color: [0.09, 0.06, 0.045]}
+  - id: log-2
+    transform: {translation: [-0.04, 0.07, -0.17], rotation: [0, 0.2, 0], scale: [0.4, 0.055, 0.055]}
+    mesh: {shape: box, color: [0.08, 0.055, 0.04]}
+  - id: log-3
+    transform: {translation: [0.17, 0.17, 0], rotation: [0, 1.75, 0.05], scale: [0.36, 0.05, 0.05]}
+    mesh: {shape: box, color: [0.1, 0.07, 0.05]}
+  - id: log-4
+    transform: {translation: [-0.18, 0.17, 0.02], rotation: [0, 1.3, -0.06], scale: [0.38, 0.05, 0.055]}
+    mesh: {shape: box, color: [0.085, 0.06, 0.045]}
+  # An emitter sends along its -Z: turned a quarter about X, up.
+  - id: flames
+    transform: {translation: [0, 0.83, 0], rotation: [1.5707963, 0, 0]}
+    particles:
+      material: materials/effects/camp-fire.material.yaml
+      glowsWith: firelight
+      windLean: 0.1
+      rate: 1
+      lifetime: 2.6
+      lifetimeJitter: 0.35
+      speed: 0
+      radius: 0.05
+      overLife:
+        - {at: 0, size: 1.6, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.25, size: 1.75, color: [1, 1, 1, 1], opacity: 0.8}
+        - {at: 0.7, size: 1.8, color: [1, 1, 1, 1], opacity: 0.8}
+        - {at: 1, size: 1.7, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.06
+      capacity: 16
+      seed: 3
+      warm: true
+  - id: licks
+    transform: {translation: [0, 0.3, 0], rotation: [1.5707963, 0, 0]}
+    particles:
+      material: materials/effects/camp-fire.material.yaml
+      glowsWith: firelight
+      windLean: 0.1
+      rate: 3
+      lifetime: 0.9
+      lifetimeJitter: 0.5
+      speed: 0.2
+      speedJitter: 0.8
+      spread: 0.4
+      radius: 0.16
+      pull: [0, 0, -0.5]
+      overLife:
+        - {at: 0, size: 0.4, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.3, size: 0.75, color: [1, 1, 1, 0.9], opacity: 0.6}
+        - {at: 1, size: 0.9, color: [1, 1, 1, 0], opacity: 0}
+      soft: 0.06
+      capacity: 32
+      seed: 8
+      warm: true
+  - id: firelight
+    transform: {translation: [0, 0.75, 0]}
+    light: {type: point, color: [1, 0.45, 0.12], lumens: 9000, range: 14, castsShadows: true, size: 0.4, animation: {flicker: {kind: flame, seed: 2}}}
+  - id: smoke
+    transform: {translation: [0, 0.7, 0], rotation: [1.5707963, 0, 0]}
+    particles:
+      material: materials/effects/smoke.material.yaml
+      rate: 5
+      lifetime: 6
+      lifetimeJitter: 0.25
+      speed: 1.1
+      speedJitter: 0.3
+      spread: 0.16
+      radius: 0.2
+      drag: 0.9
+      pull: [0, 0, -0.9]
+      wind: 0.4
+      overLife:
+        - {at: 0, size: 0.6, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.12, size: 0.95, color: [1, 1, 1, 0], opacity: 0.12}
+        - {at: 0.3, size: 1.5, color: [1, 1, 1, 0], opacity: 0.45}
+        - {at: 0.5, size: 2.4, color: [1, 1, 1, 0], opacity: 0.6}
+        - {at: 1, size: 3.8, color: [1, 1, 1, 0], opacity: 0}
+      albedo: [0.42, 0.4, 0.38]
+      soft: 0.5
+      capacity: 64
+      seed: 5
+      warm: true
+  - id: camera
+    camera:
+      fov: 45
+      near: 0.1
+      active: true
+      orbit: {target: yard, distance: 7, yaw: 0.5, pitch: 0.08, minDistance: 1}

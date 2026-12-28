@@ -1340,6 +1340,7 @@ gh run watch <id> --interval 30 --exit-status
 | `scripts/make-test-models.py` | Rebuilds the test models in Blender, headless (`blender -b --factory-startup --python ...`) |
 | `scripts/make-plant-models.py` | Rebuilds the ground sample's [plants](terrain.md#plants) in Blender, headless |
 | `scripts/make-tree-models.py` | Makes the ground sample's [tree](trees.md#the-first-tree), its model and textures, in Blender, headless: some twenty seconds, or `-- tree` or `-- textures` alone |
+| `scripts/make-particle-sheets.py` | Makes the test content's sheets of [smoke and flames](rendering-effects.md#a-particle-with-a-picture) in Blender, headless; `-- smoke` or `-- camp-fire` for one |
 | `scripts/make-landforms.py` | Rebuilds the ground sample's cave, cliff and boulders and marks the holes in its hills, in Blender, headless |
 | `scripts/make-road-models.py` | Rebuilds the ground sample's roadside post, barrier and kerb in Blender, headless ([bridges, and what stands beside a road](terrain.md#bridges-tunnels-and-what-stands-beside-a-road)) |
 | `scripts/make-principled-balls.py` | Rebuilds the principled BSDF's material balls in Blender, headless, with their library materials and Cycles' render of them; `scripts/compare-principled.py` compares the `principled` reference view with that render, ball by ball ([the comparison with Blender](rendering.md#the-comparison-with-blender)) |

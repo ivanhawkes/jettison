@@ -23,7 +23,15 @@ asks for none of it costs what it did.
 
 ## Cards
 
-- [ ] [Particles with pictures](../../01-to-do/rendering/p4-ft-j145a-particles-with-pictures.md)
+- [x] [Particles with pictures](../../03-done/rendering/p4-ft-j145a-particles-with-pictures.md)
 - [ ] [Ribbons and debris](../../01-to-do/rendering/p4-ft-j145b-ribbons-and-debris.md)
 - [x] [Sparks that bounce](../../03-done/rendering/p2-ft-j167-sparks-that-bounce.md)
+- [x] [Particles in the wind](../../03-done/rendering/p3-ft-j193-particles-in-the-wind.md)
+- [ ] [Fire of any colour](../../01-to-do/rendering/p3-ft-j194-fire-of-any-colour.md)
 - [ ] [Particles pushed and stopped](../../01-to-do/rendering/p4-ft-j145c-particles-pushed-and-stopped.md)
+
+## Not built
+
+**Smoke at half size.** Twenty lit puffs over most of 2560 x 1440 take 3.63 ms of an RTX 5060 Ti with their light worked out once each, and a layer with no light at all 0.085: what is left is the
+pixels. Drawn at half the size each way they are a quarter as many, less a pass to lay them over the picture, which has to keep the edges of what stands before them. For when a scene's smoke fills
+the screen.

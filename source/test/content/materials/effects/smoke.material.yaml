@@ -1,0 +1,12 @@
+# Smoke drawn from a sheet (docs/rendering-effects.md, "Particles with pictures"): a puff that billows and thins away
+# once over each particle's life, however it was turned at birth.
+version: 1
+program: particle
+parameters:
+  - name: sheet
+    value: [8, 8, 64, 0]
+  - name: turn
+    value: [3.1415926, 0.1, 0.5, 0]
+textures:
+  - slot: mask
+    path: textures/effects/smoke-mask.png
