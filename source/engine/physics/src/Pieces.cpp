@@ -114,6 +114,11 @@ void Pieces::Read(const Piece &piece, Load &load) const
 		    std::runtime_error{
 		        std::format("Physics: piece '{}' cannot be read: {}", piece.name, refused.what())});
 	}
+	catch (...)
+	{
+		// Whatever it is, a step that waits has to be told.
+		load.error = std::current_exception();
+	}
 	load.done.store(true, std::memory_order_release);
 	load.done.notify_all();
 }

@@ -23,9 +23,9 @@ namespace Jettison::Physics
 inline constexpr std::string_view kKeepersSystemName = "keepers";
 
 // On an entity near which the world is kept: a player's character or vehicle, or whatever is to move
-// with no player by. It holds in its own frame, about its Sim::Transform, so one in a ship's cabin
-// holds the ground the ship is over. In metres, far no less than near. Registered with Reflect, every
-// field Saved, by RegisterTypes.
+// with no player by. It holds in its own frame, about its Sim::Transform, so one in a vehicle's cabin
+// holds the ground the vehicle is over. In metres, far no less than near. Registered with Reflect,
+// every field Saved, by RegisterTypes.
 struct Keeper
 {
 	double near{0.0};
