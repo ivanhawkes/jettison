@@ -27,5 +27,8 @@ the pan would change nothing: no particle moves there to be stopped, and the fla
 - **The blue and the orange** by heat as now, from the one sheet.
 - **For things of any shape or that move,** particles that go round a body are [J145c](p4-ft-j145c-particles-pushed-and-stopped.md)'s, and not this.
 
-**Done when** the wok is filmed by night from three heights with the camera going round it, its flames spread under it and climb to its rim with no straight cut where they meet it, and
+**What it is for,** in the user's words (2026-12-28): "seeing how it affects the engine and changes needed to accommodate it. If the costs are low there is some value in providing that functionality." So it is a
+trial first. What the engine lacked is written down with what each change costs, and one that is cheap is built for any flame round any thing, with the sheet script taking the thing's mesh as its obstacle.
+
+**Done when** what the engine needed and what it costs are in this card, and the wok is filmed by night from three heights with the camera going round it, its flames spread under it and climb to its rim with no straight cut where they meet it, and
 it costs no more than the ring of jets it takes the place of.
