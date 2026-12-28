@@ -10,8 +10,8 @@
 # one-second clip, Walk, and a shorter Run, whose foot contacts and speeds are known (WALK_*, RUN_*),
 # the walk's events written as its action's custom property (docs/animation.md, "Clip events"), and
 # an Idle and a Sit with no stride; its feet are named foot.L and foot.R, the cook's default.
-# person.glb is a whole figure, 1.7 m tall, playing the same clips through legs, with arms, a neck, a
-# head and eyes for chains and a look to turn (docs/animation.md, "Feet, hands and gaze"); the ground
+# person.glb is a whole figure, 1.7 m tall, playing the same clips through legs, and Jump, Fall
+# and Land besides (docs/character-moves.md), with arms, a neck, a head and eyes for chains and a look to turn (docs/animation.md, "Feet, hands and gaze"); the ground
 # sample's content has a copy. elbow.glb is an arm hanging from its shoulder, 0.7 m up, whose shapes
 # elbow-point and biceps its mesh's pose driver weighs by the forearm's bend (docs/characters.md,
 # "Correctives driven by the pose"), with a clip, Straight, and another, Bent. lander.glb is the ground
@@ -223,6 +223,8 @@ RUN_STANCE = 6
 RUN_SPEED = 3.5
 RUN_LIFT = 0.25
 RUN_LEFT_LANDS = 2
+JUMP_FRAMES = 8
+LAND_FRAMES = 10
 ANKLE = 0.05
 HIPS = 0.9
 
@@ -335,6 +337,21 @@ def add_clips(rig, key):
 	    HIPS - 0.01 * math.sin(math.pi * frame / FPS), (0.0, 0.0), (0.0, 0.0)))
 	# Seated on what the figure is given to sit on: the hips at a chair's height, the feet before them.
 	action(rig, 'Sit', FPS, key, lambda frame: (0.45, (0.3, 0.0), (0.3, 0.0)))
+	rig.animation_data.action = walk
+
+
+def add_jump_clips(rig, key):
+	# In the air each foot keeps its height within the clip, so the cook takes none for a step.
+	walk = rig.animation_data.action
+	action(rig, 'Jump', JUMP_FRAMES, key, lambda frame: (
+	    HIPS + 0.02, (0.05 + 0.2 * frame / JUMP_FRAMES, 0.22), (0.05 - 0.25 * frame / JUMP_FRAMES, 0.1)))
+	action(rig, 'Fall', FPS, key, lambda frame: (
+	    HIPS + 0.02, (0.16 + 0.03 * math.sin(math.tau * frame / FPS), 0.1),
+	    (-0.12 - 0.03 * math.sin(math.tau * frame / FPS), 0.06)))
+	# The hips dropped over the feet and raised again, both feet heard as it starts.
+	land = action(rig, 'Land', LAND_FRAMES, key, lambda frame: (
+	    HIPS - 0.28 * math.sin(math.pi * (frame + 1) / (LAND_FRAMES + 1)), (0.08, 0.0), (-0.04, 0.0)))
+	land['events'] = {'foot.left': [0.0], 'foot.right': [0.0]}
 	rig.animation_data.action = walk
 
 
@@ -481,6 +498,7 @@ def make_person():
 	bpy.ops.object.mode_set(mode='POSE')
 	rig.animation_data_create()
 	add_clips(rig, key_person)
+	add_jump_clips(rig, key_person)
 	bpy.ops.object.mode_set(mode='OBJECT')
 	bpy.context.scene.frame_start, bpy.context.scene.frame_end = 0, WALK_FRAMES
 	export(

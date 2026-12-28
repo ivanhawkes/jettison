@@ -47,7 +47,7 @@ The user's answers in the planning interview, 2026-11-25:
 | What drives a face | Authored clips, the game's code by name, and lip sync |
 | Lip sync | Made by the cook from each dialogue line's audio, as a clip |
 | Locomotion | In place: the simulation moves the character, and the blend space follows its velocity at a matched rate |
-| Combining animation | Components (players, cross-fades, layers by joint mask), chosen by the game's code; no state machine or graph |
+| Combining animation | Components (players, cross-fades, layers by joint mask), chosen by a control file's rules and machines or by the game's code; no graph |
 | Blend spaces | 1D and 2D, kept in step on sync markers |
 | Inverse kinematics | Two-bone IK, built as the track's last stage, with the look-at |
 | Where morphing and skinning run | One compute pass, built in this track, which J42 reuses |
@@ -271,7 +271,8 @@ on its own.
 What plays on a character is chosen by tags, as the user decided on 2026-12-01: a game, a script or
 a sequence says what the character is doing or feeling, and the character's control file says what
 that looks like. It selects among the players and layers below (J53); it is not a graph, and the
-game's code can still drive a layer directly.
+game's code can still drive a layer directly. Since J155 a rule may play a machine, whose states follow
+one another ([a character's moves](character-moves.md)).
 
 - **Tags.** The engine's one kind of [tag](cues.md#tags): a `Cues::TagsComponent` holds an entity's tags, dotted names held as string ids
   (`face.mood.angry`, `speech`, `body.seated`); a query for `face.mood` matches every tag under
@@ -744,7 +745,7 @@ Built in [J53](kanban/03-done/characters/p2-ft-j53-poses-cross-fades-and-layers.
 - **Blending** (`BlendPoses`) is a weighted sum, normalised. Each value is summed at its pose's weight times its cover, so a pose that does not move a value leaves it to the others. Rotations are summed after each is turned into the hemisphere of the rotation weighed heaviest there, then normalised. The poses are summed from the heaviest, an exact tie in weight going to the pose with the lower place in its list (a fade's: what it fades from first; a blend space's: its file's order), which is fixed. So the result is the same to the bit whatever order the poses are given in. It is close to slerp for rotations within about 90 degrees of each other, as a locomotion blend's are; rotations further apart blend poorly by any linear method, which nothing checks a blend space's samples for: its author keeps its clips' joints within it.
 - **Cross-fades** take J20's row: a player's clip changed part-way fades from the pose the player is in, held as it was at the change, a fade part-way included, the new clip's weight rising evenly over `fadeTime` (0.2 s unless the change gives its own; 0 cuts). A player's first clip does not fade, so a scene opens on its clips' poses. A change to no clip fades its cover out, handing the values back to what is below.
 - **Animation layers** (not a scene's [layer](glossary.md#layer); `AnimationLayersComponent`) are listed on the entity, each a player, a weight and the joints it moves, applied in order over the entity's `AnimationPlayerComponent` (`ApplyLayer`). A mask names joints and their children (`Rig::JointMask`); no names is every joint. A layer moves only what its clip covers, so a face layer of weight tracks needs no mask: weight tracks and joint tracks do not meet. A layer's shapes, by name, mask its shapes likewise (`AnimationLayer::shapes`, `Rig::ShapeMask`, J52d). `ShapeWeightsComponent`'s names override the layers' result.
-- **The game's code** picks what each layer plays. No state machine or graph is built.
+- **What each layer plays** is picked by the game's code or by a control file, by its rules or, since [J155](#tag-based-control), its machines. No graph of blends is built.
 
 ### Sync markers and clip speed
 

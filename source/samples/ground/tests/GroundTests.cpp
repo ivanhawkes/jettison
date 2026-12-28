@@ -72,6 +72,7 @@
 #include <jettison/sim/SaveGame.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
+#include <jettison/test/LogCapture.h>
 #include <jettison/ui/UiSystem.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -1199,6 +1200,53 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "Ground: the walker stands, runs, jumps, falls and lands by its file, never falling off a step")
+{
+	TestShell shell;
+	Sample::GroundGame game;
+	game.Register(shell);
+	game.SceneLoaded(shell);
+	const Scene::SceneUpdateSystem update{&shell.resources};
+	entt::registry &scene = shell.scene.Registry();
+	const entt::entity model = scene.view<const Animation::AnimationControlComponent>().front();
+	for (int load = 0; load < 3; ++load)
+	{
+		update.Update(scene, 0.0f);
+		shell.worker.WaitIdle();
+		shell.resources.Update();
+	}
+	const Test::LogCapture log;
+	std::vector<std::string> states;
+	std::map<std::string, int> frames;
+	while (shell.snapshot.time < 9.5)
+	{
+		Frame(game, shell);
+		game.AnimateWalker(scene, shell);
+		update.Update(scene, static_cast<float>(kStep));
+		const std::string &state =
+		    scene.get<Animation::AnimationControlComponent>(model).layers[0].state;
+		if (states.empty() || states.back() != state)
+			states.push_back(state);
+		++frames[state];
+		if (shell.snapshot.time < 5.0)
+			CHECK(state == "ground");
+	}
+	CHECK(
+	    states ==
+	    std::vector<std::string>{
+	        "ground", "jump", "fall", "land", "ground", "jump", "fall", "land", "ground", ""});
+
+	// Each jump is a third of a second up and as long down; the landing run through is left at once,
+	// and the one stood up from plays its clip out.
+	CHECK(frames["jump"] > 30);
+	CHECK(frames["fall"] > 30);
+	CHECK(frames["land"] > 25);
+	CHECK(frames["land"] < 35);
+	CHECK(!log.Contains("Control file"));
+}
+
+
 TEST_CASE("Ground: the walker stands, walks, runs and sits, from its speed and its tag")
 {
 	TestShell shell;
@@ -1258,7 +1306,7 @@ TEST_CASE("Ground: the walker stands, walks, runs and sits, from its speed and i
 	until(6.0);
 	CHECK(leading() == "Run");
 	CHECK(velocity().z == doctest::Approx(3.5).epsilon(0.02));
-	until(8.0);
+	until(9.5);
 	CHECK(player().clipName == "Sit");
 	CHECK(player().blendSpace.empty());
 	CHECK(Cues::HasTag(scene.get<Cues::TagsComponent>(model), Core::StringId{"body.seated"}));

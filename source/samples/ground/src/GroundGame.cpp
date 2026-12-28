@@ -81,8 +81,11 @@ constexpr glm::vec3 kWheelTurn{0.0f, 0.0f, glm::half_pi<float>()};
 // to roll: a box, half its sides as shares of the wheel's radius and half width, proud of it by a hair.
 constexpr glm::vec3 kStripe{1.01f, 1.02f, 0.1f};
 
-// The tag that sits the walker.
+// What the walker's control file is told: the tags that it sits and that nothing holds it up, and how
+// fast it rises, in metres a second.
 constexpr std::string_view kSeatedTag = "body.seated";
+constexpr std::string_view kAirborneTag = "body.airborne";
+constexpr std::string_view kRiseValue = "rise";
 
 // The model faces +Z, as glTF has it, and the walker forward along its -Z: the model's child is turned
 // half about, which also turns the walker's locomotion into the model's axes.
@@ -383,7 +386,8 @@ void GroundGame::RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell)
 	    Ecs::TickPhase::Presentation,
 	    Ecs::Access::Of<>()
 	        .Writing<
-	            Animation::LocomotionComponent, Cues::TagsComponent, Animation::PoseTargetsComponent>(),
+	            Animation::LocomotionComponent, Animation::ValuesComponent, Cues::TagsComponent,
+	            Animation::PoseTargetsComponent>(),
 	    {},
 	    [this, &shell](entt::registry &scene, double /*deltaTime*/) { AnimateWalker(scene, shell); }};
 	walker.before = {"scene.update"};
@@ -598,6 +602,7 @@ void GroundGame::BindProxy(App::Shell &shell)
 	scene.emplace<Scene::SceneEntityId>(m_walkerProxy, "walker");
 	m_walkerModel = scene.create();
 	scene.emplace<Scene::BuiltComponent>(m_walkerModel);
+	scene.emplace<Scene::SceneEntityId>(m_walkerModel, "walker-model");
 	scene.emplace<Scene::TransformComponent>(m_walkerModel, kWalkerModelPlace, kWalkerModelTurn);
 	scene.emplace<Scene::ParentComponent>(m_walkerModel, m_walkerProxy);
 	Scene::MeshComponent model;
@@ -607,6 +612,7 @@ void GroundGame::BindProxy(App::Shell &shell)
 	scene.emplace<Scene::MeshComponent>(m_walkerModel, std::move(model));
 	scene.emplace<Animation::AnimationControlComponent>(m_walkerModel).file = kWalkerControl;
 	m_seated = false;
+	m_airborne = false;
 
 	// The lander's, its model in its own axes.
 	m_landerProxy = scene.create();
@@ -715,14 +721,26 @@ void GroundGame::AnimateWalker(entt::registry &scene, const App::Shell &shell)
 	}
 	else
 		targets.ground.reset();
-	const bool seated = StrollAt(snapshot.time).seated;
-	if (seated == m_seated)
-		return;
-	if (seated)
-		Cues::HoldTag(scene, m_walkerModel, kSeatedTag);
-	else
-		Cues::ReleaseTag(scene, m_walkerModel, kSeatedTag);
-	m_seated = seated;
+	const std::optional<glm::dvec3> &velocity =
+	    scene.get<Scene::SimProxyComponent>(m_walkerProxy).velocity;
+	scene.get_or_emplace<Animation::ValuesComponent>(m_walkerModel)
+	    .values.insert_or_assign(
+	        std::string{kRiseValue}, velocity ? static_cast<float>(velocity->y) : 0.0f);
+	const auto hold = [&](bool now, std::string_view tag, bool &held)
+	{
+		if (now == held)
+			return;
+		if (now)
+			Cues::HoldTag(scene, m_walkerModel, tag);
+		else
+			Cues::ReleaseTag(scene, m_walkerModel, tag);
+		held = now;
+	};
+	hold(StrollAt(snapshot.time).seated, kSeatedTag, m_seated);
+	hold(
+	    state != nullptr && state->ground != Physics::GroundState::OnGround &&
+	        state->ground != Physics::GroundState::OnSteepGround,
+	    kAirborneTag, m_airborne);
 }
 
 

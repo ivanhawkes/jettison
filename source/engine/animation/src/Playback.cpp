@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <format>
 #include <span>
 #include <string>
 #include <string_view>
@@ -301,6 +303,119 @@ void Advance(ControlFade &fade, float frameTime)
 }
 
 
+// Has the player play a clip or a blend space, or nothing for neither: from its start, faded in, if it
+// is another, or if it is to play again.
+void Play(
+    AnimationPlayerComponent &player, const std::string &clip, const std::string &blend, float fade,
+    bool again)
+{
+	if (again && player.clipName == clip && player.blendSpace == blend)
+	{
+		// What it last posed forgotten, the same clip fades in as another would (PosePlayer).
+		player.posedClip.clear();
+		player.posedBlend.clear();
+	}
+	if (again || player.clipName != clip)
+	{
+		player.clipName = clip;
+		player.time = 0.0f;
+	}
+	if (again || player.blendSpace != blend)
+	{
+		player.blendSpace = blend;
+		player.phase = 0.0f;
+	}
+	player.fadeTime = fade;
+	player.ended = false;
+}
+
+
+void PlayState(
+    const ControlMachine &machine, std::size_t index, float fade, bool again, ControlLayer &layer)
+{
+	const ControlState &state = machine.states[index];
+	Play(layer.layer.player, state.clip, state.blend, fade, again);
+	layer.layer.player.playbackSpeed = state.speed;
+	layer.layer.player.looping = state.loop;
+	layer.machine = machine.name;
+	layer.state = state.name;
+	layer.stateIndex = index;
+	layer.held.assign(state.ways.size(), 0.0f);
+}
+
+
+// What a layer is doing, by the state's name or the rule's place in the file, for its changes.
+std::string DoingOf(const ControlLayer &layer)
+{
+	if (!layer.state.empty())
+		return layer.state;
+	return layer.rule != kNoRule ? std::format("rule {}", layer.rule + 1) : "no rule";
+}
+
+
+void NoteChange(std::string from, std::string why, ControlLayer &layer)
+{
+	if (layer.changes.size() == kControlChanges)
+		layer.changes.erase(layer.changes.begin());
+	layer.changes.push_back({std::move(from), DoingOf(layer), std::move(why), layer.seconds});
+	layer.seconds = 0.0f;
+}
+
+
+// Whether all a way asks is so now, whatever time it asks it for.
+bool Asked(
+    const ControlWay &way, const Cues::TagsComponent *pTags, const ControlValues &values,
+    const ControlLayer &layer)
+{
+	if (way.at == kClipEnd
+	        ? !layer.layer.player.ended
+	        : !way.at.empty() && std::ranges::find(layer.events, way.at) == layer.events.end())
+		return false;
+	for (const ControlLimit &limit : way.limits)
+	{
+		float value = 0.0f;
+		if (limit.axis)
+			value = AlongAxis(*limit.axis, values.velocity);
+		else if (values.pSet != nullptr)
+			if (const auto set = values.pSet->values.find(limit.value);
+			    set != values.pSet->values.end())
+				value = set->second;
+		if (!(limit.above ? value > limit.limit : value < limit.limit))
+			return false;
+	}
+	return Cues::Holds(way.when, pTags);
+}
+
+
+// The first of its state's ways that is open taken, if any is.
+void TakeWay(
+    const ControlMachine &machine, const Cues::TagsComponent *pTags, const ControlValues &values,
+    float frameTime, ControlLayer &layer)
+{
+	const std::vector<ControlWay> &ways = machine.states[layer.stateIndex].ways;
+	const bool settled = !layer.whole || !(layer.layer.player.fadeLeft > 0.0f);
+	for (std::size_t index = 0; index < ways.size(); ++index)
+	{
+		const ControlWay &way = ways[index];
+		float &held = layer.held[index];
+		if (!Asked(way, pTags, values, layer))
+		{
+			held = 0.0f;
+			continue;
+		}
+		const bool open = held >= way.after;
+		held += frameTime;
+		if (!open || !settled)
+			continue;
+		std::string from = DoingOf(layer);
+		layer.whole = way.whole;
+		PlayState(machine, way.to, way.fade, true, layer);
+		NoteChange(std::move(from), way.why, layer);
+		return;
+	}
+}
+
+
 // A MetaHuman's eyes, by the ends of their joints' and their look controls' names.
 constexpr std::string_view kEyeJointPrefix = "FACIAL_";
 constexpr std::string_view kEyeJointSuffix = "_Eye";
@@ -567,6 +682,7 @@ void PosePlayer(
 	// The player's own pose this frame, advanced, before any fade.
 	const auto play = [&](Pose &pose)
 	{
+		player.ended = false;
 		if (pSpace != nullptr)
 		{
 			PlayBlend(rig, *pSpace, player, frameTime, pBlends->velocity, pEvents, pose);
@@ -581,6 +697,8 @@ void PosePlayer(
 				for (const std::size_t event : crossed)
 					pEvents->push_back(pClip->events[event].name);
 		}
+		player.ended = pClip != nullptr ? !player.looping && player.time >= pClip->duration
+		                                : !player.clipName.empty() && player.blendSpace.empty();
 		SampleOrRest(rig, pClip, player.time, pose);
 	};
 	player.fadeLeft = std::max(player.fadeLeft - frameTime, 0.0f);
@@ -607,19 +725,35 @@ bool AtRest(const AnimationPlayerComponent &player)
 
 void RunControl(
     const ControlFile &file, std::uint32_t revision, const Cues::TagsComponent *pTags,
-    AnimationControlComponent &control, float frameTime, const SpeechComponent *pSpeech)
+    AnimationControlComponent &control, float frameTime, const SpeechComponent *pSpeech,
+    const ControlValues &values)
 {
 	if (control.file != control.builtFile || revision != control.revision ||
 	    control.layers.size() != file.layers.size() || control.shapes.size() != file.shapes.size())
 	{
+		// The layers of a file edited keep what their machines were at, to go on from there.
+		std::vector<ControlLayer> before;
+		if (control.file == control.builtFile)
+			before = std::move(control.layers);
 		control.builtFile = control.file;
 		control.revision = revision;
 		control.started = false;
+		control.seconds = 0.0f;
+		control.checkedRig = 0;
+		control.unset.reset();
 		control.layers.assign(file.layers.size(), {});
 		for (std::size_t index = 0; index < file.layers.size(); ++index)
 		{
-			control.layers[index].layer.joints = file.layers[index].joints;
-			control.layers[index].layer.shapes = file.layers[index].shapes;
+			ControlLayer &layer = control.layers[index];
+			const auto old = std::ranges::find(before, file.layers[index].name, &ControlLayer::name);
+			if (old != before.end() && !old->state.empty())
+			{
+				layer = std::move(*old);
+				layer.rule = kNoRule;
+			}
+			layer.name = file.layers[index].name;
+			layer.layer.joints = file.layers[index].joints;
+			layer.layer.shapes = file.layers[index].shapes;
 		}
 		control.shapes.assign(file.shapes.size(), {});
 		for (std::size_t index = 0; index < file.shapes.size(); ++index)
@@ -627,6 +761,7 @@ void RunControl(
 	}
 	const bool cut = !control.started;
 	control.started = true;
+	control.seconds += frameTime;
 
 	std::vector<std::uint8_t> holds(file.rules.size());
 	for (std::size_t index = 0; index < file.rules.size(); ++index)
@@ -641,31 +776,46 @@ void RunControl(
 	for (std::size_t index = 0; index < control.layers.size(); ++index)
 	{
 		ControlLayer &state = control.layers[index];
+		state.seconds += frameTime;
 		std::size_t winner = kNoRule;
 		for (std::size_t rule = 0; rule < file.rules.size() && winner == kNoRule; ++rule)
 			if (holds[rule] != 0 && file.rules[rule].layer == index)
 				winner = rule;
-		if (winner != state.rule)
+
+		// A machine kept from a file whose rules play it no longer is let go as a change of rule is.
+		if (winner != state.rule || (winner == kNoRule && !state.state.empty()))
 		{
 			const float fade = fadeOf(winner, state.rule);
 			AnimationPlayerComponent &player = state.layer.player;
-			const std::string &clip = winner != kNoRule ? file.rules[winner].clip : std::string{};
-			if (player.clipName != clip)
+			std::string from = DoingOf(state);
+			bool goesOn = false;
+			if (winner != kNoRule && file.rules[winner].machine != kNoMachine)
 			{
-				player.clipName = clip;
-				player.time = 0.0f;
+				const ControlMachine &machine = file.machines[file.rules[winner].machine];
+				const auto at =
+				    state.machine == machine.name
+				        ? std::ranges::find(machine.states, state.state, &ControlState::name)
+				        : machine.states.end();
+				goesOn = at != machine.states.end();
+				if (!goesOn)
+					state.whole = false;
+				PlayState(
+				    machine,
+				    goesOn ? static_cast<std::size_t>(at - machine.states.begin()) : std::size_t{0},
+				    fade, false, state);
 			}
-			const std::string &blend = winner != kNoRule ? file.rules[winner].blend : std::string{};
-			if (player.blendSpace != blend)
+			else
 			{
-				player.blendSpace = blend;
-				player.phase = 0.0f;
-			}
-			player.fadeTime = fade;
-			if (winner != kNoRule)
-			{
-				player.playbackSpeed = file.rules[winner].speed;
-				player.looping = file.rules[winner].loop;
+				state.machine.clear();
+				state.state.clear();
+				Play(
+				    player, winner != kNoRule ? file.rules[winner].clip : std::string{},
+				    winner != kNoRule ? file.rules[winner].blend : std::string{}, fade, false);
+				if (winner != kNoRule)
+				{
+					player.playbackSpeed = file.rules[winner].speed;
+					player.looping = file.rules[winner].loop;
+				}
 			}
 			player.playing = winner == kNoRule || !file.rules[winner].voice;
 			const bool shown = state.rule != kNoRule || player.fadeLeft > 0.0f;
@@ -673,7 +823,11 @@ void RunControl(
 			    state.weight, winner != kNoRule ? file.rules[winner].weight : Value(state.weight),
 			    shown ? fade : 0.0f);
 			state.rule = winner;
+			if (!goesOn)
+				NoteChange(std::move(from), {}, state);
 		}
+		else if (!state.state.empty())
+			TakeWay(file.machines[file.rules[winner].machine], pTags, values, frameTime, state);
 		if (winner != kNoRule && file.rules[winner].voice)
 		{
 			AnimationPlayerComponent &player = state.layer.player;
@@ -732,20 +886,26 @@ void PoseRig(
 	}
 	std::vector<std::uint8_t> mask;
 	std::vector<std::vector<std::uint8_t>> shapeMask;
-	const auto lay = [&](AnimationLayer &layer)
+	const auto lay = [&](AnimationLayer &layer, std::vector<std::string> *pEvents)
 	{
-		PosePlayer(
-		    rig, layer.player, frameTime, layer.weight > 0.0f ? &skeleton.events : nullptr, pBlends);
+		// A machine hears its layer's events whatever the layer weighs; what listens for clips' does
+		// not.
+		const auto before = static_cast<std::ptrdiff_t>(skeleton.events.size());
+		PosePlayer(rig, layer.player, frameTime, &skeleton.events, pBlends);
+		if (pEvents != nullptr)
+			pEvents->assign(skeleton.events.begin() + before, skeleton.events.end());
+		if (!(layer.weight > 0.0f))
+			skeleton.events.erase(skeleton.events.begin() + before, skeleton.events.end());
 		rig.JointMask(layer.joints, mask);
 		rig.ShapeMask(layer.shapes, shapeMask);
 		ApplyLayer(layer.player.pose, layer.weight, mask, shapeMask, skeleton.pose);
 	};
 	if (pControl != nullptr)
 		for (ControlLayer &layer : pControl->layers)
-			lay(layer.layer);
+			lay(layer.layer, &layer.events);
 	if (pLayers != nullptr)
 		for (AnimationLayer &layer : pLayers->layers)
-			lay(layer);
+			lay(layer, nullptr);
 
 	// A wrinkle region's set value is added to its weight as MeshPoses weighs it, so the control's and
 	// the control rigs' go in with the game's; a shape's is mixed into the pose, under the game's.

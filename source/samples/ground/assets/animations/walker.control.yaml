@@ -1,5 +1,7 @@
 # The walker's animation (src/GroundGame.cpp): seated while the game holds body.seated, and otherwise
-# its idle, walk and run blended by its speed; its feet stood on the ground the game gives them.
+# its moves: its idle, walk and run blended by its speed, and a jump, a fall and a landing by the game's
+# body.airborne and how fast it rises, rise, in metres a second (docs/character-moves.md); its feet stood
+# on the ground the game gives them.
 version: 1
 layers:
   - name: body
@@ -9,8 +11,34 @@ rules:
     clip: Sit
     fade: 0.4
   - layer: body
-    blend: animations/walker.blendspace.yaml
+    machine: moves
     fade: 0.4
+machines:
+  - name: moves
+    states:
+      - name: ground
+        blend: animations/walker.blendspace.yaml
+        ways:
+          - {to: jump, all: [body.airborne], above: {rise: 1}, fade: 0.1}
+          - {to: fall, all: [body.airborne], fade: 0.3}
+      - name: jump
+        clip: Jump
+        loop: false
+        ways:
+          - {to: land, none: [body.airborne], fade: 0.08}
+          - {to: fall, below: {rise: 0}, fade: 0.25}
+      - name: fall
+        clip: Fall
+        ways:
+          - {to: land, none: [body.airborne], fade: 0.08}
+      # Its landing is run on through, or stood up from.
+      - name: land
+        clip: Land
+        loop: false
+        ways:
+          - {to: fall, all: [body.airborne]}
+          - {to: ground, above: {speed: 0.5}, fade: 0.25}
+          - {to: ground, at: end}
 limbs:
   - name: foot.left
     joints: [thigh.L, shin.L, foot.L]

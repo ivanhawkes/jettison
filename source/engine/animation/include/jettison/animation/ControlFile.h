@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include <jettison/animation/BlendSpace.h>
 #include <jettison/animation/Components.h>
 #include <jettison/cues/Tags.h>
 
@@ -45,6 +46,27 @@ namespace Jettison::Animation
 //       shapes: {mouthFrownLeft: 0.6, wrinkle.frown: 1}   # shapes and wrinkle regions set by name
 //     - layer: speech            # holds only while the entity says a line its model has a clip for
 //       voice: true              # (SpeechComponent), and plays that clip, at the voice's time
+//     - layer: body
+//       machine: moves           # plays one of the machines below: a state of it at a time
+//   machines:                    # what follows what (docs/character-moves.md)
+//     - name: moves
+//       states:                  # it starts in the first
+//         - name: ground
+//           blend: animations/walk.blendspace.yaml   # or a clip, with its speed and loop, or another
+//           ways:                # machine; and the ways out, the first open one taken, one a frame
+//             - to: jump
+//               all: [body.airborne]   # open while its tags hold, as a rule's do (any, none),
+//               above: {rise: 1}       # each of these values is over its number (ValuesComponent;
+//               below: {speed: 9}      # speed, x, y and z LocomotionComponent's), and each of these
+//               after: 0.1             # under, all of it for so many seconds
+//               fade: 0.1
+//               whole: false     # true: the fade is over before a way out of jump is taken
+//         - name: jump
+//           clip: Jump
+//           loop: false
+//           ways:
+//             - {to: ground, at: end}  # open at the clip's end, or the frame after an event of its is
+//                                      # crossed (at: push)
 //   limbs:                       # chains the game sends to targets (PoseTargetsComponent)
 //     - name: foot.left
 //       joints: [thigh, shin, foot]   # the joint it turns about, the one it bends at, and its end
@@ -68,6 +90,16 @@ namespace Jettison::Animation
 // A rule with no condition always holds. A layer no rule holds fades its clip out over the fade of
 // the rule that last held it, and a shape no rule sets is given back to the layers likewise.
 inline constexpr std::uint32_t kControlFileVersion = 1;
+
+// The most states a machine may come to with the machines its states play laid out in it: many times a
+// person's moves, and a bound on machines that each play the next twice over.
+inline constexpr std::size_t kMostControlStates = 256;
+
+// A way's at for its state's clip having ended, which no event may so be told from.
+inline constexpr std::string_view kClipEnd = "end";
+
+// A rule's machine when it plays none.
+inline constexpr std::size_t kNoMachine = std::numeric_limits<std::size_t>::max();
 
 // A rule's layer when it plays on none, and only sets shapes.
 inline constexpr std::size_t kNoLayer = std::numeric_limits<std::size_t>::max();
@@ -94,9 +126,62 @@ struct ControlRule
 	float speed{1.0f};
 	bool loop{true};
 
+	// An index into the file's machines, or kNoMachine.
+	std::size_t machine{kNoMachine};
+
 	// Holds only while a line with a lip-sync clip is said, and plays that clip on its layer.
 	bool voice{false};
 	std::vector<std::pair<std::size_t, float>> shapes;
+};
+
+// A number a way out asks of a value: over it, or under it. The value is one the game sets by name
+// (ValuesComponent), or, with an axis, the velocity's along it (LocomotionComponent).
+struct ControlLimit
+{
+	std::string value;
+	std::optional<BlendAxis> axis;
+	float limit{0.0f};
+	bool above{true};
+};
+
+// A way out of a state, open while everything it asks has held for `after` seconds.
+struct ControlWay
+{
+	// The state it leads to, an index into its machine's.
+	std::size_t to{0};
+	Cues::TagCondition when;
+	std::vector<ControlLimit> limits;
+
+	// kClipEnd, a clip event's name, or empty for any time.
+	std::string at;
+	float after{0.0f};
+	float fade{kDefaultFadeTime};
+	bool whole{false};
+
+	// What it asks, in words, for the dev tools.
+	std::string why;
+
+	// Whether it is the way out of a state that plays the machine this one is in, whose clips need not
+	// all have the event it waits for.
+	bool outer{false};
+};
+
+struct ControlState
+{
+	std::string name;
+	std::string clip;
+	std::string blend;
+	float speed{1.0f};
+	bool loop{true};
+	std::vector<ControlWay> ways;
+};
+
+// A machine as it is played: its states, the first where it starts, with each that plays a machine of
+// its own replaced by that machine's, named <state>/<its state>, the outer's ways ahead of their own.
+struct ControlMachine
+{
+	std::string name;
+	std::vector<ControlState> states;
 };
 
 // A foot's sole about its limb's end, at rest: how wide, in metres, and how far behind and ahead, and
@@ -140,21 +225,29 @@ struct ControlFile
 {
 	std::vector<ControlFileLayer> layers;
 	std::vector<ControlRule> rules;
+	std::vector<ControlMachine> machines;
 	std::vector<ControlLimb> limbs;
 	std::optional<ControlLook> look;
 
 	// Every shape a rule sets, in the order first named.
 	std::vector<std::string> shapes;
+
+	// Every value its ways ask of the game, each once.
+	std::vector<std::string> values;
 };
 
 // The file's layers and rules, checked: each layer named once, each rule's tags tags, its layer one
-// the file names, one at most of a clip, a blend space (a virtual path) and the voice, and only with a
+// the file names, one at most of a clip, a blend space (a virtual path), a machine the file names and
+// the voice, and only with a
 // layer, a layer or a shape at least, a fade and a speed finite and
 // not negative, a weight from 0 to 1, and each shape named and its weight finite; each limb named once,
 // of three named joints, its bend a direction, its flex rising within 0 to 180 degrees and its swing
-// within 0 to 180, its sole's sizes not negative and its tilt under 90; and a look of a joint or an
-// eye, its turns within 180 degrees to a side and 90 up and its speed over 0. Throws
-// Serialise::FormatError naming the file and the rule, the limb or the look.
+// within 0 to 180, its sole's sizes not negative and its tilt under 90; each machine named once, its
+// states named once in it, each playing one thing at most and led to from the first, each way to a
+// state of its machine, asking something that can come about, and no machine playing itself; and a look
+// of a joint or an eye, its turns within 180 degrees to a side and 90 up and its speed over 0. Throws
+// Serialise::FormatError naming the file and the rule, the limb, the look, or the machine, the state
+// and the way.
 ControlFile ReadControlFile(std::string_view text, std::string_view name);
 
 // Registers the loader of Animation::ControlFile, from its virtual path, with the resource manager:

@@ -36,6 +36,7 @@ jettison_add_module(animation
 		src/Sync.h
 	TESTS
 		tests/AnimationTests.cpp
+		tests/ControlMachineTests.cpp
 		tests/ControlRigFixture.h
 		tests/ControlRigTests.cpp
 		tests/PoseTargetsTests.cpp

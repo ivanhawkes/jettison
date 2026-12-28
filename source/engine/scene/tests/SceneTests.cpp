@@ -24,6 +24,7 @@
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/serialise/Archive.h>
+#include <jettison/test/Checks.h>
 #include <jettison/test/LogCapture.h>
 #include <jettison/test/Scratch.h>
 #include <jettison/vfs/FileSystem.h>
@@ -1642,6 +1643,106 @@ entities:
 		CHECK(player.blendSpace.empty());
 		CHECK(glm::length(hips() - standing) > 0.3f);
 	}
+}
+
+
+TEST_CASE(
+    "Scene: machines run on the workers as on the caller, and what a file asks for in vain is said "
+    "once")
+{
+	namespace Animation = Jettison::Animation;
+	const Scratch scratch;
+	scratch.Put("animations/person.control.yaml", R"(version: 1
+layers: [{name: body}]
+rules: [{layer: body, machine: moves}]
+machines:
+  - name: moves
+    states:
+      - name: ground
+        clip: Idle
+        ways:
+          - {to: jump, above: {rise: 1}, fade: 0.1}
+          - {to: wave, all: [body.waving], above: {cheer: 1}}
+      - name: jump
+        clip: Jump
+        loop: false
+        ways:
+          - {to: land, at: end}
+          - {to: land, at: push}
+      - name: land
+        clip: Land
+        loop: false
+        ways: [{to: ground, at: end}]
+      - {name: wave, clip: Wave}
+)");
+	const Jettison::Test::LogCapture log{"scene", Jettison::Core::Severity::Warning};
+	Jettison::Vfs::FileSystem assets;
+	assets.AddMount({"base", JETTISON_TEST_CONTENT_DIR});
+	assets.AddMount({"test", scratch.Directory()});
+	Jettison::Jobs::IoWorker worker;
+	Jettison::Resource::ResourceManager resources{
+	    assets, worker, {.hotReload = false, .pollInterval = {}}};
+	Animation::RegisterRigLoader(resources);
+	Animation::RegisterControlFileLoader(resources);
+	Animation::RegisterBlendSpaceLoader(resources);
+	Jettison::Jobs::WorkerPool pool{4};
+	std::string text = "version: 3\nentities:\n";
+	constexpr int kPeople = 12;
+	for (int person = 0; person < kPeople; ++person)
+		text += std::format(
+		    "  - id: person-{}\n    mesh: {{model: models/person.glb}}\n"
+		    "    control: animations/person.control.yaml\n",
+		    person);
+	const auto run = [&](Jettison::Jobs::WorkerPool *pPool)
+	{
+		Scene scene{&resources};
+		scene.LoadText(text);
+		const SceneUpdateSystem update{&resources, pPool};
+		auto &registry = scene.Registry();
+		for (int load = 0; load < 2; ++load)
+		{
+			update.Update(registry, 0.0f);
+			worker.WaitIdle();
+			resources.Update();
+		}
+		std::vector<glm::vec3> hips;
+		for (int frame = 0; frame < 80; ++frame)
+		{
+			for (int person = 0; person < kPeople; ++person)
+				registry
+				    .get_or_emplace<Animation::ValuesComponent>(
+				        Find(registry, std::format("person-{}", person)))
+				    .values["rise"] = frame % 20 == person ? 2.0f : 0.0f;
+			update.Update(registry, 1.0f / 64.0f);
+			for (int person = 0; person < kPeople; ++person)
+				for (const auto &node : registry
+				                            .get<Animation::SkeletonComponent>(
+				                                Find(registry, std::format("person-{}", person)))
+				                            .pose.nodes)
+					hips.push_back(node.translation);
+		}
+		const std::vector<std::string> lines = DescribeControl(registry, Find(registry, "person-0"));
+		REQUIRE(lines.size() > 4);
+		CHECK(lines[0].starts_with("body: moves "));
+		CHECK(Jettison::Test::Contains(lines, "  ground to jump after "));
+		CHECK(Jettison::Test::Contains(lines, ": rise above 1"));
+		CHECK(Jettison::Test::Contains(lines, ": Jump ended"));
+		CHECK(lines.back() == "NOT SET by the game: cheer");
+		CHECK(DescribeControl(registry, registry.create()).empty());
+		return hips;
+	};
+	const std::vector<glm::vec3> alone = run(nullptr);
+
+	// Twelve people of one file, and each fault said once: a clip its model has not, an event its clip
+	// has not, and a value the game never set.
+	CHECK(log.Messages().size() == 3);
+	CHECK(log.Contains(
+	    "Control file 'animations/person.control.yaml', machine 'moves', state 'wave' plays clip "
+	    "'Wave', "
+	    "which models/person.glb does not have"));
+	CHECK(log.Contains("state 'jump' waits for event 'push', which its clip 'Jump' in"));
+	CHECK(log.Contains("asks for value 'cheer', which the game has not set on models/person.glb"));
+	CHECK(run(&pool) == alone);
 }
 
 

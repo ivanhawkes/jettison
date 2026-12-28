@@ -22,7 +22,7 @@ entities, and the sequencer (`scene/Sequence.h`).
 | Binding | One of a clip file's node names tied to one scene entity (`Scene::ClipBinding`). A node may be bound to several entities, which then move alike |
 | Clip event | A named moment in a clip, heard as playback crosses it (`Animation::ClipEvent`). The game gives the name its meaning. Not a simulation [event](glossary.md#event) |
 | Tag | A dotted name an entity holds that says what it is doing or feeling (`face.mood.angry`, `speech`), a query for a parent matching it ([tags](cues.md#tags), `Cues::TagsComponent`) |
-| Control file | `animations/<name>.control.yaml`: layers and rules that choose, by an entity's tags, the clips its model's layers play and the shapes set, and name the limbs and the look sent to targets (`Animation::ControlFile`) |
+| Control file | `animations/<name>.control.yaml`: layers and rules that choose, by an entity's tags, the clips its model's layers play and the shapes set, machines whose states follow one another, and name the limbs and the look sent to targets (`Animation::ControlFile`) |
 | Blend space | `animations/<name>.blendspace.yaml`: clips at points of a character's locomotion velocity, which a player plays blended by where the velocity falls, kept in step on their sync markers (`Animation::BlendSpace`) |
 | Rotation animation | A steady turn about an axis (`Animation::RotationAnimationComponent`) |
 | Sequence | `cinematics/<name>.sequence.yaml`: shots of a camera on rails, a fade, letterbox bars and events on one timeline (`Scene::Sequence`) |
@@ -165,6 +165,18 @@ on the worker pool as before. A new revision of the file builds the control agai
 seen at once. The game holds a tag with `Cues::HoldTag` and lets it go with `ReleaseTag` ([tags](cues.md#tags)); the
 console's `tag <entity> <tag> [off]` does either on the scene's entity of that id, and a sequence's
 tag track holds one over a span ([sequences](#sequences)).
+
+**Machines** ([the guide](character-moves.md), J155). A rule may play a machine of the file in place of a clip: states, each
+playing a clip, a blend space or another machine, and the ways between them, by tags, by values
+(`Animation::ValuesComponent`, which the game sets each frame, and the velocity's own), at a clip's end or an event of it, and
+after so long. A layer is in one state at a time and takes one way at most a frame. It has one player still, so a change of state cross-fades as a
+change of rule does. `ReadControlFile` lays a state's own machine out in its place, so what is played is one list of at most
+256 states (`kMostControlStates`), and refuses, naming the machine, the state and the way, whatever could not come about: a way to no
+state, a state no way leads to, a way that asks nothing, the end of what loops. The file read again, a layer stays in the
+state of the same name with its clip where it was. The scene update logs once for each file what it asks for in vain: a clip its
+model lacks, an event the clip lacks, or a value the game has not set a second after it began. `Scene::DescribeControl` says what each layer is
+doing and why it left what it did before, for the Animation panel and the console's `animation <entity>`; `value <entity>
+<name> <number> | off` sets a value. A machine shows what the game has decided, as all of this does: nothing in the simulation waits on it.
 
 A rule with `voice: true` plays the lip sync of the line the entity says, its `SpeechComponent`, held at
 the voice's time ([lip sync](characters.md#lip-sync)). A layer's shape name ending in `*` is every shape
@@ -617,22 +629,9 @@ The scene's loader refuses a zero axis, and an `animation` on a mesh of a shape 
 ### A walker's gaits and its seat
 
 The ground sample's walker (`source/samples/ground/assets/animations`) is played by a control file
-whose first rule sits it while it holds `body.seated`, and whose second plays a blend space of its
-idle, walk and run, each Blender's clip at the speed it was made at:
-
-```yaml
-version: 1
-layers:
-  - name: body
-rules:
-  - all: [body.seated]
-    layer: body
-    clip: Sit
-    fade: 0.4
-  - layer: body
-    blend: animations/walker.blendspace.yaml
-    fade: 0.4
-```
+whose first rule sits it while it holds `body.seated`, and whose second plays a machine that jumps, falls and lands it
+([the file](character-moves.md#a-persons-moves)). On the ground that plays a blend space of its idle, walk and run, each
+Blender's clip at the speed it was made at:
 
 ```yaml
 version: 1
@@ -644,14 +643,17 @@ samples:
 ```
 
 Each frame the game gives the model its controller's locomotion velocity, turned from the
-character's axes (forward -Z) into the model's (forward +Z), and holds the tag while the walker sits
-(`source/samples/ground/src/GroundGame.cpp`, shortened):
+character's axes (forward -Z) into the model's (forward +Z), its `rise`, and the tags while the walker sits and while
+nothing holds it up (`source/samples/ground/src/GroundGame.cpp`, shortened):
 
 ```cpp
 const auto *state = snapshot.Get<Physics::CharacterState>(m_walker);
 const glm::vec3 locomotion = state != nullptr ? state->locomotion : glm::vec3{0.0f};
 scene.get_or_emplace<Animation::LocomotionComponent>(m_walkerModel).velocity =
     glm::vec3{-locomotion.x, locomotion.y, -locomotion.z};
+const auto &velocity = scene.get<Scene::SimProxyComponent>(m_walkerProxy).velocity;
+scene.get_or_emplace<Animation::ValuesComponent>(m_walkerModel).values["rise"] =
+    velocity ? static_cast<float>(velocity->y) : 0.0f;
 ```
 
 ### A vehicle's gear and hatch

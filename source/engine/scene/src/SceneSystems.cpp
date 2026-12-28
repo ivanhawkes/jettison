@@ -272,7 +272,127 @@ void ApplyLayerVisibility(entt::registry &registry)
 		if (!visibility->IsVisible(LayerOf(entity, registry, found)))
 			registry.emplace<HiddenComponent>(entity);
 }
+
+// How long a game has to set the values a control file asks for before it is said not to: time for a
+// character made in one frame to be given its first in another.
+constexpr float kValuesGrace = 1.0f;
 } // namespace
+
+
+void SceneUpdateSystem::CheckControl(
+    Animation::AnimationControlComponent &control, const RigComponent &rig, const MeshComponent &mesh,
+    const Animation::ValuesComponent *pValues) const
+{
+	const bool clips = control.checkedRig != rig.revision;
+	const bool values = !control.unset && control.seconds >= kValuesGrace;
+	if (!control.started || (!clips && !values))
+		return;
+	const Animation::ControlFile *file =
+	    m_pResources->TryGet(m_controlFiles.find(control.file)->second.Handle());
+	const Animation::Rig *model = m_pResources->TryGet(rig.rig);
+	if (file == nullptr || model == nullptr)
+		return;
+	const auto say = [&](std::string fault)
+	{
+		if (m_controlFaults.insert(std::format("{} {}", control.revision, fault)).second)
+			Core::Log(Core::Severity::Warning, kScene, "{}", fault);
+	};
+	if (clips)
+	{
+		control.checkedRig = rig.revision;
+		const auto lacks = [&](const std::string &clip, const std::string &where)
+		{
+			const bool lacking = !clip.empty() && !model->HasAnimation(clip);
+			if (lacking)
+				say(std::format(
+				    "Control file '{}', {} plays clip '{}', which {} does not have", control.file,
+				    where, clip, mesh.model));
+			return lacking;
+		};
+		for (std::size_t rule = 0; rule < file->rules.size(); ++rule)
+			lacks(file->rules[rule].clip, std::format("rule {}", rule + 1));
+		for (const Animation::ControlMachine &machine : file->machines)
+			for (const Animation::ControlState &state : machine.states)
+			{
+				const std::string where =
+				    std::format("machine '{}', state '{}'", machine.name, state.name);
+				if (lacks(state.clip, where) || state.clip.empty())
+					continue;
+				const Animation::Clip &clip = *Animation::FindClip(model->clips, state.clip);
+				for (const Animation::ControlWay &way : state.ways)
+					if (!way.at.empty() && way.at != Animation::kClipEnd && !way.outer &&
+					    std::ranges::find(clip.events, way.at, &Animation::ClipEvent::name) ==
+					        clip.events.end())
+						say(std::format(
+						    "Control file '{}', {} waits for event '{}', which its clip '{}' in {} "
+						    "does "
+						    "not have",
+						    control.file, where, way.at, state.clip, mesh.model));
+			}
+	}
+	if (values)
+	{
+		control.unset.emplace();
+		for (const std::string &value : file->values)
+			if (pValues == nullptr || !pValues->values.contains(value))
+			{
+				control.unset->push_back(value);
+				say(std::format(
+				    "Control file '{}' asks for value '{}', which the game has not set on {}: it is 0",
+				    control.file, value, mesh.model));
+			}
+	}
+}
+
+
+std::vector<std::string> DescribeControl(const entt::registry &registry, entt::entity entity)
+{
+	std::vector<std::string> lines;
+	const auto *pControl = registry.try_get<Animation::AnimationControlComponent>(entity);
+	if (pControl == nullptr)
+		return lines;
+	for (const Animation::ControlLayer &layer : pControl->layers)
+	{
+		const AnimationPlayerComponent &player = layer.layer.player;
+		std::string line = std::format("{}: ", layer.name);
+		if (!layer.state.empty())
+			line += std::format("{} {}", layer.machine, layer.state);
+		else if (layer.rule != Animation::kNoRule)
+			line += std::format("rule {}", layer.rule + 1);
+		else
+			line += "no rule";
+		line += std::format(" for {:.2f} s", layer.seconds);
+		if (!player.blendSpace.empty())
+			line += std::format(", playing {}", player.blendSpace);
+		else if (!player.clipName.empty())
+			line += std::format(", playing {} at {:.2f} s", player.clipName, player.time);
+		lines.push_back(std::move(line));
+		for (const Animation::ControlChange &change : layer.changes)
+			lines.push_back(
+			    std::format(
+			        "  {} to {} after {:.2f} s{}{}", change.from, change.to, change.seconds,
+			        change.why.empty() ? "" : ": ", change.why));
+	}
+	std::string tags = "tags:";
+	if (const auto *pTags = registry.try_get<Cues::TagsComponent>(entity))
+		for (const auto &[tag, holds] : pTags->tags)
+			tags += " " + tag;
+	lines.push_back(std::move(tags));
+	std::string values = "values:";
+	const auto *pLocomotion = registry.try_get<Animation::LocomotionComponent>(entity);
+	values += std::format(
+	    " speed {:.2f}", pLocomotion != nullptr ? glm::length(pLocomotion->velocity) : 0.0f);
+	const auto *pValues = registry.try_get<Animation::ValuesComponent>(entity);
+	if (pValues != nullptr)
+		for (const auto &[name, value] : pValues->values)
+			values += std::format(", {} {:.2f}", name, value);
+	lines.push_back(std::move(values));
+	if (pControl->unset)
+		for (const std::string &name : *pControl->unset)
+			if (pValues == nullptr || !pValues->values.contains(name))
+				lines.push_back(std::format("NOT SET by the game: {}", name));
+	return lines;
+}
 
 
 void SceneUpdateSystem::Update(
@@ -299,6 +419,7 @@ void SceneUpdateSystem::Update(
 		const auto &tags = registry.storage<Cues::TagsComponent>();
 		const auto &speech = registry.storage<Animation::SpeechComponent>();
 		const auto &locomotion = registry.storage<Animation::LocomotionComponent>();
+		const auto &values = registry.storage<Animation::ValuesComponent>();
 		auto &targets = registry.storage<Animation::PoseTargetsComponent>();
 
 		// Each control file and blend space loaded here, as the workers only read the maps.
@@ -318,8 +439,13 @@ void SceneUpdateSystem::Update(
 				want(layer.player.blendSpace);
 		for (const auto &[path, handle] : m_controlFiles)
 			if (const Animation::ControlFile *file = m_pResources->TryGet(handle.Handle()))
+			{
 				for (const Animation::ControlRule &rule : file->rules)
 					want(rule.blend);
+				for (const Animation::ControlMachine &machine : file->machines)
+					for (const Animation::ControlState &state : machine.states)
+						want(state.blend);
+			}
 		const std::function<const Animation::BlendSpace *(std::string_view)> findBlend =
 		    [this](std::string_view path) -> const Animation::BlendSpace *
 		{
@@ -473,6 +599,9 @@ void SceneUpdateSystem::Update(
 			        ? &controlRigs.get(entity)
 			        : nullptr;
 
+			const glm::vec3 velocity =
+			    locomotion.contains(entity) ? locomotion.get(entity).velocity : glm::vec3{0.0f};
+
 			// A control whose file is not in yet, or did not load, plays nothing.
 			Animation::AnimationControlComponent *pControl = nullptr;
 			std::optional<Animation::TargetInputs> reach;
@@ -490,7 +619,7 @@ void SceneUpdateSystem::Update(
 					Animation::RunControl(
 					    *file, m_pResources->RevisionOf(handle.Handle()),
 					    tags.contains(entity) ? &tags.get(entity) : nullptr, control, frameTime,
-					    pSpeech);
+					    pSpeech, {values.contains(entity) ? &values.get(entity) : nullptr, velocity});
 					pControl = &control;
 					if (targets.contains(entity))
 						reach.emplace(*file, targets.get(entity));
@@ -501,9 +630,7 @@ void SceneUpdateSystem::Update(
 			                   pControlRigs == nullptr;
 			if (still && skeleton.restRevision == revision)
 				return true;
-			const Animation::BlendInputs blends{
-			    findBlend,
-			    locomotion.contains(entity) ? locomotion.get(entity).velocity : glm::vec3{0.0f}};
+			const Animation::BlendInputs blends{findBlend, velocity};
 			Animation::PoseRig(
 			    *rig, pPlayer, pControl, pLayers, pShapes, frameTime, skeleton, &blends, pControlRigs,
 			    reach ? &*reach : nullptr);
@@ -543,6 +670,11 @@ void SceneUpdateSystem::Update(
 			}
 			events.clear();
 		}
+		for (const auto [entity, control, rig, mesh] :
+		     registry
+		         .view<Animation::AnimationControlComponent, const RigComponent, const MeshComponent>()
+		         .each())
+			CheckControl(control, rig, mesh, registry.try_get<Animation::ValuesComponent>(entity));
 	}
 
 	// Every pose made again from the clips playing this frame, so a node no clip is bound to any

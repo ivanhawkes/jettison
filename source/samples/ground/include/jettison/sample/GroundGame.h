@@ -231,6 +231,7 @@ class GroundGame final : public App::Game
 	entt::entity m_walkerModel{entt::null};
 	Physics::CharacterControls m_walkerSent;
 	bool m_seated{false};
+	bool m_airborne{false};
 
 	// The lander, its proxy, which draws its model, whether it is to fly, and its controls last sent.
 	entt::entity m_lander{entt::null};

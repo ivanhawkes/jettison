@@ -100,10 +100,18 @@ constexpr float kWalkerMass = 70.0f;
 // The stroll's moments, in seconds, and its speeds in metres a second: the walk's and the run's.
 constexpr double kStrollWalks = 1.0;
 constexpr double kStrollRuns = 4.0;
+constexpr double kStrollLeaps = 5.9;
 constexpr double kStrollStops = 7.0;
-constexpr double kStrollSits = 7.5;
+constexpr double kStrollHops = 7.5;
+constexpr double kStrollSits = 9.0;
 constexpr float kWalkSpeed = 1.2f;
 constexpr float kRunSpeed = 3.5f;
+
+// How fast its two jumps leave the ground, in metres a second, half a metre high under the sample's
+// gravity; and how long each is asked for, in seconds: less than it is in the air, where asking does
+// nothing, and longer than a slow machine's frame, or the asking would fall between two.
+constexpr float kJumpSpeed = 3.0f;
+constexpr double kJumpAsked = 0.5;
 
 class GroundModel final : public Physics::FrameModel
 {
@@ -285,9 +293,11 @@ Stroll StrollAt(double seconds)
 		return {};
 	if (seconds < kStrollRuns)
 		return {{0.0f, 0.0f, -kWalkSpeed}, false};
+	const auto jump = [seconds](double from)
+	{ return seconds >= from && seconds < from + kJumpAsked ? kJumpSpeed : 0.0f; };
 	if (seconds < kStrollStops)
-		return {{0.0f, 0.0f, -kRunSpeed}, false};
-	return {{}, seconds >= kStrollSits};
+		return {{0.0f, jump(kStrollLeaps), -kRunSpeed}, false};
+	return {{0.0f, jump(kStrollHops), 0.0f}, seconds >= kStrollSits};
 }
 
 

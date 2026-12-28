@@ -241,19 +241,32 @@ void Weights2D(const BlendSpace &space, glm::dvec2 point, std::vector<float> &we
 } // namespace
 
 
+std::optional<BlendAxis> FindBlendAxis(std::string_view name)
+{
+	const auto found =
+	    std::ranges::find(kAxisNames, name, &std::pair<std::string_view, BlendAxis>::first);
+	return found != kAxisNames.end() ? std::optional{found->second} : std::nullopt;
+}
+
+
+float AlongAxis(BlendAxis axis, const glm::vec3 &velocity)
+{
+	switch (axis)
+	{
+		case BlendAxis::Speed: return glm::length(velocity);
+		case BlendAxis::X: return velocity.x;
+		case BlendAxis::Y: return velocity.y;
+		case BlendAxis::Z: return velocity.z;
+	}
+	return 0.0f;
+}
+
+
 glm::vec2 BlendPoint(const BlendSpace &space, const glm::vec3 &velocity)
 {
 	glm::vec2 point{0.0f};
 	for (std::size_t axis = 0; axis < space.axes.size(); ++axis)
-	{
-		switch (space.axes[axis])
-		{
-			case BlendAxis::Speed: point[static_cast<int>(axis)] = glm::length(velocity); break;
-			case BlendAxis::X: point[static_cast<int>(axis)] = velocity.x; break;
-			case BlendAxis::Y: point[static_cast<int>(axis)] = velocity.y; break;
-			case BlendAxis::Z: point[static_cast<int>(axis)] = velocity.z; break;
-		}
-	}
+		point[static_cast<int>(axis)] = AlongAxis(space.axes[axis], velocity);
 	return point;
 }
 
@@ -284,13 +297,12 @@ BlendSpace ReadBlendSpace(std::string_view text, std::string_view name)
 		Refuse(name, "it has other than one or two axes");
 	for (const std::string &axis : record.axes)
 	{
-		const auto found =
-		    std::ranges::find(kAxisNames, axis, &std::pair<std::string_view, BlendAxis>::first);
-		if (found == kAxisNames.end())
+		const std::optional<BlendAxis> found = FindBlendAxis(axis);
+		if (!found)
 			Refuse(name, std::format("axis '{}' is none of speed, x, y and z", axis));
-		if (std::ranges::find(space.axes, found->second) != space.axes.end())
+		if (std::ranges::find(space.axes, *found) != space.axes.end())
 			Refuse(name, std::format("axis '{}' is named twice", axis));
-		space.axes.push_back(found->second);
+		space.axes.push_back(*found);
 	}
 	const std::size_t least = space.axes.size() + 1;
 	if (record.samples.size() < least || record.samples.size() > kMostBlendSamples)

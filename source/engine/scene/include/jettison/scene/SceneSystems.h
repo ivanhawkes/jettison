@@ -17,6 +17,7 @@
 #include <jettison/animation/ControlRig.h>
 #include <jettison/animation/Rig.h>
 #include <jettison/resource/ResourceManager.h>
+#include <jettison/scene/Components.h>
 #include <jettison/scene/Sequence.h>
 
 namespace Jettison::Jobs
@@ -40,7 +41,9 @@ struct ClipEventFired
 // (NodePoseComponent), then every world transform composed in double precision. A model's rig loads
 // through the resource manager (RigComponent); until it is ready the entity has no
 // SkeletonComponent, and the renderer does not draw it, since the rig is what places the mesh within
-// its file. A clip the rig does not have is reported once, and the model is posed at rest. A blend
+// its file. A clip the rig does not have is reported once, and the model is posed at rest; so is what a
+// control file asks for that is not there: a clip, an event of a clip, or a value the game has not set
+// (Animation::ValuesComponent) a second after the control began. A blend
 // space a model's player, layer or control file names is loaded likewise and played at the entity's
 // Animation::LocomotionComponent, a still one for none, the rest until it is in. A model with
 // control rigs beside it, <name>.body.rig and <name>.head.rig for <name>.glb (Animation::ControlRig),
@@ -76,6 +79,12 @@ class SceneUpdateSystem
 	    std::vector<ClipEventFired> *pEvents = nullptr) const;
 
   private:
+	// Says what a control file asks for that the entity it plays on cannot give: clips its rig lacks
+	// and events they lack, looked for once a revision of either, and values the game has not set.
+	void CheckControl(
+	    Animation::AnimationControlComponent &control, const RigComponent &rig,
+	    const MeshComponent &mesh, const Animation::ValuesComponent *pValues) const;
+
 	Resource::ResourceManager *m_pResources;
 	Jobs::WorkerPool *m_pWorkers;
 
@@ -99,6 +108,9 @@ class SceneUpdateSystem
 	// Each control file an entity has named (Animation::AnimationControlComponent), held likewise.
 	mutable std::map<std::string, Resource::Held<Animation::ControlFile>, std::less<>> m_controlFiles;
 
+	// What CheckControl has said, so a crowd playing one file says each fault of it once.
+	mutable std::set<std::string> m_controlFaults;
+
 	// Each blend space a player, a layer or a loaded control file's rule has named, held likewise.
 	mutable std::map<std::string, Resource::Held<Animation::BlendSpace>, std::less<>> m_blendSpaces;
 
@@ -118,6 +130,11 @@ class SceneUpdateSystem
 	// Each rigged model's, by the model's path; held likewise.
 	mutable std::map<std::string, ControlRigFiles, std::less<>> m_controlRigs;
 };
+
+// What an entity's control file has it doing, a line each, for the dev tools and the console: each of
+// its layers' state or rule and how long it has been in it, with the changes before and why; the tags
+// held; and the values set, with those its file asks for that the game has not. None without a control.
+std::vector<std::string> DescribeControl(const entt::registry &registry, entt::entity entity);
 
 // The presentation phase's camera rigs: each OrbitCameraComponent follows its target's world
 // position (so it runs after the world transforms) and writes the camera's CameraPoseComponent,

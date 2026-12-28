@@ -47,14 +47,15 @@ What it plays:
   rover facing away, out of the chase camera's view, with two steps, a landing and a ramp down before
   it, static boxes (`src/Ground.cpp`). Its stroll is the game's rule
   (`Sample::StrollAt`, by the simulation's clock), sent as its controls by no one in particular: it
-  stands for a second, walks at 1.2 m/s to the fourth, runs at 3.5 m/s to the seventh, stops, and
-  sits from half a second after. The game builds its proxy too, with a child drawing the walker
+  stands for a second, walks at 1.2 m/s to the fourth, runs at 3.5 m/s to the seventh with a jump on the way, stops, jumps
+  where it stands, and sits from the ninth. The game builds its proxy too, with a child drawing the walker
   Blender made (`models/person.glb`, `scripts/make-test-models.py`) turned to face its way, played
-  by a control file: its idle, walk and run blended by its speed, and its Sit while it holds
+  by a control file: its idle, walk and run blended by its speed, its jump, fall and landing one after another
+  ([a character's moves](character-moves.md)), and its Sit while it holds
   `body.seated` ([a walker's gaits and its seat](animation.md#a-walkers-gaits-and-its-seat)). Its
-  frame system gives the model its locomotion and the ground about it from the snapshot, so its feet stand
-  on the steps ([feet, hands and gaze](animation.md#feet-hands-and-gaze)), and holds the tag while the
-  stroll sits it. Its steps sound of what they land on, by a [surface](physics.md#surfaces) on each shape and
+  frame system gives the model its locomotion, how fast it rises and the ground about it from the snapshot, so its feet
+  stand on the steps ([feet, hands and gaze](animation.md#feet-hands-and-gaze)), and holds the tags while the
+  stroll sits it and while nothing holds it up. Its steps sound of what they land on, by a [surface](physics.md#surfaces) on each shape and
   data alone (`assets/defs/sounds`): the ground is `earth`, the steps and the landing `metal`, and the ramp `rubber`,
   which has no sound of its own and so has the common one.
 
@@ -318,6 +319,8 @@ a session over the sample's content, as the shell does, and checks that:
 - the walker stands, walks, runs and sits, its blend led by the idle, the walk and the run at their
   speeds and then its Sit played, through the game's frame system and the scene's update over the
   cooked content;
+- the walker stands, jumps, falls and lands by its file, the landing run through or stood up from, and falls off none of
+  its steps;
 - the lander, by the console, flies, draws in its gear, unfolds it, lands on it and opens its hatch, and
   its model's legs are where its body stands on them, each clip as long as its part takes; a model without
   the clips stays at rest;

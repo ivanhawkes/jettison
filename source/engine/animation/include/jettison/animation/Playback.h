@@ -78,6 +78,17 @@ void PosePlayer(
 // and no fade.
 bool AtRest(const AnimationPlayerComponent &player);
 
+// The numbers a control file's ways ask for (RunControl): those the game set, null for none, and the
+// velocity its speed, x, y and z are of (LocomotionComponent).
+struct ControlValues
+{
+	const ValuesComponent *pSet{nullptr};
+	glm::vec3 velocity{0.0f};
+};
+
+// The changes a layer remembers (ControlLayer::changes): enough to see two states trading places.
+inline constexpr std::size_t kControlChanges = 8;
+
 // The control file's choice this frame (docs/characters.md, "Tag-based control"), by the tags held,
 // none for no tags: on each of its layers the first rule that holds and plays there, and for each
 // shape it sets the first that holds and sets it. A layer whose rule changes is given the rule's clip,
@@ -93,9 +104,18 @@ bool AtRest(const AnimationPlayerComponent &player);
 // A voice rule holds only with a pSpeech, given while the entity says a line the rig has a clip for:
 // its layer's player is held at that clip and the voice's time, not advanced, so it fires no events,
 // and another line's clip cross-fades in over the rule's fade.
+//
+// A rule's machine starts in its first state, over the rule's fade, each time the rule wins, and from
+// then on takes one way out at most a frame: the first of its state's that is open (ControlWay), a
+// clip's end or its events those of the last frame posed. The state it leads to is played from its
+// start, faded in over the way's fade from the pose shown, a fade part-way included, even where it
+// plays what was playing. Built again for a revision of the same file, a layer stays in the state of
+// the same machine by their names, its clip where it was, and starts again where the file has it no
+// longer.
 void RunControl(
     const ControlFile &file, std::uint32_t revision, const Cues::TagsComponent *pTags,
-    AnimationControlComponent &control, float frameTime, const SpeechComponent *pSpeech = nullptr);
+    AnimationControlComponent &control, float frameTime, const SpeechComponent *pSpeech = nullptr,
+    const ControlValues &values = {});
 
 // What a character's pose is sent to (PoseRig): its targets, and the control file that names its limbs
 // and its look.

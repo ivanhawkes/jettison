@@ -1619,7 +1619,15 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   the character controller; a blend space follows its velocity at a rate matched to its speed, and no
   clip moves the simulation, so animation stays presentation. [Characters](characters.md)
 - **Players, cross-fades and layers, chosen by the game's code** (2026-11-25, the user's). No
-  animation state machine or graph is built. [Characters](characters.md)
+  graph of blends is built, and no state machine was until the user opened one on 2026-12-27 (J155), the aim by then a
+  full engine and not only what a game had asked for. [Characters](characters.md)
+- **A state machine is what a control file's rule plays, beside a clip and a blend space** (2026-12-28, J155). A layer keeps
+  its one player and the rules their say, so what breaks into any state (sitting down) is a rule above the machine's, and
+  there is no way from any state to be written or explained. A state's own machine is laid out in its place as the file is read, so
+  the frame walks one list of ways and keeps no stack. A way that is true for a frame alone, a foot off a kerb, is held
+  back in the file (`after`) and not in each game's code. One way at most is taken a frame, so no file can loop within
+  one. A layer goes on by its state's name when the file is read again, since a place in a list moves as the list is edited.
+  [A character's moves](character-moves.md)
 - **A pose covers what its clips move; a fade starts from the player's own pose, held** (2026-12-01,
   J53). Each value of a pose carries a cover, so a layer moves only what its clip moves (a face layer
   of weight tracks needs no mask) and a fade to no clip hands a value back to the layer below rather

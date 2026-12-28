@@ -126,6 +126,10 @@ struct AnimationPlayerComponent
 	Pose fadeFrom;
 	float fadeLength{0.0f};
 	float fadeLeft{0.0f};
+
+	// The frame loop's likewise: whether its clip has ended, one that does not loop as its last key is
+	// reached, and one the rig does not have at once, so nothing waits on it for ever.
+	bool ended{false};
 };
 
 // How fast and which way a character travels over what it stands on, in metres a second on its
@@ -135,6 +139,13 @@ struct AnimationPlayerComponent
 struct LocomotionComponent
 {
 	glm::vec3 velocity{0.0f};
+};
+
+// Numbers a control file's ways ask for by name (ControlFile.h), such as how fast a character rises;
+// one not set is 0. Presentation's, set by the game each frame; no scene file holds it.
+struct ValuesComponent
+{
+	std::map<std::string, float, std::less<>> values;
 };
 
 // An animation layer (docs/characters.md, "Poses, cross-fades and layers"; not a scene's layer): a
@@ -250,13 +261,42 @@ struct ControlFade
 	float left{0.0f};
 };
 
-// One of a control file's layers as a character plays it: the layer, and the rule that won it, an
+// A layer's change from one rule or state to another, for the dev tools: what it left and took, by
+// name, why, and the seconds it had been in what it left.
+struct ControlChange
+{
+	std::string from;
+	std::string to;
+	std::string why;
+	float seconds{0.0f};
+};
+
+// One of a control file's layers as a character plays it: its name; the layer; the rule that won it, an
 // index into the file's rules or kNoRule, and the layer's weight on its way to that rule's.
 struct ControlLayer
 {
+	std::string name;
 	AnimationLayer layer;
 	std::size_t rule{kNoRule};
 	ControlFade weight;
+
+	// The machine the rule plays and the state it is in, by their names, by which a file read again
+	// finds them, and the state's place among the machine's; both names empty for a rule of none.
+	std::string machine;
+	std::string state;
+	std::size_t stateIndex{0};
+
+	// The seconds it has been in the state, or under the rule, and that each of the state's ways has
+	// had all it asks.
+	float seconds{0.0f};
+	std::vector<float> held;
+
+	// Whether the fade into the state is played whole before it is left.
+	bool whole{false};
+
+	// The events its player crossed last frame (PoseRig), and its last changes, the oldest first.
+	std::vector<std::string> events;
+	std::vector<ControlChange> changes;
 };
 
 // One shape or wrinkle region a control file's rules set, by name: the rule that sets it, or kNoRule,
@@ -282,6 +322,13 @@ struct AnimationControlComponent
 	bool started{false};
 	std::vector<ControlLayer> layers;
 	std::vector<ControlShape> shapes;
+
+	// The scene update's checks of the file against what it plays on: the seconds since it was built,
+	// the revision of the rig its clips were looked for in, and the values its ways ask for that the
+	// game had not set a second in (none until then).
+	float seconds{0.0f};
+	std::uint32_t checkedRig{0};
+	std::optional<std::vector<std::string>> unset;
 };
 
 // A rig's control rig's value, mesh node and shape: what a control's channel or a shape of the control

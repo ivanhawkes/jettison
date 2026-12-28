@@ -795,6 +795,26 @@ Application::Application(
 	    [this](Console::Console &, std::span<const std::string> arguments)
 	    { SetLocomotion(arguments); });
 	m_console.RegisterCommand(
+	    "value",
+	    "Sets a value the control file of the scene's entity of that id asks for, or takes it away: "
+	    "value <entity> <name> <number> | off",
+	    [this](Console::Console &, std::span<const std::string> arguments) { SetValue(arguments); });
+	m_console.RegisterCommand(
+	    "animation",
+	    "Logs what the control file of the scene's entity of that id has it doing, and why it left "
+	    "what it did before: animation <entity>",
+	    [this](Console::Console &, std::span<const std::string> arguments)
+	    {
+		    if (arguments.size() != 1)
+			    throw std::invalid_argument{"takes an entity"};
+		    const std::vector<std::string> lines =
+		        Scene::DescribeControl(m_pScene->Registry(), SceneEntity(arguments[0]));
+		    if (lines.empty())
+			    throw std::invalid_argument{std::format("'{}' has no control file", arguments[0])};
+		    for (const std::string &line : lines)
+			    Core::Log(Core::Severity::Info, kShell, "{}", line);
+	    });
+	m_console.RegisterCommand(
 	    "look",
 	    "Turns the look of the scene's entity of that id, as its control file has it, to a point in "
 	    "its "
@@ -2175,6 +2195,7 @@ void Application::DrawUI()
 		DrawRendererPanel();
 		DrawScenePanel();
 		DrawCuesPanel();
+		DrawAnimationPanel();
 	}
 	else if (m_devTools.showConsole)
 		DevTools::DrawConsole(m_console, m_devTools.console, m_theme, &m_devTools.showConsole);
@@ -2232,6 +2253,34 @@ void Application::DrawCuesPanel()
 	if (m_pSubtitles)
 		for (const std::string &key : m_pSubtitles->Missing())
 			ImGui::TextUnformatted(key.c_str());
+	ImGui::End();
+}
+
+
+void Application::DrawAnimationPanel()
+{
+	// Under the Cues panel, until the player moves it, and shut, as a crowd's lines are many.
+	constexpr ImVec2 kPlace{790.0f, 350.0f};
+	constexpr ImVec2 kSize{420.0f, 320.0f};
+	ImGui::SetNextWindowPos(kPlace, ImGuiCond_FirstUseEver);
+	ImGui::SetNextWindowSize(kSize, ImGuiCond_FirstUseEver);
+	ImGui::SetNextWindowCollapsed(true, ImGuiCond_FirstUseEver);
+	if (!ImGui::Begin("Animation"))
+	{
+		ImGui::End();
+		return;
+	}
+	const entt::registry &registry = m_pScene->Registry();
+	for (const auto [entity, control] :
+	     registry.view<const Animation::AnimationControlComponent>().each())
+	{
+		const auto *pId = registry.try_get<Scene::SceneEntityId>(entity);
+		ImGui::PushID(static_cast<int>(entt::to_integral(entity)));
+		if (ImGui::CollapsingHeader(pId != nullptr ? pId->value.c_str() : control.file.c_str()))
+			for (const std::string &line : Scene::DescribeControl(registry, entity))
+				ImGui::TextUnformatted(line.c_str());
+		ImGui::PopID();
+	}
 	ImGui::End();
 }
 
@@ -2795,6 +2844,25 @@ void Application::SetLocomotion(std::span<const std::string> arguments)
 	}
 	registry.get_or_emplace<Animation::LocomotionComponent>(entity).velocity =
 	    ParseVector(arguments.subspan(1));
+}
+
+
+void Application::SetValue(std::span<const std::string> arguments)
+{
+	if (arguments.size() != 3)
+		throw std::invalid_argument{"takes an entity, a value's name, and a number or off"};
+	auto &values = m_pScene->Registry()
+	                   .get_or_emplace<Animation::ValuesComponent>(SceneEntity(arguments[0]))
+	                   .values;
+	if (arguments[2] == "off")
+	{
+		values.erase(arguments[1]);
+		return;
+	}
+	const std::optional<float> value = Core::ParseNumber<float>(arguments[2]);
+	if (!value)
+		throw std::invalid_argument{std::format("'{}' is not a number", arguments[2])};
+	values[arguments[1]] = *value;
 }
 
 

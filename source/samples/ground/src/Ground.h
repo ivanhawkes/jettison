@@ -68,8 +68,8 @@ struct Stroll
 
 // The walker's stroll: it stands for a second, walks at the walk's speed, up the steps and on to the
 // ramp, to the fourth, runs at the
-// run's to the seventh, then stops, and sits from half a second after, for good; the speeds are its
-// model's clips' (scripts/make-test-models.py).
+// run's to the seventh, with a jump on the way, then stops, jumps where it stands, and sits from the
+// ninth, for good; the speeds are its model's clips' (scripts/make-test-models.py).
 Stroll StrollAt(double seconds);
 
 // The frame's identifier (Sim::FrameId("ground")).

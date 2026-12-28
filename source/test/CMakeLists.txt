@@ -118,6 +118,12 @@ add_executable(control_rig_benchmark control_rig_benchmark.cpp)
 set_property(TARGET control_rig_benchmark PROPERTY FOLDER "Test")
 target_link_libraries(control_rig_benchmark PRIVATE Jettison::Animation Jettison::Jobs jettison_warnings)
 
+# The control benchmark (J155): a crowd's moves chosen by a machine and by rules, and posed.
+add_executable(control_benchmark control_benchmark.cpp)
+set_property(TARGET control_benchmark PROPERTY FOLDER "Test")
+target_link_libraries(control_benchmark PRIVATE
+	Jettison::Animation Jettison::Geometry Jettison::Jobs jettison_warnings)
+
 # The joint benchmark (J143): a step of a hundred bodies free, hung by a joint each and in one chain.
 add_executable(joint_benchmark joint_benchmark.cpp)
 set_property(TARGET joint_benchmark PROPERTY FOLDER "Test")

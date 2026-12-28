@@ -276,6 +276,11 @@ class Application final : private Shell
 	// saying why, for an entity the scene lacks or a velocity that is not three numbers.
 	void SetLocomotion(std::span<const std::string> arguments);
 
+	// The console's value command: a value the control file of the scene's entity of that id asks for
+	// (Animation::ValuesComponent), or none by off. Throws, saying why, for an entity the scene lacks
+	// or what is not a number.
+	void SetValue(std::span<const std::string> arguments);
+
 	// The console's look command: the point, in its model's space, the scene's entity of that id looks
 	// at (Animation::PoseTargetsComponent), or none by off. Throws, saying why, for an entity the scene
 	// lacks or a point that is not three numbers.
@@ -319,6 +324,9 @@ class Application final : private Shell
 
 	// The cues sent that nothing answers, and those listened for and never sent (docs/cues.md).
 	void DrawCuesPanel();
+
+	// What each control file has its entity doing, and why (Scene::DescribeControl).
+	void DrawAnimationPanel();
 
 	// The frame's end: what took it is said if it took too long, and kept if it is among a benchmark's
 	// slowest.

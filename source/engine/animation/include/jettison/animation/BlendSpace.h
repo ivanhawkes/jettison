@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -65,6 +66,12 @@ struct BlendSpace
 	std::vector<std::array<std::size_t, 3>> triangles;
 	std::vector<std::pair<std::size_t, std::size_t>> boundary;
 };
+
+// The axis of that name, speed, x, y or z, or none.
+std::optional<BlendAxis> FindBlendAxis(std::string_view name);
+
+// How far along the axis a velocity is, in metres a second on the model's axes.
+float AlongAxis(BlendAxis axis, const glm::vec3 &velocity);
 
 // The space's point for a velocity in metres a second on the model's axes.
 glm::vec2 BlendPoint(const BlendSpace &space, const glm::vec3 &velocity);
