@@ -4,7 +4,7 @@ description: 'Echo that a hangar has and a cabin has not'
 date: '2026-12-27'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-28'
     due: null
     dependencies: null
     references: null
@@ -28,15 +28,10 @@ On 2026-12-28 ([rooms](../../../audio.md#rooms)):
 **Measured:** 40 sounds mix in 134 µs for each 10 ms with no room (136 before this card), 182 with one and 210 with two. With none, the mix hashes the same as the build
 before this card's, with duck rules and without. A steady engine carried through both rooms has no click at their mouths, and ThreadSanitizer finds nothing.
 
-## What remains
+## What was heard
 
-**The user's ear, which has the last word.** Nothing here has been judged by listening. In lane D's `build/j148`, WAVs at 48 kHz in 32-bit float:
-
-- `listen-1`: a clap, a voice and an engine by verblib and by the engine's reverb, as loud as each other, in five rooms and outside.
-- `listen-2`: the same three in the ground sample's cave, its tunnel and outside, near and at 9 m, and two walks through both, with claps and with an engine.
-
-What to judge: `seconds`, `bright` and `amount` in the sample's two definitions; whether the ring is metallic, on the desk and on small speakers; and whether
-it should be verblib's after all. The "voice" is the test content's three hummed syllables: a line of real speech would say more.
+The user listened on 2026-12-28: "pretty good". They lean towards a library of the engine's own over verblib, so ours stays, and what would better it, small speakers
+and a line of real speech among it, is [J180](../../00-epics/audio-and-animation/p4-ep-j180-environmental-audio-of-our-own.md).
 
 ## What existed
 

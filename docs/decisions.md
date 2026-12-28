@@ -1610,7 +1610,7 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   since a pick already says which part it hit. What is underfoot is found by a ray as the step is heard, not kept by the
   character, so physics gained no state. Two bodies of one shape and different surfaces need two shapes. [Surfaces](physics.md#surfaces)
 
-- **A room's ring is the engine's own reverb, not verblib** (2026-12-28, J148; the user's ear has the last word). verblib 0.5 (MIT-0 or
+- **A room's ring is the engine's own reverb, not verblib** (2026-12-28, J148; the user has heard it, and leans towards our own). verblib 0.5 (MIT-0 or
   public domain, in miniaudio 0.11.26's `extras`) was read and measured first. Its delays are fixed, so its first echo comes 25 ms after a sound in a cabin
   and in a hangar alike, where the engine's comes at 4 and 41; its shortest ring, by the settings it documents, is some 0.6 s, where a cabin's is 0.25;
   and its settings are plain numbers its mix reads unguarded, which click as they change, so it would have needed most of the
