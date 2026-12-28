@@ -275,9 +275,10 @@ the holder, as three rows of a transform in 48 bytes (`Scene::StillPlaceOf`). Th
 - **A model's rig is posed once,** at rest, for all its things (`SceneUpdateSystem`).
 - **The CPU can make a draw of each** (`CollectDraws`), before the entities' and in the arrays' order, as it would of an entity of that model under the holder. All after that is one way for both. A draw's part has the thing's place
   among the holder's (`StillPart`), so each is known from frame to frame. Hence at most a million things a holder, and 1,024 mesh nodes a model: one of more is an error in the log and is not drawn.
-- **An entity it stays** if it is animated, has a child, a material, a glow, a screen or an outline of its own, or rooms or doors in its model, or is to be found by name.
+- **An entity it stays** if it is animated, has a child, a material, a glow, a screen or an outline of its own, or rooms or doors in its model. [Which of a group's parts](scene.md#groups) are still things is the scene's to say.
+- **One taken out** keeps its row, as `Scene::kTakenOut`, in a new array: the others keep their places in it, and so what is remembered of them. The GPU's copy is made again without it, before that frame is drawn.
 
-The sample's [wood](sample-game.md#the-wood) is one. What is still to come is on [J192's card](kanban/02-in-progress/rendering/p2-ft-j192-placed-objects-that-cost-nothing-at-rest.md#still-things-one-design).
+The sample's [wood](sample-game.md#the-wood) is one, and a [cluster's](terrain.md#clusters) groups are the others. What is still to come is on [J192's card](kanban/02-in-progress/rendering/p2-ft-j192-placed-objects-that-cost-nothing-at-rest.md#still-things-one-design).
 
 #### Still things chosen by the GPU
 

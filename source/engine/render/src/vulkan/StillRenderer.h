@@ -276,7 +276,8 @@ class StillRenderer
 	{
 		std::shared_ptr<const std::vector<Scene::StillPlace>> places;
 
-		// The same, those near one another together: what is on the device, and what groups are of.
+		// The same but those taken out, those near one another together: what is on the device, and
+		// what groups are of.
 		std::vector<Scene::StillPlace> gathered;
 		Buffer buffer;
 		std::vector<Group> groups;
@@ -332,6 +333,9 @@ class StillRenderer
 		double thing{0.0};
 	};
 	std::vector<Reach> Reaches(const Run &run) const;
+
+	// How many of a holder's things the GPU chooses among: those not taken out.
+	std::uint32_t Standing(const Held &held) const;
 
 	// A thing's mesh from the camera.
 	glm::dmat4 Relative(const Run &run, const Scene::StillPlace &place) const;

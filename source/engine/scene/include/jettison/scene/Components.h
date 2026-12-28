@@ -26,6 +26,11 @@
 #include <jettison/scene/Shape.h>
 #include <jettison/serialise/Archive.h>
 
+namespace Jettison::Resource
+{
+class ResourceManager;
+}
+
 // The presentation scene's components (docs/architecture.md, "Simulation and presentation"): what is
 // drawn, lit and looked through, in the scene's own registry. They name no device: the renderer
 // reads them, and finds what a mesh draws with itself. The scene file (Scene::Scene) stores the
@@ -37,14 +42,9 @@ struct SceneEntityId
 	std::string value;
 };
 
-// The entity of the scene with that id, or null.
-inline entt::entity FindById(const entt::registry &registry, std::string_view id)
-{
-	for (const auto [entity, name] : registry.view<const SceneEntityId>().each())
-		if (name.value == id)
-			return entity;
-	return entt::null;
-}
+// The entity of the scene with that id, or null. A part of a group that stands still and has none
+// (StillPartsComponent) is made one here, whole in the frame it is named in.
+entt::entity FindById(entt::registry &registry, std::string_view id);
 
 // The content layers within a scene (docs/scope.md, "Scene layers"): for loading in
 // stages and for editor visibility.
@@ -436,6 +436,9 @@ struct RigComponent
 using StillPlace = glm::mat3x4;
 static_assert(sizeof(StillPlace) == 48);
 
+// The place of a thing taken out of its holder's (FindById), which is nowhere and is not drawn.
+inline constexpr StillPlace kTakenOut{0.0f};
+
 // A holder's still things of one model.
 struct StillModel
 {
@@ -445,6 +448,7 @@ struct StillModel
 	Resource::ResourceHandle<Animation::Rig> rig;
 
 	// Never null and never written again, so that a copy of it elsewhere, as on the GPU, stays right.
+	// One taken out keeps its row, as kTakenOut, so that the others keep theirs.
 	std::shared_ptr<const std::vector<StillPlace>> places;
 
 	// Runtime: the rig at rest, posed once for all of them (SceneUpdateSystem).
@@ -465,6 +469,31 @@ struct StillThingsComponent
 // has, by which the renderer tells their draws apart.
 inline constexpr std::size_t kMostStillThings = std::size_t{1} << 20;
 inline constexpr std::size_t kMostStillNodes = std::size_t{1} << 10;
+
+// What a model's still things were in their group's file, in their places' order.
+struct StillNames
+{
+	// Their ids one after another, and where each ends: tens of thousands are two allocations.
+	std::string ids;
+	std::vector<std::uint32_t> ends;
+	std::vector<TransformComponent> transforms;
+
+	std::string_view Id(std::size_t thing) const
+	{
+		const std::uint32_t first = thing == 0 ? 0 : ends[thing - 1];
+		return std::string_view{ids}.substr(first, ends[thing] - first);
+	}
+};
+
+// Runtime: a holder's still things are parts of a group that need no entity (docs/scene.md, "Parts that
+// stand still"), each to be made the entity it would have been when it is named. In the order of the
+// holder's StillThingsComponent's models.
+struct StillPartsComponent
+{
+	Resource::ResourceManager *pResources{nullptr};
+	entt::entity placement{entt::null};
+	std::vector<StillNames> models;
+};
 
 // Runtime: an entity whose model stands, seen from far off, for all that is drawn under it (a cluster
 // of ground's far model for its tiles: docs/terrain.md, "Clusters"). What is under it is loaded though

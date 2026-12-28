@@ -30,6 +30,10 @@ namespace Jettison::Scene
 // A still thing's place in its holder, from the transform an entity there would have as its child.
 StillPlace StillPlaceOf(const TransformComponent &transform);
 
+// Makes an entity of each of a holder's still things of the model at that index in its components,
+// which are parts of a group (StillPartsComponent), and takes the model from them.
+void TakeOutModel(entt::registry &registry, entt::entity holder, std::size_t model);
+
 // An event of a clip crossed in a frame (Animation::ClipEvent): the entity whose ClipPlayerComponent
 // played it, or whose model's player or layers did, and the event's name, for the game to hear: a
 // clamp closing, for a sound.

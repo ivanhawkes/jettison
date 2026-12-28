@@ -365,7 +365,9 @@ TEST_CASE(
 	{
 		Fixture fixture{settles};
 		fixture.scratch.Put("groups/many.yaml", Boxes(700));
-		fixture.scratch.Put("groups/few.yaml", Boxes(3));
+		fixture.scratch.Put(
+		    "groups/few.yaml",
+		    Boxes(3) + "  - {id: crate, parent: root, mesh: {model: models/crate.glb}}\n");
 		Geometry::TerrainIndex index = Wide(2);
 		index.clusters[0].groups = {"groups/many.yaml"};
 		index.clusters[2].groups = {"groups/few.yaml"};
@@ -380,6 +382,10 @@ TEST_CASE(
 			found.emplace_back(entity, id.value);
 		for (const auto [entity, mesh] : fixture.Registry().view<const Scene::MeshComponent>().each())
 			found.emplace_back(entity, mesh.model);
+		for (const auto [entity, parts] :
+		     fixture.Registry().view<const Scene::StillPartsComponent>().each())
+			found.emplace_back(entity, parts.models.front().ids);
+		CHECK(found.back().second == "groups-few.yaml/crate");
 		return found;
 	};
 	const auto atOnce = entities(true, {});

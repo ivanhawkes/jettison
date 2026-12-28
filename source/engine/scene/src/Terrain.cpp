@@ -135,7 +135,7 @@ void Load(Scene &scene, Resource::ResourceManager &resources, entt::entity entit
 	for (const std::string &group : ClusterOf(scene.Registry(), entity).groups)
 		try
 		{
-			scene.AddGroup(GroupId(group), group, {}, entity);
+			scene.AddGroup(GroupId(group), group, {}, entity, true);
 		}
 		catch (const std::exception &error)
 		{

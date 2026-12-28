@@ -1987,6 +1987,19 @@ TEST_CASE(
 	CHECK(sameKeys);
 	CHECK(!near(draws.front().renderTransform, before));
 
+	// One taken out is not drawn, and the others are known for the ones they were.
+	auto &first = registry.get<Scene::StillThingsComponent>(holder).models.front();
+	const auto stood = first.places;
+	auto fewer = std::make_shared<std::vector<Scene::StillPlace>>(*stood);
+	fewer->front() = Scene::kTakenOut;
+	first.places = std::move(fewer);
+	collect();
+	CHECK(draws.size() == keys.size() - first.pose.meshes.size());
+	CHECK(
+	    std::ranges::all_of(
+	        draws, [&](const SceneDrawCommand &draw) { return keys.contains(DrawKey(draw)); }));
+	registry.get<Scene::StillThingsComponent>(holder).models.front().places = stood;
+
 	// Hidden, neither is drawn.
 	registry.emplace<Scene::HiddenComponent>(holder);
 	collect();

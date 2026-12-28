@@ -891,7 +891,7 @@ TEST_CASE("Temporal: a small thing that moves fast leaves nothing behind it")
 
 TEST_CASE("Temporal: still things that ride a moving holder have the motion entities have")
 {
-	const auto ride = [](bool still, bool byGpu) -> TextureData
+	const auto ride = [](bool still, bool byGpu, bool named = false) -> TextureData
 	{
 		Stage stage{StageOptions(), Stage::kLoaded};
 		if (!stage.pRenderer)
@@ -930,6 +930,14 @@ TEST_CASE("Temporal: still things that ride a moving holder have the motion enti
 			model.rig = stage.resources.Load<Animation::Rig>(kModel);
 			model.places = std::make_shared<const std::vector<Scene::StillPlace>>(std::move(places));
 			registry.emplace<Scene::StillThingsComponent>(holder).models.push_back(std::move(model));
+
+			// Parts of a group, the holder its placement.
+			registry.emplace<Scene::SceneEntityId>(holder, "crates");
+			Scene::StillNames names{.ids = "crates/acrates/b", .ends = {8, 16}, .transforms = {}};
+			for (const double x : {-2.0, 2.0})
+				names.transforms.emplace_back().translation.x = x;
+			registry.emplace<Scene::StillPartsComponent>(
+			    holder, &stage.resources, holder, std::vector{std::move(names)});
 		}
 		const Scene::SceneUpdateSystem update{&stage.resources};
 		const auto move = [&](double by)
@@ -939,6 +947,8 @@ TEST_CASE("Temporal: still things that ride a moving holder have the motion enti
 		};
 		for (int frame = 0; frame < Stage::kSettled; ++frame)
 		{
+			if (named && frame == Stage::kSettled - 1)
+				CHECK(Scene::FindById(registry, "crates/b") != entt::null);
 			move(0.0);
 			stage.Frames(1);
 		}
@@ -956,4 +966,19 @@ TEST_CASE("Temporal: still things that ride a moving holder have the motion enti
 	CHECK(CountBright(things, 20) > 1000);
 	CHECK(Difference(things, ride(false, false)) == 0);
 	CHECK(Difference(things, ride(true, true)) == 0);
+
+	// One of them named the frame before they set off, and so an entity, whose history begins then: the
+	// other is as it was to the bit.
+	for (const bool byGpu : {false, true})
+	{
+		TextureData named = ride(true, byGpu, true);
+		CHECK(Difference(things, named) <= 8);
+		for (std::uint32_t y = 0; y < named.height; ++y)
+		{
+			const std::ptrdiff_t row = std::ptrdiff_t{y} * named.width * 4;
+			const std::ptrdiff_t half = std::ptrdiff_t{named.width / 2} * 4;
+			std::copy_n(things.bytes.begin() + row + half, half, named.bytes.begin() + row + half);
+		}
+		CHECK(Difference(things, named) == 0);
+	}
 }

@@ -85,13 +85,13 @@ struct Fixture
 	}
 
 
-	entt::entity At(std::string_view id) const
+	entt::entity At(std::string_view id)
 	{
 		return FindById(scene.Registry(), id);
 	}
 
 
-	template <typename Component> const Component &Get(std::string_view id) const
+	template <typename Component> const Component &Get(std::string_view id)
 	{
 		const entt::entity entity = At(id);
 		INFO(id);
@@ -102,7 +102,7 @@ struct Fixture
 	}
 
 
-	// Every id in the scene.
+	// Every id in the scene that an entity has.
 	std::size_t Count() const
 	{
 		return scene.Registry().view<const SceneEntityId>().size();
@@ -657,4 +657,188 @@ TEST_CASE("Groups: a file changed as its group is on the way is changed in it to
 	CHECK_THROWS_AS(fixture.scene.ContinueGroup(*hung, steps), std::invalid_argument);
 	CHECK(fixture.Count() == count);
 	fixture.update.Update(fixture.scene.Registry(), 0.0f);
+}
+
+
+namespace
+{
+// A triangle, and one with a room about it.
+std::string Triangle(std::string_view room)
+{
+	return std::format(
+	    R"({{"asset": {{"version": "2.0"}},
+		"buffers": [{{"byteLength": 36, "uri": "data:application/octet-stream;base64,{}"}}],
+		"bufferViews": [{{"buffer": 0, "byteLength": 36}}],
+		"accessors": [{{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}}],
+		"meshes": [{{"primitives": [{{"attributes": {{"POSITION": 0}}}}]}}],
+		"nodes": [{{"name": "body", "mesh": 0, "children": [1]}}, {{"name": "{}"}}],
+		"scenes": [{{"nodes": [0]}}], "scene": 0}})",
+	    "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA", room);
+}
+
+
+// Six parts that stand still, two of them huts, among some that need an entity each.
+constexpr const char *kYard = R"(version: 3
+entities:
+  - {id: root, transform: {translation: [1, 2, 3], rotation: [0, 0.5, 0]}}
+  - {id: a, parent: root, transform: {translation: [4, 0, 0], scale: [1, 2, 1]}, mesh: {model: models/crate.gltf}}
+  - {id: hut-a, parent: root, mesh: {model: models/hut.gltf}}
+  - {id: b, parent: root, transform: {rotation: [0.1, 0.2, 0.3]}, mesh: {model: models/crate.gltf}}
+  - {id: c, parent: root, transform: {translation: [0, 0, 5]}, mesh: {model: models/crate.gltf}}
+  - {id: hut-b, parent: root, transform: {translation: [9, 0, 0]}, mesh: {model: models/hut.gltf}}
+  - {id: under, parent: root, mesh: {model: models/crate.gltf}}
+  - {id: over, parent: under, transform: {translation: [0, 1, 0]}, mesh: {model: models/crate.gltf}}
+  - {id: lit, parent: root, mesh: {model: models/crate.gltf}, light: {range: 2}}
+  - {id: grey, parent: root, mesh: {model: models/crate.gltf, material: materials/grey.yaml}}
+  - {id: mirrored, parent: root, transform: {scale: [-1, 1, 1]}, mesh: {model: models/crate.gltf}}
+  - {id: layered, parent: root, layer: effects, mesh: {model: models/crate.gltf}}
+  - {id: named, parent: root, mesh: {model: models/crate.gltf}}
+  - {id: sparks, parent: root, particles: {rate: 5, frame: named}}
+)";
+
+
+struct Yard : Fixture
+{
+	Yard()
+	{
+		scratch.Put("base/models/crate.gltf", Triangle("plank"));
+		scratch.Put("base/models/hut.gltf", Triangle("room-hut"));
+		scratch.Put("base/materials/grey.yaml", "version: 1\n");
+		scratch.Put("base/groups/yard.yaml", kYard);
+	}
+
+
+	void Settle()
+	{
+		for (int load = 0; load < 4; ++load)
+		{
+			worker.WaitIdle();
+			resources.Update();
+			update.Update(scene.Registry(), 0.0f);
+		}
+	}
+
+
+	// Whether an entity has the id, none made for one that does not.
+	bool Has(const std::string &id) const
+	{
+		for (const auto [entity, name] : scene.Registry().view<const SceneEntityId>().each())
+			if (name.value == id)
+				return true;
+		return false;
+	}
+
+
+	// The still things of a placement that stand, by their ids.
+	std::vector<std::string> Still(const std::string &placement) const
+	{
+		std::vector<std::string> still;
+		const entt::registry &registry = scene.Registry();
+		for (const auto [holder, things, parts] :
+		     registry.view<const StillThingsComponent, const StillPartsComponent>().each())
+			for (std::size_t model = 0; model < parts.models.size(); ++model)
+				for (std::size_t thing = 0; thing < parts.models[model].ends.size(); ++thing)
+					if ((*things.models[model].places)[thing] != kTakenOut &&
+					    registry.get<SceneEntityId>(parts.placement).value == placement)
+						still.emplace_back(parts.models[model].Id(thing));
+		return still;
+	}
+};
+} // namespace
+
+
+TEST_CASE("Groups: parted, what stands still has no entity until it is named, and then a whole one")
+{
+	Yard yard;
+	yard.scene.LoadText("version: 3\nentities: [{id: ground}]\n");
+	yard.scene.AddGroup("whole", "groups/yard.yaml");
+	const std::size_t whole = yard.Count();
+	CHECK(yard.Still("whole").empty());
+	yard.scene.AddGroup("at-once", "groups/yard.yaml", {}, entt::null, true);
+	const auto coming = yard.scene.BeginGroup("beside", "groups/yard.yaml", yard.At("ground"));
+	const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{60};
+	for (std::size_t steps = 1; !yard.scene.ContinueGroup(*coming, steps); steps = 1)
+		REQUIRE(std::chrono::steady_clock::now() < until);
+	using Ids = std::vector<std::string>;
+	CHECK(
+	    yard.Still("at-once") ==
+	    Ids{"at-once/over", "at-once/a", "at-once/b", "at-once/c", "at-once/hut-a", "at-once/hut-b"});
+	CHECK(yard.Still("beside").size() == 6);
+	CHECK(yard.Count() == whole + 2 * (whole - 1 - 6));
+
+	// A model with a room is heard, so its things are entities once that is known.
+	yard.Settle();
+	for (const std::string placement : {"at-once", "beside"})
+	{
+		CHECK(yard.Still(placement).size() == 4);
+		CHECK(yard.Has(placement + "/hut-a"));
+		CHECK(yard.Has(placement + "/hut-b"));
+		CHECK_FALSE(yard.Has(placement + "/a"));
+	}
+
+	// Named, each is what it is in the group that was never parted, in that frame, and its place is
+	// empty.
+	const entt::registry &registry = yard.scene.Registry();
+	const std::size_t before = yard.Count();
+	for (const std::string placement : {"at-once", "beside"})
+		for (const std::string part :
+		     {"/a", "/b", "/c", "/over", "/hut-a", "/hut-b", "/named", "/mirrored"})
+		{
+			INFO(placement, part);
+			const entt::entity named = yard.At(placement + part);
+			REQUIRE(named != entt::null);
+			CHECK(yard.At(placement + part) == named);
+			CHECK(registry.all_of<BuiltComponent>(named));
+			CHECK(registry.get<GroupPartComponent>(named).placement == yard.At(placement));
+			const auto &transform = registry.get<TransformComponent>(named);
+			const auto &same = yard.Get<TransformComponent>("whole" + part);
+			CHECK(transform.translation == same.translation);
+			CHECK(transform.rotation == same.rotation);
+			CHECK(transform.scale == same.scale);
+			CHECK(
+			    registry.get<WorldTransformComponent>(named).matrix ==
+			    yard.Get<WorldTransformComponent>("whole" + part).matrix);
+			CHECK(
+			    registry.get<MeshComponent>(named).model ==
+			    yard.Get<MeshComponent>("whole" + part).model);
+			CHECK(registry.get<RigComponent>(named).rig == yard.Get<RigComponent>("whole" + part).rig);
+			CHECK(registry.get<Animation::SkeletonComponent>(named).meshes.size() == 1);
+		}
+	CHECK(yard.Count() == before + 8);
+	CHECK(yard.Still("at-once").empty());
+	CHECK(yard.At("at-once/none") == entt::null);
+	CHECK(yard.Get<ParentComponent>("at-once/over").entity == yard.At("at-once/under"));
+
+	// All of it goes with the placements, the last hold on the models too.
+	const auto rig = yard.Get<RigComponent>("whole/a").rig;
+	for (const char *pPlacement : {"whole", "at-once", "beside"})
+		yard.scene.DestroyTree(yard.At(pPlacement));
+	yard.resources.Update();
+	CHECK(yard.Count() == 1);
+	CHECK(yard.resources.RevisionOf(rig) == 0);
+}
+
+
+TEST_CASE("Groups: a parted group's file changed is changed in it, and other groups stay parted")
+{
+	Yard yard;
+	yard.scratch.Put("base/groups/other.yaml", kYard);
+	yard.scene.LoadText("version: 3\nentities: [{id: ground}]\n");
+	yard.scene.AddGroup("changed", "groups/yard.yaml", {}, entt::null, true);
+	yard.scene.AddGroup("same", "groups/other.yaml", {}, entt::null, true);
+	const entt::entity taken = yard.At("changed/b");
+	std::string text = kYard;
+	const std::string from = "translation: [0, 0, 5]";
+	text.replace(text.find(from), from.size(), "translation: [0, 0, 60]");
+	const std::string gone = text.substr(text.find("  - {id: a,"));
+	text.erase(text.find(gone), gone.find('\n') + 1);
+	yard.scratch.Put("base/groups/yard.yaml", text);
+	CHECK(yard.scene.ReloadChangedGroups() == 1);
+	CHECK(yard.Get<TransformComponent>("changed/c").translation.z == 60.0);
+	CHECK(yard.At("changed/a") == entt::null);
+	CHECK(yard.At("changed/b") == taken);
+	CHECK(yard.Still("changed").empty());
+	CHECK(yard.Still("same").size() == 6);
+	yard.Settle();
+	CHECK(yard.Get<MeshComponent>("changed/hut-b").model == "models/hut.gltf");
 }

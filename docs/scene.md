@@ -176,6 +176,17 @@ file's order. So they are those `AddGroup` would make, in the same order.
 - **Let go before it is whole** (`Scene::DropGroup`), what was made of it goes, and a reading not begun is not made. A scene that closes waits for the
   one being read.
 
+**Parts that stand still** have no entity in a group brought by `BeginGroup`, or by `AddGroup` asked to part it (J192). They are rows of the
+[still things](rendering.md#still-things) of what they are under, so that a level's crates and rocks cost a frame next to nothing. The reader parts the group, before any of it is made.
+
+- **Which:** a part that is a model where it stands and no more, with nothing under it and named by nothing in its group. One with a layer, a material, a glow, a light, an animation or anything else of its own is an entity,
+  and so is one whose scale mirrors it. Once its model is in, so are the things of one that has a room or a door, a skin, or more mesh nodes than a still thing may.
+- **Named, it is an entity** from then on: `Scene::FindById`, by which a game, a sequence's role and the console find a part, makes it the one it would have been, placed, posed and drawn whole in that frame. Its row is marked as out
+  (`Scene::kTakenOut`). Its antialiasing begins anew, and no other thing's does. It goes back when its group is read again.
+- **Not named, it is not in the registry:** a game that walks every `MeshComponent` does not meet it.
+- **Who has every part an entity:** a placement in a scene's file, and an `AddGroup` that does not ask. So nothing that is saved is ever a row.
+- **A change of its file** makes every part of the placements it changes an entity, until they are read again.
+
 **Hot reload.** Where resources reload, a group's file changed, or a mod's patch of it added, changed or removed, changes
 every placement in place (`Scene::ReloadChangedGroups`, the frame system `scene.reload`). A part whose record is as it
 was is not touched. A changed one is made again on the entity it was, so what names it and what a game put on it hold,
@@ -183,9 +194,9 @@ while its animation starts again. A part no longer in the file goes, with what i
 as it would then be, nothing changes and the log says why. A scene's own file is read again only by the shell's reload.
 
 **A group is only seen.** A server reads no scene, so what a group needs in the simulation, its collision for one, the
-game's definition of the same thing gives ([why](streaming-a-world.md#what-a-piece-is)). A scene file has no field for a
+game's definition of the same thing gives ([why](streaming-a-world.md#what-a-piece-is)): it is that body which is run into, cast at and
+picked, whether the part has an entity or none. A scene file has no field for a
 sound, only for the [room](audio.md#rooms) it is heard in: a game puts its `Audio::SoundComponent` on the part it is heard from, found by its id.
-
 ### Layers
 
 A scene's content is split into three layers, so a developer can hide one to see the others and a

@@ -453,8 +453,13 @@ void CollectDraws(
 			    auto part = static_cast<std::uint32_t>(node);
 			    if (item->still.model != nullptr)
 			    {
-				    world *=
-				        glm::dmat4{glm::transpose(glm::dmat3x4{(*item->still.model->places)[thing]})};
+				    const Scene::StillPlace &stands = (*item->still.model->places)[thing];
+				    if (stands == Scene::kTakenOut)
+				    {
+					    place(slot, std::nullopt);
+					    continue;
+				    }
+				    world *= glm::dmat4{glm::transpose(glm::dmat3x4{stands})};
 				    part = StillPart(item->still.firstThing + thing, node);
 			    }
 			    place(

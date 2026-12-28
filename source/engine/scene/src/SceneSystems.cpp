@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <format>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -282,16 +283,69 @@ void ApplyLayerVisibility(entt::registry &registry)
 constexpr float kValuesGrace = 1.0f;
 
 
-// Each still model posed at rest once its rig is in, and again as that is reloaded.
+// An authored transform as a matrix.
+glm::dmat4 MatrixOf(const TransformComponent &transform)
+{
+	glm::dmat4 matrix = TurnOf(transform.rotation);
+	matrix[3] = glm::dvec4{transform.translation, 1.0};
+	return glm::scale(matrix, glm::dvec3{transform.scale});
+}
+
+
+// What a model has that only an entity of its own gives: rooms and doors to be heard in, a skin its
+// control rigs may move, or more nodes than a still thing may have.
+bool NeedsEntity(const Animation::Rig &rig)
+{
+	return !rig.rooms.empty() || !rig.doors.empty() || rig.HasSkin() ||
+	       rig.meshes.size() > kMostStillNodes;
+}
+
+
+// A still thing that is a part of a group as the entity it would have been, as a frame's update leaves
+// one: placed, posed and hidden as its holder is.
+entt::entity MakePart(
+    entt::registry &registry, entt::entity holder, const StillPartsComponent &parts,
+    const StillModel &still, const StillNames &names, std::size_t thing)
+{
+	const TransformComponent &transform = names.transforms[thing];
+	const entt::entity entity = registry.create();
+	registry.emplace<SceneEntityId>(entity, std::string{names.Id(thing)});
+	registry.emplace<BuiltComponent>(entity);
+	registry.emplace<GroupPartComponent>(entity, parts.placement);
+	registry.emplace<ParentComponent>(entity, holder);
+	registry.emplace<TransformComponent>(entity, transform);
+	registry.emplace<MeshComponent>(entity).model = still.model;
+	registry.emplace<RigComponent>(entity, parts.pResources->Load<Animation::Rig>(still.model));
+	if (still.pose.restRevision != 0)
+		registry.emplace<SkeletonComponent>(entity, still.pose);
+	if (const auto *world = registry.try_get<WorldTransformComponent>(holder))
+	{
+		const glm::dmat4 matrix = world->matrix * MatrixOf(transform);
+		registry.emplace<WorldTransformComponent>(entity, matrix);
+	}
+	if (registry.all_of<HiddenComponent>(holder))
+		registry.emplace<HiddenComponent>(entity);
+	return entity;
+}
+
+
+// Each still model posed at rest once its rig is in, and again as that is reloaded. A group's parts
+// whose model turns out to need entities are made them.
 void PoseStillModels(entt::registry &registry, const Resource::ResourceManager &resources)
 {
 	for (const auto [entity, things] : registry.view<StillThingsComponent>().each())
-		for (StillModel &still : things.models)
+		for (std::size_t index = 0; index < things.models.size(); ++index)
 		{
+			StillModel &still = things.models[index];
 			const Animation::Rig *rig = resources.TryGet(still.rig);
 			const std::uint32_t revision = rig != nullptr ? resources.RevisionOf(still.rig) : 0;
 			if (rig == nullptr || still.pose.restRevision == revision)
 				continue;
+			if (NeedsEntity(*rig) && registry.all_of<StillPartsComponent>(entity))
+			{
+				TakeOutModel(registry, entity, index--);
+				continue;
+			}
 			Animation::PoseRig(*rig, nullptr, nullptr, nullptr, nullptr, 0.0f, still.pose);
 			still.pose.restRevision = revision;
 			if (still.pose.meshes.size() <= kMostStillNodes)
@@ -309,9 +363,51 @@ void PoseStillModels(entt::registry &registry, const Resource::ResourceManager &
 
 StillPlace StillPlaceOf(const TransformComponent &transform)
 {
-	glm::dmat4 place = TurnOf(transform.rotation);
-	place[3] = glm::dvec4{transform.translation, 1.0};
-	return StillPlace{glm::transpose(glm::dmat4x3{glm::scale(place, glm::dvec3{transform.scale})})};
+	return StillPlace{glm::transpose(glm::dmat4x3{MatrixOf(transform)})};
+}
+
+
+void TakeOutModel(entt::registry &registry, entt::entity holder, std::size_t model)
+{
+	auto &things = registry.get<StillThingsComponent>(holder);
+	auto &parts = registry.get<StillPartsComponent>(holder);
+	const StillModel &still = things.models[model];
+	for (std::size_t thing = 0; thing < still.places->size(); ++thing)
+		if ((*still.places)[thing] != kTakenOut)
+			MakePart(registry, holder, parts, still, parts.models[model], thing);
+	parts.pResources->Release(still.rig);
+	things.models.erase(things.models.begin() + static_cast<std::ptrdiff_t>(model));
+	parts.models.erase(parts.models.begin() + static_cast<std::ptrdiff_t>(model));
+}
+
+
+entt::entity FindById(entt::registry &registry, std::string_view id)
+{
+	for (const auto [entity, name] : registry.view<const SceneEntityId>().each())
+		if (name.value == id)
+			return entity;
+	for (const auto [holder, things, parts] :
+	     registry.view<StillThingsComponent, const StillPartsComponent>().each())
+	{
+		// Every part's id is under its placement's, so most names are not looked for among them.
+		if (!id.starts_with(registry.get<const SceneEntityId>(parts.placement).value))
+			continue;
+		for (std::size_t model = 0; model < parts.models.size(); ++model)
+			for (std::size_t thing = 0; thing < parts.models[model].ends.size(); ++thing)
+			{
+				StillModel &still = things.models[model];
+				if (parts.models[model].Id(thing) != id || (*still.places)[thing] == kTakenOut)
+					continue;
+
+				// shortcut: each thing named copies its model's array, which the renderer then takes
+				// anew; a list of those out, once a game breaks a model's thousands one by one.
+				auto places = std::make_shared<std::vector<StillPlace>>(*still.places);
+				(*places)[thing] = kTakenOut;
+				still.places = std::move(places);
+				return MakePart(registry, holder, parts, still, parts.models[model], thing);
+			}
+	}
+	return entt::null;
 }
 
 

@@ -21,6 +21,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -36,6 +37,7 @@
 #include <jettison/reflect/Reflect.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
+#include <jettison/scene/SceneSystems.h>
 #include <jettison/serialise/Archive.h>
 #include <jettison/vfs/FileSystem.h>
 
@@ -1216,6 +1218,23 @@ void CheckHasNoneOfTheScenes(const EntityRecord &entity)
 }
 
 
+// Visits every id a record names but its own and its parent's.
+template <typename Record, typename Visit> void ForEachNamed(Record &record, Visit visit)
+{
+	if (record.camera && record.camera->orbit)
+		visit(record.camera->orbit->target);
+	if (record.particles && record.particles->frame)
+		visit(*record.particles->frame);
+	if (record.particles && record.particles->glowsWith)
+		visit(*record.particles->glowsWith);
+	if (record.mesh && record.mesh->glowsWith)
+		visit(*record.mesh->glowsWith);
+	if (record.clip)
+		for (auto &node : record.clip->nodes)
+			visit(node.entity);
+}
+
+
 // A part of a group as the placement's: its id and every id it names under the placement's, and the
 // group's root under the placement.
 void PutUnder(EntityRecord &part, const EntityRecord &placement)
@@ -1234,17 +1253,7 @@ void PutUnder(EntityRecord &part, const EntityRecord &placement)
 		rename(*part.parent);
 	else
 		part.parent = placement.id;
-	if (part.camera && part.camera->orbit)
-		rename(part.camera->orbit->target);
-	if (part.particles && part.particles->frame)
-		rename(*part.particles->frame);
-	if (part.particles && part.particles->glowsWith)
-		rename(*part.particles->glowsWith);
-	if (part.mesh && part.mesh->glowsWith)
-		rename(*part.mesh->glowsWith);
-	if (part.clip)
-		for (ClipNodeRecord &node : part.clip->nodes)
-			rename(node.entity);
+	ForEachNamed(part, rename);
 	part.placement = placement.id;
 	part.built = placement.built;
 }
@@ -1401,6 +1410,85 @@ SceneDocument ReadGroup(
 }
 
 
+// Still things of a group's, to be put on the part or the placement they are under.
+struct StillHolder
+{
+	std::string id;
+	std::vector<StillModel> models;
+	std::vector<StillNames> names;
+};
+
+
+// Whether a record says no more than which model stands where, under what. What it is besides, or whose
+// place mirrors it, is an entity.
+bool IsPlain(const EntityRecord &record)
+{
+	const auto &mesh = record.mesh;
+	const glm::vec3 &scale = record.transform.scale;
+	return record.parent && mesh && !mesh->model.value_or("").empty() && !mesh->shape && !mesh->color &&
+	       !mesh->innerRadius && !mesh->material && !mesh->emissiveScale && !mesh->glowsWith &&
+	       scale.x * scale.y * scale.z > 0.0f && !record.layer && !record.camera && !record.sun &&
+	       !record.sky && !record.grade && !record.exposure && !record.body && !record.atmosphere &&
+	       !record.rings && !record.light && !record.room && !record.door && !record.air &&
+	       !record.soundRanks && !record.outline && !record.mask && !record.particles &&
+	       !record.transformAnimation && !record.animation && !record.clip && !record.control &&
+	       !record.group && !record.changes;
+}
+
+
+// Takes from a group's records the parts that need no entity while nothing names them: those that are
+// plain, with nothing under them and named by no other.
+std::vector<StillHolder> TakeStill(SceneDocument &document)
+{
+	static_assert(kMaxGroupParts <= kMostStillThings);
+	std::vector<EntityRecord> &records = document.entities;
+	std::unordered_set<std::string> named;
+	for (const EntityRecord &record : records)
+	{
+		if (record.parent)
+			named.insert(*record.parent);
+		ForEachNamed(record, [&](const std::string &id) { named.insert(id); });
+	}
+	std::vector<StillHolder> holders;
+	std::vector<std::vector<std::vector<StillPlace>>> places;
+	std::unordered_map<std::string, std::size_t> holderOf;
+	std::map<std::pair<std::size_t, std::string>, std::size_t> modelOf;
+	std::erase_if(
+	    records,
+	    [&](const EntityRecord &record)
+	    {
+		    if (!IsPlain(record) || named.contains(record.id))
+			    return false;
+		    const std::size_t at = holderOf.try_emplace(*record.parent, holders.size()).first->second;
+		    if (at == holders.size())
+		    {
+			    holders.emplace_back().id = *record.parent;
+			    places.emplace_back();
+		    }
+		    StillHolder &holder = holders[at];
+		    const std::string &model = *record.mesh->model;
+		    const std::size_t of = modelOf.try_emplace({at, model}, holder.models.size()).first->second;
+		    if (of == holder.models.size())
+		    {
+			    holder.models.emplace_back().model = model;
+			    holder.names.emplace_back();
+			    places[at].emplace_back();
+		    }
+		    StillNames &names = holder.names[of];
+		    names.ids += record.id;
+		    names.ends.push_back(static_cast<std::uint32_t>(names.ids.size()));
+		    names.transforms.push_back(record.transform);
+		    places[at][of].push_back(StillPlaceOf(record.transform));
+		    return true;
+	    });
+	for (std::size_t at = 0; at < holders.size(); ++at)
+		for (std::size_t of = 0; of < places[at].size(); ++of)
+			holders[at].models[of].places =
+			    std::make_shared<const std::vector<StillPlace>>(std::move(places[at][of]));
+	return holders;
+}
+
+
 // Takes from an entity what a scene file says of it, for its record to be made on it again, and the
 // pose of the model it had.
 void StripAuthored(entt::registry &registry, entt::entity entity)
@@ -1460,13 +1548,18 @@ struct Scene::File
 	SceneDocument document;
 	GroupFiles groups;
 
+	// The parts that need no entity, which the document is without.
+	std::vector<StillHolder> still;
+
 	// Every entity the document names, by its id: those Make makes, null until then, and any it is
 	// given.
 	std::unordered_map<std::string, entt::entity> entities;
 
-	// How far Make is: the records whose entities are there, and those whose components are.
+	// How far Make is: the records whose entities are there, those whose components are, and the
+	// holders that have their still things.
 	std::size_t created{0};
 	std::size_t made{0};
+	std::size_t held{0};
 
 	// The entities it created, and the rigs of those it makes again, let go once the new ones are
 	// loaded, so a model both draw stays in.
@@ -1758,13 +1851,26 @@ bool Scene::Make(File &file, std::size_t &steps)
 					emitter->glowsWith = entities.at(emitter->glowsWithId);
 			}
 		}
+		for (; file.held < file.still.size() && steps > 0; ++file.held, --steps)
+		{
+			StillHolder &holder = file.still[file.held];
+			const entt::entity entity = entities.at(holder.id);
+			auto &models = m_registry.emplace<StillThingsComponent>(entity).models;
+			for (StillModel &still : holder.models)
+			{
+				still.rig = m_pResources->Load<Animation::Rig>(still.model);
+				models.push_back(std::move(still));
+			}
+			m_registry.emplace<StillPartsComponent>(
+			    entity, m_pResources, entities.at(records.front().id), std::move(holder.names));
+		}
 	}
 	catch (...)
 	{
 		Unmake(file);
 		throw;
 	}
-	if (file.made < records.size())
+	if (file.made < records.size() || file.held < file.still.size())
 		return false;
 	for (const auto &rig : file.oldRigs)
 		m_pResources->Release(rig);
@@ -1790,7 +1896,7 @@ void Scene::CheckParent(std::string_view id, entt::entity parent) const
 }
 
 
-void Scene::CheckIsNew(std::string_view id, std::string_view path) const
+void Scene::CheckIsNew(std::string_view id, std::string_view path)
 {
 	if (id.empty() || FindById(m_registry, id) != entt::null)
 		Refuse(
@@ -1801,7 +1907,7 @@ void Scene::CheckIsNew(std::string_view id, std::string_view path) const
 
 entt::entity Scene::AddGroup(
     std::string_view id, std::string_view path, const TransformComponent &transform,
-    entt::entity parent)
+    entt::entity parent, bool parted)
 {
 	const Profile::ScopedEvent event{kGroupEvents, path};
 	if (parent != entt::null)
@@ -1810,6 +1916,8 @@ entt::entity Scene::AddGroup(
 	CheckIsNew(id, path);
 	File file;
 	file.document = ReadGroup(id, path, transform, GroupMounts(), m_pGroups->files);
+	if (parted)
+		file.still = TakeStill(file.document);
 	file.under = parent;
 	Make(file);
 	return file.entities.at(std::string{id});
@@ -1849,6 +1957,7 @@ void Scene::Read(const std::shared_ptr<ComingGroup> &group)
 			    coming->file = std::make_shared<File>();
 			    File &file = *coming->file;
 			    file.document = ReadGroup(coming->id, coming->path, {}, pMounts, files);
+			    file.still = TakeStill(file.document);
 			    file.under = coming->parent;
 			    const std::vector<EntityRecord> &records = file.document.entities;
 			    file.added.reserve(records.size());
@@ -1966,6 +2075,16 @@ std::size_t Scene::ReloadChangedGroups()
 		std::vector<std::string> gone;
 		for (const auto [entity, id] : m_registry.view<const SceneEntityId>().each())
 			file.entities.emplace(id.value, entity);
+
+		// The parts with no entity, and the placements changed.
+		const auto stills = m_registry.view<const StillThingsComponent, const StillPartsComponent>();
+		std::unordered_set<std::string_view> still;
+		for (const auto [holder, things, parts] : stills.each())
+			for (std::size_t model = 0; model < parts.models.size(); ++model)
+				for (std::size_t thing = 0; thing < parts.models[model].ends.size(); ++thing)
+					if ((*things.models[model].places)[thing] != kTakenOut)
+						still.insert(parts.models[model].Id(thing));
+		std::unordered_set<entt::entity> parted;
 		SceneDocument whole = Records().document;
 		std::erase_if(
 		    whole.entities, [](const EntityRecord &entity) { return !entity.placement.empty(); });
@@ -1996,18 +2115,32 @@ std::size_t Scene::ReloadChangedGroups()
 				const auto text = texts.find(part.id);
 
 				// One a game destroyed is made again too, as another part may name it.
-				const bool same = text != texts.end() && file.entities.contains(part.id) &&
+				const bool same = text != texts.end() &&
+				                  (file.entities.contains(part.id) || still.contains(part.id)) &&
 				                  text->second == TextOf(part);
 				if (text != texts.end())
 					texts.erase(text);
 				if (!same)
 					file.document.entities.push_back(std::move(part));
 			}
-			changed += !texts.empty() || file.document.entities.size() != remade ? 1 : 0;
+			if (!texts.empty() || file.document.entities.size() != remade)
+			{
+				++changed;
+				parted.insert(entity);
+			}
 			for (const auto &[part, text] : texts)
 				gone.push_back(part);
 		}
 		Validate(whole);
+
+		// shortcut: all of a changed placement's parts are entities until its group is read again; part
+		// it anew once a large level is tuned as it runs.
+		for (const auto [holder, things, parts] : stills.each())
+			if (parted.contains(parts.placement))
+				while (!things.models.empty())
+					TakeOutModel(m_registry, holder, 0);
+		for (const auto [entity, id] : m_registry.view<const SceneEntityId>().each())
+			file.entities.try_emplace(id.value, entity);
 		Make(file);
 		for (const std::string &part : gone)
 			if (const auto found = file.entities.find(part);

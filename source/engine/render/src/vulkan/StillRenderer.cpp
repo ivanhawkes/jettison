@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <format>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -194,11 +195,14 @@ bool StillRenderer::Takes(const DrawCollection::Drawn &item)
 	if (added)
 	{
 		array.places = places;
-		array.gathered = *places;
+		std::ranges::copy_if(
+		    *places, std::back_inserter(array.gathered),
+		    [](const Scene::StillPlace &place) { return place != Scene::kTakenOut; });
+		const std::size_t things = array.gathered.size();
 		Gather(array.gathered);
-		for (std::size_t first = 0; first < places->size(); first += kGroupThings)
+		for (std::size_t first = 0; first < things; first += kGroupThings)
 		{
-			const std::size_t end = std::min(first + kGroupThings, places->size());
+			const std::size_t end = std::min(first + kGroupThings, things);
 			glm::dvec3 least{std::numeric_limits<double>::infinity()};
 			glm::dvec3 most = -least;
 			Group group;
@@ -215,13 +219,16 @@ bool StillRenderer::Takes(const DrawCollection::Drawn &item)
 			group.radius = glm::length(most - least) / 2.0;
 			array.groups.push_back(group);
 		}
-		array.buffer = m_pDeviceContext->CreateBuffer(
-		    places->size() * sizeof(Scene::StillPlace), kAddressed, MemoryUse::Upload, "still-places",
-		    kAlignment);
-		m_pDeviceContext->WriteBuffer(
-		    array.buffer, array.gathered.data(), places->size() * sizeof(Scene::StillPlace));
+		if (things != 0)
+		{
+			array.buffer = m_pDeviceContext->CreateBuffer(
+			    things * sizeof(Scene::StillPlace), kAddressed, MemoryUse::Upload, "still-places",
+			    kAlignment);
+			m_pDeviceContext->WriteBuffer(
+			    array.buffer, array.gathered.data(), things * sizeof(Scene::StillPlace));
+		}
 	}
-	if (array.mirrors)
+	if (array.mirrors || array.gathered.empty())
 		return false;
 	m_taken += groups;
 	return true;
@@ -244,7 +251,7 @@ void StillRenderer::Collect(
 		const auto same = [&](const Held &last)
 		{
 			return last.holder == held.holder && last.firstThing == held.firstThing &&
-			       last.places == held.places;
+			       last.places->size() == held.places->size();
 		};
 		if (m_held.size() < m_lastHeld.size() && same(m_lastHeld[m_held.size()]))
 			return &m_lastHeld[m_held.size()];
@@ -268,8 +275,11 @@ void StillRenderer::Collect(
 		held.shown = newlyShown;
 		if (const Held *pLast = lastOf(held))
 		{
-			held.shown = pLast->shown;
 			held.last = pLast->world;
+
+			// Another array is of new things, which come in as such.
+			if (pLast->places == held.places)
+				held.shown = pLast->shown;
 		}
 
 		// Whole for good once it is, and at once where a stand-in's dither has it come in.
@@ -286,7 +296,7 @@ void StillRenderer::Collect(
 				     .held = m_held.size(),
 				     .look = {},
 				     .fade = FadeIn(held.shown, now, fadeSeconds)});
-				m_things += static_cast<std::uint32_t>(held.things);
+				m_things += Standing(held);
 			}
 		m_held.push_back(std::move(held));
 	}
@@ -328,6 +338,12 @@ glm::dmat4 StillRenderer::Relative(const Run &run, const Scene::StillPlace &plac
 	glm::dmat4 relative = m_held[run.held].world * PlaceOf(place) * glm::dmat4{run.pose->transform};
 	relative[3] = glm::dvec4{glm::dvec3{relative[3]} - m_camera, 1.0};
 	return relative;
+}
+
+
+std::uint32_t StillRenderer::Standing(const Held &held) const
+{
+	return static_cast<std::uint32_t>(m_arrays.at(held.places.get()).gathered.size());
 }
 
 
@@ -455,7 +471,10 @@ std::optional<std::span<const CanopyTree>> StillRenderer::Trees(bool all)
 				const Run &run = m_runs[index];
 				if (run.model->m_canopy.area <= 0.0f)
 					continue;
-				const glm::dmat4 relative = Relative(run, (*m_held[run.held].places)[thing]);
+				const Scene::StillPlace &place = (*m_held[run.held].places)[thing];
+				if (place == Scene::kTakenOut)
+					continue;
+				const glm::dmat4 relative = Relative(run, place);
 				CanopyTree tree = Placed(
 				    run.model->m_canopy, glm::mat4{relative}, static_cast<float>(MaxScale(relative)));
 				tree.area *= run.fade;
@@ -471,14 +490,28 @@ std::vector<Math::DSphere> StillRenderer::Gone() const
 {
 	ZoneScopedN("render.stills");
 	std::vector<Math::DSphere> gone;
-	for (const Held &last : m_lastHeld)
+	for (std::size_t index = 0; index < m_lastHeld.size(); ++index)
 	{
-		if (!last.byGpu || std::ranges::any_of(
-		                       m_held, [&](const Held &held)
-		                       { return held.holder == last.holder && held.places == last.places; }))
-			continue;
-		for (const Scene::StillPlace &place : *last.places)
+		const Held &last = m_lastHeld[index];
+
+		// Against the holder's array now, one that stands where it did is not gone, as when another was
+		// taken out.
+		const auto same = [&](const Held &held)
 		{
+			return held.holder == last.holder && held.firstThing == last.firstThing &&
+			       held.places->size() == last.places->size();
+		};
+		const auto now = index < m_held.size() && same(m_held[index])
+		                     ? m_held.begin() + static_cast<std::ptrdiff_t>(index)
+		                     : std::ranges::find_if(m_held, same);
+		const bool kept = now != m_held.end();
+		if (!last.byGpu || (kept && now->places == last.places))
+			continue;
+		for (std::size_t thing = 0; thing < last.places->size(); ++thing)
+		{
+			const Scene::StillPlace &place = (*last.places)[thing];
+			if (place == Scene::kTakenOut || (kept && (*now->places)[thing] == place))
+				continue;
 			const glm::dmat4 world = last.world * PlaceOf(place);
 			const double scale = MaxScale(world);
 			for (const Math::DSphere &bounds : last.bounds)
@@ -515,7 +548,7 @@ std::uint32_t StillRenderer::Plan(
 		std::size_t end = begin;
 		std::uint32_t things = 0;
 		for (; end < runs.size() && runs[end]->model == runs[begin]->model; ++end)
-			things += static_cast<std::uint32_t>(m_held[runs[end]->held].things);
+			things += Standing(m_held[runs[end]->held]);
 		const Model &model = *runs[begin]->model;
 		const Look &look = runs[begin]->look;
 		const float stray = view.strayOf ? view.strayOf(model) : 0.0f;
@@ -561,7 +594,7 @@ std::uint32_t StillRenderer::Plan(
 			gpu.firstGroup = firstGroup;
 			gpu.flags = (look.bothFaces ? 0 : kConesFlag) |
 			            (look.pPictures != nullptr ? kPicturesFlag : 0) | (look.parts ? kPartsFlag : 0);
-			const auto count = static_cast<std::uint32_t>(held.things);
+			const std::uint32_t count = Standing(held);
 			std::uint32_t first = 0;
 			for (const Reach &reach : Reaches(run))
 			{

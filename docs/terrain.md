@@ -223,7 +223,7 @@ the frame system `terrain.stream`, J136g). 8 km square is the most it is made fo
   where loads are settled (`--frame-step`), so a capture's frames hang on no thread; and for a cluster first asked for when it is already near enough to be drawn, which a scene's
   first frame, a cinematic's cut and a teleport do and a camera that travels does not.
 - **A group** is placed by a file and nothing else: put one where the table above says, and the index names it, before the one the cook makes of the cluster's roads. It may hold what any group may. It is
-  only seen, so a house in it stops nobody; what does is the game's.
+  only seen, so a house in it stops nobody; what does is the game's. What in it stands still [has no entity](scene.md#groups) until it is named.
 - **A cluster with a broken file** keeps its far model, and the log says which file. A far model that is missing leaves a hole until the tiles are in.
 - **Its [far colour](#far-off)** is J136h's image. A cluster without one, for a material of another mount, has a far model of one plain colour, which its tiles do not match.
 - **Collision** is the simulation's, which never asks what a camera has loaded: all of it held from the start, or a cluster at a time by

@@ -107,16 +107,20 @@ class Scene
 	// it throws: std::runtime_error for a group that a scene file could not place either, an id the
 	// scene has already or a scene with no resource manager, and std::invalid_argument for a parent
 	// that is not in the scene.
+	//
+	// Parted, the parts that stand still have no entity until they are named (docs/scene.md, "Parts
+	// that stand still"): for a group under a stand-in (StandInComponent), where one named is drawn
+	// whole.
 	entt::entity AddGroup(
 	    std::string_view id, std::string_view path, const TransformComponent &transform = {},
-	    entt::entity parent = entt::null);
+	    entt::entity parent = entt::null, bool parted = false);
 
 	// A group on its way into the scene (BeginGroup).
 	struct ComingGroup;
 
-	// Asks for a group to be placed as AddGroup places one, at its parent's own place, with all but the
-	// making of its entities done on a thread of the scene's own, the groups asked for in turn. Nothing
-	// of it is in the scene until ContinueGroup makes it.
+	// Asks for a group to be placed as AddGroup places one parted, at its parent's own place, with all
+	// but the making of its entities done on a thread of the scene's own, the groups asked for in turn.
+	// Nothing of it is in the scene until ContinueGroup makes it.
 	std::shared_ptr<ComingGroup> BeginGroup(
 	    std::string_view id, std::string_view path, entt::entity parent);
 
@@ -191,7 +195,7 @@ class Scene
 	void CheckParent(std::string_view id, entt::entity parent) const;
 
 	// Refuses to add a group as an entity whose id the scene has already.
-	void CheckIsNew(std::string_view id, std::string_view path) const;
+	void CheckIsNew(std::string_view id, std::string_view path);
 
 	// Has the group read on the scene's reader.
 	void Read(const std::shared_ptr<ComingGroup> &group);
