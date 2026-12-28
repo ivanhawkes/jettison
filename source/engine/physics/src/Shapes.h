@@ -8,8 +8,10 @@
 #include <glm/vec3.hpp>
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 #include <jettison/physics/Shape.h>
 
@@ -48,6 +50,9 @@ struct ShapeEntry
 
 	// What it was built from (FindShapeDefinition).
 	ShapeDefinition definition;
+
+	// What was read with it, a piece's (PhysicsWorld::ReadWithPieces).
+	std::vector<std::shared_ptr<const void>> beside{};
 };
 
 // The index in its definition's parts of the part of a compound that a hit's sub-shape is on, for a

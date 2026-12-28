@@ -12,6 +12,7 @@
 #include <mutex>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <jettison/jobs/IoWorker.h>
@@ -70,6 +71,13 @@ class Pieces
 
 	void Define(std::string name, const glm::vec3 &least, const glm::vec3 &greatest);
 
+	// Read with every piece from now on, and by which number (ShapeEntry::beside).
+	std::size_t Accompany(PieceCompanion companion)
+	{
+		m_companions.push_back(std::move(companion));
+		return m_companions.size() - 1;
+	}
+
 	// Null for a name that is no piece's.
 	const Piece *Find(std::string_view name) const;
 
@@ -120,6 +128,7 @@ class Pieces
 	void Read(const Piece &piece, Load &load) const;
 
 	PieceReader m_read;
+	std::vector<PieceCompanion> m_companions;
 	std::map<std::string, Piece, std::less<>> m_pieces;
 	double m_largest{0.0};
 	std::uint64_t m_late{0};

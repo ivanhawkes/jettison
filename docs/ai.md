@@ -97,6 +97,12 @@ corners alone. It is seldom the very shortest over open ground, and always the s
 ends as near as it could get. A search that has looked at 4,096 edges (`kMostEdges`) ends so too. A point that is not finite, or
 is nowhere near, has no place.
 
+**A terrain too large to hold whole** has its mesh in parts, a `NavigationPart` a cluster. Given somewhere to put
+them, `LoadNavigation` leaves a terrain's to be read a part with each [piece of ground](physics.md#pieces), on the same thread,
+and the mesh is of the parts of what is held. A part, once made, is never copied: a cluster of 1,024 m, 4,956 polygons, takes 5.8 ms
+to make, on that thread, and 5 MB, and the step that has one more or one fewer of four joins them in 0.4 ms
+(release).
+
 **What stands there** shuts a part without a bake: `Ai::NavigationCuts` cuts each polygon a `Blocker` stands on,
 widened by the walker's radius, into the pieces round it. The mesh is not touched, so many may be cut
 differently at once.
@@ -122,6 +128,13 @@ An entity with `Ai::Walker`, a [character](physics.md#characters) that names its
    first,** and who makes way for it goes in its place, so of any number that meet where one can pass, one always does.
 
 It then turns the character to face as it walks and sets its `Physics::CharacterControls`, which nothing else may.
+
+**Over ground that [keepers](physics.md#keepers) hold,** a walker may be sent to a place whose ground is not held, and gets as near
+as it can. Where it would step off what is held it is put by, as everything is, and waits there: that is no
+`WalkBlocked`, however long it lasts, and it goes on once the ground is. One that is a keeper itself has its ground come
+with it. A link with an end on ground that is not held is not there. Where walkers go is then as much a function of the
+world's state as ever, and the same however late a file was.
+
 A walker is never still in silence; these events say why:
 
 | Event | When |
@@ -134,7 +147,7 @@ A walker is never still in silence; these events say why:
 | Reason key | When |
 | --- | --- |
 | `reason.ai.no_such_mesh` | It is no walker, or of a mesh there is not |
-| `reason.ai.not_on_mesh` | The destination is not a number, or not on the mesh |
+| `reason.ai.not_on_mesh` | The destination is not a number, or not on the mesh nor over ground that is not held |
 | `reason.ai.off_mesh` | It is too far off the mesh to get back |
 | `reason.ai.no_way` | It is as near as it can get |
 | `reason.ai.in_the_way` | It has not moved in five seconds, by something the mesh does not know of |
@@ -515,6 +528,11 @@ CHECK(round->points[1] == glm::dvec3{0.0, 1.5, 0.0});
 // Once the world has its characters (Physics::PhysicsWorld::AttachCharacters).
 Ai::Walking::Attach(world, physics, indices, Ai::LoadNavigation(files, definitions));
 
+// Or, where the ground is pieces, each terrain's mesh with them, before any is read.
+Ai::PiecedMeshes pieced;
+Ai::NavigationMeshes whole = Ai::LoadNavigation(files, definitions, &pieced);
+Ai::Walking::Attach(world, physics, indices, std::move(whole), std::move(pieced));
+
 registry.emplace<Ai::Walker>(person, "lounge/person", deck);  // the place and the walker; null for no deck
 registry.emplace<Ai::Blocks>(door);                            // a body that shuts the ground it stands on
 world.Commands().Push(Ai::SetWalk{sender, person, {4.0, 0.0, 2.0}});  // in the mesh's axes
@@ -674,8 +692,9 @@ trees.world.Commands().Push(Ai::LeaveHelm{one, second});
   berth, which only the shape sweep stops it short of ([docks](docks.md#a-covered-berth)).
 - An obstacle is a sphere, found through the spatial index; physics' overlap queries and all-hit
   casts ([physics](physics.md#casts-and-picking)) are there for a game that wants them.
-- A mesh is loaded whole, every cluster's file: pieces that come and go as the world does wait for
-  [ground's collision to](streaming-a-world.md).
+- A way over ground that is not held heads straight for its end, knowing nothing of what lies between: a valley's far
+  side is made for by the near wall, and gone round to only as the ground is held.
+- The console's `navigation on` loads each mesh whole, for itself.
 - A body with `Ai::Blocks` shuts the box its shape has, seen from above, so one body of many parts, such as the sample's
   wood, shuts all between them too. Each a body, or baked, they do not.
 - A walker is not told of what is solid and neither baked nor `Ai::Blocks`: it slides along it, or says it is in the way.

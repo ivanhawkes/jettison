@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <format>
 #include <limits>
 #include <queue>
@@ -26,6 +27,10 @@ namespace Jettison::Ai
 namespace
 {
 constexpr Core::Category kNavigation{"navigation"};
+
+// Where a terrain's clusters have their collision files, by its name, and so what their pieces are
+// called.
+constexpr std::string_view kTerrainCollision = "collision/terrain";
 
 // The numbers a point takes, and the points a triangle does.
 constexpr std::size_t kNumbers = 3;
@@ -61,6 +66,13 @@ constexpr double kLinkReach = 1.0;
 
 // How far apart the points of a line drawn on the ground are, in metres.
 constexpr double kLineStep = 1.0;
+
+
+// The most two polygons either side of a tile's edge may differ in height by.
+double StepOver(const WalkerDefinition &walker, double heightCell)
+{
+	return double{walker.step} + (2.0 * heightCell);
+}
 
 
 // Above nought where v is to the left of u, X being to the right and Z up the page.
@@ -410,65 +422,80 @@ std::optional<Blocker> BoxBlocker(
 }
 
 
-NavigationMesh::NavigationMesh(
-    std::string_view name, const WalkerDefinition &walker, std::span<const NavigationPiece> pieces,
-    std::span<const NavigationLink> links)
-    : m_walker{walker}, m_defined{links.begin(), links.end()}
+NavigationPart::NavigationPart(
+    std::string_view name, const WalkerDefinition &walker, const NavigationPiece &piece)
+    : m_cell{piece.cell}, m_heightCell{piece.heightCell}, m_tileCells{piece.tileCells}
 {
 	CheckWalker(name, walker);
+	CheckPiece(name, piece);
 	m_costs.push_back(1.0);
-	for (const NavigationPiece &piece : pieces)
+	for (const std::string &surface : piece.surfaces)
 	{
-		CheckPiece(name, piece);
-		if (m_tileCells == 0)
+		const auto cost = walker.costs.find(surface);
+		m_costs.push_back(cost == walker.costs.end() ? 1.0 : double{cost->second});
+	}
+	for (const NavigationTile &tile : piece.tiles)
+		AddTile(tile, name);
+
+	for (const auto &[place, tile] : m_tiles)
+	{
+		const auto [row, column] = place;
+		const auto at = [&](std::int32_t index)
+		{ return static_cast<double>(std::int64_t{index} * m_tileCells) * m_cell; };
+		for (PolygonId polygon = tile.first; polygon < tile.first + tile.count; ++polygon)
 		{
-			m_cell = piece.cell;
-			m_heightCell = piece.heightCell;
-			m_tileCells = piece.tileCells;
-			m_side = m_tileCells * m_cell;
+			const std::span<const glm::dvec3> corners = CornersOf(polygon);
+			for (std::size_t side = 0; side < corners.size(); ++side)
+			{
+				const Border border{polygon, corners[side], corners[(side + 1) % corners.size()]};
+				for (const std::int32_t past : {0, 1})
+				{
+					const auto near = static_cast<std::size_t>(1 - past);
+					if (border.from.x == at(column + past) && border.to.x == border.from.x)
+						m_borders[{true, column + past, row}][near].push_back(border);
+					if (border.from.z == at(row + past) && border.to.z == border.from.z)
+						m_borders[{false, row + past, column}][near].push_back(border);
+				}
+			}
 		}
-		else if (
-		    piece.cell != m_cell || piece.heightCell != m_heightCell || piece.tileCells != m_tileCells)
-			throw std::invalid_argument{
-			    std::format("Navigation: '{}' is of pieces with cells of two sizes", name)};
-		for (const NavigationTile &tile : piece.tiles)
-			AddTile(name, piece, tile);
 	}
-	m_leastCost = std::ranges::min(m_costs);
-	if (!m_tiles.empty())
+
+	// The lines with tiles of this part on both sides are joined here, and the rest as parts meet.
+	Borders inner;
+	for (auto line = m_borders.begin(); line != m_borders.end();)
 	{
-		m_rows = {m_tiles.begin()->first.first, m_tiles.rbegin()->first.first};
-		m_columns = {m_tiles.begin()->first.second, m_tiles.begin()->first.second};
-		for (const auto &[place, tile] : m_tiles)
-			m_columns = {
-			    std::min(m_columns.first, place.second), std::max(m_columns.second, place.second)};
+		const auto &[along, past, across] = line->first;
+		const auto here = [&](std::int32_t at)
+		{ return m_tiles.contains(along ? TilePlace{across, at} : TilePlace{at, across}); };
+		if (here(past - 1) && here(past))
+			inner.insert(m_borders.extract(line++));
+		else
+			++line;
 	}
-	JoinTiles();
-	AddLinks(name, links);
-	IndexPortals();
+	Join(
+	    inner, StepOver(walker, m_heightCell),
+	    [this](PolygonId polygon, double x, double z) { return HeightAt(polygon, x, z); }, m_portals);
+
+	const auto each = [this](const auto &use)
+	{
+		for (std::uint32_t index = 0; index < m_portals.size(); ++index)
+		{
+			use(m_portals[index].from, index);
+			use(m_portals[index].to, index);
+		}
+	};
+	m_firstPortal.assign(m_polygons.size() + 1, 0);
+	each([this](PolygonId polygon, std::uint32_t /*index*/) { ++m_firstPortal[polygon + 1]; });
+	for (std::size_t polygon = 0; polygon < m_polygons.size(); ++polygon)
+		m_firstPortal[polygon + 1] += m_firstPortal[polygon];
+	std::vector<std::uint32_t> next = m_firstPortal;
+	m_portalsOf.resize(m_firstPortal.back());
+	each([&](PolygonId polygon, std::uint32_t index) { m_portalsOf[next[polygon]++] = index; });
 }
 
 
-void NavigationMesh::AddTile(
-    std::string_view name, const NavigationPiece &piece, const NavigationTile &tile)
+void NavigationPart::AddTile(const NavigationTile &tile, std::string_view name)
 {
-	// Its surfaces, by their places among the mesh's.
-	std::vector<std::uint8_t> surfaces{0};
-	for (const std::string &surface : piece.surfaces)
-	{
-		auto found = std::ranges::find(m_surfaces, surface);
-		if (found == m_surfaces.end())
-		{
-			if (m_surfaces.size() == std::numeric_limits<std::uint8_t>::max())
-				throw std::invalid_argument{
-				    std::format("Navigation: '{}' has more surfaces than a byte tells apart", name)};
-			found = m_surfaces.insert(found, surface);
-			const auto cost = m_walker.costs.find(surface);
-			m_costs.push_back(cost == m_walker.costs.end() ? 1.0 : double{cost->second});
-		}
-		surfaces.push_back(static_cast<std::uint8_t>(found - m_surfaces.begin() + 1));
-	}
-
 	const auto first = static_cast<PolygonId>(m_polygons.size());
 	const double base = tile.base * m_heightCell;
 
@@ -511,7 +538,7 @@ void NavigationMesh::AddTile(
 		Polygon polygon;
 		polygon.firstCorner = static_cast<std::uint32_t>(m_corners.size());
 		polygon.cornerCount = static_cast<std::uint8_t>(sides);
-		polygon.surface = surfaces[tile.surfaces[index]];
+		polygon.surface = tile.surfaces[index];
 		polygon.firstTriangle = static_cast<std::uint32_t>(m_triangles.size());
 		polygon.triangleCount = static_cast<std::uint32_t>(triangles);
 		for (std::size_t point = 0; point < triangles * kPoints; ++point)
@@ -552,159 +579,33 @@ void NavigationMesh::AddTile(
 }
 
 
-void NavigationMesh::JoinTiles()
+template <typename Height>
+void NavigationPart::Join(
+    const Borders &borders, double step, const Height &heightAt, std::vector<Portal> &portals)
 {
-	struct Border
-	{
-		PolygonId polygon{0};
-		glm::dvec3 from{0.0};
-		glm::dvec3 to{0.0};
-	};
-
-	// The edges along each side of a tile, by whether it runs along Z, the tile past it, and that
-	// tile's other coordinate: those of the tile before it, and of the one past it.
-	std::map<std::tuple<bool, std::int32_t, std::int32_t>, std::array<std::vector<Border>, 2>> borders;
-	for (const auto &[place, tile] : m_tiles)
-	{
-		const auto [row, column] = place;
-		const auto at = [&](std::int32_t index)
-		{ return static_cast<double>(std::int64_t{index} * m_tileCells) * m_cell; };
-		for (PolygonId polygon = tile.first; polygon < tile.first + tile.count; ++polygon)
-		{
-			const std::span<const glm::dvec3> corners = CornersOf(polygon);
-			for (std::size_t side = 0; side < corners.size(); ++side)
-			{
-				const Border border{polygon, corners[side], corners[(side + 1) % corners.size()]};
-				for (const std::int32_t past : {0, 1})
-				{
-					const auto near = static_cast<std::size_t>(1 - past);
-					if (border.from.x == at(column + past) && border.to.x == border.from.x)
-						borders[{true, column + past, row}][near].push_back(border);
-					if (border.from.z == at(row + past) && border.to.z == border.from.z)
-						borders[{false, row + past, column}][near].push_back(border);
-				}
-			}
-		}
-	}
-	const double step = double{m_walker.step} + (2.0 * m_heightCell);
 	for (const auto &[line, sides] : borders)
 		for (const Border &border : sides[0])
 			for (const Border &other : sides[1])
 				if (const auto shared = Shared(border.from, border.to, other.from, other.to))
 				{
 					const glm::dvec3 middle = (shared->first + shared->second) * 0.5;
-					const double rise = HeightAt(border.polygon, middle.x, middle.z) -
-					                    HeightAt(other.polygon, middle.x, middle.z);
+					const double rise = heightAt(border.polygon, middle.x, middle.z) -
+					                    heightAt(other.polygon, middle.x, middle.z);
 					if (std::abs(rise) <= step)
-						m_portals.push_back(
+						portals.push_back(
 						    {border.polygon, other.polygon, shared->first, shared->second});
 				}
 }
 
 
-void NavigationMesh::AddLinks(std::string_view name, std::span<const NavigationLink> links)
-{
-	for (std::size_t index = 0; index < links.size(); ++index)
-	{
-		const NavigationLink &link = links[index];
-		if (!(link.cost >= 0.0f && link.cost <= kMostCost))
-			throw std::invalid_argument{
-			    std::format("Navigation: '{}' has a link that costs {}", name, link.cost)};
-		const std::optional<NavigationPlace> from = Nearest(link.from, kLinkReach);
-		const std::optional<NavigationPlace> to = Nearest(link.to, kLinkReach);
-		if (!from || !to)
-		{
-			Core::Log(
-			    Core::Severity::Warning, kNavigation, "'{}' has a {} whose {} end is off the ground",
-			    name, link.kind, from ? "to" : "from");
-			continue;
-		}
-		m_portals.push_back(
-		    {from->polygon, to->polygon, from->point, to->point,
-		     static_cast<std::uint32_t>(m_links.size())});
-		m_links.push_back({static_cast<std::uint32_t>(index), double{link.cost}, link.both});
-	}
-}
-
-
-void NavigationMesh::IndexPortals()
-{
-	const auto each = [this](const auto &use)
-	{
-		for (std::uint32_t index = 0; index < m_portals.size(); ++index)
-		{
-			const Portal &portal = m_portals[index];
-			use(portal.from, index);
-			if (portal.link == kNoLink || m_links[portal.link].both)
-				use(portal.to, index);
-		}
-	};
-	m_firstPortal.assign(m_polygons.size() + 1, 0);
-	each([this](PolygonId polygon, std::uint32_t /*index*/) { ++m_firstPortal[polygon + 1]; });
-	for (std::size_t polygon = 0; polygon < m_polygons.size(); ++polygon)
-		m_firstPortal[polygon + 1] += m_firstPortal[polygon];
-	std::vector<std::uint32_t> next = m_firstPortal;
-	m_portalsOf.resize(m_firstPortal.back());
-	each([&](PolygonId polygon, std::uint32_t index) { m_portalsOf[next[polygon]++] = index; });
-}
-
-
-std::span<const glm::dvec3> NavigationMesh::CornersOf(PolygonId polygon) const
+std::span<const glm::dvec3> NavigationPart::CornersOf(PolygonId polygon) const
 {
 	const Polygon &found = m_polygons[polygon];
 	return std::span{m_corners}.subspan(found.firstCorner, found.cornerCount);
 }
 
 
-std::span<const glm::dvec3> NavigationMesh::CornersOf(
-    PolygonId polygon, const NavigationCuts &cuts) const
-{
-	return polygon < m_polygons.size()
-	           ? CornersOf(polygon)
-	           : std::span<const glm::dvec3>{cuts.m_pieces[polygon - m_polygons.size()].corners};
-}
-
-
-PolygonId NavigationMesh::Whole(PolygonId polygon, const NavigationCuts &cuts) const
-{
-	return polygon < m_polygons.size() ? polygon : cuts.m_pieces[polygon - m_polygons.size()].of;
-}
-
-
-void NavigationMesh::Within(
-    const glm::dvec3 &least, const glm::dvec3 &greatest, std::vector<PolygonId> &found) const
-{
-	found.clear();
-	if (m_tiles.empty())
-		return;
-
-	// Held to the tiles there are before it is a whole number, since a place may be as far off as a
-	// double goes.
-	const auto tileAt = [this](double at, const std::pair<std::int32_t, std::int32_t> &range)
-	{
-		return static_cast<std::int32_t>(
-		    std::clamp(std::floor(at / m_side), double(range.first) - 1.0, double(range.second) + 1.0));
-	};
-	for (std::int32_t row = tileAt(least.z, m_rows); row <= tileAt(greatest.z, m_rows); ++row)
-		for (std::int32_t column = tileAt(least.x, m_columns); column <= tileAt(greatest.x, m_columns);
-		     ++column)
-		{
-			const auto tile = m_tiles.find({row, column});
-			if (tile == m_tiles.end())
-				continue;
-			for (PolygonId id = tile->second.first; id < tile->second.first + tile->second.count; ++id)
-			{
-				const Polygon &polygon = m_polygons[id];
-				if (polygon.least.x <= greatest.x && polygon.greatest.x >= least.x &&
-				    polygon.least.y <= greatest.y && polygon.greatest.y >= least.y &&
-				    polygon.least.z <= greatest.z && polygon.greatest.z >= least.z)
-					found.push_back(id);
-			}
-		}
-}
-
-
-double NavigationMesh::HeightAt(PolygonId polygon, double x, double z) const
+double NavigationPart::HeightAt(PolygonId polygon, double x, double z) const
 {
 	const Polygon &found = m_polygons[polygon];
 	const glm::dvec3 point{x, 0.0, z};
@@ -736,6 +637,220 @@ double NavigationMesh::HeightAt(PolygonId polygon, double x, double z) const
 			break;
 	}
 	return height;
+}
+
+
+namespace
+{
+NavigationParts PartsOf(
+    std::string_view name, const WalkerDefinition &walker, std::span<const NavigationPiece> pieces)
+{
+	NavigationParts parts;
+	for (const NavigationPiece &piece : pieces)
+		parts.push_back(std::make_shared<const NavigationPart>(name, walker, piece));
+	return parts;
+}
+} // namespace
+
+
+NavigationMesh::NavigationMesh(
+    std::string_view name, const WalkerDefinition &walker, std::span<const NavigationPiece> pieces,
+    std::span<const NavigationLink> links)
+    : NavigationMesh{name, walker, PartsOf(name, walker, pieces), {}}
+{
+	m_defined.assign(links.begin(), links.end());
+	AddLinks(name, true);
+}
+
+
+NavigationMesh::NavigationMesh(
+    std::string_view name, const WalkerDefinition &walker, NavigationParts parts,
+    std::span<const NavigationLink> links)
+    : m_walker{walker}, m_defined{links.begin(), links.end()}
+{
+	CheckWalker(name, walker);
+	NavigationPart::Borders borders;
+	for (std::shared_ptr<const NavigationPart> &pPart : parts)
+	{
+		const NavigationPart &part = *pPart;
+		const NavigationPart &first = m_parts.empty() ? part : *m_parts.front().pPart;
+		if (part.m_cell != first.m_cell || part.m_heightCell != first.m_heightCell ||
+		    part.m_tileCells != first.m_tileCells)
+			throw std::invalid_argument{
+			    std::format("Navigation: '{}' is of pieces with cells of two sizes", name)};
+		const auto from = static_cast<PolygonId>(m_polygons);
+		for (const auto &[place, tile] : part.m_tiles)
+			if (!m_tiles.emplace(place, NavigationPart::Tile{from + tile.first, tile.count}).second)
+				throw std::invalid_argument{std::format(
+				    "Navigation: '{}' has the tile at row {}, column {} twice", name, place.first,
+				    place.second)};
+		for (const auto &[line, sides] : part.m_borders)
+			for (std::size_t side = 0; side < sides.size(); ++side)
+				for (NavigationPart::Border border : sides[side])
+				{
+					border.polygon += from;
+					borders[line][side].push_back(border);
+				}
+		m_leastCost = std::min(m_leastCost, std::ranges::min(part.m_costs));
+		m_side = part.m_tileCells * part.m_cell;
+		m_polygons += part.m_polygons.size();
+		const auto portals = static_cast<std::uint32_t>(part.m_portals.size());
+		m_parts.push_back({std::move(pPart), from, m_partPortals});
+		m_partPortals += portals;
+	}
+	if (m_parts.empty())
+		return;
+	if (!m_tiles.empty())
+	{
+		m_rows = {m_tiles.begin()->first.first, m_tiles.rbegin()->first.first};
+		m_columns = {m_tiles.begin()->first.second, m_tiles.begin()->first.second};
+		for (const auto &[place, tile] : m_tiles)
+			m_columns = {
+			    std::min(m_columns.first, place.second), std::max(m_columns.second, place.second)};
+	}
+	NavigationPart::Join(
+	    borders, StepOver(walker, m_parts.front().pPart->m_heightCell),
+	    [this](PolygonId polygon, double x, double z) { return HeightAt(polygon, x, z); }, m_joins);
+	for (std::uint32_t join = 0; join < m_joins.size(); ++join)
+	{
+		m_joinsOf[m_joins[join].from].push_back(join);
+		m_joinsOf[m_joins[join].to].push_back(join);
+	}
+	AddLinks(name, false);
+}
+
+
+void NavigationMesh::AddLinks(std::string_view name, bool whole)
+{
+	for (std::size_t index = 0; index < m_defined.size(); ++index)
+	{
+		const NavigationLink &link = m_defined[index];
+		if (!(link.cost >= 0.0f && link.cost <= kMostCost))
+			throw std::invalid_argument{
+			    std::format("Navigation: '{}' has a link that costs {}", name, link.cost)};
+		const std::optional<NavigationPlace> from = Nearest(link.from, kLinkReach);
+		const std::optional<NavigationPlace> to = Nearest(link.to, kLinkReach);
+		if (!from || !to)
+		{
+			if (whole)
+				Core::Log(
+				    Core::Severity::Warning, kNavigation,
+				    "'{}' has a {} whose {} end is off the ground", name, link.kind,
+				    from ? "to" : "from");
+			continue;
+		}
+		const auto join = static_cast<std::uint32_t>(m_joins.size());
+		m_joins.push_back(
+		    {from->polygon, to->polygon, from->point, to->point,
+		     static_cast<std::uint32_t>(m_links.size())});
+		m_links.push_back({static_cast<std::uint32_t>(index), double{link.cost}, link.both});
+		m_joinsOf[from->polygon].push_back(join);
+		if (link.both)
+			m_joinsOf[to->polygon].push_back(join);
+	}
+}
+
+
+const NavigationMesh::Held &NavigationMesh::PartOf(PolygonId polygon) const
+{
+	return *std::prev(std::ranges::upper_bound(m_parts, polygon, {}, &Held::first));
+}
+
+
+std::span<const glm::dvec3> NavigationMesh::CornersOf(PolygonId polygon) const
+{
+	const Held &held = PartOf(polygon);
+	return held.pPart->CornersOf(polygon - held.first);
+}
+
+
+std::span<const glm::dvec3> NavigationMesh::CornersOf(
+    PolygonId polygon, const NavigationCuts &cuts) const
+{
+	return polygon < m_polygons
+	           ? CornersOf(polygon)
+	           : std::span<const glm::dvec3>{cuts.m_pieces[polygon - m_polygons].corners};
+}
+
+
+double NavigationMesh::CostOf(PolygonId polygon) const
+{
+	const Held &held = PartOf(polygon);
+	return held.pPart->m_costs[held.pPart->m_polygons[polygon - held.first].surface];
+}
+
+
+NavigationMesh::Portal NavigationMesh::PortalAt(std::uint32_t portal) const
+{
+	if (portal >= m_partPortals)
+		return m_joins[portal - m_partPortals];
+	const Held &held = *std::prev(std::ranges::upper_bound(m_parts, portal, {}, &Held::firstPortal));
+	Portal found = held.pPart->m_portals[portal - held.firstPortal];
+	found.from += held.first;
+	found.to += held.first;
+	return found;
+}
+
+
+template <typename Use> void NavigationMesh::EachPortal(PolygonId polygon, const Use &use) const
+{
+	const Held &held = PartOf(polygon);
+	const NavigationPart &part = *held.pPart;
+	const PolygonId own = polygon - held.first;
+	for (std::uint32_t at = part.m_firstPortal[own]; at < part.m_firstPortal[own + 1]; ++at)
+		use(held.firstPortal + part.m_portalsOf[at]);
+	if (const auto joins = m_joinsOf.find(polygon); joins != m_joinsOf.end())
+		for (const std::uint32_t join : joins->second)
+			use(m_partPortals + join);
+}
+
+
+PolygonId NavigationMesh::Whole(PolygonId polygon, const NavigationCuts &cuts) const
+{
+	return polygon < m_polygons ? polygon : cuts.m_pieces[polygon - m_polygons].of;
+}
+
+
+void NavigationMesh::Within(
+    const glm::dvec3 &least, const glm::dvec3 &greatest, std::vector<PolygonId> &found) const
+{
+	found.clear();
+	if (m_tiles.empty())
+		return;
+
+	// Held to the tiles there are before it is a whole number, since a place may be as far off as a
+	// double goes.
+	const auto tileAt = [this](double at, const std::pair<std::int32_t, std::int32_t> &range)
+	{
+		return static_cast<std::int32_t>(
+		    std::clamp(std::floor(at / m_side), double(range.first) - 1.0, double(range.second) + 1.0));
+	};
+	for (std::int32_t row = tileAt(least.z, m_rows); row <= tileAt(greatest.z, m_rows); ++row)
+		for (std::int32_t column = tileAt(least.x, m_columns); column <= tileAt(greatest.x, m_columns);
+		     ++column)
+		{
+			const auto tile = m_tiles.find({row, column});
+			if (tile == m_tiles.end())
+				continue;
+			if (tile->second.count == 0)
+				continue;
+			const Held &held = PartOf(tile->second.first);
+			for (PolygonId id = tile->second.first; id < tile->second.first + tile->second.count; ++id)
+			{
+				const NavigationPart::Polygon &polygon = held.pPart->m_polygons[id - held.first];
+				if (polygon.least.x <= greatest.x && polygon.greatest.x >= least.x &&
+				    polygon.least.y <= greatest.y && polygon.greatest.y >= least.y &&
+				    polygon.least.z <= greatest.z && polygon.greatest.z >= least.z)
+					found.push_back(id);
+			}
+		}
+}
+
+
+double NavigationMesh::HeightAt(PolygonId polygon, double x, double z) const
+{
+	const Held &held = PartOf(polygon);
+	return held.pPart->HeightAt(polygon - held.first, x, z);
 }
 
 
@@ -790,10 +905,11 @@ Way NavigationMesh::FindWay(const NavigationPlace &from, const NavigationPlace &
 Way NavigationMesh::FindWay(
     const NavigationPlace &from, const NavigationPlace &to, const NavigationCuts &cuts) const
 {
-	const std::size_t polygons = m_polygons.size() + cuts.m_pieces.size();
-	for (const NavigationPlace &place : {from, to})
-		if (place.polygon >= polygons || !Math::IsFinite(place.point) ||
-		    cuts.m_cut.contains(place.polygon))
+	const std::size_t polygons = m_polygons + cuts.m_pieces.size();
+	for (const NavigationPlace *pPlace : {&from, &to})
+		if (const NavigationPlace &place = *pPlace;
+		    (place.polygon >= polygons && (pPlace == &from || place.polygon != kNoPolygon)) ||
+		    !Math::IsFinite(place.point) || cuts.m_cut.contains(place.polygon))
 			throw std::invalid_argument{std::format(
 			    "Navigation: a way by polygon {}, which is not one of {}", place.polygon, polygons)};
 
@@ -813,7 +929,8 @@ Way NavigationMesh::FindWay(
 	// searches do: what an earlier search left is told by its number, so no answer hangs on it.
 	thread_local std::vector<Known> known;
 	thread_local std::uint32_t search = 0;
-	const std::size_t portals = m_portals.size() + cuts.m_portals.size();
+	const std::uint32_t own = PortalCount();
+	const std::size_t portals = own + cuts.m_portals.size();
 	if (known.size() < portals)
 		known.resize(portals);
 	if (++search == 0)
@@ -822,8 +939,8 @@ Way NavigationMesh::FindWay(
 		search = 1;
 	}
 
-	const auto portalAt = [&](std::uint32_t index) -> const Portal &
-	{ return index < m_portals.size() ? m_portals[index] : cuts.m_portals[index - m_portals.size()]; };
+	const auto portalAt = [&](std::uint32_t index)
+	{ return index < own ? PortalAt(index) : cuts.m_portals[index - own]; };
 	const glm::dvec3 goal = to.point;
 	using Open = std::pair<double, std::uint32_t>;
 	std::priority_queue<Open, std::vector<Open>, std::greater<>> open;
@@ -839,7 +956,7 @@ Way NavigationMesh::FindWay(
 	const auto visit = [&](PolygonId polygon, const glm::dvec3 &at, double cost, std::uint32_t before)
 	{
 		const PolygonId whole = Whole(polygon, cuts);
-		const double metre = m_costs[m_polygons[whole].surface];
+		const double metre = CostOf(whole);
 		if (polygon == to.polygon)
 		{
 			const double all = cost + (glm::distance(at, goal) * metre);
@@ -860,7 +977,7 @@ Way NavigationMesh::FindWay(
 		}
 		const auto leave = [&](std::uint32_t index)
 		{
-			const Portal &portal = portalAt(index);
+			const Portal portal = portalAt(index);
 			const bool forward = portal.from == polygon;
 			const PolygonId into = forward ? portal.to : portal.from;
 			Known &edge = known[index];
@@ -885,17 +1002,20 @@ Way NavigationMesh::FindWay(
 			edge = {through, crossed, into, before, search, false};
 			open.emplace(through + (glm::distance(crossed, goal) * m_leastCost), index);
 		};
-		if (polygon < m_polygons.size())
-			for (std::uint32_t one = m_firstPortal[polygon]; one < m_firstPortal[polygon + 1]; ++one)
-			{
-				const Portal &portal = m_portals[m_portalsOf[one]];
-				if (cuts.Empty() ||
-				    !cuts.m_cut.contains(portal.from == polygon ? portal.to : portal.from))
-					leave(m_portalsOf[one]);
-			}
+		if (polygon < m_polygons)
+			EachPortal(
+			    polygon,
+			    [&](std::uint32_t index)
+			    {
+				    if (!cuts.Empty())
+					    if (const Portal portal = PortalAt(index);
+					        cuts.m_cut.contains(portal.from == polygon ? portal.to : portal.from))
+						    return;
+				    leave(index);
+			    });
 		if (const auto added = cuts.m_portalsOf.find(polygon); added != cuts.m_portalsOf.end())
 			for (const std::uint32_t index : added->second)
-				leave(static_cast<std::uint32_t>(m_portals.size()) + index);
+				leave(own + index);
 	};
 
 	visit(from.polygon, from.point, 0.0, kStart);
@@ -931,7 +1051,7 @@ Way NavigationMesh::FindWay(
 	std::vector<std::pair<glm::dvec3, glm::dvec3>> edges;
 	for (const std::uint32_t index : crossed)
 	{
-		const Portal &portal = portalAt(index);
+		const Portal portal = portalAt(index);
 		const bool forward = known[index].into == portal.to;
 		const glm::dvec3 &right = forward ? portal.right : portal.left;
 		const glm::dvec3 &left = forward ? portal.left : portal.right;
@@ -971,7 +1091,7 @@ void NavigationMesh::Lines(
 		for (double step = 0.0; step < steps; ++step)
 			draw(at(step), at(step + 1.0), line);
 	};
-	const auto drawn = [&](PolygonId polygon, std::span<const Portal *const> around)
+	const auto drawn = [&](PolygonId polygon, std::span<const Portal> around)
 	{
 		const std::span<const glm::dvec3> corners = CornersOf(polygon, cuts);
 		for (std::size_t side = 0; side < corners.size(); ++side)
@@ -982,9 +1102,9 @@ void NavigationMesh::Lines(
 
 			// The stretches of it that lead on, and so what is left of it, an edge of the ground.
 			std::vector<std::pair<double, double>> open;
-			for (const Portal *pPortal : around)
-				if (const auto shared = pPortal->link == kNoLink
-				                            ? Shared(from, from + along, pPortal->right, pPortal->left)
+			for (const Portal &portal : around)
+				if (const auto shared = portal.link == kNoLink
+				                            ? Shared(from, from + along, portal.right, portal.left)
 				                            : std::nullopt)
 					open.emplace_back(
 					    DotAcross(shared->first - from, along) / length,
@@ -999,32 +1119,34 @@ void NavigationMesh::Lines(
 				reached = std::max(reached, end);
 			}
 		}
-		for (const Portal *pPortal : around)
-			if (pPortal->from == polygon)
+		for (const Portal &portal : around)
+			if (portal.from == polygon)
 			{
-				if (pPortal->link == kNoLink)
-					onGround(polygon, pPortal->right, pPortal->left, Line::Join);
+				if (portal.link == kNoLink)
+					onGround(polygon, portal.right, portal.left, Line::Join);
 				else
-					draw(pPortal->right, pPortal->left, Line::Link);
+					draw(portal.right, portal.left, Line::Link);
 			}
 	};
-	std::vector<const Portal *> around;
-	for (std::size_t index = 0; index < m_polygons.size() + cuts.m_pieces.size(); ++index)
+	std::vector<Portal> around;
+	for (std::size_t index = 0; index < m_polygons + cuts.m_pieces.size(); ++index)
 	{
 		const auto polygon = static_cast<PolygonId>(index);
 		if (cuts.m_cut.contains(polygon))
 			continue;
 		around.clear();
-		if (polygon < m_polygons.size())
-			for (std::uint32_t at = m_firstPortal[polygon]; at < m_firstPortal[polygon + 1]; ++at)
-			{
-				const Portal &portal = m_portals[m_portalsOf[at]];
-				if (!cuts.m_cut.contains(portal.from == polygon ? portal.to : portal.from))
-					around.push_back(&portal);
-			}
+		if (polygon < m_polygons)
+			EachPortal(
+			    polygon,
+			    [&](std::uint32_t at)
+			    {
+				    const Portal portal = PortalAt(at);
+				    if (!cuts.m_cut.contains(portal.from == polygon ? portal.to : portal.from))
+					    around.push_back(portal);
+			    });
 		if (const auto added = cuts.m_portalsOf.find(polygon); added != cuts.m_portalsOf.end())
 			for (const std::uint32_t portal : added->second)
-				around.push_back(&cuts.m_portals[portal]);
+				around.push_back(cuts.m_portals[portal]);
 		drawn(polygon, around);
 	}
 }
@@ -1114,12 +1236,12 @@ NavigationCuts::NavigationCuts(const NavigationMesh &mesh, std::span<const Block
 		std::vector<PolygonId> &pieces = m_cut[polygon];
 		for (std::vector<glm::dvec3> &piece : left)
 		{
-			pieces.push_back(static_cast<PolygonId>(mesh.m_polygons.size() + m_pieces.size()));
+			pieces.push_back(static_cast<PolygonId>(mesh.m_polygons + m_pieces.size()));
 			m_pieces.push_back({polygon, std::move(piece)});
 		}
 	}
 
-	const auto join = [&](const NavigationMesh::Portal &portal, bool both)
+	const auto join = [&](const NavigationPart::Portal &portal, bool both)
 	{
 		const auto index = static_cast<std::uint32_t>(m_portals.size());
 		m_portals.push_back(portal);
@@ -1151,16 +1273,15 @@ NavigationCuts::NavigationCuts(const NavigationMesh &mesh, std::span<const Block
 					    [&](const std::pair<glm::dvec3, glm::dvec3> &shared)
 					    { join({pieces[one], pieces[other], shared.first, shared.second}, true); });
 			}
-		for (std::uint32_t at = mesh.m_firstPortal[polygon]; at < mesh.m_firstPortal[polygon + 1]; ++at)
-			portals.insert(mesh.m_portalsOf[at]);
+		mesh.EachPortal(polygon, [&](std::uint32_t portal) { portals.insert(portal); });
 	}
 
 	// A one-way link is in its first polygon's list alone, so one that ends on a cut is found among the
 	// links, which are the mesh's last.
-	for (std::size_t index = mesh.m_portals.size() - mesh.m_links.size(); index < mesh.m_portals.size();
-	     ++index)
-		if (m_cut.contains(mesh.m_portals[index].to))
-			portals.insert(static_cast<std::uint32_t>(index));
+	for (auto index = mesh.PortalCount() - static_cast<std::uint32_t>(mesh.m_links.size());
+	     index < mesh.PortalCount(); ++index)
+		if (m_cut.contains(mesh.PortalAt(index).to))
+			portals.insert(index);
 
 	const auto partsOf = [&](PolygonId polygon)
 	{
@@ -1169,8 +1290,8 @@ NavigationCuts::NavigationCuts(const NavigationMesh &mesh, std::span<const Block
 	};
 	for (const std::uint32_t index : portals)
 	{
-		const NavigationMesh::Portal &portal = mesh.m_portals[index];
-		if (portal.link != NavigationMesh::kNoLink)
+		const NavigationPart::Portal portal = mesh.PortalAt(index);
+		if (portal.link != NavigationPart::kNoLink)
 		{
 			// Its ends are places, each on a piece or shut.
 			const auto holding = [&](PolygonId polygon,
@@ -1207,7 +1328,8 @@ NavigationCuts::NavigationCuts(const NavigationMesh &mesh, std::span<const Block
 }
 
 
-NavigationMeshes LoadNavigation(const Vfs::FileSystem &files, Sim::DefinitionRegistry &definitions)
+NavigationMeshes LoadNavigation(
+    const Vfs::FileSystem &files, Sim::DefinitionRegistry &definitions, PiecedMeshes *pPieced)
 {
 	RegisterTypes();
 	definitions.Load<WalkerDefinition>(kWalkersDirectory, Serialise::FormatVersion{kWalkersVersion});
@@ -1227,6 +1349,31 @@ NavigationMeshes LoadNavigation(const Vfs::FileSystem &files, Sim::DefinitionReg
 				    kWalkersDirectory, walker)};
 			const std::string name = std::format("{}/{}", place, walker);
 			const std::string directory = std::format("{}/{}", kNavigationDirectory, name);
+			if (pPieced != nullptr && !navigation.terrain.empty())
+			{
+				const auto read = [&files, name, directory, walker = *pWalker,
+				                   clusters =
+				                       std::format("{}/{}/", kTerrainCollision, navigation.terrain)](
+				                      const std::string &piece) -> std::shared_ptr<const NavigationPart>
+				{
+					if (!piece.starts_with(clusters))
+						return nullptr;
+					const std::filesystem::path cluster{piece.substr(clusters.size())};
+					const std::string path = std::format(
+					    "{}/{}{}", directory, cluster.stem().string(), kNavigationExtension);
+					const std::optional<std::vector<std::byte>> bytes = files.Read(path);
+					if (!bytes)
+						throw std::runtime_error{
+						    std::format("Navigation: no {}: content not baked", path)};
+					return std::make_shared<const NavigationPart>(
+					    name, walker, ReadNavigationPiece(*bytes, path));
+				};
+				if (files.Enumerate(directory).empty())
+					throw std::runtime_error{
+					    std::format("Navigation: nothing under {}: content not baked", directory)};
+				pPieced->emplace(name, PiecedMesh{*pWalker, navigation.links, read});
+				continue;
+			}
 			std::vector<NavigationPiece> pieces;
 			for (const std::string &path : files.Enumerate(directory))
 				if (path.ends_with(kNavigationExtension))

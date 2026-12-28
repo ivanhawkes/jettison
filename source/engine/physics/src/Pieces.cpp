@@ -102,8 +102,11 @@ void Pieces::Read(const Piece &piece, Load &load) const
 	try
 	{
 		const ShapeDefinition shape = m_read(piece.name);
-		load.entry = std::make_shared<const ShapeEntry>(
-		    BuildShape(piece.name, shape), HasMesh(shape), piece.radius, Outline(shape));
+		ShapeEntry entry{
+		    BuildShape(piece.name, shape), HasMesh(shape), piece.radius, Outline(shape), {}};
+		for (const PieceCompanion &companion : m_companions)
+			entry.beside.push_back(companion(piece.name));
+		load.entry = std::make_shared<const ShapeEntry>(std::move(entry));
 	}
 	catch (const std::exception &refused)
 	{

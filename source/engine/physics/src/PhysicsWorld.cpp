@@ -1761,6 +1761,23 @@ bool PhysicsWorld::HasShape(std::string_view name) const
 }
 
 
+std::size_t PhysicsWorld::ReadWithPieces(PieceCompanion companion)
+{
+	if (!companion)
+		throw std::invalid_argument{"Physics: nothing to read with the pieces"};
+	if (!m_pImpl->pieces)
+		throw std::logic_error{"Physics: pieces are attached before what is read with them"};
+	return m_pImpl->pieces->Accompany(std::move(companion));
+}
+
+
+std::shared_ptr<const void> PhysicsWorld::ReadWith(std::string_view piece, std::size_t companion) const
+{
+	Detail::Pieces::Piece *found = m_pImpl->pieces ? m_pImpl->pieces->Find(piece) : nullptr;
+	return found ? m_pImpl->pieces->Need(*found).beside.at(companion) : nullptr;
+}
+
+
 PieceReads PhysicsWorld::Reads() const
 {
 	return m_pImpl->pieces ? m_pImpl->pieces->Reads() : PieceReads{};

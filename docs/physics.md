@@ -171,6 +171,9 @@ The world is then part-way through a step (`SimWorld::PartWay`), from which only
 the run with the error at its next reach for the world, and `Sim::SaveGame::Of` refuses to make a save of it, so
 the last good one stays. A game checks as it starts that every piece's file is there.
 
+**Another module may have something of its own read with each piece** (`PhysicsWorld::ReadWithPieces`), on the same
+thread and kept as long: a [navigation mesh's part](ai.md#navigation-meshes) is.
+
 #### Surfaces
 
 A shape may name its `surface`, the game's own word for what it is of (`metal`, `gravel`), and so may each part of a

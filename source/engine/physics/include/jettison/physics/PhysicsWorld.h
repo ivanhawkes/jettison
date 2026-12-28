@@ -210,6 +210,10 @@ class FrameModel
 // any thread, and from several at once. Throws for one that cannot be read.
 using PieceReader = std::function<ShapeDefinition(const std::string &name)>;
 
+// Something else read with a piece, by its name, such as where one may walk on it: called as a
+// PieceReader is, once the shape is read. Null for a piece with none.
+using PieceCompanion = std::function<std::shared_ptr<const void>(const std::string &name)>;
+
 // How long before a keeper moving as it is comes near a piece that is read beside the step, in seconds:
 // the slowest read of a cluster from a disk at rest, and room.
 inline constexpr double kReadAheadSeconds = 2.0;
@@ -316,6 +320,15 @@ class PhysicsWorld final : public Sim::WorldService
 	// did before there were any. Throws std::invalid_argument for no reader, and std::logic_error the
 	// second time and as SimWorld's registrations do.
 	void AttachPieces(Sim::SimWorld &world, PieceReader read);
+
+	// Has something of the caller's read with each piece, and kept with it: by which number to ask for
+	// it. Before any piece is read. Throws std::invalid_argument for no companion, and std::logic_error
+	// before AttachPieces.
+	std::size_t ReadWithPieces(PieceCompanion companion);
+
+	// What was read with the piece, which is read as a step reads one if it is not here. Null for a
+	// name that is no piece's.
+	std::shared_ptr<const void> ReadWith(std::string_view piece, std::size_t companion) const;
 
 	// A piece of a world too large to hold whole (docs/streaming-a-world.md): a shape static bodies can
 	// name as any other, by its box in their axes, and read by that name only as a body is made of it.

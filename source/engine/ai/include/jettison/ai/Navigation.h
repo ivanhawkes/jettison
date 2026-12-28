@@ -3,6 +3,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -12,6 +13,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -191,66 +193,20 @@ struct Way
 };
 
 class NavigationCuts;
+class NavigationMesh;
 
-// Never changes once made, so any number of threads may ask it.
-class NavigationMesh
+// A piece's polygons, ready to stand in a mesh beside others: what takes time in making one, so that it
+// can be done ahead, on another thread. Never changes once made.
+class NavigationPart
 {
   public:
-	// Throws std::invalid_argument, naming the mesh, for pieces that do not go together, a tile twice,
-	// or a walker or a link that is none. A link with an end off the mesh is left out, and logged.
-	NavigationMesh(
-	    std::string_view name, const WalkerDefinition &walker, std::span<const NavigationPiece> pieces,
-	    std::span<const NavigationLink> links = {});
-
-	const WalkerDefinition &Walker() const
-	{
-		return m_walker;
-	}
-
-	std::size_t PolygonCount() const
-	{
-		return m_polygons.size();
-	}
-
-	// The definition's, by their places in it (Way::Link).
-	const std::vector<NavigationLink> &Links() const
-	{
-		return m_defined;
-	}
-
-	// The nearest place a walker's middle may be to a point at its feet, within the reach: how far
-	// across counts whole, and up or down only what is past a step. None for a point that is not
-	// finite.
-	std::optional<NavigationPlace> Nearest(
-	    const glm::dvec3 &at, double reach, const NavigationCuts &cuts) const;
-	std::optional<NavigationPlace> Nearest(const glm::dvec3 &at, double reach) const;
-
-	// The way of least cost, as A* finds it over the edges between polygons, each crossed where the
-	// straight line to the end is nearest: seldom the very shortest over open ground, and always the
-	// same. It looks at kMostEdges edges at most. Both places are Nearest's, by the same cuts; throws
-	// std::invalid_argument for others.
-	Way FindWay(
-	    const NavigationPlace &from, const NavigationPlace &to, const NavigationCuts &cuts) const;
-	Way FindWay(const NavigationPlace &from, const NavigationPlace &to) const;
-
-	static constexpr std::size_t kMostEdges = 4096;
-
-	enum class Line : std::uint8_t
-	{
-		// Where the ground ends for a walker, or something shuts it.
-		Edge,
-		// Between two polygons.
-		Join,
-		Link
-	};
-
-	// Every edge once, on the ground, for whoever draws it.
-	void Lines(
-	    const NavigationCuts &cuts,
-	    const std::function<void(const glm::dvec3 &, const glm::dvec3 &, Line)> &draw) const;
+	// Throws std::invalid_argument, naming the mesh, for a piece or a walker that is none, and a tile
+	// twice.
+	NavigationPart(std::string_view name, const WalkerDefinition &walker, const NavigationPiece &piece);
 
   private:
 	friend class NavigationCuts;
+	friend class NavigationMesh;
 
 	struct Polygon
 	{
@@ -280,6 +236,124 @@ class NavigationMesh
 		PolygonId first{0};
 		std::uint32_t count{0};
 	};
+	using TilePlace = std::pair<std::int32_t, std::int32_t>;
+
+	struct Border
+	{
+		PolygonId polygon{0};
+		glm::dvec3 from{0.0};
+		glm::dvec3 to{0.0};
+	};
+
+	// The edges along each side of a tile, by whether it runs along Z, the tile past it, and that
+	// tile's other coordinate: those of the tile before it, and of the one past it.
+	using Borders =
+	    std::map<std::tuple<bool, std::int32_t, std::int32_t>, std::array<std::vector<Border>, 2>>;
+
+	void AddTile(const NavigationTile &tile, std::string_view name);
+
+	// Joins the polygons either side of the lines, where a walker can step from one to the other.
+	template <typename Height>
+	static void Join(
+	    const Borders &borders, double step, const Height &heightAt, std::vector<Portal> &portals);
+
+	std::span<const glm::dvec3> CornersOf(PolygonId polygon) const;
+
+	// The ground's height in a polygon, or at its nearest to there.
+	double HeightAt(PolygonId polygon, double x, double z) const;
+
+	double m_cell{0.0};
+	double m_heightCell{0.0};
+	std::uint16_t m_tileCells{0};
+
+	// By a polygon's surface.
+	std::vector<double> m_costs;
+	std::vector<Polygon> m_polygons;
+	std::vector<glm::dvec3> m_corners;
+	std::vector<glm::dvec3> m_triangles;
+	std::map<TilePlace, Tile> m_tiles;
+
+	// Those of each polygon are m_portalsOf from its m_firstPortal to the next's.
+	std::vector<Portal> m_portals;
+	std::vector<std::uint32_t> m_firstPortal;
+	std::vector<std::uint32_t> m_portalsOf;
+
+	// The lines with another part's tile past them, or none.
+	Borders m_borders;
+};
+
+using NavigationParts = std::vector<std::shared_ptr<const NavigationPart>>;
+
+// Never changes once made, so any number of threads may ask it. It is of its parts, in their order, and
+// holds them rather than a copy.
+class NavigationMesh
+{
+  public:
+	// Throws std::invalid_argument, naming the mesh, for pieces that do not go together, a tile twice,
+	// or a walker or a link that is none. A link with an end off the mesh is left out, and logged.
+	NavigationMesh(
+	    std::string_view name, const WalkerDefinition &walker, std::span<const NavigationPiece> pieces,
+	    std::span<const NavigationLink> links = {});
+
+	// Of what is here now of a mesh: a link with an end off it is left out, and nothing said.
+	NavigationMesh(
+	    std::string_view name, const WalkerDefinition &walker, NavigationParts parts,
+	    std::span<const NavigationLink> links = {});
+
+	const WalkerDefinition &Walker() const
+	{
+		return m_walker;
+	}
+
+	std::size_t PolygonCount() const
+	{
+		return m_polygons;
+	}
+
+	// The definition's, by their places in it (Way::Link).
+	const std::vector<NavigationLink> &Links() const
+	{
+		return m_defined;
+	}
+
+	// The nearest place a walker's middle may be to a point at its feet, within the reach: how far
+	// across counts whole, and up or down only what is past a step. None for a point that is not
+	// finite.
+	std::optional<NavigationPlace> Nearest(
+	    const glm::dvec3 &at, double reach, const NavigationCuts &cuts) const;
+	std::optional<NavigationPlace> Nearest(const glm::dvec3 &at, double reach) const;
+
+	// The way of least cost, as A* finds it over the edges between polygons, each crossed where the
+	// straight line to the end is nearest: seldom the very shortest over open ground, and always the
+	// same. It looks at kMostEdges edges at most. Both places are Nearest's, by the same cuts, but that
+	// the end may be of kNoPolygon, a place that is not here, which the way ends as near to as it gets;
+	// throws std::invalid_argument for others.
+	Way FindWay(
+	    const NavigationPlace &from, const NavigationPlace &to, const NavigationCuts &cuts) const;
+	Way FindWay(const NavigationPlace &from, const NavigationPlace &to) const;
+
+	static constexpr std::size_t kMostEdges = 4096;
+	static constexpr PolygonId kNoPolygon = ~0U;
+
+	enum class Line : std::uint8_t
+	{
+		// Where the ground ends for a walker, or something shuts it.
+		Edge,
+		// Between two polygons.
+		Join,
+		Link
+	};
+
+	// Every edge once, on the ground, for whoever draws it.
+	void Lines(
+	    const NavigationCuts &cuts,
+	    const std::function<void(const glm::dvec3 &, const glm::dvec3 &, Line)> &draw) const;
+
+  private:
+	friend class NavigationCuts;
+
+	using Portal = NavigationPart::Portal;
+	static constexpr std::uint32_t kNoLink = NavigationPart::kNoLink;
 
 	// A link that is on the mesh, by its place among the definition's.
 	struct Linked
@@ -289,13 +363,33 @@ class NavigationMesh
 		bool both{true};
 	};
 
-	void AddTile(std::string_view name, const NavigationPiece &piece, const NavigationTile &tile);
-	void JoinTiles();
-	void AddLinks(std::string_view name, std::span<const NavigationLink> links);
-	void IndexPortals();
+	// A part, and what its first polygon and its first portal are the mesh's.
+	struct Held
+	{
+		std::shared_ptr<const NavigationPart> pPart;
+		PolygonId first{0};
+		std::uint32_t firstPortal{0};
+	};
+
+	void AddLinks(std::string_view name, bool whole);
+
+	const Held &PartOf(PolygonId polygon) const;
 
 	std::span<const glm::dvec3> CornersOf(PolygonId polygon) const;
 	std::span<const glm::dvec3> CornersOf(PolygonId polygon, const NavigationCuts &cuts) const;
+
+	// What a metre of a polygon costs.
+	double CostOf(PolygonId polygon) const;
+
+	std::uint32_t PortalCount() const
+	{
+		return m_partPortals + static_cast<std::uint32_t>(m_joins.size());
+	}
+
+	Portal PortalAt(std::uint32_t portal) const;
+
+	// Each way out of a polygon, by its number.
+	template <typename Use> void EachPortal(PolygonId polygon, const Use &use) const;
 
 	// The mesh's own polygon that one or a piece of one is.
 	PolygonId Whole(PolygonId polygon, const NavigationCuts &cuts) const;
@@ -304,36 +398,25 @@ class NavigationMesh
 	void Within(
 	    const glm::dvec3 &least, const glm::dvec3 &greatest, std::vector<PolygonId> &found) const;
 
-	// The ground's height in a polygon, or at its nearest to there.
 	double HeightAt(PolygonId polygon, double x, double z) const;
 
 	WalkerDefinition m_walker;
-	std::vector<std::string> m_surfaces;
-
-	// By a polygon's surface, and the least of them.
-	std::vector<double> m_costs;
 	double m_leastCost{1.0};
-
-	double m_cell{0.0};
-	double m_heightCell{0.0};
-	std::uint16_t m_tileCells{0};
 	double m_side{0.0};
-
-	std::vector<Polygon> m_polygons;
-	std::vector<glm::dvec3> m_corners;
-	std::vector<glm::dvec3> m_triangles;
+	std::vector<Held> m_parts;
+	std::size_t m_polygons{0};
+	std::uint32_t m_partPortals{0};
 
 	// By row and column, and the least and greatest of either.
-	std::map<std::pair<std::int32_t, std::int32_t>, Tile> m_tiles;
+	std::map<NavigationPart::TilePlace, NavigationPart::Tile> m_tiles;
 	std::pair<std::int32_t, std::int32_t> m_rows{0, 0};
 	std::pair<std::int32_t, std::int32_t> m_columns{0, 0};
 
-	// Those of each polygon are m_portalsOf from its m_firstPortal to the next's.
-	std::vector<Portal> m_portals;
+	// Between the parts, numbered after theirs, and the links last.
+	std::vector<Portal> m_joins;
+	std::unordered_map<PolygonId, std::vector<std::uint32_t>> m_joinsOf;
 	std::vector<Linked> m_links;
 	std::vector<NavigationLink> m_defined;
-	std::vector<std::uint32_t> m_firstPortal;
-	std::vector<std::uint32_t> m_portalsOf;
 };
 
 // What is shut of a mesh now, by a door or a crate: each polygon something stands on, widened by the
@@ -365,14 +448,30 @@ class NavigationCuts
 	// identifier is its place in m_pieces past the mesh's count.
 	std::map<PolygonId, std::vector<PolygonId>> m_cut;
 	std::vector<Piece> m_pieces;
-	std::vector<NavigationMesh::Portal> m_portals;
+	std::vector<NavigationPart::Portal> m_portals;
 	std::unordered_map<PolygonId, std::vector<std::uint32_t>> m_portalsOf;
 };
 
 // The meshes there are, by <place>/<walker>.
 using NavigationMeshes = std::map<std::string, std::shared_ptr<const NavigationMesh>, std::less<>>;
 
-// Loads defs/walkers and defs/navigation, and the meshes baked of them. Throws std::runtime_error
-// naming what is missing or refused.
-NavigationMeshes LoadNavigation(const Vfs::FileSystem &files, Sim::DefinitionRegistry &definitions);
+// A mesh of a terrain whose ground is in pieces (Physics::PhysicsWorld::DefinePiece): the part of each
+// is read with it, and the mesh is of those that are held (Walking).
+struct PiecedMesh
+{
+	WalkerDefinition walker;
+	std::vector<NavigationLink> links;
+
+	// By a piece's name, its collision file's. Null for one that is not of this terrain. From any
+	// thread; throws std::runtime_error for one whose file is not there.
+	std::function<std::shared_ptr<const NavigationPart>(const std::string &piece)> read;
+};
+using PiecedMeshes = std::map<std::string, PiecedMesh, std::less<>>;
+
+// Loads defs/walkers and defs/navigation, and the meshes baked of them. Given somewhere to put them,
+// those of a terrain are left to be read a piece at a time, from the files, which must then outlive
+// them. Throws std::runtime_error naming what is missing or refused.
+NavigationMeshes LoadNavigation(
+    const Vfs::FileSystem &files, Sim::DefinitionRegistry &definitions,
+    PiecedMeshes *pPieced = nullptr);
 } // namespace Jettison::Ai

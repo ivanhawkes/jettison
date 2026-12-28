@@ -1,9 +1,11 @@
 #include <jettison/ai/Walking.h>
 
 #include <jettison/ai/Types.h>
+#include <jettison/math/Vector.h>
 #include <jettison/physics/Character.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/Flight.h>
+#include <jettison/physics/Keepers.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/profile/Profile.h>
 #include <jettison/sim/Order.h>
@@ -20,6 +22,7 @@
 #include <cmath>
 #include <limits>
 #include <tuple>
+#include <utility>
 
 namespace Jettison::Ai
 {
@@ -185,9 +188,12 @@ struct Walking::Person
 	// The one it makes way for.
 	std::optional<std::size_t> asideFor;
 
+	// Put by with its ground, where it waits.
+	bool stopped{false};
+
 	bool Walks() const
 	{
-		return pMesh != nullptr && to &&
+		return pMesh != nullptr && to && !stopped &&
 		       (to->state == WalkState::Going || to->state == WalkState::Blocked);
 	}
 
@@ -283,10 +289,13 @@ Walking &Walking::Attach(
 		    if (!Sim::MayCommand(registry, command.walker, command.sender))
 			    return refuse(Sim::MakeReason(Reason::NotController));
 		    const auto *pWalker = registry.try_get<Walker>(command.walker);
+		    walking->Hold(registry);
 		    const NavigationMesh *pMesh = pWalker == nullptr ? nullptr : walking->MeshOf(*pWalker);
 		    if (pMesh == nullptr)
 			    return refuse(NoSuchMesh(pWalker == nullptr ? std::string{} : pWalker->mesh));
-		    if (!pMesh->Nearest(command.destination, kDestinationReach))
+		    if (!pMesh->Nearest(command.destination, kDestinationReach) &&
+		        !walking->Beyond(
+		            registry, *pWalker, Sim::FrameOf(registry, command.walker), command.destination))
 			    return refuse(Sim::MakeReason(Reason::NotOnMesh));
 		    WalkTo to;
 		    to.destination = command.destination;
@@ -312,12 +321,15 @@ Walking &Walking::Attach(
 	Ecs::SystemDescription system{
 	    std::string{kSystemName},
 	    Ecs::TickPhase::Simulation,
-	    Ecs::Access::Of<Walker, Blocks, Physics::Body, Physics::CharacterState, Sim::InFrame>()
+	    Ecs::Access::Of<
+	        Walker, Blocks, Physics::Body, Physics::CharacterState, Physics::Piece, Physics::Stopped,
+	        Sim::InFrame>()
 	        .Writing<WalkTo, Physics::CharacterControls, Sim::Transform, Sim::EventQueue>(),
 	    {std::string{Spatial::FrameIndices::kSystemName}},
 	    [walking, &world](entt::registry & /*registry*/, double /*fixedStep*/)
 	    { walking->Step(world); }};
 	system.before = {std::string{Physics::kFlightSystemName}};
+	system.afterIfRegistered = {std::string{Physics::kKeepersSystemName}};
 	world.RegisterSystem(
 	    std::move(system), {.next = [](const Sim::SimWorld &target)
 	                        {
@@ -330,10 +342,90 @@ Walking &Walking::Attach(
 }
 
 
+Walking &Walking::Attach(
+    Sim::SimWorld &world, Physics::PhysicsWorld &physics, const Spatial::FrameIndices &indices,
+    NavigationMeshes meshes, PiecedMeshes pieced)
+{
+	Walking &walking = Attach(world, std::as_const(physics), indices, std::move(meshes));
+	if (pieced.empty())
+		return walking;
+	for (const auto &[name, mesh] : pieced)
+		walking.m_held.emplace(name, Held{mesh, {}, nullptr});
+
+	// A part a mesh, in the order of m_held.
+	walking.m_companion = physics.ReadWithPieces(
+	    [pieced = std::move(pieced)](const std::string &piece)
+	    {
+		    auto parts = std::make_shared<NavigationParts>();
+		    for (const auto &[name, mesh] : pieced)
+			    parts->push_back(mesh.read(piece));
+		    return parts;
+	    });
+	return walking;
+}
+
+
+void Walking::Hold(const entt::registry &registry)
+{
+	if (m_held.empty())
+		return;
+	std::vector<std::pair<std::string_view, std::shared_ptr<const NavigationParts>>> here;
+	for (const auto [entity, piece, body] :
+	     registry.view<const Physics::Piece, const Physics::Body>().each())
+		if (piece.held)
+			here.emplace_back(
+			    body.shape, std::static_pointer_cast<const NavigationParts>(
+			                    m_physics.ReadWith(body.shape, m_companion)));
+	std::ranges::sort(here);
+
+	// One in two frames is one part.
+	const auto again = std::ranges::unique(here);
+	here.erase(again.begin(), again.end());
+	std::size_t index = 0;
+	for (auto &[name, held] : m_held)
+	{
+		NavigationParts parts;
+		for (const auto &[piece, read] : here)
+			if (read && (*read)[index])
+				parts.push_back((*read)[index]);
+		++index;
+		if (held.pMesh && parts == held.parts)
+			continue;
+		held.pMesh =
+		    std::make_shared<const NavigationMesh>(name, held.mesh.walker, parts, held.mesh.links);
+		held.parts = std::move(parts);
+		std::erase_if(
+		    m_shut, [&](const auto &shut) { return std::get<std::string>(shut.first) == name; });
+	}
+}
+
+
+bool Walking::Beyond(
+    const entt::registry &registry, const Walker &walker, std::uint64_t frame,
+    const glm::dvec3 &place) const
+{
+	if (walker.on != entt::null || !m_held.contains(walker.mesh) || !Math::IsFinite(place))
+		return false;
+	for (const auto [entity, piece, body, at] :
+	     registry.view<const Physics::Piece, const Physics::Body, const Sim::Transform>().each())
+	{
+		if (piece.held || Sim::FrameOf(registry, entity) != frame)
+			continue;
+		const auto [least, greatest] = m_physics.ShapeBounds(body.shape);
+		const glm::dvec3 local = glm::conjugate(at.orientation) * (place - at.position);
+		if (local.x >= least.x && local.x <= greatest.x && local.z >= least.z && local.z <= greatest.z)
+			return true;
+	}
+	return false;
+}
+
+
 const NavigationMesh *Walking::MeshOf(const Walker &walker) const
 {
-	const auto found = m_meshes.find(walker.mesh);
-	return found == m_meshes.end() ? nullptr : found->second.get();
+	if (const auto found = m_meshes.find(walker.mesh); found != m_meshes.end())
+		return found->second.get();
+	const auto held = m_held.find(walker.mesh);
+	return held == m_held.end() ? nullptr : held->second.pMesh.get();
 }
 
 
@@ -344,6 +436,7 @@ void Walking::Step(Sim::SimWorld &world)
 	const auto walks = registry.view<const Walker, const WalkTo>();
 	if (walks.begin() == walks.end())
 		return;
+	Hold(registry);
 	std::vector<Person> people = People(registry);
 	const std::uint64_t step = world.Clock().Step();
 	for (Person &person : people)
@@ -375,7 +468,8 @@ void Walking::Step(Sim::SimWorld &world)
 
 
 		// Across, as one that falls gets no further.
-		if (glm::length(Across(person.feet - to.mark)) >= kMovedOn || person.StandsAside())
+		if (glm::length(Across(person.feet - to.mark)) >= kMovedOn || person.StandsAside() ||
+		    person.stopped)
 		{
 			to.mark = person.feet;
 			to.marked = step;
@@ -417,6 +511,7 @@ std::vector<Walking::Person> Walking::People(const entt::registry &registry) con
 		if (person.pWalker == nullptr)
 			continue;
 		person.pMesh = MeshOf(*person.pWalker);
+		person.stopped = registry.all_of<Physics::Stopped>(entity);
 		if (const auto *pTo = registry.try_get<const WalkTo>(entity))
 			person.to = *pTo;
 	}
@@ -435,9 +530,9 @@ void Walking::MakeWay(std::vector<Person> &people, std::uint64_t step) const
 		for (std::size_t index = 0; index < people.size(); ++index)
 		{
 			Person &other = people[index];
-			if (index == first || other.pMesh == nullptr || !other.to || other.asideFor ||
-			    other.to->end == WalkEnd::Aside || other.to->state == WalkState::AtLink ||
-			    !held.SameGround(other))
+			if (index == first || other.pMesh == nullptr || !other.to || other.stopped ||
+			    other.asideFor || other.to->end == WalkEnd::Aside ||
+			    other.to->state == WalkState::AtLink || !held.SameGround(other))
 				continue;
 			const glm::dvec3 off = other.feet - held.feet;
 			const double reach = held.Reach(other) + kClear;
@@ -526,10 +621,18 @@ void Walking::LookForWays(Sim::SimWorld &world, std::vector<Person> &people)
 			const std::optional<NavigationPlace> from = mesh.Nearest(person.feet, kOffMesh, cuts);
 			if (!from)
 				return {};
+			const glm::dvec3 &destination = person.to->destination;
+
+			// Asked first, or the edge of what is held would do for a place just past it.
 			const std::optional<NavigationPlace> to =
-			    mesh.Nearest(person.to->destination, kOffMesh, cuts);
+			    Beyond(registry, *person.pWalker, person.frame, destination)
+			        ? NavigationPlace{NavigationMesh::kNoPolygon, destination}
+			        : mesh.Nearest(destination, kOffMesh, cuts);
 			Found found;
-			found.way = to ? mesh.FindWay(*from, *to, cuts) : Way{{from->point}, 0.0, false, {}};
+			if (to)
+				found.way = mesh.FindWay(*from, *to, cuts);
+			else
+				found.way = Way{{from->point}, 0.0, false, {}};
 			if (glm::length(Across(from->point - person.feet)) > kStrayed)
 				found.onto = from->point;
 			return found;

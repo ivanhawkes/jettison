@@ -4,6 +4,7 @@
 #include <jettison/ai/Walking.h>
 #include <jettison/math/Random.h>
 #include <jettison/physics/Character.h>
+#include <jettison/physics/Keepers.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/sim/Events.h>
 #include <jettison/sim/SimWorld.h>
@@ -19,8 +20,10 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <memory>
 #include <numeric>
 #include <string>
@@ -46,6 +49,47 @@ constexpr float kHalfHeight = 0.65f;
 // The deck crosses its frame along x as it turns about its up.
 constexpr double kDeckSpeed = 3.0;
 constexpr double kDeckTurn = 0.3;
+
+// Land in pieces along X, each so many metres a side and with its top at 0.
+constexpr int kPieces = 4;
+constexpr float kSide = 32.0f;
+const std::string kLand = "land/person";
+
+
+std::string PieceName(int piece)
+{
+	return "land-" + std::to_string(piece);
+}
+
+
+Physics::ShapeDefinition PieceShape()
+{
+	return Solid({kSide / 2.0f, -0.25f, kSide / 2.0f}, {kSide / 2.0f, 0.25f, kSide / 2.0f});
+}
+
+
+// Baked a piece at a time, each looking at its neighbours, as a terrain's clusters are.
+Ai::PiecedMeshes LandMeshes()
+{
+	static const std::map<std::string, std::shared_ptr<const Ai::NavigationPart>> parts = []
+	{
+		constexpr float kHalf = kSide * kPieces / 2.0f;
+		std::vector<Bake::GroundTriangle> ground;
+		Bake::AddSolid(
+		    "land", Solid({kHalf, -0.25f, kSide / 2.0f}, {kHalf, 0.25f, kSide / 2.0f}), {}, {}, ground);
+		std::map<std::string, std::shared_ptr<const Ai::NavigationPart>> made;
+		for (int piece = 0; piece < kPieces; ++piece)
+			made.emplace(
+			    PieceName(piece),
+			    std::make_shared<const Ai::NavigationPart>(
+			        kLand, Ai::WalkerDefinition{},
+			        Bake::BakePiece(
+			            PieceName(piece), {}, ground, {0, piece, 1, 1, double{kSide}}, Serially)));
+		return made;
+	}();
+	return {{kLand, {{}, {}, [](const std::string &piece) { return parts.at(piece); }}}};
+}
+
 
 class Ground final : public Physics::FrameModel
 {
@@ -89,6 +133,50 @@ struct Fixture
 		whole.kind = Physics::ShapeKind::Compound;
 		whole.parts = place;
 		physics.DefineShape("place", whole);
+	}
+
+
+	// The land, of which only what keepers hold is there.
+	Fixture()
+	{
+		physics.AttachPieces(world, [](const std::string & /*piece*/) { return PieceShape(); });
+		physics.AttachKeepers(world);
+		Ai::Walking::Attach(world, physics, indices, {}, LandMeshes());
+		physics.DefineFrame(kRoom, std::make_unique<Ground>());
+		Physics::ShapeDefinition person;
+		person.kind = Physics::ShapeKind::Capsule;
+		person.radius = kRadius;
+		person.halfHeight = kHalfHeight;
+		physics.DefineShape("person", person);
+		for (int piece = 0; piece < kPieces; ++piece)
+			physics.DefinePiece(PieceName(piece), {0.0f, -0.5f, 0.0f}, {kSide, 0.0f, kSide});
+	}
+
+
+	void BuildLand()
+	{
+		for (int piece = 0; piece < kPieces; ++piece)
+			world.Registry().emplace<Physics::Piece>(Add(
+			    Physics::BodyKind::Static, PieceName(piece), kRoom, {double{kSide} * piece, 0.0, 0.0}));
+	}
+
+
+	entt::entity Keep(double x)
+	{
+		entt::registry &registry = world.Registry();
+		const entt::entity keeper = registry.create();
+		registry.emplace<Sim::Transform>(keeper, Sim::Transform{{x, 0.0, double{kSide} / 2.0}});
+		registry.emplace<Sim::InFrame>(keeper, kRoom);
+		registry.emplace<Physics::Keeper>(keeper, 4.0, 12.0);
+		return keeper;
+	}
+
+
+	std::ptrdiff_t PiecesHeld() const
+	{
+		return std::ranges::count_if(
+		    world.Registry().view<const Physics::Piece>().each(),
+		    [](const auto &each) { return std::get<1>(each).held; });
 	}
 
 
@@ -566,6 +654,112 @@ TEST_CASE("Walking: the same to the bit on any number of threads, and saved on t
 		CHECK(loaded.world.StateHash() == first.world.StateHash());
 		CHECK(play(loaded, saved, kSteps) == hash);
 	}
+}
+
+
+TEST_CASE("Walking: a keeper walks the length of land it holds a piece or two of, saved on the way")
+{
+	const auto start = [](Fixture &fixture)
+	{
+		fixture.BuildLand();
+		const entt::entity person = fixture.Person({4.0, 0.0, 16.0});
+		fixture.world.Registry().get<Ai::Walker>(person).mesh = kLand;
+		fixture.world.Registry().emplace<Physics::Keeper>(person, 4.0, 12.0);
+
+		// Over ground that is not held, as none is yet.
+		fixture.Send(person, {124.0, 0.0, 20.0});
+		return person;
+	};
+	Fixture whole;
+	const entt::entity person = start(whole);
+	std::vector<std::uint64_t> hashes;
+	std::vector<std::vector<std::byte>> saves;
+	std::vector<std::size_t> changes;
+	std::ptrdiff_t held = 0;
+	std::ptrdiff_t most = 0;
+	while (whole.arrived.empty() && hashes.size() < 9000)
+	{
+		saves.push_back(whole.world.Save());
+		whole.Step();
+		hashes.push_back(whole.world.StateHash());
+		if (const std::ptrdiff_t now = whole.PiecesHeld(); now != std::exchange(held, now))
+			changes.push_back(hashes.size() - 1);
+		most = std::max(most, held);
+	}
+	MESSAGE(
+	    "arrived after ", hashes.size(), " steps, and what is held changed ", changes.size(), " times");
+	CHECK(whole.arrived == std::vector{person});
+	CHECK(whole.blocked.empty());
+	CHECK(whole.refused.empty());
+	CHECK(most == 2);
+	CHECK(changes.size() == 7);
+	CHECK(Across(whole.Feet(person), {124.0, 0.0, 20.0}) < 0.5);
+
+	// From just before and just after each change, and on through the next.
+	for (const std::size_t change : changes)
+		for (const std::size_t from : {change, change + 1})
+		{
+			CAPTURE(from);
+			Fixture loaded;
+			loaded.world.SetWorkerThreads(3);
+			loaded.world.Load(saves[from]);
+			std::size_t alike = 0;
+			const std::size_t to = std::min(from + 1500, hashes.size());
+			for (std::size_t step = from; step < to; ++step)
+			{
+				loaded.Step();
+				alike += loaded.world.StateHash() == hashes[step] ? 1 : 0;
+			}
+			CHECK(alike == to - from);
+		}
+}
+
+
+TEST_CASE("Walking: to the edge of what is held and no farther, and on once more is")
+{
+	Fixture fixture;
+	fixture.BuildLand();
+	const entt::entity keeper = fixture.Keep(10.0);
+	const entt::entity person = fixture.Person({4.0, 0.0, 16.0});
+	fixture.world.Registry().get<Ai::Walker>(person).mesh = kLand;
+	fixture.Step();
+	REQUIRE(fixture.PiecesHeld() == 1);
+
+	// Past the edge by less than a walker looks for its mesh from, which is not to have arrived.
+	fixture.Send(person, {34.0, 0.0, 16.0});
+	fixture.Run(40.0);
+	CHECK(fixture.arrived.empty());
+	CHECK(fixture.refused.empty());
+	CHECK(fixture.blocked.empty());
+
+	// Put by there, its body's reach and a metre from ground that is not held.
+	CHECK(fixture.world.Registry().all_of<Physics::Stopped>(person));
+	CHECK(fixture.Feet(person).x > 30.0);
+	CHECK(fixture.Feet(person).x < 32.0);
+	const auto place = [&](double x)
+	{ fixture.world.Registry().get<Sim::Transform>(keeper).position.x = x; };
+	place(32.0);
+	CHECK(fixture.UntilArrived({person}, 10.0));
+
+	// On its way with nobody by, it waits, for longer than one held up does before it says so.
+	fixture.Send(person, {60.0, 0.0, 16.0});
+	fixture.Run(3.0);
+	place(120.0);
+	fixture.Run(1.0);
+	REQUIRE(fixture.world.Registry().all_of<Physics::Stopped>(person));
+	const glm::dvec3 waits = fixture.Feet(person);
+	fixture.Run(20.0);
+	CHECK(fixture.Feet(person) == waits);
+	CHECK(fixture.blocked.empty());
+	CHECK(fixture.Walk(person).state == WalkState::Going);
+	place(40.0);
+	CHECK(fixture.UntilArrived({person}, 30.0));
+	CHECK(fixture.blocked.empty());
+
+	// Off the land altogether is a place that is none, held or not.
+	fixture.Send(person, {60.0, 0.0, 60.0});
+	fixture.Step();
+	CHECK(fixture.refused == std::vector{Sim::MakeReason(Ai::Reason::NotOnMesh)});
 }
 
 

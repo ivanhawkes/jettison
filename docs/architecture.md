@@ -207,6 +207,7 @@ flowchart TB
     host --> script
     net --> math
     net --> serialise
+        physics --> jobs
     physics --> platform
     physics --> profile
     physics --> sim
@@ -374,6 +375,7 @@ module and touch no engine state, but for the world's workers, which read the wo
 | Thread | Owner | What it does |
 | --- | --- | --- |
 | The I/O worker | `Jobs::IoWorker` | Reads files and decodes assets for `resource`, one item at a time. Completions run on the main thread, in `Drain()`, once a frame. |
+| The pieces' reader | `physics`, a `Jobs::IoWorker` a world with [keepers](physics.md#keepers) | Reads and builds the ground a keeper will soon be near, and what is read with it. Whatever it has or has not done, the step's results are the same. |
 | The stepping thread | The shell (`StepThread`), where the game asks for it (`Game::StepsBesideFrame`) and no script is loaded | Runs a frame's steps while the main thread draws the snapshots before them; the main thread waits for it at the next frame's start, or as anything reaches the world (`Shell::World`), before it reads the world, so the world is never read part-way through a step. |
 | Jolt's pool | `physics` (`JPH::JobSystemThreadPool`), as many as `PhysicsSettings::threads`, none by default | Share out a world's step, the main thread taking jobs too and waiting for it; asleep between steps. Jolt's contact callbacks come from them, recorded under a lock and kept by a total order, so the result is the same on any number ([physics](physics.md#determinism-and-saves)). |
 | The script watchdog | `script` (`ScriptHost.cpp`) | Terminates a script call that runs past its time limit. |

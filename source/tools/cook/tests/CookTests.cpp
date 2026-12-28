@@ -5798,6 +5798,26 @@ TEST_CASE("Navigation meshes are baked of what is cooked, and again only where t
 	CHECK(way.cost < 46.0);
 	CHECK_FALSE(pMesh->Nearest({16.0, 6.7, 16.0}, 1.0));
 
+	// A part a cluster, by the name of its collision file, and of the parts the same mesh.
+	{
+		Vfs::FileSystem files;
+		files.AddMount({"base", hills.fixture.output, false});
+		Sim::DefinitionRegistry definitions{files};
+		Ai::PiecedMeshes pieced;
+		CHECK(Ai::LoadNavigation(files, definitions, &pieced).size() == 1);
+		REQUIRE(pieced.size() == 1);
+		const Ai::PiecedMesh &mesh = pieced.at("hills/person");
+		CHECK(mesh.read("collision/terrain/moon/r0-c0.collision") == nullptr);
+		CHECK_THROWS_AS(mesh.read("collision/terrain/hills/r5-c0.collision"), std::runtime_error);
+		const Ai::NavigationMesh parts{
+		    "hills/person",
+		    mesh.walker,
+		    {mesh.read("collision/terrain/hills/r-1-c0.collision"),
+		     mesh.read("collision/terrain/hills/r0-c0.collision")}};
+		CHECK(parts.PolygonCount() == pMesh->PolygonCount());
+		CHECK(parts.FindWay(*from, *to).cost == way.cost);
+	}
+
 	// A bump far from the join is one cluster's; one by it is both's, though the collision file of one
 	// alone may have changed.
 	hills.Write(8, 12);

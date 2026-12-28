@@ -3,8 +3,10 @@
 #include <entt/entt.hpp>
 #include <glm/vec3.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -196,6 +198,15 @@ class Walking
 	    Sim::SimWorld &world, const Physics::PhysicsWorld &physics,
 	    const Spatial::FrameIndices &indices, NavigationMeshes meshes);
 
+	// Has meshes beside those of the world's pieces that are held: each read with its piece, and the
+	// mesh made again as what is held changes, of it alone, so that walking is as much the state's as
+	// ever. A walker may be sent over ground that is not held, and goes as near as it gets until it is;
+	// one that is put by (Physics::Stopped) waits, and is not blocked. Pieces are attached to the
+	// physics world, and none is read yet.
+	static Walking &Attach(
+	    Sim::SimWorld &world, Physics::PhysicsWorld &physics, const Spatial::FrameIndices &indices,
+	    NavigationMeshes meshes, PiecedMeshes pieced);
+
 	const NavigationMeshes &Meshes() const
 	{
 		return m_meshes;
@@ -212,9 +223,25 @@ class Walking
 		NavigationCuts cuts;
 	};
 
+	// A mesh of pieces, and what of it is held.
+	struct Held
+	{
+		PiecedMesh mesh;
+		NavigationParts parts;
+		std::shared_ptr<const NavigationMesh> pMesh;
+	};
+
 	Walking(
 	    const Physics::PhysicsWorld &physics, const Spatial::FrameIndices &indices,
 	    NavigationMeshes meshes);
+
+	// Makes again each mesh of pieces that others are held of than it is made of.
+	void Hold(const entt::registry &registry);
+
+	// Whether the place, in its mesh's axes, is over a piece of the walker's ground that is not held.
+	bool Beyond(
+	    const entt::registry &registry, const Walker &walker, std::uint64_t frame,
+	    const glm::dvec3 &place) const;
 
 	void Step(Sim::SimWorld &world);
 
@@ -235,6 +262,11 @@ class Walking
 	const Physics::PhysicsWorld &m_physics;
 	const Spatial::FrameIndices &m_indices;
 	NavigationMeshes m_meshes;
+	std::map<std::string, Held, std::less<>> m_held;
+
+	// By what number physics has their parts (Physics::PhysicsWorld::ReadWith).
+	std::size_t m_companion{0};
+
 
 	// By a mesh, the entity it is under, and the frame.
 	std::map<std::tuple<std::string, entt::entity, std::uint64_t>, Shut> m_shut;
