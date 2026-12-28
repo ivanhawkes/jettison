@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 #
-# A Claude Code session in this repository, recorded with asciinema to ~/asciinema/jettison-NNNN.cast,
-# numbered one past the highest recording there (jettison-0000.cast first). The session is named
-# jettison-NNNN after its recording, so the two can be matched later. Recordings stay outside the
-# repository.
+# A Claude Code session in this repository, recorded with asciinema to
+# ~/projects/jettison-asciinema/jettison-NNNN.cast, numbered one past the highest recording there. The
+# session is named jettison-NNNN after its recording, so the two can be matched later. Recordings stay
+# outside the repository.
 #
 #   scripts/record-claude.sh [claude arguments...]
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-directory="$HOME/asciinema"
-mkdir -p "$directory"
+directory="$HOME/projects/jettison-asciinema"
+# Not made here: numbering in a new, empty folder would start again at 0000.
+[[ -d "$directory" ]] || {
+    echo "record-claude: no $directory: move ~/asciinema there first" >&2
+    exit 1
+}
 
 next=0
 shopt -s nullglob
