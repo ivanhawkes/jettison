@@ -43,7 +43,8 @@ struct TreePart
 
 // The raw GLB of the tree a glTF's scene is, for CookModel: its parts the meshes of its nodes, each
 // node a place of one, at rest, whatever bones they hang from. The far mesh is all of them merged, by
-// the meshes of the far- nodes where there are any. Throws std::runtime_error naming the source for a
+// the meshes of the far- nodes where there are any, and a warning is logged where they have not the
+// area of those they stand for. Throws std::runtime_error naming the source for a
 // mesh with no normals or an attribute the parts do not keep (all but one set of texture coordinates
 // and one of colours), a place not of one scale, a far- node naming no part, or an image within the
 // file.

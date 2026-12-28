@@ -20,6 +20,8 @@
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 
+#include "GeometryLog.h"
+#include <jettison/core/Log.h>
 #include <jettison/geometry/GltfBuilder.h>
 
 namespace Jettison::Geometry
@@ -30,6 +32,9 @@ constexpr std::string_view kInstancing = "EXT_mesh_gpu_instancing";
 
 // How far a place's scales along its axes may be from each other, as a share.
 constexpr float kScaleTolerance = 0.01f;
+
+// How far the area of a tree far off may be from its parts', as a share, before the cook warns.
+constexpr double kAreaTolerance = 0.1;
 
 // The triangles of one material of a mesh.
 struct Surface
@@ -169,6 +174,22 @@ std::vector<Surface> SurfacesOf(const GltfFile &source, std::size_t mesh)
 }
 
 
+double AreaOf(const std::vector<Surface> &surfaces)
+{
+	double area = 0.0;
+	for (const Surface &surface : surfaces)
+		for (std::size_t corner = 0; corner + 2 < surface.indices.size(); corner += 3)
+		{
+			const glm::vec3 &first = surface.positions.at(surface.indices[corner]);
+			area += 0.5 * double{glm::length(
+			                  glm::cross(
+			                      surface.positions.at(surface.indices[corner + 1]) - first,
+			                      surface.positions.at(surface.indices[corner + 2]) - first))};
+		}
+	return area;
+}
+
+
 // The surfaces at a place, each into that of its material, which it is merged with.
 void Merge(std::vector<Surface> &into, const std::vector<Surface> &surfaces, const TreePlace &place)
 {
@@ -275,16 +296,30 @@ std::vector<std::byte> WriteTree(const GltfFile &source)
 	GltfBuilder builder{out};
 
 	std::vector<Surface> merged;
+	double area = 0.0;
+	double farArea = 0.0;
 	for (const auto &[mesh, places] : parts)
 	{
 		const auto found = far.find(std::string_view{asset.meshes[mesh].name});
+		const double partArea = AreaOf(SurfacesOf(source, mesh));
 		const std::vector<Surface> surfaces =
 		    SurfacesOf(source, found == far.end() ? mesh : found->second);
 		if (found != far.end())
 			far.erase(found);
 		for (const TreePlace &place : places)
+		{
 			Merge(merged, surfaces, place);
+			area += partArea * place.scale * place.scale;
+			farArea += AreaOf(surfaces) * place.scale * place.scale;
+		}
 	}
+	if (std::abs(farArea - area) > kAreaTolerance * area)
+		Core::Log(
+		    Core::Severity::Warning, kGeometry,
+		    "Tree {}: its parts are {:.1f} m2 and what stands for them far off, which rays meet, "
+		    "{:.1f}: "
+		    "the light under it is wrong by as much; make its leaves {:.2f} times as large",
+		    source.Name(), area, farArea, std::sqrt(area / std::max(farArea, 1e-9)));
 	if (!far.empty())
 		throw Error(source, std::format("node {}{} names no part", kFarNodePrefix, far.begin()->first));
 

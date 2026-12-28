@@ -87,7 +87,8 @@ A beech some 11 m tall and 10 across, made whole by `scripts/make-tree-models.py
 | Twig | 85 | 708 | 36 |
 | The tree | | 628,605 | 28,624 |
 
-A leaf is ten triangles, folded along its rib, and two far off, where one in six is left and is 2.3 times as large. The finest triangles merged into one mesh would be 30.4 MB before the
+A leaf is ten triangles, folded along its rib, and two far off, where one in six is left, as much larger as has them cover what all did: 2.7 to 2.8 times. The script works that out, and refuses a tree
+whose leaves far off are out by more than a tenth of its 219 m² (J178). For a tree of another tool's the cook warns of it, and says by how much: rays and the light under the tree go by the far leaves. The finest triangles merged into one mesh would be 30.4 MB before the
 cook. The source is 1.2 MB, and cooked it is 5.5 MB: 1.7 of vertices and 3.8 of meshlets, the most of both the merged mesh's.
 
 **What is wrong with it:** a wood of it [costs more than it may](rendering.md#trees) (J173).

@@ -2,7 +2,7 @@
 
 An investigation of 2026-12-28, asked for by the user: the dense wood looks a little dark, is that a lack of bounced light, and what does its light cost?
 Nothing here is built. What came of it is [J177](kanban/01-to-do/rendering/p4-ft-j177-a-woods-own-light.md),
-[J178](kanban/01-to-do/rendering/p2-is-j178-merged-trees-let-too-much-light-in.md) and [J179](kanban/01-to-do/rendering/p6-ft-j179-a-volume-of-light.md).
+[J178](kanban/03-done/rendering/p2-is-j178-merged-trees-let-too-much-light-in.md) and [J179](kanban/01-to-do/rendering/p6-ft-j179-a-volume-of-light.md).
 
 ## The answer
 
@@ -123,7 +123,7 @@ Micromaps would not help, as a leaf is triangles and has no cut-out. A merged tr
 
 The height term, d: as near the reference as the volume, still, with nothing to keep up, and it works on any card.
 
-1. **[J178](kanban/01-to-do/rendering/p2-is-j178-merged-trees-let-too-much-light-in.md), first:** the merged tree covers as much as the tree. Shadows are wrong without it, whatever else is done.
+1. **[J178](kanban/03-done/rendering/p2-is-j178-merged-trees-let-too-much-light-in.md), first:** the merged tree covers as much as the tree. Shadows are wrong without it, whatever else is done.
 2. **[J177](kanban/01-to-do/rendering/p4-ft-j177-a-woods-own-light.md):** the height term, the scene's exposure, and occlusion by the screen's samples under trees.
 3. **[J179](kanban/01-to-do/rendering/p6-ft-j179-a-volume-of-light.md), later,** once fog wants light in the air: the volume, which takes the height term's place where it is on.
 

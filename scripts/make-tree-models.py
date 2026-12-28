@@ -56,9 +56,9 @@ LEAF_LONG, LEAF_WIDE, LEAF_FOLD, LEAF_HANG = 0.096, 0.066, 0.30, 0.16
 LEAF_EDGE = ((0.10, 0.27), (0.29, 0.46), (0.55, 0.47), (0.80, 0.27))
 # How much of a leaf's normal is the way out of its branch, which makes light fall softly on a crown.
 ROUND = 0.35
-# Near, and as what stands for the tree far off: of so many leaves one is kept, and how much larger, so that they
-# cover as much.
-LEAF_LEVELS = ((1, 1.0), (6, 2.3))
+# Near, and as what stands for the tree far off: of so many leaves one is kept, made as much larger as has them cover
+# what all of them do (branch).
+LEAF_KEPT = (1, 6)
 # The same: the length of wood a side of a tube is wide at most, its most sides, and which rings are kept.
 WOOD_LEVELS = ((0.055, 24, 1), (0.18, 8, 4))
 # Wood thinner than this at its root has a third of the rings, since no one sees it bend.
@@ -95,6 +95,15 @@ class Shape:
     def face(self, material, *corners):
         self.faces.append(corners)
         self.slots.append((BARK, LEAF).index(material))
+
+    def leaf_area(self):
+        """In square metres, one side of each."""
+        leaf = (BARK, LEAF).index(LEAF)
+        corners = np.array([face for face, slot in zip(self.faces, self.slots) if slot == leaf])
+        if not len(corners):
+            return 0.0
+        a, b, c = np.moveaxis(np.array(self.places)[corners], 1, 0)
+        return 0.5 * float(np.linalg.norm(np.cross(b - a, c - a), axis=-1).sum())
 
     def tube(self, spine, radii, level, tint, holds=None, flare=None, tip=True):
         """Wood along a spine, its bark's repeats whole round it and as long as they are broad."""
@@ -211,8 +220,7 @@ def stem(rng, root, way, up, long, step, hang, zigzag):
 def branch(seed, long, offshoots, reach, hang, lift, rolled):
     """A branch part, near and far: a stem, offshoots to either side of it in turn, offshoots of the longest of
     those, and leaves all along, to either side in turn, in flat layers as a beech holds them."""
-    levels = []
-    for level, (keep, larger) in enumerate(LEAF_LEVELS):
+    def made(level, larger):
         rng = random.Random(seed)
         shape = Shape()
         wood, leaves = [], []
@@ -260,11 +268,13 @@ def branch(seed, long, offshoots, reach, hang, lift, rolled):
             if radii[0] >= BRANCH_LEAST[level]:
                 shape.tube([p for p in places], radii, level, twig_tint, tip=False)
         for index, (root, way, up, size, tint, cell, curl) in enumerate(leaves):
-            if index % keep == 0:
+            if index % LEAF_KEPT[level] == 0:
                 shape.leaf(root, way, up, size * larger, level, tint, middle, cell, curl)
-        levels.append(shape)
-    print(f'  {len(leaves)} leaves')
-    return levels
+        print(f'  {len(leaves[::LEAF_KEPT[level]])} leaves, {larger:.2f} times as large, {shape.leaf_area():.2f} m2')
+        return shape
+
+    near = made(0, 1.0)
+    return [near, made(1, math.sqrt(near.leaf_area() / made(1, 1.0).leaf_area()))]
 
 
 # Each: its name, and its seed, length, offshoots, their length, how it hangs, how it lifts and how it is rolled.
@@ -575,8 +585,12 @@ def make_tree():
     for name, shapes, times in counts:
         print(f'{name}: {times} placed, triangles {[len(each.faces) for each in shapes]}, {len(shapes[0].places)} vertices')
     print(f'The tree: {len(tree.places)} places, {len(tree.bones)} bones, {whole} triangles near, {far} far')
-    # What the card asks of it (docs/kanban, J173), before a file is written.
+    scales = [sum(matrix.to_scale().x ** 2 for part, _, matrix in tree.places if part == index) for index in range(len(PARTS))]
+    leaves = [sum(shapes[level].leaf_area() * scale for (_, shapes, _), scale in zip(counts[1:], scales)) for level in (0, 1)]
+    print(f'  {leaves[0]:.1f} m2 of leaves near, {leaves[1]:.1f} far')
+    # What the cards ask of it (docs/kanban, J173 and J178), before a file is written.
     assert 150000 <= whole <= 650000 and far <= 30000 and 8 <= len(tree.bones) <= 16
+    assert abs(leaves[1] / leaves[0] - 1.0) < 0.1
 
     meshes, coarse = {}, []
     for name, (near, distant), _ in counts:

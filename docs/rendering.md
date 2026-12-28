@@ -2594,7 +2594,7 @@ A [tree](trees.md#a-trees-file) is one draw on the CPU, of the one mesh it is fa
   by [meshlets](#drawing-meshlets) with a row of workgroups for each time the part stands in each tree. The task stage culls a row's meshlets, and the mesh stage
   puts them, by the place it reads from the part's own meshlet buffer (`TreePlaceAt`). So nothing is kept a branch for each tree, and the order drawn is fixed. Their cut is twice
   as coarse as other models' (`kTreeCut`), and so is the one mesh's: among so many leaves it is not seen from within, and from far off they are a little larger.
-- **Far off, by [its pictures](#pictures-of-trees),** a square a tree. They take over where the one mesh's leaves would be 4 to 3 pixels across (`TreePartsShare`), 36 to 47 m off
+- **Far off, by [its pictures](#pictures-of-trees),** a square a tree. They take over where the one mesh's leaves would be 4.7 to 3.5 pixels across (`TreePartsShare`), 36 to 47 m off
   at 1440p, the two dithered into each other as [levels](#fading-in-what-loads-late) are.
 - **Rays and the cascades meet the one mesh** at any distance: one structure a kind, one instance a tree. It goes on simplifying as a tree of leaves (`leaves`) down to a few triangles.
   What rays start from a part or a picture is lifted by how large the mesh's leaves are (`Model::m_grain`), or the tree would shade itself where the two differ.

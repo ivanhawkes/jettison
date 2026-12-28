@@ -74,8 +74,8 @@ double ProjectedError(double error, const Math::DSphere &sphere, const LodSelect
 
 // How large on the screen the leaves of a tree far off are, in pixels, where its parts take over from
 // it whole, and where they begin to.
-inline constexpr double kTreePartsWhole = 4.0;
-inline constexpr double kTreePartsFrom = 3.0;
+inline constexpr double kTreePartsWhole = 4.7;
+inline constexpr double kTreePartsFrom = 3.5;
 
 // How far a tree in the sphere has gone over from the one merged mesh it is far off, 0, to its parts,
 // 1, by the size of that mesh's triangles in metres (docs/trees.md).
