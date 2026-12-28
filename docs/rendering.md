@@ -282,7 +282,9 @@ The sample's [wood](sample-game.md#the-wood) is one, and a [cluster's](terrain.m
 
 #### Still things chosen by the GPU
 
-For the view a compute pass chooses them (`StillRenderer`, `still_things.comp`), so that the CPU's cost goes by the holders, the models and groups of 64 things. `gpu_stills off` in the console has the CPU do it, whose picture is the same but where two depths tie.
+For the view a compute pass chooses them (`StillRenderer`, `still_things.comp`), so that the CPU's cost goes by the holders, the models and groups of 64 things. `gpu_stills off` in the console has the CPU do it, whose
+picture is the same but where two depths tie, or where a thing's place is rounded the other way: the device adds it in float and the CPU in double, so the two are now and then a float's last place apart, some 0.01 mm. At the edge of a leaf's
+own shadow that can turn a pixel from shade to sun.
 
 - **Which:** a holder's things of one model, all or none. The CPU keeps those with an outline or a mask, one that mirrors, a model of which any mesh has no meshlets, authored levels or a skin, one whose materials are still loading or are drawn some other way than
   by meshlets, and what is past some 262,000 things a frame.
