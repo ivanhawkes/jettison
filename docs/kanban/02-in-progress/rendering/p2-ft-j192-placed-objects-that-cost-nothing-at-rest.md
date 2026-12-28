@@ -44,8 +44,7 @@ The crossing of the 8 km ground is held to 5 ms of CPU a frame at the worst, its
 
 ## Where it stands (2026-12-28)
 
-**Nothing is built.** The design below comes from reading the code. The trees chosen by the GPU (J136d) want the same store and the same pass, so
-the two are put together before either is built.
+**Nothing is built.** The design below comes from reading the code. The trees chosen by the GPU (J136d) take the same store and the same pass.
 
 **The crossing,** on the 5060 Ti at 1440p, three runs: CPU 2.9 to 3.2 ms at the median, 6.8 to 7.1 at the 99th of a hundred, 10 to 15 at the worst.
 What its long frames are:
@@ -72,26 +71,49 @@ Much of that is on the workers, but between them are passes over every draw on t
 placed. It keeps group files of its own, taken over with the group, as `Scene`'s are the main thread's. A cluster let go meanwhile drops
 the result; one wanted again takes the read under way. `AddGroup` stays for whoever needs a group at once.
 
-**2. Still objects are not entities.** The reader parts a group in two. An object with an id, a transform, a model and a parent that stands still,
-and nothing else, which nothing in the group names, is a still one. Still ones go in arrays by model, placed against their cluster's corner, held
-by one component. The rest are made entities as now, a share a frame, in the file's order, and the group is shown once all are. A still object that a
-game or a sequence names is made an entity then, and its place in the arrays put out.
+Steps 2 to 4 are [below](#still-things-one-design), one design with the trees'.
 
-**3. Chosen on the GPU.** The renderer uploads a cluster's arrays once. A compute pass culls for the view and each cascade, picks levels, and writes
-the instances and the indirect draws by model and level. The main thread records by model and level, however many objects there are, and gives
-each cluster's corner against the camera.
+## Still things, one design
 
-**4. Rays.** The same pass writes the still objects' instances for the rays. What building the structure over 50,000 each frame costs the GPU is
-measured first: it may have to hold near ones only.
+For any still thing with a model, the [trees](../../01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md) among them. Settled on 2026-12-28 from the code; **nothing of it is built**.
 
-What is hard:
+**What it is for.** 10,163 trees cost the CPU some 13 ms a frame and the GPU 5.5. Afterwards the CPU's cost goes by models and clusters, and not by things.
 
-- **The same picture every run:** instances in slots counted out in a fixed order, and not as the GPU's threads finish.
-- **Cross-fades** need each object's last level and when it changed: an entry an object, on the GPU.
-- **The levels a model wants loaded** are the main thread's to ask for: read back some frames late.
-- **Picks and outlines** know a draw by its entity: a still object is known by its cluster and its place there.
+**The scene owns the arrays.** One component on a cluster's group, or on whatever else holds still things, has them by model: for each its place, turn and scale from the holder, 48 bytes, never written again. The holder's
+own transform places them all, so they may ride a ship. A model's rig is posed once for all its things and not for each. The renderer keeps a copy on the GPU, sent once as the
+component comes.
 
-Each step stands alone: the reader; the arrays, drawn the way draws are today; the view on the GPU; the shadows; the rays.
+**What stays an entity:** what moves, is animated, outlined, transparent or a screen, has a child, or is named by anything in its group. A game or a sequence that names a still thing has it made an entity in that frame, whole and not faded
+in, and its place in the array is marked as out, which is sent before that frame is drawn. It does not go back until its group is read again. A change made to a level is in the placement's `changes`, as any part's is, so saving has nothing new.
+A pick is a ray of the physics' and asks the renderer nothing.
+
+**Two ways to draw them, one the proof of the other.** The CPU can make a draw of each, as it does of an entity. That is built first, stays for devices and materials with no meshlets, and is what the GPU's choice is compared with.
+
+**The GPU's choice,** a compute pass before the prepass:
+
+1. A model is drawn in up to three *ways*: its mesh by meshlets, a tree's parts, its pictures. The CPU lays out a region of the frame's instances for each model and way, as long as the things it could hold, when a cluster comes or goes. So where
+   a batch starts is the CPU's to know, and only its count is the GPU's.
+2. Each thing is tested as `WriteInstances` tests a draw: the view, its size, the horizon. It marks the ways it is drawn in. A tree between its parts and its pictures is in both, dithered by distance (`TreePartsShare`), and a mesh's cut has no
+   level of its own to change. So nothing is remembered a thing. What fades in as it loads does so by model and cluster.
+3. A running sum over the marks, in the arrays' order, gives each its slot. The picture is so the same every run, with no atomics.
+4. The instance and its motion are written after the CPU's in the buffers there are now, so no shader that draws changes. The last frame's place is the holder's last transform.
+5. An indirect draw of mesh tasks for each run of rows `MeshletDispatches` would make of the whole region, with the rows the count leaves it, or none.
+
+**Object IDs** go on from the CPU's draws by the running sum, since the pictures find their own pixels by them. The sixteen bits hold 65,535 in the view, as today. Ambient occlusion reads a still thing's lift from its instance.
+
+**What textures and levels are wanted:** the pass keeps each model's nearest distance, the least of its things', which is read back as the meshlets' pages are. Until it is, the renderer says it is streaming, so captures wait.
+
+**Left out until a measurement asks for it:** chunks of things culled together, and things hidden by the depth pyramid before their meshlets are.
+
+**The steps,** each of use alone:
+
+1. **The arrays,** drawn by the CPU, with the sample's wood in them. Done when every reference view is the same to the byte.
+2. **The view by the GPU.** Done when ten thousand trees take under 0.1 ms of the CPU, the GPU is no slower than now, the kept things are the CPU's own by a test that runs the pass, and any reference view that moves does so only where two depths tie.
+3. **A group parted in two** by step 1's reader, and a thing taken out by its name.
+4. **The cascades:** the same pass with their planes.
+5. **The rays:** the pass writes the structures' instances and their records, those out of range marked inactive. Building over 10,163 is 0.17 ms; what 50,000 take is measured first, and if it goes in step (some 0.8), small things far off are left
+   out by size over distance.
+6. **Trees thinned out** where each is a few pixels (J136d).
 
 ### Figures still to be taken
 
