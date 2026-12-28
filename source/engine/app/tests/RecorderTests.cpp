@@ -2,12 +2,14 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unistd.h>
 #include <vector>
 
@@ -15,6 +17,7 @@
 #include <jettison/core/File.h>
 #include <jettison/render/Camera.h>
 #include <jettison/render/Screenshot.h>
+#include <jettison/test/LogCapture.h>
 #include <jettison/test/Scratch.h>
 
 using namespace Jettison;
@@ -23,6 +26,9 @@ using namespace Jettison::App;
 namespace
 {
 constexpr double kStep = 1.0 / 60.0;
+
+// What a sample is found wanting.
+constexpr std::array<std::string_view, 1> kPage{"a mesh's page"};
 
 
 Render::Screenshot Picture(std::uint8_t shade)
@@ -53,7 +59,7 @@ void Run(Recorder &recorder)
 		recorder.TakeSound(std::vector<float>(recorder.SoundFrames() * Audio::kMixChannels, 0.5f));
 		if (!recorder.Tick().sample)
 			continue;
-		REQUIRE(recorder.Keep(true, false));
+		REQUIRE(recorder.Keep({}, false));
 		if (recorder.Tick().sample->written)
 			recorder.Write(Picture(shade++));
 	}
@@ -197,15 +203,15 @@ TEST_CASE("a picture drawn before it is whole is drawn again, and never twice on
 	CHECK_FALSE(recorder.Tick().sample);
 	recorder.Advance(false);
 	REQUIRE(recorder.Tick().sample);
-	CHECK_FALSE(recorder.Keep(false, false));
+	CHECK_FALSE(recorder.Keep(kPage, false));
 	recorder.Advance(false);
 	CHECK(recorder.Seconds() == 0.0);
 	REQUIRE(recorder.Tick().sample);
 
 	// What it wants is on its way, however long; then in.
 	for (int read = 0; read < 10; ++read)
-		CHECK_FALSE(recorder.Keep(false, true));
-	CHECK(recorder.Keep(true, false));
+		CHECK_FALSE(recorder.Keep(kPage, true));
+	CHECK(recorder.Keep({}, false));
 
 	// Something loads after: the time stands, and the picture kept is not drawn again.
 	recorder.Advance(true);
@@ -216,9 +222,55 @@ TEST_CASE("a picture drawn before it is whole is drawn again, and never twice on
 	CHECK(recorder.Seconds() == kStep);
 
 	// With nothing on its way, what is wanted has no room: the picture is as whole as it will be.
-	CHECK_FALSE(recorder.Keep(false, false));
-	CHECK_FALSE(recorder.Keep(false, false));
-	CHECK(recorder.Keep(false, false));
+	CHECK_FALSE(recorder.Keep(kPage, false));
+	CHECK_FALSE(recorder.Keep(kPage, false));
+	CHECK(recorder.Keep(kPage, false));
+}
+
+
+TEST_CASE("samples found wanting are told of as they are kept, and counted at the recording's end")
+{
+	const Test::Scratch scratch{"recorder-tests"};
+	const Test::LogCapture log;
+	Recorder recorder{
+	    {.from = 1.0, .to = 1.0 + 2.0 * kStep, .pictures = scratch.Path("pictures"), .samples = 2},
+	    kStep};
+
+	// One in the lead is drawn twice; both of the second picture's are, the last never whole.
+	int samples = 0;
+	int drawn = 0;
+	while (!recorder.Tick().last)
+	{
+		recorder.Advance(false);
+		if (!recorder.Tick().sample)
+			continue;
+		++drawn;
+		const bool second = recorder.Tick().sample->count == 2 && recorder.Tick().time > 1.0 + kStep;
+		const bool wants = (samples == 5 && drawn == 1) || (second && drawn == 1) ||
+		                   (second && recorder.Tick().sample->written);
+		if (!recorder.Keep(
+		        wants ? std::span<const std::string_view>{kPage} : std::span<const std::string_view>{},
+		        false))
+			continue;
+		++samples;
+		drawn = 0;
+		if (recorder.Tick().sample->written)
+			recorder.Write(Picture(0));
+	}
+	recorder.Finish();
+	std::vector<std::string> said;
+	for (const Test::CapturedRecord &record : log.Records())
+		if (record.message.starts_with("Found") || record.message.starts_with("Samples"))
+			said.push_back(record.message);
+	REQUIRE(said.size() == 5);
+	CHECK(said[0].ends_with("in the lead: a mesh's page; whole when drawn 1 more"));
+	CHECK(said[1].ends_with("sample 1 of picture 2: a mesh's page; whole when drawn 1 more"));
+	CHECK(said[2].ends_with("sample 2 of picture 2: a mesh's page; kept without it, drawn 2 more"));
+	CHECK(
+	    said[3] ==
+	    "Samples in the lead: 60 drawn, 1 found wanting, in 1 pictures, and drawn 1 times more");
+	CHECK(
+	    said[4] == "Samples after it: 4 drawn, 2 found wanting, in 1 pictures, and drawn 3 times more");
 }
 
 

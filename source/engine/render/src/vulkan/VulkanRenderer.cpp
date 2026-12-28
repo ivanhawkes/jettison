@@ -442,9 +442,9 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
-	bool SampleWhole() override
+	std::vector<std::string_view> SampleWants() override
 	{
-		return m_pRenderer->SampleWhole();
+		return m_pRenderer->SampleWants();
 	}
 
 

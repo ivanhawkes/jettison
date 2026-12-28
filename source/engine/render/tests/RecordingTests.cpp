@@ -30,7 +30,7 @@ Screenshot Recorded(Stage &stage, double step = kStep)
 	stage.pRenderer->SetSample({.written = true, .turn = 1});
 	stage.Frames(1, step);
 	int draws = 1;
-	for (; !stage.pRenderer->SampleWhole() && draws < kMostDraws; ++draws)
+	for (; !stage.pRenderer->SampleWants().empty() && draws < kMostDraws; ++draws)
 		stage.Frames(1, 0.0);
 	REQUIRE(draws < kMostDraws);
 	const Screenshot *const pFrame = stage.pRenderer->KeepSample();
@@ -47,7 +47,7 @@ TEST_CASE("Recording: a frame is read back as it was drawn, and one not to be wr
 		return;
 	stage.pRenderer->SetSample({.written = false});
 	stage.Frames(1);
-	CHECK(stage.pRenderer->SampleWhole());
+	CHECK(stage.pRenderer->SampleWants().empty());
 	CHECK(stage.pRenderer->KeepSample() == nullptr);
 
 	const Screenshot frame = Recorded(stage);
@@ -75,7 +75,7 @@ TEST_CASE("Recording: a frame drawn again at one time keeps the history it had")
 	{
 		stage.pRenderer->SetSample({.written = true});
 		stage.Frames(1, 0.0);
-		CHECK(stage.pRenderer->SampleWhole());
+		CHECK(stage.pRenderer->SampleWants().empty());
 	}
 	const Screenshot *const pAfter = stage.pRenderer->KeepSample();
 	REQUIRE(pAfter != nullptr);
@@ -103,7 +103,7 @@ TEST_CASE(
 		    glm::translate(glm::dmat4{1.0}, {there ? 0.0 : 100.0, 0.0, 0.0});
 		stage.pRenderer->SetSample({.written = index + 1 == count, .index = index, .count = count});
 		stage.Frames(1, kStep / 16.0);
-		CHECK(stage.pRenderer->SampleWhole());
+		CHECK(stage.pRenderer->SampleWants().empty());
 		return kept ? stage.pRenderer->KeepSample() : nullptr;
 	};
 	const auto picture = [&](std::uint32_t with)
@@ -145,7 +145,7 @@ TEST_CASE("Recording: a picture that a cut falls in is of the view cut to alone"
 		stage.scene.Registry().get<Scene::CameraComponent>(stage.camera).rotation = {0.0f, 0.0f, yaw};
 		stage.pRenderer->SetSample({.written = index == 3, .index = index, .count = 4});
 		stage.Frames(1, kStep / 16.0);
-		CHECK(stage.pRenderer->SampleWhole());
+		CHECK(stage.pRenderer->SampleWants().empty());
 		const Screenshot *const pFrame = stage.pRenderer->KeepSample();
 		return pFrame != nullptr
 		           ? pFrame->pixels
@@ -181,7 +181,7 @@ TEST_CASE("Recording: an edge of many samples is as even as they are many")
 		stage.pRenderer->SetSample(
 		    {.written = index + 1 == kSamples, .index = index, .count = kSamples});
 		stage.Frames(1, kStep / 32.0);
-		CHECK(stage.pRenderer->SampleWhole());
+		CHECK(stage.pRenderer->SampleWants().empty());
 		pFrame = stage.pRenderer->KeepSample();
 	}
 	REQUIRE(pFrame != nullptr);

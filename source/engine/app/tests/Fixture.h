@@ -318,9 +318,9 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
-	bool SampleWhole() override
+	std::vector<std::string_view> SampleWants() override
 	{
-		return true;
+		return {};
 	}
 
 

@@ -524,7 +524,7 @@ class Renderer : private GradeTables
 		m_sample = sample;
 	}
 
-	bool SampleWhole();
+	std::vector<std::string_view> SampleWants();
 
 	const Screenshot *KeepSample();
 

@@ -10,11 +10,13 @@
 #include <format>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <system_error>
 #include <utility>
 
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/core/Log.h>
+#include <jettison/profile/FrameEvents.h>
 #include <jettison/render/Screenshot.h>
 #include <jettison/render/Temporal.h>
 #include <jettison/time/FixedStep.h>
@@ -219,11 +221,44 @@ bool Recorder::See(const Render::CameraView &view)
 }
 
 
-bool Recorder::Keep(bool whole, bool loading)
+bool Recorder::Keep(std::span<const std::string_view> wants, bool loading)
 {
+	++m_draws;
+	for (const std::string_view want : wants)
+		if (std::ranges::find(m_wanted, want) == m_wanted.end())
+			m_wanted.push_back(want);
 	m_tries = loading ? 0 : m_tries + 1;
-	m_kept = whole || m_tries >= kMostTries;
+	m_kept = wants.empty() || m_tries >= kMostTries;
+	if (m_kept)
+		Count(wants.empty());
 	return m_kept;
+}
+
+
+void Recorder::Count(bool whole)
+{
+	const Render::FrameSample &sample = *m_tick.sample;
+	const bool lead = !sample.written && sample.count == 1;
+	Found &found = lead ? m_foundInLead : m_foundAfter;
+	++found.samples;
+	const std::uint64_t again = std::exchange(m_draws, 0) - 1;
+	const std::vector<std::string_view> wanted = std::exchange(m_wanted, {});
+	if (wanted.empty())
+		return;
+	++found.wanting;
+	found.again += again;
+	if (lead || m_lastWanting != m_picturesWritten)
+		++found.pictures;
+	if (!lead)
+		m_lastWanting = m_picturesWritten;
+	std::string list;
+	for (const std::string_view want : wanted)
+		list += std::format("{}{}", list.empty() ? "" : ", ", want);
+	Core::Log(
+	    Core::Severity::Info, kRecording, "Found wanting at {:.6f} s, {}: {}; {} {} more", m_tick.time,
+	    lead ? "in the lead"
+	         : std::format("sample {} of picture {}", sample.index + 1, m_picturesWritten + 1),
+	    list, whole ? "whole when drawn" : "kept without it, drawn", again);
 }
 
 
@@ -237,6 +272,7 @@ void Recorder::Write(const Render::Screenshot &picture)
 	if (picture.width != m_width || picture.height != m_height ||
 	    picture.order != Render::PixelOrder::Bgra)
 		throw std::runtime_error("the recording's pictures changed their size or their form");
+	const Profile::ScopedEvent event{"recording", "the pictures' reader"};
 	Put(m_pictures, m_recording.pictures, picture.pixels.data(), picture.pixels.size());
 	++m_picturesWritten;
 }
@@ -268,5 +304,12 @@ void Recorder::Finish()
 	Core::Log(
 	    Core::Severity::Info, kRecording, "Recorded {} pictures of {} x {}, and {} frames of sound",
 	    m_picturesWritten, m_width, m_height, m_soundFrames);
+	if (!m_recording.pictures.empty())
+		for (const auto &[part, found] :
+		     {std::pair{"in the lead", m_foundInLead}, std::pair{"after it", m_foundAfter}})
+			Core::Log(
+			    Core::Severity::Info, kRecording,
+			    "Samples {}: {} drawn, {} found wanting, in {} pictures, and drawn {} times more", part,
+			    found.samples, found.wanting, found.pictures, found.again);
 }
 } // namespace Jettison::App

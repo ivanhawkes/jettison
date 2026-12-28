@@ -457,11 +457,12 @@ class IRenderer
 	// through frames held at one time, so a frame drawn again is as whole as the one before it.
 	virtual void SetSample(const FrameSample &sample) = 0;
 
-	// Waits for the frame just drawn, and says whether it had all its view asks for: false for one
-	// drawn coarser than that, or without a history, which is to be drawn again at the same time.
-	virtual bool SampleWhole() = 0;
+	// Waits for the frame just drawn, and says what it lacked of all its view asks for, in words for a
+	// log: nothing for one that is whole. One drawn coarser than that, or without a history, is to be
+	// drawn again at the same time.
+	virtual std::vector<std::string_view> SampleWants() = 0;
 
-	// The frame just drawn, once SampleWhole has waited for it, or null for one not to be read back:
+	// The frame just drawn, once SampleWants has waited for it, or null for one not to be read back:
 	// good until the next is kept. Throws std::runtime_error where the swapchain cannot be read back.
 	virtual const Screenshot *KeepSample() = 0;
 

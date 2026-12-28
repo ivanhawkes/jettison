@@ -83,7 +83,8 @@ order meanwhile. Times are counted in pictures and not summed, so neither the pi
 **Whole pictures.** After each picture the run waits for the graphics card and asks whether it had all its view
 wanted: a level of detail or a texture not in yet, or a view with no history, as after a cut. If not, the time stands and it
 is drawn again, its history kept, until it has, or until nothing more is on its way. So no picture shows a thing
-sharpening, and nothing is faded in for having come late.
+sharpening, and nothing is faded in for having come late. The log names each picture or sample found wanting as it is kept, with what it lacked and how often it was
+drawn again, and ends with how many there were in the lead and after it.
 
 ### Many drawn for each written
 

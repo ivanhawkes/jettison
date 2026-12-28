@@ -523,10 +523,14 @@ void ModelCache::ReadFeedback(std::uint32_t slot)
 }
 
 
-bool ModelCache::WantsMore() const
+bool ModelCache::WantsPages() const
 {
-	if (m_pStreamer && m_pStreamer->WantsMore())
-		return true;
+	return m_pStreamer && m_pStreamer->WantsMore();
+}
+
+
+bool ModelCache::WantsLevels() const
+{
 	return std::ranges::any_of(
 	    m_levelUse,
 	    [this](const auto &entry)

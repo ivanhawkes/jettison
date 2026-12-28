@@ -121,8 +121,10 @@ class ModelCache
 	void ReadFeedback(std::uint32_t slot);
 
 	// Whether the last frame drew coarser than its view asked for: meshlet groups the last feedback
-	// read wanted, or indexed levels, that were not in.
-	bool WantsMore() const;
+	// read wanted that were not in, or indexed levels.
+	bool WantsPages() const;
+
+	bool WantsLevels() const;
 
 	// Whether meshlet pages the view wants are being read, or wait to be asked for, or models' indexed
 	// levels are loading.

@@ -7,6 +7,8 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string_view>
+#include <vector>
 
 #include <jettison/app/AppArguments.h>
 #include <jettison/render/Camera.h>
@@ -119,9 +121,10 @@ class Recorder
 	// fast turn. Returns whether one was.
 	bool See(const Render::CameraView &view);
 
-	// Whether the picture drawn is to be kept: whole, or, with nothing on its way, as whole as it will
-	// be.
-	bool Keep(bool whole, bool loading);
+	// Whether the picture drawn is to be kept: whole, wanting nothing, or, with nothing on its way, as
+	// whole as it will be. One that was found wanting is told of in the log as it is kept, with what it
+	// wanted, and Finish says how many there were.
+	bool Keep(std::span<const std::string_view> wants, bool loading);
 
 	void Write(const Render::Screenshot &picture);
 
@@ -145,12 +148,31 @@ class Recorder
 
 	static void Finish(File &file, const std::filesystem::path &path);
 
+	// The samples kept of a part of the recording, those found wanting before they were, how often they
+	// were drawn for nothing, and the pictures they are of.
+	struct Found
+	{
+		std::uint64_t samples{0};
+		std::uint64_t wanting{0};
+		std::uint64_t again{0};
+		std::uint64_t pictures{0};
+	};
+
+	void Count(bool whole);
+
 	RecordArguments m_recording;
 	RecordTimeline m_timeline;
 	RecordTick m_tick;
 	double m_seconds{0.0};
 	bool m_kept{true};
 	int m_tries{0};
+
+	// Of the sample being drawn: how often it was, and what it wanted.
+	std::uint64_t m_draws{0};
+	std::vector<std::string_view> m_wanted;
+	Found m_foundInLead;
+	Found m_foundAfter;
+	std::optional<std::uint64_t> m_lastWanting;
 	File m_pictures;
 	File m_sound;
 	std::uint64_t m_picturesWritten{0};
