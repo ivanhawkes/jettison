@@ -55,6 +55,15 @@ struct HeightField
 // A height in metres, the same to the bit in every build: what draws the ground asks it too.
 float HeightOf(const HeightField &field, std::uint16_t height);
 
+// A shape as Jolt built it, in Jolt's own bytes, and which Jolt that was. A kilometre of ground is
+// built in some 60 ms and read so in 1 or 2. For content a cook writes, which is cooked again with
+// another Jolt, and never for a save.
+struct BuiltShape
+{
+	std::uint64_t jolt{0};
+	std::vector<std::uint8_t> bytes;
+};
+
 // A collision shape, in the body's own frame, in metres: a definition the game loads with the
 // definition registry (Sim::DefinitionRegistry, from a directory of its choosing) and defines in
 // the physics world by name, or defines in code. Bodies name it, so a save names it too and never
@@ -105,6 +114,10 @@ struct ShapeDefinition
 	// physics, a tyre alone reads it (Wheels.h). A part without one is of its
 	// compound's. Optional, so a shape of none is written as one was before there were any.
 	std::optional<std::string> surface{};
+
+	// HeightField: it as Jolt built it (BuiltParts), in place of its heights, squares and holes, which
+	// are then empty. Optional, as the surface is.
+	std::optional<BuiltShape> built{};
 };
 
 // What a cast met of a shape is of, by the hit's part and surface (CastHit): the height field's
@@ -128,4 +141,9 @@ struct SurfaceTriangle
 // ground, such as a navigation mesh, is then of what is stood on. A round shape's are a coarse cut of
 // it. Throws std::invalid_argument naming the shape for one DefineShape would refuse.
 std::vector<SurfaceTriangle> SurfaceTriangles(std::string_view name, const ShapeDefinition &shape);
+
+// The heights of a height field's samples as Jolt has them, within a millimetre of those it was given,
+// in the field's own axes and order, and none where there is no ground. Throws as SurfaceTriangles
+// does, and std::invalid_argument for a shape that is not a height field.
+std::vector<std::optional<float>> SampleHeights(std::string_view name, const ShapeDefinition &ground);
 } // namespace Jettison::Physics

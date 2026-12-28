@@ -24,6 +24,9 @@ namespace Jettison::Physics::Detail
 // (normal_len > 0, ConvexHullBuilder::DetermineMaxError) where it should have refused (2026-11-28).
 inline constexpr float kMaxCoordinate = 1.0e7f;
 
+// The most surfaces a height field's squares are of, which a byte a square can tell apart.
+inline constexpr std::size_t kMostSurfaces = 256;
+
 // The Jolt shape a definition describes. Throws std::invalid_argument naming the shape for one
 // that does not describe a shape: a mesh whose indices are not whole triangles or name vertices it
 // does not have, sizes that are not positive and finite, an offset or turn that places nothing, a
@@ -33,6 +36,9 @@ inline constexpr float kMaxCoordinate = 1.0e7f;
 // steadier) are Jolt's default 5 cm, less on a shape too small for that, so a small shape is still
 // the size it says.
 JPH::RefConst<JPH::Shape> BuildShape(std::string_view name, const ShapeDefinition &shape);
+
+// The same about its own centre, before its offset and turn place it.
+JPH::RefConst<JPH::Shape> BuildCentred(std::string_view name, const ShapeDefinition &shape);
 
 // A mesh or a height field, or a compound with one among its parts: what has no inside, all through.
 bool HasMesh(const ShapeDefinition &shape);

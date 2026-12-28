@@ -233,6 +233,9 @@ void RegisterTypes()
 		    .Field<&HeightField::surfaces>("surfaces", kDefined)
 		    .Field<&HeightField::squares>("squares", kDefined)
 		    .Field<&HeightField::holes>("holes", kDefined);
+		RegisterType<BuiltShape>("Physics.BuiltShape")
+		    .Field<&BuiltShape::jolt>("jolt", kDefined)
+		    .Field<&BuiltShape::bytes>("bytes", kDefined);
 		RegisterType<ShapeDefinition>("Physics.Shape")
 		    .Field<&ShapeDefinition::kind>("kind", kDefined)
 		    .Field<&ShapeDefinition::offset>("offset", kDefined)
@@ -245,7 +248,8 @@ void RegisterTypes()
 		    .Field<&ShapeDefinition::indices>("indices", kDefined)
 		    .Field<&ShapeDefinition::parts>("parts", kDefined)
 		    .Field<&ShapeDefinition::heightField>("heightField", kDefined)
-		    .Field<&ShapeDefinition::surface>("surface", kDefined);
+		    .Field<&ShapeDefinition::surface>("surface", kDefined)
+		    .Field<&ShapeDefinition::built>("built", kDefined);
 		RegisterType<LayerDefinition>("Physics.Layer")
 		    .Field<&LayerDefinition::meets>("meets", kDefined)
 		    .Field<&LayerDefinition::steeredRound>("steeredRound", kDefined);

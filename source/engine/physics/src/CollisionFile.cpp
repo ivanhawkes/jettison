@@ -14,8 +14,10 @@
 #include <jettison/serialise/Archive.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include "BuiltShapes.h"
 #include "Convert.h"
 #include "JoltRuntime.h"
+#include "Shapes.h"
 
 namespace Jettison::Physics
 {
@@ -89,6 +91,23 @@ void CheckCollisionShape(std::string_view path, const ShapeDefinition &shape)
 			    std::format(
 			        "has a part, {}, that is not a convex hull, a mesh or a height field", index));
 	}
+}
+
+
+ShapeDefinition BuiltParts(std::string_view name, ShapeDefinition shape)
+{
+	Detail::EnsureJolt();
+	for (std::size_t index = 0; index < shape.parts.size(); ++index)
+	{
+		ShapeDefinition &part = shape.parts[index];
+		if (part.kind != ShapeKind::HeightField)
+			continue;
+		part.built = Detail::Keep(*Detail::BuildCentred(std::format("{}, part {}", name, index), part));
+		part.heightField->heights = {};
+		part.heightField->squares = {};
+		part.heightField->holes = {};
+	}
+	return shape;
 }
 
 

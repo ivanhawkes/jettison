@@ -95,15 +95,30 @@ ShapeDefinition Ground(HeightField field)
 }
 
 
+// It as Jolt builds it, as a file keeps it.
+ShapeDefinition Kept(const ShapeDefinition &ground)
+{
+	ShapeDefinition whole;
+	whole.kind = ShapeKind::Compound;
+	whole.parts = {ground};
+	return Physics::BuiltParts("kept", whole).parts.front();
+}
+
+
 struct Hills
 {
-	Hills()
+	explicit Hills(bool kept = false)
 	{
+		const auto ground = [kept](int fromX)
+		{
+			const ShapeDefinition built = Ground(Field(fromX));
+			return kept ? Kept(built) : built;
+		};
 		Prepare(world);
 		physics = &Physics::PhysicsWorld::Attach(world);
 		physics->DefineFrame(kHills, std::make_unique<HillsModel>());
-		physics->DefineShape("left", Ground(Field(0)));
-		physics->DefineShape("right", Ground(Field(kSquares)));
+		physics->DefineShape("left", ground(0));
+		physics->DefineShape("right", ground(kSquares));
 		physics->DefineShape("crate", Box(glm::vec3{0.4f}));
 		ShapeDefinition ball;
 		ball.kind = ShapeKind::Sphere;
@@ -438,4 +453,176 @@ TEST_CASE("Height field: heights that are not a square, or of no range, are refu
 
 	hills.Add("left", {0.0, 20.0, 0.0});
 	CHECK_THROWS_AS(hills.world.Step(), std::invalid_argument);
+}
+
+
+TEST_CASE(
+    "Height field: kept as Jolt built it, a world of it steps to the same bits as one built again")
+{
+	Hills built;
+	Hills kept{true};
+	Scatter(built);
+	Scatter(kept);
+	for (int step = 0; step < 300; ++step)
+	{
+		CAPTURE(step);
+		built.world.Step();
+		kept.world.Step();
+		REQUIRE(kept.world.StateHash() == built.world.StateHash());
+	}
+	for (int index = 0; index < 500; ++index)
+		CHECK(
+		    kept.Down(0.1 + index * 0.1277, 0.1 + index * 0.0631) ==
+		    built.Down(0.1 + index * 0.1277, 0.1 + index * 0.0631));
+}
+
+
+TEST_CASE("Height field: a file keeps it as Jolt built it, its heights, holes and surfaces with it")
+{
+	HeightField field = Field(0);
+	field.surfaces = {"grass", "gravel", "rock"};
+	for (int square = 0; square < kSquares * kSquares; ++square)
+		field.squares.push_back(static_cast<std::uint8_t>((square * 7 / 5) % 3));
+	field.holes = {40, 41, 500};
+	ShapeDefinition file;
+	file.kind = ShapeKind::Compound;
+	file.parts = {Ground(field)};
+	const ShapeDefinition built = Physics::BuiltParts("hills", file);
+	CHECK(built.parts[0].heightField->heights.empty());
+	CHECK(built.parts[0].heightField->squares.empty());
+	CHECK_FALSE(built.parts[0].heightField->holes);
+	const std::vector<std::byte> bytes =
+	    Physics::WriteCollisionFile(built, "collision/hills.collision");
+	CHECK(
+	    Physics::WriteCollisionFile(Physics::BuiltParts("again", file), "collision/hills.collision") ==
+	    bytes);
+	const ShapeDefinition read = Physics::ReadCollisionFile(bytes, "collision/hills.collision");
+	CHECK(Physics::WriteCollisionFile(read, "collision/hills.collision") == bytes);
+
+	const std::vector<std::optional<float>> heights =
+	    Physics::SampleHeights("hills", read.parts.front());
+	CHECK(heights == Physics::SampleHeights("hills", file.parts.front()));
+	REQUIRE(heights.size() == field.heights.size());
+	for (std::uint32_t sample = 0; sample < heights.size(); ++sample)
+	{
+		CAPTURE(sample);
+		REQUIRE(heights[sample].has_value() != (std::ranges::count(*field.holes, sample) != 0));
+		if (heights[sample])
+			CHECK(
+			    std::abs(*heights[sample] - Physics::HeightOf(field, field.heights[sample])) <= 0.001f);
+	}
+	const std::vector<Physics::SurfaceTriangle> was = Physics::SurfaceTriangles("hills", file);
+	const std::vector<Physics::SurfaceTriangle> now = Physics::SurfaceTriangles("hills", read);
+	CHECK(
+	    std::ranges::equal(
+	        was, now, [](const auto &left, const auto &right)
+	        { return left.corners == right.corners && left.surface == right.surface; }));
+
+	// Ground that is all hole.
+	field.holes.emplace();
+	for (std::uint32_t sample = 0; sample < field.heights.size(); ++sample)
+		field.holes->push_back(sample);
+	const std::vector<std::optional<float>> none = Physics::SampleHeights("none", Kept(Ground(field)));
+	CHECK(none == std::vector<std::optional<float>>(field.heights.size()));
+}
+
+
+TEST_CASE("Height field: another Jolt's is refused by name, and one damaged before Jolt reads it")
+{
+	HeightField field = Field(0);
+	field.surfaces = {"grass", "gravel", "rock"};
+	field.squares.assign(std::size_t{kSquares} * kSquares, 1);
+	const ShapeDefinition kept = Kept(Ground(field));
+	Hills hills;
+	const auto refusal = [&](const auto &damage)
+	{
+		ShapeDefinition odd = kept;
+		damage(odd);
+		return Test::Refusal<std::invalid_argument>([&] { hills.physics->DefineShape("odd", odd); });
+	};
+	const auto says = [&](const auto &damage, std::string_view what)
+	{
+		const std::string said = refusal(damage);
+		CAPTURE(said);
+		CHECK(said.find("shape 'odd'") != std::string::npos);
+		CHECK(said.find(what) != std::string::npos);
+	};
+	says(
+	    [](ShapeDefinition &odd) { odd.built->jolt -= 0x100; },
+	    "is of Jolt 5.5.0 (double precision, the same on every platform), and this is Jolt 5.6.0");
+	says(
+	    [](ShapeDefinition &odd) { odd.built->jolt &= 0xffffff; },
+	    "is of Jolt 5.6.0 (single precision, each platform its own)");
+
+	// Where each is in what Jolt keeps: its kind, user data, offset, scale, samples, block, bits,
+	// least, greatest, and the bytes and the bits of its squares' surfaces.
+	const auto put = [](std::size_t at, std::vector<std::uint8_t> bytes)
+	{
+		return [=](ShapeDefinition &odd)
+		{ std::ranges::copy(bytes, odd.built->bytes.begin() + static_cast<std::ptrdiff_t>(at)); };
+	};
+	says(put(0, {255}), "is not of its kind");
+	says(put(1, {1}), "is not of its kind");
+	says(put(9, {0, 0, 0, 0}), "is not where a field");
+	says(put(13, {0, 0, 0xc0, 0x7f}), "has heights from nan");
+	says(put(21, {0, 0, 0xc0, 0x7f}), "is not where a field");
+	says(put(25, {0, 0, 0x80, 0x7f}), "has heights from");
+	says(put(33, {0xff, 0xff, 0xff, 0xff}), "samples a side");
+	says(put(37, {0, 0, 0, 0}), "in blocks of 0");
+	says(put(41, {0}), "has heights of 0 bits");
+	says(put(41, {17}), "has heights of 17 bits");
+	says(put(41, {3}), "bytes of heights");
+	says(put(42, {0xfe, 0xff}), "has its lowest height");
+	says(put(46, {0xff, 0xff, 0xff, 0xff}), "bytes of what its squares are of");
+	const std::size_t bits = 50 + (35 * 35 * 2 + 7) / 8 + 1;
+	says(put(bits, {9}), "bits to a square's surface");
+	says(put(bits + 4, {0}), "has no heights");
+	says([](ShapeDefinition &odd) { odd.built->bytes.pop_back(); }, "bytes of heights");
+	says([](ShapeDefinition &odd) { odd.built->bytes.push_back(0); }, "bytes of heights");
+	says([](ShapeDefinition &odd) { odd.heightField->samples = 40; }, "and not its 40");
+	says([](ShapeDefinition &odd) { odd.heightField->surfaces.resize(9); }, "and 9 surfaces take");
+	says([](ShapeDefinition &odd) { odd.heightField->surfaces.resize(257); }, "has 257 surfaces");
+	says([](ShapeDefinition &odd) { odd.heightField->spacing = 0.0f; }, "spacing");
+	says([](ShapeDefinition &odd) { odd.heightField.reset(); }, "is not of its kind");
+	for (std::size_t length = 0; length < kept.built->bytes.size(); length += 3)
+		CHECK_FALSE(refusal([&](ShapeDefinition &odd) { odd.built->bytes.resize(length); }).empty());
+}
+
+
+TEST_CASE(
+    "Height field: with any byte of what is kept changed, it is refused or is ground of some height")
+{
+	HeightField field{5, 1.0f, -2.0f, 2.0f, {}};
+	for (int sample = 0; sample < 25; ++sample)
+		field.heights.push_back(static_cast<std::uint16_t>(20000 + (sample * 7919) % 20000));
+	field.surfaces = {"grass", "gravel", "rock"};
+	field.squares.assign(16, 2);
+	const ShapeDefinition kept = Kept(Ground(field));
+	std::size_t taken = 0;
+	for (std::size_t at = 0; at < kept.built->bytes.size(); ++at)
+		for (const std::uint8_t change : {std::uint8_t{1}, std::uint8_t{128}, std::uint8_t{255}})
+		{
+			CAPTURE(at);
+			CAPTURE(change);
+			Hills hills;
+			ShapeDefinition odd = kept;
+			odd.built->bytes[at] ^= change;
+			try
+			{
+				hills.physics->DefineShape("odd", odd);
+			}
+			catch (const std::invalid_argument &)
+			{
+				continue;
+			}
+			++taken;
+			hills.Add("odd", {100.0, 0.0, 0.0}, Physics::BodyKind::Static);
+			hills.Add("ball", {102.3, 1.5, 2.1});
+			hills.Add("crate", {101.2, 2.5, 1.4});
+			Run(hills.world, 0.5);
+			for (double x = 100.1; x < 104.0; x += 0.7)
+				(void)hills.Down(x, 104.0 - x + 0.03);
+			CHECK(Physics::SampleHeights("odd", odd).size() == 25);
+		}
+	CHECK(taken > 100);
 }

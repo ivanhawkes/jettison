@@ -25,6 +25,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "BuiltShapes.h"
 #include "Convert.h"
 #include "JoltRuntime.h"
 
@@ -133,6 +134,28 @@ std::vector<SurfaceTriangle> SurfaceTriangles(std::string_view name, const Shape
 		}
 	return triangles;
 }
+
+
+std::vector<std::optional<float>> SampleHeights(std::string_view name, const ShapeDefinition &ground)
+{
+	Detail::EnsureJolt();
+	const JPH::RefConst<JPH::Shape> pShape = Detail::BuildCentred(name, ground);
+	if (pShape->GetSubType() != JPH::EShapeSubType::HeightField)
+		throw std::invalid_argument{std::format("Physics: shape '{}' is not a height field", name)};
+	const auto *pField = JPH::StaticCast<JPH::HeightFieldShape>(pShape);
+	const std::uint32_t samples = ground.heightField.value().samples;
+	std::vector<std::optional<float>> heights;
+	heights.reserve(std::size_t{samples} * samples);
+
+	// Past the ring round them.
+	for (std::uint32_t row = 1; row <= samples; ++row)
+		for (std::uint32_t column = 1; column <= samples; ++column)
+			heights.push_back(
+			    pField->IsNoCollision(column, row)
+			        ? std::nullopt
+			        : std::optional{pField->GetPosition(column, row).GetY()});
+	return heights;
+}
 } // namespace Jettison::Physics
 
 namespace Jettison::Physics::Detail
@@ -150,9 +173,6 @@ constexpr float kHeightError = 0.001f;
 
 // The fewest samples along a side: a square's.
 constexpr std::uint32_t kFewestHeightSamples = 2;
-
-// The most surfaces a height field's squares are of, which a byte a square can tell apart.
-constexpr std::size_t kMostSurfaces = 256;
 
 // The edges between its triangles that push a body their own way rather than their triangles', by the
 // cosine of the angle they turn: none, however sharp the ridge, since only such an angle takes in the
@@ -179,6 +199,16 @@ void RequirePoint(std::string_view name, const glm::vec3 &point)
 		Refuse(name, "has a point that is not finite");
 	if (std::max({std::abs(point.x), std::abs(point.y), std::abs(point.z)}) > kMaxCoordinate)
 		Refuse(name, std::format("has a point farther than {} m from its centre", kMaxCoordinate));
+}
+
+
+void RequireMeasures(std::string_view name, const HeightField &field)
+{
+	RequireSize(name, "spacing", field.spacing);
+	RequireSize(name, "side", field.spacing * static_cast<float>(field.samples));
+	RequirePoint(name, {0.0f, field.lowest, 0.0f});
+	RequirePoint(name, {0.0f, field.highest, 0.0f});
+	RequireSize(name, "range of heights", field.highest - field.lowest);
 }
 
 
@@ -228,9 +258,17 @@ void SetSurfaces(
 }
 
 
-// The shape about its own centre, before its offset and turn place it.
+} // namespace
+
+
 JPH::RefConst<JPH::Shape> BuildCentred(std::string_view name, const ShapeDefinition &shape)
 {
+	if (shape.built)
+	{
+		if (shape.heightField)
+			RequireMeasures(name, *shape.heightField);
+		return Restore(name, shape);
+	}
 	switch (shape.kind)
 	{
 		case ShapeKind::Box:
@@ -329,11 +367,7 @@ JPH::RefConst<JPH::Shape> BuildCentred(std::string_view name, const ShapeDefinit
 				    name, std::format(
 				              "has {} heights, which is not a square of {} a side",
 				              field.heights.size(), field.samples));
-			RequireSize(name, "spacing", field.spacing);
-			RequireSize(name, "side", field.spacing * static_cast<float>(field.samples));
-			RequirePoint(name, {0.0f, field.lowest, 0.0f});
-			RequirePoint(name, {0.0f, field.highest, 0.0f});
-			RequireSize(name, "range of heights", field.highest - field.lowest);
+			RequireMeasures(name, field);
 			JPH::HeightFieldShapeSettings settings;
 			settings.mScale = {field.spacing, 1.0f, field.spacing};
 
@@ -373,7 +407,6 @@ JPH::RefConst<JPH::Shape> BuildCentred(std::string_view name, const ShapeDefinit
 	}
 	Refuse(name, "is of no kind physics knows");
 }
-} // namespace
 
 
 JPH::RefConst<JPH::Shape> BuildShape(std::string_view name, const ShapeDefinition &shape)

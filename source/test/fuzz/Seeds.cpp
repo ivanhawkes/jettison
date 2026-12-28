@@ -125,6 +125,13 @@ void CollisionFiles(const fs::path &repository, const fs::path &corpus)
 	compound.parts = {hull, mesh};
 	WriteFile(
 	    corpus / "compound.collision", Physics::WriteCollisionFile(compound, "compound.collision"));
+	Physics::ShapeDefinition ground;
+	ground.kind = Physics::ShapeKind::HeightField;
+	ground.heightField = Physics::HeightField{3, 1.0f, 0.0f, 2.0f, {0, 9, 0, 9, 65535, 9, 0, 9, 0}};
+	compound.parts.push_back(ground);
+	WriteFile(
+	    corpus / "built.collision",
+	    Physics::WriteCollisionFile(Physics::BuiltParts("built", compound), "built.collision"));
 }
 
 

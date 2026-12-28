@@ -28,6 +28,8 @@ jettison_add_module(physics
 		include/jettison/physics/SnapshotPicker.h
 		include/jettison/physics/Wheels.h
 	SOURCES
+		src/BuiltShapes.cpp
+		src/BuiltShapes.h
 		src/Characters.cpp
 		src/Characters.h
 		src/CollisionFile.cpp
