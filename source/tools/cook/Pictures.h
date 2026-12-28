@@ -12,8 +12,8 @@
 
 namespace Jettison::Cook
 {
-// A tree drawn from all round it (picture_frames.glsl), for the picture program, its lengths in metres: a
-// square of pictures in one image.
+// A tree drawn from all round it (picture_frames.glsl), for the picture program, its lengths in metres:
+// a square of pictures in one image.
 struct Pictures
 {
 	// The middle of its bounds, half of them along each axis, and the ball about the middle that holds
