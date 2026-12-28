@@ -81,6 +81,10 @@ TEST_CASE("a recording is of a stretch of the run, a picture a frame step, offsc
 	REQUIRE(with("16", "0.25"));
 	CHECK(with("16", "0.25")->record->samples == 16);
 	CHECK(with("16", "0.25")->record->shutter == 0.25);
+	CHECK_FALSE(with("16", "0.25")->record->careful);
+	CHECK(
+	    Parse({"--frame-step", "1/60", "--record", "0", "1", "--record-sound", "a", "--record-careful"})
+	        ->record->careful);
 	CHECK_FALSE(with("0", "0.5"));
 	CHECK_FALSE(with("4000", "0.5"));
 	CHECK_FALSE(with("16", "0"));

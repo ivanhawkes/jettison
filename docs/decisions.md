@@ -1993,8 +1993,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   2026-11-25, was the shell with no game in it, and is gone.
   [What agents and editors work through](kanban/01-to-do/runtime-and-platform/p3-ft-j153-what-agents-and-editors-work-through.md)
 - **A recording draws a picture again until it is whole, and gives what it draws raw to a pipe** (2026-12-27, J159). The
-  run waits for the graphics card after each picture, which is slow and needs no real time; the other way, a wait of so many frames after
-  a change, guesses. The encoder is a program of its own, which the script runs, so the engine holds none. Best guesses, open
+  other way, a wait of so many frames after a change, guesses. What only the graphics card knows a picture lacked is learnt before the picture is
+  written and not as it is drawn, so the card is kept busy, and a stretch with one is made again with a wait for each (2026-12-29, J197). The encoder is a program of its own, which the script runs, so the engine holds none. Best guesses, open
   to change: five seconds drawn and unwritten before a recording's first picture (`kLeadSeconds`), x264 at a quality of
   16. [Recording](recording.md)
 

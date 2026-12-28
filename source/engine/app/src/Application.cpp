@@ -2156,6 +2156,9 @@ void Application::FinishRun()
 	// frame.
 	PublishStep();
 
+	if (m_recorder)
+		TakeSamples(true);
+
 	// The last frames' checks, times and screenshots are in the totals once it has finished.
 	m_pRenderer->Finish();
 	if (m_recorder)
@@ -2212,17 +2215,25 @@ void Application::RenderRecorded(std::span<const Render::ScreenSource> screens, 
 			m_pRenderer->SkipFrame(*m_pScene, presentationTime);
 		return;
 	}
+	const bool careful = m_recorder->Careful();
+	TakeSamples(careful);
 	m_pRenderer->SetSample(sample.value_or(Render::FrameSample{}));
 	m_frameResized = m_pRenderer->Render(*m_pScene, m_debugDraw, overlay, screens, presentationTime);
 	if (!sample)
 		return;
-	std::vector<std::string_view> wants = m_pRenderer->SampleWants();
+	std::vector<std::string_view> wants = m_pRenderer->SampleWants(careful);
 	const bool resourcesLoading = m_prefetching || m_pResources->Loading() != 0;
 	if (resourcesLoading)
 		wants.emplace_back("something still loading");
 	if (m_recorder->Keep(wants, resourcesLoading || m_pRenderer->Streaming()))
-		if (Render::Screenshot *const pPicture = m_pRenderer->KeepSample())
-			m_recorder->Write(*pPicture);
+		m_pRenderer->KeepSample();
+}
+
+
+void Application::TakeSamples(bool all)
+{
+	while (const std::optional<Render::TakenSample> taken = m_pRenderer->TakeSample(all))
+		m_recorder->Take(*taken);
 }
 
 

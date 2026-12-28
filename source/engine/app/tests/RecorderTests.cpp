@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 #include <jettison/audio/AudioSystem.h>
@@ -276,6 +277,75 @@ TEST_CASE("samples found wanting are told of as they are kept, and counted at th
 	    "Samples in the lead: 60 drawn, 1 found wanting, in 1 pictures, and drawn 1 times more");
 	CHECK(
 	    said[4] == "Samples after it: 4 drawn, 2 found wanting, in 1 pictures, and drawn 3 times more");
+}
+
+
+TEST_CASE("the samples that ask for much at once are waited for, and the others are not")
+{
+	const Test::Scratch scratch{"recorder-tests"};
+	const RecordArguments recording{
+	    .from = 1.0, .to = 1.0 + 4.0 * kStep, .pictures = scratch.Path("pictures"), .samples = 2};
+	std::vector<bool> careful;
+	Recorder recorder{recording, kStep};
+	bool wanted = false;
+	while (!recorder.Tick().last)
+	{
+		recorder.Advance(false);
+
+		// Cut at the third picture.
+		Render::CameraView view;
+		if (recorder.Tick().time > 1.0 + 1.5 * kStep)
+			view.orientation = {0.0, 0.0, 1.0, 0.0};
+		(void)recorder.See(view);
+		if (!recorder.Tick().sample)
+		{
+			CHECK(recorder.Careful());
+			continue;
+		}
+		if (recorder.Tick().time < 1.0)
+			CHECK(recorder.Careful());
+		else
+			careful.push_back(recorder.Careful());
+
+		// The last sample lacks something, and is drawn again.
+		if (careful.size() == 8 && !std::exchange(wanted, true))
+			CHECK_FALSE(recorder.Keep(kPage, false));
+		else
+			CHECK(recorder.Keep({}, false));
+	}
+	CHECK(careful == std::vector<bool>{true, false, false, false, true, false, false, false, true});
+
+	RecordArguments told = recording;
+	told.careful = true;
+	Recorder every{told, kStep};
+	while (!every.Tick().last)
+	{
+		every.Advance(false);
+		CHECK(every.Careful());
+		if (every.Tick().sample)
+			CHECK(every.Keep({}, false));
+	}
+}
+
+
+TEST_CASE("a sample found wanting late ends the run before the picture it is in is written")
+{
+	const Test::Scratch scratch{"recorder-tests"};
+	const std::filesystem::path pictures = scratch.Path("pictures");
+	{
+		Recorder recorder{{.from = 0.0, .to = 1.0, .pictures = pictures, .samples = 2}, kStep};
+		Render::Screenshot picture = Picture(1);
+		recorder.Take({.sample = {.index = 0, .count = 2}});
+		recorder.Take({.sample = {.written = true, .index = 1, .count = 2}, .pPicture = &picture});
+		picture = Picture(2);
+		CHECK_THROWS_WITH_AS(
+		    recorder.Take(
+		        {.sample = {.written = true, .index = 1, .count = 2},
+		         .wanting = true,
+		         .pPicture = &picture}),
+		    doctest::Contains("found wanting late: sample 2 of picture 2"), std::runtime_error);
+	}
+	CHECK(Core::ReadFile(pictures) == std::vector<std::byte>(16, std::byte{1}));
 }
 
 

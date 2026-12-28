@@ -442,15 +442,21 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
-	std::vector<std::string_view> SampleWants() override
+	std::vector<std::string_view> SampleWants(bool wait) override
 	{
-		return m_pRenderer->SampleWants();
+		return m_pRenderer->SampleWants(wait);
 	}
 
 
-	Screenshot *KeepSample() override
+	void KeepSample() override
 	{
-		return m_pRenderer->KeepSample();
+		m_pRenderer->KeepSample();
+	}
+
+
+	std::optional<TakenSample> TakeSample(bool all) override
+	{
+		return m_pRenderer->TakeSample(all);
 	}
 
 

@@ -74,6 +74,12 @@ std::uint64_t SoundFrameAt(double seconds)
 {
 	return static_cast<std::uint64_t>(std::llround(seconds * Audio::kMixRate));
 }
+
+
+bool InLead(const Render::FrameSample &sample)
+{
+	return !sample.written && sample.count == 1;
+}
 } // namespace
 
 
@@ -220,7 +226,14 @@ bool Recorder::See(const Render::CameraView &view)
 	if (Render::TurnBetween(*last, view) <= kSeenTurn && moved <= kSeenMove)
 		return false;
 	Core::Log(Core::Severity::Info, kRecording, "Cut at {:.6f} s", m_tick.time);
+	m_afterCut = true;
 	return true;
+}
+
+
+bool Recorder::Careful() const
+{
+	return m_recording.careful || m_afterCut || m_draws > 0 || !m_tick.sample || InLead(*m_tick.sample);
 }
 
 
@@ -232,16 +245,19 @@ bool Recorder::Keep(std::span<const std::string_view> wants, bool loading)
 			m_wanted.push_back(want);
 	m_tries = loading ? 0 : m_tries + 1;
 	m_kept = wants.empty() || m_tries >= kMostTries;
-	if (m_kept)
-		Count(wants.empty());
-	return m_kept;
+	if (!m_kept)
+		return false;
+	Count(wants.empty());
+	m_picturesKept += m_tick.sample->written ? 1 : 0;
+	m_afterCut = m_afterCut && InLead(*m_tick.sample);
+	return true;
 }
 
 
 void Recorder::Count(bool whole)
 {
 	const Render::FrameSample &sample = *m_tick.sample;
-	const bool lead = !sample.written && sample.count == 1;
+	const bool lead = InLead(sample);
 	Found &found = lead ? m_foundInLead : m_foundAfter;
 	++found.samples;
 	const std::uint64_t again = std::exchange(m_draws, 0) - 1;
@@ -250,18 +266,32 @@ void Recorder::Count(bool whole)
 		return;
 	++found.wanting;
 	found.again += again;
-	if (lead || m_lastWanting != m_picturesWritten)
+	if (lead || m_lastWanting != m_picturesKept)
 		++found.pictures;
 	if (!lead)
-		m_lastWanting = m_picturesWritten;
+		m_lastWanting = m_picturesKept;
 	std::string list;
 	for (const std::string_view want : wanted)
 		list += std::format("{}{}", list.empty() ? "" : ", ", want);
 	Core::Log(
 	    Core::Severity::Info, kRecording, "Found wanting at {:.6f} s, {}: {}; {} {} more", m_tick.time,
 	    lead ? "in the lead"
-	         : std::format("sample {} of picture {}", sample.index + 1, m_picturesWritten + 1),
+	         : std::format("sample {} of picture {}", sample.index + 1, m_picturesKept + 1),
 	    list, whole ? "whole when drawn" : "kept without it, drawn", again);
+}
+
+
+void Recorder::Take(const Render::TakenSample &taken)
+{
+	if (taken.wanting)
+		throw std::runtime_error(
+		    std::format(
+		        "found wanting late: sample {} of picture {}, a mesh's page; --record-careful waits "
+		        "for "
+		        "each",
+		        taken.sample.index + 1, m_picturesWritten + 1));
+	if (taken.pPicture != nullptr)
+		Write(*taken.pPicture);
 }
 
 

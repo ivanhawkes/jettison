@@ -231,6 +231,9 @@ class Application final : private Shell
 	// The frame drawn, for a recorded run: only what the recording draws, kept once it is whole.
 	void RenderRecorded(std::span<const Render::ScreenSource> screens, double presentationTime);
 
+	// The recording's frames drawn by now handed to the recorder (IRenderer::TakeSample).
+	void TakeSamples(bool all);
+
 	// Runs the --run lines that fall due at the start of this frame.
 	void RunDueCommands();
 

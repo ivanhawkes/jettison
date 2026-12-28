@@ -258,6 +258,7 @@ and ends the program with failure.
 | `--frame-step <seconds or ratio>` | Moves both clocks this far each frame, and not at all while anything loads; a ratio, as `1/60`, is exact |
 | `--record <from> <to>` | Records a stretch of the run, in its own seconds, offscreen and unheard, with `--frame-step` and either or both of the next two ([recording](recording.md#what-the-engine-does)) |
 | `--record-pictures <file>`, `--record-sound <file.wav>` | Where a recording's raw pictures go, a file or a pipe, and its sound |
+| `--record-careful` | Waits for the graphics card after every sample, for a stretch in which one was found wanting late ([recording](recording.md#what-the-engine-does)) |
 | `--record-samples <n>`, `--record-shutter <share>` | Draws this many frames for each picture, which is their mean, over this share of its step, 0.5 ([recording](recording.md#many-drawn-for-each-written)) |
 | `--run [@<frame> or @<seconds>s] <line>` | Runs a console line before the first frame, at a frame, or at a run time, the seconds the frames before have moved the run on (the frame step each, or the frame's real seconds): not any world's clock, so a world the game shows, which joins at a server's time, does not fire later lines early |
 | `--benchmark <frames>` | Times this many frames after a warm-up, prints each pass's GPU time, and closes |

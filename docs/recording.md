@@ -80,12 +80,22 @@ always, since a world cannot be jumped into: until five seconds before `from` it
 from there (`--record-lead`) it draws without writing, so that what builds up over frames has settled. The particles' births go on in their
 order meanwhile. Times are counted in pictures and not summed, so neither the picture nor the sound drifts.
 
-**Whole pictures.** After each picture the run waits for the graphics card and asks whether it had all its view
+**Whole pictures.** After each picture or sample the run asks whether it had all its view
 wanted: a level of detail or a texture not in yet, or a view with no history, as after a cut. If not, the time stands and it
 is drawn again, its history kept, until it has, or until nothing more is on its way. So no picture shows a thing
-sharpening, and nothing is faded in for having come late. A recording's frames ask for the finer parts of meshes [ahead of the
-view](rendering.md#streaming-meshlets), so few are drawn again. The log names each picture or sample found wanting as it is kept, with what it lacked and how often it was
+sharpening, and nothing is faded in for having come late. The log names each found wanting as it is kept, with what it lacked and how often it was
 drawn again, and ends with how many there were in the lead and after it.
+
+**No wait for the graphics card.** All of that the run knows as soon as it has asked for the frame, but for one thing: the finer parts of
+meshes, which only the card finds missing. A recording's frames ask for those [ahead of the view](rendering.md#streaming-meshlets), so it is rare, and the next frame is
+begun while the card draws the last. The run waits, and draws again for a part missing too, where much is asked for at once: in the lead, for the first sample of the
+recording and the first after a cut, and for any drawn again. Of the others it learns two frames later, always before the picture they are in is
+written. One that lacked a part then ends the run, which cannot go back ("found wanting late"), and the script makes that stretch again
+with `--record-careful`, which waits for every sample and is slower. It says so, and at the end how many there were.
+
+**The same again.** A program makes the same video twice, to the byte. From eight samples a picture, how often a frame was drawn again
+does not show. Below that it does, as each drawing goes into the history the next is smoothed by, so a version of the engine that draws fewer
+again makes a video that differs a little.
 
 ### Many drawn for each written
 

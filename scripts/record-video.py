@@ -40,19 +40,24 @@ QUALITY = 16
 # Near what a frame takes at 3840 x 2160 with every costly setting on: what the cost said first is reckoned by.
 FRAME_SECONDS = 0.03
 
-# How the engine's log tells of a cut (App::Recorder).
+# How the engine's log tells of a cut, and of a run ended by a sample that lacked something (App::Recorder).
 CUT = re.compile(r"Cut at ([0-9.]+) s")
+LATE = re.compile(r"found wanting late: (sample \d+ of picture \d+)")
 
 
 class Failed(Exception):
     """Why there is no video."""
 
 
+class FoundLate(Failed):
+    """A stretch to be made again with every sample waited for."""
+
+
 def pictures_command(size, rate, quality, preset, out):
     group = max(1, round(rate / 2))
     return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
             "-f", "rawvideo", "-pixel_format", "bgr0", "-video_size", size, "-framerate", str(rate), "-i", "pipe:0",
-            "-vf", ("scale=in_range=full:out_range=limited:out_color_matrix=bt709:"
+            "-vf", ("scale=threads=8:in_range=full:out_range=limited:out_color_matrix=bt709:"
                     "flags=accurate_rnd+full_chroma_int,format=yuv420p,"
                     "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709"),
             "-c:v", "libx264", "-profile:v", "high", "-preset", preset, "-crf", str(quality), "-bf", str(B_FRAMES),
@@ -133,6 +138,10 @@ def record_pictures(making, engine, encoder, log, environment):
     if encoded != 0:
         raise Failed(f"ffmpeg failed, exit {encoded}")
     if drawn != 0:
+        with open(log, encoding="utf-8", errors="replace") as said:
+            late = LATE.search(said.read())
+        if late:
+            raise FoundLate(late[1])
         raise Failed(f"the engine failed, exit {drawn}:\n{said_last(log)}")
 
 
@@ -223,6 +232,7 @@ def draw(arguments, parts, stretches, making):
         print(f"{len(stretches) - len(lacking)} of {len(stretches)} stretches are there already", flush=True)
     failures = []
     drawn = [0]
+    again = []
     began = time.monotonic()
     pictures = sum(stretches[index][1] - stretches[index][0] for index in lacking)
 
@@ -239,11 +249,15 @@ def draw(arguments, parts, stretches, making):
             engine = [*arguments.program, *engine_flags(arguments, first / rate, last / rate, card),
                       "--record-samples", str(arguments.samples), "--record-shutter", str(arguments.shutter),
                       "--record-lead", str(arguments.lead)]
+            encoder = pictures_command(arguments.size, rate, arguments.quality, arguments.preset, unfinished)
+            log = os.path.join(parts, f"engine-{number}.log")
             try:
-                record_pictures(
-                    making, engine,
-                    pictures_command(arguments.size, rate, arguments.quality, arguments.preset, unfinished),
-                    os.path.join(parts, f"engine-{number}.log"), environment)
+                try:
+                    record_pictures(making, engine, encoder, log, environment)
+                except FoundLate as late:
+                    again.append(index)
+                    print(f"pictures {first} to {last} are made again, slower: {late} lacked part of a mesh", flush=True)
+                    record_pictures(making, engine + ["--record-careful"], encoder, log, environment)
                 check_pictures(unfinished, last - first)
                 os.replace(unfinished, names[index])
             except (Failed, OSError) as failure:
@@ -262,6 +276,8 @@ def draw(arguments, parts, stretches, making):
         worker.start()
     for worker in workers:
         worker.join()
+    if again:
+        print(f"{len(again)} of {len(lacking)} stretches were made again", flush=True)
     if failures:
         raise failures[0]
     return names

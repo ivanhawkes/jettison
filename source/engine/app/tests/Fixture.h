@@ -318,15 +318,20 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
-	std::vector<std::string_view> SampleWants() override
+	std::vector<std::string_view> SampleWants(bool /*wait*/) override
 	{
 		return {};
 	}
 
 
-	Render::Screenshot *KeepSample() override
+	void KeepSample() override
 	{
-		return nullptr;
+	}
+
+
+	std::optional<Render::TakenSample> TakeSample(bool /*all*/) override
+	{
+		return std::nullopt;
 	}
 
 

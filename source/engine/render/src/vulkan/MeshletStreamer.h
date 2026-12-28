@@ -83,8 +83,9 @@ class MeshletStreamer
 	void BeginFrame(std::uint64_t frame, std::uint32_t slot);
 
 	// The feedback the slot's last frame copied out read, once: by BeginFrame, or sooner for a frame
-	// that has been waited for.
-	void ReadFeedback(std::uint32_t slot);
+	// that has been waited for. Whether that frame wanted meshlet groups that were not in; false where
+	// it was read before.
+	bool ReadFeedback(std::uint32_t slot);
 
 	// Reads, places and marks for the frame, which is then recorded, at now in seconds of presentation
 	// time: a model whose cut changed cross-fades from the cut before over fadeSeconds, the share done
@@ -105,12 +106,6 @@ class MeshletStreamer
 	bool Busy() const
 	{
 		return m_residency.Busy();
-	}
-
-	// Whether the last feedback read wanted a group that was not in (MeshletResidency::WantsMore).
-	bool WantsMore() const
-	{
-		return m_residency.WantsMore();
 	}
 
 	// Whether the last Stream left wanted pages unread for want of room in the pool.

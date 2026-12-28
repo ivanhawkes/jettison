@@ -123,10 +123,21 @@ class Recorder
 	// fast turn. Returns whether one was.
 	bool See(const Render::CameraView &view);
 
+	// Whether the tick's sample is waited for as it is drawn, and drawn again for whatever it lacks: in
+	// the lead, the first recorded and the first after a cut, which ask for much at once, one drawn
+	// again, and every one of a recording told to be careful. Any other is known to have lacked pages
+	// of meshes only once it is taken.
+	bool Careful() const;
+
 	// Whether the picture drawn is to be kept: whole, wanting nothing, or, with nothing on its way, as
 	// whole as it will be. One that was found wanting is told of in the log as it is kept, with what it
 	// wanted, and Finish says how many there were.
 	bool Keep(std::span<const std::string_view> wants, bool loading);
+
+	// A sample kept, now drawn: its picture is written, if it has one. Throws std::runtime_error for
+	// one that wanted pages of meshes after all, before the picture it is in is written: a recording
+	// that is careful has none.
+	void Take(const Render::TakenSample &taken);
 
 	// Hands the picture to a thread that writes it, taking its pixels and giving back the last one's
 	// room: one is written while the next is drawn, and the run waits for that and for no more. What
@@ -174,12 +185,16 @@ class Recorder
 
 	// Of the sample being drawn: how often it was, and what it wanted.
 	std::uint64_t m_draws{0};
+
+	// The first of the recording, or after a cut, is still to be kept.
+	bool m_afterCut{true};
 	std::vector<std::string_view> m_wanted;
 	Found m_foundInLead;
 	Found m_foundAfter;
 	std::optional<std::uint64_t> m_lastWanting;
 	File m_pictures;
 	File m_sound;
+	std::uint64_t m_picturesKept{0};
 	std::uint64_t m_picturesWritten{0};
 	std::uint64_t m_soundFrames{0};
 	std::optional<Render::CameraView> m_seen;

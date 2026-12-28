@@ -17,13 +17,22 @@ A graphics card goes on drawing the next picture of a video while the last is re
 
 ## What remains
 
-[Recording](../../../recording.md) twelve seconds at 3840 x 2160, `--best` and eight samples a picture, took the RTX 5070 Ti 112 s and the RTX 5060 Ti 115 (2026-12-28, the machine quiet), though the first is much the faster card. It
-was at work 46 to 59 % of the time and the second 63 to 79.
+The RTX 5070 Ti's share of the time at work with no waits, to be measured with the machine quiet (`--stretch 12`): the RTX 5060 Ti's is 94 %. If it is under nine tenths, what stops it goes here. The engine alone took the RTX 5070 Ti 65 ms a
+picture of eight samples before the waits went, and ffmpeg 35 with its change of colour on eight threads, so the engine should still be what is waited for, and more so at sixteen.
 
-- **It is not the encoder.** x264's `medium` with the change of colour before it takes 45 ms a picture by itself, where a whole recording takes some 110, and `ultrafast` in its place saved 1 s of 39.
-- **The RTX 5070 Ti is to be measured as the RTX 5060 Ti was,** below.
-- **Samples drawn with no wait for each,** as [the counts](#pages-asked-for-ahead) allow: a verdict a picture, taken before it is written, and a stretch with one found wanting made again with the wait at every sample.
-- **The change of colour** on eight threads takes 35 ms with the encoder and not 45, to the same bytes (`threads=8` in `scale`): worth having once the encoder is what is waited for.
+## What it came to
+
+[Recording](../../../recording.md) `moves`, 0 to 12 s at 3840 x 2160, `--best`, eight samples, in one stretch with a lead of 1 s, through ffmpeg, 2026-12-29. The bytes are the same in every run of a card:
+
+| | Before | Written on a thread, pages asked for ahead | No waits, and the colour on eight threads |
+| --- | --- | --- | --- |
+| RTX 5060 Ti, other lanes building, one run | 97.3 s, at work 64 % | 83.8 s, 73 % | 65.4 s, 94 % |
+| RTX 5070 Ti, quiet, two runs | 73.5 and 73.2 s, 48 % | 59.6 and 59.9 s, 60 % | not yet |
+
+In stretches of 3 s, one run each, the RTX 5070 Ti took 90.3 s before and 100.9 with the second. That was a program's first start and not a stretch's: the card was idle for some 28 s before the first picture where the one before was for some 4, its
+files and its pipelines not yet cached, and it was then at work for less time in each of the four stretches. On the RTX 5060 Ti the first three stretches took 28.9, 30.5 and 35.6 s before and 24.7, 25.0 and 29.6 after. The pipelines waited for at a run's
+start, 0.4 s with the second program on the RTX 5070 Ti and 0.03 before, are not a cost of the change either: it makes the same 142, and on the RTX 5060 Ti it waits 0.03 s for them too in most runs, 0.55 in one. Why three runs of
+the RTX 5070 Ti each waited is not known.
 
 ## Measured before the change
 
@@ -77,6 +86,16 @@ A recording's frames ask for the pages of meshes a tenth of their distance neare
 - **The pool:** 491 pages were read over `along` 60 to 72 s where 433 were, and at most 816 of its 4,076 slots used where 758 were. A page asked for ahead takes only slots nothing else uses, and gives way to the view's (`MeshletCullTests.cpp`).
 - **Two ways were counted** over `along` 60 to 72 s. A tenth of the distance left 14 samples, none for a page alone; how far the camera would be in a picture's time by its speed and its turning left 16, two for a page alone. So the first, which is the
   simpler, stayed. One page alone was still late in `moves`, of a mesh that came into the view whole: draws just outside it are now asked for too.
+
+## No wait for each sample
+
+The run waits only in the lead, for the first sample recorded and the first after a cut, and for one drawn again. The next frame is begun while the card draws the last, and what the card finds missing is learnt two frames later, before the
+picture is written. A sample found wanting then ends the run, and `record-video.py` makes the stretch again with `--record-careful`, says so, and says how many there were.
+
+- **Counted again with no waits, none was found late:** 0 of 33,120 samples, in 0 of 4,140 pictures: `moves` 5 to 30 s, `along` 60 to 72 and 100 to 112 s, `cross` 40 to 52 s, the hall 2 to 10 s. What was known at once was as in the table above.
+- **The same to the byte at eight samples** as the program before: `moves` 0 to 12 and 5 to 30 s, `along` 60 to 72 s, the hall, and `along` from 60 s with no lead, whose first picture is drawn while its files load.
+- **With one sample** the video is the one the pages asked for ahead gave, and the same twice.
+- **The way back tried:** a program that asks for nothing ahead found one late in each of two stretches of `along`. Both were made again, and the video was the same to the byte as the right one's.
 
 ## Going back one picture
 

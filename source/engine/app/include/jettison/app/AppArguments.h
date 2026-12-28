@@ -51,6 +51,10 @@ struct RecordArguments
 	// builds up over frames to have settled: a history, or a plume of smoke, which takes as long as its
 	// particles live.
 	double lead{5.0};
+
+	// Every sample waited for as it is drawn (--record-careful), which is slower: for a stretch that
+	// ended for one found wanting late (Recorder::Take).
+	bool careful{false};
 };
 
 // What the executable was asked to run. argv is read once, here, so the app shell is handed a

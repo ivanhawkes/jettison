@@ -132,6 +132,19 @@ struct FrameSample
 	std::uint32_t turn{0};
 };
 
+// A recording's frame that was kept, drawn by now (IRenderer::TakeSample).
+struct TakenSample
+{
+	FrameSample sample{};
+
+	// Whether it was drawn without pages of meshes that its view wanted, and not known to be as it was
+	// kept.
+	bool wanting{false};
+
+	// What was drawn, of one that is written: good until the next is taken.
+	Screenshot *pPicture{nullptr};
+};
+
 // What a renderer is made with, before its device exists.
 struct RendererOptions
 {
@@ -457,14 +470,20 @@ class IRenderer
 	// through frames held at one time, so a frame drawn again is as whole as the one before it.
 	virtual void SetSample(const FrameSample &sample) = 0;
 
-	// Waits for the frame just drawn, and says what it lacked of all its view asks for, in words for a
-	// log: nothing for one that is whole. One drawn coarser than that, or without a history, is to be
-	// drawn again at the same time.
-	virtual std::vector<std::string_view> SampleWants() = 0;
+	// What the frame just drawn lacked of all its view asks for, in words for a log: nothing for one
+	// that is whole. One drawn coarser than that, or without a history, is to be drawn again at the
+	// same time. The pages of meshes only the graphics card knows of: waited for here, with every frame
+	// before it taken, or told of by TakeSample.
+	virtual std::vector<std::string_view> SampleWants(bool wait) = 0;
 
-	// The frame just drawn, once SampleWants has waited for it, or null for one not to be read back:
-	// good until the next is kept. Throws std::runtime_error where the swapchain cannot be read back.
-	virtual Screenshot *KeepSample() = 0;
+	// The frame just drawn is one of the recording's, for TakeSample to give. Throws std::runtime_error
+	// where it is to be read back and the swapchain cannot be.
+	virtual void KeepSample() = 0;
+
+	// The next frame kept that the graphics card has drawn, in their order, waiting for it: the one
+	// whose place the next frame drawn takes, or any where all are to be taken; nothing once there is
+	// none. To be asked until then before each Render.
+	virtual std::optional<TakenSample> TakeSample(bool all) = 0;
 
 	// In place of Render, for a frame of a recording's run that is before its pictures: moves on what
 	// goes by the frames, so the first picture's particles are those the whole run would have shown.

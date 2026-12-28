@@ -516,16 +516,9 @@ void ModelCache::RecordFeedback(VkCommandBuffer commandBuffer)
 }
 
 
-void ModelCache::ReadFeedback(std::uint32_t slot)
+bool ModelCache::ReadFeedback(std::uint32_t slot)
 {
-	if (m_pStreamer)
-		m_pStreamer->ReadFeedback(slot);
-}
-
-
-bool ModelCache::WantsPages() const
-{
-	return m_pStreamer && m_pStreamer->WantsMore();
+	return m_pStreamer && m_pStreamer->ReadFeedback(slot);
 }
 
 

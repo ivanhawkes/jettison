@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <optional>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include <glm/ext/matrix_transform.hpp>
@@ -23,6 +25,18 @@ namespace
 constexpr double kStep = 1.0 / 60.0;
 
 
+// The frame just drawn, kept, and what was read back of it, or null.
+const Screenshot *Kept(Stage &stage)
+{
+	stage.pRenderer->KeepSample();
+	const std::optional<TakenSample> taken = stage.pRenderer->TakeSample(true);
+	REQUIRE(taken);
+	CHECK_FALSE(taken->wanting);
+	CHECK_FALSE(stage.pRenderer->TakeSample(true));
+	return taken->pPicture;
+}
+
+
 // A frame drawn for a recording until it is whole, and its pixels.
 Screenshot Recorded(Stage &stage, double step = kStep)
 {
@@ -30,10 +44,10 @@ Screenshot Recorded(Stage &stage, double step = kStep)
 	stage.pRenderer->SetSample({.written = true, .turn = 1});
 	stage.Frames(1, step);
 	int draws = 1;
-	for (; !stage.pRenderer->SampleWants().empty() && draws < kMostDraws; ++draws)
+	for (; !stage.pRenderer->SampleWants(true).empty() && draws < kMostDraws; ++draws)
 		stage.Frames(1, 0.0);
 	REQUIRE(draws < kMostDraws);
-	const Screenshot *const pFrame = stage.pRenderer->KeepSample();
+	const Screenshot *const pFrame = Kept(stage);
 	REQUIRE(pFrame != nullptr);
 	return *pFrame;
 }
@@ -47,8 +61,8 @@ TEST_CASE("Recording: a frame is read back as it was drawn, and one not to be wr
 		return;
 	stage.pRenderer->SetSample({.written = false});
 	stage.Frames(1);
-	CHECK(stage.pRenderer->SampleWants().empty());
-	CHECK(stage.pRenderer->KeepSample() == nullptr);
+	CHECK(stage.pRenderer->SampleWants(true).empty());
+	CHECK(Kept(stage) == nullptr);
 
 	const Screenshot frame = Recorded(stage);
 	CHECK(frame.width == stage.pRenderer->FrameWidth());
@@ -60,6 +74,57 @@ TEST_CASE("Recording: a frame is read back as it was drawn, and one not to be wr
 	{ return frame.pixels[(std::size_t{y} * frame.width + x) * 4]; };
 	CHECK(at(frame.width / 2, frame.height / 2) > 200);
 	CHECK(at(2, 2) < 50);
+}
+
+
+TEST_CASE("Recording: frames drawn with no wait between them are taken in their order, each as it was")
+{
+	Stage stage;
+	if (!stage.pRenderer)
+		return;
+	(void)Recorded(stage);
+	const auto middle = [](const Screenshot &frame)
+	{ return int{frame.pixels[(std::size_t{frame.height / 2} * frame.width + frame.width / 2) * 4]}; };
+	const auto shade = [](std::uint32_t turn) { return 0.1f + 0.1f * static_cast<float>(turn % 4); };
+
+	// Each of a light of its own, first waited for and then not.
+	std::vector<int> waited;
+	std::vector<int> taken;
+	std::uint32_t turns = 0;
+	const auto take = [&](bool all)
+	{
+		while (const std::optional<TakenSample> sample = stage.pRenderer->TakeSample(all))
+		{
+			CHECK(sample->sample.turn == turns++);
+			CHECK_FALSE(sample->wanting);
+			REQUIRE(sample->pPicture != nullptr);
+			taken.push_back(middle(*sample->pPicture));
+		}
+	};
+	for (const bool wait : {true, false})
+	{
+		turns = 0;
+		for (std::uint32_t turn = 0; turn < 8; ++turn)
+		{
+			take(false);
+
+			// Two are in flight, so the one before is not taken yet.
+			CHECK(turns == (wait || turn == 0 ? turn : turn - 1));
+			stage.pRenderer->SetExposure(ExposureShowing(shade(turn)), 1.0f);
+			stage.pRenderer->SetSample({.written = true, .turn = turn});
+			stage.Frames(1, kStep);
+			CHECK(stage.pRenderer->SampleWants(wait).empty());
+			stage.pRenderer->KeepSample();
+			if (wait)
+				take(true);
+		}
+		take(true);
+		CHECK(turns == 8);
+		if (wait)
+			waited = std::exchange(taken, {});
+	}
+	CHECK(taken == waited);
+	CHECK(waited[1] > waited[0] + 10);
 }
 
 
@@ -75,9 +140,9 @@ TEST_CASE("Recording: a frame drawn again at one time keeps the history it had")
 	{
 		stage.pRenderer->SetSample({.written = true});
 		stage.Frames(1, 0.0);
-		CHECK(stage.pRenderer->SampleWants().empty());
+		CHECK(stage.pRenderer->SampleWants(true).empty());
 	}
-	const Screenshot *const pAfter = stage.pRenderer->KeepSample();
+	const Screenshot *const pAfter = Kept(stage);
 	REQUIRE(pAfter != nullptr);
 	int most = 0;
 	for (std::size_t byte = 0; byte < before.pixels.size(); ++byte)
@@ -103,8 +168,8 @@ TEST_CASE(
 		    glm::translate(glm::dmat4{1.0}, {there ? 0.0 : 100.0, 0.0, 0.0});
 		stage.pRenderer->SetSample({.written = index + 1 == count, .index = index, .count = count});
 		stage.Frames(1, kStep / 16.0);
-		CHECK(stage.pRenderer->SampleWants().empty());
-		return kept ? stage.pRenderer->KeepSample() : nullptr;
+		CHECK(stage.pRenderer->SampleWants(true).empty());
+		return kept ? Kept(stage) : nullptr;
 	};
 	const auto picture = [&](std::uint32_t with)
 	{
@@ -145,8 +210,8 @@ TEST_CASE("Recording: a picture that a cut falls in is of the view cut to alone"
 		stage.scene.Registry().get<Scene::CameraComponent>(stage.camera).rotation = {0.0f, 0.0f, yaw};
 		stage.pRenderer->SetSample({.written = index == 3, .index = index, .count = 4});
 		stage.Frames(1, kStep / 16.0);
-		CHECK(stage.pRenderer->SampleWants().empty());
-		const Screenshot *const pFrame = stage.pRenderer->KeepSample();
+		CHECK(stage.pRenderer->SampleWants(true).empty());
+		const Screenshot *const pFrame = Kept(stage);
 		return pFrame != nullptr
 		           ? pFrame->pixels
 		                 [(std::size_t{pFrame->height / 2} * pFrame->width + pFrame->width / 2) * 4]
@@ -181,8 +246,8 @@ TEST_CASE("Recording: an edge of many samples is as even as they are many")
 		stage.pRenderer->SetSample(
 		    {.written = index + 1 == kSamples, .index = index, .count = kSamples});
 		stage.Frames(1, kStep / 32.0);
-		CHECK(stage.pRenderer->SampleWants().empty());
-		pFrame = stage.pRenderer->KeepSample();
+		CHECK(stage.pRenderer->SampleWants(true).empty());
+		pFrame = Kept(stage);
 	}
 	REQUIRE(pFrame != nullptr);
 

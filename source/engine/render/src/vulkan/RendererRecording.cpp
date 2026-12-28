@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <format>
 #include <stdexcept>
+#include <utility>
 
 #include <jettison/profile/FrameEvents.h>
 #include <jettison/scene/Scene.h>
@@ -14,16 +15,21 @@
 // What a recording asks of the renderer (docs/recording.md), beside the frame itself.
 namespace Jettison::Render
 {
-std::vector<std::string_view> Renderer::SampleWants()
+bool Renderer::WaitForSample(std::uint32_t slot)
 {
-	const std::uint32_t slot = LastSlot();
 	const Profile::ScopedEvent event{kDeviceWaits, "the recorded frame"};
 	RequireSuccess(
 	    vkWaitForFences(
 	        m_pDeviceContext->GetLogicalDevice(), 1, m_frames[slot].inFlight.Address(), VK_TRUE,
 	        UINT64_MAX),
 	    std::format("waiting for the recorded frame of slot {}", slot));
-	m_pModels->ReadFeedback(slot);
+	return m_pModels->ReadFeedback(slot);
+}
+
+
+std::vector<std::string_view> Renderer::SampleWants(bool wait)
+{
+	const bool wantsPages = wait && WaitForSample(LastSlot());
 	std::vector<std::string_view> wants;
 	const auto lacks = [&](bool lacked, std::string_view what)
 	{
@@ -31,7 +37,7 @@ std::vector<std::string_view> Renderer::SampleWants()
 			wants.push_back(what);
 	};
 	lacks(!m_frameHistory, "a history");
-	lacks(m_pModels->WantsPages(), "a mesh's page");
+	lacks(wantsPages, "a mesh's page");
 	lacks(m_pModels->WantsLevels(), "a mesh's level");
 	lacks(m_pMaterials->Streaming(), "a texture");
 	lacks(m_pPipelines->Making(), "a pipeline");
@@ -39,18 +45,37 @@ std::vector<std::string_view> Renderer::SampleWants()
 }
 
 
-Screenshot *Renderer::KeepSample()
+void Renderer::KeepSample()
 {
 	FrameData &frame = m_frames[LastSlot()];
 	if (MeansSamples())
 		m_pMean->Keep();
-	if (!m_sample || !m_sample->written)
-		return nullptr;
-	if (!frame.screenshotPending)
+	if (m_sample && m_sample->written && !frame.screenshotPending)
 		throw std::runtime_error("the recording's frame cannot be read back from this swapchain");
-	const Profile::ScopedEvent event{"recording", "the picture read back"};
-	ReadScreenshot(frame, m_recorded);
-	return &m_recorded;
+	frame.kept = m_sample;
+}
+
+
+std::optional<TakenSample> Renderer::TakeSample(bool all)
+{
+	for (std::uint32_t offset = 0; offset < (all ? kFramesInFlight : 1); ++offset)
+	{
+		const std::uint32_t slot = (m_currentFrame + offset) % kFramesInFlight;
+		FrameData &frame = m_frames[slot];
+		TakenSample taken{.wanting = WaitForSample(slot)};
+		const std::optional<FrameSample> kept = std::exchange(frame.kept, std::nullopt);
+		if (!kept)
+			continue;
+		taken.sample = *kept;
+		if (kept->written)
+		{
+			const Profile::ScopedEvent event{"recording", "the picture read back"};
+			ReadScreenshot(frame, m_recorded);
+			taken.pPicture = &m_recorded;
+		}
+		return taken;
+	}
+	return std::nullopt;
 }
 
 

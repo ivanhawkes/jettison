@@ -32,6 +32,7 @@ step = float(fractions.Fraction(given("--frame-step")))
 start, end = map(float, given("--record", 2))
 first, last = round(start / step), round(end / step)
 fail = int(os.environ.get("FAIL", -1))
+late = int(os.environ.get("LATE", -1)) if "--record-careful" not in words else -1
 with open(os.environ["RUNS"], "a") as runs:
     print(first, last, given("--gpu") if "--gpu" in words else "", "sound" if "--record-sound" in words else "", file=runs)
 print("[info] [recording] Cut at 5.500000 s")
@@ -47,6 +48,8 @@ if "--record-pictures" in words:
         for frame in range(first, last):
             if frame == fail:
                 sys.exit("the disk is full")
+            if frame == late:
+                sys.exit("found wanting late: sample 3 of picture 7, a mesh's page")
             pictures.write(bytes([255 if frame == round(2 / step) else 0]) * (width * height * 4))
 '''
 
@@ -152,6 +155,17 @@ def test_a_run_that_failed_goes_on_with_the_stretches_it_lacks_and_joins_without
     sound = array.array("h", decoded(out, "-f", "s16le", "-ac", "1"))
     burst = next(at for at, value in enumerate(sound) if abs(value) > 5000) / RATE
     assert abs(burst - 2) < 0.0015
+
+
+def test_a_stretch_with_a_sample_found_wanting_late_is_made_again_and_said_so(tmp_path, engine, monkeypatch, capsys):
+    monkeypatch.setenv("LATE", "40")
+    code, out = make(tmp_path, engine, "--to", "4", "--stretch", "1", "--rate", "30")
+    assert code == 0
+    said = capsys.readouterr().out
+    assert "pictures 30 to 60 are made again, slower: sample 3 of picture 7" in said
+    assert "1 of 4 stretches were made again" in said
+    assert sorted(runs(tmp_path)) == [(0, 30), (30, 60), (30, 60), (60, 90), (90, 120)]
+    assert len(decoded(out, "-f", "rawvideo", "-pix_fmt", "gray")) == 120 * 64 * 64
 
 
 def test_another_video_s_stretches_are_neither_used_nor_lost(tmp_path, engine, monkeypatch, capsys):

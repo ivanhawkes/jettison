@@ -117,13 +117,11 @@ class ModelCache
 
 	void RecordFeedback(VkCommandBuffer commandBuffer);
 
-	// The slot's last feedback read now, its fence waited on, rather than as its next frame begins.
-	void ReadFeedback(std::uint32_t slot);
+	// The slot's last feedback read now, its fence waited on, rather than as its next frame begins
+	// (MeshletStreamer::ReadFeedback).
+	bool ReadFeedback(std::uint32_t slot);
 
-	// Whether the last frame drew coarser than its view asked for: meshlet groups the last feedback
-	// read wanted that were not in, or indexed levels.
-	bool WantsPages() const;
-
+	// Whether the last frame drew coarser than its view asked for, of indexed levels.
 	bool WantsLevels() const;
 
 	// Whether meshlet pages the view wants are being read, or wait to be asked for, or models' indexed

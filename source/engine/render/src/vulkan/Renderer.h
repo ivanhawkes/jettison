@@ -530,9 +530,11 @@ class Renderer : private GradeTables
 		m_sample = sample;
 	}
 
-	std::vector<std::string_view> SampleWants();
+	std::vector<std::string_view> SampleWants(bool wait);
 
-	Screenshot *KeepSample();
+	void KeepSample();
+
+	std::optional<TakenSample> TakeSample(bool all);
 
 	void SkipFrame(const Scene::Scene &scene, double presentationTime);
 
@@ -631,6 +633,9 @@ class Renderer : private GradeTables
 		bool reads{false};
 		VkExtent2D screenshotExtent{0, 0};
 		bool screenshotPending{false};
+
+		// A recording's frame kept and not taken yet (TakeSample).
+		std::optional<FrameSample> kept;
 	};
 
 	struct Target
@@ -1079,6 +1084,10 @@ class Renderer : private GradeTables
 
 	// The slot's screenshot from its readback into its file, now that its fence has been waited on.
 	void SaveScreenshot(FrameData &frame);
+
+	// Waits for a recording's frame, the slot's last, and reads its feedback: whether it wanted pages
+	// of meshes, false where it was read before.
+	bool WaitForSample(std::uint32_t slot);
 
 	// The copy RecordScreenshot made in the slot's frame, once its fence has been waited on.
 	void ReadScreenshot(const FrameData &frame, Screenshot &shot) const;

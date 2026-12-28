@@ -159,15 +159,15 @@ void MeshletStreamer::BeginFrame(std::uint64_t frame, std::uint32_t slot)
 {
 	m_frame = frame;
 	m_slot = slot;
-	ReadFeedback(slot);
+	(void)ReadFeedback(slot);
 }
 
 
-void MeshletStreamer::ReadFeedback(std::uint32_t slot)
+bool MeshletStreamer::ReadFeedback(std::uint32_t slot)
 {
 	FrameSlot &done = m_frames.at(slot);
 	if (done.feedback.empty())
-		return;
+		return false;
 	const Feedback &last = done.feedback.back();
 	std::vector<std::uint32_t> words((last.offset / sizeof(std::uint32_t)) + last.words);
 	m_pDeviceContext->ReadBuffer(done.readback, words.data(), words.size() * sizeof(std::uint32_t));
@@ -177,6 +177,7 @@ void MeshletStreamer::ReadFeedback(std::uint32_t slot)
 		    std::span{words}.subspan(feedback.offset / sizeof(std::uint32_t), feedback.words),
 		    Stamp(done.feedbackFrame), done.feedbackFrame);
 	done.feedback.clear();
+	return m_residency.WantsMore();
 }
 
 
