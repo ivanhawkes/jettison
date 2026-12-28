@@ -42,6 +42,7 @@
 #include "CookLog.h"
 #include "CookTree.h"
 #include "FarGround.h"
+#include "GroundMaps.h"
 #include "MetaHuman.h"
 #include "Pictures.h"
 #include "Roadside.h"
@@ -3750,6 +3751,409 @@ TEST_CASE("A terrain's tiles and clusters have far images, but where a colour is
 }
 
 
+namespace
+{
+// A picture by the place of each texel in it, x and z from nought to one, red, green, blue and alpha.
+using Drawn = std::function<std::array<int, 4>(double x, double z)>;
+
+
+std::vector<std::byte> MapBytes(int side, const Drawn &drawn, bool isShared = false)
+{
+	std::vector<unsigned char> pixels;
+	for (int row = 0; row < side; ++row)
+		for (int column = 0; column < side; ++column)
+			for (const int value : isShared ? drawn(column / (side - 1.0), row / (side - 1.0))
+			                                : drawn((column + 0.5) / side, (row + 0.5) / side))
+				pixels.push_back(static_cast<unsigned char>(value));
+	const std::vector<unsigned char> png = PngBytes(pixels, side, 4);
+	const std::span<const std::byte> bytes = std::as_bytes(std::span{png});
+	return {bytes.begin(), bytes.end()};
+}
+
+
+Drawn Plain(int red, int green, int blue, int alpha = 255)
+{
+	return [=](double, double) { return std::array{red, green, blue, alpha}; };
+}
+
+
+void OneByOne(std::size_t count, const std::function<void(std::size_t)> &body)
+{
+	for (std::size_t index = 0; index < count; ++index)
+		body(index);
+}
+
+
+// Two by two tiles of 32 squares of a metre, a tile a cluster, of one grey material, with maps of the
+// names they have under a terrain's directory.
+struct Mapped
+{
+	explicit Mapped(
+	    std::map<std::string, std::vector<std::byte>> given, std::vector<Cook::RoadSource> laid = {},
+	    Cook::MapSettings over = {})
+	    : pictures{std::move(given)}, roads{std::move(laid), 1.0}
+	{
+		source.lowest = 0.0f;
+		source.highest = 65.535f;
+		source.squares = kSquares;
+		source.tiles = 1;
+		source.materials = {{"grey", {}, {}, {}}};
+		source.over = over;
+		Cook::GroundMaps::Files files;
+		for (const auto &[name, picture] : pictures)
+			files.emplace(Cook::MapNamed(name).value(), name);
+		maps.emplace(
+		    source, tiles, roads, files, [this](const std::string &file) { return pictures.at(file); },
+		    OneByOne);
+		weights = {
+		    kSquares * 2, 1, std::vector<std::uint8_t>(std::size_t{4} * kSquares * kSquares, 255)};
+	}
+
+
+	// By how much what is laid on a tile multiplies its grey.
+	std::vector<glm::vec3> Tint(const Cook::GridPlace &tile, std::uint32_t side) const
+	{
+		std::vector<glm::vec3> tints;
+		for (const glm::vec4 &laid : maps->Lay(tile, side, OneByOne))
+			tints.emplace_back(1.0f - laid.a + (glm::vec3{laid} / kMean));
+		return tints;
+	}
+
+
+	static constexpr int kSquares = 32;
+	static constexpr float kMean = 0.2f;
+	std::vector<Cook::GridPlace> tiles{{0, 0}, {0, 1}, {1, 0}, {1, 1}};
+	std::map<std::string, std::vector<std::byte>> pictures;
+	Cook::Roads roads;
+	Cook::TerrainSource source;
+	Cook::TileWeights weights;
+	std::optional<Cook::GroundMaps> maps;
+};
+
+
+// Texel by texel along the lines that four tiles of so many texels a side meet on, how far their tints
+// are apart at most.
+float ApartOnJoins(const Mapped &mapped, std::uint32_t side)
+{
+	std::vector<std::vector<glm::vec3>> tints;
+	for (const Cook::GridPlace &tile : mapped.tiles)
+		tints.push_back(mapped.Tint(tile, side));
+	const auto at = [&](std::size_t tile, std::size_t row, std::size_t column)
+	{ return tints[tile][(row * side) + column]; };
+	float apart = 0.0f;
+	for (std::size_t along = 0; along < side; ++along)
+		for (const std::size_t half : {0u, 1u})
+			for (const glm::vec3 &off :
+			     {at(half * 2, along, side - 1) - at((half * 2) + 1, along, 0),
+			      at(half, side - 1, along) - at(half + 2, 0, along)})
+				apart = std::max({apart, std::abs(off.r), std::abs(off.g), std::abs(off.b)});
+	return apart;
+}
+} // namespace
+
+
+TEST_CASE("A map over the ground makes the mean of its materials its colour, by how much it covers")
+{
+	const float red = Math::SrgbToLinear(120.0f / 255.0f);
+
+	// Half of it covers a half.
+	const Mapped mapped{
+	    {{"whole-color",
+	      MapBytes(
+	          64, [](double x, double) { return std::array{120, 60, 30, x < 0.5 ? 255 : 128}; })}}};
+	CHECK(mapped.maps->On({0, 0}).side == 64);
+	const std::vector<glm::vec3> tint = mapped.Tint({0, 0}, 64);
+	CHECK(tint[(20 * 64) + 20].r == doctest::Approx(red / 0.2f));
+	const std::vector<glm::vec3> half = mapped.Tint({0, 1}, 64);
+	CHECK(half[(20 * 64) + 20].r == doctest::Approx((0.5f * red / 0.2f) + 0.5f).epsilon(0.01));
+
+	// So much of the terrain's maps as it says.
+	const Mapped faint{{{"whole-color", MapBytes(64, Plain(120, 60, 30))}}, {}, {.color = 0.25f}};
+	CHECK(faint.Tint({0, 0}, 64)[70].r == doctest::Approx((0.25f * red / 0.2f) + 0.75f));
+}
+
+
+TEST_CASE("A finer map over the ground lies over a coarser, and a tile is as fine as the finest it has")
+{
+	const Mapped mapped{
+	    {{"whole-color", MapBytes(64, Plain(0, 0, 255))},
+	     {"clusters/r0-c0-color", MapBytes(100, Plain(0, 255, 0))},
+	     {"clusters/r0-c1-color", MapBytes(16, Plain(0, 255, 0))},
+	     {"tiles/r0-c0-color",
+	      MapBytes(256, [](double x, double) { return std::array{255, 0, 0, x < 0.5 ? 255 : 0}; })}}};
+	CHECK(mapped.maps->On({0, 0}).side == 256);
+	CHECK(mapped.maps->On({0, 1}).side == 64);
+	const std::vector<glm::vec3> tint = mapped.Tint({0, 0}, 64);
+	const glm::vec3 left = tint[(8 * 64) + 8];
+	const glm::vec3 right = tint[(8 * 64) + 40];
+	CHECK(left.r == doctest::Approx(5.0f));
+	CHECK(left.g < 0.01f);
+	CHECK(right.g == doctest::Approx(5.0f));
+	CHECK(right.b < 0.01f);
+	CHECK(mapped.Tint({1, 1}, 64)[2000].b == doctest::Approx(5.0f));
+
+	// One that covers nothing is none.
+	const Mapped bare{{{"tiles/r0-c0-color", MapBytes(64, Plain(9, 9, 9, 0))}}};
+	CHECK(bare.maps->On({0, 0}).side == 0);
+}
+
+
+TEST_CASE("Maps cut from one picture meet with no line, their samples apart or on the edges they share")
+{
+	// Over all four tiles, x and z from nought to two.
+	const auto wavy = [](double x, double z)
+	{
+		return std::array{
+		    static_cast<int>(std::lround(120 + (60 * std::sin((x * 9) + (z * 4))))),
+		    static_cast<int>(std::lround(120 + (60 * std::cos((z * 11) - (x * 3))))), 90, 255};
+	};
+	const auto cut = [&](int side, bool isShared)
+	{
+		std::map<std::string, std::vector<std::byte>> maps;
+		for (const int row : {0, 1})
+			for (const int column : {0, 1})
+				maps.emplace(
+				    std::format("tiles/r{}-c{}-color", row, column),
+				    MapBytes(
+				        side, [&](double x, double z) { return wavy(x + column, z + row); }, isShared));
+		return maps;
+	};
+	const Mapped apart{cut(128, false)};
+	const Mapped odd{cut(129, true)};
+	const Mapped stretched{cut(128, true), {}, {.edges = Cook::MapEdges::Shared}};
+	CHECK(odd.maps->On({0, 0}).side == 128);
+	for (const Mapped *pMapped : {&apart, &odd, &stretched})
+	{
+		CHECK(ApartOnJoins(*pMapped, 128) == 0.0f);
+
+		// And to the texel beside the line there is no more of a step than between any two.
+		const std::vector<glm::vec3> tint = pMapped->Tint({0, 0}, 128);
+		const std::vector<glm::vec3> right = pMapped->Tint({0, 1}, 128);
+		float step = 0.0f;
+		float across = 0.0f;
+		for (std::size_t row = 0; row < 128; ++row)
+		{
+			for (std::size_t column = 40; column < 80; ++column)
+				step = std::max(
+				    step, std::abs(tint[(row * 128) + column + 1].r - tint[(row * 128) + column].r));
+			across = std::max(
+			    {across, std::abs(tint[(row * 128) + 127].r - tint[(row * 128) + 126].r),
+			     std::abs(right[(row * 128) + 1].r - right[row * 128].r)});
+
+			// Where the picture has it, whichever way its samples lie.
+			CHECK(
+			    tint[(row * 128) + 60].r ==
+			    doctest::Approx(apart.Tint({0, 0}, 128)[(row * 128) + 60].r).epsilon(0.03));
+		}
+		CHECK(across < 1.5f * step);
+		CHECK(pMapped->maps->Warnings().empty());
+	}
+
+	// Made apart they meet still, on a line that shows, and both are named.
+	std::map<std::string, std::vector<std::byte>> strangers = cut(128, false);
+	strangers["tiles/r0-c1-color"] = MapBytes(64, Plain(250, 250, 250));
+	const Mapped strange{strangers};
+	CHECK(ApartOnJoins(strange, 128) == 0.0f);
+	const std::vector<std::string> warnings = strange.maps->Warnings();
+	REQUIRE(warnings.size() == 2);
+	CHECK(warnings[0].starts_with("tiles/r0-c0-color and tiles/r0-c1-color are "));
+	CHECK(warnings[1].starts_with("tiles/r0-c1-color and tiles/r1-c1-color are "));
+}
+
+
+TEST_CASE("A map beside ground that has none ends before it, and at the terrain's edge does not")
+{
+	const Mapped mapped{{{"tiles/r0-c0-color", MapBytes(64, Plain(200, 200, 200))}}};
+	CHECK(mapped.maps->On({0, 1}).side == 0);
+	const std::vector<glm::vec3> tint = mapped.Tint({0, 0}, 64);
+	const float whole = Math::SrgbToLinear(200.0f / 255.0f) / 0.2f;
+	for (std::size_t along = 0; along < 64; ++along)
+	{
+		CHECK(tint[(along * 64) + 63] == glm::vec3{1.0f});
+		CHECK(tint[(63 * 64) + along] == glm::vec3{1.0f});
+	}
+	CHECK(tint[0].r == doctest::Approx(whole));
+	CHECK(tint[(30 * 64) + 30].r == doctest::Approx(whole));
+
+	// With one beside it both go on, but towards the two that have none.
+	const Mapped pair{
+	    {{"tiles/r0-c0-color", MapBytes(64, Plain(200, 200, 200))},
+	     {"tiles/r0-c1-color", MapBytes(64, Plain(200, 200, 200))}}};
+	const std::vector<glm::vec3> left = pair.Tint({0, 0}, 64);
+	const std::vector<glm::vec3> right = pair.Tint({0, 1}, 64);
+	for (std::size_t row = 0; row < 64; ++row)
+		CHECK(left[(row * 64) + 63].r == doctest::Approx(right[row * 64].r));
+	CHECK(left[(20 * 64) + 63].r == doctest::Approx(whole));
+	CHECK(left[(63 * 64) + 63].r == doctest::Approx(1.0f));
+}
+
+
+TEST_CASE("The maps over the ground leave its roads as they are")
+{
+	Cook::RoadSource road;
+	road.path = "defs/roads/test/road.yaml";
+	road.material = "grey";
+	road.nodes.resize(2);
+	road.nodes[0].place = {-20.0, 0.0, 16.0};
+	road.nodes[1].place = {90.0, 0.0, 16.0};
+	for (auto &node : road.nodes)
+	{
+		node.width = 6.0;
+		node.shoulder = 4.0;
+	}
+	const Mapped mapped{{{"whole-color", MapBytes(64, Plain(200, 200, 200))}}, {road}};
+	const std::vector<glm::vec3> tint = mapped.Tint({0, 0}, 64);
+	const auto at = [&](int metres)
+	{ return tint[(static_cast<std::size_t>(metres) * 2 * 64) + 30].r; };
+	CHECK(at(16) == 1.0f);
+	CHECK(at(14) == 1.0f);
+	CHECK(at(11) > 1.1f);
+	CHECK(at(11) < at(8));
+	CHECK(at(8) == doctest::Approx(Math::SrgbToLinear(200.0f / 255.0f) / 0.2f));
+}
+
+
+TEST_CASE("The cook says what looks wrong with a map over the ground")
+{
+	const auto warnings = [](const Drawn &drawn, float mean = Mapped::kMean)
+	{
+		const Mapped mapped{{{"whole-color", MapBytes(64, drawn)}}};
+		std::map<Cook::GridPlace, std::vector<std::uint16_t>> clusters;
+		for (const Cook::GridPlace &tile : mapped.tiles)
+			for (int z = 0; z <= Mapped::kSquares; ++z)
+				for (int x = 0; x <= Mapped::kSquares; ++x)
+					clusters[tile].push_back(
+					    static_cast<std::uint16_t>(std::lround(
+					        20000 + (4000 * std::sin((x + (tile.column * Mapped::kSquares)) * 0.2)))));
+		const Cook::TerrainField field{mapped.source, std::move(clusters), "terrain/test/"};
+		for (const Cook::GridPlace &tile : mapped.tiles)
+			mapped.maps->Judge(tile, field.Patch(tile), mapped.weights, std::array{glm::vec3{mean}});
+		return mapped.maps->Warnings();
+	};
+	CHECK(warnings(Plain(120, 110, 80)).empty());
+
+	// A tint is 8 at most, and 0.2 times that is past any colour, but not over a dark material.
+	CHECK(warnings([](double x, double z)
+	               { return std::array{int(x * 90) + 60, int(z * 90) + 60, 80, 255}; })
+	          .empty());
+	const std::vector<std::string> dark = warnings(Plain(9, 9, 9));
+	REQUIRE(dark.size() == 1);
+	CHECK(dark[0].find("darker or lighter than ground is") != std::string::npos);
+	const std::vector<std::string> baked = warnings(
+	    [](double x, double)
+	    {
+		    const int light = static_cast<int>(std::lround(120 - (50 * std::cos(x * 64 * 0.2))));
+		    return std::array{light, light, light, 255};
+	    });
+	REQUIRE(baked.size() == 1);
+	CHECK(baked[0].find("as if the sun were in it") != std::string::npos);
+
+	const std::vector<std::string> cut = warnings(Plain(200, 200, 200), 0.05f);
+	REQUIRE(cut.size() == 1);
+	CHECK(cut[0].starts_with("whole-color: over 100% of what it covers it is more than 8 times"));
+}
+
+
+TEST_CASE(
+    "The levels of a map are encoded to the same bytes on one thread and many, and nothing stays so")
+{
+	std::vector<glm::vec4> laid;
+	for (int texel = 0; texel < 256 * 256; ++texel)
+		laid.push_back(
+		    texel % 256 < 128 ? glm::vec4{0.0f}
+		                      : glm::vec4{glm::dvec4{
+		                            0.4 + (0.3 * std::sin(texel * 0.013)), 0.5, texel / 65536.0, 1}});
+	const std::vector<Cook::TextureLevel> levels = Cook::LevelsOf(laid, 256);
+	const std::vector<std::byte> one = Cook::EncodeLevels(levels, "map", Cook::ColourSpace::Srgb, 1);
+	for (const std::uint32_t threads : {2u, 7u, 24u})
+		CHECK(Cook::EncodeLevels(levels, "map", Cook::ColourSpace::Srgb, threads) == one);
+	const std::vector<Cook::TextureLevel> read = Cook::ColourLevels(one, "map");
+	REQUIRE(read.size() == levels.size());
+	int covered = 0;
+	for (std::size_t row = 0; row < 256; ++row)
+		for (std::size_t column = 0; column < 128; ++column)
+			covered += read[0].pixels[(((row * 256) + column) * 4) + 3];
+	CHECK(covered == 0);
+}
+
+
+TEST_CASE("A terrain's maps are cooked into the tiles they are over, near and far alike, and no others")
+{
+	const Hills hills{"hills-over"};
+	Paint(hills);
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	const fs::path output = hills.fixture.output;
+	const fs::path textures = output / "textures/terrain/hills";
+	const auto material = [&](const std::string &tile)
+	{ return ReadText(output / "materials/terrain/hills" / (tile + ".material.yaml")); };
+	const std::string bare = material("r0-c0");
+	const std::string beside = material("r-2-c1");
+	const std::vector<Cook::TextureLevel> plain = Texels(textures / "r0-c0-far.ktx2");
+
+	// Over two of the front cluster's tiles.
+	const auto draw = [&](int red)
+	{
+		const std::vector<std::byte> map = MapBytes(
+		    64, [red](double x, double) { return std::array{red, 90, 60, x < 0.4 ? 255 : 0}; });
+		Write(
+		    hills.fixture.source / "terrain/hills/over/clusters/r0-c0-color.png", map.data(),
+		    map.size());
+	};
+	draw(140);
+	const std::vector<std::string> cooked = Sorted(hills.fixture.Run().cooked);
+	CHECK(
+	    cooked ==
+	    std::vector<std::string>{
+	        "materials/terrain/hills/far-r0-c0.material.yaml",
+	        "materials/terrain/hills/r0-c0.material.yaml",
+	        "materials/terrain/hills/r1-c0.material.yaml", "textures/terrain/hills/r0-c0-far.ktx2",
+	        "textures/terrain/hills/r0-c0-over-color.ktx2", "textures/terrain/hills/r1-c0-far.ktx2",
+	        "textures/terrain/hills/r1-c0-over-color.ktx2"});
+	CHECK(material("r-2-c1") == beside);
+	const Laid laid{hills, "r0-c0"};
+	CHECK(laid.material.parameters.back().name == "over");
+	CHECK(laid.material.textures.back().path == "textures/terrain/hills/r0-c0-over-color.ktx2");
+
+	// Far off, the mean of the ground is the map's colour where it covers it, and as it was elsewhere.
+	const std::vector<Cook::TextureLevel> far = Texels(textures / "r0-c0-far.ktx2");
+	const std::uint32_t side = far[0].width;
+	double sum = 0.0;
+	int count = 0;
+	for (std::size_t row = side / 4; row < side; ++row)
+		for (std::size_t column = 0; column < side / 4; ++column, ++count)
+			sum += Math::SrgbToLinear(
+			    static_cast<float>(far[0].pixels[((row * side) + column) * 4]) / 255.0f);
+	CHECK(sum / count == doctest::Approx(Math::SrgbToLinear(140.0f / 255.0f)).epsilon(0.05));
+	for (std::size_t row = 0; row < side; ++row)
+		CHECK(
+		    far[0].pixels[(((row + 1) * side) - 1) * 4] ==
+		    plain[0].pixels[(((row + 1) * side) - 1) * 4]);
+
+	// Another colour cooks what it is over alone, and a map taken away leaves all as it was.
+	draw(150);
+	CHECK(Sorted(hills.fixture.Run().cooked).size() == 5);
+	CHECK(hills.fixture.Run().cooked.empty());
+	fs::remove_all(hills.fixture.source / "terrain/hills/over");
+	REQUIRE(hills.fixture.Run().refusals.empty());
+	CHECK(material("r0-c0") == bare);
+	CHECK_FALSE(fs::exists(textures / "r0-c0-over-color.ktx2"));
+	CHECK(Texels(textures / "r0-c0-far.ktx2")[0].pixels == plain[0].pixels);
+
+	const auto refused = [&](const std::string &name, int side, const std::string &words)
+	{
+		const fs::path path = hills.fixture.source / "terrain/hills/over" / name;
+		const std::vector<std::byte> map = MapBytes(side, Plain(1, 2, 3));
+		Write(path, map.data(), map.size());
+		CHECK(Test::Contains(hills.fixture.Run().refusals, words));
+		fs::remove(path);
+	};
+	refused("whole-colour.png", 4, "over/whole-colour.png: a map laid over the ground is named");
+	refused(
+	    "tiles/r9-c0-color.png", 4, "r9-c0-color.png: it is a map of a tile the terrain does not have");
+	refused("whole-color.png", 1, "whole-color.png: it is 1 by 1, and a map is 2 to 8192 a side");
+}
+
+
 TEST_CASE("Paint cooks the ground it is on again, and its neighbour's across a join, and no model")
 {
 	const Hills hills{"hills-repaint"};
@@ -5208,8 +5612,8 @@ TEST_CASE(
 		CHECK(pictures.surface[level].pixels == again.surface[level].pixels);
 	}
 	CHECK(
-	    Cook::EncodeLevels(pictures.surface, "surface", Cook::ColourSpace::Linear) ==
-	    Cook::EncodeLevels(again.surface, "surface", Cook::ColourSpace::Linear));
+	    Cook::EncodeLevels(pictures.surface, "surface", Cook::ColourSpace::Linear, 1) ==
+	    Cook::EncodeLevels(again.surface, "surface", Cook::ColourSpace::Linear, 7));
 
 	// From along +z, where the trunk's triangle, the low branch's two and the high one's, twice as
 	// large, stand apart from each other and face who looks.

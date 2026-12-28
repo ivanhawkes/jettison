@@ -79,6 +79,9 @@ parameters:
     default: [0, 0, 0, 0]
   - name: rule3
     default: [0, 0, 0, 0]
+  # The maps laid over it (docs/terrain.md, "Maps laid over it"), x: one where it has their colour.
+  - name: over
+    default: [0, 0, 0, 0]
 textures:
   # Its height is in the alpha, white the surface.
   - name: color0
@@ -191,6 +194,11 @@ textures:
   - name: heights
     fallback: Black
     repeats: ground
+  # The maps' colour times how much they cover, and in its alpha that. It tints near ground, and the far image has
+  # it already.
+  - name: overColor
+    fallback: White
+    repeats: ground
 variants:
   - name: fourth
     parameters: [fourth]
@@ -205,3 +213,7 @@ variants:
   # A model set into the ground, which is steep where the ground's weights know nothing of it.
   - name: landform
     parameters: [landform, rule0, rule1, rule2, rule3]
+  # A tile, or a model set into it, that maps are laid over.
+  - name: over
+    parameters: [over]
+    textures: [overColor]

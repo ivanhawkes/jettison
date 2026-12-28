@@ -53,12 +53,14 @@ materials:       # each laid over those before it; the first lies under all
   - {material: rock, surface: rock, slope: [24, 31]}      # degrees
   - {material: snow, height: [40, 55]}                    # metres
   - {material: gravel, surface: gravel}                   # only where painted
+over: {color: 1, edges: apart}   # the maps laid over it, if there are any
 ```
 
 | File | What it is |
 | --- | --- |
 | `terrain/hills/r<row>-c<column>.png` | The source: a cluster's heights, a grey PNG of 16 bits with one more sample a side than it has squares. Rows go along +Z and columns along +X from the origin, and may be below nought: `r-1-c0.png` |
 | `terrain/hills/<material>/r<row>-c<column>.png` | The source: a cluster's paint of one material, a grey PNG of two texels a square, white where it is whole. A cluster with none has no file |
+| `terrain/hills/over/whole-color.png`, `over/clusters/r<row>-c<column>-color.png`, `over/tiles/r<row>-c<column>-color.png` | The source: [a map laid over](#maps-laid-over-it) all of it, a cluster, or a tile by its row and column over the whole terrain |
 | `defs/roads/hills/<name>.yaml` | The source: [a road](#roads-as-built), text |
 | `defs/bridges/<name>.yaml`, `defs/tunnels/<name>.yaml`, `defs/roadside/<name>.yaml` | The source: a kind of [bridge or tunnel](#bridges-tunnels-and-what-stands-beside-a-road), and one of what stands beside a road |
 | `models/terrain/hills/road-<road>-<node>.glb`, `.meshlets` | A bridge, by its road and the node it begins at |
@@ -72,6 +74,7 @@ materials:       # each laid over those before it; the first lies under all
 | `terrain/hills/plants/<kind>/r<row>-c<column>.png`, `defs/plants/<kind>.yaml` | The source: where a kind of [plant](#plants) is painted, as a material is, and the kind |
 | `textures/terrain/hills/r<row>-c<column>-plants.ktx2`, `-plants-b.ktx2`, `-heights.ktx2` | How much of each kind grows on a tile, a kind a channel, and the ground it stands on |
 | `textures/terrain/hills/r<row>-c<column>-far.ktx2` | A tile's [colour from far off](#far-off) |
+| `textures/terrain/hills/r<row>-c<column>-over-color.ktx2` | What of the maps lies over a tile |
 | `textures/terrain/hills/far-r<row>-c<column>.ktx2`, `materials/terrain/hills/far-r<row>-c<column>.material.yaml` | A cluster's, 512 texels a side, and the ground it is for the cluster's far model |
 | `models/terrain/hills/r<row>-c<column>.glb`, `.meshlets` | A tile, by its row and column over the whole terrain, from its corner of least X and Z |
 | `models/terrain/hills/far-r<row>-c<column>.glb`, `.meshlets` | A cluster's [far model](#clusters), from the same corner |
@@ -126,6 +129,29 @@ the ground's colour, in which nothing repeats (`source/tools/cook/FarGround.cpp`
 - **A material whose maps are in another mount** than the terrain's cannot be read by the cook. A tile with one has no far image, nor has its cluster, and it is drawn
   by its materials at every distance.
 - **A stroke of paint** makes the tile's image again and its cluster's; a change of height those of the tiles beside it too, for the sky they see.
+
+### Maps laid over it
+
+A picture of the ground's colour, made in World Machine, Gaea or the like, or painted: for the whole terrain, for a cluster of it, for a tile, or any of them
+together, each finer one over the coarser (`source/tools/cook/GroundMaps.cpp`, J169). It is a PNG, 2 to 8192 texels a side and sRGB, its rows along +Z and its columns along +X.
+Its alpha says how much it covers, and without one it covers all.
+
+- **It lies over the materials and does not replace them.** Each material there is multiplied until its mean is the map's colour (`LaidTint`,
+  `include/ground_blend.glsl`), so near by its grain and its stones are seen in that colour. The cook does the same to the far image, by the same source, so near and
+  far agree. A material is made at most 8 times as light, or its grain would be all that is seen: the cook says when more than a little of a map is cut by that.
+- **A tile has one image of all that lies over it,** as fine as the finest of them, up to 4096 texels a side, in BC7: 5.6 MB for 2048 a side
+  and 22 for 4096, loaded by levels as any texture is. A tile with none has neither the image nor the variant, and is cooked and drawn as if there were no such thing.
+- **Detail finer than the far image's half metre** goes from 40 m to 200 m. A crack 18 cm wide is sharp at 100 m on a screen of 1440 lines, and faint at 150.
+- **Joins.** The texels along the line two tiles meet on are of the line itself, the mean of every map that has it, at every level. So maps cut from one picture
+  have no line between them, whether each has texels of its own up to the edge (`edges: apart`), or its outermost are the next one's too (`edges: shared`, and always for an odd
+  side such as 1025). Two that differ there are both named by the cook, and laid.
+- **Beside ground that has none** a cluster's or a tile's map fades out over its last 8 m. The terrain's own edge is no such line.
+- **Roads** and their shoulders are left as they are, and fade back into the map as the shoulder does. So are the insides of caves: a model set into the
+  ground takes the map by how much sky it sees.
+- **The cook warns** of a map darker or lighter than ground is, and of one whose light and dark go by which way the ground faces, which has the sun in it.
+- **A tile whose materials are in another mount** has no maps, as it has no far image, and the cook says so.
+
+`color` is how much of the maps is laid, from nought to one.
 
 ### Plants
 

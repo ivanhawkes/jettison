@@ -61,6 +61,12 @@ void RegisterTypes()
 		    .Field<&TerrainMaterial::surface>("surface", Attribute::Saved)
 		    .Field<&TerrainMaterial::slope>("slope", Attribute::Saved)
 		    .Field<&TerrainMaterial::height>("height", Attribute::Saved);
+		RegisterEnum<MapEdges>("Cook.MapEdges")
+		    .Value<MapEdges::Apart>("apart")
+		    .Value<MapEdges::Shared>("shared");
+		RegisterType<MapSettings>("Cook.MapSettings")
+		    .Field<&MapSettings::color>("color", Attribute::Saved)
+		    .Field<&MapSettings::edges>("edges", Attribute::Saved);
 		RegisterType<TerrainSource>("Cook.TerrainSource")
 		    .Field<&TerrainSource::lowest>("lowest", Attribute::Saved)
 		    .Field<&TerrainSource::highest>("highest", Attribute::Saved)
@@ -69,7 +75,8 @@ void RegisterTypes()
 		    .Field<&TerrainSource::tiles>("tiles", Attribute::Saved)
 		    .Field<&TerrainSource::error>("error", Attribute::Saved)
 		    .Field<&TerrainSource::materials>("materials", Attribute::Saved)
-		    .Field<&TerrainSource::plants>("plants", Attribute::Saved);
+		    .Field<&TerrainSource::plants>("plants", Attribute::Saved)
+		    .Field<&TerrainSource::over>("over", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
@@ -114,6 +121,8 @@ std::string MaterialsProblem(const std::vector<TerrainMaterial> &materials)
 			return "a material has no name";
 		if (material->material == kHolesDirectory)
 			return std::format("'{}' is where its holes are marked, and no material", kHolesDirectory);
+		if (material->material == kMapsDirectory)
+			return std::format("'{}' is where the maps over it are, and no material", kMapsDirectory);
 		if (std::ranges::find(
 		        materials.begin(), material, material->material, &TerrainMaterial::material) !=
 		    material)
@@ -165,6 +174,9 @@ TerrainSource ReadTerrainSource(std::string_view text, const std::string &path)
 		        path, kMostSquares, kMostTiles));
 	if (const std::string problem = MaterialsProblem(source.materials); !problem.empty())
 		throw std::runtime_error(std::format("{}: {}", path, problem));
+	if (!(source.over.color >= 0.0f && source.over.color <= 1.0f))
+		throw std::runtime_error(
+		    std::format("{}: how much of the maps over it shows is from 0 to 1", path));
 	std::vector<std::string> plants = source.plants;
 	std::ranges::sort(plants);
 	if (plants.size() > Geometry::kMostTerrainPlants ||
@@ -892,7 +904,8 @@ GroundLayer ReadGroundLayer(
 Geometry::MaterialDefinition TileMaterial(
     std::span<const GroundLayer> layers, std::span<const std::string> weights, double side,
     const std::string &far, const std::optional<TileStrip> &strip,
-    const std::optional<TilePlants> &plants, const std::optional<LandformGround> &landform)
+    const std::optional<TilePlants> &plants, const std::optional<LandformGround> &landform,
+    const std::optional<TileOver> &over)
 {
 	Geometry::MaterialDefinition material;
 	material.program = "ground";
@@ -950,6 +963,11 @@ Geometry::MaterialDefinition TileMaterial(
 		for (std::size_t rule = 0; rule < landform->rules.size(); ++rule)
 			material.parameters.push_back(
 			    {std::format("rule{}", rule), glm::vec4{landform->rules[rule], 1.0f}});
+	}
+	if (over)
+	{
+		material.parameters.push_back({"over", {1.0f, 0.0f, 0.0f, 0.0f}});
+		texture("overColor", over->color);
 	}
 	return material;
 }

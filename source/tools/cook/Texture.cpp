@@ -42,8 +42,10 @@ constexpr int kRgbaChannels = 4;
 // How hard stored levels are packed: a tile's weights, mostly one material's, take 10 ms so.
 constexpr std::uint32_t kStoredZstdLevel = 9;
 
-// And of what is encoded on every core, which would otherwise wait for it: 19 takes some four times as
-// long for a twentieth less.
+// What EncodeLevels takes, which cooks what is made here and a running cook waits for. UASTC's level:
+// 2048 texels square take 5 to 7 s of one thread, and up to twice that at the next, for an error no
+// less. And how hard that is packed: 19 takes some four times as long for a twentieth less.
+constexpr std::uint32_t kQuickQuality = 1;
 constexpr std::uint32_t kQuickZstdLevel = 12;
 
 // A 16-bit sample's largest value, and the byte's, for rounding one to the other.
@@ -253,23 +255,23 @@ std::vector<std::byte> Encoded(
 } // namespace
 
 
-std::vector<std::byte> EncodeLevels(
-    std::span<const TextureLevel> levels, std::string_view name, ColourSpace colourSpace)
-{
-	TextureSettings settings;
-	settings.rdo = false;
-	settings.zstdLevel = kQuickZstdLevel;
-	return Encoded(
-	    levels, kRgbaChannels, name, colourSpace, settings,
-	    static_cast<std::uint32_t>(Jobs::WorkerPool::DefaultThreads()));
-}
-
-
 std::vector<std::byte> StoreLevels(
     std::span<const TextureLevel> levels, std::string_view name, ColourSpace colourSpace)
 {
 	const TexturePointer pTexture = Make(levels, Format(kRgbaChannels, colourSpace), name, colourSpace);
 	return Written(*pTexture, name, kStoredZstdLevel);
+}
+
+
+std::vector<std::byte> EncodeLevels(
+    std::span<const TextureLevel> levels, std::string_view name, ColourSpace colourSpace,
+    std::uint32_t threads)
+{
+	TextureSettings settings;
+	settings.quality = kQuickQuality;
+	settings.rdo = false;
+	settings.zstdLevel = kQuickZstdLevel;
+	return Encoded(levels, kRgbaChannels, name, colourSpace, settings, threads);
 }
 
 

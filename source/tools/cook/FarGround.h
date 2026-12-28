@@ -6,6 +6,7 @@
 #include <string_view>
 #include <vector>
 
+#include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
 #include "Terrain.h"
@@ -32,6 +33,9 @@ struct FarMaterial
 
 	// The mean of its orm map's.
 	float occlusion{1.0f};
+
+	// The mean of its colour, its coarsest level's, which is what the program reads for it.
+	glm::vec3 mean{1.0f};
 };
 
 // Of the files of its colour and orm maps, either empty for a material with none, for paint whose
@@ -45,13 +49,22 @@ FarMaterial ReadFarMaterial(
 std::vector<float> SkySeen(
     const TerrainSource &source, const TerrainField &field, const GridPlace &tile);
 
+// The most a map laid over the ground multiplies a material's colour by (kGroundMostTint, the
+// shaders').
+extern const float kMostLaidTint;
+
 // A tile's far image, level by level, of its weights' side, sRGB with a linear alpha. Its materials are
 // given by their places in the terrain's list, and what each of that list is made by, null for one the
-// tile does not have. On the line two tiles meet on, both have the same at every level.
+// tile does not have. What the maps laid over it have (GroundMaps::Lay) is a value a texel, none for a
+// tile without. On the line two tiles meet on, both have the same at every level.
 std::vector<TextureLevel> FarImage(
     const TerrainSource &source, const GridPlace &tile, const TileWeights &weights,
     std::span<const std::uint8_t> materials, std::span<const FarMaterial *const> made,
-    std::span<const float> sky);
+    std::span<const float> sky, std::span<const glm::vec4> laid = {});
+
+// Every level of a square image of linear light, as sRGB with a linear alpha, each texel of one the
+// mean of what HalvedFrom has above it.
+std::vector<TextureLevel> LevelsOf(std::vector<glm::vec4> texels, std::uint32_t side);
 
 // A cluster's, from its tiles', row after row, each at the finest level at which they come to
 // kClusterFarTexels at most. Throws std::runtime_error for tiles that are not all of a size.

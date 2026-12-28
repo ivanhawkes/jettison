@@ -455,7 +455,7 @@ void main()
 #ifdef GROUND
 	GroundSurface ground = GroundSeen(
 	    fragObjectPosition, dFdx(fragObjectPosition), dFdy(fragObjectPosition),
-	    normalize(fragObjectNormal), length(fragRenderPosition));
+	    normalize(fragObjectNormal), length(fragRenderPosition), fragColor.r);
 	vec4 albedo = vec4(ground.colour, 1.0);
 	// What is set into the ground has how much of the sky it sees by its corners, where a tile has it in its image.
 	vec4 surfaceTexel =

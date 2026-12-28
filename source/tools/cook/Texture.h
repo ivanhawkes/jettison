@@ -53,10 +53,12 @@ std::vector<std::byte> StoreLevels(
     std::span<const TextureLevel> levels, std::string_view name,
     ColourSpace colourSpace = ColourSpace::Linear);
 
-// The same as Basis Universal UASTC, on every core and with no rate-distortion optimisation, whose
-// blocks then hang on nothing but themselves: the same bytes from any number of them.
+// The same as Basis Universal UASTC, quickly and with no rate-distortion optimisation, whose blocks
+// then hang on nothing but themselves: the same bytes on any number of threads. What two images have
+// alike on the line they meet on comes out a hair apart (docs/terrain.md, "Maps laid over it").
 std::vector<std::byte> EncodeLevels(
-    std::span<const TextureLevel> levels, std::string_view name, ColourSpace colourSpace);
+    std::span<const TextureLevel> levels, std::string_view name, ColourSpace colourSpace,
+    std::uint32_t threads);
 
 // A square image's four channels as half floats, of one level, packed by zstd.
 std::vector<std::byte> StoreHalfFloats(

@@ -19,6 +19,20 @@ const float kGroundBand = 0.2f;
 // The same where nothing there has any relief, in metres: next to none, and then they fade.
 const float kGroundLeastBand = 1.0e-4f;
 
+// The most that a map laid over the ground multiplies a material's colour by, past which the grain of a dark one
+// would be all that is seen; and the least mean that is divided by.
+const float kGroundMostTint = 8.0f;
+const float kGroundLeastMean = 1.0e-3f;
+
+// By how much a material of that mean is multiplied under a map laid over it, given the map's colour times how
+// much it covers, and that: so that where it covers whole, the material's mean is its colour, whatever lies there.
+vec3 LaidTint(vec4 laid, vec3 mean)
+{
+	return vec3(1.0f - laid.a) + min(
+	                                 vec3(laid) / max(mean, vec3(kGroundLeastMean)),
+	                                 vec3(kGroundMostTint * laid.a));
+}
+
 // The strongest materials by their weights, strongest first, and their shares, which add up to one: the next
 // one's weight is taken from each, so that one that loses its place among them has faded out by then.
 void KeepStrongest(

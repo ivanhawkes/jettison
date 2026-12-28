@@ -37,6 +37,9 @@ inline constexpr std::string_view kTerrainImageExtension = ".png";
 // image of a texel a square, open where it is over half.
 inline constexpr std::string_view kHolesDirectory = "holes";
 
+// Where the maps laid over it are (GroundMaps.h).
+inline constexpr std::string_view kMapsDirectory = "over";
+
 // The texels of paint, and so of a tile's weights, along a square's side: half a metre each where the
 // heights are a metre apart.
 inline constexpr std::uint32_t kPaintTexels = 2;
@@ -64,6 +67,22 @@ struct TerrainMaterial
 	std::optional<glm::vec2> height;
 };
 
+// Where the samples of the maps of a cluster or a tile are: beside each other, half a texel in from its
+// edges, or with the first and the last on the edges, which the next one has too.
+enum class MapEdges : std::uint8_t
+{
+	Apart,
+	Shared
+};
+
+// How a terrain's maps are laid over its materials.
+struct MapSettings
+{
+	// How much of the colour's shows, from nought to one.
+	float color{1.0f};
+	MapEdges edges{MapEdges::Apart};
+};
+
 struct TerrainSource
 {
 	// What an image's 0 and its 65535 stand for, in metres.
@@ -85,6 +104,8 @@ struct TerrainSource
 
 	// The kinds of plant that grow on it (Plants.h), none named twice.
 	std::vector<std::string> plants;
+
+	MapSettings over;
 };
 
 // Throws std::runtime_error naming the path for text that is not one, or a value out of range.
@@ -309,6 +330,12 @@ struct TilePlants
 	float distance{0.0f};
 };
 
+// What a tile that maps are laid over has besides (GroundMaps.h): the texture of its tints.
+struct TileOver
+{
+	std::string color;
+};
+
 // The most rules by slope a model set into the ground is laid by, as the ground's program has room for.
 inline constexpr std::size_t kMostLandformRules = 4;
 
@@ -323,10 +350,11 @@ struct LandformGround
 
 // The material of a tile of that side, in metres, over the program ground: its layers in order, the
 // textures of their weights, none for a tile of one, its far image, empty for none, its road's
-// strip and its plants. With no layers it is a whole cluster's, seen from far off.
+// strip, its plants and the maps over it. With no layers it is a whole cluster's, seen from far off.
 Geometry::MaterialDefinition TileMaterial(
     std::span<const GroundLayer> layers, std::span<const std::string> weights, double side,
     const std::string &far, const std::optional<TileStrip> &strip = std::nullopt,
     const std::optional<TilePlants> &plants = std::nullopt,
-    const std::optional<LandformGround> &landform = std::nullopt);
+    const std::optional<LandformGround> &landform = std::nullopt,
+    const std::optional<TileOver> &over = std::nullopt);
 } // namespace Jettison::Cook

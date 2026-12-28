@@ -33,6 +33,9 @@ const uint kGroundLandform = kGroundShades + 2u;
 const uint kGroundRules = kGroundLandform + 1u;
 const uint kGroundMostRules = 4u;
 
+// Of the maps laid over the ground, x: one where the tile has their colour.
+const uint kGroundOver = kGroundRules + kGroundMostRules;
+
 // Eight of each in turn, then the weights, four materials an image.
 const uint kGroundColor = 0u;
 const uint kGroundNormal = kGroundMaterials;
@@ -53,6 +56,9 @@ const uint kGroundFar = kGroundRoadOrm + 1u;
 const uint kGroundCover = kGroundFar + 1u;
 const uint kGroundHeights = kGroundCover + 2u;
 
+// The colour of the maps laid over the tile times how much they cover, and in its alpha that.
+const uint kGroundOverColor = kGroundHeights + 1u;
+
 // The roughness of ground of which nothing but its far image is read.
 const float kGroundFarRoughness = 0.9f;
 
@@ -71,6 +77,8 @@ const uint kVariantRoad = 1u << 1u;
 const uint kVariantPlants = 1u << 2u;
 // The variant of a model set into the ground.
 const uint kVariantLandform = 1u << 3u;
+// The variant with maps laid over it.
+const uint kVariantOver = 1u << 4u;
 const uint kGroundBlended = (kVariants & kVariantFourth) != 0u ? kGroundMost : 3u;
 
 // How far off, in metres, the far image begins to take over from the materials, and has: their textures repeat
@@ -89,6 +97,10 @@ const float kMostPlantShade = 0.85;
 
 // Past any texture's levels: its mean.
 const float kGroundCoarsest = 16.0;
+
+// The share of the sky that a model set into the ground has to see to be tinted whole, as a cliff's face does: less
+// and the ground whose map it is lies over it, as over a cave.
+const float kGroundTintedSky = 0.4;
 
 // A step of the far image's alpha: no mean occlusion it is divided by is less.
 const float kGroundLeastOcclusion = 1.0 / 255.0;
@@ -252,10 +264,10 @@ void AxesLaid(vec3 normal, out uint axes[2], out float laid[2])
 }
 
 // The ground at a place on its tile, in metres from the tile's corner, that changes by so much from one
-// pixel to the next across the screen and down it, where the ground's own normal is that, of unit length, and
-// these are the strongest materials.
+// pixel to the next across the screen and down it, where the ground's own normal is that, of unit length, the
+// maps over it have that (LaidTint), and these are the strongest materials.
 GroundSurface BlendGround(
-    vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal, uint chosen[kGroundKept],
+    vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal, vec4 over, uint chosen[kGroundKept],
     float shares[kGroundKept])
 {
 	uint axes[2];
@@ -293,6 +305,17 @@ GroundSurface BlendGround(
 			orms[index] += GroundTexture(kGroundOrm + chosen[index], lookup).rgb * laid[side];
 		}
 		colours[index].rgb *= tint.rgb;
+
+		// Each by its own mean, so that where one gives way to another both are the map's colour.
+		if ((kVariants & kVariantOver) != 0u && over.a > 0.0)
+			colours[index].rgb *= LaidTint(
+			    over, tint.rgb * textureLod(
+			                         sampler2D(
+			                             materialTextures[nonuniformEXT(
+			                                 MaterialTextureIndex(kGroundColor + chosen[index]))],
+			                             materialSampler),
+			                         vec2(0.5), kGroundCoarsest)
+			                         .rgb);
 		orms[index].gb *= vec2(layer.w, tint.a);
 
 		// Now how high it is there, in metres: its surface at nought.
@@ -368,10 +391,21 @@ void ShadeUnderPlants(GroundLookup lookup, float away, inout GroundSurface surfa
 	surface.colour *= 1.0 - min(shade, kMostPlantShade) * PlantsLeft(away, distance, 1.0);
 }
 
-// The ground as it is seen from so many metres away, its place as BlendGround has it: near, its materials; far
-// off, its far image, on which nothing repeats; between the two, some of each, which have the same mean. A road's
-// strip is laid over either.
-GroundSurface GroundSeen(vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal, float away)
+// What the maps have at a place that sees so much of the sky (LaidTint).
+vec4 GroundLaid(GroundLookup lookup, float sky)
+{
+	uint word = MaterialTextureWord(kGroundOverColor);
+	vec4 laid = textureGradClampARB(
+	    sampler2D(materialTextures[word & kMaterialIndexMask], edgeSampler), lookup.at, lookup.dx,
+	    lookup.dy, MaterialWordMinLod(word));
+	return (kVariants & kVariantLandform) != 0u ? laid * min(sky / kGroundTintedSky, 1.0) : laid;
+}
+
+// The ground as it is seen from so many metres away, its place as BlendGround has it and how much of the sky a
+// model set into it sees there: near, its materials; far off, its far image, on which nothing repeats; between the
+// two, some of each, which have the same mean. A road's strip is laid over either.
+GroundSurface GroundSeen(
+    vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal, float away, float sky)
 {
 	vec4 ground = MaterialParameter(kGround);
 	uint count = uint(ground.y);
@@ -384,7 +418,10 @@ GroundSurface GroundSeen(vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal, fl
 	    count == 0u ? 1.0 : ground.z * smoothstep(kGroundFarFrom, kGroundFarWhole, away);
 	GroundSurface surface = GroundSurface(vec3(0.0), normal, 1.0, 1.0, 0.0);
 	if (far < 1.0)
-		surface = BlendGround(place, placeDx, placeDy, normal, chosen, shares);
+	{
+		vec4 laid = (kVariants & kVariantOver) != 0u ? GroundLaid(lookup, sky) : vec4(0.0);
+		surface = BlendGround(place, placeDx, placeDy, normal, laid, chosen, shares);
+	}
 	if (ground.z > 0.0)
 	{
 		uint word = MaterialTextureWord(kGroundFar);
@@ -406,7 +443,7 @@ GroundSurface GroundSeen(vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal, fl
 				        vec3(1.0, MaterialParameter(layer).w, MaterialParameter(layer + 1u).a) *
 				        shares[index];
 			}
-		float sky = min(image.a / max(mean.r, kGroundLeastOcclusion), 1.0);
+		float seen = min(image.a / max(mean.r, kGroundLeastOcclusion), 1.0);
 		float fine = 1.0 - smoothstep(kGroundFineFrom, kGroundFineWhole, away);
 		if (count > 0u && far > 0.0 && fine > 0.0)
 		{
@@ -421,7 +458,7 @@ GroundSurface GroundSeen(vec3 place, vec3 placeDx, vec3 placeDy, vec3 normal, fl
 		}
 		surface.colour = mix(surface.colour, image.rgb, far);
 		surface.normal = normalize(mix(surface.normal, normal, far));
-		surface.occlusion = mix(surface.occlusion * sky, image.a, far);
+		surface.occlusion = mix(surface.occlusion * seen, image.a, far);
 		surface.roughness = mix(surface.roughness, mean.g, far);
 		surface.metallic = mix(surface.metallic, mean.b, far);
 	}

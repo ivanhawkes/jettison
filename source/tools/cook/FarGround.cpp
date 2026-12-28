@@ -100,12 +100,14 @@ const glm::vec4 &TexelAt(
 
 
 // The mean of what shows of a tile's materials over a texel, given its middle and its breadth in metres
-// over the whole terrain, and their shares there.
+// over the whole terrain, what the maps over it have there (LaidTint), and their shares there.
 glm::vec3 Blended(
     std::span<const std::uint8_t> materials, std::span<const FarMaterial *const> made,
-    const glm::dvec2 &middle, double breadth, Glsl::uint *pChosen, float *pShares)
+    const glm::dvec2 &middle, double breadth, const glm::vec4 &laid, Glsl::uint *pChosen,
+    float *pShares)
 {
 	std::array<const FarMaterial *, kBlended> own{};
+	std::array<glm::vec3, kBlended> tints{};
 	std::array<glm::i64vec2, kBlended> moved{};
 	float relief = 0.0f;
 	for (std::uint32_t index = 0; index < kBlended; ++index)
@@ -114,6 +116,7 @@ glm::vec3 Blended(
 			const std::uint8_t which = materials[pChosen[index]];
 			own[index] = made[which];
 			moved[index] = PatchMoved(*own[index], middle, which);
+			tints[index] = Glsl::LaidTint(laid, own[index]->mean);
 			relief += pShares[index] * own[index]->relief;
 		}
 	glm::vec3 mean{0.0f};
@@ -128,7 +131,7 @@ glm::vec3 Blended(
 			if (own[index] != nullptr)
 			{
 				const glm::vec4 &texel = TexelAt(*own[index], place, moved[index]);
-				colours[index] = glm::vec3{texel};
+				colours[index] = glm::vec3{texel} * tints[index];
 				heights[index] = (texel.a - 1.0f) * own[index]->relief;
 			}
 		Glsl::ShowHighest(heights.data(), pShares, relief, kBlended, shows.data());
@@ -142,41 +145,6 @@ glm::vec3 Blended(
 		mean += colour / shown;
 	}
 	return mean / static_cast<float>(kSamples * kSamples);
-}
-
-
-// Every level of a square image, each texel of one the mean of what HalvedFrom has above it.
-std::vector<TextureLevel> LevelsOf(std::vector<glm::vec4> texels, std::uint32_t side)
-{
-	std::vector<TextureLevel> levels;
-	for (;;)
-	{
-		TextureLevel &level = levels.emplace_back(TextureLevel{side, side, {}});
-		level.pixels.reserve(texels.size() * kWeightChannels);
-		for (const glm::vec4 &texel : texels)
-		{
-			for (int channel = 0; channel < 3; ++channel)
-				level.pixels.push_back(Math::UnitToByte(Math::LinearToSrgb(texel[channel])));
-			level.pixels.push_back(Math::UnitToByte(texel.a));
-		}
-		if (!HasLevelBelow(side))
-			return levels;
-		const std::uint32_t below = side / 2;
-		std::vector<glm::vec4> halved;
-		halved.reserve(std::size_t{below} * below);
-		for (std::uint32_t row = 0; row < below; ++row)
-			for (std::uint32_t column = 0; column < below; ++column)
-			{
-				const auto [top, bottom] = HalvedFrom(row, side);
-				const auto [left, right] = HalvedFrom(column, side);
-				const auto at = [&](std::uint32_t down, std::uint32_t along)
-				{ return texels[(std::size_t{down} * side) + along]; };
-				halved.push_back(
-				    (at(top, left) + at(top, right) + at(bottom, left) + at(bottom, right)) / 4.0f);
-			}
-		texels = std::move(halved);
-		side = below;
-	}
 }
 
 
@@ -197,7 +165,7 @@ FarMaterial ReadFarMaterial(
     double paintTexel)
 {
 	const glm::vec4 tint{glm::vec3{layer.baseColor}, 1.0f};
-	FarMaterial material{double{layer.repeat}, layer.relief, 1, 1, {tint}, 1.0f};
+	FarMaterial material{double{layer.repeat}, layer.relief, 1, 1, {tint}, 1.0f, glm::vec3{tint}};
 	if (!ormMap.empty())
 	{
 		// Its coarsest level is what the program reads for its mean.
@@ -215,6 +183,11 @@ FarMaterial ReadFarMaterial(
 	// the far image takes over. An encoded map's levels stray from each other's colour, by a twentieth
 	// in the blue of one, so of another the ground would change its colour there.
 	const std::vector<TextureLevel> levels = ColourLevels(colorMap, layer.colorMap);
+	material.mean = glm::vec3{0.0f};
+	for (std::size_t texel = 0; texel < std::size_t{levels.back().width} * levels.back().height;
+	     ++texel)
+		material.mean += glm::vec3{LinearTexel(levels.back(), texel) * tint} /
+		                 static_cast<float>(levels.back().width * levels.back().height);
 	const double wanted = kLeastTexels * double{layer.repeat} * kSamples / paintTexel;
 	std::size_t taken = 0;
 	while (taken + 1 < levels.size() && levels[taken + 1].width >= wanted)
@@ -286,10 +259,47 @@ std::vector<float> SkySeen(
 }
 
 
+std::vector<TextureLevel> LevelsOf(std::vector<glm::vec4> texels, std::uint32_t side)
+{
+	std::vector<TextureLevel> levels;
+	for (;;)
+	{
+		TextureLevel &level = levels.emplace_back(TextureLevel{side, side, {}});
+		level.pixels.reserve(texels.size() * kWeightChannels);
+		for (const glm::vec4 &texel : texels)
+		{
+			for (int channel = 0; channel < 3; ++channel)
+				level.pixels.push_back(Math::UnitToByte(Math::LinearToSrgb(texel[channel])));
+			level.pixels.push_back(Math::UnitToByte(texel.a));
+		}
+		if (!HasLevelBelow(side))
+			return levels;
+		const std::uint32_t below = side / 2;
+		std::vector<glm::vec4> halved;
+		halved.reserve(std::size_t{below} * below);
+		for (std::uint32_t row = 0; row < below; ++row)
+			for (std::uint32_t column = 0; column < below; ++column)
+			{
+				const auto [top, bottom] = HalvedFrom(row, side);
+				const auto [left, right] = HalvedFrom(column, side);
+				const auto at = [&](std::uint32_t down, std::uint32_t along)
+				{ return texels[(std::size_t{down} * side) + along]; };
+				halved.push_back(
+				    (at(top, left) + at(top, right) + at(bottom, left) + at(bottom, right)) / 4.0f);
+			}
+		texels = std::move(halved);
+		side = below;
+	}
+}
+
+
+const float kMostLaidTint = Glsl::kGroundMostTint;
+
+
 std::vector<TextureLevel> FarImage(
     const TerrainSource &source, const GridPlace &tile, const TileWeights &weights,
     std::span<const std::uint8_t> materials, std::span<const FarMaterial *const> made,
-    std::span<const float> sky)
+    std::span<const float> sky, std::span<const glm::vec4> laid)
 {
 	const std::int64_t squares = source.squares;
 	std::vector<glm::vec4> texels;
@@ -317,8 +327,8 @@ std::vector<TextureLevel> FarImage(
 			    static_cast<double>(tile.column * squares), static_cast<double>(tile.row * squares)};
 			const double spacing = source.spacing;
 			const glm::vec3 colour = Blended(
-			    materials, made, (corner + middle) * spacing, spacing / kPaintTexels, chosen.data(),
-			    shares.data());
+			    materials, made, (corner + middle) * spacing, spacing / kPaintTexels,
+			    laid.empty() ? glm::vec4{0.0f} : laid[texels.size()], chosen.data(), shares.data());
 			float occlusion = 0.0f;
 			for (std::uint32_t index = 0; index < kBlended; ++index)
 				if (shares[index] > 0.0f)
