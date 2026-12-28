@@ -1618,6 +1618,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **A room is a box by its entity's transform, and what it sounds like a definition** (2026-12-28, J148, a best guess, open to change). Boxes
   that name one sound are one room, which a tunnel's bend and a cave need, so no other shape is wanted. The smallest box has a place first, for a room in
   a room needs no order written down. [Rooms](audio.md#rooms)
+- **The sound of a place stays the engine's own** (2026-12-28, J180; the user leans to it, so that it can be tuned and made cheaper for slower machines). Doors, reflections and distance are
+  worked out as it runs from boxes a scene has, and nothing is baked: worlds here move and open, and a bake takes hours and tens to hundreds of megabytes a map. Rejected: recorded responses for the late ring, two to
+  five times the cost of ours; velvet noise, which saves no more than fewer lines do; Project Acoustics, no longer offered; and Steam Audio, the one library that could be used as it is, which is kept to measure against.
+  [Environmental audio](environmental-audio.md#what-is-not-worth-it)
 
 ## Animation and cinematics
 

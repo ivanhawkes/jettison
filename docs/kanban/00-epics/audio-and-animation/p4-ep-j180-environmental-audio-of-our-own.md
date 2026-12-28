@@ -26,8 +26,7 @@ a decay for the lows apart from the highs, movement in its lines, and any room b
 
 ## What remains
 
-- **The research**, under way: what others do and what it costs, and what each step would add here.
-- **Cards in order**, each small enough to build and to hear, the first being what improves most for its effort.
+- **The cards below, in order**, each small enough to build and to hear, the first being what improves most for its effort. The [research](../../../environmental-audio.md) says why, and what it costs.
 - **Levels:** one for a slow machine, one for every day, and one for good hardware, each with its cost for 10 ms of mix.
 - **The signal processing by itself**, with nothing of miniaudio in it, so that it is tested, and could be used, alone.
 
@@ -38,3 +37,13 @@ What stays true of all of it: sound is heard as it reaches the listener, and spa
 ## Cards
 
 - [x] [The sound of a room](../../03-done/audio-and-animation/p4-ft-j148-the-sound-of-a-room.md)
+- [ ] [A room heard from outside it](../../01-to-do/audio-and-animation/p4-ft-j181-a-room-heard-from-outside-it.md)
+- [ ] [Sounds nobody hears, rested](../../01-to-do/audio-and-animation/p4-ft-j182-sounds-nobody-hears-rested.md)
+- [ ] [A smoother ring of three bands](../../01-to-do/audio-and-animation/p4-ft-j183-a-smoother-ring-of-three-bands.md)
+- [ ] [Air and echoes outdoors](../../01-to-do/audio-and-animation/p4-ft-j184-air-and-echoes-outdoors.md)
+- [ ] [Sound by the way it takes](../../01-to-do/audio-and-animation/p4-ft-j185-sound-by-the-way-it-takes.md)
+- [ ] [First reflections from the walls](../../01-to-do/audio-and-animation/p4-ft-j186-first-reflections-from-the-walls.md)
+- [ ] [Rooms' numbers from their surfaces](../../01-to-do/audio-and-animation/p4-ft-j187-rooms-numbers-from-their-surfaces.md)
+- [ ] [The sound of a place at its best](../../01-to-do/audio-and-animation/p6-ft-j188-the-sound-of-a-place-at-its-best.md)
+- [ ] [A hull heard from within, and a helmet](../../01-to-do/audio-and-animation/p4-ft-j189-a-hull-heard-from-within-and-a-helmet.md)
+- [ ] [Headphones](../../01-to-do/audio-and-animation/p6-ft-j190-headphones.md)

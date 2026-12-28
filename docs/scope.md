@@ -288,7 +288,7 @@ How: [audio](audio.md).
 | Doppler, sounds that follow a drive, and occlusion | In | [J21](kanban/03-done/audio-and-animation/p4-ft-j21-doppler-vehicle-sounds-and-occlusion.md): an engine's, a thruster's or a door motor's loop as data; how far sound carries, a vacuum's silence included, is the game's |
 | Tags and cues | In | One way to say what is so and what happens, which sounds and the rest answer ([J157](kanban/03-done/audio-and-animation/p2-ft-j157-tags-and-cues-anything-answers.md)) |
 | Ducking | In | Music gives way to speech, by rules a game writes as data ([J147](kanban/03-done/audio-and-animation/p3-ft-j147-music-lowered-under-speech.md)) |
-| Reverb | In | By the [rooms](audio.md#rooms) the listener is in, two at most, boxes in the scene and how each sounds as data; the user's ear has the last word ([J148](kanban/03-done/audio-and-animation/p4-ft-j148-the-sound-of-a-room.md)) |
+| Reverb | In | By the [rooms](audio.md#rooms) the listener is in, two at most, boxes in the scene and how each sounds as data ([J148](kanban/03-done/audio-and-animation/p4-ft-j148-the-sound-of-a-room.md)); doors, reflections, distance and headphones by [the epic after it](kanban/00-epics/audio-and-animation/p4-ep-j180-environmental-audio-of-our-own.md) |
 | Sounds for cues | In | A game maps events, clips' events and any cue of its own to sounds as data |
 
 ## Animation and cinematics

@@ -703,7 +703,7 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
 - A room is heard by the listener in it alone: a clap deep in a cave is dry to whoever stands outside, and in the next room
   rings as that room does.
 - A room has no single early reflections, and its walls are not looked for: a box is where it is put. A box that sticks out through a wall is heard out there.
-- How the rooms sound has been measured, and not yet judged by the user's ear ([J148](kanban/03-done/audio-and-animation/p4-ft-j148-the-sound-of-a-room.md)).
+- What would better the rooms, in order, is in [environmental audio](environmental-audio.md#in-what-order).
 - A duck rule is fixed as the system starts, and hears a peak, so a pop on the bus it listens to counts as speech for
   the length of its hold.
 - A playlist is a list given in code: there is no playlist definition, and no shuffle (a game
