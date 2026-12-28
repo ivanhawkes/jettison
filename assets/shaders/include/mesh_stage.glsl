@@ -53,7 +53,11 @@ layout(location = 10) out vec4 fragTexCoordSets PER_VERTEX[4];
 #ifndef PLANET
 layout(location = 2) out vec3 fragNormal PER_VERTEX;
 #endif
+// Where it is, for the programs that do not find it from their depth, as mesh.frag does.
+#if defined(PLANET) || defined(GLASS)
+#define RENDER_POSITION
 layout(location = 3) out vec3 fragRenderPosition PER_VERTEX;
+#endif
 #endif
 // The tangent frame a normal map reads (normal_map.glsl): the tangent and its sign, for the programs that
 // take a map. Glass (GLASS) and the triplanar program, which project or read none, do not.
@@ -159,7 +163,9 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 	vec3 renderNormal = normalize(NormalAxes(mat3(instance.model)) * localNormal);
 	VERTEX_OUT(fragNormal) = renderNormal;
 #endif
+#ifdef RENDER_POSITION
 	VERTEX_OUT(fragRenderPosition) = renderPosition.xyz;
+#endif
 #endif
 #ifdef TANGENT_FRAME
 	// Unit length, as the normal is, and zero for a vertex with no tangent, which the fragment stage

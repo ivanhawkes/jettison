@@ -152,7 +152,6 @@ const uint kReflectionRoughness = kTriplanar + 1u;
 
 layout(location = 0) in vec4 fragColor;
 layout(location = 2) in vec3 fragNormal;
-layout(location = 3) in vec3 fragRenderPosition;
 #ifndef TRIPLANAR
 layout(location = 6) in vec4 fragTangent;
 layout(location = 7) flat in uint fragWrinkles;
@@ -169,6 +168,20 @@ layout(location = 14) flat in vec2 fragFade;
 #ifdef RAY_QUERY
 layout(location = 1) in vec2 fragRayLeave;
 #endif
+
+// Where the surface is, by its depth: a vertex costs by how much it hands on (vertex_reads.glsl), and this is had
+// without.
+vec3 renderPosition;
+
+vec3 RenderPositionHere()
+{
+	// The projection's third column is how far the frame is drawn off the pixels' middles (Render::Jittered).
+	vec2 pixel = gl_FragCoord.xy + 0.5 * frame.clusterTile.zw * frame.projection[2].xy;
+	return transpose(mat3(frame.view)) *
+	       ViewPointAtDepth(
+	           pixel, frame.clusterTile.zw, vec2(frame.projection[0][0], frame.projection[1][1]),
+	           ViewDepthOfReversed(gl_FragCoord.z, frame.clusterDepth.x));
+}
 
 layout(location = 0) out vec4 outColor;
 #ifdef GLOSSY
@@ -246,7 +259,7 @@ Lobes PrincipledLobes(vec3 normal, float roughness)
 			{
 				vec2 coord = MaterialTexCoord(kClearcoatNormalTexture);
 				tangent = GradientTangent(
-				    normalize(fragNormal), dFdx(fragRenderPosition), dFdy(fragRenderPosition),
+				    normalize(fragNormal), dFdx(renderPosition), dFdy(renderPosition),
 				    dFdx(coord), dFdy(coord));
 			}
 			lobes.clearcoatNormal = MappedNormal(
@@ -297,10 +310,10 @@ Lobes PrincipledLobes(vec3 normal, float roughness)
 		    max(MaterialParameter(kThickness).x * LobeTexture(kThicknessTexture).g, 0.0);
 		vec4 volume = MaterialParameter(kVolume);
 		vec3 ray = VolumeTransmissionRay(
-		    normal, normalize(-fragRenderPosition), thickness, lobes.transmissionIor);
+		    normal, normalize(-renderPosition), thickness, lobes.transmissionIor);
 		lobes.transmittance = VolumeAttenuation(volume.rgb, volume.a, thickness);
 		lobes.transmitted =
-		    OpaqueBehind(fragRenderPosition + ray, roughness, lobes.transmissionIor) *
+		    OpaqueBehind(renderPosition + ray, roughness, lobes.transmissionIor) *
 		    lobes.transmittance;
 	}
 
@@ -316,7 +329,7 @@ Lobes PrincipledLobes(vec3 normal, float roughness)
 		vec4 skinLobes = MaterialParameter(kSkinLobes);
 		vec3 vertexNormal = normalize(fragNormal);
 		float curvature = length(fwidth(vertexNormal)) /
-		                  max(length(fwidth(fragRenderPosition)), kMinSkinFootprint);
+		                  max(length(fwidth(renderPosition)), kMinSkinFootprint);
 		float widest = max(max(radius.r, radius.g), radius.b);
 		lobes.skinWeight = clamp(skin.a, 0.0, 1.0) * min(scatters / kSkinScattersWhole, 1.0);
 		lobes.skinLobeRoughness = max(skinLobes.xy, vec2(0.0));
@@ -397,7 +410,7 @@ EyeSurface ReadEye(vec2 coord)
 		vec3 tangent = normalize(fragTangent.xyz);
 		vec3 bitangent = Bitangent(normal, vec4(tangent, fragTangent.w));
 		vec3 way = IrisParallax(
-		    normal, normalize(-fragRenderPosition), CorneaHeight(distance, iris.x, iris.z),
+		    normal, normalize(-renderPosition), CorneaHeight(distance, iris.x, iris.z),
 		    max(MaterialParameter(kIor).x, 1.0));
 		eye.coord += vec2(dot(way, tangent), -dot(way, bitangent)) * (iris.x / iris.y);
 		distance = length(eye.coord - kIrisCentre);
@@ -438,6 +451,7 @@ float FringeHere(float coverage)
 
 void main()
 {
+	renderPosition = RenderPositionHere();
 #ifndef TRIPLANAR
 	// Most of the fringe's cards show nothing, and they lie many deep. A quad none of whose pixels show
 	// goes before anything else is read; one with any stays whole, for the derivatives.
@@ -455,7 +469,7 @@ void main()
 #ifdef GROUND
 	GroundSurface ground = GroundSeen(
 	    fragObjectPosition, dFdx(fragObjectPosition), dFdy(fragObjectPosition),
-	    normalize(fragObjectNormal), length(fragRenderPosition), fragColor.r);
+	    normalize(fragObjectNormal), length(renderPosition), fragColor.r);
 	vec4 albedo = vec4(ground.colour, 1.0);
 	// What is set into the ground has how much of the sky it sees by its corners, where a tile has it in its image.
 	vec4 surfaceTexel =
@@ -502,8 +516,8 @@ void main()
 	{
 		vec2 at = MaterialTexCoord(kNormalTexture);
 		vec4 tangent = leaf ? GradientTangent(
-		                          fragNormal, dFdxFine(fragRenderPosition),
-		                          dFdyFine(fragRenderPosition), dFdxFine(at), dFdyFine(at))
+		                          fragNormal, dFdxFine(renderPosition),
+		                          dFdyFine(renderPosition), dFdxFine(at), dFdyFine(at))
 		                    : fragTangent;
 		normal = MappedNormal(
 		    fragNormal, tangent, MaterialTexture(kNormalTexture, at).xyz,
@@ -562,7 +576,7 @@ void main()
 	if (!gl_FrontFacing)
 		normal = -normal;
 #ifdef RAY_QUERY
-	LeaveSurface(fragRenderPosition, fragNormal, fragRayLeave);
+	LeaveSurface(renderPosition, fragNormal, fragRayLeave);
 	readsShadowMasks = true;
 #ifndef TRIPLANAR
 	readsShadowMasks = (kVariants & (kLobeTransmission | kVariantAlphaBlend)) == 0u;
@@ -630,7 +644,7 @@ void main()
 	{
 		float front;
 		sunlight *= SunThrough(
-		    normal, fragRenderPosition, frame.sunDirection.xyz, MaterialParameter(kThrough).x, front);
+		    normal, renderPosition, frame.sunDirection.xyz, MaterialParameter(kThrough).x, front);
 		lobes.dielectricF0 *= front;
 		lobes.dielectricF90 *= front;
 		leafThrough = kLeafLetsThrough;
@@ -639,7 +653,7 @@ void main()
 #endif
 	if (!showWrinkles && !darkensOnly)
 		lit = ShadeSurfaceSunlit(
-		    surface, lobes, normal, fragRenderPosition, sunlight, access * surfaceTexel.r);
+		    surface, lobes, normal, renderPosition, sunlight, access * surfaceTexel.r);
 #ifdef GROUND
 	vec3 colour = lit;
 #else
