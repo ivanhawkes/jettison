@@ -3298,6 +3298,8 @@ TEST_CASE("The cook makes a terrain's tiles, its clusters' collision and an inde
 		REQUIRE(shape.parts.size() == 1);
 		REQUIRE(shape.parts[0].heightField);
 		const Physics::HeightField &field = *shape.parts[0].heightField;
+		const std::vector<std::optional<float>> heights =
+		    Physics::SampleHeights(cluster.collision, shape.parts[0]);
 		CHECK(field.samples == kTerrainCluster + 1);
 		CHECK(field.spacing == 2.0f);
 		for (const Geometry::TerrainTile &tile : cluster.tiles)
@@ -3324,7 +3326,7 @@ TEST_CASE("The cook makes a terrain's tiles, its clusters' collision and an inde
 				    const auto index =
 				        static_cast<std::size_t>((inCluster * (kTerrainCluster + 1)) + along);
 				    CHECK(position.y == Physics::HeightOf(field, sample));
-				    CHECK(sample == field.heights.at(index));
+				    CHECK(std::abs(heights.at(index).value() - position.y) <= 0.001f);
 				    ++vertices;
 			    });
 			CHECK(vertices >= 4 * kTerrainTile);
@@ -3443,6 +3445,22 @@ void Paint(const Hills &hills)
 }
 
 
+// What a square of a cluster's ground is of, its samples two metres apart.
+std::string SurfaceAt(const Physics::ShapeDefinition &ground, int x, int z)
+{
+	const std::vector<Physics::SurfaceTriangle> triangles = Physics::SurfaceTriangles("ground", ground);
+	const auto found = std::ranges::find_if(
+	    triangles,
+	    [&](const Physics::SurfaceTriangle &triangle)
+	    {
+		    const glm::vec3 middle =
+		        (triangle.corners[0] + triangle.corners[1] + triangle.corners[2]) / 6.0f;
+		    return static_cast<int>(middle.x) == x && static_cast<int>(middle.z) == z;
+	    });
+	return found == triangles.end() ? std::string{} : std::string{found->surface};
+}
+
+
 // What a cooked tile's material says of its layers and weights.
 struct Laid
 {
@@ -3536,11 +3554,7 @@ TEST_CASE("A terrain's tiles have its materials by slope, height and paint, alik
 	    Core::ReadFile(hills.fixture.output / "collision/terrain/hills/r0-c0.collision"), "r0-c0");
 	const Physics::HeightField &field = *shape.parts.at(0).heightField;
 	CHECK(field.surfaces == std::vector<std::string>{"grass", "rock", "earth", "gravel", "road"});
-	REQUIRE(field.squares.size() == std::size_t{kTerrainCluster} * kTerrainCluster);
-	const auto surface = [&](int x, int z)
-	{
-		return field.surfaces.at(field.squares.at(static_cast<std::size_t>((z * kTerrainCluster) + x)));
-	};
+	const auto surface = [&](int x, int z) { return SurfaceAt(shape.parts.at(0), x, z); };
 	CHECK(surface(4, 2) == "gravel");
 	CHECK(surface(7, 5) == "road");
 	CHECK(surface(12, 1) == "earth");
@@ -4813,27 +4827,31 @@ TEST_CASE("A road raises, paints and marks the ground alike either side of a joi
 	CHECK(with.at("models/terrain/hills/r0-c0.glb") != without.at("models/terrain/hills/r0-c0.glb"));
 
 	// The heights: on its middle line at each end, and the samples both clusters have.
-	std::map<int, Physics::HeightField> fields;
+	std::map<int, Physics::ShapeDefinition> fields;
+	std::map<int, std::vector<std::optional<float>>> heights;
 	for (const int row : {-1, 0})
 	{
 		const std::string name = std::format("collision/terrain/hills/r{}-c0.collision", row);
-		fields.emplace(row, *Physics::ReadCollisionFile(with.at(name), name).parts.at(0).heightField);
+		fields.emplace(row, Physics::ReadCollisionFile(with.at(name), name).parts.at(0));
+		heights.emplace(row, Physics::SampleHeights(name, fields.at(row)));
 	}
 	const std::size_t side = kTerrainCluster + 1;
 	const auto height = [&](int row, int x, int z)
 	{
-		const Physics::HeightField &field = fields.at(row);
-		return Physics::HeightOf(
-		    field, field.heights.at(
-		               (static_cast<std::size_t>(z - (row * kTerrainCluster)) * side) +
-		               static_cast<std::size_t>(x)));
+		return heights.at(row)
+		    .at((static_cast<std::size_t>(z - (row * kTerrainCluster)) * side) +
+		        static_cast<std::size_t>(x))
+		    .value();
 	};
 	CHECK(height(-1, 2, -5) == doctest::Approx(10.0).epsilon(0.0005));
 	int raised = 0;
 	for (int x = 0; x <= kTerrainCluster; ++x)
 	{
-		CHECK(height(-1, x, 0) == height(0, x, 0));
-		raised += height(0, x, 0) != Physics::HeightOf(fields.at(0), Hills::Height(x, 0)) ? 1 : 0;
+
+		// Each is within a millimetre of the one sample.
+		CHECK(std::abs(height(-1, x, 0) - height(0, x, 0)) <= 0.002f);
+		const float was = Physics::HeightOf(*fields.at(0).heightField, Hills::Height(x, 0));
+		raised += std::abs(height(0, x, 0) - was) > 0.001f ? 1 : 0;
 	}
 	CHECK(raised >= 4);
 
@@ -4882,8 +4900,7 @@ TEST_CASE("A road raises, paints and marks the ground alike either side of a joi
 	CHECK(road->value == glm::vec4{0.125f, 0.25f, 1.0f, 1.0f});
 
 	// What a wheel meets there.
-	const Physics::HeightField &field = fields.at(0);
-	CHECK(field.surfaces.at(field.squares.at(2)) == "tar");
+	CHECK(SurfaceAt(fields.at(0), 2, 0) == "tar");
 
 	// Taken away, the ground is what it was.
 	CHECK(hills.fixture.Run().cooked.empty());
@@ -5212,14 +5229,15 @@ TEST_CASE("A bridge is built over ground left alone, and what stands beside a ro
 	glm::vec3 least{0.0f, index.clusters[0].lowest, 0.0f};
 	glm::vec3 greatest{2.0f * kTerrainCluster, index.clusters[0].highest, 2.0f * kTerrainCluster};
 	for (const Physics::ShapeDefinition &part : std::span{solid.parts}.subspan(1))
-		for (const glm::vec3 &vertex : part.vertices)
-		{
-			least = glm::min(least, part.offset + vertex);
-			greatest = glm::max(greatest, part.offset + vertex);
-		}
+		for (const Physics::SurfaceTriangle &triangle : Physics::SurfaceTriangles("bridge", part))
+			for (const glm::vec3 &corner : triangle.corners)
+			{
+				least = glm::min(least, corner);
+				greatest = glm::max(greatest, corner);
+			}
 	CHECK(greatest.z > 2.0f * kTerrainCluster);
-	CHECK(index.clusters[0].least == least);
-	CHECK(index.clusters[0].greatest == greatest);
+	CHECK(glm::distance(index.clusters[0].least, least) < 0.001f);
+	CHECK(glm::distance(index.clusters[0].greatest, greatest) < 0.001f);
 
 	// Its strip is whole, where the ground's is broken away.
 	const std::string strip =
@@ -5228,18 +5246,18 @@ TEST_CASE("A bridge is built over ground left alone, and what stands beside a ro
 	CHECK(strip.find("lines-color.ktx2") != std::string::npos);
 
 	// Half-way over it the ground is its own; the road has it to its end and a little further.
-	const Physics::HeightField &field = *solid.parts[0].heightField;
-	const Physics::HeightField &own = *bare.parts[0].heightField;
-	const auto height = [](const Physics::HeightField &of, int x, int z)
+	const std::vector<std::optional<float>> field = Physics::SampleHeights("solid", solid.parts[0]);
+	const std::vector<std::optional<float>> own = Physics::SampleHeights("bare", bare.parts[0]);
+	const auto height = [](const std::vector<std::optional<float>> &of, int x, int z)
 	{
-		return Physics::HeightOf(
-		    of, of.heights.at(
-		            (static_cast<std::size_t>(z + kTerrainCluster) * (kTerrainCluster + 1)) +
-		            static_cast<std::size_t>(x)));
+		return of
+		    .at((static_cast<std::size_t>(z + kTerrainCluster) * (kTerrainCluster + 1)) +
+		        static_cast<std::size_t>(x))
+		    .value();
 	};
 	for (const int x : {3, 4, 5})
 	{
-		CHECK(height(field, x, -4) == height(own, x, -4));
+		CHECK(std::abs(height(field, x, -4) - height(own, x, -4)) <= 0.001f);
 		CHECK(height(field, x, -11) == doctest::Approx(12.0).epsilon(0.001));
 		CHECK(height(field, x, -9) == doctest::Approx(12.0).epsilon(0.001));
 	}
@@ -5259,9 +5277,11 @@ TEST_CASE("A bridge is built over ground left alone, and what stands beside a ro
 	const Physics::ShapeDefinition row = hills.Solid("r0-c0");
 	REQUIRE(row.parts.size() == 2);
 	CHECK(row.parts[1].kind == Physics::ShapeKind::Mesh);
-	CHECK(row.parts[1].indices.size() % (3 * 5) == 0);
-	for (const glm::vec3 &vertex : row.parts[1].vertices)
-		CHECK(vertex.x < 8.0f);
+	const std::vector<Physics::SurfaceTriangle> posts = Physics::SurfaceTriangles("row", row.parts[1]);
+	CHECK(posts.size() % 5 == 0);
+	for (const Physics::SurfaceTriangle &triangle : posts)
+		for (const glm::vec3 &corner : triangle.corners)
+			CHECK(corner.x < 8.0f);
 
 	// Again it is the same, and what has not changed is not made again.
 	CHECK(hills.fixture.Run().cooked.empty());
@@ -5368,7 +5388,13 @@ TEST_CASE(
 			for (int x = 0; x <= kTerrainCluster; ++x)
 				if (isHole(x, z + (cluster.row * kTerrainCluster)))
 					holes.push_back(static_cast<std::uint32_t>((z * (kTerrainCluster + 1)) + x));
-		CHECK(shape.parts.at(0).heightField->holes == holes);
+		const std::vector<std::optional<float>> heights =
+		    Physics::SampleHeights(cluster.collision, shape.parts.at(0));
+		std::vector<std::uint32_t> open;
+		for (std::uint32_t sample = 0; sample < heights.size(); ++sample)
+			if (!heights[sample])
+				open.push_back(sample);
+		CHECK(open == holes);
 
 		// Of what is drawn, near and far: no corner of a triangle on a hole, nor any triangle over one.
 		std::vector<std::pair<std::string, glm::dvec3>> models{
@@ -5530,14 +5556,14 @@ TEST_CASE("A tunnel is built through ground left alone, and nothing is in its wa
 		CHECK(cast({8.0, 3.0, z}, {8.0, -5.0, z}) == doctest::Approx(2.0).epsilon(0.03));
 		CHECK(cast({8.0, 3.0, z}, {8.0, 20.0, z}) == doctest::Approx(2.0).epsilon(0.03));
 	}
-	const Physics::HeightField &field = *solid.parts[0].heightField;
-	REQUIRE(field.holes);
+	const std::vector<std::optional<float>> field = Physics::SampleHeights("solid", solid.parts[0]);
+	const std::vector<std::optional<float>> own = Physics::SampleHeights("bare", bare.parts[0]);
 	for (int z = 0; z <= kTerrainCluster; ++z)
 		for (int x = 0; x <= kTerrainCluster; ++x)
 		{
 			const auto sample =
 			    (static_cast<std::size_t>(z) * (kTerrainCluster + 1)) + static_cast<std::size_t>(x);
-			const bool open = std::ranges::find(*field.holes, sample) != field.holes->end();
+			const bool open = !field.at(sample);
 			CAPTURE(x);
 			CAPTURE(z);
 
@@ -5545,7 +5571,7 @@ TEST_CASE("A tunnel is built through ground left alone, and nothing is in its wa
 			// road and past its edges.
 			CHECK(open == ((z == 8 || z == 16) && x >= 1 && x <= 7));
 			if (z > 8 && z < 16)
-				CHECK(field.heights[sample] == bare.parts[0].heightField->heights[sample]);
+				CHECK(std::abs(field.at(sample).value() - own.at(sample).value()) <= 0.001f);
 		}
 
 	// It is dark in its middle, and its materials say what its colours are.

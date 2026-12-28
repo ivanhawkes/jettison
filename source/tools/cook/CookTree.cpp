@@ -3394,8 +3394,10 @@ class TreeCook
 			     collided,
 			     [this, pShape, output = cluster.collision](const std::string & /*key*/)
 			     {
+				     // As Jolt builds it, which is most of what a cluster costs to take in.
 				     Core::WriteFileDurably(
-				         m_output / output, Physics::WriteCollisionFile(*pShape, output));
+				         m_output / output,
+				         Physics::WriteCollisionFile(Physics::BuiltParts(output, *pShape), output));
 			     }});
 			const std::string farName = std::format("{}-{}", kFarWord, NameOf(place));
 			const std::string farMaterial =

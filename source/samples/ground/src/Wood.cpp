@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -79,6 +80,8 @@ std::vector<WoodTree> Wood(const Vfs::FileSystem &files, const Geometry::Terrain
 	const glm::dvec3 corner = Geometry::PlaceOf(hills, *cluster);
 	const Physics::ShapeDefinition shape = Physics::ReadCollisionFile(files, cluster->collision);
 	const Physics::HeightField &ground = shape.parts.front().heightField.value();
+	const std::vector<std::optional<float>> heights =
+	    Physics::SampleHeights(cluster->collision, shape.parts.front());
 
 	std::vector<WoodTree> trees;
 	for (std::int32_t row = 0; row < kRows; ++row)
@@ -93,8 +96,7 @@ std::vector<WoodTree> Wood(const Vfs::FileSystem &files, const Geometry::Terrain
 			const std::size_t sample =
 			    (static_cast<std::size_t>(z) * ground.samples) + static_cast<std::size_t>(x);
 			const glm::dvec3 foot = corner + glm::dvec3{
-			                                     x * double{ground.spacing},
-			                                     Physics::HeightOf(ground, ground.heights.at(sample)),
+			                                     x * double{ground.spacing}, heights.at(sample).value(),
 			                                     z * double{ground.spacing}};
 			const glm::dvec3 off = glm::abs(foot - kHall);
 			if (off.x > kClearing.x || off.z > kClearing.z)
