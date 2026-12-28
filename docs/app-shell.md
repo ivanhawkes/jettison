@@ -182,7 +182,7 @@ flowchart LR
 | `audio.update` | Loops, sources, driven sounds and the mixer ([audio](audio.md)); a game sets a driven sound's drive before it |
 | `scene.debug` | Each mesh's axes and each light, when F2 shows them, and the rooms' boxes, when `rooms on` does |
 | `shell.bodies` | The bodies of the frame the game picks in, as Jolt has their shapes, when the Scene panel's Physics bodies or `bodies on` shows them ([seeing the bodies](physics.md#seeing-the-bodies)) |
-| `resource.update` | Finishes loads and hot reloads, so a reloaded file draws this frame |
+| `resource.update` | Finishes loads and hot reloads, some [a frame](rendering.md#placing-textures), so a reloaded file draws this frame |
 | `scripts.reload` | Loads again a script whose module changed, where resources hot-reload ([scripts](scripts.md#loading-again)) |
 | `render.reload` | Builds again the pipelines of a program whose SPIR-V changed, where resources hot-reload ([programs reloaded](rendering.md#programs-reloaded)) |
 | `shell.ui`, `shell.marks`, `ui.update` | The dev tools and the pick's marker (where it hit, the surface's normal, and an overlay naming it and its distance); the outline on what is picked; the game UI: a document whose files changed read again, where resources hot-reload, then `Game::UpdateUi` ([reloading](ui.md#reloading-and-the-debugger)) |

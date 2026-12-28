@@ -62,6 +62,11 @@ template <typename T> struct Loader
 	// "Streaming textures"). Null for a file in no mount; throws as decode does.
 	std::function<std::unique_ptr<T>(const Vfs::FileSystem &files, std::string_view virtualPath)>
 	    load{};
+
+	// On the main thread, optional: whether there is room to finish the value now, asked under a limit
+	// (ResourceManager::Update) before finish. False leaves it, and all that was read after it, to a
+	// later Update.
+	std::function<bool(const T &value)> fits{};
 };
 
 // How a resource type is made from another type's value of the same path rather than from the file,
@@ -149,6 +154,10 @@ class ResourceManager
 			load = [load = std::move(loader.load)](
 			           const Vfs::FileSystem &files, std::string_view path) -> std::shared_ptr<void>
 			{ return std::shared_ptr<T>{load(files, path)}; };
+		FitsRaw fits;
+		if (loader.fits)
+			fits = [fits = std::move(loader.fits)](const void *value)
+			{ return fits(*static_cast<const T *>(value)); };
 		RegisterRaw(
 		    typeid(T), {std::move(decode),
 		                WrapFinish(std::move(loader.finish)),
@@ -156,7 +165,8 @@ class ResourceManager
 		                std::nullopt,
 		                {},
 		                loader.keep,
-		                std::move(load)});
+		                std::move(load),
+		                std::move(fits)});
 	}
 
 	// A loader for a type read from its file's text, with no finish: read(text, virtualPath) makes the
@@ -187,6 +197,7 @@ class ResourceManager
 		         const void *source, std::string_view path) -> std::shared_ptr<void>
 		     { return std::shared_ptr<T>{derive(*static_cast<const Source *>(source), path)}; },
 		     true,
+		     {},
 		     {}});
 	}
 
@@ -250,8 +261,12 @@ class ResourceManager
 	Jobs::IoWorker &Worker() const;
 
 	// Drains the worker, finishing the loads it completed, and with hot reload on checks for
-	// changed files once per poll interval.
-	void Update();
+	// changed files once per poll interval. Under a limit, loads are finished in the order they were
+	// read until they have taken so long, or one does not fit (Loader::fits); at least one is, and the
+	// rest wait for a later Update, still loading. Loads that are settled take no limit.
+	void Update(std::chrono::nanoseconds limit = kNoLimit);
+
+	static constexpr std::chrono::nanoseconds kNoLimit = std::chrono::nanoseconds::max();
 
 	// Starts a reload of every resource whose file changed, was added or was removed since it was
 	// read: a mod that shadows a base file counts. Update calls it; tests call it directly.
@@ -271,6 +286,7 @@ class ResourceManager
 	    std::function<std::shared_ptr<void>(std::span<const std::byte>, std::string_view)>;
 	using FinishRaw = std::function<void(void *, std::string_view)>;
 	using RetireRaw = std::function<void(void *)>;
+	using FitsRaw = std::function<bool(const void *)>;
 	using DeriveRaw = std::function<std::shared_ptr<void>(const void *, std::string_view)>;
 	using ReadDecodeRaw =
 	    std::function<std::shared_ptr<void>(const Vfs::FileSystem &, std::string_view)>;
@@ -287,6 +303,7 @@ class ResourceManager
 
 		// Set for a Loader with a load, which reads the file itself in place of decode.
 		ReadDecodeRaw load{};
+		FitsRaw fits{};
 	};
 
 	template <typename T> static FinishRaw WrapFinish(std::function<void(T &, std::string_view)> finish)

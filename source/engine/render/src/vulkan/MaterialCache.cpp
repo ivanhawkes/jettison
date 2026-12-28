@@ -165,7 +165,7 @@ MaterialCache::MaterialCache(
     Resource::ResourceManager &resources, PipelineCache &pipelines, std::uint32_t framesInFlight)
     : m_pDeviceContext{std::move(pDeviceContext)}, m_resources{resources}, m_pipelines{pipelines},
       m_assets{assets}, m_descriptors{assets}, m_framesInFlight{framesInFlight},
-      m_elementBytes(DeviceContext::kTextureTableSize)
+      m_elementBytes(DeviceContext::kTextureTableSize), m_staging{*m_pDeviceContext, framesInFlight}
 {
 }
 
@@ -322,7 +322,9 @@ void MaterialCache::RegisterLoaders()
 	        },
 	        .keep = true,
 	        .load = [target](const Vfs::FileSystem &files, std::string_view path)
-	        { return LoadTexture(files, path, target); }});
+	        { return LoadTexture(files, path, target); },
+	        .fits = [this](const TextureResource &texture)
+	        { return m_staging.Fits(texture.data.bytes.size()); }});
 	m_resources.RegisterLoader(
 	    Resource::Loader<Geometry::MaterialDefinition>{
 	        [](std::span<const std::byte> bytes, std::string_view path)
@@ -1073,17 +1075,24 @@ MaterialCache::Binding MaterialCache::Ensure(const Model &model, std::size_t pri
 std::uint32_t MaterialCache::Upload(
     const TextureData &data, const std::string &name, Image &image, Owned<VkImageView> &view)
 {
-	UploadTexture(*m_pDeviceContext, data, name, image, view);
+	m_staging.Stage(data, name, image, view);
 	try
 	{
 		return PlaceImage(view, data.bytes.size(), name);
 	}
 	catch (...)
 	{
+		m_staging.Drop(image.handle);
 		view = {};
 		image = {};
 		throw;
 	}
+}
+
+
+void MaterialCache::RecordUploads(VkCommandBuffer commandBuffer)
+{
+	m_staging.Record(commandBuffer);
 }
 
 
@@ -1194,6 +1203,8 @@ MaterialCache::TextureSlots MaterialCache::FallbackSlots(const Geometry::Resolve
 
 void MaterialCache::Retire(Retired retired)
 {
+	// The wait counts from the last frame recorded, so a copy still to be recorded goes now.
+	m_staging.Drop(retired.image.handle);
 	m_retired.push_back(std::move(retired));
 }
 
@@ -1311,6 +1322,10 @@ void MaterialCache::StreamTextures()
 {
 	while (!m_pRead->empty())
 	{
+		// The rest wait for the next frame, but for a settled run's, whose frames do not depend on it.
+		if (!m_pipelines.Settled() && !m_staging.Fits(m_pRead->front().data.bytes.size()) &&
+		    m_staging.Staged())
+			break;
 		ReadLevels read = std::move(m_pRead->front());
 		m_pRead->pop_front();
 		--m_reading;

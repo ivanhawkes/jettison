@@ -414,6 +414,7 @@ none of them:
 | Stage | Thread | Job |
 | --- | --- | --- |
 | `decode` | I/O worker | The file's bytes to a value; throws for data it cannot use |
+| `fits` (optional) | Main | Whether there is room to finish the value now, where `Update` has a limit |
 | `finish` (optional) | Main | What must happen there first, such as a GPU upload |
 | `retire` (optional) | Main | Hands off a replaced or released value that a frame in flight may still read |
 
@@ -441,6 +442,11 @@ handles go stale rather than name the next resource
 ([handles](runtime.md#hashes-string-ids-and-handles)). A
 missing file or a throw in `decode` or `finish` fails the resource, and `ErrorOf` keeps the
 reason.
+
+`Update(limit)` finishes what the worker has read, in that order, until it has taken as long as the limit or the next
+value does not fit. It always finishes one, and the rest wait, still loading, for a later `Update`. The shell gives it 4 ms a
+frame, and no limit while a scene is held behind its fade. Without a limit, and where loads are settled
+(`ResourceOptions::settleLoads`), it finishes all of them.
 
 Hot reload is on in development builds. Every 500 ms, `Update()` first calls `FileSystem::Refresh`, so
 a pack rewritten on the disk is opened again, then compares each loaded file's

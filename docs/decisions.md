@@ -694,6 +694,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   hashed there, and a material asked for as its scene loads is made by then; and graphics pipeline libraries, which link in a frame at the price of a slower
   pipeline until a whole one is made, and of a second way to make each. The threads are the cache's own, as a frame waits on the worker pool. They are half as
   many as the pool's, a best guess, open to change. [Rendering](rendering.md#pipelines-made-off-the-frame)
+- **Textures are copied in by the frame's own commands, and loads are finished for 4 ms a frame** (2026-12-28, J174). Each texture had been submitted by itself and the
+  queue waited for. Where that cost more than reading a texture did, each frame placed more than the one before, until one placed all there were. Both parts are needed: with a limit alone,
+  a jump on a machine where a texture costs 1.5 ms took twice as long to be whole, and with no wait alone, one frame still placed 270. The limit is in time, as a loaded machine
+  takes several times as long over a texture. Its 4 ms and the 24 MiB a frame copies at the most, some 1.8 ms of an RTX 5060 Ti, are best guesses, open to change. Rejected: a queue for transfers, whose
+  images change hands between queues, for copies that take the graphics queue under 2 ms. [Rendering](rendering.md#placing-textures)
 - **The driver's pipelines are kept in the user's cache directory** (2026-12-28, J171), not beside the logs in the state directory: they are made again where they
   are gone, which is what XDG has a cache for, and a backup leaves out. The driver has a cache of its own, which most players' runs would find, but not after it is cleared or
   full. [Rendering](rendering.md#pipelines-made-off-the-frame)

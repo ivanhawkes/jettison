@@ -2,6 +2,8 @@
 
 #include <doctest/doctest.h>
 
+#include <dlfcn.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -13,6 +15,7 @@
 #include <span>
 #include <string>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -34,6 +37,24 @@
 #include "vulkan/ModelCache.h"
 #include "vulkan/PipelineCache.h"
 #include "vulkan/SceneDraws.h"
+
+namespace
+{
+// The images copied into since a test last looked.
+std::vector<VkImage> copiedImages;
+} // namespace
+
+
+// Stands in front of the loader's, as InjectedResultTests.cpp's do.
+extern "C" VKAPI_ATTR void VKAPI_CALL vkCmdCopyBufferToImage(
+    VkCommandBuffer commandBuffer, VkBuffer srcBuffer, VkImage dstImage, VkImageLayout dstImageLayout,
+    uint32_t regionCount, const VkBufferImageCopy *pRegions)
+{
+	static const auto next =
+	    reinterpret_cast<PFN_vkCmdCopyBufferToImage>(dlsym(RTLD_NEXT, "vkCmdCopyBufferToImage"));
+	copiedImages.push_back(dstImage);
+	next(commandBuffer, srcBuffer, dstImage, dstImageLayout, regionCount, pRegions);
+}
 
 using namespace Jettison;
 using namespace Jettison::Render;
@@ -660,6 +681,82 @@ TEST_CASE("MaterialCache: finer levels read as another texture loads are let go 
 	CHECK(heads.Stream(0).first < kCoarsest);
 	CHECK(heads.materials.TextureBytes() <= budget);
 	heads.manager.Release(late);
+}
+
+
+TEST_CASE("MaterialCache: a texture gone or replaced before its copy is recorded is not copied into")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	StreamedHeads heads{device, 1};
+
+	// What the frame's commands copy into, run, so that the validation layer sees an image that is
+	// gone.
+	const auto record = [&]
+	{
+		copiedImages.clear();
+		Owned<VkCommandBuffer> commands = device.context->BeginSingleTimeCommands();
+		heads.materials.RecordUploads(commands);
+		device.context->EndSingleTimeCommands(std::move(commands));
+		return std::exchange(copiedImages, {});
+	};
+	const auto current = [&] { return std::vector<VkImage>{heads.Stream(0).image.handle}; };
+	const auto reload = [&]
+	{
+		const VkImage before = heads.Stream(0).image.handle;
+		heads.manager.ReloadAll();
+		heads.Land();
+		REQUIRE(heads.Stream(0).image.handle != before);
+	};
+	record();
+	CHECK(record().empty());
+
+	SUBCASE("reloaded, and reloaded again")
+	{
+		reload();
+		reload();
+		heads.LetGo();
+		CHECK(record() == current());
+	}
+	SUBCASE("reloaded, and given finer levels")
+	{
+		reload();
+		const std::array<double, 1> near{4096.0};
+		for (int attempt = 0; attempt < 100 && heads.Draw(near); ++attempt)
+			heads.Land();
+		REQUIRE(heads.Stream(0).first == 0);
+		heads.LetGo();
+		CHECK(record() == current());
+	}
+	SUBCASE("let go")
+	{
+		heads.CopyGrid("textures/newcomer.ktx2");
+		const auto late = heads.manager.Load<TextureResource>("textures/newcomer.ktx2");
+		heads.Land();
+		REQUIRE(heads.manager.TryGet(late) != nullptr);
+		heads.manager.Release(late);
+		heads.LetGo();
+		CHECK(record().empty());
+	}
+	SUBCASE("refused an element of a full table")
+	{
+		CHECK_THROWS(
+		    [&]
+		    {
+			    for (;;)
+				    heads.materials.PlaceImage(heads.Stream(0).view, 0, "filler");
+		    }());
+		heads.CopyGrid("textures/newcomer.ktx2");
+		const auto late = heads.manager.Load<TextureResource>("textures/newcomer.ktx2");
+		heads.Land();
+		CHECK(heads.manager.StatusOf(late) == Resource::Status::Failed);
+		heads.manager.Release(late);
+		CHECK(record().empty());
+	}
 }
 
 

@@ -22,6 +22,7 @@
 #include "vulkan/DeviceContext.h"
 #include "vulkan/Owned.h"
 #include "vulkan/PipelineCache.h"
+#include "vulkan/TextureUpload.h"
 #include <jettison/geometry/Material.h>
 #include <jettison/render/Texture.h>
 #include <jettison/resource/ResourceManager.h>
@@ -217,8 +218,8 @@ struct ShownScreen
 //
 // The texture table is one descriptor set (set 1), bound with the frame's: an array of
 // DeviceContext::kTextureTableSize sampled images, partially bound and updated after bind, and the
-// sampler, once as it repeats and once held to a texture's edges. A texture takes an element when it
-// finishes uploading, and gives it back once no frame in flight can read it, so an element is written
+// sampler, once as it repeats and once held to a texture's edges. A texture takes an element as
+// it is placed, and gives it back once no frame in flight can read it, so an element is written
 // only while no submission reads it. The fallbacks hold the first elements, by TextureFallback.
 //
 // Two kinds of material. A named one is a material file, loaded through the resource manager with
@@ -282,10 +283,14 @@ class MaterialCache
 
 	// The frame's start, after its slot's fence: what was retired kFramesInFlight frames before is
 	// no longer read by any submission, and is freed. Places the streamed textures' levels read since
-	// the last, each texture's image and element replaced, waited on, by one with them, and asks the
+	// the last, each texture's image and element replaced by one with them, and asks the
 	// I/O worker for the levels draws want that are not yet read. Starts the frame's material blocks
 	// with the default program's, at offset 0.
 	void BeginFrame(std::uint64_t frameNumber, std::vector<glm::vec4> &parameters);
+
+	// The copies of the textures placed since the last frame, at the head of the frame's command
+	// buffer, ahead of all that samples them.
+	void RecordUploads(VkCommandBuffer commandBuffer);
 
 	// A named material for this frame, bound to a model's sets: its roles found among the model's
 	// (ResolveSets), its block appended once a frame for each set of roles it is drawn on, its
@@ -587,7 +592,7 @@ class MaterialCache
 	// they are now. False while it cannot be drawn yet, or at all.
 	bool Refresh(const std::string &virtualPath, NamedMaterial &material);
 
-	// Uploads the texture and gives it an element of the table, which this writes. Throws, having
+	// Stages the texture and gives it an element of the table, which this writes. Throws, having
 	// freed what it made, when either fails: the table is full when every element is held.
 	std::uint32_t Upload(
 	    const TextureData &data, const std::string &name, Image &image, Owned<VkImageView> &view);
@@ -684,6 +689,7 @@ class MaterialCache
 	std::uint64_t m_textureBytes{0};
 	std::uint64_t m_mostTextureBytes{0};
 	std::uint64_t m_textureBudget{kDefaultTextureBudget};
+	TextureStaging m_staging;
 
 	// Levels read on the worker: the texture's, from first, decoded, or why they could not be.
 	struct ReadLevels

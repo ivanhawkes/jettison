@@ -68,13 +68,26 @@ std::vector<std::byte> ReadProbeShader()
 
 
 // Samples the level colours through material.glsl's MaterialTextureGrad (material_sample.comp), a
-// probe a slot, with the material sampler's filtering at a hardware device's anisotropy.
-std::vector<glm::vec4> Sample(DeviceContext &context, const std::vector<Probe> &probes)
+// probe a slot, with the material sampler's filtering at a hardware device's anisotropy. Staged, they
+// are copied in by the command buffer that samples them (TextureStaging).
+std::vector<glm::vec4> Sample(DeviceContext &context, const std::vector<Probe> &probes, bool staged)
 {
 	const VkDevice device = context.GetLogicalDevice();
 	Image image;
 	Owned<VkImageView> view;
-	UploadTexture(context, LevelColours(), "level-colours", image, view);
+	constexpr std::uint32_t kFramesInFlight = 2;
+	TextureStaging staging{context, kFramesInFlight};
+	if (staged)
+	{
+		// One before it that is let go, whose copy is not recorded.
+		Image gone;
+		Owned<VkImageView> goneView;
+		staging.Stage(LevelColours(), "let-go", gone, goneView);
+		staging.Stage(LevelColours(), "level-colours", image, view);
+		staging.Drop(gone.handle);
+	}
+	else
+		UploadTexture(context, LevelColours(), "level-colours", image, view);
 
 	VkSamplerCreateInfo samplerInfo{};
 	samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -222,6 +235,7 @@ std::vector<glm::vec4> Sample(DeviceContext &context, const std::vector<Probe> &
 	vkUpdateDescriptorSets(device, writes.size(), writes.data(), 0, nullptr);
 
 	Owned<VkCommandBuffer> commands = context.BeginSingleTimeCommands();
+	staging.Record(commands);
 	vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
 	vkCmdBindDescriptorSets(
 	    commands, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, sets.size(), sets.data(), 0,
@@ -270,7 +284,15 @@ TEST_CASE(
 	    {{8.0f, 0.0f}, {0.0f, 8.0f}, 1.5f, {0.0f, 0.0f, 0.0f, 1.0f}},
 	    {{0.0f, 0.0f}, {0.0f, 0.0f}, 1.5f, {0.0f, 0.5f, 0.5f, 0.0f}},
 	};
-	const std::vector<glm::vec4> samples = Sample(*device.context, probes);
+	bool staged = false;
+	SUBCASE("uploaded and waited for")
+	{
+	}
+	SUBCASE("staged")
+	{
+		staged = true;
+	}
+	const std::vector<glm::vec4> samples = Sample(*device.context, probes, staged);
 
 	// A filtered weight is exact to a few 256ths on lavapipe, whose blends are 8-bit.
 	constexpr float kWeightTolerance = 0.02f;

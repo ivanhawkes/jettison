@@ -710,7 +710,9 @@ Commit what it changes as its own formatting commit.
 
 The [smoke test](glossary.md#smoke-test), `scripts/smoke-test.sh`, runs the shell through the stages
 that have broken this engine, with the Vulkan validation layers on and no desktop session. It fails
-on a non-zero exit, any validation error or warning, or a stage that did not happen.
+on a non-zero exit, any validation error or warning, or a stage that did not happen. The layer's synchronisation validation is on in every Debug build,
+but it leaves out what shaders read and write through descriptors unless `VK_LAYER_SYNCVAL_SHADER_ACCESSES_HEURISTIC=true` is set. With it set, a barrier too weak for a compute shader
+showed in the render suite's material sample test, and not in a flight of the ground sample, whose shaders read by [the texture table](rendering.md#the-texture-table) (2026-12-28).
 
 It makes seven runs:
 

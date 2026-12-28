@@ -728,7 +728,7 @@ When a scene loads or its sky changes, the renderer **bakes** the sky into image
 128-texel cube capture, a specular cube filtered with one roughness per mip level, and a
 cosine-weighted irradiance cube. The split sum's lookup table depends only on the BRDF and is made
 once, with the sheen's albedo in its third channel ([the principled lobes](#the-principled-lobes)), as
-is pre-integrated skin's ([skin](#skin)). The bake runs on the graphics queue outside the pass list, as a texture upload does, and
+is pre-integrated skin's ([skin](#skin)). The bake runs on the graphics queue outside the pass list, and
 waits for the queue. The sun is not in the capture: it lights the scene as the directional light,
 and a disc in the capture would light it twice.
 
@@ -818,7 +818,7 @@ byte.
 <a id="the-texture-table"></a>**The texture table** is descriptor set 1, bound with the frame's set:
 one array of `kTextureTableSize` (4096) sampled images, partially bound and updated after bind,
 and two samplers, the material sampler, which repeats, and `edgeSampler`, the same held to a texture's edges, which a
-terrain's weights are read by. A texture takes an element when its upload finishes and gives it back,
+terrain's weights are read by. A texture takes an element as it is [placed](#placing-textures) and gives it back,
 with its image, once no frame in flight can read it, so an element is only written while no
 submission reads it; the fallbacks hold elements 0 to 2, by `TextureFallback`. A draw's material
 is one for all its instances, so a slot's index is uniform across the draw and needs no
@@ -1547,6 +1547,24 @@ opaque pass's cost (measured 2026-11-11 and 2026-11-12, [decided](decisions.md#r
 Nothing a frame in flight may read is freed on the spot. A model, or a texture and its element of
 the table, that a reload replaced waits in a queue for `kFramesInFlight` frames.
 
+#### Placing textures
+
+A camera that jumps can have hundreds of textures read at once. No texture waits for the queue, and a frame places only some of them (J174):
+
+- **Its image is made and its bytes are staged** as its load is finished (`TextureStaging`, `TextureUpload.h`), before the frame. The frame's command buffer begins
+  with the copies, all together, ahead of everything that samples them, in fragment and compute shaders alike.
+- **One staging buffer is made and kept,** with an area of 24 MiB for the next frame and one for each frame in flight. What does not fit waits for the frame
+  after. The images' memory is VMA's blocks: the 5,232 textures of the ground of `scripts/make-wide-ground.py` were flown over with some 40 allocations of the driver's.
+- **Loads are finished for 4 ms a frame** (`kFinishingAFrame`), models' and materials' among them, in the order they were asked for
+  ([resources](files-and-mods.md#resources)). [Clusters](terrain.md#clusters) are asked for nearest first. The rest are still loading: a stand-in stays, and a model is not
+  drawn before its textures are in.
+- **What waits for all of them:** a run by a fixed step and a scene held behind its fade take no limit. A screenshot and a benchmark wait while anything is loading. There, textures past
+  the area are copied at once and waited for, 24 MiB at a time, as is any texture larger than that.
+- **A texture let go, reloaded or given finer levels before its copy is recorded** takes its copy with it.
+- **The interface's textures** are uploaded and waited for one by one (`UploadTexture`), as a frame may ask for one while it is recorded.
+
+Finer levels, below, are placed the same way, after the frame's new textures. The [meshlets' pages](#streaming-meshlets) keep a limit and a buffer of their own.
+
 #### Streaming textures
 
 A material texture's finer levels stay in its file until a draw is near enough to show them
@@ -1596,7 +1614,7 @@ its draws' finest in the last frame that drew it; what it is given is the
 
 `MaterialCache::BeginFrame` asks the I/O worker for the levels the budget gives each texture and all coarser,
 four textures at once, by one ranged read of the mount it was loaded from, decoded there; the next
-frame after a read lands makes the texture an image with them, waited on as any texture's upload is,
+frame after a read lands makes the texture an image with them, [placed](#placing-textures) as any texture is,
 gives it a new element of the table, so a frame in flight reads the old one, and retires the old
 image. A read that fails is logged, and the texture keeps what it has until it reloads. While a
 texture's levels are being read, or given and not yet asked for, the renderer is streaming (`IRenderer::Streaming`), so a

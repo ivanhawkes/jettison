@@ -171,6 +171,67 @@ TEST_CASE("Resource: a load returns at once, and the value is there after the ne
 }
 
 
+TEST_CASE("Resource: under a limit one load at least is finished, in order, and the rest stay loading")
+{
+	const Scratch scratch;
+	for (const char *name : {"a", "b", "c"})
+		scratch.Put(std::string{"base/"} + name + ".txt", name);
+	Jobs::IoWorker worker;
+	bool room = true;
+	std::string finished;
+	Resource::Loader<Text> loader = TextLoader();
+	loader.finish = [&](Text &text, std::string_view) { finished += text.contents; };
+	loader.fits = [&](const Text &) { return room; };
+
+	SUBCASE("by time")
+	{
+		Resource::ResourceManager manager{scratch.Files(), worker, NoHotReload()};
+		manager.RegisterLoader(std::move(loader));
+		const Resource::Held<Text> a{manager, "a.txt"};
+		Resource::Held<Text> b{manager, "b.txt"};
+		const Resource::Held<Text> c{manager, "c.txt"};
+		worker.WaitIdle();
+		manager.Update(std::chrono::nanoseconds{0});
+		CHECK(finished == "a");
+		CHECK(manager.StatusOf(b.Handle()) == Status::Loading);
+		CHECK(manager.Loading() == 2);
+
+		// Let go before its turn, it is never finished.
+		b = {};
+		manager.Update(std::chrono::nanoseconds{0});
+		manager.Update(std::chrono::nanoseconds{0});
+		CHECK(finished == "ac");
+		CHECK(manager.Loading() == 0);
+	}
+	SUBCASE("by what fits")
+	{
+		Resource::ResourceManager manager{scratch.Files(), worker, NoHotReload()};
+		manager.RegisterLoader(std::move(loader));
+		const Resource::Held<Text> a{manager, "a.txt"};
+		const Resource::Held<Text> b{manager, "b.txt"};
+		const Resource::Held<Text> c{manager, "c.txt"};
+		worker.WaitIdle();
+		room = false;
+		manager.Update(std::chrono::hours{1});
+		CHECK(finished == "a");
+		room = true;
+		manager.Update(std::chrono::hours{1});
+		CHECK(finished == "abc");
+	}
+	SUBCASE("which settled loads have none of")
+	{
+		Resource::ResourceManager manager{
+		    scratch.Files(), worker, {.hotReload = false, .settleLoads = true}};
+		manager.RegisterLoader(std::move(loader));
+		const Resource::Held<Text> a{manager, "a.txt"};
+		const Resource::Held<Text> b{manager, "b.txt"};
+		room = false;
+		manager.Update(std::chrono::nanoseconds{0});
+		CHECK(finished == "ab");
+	}
+}
+
+
 TEST_CASE("Resource: settled, a load and those its finish asks for end in one Update")
 {
 	const Scratch scratch;

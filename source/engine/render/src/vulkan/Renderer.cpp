@@ -4977,6 +4977,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 	m_pDeviceContext->BeginDebugLabel(commandBuffer, "frame-image-" + std::to_string(imageIndex));
 	m_pProfiler->BeginFrame(commandBuffer, m_currentFrame);
 	m_pModels->RecordUploads(commandBuffer);
+	m_pMaterials->RecordUploads(commandBuffer);
 	for (StagedGrade &staged : m_stagedGrades)
 	{
 		RecordGradeCopy(commandBuffer, staged.staging, staged.image, staged.size);

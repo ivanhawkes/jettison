@@ -5,7 +5,9 @@
 #include <jettison/profile/FrameEvents.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include <chrono>
 #include <cstddef>
+#include <deque>
 #include <exception>
 #include <filesystem>
 #include <format>
@@ -94,6 +96,17 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 		std::vector<Dependent> dependents;
 	};
 
+	// A read the worker is done with, for the slot that started it.
+	struct Landed
+	{
+		std::type_index type;
+		std::uint32_t index{0};
+		std::uint32_t generation{0};
+		std::uint64_t ticket{0};
+		std::shared_ptr<const RawLoader> loader;
+		std::shared_ptr<Read> read;
+	};
+
 
 	State(const Vfs::FileSystem &files, Jobs::IoWorker &io, ResourceOptions settings)
 	    : fileSystem{files}, worker{io}, options{settings}
@@ -105,6 +118,9 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 	ResourceOptions options;
 	std::unordered_map<std::type_index, Pool> pools;
 	std::uint64_t nextTicket{1};
+
+	// In the order they were read, until FinishLanded takes them.
+	std::deque<Landed> landed;
 
 	// The pools by their type's name's address, as each was registered: a type's name is one string,
 	// so the same address is the same type, and the lookups a frame makes for every model and rig, on
@@ -164,12 +180,34 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 				    for (Dependent &dependent : read->dependents)
 					    dependent.result = Derive(*dependent.loader, read->source.value.get(), path);
 		    },
-		    [self = weak_from_this(), type, index, generation = slot.generation, ticket = slot.ticket,
-		     read]
+		    [self = weak_from_this(),
+		     item = Landed{type, index, slot.generation, slot.ticket, pool.loader, read}]
 		    {
 			    if (const std::shared_ptr<State> state = self.lock())
-				    state->FinishRead(type, index, generation, ticket, std::move(*read));
+				    state->landed.push_back(item);
 		    });
+	}
+
+
+	// Finishes what had landed as this began, under ResourceManager::Update's limit.
+	void FinishLanded(std::chrono::nanoseconds limit)
+	{
+		const auto start = std::chrono::steady_clock::now();
+		const std::size_t count = landed.size();
+		for (std::size_t finished = 0; finished < count; ++finished)
+		{
+			if (limit != kNoLimit && finished > 0)
+			{
+				const Landed &next = landed.front();
+				const void *pValue = next.read->source.value.get();
+				if (std::chrono::steady_clock::now() - start >= limit ||
+				    (pValue != nullptr && next.loader->fits && !next.loader->fits(pValue)))
+					return;
+			}
+			const Landed item = std::move(landed.front());
+			landed.pop_front();
+			FinishRead(item.type, item.index, item.generation, item.ticket, std::move(*item.read));
+		}
 	}
 
 
@@ -183,24 +221,25 @@ struct ResourceManager::State : std::enable_shared_from_this<State>
 		Slot &slot = pool.slots[index];
 		slot.inFlight = true;
 		slot.ticket = nextTicket++;
-		auto result = std::make_shared<Result>();
+		auto read = std::make_shared<Read>();
 		worker.Enqueue(
 		    [&files = fileSystem, reader = std::move(sourceLoader), loader = pool.loader,
-		     source = std::move(source), path = slot.path, result]() mutable
+		     source = std::move(source), path = slot.path, read]() mutable
 		    {
+			    Result &result = read->source;
 			    if (!source)
 			    {
-				    *result = ReadFile(files, *reader, path);
-				    source = std::move(result->value);
+				    result = ReadFile(files, *reader, path);
+				    source = std::move(result.value);
 			    }
 			    if (source)
-				    *result = Derive(*loader, source.get(), path);
+				    result = Derive(*loader, source.get(), path);
 		    },
-		    [self = weak_from_this(), type, index, generation = slot.generation, ticket = slot.ticket,
-		     result]
+		    [self = weak_from_this(),
+		     item = Landed{type, index, slot.generation, slot.ticket, pool.loader, read}]
 		    {
 			    if (const std::shared_ptr<State> state = self.lock())
-				    state->Finish(type, index, generation, ticket, std::move(*result));
+				    state->landed.push_back(item);
 		    });
 	}
 
@@ -594,7 +633,7 @@ std::size_t ResourceManager::Loading() const
 }
 
 
-void ResourceManager::Update()
+void ResourceManager::Update(std::chrono::nanoseconds limit)
 {
 	if (m_pState->options.settleLoads)
 	{
@@ -607,10 +646,14 @@ void ResourceManager::Update()
 				m_pState->worker.WaitIdle();
 			}
 			m_pState->worker.Drain();
+			m_pState->FinishLanded(kNoLimit);
 		} while (Loading() != 0);
 	}
 	else
+	{
 		m_pState->worker.Drain();
+		m_pState->FinishLanded(limit);
+	}
 	if (!m_pState->options.hotReload)
 		return;
 	const auto now = std::chrono::steady_clock::now();

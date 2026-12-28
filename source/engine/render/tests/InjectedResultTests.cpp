@@ -225,6 +225,82 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Texture staging: textures are submitted with a frame, and by themselves only past its room")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	DeviceContext &context = *device.context;
+	const auto texture = [](std::uint32_t side)
+	{
+		TextureData data;
+		data.width = side;
+		data.height = side;
+		data.format = TextureFormat::Rgba8Unorm;
+		data.bytes.assign(std::size_t{side} * side * 4, std::byte{255});
+		data.levels.push_back({side, side, 0, data.bytes.size()});
+		return data;
+	};
+	struct Made
+	{
+		Image image;
+		Owned<VkImageView> view;
+	};
+	TextureStaging staging{context, 2};
+	std::vector<Made> made;
+	const auto stage = [&](std::uint32_t side)
+	{
+		Made &next = made.emplace_back();
+		staging.Stage(texture(side), "staged", next.image, next.view);
+	};
+	const auto record = [&]
+	{
+		Owned<VkCommandBuffer> frame = context.BeginSingleTimeCommands();
+		staging.Record(frame);
+		context.EndSingleTimeCommands(std::move(frame));
+	};
+
+	// The buffer is made once, and nothing is submitted until the frame is.
+	stage(4);
+	const std::uint32_t live = context.LiveAllocations();
+	submissions = 0;
+	stage(4);
+	CHECK(submissions == 0);
+	CHECK(context.LiveAllocations() == live + 1);
+	CHECK(staging.Staged());
+	record();
+	CHECK_FALSE(staging.Staged());
+
+	// 16 MiB leaves no room for as much again, which submits the first by itself.
+	stage(2048);
+	CHECK_FALSE(staging.Fits(std::size_t{16} * 1024 * 1024));
+	submissions = 0;
+	stage(2048);
+	CHECK(submissions == 1);
+	CHECK(staging.Staged());
+
+	// One no frame has room for goes at once, and leaves what is staged.
+	stage(2560);
+	CHECK(submissions == 2);
+	CHECK(staging.Staged());
+	record();
+
+	// Refused, it leaves nothing, and what was staged before it goes with the frame.
+	stage(2048);
+	const std::uint32_t before = context.LiveAllocations();
+	refuseSubmit = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+	Made refused;
+	CHECK_THROWS_AS(
+	    staging.Stage(texture(2048), "refused", refused.image, refused.view), std::runtime_error);
+	CHECK(context.LiveAllocations() == before);
+	CHECK(staging.Staged());
+	record();
+}
+
+
 TEST_CASE("Device queries: a list that grew is asked for again, and a refused one throws")
 {
 	const TestDevice device;

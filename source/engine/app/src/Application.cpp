@@ -105,6 +105,11 @@ constexpr std::uint32_t kBenchmarkWarmUp = 60;
 // paused.
 constexpr std::chrono::milliseconds kOffscreenLoadingPause{2};
 
+// How long a frame finishes loads for, so that one with hundreds read is not held up by all of them: a
+// quarter of a frame at 60 Hz, a best guess, in which some hundred textures are placed. A scene held
+// behind its fade takes no limit.
+constexpr std::chrono::milliseconds kFinishingAFrame{4};
+
 // The pixels a level of detail's error may cover in a run at its best (--best): with a picture of many
 // samples, each off by a part of a pixel, a quarter is past what any of them shows.
 constexpr float kBestLodThreshold = 0.25f;
@@ -1186,7 +1191,11 @@ void Application::RegisterFrameSystems()
 	     TickPhase::Presentation,
 	     {},
 	     {"shell.bodies"},
-	     [this](entt::registry &, double) { m_pResources->Update(); }});
+	     [this](entt::registry &, double)
+	     {
+		     m_pResources->Update(
+		         m_prefetching ? Resource::ResourceManager::kNoLimit : kFinishingAFrame);
+	     }});
 
 	// A mod's script rebuilt while the game runs is loaded again, as the resources are, and only
 	// where they are: not in a run with --frame-step, whose frames are the same every run.
