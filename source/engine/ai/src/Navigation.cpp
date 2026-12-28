@@ -10,6 +10,7 @@
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <glm/vec2.hpp>
 
 #include <algorithm>
 #include <array>
@@ -665,7 +666,7 @@ NavigationMesh::NavigationMesh(
 
 NavigationMesh::NavigationMesh(
     std::string_view name, const WalkerDefinition &walker, NavigationParts parts,
-    std::span<const NavigationLink> links)
+    std::span<const NavigationLink> links, std::span<const Beyond> beyond)
     : m_walker{walker}, m_defined{links.begin(), links.end()}
 {
 	CheckWalker(name, walker);
@@ -711,6 +712,21 @@ NavigationMesh::NavigationMesh(
 	NavigationPart::Join(
 	    borders, StepOver(walker, m_parts.front().pPart->m_heightCell),
 	    [this](PolygonId polygon, double x, double z) { return HeightAt(polygon, x, z); }, m_joins);
+	for (const auto &[line, sides] : borders)
+	{
+		// The tile on the other side from what there is of the line.
+		const auto &[along, past, across] = line;
+		const std::int32_t other = past - (sides[0].empty() ? 1 : 0);
+		const auto [row, column] = along ? std::pair{across, other} : std::pair{other, across};
+		const glm::dvec2 middle{(column + 0.5) * m_side, (row + 0.5) * m_side};
+		if (m_tiles.contains({row, column}) ||
+		    std::ranges::none_of(
+		        beyond,
+		        [&](const Beyond &one) { return glm::clamp(middle, one.first, one.second) == middle; }))
+			continue;
+		for (const NavigationPart::Border &border : sides[sides[0].empty() ? 1 : 0])
+			m_beyond[border.polygon].emplace_back(border.from, border.to);
+	}
 	for (std::uint32_t join = 0; join < m_joins.size(); ++join)
 	{
 		m_joinsOf[m_joins[join].from].push_back(join);
@@ -947,6 +963,7 @@ Way NavigationMesh::FindWay(
 
 	double least = std::numeric_limits<double>::infinity();
 	std::uint32_t last = kStart;
+	glm::dvec3 end = goal;
 
 	// The nearest place to the goal of all that was reached, for a goal that is not.
 	double nearest = std::numeric_limits<double>::infinity();
@@ -966,6 +983,22 @@ Way NavigationMesh::FindWay(
 				last = before;
 			}
 		}
+
+		// What is not here is taken to be open ground, gone straight over from the edge.
+		if (const auto edges = m_beyond.find(polygon);
+		    to.polygon == kNoPolygon && edges != m_beyond.end())
+			for (const auto &[one, other] : edges->second)
+			{
+				const glm::dvec3 leaves = Crossing(at, goal, one, other);
+				const double all = cost + (glm::distance(at, leaves) * metre) +
+				                   (glm::distance(leaves, goal) * m_leastCost);
+				if (all < least)
+				{
+					least = all;
+					last = before;
+					end = leaves;
+				}
+			}
 		glm::dvec3 closest = ClosestIn(CornersOf(polygon, cuts), goal);
 		closest.y = at.y;
 		const double off = glm::distance(closest, goal);
@@ -1036,10 +1069,12 @@ Way NavigationMesh::FindWay(
 	}
 
 	Way way;
-	way.whole = std::isfinite(least);
-	const glm::dvec3 end = way.whole ? goal : nearestAt;
+	const bool found = std::isfinite(least);
+	way.whole = found && to.polygon != kNoPolygon;
+	if (!found)
+		end = nearestAt;
 	std::vector<std::uint32_t> crossed;
-	for (std::uint32_t at = way.whole ? last : nearestBy; at != kStart; at = known[at].before)
+	for (std::uint32_t at = found ? last : nearestBy; at != kStart; at = known[at].before)
 		crossed.push_back(at);
 	way.cost = way.whole ? least
 	           : crossed.empty()

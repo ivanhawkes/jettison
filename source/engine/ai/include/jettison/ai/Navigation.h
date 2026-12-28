@@ -295,10 +295,13 @@ class NavigationMesh
 	    std::string_view name, const WalkerDefinition &walker, std::span<const NavigationPiece> pieces,
 	    std::span<const NavigationLink> links = {});
 
+	// Ground there is but that is not here, by the least and the greatest of its x and z.
+	using Beyond = std::pair<glm::dvec2, glm::dvec2>;
+
 	// Of what is here now of a mesh: a link with an end off it is left out, and nothing said.
 	NavigationMesh(
 	    std::string_view name, const WalkerDefinition &walker, NavigationParts parts,
-	    std::span<const NavigationLink> links = {});
+	    std::span<const NavigationLink> links = {}, std::span<const Beyond> beyond = {});
 
 	const WalkerDefinition &Walker() const
 	{
@@ -325,9 +328,10 @@ class NavigationMesh
 
 	// The way of least cost, as A* finds it over the edges between polygons, each crossed where the
 	// straight line to the end is nearest: seldom the very shortest over open ground, and always the
-	// same. It looks at kMostEdges edges at most. Both places are Nearest's, by the same cuts, but that
-	// the end may be of kNoPolygon, a place that is not here, which the way ends as near to as it gets;
-	// throws std::invalid_argument for others.
+	// same. It looks at kMostEdges edges at most. Both places are Nearest's, by the same cuts; throws
+	// std::invalid_argument for others. But the end may be of kNoPolygon, a place that is not here:
+	// what is not is then taken to be open ground, and the way ends at the edge of what is that makes
+	// the whole of it the shortest, or where it can reach none, as near to the place as it gets.
 	Way FindWay(
 	    const NavigationPlace &from, const NavigationPlace &to, const NavigationCuts &cuts) const;
 	Way FindWay(const NavigationPlace &from, const NavigationPlace &to) const;
@@ -415,6 +419,9 @@ class NavigationMesh
 	// Between the parts, numbered after theirs, and the links last.
 	std::vector<Portal> m_joins;
 	std::unordered_map<PolygonId, std::vector<std::uint32_t>> m_joinsOf;
+
+	// The edges by which a polygon meets ground that is not here.
+	std::unordered_map<PolygonId, std::vector<std::pair<glm::dvec3, glm::dvec3>>> m_beyond;
 	std::vector<Linked> m_links;
 	std::vector<NavigationLink> m_defined;
 };

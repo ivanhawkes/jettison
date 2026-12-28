@@ -391,8 +391,18 @@ void Walking::Hold(const entt::registry &registry)
 		++index;
 		if (held.pMesh && parts == held.parts)
 			continue;
-		held.pMesh =
-		    std::make_shared<const NavigationMesh>(name, held.mesh.walker, parts, held.mesh.links);
+		std::vector<NavigationMesh::Beyond> beyond;
+		for (const auto [entity, piece, body, at] :
+		     registry.view<const Physics::Piece, const Physics::Body, const Sim::Transform>().each())
+			if (!piece.held)
+			{
+				const auto [least, greatest] = m_physics.ShapeBounds(body.shape);
+				beyond.emplace_back(
+				    glm::dvec2{at.position.x + least.x, at.position.z + least.z},
+				    glm::dvec2{at.position.x + greatest.x, at.position.z + greatest.z});
+			}
+		held.pMesh = std::make_shared<const NavigationMesh>(
+		    name, held.mesh.walker, parts, held.mesh.links, beyond);
 		held.parts = std::move(parts);
 		std::erase_if(
 		    m_shut, [&](const auto &shut) { return std::get<std::string>(shut.first) == name; });

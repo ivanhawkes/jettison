@@ -14,9 +14,11 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 // The meshes (docs/ai.md, "Navigation meshes"): the nearest place, the way there, what shuts a part of
@@ -236,6 +238,41 @@ TEST_CASE("Navigation: links are taken where they are worth it, and one way if t
 	CHECK_FALSE(
 	    pLost->FindWay(*pLost->Nearest({0.0, 0.0, 0.0}, 1.0), *pLost->Nearest({0.0, 4.0, 10.0}, 1.0))
 	        .whole);
+}
+
+
+TEST_CASE("Navigation: a way to ground that is not here leaves by the edge that makes it shortest")
+{
+	// Four parts of 32 m, and the first of them not here.
+	constexpr double kSide = 32.0;
+	std::vector<Bake::GroundTriangle> ground;
+	Bake::AddSolid("land", Solid({32.0f, -0.25f, 32.0f}, {32.0f, 0.25f, 32.0f}), {}, {}, ground);
+	Ai::NavigationParts parts;
+	for (const auto &[row, column] : {std::pair{0, 1}, std::pair{1, 0}, std::pair{1, 1}})
+		parts.push_back(
+		    std::make_shared<const Ai::NavigationPart>(
+		        "land", Ai::WalkerDefinition{},
+		        Bake::BakePiece("land", {}, ground, {row, column, 1, 1, kSide}, Serially)));
+	const std::vector<NavigationMesh::Beyond> beyond{{glm::dvec2{0.0}, glm::dvec2{kSide}}};
+	const NavigationMesh mesh{"land", {}, parts, {}, beyond};
+
+	// The edge nearest the goal is 2 m from it, and 30 m round the corner from a step off the other.
+	const glm::dvec3 goal{6.0, 0.0, 30.0};
+	const auto from = mesh.Nearest({34.0, 0.0, 20.0}, 0.5);
+	REQUIRE(from);
+	CHECK_FALSE(mesh.Nearest(goal, 0.5));
+	const Way way = mesh.FindWay(*from, {NavigationMesh::kNoPolygon, goal});
+	CHECK_FALSE(way.whole);
+	REQUIRE_FALSE(way.corners.empty());
+	CHECK(std::abs(way.corners.back().x - kSide) < 0.01);
+	CHECK(std::abs(way.corners.back().z - 20.7) < 0.5);
+	CHECK(way.cost < 2.2);
+
+	// With no ground past any edge, as near as it gets.
+	const NavigationMesh alone{"land", {}, parts};
+	const Way near = alone.FindWay(*from, {NavigationMesh::kNoPolygon, goal});
+	CHECK_FALSE(near.whole);
+	CHECK(glm::distance(near.corners.back(), {6.0, 0.0, 32.0}) < 0.5);
 }
 
 

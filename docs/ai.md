@@ -692,8 +692,9 @@ trees.world.Commands().Push(Ai::LeaveHelm{one, second});
   berth, which only the shape sweep stops it short of ([docks](docks.md#a-covered-berth)).
 - An obstacle is a sphere, found through the spatial index; physics' overlap queries and all-hit
   casts ([physics](physics.md#casts-and-picking)) are there for a game that wants them.
-- A way over ground that is not held heads straight for its end, knowing nothing of what lies between: a valley's far
-  side is made for by the near wall, and gone round to only as the ground is held.
+- Ground that is not held is taken to be open: a way to a place on it leaves what is held by the edge that makes the whole
+  shortest, and a wall past that is met only once its ground is held. On the sample's hills, a quarter of them or half not held, the worst
+  of 10,000 ways was 16% longer than one that knew it all, and one in a hundred more than 4%.
 - The console's `navigation on` loads each mesh whole, for itself.
 - A body with `Ai::Blocks` shuts the box its shape has, seen from above, so one body of many parts, such as the sample's
   wood, shuts all between them too. Each a body, or baked, they do not.
