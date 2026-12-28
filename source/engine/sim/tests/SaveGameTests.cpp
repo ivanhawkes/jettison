@@ -155,6 +155,34 @@ TEST_CASE("SaveGame: a save that does not fit is refused, whatever is cut from i
 }
 
 
+TEST_CASE("SaveGame: a world a step has failed in is not saved until one is loaded")
+{
+	RegisterTypes();
+	Sim::SimWorld world{kStep, 1};
+	Populate(world);
+	bool fails = false;
+	world.RegisterSystem(
+	    {"fails",
+	     Ecs::TickPhase::Simulation,
+	     {},
+	     {"load"},
+	     [&](entt::registry &, double)
+	     {
+		     if (fails)
+			     throw std::runtime_error{"half-way"};
+	     }});
+	Play(world);
+	const Sim::SaveGame good = Sim::SaveGame::Of(world, "good");
+	fails = true;
+	CHECK_THROWS_WITH(world.Step(), "half-way");
+	CHECK(world.PartWay());
+	CHECK_THROWS_AS(Sim::SaveGame::Of(world, "bad"), std::logic_error);
+	world.Load(good.world);
+	CHECK_FALSE(world.PartWay());
+	CHECK(Sim::SaveGame::Of(world, "again").world == good.world);
+}
+
+
 TEST_CASE("Save: the mods a save was made with are written, read back and set against those running")
 {
 	Sim::SimWorld world{1.0 / 60.0, 1};

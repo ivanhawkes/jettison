@@ -158,6 +158,19 @@ over 256 pieces take 0.08 ms, and 1,000 moving bodies among them 0.15 ms more (r
 
 A stopped body still counts as one: to `maxBodies`, to the step's walk over the bodies, and to a save.
 
+**Files are read ahead of the step, and a step that comes first waits.** A thread of the world's own reads the pieces a
+keeper will be near in two seconds at its speed (`kReadAheadSeconds`, or what `AttachKeepers` is given), 50 m at the
+least, and builds their shapes; what is let go stays in memory as far past `far`. A step that holds a piece
+not yet in memory takes over what the thread has not begun, several side by side over the world's workers, and waits
+for the one it has. Late is slow and never different. Each such wait is logged as a warning, with the piece, the
+milliseconds and the keeper's speed, and counted in `PhysicsWorld::Reads().late`, which a soak can hold to none; the
+pieces first held as a world is entered are not counted. A keeper moved at once to a far place always waits.
+
+A piece that cannot be read ahead is tried again as it is needed, and if it still cannot be, the step throws naming it.
+The world is then part-way through a step (`SimWorld::PartWay`), from which only a load recovers: the shell ends
+the run with the error at its next reach for the world, and `Sim::SaveGame::Of` refuses to make a save of it, so
+the last good one stays. A game checks as it starts that every piece's file is there.
+
 #### Surfaces
 
 A shape may name its `surface`, the game's own word for what it is of (`metal`, `gravel`), and so may each part of a

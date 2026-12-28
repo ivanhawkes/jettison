@@ -32,8 +32,9 @@ class SnapshotPicker;
 
 namespace Detail
 {
+class Pieces;
 struct ShapeEntry;
-}
+} // namespace Detail
 
 // The capacities a frame's physics is made with unless a game sets its own (J07): four times the
 // most the engine's own scenes used of each, rounded up to a power of two. Those peaks, over the
@@ -205,9 +206,24 @@ class FrameModel
 };
 
 // The shape of a piece (PhysicsWorld::DefinePiece), by its name: such as its collision file
-// (ReadCollisionFile). A definition, as a shape is: the same in every run, however late. Throws for one
-// that cannot be read.
+// (ReadCollisionFile). A definition, as a shape is: the same in every run, however late. Called from
+// any thread, and from several at once. Throws for one that cannot be read.
 using PieceReader = std::function<ShapeDefinition(const std::string &name)>;
+
+// How long before a keeper moving as it is comes near a piece that is read beside the step, in seconds:
+// the slowest read of a cluster from a disk at rest, and room.
+inline constexpr double kReadAheadSeconds = 2.0;
+
+// What has been read of a world's pieces. Not state: it depends on the disk.
+struct PieceReads
+{
+	// The pieces whose shapes are in memory.
+	std::size_t loaded{0};
+
+	// Those a step has waited for since the world was made, but for what the first to hold any did:
+	// each is logged, and there are none in a run that is never held up.
+	std::uint64_t late{0};
+};
 
 // Jolt in double precision, stepped inside the simulation's fixed step (docs/architecture.md,
 // "Simulation and presentation"). Its state is the simulation's: the world owns it as a service
@@ -314,9 +330,14 @@ class PhysicsWorld final : public Sim::WorldService
 
 	// Has the pieces held by keepers (Keepers.h), rather than by the game: registers Keeper and Stopped
 	// as components, and the system "keepers", on the world this physics is attached to, after
-	// AttachPieces. A world that does not saves and hashes as it did. Throws std::logic_error the
-	// second time, and as SimWorld's registrations do.
-	void AttachKeepers(Sim::SimWorld &world);
+	// AttachPieces. A world that does not saves and hashes as it did. Pieces a keeper will be near in
+	// readAhead seconds at its speed are read on a thread of their own, and those just let go stay in
+	// memory as far; with none, every piece is read by the step that holds it. The state is the same
+	// whatever it is. Throws std::invalid_argument for one that is not a time, and std::logic_error the
+	// second time, before AttachPieces, and as SimWorld's registrations do.
+	void AttachKeepers(Sim::SimWorld &world, double readAhead = kReadAheadSeconds);
+
+	PieceReads Reads() const;
 
 	// A shape bodies can name. Built here, so a shape Jolt refuses throws std::invalid_argument
 	// naming it, as does a name already defined. Definitions are the game's start-up, the same
@@ -536,6 +557,9 @@ class PhysicsWorld final : public Sim::WorldService
 	std::shared_ptr<const Detail::ShapeEntry> Built(std::string_view name) const;
 
 	bool IsPiece(std::string_view name) const;
+
+	// Null before AttachPieces.
+	Detail::Pieces *AllPieces();
 
 	// What touches what, sensors aside, and what is joined to what, whose first may be null, the world.
 	std::vector<std::pair<entt::entity, entt::entity>> Meetings() const;

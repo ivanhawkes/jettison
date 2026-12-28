@@ -83,6 +83,9 @@ std::vector<std::string> ModDifferences(
 
 SaveGame SaveGame::Of(const SimWorld &world, std::string name)
 {
+	if (world.PartWay())
+		throw std::logic_error{"Save: a step of this world failed part-way, so it has no state to save "
+		                       "until one is loaded"};
 	SaveGame save;
 	save.info.name = std::move(name);
 	save.info.engineVersion = std::string{Core::EngineVersion()};

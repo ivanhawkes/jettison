@@ -4,6 +4,7 @@
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <exception>
 #include <format>
 #include <stdexcept>
@@ -52,9 +53,9 @@ void Pieces::Define(std::string name, const glm::vec3 &least, const glm::vec3 &g
 		throw std::invalid_argument{std::format(
 		    "Physics: piece '{}' has a box from ({}, {}, {}) to ({}, {}, {}), which is none", name,
 		    least.x, least.y, least.z, greatest.x, greatest.y, greatest.z)};
-	const double radius = glm::length(glm::dvec3{reach});
-	m_largest = std::max(m_largest, radius);
-	m_pieces.emplace(std::move(name), Piece{least, greatest, radius});
+	Piece piece{name, least, greatest, glm::length(glm::dvec3{reach})};
+	m_largest = std::max(m_largest, piece.radius);
+	m_pieces.emplace(std::move(name), std::move(piece));
 }
 
 
@@ -65,49 +66,119 @@ const Pieces::Piece *Pieces::Find(std::string_view name) const
 }
 
 
-std::shared_ptr<const ShapeEntry> Pieces::Loaded(std::string_view name) const
+Pieces::Piece *Pieces::Find(std::string_view name)
 {
-	const std::scoped_lock lock{m_mutex};
-	const auto found = m_loaded.find(name);
-	return found == m_loaded.end() ? nullptr : found->second;
+	const auto found = m_pieces.find(name);
+	return found == m_pieces.end() ? nullptr : &found->second;
 }
 
 
-const ShapeEntry &Pieces::Need(std::string_view name)
+std::shared_ptr<const ShapeEntry> Pieces::Loaded(std::string_view name) const
 {
-	if (const std::shared_ptr<const ShapeEntry> loaded = Loaded(name))
-		return *loaded;
-	std::string key{name};
-	std::shared_ptr<const ShapeEntry> read;
+	const Piece *piece = Find(name);
+	if (piece == nullptr)
+		return nullptr;
+	const std::scoped_lock lock{m_mutex};
+	return piece->Here() ? piece->load->entry : nullptr;
+}
+
+
+std::shared_ptr<Pieces::Load> Pieces::Begin(Piece &piece)
+{
+	// One that failed as it was read ahead is tried again as it is needed.
+	if (!piece.load || (piece.load->done.load(std::memory_order_acquire) && piece.load->error))
+	{
+		const std::scoped_lock lock{m_mutex};
+		piece.load = std::make_shared<Load>();
+	}
+	return piece.load;
+}
+
+
+void Pieces::Read(const Piece &piece, Load &load) const
+{
+	if (load.claimed.exchange(true))
+		return;
 	try
 	{
-		const ShapeDefinition shape = m_read(key);
-		read = std::make_shared<const ShapeEntry>(
-		    BuildShape(name, shape), HasMesh(shape), Find(name)->radius, Outline(shape));
+		const ShapeDefinition shape = m_read(piece.name);
+		load.entry = std::make_shared<const ShapeEntry>(
+		    BuildShape(piece.name, shape), HasMesh(shape), piece.radius, Outline(shape));
 	}
 	catch (const std::exception &refused)
 	{
-		throw std::runtime_error{
-		    std::format("Physics: piece '{}' cannot be read: {}", name, refused.what())};
+		load.error = std::make_exception_ptr(
+		    std::runtime_error{
+		        std::format("Physics: piece '{}' cannot be read: {}", piece.name, refused.what())});
 	}
-	const ShapeEntry &entry = *read;
-	const std::scoped_lock lock{m_mutex};
-	m_loaded.emplace(std::move(key), std::move(read));
-	return entry;
+	load.done.store(true, std::memory_order_release);
+	load.done.notify_all();
+}
+
+
+const ShapeEntry &Pieces::Need(Piece &piece)
+{
+	const std::shared_ptr<Load> load = Begin(piece);
+	Read(piece, *load);
+	load->done.wait(false, std::memory_order_acquire);
+	if (load->error)
+		std::rethrow_exception(load->error);
+	return *load->entry;
+}
+
+
+std::vector<double> Pieces::Need(const std::vector<Piece *> &pieces, Jobs::WorkerPool &workers)
+{
+	std::vector<std::shared_ptr<Load>> loads;
+	for (Piece *piece : pieces)
+		loads.push_back(Begin(*piece));
+
+	// The wall clock is read to be told of, and nothing goes by it.
+	std::vector<double> waited(pieces.size());
+	workers.ParallelFor(
+	    pieces.size(), 1,
+	    [&](std::size_t begin, std::size_t end)
+	    {
+		    for (std::size_t piece = begin; piece < end; ++piece)
+		    {
+			    const auto from = std::chrono::steady_clock::now();
+			    Read(*pieces[piece], *loads[piece]);
+			    loads[piece]->done.wait(false, std::memory_order_acquire);
+			    waited[piece] =
+			        std::chrono::duration<double, std::milli>{std::chrono::steady_clock::now() - from}
+			            .count();
+		    }
+	    });
+	for (const std::shared_ptr<Load> &load : loads)
+		if (load->error)
+			std::rethrow_exception(load->error);
+	return waited;
+}
+
+
+void Pieces::Want(Piece &piece, bool wanted)
+{
+	piece.wanted = wanted;
+	if (!wanted || piece.load)
+		return;
+	if (!m_pReader)
+		m_pReader = std::make_unique<Jobs::IoWorker>();
+	m_pReader->Drain();
+	m_pReader->Enqueue([this, &piece, load = Begin(piece)] { Read(piece, *load); }, {});
 }
 
 
 void Pieces::Join(std::string_view name)
 {
-	if (const auto found = m_pieces.find(name); found != m_pieces.end())
-		++found->second.bodies;
+	if (Piece *piece = Find(name))
+		++piece->bodies;
 }
 
 
 void Pieces::Leave(std::string_view name)
 {
-	if (const auto found = m_pieces.find(name); found != m_pieces.end())
-		--found->second.bodies;
+	if (Piece *piece = Find(name))
+		--piece->bodies;
 }
 
 
@@ -121,17 +192,19 @@ void Pieces::LeaveAll()
 void Pieces::Sweep()
 {
 	// Freed past the lock.
-	std::vector<std::shared_ptr<const ShapeEntry>> gone;
+	std::vector<std::shared_ptr<Load>> gone;
 	const std::scoped_lock lock{m_mutex};
-	for (auto loaded = m_loaded.begin(); loaded != m_loaded.end();)
-	{
-		if (Find(loaded->first)->bodies != 0)
-		{
-			++loaded;
-			continue;
-		}
-		gone.push_back(std::move(loaded->second));
-		loaded = m_loaded.erase(loaded);
-	}
+	for (auto &[name, piece] : m_pieces)
+		if (piece.load && piece.bodies == 0 && !piece.wanted)
+			gone.push_back(std::move(piece.load));
+}
+
+
+PieceReads Pieces::Reads() const
+{
+	return {
+	    static_cast<std::size_t>(
+	        std::ranges::count_if(m_pieces, [](const auto &entry) { return entry.second.Here(); })),
+	    m_late};
 }
 } // namespace Jettison::Physics::Detail

@@ -11,19 +11,25 @@
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/physics/Shape.h>
 #include <jettison/physics/Wheels.h>
+#include <jettison/sim/SaveGame.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
+#include <utility>
 #include <vector>
 
 using namespace Jettison;
@@ -68,7 +74,11 @@ class LandModel final : public Physics::FrameModel
 
 struct Land
 {
-	explicit Land(bool keepers = true)
+	// Runs before a piece is given, on whichever thread asks for it.
+	using Delay = std::function<void(const std::string &piece)>;
+
+	explicit Land(
+	    bool keepers = true, double readAhead = Physics::kReadAheadSeconds, Delay delay = nullptr)
 	{
 		Prepare(world);
 		physics = &Physics::PhysicsWorld::Attach(world);
@@ -76,16 +86,21 @@ struct Land
 		physics->AttachJoints(world);
 		physics->AttachPieces(
 		    world,
-		    [this](const std::string &name)
+		    [this, delay = std::move(delay)](const std::string &name)
 		    {
-			    ++reads[name];
+			    if (delay)
+				    delay(name);
+			    {
+				    const std::scoped_lock lock{mutex};
+				    ++reads[name];
+			    }
 			    Physics::ShapeDefinition ground = Box({kSide / 2.0, 0.5f, kSide / 2.0});
 			    ground.offset = {kSide / 2.0, -0.5f, kSide / 2.0};
 			    ground.surface = "tar";
 			    return ground;
 		    });
 		if (keepers)
-			physics->AttachKeepers(world);
+			physics->AttachKeepers(world, readAhead);
 		physics->DefineShape("crate", Box(glm::vec3{0.5f}));
 		physics->DefineShape("hull", Box({0.8f, 0.3f, 1.5f}));
 		Physics::ShapeDefinition walker;
@@ -200,6 +215,7 @@ struct Land
 	}
 
 
+	std::mutex mutex;
 	std::map<std::string, int> reads;
 	std::map<std::uint64_t, std::vector<entt::entity>> pieces;
 	Sim::SimWorld world{kStep, 1};
@@ -211,7 +227,7 @@ struct Land
 
 TEST_CASE("Keepers: a piece is held once one is near it, until none is far or less from it")
 {
-	Land land;
+	Land land{true, 0.0};
 	const entt::entity keeper = land.AddKeeper(8.0);
 	land.Steps(1);
 	CHECK(land.Held() == "100000");
@@ -263,7 +279,7 @@ TEST_CASE("Keepers: one that comes as another goes in the same step leaves what 
 		for (const bool first : {true, false})
 		{
 			// Either may have the lower entity, and neither order may show.
-			Land land;
+			Land land{true, 0.0};
 			const entt::entity one = land.AddKeeper(first ? 24.0 : 72.0);
 			const entt::entity two = land.AddKeeper(first ? 72.0 : 24.0);
 			const entt::entity there = first ? one : two;
@@ -550,4 +566,102 @@ TEST_CASE("Keepers: a character that stands on ground a sleeping keeper lets go 
 	CHECK_FALSE(land.Put(walker));
 	CHECK(registry.get<Physics::CharacterState>(walker).ground == Physics::GroundState::OnGround);
 	CHECK(land.Place(walker).position.y == doctest::Approx(stood.y).epsilon(0.001));
+}
+
+
+TEST_CASE("Keepers: with slow files, fast ones and none read ahead, every step leaves the same world")
+{
+	const auto slowly = [](const std::string &name)
+	{ std::this_thread::sleep_for(std::chrono::milliseconds{name.back() % 3 * 7}); };
+	std::vector<std::unique_ptr<Land>> lands;
+	lands.push_back(std::make_unique<Land>());
+	lands.push_back(std::make_unique<Land>(true, 0.0));
+	lands.push_back(std::make_unique<Land>(true, 0.0, slowly));
+	lands.push_back(std::make_unique<Land>(true, Physics::kReadAheadSeconds, slowly));
+
+	// A keeper that flies to and fro, now slowly and now at 300 m/s, over crates that slide about.
+	std::vector<entt::entity> flier;
+	for (const auto &land : lands)
+	{
+		flier.push_back(land->AddKeeper(0.0));
+		for (int crate = 0; crate < 12; ++crate)
+		{
+			const entt::entity made = land->Add("crate", {4.0 + crate * 7.0, 0.5, 8.0});
+			land->Speed(made).linear = {crate % 2 == 0 ? 5.0f : -5.0f, 0.0f, 0.0f};
+		}
+	}
+	double x = 0.0;
+	double speed = 20.0;
+	for (int step = 0; step < 400; ++step)
+	{
+		if ((x < 0.0 && speed < 0.0) || (x > kPieces * kSide && speed > 0.0))
+			speed = -speed;
+		if (step % 100 == 50)
+			speed *= step % 200 == 50 ? 15.0 : 1.0 / 15.0;
+		x += speed * kStep;
+		for (std::size_t land = 0; land < lands.size(); ++land)
+		{
+			lands[land]->Move(flier[land], x);
+			lands[land]->Speed(flier[land]).linear.x = static_cast<float>(speed);
+			lands[land]->Steps(1);
+			REQUIRE(lands[land]->world.StateHash() == lands[0]->world.StateHash());
+		}
+	}
+
+	// Each piece a step waited for is counted, but for those held as the world was entered.
+	CHECK(lands[1]->physics->Reads().late > 4);
+	CHECK(lands[2]->physics->Reads().late == lands[1]->physics->Reads().late);
+	CHECK(lands[0]->physics->Reads().late <= lands[1]->physics->Reads().late);
+}
+
+
+TEST_CASE("Keepers: a piece is read before a keeper is near it, and no step waits")
+{
+	Land land;
+	const entt::entity keeper = land.AddKeeper(0.0);
+	for (int step = 0; step < 600; ++step)
+	{
+		land.Move(keeper, step * 0.1);
+		land.Speed(keeper).linear.x = 6.0f;
+		land.Steps(1);
+
+		// The disk has had time for the first of them.
+		while (land.physics->Reads().loaded < 3)
+			std::this_thread::yield();
+	}
+	CHECK(land.physics->Reads().late == 0);
+	const std::scoped_lock lock{land.mutex};
+	CHECK(std::ranges::none_of(land.reads, [](const auto &read) { return read.first[0] == 'o'; }));
+}
+
+
+TEST_CASE(
+    "Keepers: a file that cannot be read stops the step that needs it, and leaves nothing to save")
+{
+	std::atomic<bool> broken{true};
+	Land land{
+	    true, Physics::kReadAheadSeconds, [&](const std::string &name)
+	    {
+		    if (broken && name == "land-3")
+			    throw std::runtime_error{"the disk is gone"};
+	    }};
+	const entt::entity keeper = land.AddKeeper(24.0);
+
+	// Read ahead, it stops nothing.
+	land.Steps(30);
+	const std::vector<std::byte> save = land.world.Save();
+	land.Move(keeper, 50.0);
+	CHECK_THROWS_WITH_AS(
+	    land.world.Step(), "Physics: piece 'land-3' cannot be read: the disk is gone",
+	    std::runtime_error);
+	CHECK(land.Held() == "010000");
+	CHECK_THROWS_AS(Sim::SaveGame::Of(land.world, "bad"), std::logic_error);
+
+	// The save from before it goes on once the file is back, though reading it had failed.
+	land.world.Load(save);
+	CHECK(land.world.Save() == save);
+	broken = false;
+	land.Move(keeper, 50.0);
+	land.Steps(1);
+	CHECK(land.Held() == "001100");
 }

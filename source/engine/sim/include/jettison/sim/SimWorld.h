@@ -443,8 +443,15 @@ class SimWorld
 	// One fixed step: apply the queued commands in order, run the simulation-phase systems, and
 	// advance the clock. Throws std::logic_error, before applying any, if a queued command has
 	// no registered handler. An exception from a command or a system leaves the world part-way
-	// through a step, from which only a load recovers.
+	// through a step, from which only a load recovers (PartWay).
 	void Step();
+
+	// Whether a step has failed since the world was made or loaded, so that its state may be no step's:
+	// what a game must not write over a good save (SaveGame::Of refuses it).
+	bool PartWay() const
+	{
+		return m_partWay;
+	}
 
 	// Steps on towards the step until, by the clock's count: when no command is queued and every
 	// system's quiet says the next step may be passed over, passes over every step before until or the
@@ -591,6 +598,7 @@ class SimWorld
 	std::unordered_map<std::string, Quiet> m_quiets;
 	std::vector<const Quiet *> m_quietOrder;
 	bool m_recording{false};
+	bool m_partWay{false};
 	std::vector<AppliedCommand> m_recorded;
 
 	// Saved in the order they were added. After the registry, so they go before it: a service's

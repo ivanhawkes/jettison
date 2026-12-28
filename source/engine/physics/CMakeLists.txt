@@ -5,6 +5,7 @@ jettison_add_module(physics
 	LABELS fingerprint
 	DEPENDS
 		core
+		jobs
 		math
 		platform
 		profile

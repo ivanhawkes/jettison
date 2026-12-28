@@ -103,7 +103,8 @@ struct SaveGame
 	std::vector<SaveSection> sections;
 
 	// The world's state and clock, this build's version, and a name; writtenAt, the mods and the
-	// details are the caller's.
+	// details are the caller's. Throws std::logic_error for a world a step has failed in
+	// (SimWorld::PartWay).
 	static SaveGame Of(const SimWorld &world, std::string name);
 
 	// Throws std::logic_error for a name that is empty or already taken.

@@ -840,7 +840,8 @@ struct PhysicsWorld::Impl
 	{
 		if (const auto found = shapes.find(name); found != shapes.end())
 			return found->second.get();
-		return FindPiece(name) != nullptr ? &pieces->Need(name) : nullptr;
+		Detail::Pieces::Piece *piece = pieces ? pieces->Find(name) : nullptr;
+		return piece != nullptr ? &pieces->Need(*piece) : nullptr;
 	}
 
 
@@ -1757,6 +1758,18 @@ void PhysicsWorld::DefineLayers(const Sim::DefinitionRegistry &definitions)
 bool PhysicsWorld::HasShape(std::string_view name) const
 {
 	return m_pImpl->shapes.contains(name) || IsPiece(name);
+}
+
+
+PieceReads PhysicsWorld::Reads() const
+{
+	return m_pImpl->pieces ? m_pImpl->pieces->Reads() : PieceReads{};
+}
+
+
+Detail::Pieces *PhysicsWorld::AllPieces()
+{
+	return m_pImpl->pieces.get();
 }
 
 

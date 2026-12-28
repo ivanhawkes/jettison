@@ -278,18 +278,26 @@ void SimWorld::Step()
 			    "SimWorld: no handler is registered for command '{}'", command.type().info().name())};
 	}
 
-	const std::uint64_t step = m_clock.Step();
-	Events().m_step = step;
-	for (entt::meta_any &command : m_commands.Drain())
+	try
 	{
-		m_applies.at(command.type().info().hash())(*this, command);
-		if (m_recording)
-			m_recorded.push_back({step, std::move(command)});
+		const std::uint64_t step = m_clock.Step();
+		Events().m_step = step;
+		for (entt::meta_any &command : m_commands.Drain())
+		{
+			m_applies.at(command.type().info().hash())(*this, command);
+			if (m_recording)
+				m_recorded.push_back({step, std::move(command)});
+		}
+		if (m_parallelSystems)
+			m_scheduler.Run(Ecs::TickPhase::Simulation, m_registry, FixedStep(), Workers());
+		else
+			m_scheduler.Run(Ecs::TickPhase::Simulation, m_registry, FixedStep());
 	}
-	if (m_parallelSystems)
-		m_scheduler.Run(Ecs::TickPhase::Simulation, m_registry, FixedStep(), Workers());
-	else
-		m_scheduler.Run(Ecs::TickPhase::Simulation, m_registry, FixedStep());
+	catch (...)
+	{
+		m_partWay = true;
+		throw;
+	}
 	m_clock.Advance();
 }
 
@@ -511,6 +519,7 @@ void SimWorld::Load(std::span<const std::byte> save)
 
 	// What was recorded led to the state just replaced.
 	m_recorded.clear();
+	m_partWay = false;
 }
 
 
