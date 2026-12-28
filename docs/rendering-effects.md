@@ -216,6 +216,13 @@ and drag and pull are applied in closed form. A burst on a cue is all born at th
 run. The shader arithmetic is `assets/shaders/include/particles.glsl`, written in the subset of GLSL
 that GLM also compiles, and the render suite runs it as C++.
 
+**The wind** carries them by the share an emitter's `wind` gives, from 0, which is the default, for what is indoors, to 1 for smoke: their `drag` slows them to the
+wind where they are and not to rest, so one with no drag is not carried. It is the [plants' own](rendering.md#plants), gust and lull, at the same place and moment, so the
+smoke leans as the grass under it lies down. Drag towards a wind is drag towards rest with a pull beside it, so the step stays closed;
+a gust is taken as it is at each frame's moment, so a capture is the same every run, and between frame rates a path differs by no more than the gust changes in a frame.
+A flame's bed holds it, so a [picture](#particles-with-pictures) that stands leans instead: `windLean` is how far its top goes over its foot by a metre a second of the wind, as a share of its height.
+The draught of a fan, a thruster or a vehicle does not reach them, and in a `frame` that moves the wind blows as if it stood.
+
 **The particles' frame.** Particles are at rest in one entity's frame: its position and turn,
 without its scale (`EmitterInput::frame`, `render/Particles.h`). By default that is the
 emitter itself, so a nozzle's glow keeps to the nozzle as it moves and turns. An emitter can name

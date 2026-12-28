@@ -82,6 +82,9 @@ struct Emitter
 	// material is in the frame's (material_block.glsl); z: 1 when it has one; w: 1 when its light is worked out at
 	// each pixel (Render::IRenderer::SetFineSmoke).
 	uvec4 picture;
+	// x: the share of the wind that reaches its particles; y: how far a picture's top is carried over its foot by a
+	// metre a second of it, as a share of its height.
+	vec4 wind;
 	ParticlePoint points[kMostParticlePoints];
 };
 
@@ -162,6 +165,15 @@ vec3 InUnitSphere(float u, float v, float w)
 	float ring = sqrt(max(1.0f - z * z, 0.0f));
 	float phi = kTwoPi * v;
 	return vec3(ring * cos(phi), ring * sin(phi), z) * pow(w, 0.33333333f);
+}
+
+// The pull on an emitter's particles where the wind blows so along render space's x and z (wind.glsl). Drag towards it
+// is drag towards rest and a pull of as much along it, so the path stays closed and the same however a wind that
+// holds is cut into frames; a gust's change is taken at each frame's moment.
+vec3 BlownPull(Emitter emitter, vec2 wind)
+{
+	vec3 blown = transpose(mat3(emitter.frameToRender)) * vec3(wind.x, 0.0f, wind.y);
+	return vec3(emitter.pull) + blown * (emitter.wind.x * emitter.motion.z);
 }
 
 // Below this many of drag's own seconds, what a pull adds is taken by its series: the difference it is

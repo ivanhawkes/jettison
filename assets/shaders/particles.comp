@@ -11,8 +11,8 @@
 // and the GPU alone where its particles are.
 
 #include "particles.glsl"
-#ifdef LANDS
 #include "frame.glsl"
+#ifdef LANDS
 #include "view.glsl"
 #endif
 
@@ -75,6 +75,12 @@ void main()
 	if (emitter.spawn.z != 0u)
 		particle.velocityLifetime.w = 0.0;
 	uint birth = BirthOf(local, emitter.slots.z, emitter.slots.y);
+	if (emitter.wind.x > 0.0)
+	{
+		vec3 at = birth < emitter.slots.w ? emitter.origin.xyz : particle.positionAge.xyz;
+		vec2 place = (emitter.frameToRender * vec4(at, 1.0)).xz;
+		emitter.pull.xyz = BlownPull(emitter, WindAt(place, 0.0, frame.wind));
+	}
 #ifdef LANDS
 	uint serial = SerialOf(emitter, local);
 	float seconds = uintBitsToFloat(emitter.spawn.w);

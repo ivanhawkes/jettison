@@ -680,6 +680,14 @@ struct ParticleEmitterComponent
 	// [0, -9.81, 0] for sparks that fall in an upright room's. 0 is no pull.
 	glm::vec3 pull{0.0f};
 
+	// The share of the scene's wind that reaches them, from 0 to 1: their drag slows them to it and not
+	// to rest. 1 for smoke; 0 indoors, and for what has no drag to be carried by.
+	float wind{0.0f};
+
+	// How far a picture's top is carried over its foot by a metre a second of the wind, as a share of
+	// its height: a flame's, whose bed holds it. 0.2 or so leans one as a camp fire's does.
+	float windLean{0.0f};
+
 	// What each does where it meets a surface the camera sees.
 	ParticleLanding landing{ParticleLanding::Pass};
 

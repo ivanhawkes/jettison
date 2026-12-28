@@ -189,6 +189,13 @@ void main()
 	bool head = corner.x > 0.0;
 	vec3 end = head ? viewCentre + vec3(along * radius, 0.0) : tail - vec3(along * radius, 0.0);
 	vec3 viewPosition = end + vec3(side * (corner.y * radius), 0.0);
+#ifdef PICTURE
+	if (head && emitter.wind.y > 0.0)
+	{
+		vec2 wind = WindAt(centre.xz, 0.0, frame.wind) * (emitter.wind.y * diameter);
+		viewPosition += mat3(frame.view) * vec3(wind.x, 0.0, wind.y);
+	}
+#endif
 	gl_Position = frame.projection * vec4(viewPosition, 1.0);
 #ifdef LIGHT_ALONE
 	gl_Position.xy -= jitter.xy * 2.0 / frame.clusterTile.zw * gl_Position.w;

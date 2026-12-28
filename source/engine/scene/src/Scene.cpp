@@ -190,6 +190,8 @@ struct ParticlesRecord
 	float radius{ParticleEmitterComponent{}.radius};
 	float drag{ParticleEmitterComponent{}.drag};
 	glm::vec3 pull{ParticleEmitterComponent{}.pull};
+	float wind{ParticleEmitterComponent{}.wind};
+	float windLean{ParticleEmitterComponent{}.windLean};
 	ParticleLanding landing{ParticleEmitterComponent{}.landing};
 	glm::vec2 size{ParticleEmitterComponent{}.size};
 	float stretch{ParticleEmitterComponent{}.stretch};
@@ -403,6 +405,8 @@ void RegisterTypes()
 		    .Field<&ParticlesRecord::radius>("radius", kSaved)
 		    .Field<&ParticlesRecord::drag>("drag", kSaved)
 		    .Field<&ParticlesRecord::pull>("pull", kSaved)
+		    .Field<&ParticlesRecord::wind>("wind", kSaved)
+		    .Field<&ParticlesRecord::windLean>("windLean", kSaved)
 		    .Field<&ParticlesRecord::landing>("landing", kSaved)
 		    .Field<&ParticlesRecord::size>("size", kSaved)
 		    .Field<&ParticlesRecord::stretch>("stretch", kSaved)
@@ -698,6 +702,8 @@ void CheckParticles(const ParticlesRecord &particles, const std::string &id)
 		Refuse("Particles' lifetimeJitter, speedJitter and opacity are from 0 to 1: " + id);
 	if (!Math::IsFinite(particles.pull))
 		Refuse("Particles' pull is not finite: " + id);
+	if (!share(particles.wind) || !Math::FiniteNonNegative(particles.windLean))
+		Refuse("Particles' wind is from 0 to 1, and their windLean finite and not negative: " + id);
 	if (!particles.burstOn.empty() && !Cues::IsName(particles.burstOn))
 		Refuse("Particles burst on what is no cue's name: " + id);
 	if (!(particles.spread >= 0.0f) || !(particles.spread <= std::numbers::pi_v<float>))
@@ -1043,6 +1049,8 @@ ParticleEmitterComponent ToComponent(const ParticlesRecord &record)
 	emitter.radius = record.radius;
 	emitter.drag = record.drag;
 	emitter.pull = record.pull;
+	emitter.wind = record.wind;
+	emitter.windLean = record.windLean;
 	emitter.landing = record.landing;
 	emitter.size = record.size;
 	emitter.stretch = record.stretch;
@@ -1077,6 +1085,8 @@ ParticlesRecord ToRecord(const ParticleEmitterComponent &emitter)
 	record.radius = emitter.radius;
 	record.drag = emitter.drag;
 	record.pull = emitter.pull;
+	record.wind = emitter.wind;
+	record.windLean = emitter.windLean;
 	record.landing = emitter.landing;
 	record.size = emitter.size;
 	record.stretch = emitter.stretch;

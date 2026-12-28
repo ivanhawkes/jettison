@@ -124,10 +124,6 @@ static_assert(offsetof(MeshletPushConstants, view) == 36);
 constexpr uint32_t kMeshletCheckMaxBits = uint32_t{1} << 28;
 constexpr uint32_t kMeshletUnchecked = 0xffff'ffffu;
 
-// The scene's wind, in metres a second along x and z.
-// shortcut: the same light breeze in every scene, a scene's own once a game asks for weather.
-constexpr glm::dvec2 kBreeze{3.2, 1.4};
-
 // Set in an instance's draw index (Renderer::m_instanceDraws) for the level a draw is cross-fading
 // from, which no frame's count of draws reaches.
 constexpr uint32_t kOutgoingLevel = uint32_t{1} << 31;

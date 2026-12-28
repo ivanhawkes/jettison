@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include <jettison/math/Integer.h>
+#include <jettison/render/Plants.h>
 #include <jettison/scene/Components.h>
 
 namespace Jettison::Render
@@ -310,6 +311,7 @@ void ParticlePool::Update(
 			const Scene::ParticlePoint &look = emitter.overLife[point];
 			gpu.points.at(point) = {look.color, {look.at, look.size, look.opacity, 0.0f}};
 		}
+		gpu.wind = {emitter.wind, emitter.windLean, 0.0f, 0.0f};
 		const bool lit = emitter.albedo.x > 0.0f || emitter.albedo.y > 0.0f || emitter.albedo.z > 0.0f;
 		gpu.albedo = glm::vec4{emitter.albedo, lit ? 1.0f : 0.0f};
 
@@ -333,9 +335,13 @@ void ParticlePool::Update(
 		{
 			// A pull adds to its speed for all its life, and half of that to how far it goes in it.
 			const double pulled = double{glm::length(emitter.pull)} * double{emitter.lifetime};
-			const double fastest = double{emitter.speed} + glm::length(velocity) + pulled;
-			const double reach =
-			    (fastest - 0.5 * pulled) * double{emitter.lifetime} + double{emitter.radius};
+			// The wind carries none faster than itself, nor a picture's top further than it leans.
+			const double gust = glm::length(kBreeze) * kStrongestGust;
+			const double blown = emitter.drag > 0.0f ? gust * double{emitter.wind} : 0.0;
+			const double fastest = double{emitter.speed} + glm::length(velocity) + pulled + blown;
+			const double reach = (fastest - 0.5 * pulled) * double{emitter.lifetime} +
+			                     double{emitter.radius} +
+			                     gust * double{emitter.windLean} * double{Widest(emitter)};
 			const Math::DAabb box{
 			    glm::min(state.previous, at) - reach, glm::max(state.previous, at) + reach};
 			const double until = m_clock + double{emitter.lifetime};

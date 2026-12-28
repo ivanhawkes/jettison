@@ -14,6 +14,7 @@
 #include <vector>
 
 #include <jettison/render/Particles.h>
+#include <jettison/render/Plants.h>
 #include <jettison/scene/Components.h>
 
 // particles.glsl compiled as C++, the source particles.comp runs: it is written in the subset of GLSL
@@ -55,10 +56,24 @@ constexpr double kPixel = 2.0 / 960.0;
 
 Glsl::Emitter ToShader(const GpuEmitter &emitter)
 {
-	Glsl::Emitter shader{emitter.frameToRender, emitter.origin,    emitter.previous, emitter.axis,
-	                     emitter.motion,        emitter.inherited, emitter.shape,    emitter.colorStart,
-	                     emitter.colorEnd,      emitter.albedo,    emitter.layering, emitter.pull,
-	                     emitter.slots,         emitter.spawn,     emitter.picture,  {}};
+	Glsl::Emitter shader{
+	    emitter.frameToRender,
+	    emitter.origin,
+	    emitter.previous,
+	    emitter.axis,
+	    emitter.motion,
+	    emitter.inherited,
+	    emitter.shape,
+	    emitter.colorStart,
+	    emitter.colorEnd,
+	    emitter.albedo,
+	    emitter.layering,
+	    emitter.pull,
+	    emitter.slots,
+	    emitter.spawn,
+	    emitter.picture,
+	    emitter.wind,
+	    {}};
 	for (std::size_t point = 0; point < emitter.points.size(); ++point)
 		shader.points[point] = {emitter.points[point].color, emitter.points[point].look};
 	return shader;
@@ -927,6 +942,43 @@ TEST_CASE("Particles: a pull moves a particle as the time it has had says, howev
 	// None is no pull, to the bit.
 	const GpuParticle free = StepParticle(born, 0.1f, 0.0f);
 	CHECK(free.positionAge.y == 3.0f + 1.0f * 0.1f);
+}
+
+
+TEST_CASE(
+    "Particles: the wind carries one to its own speed, by its emitter's share, whatever way that is "
+    "turned")
+{
+	// Its frame a quarter turn about the vertical from the wind's.
+	GpuEmitter emitter;
+	emitter.frameToRender =
+	    glm::mat4{glm::rotate(glm::dmat4{1.0}, glm::half_pi<double>(), glm::dvec3{0.0, 1.0, 0.0})};
+	emitter.motion.z = 0.8f;
+	emitter.pull = {0.0f, 0.4f, 0.0f, 0.0f};
+	const glm::vec2 wind{3.0f, 1.0f};
+	CHECK(Glsl::BlownPull(ToShader(emitter), wind) == glm::vec3{0.0f, 0.4f, 0.0f});
+	emitter.wind.x = 0.5f;
+	const glm::vec3 pull = Glsl::BlownPull(ToShader(emitter), wind);
+
+	const GpuParticle born{glm::vec4{0.0f}, {0.0f, 1.0f, 0.0f, 60.0f}};
+	const GpuParticle carried = StepParticle(born, 30.0f, emitter.motion.z, pull);
+	const glm::vec3 velocity = glm::mat3{emitter.frameToRender} * glm::vec3{carried.velocityLifetime};
+	CHECK(velocity.x == Approx(1.5f).epsilon(1e-3));
+	CHECK(velocity.y == Approx(0.5f).epsilon(1e-3));
+	CHECK(velocity.z == Approx(0.5f).epsilon(1e-3));
+
+	// None of what it is carried is outside what it is culled by.
+	ParticleEmitterComponent blown;
+	blown.rate = 10.0f;
+	blown.speed = 0.0f;
+	blown.drag = 5.0f;
+	blown.lifetime = 4.0f;
+	blown.wind = 1.0f;
+	ParticlePool pool{256};
+	const auto draws = Step(pool, {At(1, blown, {})}, 1.0);
+	REQUIRE(draws.size() == 1);
+	CHECK(draws[0].gpu.wind.x == 1.0f);
+	CHECK(draws[0].bounds.radius >= glm::length(kBreeze) * 4.0);
 }
 
 

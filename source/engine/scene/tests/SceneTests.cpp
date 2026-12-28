@@ -949,6 +949,8 @@ entities:
       frame: station
       burstOn: tube.strike
       pull: [0, -9.81, 0]
+      wind: 0.5
+      windLean: 0.2
       landing: bounce
       material: materials/effects/smoke.material.yaml
       overLife:
@@ -967,6 +969,8 @@ entities:
 	CHECK(emitter.warm);
 	CHECK(emitter.burstOn == "tube.strike");
 	CHECK(emitter.pull == glm::vec3{0.0f, -9.81f, 0.0f});
+	CHECK(emitter.wind == 0.5f);
+	CHECK(emitter.windLean == 0.2f);
 	CHECK(emitter.landing == ParticleLanding::Bounce);
 	CHECK(emitter.material == "materials/effects/smoke.material.yaml");
 	REQUIRE(emitter.overLife.size() == 3);
@@ -994,6 +998,8 @@ entities:
 	CheckRefused(scene, "  - id: a\n    particles:\n      lifetime: 0\n", "lifetime must be positive");
 	CheckRefused(scene, "  - id: a\n    particles:\n      opacity: 2\n", "from 0 to 1");
 	CheckRefused(scene, "  - id: a\n    particles:\n      spread: 4\n", "from 0 to pi");
+	CheckRefused(scene, "  - id: a\n    particles:\n      wind: 1.5\n", "wind is from 0 to 1");
+	CheckRefused(scene, "  - id: a\n    particles:\n      windLean: .nan\n", "windLean finite");
 	CheckRefused(scene, "  - id: a\n    particles:\n      soft: -1\n", "softness not negative");
 	CheckRefused(scene, "  - id: a\n    particles:\n      capacity: 0\n", "capacity is from 1");
 	CheckRefused(

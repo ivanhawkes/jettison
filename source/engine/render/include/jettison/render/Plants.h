@@ -118,6 +118,13 @@ struct GpuWind
 static_assert(sizeof(GpuWind) == 32);
 GpuWind WindAt(const glm::dvec2 &velocity, const glm::dvec3 &camera, double seconds);
 
+// The scene's wind, in metres a second along x and z.
+// shortcut: the same light breeze in every scene, a scene's own once a game asks for weather.
+inline constexpr glm::dvec2 kBreeze{3.2, 1.4};
+
+// The most a gust with its flutter blows, in the wind's own speeds.
+inline constexpr double kStrongestGust = 1.2;
+
 // How many times its model's size a plant may stand at most, by its kind's scale and how much its
 // patches vary.
 float PlantTallest(float scale, float vary);

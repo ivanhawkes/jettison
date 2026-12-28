@@ -359,12 +359,16 @@ struct GpuEmitter
 	// material is in the frame's, z: 1 when it has one, w: 1 when its light is worked out at each
 	// pixel; the last three the renderer's.
 	glm::uvec4 picture{0u};
+
+	// x: the share of the wind that reaches its particles, y: how far a picture's top is carried over
+	// its foot by a metre a second of it, as a share of its height.
+	glm::vec4 wind{0.0f};
 	std::array<GpuParticlePoint, kGpuParticlePoints> points{};
 };
-static_assert(sizeof(GpuEmitter) == 480);
+static_assert(sizeof(GpuEmitter) == 496);
 static_assert(offsetof(GpuEmitter, origin) == 64);
 static_assert(offsetof(GpuEmitter, layering) == 208);
 static_assert(offsetof(GpuEmitter, slots) == 240);
 static_assert(offsetof(GpuEmitter, picture) == 272);
-static_assert(offsetof(GpuEmitter, points) == 288);
+static_assert(offsetof(GpuEmitter, points) == 304);
 } // namespace Jettison::Render
