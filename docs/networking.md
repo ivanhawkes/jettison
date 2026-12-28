@@ -397,6 +397,7 @@ network contract](../../manifest/docs/server.md).
 - A view goes whole when nothing is acknowledged, so an unreliable view must pack to under 256 KiB
   (above).
 - A real-time game's inputs at step rate need nothing new until a game measures them.
+- A view goes at one rate, whatever is in it: [J176](kanban/01-to-do/simulation/p3-ft-j176-network-updates-by-priority.md) sends what a player can notice first.
 - A peer's oversize packet stalls it to a timeout (above).
 
 ## Decisions
