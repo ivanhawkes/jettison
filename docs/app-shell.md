@@ -242,6 +242,7 @@ and ends the program with failure.
 | `--ray-reflections`, `--no-ray-reflections` | [Reflections by rays](rendering.md#reflections-by-rays) or of the environment alone, over the setting `render.rayReflections` and the renderer's choice for the device |
 | `--glossy-reflections <off \| on \| high>` | [Glossy reflections](rendering.md#glossy-reflections), or rough surfaces that mirror the environment alone, over the setting `render.glossyReflections` |
 | `--cinematic-hair`, `--no-cinematic-hair` | [Hair at its best](rendering.md#two-qualities-of-hair) or everyday, over the setting `render.cinematicHair` |
+| `--fine-smoke`, `--no-fine-smoke` | The light on [particles with pictures](rendering-effects.md#particles-with-pictures) worked out at each pixel, or once for each, over the setting `render.fineSmoke` |
 | `--plants <off \| on \| high>` | How much of the ground's [plants](rendering.md#plants) is drawn, over the setting `render.plants` |
 | `--ui-stencil <s8 \| d24 \| d32>` | Forces the UI stencil's format (`S8_UINT`, `D24_UNORM_S8_UINT`, `D32_SFLOAT_S8_UINT`), so a run draws a fallback the device would not choose; fails if the device lacks it |
 | `--meshlet-pool <slots>` | The meshlet page pool's slots, in place of its share of the geometry budget ([the page pool](rendering.md#the-meshlet-page-pool)): a small pool shows the streaming give way |
@@ -362,6 +363,7 @@ choices, why this run cannot have one, and whether a change takes a restart, and
 | `render.softShadows` | `true`, `false` ([soft shadows](rendering.md#soft-shadows)), with ray-traced shadows | `false` | At once where the run started with it; from the next start where not |
 | `render.glossyReflections` | `off`, `on`, `high` ([glossy reflections](rendering.md#glossy-reflections)), with ray-traced reflections | `off` | At once where the run started with it; from the next start where not |
 | `render.cinematicHair` | `true`, `false` ([two qualities of hair](rendering.md#two-qualities-of-hair)) | `false` | At once |
+| `render.fineSmoke` | `true`, `false` ([particles with pictures](rendering-effects.md#particles-with-pictures)) | `false` | At once |
 | `render.plants` | `off`, `on`, `high` ([plants](rendering.md#plants)) | `on` | At once |
 | `render.reduceFlashing` | `true`, `false` ([flashing held down](rendering.md#flashing-held-down)), for a player whom flashing harms | `false` | At once |
 | `render.meshlets` | `true`, `false` | `true` where the device can | From the next start |

@@ -209,6 +209,9 @@ struct RendererOptions
 	// IRenderer::SetCinematicHair, as the renderer starts.
 	bool cinematicHair{false};
 
+	// IRenderer::SetFineSmoke, as the renderer starts.
+	bool fineSmoke{false};
+
 	// IRenderer::SetPlants, as the renderer starts.
 	PlantDetail plants{PlantDetail::On};
 
@@ -339,6 +342,13 @@ class IRenderer
 	virtual void SetCinematicHair(bool enabled) = 0;
 
 	virtual bool GetCinematicHair() const = 0;
+
+	// The light on particles with pictures worked out at each of their pixels, and not once for each of
+	// them, which is much the cheaper (docs/rendering-effects.md, "Particles with pictures"). From the
+	// next frame.
+	virtual void SetFineSmoke(bool enabled) = 0;
+
+	virtual bool GetFineSmoke() const = 0;
 
 	// How much of a terrain's plants is drawn (docs/rendering.md, "Plants"), from the next frame: none,
 	// which costs nothing, each kind's own, or more of them and further off.

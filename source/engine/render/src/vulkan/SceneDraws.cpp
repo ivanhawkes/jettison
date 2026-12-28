@@ -125,25 +125,6 @@ void FindStandIns(
 }
 
 
-// What a mesh's glow is scaled by for the light it goes with: the light's share, and its colour against
-// the one the scene gives it. As it is, for no light.
-glm::vec4 GlowWith(
-    const entt::registry &registry, entt::entity entity, const Scene::LightMoment &moment)
-{
-	const auto *pLight =
-	    registry.valid(entity) ? registry.try_get<Scene::LightComponent>(entity) : nullptr;
-	if (pLight == nullptr)
-		return glm::vec4{1.0f};
-	const Scene::LightOutput output =
-	    Scene::LightOutputAt(*pLight, registry.try_get<Scene::LightLevelComponent>(entity), moment);
-	glm::vec4 glow{1.0f, 1.0f, 1.0f, output.share};
-	for (int channel = 0; channel < 3; ++channel)
-		if (pLight->color[channel] > 0.0f)
-			glow[channel] = output.color[channel] / pLight->color[channel];
-	return glow;
-}
-
-
 // One mesh node's draw, or a shape's, placed at world: none for a mesh scaled to nothing. It only
 // reads the registry, so meshes' draws are made on several threads at once.
 std::optional<SceneDrawCommand> MakeDraw(
@@ -206,6 +187,22 @@ std::optional<SceneDrawCommand> MakeDraw(
 	return draw;
 }
 } // namespace
+
+glm::vec4 GlowWith(
+    const entt::registry &registry, entt::entity entity, const Scene::LightMoment &moment)
+{
+	const auto *pLight =
+	    registry.valid(entity) ? registry.try_get<Scene::LightComponent>(entity) : nullptr;
+	if (pLight == nullptr)
+		return glm::vec4{1.0f};
+	const Scene::LightOutput output =
+	    Scene::LightOutputAt(*pLight, registry.try_get<Scene::LightLevelComponent>(entity), moment);
+	glm::vec4 glow{1.0f, 1.0f, 1.0f, output.share};
+	for (int channel = 0; channel < 3; ++channel)
+		if (pLight->color[channel] > 0.0f)
+			glow[channel] = output.color[channel] / pLight->color[channel];
+	return glow;
+}
 
 
 bool StoodInFor(const entt::registry &registry, entt::entity entity)

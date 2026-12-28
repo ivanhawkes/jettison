@@ -29,6 +29,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/imgui.frag
 	shaders/particle.vert
 	shaders/particle.frag
+	shaders/particle_picture.frag
 	shaders/particles.comp
 	shaders/particles_sort.comp
 	shaders/meter.comp
@@ -159,6 +160,9 @@ jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/particle.vert OUTPUT shaders/particle_light.vert DEFINES LIGHT_ALONE)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/particle.frag OUTPUT shaders/particle_light.frag DEFINES SOFT LIGHT_ALONE)
+# The particles with pictures, lit from their vertices.
+jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particle.vert OUTPUT shaders/particle_picture.vert DEFINES PICTURE)
 # Each lit program again with RAY_QUERY, under its name with _rays (Render::kRayVariantSuffix): the sun's
 # shadow by a ray, in place of the cascades' (docs/rendering.md, "Sun shadows"). A stage that hands on
 # nothing for the ray is the program's own.
@@ -181,6 +185,8 @@ jettison_compile_shader_variant(jettison_assets
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/particle.vert OUTPUT shaders/particle_soft_rays.vert)
 jettison_compile_shader_variant(jettison_assets
+	SOURCE shaders/particle.vert OUTPUT shaders/particle_picture_rays.vert DEFINES PICTURE RAY_QUERY)
+jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.frag OUTPUT shaders/mesh_rays.frag DEFINES RAY_QUERY)
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/mesh.frag OUTPUT shaders/mesh_triplanar_rays.frag DEFINES RAY_QUERY TRIPLANAR)
@@ -200,7 +206,7 @@ foreach(variant IN ITEMS "mesh_glossy" "mesh_triplanar_glossy TRIPLANAR")
 endforeach()
 jettison_compile_shader_variant(jettison_assets
 	SOURCE shaders/plant.vert OUTPUT shaders/plant_rays.vert DEFINES RAY_QUERY)
-foreach(program IN ITEMS glass picture planet particle plant)
+foreach(program IN ITEMS glass picture planet particle particle_picture plant)
 	jettison_compile_shader_variant(jettison_assets
 		SOURCE shaders/${program}.frag OUTPUT shaders/${program}_rays.frag DEFINES RAY_QUERY)
 endforeach()

@@ -134,6 +134,10 @@ struct AppArguments
 	// render.cinematicHair; empty for the setting's (Render::IRenderer::SetCinematicHair).
 	std::optional<bool> cinematicHair;
 
+	// Smoke's light worked out at each pixel or once for each puff (--fine-smoke, --no-fine-smoke),
+	// over the setting render.fineSmoke; empty for the setting's (Render::IRenderer::SetFineSmoke).
+	std::optional<bool> fineSmoke;
+
 	// How much of a terrain's plants is drawn (--plants off, on or high), over the setting
 	// render.plants; empty for the setting's (Render::IRenderer::SetPlants).
 	std::optional<Render::PlantDetail> plants;

@@ -80,6 +80,7 @@ struct EmitterDraw
 {
 	GpuEmitter gpu;
 	Math::DSphere bounds;
+	const Scene::ParticleEmitterComponent *emitter{};
 };
 
 // How far off a draw's fringe, the blended edge of what is cut out softly, is sorted: as far as its

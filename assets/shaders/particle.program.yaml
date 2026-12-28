@@ -1,0 +1,32 @@
+# A particle's picture (docs/rendering-effects.md, "Particles with pictures"): Geometry::ProgramDefinition
+# (geometry/Material.h). A particle emitter's material names it, and no mesh's may: particle_picture.vert and .frag
+# draw it, for the renderer and not by the program's name. Laid out as particle_sheet.glsl reads it.
+version: 1
+particles: true
+parameters:
+  # x, y: the frames across and down the sheet; z: how many there are, in rows from the top left; w: how many times a
+  # second they go round, or 0 to play them once over the particle's life. A plain picture is one frame.
+  - name: sheet
+    default: [1, 1, 1, 0]
+    range: [0, 4096]
+  # x: how far each is turned at birth at the most, either way; y: how far it goes on turning a second at the most,
+  # either way; radians. Unturned, the top of the picture is the way its emitter sends. z: the share of them that are
+  # mirrored, from 0 to 1.
+  - name: turn
+    default: [0, 0, 0, 0]
+    components: 3
+    range: [0, 100]
+  # Of a material with a heat and a heatEnd, how unlike each other the particles go towards the end's: at 0 all are there
+  # as they end, and at 1 each goes a share of the way of its own, from none to all.
+  - name: heatSpread
+    default: [0, 0, 0, 0]
+    components: 1
+    range: [0, 1]
+textures:
+  # Data: rg: the way its surface faces, as a normal map's; b: how much of the emitter's light it gives; a: how much of
+  # its opacity it covers. Without one it is round, and gives light and covers by its colour's alpha.
+  - name: mask
+    fallback: White
+  # rgb: what its light and its albedo are multiplied by; a: its cover.
+  - name: color
+    fallback: White

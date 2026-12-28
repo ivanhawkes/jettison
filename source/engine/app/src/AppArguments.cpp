@@ -94,7 +94,8 @@ void TakeBest(AppArguments &arguments)
 {
 	for (std::optional<bool> *pPart :
 	     {&arguments.ambientOcclusion, &arguments.rayShadows, &arguments.rayOcclusion,
-	      &arguments.rayReflections, &arguments.softShadows, &arguments.cinematicHair})
+	      &arguments.rayReflections, &arguments.softShadows, &arguments.cinematicHair,
+	      &arguments.fineSmoke})
 		*pPart = pPart->value_or(true);
 	if (!arguments.glossyReflections)
 		arguments.glossyReflections = Render::GlossyReflections::High;
@@ -167,7 +168,7 @@ void PrintUsage(const char *argv0)
 	       "[--geometry-budget <MiB>] [--texture-budget <MiB>] [--no-ray-tracing] "
 	       "[--[no-]ray-shadows] [--[no-]ray-occlusion] [--[no-]ray-reflections] "
 	       "[--[no-]soft-shadows] [--glossy-reflections <off | on | high>] "
-	       "[--[no-]cinematic-hair] [--plants <off | on | high>] "
+	       "[--[no-]cinematic-hair] [--[no-]fine-smoke] [--plants <off | on | high>] "
 	       "[--no-opacity-micromaps] [--no-mega-geometry] [--ui-stencil <s8 | d24 | d32>]"
 	       " [--no-sound] "
 	       "[--screenshot <file.png> [--after-frames <n>]]"
@@ -286,6 +287,10 @@ std::optional<AppArguments> ParseAppArguments(
 			arguments.cinematicHair = true;
 		else if (argument == "--no-cinematic-hair")
 			arguments.cinematicHair = false;
+		else if (argument == "--fine-smoke")
+			arguments.fineSmoke = true;
+		else if (argument == "--no-fine-smoke")
+			arguments.fineSmoke = false;
 		else if (argument == "--no-opacity-micromaps")
 			arguments.noOpacityMicromaps = true;
 		else if (argument == "--no-mega-geometry")

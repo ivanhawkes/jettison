@@ -26,6 +26,18 @@ struct Particle
 	vec4 velocityLifetime;
 };
 
+// The most points a particle's look goes through (Scene::kMostParticlePoints).
+const uint kMostParticlePoints = 6u;
+
+// How a particle looks so far through its life.
+struct ParticlePoint
+{
+	// rgb: linear colour, a: intensity.
+	vec4 color;
+	// x: how far through its life, from 0 to 1; y: the diameter; z: the opacity.
+	vec4 look;
+};
+
 // One emitter this frame, std430: Render::GpuEmitter, which Render::ParticlePool fills.
 struct Emitter
 {
@@ -43,7 +55,8 @@ struct Emitter
 	// xyz: the emitter's own velocity in the frame, which each particle is born with as well; w: the
 	// share a lifetime is shortened by at random.
 	vec4 inherited;
-	// x, y: the diameter at birth and at death; z: the stretch in seconds; w: the opacity.
+	// x, y: the diameter at birth and at death; z: the stretch in seconds; w: the opacity, the most of its
+	// points' where it has them.
 	vec4 shape;
 	// rgb: linear colour, a: intensity, at birth and at death.
 	vec4 colorStart;
@@ -65,6 +78,11 @@ struct Emitter
 	// emptied before anything is born in them, which a new emitter's are, w: the bits of the float
 	// seconds a slot no birth reaches is stepped by, the frame's, where previous.w is the births'.
 	uvec4 spawn;
+	// x: how many points its particles' look goes through, 0 for the two ends above; y: where its picture's
+	// material is in the frame's (material_block.glsl); z: 1 when it has one; w: 1 when its light is worked out at
+	// each pixel (Render::IRenderer::SetFineSmoke).
+	uvec4 picture;
+	ParticlePoint points[kMostParticlePoints];
 };
 
 // The workgroup particles.comp steps an emitter's slots in.
@@ -89,6 +107,15 @@ const uint kLandingBounces = 2u;
 
 // The key of a slot holding none: past any live particle's, so the empty slots come last.
 const float kParticleNoneKey = 3.0e38f;
+
+// What the seed is mixed with for the draws a particle's picture takes: where its frames start, how it is turned and
+// how it goes on turning. An arbitrary constant.
+const uint kPictureSeed = 0x50c7u;
+const uint kPictureStart = 0u;
+const uint kPictureTurn = 1u;
+const uint kPictureSpin = 2u;
+const uint kPictureMirror = 3u;
+const uint kPictureHeat = 4u;
 
 // PCG's output permutation of an LCG step (Jarzynski and Olano, "Hash Functions for GPU Rendering",
 // 2020): a well mixed 32 bits from 32.
@@ -261,10 +288,35 @@ float ParticleSoftFade(float behind, float softness)
 	return softness > 0.0f ? clamp(behind / softness, 0.0f, 1.0f) : 1.0f;
 }
 
+// The share of a picture drawn as the camera nears its middle, by the depth between them: all of it its own radius
+// off, and none at it, so smoke is flown into without a plane of it cut by the view.
+float ParticleNearFade(float depth, float radius)
+{
+	return clamp(depth / max(radius, 1.0e-6f), 0.0f, 1.0f);
+}
+
 // How far through its life a particle is, from 0 to 1.
 float ParticleLife(Particle particle)
 {
 	return clamp(abs(particle.positionAge.w) / max(particle.velocityLifetime.w, 1.0e-6f), 0.0f, 1.0f);
+}
+
+// How a particle whose emitter has points looks so far through its life: as the last it has passed and the next,
+// mixed, and as the first and the last before and after them all.
+ParticlePoint ParticleLookAt(Emitter emitter, float life)
+{
+	ParticlePoint at = emitter.points[0];
+	for (uint next = 1u; next < kMostParticlePoints; ++next)
+	{
+		if (next >= emitter.picture.x || life <= emitter.points[next - 1u].look.x)
+			break;
+		vec4 from = emitter.points[next - 1u].look;
+		vec4 to = emitter.points[next].look;
+		float share = clamp((life - from.x) / (to.x - from.x), 0.0f, 1.0f);
+		at.color = mix(emitter.points[next - 1u].color, emitter.points[next].color, share);
+		at.look = mix(from, to, share);
+	}
+	return at;
 }
 
 #endif

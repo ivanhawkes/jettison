@@ -582,6 +582,9 @@ void Renderer::CreateLayouts()
 	constexpr VkShaderStageFlags kVertexCompute =
 	    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 
+	// What light comes by, which a puff's vertices read too (puff_light.glsl).
+	constexpr VkShaderStageFlags kLit = VK_SHADER_STAGE_VERTEX_BIT | kFragmentCompute;
+
 	// The meshlet stages read the frame, the material blocks and the instances as the vertex stage
 	// does, where the path is on: a layout may not name a stage the device was made without.
 	m_meshlets = m_pDeviceContext->Paths().meshlets.enabled;
@@ -596,15 +599,15 @@ void Renderer::CreateLayouts()
 	std::vector<VkDescriptorSetLayoutBinding> frameBindings{
 	    {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {1, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
-	    {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
+	    {2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kLit, nullptr},
 	    {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, m_drawStages | VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
 	    {4, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
-	    {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+	    {5, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kDrawStages, nullptr},
 	    {6, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {7, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr},
-	    {8, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
-	    {9, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kFragmentCompute, nullptr},
-	    {10, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
+	    {8, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kLit, nullptr},
+	    {9, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kLit, nullptr},
+	    {10, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kDrawStages, nullptr},
 	    {11, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, m_drawStages, nullptr},
 	    {12, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT, nullptr},
 	    {13, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kVertexCompute, nullptr},
@@ -657,10 +660,9 @@ void Renderer::CreateLayouts()
 	// finish, with the set bound and a frame in flight reading others, and those no texture holds are
 	// unbound.
 	const std::array<VkDescriptorSetLayoutBinding, 3> textureBindings{{
-	    {0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, DeviceContext::kTextureTableSize, kFragmentCompute,
-	     nullptr},
-	    {1, VK_DESCRIPTOR_TYPE_SAMPLER, 1, kFragmentCompute, nullptr},
-	    {2, VK_DESCRIPTOR_TYPE_SAMPLER, 1, kFragmentCompute, nullptr},
+	    {0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, DeviceContext::kTextureTableSize, kLit, nullptr},
+	    {1, VK_DESCRIPTOR_TYPE_SAMPLER, 1, kLit, nullptr},
+	    {2, VK_DESCRIPTOR_TYPE_SAMPLER, 1, kLit, nullptr},
 	}};
 	const std::array<VkDescriptorBindingFlags, 3> textureFlags{
 	    VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
@@ -1221,15 +1223,15 @@ void Renderer::CreatePassList()
 	    {m_depthCopyResource, Usage::SampledFragment},
 	    {m_accessBlurredResource, Usage::SampledFragment},
 	    {m_canopyResource, Usage::SampledGraphics},
-	    {m_shadowMapResource, Usage::SampledFragment},
-	    {m_clusterGridResource, Usage::StorageReadFragment},
-	    {m_lightIndicesResource, Usage::StorageReadFragment},
+	    {m_shadowMapResource, Usage::SampledGraphics},
+	    {m_clusterGridResource, Usage::StorageReadGraphics},
+	    {m_lightIndicesResource, Usage::StorageReadGraphics},
 	    {m_exposureResource, Usage::StorageReadFragment},
 	    {m_particlesResource, Usage::StorageReadVertex},
 	    {m_particleOrderResource, Usage::StorageReadVertex},
 	    {m_deformedResource, deformedUse}};
 	if (m_rayShadows)
-		transparentUses.push_back({m_structuresResource, Usage::StructuresReadFragment});
+		transparentUses.push_back({m_structuresResource, Usage::StructuresReadGraphics});
 	m_softTransparentPass = m_passes.AddPass("soft-transparent", PassKind::Graphics, transparentUses);
 	transparentUses.push_back({m_opaqueCopyResource, Usage::SampledFragment});
 	m_transparentPass = m_passes.AddPass("transparent", PassKind::Graphics, std::move(transparentUses));
@@ -2339,6 +2341,10 @@ void Renderer::CreatePipelines()
 		    {std::string{"particle_soft"} + kRayVariantSuffix, particle, m_rayMeshLayout});
 	}
 	m_particleLightPipeline = m_pPipelines->Ask({"particle_light", particle, m_meshLayout});
+	m_particlePicturePipeline = m_pPipelines->Ask({"particle_picture", particle, m_meshLayout});
+	if (m_rayShadows)
+		m_rayParticlePicturePipeline = m_pPipelines->Ask(
+		    {std::string{"particle_picture"} + kRayVariantSuffix, particle, m_rayMeshLayout});
 	m_particleStepPipeline = m_pPipelines->AskCompute("particles", m_particleLayout);
 	m_landingParticleStepPipeline = m_pPipelines->AskCompute("particles_land", m_particleLayout);
 	m_particleSortPipeline = m_pPipelines->AskCompute("particles_sort", m_particleLayout);
@@ -3049,7 +3055,7 @@ void Renderer::TakeOutParticleLight(const std::vector<SceneDrawCommand> &draws)
 		const EmitterDraw &emitter = m_emitterDraws[sorted.emitter];
 		const glm::vec4 bounds = onScreen(emitter.bounds);
 		if (emitter.gpu.layering.z != 0.0f && emitter.gpu.shape.w == 0.0f &&
-		    emitter.gpu.albedo.a == 0.0f &&
+		    emitter.gpu.albedo.a == 0.0f && emitter.gpu.picture.z == 0u &&
 		    std::ranges::none_of(
 		        nearer, [&](const glm::vec4 &other) { return overlap(other, bounds); }))
 		{
@@ -3314,8 +3320,17 @@ void Renderer::WriteEmitters(
 
 	m_emitterScratch.clear();
 	m_frameLandings = false;
-	for (const EmitterDraw &draw : m_emitterDraws)
+	for (EmitterDraw &draw : m_emitterDraws)
 	{
+		if (const auto picture = m_particlePictures.find(draw.emitter->material);
+		    picture != m_particlePictures.end() && picture->second)
+			draw.gpu.picture = {draw.gpu.picture.x, *picture->second, 1u, m_fineSmoke ? 1u : 0u};
+		const glm::vec4 glow =
+		    GlowWith(sceneRegistry, draw.emitter->glowsWith, {m_presentationTime, m_reduceFlashing});
+		draw.gpu.colorStart *= glow;
+		draw.gpu.colorEnd *= glow;
+		for (GpuParticlePoint &point : draw.gpu.points)
+			point.color *= glow;
 		m_emitterScratch.push_back(draw.gpu);
 		m_frameLandings = m_frameLandings || Lands(draw);
 	}
@@ -3940,7 +3955,11 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	// The emitters in view, among the transparent draws, by their reach's centre: the emitter's place.
 	for (std::size_t emitter = 0; emitter < m_emitterDraws.size(); ++emitter)
 	{
-		const Math::DSphere &reach = m_emitterDraws[emitter].bounds;
+		// One whose picture is still on the way, or failed, is stepped and not drawn.
+		const EmitterDraw &draw = m_emitterDraws[emitter];
+		if (!draw.emitter->material.empty() && draw.gpu.picture.z == 0u)
+			continue;
+		const Math::DSphere &reach = draw.bounds;
 		if (!Intersects(m_frameFrustum, reach) || std::ranges::any_of(
 		                                              m_occluders, [&](const HorizonOccluder &occluder)
 		                                              { return Occludes(occluder, reach); }))
@@ -4049,7 +4068,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 		const GpuEmitter &emitter = m_emitterDraws[sorted.emitter].gpu;
 		if (emitter.layering.x != 0.0f)
 			m_sortedEmitters.push_back(sorted.emitter);
-		m_frameSoft = m_frameSoft || emitter.layering.y > 0.0f;
+		m_frameSoft = m_frameSoft || emitter.layering.y > 0.0f || emitter.picture.z != 0u;
 	}
 
 	// Glossy reflections are laid over the opaque surfaces before what is drawn over those, which then
@@ -4652,6 +4671,17 @@ void Renderer::WriteMaterials(
 				m_pictures.emplace(model, pPictures);
 		slot = model;
 	}
+
+	// The particles' pictures, each placed once a frame, whether or not anything is alive to show it,
+	// so a burst's is in by its cue.
+	m_particlePictures.clear();
+	for (const auto [entity, emitter] :
+	     registry.view<const Scene::ParticleEmitterComponent>(entt::exclude<Scene::HiddenComponent>)
+	         .each())
+		if (!emitter.material.empty() && !m_particlePictures.contains(emitter.material))
+			m_particlePictures.emplace(
+			    emitter.material,
+			    m_pMaterials->ResolvePicture(emitter.material, time, m_materialParameters));
 	const VkExtent2D extent = m_pSwapchain->GetExtents();
 	m_pPlants->Collect(
 	    m_currentFrame, m_plantDetail, registry, camera,
@@ -4754,6 +4784,9 @@ bool Renderer::PrefetchScene(const Scene::Scene &scene)
 		    m_resources.StatusOf(pRig->rig) == Resource::Status::Failed;
 		settled = posed && settled;
 	}
+	for (const auto [entity, emitter] : registry.view<const Scene::ParticleEmitterComponent>().each())
+		if (!emitter.material.empty())
+			settled = m_pMaterials->Prefetch(emitter.material) && settled;
 	return settled;
 }
 
@@ -6323,10 +6356,13 @@ void Renderer::RecordTransparent(
 			RecordMeshBatch(commandBuffer, sorted.batch, boundPipeline, boundModel, false);
 			continue;
 		}
-		if (boundPipeline != particlePipeline)
+		VkPipeline pipeline = particlePipeline;
+		if (m_emitterDraws[sorted.emitter].gpu.picture.z != 0u)
+			pipeline = m_frameRayShadows ? m_rayParticlePicturePipeline : m_particlePicturePipeline;
+		if (boundPipeline != pipeline)
 		{
-			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, particlePipeline);
-			boundPipeline = particlePipeline;
+			vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+			boundPipeline = pipeline;
 		}
 
 		// The emitter's index where a mesh draw has its material's offset; its slots are instances,

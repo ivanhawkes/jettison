@@ -1,6 +1,6 @@
 // The frame's local lights by cluster (docs/rendering.md, "Clustered lights"), and how each reaches a point: for
-// the lit programs (lighting.glsl) and the soft shadows' rays to a lamp (shadow_rays.frag). Fragment stages only.
-// Needs frame.glsl.
+// the lit programs (lighting.glsl), puffs of smoke (puff_light.glsl) and the soft shadows' rays to a lamp
+// (shadow_rays.frag). Needs frame.glsl.
 
 #ifndef JETTISON_LIGHT_LIST_GLSL
 #define JETTISON_LIGHT_LIST_GLSL

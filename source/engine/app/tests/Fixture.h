@@ -146,6 +146,18 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	void SetFineSmoke(bool enabled) override
+	{
+		fineSmoke = enabled;
+	}
+
+
+	bool GetFineSmoke() const override
+	{
+		return fineSmoke;
+	}
+
+
 	void SetPlants(Render::PlantDetail detail) override
 	{
 		plants = detail;
@@ -326,6 +338,7 @@ class QuietRenderer final : public Render::IRenderer
 		SetVsync(options.vsync.value_or(Render::Vsync::Mailbox));
 		state.fullscreen = options.fullscreen;
 		cinematicHair = options.cinematicHair;
+		fineSmoke = options.fineSmoke;
 		plants = options.plants;
 		reduceFlashing = options.reduceFlashing;
 		if (options.geometryBudget != 0)
@@ -424,6 +437,7 @@ class QuietRenderer final : public Render::IRenderer
 	Render::RenderPaths made;
 	Render::RenderPaths drawn;
 	bool cinematicHair{false};
+	bool fineSmoke{false};
 	Render::PlantDetail plants{Render::PlantDetail::Off};
 	bool reduceFlashing{false};
 	float exposure{0.0f};

@@ -19,6 +19,10 @@ namespace Jettison::Render
 {
 namespace
 {
+// The stages the environment lights in: a puff's vertices too (puff_light.glsl).
+constexpr VkPipelineStageFlags2 kSampledBy =
+    VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+
 // sky.frag built as sky_capture.
 struct CapturePushConstants
 {
@@ -80,7 +84,7 @@ void AttachmentToSampled(
 	    commandBuffer, image, {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, layers},
 	    VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
 	    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-	    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+	    kSampledBy, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }
 
 
@@ -455,8 +459,8 @@ void Environment::Bake(const Scene::SkyComponent *pSky, const CaptureLight &ligh
 			RecordImageBarrier(
 			    commandBuffer, cube->image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 6},
 			    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-			    VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-			    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+			    VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, kSampledBy,
+			    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 		}
 	}
 	else
@@ -503,8 +507,8 @@ void Environment::Bake(const Scene::SkyComponent *pSky, const CaptureLight &ligh
 		RecordImageBarrier(
 		    commandBuffer, capture.image.handle, {VK_IMAGE_ASPECT_COLOR_BIT, 0, captureLevels, 0, 6},
 		    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-		    VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT,
-		    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+		    VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT, kSampledBy,
+		    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
 		// Each specular level at its roughness, from a mirror at the first to 1 at the last.
 		PrefilterPushConstants push{};

@@ -22,6 +22,8 @@ static_assert(Glsl::kParticleSortBlock == kParticleSortBlock);
 static_assert(Glsl::kParticleSortBlocks == static_cast<std::uint32_t>(ParticleSortKind::Blocks));
 static_assert(Glsl::kParticleSortAcross == static_cast<std::uint32_t>(ParticleSortKind::Across));
 static_assert(Glsl::kParticleSortWithin == static_cast<std::uint32_t>(ParticleSortKind::Within));
+static_assert(Glsl::kMostParticlePoints == Scene::kMostParticlePoints);
+static_assert(kGpuParticlePoints == Scene::kMostParticlePoints);
 static_assert(Glsl::kLandingPasses == static_cast<std::uint32_t>(Scene::ParticleLanding::Pass));
 static_assert(Glsl::kLandingDies == static_cast<std::uint32_t>(Scene::ParticleLanding::Die));
 static_assert(Glsl::kLandingBounces == static_cast<std::uint32_t>(Scene::ParticleLanding::Bounce));
@@ -38,6 +40,23 @@ constexpr double kRunsALifetime = 8.0;
 // How many times its own width a second a particle is sent at to be passing: most of its width a frame,
 // at sixty frames a second.
 constexpr float kPassingWidths = 50.0f;
+
+
+// The widest an emitter's particles come to, and the most any hides.
+float Widest(const Scene::ParticleEmitterComponent &emitter)
+{
+	if (emitter.overLife.empty())
+		return std::max(emitter.size.x, emitter.size.y);
+	return std::ranges::max(emitter.overLife, {}, &Scene::ParticlePoint::size).size;
+}
+
+
+float MostOpaque(const Scene::ParticleEmitterComponent &emitter)
+{
+	if (emitter.overLife.empty())
+		return emitter.opacity;
+	return std::ranges::max(emitter.overLife, {}, &Scene::ParticlePoint::opacity).opacity;
+}
 
 
 // A frame's turn and move, without its scale: each axis at unit length.
@@ -268,6 +287,7 @@ void ParticlePool::Update(
 		}
 
 		EmitterDraw draw;
+		draw.emitter = &emitter;
 		GpuEmitter &gpu = draw.gpu;
 		glm::dmat4 toRender = frame;
 		toRender[3] = glm::dvec4{glm::dvec3{frame[3]} - camera, 1.0};
@@ -279,17 +299,25 @@ void ParticlePool::Update(
 		gpu.axis = glm::vec4{glm::vec3{axis}, std::cos(emitter.spread)};
 		gpu.motion = glm::vec4{emitter.speed, emitter.speedJitter, emitter.drag, emitter.lifetime};
 		gpu.inherited = glm::vec4{glm::vec3{velocity}, emitter.lifetimeJitter};
-		gpu.shape = glm::vec4{emitter.size, emitter.stretch, emitter.opacity};
+		const float opacity = MostOpaque(emitter);
+		gpu.shape = glm::vec4{emitter.size, emitter.stretch, opacity};
 		gpu.colorStart = emitter.color;
 		gpu.colorEnd = emitter.colorEnd;
+		gpu.picture.x =
+		    static_cast<std::uint32_t>(std::min(emitter.overLife.size(), gpu.points.size()));
+		for (std::size_t point = 0; point < gpu.picture.x; ++point)
+		{
+			const Scene::ParticlePoint &look = emitter.overLife[point];
+			gpu.points.at(point) = {look.color, {look.at, look.size, look.opacity, 0.0f}};
+		}
 		const bool lit = emitter.albedo.x > 0.0f || emitter.albedo.y > 0.0f || emitter.albedo.z > 0.0f;
 		gpu.albedo = glm::vec4{emitter.albedo, lit ? 1.0f : 0.0f};
 
 		// One that hides what is behind it is drawn furthest first; light alone adds up the same in
 		// any order, so it is not sorted.
-		const bool passing = emitter.speed > kPassingWidths * std::max(emitter.size.x, emitter.size.y);
+		const bool passing = emitter.speed > kPassingWidths * Widest(emitter);
 		gpu.layering = glm::vec4{
-		    emitter.opacity > 0.0f ? 1.0f : 0.0f, emitter.soft, passing ? 1.0f : 0.0f,
+		    opacity > 0.0f ? 1.0f : 0.0f, emitter.soft, passing ? 1.0f : 0.0f,
 		    static_cast<float>(emitter.landing)};
 		gpu.slots = glm::uvec4{state.range.first, state.capacity, state.cursor, born};
 		gpu.spawn = glm::uvec4{
@@ -331,8 +359,7 @@ void ParticlePool::Update(
 			box = {glm::min(box.min, run.box.min), glm::max(box.max, run.box.max)};
 			fastest = std::max(fastest, run.fastest);
 		}
-		const double drawn =
-		    0.5 * double{std::max(emitter.size.x, emitter.size.y)} + fastest * double{emitter.stretch};
+		const double drawn = 0.5 * double{Widest(emitter)} + fastest * double{emitter.stretch};
 		draw.bounds = {
 		    glm::dvec3{toRender * glm::dvec4{0.5 * (box.min + box.max), 1.0}},
 		    0.5 * glm::distance(box.min, box.max) + drawn};

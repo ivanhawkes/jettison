@@ -12,6 +12,7 @@ display:
     soft_shadows: "Weiche Schatten"
     glossy_reflections: "Matte Spiegelungen"
     cinematic_hair: "Filmreifes Haar"
+    fine_smoke: "Feiner Rauch"
     plants: "Pflanzen"
     reduce_flashing: "Flackern verringern"
     meshlets: "Meshlet-Geometrie"

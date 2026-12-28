@@ -697,6 +697,8 @@ entities:
       animation: {flicker: {kind: fault, seed: 7, start: 2}}
   - id: glass
     mesh: {shape: box, glowsWith: lamp}
+  - id: flames
+    particles: {rate: 2, glowsWith: lamp}
 )");
 	auto &registry = scene.Registry();
 	const entt::entity lamp = registry.view<const LightComponent>().front();
@@ -711,8 +713,12 @@ entities:
 		    LightLumensAt(light, time) ==
 		    1000.0f * Jettison::Math::EvaluateFlicker(*light.animation->flicker, time));
 	CHECK(registry.get<MeshComponent>(registry.view<const MeshComponent>().front()).glowsWith == lamp);
+	const entt::entity flames = registry.view<const ParticleEmitterComponent>().front();
+	CHECK(registry.get<ParticleEmitterComponent>(flames).glowsWith == lamp);
 	const std::string saved = scene.SaveText();
-	CHECK(saved.find("glowsWith: lamp") != std::string::npos);
+	const std::size_t glows = saved.find("glowsWith: lamp");
+	REQUIRE(glows != std::string::npos);
+	CHECK(saved.find("glowsWith: lamp", glows + 1) != std::string::npos);
 	Scene again;
 	again.LoadText(saved);
 	CHECK(again.SaveText() == saved);
@@ -727,6 +733,8 @@ entities:
 
 	CheckRefused(
 	    scene, "  - id: a\n    mesh: {shape: box, glowsWith: b}\n", "Entity 'a' glows with 'b'");
+	CheckRefused(
+	    scene, "  - id: a\n    particles: {rate: 2, glowsWith: b}\n", "Entity 'a' glows with 'b'");
 	CheckRefused(
 	    scene, "  - id: a\n    light: {range: 5, sound: a..b}\n", "has a sound that is no name");
 	CheckRefused(
@@ -942,6 +950,11 @@ entities:
       burstOn: tube.strike
       pull: [0, -9.81, 0]
       landing: bounce
+      material: materials/effects/smoke.material.yaml
+      overLife:
+        - {at: 0, size: 0.5, color: [1, 0.5, 0.2, 900], opacity: 0}
+        - {at: 0.5, size: 1.5, opacity: 0.75}
+        - {at: 1, size: 3}
 )");
 	auto &registry = scene.Registry();
 	const auto nozzle = registry.view<const ParticleEmitterComponent>().front();
@@ -955,6 +968,12 @@ entities:
 	CHECK(emitter.burstOn == "tube.strike");
 	CHECK(emitter.pull == glm::vec3{0.0f, -9.81f, 0.0f});
 	CHECK(emitter.landing == ParticleLanding::Bounce);
+	CHECK(emitter.material == "materials/effects/smoke.material.yaml");
+	REQUIRE(emitter.overLife.size() == 3);
+	CHECK(emitter.overLife[0].color == glm::vec4{1.0f, 0.5f, 0.2f, 900.0f});
+	CHECK(emitter.overLife[1].at == 0.5f);
+	CHECK(emitter.overLife[1].opacity == 0.75f);
+	CHECK(emitter.overLife[2].size == 3.0f);
 	REQUIRE(registry.valid(emitter.frame));
 	CHECK(registry.get<SceneEntityId>(emitter.frame).value == "station");
 	const std::string saved = scene.SaveText();
@@ -979,6 +998,19 @@ entities:
 	CheckRefused(scene, "  - id: a\n    particles:\n      capacity: 0\n", "capacity is from 1");
 	CheckRefused(
 	    scene, "  - id: a\n    particles:\n      color: [1, 1, -1, 1]\n", "cannot be negative");
+	const auto points = [](const char *list)
+	{ return std::string{"  - id: a\n    particles:\n      overLife: "} + list + "\n"; };
+	CheckRefused(scene, points("[{at: 0}]"), "2 to 6 points");
+	CheckRefused(
+	    scene, points("[{at: 0}, {at: 0.1}, {at: 0.2}, {at: 0.3}, {at: 0.4}, {at: 0.5}, {at: 0.6}]"),
+	    "2 to 6 points");
+	CheckRefused(scene, points("[{at: 0.5}, {at: 0.5}]"), "each after the last");
+	CheckRefused(scene, points("[{at: 0}, {at: 1.5}]"), "each after the last");
+	CheckRefused(scene, points("[{at: .nan}, {at: 1}]"), "each after the last");
+	CheckRefused(scene, points("[{at: 0, size: -1}, {at: 1}]"), "not negative");
+	CheckRefused(scene, points("[{at: 0, size: .inf}, {at: 1}]"), "not negative");
+	CheckRefused(scene, points("[{at: 0, opacity: 2}, {at: 1}]"), "opacities from 0 to 1");
+	CheckRefused(scene, "  - id: a\n    particles:\n      material: ../fire.yaml\n", "virtual path");
 	CheckRefused(scene, "  - id: a\n    particles:\n      frame: b\n", "Invalid particles frame");
 	CheckRefused(scene, "  - id: a\n    particles:\n      frame: a\n", "Invalid particles frame");
 }

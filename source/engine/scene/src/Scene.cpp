@@ -196,6 +196,8 @@ struct ParticlesRecord
 	glm::vec4 color{ParticleEmitterComponent{}.color};
 	glm::vec4 colorEnd{ParticleEmitterComponent{}.colorEnd};
 	float opacity{ParticleEmitterComponent{}.opacity};
+	std::vector<ParticlePoint> overLife;
+	std::string material;
 	glm::vec3 albedo{ParticleEmitterComponent{}.albedo};
 	float soft{ParticleEmitterComponent{}.soft};
 	std::uint32_t capacity{ParticleEmitterComponent{}.capacity};
@@ -203,6 +205,7 @@ struct ParticlesRecord
 	bool active{ParticleEmitterComponent{}.active};
 	bool warm{ParticleEmitterComponent{}.warm};
 	std::optional<std::string> frame;
+	std::optional<std::string> glowsWith;
 };
 
 // Every entity has a transform, written whether or not the file gave one.
@@ -383,6 +386,11 @@ void RegisterTypes()
 		    .Field<&MeshRecord::material>("material", kSaved)
 		    .Field<&MeshRecord::emissiveScale>("emissiveScale", kSaved)
 		    .Field<&MeshRecord::glowsWith>("glowsWith", kSaved);
+		RegisterType<ParticlePoint>("Scene.ParticlePoint")
+		    .Field<&ParticlePoint::at>("at", kSaved)
+		    .Field<&ParticlePoint::size>("size", kSaved)
+		    .Field<&ParticlePoint::color>("color", kSaved)
+		    .Field<&ParticlePoint::opacity>("opacity", kSaved);
 		RegisterType<ParticlesRecord>("Scene.Particles")
 		    .Field<&ParticlesRecord::rate>("rate", kSaved)
 		    .Field<&ParticlesRecord::burst>("burst", kSaved)
@@ -401,13 +409,16 @@ void RegisterTypes()
 		    .Field<&ParticlesRecord::color>("color", kSaved)
 		    .Field<&ParticlesRecord::colorEnd>("colorEnd", kSaved)
 		    .Field<&ParticlesRecord::opacity>("opacity", kSaved)
+		    .Field<&ParticlesRecord::overLife>("overLife", kSaved)
+		    .Field<&ParticlesRecord::material>("material", kSaved)
 		    .Field<&ParticlesRecord::albedo>("albedo", kSaved)
 		    .Field<&ParticlesRecord::soft>("soft", kSaved)
 		    .Field<&ParticlesRecord::capacity>("capacity", kSaved)
 		    .Field<&ParticlesRecord::seed>("seed", kSaved)
 		    .Field<&ParticlesRecord::active>("active", kSaved)
 		    .Field<&ParticlesRecord::warm>("warm", kSaved)
-		    .Field<&ParticlesRecord::frame>("frame", kSaved);
+		    .Field<&ParticlesRecord::frame>("frame", kSaved)
+		    .Field<&ParticlesRecord::glowsWith>("glowsWith", kSaved);
 		RegisterType<TransformAnimationRecord>("Scene.TransformAnimation")
 		    .Field<&TransformAnimationRecord::axis>("axis", kSaved)
 		    .Field<&TransformAnimationRecord::speed>("speed", kSaved);
@@ -694,6 +705,27 @@ void CheckParticles(const ParticlesRecord &particles, const std::string &id)
 	if (!colour(particles.color) || !colour(particles.colorEnd) ||
 	    !colour(glm::vec4{particles.albedo, 0.0f}))
 		Refuse("Particles' colours, intensities and albedo cannot be negative: " + id);
+	if (!particles.material.empty())
+		CheckVirtualPath(particles.material, "particles' material", id);
+	if (particles.overLife.size() == 1 || particles.overLife.size() > kMostParticlePoints)
+		Refuse(
+		    std::format(
+		        "Particles go through 2 to {} points over their life: {}", kMostParticlePoints, id));
+
+	// Written so that no number is out of order too.
+	float after = -1.0f;
+	for (const ParticlePoint &point : particles.overLife)
+	{
+		if (!share(point.at) || !(point.at > after))
+			Refuse("Particles' points over their life are each after the last, from 0 to 1: " + id);
+		if (!Math::FiniteNonNegative(point.size) || !colour(point.color) || !share(point.opacity))
+			Refuse(
+			    "Particles' points over their life have sizes and colours that are not negative and "
+			    "opacities "
+			    "from 0 to 1: " +
+			    id);
+		after = point.at;
+	}
 	if (particles.capacity == 0 || particles.capacity > kMaxEmitterParticles)
 		Refuse(
 		    std::format(
@@ -861,6 +893,10 @@ void Validate(const SceneDocument &document)
 			CheckParticles(*particles, id);
 			if (particles->frame && !exists(*particles->frame, id))
 				Refuse("Invalid particles frame '" + *particles->frame + "' in scene");
+			if (particles->glowsWith && !ids.contains(*particles->glowsWith))
+				Refuse(
+				    "Entity '" + id + "' glows with '" + *particles->glowsWith +
+				    "', which is not an entity of the scene");
 		}
 
 		// A mesh is not part of what a rotation animation runs on: the update system walks the
@@ -1013,6 +1049,8 @@ ParticleEmitterComponent ToComponent(const ParticlesRecord &record)
 	emitter.color = record.color;
 	emitter.colorEnd = record.colorEnd;
 	emitter.opacity = record.opacity;
+	emitter.overLife = record.overLife;
+	emitter.material = record.material;
 	emitter.albedo = record.albedo;
 	emitter.soft = record.soft;
 	emitter.capacity = record.capacity;
@@ -1020,6 +1058,7 @@ ParticleEmitterComponent ToComponent(const ParticlesRecord &record)
 	emitter.active = record.active;
 	emitter.warm = record.warm;
 	emitter.frameId = record.frame.value_or("");
+	emitter.glowsWithId = record.glowsWith.value_or("");
 	return emitter;
 }
 
@@ -1044,6 +1083,8 @@ ParticlesRecord ToRecord(const ParticleEmitterComponent &emitter)
 	record.color = emitter.color;
 	record.colorEnd = emitter.colorEnd;
 	record.opacity = emitter.opacity;
+	record.overLife = emitter.overLife;
+	record.material = emitter.material;
 	record.albedo = emitter.albedo;
 	record.soft = emitter.soft;
 	record.capacity = emitter.capacity;
@@ -1052,6 +1093,8 @@ ParticlesRecord ToRecord(const ParticleEmitterComponent &emitter)
 	record.warm = emitter.warm;
 	if (!emitter.frameId.empty())
 		record.frame = emitter.frameId;
+	if (!emitter.glowsWithId.empty())
+		record.glowsWith = emitter.glowsWithId;
 	return record;
 }
 
@@ -1143,6 +1186,8 @@ void PutUnder(EntityRecord &part, const EntityRecord &placement)
 		rename(part.camera->orbit->target);
 	if (part.particles && part.particles->frame)
 		rename(*part.particles->frame);
+	if (part.particles && part.particles->glowsWith)
+		rename(*part.particles->glowsWith);
 	if (part.mesh && part.mesh->glowsWith)
 		rename(*part.mesh->glowsWith);
 	if (part.clip)
@@ -1583,9 +1628,13 @@ void Scene::Make(File &file)
 				m_registry.get<MeshComponent>(entity).glowsWith = entities.at(*record.mesh->glowsWith);
 			if (auto *orbit = m_registry.try_get<OrbitCameraComponent>(entity))
 				orbit->target = entities.at(orbit->targetId);
-			if (auto *emitter = m_registry.try_get<ParticleEmitterComponent>(entity);
-			    emitter != nullptr && !emitter->frameId.empty())
-				emitter->frame = entities.at(emitter->frameId);
+			if (auto *emitter = m_registry.try_get<ParticleEmitterComponent>(entity))
+			{
+				if (!emitter->frameId.empty())
+					emitter->frame = entities.at(emitter->frameId);
+				if (!emitter->glowsWithId.empty())
+					emitter->glowsWith = entities.at(emitter->glowsWithId);
+			}
 		}
 	}
 	catch (...)

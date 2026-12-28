@@ -110,6 +110,7 @@ TEST_CASE("a run at its best has every costly part on, but what a flag of its ow
 	CHECK(best->softShadows == true);
 	CHECK(best->ambientOcclusion == true);
 	CHECK(best->cinematicHair == true);
+	CHECK(best->fineSmoke == true);
 	CHECK(best->glossyReflections == Jettison::Render::GlossyReflections::High);
 	CHECK(best->plants == Jettison::Render::PlantDetail::High);
 	CHECK(best->geometryBudgetMiB > 1024.0);
@@ -168,6 +169,10 @@ TEST_CASE("each optional render path has a flag that turns it off")
 	CHECK_FALSE(defaults->cinematicHair);
 	CHECK(Parse({"--cinematic-hair"})->cinematicHair == true);
 	CHECK(Parse({"--no-cinematic-hair"})->cinematicHair == false);
+
+	CHECK_FALSE(defaults->fineSmoke);
+	CHECK(Parse({"--fine-smoke"})->fineSmoke == true);
+	CHECK(Parse({"--no-fine-smoke"})->fineSmoke == false);
 
 	// A retired flag is taken with its word and starts the program.
 	{

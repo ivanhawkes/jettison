@@ -389,6 +389,17 @@ class Renderer : private GradeTables
 		return m_cinematicHair;
 	}
 
+	// IRenderer::SetFineSmoke.
+	void SetFineSmoke(bool enabled)
+	{
+		m_fineSmoke = enabled;
+	}
+
+	bool GetFineSmoke() const
+	{
+		return m_fineSmoke;
+	}
+
 	// IRenderer::SetPlants.
 	void SetPlants(PlantDetail detail)
 	{
@@ -1338,6 +1349,10 @@ class Renderer : private GradeTables
 	// Their ray variants, where the sun's shadows may be traced.
 	PipelineRef m_rayParticlePipeline;
 	PipelineRef m_raySoftParticlePipeline;
+
+	// The particles with pictures, always after the opaque pass.
+	PipelineRef m_particlePicturePipeline;
+	PipelineRef m_rayParticlePicturePipeline;
 	PipelineRef m_deformPipeline;
 	PipelineRef m_pyramidPipeline;
 
@@ -1541,6 +1556,7 @@ class Renderer : private GradeTables
 	std::uint64_t m_textureBudget{0};
 	bool m_ambientOcclusion{true};
 	bool m_cinematicHair{false};
+	bool m_fineSmoke{false};
 	PlantDetail m_plantDetail{PlantDetail::On};
 	bool m_reduceFlashing{false};
 
@@ -1666,6 +1682,10 @@ class Renderer : private GradeTables
 	// This frame's material parameters, and each draw's named material (null for the model's own).
 	std::vector<glm::vec4> m_materialParameters;
 	std::vector<const MaterialBinding *> m_drawMaterials;
+
+	// Where the block of each material the frame's emitters name is, by its path: nothing for one still
+	// on the way, or failed.
+	std::unordered_map<std::string_view, std::optional<std::uint32_t>> m_particlePictures;
 
 	// The screens one draw shows, and the elements of those the frame's view has.
 	std::vector<ShownScreen> m_shownScreens;

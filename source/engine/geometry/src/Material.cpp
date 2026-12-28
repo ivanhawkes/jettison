@@ -29,6 +29,9 @@ using namespace glm;
 #include "alpha_test.glsl"
 #undef JETTISON_ALPHA_TEST_LAYOUT
 #include "vertex_reads.glsl"
+#define JETTISON_PARTICLE_SHEET_LAYOUT
+#include "particle_sheet.glsl"
+#undef JETTISON_PARTICLE_SHEET_LAYOUT
 } // namespace Glsl
 
 
@@ -74,6 +77,7 @@ void RegisterTypes()
 		    .Field<&ProgramDefinition::streams>("streams", Attribute::Saved)
 		    .Field<&ProgramDefinition::doubleSided>("doubleSided", Attribute::Saved)
 		    .Field<&ProgramDefinition::laysDepth>("laysDepth", Attribute::Saved)
+		    .Field<&ProgramDefinition::particles>("particles", Attribute::Saved)
 		    .Field<&ProgramDefinition::hit>("hit", Attribute::Saved)
 		    .Field<&ProgramDefinition::parameters>("parameters", Attribute::Saved)
 		    .Field<&ProgramDefinition::textures>("textures", Attribute::Saved)
@@ -93,12 +97,19 @@ void RegisterTypes()
 		    .Field<&AnimatedParameter::phase>("phase", Attribute::Saved)
 		    .Field<&AnimatedParameter::from>("from", Attribute::Saved)
 		    .Field<&AnimatedParameter::to>("to", Attribute::Saved);
+		RegisterType<HeatStop>("Geometry.HeatStop")
+		    .Field<&HeatStop::at>("at", Attribute::Saved)
+		    .Field<&HeatStop::color>("color", Attribute::Saved)
+		    .Field<&HeatStop::kelvin>("kelvin", Attribute::Saved)
+		    .Field<&HeatStop::nits>("nits", Attribute::Saved);
 		RegisterType<MaterialDefinition>("Geometry.MaterialDefinition")
 		    .Field<&MaterialDefinition::program>("program", Attribute::Saved)
 		    .Field<&MaterialDefinition::parameters>("parameters", Attribute::Saved)
 		    .Field<&MaterialDefinition::textures>("textures", Attribute::Saved)
 		    .Field<&MaterialDefinition::animated>("animated", Attribute::Saved)
-		    .Field<&MaterialDefinition::vertexColor>("vertexColor", Attribute::Saved);
+		    .Field<&MaterialDefinition::vertexColor>("vertexColor", Attribute::Saved)
+		    .Field<&MaterialDefinition::heat>("heat", Attribute::Saved)
+		    .Field<&MaterialDefinition::heatEnd>("heatEnd", Attribute::Saved);
 		return true;
 	}();
 	(void)registered;
@@ -174,6 +185,49 @@ void RegisterWave()
 }
 
 
+glm::vec3 BlackBodyColor(float kelvin)
+{
+	// The CIE 1931 observer's curves as sums of Gaussians, each side of a peak its own width (Wyman,
+	// Sloan and Shirley 2013, "Simple Analytic Approximations to the CIE XYZ Color Matching
+	// Functions"), in nanometres.
+	struct Lobe
+	{
+		double share, peak, below, above;
+	};
+	constexpr std::array<std::array<Lobe, 3>, 3> kObserver{{
+	    {{{1.056, 599.8, 37.9, 31.0}, {0.362, 442.0, 16.0, 26.7}, {-0.065, 501.1, 20.4, 26.2}}},
+	    {{{0.821, 568.8, 46.9, 40.5}, {0.286, 530.9, 16.3, 31.1}, {0.0, 1.0, 1.0, 1.0}}},
+	    {{{1.217, 437.0, 11.8, 36.0}, {0.681, 459.0, 26.0, 13.8}, {0.0, 1.0, 1.0, 1.0}}},
+	}};
+	constexpr int kFirst = 380;
+	constexpr int kLast = 780;
+	constexpr int kStep = 5;
+
+	// Planck's second constant, in nanometre kelvins.
+	constexpr double kSecond = 1.438776877e7;
+	glm::dvec3 xyz{0.0};
+	for (int wave = kFirst; wave <= kLast; wave += kStep)
+	{
+		const double length = wave;
+		const double radiance =
+		    std::pow(length / kFirst, -5.0) / std::expm1(kSecond / (length * double{kelvin}));
+		for (glm::length_t axis = 0; axis < 3; ++axis)
+			for (const Lobe &lobe : kObserver.at(static_cast<std::size_t>(axis)))
+			{
+				const double away =
+				    (length - lobe.peak) / (length < lobe.peak ? lobe.below : lobe.above);
+				xyz[axis] += radiance * lobe.share * std::exp(-0.5 * away * away);
+			}
+	}
+
+	// From XYZ to linear sRGB, a column for each of its axes (IEC 61966-2-1).
+	const glm::dmat3 toDisplay{3.2406,  -0.9689, 0.0557, -1.5372, 1.8758,
+	                           -0.2040, -0.4986, 0.0415, 1.0570};
+	const glm::dvec3 color = glm::max(toDisplay * xyz, glm::dvec3{0.0});
+	return glm::vec3{color / std::max({color.r, color.g, color.b})};
+}
+
+
 ProgramDefinition ReadProgram(std::string_view text, std::string_view name)
 {
 	RegisterTypes();
@@ -240,13 +294,24 @@ ProgramDefinition ReadProgram(std::string_view text, std::string_view name)
 				    "variant '" + variant.name + "' names no texture slot of it, '" + texture + "'");
 	}
 
+	const auto at = [](const auto &items, std::size_t index, std::string_view wanted)
+	{ return index < items.size() && items[index].name == wanted; };
+	if (program.particles && (!at(program.parameters, Glsl::kParticleSheet, "sheet") ||
+	                          !at(program.parameters, Glsl::kParticleTurn, "turn") ||
+	                          !at(program.parameters, Glsl::kParticleHeat, "heatSpread") ||
+	                          !at(program.textures, Glsl::kParticleMaskTexture, "mask") ||
+	                          !at(program.textures, Glsl::kParticleColorTexture, "color")))
+		Refuse(
+		    "Program", name,
+		    "is a particle's picture, so it has the parameters 'sheet', 'turn' and 'heatSpread' and "
+		    "the texture "
+		    "slots 'mask' and 'color' first, in that order (particle_sheet.glsl)");
+
 	// The masked depth programs, depth_prepass_masked and shadow_depth_masked, read a masked material's
 	// base colour and cutoff where mesh lays them out; laid out otherwise, it would be cut out in its
 	// own pass by one alpha and in theirs by another.
 	if (CanBeMasked(program))
 	{
-		const auto at = [](const auto &items, std::size_t index, std::string_view wanted)
-		{ return index < items.size() && items[index].name == wanted; };
 		if (!at(program.textures, Glsl::kAlphaTestBaseColorTexture, "baseColor") ||
 		    !at(program.parameters, Glsl::kAlphaTestBaseColor, "baseColor") ||
 		    !at(program.parameters, Glsl::kAlphaTestCutoff, "alphaTest"))
@@ -316,6 +381,96 @@ std::string WriteMaterial(const MaterialDefinition &material)
 
 namespace
 {
+// A particle's sheet is whole frames, as many as it holds or fewer, and shows a picture. Its numbers
+// are finite and in their range already.
+void CheckSheet(const ResolvedMaterial &material, std::string_view name)
+{
+	const glm::vec4 &sheet = material.parameters.at(Glsl::kParticleSheet);
+	const auto whole = [](float value) { return value >= 1.0f && value == std::floor(value); };
+	if (!whole(sheet.x) || !whole(sheet.y) || !whole(sheet.z) || sheet.z > sheet.x * sheet.y)
+		Refuse(
+		    "Material", name,
+		    std::format(
+		        "a sheet of {} by {} frames cannot play {}: each is a whole number from 1, and no "
+		        "more than it holds",
+		        sheet.x, sheet.y, sheet.z));
+	if (material.textures.at(Glsl::kParticleMaskTexture).empty() &&
+	    material.textures.at(Glsl::kParticleColorTexture).empty())
+		Refuse(
+		    "Material", name, "is a particle's picture and names neither a mask nor a color texture");
+	if (std::ranges::any_of(
+	        material.animations, [](const ResolvedMaterial::Animation &animated)
+	        { return animated.parameter == Glsl::kParticleSheet; }))
+		Refuse("Material", name, "animates its sheet, which plays by itself");
+}
+
+
+// The coolest and the hottest black body a stop names: below the first there is no light to see.
+constexpr float kLeastKelvin = 800.0f;
+constexpr float kMostKelvin = 40000.0f;
+
+// The light of each of a ramp's even heats, between its stops by their light, and from none at no heat
+// to the first's.
+void AppendRamp(
+    const std::vector<HeatStop> &stops, std::string_view field, std::string_view name,
+    std::vector<glm::vec4> &ramp)
+{
+	const auto refuse = [&](const std::string &what)
+	{ Refuse("Material", name, std::string{field} + " " + what); };
+	if (stops.size() > kMostHeatStops)
+		refuse(std::format("has {} stops, more than {}", stops.size(), kMostHeatStops));
+	std::vector<std::pair<float, glm::vec3>> lights{{0.0f, glm::vec3{0.0f}}};
+	for (const HeatStop &stop : stops)
+	{
+		// Written so a NaN is refused.
+		if (!(stop.at >= 0.0f && stop.at <= 1.0f) ||
+		    (&stop != stops.data() && stop.at <= lights.back().first))
+			refuse(std::format("has a stop at {}: they rise from 0 to 1", stop.at));
+		if (stop.color.has_value() == stop.kelvin.has_value())
+			refuse(std::format("has a stop at {} that gives not one of a color and a kelvin", stop.at));
+		if (stop.kelvin && !(*stop.kelvin >= kLeastKelvin && *stop.kelvin <= kMostKelvin))
+			refuse(
+			    std::format(
+			        "has a stop of {} kelvin, not {} to {}", *stop.kelvin, kLeastKelvin, kMostKelvin));
+		const glm::vec3 color = stop.color ? *stop.color : BlackBodyColor(*stop.kelvin);
+		const auto light = [](float value) { return value >= 0.0f && std::isfinite(value); };
+		if (!light(color.r) || !light(color.g) || !light(color.b) || !light(stop.nits))
+			refuse(std::format("has a stop at {} whose color or nits are no light", stop.at));
+		if (stop.at == 0.0f)
+			lights.clear();
+		lights.emplace_back(stop.at, color * stop.nits);
+	}
+	for (std::size_t step = 0; step < kHeatSteps; ++step)
+	{
+		const float at = static_cast<float>(step) / static_cast<float>(kHeatSteps - 1);
+		const auto next = std::ranges::upper_bound(lights, at, {}, &std::pair<float, glm::vec3>::first);
+		if (next == lights.begin() || next == lights.end())
+		{
+			ramp.emplace_back(next == lights.end() ? lights.back().second : next->second, 0.0f);
+			continue;
+		}
+		const auto &[from, before] = *std::prev(next);
+		ramp.emplace_back(glm::mix(before, next->second, (at - from) / (next->first - from)), 0.0f);
+	}
+}
+
+
+// A particle's ramps, worked out for the shader, which is told that it has them.
+void SetHeat(const MaterialDefinition &material, std::string_view name, ResolvedMaterial &resolved)
+{
+	if (material.heat.empty())
+	{
+		if (!material.heatEnd.empty())
+			Refuse("Material", name, "has a heatEnd and no heat");
+		return;
+	}
+	AppendRamp(material.heat, "heat", name, resolved.heat);
+	AppendRamp(
+	    material.heatEnd.empty() ? material.heat : material.heatEnd, "heatEnd", name, resolved.heat);
+	resolved.parameters.at(Glsl::kParticleHeat).y = 1.0f;
+}
+
+
 void SetRepeats(const ProgramDefinition &program, ResolvedMaterial &resolved)
 {
 	for (std::size_t slot = 0; slot < program.textures.size(); ++slot)
@@ -392,6 +547,13 @@ ResolvedMaterial ResolveMaterial(
 	}
 	resolved.vertexColorRole = material.vertexColor;
 	SetRepeats(program, resolved);
+	if (program.particles)
+	{
+		CheckSheet(resolved, name);
+		SetHeat(material, name, resolved);
+	}
+	else if (!material.heat.empty() || !material.heatEnd.empty())
+		Refuse("Material", name, "has a heat, which only a particle's picture does");
 
 	// A variant is used where a parameter of it moves from its default or a slot of it is filled.
 	const auto moved = [&](const std::string &parameter)

@@ -301,6 +301,33 @@ done
 rm $content/scene/sparks-pass.yaml
 ```
 
+#### Particles with pictures
+
+An emitter whose `material` names a material of the `particle` program draws each particle as a picture in place of the dot: one, or a sheet of
+frames that play in turn. [How to write one](#a-particle-with-a-picture) is below. An emitter without one is drawn by the programs that drew it before.
+
+- **The sheet** is frames in rows from the top left. The material's `sheet` says how many across and down, how many there are, and how many
+  times a second they go round; at 0 they play once over each particle's life. A particle is always between two frames and shows both, mixed, so there is
+  no step from one to the next, nor from the last to the first of a sheet that goes round. Each particle of those starts at a place of its own.
+- **Its textures** are `mask`, which is data (red and green the way the surface faces, as a normal map; blue
+  the square root of the glow, or the [heat](#the-colour-of-fire); alpha the cover), and `color`, which tints both and whose alpha is a cover too. Either is enough alone. Without a mask the puff is taken to be round.
+- **Its edges.** A frame is read half a texel inside its own cell, and at no level where a cell is less than four texels, a block of BC7, so no frame
+  shows its neighbour (`particle_sheet.glsl`, which the render suite runs as C++).
+- **The way up.** The top of the picture is the way its emitter sends, as it lies on the screen, or along the streak with `stretch`. The material's
+  `turn` turns each by a random angle up to the first number, either way, goes on turning it by up to the second a second, and mirrors the share of them its third says.
+- **Over its life.** `overLife` gives two to six points, each the size, colour and opacity so far through the life, in place of the two ends. It works
+  without a picture too.
+- **Close to the camera** a picture fades out, from its own radius off to nothing at its middle, so smoke is flown into without a plane cutting the view.
+
+**Its light.** With an `albedo` a picture is lit by the way its surface faces, so a puff beside a lamp has a dark side. Everyday the light is worked out once
+for the whole puff, in the vertex stage: how much comes from all round and how much more from each side, with its shadows the mean of four points in it, and
+each pixel takes its share by its normal (`puff_light.glsl`). The sky's comes [past the trees](rendering.md#light-under-trees), as any surface's does. A lamp
+inside a puff lights it from all round. Light worked out at the quad's four corners was tried and left: a lamp inside a large puff fell between them, and one
+beside it showed the quad's diagonal as a hard line. `--fine-smoke`, `render.fineSmoke` and `--best` work it out at every pixel, for a shadow's edge
+or a lamp's glow within one puff.
+
+A picture is drawn after the opaque pass, as a [soft](#particles) particle is. One still loading, or refused, is stepped and not drawn.
+
 ### Temporal anti-aliasing
 
 The one anti-aliasing there is. The scene is drawn with one sample a pixel, at another place
@@ -749,6 +776,77 @@ strikes:
       colorEnd: [1, 0.1, 0.01, 60]
 ```
 
+### A particle with a picture
+
+With a sheet of your own, the least is a material and one line. Eight frames across and eight down, all 64 played once over each particle's life:
+
+```yaml
+# materials/effects/puff.material.yaml
+version: 1
+program: particle
+parameters:
+  - {name: sheet, value: [8, 8, 64, 0]}
+textures:
+  - {slot: color, path: textures/effects/puff-color.png}
+```
+
+```yaml
+    particles:
+      material: materials/effects/puff.material.yaml
+```
+
+The rest of the emitter is as any other's: its `opacity` and `albedo` for smoke, or the nits in its `color` for fire. The picture's transparency is the
+file's alpha. A single picture needs no `sheet`. Then, each if it is wanted:
+
+- **Light from one side:** a `mask` beside the colour, or alone, named `-mask.png` so that it is cooked as data.
+- **Round and round:** the sheet's last number, as 0.5 for once in two seconds. The last frame has to lead into the first.
+- **Not all alike:** `{name: turn, value: [3.14, 0.1, 0.5, 0]}` for smoke: any way round, turning slowly, half of them mirrored. Fire has a way up: `[0.06, 0, 0.5, 0]`.
+- **In and out:** `overLife`, as the smoke of `source/test/content/scene/fire.yaml` has it:
+
+```yaml
+      overLife:
+        - {at: 0, size: 0.6, color: [1, 1, 1, 0], opacity: 0}
+        - {at: 0.12, size: 0.95, color: [1, 1, 1, 0], opacity: 0.12}
+        - {at: 0.3, size: 1.5, color: [1, 1, 1, 0], opacity: 0.45}
+        - {at: 0.5, size: 2.4, color: [1, 1, 1, 0], opacity: 0.6}
+        - {at: 1, size: 3.8, color: [1, 1, 1, 0], opacity: 0}
+```
+
+A side of the texture has to divide by the frames along it, best into a power of two each. A sheet that cannot be played is refused with the
+file named in the log: no frames, more than fit, a part of one, or a rate that is no number.
+
+That scene is a camp fire and its smoke. `scripts/make-particle-sheets.py` made its sheets, in Blender 5.3.1.
+
+### The colour of fire
+
+A flame's sheet says how **hot** each place in it is, in the mask's blue, and holds no colour. The material says what a heat looks like, so one sheet is an
+orange fire, a blue one or a green one, and a colour is changed by editing a line, with the game running:
+
+```yaml
+# materials/effects/camp-fire.material.yaml, after its sheet and its texture
+heat:
+  - {at: 0.1, kelvin: 1000, nits: 5}
+  - {at: 0.35, kelvin: 1500, nits: 60}
+  - {at: 0.65, color: [1, 0.36, 0.045], nits: 170}
+  - {at: 1, color: [1, 0.6, 0.12], nits: 240}
+```
+
+- **`at`** is the heat, from 0, the flame's faintest edge, to 1, where it is hottest. Below the first stop its light falls away to none. Up to eight stops.
+- **`kelvin`** is the colour a thing so hot glows with: 1,000 a dull red, 1,900 a candle's orange, 6,500 white. Or give a **`color`**, linear, for what
+  is no black body's: a gas flame's blue, copper's green.
+- **`nits`** is how bright. The emitter's own colour multiplies it, so `[1, 1, 1, 1]` there is the flame as the ramp has it, and its last number brings it in and out.
+  Far above what the exposure shows as white, any colour goes to white: a torch's core should, a camp fire should not.
+- **`heatEnd`** is a second ramp, for a particle as it ends; each goes from the first to it over its life. With `{name: heatSpread, value: [1, 0, 0, 0]}`
+  each goes a share of the way of its own, from none to all, so that a few licks of a blue flame turn orange and the rest do not.
+- **What it hides** is apart from what it gives out: the emitter's `opacity`, over the mask's alpha. A camp fire is thick with soot, 0.8, which also keeps flames
+  that lie over one another from adding up to white; a gas flame is all but clear, 0 to 0.1.
+
+**The light it throws** is an ordinary lamp, whose colour is set beside it: take the ramp's own about its middle, or the walls glow another colour than the
+fire. With `glowsWith: <the lamp>` the emitter's light goes with the lamp's `animation`, so fire and walls swell as one.
+
+A stop with neither a colour nor a kelvin, or both, stops that do not rise, a kelvin outside 800 to 40,000, or a light that is no number is
+refused with the file named, and the flame stays as it last was.
+
 ### Outlines and masks
 
 From `source/test/content/scene/post.yaml`, a selected crate, a targeted pod (its child fin is
@@ -836,6 +934,9 @@ canopy in each outline style's shape), which the `canopy` frame holds.
   centres among the transparent draws: [particles](#particles). Blended draws are sorted by their centres, not their surfaces, so two that
   interleave can be drawn in the wrong order where they cross: [blended surfaces](#transparency). Mist behind hair, of an
   emitter that reaches about it, veils its loose strands as if it were before them.
+- A particle's picture: two frames mixed show a fast thing twice, faintly, as nothing says how it moved between them; its smoke casts no shadow; where its
+  middle is off the screen it takes the lamps of the nearest place on it; and a sheet refused for its texture is looked at again once
+  its material is saved, not the texture: [particles with pictures](#particles-with-pictures).
 - Refraction reads the opaque surfaces alone, not the transparent draws behind; the way through a
   volume is not bent again on its way out, and its thickness is the material's in metres, which a
   transform that scales the model does not scale; a local light lets through from where the surface
@@ -868,5 +969,5 @@ object ID buffer are under [Rendering](decisions.md#rendering).
 | `source/engine/render/include/jettison/render/IRenderer.h` | `SetAmbientOcclusion`, `SetBloom`, `SetDepthOfField`, `RendererOptions` |
 | `source/engine/scene/include/jettison/scene/Components.h` | `ParticleEmitterComponent`, `OutlineComponent`, `MaskComponent`, `ColourGradeComponent` |
 | `source/engine/render/src/vulkan/Renderer.cpp` | The passes, their order and recording |
-| `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `depth_of_field.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl`, `include/particle_landing.glsl` |
+| `assets/shaders/` | `glass.frag`, `particles.comp`, `particle.vert`/`.frag`, `particle_picture.frag`, `ssao*.frag`, `bloom_*.frag`, `outline*.frag`, `depth_of_field.frag`, `output.frag`, `include/post.glsl`, `include/particles.glsl`, `include/particle_landing.glsl`, `include/particle_sheet.glsl`, `include/puff_light.glsl` |
 | `source/engine/render/tests/` | `DrawBatchTests`, `ParticleTests`, `PostProcessTests`, `ColourGradeTests`, `GradeBlendTests` |

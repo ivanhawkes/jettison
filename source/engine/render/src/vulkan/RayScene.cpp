@@ -136,7 +136,8 @@ RayScene::RayScene(
       m_workers{workers}, m_structures{m_pDeviceContext, framesInFlight}, m_slots(framesInFlight)
 {
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
-	constexpr VkShaderStageFlags kTracing = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+	constexpr VkShaderStageFlags kTracing =
+	    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 	constexpr std::array<VkDescriptorSetLayoutBinding, kRayBindings> kBindings{{
 	    {kStructureBinding, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, kTracing, nullptr},
 	    {kInstanceBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, kTracing, nullptr},

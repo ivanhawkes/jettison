@@ -130,6 +130,7 @@ constexpr std::array kRules{
         .kind = Kind::Glossy,
         .path = &Render::RenderPaths::glossyReflections},
     Rule{.key = kCinematicHairKey, .name = "display.setting.cinematic_hair", .standard = kOff},
+    Rule{.key = kFineSmokeKey, .name = "display.setting.fine_smoke", .standard = kOff},
     Rule{
         .key = kPlantsKey,
         .name = "display.setting.plants",
@@ -361,6 +362,8 @@ std::optional<std::string> DisplayControl::Held(std::string_view key) const
 		           : std::nullopt;
 	if (key == kCinematicHairKey)
 		return either(m_arguments.cinematicHair);
+	if (key == kFineSmokeKey)
+		return either(m_arguments.fineSmoke);
 	if (key == kPlantsKey)
 		return m_arguments.plants
 		           ? std::optional{NameOf(Render::kPlantDetailNames, *m_arguments.plants)}
@@ -434,6 +437,7 @@ void DisplayControl::Fill(Render::RendererOptions &options) const
 	if (const std::optional<std::string> vsync = Asked(kVsyncKey))
 		options.vsync = Named(kVsyncNames, *vsync);
 	options.cinematicHair = AskedSwitch(kCinematicHairKey).value_or(false);
+	options.fineSmoke = AskedSwitch(kFineSmokeKey).value_or(false);
 	options.plants =
 	    *Named(Render::kPlantDetailNames, Asked(kPlantsKey).value_or(std::string{kPlantsOn}));
 	options.reduceFlashing = AskedSwitch(kReduceFlashingKey).value_or(false);
@@ -638,6 +642,8 @@ std::string DisplayControl::Set(
 		renderer.SetPaths(Paths());
 	else if (key == kCinematicHairKey)
 		renderer.SetCinematicHair(*AskedSwitch(key));
+	else if (key == kFineSmokeKey)
+		renderer.SetFineSmoke(*AskedSwitch(key));
 	else if (key == kPlantsKey)
 		renderer.SetPlants(*Named(Render::kPlantDetailNames, *read));
 	else if (key == kReduceFlashingKey)

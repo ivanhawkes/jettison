@@ -610,6 +610,26 @@ enum class ParticleLanding : std::uint8_t
 	Bounce,
 };
 
+// How an emitter's particles look so far through their life, from 0 to 1.
+struct ParticlePoint
+{
+	float at{0.0f};
+
+	// The diameter in metres.
+	float size{0.1f};
+
+	// rgb: linear colour, a: luminance in nits.
+	glm::vec4 color{1.0f, 1.0f, 1.0f, 0.0f};
+
+	// The share of what is behind it that it hides, at its middle.
+	float opacity{0.0f};
+
+	friend bool operator==(const ParticlePoint &, const ParticlePoint &) = default;
+};
+
+// The most points an emitter's particles go through (particles.glsl's kMostParticlePoints).
+inline constexpr std::size_t kMostParticlePoints = 6;
+
 // A particle emitter (docs/rendering-effects.md, "Particles"): sprites simulated on the GPU, born about
 // the entity's position and sent along its -Z, as a spot shines, within a cone, then slowed by drag,
 // and drawn in the transparent pass as discs facing the camera that fade towards their edges. Each
@@ -677,6 +697,14 @@ struct ParticleEmitterComponent
 	// The share of what is behind it that it hides, at its middle: 0 adds light alone, as a flame.
 	float opacity{0.0f};
 
+	// Two to kMostParticlePoints points of its life in place of the size, the colours and the opacity
+	// above, each mixed into the next; empty for those.
+	std::vector<ParticlePoint> overLife;
+
+	// The picture each is drawn with, a material of the `particle` program (docs/rendering-effects.md,
+	// "Particles with pictures"); empty for a round dot.
+	std::string material;
+
 	// The share of the light on it that it scatters, by colour: 0 for one that is not lit.
 	glm::vec3 albedo{0.0f};
 
@@ -699,6 +727,11 @@ struct ParticleEmitterComponent
 	// id for it; the entity is runtime state, as an orbit camera's target is.
 	std::string frameId;
 	entt::entity frame{entt::null};
+
+	// The light whose flicker and colour what they give off goes with, as MeshComponent::glowsWith,
+	// null for none: a fire's flames and the lamp that is its light swell as one.
+	std::string glowsWithId;
+	entt::entity glowsWith{entt::null};
 };
 
 // A mesh outlined on the screen, and every mesh under it, as one shape (docs/rendering-effects.md,

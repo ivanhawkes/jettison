@@ -306,6 +306,12 @@ class MaterialCache
 	    const std::string &virtualPath, const Model &model, double time,
 	    std::vector<glm::vec4> &parameters, double pixelsPerUnit, double castPixelsPerUnit = 0.0);
 
+	// Where in the frame's material buffer the block of a particle emitter's material is
+	// (ProgramDefinition::particles), placed once a frame, its textures wanted whole: nothing while it
+	// or one of them is loading for the first time, and after it failed, which is logged once.
+	std::optional<std::uint32_t> ResolvePicture(
+	    const std::string &virtualPath, double time, std::vector<glm::vec4> &parameters);
+
 	// A draw's own binding, with a block of its own, where the material it draws names one of the
 	// places it shows a screen at: that of the named material, or with none of the one library material
 	// its model has. Null where it names none, and for a model of several materials, logged once if one
@@ -503,6 +509,11 @@ class MaterialCache
 		// Its blend is ProgramBlend::Masked, so its shadow samples its base colour.
 		bool masked{false};
 
+		// Its program's ProgramDefinition::particles; and that an emitter which names another's was
+		// logged.
+		bool particles{false};
+		bool refusedByEmitter{false};
+
 		// What its definition cuts it out by (Geometry::CutOutOf), or 0.
 		std::uint64_t cutOut{0};
 
@@ -587,6 +598,9 @@ class MaterialCache
 	// Whether every one of a material's pipelines is made, waited for where the cache is settled;
 	// throws for one that could not be.
 	bool AllMade(std::span<const PipelineRef> asked) const;
+
+	// Whether a particle's sheet divides a texture's sides into frames of whole texels.
+	static bool HoldsFrames(const Geometry::ResolvedMaterial &material, const TextureResource &texture);
 
 	// Resolves a named material again if its definition moved, and takes its textures' elements as
 	// they are now. False while it cannot be drawn yet, or at all.

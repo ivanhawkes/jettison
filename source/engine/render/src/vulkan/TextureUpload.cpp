@@ -18,8 +18,9 @@ namespace Jettison::Render
 namespace
 {
 // The stages that sample a texture: those the texture table is bound for, and the output pass's.
-constexpr VkPipelineStageFlags2 kSampledBy =
-    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+constexpr VkPipelineStageFlags2 kSampledBy = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
+                                             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                                             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 
 
 VkImageMemoryBarrier2 WholeImage(const ImageCopy &copy, VkImageLayout from, VkImageLayout to)

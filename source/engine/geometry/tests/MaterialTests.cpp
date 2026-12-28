@@ -469,6 +469,100 @@ TEST_CASE("Material: a material uses a program's variant where it moves a parame
 }
 
 
+// Against the colours of black bodies as Mitchell Charity tabulates them for sRGB.
+TEST_CASE("Material: a black body glows from red through white to blue")
+{
+	const auto near = [](float kelvin, glm::vec3 color)
+	{
+		CAPTURE(kelvin);
+		const glm::vec3 found = BlackBodyColor(kelvin);
+		for (glm::length_t channel = 0; channel < 3; ++channel)
+			CHECK(found[channel] == doctest::Approx(color[channel]).epsilon(0.05).scale(1.0));
+	};
+	near(1000.0f, {1.0f, 0.04f, 0.0f});
+	near(2000.0f, {1.0f, 0.25f, 0.006f});
+	near(6500.0f, {1.0f, 0.95f, 0.98f});
+	near(10000.0f, {0.6f, 0.71f, 1.0f});
+}
+
+
+TEST_CASE("Material: a particle's sheet is whole frames that fit in it, and shows a picture")
+{
+	const ProgramDefinition program = ReadProgram(
+	    Jettison::Core::ReadTextFile(
+	        std::filesystem::path{JETTISON_ASSET_SOURCE_DIR} / "shaders" / "particle.program.yaml"),
+	    "particle.program.yaml");
+	CHECK(program.particles);
+	const auto resolve = [&](const std::string &sheet, const std::string &slot = "mask")
+	{
+		std::string text =
+		    "version: 1\nprogram: particle\nparameters:\n  - {name: sheet, value: " + sheet + "}\n";
+		if (!slot.empty())
+			text += "textures:\n  - {slot: " + slot + ", path: textures/puff-mask.png}\n";
+		return ResolveMaterial(program, ReadMaterial(text, "puff.material.yaml"), "puff.material.yaml");
+	};
+	CHECK(resolve("[8, 8, 64, 0]").parameters[0] == glm::vec4{8.0f, 8.0f, 64.0f, 0.0f});
+	CHECK_NOTHROW(resolve("[8, 8, 61, 0.5]", "color"));
+	for (const char *sheet :
+	     {"[8, 8, 0, 0]", "[0, 8, 8, 0]", "[8, 8, 65, 0]", "[8, 8, 1000000, 0]", "[2.5, 2, 4, 0]",
+	      "[8, 8, 7.5, 0]", "[8, 8, 64, .nan]", "[8, 8, 64, -1]", "[.inf, 8, 64, 0]"})
+	{
+		CAPTURE(sheet);
+		CHECK_THROWS_WITH_AS(resolve(sheet), doctest::Contains("puff.material.yaml"), FormatError);
+	}
+	CHECK_THROWS_WITH_AS(
+	    resolve("[8, 8, 64, 0]", ""), doctest::Contains("neither a mask nor a color"), FormatError);
+
+	// What each heat looks like: between the stops by their light, from none below the first.
+	const auto heated = [&](const std::string &heat)
+	{
+		return ResolveMaterial(
+		    program,
+		    ReadMaterial(
+		        "version: 1\nprogram: particle\ntextures:\n  - {slot: mask, path: "
+		        "textures/puff-mask.png}\n" +
+		            heat,
+		        "flame.material.yaml"),
+		    "flame.material.yaml");
+	};
+	CHECK(heated("").heat.empty());
+	CHECK(heated("").parameters[2].y == 0.0f);
+	const ResolvedMaterial flame = heated(
+	    "heat:\n  - {at: 0.2, color: [1, 0, 0], nits: 30}\n  - {at: 1, color: [1, 1, 0], nits: 100}\n");
+	REQUIRE(flame.heat.size() == 2 * kHeatSteps);
+	CHECK(flame.parameters[2].y == 1.0f);
+	CHECK(flame.heat[0] == glm::vec4{0.0f});
+	CHECK(flame.heat[1].r == doctest::Approx(10.0));
+	CHECK(flame.heat[3].r == doctest::Approx(30.0));
+	CHECK(flame.heat[9].r == doctest::Approx(65.0));
+	CHECK(flame.heat[9].g == doctest::Approx(50.0));
+	CHECK(flame.heat[15] == glm::vec4{100.0f, 100.0f, 0.0f, 0.0f});
+	CHECK(
+	    std::equal(
+	        flame.heat.begin(), flame.heat.begin() + kHeatSteps, flame.heat.begin() + kHeatSteps));
+	const ResolvedMaterial burner = heated(
+	    "heat:\n  - {at: 1, color: [0, 0, 1], nits: 9}\nheatEnd:\n  - {kelvin: 2000, nits: 9}\n");
+	CHECK(burner.heat[kHeatSteps - 1] == glm::vec4{0.0f, 0.0f, 9.0f, 0.0f});
+	CHECK(burner.heat.back() == glm::vec4{BlackBodyColor(2000.0f) * 9.0f, 0.0f});
+	for (const char *heat :
+	     {"heat:\n  - {at: 1.5, kelvin: 1900, nits: 9}\n",
+	      "heat:\n  - {at: .nan, kelvin: 1900, nits: 9}\n",
+	      "heat:\n  - {at: 0.5, kelvin: 1900, nits: 9}\n  - {at: 0.5, kelvin: 2000, nits: 9}\n",
+	      "heat:\n  - {nits: 9}\n", "heat:\n  - {kelvin: 1900, color: [1, 1, 1], nits: 9}\n",
+	      "heat:\n  - {kelvin: 20, nits: 9}\n", "heat:\n  - {kelvin: 1900, nits: -1}\n",
+	      "heat:\n  - {color: [1, .inf, 0], nits: 1}\n", "heatEnd:\n  - {kelvin: 1900, nits: 9}\n"})
+	{
+		CAPTURE(heat);
+		CHECK_THROWS_WITH_AS(heated(heat), doctest::Contains("flame.material.yaml"), FormatError);
+	}
+
+	// What the renderer reads by place is held to its places.
+	CHECK_THROWS_WITH_AS(
+	    ReadProgram("version: 1\nparticles: true\n", "bare.program.yaml"),
+	    doctest::Contains("'bare.program.yaml'"), FormatError);
+}
+
+
 TEST_CASE("Material: resolving binds parameters and textures in the program's order")
 {
 	const ProgramDefinition program = ReadProgram(kProgram, "lit.program.yaml");

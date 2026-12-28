@@ -145,6 +145,10 @@ struct ProgramDefinition
 	// (<program>_prepass); it is then lit where its object is the one the prepass left, and marks no
 	// stencil.
 	bool laysDepth{false};
+
+	// It is a particle's picture and no mesh's: a sheet of frames (particle_sheet.glsl), which the
+	// renderer draws an emitter's particles by with programs of its own.
+	bool particles{false};
 	ProgramHit hit{ProgramHit::Plain};
 	std::vector<ProgramParameter> parameters;
 	std::vector<ProgramTexture> textures;
@@ -194,6 +198,21 @@ struct AnimatedParameter
 	glm::vec4 to{1.0f};
 };
 
+// The light of one heat in a particle's sheet (docs/rendering-effects.md, "The colour of fire"): its
+// colour, linear, or a black body's of so many kelvin, and its brightness.
+struct HeatStop
+{
+	// The heat, from 0, none, to 1, the most in the sheet.
+	float at{1.0f};
+	std::optional<glm::vec3> color;
+	std::optional<float> kelvin;
+	float nits{0.0f};
+};
+
+// The even heats a ramp of stops is worked out at for the shader, and the most stops one has.
+inline constexpr std::size_t kHeatSteps = 16;
+inline constexpr std::size_t kMostHeatStops = 8;
+
 // materials/<class>/<name>.material.yaml.
 struct MaterialDefinition
 {
@@ -205,6 +224,11 @@ struct MaterialDefinition
 	// The role of the mesh's colour set the program multiplies by; kDefaultColorRole when
 	// empty.
 	std::string vertexColor;
+
+	// Of a particle's picture alone: what each heat in its sheet looks like as a particle begins, and
+	// as it ends, which is the same for none.
+	std::vector<HeatStop> heat;
+	std::vector<HeatStop> heatEnd;
 };
 
 // Registers what a material or program file holds, as reading or writing one does. Safe to call again.
@@ -213,6 +237,10 @@ void RegisterMaterialTypes();
 // Registers Math::Wave for the files that name one, a material's and a scene's, under "Math.Wave", once
 // however often it is called.
 void RegisterWave();
+
+// The colour a black body of so many kelvin glows with, linear, its brightest channel 1; what lies
+// outside the display's colours is brought to their edge.
+glm::vec3 BlackBodyColor(float kelvin);
 
 // Read and written through Serialise::YamlArchive; reading also checks what the format alone does
 // not: a program is named, names are not repeated, periods are positive, a program is within the
@@ -295,6 +323,10 @@ struct ResolvedMaterial
 	// The program's variants it uses, one bit each in the program's order (ProgramVariant).
 	std::uint32_t variants{0};
 	ProgramHit hit{ProgramHit::Plain};
+
+	// Its heats' light in nits, linear, at kHeatSteps even heats from none to the most: as a particle
+	// begins, then as it ends. Empty for a material that names none.
+	std::vector<glm::vec4> heat;
 
 	// Its binding's path is empty and its fallback Black, whatever the slot's is, so whatever reads the
 	// material without a draw's own screen reads it off.

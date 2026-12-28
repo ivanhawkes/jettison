@@ -292,6 +292,20 @@ struct GpuParticle
 };
 static_assert(sizeof(GpuParticle) == 32);
 
+// The points an emitter's particles go through at the most: Scene::kMostParticlePoints (Particles.cpp).
+inline constexpr std::size_t kGpuParticlePoints = 6;
+
+// How an emitter's particles look so far through their life, std430: particles.glsl's ParticlePoint.
+struct GpuParticlePoint
+{
+	// rgb: linear colour, a: luminance in nits.
+	glm::vec4 color{0.0f};
+
+	// x: how far through, from 0 to 1, y: the diameter, z: the opacity.
+	glm::vec4 look{0.0f};
+};
+static_assert(sizeof(GpuParticlePoint) == 32);
+
 // One emitter this frame, std430: particles.glsl's Emitter. Render::ParticlePool (render/Particles.h)
 // fills it.
 struct GpuEmitter
@@ -314,7 +328,8 @@ struct GpuEmitter
 	// xyz: the emitter's velocity in the frame, w: the lifetime's jitter.
 	glm::vec4 inherited{0.0f};
 
-	// x, y: the diameter at birth and death, z: the stretch in seconds, w: the opacity.
+	// x, y: the diameter at birth and death, z: the stretch in seconds, w: the opacity, the most of its
+	// points' where it has them.
 	glm::vec4 shape{0.0f};
 	glm::vec4 colorStart{0.0f};
 	glm::vec4 colorEnd{0.0f};
@@ -339,9 +354,17 @@ struct GpuEmitter
 	// x: the first birth's serial number, y: the seed, z: 1 when the slots are to be emptied first, w:
 	// the bits of the float seconds the slots no birth reaches are stepped by.
 	glm::uvec4 spawn{0u};
+
+	// x: how many points its look goes through, 0 for the two ends above, y: where its picture's
+	// material is in the frame's, z: 1 when it has one, w: 1 when its light is worked out at each
+	// pixel; the last three the renderer's.
+	glm::uvec4 picture{0u};
+	std::array<GpuParticlePoint, kGpuParticlePoints> points{};
 };
-static_assert(sizeof(GpuEmitter) == 272);
+static_assert(sizeof(GpuEmitter) == 480);
 static_assert(offsetof(GpuEmitter, origin) == 64);
 static_assert(offsetof(GpuEmitter, layering) == 208);
 static_assert(offsetof(GpuEmitter, slots) == 240);
+static_assert(offsetof(GpuEmitter, picture) == 272);
+static_assert(offsetof(GpuEmitter, points) == 288);
 } // namespace Jettison::Render

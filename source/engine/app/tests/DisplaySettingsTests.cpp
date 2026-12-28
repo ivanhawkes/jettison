@@ -135,6 +135,11 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	CHECK_FALSE(run.Of(kCinematicHairKey).restart);
 	CHECK(run.Of(kCinematicHairKey).current == "true");
 
+	CHECK_FALSE(run.renderer.fineSmoke);
+	set(kFineSmokeKey, "true");
+	CHECK(run.renderer.fineSmoke);
+	CHECK_FALSE(run.Of(kFineSmokeKey).restart);
+
 	// Plants grow until the player turns them off, and in three amounts.
 	CHECK(run.renderer.plants == Render::PlantDetail::On);
 	CHECK(run.Of(kPlantsKey).choices.size() == 3);
@@ -168,6 +173,7 @@ TEST_CASE("Display settings: each set is the run's at once, or says it takes a r
 	CHECK(next.display.FrameLimit() == 72.5);
 	CHECK_FALSE(next.options.paths.meshlets);
 	CHECK(next.options.cinematicHair);
+	CHECK(next.options.fineSmoke);
 	CHECK(next.options.plants == Render::PlantDetail::Off);
 	CHECK(next.options.reduceFlashing);
 	CHECK(next.options.geometryBudget == std::uint64_t{512} << 20);

@@ -60,6 +60,7 @@ enum class Usage
 	StorageReadBuild,       // ... read as the geometry an acceleration structure is built from
 	StructuresWrite,        // the acceleration structures built or refitted, and read as they are
 	StructuresReadFragment, // ... traced against by a fragment shader
+	StructuresReadGraphics, // ... by a vertex and a fragment shader both
 	StructuresReadCompute,  // ... by a compute shader
 	TransferRead,           // copied from
 	TransferWrite,          // copied or filled into

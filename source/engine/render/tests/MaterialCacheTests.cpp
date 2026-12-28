@@ -436,6 +436,78 @@ TEST_CASE("MaterialCache: a variant whose pipeline fails to build leaves the mat
 }
 
 
+TEST_CASE(
+    "MaterialCache: a particle's picture is placed without a model, and one it cannot show is refused")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	const std::filesystem::path root = std::filesystem::temp_directory_path() /
+	                                   ("jettison-particle-picture-" + std::to_string(::getpid()));
+	WriteProbe(root);
+	const auto sheet = [&](const char *path, const std::string &across, const std::string &texture)
+	{
+		WriteText(
+		    root / path, "version: 1\nprogram: particle\nparameters:\n  - {name: sheet, value: [" +
+		                     across + ", 1, 2, 0]}\ntextures:\n  - {slot: color, path: " + texture +
+		                     "}\n");
+	};
+	const std::string grid = "textures/debug/floor-grid/floor-grid-color.ktx2";
+	sheet("materials/puff.material.yaml", "2", grid);
+	sheet("materials/uneven.material.yaml", "3", grid);
+	sheet("materials/gone.material.yaml", "2", "textures/none-color.ktx2");
+	WriteText(root / kMaterial, Material(grid));
+
+	Vfs::FileSystem files;
+	files.AddMount({"engine", std::filesystem::path{JETTISON_ENGINE_ASSET_DIR}, false});
+	files.AddMount({"base", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
+	files.AddMount({"probe", root, false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	const ProbeLayouts layouts{device};
+	layouts.Init(materials);
+	const auto settle = [&](const char *path)
+	{
+		for (int attempt = 0; attempt < 100; ++attempt)
+		{
+			manager.Update();
+			if (materials.Prefetch(path))
+				return true;
+		}
+		return false;
+	};
+
+	std::vector<glm::vec4> parameters(3);
+	CHECK_FALSE(materials.ResolvePicture("materials/puff.material.yaml", 0.0, parameters));
+	REQUIRE(settle("materials/puff.material.yaml"));
+	const auto placed = materials.ResolvePicture("materials/puff.material.yaml", 0.0, parameters);
+	REQUIRE(placed);
+	CHECK(*placed == 3);
+	CHECK(parameters.size() > 3);
+
+	// A sheet of three across does not divide the texture, one is not there, and a mesh's is no
+	// picture: each is settled, so nothing waits on it, and places nothing.
+	const std::size_t before = parameters.size();
+	for (const char *path :
+	     {"materials/uneven.material.yaml", "materials/gone.material.yaml", kMaterial})
+	{
+		CAPTURE(path);
+		REQUIRE(settle(path));
+		CHECK_FALSE(materials.ResolvePicture(path, 0.0, parameters));
+	}
+	CHECK(materials.Failed("materials/uneven.material.yaml"));
+	CHECK(parameters.size() == before);
+
+	std::filesystem::remove_all(root);
+}
+
+
 TEST_CASE("MaterialCache: a texture loads its coarsest levels, and its finer ones as a draw nears it")
 {
 	const TestDevice device;

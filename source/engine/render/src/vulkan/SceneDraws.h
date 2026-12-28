@@ -192,6 +192,11 @@ void CollectDraws(
     const entt::registry &registry, const glm::dvec3 &camera, const Scene::LightMoment &moment,
     float fadeStep, ModelCache &models, Jobs::WorkerPool &workers, DrawCollection &collection);
 
+// What a mesh's glow, or a particle's, is scaled by for the light it goes with: rgb: the light's colour
+// against the one the scene gives it, a: its share. As it is, for no light.
+glm::vec4 GlowWith(
+    const entt::registry &registry, entt::entity entity, const Scene::LightMoment &moment);
+
 // Whether an entity is under a stand-in (Scene::StandInComponent), and not one itself.
 bool StoodInFor(const entt::registry &registry, entt::entity entity);
 

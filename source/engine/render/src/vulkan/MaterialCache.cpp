@@ -54,6 +54,9 @@ using namespace glm;
 #define JETTISON_ALPHA_TEST_LAYOUT
 #include "alpha_test.glsl"
 #undef JETTISON_ALPHA_TEST_LAYOUT
+#define JETTISON_PARTICLE_SHEET_LAYOUT
+#include "particle_sheet.glsl"
+#undef JETTISON_PARTICLE_SHEET_LAYOUT
 } // namespace Glsl
 
 // A material block's slot indices go four to a vec4 (assets/shaders/include/material_block.glsl).
@@ -763,6 +766,8 @@ const MaterialCache::Binding *MaterialCache::Resolve(
 	{
 		try
 		{
+			if (material.particles)
+				throw std::runtime_error("it is a particle's picture");
 			if (made)
 				bound.sets = Geometry::ResolveSets(
 				    material.resolved, model.m_texCoordRoles, model.m_colorRoles, virtualPath);
@@ -805,6 +810,49 @@ const MaterialCache::Binding *MaterialCache::Resolve(
 }
 
 
+std::optional<std::uint32_t> MaterialCache::ResolvePicture(
+    const std::string &virtualPath, double time, std::vector<glm::vec4> &parameters)
+{
+	NamedMaterial &material = Named(virtualPath);
+	if (!Refresh(virtualPath, material))
+		return std::nullopt;
+	if (!material.particles)
+	{
+		if (!std::exchange(material.refusedByEmitter, true))
+			Core::Log(
+			    Core::Severity::Warning, kRender,
+			    "material '{}' draws no particles: its program, '{}', is a mesh's", virtualPath,
+			    material.program);
+		return std::nullopt;
+	}
+	for (const Resource::Held<TextureResource> &held : material.textures)
+		if (const TextureResource *pTexture =
+		        held.Handle().IsNull() ? nullptr : m_resources.TryGet(held.Handle());
+		    pTexture != nullptr && pTexture->pStream)
+		{
+			pTexture->pStream->wanted = 0;
+			pTexture->pStream->lastWant = m_frame;
+		}
+	const auto offset = static_cast<std::uint32_t>(parameters.size());
+	AppendBlock(material.slots, {}, material.resolved, time, parameters);
+	parameters.insert(parameters.end(), material.resolved.heat.begin(), material.resolved.heat.end());
+	return offset;
+}
+
+
+bool MaterialCache::HoldsFrames(
+    const Geometry::ResolvedMaterial &material, const TextureResource &texture)
+{
+	const glm::uvec2 size =
+	    texture.pStream
+	        ? glm::
+	              uvec2{texture.pStream->pSource->levels.width, texture.pStream->pSource->levels.height}
+	        : glm::uvec2{texture.data.width, texture.data.height};
+	const glm::uvec2 frames{material.parameters.at(Glsl::kParticleSheet)};
+	return size.x % frames.x == 0 && size.y % frames.y == 0;
+}
+
+
 bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &material)
 {
 	// A reload in flight keeps the last value Ready, so Loading and Failed are a first load's.
@@ -838,7 +886,9 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 			// its SPIR-V mid-edit), before any texture is loaded or released, so a failure cannot
 			// strand the handles taken before it or leave the material holding ones it gave back.
 			std::vector<PipelineRef> asked;
-			const Binding pipelines = Pipelines(definition.program, program, resolved, asked);
+			const Binding pipelines = program.definition.particles
+			                              ? Binding{}
+			                              : Pipelines(definition.program, program, resolved, asked);
 			const bool made = AllMade(asked);
 			for (const std::string &path : resolved.textures)
 				if (!path.empty() && !Vfs::FileSystem::IsValidPath(path))
@@ -863,6 +913,8 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 				material.asked = std::move(asked);
 				material.made = made;
 				material.streams = program.definition.streams;
+				material.particles = program.definition.particles;
+				material.refusedByEmitter = false;
 				material.masked = Geometry::BlendOf(program.definition, material.resolved.variants) ==
 				                  Geometry::ProgramBlend::Masked;
 				const std::optional<Geometry::CutOut> cutOut = Geometry::CutOutOf(definition);
@@ -907,8 +959,19 @@ bool MaterialCache::Refresh(const std::string &virtualPath, NamedMaterial &mater
 
 		// A texture that failed (the resource manager said why) draws as its slot's fallback until a
 		// reload fixes it.
-		if (status == Resource::Status::Ready)
-			slots[slot] = SlotWord(*m_resources.TryGet(texture));
+		const TextureResource *pLoaded =
+		    status == Resource::Status::Ready ? m_resources.TryGet(texture) : nullptr;
+		if (material.particles && (pLoaded == nullptr || !HoldsFrames(material.resolved, *pLoaded)))
+		{
+			const glm::vec4 &sheet = material.resolved.parameters[Glsl::kParticleSheet];
+			fail(
+			    std::runtime_error{std::format(
+			        "its texture '{}' does not hold {} by {} frames of whole texels",
+			        material.resolved.textures[slot], sheet.x, sheet.y)});
+			return false;
+		}
+		if (pLoaded != nullptr)
+			slots[slot] = SlotWord(*pLoaded);
 	}
 	material.slots = slots;
 	material.binding = material.pipelines;

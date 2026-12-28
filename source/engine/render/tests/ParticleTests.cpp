@@ -24,6 +24,7 @@ using namespace glm;
 #include "particles.glsl"
 vec4 SurfaceAt(vec3 at);
 #include "particle_landing.glsl"
+#include "particle_sheet.glsl"
 } // namespace Glsl
 
 using namespace Jettison::Render;
@@ -54,9 +55,13 @@ constexpr double kPixel = 2.0 / 960.0;
 
 Glsl::Emitter ToShader(const GpuEmitter &emitter)
 {
-	return {emitter.frameToRender, emitter.origin, emitter.previous,   emitter.axis,     emitter.motion,
-	        emitter.inherited,     emitter.shape,  emitter.colorStart, emitter.colorEnd, emitter.albedo,
-	        emitter.layering,      emitter.pull,   emitter.slots,      emitter.spawn};
+	Glsl::Emitter shader{emitter.frameToRender, emitter.origin,    emitter.previous, emitter.axis,
+	                     emitter.motion,        emitter.inherited, emitter.shape,    emitter.colorStart,
+	                     emitter.colorEnd,      emitter.albedo,    emitter.layering, emitter.pull,
+	                     emitter.slots,         emitter.spawn,     emitter.picture,  {}};
+	for (std::size_t point = 0; point < emitter.points.size(); ++point)
+		shader.points[point] = {emitter.points[point].color, emitter.points[point].look};
+	return shader;
 }
 
 
@@ -1199,4 +1204,118 @@ TEST_CASE("Particles: a slot's serial number is that of its last birth, as its r
 				CHECK(Glsl::SerialOf(shader, slot) == held[slot]);
 	}
 	CHECK(held[0] >= 10);
+}
+
+
+TEST_CASE(
+    "Particles: an emitter with points of its life mixes each into the next, and reaches as its widest")
+{
+	ParticlePool pool{256};
+	ParticleEmitterComponent smoke;
+	smoke.capacity = 8;
+	smoke.burst = 1;
+	smoke.size = {90.0f, 90.0f};
+	smoke.overLife = {
+	    {0.0f, 0.5f, {1.0f, 0.5f, 0.0f, 100.0f}, 0.0f},
+	    {0.25f, 1.5f, {0.0f, 0.5f, 1.0f, 0.0f}, 0.6f},
+	    {0.75f, 4.0f, {0.0f, 0.5f, 1.0f, 0.0f}, 0.2f},
+	    {1.0f, 2.0f, {0.0f, 0.0f, 0.0f, 0.0f}, 0.0f}};
+	const auto draws = Step(pool, {At(1, smoke, {})}, 0.0);
+	REQUIRE(draws.size() == 1);
+	CHECK(draws[0].gpu.picture.x == 4);
+
+	// The most any hides sorts it, and the widest is how far it reaches, whatever the two ends say.
+	CHECK(draws[0].gpu.shape.w == 0.6f);
+	CHECK(draws[0].gpu.layering.x == 1.0f);
+	CHECK(draws[0].bounds.radius < 10.0);
+	CHECK(draws[0].bounds.radius >= 2.0);
+
+	const Glsl::Emitter shader = ToShader(draws[0].gpu);
+	for (const Jettison::Scene::ParticlePoint &point : smoke.overLife)
+	{
+		const Glsl::ParticlePoint look = Glsl::ParticleLookAt(shader, point.at);
+		CHECK(look.look.y == Approx(point.size));
+		CHECK(look.look.z == Approx(point.opacity));
+		CHECK(look.color.a == Approx(point.color.a));
+	}
+	CHECK(Glsl::ParticleLookAt(shader, 0.125f).look.y == Approx(1.0f));
+	CHECK(Glsl::ParticleLookAt(shader, 0.125f).color.a == Approx(50.0f));
+	CHECK(Glsl::ParticleLookAt(shader, 0.5f).look.z == Approx(0.4f));
+}
+
+
+TEST_CASE("Particles: a sheet's frames run one into the next, once over a life or round and round")
+{
+	// Once: the first at birth, the last at death, and never a step greater than the time is.
+	const glm::vec4 once{8.0f, 8.0f, 64.0f, 0.0f};
+	const auto at = [](const Glsl::SheetFrames &frames, std::uint32_t count)
+	{
+		CHECK(frames.first < count);
+		CHECK(frames.second < count);
+		CHECK((frames.second == (frames.first + 1) % count || frames.second == frames.first));
+		return static_cast<float>(frames.first) + frames.share;
+	};
+	CHECK(at(Glsl::SheetFramesAt(once, 0.0f, 9.0f, 0.7f), 64) == 0.0f);
+	CHECK(at(Glsl::SheetFramesAt(once, 1.0f, 9.0f, 0.7f), 64) == 63.0f);
+	for (int step = 0; step <= 1000; ++step)
+	{
+		const float life = static_cast<float>(step) / 1000.0f;
+		CHECK(
+		    at(Glsl::SheetFramesAt(once, life, 0.0f, 0.0f), 64) == Approx(life * 63.0f).epsilon(1e-4));
+	}
+
+	// Round: the last runs into the first.
+	const glm::vec4 round{4.0f, 2.0f, 7.0f, 0.5f};
+	float last = at(Glsl::SheetFramesAt(round, 0.0f, 0.0f, 0.25f), 7);
+	CHECK(last == Approx(1.75f));
+	for (int step = 1; step <= 1000; ++step)
+	{
+		const float now =
+		    at(Glsl::SheetFramesAt(round, 0.0f, static_cast<float>(step) * 0.004f, 0.25f), 7);
+		CHECK(std::fmod(now - last + 7.0f, 7.0f) == Approx(0.014f).epsilon(0.02));
+		last = now;
+	}
+
+	// A plain picture is its one frame.
+	const Glsl::SheetFrames plain = Glsl::SheetFramesAt({1.0f, 1.0f, 1.0f, 0.0f}, 0.5f, 3.0f, 0.9f);
+	CHECK(plain.first == 0);
+	CHECK(plain.second == 0);
+}
+
+
+TEST_CASE("Particles: no texel of a sheet's frame is read from its neighbour, at any level")
+{
+	const glm::vec4 sheet{8.0f, 4.0f, 32.0f, 0.0f};
+	const glm::vec2 texels{64.0f};
+	for (const float framesAPixel : {0.0001f, 0.01f, 0.03f, 0.2f, 5.0f})
+	{
+		const float level = Glsl::SheetLevel(texels.x, framesAPixel, 0.0f);
+		CAPTURE(level);
+		CHECK(level >= 0.0f);
+
+		// The coarser of the levels mixed still has a block of its own to a frame.
+		const float coarse = std::exp2(std::ceil(level));
+		CHECK(texels.x / coarse >= Glsl::kLeastFrameTexels);
+		for (const std::uint32_t frame : {0u, 7u, 13u, 31u})
+			for (const float within : {0.0f, 0.3f, 1.0f})
+			{
+				const glm::vec2 read =
+				    Glsl::SheetCoordinate(
+				        sheet, frame, glm::vec2{within, 1.0f - within}, texels, level) *
+				    glm::vec2{sheet};
+				const glm::vec2 cell{static_cast<float>(frame % 8u), static_cast<float>(frame / 8u)};
+				const float half = 0.5f * coarse / texels.x;
+				CHECK(glm::all(glm::greaterThanEqual(read, cell + half - 1.0e-5f)));
+				CHECK(glm::all(glm::lessThanEqual(read, cell + 1.0f - half + 1.0e-5f)));
+			}
+	}
+
+	// No finer than what has streamed in, and no coarser than a block a frame for that.
+	CHECK(Glsl::SheetLevel(64.0f, 0.0001f, 2.5f) == 2.5f);
+	CHECK(Glsl::SheetLevel(64.0f, 0.0001f, 9.0f) == 4.0f);
+
+	// Flown into, a puff is gone by its middle and whole its own radius off.
+	CHECK(Glsl::ParticleNearFade(-1.0f, 2.0f) == 0.0f);
+	CHECK(Glsl::ParticleNearFade(1.0f, 2.0f) == 0.5f);
+	CHECK(Glsl::ParticleNearFade(3.0f, 2.0f) == 1.0f);
 }

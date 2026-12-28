@@ -1446,6 +1446,22 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   covers what is behind it, unblended and with its back faces culled, since what it lets through is
   already in what it draws; the copy is of the opaque surfaces alone, as the Sample Viewer's is.
   [Refraction](rendering-effects.md#refraction)
+- **A particle's picture is a material, lit once a puff** (2026-12-28, J145a). A material file, as any surface has, so a sheet is named,
+  cooked, loaded and streamed as other textures are, and the emitter gains one line. Its light is a mean and a slope at the
+  puff's middle, worked out in the vertex stage: 3.35 ms for twenty large puffs at 2560 × 1440 on the 5060 Ti, against 8.14
+  at each pixel, which is kept for `--best` and good hardware. The four corners' light, interpolated, was tried and left: a lamp in a
+  large puff fell between them, and one beside it showed the quad's diagonal. The slope is read as a square and
+  not a line, which goes below nothing on the side away from a lamp and was cut off at an edge where the compressed normals' blocks
+  showed. The mask keeps the glow's square root for the same reason: one step in 255 of a bright flame shows on
+  a night sky; a flame 16 pixels high loses 5 % of its light by it. Two frames are mixed, with no motion vectors
+  between them. [Particles with pictures](rendering-effects.md#particles-with-pictures)
+- **A flame's sheet holds heat, and its material the colour** (2026-12-28, J145a), so that one sheet burns orange, blue or green
+  by a line an artist edits as the game runs. A ramp's stops are worked out at sixteen even heats as it is loaded and follow the material's
+  parameters, so a pixel reads two of them, or four to blend in the ramp of a particle's end, whatever the stops. A strip of
+  a texture was built first and left: a picture to keep in step with a flame, and a slot, for sixteen colours. A black body of
+  1,900 K is a deep orange in the display's own colours, so the pale foot of a flame is given as a colour. What a flame hides is apart from what it
+  gives out: flames that only add go to white, or to pink, where they lie over one another.
+  [The colour of fire](rendering-effects.md#the-colour-of-fire)
 - **A smoky emitter is sorted on the GPU, and a soft one puts the transparent draws after the
   opaque pass** (2026-12-12, J24). An emitter is sorted when its opacity is above 0, with no switch
   of its own: one of light alone needs no order, and one that hides what is behind it is wrong
