@@ -129,6 +129,18 @@ bool MeshletInCut(MeshletCullEntry meshlet, MeshletGroupEntry group, MeshletGrou
 const uint kMeshletCutNow = 1u;
 const uint kMeshletCutBefore = 2u;
 
+// The share of the dither's range (fade_in.glsl) a meshlet in those cuts draws, of the instance's from x to y: one in
+// one of the two alone that its model cross-fades between draws that cut's, the cut now up to how far the change has
+// faded in, and the cut before it the rest. One in both, or of no meshlets, is as the instance.
+vec2 CutShare(vec2 share, float cutFade, uint cuts)
+{
+	if (cuts == kMeshletCutNow)
+		share.y = min(share.y, cutFade);
+	else if (cuts == kMeshletCutBefore)
+		share.x = cutFade;
+	return share;
+}
+
 // The group as it was resident before the model's last pages came.
 MeshletGroupEntry MeshletGroupBefore(MeshletGroupEntry group)
 {

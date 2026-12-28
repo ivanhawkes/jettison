@@ -19,6 +19,7 @@
 #include "temporal.glsl"
 #include "vertex_reads.glsl"
 #endif
+#include "prepass_instance.glsl"
 
 // The opaque depth prepass's colour (docs/rendering.md, "The frame"): beside the depth, each
 // surface's view-space normal, which ambient occlusion reads, and its object's ID, which the outlines
@@ -32,14 +33,10 @@
 // (alpha_test.glsl): its movement alone, the one target.
 // Built with WHOLE as plant_prepass, for what is never faded and so needs no pixel tested (plant.vert).
 layout(location = 2) in vec3 fragViewNormal;
-layout(location = 1) flat in uint fragObject;
+// Its object ID, its history and its share of the dither's range (prepass_instance.glsl).
+layout(location = 1) flat in uint fragInstance;
 #ifdef ALPHA_TEST
 layout(location = 0) in vec4 fragColor;
-#endif
-// The share of the dither's range the draw draws, which leaves out the pixels the opaque pass will
-// (fade_in.glsl).
-#ifndef WHOLE
-layout(location = 14) flat in vec2 fragFade;
 #endif
 
 // A float that holds the ID as a whole number, exact to 2^24.
@@ -56,7 +53,6 @@ layout(location = 1) out vec2 outObject;
 #endif
 #ifndef OBJECT_ID
 layout(location = 3) in vec3 fragMoved;
-layout(location = 4) flat in float fragFrames;
 layout(location = 5) in vec2 fragPrepassLeave;
 layout(location = 6) in vec3 fragPrepassNormal;
 #ifndef OVERLAID
@@ -106,10 +102,12 @@ float ShadowLift()
 void main()
 {
 #ifndef OVERLAID
-	outObject = vec2(float(fragObject), 0.0);
+	outObject = vec2(float(PrepassObject(fragInstance)), 0.0);
 #endif
+
+	// The same pixels the opaque pass will leave out.
 #ifndef WHOLE
-	if (FadedOut(fragFade))
+	if (FadedOut(PrepassShare(fragInstance)))
 		discard;
 #endif
 #ifdef OVERLAID
@@ -122,7 +120,7 @@ void main()
 	outMotion = Overlaid(MotionOf(
 	    gl_FragCoord.xy - jitter.xy, gl_FragCoord.z, frame.clusterTile.zw,
 	    vec2(frame.projection[0][0], frame.projection[1][1]), frame.clusterDepth.x,
-	    transpose(mat3(frame.view)), fragMoved, lastViewProjection, fragFrames));
+	    transpose(mat3(frame.view)), fragMoved, lastViewProjection, PrepassFrames(fragInstance)));
 #elif !defined(OBJECT_ID)
 	vec3 normal = normalize(fragViewNormal);
 	// Facing the camera, as the shading bends it: a back face seen through a gap is still a surface.
@@ -144,6 +142,6 @@ void main()
 	outMotion = MotionOf(
 	    gl_FragCoord.xy - jitter.xy, gl_FragCoord.z, frame.clusterTile.zw,
 	    vec2(frame.projection[0][0], frame.projection[1][1]), frame.clusterDepth.x,
-	    transpose(mat3(frame.view)), fragMoved, lastViewProjection, fragFrames);
+	    transpose(mat3(frame.view)), fragMoved, lastViewProjection, PrepassFrames(fragInstance));
 #endif
 }

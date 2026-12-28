@@ -76,13 +76,14 @@ layout(location = 5) out vec3 fragObjectNormal PER_VERTEX;
 #endif
 #ifdef DEPTH_PREPASS
 layout(location = 2) out vec3 fragViewNormal PER_VERTEX;
-layout(location = 1) flat out uint fragObject PER_VERTEX;
+// Its object ID, its history and its share of the dither's range (prepass_instance.glsl), written beside what
+// WriteVertex does.
+layout(location = 1) flat out uint fragInstance PER_VERTEX;
 #endif
 #ifdef MOTION
 // The prepass's are built with MOTION too, for temporal anti-aliasing (motion.glsl): how far the vertex moved over the last frame, as where it was less where it
-// is, each from the camera then; and how many frames of history its instance may keep.
+// is, each from the camera then.
 layout(location = 3) out vec3 fragMoved PER_VERTEX;
-layout(location = 4) flat out float fragFrames PER_VERTEX;
 // As fragRayLeave below and the lit programs' fragNormal have them, but in view space: for the soft shadows'
 // rays, which start from what the prepass leaves, and where a lit program's own would.
 layout(location = 5) out vec2 fragPrepassLeave PER_VERTEX;
@@ -110,7 +111,7 @@ layout(location = 9) flat out vec4 fragEmissiveScale PER_VERTEX;
 // normal, which between the vertices tells how far the smooth surface stands off the flat triangle.
 layout(location = 1) out vec2 fragRayLeave PER_VERTEX;
 #endif
-#ifndef SHADOW_DEPTH
+#ifndef DEPTH_ONLY
 // The share of the dither's range the instance draws, from x to y, which the prepass and the opaque
 // programs leave the rest of out (fade_in.glsl). The shadow pass has no fragment stage, so a model's
 // shadow is whole from its first frame.
@@ -170,13 +171,12 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 #ifdef RAY_QUERY
 	VERTEX_OUT(fragRayLeave) = vec2(instance.meshlet.w, dot(renderPosition.xyz, renderNormal));
 #endif
-#ifndef SHADOW_DEPTH
+#ifndef DEPTH_ONLY
 	VERTEX_OUT(fragFade) = vec2(instance.fadeFrom, instance.fadeIn);
 #endif
 #ifdef DEPTH_PREPASS
 	vec3 viewNormal = mat3(frame.view) * (mat3(transpose(inverse(instance.model))) * localNormal);
 	VERTEX_OUT(fragViewNormal) = viewNormal;
-	VERTEX_OUT(fragObject) = instance.skin.w;
 #ifdef MOTION
 	vec3 unitNormal = normalize(viewNormal);
 	VERTEX_OUT(fragPrepassLeave) =
@@ -209,7 +209,6 @@ void WriteMotion(
 	precise vec4 now = instance.model * vec4(localPosition, 1.0);
 	precise vec4 last = motion.lastModel * vec4(lastPosition, 1.0);
 	VERTEX_OUT(fragMoved) = last.xyz - now.xyz;
-	VERTEX_OUT(fragFrames) = motion.frames;
 }
 #endif
 

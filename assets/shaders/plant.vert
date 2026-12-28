@@ -12,6 +12,9 @@
 #include "motion.glsl"
 #endif
 #include "plant_data.glsl"
+#ifdef DEPTH_PREPASS
+#include "prepass_instance.glsl"
+#endif
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
@@ -21,10 +24,9 @@ invariant gl_Position;
 
 #ifdef DEPTH_PREPASS
 // As mesh_stage.glsl has them.
-layout(location = 1) flat out uint fragObject;
+layout(location = 1) flat out uint fragInstance;
 layout(location = 2) out vec3 fragViewNormal;
 layout(location = 3) out vec3 fragMoved;
-layout(location = 4) flat out float fragFrames;
 layout(location = 5) out vec2 fragPrepassLeave;
 layout(location = 6) out vec3 fragPrepassNormal;
 #else
@@ -100,13 +102,12 @@ void main()
 	    inNormal.x * turn.y + inNormal.z * turn.x);
 	normal = normalize(mix(normal, groundNormal, ground.w));
 #ifdef DEPTH_PREPASS
-	fragObject = 0u;
 	fragViewNormal = mat3(frame.view) * normal;
 	fragPrepassNormal = fragViewNormal;
 	fragPrepassLeave = vec2(kPlantLeave, dot(mat3(frame.view) * position, fragPrepassNormal));
 	float fallen = (dot(blown, blown) - dot(lastBlown, lastBlown)) / max(2.0 * up, 1.0e-3);
 	fragMoved = plants.moved.xyz + vec3(lastBlown.x - blown.x, fallen, lastBlown.y - blown.y);
-	fragFrames = jitter.z;
+	fragInstance = PrepassInstanceOf(0u, jitter.z);
 #else
 	float high = clamp(inPosition.y / max(model.look.w, 0.01), 0.0, 1.0);
 	vec4 colour = unpackUnorm4x8(plant.colour);

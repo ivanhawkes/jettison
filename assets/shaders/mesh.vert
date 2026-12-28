@@ -11,6 +11,9 @@
 #define MOTION_VERTICES
 #include "motion.glsl"
 #endif
+#ifdef DEPTH_PREPASS
+#include "prepass_instance.glsl"
+#endif
 
 // Its outputs and variants (SHADOW_DEPTH, DEPTH_PREPASS, MOTION, PLANET, UNLIT, TRIPLANAR) are the mesh
 // stage's too, in mesh_stage.glsl.
@@ -31,8 +34,13 @@ void main()
 	WriteVertex(
 	    0u, instance, localPosition, localNormal, localTangent, inPosition, inNormal, draw.streams,
 	    uint(gl_VertexIndex));
-#ifdef MOTION
 	uint index = uint(gl_InstanceIndex);
+#ifdef MOTION
+	fragInstance = PackPrepassInstance(index, instance, 0u, motions[index].frames);
+#elif defined(DEPTH_PREPASS)
+	fragInstance = PackPrepassInstance(index, instance, 0u, 0.0);
+#endif
+#ifdef MOTION
 	WriteMotion(
 	    0u, instance, index, localPosition,
 	    instance.skin.y != 0u ? LastPosition(motions[index], uint(gl_VertexIndex), localPosition)
