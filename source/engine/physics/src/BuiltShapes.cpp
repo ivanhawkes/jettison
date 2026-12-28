@@ -1,13 +1,20 @@
 #include "BuiltShapes.h"
 
+#include <Jolt/AABBTree/NodeCodec/NodeCodecQuadTreeHalfFloat.h>
+#include <Jolt/AABBTree/TriangleCodec/TriangleCodecIndexed8BitPackSOA4Flags.h>
 #include <Jolt/Core/Core.h>
 #include <Jolt/Core/StreamIn.h>
 #include <Jolt/Core/StreamOut.h>
 #include <Jolt/Physics/Collision/PhysicsMaterial.h>
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
+
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <format>
@@ -19,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "Convert.h"
 #include "Shapes.h"
 
 namespace Jettison::Physics::Detail
@@ -35,8 +43,11 @@ constexpr std::uint64_t kDoubleBit = 1ull << 24;
 constexpr std::uint64_t kSameEverywhereBit = 1ull << 25;
 constexpr std::uint64_t kJolt = JPH_VERSION_ID & (kVersionBits | kDoubleBit | kSameEverywhereBit);
 
-// The checks below follow what HeightFieldShape::SaveBinaryState writes in this version, and
-// AllocateBuffers allots: another is let in once they have been read against its sources.
+// The checks below follow what HeightFieldShape::SaveBinaryState writes in this version and
+// AllocateBuffers allots, and what MeshShape::SaveBinaryState writes, a tree of
+// NodeCodecQuadTreeHalfFloat's nodes and TriangleCodecIndexed8BitPackSOA4Flags' triangles, and
+// WalkTree and DecodeSubShapeID follow in it. Another is let in once they have been read against its
+// sources.
 static_assert(
     (kJolt & kVersionBits) == 0x050600, "Read the checks of a kept shape against this Jolt's sources");
 
@@ -116,6 +127,12 @@ class In final : public JPH::StreamIn
 	std::size_t Left() const
 	{
 		return m_left.size();
+	}
+
+
+	std::span<const std::uint8_t> Rest() const
+	{
+		return m_left;
 	}
 
 
@@ -209,6 +226,147 @@ void CheckHeightField(std::string_view name, const HeightField &field, In &in)
 		    name,
 		    std::format("has {} bytes of heights, and {} a side take {}", in.Left(), samples, heights));
 }
+
+
+using Nodes = JPH::NodeCodecQuadTreeHalfFloat;
+using Triangles = JPH::TriangleCodecIndexed8BitPackSOA4Flags;
+
+// The most triangles a leaf holds, which the bits Jolt tells them apart by and the arrays it unpacks
+// them into are for: MeshShape::MaxTrianglesPerLeaf, which is private.
+constexpr std::uint32_t kLeafTriangles = 8;
+
+// How deep a tree may be: Jolt walks it with a stack of so many, on which each level leaves all of a
+// node's children but one, and asks for room for four and one more.
+constexpr int kDeepest =
+    (Nodes::StackSize - Nodes::NumChildrenPerNode - 1) / (Nodes::NumChildrenPerNode - 1) + 1;
+
+
+// What of a mesh's tree is at a place in it. The caller has checked that it is there.
+template <typename T> T At(std::span<const std::uint8_t> tree, std::uint64_t place)
+{
+	static_assert(std::is_trivially_copyable_v<T>);
+	T value;
+	std::memcpy(&value, tree.data() + place, sizeof value);
+	return value;
+}
+
+
+bool Within(const JPH::Float3 &point)
+{
+	const auto within = [](float along) { return std::abs(along) <= kMaxCoordinate; };
+	return within(point.x) && within(point.y) && within(point.z);
+}
+
+
+// The triangles of a leaf, at a place in the tree, each of their corners a vertex in it.
+void CheckLeaf(
+    std::string_view name, std::span<const std::uint8_t> tree, std::uint64_t place, std::uint32_t count)
+{
+	if (count > kLeafTriangles)
+		Refuse(name, std::format("has a leaf of {} triangles, over {}", count, kLeafTriangles));
+
+	// In blocks of four, all of which Jolt unpacks, whatever is in use of the last.
+	const std::uint64_t blocks = (std::uint64_t{count} + 3) / 4;
+	const std::uint64_t first = place + sizeof(Triangles::TriangleBlockHeader);
+	if (first + blocks * sizeof(Triangles::TriangleBlock) > tree.size())
+		Refuse(name, std::format("has a leaf at {} that runs past its {} bytes", place, tree.size()));
+	const std::uint32_t flags = At<Triangles::TriangleBlockHeader>(tree, place).mFlags;
+	if ((flags >> Triangles::OFFSET_TO_VERTICES_BITS) != 0)
+		Refuse(name, "has something of the user's to its triangles");
+	const std::uint64_t vertices = place + (std::uint64_t{flags & Triangles::OFFSET_TO_VERTICES_MASK}
+	                                        << Triangles::OFFSET_NON_SIGNIFICANT_BITS);
+	for (std::uint32_t triangle = 0; triangle < blocks * 4; ++triangle)
+	{
+		const auto block = At<Triangles::TriangleBlock>(
+		    tree, first + (triangle / 4) * sizeof(Triangles::TriangleBlock));
+		std::array<std::pair<std::uint32_t, std::uint32_t>, 3> corners;
+		for (std::size_t corner = 0; corner < corners.size(); ++corner)
+		{
+			const std::uint64_t at =
+			    vertices + block.mIndices[corner][triangle % 4] * sizeof(Triangles::VertexData);
+			if (at + sizeof(Triangles::VertexData) > tree.size())
+				Refuse(name, std::format("has a vertex at {}, past its {} bytes", at, tree.size()));
+			const auto vertex = At<Triangles::VertexData>(tree, at);
+			corners[corner] = {vertex.mVertexXY, vertex.mVertexZY};
+		}
+		if (triangle < count &&
+		    (corners[0] == corners[1] || corners[1] == corners[2] || corners[2] == corners[0]))
+			Refuse(name, "has a triangle with two corners at one place");
+	}
+}
+
+
+// Every node and leaf the tree leads to, each reached once.
+void CheckMesh(std::string_view name, In &in)
+{
+	const std::uint64_t length = in.Next<std::uint32_t>();
+	const std::span<const std::uint8_t> tree = in.Rest();
+	constexpr std::uint64_t kFirst = sizeof(Nodes::Header) + sizeof(Triangles::TriangleHeader);
+	if (length != tree.size() || length < kFirst)
+		Refuse(name, std::format("says it is {} bytes, and is {}", length, tree.size()));
+	const auto header = At<Nodes::Header>(tree, 0);
+	const JPH::Float3 &least = header.mRootBoundsMin;
+	const JPH::Float3 &greatest = header.mRootBoundsMax;
+	if (!Within(least) || !Within(greatest) || least.x > greatest.x || least.y > greatest.y ||
+	    least.z > greatest.z)
+		Refuse(name, "has a box that is none");
+
+	// Its vertices are whole numbers of steps from a corner.
+	const auto packed = At<Triangles::TriangleHeader>(tree, sizeof(Nodes::Header));
+	const JPH::Float3 &step = packed.mScale;
+	const auto past = [](float from, float by) { return from + by * float{Triangles::COMPONENT_MASK}; };
+	if (!Within(packed.mOffset) || !(step.x >= 0.0f) || !(step.y >= 0.0f) || !(step.z >= 0.0f) ||
+	    !Within(
+	        {past(packed.mOffset.x, step.x), past(packed.mOffset.y, step.y),
+	         past(packed.mOffset.z, step.z)}))
+		Refuse(name, "has vertices that are nowhere");
+
+	struct Way
+	{
+		std::uint32_t properties;
+		int depth;
+	};
+	std::vector<Way> ways{{header.mRootProperties, 1}};
+
+	// By the fours of bytes it counts places in.
+	std::vector<bool> reached((tree.size() >> Nodes::OFFSET_NON_SIGNIFICANT_BITS) + 1);
+	std::uint32_t highestLeaf = 0;
+	while (!ways.empty())
+	{
+		const auto [properties, depth] = ways.back();
+		ways.pop_back();
+		const std::uint32_t count = properties >> Nodes::TRIANGLE_COUNT_SHIFT;
+
+		// A node of fewer than four has so many that are none.
+		if (count == Nodes::TRIANGLE_COUNT_MASK)
+			continue;
+		const std::uint32_t block = properties & Nodes::OFFSET_MASK;
+		const std::uint64_t place = std::uint64_t{block} << Nodes::OFFSET_NON_SIGNIFICANT_BITS;
+		if (place < kFirst || place + sizeof(std::uint32_t) > tree.size())
+			Refuse(
+			    name, std::format("leads to {}, which is not within its {} bytes", place, tree.size()));
+		if (reached[block])
+			Refuse(name, std::format("leads to {} twice", place));
+		reached[block] = true;
+		if (count != 0)
+		{
+			CheckLeaf(name, tree, place, count);
+			highestLeaf = std::max(highestLeaf, block);
+			continue;
+		}
+		if (place + sizeof(Nodes::Node) > tree.size())
+			Refuse(
+			    name, std::format("has a node at {} that runs past its {} bytes", place, tree.size()));
+		if (depth > kDeepest)
+			Refuse(name, std::format("is over {} nodes deep", kDeepest));
+		for (const std::uint32_t child : At<Nodes::Node>(tree, place).mNodeProperties)
+			ways.push_back({child, depth + 1});
+	}
+
+	// What a hit names its leaf by.
+	if (const int bits = std::bit_width(highestLeaf); header.mBlockIDBits != bits)
+		Refuse(name, std::format("names its leaves by {} bits, and not {}", header.mBlockIDBits, bits));
+}
 } // namespace
 
 
@@ -228,10 +386,15 @@ JPH::RefConst<JPH::Shape> Restore(std::string_view name, const ShapeDefinition &
 	In in{built.bytes};
 	const auto kind = in.Next<JPH::EShapeSubType>();
 	const auto userData = in.Next<std::uint64_t>();
-	if (shape.kind != ShapeKind::HeightField || !shape.heightField ||
-	    kind != JPH::EShapeSubType::HeightField || userData != 0)
+	const bool field = shape.kind == ShapeKind::HeightField && shape.heightField;
+	const bool mesh = shape.kind == ShapeKind::Mesh;
+	if ((!field && !mesh) || userData != 0 ||
+	    kind != (field ? JPH::EShapeSubType::HeightField : JPH::EShapeSubType::Mesh))
 		Refuse(name, "is not of its kind");
-	CheckHeightField(name, *shape.heightField, in);
+	if (field)
+		CheckHeightField(name, *shape.heightField, in);
+	else
+		CheckMesh(name, in);
 
 	In whole{built.bytes};
 	const JPH::Shape::ShapeResult result = JPH::Shape::sRestoreFromBinaryState(whole);
@@ -240,10 +403,23 @@ JPH::RefConst<JPH::Shape> Restore(std::string_view name, const ShapeDefinition &
 
 	// As many as a square's bits can name, so that none names one past the last.
 	JPH::PhysicsMaterialList materials;
-	if (const std::size_t surfaces = shape.heightField->surfaces.size(); surfaces != 0)
+	if (const std::size_t surfaces = field ? shape.heightField->surfaces.size() : 0; surfaces != 0)
 		for (std::size_t material = 0; material < std::bit_ceil(surfaces); ++material)
 			materials.push_back(new JPH::PhysicsMaterial);
 	result.Get()->RestoreMaterialState(materials.data(), static_cast<JPH::uint>(materials.size()));
 	return result.Get();
+}
+
+
+double KeptReach(const BuiltShape &mesh)
+{
+	In in{mesh.bytes};
+	in.Next<JPH::EShapeSubType>();
+	in.Next<std::uint64_t>();
+	in.Next<std::uint32_t>();
+	const auto header = in.Next<Nodes::Header>();
+	const glm::dvec3 least = ToGlmFloat(JPH::Vec3{header.mRootBoundsMin});
+	const glm::dvec3 greatest = ToGlmFloat(JPH::Vec3{header.mRootBoundsMax});
+	return glm::length(glm::max(glm::abs(least), glm::abs(greatest)));
 }
 } // namespace Jettison::Physics::Detail

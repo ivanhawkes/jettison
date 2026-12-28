@@ -20,9 +20,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -411,4 +414,310 @@ TEST_CASE("Physics: a continuous body whose shape has a flat part is refused, ma
 	CHECK_THROWS_WITH_AS(
 	    loaded.Load(solid.Save()), doctest::Contains("its shape 'rover' has a flat part"),
 	    Serialise::FormatError);
+}
+
+
+namespace
+{
+// A dish of so many squares a side, a metre each, its corner at the origin.
+ShapeDefinition Dish(int squares)
+{
+	ShapeDefinition dish;
+	dish.kind = ShapeKind::Mesh;
+	const auto across = static_cast<std::uint32_t>(squares) + 1;
+	for (std::uint32_t z = 0; z < across; ++z)
+		for (std::uint32_t x = 0; x < across; ++x)
+		{
+			const auto from = [&](std::uint32_t along)
+			{ return static_cast<float>(along) - static_cast<float>(squares) / 2.0f; };
+			dish.vertices.emplace_back(
+			    x, 0.08f * (from(x) * from(x) + from(z) * from(z)) + 0.05f * static_cast<float>(x % 3),
+			    z);
+		}
+	for (std::uint32_t z = 0; z + 1 < across; ++z)
+		for (std::uint32_t x = 0; x + 1 < across; ++x)
+		{
+			const std::uint32_t at = (z * across) + x;
+			for (const std::uint32_t corner :
+			     {at, at + across, at + across + 1, at, at + across + 1, at + 1})
+				dish.indices.push_back(corner);
+		}
+	return dish;
+}
+
+
+ShapeDefinition Whole(const ShapeDefinition &part)
+{
+	ShapeDefinition whole;
+	whole.kind = ShapeKind::Compound;
+	whole.parts = {part};
+	return whole;
+}
+
+
+struct InDish
+{
+	explicit InDish(const ShapeDefinition &dish)
+	{
+		PhysicsTests::Prepare(world);
+		physics.DefineFrame(kHalcyon, std::make_unique<Down>());
+		physics.DefineShape("dish", dish);
+		physics.DefineShape("crate", PhysicsTests::Box(glm::vec3{0.4f}));
+		ShapeDefinition ball;
+		ball.kind = ShapeKind::Sphere;
+		physics.DefineShape("ball", ball);
+		Add("dish", {}, BodyKind::Static);
+	}
+
+
+	void Add(const std::string &shape, const glm::dvec3 &at, BodyKind kind = BodyKind::Dynamic)
+	{
+		entt::registry &registry = world.Registry();
+		const entt::entity entity = registry.create();
+		registry.emplace<Sim::Transform>(entity, Sim::Transform{at});
+		registry.emplace<Sim::InFrame>(entity, kHalcyon);
+		registry.emplace<Body>(entity, Body{kind, shape, 20.0f});
+		if (kind == BodyKind::Dynamic)
+			registry.emplace<Physics::Velocity>(entity);
+	}
+
+
+	class Down final : public Physics::FrameModel
+	{
+	  public:
+		bool HasBody(std::string_view /*body*/) const override
+		{
+			return false;
+		}
+
+
+		Sim::Transform BodyAt(std::string_view /*body*/, double /*simSeconds*/) const override
+		{
+			return {};
+		}
+
+
+		std::function<glm::dvec3(const glm::dvec3 &)> GravityAt(double /*simSeconds*/) const override
+		{
+			return [](const glm::dvec3 &) { return PhysicsTests::kGravity; };
+		}
+	};
+
+	Sim::SimWorld world{PhysicsTests::kStep, 1};
+	Physics::PhysicsWorld &physics{Physics::PhysicsWorld::Attach(world)};
+};
+
+
+// A number put at a place in what Jolt keeps of a mesh's tree, which comes after its kind, user data
+// and length.
+constexpr std::size_t kTree = 13;
+
+void Put(ShapeDefinition &mesh, std::size_t at, std::uint32_t value)
+{
+	std::memcpy(mesh.built->bytes.data() + kTree + at, &value, sizeof value);
+}
+
+
+std::uint32_t Get(const ShapeDefinition &mesh, std::size_t at)
+{
+	std::uint32_t value = 0;
+	std::memcpy(&value, mesh.built->bytes.data() + kTree + at, sizeof value);
+	return value;
+}
+
+
+// Where the header has what leads to the root, the first node, and the first of its four ways on.
+constexpr std::size_t kRoot = 24;
+constexpr std::size_t kNodes = 56;
+constexpr std::size_t kWays = 48;
+constexpr std::uint32_t kNone = 0xf0000000;
+} // namespace
+
+
+TEST_CASE("Physics: a mesh kept as Jolt built it is the same to a ray, a triangle's reader and a world")
+{
+	ShapeDefinition dish = Dish(12);
+	dish.surface = "rock";
+	const ShapeDefinition kept = Physics::BuiltParts("dish", Whole(dish));
+	CHECK(kept.parts[0].vertices.empty());
+	CHECK(kept.parts[0].indices.empty());
+	const std::vector<std::byte> bytes = Physics::WriteCollisionFile(kept, "collision/dish.collision");
+	CHECK(
+	    Physics::WriteCollisionFile(
+	        Physics::BuiltParts("again", Whole(dish)), "collision/dish.collision") == bytes);
+	const ShapeDefinition read = Physics::ReadCollisionFile(bytes, "collision/dish.collision");
+
+	InDish built{Whole(dish)};
+	InDish same{read};
+	for (InDish *pWorld : {&built, &same})
+		for (int index = 0; index < 12; ++index)
+			pWorld->Add(
+			    index % 2 == 0 ? "ball" : "crate",
+			    {2.0 + index % 4 * 2.3, 5.0 + index * 0.5, 2.0 + index % 3 * 3.1});
+	for (int step = 0; step < 300; ++step)
+	{
+		CAPTURE(step);
+		built.world.Step();
+		same.world.Step();
+		REQUIRE(same.world.StateHash() == built.world.StateHash());
+	}
+	for (int index = 0; index < 300; ++index)
+	{
+		const glm::dvec3 from{0.1 + index * 0.039, 20.0, 11.9 - index * 0.031};
+		const auto was = built.physics.CastRayOnShape("dish", from, {0.0, -1.0, 0.0}, 40.0);
+		const auto now = same.physics.CastRayOnShape("dish", from, {0.0, -1.0, 0.0}, 40.0);
+		REQUIRE(was);
+		REQUIRE(now);
+		CHECK(now->distance == was->distance);
+	}
+	const std::vector<Physics::SurfaceTriangle> was = Physics::SurfaceTriangles("dish", Whole(dish));
+	const std::vector<Physics::SurfaceTriangle> now = Physics::SurfaceTriangles("dish", read);
+	CHECK(now.size() == 288);
+	CHECK(
+	    std::ranges::equal(
+	        was, now, [](const auto &left, const auto &right)
+	        { return left.corners == right.corners && left.surface == right.surface; }));
+
+	// It holds all its vertices, if not as closely.
+	for (const glm::vec3 &vertex : dish.vertices)
+		CHECK(same.physics.ShapeRadius("dish") >= glm::length(glm::dvec3{vertex}) - 1.0e-4);
+}
+
+
+TEST_CASE(
+    "Physics: a kept mesh of another Jolt is refused by name, and a damaged one before Jolt reads it")
+{
+	const ShapeDefinition kept = Physics::BuiltParts("dish", Whole(Dish(12))).parts.front();
+	const ShapeDefinition leaf = Physics::BuiltParts("leaf", Whole(Dish(1))).parts.front();
+	Sim::SimWorld world{PhysicsTests::kStep, 1};
+	Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(world);
+	const auto says = [&](ShapeDefinition odd, const auto &damage, std::string_view what)
+	{
+		damage(odd);
+		const std::string said =
+		    Test::Refusal<std::invalid_argument>([&] { physics.DefineShape("odd", odd); });
+		CAPTURE(what);
+		CAPTURE(said);
+		CHECK(said.find("shape 'odd'") != std::string::npos);
+		CHECK(said.find(what) != std::string::npos);
+	};
+	const auto put = [](std::size_t at, std::uint32_t value)
+	{ return [=](ShapeDefinition &odd) { Put(odd, at, value); }; };
+
+	// Another Jolt's, and before anything in it is looked at.
+	says(kept, [](ShapeDefinition &odd) { odd.built->jolt += 0x100; }, "is of Jolt 5.7.0");
+	says(
+	    kept,
+	    [](ShapeDefinition &odd)
+	    {
+		    odd.built->jolt += 0x100;
+		    odd.built->bytes.clear();
+	    },
+	    "is of Jolt 5.7.0");
+	says(kept, [](ShapeDefinition &odd) { odd.built->bytes[0] = 255; }, "is not of its kind");
+	says(kept, [](ShapeDefinition &odd) { odd.kind = ShapeKind::ConvexHull; }, "is not of its kind");
+
+	// A false length, and a short file.
+	says(kept, [](ShapeDefinition &odd) { odd.built->bytes[12] = 0xff; }, "says it is");
+	says(kept, [](ShapeDefinition &odd) { odd.built->bytes.pop_back(); }, "says it is");
+	for (std::size_t length = 0; length < kept.built->bytes.size(); length += 5)
+		says(kept, [&](ShapeDefinition &odd) { odd.built->bytes.resize(length); }, "as Jolt built it");
+	for (std::size_t length = 0; length < leaf.built->bytes.size() - kTree; ++length)
+		says(
+		    leaf,
+		    [&](ShapeDefinition &odd)
+		    {
+			    odd.built->bytes.resize(kTree + length);
+			    odd.built->bytes[9] = static_cast<std::uint8_t>(length);
+		    },
+		    "as Jolt built it");
+
+	// Its box, and where its vertices are.
+	says(kept, put(0, 0x7fc00000), "has a box that is none");
+	says(kept, put(12, 0xc2000000), "has a box that is none");
+	says(kept, put(32, 0x7f800000), "has vertices that are nowhere");
+	says(kept, put(44, 0xbf800000), "has vertices that are nowhere");
+	says(kept, put(44, 0x7f000000), "has vertices that are nowhere");
+
+	// Offsets: past the end, into the header, and to a node that runs past the end.
+	const std::size_t ways = kNodes + kWays;
+	says(kept, put(kRoot, 0x0fffffff), "which is not within");
+	says(kept, put(ways, 0x0fffffff), "which is not within");
+	says(kept, put(ways, 0), "leads to 0");
+	const auto last = static_cast<std::uint32_t>((kept.built->bytes.size() - kTree) / 4 - 2);
+	says(kept, put(ways, last), "a node at");
+	says(kept, put(ways, last | 0x80000000), "has a leaf at");
+
+	// A node reached twice: by itself, and by two ways.
+	says(kept, put(ways, Get(kept, kRoot)), "leads to 56 twice");
+	says(kept, put(ways + 4, Get(kept, ways)), "twice");
+
+	// A chain of nodes, each leading to the next alone, as deep as Jolt walks and one deeper.
+	const auto chain = [](std::uint32_t nodes)
+	{
+		return [=](ShapeDefinition &odd)
+		{
+			const auto start = static_cast<std::uint32_t>(odd.built->bytes.size() - kTree);
+			odd.built->bytes.resize(odd.built->bytes.size() + nodes * 64);
+			const auto length = static_cast<std::uint32_t>(odd.built->bytes.size() - kTree);
+			std::memcpy(odd.built->bytes.data() + 9, &length, sizeof length);
+			for (std::uint32_t node = 0; node < nodes; ++node)
+				for (std::uint32_t way = 0; way < 4; ++way)
+					Put(odd, start + node * 64 + kWays + way * 4,
+					    way == 0 && node + 1 < nodes ? (start + (node + 1) * 64) / 4 : kNone);
+			Put(odd, kRoot, start / 4);
+		};
+	};
+	says(kept, chain(43), "is over 42 nodes deep");
+	says(kept, chain(42), "names its leaves by");
+
+	// A leaf: how many triangles, what is the user's, where its vertices are, which of them, and two
+	// corners at one.
+	REQUIRE(Get(leaf, kRoot) == (0x20000000 | kNodes / 4));
+	says(leaf, put(kRoot, 0x90000000 | kNodes / 4), "has a leaf of 9 triangles");
+	says(leaf, put(kNodes, Get(leaf, kNodes) | 0x20000000), "of the user's");
+	says(leaf, put(kNodes, 0x1fffffff), "has a vertex at");
+	says(
+	    leaf, [](ShapeDefinition &odd) { odd.built->bytes[kTree + kNodes + 4] = 200; },
+	    "has a vertex at");
+	says(
+	    leaf, [](ShapeDefinition &odd)
+	    { odd.built->bytes[kTree + kNodes + 4] = odd.built->bytes[kTree + kNodes + 8]; },
+	    "two corners at one place");
+	says(
+	    leaf, [](ShapeDefinition &odd) { odd.built->bytes[kTree + 28] = 31; },
+	    "names its leaves by 31 bits");
+}
+
+
+TEST_CASE("Physics: with any byte of a kept mesh changed, it is refused or is a mesh of some triangles")
+{
+	const ShapeDefinition kept = Physics::BuiltParts("dish", Whole(Dish(4))).parts.front();
+	std::size_t taken = 0;
+	for (std::size_t at = 0; at < kept.built->bytes.size(); ++at)
+		for (const std::uint8_t change : {std::uint8_t{1}, std::uint8_t{128}, std::uint8_t{255}})
+		{
+			CAPTURE(at);
+			CAPTURE(change);
+			ShapeDefinition odd = kept;
+			odd.built->bytes[at] ^= change;
+			std::optional<InDish> world;
+			try
+			{
+				world.emplace(odd);
+			}
+			catch (const std::invalid_argument &)
+			{
+				continue;
+			}
+			++taken;
+			world->Add("ball", {2.1, 2.0, 1.9});
+			world->Add("crate", {1.2, 2.6, 2.4});
+			PhysicsTests::Run(world->world, 0.5);
+			for (double x = 0.1; x < 4.0; x += 0.7)
+				(void)world->physics.CastRayOnShape(
+				    "dish", {x, 20.0, 4.03 - x}, {0.0, -1.0, 0.0}, 40.0);
+			CHECK(Physics::SurfaceTriangles("dish", odd).size() <= 32);
+		}
+	CHECK(taken > 100);
 }

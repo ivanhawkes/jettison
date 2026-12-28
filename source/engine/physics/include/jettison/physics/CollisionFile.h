@@ -32,9 +32,9 @@ inline constexpr std::uint32_t kCollisionFileVersion = 1;
 // DefineShape's, as for any shape.
 void CheckCollisionShape(std::string_view path, const ShapeDefinition &shape);
 
-// The shape with each height field among its parts as Jolt builds it (ShapeDefinition::built), so that
-// what reads it need not. Throws std::invalid_argument, naming the part, for one DefineShape would
-// refuse.
+// The shape with each mesh and height field among its parts as Jolt builds it (ShapeDefinition::built),
+// so that what reads it need not. Throws std::invalid_argument, naming the part, for one DefineShape
+// would refuse.
 ShapeDefinition BuiltParts(std::string_view name, ShapeDefinition shape);
 
 // The file's bytes. Throws as CheckCollisionShape does.

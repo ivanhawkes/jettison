@@ -115,8 +115,8 @@ struct ShapeDefinition
 	// compound's. Optional, so a shape of none is written as one was before there were any.
 	std::optional<std::string> surface{};
 
-	// HeightField: it as Jolt built it (BuiltParts), in place of its heights, squares and holes, which
-	// are then empty. Optional, as the surface is.
+	// Mesh and HeightField: it as Jolt built it (BuiltParts), in place of its vertices and indices, or
+	// its heights, squares and holes, which are then empty. Optional, as the surface is.
 	std::optional<BuiltShape> built{};
 };
 

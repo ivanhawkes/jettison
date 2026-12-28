@@ -100,12 +100,17 @@ ShapeDefinition BuiltParts(std::string_view name, ShapeDefinition shape)
 	for (std::size_t index = 0; index < shape.parts.size(); ++index)
 	{
 		ShapeDefinition &part = shape.parts[index];
-		if (part.kind != ShapeKind::HeightField)
+		if (part.kind != ShapeKind::HeightField && part.kind != ShapeKind::Mesh)
 			continue;
 		part.built = Detail::Keep(*Detail::BuildCentred(std::format("{}, part {}", name, index), part));
-		part.heightField->heights = {};
-		part.heightField->squares = {};
-		part.heightField->holes = {};
+		part.vertices = {};
+		part.indices = {};
+		if (part.heightField)
+		{
+			part.heightField->heights = {};
+			part.heightField->squares = {};
+			part.heightField->holes = {};
+		}
 	}
 	return shape;
 }

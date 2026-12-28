@@ -449,7 +449,8 @@ double BoundingRadius(const ShapeDefinition &shape)
 			case ShapeKind::Capsule: return halfHeight + radius;
 			case ShapeKind::Cylinder: return std::sqrt(halfHeight * halfHeight + radius * radius);
 			case ShapeKind::ConvexHull: return farthest(shape.points);
-			case ShapeKind::Mesh: return farthest(shape.vertices);
+			case ShapeKind::Mesh:
+				return shape.built ? KeptReach(*shape.built) : farthest(shape.vertices);
 			case ShapeKind::Compound:
 			{
 				double largest = 0.0;
