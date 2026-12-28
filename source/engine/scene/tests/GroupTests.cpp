@@ -7,10 +7,12 @@
 
 #include <doctest/doctest.h>
 
+#include <chrono>
 #include <cstddef>
 #include <format>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <jettison/animation/ClipFile.h>
@@ -343,8 +345,9 @@ TEST_CASE("Groups: a mod's groups are bounded in depth, in parts, in bytes and i
 	CHECK_THROWS_WITH_AS(place("many"), doctest::Contains("more than 65536 parts"), std::runtime_error);
 
 	fixture.scratch.Put(
-	    "base/groups/large.yaml", "version: 3\nentities: [{id: r}]\n#" + std::string(1024 * 1024, 'x'));
-	CHECK_THROWS_WITH_AS(place("large"), doctest::Contains("over the 1048576"), std::runtime_error);
+	    "base/groups/large.yaml",
+	    "version: 3\nentities: [{id: r}]\n#" + std::string(16 * 1024 * 1024, 'x'));
+	CHECK_THROWS_WITH_AS(place("large"), doctest::Contains("over the 16777216"), std::runtime_error);
 	fixture.scratch.Put(
 	    "base/groups/long.yaml", "version: 3\nentities: [{id: " + std::string(255, 'r') + "}]\n");
 	CHECK_THROWS_WITH_AS(place("long"), doctest::Contains("over 256 letters"), std::runtime_error);
@@ -585,4 +588,73 @@ shots:
 	frame(0.05f);
 	REQUIRE(registry.all_of<SequencePlayerComponent>(camera));
 	CHECK(registry.get<SequencePlayerComponent>(camera).time > time);
+}
+
+
+TEST_CASE("Groups: a file changed as its group is on the way is changed in it too")
+{
+	Fixture fixture;
+	fixture.scene.LoadText("version: 3\nentities: [{id: ground}]\n");
+	const auto put = [&](int range)
+	{
+		std::string lamp = kLamp;
+		const std::string from = "range: 6";
+		fixture.scratch.Put(
+		    "base/groups/lamp.yaml",
+		    lamp.replace(lamp.find(from), from.size(), std::format("range: {}", range)));
+	};
+
+	// Continues a group by so many steps once it is read, or until it is whole.
+	const auto go = [&](Jettison::Scene::Scene::ComingGroup &group, std::size_t steps)
+	{
+		const std::size_t given = steps;
+		const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{60};
+		while (!fixture.scene.ContinueGroup(group, steps) && steps == given)
+		{
+			REQUIRE(std::chrono::steady_clock::now() < until);
+			std::this_thread::sleep_for(std::chrono::microseconds{200});
+		}
+	};
+	constexpr std::size_t kAll = 1000;
+
+	// Half made of the file as it was, it is changed once it is whole, and not before.
+	const auto near = fixture.scene.BeginGroup("near", "groups/lamp.yaml", fixture.At("ground"));
+	go(*near, 7);
+	CHECK(fixture.At("near") != entt::null);
+	CHECK(fixture.At("near/bulb") == entt::null);
+	put(5);
+	CHECK(fixture.scene.ReloadChangedGroups() == 0);
+	go(*near, kAll);
+	CHECK(fixture.Get<LightComponent>("near/bulb").range == 6.0f);
+	CHECK(fixture.scene.ReloadChangedGroups() == 1);
+	CHECK(fixture.Get<LightComponent>("near/bulb").range == 5.0f);
+	CHECK(fixture.Get<ParentComponent>("near").entity == fixture.At("ground"));
+
+	// The file read again for the rest of the scene since it was read for this one, so it is for it
+	// too.
+	const auto far = fixture.scene.BeginGroup("far", "groups/lamp.yaml", fixture.At("ground"));
+	go(*far, 1);
+	put(4);
+	CHECK(fixture.scene.ReloadChangedGroups() == 1);
+	while (fixture.At("far/bulb") == entt::null)
+		go(*far, kAll);
+	CHECK(fixture.Get<LightComponent>("far/bulb").range == 4.0f);
+	CHECK(fixture.scene.ReloadChangedGroups() == 0);
+	put(3);
+	CHECK(fixture.scene.ReloadChangedGroups() == 2);
+	CHECK(fixture.Get<LightComponent>("far/bulb").range == 3.0f);
+
+	// Refused as AddGroup refuses, and none of it left.
+	const std::size_t count = fixture.Count();
+	std::size_t steps = kAll;
+	const auto taken = fixture.scene.BeginGroup("near", "groups/lamp.yaml", fixture.At("ground"));
+	CHECK_THROWS_WITH_AS(
+	    go(*taken, kAll), doctest::Contains("the scene's already"), std::runtime_error);
+	const entt::entity post = fixture.scene.AddGroup("post", "groups/lamp.yaml");
+	const auto hung = fixture.scene.BeginGroup("hung", "groups/lamp.yaml", post);
+	go(*hung, 7);
+	fixture.scene.DestroyTree(post);
+	CHECK_THROWS_AS(fixture.scene.ContinueGroup(*hung, steps), std::invalid_argument);
+	CHECK(fixture.Count() == count);
+	fixture.update.Update(fixture.scene.Registry(), 0.0f);
 }

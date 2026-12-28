@@ -111,6 +111,24 @@ class Scene
 	    std::string_view id, std::string_view path, const TransformComponent &transform = {},
 	    entt::entity parent = entt::null);
 
+	// A group on its way into the scene (BeginGroup).
+	struct ComingGroup;
+
+	// Asks for a group to be placed as AddGroup places one, at its parent's own place, with all but the
+	// making of its entities done on a thread of the scene's own, the groups asked for in turn. Nothing
+	// of it is in the scene until ContinueGroup makes it.
+	std::shared_ptr<ComingGroup> BeginGroup(
+	    std::string_view id, std::string_view path, entt::entity parent);
+
+	// Makes what it can of a group that has been read, in its file's order, and returns whether it is
+	// whole; one that is whole is not continued. A part takes two steps, taken from those given, so the
+	// caller bounds what a frame spends on it. Until it is whole its entities are the scene's alone, to
+	// be neither changed nor destroyed. Throws as AddGroup does, with nothing of the group left.
+	bool ContinueGroup(ComingGroup &group, std::size_t &steps);
+
+	// Lets go of a group, and of what was made of it if it is not whole.
+	void DropGroup(std::shared_ptr<ComingGroup> group);
+
 	// Looks whether a file of the groups placed has changed, or a mount's patch of one, and changes
 	// every placement to match: a part whose record is as it was is left alone, a changed one keeps its
 	// entity and what a game put on it, one a game destroyed is made again, and one no longer in the
@@ -162,6 +180,24 @@ class Scene
 	// Makes the file's entities, in its order; one the scene has already is made again in place, what a
 	// file does not say of it left as it is.
 	void Make(File &file);
+
+	// Makes as many of them as there are steps for, two a record, and returns whether all are made.
+	bool Make(File &file, std::size_t &steps);
+
+	// Destroys what Make has made of a file so far.
+	void Unmake(File &file);
+
+	// Refuses to add a group under a parent that is not in the scene.
+	void CheckParent(std::string_view id, entt::entity parent) const;
+
+	// Refuses to add a group as an entity whose id the scene has already.
+	void CheckIsNew(std::string_view id, std::string_view path) const;
+
+	// Has the group read on the scene's reader.
+	void Read(const std::shared_ptr<ComingGroup> &group);
+
+	// Has the reader free what it read of a group.
+	void FreeFile(ComingGroup &group);
 
 	// Every authored component of the scene's entities, in the order of their ids, and not what a game
 	// built. A group's parts are among them, each naming its placement.

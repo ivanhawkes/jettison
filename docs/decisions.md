@@ -82,10 +82,15 @@ the game's ([Process](#process)).
 - **A group is a scene's file, and a placement's changes are a mod's patches** (2026-12-27). One format and one way to say a change, so
   the reader, its checks and the layering serve both. The changes are a list of patches, as a mod's patch of the scene then
   adds to them by `!append` and keeps their tags. A part's id is its placement's, a `/` and its own, a letter no id had, and
-  authored ids may not have it. The limits (8 deep, 65,536 parts, 1 MiB, 256 letters) are best guesses, open to change.
+  authored ids may not have it. The limits (8 deep, 65,536 parts, 16 MiB, 256 letters) are best guesses, open to change; the bytes were 1 MiB until J192,
+  which some 5,000 placed models fill.
   [Scenes](scene.md#groups)
 - **A group added as a scene runs is the game's, and is not saved** (2026-12-27), as anything a game builds is not, so a
   scene saved is the scene loaded wherever the camera is. [Scenes](scene.md#groups)
+- **A cluster's group is read beside the frame and made by a count of parts a frame, not by the clock** (2026-12-28, J192; 256 is a best guess, open to change), so what a
+  frame makes hangs on no machine's speed. The entities are the scene's, which the simulation never sees, so no world hash can move; and where loads are settled, all is placed at once as
+  before, so no capture can. The thread is the scene's own: behind the resource manager's, a group of 20,000 would hold up every texture for a second. Rejected: a cluster at a cut read beside
+  the frame too, which would show its far model for as long as the reading takes. [Scenes](scene.md#groups), [Terrain](terrain.md#clusters)
 - **A world is streamed in pieces, places by name** (2026-12-27, agreed by the user; designed, not
   built). A piece is a definition for the simulation and a group to draw. What has a state stays in the
   world always; only still ground comes and goes, by saved state and never by a camera, and a loose body

@@ -150,7 +150,7 @@ through the `changes` of the one between.
 | What a scene has one of | A sun, a sky, air, a colour grade, an exposure or an active camera |
 | Any number of roots but one | |
 | A group in itself | The chain is named |
-| More than 8 groups deep, 65,536 parts in a scene or an addition, 1 MiB a group's file and patches, or 256 letters a part's id | A group is a mod's to write |
+| More than 8 groups deep, 65,536 parts in a scene or an addition, 16 MiB a group's file and patches, or 256 letters a part's id | A group is a mod's to write |
 
 **Saving** writes the placement and its changes, never a part. So what a game does to an authored part as it runs is not
 in the file, as what it builds is not.
@@ -162,6 +162,17 @@ it the renderer's particles and fades, its sounds and the sequences that play.
   so no file has it. One that cannot be placed throws, and adds nothing.
 - `Scene::DestroyTree(entity)` destroys any entity and all that is under it, what a game hung there included, and
   releases its rigs. Its sounds stop at the audio's next update.
+
+**A group too large for one frame** comes by `Scene::BeginGroup`, as those of a [terrain's clusters](terrain.md#clusters) do (J192). A thread of the
+scene's own reads, patches, parses and checks it, one group at a time in the order asked. `Scene::ContinueGroup` then makes its entities, as many a
+call as the caller has steps for, two a part: first every entity with its place, since any may name any other, then the rest of each, both in the
+file's order. So they are those `AddGroup` would make, in the same order.
+
+- **Until it is whole** the group is the scene's alone: a game neither changes nor destroys a part of it, and a change of its file waits. Whoever asked
+  for it keeps it from being seen.
+- **All that is placed of a file is of one reading of it.** Where the rest of the scene has read the file anew since, the group is read again from that.
+- **Let go before it is whole** (`Scene::DropGroup`), what was made of it goes, and a reading not begun is not made. A scene that closes waits for the
+  one being read.
 
 **Hot reload.** Where resources reload, a group's file changed, or a mod's patch of it added, changed or removed, changes
 every placement in place (`Scene::ReloadChangedGroups`, the frame system `scene.reload`). A part whose record is as it

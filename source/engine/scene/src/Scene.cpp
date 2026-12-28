@@ -8,8 +8,11 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <format>
+#include <limits>
 #include <map>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <ranges>
@@ -27,6 +30,7 @@
 #include <jettison/core/Text.h>
 #include <jettison/cues/Tags.h>
 #include <jettison/geometry/Material.h>
+#include <jettison/jobs/IoWorker.h>
 #include <jettison/math/Vector.h>
 #include <jettison/profile/FrameEvents.h>
 #include <jettison/reflect/Reflect.h>
@@ -53,10 +57,10 @@ constexpr std::string_view kGroupEvents{"groups"};
 // What a group's files may ask of a scene, since they are a mod's to write: how many groups one is in,
 // the parts one scene or one addition is given in all, the bytes of a group's file with its patches,
 // and the letters of a part's whole id. Each is far past a street of rooms, and a scene at all of them
-// still loads.
+// still loads. The bytes are what so many parts take, at some 200 each for a model put in its place.
 constexpr std::size_t kMaxGroupDepth = 8;
 constexpr std::size_t kMaxGroupParts = 65536;
-constexpr std::uintmax_t kMaxGroupBytes = 1024 * 1024;
+constexpr std::uintmax_t kMaxGroupBytes = 16 * 1024 * 1024;
 constexpr std::size_t kMaxPartId = 256;
 
 // What the file says, field for field, where the scene's components hold it differently: a part an
@@ -1110,11 +1114,11 @@ ParticlesRecord ToRecord(const ParticleEmitterComponent &emitter)
 
 
 // A group's file and its patches as they were last read, none for a file only looked for, and what they
-// were in each mount when last looked at.
+// were in each mount when last looked at. The bytes are shared with the reader's groups.
 struct GroupFile
 {
 	std::vector<std::optional<Vfs::FileInfo>> stamps;
-	std::optional<Vfs::PatchedFile> file;
+	std::shared_ptr<const Vfs::PatchedFile> file;
 };
 using GroupFiles = std::map<std::string, GroupFile, std::less<>>;
 
@@ -1264,9 +1268,10 @@ class GroupPlacer
 			Refuse(
 			    std::format(
 			        "its files are {} bytes, over the {} a group may have", bytes, kMaxGroupBytes));
-		file.file = m_pMounts->ReadPatched(path);
-		if (!file.file)
+		std::optional<Vfs::PatchedFile> read = m_pMounts->ReadPatched(path);
+		if (!read)
 			Refuse("no mount has it");
+		file.file = std::make_shared<const Vfs::PatchedFile>(*std::move(read));
 		return *file.file;
 	}
 
@@ -1341,6 +1346,23 @@ void Complete(SceneDocument &document, const Vfs::FileSystem *pMounts, GroupFile
 }
 
 
+// A group a game places, as the document of its placement and its parts.
+SceneDocument ReadGroup(
+    std::string_view id, std::string_view path, const TransformComponent &transform,
+    const Vfs::FileSystem *pMounts, GroupFiles &files)
+{
+	EntityRecord placement;
+	placement.id = id;
+	placement.transform = transform;
+	placement.group = path;
+	placement.built = true;
+	SceneDocument document;
+	document.entities.push_back(std::move(placement));
+	Complete(document, pMounts, files);
+	return document;
+}
+
+
 // Takes from an entity what a scene file says of it, for its record to be made on it again, and the
 // pose of the model it had.
 void StripAuthored(entt::registry &registry, entt::entity entity)
@@ -1400,14 +1422,44 @@ struct Scene::File
 	SceneDocument document;
 	GroupFiles groups;
 
-	// Every entity the document names, by its id: those Make makes, and any it is given.
+	// Every entity the document names, by its id: those Make makes, null until then, and any it is
+	// given.
 	std::unordered_map<std::string, entt::entity> entities;
+
+	// How far Make is: the records whose entities are there, and those whose components are.
+	std::size_t created{0};
+	std::size_t made{0};
+
+	// The entities it created, and the rigs of those it makes again, let go once the new ones are
+	// loaded, so a model both draw stays in.
+	std::vector<entt::entity> added;
+	std::vector<Resource::ResourceHandle<Animation::Rig>> oldRigs;
+
+	// What a record that names no parent is under, null for the scene itself.
+	entt::entity under{entt::null};
 };
 
 
 struct Scene::Groups
 {
 	GroupFiles files;
+
+	// Reads the groups asked for by BeginGroup, and frees what is left of them once they are made. Made
+	// for the first of them, and gone before what it reads for.
+	std::unique_ptr<Jobs::IoWorker> pReader;
+};
+
+
+// A group asked for. The reader writes its file, or why there is none, and the main thread looks at
+// neither until the reader's completion, which it runs itself, has said that it is read.
+struct Scene::ComingGroup : std::enable_shared_from_this<ComingGroup>
+{
+	std::string id;
+	std::string path;
+	entt::entity parent{entt::null};
+	std::shared_ptr<File> file;
+	std::exception_ptr refused;
+	bool read{false};
 };
 
 
@@ -1504,33 +1556,48 @@ void Scene::Load(File &file)
 
 void Scene::Make(File &file)
 {
-	const SceneDocument &document = file.document;
-	auto &entities = file.entities;
+	std::size_t all = std::numeric_limits<std::size_t>::max();
+	Make(file, all);
+}
 
-	// Let go once the new ones are loaded, so a model both draw stays in.
-	std::vector<Resource::ResourceHandle<Animation::Rig>> oldRigs;
-	std::vector<entt::entity> made;
+
+bool Scene::Make(File &file, std::size_t &steps)
+{
+	const std::vector<EntityRecord> &records = file.document.entities;
+	auto &entities = file.entities;
 	try
 	{
-		for (const EntityRecord &record : document.entities)
+		// Every entity first, with no more than a place, as any record may name any other.
+		for (; file.created < records.size() && steps > 0; ++file.created, --steps)
 		{
-			const auto [known, isNew] = entities.try_emplace(record.id, entt::null);
-			if (isNew)
-				made.push_back(known->second = m_registry.create());
+			const EntityRecord &record = records[file.created];
+			entt::entity &entity = entities.try_emplace(record.id, entt::null).first->second;
+			if (entity == entt::null)
+				file.added.push_back(entity = m_registry.create());
 			else
 			{
-				if (const auto *pRig = m_registry.try_get<RigComponent>(known->second))
-					oldRigs.push_back(pRig->rig);
-				StripAuthored(m_registry, known->second);
+				if (const auto *pRig = m_registry.try_get<RigComponent>(entity))
+					file.oldRigs.push_back(pRig->rig);
+				StripAuthored(m_registry, entity);
 			}
-			const entt::entity entity = known->second;
+			m_registry.emplace<TransformComponent>(entity, record.transform);
+		}
+
+		// Validate has checked that every parent and target exists.
+		for (; file.made < records.size() && steps > 0; ++file.made, --steps)
+		{
+			const EntityRecord &record = records[file.made];
+			const entt::entity entity = entities.at(record.id);
 			if (record.built)
 				m_registry.emplace_or_replace<BuiltComponent>(entity);
+			if (record.parent)
+				m_registry.emplace<ParentComponent>(entity, entities.at(*record.parent));
+			else if (file.under != entt::null)
+				m_registry.emplace<ParentComponent>(entity, file.under);
 			if (record.group && record.placement.empty())
 				m_registry.emplace<GroupComponent>(
 				    entity, *record.group, record.changes.value_or(std::vector<Serialise::YamlTree>{}));
 			m_registry.emplace<SceneEntityId>(entity, record.id);
-			m_registry.emplace<TransformComponent>(entity, record.transform);
 			if (record.layer)
 				m_registry.emplace<LayerComponent>(entity, *record.layer);
 			if (const auto &camera = record.camera)
@@ -1611,12 +1678,6 @@ void Scene::Make(File &file)
 			}
 			if (record.control)
 				m_registry.emplace<Animation::AnimationControlComponent>(entity).file = *record.control;
-		}
-
-		// Validate has checked that every parent and target exists.
-		for (const EntityRecord &record : document.entities)
-		{
-			const entt::entity entity = entities.at(record.id);
 			if (const auto &clip = record.clip)
 			{
 				ClipPlayerComponent player;
@@ -1629,8 +1690,6 @@ void Scene::Make(File &file)
 					player.nodes.push_back({node.node, entities.at(node.entity)});
 				m_registry.emplace<ClipPlayerComponent>(entity, std::move(player));
 			}
-			if (record.parent)
-				m_registry.emplace<ParentComponent>(entity, entities.at(*record.parent));
 			if (!record.placement.empty())
 				m_registry.emplace_or_replace<GroupPartComponent>(
 				    entity, entities.at(record.placement));
@@ -1649,12 +1708,41 @@ void Scene::Make(File &file)
 	}
 	catch (...)
 	{
-		for (const entt::entity entity : made)
-			Destroy(entity);
+		Unmake(file);
 		throw;
 	}
-	for (const auto &rig : oldRigs)
+	if (file.made < records.size())
+		return false;
+	for (const auto &rig : file.oldRigs)
 		m_pResources->Release(rig);
+	return true;
+}
+
+
+void Scene::Unmake(File &file)
+{
+	// What was destroyed with its parent is gone already.
+	for (const entt::entity entity : file.added)
+		if (m_registry.valid(entity))
+			Destroy(entity);
+	file.added.clear();
+}
+
+
+void Scene::CheckParent(std::string_view id, entt::entity parent) const
+{
+	if (!m_registry.valid(parent) || !m_registry.all_of<TransformComponent>(parent))
+		throw std::invalid_argument(
+		    std::format("Group '{}' is added under an entity not in the scene", id));
+}
+
+
+void Scene::CheckIsNew(std::string_view id, std::string_view path) const
+{
+	if (id.empty() || FindById(m_registry, id) != entt::null)
+		Refuse(
+		    std::format(
+		        "Group '{}' is added as '{}', an id that is empty or the scene's already", path, id));
 }
 
 
@@ -1663,28 +1751,134 @@ entt::entity Scene::AddGroup(
     entt::entity parent)
 {
 	const Profile::ScopedEvent event{kGroupEvents, path};
-	if (parent != entt::null &&
-	    (!m_registry.valid(parent) || !m_registry.all_of<TransformComponent>(parent)))
-		throw std::invalid_argument(
-		    std::format("Group '{}' is added under an entity not in the scene", id));
-	RegisterTypes();
-	EntityRecord placement;
-	placement.id = id;
-	placement.transform = transform;
-	placement.group = path;
-	placement.built = true;
-	File file;
-	file.document.entities.push_back(std::move(placement));
-	if (id.empty() || FindById(m_registry, id) != entt::null)
-		Refuse(
-		    std::format(
-		        "Group '{}' is added as '{}', an id that is empty or the scene's already", path, id));
-	Complete(file.document, GroupMounts(), m_pGroups->files);
-	Make(file);
-	const entt::entity added = file.entities.at(std::string{id});
 	if (parent != entt::null)
-		m_registry.emplace<ParentComponent>(added, parent);
-	return added;
+		CheckParent(id, parent);
+	RegisterTypes();
+	CheckIsNew(id, path);
+	File file;
+	file.document = ReadGroup(id, path, transform, GroupMounts(), m_pGroups->files);
+	file.under = parent;
+	Make(file);
+	return file.entities.at(std::string{id});
+}
+
+
+std::shared_ptr<Scene::ComingGroup> Scene::BeginGroup(
+    std::string_view id, std::string_view path, entt::entity parent)
+{
+	// Before the reader needs them, as nothing is registered while it reads
+	// (Reflect::RegistrationClosed).
+	RegisterTypes();
+	auto group = std::make_shared<ComingGroup>();
+	group->id = id;
+	group->path = path;
+	group->parent = parent;
+	Read(group);
+	return group;
+}
+
+
+void Scene::Read(const std::shared_ptr<ComingGroup> &group)
+{
+	if (!m_pGroups->pReader)
+		m_pGroups->pReader = std::make_unique<Jobs::IoWorker>();
+	group->read = false;
+	const std::weak_ptr<ComingGroup> asked = group;
+	m_pGroups->pReader->Enqueue(
+	    [asked, pMounts = GroupMounts(), files = m_pGroups->files]() mutable
+	    {
+		    const std::shared_ptr<ComingGroup> coming = asked.lock();
+		    if (!coming)
+			    return;
+		    const Profile::ScopedEvent event{kGroupEvents, coming->path};
+		    try
+		    {
+			    coming->file = std::make_shared<File>();
+			    File &file = *coming->file;
+			    file.document = ReadGroup(coming->id, coming->path, {}, pMounts, files);
+			    file.under = coming->parent;
+			    const std::vector<EntityRecord> &records = file.document.entities;
+			    file.added.reserve(records.size());
+			    file.entities.reserve(records.size());
+			    for (const EntityRecord &record : records)
+			    {
+				    file.entities.emplace(record.id, entt::null);
+				    if (record.group)
+					    file.groups.insert(files.extract(*record.group));
+			    }
+
+			    // Said of it once it is whole, as what has it is changed as its file is.
+			    file.document.entities.front().group.reset();
+		    }
+		    catch (...)
+		    {
+			    coming->refused = std::current_exception();
+		    }
+	    },
+	    [asked]
+	    {
+		    if (const std::shared_ptr<ComingGroup> coming = asked.lock())
+			    coming->read = true;
+	    });
+}
+
+
+bool Scene::ContinueGroup(ComingGroup &group, std::size_t &steps)
+{
+	m_pGroups->pReader->Drain();
+	if (!group.read)
+		return false;
+	const Profile::ScopedEvent event{kGroupEvents, group.path};
+	if (group.refused)
+		std::rethrow_exception(group.refused);
+	File &file = *group.file;
+	if (!m_registry.valid(group.parent))
+		Unmake(file);
+	CheckParent(group.id, group.parent);
+	if (file.created == 0)
+		CheckIsNew(group.id, group.path);
+	if (!Make(file, steps))
+		return false;
+
+	// All that is placed of a file is of one reading of it (ReloadChangedGroups): where another was
+	// taken since this was asked for, it is read again, from that.
+	GroupFiles &files = m_pGroups->files;
+	const bool same = std::ranges::all_of(
+	    file.groups,
+	    [&](const auto &read)
+	    {
+		    const auto known = files.find(read.first);
+		    return known == files.end() || !known->second.file ||
+		           known->second.stamps == read.second.stamps;
+	    });
+	if (!same)
+	{
+		Unmake(file);
+		Read(group.shared_from_this());
+		return false;
+	}
+	for (auto &[path, read] : file.groups)
+		files.insert_or_assign(path, std::move(read));
+	m_registry.emplace<GroupComponent>(file.entities.at(group.id), group.path);
+	FreeFile(group);
+	return true;
+}
+
+
+void Scene::DropGroup(std::shared_ptr<ComingGroup> group)
+{
+	// One not read yet is the reader's, which finds it gone.
+	if (!group->read || !group->file)
+		return;
+	Unmake(*group->file);
+	FreeFile(*group);
+}
+
+
+// A large group's records take milliseconds to free.
+void Scene::FreeFile(ComingGroup &group)
+{
+	m_pGroups->pReader->Enqueue([gone = std::exchange(group.file, nullptr)] {}, {});
 }
 
 

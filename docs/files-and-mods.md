@@ -458,7 +458,8 @@ UI documents and stylesheets, scripts, shader programs, scene groups and a mount
 ([logging](runtime.md#logging)).
 
 For a run with `--frame-step`, the shell turns hot reload off and settles every load within one
-`Update()` (`ResourceOptions::settleLoads`), so its frames are the same every run.
+`Update()` (`ResourceOptions::settleLoads`), so its frames are the same every run. What else reads beside
+the frame asks whether loads are settled (`ResourceManager::SettlesLoads`), as a terrain's groups do.
 
 ## Using it
 

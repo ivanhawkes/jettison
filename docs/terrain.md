@@ -218,6 +218,10 @@ the frame system `terrain.stream`, J136g). 8 km square is the most it is made fo
   hangs from it to below the ground: beside tiles there is no gap from either side.
 - **The change** is a dither over `fade_in`'s time, in which each pixel has one or the other and never neither
   ([stand-ins](rendering.md#a-stand-in-and-what-it-stands-for)).
+- **A cluster's groups are read beside the frame** and made 256 parts a frame at most (`kGroupStepsAFrame`), one cluster at a time in the order they were asked for, then
+  its tiles ([how](scene.md#groups)). The far model stays until all of it is there. It is all placed at once, as it was before J192, in two cases:
+  where loads are settled (`--frame-step`), so a capture's frames hang on no thread; and for a cluster first asked for when it is already near enough to be drawn, which a scene's
+  first frame, a cinematic's cut and a teleport do and a camera that travels does not.
 - **A group** is placed by a file and nothing else: put one where the table above says, and the index names it, before the one the cook makes of the cluster's roads. It may hold what any group may. It is
   only seen, so a house in it stops nobody; what does is the game's.
 - **A cluster with a broken file** keeps its far model, and the log says which file. A far model that is missing leaves a hole until the tiles are in.

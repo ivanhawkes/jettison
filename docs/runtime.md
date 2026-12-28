@@ -422,7 +422,7 @@ a frame of 2,340 ms at 60.99 s: pipelines 2,326 ms (mesh_rays 2,128, unlit 198),
 | `swapchain` | The swapchain and its targets made again | |
 | `resources` | A resource finished on the main thread, or a look for changed files | Its path |
 | `load waits` | A run by a fixed step waiting for all it loads | |
-| `scenes`, `groups`, `documents` | One loaded, or read again | Its path |
+| `scenes`, `groups`, `documents` | One loaded, or read again. A cluster's group is read on the scene's reader, so beside the frame, and made on the frame's thread | Its path |
 | `saves`, `commands`, `screenshots` | A game saved or loaded, a console line of `--run`, a picture written | The name, the line, the file |
 | `systems` | A system the [scheduler](simulation.md#the-scheduler) runs, the frame's or a world's, less all of the above | The system |
 | `loads` | A file read and decoded, on the I/O worker | Its path |

@@ -260,6 +260,10 @@ class ResourceManager
 	// do (docs/rendering.md, "Streaming meshlets").
 	Jobs::IoWorker &Worker() const;
 
+	// Whether loads are settled (ResourceOptions::settleLoads), so that whatever else reads beside the
+	// frame, as a scene's groups are, is to be waited for too.
+	bool SettlesLoads() const;
+
 	// Drains the worker, finishing the loads it completed, and with hot reload on checks for
 	// changed files once per poll interval. Under a limit, loads are finished in the order they were
 	// read until they have taken so long, or one does not fit (Loader::fits); at least one is, and the

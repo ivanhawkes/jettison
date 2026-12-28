@@ -25,12 +25,14 @@ and uploads, moved or not.
 
 ## What remains
 
-- **Off the main thread:** the group's file read, parsed and checked on a reader, with all that is worked out from it. The registry is the
-  main thread's, so only what it must hold is made there, a share a frame, and the group is shown once it is whole.
 - **At rest, nothing:** a frame in which nothing of a still object changes costs the main thread nothing for it.
 - **As now:** a broken file is logged and the far model stays; a group is read again as its file changes; who needs a group whole at once gets it
   (`LoadScene`, tests, a sequence's cut); and one let go while it is read, or asked for again, is right.
 - **Whatever else a cluster's arrival does at once** on the main thread, where it is 10 microseconds a frame or more.
+- **As a cluster goes,** all under it is destroyed in one frame, after a walk of every parent in the scene for each of its tiles and groups: some 14 ms of the
+  main thread for 4,000 objects and 47 for 20,000 (roughly, on a machine in use).
+- **A cut** to a place whose clusters are not loaded still reads and places their groups in its one frame, since whoever cuts there is to get them whole. That and the 5 ms
+  below cannot both hold, so a sequence, which knows its next shot, is to have the clusters of where it cuts to loaded ahead, a share a frame as a traveller's are.
 
 ## Measured by
 
@@ -44,7 +46,27 @@ The crossing of the 8 km ground is held to 5 ms of CPU a frame at the worst, its
 
 ## Where it stands (2026-12-28)
 
-**Nothing is built.** The design below comes from reading the code. The trees chosen by the GPU (J136d) take the same store and the same pass.
+**Step 1 is built:** a cluster's groups are read beside the frame and made a share a frame ([groups](../../../scene.md#groups),
+[clusters](../../../terrain.md#clusters)). What it settled:
+
+- **By a count and not the clock:** 256 parts a frame at most, one cluster at a time in the order asked, then its tiles. The entities, their order and their ids are what
+  placing at once makes, however fast the reader is, which a test holds.
+- **No hash or capture can move.** The entities are the scene's, which the simulation never sees; and where loads are settled (`--frame-step`) all is placed at once as before.
+- **At once too** for a cluster first asked for when it is near enough to be drawn: a scene's first frame, a cut, a teleport. A camera that travels has 250 m before that.
+- **A cluster let go** drops what was read or made of it. One asked for again is read again, not taken over from the reading under way: the 20 m of slack makes that rare.
+- **A group's file may be 16 MiB,** as the dense cluster of 50,000 objects is 4: at 1 MiB it was refused, and its far model stood for it.
+- **Steps 2 to 4 part a group in two** where `Scene::Read` has it whole on the reader, before it hands over the `Scene::File` that `Scene::Make` places.
+
+Roughly, on a machine in use, Release, the 5060 Ti at 1440p, `stress-come`, the main thread's work on groups in its worst frame:
+
+| Objects, and in the dense cluster | Before | After | From asked for to whole |
+| --- | --- | --- | --- |
+| 10,000, 4,000 | 256 ms | 1.1 ms | 0.6 s, 0.4 of it the reading |
+| 50,000, 20,000 | 1,573 ms | 1.1 ms | 3.6 s, 2.0 of it the reading |
+
+Two frames of the smaller clusters took 2.3 and 2.4 ms: why is not known, and is to be looked for on a quiet machine.
+
+**Steps 2 to 4 are not built.** Their design comes from reading the code. The trees chosen by the GPU (J136d) take the same store and the same pass.
 
 **The crossing,** on the 5060 Ti at 1440p, three runs: CPU 2.9 to 3.2 ms at the median, 6.8 to 7.1 at the 99th of a hundred, 10 to 15 at the worst.
 What its long frames are:
@@ -67,9 +89,7 @@ Much of that is on the workers, but between them are passes over every draw on t
 
 ### Design
 
-**1. Read off the thread.** A reader thread reads, patches, parses, completes and checks a cluster's group, and hands over what is ready to be
-placed. It keeps group files of its own, taken over with the group, as `Scene`'s are the main thread's. A cluster let go meanwhile drops
-the result; one wanted again takes the read under way. `AddGroup` stays for whoever needs a group at once.
+**1. Read off the thread.** Built, as [above](#where-it-stands-2026-12-28). `AddGroup` stays for whoever needs a group at once.
 
 Steps 2 to 4 are [below](#still-things-one-design), one design with the trees'.
 

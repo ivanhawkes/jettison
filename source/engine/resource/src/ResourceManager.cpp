@@ -623,6 +623,12 @@ Jobs::IoWorker &ResourceManager::Worker() const
 }
 
 
+bool ResourceManager::SettlesLoads() const
+{
+	return m_pState->options.settleLoads;
+}
+
+
 std::size_t ResourceManager::Loading() const
 {
 	std::size_t loading = 0;

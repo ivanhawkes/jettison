@@ -3,9 +3,11 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <format>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -27,7 +29,8 @@ namespace
 // A scene over files of which there are none but those a case puts there.
 struct Fixture
 {
-	Fixture()
+	explicit Fixture(bool settles = false)
+	    : resources{files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = settles}}
 	{
 		files.AddMount({"base", scratch.Directory()});
 		Animation::RegisterRigLoader(resources);
@@ -66,9 +69,60 @@ struct Fixture
 	Test::Scratch scratch{"scene-terrain"};
 	Vfs::FileSystem files;
 	Jobs::IoWorker worker;
-	Resource::ResourceManager resources{files, worker, {.hotReload = false, .pollInterval = {}}};
+	Resource::ResourceManager resources;
 	Scene::Scene scene{&resources};
 };
+
+
+// From here the first cluster is loaded and not yet drawn, so what is on it is read beside the frame.
+constexpr glm::dvec3 kComing{-1100.0, 25.0, 500.0};
+constexpr glm::dvec3 kGone{-3000.0, 25.0, 500.0};
+
+
+// A group of so many boxes under its root.
+std::string Boxes(std::size_t count)
+{
+	std::string text = "version: 3\nentities:\n  - id: root\n";
+	for (std::size_t box = 0; box < count; ++box)
+		text += std::format(
+		    "  - {{id: box-{}, parent: root, mesh: {{shape: box, color: [1, 1, 1]}}}}\n", box);
+	return text;
+}
+
+
+// Frames of a camera there until what is asked is so, however long the reader takes over it.
+template <typename Done> bool StreamUntil(Fixture &fixture, const glm::dvec3 &camera, Done done)
+{
+	const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{60};
+	while (!done())
+	{
+		if (std::chrono::steady_clock::now() > until)
+			return false;
+		Scene::StreamTerrain(fixture.scene, fixture.resources, camera);
+		std::this_thread::sleep_for(std::chrono::microseconds{200});
+	}
+	return true;
+}
+
+
+bool Whole(Fixture &fixture)
+{
+	return std::ranges::all_of(
+	    fixture.Registry().view<const Scene::TerrainClusterComponent>().each(),
+	    [](const auto &entry) { return !std::get<1>(entry).loaded || std::get<1>(entry).whole; });
+}
+
+
+std::size_t Placed(Fixture &fixture)
+{
+	return fixture.Registry().view<const Scene::TransformComponent>().size();
+}
+
+
+std::size_t Named(Fixture &fixture)
+{
+	return fixture.Registry().view<const Scene::SceneEntityId>().size();
+}
 
 
 Geometry::TerrainCluster Cluster(
@@ -264,4 +318,149 @@ TEST_CASE("A cluster's group comes and goes with it, and one that is broken leav
 
 	// Nor is the group that could be placed left there by itself.
 	CHECK(shapes() == 0);
+}
+
+
+TEST_CASE("A cluster's groups are made a bounded share a frame, and it is drawn once they are whole")
+{
+	Fixture fixture;
+	constexpr std::size_t kBoxes = 1500;
+	fixture.scratch.Put("groups/boxes.yaml", Boxes(kBoxes));
+	Geometry::TerrainIndex index = Wide(1);
+	index.clusters[0].groups = {"groups/boxes.yaml"};
+	Scene::AddTerrain(fixture.scene, index, fixture.resources);
+	const std::size_t far = Placed(fixture);
+
+	// Asked for on the way, and not whole when it is near enough to be drawn.
+	Scene::StreamTerrain(fixture.scene, fixture.resources, kComing);
+	CHECK(Placed(fixture) == far);
+	constexpr glm::dvec3 kNear{-900.0, 25.0, 500.0};
+	std::size_t frames = 0;
+	std::size_t before = Placed(fixture) + Named(fixture);
+	REQUIRE(StreamUntil(
+	    fixture, kNear,
+	    [&]
+	    {
+		    // A part's entity is one step and the rest of it another; the tiles come after.
+		    const std::size_t made = Placed(fixture) + Named(fixture) - before;
+		    before += made;
+		    frames += made != 0 ? 1 : 0;
+		    REQUIRE(made <= Scene::kGroupStepsAFrame + index.clusters[0].tiles.size());
+		    if (Whole(fixture))
+			    return true;
+		    REQUIRE(fixture.Drawn() == 0);
+		    return false;
+	    }));
+	CHECK(frames >= 2 * kBoxes / Scene::kGroupStepsAFrame);
+	CHECK(Named(fixture) == kBoxes + 2);
+	Scene::StreamTerrain(fixture.scene, fixture.resources, kNear);
+	CHECK(fixture.Drawn() == 1);
+}
+
+
+TEST_CASE(
+    "What is on the clusters comes as the same entities in the same order, at once or read beside")
+{
+	const auto entities = [](bool settles, std::chrono::milliseconds pause)
+	{
+		Fixture fixture{settles};
+		fixture.scratch.Put("groups/many.yaml", Boxes(700));
+		fixture.scratch.Put("groups/few.yaml", Boxes(3));
+		Geometry::TerrainIndex index = Wide(2);
+		index.clusters[0].groups = {"groups/many.yaml"};
+		index.clusters[2].groups = {"groups/few.yaml"};
+		Scene::AddTerrain(fixture.scene, index, fixture.resources);
+		constexpr glm::dvec3 kTwoComing{-1100.0, 25.0, 1000.0};
+		Scene::StreamTerrain(fixture.scene, fixture.resources, kTwoComing);
+		CHECK(Whole(fixture) == settles);
+		std::this_thread::sleep_for(pause);
+		REQUIRE(StreamUntil(fixture, kTwoComing, [&] { return Whole(fixture); }));
+		std::vector<std::pair<entt::entity, std::string>> found;
+		for (const auto [entity, id] : fixture.Registry().view<const Scene::SceneEntityId>().each())
+			found.emplace_back(entity, id.value);
+		for (const auto [entity, mesh] : fixture.Registry().view<const Scene::MeshComponent>().each())
+			found.emplace_back(entity, mesh.model);
+		return found;
+	};
+	const auto atOnce = entities(true, {});
+	CHECK(atOnce.size() > 700);
+	CHECK(entities(false, {}) == atOnce);
+	CHECK(entities(false, std::chrono::milliseconds{100}) == atOnce);
+}
+
+
+TEST_CASE(
+    "A cluster let go while its group is read or made leaves nothing, and is right asked for again")
+{
+	Fixture fixture;
+	constexpr std::size_t kBoxes = 1500;
+	fixture.scratch.Put("groups/boxes.yaml", Boxes(kBoxes));
+	Geometry::TerrainIndex index = Wide(1);
+	index.clusters[0].groups = {"groups/boxes.yaml"};
+	const entt::entity terrain = Scene::AddTerrain(fixture.scene, index, fixture.resources);
+	const std::size_t far = Placed(fixture);
+	const Test::LogCapture log{"terrain", Core::Severity::Error};
+	const auto gone = [&]
+	{
+		Scene::StreamTerrain(fixture.scene, fixture.resources, kGone);
+		return Placed(fixture) == far && Named(fixture) == 0;
+	};
+	const auto begun = [&] { return Placed(fixture) > far; };
+	const auto named = [&] { return Named(fixture) > 0; };
+
+	// As it is read, twice in turn, and as its entities and then what is on them are made.
+	for (int visit = 0; visit < 2; ++visit)
+	{
+		Scene::StreamTerrain(fixture.scene, fixture.resources, kComing);
+		CHECK(gone());
+	}
+	REQUIRE(StreamUntil(fixture, kComing, begun));
+	CHECK(gone());
+	REQUIRE(StreamUntil(fixture, kComing, named));
+	CHECK_FALSE(Whole(fixture));
+	CHECK(gone());
+	REQUIRE(StreamUntil(fixture, kComing, [&] { return named() && Whole(fixture); }));
+	CHECK(Named(fixture) == kBoxes + 2);
+	CHECK(gone());
+
+	// Its terrain gone while it comes, and all of the scene.
+	REQUIRE(StreamUntil(fixture, kComing, begun));
+	fixture.scene.DestroyTree(terrain);
+	Scene::StreamTerrain(fixture.scene, fixture.resources, kComing);
+	CHECK(Placed(fixture) == 0);
+	Scene::AddTerrain(fixture.scene, index, fixture.resources);
+	REQUIRE(StreamUntil(fixture, kComing, begun));
+	fixture.scene.Clear();
+	Scene::StreamTerrain(fixture.scene, fixture.resources, kComing);
+	CHECK(Placed(fixture) == 0);
+	CHECK(log.Records().empty());
+
+	// And the scene itself, as the fixture goes.
+	Scene::AddTerrain(fixture.scene, index, fixture.resources);
+	Scene::StreamTerrain(fixture.scene, fixture.resources, kComing);
+}
+
+
+TEST_CASE("A cluster whose group is broken as it is read beside the frame keeps its far model")
+{
+	Fixture fixture;
+	fixture.scratch.Put("groups/boxes.yaml", Boxes(3));
+	fixture.scratch.Put("groups/broken.yaml", "version: 3\nentities: [");
+	Geometry::TerrainIndex index = Wide(1);
+	index.clusters[0].groups = {"groups/boxes.yaml", "groups/broken.yaml"};
+	Scene::AddTerrain(fixture.scene, index, fixture.resources);
+	const std::size_t far = Placed(fixture);
+	const Test::LogCapture log{"terrain", Core::Severity::Error};
+	REQUIRE(StreamUntil(fixture, kComing, [&] { return !log.Records().empty(); }));
+	CHECK(log.Contains("groups/broken.yaml: its cluster is left as its far model"));
+	CHECK(Placed(fixture) == far);
+	Scene::StreamTerrain(fixture.scene, fixture.resources, {0.0, 0.0, 0.0});
+	CHECK(fixture.Drawn() == 0);
+	CHECK(log.Records().size() == 1);
+
+	// Mended, it comes the next time the camera does.
+	fixture.scratch.Put("groups/broken.yaml", Boxes(2));
+	Scene::StreamTerrain(fixture.scene, fixture.resources, kGone);
+	REQUIRE(StreamUntil(fixture, kComing, [&] { return Named(fixture) != 0 && Whole(fixture); }));
+	CHECK(Named(fixture) == 9);
 }
