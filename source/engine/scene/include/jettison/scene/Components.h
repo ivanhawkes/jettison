@@ -8,12 +8,14 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include <jettison/animation/Components.h>
 #include <jettison/animation/Rig.h>
 #include <jettison/core/Handle.h>
 #include <jettison/math/Flicker.h>
@@ -428,6 +430,41 @@ struct RigComponent
 	std::uint32_t revision{0};
 	std::string checkedClip;
 };
+
+// Where a still thing is from its holder: the first three rows of the transform of its place, turn and
+// scale, in metres, as the rays' instances have theirs. In float, so a holder stands among its things.
+using StillPlace = glm::mat3x4;
+static_assert(sizeof(StillPlace) == 48);
+
+// A holder's still things of one model.
+struct StillModel
+{
+	// The model file's virtual path, and its rig, which whoever makes the component loads and the scene
+	// releases with the entity (Scene::Destroy), as RigComponent's.
+	std::string model;
+	Resource::ResourceHandle<Animation::Rig> rig;
+
+	// Never null and never written again, so that a copy of it elsewhere, as on the GPU, stays right.
+	std::shared_ptr<const std::vector<StillPlace>> places;
+
+	// Runtime: the rig at rest, posed once for all of them (SceneUpdateSystem).
+	Animation::SkeletonComponent pose;
+};
+
+// Things that stand still where they are put, such as a wood's trees: many of a few models, with no
+// entity for each (docs/rendering.md, "Still things"). The holder's own transform places them all, so
+// they may ride a vehicle. They draw their models as they are: what is animated, takes a material, a
+// glow, a screen or an outline of its own, or has rooms or doors in its model, is an entity. Runtime
+// state, not written to the scene file.
+struct StillThingsComponent
+{
+	std::vector<StillModel> models;
+};
+
+// The most things a holder has, of all its models together, and the most mesh nodes a model of theirs
+// has, by which the renderer tells their draws apart.
+inline constexpr std::size_t kMostStillThings = std::size_t{1} << 20;
+inline constexpr std::size_t kMostStillNodes = std::size_t{1} << 10;
 
 // Runtime: an entity whose model stands, seen from far off, for all that is drawn under it (a cluster
 // of ground's far model for its tiles: docs/terrain.md, "Clusters"). What is under it is loaded though

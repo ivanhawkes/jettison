@@ -227,8 +227,8 @@ class GroundGame final : public App::Game
 	std::vector<entt::entity> m_trailerWheels;
 	entt::entity m_gateProxy{entt::null};
 
-	// The wood's trees, none while it does not stand.
-	std::vector<entt::entity> m_woodDrawn;
+	// The wood's trees, null while it does not stand.
+	entt::entity m_woodDrawn{entt::null};
 
 	// A rambler, its proxy, and the proxy's child that draws its model.
 	struct DrawnRambler

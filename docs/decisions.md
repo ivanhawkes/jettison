@@ -1422,6 +1422,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   could only thin it, and a mask for each.
 - **A tree sways by one rule of a place in it, and its bones are left out** (2026-12-28, J173; its numbers are best guesses, open to change). Every vertex asks the same of the wind, so no branch comes away from its limb,
   and the last frame's place is the same rule. Rejected: bones posed by the CPU with weights in the meshlets' pages, for which limbs would turn about their joints. [Trees](rendering.md#trees)
+- **What stands still is a row in an array its holder has, and no entity** (2026-12-28, J192). A thing's place, turn and scale are three rows of a transform in float, 48 bytes: what the rays' instances take, and to
+  a float's last place what an entity there is drawn by (a cluster of ground is 256 m, 0.03 mm in a float). Arrays are behind a shared pointer to what is const, so a copy on the GPU cannot fall behind, and a thing cannot be marked as out in them: that is a list beside
+  them, when a game first takes one out by name. A draw is known from frame to frame by its holder and the thing's place among all of them. Rejected: an entity a model, which would be a mesh component that
+  most of its own fields must not be used of; a million things a holder and 1,024 mesh nodes a model are what a draw's 32-bit part has room for. [Rendering](rendering.md#still-things)
 - **The numbers of plants** (2026-12-28, J172, best guesses, open to change): the costly level has half as many again half as far again; the grass is 36 clumps to a square metre and gone at 70 m; a breeze of
   3.5 m/s everywhere; a leaf shows 0.3 of what it would mirror alone, the rest being hidden by its neighbours. The budget was set beforehand: 1 ms and 2.5 ms at 1440p on the RTX 5060 Ti.
 - **Its nearer half keeps the materials' fine light and dark** (2026-12-27, J136h, best guesses, open to change), what is finer than its texels alone, gone from 400 to 800 m. Without it the

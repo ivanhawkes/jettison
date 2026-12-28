@@ -18,10 +18,12 @@
 #include <glm/gtc/color_space.hpp>
 #include <glm/gtc/packing.hpp>
 
+#include <jettison/animation/RigLoader.h>
 #include <jettison/render/IRenderer.h>
 #include <jettison/render/Texture.h>
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Scene.h>
+#include <jettison/scene/SceneSystems.h>
 
 #include "Stage.h"
 
@@ -884,4 +886,72 @@ TEST_CASE("Temporal: a small thing that moves fast leaves nothing behind it")
 			if (std::abs(static_cast<int>(x) - at) > 3)
 				left = std::max(left, Channel(frame, x, y, 0));
 	CHECK(left <= 2);
+}
+
+
+TEST_CASE("Temporal: still things that ride a moving holder have the motion entities have")
+{
+	const auto ride = [](bool still) -> TextureData
+	{
+		Stage stage{StageOptions(), Stage::kLoaded};
+		if (!stage.pRenderer)
+			return {};
+		stage.files.AddMount({"content", JETTISON_COOKED_CONTENT_DIR, false});
+		Animation::RegisterRigLoader(stage.resources);
+		stage.pRenderer->SetFadeInSeconds(0.0f);
+		constexpr const char *kModel = "models/crate.glb";
+		entt::registry &registry = stage.scene.Registry();
+		registry.destroy(stage.box);
+		const entt::entity sun = registry.create();
+		registry.emplace<Scene::SunComponent>(sun);
+		registry.emplace<Scene::WorldTransformComponent>(sun).matrix =
+		    glm::translate(glm::dmat4{1.0}, glm::dvec3{-1.0, 0.5, 1.0} * 1.0e11);
+		const entt::entity holder = registry.create();
+		registry.emplace<Scene::TransformComponent>(holder);
+		std::vector<Scene::StillPlace> places;
+		for (const double x : {2.0, -2.0})
+		{
+			Scene::TransformComponent transform;
+			transform.translation.x = x;
+			places.insert(places.begin(), Scene::StillPlaceOf(transform));
+			if (still)
+				continue;
+			const entt::entity entity = registry.create();
+			registry.emplace<Scene::TransformComponent>(entity, transform);
+			registry.emplace<Scene::ParentComponent>(entity, holder);
+			registry.emplace<Scene::MeshComponent>(entity).model = kModel;
+			registry.emplace<Scene::RigComponent>(entity, stage.resources.Load<Animation::Rig>(kModel));
+		}
+		if (still)
+		{
+			Scene::StillModel model;
+			model.model = kModel;
+			model.rig = stage.resources.Load<Animation::Rig>(kModel);
+			model.places = std::make_shared<const std::vector<Scene::StillPlace>>(std::move(places));
+			registry.emplace<Scene::StillThingsComponent>(holder).models.push_back(std::move(model));
+		}
+		const Scene::SceneUpdateSystem update{&stage.resources};
+		const auto move = [&](double by)
+		{
+			registry.get<Scene::TransformComponent>(holder).translation.x += by;
+			update.Update(registry, 0.0f);
+		};
+		for (int frame = 0; frame < Stage::kSettled; ++frame)
+		{
+			move(0.0);
+			stage.Frames(1);
+		}
+		for (int frame = 0; frame < 6; ++frame)
+		{
+			move(0.05);
+			stage.Frames(1);
+		}
+		move(0.05);
+		return stage.Shot();
+	};
+	const TextureData things = ride(true);
+	if (things.bytes.empty())
+		return;
+	CHECK(CountBright(things, 20) > 1000);
+	CHECK(Difference(things, ride(false)) == 0);
 }

@@ -72,6 +72,16 @@ Walk &WalkOf(std::vector<Walk> &walk, entt::entity entity)
 }
 
 
+// The turn of a transform's authored angles.
+glm::dmat4 TurnOf(const glm::vec3 &rotation)
+{
+	glm::dmat4 turn{1.0};
+	turn = glm::rotate(turn, double{rotation.x}, {1.0, 0.0, 0.0});
+	turn = glm::rotate(turn, double{rotation.y}, {0.0, 1.0, 0.0});
+	return glm::rotate(turn, double{rotation.z}, {0.0, 0.0, 1.0});
+}
+
+
 // The storage an entity's own transform is read from.
 struct TransformStorage
 {
@@ -122,13 +132,7 @@ glm::dmat4 LocalTransform(entt::entity entity, const TransformStorage &storage, 
 	{
 		const glm::vec3 &rotation = transform.rotation;
 		if (!cache.made || cache.rotation != rotation)
-		{
-			glm::dmat4 turn{1.0};
-			turn = glm::rotate(turn, double{rotation.x}, {1.0, 0.0, 0.0});
-			turn = glm::rotate(turn, double{rotation.y}, {0.0, 1.0, 0.0});
-			turn = glm::rotate(turn, double{rotation.z}, {0.0, 0.0, 1.0});
-			cache = {rotation, turn, true};
-		}
+			cache = {rotation, TurnOf(rotation), true};
 		const glm::dvec4 translation = local[3];
 		local = cache.turn;
 		local[3] = translation;
@@ -276,7 +280,39 @@ void ApplyLayerVisibility(entt::registry &registry)
 // How long a game has to set the values a control file asks for before it is said not to: time for a
 // character made in one frame to be given its first in another.
 constexpr float kValuesGrace = 1.0f;
+
+
+// Each still model posed at rest once its rig is in, and again as that is reloaded.
+void PoseStillModels(entt::registry &registry, const Resource::ResourceManager &resources)
+{
+	for (const auto [entity, things] : registry.view<StillThingsComponent>().each())
+		for (StillModel &still : things.models)
+		{
+			const Animation::Rig *rig = resources.TryGet(still.rig);
+			const std::uint32_t revision = rig != nullptr ? resources.RevisionOf(still.rig) : 0;
+			if (rig == nullptr || still.pose.restRevision == revision)
+				continue;
+			Animation::PoseRig(*rig, nullptr, nullptr, nullptr, nullptr, 0.0f, still.pose);
+			still.pose.restRevision = revision;
+			if (still.pose.meshes.size() <= kMostStillNodes)
+				continue;
+			Core::Log(
+			    Core::Severity::Error, kScene,
+			    "'{}' holds {} as still things, whose {} mesh nodes are more than the {} one may have: "
+			    "not drawn",
+			    NameOf(registry, entity), still.model, still.pose.meshes.size(), kMostStillNodes);
+			still.pose.meshes.clear();
+		}
+}
 } // namespace
+
+
+StillPlace StillPlaceOf(const TransformComponent &transform)
+{
+	glm::dmat4 place = TurnOf(transform.rotation);
+	place[3] = glm::dvec4{transform.translation, 1.0};
+	return StillPlace{glm::transpose(glm::dmat4x3{glm::scale(place, glm::dvec3{transform.scale})})};
+}
 
 
 void SceneUpdateSystem::CheckControl(
@@ -675,6 +711,7 @@ void SceneUpdateSystem::Update(
 		         .view<Animation::AnimationControlComponent, const RigComponent, const MeshComponent>()
 		         .each())
 			CheckControl(control, rig, mesh, registry.try_get<Animation::ValuesComponent>(entity));
+		PoseStillModels(registry, *m_pResources);
 	}
 
 	// Every pose made again from the clips playing this frame, so a node no clip is bound to any

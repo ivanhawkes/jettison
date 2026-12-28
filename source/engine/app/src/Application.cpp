@@ -1066,8 +1066,8 @@ void Application::RegisterFrameSystems()
 	         .Writing<
 	             RotationAnimationComponent, AnimationPlayerComponent,
 	             Animation::AnimationLayersComponent, Animation::ControlRigComponent, RigComponent,
-	             SkeletonComponent, Scene::ClipPlayerComponent, Scene::NodePoseComponent,
-	             WorldTransformComponent, Animation::SpeechComponent>(),
+	             SkeletonComponent, Scene::StillThingsComponent, Scene::ClipPlayerComponent,
+	             Scene::NodePoseComponent, WorldTransformComponent, Animation::SpeechComponent>(),
 	     {"scene.reload"},
 	     [this](entt::registry &registry, double deltaTime)
 	     {
@@ -1276,9 +1276,9 @@ void Application::RegisterFrameSystems()
 	    {"render",
 	     TickPhase::Render,
 	     Access::Of<
-	         MeshComponent, WorldTransformComponent, SkeletonComponent, CameraComponent, LightComponent,
-	         Scene::LightLevelComponent, Scene::OutlineComponent, Scene::MaskComponent,
-	         Scene::ScreensComponent>(),
+	         MeshComponent, Scene::StillThingsComponent, WorldTransformComponent, SkeletonComponent,
+	         CameraComponent, LightComponent, Scene::LightLevelComponent, Scene::OutlineComponent,
+	         Scene::MaskComponent, Scene::ScreensComponent>(),
 	     {},
 	     [this](entt::registry &registry, double deltaTime)
 	     {

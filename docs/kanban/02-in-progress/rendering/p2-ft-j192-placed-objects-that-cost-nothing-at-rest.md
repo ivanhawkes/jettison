@@ -57,16 +57,31 @@ The crossing of the 8 km ground is held to 5 ms of CPU a frame at the worst, its
 - **A group's file may be 16 MiB,** as the dense cluster of 50,000 objects is 4: at 1 MiB it was refused, and its far model stood for it.
 - **Steps 2 to 4 part a group in two** where `Scene::Read` has it whole on the reader, before it hands over the `Scene::File` that `Scene::Make` places.
 
-Roughly, on a machine in use, Release, the 5060 Ti at 1440p, `stress-come`, the main thread's work on groups in its worst frame:
+Release, the 5060 Ti at 1440p, `stress-come`, everything else stopped, one run of each, 2026-12-28, in milliseconds:
 
-| Objects, and in the dense cluster | Before | After | From asked for to whole |
-| --- | --- | --- | --- |
-| 10,000, 4,000 | 256 ms | 1.1 ms | 0.6 s, 0.4 of it the reading |
-| 50,000, 20,000 | 1,573 ms | 1.1 ms | 3.6 s, 2.0 of it the reading |
+| Worst frame, before and after | 10,000 objects | 50,000 objects |
+| --- | --- | --- |
+| Groups on the main thread, as the dense cluster comes | 220 to 0.5 | 1,169 to 0.6 |
+| The whole frame, travelling in | 226 to 15 | 1,182 to 45 |
+| `terrain.stream`, as a cluster goes (unchanged) | 9 | 41 to 48 |
+| Groups, at the cut back | 429 to 301 | 2,234 to 1,560 |
+| Groups, in a scene's first frame | 517 to 307 | 2,733 to 1,628 |
 
-Two frames of the smaller clusters took 2.3 and 2.4 ms: why is not known, and is to be looked for on a quiet machine.
+Of the 45 at 50,000, `terrain.stream` is 25 and the render 10. The 25 are not groups: something else of the arrival, or a cluster that goes in that frame, still to be looked for. Roughly, on a machine in use, the
+dense cluster is whole 0.6 s after it is asked for at 10,000 objects and 3.6 s at 50,000, of which the reading is 0.4 and 2.0.
 
-**Steps 2 to 4 are not built.** Their design comes from reading the code. The trees chosen by the GPU (J136d) take the same store and the same pass.
+**The arrays are built,** [step 1 of the one design](#still-things-one-design): `Scene::StillThingsComponent`, drawn by the CPU, and the sample's wood is one ([still things](../../../rendering.md#still-things)). What it settled:
+
+- **The GPU's copy** may be kept by the pointer to a model's array (`StillModel::places`), which is const: a new pointer is new things, and nothing else is.
+- **A key** is the holder and the thing's place among all of its things, so what is remembered of a thing, its fade and its last place, goes by the arrays alone.
+- **The order drawn is the arrays',** before every entity's. The canopy sums the trees' leaves in float by that order: the wood the other way round moved 10 of 518,400 pixels of `wood-edge` by a level at most, and nothing else did. So the sample
+  puts its last tree first, as its entities were drawn. The GPU's choice must still give the canopy its trees, which now come from the draws (`Renderer::WriteCanopy`): from the arrays, as they come and go.
+- **A place in float is not quite one in double:** what is worked out of it, a thing's scale and bounds, is off by the last place. It moves no reference view, and 3 of 518,400 pixels standing in the wood (`wood`, on lavapipe) by a
+  level: entities whose transforms are rounded so give the new picture to the byte, and entities as they were the old one.
+- **What is under an outline or a mask with its holder** is inside it, as an entity would be. The GPU's choice has either such a holder drawn by the CPU, or its bits in the batch.
+- **Nothing marks a thing as out.** The arrays are const, so that is a list of its own, with step 3.
+
+**The rest of the one design is not built.** It comes from reading the code. The trees chosen by the GPU (J136d) take the same store and the same pass.
 
 **The crossing,** on the 5060 Ti at 1440p, three runs: CPU 2.9 to 3.2 ms at the median, 6.8 to 7.1 at the 99th of a hundred, 10 to 15 at the worst.
 What its long frames are:
@@ -95,7 +110,7 @@ Steps 2 to 4 are [below](#still-things-one-design), one design with the trees'.
 
 ## Still things, one design
 
-For any still thing with a model, the [trees](../../01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md) among them. Settled on 2026-12-28 from the code; **nothing of it is built**.
+For any still thing with a model, the [trees](../../01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md) among them. Settled on 2026-12-28 from the code; **its first step is built**, and nothing after it.
 
 **What it is for.** 10,163 trees cost the CPU some 13 ms a frame and the GPU 5.5. Afterwards the CPU's cost goes by models and clusters, and not by things.
 
@@ -127,7 +142,7 @@ A pick is a ray of the physics' and asks the renderer nothing.
 
 **The steps,** each of use alone:
 
-1. **The arrays,** drawn by the CPU, with the sample's wood in them. Done when every reference view is the same to the byte.
+1. **The arrays,** drawn by the CPU, with the sample's wood in them. **Built.** Done when every reference view is the same to the byte.
 2. **The view by the GPU.** Done when ten thousand trees take under 0.1 ms of the CPU, the GPU is no slower than now, the kept things are the CPU's own by a test that runs the pass, and any reference view that moves does so only where two depths tie.
 3. **A group parted in two** by step 1's reader, and a thing taken out by its name.
 4. **The cascades:** the same pass with their planes.
@@ -148,4 +163,6 @@ cluster's 4,000 objects.
    app does not end. Each figure less that of `stress-0` is what the objects cost.
 5. **Coming and going:** the same with `stress-come`, in which the camera nears the dense cluster for 20 s and draws off for 10: the worst frame of each,
    and the time from the group's first frame to its last.
-6. **The long render frames** of the crossing (`sequence whole`, on the ground of step 1): finer zones inside the render, in a build for that alone.
+6. **Ten thousand trees,** each step of the one design against the one before: `Wood.cpp` with 90 columns and 114 rows, 2 m apart and straying 1 (`kColumns`, `kRows`, `kApart`, `kStray`), `--run "wood on" --run "sequence wood-edge"`, and
+   the medians of `scene.update`, `render` and `render.collect` after ten seconds (`tracy-capture -s 22`, `tracy-csvexport -u`). The arrays have not been timed: the machine was in use.
+7. **The long render frames** of the crossing (`sequence whole`, on the ground of step 1): finer zones inside the render, in a build for that alone.

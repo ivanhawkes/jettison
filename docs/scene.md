@@ -112,6 +112,7 @@ components or fields, which the writer never reads:
 | A game's placement of a body | `PlacementComponent` |
 | A camera rig's pose | `CameraPoseComponent` |
 | A model's rig | `RigComponent`: a scene file's models are given it as they load, and a game that builds a model's entity gives it one, or the model is not drawn and the scene's update warns of it, once a model |
+| Things that stand still, with no entity for each | `StillThingsComponent`, which a game makes, with their models' rigs ([rendering](rendering.md#still-things)) |
 | The composed world transform | `WorldTransformComponent` |
 | A layer's hidden flag | `HiddenComponent` |
 | What a game built | any entity tagged `BuiltComponent` |

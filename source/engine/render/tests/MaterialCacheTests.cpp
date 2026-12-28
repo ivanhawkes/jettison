@@ -7,11 +7,13 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
+#include <set>
 #include <span>
 #include <string>
 #include <unistd.h>
@@ -27,6 +29,8 @@
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
+#include <jettison/scene/Scene.h>
+#include <jettison/scene/SceneSystems.h>
 #include <jettison/vfs/FileSystem.h>
 
 #include <jettison/test/LogCapture.h>
@@ -1781,4 +1785,189 @@ TEST_CASE("CollectDraws: a stand-in and what it stands for change places, once a
 	for (const entt::entity gone : {under, tile, missing})
 		scene.destroy(gone);
 	CHECK(collect(1.0f) == Dithers{{apart, whole}, {standIn, whole}});
+}
+
+
+TEST_CASE(
+    "CollectDraws: still things are drawn as entities under their holder would be, in their order")
+{
+	const TestDevice device;
+	if (!device.context)
+	{
+		MESSAGE("no Vulkan device, not run: " << device.why);
+		return;
+	}
+	const Test::Scratch scratch{"still-things"};
+	WriteProbe(scratch.Directory());
+	std::filesystem::create_directories(scratch.Directory() / "models/characters");
+	for (const char *material : {"cloth", "skin", "visor"})
+		WriteText(
+		    scratch.Directory() / "models/characters" /
+		        (std::string{"figure--figure-"} + material + ".material.yaml"),
+		    Material("textures/debug/floor-grid/floor-grid-color.ktx2"));
+	Vfs::FileSystem files;
+	files.AddMount({"base", std::filesystem::path{JETTISON_COOKED_CONTENT_DIR}, false});
+	files.AddMount({"probe", scratch.Directory(), false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager manager{
+	    files, worker, {.hotReload = false, .pollInterval = {}, .settleLoads = true}};
+	Animation::RegisterRigLoader(manager);
+	PipelineCache pipelines{device.context, files};
+	MaterialCache materials{device.context, files, manager, pipelines, kFramesInFlight};
+	const ProbeLayouts layouts{device};
+	layouts.Init(materials);
+	ModelCache cache{device.context, files, manager, materials, kFramesInFlight};
+	cache.Init(false);
+	Jobs::WorkerPool workers{2};
+	const Scene::SceneUpdateSystem update{&manager};
+	Scene::Scene scene{&manager};
+	entt::registry &registry = scene.Registry();
+
+	// Two models, one of several mesh nodes, some with a skin, and enough things that more than one
+	// worker's share of the draws begins within one model's.
+	constexpr std::array<const char *, 2> kModels{"models/characters/figure.glb", "models/walker.glb"};
+	constexpr std::size_t kThings = 200;
+	const auto placeOf = [](std::size_t model, std::size_t thing)
+	{
+		const auto at = static_cast<double>(thing);
+		Scene::TransformComponent transform;
+		transform.translation = {3.0 * at, 0.25 * at, -50.0 * static_cast<double>(model)};
+		transform.rotation = {0.1f, 0.5f * static_cast<float>(at), 0.0f};
+		transform.scale = glm::vec3{1.0f, 0.75f, 1.25f};
+		return transform;
+	};
+	const auto place = [&]
+	{
+		const entt::entity entity = registry.create();
+		registry.emplace<Scene::TransformComponent>(entity);
+		return entity;
+	};
+	const entt::entity holder = place();
+	const entt::entity parent = place();
+	Scene::StillThingsComponent things;
+	for (std::size_t model = 0; model < kModels.size(); ++model)
+	{
+		std::vector<Scene::StillPlace> places;
+		for (std::size_t thing = 0; thing < kThings; ++thing)
+			places.push_back(Scene::StillPlaceOf(placeOf(model, thing)));
+		Scene::StillModel still;
+		still.model = kModels[model];
+		still.rig = manager.Load<Animation::Rig>(kModels[model]);
+		still.places = std::make_shared<const std::vector<Scene::StillPlace>>(std::move(places));
+		things.models.push_back(std::move(still));
+	}
+	registry.emplace<Scene::StillThingsComponent>(holder, std::move(things));
+
+	// The entities from the last, as the last made is walked first.
+	for (std::size_t model = kModels.size(); model-- > 0;)
+		for (std::size_t thing = kThings; thing-- > 0;)
+		{
+			const entt::entity entity = registry.create();
+			registry.emplace<Scene::TransformComponent>(entity, placeOf(model, thing));
+			registry.emplace<Scene::ParentComponent>(entity, parent);
+			registry.emplace<Scene::MeshComponent>(entity).model = kModels[model];
+			registry.emplace<Scene::RigComponent>(entity, manager.Load<Animation::Rig>(kModels[model]));
+		}
+
+	DrawCollection collection;
+	std::uint64_t frame = 0;
+	const std::vector<SceneDrawCommand> &draws = collection.draws;
+	const auto collect = [&]
+	{
+		cache.BeginFrame(++frame, 0);
+		CollectDraws(registry, {1.0, 2.0, 30.0}, {}, 0.25f, cache, workers, collection);
+	};
+	const auto settle = [&]
+	{
+		manager.Update();
+		update.Update(registry, 0.0f);
+		collect();
+	};
+	const auto near = [](const glm::mat4 &left, const glm::mat4 &right)
+	{
+		float most = 0.0f;
+		for (int column = 0; column < 4; ++column)
+			for (int row = 0; row < 4; ++row)
+				most = std::max(most, std::abs(left[column][row] - right[column][row]));
+		return most < 1.0e-4f;
+	};
+
+	// The first half of the draws, the still things', against the second, the entities'.
+	const auto compare = [&]
+	{
+		REQUIRE(draws.size() > 2 * kModels.size() * kThings);
+		REQUIRE(draws.size() % 2 == 0);
+		const std::size_t half = draws.size() / 2;
+		std::size_t differ = 0;
+		std::set<std::uint64_t> keys;
+		for (std::size_t index = 0; index < half; ++index)
+		{
+			const SceneDrawCommand &still = draws[index];
+			const SceneDrawCommand &alone = draws[half + index];
+			CHECK(still.entity == holder);
+			const bool same =
+			    still.model == alone.model && near(still.renderTransform, alone.renderTransform) &&
+			    glm::length(still.bounds.centre - alone.bounds.centre) < 1.0e-4 &&
+			    std::abs(still.bounds.radius - alone.bounds.radius) < 1.0e-4 &&
+			    std::abs(still.scale - alone.scale) < 1.0e-6 &&
+			    std::abs(still.breadth - alone.breadth) < 1.0e-4 &&
+			    still.part % Scene::kMostStillNodes == alone.part &&
+			    still.Skinned() == alone.Skinned() && still.emissiveScale == alone.emissiveScale &&
+			    still.stencil == alone.stencil && still.outline == alone.outline &&
+			    still.dither == alone.dither && still.changesPlaces == alone.changesPlaces;
+			differ += same ? 0 : 1;
+			keys.insert(DrawKey(still));
+			keys.insert(DrawKey(alone));
+		}
+		CHECK(differ == 0);
+		CHECK(keys.size() == draws.size());
+		return keys;
+	};
+	for (int index = 0; index < 5; ++index)
+		settle();
+	const std::set<std::uint64_t> keys = compare();
+	const glm::mat4 before = draws.front().renderTransform;
+
+	// Under a holder that moves they go with it, each still known for the one it was.
+	for (const entt::entity moved : {holder, parent})
+	{
+		auto &transform = registry.get<Scene::TransformComponent>(moved);
+		transform.translation = {10.0, 0.0, -5.0};
+		transform.rotation = {0.0f, 0.3f, 0.2f};
+	}
+	settle();
+	const bool sameKeys = compare() == keys;
+	CHECK(sameKeys);
+	CHECK(!near(draws.front().renderTransform, before));
+
+	// Hidden, neither is drawn.
+	registry.emplace<Scene::HiddenComponent>(holder);
+	collect();
+	CHECK(draws.size() == keys.size() / 2);
+	CHECK(draws.front().entity != holder);
+
+	// Under a stand-in they take its place by the dither, once their models are in.
+	const entt::entity standIn = place();
+	registry.emplace<Scene::MeshComponent>(standIn).shape = Scene::Shape::Box;
+	registry.emplace<Scene::StandInComponent>(standIn).near = true;
+	for (const entt::entity under : {holder, parent})
+		registry.emplace<Scene::ParentComponent>(under, standIn);
+	settle();
+	std::size_t dithered = 0;
+	for (const SceneDrawCommand &draw : draws)
+		dithered += draw.changesPlaces && draw.dither == glm::vec2{0.0f, 0.25f} ? 1 : 0;
+	CHECK(dithered == keys.size());
+	registry.get<Scene::StandInComponent>(standIn).near = false;
+	settle();
+	CHECK(draws.size() == 1);
+
+	// A holder destroyed takes them away.
+	registry.get<Scene::StandInComponent>(standIn).near = true;
+	scene.Destroy(holder);
+	for (int index = 0; index < 5; ++index)
+		settle();
+	CHECK(draws.size() == keys.size() / 2);
+	CHECK(
+	    std::ranges::none_of(
+	        draws, [&](const SceneDrawCommand &draw) { return (draw.part & kStillThingPart) != 0; }));
 }

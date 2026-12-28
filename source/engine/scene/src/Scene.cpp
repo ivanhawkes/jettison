@@ -2171,6 +2171,10 @@ void Scene::Destroy(entt::entity entity)
 {
 	if (const auto *rig = m_registry.try_get<RigComponent>(entity); rig != nullptr && m_pResources)
 		m_pResources->Release(rig->rig);
+	if (const auto *things = m_registry.try_get<StillThingsComponent>(entity);
+	    things != nullptr && m_pResources)
+		for (const StillModel &still : things->models)
+			m_pResources->Release(still.rig);
 	m_registry.destroy(entity);
 }
 
@@ -2222,8 +2226,13 @@ void Scene::Clear()
 {
 	m_generation = NextGeneration();
 	if (m_pResources != nullptr)
+	{
 		for (const auto [entity, rig] : m_registry.view<const RigComponent>().each())
 			m_pResources->Release(rig.rig);
+		for (const auto [entity, things] : m_registry.view<const StillThingsComponent>().each())
+			for (const StillModel &still : things.models)
+				m_pResources->Release(still.rig);
+	}
 	m_registry.clear();
 	m_pGroups->files.clear();
 }

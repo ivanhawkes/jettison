@@ -46,6 +46,7 @@ world transforms before `IRenderer::Render`. It draws these components:
 | --- | --- |
 | `CameraComponent`, `CameraPoseComponent`, `SequencePlayerComponent` | The active camera's view: a cinematic's pose while one plays on it, else the pose a rig wrote, or the authored one (`Render::ActiveCameraView`). |
 | `MeshComponent` | A model file or a procedural shape, with an optional material. |
+| `StillThingsComponent` | Many of a few models that stand still, with no entity for each ([still things](#still-things)). |
 | `LightComponent` | A point or spot light in the cluster grid. |
 | `SunComponent` | The directional light, in the frame constants. |
 | `SkyComponent` | The procedural sky, drawn behind the scene and captured into the environment. |
@@ -262,6 +263,19 @@ A light is left out when its sphere lies wholly past the grid's far plane (its v
 range past the cluster range, `BeyondClusters`), outside the frustum or behind a body, since every
 surface it could light is too. Where [reflections are traced](#reflections-by-rays), whose hits may be out of
 the view, all the lights in the rays' range follow the view's in the list, for the hits alone.
+
+#### Still things
+
+What stands where it was put, such as a wood's trees, needs no entity (J192). One `Scene::StillThingsComponent`, on whatever holds the things, has them by model: for each its place, turn and scale from
+the holder, as three rows of a transform in 48 bytes (`Scene::StillPlaceOf`). The arrays are shared and never written again.
+
+- **The holder's transform places them all,** so they may ride a ship. They are hidden with it, take a [stand-in's](#a-stand-in-and-what-it-stands-for) place as what is under it does, and are inside its outline and its mask.
+- **A model's rig is posed once,** at rest, for all its things (`SceneUpdateSystem`).
+- **The CPU makes a draw of each** (`CollectDraws`), before the entities' and in the arrays' order, as it would of an entity of that model under the holder. All after that is one way for both. A draw's part has the thing's place
+  among the holder's (`StillPart`), so each is known from frame to frame. Hence at most a million things a holder, and 1,024 mesh nodes a model: one of more is an error in the log and is not drawn.
+- **An entity it stays** if it is animated, has a child, a material, a glow, a screen or an outline of its own, or rooms or doors in its model, or is to be found by name.
+
+The sample's [wood](sample-game.md#the-wood) is one. What it is to become, chosen by the GPU, is on [J192's card](kanban/02-in-progress/rendering/p2-ft-j192-placed-objects-that-cost-nothing-at-rest.md#still-things-one-design).
 
 ### Clustered lights
 

@@ -17,16 +17,7 @@
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/render/Culling.h>
 #include <jettison/render/FrameData.h>
-
-namespace Jettison::Scene
-{
-struct AtmosphereComponent;
-struct LightMoment;
-struct MeshComponent;
-struct OutlineComponent;
-struct RingsComponent;
-struct ScreensComponent;
-} // namespace Jettison::Scene
+#include <jettison/scene/Components.h>
 
 namespace Jettison::Render
 {
@@ -43,7 +34,8 @@ struct SceneDrawCommand
 	const Model *model{};
 
 	// The mesh's entity, and the place of its mesh node among the entity's (its SkeletonComponent's
-	// order, 0 for a shape), which together tell one draw from another across frames.
+	// order, 0 for a shape), which together tell one draw from another across frames. A still thing's
+	// entity is its holder, and its part has the thing in it too (StillPart).
 	entt::entity entity{entt::null};
 	std::uint32_t part{0};
 
@@ -128,6 +120,27 @@ inline std::uint64_t DrawKey(const SceneDrawCommand &draw)
 	return (std::uint64_t{entt::to_integral(draw.entity)} << kPartBits) | draw.part;
 }
 
+// A draw's part with this bit set names an entity's level group (SelectAuthoredLevels), not one of
+// its mesh nodes, so the draw keeps its key (Renderer's DrawKey) whichever level it is drawn at.
+inline constexpr std::uint32_t kLevelGroupPart = std::uint32_t{1} << 31;
+
+// One with this bit set is of a still thing (Scene::StillThingsComponent), which none of its holder's
+// own draws has: the thing's place among all the holder's, above the mesh node or the level group.
+inline constexpr std::uint32_t kStillThingPart = std::uint32_t{1} << 30;
+static_assert(Scene::kMostStillThings * Scene::kMostStillNodes == kStillThingPart);
+
+inline std::uint32_t StillPart(std::size_t thing, std::size_t node)
+{
+	return kStillThingPart | static_cast<std::uint32_t>((thing * Scene::kMostStillNodes) + node);
+}
+
+// What of a part tells a still thing from its holder's others: 0 for a draw of an entity's own.
+inline std::uint32_t ThingOf(std::uint32_t part)
+{
+	constexpr auto kNodes = static_cast<std::uint32_t>(Scene::kMostStillNodes - 1);
+	return (part & kStillThingPart) != 0 ? part & ~(kLevelGroupPart | kNodes) : 0;
+}
+
 // A morphed draw's radius in its model's space: its model's bounds widened by each target's longest
 // position delta times the absolute value of its weight, which holds whatever the weights, negative or
 // past 1. The model's own radius for no weights.
@@ -149,8 +162,15 @@ struct StandIn
 // memory already in use rather than lists made again: the draws, and the lists it works in.
 struct DrawCollection
 {
-	// A mesh to draw, its model resolved, and its slots in draws, from its first: a slot a mesh node
-	// of its rig's pose, one for a shape.
+	// A holder's still things of one model, and how many of its things come before them.
+	struct Still
+	{
+		const Scene::StillModel *model{nullptr};
+		std::size_t firstThing{0};
+	};
+
+	// A mesh to draw, or a holder's still things of one model, its model resolved, and its slots in
+	// draws, from its first: a slot a mesh node of its rig's pose, for each thing, and one for a shape.
 	struct Drawn
 	{
 		entt::entity entity{entt::null};
@@ -158,10 +178,17 @@ struct DrawCollection
 		const ModelSet *set{nullptr};
 		const Animation::SkeletonComponent *skeleton{nullptr};
 		const glm::dmat4 *world{nullptr};
+		Still still;
 		std::size_t first{0};
 		std::size_t slots{0};
 		bool changesPlaces{false};
 		glm::vec2 dither{0.0f, 1.0f};
+
+		// What its draws have of its own and of what it is under (SceneDrawCommand).
+		const Scene::ScreensComponent *screens{nullptr};
+		const Scene::OutlineComponent *outline{nullptr};
+		entt::entity outlineOwner{entt::null};
+		std::uint8_t stencil{0};
 	};
 
 	std::vector<SceneDrawCommand> draws;
@@ -169,6 +196,11 @@ struct DrawCollection
 	std::vector<const Scene::MeshComponent *> meshes;
 	std::vector<const ModelSet *> sets;
 	std::vector<Drawn> drawn;
+
+	// The still models, whose holders and meshes are the first of entities and meshes, and a mesh of
+	// each one's model, as the cache is asked by.
+	std::vector<Still> stills;
+	std::vector<Scene::MeshComponent> stillMeshes;
 
 	// The stand-ins there are, by their entities; and for each mesh the one it is or is under, null for
 	// neither, and whether it is under one.
@@ -185,9 +217,11 @@ struct DrawCollection
 // and one for a shape. A mesh whose model is still loading is left out, and so is a model file's mesh
 // until its rig has posed it (Scene::SceneUpdateSystem): the rig is what places each mesh within its
 // file. The models are resolved through the cache (ModelCache::ResolveAll); each mesh's draws are then
-// made on the workers, in the order the meshes are walked, whatever the threads. One that glows with a
-// light does as that shines at the moment given. Of a stand-in and what is under it, the one is drawn
-// or the other, or both by their shares of the dither, which move by at most fadeStep of it.
+// made on the workers, in the order the meshes are walked, whatever the threads. Before them come the
+// still things (Scene::StillThingsComponent), a holder's in their arrays' order, each drawn as an
+// entity of its model there, under the holder, would be. One that glows with a light does as that
+// shines at the moment given. Of a stand-in and what is under it, the one is drawn or the other, or
+// both by their shares of the dither, which move by at most fadeStep of it.
 void CollectDraws(
     const entt::registry &registry, const glm::dvec3 &camera, const Scene::LightMoment &moment,
     float fadeStep, ModelCache &models, Jobs::WorkerPool &workers, DrawCollection &collection);
@@ -203,10 +237,6 @@ bool StoodInFor(const entt::registry &registry, entt::entity entity);
 // The deform pass's workgroup (deform.glsl).
 inline constexpr std::uint32_t kDeformGroupSize = 64;
 
-// A draw's part with this bit set names an entity's level group (SelectAuthoredLevels), not one of
-// its mesh nodes, so the draw keeps its key (Renderer's DrawKey) whichever level it is drawn at.
-inline constexpr std::uint32_t kLevelGroupPart = std::uint32_t{1} << 31;
-
 // The level an entity's level group wanted last frame, for the hysteresis: the entity's and the
 // group's key, and the level.
 struct GroupLevel
@@ -215,13 +245,13 @@ struct GroupLevel
 	std::uint32_t level{};
 };
 
-// Of each entity's draws of one level group, authored levels of detail each a mesh of its own
-// (Model::m_groupLods), leaves the one its distance picks: SelectLod over the group's errors at the
-// bounds and scale of its finest member drawn, kept within the hysteresis band of the level it wanted
-// last frame (last, sorted by key). Where that level's draw is missing, the nearest finer level drawn
-// is left, or where none is, the finest drawn.
-// The draw left takes the group's part (kLevelGroupPart); the others, which nothing then deforms or
-// draws, are closed up, the rest kept in order. chosen is what each group wanted, sorted by key.
+// Of each entity's, or still thing's, draws of one level group, authored levels of detail each a mesh
+// of its own (Model::m_groupLods), leaves the one its distance picks: SelectLod over the group's errors
+// at the bounds and scale of its finest member drawn, kept within the hysteresis band of the level it
+// wanted last frame (last, sorted by key). Where that level's draw is missing, the nearest finer level
+// drawn is left, or where none is, the finest drawn. The draw left takes the group's part
+// (kLevelGroupPart); the others, which nothing then deforms or draws, are closed up, the rest kept in
+// order. chosen is what each group wanted, sorted by key.
 void SelectAuthoredLevels(
     std::vector<SceneDrawCommand> &draws, const LodSelection &selection,
     std::span<const GroupLevel> last, std::vector<GroupLevel> &chosen);
@@ -236,7 +266,7 @@ struct EntityLevel
 // For each entity with a level group's draw that SelectAuthoredLevels left, the finest level of those
 // draws, sorted by entity: the level its control rigs evaluate at next frame, a DNA's level N being its
 // meshes named _lod<N> (docs/characters.md, "RigLogic in the engine"). The finest, so no member drawn
-// is posed by a coarser level than its own.
+// is posed by a coarser level than its own. Still things have no control rigs, and are passed by.
 void FinestDrawnLevels(std::span<const SceneDrawCommand> draws, std::vector<EntityLevel> &levels);
 
 // What every Vulkan device gives at least (the specification's required limits): groups in one

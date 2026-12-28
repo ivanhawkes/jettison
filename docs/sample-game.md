@@ -240,7 +240,7 @@ build/clang-release/source/samples/ground/ground --run 'trailer on'
 Some thousand [beeches](trees.md#the-first-tree), 6 m apart or so on the level ground and the first slopes north-west of the start, x -232 to -67 and z -240 to -15
 (`src/Wood.cpp`), which the console's `wood on` has stand and `wood off` takes away. It starts without them, since they cost [more than all the rest](rendering.md#trees).
 Where each is, its turn and its size, of 0.75 to 1.25, come of whole numbers from a seed. Each is solid by a capsule from the ground to its fork, all of them one shape on one static body,
-so a trunk stops a vehicle and its branches do not. `sequence wood` stands in it, and `sequence wood-edge` looks at it from 30 m up.
+so a trunk stops a vehicle and its branches do not. They are drawn from one entity, as [still things](rendering.md#still-things). `sequence wood` stands in it, and `sequence wood-edge` looks at it from 30 m up.
 
 ```bash
 build/clang-release/source/samples/ground/ground --run 'wood on' --run 'sequence wood'

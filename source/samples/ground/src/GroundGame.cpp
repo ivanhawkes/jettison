@@ -7,7 +7,12 @@
 #include <cmath>
 #include <format>
 #include <map>
+#include <memory>
+#include <ranges>
+#include <span>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 #include <jettison/ai/Types.h>
 #include <jettison/animation/Components.h>
@@ -31,6 +36,7 @@
 #include <jettison/scene/CameraRigs.h>
 #include <jettison/scene/Components.h>
 #include <jettison/scene/Scene.h>
+#include <jettison/scene/SceneSystems.h>
 #include <jettison/scene/Terrain.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/SaveGame.h>
@@ -119,14 +125,26 @@ entt::entity Draw(
 }
 
 
-entt::entity DrawTree(entt::registry &scene, const WoodTree &tree, Resource::ResourceManager &resources)
+// A wood, one entity for all its trees.
+entt::entity DrawWood(
+    entt::registry &scene, std::span<const WoodTree> trees, Resource::ResourceManager &resources)
 {
+	std::vector<Scene::StillPlace> places;
+	places.reserve(trees.size());
+
+	// From the last: the light under trees is a sum in float over the draws, by whose order it moves in
+	// its last bits, and the reference views were made with the last drawn first.
+	for (const WoodTree &tree : std::views::reverse(trees))
+		places.push_back(
+		    Scene::StillPlaceOf({tree.foot, {0.0f, tree.turn, 0.0f}, glm::vec3{tree.scale}}));
 	const entt::entity drawn = scene.create();
 	scene.emplace<Scene::BuiltComponent>(drawn);
-	scene.emplace<Scene::TransformComponent>(
-	    drawn, tree.foot, glm::vec3{0.0f, tree.turn, 0.0f}, glm::vec3{tree.scale});
-	scene.emplace<Scene::RigComponent>(drawn, resources.Load<Animation::Rig>(kTreeModel));
-	scene.emplace<Scene::MeshComponent>(drawn).model = kTreeModel;
+	scene.emplace<Scene::TransformComponent>(drawn);
+	scene.emplace<Scene::StillThingsComponent>(drawn).models.push_back(
+	    {.model = std::string{kTreeModel},
+	     .rig = resources.Load<Animation::Rig>(kTreeModel),
+	     .places = std::make_shared<const std::vector<Scene::StillPlace>>(std::move(places)),
+	     .pose = {}});
 	return drawn;
 }
 
@@ -675,7 +693,7 @@ void GroundGame::BindProxy(App::Shell &shell)
 	m_trailer = entt::null;
 	m_trailerDrawn.clear();
 	KeepTrailer(shell);
-	m_woodDrawn.clear();
+	m_woodDrawn = entt::null;
 	KeepWood(shell);
 	m_ramblers.clear();
 	KeepRamblers(shell);
@@ -883,17 +901,17 @@ void GroundGame::KeepTrailer(App::Shell &shell)
 void GroundGame::KeepWood(App::Shell &shell)
 {
 	const bool stands = FindWood(shell.World().Registry()) != entt::null;
-	if (stands == !m_woodDrawn.empty())
+	if (stands == (m_woodDrawn != entt::null))
 		return;
-	entt::registry &scene = shell.Scene().Registry();
-	for (const entt::entity drawn : m_woodDrawn)
-		scene.destroy(drawn);
-	m_woodDrawn.clear();
 	if (!stands)
+	{
+		shell.Scene().Destroy(m_woodDrawn);
+		m_woodDrawn = entt::null;
 		return;
+	}
 	Sim::DefinitionRegistry definitions{shell.Assets()};
-	for (const WoodTree &tree : Wood(shell.Assets(), ReadHillsIndex(definitions)))
-		m_woodDrawn.push_back(DrawTree(scene, tree, shell.Resources()));
+	m_woodDrawn = DrawWood(
+	    shell.Scene().Registry(), Wood(shell.Assets(), ReadHillsIndex(definitions)), shell.Resources());
 }
 
 

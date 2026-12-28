@@ -1091,6 +1091,32 @@ TEST_CASE("Model: an entity's authored levels draw one at a time, each at the di
 	CHECK(levels[0].entity == entt::entity{1});
 	CHECK(levels[0].level == 1);
 
+	// Two still things of one holder have each a level of its own, by its own distance, under keys
+	// apart.
+	std::vector<SceneDrawCommand> things;
+	for (const double distance : {first * 0.9, second * 1.1})
+	{
+		const std::size_t thing = things.empty() ? 0 : 1;
+		for (SceneDrawCommand draw : drawsAt(distance))
+			if (draw.model != nullptr)
+			{
+				draw.part = StillPart(thing, draw.part);
+				things.push_back(draw);
+			}
+	}
+	SelectAuthoredLevels(things, selection, {}, chosen);
+	REQUIRE(things.size() == 2);
+	CHECK(things[0].model->m_groupLevel == 0);
+	CHECK(things[1].model->m_groupLevel == 2);
+	CHECK(ThingOf(things[0].part) == StillPart(0, 0));
+	CHECK(ThingOf(things[1].part) == StillPart(1, 0));
+	REQUIRE(chosen.size() == 2);
+	CHECK(chosen[0].key == DrawKey(things[0]));
+	CHECK(chosen[1].key == DrawKey(things[1]));
+	CHECK(chosen[0].key != chosen[1].key);
+	FinestDrawnLevels(things, levels);
+	CHECK(levels.empty());
+
 	// With two groups drawn, the finer's; by entity, the draws of a lower-numbered one coming later.
 	std::vector<SceneDrawCommand> groups = drawsAt(first);
 	std::erase_if(groups, [](const SceneDrawCommand &draw) { return draw.model == nullptr; });

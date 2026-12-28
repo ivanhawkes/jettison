@@ -7,11 +7,14 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <span>
+#include <tuple>
 #include <utility>
 
+#include <jettison/core/Assert.h>
 #include <jettison/core/Sorted.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/math/Integer.h>
@@ -69,16 +72,6 @@ const typename Storage::value_type *Find(const Storage *pStorage, entt::entity e
 }
 
 
-// The storage the draws read.
-struct DrawStorage
-{
-	const StorageOf<Scene::ParentComponent> *pParents;
-	const StorageOf<Scene::OutlineComponent> *pOutlines;
-	const StorageOf<Scene::MaskComponent> *pMasks;
-	const StorageOf<Scene::ScreensComponent> *pScreens;
-};
-
-
 // The nearest of an entity and its ancestors to have a component, and the component, or null.
 template <typename Storage>
 std::pair<entt::entity, const typename Storage::value_type *> Nearest(
@@ -96,6 +89,13 @@ std::pair<entt::entity, const typename Storage::value_type *> Nearest(
 		entity = parent->entity;
 	}
 	return {entt::null, nullptr};
+}
+
+
+// Whether two draws are of one entity, and of one of its still things where they are of any.
+bool OfOne(const SceneDrawCommand &left, const SceneDrawCommand &right)
+{
+	return left.entity == right.entity && ThingOf(left.part) == ThingOf(right.part);
 }
 
 
@@ -128,11 +128,12 @@ void FindStandIns(
 // One mesh node's draw, or a shape's, placed at world: none for a mesh scaled to nothing. It only
 // reads the registry, so meshes' draws are made on several threads at once.
 std::optional<SceneDrawCommand> MakeDraw(
-    const entt::registry &registry, const DrawStorage &storage, entt::entity entity, std::uint32_t part,
-    const Scene::MeshComponent &mesh, const Model &model, const Animation::MeshPose *pose,
-    const glm::dmat4 &world, const glm::dvec3 &camera, const glm::vec4 &glow)
+    const entt::registry &registry, const DrawCollection::Drawn &item, std::uint32_t part,
+    const Model &model, const Animation::MeshPose *pose, const glm::dmat4 &world,
+    const glm::dvec3 &camera, const glm::vec4 &glow)
 {
 	using Scene::Shape;
+	const Scene::MeshComponent &mesh = *item.mesh;
 
 	// The bounds come from the double-precision matrix, made camera-relative before anything is
 	// rounded: a planet's centre ten thousand kilometres off keeps its metres.
@@ -155,7 +156,7 @@ std::optional<SceneDrawCommand> MakeDraw(
 	// The draw's own transform is ToRenderSpace's, which the large-world test measures.
 	SceneDrawCommand draw{
 	    &model,
-	    entity,
+	    item.entity,
 	    part,
 	    ToRenderSpace(world, camera),
 	    pose,
@@ -169,21 +170,21 @@ std::optional<SceneDrawCommand> MakeDraw(
 	draw.mirrored = glm::determinant(glm::dmat3{relative}) < 0.0;
 	const bool round = mesh.shape == Shape::Sphere || mesh.shape == Shape::IcoSphere ||
 	                   mesh.shape == Shape::CubeSphere;
-	if (round && registry.all_of<Scene::BodyComponent>(entity))
+	if (round && registry.all_of<Scene::BodyComponent>(item.entity))
 	{
 		draw.occluderRadius = MinScale(relative);
-		draw.atmosphere = registry.try_get<Scene::AtmosphereComponent>(entity);
-		draw.rings = registry.try_get<Scene::RingsComponent>(entity);
+		draw.atmosphere = registry.try_get<Scene::AtmosphereComponent>(item.entity);
+		draw.rings = registry.try_get<Scene::RingsComponent>(item.entity);
 		draw.spinAxis = glm::vec3{glm::normalize(glm::dvec3{world[1]})};
 		draw.color = mesh.color;
 	}
-	const auto [owner, outline] = Nearest(registry, storage.pOutlines, storage.pParents, entity);
 	draw.emissiveScale = mesh.emissiveScale * glow;
-	draw.screens = Find(storage.pScreens, entity);
-	draw.outline = outline;
-	draw.outlineOwner = owner;
-	draw.stencil = StencilBits(
-	    Nearest(registry, storage.pMasks, storage.pParents, entity).second, outline != nullptr);
+	draw.screens = item.screens;
+	draw.outline = item.outline;
+	draw.outlineOwner = item.outlineOwner;
+	draw.stencil = item.stencil;
+	draw.changesPlaces = item.changesPlaces;
+	draw.dither = item.dither;
 	return draw;
 }
 } // namespace
@@ -225,6 +226,30 @@ void CollectDraws(
 	std::vector<entt::entity> &entities = collection.entities;
 	std::vector<const MeshComponent *> &meshes = collection.meshes;
 	constexpr std::size_t kMeshesAChunk = 256;
+	constexpr std::size_t kSlotsAChunk = 256;
+
+	// The still things first, a holder's each model as one mesh.
+	std::vector<DrawCollection::Still> &stills = collection.stills;
+	stills.clear();
+	entities.clear();
+	for (const auto [entity, things, world] :
+	     registry
+	         .view<const Scene::StillThingsComponent, const Scene::WorldTransformComponent>(
+	             entt::exclude<Scene::HiddenComponent>)
+	         .each())
+	{
+		std::size_t placed = 0;
+		for (const Scene::StillModel &still : things.models)
+		{
+			entities.push_back(entity);
+			stills.push_back({&still, placed});
+			placed += still.places->size();
+		}
+		JETTISON_ASSERT(placed <= Scene::kMostStillThings);
+	}
+	collection.stillMeshes.resize(stills.size());
+	for (std::size_t index = 0; index < stills.size(); ++index)
+		collection.stillMeshes[index].model = stills[index].model->model;
 
 	// A hidden layer's meshes are neither drawn nor cast shadows. The entities of the storage the
 	// view walks are looked up in the others' on the workers, which is the cost, and the view's are
@@ -232,9 +257,8 @@ void CollectDraws(
 	const auto view = registry.view<const MeshComponent, const Scene::WorldTransformComponent>(
 	    entt::exclude<Scene::HiddenComponent>);
 	const entt::sparse_set *pWalked = view ? view.handle() : nullptr;
-	entities.clear();
 	if (pWalked != nullptr)
-		entities.assign(pWalked->begin(), pWalked->end());
+		entities.insert(entities.end(), pWalked->begin(), pWalked->end());
 
 	// The meshes are resized, not cleared and filled, so the caller does not write every entry before
 	// the workers do: within the vector's capacity it writes only the entries it grows by, which resize
@@ -247,9 +271,12 @@ void CollectDraws(
 	    [&](std::size_t begin, std::size_t end)
 	    {
 		    for (std::size_t index = begin; index < end; ++index)
-			    meshes[index] = view.contains(entities[index])
-			                        ? &view.get<const MeshComponent>(entities[index])
-			                        : nullptr;
+			    if (index < stills.size())
+				    meshes[index] = &collection.stillMeshes[index];
+			    else
+				    meshes[index] = view.contains(entities[index])
+				                        ? &view.get<const MeshComponent>(entities[index])
+				                        : nullptr;
 	    });
 	std::size_t kept = 0;
 	for (std::size_t index = 0; index < entities.size(); ++index)
@@ -268,14 +295,23 @@ void CollectDraws(
 	models.ResolveAll(meshes, collection.sets, workers, collection.stoodInFor);
 
 	// Each mesh's slots, counted on the workers and laid out here, in the meshes' order.
-	const DrawStorage storage{
-	    registry.storage<Scene::ParentComponent>(), registry.storage<Scene::OutlineComponent>(),
-	    registry.storage<Scene::MaskComponent>(), registry.storage<Scene::ScreensComponent>()};
+	const auto *pWorlds = registry.storage<Scene::WorldTransformComponent>();
+	const auto *pParents = registry.storage<Scene::ParentComponent>();
+	const auto *pOutlines = registry.storage<Scene::OutlineComponent>();
+	const auto *pMasks = registry.storage<Scene::MaskComponent>();
+	const auto *pScreens = registry.storage<Scene::ScreensComponent>();
 	const auto *pSkeletons = registry.storage<Animation::SkeletonComponent>();
+	const auto skeletonOf = [&](std::size_t index)
+	{
+		if (index >= stills.size())
+			return Find(pSkeletons, entities[index]);
+		const Animation::SkeletonComponent &pose = stills[index].model->pose;
+		return pose.restRevision != 0 ? &pose : nullptr;
+	};
 	const auto posed = [&](std::size_t index)
 	{
 		return collection.sets[index] != nullptr &&
-		       (meshes[index]->shape || Find(pSkeletons, entities[index]) != nullptr);
+		       (meshes[index]->shape || skeletonOf(index) != nullptr);
 	};
 	for (std::size_t index = 0; index < entities.size(); ++index)
 		if (collection.stoodInFor[index] != 0)
@@ -308,26 +344,30 @@ void CollectDraws(
 	    {
 		    for (std::size_t index = begin; index < end; ++index)
 		    {
-			    const entt::entity entity = entities[index];
-			    const MeshComponent &mesh = *meshes[index];
-			    const ModelSet *set = collection.sets[index];
-			    const auto *skeleton = Find(pSkeletons, entity);
+			    DrawCollection::Drawn &item = drawn[index];
+			    item = {};
 			    const glm::vec2 dither = ditherOf(index);
 			    if (!posed(index) || dither.x == dither.y)
-			    {
-				    drawn[index] = {};
 				    continue;
-			    }
-			    drawn[index] = {
-			        entity,
-			        &mesh,
-			        set,
-			        skeleton,
-			        &view.get<const Scene::WorldTransformComponent>(entity).matrix,
-			        0,
-			        mesh.shape ? 1 : skeleton->meshes.size(),
-			        collection.standInOf[index] != entt::null,
-			        dither};
+			    const bool still = index < stills.size();
+			    item.entity = entities[index];
+			    item.mesh = meshes[index];
+			    item.set = collection.sets[index];
+			    item.skeleton = skeletonOf(index);
+			    item.world = &pWorlds->get(item.entity).matrix;
+			    if (still)
+				    item.still = stills[index];
+			    item.slots = item.mesh->shape ? 1 : item.skeleton->meshes.size();
+			    if (still)
+				    item.slots *= item.still.model->places->size();
+			    item.changesPlaces = collection.standInOf[index] != entt::null;
+			    item.dither = dither;
+			    if (!still)
+				    item.screens = Find(pScreens, item.entity);
+			    std::tie(item.outlineOwner, item.outline) =
+			        Nearest(registry, pOutlines, pParents, item.entity);
+			    item.stencil = StencilBits(
+			        Nearest(registry, pMasks, pParents, item.entity).second, item.outline != nullptr);
 		    }
 	    });
 	std::size_t slots = 0;
@@ -351,53 +391,56 @@ void CollectDraws(
 		if (draw)
 			draws[slot] = *draw;
 	};
-	const auto changing = [](std::optional<SceneDrawCommand> draw, const DrawCollection::Drawn &item)
-	{
-		if (draw)
-		{
-			draw->changesPlaces = item.changesPlaces;
-			draw->dither = item.dither;
-		}
-		return draw;
-	};
 	workers.ParallelFor(
-	    drawn.size(), kMeshesAChunk,
+	    slots, kSlotsAChunk,
 	    [&](std::size_t begin, std::size_t end)
 	    {
-		    for (std::size_t index = begin; index < end; ++index)
+		    // The mesh the first slot is of, the last to start at or before it.
+		    auto item =
+		        std::prev(std::ranges::upper_bound(drawn, begin, {}, &DrawCollection::Drawn::first));
+		    glm::vec4 glow = GlowWith(registry, item->mesh->glowsWith, moment);
+		    for (std::size_t slot = begin; slot < end; ++slot)
 		    {
-			    const DrawCollection::Drawn &item = drawn[index];
-			    const glm::vec4 glow = GlowWith(registry, item.mesh->glowsWith, moment);
-			    if (item.mesh->shape)
+			    while (slot >= item->first + item->slots)
+			    {
+				    ++item;
+				    glow = GlowWith(registry, item->mesh->glowsWith, moment);
+			    }
+			    if (item->mesh->shape)
 			    {
 				    place(
-				        item.first, changing(
-				                        MakeDraw(
-				                            registry, storage, item.entity, 0, *item.mesh,
-				                            *item.set->Mesh(0), nullptr, *item.world, camera, glow),
-				                        item));
+				        slot, MakeDraw(
+				                  registry, *item, 0, *item->set->Mesh(0), nullptr, *item->world,
+				                  camera, glow));
 				    continue;
 			    }
-			    for (std::size_t part = 0; part < item.skeleton->meshes.size(); ++part)
+			    const std::size_t nodes = item->skeleton->meshes.size();
+			    const std::size_t thing = (slot - item->first) / nodes;
+			    const std::size_t node = (slot - item->first) % nodes;
+
+			    // A reload publishes the model's geometry and its rig apart: until both are of one
+			    // version of the file, a pose could name another version's meshes or joints, so the
+			    // part waits.
+			    const Animation::MeshPose &pose = item->skeleton->meshes[node];
+			    const Model *model =
+			        pose.source == item->set->source ? item->set->Mesh(pose.mesh) : nullptr;
+			    if (model == nullptr)
 			    {
-				    // A reload publishes the model's geometry and its rig apart: until both are of one
-				    // version of the file, a pose could name another version's meshes or joints, so the
-				    // part waits.
-				    const Animation::MeshPose &pose = item.skeleton->meshes[part];
-				    const Model *model =
-				        pose.source == item.set->source ? item.set->Mesh(pose.mesh) : nullptr;
-				    if (model == nullptr)
-					    place(item.first + part, std::nullopt);
-				    else
-					    place(
-					        item.first + part,
-					        changing(
-					            MakeDraw(
-					                registry, storage, item.entity, static_cast<std::uint32_t>(part),
-					                *item.mesh, *model, &pose, *item.world * glm::dmat4{pose.transform},
-					                camera, glow),
-					            item));
+				    place(slot, std::nullopt);
+				    continue;
 			    }
+			    glm::dmat4 world = *item->world;
+			    auto part = static_cast<std::uint32_t>(node);
+			    if (item->still.model != nullptr)
+			    {
+				    world *=
+				        glm::dmat4{glm::transpose(glm::dmat3x4{(*item->still.model->places)[thing]})};
+				    part = StillPart(item->still.firstThing + thing, node);
+			    }
+			    place(
+			        slot, MakeDraw(
+			                  registry, *item, part, *model, &pose, world * glm::dmat4{pose.transform},
+			                  camera, glow));
 		    }
 	    });
 	kept = 0;
@@ -424,10 +467,12 @@ void SelectAuthoredLevels(
 	std::vector<std::size_t> picked;
 	for (std::size_t begin = 0; begin < draws.size();)
 	{
-		// One entity's draws are next to one another, as CollectDraws makes them.
+		// One entity's draws are next to one another, as CollectDraws makes them, and one thing's.
 		std::size_t end = begin + 1;
-		while (end < draws.size() && draws[end].entity == draws[begin].entity)
+		while (end < draws.size() && OfOne(draws[end], draws[begin]))
 			++end;
+
+		const std::uint32_t thing = ThingOf(draws[begin].part);
 
 		// For each of its groups, the member whose level it is drawn at.
 		picked.clear();
@@ -450,7 +495,7 @@ void SelectAuthoredLevels(
 			const SceneDrawCommand &finest = draws[finestIndex];
 			const std::uint64_t key =
 			    (std::uint64_t{entt::to_integral(draws[index].entity)} << kEntityShift) |
-			    (kLevelGroupPart | group);
+			    (kLevelGroupPart | thing | group);
 			const GroupLevel *found = Core::FindSorted(last, key, &GroupLevel::key);
 			const std::optional<std::uint32_t> previous =
 			    found ? std::optional{found->level} : std::nullopt;
@@ -475,7 +520,7 @@ void SelectAuthoredLevels(
 			SceneDrawCommand &draw = draws[kept++];
 			draw = draws[index];
 			if (member(draw))
-				draw.part = kLevelGroupPart | draw.model->m_levelGroup;
+				draw.part = kLevelGroupPart | thing | draw.model->m_levelGroup;
 		}
 		begin = end;
 	}
@@ -491,7 +536,7 @@ void FinestDrawnLevels(std::span<const SceneDrawCommand> draws, std::vector<Enti
 	// One entity's draws are next to one another, as CollectDraws makes them.
 	for (const SceneDrawCommand &draw : draws)
 	{
-		if ((draw.part & kLevelGroupPart) == 0 || draw.model == nullptr)
+		if ((draw.part & kLevelGroupPart) == 0 || ThingOf(draw.part) != 0 || draw.model == nullptr)
 			continue;
 		const std::uint32_t level = draw.model->m_groupLevel;
 		if (!levels.empty() && levels.back().entity == draw.entity)

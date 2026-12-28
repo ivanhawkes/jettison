@@ -1947,6 +1947,72 @@ TEST_CASE("Scene: a model a game builds without its rig, which is not drawn, is 
 }
 
 
+TEST_CASE("Scene: a still model is posed once for all its things, and its rig let go with their holder")
+{
+	Jettison::Vfs::FileSystem assets;
+	assets.AddMount({"base", JETTISON_TEST_CONTENT_DIR});
+	Jettison::Jobs::IoWorker worker;
+	Jettison::Resource::ResourceManager resources{
+	    assets, worker, {.hotReload = false, .pollInterval = {}}};
+	Jettison::Animation::RegisterRigLoader(resources);
+	const SceneUpdateSystem update{&resources};
+	Scene scene{&resources};
+	entt::registry &registry = scene.Registry();
+	const auto rig = resources.Load<Jettison::Animation::Rig>("models/arm.glb");
+	const auto hold = [&]
+	{
+		const entt::entity holder = registry.create();
+		registry.emplace<TransformComponent>(holder).translation = {100.0, 0.0, -20.0};
+		StillModel still;
+		still.model = "models/arm.glb";
+		still.rig = resources.Load<Jettison::Animation::Rig>(still.model);
+		still.places = std::make_shared<const std::vector<StillPlace>>(3);
+		registry.emplace<StillThingsComponent>(holder).models.push_back(std::move(still));
+		return holder;
+	};
+	const entt::entity holder = hold();
+	const auto pose = [&]() -> const Jettison::Animation::SkeletonComponent &
+	{ return registry.get<StillThingsComponent>(holder).models.front().pose; };
+	update.Update(registry, 0.0f);
+	CHECK(pose().restRevision == 0);
+	worker.WaitIdle();
+	resources.Update();
+	update.Update(registry, 0.0f);
+	REQUIRE(pose().restRevision == resources.RevisionOf(rig));
+
+	// At rest as an entity of the model is, and not posed again while the rig stays as it is.
+	const entt::entity entity = registry.create();
+	registry.emplace<TransformComponent>(entity);
+	registry.emplace<MeshComponent>(entity).model = "models/arm.glb";
+	registry.emplace<RigComponent>(entity, resources.Load<Jettison::Animation::Rig>("models/arm.glb"));
+	const auto *pMeshes = pose().meshes.data();
+	update.Update(registry, 0.0f);
+	const auto &alone = registry.get<Jettison::Animation::SkeletonComponent>(entity).meshes;
+	REQUIRE(!alone.empty());
+	REQUIRE(pose().meshes.size() == alone.size());
+	CHECK(pose().meshes.data() == pMeshes);
+	for (std::size_t mesh = 0; mesh < alone.size(); ++mesh)
+	{
+		CHECK(pose().meshes[mesh].mesh == alone[mesh].mesh);
+		CHECK(pose().meshes[mesh].transform == alone[mesh].transform);
+	}
+
+	// The rig goes with the last to have it, whether its holder is destroyed or the scene cleared.
+	resources.Release(rig);
+	scene.Destroy(entity);
+	CHECK(resources.TryGet(rig) != nullptr);
+	SUBCASE("destroyed")
+	{
+		scene.Destroy(holder);
+	}
+	SUBCASE("cleared")
+	{
+		scene.Clear();
+	}
+	CHECK(resources.TryGet(rig) == nullptr);
+}
+
+
 TEST_CASE("Scene: a rig plays the base player it has now, its blend space or its clip")
 {
 	namespace Animation = Jettison::Animation;

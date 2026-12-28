@@ -4780,6 +4780,16 @@ bool Renderer::PrefetchScene(const Scene::Scene &scene)
 		    m_resources.StatusOf(pRig->rig) == Resource::Status::Failed;
 		settled = posed && settled;
 	}
+	for (const auto [entity, things] : registry.view<const Scene::StillThingsComponent>().each())
+		for (const Scene::StillModel &still : things.models)
+		{
+			Scene::MeshComponent mesh;
+			mesh.model = still.model;
+			settled = m_pModels->Prefetch(mesh, StoodInFor(registry, entity)) && settled;
+			settled = (still.pose.restRevision != 0 ||
+			           m_resources.StatusOf(still.rig) == Resource::Status::Failed) &&
+			          settled;
+		}
 	for (const auto [entity, emitter] : registry.view<const Scene::ParticleEmitterComponent>().each())
 		if (!emitter.material.empty())
 			settled = m_pMaterials->Prefetch(emitter.material) && settled;

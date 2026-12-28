@@ -89,12 +89,12 @@ class Scene
 
 	std::string SaveText() const;
 
-	// Empties the scene, releasing the rigs it loaded.
+	// Empties the scene, releasing its entities' rigs, its still models' among them.
 	void Clear();
 
-	// Destroys one entity, releasing its rig if it has one. What is parented to it is left with a
-	// parent that no longer exists, which the scene update refuses, so the caller destroys a whole
-	// tree.
+	// Destroys one entity, releasing its rig if it has one, and its still models'. What is parented to
+	// it is left with a parent that no longer exists, which the scene update refuses, so the caller
+	// destroys a whole tree.
 	void Destroy(entt::entity entity);
 
 	// Destroys an entity and everything under it, whoever made it, as Destroy does each. Nothing else

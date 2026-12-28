@@ -27,6 +27,9 @@ class WorkerPool;
 
 namespace Jettison::Scene
 {
+// A still thing's place in its holder, from the transform an entity there would have as its child.
+StillPlace StillPlaceOf(const TransformComponent &transform);
+
 // An event of a clip crossed in a frame (Animation::ClipEvent): the entity whose ClipPlayerComponent
 // played it, or whose model's player or layers did, and the event's name, for the game to hear: a
 // clamp closing, for a sound.
@@ -53,8 +56,9 @@ struct ClipEventFired
 // (Animation::SpeechComponent), a line the model has no clip for leaving the face as it is, and an
 // entity's limbs and look its control file names are sent to its Animation::PoseTargetsComponent's. A
 // model's clip event named hold:<tag> holds the tag on the entity, and release:<tag> lets one hold go
-// (Animation::kHoldTagEvent), which its control reads the next frame. Last, each entity of a layer
-// the scene hides is tagged HiddenComponent (Scene::SetLayerVisible).
+// (Animation::kHoldTagEvent), which its control reads the next frame. A still model
+// (StillThingsComponent) is posed at rest, once for each revision of its rig. Last, each entity of a
+// layer the scene hides is tagged HiddenComponent (Scene::SetLayerVisible).
 class SceneUpdateSystem
 {
   public:
