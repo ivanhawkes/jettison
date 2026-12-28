@@ -385,6 +385,8 @@ void RegisterTerrainTypes()
 		    .Field<&TerrainCluster::far>("far", Attribute::Saved)
 		    .Field<&TerrainCluster::groups>("groups", Attribute::Saved)
 		    .Field<&TerrainCluster::collision>("collision", Attribute::Saved)
+		    .Field<&TerrainCluster::least>("least", Attribute::Saved)
+		    .Field<&TerrainCluster::greatest>("greatest", Attribute::Saved)
 		    .Field<&TerrainCluster::tiles>("tiles", Attribute::Saved);
 		RegisterType<TerrainPlant>("Terrain.Plant")
 		    .Field<&TerrainPlant::name>("name", Attribute::Saved)

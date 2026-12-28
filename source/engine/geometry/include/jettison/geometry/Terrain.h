@@ -45,6 +45,11 @@ struct TerrainCluster
 	// Its height field and what is solid of its roads' bridges and of what stands beside them
 	// (Physics::ReadCollisionFile), from the cluster's corner of least X and Z.
 	std::string collision;
+
+	// The box of all that is solid there, from that corner: a bridge or a cave may reach past the
+	// cluster's own edge.
+	glm::vec3 least{0.0f};
+	glm::vec3 greatest{0.0f};
 	std::vector<TerrainTile> tiles;
 };
 

@@ -3354,6 +3354,17 @@ class TreeCook
 			Physics::ShapeDefinition shape;
 			shape.kind = Physics::ShapeKind::Compound;
 			shape.parts = std::move(built.bridges);
+			const float side = static_cast<float>(heights.samples - 1) * heights.spacing;
+			cluster.least = {0.0f, cluster.lowest, 0.0f};
+			cluster.greatest = {side, cluster.highest, side};
+			for (const Physics::ShapeDefinition &part : shape.parts)
+				for (const glm::vec3 &vertex :
+				     part.kind == Physics::ShapeKind::ConvexHull ? part.points : part.vertices)
+				{
+					const glm::vec3 point = part.offset + (part.turn * vertex);
+					cluster.least = glm::min(cluster.least, point);
+					cluster.greatest = glm::max(cluster.greatest, point);
+				}
 			std::uint64_t solid = WithHoles(
 			    Core::HashCombine(measures, Core::Fnv1a64(std::as_bytes(std::span{heights.heights}))),
 			    field->Holes(place));

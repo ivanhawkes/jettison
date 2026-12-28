@@ -81,7 +81,7 @@ over: {color: 1, normal: 1, green: up, edges: apart}   # the maps laid over it, 
 | `models/terrain/hills/far-r<row>-c<column>.glb`, `.meshlets` | A cluster's [far model](#clusters), from the same corner |
 | `groups/terrain/hills/r<row>-c<column>.yaml` | The source, if there is any: the [group](scene.md#groups) that comes and goes with a cluster, its root at the cluster's corner of least X and Z and at height 0 |
 | `collision/terrain/hills/r<row>-c<column>.collision` | A cluster's height field, a [collision file](physics.md#a-models-collision-shape), and what is solid of its bridges and beside its roads |
-| `defs/terrain/hills.yaml` | The index (`Geometry::TerrainIndex`): where the clusters start, the spacing, and each cluster's lowest and highest point, far model, groups, collision and tiles. A definition, so a server has it, and a mod can add to it |
+| `defs/terrain/hills.yaml` | The index (`Geometry::TerrainIndex`): where the clusters start, the spacing, and each cluster's lowest and highest point, far model, groups, collision, the box of all that is solid in it, and tiles. A definition, so a server has it, and a mod can add to it |
 
 Two clusters that meet both hold the samples they share, and the cook refuses a pair that differ, naming
 both files. It reads every cluster into one field, then cuts it, and never writes to the source. Each

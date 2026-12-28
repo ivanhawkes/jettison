@@ -3245,6 +3245,8 @@ TEST_CASE("The cook makes a terrain's tiles, its clusters' collision and an inde
 	CHECK(
 	    index.clusters[0].highest ==
 	    Physics::HeightOf(range, Hills::Height(kTerrainCluster, -kTerrainCluster)));
+	CHECK(index.clusters[0].least == glm::vec3{0.0f, index.clusters[0].lowest, 0.0f});
+	CHECK(index.clusters[0].greatest == glm::vec3{32.0f, index.clusters[0].highest, 32.0f});
 	for (const Geometry::TerrainCluster &cluster : index.clusters)
 	{
 		const fs::path path = output / cluster.far;
@@ -5173,6 +5175,19 @@ TEST_CASE("A bridge is built over ground left alone, and what stands beside a ro
 	REQUIRE(solid.parts.size() == 3);
 	CHECK(solid.parts[1].surface == "tar");
 	CHECK(solid.parts[2].surface == "concrete");
+
+	// The index has the box of both, the bridge past the cluster's edge and over its ground.
+	glm::vec3 least{0.0f, index.clusters[0].lowest, 0.0f};
+	glm::vec3 greatest{2.0f * kTerrainCluster, index.clusters[0].highest, 2.0f * kTerrainCluster};
+	for (const Physics::ShapeDefinition &part : std::span{solid.parts}.subspan(1))
+		for (const glm::vec3 &vertex : part.vertices)
+		{
+			least = glm::min(least, part.offset + vertex);
+			greatest = glm::max(greatest, part.offset + vertex);
+		}
+	CHECK(greatest.z > 2.0f * kTerrainCluster);
+	CHECK(index.clusters[0].least == least);
+	CHECK(index.clusters[0].greatest == greatest);
 
 	// Its strip is whole, where the ground's is broken away.
 	const std::string strip =
