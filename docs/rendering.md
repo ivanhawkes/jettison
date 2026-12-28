@@ -96,6 +96,7 @@ flowchart TD
     screens["screens"]
     deform["deform"]
     shadows["sun-shadows"]
+    stills["still-things<br/>(a frame with any<br/>the GPU chooses)"]
     prepass["depth-prepass"]
     pyramid["depth-pyramid,<br/>depth-prepass-late<br/>(meshlets)"]
     plants["plant-placement,<br/>plant-prepass"]
@@ -113,7 +114,7 @@ flowchart TD
     output["output: tonemap, grade,<br/>fade, bars, UI"]
     readback["cluster-readback, screenshot"]
     exposure["exposure,<br/>exposure-readback"]
-    cpu --> screens --> exposure --> deform --> shadows --> prepass --> pyramid --> plants --> reset --> bounds --> lights --> particles --> ao --> opaque
+    cpu --> screens --> exposure --> deform --> shadows --> stills --> prepass --> pyramid --> plants --> reset --> bounds --> lights --> particles --> ao --> opaque
     opaque --> outlines --> temporal --> bloom --> dof --> output --> readback
     opaque -.-> copy -.-> outlines
 ```
@@ -132,7 +133,8 @@ The passes, by the names `Renderer::CreatePassList` gives them:
 3. **`sun-shadows`** (graphics). Each cascade renders its casters, depth only, into one layer of the
    shadow map ([sun shadows](#sun-shadows)). A scene with no sun only clears them, and a frame that
    traces the sun's shadows draws and clears nothing.
-4. **`depth-prepass`** (graphics). The view's batches lay down depth, view-space normals, object
+4. **`still-things`** (compute, `still_things`), in a frame with any that it is to choose, writes the still things in the view and their draws
+   ([still things chosen by the GPU](#still-things-chosen-by-the-gpu)). **`depth-prepass`** (graphics). The view's batches lay down depth, view-space normals, object
    IDs and motion, every frame ([the depth prepass](#the-depth-prepass)). Where the meshlet path is on,
    **`depth-pyramid`** (compute, `depth_pyramid`) then reduces the depth it left, and
    **`depth-prepass-late`** (graphics) draws the meshlets that uncovers
@@ -271,11 +273,31 @@ the holder, as three rows of a transform in 48 bytes (`Scene::StillPlaceOf`). Th
 
 - **The holder's transform places them all,** so they may ride a ship. They are hidden with it, take a [stand-in's](#a-stand-in-and-what-it-stands-for) place as what is under it does, and are inside its outline and its mask.
 - **A model's rig is posed once,** at rest, for all its things (`SceneUpdateSystem`).
-- **The CPU makes a draw of each** (`CollectDraws`), before the entities' and in the arrays' order, as it would of an entity of that model under the holder. All after that is one way for both. A draw's part has the thing's place
+- **The CPU can make a draw of each** (`CollectDraws`), before the entities' and in the arrays' order, as it would of an entity of that model under the holder. All after that is one way for both. A draw's part has the thing's place
   among the holder's (`StillPart`), so each is known from frame to frame. Hence at most a million things a holder, and 1,024 mesh nodes a model: one of more is an error in the log and is not drawn.
 - **An entity it stays** if it is animated, has a child, a material, a glow, a screen or an outline of its own, or rooms or doors in its model, or is to be found by name.
 
-The sample's [wood](sample-game.md#the-wood) is one. What it is to become, chosen by the GPU, is on [J192's card](kanban/02-in-progress/rendering/p2-ft-j192-placed-objects-that-cost-nothing-at-rest.md#still-things-one-design).
+The sample's [wood](sample-game.md#the-wood) is one. What is still to come is on [J192's card](kanban/02-in-progress/rendering/p2-ft-j192-placed-objects-that-cost-nothing-at-rest.md#still-things-one-design).
+
+#### Still things chosen by the GPU
+
+For the view a compute pass chooses them (`StillRenderer`, `still_things.comp`), so that the CPU's cost goes by the holders, the models and groups of 64 things. `gpu_stills off` in the console has the CPU do it, whose picture is the same but where two depths tie.
+
+- **Which:** a holder's things of one model, all or none. The CPU keeps those with an outline or a mask, one that mirrors, a model of which any mesh has no meshlets, authored levels or a skin, one whose materials are still loading or are drawn some other way than
+  by meshlets, and what is past some 262,000 things a frame.
+- **On the device once:** the array as it is, but with things near one another together, so that a group is a small box (`Gather`). It is known by the pointer to the scene's array.
+- **Each thing is tested as `WriteInstances` tests a draw:** the view, what hides it over the horizon, its size, then whether it is drawn by its tree's parts, by its pictures or meshlets, or by both. The horizon is that of eight bodies.
+- **What is nearest comes first,** or the prepass draws what is then hidden: in the arrays' order ten thousand trees took it 1.6 ms more of 6. So each group counts its things in 64 shells of distance, ten to a doubling from 8 m, and a running sum over a model's groups shell by
+  shell gives each its place, by its distance among those of its group in its shell. No atomic decides one, so a frame is the same every run.
+- **It writes what the CPU would,** after the CPU's in the same buffers: instances, motions and indirect draws, so no program that draws knows of it. Where a batch starts is the CPU's to know, and only its count is the device's. How far the things
+  [stray](rendering-effects.md#ambient-occlusion-by-rays) from what rays hit is in a buffer beside them, by object ID (`StillLifts`).
+- **Object IDs** go on from the CPU's draws; past 65,535 in the view a thing has none.
+- **What textures are wanted** is the CPU's own answer, exact, and needs nothing read back: the group that may be nearest is looked through first, and those after it only while they might be nearer (`TexelPixels`).
+- **The canopy** has the trees from the arrays, in their order, and only when they come, go or move, or the camera has gone 16 m.
+- **A fade** is one a holder's model and not one a thing, whichever way they are drawn.
+- **The cascades and the rays have the CPU's draws still,** made after the view's (`DrawCollection::viewDraws`) and only in a frame with either.
+- **In the stats** the things left out are those of the slot's last frame, and the triangles of far trees' pictures are not counted.
+- **Checked.** A test runs the pass and holds what it keeps, its place, last place, dither, scale, stray and draws to the CPU's functions.
 
 ### Clustered lights
 
@@ -2676,7 +2698,7 @@ but for the furthest strip, a few hundred metres off, which is 6% too bright. Th
 - **The budget** is 2.5 ms over no trees, for trees that are all past the swap. **They take 3.0.** The edge, 6.7 over, is not within it either, and most of that is trees near enough for their parts.
 - **Where the 3.0 goes:** 1.1 is the prepass, 1.6 the sun's rays, and the rest the light. Each lit pixel traces one ray, at no more cost for the way it starts. Pictures of means took 2.05, being smoother to
   trace from and to read, and looked wrong.
-- **On the CPU** ten thousand trees are 8 ms a frame however they are drawn, as each is a draw.
+- **On the CPU** ten thousand trees are under 0.1 ms a frame for the view, [chosen by the GPU](#still-things-chosen-by-the-gpu), and more for the rays or the cascades, for which each is still a draw.
 
 #### Light under trees
 
@@ -3147,7 +3169,7 @@ built and measured is in [history](history.md).
   - `Material.h`, `Texture.h`, `Procedural.h`, `Mesh.h`: materials, texture decoding, shapes.
   - `FrameData.h`, `FrameStats.h`, `DebugDraw.h`, `Screenshot.h`, `Screen.h`.
 - `source/engine/render/src/vulkan`: the private backend: `Renderer`, `DeviceContext`,
-  `DeviceChoice`, `Swapchain`, `Window`, `PipelineCache`, `PipelineCacheFile`, `PlantRenderer`, `ProgramFiles`, `MaterialCache`,
+  `DeviceChoice`, `Swapchain`, `Window`, `PipelineCache`, `PipelineCacheFile`, `PlantRenderer`, `StillRenderer`, `ProgramFiles`, `MaterialCache`,
   `ModelCache`, `ScreenRenderer`, `Environment`, `GpuProfiler`, `PassBarriers`, `RayScene`,
   `AccelerationStructures`.
 - `assets/shaders`: the programs and their descriptors; `assets/shaders/include` the shared GLSL

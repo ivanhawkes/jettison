@@ -1125,6 +1125,47 @@ void MaterialCache::PlaceBaseColors(Model &model, std::string_view path)
 }
 
 
+bool MaterialCache::DrawnByMeshlets(const Model &model)
+{
+	const auto drawable = [](bool transparent, VkPipeline pipeline)
+	{ return !transparent && pipeline != VK_NULL_HANDLE; };
+	const ModelLod &finest = model.m_lods.front();
+	for (std::uint32_t index = 0; index < finest.primitiveCount; ++index)
+	{
+		const std::string &library =
+		    model.m_primitives[model.MaterialPrimitive(finest.firstPrimitive + index)].material;
+		if (!library.empty())
+		{
+			NamedMaterial &material = Named(library);
+			const bool in = Refresh(library, material);
+			if (!in && !material.failed &&
+			    m_resources.StatusOf(material.definition.Handle()) != Resource::Status::Failed)
+				return false;
+			if (in)
+			{
+				const auto bound =
+				    material.bound.find(SetRoles{model.m_texCoordRoles, model.m_colorRoles});
+				if (bound == material.bound.end())
+					return false;
+				if (!bound->second.failed)
+				{
+					if (!drawable(
+					        material.binding.transparent, bound->second.leanMade
+					                                          ? bound->second.lean.meshletPipeline
+					                                          : material.binding.meshletPipeline))
+						return false;
+					continue;
+				}
+			}
+		}
+		if (!drawable(
+		        m_pDefaultProgram->pipelines.transparent, m_pDefaultProgram->pipelines.meshletPipeline))
+			return false;
+	}
+	return true;
+}
+
+
 MaterialCache::Binding MaterialCache::Ensure(const Model &model, std::size_t primitiveIndex) const
 {
 	const auto found = m_models.find(&model);

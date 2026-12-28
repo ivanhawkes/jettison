@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -42,12 +43,19 @@ CanopyTree Placed(const CanopyTree &tree, const glm::mat4 &transform, float scal
 class Canopy
 {
   public:
-	// The trees in render space, about a camera. Returns whether what Texels gives has changed.
-	bool Draw(const glm::dvec3 &camera, std::span<const CanopyTree> trees);
+	// The trees in render space, about a camera: those that stand still first, nothing where they are
+	// what the last call had, which may be only while the squares stay (Stays). Returns whether what
+	// Texels gives has changed.
+	bool Draw(
+	    const glm::dvec3 &camera, std::span<const CanopyTree> trees,
+	    std::optional<std::span<const CanopyTree>> still = std::span<const CanopyTree>{});
+
+	// Whether the squares are about the middle they would have for the camera.
+	bool Stays(const glm::dvec3 &camera) const;
 
 	bool Empty() const
 	{
-		return m_trees.empty();
+		return m_trees.empty() && m_still.empty();
 	}
 
 	// Half floats, a square after the other, a row of x at a time by z: canopy.glsl's LeavesAbove.
@@ -71,6 +79,7 @@ class Canopy
   private:
 	// The middle of every square, a whole number of the coarsest texels.
 	glm::dvec3 m_middle{0.0};
+	std::vector<CanopyTree> m_still;
 	std::vector<CanopyTree> m_trees;
 	std::vector<glm::u16vec4> m_texels;
 	float m_beside{0.0f};

@@ -303,6 +303,18 @@ class VulkanRenderer final : public IRenderer
 	}
 
 
+	void SetStillsByGpu(bool enabled) override
+	{
+		m_pRenderer->SetStillsByGpu(enabled);
+	}
+
+
+	bool GetStillsByGpu() const override
+	{
+		return m_pRenderer->GetStillsByGpu();
+	}
+
+
 	void SetFadeInSeconds(float seconds) override
 	{
 		m_pRenderer->SetFadeInSeconds(seconds);

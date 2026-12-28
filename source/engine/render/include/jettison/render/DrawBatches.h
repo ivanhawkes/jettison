@@ -73,6 +73,13 @@ struct DrawBatch
 	// A run of the frame's instances, from this index of BuildBatches' `instances`.
 	std::uint32_t firstInstance{0};
 	std::uint32_t instanceCount{0};
+
+	// How far its nearest instance is, in metres, which BuildBatches orders them by.
+	double distance{0.0};
+
+	// For still things the GPU chooses, whose count is the GPU's and so 0 here, one more than their
+	// place among StillRenderer's; 0 for any other.
+	std::uint32_t indirect{0};
 };
 
 // The transparent draws (docs/rendering-effects.md, "Transparency"): each of a mesh's instances, or an

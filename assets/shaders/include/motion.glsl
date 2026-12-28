@@ -20,6 +20,8 @@ struct InstanceMotion
 	float unused;
 };
 
+// still_things.comp writes them by address.
+#ifndef STILL_THINGS
 layout(std430, set = 0, binding = 24) readonly buffer Motions
 {
 	// The last frame's render space to its screen, with no jitter.
@@ -33,6 +35,7 @@ layout(std430, set = 0, binding = 24) readonly buffer Motions
 	vec4 gone[kMostGone];
 	InstanceMotion motions[];
 };
+#endif
 
 #ifdef MOTION_VERTICES
 layout(std430, set = 0, binding = 25) readonly buffer LastDeformedVertices

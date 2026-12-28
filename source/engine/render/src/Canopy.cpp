@@ -53,6 +53,12 @@ double Side(std::size_t level)
 }
 
 
+glm::dvec3 MiddleOf(const glm::dvec3 &camera)
+{
+	return glm::round(camera / kCoarsestTexel) * kCoarsestTexel;
+}
+
+
 // The tree's leaves over the texels of one square, densest in their middle, the whole of its area.
 void Lay(const CanopyTree &tree, std::size_t level, std::span<glm::vec3> square)
 {
@@ -129,23 +135,44 @@ CanopyTree Placed(const CanopyTree &tree, const glm::mat4 &transform, float scal
 }
 
 
-bool Canopy::Draw(const glm::dvec3 &camera, std::span<const CanopyTree> trees)
+bool Canopy::Stays(const glm::dvec3 &camera) const
 {
-	const glm::dvec3 middle = glm::round(camera / kCoarsestTexel) * kCoarsestTexel;
+	return MiddleOf(camera) == m_middle;
+}
+
+
+bool Canopy::Draw(
+    const glm::dvec3 &camera, std::span<const CanopyTree> trees,
+    std::optional<std::span<const CanopyTree>> still)
+{
+	const glm::dvec3 middle = MiddleOf(camera);
 	const glm::vec3 fromMiddle{camera - middle};
 	const auto edge = static_cast<float>(Side(kCanopyLevels - 1)) / 2.0f;
-	std::vector<CanopyTree> stand;
-	stand.reserve(trees.size());
-	for (CanopyTree tree : trees)
+	const auto standing = [&](std::span<const CanopyTree> given)
 	{
-		tree.middle = glm::round((tree.middle + fromMiddle) * kPlaces) / kPlaces;
-		if (tree.area > 0.0f && std::max(std::abs(tree.middle.x), std::abs(tree.middle.z)) < edge)
-			stand.push_back(tree);
-	}
-	if (stand == m_trees && (middle == m_middle || stand.empty()))
-		return false;
+		std::vector<CanopyTree> stand;
+		stand.reserve(given.size());
+		for (CanopyTree tree : given)
+		{
+			tree.middle = glm::round((tree.middle + fromMiddle) * kPlaces) / kPlaces;
+			if (tree.area > 0.0f && std::max(std::abs(tree.middle.x), std::abs(tree.middle.z)) < edge)
+				stand.push_back(tree);
+		}
+		return stand;
+	};
+	std::vector<CanopyTree> stand = standing(trees);
+	std::optional<std::vector<CanopyTree>> stillStand;
+	if (still)
+		stillStand = standing(*still);
+	const bool none = stand.empty() && (stillStand ? *stillStand : m_still).empty();
+	const bool same =
+	    stand == m_trees && (!stillStand || *stillStand == m_still) && (middle == m_middle || none);
 	m_middle = middle;
+	if (same)
+		return false;
 	m_trees = std::move(stand);
+	if (stillStand)
+		m_still = std::move(*stillStand);
 
 	// shortcut: all of it at once, 0.9 ms for a thousand trees and 5 for ten thousand, each 16 m the
 	// camera goes; the worker pool's once a game has woods so large.
@@ -153,15 +180,16 @@ bool Canopy::Draw(const glm::dvec3 &camera, std::span<const CanopyTree> trees)
 	    kCanopyLevels * std::size_t{kCanopySide} * kCanopySide, glm::vec3{0.0f});
 	double area = 0.0;
 	double tops = 0.0;
-	for (const CanopyTree &tree : m_trees)
-	{
-		for (std::size_t level = 0; level < kCanopyLevels; ++level)
-			Lay(tree, level,
-			    std::span{squares}.subspan(
-			        level * kCanopySide * kCanopySide, std::size_t{kCanopySide} * kCanopySide));
-		area += double{tree.area};
-		tops += double{tree.top} * double{tree.area};
-	}
+	for (const std::vector<CanopyTree> *pTrees : {&m_still, &m_trees})
+		for (const CanopyTree &tree : *pTrees)
+		{
+			for (std::size_t level = 0; level < kCanopyLevels; ++level)
+				Lay(tree, level,
+				    std::span{squares}.subspan(
+				        level * kCanopySide * kCanopySide, std::size_t{kCanopySide} * kCanopySide));
+			area += double{tree.area};
+			tops += double{tree.top} * double{tree.area};
+		}
 	m_beside = area > 0.0 ? static_cast<float>(kBesideHeights * tops / area) : 0.0f;
 	m_texels.assign(squares.size(), glm::u16vec4{0});
 	for (std::size_t texel = 0; texel < squares.size(); ++texel)

@@ -215,6 +215,17 @@ class QuietRenderer final : public Render::IRenderer
 	}
 
 
+	void SetStillsByGpu(bool /*enabled*/) override
+	{
+	}
+
+
+	bool GetStillsByGpu() const override
+	{
+		return true;
+	}
+
+
 	void SetFadeInSeconds(float /*seconds*/) override
 	{
 	}

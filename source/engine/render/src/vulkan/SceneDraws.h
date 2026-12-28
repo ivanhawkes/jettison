@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <span>
 #include <string>
@@ -114,10 +115,15 @@ struct SceneDrawCommand
 };
 
 // What the draws are keyed on across frames: their entity and part together.
+inline constexpr int kKeyPartBits = 32;
 inline std::uint64_t DrawKey(const SceneDrawCommand &draw)
 {
-	constexpr int kPartBits = 32;
-	return (std::uint64_t{entt::to_integral(draw.entity)} << kPartBits) | draw.part;
+	return (std::uint64_t{entt::to_integral(draw.entity)} << kKeyPartBits) | draw.part;
+}
+
+inline entt::entity EntityOf(std::uint64_t key)
+{
+	return static_cast<entt::entity>(key >> kKeyPartBits);
 }
 
 // A draw's part with this bit set names an entity's level group (SelectAuthoredLevels), not one of
@@ -189,9 +195,19 @@ struct DrawCollection
 		const Scene::OutlineComponent *outline{nullptr};
 		entt::entity outlineOwner{entt::null};
 		std::uint8_t stencil{0};
+
+		// Still things the GPU chooses for the view (StillRenderer).
+		bool byGpu{false};
 	};
 
+	// The frame's, the view's first: past viewDraws are those of still things the GPU chooses for the
+	// view, which the rays and the cascades alone are to have.
 	std::vector<SceneDrawCommand> draws;
+	std::size_t viewDraws{0};
+
+	// The still things of one model each that are drawn, whichever way, in order.
+	std::vector<Drawn> things;
+
 	std::vector<entt::entity> entities;
 	std::vector<const Scene::MeshComponent *> meshes;
 	std::vector<const ModelSet *> sets;
@@ -212,6 +228,16 @@ struct DrawCollection
 	std::vector<std::uint8_t> made;
 };
 
+// Which of the frame's still things the GPU chooses for the view, one holder's of a model at a time,
+// none for a null byGpu; and whether anything else is to have draws of those
+// (DrawCollection::viewDraws). What is inside an outline or a mask with its holder is the CPU's, and
+// not asked about.
+struct StillChoice
+{
+	std::function<bool(const DrawCollection::Drawn &)> byGpu;
+	bool draws{true};
+};
+
 // Every mesh the scene draws this frame into collection.draws, made camera-relative against the
 // camera's position, with the model the cache has for it: a draw for each mesh node of a model file,
 // and one for a shape. A mesh whose model is still loading is left out, and so is a model file's mesh
@@ -221,10 +247,12 @@ struct DrawCollection
 // still things (Scene::StillThingsComponent), a holder's in their arrays' order, each drawn as an
 // entity of its model there, under the holder, would be. One that glows with a light does as that
 // shines at the moment given. Of a stand-in and what is under it, the one is drawn or the other, or
-// both by their shares of the dither, which move by at most fadeStep of it.
+// both by their shares of the dither, which move by at most fadeStep of it. Still things chosen by the
+// GPU have draws after all others, or none.
 void CollectDraws(
     const entt::registry &registry, const glm::dvec3 &camera, const Scene::LightMoment &moment,
-    float fadeStep, ModelCache &models, Jobs::WorkerPool &workers, DrawCollection &collection);
+    float fadeStep, ModelCache &models, Jobs::WorkerPool &workers, DrawCollection &collection,
+    const StillChoice &choice = {});
 
 // What a mesh's glow, or a particle's, is scaled by for the light it goes with: rgb: the light's colour
 // against the one the scene gives it, a: its share. As it is, for no light.
@@ -251,10 +279,12 @@ struct GroupLevel
 // wanted last frame (last, sorted by key). Where that level's draw is missing, the nearest finer level
 // drawn is left, or where none is, the finest drawn. The draw left takes the group's part
 // (kLevelGroupPart); the others, which nothing then deforms or draws, are closed up, the rest kept in
-// order. chosen is what each group wanted, sorted by key.
-void SelectAuthoredLevels(
+// order. chosen is what each group wanted, sorted by key. Of the first count draws alone, those after
+// them having none; returns how many of those are left.
+std::size_t SelectAuthoredLevels(
     std::vector<SceneDrawCommand> &draws, const LodSelection &selection,
-    std::span<const GroupLevel> last, std::vector<GroupLevel> &chosen);
+    std::span<const GroupLevel> last, std::vector<GroupLevel> &chosen,
+    std::size_t count = std::numeric_limits<std::size_t>::max());
 
 // An entity's level of its authored levels (FinestDrawnLevels).
 struct EntityLevel

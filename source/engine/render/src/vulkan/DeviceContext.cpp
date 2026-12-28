@@ -395,6 +395,14 @@ void DeviceContext::DrawMeshTasks(VkCommandBuffer commandBuffer, uint32_t x, uin
 }
 
 
+void DeviceContext::DrawMeshTasksIndirect(
+    VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset) const
+{
+	JETTISON_VERIFY(m_pfnCmdDrawMeshTasksIndirect != nullptr);
+	m_pfnCmdDrawMeshTasksIndirect(commandBuffer, buffer, offset, 1, 0);
+}
+
+
 std::uint64_t DeviceContext::LocalMemory() const
 {
 	VkPhysicalDeviceMemoryProperties memory{};
@@ -760,8 +768,10 @@ void DeviceContext::CreateLogicalDevice()
 	{
 		m_pfnCmdDrawMeshTasks = reinterpret_cast<PFN_vkCmdDrawMeshTasksEXT>(
 		    vkGetDeviceProcAddr(m_logicalDevice, "vkCmdDrawMeshTasksEXT"));
-		if (m_pfnCmdDrawMeshTasks == nullptr)
-			throw std::runtime_error("the device has VK_EXT_mesh_shader but no vkCmdDrawMeshTasksEXT");
+		m_pfnCmdDrawMeshTasksIndirect = reinterpret_cast<PFN_vkCmdDrawMeshTasksIndirectEXT>(
+		    vkGetDeviceProcAddr(m_logicalDevice, "vkCmdDrawMeshTasksIndirectEXT"));
+		if (m_pfnCmdDrawMeshTasks == nullptr || m_pfnCmdDrawMeshTasksIndirect == nullptr)
+			throw std::runtime_error("the device has VK_EXT_mesh_shader but not its draws");
 	}
 
 	if (m_paths.rayTracing.enabled)

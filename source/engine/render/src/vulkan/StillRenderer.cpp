@@ -1,0 +1,797 @@
+#include "vulkan/StillRenderer.h"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstddef>
+#include <format>
+#include <limits>
+#include <map>
+#include <numbers>
+#include <numeric>
+#include <stdexcept>
+#include <utility>
+
+#include <jettison/math/Integer.h>
+#include <jettison/math/Intersect.h>
+#include <jettison/render/MeshletCull.h>
+#include <jettison/render/RayTracing.h>
+#include <jettison/render/Temporal.h>
+
+#include <tracy/Tracy.hpp>
+
+#include "vulkan/Model.h"
+#include "vulkan/ModelCache.h"
+
+namespace Jettison::Render
+{
+namespace
+{
+// still_things.comp's steps, flags and words.
+enum class Step : std::uint32_t
+{
+	Mark,
+	Sum,
+	SumBlocks,
+	SumTops,
+	Write,
+	Draws,
+};
+constexpr std::uint32_t kConesFlag = 1;
+constexpr std::uint32_t kPicturesFlag = 2;
+constexpr std::uint32_t kPartsFlag = 4;
+constexpr VkDeviceSize kMarkBytes = StillRenderer::kGroupThings * sizeof(std::uint32_t);
+constexpr VkDeviceSize kSumBytes = sizeof(glm::uvec4);
+
+struct PushConstants
+{
+	VkDeviceAddress frame{0};
+	Step which{Step::Mark};
+	std::uint32_t unused{0};
+};
+static_assert(sizeof(PushConstants) == 16);
+
+// The most groups a frame has, by the instances kept for what they may be drawn as, twice each: half of
+// what one storage binding holds on every device, the rest the CPU's draws'. The sums go over them
+// all, and one past the last.
+constexpr std::uint32_t kMostGroups = std::min(
+    static_cast<std::uint32_t>(
+        kMinStorageBufferRange / sizeof(GpuInstance) / 2 / (2 * StillRenderer::kGroupThings)),
+    (StillRenderer::kGroupThings * StillRenderer::kGroupThings) - 1);
+
+// How much further than it is a group's reach is taken to be, in metres and as a share, so that no
+// rounding has the CPU leave out what the device keeps.
+constexpr double kReachSlack = 1.0e-3;
+constexpr double kReachShare = 1.0e-4;
+
+constexpr VkBufferUsageFlags kAddressed =
+    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+
+// The structs an address is taken to are aligned to 16.
+constexpr VkDeviceSize kAlignment = 16;
+
+
+// The transform's first three rows.
+std::array<glm::vec4, 3> RowsOf(const glm::dmat4 &transform)
+{
+	std::array<glm::vec4, 3> rows;
+	for (glm::length_t row = 0; row < 3; ++row)
+		rows.at(static_cast<std::size_t>(row)) = {
+		    transform[0][row], transform[1][row], transform[2][row], transform[3][row]};
+	return rows;
+}
+
+
+// A holder's rows from the camera, and what is left of its place past a float.
+glm::vec4 HolderRows(const glm::dmat4 &world, const glm::dvec3 &camera, std::array<glm::vec4, 3> &rows)
+{
+	glm::dmat4 relative = world;
+	relative[3] = glm::dvec4{glm::dvec3{world[3]} - camera, 1.0};
+	rows = RowsOf(relative);
+	const glm::dvec3 place{relative[3]};
+	return glm::vec4{glm::vec3{place - glm::dvec3{glm::vec3{place}}}, 0.0f};
+}
+
+
+glm::dmat4 PlaceOf(const Scene::StillPlace &place)
+{
+	return glm::dmat4{glm::transpose(glm::dmat3x4{place})};
+}
+
+
+// The places with those near one another together: parted at the middle one along the longest side of
+// their box, and each part so again, down to groups.
+void Gather(std::span<Scene::StillPlace> places)
+{
+	const std::size_t groups = Math::DivideUp<std::size_t>(places.size(), StillRenderer::kGroupThings);
+	if (groups < 2)
+		return;
+	glm::vec3 least{std::numeric_limits<float>::infinity()};
+	glm::vec3 most = -least;
+	for (const Scene::StillPlace &place : places)
+	{
+		const glm::vec3 at{place[0].w, place[1].w, place[2].w};
+		least = glm::min(least, at);
+		most = glm::max(most, at);
+	}
+	const glm::vec3 size = most - least;
+	const glm::length_t axis = size.x >= size.y && size.x >= size.z ? 0 : size.y >= size.z ? 1 : 2;
+	const std::size_t half = groups / 2 * StillRenderer::kGroupThings;
+	std::ranges::nth_element(
+	    places, places.begin() + static_cast<std::ptrdiff_t>(half), {},
+	    [axis](const Scene::StillPlace &place) { return place[axis].w; });
+	Gather(places.first(half));
+	Gather(places.subspan(half));
+}
+} // namespace
+
+
+StillRenderer::StillRenderer(
+    std::shared_ptr<DeviceContext> pDeviceContext, PipelineCache &pipelines,
+    std::uint32_t framesInFlight)
+    : m_pDeviceContext{std::move(pDeviceContext)}, m_slots(framesInFlight)
+{
+	static_assert(sizeof(GpuRun) == 256);
+	static_assert(offsetof(GpuRun, look) == 192);
+	static_assert(offsetof(GpuRun, places) == 224);
+	static_assert(sizeof(GpuGroup) == 16);
+	static_assert(sizeof(GpuDraw) == 48);
+	static_assert(sizeof(GpuFrame) == 480);
+	static_assert(offsetof(GpuFrame, occluderCount) == 368);
+	static_assert(offsetof(GpuFrame, runs) == 384);
+	const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(PushConstants)};
+	VkPipelineLayoutCreateInfo info{};
+	info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+	info.pushConstantRangeCount = 1;
+	info.pPushConstantRanges = &range;
+	VkPipelineLayout layout = VK_NULL_HANDLE;
+	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+	if (vkCreatePipelineLayout(device, &info, nullptr, &layout) != VK_SUCCESS)
+		throw std::runtime_error("failed to create the still things' pipeline layout");
+	m_pDeviceContext->SetDebugName(layout, "still-things-layout");
+	m_layout = Owned<VkPipelineLayout>{device, layout};
+	m_pipeline = pipelines.AskCompute("still_things", m_layout);
+}
+
+
+void StillRenderer::BeginFrame(std::uint64_t frame, std::uint32_t slot)
+{
+	m_frame = frame;
+	m_slot = slot;
+	m_taken = 0;
+	m_leftOut = {};
+	if (std::exchange(m_slots[slot].pending, false))
+		m_pDeviceContext->ReadBuffer(m_slots[slot].leftOut, m_leftOut.data(), sizeof m_leftOut);
+
+	// No frame in flight reads what none of them had.
+	std::erase_if(
+	    m_arrays, [&](const auto &entry) { return entry.second.frame + m_slots.size() < m_frame; });
+}
+
+
+void StillRenderer::Clear()
+{
+	m_held.clear();
+	m_lastHeld.clear();
+	m_runs.clear();
+	m_stood.clear();
+}
+
+
+bool StillRenderer::Takes(const DrawCollection::Drawn &item)
+{
+	const std::shared_ptr<const std::vector<Scene::StillPlace>> &places = item.still.model->places;
+	if (places->empty() || !(glm::determinant(glm::dmat3{*item.world}) > 0.0))
+		return false;
+	const auto groups = static_cast<std::uint32_t>(
+	    Math::DivideUp<std::size_t>(places->size(), kGroupThings) * item.skeleton->meshes.size());
+	if (groups > kMostGroups - m_taken)
+		return false;
+
+	const auto [found, added] = m_arrays.try_emplace(places.get());
+	Array &array = found->second;
+	array.frame = m_frame;
+	if (added)
+	{
+		array.places = places;
+		array.gathered = *places;
+		Gather(array.gathered);
+		for (std::size_t first = 0; first < places->size(); first += kGroupThings)
+		{
+			const std::size_t end = std::min(first + kGroupThings, places->size());
+			glm::dvec3 least{std::numeric_limits<double>::infinity()};
+			glm::dvec3 most = -least;
+			Group group;
+			for (std::size_t thing = first; thing < end; ++thing)
+			{
+				const glm::dmat4 place = PlaceOf(array.gathered[thing]);
+				least = glm::min(least, glm::dvec3{place[3]});
+				most = glm::max(most, glm::dvec3{place[3]});
+				group.scale = std::max(group.scale, MaxScale(place));
+				array.mirrors = array.mirrors || glm::determinant(glm::dmat3{place}) < 0.0;
+				array.even = array.even && MeshletCones(place) != 0.0f;
+			}
+			group.middle = (least + most) / 2.0;
+			group.radius = glm::length(most - least) / 2.0;
+			array.groups.push_back(group);
+		}
+		array.buffer = m_pDeviceContext->CreateBuffer(
+		    places->size() * sizeof(Scene::StillPlace), kAddressed, MemoryUse::Upload, "still-places",
+		    kAlignment);
+		m_pDeviceContext->WriteBuffer(
+		    array.buffer, array.gathered.data(), places->size() * sizeof(Scene::StillPlace));
+	}
+	if (array.mirrors)
+		return false;
+	m_taken += groups;
+	return true;
+}
+
+
+void StillRenderer::Collect(
+    std::span<const DrawCollection::Drawn> things, const glm::dvec3 &camera, double now,
+    double newlyShown, float fadeSeconds)
+{
+	ZoneScopedN("render.stills");
+	m_lastCamera = std::exchange(m_camera, camera);
+	m_lastHeld.swap(m_held);
+	m_held.clear();
+	m_runs.clear();
+	m_things = 0;
+	std::map<std::pair<entt::entity, std::size_t>, std::size_t> lastBy;
+	const auto lastOf = [&](const Held &held) -> const Held *
+	{
+		const auto same = [&](const Held &last)
+		{
+			return last.holder == held.holder && last.firstThing == held.firstThing &&
+			       last.places == held.places;
+		};
+		if (m_held.size() < m_lastHeld.size() && same(m_lastHeld[m_held.size()]))
+			return &m_lastHeld[m_held.size()];
+		if (lastBy.empty())
+			for (std::size_t index = 0; index < m_lastHeld.size(); ++index)
+				lastBy.try_emplace({m_lastHeld[index].holder, m_lastHeld[index].firstThing}, index);
+		const auto found = lastBy.find({held.holder, held.firstThing});
+		return found != lastBy.end() && same(m_lastHeld[found->second]) ? &m_lastHeld[found->second]
+		                                                                : nullptr;
+	};
+	for (const DrawCollection::Drawn &item : things)
+	{
+		Held held;
+		held.holder = item.entity;
+		held.firstThing = item.still.firstThing;
+		held.places = item.still.model->places;
+		held.things = held.places->size();
+		held.byGpu = item.byGpu;
+		held.world = *item.world;
+		held.dither = item.dither;
+		held.shown = newlyShown;
+		if (const Held *pLast = lastOf(held))
+		{
+			held.shown = pLast->shown;
+			held.last = pLast->world;
+		}
+
+		// Whole for good once it is, and at once where a stand-in's dither has it come in.
+		if (item.changesPlaces || FadeIn(held.shown, now, fadeSeconds) >= 1.0f)
+			held.shown = kShownWhole;
+		if (held.byGpu)
+			for (const Animation::MeshPose &pose : item.skeleton->meshes)
+			{
+				const Model *pModel = item.set->Mesh(pose.mesh);
+				held.bounds.push_back(TransformBounds(pModel->m_bounds, glm::dmat4{pose.transform}));
+				m_runs.push_back(
+				    {.model = pModel,
+				     .pose = &pose,
+				     .held = m_held.size(),
+				     .look = {},
+				     .fade = FadeIn(held.shown, now, fadeSeconds)});
+				m_things += static_cast<std::uint32_t>(held.things);
+			}
+		m_held.push_back(std::move(held));
+	}
+}
+
+
+std::optional<double> StillRenderer::Shown(entt::entity holder, std::uint32_t part) const
+{
+	if ((part & kStillThingPart) == 0)
+		return std::nullopt;
+	const std::size_t thing = ThingOf(part) % kStillThingPart / Scene::kMostStillNodes;
+	const auto found = std::ranges::find_if(
+	    m_held,
+	    [&](const Held &held)
+	    {
+		    return held.holder == holder && thing >= held.firstThing &&
+		           thing < held.firstThing + held.things;
+	    });
+	return found != m_held.end() ? std::optional{found->shown} : std::nullopt;
+}
+
+
+void StillRenderer::RetimeFades(double now, float from, float to)
+{
+	for (Held &held : m_held)
+		held.shown = RetimeFade(held.shown, now, from, to);
+}
+
+
+bool StillRenderer::Holds(entt::entity holder) const
+{
+	return std::ranges::any_of(
+	    m_held, [&](const Held &held) { return held.byGpu && held.holder == holder; });
+}
+
+
+glm::dmat4 StillRenderer::Relative(const Run &run, const Scene::StillPlace &place) const
+{
+	glm::dmat4 relative = m_held[run.held].world * PlaceOf(place) * glm::dmat4{run.pose->transform};
+	relative[3] = glm::dvec4{glm::dvec3{relative[3]} - m_camera, 1.0};
+	return relative;
+}
+
+
+std::vector<StillRenderer::Reach> StillRenderer::Reaches(const Run &run) const
+{
+	const Held &held = m_held[run.held];
+	const Array &array = m_arrays.at(held.places.get());
+	const glm::dmat4 node{run.pose->transform};
+	const double holderScale = MaxScale(held.world);
+	const bool even = array.even && MeshletCones(held.world) != 0.0f && MeshletCones(node) != 0.0f;
+
+	// What is sheared is taken to be scaled by the root of its entries' squares (MaxScale), up to the
+	// root of three of what its parts' scales make.
+	const double loosened = holderScale * MaxScale(node) * (even ? 1.0 : std::numbers::sqrt3);
+	const double fromThing =
+	    glm::length(glm::dvec3{node * glm::dvec4{glm::dvec3{run.model->m_bounds.center}, 1.0}});
+	std::vector<Reach> reaches;
+	reaches.reserve(array.groups.size());
+	for (const Group &group : array.groups)
+	{
+		const double scale = group.scale * loosened * (1.0 + kReachShare);
+		const double thing =
+		    (((holderScale * group.scale * fromThing) + (double{run.model->m_bounds.radius} * scale)) *
+		     (1.0 + kReachShare)) +
+		    kReachSlack;
+		reaches.push_back(
+		    {{glm::dvec3{held.world * glm::dvec4{group.middle, 1.0}} - m_camera,
+		      (holderScale * group.radius * (1.0 + kReachShare)) + thing},
+		     scale,
+		     thing});
+	}
+	return reaches;
+}
+
+
+double StillRenderer::TexelPixels(const Run &run, const TexelView &view) const
+{
+	ZoneScopedN("render.stills");
+	// The things of the group that may cover the most first, and of the next, until none may cover
+	// more.
+	const std::vector<Reach> reaches = Reaches(run);
+	const auto mostOf = [&](double ahead, double radius, double scale)
+	{ return view.pixelsAtMetre * scale / std::max(ahead - radius, view.nearPlane); };
+	const auto aheadOf = [&](const glm::dvec3 &at) { return -(view.rotation * at).z; };
+	std::vector<std::pair<double, std::size_t>> most;
+	for (std::size_t group = 0; group < reaches.size(); ++group)
+	{
+		const Reach &reach = reaches[group];
+		if (Math::Intersects(view.frustum, reach.sphere))
+			most.emplace_back(
+			    mostOf(aheadOf(reach.sphere.centre), reach.sphere.radius, reach.scale), group);
+	}
+	std::ranges::sort(most, std::greater{});
+	double pixels = 0.0;
+	const Held &held = m_held[run.held];
+	const std::span<const Scene::StillPlace> places = m_arrays.at(held.places.get()).gathered;
+	const glm::dvec4 ahead{
+	    aheadOf(glm::dvec3{held.world[0]}), aheadOf(glm::dvec3{held.world[1]}),
+	    aheadOf(glm::dvec3{held.world[2]}), aheadOf(glm::dvec3{held.world[3]} - m_camera)};
+	for (const auto &[bound, group] : most)
+	{
+		if (bound <= pixels)
+			break;
+		const std::size_t first = group * kGroupThings;
+		for (const Scene::StillPlace &place :
+		     places.subspan(first, std::min<std::size_t>(kGroupThings, places.size() - first)))
+		{
+			// Where it stands is cheap, and its transform is not.
+			const Reach &reach = reaches[group];
+			const glm::dvec4 stands{place[0].w, place[1].w, place[2].w, 1.0};
+			if (mostOf(glm::dot(ahead, stands), reach.thing, reach.scale) <= pixels ||
+			    !Math::Intersects(
+			        view.frustum,
+			        Math::DSphere{glm::dvec3{held.world * stands} - m_camera, reach.thing}))
+				continue;
+			const glm::dmat4 relative = Relative(run, place);
+			pixels = std::max(
+			    pixels, TexelPixelsOf(
+			                view, TransformBounds(run.model->m_bounds, relative),
+			                glm::dmat4{glm::mat4{relative}}));
+		}
+	}
+	return pixels;
+}
+
+
+void StillRenderer::Dress(const std::function<Look(const Model &)> &look)
+{
+	ZoneScopedN("render.stills");
+	std::unordered_map<const Model *, Look> looks;
+	for (Run &run : m_runs)
+	{
+		const auto [found, added] = looks.try_emplace(run.model);
+		if (added)
+			found->second = look(*run.model);
+		run.look = found->second;
+		if (!run.look.fades)
+			run.fade = 1.0f;
+	}
+}
+
+
+std::optional<std::span<const CanopyTree>> StillRenderer::Trees(bool all)
+{
+	ZoneScopedN("render.stills");
+	std::vector<Stood> stood;
+	for (const Run &run : m_runs)
+		if (run.model->m_canopy.area > 0.0f)
+			stood.push_back(
+			    {m_held[run.held].places.get(), run.model->m_serial, m_held[run.held].world, run.fade});
+	if (!all && stood == m_stood)
+		return std::nullopt;
+	m_stood = std::move(stood);
+
+	// As CollectDraws has draws: a holder's things one after another, and each one's nodes.
+	m_trees.clear();
+	for (std::size_t first = 0; first < m_runs.size();)
+	{
+		std::size_t end = first + 1;
+		while (end < m_runs.size() && m_runs[end].held == m_runs[first].held)
+			++end;
+		for (std::size_t thing = 0; thing < m_held[m_runs[first].held].things; ++thing)
+			for (std::size_t index = first; index < end; ++index)
+			{
+				const Run &run = m_runs[index];
+				if (run.model->m_canopy.area <= 0.0f)
+					continue;
+				const glm::dmat4 relative = Relative(run, (*m_held[run.held].places)[thing]);
+				CanopyTree tree = Placed(
+				    run.model->m_canopy, glm::mat4{relative}, static_cast<float>(MaxScale(relative)));
+				tree.area *= run.fade;
+				m_trees.push_back(tree);
+			}
+		first = end;
+	}
+	return m_trees;
+}
+
+
+std::vector<Math::DSphere> StillRenderer::Gone() const
+{
+	ZoneScopedN("render.stills");
+	std::vector<Math::DSphere> gone;
+	for (const Held &last : m_lastHeld)
+	{
+		if (!last.byGpu || std::ranges::any_of(
+		                       m_held, [&](const Held &held)
+		                       { return held.holder == last.holder && held.places == last.places; }))
+			continue;
+		for (const Scene::StillPlace &place : *last.places)
+		{
+			const glm::dmat4 world = last.world * PlaceOf(place);
+			const double scale = MaxScale(world);
+			for (const Math::DSphere &bounds : last.bounds)
+				gone.push_back(
+				    {glm::dvec3{world * glm::dvec4{bounds.centre, 1.0}} - m_lastCamera,
+				     bounds.radius * scale});
+		}
+	}
+	return gone;
+}
+
+
+std::uint32_t StillRenderer::Plan(
+    const View &view, std::uint32_t firstInstance, std::vector<DrawBatch> &batches)
+{
+	ZoneScopedN("render.stills");
+	m_gpuRuns.clear();
+	m_groups.clear();
+	m_draws.clear();
+	m_ways.clear();
+
+	// A batch for each model, whichever holders its things are of: by model, in the order they are met.
+	std::unordered_map<const Model *, std::size_t> met;
+	for (const Run &run : m_runs)
+		met.try_emplace(run.model, met.size());
+	std::vector<const Run *> runs;
+	for (const Run &run : m_runs)
+		runs.push_back(&run);
+	std::ranges::stable_sort(runs, {}, [&](const Run *pRun) { return met.at(pRun->model); });
+
+	std::uint32_t next = firstInstance;
+	for (std::size_t begin = 0; begin < runs.size();)
+	{
+		std::size_t end = begin;
+		std::uint32_t things = 0;
+		for (; end < runs.size() && runs[end]->model == runs[begin]->model; ++end)
+			things += static_cast<std::uint32_t>(m_held[runs[end]->held].things);
+		const Model &model = *runs[begin]->model;
+		const Look &look = runs[begin]->look;
+		const float stray = view.strayOf ? view.strayOf(model) : 0.0f;
+		const auto firstGroup = static_cast<std::uint32_t>(m_groups.size());
+		const std::size_t firstRun = m_gpuRuns.size();
+
+		const std::uint32_t firstParts = next;
+		next += look.parts ? things : 0;
+		const std::uint32_t firstWhole = next;
+		next += things;
+
+		// The most of either way there may be in the view, and how near.
+		struct Most
+		{
+			std::uint32_t things{0};
+			double nearest{std::numeric_limits<double>::infinity()};
+			void Add(std::uint32_t count, double away)
+			{
+				things += count;
+				nearest = std::min(nearest, away);
+			}
+		};
+		Most parts;
+		Most whole;
+		for (std::size_t index = begin; index < end; ++index)
+		{
+			const Run &run = *runs[index];
+			const Held &held = m_held[run.held];
+			const auto runIndex = static_cast<std::uint32_t>(m_gpuRuns.size());
+			GpuRun &gpu = m_gpuRuns.emplace_back();
+			gpu.node = RowsOf(glm::dmat4{run.pose->transform});
+			gpu.low = HolderRows(held.world, m_camera, gpu.holder);
+			if (held.last)
+				gpu.lastLow = HolderRows(*held.last, m_lastCamera, gpu.last);
+			gpu.bounds = glm::vec4{model.m_bounds.center, model.m_bounds.radius};
+			gpu.look = {
+			    model.m_grain, stray, look.fades ? model.m_meshletFade : 1.0f,
+			    look.fades ? 1.0f : 0.0f};
+			gpu.fade = {held.dither, run.fade, held.last ? kWholeHistory : 0.0f};
+			gpu.places = m_pDeviceContext->GetBufferAddress(m_arrays.at(held.places.get()).buffer);
+			gpu.firstParts = firstParts;
+			gpu.firstWhole = firstWhole;
+			gpu.firstGroup = firstGroup;
+			gpu.flags = (look.bothFaces ? 0 : kConesFlag) |
+			            (look.pPictures != nullptr ? kPicturesFlag : 0) | (look.parts ? kPartsFlag : 0);
+			const auto count = static_cast<std::uint32_t>(held.things);
+			std::uint32_t first = 0;
+			for (const Reach &reach : Reaches(run))
+			{
+				const std::uint32_t here = std::min(kGroupThings, count - first);
+				m_groups.push_back({runIndex, first, here});
+				first += here;
+				if (!look.drawable || !Math::Intersects(view.frustum, reach.sphere))
+					continue;
+				const double away =
+				    std::max(glm::length(reach.sphere.centre) - reach.sphere.radius, 0.0);
+
+				// Its pictures begin where the last tree is not whole its parts, and so are drawn after
+				// those.
+				const double leaves = double{model.m_grain} * reach.scale;
+				whole.Add(
+				    here, look.parts
+				              ? std::max(away, leaves * view.lods.pixelsPerRadian / kTreePartsWhole)
+				              : away);
+				if (look.parts && ProjectedError(leaves, reach.sphere, view.lods) >
+				                      kTreePartsFrom * (1.0 - kReachShare))
+					parts.Add(here, away);
+			}
+		}
+		const auto endGroup = static_cast<std::uint32_t>(m_groups.size());
+		for (GpuRun &run : std::span{m_gpuRuns}.subspan(firstRun))
+			run.groups = endGroup - firstGroup;
+
+		const auto addMeshlets = [&](const Model &drawn, const Most &most, std::uint32_t way)
+		{
+			if (most.things == 0)
+				return;
+			const auto places =
+			    std::max(static_cast<std::uint32_t>(drawn.m_places.size()), std::uint32_t{1});
+			Way &added = m_ways.emplace_back(Way{.most = most.things, .firstDraws = {}});
+			const ModelLod &finest = drawn.m_lods.front();
+			for (std::uint32_t index = 0; index < finest.primitiveCount; ++index)
+			{
+				added.firstDraws.push_back(static_cast<std::uint32_t>(m_draws.size()));
+				for (const MeshletDispatch &dispatch : MeshletDispatches(
+				         drawn.m_meshletRanges.at(finest.firstPrimitive + index).meshletCount,
+				         most.things * places, kMeshletTaskGroup))
+					m_draws.push_back(
+					    {.firstGroup = firstGroup,
+					     .endGroup = endGroup,
+					     .way = way,
+					     .places = places,
+					     .firstRow = dispatch.firstInstance,
+					     .rows = dispatch.rows,
+					     .taskGroups = dispatch.groups});
+			}
+			batches.push_back(
+			    {.key = {.model = &drawn, .meshlets = true},
+			     .firstInstance = way == 0 ? firstParts : firstWhole,
+			     .instanceCount = 0,
+			     .distance = most.nearest,
+			     .indirect = static_cast<std::uint32_t>(m_ways.size())});
+		};
+		if (look.parts)
+			for (const Model *pPart : model.m_parts)
+				addMeshlets(*pPart, parts, 0);
+		if (look.pPictures == nullptr)
+			addMeshlets(model, whole, 1);
+		else if (whole.things != 0)
+		{
+			m_ways.push_back(
+			    {.most = whole.things, .firstDraws = {static_cast<std::uint32_t>(m_draws.size())}});
+			const ModelPrimitive &square = look.pPictureSquare->m_primitives.front();
+			m_draws.push_back(
+			    {.firstGroup = firstGroup,
+			     .endGroup = endGroup,
+			     .way = 1,
+			     .indices = square.indexCount,
+			     .firstIndex = square.firstIndex,
+			     .firstInstance = firstWhole});
+			batches.push_back(
+			    {.key = {.model = look.pPictureSquare, .material = look.pPictures},
+			     .firstInstance = firstWhole,
+			     .instanceCount = 0,
+			     .distance = whole.nearest,
+			     .indirect = static_cast<std::uint32_t>(m_ways.size())});
+		}
+		begin = end;
+	}
+	return next - firstInstance;
+}
+
+
+void StillRenderer::Fit(
+    Buffer &buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, MemoryUse use, const char *name)
+{
+	if (buffer.size >= bytes)
+		return;
+
+	// The slot's fence has been waited on, so no frame reads the one it had.
+	buffer = {};
+	buffer = m_pDeviceContext->CreateBuffer(
+	    std::bit_ceil(bytes), usage, use, std::format("{}-{}", name, m_slot), kAlignment);
+}
+
+
+void StillRenderer::Write(const View &view, const Target &target)
+{
+	ZoneScopedN("render.stills");
+	if (m_groups.empty())
+		return;
+	Slot &slot = m_slots[m_slot];
+	const VkDeviceSize groups = m_groups.size();
+
+	// A sum for each of as many shells as a group has things, with one past the last, and one for each
+	// kGroupThings of those and again of these.
+	const VkDeviceSize tops = kGroupThings * kSumBytes;
+	const VkDeviceSize blocks = ((groups / kGroupThings) + 1) * tops;
+	const VkDeviceSize sums = (groups + 1) * tops;
+	const VkDeviceSize runBytes = m_gpuRuns.size() * sizeof(GpuRun);
+	const VkDeviceSize groupBytes = groups * sizeof(GpuGroup);
+	const VkDeviceSize drawBytes = m_draws.size() * sizeof(GpuDraw);
+	Fit(slot.frame, sizeof(GpuFrame) + runBytes + groupBytes + drawBytes, kAddressed, MemoryUse::Upload,
+	    "still-things");
+	Fit(slot.work, sums + blocks + tops + (groups * kMarkBytes), kAddressed, MemoryUse::Device,
+	    "still-work");
+	Fit(slot.draws, std::max<VkDeviceSize>(m_draws.size(), 1) * kDrawBytes,
+	    kAddressed | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+	    MemoryUse::Device, "still-draws");
+	Fit(slot.leftOut, sizeof m_leftOut, kAddressed, MemoryUse::Readback, "still-left-out");
+
+	GpuFrame frame;
+	for (std::size_t plane = 0; plane < frame.planes.size(); ++plane)
+		frame.planes.at(plane) = glm::vec4{view.frustum.planes.at(plane)};
+
+	// shortcut: the first eight bodies hide things, and past them things are drawn that are behind one;
+	// a list as long as the scene's once one has more in view.
+	for (const HorizonOccluder &body : view.occluders)
+	{
+		const double away = glm::length(body.sphere.centre);
+		const double radius = body.sphere.radius;
+		if (frame.occluderCount == kMostOccluders || away <= radius || radius <= 0.0)
+			continue;
+		const double sine = radius / away;
+		const double horizon = ((away * away) - (radius * radius)) / away;
+		const std::size_t at = std::size_t{2} * frame.occluderCount++;
+		frame.occluders.at(at) = glm::vec4{glm::vec3{body.sphere.centre / away}, horizon};
+		frame.occluders.at(at + 1) = {
+		    static_cast<float>(sine), static_cast<float>(std::sqrt(1.0 - (sine * sine))), 0.0f, 0.0f};
+	}
+	frame.view = {
+	    static_cast<float>(view.lods.pixelsPerRadian), static_cast<float>(view.lods.nearPlane),
+	    view.detailPixels, static_cast<float>(kRayTracingRange)};
+	frame.trees = {
+	    static_cast<float>(kTreePartsFrom), static_cast<float>(kTreePartsWhole), view.standInStray,
+	    view.strays ? 1.0f : 0.0f};
+	frame.groupCount = static_cast<std::uint32_t>(groups);
+	frame.drawCount = static_cast<std::uint32_t>(m_draws.size());
+	frame.firstObject = target.firstObject;
+	frame.runs = m_pDeviceContext->GetBufferAddress(slot.frame) + sizeof(GpuFrame);
+	frame.groups = frame.runs + runBytes;
+	frame.draws = frame.groups + groupBytes;
+	frame.sums = m_pDeviceContext->GetBufferAddress(slot.work);
+	frame.blocks = frame.sums + sums;
+	frame.tops = frame.blocks + blocks;
+	frame.marks = frame.tops + tops;
+	frame.commands = m_pDeviceContext->GetBufferAddress(slot.draws);
+	frame.instances = target.instances;
+	frame.motions = target.motions;
+	frame.lifts = target.lifts;
+	frame.leftOut = m_pDeviceContext->GetBufferAddress(slot.leftOut);
+	if (!target.history)
+		for (GpuRun &run : m_gpuRuns)
+			run.fade.w = 0.0f;
+	m_pDeviceContext->WriteBuffer(slot.frame, &frame, sizeof frame);
+	m_pDeviceContext->WriteBuffer(slot.frame, m_gpuRuns.data(), runBytes, sizeof frame);
+	m_pDeviceContext->WriteBuffer(slot.frame, m_groups.data(), groupBytes, sizeof frame + runBytes);
+	if (!m_draws.empty())
+		m_pDeviceContext->WriteBuffer(
+		    slot.frame, m_draws.data(), drawBytes, sizeof frame + runBytes + groupBytes);
+	constexpr std::array<std::uint32_t, 3> kNone{};
+	m_pDeviceContext->WriteBuffer(slot.leftOut, kNone.data(), sizeof kNone);
+	slot.pending = true;
+}
+
+
+void StillRenderer::Record(VkCommandBuffer commandBuffer) const
+{
+	if (m_groups.empty())
+		return;
+	vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, m_pipeline);
+	VkMemoryBarrier2 written{};
+	written.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+	written.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+	written.srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+	written.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+	written.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+	VkDependencyInfo dependency{};
+	dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+	dependency.memoryBarrierCount = 1;
+	dependency.pMemoryBarriers = &written;
+	const auto step = [&](Step which, std::uint32_t groups)
+	{
+		const PushConstants push{m_pDeviceContext->GetBufferAddress(m_slots[m_slot].frame), which};
+		vkCmdPushConstants(commandBuffer, m_layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof push, &push);
+		vkCmdDispatch(commandBuffer, groups, 1, 1);
+		if (which != Step::Write)
+			vkCmdPipelineBarrier2(commandBuffer, &dependency);
+	};
+	const auto groups = static_cast<std::uint32_t>(m_groups.size());
+	step(Step::Mark, groups);
+	step(Step::Sum, groups + 1);
+	step(Step::SumBlocks, (groups / kGroupThings) + 1);
+	step(Step::SumTops, 1);
+	written.dstAccessMask |= VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_HOST_READ_BIT;
+	written.dstStageMask |= VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT |
+	                        VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
+	                        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_HOST_BIT;
+	if (m_pDeviceContext->Paths().meshlets.enabled)
+		written.dstStageMask |=
+		    VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT | VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT;
+	step(Step::Write, groups);
+	step(Step::Draws, Math::DivideUp(static_cast<std::uint32_t>(m_draws.size()), kGroupThings));
+}
+
+
+void StillRenderer::DrawIndirect(
+    VkCommandBuffer commandBuffer, const DrawBatch &batch, std::uint32_t primitive,
+    std::uint32_t dispatch) const
+{
+	const VkDeviceSize offset =
+	    (m_ways.at(batch.indirect - 1).firstDraws.at(primitive) + dispatch) * kDrawBytes;
+	const VkBuffer draws = m_slots[m_slot].draws.handle;
+	if (batch.key.meshlets)
+		m_pDeviceContext->DrawMeshTasksIndirect(commandBuffer, draws, offset);
+	else
+		vkCmdDrawIndexedIndirect(commandBuffer, draws, offset, 1, 0);
+}
+} // namespace Jettison::Render

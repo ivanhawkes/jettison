@@ -34,7 +34,7 @@ drew far trees as a flat dark band. The wood from its edge, 30 m up, is 6.7 over
 
 - **The last 0.5 ms.** The sun's rays are 1.6 of the 3.0, one for each lit pixel.
 - **A wood past some distance** is part of its cluster's [far model](../../../terrain.md#clusters), made by the cook: the crowns as one
-  surface, coloured as the trees are, with no record a tree. Ten thousand trees take the CPU 8 ms a frame, and only this takes that away.
+  surface, coloured as the trees are, with no record a tree. Ten thousand trees took the CPU 8 ms a frame. The view's part of that [has gone](#trees-chosen-by-the-gpu); this takes the rest away.
 - **Trees chosen by the GPU,** for the middle distance (the user's, 2026-12-28): a compute pass culls a wood's trees by the view, by what hides them and by distance, picks each one's level and writes their
   instances, as [the grass's](../../../rendering.md#plants) does. [How](#trees-chosen-by-the-gpu). Past where a tree is a few pixels some may be left out, those that stay made larger so that the wood keeps its cover, and none that would be seen to go. The 8 ms above
   are the CPU's culling, choice of level and instance for each tree, and not its draws: the trees already go in batches.
@@ -66,7 +66,7 @@ Culling by the triangle in the mesh stage is dearer ([J173](../../03-done/render
 
 ## Trees chosen by the GPU
 
-With every other still thing, by [J192's design](../../02-in-progress/rendering/p2-ft-j192-placed-objects-that-cost-nothing-at-rest.md#still-things-one-design), whose first two steps are the sample's wood and whose last is the trees thinned out.
+With every other still thing, by [J192's design](../../02-in-progress/rendering/p2-ft-j192-placed-objects-that-cost-nothing-at-rest.md#still-things-one-design), whose first two steps, the sample's wood as arrays and the view's trees chosen by the GPU, are built, and whose last is the trees thinned out.
 
 **Done when** a wood on a hillside changes from models to pictures with nothing a viewer would notice, within that budget, and its cost is
 measured with pictures and with the far mesh.

@@ -271,6 +271,10 @@ class DeviceContext
 	// vkCmdDrawMeshTasksEXT, which the meshlet path's draws record; only with that path enabled.
 	void DrawMeshTasks(VkCommandBuffer commandBuffer, uint32_t x, uint32_t y) const;
 
+	// vkCmdDrawMeshTasksIndirectEXT, of one draw.
+	void DrawMeshTasksIndirect(
+	    VkCommandBuffer commandBuffer, VkBuffer buffer, VkDeviceSize offset) const;
+
 	// Waits, after a resize, while the window's framebuffer has no size (a minimized window) and the
 	// window is not asked to close, then for the device to be idle. True when the framebuffer has a
 	// size, false when the close came first: the swapchain is left as it was for the frame loop to
@@ -569,6 +573,7 @@ class DeviceContext
 	PFN_vkCmdEndDebugUtilsLabelEXT m_pfnCmdEndDebugLabel{nullptr};
 	bool m_debugUtilsActive{false};
 	PFN_vkCmdDrawMeshTasksEXT m_pfnCmdDrawMeshTasks{nullptr};
+	PFN_vkCmdDrawMeshTasksIndirectEXT m_pfnCmdDrawMeshTasksIndirect{nullptr};
 	StructureCommands m_structures;
 	MicromapCommands m_micromaps;
 	// VK_EXT_device_fault's query, where the device has it, for ReportDeviceLost.

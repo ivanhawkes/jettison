@@ -126,6 +126,8 @@ jettison_add_module(render
 		src/vulkan/Renderer.h
 		src/vulkan/SceneDraws.cpp
 		src/vulkan/SceneDraws.h
+		src/vulkan/StillRenderer.cpp
+		src/vulkan/StillRenderer.h
 		src/vulkan/ScreenRenderer.cpp
 		src/vulkan/ScreenRenderer.h
 		src/vulkan/Swapchain.cpp
@@ -190,6 +192,7 @@ jettison_add_module(render
 		tests/ShadowTests.cpp
 		tests/SoftShadowTests.cpp
 		tests/Stage.h
+		tests/StillThingsTests.cpp
 		tests/TemporalTests.cpp
 		tests/TextureTests.cpp
 		tests/WindowWaitTests.cpp

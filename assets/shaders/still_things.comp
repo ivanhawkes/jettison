@@ -1,0 +1,533 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+// Chooses and writes the still things a view draws (docs/rendering.md, "Still things chosen by the GPU"), as
+// Renderer::WriteInstances does draws, a step a dispatch (Render::StillRenderer, whose structs these are): what each thing
+// is drawn as and how far off it is, and how many a group has at each distance; three of a running sum over those, a
+// distance's groups after another's, which is each one's place; the instances; and the draws. Nothing is placed by an
+// atomic, so a frame is the same however its groups run.
+#define STILL_THINGS
+#include "instance.glsl"
+#include "motion.glsl"
+
+const uint kGroupThings = 64u;
+layout(local_size_x = kGroupThings) in;
+
+const uint kStepMark = 0u;
+const uint kStepSum = 1u;
+const uint kStepSumBlocks = 2u;
+const uint kStepSumTops = 3u;
+const uint kStepWrite = 4u;
+const uint kStepDraws = 5u;
+
+// What is nearest is drawn first, by shells of distance, as many as a group has things: the first ends at so many
+// metres, and so many double the distance.
+const uint kShells = kGroupThings;
+const float kFirstShell = 8.0;
+const float kShellsADoubling = 10.0;
+
+// A thing's mark: a bit where it is drawn by its tree's parts, one where it is drawn whole, and its shell above.
+const uint kMarkParts = 1u;
+const uint kMarkWhole = 2u;
+const uint kMarkShell = 2u;
+
+const uint kMostStillOccluders = 8u;
+const uint kMostObjects = 0xffffu;
+
+// As Render's kShearTolerance and kUniformScaleTolerance.
+const float kShearTolerance = 1.0e-5;
+const float kUniformScaleTolerance = 1.0e-4;
+
+// meshlets.glsl's, whose check is of the CPU's draws alone.
+const uint kMeshletUnchecked = 0xffffffffu;
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer StillPlaces
+{
+	// Three rows of a transform from the thing to its holder.
+	vec4 rows[];
+};
+
+struct StillRun
+{
+	// The mesh node's rows from its thing; the holder's to render space, its place there in two parts, whose sum is it;
+	// and the same of the last frame.
+	vec4 node[3];
+	vec4 holder[3];
+	vec4 last[3];
+	vec4 low;
+	vec4 lastLow;
+	// The model's bounds, xyz the middle and w the radius.
+	vec4 bounds;
+	// x: how large a tree's leaves are, y: how far what is drawn whole strays from
+	// what rays hit, for a scale of 1, z: how far its cut has faded, w: 1 where its materials dither.
+	vec4 look;
+	// xy: the dither's values it draws, of a stand-in's, z: how far it has faded in, w: how many frames of history it has.
+	vec4 fade;
+	StillPlaces places;
+	// Its regions' first instances, and the first group they count from.
+	uint firstParts;
+	uint firstWhole;
+	uint firstGroup;
+	// How many groups its model has from there, those of its other runs among them.
+	uint groups;
+	// 1: its meshlets' cones cull, 2: it is drawn whole by its pictures, 4: near, by its tree's parts.
+	uint flags;
+	uint unused;
+};
+const uint kStillCones = 1u;
+const uint kStillPictures = 2u;
+const uint kStillParts = 4u;
+
+struct StillGroup
+{
+	uint run;
+	uint first;
+	uint count;
+	uint unused;
+};
+
+// A draw to be written, of the groups [firstGroup, endGroup).
+struct StillDraw
+{
+	uint firstGroup;
+	uint endGroup;
+	// 0: of their things' parts, 1: of those drawn whole.
+	uint way;
+	// Rows a thing, the first row it draws, and the most.
+	uint places;
+	uint firstRow;
+	uint rows;
+	// Task workgroups a row; 0 for an indexed draw of the things as instances, from the first.
+	uint taskGroups;
+	uint indices;
+	uint firstIndex;
+	uint firstInstance;
+	uint unused[2];
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer StillRuns
+{
+	StillRun at[];
+};
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer StillGroups
+{
+	StillGroup at[];
+};
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer StillDraws
+{
+	StillDraw at[];
+};
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer StillWords
+{
+	uint at[];
+};
+// x: things drawn by their parts, y: drawn whole, z: drawn either way.
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer StillSums
+{
+	uvec4 at[];
+};
+layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer StillInstances
+{
+	Instance at[];
+};
+layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer StillMotions
+{
+	InstanceMotion at[];
+};
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer StillLifts
+{
+	float at[];
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer StillFrame
+{
+	vec4 planes[5];
+	// Two a body: xyz the way to its middle, w how far its horizon is; and the sine and the cosine of the cone it hides.
+	vec4 occluders[2u * kMostStillOccluders];
+	// x: pixels a radian, y: the least distance, z: the pixels under which a thing is not seen, w: how far rays go.
+	vec4 view;
+	// xy: the pixels a tree's leaves are across from which and past which it is all drawn by its parts, z: how far a
+	// stand-in that gives way strays, a metre off, w: 1 where an instance says how far it strays.
+	vec4 trees;
+	uint occluderCount;
+	uint groupCount;
+	uint drawCount;
+	uint firstObject;
+	StillRuns runs;
+	StillGroups groups;
+	StillDraws draws;
+	StillWords marks;
+	// What stands before each: of a shell of a group's, of kGroupThings of those together, and of as many of these.
+	StillSums sums;
+	StillSums blocks;
+	StillSums tops;
+	StillWords commands;
+	StillInstances instances;
+	StillMotions motions;
+	StillLifts lifts;
+	// The things left out: outside the view, behind a horizon, too small.
+	StillWords leftOut;
+};
+
+layout(push_constant) uniform Step
+{
+	StillFrame frame;
+	uint which;
+} push;
+
+shared uint left[3];
+shared uvec3 sums[kGroupThings];
+shared uint marks[kGroupThings];
+shared float standsAway[kGroupThings];
+
+struct Thing
+{
+	mat3 axes;
+	vec3 at;
+	float scale;
+	vec3 middle;
+	float radius;
+};
+
+// The rows' turn and scale, as columns.
+mat3 AxesOf(vec4 x, vec4 y, vec4 z)
+{
+	return transpose(mat3(x.xyz, y.xyz, z.xyz));
+}
+
+// The sum of a place and one in two parts, rounded once: a thing's place from its holder is large, and what the camera
+// has moved is small. Without it a wood would swim by its rounding.
+vec3 SumOf(vec3 place, vec3 high, vec3 low)
+{
+	precise vec3 sum = place + high;
+	precise vec3 taken = sum - place;
+	precise vec3 lost = (place - (sum - taken)) + (high - taken);
+	precise vec3 whole = sum + (lost + low);
+	return whole;
+}
+
+// Culling.cpp's MaxScale and MiddleScale, and MeshletCull.cpp's MeshletCones.
+float LargestScale(mat3 axes)
+{
+	vec3 squares = vec3(dot(axes[0], axes[0]), dot(axes[1], axes[1]), dot(axes[2], axes[2]));
+	vec3 across = abs(vec3(dot(axes[0], axes[1]), dot(axes[1], axes[2]), dot(axes[2], axes[0])));
+	vec3 sides = sqrt(squares * squares.yzx);
+	if (any(greaterThan(across, kShearTolerance * sides)))
+		return sqrt(squares.x + squares.y + squares.z);
+	return sqrt(max(squares.x, max(squares.y, squares.z)));
+}
+
+float MiddleScale(mat3 axes)
+{
+	vec3 squares = vec3(dot(axes[0], axes[0]), dot(axes[1], axes[1]), dot(axes[2], axes[2]));
+	return sqrt(max(min(squares.x, squares.y), min(max(squares.x, squares.y), squares.z)));
+}
+
+float Cones(mat3 axes)
+{
+	vec3 squares = vec3(dot(axes[0], axes[0]), dot(axes[1], axes[1]), dot(axes[2], axes[2]));
+	vec3 across = abs(vec3(dot(axes[0], axes[1]), dot(axes[1], axes[2]), dot(axes[2], axes[0])));
+	float mean = (squares.x + squares.y + squares.z) / 3.0;
+	float most = kUniformScaleTolerance * mean;
+	return any(greaterThan(abs(squares - mean), vec3(most))) || any(greaterThan(across, vec3(most))) ? 0.0
+	                                                                                                : 1.0;
+}
+
+void Place(StillRun run, uint index, out mat3 axes, out vec3 at)
+{
+	vec4 x = run.places.rows[3u * index];
+	vec4 y = run.places.rows[3u * index + 1u];
+	vec4 z = run.places.rows[3u * index + 2u];
+	mat3 thing = AxesOf(x, y, z);
+	axes = thing * AxesOf(run.node[0], run.node[1], run.node[2]);
+	at = thing * vec3(run.node[0].w, run.node[1].w, run.node[2].w) + vec3(x.w, y.w, z.w);
+}
+
+Thing ThingOf(StillRun run, uint index)
+{
+	mat3 axes;
+	vec3 at;
+	Place(run, index, axes, at);
+	mat3 holder = AxesOf(run.holder[0], run.holder[1], run.holder[2]);
+	Thing thing;
+	thing.axes = holder * axes;
+	thing.at = SumOf(holder * at, vec3(run.holder[0].w, run.holder[1].w, run.holder[2].w), run.low.xyz);
+	thing.scale = LargestScale(thing.axes);
+	thing.middle = thing.at + thing.axes * run.bounds.xyz;
+	thing.radius = run.bounds.w * thing.scale;
+	return thing;
+}
+
+// What a size covers in pixels at the thing's nearest (Culling.h's ProjectedError).
+float Pixels(float size, Thing thing)
+{
+	return size * push.frame.view.x / max(length(thing.middle) - thing.radius, push.frame.view.y);
+}
+
+// Culling.h's Occludes, of the angles' sines: a sphere is within a cone where it is no nearer its side than its radius.
+bool Hidden(Thing thing)
+{
+	for (uint index = 0u; index < push.frame.occluderCount; ++index)
+	{
+		vec4 body = push.frame.occluders[2u * index];
+		vec2 cone = push.frame.occluders[2u * index + 1u].xy;
+		float along = dot(thing.middle, body.xyz);
+		if (along - thing.radius >= body.w &&
+		    along * cone.x - length(cross(thing.middle, body.xyz)) * cone.y >= thing.radius)
+			return true;
+	}
+	return false;
+}
+
+const uint kSeen = 3u;
+
+// What becomes of it: which of the reasons it is left out for, or kSeen.
+uint SeenAs(StillRun run, Thing thing)
+{
+	for (int plane = 0; plane < 5; ++plane)
+		if (dot(push.frame.planes[plane].xyz, thing.middle) + push.frame.planes[plane].w < -thing.radius)
+			return 0u;
+	if (Hidden(thing))
+		return 1u;
+	if (Pixels(2.0 * run.bounds.w * MiddleScale(thing.axes), thing) < push.frame.view.z)
+		return 2u;
+	return kSeen;
+}
+
+// How far a tree has gone over to its parts (Culling.h's TreePartsShare).
+float PartsShare(StillRun run, Thing thing)
+{
+	if ((run.flags & kStillParts) == 0u)
+		return 0.0;
+	vec2 between = push.frame.trees.xy;
+	float share =
+	    clamp((Pixels(run.look.x * thing.scale, thing) - between.x) / (between.y - between.x), 0.0, 1.0);
+	return run.look.w != 0.0 ? share : floor(share);
+}
+
+// x: whether it is drawn by its parts, y: whole, z: either way.
+uvec3 WaysOf(uint mark)
+{
+	return uvec3((mark & kMarkParts) != 0u, (mark & kMarkWhole) != 0u, (mark & (kMarkParts | kMarkWhole)) != 0u);
+}
+
+// Where a shell of a group's stands among those summed: a model's nearest shell of every group, then its next.
+uint ShellAt(StillRun run, uint group, uint shell)
+{
+	return run.firstGroup * kShells + shell * run.groups + group - run.firstGroup;
+}
+
+void Mark()
+{
+	uint local = gl_LocalInvocationIndex;
+	if (local < 3u)
+		left[local] = 0u;
+	barrier();
+	StillGroup group = push.frame.groups.at[gl_WorkGroupID.x];
+	StillRun run = push.frame.runs.at[group.run];
+	uint mark = 0u;
+	if (local < group.count)
+	{
+		Thing thing = ThingOf(run, group.first + local);
+		if (thing.scale > 0.0)
+		{
+			uint seen = SeenAs(run, thing);
+			if (seen == kSeen)
+			{
+				float share = PartsShare(run, thing);
+				float shell = log2(max(length(thing.middle) / kFirstShell, 1.0)) * kShellsADoubling;
+				mark = (share > 0.0 ? kMarkParts : 0u) | (share < 1.0 ? kMarkWhole : 0u) |
+				       (min(uint(shell), kShells - 1u) << kMarkShell);
+			}
+			else
+				atomicAdd(left[seen], 1u);
+		}
+	}
+	marks[local] = mark;
+	push.frame.marks.at[gl_WorkGroupID.x * kGroupThings + local] = mark;
+	barrier();
+	if (local < 3u && left[local] != 0u)
+		atomicAdd(push.frame.leftOut.at[local], left[local]);
+
+	// Each counts a shell.
+	uvec3 count = uvec3(0u);
+	for (uint each = 0u; each < kGroupThings; ++each)
+		if (marks[each] >> kMarkShell == local)
+			count += WaysOf(marks[each]);
+	push.frame.sums.at[ShellAt(run, gl_WorkGroupID.x, local)] = uvec4(count, 0u);
+}
+
+// The sum of all before each, in the place of each: of kGroupThings shells, with one past the last among them, then of
+// those together, and of these.
+void Sum()
+{
+	StillSums each = push.frame.sums;
+	StillSums together = push.frame.blocks;
+	uint count = push.frame.groupCount * kShells;
+	if (push.which == kStepSumBlocks)
+	{
+		each = push.frame.blocks;
+		together = push.frame.tops;
+		count = push.frame.groupCount + 1u;
+	}
+	else if (push.which == kStepSumTops)
+	{
+		each = push.frame.tops;
+		count = push.frame.groupCount / kGroupThings + 1u;
+	}
+	uint local = gl_LocalInvocationIndex;
+	uint index = gl_WorkGroupID.x * kGroupThings + local;
+	uvec3 own = index < count ? each.at[index].xyz : uvec3(0u);
+	sums[local] = own;
+	for (uint half_ = 1u; half_ < kGroupThings; half_ <<= 1u)
+	{
+		barrier();
+		if ((local & half_) != 0u)
+			sums[local] += sums[(local & ~(half_ - 1u)) - 1u];
+	}
+	barrier();
+	each.at[index] = uvec4(sums[local] - own, 0u);
+	if (local == 0u && push.which != kStepSumTops)
+		together.at[gl_WorkGroupID.x] = uvec4(sums[kGroupThings - 1u], 0u);
+}
+
+uvec3 Before(uint shell)
+{
+	uint block = shell / kGroupThings;
+	return push.frame.tops.at[block / kGroupThings].xyz + push.frame.blocks.at[block].xyz +
+	       push.frame.sums.at[shell].xyz;
+}
+
+void Write()
+{
+	uint local = gl_LocalInvocationIndex;
+	uint groupIndex = gl_WorkGroupID.x;
+	uint mark = push.frame.marks.at[groupIndex * kGroupThings + local];
+	uvec3 ways = WaysOf(mark);
+	StillGroup group = push.frame.groups.at[groupIndex];
+	StillRun run = push.frame.runs.at[group.run];
+	Thing thing;
+	float away = 0.0;
+	if (ways.z != 0u)
+	{
+		thing = ThingOf(run, group.first + local);
+		away = length(thing.middle);
+	}
+	standsAway[local] = away;
+	marks[local] = mark;
+	barrier();
+	if (ways.z == 0u)
+		return;
+
+	// After those of nearer shells, those of its own in the groups before, and those of its group's that are nearer: what
+	// is drawn behind is hidden.
+	uint shell = mark >> kMarkShell;
+	uvec3 before = Before(ShellAt(run, groupIndex, shell));
+	uvec3 place = uvec3(before.xy - Before(run.firstGroup * kShells).xy, before.z);
+	for (uint other = 0u; other < kGroupThings; ++other)
+		if (marks[other] >> kMarkShell == shell &&
+		    (standsAway[other] < away || (standsAway[other] == away && other < local)))
+			place += WaysOf(marks[other]);
+
+	float share = PartsShare(run, thing);
+	bool pictures = (run.flags & kStillPictures) != 0u;
+
+	// Renderer::DrawStray.
+	float partsStray = run.look.x * thing.scale;
+	float wholeStray = pictures                                                          ? partsStray
+	                   : run.fade.x > 0.0                                                ? push.frame.trees.z * away
+	                   : max(away - thing.radius, 0.0) <= push.frame.view.w ? run.look.y * thing.scale
+	                                                                                     : 0.0;
+	uint object = push.frame.firstObject + place.z + 1u;
+	push.frame.lifts.at[place.z] = share > 0.0 ? max(partsStray, wholeStray) : wholeStray;
+
+	Instance instance;
+	instance.model = mat4(
+	    vec4(thing.axes[0], 0.0), vec4(thing.axes[1], 0.0), vec4(thing.axes[2], 0.0), vec4(thing.at, 1.0));
+	instance.skin = uvec4(0u, 0u, 0u, object > kMostObjects ? 0u : object);
+	instance.emissiveScale = vec4(1.0);
+	instance.meshlet = vec4(
+	    thing.scale, (run.flags & kStillCones) != 0u ? Cones(thing.axes) : 0.0,
+	    uintBitsToFloat(kMeshletUnchecked), 0.0);
+	instance.wrinkles = 0u;
+	instance.cutFade = run.look.z;
+
+	InstanceMotion motion;
+	motion.lastModel = instance.model;
+	motion.firstVertex = 0u;
+	motion.vertices = 0u;
+	motion.frames = run.fade.w;
+	motion.unused = 0.0;
+	if (run.fade.w > 0.0)
+	{
+		mat3 axes;
+		vec3 at;
+		Place(run, group.first + local, axes, at);
+		mat3 holder = AxesOf(run.last[0], run.last[1], run.last[2]);
+		axes = holder * axes;
+		at = SumOf(holder * at, vec3(run.last[0].w, run.last[1].w, run.last[2].w), run.lastLow.xyz);
+		motion.lastModel =
+		    mat4(vec4(axes[0], 0.0), vec4(axes[1], 0.0), vec4(axes[2], 0.0), vec4(at, 1.0));
+	}
+
+	// Its parts draw the dither's values its share leaves, and what it is drawn as whole those below (LevelRange).
+	float level = 1.0 - share;
+	if (ways.x != 0u)
+	{
+		instance.fadeFrom = mix(run.fade.x, run.fade.y, level);
+		instance.fadeIn = mix(run.fade.x, run.fade.y, run.fade.z);
+		instance.meshlet.w = partsStray * push.frame.trees.w;
+		push.frame.instances.at[run.firstParts + place.x] = instance;
+		push.frame.motions.at[run.firstParts + place.x] = motion;
+	}
+	if (ways.y != 0u)
+	{
+		instance.fadeFrom = run.fade.x;
+		instance.fadeIn = mix(run.fade.x, run.fade.y, min(run.fade.z, level));
+		instance.meshlet.w = wholeStray * push.frame.trees.w;
+		push.frame.instances.at[run.firstWhole + place.y] = instance;
+		push.frame.motions.at[run.firstWhole + place.y] = motion;
+	}
+}
+
+// A draw's words, as many for both kinds: VkDrawMeshTasksIndirectCommandEXT's or VkDrawIndexedIndirectCommand's.
+const uint kDrawWords = 5u;
+
+void Draw()
+{
+	uint index = gl_GlobalInvocationID.x;
+	if (index >= push.frame.drawCount)
+		return;
+	StillDraw draw = push.frame.draws.at[index];
+	uint things = (Before(draw.endGroup * kShells) - Before(draw.firstGroup * kShells))[draw.way];
+	uint at = index * kDrawWords;
+	if (draw.taskGroups == 0u)
+	{
+		push.frame.commands.at[at] = draw.indices;
+		push.frame.commands.at[at + 1u] = things;
+		push.frame.commands.at[at + 2u] = draw.firstIndex;
+		push.frame.commands.at[at + 3u] = 0u;
+		push.frame.commands.at[at + 4u] = draw.firstInstance;
+		return;
+	}
+	uint rows = things * draw.places;
+	rows = rows > draw.firstRow ? min(rows - draw.firstRow, draw.rows) : 0u;
+	push.frame.commands.at[at] = rows == 0u ? 0u : draw.taskGroups;
+	push.frame.commands.at[at + 1u] = rows;
+	push.frame.commands.at[at + 2u] = 1u;
+}
+
+void main()
+{
+	switch (push.which)
+	{
+		case kStepMark: Mark(); break;
+		case kStepSum:
+		case kStepSumBlocks:
+		case kStepSumTops: Sum(); break;
+		case kStepWrite: Write(); break;
+		case kStepDraws: Draw(); break;
+	}
+}

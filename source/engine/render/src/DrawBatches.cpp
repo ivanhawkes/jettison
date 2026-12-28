@@ -76,7 +76,7 @@ void BuildBatches(
 	{
 		batches.push_back(
 		    {sorted[group.begin].key, static_cast<std::uint32_t>(instances.size()),
-		     static_cast<std::uint32_t>(group.end - group.begin)});
+		     static_cast<std::uint32_t>(group.end - group.begin), sorted[group.begin].distance});
 		for (std::size_t index = group.begin; index < group.end; ++index)
 			instances.push_back(sorted[index].draw);
 	}

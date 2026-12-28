@@ -190,6 +190,10 @@ class RayScene
 	    std::uint32_t draw, std::optional<std::uint32_t> drawnLod,
 	    std::optional<std::uint32_t> posedLod, float largestScale) const;
 
+	// The same of any draw at rest by its model's meshlets and its own materials, for a scale of 1: 0
+	// where none is traced.
+	float StrayOf(const Model &model) const;
+
 	// How the view draws a draw (Write): whole, on the indexed path at a level, or kNotDrawnWhole.
 	static constexpr std::uint32_t kNotDrawnWhole = ~std::uint32_t{0};
 

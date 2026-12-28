@@ -709,6 +709,22 @@ Application::Application(
 		    console.Print(m_pRenderer->GetOcclusionCulling() ? "on" : "off");
 	    });
 	m_console.RegisterCommand(
+	    "gpu_stills",
+	    "Has the GPU choose the still things the view draws, or the CPU, or says whether the GPU does, "
+	    "the "
+	    "frame the same either way but where two depths tie: gpu_stills [on|off]",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    {
+		    if (!arguments.empty())
+		    {
+			    const std::optional<bool> on = Core::ParseSwitch(arguments[0]);
+			    if (!on)
+				    throw std::invalid_argument{"takes on or off"};
+			    m_pRenderer->SetStillsByGpu(*on);
+		    }
+		    console.Print(m_pRenderer->GetStillsByGpu() ? "on" : "off");
+	    });
+	m_console.RegisterCommand(
 	    "cinematic_hair",
 	    "Draws hair at its best, for a close-up, or everyday, or says which: cinematic_hair [on|off]",
 	    [this](Console::Console &console, std::span<const std::string> arguments)

@@ -891,11 +891,12 @@ TEST_CASE("Temporal: a small thing that moves fast leaves nothing behind it")
 
 TEST_CASE("Temporal: still things that ride a moving holder have the motion entities have")
 {
-	const auto ride = [](bool still) -> TextureData
+	const auto ride = [](bool still, bool byGpu) -> TextureData
 	{
 		Stage stage{StageOptions(), Stage::kLoaded};
 		if (!stage.pRenderer)
 			return {};
+		stage.pRenderer->SetStillsByGpu(byGpu);
 		stage.files.AddMount({"content", JETTISON_COOKED_CONTENT_DIR, false});
 		Animation::RegisterRigLoader(stage.resources);
 		stage.pRenderer->SetFadeInSeconds(0.0f);
@@ -949,9 +950,10 @@ TEST_CASE("Temporal: still things that ride a moving holder have the motion enti
 		move(0.05);
 		return stage.Shot();
 	};
-	const TextureData things = ride(true);
+	const TextureData things = ride(true, false);
 	if (things.bytes.empty())
 		return;
 	CHECK(CountBright(things, 20) > 1000);
-	CHECK(Difference(things, ride(false)) == 0);
+	CHECK(Difference(things, ride(false, false)) == 0);
+	CHECK(Difference(things, ride(true, true)) == 0);
 }

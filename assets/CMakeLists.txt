@@ -66,6 +66,7 @@ jettison_compile_shaders(jettison_assets
 	shaders/skin_lut.frag
 	shaders/ssao.frag
 	shaders/ssao_blur.frag
+	shaders/still_things.comp
 	shaders/temporal.frag
 	shaders/temporal_depths.comp
 	shaders/unlit.frag

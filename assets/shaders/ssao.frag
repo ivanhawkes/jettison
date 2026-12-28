@@ -26,6 +26,14 @@ layout(set = 1, binding = 0) uniform sampler2D sceneDepth;
 layout(set = 1, binding = 1) uniform sampler2D sceneNormals;
 #ifdef RAY_QUERY
 layout(set = 1, binding = 2) uniform sampler2D sceneObjects;
+
+// The lifts of the still things the GPU chose (still_things.comp), whose object IDs go on from the CPU's draws'.
+layout(std430, set = 0, binding = 36) readonly buffer StillLifts
+{
+	uint firstStill;
+	float stillLiftAMetre;
+	float stillLifts[];
+};
 #include "surface_plane.glsl"
 #endif
 
@@ -51,7 +59,9 @@ float RaysObscurance(ivec2 pixel, float depth, vec3 n, float radius)
 	// Off the surface by what the triangles traced may stray from those drawn. A draw past the IDs is
 	// not traced, and a pixel's breadth clears the rest.
 	uint drawn = uint(texelFetch(sceneObjects, pixel, 0).r) & kDrawBits;
-	vec2 lift = drawn == 0u ? vec2(0.0, frame.environment.y) : rayInstances[drawn - 1u].lift;
+	vec2 lift = drawn == 0u          ? vec2(0.0, frame.environment.y)
+	            : drawn > firstStill ? vec2(stillLifts[drawn - 1u - firstStill], stillLiftAMetre)
+	                                 : rayInstances[drawn - 1u].lift;
 	mat3 toRender = transpose(mat3(frame.view));
 	vec3 origin = toRender * (p + face * (lift.x + length(p) * lift.y));
 	float sum = 0.0;

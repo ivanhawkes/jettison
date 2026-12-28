@@ -304,6 +304,13 @@ float RayScene::Stray(
 }
 
 
+float RayScene::StrayOf(const Model &model) const
+{
+	const auto found = std::ranges::find(m_surfaces, &model, &Surface::model);
+	return found != m_surfaces.end() ? RayStray(model.m_lods, std::nullopt, found->lod, 1.0f) : 0.0f;
+}
+
+
 std::vector<StructureSource> RayScene::SourcesOf(const Surface &surface, std::uint32_t lod)
 {
 	const Model &model = *surface.model;

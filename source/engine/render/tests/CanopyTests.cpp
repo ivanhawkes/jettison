@@ -129,6 +129,20 @@ TEST_CASE("The canopy holds every tree's leaves on both squares, where the camer
 	CHECK(over(far) == most);
 	CHECK(canopy.Draw(far, {}));
 	CHECK(canopy.Empty());
+
+	// Of trees that stand still nothing need be given again while the squares stay, and they stay
+	// drawn; the same leaves whichever way they are given.
+	Render::CanopyTree placed = kTree;
+	placed.middle += glm::vec3{tree - far};
+	const std::span<const Render::CanopyTree> one{&placed, 1};
+	CHECK(canopy.Draw(far, {}, one));
+	CHECK(over(far) == most);
+	CHECK(canopy.Stays(far));
+	CHECK_FALSE(canopy.Stays(camera));
+	CHECK_FALSE(canopy.Draw(far, {}, std::nullopt));
+	CHECK(over(far) == most);
+	CHECK(canopy.Draw(far, one));
+	CHECK(over(far) == most);
 }
 
 

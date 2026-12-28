@@ -192,6 +192,20 @@ constexpr std::uint32_t kPrepassNormalsBinding = 33;
 // And its object IDs, by which a far picture knows where it is seen (picture.frag).
 constexpr std::uint32_t kPrepassObjectsBinding = 34;
 constexpr std::uint32_t kCanopyBinding = 35;
+constexpr std::uint32_t kStillLiftsBinding = 36;
+
+// The instances and their motions, which the still things' pass writes by address (StillRenderer).
+constexpr VkBufferUsageFlags kInstanceUsage =
+    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+
+// The start of the still things' lifts (ssao.frag's StillLifts), before one each: the first of their
+// object IDs less one, or none, and the share of it that goes by the distance.
+struct GpuStillLifts
+{
+	std::uint32_t first{std::numeric_limits<std::uint32_t>::max()};
+	float aMetre{0.0f};
+};
+static_assert(sizeof(GpuStillLifts) == 8);
 
 // The widest blur of a soft shadow, in pixels, in a sample of a mean that takes no history: what is
 // left of the grain of its rays once that many are summed.
@@ -649,6 +663,9 @@ void Renderer::CreateLayouts()
 	// By the vertex stage too, for what is lit from its vertices (light_reach.glsl).
 	frameBindings.push_back(
 	    {kCanopyBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, kDrawStages, nullptr});
+	frameBindings.push_back(
+	    {kStillLiftsBinding, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
+	     nullptr});
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
 
 	// assets/shaders/include/material.glsl: the texture table, every material texture in one array
@@ -945,6 +962,11 @@ void Renderer::CreatePassList()
 	    "sun-shadows", PassKind::Graphics,
 	    {{m_shadowMapResource, Usage::DepthAttachment},
 	     {m_deformedResource, Usage::StorageReadVertex}});
+
+	// The still things the GPU chooses (docs/rendering.md, "Still things chosen by the GPU"), in a
+	// frame with any: what it writes is the frame slot's own, so the pass orders it itself
+	// (StillRenderer).
+	m_stillThingsPass = m_passes.AddPass("still-things", PassKind::Compute, {});
 
 	// The opaque surfaces' depth, normals and object IDs, laid down every frame for the opaque pass to
 	// test against for equal and for ambient occlusion and the outlines to read; and their motion, for
@@ -1766,11 +1788,14 @@ void Renderer::CreateFrames()
 		    kInitialMaterialParameters * sizeof(glm::vec4), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
 		    MemoryUse::Upload, "material-parameters-" + slot);
 		frame.instances = m_pDeviceContext->CreateBuffer(
-		    kInitialInstances * sizeof(GpuInstance), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
-		    MemoryUse::Upload, "instances-" + slot);
+		    kInitialInstances * sizeof(GpuInstance), kInstanceUsage, MemoryUse::Upload,
+		    "instances-" + slot);
 		frame.motions = m_pDeviceContext->CreateBuffer(
-		    sizeof(GpuMotions) + kInitialInstances * sizeof(GpuInstanceMotion),
-		    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload, "motions-" + slot);
+		    sizeof(GpuMotions) + kInitialInstances * sizeof(GpuInstanceMotion), kInstanceUsage,
+		    MemoryUse::Upload, "motions-" + slot);
+		frame.stillLifts = m_pDeviceContext->CreateBuffer(
+		    sizeof(GpuStillLifts) + sizeof(float), kInstanceUsage, MemoryUse::Upload,
+		    "still-lifts-" + slot);
 		frame.bodies = m_pDeviceContext->CreateBuffer(
 		    sizeof(GpuBody), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, MemoryUse::Upload, "bodies-" + slot);
 		frame.emitters = m_pDeviceContext->CreateBuffer(
@@ -1944,6 +1969,8 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	add(25, lastDeformed);
 	add(26, lastDepths);
 	add(kExposureBinding, exposure);
+	const VkDescriptorBufferInfo stillLifts{frame.stillLifts.handle, 0, frame.stillLifts.size};
+	add(kStillLiftsBinding, stillLifts);
 	VkWriteDescriptorSet image = writes[23];
 	image.dstBinding = 27;
 	image.pImageInfo = &motion;
@@ -2321,6 +2348,8 @@ void Renderer::CreatePipelines()
 	m_pPlants->Init(
 	    {m_frameSetLayout, m_textureSetLayout, m_meshLayout, m_rayMeshLayout, m_drawStages}, prepass,
 	    plant);
+
+	m_pStills = std::make_unique<StillRenderer>(m_pDeviceContext, *m_pPipelines, kFramesInFlight);
 
 	// The particles: their quads generated from the vertex index, on the transparent draws' terms but
 	// for their faces, which turn whichever way.
@@ -2876,7 +2905,7 @@ void Renderer::WriteCanopy(
     const CameraView &camera)
 {
 	m_canopyTrees.clear();
-	for (std::size_t index = 0; index < draws.size(); ++index)
+	for (std::size_t index = 0; index < m_drawCollection.viewDraws; ++index)
 	{
 		const SceneDrawCommand &draw = draws[index];
 		if (draw.model == nullptr || draw.model->m_canopy.area <= 0.0f)
@@ -2888,7 +2917,8 @@ void Renderer::WriteCanopy(
 		tree.area *= m_drawFades[index];
 		m_canopyTrees.push_back(tree);
 	}
-	if (m_canopy.Draw(camera.position, m_canopyTrees))
+	const auto still = m_pStills->Trees(!m_canopy.Stays(camera.position));
+	if (m_canopy.Draw(camera.position, m_canopyTrees, still))
 		++m_canopyVersion;
 	if (m_canopy.Empty())
 		return;
@@ -3003,19 +3033,33 @@ void Renderer::WriteMotions(FrameData &frame, const std::vector<SceneDrawCommand
 	if (m_frameHistory)
 		header.gone = GoneBounds();
 	const VkDeviceSize bytes = m_motionScratch.size() * sizeof(GpuInstanceMotion);
+	const std::size_t all = m_stillInstances != 0
+	                            ? std::max<std::size_t>(m_instanceDraws.size(), 1) + m_stillInstances
+	                            : m_motionScratch.size();
 	EnsureCapacity(
-	    frame, frame.motions, sizeof(header) + bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "motions");
+	    frame, frame.motions, sizeof(header) + (all * sizeof(GpuInstanceMotion)), kInstanceUsage,
+	    "motions");
 	m_pDeviceContext->WriteBuffer(frame.motions, &header, sizeof(header));
 	m_pDeviceContext->WriteBuffer(frame.motions, m_motionScratch.data(), bytes, sizeof(header));
 	if (frame.lastDeformed != m_frames[(m_currentFrame + 1) % kFramesInFlight].deformed.handle)
 		WriteFrameSet(frame);
 
+	if (m_stillInstances != 0)
+		m_pStills->Write(
+		    m_stillView,
+		    {.instances = m_pDeviceContext->GetBufferAddress(frame.instances),
+		     .motions = m_pDeviceContext->GetBufferAddress(frame.motions) + sizeof(header),
+		     .lifts = m_pDeviceContext->GetBufferAddress(frame.stillLifts) + sizeof(GpuStillLifts),
+		     .firstObject = static_cast<std::uint32_t>(m_drawCollection.viewDraws),
+		     .history = m_frameHistory});
+
+	const std::span<const SceneDrawCommand> view = std::span{draws}.first(m_drawCollection.viewDraws);
 	m_lastView = m_frameView;
 	m_lastDeforms = m_deformRanges;
-	m_lastTransforms.resize(draws.size());
-	std::ranges::transform(draws, m_lastTransforms.begin(), &SceneDrawCommand::renderTransform);
-	m_lastBounds.resize(draws.size());
-	std::ranges::transform(draws, m_lastBounds.begin(), &SceneDrawCommand::bounds);
+	m_lastTransforms.resize(view.size());
+	std::ranges::transform(view, m_lastTransforms.begin(), &SceneDrawCommand::renderTransform);
+	m_lastBounds.resize(view.size());
+	std::ranges::transform(view, m_lastBounds.begin(), &SceneDrawCommand::bounds);
 }
 
 
@@ -3066,25 +3110,25 @@ void Renderer::TakeOutParticleLight(const std::vector<SceneDrawCommand> &draws)
 
 std::array<glm::vec4, kMostGone> Renderer::GoneBounds()
 {
-	// A scene whose draws have not changed has every one of them at its place.
+	// A scene whose draws have not changed has every one of them at its place. Of still things the GPU
+	// chose, StillRenderer says which are gone.
 	std::array<glm::vec4, kMostGone> gone{};
+	const std::vector<Math::DSphere> stills = m_pStills->Gone();
 	const auto isDrawn = [](const EntityLod &entry) { return entry.level != kNoLevel; };
 	const auto drawn = std::ranges::count_if(m_lastEntityLods, isDrawn);
-	if (std::ranges::count_if(m_previousLods, isDrawn) == drawn)
+	const bool same = std::ranges::count_if(m_previousLods, isDrawn) == drawn;
+	if (same && stills.empty())
 		return gone;
 
-	m_goneScratch.assign(m_lastEntityLods.size(), 1);
+	m_goneScratch.assign(m_lastEntityLods.size(), same ? 0 : 1);
 	for (const EntityLod &entry : m_previousLods)
 		if (isDrawn(entry))
 			m_goneScratch[entry.place] = 0;
 	const glm::vec2 viewport{
 	    static_cast<float>(m_targets.extent.width), static_cast<float>(m_targets.extent.height)};
 	const auto area = [](const glm::vec4 &on) { return (on.z - on.x) * (on.w - on.y); };
-	for (std::size_t place = 0; place < m_lastEntityLods.size(); ++place)
+	const auto leave = [&](const Math::DSphere &bounds)
 	{
-		if (m_goneScratch[place] == 0 || !isDrawn(m_lastEntityLods[place]))
-			continue;
-		const Math::DSphere &bounds = m_lastBounds[place];
 		const glm::vec4 on = ScreenBounds(
 		    m_lastView->camera, m_lastView->projection, bounds.centre, bounds.radius, viewport);
 
@@ -3092,7 +3136,12 @@ std::array<glm::vec4, kMostGone> Renderer::GoneBounds()
 		const auto least = std::ranges::min_element(gone, {}, area);
 		if (area(on) > area(*least))
 			*least = on;
-	}
+	};
+	for (std::size_t place = 0; place < m_lastEntityLods.size(); ++place)
+		if (m_goneScratch[place] != 0 && isDrawn(m_lastEntityLods[place]) &&
+		    !m_pStills->Holds(EntityOf(m_lastEntityLods[place].key)))
+			leave(m_lastBounds[place]);
+	std::ranges::for_each(stills, leave);
 	return gone;
 }
 
@@ -3142,7 +3191,7 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 			    draws[index].model->m_lods.size() > 1)
 				m_deformRanges[index].giveWay = DeformGiveWay::Coarser;
 	}
-	for (std::size_t index = 0; index < draws.size() && !m_restDrawReported; ++index)
+	for (std::size_t index = 0; index < m_drawCollection.viewDraws && !m_restDrawReported; ++index)
 	{
 		const SceneDrawCommand &draw = draws[index];
 		const DeformRange &range = m_deformRanges[index];
@@ -3235,7 +3284,7 @@ void Renderer::WriteRays(
 void Renderer::ReportGivenWay(const std::vector<SceneDrawCommand> &draws)
 {
 	std::vector<GivenWay> givenWay;
-	for (std::size_t index = 0; index < draws.size(); ++index)
+	for (std::size_t index = 0; index < m_drawCollection.viewDraws; ++index)
 	{
 		const DeformGiveWay way = m_deformRanges[index].giveWay;
 		if (way == DeformGiveWay::None)
@@ -3353,8 +3402,14 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 	m_occluders.clear();
 	m_lastEntityLods.swap(m_entityLods);
 	m_entityLods.resize(draws.size());
+
+	// What the GPU chooses is drawn for the cascades by its meshlets, whose cut stands for the level,
+	// and traced at its model's: it has no level of its own.
 	const auto drawn = [&](std::size_t drawIndex)
-	{ return draws[drawIndex].model != nullptr && !draws[drawIndex].model->m_lods.empty(); };
+	{
+		return drawIndex < m_drawCollection.viewDraws && draws[drawIndex].model != nullptr &&
+		       !draws[drawIndex].model->m_lods.empty();
+	};
 
 	// Last frame's entry of each draw: the level it wanted, which SelectLod keeps only where it is
 	// within the band, when it was first drawn, and the level it drew and was cross-fading from. A
@@ -3441,9 +3496,10 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 			        draw.model->m_lods, draw.scale, draw.bounds, m_frameLods,
 			        last.level != kNoLevel ? std::optional{last.level} : std::nullopt);
 			    entry.level = wanted;
-			    const double shown = draw.changesPlaces       ? kShownWhole
-			                         : std::isnan(last.shown) ? newlyShown
-			                                                  : last.shown;
+			    const double shown = draw.changesPlaces ? kShownWhole
+			                         : std::isnan(last.shown)
+			                             ? m_pStills->Shown(draw.entity, draw.part).value_or(newlyShown)
+			                             : last.shown;
 			    m_drawFades[drawIndex] = FadeIn(shown, m_presentationTime, m_fadeInSeconds);
 
 			    // Once whole, whole for good: a fade turned on or lengthened later does not take back
@@ -3490,7 +3546,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 				return false;
 		return true;
 	};
-	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
+	for (std::size_t drawIndex = 0; drawIndex < m_drawCollection.viewDraws; ++drawIndex)
 	{
 		const std::uint32_t from = m_drawFromLods[drawIndex];
 		if ((m_drawFades[drawIndex] < 1.0f || from != kNoLevel) && !DrawFades(draws, drawIndex))
@@ -3513,7 +3569,7 @@ void Renderer::SelectLods(const std::vector<SceneDrawCommand> &draws)
 		m_entityLods[drawIndex].change = {chosen};
 	}
 
-	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
+	for (std::size_t drawIndex = 0; drawIndex < m_drawCollection.viewDraws; ++drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
 
@@ -3555,6 +3611,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	for (auto &batches : m_shadowBatches)
 		batches.clear();
 
+	const std::size_t viewDraws = m_drawCollection.viewDraws;
 	const auto nearest = [](const Math::DSphere &bounds)
 	{ return std::max(glm::length(bounds.centre) - bounds.radius, 0.0); };
 	const auto triangles = [this](const std::vector<DrawBatch> &batches)
@@ -3701,7 +3758,12 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    const SceneDrawCommand &draw = draws[drawIndex];
 			    if (draw.model == nullptr || draw.model->m_lods.empty())
 				    continue;
-			    meshlets[drawIndex] = byMeshlets(drawIndex) ? 1 : 0;
+
+			    // What the GPU chooses is by meshlets, and here for its shadow alone, if it has one.
+			    const bool chosen = drawIndex >= viewDraws;
+			    meshlets[drawIndex] = chosen || byMeshlets(drawIndex) ? 1 : 0;
+			    if (chosen && !m_frameShadows)
+				    continue;
 			    twoSided[drawIndex] = meshlets[drawIndex] != 0 && bothFaces(drawIndex) ? 1 : 0;
 			    Passes passes = passesOf(drawIndex);
 
@@ -3715,7 +3777,9 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 
 			    // A skinned draw's pose can leave its model's bounds, so it is always drawn.
 			    const bool skinned = draw.Skinned();
-			    if (!skinned && !Intersects(m_frameFrustum, draw.bounds))
+			    if (chosen)
+				    seen[drawIndex] = Seen::NotDrawn;
+			    else if (!skinned && !Intersects(m_frameFrustum, draw.bounds))
 				    seen[drawIndex] = Seen::OutsideView;
 			    else if (
 			        !skinned && std::ranges::any_of(
@@ -3757,7 +3821,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 
 			// Its tree's parts are what a level it is changing from is: they draw the rest of the
 			// dither's range.
-			m_drawLevelFades[drawIndex] = 1.0f - partsShare(drawIndex);
+			m_drawLevelFades[drawIndex] = drawIndex < viewDraws ? 1.0f - partsShare(drawIndex) : 1.0f;
 		}
 
 		// The levels a draw drawn indexed wants, once whether the view or a cascade draws it.
@@ -3808,7 +3872,7 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	{
 		std::vector<BatchInput> &inputs = m_listInputs[0];
 		inputs.clear();
-		for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
+		for (std::size_t drawIndex = 0; drawIndex < viewDraws; ++drawIndex)
 		{
 			const SceneDrawCommand &draw = draws[drawIndex];
 			if (seen[drawIndex] == Seen::NotDrawn)
@@ -3993,10 +4057,11 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	// Every instance is read through one storage binding, which no device need take past
 	// kMinStorageBufferRange: a frame of more (thousands of skinned parts, each drawn in the view
 	// and every cascade, none culled) draws the batches whose instances fit, and says so once.
-	if (m_instanceDraws.size() > kMaxFrameInstances)
+	const std::size_t most = kMaxFrameInstances - m_pStills->MostInstances();
+	if (m_instanceDraws.size() > most)
 	{
-		const auto past = [](const DrawBatch &batch)
-		{ return std::size_t{batch.firstInstance} + batch.instanceCount > kMaxFrameInstances; };
+		const auto past = [&](const DrawBatch &batch)
+		{ return std::size_t{batch.firstInstance} + batch.instanceCount > most; };
 		std::erase_if(m_viewBatches, past);
 		for (std::vector<DrawBatch> &cascade : m_shadowBatches)
 			std::erase_if(cascade, past);
@@ -4028,9 +4093,10 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 			    Core::Severity::Warning, kRender,
 			    "a frame drew {} instances, past the {} one storage binding holds on every device: "
 			    "the batches past them are not drawn",
-			    m_instanceDraws.size(), kMaxFrameInstances);
-		m_instanceDraws.resize(kMaxFrameInstances);
+			    m_instanceDraws.size(), most);
+		m_instanceDraws.resize(most);
 	}
+	PlanStills(frame);
 
 	// A refractive draw among them puts the frame on the plan with the opaque copy.
 	const auto refracts = [&](const SortedBatch &sorted)
@@ -4112,8 +4178,96 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 	PlanMeshletCheck(frame);
 	ClearMeshletCounts(frame);
 	const VkDeviceSize bytes = m_instanceScratch.size() * sizeof(GpuInstance);
-	EnsureCapacity(frame, frame.instances, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, "instances");
+	EnsureCapacity(
+	    frame, frame.instances, bytes + (m_stillInstances * sizeof(GpuInstance)), kInstanceUsage,
+	    "instances");
 	m_pDeviceContext->WriteBuffer(frame.instances, m_instanceScratch.data(), bytes);
+}
+
+
+bool Renderer::StillByGpu(const DrawCollection::Drawn &item)
+{
+	const auto byMeshlets = [this](const Model &model)
+	{ return model.HasMeshlets() && m_pMaterials->DrawnByMeshlets(model); };
+	const auto [found, added] = m_stillModels.try_emplace(item.set, true);
+	if (added)
+		for (const Animation::MeshPose &pose : item.skeleton->meshes)
+		{
+			const Model *pModel = pose.source == item.set->source ? item.set->Mesh(pose.mesh) : nullptr;
+			const auto weighs = [](float weight) { return weight != 0.0f; };
+			found->second = found->second && pModel != nullptr && !pModel->m_lods.empty() &&
+			                pModel->m_groupLods.empty() && pose.jointMatrices.empty() &&
+			                std::ranges::none_of(pose.weights, weighs) &&
+			                std::ranges::none_of(pose.regions, weighs) &&
+			                glm::determinant(glm::mat3{pose.transform}) > 0.0f && byMeshlets(*pModel);
+		}
+	return found->second && m_pStills->Takes(item);
+}
+
+
+StillRenderer::Look Renderer::StillLook(const Model &model)
+{
+	// Every one of the finest level's materials as they are placed this frame.
+	const auto all = [this](const Model &drawn, const auto &holds)
+	{
+		const ModelLod &finest = drawn.m_lods.front();
+		for (std::uint32_t index = 0; index < finest.primitiveCount; ++index)
+			if (!holds(m_pMaterials->Ensure(
+			        drawn, drawn.MaterialPrimitive(finest.firstPrimitive + index))))
+				return false;
+		return true;
+	};
+	const auto drawable = [](const MaterialBinding &material)
+	{ return !material.transparent && VkPipeline{material.meshletPipeline} != VK_NULL_HANDLE; };
+	StillRenderer::Look look;
+	look.drawable = all(model, drawable);
+	look.fades = all(model, [](const MaterialBinding &material) { return material.fades; });
+	look.bothFaces = !all(model, [](const MaterialBinding &material) { return !material.doubleSided; });
+	look.parts =
+	    !model.m_parts.empty() && std::ranges::all_of(
+	                                  model.m_parts, [&](const Model *pPart)
+	                                  { return pPart->HasMeshlets() && all(*pPart, drawable); });
+	if (const auto found = m_pictures.find(&model); found != m_pictures.end())
+	{
+		look.pPictures = found->second;
+		look.pPictureSquare = m_pPictureSquare.get();
+	}
+	return look;
+}
+
+
+void Renderer::PlanStills(FrameData &frame)
+{
+	m_stillView = {
+	    .frustum = m_frameFrustum,
+	    .occluders = m_occluders,
+	    .lods = m_frameLods,
+	    .detailPixels = static_cast<float>(kDetailPixels),
+	    .standInStray = static_cast<float>(kStandInStrayPixels / m_frameLods.pixelsPerRadian),
+	    .strays = m_frameRayShadows,
+	    .strayOf = [this](const Model &model) { return m_pRays ? m_pRays->StrayOf(model) : 0.0f; }};
+	m_stillInstances = m_pStills->Plan(
+	    m_stillView, static_cast<std::uint32_t>(std::max<std::size_t>(m_instanceDraws.size(), 1)),
+	    m_viewBatches);
+	GpuStillLifts lifts;
+	if (m_stillInstances != 0)
+	{
+		std::ranges::stable_sort(m_viewBatches, {}, &DrawBatch::distance);
+		lifts.first = static_cast<std::uint32_t>(m_drawCollection.viewDraws);
+		lifts.aMetre =
+		    m_frameLods.pixelsPerRadian > 0.0
+		        ? static_cast<float>(CutLiftPixels(m_lodThreshold) / m_frameLods.pixelsPerRadian)
+		        : 0.0f;
+		m_frameStats.viewBatches = static_cast<std::uint32_t>(m_viewBatches.size());
+		m_frameStats.meshes += m_pStills->Things();
+		m_frameStats.frustumCulled += m_pStills->LeftOut()[0];
+		m_frameStats.horizonCulled += m_pStills->LeftOut()[1];
+		m_frameStats.detailCulled += m_pStills->LeftOut()[2];
+	}
+	EnsureCapacity(
+	    frame, frame.stillLifts, sizeof(lifts) + (std::size_t{m_pStills->Things()} * sizeof(float)),
+	    kInstanceUsage, "still-lifts");
+	m_pDeviceContext->WriteBuffer(frame.stillLifts, &lifts, sizeof(lifts));
 }
 
 
@@ -4249,7 +4403,7 @@ void Renderer::WriteBodies(FrameData &frame, const std::vector<SceneDrawCommand>
 {
 	m_bodyScratch.clear();
 	m_drawBodies.assign(draws.size(), 0u);
-	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
+	for (std::size_t drawIndex = 0; drawIndex < m_drawCollection.viewDraws; ++drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
 		if (draw.atmosphere == nullptr && draw.rings == nullptr)
@@ -4483,7 +4637,20 @@ bool Renderer::CloseMapReaches(
 {
 	const glm::dvec3 forward = camera.orientation * glm::dvec3{0.0, 0.0, -1.0};
 	const double end = m_frameCascades.cascades[kCloseShadowMap].split;
-	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
+	const auto closeShadowed = [this](const Model &model)
+	{
+		const ModelLod &finest = model.m_lods.front();
+		for (std::uint32_t index = 0; index < finest.primitiveCount; ++index)
+			if (m_pMaterials->Ensure(model, model.MaterialPrimitive(index)).closeShadowed)
+				return true;
+		return false;
+	};
+
+	// Of what the GPU chooses, wherever it stands.
+	for (const StillRenderer::Run &run : m_pStills->Runs())
+		if (closeShadowed(*run.model))
+			return true;
+	for (std::size_t drawIndex = 0; drawIndex < m_drawCollection.viewDraws; ++drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
 		if (draw.model == nullptr || draw.model->m_lods.empty())
@@ -4498,10 +4665,8 @@ bool Renderer::CloseMapReaches(
 				return true;
 			continue;
 		}
-		const ModelLod &finest = draw.model->m_lods.front();
-		for (std::uint32_t index = 0; index < finest.primitiveCount; ++index)
-			if (m_pMaterials->Ensure(*draw.model, draw.model->MaterialPrimitive(index)).closeShadowed)
-				return true;
+		if (closeShadowed(*draw.model))
+			return true;
 	}
 	return false;
 }
@@ -4581,7 +4746,7 @@ void Renderer::WriteMaterials(
 	m_modelPixels.clear();
 	m_pictures.clear();
 	std::vector<std::size_t> coming;
-	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
+	for (std::size_t drawIndex = 0; drawIndex < m_drawCollection.viewDraws; ++drawIndex)
 	{
 		const SceneDrawCommand &draw = draws[drawIndex];
 		if (draw.model == nullptr)
@@ -4640,6 +4805,9 @@ void Renderer::WriteMaterials(
 			draws[kept] = draws[drawIndex];
 			m_drawMaterials[kept++] = m_drawMaterials[drawIndex];
 		}
+
+		// No still thing has a material of its own, so all of them are the view's.
+		m_drawCollection.viewDraws -= coming.size();
 		draws.resize(kept);
 		m_drawMaterials.resize(kept);
 	}
@@ -4648,15 +4816,12 @@ void Renderer::WriteMaterials(
 	// placed once a frame: a draw whose model a draw before it placed, in the slot its address
 	// picks, skips the lookup.
 	std::array<const Model *, kPlacedModels> placed{};
-	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
+	const auto place = [&](const Model *model)
 	{
-		const Model *model = draws[drawIndex].model;
-		if (m_drawMaterials[drawIndex] != nullptr || model == nullptr)
-			continue;
 		const Model *&slot =
 		    placed[(std::bit_cast<std::uintptr_t>(model) / alignof(Model)) % kPlacedModels];
 		if (slot == model)
-			continue;
+			return;
 		const TexelPixels &pixels = m_modelPixels[model];
 		m_pMaterials->EnsureModel(*model, time, m_materialParameters, pixels.view, pixels.cast);
 		for (const Model *pPart : model->m_parts)
@@ -4666,7 +4831,20 @@ void Renderer::WriteMaterials(
 			        model->m_pictures, *m_pPictureSquare, time, m_materialParameters, pixels.view))
 				m_pictures.emplace(model, pPictures);
 		slot = model;
+	};
+
+	// None of what the GPU chooses is masked, whose shadow alone would sample a texture.
+	for (const StillRenderer::Run &run : m_pStills->Runs())
+	{
+		TexelPixels &most = m_modelPixels[run.model];
+		most.view = std::max(most.view, m_pStills->TexelPixels(run, texelView));
 	}
+	for (std::size_t drawIndex = 0; drawIndex < m_drawCollection.viewDraws; ++drawIndex)
+		if (draws[drawIndex].model != nullptr && m_drawMaterials[drawIndex] == nullptr)
+			place(draws[drawIndex].model);
+	for (const StillRenderer::Run &run : m_pStills->Runs())
+		place(run.model);
+	m_pStills->Dress([this](const Model &model) { return StillLook(model); });
 
 	// The particles' pictures, each placed once a frame, whether or not anything is alive to show it,
 	// so a burst's is in by its cue.
@@ -4756,6 +4934,7 @@ void Renderer::SetFadeInSeconds(float seconds)
 		entry.change.changed =
 		    RetimeFade(entry.change.changed, m_presentationTime, m_fadeInSeconds, seconds);
 	}
+	m_pStills->RetimeFades(m_presentationTime, m_fadeInSeconds, seconds);
 	m_pModels->RetimeFades(m_presentationTime, m_fadeInSeconds, seconds);
 	m_pMaterials->RetimeFades(m_presentationTime, m_fadeInSeconds, seconds);
 	m_fadeInSeconds = seconds;
@@ -4820,6 +4999,7 @@ bool Renderer::Render(
 	m_pModels->BeginFrame(m_frameNumber, m_currentFrame);
 	if (m_pRays)
 		m_pRays->BeginFrame(m_frameNumber);
+	m_pStills->BeginFrame(m_frameNumber, m_currentFrame);
 	ReadSlot(m_currentFrame);
 
 	const bool offscreen = m_pSwapchain->IsOffscreen();
@@ -4916,6 +5096,7 @@ bool Renderer::Render(
 		m_entityLods.clear();
 		m_groupLevels.clear();
 		m_drawCollection.standIns.clear();
+		m_pStills->Clear();
 		m_lastView.reset();
 	}
 	const double seconds =
@@ -4924,6 +5105,18 @@ bool Renderer::Render(
 	m_presentationTime = presentationTime;
 
 	const CameraView camera = ActiveCameraView(scene.Registry());
+	FitShadows(scene.Registry(), camera);
+
+	// Draws of what the GPU chooses are for the cascades and the rays, in a frame that may have either.
+	StillChoice choice;
+	if (m_stillsByGpu && m_meshlets)
+		choice.byGpu = [this](const DrawCollection::Drawn &item) { return StillByGpu(item); };
+	choice.draws =
+	    m_frameShadows ||
+	    (m_pRays &&
+	     ((m_paths.rayTracing.enabled && (m_checkRays || m_debugView == DebugView::Rays)) ||
+	      m_paths.rayShadows.enabled || (m_paths.rayOcclusion.enabled && m_ambientOcclusion)));
+	m_stillModels.clear();
 	{
 		ZoneScopedN("render.collect");
 		CollectDraws(
@@ -4931,23 +5124,27 @@ bool Renderer::Render(
 		    m_frameShowsWhole || m_fadeInSeconds == 0.0f
 		        ? 1.0f
 		        : static_cast<float>(seconds) / m_fadeInSeconds,
-		    *m_pModels, m_workers, m_drawCollection);
+		    *m_pModels, m_workers, m_drawCollection, choice);
 	}
+	m_pStills->Collect(
+	    m_drawCollection.things, camera.position, presentationTime,
+	    m_frameShowsWhole ? kShownWhole : presentationTime, m_fadeInSeconds);
 
 	// The levels of detail are chosen in the view's pixels; an entity's authored levels first, of
 	// which only the one its distance picks is drawn, deformed or shadowed.
 	m_frameLods = MakeLodSelection(
 	    camera, double{static_cast<float>(m_pSwapchain->GetExtents().height)}, double{m_lodThreshold});
 	m_lastGroupLevels.swap(m_groupLevels);
-	SelectAuthoredLevels(m_drawCollection.draws, m_frameLods, m_lastGroupLevels, m_groupLevels);
-	FinestDrawnLevels(m_drawCollection.draws, m_drawnLevels);
+	m_drawCollection.viewDraws = SelectAuthoredLevels(
+	    m_drawCollection.draws, m_frameLods, m_lastGroupLevels, m_groupLevels,
+	    m_drawCollection.viewDraws);
 	const std::vector<SceneDrawCommand> &draws = m_drawCollection.draws;
+	FinestDrawnLevels(std::span{draws}.first(m_drawCollection.viewDraws), m_drawnLevels);
 	UpdateEnvironment(scene.Registry(), sceneReplaced, camera, draws);
 	UpdateGrade(scene.Registry(), seconds);
 
 	// The materials first: a draw's batch is keyed on the one it resolved to; and the cascades before
-	// them, which a masked material's shadow samples its base colour in.
-	FitShadows(scene.Registry(), camera);
+	// them, above, which a masked material's shadow samples its base colour in.
 	{
 		ZoneScopedN("render.materials");
 		m_pMaterials->SetFadeClock(
@@ -5259,6 +5456,8 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 		}
 		else if (planned.pass == m_shadowPass)
 			RecordShadows(frame, commandBuffer);
+		else if (planned.pass == m_stillThingsPass)
+			m_pStills->Record(commandBuffer);
 		else if (planned.pass == m_prepassPass)
 			RecordDepthPrepass(
 			    frame, commandBuffer,
@@ -5427,9 +5626,12 @@ void Renderer::RecordDepthBatches(
 			    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(DrawPushConstants),
 			    &pushConstants);
 			const ModelPrimitive &primitive = model.m_primitives[primitiveIndex];
-			vkCmdDrawIndexed(
-			    commandBuffer, primitive.indexCount, batch.instanceCount, primitive.firstIndex, 0,
-			    batch.firstInstance);
+			if (batch.indirect != 0)
+				m_pStills->DrawIndirect(commandBuffer, batch, index, 0);
+			else
+				vkCmdDrawIndexed(
+				    commandBuffer, primitive.indexCount, batch.instanceCount, primitive.firstIndex, 0,
+				    batch.firstInstance);
 		}
 	}
 }
@@ -5451,9 +5653,12 @@ void Renderer::RecordMeshlets(
 	const auto places = static_cast<std::uint32_t>(model.m_places.size());
 
 	// The primitive's meshlets in runs of as many workgroups as every device takes along X, each
-	// run's instances in as many rows as it takes along Y and in all (MeshletDispatches).
-	for (const MeshletDispatch &dispatch : MeshletDispatches(
-	         range.meshletCount, batch.instanceCount * std::max(places, 1u), kMeshletTaskGroup))
+	// run's instances in as many rows as it takes along Y and in all (MeshletDispatches): of still
+	// things the GPU chooses, as many as there may be, each with the rows there are (StillRenderer).
+	const std::uint32_t instances = batch.indirect != 0 ? m_pStills->Most(batch) : batch.instanceCount;
+	std::uint32_t recorded = 0;
+	for (const MeshletDispatch &dispatch :
+	     MeshletDispatches(range.meshletCount, instances * std::max(places, 1u), kMeshletTaskGroup))
 	{
 		const MeshletPushConstants pushConstants{
 		    {materialOffset, cascade, model.m_streamAddress},
@@ -5470,7 +5675,11 @@ void Renderer::RecordMeshlets(
 		    dispatch.firstInstance};
 		vkCmdPushConstants(
 		    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(MeshletPushConstants), &pushConstants);
-		m_pDeviceContext->DrawMeshTasks(commandBuffer, dispatch.groups, dispatch.rows);
+		if (batch.indirect != 0)
+			m_pStills->DrawIndirect(
+			    commandBuffer, batch, primitive - model.m_lods.front().firstPrimitive, recorded++);
+		else
+			m_pDeviceContext->DrawMeshTasks(commandBuffer, dispatch.groups, dispatch.rows);
 	}
 }
 
@@ -6341,9 +6550,12 @@ void Renderer::RecordMeshBatch(
 		vkCmdPushConstants(
 		    commandBuffer, m_meshLayout, m_drawStages, 0, sizeof(DrawPushConstants), &pushConstants);
 		const ModelPrimitive &primitive = model.m_primitives[primitiveIndex];
-		vkCmdDrawIndexed(
-		    commandBuffer, primitive.indexCount, batch.instanceCount, primitive.firstIndex, 0,
-		    batch.firstInstance);
+		if (batch.indirect != 0)
+			m_pStills->DrawIndirect(commandBuffer, batch, index, 0);
+		else
+			vkCmdDrawIndexed(
+			    commandBuffer, primitive.indexCount, batch.instanceCount, primitive.firstIndex, 0,
+			    batch.firstInstance);
 	}
 }
 

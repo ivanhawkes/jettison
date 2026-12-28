@@ -28,6 +28,7 @@
 #include "vulkan/PlantRenderer.h"
 #include "vulkan/RayScene.h"
 #include "vulkan/SceneDraws.h"
+#include "vulkan/StillRenderer.h"
 #include "vulkan/Swapchain.h"
 #include "vulkan/Window.h"
 #include <jettison/jobs/WorkerPool.h>
@@ -355,6 +356,18 @@ class Renderer : private GradeTables
 		return m_occlusionCulling;
 	}
 
+	// Whether the still things that can be are chosen by the GPU for the view (docs/rendering.md,
+	// "Still things chosen by the GPU"), or the CPU draws them all.
+	void SetStillsByGpu(bool enabled)
+	{
+		m_stillsByGpu = enabled;
+	}
+
+	bool GetStillsByGpu() const
+	{
+		return m_stillsByGpu;
+	}
+
 	// How long a draw first drawn after its scene is shown takes to fade in, in seconds, 0 for none
 	// (docs/rendering.md, "Fading in what loads late"). A draw fading in keeps how far it has come and
 	// takes the new length for the rest. Throws std::invalid_argument for a value that is negative or
@@ -535,6 +548,9 @@ class Renderer : private GradeTables
 		// slot's deformed vertices as the set names them, the last frame's, which that slot's frame
 		// grows (WriteMotions).
 		Buffer motions{};
+
+		// A still thing's the GPU chose, how far ambient occlusion's rays start off it (ssao.frag).
+		Buffer stillLifts{};
 		VkBuffer lastDeformed{VK_NULL_HANDLE};
 		Buffer lights{};
 		Buffer lines{};
@@ -865,6 +881,16 @@ class Renderer : private GradeTables
 	// buffer.
 	void WriteInstances(FrameData &frame, const std::vector<SceneDrawCommand> &draws);
 
+	// Whether the GPU chooses a holder's things of a model for the view: at rest, and drawn by meshlets
+	// as byMeshlets in WriteInstances has it.
+	bool StillByGpu(const DrawCollection::Drawn &item);
+
+	// How a model's still things are drawn, its materials placed.
+	StillRenderer::Look StillLook(const Model &model);
+
+	// The frame's still things' share of its instances, and their batches among the view's.
+	void PlanStills(FrameData &frame);
+
 	// What a tree's draw is drawn by once it is not drawn by its parts (docs/trees.md); null for any
 	// other draw, and for one drawn by its own triangles.
 	const MaterialBinding *PicturesOf(const SceneDrawCommand &draw, std::size_t drawIndex) const;
@@ -1155,6 +1181,15 @@ class Renderer : private GradeTables
 	// Null where the ray-tracing path is off.
 	std::unique_ptr<RayScene> m_pRays;
 	std::unique_ptr<PlantRenderer> m_pPlants;
+	std::unique_ptr<StillRenderer> m_pStills;
+
+	// Which models' still things can be chosen by the GPU, asked once a frame each.
+	std::unordered_map<const ModelSet *, bool> m_stillModels;
+
+	// How the frame's are tested, and the instances they have, after the CPU's.
+	StillRenderer::View m_stillView;
+	std::uint32_t m_stillInstances{0};
+	bool m_stillsByGpu{true};
 
 	// The threads the frame's work a draw at a time is shared out to, and the frame's draws, whose
 	// lists are kept from frame to frame.
@@ -1845,6 +1880,7 @@ class Renderer : private GradeTables
 	uint32_t m_pyramidPass{kNoPass};
 	uint32_t m_latePrepassPass{kNoPass};
 	uint32_t m_plantPlacePass{0};
+	uint32_t m_stillThingsPass{0};
 	uint32_t m_plantPrepassPass{0};
 
 	// What builds and traces the acceleration structures, absent where the ray-tracing path is off.

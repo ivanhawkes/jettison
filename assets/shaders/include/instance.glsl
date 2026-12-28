@@ -31,9 +31,12 @@ struct Instance
 	float cutFade;
 };
 
+// still_things.comp writes them by address.
+#ifndef STILL_THINGS
 layout(std430, set = 0, binding = 11) readonly buffer Instances
 {
 	Instance instances[];
 };
+#endif
 
 #endif

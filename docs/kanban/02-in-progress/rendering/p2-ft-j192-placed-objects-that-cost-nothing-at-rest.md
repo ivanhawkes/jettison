@@ -81,6 +81,36 @@ dense cluster is whole 0.6 s after it is asked for at 10,000 objects and 3.6 s a
 - **What is under an outline or a mask with its holder** is inside it, as an entity would be. The GPU's choice has either such a holder drawn by the CPU, or its bits in the batch.
 - **Nothing marks a thing as out.** The arrays are const, so that is a list of its own, with step 3.
 
+**The view is chosen by the GPU,** [step 2](#still-things-one-design): [how](../../../rendering.md#still-things-chosen-by-the-gpu). What it settled, besides what the design now says:
+
+- **A holder's things of one model** are the GPU's or the CPU's whole, so a batch is never of both. An outline or a mask on the holder has them the CPU's, and so does a material still loading, by which it comes in as it did.
+- **The draws of what the GPU chooses** are still made, after the view's, in a frame with cascades or rays: those take them as before, until steps 4 and 5. A frame with neither makes none.
+- **No drawing shader changed,** nor what a device must have: a count of nothing is a draw of no workgroups. The mesh tasks are laid out for as many things as may be in the view by their groups.
+- **An outlined holder that goes back to the GPU,** or away from it, loses one frame of its history.
+
+By the test the kept things are the CPU's, each once and written as the CPU writes it. No reference view moves: on lavapipe `ground-wood`, `wood` and `wood-edge` are the same to the byte whichever way they are chosen, and on the 5070 Ti at 1440p the two ways differ in 5 pixels of 3.7 million of `wood` by a level and in 22 of `wood-edge` by three at the most, where two runs of one way differ in 3 and 6 by a level. The 22 were not each traced to a tie of depths.
+
+Ten thousand trees from `wood-edge` on the RTX 5070 Ti at 1440p, Release, in ms at the median of each zone. The first two columns are of a quiet machine, one run each. **The last is rough, of a machine in use,** and is to be taken again. `render.stills` is all the choosing
+costs the main thread, part of it within the others, and its hundred or so draws are recorded in `render.record`:
+
+| | Entities | Arrays, by the CPU | Arrays, by the GPU (rough) |
+| --- | --- | --- | --- |
+| `scene.update` | 3.89 | 0.10 | 0.08 |
+| `render.collect` | 0.76 | 0.35 | 0.34 |
+| `render.materials` | 2.21 | 2.16 | 1.02 |
+| `render.write`, the next three in it | 4.46 | 4.14 | 1.40 |
+| `render.lods` | 0.28 | 0.26 | 0.11 |
+| `render.canopy` | 0.23 | 0.23 | 0.00 |
+| `render.instances` | 2.63 | 2.57 | 0.16 |
+| `render.record` | 0.69 | 0.49 | 0.49 |
+| `render.stills` | | | 0.06 |
+
+On the device, all three rough and taken one after another: the prepass 6.02, 6.11 and 6.17, its late half 1.74, 1.75 and 1.73, and the choosing itself 0.03. So the GPU's way is some 0.05 to 0.15 slower there, of a frame of 28, which is about what two runs of one way differ by; the opaque pass differs by more from run to run (19 to 24)
+and shows nothing.
+
+**What is left for steps 4 and 5,** roughly, by the same view with the draws of the GPU's things made and not: **the rays** some 1.5 to 2 ms of the CPU (`render.collect` 0.3, `render.write` 1.2 to 1.8, which is the structures' instances, the draws' keys and levels), and **the cascades**, where
+rays do not trace the sun, some 4 (`render.instances` 3.4 of them, sorting each cascade's casters).
+
 **The rest of the one design is not built.** It comes from reading the code. The trees chosen by the GPU (J136d) take the same store and the same pass.
 
 **The crossing,** on the 5060 Ti at 1440p, three runs: CPU 2.9 to 3.2 ms at the median, 6.8 to 7.1 at the 99th of a hundred, 10 to 15 at the worst.
@@ -110,7 +140,7 @@ Steps 2 to 4 are [below](#still-things-one-design), one design with the trees'.
 
 ## Still things, one design
 
-For any still thing with a model, the [trees](../../01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md) among them. Settled on 2026-12-28 from the code; **its first step is built**, and nothing after it.
+For any still thing with a model, the [trees](../../01-to-do/rendering/p6-ft-j136d-far-stand-ins-for-plants.md) among them. Settled on 2026-12-28 from the code; **its first two steps are built**, and nothing after them. What building them changed is said where it is.
 
 **What it is for.** 10,163 trees cost the CPU some 13 ms a frame and the GPU 5.5. Afterwards the CPU's cost goes by models and clusters, and not by things.
 
@@ -126,24 +156,24 @@ A pick is a ray of the physics' and asks the renderer nothing.
 
 **The GPU's choice,** a compute pass before the prepass:
 
-1. A model is drawn in up to three *ways*: its mesh by meshlets, a tree's parts, its pictures. The CPU lays out a region of the frame's instances for each model and way, as long as the things it could hold, when a cluster comes or goes. So where
+1. A model is drawn in up to two *ways*: a tree's parts, and the whole of it, which is its pictures if it has them and its meshlets if not (step 2: no model has both, and a tree's parts share one region). The CPU lays out a region of the frame's instances for each model and way, as long as the things it could hold, when a cluster comes or goes. So where
    a batch starts is the CPU's to know, and only its count is the GPU's.
 2. Each thing is tested as `WriteInstances` tests a draw: the view, its size, the horizon. It marks the ways it is drawn in. A tree between its parts and its pictures is in both, dithered by distance (`TreePartsShare`), and a mesh's cut has no
    level of its own to change. So nothing is remembered a thing. What fades in as it loads does so by model and cluster.
-3. A running sum over the marks, in the arrays' order, gives each its slot. The picture is so the same every run, with no atomics.
+3. A running sum over the marks gives each its slot, by shells of distance (step 2: not in the arrays' order, which cost the prepass 1.6 ms of 6 at ten thousand trees, since what is far is then drawn before what hides it). The picture is so the same every run, with no atomics.
 4. The instance and its motion are written after the CPU's in the buffers there are now, so no shader that draws changes. The last frame's place is the holder's last transform.
 5. An indirect draw of mesh tasks for each run of rows `MeshletDispatches` would make of the whole region, with the rows the count leaves it, or none.
 
-**Object IDs** go on from the CPU's draws by the running sum, since the pictures find their own pixels by them. The sixteen bits hold 65,535 in the view, as today. Ambient occlusion reads a still thing's lift from its instance.
+**Object IDs** go on from the CPU's draws by the running sum, since the pictures find their own pixels by them. The sixteen bits hold 65,535 in the view, as today. Ambient occlusion reads a still thing's lift from a buffer by object ID, which the pass writes (step 2: it had no way from an ID to its instance).
 
-**What textures and levels are wanted:** the pass keeps each model's nearest distance, the least of its things', which is read back as the meshlets' pages are. Until it is, the renderer says it is streaming, so captures wait.
+**What textures and levels are wanted:** the CPU's own answer, found from the groups (step 2: not each model's nearest distance read back, which would be frames late and have captures wait). It looks into the group that may be nearest, and into another only while that might be nearer: 0.04 ms.
 
 **Left out until a measurement asks for it:** chunks of things culled together, and things hidden by the depth pyramid before their meshlets are.
 
 **The steps,** each of use alone:
 
 1. **The arrays,** drawn by the CPU, with the sample's wood in them. **Built.** Done when every reference view is the same to the byte.
-2. **The view by the GPU.** Done when ten thousand trees take under 0.1 ms of the CPU, the GPU is no slower than now, the kept things are the CPU's own by a test that runs the pass, and any reference view that moves does so only where two depths tie.
+2. **The view by the GPU.** **Built;** [what it settled](#where-it-stands-2026-12-28). Done when ten thousand trees take under 0.1 ms of the CPU, the GPU is no slower than now, the kept things are the CPU's own by a test that runs the pass, and any reference view that moves does so only where two depths tie.
 3. **A group parted in two** by step 1's reader, and a thing taken out by its name.
 4. **The cascades:** the same pass with their planes.
 5. **The rays:** the pass writes the structures' instances and their records, those out of range marked inactive. Building over 10,163 is 0.17 ms; what 50,000 take is measured first, and if it goes in step (some 0.8), small things far off are left
@@ -164,5 +194,5 @@ cluster's 4,000 objects.
 5. **Coming and going:** the same with `stress-come`, in which the camera nears the dense cluster for 20 s and draws off for 10: the worst frame of each,
    and the time from the group's first frame to its last.
 6. **Ten thousand trees,** each step of the one design against the one before: `Wood.cpp` with 90 columns and 114 rows, 2 m apart and straying 1 (`kColumns`, `kRows`, `kApart`, `kStray`), `--run "wood on" --run "sequence wood-edge"`, and
-   the medians of `scene.update`, `render` and `render.collect` after ten seconds (`tracy-capture -s 22`, `tracy-csvexport -u`). The arrays have not been timed: the machine was in use.
+   the medians of the main thread's zones and the device's after ten seconds (`tracy-capture -s 22`, `tracy-csvexport -u` and `-g`), with `gpu_stills` off and on. [The first two](#where-it-stands-2026-12-28) are taken; the GPU's way is to be, on a quiet machine.
 7. **The long render frames** of the crossing (`sequence whole`, on the ground of step 1): finer zones inside the render, in a build for that alone.

@@ -418,6 +418,11 @@ class MaterialCache
 		return m_transcodeTarget;
 	}
 
+	// Whether each of a model's own materials is opaque with a meshlet variant that is made, as
+	// EnsureModel would have them now. Not while one is on its way, nor before a frame has placed it
+	// once.
+	bool DrawnByMeshlets(const Model &model);
+
 	// A model's own material for one primitive, which EnsureModel made and placed this frame.
 	Binding Ensure(const Model &model, std::size_t primitiveIndex) const;
 

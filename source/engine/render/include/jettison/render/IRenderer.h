@@ -382,6 +382,13 @@ class IRenderer
 
 	virtual bool GetOcclusionCulling() const = 0;
 
+	// Whether the GPU chooses the still things the view draws, on unless set, where it can
+	// (docs/rendering.md, "Still things chosen by the GPU"), or the CPU makes a draw of each. The frame
+	// is the same either way, but where two depths tie.
+	virtual void SetStillsByGpu(bool enabled) = 0;
+
+	virtual bool GetStillsByGpu() const = 0;
+
 	// How long a draw first drawn after its scene is shown takes to fade in, Render::
 	// kDefaultFadeInSeconds unless set, 0 for none, as a reference frame has it (docs/rendering.md,
 	// "Fading in what loads late"). Throws std::invalid_argument for a value that is negative or not
