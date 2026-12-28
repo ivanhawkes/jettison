@@ -471,8 +471,8 @@ The output is chosen when the system is made (`AudioOptions::output`):
 | Output | What it does | Who uses it |
 | --- | --- | --- |
 | `Device` | The machine's playback device. If none will open (no sound server, no sound card), the null backend instead, with a warning in the log. | The shell, by default. |
-| `Null` | miniaudio's null backend: a device that plays to nowhere at a sound card's pace. Sounds start and end as they would be heard, and no sound system is touched. | The shell with `--no-sound`, and always in the [smoke test](glossary.md#smoke-test). |
-| `None` | No device. Nothing is mixed until `Mix` asks, on the caller's thread, so the output is the same every run. | The audio suite, and the shell for `--no-sound` or the smoke test with `--frame-step`, which mixes each frame's time, so a voice is where the frame has it. A [recording](recording.md) writes that mix out. |
+| `Null` | miniaudio's null backend: a device that plays to nowhere at a sound card's pace. Sounds start and end as they would be heard, and no sound system is touched. | The shell with `--no-sound` or `--offscreen`, and always in the [smoke test](glossary.md#smoke-test). |
+| `None` | No device. Nothing is mixed until `Mix` asks, on the caller's thread, so the output is the same every run. | The audio suite, and the shell for `--no-sound`, `--offscreen` or the smoke test with `--frame-step`, which mixes each frame's time, so a voice is where the frame has it. A [recording](recording.md) writes that mix out. |
 
 With a device, null or real, miniaudio mixes on its device's thread and decodes streamed music on a
 job thread of its own. With none, the decoding jobs run inside `Mix` too, between chunks of 1024
@@ -723,8 +723,8 @@ music off              # fades the music out over a second; "music on" fades it 
 say guide audio/voice/hail.wav   # the scene's entity of that id says a line, its face moved by its clip
 ```
 
-`--no-sound` plays to the null backend, or with `--frame-step` to none; `scripts/capture.sh` passes it
-([app shell](app-shell.md)).
+`--no-sound` plays to the null backend, or with `--frame-step` to none; `--offscreen` implies it, and
+`scripts/capture.sh` passes it ([app shell](app-shell.md)).
 
 ## Limits and open work
 

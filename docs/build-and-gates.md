@@ -993,10 +993,11 @@ what it got.
 ```bash
 # Hardware: a Release tree, on the desktop session. NVIDIA's driver cannot present to Xvfb.
 build/clang-release/source/test/render_test \
-    --scene build/clang-release/source/test/content/scene/orbit.yaml --benchmark 600
+    --scene build/clang-release/source/test/content/scene/orbit.yaml --benchmark 600 --no-sound
 # Lavapipe: the headless tree on Xvfb, at the smoke test's size.
 VK_DRIVER_FILES=<lvp_icd.x86_64.json> DISPLAY=:<n> build/clang-headless/source/test/render_test \
-    --scene build/clang-headless/source/test/content/scene/orbit.yaml --benchmark 60 --window 640x480
+    --scene build/clang-headless/source/test/content/scene/orbit.yaml --benchmark 60 --window 640x480 \
+    --no-sound
 # A station with 265 more lights, written beside the orbit scene in a build tree.
 python3 scripts/make-light-budget-scene.py build/clang-release/source/test/content/scene/orbit.yaml
 # The meshlet benchmark: the station kit in a belt of 10,000 rocks, beside kit.yaml, timed offscreen

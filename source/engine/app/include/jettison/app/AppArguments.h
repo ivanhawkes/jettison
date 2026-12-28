@@ -181,7 +181,7 @@ struct AppArguments
 
 	// Sound played to miniaudio's null backend, in place of the machine's device: everything sounds
 	// as it would, at the pace it would, and nothing is heard or touches the sound system. The smoke
-	// test always plays so.
+	// test always plays so, and --offscreen sets it: a run nobody sees is one nobody expects to hear.
 	bool noSound{false};
 
 	// The world's systems run side by side where their declared access lets them (--parallel-systems,

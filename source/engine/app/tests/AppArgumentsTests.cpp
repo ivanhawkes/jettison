@@ -191,6 +191,8 @@ TEST_CASE("a console line runs before the first frame, on a frame, or at a simul
 	     "@2.5s screenshot out.png"});
 	REQUIRE(arguments);
 	CHECK(arguments->offscreen);
+	CHECK(arguments->noSound);
+	CHECK_FALSE(Parse({})->noSound);
 	CHECK(
 	    arguments->commands ==
 	    std::vector<RunCommand>{

@@ -9,7 +9,7 @@
 #   python3 scripts/make-light-budget-scene.py \
 #       build/clang-release/source/test/content/scene/orbit.yaml
 #   build/clang-release/source/test/render_test \
-#       --scene build/clang-release/source/test/content/scene/light-budget.yaml --benchmark 600
+#       --scene build/clang-release/source/test/content/scene/light-budget.yaml --benchmark 600 --no-sound
 #
 # With --casting the lights it adds cast shadows, in light-budget-casting.yaml, for what the local lights'
 # shadows cost beside it (docs/rendering.md, "Local shadows by rays").

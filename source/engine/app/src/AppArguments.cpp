@@ -320,7 +320,7 @@ std::optional<AppArguments> ParseAppArguments(
 			arguments.commands.push_back(std::move(*command));
 		}
 		else if (argument == "--offscreen")
-			arguments.offscreen = true;
+			arguments.offscreen = arguments.noSound = true;
 		else if (argument == "--parallel-systems")
 			arguments.parallelSystems = true;
 		else if (argument == "--after-frames" && index + 1 < argc)
