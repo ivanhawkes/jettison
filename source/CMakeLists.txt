@@ -27,7 +27,7 @@ endfunction()
 # (jettison_add_pack): the DIRECTORIES under SOURCE copied to OUTPUT when the tree is configured
 # and again by every build of the target, so an edit to a scene, a clip or a material reaches the
 # build's copy, which the running app reads and hot-reloads from; the CONFIGURED directories, large
-# and rarely changed (sounds, fonts, models), at configure time only, a file added to them
+# and rarely changed (sounds, fonts, models), at configure time only, a file added to them or edited
 # reconfiguring the tree; and FILES, paths under SOURCE (a package's mod.yaml), at both. A file
 # staged before and gone from SOURCE since is removed as the tree is configured, which a file removed
 # from a staged directory does through its glob, so the copy holds what SOURCE does and no file a
@@ -52,6 +52,11 @@ function(jettison_add_assets target)
 		file(COPY "${assets_SOURCE}/${directory}" DESTINATION "${assets_OUTPUT}")
 	endforeach()
 	file(GLOB_RECURSE staged CONFIGURE_DEPENDS ${globs})
+	list(TRANSFORM assets_CONFIGURED REPLACE "(.+)" "${assets_SOURCE}/\\1/*" OUTPUT_VARIABLE configured)
+	if(configured)
+		file(GLOB_RECURSE configured ${configured})
+		set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${configured})
+	endif()
 	set(commands)
 	foreach(directory IN LISTS assets_DIRECTORIES)
 		list(APPEND commands COMMAND ${CMAKE_COMMAND} -E copy_directory
