@@ -311,6 +311,13 @@ struct AirComponent
 	float kilopascals{101.325f};
 };
 
+// The level's set of sound ranks, by the name of its definition (docs/audio.md, "The sounds that
+// matter, first"), which is in force where the game asks for no other. A scene names one at most.
+struct SoundRanksComponent
+{
+	std::string set;
+};
+
 // A moment a light arced within the last frame: how long ago, in seconds.
 struct LightArc
 {

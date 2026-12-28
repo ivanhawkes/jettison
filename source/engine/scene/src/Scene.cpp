@@ -236,6 +236,7 @@ struct EntityRecord
 	std::optional<RoomComponent> room;
 	std::optional<DoorComponent> door;
 	std::optional<AirComponent> air;
+	std::optional<std::string> soundRanks;
 	std::optional<MeshRecord> mesh;
 	std::optional<OutlineComponent> outline;
 	std::optional<MaskRecord> mask;
@@ -466,6 +467,7 @@ void RegisterTypes()
 		    .Field<&EntityRecord::room>("room", kSaved)
 		    .Field<&EntityRecord::door>("door", kSaved)
 		    .Field<&EntityRecord::air>("air", kSaved)
+		    .Field<&EntityRecord::soundRanks>("soundRanks", kSaved)
 		    .Field<&EntityRecord::mesh>("mesh", kSaved)
 		    .Field<&EntityRecord::outline>("outline", kSaved)
 		    .Field<&EntityRecord::mask>("mask", kSaved)
@@ -810,6 +812,7 @@ void Validate(const SceneDocument &document)
 	std::size_t activeCameras = 0;
 	std::size_t suns = 0;
 	std::size_t airs = 0;
+	std::size_t soundRanks = 0;
 	std::size_t skies = 0;
 	std::size_t grades = 0;
 	std::size_t exposures = 0;
@@ -844,6 +847,13 @@ void Validate(const SceneDocument &document)
 			CheckAir(*entity.air, id);
 			if (++airs > 1)
 				Refuse("A scene can have only one air");
+		}
+		if (entity.soundRanks)
+		{
+			if (!Cues::IsName(*entity.soundRanks))
+				Refuse("'" + id + "' names no set of sound ranks: '" + *entity.soundRanks + "'");
+			if (++soundRanks > 1)
+				Refuse("A scene can name only one set of sound ranks");
 		}
 		if (entity.door)
 			CheckDoor(*entity.door, entity.transform.scale, id);
@@ -1192,6 +1202,7 @@ void CheckHasNoneOfTheScenes(const EntityRecord &entity)
 	                   : entity.grade                           ? "a colour grade"
 	                   : entity.exposure                        ? "an exposure"
 	                   : entity.air                             ? "the air"
+	                   : entity.soundRanks                      ? "the sound ranks"
 	                   : entity.camera && entity.camera->active ? "the active camera"
 	                                                            : nullptr;
 	if (what != nullptr)
@@ -1396,12 +1407,12 @@ void StripAuthored(entt::registry &registry, entt::entity entity)
 {
 	registry.remove<
 	    SceneEntityId, TransformComponent, LayerComponent, CameraComponent, OrbitCameraComponent,
-	    LightComponent, RoomComponent, DoorComponent, AirComponent, OutlineComponent, MaskComponent,
-	    SunComponent, SkyComponent, ColourGradeComponent, BodyComponent, AtmosphereComponent,
-	    RingsComponent, RigComponent, MeshComponent, ParticleEmitterComponent,
-	    RotationAnimationComponent, AnimationPlayerComponent, Animation::AnimationControlComponent,
-	    ClipPlayerComponent, ParentComponent, Animation::SkeletonComponent,
-	    Animation::ControlRigComponent>(entity);
+	    LightComponent, RoomComponent, DoorComponent, AirComponent, SoundRanksComponent,
+	    OutlineComponent, MaskComponent, SunComponent, SkyComponent, ColourGradeComponent,
+	    BodyComponent, AtmosphereComponent, RingsComponent, RigComponent, MeshComponent,
+	    ParticleEmitterComponent, RotationAnimationComponent, AnimationPlayerComponent,
+	    Animation::AnimationControlComponent, ClipPlayerComponent, ParentComponent,
+	    Animation::SkeletonComponent, Animation::ControlRigComponent>(entity);
 }
 
 
@@ -1664,6 +1675,8 @@ bool Scene::Make(File &file, std::size_t &steps)
 				m_registry.emplace<DoorComponent>(entity, *record.door);
 			if (record.air)
 				m_registry.emplace<AirComponent>(entity, *record.air);
+			if (record.soundRanks)
+				m_registry.emplace<SoundRanksComponent>(entity, *record.soundRanks);
 			if (record.outline)
 				m_registry.emplace<OutlineComponent>(entity, *record.outline);
 			if (const auto &mask = record.mask)
@@ -2075,6 +2088,8 @@ Scene::File Scene::Records() const
 			record.door = *door;
 		if (const auto *air = m_registry.try_get<AirComponent>(entity))
 			record.air = *air;
+		if (const auto *ranks = m_registry.try_get<SoundRanksComponent>(entity))
+			record.soundRanks = ranks->set;
 		if (const auto *mesh = m_registry.try_get<MeshComponent>(entity))
 		{
 			record.mesh = ToRecord(*mesh);

@@ -646,6 +646,23 @@ TEST_CASE("Scene: it has one air at most, saved as it was read, and none is a va
 }
 
 
+TEST_CASE("Scene: it names one set of sound ranks at most, saved as it was read")
+{
+	Scene scene;
+	scene.LoadText("version: 3\nentities:\n  - id: level\n    soundRanks: battle\n");
+	const std::string saved = scene.SaveText();
+	scene.LoadText(saved);
+	const auto ranks = scene.Registry().view<const SoundRanksComponent>();
+	REQUIRE(ranks.size() == 1);
+	CHECK(ranks.get<const SoundRanksComponent>(ranks.front()).set == "battle");
+	CHECK(scene.SaveText() == saved);
+
+	CheckRefused(scene, "  - id: a\n    soundRanks: ''\n", "names no set");
+	CheckRefused(
+	    scene, "  - id: a\n    soundRanks: tight\n  - id: b\n    soundRanks: battle\n", "only one set");
+}
+
+
 TEST_CASE("Scene: a light's lumens can move with time, and is saved with its wave")
 {
 	const std::string text = "version: 3\nentities:\n"

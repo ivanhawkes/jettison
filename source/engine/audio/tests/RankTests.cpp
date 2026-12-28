@@ -48,9 +48,10 @@ constexpr Audio::Falloff kNear{.minDistance = 1000.0f, .maxDistance = 1.0e6f};
 
 const glm::dquat kLevel{1.0, 0.0, 0.0, 0.0};
 
-// Ranks as a game may have them, and the suite's own: the test content has none, since its hall
-// sounds more than four at once.
-constexpr std::string_view kRanks = R"(version: 1
+// Sets as a game may have them, and the suite's own: the test content has none, since its hall sounds
+// more than four at once. The tight one is for a fight where what is heard decides who lives; the
+// battle's is for a large one, which it leaves within a decibel of as loud.
+constexpr std::string_view kTight = R"(version: 1
 buses: [effects]
 ranks:
   - {places: 4}
@@ -58,6 +59,15 @@ ranks:
   - {places: 20, decibels: 10}
 keepDecibels: 3
 easeSeconds: 0.3
+)";
+
+constexpr std::string_view kBattle = R"(version: 1
+buses: [effects]
+ranks:
+  - {places: 20}
+  - {places: 44, decibels: 4}
+keepDecibels: 3
+easeSeconds: 0.6
 )";
 
 
@@ -106,28 +116,43 @@ class Files : public Test::Scratch
 };
 
 
-Audio::SoundRanks Loaded(const Vfs::FileSystem &files)
+Audio::SoundRankSets Loaded(const Vfs::FileSystem &files)
 {
 	Audio::RegisterSoundRanks();
 	Sim::DefinitionRegistry definitions(files);
 	definitions.Load<Audio::SoundRanks>(
 	    Audio::kSoundRanksDirectory, Serialise::FormatVersion{Audio::kSoundRanksVersion});
-	return Audio::SoundRanksOf(definitions);
+	return Audio::SoundRankSetsOf(definitions);
+}
+
+
+Audio::SoundRankSets GameSets()
+{
+	const Files files{"rank-rules"};
+	files.Put("defs/sound-ranks/tight.yaml", kTight);
+	files.Put("defs/sound-ranks/battle.yaml", kBattle);
+	return Loaded(files.Get());
 }
 
 
 Audio::SoundRanks GameRanks()
 {
-	const Files files{"rank-rules"};
-	files.Put("defs/sound-ranks/effects.yaml", kRanks);
-	return Loaded(files.Get());
+	return GameSets().at("tight");
 }
 
 
-Audio::AudioOptions With(Audio::SoundRanks ranks, Audio::Output output = Audio::Output::None)
+// A system with those ranks in force from its start, or with none for ranks of none.
+class RankedSystem : public AudioSystem
 {
-	return {.output = output, .soundRanks = std::move(ranks)};
-}
+  public:
+	RankedSystem(
+	    const Vfs::FileSystem &files, const Audio::SoundRanks &ranks,
+	    Audio::Output output = Audio::Output::None)
+	    : AudioSystem{files, {.output = output, .soundRanks = {{"ranks", ranks}}}}
+	{
+		SetLevelRanks(ranks.ranks.empty() ? Audio::kNoRanks : "ranks");
+	}
+};
 
 
 // The left channel over that many frames, each run by the call given before the update and then mixed.
@@ -213,9 +238,11 @@ struct Fight
 	static constexpr int kLoops = 160;
 
 
-	explicit Fight(const Files &files, Audio::SoundRanks ranks)
-	    : audio{files.Get(), With(std::move(ranks))}
+	explicit Fight(
+	    const Files &files, Audio::SoundRankSets sets = {}, std::string_view level = Audio::kNoRanks)
+	    : audio{files.Get(), {.output = Audio::Output::None, .soundRanks = std::move(sets)}}
 	{
+		audio.SetLevelRanks(level);
 		audio.SetListener(glm::dvec3{0.0}, kLevel);
 	}
 
@@ -271,7 +298,7 @@ TEST_CASE(
 		places += rank.places;
 
 	// With no ranks they are all mixed: every one can be heard, but for the last of a tone that ends.
-	Fight all(files, {});
+	Fight all(files);
 	std::size_t most = 0;
 	Hear(
 	    all.audio, 2 * kFrames, [&](int frame) { all.Move(frame); },
@@ -286,7 +313,7 @@ TEST_CASE(
 		std::vector<int> changes;
 		int going{0};
 	};
-	Fight fight(files, ranks);
+	Fight fight(files, GameSets(), "tight");
 	std::map<std::pair<std::uint32_t, std::uint32_t>, History> histories;
 	std::size_t changes = 0;
 	std::size_t mostGoing = 0;
@@ -336,7 +363,7 @@ TEST_CASE(
 	CHECK(mostGoing > 0);
 
 	// The same to the bit every run.
-	Fight again(files, ranks);
+	Fight again(files, GameSets(), "tight");
 	CHECK(Hear(again.audio, kSeconds * kFrames, [&](int frame) { again.Move(frame); }) == heard);
 	CHECK(fight.audio.Problems() == 0);
 }
@@ -350,7 +377,7 @@ TEST_CASE(
 	files.Put("shot.wav", Tone(900.0, 0.5, 0.2));
 	const auto heard = [&](const Audio::SoundRanks &ranks)
 	{
-		AudioSystem audio(files.Get(), With(ranks));
+		RankedSystem audio(files.Get(), ranks);
 		audio.SetListener(glm::dvec3{0.0}, kLevel);
 		const std::array rooms{Audio::HeardRoom{"hall", {.seconds = 1.0f, .amount = 0.5f}, 1.0f}};
 		SourceHandle loop;
@@ -390,9 +417,9 @@ TEST_CASE("Ranks: a sound is lowered or left out by its rank, eased, and one rai
 	files.Put("b.wav", Tone(300.0, 0.15));
 	files.Put("c.wav", Tone(500.0, 0.1));
 	files.Put("speech.wav", Tone(700.0, 0.02));
-	AudioSystem audio(
+	RankedSystem audio(
 	    files.Get(),
-	    With({.buses = {Bus::Effects}, .ranks = {{.places = 1}, {.places = 1, .decibels = 6.0f}}}));
+	    {.buses = {Bus::Effects}, .ranks = {{.places = 1}, {.places = 1, .decibels = 6.0f}}});
 	const SourceHandle c = audio.PlayFlat("c.wav", Bus::Effects, true);
 	const SourceHandle b = audio.PlayFlat("b.wav", Bus::Effects, true);
 	const SourceHandle a = audio.PlayFlat("a.wav", Bus::Effects, true);
@@ -437,8 +464,7 @@ TEST_CASE("Ranks: two sounds much alike do not take turns")
 	const Files files;
 	files.Put("a.wav", Tone(200.0, 0.2));
 	files.Put("b.wav", Tone(300.0, 0.2));
-	AudioSystem audio(
-	    files.Get(), With({.buses = {Bus::Effects}, .ranks = {{.places = 1}, {.places = 1}}}));
+	RankedSystem audio(files.Get(), {.buses = {Bus::Effects}, .ranks = {{.places = 1}, {.places = 1}}});
 	const SourceHandle a = audio.PlayFlat("a.wav", Bus::Effects, true);
 	const SourceHandle b = audio.PlayFlat("b.wav", Bus::Effects, true);
 	Hear(
@@ -461,7 +487,7 @@ TEST_CASE("Ranks: a sound refused a place ends when it would have, or comes in w
 	const Files files;
 	files.Put("first.wav", Tone(10.0, 0.05));
 	files.Put("faint.wav", Tone(10.0, 0.1, 2.0));
-	AudioSystem audio(files.Get(), With({.buses = {Bus::Effects}, .ranks = {{.places = 1}}}));
+	RankedSystem audio(files.Get(), {.buses = {Bus::Effects}, .ranks = {{.places = 1}}});
 	const SourceHandle first = audio.PlayFlat("first.wav", Bus::Effects, true);
 	audio.SetMatters(first, 80.0f);
 	Hear(audio, 10);
@@ -500,7 +526,7 @@ TEST_CASE("Ranks: what cannot be heard asks for no place, but a crowd of it that
 	// 75 dB under full each: five are 68 under, and a thousand 45.
 	const auto placed = [&](int sounds)
 	{
-		AudioSystem audio(files.Get(), With(ranks));
+		RankedSystem audio(files.Get(), ranks);
 		for (int index = 0; index < sounds; ++index)
 			audio.SetMatters(
 			    audio.PlayFlat("tone.wav", Bus::Effects, true, 0.000356f),
@@ -530,7 +556,7 @@ TEST_CASE("Ranks: what an entity matters is said once, for every sound from it a
 	Audio::EventSounds events(definitions);
 	Audio::DrivenSounds driven(definitions);
 	Audio::SoundSources sources;
-	AudioSystem audio(files.Get(), With(GameRanks()));
+	RankedSystem audio(files.Get(), GameRanks());
 
 	entt::registry scene;
 	const entt::entity ship = scene.create();
@@ -582,12 +608,251 @@ TEST_CASE("Ranks: ranks that no mix can have are refused, naming the definition"
 	CHECK(refusal(good + "easeSeconds: 0.1\n").find("ease") != std::string::npos);
 	CHECK(refusal(good).empty());
 
-	const Files two;
-	CHECK(Loaded(two.Get()).ranks.empty());
-	two.Put("defs/sound-ranks/a.yaml", "version: 1\n" + good);
-	two.Put("defs/sound-ranks/b.yaml", "version: 1\n" + good);
+	const Files named;
+	CHECK(Loaded(named.Get()).empty());
+	named.Put("defs/sound-ranks/a.yaml", "version: 1\n" + good);
+	named.Put("defs/sound-ranks/b.yaml", "version: 1\n" + good);
+	CHECK(Loaded(named.Get()).size() == 2);
+	named.Put("defs/sound-ranks/none.yaml", "version: 1\n" + good);
 	CHECK(
-	    Test::Refusal([&] { Loaded(two.Get()); }) == "defs/sound-ranks/b: there are ranks already, a");
+	    Test::Refusal([&] { Loaded(named.Get()); }) ==
+	    "defs/sound-ranks/none: has the name that asks for no ranks");
+}
+
+
+TEST_CASE("Ranks: a level's set is in force but while the play asks for another, or for none")
+{
+	const Files files;
+	files.Put("tone.wav", Tone(200.0, 0.05));
+	AudioSystem audio(files.Get(), {.output = Audio::Output::None, .soundRanks = GameSets()});
+	for (int index = 0; index < 100; ++index)
+		audio.PlayFlat("tone.wav", Bus::Effects, true);
+	const auto placed = [&]
+	{
+		audio.Update();
+		return std::ranges::count_if(
+		    audio.Ranked(), [](const RankedSound &sound) { return sound.rank.has_value(); });
+	};
+
+	// None of itself, nor by letting go of nothing.
+	CHECK(audio.RanksInForce() == Audio::kNoRanks);
+	audio.LetGoOfRanks();
+	CHECK(placed() == 0);
+	CHECK(audio.Counters().resting == 0);
+
+	audio.SetLevelRanks("battle");
+	CHECK(audio.RanksInForce() == "battle");
+	CHECK(placed() == 64);
+	audio.LetGoOfRanks();
+	CHECK(placed() == 64);
+
+	// Asked for over it, one in place of another, and let go of, once for all of them.
+	audio.AskForRanks(Audio::kNoRanks);
+	CHECK(audio.RanksInForce() == Audio::kNoRanks);
+	CHECK(placed() == 0);
+	audio.AskForRanks("tight");
+	CHECK(audio.RanksInForce() == "tight");
+	CHECK(placed() == 32);
+	audio.LetGoOfRanks();
+	CHECK(audio.RanksInForce() == "battle");
+	CHECK(placed() == 64);
+
+	// A name no set has changes nothing.
+	audio.AskForRanks("tight");
+	CHECK(Test::Refusal([&] { audio.AskForRanks("tigth"); }) == "defs/sound-ranks has no 'tigth'");
+	CHECK(audio.RanksInForce() == "tight");
+
+	// The next level has its own, whatever was asked for in the last.
+	audio.SetLevelRanks("battle");
+	CHECK(audio.RanksInForce() == "battle");
+	audio.AskForRanks("tight");
+	audio.SetLevelRanks(Audio::kNoRanks);
+	CHECK(placed() == 0);
+	audio.LetGoOfRanks();
+	CHECK(audio.RanksInForce() == Audio::kNoRanks);
+	audio.SetLevelRanks("tight");
+	audio.SetLevelRanks("tigth");
+	CHECK(audio.RanksInForce() == Audio::kNoRanks);
+}
+
+
+TEST_CASE("Ranks: sets that nobody asks for leave the mix as it is, to the bit")
+{
+	const Files files;
+	Fight::PutFiles(files);
+	Fight none(files);
+	Fight unasked(files, GameSets());
+	const auto heard = [](Fight &fight)
+	{ return Hear(fight.audio, 2 * kFrames, [&](int frame) { fight.Move(frame); }); };
+	CHECK((heard(unasked) == heard(none)));
+}
+
+
+TEST_CASE("Ranks: one set gives way to another with no step, and each sound at its new rank")
+{
+	const Files files;
+	files.Put("a.wav", Tone(200.0, 0.2));
+	files.Put("b.wav", Tone(300.0, 0.15));
+	files.Put("c.wav", Tone(500.0, 0.1));
+	files.Put("speech.wav", Tone(700.0, 0.02));
+	AudioSystem audio(
+	    files.Get(),
+	    {.output = Audio::Output::None,
+	     .soundRanks = {
+	         {"narrow",
+	          {.buses = {Bus::Effects}, .ranks = {{.places = 1}, {.places = 1, .decibels = 6.0f}}}},
+	         {"wide",
+	          {.buses = {Bus::Effects},
+	           .ranks = {{.places = 1}, {.places = 1, .decibels = 2.0f}, {.places = 1}}}},
+	         {"speech", {.buses = {Bus::Voice}, .ranks = {{.places = 1, .decibels = 6.0f}}}}}});
+	audio.PlayFlat("c.wav", Bus::Effects, true);
+	audio.PlayFlat("b.wav", Bus::Effects, true);
+	audio.PlayFlat("a.wav", Bus::Effects, true);
+	audio.PlayFlat("speech.wav", Bus::Voice, true);
+	Hear(audio, 10);
+	constexpr double kSteepest = 2.0 * std::numbers::pi / Audio::kMixRate *
+	                             (0.2 * 200.0 + 0.15 * 300.0 + 0.1 * 500.0 + 0.02 * 700.0);
+	const auto becomes = [&](std::string_view set, double b, double c, double speech)
+	{
+		CAPTURE(set);
+		audio.AskForRanks(set);
+		CHECK(Steepest(Hear(audio, 25)) < kSteepest * 1.05);
+		const std::vector<float> heard = Hear(audio, kFrames);
+		CHECK(Level(heard, 200.0) == doctest::Approx(0.2).epsilon(0.01));
+		CHECK(Level(heard, 300.0) == doctest::Approx(b).epsilon(0.01));
+		CHECK(Level(heard, 500.0) == doctest::Approx(c).epsilon(0.01));
+		CHECK(Level(heard, 700.0) == doctest::Approx(speech).epsilon(0.01));
+	};
+	becomes("narrow", 0.15 * Lowered(6.0), 0.0, 0.02);
+	becomes("wide", 0.15 * Lowered(2.0), 0.1, 0.02);
+	becomes("narrow", 0.15 * Lowered(6.0), 0.0, 0.02);
+
+	// The buses that only one of the two names: the one's sounds all come back, the other's go down.
+	becomes("speech", 0.15, 0.1, 0.02 * Lowered(6.0));
+	becomes("narrow", 0.15 * Lowered(6.0), 0.0, 0.02);
+	becomes(Audio::kNoRanks, 0.15, 0.1, 0.02);
+
+	// However long there were none, it takes the whole of the ease: a third of it on, most is there.
+	audio.AskForRanks("narrow");
+	CHECK(Level(Hear(audio, 6), 300.0) > 0.15 * 0.7);
+	becomes(Audio::kNoRanks, 0.15, 0.1, 0.02);
+	becomes("speech", 0.15, 0.1, 0.02 * Lowered(6.0));
+	CHECK(audio.Problems() == 0);
+}
+
+
+TEST_CASE(
+    "Ranks: a sound on a bus only one of two sets names comes to it, and leaves it, as it is heard")
+{
+	const Files files;
+	files.Put("loud.wav", Tone(200.0, 0.25));
+	files.Put("voice.wav", Tone(300.0, 0.2));
+	AudioSystem audio(
+	    files.Get(), {.output = Audio::Output::None,
+	                  .soundRanks = {
+	                      {"voice", {.buses = {Bus::Voice}, .ranks = {{.places = 1}}}},
+	                      {"both", {.buses = {Bus::Voice, Bus::Effects}, .ranks = {{.places = 1}}}}}});
+	audio.SetLevelRanks("voice");
+	const SourceHandle voice = audio.PlayFlat("voice.wav", Bus::Voice, true);
+	const SourceHandle loud = audio.PlayFlat("loud.wav", Bus::Effects, true);
+	Hear(audio, 10);
+	CHECK(RankOf(audio, voice) == 0);
+
+	// Both were heard in full, so the louder has the one place, though by less than one keeps it for.
+	audio.AskForRanks("both");
+	Hear(audio, 30);
+	CHECK(RankOf(audio, loud) == 0);
+	CHECK_FALSE(RankOf(audio, voice));
+
+	// Refused a place as it started, and never heard: it comes up over the ease and not at once.
+	const SourceHandle refused = audio.PlayFlat("voice.wav", Bus::Effects, true);
+	Hear(audio, 10);
+	CHECK_FALSE(RankOf(audio, refused));
+	audio.Stop(voice);
+	audio.LetGoOfRanks();
+	CHECK(Level(Hear(audio, 6), 300.0) < 0.2 * 0.4);
+	CHECK(Level(Hear(audio, 30), 300.0) > 0.2 * 0.8);
+}
+
+
+TEST_CASE("Ranks: a shot fired as the set changes keeps its attack")
+{
+	const Files files;
+	files.Put("shot.wav", Tone(300.0, 0.4, 0.3));
+	const auto first = [&](std::string_view before, std::string_view after)
+	{
+		AudioSystem audio(files.Get(), {.output = Audio::Output::None, .soundRanks = GameSets()});
+		audio.SetLevelRanks(before);
+		audio.PlayFlat("shot.wav", Bus::Effects);
+		audio.AskForRanks(after);
+		return Hear(audio, 6);
+	};
+	const std::vector<float> plain = first(Audio::kNoRanks, Audio::kNoRanks);
+	CHECK(*std::ranges::max_element(std::span{plain}.first(100)) > 0.3f);
+	for (const std::string_view before : {Audio::kNoRanks, std::string_view{"tight"}})
+		for (const std::string_view after : {Audio::kNoRanks, std::string_view{"battle"}})
+			CHECK((first(before, after) == plain));
+}
+
+
+TEST_CASE("Ranks: as the set changes in a fight a sound keeps its place, and none flits after")
+{
+	const Files files;
+	Fight::PutFiles(files);
+	Fight fight(files, GameSets(), "tight");
+	const std::map<int, std::string_view> asked{
+	    {120, "battle"}, {240, "tight"}, {360, Audio::kNoRanks}, {420, "battle"}, {440, "tight"}};
+	const Audio::SoundRankSets sets = GameSets();
+	using Key = std::pair<std::uint32_t, std::uint32_t>;
+	std::map<Key, std::optional<std::size_t>> ranks;
+	std::map<Key, std::vector<int>> changes;
+	Hear(
+	    fight.audio, 600,
+	    [&](int frame)
+	    {
+		    fight.Move(frame);
+		    if (const auto found = asked.find(frame); found != asked.end())
+			    fight.audio.AskForRanks(found->second);
+	    },
+	    [&](int frame)
+	    {
+		    const auto inForce = sets.find(fight.audio.RanksInForce());
+		    if (inForce == sets.end())
+		    {
+			    CHECK(fight.audio.Ranked().empty());
+			    return;
+		    }
+		    std::vector<std::uint32_t> held(inForce->second.ranks.size());
+		    std::map<Key, std::optional<std::size_t>> now;
+		    for (const RankedSound &sound : fight.audio.Ranked())
+		    {
+			    const Key key{sound.source.index, sound.source.generation};
+			    now[key] = sound.rank;
+			    if (sound.rank)
+				    ++held[*sound.rank];
+			    const auto before = ranks.find(key);
+			    if (before == ranks.end() || before->second == sound.rank)
+				    continue;
+
+			    // To more places none loses its own; what the change moves is not of the two a second.
+			    if (frame == 120 && before->second && !sound.rank)
+				    FAIL("a sound lost its place to a set of more");
+			    if (asked.contains(frame))
+				    continue;
+			    std::vector<int> &at = changes[key];
+			    at.push_back(frame);
+			    if (at.size() > 2 && at[at.size() - 3] > frame - kFrames)
+				    FAIL("a sound changed three times within a second of frame ", frame);
+		    }
+		    for (std::size_t rank = 0; rank < held.size(); ++rank)
+			    if (held[rank] > inForce->second.ranks[rank].places)
+				    FAIL("rank ", rank, " has ", held[rank], " at frame ", frame);
+		    if (RankOf(fight.audio, fight.sources[0]) != 0)
+			    FAIL("the first has no place in the first rank at frame ", frame);
+		    ranks = std::move(now);
+	    });
+	CHECK(changes.size() > 20);
+	CHECK(fight.audio.Problems() == 0);
 }
 
 
@@ -596,12 +861,12 @@ TEST_CASE("Ranks: sounds change places as the device mixes")
 	// A race here is ThreadSanitizer's to report.
 	const Files files;
 	files.Put("tone.wav", Tone(200.0, 0.2));
-	AudioSystem audio(
-	    files.Get(), With(
-	                     {.buses = {Bus::Effects},
-	                      .ranks = {{.places = 2}, {.places = 3, .decibels = 6.0f}},
-	                      .easeSeconds = 0.15f},
-	                     Audio::Output::Null));
+	RankedSystem audio(
+	    files.Get(),
+	    {.buses = {Bus::Effects},
+	     .ranks = {{.places = 2}, {.places = 3, .decibels = 6.0f}},
+	     .easeSeconds = 0.15f},
+	    Audio::Output::Null);
 	std::vector<SourceHandle> sources;
 	for (int index = 0; index < 20; ++index)
 		sources.push_back(
@@ -618,6 +883,10 @@ TEST_CASE("Ranks: sounds change places as the device mixes")
 		audio.SetMatters(
 		    sources[static_cast<std::size_t>(frame / 10) % sources.size()],
 		    0.1f * static_cast<float>(frame));
+		if (frame % 80 == 60)
+			audio.AskForRanks(Audio::kNoRanks);
+		else if (frame % 80 == 0)
+			audio.LetGoOfRanks();
 		audio.Update();
 		rested = std::max(rested, audio.Counters().resting);
 		std::this_thread::sleep_for(std::chrono::milliseconds(4));
@@ -637,7 +906,7 @@ TEST_CASE(
 	std::printf("%-10s %14s %14s\n", "", "update us", "mix 10 ms us");
 	for (const bool ranked : {false, true})
 	{
-		AudioSystem audio(files.Get(), With(ranked ? GameRanks() : Audio::SoundRanks{}));
+		RankedSystem audio(files.Get(), ranked ? GameRanks() : Audio::SoundRanks{});
 		audio.SetListener(glm::dvec3{0.0}, kLevel);
 		std::vector<SourceHandle> sources;
 		for (int index = 0; index < kSounds; ++index)

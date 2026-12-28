@@ -12,8 +12,9 @@ class DefinitionRegistry;
 
 namespace Jettison::Audio
 {
-// SoundRanks are a definition (Sim::DefinitionRegistry) under "defs/sound-ranks", one at most, so a mod
-// changes them as it does any.
+// SoundRanks are definitions (Sim::DefinitionRegistry) under "defs/sound-ranks", each a set by its
+// file's name, so a mod changes them as it does any. None is in force until a level or the game asks
+// (AudioSystem::SetLevelRanks, AskForRanks).
 //
 //   version: 1
 //   buses: [effects]
@@ -26,8 +27,8 @@ inline constexpr std::uint32_t kSoundRanksVersion = 1;
 // Registers SoundRanks with Reflect, and what they are made of. Safe to call again.
 void RegisterSoundRanks();
 
-// The ranks loaded in the registry, for AudioOptions::soundRanks; of no ranks where there are none.
-// Throws std::runtime_error naming the definition for a second one, one of no buses, no ranks or a rank
-// of no places, or one with a number no ranks can have.
-SoundRanks SoundRanksOf(const Sim::DefinitionRegistry &definitions);
+// Every set loaded in the registry, for AudioOptions::soundRanks. Throws std::runtime_error naming the
+// definition for one called kNoRanks, one of no buses, no ranks or a rank of no places, or one with a
+// number no ranks can have.
+SoundRankSets SoundRankSetsOf(const Sim::DefinitionRegistry &definitions);
 } // namespace Jettison::Audio

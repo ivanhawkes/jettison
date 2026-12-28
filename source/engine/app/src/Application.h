@@ -153,6 +153,9 @@ class Application final : private Shell
 	// Loads the scene, then the game's hook (Game::SceneLoaded).
 	void LoadScene();
 
+	// The scene's set of sound ranks is the level's, and what was asked for over the last one's goes.
+	void TakeLevelRanks();
+
 	// The smoke sequence's reload: the game told the scene is going (Game::SceneUnloading), and it
 	// loaded again.
 	void ReloadScene();
@@ -287,8 +290,9 @@ class Application final : private Shell
 	// The console's rooms command: the rooms heard at the camera said, or their boxes drawn or not.
 	void ShowRooms(Console::Console &console, std::span<const std::string> arguments);
 
-	// The console's ranks command: every sound the ranks hold for, and its place.
-	void SayRanks(Console::Console &console) const;
+	// The console's ranks command: the set of ranks in force, and every sound it holds for and its
+	// place; or asks for a set, or goes back to the level's.
+	void ChooseRanks(Console::Console &console, std::span<const std::string> arguments);
 
 	// The console's locomotion command: the velocity, on its model's axes, the blend spaces of the
 	// scene's entity of that id play by (Animation::LocomotionComponent), or none by off. Throws,

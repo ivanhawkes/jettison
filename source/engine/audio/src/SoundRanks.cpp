@@ -73,19 +73,18 @@ void RegisterSoundRanks()
 }
 
 
-SoundRanks SoundRanksOf(const Sim::DefinitionRegistry &definitions)
+SoundRankSets SoundRankSetsOf(const Sim::DefinitionRegistry &definitions)
 {
-	const std::vector<std::string> names = definitions.Names<SoundRanks>();
-	if (names.empty())
-		return {};
-	if (names.size() > 1)
-		throw std::runtime_error(
-		    std::format(
-		        "{}/{}: there are ranks already, {}", kSoundRanksDirectory, names[1], names[0]));
-	const SoundRanks &ranks = *definitions.Find<SoundRanks>(names.front());
-	if (const std::string problem = ProblemOf(ranks); !problem.empty())
-		throw std::runtime_error(
-		    std::format("{}/{}: {}", kSoundRanksDirectory, names.front(), problem));
-	return ranks;
+	SoundRankSets sets;
+	for (const std::string &name : definitions.Names<SoundRanks>())
+	{
+		const SoundRanks &ranks = *definitions.Find<SoundRanks>(name);
+		const std::string problem =
+		    name == kNoRanks ? "has the name that asks for no ranks" : ProblemOf(ranks);
+		if (!problem.empty())
+			throw std::runtime_error(std::format("{}/{}: {}", kSoundRanksDirectory, name, problem));
+		sets.emplace(name, ranks);
+	}
+	return sets;
 }
 } // namespace Jettison::Audio

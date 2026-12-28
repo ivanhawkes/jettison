@@ -875,9 +875,11 @@ Application::Application(
 	    { ShowRooms(console, arguments); });
 	m_console.RegisterCommand(
 	    "ranks",
-	    "Says which sounds the ranks have places for now and which they leave out, what matters most "
-	    "first",
-	    [this](Console::Console &console, std::span<const std::string>) { SayRanks(console); });
+	    "Says which set of sound ranks is in force, which sounds it has places for now and which it "
+	    "leaves out, what matters most first; or asks for a set over the level's, or for none, or goes "
+	    "back to the level's: ranks [ask <set>|back]",
+	    [this](Console::Console &console, std::span<const std::string> arguments)
+	    { ChooseRanks(console, arguments); });
 	m_console.RegisterCommand(
 	    "locomotion",
 	    "Sets the velocity, in metres a second on its model's axes (forward +Z), that the blend spaces "
@@ -1810,8 +1812,9 @@ void Application::InitAudio()
 	mixRules.Load<Audio::SoundRanks>(
 	    Audio::kSoundRanksDirectory, Serialise::FormatVersion{Audio::kSoundRanksVersion});
 	options.duckRules = Audio::DuckRules(mixRules);
-	options.soundRanks = Audio::SoundRanksOf(mixRules);
+	options.soundRanks = Audio::SoundRankSetsOf(mixRules);
 	m_pAudio = std::make_unique<Audio::AudioSystem>(m_assets, options);
+	TakeLevelRanks();
 	for (const Audio::Bus bus : Audio::kBuses)
 		m_pAudio->SetBusVolume(bus, SettingVolume(Audio::BusName(bus)));
 	m_pAudio->SetRoomsVolume(SettingVolume(kRoomsVolume));
@@ -2737,7 +2740,21 @@ void Application::LoadScene()
 	m_simStepper->Resync();
 
 	BeginPrefetch();
+	TakeLevelRanks();
 	m_pGame->SceneLoaded(*this);
+}
+
+
+void Application::TakeLevelRanks()
+{
+	// The first scene loads before there is sound, which asks again once there is.
+	if (!m_pAudio)
+		return;
+	const auto ranks = m_pScene->Registry().view<const Scene::SoundRanksComponent>();
+	m_pAudio->SetLevelRanks(
+	    ranks.empty()
+	        ? Audio::kNoRanks
+	        : std::string_view{ranks.get<const Scene::SoundRanksComponent>(ranks.front()).set});
 }
 
 
@@ -2979,10 +2996,20 @@ void Application::ShowRooms(Console::Console &console, std::span<const std::stri
 }
 
 
-void Application::SayRanks(Console::Console &console) const
+void Application::ChooseRanks(Console::Console &console, std::span<const std::string> arguments)
 {
-	const std::vector<Audio::RankedSound> ranked =
-	    m_pAudio ? m_pAudio->Ranked() : std::vector<Audio::RankedSound>{};
+	if (!m_pAudio)
+		return;
+	if (arguments.size() == 2 && arguments[0] == "ask")
+		m_pAudio->AskForRanks(arguments[1]);
+	else if (arguments.size() == 1 && arguments[0] == "back")
+		m_pAudio->LetGoOfRanks();
+	else if (!arguments.empty())
+		throw std::invalid_argument{"ranks [ask <set>|back]"};
+	console.Print(std::format("ranks: {}", m_pAudio->RanksInForce()));
+	if (!arguments.empty())
+		return;
+	const std::vector<Audio::RankedSound> ranked = m_pAudio->Ranked();
 	if (ranked.empty())
 		console.Print("no sound that ranks hold for");
 	for (const Audio::RankedSound &sound : ranked)

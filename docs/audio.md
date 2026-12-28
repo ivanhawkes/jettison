@@ -140,8 +140,9 @@ Each sound is judged by itself: a crowd of them just under the mark could be hea
 #### The sounds that matter, first
 
 When more sounds at once than a mix can hold, those that matter most to play are heard as they are, the next are lowered, and the rest
-[rest](#sounds-nobody-hears). How many, and how far down, is data, `Audio::SoundRanks`, one definition at most under `defs/sound-ranks`, given to the
-system as it starts (`AudioOptions::soundRanks`). With none every sound is mixed as it is, to the bit. The engine ships none, nor does the test content, whose hall sounds more than four at once; these are the audio suite's:
+[rest](#sounds-nobody-hears). How many, and how far down, is data, `Audio::SoundRanks`: each definition under `defs/sound-ranks` is a set with a name, given to the
+system as it starts (`AudioOptions::soundRanks`), and none is in force until [one is asked for](#which-set-is-in-force). With none in force every sound is mixed as it is, to the bit.
+The engine ships none, nor does the test content, whose hall sounds more than four at once; these two are the audio suite's, to begin from. `tight.yaml`, for a fight where what is heard decides who lives:
 
 ```yaml
 version: 1
@@ -154,7 +155,29 @@ keepDecibels: 3
 easeSeconds: 0.3
 ```
 
-`SoundRanksOf` reads them, refusing by name a second definition, one of no buses, with master among them, of no ranks or a rank of no places, or with a number no mix can follow.
+And `battle.yaml`, for a large one, whose chaos is the point:
+
+```yaml
+version: 1
+buses: [effects]
+ranks:
+  - {places: 20}
+  - {places: 44, decibels: 4}
+keepDecibels: 3
+easeSeconds: 0.6
+```
+
+Which to use is the author's to say, for clearer is not always better. In a fight of up to 57 sounds at once, the crowd's loudness and how far one enemy's words and shots stand out of it (RMS, 2026-12-28):
+
+| Set | The crowd | The whole mix | The enemy over the crowd |
+| --- | --- | --- | --- |
+| none | -20.5 dB | -17.6 LUFS | -16.5 dB |
+| `battle` | 1.0 dB less | 0.8 less | 1.1 dB more, and 1.6 at his best 10 ms |
+| `tight` | 4.0 dB less | 3.6 less | 4.5 dB more, and 6.9 at his best 10 ms |
+
+Nothing raises a sound, so what stands out does by what the rest goes down. Of the battle's decibel some 0.8 is not its lowering: it is short sounds that rise a rank as another ends, fall again within the second, and are left out, though there are places. More ranks have more of that, so it has two.
+
+`SoundRankSetsOf` reads them, refusing by name one called `none`, one of no buses, with master among them, of no ranks or a rank of no places, or with a number no mix can follow.
 
 **How much a sound matters** is how loud it is where the listener is, as resting works it out, and what the game says over that, in decibels. What stands before it and its ring are left out of it.
 
@@ -173,7 +196,21 @@ easeSeconds: 0.3
 - **What is not ranked**: the buses not named, music and what is fed (`PlayStream`), which cannot rest. What a sound sends to a room or an echo takes no place, and goes with it. A [duck rule](#giving-way) lowers a bus after all this, and changes no order.
   Each layer of a driven sound has its own place. Captions are as they were.
 
-`ranks` in the console says each sound's rank, how loud it is, how much it matters and how far off it is (`AudioSystem::Ranked`).
+<a id="which-set-is-in-force"></a>**Which set is in force** is the level's, but while the play asks for another:
+
+- **The level's is the default.** An entity of its [scene](scene.md#the-scene-and-its-file) names it, `soundRanks: battle`, one a scene. A level that names none has none, and a name no definition has is logged and is none.
+- **A part of the play asks for another over it**, `AskForRanks("tight")`, or for none (`"none"`, `kNoRanks`). One asked for takes the place of any before: there is no stack. A name no definition has throws, and changes nothing.
+- **It lets go**, `LetGoOfRanks()`, and the level's is back, whatever that is. It need not: what was asked for stays until another is, or the level ends. With nothing asked for, letting go does nothing.
+- **Another level drops what was asked for** in the last, a reload of the same one too (`SetLevelRanks`, the shell's to call). A game asks again from `Game::SceneLoaded`.
+- **Scripts cannot ask**: they reach the simulation and not the sound. One sends a command, or an event its game answers.
+
+**One set gives way to another** from the next `Play` or `Update`, over the new one's `easeSeconds`, or with none to come the old one's:
+
+- **Who has a place counts as having it**, by the rank it had, so where the new set has a place for a sound it keeps one. What the change moves is not of the two changes a second. A sound left out within the last second waits that second out.
+- **On a bus only the new set names**, a sound comes to it as from the first rank, since it was heard in full.
+- **On a bus only the old one names**, a sound is ranked no more: it comes back to all of itself, and one left out comes back where it would have been.
+
+`ranks` in the console says which set is in force, and each sound's rank, how loud it is, how much it matters and how far off it is (`AudioSystem::Ranked`). `ranks ask tight` asks for a set, `ranks ask none` for none, and `ranks back` lets go.
 
 The mix costs what the places do. An update's cost, with 1,000 sounds that could all be heard, is a [benchmark](build-and-gates.md#benchmark) of the suite's.
 
@@ -786,7 +823,7 @@ scene.emplace_or_replace<Scene::CameraPoseComponent>(
 
 The shell makes the audio system at start-up with the content's duck rules, sets each bus and the rooms from the settings (`audio.master`,
 `audio.music`, ..., `audio.rooms` in the config's user layer, 1 when unset), and plays `audio/music/drift.flac`
-if the content has it, as the test content does. Three console commands drive it:
+if the content has it, as the test content does. These console commands drive it:
 
 ```text
 volume                 # prints every bus's volume
@@ -826,6 +863,7 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
   shuffles the list it passes). The shell plays its one piece, not a playlist.
 - WAV, FLAC and MP3 only.
 - A loop held by several entities is one sound an entity, with no bound but the mixer's.
+- A sound that [ranks](#the-sounds-that-matter-first) raise and then lower within a second is left out, even where they have a place to spare.
 - A light's sound is as loud as the share of its light, not as its lumens: how loud a lamp is, is its definition's.
 
 ## Decisions

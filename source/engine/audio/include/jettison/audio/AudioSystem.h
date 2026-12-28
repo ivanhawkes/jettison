@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -112,7 +113,8 @@ struct SoundRank
 
 // Of the sounds on some buses that could be heard at once, what matters most: the first rank's places
 // go to those that matter most, the next's to the next, and what is past the last is left out of the
-// mix (AudioSystem::Update). A definition (audio/SoundRanks.h).
+// mix (AudioSystem::Update). A definition (audio/SoundRanks.h): a set with a name, one of which is in
+// force at a time, or none.
 struct SoundRanks
 {
 	std::vector<Bus> buses;
@@ -124,6 +126,12 @@ struct SoundRanks
 	// How long a sound takes to ease from none to all of itself, and within which one left out is gone.
 	float easeSeconds{0.3f};
 };
+
+// The sets of ranks there are, by name.
+using SoundRankSets = std::map<std::string, SoundRanks, std::less<>>;
+
+// What a level or a game asks for by name to have no ranks, whatever is in force.
+inline constexpr std::string_view kNoRanks = "none";
 
 // The most a sound is said to matter, or not to (AudioSystem::SetMatters), in decibels: past all that
 // can be heard, whatever its volume.
@@ -185,9 +193,10 @@ struct AudioOptions
 	// is left as it is, to the bit.
 	std::vector<DuckRule> duckRules{};
 
-	// For as long as the system lives, as SoundRanksOf reads them. With no ranks every sound is mixed
-	// as it is, to the bit.
-	SoundRanks soundRanks{};
+	// The sets there are to choose from, as SoundRankSetsOf reads them. None is in force until it is
+	// asked for (AudioSystem::SetLevelRanks, AskForRanks), and until then every sound is mixed as it
+	// is, to the bit.
+	SoundRankSets soundRanks{};
 };
 
 // Counts since the system was made but where one says otherwise, for the tests and the smoke test.
@@ -439,10 +448,31 @@ class AudioSystem
 	void SetRoomShare(SourceHandle source, float share);
 
 	// How much a sound matters to play, in decibels over how loud it is, held to kMostMatters either
-	// way: 0, as it starts. Where more sounds than the ranks have places for
-	// (AudioOptions::soundRanks), the loudest and those that matter most have them. One it is raised
+	// way: 0, as it starts. Where more sounds than the ranks in force have places for
+	// (SetLevelRanks), the loudest and those that matter most have them. One it is raised
 	// for has its place in the next Update, whatever it had before.
 	void SetMatters(SourceHandle source, float decibels);
+
+	// The set of ranks that is a level's own, by name: in force whenever nothing is asked for over it.
+	// Said once as the level loads, with kNoRanks for one that names none, and lets go of what was
+	// asked for in the level before. A name no set has is logged and is none.
+	void SetLevelRanks(std::string_view set);
+
+	// Puts another set in force over the level's, or none (kNoRanks), in place of any asked for before:
+	// for a part of the play, until LetGoOfRanks or the next level. Throws std::invalid_argument for a
+	// name no set has, and changes nothing.
+	//
+	// One set gives way to another from the next Play or Update, over the new one's easeSeconds, or the
+	// old one's where there is no new one. A sound keeps its place where the new set has one for it.
+	// One on a bus only the new set names comes to it as from the first rank; one on a bus only the old
+	// one names is ranked no more, and is heard in full again, from where it would have been.
+	void AskForRanks(std::string_view set);
+
+	// Gives way to the level's set again. Nothing where none was asked for.
+	void LetGoOfRanks();
+
+	// The name of the set in force, kNoRanks for none.
+	std::string_view RanksInForce() const;
 
 	// The sounds the ranks hold for, by rank, what matters most first, and those with no place last: as
 	// the last Update had them. None without ranks.
