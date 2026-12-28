@@ -114,6 +114,36 @@ DualSense shows as joysticks under its GUID. A joystick that is not a
 gamepad, such as a HOTAS's stick or throttle, is a device of its own, read by its raw axes and
 buttons.
 
+### Several players
+
+Two or more at one screen share the actions, the bindings and the contexts, and each read says whose devices it is
+for (`Input::PlayerDevice`). The actions are defined and bound once, and a binding on a gamepad is then on that
+player's:
+
+```cpp
+input.Axis(drive);                                    // All: the keyboard, the joysticks and the first gamepad
+input.Axis(drive, Input::PlayerDevice::KeyboardMouse); // the player on the keyboard
+input.Axis(drive, Input::Pad(1));                     // the player with gamepad 1
+```
+
+`ConnectedPads` lists the gamepads there are, and one plugged in or pulled out is that list changing. Which one a button
+was pressed on is the same read asked of each, as a game does for the next player to join:
+
+```cpp
+for (const Input::PlayerDevice pad : input.ConnectedPads())
+	if (input.WasPressedThisFrame(join, pad))
+		...
+```
+
+A gamepad's number is GLFW's slot, which it keeps until it is disconnected, so numbers may have gaps, two of one model
+stay apart and one pulled out moves no other. Pulled out, it reads as released from that frame's poll on, and the next
+one plugged in takes the lowest free number, so the same one put back is its player's again. Who has which is the
+game's to say.
+
+What stays one player's: `LastUsed`, and so the input a text names, and [listening](#listening-for-an-input) follow
+the first gamepad connected, and a joystick is read only by `All`. A second gamepad of another model also still answers to
+a joystick number, as a stick that GLFW has a mapping for must.
+
 ### The shell's actions
 
 Every action the shell defines, for a game that lists them or changes them. They are defined by
@@ -792,13 +822,13 @@ RoverInput::RoverInput(Input::InputSystem &input)
 The game makes it from `Shell::Input()` in `Game::Register`, and calls
 `shell.SetGameContext(RoverInput::kContext)` in `Game::SceneLoaded`. Each frame the shell calls
 `Game::PollInput`, where the sample reads the actions and pushes a command only when the controls
-changed (`source/samples/ground/src/GroundGame.cpp`):
+changed (shortened from `source/samples/ground/src/GroundGame.cpp`):
 
 ```cpp
 controls = m_input->Read(input); // drive and steer into Physics::FlightControls
-if (controls == m_sent)
+if (controls == driven.sent)
 	return;
-m_sent = controls;
+driven.sent = controls;
 shell.World().Commands().Push(Physics::SetFlightControls{shell.Player(), m_driven, controls});
 ```
 
@@ -923,7 +953,9 @@ The theme's `dev.` variables ([the dev tools' theme](#the-dev-tools-theme)) are 
   short, where a browser's halves the frame first.
 - A subtitle breaks at spaces alone in a language with neither spaces nor Chinese letters, as Thai, and only a WAV has marks.
 - One `UiSystem` at a time in a process, because RmlUi is one library-wide instance.
-- Two joysticks of one model cannot be told apart, since GLFW gives no device path.
+- Two joysticks of one model cannot be told apart, since GLFW gives no device path. Two gamepads are, while connected.
+- The context stack is one for [all the players](#several-players): one cannot be in a menu as another plays by the
+  contexts alone.
 
 ## Decisions
 

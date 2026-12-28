@@ -289,6 +289,11 @@ TEST_CASE("GlfwInput: a key or button pressed and released between two feeds is 
 			return input.TakeHeard();
 		};
 		CHECK_FALSE(tap());
+
+		// A gamepad gone since the last feed, of which GLFW's null platform has none, is let go of.
+		input.SetPad(2, Input::PadState{});
+		feed.Feed(window, input, mouse);
+		CHECK(input.ConnectedPads().empty());
 		input.Listen();
 		CHECK(tap() == Input::HeardInput{Input::Keys::Character('j'), 1});
 		feed.Detach();

@@ -1562,6 +1562,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   ([bindings as settings](ui.md#bindings-as-settings)). Two devices of one model share a GUID;
   telling them apart needs the device's path, which GLFW does not give. [UI, input and
   localisation](ui.md)
+- **An action is read for one player by naming their device** (2026-12-29; J198, for Lexagon). Each read takes an
+  `Input::PlayerDevice`, all of them by default, rather than each player having an `InputSystem`. With one each, a game
+  would define, bind, rebind, save and push contexts once a player and keep them alike, and could not ask who pressed
+  the button to join before that player had one. The read names the device and not a player's number, so who has which
+  is held once, by the game. A binding has no gamepad's number: it is on whichever the read names. A second
+  gamepad of another model stays a joystick as well, since GLFW has mappings for some flight sticks, whose saved
+  bindings must read as before. [UI, input and localisation](ui.md#several-players)
 - **A game replaces the shell's defaults, and its own screen edits the bindings** (2026-12-13, the
   user's; J120). The shell's actions are ordinary ones in the input system, so a game sets its
   defaults and lists them among its own controls; the engine has no controls screen.

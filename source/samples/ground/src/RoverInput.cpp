@@ -38,14 +38,21 @@ RoverInput::RoverInput(Input::InputSystem &input)
 }
 
 
-Physics::FlightControls RoverInput::Read(const Input::InputSystem &input) const
+Physics::FlightControls RoverInput::Read(
+    const Input::InputSystem &input, Input::PlayerDevice device) const
 {
 	Physics::FlightControls controls;
-	controls.linear.z = -input.Axis(m_drive);
-	controls.angular.y = input.Axis(m_steer);
-	if (input.IsPressed(m_handbrake))
+	controls.linear.z = -input.Axis(m_drive, device);
+	controls.angular.y = input.Axis(m_steer, device);
+	if (input.IsPressed(m_handbrake, device))
 		controls.linear.y = -1.0f;
 	return controls;
+}
+
+
+bool RoverInput::Joins(const Input::InputSystem &input, Input::PlayerDevice device) const
+{
+	return input.WasPressedThisFrame(m_handbrake, device);
 }
 
 

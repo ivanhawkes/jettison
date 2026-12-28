@@ -277,20 +277,59 @@ std::vector<InputCode> InputSystem::OverriddenInputs() const
 }
 
 
-float InputSystem::Read(InputCode input, float deadZone) const
+namespace
 {
-	const auto found = m_raw.find(input);
-	if (found == m_raw.end())
+float PadLevel(const std::optional<PadState> &pad, InputCode input)
+{
+	const auto index = static_cast<std::size_t>(input.code);
+	if (!pad || input.code < 0)
 		return 0.0f;
-	const Raw &raw = found->second;
-	const float level = raw.Level();
+	if (input.device == Device::GamepadButton && index < pad->buttons.size())
+		return pad->buttons[index] ? 1.0f : 0.0f;
+	return input.device == Device::GamepadAxis && index < pad->axes.size() ? pad->axes[index] : 0.0f;
+}
+} // namespace
+
+
+float InputSystem::Read(InputCode input, float deadZone, PlayerDevice device) const
+{
+	float level = 0.0f;
+	float delta = 0.0f;
+	if (device >= PlayerDevice::FirstPad)
+		level = PadLevel(
+		    m_pads[static_cast<std::size_t>(device) - static_cast<std::size_t>(PlayerDevice::FirstPad)],
+		    input);
+	else if (device == PlayerDevice::All || GroupOf(input.device) == DeviceGroup::KeyboardMouse)
+	{
+		const auto found = m_raw.find(input);
+		if (found == m_raw.end())
+			return 0.0f;
+		level = found->second.Level();
+		delta = found->second.delta;
+	}
 
 	// The dead zone is the level's, which starts again from 0 at its edge and still reaches 1, so the
 	// fine movement just past it is kept; relative motion, the mouse's, is not a level and is whole.
 	const float size = std::abs(level);
 	const float live =
 	    size <= deadZone ? 0.0f : std::copysign((size - deadZone) / (1.0f - deadZone), level);
-	return live + raw.delta;
+	return live + delta;
+}
+
+
+void InputSystem::SetPad(std::uint8_t number, const std::optional<PadState> &state)
+{
+	m_pads.at(number) = state;
+}
+
+
+std::vector<PlayerDevice> InputSystem::ConnectedPads() const
+{
+	std::vector<PlayerDevice> pads;
+	for (std::uint8_t number = 0; number < kPadCount; ++number)
+		if (m_pads[number])
+			pads.push_back(Pad(number));
+	return pads;
 }
 
 
@@ -390,11 +429,7 @@ void InputSystem::Poll()
 	{
 		Hear();
 		for (ActionState &action : m_actions)
-		{
-			action.value = glm::vec2{0.0f};
-			action.pressed = false;
-			action.wasPressed = false;
-		}
+			action.readings.fill({});
 	}
 	else
 		ReadActions();
@@ -410,10 +445,10 @@ void InputSystem::Poll()
 void InputSystem::ReadActions()
 {
 	for (ActionState &action : m_actions)
-	{
-		action.wasPressed = action.pressed;
-		action.value = glm::vec2{0.0f};
-	}
+		for (Reading &reading : action.readings)
+			reading = {.wasPressed = reading.pressed};
+	std::vector<PlayerDevice> devices = ConnectedPads();
+	devices.insert(devices.end(), {PlayerDevice::All, PlayerDevice::KeyboardMouse});
 
 	// Top of the stack first. A context's inputs are claimed once the whole context is read, so
 	// one context can bind an input to two actions.
@@ -434,14 +469,18 @@ void InputSystem::ReadActions()
 					claims.push_back(*binding.negative);
 				if (isClaimed(binding.input) || (binding.negative && isClaimed(*binding.negative)))
 					continue;
-				float reading = Read(binding.input, binding.deadZone);
-				if (binding.negative)
-					reading -= Read(*binding.negative, binding.deadZone);
-				reading *= binding.scale;
-				if (action.type != ActionType::Button)
-					action.value[binding.component] += reading;
-				else if (reading >= kPressedAt)
-					action.value.x = 1.0f;
+				for (const PlayerDevice device : devices)
+				{
+					float level = Read(binding.input, binding.deadZone, device);
+					if (binding.negative)
+						level -= Read(*binding.negative, binding.deadZone, device);
+					level *= binding.scale;
+					glm::vec2 &value = action.readings[static_cast<std::size_t>(device)].value;
+					if (action.type != ActionType::Button)
+						value[binding.component] += level;
+					else if (level >= kPressedAt)
+						value.x = 1.0f;
+				}
 			}
 		}
 		claimed.insert(claimed.end(), claims.begin(), claims.end());
@@ -450,50 +489,55 @@ void InputSystem::ReadActions()
 			break;
 	}
 
-	for (ActionState &action : m_actions)
-	{
-		if (action.type == ActionType::Axis)
-			action.value.x = std::clamp(action.value.x, -1.0f, 1.0f);
-		action.pressed = glm::length(action.value) >= kPressedAt;
-	}
-
 	// A key held through a change of context, or through listening, is not a press where it lands;
 	// levels and releases stand.
-	if (std::exchange(m_heldThrough, false))
-		for (ActionState &action : m_actions)
-			action.wasPressed = action.wasPressed || action.pressed;
+	const bool heldThrough = std::exchange(m_heldThrough, false);
+	for (ActionState &action : m_actions)
+		for (Reading &reading : action.readings)
+		{
+			if (action.type == ActionType::Axis)
+				reading.value.x = std::clamp(reading.value.x, -1.0f, 1.0f);
+			reading.pressed = glm::length(reading.value) >= kPressedAt;
+			reading.wasPressed = reading.wasPressed || (heldThrough && reading.pressed);
+		}
 }
 
 
-bool InputSystem::IsPressed(ActionId action) const
+const InputSystem::Reading &InputSystem::ReadingOf(ActionId action, PlayerDevice device) const
 {
-	return State(action).pressed;
+	return State(action).readings.at(static_cast<std::size_t>(device));
 }
 
 
-bool InputSystem::WasPressedThisFrame(ActionId action) const
+bool InputSystem::IsPressed(ActionId action, PlayerDevice device) const
 {
-	const ActionState &state = State(action);
-	return state.pressed && !state.wasPressed;
+	return ReadingOf(action, device).pressed;
 }
 
 
-bool InputSystem::WasReleasedThisFrame(ActionId action) const
+bool InputSystem::WasPressedThisFrame(ActionId action, PlayerDevice device) const
 {
-	const ActionState &state = State(action);
-	return !state.pressed && state.wasPressed;
+	const Reading &reading = ReadingOf(action, device);
+	return reading.pressed && !reading.wasPressed;
 }
 
 
-float InputSystem::Axis(ActionId action) const
+bool InputSystem::WasReleasedThisFrame(ActionId action, PlayerDevice device) const
 {
-	return State(action).value.x;
+	const Reading &reading = ReadingOf(action, device);
+	return !reading.pressed && reading.wasPressed;
 }
 
 
-glm::vec2 InputSystem::Vector(ActionId action) const
+float InputSystem::Axis(ActionId action, PlayerDevice device) const
 {
-	return State(action).value;
+	return ReadingOf(action, device).value.x;
+}
+
+
+glm::vec2 InputSystem::Vector(ActionId action, PlayerDevice device) const
+{
+	return ReadingOf(action, device).value;
 }
 
 

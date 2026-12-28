@@ -1157,13 +1157,13 @@ physics.DefineShapes(definitions);   // defines "ships/courier" (the mod's spher
 ### Flying
 
 The ground sample reads its keys into `FlightControls` each frame and sends a command only when
-they change (`source/samples/ground/src/GroundGame.cpp`, `GroundGame::PollInput`):
+they change (shortened from `source/samples/ground/src/GroundGame.cpp`, `GroundGame::PollInput`):
 
 ```cpp
 Physics::FlightControls controls = m_input->Read(input);
-if (controls == m_sent)
+if (controls == driven.sent)
 	return;
-m_sent = controls;
+driven.sent = controls;
 shell.World().Commands().Push(Physics::SetFlightControls{shell.Player(), m_driven, controls});
 ```
 

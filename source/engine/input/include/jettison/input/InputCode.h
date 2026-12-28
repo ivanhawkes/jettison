@@ -14,9 +14,10 @@ namespace Jettison::Input
 // this module does not include GLFW; the shell checks a sample of them against GLFW's headers.
 // Mouse axes are this module's: 0 and 1 are the cursor's motion in pixels since the last poll, 2
 // and 3 the wheel's, in GLFW's steps. The gamepad is the first one connected, through GLFW's
-// mapping. A joystick's axes and buttons are its raw ones, numbered as GLFW numbers them, its hats
-// among the buttons after the rest (four each: up, right, down, left): a HOTAS is a stick, a
-// throttle and pedals that are joysticks of their own, with axes no mapping names.
+// mapping, or that of the player an action is read for (PlayerDevice). A joystick's axes and buttons
+// are its raw ones, numbered as GLFW numbers them, its hats among the buttons after the rest (four
+// each: up, right, down, left): a HOTAS is a stick, a throttle and pedals that are joysticks of their
+// own, with axes no mapping names.
 enum class Device : std::uint8_t
 {
 	Keyboard,

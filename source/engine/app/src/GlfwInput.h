@@ -99,14 +99,14 @@ std::vector<Input::JoystickDevice> WithoutGamepad(
     std::vector<Input::JoystickDevice> connected, std::optional<std::uint8_t> gamepad);
 
 // Feeds an InputSystem from GLFW by polling, once per frame, every input a context binds: keys,
-// mouse buttons, the first gamepad connected, every joystick's axes and buttons (each binding's
-// joystick the device a JoystickMap says it is), and the cursor's motion. Polling rather than callbacks
-// for the actions, which want a level; a key or button that went down since the last feed, as the
-// callbacks heard, is fed as pressed before its level, so the input system's latch keeps a tap shorter
-// than a frame for one poll. While the input system listens, every key, gamepad and joystick input is
-// fed, bound or not. The wheel has no state to poll, and the UI wants each key, button and
-// character in order, so those are callbacks, installed over the ImGui backend's, which they hand every
-// event on to.
+// mouse buttons, the first gamepad connected, and each by its number (Input::Pad), every joystick's
+// axes and buttons (each binding's joystick the device a JoystickMap says it is), and the cursor's
+// motion. Polling rather than callbacks for the actions, which want a level; a key or button that went
+// down since the last feed, as the callbacks heard, is fed as pressed before its level, so the input
+// system's latch keeps a tap shorter than a frame for one poll. While the input system listens, every
+// key, gamepad and joystick input is fed, bound or not. The wheel has no state to poll, and the UI
+// wants each key, button and character in order, so those are callbacks, installed over the ImGui
+// backend's, which they hand every event on to.
 //
 // One window at a time: GLFW's callbacks are free functions, and the window's user pointer is the
 // renderer's.

@@ -21,8 +21,12 @@ class RoverInput
 	explicit RoverInput(Input::InputSystem &input);
 
 	// The controls asked for this frame, as Physics::Wheels has them, the steer not yet eased
-	// (Physics::EaseSteer).
-	Physics::FlightControls Read(const Input::InputSystem &input) const;
+	// (Physics::EaseSteer), on all the devices there are or on one player's.
+	Physics::FlightControls Read(
+	    const Input::InputSystem &input, Input::PlayerDevice device = Input::PlayerDevice::All) const;
+
+	// Whether the device's handbrake went on this frame, by which its player joins.
+	bool Joins(const Input::InputSystem &input, Input::PlayerDevice device) const;
 
 	// Whether the next vehicle was asked for this frame.
 	bool Boards(const Input::InputSystem &input) const;

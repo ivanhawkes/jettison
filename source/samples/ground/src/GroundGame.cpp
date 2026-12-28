@@ -4,6 +4,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <map>
@@ -67,6 +68,9 @@ constexpr double kSmokeTurnDegrees = 10.0;
 
 // The detail that marks a save as the ground sample's.
 constexpr std::string_view kSaveDetail = "ground";
+
+// How many drive with the console's players 2.
+constexpr std::size_t kPlayers = 2;
 
 // How often ground that has been edited is looked for, in seconds.
 constexpr double kWatchSeconds = 0.5;
@@ -415,6 +419,18 @@ void GroundGame::AddCommands(Console::Console &console, App::Shell &shell)
 		    GetInto(shell, named->vehicle);
 	    });
 	console.RegisterCommand(
+	    "players",
+	    "Has two drive, a vehicle and a gamepad or the keyboard each: the first to press A, or Space, "
+	    "has the vehicle driven, and the second the next. Or one again: players 1|2",
+	    [this](Console::Console &, std::span<const std::string> arguments)
+	    {
+		    if (arguments.size() != 1 || (arguments[0] != "1" && arguments[0] != "2"))
+			    throw std::invalid_argument{"takes 1 or 2"};
+		    m_players.reset();
+		    if (arguments[0] == "2")
+			    m_players.emplace();
+	    });
+	console.RegisterCommand(
 	    "drive",
 	    "Holds the controls of the vehicle driven, each from -1 to 1, or gives them back to the keys: "
 	    "drive <ahead> <left>|off",
@@ -553,9 +569,6 @@ void GroundGame::Loaded(App::Shell &shell)
 	MendGround(shell.World());
 	BindProxy(shell);
 	const entt::registry &world = shell.World().Registry();
-	const auto *controls =
-	    m_driven != entt::null ? world.try_get<Physics::FlightControls>(m_driven) : nullptr;
-	m_sent = controls != nullptr ? *controls : Physics::FlightControls{};
 	m_steeredAt.reset();
 	m_rolledAt.reset();
 	const auto *walking =
@@ -752,13 +765,20 @@ void GroundGame::BindVehicles(App::Shell &shell)
 			const entt::entity proxy = shell.Scene().AddGroup(name, definition.model);
 			scene.emplace<Scene::SimProxyComponent>(proxy);
 			m_vehicles.push_back(
-			    {name, vehicle, proxy, DrawWheels(scene, proxy, kind), definition.sound, kind.topSpeed,
-			     kind.steering});
+			    {name,
+			     vehicle,
+			     proxy,
+			     DrawWheels(scene, proxy, kind),
+			     definition.sound,
+			     kind.topSpeed,
+			     kind.steering,
+			     {}});
 		}
 	}
 	for (std::size_t index = 0; index < vehicles.size(); ++index)
 	{
 		m_vehicles[index].vehicle = vehicles[index];
+		m_vehicles[index].sent = world.get<Physics::FlightControls>(vehicles[index]);
 		scene.get<Scene::SimProxyComponent>(m_vehicles[index].proxy).simEntity = vehicles[index];
 	}
 	StartEngine(scene);
@@ -782,13 +802,55 @@ const DrawnVehicle *GroundGame::Driven() const
 }
 
 
+entt::entity GroundGame::NextVehicle() const
+{
+	if (m_vehicles.empty())
+		return entt::null;
+	const auto driven = std::ranges::find(m_vehicles, m_driven, &DrawnVehicle::vehicle);
+	const auto next = driven == m_vehicles.end() ? driven : std::next(driven);
+	return (next == m_vehicles.end() ? m_vehicles.begin() : next)->vehicle;
+}
+
+
+std::optional<Input::PlayerDevice> GroundGame::DriverOf(entt::entity vehicle) const
+{
+	if (!m_players)
+		return vehicle == m_driven ? std::optional{Input::PlayerDevice::All} : std::nullopt;
+	const std::array<entt::entity, kPlayers> driven{m_driven, NextVehicle()};
+	const auto player = static_cast<std::size_t>(std::ranges::find(driven, vehicle) - driven.begin());
+	return player < m_players->size() ? std::optional{(*m_players)[player]} : std::nullopt;
+}
+
+
+void GroundGame::TakePlayers(const Input::InputSystem &input)
+{
+	if (!m_players)
+		return;
+	std::vector<Input::PlayerDevice> devices = input.ConnectedPads();
+	devices.push_back(Input::PlayerDevice::KeyboardMouse);
+	for (const Input::PlayerDevice device : devices)
+		if (m_players->size() < kPlayers && m_input->Joins(input, device) &&
+		    std::ranges::find(*m_players, device) == m_players->end())
+		{
+			m_players->push_back(device);
+			Core::Log(
+			    Core::Severity::Info, kGround, "Player {} drives, on {}", m_players->size(),
+			    device == Input::PlayerDevice::KeyboardMouse ? "the keyboard" : "a gamepad");
+		}
+}
+
+
 void GroundGame::GetInto(App::Shell &shell, entt::entity vehicle)
 {
 	if (m_driven == entt::null || vehicle == m_driven)
 		return;
 	shell.World().Commands().Push(Board{shell.Player(), vehicle});
+
+	// Board lets go of the controls of the one left.
+	for (DrawnVehicle &drawn : m_vehicles)
+		if (drawn.vehicle == m_driven)
+			drawn.sent = {};
 	m_driven = vehicle;
-	m_sent = {};
 	StartEngine(shell.Scene().Registry());
 }
 
@@ -967,31 +1029,36 @@ void GroundGame::PollInput(const Input::InputSystem &input, App::Shell &shell)
 			shell.World().Commands().Push(Physics::SetFlightControls{{}, m_lander, flown});
 		}
 	}
-	if (m_input->Boards(input) && !m_vehicles.empty())
-	{
-		const auto driven = std::ranges::find(m_vehicles, m_driven, &DrawnVehicle::vehicle);
-		const auto next = driven == m_vehicles.end() ? driven : std::next(driven);
-		GetInto(shell, (next == m_vehicles.end() ? m_vehicles.begin() : next)->vehicle);
-	}
-	const DrawnVehicle *driven = Driven();
-	if (driven == nullptr)
+	// With two players the next vehicle is the other's.
+	if (!m_players && m_input->Boards(input) && !m_vehicles.empty())
+		GetInto(shell, NextVehicle());
+	TakePlayers(input);
+	if (Driven() == nullptr)
 		return;
 	const double shown = std::lerp(shell.Previous().time, shell.Snapshot().time, shell.Alpha());
 	const double passed = std::max(shown - m_steeredAt.value_or(shown), 0.0);
 	m_steeredAt = shown;
-	Physics::FlightControls controls;
-	if (m_smokeControls)
-		controls = *m_smokeControls;
-	else
+	for (DrawnVehicle &drawn : m_vehicles)
 	{
-		controls = m_input->Read(input);
-		controls.angular.y = Physics::EaseSteer(
-		    driven->steering, m_sent.angular.y, controls.angular.y, static_cast<float>(passed));
+		const bool helmed = drawn.vehicle == m_driven;
+		Physics::FlightControls controls;
+		if (helmed && m_smokeControls)
+			controls = *m_smokeControls;
+		else if (const std::optional<Input::PlayerDevice> device = DriverOf(drawn.vehicle))
+		{
+			controls = m_input->Read(input, *device);
+			controls.angular.y = Physics::EaseSteer(
+			    drawn.steering, drawn.sent.angular.y, controls.angular.y, static_cast<float>(passed));
+		}
+		if (controls == drawn.sent)
+			continue;
+		drawn.sent = controls;
+
+		// The one helm is the shell's player's: the second's vehicle is the game's to drive.
+		shell.World().Commands().Push(
+		    Physics::SetFlightControls{
+		        helmed ? shell.Player() : Sim::Controller{}, drawn.vehicle, controls});
 	}
-	if (controls == m_sent)
-		return;
-	m_sent = controls;
-	shell.World().Commands().Push(Physics::SetFlightControls{shell.Player(), m_driven, controls});
 }
 
 

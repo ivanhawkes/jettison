@@ -405,9 +405,9 @@ controls change (shortened from `GroundGame::PollInput`):
 
 ```cpp
 Physics::FlightControls controls = m_input->Read(input);  // or the render test's, when it drives
-if (controls == m_sent)
+if (controls == driven.sent)
 	return;
-m_sent = controls;
+driven.sent = controls;
 shell.World().Commands().Push(Physics::SetFlightControls{shell.Player(), m_driven, controls});
 ```
 

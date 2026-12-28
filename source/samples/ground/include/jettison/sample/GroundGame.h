@@ -97,6 +97,9 @@ struct DrawnVehicle
 	std::string sound;
 	double topSpeed{0.0};
 	Physics::SteeringDefinition steering;
+
+	// Its controls last sent.
+	Physics::FlightControls sent;
 };
 
 // The ground sample's presentation (docs/sample-game.md): a game of no space composed into the shell,
@@ -115,8 +118,9 @@ class GroundGame final : public App::Game
 	// what works them, as a game's keys and rules would. gate, which opens it and lets it shut,
 	// trailer, which hitches one behind the rover or takes it away, wood, which has the wood stand
 	// or not, and ramblers, which sends twenty round the hills or takes them away. board, which gets
-	// into a vehicle by name, and drive, which holds the controls of the one driven in the keys' place,
-	// for a frame captured of it driving.
+	// into a vehicle by name, players, which has two drive, a vehicle and a device each, and drive,
+	// which holds the controls of the one driven in the keys' place, for a frame captured of it
+	// driving.
 	void AddCommands(Console::Console &console, App::Shell &shell) override;
 
 	// The camera behind the rover, after the shell's rigs, the walker's animation, before the scene's
@@ -147,9 +151,10 @@ class GroundGame final : public App::Game
 	void UpdateUi(App::Shell &shell) override;
 
 	// The keys and the pad, as the driven vehicle's controls when they change, their steer eased by the
-	// time shown (Physics::EaseSteer), or the next vehicle got into; and the walker's stroll (StrollAt)
-	// at the snapshot's time, as its controls when they change, and the lander's by its height
-	// (LanderControls): the game's own rules, sent by no one in particular.
+	// time shown (Physics::EaseSteer), or the next vehicle got into; with two players, each one's
+	// device as their own vehicle's; and the walker's stroll (StrollAt) at the snapshot's time, as its
+	// controls when they change, and the lander's by its height (LanderControls): the game's own rules,
+	// sent by no one in particular.
 	void PollInput(const Input::InputSystem &input, App::Shell &shell) override;
 
 	// The walker's model given its locomotion, the snapshot's turned into the model's axes, which its
@@ -192,6 +197,16 @@ class GroundGame final : public App::Game
 	// The vehicle driven as it is drawn, or null for none.
 	const DrawnVehicle *Driven() const;
 
+	// The vehicle after the driven one, round to the first, or null for none.
+	entt::entity NextVehicle() const;
+
+	// What drives the vehicle: all the devices the driven one, or with two players the first to join
+	// that and the second the next. Nothing for one nobody drives.
+	std::optional<Input::PlayerDevice> DriverOf(entt::entity vehicle) const;
+
+	// With two players and one yet to join, whoever puts their handbrake on does.
+	void TakePlayers(const Input::InputSystem &input);
+
 	// Gets into a vehicle: the keys are its from this frame, as the world has it from its next step.
 	void GetInto(App::Shell &shell, entt::entity vehicle);
 
@@ -217,6 +232,9 @@ class GroundGame final : public App::Game
 	std::optional<RoverInput> m_input;
 	std::vector<DrawnVehicle> m_vehicles;
 	entt::entity m_driven{entt::null};
+
+	// With two players, the device of each in the order they joined; none with one.
+	std::optional<std::vector<Input::PlayerDevice>> m_players;
 
 	// The simulation time shown as the wheels were last rolled, none since a load.
 	std::optional<double> m_rolledAt;
@@ -246,7 +264,6 @@ class GroundGame final : public App::Game
 	// The hills' files, in a development build, and for how long none has been looked at, in seconds.
 	std::optional<Physics::PieceWatch> m_watch;
 	double m_unwatched{0.0};
-	Physics::FlightControls m_sent;
 
 	// The simulation time shown as the steer was last eased, none since a load.
 	std::optional<double> m_steeredAt;

@@ -36,6 +36,8 @@ What it plays:
   (`Physics::EaseSteer`, best guesses), before the command is sent, so the simulation holds nothing of it.
 - F, or the pad's Y (triangle), gets into the next vehicle, and the console's `board truck` and `board rover` into one
   by name. The one left stops.
+- With the console's `players 2` two drive, a vehicle each: the first to press A on a gamepad, or Space, has the
+  one the camera follows, and the second the next, each [read apart](ui.md#several-players). `players 1` gives it back to one.
 - Its engine is a [driven sound](audio.md#driven-sounds), an idle that gives way to the drive as it
   gathers speed (`defs/driven-sounds/rover.yaml`, its loops made by `scripts/make-sample-sounds.py`): the engine's
   independent consumer of one.
@@ -276,7 +278,7 @@ exercise. Every hook does nothing by default. These are the ones the ground samp
 | Hook | When the shell calls it | What the ground sample does |
 | --- | --- | --- |
 | `Register` | As the shell is made: the game's input actions, and what it listens for | The rover's keys and pad, and the lamp that answers the lander's landing |
-| `AddCommands` | As the shell is made | `lander` and `part`, which work the lander, `gate`, `trailer` and `wood`, and `board` and `drive`, the vehicles |
+| `AddCommands` | As the shell is made | `lander` and `part`, which work the lander, `gate`, `trailer` and `wood`, and `board`, `players` and `drive`, the vehicles |
 | `RegisterFrame` | Once the shell's frame systems are registered | Its camera system, after the shell's rigs, the walker's animation and the lander's parts, before the scene's update, as the vehicles' wheels are, the lander's landing and its lamp, and the engine of the one driven, before the shell's sound |
 | `SceneLoaded` | Each scene loaded, as it starts and as it reloads | Builds the vehicles', the walker's, the lander's, the cones', the gate's and any trailer's proxies and draws the proving ground and any wood, takes the drive context |
 | `Loaded` | A save loaded into the world | [Mends](persistence.md#a-save-and-a-changed-level) the walker's steps, named content, to what the sample has now; finds the vehicles, the walker and the lander again and takes their saved controls as the last sent |
@@ -328,6 +330,7 @@ a session over the sample's content, as the shell does, and checks that:
   drives a course, over the humps and round, its hash the same in every build; and its tyres hold less on grass;
 - W and S drive the rover, and A and D turn it, in the game's context; a gamepad's triggers and stick do by how
   far they are moved, and at rest ask for nothing;
+- two players drive a vehicle each, one gamepad pulled out stopping its own alone, and one may have the keyboard;
 - the steer takes its time to full lock and back, through centre to the other side, goes on from a save's, and
   sends nothing more once it is there;
 - the game drives the rover from the keys, and a save loaded with W held stops it once the keys are

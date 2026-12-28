@@ -685,3 +685,104 @@ TEST_CASE("Input: setup mistakes are refused at the call")
 	CHECK(bound.size() == 8);
 	CHECK(std::ranges::is_sorted(bound));
 }
+
+
+TEST_CASE("Input: each player's gamepad and the keyboard drive the same actions apart")
+{
+	InputSystem input;
+	const ActionId drive = input.DefineAction("drive", ActionType::Axis);
+	const ActionId fire = input.DefineAction("fire", ActionType::Button);
+	const ActionId look = input.DefineAction("look", ActionType::Vector);
+	input.DefineContext("arena");
+	input.Bind("arena", drive, {W, S});
+	input.Bind("arena", drive, {.input = LeftY, .scale = -1.0f, .deadZone = 0.1f});
+	input.Bind("arena", fire, {Keys::Space});
+	input.Bind("arena", fire, {Gamepad::A});
+	input.Bind("arena", look, {MouseX});
+	input.PushContext("arena");
+	CHECK(input.ConnectedPads().empty());
+
+	// Two in slots that are not the first two, as pads after a stick are; the first is fed as the one
+	// gamepad too, as the shell does.
+	const PlayerDevice first = Pad(1);
+	const PlayerDevice second = Pad(3);
+	PadState one;
+	PadState two;
+	const auto poll = [&]
+	{
+		input.SetPad(1, one);
+		input.SetPad(3, two);
+		input.SetAxis(LeftY, one.axes[1]);
+		input.SetButton(Gamepad::A, one.buttons[0]);
+		input.Poll();
+	};
+	poll();
+	one.axes[1] = -1.0f;
+	two.axes[1] = 0.55f;
+	two.buttons[0] = true;
+	input.SetButton(S, true);
+	input.AddAxisDelta(MouseX, 7.0f);
+	poll();
+	CHECK(input.ConnectedPads() == std::vector<PlayerDevice>{first, second});
+	CHECK(input.Axis(drive, first) == 1.0f);
+	CHECK(input.Axis(drive, second) == doctest::Approx(-0.5));
+	CHECK(input.Axis(drive, PlayerDevice::KeyboardMouse) == -1.0f);
+	CHECK(input.Vector(look, PlayerDevice::KeyboardMouse).x == 7.0f);
+	CHECK(input.Vector(look, first).x == 0.0f);
+
+	// Which one a button was pressed on; and a read of no one's in particular is the first's and the
+	// keyboard's, and never the second's.
+	CHECK(input.WasPressedThisFrame(fire, second));
+	CHECK_FALSE(input.IsPressed(fire, first));
+	CHECK_FALSE(input.IsPressed(fire, PlayerDevice::KeyboardMouse));
+	CHECK_FALSE(input.IsPressed(fire));
+	CHECK(input.Axis(drive) == 0.0f);
+
+	// The first held, then pulled out: released at once, and the second's press goes on as it was.
+	one.buttons[0] = true;
+	poll();
+	CHECK(input.WasPressedThisFrame(fire, first));
+	input.SetPad(1, std::nullopt);
+	input.Poll();
+	CHECK(input.WasReleasedThisFrame(fire, first));
+	CHECK(input.Axis(drive, first) == 0.0f);
+	CHECK(input.IsPressed(fire, second));
+	CHECK_FALSE(input.WasPressedThisFrame(fire, second));
+	CHECK(input.Axis(drive, second) == doctest::Approx(-0.5));
+	CHECK(input.ConnectedPads() == std::vector<PlayerDevice>{second});
+
+	// A number no gamepad has reads nothing, and one there cannot be is refused.
+	CHECK_FALSE(input.IsPressed(fire, Pad(0)));
+	CHECK_THROWS_AS(input.IsPressed(fire, Pad(kPadCount)), std::out_of_range);
+	CHECK_THROWS_AS(input.SetPad(kPadCount, one), std::out_of_range);
+}
+
+
+TEST_CASE("Input: a player's gamepad is under the contexts, the rebinding and the listening of all")
+{
+	Fixture fixture;
+	InputSystem &input = fixture.input;
+	input.Rebind("flight", fixture.fire, {{Gamepad::X}});
+	input.Bind("map", fixture.close, {Gamepad::X});
+	input.Poll();
+	PadState pad;
+	pad.buttons[2] = true;
+	input.SetPad(1, pad);
+	input.Poll();
+	CHECK(input.WasPressedThisFrame(fixture.fire, Pad(1)));
+
+	// Held as the map comes over it: the map's, and no press there.
+	input.PushContext("map");
+	input.Poll();
+	CHECK_FALSE(input.IsPressed(fixture.fire, Pad(1)));
+	CHECK(input.IsPressed(fixture.close, Pad(1)));
+	CHECK_FALSE(input.WasPressedThisFrame(fixture.close, Pad(1)));
+
+	// Nothing acts while the input system listens, which hears the one gamepad of the bindings alone.
+	input.Listen();
+	input.Poll();
+	input.Poll();
+	CHECK_FALSE(input.IsPressed(fixture.close, Pad(1)));
+	CHECK_FALSE(input.TakeHeard());
+	CHECK(input.LastUsed() == DeviceGroup::KeyboardMouse);
+}

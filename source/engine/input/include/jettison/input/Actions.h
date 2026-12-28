@@ -2,6 +2,8 @@
 
 #include <glm/vec2.hpp>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -47,6 +49,38 @@ struct HeardInput
 	friend bool operator==(const HeardInput &, const HeardInput &) = default;
 };
 
+// Whose devices an action is read from: all there are, for a game with one player, whose gamepad is the
+// first connected; or, for a game with several at one screen, those one of them holds.
+enum class PlayerDevice : std::uint8_t
+{
+	All,
+	KeyboardMouse,
+
+	// The gamepad numbered 0, the rest after it (Pad).
+	FirstPad,
+};
+
+// GLFW's joystick slots, any of which may hold a gamepad.
+inline constexpr std::uint8_t kPadCount = kJoystickCount;
+inline constexpr std::size_t kPlayerDevices =
+    static_cast<std::size_t>(PlayerDevice::FirstPad) + kPadCount;
+
+// A gamepad by its number, which it keeps while it is connected, whatever else comes and goes.
+constexpr PlayerDevice Pad(std::uint8_t number)
+{
+	return static_cast<PlayerDevice>(static_cast<std::uint8_t>(PlayerDevice::FirstPad) + number);
+}
+
+// A gamepad's readings, by the codes of Gamepad's names: an axis from -1 to 1, a trigger from 0 to 1.
+struct PadState
+{
+	static constexpr std::size_t kButtons = 15;
+	static constexpr std::size_t kAxes = 6;
+
+	std::array<bool, kButtons> buttons{};
+	std::array<float, kAxes> axes{};
+};
+
 // Main thread only.
 //
 // The platform layer feeds raw input (SetButton, SetAxis, AddAxisDelta) as it arrives, and Poll()
@@ -59,6 +93,9 @@ struct HeardInput
 // A context's bindings are its defaults (Bind, SetDefaults) unless they are overridden (Rebind, or
 // LoadBindings from the user's settings); SaveBindings writes only the overrides, so a default
 // changed in a later version still reaches a player who did not touch it.
+//
+// Several players share the actions, the bindings and the contexts, and each read names the devices of
+// the player it is for (PlayerDevice). A binding on a gamepad is then on that player's.
 //
 // Action and context names are letters, digits and underscores, since they are segments of a
 // settings key, "input.flight.throttle". Every setup call throws std::logic_error for a name
@@ -130,6 +167,14 @@ class InputSystem
 	// Relative motion, the mouse's, summed until the next poll.
 	void AddAxisDelta(InputCode input, float delta);
 
+	// The gamepad of that number as it stands, or nothing for none connected, which reads as released
+	// from the next poll. It is what Pad's reads take; those of All take SetButton's and SetAxis's, so
+	// the first gamepad is fed by them too.
+	void SetPad(std::uint8_t number, const std::optional<PadState> &state);
+
+	// The gamepads connected, by number. One plugged in or pulled out is this changing.
+	std::vector<PlayerDevice> ConnectedPads() const;
+
 	// Listens for the next key, gamepad or joystick input, for a screen that binds what the player
 	// presses; the mouse is not listened to, since the pointer works the screen. The source feeds every
 	// input while Listening, not only the bound ones. The next poll takes the readings as they stand,
@@ -159,16 +204,16 @@ class InputSystem
 	// Once per frame, before the Input phase's systems read the actions.
 	void Poll();
 
-	bool IsPressed(ActionId action) const;
+	bool IsPressed(ActionId action, PlayerDevice device = PlayerDevice::All) const;
 
-	bool WasPressedThisFrame(ActionId action) const;
+	bool WasPressedThisFrame(ActionId action, PlayerDevice device = PlayerDevice::All) const;
 
-	bool WasReleasedThisFrame(ActionId action) const;
+	bool WasReleasedThisFrame(ActionId action, PlayerDevice device = PlayerDevice::All) const;
 
 	// A button reads 1 while pressed; a vector's axis is its x.
-	float Axis(ActionId action) const;
+	float Axis(ActionId action, PlayerDevice device = PlayerDevice::All) const;
 
-	glm::vec2 Vector(ActionId action) const;
+	glm::vec2 Vector(ActionId action, PlayerDevice device = PlayerDevice::All) const;
 
 	// Under "input.<context>.<action>", in the user layer, as FormatBindings writes them; an action
 	// with no override is taken out of the layer, so one reset to its defaults stays reset.
@@ -179,13 +224,19 @@ class InputSystem
 	void LoadBindings(const Core::Config &config);
 
   private:
+	struct Reading
+	{
+		glm::vec2 value{0.0f};
+		bool pressed{false};
+		bool wasPressed{false};
+	};
 	struct ActionState
 	{
 		std::string name;
 		ActionType type;
-		glm::vec2 value{0.0f};
-		bool pressed{false};
-		bool wasPressed{false};
+
+		// By PlayerDevice.
+		std::array<Reading, kPlayerDevices> readings{};
 	};
 	// An action's bindings in a context: its defaults, and the override that replaces them if the
 	// player chose one.
@@ -231,7 +282,9 @@ class InputSystem
 
 	void Check(ActionId action, const Binding &binding) const;
 
-	float Read(InputCode input, float deadZone) const;
+	const Reading &ReadingOf(ActionId action, PlayerDevice device) const;
+
+	float Read(InputCode input, float deadZone, PlayerDevice device) const;
 
 	void ReadActions();
 
@@ -255,6 +308,7 @@ class InputSystem
 	// held through it.
 	bool m_heldThrough{false};
 	std::map<InputCode, Raw> m_raw;
+	std::array<std::optional<PadState>, kPadCount> m_pads;
 
 	DeviceGroup m_lastUsed{DeviceGroup::KeyboardMouse};
 	std::uint64_t m_revision{0};

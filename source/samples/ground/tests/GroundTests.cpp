@@ -1030,6 +1030,75 @@ TEST_CASE("Ground: the trailer and the gate are worked by the console, and drawn
 }
 
 
+TEST_CASE("Ground: two players drive a vehicle each, a gamepad each or one the keyboard")
+{
+	TestShell shell;
+	Sample::GroundGame game;
+	game.Register(shell);
+	game.SceneLoaded(shell);
+	Console::Console console;
+	game.AddCommands(console, shell);
+	const entt::registry &world = shell.world.Registry();
+	const std::vector<entt::entity> vehicles = Sample::FindVehicles(world);
+	const auto ahead = [&](std::size_t vehicle)
+	{ return -world.get<Physics::FlightControls>(vehicles[vehicle]).linear.z; };
+	constexpr std::size_t kRover = 0;
+	constexpr std::size_t kTruck = 1;
+	Input::PadState one;
+	Input::PadState two;
+	const auto frame = [&]
+	{
+		shell.input.SetPad(0, one);
+		shell.input.SetPad(1, two);
+		Frame(game, shell);
+	};
+	bool &firstA = one.buttons[Input::Gamepad::A.code];
+	bool &secondA = two.buttons[Input::Gamepad::A.code];
+	float &firstTrigger = one.axes[Input::Gamepad::RightTrigger.code];
+	float &secondTrigger = two.axes[Input::Gamepad::RightTrigger.code];
+
+	// No one drives until they join, the second gamepad here before the first.
+	console.Execute("players 2");
+	firstTrigger = 1.0f;
+	frame();
+	CHECK(ahead(kRover) == 0.0f);
+	secondA = true;
+	frame();
+	secondA = false;
+	firstA = true;
+	frame();
+	firstA = false;
+	secondTrigger = 0.55f;
+	frame();
+	CHECK(ahead(kRover) == doctest::Approx(0.5));
+	CHECK(ahead(kTruck) == 1.0f);
+
+	// One pulled out: its vehicle is let go of, and the other's goes on.
+	shell.input.SetPad(1, std::nullopt);
+	Frame(game, shell);
+	CHECK(ahead(kRover) == 0.0f);
+	CHECK(ahead(kTruck) == 1.0f);
+
+	// The seats changed: each drives the other's, the truck now the one at the helm.
+	console.Execute("board truck");
+	frame();
+	CHECK(ahead(kRover) == 1.0f);
+	CHECK(ahead(kTruck) == doctest::Approx(0.5));
+
+	// One player again: the second's vehicle stops. Then two, the keyboard first.
+	console.Execute("players 1");
+	frame();
+	CHECK(ahead(kRover) == 0.0f);
+	console.Execute("players 2");
+	shell.input.SetButton(Input::Keys::Space, true);
+	shell.input.SetButton(Input::Keys::Character('w'), true);
+	frame();
+	CHECK(ahead(kTruck) == 1.0f);
+	CHECK(ahead(kRover) == 0.0f);
+	CHECK(console.ErrorsPrinted() == 0);
+}
+
+
 TEST_CASE("Ground: the steer eases to what the keys or the stick ask, and on from a save's")
 {
 	using Input::Keys::Character;

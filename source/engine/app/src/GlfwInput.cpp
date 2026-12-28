@@ -145,6 +145,8 @@ static_assert(Input::Gamepad::RightY.code == GLFW_GAMEPAD_AXIS_RIGHT_Y);
 static_assert(Input::Gamepad::LeftTrigger.code == GLFW_GAMEPAD_AXIS_LEFT_TRIGGER);
 static_assert(Input::Gamepad::RightTrigger.code == GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER);
 static_assert(GLFW_JOYSTICK_1 == 0 && GLFW_JOYSTICK_LAST + 1 == Input::kJoystickCount);
+static_assert(Input::PadState::kButtons == GLFW_GAMEPAD_BUTTON_LAST + 1);
+static_assert(Input::PadState::kAxes == GLFW_GAMEPAD_AXIS_LAST + 1);
 
 
 bool GivenToUi(const WindowEvent &event, bool listening, std::set<int> &withheld)
@@ -429,10 +431,29 @@ void GlfwInput::Feed(
 	if (std::exchange(m_present, present) != present)
 		input.DevicesChanged();
 
-	GLFWgamepadstate gamepad{};
-	const std::optional<std::uint8_t> gamepadSlot = m_controllers ? GamepadSlot() : std::nullopt;
-	const bool hasGamepad =
-	    gamepadSlot && glfwGetGamepadState(GLFW_JOYSTICK_1 + *gamepadSlot, &gamepad) == GLFW_TRUE;
+	// Each gamepad under its slot's number, which GLFW leaves it until it is disconnected, and the
+	// first as the one gamepad of the bindings.
+	std::optional<Input::PadState> gamepad;
+	std::optional<std::uint8_t> gamepadSlot;
+	for (std::uint8_t slot = 0; slot < Input::kPadCount; ++slot)
+	{
+		std::optional<Input::PadState> pad;
+		if (GLFWgamepadstate state;
+		    m_controllers && glfwGetGamepadState(GLFW_JOYSTICK_1 + slot, &state) == GLFW_TRUE)
+		{
+			pad.emplace();
+			for (std::size_t button = 0; button < pad->buttons.size(); ++button)
+				pad->buttons[button] = state.buttons[button] == GLFW_PRESS;
+			for (std::size_t axis = 0; axis < pad->axes.size(); ++axis)
+				pad->axes[axis] = GamepadAxisReading(static_cast<int>(axis), state.axes[axis]);
+		}
+		input.SetPad(slot, pad);
+		if (pad && !gamepad)
+		{
+			gamepad = pad;
+			gamepadSlot = slot;
+		}
+	}
 	std::array<JoystickState, Input::kJoystickCount> joysticks{};
 
 	// Which slot each binding's joystick number reads: the map's answer for the devices plugged in
@@ -479,10 +500,10 @@ void GlfwInput::Feed(
 				fed.push_back({device, first + static_cast<std::int32_t>(index), number});
 		};
 		add(Input::Device::Keyboard, GLFW_KEY_SPACE, GLFW_KEY_LAST - GLFW_KEY_SPACE + 1);
-		if (hasGamepad)
+		if (gamepad)
 		{
-			add(Input::Device::GamepadButton, 0, std::size(gamepad.buttons));
-			add(Input::Device::GamepadAxis, 0, std::size(gamepad.axes));
+			add(Input::Device::GamepadButton, 0, gamepad->buttons.size());
+			add(Input::Device::GamepadAxis, 0, gamepad->axes.size());
 		}
 		for (std::uint8_t number = 0; number < Input::kJoystickCount; ++number)
 		{
@@ -516,17 +537,16 @@ void GlfwInput::Feed(
 				break;
 			case Input::Device::GamepadButton:
 			case Input::Device::GamepadAxis:
-				// A gamepad unplugged reads as released and centred, not as frozen where it was.
-				if (code.device == Input::Device::GamepadButton && code.code >= 0 &&
-				    code.code <= GLFW_GAMEPAD_BUTTON_LAST)
-					input.SetButton(code, hasGamepad && gamepad.buttons[code.code] == GLFW_PRESS);
-				else if (
-				    code.device == Input::Device::GamepadAxis && code.code >= 0 &&
-				    code.code <= GLFW_GAMEPAD_AXIS_LAST)
-					input.SetAxis(
-					    code,
-					    hasGamepad ? GamepadAxisReading(code.code, gamepad.axes[code.code]) : 0.0f);
+			{
+				// A gamepad unplugged reads as released and centred, not as frozen where it was. A
+				// negative code is past the end of both.
+				const auto index = static_cast<std::size_t>(code.code);
+				if (code.device == Input::Device::GamepadButton && index < Input::PadState::kButtons)
+					input.SetButton(code, gamepad && gamepad->buttons[index]);
+				else if (code.device == Input::Device::GamepadAxis && index < Input::PadState::kAxes)
+					input.SetAxis(code, gamepad ? gamepad->axes[index] : 0.0f);
 				break;
+			}
 			case Input::Device::JoystickAxis:
 			case Input::Device::JoystickButton:
 			{
