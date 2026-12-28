@@ -325,6 +325,43 @@ TEST_CASE("Physics: a piece whose file has changed is read again, and what stand
 }
 
 
+TEST_CASE("Physics: ground raised far over the box it was made for is found by all that looks for it")
+{
+	// Past the sphere round the old box, whose radius is some 23 m.
+	constexpr double kRaised = 60.0;
+	Field field;
+	field.world.ShowInSnapshots<Physics::Body>();
+	const std::vector<entt::entity> pieces = field.AddPieces();
+	const entt::entity crate = field.Add("crate", {8.0, 0.5, 8.0});
+	for (int step = 0; step < 120; ++step)
+		field.world.Step();
+	const double lay = field.world.Registry().get<Sim::Transform>(crate).position.y;
+	field.raised = kRaised;
+	CHECK(field.physics->RereadPiece(field.world, "piece-0"));
+	for (int step = 0; step < 120; ++step)
+		field.world.Step();
+	CHECK(
+	    std::abs(field.world.Registry().get<Sim::Transform>(crate).position.y - lay - kRaised) < 0.02);
+
+	// By the world's rays, and by a picker's, which looks at the spheres of a snapshot's bodies first.
+	const glm::dvec3 from{12.0, kRaised + 5.0, 12.0};
+	const glm::dvec3 down{0.0, -1.0, 0.0};
+	const auto cast = field.physics->CastRay(kField, from, down, 10.0);
+	REQUIRE(cast);
+	CHECK(cast->entity == pieces[0]);
+	const Physics::SnapshotPicker picker{*field.physics};
+	const Sim::Snapshot shown = Sim::Capture(field.world);
+	const auto picked = picker.CastRay(shown, shown, 0.0, kField, from, down, 10.0);
+	REQUIRE(picked);
+	CHECK(picked->entity == pieces[0]);
+
+	// And by whoever goes by how far a shape reaches, as steering does.
+	const double reach = std::sqrt((2.0 * 256.0) + ((kRaised + 1.0) * (kRaised + 1.0)));
+	CHECK(field.physics->ShapeRadius("piece-0") >= reach - 0.1);
+	CHECK(field.physics->LargestShapeRadius() == field.physics->ShapeRadius("piece-0"));
+}
+
+
 TEST_CASE("Physics: a watch reads again the pieces whose files have changed")
 {
 	const Test::Scratch scratch{"piece-watch"};

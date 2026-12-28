@@ -38,6 +38,13 @@ ShapeDefinition Outline(const ShapeDefinition &shape)
 		    field->samples, field->spacing, field->lowest, field->highest, {}, field->surfaces};
 	return outline;
 }
+
+
+// How far from its origin a piece's box reaches.
+double RadiusOf(const glm::vec3 &least, const glm::vec3 &greatest)
+{
+	return glm::length(glm::dvec3{glm::max(glm::abs(least), glm::abs(greatest))});
+}
 } // namespace
 
 
@@ -55,7 +62,7 @@ void Pieces::Define(std::string name, const glm::vec3 &least, const glm::vec3 &g
 		throw std::invalid_argument{std::format(
 		    "Physics: piece '{}' has a box from ({}, {}, {}) to ({}, {}, {}), which is none", name,
 		    least.x, least.y, least.z, greatest.x, greatest.y, greatest.z)};
-	Piece piece{name, least, greatest, glm::length(glm::dvec3{reach})};
+	Piece piece{name, least, greatest, RadiusOf(least, greatest)};
 	m_largest = std::max(m_largest, piece.radius);
 	m_pieces.emplace(std::move(name), std::move(piece));
 }
@@ -180,12 +187,18 @@ std::shared_ptr<const ShapeEntry> Pieces::Reread(Piece &piece)
 		std::rethrow_exception(load->error);
 	std::shared_ptr<const ShapeEntry> was = piece.load->entry;
 
-	// Higher or lower ground than its box was made for.
-	const JPH::Vec3 centre = load->entry->shape->GetCenterOfMass();
-	const JPH::AABox bounds = load->entry->shape->GetLocalBounds();
+	// Higher or lower ground than its box was made for: all that finds it goes by the box or the
+	// radius.
+	auto entry = std::make_shared<ShapeEntry>(*load->entry);
+	const JPH::Vec3 centre = entry->shape->GetCenterOfMass();
+	const JPH::AABox bounds = entry->shape->GetLocalBounds();
 	const std::scoped_lock lock{m_mutex};
 	piece.least = glm::min(piece.least, ToGlmFloat(centre + bounds.mMin));
 	piece.greatest = glm::max(piece.greatest, ToGlmFloat(centre + bounds.mMax));
+	piece.radius = RadiusOf(piece.least, piece.greatest);
+	m_largest = std::max(m_largest, piece.radius);
+	entry->radius = piece.radius;
+	load->entry = std::move(entry);
 	piece.load = load;
 	return was;
 }

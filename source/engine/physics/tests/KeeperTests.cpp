@@ -77,8 +77,12 @@ struct Land
 	// Runs before a piece is given, on whichever thread asks for it.
 	using Delay = std::function<void(const std::string &piece)>;
 
+	// Changes a piece as it is given.
+	using Edit = std::function<void(Physics::ShapeDefinition &ground)>;
+
 	explicit Land(
-	    bool keepers = true, double readAhead = Physics::kReadAheadSeconds, Delay delay = nullptr)
+	    bool keepers = true, double readAhead = Physics::kReadAheadSeconds, Delay delay = nullptr,
+	    Edit edit = nullptr)
 	{
 		Prepare(world);
 		physics = &Physics::PhysicsWorld::Attach(world);
@@ -86,7 +90,7 @@ struct Land
 		physics->AttachJoints(world);
 		physics->AttachPieces(
 		    world,
-		    [this, delay = std::move(delay)](const std::string &name)
+		    [this, delay = std::move(delay), edit = std::move(edit)](const std::string &name)
 		    {
 			    if (delay)
 				    delay(name);
@@ -97,6 +101,8 @@ struct Land
 			    Physics::ShapeDefinition ground = Box({kSide / 2.0, 0.5f, kSide / 2.0});
 			    ground.offset = {kSide / 2.0, -0.5f, kSide / 2.0};
 			    ground.surface = "tar";
+			    if (edit)
+				    edit(ground);
 			    return ground;
 		    });
 		if (keepers)
@@ -670,4 +676,104 @@ TEST_CASE(
 	land.Move(keeper, 50.0);
 	land.Steps(1);
 	CHECK(land.Held() == "001100");
+}
+
+
+TEST_CASE("Keepers: ground raised far over its box is held for one near where it is now")
+{
+	std::atomic<bool> raised{false};
+	Land land{
+	    true, 0.0, nullptr, [&](Physics::ShapeDefinition &ground)
+	    {
+		    if (raised)
+			    ground.offset.y += 60.0f;
+	    }};
+	const entt::entity keeper = land.AddKeeper(8.0);
+	land.Steps(1);
+	CHECK(land.Held() == "100000");
+	raised = true;
+	CHECK(land.physics->RereadPiece(land.world, "land-0"));
+
+	// 2 m over its top, and 62 over that of the one beside it.
+	land.Place(keeper).position.y = 62.0;
+	land.Steps(2);
+	CHECK(land.Held() == "100000");
+	land.Move(keeper, 200.0);
+	land.Steps(1);
+	CHECK(land.Held() == "000000");
+	land.Move(keeper, 8.0);
+	land.Steps(1);
+	CHECK(land.Held() == "100000");
+}
+
+
+TEST_CASE("Keepers: of 16 km square, those together hold four pieces at most, wherever they go")
+{
+	// Clusters as a terrain's are, and the distances the ground sample has (docs/sample-game.md).
+	constexpr int kAcross = 16;
+	constexpr double kCluster = 1024.0;
+	constexpr Keeper kPlayers{256.0, 320.0};
+	Sim::SimWorld world{kStep, 1};
+	Prepare(world);
+	Physics::PhysicsWorld &physics = Physics::PhysicsWorld::Attach(world);
+	const auto half = static_cast<float>(kCluster / 2.0);
+	physics.AttachPieces(
+	    world,
+	    [half](const std::string & /*piece*/)
+	    {
+		    Physics::ShapeDefinition ground = Box({half, 0.5f, half});
+		    ground.offset = {half, -0.5f, half};
+		    return ground;
+	    });
+	physics.AttachKeepers(world);
+	physics.DefineFrame(kLand, std::make_unique<LandModel>());
+	entt::registry &registry = world.Registry();
+	const auto add = [&](const glm::dvec3 &at)
+	{
+		const entt::entity entity = registry.create();
+		registry.emplace<Sim::Transform>(entity, Sim::Transform{at});
+		registry.emplace<Sim::InFrame>(entity, kLand);
+		return entity;
+	};
+	for (int piece = 0; piece < kAcross * kAcross; ++piece)
+	{
+		const std::string name = "cluster-" + std::to_string(piece);
+		physics.DefinePiece(name, {0.0f, -1.0f, 0.0f}, {2.0f * half, 0.0f, 2.0f * half});
+		const entt::entity ground =
+		    add({(piece % kAcross) * kCluster, 0.0, (piece / kAcross) * kCluster});
+		registry.emplace<Physics::Body>(ground, Physics::Body{BodyKind::Static, name});
+		registry.emplace<Physics::Piece>(ground);
+	}
+
+	// Four within 60 m of each other, from corner to corner on a line that meets the clusters every way
+	// there is, at 90 m/s.
+	std::vector<entt::entity> players;
+	for (int player = 0; player < 4; ++player)
+	{
+		players.push_back(add({}));
+		registry.emplace<Keeper>(players.back(), kPlayers);
+	}
+	std::size_t most = 0;
+	std::size_t inMemory = 0;
+	constexpr int kSteps = 1500;
+	for (int step = 0; step < kSteps; ++step)
+	{
+		const double along = static_cast<double>(step) / kSteps * kAcross * kCluster;
+		for (std::size_t player = 0; player < players.size(); ++player)
+		{
+			registry.get<Sim::Transform>(players[player]).position = {
+			    along + (player % 2 == 0 ? 0.0 : 60.0), 0.0,
+			    (along * 0.93) + (player < 2 ? 0.0 : 60.0)};
+			registry.get_or_emplace<Velocity>(players[player]).linear = {65.0f, 0.0f, 60.0f};
+		}
+		world.Step();
+		std::size_t held = 0;
+		for (const auto [entity, piece] : registry.view<const Physics::Piece>().each())
+			held += piece.held ? 1 : 0;
+		REQUIRE(held > 0);
+		most = std::max(most, held);
+		inMemory = std::max(inMemory, physics.Reads().loaded);
+	}
+	CHECK(most == 4);
+	CHECK(inMemory <= 4);
 }
