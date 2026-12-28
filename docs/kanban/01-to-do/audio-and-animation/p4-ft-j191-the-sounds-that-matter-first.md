@@ -22,14 +22,15 @@ When too much sounds at once, what matters most to play is heard, and the rest i
 - **Eased, and slow to change its mind**: one with a place counts for 3 dB more, and none changes more than twice a second but one the game raises.
 - **What cannot be heard is weighed together** where there are ranks, and asks for places if there is enough of it to be heard.
 - **`ranks`** in the console says who has which place, and why.
-- **What it costs** (3900X, Release, the least of 1,000, on a machine that others used, so rough), with 1,000 sounds that could all be heard: an update 47 µs of the main thread, where it was 71 with none ranked, since what rests is not placed; and 10 ms of mix 25 µs, where it was some 1,100.
+- **What it costs** (3900X, Release, the least of 1,000, the machine quiet, by the suite's [benchmark](../../../build-and-gates.md#benchmark)), with 1,000 sounds that could all be heard: an update 47 µs of the main thread, where it was 64 with none ranked, since what rests is not placed; and 10 ms of mix 25 µs, where it was some 720.
 - **The test content has no ranks**, as its hall changed with them: five and more sound at once as its tube strikes, and the mix differed by up to 40 dB under full scale. The suite has its own.
 
 ## What remains
 
-- **By ear**, the user's: the same fight with the ranks off and on, in the lane's `build/show/j191-the-sounds-that-matter`. By figures the one who threatens is 4 to 6 dB further out of the rest. Its numbers, 4, 8 and 20 places at 0, 4 and 10 dB down, are best guesses.
-- **The cost on a quiet machine**, by the suite's [benchmark](../../../build-and-gates.md#benchmark).
-
+- **By ear, the user's verdict (2026-12-28):** the sounds that matter are clearer, which a tight firefight needs, where what is heard decides who lives; but a large battle lost a fair part of its chaos. So how far it goes is the author's to say, and to change:
+  - **Many sets and not one:** each definition under `defs/sound-ranks` is a set with a name, and none is in force unless something asks.
+  - **Who asks:** a level by its name, and the game while it plays, from code and scripts and the console. One gives over to another eased, with no click and none noticed to go.
+  - **Two to begin from,** in the audio suite and the documents: a tight one, today's, and a broad one for a battle, which has more places, puts them down less, and keeps the fight's loudness.
 **Done when** of 200 sounds that could all be heard, no more hold places than the ranks have, the one a game puts first always holds one, and none changes rank more than twice a second. One that has lost its place may be mixed as it eases out: it is gone within `easeSeconds`, to a frame or two,
 and no more are easing out at once than there are places. By ear: in a fight, the one who threatens the listener is heard through it, and nothing is noticed to go.
 
