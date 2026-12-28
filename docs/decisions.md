@@ -217,6 +217,15 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   convex decomposition and no new dependency. A dock's vehicle names its file
   (`VehicleDefinition::collision`), and one holding a mesh is refused, a vehicle being dynamic.
   [Physics](physics.md#a-models-collision-shape)
+- **A terrain's clusters are cooked as the shapes Jolt built, checked before Jolt reads them** (2026-12-28, J195). Building one took 75
+  to 115 ms, four of them as a world is entered. **Cooked content only:** a save still holds nothing of Jolt's, for the reasons
+  above. Jolt's author has its restoring for trusted data, and a mod is not that, so what Jolt goes by in the bytes is checked by the
+  engine first, and another Jolt's are refused by name. A signature is no guard, since a mod need not have one. The check follows Jolt's private layout, which was
+  the case against it for saves; here it is of two shapes, held to one version by a `static_assert`, and an upgrade of Jolt cooks the files
+  again, where a player's save cannot be made again. In place of the samples, which nothing at run time reads. Rejected: the
+  samples beside them, to build from when Jolt is another, which is twice the bytes for a case the cook has already met; height fields
+  alone, since a cave's or a road's mesh is some 50 ms more in its cluster; and models' own files and convex hulls, which gain little.
+  [Physics](physics.md#parts-kept-as-jolt-built-them)
 - **Characters are bodies walked from their records, and a world attaches them** (2026-11-29, J56).
   A character is a `Body` of a fourth kind, `Character`, walked by Jolt's `CharacterVirtual` and
   followed by a kinematic body of its own, as Jolt's inner body would be, so the records, identifiers,

@@ -234,6 +234,26 @@ so the same shape is the same bytes. `ReadCollisionFile` reads one through the f
 refuses one of another kind or version, naming the path, and the game defines it as it defines any
 shape (`DefineShape`). A mesh among its parts makes it a mesh, for static and kinematic bodies only.
 
+#### Parts kept as Jolt built them
+
+A mesh or a height field may be kept as the shape Jolt built of it, Jolt's own bytes in place of its triangles or its samples
+(`ShapeDefinition::built`, made by `BuiltParts`). The cook writes a [terrain's](terrain.md#the-files) clusters so: one of 1,024 m
+a side took 75 to 115 ms of a core to build and takes some 5 to read, and is the same shape to the bit. A model's own file
+keeps its triangles, which the cook reads for its roads, and a convex hull is built in a tenth of a millisecond. A part kept so is
+some 1.4 times the size, 4.6 MB for a plain cluster against 3.2, and 2.4 against 1.6 in a pack. What still wants its heights
+asks for Jolt's, within a millimetre of those cooked (`SampleHeights`).
+
+**Jolt reads its own bytes unchecked,** and a file may be a mod's, so they are checked first (`BuiltShapes.cpp`):
+
+- The part says which Jolt built it: its version, its precision, and whether its results are the same on every platform. Another's is
+  refused by name, whatever is in it. The bits of Jolt's version that a debug build and a release build have apart are left out.
+- A height field's every place is worked out and none is read, so its measures are checked, and that it has as many bytes as they take.
+- A mesh is a tree that leads by offsets, so it is walked: each place is within its bytes and reached once, no deeper than Jolt's
+  stack; each leaf has no more triangles than Jolt unpacks, on vertices that are there, no two corners at one; and its leaves are named by as many bits as they take.
+
+A new Jolt does not compile until the checks have been read against its sources, and cooks every cluster again, as any change to the cook does.
+A save holds none of this ([determinism and saves](#determinism-and-saves)).
+
 The library function `Bake::CollisionShape` (`source/tools/collision`) bakes one from a glTF or GLB
 model; the cook
 ([J37](kanban/00-epics/geometry-and-ray-tracing/p6-ep-j37-geometry-the-cook-and-levels-of-detail.md)) calls it for every model it cooks. It reads the model through `geometry`'s
@@ -1276,8 +1296,8 @@ flags stay inside it.
 | `source/engine/physics/include/jettison/physics/Components.h` | `Body`, `BodyKind`, `Velocity`, `OnRails`, `LocalFrame`, `RunTimeFrame`, `RegisterTypes` |
 | `source/engine/physics/include/jettison/physics/Character.h` | `Character`, `CharacterControls`, `SetCharacterControls`, `CharacterControlsRefused`, `GroundState`, `CharacterState` |
 | `source/engine/physics/include/jettison/physics/Joint.h` | `Joint` and its parts, `JointDrive`, `DriveJoint` and its refusal, `JointBroken` |
-| `source/engine/physics/include/jettison/physics/Shape.h` | `ShapeDefinition`, `ShapeKind`, `HeightField` |
-| `source/engine/physics/include/jettison/physics/CollisionFile.h` | A model's collision file: `WriteCollisionFile`, `ReadCollisionFile`, `CheckCollisionShape`; `ConvexHullPoints`, Jolt's convex hull builder |
+| `source/engine/physics/include/jettison/physics/Shape.h` | `ShapeDefinition`, `ShapeKind`, `HeightField`, `BuiltShape`; `SurfaceTriangles` and `SampleHeights`, a shape as Jolt has it |
+| `source/engine/physics/include/jettison/physics/CollisionFile.h` | A model's collision file: `WriteCollisionFile`, `ReadCollisionFile`, `CheckCollisionShape`, `BuiltParts`; `ConvexHullPoints`, Jolt's convex hull builder |
 | `source/engine/physics/include/jettison/physics/Layer.h` | `LayerDefinition`: a collision layer and what it meets; `LayersMeet`, the rule over them |
 | `source/engine/physics/include/jettison/physics/Parts.h` | `PartsDefinition`, `Parts`, `PartState`, `DrivePart` and its refusal, the parts' events, `VehicleParts` |
 | `source/engine/physics/include/jettison/physics/Wheels.h` | `WheelsDefinition`, `TyreDefinition` and their parts, `Wheels`, `WheelsShown`, `WheeledVehicles`, and one wheel's functions |
@@ -1288,8 +1308,8 @@ layers and groups, capacities, the bodies drawn), `CharacterTests.cpp` (characte
 and a slope and stopped by a steeper one, carried on a turning deck the same every run, saved and
 loaded mid-walk, and refused), `CollisionFileTests.cpp` (collision files written
 and read, refused, simplified convex hulls, and bodies colliding as a file's shape where its box
-would not), `HeightFieldTests.cpp` (rays at each triangle, a crate and a ball over the join of two, holes, a world
-saved among them pinned to a state hash, and fields refused), `RoomTests.cpp` (a frame model's rails, local frames, gravity and quiet steps),
+would not, and meshes kept as Jolt built them, whole and damaged), `HeightFieldTests.cpp` (rays at each triangle, a crate and a ball over the join of two, holes, a world
+saved among them pinned to a state hash, fields refused, and fields kept as Jolt built them, whole and damaged), `RoomTests.cpp` (a frame model's rails, local frames, gravity and quiet steps),
 `JointTests.cpp` (each kind of joint, limits, motors, breaking, sleep, a machine of joints saved mid-swing and
 rewound to the bit, on any number of threads, pinned to a state hash, and saves refused),
 `PartsTests.cpp` (parts driven out, back and half way, two vehicles apart, stood on, saved half way, on

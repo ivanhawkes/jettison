@@ -44,6 +44,9 @@ phase's end starts from a list ([decisions](../../../decisions.md#build-and-plat
 - **Recording** (`app/src/Recorder.cpp`, `scripts/record-video.py`): `fopen` takes a path as Linux has it, a
   pipe's closing is `SIGPIPE` ignored and a write that fails, and the script gives the engine its pipe as
   `/dev/fd/<n>`. Windows wants `_wfopen` and a named pipe. The app suite's recorder cases use `pipe` and `/dev/full`.
+- **A terrain's cooked collision** (`physics/src/BuiltShapes.cpp`): Jolt's own bytes, numbers of fixed width with the least
+  significant byte first. Clusters cooked on Linux should read on Windows as they are, which has not been tried: cook one
+  on each and compare them. A machine of the other byte order would have to cook its own, and the file does not say which it was.
 - **Tests:** suites that make FIFOs, set POSIX permissions or name temporary directories by
   `getpid`; `devtools_alone`'s check by `/proc/self/maps`; the log and crash suites' unwritable
   paths under `/proc`; the render suite's refused and shortened Vulkan calls
