@@ -47,6 +47,8 @@ anti-aliasing and the histories of soft shadows and reflections are left out, by
   28,800,000 frames of sound, 600.000 s of each.
 - 3840 x 2160 with `--best` and sixteen samples holds 2.4 GiB on the RTX 5070 Ti, over the station kit, the polished interior and the
   ground sample.
+- **Two cards against one** (2026-12-28, the machine quiet, one run of each): twelve seconds of the ground sample at 3840 x 2160 with `--best` and eight samples, in stretches of three seconds. Both took 72 s, the RTX 5070 Ti alone 112 and
+  the RTX 5060 Ti alone 115, and the three files are the same to the byte. That the two cards are level alone is the recorder's doing ([J197](p3-ft-j197-a-recording-that-keeps-its-card-busy.md)).
 - A film of 3840 x 2160 on a screen that fills a frame of that size shows each of its columns, a pixel wide.
 
 ## What remains
@@ -55,7 +57,6 @@ On a machine with nothing else running, in a release build:
 
 - Ten minutes at 3840 x 2160 and 60 a second, seen and heard through to the end. Made on 2026-12-28 on the RTX 5060 Ti alone, of the 8 km ground, one frame a picture: 36,000 pictures and 600.000 s of
   sound, 2.2 GB, in 47 minutes beside other work, and it decodes to its end with no error. Nobody has watched it through yet.
-- Two cards against the faster one alone, timed on the same video.
 
 **Done when** a spinning truss written at 16 a frame has an even blur and a soft shadow with no grain in it; ten
 minutes at 3840 x 2160 and 60 frames a second comes out with every frame there and its sound within a frame of the
