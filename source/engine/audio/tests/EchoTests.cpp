@@ -364,7 +364,7 @@ TEST_CASE("Echoes: a clap 85 m from a cliff comes back after half a second, from
 	CHECK(right > 100.0f * left);
 
 	// All of its lows, by its way and what the cliff gives back, and little of its edge.
-	CHECK(sum == doctest::Approx(0.7 * std::numbers::sqrt2 * 2.0 / 170.0).epsilon(0.1));
+	CHECK(sum == doctest::Approx(2.0 * 0.7 * std::numbers::sqrt2 * 2.0 / 170.0).epsilon(0.1));
 	CHECK(double{right} < 0.6 * sum);
 
 	// One before the cliff comes back sooner after itself; one behind it, one beside the listener's

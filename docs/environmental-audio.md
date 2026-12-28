@@ -231,7 +231,7 @@ Each is a card of [its epic](kanban/00-epics/audio-and-animation/p4-ep-j180-envi
 | 2 | [Sounds nobody hears, rested](kanban/03-done/audio-and-animation/p4-ft-j182-sounds-nobody-hears-rested.md) | Heard by nobody, and worth most to a slow machine |
 | 2b | [The sounds that matter, first](kanban/01-to-do/audio-and-animation/p4-ft-j191-the-sounds-that-matter-first.md) | Rests what the second card would still mix, when there is too much. Added after this was written |
 | 3 | [A smoother ring of three bands](kanban/03-done/audio-and-animation/p4-ft-j183-a-smoother-ring-of-three-bands.md) | Tried, cheap, and it brings the module and its measures |
-| 4 | [Air and echoes outdoors](kanban/02-in-progress/audio-and-animation/p4-ft-j184-air-and-echoes-outdoors.md) | One number for each sound, and a few delays |
+| 4 | [Air and echoes outdoors](kanban/03-done/audio-and-animation/p4-ft-j184-air-and-echoes-outdoors.md) | One number for each sound, and a few delays |
 | 5 | [Sound by the way it takes](kanban/01-to-do/audio-and-animation/p4-ft-j185-sound-by-the-way-it-takes.md) | Stands on the doors |
 | 6 | [First reflections from the walls](kanban/01-to-do/audio-and-animation/p4-ft-j186-first-reflections-from-the-walls.md) | Subtle, and dearer than the ring |
 | 7 | [Rooms' numbers from their surfaces](kanban/01-to-do/audio-and-animation/p4-ft-j187-rooms-numbers-from-their-surfaces.md) | Saves handwork once there are many rooms |

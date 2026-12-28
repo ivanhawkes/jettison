@@ -4,7 +4,7 @@ description: 'Far sounds dull, and a cliff that answers'
 date: '2026-12-28'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-28'
     due: null
     dependencies: null
     references:
@@ -25,7 +25,6 @@ A clap across a valley is dull with distance, and comes back off the cliff.
 
 ## What remains
 
-- **The user's ear:** `build/show/outdoors`, a clap and a voice at four distances, as loud at each and as they fall off, and both 85 m from a cliff.
 - **Not yet tried:** an echo in the running game, by ear, and the costs on a quiet machine.
 
 **Done when** the loss is within 1 dB of ISO 9613-1's at 50, 100 and 300 m from 1 to 8 kHz, and a clap 85 m from a cliff comes back after 0.5 s, from its side. By ear: near and far are told apart with their volume alike.
@@ -36,6 +35,7 @@ A clap across a valley is dull with distance, and comes back off the cliff.
 
 - **Taps, not a filter that feeds itself**: a few multiplications worked out once a distance changes by 2 %, four to nine up to 100 m, of the least delay there can be. So a change is a cross-fade, and nothing can ring.
 - **No loss within 8 m**, so a cabin, a cave's chamber and a cockpit are as they were to the bit, and pay nothing.
+- **An echo is twice what its face sends back** (`kEchoLevel`), by the user's ear, 2026-12-28: "i prefer c, and it's still not particularly strong", c being the cliff's answer doubled.
 - **An echo is of the rooms' volume**, with the rings: one setting for how much the place is heard.
 - **A face is judged by how many rays about it come back to where they were sent from.** So a wood's edge is one, by its trunks, and a mast is not; level ground meets the rays aslant.
 

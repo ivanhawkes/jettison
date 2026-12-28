@@ -111,6 +111,9 @@ constexpr float kFaintestEcho = 0.003f;
 constexpr double kLeastEchoMetres = 12.0;
 constexpr double kFullEchoMetres = 17.0;
 
+// How much louder an echo is heard than what its face sends back, judged by ear.
+constexpr float kEchoLevel = 2.0f;
+
 
 std::uint32_t AbsDifference(std::uint32_t a, std::uint32_t b)
 {
@@ -1931,7 +1934,7 @@ class AudioState
 				    Share(
 				        static_cast<float>(
 				            (longer - kLeastEchoMetres) / (kFullEchoMetres - kLeastEchoMetres)));
-				level = heard * Share(volume * heard / kFaintestEcho - 1.0f);
+				level = kEchoLevel * heard * Share(volume * heard / kFaintestEcho - 1.0f);
 				if (level > 0.0f)
 					echo.delay.store(
 					    std::clamp(

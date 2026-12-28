@@ -315,9 +315,9 @@ that answers: a cliff, a hill's steep side, the trunks at a wood's edge. Level g
 
 - **How late:** by how much longer the way by the face is than the sound's own, at the speed of sound in that air. What comes less than 35 ms late is part of the sound and is left out, and from 50 ms it is heard whole.
 - **From where:** from the face's side, as dull as twice the distance to it makes it, and as the sound's own [falloff](#sources) has it over the whole way.
-- **Only loud sounds** answer: those whose echo is less than 50 dB under what they are close to (`AudioCounters::echoing`). A clap and a shout do, a step does not.
+- **Only loud sounds** answer: those of which the face sends back less than 50 dB under what they are close to (`AudioCounters::echoing`). A clap and a shout do, a step does not.
 - **Not in a room**, nor of a sound in one. In a doorway it is by the share that is outside.
-- **As loud as the [rooms'](#rooms) volume** has them, which is one setting for the sound of a place, and by the bus's volume and rules.
+- **Twice as loud as the face sends it back**, by ear (`kEchoLevel`), and as the [rooms'](#rooms) volume has it, which is one setting for the sound of a place, and by the bus's volume and rules.
 - **As one walks** an echo moves by crossing from one delay to the next over 50 ms, with no change of pitch.
 
 The rays are cast against the bodies as the frame draws them, in the frame the game picks in, as [those for occlusion](#muffling-and-occlusion) are. A game that picks in none hears no echoes, and the simulation knows nothing of it.
