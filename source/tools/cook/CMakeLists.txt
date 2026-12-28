@@ -5,7 +5,7 @@
 # implementation in Texture.cpp.
 add_library(jettison_cook_tree STATIC
 	CookLog.h CookTree.cpp CookTree.h MaterialValues.cpp MaterialValues.h MetaHuman.cpp MetaHuman.h Settings.cpp Settings.h Terrain.cpp Terrain.h
-	FarGround.cpp FarGround.h Landform.cpp Landform.h Plants.cpp Plants.h Roads.cpp Roads.h Roadside.cpp Roadside.h Texture.cpp Texture.h
+	FarGround.cpp FarGround.h Landform.cpp Landform.h Pictures.cpp Pictures.h Plants.cpp Plants.h Roads.cpp Roads.h Roadside.cpp Roadside.h Texture.cpp Texture.h
 	ThreadBudget.cpp ThreadBudget.h Watch.cpp Watch.h)
 target_include_directories(jettison_cook_tree PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 # The far ground is blended by the ground program's own arithmetic, compiled as C++ (FarGround.cpp).
@@ -29,6 +29,7 @@ if(JETTISON_BUILD_TESTS)
 	add_executable(jettison_cook_tests tests/CookTests.cpp)
 	target_compile_definitions(jettison_cook_tests PRIVATE
 		JETTISON_COOK_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
+	target_include_directories(jettison_cook_tests PRIVATE "${PROJECT_SOURCE_DIR}/assets/shaders/include")
 	target_link_libraries(jettison_cook_tests PRIVATE
 		jettison_cook_tree Jettison::Animation Jettison::Physics Jettison::Core fastgltf glm ktx openriglogic_dna stb
 		yaml-cpp::yaml-cpp jettison_test_support doctest::doctest_with_main jettison_warnings)

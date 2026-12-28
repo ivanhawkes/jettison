@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -21,6 +22,9 @@ inline constexpr std::string_view kTreePartsScene = "tree-parts";
 // A source's node of this prefix is not the tree's: its mesh is what stands far off for the mesh named
 // by the rest of its name.
 inline constexpr std::string_view kFarNodePrefix = "far-";
+
+// Where the cook writes the material of a cooked tree's pictures (docs/trees.md), by its model's path.
+std::string TreePicturesPath(std::string_view model);
 
 // Where a part stands in the tree.
 struct TreePlace

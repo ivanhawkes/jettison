@@ -53,6 +53,11 @@ std::vector<std::byte> StoreLevels(
     std::span<const TextureLevel> levels, std::string_view name,
     ColourSpace colourSpace = ColourSpace::Linear);
 
+// The same as Basis Universal UASTC, on every core and with no rate-distortion optimisation, whose
+// blocks then hang on nothing but themselves: the same bytes from any number of them.
+std::vector<std::byte> EncodeLevels(
+    std::span<const TextureLevel> levels, std::string_view name, ColourSpace colourSpace);
+
 // A square image's four channels as half floats, of one level, packed by zstd.
 std::vector<std::byte> StoreHalfFloats(
     std::span<const glm::vec4> texels, std::uint32_t side, std::string_view name);

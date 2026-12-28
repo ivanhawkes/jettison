@@ -1584,6 +1584,8 @@ TEST_CASE(
 	CHECK(branch.m_places[1].at.y == doctest::Approx(Test::kTreeBoneHeight));
 	CHECK(branch.m_places[1].scale == doctest::Approx(2.0f));
 
+	CHECK(far.m_pictures == "tree--pictures.material.yaml");
+
 	// Two triangles of half a square metre and one of two.
 	CHECK(far.m_grain == doctest::Approx(std::sqrt(2.0f)));
 }

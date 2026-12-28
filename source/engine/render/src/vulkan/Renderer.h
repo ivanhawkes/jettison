@@ -844,6 +844,10 @@ class Renderer : private GradeTables
 	// buffer.
 	void WriteInstances(FrameData &frame, const std::vector<SceneDrawCommand> &draws);
 
+	// What a tree's draw is drawn by once it is not drawn by its parts (docs/trees.md); null for any
+	// other draw, and for one drawn by its own triangles.
+	const MaterialBinding *PicturesOf(const SceneDrawCommand &draw, std::size_t drawIndex) const;
+
 	// How far what rays hit of a draw may stray from what the view draws of it, in metres, by its level
 	// or, outgoing, by the one it is changing from (RayScene::Stray).
 	float DrawStray(const SceneDrawCommand &draw, std::uint32_t drawIndex, bool outgoing) const;
@@ -1644,6 +1648,11 @@ class Renderer : private GradeTables
 	// The most pixels a unit of each model drawn with its own materials covers in the frame's draws, as
 	// the view draws it and as the cascades may.
 	std::unordered_map<const Model *, TexelPixels> m_modelPixels;
+
+	// The square a tree's picture is drawn on, none where meshlets are not drawn; and the frame's
+	// binding of the pictures of each tree among its draws.
+	std::unique_ptr<Model> m_pPictureSquare;
+	std::unordered_map<const Model *, const MaterialBinding *> m_pictures;
 
 	PassList m_passes;
 

@@ -463,6 +463,10 @@ class Model
 	std::vector<const Model *> m_parts;
 	float m_grain{0.0f};
 
+	// The material of its pictures (Geometry::TreePicturesPath), which the view draws it by far off;
+	// its own triangles are then what rays and the shadow maps have. Empty for any other model.
+	std::string m_pictures;
+
 	// Where a tree's part stands in it, once for each time; none for any other model.
 	std::vector<GpuTreePlace> m_places;
 

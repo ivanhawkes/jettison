@@ -133,6 +133,10 @@ constexpr glm::dvec2 kBreeze{3.2, 1.4};
 constexpr uint32_t kOutgoingLevel = uint32_t{1} << 31;
 constexpr uint32_t kWordBits = 32;
 
+// What a tree far off is drawn on (picture.vert).
+constexpr std::string_view kPictureSquare = "picture-square";
+constexpr std::size_t kPictureCorners = 4;
+
 // The most instances a frame's instance buffer holds: what one storage binding holds on every device.
 constexpr std::size_t kMaxFrameInstances = kMinStorageBufferRange / sizeof(GpuInstance);
 
@@ -188,6 +192,9 @@ constexpr std::uint32_t kFinishedFrameBinding = 32;
 
 // The prepass's normals' binding there, which particles.comp reads.
 constexpr std::uint32_t kPrepassNormalsBinding = 33;
+
+// And its object IDs, by which a far picture knows where it is seen (picture.frag).
+constexpr std::uint32_t kPrepassObjectsBinding = 34;
 
 // The widest blur of a soft shadow, in pixels, in a sample of a mean that takes no history: what is
 // left of the grain of its rays once that many are summed.
@@ -398,6 +405,17 @@ void Renderer::Init()
 	RegisterColourLutLoader(m_resources);
 
 	CreateLayouts();
+	if (m_meshlets)
+	{
+		// picture.vert puts its four corners where they are seen, by their indices.
+		Model::MeshLevel square{
+		    std::vector<Vertex>(kPictureCorners),
+		    std::vector<glm::vec2>(kPictureCorners),
+		    {0, 1, 2, 2, 1, 3},
+		    0.0f};
+		m_pPictureSquare = Model::FromMeshes({std::move(square)}, glm::vec3{1.0f}, kPictureSquare);
+		m_pPictureSquare->Upload(*m_pDeviceContext, std::string{kPictureSquare});
+	}
 	CreatePassList();
 	std::vector<std::string> passNames;
 	passNames.reserve(m_passes.PassCount());
@@ -624,6 +642,9 @@ void Renderer::CreateLayouts()
 	frameBindings.push_back(
 	    {kPrepassNormalsBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
 	     VK_SHADER_STAGE_COMPUTE_BIT, nullptr});
+	frameBindings.push_back(
+	    {kPrepassObjectsBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
+	     VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
 
 	// assets/shaders/include/material.glsl: the texture table, every material texture in one array
@@ -1089,6 +1110,7 @@ void Renderer::CreatePassList()
 	    {m_sceneColourResource, Usage::ColorAttachment},
 	    {m_depthResource, Usage::DepthAttachment},
 	    {m_stencilResource, Usage::StencilAttachment},
+	    {m_objectIdsResource, Usage::SampledFragment},
 	    {m_accessBlurredResource, Usage::SampledFragment},
 	    {m_shadowMapResource, Usage::SampledFragment},
 	    {m_clusterGridResource, Usage::StorageReadFragment},
@@ -1888,6 +1910,11 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	writes.push_back(image);
 	image.dstBinding = kPrepassNormalsBinding;
 	image.pImageInfo = &prepassNormals;
+	writes.push_back(image);
+	const VkDescriptorImageInfo prepassObjects{
+	    m_outputSampler, m_targets.objectIds.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	image.dstBinding = kPrepassObjectsBinding;
+	image.pImageInfo = &prepassObjects;
 	writes.push_back(image);
 	if (m_rayShadows)
 	{
@@ -3753,6 +3780,15 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 					     nearest(draw.bounds)});
 			if (inParts && m_drawLevelFades[drawIndex] <= 0.0f)
 				continue;
+			if (const MaterialBinding *pPictures = PicturesOf(draw, drawIndex))
+			{
+				inputs.push_back(
+				    {{m_pPictureSquare.get(), 0, pPictures, stencil, BatchPrimitives::All, false,
+				      draw.mirrored},
+				     static_cast<std::uint32_t>(drawIndex),
+				     nearest(draw.bounds)});
+				continue;
+			}
 			inputs.push_back(
 			    {{draw.model, lodOf(drawIndex), material, stencil,
 			      split(passes, BatchPrimitives::Opaque), m_drawMeshlets[drawIndex], draw.mirrored},
@@ -3977,11 +4013,22 @@ void Renderer::WriteInstances(FrameData &frame, const std::vector<SceneDrawComma
 }
 
 
+const MaterialBinding *Renderer::PicturesOf(const SceneDrawCommand &draw, std::size_t drawIndex) const
+{
+	// Not one with an outline, whose shape is marked in the stencil, which a picture does not write.
+	if (m_pictures.empty() || draw.model->m_pictures.empty() || !m_drawMeshlets[drawIndex] ||
+	    m_drawMaterials[drawIndex] != nullptr || draw.stencil != 0)
+		return nullptr;
+	const auto found = m_pictures.find(draw.model);
+	return found != m_pictures.end() ? found->second : nullptr;
+}
+
+
 float Renderer::DrawStray(const SceneDrawCommand &draw, std::uint32_t drawIndex, bool outgoing) const
 {
-	// A tree's parts are not traced: rays meet the one mesh it is far off, whose leaves are as far from
-	// theirs as they are large.
-	if (outgoing && m_drawMeshlets[drawIndex])
+	// Neither a tree's parts nor its pictures are traced: rays meet the one mesh made of it, whose
+	// leaves are as far from theirs as they are large.
+	if (m_drawMeshlets[drawIndex] && (outgoing || PicturesOf(draw, drawIndex) != nullptr))
 		return draw.model->m_grain * static_cast<float>(draw.scale);
 	std::optional<std::uint32_t> drawnLod;
 	if (!m_drawMeshlets[drawIndex])
@@ -4428,6 +4475,7 @@ void Renderer::WriteMaterials(
 	    static_cast<double>(m_pSwapchain->GetExtents().height));
 	m_drawMaterials.assign(draws.size(), nullptr);
 	m_modelPixels.clear();
+	m_pictures.clear();
 	std::vector<std::size_t> coming;
 	for (std::size_t drawIndex = 0; drawIndex < draws.size(); ++drawIndex)
 	{
@@ -4509,6 +4557,10 @@ void Renderer::WriteMaterials(
 		m_pMaterials->EnsureModel(*model, time, m_materialParameters, pixels.view, pixels.cast);
 		for (const Model *pPart : model->m_parts)
 			m_pMaterials->EnsureModel(*pPart, time, m_materialParameters, pixels.view, pixels.cast);
+		if (m_pPictureSquare != nullptr && !model->m_pictures.empty())
+			if (const MaterialBinding *pPictures = m_pMaterials->Resolve(
+			        model->m_pictures, *m_pPictureSquare, time, m_materialParameters, pixels.view))
+				m_pictures.emplace(model, pPictures);
 		slot = model;
 	}
 	const VkExtent2D extent = m_pSwapchain->GetExtents();

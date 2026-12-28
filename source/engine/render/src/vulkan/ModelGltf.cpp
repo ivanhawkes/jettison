@@ -406,7 +406,10 @@ std::unique_ptr<ModelSet> ModelSet::FromGltf(const Geometry::GltfFile &file)
 		pSet->meshes[whole]->m_parts.push_back(&model);
 	}
 	if (!tree.empty())
+	{
 		pSet->meshes[whole]->MeasureGrain();
+		pSet->meshes[whole]->m_pictures = Geometry::TreePicturesPath(path);
+	}
 
 	// Each authored level knows its group, so a draw of it finds the level its group is drawn at
 	// without the set: every member's mesh is drawn by its node alone (Geometry::FindLevelGroups).

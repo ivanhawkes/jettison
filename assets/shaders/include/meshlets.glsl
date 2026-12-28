@@ -11,6 +11,8 @@
 #ifndef JETTISON_MESHLETS_GLSL
 #define JETTISON_MESHLETS_GLSL
 
+#include "tree_wind.glsl"
+
 // A page's stream table: the sets' places, then the position, the normal and the tangent.
 const uint kMeshletPageStreams = 2u * kVertexSets + 3u;
 const uint kMeshletPositionStream = 2u * kVertexSets;
@@ -142,21 +144,6 @@ vec4 TurnOf(TreePlace place)
 vec3 Turned(vec4 turn, vec3 direction)
 {
 	return direction + 2.0 * cross(turn.xyz, cross(turn.xyz, direction) + turn.w * direction);
-}
-
-// How many pixels a metre is at a tree where it begins to sway, and where it sways whole: there the top of one is
-// carried some three of them.
-const float kTreeSwaysFrom = 15.0;
-const float kTreeSwaysWhole = 30.0;
-
-// The wind at the tree the transform puts in render space.
-TreeWind WindAtTree(mat4 model, Wind wind)
-{
-	float pixels = abs(frame.projection[1][1]) * frame.clusterTile.w * 0.5 / max(length(model[3].xyz), 0.01);
-
-	// Its turn about its trunk sets it apart from its neighbours.
-	float own = 3.1 * model[0].x + 2.3 * model[0].z;
-	return TreeWindAt(model[3].xz, own, smoothstep(kTreeSwaysFrom, kTreeSwaysWhole, pixels), wind);
 }
 
 // A way or a distance in render space along the axes of a transform of one scale, and in its metres.

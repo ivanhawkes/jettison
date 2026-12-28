@@ -19,6 +19,7 @@
 #include <utility>
 
 #include <jettison/geometry/TextureMap.h>
+#include <jettison/jobs/WorkerPool.h>
 
 namespace Jettison::Cook
 {
@@ -40,6 +41,10 @@ constexpr int kRgbaChannels = 4;
 
 // How hard stored levels are packed: a tile's weights, mostly one material's, take 10 ms so.
 constexpr std::uint32_t kStoredZstdLevel = 9;
+
+// And of what is encoded on every core, which would otherwise wait for it: 19 takes some four times as
+// long for a twentieth less.
+constexpr std::uint32_t kQuickZstdLevel = 12;
 
 // A 16-bit sample's largest value, and the byte's, for rounding one to the other.
 constexpr std::uint32_t kWordLargest = 65535;
@@ -225,7 +230,39 @@ void StartEncoder()
 		    Check(ktxTexture2_CompressBasisEx(pTexture.get(), &params), kName, "UASTC encoding");
 	    });
 }
+
+
+std::vector<std::byte> Encoded(
+    std::span<const TextureLevel> levels, int channels, std::string_view name, ColourSpace colourSpace,
+    const TextureSettings &settings, std::uint32_t threads = 1)
+{
+	const TexturePointer pTexture = Make(levels, Format(channels, colourSpace), name, colourSpace);
+	// One thread, and RDO on one too, which libktx documents as what makes the encoding deterministic.
+	ktxBasisParams params{};
+	params.structSize = sizeof params;
+	params.uastc = KTX_TRUE;
+	params.threadCount = threads;
+	params.uastcFlags = settings.quality;
+	params.uastcRDO = settings.rdo ? KTX_TRUE : KTX_FALSE;
+	params.uastcRDONoMultithreading = KTX_TRUE;
+
+	StartEncoder();
+	Check(ktxTexture2_CompressBasisEx(pTexture.get(), &params), name, "UASTC encoding");
+	return Written(*pTexture, name, settings.zstdLevel);
+}
 } // namespace
+
+
+std::vector<std::byte> EncodeLevels(
+    std::span<const TextureLevel> levels, std::string_view name, ColourSpace colourSpace)
+{
+	TextureSettings settings;
+	settings.rdo = false;
+	settings.zstdLevel = kQuickZstdLevel;
+	return Encoded(
+	    levels, kRgbaChannels, name, colourSpace, settings,
+	    static_cast<std::uint32_t>(Jobs::WorkerPool::DefaultThreads()));
+}
 
 
 std::vector<std::byte> StoreLevels(
@@ -303,19 +340,7 @@ std::vector<std::byte> EncodeTexture(
 			levels.push_back({level.width, level.height, std::move(level.pixels)});
 	}
 
-	const TexturePointer pTexture = Make(levels, Format(channels, colourSpace), name, colourSpace);
-	// One thread, and RDO on one too, which libktx documents as what makes the encoding deterministic.
-	ktxBasisParams params{};
-	params.structSize = sizeof params;
-	params.uastc = KTX_TRUE;
-	params.threadCount = 1;
-	params.uastcFlags = settings.quality;
-	params.uastcRDO = settings.rdo ? KTX_TRUE : KTX_FALSE;
-	params.uastcRDONoMultithreading = KTX_TRUE;
-
-	StartEncoder();
-	Check(ktxTexture2_CompressBasisEx(pTexture.get(), &params), name, "UASTC encoding");
-	return Written(*pTexture, name, settings.zstdLevel);
+	return Encoded(levels, channels, name, colourSpace, settings);
 }
 
 

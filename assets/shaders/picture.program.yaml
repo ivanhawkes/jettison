@@ -1,0 +1,28 @@
+# picture.frag, with picture.vert: Geometry::ProgramDefinition (geometry/Material.h). What the cook drew of a tree from
+# all round it (docs/rendering.md, "Pictures of trees"), which writes the material: none is written by hand.
+version: 1
+fades: true
+streams: true
+doubleSided: true
+laysDepth: true
+parameters:
+  # xyz: the middle of the ball it is drawn within, in the tree's own space, w: its radius, in metres.
+  - name: ball
+    default: [0, 0, 0, 1]
+  # xyz: half of its bounds about that middle, in metres.
+  - name: box
+    default: [1, 1, 1, 0]
+  # x: one over the metres all the pictures of a side cover, y: the pictures a side, z: the texels a side
+  # of one, w: their levels.
+  - name: grid
+    default: [0.0625, 8, 512, 7]
+  # x: a leaf's roughness, y: the rest's, z: the share of the sun's light that comes through a leaf.
+  - name: leaf
+    default: [0.6, 0.8, 0.5, 0]
+textures:
+  - name: colour
+    fallback: White
+    repeats: grid
+  - name: surface
+    fallback: White
+    repeats: grid

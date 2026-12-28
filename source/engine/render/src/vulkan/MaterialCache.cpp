@@ -613,6 +613,11 @@ MaterialCache::Binding MaterialCache::Pipelines(
 	for (std::size_t bit = 0; bit < definition.variants.size(); ++bit)
 		if (definition.variants[bit].blend == Geometry::ProgramBlend::Masked)
 			drawn &= ~(1u << bit);
+	if (definition.laysDepth)
+	{
+		state.depthCompare = VK_COMPARE_OP_GREATER_OR_EQUAL;
+		state.stencilTest = false;
+	}
 	binding.pipeline = ask({name, state, m_sceneLayout, drawn, true});
 	binding.rayPipeline = program.rayVariant ? ask({rayName, state, m_rayLayout, drawn, true, mirrors})
 	                                         : binding.pipeline;
@@ -658,7 +663,8 @@ MaterialCache::Binding MaterialCache::Pipelines(
 		return binding;
 	}
 	if (binding.doubleSided)
-		binding.prepassPipeline = ask({kPrepassProgram, prepass, m_sceneLayout});
+		binding.prepassPipeline = ask(
+		    {definition.laysDepth ? name + kPrepassSuffix : kPrepassProgram, prepass, m_sceneLayout});
 	if (m_meshlets && m_pipelines.HasMeshStage(name))
 	{
 		RenderState meshlets = state;

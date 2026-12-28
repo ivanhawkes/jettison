@@ -71,6 +71,10 @@ inline constexpr const char *kGlossyVariantSuffix = "_glossy";
 // The depth prepass's program, which lays down each surface's motion too.
 inline constexpr const char *kPrepassProgram = "depth_prepass";
 
+// What the name of the prepass of a program that lays its own depth adds to the program's
+// (Geometry::ProgramDefinition::laysDepth).
+inline constexpr const char *kPrepassSuffix = "_prepass";
+
 // The program whose task stage every meshlet program has: shaders/meshlet.task.spv.
 inline constexpr const char *kMeshletTaskProgram = "meshlet";
 

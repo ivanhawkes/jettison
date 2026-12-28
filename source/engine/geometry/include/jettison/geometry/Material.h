@@ -140,6 +140,11 @@ struct ProgramDefinition
 	// Its surfaces' back faces are drawn, as glass's are, so a canopy is seen from inside; otherwise a
 	// material's are culled unless a variant it uses is double-sided (DoubleSided).
 	bool doubleSided{false};
+
+	// Its geometry stands before what is seen of it, whose depth a prepass of its own lays
+	// (<program>_prepass); it is then lit where its object is the one the prepass left, and marks no
+	// stencil.
+	bool laysDepth{false};
 	ProgramHit hit{ProgramHit::Plain};
 	std::vector<ProgramParameter> parameters;
 	std::vector<ProgramTexture> textures;

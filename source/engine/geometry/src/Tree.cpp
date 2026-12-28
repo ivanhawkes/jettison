@@ -333,6 +333,12 @@ std::vector<std::byte> WriteTree(const GltfFile &source)
 }
 
 
+std::string TreePicturesPath(std::string_view model)
+{
+	return std::format("{}--pictures.material.yaml", model.substr(0, model.rfind('.')));
+}
+
+
 std::vector<TreePart> ReadTree(const GltfFile &file)
 {
 	const fastgltf::Asset &asset = file.Asset();

@@ -43,6 +43,7 @@
 #include "CookTree.h"
 #include "FarGround.h"
 #include "MetaHuman.h"
+#include "Pictures.h"
 #include "Roadside.h"
 #include "Terrain.h"
 #include "Texture.h"
@@ -58,6 +59,7 @@
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/geometry/Opacity.h>
 #include <jettison/geometry/Terrain.h>
+#include <jettison/geometry/Tree.h>
 #include <jettison/math/Colour.h>
 #include <jettison/physics/CollisionFile.h>
 #include <jettison/physics/PhysicsWorld.h>
@@ -67,9 +69,16 @@
 #include <jettison/sim/Snapshot.h>
 #include <jettison/test/Checks.h>
 #include <jettison/test/LogCapture.h>
+#include <jettison/test/TreeSource.h>
 
 using namespace Jettison;
 namespace fs = std::filesystem;
+
+namespace Frames
+{
+using namespace glm;
+#include "picture_frames.glsl"
+} // namespace Frames
 
 namespace
 {
@@ -5174,4 +5183,90 @@ TEST_CASE("The cook refuses a terrain it cannot make, and keeps what it last mad
 	unknown.replace(unknown.find("grass"), 5, "slate");
 	WriteText(source, unknown);
 	CHECK(refusal().find("slate") != std::string::npos);
+}
+
+TEST_CASE(
+    "A tree's pictures are the same bytes whatever the threads, and cover from a side what its parts "
+    "do")
+{
+	const auto source = Geometry::GltfFile::Parse(Test::MakeTree("far-branch"), "tree.glb");
+	const auto tree = Geometry::GltfFile::Parse(Geometry::WriteTree(*source), "tree.glb");
+	constexpr std::uint32_t kAcross = 4;
+	constexpr std::uint32_t kSide = 128;
+	const std::vector<Cook::PictureMaterial> materials{
+	    {{{1, 1, {255, 255, 255, 255}}}, glm::vec3{1.0f}, true}};
+	Cook::ThreadBudget alone{0};
+	Cook::ThreadBudget threads{7};
+	const Cook::Pictures pictures = Cook::DrawPictures(
+	    *tree, materials, kAcross, kSide, std::bind_front(&Cook::ThreadBudget::ParallelFor, &alone));
+	const Cook::Pictures again = Cook::DrawPictures(
+	    *tree, materials, kAcross, kSide, std::bind_front(&Cook::ThreadBudget::ParallelFor, &threads));
+	REQUIRE(pictures.colour.size() == again.colour.size());
+	for (std::size_t level = 0; level < pictures.colour.size(); ++level)
+	{
+		CHECK(pictures.colour[level].pixels == again.colour[level].pixels);
+		CHECK(pictures.surface[level].pixels == again.surface[level].pixels);
+	}
+	CHECK(
+	    Cook::EncodeLevels(pictures.surface, "surface", Cook::ColourSpace::Linear) ==
+	    Cook::EncodeLevels(again.surface, "surface", Cook::ColourSpace::Linear));
+
+	// From along +z, where the trunk's triangle, the low branch's two and the high one's, twice as
+	// large, stand apart from each other and face who looks.
+	constexpr glm::uvec2 kCell{kAcross - 1, 0};
+	REQUIRE(glm::distance(Frames::PictureWay(kCell, kAcross), glm::vec3{0.0f, 0.0f, 1.0f}) < 1e-5f);
+	constexpr double kSeen = 0.5 + 0.5 + 2.0;
+	std::uint32_t side = kSide;
+	for (const Cook::TextureLevel &level : pictures.colour)
+	{
+		std::size_t covered = 0;
+		for (std::uint32_t y = 0; y < side; ++y)
+			for (std::uint32_t x = 0; x < side; ++x)
+				if (level.pixels
+				        [(4 * ((((kCell.y * side) + y) * level.width) + (kCell.x * side) + x)) + 3] !=
+				    0)
+					++covered;
+		const double texel = 2.0 * pictures.radius / side;
+		CAPTURE(side);
+		CHECK(
+		    static_cast<double>(covered) * texel * texel == doctest::Approx(kSeen).epsilon(4.0 / side));
+		side /= 2;
+	}
+}
+
+TEST_CASE("A far tree is seen by the three pictures round the way it is seen from, by how near each is")
+{
+	constexpr float kAcross = 16.0f;
+	for (float row = 0.0f; row < kAcross; ++row)
+		for (float column = 0.0f; column < kAcross; ++column)
+		{
+			// A picture's own way has it alone.
+			const glm::vec2 cell{column, row};
+			const glm::vec2 place = Frames::PicturePlace(Frames::PictureWay(cell, kAcross), kAcross);
+			CHECK(glm::distance(place, cell) < 1e-4f);
+			const Frames::PictureCells cells = Frames::PictureCellsAt(cell, kAcross);
+			const float own = (cells.first == cell ? cells.shares.x : 0.0f) +
+			                  (cells.second == cell ? cells.shares.y : 0.0f) +
+			                  (cells.third == cell ? cells.shares.z : 0.0f);
+			CHECK(own == doctest::Approx(1.0f));
+		}
+	for (const glm::vec3 way :
+	     {glm::vec3{0.3f, 0.5f, 0.7f}, glm::vec3{-0.9f, 0.1f, 0.2f}, glm::vec3{0.1f, 0.9f, -0.3f}})
+	{
+		const glm::vec2 place = Frames::PicturePlace(glm::normalize(way), kAcross);
+		const Frames::PictureCells cells = Frames::PictureCellsAt(place, kAcross);
+		CHECK(cells.shares.x + cells.shares.y + cells.shares.z == doctest::Approx(1.0f));
+		CHECK(glm::all(glm::greaterThanEqual(cells.shares, glm::vec3{0.0f})));
+		CHECK(
+		    glm::distance(
+		        (cells.first * cells.shares.x) + (cells.second * cells.shares.y) +
+		            (cells.third * cells.shares.z),
+		        place) < 1e-4f);
+	}
+
+	// From under the horizon it is the horizon's.
+	CHECK(
+	    glm::distance(
+	        Frames::PicturePlace(glm::normalize(glm::vec3{1.0f, -0.5f, 0.0f}), kAcross),
+	        Frames::PicturePlace(glm::vec3{1.0f, 0.0f, 0.0f}, kAcross)) < 1e-4f);
 }

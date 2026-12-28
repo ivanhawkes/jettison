@@ -241,9 +241,13 @@ void ModelCache::ReleaseStoodInFor()
 	{
 		for (const std::unique_ptr<Model> &pModel : set.meshes)
 			if (pModel)
+			{
 				for (const ModelPrimitive &primitive : pModel->m_primitives)
 					if (!primitive.material.empty())
 						function(primitive.material);
+				if (!pModel->m_pictures.empty())
+					function(pModel->m_pictures);
+			}
 	};
 	const std::size_t released = std::erase_if(
 	    m_files,

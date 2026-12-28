@@ -31,6 +31,7 @@
 #include "Landform.h"
 #include "MaterialValues.h"
 #include "MetaHuman.h"
+#include "Pictures.h"
 #include "Plants.h"
 #include "Roadside.h"
 #include "Settings.h"
@@ -187,6 +188,14 @@ constexpr std::string_view kNormalSlot = "normal";
 // strip is broken away by.
 constexpr std::string_view kGroundParameter = "ground";
 constexpr std::string_view kCutParameter = "alphaTest";
+
+// What a material lets through of the sun, by which it is a leaf's (mesh.program.yaml).
+constexpr std::string_view kThroughParameter = "through";
+
+// The pictures of a tree far off, along a side of the square of them, and the texels along a side of
+// one (docs/trees.md, "Pictures").
+constexpr std::uint32_t kPicturesAcross = 16;
+constexpr std::uint32_t kPictureSide = 256;
 
 // The skin parameter (mesh.program.yaml): its radii and, fourth, its weight.
 constexpr std::string_view kSkinParameter = "skin";
@@ -953,6 +962,7 @@ class TreeCook
 		}
 		ProcessAll(WithoutClashes(std::move(others), models));
 		CookOpacities();
+		CookPictures();
 		for (const Source &source : sources)
 			if (source.kind == Kind::Terrain)
 				CookTerrain(source);
@@ -1740,8 +1750,9 @@ class TreeCook
 	}
 
 
-	// One thing a terrain is cooked to, a source of its own in the record by its first output, so that
-	// a change to the ground cooks again only what is made from the samples it changed.
+	// One thing a terrain is cooked to, or a tree besides its model, a source of its own in the record
+	// by its first output, so that a change to the ground cooks again only what is made from the
+	// samples it changed.
 	struct TerrainPiece
 	{
 		std::vector<std::string> outputs;
@@ -1753,6 +1764,138 @@ class TreeCook
 		// It is made of what the others write.
 		bool last{false};
 	};
+
+
+	// The pictures of each tree (DrawPictures), once every material and texture is cooked. One after
+	// another, as each takes every thread there is.
+	void CookPictures()
+	{
+		std::vector<std::pair<std::string, const RecordEntry *>> trees;
+		for (const auto &[path, entry] : m_next.sources)
+			if (Geometry::IsGltf(path) && m_present.contains(path) &&
+			    ReadSettings(LayersFor(path)).tree)
+				trees.emplace_back(path, &entry);
+		std::vector<Outcome> outcomes;
+		std::vector<Source> sources;
+		for (const auto &[path, pEntry] : trees)
+		{
+			const TerrainPiece piece = PicturesPiece(path, *pEntry);
+			outcomes.push_back(CookPiece(piece));
+			sources.push_back({piece.outputs.front(), Kind::Model, piece.outputs});
+		}
+		for (std::size_t index = 0; index < sources.size(); ++index)
+			Take(sources[index], outcomes[index]);
+	}
+
+
+	// A material's part in its tree's pictures: its colour, with no texture where that is another
+	// mount's, and what of its light the picture program takes for all that is like it.
+	struct PictureSurface
+	{
+		PictureMaterial material;
+		float roughness{0.0f};
+		float through{0.0f};
+	};
+
+
+	PictureSurface PictureSurfaceOf(const std::string &path, std::uint64_t &key) const
+	{
+		const Bytes bytes = Core::ReadFile(m_output / path);
+		key = Core::HashCombine(key, Core::Fnv1a64(bytes));
+		const Geometry::MaterialDefinition definition =
+		    Geometry::ReadMaterial(Core::AsText(bytes), path);
+		const auto value = [&](std::string_view name, const glm::vec4 &none)
+		{
+			const auto found =
+			    std::ranges::find(definition.parameters, name, &Geometry::MaterialParameter::name);
+			return found != definition.parameters.end() ? found->value : none;
+		};
+		const auto levels = [&](std::string_view slot) -> std::vector<TextureLevel>
+		{
+			const auto found =
+			    std::ranges::find(definition.textures, slot, &Geometry::MaterialTexture::slot);
+			if (found == definition.textures.end() || !StaysWithin(found->path) ||
+			    !found->path.ends_with(kTextureOutputExtension))
+				return {};
+			const std::optional<Bytes> texture = Core::TryReadFile(m_output / found->path);
+			if (!texture)
+				return {};
+			key = Core::HashCombine(key, Core::Fnv1a64(*texture));
+			return ColourLevels(*texture, found->path);
+		};
+		PictureSurface surface;
+		surface.through = value(kThroughParameter, glm::vec4{0.0f}).x;
+		surface.material.leaf = surface.through > 0.0f;
+		surface.material.tint = glm::vec3{value("baseColor", glm::vec4{1.0f})};
+		surface.material.colour = levels("baseColor");
+		constexpr std::uint8_t kFull = 255;
+		if (surface.material.colour.empty())
+			surface.material.colour.push_back({1, 1, {kFull, kFull, kFull, kFull}});
+
+		// The mean of its map is its coarsest level's.
+		surface.roughness = value("metallicRoughness", glm::vec4{0.0f, 1.0f, 0.0f, 0.0f}).y;
+		if (const std::vector<TextureLevel> orm = levels("orm"); !orm.empty())
+			surface.roughness *= static_cast<float>(orm.back().pixels[1]) / float{kFull};
+		return surface;
+	}
+
+
+	TerrainPiece PicturesPiece(const std::string &path, const RecordEntry &model) const
+	{
+		const std::string &glb = model.outputs.front();
+		const std::string material = Geometry::TreePicturesPath(glb);
+		const std::string name = material.substr(0, material.size() - kMaterialExtension.size());
+		const std::string colour = std::format("{}-color{}", name, kTextureOutputExtension);
+		const std::string surface = std::format("{}-surface{}", name, kTextureOutputExtension);
+		std::uint64_t key = Core::HashCombine(Core::Fnv1a64(material), Core::Fnv1a64(model.key));
+		auto pSurfaces = std::make_shared<std::vector<PictureSurface>>();
+		const auto pCooked = Geometry::GltfFile::Parse(Core::ReadFile(m_output / glb), glb);
+		for (std::size_t index = 0; index < pCooked->Asset().materials.size(); ++index)
+			pSurfaces->push_back(PictureSurfaceOf(pCooked->LibraryMaterial(index), key));
+		return {
+		    {material, colour, surface},
+		    key,
+		    [this, path, glb, material, colour, surface, pSurfaces](const std::string & /*key*/)
+		    {
+			    const auto pSource = Geometry::GltfFile::Parse(
+			        Core::ReadFile(m_source / path), path, (m_source / path).parent_path());
+			    std::vector<PictureMaterial> materials;
+			    float leafRoughness = 1.0f;
+			    float restRoughness = 1.0f;
+			    float through = 0.0f;
+			    for (const PictureSurface &each : *pSurfaces)
+			    {
+				    materials.push_back(each.material);
+				    (each.material.leaf ? leafRoughness : restRoughness) = each.roughness;
+				    through = std::max(through, each.through);
+			    }
+			    ThreadBudget threads{Jobs::WorkerPool::DefaultThreads()};
+			    const Pictures pictures = DrawPictures(
+			        *Geometry::GltfFile::Parse(Geometry::WriteTree(*pSource), glb), materials,
+			        kPicturesAcross, kPictureSide,
+			        std::bind_front(&ThreadBudget::ParallelFor, &threads));
+			    Core::WriteFileDurably(
+			        m_output / colour, EncodeLevels(pictures.colour, colour, ColourSpace::Srgb));
+			    Core::WriteFileDurably(
+			        m_output / surface, EncodeLevels(pictures.surface, surface, ColourSpace::Linear));
+			    Core::WriteFileDurably(
+			        m_output / material,
+			        Core::AsBytes(
+			            std::format(
+			                "version: 1\nprogram: picture\nparameters:\n"
+			                "  - {{name: ball, value: [{}, {}, {}, {}]}}\n"
+			                "  - {{name: box, value: [{}, {}, {}, 0]}}\n"
+			                "  - {{name: grid, value: [{}, {}, {}, {}]}}\n"
+			                "  - {{name: leaf, value: [{}, {}, {}, 0]}}\n"
+			                "textures:\n  - {{slot: colour, path: {}}}\n  - {{slot: surface, path: "
+			                "{}}}\n",
+			                pictures.middle.x, pictures.middle.y, pictures.middle.z, pictures.radius,
+			                pictures.half.x, pictures.half.y, pictures.half.z,
+			                1.0f / (static_cast<float>(kPicturesAcross) * 2.0f * pictures.radius),
+			                kPicturesAcross, kPictureSide, pictures.colour.size(), leafRoughness,
+			                restRoughness, through, colour, surface)));
+		    }};
+	}
 
 
 	// Each tile's model from its own samples and those round them, its material and the textures of its
@@ -3251,7 +3394,7 @@ class TreeCook
 			{
 				if (m_present.contains(output))
 					throw std::runtime_error(
-					    std::format("{}: the cook makes a file of that name for a terrain", output));
+					    std::format("{}: the cook makes a file of that name", output));
 				if (const auto link = LinkWithin(m_output, output))
 					throw std::runtime_error(
 					    std::format(
