@@ -20,7 +20,7 @@ A grid of probes in a room, each holding the light that arrives there from every
 
 - **One way in, first.** The sky's cubes are read directly in several places in `lighting.glsl` and
   `reflections.glsl`. They come to go through one function of a point and a direction, with every picture the same to
-  the byte. The rest stands on it.
+  the byte. The rest stands on it, and so does [a wood's own light](p4-ft-j177-a-woods-own-light.md), which may make it first.
 - **A probe volume** is an entity: a box and a spacing. Outside every volume the sky serves, as now, and one gives way
   to the next over a margin.
 - **Each probe** holds the light arriving and how far off the walls are, so light does not leak through them. To read

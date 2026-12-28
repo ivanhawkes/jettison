@@ -24,7 +24,8 @@ The probes' light worked out again a little each frame, so it follows the lamps,
 - **More than one bounce** for nothing more, as a hit reads the probes itself.
 - **Moving things** are seen by the rays; a probe a door or a crate swallows is left out.
 - **Two levels**, by the rays a frame, with a target set before building; a best guess is 1 ms at 1440p on the 5060 Ti
-  for the everyday one.
+  for the everyday one. In a wood a ray whose hit is lit takes some 2.4 ns on that card, so a million are 2.4 ms
+  ([measured](../../../forest-light.md#what-was-tried)); probes stay indoors, and a wood has [its own way](p4-ft-j177-a-woods-own-light.md).
 
 **Done when** a lamp switched off darkens the room within half a second with no flicker; a door opened lets light in;
 the walls are still in a still scene; and both levels are measured.

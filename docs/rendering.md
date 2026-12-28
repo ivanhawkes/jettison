@@ -2586,7 +2586,8 @@ A [tree](trees.md#a-trees-file) is one draw on the CPU, of the one mesh it is fa
   apart from its neighbours. The last frame's place is the same rule with the last frame's wind. A meshlet is culled where the wind has it, its bounds let out by the most it is stretched (`TreeSlack`). It sways from
   15 pixels a metre and whole from 30, some 80 and 40 m off at 1440p. Rays meet it at rest, so its shadow is still where they trace it.
 - **Light through a leaf.** A material's `through` is the share of the sun's light that comes through it (`include/through.glsl`, which a plant's is by too): seen against the
-  sun it is brighter by that, and does not mirror the sun behind it. Lamps do not shine through one yet ([J133e](kanban/01-to-do/rendering/p4-ft-j133e-pot-plants.md)).
+  sun it is brighter by that, and does not mirror the sun behind it. Lamps do not shine through one yet ([J133e](kanban/01-to-do/rendering/p4-ft-j133e-pot-plants.md)), nor does the sky,
+  and the crowns above a place do not dim the sky's light there: [how a wood is lit](forest-light.md).
 
 **Measured** at 2560 by 1440 on the RTX 5060 Ti, in the sample's [wood](sample-game.md#the-wood) of a thousand in the wind, in milliseconds on the GPU, on 2026-12-28. The passes are the whole frame's, ground
 and grass included:

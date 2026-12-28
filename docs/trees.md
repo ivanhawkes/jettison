@@ -22,7 +22,7 @@ checked by anyone else. There is no source or paper, and what is known here is b
 [journalists](https://wccftech.com/custom-forest-engine-delivers-stunning-visuals-at-130-fps-on-an-rtx-3080-at-1440p-without-hardware-ray-tracing/)
 ([and](https://gaming.hwupgrade.it/news/videogames/chlorophyll-engine-fa-paura-ai-tripla-a-10-milioni-di-alberi-su-15-km%C2%B2-con-una-grafica-pazzesca_162431.html)),
 who do not agree on how many trees go with which figure. A viewer of its video faults its grass for bands at middle distance.
-Its light under the trees is bounced by voxels, which is a work of its own and has no card.
+Its light under the trees is said to be bounced by voxels: [how a wood is lit](forest-light.md#a-volume-of-light-and-the-chlorophyll-engine) weighs that.
 
 ## The tools
 
