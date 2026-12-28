@@ -15,6 +15,7 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/acoustics/Reverb.h>
 #include <jettison/core/Handle.h>
 
 namespace Jettison::Vfs
@@ -59,10 +60,10 @@ struct Falloff
 
 // The mixer's rate, in frames a second, which every sound is decoded to once: what desktop devices
 // run at.
-inline constexpr std::uint32_t kMixRate = 48000;
+inline constexpr std::uint32_t kMixRate = Acoustics::kRate;
 
 // The mix is stereo.
-inline constexpr std::uint32_t kMixChannels = 2;
+inline constexpr std::uint32_t kMixChannels = Acoustics::kChannels;
 
 enum class Output : std::uint8_t
 {
@@ -98,20 +99,7 @@ struct DuckRule
 };
 
 // How a room sounds: a definition (audio/Rooms.h).
-struct RoomSound
-{
-	// How long a sound in it takes to fall by 60 dB, and what share of that its highs take, at 5 kHz.
-	float seconds{1.0f};
-	float bright{0.5f};
-
-	// How loud the whole of its ring is beside the sound that rings it, heard from within its
-	// Falloff::minDistance: a linear gain.
-	float amount{0.4f};
-
-	// How far apart its walls are, in metres, on the whole: when the first echo comes, by which a
-	// cabin and a hangar are told apart before either has rung.
-	float across{5.0f};
-};
+using RoomSound = Acoustics::RoomSound;
 
 // The most rooms heard at once: the one the listener is in, and the one being left.
 inline constexpr std::size_t kRoomsHeard = 2;
@@ -334,6 +322,12 @@ class AudioSystem
 	// it is not, over 50 ms, whatever the listener does, a cut or a teleport included. A third room
 	// waits for that. With none the mix is left as it is, to the bit.
 	void SetRooms(std::span<const HeardRoom> rooms);
+
+	// How loud the rooms' rings are over what their definitions say, from the next SetRooms: 1, as it
+	// starts, and 0 for no rings, which cost nothing. Clamped to [0, 4].
+	void SetRoomsVolume(float volume);
+
+	float RoomsVolume() const;
 
 	// How much of a positioned sound rings in the room, from 0 to 1, as it starts: 0 for one heard
 	// by radio, say, or within a helmet. A flat sound rings in none.

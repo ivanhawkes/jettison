@@ -25,6 +25,8 @@ constexpr Core::Category kAudio{"audio"};
 constexpr float kLeastSeconds = 0.05f;
 constexpr float kMostSeconds = 30.0f;
 constexpr float kLeastBright = 0.05f;
+constexpr float kLeastLow = 0.1f;
+constexpr float kMostLow = 4.0f;
 constexpr float kMostAmount = 4.0f;
 constexpr float kLeastAcross = 0.5f;
 constexpr float kMostAcross = 200.0f;
@@ -43,6 +45,8 @@ std::string ProblemOf(const RoomSound &sound)
 		    "rings for {} seconds, not {} to {}", sound.seconds, kLeastSeconds, kMostSeconds);
 	if (outside(sound.bright, kLeastBright, 1.0f))
 		return std::format("is bright by {}, not {} to 1", sound.bright, kLeastBright);
+	if (outside(sound.low, kLeastLow, kMostLow))
+		return std::format("is low by {}, not {} to {}", sound.low, kLeastLow, kMostLow);
 	if (outside(sound.amount, 0.0f, kMostAmount))
 		return std::format("is heard by {}, not 0 to {}", sound.amount, kMostAmount);
 	if (outside(sound.across, kLeastAcross, kMostAcross))
@@ -69,6 +73,7 @@ void RegisterRooms()
 		RegisterType<RoomSound>("Audio.RoomSound")
 		    .Field<&RoomSound::seconds>("seconds", Attribute::Saved)
 		    .Field<&RoomSound::bright>("bright", Attribute::Saved)
+		    .Field<&RoomSound::low>("low", Attribute::Saved)
 		    .Field<&RoomSound::amount>("amount", Attribute::Saved)
 		    .Field<&RoomSound::across>("across", Attribute::Saved);
 		return true;

@@ -297,7 +297,7 @@ messages are in it. A game adds its own commands in `Game::AddCommands`. The she
 | `document <path> [on or off]` | Shows a UI document by its path in the asset tree, loaded the first time and kept for the run, or hides it ([the game UI](ui.md#the-game-ui)) |
 | `display <entity> <place> <document> <width> <height> [brightness]` | Shows a UI document on the scene entity of that id, at the place its material names a screen by, on a screen of that size in pixels, in place of the last it put there, until the scene is loaded again ([a screen in the world](rendering.md#a-screen-in-the-world)) |
 | `bind <context> <action> [bindings...]`, `unbind <context> <action>` | Rebinds an action, or says its bindings; puts it back. Either writes the settings |
-| `volume [bus] [0 to 4]` | Sets a bus's volume and saves it, or lists them |
+| `volume [bus] [0 to 4]` | Sets a bus's volume and saves it, or that of the rooms' [rings](audio.md#rooms) with `rooms` for the bus, or lists them |
 | `setting [key] [value]` | Sets one of the [display settings](#display-settings) and keeps it, as `setting render.vsync off`, or says one, or all, with what this run can have and why not the rest |
 | `music [on or off]` | Fades the music in or out ([audio](audio.md#in-the-shell)) |
 | `language [tag]` | Reads the screens in another language and keeps it in the settings, or lists the languages |
@@ -339,7 +339,7 @@ the palette kept is the player's, which a game's settings screen sets (`Shell::S
 The shell's files go to the [user directories](runtime.md#user-directories) under the game's own
 name (`Game::UserDirectoryName`), or under `--user-dir`. The engine's own programs name none and
 share `jettison`, so controls changed in the ground sample or `render_test` never reach a game.
-`settings.yaml` holds the bindings, the joysticks' names, the bus volumes, the language, the
+`settings.yaml` holds the bindings, the joysticks' names, the buses' and the rooms' volumes, the language, the
 palette, the [log levels](runtime.md#logging) (`log.level`) and the
 [display settings](#display-settings), and whatever the game keeps beside them: `Shell::UserSettings` reads and sets it, under a
 name of the game's own, and `Shell::SaveSettings` writes it ([settings apart from saves](persistence.md#settings-apart-from-saves)); saves are

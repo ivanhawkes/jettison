@@ -49,6 +49,7 @@ add_subdirectory(console)
 # Presentation, and the render shell on it.
 if(JETTISON_PRESENTATION)
 	add_subdirectory(render)
+	add_subdirectory(acoustics)
 	add_subdirectory(audio)
 	add_subdirectory(video)
 	add_subdirectory(ui)

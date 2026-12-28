@@ -49,13 +49,15 @@ ma_result RoomNode::Make(ma_engine &engine, ma_node *pInto, Handle &pMade)
 }
 
 
-bool RoomNode::Hear(std::span<const HeardRoom> rooms)
+bool RoomNode::Hear(std::span<const HeardRoom> rooms, float volume)
 {
 	rooms = rooms.first(std::min(rooms.size(), kRoomsHeard));
 
 	// By a quarter of a wave, so two rooms that share the listener are as loud together as either.
-	const auto gainOf = [](const HeardRoom &room)
-	{ return std::sin(std::clamp(room.share, 0.0f, 1.0f) * std::numbers::pi_v<float> / 2.0f); };
+	const auto gainOf = [volume](const HeardRoom &room)
+	{
+		return volume * std::sin(std::clamp(room.share, 0.0f, 1.0f) * std::numbers::pi_v<float> / 2.0f);
+	};
 	const auto ringOf = [this](std::string_view name)
 	{
 		return std::ranges::find(

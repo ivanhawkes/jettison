@@ -26,6 +26,7 @@ namespace Jettison::Audio
 //   version: 1
 //   seconds: 2.2
 //   bright: 0.45
+//   low: 1.2
 //   amount: 0.4
 //   across: 5.3
 inline constexpr std::string_view kRoomDirectory = "defs/rooms";

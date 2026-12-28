@@ -2,5 +2,6 @@
 version: 1
 seconds: 1.2
 bright: 0.6
+low: 1.2
 amount: 0.45
 across: 7

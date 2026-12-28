@@ -4,6 +4,7 @@
 # world's transforms through scene, and tells its faces what they say (Animation::SpeechComponent). The tests run miniaudio with no device and mix its output.
 jettison_add_module(audio
 	DEPENDS
+		acoustics
 		core
 		cues
 		math
@@ -31,8 +32,6 @@ jettison_add_module(audio
 		src/LightSounds.cpp
 		src/PitchResampler.cpp
 		src/PitchResampler.h
-		src/Reverb.cpp
-		src/Reverb.h
 		src/RoomNode.cpp
 		src/RoomNode.h
 		src/Rooms.cpp

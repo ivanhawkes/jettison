@@ -254,10 +254,14 @@ std::optional<DevTools::Palette> PaletteNamed(std::string_view name)
 	return std::nullopt;
 }
 
-// A bus's volume in the settings: audio.master, audio.music, ...
-std::string VolumeKey(Audio::Bus bus)
+// What the volume of the rooms' rings goes by, beside the buses' names.
+constexpr std::string_view kRoomsVolume = "rooms";
+
+
+// A bus's volume in the settings, or the rooms': audio.master, audio.music, ...
+std::string VolumeKey(std::string_view name)
 {
-	return std::format("audio.{}", Audio::BusName(bus));
+	return std::format("audio.{}", name);
 }
 
 
@@ -575,7 +579,7 @@ Application::Application(
 	m_console.RegisterCommand(
 	    "volume",
 	    "Sets a bus's volume and saves the settings, or says what the volumes are: volume [bus] [0 to "
-	    "4], a bus being master, music, effects, ui or voice",
+	    "4], a bus being master, music, effects, ui or voice, or rooms for how loud rooms ring",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    {
 		    if (!m_pAudio)
@@ -585,14 +589,17 @@ Application::Application(
 			    for (const Audio::Bus bus : Audio::kBuses)
 				    console.Print(
 				        std::format("{} {:.2f}", Audio::BusName(bus), m_pAudio->BusVolume(bus)));
+			    console.Print(std::format("{} {:.2f}", kRoomsVolume, m_pAudio->RoomsVolume()));
 			    return;
 		    }
-		    const std::optional<Audio::Bus> bus = Audio::BusFromName(arguments[0]);
-		    if (!bus)
+		    const std::string &name = arguments[0];
+		    const std::optional<Audio::Bus> bus = Audio::BusFromName(name);
+		    if (!bus && name != kRoomsVolume)
 		    {
-			    console.PrintError(std::format("No bus is called '{}'", arguments[0]));
+			    console.PrintError(std::format("No bus is called '{}'", name));
 			    return;
 		    }
+		    const auto now = [&] { return bus ? m_pAudio->BusVolume(*bus) : m_pAudio->RoomsVolume(); };
 		    if (arguments.size() > 1)
 		    {
 			    const std::string &text = arguments[1];
@@ -602,11 +609,14 @@ Application::Application(
 				    console.PrintError(std::format("'{}' is not a volume", text));
 				    return;
 			    }
-			    m_pAudio->SetBusVolume(*bus, *volume);
-			    m_settings->Values().SetNumber(VolumeKey(*bus), m_pAudio->BusVolume(*bus));
+			    if (bus)
+				    m_pAudio->SetBusVolume(*bus, *volume);
+			    else
+				    m_pAudio->SetRoomsVolume(*volume);
+			    m_settings->Values().SetNumber(VolumeKey(name), now());
 			    SaveSettings();
 		    }
-		    console.Print(std::format("{} {:.2f}", Audio::BusName(*bus), m_pAudio->BusVolume(*bus)));
+		    console.Print(std::format("{} {:.2f}", name, now()));
 	    });
 	m_console.RegisterCommand(
 	    "setting",
@@ -1786,7 +1796,8 @@ void Application::InitAudio()
 	options.duckRules = Audio::DuckRules(duckRules);
 	m_pAudio = std::make_unique<Audio::AudioSystem>(m_assets, options);
 	for (const Audio::Bus bus : Audio::kBuses)
-		m_pAudio->SetBusVolume(bus, SettingVolume(bus));
+		m_pAudio->SetBusVolume(bus, SettingVolume(Audio::BusName(bus)));
+	m_pAudio->SetRoomsVolume(SettingVolume(kRoomsVolume));
 
 	// After the world's session has registered every event type, in the resources stage: a definition
 	// naming an event Reflect does not know is refused here, by name.
@@ -1840,11 +1851,11 @@ bool Application::SoundObstructed(
 }
 
 
-float Application::SettingVolume(Audio::Bus bus)
+float Application::SettingVolume(std::string_view name)
 {
 	if (!m_settings)
 		return 1.0f;
-	return static_cast<float>(m_settings->Values().GetNumber(VolumeKey(bus)).value_or(1.0));
+	return static_cast<float>(m_settings->Values().GetNumber(VolumeKey(name)).value_or(1.0));
 }
 
 

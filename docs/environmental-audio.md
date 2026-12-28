@@ -41,7 +41,9 @@ In a survey of 2025, though, those who make sound for games said reverb is what 
 
 ## Where our reverb stands
 
-It is a feedback delay network: sixteen lines that feed one another by a matrix that loses nothing, one low-pass a line, four all-pass filters in. The literature takes sixteen lines as the fewest that
+This is how it stood before [a smoother ring](kanban/02-in-progress/audio-and-animation/p4-ft-j183-a-smoother-ring-of-three-bands.md), which built what is in bold, and [what is built](#what-is-built).
+
+It was a feedback delay network: sixteen lines that feed one another by a matrix that loses nothing, one low-pass a line, four all-pass filters in. The literature takes sixteen lines as the fewest that
 sound smooth in a plain network [10], and calls such networks among the most used there are [11].
 
 Measured on three places, their decay worked out from tables of materials. "Unevenness" is how much the late ring's spectrum varies from one pitch to the next, which is heard as metal:
@@ -50,13 +52,13 @@ instructions past SSE2, as the engine is built. The matrices of 8 and 32 lines t
 
 | | Unevenness, tunnel | Unevenness, hangar | Dense, tunnel | Dense, hangar | Decay, worst of 7 octaves, hangar | Time |
 | --- | --- | --- | --- | --- | --- | --- |
-| Today's | 7.9 dB | 8.9 dB | 42 ms | 84 ms | out by 59 % | 26 µs |
+| As it was | 7.9 dB | 8.9 dB | 42 ms | 84 ms | out by 59 % | 26 µs |
 | with a third band | 7.9 | 8.9 | 42 | 84 | 13 % | 36 |
 | **and a turning matrix** | **6.8** | **7.1** | **32** | 102 | **13 %** | **37** |
 | 32 lines, both | 6.5 | 6.1 | 26 | 42 | 11 % | 50 |
 | 8 lines, both | 6.9 | 7.3 | 74 | 116 | 15 % | 12 |
 
-Its weaknesses, named:
+Its weaknesses, named, the first two of which are gone:
 
 - **One low-pass a line.** It says how long the middle and the highs ring, and the lows ring as the middle does. A hangar of thin panels loses its lows sooner, and a padded cabin keeps them more than twice as long
   as its middle. A listener can tell a change of some 5 % by the figure ISO 3382 gives [12], though one study found 18 % for the early decay in halls [13].
@@ -68,6 +70,20 @@ Its weaknesses, named:
 **The turning matrix** is the trial's best find. Before the lines are mixed, pairs of them are turned into one another, by an angle that creeps round about once in ten seconds. Nothing is lost by it, no
 line is read between samples, and a held note strays by under 0.2 Hz. The idea is Schlecht and Habets' [14]. What it does not do: at any one moment the ring is as uneven as before, as a real room's is. No
 pitch stays favoured, that is all. A slow glide through the tunnel's ring varies as much in both (3.6 and 3.8 dB). Turned ten times faster a held note strays by 2 Hz, which a low note would show.
+
+### What is built
+
+Eight lines, with six all-pass filters in where there were four, and what is worked out for whole blocks and four lines at once. The same measures of it:
+
+| | Unevenness, tunnel | Unevenness, hangar | Dense, tunnel | Dense, hangar | Decay, worst of 7 octaves | A held note strays | Time |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **8 lines** | 7.1 dB | 7.0 dB | 38 ms | 56 ms | tunnel 15 %, hangar 12 % | up to 1.3 Hz | 6.1 µs |
+| 16 lines | 6.7 | 7.2 | 32 | 54 | 11 %, 10 % | 0.2 Hz | 12.6 |
+
+- **Two more all-passes bring a clap to a wash** in a third to a half of the time that eight lines took with four, for 0.6 µs. That was all that told eight lines from sixteen.
+- **Eight lines' matrix turns four times as fast** as sixteen's. At 440 Hz what it moves a held note by is a twentieth of a semitone at most.
+- **So eight are what there is**, on every machine. Sixteen stay in the class, for the tests and for whoever hears a difference.
+- **In a cabin** of half a second or less the lowest octave rings a fifth shorter than its surfaces say, by either: there are too few pitches so low between walls so near.
 
 What makes the good commercial ones good, as far as it is published: movement. Lexicon's 480L has random delays in its best-known algorithm, and controls for how much the tail wanders [15].
 No maker's own account of how it works could be read, so more than that is not claimed.
@@ -196,9 +212,9 @@ gave each reverb a task and gained 1.45 to 2 times [4]. That is wanted only past
 
 Yes, and small. The engine's audio module has the pieces in one place already; what they need is to stand without the mixer.
 
-- **`source/engine/acoustics`**: C++ and the standard library, nothing else. No miniaudio, no entt, no files, no logging. Every class is the same two calls as `Reverb` today: one that sets it up on the main thread and may allocate, and
+- **`source/engine/acoustics`**, built: C++, the standard library and `core`'s assert, nothing else. No miniaudio, no entt, no files, no logging. Every class is the same two calls as `Reverb` today: one that sets it up on the main thread and may allocate, and
   `Process(in, out)` over spans, which does not, does not lock, and copes with silence, NaN and any block length.
-- **What is in it:** `Reverb` (lines as a template: 8, 16, 32), `Reflections` (delays that move), `Air` and `Muffle` (one filter), `Echo`, later `Convolver` and `Head`; and plain functions: images of a box, decay from materials, the way through rooms and doors.
+- **What is in it:** `Reverb` (8 lines, or 16), then `Reflections` (delays that move), `Air` and `Muffle` (one filter), `Echo`, later `Convolver` and `Head`; and plain functions: images of a box, decay from materials, the way through rooms and doors.
 - **What stays in audio:** the nodes, buses, sends, definitions, and who is heard.
 - **Its tests** need no device and no assets: an impulse in, and decay by octave, echo density, unevenness, left against right, energy, all held to numbers. They are the measures of this document, so a change that makes a ring metallic fails.
 - **Its own small program**, `acoustics_render`: a WAV and a room in, a WAV out. That is how pairs are made to listen to, and it proves that another program can use it.
@@ -214,7 +230,7 @@ Each is a card of [its epic](kanban/00-epics/audio-and-animation/p4-ep-j180-envi
 | 1 | [A room heard from outside it](kanban/01-to-do/audio-and-animation/p4-ft-j181-a-room-heard-from-outside-it.md) | The largest change of the three tried: as loud as the sound itself, where the ring's is 3 dB under it and the reflections' 12 to 19 dB under |
 | 2 | [Sounds nobody hears, rested](kanban/03-done/audio-and-animation/p4-ft-j182-sounds-nobody-hears-rested.md) | Heard by nobody, and worth most to a slow machine |
 | 2b | [The sounds that matter, first](kanban/01-to-do/audio-and-animation/p4-ft-j191-the-sounds-that-matter-first.md) | Rests what the second card would still mix, when there is too much. Added after this was written |
-| 3 | [A smoother ring of three bands](kanban/01-to-do/audio-and-animation/p4-ft-j183-a-smoother-ring-of-three-bands.md) | Tried, cheap, and it brings the module and its measures |
+| 3 | [A smoother ring of three bands](kanban/02-in-progress/audio-and-animation/p4-ft-j183-a-smoother-ring-of-three-bands.md) | Tried, cheap, and it brings the module and its measures |
 | 4 | [Air and echoes outdoors](kanban/01-to-do/audio-and-animation/p4-ft-j184-air-and-echoes-outdoors.md) | One number for each sound, and a few delays |
 | 5 | [Sound by the way it takes](kanban/01-to-do/audio-and-animation/p4-ft-j185-sound-by-the-way-it-takes.md) | Stands on the doors |
 | 6 | [First reflections from the walls](kanban/01-to-do/audio-and-animation/p4-ft-j186-first-reflections-from-the-walls.md) | Subtle, and dearer than the ring |

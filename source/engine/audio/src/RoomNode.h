@@ -9,9 +9,9 @@
 #include <span>
 #include <string>
 
+#include <jettison/acoustics/Reverb.h>
 #include <jettison/audio/AudioSystem.h>
 
-#include "Reverb.h"
 
 namespace Jettison::Audio
 {
@@ -31,9 +31,10 @@ class RoomNode
 	static ma_result Make(ma_engine &engine, ma_node *pInto, Handle &pMade);
 
 	// The main thread's, once a frame: the rooms heard, the most first, of which the first kRoomsHeard
-	// are. One that finds both reverbs still ringing for others waits for one to fade. Returns whether
-	// any room is heard or still fades: with none the node is stopped, and costs the mix nothing.
-	bool Hear(std::span<const HeardRoom> rooms);
+	// are, all as loud as the volume says. One that finds both reverbs still ringing for others waits
+	// for one to fade. Returns whether any room is heard or still fades: with none the node is stopped,
+	// and costs the mix nothing.
+	bool Hear(std::span<const HeardRoom> rooms, float volume);
 
   private:
 	RoomNode() = default;
@@ -49,7 +50,7 @@ class RoomNode
 		// takes it for a room, and the mix lets it go, faded out.
 		std::atomic<bool> held{false};
 		std::atomic<float> target{0.0f};
-		Reverb reverb;
+		Acoustics::Reverb reverb;
 
 		// How much of it is heard now.
 		float gain{0.0f};

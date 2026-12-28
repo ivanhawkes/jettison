@@ -80,6 +80,7 @@ jettison/
     │   ├── console/            the developer console as text: commands, variables, the log, history
     │   ├── render/             renderer interface, frame data, cameras, materials, debug draw
     │   │   └── src/vulkan/     the Vulkan backend, private, behind IRenderer.h
+    │   ├── acoustics/          how places sound: signal processing alone, over spans of samples
     │   ├── audio/              miniaudio integration
     │   ├── ui/                 RmlUi integration, data binding, string tables
     │   │   └── imgui/          the devtools module: the console's ImGui window, the views, the theme
@@ -169,7 +170,7 @@ module's `CMakeLists.txt` lists them, with the edges that another path already i
 ```mermaid
 flowchart TB
     subgraph presentation["Presentation (JETTISON_PRESENTATION)"]
-        render; audio; video; ui; devtools; app
+        render; acoustics; audio; video; ui; devtools; app
     end
     subgraph session["Session, transport and console"]
         host; net; console
@@ -191,6 +192,8 @@ flowchart TB
     end
     render --> profile
     render --> scene
+    acoustics --> core
+    audio --> acoustics
     audio --> scene
     video --> render
     video --> audio
@@ -274,6 +277,7 @@ why each exists:
 | `app` → `ai` | The console draws the navigation meshes (`navigation`) |
 | `transit` → `ai`, `physics` | A passage takes an entity's body out of physics and gives it back, and gives up a steered entity's destination |
 | `dock` → `ai`, `physics` | Steering flies a vehicle onto its berth, and physics holds it there |
+| `audio` → `acoustics` | The mixer's rooms ring by its reverb, which knows no mixer |
 | `video` → `render`, `audio` | A film's picture is a `Render::Picture` a screen shows, and its sound a feed the mixer plays (`Audio::StreamFeed`) |
 | `ui` → `render` | The UI draws into `Render::Overlay`, a plain draw list, and decodes images with render's CPU decoder, on the I/O worker through `resource`; it includes no Vulkan header |
 | `ui` → `input` | The `<key>` element names the input an action is on, from the bindings |

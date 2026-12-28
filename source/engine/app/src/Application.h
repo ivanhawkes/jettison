@@ -189,8 +189,8 @@ class Application final : private Shell
 	bool SoundObstructed(
 	    const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter) const;
 
-	// The bus's volume from the settings, or 1 when they name none.
-	float SettingVolume(Audio::Bus bus);
+	// A bus's volume, or the rooms', from the settings, or 1 when they name none.
+	float SettingVolume(std::string_view name);
 
 	// Where presentation shows a simulation's entity this frame: between the last two steps, as the
 	// scene does.

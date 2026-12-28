@@ -1622,6 +1622,8 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   resampler a sample at a time, pitched or not, which was 58 % of the mix. It takes another through its own interface. A
   sound at its own pitch is copied, and 40 of them mix in 52 µs for each 10 ms, not 137; pitched, in 95, not 152. Dividing four at once was tried and was slower.
   The loop that gives a sound its gains, the next dearest, has no such way in, so it is patched (`miniaudio-gains.patch`): 34 µs, to the same bits.
+- **A room rings by eight lines on every machine, and there is no setting for it** (2026-12-28, J183, open to change by ear). Sixteen everyday and eight for slow machines was the plan. With two more all-passes before
+  them eight are as dense as soon, and as even to within half a decibel, for 6 µs where sixteen take 13 and the ring before took 26. A setting would have changed nothing that is heard. [What is built](environmental-audio.md#what-is-built)
 - **Past its `maxDistance` a sound goes to nothing** (2026-12-28, J182). It was held there at what it had fallen to, however far off: a footstep 60 m
   away was as loud at 5 km, so nothing was ever too far to be mixed. Within the distance nothing changed. [Audio](audio.md#sounds-nobody-hears)
 - **The sound of a place stays the engine's own** (2026-12-28, J180; the user leans to it, so that it can be tuned and made cheaper for slower machines). Doors, reflections and distance are

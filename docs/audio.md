@@ -228,6 +228,7 @@ ship's [proxy](glossary.md#proxy) goes with the ship.
 | --- | --- |
 | `seconds` | How long a sound in it takes to fall by 60 dB: 0.05 to 30 (default 1). |
 | `bright` | What share of that its highs take, at 5 kHz: 0.05 to 1 (default 0.5). Cloth and people make a room dull, tiles bright. |
+| `low` | What share of it its lows take, at 125 Hz: 0.1 to 4 (default 1). Bare stone keeps its lows a little longer than the rest (1.2), and thin panels lose them sooner (0.6). |
 | `amount` | How loud the whole ring is beside the sound that rings it, heard close to: a linear gain, 0 to 4 (default 0.4). |
 | `across` | How far apart its walls are on the whole, in metres: 0.5 to 200 (default 5). The first echo comes by it, which is what tells a cabin from a hangar before either has rung. |
 
@@ -258,12 +259,16 @@ rings as dully as it is heard.
 - **Only what can be heard** rings (`CanBeHeard`), faded out over the last 6 dB, so a thousand sounds with forty near are forty in the ring
   (`AudioCounters::ringing`).
 
-The reverb is the engine's own, a feedback delay network of sixteen lines (`src/Reverb.h`), and one small class is all the mixer knows
-of it ([why](decisions.md#audio)). It stops working once its ring has died away. The ring's two channels have nothing in common, so it is as
+The reverb is the engine's own, a feedback delay network of eight lines (`Acoustics::Reverb`), and one small class is all the mixer knows
+of it ([why](decisions.md#audio)). Its lows, middle and highs die away each in their time, and its matrix turns slowly, so no pitch outlasts the rest and rings like metal
+([measured](environmental-audio.md#where-our-reverb-stands)). It stops working once its ring has died away. The ring's two channels have nothing in common, so it is as
 loud on one speaker as on two. The mix is stereo, which miniaudio turns into what the device has.
 
-**What it costs**, on the development machine (a Ryzen 9 3900X, 2026-12-28, 40 sounds, the least of 2,900 mixes of 10 ms each): 134 µs with no room, as the 136 before there were any, 182 with one
-and 210 with two, so 0.5 and 0.8 % of a core more. With no room heard no part of it runs, and the mix is to the bit what it was before there were any.
+**How loud.** Every ring is as loud as its `amount` times the rooms' volume (`SetRoomsVolume`), which is the player's: 1 as the definitions have it, 0 for none, and then
+nothing rings and nothing is paid for it.
+
+**What it costs**, on the development machine (a Ryzen 9 3900X, 2026-12-28, 40 sounds, the least of 2,900 mixes of 10 ms each): 33 µs with no room, 58 with one
+and 67 with two. So a ring is 8 µs, and sending 40 sounds to them 17 once. With no room heard no part of it runs, and the mix is to the bit what it was before there were any.
 
 **To hear one**, `cue clap` in the console sends the [cue](cues.md) `clap` from where the listener is, which the ground sample answers with a clap;
 `rooms` says what is heard there, and `rooms on` draws the boxes. The sample's [tunnel and cave](sample-game.md#the-hills) are rooms:
@@ -688,13 +693,14 @@ scene.emplace_or_replace<Scene::CameraPoseComponent>(
 
 ### In the shell
 
-The shell makes the audio system at start-up with the content's duck rules, sets each bus from the settings (`audio.master`,
-`audio.music`, ... in the config's user layer, 1 when unset), and plays `audio/music/drift.flac`
+The shell makes the audio system at start-up with the content's duck rules, sets each bus and the rooms from the settings (`audio.master`,
+`audio.music`, ..., `audio.rooms` in the config's user layer, 1 when unset), and plays `audio/music/drift.flac`
 if the content has it, as the test content does. Three console commands drive it:
 
 ```text
 volume                 # prints every bus's volume
 volume music 0.25      # sets the music bus, 0 to 4, and saves it in the settings
+volume rooms 0.5       # sets how loud rooms ring, the same way
 music off              # fades the music out over a second; "music on" fades it in, "music" toggles
 say guide audio/voice/hail.wav   # the scene's entity of that id says a line, its face moved by its clip
 ```
@@ -730,7 +736,7 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 
 ## Source
 
-- `source/engine/audio`: the module. Its dependencies are `core`, `math`, `reflect`, `vfs`, `cues`, `sim` (it
+- `source/engine/audio`: the module. Its dependencies are `acoustics`, `core`, `math`, `reflect`, `vfs`, `cues`, `sim` (it
   reads definitions, and nothing in `sim` sees it), `scene` (world transforms) and
   `animation` (`SpeechComponent`).
   miniaudio is a private library.
@@ -746,7 +752,9 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
   lowers the buses in the mix.
 - `source/engine/audio/src/PitchResampler.h`: what the mixer pitches a sound with, miniaudio's own sums in less time.
 - `source/engine/audio/include/jettison/audio/Rooms.h`: the rooms' definitions and where the listener is in them;
-  `src/RoomNode.h`, the two heard in the mix, and `src/Reverb.h`, how one rings.
+  `src/RoomNode.h`, the two heard in the mix.
+- `source/engine/acoustics/include/jettison/acoustics/Reverb.h`: how a room rings, with no mixer in it, and
+  `tests/ReverbTests.cpp`, its measures.
 - `source/engine/scene/include/jettison/scene/SimProxies.h`: `CarriedBy` and `CameraCarriedBy`.
 - `source/engine/app/include/jettison/app/Obstruction.h`: what stands before a sound, by a ray.
 - `source/engine/audio/tests/AudioTests.cpp` and `RoomTests.cpp`: the suite, mixed with no device.

@@ -40,6 +40,9 @@ constexpr Core::Category kAudio{"audio"};
 // is always decoded before the mix reaches it.
 constexpr std::size_t kMixChunkFrames = 1024;
 
+// The loudest a bus or the rooms are set to: 12 dB over as the sounds were made.
+constexpr float kMostVolume = 4.0f;
+
 // How long a bus or a sound takes to reach a volume it is set to, by miniaudio's smoothing: long enough
 // that a step to silence does not click, short enough to be heard as at once.
 constexpr std::uint32_t kVolumeEaseMilliseconds = 50;
@@ -1503,7 +1506,7 @@ class AudioState
 		if (source.bus != Bus::Master)
 			gain *= VolumeOf(source.bus);
 		if (source.positioned)
-			gain *= FallOf(source) * std::max(SendOf(source), 1.0f);
+			gain *= FallOf(source) * std::max(SendOf(source) * m_roomsVolume, 1.0f);
 		if (source.pLoudest)
 		{
 			// From the block before, since the clock may be a buffer ahead of what has been mixed.
@@ -1669,7 +1672,7 @@ class AudioState
 
 	void SetRooms(std::span<const HeardRoom> rooms)
 	{
-		const bool heard = m_pRooms->Hear(rooms);
+		const bool heard = m_pRooms->Hear(rooms, m_roomsVolume);
 		if (std::exchange(m_roomsHeard, heard) == heard)
 			return;
 		if (m_pDuck)
@@ -1755,6 +1758,7 @@ class AudioState
 	// Into master, stopped while no room is heard, as the sends' muffles are.
 	RoomNode::Handle m_pRooms;
 	bool m_roomsHeard{false};
+	float m_roomsVolume{1.0f};
 	bool m_logMade{false};
 	bool m_resourcesMade{false};
 	bool m_contextMade{false};
@@ -1829,7 +1833,7 @@ AudioSystem::~AudioSystem() = default;
 
 void AudioSystem::SetBusVolume(Bus bus, float volume)
 {
-	const float linear = std::clamp(volume, 0.0f, 4.0f);
+	const float linear = std::clamp(volume, 0.0f, kMostVolume);
 	ma_sound_group_set_volume(&m_pState->m_buses[BusIndex(bus)], linear);
 	if (bus != Bus::Master)
 		ma_sound_group_set_volume(&m_pState->m_sends[BusIndex(bus)], linear);
@@ -2041,6 +2045,18 @@ void AudioSystem::SetOcclusion(SourceHandle source, float strength, entt::entity
 void AudioSystem::SetRooms(std::span<const HeardRoom> rooms)
 {
 	m_pState->SetRooms(rooms);
+}
+
+
+void AudioSystem::SetRoomsVolume(float volume)
+{
+	m_pState->m_roomsVolume = std::clamp(volume, 0.0f, kMostVolume);
+}
+
+
+float AudioSystem::RoomsVolume() const
+{
+	return m_pState->m_roomsVolume;
 }
 
 

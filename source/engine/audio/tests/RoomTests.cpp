@@ -345,6 +345,30 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Rooms: the rings are as loud as the rooms' volume says, and at none cost nothing")
+{
+	const auto heard = [](float volume, bool room)
+	{
+		System system;
+		system.audio.SetRoomsVolume(volume);
+		if (room)
+			system.audio.SetRooms(std::array{HeardRoom{"tunnel", kTunnel, 1.0f}});
+		system.audio.PlayStream(Click(), Bus::Effects, glm::dvec3{0.0}, kNear);
+		return system.Hear(60);
+	};
+	const double dry = Energy(heard(1.0f, false));
+	const double full = Energy(heard(1.0f, true)) - dry;
+	CHECK(full > 0.1 * dry);
+	CHECK(Energy(heard(0.5f, true)) - dry == doctest::Approx(0.25 * full).epsilon(0.05));
+	CHECK(heard(0.0f, true) == heard(1.0f, false));
+
+	System system;
+	CHECK(system.audio.RoomsVolume() == 1.0f);
+	system.audio.SetRoomsVolume(9.0f);
+	CHECK(system.audio.RoomsVolume() == 4.0f);
+}
+
+
 TEST_CASE("Rooms: only the sounds that can be heard ring, and with no room none do")
 {
 	System system;
@@ -460,7 +484,9 @@ TEST_CASE("Rooms: two boxes of a size share a doorway evenly, whichever is first
 	system.Hear(180, [&](int) { walk(-3.0); });
 	const float steady = Roughest(system.Hear(30, [&](int) { walk(-3.0); }));
 	const std::vector<float> through = system.Hear(180, [&](int frame) { walk(-2.0 + frame / 45.0); });
-	CHECK(Roughest(through) < 1.6f * steady);
+
+	// A held note's ring swells and sinks by some decibels as the ring's matrix turns.
+	CHECK(Roughest(through) < 2.5f * steady);
 }
 
 
@@ -502,7 +528,7 @@ TEST_CASE("Rooms: a room no room can be is refused, naming its file, and a box o
 	{ return Test::Refusal([&] { RoomsOf({{"bad", text}}); }); };
 	for (const char *text :
 	     {"seconds: 0\n", "seconds: 1000\n", "seconds: .nan\n", "bright: 0\n", "bright: 1.5\n",
-	      "amount: -1\n", "amount: .inf\n", "across: 0\n", "across: .nan\n"})
+	      "low: 0\n", "low: 5\n", "amount: -1\n", "amount: .inf\n", "across: 0\n", "across: .nan\n"})
 	{
 		CAPTURE(text);
 		CHECK(refusal(text).starts_with("defs/rooms/bad: "));
@@ -513,7 +539,7 @@ TEST_CASE("Rooms: a room no room can be is refused, naming its file, and a box o
 	for (const RoomSound &room :
 	     {RoomSound{.seconds = 30.0f, .bright = 1.0f, .amount = 4.0f, .across = 200.0f},
 	      RoomSound{.seconds = 0.05f, .bright = 0.05f, .amount = 4.0f, .across = 0.5f},
-	      RoomSound{.seconds = 30.0f, .bright = 0.05f, .amount = 4.0f, .across = 0.5f}})
+	      RoomSound{.seconds = 30.0f, .bright = 0.05f, .low = 4.0f, .amount = 4.0f, .across = 0.5f}})
 	{
 		const std::vector<float> ring = RingOf(room, 120);
 		CHECK(std::isfinite(Energy(ring)));
