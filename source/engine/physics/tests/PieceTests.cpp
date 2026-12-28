@@ -303,6 +303,11 @@ TEST_CASE("Physics: a piece whose file has changed is read again, and what stand
 		CHECK(height(next) == before[3]);
 		CHECK(readWith() == raised);
 	}
+
+	// Read again as it was, it moves nothing.
+	const glm::dvec3 lay = field.world.Registry().get<Sim::Transform>(grounded).position;
+	CHECK(field.physics->RereadPiece(field.world, "piece-0"));
+	CHECK(field.world.Registry().get<Sim::Transform>(grounded).position == lay);
 	CHECK(field.physics->ShapeBounds("piece-0").second.y >= 3.0f);
 	CHECK(field.physics->ShapeBounds("piece-0").first.y <= -2.0f);
 
@@ -392,9 +397,13 @@ TEST_CASE("Physics: a picker beside the step picks the pieces that are here, and
 		                     done = true;
 	                     }};
 	std::size_t picked = 0;
-	while (!done)
+
+
+	// Once at the least, however late this thread is let run.
+	do
 		for (int piece = 0; piece < kPieces; ++piece)
 			picked += down(shown, piece) ? 1 : 0;
+	while (!done);
 	stepping.join();
 	CHECK(picked > 0);
 

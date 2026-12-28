@@ -1787,6 +1787,10 @@ namespace
 // How far under a hit the next is looked for, in metres.
 constexpr double kPastHit = 0.01;
 
+// Two heights of the ground are one within this, in metres: a cast's rounding, and far less than an
+// edit.
+constexpr double kSameHeight = 1.0e-3;
+
 
 // The height of the shape's surface under or over a place, of those there are the nearest to one.
 std::optional<double> SurfaceNear(const ShapeEntry &entry, const glm::dvec3 &place, double height)
@@ -1848,7 +1852,8 @@ bool PhysicsWorld::RereadPiece(Sim::SimWorld &world, std::string_view name)
 			if (!under)
 				continue;
 			const double height = local.y - under->distance;
-			if (const std::optional<double> to = SurfaceNear(now, local, height); to && *to != height)
+			if (const std::optional<double> to = SurfaceNear(now, local, height);
+			    to && std::abs(*to - height) > kSameHeight)
 			{
 				place.position += at.orientation * glm::dvec3{0.0, *to - height, 0.0};
 				++moved;
