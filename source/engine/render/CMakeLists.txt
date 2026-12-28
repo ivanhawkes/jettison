@@ -17,6 +17,7 @@ jettison_add_module(render
 	HEADERS
 		include/jettison/render/Atmosphere.h
 		include/jettison/render/Camera.h
+		include/jettison/render/Canopy.h
 		include/jettison/render/Clusters.h
 		include/jettison/render/ColourGrade.h
 		include/jettison/render/Culling.h
@@ -48,6 +49,7 @@ jettison_add_module(render
 	SOURCES
 		src/Atmosphere.cpp
 		src/Camera.cpp
+		src/Canopy.cpp
 		src/Clusters.cpp
 		src/ColourGrade.cpp
 		src/Culling.cpp
@@ -142,6 +144,7 @@ jettison_add_module(render
 		tests/AtmosphereTests.cpp
 		tests/BrdfTests.cpp
 		tests/CameraTests.cpp
+		tests/CanopyTests.cpp
 		tests/ClusterTests.cpp
 		tests/ColourGradeTests.cpp
 		tests/CullingTests.cpp

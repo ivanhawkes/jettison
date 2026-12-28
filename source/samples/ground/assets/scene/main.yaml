@@ -15,8 +15,8 @@ entities:
     sun:
       color: [1, 0.95, 0.88]
       lux: 4000
-    # The eye opens in the cave and the tunnel, and is as it was out of doors.
-    exposure: {least: 6, most: 9.70275}
+    # The eye opens in the cave, the tunnel and the wood, whose shade is metered at 5, and is as it was out of doors.
+    exposure: {least: 4.5, most: 9.70275}
   - id: sky
     sky:
       seed: 175

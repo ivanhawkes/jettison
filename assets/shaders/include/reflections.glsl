@@ -310,11 +310,12 @@ vec3 HitRadiance(vec3 origin, vec3 direction, RayHit hit, float breadth)
 	Lobes lobes = NoLobes();
 	lobes.energyCompensation =
 	    EnergyCompensation(SpecularF0(surface, lobes), scaleBias.x + scaleBias.y);
+	Shelter shelter = ShelterAt(at, false);
 	vec3 radiance =
 	    emissive.rgb * emissive.a +
 	    EnvironmentBase(
-	        surface, lobes, EnvironmentIrradiance(normal),
-	        PrefilteredRadiance(reflect(direction, normal), surface.roughness), scaleBias, orm.r,
+	        surface, lobes, SurroundingIrradiance(shelter, normal, 0.0),
+	        SurroundingRadiance(shelter, reflect(direction, normal), surface.roughness), scaleBias, orm.r,
 	        SpecularAccess(nDotV, orm.r, surface.roughness));
 
 	// The triangle the lights' rays leave is the very one hit, so nothing strays from it. The sun's

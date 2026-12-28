@@ -28,4 +28,5 @@ The beech has 219 m² of leaves, and its merged mesh had 149. In Cycles a wood o
   Left alone, it was further off, and the edge's opaque pass cost 1.6 ms more.
 - **Where the mesh is what is seen,** with `--no-meshlets`, the nearest leaves are large, as they were, and a crown is as full as the parts'.
 
-**Met:** the area is the tree's to a hundredth. The change from parts to pictures shows no jump. Rays through it, with the bounds put right, are within 0.1 ms of before in the wood, for occlusion and the sun both.
+**Met:** the area is the tree's to a hundredth. The change from parts to pictures shows no jump. Occlusion by its rays took 5.12 ms in the wood for 5.09. The sun's are part of the opaque pass, which
+is 0.3 ms more there with [J177](p4-ft-j177-a-woods-own-light.md)'s work in it too.

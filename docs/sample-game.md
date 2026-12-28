@@ -117,7 +117,7 @@ above. `scripts/make-road-models.py` makes the post, the barrier and the kerb.
 
 <a id="the-cave"></a>**The cave** goes into the hill's west side at x -165, z 25, through a [hole](terrain.md#holes-and-what-is-set-into-the-ground) in the ground, round a bend to a chamber 13 m
 across, where the rover has room to turn round. Two boulders lie before it. `scripts/make-landforms.py` makes the three models and marks the hole, and `defs/landforms/hills` sets them down.
-The scene's exposure [adapts](rendering.md#exposure) from EV 6 to what it is out of doors, so the eye opens inside.
+The scene's exposure [adapts](rendering.md#exposure) from EV 4.5 to what it is out of doors, so the eye opens inside, and in the [wood](#the-wood), whose shade is read at 5.
 `sequence cave` looks at its mouth, `cave-inside` out from its bend, `cave-high` down on it, and `cave-drive` goes in and out again in ten seconds.
 
 <a id="the-tunnel"></a>**The tunnel** takes a third road (`defs/roads/hills/tunnel.yaml`) through the same hill from north to south at x -112, 52 m long with a bend in it, under the hill's own ground and the track over it

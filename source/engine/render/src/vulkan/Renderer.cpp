@@ -195,6 +195,7 @@ constexpr std::uint32_t kPrepassNormalsBinding = 33;
 
 // And its object IDs, by which a far picture knows where it is seen (picture.frag).
 constexpr std::uint32_t kPrepassObjectsBinding = 34;
+constexpr std::uint32_t kCanopyBinding = 35;
 
 // The widest blur of a soft shadow, in pixels, in a sample of a mean that takes no history: what is
 // left of the grain of its rays once that many are summed.
@@ -438,6 +439,7 @@ void Renderer::Init()
 	    VkDeviceSize{kParticleSlots} * sizeof(glm::uvec2), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
 	    MemoryUse::Device, "particle-order");
 	CreateShadowMap();
+	CreateCanopy();
 
 	// Before the frames: their sets name its cubes and lookup table.
 	m_pEnvironment = std::make_unique<Environment>(m_pDeviceContext, *m_pPipelines);
@@ -645,6 +647,9 @@ void Renderer::CreateLayouts()
 	frameBindings.push_back(
 	    {kPrepassObjectsBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
 	     VK_SHADER_STAGE_FRAGMENT_BIT, nullptr});
+	frameBindings.push_back(
+	    {kCanopyBinding, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
+	     nullptr});
 	m_frameSetLayout = createSetLayout(frameBindings, "frame-set-layout");
 
 	// assets/shaders/include/material.glsl: the texture table, every material texture in one array
@@ -847,6 +852,7 @@ void Renderer::CreateLayouts()
 void Renderer::CreatePassList()
 {
 	m_shadowMapResource = m_passes.AddImage("sun-shadows");
+	m_canopyResource = m_passes.AddImage("canopy");
 	m_sceneColourResource = m_passes.AddImage("scene-colour");
 
 	// The depth target's two aspects, each its own resource so each has its own layout: ambient
@@ -914,6 +920,11 @@ void Renderer::CreatePassList()
 	    "exposure", PassKind::Compute, {{m_exposureResource, Usage::StorageWriteCompute}});
 	m_exposureReadbackPass = m_passes.AddPass(
 	    "exposure-readback", PassKind::Transfer, {{m_exposureResource, Usage::TransferRead}});
+
+	// The leaves over each place, for what is lit under them (docs/rendering.md, "Light under trees").
+	// Recorded in a frame with trees.
+	m_canopyPass =
+	    m_passes.AddPass("canopy", PassKind::Transfer, {{m_canopyResource, Usage::TransferWrite}});
 
 	// Each deformed draw's vertices posed into its share of the frame's deformed vertices, before any
 	// pass draws it, so every pass reads one pose.
@@ -1024,6 +1035,7 @@ void Renderer::CreatePassList()
 	std::vector<PassUse> ssaoUses{
 	    {m_depthResource, Usage::SampledFragment},
 	    {m_normalsResource, Usage::SampledFragment},
+	    {m_canopyResource, Usage::SampledFragment},
 	    {m_accessResource, Usage::ColorAttachment}};
 	if (m_rayOcclusion)
 	{
@@ -1112,6 +1124,7 @@ void Renderer::CreatePassList()
 	    {m_stencilResource, Usage::StencilAttachment},
 	    {m_objectIdsResource, Usage::SampledFragment},
 	    {m_accessBlurredResource, Usage::SampledFragment},
+	    {m_canopyResource, Usage::SampledFragment},
 	    {m_shadowMapResource, Usage::SampledFragment},
 	    {m_clusterGridResource, Usage::StorageReadFragment},
 	    {m_lightIndicesResource, Usage::StorageReadFragment},
@@ -1149,6 +1162,7 @@ void Renderer::CreatePassList()
 		     {m_depthResource, Usage::SampledFragment},
 		     {m_structuresResource, Usage::StructuresReadFragment},
 		     {m_exposureResource, Usage::StorageReadFragment},
+		     {m_canopyResource, Usage::SampledFragment},
 		     {m_glossyRaysResource, Usage::ColorAttachment}});
 		m_glossyChangePass = m_passes.AddPass(
 		    "glossy-change", PassKind::Graphics,
@@ -1206,6 +1220,7 @@ void Renderer::CreatePassList()
 	    {m_stencilResource, Usage::StencilAttachment},
 	    {m_depthCopyResource, Usage::SampledFragment},
 	    {m_accessBlurredResource, Usage::SampledFragment},
+	    {m_canopyResource, Usage::SampledFragment},
 	    {m_shadowMapResource, Usage::SampledFragment},
 	    {m_clusterGridResource, Usage::StorageReadFragment},
 	    {m_lightIndicesResource, Usage::StorageReadFragment},
@@ -1286,6 +1301,7 @@ void Renderer::CreatePassList()
 	     {m_depthCopyResource, Usage::SampledFragment},
 	     {m_particlesResource, Usage::StorageReadVertex},
 	     {m_particleOrderResource, Usage::StorageReadVertex},
+	     {m_canopyResource, Usage::SampledFragment},
 	     {m_exposureResource, Usage::StorageReadFragment}});
 
 	// The finished frame metered for the next one's exposure. Recorded where the scene's adapts.
@@ -1665,6 +1681,35 @@ void Renderer::CreateShadowMap()
 }
 
 
+void Renderer::CreateCanopy()
+{
+	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
+	m_canopyImage = m_pDeviceContext->CreateArrayImage(
+	    kCanopySide, kCanopySide, kCanopyLevels, kCanopyFormat,
+	    VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, "canopy");
+	m_canopyView = m_pDeviceContext->CreateImageView(
+	    m_canopyImage.handle, kCanopyFormat, VK_IMAGE_VIEW_TYPE_2D_ARRAY,
+	    {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, kCanopyLevels});
+	m_pDeviceContext->SetDebugName(m_canopyView, "canopy-view");
+
+	// No leaves past its edge.
+	VkSamplerCreateInfo samplerInfo{};
+	samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+	samplerInfo.magFilter = VK_FILTER_LINEAR;
+	samplerInfo.minFilter = VK_FILTER_LINEAR;
+	samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+	samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+	samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER;
+	samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+	samplerInfo.borderColor = VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK;
+	VkSampler sampler = VK_NULL_HANDLE;
+	if (vkCreateSampler(device, &samplerInfo, nullptr, &sampler) != VK_SUCCESS)
+		throw std::runtime_error("failed to create the canopy's sampler");
+	m_canopySampler = {device, sampler};
+	m_pDeviceContext->SetDebugName(m_canopySampler, "canopy-sampler");
+}
+
+
 void Renderer::CreateFrames()
 {
 	const VkDevice device = m_pDeviceContext->GetLogicalDevice();
@@ -1915,6 +1960,11 @@ void Renderer::WriteFrameSet(FrameData &frame)
 	    m_outputSampler, m_targets.objectIds.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
 	image.dstBinding = kPrepassObjectsBinding;
 	image.pImageInfo = &prepassObjects;
+	writes.push_back(image);
+	const VkDescriptorImageInfo canopy{
+	    m_canopySampler, m_canopyView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+	image.dstBinding = kCanopyBinding;
+	image.pImageInfo = &canopy;
 	writes.push_back(image);
 	if (m_rayShadows)
 	{
@@ -2718,6 +2768,10 @@ void Renderer::WriteFrame(
 		ZoneScopedN("render.lods");
 		SelectLods(draws);
 	}
+	{
+		ZoneScopedN("render.canopy");
+		WriteCanopy(frame, constants, draws, camera);
+	}
 	WriteLights(frame, sceneRegistry, camera);
 	constants.counts.x = static_cast<uint32_t>(m_lightScratch.size());
 	constants.counts.y = static_cast<uint32_t>(m_debugView);
@@ -2812,6 +2866,41 @@ void Renderer::WriteFrame(
 	    m_frameRayReflections ? 1u + static_cast<std::uint32_t>(m_mirroredLights.size()) : 0u};
 	m_frameStats.outlines = static_cast<std::uint32_t>(m_outlineScratch.size());
 	m_pDeviceContext->WriteBuffer(frame.constants, &constants, sizeof(constants));
+}
+
+
+void Renderer::WriteCanopy(
+    FrameData &frame, FrameUBO &constants, const std::vector<SceneDrawCommand> &draws,
+    const CameraView &camera)
+{
+	m_canopyTrees.clear();
+	for (std::size_t index = 0; index < draws.size(); ++index)
+	{
+		const SceneDrawCommand &draw = draws[index];
+		if (draw.model == nullptr || draw.model->m_canopy.area <= 0.0f)
+			continue;
+		CanopyTree tree =
+		    Placed(draw.model->m_canopy, draw.renderTransform, static_cast<float>(draw.scale));
+
+		// One coming in dims the light as it does.
+		tree.area *= m_drawFades[index];
+		m_canopyTrees.push_back(tree);
+	}
+	if (m_canopy.Draw(camera.position, m_canopyTrees))
+		++m_canopyVersion;
+	if (m_canopy.Empty())
+		return;
+	constants.canopy = m_canopy.Squares(camera.position);
+	constants.canopyBeside = {m_canopy.Beside(), m_canopy.Over(camera.position), 0.0f, 0.0f};
+	if (frame.canopyVersion == m_canopyVersion)
+		return;
+	const std::span<const std::byte> texels = m_canopy.Texels();
+	if (frame.canopy.size < texels.size())
+		frame.canopy = m_pDeviceContext->CreateBuffer(
+		    texels.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, MemoryUse::Upload,
+		    "canopy-" + std::to_string(m_currentFrame));
+	m_pDeviceContext->WriteBuffer(frame.canopy, texels.data(), texels.size());
+	frame.canopyVersion = m_canopyVersion;
 }
 
 
@@ -4988,6 +5077,7 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 	// This frame's images, in the pass list's resource order.
 	std::vector<BoundResource> bound(m_passes.ResourceCount());
 	bound[m_shadowMapResource.index] = {m_shadowMap.handle, VK_IMAGE_ASPECT_DEPTH_BIT};
+	bound[m_canopyResource.index] = {m_canopyImage.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_sceneColourResource.index] = {m_targets.sceneColour.handle, VK_IMAGE_ASPECT_COLOR_BIT};
 	bound[m_depthResource.index] = {m_targets.depth.handle, VK_IMAGE_ASPECT_DEPTH_BIT};
 	bound[m_stencilResource.index] = {m_targets.depth.handle, VK_IMAGE_ASPECT_STENCIL_BIT};
@@ -5095,6 +5185,8 @@ void Renderer::Record(FrameData &frame, uint32_t imageIndex)
 		m_pProfiler->BeginPass(commandBuffer, m_currentFrame, planned.pass);
 		if (planned.pass == m_screensPass)
 			m_pScreens->Record(commandBuffer, m_currentFrame);
+		else if (planned.pass == m_canopyPass)
+			RecordCanopy(frame, commandBuffer);
 		else if (planned.pass == m_deformPass)
 			RecordDeform(frame, commandBuffer);
 		else if (planned.pass == m_structuresPass)
@@ -6388,6 +6480,19 @@ void Renderer::RecordFullscreen(
 		vkCmdSetStencilReference(commandBuffer, VK_STENCIL_FACE_FRONT_AND_BACK, 0);
 	vkCmdDraw(commandBuffer, 3, 1, 0, 0);
 	vkCmdEndRendering(commandBuffer);
+}
+
+
+void Renderer::RecordCanopy(const FrameData &frame, VkCommandBuffer commandBuffer) const
+{
+	if (m_canopy.Empty())
+		return;
+	VkBufferImageCopy copy{};
+	copy.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, kCanopyLevels};
+	copy.imageExtent = {kCanopySide, kCanopySide, 1};
+	vkCmdCopyBufferToImage(
+	    commandBuffer, frame.canopy.handle, m_canopyImage.handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+	    1, &copy);
 }
 
 

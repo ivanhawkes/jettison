@@ -18,7 +18,7 @@ Coarse cells round the camera that hold how much stands in them and what light a
 <!--more-->
 
 Tried outside the engine for the sample's wood, and weighed against probes, rays and the height term in [how a wood is lit](../../../forest-light.md#a-volume-of-light-and-the-chlorophyll-engine). For a wood alone
-it is little better than [J177](p4-ft-j177-a-woods-own-light.md). Its worth is in what else reads it.
+it is little better than [J177](../../03-done/rendering/p4-ft-j177-a-woods-own-light.md). Its worth is in what else reads it.
 
 ## What remains
 

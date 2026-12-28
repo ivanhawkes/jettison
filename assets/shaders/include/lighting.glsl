@@ -10,6 +10,7 @@
 #define JETTISON_LIGHTING_GLSL
 
 #include "brdf.glsl"
+#include "canopy_map.glsl"
 #include "clusters.glsl"
 #include "debug_view.glsl"
 #include "light_list.glsl"
@@ -53,11 +54,68 @@ vec3 PrefilteredRadiance(vec3 direction, float roughness)
 	return textureLod(environmentSpecular, direction, roughness * frame.environment.x).rgb * kNitsPerWhite;
 }
 
-// The sky's irradiance on a surface that faces a way, over pi, in nits.
-vec3 EnvironmentIrradiance(vec3 normal)
+// What stands between a place and the sky: the trees over it and beside it (docs/rendering.md, "Light under trees").
+// As the camera sees it, or as a ray that comes to it does.
+Shelter ShelterAt(vec3 renderPosition, bool seen)
 {
-	return textureLod(environmentIrradiance, normal, 0.0).rgb * kNitsPerWhite;
+	Shelter shelter;
+	shelter.cover = 0.0;
+	if (!HasCanopy())
+		return shelter;
+	vec2 at = renderPosition.xz;
+	float height = renderPosition.y - frame.canopy[0].y;
+	float beside = frame.canopyBeside.x;
+	vec3 here = CanopyAt(at);
+	vec3 sides[4] = vec3[4](
+	    CanopyAt(at + vec2(beside, 0.0)), CanopyAt(at - vec2(beside, 0.0)), CanopyAt(at + vec2(0.0, beside)),
+	    CanopyAt(at - vec2(0.0, beside)));
+	vec4 whole = vec4(sides[0].r, sides[1].r, sides[2].r, sides[3].r);
+	if (here.r + dot(whole, vec4(1.0)) <= 0.0)
+		return shelter;
+	vec4 above = vec4(
+	    LeavesAbove(sides[0], height), LeavesAbove(sides[1], height), LeavesAbove(sides[2], height),
+	    LeavesAbove(sides[3], height));
+	float sunHeight = max(frame.sunDirection.y, 0.0) * frame.sunDirection.w;
+	shelter = ShelterOf(
+	    LeavesAbove(here, height), above, here.r, whole,
+	    textureLod(environmentIrradiance, vec3(0.0, 1.0, 0.0), 0.0).rgb,
+	    frame.sunColorLux.rgb * (frame.sunColorLux.a * sunHeight / (kPi * kNitsPerWhite)), sunHeight);
+	if (seen)
+		shelter = SeenShelter(shelter, -normalize(renderPosition), frame.canopyBeside.y);
+	return shelter;
 }
+
+// The one way in for light that comes straight from no lamp and not from the sun, in nits: over pi on a surface that
+// faces a way at a place, with a share under trees of what falls on its back; and as a lobe of a roughness mirrors it
+// along a direction. The cubes and the shelter are in whites (sky.frag's CAPTURE), and are made nits after they meet: a
+// compiler that rounds the two another way would have the open's light differ by a step for there being a wood elsewhere.
+vec3 SurroundingIrradiance(Shelter shelter, vec3 normal, float through)
+{
+	vec3 light = textureLod(environmentIrradiance, normal, 0.0).rgb;
+	if (shelter.cover > 0.0)
+	{
+		light = ShelteredLight(shelter, normal, light);
+		if (through > 0.0)
+			light += ShelteredLight(shelter, -normal, textureLod(environmentIrradiance, -normal, 0.0).rgb) *
+			         (through * shelter.cover);
+	}
+	return light * kNitsPerWhite;
+}
+
+vec3 SurroundingRadiance(Shelter shelter, vec3 direction, float roughness)
+{
+	vec3 light = textureLod(environmentSpecular, direction, roughness * frame.environment.x).rgb;
+	if (shelter.cover > 0.0)
+		light = ShelteredLight(shelter, direction, light);
+	return light * kNitsPerWhite;
+}
+
+// The share of the light that falls on the back of the surface that comes through it, for a leaf's under trees: set
+// before it is lit. In the open a leaf is lit by what falls on its front alone, as it was before there were trees.
+float leafThrough = 0.0;
+
+// Whether the surface is a tree's leaf, among the others of its branch.
+bool leafOfTree = false;
 
 // The environment's light on a surface: the base's by the split sum (EnvironmentBase), the specular
 // lobe's prefiltered radiance along the reflection, about its bent normal where it is anisotropic. The
@@ -75,7 +133,7 @@ const float kHairSkyRoughness = 0.6;
 // fibre, towards the viewer, through the fibre's own scattering of a light from there (HairScattering),
 // its lobes widened to the sky's and nothing through from behind, taken over the half of the directions
 // that side (2 pi) and at most all of it.
-vec3 HairEnvironment(Surface surface, Lobes lobes, vec3 toViewer, float access)
+vec3 HairEnvironment(Surface surface, Lobes lobes, Shelter shelter, vec3 toViewer, float access)
 {
 	vec3 t = lobes.hairTangent;
 	vec3 across = toViewer - t * dot(t, toViewer);
@@ -85,7 +143,7 @@ vec3 HairEnvironment(Surface surface, Lobes lobes, vec3 toViewer, float access)
 	Lobes front = lobes;
 	front.hairBacklit = 0.0;
 	vec3 response = min(HairScattering(sky, front, toViewer, facing) * (2.0 * kPi), vec3(1.0));
-	return EnvironmentIrradiance(facing) * response * access;
+	return SurroundingIrradiance(shelter, facing, 0.0) * response * access;
 }
 
 #ifdef RAY_QUERY
@@ -139,8 +197,9 @@ void MirrorScene(
 vec3 EnvironmentLighting(
     Surface surface, Lobes lobes, vec3 normal, vec3 renderPosition, vec3 toViewer, float access)
 {
+	Shelter shelter = ShelterAt(renderPosition, true);
 	if ((lobes.mask & kLobeHair) != 0u)
-		return HairEnvironment(surface, lobes, toViewer, access);
+		return HairEnvironment(surface, lobes, shelter, toViewer, access);
 	float nDotV = clamp(dot(normal, toViewer), 0.0001, 1.0);
 	vec3 reflected = reflect(-toViewer, normal);
 	if ((lobes.mask & kLobeAnisotropy) != 0u)
@@ -149,7 +208,7 @@ vec3 EnvironmentLighting(
 		                   normal, toViewer, cross(normal, lobes.anisotropyDirection),
 		                   lobes.anisotropy, surface.roughness));
 	vec2 scaleBias = textureLod(brdfLut, vec2(nDotV, surface.roughness), 0.0).rg;
-	vec3 mirrored = PrefilteredRadiance(reflected, surface.roughness);
+	vec3 mirrored = SurroundingRadiance(shelter, reflected, surface.roughness);
 	float mirroredAccess = SpecularAccess(nDotV, access, surface.roughness);
 #ifdef REFLECTIONS
 	// An anisotropic lobe is as rough as it is where it is roughest, so a brushed surface keeps the cube.
@@ -178,14 +237,16 @@ vec3 EnvironmentLighting(
 	}
 #endif
 #endif
+	if (leafOfTree && shelter.cover > 0.0)
+		access = AccessAmongLeaves(shelter, access);
 	vec3 radiance = EnvironmentBase(
-	    surface, lobes, EnvironmentIrradiance(normal), mirrored, scaleBias, access,
+	    surface, lobes, SurroundingIrradiance(shelter, normal, leafThrough), mirrored, scaleBias, access,
 	    mirroredAccess);
 	if ((lobes.mask & kLobeSheen) != 0u)
 	{
 		float albedo = textureLod(brdfLut, vec2(nDotV, lobes.sheenRoughness), 0.0).b;
 		radiance = radiance * lobes.sheenScaling +
-		           PrefilteredRadiance(reflect(-toViewer, normal), lobes.sheenRoughness) *
+		           SurroundingRadiance(shelter, reflect(-toViewer, normal), lobes.sheenRoughness) *
 		               lobes.sheenColor * (albedo * access);
 #ifdef GLOSSY
 		glossyWeight *= lobes.sheenScaling;
@@ -199,7 +260,7 @@ vec3 EnvironmentLighting(
 		    lobes.clearcoat * (kDielectricF0 + (1.0 - kDielectricF0) * FresnelWeight(coatDotV));
 		vec2 coatScaleBias = textureLod(brdfLut, vec2(coatDotV, lobes.clearcoatRoughness), 0.0).rg;
 		vec3 coatReflected = reflect(-toViewer, coatNormal);
-		vec3 coatMirrored = PrefilteredRadiance(coatReflected, lobes.clearcoatRoughness);
+		vec3 coatMirrored = SurroundingRadiance(shelter, coatReflected, lobes.clearcoatRoughness);
 		float coatAccess = SpecularAccess(coatDotV, access, lobes.clearcoatRoughness);
 #ifdef REFLECTIONS
 		if (coatWeight > 0.0)
@@ -1184,7 +1245,7 @@ vec3 ShadeVolume(vec3 renderPosition)
 		}
 #endif
 	}
-	return Exposed(radiance + EnvironmentIrradiance(toViewer));
+	return Exposed(radiance + SurroundingIrradiance(ShelterAt(renderPosition, true), toViewer, 0.0));
 }
 
 #endif

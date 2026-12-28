@@ -48,6 +48,8 @@ void main()
 		sunlight *= SunThrough(normal, seen.at, frame.sunDirection.xyz, leaf.z, front);
 		lobes.dielectricF0 *= front;
 		lobes.dielectricF90 *= front;
+		leafThrough = kLeafLetsThrough;
+		leafOfTree = true;
 	}
 	Surface surface = Surface(seen.colour.rgb, 0.0, seen.leaf ? leaf.x : leaf.y);
 	outColor = vec4(

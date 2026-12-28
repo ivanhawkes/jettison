@@ -14,6 +14,7 @@
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Meshlets.h>
 #include <jettison/geometry/Opacity.h>
+#include <jettison/render/Canopy.h>
 #include <jettison/render/Mesh.h>
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/MeshletResidency.h>
@@ -463,6 +464,9 @@ class Model
 	std::vector<const Model *> m_parts;
 	float m_grain{0.0f};
 
+	// Its leaves, as the light under it has them; no area for any other model.
+	CanopyTree m_canopy;
+
 	// The material of its pictures (Geometry::TreePicturesPath), which the view draws it by far off;
 	// its own triangles are then what rays and the shadow maps have. Empty for any other model.
 	std::string m_pictures;
@@ -522,8 +526,8 @@ class Model
   private:
 	friend struct ModelSet;
 
-	// m_grain, from its triangles.
-	void MeasureGrain();
+	// m_grain and m_canopy, from its finest triangles.
+	void MeasureTree();
 
 	void ReadGltf(const Geometry::GltfFile &file, std::size_t meshIndex, std::size_t skinJoints);
 

@@ -68,7 +68,7 @@
 TEST_CASE("GLM: the geometry ABI the shaders and buffers agree on")
 {
 	static_assert(sizeof(Jettison::Render::Vertex) == 104);
-	static_assert(sizeof(Jettison::Render::FrameUBO) == 1808);
+	static_assert(sizeof(Jettison::Render::FrameUBO) == 1856);
 	static_assert(sizeof(Jettison::Render::GpuLight) == 80);
 	static_assert(sizeof(glm::vec3) == 12 && alignof(glm::vec3) == 4);
 

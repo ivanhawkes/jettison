@@ -1,8 +1,8 @@
 # How a wood is lit
 
 An investigation of 2026-12-28, asked for by the user: the dense wood looks a little dark, is that a lack of bounced light, and what does its light cost?
-Nothing here is built. What came of it is [J177](kanban/01-to-do/rendering/p4-ft-j177-a-woods-own-light.md),
-[J178](kanban/03-done/rendering/p2-is-j178-merged-trees-let-too-much-light-in.md) and [J179](kanban/01-to-do/rendering/p6-ft-j179-a-volume-of-light.md).
+What came of it is [below](#what-was-built), by [J177](kanban/03-done/rendering/p4-ft-j177-a-woods-own-light.md),
+[J178](kanban/03-done/rendering/p2-is-j178-merged-trees-let-too-much-light-in.md) and [J179](kanban/01-to-do/rendering/p6-ft-j179-a-volume-of-light.md) is for later. The rest is as it was found: "today" is before them.
 
 ## The answer
 
@@ -124,7 +124,7 @@ Micromaps would not help, as a leaf is triangles and has no cut-out. A merged tr
 The height term, d: as near the reference as the volume, still, with nothing to keep up, and it works on any card.
 
 1. **[J178](kanban/03-done/rendering/p2-is-j178-merged-trees-let-too-much-light-in.md), first:** the merged tree covers as much as the tree. Shadows are wrong without it, whatever else is done.
-2. **[J177](kanban/01-to-do/rendering/p4-ft-j177-a-woods-own-light.md):** the height term, the scene's exposure, and occlusion by the screen's samples under trees.
+2. **[J177](kanban/03-done/rendering/p4-ft-j177-a-woods-own-light.md):** the height term, the scene's exposure, and occlusion by the screen's samples under trees.
 3. **[J179](kanban/01-to-do/rendering/p6-ft-j179-a-volume-of-light.md), later,** once fog wants light in the air: the volume, which takes the height term's place where it is on.
 
 | Level | What | Light in the wood, beside the sun's |
@@ -135,12 +135,28 @@ The height term, d: as near the reference as the volume, still, with nothing to 
 
 The two levels' figures are targets, not measurements. Until then, a stop more exposure is all an artist can do, and it leaves the wood flat.
 
+## What was built
+
+On 2026-12-28, [as it works now](rendering.md#light-under-trees). The mean light in nits, by the pictures as above and with no plants, beside paths in the engine that meet the mended tree, and Cycles:
+
+| Within | Picture | Leaves | Floor | A trunk |
+| --- | --- | --- | --- | --- |
+| Before | 37.3 | 42.1 | 20.2 | 80.8 |
+| Built | 4.1 | 4.7 | 1.8 | 2.9 |
+| Paths in the engine | 3.8 | 4.0 | 1.9 | 2.2 |
+| Cycles, real leaves | 3.7 | 4.6 | 1.3 | 1.3 |
+
+- **At the corner** it is 7.4 for the paths' 4.8: too light, by the leaves near the camera. The paths were taken before the hills had their colour laid over them, so the ground is a little another.
+- **From above** it is within a tenth of the paths in every strip of the picture, from 30 m up at the edge and over the wood, hollows between crowns too, and in the mean a hundredth or two below them.
+- **From outside, across the ground,** the crowns' lower halves are a fifth to a quarter darker than the paths', and greener. The trunks are alike. This is what is furthest out.
+- **The formula is not the trial's.** The trial read the leaves of every 2 m cell, and this has them from five places and two heights. It took a term the trial had not: what the camera sees from the open is open to the sky
+  that way.
+- **Occlusion and the light together** are some 1.5 ms within for 5.1, and a whole frame there 13.2 for 16.9 ([the table](rendering.md#light-under-trees)).
+
 ## What was not checked
 
 - Timings are single runs of 300 frames on a machine in use. Today's view, run four times, kept to 0.02 ms in occlusion and 0.4 in the opaque pass, which the trial's own code made 0.2 to 0.3 slower.
-- The height term as an image a cluster: the trial gave it the leaves of every 2 m cell.
 - The leaves' light in wavelengths: the paper's figures are over 350 to 720 nm, and green alone passes more.
 - Woods of other trees or on steeper ground, a low sun and an overcast sky.
-- The plants' own [darkening at the root](rendering.md#plants), made for open ground: under trees it comes on top of the height term, and grass looked too dark.
 - Why the two references differ by up to twice on the floor and the trunks.
 - Jimenez et al.'s constants, which are as public copies of the formula have them; the paper could not be opened.

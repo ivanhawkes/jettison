@@ -397,7 +397,11 @@ prepass's depth and view-space normals.
 
 Transparent draws and particles are not occluded: the image is of the opaque surfaces. A
 [debug view](rendering.md#measuring-the-frame) shows it. Where the device traces rays,
-[rays](#ambient-occlusion-by-rays) take the samples' place in the same pass.
+[rays](#ambient-occlusion-by-rays) take the samples' place in the same pass, but under trees.
+
+**Under trees** it is the samples on any device, reaching 0.6 m (`kTreesReach`, `ssao.frag`): what stands further off is in [the light there](rendering.md#light-under-trees), and a ray among leaves costs five times
+what it does in the open. The two are dithered into each other where 0.3 to 1.5 m² of leaves stand over a square metre, so a wood's edge has no line. The one level serves every quality setting:
+a costlier one is [J179](kanban/01-to-do/rendering/p6-ft-j179-a-volume-of-light.md)'s.
 
 Ambient occlusion is on by default, except on a CPU device such as [lavapipe](glossary.md#lavapipe),
 where the prepass it needs costs too much

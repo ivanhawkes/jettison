@@ -146,7 +146,7 @@ The passes, by the names `Renderer::CreatePassList` gives them:
    emitter in view furthest first ([particles](rendering-effects.md#particles)). A frame with an emitter whose particles
    land runs **`particles-landing`** in its place, which reads the prepass's depth and normals
    ([particles that land](rendering-effects.md#particles-that-land)).
-9. **`ambient-occlusion`**, **`ambient-occlusion-blur`** (graphics). How much ambient light reaches
+9. **`canopy`** (transfer), in a frame with trees: [the leaves over each place](#light-under-trees) copied to their image. **`ambient-occlusion`**, **`ambient-occlusion-blur`** (graphics). How much ambient light reaches
    each pixel, from the prepass's depth and normals, [by rays](rendering-effects.md#ambient-occlusion-by-rays)
    where the frame traces them. Where [soft shadows](#soft-shadows) are on, **`shadow-rays`** to **`shadow-blur`**
    (graphics) then leave the sun's, and **`lamp-shadow-rays`** to **`lamp-shadow-blur`** [a lamp's](#soft-shadows-by-a-lamp).
@@ -2604,8 +2604,8 @@ A [tree](trees.md#a-trees-file) is one draw on the CPU, of the one mesh it is fa
   apart from its neighbours. The last frame's place is the same rule with the last frame's wind. A meshlet is culled where the wind has it, its bounds let out by the most it is stretched (`TreeSlack`). It sways from
   15 pixels a metre and whole from 30, some 80 and 40 m off at 1440p. Rays meet it at rest, so its shadow is still where they trace it.
 - **Light through a leaf.** A material's `through` is the share of the sun's light that comes through it (`include/through.glsl`, which a plant's is by too): seen against the
-  sun it is brighter by that, and does not mirror the sun behind it. Lamps do not shine through one yet ([J133e](kanban/01-to-do/rendering/p4-ft-j133e-pot-plants.md)), nor does the sky,
-  and the crowns above a place do not dim the sky's light there: [how a wood is lit](forest-light.md).
+  sun it is brighter by that, and does not mirror the sun behind it. Lamps do not shine through one yet ([J133e](kanban/01-to-do/rendering/p4-ft-j133e-pot-plants.md)), and the sky does
+  [under trees](#light-under-trees) alone.
 
 **Measured** at 2560 by 1440 on the RTX 5060 Ti, in the sample's [wood](sample-game.md#the-wood) of a thousand in the wind, in milliseconds on the GPU, on 2026-12-28. The passes are the whole frame's, ground
 and grass included:
@@ -2650,6 +2650,37 @@ but for the furthest strip, a few hundred metres off, which is 6% too bright. Th
 - **Where the 3.0 goes:** 1.1 is the prepass, 1.6 the sun's rays, and the rest the light. Each lit pixel traces one ray, at no more cost for the way it starts. Pictures of means took 2.05, being smoother to
   trace from and to read, and looked wrong.
 - **On the CPU** ten thousand trees are 8 ms a frame however they are drawn, as each is a draw.
+
+#### Light under trees
+
+What is under trees or among them is lit by what their leaves let down, and not by the open sky (J177). Why, and what else was tried, is in [how a wood is lit](forest-light.md).
+
+- **The canopy** (`Render::Canopy`) is an image of how much leaf stands over each place, in square metres over a square metre, and between what heights: two squares about the camera, of 256 texels a side, one of 2 m
+  texels and one of 16, so 512 m and 4 km across. The renderer draws it on the CPU from the trees each frame has, seen or not, by what `Model` measured of each kind (`MeasureCanopy`). A tree that comes or goes
+  changes the light with it, faded as the tree is, and nothing is cooked. It is drawn again only when the trees change or the camera has gone 16 m: 0.9 ms of the CPU for a thousand
+  trees, 5 for ten thousand, and 0.02 and 0.1 in a frame that needs none.
+- **One function** (`ShelterAt`, `include/lighting.glsl`) reads it where a place stands and to its four sides, and `SurroundingIrradiance` and `SurroundingRadiance` are the one way to the sky's cubes by what it says.
+  Ground, plants, trunks, leaves, vehicles, figures, particles and what a ray hits all ask them. The arithmetic is `include/canopy.glsl`, which the tests compile as C++.
+- **What it works out:** the sky's light from about the zenith and from each side, dimmed by the leaves there by Beer-Lambert's law; the sun's that leaves send on; what comes from the leaves beside and from the ground
+  below; and, at an edge, the open ground outside. A leaf takes it on both its sides.
+- **What is seen from the open is lit from the open.** A leaf that can be seen from outside a wood is one that few others stand before, so it has more light than the mean at its place. The way to the camera is
+  opened by as much as the camera itself has no leaves over it (`SeenShelter`). Without it a wood from above and from outside is darker than paths have it.
+- **Occlusion** there is [by the screen's samples](rendering-effects.md#ambient-occlusion) at a shorter reach.
+- **With no trees** nothing is drawn, copied or read, and the frame is the same to the byte.
+- **Limits.** Every tree's leaves send on a beech's colour (`kLeafSends`). A place is lit by the leaves over the 2 m about it, so one bright gap is not told from the shade beside it. Trunks and what is not a tree
+  stop nothing.
+
+**Measured** in the sample's wood on 2026-12-28, as [the trees](#trees) were, single runs with other work on the machine:
+
+| View | Occlusion, before and after | Opaque | Copying the canopy | Frame |
+| --- | --- | --- | --- | --- |
+| Standing in it | 5.1, 1.0 | 7.2, 7.5 | 0.08 | 16.9, 13.2 |
+| Low, at its corner | 4.9, 1.0 | 2.9, 3.1 | 0.08 | 10.4, 6.7 |
+| From 30 m up at its edge | 3.1, 0.4 | 5.9, 6.9 | 0.08 | 13.3, 11.7 |
+| From outside, across the ground | 1.3, 0.6 | 3.6, 3.9 | 0.08 | 7.7, 7.3 |
+| No trees | 0.8, 0.8 | 1.8, 1.8 | none | 4.3, 4.3 |
+
+"After" has the mended merged tree in it too (J178).
 
 ### Cameras
 

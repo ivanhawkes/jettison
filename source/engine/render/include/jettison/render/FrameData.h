@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 
+#include <jettison/render/Canopy.h>
 #include <jettison/render/DepthPyramid.h>
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/Plants.h>
@@ -101,8 +102,13 @@ struct FrameUBO
 	// The scene's wind, and as it was in the last frame, seen from this one's camera.
 	alignas(16) GpuWind wind;
 	alignas(16) GpuWind lastWind;
+
+	// The squares of the frame's canopy (Render::Canopy::Squares), and x: how far off a place its
+	// sides are looked up, y: the leaves over the camera.
+	alignas(16) std::array<glm::vec4, kCanopyLevels> canopy{};
+	alignas(16) glm::vec4 canopyBeside{0.0f};
 };
-static_assert(sizeof(FrameUBO) == 1808);
+static_assert(sizeof(FrameUBO) == 1856);
 static_assert(offsetof(FrameUBO, projection) == 64);
 static_assert(offsetof(FrameUBO, sunDirection) == 128);
 static_assert(offsetof(FrameUBO, sunColorLux) == 144);
@@ -125,6 +131,8 @@ static_assert(offsetof(FrameUBO, exposing) == 1712);
 static_assert(offsetof(FrameUBO, exposureRange) == 1728);
 static_assert(offsetof(FrameUBO, wind) == 1744);
 static_assert(offsetof(FrameUBO, lastWind) == 1776);
+static_assert(offsetof(FrameUBO, canopy) == 1808);
+static_assert(offsetof(FrameUBO, canopyBeside) == 1840);
 
 // exposure.glsl's kMeterBins, and the pixels across and down that one of is metered.
 inline constexpr std::uint32_t kMeterBins = 256;

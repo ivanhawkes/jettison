@@ -75,6 +75,11 @@ layout(set = 0, binding = 0) uniform FrameConstants
 	// The scene's wind, and as it was in the last frame, seen from this one's camera.
 	Wind wind;
 	Wind lastWind;
+	// The squares of the frame's canopy (canopy_map.glsl), xyz: each one's corner, whose height its heights are over;
+	// w: one over its side in metres, 0 in a frame with no trees. canopyBeside, x: how far off a place its sides are
+	// looked up, in metres; y: the area of leaf over the camera, metre over metre.
+	vec4 canopy[2];
+	vec4 canopyBeside;
 } frame;
 
 // The exposure, which exposure.comp makes before anything is lit, and meter.comp counts the finished frame's light

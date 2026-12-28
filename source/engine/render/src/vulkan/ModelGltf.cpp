@@ -407,7 +407,7 @@ std::unique_ptr<ModelSet> ModelSet::FromGltf(const Geometry::GltfFile &file)
 	}
 	if (!tree.empty())
 	{
-		pSet->meshes[whole]->MeasureGrain();
+		pSet->meshes[whole]->MeasureTree();
 		pSet->meshes[whole]->m_pictures = Geometry::TreePicturesPath(path);
 	}
 
@@ -441,19 +441,20 @@ std::unique_ptr<ModelSet> ModelSet::FromGltf(const Geometry::GltfFile &file)
 }
 
 
-void Model::MeasureGrain()
+void Model::MeasureTree()
 {
-	double area = 0.0;
-	for (std::size_t corner = 0; corner + 2 < m_indices.size(); corner += 3)
+	std::vector<glm::vec3> corners;
+	const ModelLod &finest = m_lods.front();
+	for (std::uint32_t index = 0; index < finest.primitiveCount; ++index)
 	{
-		const glm::vec3 &first = m_vertices[m_indices[corner]].pos;
-		area += double{glm::length(
-		    glm::cross(
-		        m_vertices[m_indices[corner + 1]].pos - first,
-		        m_vertices[m_indices[corner + 2]].pos - first))};
+		const ModelPrimitive &primitive = m_primitives.at(finest.firstPrimitive + index);
+		for (const std::uint32_t vertex :
+		     std::span{m_indices}.subspan(primitive.firstIndex, primitive.indexCount))
+			corners.push_back(m_vertices[vertex].pos);
 	}
-	if (!m_indices.empty())
-		m_grain = static_cast<float>(std::sqrt(area / (static_cast<double>(m_indices.size()) / 3.0)));
+	m_canopy = MeasureCanopy(corners);
+	if (!corners.empty())
+		m_grain = std::sqrt(2.0f * m_canopy.area / (static_cast<float>(corners.size()) / 3.0f));
 }
 
 

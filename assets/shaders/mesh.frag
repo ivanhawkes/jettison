@@ -633,6 +633,8 @@ void main()
 		    normal, fragRenderPosition, frame.sunDirection.xyz, MaterialParameter(kThrough).x, front);
 		lobes.dielectricF0 *= front;
 		lobes.dielectricF90 *= front;
+		leafThrough = kLeafLetsThrough;
+		leafOfTree = true;
 	}
 #endif
 	if (!showWrinkles && !darkensOnly)

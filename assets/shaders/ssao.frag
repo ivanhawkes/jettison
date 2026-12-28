@@ -9,6 +9,7 @@
 #define MATERIAL_TEXTURE_SET 3
 #endif
 
+#include "canopy_map.glsl"
 #include "frame.glsl"
 #include "post.glsl"
 #ifdef RAY_QUERY
@@ -20,7 +21,7 @@
 // before the opaque pass shades. Scalable Ambient Obscurance's estimator (post.glsl) over a spiral of
 // samples a view-space radius across, turned a pixel's own way in a 4 x 4 pattern that the blur after
 // it takes out. Built with RAY_QUERY as ssao_rays, by a few rays as long as the radius in the samples'
-// place, spread over the same pattern.
+// place, spread over the same pattern, but under trees.
 layout(set = 1, binding = 0) uniform sampler2D sceneDepth;
 layout(set = 1, binding = 1) uniform sampler2D sceneNormals;
 #ifdef RAY_QUERY
@@ -66,7 +67,9 @@ float RaysObscurance(ivec2 pixel, float depth, vec3 n, float radius)
 	}
 	return sum;
 }
-#else
+
+#endif
+
 vec3 ViewAt(ivec2 pixel, float depth)
 {
 	return ViewPositionAt(
@@ -92,7 +95,23 @@ float ScreenObscurance(ivec2 pixel, float depth, vec3 n, float radius, float scr
 	}
 	return sum;
 }
-#endif
+
+// The leaves over a place, a metre over a metre, from which some of its pixels and at which all of them are under trees:
+// pixel by pixel in between, which the blur evens out. The canopy itself says what stands far off there (lighting.glsl's
+// ShelterAt), so they are occluded by the screen's samples, and by what is within so many metres; and a ray among leaves
+// crosses the bounds of hundreds, and costs several times what it does in the open.
+const float kTreesFrom = 0.3;
+const float kTreesWhole = 1.5;
+const float kTreesReach = 0.6;
+
+bool UnderTrees(ivec2 pixel, float depth)
+{
+	if (!HasCanopy())
+		return false;
+	vec3 at = transpose(mat3(frame.view)) * ViewAt(pixel, depth);
+	float share = smoothstep(kTreesFrom, kTreesWhole, CanopyAt(at.xz).r);
+	return share > (float(AoPixelOrder(pixel.x, pixel.y)) + 0.5) / float(kAoPattern);
+}
 
 void main()
 {
@@ -111,14 +130,24 @@ void main()
 	if (screenRadius < 3.0 || viewDepth > post.parameters.z)
 		return;
 	vec3 n = normalize(texelFetch(sceneNormals, pixel, 0).xyz * 2.0 - 1.0);
+	bool underTrees = UnderTrees(pixel, depth);
+	float intensity = post.parameters.y;
+	if (underTrees)
+	{
+		// What the samples add up to goes by one over the radius: a corner is as dark by either.
+		float nearer = kTreesReach / radius;
+		screenRadius *= nearer;
+		intensity *= nearer;
+		radius = kTreesReach;
+	}
+	float access;
 #ifdef RAY_QUERY
-	float access =
-	    AmbientAccessByRays(RaysObscurance(pixel, depth, n, radius), post.parameters.y);
-#else
-	float access = AmbientAccess(
-	    ScreenObscurance(pixel, depth, n, radius, screenRadius), float(kAoSamples), radius,
-	    post.parameters.y);
+	if (!underTrees)
+		access = AmbientAccessByRays(RaysObscurance(pixel, depth, n, radius), intensity);
+	else
 #endif
+		access = AmbientAccess(
+		    ScreenObscurance(pixel, depth, n, radius, screenRadius), float(kAoSamples), radius, intensity);
 	// Faded out over the last fifth of its reach, so its end is not a line across the frame.
 	float fade = clamp((post.parameters.z - viewDepth) / (0.2 * post.parameters.z), 0.0, 1.0);
 	outAccess = mix(1.0, access, fade);

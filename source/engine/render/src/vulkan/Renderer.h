@@ -32,6 +32,7 @@
 #include "vulkan/Window.h"
 #include <jettison/jobs/WorkerPool.h>
 #include <jettison/render/Camera.h>
+#include <jettison/render/Canopy.h>
 #include <jettison/render/Clusters.h>
 #include <jettison/render/ColourGrade.h>
 #include <jettison/render/Culling.h>
@@ -118,6 +119,9 @@ class Renderer : private GradeTables
 	// The ambient access the ambient occlusion passes leave, and the jump flood's nearest seeds.
 	static constexpr VkFormat kAccessFormat = VK_FORMAT_R8_UNORM;
 	static constexpr VkFormat kSeedFormat = VK_FORMAT_R16G16_UINT;
+
+	// Canopy's texels.
+	static constexpr VkFormat kCanopyFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 
 	// The soft shadows' (soft_shadows.glsl): each pixel's ray, its light and its shadow's width, and
 	// the history it is held against; the tiles that say what has changed; and the history, a mean, its
@@ -534,6 +538,10 @@ class Renderer : private GradeTables
 
 		// The outlines drawn this frame (GpuOutline).
 		Buffer outlines{};
+
+		// The canopy, once there has been a tree, and which drawing of it that is (m_canopyVersion).
+		Buffer canopy{};
+		std::uint64_t canopyVersion{0};
 		VkDescriptorSet frameSet{VK_NULL_HANDLE};
 
 		// The view the set names for the opaque copy: the copy's, or the split sum's table in its place
@@ -768,6 +776,8 @@ class Renderer : private GradeTables
 	void CreateClusterBuffers();
 
 	void CreateShadowMap();
+
+	void CreateCanopy();
 
 	void CreateFrames();
 
@@ -1084,6 +1094,13 @@ class Renderer : private GradeTables
 	void RecordFullscreen(
 	    const FrameData &frame, VkCommandBuffer commandBuffer, const FullscreenPass &pass) const;
 
+	// The frame's trees as they dim the light (Render::Canopy).
+	void WriteCanopy(
+	    FrameData &frame, FrameUBO &constants, const std::vector<SceneDrawCommand> &draws,
+	    const CameraView &camera);
+
+	void RecordCanopy(const FrameData &frame, VkCommandBuffer commandBuffer) const;
+
 	void RecordAmbientOcclusion(const FrameData &frame, VkCommandBuffer commandBuffer, bool blur) const;
 
 	// One of the soft shadows' five passes for the sun, or for a lamp, in a frame that has them.
@@ -1323,6 +1340,15 @@ class Renderer : private GradeTables
 	PipelineRef m_raySoftParticlePipeline;
 	PipelineRef m_deformPipeline;
 	PipelineRef m_pyramidPipeline;
+
+	// The leaves over each place (Render::Canopy), how often it has been drawn anew, and its image,
+	// which the frames in flight share: each copies its own to it.
+	Canopy m_canopy;
+	std::vector<CanopyTree> m_canopyTrees;
+	std::uint64_t m_canopyVersion{0};
+	Image m_canopyImage{};
+	Owned<VkImageView> m_canopyView;
+	Owned<VkSampler> m_canopySampler;
 
 	// The sun's shadow map: one layer per cascade, a view of the whole array for the lighting
 	// include, one of each layer to render into, and the comparison sampler. Shared by the frames in
@@ -1723,6 +1749,7 @@ class Renderer : private GradeTables
 	PassResource m_clusterBoundsResource;
 	PassResource m_clusterGridResource;
 	PassResource m_exposureResource;
+	PassResource m_canopyResource;
 	PassResource m_lightIndicesResource;
 	PassResource m_particlesResource;
 	PassResource m_particleOrderResource;
@@ -1755,6 +1782,7 @@ class Renderer : private GradeTables
 	uint32_t m_depthCopyPass{kNoPass};
 	uint32_t m_temporalClearPass{kNoPass};
 	uint32_t m_temporalDepthsPass{kNoPass};
+	uint32_t m_canopyPass{kNoPass};
 	uint32_t m_exposurePass{kNoPass};
 	uint32_t m_exposureReadbackPass{kNoPass};
 	uint32_t m_meterPass{kNoPass};

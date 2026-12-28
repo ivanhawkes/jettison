@@ -61,6 +61,7 @@ void main()
 	float mirrors = mix(kLeafMirrors, 1.0, fragPlant.z);
 	lobes.dielectricF0 *= mirrors;
 	lobes.dielectricF90 *= mirrors;
+	leafThrough = kLeafLetsThrough;
 	outColor = vec4(
 	    ShadeSurfaceSunlit(
 	        surface, lobes, normal, fragRenderPosition, sunlight, SurfaceAmbientAccess() * open * fragPlant.w),
