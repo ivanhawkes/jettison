@@ -41,7 +41,7 @@ In a survey of 2025, though, those who make sound for games said reverb is what 
 
 ## Where our reverb stands
 
-This is how it stood before [a smoother ring](kanban/02-in-progress/audio-and-animation/p4-ft-j183-a-smoother-ring-of-three-bands.md), which built what is in bold, and [what is built](#what-is-built).
+This is how it stood before [a smoother ring](kanban/03-done/audio-and-animation/p4-ft-j183-a-smoother-ring-of-three-bands.md), which built what is in bold, and [what is built](#what-is-built).
 
 It was a feedback delay network: sixteen lines that feed one another by a matrix that loses nothing, one low-pass a line, four all-pass filters in. The literature takes sixteen lines as the fewest that
 sound smooth in a plain network [10], and calls such networks among the most used there are [11].
@@ -95,8 +95,8 @@ No maker's own account of how it works could be read, so more than that is not c
 Wwise, the middleware behind many of the games above, has **rooms** and **portals**: a portal is a box open at two ends, the ring of the room beyond is heard from it, spread wider as the listener nears, and since 2023
 a sound also excites the rooms next to its own [16]. That is the model to follow. The engine has the rooms.
 
-What is needed: a **door**, an entity with a box and how far it is open; each sound's own room, by the boxes; a ring for each room heard, fed by its own sounds; and a ring from another room placed at its door and
-lowered by the door's size and distance. The [decision](decisions.md#audio) that two are heard at once would become three or four.
+What was needed is [built](audio.md#doors) (J181): a **door**, a box and how far it is open; each sound's own room, by the boxes; a ring for each of three rooms heard, fed by its own sounds; and a ring from another room placed at its door and
+lowered by the door's size and distance.
 
 Two rooms with a door between ring as one with a bend in its decay: quick, then slow. A network in groups does it properly [17]. Feeding a little of each ring into the other does nearly the same
 (inferred), and can wait.
@@ -227,10 +227,10 @@ Each is a card of [its epic](kanban/00-epics/audio-and-animation/p4-ep-j180-envi
 
 | | Card | Why there |
 | --- | --- | --- |
-| 1 | [A room heard from outside it](kanban/01-to-do/audio-and-animation/p4-ft-j181-a-room-heard-from-outside-it.md) | The largest change of the three tried: as loud as the sound itself, where the ring's is 3 dB under it and the reflections' 12 to 19 dB under |
+| 1 | [A room heard from outside it](kanban/02-in-progress/audio-and-animation/p4-ft-j181-a-room-heard-from-outside-it.md) | The largest change of the three tried: as loud as the sound itself, where the ring's is 3 dB under it and the reflections' 12 to 19 dB under |
 | 2 | [Sounds nobody hears, rested](kanban/03-done/audio-and-animation/p4-ft-j182-sounds-nobody-hears-rested.md) | Heard by nobody, and worth most to a slow machine |
 | 2b | [The sounds that matter, first](kanban/01-to-do/audio-and-animation/p4-ft-j191-the-sounds-that-matter-first.md) | Rests what the second card would still mix, when there is too much. Added after this was written |
-| 3 | [A smoother ring of three bands](kanban/02-in-progress/audio-and-animation/p4-ft-j183-a-smoother-ring-of-three-bands.md) | Tried, cheap, and it brings the module and its measures |
+| 3 | [A smoother ring of three bands](kanban/03-done/audio-and-animation/p4-ft-j183-a-smoother-ring-of-three-bands.md) | Tried, cheap, and it brings the module and its measures |
 | 4 | [Air and echoes outdoors](kanban/01-to-do/audio-and-animation/p4-ft-j184-air-and-echoes-outdoors.md) | One number for each sound, and a few delays |
 | 5 | [Sound by the way it takes](kanban/01-to-do/audio-and-animation/p4-ft-j185-sound-by-the-way-it-takes.md) | Stands on the doors |
 | 6 | [First reflections from the walls](kanban/01-to-do/audio-and-animation/p4-ft-j186-first-reflections-from-the-walls.md) | Subtle, and dearer than the ring |

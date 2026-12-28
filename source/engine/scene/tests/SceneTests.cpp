@@ -587,17 +587,24 @@ TEST_CASE("Scene: lights are points or spots with a range, and as many as the sc
 }
 
 
-TEST_CASE("Scene: a room is a box and the name of its sound, and is saved as it was read")
+TEST_CASE(
+    "Scene: a room is a box and the name of its sound, a door a box, and each is saved as it was read")
 {
 	Scene scene;
 	scene.LoadText(
 	    "version: 3\nentities:\n  - id: hangar\n    transform:\n      scale: [20, 5, 10]\n"
-	    "    room: {sound: station.hangar, edge: 2.5}\n");
+	    "    room: {sound: station.hangar, edge: 2.5, mouths: [+z, -x]}\n"
+	    "  - id: hatch\n    door: {open: 0.25}\n  - id: gap\n    door: {}\n");
 	const std::string saved = scene.SaveText();
 	scene.LoadText(saved);
 	const auto &room = scene.Registry().get<RoomComponent>(FindById(scene.Registry(), "hangar"));
 	CHECK(room.sound == "station.hangar");
 	CHECK(room.edge == 2.5f);
+	CHECK(room.mouths == std::vector<std::string>{"+z", "-x"});
+	const auto open = [&](const char *id)
+	{ return scene.Registry().get<DoorComponent>(FindById(scene.Registry(), id)).open; };
+	CHECK(open("hatch") == 0.25f);
+	CHECK(open("gap") == 1.0f);
 	CHECK(scene.SaveText() == saved);
 
 	const auto refuses = [&](const std::string &entity, const char *reason)
@@ -607,6 +614,11 @@ TEST_CASE("Scene: a room is a box and the name of its sound, and is saved as it 
 	refuses("    room: {sound: hangar, edge: -1}\n", "not a number of metres");
 	refuses("    room: {sound: hangar, edge: .nan}\n", "not a number of metres");
 	refuses("    transform: {scale: [1, 0, 1]}\n    room: {sound: hangar}\n", "has no size");
+	refuses("    room: {sound: hangar, mouths: [z]}\n", "no side of its box");
+	refuses("    room: {sound: hangar, mouths: [+w]}\n", "no side of its box");
+	refuses("    door: {open: 1.5}\n", "not open by 0 to 1");
+	refuses("    door: {open: .nan}\n", "not open by 0 to 1");
+	refuses("    transform: {scale: [1, 0, 1]}\n    door: {}\n", "has no size");
 	refuses("    transform: {scale: [1, .inf, 1]}\n    room: {sound: hangar}\n", "has no size");
 }
 

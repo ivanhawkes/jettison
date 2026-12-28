@@ -273,6 +273,27 @@ struct RoomComponent
 
 	// How far outside the box, in metres, the last of the room is heard: a doorway's depth.
 	float edge{1.0f};
+
+	// The box's sides that stand open, as a cave's mouth does, each an axis of its own: "+z", "-x".
+	// What is heard goes through one as through a door the size of the side.
+	std::vector<std::string> mouths;
+};
+
+// A door or any other opening, for what is heard through it: the box a shape of box is, by the entity's
+// transform, right through the wall, whose shortest side is the way through. It leads between the two
+// rooms its box meets, or from one to the open.
+struct DoorComponent
+{
+	// How far open it is, from 0, shut, to 1.
+	float open{1.0f};
+};
+
+// Runtime: how far open a game has an entity's doors, over what the scene says, from 0 to 1: its
+// model's by their names (door-<name>), and its own DoorComponent's by the empty one. One not here is
+// as it was authored, and a model's is open.
+struct DoorsComponent
+{
+	std::map<std::string, float, std::less<>> open;
 };
 
 // A moment a light arced within the last frame: how long ago, in seconds.

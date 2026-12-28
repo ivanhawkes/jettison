@@ -885,6 +885,36 @@ TEST_CASE("Rig loader: a socket- node is found by name, at rest in the model's s
 }
 
 
+TEST_CASE("Rig loader: a room- or door- empty is a box in the model's space, cooked or not")
+{
+	const auto source = Jettison::Geometry::GltfFile::Parse(
+	    TriangleFile(R"("meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+		"nodes": [{"name": "hull", "mesh": 0, "translation": [0, 1, 0], "children": [1, 2, 3, 4, 5, 6]},
+			{"name": "room-ship.cabin", "translation": [2, 0, 0], "scale": [2, 1, 3]},
+			{"name": "room-ship.cabin.001", "scale": [1, 1, 1]},
+			{"name": "door-hatch", "translation": [0, 0, 3], "scale": [1, 1, 0.1]},
+			{"name": "door-frame", "mesh": 0},
+			{"name": "room-of", "children": [7]},
+			{"name": "door-hatch.01"},
+			{"name": "part", "mesh": 0}],
+		"scenes": [{"nodes": [0]}], "scene": 0)"),
+	    "models/pod.gltf");
+	const auto cooked = Jettison::Geometry::GltfFile::Parse(
+	    Jettison::Geometry::CookModel(*source, {}, "key"), "pod.glb");
+	for (const Rig &rig : {ReadGltfRig(*source), ReadGltfRig(*cooked)})
+	{
+		REQUIRE(rig.rooms.size() == 2);
+		CHECK(rig.rooms[0].name == "ship.cabin");
+		CHECK(rig.rooms[0].transform[3] == glm::vec4{2.0f, 1.0f, 0.0f, 1.0f});
+		CHECK(rig.rooms[0].transform[2] == glm::vec4{0.0f, 0.0f, 3.0f, 0.0f});
+		CHECK(rig.rooms[1].name == "ship.cabin");
+		REQUIRE(rig.doors.size() == 2);
+		CHECK(rig.doors[0].name == "hatch");
+		CHECK(rig.doors[1].name == "hatch.01");
+	}
+}
+
+
 TEST_CASE("Rig loader: a node's matrix places its mesh and its children as authored, mirrored or not")
 {
 	// A plain mirror; one turned, stretched and moved; and a half turn about a diagonal.

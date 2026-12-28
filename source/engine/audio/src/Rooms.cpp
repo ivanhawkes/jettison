@@ -4,13 +4,18 @@
 #include <cmath>
 #include <format>
 #include <functional>
+#include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <tuple>
+#include <utility>
 
 #include <glm/glm.hpp>
 
+#include <jettison/animation/Rig.h>
 #include <jettison/core/Log.h>
 #include <jettison/reflect/Reflect.h>
+#include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
 #include <jettison/sim/DefinitionRegistry.h>
 
@@ -35,6 +40,22 @@ constexpr float kMostAcross = 200.0f;
 // its transforms differ in their last digits, and must not have one box before the other by turns.
 constexpr double kSameSize = 1.01;
 
+// Boxes within this many metres of one another meet, as two of one room or a door and its room, so that
+// nobody need place one to the centimetre; and how far past each side of a door its rooms are looked
+// for.
+constexpr double kMeets = 0.5;
+constexpr double kBeyondDoor = 0.25;
+
+// How many of a scene's models are looked at a frame for rooms and doors: 20,000 are gone over in under
+// a second.
+constexpr std::size_t kModelsLookedAt = 512;
+
+// The quietest a room's ring is heard through a door, 50 dB under itself.
+constexpr double kFaintestThrough = 0.003;
+
+// A room heard, or rung by a sound, is kept until another is this much louder: 3 dB.
+constexpr double kKept = std::numbers::sqrt2;
+
 
 std::string ProblemOf(const RoomSound &sound)
 {
@@ -56,11 +77,27 @@ std::string ProblemOf(const RoomSound &sound)
 }
 
 
-// The metres from a place to a box from -1 to 1 on each of the world's axes, 0 within it.
-double DistanceTo(const glm::dmat4 &world, const glm::dvec3 &sides, const glm::dvec3 &place)
+// What of a room's ring is heard so far from an opening of that area, and of a sound in the room
+// beyond. A ring of pressure p puts p^2 S / 4 rho c through the opening, which goes out over half a
+// sphere. In the opening itself it is all of it.
+double ThroughOpening(double area, double metres)
 {
-	const glm::dvec3 local{glm::inverse(world) * glm::dvec4{place, 1.0}};
-	return glm::length(glm::max(glm::abs(local) - 1.0, 0.0) * sides);
+	return std::sqrt(area / (area + 8.0 * std::numbers::pi * metres * metres));
+}
+
+
+// Past where that is the quietest heard.
+double FarthestThrough(double area)
+{
+	return std::sqrt(area / (8.0 * std::numbers::pi)) / kFaintestThrough;
+}
+
+
+// An entity's box, its own the first and its model's after.
+std::uint64_t IdOf(entt::entity entity, std::size_t box)
+{
+	constexpr int kEntityShift = 32;
+	return std::uint64_t{entt::to_integral(entity)} << kEntityShift | (box + 1);
 }
 } // namespace
 
@@ -82,7 +119,89 @@ void RegisterRooms()
 }
 
 
-Rooms::Rooms(const Sim::DefinitionRegistry &definitions)
+namespace
+{
+// How far open a game has an entity's door, or as it was authored.
+float OpenOf(const entt::registry &scene, entt::entity entity, std::string_view door, float authored)
+{
+	const auto *pDoors = scene.try_get<Scene::DoorsComponent>(entity);
+	if (pDoors == nullptr)
+		return authored;
+	const auto set = pDoors->open.find(door);
+	return set == pDoors->open.end() ? authored : std::clamp(set->second, 0.0f, 1.0f);
+}
+
+
+void AddAuthored(const entt::registry &scene, RoomBoxes &boxes)
+{
+	for (const auto [entity, room, world] :
+	     scene.view<const Scene::RoomComponent, const Scene::WorldTransformComponent>().each())
+		boxes.rooms.push_back({room.sound, world.matrix, IdOf(entity, 0), &room});
+	for (const auto [entity, door, world] :
+	     scene.view<const Scene::DoorComponent, const Scene::WorldTransformComponent>().each())
+		boxes.doors.push_back(
+		    {{}, world.matrix, IdOf(entity, 0), nullptr, OpenOf(scene, entity, {}, door.open)});
+}
+
+
+bool HasBoxes(const Animation::Rig *pRig)
+{
+	return pRig != nullptr && !(pRig->rooms.empty() && pRig->doors.empty());
+}
+
+
+void AddModels(
+    const entt::registry &scene, entt::entity entity, const Animation::Rig &rig, RoomBoxes &boxes)
+{
+	const auto *pWorld = scene.try_get<Scene::WorldTransformComponent>(entity);
+	if (pWorld == nullptr)
+		return;
+	std::size_t index = 0;
+	for (const Animation::RigBox &room : rig.rooms)
+		boxes.rooms.push_back(
+		    {room.name, pWorld->matrix * glm::dmat4{room.transform}, IdOf(entity, ++index)});
+	for (const Animation::RigBox &door : rig.doors)
+		boxes.doors.push_back(
+		    {door.name, pWorld->matrix * glm::dmat4{door.transform}, IdOf(entity, ++index), nullptr,
+		     OpenOf(scene, entity, door.name, 1.0f)});
+}
+} // namespace
+
+
+void FindRoomBoxes(
+    const entt::registry &scene, const Resource::ResourceManager *pResources, RoomBoxes &boxes)
+{
+	boxes.rooms.clear();
+	boxes.doors.clear();
+	AddAuthored(scene, boxes);
+	if (pResources == nullptr)
+		return;
+	for (const auto [entity, component] : scene.view<const Scene::RigComponent>().each())
+		if (const Animation::Rig *pRig = pResources->TryGet(component.rig); HasBoxes(pRig))
+			AddModels(scene, entity, *pRig, boxes);
+}
+
+
+float HeardRoom::Gain() const
+{
+	// By a quarter of a wave, so two rooms that share the listener are as loud together as either.
+	return std::max(
+	    std::sin(std::clamp(share, 0.0f, 1.0f) * std::numbers::pi_v<float> / 2.0f),
+	    std::clamp(through, 0.0f, 1.0f));
+}
+
+
+float Rooms::Hold::Gain() const
+{
+	HeardRoom held;
+	held.share = static_cast<float>(share);
+	held.through = static_cast<float>(through);
+	return held.Gain();
+}
+
+
+Rooms::Rooms(const Sim::DefinitionRegistry &definitions, const Resource::ResourceManager *pResources)
+    : m_pResources{pResources}
 {
 	for (const std::string &name : definitions.Names<RoomSound>())
 	{
@@ -94,57 +213,374 @@ Rooms::Rooms(const Sim::DefinitionRegistry &definitions)
 }
 
 
-std::span<const HeardRoom> Rooms::At(const entt::registry &scene, const glm::dvec3 &place)
+glm::dvec3 Rooms::Cuboid::Nearest(const glm::dvec3 &place) const
+{
+	return middle + axes * glm::clamp((place - middle) * axes, -half, half);
+}
+
+
+bool Rooms::Cuboid::Near(const glm::dvec3 &place, double metres) const
+{
+	const glm::dvec3 to = place - middle;
+	return glm::dot(to, to) <= (reach + metres) * (reach + metres);
+}
+
+
+Rooms::Cuboid Rooms::CuboidOf(const glm::dmat4 &world)
+{
+	Cuboid cuboid{.middle = glm::dvec3{world[3]}};
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		cuboid.half[axis] = glm::length(glm::dvec3{world[axis]});
+		cuboid.axes[axis] = glm::dvec3{world[axis]} / cuboid.half[axis];
+	}
+	cuboid.reach = glm::length(cuboid.half);
+	return cuboid;
+}
+
+
+// By going from the one to the nearest of the other and back, which comes to where they are nearest.
+bool Rooms::Meet(const Cuboid &a, const Cuboid &b)
+{
+	constexpr int kSteps = 8;
+	if (!a.Near(b.middle, b.reach + kMeets))
+		return false;
+	glm::dvec3 inA = a.Nearest(b.middle);
+	glm::dvec3 inB = b.Nearest(inA);
+	for (int step = 0; step < kSteps && glm::distance(inA, inB) > kMeets; ++step)
+	{
+		inA = a.Nearest(inB);
+		inB = b.Nearest(inA);
+	}
+	return glm::distance(inA, inB) <= kMeets;
+}
+
+
+// The boxes of the models that have any. A scene may hold tens of thousands that have none, so a few
+// are looked at a frame, in turn.
+void Rooms::LookForModels(const entt::registry &scene)
+{
+	const auto *pModels = scene.storage<Scene::RigComponent>();
+	if (m_pResources == nullptr || pModels == nullptr)
+		return;
+	const auto rigOf = [&](entt::entity entity)
+	{ return pModels->contains(entity) ? m_pResources->TryGet(pModels->get(entity).rig) : nullptr; };
+	const std::size_t looks = std::min(kModelsLookedAt, pModels->size());
+	for (std::size_t look = 0; look < looks; ++look)
+	{
+		m_nextModel = m_nextModel + 1 < pModels->size() ? m_nextModel + 1 : 0;
+		const entt::entity entity = pModels->data()[m_nextModel];
+		if (HasBoxes(rigOf(entity)))
+			m_models.insert(entity);
+	}
+	std::erase_if(m_models, [&](entt::entity entity) { return !HasBoxes(rigOf(entity)); });
+	for (const entt::entity entity : m_models)
+		AddModels(scene, entity, *rigOf(entity), m_found);
+}
+
+
+void Rooms::WarnOfDoors(const entt::registry &scene)
+{
+	for (const auto [entity, doors] : scene.view<const Scene::DoorsComponent>().each())
+	{
+		const auto *pComponent = scene.try_get<Scene::RigComponent>(entity);
+		const Animation::Rig *pRig = pComponent != nullptr && m_pResources != nullptr
+		                                 ? m_pResources->TryGet(pComponent->rig)
+		                                 : nullptr;
+
+		// Its model's doors are not known while it loads.
+		if (pComponent != nullptr && pRig == nullptr)
+			continue;
+		for (const auto &[name, open] : doors.open)
+		{
+			const bool known =
+			    name.empty() ? scene.all_of<Scene::DoorComponent>(entity)
+			                 : pRig != nullptr &&
+			                       std::ranges::count(pRig->doors, name, &Animation::RigBox::name) > 0;
+			if (!known && m_unknownDoors.insert(name).second)
+				Core::Log(
+				    Core::Severity::Warning, kAudio,
+				    "A door is opened by the name '{}', which the entity's model has not", name);
+		}
+	}
+}
+
+
+void Rooms::LayBoxes(const entt::registry &scene)
 {
 	m_boxes.clear();
-	for (const auto [entity, room, world] :
-	     scene.view<const Scene::RoomComponent, const Scene::WorldTransformComponent>().each())
+	m_found.rooms.clear();
+	m_found.doors.clear();
+	AddAuthored(scene, m_found);
+	LookForModels(scene);
+	WarnOfDoors(scene);
+	for (const RoomBox &found : m_found.rooms)
 	{
-		const auto sound = m_sounds.find(room.sound);
+		const auto sound = m_sounds.find(found.name);
 		if (sound == m_sounds.end())
 		{
-			if (m_unknown.insert(room.sound).second)
+			if (m_unknown.emplace(found.name).second)
 				Core::Log(
-				    Core::Severity::Warning, kAudio, "A room names '{}', which {} has not", room.sound,
+				    Core::Severity::Warning, kAudio, "A room names '{}', which {} has not", found.name,
 				    kRoomDirectory);
 			continue;
 		}
-		const glm::dvec3 sides{
-		    glm::length(glm::dvec3{world.matrix[0]}), glm::length(glm::dvec3{world.matrix[1]}),
-		    glm::length(glm::dvec3{world.matrix[2]})};
-		const double volume = sides.x * sides.y * sides.z;
+		const Cuboid shape = CuboidOf(found.world);
+		const double volume = shape.half.x * shape.half.y * shape.half.z;
 		if (!(volume > 0.0) || !std::isfinite(volume))
 			continue;
-		const double outside = DistanceTo(world.matrix, sides, place);
-		const double edge = room.edge;
-		const double within = outside <= 0.0 ? 1.0 : outside < edge ? 1.0 - outside / edge : 0.0;
-		if (within > 0.0)
-			m_boxes.push_back({volume, within, sound});
+		const float edge = found.pRoom != nullptr ? found.pRoom->edge : Scene::RoomComponent{}.edge;
+		m_boxes.push_back({shape, volume, double{edge}, found.id, sound, kOpen});
 	}
-	std::ranges::sort(m_boxes, {}, &Box::volume);
+	std::ranges::sort(m_boxes, {}, [](const Box &box) { return std::pair{box.volume, box.id}; });
+}
 
-	m_heard.clear();
-	double left = 1.0;
-	for (auto first = m_boxes.begin(); first != m_boxes.end() && left > 0.0;)
+
+// A room is every box of one sound that can be got to from one of them through the others, and is known
+// from one frame to the next by the least of their ids.
+// shortcut: every box is held against every other, and every door against every box, each frame: 5 us
+// for twenty of each and 50 for a hundred. A grid of them once a game has hundreds.
+void Rooms::JoinRooms()
+{
+	m_rooms.clear();
+	for (std::size_t first = 0; first < m_boxes.size(); ++first)
 	{
-		const auto last =
-		    std::ranges::upper_bound(first, m_boxes.end(), first->volume * kSameSize, {}, &Box::volume);
+		if (m_boxes[first].room != kOpen)
+			continue;
+		Room &room = m_rooms.emplace_back(m_boxes[first].id, m_boxes[first].sound);
+		m_boxes[first].room = m_rooms.size() - 1;
+		m_reached.assign(1, first);
+		while (!m_reached.empty())
+		{
+			const Box &at = m_boxes[m_reached.back()];
+			m_reached.pop_back();
+			room.id = std::min(room.id, at.id);
+			for (std::size_t other = first + 1; other < m_boxes.size(); ++other)
+				if (Box &box = m_boxes[other];
+				    box.room == kOpen && box.sound == at.sound && Meet(at.shape, box.shape))
+				{
+					box.room = at.room;
+					m_reached.push_back(other);
+				}
+		}
+	}
+}
+
+
+void Rooms::HangDoors()
+{
+	m_doors.clear();
+	for (const RoomBox &found : m_found.doors)
+	{
+		const Cuboid shape = CuboidOf(found.world);
+		if (!(found.open > 0.0f) || !std::isfinite(shape.reach) ||
+		    !(shape.half.x * shape.half.y * shape.half.z > 0.0))
+			continue;
+		int through = 0;
+		for (int axis = 1; axis < 3; ++axis)
+			if (shape.half[axis] < shape.half[through])
+				through = axis;
+		HangDoor(
+		    shape, shape.axes[through], double{found.open}, RoomBeyond(shape, -shape.axes[through]));
+	}
+	for (const RoomBox &found : m_found.rooms)
+	{
+		if (found.pRoom == nullptr || found.pRoom->mouths.empty())
+			continue;
+		const auto box = std::ranges::find(m_boxes, found.id, &Box::id);
+		if (box == m_boxes.end())
+			continue;
+		for (const std::string &mouth : found.pRoom->mouths)
+		{
+			const int axis = mouth[1] - 'x';
+			const glm::dvec3 out = box->shape.axes[axis] * (mouth[0] == '-' ? -1.0 : 1.0);
+			Cuboid side = box->shape;
+			side.middle += out * side.half[axis];
+			side.half[axis] = 0.0;
+			HangDoor(side, out, 1.0, box->room);
+		}
+	}
+}
+
+
+// An opening that far open, the way through it, and the room it leads from.
+void Rooms::HangDoor(const Cuboid &shape, const glm::dvec3 &out, double open, std::size_t from)
+{
+	const std::size_t to = RoomBeyond(shape, out);
+	if (from == to)
+		return;
+	glm::dvec3 half = shape.half;
+	std::ranges::sort(&half.x, &half.x + 3);
+	const double area = 4.0 * half.y * half.z * open;
+	m_doors.push_back({shape, area, FarthestThrough(area), {from, to}});
+}
+
+
+// The room a door leads to that way: that of the box nearest to just past it, the smallest first, or
+// none. A box no nearer to there than to the door's other side, and not about both, is that side's.
+std::size_t Rooms::RoomBeyond(const Cuboid &door, const glm::dvec3 &out) const
+{
+	const glm::dvec3 past = out * (std::min({door.half.x, door.half.y, door.half.z}) + kBeyondDoor);
+	const glm::dvec3 here = door.middle + past;
+	const glm::dvec3 there = door.middle - past;
+	std::size_t room = kOpen;
+	double nearest = kMeets;
+	for (const Box &box : m_boxes)
+	{
+		if (!box.shape.Near(here, kMeets))
+			continue;
+		const double distance = glm::distance(here, box.shape.Nearest(here));
+		if (distance >= nearest ||
+		    (distance > 0.0 && distance >= glm::distance(there, box.shape.Nearest(there))))
+			continue;
+		nearest = distance;
+		room = box.room;
+	}
+	return room;
+}
+
+
+void Rooms::HoldAt(const glm::dvec3 &place)
+{
+	m_holds.assign(m_rooms.size(), {});
+	m_near.clear();
+	for (const Box &box : m_boxes)
+	{
+		if (!box.shape.Near(place, box.edge))
+			continue;
+		const double outside = glm::distance(place, box.shape.Nearest(place));
+		if (outside <= 0.0 || outside < box.edge)
+			m_near.emplace_back(&box, outside <= 0.0 ? 1.0 : 1.0 - outside / box.edge);
+	}
+	double left = 1.0;
+	for (auto first = m_near.begin(); first != m_near.end() && left > 0.0;)
+	{
+		const auto last = std::ranges::upper_bound(
+		    first, m_near.end(), first->first->volume * kSameSize, {},
+		    [](const auto &near) { return near.first->volume; });
 		double asked = 0.0;
-		for (auto box = first; box != last; ++box)
-			asked += box->within;
+		for (auto near = first; near != last; ++near)
+			asked += near->second;
 		const double share = left / std::max(asked, 1.0);
 		for (; first != last; ++first)
-		{
-			const auto &[name, sound] = *first->sound;
-			auto heard = std::ranges::find(m_heard, name, &HeardRoom::name);
-			if (heard == m_heard.end())
-				heard = m_heard.insert(heard, {name, sound, 0.0f});
-			heard->share += static_cast<float>(first->within * share);
-		}
+			m_holds[first->first->room].share += first->second * share;
 		left -= share * asked;
 	}
+
+	for (const Door &door : m_doors)
+	{
+		if (!door.shape.Near(place, door.farthest))
+			continue;
+		const double through =
+		    ThroughOpening(door.area, glm::distance(place, door.shape.Nearest(place)));
+		for (std::size_t side = 0; side < door.rooms.size(); ++side)
+		{
+			if (door.rooms[side] == kOpen)
+				continue;
+
+			// As far as the place is on the door's other side or in the room itself, and not in a
+			// third.
+			const std::size_t other = door.rooms[1 - side];
+			Hold &hold = m_holds[door.rooms[side]];
+			const double beside = hold.share + (other != kOpen ? m_holds[other].share : left);
+			const double heard = through * std::min(beside, 1.0);
+			if (heard > kFaintestThrough && heard > hold.through)
+			{
+				hold.through = heard;
+				hold.pDoor = &door;
+			}
+		}
+	}
+}
+
+
+glm::dvec3 Rooms::NearestIn(std::size_t room, const glm::dvec3 &place) const
+{
+	glm::dvec3 nearest{0.0};
+	double least = std::numeric_limits<double>::infinity();
+	for (const Box &box : m_boxes)
+	{
+		if (box.room != room)
+			continue;
+		const glm::dvec3 in = box.shape.Nearest(place);
+		if (const double distance = glm::distance(in, place); distance < least)
+		{
+			least = distance;
+			nearest = in;
+		}
+	}
+	return nearest;
+}
+
+
+std::span<const HeardRoom> Rooms::At(const entt::registry &scene, const glm::dvec3 &place)
+{
+	LayBoxes(scene);
+	JoinRooms();
+	HangDoors();
+	HoldAt(place);
+	std::swap(m_heard, m_before);
+	m_heard.clear();
+	for (std::size_t room = 0; room < m_rooms.size(); ++room)
+	{
+		const Hold &hold = m_holds[room];
+		if (!(hold.Gain() > 0.0f))
+			continue;
+		const auto &[name, sound] = *m_rooms[room].sound;
+		HeardRoom &heard = m_heard.emplace_back(name, sound, static_cast<float>(hold.share));
+		heard.id = m_rooms[room].id;
+		heard.through = static_cast<float>(hold.through);
+		if (hold.pDoor == nullptr)
+			continue;
+
+		// The square is about what the opening takes up of the way round the listener.
+		heard.from = hold.pDoor->shape.middle;
+		heard.around = static_cast<float>(std::max(hold.share, hold.through * hold.through));
+	}
+	const auto loudness = [this](const HeardRoom &room)
+	{
+		const bool kept = std::ranges::find(m_before, room.id, &HeardRoom::id) != m_before.end();
+		return double{room.Gain() * room.sound.amount} * (kept ? kKept : 1.0);
+	};
 	std::ranges::sort(
-	    m_heard, std::less{}, [](const HeardRoom &room) { return std::pair{-room.share, room.name}; });
+	    m_heard, std::less{},
+	    [&](const HeardRoom &room) { return std::tuple{-loudness(room), room.name, room.id}; });
+	m_heard.resize(std::min(m_heard.size(), kRoomsHeard));
+
+	m_listened.clear();
+	for (const HeardRoom &heard : m_heard)
+	{
+		const auto room =
+		    static_cast<std::size_t>(std::ranges::find(m_rooms, heard.id, &Room::id) - m_rooms.begin());
+		m_listened.push_back({room, NearestIn(room, place)});
+	}
 	return m_heard;
+}
+
+
+std::optional<RoomWay> Rooms::WayFrom(const glm::dvec3 &sound, std::uint64_t before)
+{
+	if (m_heard.empty())
+		return std::nullopt;
+	HoldAt(sound);
+	std::optional<RoomWay> way;
+	double loudest = 0.0;
+	for (std::size_t room = 0; room < m_heard.size(); ++room)
+	{
+		const HeardRoom &heard = m_heard[room];
+		const float gain = m_holds[m_listened[room].room].Gain();
+		const double loudness =
+		    double{gain * heard.Gain() * heard.sound.amount} * (heard.id == before ? kKept : 1.0);
+		if (!(loudness > loudest))
+			continue;
+		loudest = loudness;
+		way = RoomWay{.room = room, .gain = gain};
+	}
+	if (way)
+	{
+		const Listened &listened = m_listened[way->room];
+		way->metres = glm::distance(NearestIn(listened.room, sound), listened.place);
+	}
+	return way;
 }
 } // namespace Jettison::Audio

@@ -336,7 +336,13 @@ std::optional<glm::mat4> Rig::SocketTransform(std::string_view name) const
 	    sockets, [&](const RigSocket &candidate) { return candidate.name == name; });
 	if (socket == sockets.end())
 		return std::nullopt;
-	return WorldTransforms(nodes).at(socket->nodeIndex);
+	return RestTransform(socket->nodeIndex);
+}
+
+
+glm::mat4 Rig::RestTransform(std::size_t node) const
+{
+	return WorldTransforms(nodes).at(node);
 }
 
 

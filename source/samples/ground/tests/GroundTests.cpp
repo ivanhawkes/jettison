@@ -2165,7 +2165,7 @@ TEST_CASE("Ground: a clap outside, in the cave and in the tunnel is three sounds
 	const auto walk = [&](std::string_view name, const Rail &rail)
 	{
 		CAPTURE(name);
-		double last = 0.0;
+		double last = -1.0;
 		bool inside = false;
 		for (std::size_t leg = 0; leg + 1 < rail.size(); ++leg)
 			for (double along = 0.0; along < 1.0;
@@ -2173,13 +2173,20 @@ TEST_CASE("Ground: a clap outside, in the cave and in the tunnel is three sounds
 			{
 				const auto heard =
 				    rooms.At(scene.Registry(), glm::mix(rail[leg], rail[leg + 1], along));
-				const double share = heard.empty() ? 0.0 : double{heard.front().share};
-				REQUIRE(heard.size() <= 1);
-				REQUIRE((heard.empty() || heard.front().name == name));
-				REQUIRE(std::abs(share - last) < 0.02);
+				double gain = 0.0;
+				double share = 0.0;
+				for (const Audio::HeardRoom &room : heard)
+				{
+					REQUIRE((room.name == name || room.share == 0.0f));
+					if (room.name != name)
+						continue;
+					gain = double{room.Gain()};
+					share = double{room.share};
+				}
+				REQUIRE((last < 0.0 || std::abs(gain - last) < 0.02));
 				REQUIRE((!inside || share == doctest::Approx(1.0)));
 				inside = share > 0.999;
-				last = share;
+				last = gain;
 			}
 		CHECK(inside);
 	};
@@ -2197,17 +2204,25 @@ TEST_CASE("Ground: a clap outside, in the cave and in the tunnel is three sounds
 	               {-113.8, 0.4, 10},
 	               {-111.6, 0.4, 28}});
 
-	const auto clap = [&](const glm::dvec3 &place)
+	const auto mixed = [&](const glm::dvec3 &place, const glm::dvec3 &listener, bool room)
 	{
 		Audio::AudioSystem audio{files, {.output = Audio::Output::None}};
 		Audio::EventSounds sounds{definitions};
-		audio.SetListener(place, glm::dquat{1.0, 0.0, 0.0, 0.0});
-		audio.SetRooms(rooms.At(scene.Registry(), place));
+		audio.SetListener(listener, glm::dquat{1.0, 0.0, 0.0, 0.0});
+		audio.SetRoomWays([&](const glm::dvec3 &sound, std::uint64_t before)
+		                  { return rooms.WayFrom(sound, before); });
+		if (room)
+			audio.SetRooms(rooms.At(scene.Registry(), listener));
 		CHECK(
 		    sounds.Answer("clap", {.name = "clap", .place = place}, {audio, scene.Registry(), {}}) ==
 		    1);
 		std::vector<float> heard(std::size_t{Audio::kMixChannels} * Audio::kMixRate * 3);
 		audio.Mix(heard);
+		return heard;
+	};
+	const auto clap = [&](const glm::dvec3 &place)
+	{
+		const std::vector<float> heard = mixed(place, place, true);
 
 		// When the last of it that is over 60 dB under full scale is heard, in seconds.
 		const auto loud = std::ranges::find_if(
@@ -2220,6 +2235,24 @@ TEST_CASE("Ground: a clap outside, in the cave and in the tunnel is three sounds
 	CHECK(outside < 0.13);
 	CHECK(cave > 0.4);
 	CHECK(tunnel > 1.4 * cave);
+
+	// A clap 5 m within the tunnel's south mouth, from the mouth, and from 10 m out, by the mouth's
+	// area.
+	const glm::dvec3 out{std::sin(0.1526), 0.0, std::cos(0.1526)};
+	const glm::dvec3 mouth = glm::dvec3{-112.0, 0.6, 25.0} + 13.2 * out;
+	const auto ringFrom = [&](const glm::dvec3 &listener)
+	{
+		const std::vector<float> with = mixed(mouth - 5.0 * out, listener, true);
+		const std::vector<float> without = mixed(mouth - 5.0 * out, listener, false);
+		double energy = 0.0;
+		for (std::size_t at = 0; at < with.size(); ++at)
+			energy += std::pow(double{with[at]} - double{without[at]}, 2.0);
+		return energy;
+	};
+	constexpr double kMouth = 4.0 * 4.8 * 2.4;
+	const double law = kMouth / (kMouth + 8.0 * std::numbers::pi * 10.0 * 10.0);
+	const double measured = ringFrom(mouth + 10.0 * out) / ringFrom(mouth);
+	CHECK(std::abs(10.0 * std::log10(measured / law)) < 2.0);
 }
 
 

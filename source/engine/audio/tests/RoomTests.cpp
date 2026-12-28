@@ -1,6 +1,9 @@
+#include <jettison/animation/RigLoader.h>
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/audio/Rooms.h>
 #include <jettison/audio/SoundSources.h>
+#include <jettison/jobs/IoWorker.h>
+#include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/test/Checks.h>
@@ -215,7 +218,9 @@ std::size_t FirstHeard(const std::vector<float> &samples)
 
 
 // The rooms of definitions written for a test.
-Audio::Rooms RoomsOf(const std::vector<std::pair<std::string, std::string>> &files)
+Audio::Rooms RoomsOf(
+    const std::vector<std::pair<std::string, std::string>> &files,
+    const Resource::ResourceManager *pResources = nullptr)
 {
 	const Test::Scratch scratch{"room-tests"};
 	Vfs::FileSystem mounted;
@@ -225,7 +230,7 @@ Audio::Rooms RoomsOf(const std::vector<std::pair<std::string, std::string>> &fil
 	Audio::RegisterRooms();
 	Sim::DefinitionRegistry definitions{mounted};
 	definitions.Load<RoomSound>(Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
-	return Audio::Rooms{definitions};
+	return Audio::Rooms{definitions, pResources};
 }
 
 
@@ -246,6 +251,114 @@ float ShareOf(std::span<const HeardRoom> rooms, std::string_view name)
 	const auto found = std::ranges::find(rooms, name, &HeardRoom::name);
 	return found != rooms.end() ? found->share : 0.0f;
 }
+
+
+float ThroughOf(std::span<const HeardRoom> rooms, std::string_view name)
+{
+	const auto found = std::ranges::find(rooms, name, &HeardRoom::name);
+	return found != rooms.end() ? found->through : 0.0f;
+}
+
+
+// The box of a door, 0.2 m through, in the ship.
+entt::entity Door(
+    entt::registry &scene, const glm::dvec3 &middle, const glm::dvec3 &half,
+    const glm::dmat4 &ship = glm::dmat4{1.0})
+{
+	const entt::entity entity = scene.create();
+	scene.emplace<Scene::DoorComponent>(entity);
+	scene.emplace<Scene::WorldTransformComponent>(entity).matrix =
+	    glm::scale(glm::translate(ship, middle), half);
+	return entity;
+}
+
+
+void Open(entt::registry &scene, entt::entity entity, float open, const std::string &door = {})
+{
+	scene.get_or_emplace<Scene::DoorsComponent>(entity).open[door] = open;
+}
+
+
+// A system that hears a scene's rooms from a place, as the shell has it.
+struct Listener
+{
+	Listener(
+	    Audio::Rooms &heardRooms, const entt::registry &heardScene,
+	    std::vector<Audio::DuckRule> rules = {})
+	    : system{std::move(rules)}, rooms{heardRooms}, scene{heardScene}
+	{
+		system.audio.SetRoomWays([this](const glm::dvec3 &sound, std::uint64_t before)
+		                         { return rooms.WayFrom(sound, before); });
+	}
+
+
+	void Stand(const glm::dvec3 &place)
+	{
+		system.audio.SetListener(place, glm::dquat{1.0, 0.0, 0.0, 0.0});
+		system.audio.SetRooms(rooms.At(scene, place));
+	}
+
+
+	std::vector<float> Hear(int frames, const glm::dvec3 &place)
+	{
+		return system.Hear(frames, [&](int) { Stand(place); });
+	}
+
+	System system;
+	Audio::Rooms &rooms;
+	const entt::registry &scene;
+};
+
+
+// The ring of a click in the scene's rooms, its own sound taken away.
+std::vector<float> RingFrom(
+    Audio::Rooms &rooms, const entt::registry &scene, const glm::dvec3 &sound,
+    const glm::dvec3 &listener)
+{
+	Listener heard{rooms, scene};
+	heard.Stand(listener);
+	heard.system.audio.PlayStream(Click(), Bus::Effects, sound, kNear);
+	std::vector<float> ring = heard.Hear(180, listener);
+	System dry;
+	dry.audio.SetListener(listener, glm::dquat{1.0, 0.0, 0.0, 0.0});
+	dry.audio.PlayStream(Click(), Bus::Effects, sound, kNear);
+	const std::vector<float> without = dry.Hear(180);
+	for (std::size_t at = 0; at < ring.size(); ++at)
+		ring[at] -= without[at];
+	return ring;
+}
+
+
+double Decibels(double energy)
+{
+	return 10.0 * std::log10(energy);
+}
+
+
+// What an opening of an area lets out, or in, so far from it.
+double LawDecibels(double area, double metres)
+{
+	return Decibels(area / (area + 8.0 * std::numbers::pi * metres * metres));
+}
+
+
+// How strongly a frequency sounds, as the amplitude of a sine.
+double Level(std::span<const float> samples, double hertz)
+{
+	double real = 0.0;
+	double imaginary = 0.0;
+	for (std::size_t at = 0; at < samples.size(); at += 2)
+	{
+		const double phase = std::numbers::pi * hertz * static_cast<double>(at) / kRate;
+		real += double{samples[at]} * std::cos(phase);
+		imaginary += double{samples[at]} * std::sin(phase);
+	}
+	return 4.0 * std::hypot(real, imaginary) / static_cast<double>(samples.size());
+}
+
+
+const std::vector<std::pair<std::string, std::string>> kHall{
+    {"hall", "seconds: 1.5\n"}, {"cabin", "seconds: 0.3\n"}, {"shop", "seconds: 0.8\n"}};
 } // namespace
 
 
@@ -580,7 +693,12 @@ TEST_CASE("Rooms: a room no room can be is refused, naming its file, and a box o
 TEST_CASE("Rooms: rooms come and go as the device mixes")
 {
 	Vfs::FileSystem files;
-	AudioSystem audio{files, {.output = Audio::Output::Null}};
+	AudioSystem audio{
+	    files, {.output = Audio::Output::Null, .duckRules = {{.lower = {Bus::Effects}, .ring = 6.0f}}}};
+	std::size_t into = 0;
+	audio.SetRoomWays([&](const glm::dvec3 &, std::uint64_t)
+	                  { return std::optional{Audio::RoomWay{.room = into, .gain = 0.5f}}; });
+	audio.PlayStream(Tone(900.0), Bus::Voice, {0.0, 0.0, -1.0}, kNear);
 	for (int index = 0; index < 8; ++index)
 		audio.PlayStream(Tone(200.0 + index), Bus::Effects, {0.0, 0.0, -1.0 - index}, kNear);
 	const std::array rooms{
@@ -588,9 +706,327 @@ TEST_CASE("Rooms: rooms come and go as the device mixes")
 	    HeardRoom{"hangar", kHangar, 1.0f}};
 	for (std::size_t frame = 0; frame < 60; ++frame)
 	{
-		audio.SetRooms(std::span{rooms}.subspan(frame / 5 % 3, frame / 20 % 2));
+		audio.SetRooms(std::span{rooms}.first(frame / 5 % 4));
+		into = frame / 7 % 3;
 		audio.Update();
 		std::this_thread::sleep_for(std::chrono::milliseconds{5});
 	}
 	CHECK(audio.Problems() == 0);
+}
+
+
+TEST_CASE("Rooms: a ring is heard through a mouth by its area and how far off, and a shot rings within")
+{
+	Audio::Rooms rooms = RoomsOf(kHall);
+	entt::registry scene;
+	const entt::entity hall = Box(scene, "hall", glm::dvec3{0.0}, {10.0, 5.0, 5.0});
+	scene.get<Scene::RoomComponent>(hall).mouths = {"+x"};
+	const double within = Energy(RingFrom(rooms, scene, {8.0, 0.0, 0.0}, {9.9, 0.0, 0.0}));
+	REQUIRE(within > 0.0);
+	for (const double metres : {1.0, 10.0, 50.0})
+	{
+		CAPTURE(metres);
+		const glm::dvec3 outside{10.0 + metres, 0.0, 0.0};
+		const std::vector<float> heard = RingFrom(rooms, scene, {8.0, 0.0, 0.0}, outside);
+		CHECK(std::abs(Decibels(Energy(heard) / within) - LawDecibels(100.0, metres)) < 2.0);
+
+		// The same way in.
+		const std::vector<float> shot = RingFrom(rooms, scene, outside, {9.9, 0.0, 0.0});
+		CHECK(std::abs(Decibels(Energy(shot) / within) - LawDecibels(100.0, metres)) < 2.0);
+	}
+
+	// From the side the mouth is on: to the left of one who looks along -Z.
+	const std::vector<float> beside = RingFrom(rooms, scene, {8.0, 0.0, 0.0}, {30.0, 0.0, 0.0});
+	double left = 0.0;
+	double right = 0.0;
+	for (std::size_t at = 0; at < beside.size(); at += 2)
+	{
+		left += std::pow(double{beside[at]}, 2.0);
+		right += std::pow(double{beside[at + 1]}, 2.0);
+	}
+	CHECK(left > 10.0 * right);
+
+	// A wall that has no mouth lets nothing through, and half of a door is half its area.
+	scene.get<Scene::RoomComponent>(hall).mouths.clear();
+	CHECK(rooms.At(scene, {20.0, 0.0, 0.0}).empty());
+	const entt::entity door = Door(scene, {10.0, 0.0, 0.0}, {0.1, 2.0, 1.0});
+	const auto through = [&] { return double{ThroughOf(rooms.At(scene, {15.1, 0.0, 0.0}), "hall")}; };
+	CHECK(2.0 * Decibels(through()) == doctest::Approx(LawDecibels(8.0, 5.0)));
+	Open(scene, door, 0.5f);
+	CHECK(2.0 * Decibels(through()) == doctest::Approx(LawDecibels(4.0, 5.0)));
+	Open(scene, door, 0.0f);
+	CHECK(through() == 0.0);
+}
+
+
+TEST_CASE("Rooms: a door shut and opened, and a walk out through it, take a ring away with no step")
+{
+	Audio::Rooms rooms = RoomsOf(kHall);
+	entt::registry scene;
+	Box(scene, "hall", glm::dvec3{0.0}, {10.0, 3.0, 5.0});
+	const entt::entity door = Door(scene, {10.0, 0.0, 0.0}, {0.1, 2.0, 2.0});
+	Listener heard{rooms, scene};
+	const glm::dvec3 outside{13.0, 0.0, 0.0};
+	heard.Stand(outside);
+	heard.system.audio.PlayStream(Tone(200.0), Bus::Effects, {8.0, 0.0, 0.0}, kNear);
+	heard.Hear(180, outside);
+	const float steady = Roughest(heard.Hear(60, outside));
+	Open(scene, door, 0.0f);
+	CHECK(Roughest(heard.Hear(30, outside)) < 2.5f * steady);
+	CHECK(heard.system.audio.Counters().ringing == 0);
+	Open(scene, door, 1.0f);
+	CHECK(Roughest(heard.Hear(60, outside)) < 2.5f * steady);
+	CHECK(heard.system.audio.Counters().ringing == 1);
+
+	// Out from beside the sound, at 3 m a second.
+	const glm::dvec3 inside{8.0, 0.0, 0.0};
+	heard.Hear(180, inside);
+	const float loudest = Roughest(heard.Hear(60, inside));
+	const std::vector<float> walk = heard.system.Hear(
+	    240, [&](int frame) { heard.Stand(inside + glm::dvec3{frame / 20.0, 0.0, 0.0}); });
+	CHECK(Roughest(walk) < 2.5f * loudest);
+}
+
+
+TEST_CASE(
+    "Rooms: two cabins alike are two rooms, and a sound that goes from one to the other rings there")
+{
+	Audio::Rooms rooms = RoomsOf(kHall);
+	entt::registry scene;
+	Box(scene, "cabin", {-10.0, 0.0, 0.0}, {2.0, 1.0, 2.0});
+	Box(scene, "cabin", {10.0, 0.0, 0.0}, {2.0, 1.0, 2.0});
+	const std::span<const HeardRoom> apart = rooms.At(scene, {-10.0, 0.0, 0.0});
+	REQUIRE(apart.size() == 1);
+	const std::uint64_t left = apart.front().id;
+	CHECK(rooms.WayFrom({-9.0, 0.0, 0.0}, 0).has_value());
+	CHECK(!rooms.WayFrom({10.0, 0.0, 0.0}, 0).has_value());
+	REQUIRE(rooms.At(scene, {10.0, 0.0, 0.0}).size() == 1);
+	CHECK(rooms.At(scene, {10.0, 0.0, 0.0}).front().id != left);
+
+	// Side by side, with a shop between that both open on.
+	Box(scene, "shop", {0.0, 0.0, 0.0}, {7.9, 1.0, 2.0});
+	Door(scene, {-8.0, 0.0, 0.0}, {0.1, 1.0, 1.0});
+	Door(scene, {8.0, 0.0, 0.0}, {0.1, 1.0, 1.0});
+	const std::span<const HeardRoom> all = rooms.At(scene, {-6.0, 0.0, 0.0});
+	REQUIRE(all.size() == 3);
+	CHECK(all.front().name == "shop");
+	Listener heard{rooms, scene};
+	const glm::dvec3 middle{0.0};
+	heard.Stand(middle);
+	const Audio::SourceHandle tone =
+	    heard.system.audio.PlayStream(Tone(200.0), Bus::Effects, {-11.0, 0.0, 0.0}, kNear);
+	heard.Hear(120, middle);
+	const float steady = Roughest(heard.Hear(60, middle));
+	const std::vector<float> across = heard.system.Hear(
+	    240,
+	    [&](int frame)
+	    {
+		    heard.system.audio.SetPosition(tone, {-11.0 + frame / 11.0, 0.0, 0.0});
+		    heard.Stand(middle);
+		    CHECK(heard.system.audio.Counters().ringing <= 1);
+	    });
+
+	// It passes the listener, who hears it itself at its loudest there.
+	System dry;
+	const Audio::SourceHandle alone =
+	    dry.audio.PlayStream(Tone(200.0), Bus::Effects, {-11.0, 0.0, 0.0}, kNear);
+	dry.Hear(180);
+	const float passing = Roughest(dry.Hear(
+	    240, [&](int frame) { dry.audio.SetPosition(alone, {-11.0 + frame / 11.0, 0.0, 0.0}); }));
+	CHECK(Roughest(across) < 2.5f * std::max(steady, passing));
+	CHECK(heard.system.audio.Counters().ringing == 1);
+}
+
+
+TEST_CASE("Rooms: a turning ship's doors go with it, and a ship docked opens on the other")
+{
+	Audio::Rooms rooms = RoomsOf(kHall);
+	const auto frame = [](int turn, double along)
+	{
+		return glm::translate(
+		    glm::rotate(
+		        glm::translate(glm::dmat4{1.0}, glm::dvec3{4.0e7, 0.0, 1.0e7}), 0.37 * turn,
+		        glm::normalize(glm::dvec3{1.0, 2.0, 3.0})),
+		    glm::dvec3{along, 0.0, 0.0});
+	};
+	const auto at = [](const glm::dmat4 &ship, double along)
+	{ return glm::dvec3{ship * glm::dvec4{along, 0.0, 0.0, 1.0}}; };
+	for (int turn = 0; turn < 20; ++turn)
+	{
+		CAPTURE(turn);
+
+		// A cabin whose hatch is on its +x side, and a shop whose hatch is on its -x side.
+		const auto scene = [&](double gap)
+		{
+			entt::registry made;
+			const glm::dmat4 ship = frame(turn, 0.0);
+			const glm::dmat4 station = frame(turn, 2.4 + gap);
+			Box(made, "cabin", glm::dvec3{0.0}, {2.0, 1.0, 2.0}, 0.1f, ship);
+			Door(made, {2.1, 0.0, 0.0}, {0.1, 0.8, 0.8}, ship);
+			Box(made, "shop", {4.0, 0.0, 0.0}, {4.0, 2.0, 4.0}, 0.1f, station);
+			Door(made, {-0.1, 0.0, 0.0}, {0.1, 0.8, 0.8}, station);
+			return made;
+		};
+		const glm::dmat4 ship = frame(turn, 0.0);
+		const entt::registry docked = scene(0.0);
+		const std::span<const HeardRoom> heard = rooms.At(docked, at(ship, 0.0));
+		REQUIRE(heard.size() == 2);
+		CHECK(heard[0].name == "cabin");
+		CHECK(
+		    double{heard[1].through} == doctest::Approx(std::pow(10.0, LawDecibels(2.56, 2.0) / 20.0)));
+		CHECK(rooms.WayFrom(at(ship, 6.0), 0)->room == 1);
+
+		// Apart, each hatch opens on what is between them, and the shop is two doors off.
+		const entt::registry apart = scene(20.0);
+		CHECK(rooms.At(apart, at(ship, 0.0)).size() == 1);
+		CHECK(ThroughOf(rooms.At(apart, at(ship, 12.0)), "cabin") > 0.0f);
+		CHECK(ThroughOf(rooms.At(apart, at(ship, 12.0)), "shop") > 0.0f);
+	}
+}
+
+
+TEST_CASE("Rooms: three are heard, and one is kept until another is 3 dB louder")
+{
+	Audio::Rooms rooms = RoomsOf(
+	    {{"a", "seconds: 1\n"}, {"b", "seconds: 1\n"}, {"c", "seconds: 1\n"}, {"d", "seconds: 1\n"}});
+	entt::registry scene;
+	const std::array<glm::dvec3, 4> ways{
+	    glm::dvec3{1.0, 0.0, 0.0}, {-1.0, 0.0, 0.0}, {0.0, 0.0, 1.0}, {0.0, 0.0, -1.0}};
+	for (std::size_t way = 0; way < ways.size(); ++way)
+	{
+		const entt::entity room =
+		    Box(scene, std::string(1, static_cast<char>('a' + way)), 20.0 * ways[way], {2.0, 2.0, 2.0});
+		scene.get<Scene::RoomComponent>(room).mouths = {"+x", "-x", "+z", "-z"};
+	}
+	const auto heardAt = [&](double x)
+	{
+		std::string names;
+		for (const HeardRoom &room : rooms.At(scene, {x, 0.0, 0.0}))
+			names += room.name;
+		std::ranges::sort(names);
+		return names;
+	};
+	CHECK(heardAt(5.0) == "acd");
+	for (double x = 5.0; x > -1.5; x -= 0.1)
+		REQUIRE(heardAt(x) == "acd");
+	CHECK(heardAt(-12.0) == "bcd");
+}
+
+
+TEST_CASE("Rooms: a bus's volume and its rules reach what its sounds ring, and a rule lowers it once")
+{
+	Audio::Rooms rooms = RoomsOf(kHall);
+	entt::registry scene;
+	Box(scene, "hall", glm::dvec3{0.0}, {10.0, 3.0, 5.0});
+	const glm::dvec3 middle{0.0};
+	for (const Bus bus : {Bus::Effects, Bus::Voice})
+	{
+		Listener heard{rooms, scene};
+		heard.system.audio.SetBusVolume(bus, 0.0f);
+		heard.Stand(middle);
+		heard.system.audio.PlayStream(Tone(300.0), bus, {2.0, 0.0, 0.0}, kNear);
+		CHECK(Loudest(heard.Hear(60, middle)) == 0.0f);
+
+		// Up and down again: no step, and the last of the ring dies away.
+		heard.system.audio.SetBusVolume(bus, 1.0f);
+		heard.Hear(180, middle);
+		const float steady = Roughest(heard.Hear(60, middle));
+		heard.system.audio.SetBusVolume(bus, 0.0f);
+		CHECK(Roughest(heard.Hear(60, middle)) < 2.5f * steady);
+		heard.Hear(180, middle);
+		CHECK(Loudest(heard.Hear(30, middle)) < 1e-4f);
+	}
+
+	// An effect and a voice by their pitches, the ring alone, with a rule and without.
+	const auto ringOf = [&](const std::vector<Audio::DuckRule> &rules, bool speaks)
+	{
+		const auto play = [&](bool room)
+		{
+			Listener heard{rooms, scene, rules};
+			const auto stand = [&](int)
+			{
+				if (room)
+					heard.Stand(middle);
+			};
+			stand(0);
+			heard.system.audio.PlayStream(Tone(300.0), Bus::Effects, {2.0, 0.0, 0.0}, kNear);
+			if (speaks)
+				heard.system.audio.PlayStream(Tone(900.0), Bus::Voice, {2.0, 0.0, 0.0}, kNear);
+			heard.system.Hear(240, stand);
+			return heard.system.Hear(30, stand);
+		};
+		std::vector<float> ring = play(true);
+		const std::vector<float> dry = play(false);
+		for (std::size_t at = 0; at < ring.size(); ++at)
+			ring[at] -= dry[at];
+		return ring;
+	};
+	const auto down = [&](const std::vector<Audio::DuckRule> &rules, double hertz)
+	{ return 20.0 * std::log10(Level(ringOf(rules, true), hertz) / Level(ringOf({}, true), hertz)); };
+	const std::vector<Audio::DuckRule> both{{.lower = {Bus::Effects}, .decibels = 12.0f, .ring = 6.0f}};
+	CHECK(down(both, 300.0) == doctest::Approx(-12.0).epsilon(0.02));
+	CHECK(down(both, 900.0) == doctest::Approx(-6.0).epsilon(0.02));
+	const std::vector<Audio::DuckRule> bus{{.lower = {Bus::Effects}, .decibels = 12.0f}};
+	CHECK(down(bus, 300.0) == doctest::Approx(-12.0).epsilon(0.02));
+	CHECK(std::abs(down(bus, 900.0)) < 0.1);
+
+	// And with nobody speaking the rule does nothing.
+	CHECK(ringOf(both, false) == ringOf({}, false));
+}
+
+
+TEST_CASE("Rooms: a model's empties are its rooms and doors, a door opened by its name")
+{
+	const Test::Scratch scratch{"room-model-tests"};
+	scratch.Put("models/pod.gltf", R"({"asset": {"version": "2.0"},
+		"cameras": [{"type": "perspective", "perspective": {"yfov": 1, "znear": 0.1}}],
+		"nodes": [{"name": "pod", "camera": 0, "children": [1, 2, 3]},
+			{"name": "room-cabin", "scale": [2, 1, 2]},
+			{"name": "room-hall", "translation": [12.2, 0, 0], "scale": [10, 3, 5]},
+			{"name": "door-hatch.001", "translation": [2.1, 0, 0], "scale": [0.1, 0.8, 0.8]}],
+		"scenes": [{"nodes": [0]}], "scene": 0})");
+	Vfs::FileSystem files;
+	files.AddMount({"scratch", scratch.Directory(), false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager resources{files, worker, {.hotReload = false, .pollInterval = {}}};
+	Animation::RegisterRigLoader(resources);
+	Audio::Rooms rooms = RoomsOf(kHall, &resources);
+	entt::registry scene;
+	const entt::entity pod = scene.create();
+	scene.emplace<Scene::WorldTransformComponent>(pod).matrix =
+	    glm::translate(glm::dmat4{1.0}, glm::dvec3{0.0, 50.0, 0.0});
+	scene.emplace<Scene::RigComponent>(pod, resources.Load<Animation::Rig>("models/pod.gltf"));
+	Open(scene, pod, 1.0f, "hatch");
+	Open(scene, pod, 1.0f, "hold");
+	Test::LogCapture log;
+	const glm::dvec3 cabin{0.0, 50.0, 0.0};
+
+	// Nothing is known, and so nothing is said, of a model that still loads.
+	CHECK(rooms.At(scene, cabin).empty());
+	CHECK(log.Messages().empty());
+	worker.WaitIdle();
+	resources.Update();
+	CHECK(ShareOf(rooms.At(scene, cabin), "cabin") == 1.0f);
+	CHECK(ThroughOf(rooms.At(scene, cabin), "hall") > 0.0f);
+	Open(scene, pod, 0.0f, "hatch");
+	CHECK(rooms.At(scene, cabin).size() == 1);
+
+	// A door the model has not is said once.
+	CHECK(log.Messages().size() == 1);
+	CHECK(log.Contains("hold"));
+
+	// Among thousands of other models one more is found within a few frames, and gone in the next.
+	scene.destroy(pod);
+	CHECK(rooms.At(scene, cabin).empty());
+	for (int model = 0; model < 3000; ++model)
+		scene.emplace<Scene::RigComponent>(scene.create());
+	const entt::entity late = scene.create();
+	scene.emplace<Scene::WorldTransformComponent>(late).matrix =
+	    glm::translate(glm::dmat4{1.0}, glm::dvec3{0.0, 50.0, 0.0});
+	scene.emplace<Scene::RigComponent>(late, resources.Load<Animation::Rig>("models/pod.gltf"));
+	for (int frame = 0; frame < 8; ++frame)
+		rooms.At(scene, cabin);
+	CHECK(ShareOf(rooms.At(scene, cabin), "cabin") == 1.0f);
+	scene.destroy(late);
+	CHECK(rooms.At(scene, cabin).empty());
 }

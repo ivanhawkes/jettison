@@ -1,14 +1,20 @@
 #pragma once
 
 #include <entt/entt.hpp>
-#include <glm/vec3.hpp>
+#include <glm/glm.hpp>
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <jettison/audio/AudioSystem.h>
@@ -16,6 +22,16 @@
 namespace Jettison::Sim
 {
 class DefinitionRegistry;
+}
+
+namespace Jettison::Resource
+{
+class ResourceManager;
+}
+
+namespace Jettison::Scene
+{
+struct RoomComponent;
 }
 
 namespace Jettison::Audio
@@ -35,35 +51,158 @@ inline constexpr std::uint32_t kRoomVersion = 1;
 // Registers RoomSound with Reflect. Safe to call again.
 void RegisterRooms();
 
-// The rooms the listener is in (docs/audio.md, "Rooms"): each Scene::RoomComponent's box, from its
-// entity's world transform, so one in a vehicle goes with it.
+// A box of a room or a door as it is placed: a scene's component's, or one a model has
+// (Animation::Rig::rooms and doors).
+struct RoomBox
+{
+	// The room's definition, or the door's name, empty for a component's.
+	std::string_view name;
+
+	// From -1 to 1 on each axis to the frame.
+	glm::dmat4 world{1.0};
+
+	// Tells it from every other.
+	std::uint64_t id{0};
+
+	// For a room, what the scene says of it, null for a model's; for a door, how far it is open.
+	const Scene::RoomComponent *pRoom{nullptr};
+	float open{1.0f};
+};
+
+struct RoomBoxes
+{
+	std::vector<RoomBox> rooms;
+	std::vector<RoomBox> doors;
+};
+
+// Every room's and door's box in the scene, into boxes; the models' too, with the manager their rigs
+// are loaded by. Good while the scene and the rigs are as they are.
+void FindRoomBoxes(
+    const entt::registry &scene, const Resource::ResourceManager *pResources, RoomBoxes &boxes);
+
+// The rooms heard from where the listener is, and which of them a sound rings in (docs/audio.md,
+// "Rooms"). Each box is where its entity is, so one in a vehicle goes with it. The main thread's.
 class Rooms
 {
   public:
 	// Every RoomSound loaded in the registry. Throws std::runtime_error naming the definition for one
-	// with a number no room can have.
-	explicit Rooms(const Sim::DefinitionRegistry &definitions);
+	// with a number no room can have. The manager must outlive the rooms.
+	explicit Rooms(
+	    const Sim::DefinitionRegistry &definitions,
+	    const Resource::ResourceManager *pResources = nullptr);
 
-	// How much of each room is heard at a place in the frame, the most first, all together 1 at most,
-	// boxes that name one sound being one room. The smallest box has the place first, and what it does
-	// not take the next has, so a cabin in a hangar is a cabin; boxes of a size share it evenly. A box
-	// has all of the place within it and less to none over its edge outside. A box naming no sound is
-	// logged once, and is no room. Good until the next call.
+	// The kRoomsHeard rooms loudest at a place in the frame, the loudest first; one heard before is
+	// kept until another is 3 dB louder. Boxes that name one sound and meet are one room. The smallest
+	// box has the place first, and what it does not take the next has, so a cabin in a hangar is a
+	// cabin; boxes of a size share it evenly. A box has all of the place within it and less to none
+	// over its edge outside. A room the place is not in is heard through its doors and mouths that lead
+	// to where it is, by how large they are, how far open and how far off. A box naming no sound is
+	// logged once, and is no room; so is a door a game opens that its entity has not. Good until the
+	// next call.
 	std::span<const HeardRoom> At(const entt::registry &scene, const glm::dvec3 &place);
 
+	// How a sound at a place gets into one of those last heard (RoomWays): the one it is loudest by,
+	// a door letting in what it lets out.
+	std::optional<RoomWay> WayFrom(const glm::dvec3 &sound, std::uint64_t before);
+
   private:
+	using Sound = std::map<std::string, RoomSound, std::less<>>::const_iterator;
+
+	// A box by its middle, its axes and how far it goes along each, and the sphere round it.
+	struct Cuboid
+	{
+		glm::dvec3 middle{0.0};
+		glm::dmat3 axes{1.0};
+		glm::dvec3 half{0.0};
+		double reach{0.0};
+
+		glm::dvec3 Nearest(const glm::dvec3 &place) const;
+
+		// Whether the sphere is within so many metres of a place, as the box can only then be.
+		bool Near(const glm::dvec3 &place, double metres) const;
+	};
+
 	struct Box
 	{
+		Cuboid shape;
 		double volume;
-		double within;
-		std::map<std::string, RoomSound, std::less<>>::const_iterator sound;
+		double edge;
+		std::uint64_t id;
+		Sound sound;
+
+		// Its room's place in m_rooms.
+		std::size_t room;
 	};
+
+	struct Room
+	{
+		std::uint64_t id;
+		Sound sound;
+	};
+
+	// The rooms it leads between, by their places in m_rooms, or kOpen.
+	struct Door
+	{
+		Cuboid shape;
+		double area;
+
+		// How many metres off it can be heard through.
+		double farthest;
+		std::array<std::size_t, 2> rooms;
+	};
+	static constexpr std::size_t kOpen = std::numeric_limits<std::size_t>::max();
+
+	// What of a room is had at a place: how much of it the place is in, and what comes through a door.
+	struct Hold
+	{
+		double share{0.0};
+		double through{0.0};
+		const Door *pDoor{nullptr};
+
+		float Gain() const;
+	};
+
+	static Cuboid CuboidOf(const glm::dmat4 &world);
+	static bool Meet(const Cuboid &a, const Cuboid &b);
+	void LookForModels(const entt::registry &scene);
+	void WarnOfDoors(const entt::registry &scene);
+	void LayBoxes(const entt::registry &scene);
+	void JoinRooms();
+	void HangDoors();
+	void HangDoor(const Cuboid &shape, const glm::dvec3 &out, double open, std::size_t from);
+	std::size_t RoomBeyond(const Cuboid &door, const glm::dvec3 &out) const;
+	void HoldAt(const glm::dvec3 &place);
+	glm::dvec3 NearestIn(std::size_t room, const glm::dvec3 &place) const;
 
 	std::map<std::string, RoomSound, std::less<>> m_sounds;
 	std::set<std::string, std::less<>> m_unknown;
+	std::set<std::string, std::less<>> m_unknownDoors;
+	const Resource::ResourceManager *m_pResources;
 
-	// Kept for their storage.
+	// The entities whose models have rooms or doors, as far as they are found, and the next to look at.
+	std::set<entt::entity> m_models;
+	std::size_t m_nextModel{0};
+
+	// As the last call to At had them, for WayFrom: the boxes, the smallest first, the rooms they are,
+	// the doors between, and what is heard, now and the call before.
+	RoomBoxes m_found;
 	std::vector<Box> m_boxes;
+	std::vector<Room> m_rooms;
+	std::vector<Door> m_doors;
 	std::vector<HeardRoom> m_heard;
+	std::vector<HeardRoom> m_before;
+
+	// By heard room: its place in m_rooms, and where in it the listener is or is nearest to.
+	struct Listened
+	{
+		std::size_t room;
+		glm::dvec3 place;
+	};
+	std::vector<Listened> m_listened;
+
+	// By room, of the place last asked of. The rest are kept for their storage.
+	std::vector<Hold> m_holds;
+	std::vector<std::pair<const Box *, double>> m_near;
+	std::vector<std::size_t> m_reached;
 };
 } // namespace Jettison::Audio

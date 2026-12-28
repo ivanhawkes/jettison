@@ -57,7 +57,8 @@ A file is a list of entities. Each entity is a record with an `id` and any of th
 | `transform` | `TransformComponent`: translation (double), rotation (Euler radians), scale | [coordinates](coordinates.md) |
 | `camera` | `CameraComponent`, and `OrbitCameraComponent` if it has an `orbit` | [Camera rigs](#camera-rigs) |
 | `light` | `LightComponent`: a point or spot light with a range, optionally animated | [rendering](rendering.md) |
-| `room` | `RoomComponent`: the box of the entity's transform, in which what is heard rings | [audio](audio.md#rooms) |
+| `room` | `RoomComponent`: the box of the entity's transform, in which what is heard rings, and its sides that stand open | [audio](audio.md#rooms) |
+| `door` | `DoorComponent`: the box of the entity's transform, through which a room is heard from outside it, and how far open it is | [audio](audio.md#doors) |
 | `sun`, `sky` | `SunComponent`, `SkyComponent`: the scene's one directional light and its environment | [rendering](rendering.md) |
 | `mesh` | `MeshComponent` (a model or a shape, a material, and a scale on its glow, `emissiveScale`), and `RigComponent` for a model | [rendering](rendering.md) |
 | `body`, `atmosphere`, `rings` | `BodyComponent`, `AtmosphereComponent`, `RingsComponent` | [rendering](rendering.md) |
@@ -79,7 +80,7 @@ among others:
 - a path that is not a virtual path (`../models/arm.glb`);
 - an atmosphere or rings without a mesh of a shape, or a body without a name;
 - a light with no positive range, or cone angles on a point light;
-- a room with no size, no sound named, or an edge that is no number of metres.
+- a room with no size, no sound named, an edge that is no number of metres, or a mouth that is no side of it; a door with no size, or not open by 0 to 1.
 
 Loading replaces the scene. `Scene::Load` and `Scene::LoadText` read and check the whole file
 first, then clear the scene and make its entities, and a file that fails leaves it empty, with the

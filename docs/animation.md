@@ -99,7 +99,8 @@ models are made for the same.
 A node named `socket-<name>` is an empty that marks where something attaches (Manifest's [art
 standards](../../manifest/docs/art-standards.md#names)). The rig lists them by name, the prefix
 taken off (`Rig::sockets`), and `Rig::SocketTransform` gives one's transform in the model's space,
-at rest: a clip that moves a socket's parent does not move what it gives yet.
+at rest: a clip that moves a socket's parent does not move what it gives yet. Empties named `room-<sound>` and `door-<name>`, with
+nothing under them, are boxes for what is heard (`Rig::rooms`, `Rig::doors`; [rooms and doors](rooms-and-doors.md)), at rest as well.
 
 **Shapes** ([blend shapes](characters.md#blend-shapes), J52a). Each mesh node holds its mesh's morph
 targets' names (`RigMesh::shapes`, `Geometry::GltfFile::TargetNames`) and their weights at rest

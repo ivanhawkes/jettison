@@ -87,6 +87,9 @@ struct DuckRule
 	// How far they go down.
 	float decibels{12.0f};
 
+	// How far the rooms' rings go down, their tails with them, so that what is said stays clear.
+	float ring{0.0f};
+
 	// How loud the bus listened to is when it counts as heard, a peak in decibels of full scale (0), at
 	// the volume the player has the bus at, whatever master is at.
 	float thresholdDecibels{-40.0f};
@@ -101,16 +104,46 @@ struct DuckRule
 // How a room sounds: a definition (audio/Rooms.h).
 using RoomSound = Acoustics::RoomSound;
 
-// The most rooms heard at once: the one the listener is in, and the one being left.
-inline constexpr std::size_t kRoomsHeard = 2;
+// The most rooms heard at once: the one the listener is in, and what comes through a door or two.
+inline constexpr std::size_t kRoomsHeard = 3;
 
-// A room by its definition's name, and how much of it the listener is in, from 0 to 1.
+// A room as it is heard from where the listener is (Rooms::At).
 struct HeardRoom
 {
+	// Its definition's name.
 	std::string_view name;
 	RoomSound sound;
+
+	// How much of it the listener is in, from 0 to 1.
 	float share{0.0f};
+
+	// Tells it from another of the same definition.
+	std::uint64_t id{0};
+
+	// How loud its ring is through a door, from 0 to 1, a linear gain, the louder of the two being
+	// heard; where that door is; and how much of the way round the listener the ring comes from, 1
+	// being all about.
+	float through{0.0f};
+	glm::dvec3 from{0.0};
+	float around{1.0f};
+
+	// How loud it is heard, beside its amount and the rooms' volume.
+	float Gain() const;
 };
+
+// How a sound gets into a room that is heard: the room's place among them, how much of the sound does,
+// from 0 to 1, a linear gain, and how many metres it goes within the room to where the listener hears
+// the room from.
+struct RoomWay
+{
+	std::size_t room{0};
+	float gain{1.0f};
+	double metres{0.0};
+};
+
+// Finds a sound's room from its place and the id of the room it was in before, 0 for none, which it
+// keeps between two that are much alike. None for a sound that rings in none of them.
+using RoomWays = std::function<std::optional<RoomWay>(const glm::dvec3 &sound, std::uint64_t before)>;
 
 struct AudioOptions
 {
@@ -316,12 +349,17 @@ class AudioSystem
 	// whose own body does not stand before it.
 	void SetOcclusion(SourceHandle source, float strength, entt::entity emitter = entt::null);
 
-	// The rooms the listener is in, the most first (Rooms::At), of which the first kRoomsHeard are
-	// heard: every positioned sound that can be heard rings in them, however it is muffled, on its bus.
-	// Set once a frame. A room's sound is what it was when the room was first heard; it is let go once
-	// it is not, over 50 ms, whatever the listener does, a cut or a teleport included. A third room
-	// waits for that. With none the mix is left as it is, to the bit.
+	// The rooms heard from where the listener is, the loudest first (Rooms::At), of which the first
+	// kRoomsHeard are. Set once a frame. A room's sound is what it was when the room was first heard;
+	// it is let go once it is not, over 50 ms, whatever the listener does, a cut or a teleport
+	// included. One more room waits for that. With none the mix is left as it is, to the bit.
 	void SetRooms(std::span<const HeardRoom> rooms);
+
+	// What says which of those rooms a sound rings in (Rooms::WayFrom): one, on its bus, by its own
+	// muffle and none of what stands before it, since its ring comes round that. With none, as the
+	// system starts, each rings in the first. Called on the main thread, as a sound is placed and in
+	// Update.
+	void SetRoomWays(RoomWays ways);
 
 	// How loud the rooms' rings are over what their definitions say, from the next SetRooms: 1, as it
 	// starts, and 0 for no rings, which cost nothing. Clamped to [0, 4].

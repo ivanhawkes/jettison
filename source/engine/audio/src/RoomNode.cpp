@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 #include <type_traits>
 
 namespace Jettison::Audio
@@ -19,8 +18,10 @@ constexpr std::size_t kBlockFrames = 128;
 } // namespace
 
 
+// Not with MA_NODE_FLAG_ALLOW_NULL_INPUT: while nothing plays into a node that has it, miniaudio
+// 0.11.26 reads its inputs every other buffer alone, and the start of a sound can be lost.
 constinit const ma_node_vtable RoomNode::kTable{
-    OnProcess, nullptr, 1, 1, MA_NODE_FLAG_CONTINUOUS_PROCESSING | MA_NODE_FLAG_ALLOW_NULL_INPUT};
+    OnProcess, nullptr, static_cast<ma_uint8>(kRoomsHeard), 1, MA_NODE_FLAG_CONTINUOUS_PROCESSING};
 
 
 void RoomNode::Release::operator()(RoomNode *pNode) const
@@ -30,14 +31,16 @@ void RoomNode::Release::operator()(RoomNode *pNode) const
 }
 
 
-ma_result RoomNode::Make(ma_engine &engine, ma_node *pInto, Handle &pMade)
+ma_result RoomNode::Make(ma_engine &engine, ma_node *pInto, ma_uint32 input, Handle &pMade)
 {
 	static_assert(std::is_standard_layout_v<RoomNode>, "miniaudio reads the node through its base");
 	std::unique_ptr<RoomNode> pNode{new RoomNode};
 	pNode->m_pAllocation = &engine.allocationCallbacks;
+	std::array<ma_uint32, kRoomsHeard> inputChannels{};
+	inputChannels.fill(kMixChannels);
 	ma_node_config config = ma_node_config_init();
 	config.vtable = &kTable;
-	config.pInputChannels = &kMixChannels;
+	config.pInputChannels = inputChannels.data();
 	config.pOutputChannels = &kMixChannels;
 	config.initialState = ma_node_state_stopped;
 	const ma_result result =
@@ -45,23 +48,17 @@ ma_result RoomNode::Make(ma_engine &engine, ma_node *pInto, Handle &pMade)
 	if (result != MA_SUCCESS)
 		return result;
 	pMade.reset(pNode.release());
-	return ma_node_attach_output_bus(&pMade->m_base, 0, pInto, 0);
+	return ma_node_attach_output_bus(&pMade->m_base, 0, pInto, input);
 }
 
 
-bool RoomNode::Hear(std::span<const HeardRoom> rooms, float volume)
+bool RoomNode::Hear(std::span<const Wanted> rooms)
 {
 	rooms = rooms.first(std::min(rooms.size(), kRoomsHeard));
-
-	// By a quarter of a wave, so two rooms that share the listener are as loud together as either.
-	const auto gainOf = [volume](const HeardRoom &room)
+	const auto aim = [](Ring &ring, const Levels &levels)
 	{
-		return volume * std::sin(std::clamp(room.share, 0.0f, 1.0f) * std::numbers::pi_v<float> / 2.0f);
-	};
-	const auto ringOf = [this](std::string_view name)
-	{
-		return std::ranges::find(
-		    m_rings, name, [](const Ring &ring) { return std::string_view{ring.room}; });
+		for (std::size_t level = 0; level < levels.size(); ++level)
+			ring.targets[level].store(levels[level], std::memory_order_relaxed);
 	};
 	bool any = false;
 	for (Ring &ring : m_rings)
@@ -70,28 +67,42 @@ bool RoomNode::Hear(std::span<const HeardRoom> rooms, float volume)
 			ring.room.clear();
 		if (ring.room.empty())
 			continue;
-		const auto heard = std::ranges::find(rooms, ring.room, &HeardRoom::name);
-		ring.target.store(heard != rooms.end() ? gainOf(*heard) : 0.0f, std::memory_order_relaxed);
+		const auto heard = std::ranges::find_if(
+		    rooms,
+		    [&ring](const Wanted &room) { return room.name == ring.room && room.id == ring.id; });
+		aim(ring, heard != rooms.end() ? heard->levels : Levels{});
 		any = true;
 	}
-	for (const HeardRoom &room : rooms)
+	for (const Wanted &room : rooms)
 	{
-		if (!(gainOf(room) > 0.0f) || ringOf(room.name) != m_rings.end())
+		if (room.levels == Levels{} || RingOf(room.name, room.id))
 			continue;
-		const auto free = ringOf({});
+		const auto free =
+		    std::ranges::find_if(m_rings, [](const Ring &ring) { return ring.room.empty(); });
 		if (free == m_rings.end())
 			break;
 		free->room = room.name;
+		free->id = room.id;
 		free->reverb.Tune(room.sound);
 
 		// Heard at once, since it is silent until something rings in it.
-		free->gain = gainOf(room);
-		free->target.store(free->gain, std::memory_order_relaxed);
+		free->levels = room.levels;
+		aim(*free, room.levels);
 		free->held.store(true, std::memory_order_release);
 		any = true;
 	}
 	ma_node_set_state(&m_base, any ? ma_node_state_started : ma_node_state_stopped);
 	return any;
+}
+
+
+std::optional<std::size_t> RoomNode::RingOf(std::string_view name, std::uint64_t id) const
+{
+	const auto ring = std::ranges::find_if(
+	    m_rings, [&](const Ring &candidate) { return candidate.room == name && candidate.id == id; });
+	if (ring == m_rings.end())
+		return std::nullopt;
+	return static_cast<std::size_t>(ring - m_rings.begin());
 }
 
 
@@ -102,34 +113,38 @@ void RoomNode::OnProcess(
 	const ma_uint32 frames = ppIn != nullptr ? std::min(*pFramesIn, *pFramesOut) : *pFramesOut;
 	*pFramesIn = frames;
 	*pFramesOut = frames;
-	static_cast<RoomNode *>(pNode)->Process(
-	    ppIn != nullptr ? ppIn[0] : nullptr, {ppOut[0], std::size_t{frames} * kMixChannels});
+	static_cast<RoomNode *>(pNode)->Process(ppIn, {ppOut[0], std::size_t{frames} * kMixChannels});
 }
 
 
-void RoomNode::Process(const float *pIn, std::span<float> out)
+void RoomNode::Process(const float *const *ppIn, std::span<float> out)
 {
-	static constexpr std::array<float, kBlockFrames * kMixChannels> kNothing{};
 	std::array<float, kBlockFrames * kMixChannels> rung;
 	std::ranges::fill(out, 0.0f);
-	for (Ring &ring : m_rings)
+	for (std::size_t index = 0; index < m_rings.size(); ++index)
 	{
+		Ring &ring = m_rings[index];
 		if (!ring.held.load(std::memory_order_acquire))
 			continue;
-		const float target = ring.target.load(std::memory_order_relaxed);
+		Levels targets;
+		for (std::size_t level = 0; level < targets.size(); ++level)
+			targets[level] = ring.targets[level].load(std::memory_order_relaxed);
+		Levels &levels = ring.levels;
 		for (std::size_t from = 0; from < out.size(); from += rung.size())
 		{
 			const std::span<float> block = out.subspan(from, std::min(rung.size(), out.size() - from));
 			const std::span<float> into = std::span{rung}.first(block.size());
-			ring.reverb.Process({pIn != nullptr ? pIn + from : kNothing.data(), block.size()}, into);
+			ring.reverb.Process({ppIn[index] + from, block.size()}, into);
 			for (std::size_t at = 0; at < block.size(); at += kMixChannels)
 			{
-				ring.gain = std::clamp(target, ring.gain - kEaseStep, ring.gain + kEaseStep);
-				block[at] += into[at] * ring.gain;
-				block[at + 1] += into[at + 1] * ring.gain;
+				for (std::size_t level = 0; level < levels.size(); ++level)
+					levels[level] = std::clamp(
+					    targets[level], levels[level] - kEaseStep, levels[level] + kEaseStep);
+				block[at] += into[at] * levels[0] + into[at + 1] * levels[1];
+				block[at + 1] += into[at] * levels[2] + into[at + 1] * levels[3];
 			}
 		}
-		if (ring.gain == 0.0f && target == 0.0f)
+		if (levels == Levels{} && targets == Levels{})
 			ring.held.store(false, std::memory_order_release);
 	}
 }

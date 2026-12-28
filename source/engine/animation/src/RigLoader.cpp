@@ -233,6 +233,39 @@ Clip ReadClip(const Geometry::GltfFile &file, std::size_t index)
 		clip.velocity = {(*marks.velocity)[0], (*marks.velocity)[1], (*marks.velocity)[2]};
 	return clip;
 }
+
+
+// Blender's name for a second object of one name: the name, a dot and three digits.
+std::string_view WithoutCopyNumber(std::string_view name)
+{
+	constexpr std::size_t kDigits = 3;
+	if (name.size() <= kDigits + 1 || name[name.size() - kDigits - 1] != '.' ||
+	    !std::ranges::all_of(
+	        name.substr(name.size() - kDigits), [](char c) { return c >= '0' && c <= '9'; }))
+		return name;
+	return name.substr(0, name.size() - kDigits - 1);
+}
+
+
+// The rooms and doors a model has. A node of such a name with a mesh, a camera or anything under it is
+// a part of the model that happens to be called so.
+void ReadBoxes(const fastgltf::Asset &asset, const std::vector<bool> &drawn, Rig &rig)
+{
+	for (std::size_t nodeIndex = 0; nodeIndex < asset.nodes.size(); ++nodeIndex)
+	{
+		const fastgltf::Node &node = asset.nodes[nodeIndex];
+		if (!drawn[nodeIndex] || node.meshIndex || node.cameraIndex || !node.children.empty())
+			continue;
+		const std::string_view name{node.name};
+		for (const auto &[prefix, pBoxes] :
+		     {std::pair{Geometry::kRoomNodePrefix, &rig.rooms},
+		      std::pair{Geometry::kDoorNodePrefix, &rig.doors}})
+			if (name.starts_with(prefix))
+				pBoxes->push_back(
+				    {std::string{WithoutCopyNumber(name.substr(prefix.size()))},
+				     rig.RestTransform(nodeIndex)});
+	}
+}
 } // namespace
 
 
@@ -266,6 +299,7 @@ Rig ReadGltfRig(const Geometry::GltfFile &file)
 		rig.poseDrivers.push_back(file.PoseDrivers(mesh));
 
 	const std::vector<bool> drawn = Geometry::SceneNodes(asset);
+	ReadBoxes(asset, drawn, rig);
 	std::size_t jointCopies = 0;
 	for (std::size_t nodeIndex = 0; nodeIndex < asset.nodes.size(); ++nodeIndex)
 	{

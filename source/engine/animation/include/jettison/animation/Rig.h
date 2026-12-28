@@ -63,6 +63,15 @@ struct RigSocket
 	std::size_t nodeIndex{};
 };
 
+// An empty named room-<sound> or door-<name> (Geometry::kRoomNodePrefix), with nothing under it: its
+// name without the prefix, nor the .001 Blender gives a second of one name, and its box from -1 to 1 on
+// each axis, in the model's space at rest.
+struct RigBox
+{
+	std::string name;
+	glm::mat4 transform{1.0f};
+};
+
 // A node with a perspective camera, which looks along its -Z with its +Y up, and its vertical field of
 // view at rest, in radians.
 struct RigCamera
@@ -101,6 +110,10 @@ struct Rig
 
 	// In node order.
 	std::vector<RigSocket> sockets;
+
+	// The rooms and the doors the model says it has, for what is heard in it (Audio::Rooms).
+	std::vector<RigBox> rooms;
+	std::vector<RigBox> doors;
 
 	// In node order, those of the file's scene whose lens is one, its field of view from 0 to half a
 	// turn.
@@ -160,6 +173,9 @@ struct Rig
 	// shortcut: at rest, not as a clip poses it; pose it as EvaluatePose does once something attaches
 	// to a moving node.
 	std::optional<glm::mat4> SocketTransform(std::string_view name) const;
+
+	// A node's transform in the model's space, at rest, throwing as SocketTransform does.
+	glm::mat4 RestTransform(std::size_t node) const;
 };
 
 // A clip's foot contacts and its ground velocity (FindStride).

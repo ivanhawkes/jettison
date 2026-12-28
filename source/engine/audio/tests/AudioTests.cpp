@@ -2501,7 +2501,7 @@ TEST_CASE("Audio: a sound too quiet to be heard is back once the room it would r
 	Hear(audio, 20);
 	CHECK(audio.Counters().resting == 1);
 	audio.SetRoomShare(source, 1.0f);
-	Hear(audio, 1);
+	Hear(audio, 16);
 	CHECK(audio.Counters().resting == 0);
 
 	// The room left, it rests again.

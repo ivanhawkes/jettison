@@ -3,7 +3,7 @@
 #include <miniaudio.h>
 
 #include <array>
-#include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -12,11 +12,12 @@
 
 namespace Jettison::Audio
 {
-// Where the buses meet before master when there are rules: miniaudio's node, through its base, the
-// first member, with an input for each bus, by its index, and their sum its output, each lowered by the
-// deepest of the rules that lower it. One node hears every bus over the same frames, so a rule neither
-// waits for the next buffer nor rests on the order miniaudio reads the buses in, and hears a bus as it
-// is before any rule lowers it, so no rule sets off another.
+// Where the buses and the rooms' rings meet before master when there are rules: miniaudio's node,
+// through its base, the first member, with an input for each bus, by its index, and one for the rooms,
+// and their sum its output, each lowered by the deepest of the rules that lower it. One node hears
+// every bus over the same frames, so a rule neither waits for the next buffer nor rests on the order
+// miniaudio reads the buses in, and hears a bus as it is before any rule lowers it, so no rule sets off
+// another.
 class DuckNode
 {
   public:
@@ -26,17 +27,20 @@ class DuckNode
 	};
 	using Handle = std::unique_ptr<DuckNode, Release>;
 
-	// Playing into the node given, and what the buses' sounds send to the rooms into the other: those
-	// come in after the buses, in their order, and are lowered as their bus is and heard by no rule.
-	// The rules are fixed here, before anything mixes, so the mix thread reads them unguarded.
-	static ma_result Make(
-	    ma_engine &engine, const std::vector<DuckRule> &rules, ma_node *pInto, ma_node *pRooms,
-	    Handle &pMade);
+	// The input the rooms' rings play into, after the buses'.
+	static constexpr std::size_t kRoomsInput = kBuses.size();
 
-	// Whether any room is heard, and so what is sent to them wanted: with none it is not worked out.
-	void HearRooms(bool heard)
+	// Playing into the node given. The rules are fixed here, before anything mixes, so the mix thread
+	// reads them unguarded.
+	static ma_result Make(
+	    ma_engine &engine, const std::vector<DuckRule> &rules, ma_node *pInto, Handle &pMade);
+
+	// The mix thread's: how much of what a bus's sounds send to the rooms is sent, by the buffer
+	// before. It is as far down as the bus beyond what the rings themselves are, so what a rule lowers
+	// both ways is lowered once.
+	const float &SendOf(Bus bus) const
 	{
-		m_rooms.store(heard, std::memory_order_relaxed);
+		return m_sends[static_cast<std::size_t>(bus)].linear;
 	}
 
   private:
@@ -45,7 +49,7 @@ class DuckNode
 	static void OnProcess(
 	    ma_node *pNode, const float **ppIn, ma_uint32 *pFramesIn, float **ppOut, ma_uint32 *pFramesOut);
 
-	void Process(const float *const *ppIn, float *pOut, float *pSent, std::size_t frames);
+	void Process(const float *const *ppIn, float *pOut, std::size_t frames);
 
 	struct Rule
 	{
@@ -57,6 +61,9 @@ class DuckNode
 		double attackStep;
 		double releaseStep;
 
+		// How far the rooms' rings go down for each decibel the buses do.
+		double ringShare;
+
 		// The mix thread's: how many frames more it stays down, and by how much it lowers now.
 		std::uint64_t framesLeft{0};
 		double lowered{0.0};
@@ -66,6 +73,8 @@ class DuckNode
 	{
 		double decibels{0.0};
 		float linear{1.0f};
+
+		void LowerTo(double by);
 	};
 
 	static const ma_node_vtable kTable;
@@ -73,7 +82,9 @@ class DuckNode
 	ma_node_base m_base{};
 	const ma_allocation_callbacks *m_pAllocation{nullptr};
 	std::vector<Rule> m_rules;
-	std::array<Gain, kBuses.size()> m_gains;
-	std::atomic<bool> m_rooms{false};
+
+	// The buses' and then the rooms', and the sends'.
+	std::array<Gain, kRoomsInput + 1> m_gains;
+	std::array<Gain, kBuses.size()> m_sends;
 };
 } // namespace Jettison::Audio

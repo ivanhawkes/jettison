@@ -4,7 +4,7 @@ description: 'And the acoustics in a module of their own'
 date: '2026-12-28'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-28'
     due: null
     dependencies: null
     references:
@@ -25,13 +25,10 @@ The lows decay by themselves, no pitch outlasts the rest, and a slow machine has
 - **[Eight lines everywhere](../../../environmental-audio.md#what-is-built)** and no setting: with two more all-passes the measures tell them from sixteen by half a decibel at most.
 - **The rooms' volume**, `audio.rooms` in the settings and `volume rooms` in the console: 1 as the definitions have it.
 
-## What remains
-
-- **The user's ear:** the pairs, blind, on a voice and an engine.
-
 **Done when** the decay is within 15 % in every octave from 125 Hz, the unevenness under 7.5 dB, and the time under 40 µs, or 15 with 8 lines. By ear, blind: told from today's, and liked better, on a voice and an engine.
 
 **Met by measure** in the tunnel and the hangar. A cabin of a quarter of a second misses in its lowest octave alone, by a fifth.
+**By ear**, the user on 2026-12-28, with pairs on two voices and footsteps: "The voices sounded good, as did the new echoes. The playback cpu cost is fantastic." It was not a blind test, and nothing was said of eight lines against sixteen.
 
 ## Why
 

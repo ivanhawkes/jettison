@@ -9,6 +9,7 @@ jettison_add_module(audio
 		cues
 		math
 		reflect
+		resource
 		vfs
 		animation
 		sim

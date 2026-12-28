@@ -31,7 +31,9 @@ std::string ProblemOf(const DuckRule &rule)
 {
 	if (rule.listen == Bus::Master)
 		return "listens to master, which every bus is under";
-	if (rule.lower.empty())
+	if (!(rule.ring >= 0.0f) || !std::isfinite(rule.ring))
+		return "lowers the rooms' rings by what is not a number of decibels from 0";
+	if (rule.lower.empty() && rule.ring == 0.0f)
 		return "lowers no bus";
 	if (std::ranges::count(rule.lower, Bus::Master) > 0)
 		return "lowers master, and what it listens to with it";
@@ -64,6 +66,7 @@ void RegisterDuckRules()
 		    .Field<&DuckRule::listen>("listen", Attribute::Saved)
 		    .Field<&DuckRule::lower>("lower", Attribute::Saved)
 		    .Field<&DuckRule::decibels>("decibels", Attribute::Saved)
+		    .Field<&DuckRule::ring>("ring", Attribute::Saved)
 		    .Field<&DuckRule::thresholdDecibels>("thresholdDecibels", Attribute::Saved)
 		    .Field<&DuckRule::attackSeconds>("attackSeconds", Attribute::Saved)
 		    .Field<&DuckRule::holdSeconds>("holdSeconds", Attribute::Saved)

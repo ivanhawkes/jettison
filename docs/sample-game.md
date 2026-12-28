@@ -356,8 +356,8 @@ a session over the sample's content, as the shell does, and checks that:
   `JETTISON_PASS_BY_DIR` naming a directory, both passes are written there as WAVs to listen to;
 - the walker's stroll, over its cooked clips, steps on earth, metal, rubber and earth again, each step heard: earth's
   and metal's sounds differ from each other and from the common one, which the rubber has;
-- the cave and the tunnel are rooms all the way along their sequences' rails and nothing is outside them, their mouths are crossed with
-  no step, and a clap outside, in the cave and in the tunnel is over in 0.1 s, in some 0.6 s and in 1 s;
+- the cave and the tunnel are rooms all the way along their sequences' rails and are heard outside by their mouths alone, which are crossed with
+  no step; a clap outside, in the cave and in the tunnel is over in 0.1 s, in some 0.6 s and in 1 s, and one in the tunnel rings 10 m out by its mouth's area and distance;
 - the lander's landing is one cue, and lights the lamp over its pad, which goes out;
 - what stands before a sound is a body between, not the sound's own, the listener's or the ground it is on.
 

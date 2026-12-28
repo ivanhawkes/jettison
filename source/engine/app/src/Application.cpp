@@ -308,29 +308,29 @@ constexpr glm::vec4 kDynamicBody{0.3f, 1.0f, 0.4f, 1.0f};
 constexpr glm::vec4 kCharacterBody{0.3f, 0.85f, 1.0f, 1.0f};
 constexpr glm::vec4 kSensorBody{0.75f, 0.4f, 1.0f, 1.0f};
 
-// And rooms' boxes, for the console's rooms.
+// And rooms' boxes and doors', for the console's rooms.
 constexpr glm::vec4 kRoomBox{0.3f, 1.0f, 0.9f, 1.0f};
+constexpr glm::vec4 kDoorBox{1.0f, 0.5f, 0.9f, 1.0f};
 
 
-// Each room's box, by the corners of one from -1 to 1 on each axis: from each, the edge along each axis
-// that goes up from it.
-void DrawRooms(Render::DebugDraw &draw, const entt::registry &registry)
+// Each box, by the corners of one from -1 to 1 on each axis: from each, the edge along each axis that
+// goes up from it.
+void DrawBoxes(Render::DebugDraw &draw, std::span<const Audio::RoomBox> boxes, const glm::vec4 &color)
 {
-	for (const auto [entity, room, world] :
-	     registry.view<const Scene::RoomComponent, const Scene::WorldTransformComponent>().each())
+	for (const Audio::RoomBox &box : boxes)
 		for (unsigned corner = 0; corner < 8; ++corner)
 			for (unsigned axis = 0; axis < 3; ++axis)
 			{
 				if ((corner >> axis & 1u) != 0)
 					continue;
-				const auto at = [&world](unsigned of)
+				const auto at = [&box](unsigned of)
 				{
 					const glm::dvec4 local{
 					    (of & 1u) != 0 ? 1.0 : -1.0, (of & 2u) != 0 ? 1.0 : -1.0,
 					    (of & 4u) != 0 ? 1.0 : -1.0, 1.0};
-					return glm::dvec3{world.matrix * local};
+					return glm::dvec3{box.world * local};
 				};
-				draw.Line(at(corner), at(corner | 1u << axis), kRoomBox, Render::DebugDepth::Overlay);
+				draw.Line(at(corner), at(corner | 1u << axis), color, Render::DebugDepth::Overlay);
 			}
 }
 
@@ -868,7 +868,8 @@ Application::Application(
 	    [this](Console::Console &, std::span<const std::string> arguments) { SendCue(arguments); });
 	m_console.RegisterCommand(
 	    "rooms",
-	    "Says how much of each room is heard here, or draws the rooms' boxes, or stops: rooms [on|off]",
+	    "Says how much of each room is heard here, or draws the rooms' and doors' boxes, or stops: "
+	    "rooms [on|off]",
 	    [this](Console::Console &console, std::span<const std::string> arguments)
 	    { ShowRooms(console, arguments); });
 	m_console.RegisterCommand(
@@ -1161,7 +1162,12 @@ void Application::RegisterFrameSystems()
 	     [this](entt::registry &registry, double)
 	     {
 		     if (m_showRooms)
-			     DrawRooms(m_debugDraw, registry);
+		     {
+			     Audio::RoomBoxes boxes;
+			     Audio::FindRoomBoxes(registry, m_pResources.get(), boxes);
+			     DrawBoxes(m_debugDraw, boxes.rooms, kRoomBox);
+			     DrawBoxes(m_debugDraw, boxes.doors, kDoorBox);
+		     }
 		     if (!m_showSceneDebug)
 			     return;
 		     for (const auto [entity, world] :
@@ -1821,7 +1827,9 @@ void Application::InitAudio()
 	m_drivenSounds.emplace(*m_soundDefinitions);
 	m_soundDefinitions->Load<Audio::RoomSound>(
 	    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
-	m_rooms.emplace(*m_soundDefinitions);
+	m_rooms.emplace(*m_soundDefinitions, m_pResources.get());
+	m_pAudio->SetRoomWays([this](const glm::dvec3 &sound, std::uint64_t before)
+	                      { return m_rooms->WayFrom(sound, before); });
 	m_pAudio->SetObstruction(
 	    [this](const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter)
 	    { return SoundObstructed(listener, sound, emitter); });
@@ -2916,7 +2924,10 @@ void Application::ShowRooms(Console::Console &console, std::span<const std::stri
 	const std::span<const Audio::HeardRoom> heard =
 	    m_rooms->At(registry, Render::ActiveCameraView(registry).position);
 	for (const Audio::HeardRoom &room : heard)
-		console.Print(std::format("{} {:.2f}: {:.2f} s", room.name, room.share, room.sound.seconds));
+		console.Print(
+		    std::format(
+		        "{} {:.2f}, through a door {:.2f}: {:.2f} s", room.name, room.share, room.through,
+		        room.sound.seconds));
 	if (heard.empty())
 		console.Print("no room");
 }

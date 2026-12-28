@@ -1628,8 +1628,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   and its settings are plain numbers its mix reads unguarded, which click as they change, so it would have needed most of the
   same node about it. It costs less, 0.14 % of a core to 0.23 when the two were compared. The engine's is one class behind two calls, so another can still take its place. [Rooms](audio.md#rooms)
 - **A room is a box by its entity's transform, and what it sounds like a definition** (2026-12-28, J148, a best guess, open to change). Boxes
-  that name one sound are one room, which a tunnel's bend and a cave need, so no other shape is wanted. The smallest box has a place first, for a room in
+  that name one sound and meet are one room, which a tunnel's bend and a cave need, so no other shape is wanted. The smallest box has a place first, for a room in
   a room needs no order written down. [Rooms](audio.md#rooms)
+- **Doors are placed by hand, as empties in Blender, and nobody writes down what they join** (the user, 2026-12-28, J181). A model's rooms and doors are read from its rig where it stands, not made into entities: nothing to
+  make, reload or tidy up. A mouth is a door nobody shuts, and in a scene's file one word on the box. Rejected: links by name, which two ships docking would have to rewrite. [Doors](audio.md#doors)
+- **Three rooms are heard at once, each sound rings in one, and it sends straight to that room's ring** (2026-12-28, J181). A twin of every bus carried the sends before; for three rings that would be twelve, and it cost 5 µs more for one.
+  The bus's volume and what a rule lowers it by go into the send instead. [Rooms](audio.md#rooms)
+- **The rings give way to speech by 6 dB**, tails too (the user, 2026-12-28, J181; the number a first guess). If it does not please, it becomes a choice. [Giving way](audio.md#giving-way)
 - **The mixer's resampler is the engine's, giving miniaudio's samples to the bit** (2026-12-28, J182). miniaudio runs every sound and bus through its linear
   resampler a sample at a time, pitched or not, which was 58 % of the mix. It takes another through its own interface. A
   sound at its own pitch is copied, and 40 of them mix in 52 µs for each 10 ms, not 137; pitched, in 95, not 152. Dividing four at once was tried and was slower.

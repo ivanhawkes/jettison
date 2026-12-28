@@ -69,10 +69,16 @@ inline constexpr std::string_view kThicknessRole = "thickness";
 
 // The prefixes of nodes with a role, as Manifest's art standards name them. A collision- node's mesh is
 // its model's collision shape, baked into the collision file and not drawn (docs/physics.md, "A model's
-// collision shape"); a socket- node is an empty that marks where something attaches.
+// collision shape"); a socket- node is an empty that marks where something attaches. A room- and a
+// door- node are empties whose box, from -1 to 1 on their axes, is a room's and an opening's, for what
+// is heard (docs/rooms-and-doors.md).
 inline constexpr std::string_view kCollisionNodePrefix = "collision-";
 
 inline constexpr std::string_view kSocketNodePrefix = "socket-";
+
+inline constexpr std::string_view kRoomNodePrefix = "room-";
+
+inline constexpr std::string_view kDoorNodePrefix = "door-";
 
 // The most wrinkle regions a mesh has: four, a mask's channels, for each mask a wrinkle map reads, at
 // most twelve such (docs/characters.md, "Wrinkle maps"). A MetaHuman's head has eleven, ten masks of

@@ -3,6 +3,8 @@ version: 1
 listen: voice
 lower: [music, effects]
 decibels: 12
+# The rooms ring on under it, tails too, so that what is said is clear in a cave.
+ring: 6
 # Full scale is 0: well under a quiet voice, well over a recording's hiss.
 thresholdDecibels: -40
 attackSeconds: 0.15

@@ -26,7 +26,8 @@ sees it: it raises events, and presentation decides what the player hears
 | Driven sound | A definition (`Audio::DrivenSound`, under `defs/driven-sounds`): a loop, or a few layers of one, whose volume and pitch follow a **drive**, a value from 0 to 1 a game sets each frame ([driven sounds](#driven-sounds)). |
 | Duck rule | A definition (`Audio::DuckRule`, under `defs/duck-rules`): buses that give way while another is heard ([giving way](#giving-way)). |
 | Muffled | Quieter and duller, by an amount from 0 to 1: a sound's or a bus's, set by a game, or a sound's while something stands before it ([muffling and occlusion](#muffling-and-occlusion)). |
-| Room | A place that rings: a box in the scene (`Scene::RoomComponent`) and a definition of how it sounds (`Audio::RoomSound`, under `defs/rooms`) ([rooms](#rooms)). |
+| Room | A place that rings: a box in the scene (`Scene::RoomComponent`) or a model's empty, and a definition of how it sounds (`Audio::RoomSound`, under `defs/rooms`) ([rooms](#rooms)). |
+| Door | An opening a room is heard through from outside it (`Scene::DoorComponent`, or a model's empty), open by 0 to 1 as a game says ([doors](#doors)). |
 | Output | Where the mix goes (`Audio::Output`): the playback device, miniaudio's null backend, or none. |
 
 ## How it works
@@ -57,7 +58,7 @@ as it was made), which miniaudio takes down to a thousandth.
 
 A **duck rule** lowers some buses while another is heard: the music and the effects under speech. It says which bus
 is listened to and which give way (`listen`, `lower`), by how many decibels, how loud the first must be to count
-as heard (`thresholdDecibels`, a peak, full scale being 0), and how long the others take to go down, stay there
+as heard (`thresholdDecibels`, a peak, full scale being 0), how far the [rooms'](#rooms) rings go down with them (`ring`), and how long the others take to go down, stay there
 once it is quiet, and come back (`attackSeconds`, `holdSeconds`, `releaseSeconds`).
 
 - **By what is heard.** The level is the bus's own samples in the mix, so a film's stream that is silent lowers
@@ -68,6 +69,8 @@ once it is quiet, and come back (`attackSeconds`, `holdSeconds`, `releaseSeconds
   level counts for 20 ms after a peak (`kPeakSeconds`), as a wave passes through nothing twice a cycle.
 - **No click.** What a bus is lowered by moves a step each sample, even in decibels, and a rule quicker than 5 ms is refused.
 - **Apart from the player's volumes.** `BusVolume`, and so a setting, is what was set, whatever a rule is doing.
+- **The rings give way too**, tails and all, by `ring` decibels: 0 unless a rule says, and 6 in the test content's, a first guess. A rule may name `ring` alone and lower no bus. What a rule
+  lowers both ways is lowered once: an effect 12 dB down rings 12 dB down, not 18.
 - **More than one rule.** A bus is lowered by the deepest of the rules lowering it, not by their sum, and each rule
   hears its bus as it is before any lowers it, so no rule sets off another.
 
@@ -82,6 +85,7 @@ version: 1
 listen: voice
 lower: [music, effects]
 decibels: 12
+ring: 6
 thresholdDecibels: -40
 attackSeconds: 0.15
 holdSeconds: 0.6
@@ -126,6 +130,7 @@ tenth of a second, of the whole lap for a loop): where that is more than 60 dB u
   file is kept by the mixer's clock and its pitch. With a device that is to within a buffer of the device's.
 - **What a game waits for comes at its time.** `PlayPosition` goes on, so a line's marks and words do, and what plays once
   ends when it would have.
+- **Its ring counts as itself**: one heard by its ring alone does not rest. One at rest is asked every sixteenth `Update` (`kRingTurns`), and all of them when another room comes to be heard.
 - **It rings in no room, lowers no bus** by a duck rule, and nothing is asked of what stands before it.
 - **Music and what is fed** (`PlayStream`) never rest, having no place to go back to.
 
@@ -215,7 +220,8 @@ bodies, in ray tests.
 
 A room is a box in the [scene](scene.md#the-scene-and-its-file), the one a `shape: box` is by its entity's transform, and the name of a
 definition that says how it sounds. Where there is no room nothing rings, so the open air and a vacuum need nothing said. One under a
-ship's [proxy](glossary.md#proxy) goes with the ship.
+ship's [proxy](glossary.md#proxy) goes with the ship. A model may bring its own, as empties named `room-<sound>` ([the guide for artists](rooms-and-doors.md)): they are read from its
+[rig](animation.md) where the model stands, so a ship's proxy has them at once and there is nothing to make or tidy up.
 
 ```yaml
 - id: hangar-room
@@ -241,19 +247,31 @@ number of metres. A room whose sound no definition has is logged once and is non
 - The smallest box has the place first, and the next has what is left. So a cabin in a hangar is a cabin, and through its door
   one gives way to the other.
 - Boxes of a size share the place evenly, so the middle of a door between two is half of each, whichever is first in the scene.
-- Boxes that name one sound are one room. A tunnel with a bend in it is two boxes, and two cabins alike are one.
+- Boxes that name one sound and meet, to half a metre, are one room. A tunnel with a bend in it is two boxes; two cabins alike and apart are two rooms.
 
-**Two rooms are heard at once** at most, those the listener is most in, each with a reverb of its own. They cross by equal power,
+<a id="doors"></a>**From outside it**, a room is heard through its doors. A door is a box right through the wall (`door: {open: 1}`, or a model's empty named `door-<name>`), whose shortest side is the way through.
+It leads between the two rooms it meets, or from one to the open, and nobody writes down which: two ships that dock open on one another by where their hatches are. A room's `mouths` (`[+z, -x]`) are the sides of
+its box that stand open, as a cave's does.
+
+- **How loud:** `√(S / (S + 8πd²))` of what it is within, S being the opening's area times how far open it is and d how far off one is. That is a room's ring going out over half a sphere, and in the doorway it is
+  the whole ring, so there is no step on the way through. A tunnel's mouth of 46 m² is 17 dB down at 10 m.
+- **From where:** from the door, and from all about as one comes up to it.
+- **A sound outside** rings within by the same law, so a shot before a hangar's door is heard to be before a hangar.
+- **A game opens a door** by its name on the model's entity (`Scene::DoorsComponent`), and a scene's own by the empty name. That is not saved: a game says it again after a load. A name the model has not is logged once.
+  A door onto a vacuum is the game's to keep shut.
+- **A room two doors off** is silent until [sound goes by the way it takes](kanban/01-to-do/audio-and-animation/p4-ft-j185-sound-by-the-way-it-takes.md).
+
+**Three rooms are heard at once** at most (`kRoomsHeard`), the loudest where the listener is, each with a reverb of its own; one is kept until another is 3 dB louder. Two that share the listener cross by equal power,
 so neither dips. A reverb is a room's until it is no longer heard, and is only then set up for another: none is altered as it rings, which would
-click. That takes 50 ms whatever the listener does, so a teleport or a camera's cut carries no more than that of the old room with it, and a third room
+click. That takes 50 ms whatever the listener does, so a teleport or a camera's cut carries no more than that of the old room with it, and a fourth room
 begins that much late. A room cut to from another place in it goes on ringing.
 
-**What rings.** Each positioned sound sends to the rooms what is left of it after its own muffling, so what comes through a wall
-rings as dully as it is heard.
+**What rings.** Each positioned sound rings in one room (`Rooms::WayFrom`): the one it is loudest by where the listener is. One that goes from a room to another is eased out of the first and then into the next, so
+neither clicks.
 
-- **By distance** the ring falls by the square root of what the sound itself does: far off, a voice is mostly ring.
-- **By bus**, what a bus's sounds send goes by a twin of the bus, at its volume and its muffle and lowered by the same
-  [rules](#giving-way), so a muted bus is silent in the ring too.
+- **By distance** the ring falls by the square root of what the sound itself does over its way within the room: far off, a voice is mostly ring.
+- **By its muffling**, a game's or its bus's. What stands before a sound does not muffle its ring, which comes round it.
+- **By bus**, at the bus's volume and lowered by the same [rules](#giving-way), so a muted bus rings no more. What it rang before dies away.
 - **Flat sounds** ring nowhere: music, the UI, a voice in the listener's own helmet. A placed one says how much of it does by its `room`, from 0 to 1
   (`SetRoomShare`): 0 for one heard by radio.
 - **Only what can be heard** rings (`CanBeHeard`), faded out over the last 6 dB, so a thousand sounds with forty near are forty in the ring
@@ -267,11 +285,11 @@ loud on one speaker as on two. The mix is stereo, which miniaudio turns into wha
 **How loud.** Every ring is as loud as its `amount` times the rooms' volume (`SetRoomsVolume`), which is the player's: 1 as the definitions have it, 0 for none, and then
 nothing rings and nothing is paid for it.
 
-**What it costs**, on the development machine (a Ryzen 9 3900X, 2026-12-28, 40 sounds, the least of 2,900 mixes of 10 ms each): 33 µs with no room, 58 with one
-and 67 with two. So a ring is 8 µs, and sending 40 sounds to them 17 once. With no room heard no part of it runs, and the mix is to the bit what it was before there were any.
+**What it costs**, on the development machine (a Ryzen 9 3900X, 2026-12-28, 40 sounds, the least of 2,900 mixes of 10 ms each): 33 µs with no room, 53 with one,
+62 with two and 71 with three. So a ring is 9 µs, and sending 40 sounds to them 11 once. With no room heard no part of it runs, and the mix is to the bit what it was before there were any.
 
 **To hear one**, `cue clap` in the console sends the [cue](cues.md) `clap` from where the listener is, which the ground sample answers with a clap;
-`rooms` says what is heard there, and `rooms on` draws the boxes. The sample's [tunnel and cave](sample-game.md#the-hills) are rooms:
+`rooms` says what is heard there, and `rooms on` draws the boxes and the doors. The sample's [tunnel and cave](sample-game.md#the-hills) are rooms:
 
 ```bash
 build/clang-release/source/samples/ground/ground --run 'sequence rooms' --run '@4s cue clap' --run '@8s cue clap' --run '@36s cue clap'
@@ -718,8 +736,10 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
 - A sound an event starts keeps the place it started from and has no velocity, so no Doppler. A turning body's
   parts have its centre's velocity, and a camera a sequence has hears no shift.
 - The cost of the muffling nodes in the mix, and of the rays, is not measured, only bounded and counted.
-- A room is heard by the listener in it alone: a clap deep in a cave is dry to whoever stands outside, and in the next room
-  rings as that room does.
+- A sound in another room is placed where it is, not at the door it comes by, and what stands before it is a wall; only its ring comes from the door.
+- A sound rings in one room, so one in a doorway rings in the louder of the two and not in both.
+- Every box of a scene is held against every other of its sound each frame, and every door against every box: some 5 µs of the main thread for twenty of each and 50 for a hundred. Hundreds want a grid.
+- A model that comes into a scene of thousands is looked at within some frames (512 a frame), and its rooms are heard from then on.
 - A room has no single early reflections, and its walls are not looked for: a box is where it is put. A box that sticks out through a wall is heard out there.
 - What would better the rooms, in order, is in [environmental audio](environmental-audio.md#in-what-order).
 - A duck rule is fixed as the system starts, and hears a peak, so a pop on the bus it listens to counts as speech for
@@ -751,8 +771,8 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 - `source/engine/audio/include/jettison/audio/DuckRules.h`: the duck rules' definitions; `src/DuckNode.h`, what
   lowers the buses in the mix.
 - `source/engine/audio/src/PitchResampler.h`: what the mixer pitches a sound with, miniaudio's own sums in less time.
-- `source/engine/audio/include/jettison/audio/Rooms.h`: the rooms' definitions and where the listener is in them;
-  `src/RoomNode.h`, the two heard in the mix.
+- `source/engine/audio/include/jettison/audio/Rooms.h`: the rooms' definitions, their doors, and what is heard of them where the listener is;
+  `src/RoomNode.h`, the three heard in the mix.
 - `source/engine/acoustics/include/jettison/acoustics/Reverb.h`: how a room rings, with no mixer in it, and
   `tests/ReverbTests.cpp`, its measures.
 - `source/engine/scene/include/jettison/scene/SimProxies.h`: `CarriedBy` and `CameraCarriedBy`.

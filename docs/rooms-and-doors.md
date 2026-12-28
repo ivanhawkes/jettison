@@ -1,0 +1,82 @@
+# Rooms and doors: a guide for artists
+
+How to make a place ring as it should, and be heard through its doors, with nothing but empties in Blender.
+
+## How it works
+
+- **A room is a box.** Whoever is in it, and every sound in it, rings as that room does. Where there is no box nothing rings, so the open air needs nothing.
+- **A door is a box** in the wall between two rooms, or between a room and the outside. A room is heard from outside it through its doors and no other way,
+  louder the larger the door, the further it is open and the nearer one stands.
+- **An opening that never shuts**, a cave's mouth or a hole in a wall, is a door that nobody shuts.
+- **You draw no links.** A door joins the rooms it stands between, and where two ships dock, their hatches join by themselves.
+
+## In Blender
+
+Put them in the file of the model they belong to. They go wherever the model goes, and are never drawn.
+
+1. **Add, Empty, Cube.** Leave its **Size** (in the empty's own tab) at 1 m.
+2. **Move, turn and scale** it (G, R, S) until the cube you see is the room or the doorway. Do not apply the scale: the box is the empty's scale.
+3. **Name it**, in the outliner:
+
+| Name | What it is |
+| --- | --- |
+| `room-hangar` | A room that sounds like `hangar`: the name of a file in `defs/rooms` |
+| `door-hatch` | A door called `hatch`: any name you like, which the game opens it by |
+
+4. **Export** the model as always.
+
+Blender adds `.001` to a second of one name. That is fine: two `room-hangar` are two boxes of one sound, and two `door-hatch` open together. Hang nothing under these empties.
+
+**Rooms.** Fill the space from wall to wall, and a little into the walls does no harm. A bend, or an odd shape, is several boxes of one name that touch: they are one
+room. Two boxes of one name that do not touch are two rooms. A small room within a large one, a cabin in a hangar, needs no care: the smaller box wins.
+
+**Doors.** Fill the opening, and go right through the wall, a hand's breadth out on each side. The box must be thinner through the wall than it is wide or high, as doors are:
+that is how it is known which way is through. The room must begin within half a metre of the door.
+
+## Without a model
+
+A level's own rooms can be written in its scene file, as the ground sample's tunnel and cave are. A `scale` is half the box's size.
+
+```yaml
+- id: hall-room
+  transform: {translation: [0, 3, 12], scale: [10, 3, 14]}
+  room: {sound: hall, mouths: [+z]}   # the side to its +z stands open
+- id: hall-door
+  transform: {translation: [10, 1.1, 12], scale: [0.2, 1.1, 0.6]}
+  door: {open: 1}                     # 0 is shut
+```
+
+`mouths` is short for a door as large as the whole side: `+x`, `-x`, `+y`, `-y`, `+z` or `-z`, of the box's own axes.
+
+## See and hear it
+
+In the running game's console:
+
+| To | Type |
+| --- | --- |
+| See the boxes, rooms in blue-green and doors in pink | `rooms on` |
+| Ask what is heard where you stand | `rooms` |
+| Clap, in the ground sample | `cue clap` |
+| Turn the ring up, to hear what you are doing | `volume rooms 2`, and `volume rooms 1` to go back |
+
+How a room sounds, how long it rings and how dull, is a [short file](audio.md#rooms) that can be changed as you listen.
+
+## What the game does
+
+- **A model's door is open** until the game says otherwise. The game gives how far open each is, from 0 to 1, as it moves.
+- **That is not saved.** A game says it again after it has loaded a save: a model's by the door's name, a scene's own by the empty name.
+- **A door onto a vacuum is the game's to keep shut.** The engine does not know where there is air.
+
+```cpp
+scene.get_or_emplace<Scene::DoorsComponent>(ship).open["hatch"] = 0.3f;
+```
+
+## When something is wrong
+
+| What you find | Why |
+| --- | --- |
+| Nothing rings | No `defs/rooms` file has that name: the log says so once. Or the empty has something under it |
+| The box is not where the cube is, or not its size | The scale was applied, or the empty's Size is not 1 m |
+| A room is not heard through its door | The door stops short of the room, or both its sides are in one room, or it is wider through the wall than across. A room two doors away is not heard yet |
+| A door stays open | The game opens it by another name: the log says so once |
+| A room is heard through a wall | Its box sticks out through the wall |
