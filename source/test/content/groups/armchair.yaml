@@ -1,0 +1,5 @@
+# An armchair on a turning foot (scene/two-rooms.yaml), its front to +Z.
+version: 3
+entities:
+  - id: armchair
+    mesh: {model: models/rooms/armchair.glb}

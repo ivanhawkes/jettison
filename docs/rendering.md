@@ -455,6 +455,26 @@ for the rest of the run.
 The `light-shapes` reference view has all of it, over a floor polished on one side and rough on the other
 (`source/test/content/scene/light-shapes.yaml`).
 
+### Two rooms
+
+`source/test/content/scene/two-rooms.yaml` is where the work on interiors is judged (J133): a corridor of six bays, lined within the station kit's hull, and past a door a
+lounge of 9 by 8 m with a window on space. `scripts/make-room-models.py` makes its models and textures. Each lamp, seat and table is a [group](scene.md#groups).
+
+- **Its lamps are what such fittings are sold as**, by [shape](#light-shapes): panels of 3,600 and 3,400 lumens, tubes of 1,500 behind a valance, a globe of 2,000. The sun is as it is
+  at Saturn, 1,500 lux, for the glass lets all of it in.
+- **No lamp stands for the light that bounces**, so a ceiling, and a wall turned from the lamps, are near black. That is what is still wrong with a room, and what the cards after it mend.
+- **The console's `sequence two-rooms`** walks from the far end of the corridor to the window in 21 s, with a clap in each room to hear [its ring](audio.md#rooms).
+
+Four moments of that walk are reference views (`two-rooms-corridor`, `-door`, `-lounge` and `-window`), and what each costs at 2560 x 1440 is below, by the
+[benchmark](build-and-gates.md#benchmark). Rough figures, taken beside other work (2026-12-29). *Everyday* is what a card with ray queries has by default, all shadows, reflections and occlusion by rays; the other is `--best`.
+
+| | 5060 Ti, everyday | its opaque pass | `--best` | 5070 Ti, everyday | its opaque pass | `--best` |
+| --- | --- | --- | --- | --- | --- | --- |
+| The corridor | 7.9 ms | 3.5 ms | 20.0 ms | 4.2 ms | 1.8 ms | 10.8 ms |
+| The door between | 9.5 ms | 5.1 ms | 22.8 ms | 5.0 ms | 2.7 ms | 12.3 ms |
+| The lounge | 11.9 ms | 9.0 ms | 23.4 ms | 6.3 ms | 4.7 ms | 12.6 ms |
+| Its window | 11.0 ms | 8.4 ms | 20.4 ms | 5.9 ms | 4.4 ms | 10.9 ms |
+
 ### Exposure
 
 Nothing that is drawn holds nits. Light is multiplied by the exposure **as it is shaded** (`Exposed` in `frame.glsl`), so the frame, its history and the

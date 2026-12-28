@@ -1005,6 +1005,11 @@ python3 scripts/make-light-budget-scene.py build/clang-release/source/test/conte
 python3 scripts/make-benchmark-scene.py build/clang-release/source/test/content/scene/kit.yaml
 build/clang-release/source/test/render_test --offscreen --gpu 5060 \
     --scene build/clang-release/source/test/content/scene/benchmark.yaml --benchmark 300
+# The two rooms (docs/rendering.md, "Two rooms") at a moment of the walk through them: 0 the corridor, 6.4 the door, 14 the
+# lounge, 20 its window. The small step keeps the view where it is; --best for the costly settings.
+build/clang-release/source/test/render_test --offscreen --gpu 5060 --no-sound --window 2560x1440 \
+    --scene build/clang-release/source/test/content/scene/two-rooms.yaml --frame-step 1/600 \
+    --run 'sequence two-rooms 14' --benchmark 300
 # The belt benchmark (J72): the kit with 10,000 rocks that are bodies in the simulation, each drawn by
 # a proxy, a step a frame; at a small size with no ambient occlusion, its wall time is the CPU's.
 build/clang-release/source/test/belt_benchmark --offscreen --gpu 5060 --window 480x270 \
@@ -1346,6 +1351,7 @@ gh run watch <id> --interval 30 --exit-status
 | `scripts/make-wide-ground.py` | Makes a ground 8 km square in the build tree, with roads and places, to fly and drive over by clusters: some 4 minutes and 2 GB ([terrain](terrain.md#clusters)) |
 | `scripts/make-sample-sounds.py` | Synthesises the test content's sounds, so none is anyone else's work |
 | `scripts/make-test-models.py` | Rebuilds the test models in Blender, headless (`blender -b --factory-startup --python ...`) |
+| `scripts/make-room-models.py` | Rebuilds the test content's [two rooms](rendering.md#two-rooms), their models and textures, in Blender, headless: some twenty seconds |
 | `scripts/make-plant-models.py` | Rebuilds the ground sample's [plants](terrain.md#plants) in Blender, headless |
 | `scripts/make-tree-models.py` | Makes the ground sample's [tree](trees.md#the-first-tree), its model and textures, in Blender, headless: some twenty seconds, or `-- tree` or `-- textures` alone |
 | `scripts/make-particle-sheets.py` | Makes the test content's sheets of [smoke and flames](rendering-effects.md#a-particle-with-a-picture) in Blender, headless; `-- smoke` or `-- camp-fire` for one |

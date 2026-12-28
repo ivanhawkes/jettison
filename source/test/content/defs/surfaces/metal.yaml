@@ -1,0 +1,6 @@
+# A sheet of steel, as a container or a hull has: it lets the most by, and shakes with the lows.
+# How much quieter and how muffled a sound is behind it, and what share of one it takes (docs/audio.md, "Through the wall", "What a room is of").
+version: 1
+wallDecibels: 25
+wallMuffle: 0.8
+absorbs: {low: 0.2, middle: 0.08, high: 0.05}

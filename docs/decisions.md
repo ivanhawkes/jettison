@@ -1239,6 +1239,10 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   within a frame. What a cheaper level would do is light by a representative point, which gets wrong what the shape is there for. [Light shapes](rendering.md#light-shapes)
 - **A light whose picture is loading is dark, and one whose picture failed shines without it** (2026-12-29, J133c). A blind that shone through whole for its first
   frames would flash; a lamp that never came on for a file's sake would be a dark room. [Light shapes](rendering.md#light-shapes)
+- **The two rooms have no lamp that stands for bounced light** (2026-12-29, J133a), however dark that leaves them, since they are there to show what is missing.
+  Their lamps have the lumens of fittings that are sold. [Two rooms](rendering.md#two-rooms)
+- **A bevel in their models shares no corner with the flat it rounds** (2026-12-29, J133a): its faces are mapped one repeat along. Where they shared one, a coarser
+  level of detail moved the flat's corner to the bevel's and shaded a whole wall panel by a normal that was the bevel's, seen from 5 m. [Two rooms](rendering.md#two-rooms)
 - **Glossy reflections are traced in a pass of their own, not in the lit programs** (2026-12-26, J49c). The forward opaque pass is
   where a pixel's roughness and mapped normal are known, so they were first traced there. The tracing's code cost every
   pixel of a glossy material some 2.9 ms at 1440p on the 5060 Ti whether it traced or not: with a ray for a quarter of the pixels

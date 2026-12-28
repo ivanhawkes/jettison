@@ -1,0 +1,10 @@
+# The light on a door's plate, green: the way is open.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.02, 0.1, 0.05, 1]
+  - name: metallicRoughness
+    value: [0, 0.4, 0, 0]
+  - name: emissive
+    value: [0.15, 1, 0.45, 220]

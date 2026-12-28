@@ -1,0 +1,5 @@
+# A low table (scene/two-rooms.yaml), its front to +Z.
+version: 3
+entities:
+  - id: low-table
+    mesh: {model: models/rooms/low-table.glb}

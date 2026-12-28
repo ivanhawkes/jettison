@@ -1,0 +1,13 @@
+# The same weave in rust: the armchairs and the window's bench.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.46, 0.15, 0.06, 1]
+  - name: metallicRoughness
+    value: [0, 0.88, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/rooms/fabric/fabric-color.png
+  - slot: normal
+    path: textures/rooms/fabric/fabric-normal.png

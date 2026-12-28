@@ -415,7 +415,7 @@ nothing rings and nothing is paid for it.
 **What it costs**, on the development machine (a Ryzen 9 3900X, 2026-12-28, 40 sounds, the least of 2,900 mixes of 10 ms each): 33 µs with no room, 53 with one,
 62 with two and 71 with three. So a ring is 9 µs, and sending 40 sounds to them 11 once. With no room heard no part of it runs, and the mix is to the bit what it was before there were any.
 
-**To hear one**, `cue clap` in the console sends the [cue](cues.md) `clap` from where the listener is, which the ground sample answers with a clap;
+**To hear one**, `cue clap` in the console sends the [cue](cues.md) `clap` from where the listener is, which the ground sample and the test content answer with a clap;
 `rooms` says what is heard there, and `rooms on` draws the boxes and the doors. The sample's [tunnel and cave](sample-game.md#the-hills) are rooms:
 
 ```bash
@@ -954,5 +954,5 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 - `source/engine/app/src/Application.cpp`: the shell's use (`InitAudio`, `DeliverCues`,
   `UpdateAudio`, the `volume` and `music` commands).
 - `source/external/CMakeLists.txt`: miniaudio's version and build options.
-- `source/test/content/audio`: the test content's three sounds, synthesised by
+- `source/test/content/audio`: the test content's sounds, synthesised by
   `scripts/make-sample-sounds.py` (which also writes ones the test content no longer keeps).

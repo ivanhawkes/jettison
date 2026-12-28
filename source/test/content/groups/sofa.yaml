@@ -1,0 +1,5 @@
+# A sofa for three (scene/two-rooms.yaml), its front to +Z.
+version: 3
+entities:
+  - id: sofa
+    mesh: {model: models/rooms/sofa.glb}

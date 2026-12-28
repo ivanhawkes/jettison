@@ -6,6 +6,8 @@
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
+#include <jettison/scene/Scene.h>
+#include <jettison/scene/SceneSystems.h>
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/test/Checks.h>
 #include <jettison/test/LogCapture.h>
@@ -229,6 +231,21 @@ std::size_t FirstHeard(const std::vector<float> &samples)
 }
 
 
+// The rooms that some files define.
+Audio::Rooms RoomsIn(
+    const Vfs::FileSystem &files, const Resource::ResourceManager *pResources = nullptr)
+{
+	Audio::RegisterRooms();
+	Audio::RegisterSurfaceSounds();
+	Sim::DefinitionRegistry definitions{files};
+	definitions.Load<Audio::RoomDefinition>(
+	    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
+	definitions.Load<Audio::SurfaceSound>(
+	    Audio::kSurfaceSoundDirectory, Serialise::FormatVersion{Audio::kSurfaceSoundVersion});
+	return Audio::Rooms{definitions, pResources};
+}
+
+
 // The rooms of definitions written for a test.
 Audio::Rooms RoomsOf(
     const std::vector<std::pair<std::string, std::string>> &files,
@@ -242,14 +259,7 @@ Audio::Rooms RoomsOf(
 		scratch.Put("defs/rooms/" + name + ".yaml", "version: 1\n" + text);
 	for (const auto &[name, text] : surfaces)
 		scratch.Put("defs/surfaces/" + name + ".yaml", "version: 1\n" + text);
-	Audio::RegisterRooms();
-	Audio::RegisterSurfaceSounds();
-	Sim::DefinitionRegistry definitions{mounted};
-	definitions.Load<Audio::RoomDefinition>(
-	    Audio::kRoomDirectory, Serialise::FormatVersion{Audio::kRoomVersion});
-	definitions.Load<Audio::SurfaceSound>(
-	    Audio::kSurfaceSoundDirectory, Serialise::FormatVersion{Audio::kSurfaceSoundVersion});
-	return Audio::Rooms{definitions, pResources};
+	return RoomsIn(mounted, pResources);
 }
 
 
@@ -1710,6 +1720,79 @@ TEST_CASE("Ways: sounds and doors move about as a device's thread mixes")
 		std::this_thread::sleep_for(std::chrono::milliseconds(4));
 	}
 	CHECK(audio.Problems() == 0);
+}
+
+
+TEST_CASE(
+    "Rooms: the test content's corridor and lounge ring as two places, and the door is crossed with no "
+    "step")
+{
+	Vfs::FileSystem content;
+	content.AddMount({"content", JETTISON_TEST_CONTENT_DIR, false});
+	Jobs::IoWorker worker;
+	Resource::ResourceManager resources{content, worker, {.hotReload = false, .pollInterval = {}}};
+	Animation::RegisterRigLoader(resources);
+	Scene::Scene authored{&resources};
+	REQUIRE(authored.Load(content, "scene/two-rooms.yaml"));
+	entt::registry &scene = authored.Registry();
+	Scene::SceneUpdateSystem{&resources}.Update(scene, 0.0f);
+	Audio::Rooms rooms = RoomsIn(content);
+
+	// A clap in each: bare metal rings on, where a carpet and cushions do not.
+	const glm::dvec3 corridor{0.0, 1.62, 6.0};
+	const glm::dvec3 lounge{-1.5, 1.62, -4.0};
+	const glm::dvec3 ahead{0.0, 0.0, -1.5};
+	CHECK(ShareOf(rooms.At(scene, corridor), "corridor") == 1.0f);
+	CHECK(ShareOf(rooms.At(scene, lounge), "lounge") == 1.0f);
+	const double bare = DecayAt(RingFrom(rooms, scene, corridor + ahead, corridor), 1000.0);
+	const double cushioned = DecayAt(RingFrom(rooms, scene, lounge + ahead, lounge), 1000.0);
+	CHECK(bare == doctest::Approx(1.05).epsilon(0.05));
+	CHECK(cushioned == doctest::Approx(0.7).epsilon(0.05));
+
+	// Through the door at a stroll, by the numbers: a millimetre changes none of them by more than a
+	// hair.
+	const glm::dvec3 voice{0.6, 1.5, 3.0};
+	const auto at = [](double along) { return glm::dvec3{0.1, 1.62, along}; };
+	double share = 0.0;
+	double ring = 0.0;
+	double metres = 0.0;
+	double toward = 0.0;
+	std::array<double, 4> before{};
+	std::optional<Audio::SoundWay> wayBefore;
+	for (int step = 0; step <= 5000; ++step)
+	{
+		const glm::dvec3 place = at(2.5 - step / 1000.0);
+		const Audio::SoundWay way = HeardFrom(rooms, scene, voice, place);
+		const auto heard = rooms.At(scene, place);
+		const std::array<double, 4> now{
+		    ShareOf(heard, "corridor"), ShareOf(heard, "lounge"), ThroughOf(heard, "corridor"),
+		    ThroughOf(heard, "lounge")};
+		if (wayBefore)
+		{
+			share = std::max({share, std::abs(now[0] - before[0]), std::abs(now[1] - before[1])});
+			ring = std::max({ring, std::abs(now[2] - before[2]), std::abs(now[3] - before[3])});
+			metres = std::max(metres, std::abs(way.metres - wayBefore->metres));
+			toward = std::max(toward, glm::distance(way.toward, wayBefore->toward));
+		}
+		before = now;
+		wayBefore = way;
+	}
+	CHECK(share < 0.002);
+	CHECK(ring < 0.002);
+	CHECK(metres < 0.0015);
+	CHECK(toward < 0.0015);
+
+	// And in the mix, of a low tone in the corridor: nothing clicks.
+	Listener walker{rooms, scene};
+	walker.HearByDoors();
+	const glm::dvec3 beside{0.1, 1.62, 3.0};
+	walker.Stand(beside);
+	walker.system.audio.PlayStream(Tone(200.0), Bus::Effects, voice, kNear);
+	walker.Hear(180, beside);
+	const float loudest = Roughest(walker.Hear(60, beside));
+	const std::vector<float> walk = walker.system.Hear(
+	    300, [&](int frame) { walker.Stand(beside + glm::dvec3{0.0, 0.0, -frame / 50.0}); });
+	CHECK(Roughest(walk) < 2.5f * loudest);
 }
 
 

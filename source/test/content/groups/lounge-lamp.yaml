@@ -1,0 +1,13 @@
+# A ceiling panel of the lounge's (scene/two-rooms.yaml), 0.6 m square: 3,400 lumens at 3,800 K.
+version: 3
+entities:
+  - id: fitting
+    mesh: {model: models/rooms/lounge-panel.glb}
+  - id: light
+    parent: fitting
+    transform: {translation: [0, -0.002, 0], rotation: [-1.5707963, 0, 0]}
+    light: {shape: panel, length: 0.6, width: 0.6, color: [1, 0.85, 0.70], lumens: 3400, range: 8, castsShadows: true}
+  - id: lens
+    parent: fitting
+    transform: {translation: [0, 0.005, 0], scale: [0.3, 0.005, 0.3]}
+    mesh: {shape: box, color: [1, 0.85, 0.70], material: materials/effects/fitting.material.yaml, emissiveScale: [1, 0.85, 0.70, 3006]}

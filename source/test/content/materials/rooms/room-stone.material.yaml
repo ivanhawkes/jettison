@@ -1,0 +1,11 @@
+# The lounge's floor: stone chips in a pale ground, polished.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [0, 0.3, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/rooms/stone/stone-color.png
+  - slot: orm
+    path: textures/rooms/wear/wear-orm.png

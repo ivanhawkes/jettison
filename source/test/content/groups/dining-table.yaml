@@ -1,0 +1,21 @@
+# A round table and the four chairs about it (scene/two-rooms.yaml), one of them pushed back.
+version: 3
+entities:
+  - id: table
+    mesh: {model: models/rooms/dining-table.glb}
+  - id: chair-1
+    parent: table
+    transform: {translation: [0, 0, 0.7], rotation: [0, 3.1416, 0]}
+    group: groups/dining-chair.yaml
+  - id: chair-2
+    parent: table
+    transform: {translation: [0.74, 0, 0.05], rotation: [0, -1.7200, 0]}
+    group: groups/dining-chair.yaml
+  - id: chair-3
+    parent: table
+    transform: {translation: [-0.1, 0, -0.86], rotation: [0, 0.2500, 0]}
+    group: groups/dining-chair.yaml
+  - id: chair-4
+    parent: table
+    transform: {translation: [-0.72, 0, 0.06], rotation: [0, 1.4500, 0]}
+    group: groups/dining-chair.yaml

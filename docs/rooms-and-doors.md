@@ -67,7 +67,7 @@ In the running game's console:
 | --- | --- |
 | See the boxes, rooms in blue-green and doors in pink | `rooms on` |
 | Ask what is heard where you stand | `rooms` |
-| Clap, in the ground sample | `cue clap` |
+| Clap, in the ground sample or the test content | `cue clap` |
 | Turn the ring up, to hear what you are doing | `volume rooms 2`, and `volume rooms 1` to go back |
 
 **Each room is tuned by its own file**, `defs/rooms/<name>.yaml`, which can be changed as you listen: `amount` is how loud it rings, `seconds` how long, `bright` and `low` how dull and how deep ([what each takes](audio.md#rooms)). All but `amount` can be left out.

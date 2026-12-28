@@ -1,0 +1,5 @@
+# A planter, with earth in it and nothing planted yet (scene/two-rooms.yaml), its front to +Z.
+version: 3
+entities:
+  - id: planter
+    mesh: {model: models/rooms/planter.glb}

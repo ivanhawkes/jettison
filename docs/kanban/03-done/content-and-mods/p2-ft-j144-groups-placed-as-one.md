@@ -46,7 +46,7 @@ sixty records, each edited by hand.
 
 - `scene/lamps-all.yaml`'s twelve lamps are one group placed twelve times, eight in another colour. Its picture is the same to the byte.
   The card asked it of the lounge, which is not made yet:
-  [J133a](../../01-to-do/rendering/p4-ft-j133a-two-rooms-to-light-and-dress.md) places its lamps so.
+  [J133a](../rendering/p4-ft-j133a-two-rooms-to-light-and-dress.md) places its lamps so.
 - An edit to the group's file as `render_test` ran changed all twelve, and a bad one was refused and logged, the picture staying.
 - The `scene` suite: a mod's patch of a group and of one placement, saving, nesting, each refusal, adding and taking away with
   a sequence playing, and reloading. `serialise`: patches held and written back. `audio`: a tree's sounds stop as it goes, and no

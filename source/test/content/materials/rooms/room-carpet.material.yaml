@@ -1,0 +1,11 @@
+# Cut pile, let into the lounge's floor.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [0, 0.95, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/rooms/carpet/carpet-color.png
+  - slot: normal
+    path: textures/rooms/carpet/carpet-normal.png

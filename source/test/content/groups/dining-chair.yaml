@@ -1,0 +1,5 @@
+# A chair for a table (scene/two-rooms.yaml), its front to +Z.
+version: 3
+entities:
+  - id: dining-chair
+    mesh: {model: models/rooms/dining-chair.glb}

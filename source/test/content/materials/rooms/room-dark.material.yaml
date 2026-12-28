@@ -1,0 +1,8 @@
+# Skirtings, joints and what is behind a panel: black, dull.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.022, 0.023, 0.025, 1]
+  - name: metallicRoughness
+    value: [0, 0.65, 0, 0]

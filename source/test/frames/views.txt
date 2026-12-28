@@ -409,3 +409,10 @@ fires --scene $CONTENT/scene/fires.yaml --after-frames 100
 # Lights with a shape, a profile and a pattern (scene/light-shapes.yaml, J133c), over a floor that is polished on the left and
 # rough on the right: the panel, the tube and the ball mirrored as what they are, the downlight's scallop and the blind.
 light-shapes --scene $CONTENT/scene/light-shapes.yaml --ray-shadows --ray-reflections --soft-shadows --after-frames 48
+# The corridor and the lounge (scene/two-rooms.yaml, J133a), at four moments of the walk through them: by the lamps in them
+# alone and the sun through the window, with nothing to stand for the light that bounces, so what no lamp reaches is
+# near black. The later cards of interiors are judged against these.
+two-rooms-corridor --scene $CONTENT/scene/two-rooms.yaml --run sequence|two-rooms|0 --ray-shadows --ambient-occlusion
+two-rooms-door --scene $CONTENT/scene/two-rooms.yaml --run sequence|two-rooms|6.4 --ray-shadows --ambient-occlusion
+two-rooms-lounge --scene $CONTENT/scene/two-rooms.yaml --run sequence|two-rooms|14 --ray-shadows --ray-reflections --ambient-occlusion
+two-rooms-window --scene $CONTENT/scene/two-rooms.yaml --run sequence|two-rooms|20 --ray-shadows --ray-reflections --ambient-occlusion

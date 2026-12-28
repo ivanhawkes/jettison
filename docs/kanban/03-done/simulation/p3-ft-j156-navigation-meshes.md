@@ -42,7 +42,7 @@ In [decisions](../../../decisions.md#ai): Recast for the bake alone, what is sav
 ## What is left
 
 A mesh is loaded whole, as ground's collision is. The corridor and the lounge are a stand-in in the suite
-(`source/tools/navigation/tests/Rooms.h`) until [J133a](../../01-to-do/rendering/p4-ft-j133a-two-rooms-to-light-and-dress.md) has its own.
+(`source/tools/navigation/tests/Rooms.h`) until [J133a](../rendering/p4-ft-j133a-two-rooms-to-light-and-dress.md) has its own.
 
 ## Done when, met
 

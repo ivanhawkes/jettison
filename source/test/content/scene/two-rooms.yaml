@@ -1,0 +1,133 @@
+# Two rooms to light and dress (docs/rendering.md, "Two rooms"): a corridor of six bays, lined within the station kit's
+# hull, and past a door a lounge with a window on space, by the lamps in them alone and the sun through that window. Each
+# lamp shines as its fitting is sold to; there are no others to fill what is dark, which is what the light that bounces
+# is to be judged by. Its models and textures are scripts/make-room-models.py's.
+version: 3
+entities:
+  - id: exposure
+    exposure: {value: 6.4}
+  # As far from its star as Saturn is from ours, which leaves a ninetieth of the light at the Earth.
+  - id: sun
+    transform: {translation: [-1.18e12, 4.95e11, -6.3e11]}
+    sun: {color: [1, 0.95, 0.88], lux: 1500}
+  - id: sky
+    sky:
+      seed: 11
+      stars: 4000
+      starLux: 0.01
+      band: {normal: [0.2, 0.9, 0.4], width: 0.2, color: [6, 7, 9]}
+  - id: hull-1
+    transform: {translation: [0, 1.15, 3.36], scale: [1.25, 1.25, 1]}
+    mesh: {model: models/station/station-corridor.glb}
+  - id: hull-2
+    transform: {translation: [0, 1.15, 9.36], scale: [1.25, 1.25, 1]}
+    mesh: {model: models/station/station-corridor.glb}
+  - id: bay-1
+    transform: {translation: [0, 0, 1.36]}
+    mesh: {model: models/rooms/corridor-bay.glb}
+  - id: bay-2
+    transform: {translation: [0, 0, 3.36]}
+    mesh: {model: models/rooms/corridor-bay-service.glb}
+  - id: bay-3
+    transform: {translation: [0, 0, 5.36]}
+    mesh: {model: models/rooms/corridor-bay.glb}
+  - id: bay-4
+    transform: {translation: [0, 0, 7.36]}
+    mesh: {model: models/rooms/corridor-bay.glb}
+  - id: bay-5
+    transform: {translation: [0, 0, 9.36]}
+    mesh: {model: models/rooms/corridor-bay-service.glb}
+  - id: bay-6
+    transform: {translation: [0, 0, 11.36]}
+    mesh: {model: models/rooms/corridor-bay.glb}
+  - id: corridor-end
+    transform: {translation: [0, 0, 12.36]}
+    mesh: {model: models/rooms/corridor-end.glb}
+  - id: corridor-lamp-1
+    transform: {translation: [0, 2.283, 1.48], rotation: [0, 1.5707963, 0]}
+    group: groups/corridor-lamp.yaml
+  - id: corridor-lamp-2
+    transform: {translation: [0, 2.283, 5.48], rotation: [0, 1.5707963, 0]}
+    group: groups/corridor-lamp.yaml
+  - id: corridor-lamp-3
+    transform: {translation: [0, 2.283, 9.48], rotation: [0, 1.5707963, 0]}
+    group: groups/corridor-lamp.yaml
+  - id: doorway
+    mesh: {model: models/rooms/doorway.glb}
+  - id: lounge
+    mesh: {model: models/rooms/lounge.glb}
+  - id: panes
+    mesh: {model: models/rooms/lounge-panes.glb}
+  - id: lounge-lamp-1
+    transform: {translation: [0.9, 3.187, -2.0]}
+    group: groups/lounge-lamp.yaml
+  - id: lounge-lamp-2
+    transform: {translation: [-3.7, 3.187, -4.0]}
+    group: groups/lounge-lamp.yaml
+  - id: wall-tube-1
+    transform: {translation: [-4.95, 2.60, -7.90]}
+    group: groups/wall-tube.yaml
+  - id: wall-tube-2
+    transform: {translation: [-3.75, 2.60, -7.90]}
+    group: groups/wall-tube.yaml
+  - id: wall-tube-3
+    transform: {translation: [-2.55, 2.60, -7.90]}
+    group: groups/wall-tube.yaml
+  - id: pendant
+    transform: {translation: [1.0, 1.65, -5.6]}
+    group: groups/pendant.yaml
+  - id: table
+    transform: {translation: [1.0, 0, -5.6], rotation: [0, 0.35, 0]}
+    group: groups/dining-table.yaml
+  - id: sofa
+    transform: {translation: [-3.75, 0.01, -6.55]}
+    group: groups/sofa.yaml
+  - id: low-table
+    transform: {translation: [-3.75, 0.01, -5.1]}
+    group: groups/low-table.yaml
+  - id: table-things
+    transform: {translation: [-3.9, 0.39, -5.05], rotation: [0, 0.12, 0]}
+    mesh: {model: models/rooms/table-things.glb}
+  - id: sideboard
+    transform: {translation: [2.96, 0, -4.0], rotation: [0, -1.5707963, 0]}
+    group: groups/sideboard.yaml
+  - id: picture
+    transform: {translation: [2.985, 1.72, -4.0], rotation: [0, -1.5707963, 0]}
+    mesh: {model: models/rooms/picture.glb}
+  - id: armchair-1
+    transform: {translation: [-4.55, 0.01, -3.45], rotation: [0, 2.75, 0]}
+    group: groups/armchair.yaml
+  - id: armchair-2
+    transform: {translation: [-3.0, 0.01, -3.55], rotation: [0, -2.7, 0]}
+    group: groups/armchair.yaml
+  - id: planter
+    transform: {translation: [-0.7, 0, -7.7]}
+    group: groups/planter.yaml
+  # What the window looks out on, its lit side turned mostly away.
+  - id: planet
+    transform: {translation: [-1.45e7, -4.2e6, -1.0e7], rotation: [0.3, 1.2, 0.2], scale: [6371000, 6371000, 6371000]}
+    atmosphere:
+      height: 1e+05
+      rayleigh: [5.802e-06, 1.3558e-05, 3.31e-05]
+      rayleighHeight: 8000
+      mie: 3.996e-06
+      mieExtinction: 4.44e-06
+      mieHeight: 1200
+      mieAnisotropy: 0.8
+    mesh: {shape: sphere, color: [0.2, 0.24, 0.23], material: materials/planets/habitable-earthlike-a.material.yaml, emissiveScale: [1, 1, 1, 0]}
+  # What each rings as (docs/audio.md, "Rooms"): boxes from wall to wall, and the door between them.
+  - id: corridor-room
+    transform: {translation: [0, 1.15, 6.36], scale: [1.4, 1.2, 6]}
+    room: {sound: corridor}
+  - id: lounge-room
+    transform: {translation: [-1.5, 1.6, -4], scale: [4.5, 1.6, 4]}
+    room: {sound: lounge}
+  - id: door
+    transform: {translation: [0, 1.05, 0.18], scale: [0.55, 1.05, 0.28]}
+    door: {open: 1}
+  - id: camera
+    camera:
+      fov: 60
+      near: 0.05
+      active: true
+      orbit: {target: low-table/low-table, distance: 6, yaw: 0.8, pitch: 0.2, minDistance: 0.5}

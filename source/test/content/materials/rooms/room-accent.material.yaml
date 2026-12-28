@@ -1,0 +1,11 @@
+# The band of colour at the rail, a warm red.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.42, 0.1, 0.035, 1]
+  - name: metallicRoughness
+    value: [0, 0.5, 0, 0]
+textures:
+  - slot: orm
+    path: textures/rooms/wear/wear-orm.png

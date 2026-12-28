@@ -1,0 +1,9 @@
+# Oiled oak, its grain along the texture's U.
+version: 1
+program: mesh
+parameters:
+  - name: metallicRoughness
+    value: [0, 0.48, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/rooms/wood/wood-color.png

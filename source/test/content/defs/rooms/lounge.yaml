@@ -1,0 +1,8 @@
+# The lounge of scene/two-rooms.yaml: boards and panels on studs over a floor of stone. What stands in it is not counted
+# (docs/rooms-and-doors.md, "When to write a room's numbers"), and empty it would ring for 1.9 s, so how long is written: a
+# carpet, a sofa and cushions leave some 0.7.
+version: 1
+walls: wood
+floor: tiles
+ceiling: plaster
+seconds: 0.7

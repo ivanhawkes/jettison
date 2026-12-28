@@ -56,7 +56,7 @@ light's animation are shares and stay. The baked environment cubes hold radiance
   as many pixels as far.
 - **A lamp of known lumens gives the lux it should**, a point's and a spot's, on a card in the `render` suite.
 - **From a bright window to a dark passage** the exposure moves one way and settles, in a room the `render` suite makes: the lounge and
-  its corridor are [J133a](../../01-to-do/rendering/p4-ft-j133a-two-rooms-to-light-and-dress.md)'s, to be looked at there.
+  its corridor are [J133a](p4-ft-j133a-two-rooms-to-light-and-dress.md)'s, to be looked at there.
 - **A capture is the same to the byte in every run**, an adapting one too.
 - **A hard change of exposure** under a still camera gives the frame that always had it, within 5 of 255; with a history's rescaling
   taken out it is 77 out, and 17 for the glossy reflections' alone.

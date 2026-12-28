@@ -30,7 +30,7 @@ The haze is [J134](../../00-epics/rendering/p4-ep-j134-fog-and-light-shafts.md)'
 
 ## Cards
 
-- [ ] [Two rooms to light and dress](../../01-to-do/rendering/p4-ft-j133a-two-rooms-to-light-and-dress.md)
+- [x] [Two rooms to light and dress](../../03-done/rendering/p4-ft-j133a-two-rooms-to-light-and-dress.md)
 - [x] [Exposure and light units](../../03-done/rendering/p2-ft-j133b-exposure-and-light-units.md)
 - [x] [Light shapes, profiles and patterns](../../03-done/rendering/p2-ft-j133c-light-shapes-profiles-patterns.md)
 - [ ] [Decals](../../01-to-do/rendering/p4-ft-j133d-decals.md)

@@ -1,0 +1,13 @@
+# A plain weave, slate blue: the sofa and the chairs.
+version: 1
+program: mesh
+parameters:
+  - name: baseColor
+    value: [0.1, 0.19, 0.25, 1]
+  - name: metallicRoughness
+    value: [0, 0.88, 0, 0]
+textures:
+  - slot: baseColor
+    path: textures/rooms/fabric/fabric-color.png
+  - slot: normal
+    path: textures/rooms/fabric/fabric-normal.png

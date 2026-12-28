@@ -50,4 +50,4 @@ miniaudio's sources carry a reverb node beside the library (verblib, after Freev
 
 **Done when** a clap in the tunnel, the cave and outside are three sounds, the way between is crossed with no step, the
 mixer's cost is measured, and the user has heard it on their desk and on small speakers and has it as they want it. The corridor and the lounge are for
-[J133a](../../01-to-do/rendering/p4-ft-j133a-two-rooms-to-light-and-dress.md), which has them to make.
+[J133a](../rendering/p4-ft-j133a-two-rooms-to-light-and-dress.md), which has them to make.

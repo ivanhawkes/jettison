@@ -1,0 +1,5 @@
+# A sideboard (scene/two-rooms.yaml), its back at Z 0 and its front to +Z.
+version: 3
+entities:
+  - id: sideboard
+    mesh: {model: models/rooms/sideboard.glb}

@@ -1,0 +1,13 @@
+# A tube on its batten (scene/two-rooms.yaml), 1.2 m long and 16 mm across, along X: 1,500 lumens at 3,000 K. It hides behind a
+# valance and washes the wall under it.
+version: 3
+entities:
+  - id: fitting
+    mesh: {model: models/rooms/tube-fitting.glb}
+  - id: light
+    parent: fitting
+    light: {shape: tube, size: 0.016, length: 1.2, color: [1, 0.76, 0.52], lumens: 1500, range: 3.6, castsShadows: true}
+  - id: glass
+    parent: fitting
+    transform: {rotation: [0, 0, 1.5707963], scale: [0.008, 0.6, 0.008]}
+    mesh: {shape: cylinder, color: [1, 0.76, 0.52], material: materials/effects/fitting.material.yaml, emissiveScale: [1, 0.76, 0.52, 7916]}

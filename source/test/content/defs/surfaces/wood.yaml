@@ -1,0 +1,6 @@
+# Boards on battens, which give with the lows.
+# How much quieter and how muffled a sound is behind it, and what share of one it takes (docs/audio.md, "Through the wall", "What a room is of").
+version: 1
+wallDecibels: 25
+wallMuffle: 0.8
+absorbs: {low: 0.25, middle: 0.1, high: 0.1}

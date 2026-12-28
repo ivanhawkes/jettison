@@ -1,0 +1,26 @@
+# A walk through the two rooms (scene/two-rooms.yaml) at a stroll, eyes 1.62 m up: down the corridor, in by the door, and across
+# to the window. Its times are the rooms' reference views as well (source/test/frames/views.txt). A clap in each room, to hear
+# the one ring as sheet metal does and the other as a furnished room.
+version: 1
+shots:
+  - duration: 21
+    easing: linear
+    rail:
+      - {time: 0, at: [0.2, 1.62, 11.3]}
+      - {time: 9, at: [0.05, 1.62, 1.7]}
+      - {time: 11, at: [0.1, 1.62, -0.4]}
+      - {time: 14, at: [1.1, 1.62, -1.35]}
+      - {time: 18.5, at: [-2.5, 1.6, -1.9]}
+      - {time: 21, at: [-3.5, 1.58, -2.2], easing: outQuad}
+    lookAt:
+      - {time: 0, at: [-0.1, 1.25, 0]}
+      - {time: 8, at: [-0.5, 1.25, -4]}
+      - {time: 11, at: [-1.6, 1.1, -6]}
+      - {time: 14, at: [-3.1, 0.95, -5.6]}
+      - {time: 18, at: [-5.4, 1.2, -5.2]}
+      - {time: 21, at: [-6.4, 1.35, -4.9]}
+    fov: [50]
+    handheld: {strength: 0.3, speed: 1, seed: 3}
+events:
+  - {time: 3.5, name: clap, role: corridor-room}
+  - {time: 15.5, name: clap, role: low-table/low-table}

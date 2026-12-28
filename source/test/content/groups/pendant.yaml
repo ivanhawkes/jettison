@@ -1,0 +1,13 @@
+# A globe of opal glass on a cord, 0.3 m across (scene/two-rooms.yaml): 2,000 lumens at 3,000 K, as a bulb of 150 W gave. Its ceiling is 1.55 m
+# over it.
+version: 3
+entities:
+  - id: fitting
+    mesh: {model: models/rooms/pendant.glb}
+  - id: light
+    parent: fitting
+    light: {shape: ball, size: 0.3, color: [1, 0.78, 0.57], lumens: 2000, range: 5, castsShadows: true}
+  - id: globe
+    parent: fitting
+    transform: {scale: [0.15, 0.15, 0.15]}
+    mesh: {shape: sphere, color: [1, 0.78, 0.57], material: materials/effects/fitting.material.yaml, emissiveScale: [1, 0.78, 0.57, 2252]}
