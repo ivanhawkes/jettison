@@ -64,8 +64,8 @@ easeSeconds: 0.3
 constexpr std::string_view kBattle = R"(version: 1
 buses: [effects]
 ranks:
-  - {places: 20}
-  - {places: 44, decibels: 4}
+  - {places: 16}
+  - {places: 48, decibels: 5}
 keepDecibels: 3
 easeSeconds: 0.6
 )";
@@ -230,6 +230,20 @@ std::size_t Mixed(const AudioSystem &audio)
 }
 
 
+bool Rises(const std::optional<std::size_t> &from, const std::optional<std::size_t> &to)
+{
+	return to && (!from || *to < *from);
+}
+
+
+// Whether a sound that rises at a frame did within the second before it, which it then has.
+bool RoseLately(std::optional<int> &rose, int frame)
+{
+	const std::optional<int> before = std::exchange(rose, frame);
+	return before && *before > frame - kFrames;
+}
+
+
 // Two hundred sounds all loud enough to be heard, going about the listener at their own paces: most
 // loops, some played again and again. The first is the faintest.
 struct Fight
@@ -310,7 +324,7 @@ TEST_CASE(
 	struct History
 	{
 		std::optional<std::size_t> rank;
-		std::vector<int> changes;
+		std::optional<int> rose;
 		int going{0};
 	};
 	Fight fight(files, GameSets(), "tight");
@@ -330,11 +344,9 @@ TEST_CASE(
 			    History &history = found->second;
 			    if (!fresh && history.rank != sound.rank)
 			    {
-				    history.changes.push_back(frame);
 				    ++changes;
-				    const std::size_t count = history.changes.size();
-				    if (count > 2 && history.changes[count - 3] > frame - kFrames)
-					    FAIL("a sound changed three times within a second of frame ", frame);
+				    if (Rises(history.rank, sound.rank) && RoseLately(history.rose, frame))
+					    FAIL("a sound rose twice within a second of frame ", frame);
 			    }
 			    history.rank = sound.rank;
 			    if (sound.rank)
@@ -456,6 +468,45 @@ TEST_CASE("Ranks: a sound is lowered or left out by its rank, eased, and one rai
 	CHECK(Steepest(heard) < kSteepest * 1.05);
 	levels(0.2, 0.15 * Lowered(6.0), 0.0);
 	CHECK(audio.Problems() == 0);
+}
+
+
+TEST_CASE(
+    "Ranks: a sound that falls and falls again is heard where there is a place, and is not dropped")
+{
+	const Files files;
+	files.Put("a.wav", Tone(200.0, 0.05));
+	files.Put("b.wav", Tone(300.0, 0.1));
+	files.Put("c.wav", Tone(500.0, 0.2));
+	RankedSystem audio(
+	    files.Get(), {.buses = {Bus::Effects},
+	                  .ranks = {{.places = 1}, {.places = 1}, {.places = 4, .decibels = 6.0f}}});
+
+	// Pushed down by a louder one and by another, all within a second of its start.
+	const SourceHandle a = audio.PlayFlat("a.wav", Bus::Effects, true);
+	Hear(audio, 10);
+	CHECK(RankOf(audio, a) == 0);
+	const SourceHandle b = audio.PlayFlat("b.wav", Bus::Effects, true);
+	Hear(audio, 10);
+	CHECK(RankOf(audio, a) == 1);
+	const SourceHandle c = audio.PlayFlat("c.wav", Bus::Effects, true);
+	Hear(audio, 10);
+	CHECK(RankOf(audio, a) == 2);
+	CHECK(Level(Hear(audio, 6), 200.0) == doctest::Approx(0.05 * Lowered(6.0)).epsilon(0.05));
+
+	// Up again once in a second, and down as soon as it is pushed.
+	audio.Stop(c);
+	Hear(audio, 30);
+	CHECK(RankOf(audio, a) == 2);
+	Hear(audio, 30);
+	CHECK(RankOf(audio, a) == 1);
+	audio.Stop(b);
+	Hear(audio, 10);
+	CHECK(RankOf(audio, a) == 1);
+	audio.PlayFlat("b.wav", Bus::Effects, true);
+	audio.PlayFlat("c.wav", Bus::Effects, true);
+	Hear(audio, 10);
+	CHECK(RankOf(audio, a) == 2);
 }
 
 
@@ -741,6 +792,35 @@ TEST_CASE("Ranks: one set gives way to another with no step, and each sound at i
 }
 
 
+TEST_CASE("Ranks: a sound that has just fallen or been left out may rise as the set changes")
+{
+	const Files files;
+	files.Put("a.wav", Tone(200.0, 0.05));
+	files.Put("b.wav", Tone(300.0, 0.1));
+	files.Put("c.wav", Tone(500.0, 0.2));
+	AudioSystem audio(
+	    files.Get(),
+	    {.output = Audio::Output::None,
+	     .soundRanks = {
+	         {"narrow", {.buses = {Bus::Effects}, .ranks = {{.places = 1}, {.places = 1}}}},
+	         {"wide", {.buses = {Bus::Effects}, .ranks = {{.places = 2}, {.places = 1}}}}}});
+	audio.SetLevelRanks("narrow");
+	const SourceHandle a = audio.PlayFlat("a.wav", Bus::Effects, true);
+	const SourceHandle b = audio.PlayFlat("b.wav", Bus::Effects, true);
+	Hear(audio, 10);
+	CHECK(RankOf(audio, b) == 0);
+	CHECK(RankOf(audio, a) == 1);
+	audio.PlayFlat("c.wav", Bus::Effects, true);
+	Hear(audio, 2);
+	CHECK(RankOf(audio, b) == 1);
+	CHECK_FALSE(RankOf(audio, a));
+	audio.AskForRanks("wide");
+	Hear(audio, 1);
+	CHECK(RankOf(audio, b) == 0);
+	CHECK(RankOf(audio, a) == 1);
+}
+
+
 TEST_CASE(
     "Ranks: a sound on a bus only one of two sets names comes to it, and leaves it, as it is heard")
 {
@@ -805,7 +885,7 @@ TEST_CASE("Ranks: as the set changes in a fight a sound keeps its place, and non
 	const Audio::SoundRankSets sets = GameSets();
 	using Key = std::pair<std::uint32_t, std::uint32_t>;
 	std::map<Key, std::optional<std::size_t>> ranks;
-	std::map<Key, std::vector<int>> changes;
+	std::map<Key, std::optional<int>> rose;
 	Hear(
 	    fight.audio, 600,
 	    [&](int frame)
@@ -834,15 +914,13 @@ TEST_CASE("Ranks: as the set changes in a fight a sound keeps its place, and non
 			    if (before == ranks.end() || before->second == sound.rank)
 				    continue;
 
-			    // To more places none loses its own; what the change moves is not of the two a second.
+			    // To more places none loses its own; what the change moves is not held to one a second.
 			    if (frame == 120 && before->second && !sound.rank)
 				    FAIL("a sound lost its place to a set of more");
 			    if (asked.contains(frame))
 				    continue;
-			    std::vector<int> &at = changes[key];
-			    at.push_back(frame);
-			    if (at.size() > 2 && at[at.size() - 3] > frame - kFrames)
-				    FAIL("a sound changed three times within a second of frame ", frame);
+			    if (Rises(before->second, sound.rank) && RoseLately(rose[key], frame))
+				    FAIL("a sound rose twice within a second of frame ", frame);
 		    }
 		    for (std::size_t rank = 0; rank < held.size(); ++rank)
 			    if (held[rank] > inForce->second.ranks[rank].places)
@@ -851,7 +929,7 @@ TEST_CASE("Ranks: as the set changes in a fight a sound keeps its place, and non
 			    FAIL("the first has no place in the first rank at frame ", frame);
 		    ranks = std::move(now);
 	    });
-	CHECK(changes.size() > 20);
+	CHECK(rose.size() > 20);
 	CHECK(fight.audio.Problems() == 0);
 }
 

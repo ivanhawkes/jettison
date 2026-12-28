@@ -62,8 +62,8 @@ constexpr ma_uint64 kUnheardFrames = ma_uint64{2} * kVolumeEaseFrames;
 // heard.
 constexpr float kFaintestMixed = 0.001f;
 
-// How long after it has changed rank a sound may not rise, and is left out if it falls again: so none
-// changes more than twice in a second.
+// How long after it has changed rank a sound may not rise: so none goes up and down, which would be
+// heard as pumping, where one fall after another is one fade.
 constexpr ma_uint64 kRankHoldFrames = kMixRate;
 
 // How finely it is known how loud the rest of a file is: a tenth of a second.
@@ -1978,7 +1978,7 @@ class AudioState
 			source.given.reset();
 			Candidate candidate{
 			    source.loudness * source.weight, 0.0f, source.rank.value_or(m_ranks.ranks.size()),
-			    ChangedLately(source, now) && !source.excused && !(changed && source.rank), &source};
+			    ChangedLately(source, now) && !source.excused && !changed, &source};
 			if (!source.unheard)
 			{
 				m_candidates.push_back(candidate);
@@ -2050,8 +2050,7 @@ class AudioState
 	}
 
 
-	// One step of a sound's way to the rank it is given. One that falls twice in kRankHoldFrames goes
-	// all the way, as it could not fall a third time. What a change of set moves is no change of its
+	// One step of a sound's way to the rank it is given. What a change of set moves is no change of its
 	// own.
 	void TakeRank(Source &source, ma_uint64 now, ma_uint64 frames, bool setChanged)
 	{
@@ -2060,8 +2059,6 @@ class AudioState
 		else if (source.given != source.rank)
 		{
 			const bool falls = source.rank && (!source.given || *source.given > *source.rank);
-			if (falls && ChangedLately(source, now))
-				source.given.reset();
 			source.changedAt = source.excused && !falls ? std::nullopt : std::optional{now};
 			source.rank = source.given;
 		}

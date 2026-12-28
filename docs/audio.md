@@ -161,8 +161,8 @@ And `battle.yaml`, for a large one, whose chaos is the point:
 version: 1
 buses: [effects]
 ranks:
-  - {places: 20}
-  - {places: 44, decibels: 4}
+  - {places: 16}
+  - {places: 48, decibels: 5}
 keepDecibels: 3
 easeSeconds: 0.6
 ```
@@ -172,11 +172,10 @@ Which to use is the author's to say, for clearer is not always better. In a figh
 | Set | The crowd | The whole mix | The enemy over the crowd |
 | --- | --- | --- | --- |
 | none | -20.5 dB | -17.6 LUFS | -16.5 dB |
-| `battle` | 1.0 dB less | 0.8 less | 1.1 dB more, and 1.6 at his best 10 ms |
-| `tight` | 4.0 dB less | 3.6 less | 4.5 dB more, and 6.9 at his best 10 ms |
+| `battle` | 1.0 dB less | 0.8 less | 1.1 dB more, and 1.4 at his best 10 ms |
+| `tight` | 3.7 dB less | 3.4 less | 4.2 dB more, and 5.5 at his best 10 ms |
 
-Nothing raises a sound, so what stands out does by what the rest goes down. Of the battle's decibel some 0.8 is not its lowering: it is short sounds that rise a rank as another ends, fall again within the second, and are left out, though there are places. More ranks have more of that, so it has two.
-
+Nothing raises a sound, so what stands out does by what the rest goes down.
 `SoundRankSetsOf` reads them, refusing by name one called `none`, one of no buses, with master among them, of no ranks or a rank of no places, or with a number no mix can follow.
 
 **How much a sound matters** is how loud it is where the listener is, as resting works it out, and what the game says over that, in decibels. What stands before it and its ring are left out of it.
@@ -188,7 +187,7 @@ Nothing raises a sound, so what stands out does by what the rest goes down. Of t
 **Who has a place** is settled in each `Update`:
 
 - **One with a place counts for `keepDecibels` more** than one that comes for it, in each rank, so two much alike do not take turns. Of two the same, the lower slot has it, which is the same one every run.
-- **None changes more than twice a second.** One that has changed may not rise for a second, and if it falls again within that second it is left out. One that the game raises, or that could not be heard before, is not held to that and has its place at once.
+- **None rises more than once a second.** One that has changed, up or down, may not rise for a second. It falls as soon and as often as it is pushed, to whatever rank has a place: fall after fall is one fade, where up and down would be heard as pumping. One that the game raises, or that could not be heard before, is not held to that and has its place at once.
 - **A sound's rank is eased**, over `easeSeconds` from nothing to all of it, its ring and its echoes with it. One left out is out of the mix within that time, to a frame or two, and until then is mixed besides those with places.
 - **One that starts** waits for the `Update` after its `Play`, and is then heard from its first sample, uneased, so a shot keeps its attack. With no `Update` it is not heard. One refused a place ends when it would have, and comes in where it would have been if a place is free before that.
 - **What cannot be heard asks for no place**, whatever the game says. But here those sounds are weighed together: where they add up to more than the mark, only the quietest that together stay under it rest, and the others ask for what places are left.
@@ -206,7 +205,7 @@ Nothing raises a sound, so what stands out does by what the rest goes down. Of t
 
 **One set gives way to another** from the next `Play` or `Update`, over the new one's `easeSeconds`, or with none to come the old one's:
 
-- **Who has a place counts as having it**, by the rank it had, so where the new set has a place for a sound it keeps one. What the change moves is not of the two changes a second. A sound left out within the last second waits that second out.
+- **Who has a place counts as having it**, by the rank it had, so where the new set has a place for a sound it keeps one. One that has just fallen, or been left out, may rise with the change.
 - **On a bus only the new set names**, a sound comes to it as from the first rank, since it was heard in full.
 - **On a bus only the old one names**, a sound is ranked no more: it comes back to all of itself, and one left out comes back where it would have been.
 
@@ -863,7 +862,6 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
   shuffles the list it passes). The shell plays its one piece, not a playlist.
 - WAV, FLAC and MP3 only.
 - A loop held by several entities is one sound an entity, with no bound but the mixer's.
-- A sound that [ranks](#the-sounds-that-matter-first) raise and then lower within a second is left out, even where they have a place to spare.
 - A light's sound is as loud as the share of its light, not as its lumens: how loud a lamp is, is its definition's.
 
 ## Decisions
