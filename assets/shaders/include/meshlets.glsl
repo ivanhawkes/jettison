@@ -158,7 +158,7 @@ vec3 CarriedInTree(mat4 model, vec3 place, vec3 root, TreeWind tree)
 {
 	mat3 axes = mat3(model);
 	vec3 carried = TreeCarried(axes * place, tree);
-	if (draw.places > 1u)
+	if (draw.places > 1u && tree.flutter > 0.0)
 		carried += LeafFlutter(axes * (place - root), dot(root, vec3(2.1, 3.7, 2.9)), tree);
 	return WithinTree(model, carried);
 }

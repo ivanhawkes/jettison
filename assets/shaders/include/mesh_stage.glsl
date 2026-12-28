@@ -118,6 +118,14 @@ layout(location = 1) out vec2 fragRayLeave PER_VERTEX;
 layout(location = 14) flat out vec2 fragFade PER_VERTEX;
 #endif
 
+// What turns a normal as the transform turns the surface it is of, by a length of no meaning: the transform's
+// inverse, turned over, over its determinant's size.
+mat3 NormalAxes(mat3 axes)
+{
+	mat3 turned = mat3(cross(axes[1], axes[2]), cross(axes[2], axes[0]), cross(axes[0], axes[1]));
+	return dot(axes[0], turned[0]) < 0.0 ? -turned : turned;
+}
+
 // The outputs of one vertex of the instance: its position, normal and tangent in object space as it is
 // drawn (deformed or not), its position and normal at rest, and its sets fetched through the stream
 // table at the address, at the vertex's index in it.
@@ -148,7 +156,7 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 #endif
 #if !defined(UNLIT) && !defined(DEPTH_ONLY)
 #ifndef PLANET
-	vec3 renderNormal = normalize(mat3(transpose(inverse(instance.model))) * localNormal);
+	vec3 renderNormal = normalize(NormalAxes(mat3(instance.model)) * localNormal);
 	VERTEX_OUT(fragNormal) = renderNormal;
 #endif
 	VERTEX_OUT(fragRenderPosition) = renderPosition.xyz;
@@ -175,7 +183,7 @@ void WriteVertex(uint outVertex, Instance instance, vec3 localPosition, vec3 loc
 	VERTEX_OUT(fragFade) = vec2(instance.fadeFrom, instance.fadeIn);
 #endif
 #ifdef DEPTH_PREPASS
-	vec3 viewNormal = mat3(frame.view) * (mat3(transpose(inverse(instance.model))) * localNormal);
+	vec3 viewNormal = mat3(frame.view) * (NormalAxes(mat3(instance.model)) * localNormal);
 	VERTEX_OUT(fragViewNormal) = viewNormal;
 #ifdef MOTION
 	vec3 unitNormal = normalize(viewNormal);

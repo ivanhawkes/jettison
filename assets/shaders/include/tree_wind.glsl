@@ -10,6 +10,10 @@
 const float kTreeSwaysFrom = 15.0;
 const float kTreeSwaysWhole = 30.0;
 
+// And how many pixels a leaf flutters from end to end where it begins to, and where it does whole.
+const float kLeafFluttersFrom = 0.5;
+const float kLeafFluttersWhole = 1.0;
+
 // The wind at the tree the transform puts in render space.
 TreeWind WindAtTree(mat4 model, Wind wind)
 {
@@ -17,7 +21,10 @@ TreeWind WindAtTree(mat4 model, Wind wind)
 
 	// Its turn about its trunk sets it apart from its neighbours.
 	float own = 3.1 * model[0].x + 2.3 * model[0].z;
-	return TreeWindAt(model[3].xz, own, smoothstep(kTreeSwaysFrom, kTreeSwaysWhole, pixels), wind);
+	TreeWind tree = TreeWindAt(model[3].xz, own, smoothstep(kTreeSwaysFrom, kTreeSwaysWhole, pixels), wind);
+	tree.flutter *=
+	    smoothstep(kLeafFluttersFrom, kLeafFluttersWhole, 2.0 * kLeafFlutter * wind.moment.w * pixels);
+	return tree;
 }
 
 #endif
