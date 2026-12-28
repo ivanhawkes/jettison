@@ -461,6 +461,8 @@ TEST_CASE(
 	item.still = {&model, 0};
 	item.byGpu = true;
 	StillRenderer stills{device.context, pipelines, 1};
+	// Its layout goes with it, and must not while a worker makes a pipeline of it.
+	pipelines.Wait();
 	for (int turn = 0; turn < 12; ++turn)
 	{
 		CameraView camera;
