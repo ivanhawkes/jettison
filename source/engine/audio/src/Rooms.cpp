@@ -579,6 +579,7 @@ std::optional<RoomWay> Rooms::WayFrom(const glm::dvec3 &sound, std::uint64_t bef
 	if (way)
 	{
 		const Listened &listened = m_listened[way->room];
+		way->within = static_cast<float>(m_holds[listened.room].share);
 		way->metres = glm::distance(NearestIn(listened.room, sound), listened.place);
 	}
 	return way;

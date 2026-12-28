@@ -1635,6 +1635,9 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
 - **Three rooms are heard at once, each sound rings in one, and it sends straight to that room's ring** (2026-12-28, J181). A twin of every bus carried the sends before; for three rings that would be twelve, and it cost 5 µs more for one.
   The bus's volume and what a rule lowers it by go into the send instead. [Rooms](audio.md#rooms)
 - **The rings give way to speech by 6 dB**, tails too (the user, 2026-12-28, J181, and kept once they had heard it: it "helped with voice clarity"). The rings stay as loud as their rooms have them; twice that was heard as a lot. [Giving way](audio.md#giving-way)
+- **The air's loss is a few taps, and an echo is found by rays round the listener** (2026-12-28, J184, open to change by ear). The filter that muffles a sound has one number and could not follow the air within a decibel at every distance; a filter of the shortest delay, worked
+  out from the loss itself, does, in four to nine taps up to 100 m. Echoes are looked for from where the listener is and not from each sound, so two rays a frame serve all of them. Rejected: an echo for every sound, which is twice the mix for what nobody hears, and faces placed by hand, for
+  the ground is already there to be met. [Outdoors](audio.md#outdoors)
 - **The mixer's resampler is the engine's, giving miniaudio's samples to the bit** (2026-12-28, J182). miniaudio runs every sound and bus through its linear
   resampler a sample at a time, pitched or not, which was 58 % of the mix. It takes another through its own interface. A
   sound at its own pitch is copied, and 40 of them mix in 52 µs for each 10 ms, not 137; pitched, in 95, not 152. Dividing four at once was tried and was slower.

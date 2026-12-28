@@ -296,6 +296,17 @@ struct DoorsComponent
 	std::map<std::string, float, std::less<>> open;
 };
 
+// The air out of doors, which takes the highs of what is heard from far off and lets a cliff answer. A
+// scene has at most one; one with none is a vacuum's, in which nothing is taken and nothing answers.
+struct AirComponent
+{
+	float celsius{20.0f};
+
+	// Relative, from 0 to 1.
+	float humidity{0.5f};
+	float kilopascals{101.325f};
+};
+
 // A moment a light arced within the last frame: how long ago, in seconds.
 struct LightArc
 {

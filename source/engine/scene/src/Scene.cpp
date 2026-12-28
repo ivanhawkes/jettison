@@ -223,6 +223,7 @@ struct EntityRecord
 	std::optional<LightRecord> light;
 	std::optional<RoomComponent> room;
 	std::optional<DoorComponent> door;
+	std::optional<AirComponent> air;
 	std::optional<MeshRecord> mesh;
 	std::optional<OutlineComponent> outline;
 	std::optional<MaskRecord> mask;
@@ -353,6 +354,10 @@ void RegisterTypes()
 		    .Field<&RoomComponent::sound>("sound", kSaved)
 		    .Field<&RoomComponent::edge>("edge", kSaved)
 		    .Field<&RoomComponent::mouths>("mouths", kSaved);
+		RegisterType<AirComponent>("Scene.Air")
+		    .Field<&AirComponent::celsius>("celsius", kSaved)
+		    .Field<&AirComponent::humidity>("humidity", kSaved)
+		    .Field<&AirComponent::kilopascals>("kilopascals", kSaved);
 		RegisterType<DoorComponent>("Scene.Door").Field<&DoorComponent::open>("open", kSaved);
 		RegisterFlicker();
 		RegisterType<LightAnimation>("Scene.LightAnimation")
@@ -437,6 +442,7 @@ void RegisterTypes()
 		    .Field<&EntityRecord::light>("light", kSaved)
 		    .Field<&EntityRecord::room>("room", kSaved)
 		    .Field<&EntityRecord::door>("door", kSaved)
+		    .Field<&EntityRecord::air>("air", kSaved)
 		    .Field<&EntityRecord::mesh>("mesh", kSaved)
 		    .Field<&EntityRecord::outline>("outline", kSaved)
 		    .Field<&EntityRecord::mask>("mask", kSaved)
@@ -551,6 +557,23 @@ void CheckRoom(const RoomComponent &room, const glm::vec3 &scale, const std::str
 			Refuse(
 			    "Room '" + id + "' has a mouth that is no side of its box (+x, -x to -z): '" + mouth +
 			    "'");
+}
+
+
+void CheckAir(const AirComponent &air, const std::string &id)
+{
+	// Where the law of its loss still says something, and far past what anyone breathes.
+	constexpr float kMostCelsius = 100.0f;
+	constexpr float kMostKilopascals = 1000.0f;
+	if (!(std::abs(air.celsius) <= kMostCelsius))
+		Refuse("Air '" + id + "' is not from -100 to 100 degrees");
+	if (!(air.humidity >= 0.0f && air.humidity <= 1.0f))
+		Refuse("Air '" + id + "' has a humidity that is not from 0 to 1");
+	if (!(air.kilopascals > 0.0f && air.kilopascals <= kMostKilopascals))
+		Refuse(
+		    "Air '" + id +
+		    "' has a pressure that is not above 0 and to 1000 kilopascals: a vacuum is a scene with no "
+		    "air");
 }
 
 
@@ -734,6 +757,7 @@ void Validate(const SceneDocument &document)
 
 	std::size_t activeCameras = 0;
 	std::size_t suns = 0;
+	std::size_t airs = 0;
 	std::size_t skies = 0;
 	std::size_t grades = 0;
 	std::size_t exposures = 0;
@@ -763,6 +787,12 @@ void Validate(const SceneDocument &document)
 			CheckLight(*entity.light, id);
 		if (entity.room)
 			CheckRoom(*entity.room, entity.transform.scale, id);
+		if (entity.air)
+		{
+			CheckAir(*entity.air, id);
+			if (++airs > 1)
+				Refuse("A scene can have only one air");
+		}
 		if (entity.door)
 			CheckDoor(*entity.door, entity.transform.scale, id);
 		if (entity.outline)
@@ -1077,6 +1107,7 @@ void CheckHasNoneOfTheScenes(const EntityRecord &entity)
 	                   : entity.sky                             ? "a sky"
 	                   : entity.grade                           ? "a colour grade"
 	                   : entity.exposure                        ? "an exposure"
+	                   : entity.air                             ? "the air"
 	                   : entity.camera && entity.camera->active ? "the active camera"
 	                                                            : nullptr;
 	if (what != nullptr)
@@ -1261,11 +1292,12 @@ void StripAuthored(entt::registry &registry, entt::entity entity)
 {
 	registry.remove<
 	    SceneEntityId, TransformComponent, LayerComponent, CameraComponent, OrbitCameraComponent,
-	    LightComponent, RoomComponent, DoorComponent, OutlineComponent, MaskComponent, SunComponent,
-	    SkyComponent, ColourGradeComponent, BodyComponent, AtmosphereComponent, RingsComponent,
-	    RigComponent, MeshComponent, ParticleEmitterComponent, RotationAnimationComponent,
-	    AnimationPlayerComponent, Animation::AnimationControlComponent, ClipPlayerComponent,
-	    ParentComponent, Animation::SkeletonComponent, Animation::ControlRigComponent>(entity);
+	    LightComponent, RoomComponent, DoorComponent, AirComponent, OutlineComponent, MaskComponent,
+	    SunComponent, SkyComponent, ColourGradeComponent, BodyComponent, AtmosphereComponent,
+	    RingsComponent, RigComponent, MeshComponent, ParticleEmitterComponent,
+	    RotationAnimationComponent, AnimationPlayerComponent, Animation::AnimationControlComponent,
+	    ClipPlayerComponent, ParentComponent, Animation::SkeletonComponent,
+	    Animation::ControlRigComponent>(entity);
 }
 
 
@@ -1468,6 +1500,8 @@ void Scene::Make(File &file)
 				m_registry.emplace<RoomComponent>(entity, *record.room);
 			if (record.door)
 				m_registry.emplace<DoorComponent>(entity, *record.door);
+			if (record.air)
+				m_registry.emplace<AirComponent>(entity, *record.air);
 			if (record.outline)
 				m_registry.emplace<OutlineComponent>(entity, *record.outline);
 			if (const auto &mask = record.mask)
@@ -1746,6 +1780,8 @@ Scene::File Scene::Records() const
 			record.room = *room;
 		if (const auto *door = m_registry.try_get<DoorComponent>(entity))
 			record.door = *door;
+		if (const auto *air = m_registry.try_get<AirComponent>(entity))
+			record.air = *air;
 		if (const auto *mesh = m_registry.try_get<MeshComponent>(entity))
 		{
 			record.mesh = ToRecord(*mesh);

@@ -20,6 +20,7 @@
 #include <jettison/app/SmokeSequence.h>
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/audio/DrivenSounds.h>
+#include <jettison/audio/Echoes.h>
 #include <jettison/audio/EventSounds.h>
 #include <jettison/audio/Rooms.h>
 #include <jettison/audio/SoundSources.h>
@@ -183,6 +184,12 @@ class Application final : private Shell
 
 	// The scene's sources and the mixer's frame.
 	void UpdateAudio(entt::registry &registry, double deltaTime);
+
+	// The rooms heard from the listener's place, the scene's air, and what answers in it by the bodies
+	// in the frame the game picks in: nothing does for a game that picks in none.
+	void HearOutdoors(
+	    const entt::registry &registry, const glm::dvec3 &listener,
+	    std::span<const Audio::HeardRoom> rooms);
 
 	// Whether something stands before a sound (Obstruction), in the frame the game picks in: nothing
 	// does for a game that picks in none.
@@ -782,6 +789,7 @@ class Application final : private Shell
 	Audio::SoundSources m_soundSources;
 	std::optional<Audio::DrivenSounds> m_drivenSounds;
 	std::optional<Audio::Rooms> m_rooms;
+	Audio::Echoes m_echoes;
 
 	// The simulation entity the listener is in or follows (Scene::CameraCarriedBy), or null.
 	entt::entity m_listenerBody{entt::null};

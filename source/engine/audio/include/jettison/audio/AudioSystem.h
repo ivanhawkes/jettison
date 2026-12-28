@@ -15,7 +15,9 @@
 #include <string_view>
 #include <vector>
 
+#include <jettison/acoustics/Air.h>
 #include <jettison/acoustics/Reverb.h>
+#include <jettison/audio/Echoes.h>
 #include <jettison/core/Handle.h>
 
 namespace Jettison::Vfs
@@ -139,6 +141,9 @@ struct RoomWay
 	std::size_t room{0};
 	float gain{1.0f};
 	double metres{0.0};
+
+	// How much of the sound's place is in the room, and so not out of doors, from 0 to 1.
+	float within{0.0f};
 };
 
 // Finds a sound's room from its place and the id of the room it was in before, 0 for none, which it
@@ -169,6 +174,9 @@ struct AudioCounters
 
 	// Sounds that ring in a room now (SetRooms).
 	std::size_t ringing{0};
+
+	// Sounds that an echo comes back of now (SetEchoes).
+	std::size_t echoing{0};
 
 	// Sounds playing that cannot be heard, and so are left out of the mix (Update).
 	std::size_t resting{0};
@@ -360,6 +368,16 @@ class AudioSystem
 	// system starts, each rings in the first. Called on the main thread, as a sound is placed and in
 	// Update.
 	void SetRoomWays(RoomWays ways);
+
+	// The air every positioned sound comes through, which takes its highs by how far off it is; none,
+	// as the system starts and as in a vacuum, takes nothing. A sound within some metres is as it was.
+	void SetAir(const std::optional<Acoustics::AirState> &air);
+
+	// What answers out of doors (Echoes::Look), once a frame after SetRooms. A sound loud enough comes
+	// back from each, from its side, as late as its way is longer and as dull as the air makes it, on
+	// its bus, as loud as the rooms' volume has it and by its share of the room (SetRoomShare). Nothing
+	// does where the listener or the sound is in a room, nor with no air.
+	void SetEchoes(std::span<const EchoFace> faces);
 
 	// How loud the rooms' rings are over what their definitions say, from the next SetRooms: 1, as it
 	// starts, and 0 for no rings, which cost nothing. Clamped to [0, 4].

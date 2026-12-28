@@ -1860,6 +1860,37 @@ bool Application::SoundObstructed(
 }
 
 
+void Application::HearOutdoors(
+    const entt::registry &registry, const glm::dvec3 &listener, std::span<const Audio::HeardRoom> rooms)
+{
+	m_pAudio->SetRooms(rooms);
+	std::optional<Acoustics::AirState> air;
+	for (const auto [entity, component] : registry.view<const Scene::AirComponent>().each())
+		air = {component.celsius, component.humidity, component.kilopascals};
+	m_pAudio->SetAir(air);
+
+	// Within a room nothing answers, so nothing is looked for.
+	const bool outdoors =
+	    std::ranges::none_of(rooms, [](const Audio::HeardRoom &room) { return room.share >= 1.0f; });
+	const std::optional<PickSpace> space =
+	    air && outdoors && m_pPicker ? m_pGame->PickIn(*this) : std::nullopt;
+	Audio::EchoRay ray;
+	if (space)
+		ray = [this, frame = space->frame](
+		          const glm::dvec3 &from, const glm::dvec3 &way,
+		          double metres) -> std::optional<Audio::EchoHit>
+		{
+			const std::optional<Physics::CastHit> hit = m_pPicker->CastRay(
+			    m_simStepper->Previous(), m_simStepper->Current(), m_simStepper->Alpha(), frame, from,
+			    way, metres, {.ignore = m_listenerBody});
+			if (!hit)
+				return std::nullopt;
+			return Audio::EchoHit{hit->distance, glm::dvec3{hit->normal}};
+		};
+	m_pAudio->SetEchoes(m_echoes.Look(listener, ray));
+}
+
+
 float Application::SettingVolume(std::string_view name)
 {
 	if (!m_settings)
@@ -1883,7 +1914,7 @@ void Application::DeliverCues(const entt::registry &registry)
 		const Scene::Carried carried = Scene::CameraCarriedBy(registry, Scene::ActiveCamera(registry));
 		m_listenerBody = carried.simEntity;
 		m_pAudio->SetListener(view.position, view.orientation, carried.velocity);
-		m_pAudio->SetRooms(m_rooms->At(registry, view.position));
+		HearOutdoors(registry, view.position, m_rooms->At(registry, view.position));
 	}
 	std::optional<Footing> footing;
 	if (!m_clipEvents.empty() && m_pPicker)

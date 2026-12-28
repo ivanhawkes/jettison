@@ -17,6 +17,8 @@ entities:
       lux: 4000
     # The eye opens in the cave, the tunnel and the wood, whose shade is metered at 5, and is as it was out of doors.
     exposure: {least: 4.5, most: 9.70275}
+    # A mild day's, which dulls what is far off and lets the hills and the wood's edge answer a clap.
+    air: {celsius: 20, humidity: 0.5}
   - id: sky
     sky:
       seed: 175

@@ -18,9 +18,11 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
+#include <jettison/audio/Echoes.h>
 #include <jettison/core/File.h>
 #include <jettison/geometry/GltfFile.h>
 #include <jettison/geometry/Terrain.h>
@@ -761,4 +763,46 @@ TEST_CASE("Hills: a world saved on them goes on to the same bits, and as every b
 	// The same in every build: a change of it is a change of the hills, of the rover's wheels, of what
 	// a world saves, or of Jolt.
 	CHECK(unbroken.world.StateHash() == 0x05bf7f349401a4cdull);
+}
+
+
+TEST_CASE("Hills: the cliff and the wood's edge answer whoever stands before them")
+{
+	// The strongest answer from nearer than the valley's far side.
+	const auto answer = [](const Drive &drive)
+	{
+		const glm::dvec3 ear = drive.At().position + 1.7 * kUp;
+		const Audio::EchoRay ray = [&](const glm::dvec3 &from, const glm::dvec3 &way,
+		                               double metres) -> std::optional<Audio::EchoHit>
+		{
+			const auto hit = drive.physics.CastRay(
+			    Sample::GroundFrame(), from, way, metres, {.ignore = drive.rover});
+			if (!hit)
+				return std::nullopt;
+			return Audio::EchoHit{hit->distance, glm::dvec3{hit->normal}};
+		};
+		constexpr double kNear = 50.0;
+		Audio::Echoes echoes;
+		Audio::EchoFace strongest;
+		for (int look = 0; look < 160; ++look)
+			strongest = std::ranges::max(
+			    echoes.Look(ear, ray), {}, [&](const Audio::EchoFace &face)
+			    { return glm::distance(face.point, ear) < kNear ? face.strength : 0.0f; });
+		strongest.point -= ear;
+		if (glm::length(strongest.point) > kNear)
+			strongest.strength = 0.0f;
+		return strongest;
+	};
+	const Audio::EchoFace cliff = answer(Drive{-72.0, -184.0, 0.0});
+	CHECK(cliff.strength > 0.4f);
+	CHECK(cliff.point.z < -30.0);
+	CHECK(std::abs(cliff.point.x) < 10.0);
+
+	Drive edge{-45.0, -100.0, 0.0};
+	CHECK(answer(edge).strength == 0.0f);
+	edge.world.Commands().Push(Sample::GrowWood{true});
+	edge.world.Step();
+	const Audio::EchoFace wood = answer(edge);
+	CHECK(wood.strength > 0.3f);
+	CHECK(wood.point.x < -15.0);
 }

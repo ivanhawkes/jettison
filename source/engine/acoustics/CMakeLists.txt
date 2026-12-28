@@ -4,9 +4,13 @@ jettison_add_module(acoustics
 	DEPENDS
 		core
 	HEADERS
+		include/jettison/acoustics/Air.h
 		include/jettison/acoustics/Reverb.h
 	SOURCES
+		src/Air.cpp
+		src/Four.h
 		src/Reverb.cpp
 	TESTS
+		tests/AirTests.cpp
 		tests/ReverbTests.cpp
 )

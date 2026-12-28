@@ -203,7 +203,7 @@ All for 10 ms of mix on the 3900X, with forty sounds heard. A Steam Deck has the
 | **In all, over the sounds' 134 µs** | **some 50 µs**, 0.5 % of a core | **some 230 µs**, 2.3 % | **some 0.9 ms**, 9 %; 14 % with headphones |
 | **What is lost by it** | Claps grain a little as they die: 74 ms to a wash in the tunnel, not 32 | Little (to be heard) | |
 
-The totals are the parts measured apart, with 22 µs for each sound's share (once to twice that with more rooms) and no measure yet of rays or echoes. **The target proposed:** everything the place adds stays under 3 % of a core everyday and 15 % at high.
+The totals are the parts measured apart, with 22 µs for each sound's share (once to twice that with more rooms) and no measure yet of rays or echoes ([since](audio.md#outdoors): the air 17 to 63 µs, two echoes some 6). **The target proposed:** everything the place adds stays under 3 % of a core everyday and 15 % at high.
 
 Said honestly: a low tier of the reverb alone saves 25 µs a room, a quarter of a percent of a core. It is worth having because it costs one number in a template, not because a handheld needs it. The high tier is the one that could use more than one core; Hitman 2
 gave each reverb a task and gained 1.45 to 2 times [4]. That is wanted only past the numbers above.
@@ -231,7 +231,7 @@ Each is a card of [its epic](kanban/00-epics/audio-and-animation/p4-ep-j180-envi
 | 2 | [Sounds nobody hears, rested](kanban/03-done/audio-and-animation/p4-ft-j182-sounds-nobody-hears-rested.md) | Heard by nobody, and worth most to a slow machine |
 | 2b | [The sounds that matter, first](kanban/01-to-do/audio-and-animation/p4-ft-j191-the-sounds-that-matter-first.md) | Rests what the second card would still mix, when there is too much. Added after this was written |
 | 3 | [A smoother ring of three bands](kanban/03-done/audio-and-animation/p4-ft-j183-a-smoother-ring-of-three-bands.md) | Tried, cheap, and it brings the module and its measures |
-| 4 | [Air and echoes outdoors](kanban/01-to-do/audio-and-animation/p4-ft-j184-air-and-echoes-outdoors.md) | One number for each sound, and a few delays |
+| 4 | [Air and echoes outdoors](kanban/02-in-progress/audio-and-animation/p4-ft-j184-air-and-echoes-outdoors.md) | One number for each sound, and a few delays |
 | 5 | [Sound by the way it takes](kanban/01-to-do/audio-and-animation/p4-ft-j185-sound-by-the-way-it-takes.md) | Stands on the doors |
 | 6 | [First reflections from the walls](kanban/01-to-do/audio-and-animation/p4-ft-j186-first-reflections-from-the-walls.md) | Subtle, and dearer than the ring |
 | 7 | [Rooms' numbers from their surfaces](kanban/01-to-do/audio-and-animation/p4-ft-j187-rooms-numbers-from-their-surfaces.md) | Saves handwork once there are many rooms |

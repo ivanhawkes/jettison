@@ -59,6 +59,7 @@ A file is a list of entities. Each entity is a record with an `id` and any of th
 | `light` | `LightComponent`: a point or spot light with a range, optionally animated | [rendering](rendering.md) |
 | `room` | `RoomComponent`: the box of the entity's transform, in which what is heard rings, and its sides that stand open | [audio](audio.md#rooms) |
 | `door` | `DoorComponent`: the box of the entity's transform, through which a room is heard from outside it, and how far open it is | [audio](audio.md#doors) |
+| `air` | `AirComponent`: how warm, damp and dense the scene's air is, by which far sounds are dulled; none is a vacuum | [audio](audio.md#outdoors) |
 | `sun`, `sky` | `SunComponent`, `SkyComponent`: the scene's one directional light and its environment | [rendering](rendering.md) |
 | `mesh` | `MeshComponent` (a model or a shape, a material, and a scale on its glow, `emissiveScale`), and `RigComponent` for a model | [rendering](rendering.md) |
 | `body`, `atmosphere`, `rings` | `BodyComponent`, `AtmosphereComponent`, `RingsComponent` | [rendering](rendering.md) |
@@ -74,13 +75,14 @@ among others:
 
 - an empty or repeated id, one with a `/`, which is a [group's part](#groups)'s alone, or a `parent`, orbit `target`, clip binding or particle `frame` that
   names no entity, or parents that close into a loop, named;
-- more than one active camera, sun, sky or colour grade; a colour grade with a negative blend;
+- more than one active camera, sun, sky, air or colour grade; a colour grade with a negative blend;
 - a mesh with both a model and a shape, or neither; a `color` on a model; an `innerRadius` on
   anything but a ring; a negative `emissiveScale`;
 - a path that is not a virtual path (`../models/arm.glb`);
 - an atmosphere or rings without a mesh of a shape, or a body without a name;
 - a light with no positive range, or cone angles on a point light;
-- a room with no size, no sound named, an edge that is no number of metres, or a mouth that is no side of it; a door with no size, or not open by 0 to 1.
+- a room with no size, no sound named, an edge that is no number of metres, or a mouth that is no side of it; a door with no size, or not open by 0 to 1;
+- air that is not from -100 to 100 degrees, with a humidity that is not from 0 to 1, or a pressure that is not above 0 and to 1000 kilopascals.
 
 Loading replaces the scene. `Scene::Load` and `Scene::LoadText` read and check the whole file
 first, then clear the scene and make its entities, and a file that fails leaves it empty, with the
@@ -145,7 +147,7 @@ through the `changes` of the one between.
 
 | Refused, naming the group, the placement and the reason | |
 | --- | --- |
-| What a scene has one of | A sun, a sky, a colour grade, an exposure or an active camera |
+| What a scene has one of | A sun, a sky, air, a colour grade, an exposure or an active camera |
 | Any number of roots but one | |
 | A group in itself | The chain is named |
 | More than 8 groups deep, 65,536 parts in a scene or an addition, 1 MiB a group's file and patches, or 256 letters a part's id | A group is a mod's to write |

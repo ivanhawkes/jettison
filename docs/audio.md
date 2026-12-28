@@ -295,6 +295,36 @@ nothing rings and nothing is paid for it.
 build/clang-release/source/samples/ground/ground --run 'sequence rooms' --run '@4s cue clap' --run '@8s cue clap' --run '@36s cue clap'
 ```
 
+### Outdoors
+
+Where there is air, what is far off is duller, and what is large answers.
+
+**The air** is a scene's `air` ([its file](scene.md#the-scene-and-its-file)): one at most, and none in a vacuum, where nothing below happens and the mix is what it was to the bit.
+
+```yaml
+- id: weather
+  air: {celsius: 20, humidity: 0.5, kilopascals: 101.325}   # these are the defaults
+```
+
+- **A placed sound loses its highs by its distance**, as ISO 9613-1 has it: at 100 m on such a day 0.5 dB at 1 kHz, 3 dB at 4 and 10 at 8. Warm dry air takes the most. Within 8 m nothing is taken and nothing is paid.
+- **Its ring in a room** is not dulled so: the way within a room is short.
+- **A game changes it** by the component (`Scene::AirComponent`), as a storm comes or a hangar is pumped out.
+
+**What answers.** `Audio::Echoes` sends two rays a frame from the listener, in turn to 32 sides at two heights, so it has been all round in half a second. What several rays beside one another meet at one distance, and face, is a face
+that answers: a cliff, a hill's steep side, the trunks at a wood's edge. Level ground, a mast and what is within 8.5 m or past 300 do not. It keeps the two that are loudest, one until another is 3 dB louder.
+
+- **How late:** by how much longer the way by the face is than the sound's own, at the speed of sound in that air. What comes less than 35 ms late is part of the sound and is left out, and from 50 ms it is heard whole.
+- **From where:** from the face's side, as dull as twice the distance to it makes it, and as the sound's own [falloff](#sources) has it over the whole way.
+- **Only loud sounds** answer: those whose echo is less than 50 dB under what they are close to (`AudioCounters::echoing`). A clap and a shout do, a step does not.
+- **Not in a room**, nor of a sound in one. In a doorway it is by the share that is outside.
+- **As loud as the [rooms'](#rooms) volume** has them, which is one setting for the sound of a place, and by the bus's volume and rules.
+- **As one walks** an echo moves by crossing from one delay to the next over 50 ms, with no change of pitch.
+
+The rays are cast against the bodies as the frame draws them, in the frame the game picks in, as [those for occlusion](#muffling-and-occlusion) are. A game that picks in none hears no echoes, and the simulation knows nothing of it.
+
+**What it costs**, on the development machine (2026-12-28, 40 sounds, the least of 2,900 mixes of 10 ms, others at work beside it): the air 17 µs with every sound 30 m off, 29 at 100 m and 63 at 300 m; two echoes 6 µs with four sounds loud
+enough and 16 with all forty. The two rays are some 17 µs of the main thread in the ground sample.
+
 ### Listening for a game
 
 The engine has no rule for where sound carries. In a vacuum, say, a game puts what is outside on a
@@ -451,7 +481,7 @@ flowchart TD
         Hears -- yes --> Send["Scene::SendEvent: a cue"]
     end
     subgraph Deliver["Presentation phase: cues.deliver"]
-        Listener["SetListener(active camera, its carrier's velocity), SetRooms(Rooms::At its place)"] --> Clips["The clips' and the sequences' events sent"]
+        Listener["SetListener(active camera, its carrier's velocity), SetRooms(Rooms::At its place), SetAir, SetEchoes(Echoes::Look)"] --> Clips["The clips' and the sequences' events sent"]
         Clips --> Answers["CueQueue::Deliver: EventSounds::Answer, among the answers"]
     end
     subgraph Presentation["Presentation phase: audio.update"]
@@ -742,6 +772,10 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
 - A model that comes into a scene of thousands is looked at within some frames (512 a frame), and its rooms are heard from then on.
 - A room has no single early reflections, and its walls are not looked for: a box is where it is put. A box that sticks out through a wall is heard out there.
 - What would better the rooms, in order, is in [environmental audio](environmental-audio.md#in-what-order).
+- An echo is looked for round the listener and not round the sound, so a cliff that a far shot stands under answers only by where the listener is.
+- An echo is not muffled by what stands before it, nor by its sound's own muffling, and a sound that moves fast has no Doppler in it.
+- Two echoes at most, and one bounce: a valley does not roll.
+- What the air takes is worked out anew whenever the air changes, so a game that moves its weather does so by steps and not each frame.
 - A duck rule is fixed as the system starts, and hears a peak, so a pop on the bus it listens to counts as speech for
   the length of its hold.
 - A playlist is a list given in code: there is no playlist definition, and no shuffle (a game
@@ -773,11 +807,13 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 - `source/engine/audio/src/PitchResampler.h`: what the mixer pitches a sound with, miniaudio's own sums in less time.
 - `source/engine/audio/include/jettison/audio/Rooms.h`: the rooms' definitions, their doors, and what is heard of them where the listener is;
   `src/RoomNode.h`, the three heard in the mix.
+- `source/engine/audio/include/jettison/audio/Echoes.h`: what answers round the listener; `src/EchoNode.h`, the two heard in the mix.
+- `source/engine/acoustics/include/jettison/acoustics/Air.h`: what air takes from a sound, and the filter that takes it.
 - `source/engine/acoustics/include/jettison/acoustics/Reverb.h`: how a room rings, with no mixer in it, and
   `tests/ReverbTests.cpp`, its measures.
 - `source/engine/scene/include/jettison/scene/SimProxies.h`: `CarriedBy` and `CameraCarriedBy`.
 - `source/engine/app/include/jettison/app/Obstruction.h`: what stands before a sound, by a ray.
-- `source/engine/audio/tests/AudioTests.cpp` and `RoomTests.cpp`: the suite, mixed with no device.
+- `source/engine/audio/tests/AudioTests.cpp`, `RoomTests.cpp` and `EchoTests.cpp`: the suite, mixed with no device.
 - `source/engine/app/src/Application.cpp`: the shell's use (`InitAudio`, `DeliverCues`,
   `UpdateAudio`, the `volume` and `music` commands).
 - `source/external/CMakeLists.txt`: miniaudio's version and build options.

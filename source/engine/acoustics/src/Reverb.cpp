@@ -2,10 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <numbers>
 
 #include <jettison/core/Assert.h>
+
+#include "Four.h"
 
 namespace Jettison::Acoustics
 {
@@ -65,24 +66,6 @@ constexpr double kTurnsOfEight = 0.4;
 constexpr double kLeastTurn = 0.4;
 constexpr double kMoreTurn = 1.2;
 constexpr double kGolden = 0.618034;
-
-// Four frames of a line, or a frame of four lines.
-constexpr std::size_t kLanes = 4;
-using Four = float __attribute__((vector_size(kLanes * sizeof(float))));
-
-
-Four Load(const float *pFrom)
-{
-	Four four;
-	std::memcpy(&four, pFrom, sizeof(four));
-	return four;
-}
-
-
-void Store(Four four, float *pTo)
-{
-	std::memcpy(pTo, &four, sizeof(four));
-}
 
 
 // Four frames of each of four lines to four lines of each of four frames, and back.

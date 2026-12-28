@@ -623,6 +623,29 @@ TEST_CASE(
 }
 
 
+TEST_CASE("Scene: it has one air at most, saved as it was read, and none is a vacuum's")
+{
+	Scene scene;
+	scene.LoadText("version: 3\nentities:\n  - id: sun\n    air: {celsius: -5, humidity: 0.25}\n");
+	const std::string saved = scene.SaveText();
+	scene.LoadText(saved);
+	const auto airs = scene.Registry().view<const AirComponent>();
+	REQUIRE(airs.size() == 1);
+	const auto &air = airs.get<const AirComponent>(airs.front());
+	CHECK(air.celsius == -5.0f);
+	CHECK(air.humidity == 0.25f);
+	CHECK(air.kilopascals == 101.325f);
+	CHECK(scene.SaveText() == saved);
+
+	const auto refuses = [&](const std::string &entity, const char *reason)
+	{ CheckRefused(scene, "  - id: a\n" + entity, reason); };
+	refuses("    air: {celsius: .nan}\n", "degrees");
+	refuses("    air: {humidity: 50}\n", "humidity");
+	refuses("    air: {kilopascals: 0}\n", "pressure");
+	refuses("    air: {}\n  - id: b\n    air: {}\n", "only one air");
+}
+
+
 TEST_CASE("Scene: a light's lumens can move with time, and is saved with its wave")
 {
 	const std::string text = "version: 3\nentities:\n"
