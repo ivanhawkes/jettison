@@ -2231,11 +2231,14 @@ TEST_CASE("Ground: a clap outside, in the cave and in the tunnel is three sounds
 
 	// Where each sequence's camera goes, by its rail: in from the open, and in the room all the way.
 	using Rail = std::vector<glm::dvec3>;
+	// And how a voice at either end of it is heard: no step in how far off, from where or how dull.
 	const auto walk = [&](std::string_view name, const Rail &rail)
 	{
 		CAPTURE(name);
 		double last = -1.0;
 		bool inside = false;
+		bool byMouth = false;
+		std::array<std::optional<Audio::SoundWay>, 2> before;
 		for (std::size_t leg = 0; leg + 1 < rail.size(); ++leg)
 			for (double along = 0.0; along < 1.0;
 			     along += 0.01 / glm::distance(rail[leg], rail[leg + 1]))
@@ -2256,8 +2259,27 @@ TEST_CASE("Ground: a clap outside, in the cave and in the tunnel is three sounds
 				REQUIRE((!inside || share == doctest::Approx(1.0)));
 				inside = share > 0.999;
 				last = gain;
+				const glm::dvec3 stood = glm::mix(rail[leg], rail[leg + 1], along);
+				for (const std::size_t end : {std::size_t{0}, std::size_t{1}})
+				{
+					// A pace to the side, so that the walk goes by it.
+					const glm::dvec3 to =
+					    (end == 0 ? rail.front() : rail.back()) + glm::dvec3{0.0, 0.0, 1.0} - stood;
+					const std::optional<Audio::SoundWay> found = rooms.WayOf(stood + to);
+					byMouth = byMouth || found;
+					const Audio::SoundWay way = found.value_or(
+					    Audio::SoundWay{.toward = glm::normalize(to), .metres = glm::length(to)});
+					if (before[end])
+					{
+						REQUIRE(std::abs(way.metres - before[end]->metres) < 0.03);
+						REQUIRE(glm::distance(way.toward, before[end]->toward) < 0.05);
+						REQUIRE(std::abs(way.turn - before[end]->turn) < 0.05);
+					}
+					before[end] = way;
+				}
 			}
 		CHECK(inside);
+		CHECK(byMouth);
 	};
 	walk(
 	    "cave", {{-178, 1.8, 25.4},

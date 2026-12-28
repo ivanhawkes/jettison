@@ -2,6 +2,7 @@
 #include <jettison/audio/AudioSystem.h>
 #include <jettison/audio/Rooms.h>
 #include <jettison/audio/SoundSources.h>
+#include <jettison/audio/SurfaceSounds.h>
 #include <jettison/jobs/IoWorker.h>
 #include <jettison/resource/ResourceManager.h>
 #include <jettison/scene/Components.h>
@@ -19,11 +20,16 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <functional>
+#include <limits>
+#include <map>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -100,8 +106,14 @@ std::shared_ptr<Feed> Tone(double hertz)
 // No files are played here.
 struct System
 {
-	explicit System(std::vector<Audio::DuckRule> rules = {})
-	    : audio{files, {.output = Audio::Output::None, .duckRules = std::move(rules)}}
+	explicit System(
+	    std::vector<Audio::DuckRule> rules = {},
+	    std::map<std::string, Audio::SurfaceSound, std::less<>> surfaces = {})
+	    : audio{
+	          files,
+	          {.output = Audio::Output::None,
+	           .duckRules = std::move(rules),
+	           .surfaces = std::move(surfaces)}}
 	{
 		audio.SetListener(glm::dvec3{0.0}, glm::dquat{1.0, 0.0, 0.0, 0.0});
 	}
@@ -284,11 +296,18 @@ struct Listener
 {
 	Listener(
 	    Audio::Rooms &heardRooms, const entt::registry &heardScene,
-	    std::vector<Audio::DuckRule> rules = {})
-	    : system{std::move(rules)}, rooms{heardRooms}, scene{heardScene}
+	    std::vector<Audio::DuckRule> rules = {},
+	    std::map<std::string, Audio::SurfaceSound, std::less<>> surfaces = {})
+	    : system{std::move(rules), std::move(surfaces)}, rooms{heardRooms}, scene{heardScene}
 	{
 		system.audio.SetRoomWays([this](const glm::dvec3 &sound, std::uint64_t before)
 		                         { return rooms.WayFrom(sound, before); });
+	}
+
+
+	void HearByDoors()
+	{
+		system.audio.SetSoundWays([this](const glm::dvec3 &sound) { return rooms.WayOf(sound); });
 	}
 
 
@@ -1029,4 +1048,634 @@ TEST_CASE("Rooms: a model's empties are its rooms and doors, a door opened by it
 	CHECK(ShareOf(rooms.At(scene, cabin), "cabin") == 1.0f);
 	scene.destroy(late);
 	CHECK(rooms.At(scene, cabin).empty());
+}
+
+
+namespace
+{
+// Two rooms of 10 by 3 by 10 m with a wall of 0.2 m between and a door in it, 0.9 m wide and 2.2 high,
+// 3 m along from the middle; in a ship that may be anywhere.
+struct TwoRooms
+{
+	explicit TwoRooms(const glm::dmat4 &at = glm::dmat4{1.0}) : ship{at}
+	{
+		Box(scene, "hall", {-5.0, 0.0, 0.0}, {5.0, 1.5, 5.0}, 1.0f, ship);
+		Box(scene, "shop", {5.2, 0.0, 0.0}, {5.0, 1.5, 5.0}, 1.0f, ship);
+		door = Door(scene, kDoor, {0.2, 1.1, 0.45}, ship);
+	}
+
+
+	glm::dvec3 At(const glm::dvec3 &place) const
+	{
+		return glm::dvec3{ship * glm::dvec4{place, 1.0}};
+	}
+
+	static constexpr glm::dvec3 kDoor{0.1, -0.4, 3.0};
+	glm::dmat4 ship;
+	entt::registry scene;
+	entt::entity door{entt::null};
+};
+
+
+// Another door in that wall, 3 m along the other way.
+constexpr glm::dvec3 kOtherDoor{0.1, -0.4, -3.0};
+
+
+// How a sound is heard, one that comes straight as itself.
+Audio::SoundWay HeardFrom(
+    Audio::Rooms &rooms, const entt::registry &scene, const glm::dvec3 &sound,
+    const glm::dvec3 &listener)
+{
+	(void)rooms.At(scene, listener);
+	const glm::dvec3 to = sound - listener;
+	return rooms.WayOf(sound).value_or(
+	    Audio::SoundWay{.toward = glm::normalize(to), .metres = glm::length(to), .open = 1.0});
+}
+
+
+double Degrees(const glm::dvec3 &a, const glm::dvec3 &b)
+{
+	return glm::degrees(std::atan2(glm::length(glm::cross(a, b)), glm::dot(a, b)));
+}
+
+
+// The most each number of a sound's way changes in a millimetre as the sound and the listener go each
+// along a line, in step.
+struct Steps
+{
+	double metres{0.0};
+	double toward{0.0};
+	double turn{0.0};
+	double open{0.0};
+};
+
+
+Steps Walk(
+    Audio::Rooms &rooms, const TwoRooms &place, const std::array<glm::dvec3, 2> &sound,
+    const std::array<glm::dvec3, 2> &listener)
+{
+	const double metres =
+	    std::max(glm::distance(sound[0], sound[1]), glm::distance(listener[0], listener[1]));
+	const int count = static_cast<int>(metres * 1000.0);
+	Steps most;
+	std::optional<Audio::SoundWay> before;
+	for (int step = 0; step <= count; ++step)
+	{
+		const double along = static_cast<double>(step) / count;
+		const Audio::SoundWay way = HeardFrom(
+		    rooms, place.scene, place.At(glm::mix(sound[0], sound[1], along)),
+		    place.At(glm::mix(listener[0], listener[1], along)));
+		if (before)
+		{
+			most.metres = std::max(most.metres, std::abs(way.metres - before->metres));
+			most.toward = std::max(most.toward, glm::distance(way.toward, before->toward));
+			most.turn = std::max(most.turn, std::abs(way.turn - before->turn));
+			most.open = std::max(most.open, std::abs(way.open - before->open));
+		}
+		before = way;
+	}
+	return most;
+}
+} // namespace
+
+
+TEST_CASE("Ways: a voice in the next room comes from the door within 5 degrees, by its whole way")
+{
+	Audio::Rooms rooms = RoomsOf(kHall);
+	const TwoRooms place;
+	const glm::dvec3 sound{-4.0, 0.0, -3.0};
+	for (const glm::dvec3 &listener :
+	     {glm::dvec3{0.5, 0.0, -4.0},
+	      {3.0, 0.0, -3.0},
+	      {8.0, 0.0, -1.0},
+	      {2.0, 0.3, 4.5},
+	      {9.0, -0.5, 4.0}})
+	{
+		CAPTURE(listener.x);
+		CAPTURE(listener.z);
+		const Audio::SoundWay way = HeardFrom(rooms, place.scene, sound, listener);
+
+		// To the nearest of the door, and to its middle from where that is no wider than so.
+		const glm::dvec3 door = TwoRooms::kDoor - listener;
+		const double wide = glm::degrees(std::atan(0.45 / glm::length(door)));
+		CHECK(Degrees({way.toward.x, 0.0, way.toward.z}, {door.x, 0.0, door.z}) < std::max(5.0, wide));
+		CHECK(glm::length(way.toward) == doctest::Approx(1.0));
+		CHECK(way.metres > glm::distance(sound, listener));
+		CHECK(way.open == 1.0);
+
+		// By the near edge of the door, on foot.
+		const glm::dvec2 edge{0.1, 2.55};
+		const double flat = glm::distance(glm::dvec2{sound.x, sound.z}, edge) +
+		                    glm::distance(glm::dvec2{listener.x, listener.z}, edge);
+		if (listener.z < 0.0)
+			CHECK(way.metres == doctest::Approx(std::hypot(flat, listener.y - sound.y)));
+	}
+
+	// In line with the door it is where it is.
+	const glm::dvec3 across{-3.0, 0.2, 4.0};
+	const glm::dvec3 line{3.2, -0.3, 2.0};
+	const Audio::SoundWay straight = HeardFrom(rooms, place.scene, across, line);
+	CHECK(straight.metres == doctest::Approx(glm::distance(across, line)));
+	CHECK(Degrees(straight.toward, across - line) < 1e-4);
+	CHECK(straight.turn < 1e-6);
+
+	// In the mix: it is as strong on both sides for one who faces the door, and is not for one who
+	// faces the voice.
+	const glm::dvec3 listener{4.0, 0.0, -2.0};
+	const auto side = [&](const glm::dvec3 &faced)
+	{
+		Listener heard{rooms, place.scene};
+		heard.HearByDoors();
+		heard.system.audio.SetRoomsVolume(0.0f);
+		heard.Stand(listener);
+		heard.system.audio.PlayStream(Tone(300.0), Bus::Voice, sound, kNear);
+		const glm::dvec3 to = faced - listener;
+		const glm::dquat facing = glm::angleAxis(std::atan2(-to.x, -to.z), glm::dvec3{0.0, 1.0, 0.0});
+		const std::vector<float> mixed = heard.system.Hear(
+		    30,
+		    [&](int)
+		    {
+			    heard.Stand(listener);
+			    heard.system.audio.SetListener(listener, facing);
+		    });
+		double left = 0.0;
+		double right = 0.0;
+		for (std::size_t at = 0; at < mixed.size(); at += 2)
+		{
+			left = std::max(left, double{std::abs(mixed[at])});
+			right = std::max(right, double{std::abs(mixed[at + 1])});
+		}
+		return glm::degrees(std::asin((right - left) / (right + left)));
+	};
+	CHECK(std::abs(side(TwoRooms::kDoor)) < 5.0);
+	CHECK(std::abs(side(sound)) > 20.0);
+}
+
+
+TEST_CASE("Ways: through several doors the way is the shortest there is")
+{
+	Audio::Rooms rooms = RoomsOf(kHall);
+	entt::registry scene;
+
+	// Four rooms in a row, their doors to one side and the other, at two heights, one of them askew.
+	const std::array<const char *, 4> names{"hall", "cabin", "shop", "hall"};
+	const std::array<glm::dvec3, 3> middles{
+	    glm::dvec3{4.1, 0.0, 2.0}, {8.3, 0.8, -2.0}, {12.5, -0.3, 1.0}};
+	for (std::size_t room = 0; room < names.size(); ++room)
+		Box(scene, names[room], {2.0 + 4.2 * static_cast<double>(room), 0.0, 0.0}, {2.0, 2.0, 4.0});
+	for (const glm::dvec3 &middle : middles)
+		Door(scene, middle, {0.2, 0.6, 0.5});
+	const auto shortest = [&](const glm::dvec3 &sound, const glm::dvec3 &listener, std::size_t doors)
+	{
+		// The least to each place of a grid in each door in turn.
+		constexpr int kSide = 24;
+		std::vector<std::pair<glm::dvec3, double>> last{{sound, 0.0}};
+		for (std::size_t door = 0; door < doors; ++door)
+		{
+			std::vector<std::pair<glm::dvec3, double>> here;
+			for (int up = 0; up <= kSide; ++up)
+				for (int along = 0; along <= kSide; ++along)
+				{
+					const glm::dvec3 at =
+					    middles[door] +
+					    glm::dvec3{0.0, 1.2 * up / kSide - 0.6, 1.0 * along / kSide - 0.5};
+					double least = std::numeric_limits<double>::infinity();
+					for (const auto &[from, metres] : last)
+						least = std::min(least, metres + glm::distance(from, at));
+					here.emplace_back(at, least);
+				}
+			last = std::move(here);
+		}
+		double least = std::numeric_limits<double>::infinity();
+		for (const auto &[from, metres] : last)
+			least = std::min(least, metres + glm::distance(from, listener));
+		return least;
+	};
+	for (const glm::dvec3 &sound : {glm::dvec3{1.0, 1.5, -3.0}, {3.5, -1.0, 0.0}, {2.0, 0.0, 3.5}})
+		for (std::size_t doors = 1; doors <= 3; ++doors)
+			for (const double z : {-3.0, 0.5, 3.0})
+			{
+				const glm::dvec3 listener{2.5 + 4.2 * static_cast<double>(doors), -1.2, z};
+				CAPTURE(doors);
+				CAPTURE(z);
+				const double least = shortest(sound, listener, doors);
+				const double way = HeardFrom(rooms, scene, sound, listener).metres;
+				CHECK(way < 1.002 * least);
+				CHECK(way > 0.998 * least);
+
+				// The same from the other end.
+				CHECK(
+				    HeardFrom(rooms, scene, listener, sound).metres ==
+				    doctest::Approx(way).epsilon(0.002));
+			}
+}
+
+
+TEST_CASE("Ways: no number of a way has a step, wherever either goes and however far open the door is")
+{
+	Audio::Rooms rooms = RoomsOf(kHall);
+	const glm::dmat4 far = glm::rotate(
+	    glm::translate(glm::dmat4{1.0}, glm::dvec3{4.0e7, 0.0, 1.0e7}), 0.7,
+	    glm::normalize(glm::dvec3{1.0, 2.0, 3.0}));
+	for (const bool away : {false, true})
+		for (const float open : {1.0f, 0.4f, 0.05f})
+			for (const int doors : {1, 2})
+			{
+				CAPTURE(away);
+				CAPTURE(open);
+				CAPTURE(doors);
+				TwoRooms place{away ? far : glm::dmat4{1.0}};
+				Open(place.scene, place.door, open);
+				if (doors == 2)
+					Door(place.scene, kOtherDoor, {0.2, 1.1, 0.45}, place.ship);
+				const glm::dvec3 voice{-3.0, 0.1, -1.0};
+				const glm::dvec3 wall{0.6, 0.0, -4.0};
+				const glm::dvec3 before{0.6, 0.0, 2.9};
+				const glm::dvec3 past{-0.7, 0.0, 3.1};
+				const std::array<std::array<glm::dvec3, 2>, 4> listener{
+				    {{wall, before},
+				     {before, past},
+				     {past, {-2.5, 0.0, 0.0}},
+				     {glm::dvec3{3.0, 0.0, 4.0}, {3.0, 0.0, -4.0}}}};
+				for (std::size_t leg = 0; leg < listener.size(); ++leg)
+				{
+					CAPTURE(leg);
+					const Steps walked = Walk(rooms, place, {voice, voice}, listener[leg]);
+					const Steps carried =
+					    Walk(rooms, place, listener[leg], {glm::dvec3{4.0, 0.2, 1.0}, {4.0, 0.2, 1.0}});
+					for (const Steps &steps : {walked, carried})
+					{
+						// Nobody gets through one so nearly shut, by which it all goes quicker.
+						const double most = open < 0.1f ? 5.0 : 1.0;
+						CHECK(steps.metres < 0.005 * most);
+						CHECK(steps.toward < 0.03);
+						CHECK(steps.turn < 0.03);
+						CHECK(steps.open < 0.004 * most);
+					}
+				}
+			}
+
+	// Where one door gives over to the other it does come from the one and then from the other.
+	TwoRooms place;
+	Door(place.scene, kOtherDoor, {0.2, 1.1, 0.45});
+	const glm::dvec3 voice{-3.0, 0.0, 0.0};
+	const auto side = [&](double z)
+	{ return HeardFrom(rooms, place.scene, voice, {3.0, 0.0, z}).toward; };
+	CHECK(Degrees(side(1.0), TwoRooms::kDoor - glm::dvec3{3.0, 0.0, 1.0}) < 15.0);
+	CHECK(Degrees(side(-1.0), kOtherDoor - glm::dvec3{3.0, 0.0, -1.0}) < 15.0);
+	CHECK(std::abs(side(0.0).z) < 1e-9);
+	CHECK(glm::length(side(0.0)) < 0.9);
+}
+
+
+TEST_CASE(
+    "Ways: a door that shuts takes a voice to what the wall lets by, and one from the next room on")
+{
+	Audio::Rooms rooms = RoomsOf(kHall);
+	TwoRooms place;
+	double last = 1.0;
+	const glm::dvec3 voice{-4.0, 0.0, -3.0};
+	const glm::dvec3 listener{4.0, 0.0, -2.0};
+	for (int step = 0; step <= 100; ++step)
+	{
+		Open(place.scene, place.door, 1.0f - static_cast<float>(step) / 100.0f);
+		const double open = HeardFrom(rooms, place.scene, voice, listener).open;
+		REQUIRE(open <= last);
+		REQUIRE(open > last - 0.02);
+		last = open;
+	}
+	CHECK(last == 0.0);
+	const Audio::SoundWay shut = HeardFrom(rooms, place.scene, voice, listener);
+	CHECK(Degrees(shut.toward, voice - listener) < 1e-4);
+	CHECK(shut.metres == doctest::Approx(glm::distance(voice, listener)));
+
+	// Through the open a room off, by its mouth, and from a room no door leads to.
+	entt::registry scene;
+	const entt::entity hall = Box(scene, "hall", glm::dvec3{0.0}, {5.0, 2.0, 5.0});
+	const auto way = [&](const glm::dvec3 &sound)
+	{
+		(void)rooms.At(scene, {20.0, 0.0, 0.0});
+		return rooms.WayOf(sound);
+	};
+
+	// A room with no door has no walls: it is a place that rings.
+	CHECK(!way({0.0, 0.0, 0.0}).has_value());
+	scene.get<Scene::RoomComponent>(hall).mouths = {"-x"};
+	REQUIRE(way({0.0, 0.0, 0.0}).has_value());
+	CHECK(way({0.0, 0.0, 0.0})->metres == doctest::Approx(30.0));
+	CHECK(way({0.0, 0.0, 0.0})->turn == doctest::Approx(std::numbers::pi));
+	CHECK(!way({0.0, 0.0, 12.0}).has_value());
+	scene.get<Scene::RoomComponent>(hall).mouths = {"+x"};
+	CHECK(way({0.0, 0.0, 0.0})->metres == doctest::Approx(20.0));
+}
+
+
+TEST_CASE(
+    "Ways: a walk through a door, one shut and opened, and a change of door have no step in the mix")
+{
+	Audio::Rooms rooms = RoomsOf(kHall);
+	TwoRooms place;
+	const entt::entity other = Door(place.scene, kOtherDoor, {0.2, 1.1, 0.45});
+	Listener heard{rooms, place.scene};
+	heard.HearByDoors();
+
+	// The rings have tests of their own.
+	heard.system.audio.SetRoomsVolume(0.0f);
+	const glm::dvec3 voice{-3.0, 0.0, 1.0};
+	const glm::dvec3 near{-1.0, 0.0, 2.0};
+	heard.Stand(near);
+	const Audio::SourceHandle tone =
+	    heard.system.audio.PlayStream(Tone(200.0), Bus::Voice, voice, kNear);
+	heard.Hear(30, near);
+	const float steady = Roughest(heard.Hear(30, near));
+	const std::vector<glm::dvec3> path{
+	    near, {-0.6, 0.0, 3.0}, {0.8, 0.0, 3.0}, {0.8, 0.0, -2.0}, {2.0, 0.0, 0.0}};
+	for (std::size_t leg = 0; leg + 1 < path.size(); ++leg)
+	{
+		// At 1.5 m a second.
+		const int frames = static_cast<int>(40.0 * glm::distance(path[leg], path[leg + 1]));
+		CAPTURE(leg);
+		CHECK(
+		    Roughest(heard.system.Hear(
+		        frames, [&](int frame)
+		        { heard.Stand(glm::mix(path[leg], path[leg + 1], frame / double(frames))); })) <
+		    1.5f * steady);
+	}
+	const glm::dvec3 stood = path.back();
+	Open(place.scene, other, 0.0f);
+	const double open = Level(heard.Hear(60, stood), 200.0);
+	for (const float to : {0.0f, 1.0f, 0.0f, 0.5f, 1.0f})
+	{
+		CAPTURE(to);
+		Open(place.scene, place.door, to);
+		CHECK(Roughest(heard.Hear(30, stood)) < 1.5f * steady);
+	}
+	Open(place.scene, place.door, 1.0f);
+
+	// The voice is carried through instead.
+	CHECK(
+	    Roughest(heard.system.Hear(
+	        240,
+	        [&](int frame)
+	        {
+		        const double along = frame / 240.0;
+		        heard.system.audio.SetPosition(
+		            tone, along < 0.5 ? glm::mix(voice, glm::dvec3{0.1, 0.0, 3.0}, 2.0 * along)
+		                              : glm::mix(
+		                                    glm::dvec3{0.1, 0.0, 3.0}, glm::dvec3{4.0, 0.0, 3.0},
+		                                    2.0 * along - 1.0));
+		        heard.Stand(stood);
+	        })) < 1.5f * steady);
+
+	// Shut in, it is what the wall lets by, 30 dB less than it is straight, from its own side.
+	heard.system.audio.SetPosition(tone, voice);
+	Open(place.scene, place.door, 0.0f);
+	heard.Hear(60, stood);
+	const double shut = Level(heard.Hear(60, stood), 200.0);
+	System clear;
+	clear.audio.SetListener(stood, glm::dquat{1.0, 0.0, 0.0, 0.0});
+	clear.audio.PlayStream(Tone(200.0), Bus::Voice, voice, kNear);
+	clear.Hear(30);
+	CHECK(
+	    20.0 * std::log10(shut / Level(clear.Hear(60), 200.0)) == doctest::Approx(-30.0).epsilon(0.03));
+	CHECK(open > 5.0 * shut);
+}
+
+
+TEST_CASE("Ways: a wall lets by what its surface does, and a crate before the door muffles the voice")
+{
+	const Test::Scratch scratch{"surface-tests"};
+	Vfs::FileSystem files;
+	files.AddMount({"scratch", scratch.Directory(), false});
+	const auto loaded = [&](const std::string &text)
+	{
+		scratch.Put("defs/surfaces/glass.yaml", "version: 1\n" + text);
+		Audio::RegisterSurfaceSounds();
+		Sim::DefinitionRegistry definitions{files};
+		definitions.Load<Audio::SurfaceSound>(
+		    Audio::kSurfaceSoundDirectory, Serialise::FormatVersion{Audio::kSurfaceSoundVersion});
+		return Audio::SurfaceSoundsOf(definitions);
+	};
+	CHECK_THROWS_WITH_AS(
+	    loaded("wallDecibels: -3\n"),
+	    "defs/surfaces/glass: a wall of it takes -3 decibels, not 0 to 120", std::runtime_error);
+	CHECK_THROWS_WITH_AS(
+	    loaded("wallMuffle: 2\n"), "defs/surfaces/glass: a wall of it muffles by 2, not 0 to 1",
+	    std::runtime_error);
+	const auto surfaces = loaded("wallDecibels: 12\nwallMuffle: 0.25\n");
+
+	Audio::Rooms rooms = RoomsOf(kHall);
+	TwoRooms place;
+	const glm::dvec3 voice{-3.0, 0.0, 1.0};
+	const glm::dvec3 stood{2.0, 0.0, 0.0};
+	std::vector<glm::dvec3> asked;
+	const auto level = [&](std::string_view wall, bool crate, float occlusion, double hertz)
+	{
+		Listener heard{rooms, place.scene, {}, surfaces};
+		heard.HearByDoors();
+		heard.system.audio.SetRoomsVolume(0.0f);
+		asked.clear();
+		heard.system.audio.SetObstruction(
+		    [&](const glm::dvec3 &, const glm::dvec3 &sound,
+		        entt::entity) -> std::optional<std::string_view>
+		    {
+			    asked.push_back(sound);
+			    if (sound == voice)
+				    return wall;
+			    return crate ? std::optional{std::string_view{"wood"}} : std::nullopt;
+		    });
+		heard.Stand(stood);
+		const Audio::SourceHandle source =
+		    heard.system.audio.PlayStream(Tone(hertz), Bus::Voice, voice, kNear);
+		heard.system.audio.SetOcclusion(source, occlusion);
+		heard.Hear(60, stood);
+		return 20.0 * std::log10(Level(heard.Hear(30, stood), hertz));
+	};
+
+	// By the door the wall hardly counts; a crate is before the door, and not before a voice nothing is
+	// asked of.
+	CHECK(level("brick", false, 1.0f, 200.0) == doctest::Approx(level("brick", false, 0.0f, 200.0)));
+	CHECK(level("brick", true, 1.0f, 3000.0) < level("brick", false, 1.0f, 3000.0) - 4.0);
+
+	// A ray a frame, of the wall and of the door by turns, or of the wall alone.
+	CHECK(asked.size() == 90);
+	CHECK(std::ranges::count(asked, voice) == 45);
+	level("brick", true, 0.0f, 200.0);
+	CHECK(std::ranges::count(asked, voice) == 90);
+
+	Open(place.scene, place.door, 0.0f);
+	const double brick = level("brick", false, 1.0f, 200.0);
+	CHECK(level("glass", false, 1.0f, 200.0) - brick == doctest::Approx(18.0).epsilon(0.03));
+	CHECK(level("glass", false, 1.0f, 3000.0) - level("brick", false, 1.0f, 3000.0) > 22.0);
+}
+
+
+TEST_CASE("Ways: where no room has a door the mix is, to the bit, what it is with no ways asked")
+{
+	Audio::Rooms rooms = RoomsOf(kHall);
+	const auto mixed = [&](bool room, bool ways)
+	{
+		entt::registry scene;
+		if (room)
+			Box(scene, "hall", {3.0, 0.0, 0.0}, {4.0, 3.0, 5.0});
+		Listener heard{rooms, scene};
+		if (ways)
+			heard.HearByDoors();
+		heard.Stand({9.0, 0.0, 0.0});
+		std::vector<Audio::SourceHandle> tones;
+		for (int tone = 0; tone < 6; ++tone)
+			tones.push_back(heard.system.audio.PlayStream(
+			    Tone(150.0 + 70.0 * tone), Bus::Effects, {tone * 2.0, 0.0, 1.0}, kNear));
+		return heard.system.Hear(
+		    120,
+		    [&](int frame)
+		    {
+			    for (std::size_t tone = 0; tone < tones.size(); ++tone)
+				    heard.system.audio.SetPosition(
+				        tones[tone],
+				        {8.0 * std::sin(0.05 * frame + static_cast<double>(tone)), 0.0, 1.0});
+			    heard.Stand({9.0 - 0.1 * frame, 0.0, 0.0});
+		    });
+	};
+	for (const bool room : {false, true})
+		CHECK(mixed(room, true) == mixed(room, false));
+}
+
+
+TEST_CASE("Ways: sounds and doors move about as a device's thread mixes")
+{
+	Audio::Rooms rooms = RoomsOf(kHall);
+	TwoRooms place;
+	Door(place.scene, kOtherDoor, {0.2, 1.1, 0.45});
+	const Vfs::FileSystem files;
+	AudioSystem audio{files, {.output = Audio::Output::Null}};
+	audio.SetRoomWays([&](const glm::dvec3 &sound, std::uint64_t before)
+	                  { return rooms.WayFrom(sound, before); });
+	audio.SetSoundWays([&](const glm::dvec3 &sound) { return rooms.WayOf(sound); });
+	audio.SetObstruction([](const glm::dvec3 &, const glm::dvec3 &sound, entt::entity)
+	                     { return sound.x < 0.0 ? std::optional{std::string_view{}} : std::nullopt; });
+	std::vector<Audio::SourceHandle> tones;
+	for (int frame = 0; frame < 200; ++frame)
+	{
+		const double turn = frame / 20.0;
+		const glm::dvec3 stood{4.0 * std::cos(turn), 0.0, 3.0};
+		audio.SetListener(stood, glm::dquat{1.0, 0.0, 0.0, 0.0});
+		audio.SetRooms(rooms.At(place.scene, stood));
+		if (frame % 20 == 0)
+			tones.push_back(audio.PlayStream(Tone(200.0), Bus::Voice, {-3.0, 0.0, 0.0}, kNear));
+		for (std::size_t tone = 0; tone < tones.size(); ++tone)
+		{
+			audio.SetPosition(
+			    tones[tone], {4.0 * std::sin(turn + static_cast<double>(tone)), 0.0, 2.9});
+			audio.SetOcclusion(tones[tone], 1.0f);
+		}
+		Open(place.scene, place.door, static_cast<float>(0.5 + 0.5 * std::sin(turn)));
+		audio.Update();
+		std::this_thread::sleep_for(std::chrono::milliseconds(4));
+	}
+	CHECK(audio.Problems() == 0);
+}
+
+
+TEST_CASE("Ways benchmark: 64 sounds in a level of 30 rooms" * doctest::skip())
+{
+	// Six by five rooms, a door to each neighbour, 49 in all, and one out of doors. No two alike meet
+	// by their corners, which would make them one.
+	Audio::Rooms rooms = RoomsOf(
+	    {{"a", "seconds: 1\n"}, {"b", "seconds: 1\n"}, {"c", "seconds: 1\n"}, {"d", "seconds: 1\n"}});
+	entt::registry scene;
+	for (int x = 0; x < 6; ++x)
+		for (int z = 0; z < 5; ++z)
+		{
+			const glm::dvec3 middle{5.0 * x, 0.0, 5.0 * z};
+			Box(scene, std::string(1, static_cast<char>('a' + x % 2 + 2 * (z % 2))), middle,
+			    {2.4, 1.5, 2.4});
+			if (x < 5)
+				Door(scene, middle + glm::dvec3{2.5, 0.0, 1.0}, {0.2, 1.1, 0.45});
+			if (z < 4)
+				Door(scene, middle + glm::dvec3{1.0, 0.0, 2.5}, {0.45, 1.1, 0.2});
+		}
+	Door(scene, {-2.5, 0.0, 0.0}, {0.2, 1.1, 0.45});
+	const glm::dvec3 stood{10.5, 0.0, 9.5};
+	std::printf("%-28s %10s %14s\n", "", "At us", "64 ways us");
+	for (const int where : {0, 1, 2})
+	{
+		double heard = std::numeric_limits<double>::max();
+		double ways = std::numeric_limits<double>::max();
+		std::size_t through = 0;
+		for (int run = 0; run < 1000; ++run)
+		{
+			using Clock = std::chrono::steady_clock;
+			using Microseconds = std::chrono::duration<double, std::micro>;
+			const Clock::time_point begin = Clock::now();
+			(void)rooms.At(scene, stood);
+			const Clock::time_point found = Clock::now();
+			through = 0;
+			for (int sound = 0; sound < 64; ++sound)
+			{
+				const double along = sound + 0.01 * run;
+				const glm::dvec3 next{15.0 + 2.0 * std::sin(along), 0.0, 10.0 + 2.0 * std::cos(along)};
+				const glm::dvec3 any{
+				    12.5 + 14.0 * std::sin(along), 0.0, 10.0 + 11.0 * std::cos(2.3 * along)};
+				through += rooms.WayOf(
+				                    where == 0   ? stood
+				                    : where == 1 ? next
+				                                 : any)
+				                   .has_value()
+				               ? 1
+				               : 0;
+			}
+			const Clock::time_point asked = Clock::now();
+			heard = std::min(heard, Microseconds{found - begin}.count());
+			ways = std::min(ways, Microseconds{asked - found}.count());
+		}
+		std::printf(
+		    "%-28s %10.1f %14.1f  (%zu by doors)\n",
+		    where == 0   ? "in the listener's room"
+		    : where == 1 ? "in the next"
+		                 : "all over",
+		    heard, ways, through);
+	}
+
+	// The whole of it: an update and 10 ms of mix, each sound straight and by its way.
+	std::printf("%-28s %10s %14s\n", "all over", "update us", "mix 10 ms us");
+	for (const bool byDoors : {false, true})
+	{
+		Listener listener{rooms, scene};
+		if (byDoors)
+			listener.HearByDoors();
+		AudioSystem &audio = listener.system.audio;
+		audio.SetRoomsVolume(0.0f);
+		listener.Stand(stood);
+		std::vector<Audio::SourceHandle> sources;
+		for (int sound = 0; sound < 64; ++sound)
+			sources.push_back(audio.PlayStream(
+			    std::make_shared<Feed>([](std::uint64_t frame)
+			                           { return frame % 100 < 50 ? 0.01f : -0.01f; }),
+			    Bus::Effects, stood, kNear));
+		std::vector<float> buffer(std::size_t{2} * Audio::kMixRate / 100);
+		double update = std::numeric_limits<double>::max();
+		double mix = std::numeric_limits<double>::max();
+		for (int run = 0; run < 1000; ++run)
+		{
+			using Clock = std::chrono::steady_clock;
+			using Microseconds = std::chrono::duration<double, std::micro>;
+			for (std::size_t sound = 0; sound < sources.size(); ++sound)
+			{
+				const double along = static_cast<double>(sound) + 0.01 * run;
+				audio.SetPosition(
+				    sources[sound],
+				    {12.5 + 14.0 * std::sin(along), 0.0, 10.0 + 11.0 * std::cos(2.3 * along)});
+			}
+			listener.Stand(stood);
+			const Clock::time_point begin = Clock::now();
+			audio.Update();
+			const Clock::time_point updated = Clock::now();
+			audio.Mix(buffer);
+			const Clock::time_point mixed = Clock::now();
+			update = std::min(update, Microseconds{updated - begin}.count());
+			mix = std::min(mix, Microseconds{mixed - updated}.count());
+		}
+		std::printf("%-28s %10.1f %14.1f\n", byDoors ? "  by their ways" : "  straight", update, mix);
+	}
 }

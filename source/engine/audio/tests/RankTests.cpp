@@ -974,6 +974,63 @@ TEST_CASE("Ranks: sounds change places as the device mixes")
 }
 
 
+TEST_CASE("Ranks: one that comes by a long way or through a wall counts as it is heard, and may rest")
+{
+	const Files files;
+	files.Put("tone.wav", Tone(200.0, 0.5));
+	RankedSystem audio(files.Get(), {{Bus::Effects}, {{1}}, 3.0f, 0.3f});
+	audio.SetListener(glm::dvec3{0.0}, kLevel);
+
+	// The sound to the left is in another room, whose door may be shut.
+	bool open = false;
+	audio.SetSoundWays(
+	    [&](const glm::dvec3 &sound) -> std::optional<Audio::SoundWay>
+	    {
+		    if (sound.x >= 0.0)
+			    return std::nullopt;
+		    if (!open)
+			    return Audio::SoundWay{.toward = {-1.0, 0.0, 0.0}, .metres = -sound.x};
+		    return Audio::SoundWay{.toward = {0.0, 0.0, -1.0}, .metres = 3.0, .turn = 1.0, .open = 1.0};
+	    });
+	constexpr Audio::Falloff kFalls{1.0f, 500.0f, 1.0f};
+	const SourceHandle next = audio.Play("tone.wav", Bus::Effects, {-2.0, 0.0, 0.0}, true, kFalls);
+	const SourceHandle here = audio.Play("tone.wav", Bus::Effects, {8.0, 0.0, 0.0}, true, kFalls);
+	std::vector<float> buffer(2 * kFrame);
+	const auto first = [&]
+	{
+		for (int frame = 0; frame < 2 * kFrames; ++frame)
+		{
+			audio.Update();
+			audio.Mix(buffer);
+		}
+		return audio.Ranked().front();
+	};
+	const RankedSound shut = first();
+	CHECK(shut.source == here);
+	CHECK(shut.decibels == doctest::Approx(20.0 * std::log10(0.5 / 8.0)).epsilon(0.01));
+
+	// Out of the door it comes by 3 m and one turn of a radian, a third of the way to muffled.
+	open = true;
+	const RankedSound opened = first();
+	CHECK(opened.source == next);
+	CHECK(opened.metres.value_or(0.0f) == doctest::Approx(3.0));
+	const double turned = 1.0 - 0.6 * 0.6 / (std::numbers::pi / 2.0);
+	CHECK(opened.decibels == doctest::Approx(20.0 * std::log10(0.5 / 3.0 * turned)).epsilon(0.01));
+
+	// One too faint through the wall is out of the mix, and not without it.
+	open = false;
+	audio.Stop(here);
+	audio.SetVolume(next, 0.05f);
+	first();
+	CHECK(audio.Counters().resting == 1);
+	CHECK(!audio.CanBeHeard(next));
+	open = true;
+	first();
+	CHECK(audio.Counters().resting == 0);
+	CHECK(audio.IsPlaying(next));
+}
+
+
 TEST_CASE(
     "Ranks benchmark: an update and a mix of 1,000 sounds that could all be heard" * doctest::skip())
 {

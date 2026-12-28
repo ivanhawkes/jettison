@@ -1,0 +1,4 @@
+# A hill of rock: nothing is heard through it but the loudest, close by. How much quieter and how muffled a sound is behind it (docs/audio.md, "Through the wall").
+version: 1
+wallDecibels: 60
+wallMuffle: 1

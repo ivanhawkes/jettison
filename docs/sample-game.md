@@ -130,7 +130,7 @@ The scene's exposure [adapts](rendering.md#exposure) from EV 4.5 to what it is o
 ([tunnels](terrain.md#bridges-tunnels-and-what-stands-beside-a-road)). `sequence tunnel` looks at its north mouth, `tunnel-inside` out from its bend, and `tunnel-drive` goes through in ten seconds. Three lamps light it, and two
 the cave's chamber, which cast shadows.
 
-<a id="the-rooms"></a>**Both ring**, as [rooms](audio.md#rooms) of three boxes and of two (`defs/rooms`). The console's `cue clap` claps where the camera is, and `sequence rooms` goes through the
+<a id="the-rooms"></a>**Both ring**, as [rooms](audio.md#rooms) of three boxes and of two (`defs/rooms`), and what sounds in them is heard out of doors from their mouths, the [rock round them](audio.md#through-the-wall) letting through next to nothing. The console's `cue clap` claps where the camera is, and `sequence rooms` goes through the
 tunnel, round the hill in the open and into the cave in forty seconds. Out of doors the scene's [air](audio.md#outdoors) is a mild day's, and the hills, the cliff and the wood's edge answer a clap.
 
 <a id="the-cliff"></a>**The cliff** hangs out by 6 m over the foot of the north hills at x -72, z -224, and runs out into them, laid of [the ground's own materials](terrain.md#the-grounds-materials-on-a-model), as the cave

@@ -41,7 +41,7 @@ suite keeps the file); and `rooms on` in the sample draws the tunnel's three box
 - **Doors are placed by hand**, as empties on the doorways in Blender (the user, 2026-12-28).
 - **A model's empties are read from its rig**, not made into entities, and an artist's mouth is a door nobody shuts, with no property or suffix to get right.
 - **A door onto a vacuum is the game's to keep shut**, and how far one is open is the game's to say again after a load.
-- **A room two doors off is silent** until [J185](../../01-to-do/audio-and-animation/p4-ft-j185-sound-by-the-way-it-takes.md).
+- **A room two doors off is silent** until [J185](../../02-in-progress/audio-and-animation/p4-ft-j185-sound-by-the-way-it-takes.md).
 
 ## Why
 

@@ -83,6 +83,7 @@
 #include <jettison/audio/LightSounds.h>
 #include <jettison/audio/Rooms.h>
 #include <jettison/audio/SoundRanks.h>
+#include <jettison/audio/SurfaceSounds.h>
 
 namespace Jettison::App
 {
@@ -1675,6 +1676,7 @@ void Application::InitResources()
 	Audio::RegisterTypes();
 	Audio::RegisterDuckRules();
 	Audio::RegisterSoundRanks();
+	Audio::RegisterSurfaceSounds();
 	Audio::RegisterRooms();
 	RegisterModTypes();
 	m_registrationClosed.emplace();
@@ -1827,7 +1829,10 @@ void Application::InitAudio()
 	    Audio::kDuckRuleDirectory, Serialise::FormatVersion{Audio::kDuckRuleVersion});
 	mixRules.Load<Audio::SoundRanks>(
 	    Audio::kSoundRanksDirectory, Serialise::FormatVersion{Audio::kSoundRanksVersion});
+	mixRules.Load<Audio::SurfaceSound>(
+	    Audio::kSurfaceSoundDirectory, Serialise::FormatVersion{Audio::kSurfaceSoundVersion});
 	options.duckRules = Audio::DuckRules(mixRules);
+	options.surfaces = Audio::SurfaceSoundsOf(mixRules);
 	options.soundRanks = Audio::SoundRankSetsOf(mixRules);
 	m_pAudio = std::make_unique<Audio::AudioSystem>(m_assets, options);
 	TakeLevelRanks();
@@ -1860,6 +1865,7 @@ void Application::InitAudio()
 	m_rooms.emplace(*m_soundDefinitions, m_pResources.get());
 	m_pAudio->SetRoomWays([this](const glm::dvec3 &sound, std::uint64_t before)
 	                      { return m_rooms->WayFrom(sound, before); });
+	m_pAudio->SetSoundWays([this](const glm::dvec3 &sound) { return m_rooms->WayOf(sound); });
 	m_pAudio->SetObstruction(
 	    [this](const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter)
 	    { return SoundObstructed(listener, sound, emitter); });
@@ -1876,16 +1882,18 @@ void Application::InitAudio()
 }
 
 
-bool Application::SoundObstructed(
+std::optional<std::string_view> Application::SoundObstructed(
     const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter) const
 {
 	const std::optional<PickSpace> space = m_pPicker ? m_pGame->PickIn(*this) : std::nullopt;
-	return space && Obstruction{*m_pPicker,
-	                            m_simStepper->Previous(),
-	                            m_simStepper->Current(),
-	                            m_simStepper->Alpha(),
-	                            space->frame,
-	                            m_listenerBody}(listener, sound, emitter);
+	if (!space)
+		return std::nullopt;
+	return Obstruction{*m_pPicker,
+	                   m_simStepper->Previous(),
+	                   m_simStepper->Current(),
+	                   m_simStepper->Alpha(),
+	                   space->frame,
+	                   m_listenerBody}(listener, sound, emitter);
 }
 
 

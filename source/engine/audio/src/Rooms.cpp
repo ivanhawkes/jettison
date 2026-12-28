@@ -373,15 +373,13 @@ void Rooms::HangDoors()
 	for (const RoomBox &found : m_found.doors)
 	{
 		const Cuboid shape = CuboidOf(found.world);
-		if (!(found.open > 0.0f) || !std::isfinite(shape.reach) ||
-		    !(shape.half.x * shape.half.y * shape.half.z > 0.0))
+		if (!std::isfinite(shape.reach) || !(shape.half.x * shape.half.y * shape.half.z > 0.0))
 			continue;
 		int through = 0;
 		for (int axis = 1; axis < 3; ++axis)
 			if (shape.half[axis] < shape.half[through])
 				through = axis;
-		HangDoor(
-		    shape, shape.axes[through], double{found.open}, RoomBeyond(shape, -shape.axes[through]));
+		HangDoor(shape, through, 1.0, double{found.open}, RoomBeyond(shape, -shape.axes[through]));
 	}
 	for (const RoomBox &found : m_found.rooms)
 	{
@@ -393,26 +391,47 @@ void Rooms::HangDoors()
 		for (const std::string &mouth : found.pRoom->mouths)
 		{
 			const int axis = mouth[1] - 'x';
-			const glm::dvec3 out = box->shape.axes[axis] * (mouth[0] == '-' ? -1.0 : 1.0);
+			const double way = mouth[0] == '-' ? -1.0 : 1.0;
 			Cuboid side = box->shape;
-			side.middle += out * side.half[axis];
+			side.middle += side.axes[axis] * way * side.half[axis];
 			side.half[axis] = 0.0;
-			HangDoor(side, out, 1.0, box->room);
+			HangDoor(side, axis, way, 1.0, box->room);
 		}
 	}
+	m_doorsOf.clear();
+	for (std::size_t door = 0; door < m_doors.size(); ++door)
+		if (m_doors[door].area > 0.0)
+			for (const std::size_t room : m_doors[door].rooms)
+				m_doorsOf.emplace_back(room, door);
+	std::ranges::sort(m_doorsOf);
 }
 
 
-// An opening that far open, the way through it, and the room it leads from.
-void Rooms::HangDoor(const Cuboid &shape, const glm::dvec3 &out, double open, std::size_t from)
+// An opening that far open, the way through it by the axis that is along, and the room it leads from.
+void Rooms::HangDoor(const Cuboid &shape, int through, double way, double open, std::size_t from)
 {
+	const glm::dvec3 out = shape.axes[through] * way;
 	const std::size_t to = RoomBeyond(shape, out);
 	if (from == to)
 		return;
 	glm::dvec3 half = shape.half;
 	std::ranges::sort(&half.x, &half.x + 3);
 	const double area = 4.0 * half.y * half.z * open;
-	m_doors.push_back({shape, area, FarthestThrough(area), {from, to}});
+	const int along = (through + 1) % 3;
+	const int up = (through + 2) % 3;
+	m_doors.push_back(
+	    {shape,
+	     area,
+	     FarthestThrough(area),
+	     {from, to},
+	     {shape.middle,
+	      {shape.axes[along], shape.axes[up], out},
+	      {shape.half[along], shape.half[up], shape.half[through]},
+	      glm::length(glm::dvec2{shape.half[along], shape.half[up]}),
+	      std::log(open)}});
+	for (const std::size_t room : {from, to})
+		if (room != kOpen)
+			m_rooms[room].walled = true;
 }
 
 
@@ -469,7 +488,7 @@ void Rooms::HoldAt(const glm::dvec3 &place)
 
 	for (const Door &door : m_doors)
 	{
-		if (!door.shape.Near(place, door.farthest))
+		if (door.area == 0.0 || !door.shape.Near(place, door.farthest))
 			continue;
 		const double through =
 		    ThroughOpening(door.area, glm::distance(place, door.shape.Nearest(place)));
@@ -518,6 +537,9 @@ std::span<const HeardRoom> Rooms::At(const entt::registry &scene, const glm::dve
 	LayBoxes(scene);
 	JoinRooms();
 	HangDoors();
+	m_place = place;
+	m_placeRoom = WalledRoomAt(place);
+	m_legsFound = false;
 	HoldAt(place);
 	std::swap(m_heard, m_before);
 	m_heard.clear();

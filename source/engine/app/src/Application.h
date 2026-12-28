@@ -194,9 +194,9 @@ class Application final : private Shell
 	    const entt::registry &registry, const glm::dvec3 &listener,
 	    std::span<const Audio::HeardRoom> rooms);
 
-	// Whether something stands before a sound (Obstruction), in the frame the game picks in: nothing
-	// does for a game that picks in none.
-	bool SoundObstructed(
+	// What stands before a sound (Obstruction), in the frame the game picks in: nothing does for a game
+	// that picks in none.
+	std::optional<std::string_view> SoundObstructed(
 	    const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter) const;
 
 	// A bus's volume, or the rooms', from the settings, or 1 when they name none.

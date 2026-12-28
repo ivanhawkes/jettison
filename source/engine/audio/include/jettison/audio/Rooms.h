@@ -105,6 +105,12 @@ class Rooms
 	// a door letting in what it lets out.
 	std::optional<RoomWay> WayFrom(const glm::dvec3 &sound, std::uint64_t before);
 
+	// How a sound at a place comes to where the listener last was (SoundWays), by the shortest way
+	// through the doors between, or two much alike. None for one in the same room, or both out of
+	// doors, and of a room with no door, which has no walls to be behind. Each number goes over into
+	// the next with no step as either goes from place to place or a door moves.
+	std::optional<SoundWay> WayOf(const glm::dvec3 &sound);
+
   private:
 	using Sound = std::map<std::string, RoomSound, std::less<>>::const_iterator;
 
@@ -138,6 +144,33 @@ class Rooms
 	{
 		std::uint64_t id;
 		Sound sound;
+
+		// Whether it has a door, open or shut, and so walls.
+		bool walled{false};
+	};
+
+	// The hole a door or a mouth is, flat, in its middle.
+	struct Opening
+	{
+		glm::dvec3 middle{0.0};
+
+		// Along it, up it and out by it, from the first room to the second; and how far its box goes
+		// each way.
+		glm::dmat3 axes{1.0};
+		glm::dvec3 half{0.0};
+
+		// From its middle to a corner.
+		double reach{0.0};
+
+		// The natural logarithm of how far open it is.
+		double logOpen{0.0};
+
+		glm::dvec3 Within(const glm::dvec3 &place) const;
+
+		// Where in it the shortest way from the one place to the other goes by.
+		glm::dvec3 Crossing(const glm::dvec3 &from, const glm::dvec3 &to) const;
+
+		double Distance(const glm::dvec3 &place) const;
 	};
 
 	// The rooms it leads between, by their places in m_rooms, or kOpen.
@@ -149,6 +182,7 @@ class Rooms
 		// How many metres off it can be heard through.
 		double farthest;
 		std::array<std::size_t, 2> rooms;
+		Opening opening;
 	};
 	static constexpr std::size_t kOpen = std::numeric_limits<std::size_t>::max();
 
@@ -162,6 +196,35 @@ class Rooms
 		float Gain() const;
 	};
 
+	// The ways kept by each door, each with another first door: where two or three are as short, one
+	// gives over to the next.
+	static constexpr std::size_t kLegsADoor = 3;
+
+	// A way from the listener through some doors, the last of which leads into the room it is to.
+	struct Leg
+	{
+		std::size_t door;
+		std::size_t to;
+
+		// The first door of the way, and the leg before this one, kOpen for none.
+		std::size_t first;
+		std::size_t before;
+		std::size_t doors;
+
+		// How long the way is by the doors' middles, a door that is partly shut counting for more; and
+		// what it is at least, however it goes through them.
+		double length;
+		double least;
+	};
+
+	// A sound's way by a leg: SoundWay's numbers, and its length with what its doors' being partly shut
+	// counts for.
+	struct Tried
+	{
+		SoundWay way;
+		double length{0.0};
+	};
+
 	static Cuboid CuboidOf(const glm::dmat4 &world);
 	static bool Meet(const Cuboid &a, const Cuboid &b);
 	void LookForModels(const entt::registry &scene);
@@ -169,10 +232,13 @@ class Rooms
 	void LayBoxes(const entt::registry &scene);
 	void JoinRooms();
 	void HangDoors();
-	void HangDoor(const Cuboid &shape, const glm::dvec3 &out, double open, std::size_t from);
+	void HangDoor(const Cuboid &shape, int through, double way, double open, std::size_t from);
 	std::size_t RoomBeyond(const Cuboid &door, const glm::dvec3 &out) const;
 	void HoldAt(const glm::dvec3 &place);
 	glm::dvec3 NearestIn(std::size_t room, const glm::dvec3 &place) const;
+	std::size_t WalledRoomAt(const glm::dvec3 &place) const;
+	void FindLegs();
+	Tried Try(const Leg &leg, const glm::dvec3 &sound) const;
 
 	std::map<std::string, RoomSound, std::less<>> m_sounds;
 	std::set<std::string, std::less<>> m_unknown;
@@ -199,6 +265,24 @@ class Rooms
 		glm::dvec3 place;
 	};
 	std::vector<Listened> m_listened;
+
+	// Where the listener is, and the ways from there, by the room each is to, worked out as the first
+	// sound of the frame asks.
+	glm::dvec3 m_place{0.0};
+	std::size_t m_placeRoom{kOpen};
+	bool m_legsFound{false};
+	std::vector<Leg> m_legs;
+	std::vector<std::pair<std::size_t, std::size_t>> m_legsTo;
+
+	// Every open door by each room it is of; and, for their storage, the ways still to be gone, the
+	// first doors of those there are by each door, and the legs to a sound's room, each with the least
+	// it can be.
+	std::vector<std::pair<std::size_t, std::size_t>> m_doorsOf;
+	std::vector<Leg> m_tryable;
+	std::vector<std::pair<double, std::size_t>> m_ahead;
+	std::vector<std::array<std::size_t, kLegsADoor>> m_firsts;
+	std::vector<std::pair<double, std::size_t>> m_bounds;
+	std::vector<Tried> m_tried;
 
 	// By room, of the place last asked of. The rest are kept for their storage.
 	std::vector<Hold> m_holds;

@@ -2905,7 +2905,7 @@ TEST_CASE("Audio: what stands before a sound muffles it, asked of a few sounds a
 		    CHECK(listener.x == 5.0);
 		    CHECK(emitter == entt::entity{static_cast<std::uint32_t>(-sound.z)});
 		    asked.push_back(-sound.z);
-		    return false;
+		    return std::nullopt;
 	    });
 
 	// Ten sounds, the farthest started first; one that nothing occludes, and one at rest.
@@ -2952,7 +2952,7 @@ TEST_CASE("Audio: what stands before a sound muffles it, asked of a few sounds a
 	    [&](const glm::dvec3 &, const glm::dvec3 &sound, entt::entity)
 	    {
 		    asked.push_back(-sound.z);
-		    return wall;
+		    return wall ? std::optional{std::string_view{}} : std::nullopt;
 	    });
 	std::vector<Audio::SourceHandle> sources;
 	for (const double distance : {60.0, 10.0, 50.0, 30.0, 20.0, 40.0})
@@ -3217,7 +3217,7 @@ TEST_CASE("Audio: an entity's sound is as fast as the proxy it is under, and a v
 	    [&](const glm::dvec3 &, const glm::dvec3 &, entt::entity emitter)
 	    {
 		    asked = emitter;
-		    return false;
+		    return std::nullopt;
 	    });
 	sound.bus = Bus::Voice;
 	hear();
@@ -3247,8 +3247,9 @@ layers: [{sound: tone.wav, fullPitch: 2.0}, {sound: tone.wav, restVolume: 1.0, f
 	auto &proxy = registry.emplace<Scene::SimProxyComponent>(ship);
 	registry.emplace<Scene::WorldTransformComponent>(ship);
 	int frame = 0;
-	audio.SetObstruction([&](const glm::dvec3 &, const glm::dvec3 &, entt::entity)
-	                     { return frame % 20 < 10; });
+	audio.SetObstruction(
+	    [&](const glm::dvec3 &, const glm::dvec3 &, entt::entity)
+	    { return frame % 20 < 10 ? std::optional{std::string_view{}} : std::nullopt; });
 	for (; frame < 200; ++frame)
 	{
 		// Gone and back, so its sounds are made, faded out and let go of as the device mixes too; and

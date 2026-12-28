@@ -1,0 +1,4 @@
+# A sheet of steel, as a container or a hull has: it lets the most by. How much quieter and how muffled a sound is behind it (docs/audio.md, "Through the wall").
+version: 1
+wallDecibels: 25
+wallMuffle: 0.8

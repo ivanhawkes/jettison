@@ -103,6 +103,8 @@ Two rooms with a door between ring as one with a bend in its decay: quick, then 
 
 ### The way it takes
 
+[Built](audio.md#the-way-it-takes) by J185: the shortest way, the last door, the turns, and what a wall's surface lets through as one number and a muffle, not three bands. The several rays for the last metres are not.
+
 A sound in another room should come from the door. Over the graph of rooms and doors a shortest path is a handful of steps, so 40 sounds cost next to nothing (inferred). The sound is then placed at the last door,
 as far off as the whole way is long, and muffled by how sharply it turns.
 
@@ -232,7 +234,7 @@ Each is a card of [its epic](kanban/00-epics/audio-and-animation/p4-ep-j180-envi
 | 2b | [The sounds that matter, first](kanban/01-to-do/audio-and-animation/p4-ft-j191-the-sounds-that-matter-first.md) | Rests what the second card would still mix, when there is too much. Added after this was written |
 | 3 | [A smoother ring of three bands](kanban/03-done/audio-and-animation/p4-ft-j183-a-smoother-ring-of-three-bands.md) | Tried, cheap, and it brings the module and its measures |
 | 4 | [Air and echoes outdoors](kanban/03-done/audio-and-animation/p4-ft-j184-air-and-echoes-outdoors.md) | One number for each sound, and a few delays |
-| 5 | [Sound by the way it takes](kanban/01-to-do/audio-and-animation/p4-ft-j185-sound-by-the-way-it-takes.md) | Stands on the doors |
+| 5 | [Sound by the way it takes](kanban/02-in-progress/audio-and-animation/p4-ft-j185-sound-by-the-way-it-takes.md) | Stands on the doors |
 | 6 | [First reflections from the walls](kanban/01-to-do/audio-and-animation/p4-ft-j186-first-reflections-from-the-walls.md) | Subtle, and dearer than the ring |
 | 7 | [Rooms' numbers from their surfaces](kanban/01-to-do/audio-and-animation/p4-ft-j187-rooms-numbers-from-their-surfaces.md) | Saves handwork once there are many rooms |
 | 8 | [The sound of a place at its best](kanban/01-to-do/audio-and-animation/p6-ft-j188-the-sound-of-a-place-at-its-best.md) | Only if it is heard |

@@ -1,0 +1,4 @@
+# Gravel, and the bank of earth under it. How much quieter and how muffled a sound is behind it (docs/audio.md, "Through the wall").
+version: 1
+wallDecibels: 55
+wallMuffle: 1

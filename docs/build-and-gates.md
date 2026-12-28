@@ -1040,10 +1040,11 @@ build/clang-release/source/engine/net/jettison_net_tests --no-skip -tc='Records 
 ```
 
 And the ranks of sounds: an update of 1,000 that could all be heard, and 10 ms of their mix, with ranks and without, each the least of 1,000
-([audio](audio.md#the-sounds-that-matter-first)).
+([audio](audio.md#the-sounds-that-matter-first)). And [the ways](audio.md#the-way-it-takes) of 64 sounds through a level of 30 rooms.
 
 ```bash
 build/clang-release/source/engine/audio/jettison_audio_tests --no-skip -tc='Ranks benchmark*'
+build/clang-release/source/engine/audio/jettison_audio_tests --no-skip -tc='Ways benchmark*'
 ```
 
 ## Profiling

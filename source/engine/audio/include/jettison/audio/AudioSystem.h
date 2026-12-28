@@ -180,6 +180,39 @@ struct RoomWay
 	float within{0.0f};
 };
 
+// How a sound in another room than the listener's comes to them: by doors, and through the wall.
+struct SoundWay
+{
+	// From the listener to where it is heard from, the last door: a unit vector, but shorter where it
+	// comes by two doors alike, which is between them. By no door, the sound's own side.
+	glm::dvec3 toward{0.0};
+
+	// How long the way is, and by how much it turns in all, in radians.
+	double metres{0.0};
+	double turn{0.0};
+
+	// How far open the doors on it are, together, from 0, for none or a shut one, to 1. One is as open
+	// as it could be to whoever stands in it.
+	double open{0.0};
+
+	// Where in the last door it comes by, and a little in from the frame: what stands before that
+	// stands before the sound.
+	glm::dvec3 door{0.0};
+};
+
+// Finds how a sound at a place comes to the listener (Rooms::WayOf): none for one in the same room,
+// which comes straight.
+using SoundWays = std::function<std::optional<SoundWay>(const glm::dvec3 &sound)>;
+
+// What a wall of a surface lets through (Physics::SurfaceOf names it): a definition
+// (audio/SurfaceSounds.h). As it starts, one no definition is of: a partition of bricks.
+struct SurfaceSound
+{
+	// How much quieter a sound is behind it, in decibels, and how muffled, from 0 to 1.
+	float wallDecibels{30.0f};
+	float wallMuffle{1.0f};
+};
+
 // Finds a sound's room from its place and the id of the room it was in before, 0 for none, which it
 // keeps between two that are much alike. None for a sound that rings in none of them.
 using RoomWays = std::function<std::optional<RoomWay>(const glm::dvec3 &sound, std::uint64_t before)>;
@@ -197,6 +230,9 @@ struct AudioOptions
 	// asked for (AudioSystem::SetLevelRanks, AskForRanks), and until then every sound is mixed as it
 	// is, to the bit.
 	SoundRankSets soundRanks{};
+
+	// By the surface's name, as SurfaceSoundsOf reads them.
+	std::map<std::string, SurfaceSound, std::less<>> surfaces{};
 };
 
 // Counts since the system was made but where one says otherwise, for the tests and the smoke test.
@@ -208,7 +244,8 @@ struct AudioCounters
 	// Sounds that could not be played: a file missing or one miniaudio cannot decode.
 	std::uint64_t failed{0};
 
-	// Times what stands before a sound was asked (SetObstruction): a ray each, in the shell.
+	// Times what stands before a sound, or its door, was asked (SetObstruction): a ray each, in the
+	// shell.
 	std::uint64_t obstructionsAsked{0};
 
 	// Sounds that ring in a room now (SetRooms).
@@ -272,11 +309,12 @@ struct RankedSound
 // The most sounds asked about in an Update, whatever the number playing (SetObstruction).
 inline constexpr std::size_t kObstructionsAnUpdate = 4;
 
-// Whether something stands between the listener and a sound, both in the frame, other than the body of
-// the entity the sound comes from, null for none said. The world's own answer, a ray through its bodies
-// in the shell (App::Obstruction), so audio knows nothing of physics.
-using Obstructed =
-    std::function<bool(const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter)>;
+// What stands between the listener and a sound, both in the frame, other than the body of the entity
+// the sound comes from, null for none said: the surface it is of, empty where that is not said, or none
+// for nothing. The world's own answer, a ray through its bodies in the shell (App::Obstruction), so
+// audio knows nothing of physics. The name is read before anything else is called.
+using Obstructed = std::function<std::optional<std::string_view>(
+    const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter)>;
 
 // What a streamed sound plays (AudioSystem::PlayStream), fed as it plays: a film's sound. Read on
 // miniaudio's mixing thread, which it must not hold up.
@@ -427,6 +465,12 @@ class AudioSystem
 	// Update.
 	void SetRoomWays(RoomWays ways);
 
+	// What says how a sound in another room than the listener's comes to them (Rooms::WayOf): from the
+	// door it comes by, as far off as its way is long, and duller the more that turns; or through the
+	// wall, by what the wall is of, where that is louder. With none, as the system starts, each comes
+	// straight. Called on the main thread, as a sound is placed and in Update, one at rest in its turn.
+	void SetSoundWays(SoundWays ways);
+
 	// The air every positioned sound comes through, which takes its highs by how far off it is; none,
 	// as the system starts and as in a vacuum, takes nothing. A sound within some metres is as it was.
 	void SetAir(const std::optional<Acoustics::AirState> &air);
@@ -479,8 +523,10 @@ class AudioSystem
 	std::vector<RankedSound> Ranked() const;
 
 	// What says whether something stands before a sound; none, as the system starts, and nothing does.
-	// Each Update asks it about kObstructionsAnUpdate sounds at most, of those with an occlusion that
-	// are playing: every one in turn, the nearest first. Called on the main thread, from Update alone.
+	// Each Update asks it kObstructionsAnUpdate times at most, about the sounds playing that have an
+	// occlusion or come from another room: every one in turn, the nearest first. Of one from another
+	// room it is asked by turns what the wall between is of, and what stands before the door. Called on
+	// the main thread, from Update alone.
 	void SetObstruction(Obstructed obstructed);
 
 	bool IsPlaying(SourceHandle source) const;

@@ -7,6 +7,7 @@ How to make a place ring as it should, and be heard through its doors, with noth
 - **A room is a box.** Whoever is in it, and every sound in it, rings as that room does. Where there is no box nothing rings, so the open air needs nothing.
 - **A door is a box** in the wall between two rooms, or between a room and the outside. A room is heard from outside it through its doors and no other way,
   louder the larger the door, the further it is open and the nearer one stands.
+- **A sound comes by the doors too.** A voice in the next room is heard from the door between, and hardly through the wall. Two doors on, it is heard from the last of them.
 - **An opening that never shuts**, a cave's mouth or a hole in a wall, is a door that nobody shuts.
 - **You draw no links.** A door joins the rooms it stands between, and where two ships dock, their hatches join by themselves.
 
@@ -77,6 +78,10 @@ scene.get_or_emplace<Scene::DoorsComponent>(ship).open["hatch"] = 0.3f;
 | --- | --- |
 | Nothing rings | No `defs/rooms` file has that name: the log says so once. Or the empty has something under it |
 | The box is not where the cube is, or not its size | The scale was applied, or the empty's Size is not 1 m |
-| A room is not heard through its door | The door stops short of the room, or both its sides are in one room, or it is wider through the wall than across. A room two doors away is not heard yet |
+| A room is not heard through its door | The door stops short of the room, or both its sides are in one room, or it is wider through the wall than across. A room two doors away is not heard to ring, only what sounds in it |
+| A voice in the same room is faint, and from the wrong side | It, or the listener, is outside every box by more than a hand: the box stops short of the wall |
+| A voice in the next room comes straight through the wall | The room has no door. One with no door is taken to be a place with no walls, such as a wood |
+| A place in the open is as if walled in | It has a door, or a mouth on some of its sides only. Give it none, or `mouths` on every open side |
+| Too much, or too little, comes through a wall | `wallDecibels` in the `defs/surfaces` file of what the wall's collision is of ([what it takes](audio.md#through-the-wall)) |
 | A door stays open | The game opens it by another name: the log says so once |
 | A room is heard through a wall | Its box sticks out through the wall |

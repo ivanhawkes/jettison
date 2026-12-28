@@ -29,6 +29,7 @@ sees it: it raises events, and presentation decides what the player hears
 | Muffled | Quieter and duller, by an amount from 0 to 1: a sound's or a bus's, set by a game, or a sound's while something stands before it ([muffling and occlusion](#muffling-and-occlusion)). |
 | Room | A place that rings: a box in the scene (`Scene::RoomComponent`) or a model's empty, and a definition of how it sounds (`Audio::RoomSound`, under `defs/rooms`) ([rooms](#rooms)). |
 | Door | An opening a room is heard through from outside it (`Scene::DoorComponent`, or a model's empty), open by 0 to 1 as a game says ([doors](#doors)). |
+| Way | How a sound in another room comes to the listener, by the doors between or through the wall (`Audio::SoundWay`) ([the way it takes](#the-way-it-takes)). |
 | Output | Where the mix goes (`Audio::Output`): the playback device, miniaudio's null backend, or none. |
 
 ## How it works
@@ -178,7 +179,7 @@ Which to use is the author's to say, for clearer is not always better. In a figh
 Nothing raises a sound, so what stands out does by what the rest goes down.
 `SoundRankSetsOf` reads them, refusing by name one called `none`, one of no buses, with master among them, of no ranks or a rank of no places, or with a number no mix can follow.
 
-**How much a sound matters** is how loud it is where the listener is, as resting works it out, and what the game says over that, in decibels. What stands before it and its ring are left out of it.
+**How much a sound matters** is how loud it is where the listener is, as resting works it out, and what the game says over that, in decibels. One in another room counts as [its way](#the-way-it-takes) has it heard, its dullness too. What stands before it and its ring are left out of it.
 
 - **What it is**: `matters` in an [event sound](#event-sounds) or a [driven one](#driven-sounds), 0 unless it says.
 - **What the game says now**: an `Audio::MattersComponent` on a presentation entity, which holds for all that is heard from it and from what is under it. A loop follows it each frame; a sound that is played once takes it as it starts. In code it is `AudioSystem::SetMatters`.
@@ -276,20 +277,20 @@ between each positioned sound and its bus, and between each bus and master, sinc
 is set by writing coefficients its mix reads unguarded; the node's one shared value is an atomic.
 
 The amount is the greater of what a game sets (`SetMuffle`) and, while something stands between the
-sound and the listener, the sound's **occlusion** (`SetOcclusion`, from 0 to 1). `SetBusMuffle` muffles
+sound and the listener, the sound's **occlusion** (`SetOcclusion`, from 0 to 1); and, for one in another room, what [its way](#the-way-it-takes) makes it. `SetBusMuffle` muffles
 everything on a bus, over that. A flat sound has no filter of its own, only its bus's.
 
 What stands before a sound is asked of an `Audio::Obstructed` the system is given (`SetObstruction`), so audio
 knows nothing of physics. An `Update` asks about four sounds at most (`kObstructionsAnUpdate`), whatever is
 playing: each with an occlusion once before any is asked again, the nearest first, and a new one before all. With
 n such sounds each is asked every n/4 frames, so forty are each asked six times a second at 60 frames, under
-the ease. `AudioCounters::obstructionsAsked` counts them.
+the ease. `AudioCounters::obstructionsAsked` counts them. Of a sound in another room it is asked what stands before the door it comes by, and by turns what the [wall](#through-the-wall) between is of.
 
 The shell's answer is `App::Obstruction`: one ray from the listener to a decimetre short of the sound, against the
 bodies as the frame draws them (`Physics::SnapshotPicker`, [picking](physics.md#picking)), so it reads no
 simulation state. The first body it meets stands before the sound, however small, unless it is the one
 the sound comes from; the body the listener's camera is carried by is passed through, and sensors are
-none. It casts in the frame the game picks in (`Game::PickIn`), and a game that picks in none has
+none. It gives the [surface](physics.md#surfaces) of what it met. It casts in the frame the game picks in (`Game::PickIn`), and a game that picks in none has
 no occlusion. A ray is tested against every body of the frame, so the cost of a frame is at most four times the
 bodies, in ray tests.
 
@@ -336,7 +337,32 @@ its box that stand open, as a cave's does.
 - **A sound outside** rings within by the same law, so a shot before a hangar's door is heard to be before a hangar.
 - **A game opens a door** by its name on the model's entity (`Scene::DoorsComponent`), and a scene's own by the empty name. That is not saved: a game says it again after a load. A name the model has not is logged once.
   A door onto a vacuum is the game's to keep shut.
-- **A room two doors off** is silent until [sound goes by the way it takes](kanban/01-to-do/audio-and-animation/p4-ft-j185-sound-by-the-way-it-takes.md).
+- **A room two doors off** does not ring where the listener is. What sounds in it is heard, by [the way it takes](#the-way-it-takes), and rings in the room between.
+
+<a id="the-way-it-takes"></a>**The way it takes.** A sound in another room than the listener's is heard from the door it comes by, and not through the wall (`Rooms::WayOf`, `AudioSystem::SetSoundWays`). One in the same room, or out of doors with the listener,
+comes straight, as does all of it where no room has a door: the mix is then to the bit what it is with no ways asked.
+
+- **The shortest way** through the open doors, eight at most, is pulled tight like a string from the sound to the listener. The sound is placed in the last door, as far off as the string is long, and its air and its [falloff](#sources) go by that length.
+- **It is duller the more the way turns**: by 0.6 of wholly [muffled](#muffling-and-occlusion) for each right angle, and 0.9 at most.
+- **A door partly shut** lets by as much as it is open, a linear gain, and counts as a longer way. To whoever comes up to it, it is as good as open.
+- **Two ways within 1.5 m of one another** are both heard, less of the longer, so that one gives over to the other as the listener walks: the sound goes across from the one door to the other in about a metre.
+- **There is no step anywhere.** Which side of a door a place is on goes by the door's middle, and there the way by it is the straight line. So each of a way's numbers goes over into the next: as either goes through a door, comes into line with it, or goes from one door's
+  side to another's. The suite holds them to it at every millimetre of such walks, and the mix to no rougher than the tone it plays.
+- **What rings** goes by [doors](#doors) as before, and a sound's ring is not muffled by its way.
+
+<a id="through-the-wall"></a>**Through the wall** a little is heard as well, from the sound's own side. It has the sound's place only where it is louder than what comes by the door, as with the door shut. How much is the
+[surface](physics.md#surfaces)'s that the ray to the sound meets first, a definition by its name (`Audio::SurfaceSound`, under `defs/surfaces`), and 30 decibels, wholly muffled, for one with none or where no ray is cast. The ground sample has one for each of its own, `metal.yaml`:
+
+```yaml
+version: 1
+wallDecibels: 25   # how much quieter a sound is behind it, 0 to 120
+wallMuffle: 0.8    # and how muffled, 0 to 1
+```
+
+**Where a room is**, for this, is its boxes and nothing round them but a hand's breadth, 0.25 m: its `edge` is its ring's alone. The smallest box has the place. **A room with no door has no walls**: it is a place that rings, a wood or a yard, and what sounds in it comes straight.
+
+**What it costs** (3900X, Release, 2026-12-29, rough: other work was running), for 64 sounds in a level of 30 rooms with 50 doors, by the suite's [benchmark](build-and-gates.md#benchmark): 12 µs of the main thread for a frame with all of them in the
+listener's room, 57 with all in the next, and 280 with them all over the level, 4 µs each. Mixing 10 ms of them takes 190 µs, not 45, nearly all of it the muffling, which a sound behind a wall was given before. Nothing is allocated or searched on the mixer's thread, which reads one number more for each sound.
 
 **Three rooms are heard at once** at most (`kRoomsHeard`), the loudest where the listener is, each with a reverb of its own; one is kept until another is 3 dB louder. Two that share the listener cross by equal power,
 so neither dips. A reverb is a room's until it is no longer heard, and is only then set up for another: none is altered as it rings, which would
@@ -820,7 +846,7 @@ scene.emplace_or_replace<Scene::CameraPoseComponent>(
 
 ### In the shell
 
-The shell makes the audio system at start-up with the content's duck rules, sets each bus and the rooms from the settings (`audio.master`,
+The shell makes the audio system at start-up with the content's duck rules, sound ranks and surfaces, sets each bus and the rooms from the settings (`audio.master`,
 `audio.music`, ..., `audio.rooms` in the config's user layer, 1 when unset), and plays `audio/music/drift.flac`
 if the content has it, as the test content does. These console commands drive it:
 
@@ -838,15 +864,19 @@ say guide audio/voice/hail.wav   # the scene's entity of that id says a line, it
 ## Limits and open work
 
 - An event's sound placed by `at` has what its definition says it [matters](#the-sounds-that-matter-first) and nothing of its entity's: it names the simulation's, and what matters is said of presentation's.
-- One ray decides whether a sound is occluded, by any body: a crate as a wall, and no sound bends round a
-  corner; the ease alone softens it. The layers of a driven sound are asked about apart.
+- One ray decides whether a sound is occluded, by any body: a crate as a wall, and within a room no sound bends
+  round a corner; the ease alone softens it. The layers of a driven sound are asked about apart.
 - A sound that comes from inside a body it is not known to be part of (an authored entity in a building) is
   always behind it: such a one says `occlusion: 0`. So is every sound for a listener inside a convex body
   not its own, as a [pick](physics.md#picking) from there hits it at once.
 - A sound an event starts keeps the place it started from and has no velocity, so no Doppler. A turning body's
   parts have its centre's velocity, and a camera a sequence has hears no shift.
-- The cost of the muffling nodes in the mix, and of the rays, is not measured, only bounded and counted.
-- A sound in another room is placed where it is, not at the door it comes by, and what stands before it is a wall; only its ring comes from the door.
+- The cost of the rays is not measured, only bounded and counted. Muffling costs some 2 µs a sound for 10 ms of mix.
+- What a wall lets by is of the first body the ray meets, once, however many walls there are, and whatever stands before the first.
+- A way is straight from door to door: round a bend within one room, and round the outside of a building, it goes through the corner. What stands before the last door still muffles it.
+- A way's Doppler shift is that of the straight line.
+- Past eight doors a sound comes through the wall alone. A street of many open doors is one room to the search, which holds each of them against every other.
+- A sound at rest is asked its way every sixteenth `Update`, as its ring is, so one behind a door thrown open can come a quarter of a second late.
 - A sound rings in one room, so one in a doorway rings in the louder of the two and not in both.
 - Every box of a scene is held against every other of its sound each frame, and every door against every box: some 5 µs of the main thread for twenty of each and 50 for a hundred. Hundreds want a grid.
 - A model that comes into a scene of thousands is looked at within some frames (512 a frame), and its rooms are heard from then on.
@@ -888,6 +918,7 @@ The settled decisions on audio are in [decisions](decisions.md#audio).
 - `source/engine/audio/src/PitchResampler.h`: what the mixer pitches a sound with, miniaudio's own sums in less time.
 - `source/engine/audio/include/jettison/audio/Rooms.h`: the rooms' definitions, their doors, and what is heard of them where the listener is;
   `src/RoomNode.h`, the three heard in the mix.
+- `source/engine/audio/src/SoundWays.cpp`: the way a sound takes through the doors, `Rooms::WayOf`. `source/engine/audio/include/jettison/audio/SurfaceSounds.h`: what a wall of a surface lets by.
 - `source/engine/audio/include/jettison/audio/Echoes.h`: what answers round the listener; `src/EchoNode.h`, the two heard in the mix.
 - `source/engine/acoustics/include/jettison/acoustics/Air.h`: what air takes from a sound, and the filter that takes it.
 - `source/engine/acoustics/include/jettison/acoustics/Reverb.h`: how a room rings, with no mixer in it, and

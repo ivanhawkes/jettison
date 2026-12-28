@@ -4,6 +4,8 @@
 #include <glm/vec3.hpp>
 
 #include <cstdint>
+#include <optional>
+#include <string_view>
 
 namespace Jettison::Physics
 {
@@ -20,7 +22,8 @@ namespace Jettison::App
 // them: a ray from one to the other through the two newest snapshots (Physics::SnapshotPicker), which
 // reads no simulation state. Any body it meets first but the sound's own does, whatever its size, and
 // sensors none; the body the listener is in or follows is passed through. A sound within a decimetre
-// of a surface is on it, not behind it.
+// of a surface is on it, not behind it. It says the surface of what does, empty where its shape names
+// none, the picker's while it lives, or nothing where nothing does.
 //
 // Each asking is one ray, tested against every body of the frame.
 struct Obstruction
@@ -34,6 +37,7 @@ struct Obstruction
 	std::uint64_t frame;
 	entt::entity listenerBody;
 
-	bool operator()(const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter) const;
+	std::optional<std::string_view> operator()(
+	    const glm::dvec3 &listener, const glm::dvec3 &sound, entt::entity emitter) const;
 };
 } // namespace Jettison::App

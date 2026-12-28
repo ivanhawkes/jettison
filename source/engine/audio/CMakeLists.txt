@@ -24,6 +24,7 @@ jettison_add_module(audio
 		include/jettison/audio/Rooms.h
 		include/jettison/audio/SoundRanks.h
 		include/jettison/audio/SoundSources.h
+		include/jettison/audio/SurfaceSounds.h
 	SOURCES
 		src/AudioSystem.cpp
 		src/Decibels.h
@@ -44,6 +45,8 @@ jettison_add_module(audio
 		src/Rooms.cpp
 		src/SoundRanks.cpp
 		src/SoundSources.cpp
+		src/SoundWays.cpp
+		src/SurfaceSounds.cpp
 	TEST_LIBRARIES jettison_test_support
 	TESTS
 		tests/AudioTests.cpp

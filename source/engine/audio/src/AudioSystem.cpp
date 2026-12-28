@@ -23,6 +23,8 @@
 #include <cstring>
 #include <format>
 #include <limits>
+#include <map>
+#include <numbers>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -90,11 +92,30 @@ constexpr double kMaxDopplerPitch = 2.0;
 constexpr float kMuffledPass = 0.0876f;
 constexpr float kMuffledGain = 0.4f;
 
+// How muffled a sound is that comes round a corner, for each right angle its way turns in all, and at
+// most, however it winds: some 4 dB down and dull over 4 kHz for the first.
+constexpr float kMufflePerRightAngle = 0.6f;
+constexpr float kMostTurnMuffle = 0.9f;
+
+// How far a way turns before the wall is wholly between: less, and part of the sound still comes
+// straight by the door, 15 degrees.
+constexpr double kPastWall = std::numbers::pi / 12.0;
+
+// Of what comes by the door and what comes through the wall, the louder has the sound's place and its
+// dullness: all but by itself where it is 6 dB over the other, as the ear has it.
+constexpr double kLouderCounts = 4.0;
+
 // How long a sound takes to be wholly muffled, or clear again: long enough that something passing
 // between is a change in the sound rather than a gate.
 constexpr std::uint32_t kMuffleEaseMilliseconds = 250;
 constexpr float kMuffleStep =
     static_cast<float>(kMillisecondsPerSecond) / (kMixRate * kMuffleEaseMilliseconds);
+
+// How far what a sound's way lets by (MuffleNode::way) may go a sample: from none to all of it in 10
+// ms, as the mixer eases what its distance lets by.
+constexpr std::uint32_t kPassEaseMilliseconds = 10;
+constexpr float kPassStep =
+    static_cast<float>(kMillisecondsPerSecond) / (kMixRate * kPassEaseMilliseconds);
 
 // How a sound's share of the room (MuffleNode::send) eases: two thirds of the way in 10 ms, and
 // the least two shares are told apart by.
@@ -208,6 +229,13 @@ std::size_t BusIndex(Bus bus)
 float Share(float amount)
 {
 	return amount > 0.0f ? std::min(amount, 1.0f) : 0.0f;
+}
+
+
+// How much quieter a muffle by that much makes what it is dull with.
+float MuffledGain(float amount)
+{
+	return 1.0f - amount * (1.0f - kMuffledGain);
 }
 
 
@@ -762,7 +790,7 @@ struct MuffleNode
 			{
 				amount = std::clamp(to, amount - kMuffleStep, amount + kMuffleStep);
 				const float pass = 1.0f - amount * (1.0f - kMuffledPass);
-				const float gain = 1.0f - amount * (1.0f - kMuffledGain);
+				const float gain = MuffledGain(amount);
 				for (std::size_t channel = 0; channel < kMixChannels; ++channel)
 				{
 					held[channel] += pass * (in[frame + channel] - held[channel]);
@@ -775,6 +803,10 @@ struct MuffleNode
 	ma_node_base base{};
 	const ma_allocation_callbacks *pAllocation{nullptr};
 	std::atomic<float> target{0.0f};
+
+	// How loud its way lets it be heard beside what its distance and its muffle leave of it: not what
+	// it sends, which is of its own room.
+	std::atomic<float> way{1.0f};
 
 	// What its second output sends to a room: how loud beside the sound as it is before its distance
 	// has lowered it, how muffled, and whether the mix has eased that to none, so that it can be
@@ -807,12 +839,13 @@ struct MuffleNode
 	const std::atomic<const Acoustics::AirLosses *> *ppAir{nullptr};
 	EchoNode *pEchoes{nullptr};
 
-	// The mix thread's: how muffled it is and what it sends, now. The first mix takes the targets at
-	// once. The last the distance let through is 0 for not known.
+	// The mix thread's: how muffled it is, what its way lets by and what it sends, now. The first mix
+	// takes the targets at once. The last the distance let through is 0 for not known.
 	bool mixed{false};
 	Acoustics::AirFilter air;
 	Filter heard;
 	Filter rung;
+	float passed{1.0f};
 	float sent{0.0f};
 	float let{0.0f};
 
@@ -840,6 +873,7 @@ struct MuffleNode
 		{
 			self.sent = self.send.load(std::memory_order_relaxed) * ducked;
 			self.heard.amount = to;
+			self.passed = self.way.load(std::memory_order_relaxed);
 			self.rung.amount = self.sendMuffle.load(std::memory_order_relaxed);
 			for (Echo &echo : self.echoes)
 				echo.now = echo.level.load(std::memory_order_relaxed) * ducked;
@@ -854,6 +888,7 @@ struct MuffleNode
 		}
 		else
 			self.heard.Process(in, out, to);
+		self.PassBy(out, self.way.load(std::memory_order_relaxed));
 
 		// The distance's gain is undone in what rings and comes back, as it went over these frames, and
 		// not by what the main thread takes it for: a sound that comes near at a cut would ring as loud
@@ -869,6 +904,21 @@ struct MuffleNode
 		self.Send(in, {ppOut[1], in.size()}, sends, letBefore);
 		if (echoes)
 			self.Answer(in, ducked, letBefore);
+	}
+
+
+	void PassBy(std::span<float> out, float to)
+	{
+		if (passed == 1.0f && to == 1.0f)
+			return;
+		const std::size_t frames = out.size() / kMixChannels;
+		const float most = kPassStep * static_cast<float>(frames);
+		const float change = std::clamp(to - passed, -most, most);
+		const float step = change / static_cast<float>(frames);
+		for (std::size_t frame = 0; frame < frames; ++frame)
+			for (std::size_t channel = 0; channel < kMixChannels; ++channel)
+				out[frame * kMixChannels + channel] *= passed + step * static_cast<float>(frame + 1);
+		passed = change == to - passed ? to : passed + change;
 	}
 
 
@@ -990,6 +1040,17 @@ struct MuffleRelease
 
 using Muffle = std::unique_ptr<MuffleNode, MuffleRelease>;
 
+// How a sound comes from another room: which way, how far and how muffled it is heard to be, and how
+// loud beside what those leave of it; and the door it comes by, for what stands before that.
+struct Way
+{
+	glm::dvec3 toward{0.0};
+	float metres{0.0f};
+	float muffle{0.0f};
+	float level{1.0f};
+	std::optional<glm::dvec3> door;
+};
+
 struct Source
 {
 	// miniaudio keeps pointers into a sound, so each has an address of its own.
@@ -1025,6 +1086,11 @@ struct Source
 	bool occluded{false};
 	std::uint64_t round{0};
 	entt::entity emitter{entt::null};
+
+	// How it comes from another room, as it was last asked, none for straight; and what the wall
+	// between is of.
+	std::optional<Way> way;
+	SurfaceSound wall;
 
 	// How much of it rings in a room it was set to; the ring it is attached to, and the id of the room
 	// that was, 0 for none.
@@ -1075,9 +1141,12 @@ struct Source
 
 	void ApplyMuffle() const
 	{
-		if (pMuffle)
-			pMuffle->target.store(
-			    std::max(muffle, occluded ? occlusion : 0.0f), std::memory_order_relaxed);
+		if (!pMuffle)
+			return;
+		pMuffle->target.store(
+		    std::max({muffle, occluded ? occlusion : 0.0f, way ? way->muffle : 0.0f}),
+		    std::memory_order_relaxed);
+		pMuffle->way.store(way ? way->level : 1.0f, std::memory_order_relaxed);
 	}
 };
 
@@ -1156,6 +1225,7 @@ class AudioState
 		m_device = device;
 		m_sampleRate = ma_engine_get_sample_rate(&m_engine);
 		m_rankSets = options.soundRanks;
+		m_surfaces = options.surfaces;
 
 		for (const Bus bus : kBuses)
 		{
@@ -1589,14 +1659,67 @@ class AudioState
 	// world up, a plain vector, as it mixes.
 	void Place(Source &source)
 	{
-		const glm::dvec3 from = source.position - m_listenerPosition;
-		const glm::vec3 relative(m_listenerInverse * from);
+		const glm::vec3 relative = RelativeOf(source);
 		ma_sound_set_position(source.pSound.get(), relative.x, relative.y, relative.z);
 		ApplyVolume(source);
 		ma_sound_set_pitch(source.pSound.get(), PitchOf(source));
 		source.pMuffle->metres.store(DistanceOf(source), std::memory_order_relaxed);
+		source.ApplyMuffle();
 		SendToRooms(source);
 		SendToEchoes(source);
+	}
+
+
+	// Where a sound is heard from, in the listener's axes.
+	glm::vec3 RelativeOf(const Source &source) const
+	{
+		if (!source.way)
+			return glm::vec3{m_listenerInverse * (source.position - m_listenerPosition)};
+
+		// Between two doors it is less to each side than either, and what that leaves is ahead or
+		// behind: the mix is of two sides alone.
+		glm::dvec3 toward = m_listenerInverse * source.way->toward;
+		const double ahead = 1.0 - toward.x * toward.x - toward.y * toward.y;
+		toward.z = std::copysign(std::sqrt(std::max(ahead, 0.0)), toward.z);
+		return glm::vec3{toward * double{source.way->metres}};
+	}
+
+
+	// Finds how a sound comes to the listener, by doors or through the wall. One at rest has its turn,
+	// as its ring has.
+	void FindWay(Source &source) const
+	{
+		if (!m_soundWays || !source.positioned || !RingAsked(source))
+			return;
+		const std::optional<SoundWay> found = m_soundWays(source.position);
+		if (!found)
+		{
+			source.way.reset();
+			return;
+		}
+		const glm::dvec3 to = source.position - m_listenerPosition;
+		const double straight = glm::length(to);
+		const float turn = std::min(
+		    static_cast<float>(found->turn / (std::numbers::pi / 2.0)) * kMufflePerRightAngle,
+		    kMostTurnMuffle);
+		const double byDoor = double{FallAt(source, static_cast<float>(found->metres))} * found->open *
+		                      double{MuffledGain(turn)};
+
+		// None of it where the door is open and the straight line goes through.
+		const double between = std::max(std::min(found->turn / kPastWall, 1.0), 1.0 - found->open);
+		const double byWall = double{FallAt(source, static_cast<float>(straight))} * between *
+		                      Amplitude(-double{source.wall.wallDecibels});
+		const double share =
+		    byDoor > 0.0 ? 1.0 / (1.0 + std::pow(byWall / byDoor, kLouderCounts)) : 0.0;
+		const glm::dvec3 side = straight > 0.0 ? to / straight : to;
+		Way &way = source.way.emplace();
+		way.toward = glm::mix(side, found->toward, share);
+		way.metres = static_cast<float>(std::lerp(straight, found->metres, share));
+		way.muffle = std::lerp(source.wall.wallMuffle, turn, static_cast<float>(share));
+		const double alone = double{FallAt(source, way.metres)} * double{MuffledGain(way.muffle)};
+		way.level = alone > 0.0 ? static_cast<float>(std::hypot(byDoor, byWall) / alone) : 0.0f;
+		if (found->open > 0.0)
+			way.door = found->door;
 	}
 
 
@@ -1612,11 +1735,13 @@ class AudioState
 	}
 
 
-	// How much of itself a positioned sound has kept at its distance: the mixer's own falloff, the
-	// inverse model's, and what is over it past the farthest.
+	// How much of itself a positioned sound has kept where the listener is: by its distance, the
+	// mixer's own falloff, the inverse model's, and what is over it past the farthest; and by its way
+	// from another room, as it is heard, its dullness in it.
 	float FallOf(const Source &source) const
 	{
-		return FallAt(source, DistanceOf(source));
+		const float fall = FallAt(source, DistanceOf(source));
+		return source.way ? fall * source.way->level * MuffledGain(source.way->muffle) : fall;
 	}
 
 
@@ -1653,9 +1778,11 @@ class AudioState
 	}
 
 
+	// By the way it takes.
 	float DistanceOf(const Source &source) const
 	{
-		return static_cast<float>(glm::distance(source.position, m_listenerPosition));
+		return source.way ? source.way->metres
+		                  : static_cast<float>(glm::distance(source.position, m_listenerPosition));
 	}
 
 
@@ -2321,7 +2448,8 @@ class AudioState
 
 
 	// Asks what stands before the next few sounds: those asked in the fewest rounds, and of them the
-	// nearest, so each is asked once before any is again, and a new one before all.
+	// nearest, so each is asked once before any is again, and a new one before all. One from another
+	// room is asked in one round of the wall, and in the next of what is before its door.
 	void AskObstructions()
 	{
 		if (!m_obstructed)
@@ -2329,7 +2457,8 @@ class AudioState
 		m_asked.clear();
 		std::uint64_t latest = 0;
 		for (Source &source : m_sources)
-			if (source.pSound && source.positioned && source.occlusion > 0.0f && !source.resting)
+			if (source.pSound && source.positioned && (source.occlusion > 0.0f || source.way) &&
+			    !source.resting)
 			{
 				latest = std::max(latest, source.round);
 				m_asked.push_back(
@@ -2343,10 +2472,21 @@ class AudioState
 		for (const Asked &asked : std::span{m_asked.begin(), last})
 		{
 			Source &source = *asked.pSource;
+			const bool ofWall =
+			    source.way && (source.occlusion == 0.0f || !source.way->door || source.round % 2 == 0);
 			source.round = std::max(source.round + 1, latest);
-			source.occluded = m_obstructed(m_listenerPosition, source.position, source.emitter);
-			source.ApplyMuffle();
 			++m_counters.obstructionsAsked;
+			const std::optional<std::string_view> met = m_obstructed(
+			    m_listenerPosition, source.way && !ofWall ? *source.way->door : source.position,
+			    source.emitter);
+			if (ofWall)
+			{
+				const auto surface = m_surfaces.find(met.value_or(std::string_view{}));
+				source.wall = surface != m_surfaces.end() ? surface->second : SurfaceSound{};
+				continue;
+			}
+			source.occluded = met.has_value();
+			source.ApplyMuffle();
 		}
 	}
 
@@ -2390,6 +2530,8 @@ class AudioState
 	RoomNode::Handle m_pRooms;
 	float m_roomsVolume{1.0f};
 	RoomWays m_ways;
+	SoundWays m_soundWays;
+	std::map<std::string, SurfaceSound, std::less<>> m_surfaces;
 
 	// The rooms last set, in their order: which each is, how loud it is heard, and its ring.
 	struct Heard
@@ -2606,6 +2748,7 @@ SourceHandle AudioSystem::StartPlaced(
 
 	// Placed and at its volume before it starts, so its first frames are mixed so.
 	SetVolume(handle, volume);
+	m_pState->FindWay(*pSource);
 	m_pState->Place(*pSource);
 
 	// Only now, as the mix calls a node from when it plays into something.
@@ -2773,6 +2916,14 @@ void AudioSystem::SetEchoes(std::span<const EchoFace> faces)
 void AudioSystem::SetRoomWays(RoomWays ways)
 {
 	m_pState->m_ways = std::move(ways);
+}
+
+
+void AudioSystem::SetSoundWays(SoundWays ways)
+{
+	m_pState->m_soundWays = std::move(ways);
+	for (Detail::Source &source : m_pState->m_sources)
+		source.way.reset();
 }
 
 
@@ -2976,8 +3127,11 @@ void AudioSystem::SetListener(
 
 void AudioSystem::Update()
 {
-	m_pState->RankSounds();
 	std::vector<Detail::Source> &sources = m_pState->m_sources;
+	for (Detail::Source &source : sources)
+		if (source.pSound)
+			m_pState->FindWay(source);
+	m_pState->RankSounds();
 	for (std::uint32_t index = 1; index < sources.size(); ++index)
 	{
 		Detail::Source &source = sources[index];
