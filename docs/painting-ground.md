@@ -98,6 +98,24 @@ Grass, long grass and the rest are under **Plants** in the Ground tab, by their 
 - **At a cluster's edge** your stroke stops. Save, go to the neighbour by the map, and finish the hill from its side. The edge
   itself is always shared, so there is never a crack.
 
+## Painting colour over the ground
+
+Dry grass on a sunny slope, a damp hollow, a stain below a cliff: **Colour**, at the end of the Ground tab, tints what is there and leaves its blades and stones as they are.
+
+1. Press **Colour** and pick one beside the button. Pick what the ground should look like from a hundred metres off, not a tint: a tan, for dry grass.
+2. Turn the brush's strength well down (Shift F), and paint. Half strength is half of the colour.
+3. **Take Away** paints it off again. Holding Ctrl does nothing here.
+4. Press **Save Ground**.
+
+- **Paint broad things.** It has four dots a metre, and what is narrower than a metre is gone a hundred metres off. A path is a material, or a road.
+- **The game shows it at any distance,** without a line where the far ground begins. Materials repeat, and a little colour over a hillside hides that better than anything.
+- **It does not go on roads** or their shoulders.
+- **Near black and near white look wrong.** The light is the game's to make. The cook warns of a map that has the sun in it.
+- **At a cluster's edge** fade the patch out, or go on with it from the neighbour's side in the same colour and strength.
+- **Where a colour map was taken in,** you paint on that one if it is the cluster's or its tiles', and over it if it is the whole ground's. One finer than 4096 dots a side is saved at 4096.
+
+There is no brush for normals. Sculpt what is broad, and take the fine gullies in as [a normal map](#ground-from-world-machine-or-gaea).
+
 ## Ground from World Machine or Gaea
 
 **Import Tiles**, in the Ground tab, takes in a folder of tiles that another program has built, all of them at once: heights, masks, a colour map and a normal map.
@@ -124,7 +142,8 @@ Grass, long grass and the rest are under **Plants** in the Ground tab, by their 
 - **A normal map has to be of the whole ground,** hills and all, as World Machine's own from the heights is. One of the fine detail alone would light the hills as if they were flat, and it says so.
 - **One picture of the whole terrain** does as well as tiles: one with no numbers in its name is laid over all of it, up to 8192 a side for a colour or a normal map.
 - **It writes over what was there** of the same kind, and cannot be undone in Blender. Save your ground in git first.
-- The colour and the normal map are seen in the game, not in Blender yet.
+- **A single picture over the open cluster:** choose *The Open Cluster* for **Each Over**, and any one picture. Its name does not matter.
+- Blender shows the colour and the normal map over the ground, near and far. It does not show how they fade out beside a cluster that has none.
 
 What each file is called and how the maps lie over your paint is in [terrain](terrain.md#maps-laid-over-it).
 

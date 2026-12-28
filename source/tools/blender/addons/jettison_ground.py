@@ -62,6 +62,21 @@ HOLES = 'holes'
 # Where the maps laid over the ground are, and how, if the terrain's file does not say (MapSettings, Terrain.h).
 MAPS = 'over'
 OVER = {'color': 1.0, 'normal': 1.0, 'green': 'up', 'edges': 'apart'}
+# All of a picture, or of a cluster, down and across.
+ALL = ((0.0, 1.0), (0.0, 1.0))
+# The most texels a side of a cluster's maps, by what they are for: to paint on, to see, and to see of a neighbour.
+# shortcut: a finer colour map is saved this fine once it is painted on. The cook gives a tile no more (kMostLaidTexels).
+MOST_PAINTED = 4096
+MOST_SHOWN = 2048
+MOST_BESIDE = 512
+# A square's texels of colour, along each side, where that is first painted.
+COLOUR_TEXELS = 4
+# What the brush first paints there, of dry grass, and how much lighter than it is a material may be made (kGroundMostTint,
+# ground_blend.glsl).
+DRY = (0.6, 0.5, 0.3)
+MOST_LAID_TINT = 8.0
+# The least a map is divided by how much it covers.
+LEAST_COVER = 1.0e-6
 LANDFORMS = 'Jettison landforms'
 
 # The grey of the paint of a kind that grows by itself where that is left as it is (kAsItGrows, source/tools/cook/Plants.cpp).
@@ -286,6 +301,32 @@ class Terrain:
     def paint_file(self, material, place):
         return os.path.join(self.folder, material, f'{name_of(place)}.png')
 
+    def map_file(self, reach, what):
+        return os.path.join(self.folder, MAPS, f'{reach}-{what}.png')
+
+    def maps_on(self, cluster, what):
+        # The files of the maps on a cluster, the whole ground's, its own and its tiles', each with where on it they lie
+        # and what part of theirs that is, down and across, in shares.
+        many, clusters = self.squares // self.tile, self.clusters()
+        part = []
+        for axis in (0, 1):
+            first = min(each[axis] for each in clusters)
+            count = max(each[axis] for each in clusters) + 1 - first
+            part.append(((cluster[axis] - first) / count, (cluster[axis] + 1 - first) / count))
+        tiles = {}
+        for row in range(many):
+            for column in range(many):
+                name = name_of((cluster[0] * many + row, cluster[1] * many + column))
+                tiles[self.map_file(f'tiles/{name}', what)] = (
+                    ((row / many, (row + 1) / many), (column / many, (column + 1) / many)), ALL)
+        return ({self.map_file('whole', what): (ALL, part)},
+                {self.map_file(f'clusters/{name_of(cluster)}', what): (ALL, ALL)}, tiles)
+
+    def painted_maps(self, cluster):
+        # Of its colour, those the brush is for: its tiles' where one has any, which lie over its own, and else that.
+        _, own, tiles = self.maps_on(cluster, 'color')
+        return tiles if any(map(os.path.exists, tiles)) else own
+
     def metres(self, samples):
         # In single precision, as a mesh's points are.
         step = (self.highest - self.lowest) / WHOLE_HEIGHT
@@ -503,14 +544,18 @@ def sampled(shares, size, is_shared, on_corners):
 
 class Export:
     # An export's pictures, each by the row and column it is over, in tiles or in clusters, and how they lie.
-    def __init__(self, terrain, path, is_grey, is_tile, grows_north):
+    # Or one picture over one cluster, if that is given.
+    def __init__(self, terrain, path, is_grey, is_tile, grows_north, cluster=None):
         self.terrain, self.path, self.is_grey, self.notes = terrain, path, is_grey, []
         self.reach = terrain.tile if is_tile else terrain.squares
         self.many = many = terrain.squares // self.reach
         self.is_turned = False
-        pictures = exported(path)
-        self.is_whole = None in pictures
-        self.place(pictures, grows_north)
+        pictures = {None: path} if cluster else exported(path)
+        self.is_whole = None in pictures and not cluster
+        if cluster:
+            self.corner, self.size, self.span, self.places = cluster, [1, 1], [self.reach] * 2, {cluster: path}
+        else:
+            self.place(pictures, grows_north)
         edges = {}
         for place, each in self.places.items():
             pixels = self.read(each)
@@ -688,9 +733,8 @@ def maps_from(terrain, export, what):
 
     files = {}
     for place, path in export.places.items():
-        name = 'whole' if export.is_whole else os.path.join(
-            'tiles' if export.many > 1 else 'clusters', name_of(place))
-        files[os.path.join(terrain.folder, MAPS, f'{name}-{what}.png')] = functools.partial(content, path)
+        reach = 'whole' if export.is_whole else f"{'tiles' if export.many > 1 else 'clusters'}/{name_of(place)}"
+        files[terrain.map_file(reach, what)] = functools.partial(content, path)
     settings = {}
     if export.shape[0] % 2 == 0 and export.are_edges_same is not None:
         settings['edges'] = 'shared' if export.are_edges_same else 'apart'
@@ -703,6 +747,70 @@ def maps_from(terrain, export, what):
         export.notes.append(f"wrote {', '.join(f'{key}: {value}' for key, value in settings.items())} to the terrain's "
                             "file, for all the maps over it")
     return files
+
+
+def to_linear(shares):
+    return np.where(shares <= 0.04045, shares / 12.92, ((shares + 0.055) / 1.055) ** 2.4).astype(np.float32)
+
+
+def from_linear(values):
+    return np.where(values <= 0.0031308, values * 12.92, 1.055 * values ** (1 / 2.4) - 0.055)
+
+
+def laid_of(pixels, what, green):
+    # A map's texels as they are laid: linear colour, or the way it faces, times how much it covers, and that.
+    whole = np.iinfo(pixels.dtype).max
+    laid = np.ones((*pixels.shape[:2], 4), np.float32)
+    if pixels.shape[2] == 4:
+        laid[..., 3] = pixels[..., 3] / np.float32(whole)
+    if what == 'color':
+        laid[..., :3] = to_linear(shares_of(pixels[..., :3]))
+    else:
+        middle = (whole + 1) // 2
+        laid[..., :3] = (pixels[..., :3].astype(np.float32) - middle) / (whole - middle)
+        if green == 'down':
+            laid[..., 1] *= -1
+    laid[..., :3] *= laid[..., 3:]
+    return laid
+
+
+def picture_of(terrain, maps, what, most, read=read_image):
+    # What those lay on a cluster, each over those before it, as an image of at most so many texels a side: the colour, or
+    # the way it faces times how much it covers, about the byte 128, and in its alpha that. None if there are none of them.
+    # Not how the cook fades them out beside ground that has none.
+    found = []
+    for path, (where, part) in maps.items():
+        if not os.path.exists(path):
+            continue
+        pixels, _ = read(path)
+        if pixels.shape[2] < 3 or pixels.dtype.kind != 'u':
+            raise GroundError(f'{path}: a map over the ground is in colour, of 8 or 16 bits')
+        for axis, (low, high) in enumerate(part):
+            pixels = np.moveaxis(pixels, axis, 0)
+            first = min(int(low * len(pixels)), len(pixels) - 2)
+            pixels = np.moveaxis(pixels[first:max(math.ceil(high * len(pixels)), first + 2)], 0, axis)
+        found.append((where, pixels))
+    if not found:
+        return None
+    side = min(most, max(round(max(pixels.shape[:2]) / (where[0][1] - where[0][0])) for where, pixels in found))
+    laid = np.zeros((side, side, 4), np.float32)
+    for where, pixels in found:
+        window = window_of(where, side)
+        size = [each.stop - each.start for each in window]
+        texels = laid_of(pixels, what, terrain.over['green'])
+        if texels.shape[:2] != tuple(size):
+            texels = sampled(texels, size, pixels.shape[0] % 2 == 1 or terrain.over['edges'] == 'shared', False)
+        laid[window] = texels + laid[window] * (1 - texels[..., 3:])
+    if what == 'color':
+        laid[..., :3] = from_linear(laid[..., :3] / np.maximum(laid[..., 3:], LEAST_COVER)) * 255
+    else:
+        laid[..., :3] = laid[..., :3] * 127 + 128
+    laid[..., 3] *= 255
+    return np.round(np.clip(laid, 0, 255)).astype(np.uint8)
+
+
+def window_of(where, side):
+    return tuple(slice(round(low * side), round(high * side)) for low, high in where)
 
 
 def copy_live(terrain, live):
@@ -816,6 +924,12 @@ class Layer:
                      for each in source.get('textures', []) if 'path' in each}
         self.cut = values.get('alphaTest', [0.0])[0]
         self.can_be_laid = source.get('program') == 'mesh' and self.repeat > 0.0
+
+    def mean(self, ktx):
+        # Of its colour, in linear light, as it is tinted: what a map over it tints it by (LaidTint, ground_blend.glsl).
+        pixels, _ = read_image(prepared(self.maps['baseColor'], ktx))
+        step = max(1, len(pixels) // MOST_TEXELS)
+        return to_linear(shares_of(pixels[::step, ::step, :3])).mean((0, 1), dtype=np.float64) * self.tint
 
     def files(self, ktx):
         # Its colour, whose alpha is its height, and its slopes and roughness in one image, so that eight
@@ -1213,7 +1327,7 @@ class Nodes:
 def weights_of(nodes, terrain, masks, height, lean, roads):
     # Each material's share of a place, as the cook has it (TerrainPaint::Tile): the rules in the list's order over
     # the first material, then all the paint in the same order, then the roads' shoulders and the roads. Worked out from the last laid to the first, so that
-    # each takes its part of what those over it leave.
+    # each takes its part of what those over it leave. And how much the roads and their shoulders leave of a place.
     left = 1.0
     weights = [0.0] * len(terrain.materials)
 
@@ -1227,6 +1341,7 @@ def weights_of(nodes, terrain, masks, height, lean, roads):
             if terrain.names[index] in roads[kind]:
                 amount = nodes.attribute(f'{kind} {terrain.names[index]}')['Fac']
                 lay(index, nodes.math('MULTIPLY', amount, 1.0, clamp=True))
+    beside_roads = left
     for index in reversed(range(len(terrain.materials))):
         lay(index, masks[index])
     for index in reversed(range(1, len(terrain.materials))):
@@ -1240,7 +1355,7 @@ def weights_of(nodes, terrain, masks, height, lean, roads):
         if over is not None:
             lay(index, over)
     weights[0] = nodes.math('ADD', weights[0], left)
-    return weights
+    return weights, beside_roads
 
 
 def strongest(nodes, weights):
@@ -1262,14 +1377,17 @@ def strongest(nodes, weights):
 
 def blend_group(terrain, layers, roads, strips):
     # BlendGround (assets/shaders/include/ground.glsl), a node for a line of it: a group from the masks to a surface,
-    # one for the clusters there are. A layer is its Layer and two images, or None where it could not be read, which
-    # is drawn as a flat colour of its own. The roads are what they lay (laid_by), and the strips a Layer and two
-    # images each, by name.
+    # one for the clusters there are. A layer is its Layer, its mean colour and two images, or None where it could not be read, which
+    # is drawn as a flat colour of its own. The roads are what they lay (laid_by), and the strips the
+    # same as a layer each, by name.
     group = bpy.data.node_groups.new(COLLECTION, 'ShaderNodeTree')
     for name in terrain.names:
         group.interface.new_socket(name, in_out='INPUT', socket_type='NodeSocketFloat')
     for name in ('Plants', 'Unpainted'):
         group.interface.new_socket(name, in_out='INPUT', socket_type='NodeSocketFloat')
+    for name in ('Colour Over', 'Way Over'):
+        group.interface.new_socket(name, in_out='INPUT', socket_type='NodeSocketVector')
+        group.interface.new_socket(f'{name}, Cover', in_out='INPUT', socket_type='NodeSocketFloat')
     group.interface.new_socket('Surface', in_out='OUTPUT', socket_type='NodeSocketShader')
     nodes = Nodes(group)
     masks = nodes.add('NodeGroupInput').outputs
@@ -1278,7 +1396,21 @@ def blend_group(terrain, layers, roads, strips):
     east, north, height = nodes.split(geometry['Position'])
     facing = nodes.split(nodes.vector('ABSOLUTE', normal))
     lean = nodes.math('DEGREES', nodes.math('ARCCOSINE', nodes.split(normal)[2]))
-    shares = strongest(nodes, weights_of(nodes, terrain, masks, height, lean, roads))
+    weights, beside_roads = weights_of(nodes, terrain, masks, height, lean, roads)
+    shares = strongest(nodes, weights)
+    # The maps laid over it, which leave the roads and their shoulders as they are.
+    colour_over, way_over = ((nodes.scale(masks[name], beside_roads), nodes.math('MULTIPLY', masks[f'{name}, Cover'], beside_roads))
+                             for name in ('Colour Over', 'Way Over'))
+    way = nodes.vector('NORMALIZE', nodes.vector(
+        'ADD', nodes.scale(normal, nodes.math('SUBTRACT', 1.0, way_over[1])), way_over[0]))
+
+    def tinted(colour, mean):
+        # LaidTint (ground_blend.glsl).
+        laid, cover = colour_over
+        tint = nodes.vector('MULTIPLY', laid, tuple(1.0 / max(each, 1.0e-3) for each in mean))
+        tint = nodes.vector('MINIMUM', tint, nodes.combine(*[nodes.math('MULTIPLY', cover, MOST_LAID_TINT)] * 3))
+        return nodes.vector('MULTIPLY', colour, nodes.vector(
+            'ADD', tint, nodes.combine(*[nodes.math('SUBTRACT', 1.0, cover)] * 3)))
 
     # Laid from above, and where it is steep from the side it faces more squarely.
     faces_east = nodes.math('GREATER_THAN', facing[0], facing[1])
@@ -1297,14 +1429,14 @@ def blend_group(terrain, layers, roads, strips):
         if layer is None:
             tone = colorsys.hsv_to_rgb(index * 0.618 % 1.0, 0.5, 0.3)
             flat = nodes.combine(0.5, 0.5, 1.0)
-            drawn.append((nodes.combine(*tone), 0.0, flat, flat))
+            drawn.append((tinted(nodes.combine(*tone), tone), 0.0, flat, flat))
             continue
-        lay, colour_image, surface_image = layer
+        lay, mean, colour_image, surface_image = layer
         above = nodes.scale(from_above, 1.0 / lay.repeat)
         side = nodes.scale(from_side, 1.0 / lay.repeat)
         colour_above, colour_side = nodes.image(colour_image, above), nodes.image(colour_image, side)
-        colour = nodes.vector(
-            'MULTIPLY', nodes.mix_vectors(colour_above[0], colour_side[0], steep), lay.tint)
+        colour = tinted(nodes.vector(
+            'MULTIPLY', nodes.mix_vectors(colour_above[0], colour_side[0], steep), lay.tint), mean)
         depth = nodes.math(
             'MULTIPLY', nodes.math('SUBTRACT', nodes.mix(colour_above[1], colour_side[1], steep), 1.0), lay.relief)
         relief = nodes.math('MULTIPLY_ADD', share, lay.relief, relief)
@@ -1347,7 +1479,7 @@ def blend_group(terrain, layers, roads, strips):
     colour = sums[0]
 
     # The roads' strips over it (LayRoad).
-    for name, (lay, colour_image, surface_image) in strips.items():
+    for name, (lay, _, colour_image, surface_image) in strips.items():
         across, along, left = nodes.split(nodes.attribute(f'strip {name}')['Vector'])
         at = nodes.combine(nodes.math('ADD', across, 0.5), along, 0.0)
         ahead = nodes.attribute('ahead')['Vector']
@@ -1371,7 +1503,7 @@ def blend_group(terrain, layers, roads, strips):
     surface = nodes.add('ShaderNodeBsdfPrincipled', (
         # The game's ground mirrors no sky, which here would pale it.
         ('Base Color', colour), ('Roughness', roughness), ('Specular IOR Level', 0.0),
-        ('Normal', nodes.vector('NORMALIZE', nodes.vector('ADD', normal, tilt)))))
+        ('Normal', nodes.vector('NORMALIZE', nodes.vector('ADD', way, tilt)))))
     nodes.add('NodeGroupOutput', ((0, surface.outputs[0]),))
     return group
 
@@ -1414,7 +1546,7 @@ def is_hole(nodes, at, mask):
     return nodes.math('GREATER_THAN', found, 0.5)
 
 
-def lay_masks(material, group, masks, holes):
+def lay_masks(material, group, masks, ground, over):
     nodes = Nodes(material.node_tree)
     at = nodes.add('ShaderNodeUVMap', uv_map='UVMap').outputs[0]
     # A mask's red, which is what is saved.
@@ -1425,10 +1557,27 @@ def lay_masks(material, group, masks, holes):
     unpainted = nodes.add('ShaderNodeValue', name='unpainted')
     for index, value in enumerate([*paint, nodes.split(plants.outputs[0])[0], unpainted.outputs[0]]):
         material.node_tree.links.new(value, surface.inputs[index])
+    # The maps over it: the colour painted here over what is under it, each times how much it covers, and the way it faces,
+    # from about the byte 128.
+    colour, cover = nodes.combine(0.0, 0.0, 0.0), 0.0
+    for image in filter(None, (ground.under, ground.over.mask)):
+        texel = nodes.image(image, at, 'EXTEND')
+        share = nodes.math('MULTIPLY', texel[1], over['color'])
+        colour = nodes.mix_vectors(colour, texel[0], share)
+        cover = nodes.mix(cover, 1.0, share)
+    values = {'Colour Over': colour, 'Colour Over, Cover': cover}
+    if ground.way:
+        texel = nodes.image(ground.way, at, 'EXTEND')
+        way = nodes.vector('MULTIPLY_ADD', texel[0], (255 / 127,) * 3, (-128 / 127,) * 3)
+        values |= {'Way Over': nodes.scale(way, over['normal']),
+                   'Way Over, Cover': nodes.math('MULTIPLY', texel[1], over['normal'])}
+    for name, value in values.items():
+        if isinstance(value, bpy.types.NodeSocket):
+            material.node_tree.links.new(value, surface.inputs[name])
     # A triangle with a corner in a tunnel's mouth is cut too, and has some of that corner's one all over it.
     in_mouth = nodes.math('GREATER_THAN', nodes.split(nodes.attribute('road')['Vector'])[2], 0.0)
     shown = nodes.add('ShaderNodeMixShader', (
-        (0, nodes.math('MAXIMUM', is_hole(nodes, at, holes), in_mouth)), (1, surface.outputs[0]),
+        (0, nodes.math('MAXIMUM', is_hole(nodes, at, ground.holes.mask), in_mouth)), (1, surface.outputs[0]),
         (2, nodes.add('ShaderNodeBsdfTransparent').outputs[0])))
     nodes.add('ShaderNodeOutputMaterial', ((0, shown.outputs[0]),))
 
@@ -1594,6 +1743,12 @@ class Ground(bpy.types.PropertyGroup):
     materials: bpy.props.CollectionProperty(type=GroundMaterial)
     plants: bpy.props.CollectionProperty(type=GroundPlants)
     holes: bpy.props.PointerProperty(type=GroundPlants)
+    # The colour laid over it that the brush is for, if there is any, what else of colour lies under that, and which way
+    # the ground faces by its normal maps. And the brush's colour while it paints something else.
+    over: bpy.props.PointerProperty(type=GroundPlants)
+    under: bpy.props.PointerProperty(type=bpy.types.Image)
+    way: bpy.props.PointerProperty(type=bpy.types.Image)
+    colour: bpy.props.FloatVectorProperty(default=DRY)
     # The kind of plant whose paint tints the ground.
     shown_plants: bpy.props.StringProperty()
     # The terrain's shape, the materials as they were laid, and the digests of the files as they were read, in JSON.
@@ -1601,13 +1756,14 @@ class Ground(bpy.types.PropertyGroup):
     laid: bpy.props.StringProperty()
     digests: bpy.props.StringProperty()
     unread: bpy.props.StringProperty()
+    unread_maps: bpy.props.StringProperty()
     # What the roads lay, as the ground was last drawn by, in JSON, and what is wrong with them.
     roads_lay: bpy.props.StringProperty()
     roads_wrong: bpy.props.StringProperty()
 
 
 def masks_of(ground):
-    return [*ground.materials, *ground.plants, ground.holes]
+    return [*ground.materials, *ground.plants, ground.holes, ground.over]
 
 
 def ground_object():
@@ -1631,23 +1787,30 @@ def roots_of(terrain):
     return [terrain.root] + ([bpy.path.abspath(library)] if library else [])
 
 
-def new_mask(name, paint):
-    side = len(paint)
-    image = bpy.data.images.new(name, side, side, alpha=False)
-    image.colorspace_settings.name = 'Non-Color'
+def new_image(name, texels, space, **settings):
+    side = len(texels)
+    image = bpy.data.images.new(name, side, side, **settings)
+    image.colorspace_settings.name = space
     pixels = np.ones((side, side, 4), np.float32)
-    pixels[..., :3] = paint[::-1, :, None] / np.float32(255)
+    pixels[..., :texels.shape[2]] = texels[::-1] / np.float32(255)
     image.pixels.foreach_set(pixels.ravel())
     # Into the .blend file, which would otherwise save it black.
     image.pack()
     return image
 
 
-def paint_of(image):
+def new_mask(name, paint):
+    return new_image(name, paint[..., None].repeat(3, -1), 'Non-Color', alpha=False)
+
+
+def texels_of(image):
     pixels = np.empty(len(image.pixels), np.float32)
     image.pixels.foreach_get(pixels)
-    red = pixels.reshape(image.size[1], image.size[0], 4)[::-1, :, 0]
-    return np.round(red * 255).astype(np.uint8)
+    return np.round(pixels.reshape(image.size[1], image.size[0], 4)[::-1] * 255).astype(np.uint8)
+
+
+def paint_of(image):
+    return texels_of(image)[..., 0]
 
 
 def new_grid(name, terrain, place, samples, lines):
@@ -2065,6 +2228,17 @@ def own_height(obj, x, y):
 def show_materials(obj, terrain):
     # The materials that draw a cluster and its neighbours, made again: which materials there are, or how they lie,
     # has changed. Returns what could not be read.
+    # One map of the whole ground is over every cluster shown.
+    read_map = functools.lru_cache(1)(read_image)
+    grounds = [each.jettison_ground for each in bpy.data.collections[COLLECTION].objects]
+    new = [ground for ground in grounds if ground.holes.mask is None]
+    for what in ('color', 'normal'):
+        for ground in new:
+            try:
+                read_maps(ground, terrain, what, read_map)
+            except (GroundError, OSError) as error:
+                ground.unread_maps += f'{error}\n'
+    problems = sorted({each for ground in grounds for each in ground.unread_maps.splitlines()})
     for each in bpy.data.collections[COLLECTION].objects:
         ground = each.jettison_ground
         for name in terrain.names:
@@ -2074,7 +2248,6 @@ def show_materials(obj, terrain):
             ground.holes.name, ground.holes.mask = HOLES, read_mask(ground, terrain, HOLES)
     files = material_files(roots_of(terrain))
     ktx = bpy.path.abspath(preferences().ktx) or shutil.which('ktx')
-    problems = []
 
     def read(name, is_strip=False):
         try:
@@ -2083,7 +2256,7 @@ def show_materials(obj, terrain):
             layer = Layer(*files[name])
             if 'baseColor' not in layer.maps or not (layer.can_be_laid or is_strip):
                 raise GroundError('ground cannot be laid of it: it needs the program mesh, a colour and "ground"')
-            return (layer, *layer.files(ktx))
+            return (layer, layer.mean(ktx), *layer.files(ktx))
         except (GroundError, OSError) as error:
             problems.append(f'{name}: {error}')
         return None
@@ -2094,21 +2267,19 @@ def show_materials(obj, terrain):
     layers = []
     for layer in found:
         if layer is not None:
-            images = [bpy.data.images.load(path, check_existing=True) for path in layer[1:]]
+            images = [bpy.data.images.load(path, check_existing=True) for path in layer[2:]]
             for image, space in zip(images, ('sRGB', 'Non-Color')):
                 image.reload()
                 image.colorspace_settings.name = space
                 # Its alpha is a height, and its colour stands without it.
                 image.alpha_mode = 'CHANNEL_PACKED'
-            layer = (layer[0], *images)
+            layer = (*layer[:2], *images)
         layers.append(layer)
     last = bpy.data.node_groups.get(COLLECTION)
     strips = {name: layer for name, layer in zip(roads['strip'], layers[len(terrain.names):]) if layer}
     group = blend_group(terrain, layers[:len(terrain.names)], roads, strips)
     for each in bpy.data.collections[COLLECTION].objects:
-        masks = {item.name: item.mask for item in each.jettison_ground.materials}
-        lay_masks(
-            each.data.materials[0], group, [masks[name] for name in terrain.names], each.jettison_ground.holes.mask)
+        lay_cluster(each, terrain, group)
     show_plants(obj.jettison_ground.shown_plants)
     if last:
         bpy.data.node_groups.remove(last)
@@ -2118,6 +2289,41 @@ def show_materials(obj, terrain):
     ground.roads_lay = json.dumps(roads)
     ground.unread = '\n'.join(problems)
     return problems
+
+
+def lay_cluster(obj, terrain, group):
+    ground = obj.jettison_ground
+    masks = {item.name: item.mask for item in ground.materials}
+    lay_masks(obj.data.materials[0], group, [masks[name] for name in terrain.names], ground, terrain.over)
+
+
+def read_maps(ground, terrain, what, read):
+    place = (ground.row, ground.column)
+    is_open = bool(ground.path)
+    most = MOST_SHOWN if is_open else MOST_BESIDE
+    maps = terrain.maps_on(place, what)
+    if what == 'normal':
+        texels = picture_of(terrain, {path: each for reach in maps for path, each in reach.items()}, what, most, read)
+        if texels is not None:
+            ground.way = new_image(f'way over {name_of(place)}', texels, 'Non-Color', alpha=True)
+            # What it says is times how much it covers already.
+            ground.way.alpha_mode = 'CHANNEL_PACKED'
+        return
+    painted = terrain.painted_maps(place)
+    if is_open:
+        for path in painted:
+            remember(ground, path)
+    under = {path: each for reach in maps for path, each in reach.items() if path not in painted}
+    if (texels := picture_of(terrain, under, what, most, read)) is not None:
+        ground.under = new_image(f'colour under {name_of(place)}', texels, 'sRGB', alpha=True)
+    texels = picture_of(terrain, painted, what, MOST_PAINTED if is_open else most, read)
+    if texels is not None:
+        set_over(ground, texels)
+
+
+def set_over(ground, texels):
+    ground.over.name = MAPS
+    ground.over.mask = new_image(f'colour over {name_of((ground.row, ground.column))}', texels, 'sRGB', alpha=True)
 
 
 def add_mask(ground, terrain, material):
@@ -2181,7 +2387,8 @@ def close_cluster():
         gone += [landforms, *landforms.objects, *meshes, *{each for mesh in meshes for each in mesh.materials if each}]
     for obj in collection.objects:
         gone += [obj, obj.data, *obj.data.materials]
-        gone += [item.mask for item in masks_of(obj.jettison_ground) if item.mask]
+        ground = obj.jettison_ground
+        gone += filter(None, (*(item.mask for item in masks_of(ground)), ground.under, ground.way))
     bpy.data.batch_remove(gone)
 
 
@@ -2369,7 +2576,28 @@ def changed_files(obj, notes):
         paint = paint_of(item.mask)
         if (paint != was).any():
             files[terrain.paint_file(name, place)] = paint if (paint != unpainted).any() else None
-    return {**files, **changed_roads(ground, terrain)}
+    return {**files, **changed_over(ground, terrain), **changed_roads(ground, terrain)}
+
+
+def changed_over(ground, terrain):
+    # The files of the colour over it, where that has been painted.
+    if ground.over.mask is None:
+        return {}
+    maps = terrain.painted_maps((ground.row, ground.column))
+    texels = texels_of(ground.over.mask)
+    was = picture_of(terrain, maps, 'color', MOST_PAINTED)
+    if was is None:
+        was = np.zeros_like(texels)
+    if was.shape != texels.shape:
+        raise GroundError('the colour over the ground is gone or of another size. Undo what changed it')
+    # What covers nothing is of no colour.
+    is_other = (texels != was).any(-1) & ((texels[..., 3] > 0) | (was[..., 3] > 0))
+    files = {}
+    for path, (where, _) in maps.items():
+        window = window_of(where, len(texels))
+        if is_other[window].any():
+            files[path] = texels[window] if texels[window][..., 3].any() else None
+    return files
 
 
 def changed_roads(ground, terrain):
@@ -2423,7 +2651,7 @@ def save_cluster(obj):
     for path in {*json.loads(ground.digests), *(path for path in files if os.path.dirname(path) == terrain.roads)}:
         remember(ground, path)
     for item in masks_of(ground):
-        if item.mask.is_dirty:
+        if item.mask and item.mask.is_dirty:
             item.mask.pack()
     for each in bpy.data.collections[COLLECTION].objects:
         place = (each.jettison_ground.row, each.jettison_ground.column)
@@ -2524,7 +2752,8 @@ class GROUND_OT_import(GroundOperator, bpy.types.Operator, ImportHelper):
     material: bpy.props.StringProperty(name='Material', description='Which of its materials the paint is of')
     over: bpy.props.EnumProperty(name='Each Over', items=(
         ('tile', 'A Tile', "The terrain file's squares"),
-        ('cluster', 'A Cluster', "The terrain file's squares by its tiles")))
+        ('cluster', 'A Cluster', "The terrain file's squares by its tiles"),
+        ('open', 'The Open Cluster', 'This one picture, over the cluster that is open, whatever its name')))
     grows_north: bpy.props.BoolProperty(
         name='Y Grows North', default=True, description='The tile of the greatest y is the northernmost, as in World Machine')
     discard: bpy.props.BoolProperty(
@@ -2550,15 +2779,18 @@ class GROUND_OT_import(GroundOperator, bpy.types.Operator, ImportHelper):
         if obj and not self.discard and (unsaved := changed_files(obj, [])):
             raise GroundError(f'not saved: {short(unsaved)}. Save, or import with Discard Changes')
         terrain = Terrain(self.terrain)
-        export = Export(terrain, self.filepath, self.what in ('heights', 'paint'), self.over == 'tile', self.grows_north)
+        ground = obj.jettison_ground if obj else None
+        is_open = ground is not None and os.path.realpath(ground.path) == terrain.path
+        if self.over == 'open' and not is_open:
+            raise GroundError(f'no cluster of {terrain.path} is open')
+        export = Export(terrain, self.filepath, self.what in ('heights', 'paint'), self.over == 'tile', self.grows_north,
+                        (ground.row, ground.column) if self.over == 'open' else None)
         files = {'heights': lambda: heights_from(terrain, export), 'paint': lambda: paint_from(terrain, export, self.material)
                  }.get(self.what, lambda: maps_from(terrain, export, self.what))()
         write_all(files)
         self.report({'INFO'}, f'Took in {len(export.places)} pictures, written as {len(files)} files')
         self.tell(export.notes)
         # The ground as it now is, where it was open, or where the first of them is.
-        ground = obj.jettison_ground if obj else None
-        is_open = ground is not None and os.path.realpath(ground.path) == terrain.path
         self.tell(open_cluster(Terrain(terrain.path), (ground.row, ground.column) if is_open else export.clusters[0]))
         if live := preferences().live:
             copy_live(terrain, bpy.path.abspath(live))
@@ -2592,16 +2824,49 @@ class GROUND_OT_paint(GroundOperator, bpy.types.Operator):
         paint_mask(context, item.mask, 1.0)
 
 
-def paint_mask(context, mask, grey):
-    # A mask is white where there is most of what it is of, whatever the brush was last used for.
+class GROUND_OT_paint_over(GroundOperator, bpy.types.Operator):
+    bl_idname = 'ground.paint_over'
+    bl_label = 'Colour'
+    bl_description = "Paints the brush's colour over the materials, which keep their grain. The game shows it as far as the ground is seen"
+    bl_options = {'REGISTER', 'UNDO'}
+
+    is_back: bpy.props.BoolProperty(options={'SKIP_SAVE'})
+
+    @classmethod
+    def description(cls, context, properties):
+        return 'Paints it away again' if properties.is_back else cls.bl_description
+
+    def run(self, context):
+        obj = ground_object()
+        ground = obj.jettison_ground
+        terrain, _ = terrain_of(ground)
+        if ground.over.mask is None:
+            # One that could not be read is not painted over.
+            picture_of(terrain, terrain.painted_maps((ground.row, ground.column)), 'color', MOST_PAINTED)
+            side = min(terrain.squares * COLOUR_TEXELS, MOST_PAINTED)
+            set_over(ground, np.zeros((side, side, 4), np.uint8))
+            lay_cluster(obj, terrain, bpy.data.node_groups[COLLECTION])
+        show_plants('')
+        paint_mask(context, ground.over.mask, None, 'ERASE_ALPHA' if self.is_back else 'MIX')
+
+
+def paint_mask(context, mask, grey, blend='MIX'):
+    # A mask is white where there is most of what it is of, whatever the brush was last used for. With no grey it is the
+    # colour over the ground, which keeps the brush's own.
+    ground = ground_object().jettison_ground
     context.view_layer.objects.active = ground_object()
     bpy.ops.object.mode_set(mode='TEXTURE_PAINT')
     paint = context.tool_settings.image_paint
     paint.mode = 'IMAGE'
+    if ground.over.mask and paint.canvas == ground.over.mask:
+        ground.colour = paint.unified_paint_settings.color
     paint.canvas = mask
+    if paint.brush:
+        paint.brush.blend = blend
+    colour = ground.colour if grey is None else (grey, grey, grey)
     for colours in filter(None, (paint.brush, paint.unified_paint_settings)):
-        colours.color = (grey, grey, grey)
-        colours.secondary_color = (0.0, 0.0, 0.0)
+        colours.color = colour
+        colours.secondary_color = colour if grey is None else (0.0, 0.0, 0.0)
 
 
 class GROUND_OT_paint_plants(GroundOperator, bpy.types.Operator):
@@ -2879,6 +3144,15 @@ def draw_plants(layout, ground, canvas):
             back.plant, back.is_back = name, True
 
 
+def draw_over(layout, context, ground, canvas):
+    row = layout.row(align=True)
+    is_shown = canvas is not None and canvas == ground.over.mask
+    row.operator('ground.paint_over', icon='BRUSH_DATA', depress=is_shown)
+    if is_shown:
+        row.prop(context.tool_settings.image_paint.unified_paint_settings, 'color', text='')
+        row.operator('ground.paint_over', text='Take Away', icon='LOOP_BACK').is_back = True
+
+
 class GROUND_PT_ground(bpy.types.Panel):
     bl_label = 'Ground'
     bl_space_type = 'VIEW_3D'
@@ -2916,6 +3190,7 @@ class GROUND_PT_ground(bpy.types.Panel):
         layout.operator('ground.add_material', icon='ADD')
         draw_plants(layout, ground, canvas)
         layout.operator('ground.paint_holes', icon='HOLDOUT_ON', depress=canvas is not None and canvas == ground.holes.mask)
+        draw_over(layout, context, ground, canvas)
         for problem in filter(None, ground.unread.split('\n')):
             layout.label(text=problem, icon='ERROR')
 
@@ -3024,7 +3299,7 @@ def keep_paint(_):
 
 
 CLASSES = (
-    GroundMaterial, GroundPlants, Ground, Road, GroundPreferences, GROUND_OT_open, GROUND_OT_import, GROUND_OT_sculpt, GROUND_OT_paint, GROUND_OT_paint_plants,
+    GroundMaterial, GroundPlants, Ground, Road, GroundPreferences, GROUND_OT_open, GROUND_OT_import, GROUND_OT_sculpt, GROUND_OT_paint, GROUND_OT_paint_plants, GROUND_OT_paint_over,
     GROUND_OT_paint_holes, GROUND_OT_add_material, GROUND_OT_new_road, GROUND_OT_road, GROUND_OT_set_down, GROUND_OT_mark, GROUND_OT_save,
     GROUND_OT_show, GROUND_PT_ground, GROUND_PT_roads, GROUND_PT_folders)
 

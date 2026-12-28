@@ -229,9 +229,8 @@ def blender_plants(content):
     assert list(files.values()) == [None]
 
 
-def seen_from_above(content, x, z, side):
-    # Which squares of the ground round a place are there to be seen, by rows from the north: a picture straight down,
-    # a pixel a square.
+def from_above(content, x, z, side):
+    # The ground round a place, by rows from the north: a picture straight down, a pixel a square.
     import bpy
     import numpy
     scene = bpy.context.scene
@@ -248,10 +247,15 @@ def seen_from_above(content, x, z, side):
         bpy.data.collections[name].hide_render = True
     bpy.ops.render.render(write_still=True)
     image = bpy.data.images.load(scene.render.filepath)
-    pixels = numpy.array(image.pixels).reshape(side, side, 4)[::-1, :, 3]
+    pixels = numpy.array(image.pixels).reshape(side, side, 4)[::-1]
     bpy.data.images.remove(image)
     bpy.data.objects.remove(camera)
-    return pixels > 0.5
+    return pixels
+
+
+def seen_from_above(content, x, z, side):
+    # Which squares of it are there to be seen.
+    return from_above(content, x, z, side)[..., 3] > 0.5
 
 
 def blender_holes(content):
@@ -455,6 +459,97 @@ def blender_shown(content):
     assert not ground.running
 
 
+def blender_over(content):
+    import numpy
+    bpy, ground, obj = start(content)
+    path = obj.jettison_ground.path
+    folder = os.path.join(path[:-len('.terrain.yaml')], 'over')
+    paint = bpy.context.tool_settings.image_paint
+
+    def reopened():
+        assert bpy.ops.ground.open(filepath=path, row=0, column=-1, discard=True) == {'FINISHED'}
+        data = ground.ground_object().jettison_ground
+        return data, data.over.mask and ground.texels_of(data.over.mask)
+
+    def set_colour(image, row, column, colour):
+        at = ((image.size[1] - 1 - row) * image.size[0] + column) * 4
+        image.pixels[at:at + 4] = [value / 255 for value in colour]
+
+    # There is none till it is first painted, and nothing to save till something is.
+    assert obj.jettison_ground.over.mask is None
+    assert bpy.ops.ground.paint_over() == {'FINISHED'}
+    mask = obj.jettison_ground.over.mask
+    assert paint.canvas == mask and tuple(mask.size) == (1024, 1024) and paint.brush.blend == 'MIX'
+    assert ground.save_cluster(obj) == ({}, [])
+    set_colour(mask, 10, 1000, (120, 90, 30, 200))
+    file = os.path.join(folder, 'clusters', 'r0-c-1-color.png')
+    assert list(ground.save_cluster(obj)[0]) == [file] and ground.save_cluster(obj) == ({}, [])
+    data, texels = reopened()
+    assert tuple(texels[10, 1000]) == (120, 90, 30, 200) and (texels[..., 3] > 0).sum() == 1
+    # Its brush keeps its colour while a material is painted, and takes away by a button.
+    assert bpy.ops.ground.paint_over() == {'FINISHED'}
+    paint.unified_paint_settings.color = (0.25, 0.5, 0.75)
+    assert bpy.ops.ground.paint(material='gravel') == {'FINISHED'}
+    assert tuple(paint.unified_paint_settings.color) == (1, 1, 1)
+    assert bpy.ops.ground.paint_over(is_back=True) == {'FINISHED'} and paint.brush.blend == 'ERASE_ALPHA'
+    assert tuple(paint.unified_paint_settings.color) == (0.25, 0.5, 0.75)
+    assert bpy.ops.ground.paint_plants(plant='grass') == {'FINISHED'} and paint.brush.blend == 'MIX'
+    set_colour(data.over.mask, 10, 1000, (120, 90, 30, 0))
+    assert ground.save_cluster(ground.ground_object())[0] == {file: None}
+
+    # Over a coarser map, which stays under what is painted; and on a tile's own, where there is one.
+    whole = numpy.zeros((64, 64, 3), numpy.uint8)
+    whole[:] = (150, 120, 60)
+    whole[:, 32:] = 255
+    ground.write_all({os.path.join(folder, 'whole-color.png'): whole})
+    data, texels = reopened()
+    assert texels is None and tuple(data.under.size) == (32, 32)
+    assert (ground.texels_of(data.under) == (150, 120, 60, 255)).all()
+    tile = numpy.random.default_rng(1).integers(0, 256, (300, 300, 4), numpy.uint8)
+    ground.write_all({os.path.join(folder, 'tiles', 'r0-c-1-color.png'): tile, file: numpy.uint8(tile[:7, :7])})
+    data, texels = reopened()
+    is_there = tile[..., 3] > 0
+    assert (texels[is_there] == tile[is_there]).all() and ground.save_cluster(ground.ground_object()) == ({}, [])
+    set_colour(data.over.mask, 0, 0, (1, 2, 3, 4))
+    assert [os.path.relpath(each, folder) for each in ground.save_cluster(ground.ground_object())[0]] == [
+        os.path.join('tiles', 'r0-c-1-color.png')]
+    ground.write_all({os.path.join(folder, 'tiles', 'r0-c-1-color.png'): None, file: None})
+
+    # Drawn: the materials are made the map's colour where it covers them, and the ground faces as the normals say.
+    ways = numpy.zeros((64, 64, 3), numpy.uint8)
+    ways[:] = (128 + 76, 128, 128 + 102)
+    ground.write_all({os.path.join(folder, 'whole-normal.png'): ways})
+
+    def drawn(name):
+        reopened()
+        group = bpy.data.node_groups[ground.COLLECTION]
+        surface = next(node for node in group.nodes if node.type == 'BSDF_PRINCIPLED')
+        out = next(node for node in group.nodes if node.type == 'GROUP_OUTPUT')
+        group.links.new(surface.inputs[name].links[0].from_socket, out.inputs[0])
+        bpy.context.scene.view_settings.view_transform = 'Raw'
+        # Cycles takes the paint of no plant to be white, where the view has it black: then white is unpainted.
+        ground.ground_object().data.materials[0].node_tree.nodes['unpainted'].outputs[0].default_value = 1.0
+        return numpy.median(from_above(content, -60, 200, 32)[..., :3], (0, 1))
+
+    colour = ground.to_linear(numpy.array([150, 120, 60]) / 255)
+    assert abs(drawn('Base Color') - colour).max() < 0.02, drawn('Base Color')
+    assert abs(drawn('Normal') - (0.6, 0.0, 0.8)).max() < 0.02, drawn('Normal')
+    ground.write_all({os.path.join(folder, 'whole-color.png'): None})
+    assert abs(drawn('Base Color') - colour).max() > 0.05
+
+    # One picked for the cluster that is open, whatever it is called.
+    picked = os.path.join(content, '..', 'picked_x7_y3.png')
+    ground.write_all({picked: whole})
+    assert bpy.ops.ground.import_tiles(filepath=picked, terrain=path, what='color', over='open') == {'FINISHED'}
+    assert os.listdir(os.path.join(folder, 'clusters')) == ['r0-c-1-color.png']
+    assert (ground.texels_of(ground.ground_object().jettison_ground.over.mask)[..., :3] == whole).all()
+    # What cannot be read is said, and is not painted over.
+    ground.write_all({file: b'no picture'})
+    data, _ = reopened()
+    assert 'r0-c-1-color.png' in data.unread
+    refused(bpy.ops.ground.paint_over, 'r0-c-1-color.png')
+
+
 def blender_panel(content):
     import types
     import bpy as before
@@ -478,9 +573,13 @@ def blender_panel(content):
     after = 24 + len(plants)
     assert drawn[24:after + 1] == [*((name, False) for name in plants), ('Holes', False)]
     # What could not be read is said.
-    assert len(drawn) == after + 8 and 'no-ktx' in drawn[after + 1]
+    assert drawn[after + 1] == ('Colour', False)
+    assert len(drawn) == after + 9 and 'no-ktx' in drawn[after + 2]
     bpy.ops.ground.paint_holes()
     assert draw(ground, 'GROUND_PT_ground')[after] == ('Holes', True)
+    bpy.ops.ground.paint_over()
+    assert draw(ground, 'GROUND_PT_ground')[after + 1:after + 4] == [
+        ('Colour', True), 'Color', ('Take Away', False)]
     bpy.ops.ground.paint_plants(plant='grass')
     grass = 24 + plants.index('grass')
     assert draw(ground, 'GROUND_PT_ground')[grass:grass + 2] == [('grass', True), ('As It Grows', False)]
@@ -1056,6 +1155,10 @@ def test_exported_maps_are_laid_where_the_cook_reads_them_and_say_how_they_lie(c
     run('import_maps', content)
     text = (content / 'terrain/hills.terrain.yaml').read_text()
     assert yaml.safe_load(text)['over'] == {'edges': 'shared', 'green': 'up'}
+
+
+def test_the_maps_over_the_ground_are_shown_and_the_colour_is_painted(content):
+    run('over', content)
 
 
 def test_the_panel_offers_what_there_is(content):

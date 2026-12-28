@@ -440,6 +440,9 @@ tile's; whether the samples along a join are shared, by whether they are the sam
 file, for the cook to go by. Heights are fitted to a sample a corner, where a tile has another number, and those on a join are the mean of what meets there; beside ground that is not imported they are that ground's. A colour or a normal map in PNG
 that is the right way up is copied to the byte. It asks for the terrain's file, which it does not make, and puts the first cluster in the middle of the world where there is no ground yet. It has met made tiles alone, no real export of either program.
 
+**Colour** paints a map of the colour laid over it, with Blender's brush, its alpha being how much it covers: on the maps of the cluster's tiles where one has any, or else on the cluster's own, made at four texels a square when it is first painted.
+The coarser ones stay as they are under it. The view has both kinds of map as the cook lays them, tint and all, but for their fading out beside ground without one; the normals are only shown.
+
 **Holes** are painted as a mask of a texel a square, and the ground's material lets through each square with a sample that the [rule](#holes-and-what-is-set-into-the-ground) cuts, so the mesh keeps
 all its points. It shows whole squares where the game cuts a corner across, and at a cluster's edge it does not know the neighbour's marks. A save with none marked leaves no file. The ground in a
 [tunnel's](#bridges-tunnels-and-what-stands-beside-a-road) mouth goes the same way, by the cook's formula, and its lining and the walls at its mouths are drawn as a bridge is; the walls' tops
