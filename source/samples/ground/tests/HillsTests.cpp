@@ -27,6 +27,7 @@
 #include <jettison/host/Session.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/Flight.h>
+#include <jettison/physics/Keepers.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/physics/Wheels.h>
 #include <jettison/sample/GroundGame.h>
@@ -35,6 +36,7 @@
 #include <jettison/sim/Snapshot.h>
 #include <jettison/vfs/FileSystem.h>
 
+#include "Vehicles.h"
 #include "Wood.h"
 
 using namespace Jettison;
@@ -533,7 +535,7 @@ TEST_CASE(
 	CHECK(*drive.Ground(-141.0, 17.0) > 8.0);
 
 	// The same in every build, as below.
-	CHECK(drive.world.StateHash() == 0xe327bc6c93c6c504ull);
+	CHECK(drive.world.StateHash() == 0xd7ef5bf5c82320c1ull);
 }
 
 
@@ -585,7 +587,7 @@ TEST_CASE("Hills: the rover drives through the hill by the road's tunnel, under 
 	CHECK(*drive.Ground(-114.0, 12.0) > 6.5);
 
 	// The same in every build, as below.
-	CHECK(drive.world.StateHash() == 0x14d7ae9d48a0c14aull);
+	CHECK(drive.world.StateHash() == 0xce8af11fd40ea683ull);
 }
 
 
@@ -620,7 +622,7 @@ TEST_CASE("Hills: the rover drives along under the cliff that hangs over their f
 	CHECK(covered > steps / 3);
 
 	// The same in every build, as below.
-	CHECK(drive.world.StateHash() == 0xa7b2a9ec32d6ebdaull);
+	CHECK(drive.world.StateHash() == 0x005be83b6b0cb3c7ull);
 }
 
 
@@ -629,7 +631,8 @@ TEST_CASE("Hills: a wood of some thousand trees stands on the ground, with room 
 	Vfs::FileSystem files;
 	files.AddMount({"base", JETTISON_GROUND_COOKED, false});
 	Sim::DefinitionRegistry definitions{files};
-	const std::vector<Sample::WoodTree> trees = Sample::Wood(Sample::ReadHills(files, definitions));
+	const std::vector<Sample::WoodTree> trees =
+	    Sample::Wood(files, Sample::ReadHillsIndex(definitions));
 	CHECK(trees.size() > 1000);
 	const Drawn drawn;
 	double nearest = std::numeric_limits<double>::max();
@@ -652,7 +655,8 @@ TEST_CASE(
 	Vfs::FileSystem files;
 	files.AddMount({"base", JETTISON_GROUND_COOKED, false});
 	Sim::DefinitionRegistry definitions{files};
-	const std::vector<Sample::WoodTree> trees = Sample::Wood(Sample::ReadHills(files, definitions));
+	const std::vector<Sample::WoodTree> trees =
+	    Sample::Wood(files, Sample::ReadHillsIndex(definitions));
 
 	// The one furthest east, with nothing before it to its east, driven at from there.
 	const glm::dvec3 foot =
@@ -681,6 +685,64 @@ TEST_CASE(
 }
 
 
+TEST_CASE(
+    "Hills: the corner farthest from the player is let go, what stands there waits, and a save too")
+{
+	const auto held = [](const Drive &drive)
+	{
+		int count = 0;
+		for (const auto [entity, piece] : drive.world.Registry().view<const Physics::Piece>().each())
+			count += piece.held ? 1 : 0;
+		return count;
+	};
+	const auto put = [](Drive &drive, entt::entity entity, double x, double z, double over)
+	{
+		const auto ground = drive.Ground(x, z);
+		REQUIRE(ground);
+		drive.world.Registry().get<Sim::Transform>(entity).position = {x, *ground + over, z};
+	};
+	const auto run = [](Drive &drive, int steps)
+	{
+		for (int step = 0; step < steps; ++step)
+			drive.Step(0.0f);
+	};
+	Drive drive{0.0, 0.0, 0.0};
+	const entt::entity truck = Sample::FindShaped(drive.world.Registry(), "truck");
+	put(drive, truck, -20.0, -20.0, 1.3);
+	run(drive, 240);
+	CHECK(held(drive) == 4);
+	const auto &registry = drive.world.Registry();
+	const Sim::Transform stood = registry.get<Sim::Transform>(truck);
+
+	// Some 330 m off, past where it is let go, which is 320.
+	put(drive, drive.rover, 234.0, 234.0, 0.7);
+	run(drive, 60);
+	CHECK(held(drive) == 3);
+	CHECK(registry.all_of<Physics::Stopped>(truck));
+	CHECK(glm::distance(registry.get<Sim::Transform>(truck).position, stood.position) < 0.001);
+
+	// Back over the edge of what is held, in the world that left it and in one loaded there.
+	Drive loaded{0.0, 0.0, 0.0};
+	loaded.world.Load(drive.world.Save());
+	CHECK(held(loaded) == 3);
+	for (Drive *each : {&drive, &loaded})
+		put(*each, each->rover, 60.0, 60.0, 0.7);
+	for (int step = 0; step < 120; ++step)
+	{
+		drive.Step(0.4f);
+		loaded.Step(0.4f);
+		REQUIRE(loaded.At().position == drive.At().position);
+		REQUIRE(
+		    loaded.world.Registry().get<Sim::Transform>(truck).position ==
+		    registry.get<Sim::Transform>(truck).position);
+	}
+	CHECK(held(drive) == 4);
+	CHECK(held(loaded) == 4);
+	CHECK_FALSE(registry.all_of<Physics::Stopped>(truck));
+	CHECK(glm::distance(registry.get<Sim::Transform>(truck).position, stood.position) < 0.01);
+}
+
+
 TEST_CASE("Hills: a world saved on them goes on to the same bits, and as every build has it")
 {
 	Drive unbroken{-62.0, 128.0, -90.0};
@@ -698,5 +760,5 @@ TEST_CASE("Hills: a world saved on them goes on to the same bits, and as every b
 
 	// The same in every build: a change of it is a change of the hills, of the rover's wheels, of what
 	// a world saves, or of Jolt.
-	CHECK(unbroken.world.StateHash() == 0x66f5fa5ccd202c98ull);
+	CHECK(unbroken.world.StateHash() == 0x05bf7f349401a4cdull);
 }

@@ -87,7 +87,7 @@ Two clusters that meet both hold the samples they share, and the cook refuses a 
 both files. It reads every cluster into one field, then cuts it, and never writes to the source. Each
 tile has a key of its own, from its samples, those one round them and its settings, so a change inside a
 tile cooks that tile and its cluster's collision; one beside an edge changes the slope there, and cooks
-the neighbour too. A game sees a tile change as it runs, and its collision when the world next starts.
+the neighbour too. A game sees a tile change as it runs, and stands on the change where it [watches for it](physics.md#keepers).
 
 ### The paint
 
@@ -222,8 +222,8 @@ the frame system `terrain.stream`, J136g). 8 km square is the most it is made fo
   only seen, so a house in it stops nobody; what does is the game's.
 - **A cluster with a broken file** keeps its far model, and the log says which file. A far model that is missing leaves a hole until the tiles are in.
 - **Its [far colour](#far-off)** is J136h's image. A cluster without one, for a material of another mount, has a far model of one plain colour, which its tiles do not match.
-- **Collision is all held,** from the start: the simulation never asks what a camera has loaded. A collision file that is missing still stops the
-  game as it starts.
+- **Collision** is the simulation's, which never asks what a camera has loaded: all of it held from the start, or a cluster at a time by
+  [keepers](physics.md#keepers), as the sample has it. The index has each cluster's collision file and its box, which is all a game needs to define its pieces.
 - **Rays** meet the tiles that are loaded, and far models from there to their 2 km.
 
 `scripts/make-wide-ground.py` makes a ground 8 km square to try it on, with two roads from edge to edge and six places of interest
@@ -602,18 +602,18 @@ again under a parent; ground has a builder of its own for them.
 | A second level | One far model for 4 by 4 clusters, so that the first are let go past 6 km. Wanted at 16 km and needed beyond: [J136r](kanban/01-to-do/rendering/p6-ft-j136r-far-ground-under-coarser.md) |
 | What goes with a cluster | Its tiles, weights, far colour and road images, its [group](streaming-a-world.md#what-a-piece-is) of models and decals, and the density of its plants, from which the GPU places them anew. Rays meet the tiles that are loaded, and far models from there to 2 km. Materials are shared, and stay while any tile uses them |
 
-**Collision** is one height field a cluster, 6.5 MB by [what was measured](#measured), by the rules of
-[streaming a world](streaming-a-world.md#the-simulation): by saved state and keepers, never a camera, and
-a step waits for a file that is late. All held is right to 8 km (420 MB) and not at 16 (1.7 GB, on a server
-too). A third of it is the definition, which physics could let go once the shape is made, and a looser
-error than a millimetre would take less. A player at a corner needs four clusters, 26 MB. That stage is
-[J162](kanban/01-to-do/simulation/p3-ft-j162-ground-held-by-keepers.md).
+**Collision** is one height field a cluster, by the rules of
+[streaming a world](streaming-a-world.md#the-simulation): by saved state and [keepers](physics.md#keepers), never a camera, and
+a step waits for a file that is late ([J162](kanban/03-done/simulation/p3-ft-j162-ground-held-by-keepers.md)). A cluster held is 4.6 MB,
+its definition let go once the shape is made, and all of 16 km would be 1.2 GB. A player at a corner needs four, 18 MB. While
+they are read there is up to 15 MB more for a moment, and past 100 m/s reading ahead may have eight in memory. A navigation mesh, where
+there is one, is some 5 MB a cluster beside that.
 
 | Stage | Largest world | Geometry always loaded, at most | Collision |
 | --- | --- | --- | --- |
 | J136a, all of it loaded | 4 km | 32 MiB | 105 MB |
 | J136g, clusters | 8 km | 48 MiB | 420 MB |
-| J162, keepers | 16 km | 96 MiB of 128: tight | 26 to 59 MB for each group of players |
+| J162, keepers | 16 km | 96 MiB of 128: tight | 18 MB for each group of players |
 | J136r, a second level | 32 km | 84 MiB | The same |
 
 By then the disk decides: 16 km is 22 GB as measured, before it is simplified, and paint some 4
@@ -778,13 +778,12 @@ near-correct one in Blender where that is too slow. Tried on 2026-12-27, on a bu
 | Paint | At once. Eight materials of three maps, seven masks, the three strongest blended by relief and three projections drew in 0.4 s at 720p | About 1 s with quick settings, 4 to 5 with the usual ones: 0.25 the [watch](dense-geometry-and-ray-tracing.md#the-cook) waits, 0.4 or 3.8 to cook a tile's weights, up to 0.5 until it is looked for |
 | Heights | At once | 1.5 to 2.1 s: the same waits, and 1.3 to cook a tile |
 | A road's node | Under 0.1 s for 512 m square: 11 ms to work out the heights, 43 to show them | As heights, for each tile it touches |
-| Collision | Not shown | Not until the world starts again: a shape is defined once (`DefineShape`) |
+| Collision | Not shown | As heights, in a game that watches for it (`Physics::PieceWatch`) |
 
 Cook times and Blender's were measured; the sums are estimates. **So the view in Blender is enough
 for most of the work, and was built first**
 ([J136q](kanban/03-done/rendering/p6-ft-j136q-ground-made-in-blender.md)). The live view needs only
-a cook a tile and quick settings, and is no condition of the rest. Collision in a running world
-comes with J162, which lets a cluster go and holds it again.
+a cook a tile and quick settings, and is no condition of the rest.
 
 **The add-on** ([as built](#ground-made-in-blender)) opens a cluster as a grid with its masks, makes the
 material and writes it all back. It shows a road's effect as a node is dragged, and writes the

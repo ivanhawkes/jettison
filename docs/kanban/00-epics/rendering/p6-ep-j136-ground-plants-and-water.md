@@ -46,7 +46,7 @@ player turns it on.
 - [x] [Ground made in Blender](../../03-done/rendering/p6-ft-j136q-ground-made-in-blender.md)
 - [ ] [Far ground under coarser](../../01-to-do/rendering/p6-ft-j136r-far-ground-under-coarser.md)
 - [ ] [The ground's weights and cost](../../01-to-do/rendering/p6-ft-j136s-the-grounds-weights-and-cost.md)
-- [ ] [Ground held by keepers](../../01-to-do/simulation/p3-ft-j162-ground-held-by-keepers.md)
+- [x] [Ground held by keepers](../../03-done/simulation/p3-ft-j162-ground-held-by-keepers.md)
 - [x] [Grass and ground cover](../../03-done/rendering/p6-ft-j172-grass-and-ground-cover.md)
 - [ ] [Plants by the thousand](../../01-to-do/rendering/p6-ft-j136b-plants-by-the-thousand.md)
 - [x] [Trees from parts](../../03-done/rendering/p2-ft-j173-trees-from-parts.md)

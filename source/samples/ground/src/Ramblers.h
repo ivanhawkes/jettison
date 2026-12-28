@@ -36,8 +36,8 @@ void RegisterRamblerTypes();
 // Has the world's characters walk (Ai::Walking) by the meshes given, and registers the command and the
 // ramblers' own rule: one that has arrived goes on to the next place of the round.
 void AttachRamblers(
-    Sim::SimWorld &world, const Physics::PhysicsWorld &physics, const Spatial::FrameIndices &indices,
-    Ai::NavigationMeshes meshes);
+    Sim::SimWorld &world, Physics::PhysicsWorld &physics, const Spatial::FrameIndices &indices,
+    Ai::NavigationMeshes meshes, Ai::PiecedMeshes pieced);
 
 // Them, in entity order, none for none.
 std::vector<entt::entity> FindRamblers(const entt::registry &world);

@@ -11,9 +11,11 @@
 
 #include <jettison/ai/Navigation.h>
 #include <jettison/app/Game.h>
+#include <jettison/geometry/Terrain.h>
 #include <jettison/host/Session.h>
 #include <jettison/physics/Character.h>
 #include <jettison/physics/Flight.h>
+#include <jettison/physics/PieceWatch.h>
 #include <jettison/physics/Wheels.h>
 #include <jettison/sample/PadLamp.h>
 #include <jettison/sample/RoverInput.h>
@@ -34,8 +36,6 @@ class DataModel;
 
 namespace Jettison::Sample
 {
-struct Hills;
-
 // The ground sample's world (docs/sample-game.md), as the shell starts it through a session: the
 // shell's components and physics, the helm, the hills' and the vehicles' shapes and gravity, their
 // wheels, the lander's parts, and the ground with the rover on it, the local player at its helm.
@@ -62,8 +62,10 @@ class GroundWorld final : public Host::Game
 	const Sim::DefinitionRegistry *m_pDefinitions{nullptr};
 
 	// The content's, from LoadContent on.
-	std::unique_ptr<const Hills> m_pHills;
+	const Vfs::FileSystem *m_pFiles{nullptr};
+	Geometry::TerrainIndex m_hills;
 	Ai::NavigationMeshes m_meshes;
+	Ai::PiecedMeshes m_pieced;
 };
 
 // A display setting (App::DisplaySetting) as the settings screen shows it, in the player's language:
@@ -203,6 +205,11 @@ class GroundGame final : public App::Game
 	// given their locomotion.
 	void KeepRamblers(App::Shell &shell);
 
+	// Ground whose files have changed read again, twice a second (Physics::PieceWatch). The frame
+	// system
+	// ground.edits, in a development build.
+	void WatchGround(App::Shell &shell, double deltaTime);
+
 	void PlaceCamera(entt::registry &scene, App::Shell &shell, double deltaTime);
 
 	void ShowDisplay(const App::Shell &shell);
@@ -235,6 +242,10 @@ class GroundGame final : public App::Game
 	// The proving ground's cones' proxies (DrawCourse).
 	std::vector<entt::entity> m_cones;
 	std::vector<entt::entity> m_ground;
+
+	// The hills' files, in a development build, and for how long none has been looked at, in seconds.
+	std::optional<Physics::PieceWatch> m_watch;
+	double m_unwatched{0.0};
 	Physics::FlightControls m_sent;
 
 	// The simulation time shown as the steer was last eased, none since a load.

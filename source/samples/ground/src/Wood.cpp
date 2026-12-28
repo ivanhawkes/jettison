@@ -13,6 +13,7 @@
 
 #include <jettison/geometry/Terrain.h>
 #include <jettison/math/Random.h>
+#include <jettison/physics/CollisionFile.h>
 #include <jettison/physics/Components.h>
 #include <jettison/physics/PhysicsWorld.h>
 #include <jettison/physics/Shape.h>
@@ -68,16 +69,15 @@ void RegisterWoodTypes()
 }
 
 
-std::vector<WoodTree> Wood(const Hills &hills)
+std::vector<WoodTree> Wood(const Vfs::FileSystem &files, const Geometry::TerrainIndex &hills)
 {
 	const auto cluster = std::ranges::find_if(
-	    hills.index.clusters,
+	    hills.clusters,
 	    [](const Geometry::TerrainCluster &one) { return one.row == kRow && one.column == kColumn; });
-	if (cluster == hills.index.clusters.end())
+	if (cluster == hills.clusters.end())
 		throw std::runtime_error("the hills have no ground for the wood");
-	const glm::dvec3 corner = Geometry::PlaceOf(hills.index, *cluster);
-	const Physics::ShapeDefinition &shape =
-	    hills.shapes[static_cast<std::size_t>(cluster - hills.index.clusters.begin())];
+	const glm::dvec3 corner = Geometry::PlaceOf(hills, *cluster);
+	const Physics::ShapeDefinition shape = Physics::ReadCollisionFile(files, cluster->collision);
 	const Physics::HeightField &ground = shape.parts.front().heightField.value();
 
 	std::vector<WoodTree> trees;
@@ -104,11 +104,12 @@ std::vector<WoodTree> Wood(const Hills &hills)
 }
 
 
-void DefineWood(Physics::PhysicsWorld &physics, const Hills &hills)
+void DefineWood(
+    Physics::PhysicsWorld &physics, const Vfs::FileSystem &files, const Geometry::TerrainIndex &hills)
 {
 	Physics::ShapeDefinition wood;
 	wood.kind = Physics::ShapeKind::Compound;
-	for (const WoodTree &tree : Wood(hills))
+	for (const WoodTree &tree : Wood(files, hills))
 	{
 		Physics::ShapeDefinition &trunk = wood.parts.emplace_back();
 		trunk.kind = Physics::ShapeKind::Capsule;

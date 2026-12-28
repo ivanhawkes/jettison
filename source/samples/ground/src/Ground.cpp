@@ -23,6 +23,7 @@
 #include <jettison/sim/DefinitionRegistry.h>
 #include <jettison/sim/SimWorld.h>
 #include <jettison/sim/Snapshot.h>
+#include <jettison/vfs/FileSystem.h>
 
 #include "Course.h"
 #include "Jointed.h"
@@ -148,21 +149,20 @@ Geometry::TerrainIndex ReadHillsIndex(Sim::DefinitionRegistry &definitions)
 }
 
 
-Hills ReadHills(const Vfs::FileSystem &files, Sim::DefinitionRegistry &definitions)
-{
-	Hills hills{ReadHillsIndex(definitions), {}};
-	for (const Geometry::TerrainCluster &cluster : hills.index.clusters)
-		hills.shapes.push_back(Physics::ReadCollisionFile(files, cluster.collision));
-	return hills;
-}
-
-
 void DefineGround(
-    Physics::PhysicsWorld &physics, const Hills &hills, const Sim::DefinitionRegistry &definitions)
+    Sim::SimWorld &world, Physics::PhysicsWorld &physics, const Vfs::FileSystem &files,
+    const Geometry::TerrainIndex &hills, const Sim::DefinitionRegistry &definitions)
 {
+	physics.AttachPieces(
+	    world, [&files](const std::string &piece) { return Physics::ReadCollisionFile(files, piece); });
+	physics.AttachKeepers(world);
 	physics.DefineLayers({{std::string{kGroundLayer}, {.meets = {}, .steeredRound = false}}});
-	for (std::size_t cluster = 0; cluster < hills.shapes.size(); ++cluster)
-		physics.DefineShape(hills.index.clusters[cluster].collision, hills.shapes[cluster]);
+	for (const Geometry::TerrainCluster &cluster : hills.clusters)
+	{
+		if (!files.Exists(cluster.collision))
+			throw std::runtime_error(std::format("no {}: content not cooked", cluster.collision));
+		physics.DefinePiece(cluster.collision, cluster.least, cluster.greatest);
+	}
 	DefineVehicles(physics, definitions);
 	Physics::ShapeDefinition box;
 	box.halfExtents = kLanderHalfExtents;
@@ -182,7 +182,7 @@ void DefineGround(
 	}
 	DefineCourse(physics);
 	DefineJointed(physics);
-	DefineWood(physics, hills);
+	DefineWood(physics, files, hills);
 	physics.DefineFrame(GroundFrame(), std::make_unique<GroundModel>());
 }
 
@@ -200,9 +200,10 @@ void MakeGround(
 		Physics::Body body{Physics::BodyKind::Static, cluster.collision};
 		body.layer = kGroundLayer;
 		registry.emplace<Physics::Body>(ground, body);
+		registry.emplace<Physics::Piece>(ground);
 	}
 
-	registry.emplace<Sim::Helm>(MakeVehicle(registry, definitions, std::string{kRover}), player);
+	TakeHelm(registry, MakeVehicle(registry, definitions, std::string{kRover}), player);
 
 	// Turned about, so its forward, its -Z, is the world's +Z, away from the rover.
 	const entt::entity walker = registry.create();

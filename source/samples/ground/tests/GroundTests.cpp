@@ -2018,6 +2018,9 @@ TEST_CASE(
 {
 	TestShell shell;
 	shell.world.ShowInSnapshots<Physics::Body>();
+
+	// The first step holds the ground.
+	shell.world.Step();
 	shell.Resync();
 	const Physics::SnapshotPicker picker{dynamic_cast<const Physics::PhysicsWorld &>(
 	    *shell.world.FindService(Physics::PhysicsWorld::kServiceName))};

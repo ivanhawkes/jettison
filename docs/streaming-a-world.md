@@ -2,10 +2,12 @@
 
 How a world too large to load at once would work here
 ([J154](kanban/03-done/process/p2-dl-j154-streaming-a-world-designed.md)). It is a design, and of it
-only what a [save](#saves) needs is built
-([J160](kanban/03-done/simulation/p1-ft-j160-authored-things-known-by-name.md)). Ground came first: its
-[clusters](terrain.md#clusters) are drawn by it, all their collision held
-([J136g](kanban/03-done/rendering/p6-ft-j136g-ground-in-many-tiles.md)); the rest waits for a game.
+what a [save](#saves) needs is built
+([J160](kanban/03-done/simulation/p1-ft-j160-authored-things-known-by-name.md)), and what ground does. Ground came first: its
+[clusters](terrain.md#clusters) are drawn by it
+([J136g](kanban/03-done/rendering/p6-ft-j136g-ground-in-many-tiles.md)), and their collision and
+navigation are held by [keepers](physics.md#keepers)
+([J162](kanban/03-done/simulation/p3-ft-j162-ground-held-by-keepers.md)); the rest waits for a game.
 It is written now so that what is built before it does not stand in its way. Read
 [simulation](simulation.md) and [physics](physics.md) first.
 
@@ -98,8 +100,9 @@ comes or goes. That may do for longer than it sounds. A height field takes 4.1 b
 | 8 km by 8 km | 420 MB |
 | 16 km by 16 km | 1.7 GB |
 
-So up to 8 km a game streams only what it draws, and none of the risk below is taken. Past that it
-needs keepers ([J162](kanban/01-to-do/simulation/p3-ft-j162-ground-held-by-keepers.md)).
+So up to 8 km a game may stream only what it draws, and take none of the risk below. Past that it
+needs [keepers](physics.md#keepers), as built, with which one group of players holds four clusters at most, 18 MB, however
+large the world is.
 
 *Rejected:* pieces by a camera, which differs by machine; stopping a piece and running it fast when
 somebody comes, which hitches as they arrive and stops a farm nobody visits; a world each for far
@@ -215,9 +218,9 @@ Paths are under `source/engine/` but for the sample's. *Now* is cheap and preven
 | File | What it does today | When |
 | --- | --- | --- |
 | `scene/src/Scene.cpp` | `Scene::AddGroup` reads and makes the group on the caller's thread | Done in J144 but for that: later, once a piece is large enough to be felt |
-| `physics/src/PhysicsWorld.cpp`, shapes | `DefineShape` is for the start: built on the caller's thread, its definition kept beside Jolt's shape, never let go; a load refuses a name not defined | Later: a maker asked by name, as run-time frames have |
+| `physics/src/PhysicsWorld.cpp`, shapes | `DefineShape` is for the start, and never let go | Done in J162: a [piece's](physics.md#pieces) is read by name and let go |
 | `physics/src/PhysicsWorld.cpp`, `Step` and `Save` | Walk and write every body, still ones too | Later: a body or two a piece keeps them few |
-| `jobs/include/jettison/jobs/IoWorker.h` | One thread, in the order asked, so ground would queue behind textures | Later: a reader for the simulation alone |
+| `jobs/include/jettison/jobs/IoWorker.h` | One thread, in the order asked, so ground would queue behind textures | Done in J162: a world with keepers has a reader of its own |
 | `host/src/WorldContent.cpp` | Reads every byte of the world's content to compare it | Later: a digest the packer writes |
 | `sim/src/Snapshot.cpp` | Copies every entity's transform each step, however far | Later, once measured |
 | `app/src/Application.cpp` | `LoadScene` holds a full fade until every model is in | Later: kept for the first pieces; the rest have far models |
@@ -243,12 +246,10 @@ of a piece from a cold disk.
 | --- | --- | --- |
 | J160 Authored things known by name | Done | So a save and a changed level can agree |
 | J136g Ground in clusters | Done | The first two steps, for ground |
-| J162 Ground held by keepers | p3 | The last two |
+| J162 Ground held by keepers | Done | The last two, for ground |
 
 [J144](kanban/03-done/content-and-mods/p2-ft-j144-groups-placed-as-one.md) (a group comes and goes as
 the scene runs, and gives the simulation nothing) and
-[J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md) (a cluster is a piece, its collision all held
-at first) are done, as is
-[J156](kanban/03-done/simulation/p3-ft-j156-navigation-meshes.md) (a mesh a cluster, joined at the
-edges as the world is loaded, all held at first too). Streaming other than ground's has no card: the game that needs it calls
+[J136a](kanban/03-done/rendering/p0-ft-j136a-terrain.md) (a cluster is a piece) are done, as is
+[J156](kanban/03-done/simulation/p3-ft-j156-navigation-meshes.md) (a mesh a cluster, held with its ground since J162). Streaming other than ground's has no card: the game that needs it calls
 for it.

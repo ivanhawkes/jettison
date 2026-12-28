@@ -71,6 +71,9 @@ void DefineVehicles(Physics::PhysicsWorld &physics, const Sim::DefinitionRegistr
 entt::entity MakeVehicle(
     entt::registry &world, const Sim::DefinitionRegistry &definitions, const std::string &name);
 
+// Puts the controller at the vehicle's helm, and has the ground held about it (kPlayersKeeper).
+void TakeHelm(entt::registry &world, entt::entity vehicle, Sim::Controller controller);
+
 // Does what Board asks.
 void TakeWheel(Sim::SimWorld &world, const Board &command);
 

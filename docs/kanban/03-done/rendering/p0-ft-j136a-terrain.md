@@ -48,5 +48,5 @@ measured](../../../terrain.md#what-is-built). It has no new shader and no new pa
 
 **Left:** the time a frame takes over the hills, and the cook's a tile, are to be taken on a quiet machine. Collision
 takes over twice the memory the design had reckoned, for a finer error and the definition kept beside the shape;
-[J162](../../01-to-do/simulation/p3-ft-j162-ground-held-by-keepers.md) can let that go. The cook decodes every
+[J162](../simulation/p3-ft-j162-ground-held-by-keepers.md) has let that go. The cook decodes every
 image each time it runs.

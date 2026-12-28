@@ -146,10 +146,10 @@ void RegisterRamblerTypes()
 
 
 void AttachRamblers(
-    Sim::SimWorld &world, const Physics::PhysicsWorld &physics, const Spatial::FrameIndices &indices,
-    Ai::NavigationMeshes meshes)
+    Sim::SimWorld &world, Physics::PhysicsWorld &physics, const Spatial::FrameIndices &indices,
+    Ai::NavigationMeshes meshes, Ai::PiecedMeshes pieced)
 {
-	Ai::Walking::Attach(world, physics, indices, std::move(meshes));
+	Ai::Walking::Attach(world, physics, indices, std::move(meshes), std::move(pieced));
 	world.RegisterComponent<Rambler>();
 	world.RegisterCommand<SendRamblers>([](Sim::SimWorld &target, const SendRamblers &command)
 	                                    { Send(target, command.on); });

@@ -265,6 +265,13 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   change). Several vehicles share one, and a surface a mod adds is good to every tyre until one says otherwise. The sample's
   rover's grip as they always did, on everything, so it drives as it did; its truck's hold less on grass and gravel.
   [Physics](physics.md#vehicles-on-wheels)
+- **Ground too large to hold whole is held by keepers, and what would leave it stands still** (2026-12-28, J162). What is held is
+  the world's own state, by where its keepers are, so it is the same on every machine and in every save; a file that is
+  late makes a step slow and never different. A body put by is a static one where it is, with its velocity kept and given back, linear
+  and angular. Rejected: taking it out of physics, which [the design](streaming-a-world.md) had: what lay on it fell, what
+  drove against it went through, and its place could be taken. How near and how far is the game's data, so the engine has no number for it.
+  Rejected too: a tag for a piece let go, in place of `Piece::held`, which said the same by its absence and made a world start with all held.
+  [Physics](physics.md#keepers)
 - **A height field's edges push nothing** (2026-12-27, J136a, a best guess, open to change). Jolt has a field's
   outermost edges push whatever crosses them, so a crate sliding over the join of two was thrown 19 cm up. A ring of
   samples with no ground makes them inner edges, and the angle past which an inner edge pushes is set so that
@@ -410,6 +417,11 @@ What moves a frame's bodies and what pulls in it are under [Physics](#physics).
   running node, and each tells its tasks so (`Ai::TaskHalt`), so a task waiting on an answer can let
   go of what it holds. An entity's place in its tree is a memory and a flag a node, saved with the
   world. [AI](ai.md)
+- **A mesh's parts come and go with their ground, and ground that is not held is taken to be open** (2026-12-28, J162, a best guess, open to
+  change). A way to it leaves by the edge that makes the whole shortest, and is found again as the ground is held. Rejected: ending at
+  the place nearest the goal, by which over a third of the ways were a quarter longer and more; and a table of what it costs to cross each cluster from edge to edge,
+  cooked and always loaded, which would know a wall in ground not held. That is a file format, a stage of the cook and
+  a second search, to save the 16% the worst of 10,000 ways loses on the sample's hills. A world of long cliffs or rivers would want it. [AI](ai.md#navigation-meshes)
 
 ## Persistence
 

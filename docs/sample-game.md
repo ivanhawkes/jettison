@@ -106,6 +106,10 @@ configured, as it does the models and textures:
 | A bank, 2 high | along z -136, but for the straight | 17 degrees up and down, to cross |
 | The edge | from 200 out | Hills 16 to 34 high, steeper at the last than a wheel grips |
 
+The ground is held about the player (`TakeHelm`): the vehicle driven is its one [keeper](physics.md#keepers), from 256 m to 320 (`kPlayersKeeper`), so the
+cluster farthest off is let go as the player nears the opposite corner, and whatever stands or walks there waits. A
+development build reads a cluster again as its files change.
+
 <a id="the-road"></a>**The road**, 500 m of [tarmac](terrain.md#roads-as-built) 8 m wide, was laid in Blender (`defs/roads/hills/ring.yaml`). It leaves the
 proving ground's south edge at x 84, z 37, bridges the dip's east side by 3 m of fill, bends left and right as it climbs to 8 m
 in the eastern hills, where it is cut into them, and comes back down to the grid's east edge at x 112, z -56, banked where it
@@ -262,7 +266,7 @@ Its world's hooks are `Host::Game`'s ([the host session](simulation.md#the-host-
 | Hook | What `GroundWorld` does |
 | --- | --- |
 | `RegisterTypes` | Physics' types, and the simulation's |
-| `LoadContent` | The definitions of the hills, the lander's parts, and the vehicles, their wheels and their tyres |
+| `LoadContent` | The definitions of the hills, whose collision and navigation are read as they are held, the lander's parts, and the vehicles, their wheels and their tyres |
 | `RegisterWorld` | The components the shell draws, physics with characters and joints, the helm, the ground's, the vehicles', the walker's and the lander's shapes and gravity, the lander's parts, the proving ground's, the gate's, the trailer's and the wood's shapes, and the vehicles' wheels, in the order the shell registered its own before |
 | `CreateInitialState` | The ground and the rover on it, the local player (`App::kLocalPlayer`) at its helm, the walker behind it, the lander on its pad, and the proving ground with its gate, and the truck |
 
@@ -308,6 +312,8 @@ a session over the sample's content, as the shell does, and checks that:
   wheels down and within 21 mm of the ground that is drawn, as every place on the hills is; and a world saved
   there goes on to the same bits, pinned to a state hash;
 - it drives the first road from end to end, and turns off it onto the second, over the bridge and out onto the grid, its wheels down and on tarmac;
+- with the player at the far corner the cluster opposite is let go, the truck there waits where it stood, and a save made then goes on
+  to the same places;
 - it drives into the cave through the hole in the hillside, round its chamber and out again, on rock and with a roof over it all the while, to a pinned state hash;
 - it drives through the hill by the tunnel, on tarmac and with a roof over it, to a pinned state hash;
 - it drives along under the cliff that overhangs, its wheels down, to a pinned state hash;

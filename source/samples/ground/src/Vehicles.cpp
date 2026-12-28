@@ -91,6 +91,13 @@ entt::entity MakeVehicle(
 }
 
 
+void TakeHelm(entt::registry &world, entt::entity vehicle, Sim::Controller controller)
+{
+	world.emplace<Sim::Helm>(vehicle, controller);
+	world.emplace<Physics::Keeper>(vehicle, kPlayersKeeper);
+}
+
+
 void TakeWheel(Sim::SimWorld &world, const Board &command)
 {
 	entt::registry &registry = world.Registry();
@@ -101,8 +108,8 @@ void TakeWheel(Sim::SimWorld &world, const Board &command)
 	    registry.all_of<Sim::Helm>(command.vehicle))
 		return;
 	registry.get<Physics::FlightControls>(from) = {};
-	registry.remove<Sim::Helm>(from);
-	registry.emplace<Sim::Helm>(command.vehicle, command.sender);
+	registry.remove<Sim::Helm, Physics::Keeper>(from);
+	TakeHelm(registry, command.vehicle, command.sender);
 }
 
 

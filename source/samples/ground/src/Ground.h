@@ -9,7 +9,7 @@
 
 #include <jettison/geometry/Terrain.h>
 #include <jettison/physics/Flight.h>
-#include <jettison/physics/Shape.h>
+#include <jettison/physics/Keepers.h>
 #include <jettison/sim/Authored.h>
 #include <jettison/sim/Controller.h>
 
@@ -82,25 +82,23 @@ Stroll StrollAt(double seconds);
 // The frame's identifier (Sim::FrameId("ground")).
 std::uint64_t GroundFrame();
 
-// The hills the cook made of terrain/hills.terrain.yaml, and each of their clusters' shape, in the
-// index's order.
-struct Hills
-{
-	Geometry::TerrainIndex index;
-	std::vector<Physics::ShapeDefinition> shapes;
-};
-
-// Throw std::runtime_error for content that has none, or a file of them missing or not one. What draws
-// them reads the index alone.
+// The hills the cook made of terrain/hills.terrain.yaml. Throws std::runtime_error for content that has
+// none.
 Geometry::TerrainIndex ReadHillsIndex(Sim::DefinitionRegistry &definitions);
-Hills ReadHills(const Vfs::FileSystem &files, Sim::DefinitionRegistry &definitions);
+
+// How near the player's vehicle the hills are held, and how far they are let go (docs/physics.md,
+// "Keepers"), in metres.
+inline constexpr Physics::Keeper kPlayersKeeper{256.0, 320.0};
 
 // The ground's and the vehicles' shapes and the frame's gravity, as the world is made: a save names
-// them, and the world it is loaded into has them.
+// them, and the world it is loaded into has them. The hills are pieces, a cluster each, read from the
+// files as keepers come near them, so the files outlive the world. Throws std::runtime_error for a
+// cluster whose file is not there.
 void DefineGround(
-    Physics::PhysicsWorld &physics, const Hills &hills, const Sim::DefinitionRegistry &definitions);
+    Sim::SimWorld &world, Physics::PhysicsWorld &physics, const Vfs::FileSystem &files,
+    const Geometry::TerrainIndex &hills, const Sim::DefinitionRegistry &definitions);
 
-// The ground, a body a cluster, the rover at rest on it, the player at its helm, the walker standing
+// The ground, a piece a cluster, the rover at rest on it, the player at its helm, the walker standing
 // behind it, facing away, to the steps, the lander standing on its gear, its hatch shut, the proving
 // ground (Course.h) with its gate shut (Jointed.h), and every other vehicle defined (Vehicles.h).
 void MakeGround(

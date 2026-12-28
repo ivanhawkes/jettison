@@ -5,15 +5,21 @@
 
 #include <vector>
 
+namespace Jettison::Geometry
+{
+struct TerrainIndex;
+}
 namespace Jettison::Physics
 {
 class PhysicsWorld;
 }
+namespace Jettison::Vfs
+{
+class FileSystem;
+}
 
 namespace Jettison::Sample
 {
-struct Hills;
-
 // The command that has the wood stand, or takes it away: a world has none until it is asked for, and
 // what draws it costs the more for it. Registered with Reflect, its field Saved, by RegisterWoodTypes.
 struct GrowWood
@@ -34,10 +40,11 @@ struct WoodTree
 
 // The wood's some thousand trees, on the level ground and the first slopes north-west of the start: the
 // same in every build, by whole numbers from a seed.
-std::vector<WoodTree> Wood(const Hills &hills);
+std::vector<WoodTree> Wood(const Vfs::FileSystem &files, const Geometry::TerrainIndex &hills);
 
 // What is solid of it, one shape: a capsule a trunk, from the ground to where it forks.
-void DefineWood(Physics::PhysicsWorld &physics, const Hills &hills);
+void DefineWood(
+    Physics::PhysicsWorld &physics, const Vfs::FileSystem &files, const Geometry::TerrainIndex &hills);
 
 // Does what GrowWood asks: one static body.
 void Grow(entt::registry &world, bool on);

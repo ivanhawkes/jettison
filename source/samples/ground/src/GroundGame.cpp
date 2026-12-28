@@ -62,6 +62,9 @@ constexpr double kSmokeTurnDegrees = 10.0;
 // The detail that marks a save as the ground sample's.
 constexpr std::string_view kSaveDetail = "ground";
 
+// How often ground that has been edited is looked for, in seconds.
+constexpr double kWatchSeconds = 0.5;
+
 // The walker's model, made in Blender, and the control file that plays it.
 constexpr std::string_view kWalkerModel = "models/person.glb";
 constexpr std::string_view kWalkerControl = "animations/walker.control.yaml";
@@ -252,11 +255,13 @@ void GroundWorld::LoadContent(
     const Vfs::FileSystem &files, std::span<const Host::Package> /*packages*/,
     Sim::DefinitionRegistry &definitions)
 {
-	m_pHills = std::make_unique<const Hills>(ReadHills(files, definitions));
+	m_pFiles = &files;
+	m_hills = ReadHillsIndex(definitions);
 	definitions.Load<Physics::PartsDefinition>(
 	    Physics::kPartsDirectory, Serialise::FormatVersion{Physics::kPartsVersion});
 	LoadVehicles(definitions);
-	m_meshes = Ai::LoadNavigation(files, definitions);
+	m_pieced.clear();
+	m_meshes = Ai::LoadNavigation(files, definitions, &m_pieced);
 }
 
 
@@ -273,19 +278,19 @@ void GroundWorld::RegisterWorld(Sim::SimWorld &world, const Sim::DefinitionRegis
 	world.RegisterCommand<GrowWood>([](Sim::SimWorld &target, const GrowWood &command)
 	                                { Grow(target.Registry(), command.on); });
 	m_pDefinitions = &definitions;
-	DefineGround(physics, *m_pHills, definitions);
+	DefineGround(world, physics, *m_pFiles, m_hills, definitions);
 	Physics::VehicleParts &parts = Physics::VehicleParts::Attach(world, physics);
 	parts.Define(definitions);
 	m_pParts = &parts;
 	Sim::AuthoredThings::Attach(world);
 	Physics::WheeledVehicles::Attach(world, physics).Define(definitions);
-	AttachRamblers(world, physics, Spatial::FrameIndices::Attach(world), m_meshes);
+	AttachRamblers(world, physics, Spatial::FrameIndices::Attach(world), m_meshes, m_pieced);
 }
 
 
 void GroundWorld::CreateInitialState(Sim::SimWorld &world)
 {
-	MakeGround(world, *m_pParts, m_pHills->index, *m_pDefinitions, App::kLocalPlayer);
+	MakeGround(world, *m_pParts, m_hills, *m_pDefinitions, App::kLocalPlayer);
 }
 
 
@@ -474,6 +479,45 @@ void GroundGame::RegisterFrame(Ecs::Scheduler &frame, App::Shell &shell)
 	    [this, &shell](entt::registry &scene, double /*deltaTime*/) { TurnWheels(scene, shell); }};
 	wheels.before = {"scene.update"};
 	frame.Register(std::move(wheels));
+
+	// Edited ground, in a development build.
+	if constexpr (Resource::ResourceOptions{}.hotReload)
+		frame.Register(
+		    {"ground.edits",
+		     Ecs::TickPhase::Presentation,
+		     Ecs::Access::Of<>(),
+		     {},
+		     [this, &shell](entt::registry & /*scene*/, double deltaTime)
+		     { WatchGround(shell, deltaTime); }});
+}
+
+
+void GroundGame::WatchGround(App::Shell &shell, double deltaTime)
+{
+	m_unwatched += deltaTime;
+	if (m_unwatched < kWatchSeconds)
+		return;
+	m_unwatched = 0.0;
+	if (!m_watch)
+	{
+		// Not as the systems are registered, when no content is mounted yet.
+		Sim::DefinitionRegistry definitions{shell.Assets()};
+		Ai::PiecedMeshes pieced;
+		Ai::LoadNavigation(shell.Assets(), definitions, &pieced);
+		m_watch.emplace(
+		    shell.Assets(),
+		    [pieced = std::move(pieced)](const std::string &piece)
+		    {
+			    std::vector<std::string> files{piece};
+			    for (const auto &[name, mesh] : pieced)
+				    files.push_back(mesh.file(piece));
+			    return files;
+		    });
+	}
+	Sim::SimWorld &world = shell.World();
+	m_watch->RereadChanged(
+	    world,
+	    dynamic_cast<Physics::PhysicsWorld &>(*world.FindService(Physics::PhysicsWorld::kServiceName)));
 }
 
 
@@ -846,7 +890,7 @@ void GroundGame::KeepWood(App::Shell &shell)
 	if (!stands)
 		return;
 	Sim::DefinitionRegistry definitions{shell.Assets()};
-	for (const WoodTree &tree : Wood(ReadHills(shell.Assets(), definitions)))
+	for (const WoodTree &tree : Wood(shell.Assets(), ReadHillsIndex(definitions)))
 		m_woodDrawn.push_back(DrawTree(scene, tree, shell.Resources()));
 }
 
