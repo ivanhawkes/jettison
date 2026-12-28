@@ -950,6 +950,11 @@ void Renderer::CreatePassList()
 	m_deformPass = m_passes.AddPass(
 	    "deform", PassKind::Compute, {{m_deformedResource, Usage::StorageWriteCompute}});
 
+	// The still things the GPU chooses (docs/rendering.md, "Still things chosen by the GPU"), in a
+	// frame with any, before what they are traced against is built: what it writes is the frame slot's
+	// own, so the pass orders it itself (StillRenderer).
+	m_stillThingsPass = m_passes.AddPass("still-things", PassKind::Compute, {});
+
 	// What rays are traced against, where the ray-tracing path is on (docs/rendering.md, "Ray
 	// tracing"): the deformed draws' structures from the vertices the deform pass left, then the
 	// top-level one, with a barrier of the pass's own between them. In the plan of a frame that
@@ -966,11 +971,6 @@ void Renderer::CreatePassList()
 	    "sun-shadows", PassKind::Graphics,
 	    {{m_shadowMapResource, Usage::DepthAttachment},
 	     {m_deformedResource, Usage::StorageReadVertex}});
-
-	// The still things the GPU chooses (docs/rendering.md, "Still things chosen by the GPU"), in a
-	// frame with any: what it writes is the frame slot's own, so the pass orders it itself
-	// (StillRenderer).
-	m_stillThingsPass = m_passes.AddPass("still-things", PassKind::Compute, {});
 
 	// The opaque surfaces' depth, normals and object IDs, laid down every frame for the opaque pass to
 	// test against for equal and for ambient occlusion and the outlines to read; and their motion, for
@@ -3242,7 +3242,7 @@ void Renderer::WriteDeforms(FrameData &frame, const std::vector<SceneDrawCommand
 
 
 void Renderer::WriteRays(
-    const FrameData &frame, const std::vector<SceneDrawCommand> &draws, float pixelAngle)
+    const FrameData &frame, const std::vector<SceneDrawCommand> &allDraws, float pixelAngle)
 {
 	if (!m_pRays)
 		return;
@@ -3251,6 +3251,10 @@ void Renderer::WriteRays(
 		m_pRays->Rest();
 		return;
 	}
+
+	// What the GPU chooses it places among them itself (StillRenderer).
+	const std::span<const SceneDrawCommand> draws =
+	    std::span{allDraws}.first(m_drawCollection.viewDraws);
 
 	// What the view draws by its indexed triangles, every pixel of them: at one level, wholly faded in.
 	std::vector<std::uint32_t> whole(draws.size(), RayScene::kNotDrawnWhole);
@@ -3284,11 +3288,25 @@ void Renderer::WriteRays(
 				            (m_drawMeshlets[draw] ? CutLiftPixels(m_lodThreshold) : kRayLiftPixels)};
 			    }
 		    });
+
+	// The still things' as DrawStray has a draw's.
+	glm::vec2 stillLift{0.0f};
+	if (m_frameRayOcclusion)
+		for (const StillRenderer::Run &run : m_pStills->Runs())
+		{
+			const float stray = run.look.pPictures != nullptr || run.look.parts
+			                        ? std::max(run.model->m_grain, m_pRays->StrayOf(*run.model))
+			                        : m_pRays->StrayOf(*run.model);
+			stillLift = glm::max(
+			    stillLift, {stray * static_cast<float>(m_pStills->LargestScale(run)),
+			                pixelAngle * CutLiftPixels(m_lodThreshold)});
+		}
 	m_pRays->SetObjects(m_outputSampler, m_targets.objectIds.view);
 	m_pRays->Write(
-	    m_currentFrame, draws, m_drawLods, whole, lifts, m_deformRanges, frame.deformed,
+	    m_currentFrame, draws, m_drawLods, whole, lifts, stillLift, m_deformRanges, frame.deformed,
 	    m_frameTowardsSun, m_frameLightsCast || m_frameRayReflections, m_rayRoom);
 	m_pRays->Report(m_frameStats);
+	m_pStills->Trace(m_pRays->Stills());
 }
 
 
@@ -4730,7 +4748,8 @@ void Renderer::ChooseRays(const std::vector<SceneDrawCommand> &draws, const Came
 	const bool shadows = m_paths.rayShadows.enabled && (sun || m_frameLightsCast || reflections);
 	const bool occlusion = m_paths.rayOcclusion.enabled && m_ambientOcclusion;
 	if (m_pRays && (viewed || shadows || occlusion))
-		m_pRays->Gather(draws, m_drawMaterials);
+		m_pRays->Gather(
+		    std::span{draws}.first(m_drawCollection.viewDraws), m_drawMaterials, m_pStills->Traced());
 
 	m_frameRayShadows = shadows && m_debugView != DebugView::ShadowCascades;
 	m_frameRayReflections = m_frameRayShadows && reflections;

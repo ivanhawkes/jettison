@@ -501,7 +501,8 @@ void AccelerationStructures::PlanTop(std::uint32_t count, std::uint64_t room, Vk
 
 void AccelerationStructures::Plan(
     std::uint32_t slot, std::span<const StructureSource> sources,
-    std::span<const TracedInstance> instances, std::uint64_t room, Jobs::WorkerPool &workers)
+    std::span<const TracedInstance> instances, std::uint64_t room, Jobs::WorkerPool &workers,
+    std::span<PlacedInstances> placed)
 {
 	m_stats = {};
 	m_builds.clear();
@@ -514,6 +515,13 @@ void AccelerationStructures::Plan(
 			needed.at(instances[index].source) = true;
 		else
 			deforming.push_back(index);
+	std::size_t count = instances.size();
+	for (const PlacedInstances &like : placed)
+		if (like.count != 0)
+		{
+			needed.at(like.like.source) = true;
+			count += like.count;
+		}
 	const std::vector<Micromaps> micromaps = FindMicromaps(sources);
 	std::vector<Unbuilt> unbuilt;
 	std::set<SourceKey> queued;
@@ -533,10 +541,20 @@ void AccelerationStructures::Plan(
 
 	Buffer &upload = m_instances.at(slot);
 	Ensure(
-	    upload, std::max<std::size_t>(instances.size(), 1) * sizeof(VkAccelerationStructureInstanceKHR),
+	    upload, std::max<std::size_t>(count, 1) * sizeof(VkAccelerationStructureInstanceKHR),
 	    m_pDeviceContext->StructureInputUsage(), MemoryUse::Upload, "structure-instances",
 	    kInstanceAlignment);
 	m_instanceAddress = m_pDeviceContext->GetBufferAddress(upload);
+	VkDeviceAddress next =
+	    m_instanceAddress + (instances.size() * sizeof(VkAccelerationStructureInstanceKHR));
+	for (PlacedInstances &like : placed)
+	{
+		if (like.count == 0)
+			continue;
+		WriteStructureInstances({&like.like, 1}, shared, {&like.written, 1});
+		like.first = next;
+		next += like.count * sizeof(VkAccelerationStructureInstanceKHR);
+	}
 	m_instanceScratch.resize(instances.size());
 	const auto write = [&](std::size_t begin, std::size_t count)
 	{
@@ -562,8 +580,8 @@ void AccelerationStructures::Plan(
 		    PlanDeformed(instances[index], sources[source], micromaps[source], scratch);
 		write(index, 1);
 	}
-	PlanTop(static_cast<std::uint32_t>(instances.size()), room, scratch);
-	m_stats.instances = static_cast<std::uint32_t>(instances.size());
+	m_stats.instances = static_cast<std::uint32_t>(count);
+	PlanTop(m_stats.instances, room, scratch);
 
 	// A deformed draw no longer traced so has no use for its own again.
 	std::erase_if(

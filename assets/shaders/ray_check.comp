@@ -58,7 +58,7 @@ const uint kUndrawn = 3u;
 
 bool Exact(uint drawn)
 {
-	return drawn != 0u && (rayInstances[drawn - 1u].flags & kRayExact) != 0u;
+	return drawn != 0u && drawn <= rayInstances.length() && (rayInstances[drawn - 1u].flags & kRayExact) != 0u;
 }
 
 void main()

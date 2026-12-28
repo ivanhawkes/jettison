@@ -148,6 +148,14 @@ off by 2 levels at most, and 89 by 16 at most where it is named in the last fram
 | `terrain.stream`, as clusters go | 9.8 to under 1 | 69 to under 1 | 177 to 9.9 |
 | Groups, at the cut back, which no step here is for | 384 to 304 | 1,547 to 2,494 | 4,237 to 4,129 |
 
+**Step 5, the rays, measured first** (the RTX 5070 Ti at 1440p, roughly, the device's own time for the structures at the median, in ms): 0.13 with none, 0.20 over the 13,178 instances of the 10,000, 0.28 over the 64,838 of the 50,000. With 35,000 more that no ray may meet, 0.22 and 0.30; the 10,000 made up to
+50,000 alive, 0.25. So nothing is left out by its size, and the pass writes one for every thing there is, near or not.
+
+- **The pass does it in its first step,** which works out every thing's place already: 0.02 to 0.05 ms more. A thing's instance differs from another of its model in its transform alone, so there is no record a thing, as was designed, but one a model, which the CPU writes.
+- **One no ray is to meet has a mask no ray has,** and not a null structure or a mask of 0, which the specification has for that: lavapipe (Mesa 26.2.5) crashes in a ray that comes to such among others.
+- **By a test** crates before a wall look the same to the bit whichever way they are chosen, by rays and by the cascades, on lavapipe and on the RTX 5070 Ti. The number of crates is one lavapipe gets right: of 99 instances it missed one, all of them the CPU's, where the card did not. The level of 10,000 at rest is the same to the bit by both ways at 1440p on that card. That of 50,000 is not (4 % of the pixels, all in the ambient
+  occlusion of the ground): by the CPU's way it has 66,267 draws, and the ground, which comes after the 65,535 that can have an object ID, starts its rays without its lift. By the GPU's way it is right.
+
 **The bar at rest is not met,** and steps 4 and 5 alone will not meet it. The 50,000 cost the main thread some 18 ms still:
 
 - **The draws made of each for the cascades and the rays** are the larger part, and go with steps 4 and 5. With none made, roughly, `render.write` is 2.6 ms over the empty level's, `render.collect` 1.1 and `render.record` 1.1.
@@ -219,8 +227,7 @@ A pick is a ray of the physics' and asks the renderer nothing.
 2. **The view by the GPU.** **Built;** [what it settled](#where-it-stands-2026-12-28). Done when ten thousand trees take under 0.1 ms of the CPU, the GPU is no slower than now, the kept things are the CPU's own by a test that runs the pass, and any reference view that moves does so only where two depths tie.
 3. **A group parted in two** by step 1's reader, and a thing taken out by its name. **Built;** [what it settled](#where-it-stands-2026-12-28).
 4. **The cascades:** the same pass with their planes.
-5. **The rays:** the pass writes the structures' instances and their records, those out of range marked inactive. Building over 10,163 is 0.17 ms; what 50,000 take is measured first, and if it goes in step (some 0.8), small things far off are left
-   out by size over distance.
+5. **The rays:** the pass writes the structures' instances, those out of range met by no ray. **Built,** before the cascades, as it takes more off; [what it settled](#where-it-stands-2026-12-28).
 6. **Trees thinned out** where each is a few pixels (J136d).
 
 ### Figures still to be taken

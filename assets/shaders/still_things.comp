@@ -50,6 +50,17 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer St
 	vec4 rows[];
 };
 
+// VkAccelerationStructureInstanceKHR.
+struct TracedThing
+{
+	StillRows rows;
+	uvec4 what;
+};
+layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer StillTraced
+{
+	TracedThing at[];
+};
+
 struct StillRun
 {
 	// The mesh node's rows from its thing; the holder's to render space, its place there in two parts, whose sum is it;
@@ -75,7 +86,12 @@ struct StillRun
 	uint groups;
 	// 1: its meshlets' cones cull, 2: it is drawn whole by its pictures, 4: near, by its tree's parts.
 	uint flags;
-	uint unused;
+	uint run;
+	// What its things' instances in the structure rays meet have in common, all but their transforms, and where the first
+	// goes: nowhere, for none.
+	uvec4 traced;
+	StillTraced tracedAt;
+	uvec2 unused;
 };
 const uint kStillCones = 1u;
 const uint kStillPictures = 2u;
@@ -234,6 +250,12 @@ mat4 ModelOf(StillRows rows)
 	return transpose(mat4(rows.x, rows.y, rows.z, vec4(0.0, 0.0, 0.0, 1.0)));
 }
 
+StillRows RowsOf(mat4 model)
+{
+	mat4 rows = transpose(model);
+	return StillRows(rows[0], rows[1], rows[2]);
+}
+
 Thing ThingOf(StillRun run, uint index)
 {
 	Thing thing;
@@ -314,6 +336,28 @@ uint ShellAt(StillRun run, uint group, uint shell)
 	return run.firstGroup * kShells + shell * run.groups + group - run.firstGroup;
 }
 
+// The mask of an instance no ray meets (rays.glsl). Not one of no structure, or a mask of 0, which the specification has
+// for that: of those among others, lavapipe (Mesa 26.2.5) reads what it has not written.
+const uint kUnmet = 0x80u << 24;
+const uint kIndexBits = 0xffffffu;
+const float kLeastSide = 1.0e-6;
+
+// Its instance: one out of the rays' range, or of no volume, which a transform is not to be, is met by none.
+void Trace(StillRun run, uint index, Thing thing)
+{
+	TracedThing traced;
+	traced.rows = RowsOf(thing.model);
+	traced.what = run.traced;
+	bool noVolume = determinant(thing.axes) == 0.0;
+	if (noVolume)
+		traced.rows = StillRows(
+		    vec4(kLeastSide, 0.0, 0.0, thing.model[3].x), vec4(0.0, kLeastSide, 0.0, thing.model[3].y),
+		    vec4(0.0, 0.0, kLeastSide, thing.model[3].z));
+	if (noVolume || length(thing.middle) - thing.radius > push.frame.view.w)
+		traced.what.x = kUnmet | (traced.what.x & kIndexBits);
+	run.tracedAt.at[index] = traced;
+}
+
 void Mark()
 {
 	uint local = gl_LocalInvocationIndex;
@@ -326,6 +370,8 @@ void Mark()
 	if (local < group.count)
 	{
 		Thing thing = ThingOf(run, group.first + local);
+		if (any(notEqual(uvec2(run.tracedAt), uvec2(0u))))
+			Trace(run, group.first + local, thing);
 		if (thing.scale > 0.0)
 		{
 			uint seen = SeenAs(run, thing);

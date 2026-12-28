@@ -72,6 +72,18 @@ struct TracedInstance
 // The draws an instance can name: gl_InstanceCustomIndexEXT has 24 bits.
 inline constexpr std::uint32_t kMaxTracedDraws = std::uint32_t{1} << 24;
 
+// Instances of a source that the device writes itself before Record (still_things.comp): like this one,
+// each where it stands, or of no structure where a ray is to pass it by.
+struct PlacedInstances
+{
+	TracedInstance like;
+	std::uint32_t count{0};
+
+	// What Plan gives of them: the instance to go by, and where the first is written.
+	VkAccelerationStructureInstanceKHR written{};
+	VkDeviceAddress first{0};
+};
+
 // The instances as the device reads them, of their sources' structures at these addresses.
 void WriteStructureInstances(
     std::span<const TracedInstance> instances, std::span<const VkDeviceAddress> structures,
@@ -144,7 +156,8 @@ class AccelerationStructures
 	// plays with rays on.
 	void Plan(
 	    std::uint32_t slot, std::span<const StructureSource> sources,
-	    std::span<const TracedInstance> instances, std::uint64_t room, Jobs::WorkerPool &workers);
+	    std::span<const TracedInstance> instances, std::uint64_t room, Jobs::WorkerPool &workers,
+	    std::span<PlacedInstances> placed = {});
 
 	// The deformed draws' builds and refits, then the top-level structure's, with the barriers between
 	// them: inside no rendering, once the deformed vertices may be read (Usage::StorageReadBuild).

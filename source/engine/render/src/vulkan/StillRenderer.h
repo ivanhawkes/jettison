@@ -21,6 +21,7 @@
 #include "vulkan/DeviceContext.h"
 #include "vulkan/Owned.h"
 #include "vulkan/PipelineCache.h"
+#include "vulkan/RayScene.h"
 #include "vulkan/SceneDraws.h"
 
 namespace Jettison::Render
@@ -101,6 +102,10 @@ class StillRenderer
 		std::size_t held{0};
 		Look look;
 		float fade{1.0f};
+
+		// Its groups as the camera has them, in m_reaches.
+		std::size_t firstReach{0};
+		std::size_t reaches{0};
 	};
 
 	StillRenderer(
@@ -169,7 +174,16 @@ class StillRenderer
 
 	void Write(const View &view, const Target &target);
 
-	// Outside a rendering, before the first pass that draws them.
+	// Each run's things as rays are to have them (RayScene::Gather), and the most any of them is scaled
+	// by; none of a stand-in's that gives way, which rays meet what it stands for of.
+	std::vector<StillInstances> Traced() const;
+	double LargestScale(const Run &run) const;
+
+	// Has the pass write each run's things into the structure's instances, after Plan and before Write;
+	// for none, or a run of no count, it writes none.
+	void Trace(std::span<const PlacedInstances> placed);
+
+	// Outside a rendering, before the first pass that draws them or builds the structure of them.
 	void Record(VkCommandBuffer commandBuffer) const;
 
 	// Of an indirect batch: the most things it draws; and a draw of a primitive's, by its place among
@@ -215,7 +229,14 @@ class StillRenderer
 		std::uint32_t firstGroup{0};
 		std::uint32_t groups{0};
 		std::uint32_t flags{0};
-		std::uint32_t unused{0};
+
+		// Its place among Runs, which the pass has no use for.
+		std::uint32_t run{0};
+
+		// What its things' instances have in common, and where the first goes; 0 for none.
+		glm::uvec4 traced{0};
+		VkDeviceAddress tracedAt{0};
+		VkDeviceAddress unused{0};
 	};
 	struct GpuGroup
 	{
@@ -332,7 +353,12 @@ class StillRenderer
 		// How far from where it stands a thing of it reaches.
 		double thing{0.0};
 	};
-	std::vector<Reach> Reaches(const Run &run) const;
+	std::span<const Reach> Reaches(const Run &run) const
+	{
+		return std::span{m_reaches}.subspan(run.firstReach, run.reaches);
+	}
+
+	void AddReaches(Run &run, const Held &held);
 
 	// How many of a holder's things the GPU chooses among: those not taken out.
 	std::uint32_t Standing(const Held &held) const;
@@ -354,6 +380,8 @@ class StillRenderer
 	std::vector<Held> m_held;
 	std::vector<Held> m_lastHeld;
 	std::vector<Run> m_runs;
+	std::vector<Reach> m_reaches;
+	bool m_traced{false};
 	glm::dvec3 m_camera{0.0};
 	glm::dvec3 m_lastCamera{0.0};
 	std::uint32_t m_things{0};

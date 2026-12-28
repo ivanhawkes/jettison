@@ -20,9 +20,9 @@ layout(set = 2, binding = 0) uniform accelerationStructureEXT rayScene;
 // A ray's end where nothing nearer ends it, past anything the structure holds.
 const float kFarthestRay = 1.0e9;
 
-// An instance's mask is one of these bits, by whether it is cut out, and so is the lowest bit of its record's
+// An instance's mask is one of the first two bits, by whether it is cut out, or neither for one no ray is to meet, and so is the lowest bit of its record's
 // offset; the rest of the offset is where its geometries start among its draw's (AccelerationStructures.cpp).
-const uint kEveryInstance = 0xffu;
+const uint kEveryInstance = 3u;
 const uint kWholeInstances = 1u;
 const uint kCutOutRecord = 1u;
 const uint kRecordGeometryShift = 1u;
@@ -38,7 +38,8 @@ layout(std430, set = 2, binding = 5) readonly buffer RayBodies
 	vec4 rayBodies[];
 };
 
-// A draw, by its index, which a hit's instance carries. Its flags are 0 for one not in the structure.
+// A draw, by its index, which a hit's instance carries; or, after the draws', the still things of one model that the
+// GPU chooses (still_things.comp), all alike. Its flags are 0 for one not in the structure.
 struct RayInstance
 {
 	// The device addresses of its model's vertices (Render::Vertex), indices and stream table, and of

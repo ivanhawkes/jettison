@@ -14,6 +14,7 @@
 #include <span>
 #include <vector>
 
+#include <jettison/animation/RigLoader.h>
 #include <jettison/math/Intersect.h>
 #include <jettison/render/MeshletCull.h>
 #include <jettison/render/RayTracing.h>
@@ -23,6 +24,7 @@
 #include <jettison/vfs/FileSystem.h>
 
 #include "DeviceFixture.h"
+#include "Stage.h"
 #include "vulkan/MaterialCache.h"
 #include "vulkan/Model.h"
 #include "vulkan/PipelineCache.h"
@@ -479,5 +481,69 @@ TEST_CASE(
 			              glm::dmat4{glm::mat4{relative}}));
 		}
 		CHECK(stills.TexelPixels(stills.Runs().front(), view) == most);
+	}
+}
+
+
+TEST_CASE("Still things: they shade alike whichever way they are chosen, by rays and by the cascades")
+{
+	// Crates before a white wall, the sun beside the camera, so that the wall has a shadow of each.
+	enum class Way : std::uint8_t
+	{
+		Cpu,
+		Gpu,
+		None,
+	};
+	const auto shot = [](bool rays, Way way) -> TextureData
+	{
+		RendererOptions options = StageOptions();
+		options.paths = {.rayShadows = rays, .rayOcclusion = rays, .rayReflections = false};
+		Stage stage{options, Stage::kLoaded};
+		if (!stage.pRenderer || stage.pRenderer->Paths().rayShadows.enabled != rays)
+			return {};
+		stage.Put(
+		    "base/materials/white.material.yaml", "version: 1\nprogram: mesh\nparameters:\n"
+		                                          "  - {name: baseColor, value: [1, 1, 1, 1]}\n");
+		stage.files.AddMount({"content", JETTISON_COOKED_CONTENT_DIR, false});
+		Animation::RegisterRigLoader(stage.resources);
+		stage.pRenderer->SetStillsByGpu(way == Way::Gpu);
+		stage.pRenderer->SetFadeInSeconds(0.0f);
+		entt::registry &registry = stage.scene.Registry();
+		registry.get<Scene::MeshComponent>(stage.box).material = "materials/white.material.yaml";
+		registry.get<Scene::WorldTransformComponent>(stage.box).matrix =
+		    glm::scale(glm::translate(glm::dmat4{1.0}, {0.0, 0.0, -5.0}), glm::dvec3{20.0, 20.0, 1.0});
+		const entt::entity sun = registry.create();
+		registry.emplace<Scene::SunComponent>(sun);
+		registry.emplace<Scene::WorldTransformComponent>(sun).matrix =
+		    glm::translate(glm::dmat4{1.0}, glm::dvec3{-0.4, 0.2, 1.0} * 1.0e11);
+		constexpr const char *kModel = "models/crate.glb";
+		Scene::StillModel model{
+		    .model = kModel,
+		    .rig = stage.resources.Load<Animation::Rig>(kModel),
+		    .places = Places(130, 2.0f, 5),
+		    .pose = {}};
+		const entt::entity holder = registry.create();
+		registry.emplace<Scene::TransformComponent>(
+		    holder, Scene::TransformComponent{.scale = glm::vec3{0.2f}});
+		if (way != Way::None)
+			registry.emplace<Scene::StillThingsComponent>(holder).models.push_back(std::move(model));
+		const Scene::SceneUpdateSystem update{&stage.resources};
+		for (int frame = 0; frame < Stage::kSettled; ++frame)
+		{
+			update.Update(registry, 0.0f);
+			stage.Frames(1);
+		}
+		return stage.Shot();
+	};
+	for (const bool rays : {false, true})
+	{
+		const TextureData chosen = shot(rays, Way::Gpu);
+		if (chosen.bytes.empty())
+		{
+			MESSAGE("no device for it, not run, by rays: " << rays);
+			continue;
+		}
+		CHECK(Difference(chosen, shot(rays, Way::Cpu)) == 0);
+		CHECK(Difference(chosen, shot(rays, Way::None)) > 50);
 	}
 }

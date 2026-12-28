@@ -84,7 +84,7 @@ struct PlannedInstance
 // What the frame's instances are written from, by draw but for the sources (RayScene::Write).
 struct RayInstancePlan
 {
-	const std::vector<SceneDrawCommand> &draws;
+	std::span<const SceneDrawCommand> draws;
 	std::span<const PlannedInstance> planned;
 	std::span<const RaySource> sources;
 	std::span<const std::uint32_t> drawnWhole;
@@ -101,6 +101,15 @@ struct RayInstancePlan
 void WriteRayInstances(
     const RayInstancePlan &plan, std::size_t begin, std::size_t end,
     std::span<TracedInstance> instances, std::span<GpuRayInstance> records);
+
+// Still things of a model the GPU chooses (StillRenderer), each to be an instance it places itself: how
+// many there are, and how far off the nearest may be.
+struct StillInstances
+{
+	const Model *model{nullptr};
+	std::uint32_t things{0};
+	double distance{0.0};
+};
 
 // A geometry of a structure as a hit finds it: rays.glsl's RayGeometry, std430.
 struct GpuRayGeometry
@@ -173,9 +182,11 @@ class RayScene
 	}
 
 	// The frame's draws that could be traced, with the material each is drawn with (null for its
-	// model's own): not a stand-in that is giving way (StandIn), whose place what it stands for has.
+	// model's own): not a stand-in that is giving way (StandIn), whose place what it stands for has;
+	// and its still things that could, their models drawn with their own.
 	void Gather(
-	    const std::vector<SceneDrawCommand> &draws, std::span<const MaterialBinding *const> materials);
+	    std::span<const SceneDrawCommand> draws, std::span<const MaterialBinding *const> materials,
+	    std::span<const StillInstances> stills);
 
 	// The level each model gathered is traced at, for the structures and the deformed vertices to take
 	// at most room bytes together, the models' giving way first; the levels are asked of the model
@@ -202,12 +213,20 @@ class RayScene
 	// the levels the draws are drawn at, how the view draws each, and how far off each an
 	// ambient-occlusion ray starts (GpuRayInstance::lift); and the bodies that may stand before the
 	// sun, in this direction (MayShade), or any way, where local lights cast shadows or reflections are
-	// traced (lightsCast).
+	// traced (lightsCast). The still things' lift is the most of any's.
 	void Write(
-	    std::uint32_t slot, const std::vector<SceneDrawCommand> &draws,
+	    std::uint32_t slot, std::span<const SceneDrawCommand> draws,
 	    std::span<const std::uint32_t> lods, std::span<const std::uint32_t> drawnWhole,
-	    std::span<const glm::vec2> lifts, std::span<const DeformRange> ranges, const Buffer &deformed,
-	    const glm::dvec3 &towardsSun, bool lightsCast, std::uint64_t room);
+	    std::span<const glm::vec2> lifts, const glm::vec2 &stillLift,
+	    std::span<const DeformRange> ranges, const Buffer &deformed, const glm::dvec3 &towardsSun,
+	    bool lightsCast, std::uint64_t room);
+
+	// What the device is to write of each of the still things gathered, after Write: a count of none
+	// for those not traced.
+	std::span<const PlacedInstances> Stills() const
+	{
+		return m_placed;
+	}
 
 	// Nothing traces this frame: the structures are given up, if there are any.
 	void Rest();
@@ -333,6 +352,17 @@ class RayScene
 	std::vector<Surface> m_surfaces;
 	std::vector<Candidate> m_candidates;
 	std::vector<Reached> m_reached;
+
+	// The still things gathered, by their places there, those of no surface left out.
+	struct StillCandidate
+	{
+		std::uint32_t still{0};
+		std::uint32_t surface{0};
+		std::uint32_t things{0};
+		double distance{0.0};
+	};
+	std::vector<StillCandidate> m_stills;
+	std::vector<PlacedInstances> m_placed;
 
 	// The draws that are bodies.
 	std::vector<std::uint32_t> m_bodies;

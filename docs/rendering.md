@@ -297,7 +297,9 @@ picture is the same but for a few pixels in a hundred million: both place a thin
 - **What textures are wanted** is the CPU's own answer, exact, and needs nothing read back: the group that may be nearest is looked through first, and those after it only while they might be nearer (`TexelPixels`).
 - **The canopy** has the trees from the arrays, in their order, and only when they come, go or move, or the camera has gone 16 m.
 - **A fade** is one a holder's model and not one a thing, whichever way they are drawn.
-- **The cascades and the rays have the CPU's draws still,** made after the view's (`DrawCollection::viewDraws`) and only in a frame with either.
+- **The rays** meet all there are, so the pass writes each thing's instance of the [structure](#ray-tracing) as it looks at it, seen or not, in room `RayScene` leaves after the draws' (`PlacedInstances`): one past their range, or of no volume, has a mask that no ray has. A model's things have one record
+  between them, and the budget leaves a holder's things of a model out together.
+- **The cascades have the CPU's draws still,** made after the view's (`DrawCollection::viewDraws`) and only in a frame with any.
 - **In the stats** the things left out are those of the slot's last frame, and the triangles of far trees' pictures are not counted.
 - **Checked.** A test runs the pass and holds what it keeps, its place, last place, dither, scale, stray and draws to the CPU's functions.
 
@@ -2562,7 +2564,7 @@ on a device without the path (J42; `Render::RayScene`, `Render::AccelerationStru
 - **The top level** is built every frame, after the refits, a barrier of the pass's own between them. The
   structures are one set for every frame in flight, as the shadow map is; what is replaced waits out
   the frames that read it.
-- **On the processor,** one thread gives each instance its place, in the draws' order, and the worker pool
+- **On the processor,** but for [still things the GPU chooses](#still-things-chosen-by-the-gpu), one thread gives each instance its place, in the draws' order, and the worker pool
   writes them and the draws' records (`WriteRayInstances`, `WriteStructureInstances`), so they are the same to
   the byte on any number of threads. All are written every frame: the transforms are in render space, so a
   camera that moves changes each. The instances are sorted by distance only where the budget leaves some out.

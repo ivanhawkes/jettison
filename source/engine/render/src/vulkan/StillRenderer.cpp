@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <format>
 #include <iterator>
 #include <limits>
@@ -110,7 +111,7 @@ StillRenderer::StillRenderer(
     std::uint32_t framesInFlight)
     : m_pDeviceContext{std::move(pDeviceContext)}, m_slots(framesInFlight)
 {
-	static_assert(sizeof(GpuRun) == 256);
+	static_assert(sizeof(GpuRun) == 288);
 	static_assert(offsetof(GpuRun, look) == 192);
 	static_assert(offsetof(GpuRun, places) == 224);
 	static_assert(sizeof(GpuGroup) == 16);
@@ -222,6 +223,7 @@ void StillRenderer::Collect(
 	m_lastHeld.swap(m_held);
 	m_held.clear();
 	m_runs.clear();
+	m_reaches.clear();
 	m_things = 0;
 	std::map<std::pair<entt::entity, std::size_t>, std::size_t> lastBy;
 	const auto lastOf = [&](const Held &held) -> const Held *
@@ -274,6 +276,7 @@ void StillRenderer::Collect(
 				     .held = m_held.size(),
 				     .look = {},
 				     .fade = FadeIn(held.shown, now, fadeSeconds)});
+				AddReaches(m_runs.back(), held);
 				m_things += Standing(held);
 			}
 		m_held.push_back(std::move(held));
@@ -325,9 +328,8 @@ std::uint32_t StillRenderer::Standing(const Held &held) const
 }
 
 
-std::vector<StillRenderer::Reach> StillRenderer::Reaches(const Run &run) const
+void StillRenderer::AddReaches(Run &run, const Held &held)
 {
-	const Held &held = m_held[run.held];
 	const Array &array = m_arrays.at(held.places.get());
 	const glm::dmat4 node{run.pose->transform};
 	const double holderScale = MaxScale(held.world);
@@ -338,8 +340,8 @@ std::vector<StillRenderer::Reach> StillRenderer::Reaches(const Run &run) const
 	const double loosened = holderScale * MaxScale(node) * (even ? 1.0 : std::numbers::sqrt3);
 	const double fromThing =
 	    glm::length(glm::dvec3{node * glm::dvec4{glm::dvec3{run.model->m_bounds.center}, 1.0}});
-	std::vector<Reach> reaches;
-	reaches.reserve(array.groups.size());
+	run.firstReach = m_reaches.size();
+	run.reaches = array.groups.size();
 	for (const Group &group : array.groups)
 	{
 		const double scale = group.scale * loosened * (1.0 + kReachShare);
@@ -347,13 +349,62 @@ std::vector<StillRenderer::Reach> StillRenderer::Reaches(const Run &run) const
 		    (((holderScale * group.scale * fromThing) + (double{run.model->m_bounds.radius} * scale)) *
 		     (1.0 + kReachShare)) +
 		    kReachSlack;
-		reaches.push_back(
+		m_reaches.push_back(
 		    {{glm::dvec3{held.world * glm::dvec4{group.middle, 1.0}} - m_camera,
 		      (holderScale * group.radius * (1.0 + kReachShare)) + thing},
 		     scale,
 		     thing});
 	}
-	return reaches;
+}
+
+
+std::vector<StillInstances> StillRenderer::Traced() const
+{
+	ZoneScopedN("render.stills");
+	std::vector<StillInstances> traced;
+	traced.reserve(m_runs.size());
+	for (const Run &run : m_runs)
+	{
+		const Held &held = m_held[run.held];
+		double nearest = std::numeric_limits<double>::infinity();
+		for (const Reach &reach : Reaches(run))
+			nearest = std::min(nearest, glm::length(reach.sphere.centre) - reach.sphere.radius);
+		traced.push_back(
+		    {run.model, held.dither.x > 0.0f ? 0 : Standing(held), std::max(nearest, 0.0)});
+	}
+	return traced;
+}
+
+
+double StillRenderer::LargestScale(const Run &run) const
+{
+	double most = 0.0;
+	for (const Reach &reach : Reaches(run))
+		most = std::max(most, reach.scale);
+	return most;
+}
+
+
+void StillRenderer::Trace(std::span<const PlacedInstances> placed)
+{
+	m_traced = false;
+	if (placed.empty())
+		return;
+	for (GpuRun &gpu : m_gpuRuns)
+	{
+		const PlacedInstances &like = placed[gpu.run];
+		if (like.count == 0)
+			continue;
+		m_traced = true;
+		static_assert(
+		    sizeof(VkAccelerationStructureInstanceKHR) ==
+		    sizeof(VkTransformMatrixKHR) + sizeof(gpu.traced));
+		std::memcpy(
+		    &gpu.traced,
+		    reinterpret_cast<const std::byte *>(&like.written) + sizeof(VkTransformMatrixKHR),
+		    sizeof(gpu.traced));
+		gpu.tracedAt = like.first;
+	}
 }
 
 
@@ -362,7 +413,7 @@ double StillRenderer::TexelPixels(const Run &run, const TexelView &view) const
 	ZoneScopedN("render.stills");
 	// The things of the group that may cover the most first, and of the next, until none may cover
 	// more.
-	const std::vector<Reach> reaches = Reaches(run);
+	const std::span<const Reach> reaches = Reaches(run);
 	const auto mostOf = [&](double ahead, double radius, double scale)
 	{ return view.pixelsAtMetre * scale / std::max(ahead - radius, view.nearPlane); };
 	const auto aheadOf = [&](const glm::dvec3 &at) { return -(view.rotation * at).z; };
@@ -507,6 +558,7 @@ std::uint32_t StillRenderer::Plan(
 {
 	ZoneScopedN("render.stills");
 	m_gpuRuns.clear();
+	m_traced = false;
 	m_groups.clear();
 	m_draws.clear();
 	m_ways.clear();
@@ -576,6 +628,7 @@ std::uint32_t StillRenderer::Plan(
 			gpu.firstParts = firstParts;
 			gpu.firstWhole = firstWhole;
 			gpu.firstGroup = firstGroup;
+			gpu.run = static_cast<std::uint32_t>(&run - m_runs.data());
 			gpu.flags = (look.bothFaces ? 0 : kConesFlag) |
 			            (look.pPictures != nullptr ? kPicturesFlag : 0) | (look.parts ? kPartsFlag : 0);
 			const std::uint32_t count = Standing(held);
@@ -800,6 +853,11 @@ void StillRenderer::Record(VkCommandBuffer commandBuffer) const
 	if (m_pDeviceContext->Paths().meshlets.enabled)
 		written.dstStageMask |=
 		    VK_PIPELINE_STAGE_2_TASK_SHADER_BIT_EXT | VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT;
+	if (m_traced)
+	{
+		written.dstStageMask |= VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+		written.dstAccessMask |= VK_ACCESS_2_SHADER_READ_BIT;
+	}
 	step(Step::Write, groups);
 	step(Step::Draws, Math::DivideUp(static_cast<std::uint32_t>(m_draws.size()), kGroupThings));
 }

@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string_view>
 
+#include <jettison/core/Assert.h>
 #include <jettison/core/Log.h>
 #include <jettison/math/Integer.h>
 #include <jettison/render/PostProcess.h>
@@ -246,7 +247,8 @@ RayScene::Surface RayScene::MakeSurface(const Model &model, const MaterialBindin
 
 
 void RayScene::Gather(
-    const std::vector<SceneDrawCommand> &draws, std::span<const MaterialBinding *const> materials)
+    std::span<const SceneDrawCommand> draws, std::span<const MaterialBinding *const> materials,
+    std::span<const StillInstances> stills)
 {
 	m_surfaces.clear();
 	m_candidates.clear();
@@ -273,6 +275,14 @@ void RayScene::Gather(
 	    });
 	m_surfaceOf.assign(draws.size(), kNoSurface);
 	std::map<std::pair<const Model *, const MaterialBinding *>, std::uint32_t> known;
+	const auto surfaceOf = [&](const Model &model, const MaterialBinding *pMaterial)
+	{
+		const auto [found, added] = known.try_emplace(
+		    std::pair{&model, pMaterial}, static_cast<std::uint32_t>(m_surfaces.size()));
+		if (added)
+			m_surfaces.push_back(MakeSurface(model, pMaterial));
+		return found->second;
+	};
 	for (std::size_t index = 0; index < m_reached.size(); ++index)
 	{
 		const Reached &draw = m_reached[index];
@@ -280,15 +290,27 @@ void RayScene::Gather(
 			m_bodies.push_back(static_cast<std::uint32_t>(index));
 		if (draw.model == nullptr)
 			continue;
-		const auto [found, added] = known.try_emplace(
-		    std::pair{draw.model, materials[index]}, static_cast<std::uint32_t>(m_surfaces.size()));
-		if (added)
-			m_surfaces.push_back(MakeSurface(*draw.model, materials[index]));
-		if (m_surfaces[found->second].places.empty())
+		const std::uint32_t surface = surfaceOf(*draw.model, materials[index]);
+		if (m_surfaces[surface].places.empty())
 			continue;
-		m_surfaceOf[index] = found->second;
+		m_surfaceOf[index] = surface;
 		m_candidates.push_back(
-		    {static_cast<std::uint32_t>(index), found->second, draw.distance, draw.deformed});
+		    {static_cast<std::uint32_t>(index), surface, draw.distance, draw.deformed});
+	}
+	m_stills.clear();
+	m_placed.assign(stills.size(), {});
+	for (std::size_t index = 0; index < stills.size(); ++index)
+	{
+		const StillInstances &still = stills[index];
+		if (still.things == 0 || still.distance > kRayTracingRange)
+			continue;
+		const std::uint32_t surface = surfaceOf(*still.model, nullptr);
+		if (m_surfaces[surface].places.empty())
+			continue;
+
+		// The GPU chooses nothing cut out, so each is one instance.
+		JETTISON_ASSERT(m_surfaces[surface].cutOut == 0);
+		m_stills.push_back({static_cast<std::uint32_t>(index), surface, still.things, still.distance});
 	}
 }
 
@@ -382,6 +404,11 @@ std::uint32_t RayScene::PlanLevels(std::span<const std::uint32_t> lods, std::uin
 		structures += bytes.structure + bytes.scratch;
 		micromapped[{candidate.surface, lods[candidate.draw]}] = bytes.micromaps;
 	}
+	for (const StillCandidate &still : m_stills)
+	{
+		traced += still.things;
+		shared[still.surface] = true;
+	}
 	const std::uint64_t vertexBytes = m_slots.size() * sizeof(GpuDeformedVertex);
 	const std::uint64_t top = m_structures.MeasureTop(traced);
 	std::uint64_t others = (vertices * vertexBytes) + structures + top;
@@ -459,10 +486,10 @@ std::uint32_t RayScene::PlanLevels(std::span<const std::uint32_t> lods, std::uin
 
 
 void RayScene::Write(
-    std::uint32_t slotIndex, const std::vector<SceneDrawCommand> &draws,
+    std::uint32_t slotIndex, std::span<const SceneDrawCommand> draws,
     std::span<const std::uint32_t> lods, std::span<const std::uint32_t> drawnWhole,
-    std::span<const glm::vec2> lifts, std::span<const DeformRange> ranges, const Buffer &deformed,
-    const glm::dvec3 &towardsSun, bool lightsCast, std::uint64_t room)
+    std::span<const glm::vec2> lifts, const glm::vec2 &stillLift, std::span<const DeformRange> ranges,
+    const Buffer &deformed, const glm::dvec3 &towardsSun, bool lightsCast, std::uint64_t room)
 {
 	Slot &slot = m_slots.at(slotIndex);
 
@@ -480,7 +507,7 @@ void RayScene::Write(
 	std::map<std::pair<std::uint32_t, std::uint32_t>, std::uint64_t> micromapped;
 	std::uint32_t traced = 0;
 	std::vector<RayCandidate> candidates;
-	candidates.reserve(m_candidates.size());
+	candidates.reserve(m_candidates.size() + m_stills.size());
 	for (const Candidate &candidate : m_candidates)
 	{
 		const Surface &surface = m_surfaces[candidate.surface];
@@ -500,6 +527,17 @@ void RayScene::Write(
 		micromapped[{candidate.surface, lods[candidate.draw]}] = bytes.micromaps;
 	}
 
+	// The still things of a model a holder has are one, by their place after the draws.
+	const auto firstStill = static_cast<std::uint32_t>(draws.size());
+	for (std::uint32_t index = 0; index < m_stills.size(); ++index)
+	{
+		const StillCandidate &still = m_stills[index];
+		traced += still.things;
+		candidates.push_back(
+		    {firstStill + index, still.distance, still.surface, sharedBytes[still.surface],
+		     still.things});
+	}
+
 	// The top level takes what it does for one instance, and so much more for each other.
 	std::uint64_t first = m_structures.MeasureTop(1);
 	const std::uint32_t others = std::max<std::uint32_t>(traced, 2) - 1;
@@ -512,13 +550,21 @@ void RayScene::Write(
 	    m_pDeviceContext->Capabilities().maxInstanceCount);
 
 	std::map<std::string, std::string> givenWay = std::exchange(m_coarser, {});
-	m_leftOut = static_cast<std::uint32_t>(m_candidates.size() - kept.size());
-	if (m_leftOut != 0)
+	m_leftOut = 0;
+	if (kept.size() != m_candidates.size() + m_stills.size())
 	{
 		std::map<std::string, std::uint32_t> leftOut;
+		const auto leave = [&](std::uint32_t draw, std::uint32_t surface, std::uint32_t things)
+		{
+			if (std::ranges::binary_search(kept, draw, {}, &RayCandidate::draw))
+				return;
+			leftOut[m_surfaces[surface].model->Name()] += things;
+			m_leftOut += things;
+		};
 		for (const Candidate &candidate : m_candidates)
-			if (!std::ranges::binary_search(kept, candidate.draw, {}, &RayCandidate::draw))
-				++leftOut[draws[candidate.draw].model->Name()];
+			leave(candidate.draw, candidate.surface, 1);
+		for (std::uint32_t index = 0; index < m_stills.size(); ++index)
+			leave(firstStill + index, m_stills[index].surface, m_stills[index].things);
 		for (const auto &[name, instances] : leftOut)
 		{
 			std::string &way = givenWay[name];
@@ -573,9 +619,33 @@ void RayScene::Write(
 	std::vector<PlannedInstance> planned(std::max<std::size_t>(draws.size(), 1));
 	std::vector<std::uint32_t> atRest(m_surfaces.size(), kNoSource);
 	std::uint32_t place = 0;
+
+	// The records of what stands still, one for all of a surface's, after the draws'.
+	std::vector<GpuRayInstance> stillRecords;
+	std::vector<std::uint32_t> recordOf(m_surfaces.size(), kNoSource);
 	for (const RayCandidate &candidate : kept)
 	{
 		const std::uint32_t draw = candidate.draw;
+		if (draw >= firstStill)
+		{
+			const StillCandidate &still = m_stills[draw - firstStill];
+			if (atRest[still.surface] == kNoSource)
+				atRest[still.surface] = find(still.surface, m_surfaces[still.surface].lod);
+			const std::uint32_t source = atRest[still.surface];
+			if (recordOf[still.surface] == kNoSource)
+			{
+				recordOf[still.surface] =
+				    static_cast<std::uint32_t>(planned.size() + stillRecords.size());
+				stillRecords.push_back(raySources[source].record);
+			}
+			m_placed[still.still] = {
+			    .like =
+			        {.source = source,
+			         .draw = recordOf[still.surface],
+			         .bothFaces = raySources[source].bothFaces},
+			    .count = still.things};
+			continue;
+		}
 		const std::uint32_t surface = m_surfaceOf[draw];
 		if (ranges[draw].vertices != 0)
 			planned[draw] = {place, find(surface, lods[draw])};
@@ -590,7 +660,7 @@ void RayScene::Write(
 
 	// A pixel may name a draw that is not traced and show one that is: an outlined canopy's ID lies
 	// over what is behind it.
-	GpuRayInstance untraced;
+	GpuRayInstance untraced{.lift = stillLift};
 	for (const glm::vec2 &lift : lifts)
 		untraced.lift = glm::max(untraced.lift, lift);
 	const RayInstancePlan plan{
@@ -604,8 +674,11 @@ void RayScene::Write(
 	    .untraced = untraced};
 	m_instances.resize(place);
 	m_records.resize(planned.size());
-	Ensure(
-	    slot.instances, m_records.size() * sizeof(GpuRayInstance), MemoryUse::Upload, "ray-instances");
+	const VkDeviceSize recordBytes = m_records.size() * sizeof(GpuRayInstance);
+	const VkDeviceSize stillBytes = stillRecords.size() * sizeof(GpuRayInstance);
+	Ensure(slot.instances, recordBytes + stillBytes, MemoryUse::Upload, "ray-instances");
+	if (stillBytes != 0)
+		m_pDeviceContext->WriteBuffer(slot.instances, stillRecords.data(), stillBytes, recordBytes);
 	m_workers.ParallelFor(
 	    m_records.size(), kDrawsAChunk,
 	    [&](std::size_t begin, std::size_t end)
@@ -615,7 +688,7 @@ void RayScene::Write(
 		        slot.instances, &m_records[begin], (end - begin) * sizeof(GpuRayInstance),
 		        begin * sizeof(GpuRayInstance));
 	    });
-	m_structures.Plan(slotIndex, sources, m_instances, room, m_workers);
+	m_structures.Plan(slotIndex, sources, m_instances, room, m_workers, m_placed);
 	m_checks.builds += m_structures.Stats().builds;
 	m_checks.refits += m_structures.Stats().refits;
 
@@ -656,6 +729,8 @@ void RayScene::Rest()
 		m_structures.Release();
 	m_surfaces.clear();
 	m_candidates.clear();
+	m_stills.clear();
+	m_placed.clear();
 	m_bodies.clear();
 	m_leftOut = 0;
 }
