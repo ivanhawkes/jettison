@@ -621,13 +621,19 @@ TEST_CASE("Keepers: a piece is read before a keeper is near it, and no step wait
 	const entt::entity keeper = land.AddKeeper(0.0);
 	for (int step = 0; step < 600; ++step)
 	{
-		land.Move(keeper, step * 0.1);
+		const double x = step * 0.1;
+		land.Move(keeper, x);
 		land.Speed(keeper).linear.x = 6.0f;
 		land.Steps(1);
 
-		// The disk has had time for the first of them.
-		while (land.physics->Reads().loaded < 3)
+		// The disk has had time for all that is within 50 m, the least that is read ahead. These steps
+		// go by far quicker than a game's.
+		const auto within =
+		    std::min(static_cast<std::size_t>((x + 50.0) / kSide) + 1, std::size_t{kPieces});
+		const auto until = std::chrono::steady_clock::now() + std::chrono::seconds{30};
+		while (land.physics->Reads().loaded < within && std::chrono::steady_clock::now() < until)
 			std::this_thread::yield();
+		REQUIRE(land.physics->Reads().loaded >= within);
 	}
 	CHECK(land.physics->Reads().late == 0);
 	const std::scoped_lock lock{land.mutex};
