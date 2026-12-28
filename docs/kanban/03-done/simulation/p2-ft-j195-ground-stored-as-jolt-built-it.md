@@ -4,7 +4,7 @@ description: 'A shape the cook builds, read in half a ms'
 date: '2026-12-28'
 author: Ivan Hawkes
 params:
-    completionDate: null
+    completionDate: '2026-12-28'
     due: null
     dependencies:
         - p3-ft-j162-ground-held-by-keepers
@@ -50,25 +50,19 @@ samples and triangles, and physics checks all that Jolt goes by in them before J
   old files, the new one.
 - **Size:** 4.6 MB a cluster against 3.2, the 64 of the 8 km ground 295 MB against 203.
 
-**A cluster taken in,** in the ground sample on the 8 km ground, in Release, two runs of each on a machine that other work had most of:
+**A cluster taken in,** the largest of the 8 km ground's, in Release with the machine quiet, the middle of eight:
 
 | | Samples | As Jolt built it |
 | --- | --- | --- |
-| File read and parsed | 6 to 10 ms | 8 to 12 |
-| Shape | 87 to 131 | 0.5 to 1.0 |
+| File read, from memory | 2.0 ms | 2.7 |
+| Parsed | 4.6 | 4.8 |
+| Shape | 98 | 0.7 |
 
-## What remains
+What is left is the parsing, on the keeper's thread.
 
-- **The time on a quiet machine.** Within 10 ms of its file being read is what is asked, and the figures above have the reading of
-  the file in them.
-
-## Owed of the keepers' start
-
-`PhysicsWorld::ReadKept` and `ExpectKeeper` (3e174cd4) are built and in physics' suite, which passes under ThreadSanitizer with
-them and with the parts kept so (2026-12-28). Still open:
-
-- **The first frame, live.** Before, the first step took 149 to 154 ms in a frame of 161 to 165. On a machine in use on 2026-12-28 the first frame was 28 to 30 ms,
-  with the samples and with the shapes, and no step was named in it. To be timed on a quiet one: the ground sample on the 8 km ground in Release,
-  `--run "log frames debug" --run "slow_frame 5"`, since a frame under 50 ms is not said otherwise.
+**The first frame, live,** in the ground sample on the 8 km ground at 1440p, the machine quiet, three runs of each: 28 to 31 ms with either, no step named in it. It was 161 to 165 before the keepers'
+start (`PhysicsWorld::ReadKept` and `ExpectKeeper`, 3e174cd4), so what the shapes save is before it, as the world is entered.
 
 **Done when** a cluster is ready within 10 ms of its file being read, every world hash is as it was, and a file of another Jolt is refused in a test.
+
+**Met on 2026-12-28:** 5.5 ms after its file is read, with no pinned hash moved, and another Jolt's refused by name in physics' suite.
